@@ -157,6 +157,8 @@ case "$(printf '|%s' "$@")" in
   *"|config|--format|json|"*|*"|config|--format|json") printf '%s' "${STUB_CONFIG_JSON:-}"; exit 0 ;;
   *"|config|--profiles") printf '%s' "${STUB_PROFILES:-}"; exit 0 ;;
   *"|cat|/var/lib/postgresql/data/PG_VERSION"*) printf '%s\n' "${STUB_PG_MAJOR:-17}"; exit 0 ;;
+  # Fragebogen-Status im master (wizard/ctl.js status); STUB_WIZ_PHASE leer = keine Antwort.
+  *"/wizard/ctl.js|status") [ -z "${STUB_WIZ_PHASE:-}" ] || printf '{"phase":"%s"}\n' "$STUB_WIZ_PHASE"; exit 0 ;;
 esac
 exit 0
 STUB
@@ -941,6 +943,27 @@ case "$_cn" in *'|--env|LIFEAGENTS_TELEGRAM_API|'*) case "$_cn" in *LA_FREMD*|*1
   *) fail SC.weitergabe-weichen "$_cn" ;; esac
 STUB_DELEGATE_RC=1 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" STUB_CORE_IMAGES="$OTHER" scr up --json
 eq SC.weitergabe-exit-durchgereicht 1 "$SC_RC"
+# Noch nie eingerichtet (kein VERSION im rt_tree), Fragebogen wartet auf Antworten und der master ist aelter: keine Weitergabe an den
+# alten Kern (sonst bliebe der Vorab-Stand fuer immer), aber auch kein Austausch des master -> older_installation mit dem Weg im Satz,
+# nichts geaendert; dasselbe fuer install. Laeuft dort gerade eine Einrichtung (andere Phase) -> Weitergabe wie bisher.
+_nd() { grep -c '^docker|run|--rm|-i|--name|lifeagents-core-next|' "$STUB_LOG"; }
+STUB_WIZ_PHASE=questions STUB_REL_ENV=v8.9.0-rc.3 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_RUNNING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" STUB_CORE_IMAGES="$OTHER" scr up --json
+eq SC.leer-aelter-abbruch "older_installation|0|0" "$(res .reason)|$(_nd)|$(grep -c '|up|-d|' "$STUB_LOG")"
+case "$(res .detail)" in *'noch nicht eingerichtet'*'setup.sh --uninstall --delete-data --yes'*'setup.sh --yes'*) pass SC.leer-aelter-weg ;; *) fail SC.leer-aelter-weg "$(res .detail)" ;; esac
+STUB_WIZ_PHASE=questions STUB_REL_ENV=v8.9.0-rc.3 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_RUNNING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" STUB_CORE_IMAGES="$OTHER" scr install --json </dev/null
+eq SC.leer-aelter-install-abbruch "older_installation|0" "$(res .reason)|$(_nd)"
+STUB_WIZ_PHASE=installing STUB_REL_ENV=v8.9.0-rc.3 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_RUNNING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" STUB_CORE_IMAGES="$OTHER" scr up --json
+eq SC.leer-aelter-einrichtung-laeuft-weitergabe 1 "$(_nd)"
+STUB_REL_ENV=v8.9.0 STUB_CAT__rt_tree_VERSION=v8.9.0 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" STUB_CORE_IMAGES="$OTHER" scr up --json
+eq SC.eingerichtet-aelter-weitergabe 1 "$(_nd)"
+STUB_REL_ENV=v9.1.0 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" STUB_CORE_IMAGES="$OTHER" scr up --json
+eq SC.leer-neuer-weitergabe 1 "$(_nd)"
+STUB_WIZ_PHASE=questions STUB_REL_ENV=v8.9.0 STUB_FAIL='cat "$1"|_|/rt_tree/VERSION' STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" STUB_CORE_IMAGES="$OTHER" scr up --json
+eq SC.leer-aelter-version-unlesbar-weitergabe 1 "$(_nd)"
+STUB_WIZ_PHASE=questions STUB_REL_ENV='' STUB_REL_LABEL='' STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" STUB_CORE_IMAGES="$OTHER" scr up --json
+eq SC.leer-release-unlesbar-weitergabe 1 "$(_nd)"
+STUB_REL_ENV=v8.9.0 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" scr up --json
+eq SC.leer-aelter-ohne-kern-legacy 'legacy_installation|0' "$(res .reason)|$(_nd)"
 # Kein Kern-Etikett (Stand vor dem Kern) -> legacy_installation, keine Weitergabe; start/status gehen weiter.
 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" scr up --json
 eq SC.legacy-up 'legacy_installation|0' "$(res .reason)|$(grep -c '^docker|run|.*core-next' "$STUB_LOG")"

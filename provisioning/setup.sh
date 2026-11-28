@@ -110,7 +110,7 @@ reason_text() {
     busy) echo "Ein anderer Lauf (Einrichtung oder Update) arbeitet gerade. Später noch einmal versuchen." ;;
     legacy_installation) echo "Es läuft eine Installation aus der Zeit vor diesem Einrichter. Sie wird per Update im Chat aktualisiert; setup.sh legt sie nicht neu an." ;;
     newer_installation) echo "Auf diesem Rechner steht eine neuere Fassung als die dieses Einrichters. Bitte die aktuelle setup.sh laden." ;;
-    older_installation) echo "Auf diesem Rechner liegen Daten einer älteren Fassung ohne laufende Installation. Das setzt setup.sh nicht fort." ;;
+    older_installation) echo "Auf diesem Rechner steht eine ältere Fassung, die setup.sh nicht fortsetzt (Grund und Weg in der Meldung darüber)." ;;
     pull_failed) echo "Ein Abbild ließ sich nicht laden. Netzwerk prüfen und noch einmal starten." ;;
     start_failed) echo "Die Dienste ließen sich nicht starten." ;;
     db_unhealthy) echo "Die Datenbank wurde nicht gesund." ;;

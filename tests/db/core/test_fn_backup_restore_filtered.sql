@@ -296,4 +296,34 @@ BEGIN
   RAISE NOTICE 'PASS fn_backup_restore_filtered [Alt-Bundle: Absturz-Waechter ohne Sprung-Grenze uebernommen]';
 END $$;
 
+-- Eine spaeter ergaenzte Spalte an core_contexts reist mit der Sicherung: der Wert kommt beim Ueberschreiben und beim Anlegen
+-- zurueck. Fehlt der Schluessel (aeltere Sicherung), bleibt der Wert des Ziels bzw. greift der Spalten-Standard.
+ALTER TABLE agent.core_contexts ADD COLUMN __rt_extra text NOT NULL DEFAULT 'standard';
+DO $$
+DECLARE v_created timestamptz; v_got text;
+  v_row jsonb := jsonb_build_object('description','restored','agent_name',NULL,'load_strategy','lazy','content','body',
+                                    'managed_by','agent','package','core','metadata','{}'::jsonb,
+                                    'created_at','2000-01-01T00:00:00Z','updated_at','2000-01-01T00:00:00Z');
+BEGIN
+  INSERT INTO agent.core_contexts (name, description, content, managed_by, __rt_extra) VALUES
+    ('__rt_upd', 'live', 'live', 'agent', 'alt'), ('__rt_keep', 'live', 'live', 'agent', 'bleibt');
+  SELECT created_at INTO v_created FROM agent.core_contexts WHERE name = '__rt_upd';
+
+  PERFORM core.fn_backup_restore_filtered(jsonb_build_object('agent.core_contexts', jsonb_build_array(
+    v_row || '{"name":"__rt_upd","__rt_extra":"gesichert"}',
+    v_row || '{"name":"__rt_keep"}',
+    v_row || '{"name":"__rt_new","__rt_extra":"gesichert neu"}',
+    v_row || '{"name":"__rt_new_old"}')));
+
+  SELECT string_agg(name || '=' || __rt_extra, ', ' ORDER BY name COLLATE "C") INTO v_got
+    FROM agent.core_contexts WHERE name LIKE '\_\_rt\_%';
+  IF v_got IS DISTINCT FROM '__rt_keep=bleibt, __rt_new=gesichert neu, __rt_new_old=standard, __rt_upd=gesichert' THEN
+    RAISE EXCEPTION 'FAIL fn_backup_restore_filtered [neue Spalte an core_contexts]: %', v_got; END IF;
+  -- Zeitstempel kommen wie bisher nicht aus der Sicherung.
+  IF (SELECT created_at FROM agent.core_contexts WHERE name = '__rt_upd') IS DISTINCT FROM v_created
+     OR EXISTS (SELECT 1 FROM agent.core_contexts WHERE name LIKE '\_\_rt\_%' AND created_at < '2001-01-01') THEN
+    RAISE EXCEPTION 'FAIL fn_backup_restore_filtered [created_at aus der Sicherung uebernommen]'; END IF;
+  RAISE NOTICE 'PASS fn_backup_restore_filtered [neue Spalte an core_contexts wird eingespielt]';
+END $$;
+
 ROLLBACK;

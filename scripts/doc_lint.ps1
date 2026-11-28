@@ -437,9 +437,9 @@ function Get-ContractRuleIds([string[]]$Lines) {
     }
     $ids | Select-Object -Unique
 }
-$contractRefRx = [regex]'contract_lint(?:\.ps1)?`?\*{0,2}[ -]*(?:\(\s*)?(?:(?:Checks?|Regel|rules?)\s+)?(\d{1,2}[a-z]?(?:/\d{1,2}[a-z]?)*)(?![\w%]|\.\d)'
+$contractRefRx = [regex]'contract_lint(?:\.ps1)?`?\*{0,2}[ -]*(?:\(\s*)?(?:(?i:checks?|regel|rules?)\s+)?(\d{1,2}[a-z]?(?:(?:/|\s+(?:und|and)\s+)\d{1,2}[a-z]?)*)(?![\w%]|\.\d)'
 function Get-ContractRefs([string]$Line) {
-    foreach ($m in $contractRefRx.Matches($Line)) { $m.Groups[1].Value -split '/' }
+    foreach ($m in $contractRefRx.Matches($Line)) { $m.Groups[1].Value -split '/|\s+(?:und|and)\s+' }
 }
 function Test-ContractRef([string]$Id, $Declared) { return (@($Declared) -ccontains $Id) }
 # Nur Zeilen ueber layout_lint: andere Lints haben eigene L-Nummern.
@@ -453,10 +453,14 @@ function Get-LayoutRuleMax([string[]]$Lines) {
     return $max
 }
 # Vorlagen-Kommentare tragen kein Markdown: Datei auch ohne Backticks, Sektion in *…* oder "…".
-$envAnchorRx = [regex]'`?(?<file>[\w./-]+\.md)`?\s*(?:(?:→|->)\s*)?(?:"(?<sec>[^"]+)"|\*(?<sec>[^*]+)\*)'
+$envAnchorRx = [regex]'`?(?<file>[\w./-]+\.md)`?\s*(?:(?:→|->)\s*)?(?<secs>(?:"[^"]+"|\*[^*]+\*)(?:\s*/\s*(?:"[^"]+"|\*[^*]+\*))*)'
 function Get-EnvAnchors([string]$Line) {
     if ($Line -notmatch '^\s*#') { return }
-    foreach ($m in $envAnchorRx.Matches($Line)) { [pscustomobject]@{ File = $m.Groups['file'].Value; Anchor = $m.Groups['sec'].Value } }
+    foreach ($m in $envAnchorRx.Matches($Line)) {
+        foreach ($s in [regex]::Matches($m.Groups['secs'].Value, '"([^"]+)"|\*([^*]+)\*')) {
+            [pscustomobject]@{ File = $m.Groups['file'].Value; Anchor = $s.Groups[1].Value + $s.Groups[2].Value }
+        }
+    }
 }
 
 # --- Selbst-Asserts (Positiv-/Negativ-Beispiele) vor dem Scan: stirbt die Extraktion oder das
@@ -491,6 +495,9 @@ if (((Get-ContractRefs '`contract_lint` (9b)') -join ',') -ne '9b')            {
 if (((Get-ContractRefs 'Gate: contract_lint 12e/12f.') -join ',') -ne '12e,12f') { $selfTestFails++ }
 if (((Get-ContractRefs '`contract_lint.ps1` Check 28') -join ',') -ne '28')    { $selfTestFails++ }
 if (@(Get-ContractRefs '`contract_lint` (SC1 Objekt-Form)').Count -ne 0)      { $selfTestFails++ }
+if (((Get-ContractRefs '`contract_lint` check 13') -join ',') -ne '13')       { $selfTestFails++ }
+if (((Get-ContractRefs 'contract_lint Checks 36 und 37') -join ',') -ne '36,37') { $selfTestFails++ }
+if (((Get-ContractRefs 'contract_lint 28 and 29') -join ',') -ne '28,29')     { $selfTestFails++ }
 if (-not (Test-ContractRef '12' $stDecl))                                     { $selfTestFails++ }
 if (-not (Test-ContractRef '12a' $stDecl))                                    { $selfTestFails++ }
 if (Test-ContractRef '12z' $stDecl)                                           { $selfTestFails++ }
@@ -504,6 +511,7 @@ $stEnv = @(Get-EnvAnchors '# repo (root CLAUDE.md "Alte-Policy").')
 if ($stEnv.Count -ne 1 -or $stEnv[0].File -ne 'CLAUDE.md' -or $stEnv[0].Anchor -ne 'Alte-Policy') { $selfTestFails++ }
 $stEnv2 = @(Get-EnvAnchors '# see `docs/x.md` -> *Alpha*')
 if ($stEnv2.Count -ne 1 -or $stEnv2[0].File -ne 'docs/x.md' -or $stEnv2[0].Anchor -ne 'Alpha')    { $selfTestFails++ }
+if (((@(Get-EnvAnchors '# x.md *A* / "B"') | ForEach-Object { $_.Anchor }) -join ',') -ne 'A,B') { $selfTestFails++ }
 if (@(Get-EnvAnchors '# (docs/package-contract.md §3.8)').Count -ne 0)        { $selfTestFails++ }
 if (@(Get-EnvAnchors 'KEY=CLAUDE.md "x"').Count -ne 0)                        { $selfTestFails++ }   # nur Kommentarzeilen
 if ($selfTestFails -gt 0) {

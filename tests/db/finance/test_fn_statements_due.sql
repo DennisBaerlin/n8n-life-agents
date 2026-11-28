@@ -90,8 +90,11 @@ BEGIN
     v_id := pg_temp.sd_acc('__t_sd_new__', 'Lindenbank');
     UPDATE finance.accounts SET opening_balance_date = NULL, last_reconciled_at = NULL,
                                 created_at = TIMESTAMPTZ '2030-11-02 10:00+00' WHERE id = v_id;
-    -- kein Kandidat: Bargeld ohne Bank/Nummer/Auszug; geschlossenes Konto
+    -- kein Kandidat: Girokonto ohne Bank/Nummer/Auszug; Bargeld-Konto (Kontoart wallet), auch mit Bank und Auszug; geschlossenes Konto
     PERFORM pg_temp.sd_acc('__t_sd_cash__', NULL);
+    v_id := (finance.fn_create_account(jsonb_build_object('name', '__t_sd_wallet__', 'account_type', 'wallet', 'bank', 'Lindenbank'))->>'account_id')::int;
+    IF v_id IS NULL THEN RAISE EXCEPTION 'SETUP __t_sd_wallet__'; END IF;
+    PERFORM pg_temp.sd_stmt(v_id, DATE '2030-08-01', DATE '2030-08-31', 'printed');
     PERFORM pg_temp.sd_acc('__t_sd_closed__', 'Lindenbank', NULL, 'closed');
 
     v_r := finance.fn_statements_due(N3);
@@ -112,7 +115,8 @@ BEGIN
     PERFORM pg_temp.sd_expect(N3, '__t_sd_never__', true, 'SD2 nie bestaetigt');
     PERFORM pg_temp.sd_expect(N3, '__t_sd_new__', false, 'SD2 nach dem Stichtag angelegt');
     PERFORM pg_temp.sd_expect(DATE '2030-12-03', '__t_sd_new__', true, 'SD2 nach dem Stichtag angelegt, Folgemonat');
-    PERFORM pg_temp.sd_expect(N3, '__t_sd_cash__', false, 'SD2 Bargeld kein Kandidat');
+    PERFORM pg_temp.sd_expect(N3, '__t_sd_cash__', false, 'SD2 Girokonto ohne Bank kein Kandidat');
+    PERFORM pg_temp.sd_expect(N3, '__t_sd_wallet__', false, 'SD2 Bargeld-Konto kein Kandidat');
     PERFORM pg_temp.sd_expect(N3, '__t_sd_closed__', false, 'SD2 geschlossen kein Kandidat');
     -- SD3 Felder je Eintrag
     IF (pg_temp.sd_entry(N3, '__t_sd_short__')->>'covered_until')::date IS DISTINCT FROM DATE '2030-10-19'

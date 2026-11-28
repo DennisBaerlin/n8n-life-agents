@@ -168,7 +168,7 @@ Eine Zeile je Write-Tool; Mechanik je Tool lebt in Tool-Description + fn-Vertrag
 | `tool_book_stock_sell` | Aktien-/ETF-Verkauf buchen |
 | `tool_book_dividend` | Dividende buchen |
 | `tool_book_transfer` | Transfer zwischen zwei eigenen Konten buchen |
-| `tool_book_transaction` | Externe Einnahme/Ausgabe (Dritte) buchen |
+| `tool_book_transaction` | Externe Einnahme/Ausgabe (Dritte) buchen; bar bezahlt (`paid_in_cash`): die DB wählt das Bargeld-Konto (Kontoart `wallet`) oder schickt statt der Buchung die Frage mit Knöpfen `cash` (`fn_cash_route`, `fn_handle_cash_cb`; Nein merkt sich der Haushalt in `finance.cash_tracking_declined`) |
 | `tool_book_loan_payment` | Kreditrate buchen (Zins/Tilgungs-Split automatisch) |
 | `tool_create_savings_goal` | Sparziel anlegen: Topf, Startbestand, Rate auf dem Rest oder Sparplan(e) als Quelle; ein bestehender Dauerauftrag in den Topf wird auf Wunsch fortgeführt (`replace_transfer`); mit `real_estate_name` die dauerhafte Instandhaltungsrücklage der Immobilie (ohne Zielbetrag/-datum, Rate genannt oder Empfehlung nach II. BV); mit `kind=emergency_reserve` die Notreserve (Ziel `target_amount` oder `target_months`, nur Geld-Konten, höchstens eine) |
 | `tool_book_savings_goal_transfer` | Sparziel-Reserve bewegen: einzahlen/entnehmen/umschichten (getaggter Transfer); `reassign` = Sparziel umziehen ohne Geldbewegung, auch ins Depot |

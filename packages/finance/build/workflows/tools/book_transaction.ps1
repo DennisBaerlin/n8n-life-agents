@@ -5,18 +5,39 @@
 # Bucht eine einzelne Transaktion auf ein Konto gegen eine externe (nicht getrackte)
 # Gegenseite, kein Transfer. direction (inflow/outflow) -> Vorzeichen rechnet die DB-Function.
 function Build-BookTransaction {
+    # Bar-Weg liest Absender (agent.*) und Haushalts-Einstellung (core.config): Haupt-Credential wie tool_send_account_emoji_picker.
+    $credMain = $CRED_POSTGRES
     # Enge Paket-Schreibrolle (finance_rw) statt Owner-Cred; Build-Pg liest $CRED_POSTGRES per Dynamic-Scope.
     $CRED_POSTGRES = $CRED_FINANCE_RW
-    $trig = Build-Trigger @('account_name','direction','amount','transaction_date','description','category')
+    $trig = Build-Trigger @('account_name','direction','amount','transaction_date','description','category','paid_in_cash')
+
+    # Bar bezahlt: die DB waehlt das Bargeld-Konto des Absenders oder liefert die Frage mit zwei Knoepfen (finance.fn_cash_route);
+    # ohne paid_in_cash reicht sie account_name unveraendert durch. Laeuft immer, damit Resolve Account nur einen Namens-Pfad kennt.
+    $route = Build-Pg 'Cash route' @(0, 0) "=SELECT finance.fn_cash_route(`$1::jsonb) AS r;" ([ordered]@{
+        chat_id = "String(`$('Start').item.json.chat_id || '')"; paid_in_cash = "String(`$('Start').item.json.paid_in_cash || '')"
+        account_name = '$(''Start'').item.json.account_name'; direction = '$(''Start'').item.json.direction'; amount ='$(''Start'').item.json.amount'; description = '$(''Start'').item.json.description'
+    }) -Cred $credMain
+    $R = "`$('Cash route').item.json.r"
+    $ifRefused = Build-If 'Cash refused?' @(0, 200) "={{ $R.ok }}" 'false' 'equals' 'boolean'
+    $errCash = Build-ToolError 'Cash refused' @(220, 400) "={{ $R.reason }}"
+    $ifAsk = Build-If 'Ask about cash?' @(110, -200) "={{ $R.mode }}" 'ask' 'equals' 'string'
+    $sendAsk = New-TelegramInlineKeyboardSendNode 'Send cash question' @(330, -400) "={{ $R.text }}" `
+        @( @{ Text = "={{ $R.buttons[0].text }}"; Data = "={{ $R.buttons[0].data }}" }, @{ Text = "={{ $R.buttons[1].text }}"; Data = "={{ $R.buttons[1].data }}" } ) `
+        -ChatIdExpr "={{ String(`$('Start').item.json.chat_id || '') }}"
+    $retAsk = Build-Return @(550, -400) @(
+        ,@('ok', 'true', 'boolean')
+        ,@('booked', 'false', 'boolean')
+        ,@('note', 'Nothing was booked: the question whether to track cash was already sent with two buttons. Reply with at most one short sentence, do not ask which account and do not offer to create one.', 'string')
+    ) -Name 'Return asked'
 
     $resAcct = Build-Pg 'Resolve Account' @(220, 0) `
         "=SELECT id, hit_count, candidates, currency, label FROM finance.fn_resolve_account((`$1::jsonb)->>'account_name');" `
-        ([ordered]@{ account_name = '$(''Start'').item.json.account_name' })
+        ([ordered]@{ account_name = '$(''Cash route'').item.json.r.account_name' })
 
     $ifAcct = Build-If 'Account unique?' @(440, 0) "={{ `$json.hit_count }}" '1' 'equals' 'number'
 
     $errAcct = Build-ToolError 'Account ambiguous' @(660, 200) `
-        "=Account '{{ `$('Start').item.json.account_name }}' resolves to {{ `$('Resolve Account').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Account').item.json.candidates) }}. Ask the user which exact account."
+        "=Account '{{ `$('Cash route').item.json.r.account_name }}' resolves to {{ `$('Resolve Account').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Account').item.json.candidates) }}. Ask the user which exact account."
 
     # reserve_breach -> als DB-gerenderte NOTE-Zeichenkette durchreichen (COALESCE -> nie NULL: n8n-Set-
     # Typ-Validierung null-sicher; die Note traegt Konto + Fehlbetrag, der Agent formuliert um). Strukturobjekt
@@ -78,12 +99,20 @@ function Build-BookTransaction {
         'fn-Rückgabe {ok:false, reason}' `
         'Ungültige direction, amount<=0 oder fee auf inflow liefert die fn als {ok:false, reason} -> Transaction rejected reicht reason an den Agenten (weiche Rückfrage, kein RAISE/Owner-Alert). Nur ok=true bucht wirklich. Normalerweise fängt schon der Probelauf das vor der Karte ab.' 200 400
 
-    $nodes = @($trig, $resAcct, $ifAcct, $errAcct) + $wg.Nodes + @(
+    $stickyCash = Build-Sticky 'Bar bezahlt (Bargeld optional)' @(-60, -760) `
+        'Cash route: finance.fn_cash_route entscheidet, nie das Modell' `
+        'Ohne paid_in_cash geht account_name unverändert weiter. Bar bezahlt: gibt es ein Bargeld-Konto (Kontoart wallet, eigenes vor gemeinsamem), wird darauf gebucht, egal welchen Namen das Modell nannte. Sonst keine Buchung: Erwachsene bekommen die Frage mit zwei Knöpfen (Send cash question, Text in ihrer Sprache aus der DB); beim ersten Mal mit Erklärung, nach einem Nein kurz. Der Tipp landet ohne KI in finance.fn_handle_cash_cb (Nein merkt sich der Haushalt in core.config, Ja fragt nach dem Bestand für tool_create_account). Kind oder unbekannter Absender -> Cash refused. Nach der Frage endet das Werkzeug mit Return asked (booked false, Hinweis ans Modell: keine Konto-Rückfrage, kein Konto anlegen). Läuft mit dem Haupt-Credential (liest agent.* und core.config), der Rest des Werkzeugs unter finance_rw.' 760 1260
+
+    $nodes = @($trig, $route, $ifRefused, $errCash, $ifAsk, $sendAsk, $retAsk, $resAcct, $ifAcct, $errAcct) + $wg.Nodes + @(
                $summary, $reqApproval, $ifApproved, $retCancelled,
-               $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyBalance, $stickyOk)
+               $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyBalance, $stickyOk, $stickyCash)
 
     $conns = [ordered]@{
-        'Start'                     = @{ main = @( ,@( E 'Resolve Account' ) ) }
+        'Start'                     = @{ main = @( ,@( E 'Cash route' ) ) }
+        'Cash route'                = @{ main = @( ,@( E 'Cash refused?' ) ) }
+        'Cash refused?'             = @{ main = @( @( E 'Cash refused' ), @( E 'Ask about cash?' ) ) }
+        'Ask about cash?'           = @{ main = @( @( E 'Send cash question' ), @( E 'Resolve Account' ) ) }
+        'Send cash question'        = @{ main = @( ,@( E 'Return asked' ) ) }
         'Resolve Account'           = @{ main = @( ,@( E 'Account unique?' ) ) }
         'Account unique?'           = @{ main = @(
             @( E 'Dry run' ),

@@ -57,7 +57,13 @@ BEGIN
   ELSIF (r->'card'->'headline_note'->'params'->'note'->'params'->'sum'->>'value')::numeric IS DISTINCT FROM v_sum THEN
     RAISE EXCEPTION 'FAIL [3] Note % (erwartet %)', r->'card'->'headline_note', v_sum;
   END IF;
-  IF (r->'card'->'headline'->'params'->'n'->>'value')::int <> (r->>'count')::int THEN RAISE EXCEPTION 'FAIL [3] Kopfzeile'; END IF;
+  -- Kopfzeile nennt Ruecklagen und Sparziele getrennt (Fixture: Instandhaltung + Notreserve = 2 Ruecklagen)
+  IF r->'card'->'headline'->>'value' IS DISTINCT FROM 'core.list.pair'
+     OR r->'card'->'headline'->'params'->'a'->>'value' IS DISTINCT FROM 'finance.list.count.reserve_other'
+     OR (r->'card'->'headline'->'params'->'a'->'params'->'n'->>'value')::int <> 2
+     OR (r->'card'->'headline'->'params'->'b'->'params'->'n'->>'value')::int <> (r->>'count')::int - 2 THEN
+    RAISE EXCEPTION 'FAIL [3] Kopfzeile: %', r->'card'->'headline';
+  END IF;
   RAISE NOTICE 'PASS [3] Kopfzeile';
 
   IF finance.fn_list_card_goals(jsonb_build_object('person_id', (SELECT id FROM pg_temp.app_fx WHERE key = 'p_tom')))->>'code' IS DISTINCT FROM 'forbidden' THEN

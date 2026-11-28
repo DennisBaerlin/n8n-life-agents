@@ -1351,7 +1351,6 @@
   "finance.list.flag.premium_missing": "premium missing",
   "finance.list.flag.value_missing": "value missing",
   "finance.list.flag.statement_missing": "statement missing",
-  "finance.list.flag.fixed_rate_ends": "fixed rate ends",
   "finance.list.value.pension_projection": "per month, projected",
   "finance.list.value.pension_reached": "per month, earned so far",
   "finance.list.value.goal_target": "of {target}",
@@ -1366,5 +1365,7 @@
   "finance.list.detail.goal_rate": "saving {amount} {rhythm}",
   "finance.enum.savings_goal_kind.goal": "Savings goal",
   "finance.enum.savings_goal_kind.maintenance_reserve": "Maintenance reserve",
-  "finance.enum.savings_goal_kind.emergency_reserve": "Emergency reserve"
+  "finance.enum.savings_goal_kind.emergency_reserve": "Emergency reserve",
+  "finance.list.count.reserve_one": "{n} reserve",
+  "finance.list.count.reserve_other": "{n} reserves"
 }

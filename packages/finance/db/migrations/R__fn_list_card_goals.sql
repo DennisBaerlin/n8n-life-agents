@@ -23,6 +23,7 @@ DECLARE
     v_goal jsonb;
     v_kids jsonb;
     v_n    int;
+    v_n_res int;
     v_sum  numeric;
     v_gap  boolean;
 BEGIN
@@ -58,14 +59,20 @@ BEGIN
           LEFT JOIN LATERAL (SELECT finance.fn_app_order_line(finance.fn_recurring_current(sp.recurring_payment_id, current_date)) AS l) ol ON true
          WHERE sp.status = 'active'
     )
-    SELECT count(*), sum(current_amount) FILTER (WHERE NOT kid), bool_or(has_fx_gap) FILTER (WHERE NOT kid),
+    SELECT count(*), count(*) FILTER (WHERE kind <> 'goal'), sum(current_amount) FILTER (WHERE NOT kid),
+           bool_or(has_fx_gap) FILTER (WHERE NOT kid),
            jsonb_agg(r ORDER BY kind DESC, lower(name)) FILTER (WHERE NOT kid AND kind <> 'goal'),
            jsonb_agg(r ORDER BY lower(name)) FILTER (WHERE NOT kid AND kind = 'goal'),
            jsonb_agg(r ORDER BY lower(name)) FILTER (WHERE kid)
-      INTO v_n, v_sum, v_gap, v_res, v_goal, v_kids FROM rws;
+      INTO v_n, v_n_res, v_sum, v_gap, v_res, v_goal, v_kids FROM rws;
 
+    -- Kopfzeile nennt Ruecklagen und Sparziele getrennt (wie die Gruppen); Kinder-Ziele zaehlen bei ihrer Art.
     RETURN core.fn_list_card_result(v_n, '{}'::jsonb, core.fn_ui_tpl('finance.list.title.goals'),
-        CASE WHEN v_n > 0 THEN core.fn_list_count('finance.list.count.goal_one', 'finance.list.count.goal_other', v_n) END,
+        CASE WHEN v_n_res > 0 AND v_n > v_n_res THEN core.fn_ui_tpl('core.list.pair', jsonb_build_object(
+                     'a', core.fn_list_count('finance.list.count.reserve_one', 'finance.list.count.reserve_other', v_n_res),
+                     'b', core.fn_list_count('finance.list.count.goal_one', 'finance.list.count.goal_other', v_n - v_n_res)))
+             WHEN v_n_res > 0 THEN core.fn_list_count('finance.list.count.reserve_one', 'finance.list.count.reserve_other', v_n_res)
+             WHEN v_n > 0 THEN core.fn_list_count('finance.list.count.goal_one', 'finance.list.count.goal_other', v_n) END,
         CASE WHEN v_sum IS NOT NULL AND NOT COALESCE(v_gap, false)
              THEN core.fn_ui_tpl('finance.list.note.saved', jsonb_build_object('sum', core.fn_ui_money(v_sum, 'EUR'))) END,
         ARRAY[core.fn_list_group('reserves', core.fn_ui_tpl('finance.list.group.reserves'), v_res),

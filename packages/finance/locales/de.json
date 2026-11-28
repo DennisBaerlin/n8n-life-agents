@@ -1351,7 +1351,6 @@
   "finance.list.flag.premium_missing": "Beitrag fehlt",
   "finance.list.flag.value_missing": "Wert fehlt",
   "finance.list.flag.statement_missing": "Renteninfo fehlt",
-  "finance.list.flag.fixed_rate_ends": "Bindung endet",
   "finance.list.value.pension_projection": "im Monat, Hochrechnung",
   "finance.list.value.pension_reached": "im Monat, bisher erreicht",
   "finance.list.value.goal_target": "von {target}",
@@ -1366,5 +1365,7 @@
   "finance.list.detail.goal_rate": "Sparrate {amount} {rhythm}",
   "finance.enum.savings_goal_kind.goal": "Sparziel",
   "finance.enum.savings_goal_kind.maintenance_reserve": "Instandhaltungsrücklage",
-  "finance.enum.savings_goal_kind.emergency_reserve": "Notreserve"
+  "finance.enum.savings_goal_kind.emergency_reserve": "Notreserve",
+  "finance.list.count.reserve_one": "{n} Rücklage",
+  "finance.list.count.reserve_other": "{n} Rücklagen"
 }

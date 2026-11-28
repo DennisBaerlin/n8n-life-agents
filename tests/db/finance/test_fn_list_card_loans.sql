@@ -2,7 +2,7 @@
 -- finance.fn_list_card_loans(p) + finance.fn_loan_fixed_rate_warn(d) — Liste „Kredite“ (Listen-Karte v1, §3.13).
 --   0) fn_loan_fixed_rate_warn: [heute, heute + finance.fixed_rate_warn_months) -> true; genau die Grenze, vorbei, NULL -> false.
 --   1) ausstehende Kredite (fn_loan_is_outstanding); Gruppen loans · paused · kids (Kreditnehmer role child); abgeloest fehlt.
---   2) Zeile: Zeichen des Kreditkontos, Wert = Restschuld positiv in Kontowaehrung; Marke „Bindung endet“ im Warnfenster;
+--   2) Zeile: Zeichen des Kreditkontos, Wert = Restschuld positiv in Kontowaehrung; Marke „Zinsbindung endet“ im Warnfenster;
 --      Einzelheiten Bank, Rate, Zins.
 --   3) Note „zusammen {sum} Restschuld (ohne Kinder)“ = Summe abs(current_remaining_debt_eur) ohne Kinder.
 --   4) Kind -> forbidden.
@@ -50,7 +50,7 @@ BEGIN
   IF (v_row->'value'->>'value')::numeric IS DISTINCT FROM (SELECT abs(current_remaining_debt) FROM finance.loan_overview WHERE id = v_home)
      OR v_row->>'symbol' IS DISTINCT FROM (SELECT finance.fn_account_emoji(a.emoji, a.account_type) FROM finance.loans l
                                              JOIN finance.accounts a ON a.id = l.loan_account_id WHERE l.id = v_home)
-     OR v_row->'flag'->'text'->>'value' IS DISTINCT FROM 'finance.list.flag.fixed_rate_ends'
+     OR v_row->'flag'->'text'->>'value' IS DISTINCT FROM 'finance.app.loans.fixed_ends'
      OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_row->'detail') d WHERE d->>'value' = 'finance.list.detail.rate') THEN
     RAISE EXCEPTION 'FAIL [2] Zeile: %', v_row;
   END IF;

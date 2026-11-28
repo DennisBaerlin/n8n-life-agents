@@ -1351,7 +1351,6 @@
   "finance.list.flag.premium_missing": "보험료 없음",
   "finance.list.flag.value_missing": "금액 없음",
   "finance.list.flag.statement_missing": "연금 안내 없음",
-  "finance.list.flag.fixed_rate_ends": "고정금리 종료",
   "finance.list.value.pension_projection": "월, 예상",
   "finance.list.value.pension_reached": "월, 현재까지",
   "finance.list.value.goal_target": "목표 {target}",
@@ -1366,5 +1365,7 @@
   "finance.list.detail.goal_rate": "저축 {amount} {rhythm}",
   "finance.enum.savings_goal_kind.goal": "저축 목표",
   "finance.enum.savings_goal_kind.maintenance_reserve": "수선 적립금",
-  "finance.enum.savings_goal_kind.emergency_reserve": "비상금"
+  "finance.enum.savings_goal_kind.emergency_reserve": "비상금",
+  "finance.list.count.reserve_one": "적립금 {n}개",
+  "finance.list.count.reserve_other": "적립금 {n}개"
 }

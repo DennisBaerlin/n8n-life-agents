@@ -3,7 +3,7 @@
 --   Handler der Registry chat_lists (Schluessel loans). Quelle finance.loan_overview mit finance.fn_loan_is_outstanding
 --   (active + paused). Gruppen: loans · paused · kids (Kreditnehmer role child; zaehlen in keine Summe).
 --   Zeile: Zeichen des Kreditkontos (finance.fn_account_emoji), Name, Restschuld positiv in Kontowaehrung; Marke
---   „Bindung endet“ (warn) ueber finance.fn_loan_fixed_rate_warn. Einzelheiten Bank, Kreditnehmer (nur Kinder), Rate, Zins, Zinsbindung bis,
+--   „Zinsbindung endet“ (warn, Text der Uebersicht finance.app.loans.fixed_ends) ueber finance.fn_loan_fixed_rate_warn. Einzelheiten Bank, Kreditnehmer (nur Kinder), Rate, Zins, Zinsbindung bis,
 --   schuldenfrei (Monat der Hochrechnung, nur wenn sie vor dem Laufzeitende fertig ist).
 --   Note „zusammen {sum} Restschuld“ ohne Kinder; entfaellt, wenn einer Restschuld der Kurs fehlt.
 --   Sichtbarkeit: nur owner/partner, sonst forbidden. SECURITY DEFINER + gepinnter search_path + REVOKE PUBLIC.
@@ -59,7 +59,7 @@ BEGIN
                             THEN core.fn_ui_tpl('finance.list.detail.payoff',
                                      jsonb_build_object('month', core.fn_ui_month(lo.payoff_date_projected))) END),
                    'flag', CASE WHEN finance.fn_loan_fixed_rate_warn(lo.interest_rate_fixed_until)
-                                THEN jsonb_build_object('text', core.fn_ui_tpl('finance.list.flag.fixed_rate_ends'), 'tone', 'warn') END,
+                                THEN jsonb_build_object('text', core.fn_ui_tpl('finance.app.loans.fixed_ends'), 'tone', 'warn') END,
                    'kid', COALESCE(hp.role = 'child', false)) AS r
           FROM finance.loan_overview lo
           LEFT JOIN finance.accounts la ON la.id = lo.loan_account_id

@@ -319,7 +319,7 @@ BEGIN
     FROM agent.core_contexts WHERE name LIKE '\_\_rt\_%';
   IF v_got IS DISTINCT FROM '__rt_keep=bleibt, __rt_new=gesichert neu, __rt_new_old=standard, __rt_upd=gesichert' THEN
     RAISE EXCEPTION 'FAIL fn_backup_restore_filtered [neue Spalte an core_contexts]: %', v_got; END IF;
-  -- Zeitstempel kommen wie bisher nicht aus der Sicherung.
+  -- Zeitstempel kommen nicht aus der Sicherung.
   IF (SELECT created_at FROM agent.core_contexts WHERE name = '__rt_upd') IS DISTINCT FROM v_created
      OR EXISTS (SELECT 1 FROM agent.core_contexts WHERE name LIKE '\_\_rt\_%' AND created_at < '2001-01-01') THEN
     RAISE EXCEPTION 'FAIL fn_backup_restore_filtered [created_at aus der Sicherung uebernommen]'; END IF;

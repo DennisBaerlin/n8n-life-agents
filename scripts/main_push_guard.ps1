@@ -86,9 +86,11 @@ if ($parents.Count -eq 1) {
     $changed = @(& git -C $RepoRoot -c core.quotepath=off diff --name-only --no-renames $parents[0] $tip)
     if ($changed.Count -eq 1 -and $changed[0] -eq $PinFile) {
         # Dieselben Workflows wie fuer den Pin selbst: Ist der Elternteil schon Remote-main, waere sein eigener Diff leer.
-        if (@(Get-PinParentProblems $required (Get-Runs $parents[0]) $parents[0]).Count -eq 0) {
-            Write-Host '  [OK] Pin-Commit auf gruenem Stand' -ForegroundColor Green; exit 0
-        }
+        $parentProblems = @(Get-PinParentProblems $required (Get-Runs $parents[0]) $parents[0])
+        if ($parentProblems.Count -eq 0) { Write-Host '  [OK] Pin-Commit auf gruenem Stand' -ForegroundColor Green; exit 0 }
+        $short = $parents[0].Substring(0, 8)
+        Write-Host "  [FAIL] Pin-Commit: Elternteil $short ohne gruene GitHub-Laeufe ($($parentProblems -join ', ')). Je Workflow 'gh workflow run <name>.yml --ref <branch auf $short>', warten mit scripts/check_ci_status.ps1 -Wait <name> -Sha $short" -ForegroundColor Red
+        exit 1
     }
 }
 $short = $tip.Substring(0, 8)

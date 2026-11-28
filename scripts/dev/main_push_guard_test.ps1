@@ -231,6 +231,8 @@ try {
     Assert-Exit 'Elternstand = origin/main, nur ci gruen: Exit 1' 1 (Invoke-Guard (@('-Ref', 'pin3') + $toMain))
     Set-Runs ((New-Runs $base3 @('ci', 'genericity')) + @(New-Run 'free-gates' $base3 'completed' 'failure'))
     Assert-Exit 'Elternstand = origin/main, free-gates rot: Exit 1' 1 (Invoke-Guard (@('-Ref', 'pin3') + $toMain))
+    $o = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $guard -Ref pin3 @toMain -RunsFile $runsFile) -join "`n"
+    Assert-True 'Meldung nennt den Elternstand und was ihm fehlt' ($o -match "Elternteil $($base3.Substring(0, 8)).*\(free-gates: rot \(failure\)\)") $o
     Set-Runs (New-Runs $base3 $all)
     Assert-Exit 'Elternstand = origin/main, alle drei gruen: Exit 0' 0 (Invoke-Guard (@('-Ref', 'pin3') + $toMain))
 

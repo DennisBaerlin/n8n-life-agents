@@ -9,8 +9,9 @@
 --       (deren Live-persons[] leeren, nur fuer Kontexte, die das Bundle mitbringt; sonst verloere ein Bundle
 --       ohne sie die Live-Facts / der Orphan-Check blockte den family-Write). Form-getrieben ueber den
 --       reservierten Core-Key persons[] statt des Literals finance_profile (bewusst nicht registry-getrieben:
---       das Bundle ist Daten, die Registry kann zum Restore-Zeitpunkt abweichen). Geschrieben wird jede Spalte, deren
---       Schluessel die Zeile traegt, ausser id, created_at, updated_at.
+--       das Bundle ist Daten, die Registry kann zum Restore-Zeitpunkt abweichen). Immer geschrieben werden description,
+--       agent_name, load_strategy, content und metadata ({} ohne Schluessel), jede weitere Spalte nur, wenn die Zeile
+--       ihren Schluessel traegt; id, created_at und updated_at nie.
 --     * agent.monitor_triggers (origin='user'): DELETE origin='user' (observations CASCADE) + Fresh-id-
 --       Insert (kein UNIQUE(domain,lower(label))-Bruch gegen bestehende user-Zeilen; nichts referenziert
 --       Trigger-ids ausser den ausgeschlossenen observations).
@@ -138,8 +139,9 @@ BEGIN
             END IF;
             -- Fester Teil: diese Spalten werden immer geschrieben, auch wenn der Schluessel fehlt. Leeres managed_by/package
             -- faellt weg (UPDATE haelt den Bestand, INSERT nimmt unten agent/core).
-            v_row := (v_row - ARRAY(SELECT k FROM unnest(ARRAY['managed_by','package']) k WHERE COALESCE(v_row->>k, '') = ''))
-                     || jsonb_build_object('description', v_row->>'description', 'agent_name', NULLIF(v_row->>'agent_name',''),
+            IF COALESCE(v_row->>'managed_by', '') = '' THEN v_row := v_row - 'managed_by'; END IF;
+            IF COALESCE(v_row->>'package', '') = '' THEN v_row := v_row - 'package'; END IF;
+            v_row := v_row || jsonb_build_object('description', v_row->>'description', 'agent_name', NULLIF(v_row->>'agent_name',''),
                                            'load_strategy', v_row->>'load_strategy', 'content', v_row->>'content',
                                            'metadata', COALESCE(v_row->'metadata', '{}'::jsonb));
             IF NOT EXISTS (SELECT 1 FROM agent.core_contexts c WHERE c.name = v_row->>'name') THEN

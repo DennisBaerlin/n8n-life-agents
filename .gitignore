@@ -3,8 +3,7 @@
 node_modules/
 .DS_Store
 
-# Maschinen-lokale Mirrors + Snapshots (der getrackte Baum packages/*/workflows/ + packages/*/db/ ist Source of Truth)
-#   .local/agent_contexts/ = DB-core_contexts-Mirror (persoenliche Daten), .local/backups/ = Pre-Pull-Snapshots
+# Maschinen-lokal: Backlog, Uebergaben, Sicherungen von Hand, Substrat-Zustand (kann persoenliche Daten tragen)
 .local/
 # Das Backlog ist privat (.local/BACKLOG.md): nie im Wurzelordner anlegen, das Repo ist oeffentlich
 /BACKLOG.md

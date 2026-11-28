@@ -26,7 +26,7 @@ const a = run(res([
   { key: 'a', label: tpl('g.a'), sum: money(42.3), sum_note: tpl('pm'), count: 2, rows: [ row('Kfz <Test> & Co'), row('Recht', { value: null, note: null, flag: { text: tpl('f.p'), tone: 'warn' } }) ] },
   { key: 'k', label: tpl('g.k'), sum: null, count: 1, kid: true, rows: [ row('Kind', { detail: null }) ] } ]));
 const sp = (s) => String(s).replace(/[  ]/g, ' ');   // Intl setzt vor € ein geschuetztes Leerzeichen
-Object.assign(out, { html: sp(a.html), plain: a.plain, mode: a.mode, gaps: a.gaps });
+Object.assign(out, { html: sp(a.html), mode: a.mode, gaps: a.gaps, keys: Object.keys(a).sort().join(',') });
 out.single = sp(run(res([ { key: 'a', label: null, count: 1, rows: [ row('Einzeln') ] } ])).html);
 const big = Array.from({ length: 40 }, (_, i) => row('N'.repeat(100) + i));
 const b = run(res([ { key: 'a', label: tpl('g.a'), count: 45, rows: big } ], tpl('core.list.more', { n: 5 })));
@@ -52,7 +52,7 @@ process.stdout.write(JSON.stringify(out));
     }
     Check 'Liste: Kinder-Gruppe ohne Summe, ohne Kasten bei leeren Einzelheiten' { $lo -and $lo.html.EndsWith("<b>Kinder</b>`n🚗 <b>Kind</b> · 123,90 € · vierteljährlich") }
     Check 'Liste: genau ein Eintrag -> Einzelheiten direkt darunter' { $lo -and $lo.single.EndsWith("🚗 <b>Einzeln</b> · 123,90 € · vierteljährlich`n`nBeispiel AG · Kinder") -and -not $lo.single.Contains('blockquote') }
-    Check 'Liste: Klartext-Kopie ohne Tags, Text-Modus, gaps durchgereicht' { $lo -and $lo.plain.Contains('Kfz <Test> & Co') -and -not $lo.plain.Contains('<b>') -and $lo.mode -eq 'text' -and $lo.gaps.total -eq 1 }
+    Check 'Liste: Text-Modus, gaps durchgereicht, keine Zeilen-Kopie fuers Modell' { $lo -and $lo.mode -eq 'text' -and $lo.gaps.total -eq 1 -and $lo.keys -eq 'count,gaps,html,mode' }
     Check 'Liste: 40 lange Zeilen <= 4096 Zeichen, Kopf bleibt, <= 90 Formatierungen' { $lo -and $lo.bigLen -le 4096 -and $lo.bigHead -and $lo.bigTags -le 90 }
     Check 'Liste: Vertrags-Beispiel tests/fixtures/list_card_v1.json rendert (Zeilen, Marke, Kinder-Gruppe)' { $lo -and $lo.fixture.Contains('<b>Kfz Beispiel</b>') -and $lo.fixture.Contains('<b>Rechtsschutz Beispiel</b>') -and $lo.fixture.Contains('<b>Unfall Kind Beispiel</b>') }
     Check 'Liste: zu lang -> Zeilen selbst weggelassen, Hinweis und {n} weitere bleibt am Ende' { $lo -and $lo.bigHint }

@@ -940,7 +940,7 @@ and sends it, the model only picks the key and writes at most one sentence after
 - **Rendering** (`agent.tool_show_list`, node `Render list`): `Get-UiRenderLibJs` formats typed values in the
   recipient's locale, `Get-CardRenderJs` sets the HTML (line kind `item`: symbol, bold name, value, note, ⚠️ flag); one
   expandable „Einzelheiten“ box per group, details directly below for a single entry. `const mode = 'text'` is the one
-  place where images or the Telegram table can be chosen later. The tool returns `{sent, count, gaps, shown_text}` and a
+  place where images or the Telegram table can be chosen later. The tool returns `{sent, count, gaps}` (no copy of the rows: with one the model repeated entries) and a
   note: one short sentence, or one sentence about the gaps plus one question.
 ---
 

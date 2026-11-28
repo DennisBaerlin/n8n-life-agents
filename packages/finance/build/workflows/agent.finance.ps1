@@ -198,7 +198,7 @@ $nToolSendBankTodos = New-ToolWorkflowNode 'tool_send_bank_todos' `
 # Listen im Chat (core:show_list, Paket fest; Schluessel nur in der Beschreibung: $fromAI kennt keine Werteliste).
 $financeLists = @(Get-ChatListCatalog $RepoRoot 'finance')
 $nToolShowList = New-AdvisorToolNode 'tool_show_list' (Resolve-CoreServiceAlias 'core:show_list' $CoreServiceMap) `
-    ('SHOW A WHOLE LIST. Use when the user asks for a complete list of: ' + (($financeLists | ForEach-Object { "$($_.key) = $($_.description)" }) -join '; ') + '. The tool sends the list itself (rows, sums and missing data come from the database); never type entries or numbers yourself. For one entry, some entries, a sum over a period or a comparison do not use it: read with postgres_select and answer in plain text. Returns sent, count, gaps and shown_text.') `
+    ('SHOW A WHOLE LIST. Use when the user asks for a complete list of: ' + (($financeLists | ForEach-Object { "$($_.key) = $($_.description)" }) -join '; ') + '. The tool sends the list itself; never type, repeat or sum up its entries. For one entry, some entries, a sum over a period or a comparison do not use it: read with postgres_select and answer in plain text. Returns sent, count and gaps.') `
     @( ,@('list', ('Key of the list: ' + (($financeLists | ForEach-Object { $_.key }) -join ', ')), 'string') ) ([ordered]@{ package = 'finance' }) @(-16, 1040) -StartNode 'Start agent.finance'
 
 $nToolSendEmojiPicker = New-ToolWorkflowNode 'tool_send_account_emoji_picker' `

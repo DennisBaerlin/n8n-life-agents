@@ -73,8 +73,7 @@ function build(limit) {
 let res2 = build(shown);
 for (let n = shown - 1; n > 0 && !res2.whole; n--) res2 = build(n);
 const html = res2.html;
-const plain = html.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-return { json: { mode, html, plain, count: Number(res.count || 0), gaps: res.gaps || { total: 0 } } };
+return { json: { mode, html, count: Number(res.count || 0), gaps: res.gaps || { total: 0 } } };
 '@
     $render = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForEachItem'; jsCode = $renderJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
                           position = @(880, -100); id = (New-Id); name = 'Render list' }
@@ -89,8 +88,7 @@ return { json: { mode, html, plain, count: Number(res.count || 0), gaps: res.gap
         ,@('sent', 'true', 'boolean')
         ,@('count', "={{ $L.count }}", 'number')
         ,@('gaps', "={{ $L.gaps }}", 'object')
-        ,@('shown_text', "={{ $L.plain }}", 'string')
-        ,@('note', 'The list was already sent to the user as its own message (shown_text is a copy for you only). Do not repeat entries or numbers. Reply with exactly one short sentence; if gaps.total is above 0 it may instead be one sentence about what is missing plus one question whether to add it.', 'string')
+        ,@('note', 'The list was already sent to the user as its own message. Do not repeat it: name no entry, provider, amount or sum. Reply with exactly one short sentence; if gaps.total is above 0 it may instead be one sentence about what is missing plus one question whether to add it.', 'string')
     ) -Name 'Return sent'
     $retFailed = Build-Return @(1540, 0) @(
         ,@('ok', 'true', 'boolean')
@@ -101,7 +99,7 @@ return { json: { mode, html, plain, count: Number(res.count || 0), gaps: res.gap
 
     $sticky = Build-Sticky 'Doc Liste im Chat' @(120, -420) `
         'Liste im Chat (Seitenkanal-Versand ohne Write)' `
-        'Read list ruft core.fn_list_card (Registry core.chat_lists, Schlüssel list + fest gebundenes package; Rolle nur owner/partner, Testchat = Owner; Deckel 40 Zeilen; Texte in der Sprache des Empfängers). Abgelehnt oder DB-Fehler (unknown_list, package_inactive, forbidden ...) -> List refused (Werkzeug-Fehler, Modell korrigiert sich). Leer -> Return empty, nichts gesendet. Sonst Render list: Kopfzeile fett, Note, Gruppen-Überschrift mit „zusammen“ (nur bei mehr als einer Gruppe), je Eintrag eine Zeile (item: Symbol, fetter Name, Wert, Zusatz, Marke) und ein aufklappbarer Kasten „Einzelheiten“ je Gruppe; bei genau einem Eintrag stehen die Einzelheiten direkt darunter. Wäre die Nachricht zu lang, lässt Render list selbst Zeilen weg und hängt „und {n} weitere“ an. mode = text ist die Stelle für spätere Bild-Karten. Send list (HTML, onError continue) -> Sent? -> Return sent mit count, gaps und shown_text (Kopie für das Modell, damit es nicht abtippt) bzw. Return not sent.' 340 680
+        'Read list ruft core.fn_list_card (Registry core.chat_lists, Schlüssel list + fest gebundenes package; Rolle nur owner/partner, Testchat = Owner; Deckel 40 Zeilen; Texte in der Sprache des Empfängers). Abgelehnt oder DB-Fehler (unknown_list, package_inactive, forbidden ...) -> List refused (Werkzeug-Fehler, Modell korrigiert sich). Leer -> Return empty, nichts gesendet. Sonst Render list: Kopfzeile fett, Note, Gruppen-Überschrift mit „zusammen“ (nur bei mehr als einer Gruppe), je Eintrag eine Zeile (item: Symbol, fetter Name, Wert, Zusatz, Marke) und ein aufklappbarer Kasten „Einzelheiten“ je Gruppe; bei genau einem Eintrag stehen die Einzelheiten direkt darunter. Wäre die Nachricht zu lang, lässt Render list selbst Zeilen weg und hängt „und {n} weitere“ an. mode = text ist die Stelle für spätere Bild-Karten. Send list (HTML, onError continue) -> Sent? -> Return sent mit count und gaps (bewusst ohne die Zeilen: mit einer Kopie wiederholte das Modell Einträge) bzw. Return not sent.' 340 680
 
     $nodes = @($trig, $read, $ifOk, $err, $ifAny, $retEmpty, $render, $send, $ifSent, $retSent, $retFailed, $sticky)
     $conns = [ordered]@{

@@ -99,9 +99,9 @@ function Build-BookTransaction {
         'fn-Rückgabe {ok:false, reason}' `
         'Ungültige direction, amount<=0 oder fee auf inflow liefert die fn als {ok:false, reason} -> Transaction rejected reicht reason an den Agenten (weiche Rückfrage, kein RAISE/Owner-Alert). Nur ok=true bucht wirklich. Normalerweise fängt schon der Probelauf das vor der Karte ab.' 200 400
 
-    $stickyCash = Build-Sticky 'Bar bezahlt (Bargeld optional)' @(0, -700) `
+    $stickyCash = Build-Sticky 'Bar bezahlt (Bargeld optional)' @(-60, -760) `
         'Cash route: finance.fn_cash_route entscheidet, nie das Modell' `
-        'Ohne paid_in_cash geht account_name unverändert weiter. Bar bezahlt: gibt es ein Bargeld-Konto (Kontoart wallet, eigenes vor gemeinsamem), wird darauf gebucht, egal welchen Namen das Modell nannte. Sonst keine Buchung: Erwachsene bekommen die Frage mit zwei Knöpfen (Send cash question, Text in ihrer Sprache aus der DB); beim ersten Mal mit Erklärung, nach einem Nein kurz. Der Tipp landet ohne KI in finance.fn_handle_cash_cb (Nein merkt sich der Haushalt in core.config, Ja fragt nach dem Bestand für tool_create_account). Kind oder unbekannter Absender -> Cash refused. Läuft mit dem Haupt-Credential (liest agent.* und core.config), der Rest des Werkzeugs unter finance_rw.' 320 560
+        'Ohne paid_in_cash geht account_name unverändert weiter. Bar bezahlt: gibt es ein Bargeld-Konto (Kontoart wallet, eigenes vor gemeinsamem), wird darauf gebucht, egal welchen Namen das Modell nannte. Sonst keine Buchung: Erwachsene bekommen die Frage mit zwei Knöpfen (Send cash question, Text in ihrer Sprache aus der DB); beim ersten Mal mit Erklärung, nach einem Nein kurz. Der Tipp landet ohne KI in finance.fn_handle_cash_cb (Nein merkt sich der Haushalt in core.config, Ja fragt nach dem Bestand für tool_create_account). Kind oder unbekannter Absender -> Cash refused. Nach der Frage endet das Werkzeug mit Return asked (booked false, Hinweis ans Modell: keine Konto-Rückfrage, kein Konto anlegen). Läuft mit dem Haupt-Credential (liest agent.* und core.config), der Rest des Werkzeugs unter finance_rw.' 760 1260
 
     $nodes = @($trig, $route, $ifRefused, $errCash, $ifAsk, $sendAsk, $retAsk, $resAcct, $ifAcct, $errAcct) + $wg.Nodes + @(
                $summary, $reqApproval, $ifApproved, $retCancelled,

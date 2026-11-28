@@ -766,16 +766,16 @@
                   },
                   {
                       "parameters":  {
-                                         "content":  "## DB-Automatik\n**Cash route: finance.fn_cash_route entscheidet, nie das Modell**\n\nOhne paid_in_cash geht account_name unverändert weiter. Bar bezahlt: gibt es ein Bargeld-Konto (Kontoart wallet, eigenes vor gemeinsamem), wird darauf gebucht, egal welchen Namen das Modell nannte. Sonst keine Buchung: Erwachsene bekommen die Frage mit zwei Knöpfen (Send cash question, Text in ihrer Sprache aus der DB); beim ersten Mal mit Erklärung, nach einem Nein kurz. Der Tipp landet ohne KI in finance.fn_handle_cash_cb (Nein merkt sich der Haushalt in core.config, Ja fragt nach dem Bestand für tool_create_account). Kind oder unbekannter Absender -\u003e Cash refused. Läuft mit dem Haupt-Credential (liest agent.* und core.config), der Rest des Werkzeugs unter finance_rw.",
-                                         "height":  320,
-                                         "width":  560,
+                                         "content":  "## DB-Automatik\n**Cash route: finance.fn_cash_route entscheidet, nie das Modell**\n\nOhne paid_in_cash geht account_name unverändert weiter. Bar bezahlt: gibt es ein Bargeld-Konto (Kontoart wallet, eigenes vor gemeinsamem), wird darauf gebucht, egal welchen Namen das Modell nannte. Sonst keine Buchung: Erwachsene bekommen die Frage mit zwei Knöpfen (Send cash question, Text in ihrer Sprache aus der DB); beim ersten Mal mit Erklärung, nach einem Nein kurz. Der Tipp landet ohne KI in finance.fn_handle_cash_cb (Nein merkt sich der Haushalt in core.config, Ja fragt nach dem Bestand für tool_create_account). Kind oder unbekannter Absender -\u003e Cash refused. Nach der Frage endet das Werkzeug mit Return asked (booked false, Hinweis ans Modell: keine Konto-Rückfrage, kein Konto anlegen). Läuft mit dem Haupt-Credential (liest agent.* und core.config), der Rest des Werkzeugs unter finance_rw.",
+                                         "height":  760,
+                                         "width":  1260,
                                          "color":  4
                                      },
                       "type":  "n8n-nodes-base.stickyNote",
                       "typeVersion":  1,
                       "position":  [
-                                       0,
-                                       -700
+                                       -60,
+                                       -760
                                    ],
                       "id":  "3b3b2345-ff04-5fb5-a328-6c557f41542e",
                       "name":  "Bar bezahlt (Bargeld optional)"

@@ -26,7 +26,7 @@
 --   emoji (Listen-Zeichen, VS16 wird bereinigt; sonst {ok:false, code:'invalid_emoji'} mit der Liste, CHECK = Backstop);
 --   emoji_default = true setzt zurueck auf das Zeichen der Kontoart (NULL); beides zugleich -> conflicting_input.
 --   Ein neuer name mit fuehrendem Listen-Zeichen -> {ok:false, code:'emoji_in_name'}.
---   Bargeld-Konto (wallet): Kontonummer oder Festgeld-Feld -> {ok:false}; neuer Inhaber hat schon ein aktives Bargeld-Konto
+--   Bargeld-Konto (wallet): Kontonummer oder Festgeld-Feld -> {ok:false}; als Verrechnungskonto lehnt es fn_settlement_account_reason ab; neuer Inhaber hat schon ein aktives Bargeld-Konto
 --   -> {ok:false, code:'wallet_exists'} (Spiegel von CHECK finance_accounts_wallet_shape / Index finance_accounts_wallet_person_uq).
 --   RUECKGABE: {ok:true, account_id, emoji (wirksam), label, effective}. RAISE nur bei not-found (Resolve haette greifen muessen).
 -- ============================================================

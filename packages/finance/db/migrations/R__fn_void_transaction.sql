@@ -32,7 +32,8 @@
 --   "Gutschrift"): je beruehrtem Konto der neue Saldo und change = Saldo nachher - vorher (DB-Delta; Kauf + Gegen-
 --   buchung einer Uebernahme -> 0), je beruehrter Position Stueck/Einstand nach dem Trigger. card_lines = dieselbe
 --   Wirkung je Konto fuer die HITL-Karte (der Probelauf vor der Karte liefert exakt die Zahlen des echten Writes).
---   Je beruehrter Position zusaetzlich eine Hinweis-Zeile finance.note.void_holding_stays (sonst keine Depot-Zeile).
+--   Je beruehrter Position zusaetzlich {kind:'note', value:'finance.note.void_holding_stays', params:{symbol}}; ohne
+--   beruehrte Position entfaellt sie.
 --   Korrigierbar (Oversell-nach-Void (holding_id, resulting_shares), Reserve wuerde negativ (savings_goal_id,
 --   resulting_reserve), Bein im bestaetigten Stand eines anderen Kontos -> code partner_reconciled + account)
 --   -> {ok:false}.

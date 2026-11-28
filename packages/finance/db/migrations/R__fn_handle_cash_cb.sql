@@ -1,9 +1,9 @@
 -- ============================================================
 -- fn_handle_cash_cb (CALLBACK HANDLER) -- Registry-Handler des Callback-Prefix 'cash' (member_permeable)
 --   Knoepfe unter der Bargeld-Frage (fn_cash_route). Erwachsene (owner/partner) duerfen tippen, auch in der Gruppe
---   (der Tippende ist p.chat_id); Kind -> not_allowed. Der Tipp ist die Antwort, keine Karte: er aendert kein Geld und ist
+--   (der Tippende ist p.chat_id); Kind oder unbekannter Absender -> not_allowed. Der Tipp ist die Antwort, keine Karte: er aendert kein Geld und ist
 --   mit dem anderen Knopf jederzeit umkehrbar (docs/reference/packages.md *Knopf statt Karte*).
---   cash:no  -> fn_set_cash_tracking(declined true), Nachricht wird done_no; Mitglied -> owner_notice in Owner-Sprache.
+--   cash:no  -> fn_set_cash_tracking(declined true), Nachricht wird done_no; Partner -> owner_notice in Owner-Sprache.
 --   cash:yes -> Bargeld-Konto fuer den Tippenden schon da: Toast mit Namen, Text bleibt. Sonst declined false (das Nein gilt
 --               nicht mehr) und die Nachricht bittet um den Bestand nach dem Einkauf; angelegt wird erst ueber
 --               tool_create_account (Karte). Der Bar-Einkauf selbst wird nicht nachgebucht (Bestand ist der Stand danach).

@@ -46,8 +46,30 @@ function Get-LiveUsageCommand([string]$Runtime, [string]$Project, [string]$After
 }
 
 # Das SQL beginnt immer lesend; jede Sitzung ueber diesen Weg kann nicht schreiben.
+# search_path: der Datenbank-Pfad der App ist pg_catalog, agent, core; die n8n-Tabellen (execution_entity, workflow_entity,
+# execution_data) liegen in public und waeren ohne Praefix "unbekannt". VERBOSITY sqlstate: psql schreibt Fehler nur als
+# "ERROR:  <code>" auf stderr; der Meldungstext koennte Werte aus Daten oder SQL zitieren (Get-LiveSqlErrorText).
 function Get-LiveReadOnlySql([string]$Sql) {
-    "\pset format unaligned`n\pset tuples_only on`n\pset fieldsep '\t'`nSET default_transaction_read_only = on;`n" + ($Sql -replace "`r", '')
+    "\pset format unaligned`n\pset tuples_only on`n\pset fieldsep '\t'`n\set VERBOSITY sqlstate`n" +
+    "SET default_transaction_read_only = on;`nSET search_path = pg_catalog, agent, core, public;`n" + ($Sql -replace "`r", '')
+}
+
+# Fehlerzeile ohne Werte aus dem stderr von psql: nur Zeilen der Form "ERROR:  <SQLSTATE>" zaehlen, jede andere Zeile faellt
+# weg; der Text zum Code ist fest. $null = kein psql-Fehler erkannt.
+$script:LiveSqlStateText = @{
+    '42P01' = 'Tabelle oder Sicht unbekannt'; '42703' = 'Spalte unbekannt'; '42601' = 'Syntaxfehler'
+    '42883' = 'Funktion oder Operator unbekannt'; '42501' = 'keine Berechtigung'; '25006' = 'Schreibversuch in lesender Sitzung'
+    '3F000' = 'Schema unbekannt'; '42804' = 'Datentyp passt nicht'; '57014' = 'Abfrage abgebrochen'
+}
+function Get-LiveSqlErrorText([string[]]$ErrLines) {
+    foreach ($l in @($ErrLines)) {
+        if ("$l" -cmatch '^(?:psql:[^ ]* )?(?:ERROR|FATAL):\s+([0-9A-Z]{5})\s*$') {
+            $code = $Matches[1]
+            if ($script:LiveSqlStateText.ContainsKey($code)) { return "SQLSTATE $code ($($script:LiveSqlStateText[$code]))" }
+            return "SQLSTATE $code"
+        }
+    }
+    return $null
 }
 
 function Get-LiveRuntimeCommand([string]$Project) { "docker inspect -f '{{.State.Running}}' $Project-master" }
@@ -55,8 +77,8 @@ function Get-LiveRuntimeCommand([string]$Project) { "docker inspect -f '{{.State
 # --- Ausfuehrung ---------------------------------------------------------------------------------------------------------
 function ConvertTo-ArgQuoted([string]$s) { '"' + ($s -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"' }
 
-# Fuehrt eine Datei mit Argumenten aus, schreibt $Stdin (UTF-8 ohne BOM) auf stdin; stderr bleibt draussen (eine psql-Meldung
-# kann Werte zitieren). Liefert @{ Lines; Rc }.
+# Fuehrt eine Datei mit Argumenten aus, schreibt $Stdin (UTF-8 ohne BOM) auf stdin. stderr geht nie roh nach aussen (eine
+# psql-Meldung kann Werte zitieren), nur als Zeilen Err fuer Get-LiveSqlErrorText. Liefert @{ Lines; Rc; Err }.
 function Invoke-NativeStdin([string]$File, [string[]]$ArgList, [string]$Stdin = '') {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     # Process.Start sucht nur .exe; ein .cmd auf dem PATH (Test-Attrappen) laeuft ueber cmd.exe.
@@ -73,9 +95,9 @@ function Invoke-NativeStdin([string]$File, [string[]]$ArgList, [string]$Stdin = 
     try { if ($bytes.Length) { $p.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length) }; $p.StandardInput.Close() } catch { }
     $out = $p.StandardOutput.ReadToEnd()
     $p.WaitForExit()
-    $null = $errTask.Result
+    $errText = [string]$errTask.Result
     $lines = @(); if ($out.Length) { $lines = @($out -split "`r?`n"); if ($lines[-1] -eq '') { $lines = @($lines[0..($lines.Count - 2)]) } }
-    [pscustomobject]@{ Lines = $lines; Rc = $p.ExitCode }
+    [pscustomobject]@{ Lines = $lines; Rc = $p.ExitCode; Err = @($errText -split "`r?`n" | Where-Object { $_ -ne '' }) }
 }
 
 # Windows: `bash` auf dem PATH ist oft das WSL-Relais (kein Docker, anderes Dateisystem); die Git-Bash liegt neben git.
@@ -115,11 +137,11 @@ function Get-LiveRuntime($Target) {
     return 'classic'
 }
 
-# SQL lesend auf dem Ziel (beide Laufzeiten); Zeilen "art<TAB>wert" usw. Liefert @{ Lines; Rc; Runtime }.
+# SQL lesend auf dem Ziel (beide Laufzeiten); Zeilen "art<TAB>wert" usw. Liefert @{ Lines; Rc; Runtime; ErrorText } (ErrorText ohne Werte oder $null).
 function Invoke-LiveSql($Target, [string]$Sql) {
     $rt = Get-LiveRuntime $Target
     $r = Invoke-LiveRemote $Target (Get-LiveSqlCommand $rt $Target.Project) (Get-LiveReadOnlySql $Sql)
-    [pscustomobject]@{ Lines = $r.Lines; Rc = $r.Rc; Runtime = $rt }
+    [pscustomobject]@{ Lines = $r.Lines; Rc = $r.Rc; Runtime = $rt; ErrorText = (Get-LiveSqlErrorText $r.Err) }
 }
 
 function Invoke-LiveUsage($Target, [string]$After = '', [int]$Limit = 5000) {

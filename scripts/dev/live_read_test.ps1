@@ -34,9 +34,22 @@ Write-Host 'Lesende Sitzung'
 $sql = Get-LiveReadOnlySql "SELECT 1;`r`n"
 Assert-True 'SET default_transaction_read_only = on steht vor dem SQL' ($sql.IndexOf('SET default_transaction_read_only = on;') -ge 0 -and $sql.IndexOf('SET default_transaction_read_only') -lt $sql.IndexOf('SELECT 1'))
 Assert-True 'CR entfernt' ($sql -notmatch "`r")
+# Die n8n-Tabellen liegen in public, der Datenbank-Pfad der App kennt nur pg_catalog, agent, core.
+Assert-True 'search_path haengt public hinten an (n8n-Tabellen ohne Praefix)' ($sql -match '(?m)^SET search_path = pg_catalog, agent, core, public;$' -and $sql.IndexOf('SET search_path') -lt $sql.IndexOf('SELECT 1'))
+Assert-True 'psql meldet Fehler nur als SQLSTATE (kein Meldungstext mit Werten)' ($sql -match '(?m)^\\set VERBOSITY sqlstate$')
+
+Write-Host 'Fehlerzeile ohne Werte'
+Assert-True 'ERROR mit SQLSTATE -> Code + fester Text' ((Get-LiveSqlErrorText @('ERROR:  42P01')) -eq 'SQLSTATE 42P01 (Tabelle oder Sicht unbekannt)')
+Assert-True 'unbekannter Code -> nur der Code' ((Get-LiveSqlErrorText @('ERROR:  22P02')) -eq 'SQLSTATE 22P02')
+Assert-True 'Zeilen mit Text (koennten Werte zitieren) fallen weg' ($null -eq (Get-LiveSqlErrorText @('ERROR:  relation "x" does not exist', 'LINE 1: SELECT secret')))
+Assert-True 'kein stderr -> kein Text' ($null -eq (Get-LiveSqlErrorText @()))
+Assert-True 'psql-Praefix bei SQL von stdin' ((Get-LiveSqlErrorText @('psql:<stdin>:6: ERROR:  42703')) -eq 'SQLSTATE 42703 (Spalte unbekannt)')
 
 Write-Host 'Laufzeit-Erkennung (Aufruf-Attrappe statt ssh/docker)'
-function Invoke-LiveRemote($Target, [string]$Command, [string]$Stdin = '') { $script:lastCmd = $Command; $script:fake }
+function Invoke-LiveRemote($Target, [string]$Command, [string]$Stdin = '') {
+    $script:lastCmd = $Command; if ($Stdin) { $script:lastStdin = $Stdin }
+    if ($script:fakeSql -and $Command -notmatch 'docker inspect') { return $script:fakeSql }; return $script:fake
+}
 $t = [pscustomobject]@{ Kind = 'ssh'; Project = 'lifeagents'; Access = $null; Container = '' }
 $script:fake = [pscustomobject]@{ Lines = @('true'); Rc = 0 }
 Assert-True 'master laeuft -> compose' ((Get-LiveRuntime $t) -eq 'compose')
@@ -54,6 +67,10 @@ Assert-True 'ssh nicht erreichbar -> Fehler, nie still "classic"' $threw
 $tl = [pscustomobject]@{ Kind = 'local'; Project = 'lifeagents'; Access = $null; Container = '' }
 $script:fake = [pscustomobject]@{ Lines = @(); Rc = 255 }
 Assert-True 'Rc 255 bei lokalem Ziel ist kein ssh-Fehler' ((Get-LiveRuntime $tl) -eq 'classic')
+$script:fake = [pscustomobject]@{ Lines = @(); Rc = 1 }; $script:fakeSql = [pscustomobject]@{ Lines = @(); Rc = 3; Err = @('psql:<stdin>:6: ERROR:  42P01') }
+$rs = Invoke-LiveSql $tl 'SELECT 1 FROM execution_entity;'
+Assert-True 'Invoke-LiveSql reicht den psql-Fehler als Text ohne Werte durch' ($rs.Rc -eq 3 -and $rs.ErrorText -eq 'SQLSTATE 42P01 (Tabelle oder Sicht unbekannt)')
+Assert-True 'das SQL ging mit erweitertem search_path an psql' ($script:lastStdin -match 'SET search_path = pg_catalog, agent, core, public;')
 
 Write-Host 'Sperrlisten-Skript: das Ziel-Objekt ueberschreibt nicht den Pfad der Ausgabedatei ($target)'
 $refresh = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\refresh_privacy_denylist.ps1'))

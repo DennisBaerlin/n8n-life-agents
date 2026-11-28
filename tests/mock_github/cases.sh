@@ -26,8 +26,8 @@ fail() { printf 'FAIL %s: %s\n' "$1" "$2"; fails=$((fails + 1)); }
 # Das Projekt signiert (provisioning/keys/release-signing.gpg, eingebettet in install.sh): die Fake-Releases tragen
 # wie echte SHA256SUMS + SHA256SUMS.sig, unterschrieben mit einem kurzlebigen TEST-Schluessel; jeder Lauf zeigt per
 # LIFEAGENTS_RELEASE_KEYRING auf dessen Bund (install.sh nimmt ein gesetztes Bund vor dem eingebetteten Schluessel).
-# Das .sha256-Sidecar bleibt im Release (fuer aeltere CLIs), wird aber nie mehr geprueft; ohne Bund bricht jeder Weg ab
-# (update_no_keyring_refused).
+# Aeltere Releases tragen noch ein .sha256-Sidecar (die Fake-Releases hier auch): es wird nie geprueft, ohne Bund bricht jeder
+# Weg ab (update_no_keyring_refused).
 rm -rf "$W"; mkdir -p "$REL/$TAG" "$REL/$BADSHA_TAG" "$W/gnupg"; chmod 700 "$W/gnupg"
 export GNUPGHOME="$W/gnupg"
 gpg --batch --passphrase '' --quick-generate-key 'release-fetch-test signer' ed25519 sign never >/dev/null 2>&1

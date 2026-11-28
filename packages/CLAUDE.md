@@ -68,7 +68,7 @@ Symptom → Fix; Fallgeschichten → `docs/reference/packages.md` *Build-Gotchas
 
 - **`create_*`** neue Stammdaten-Entität (Pflicht-Dubletten-Node; darf verknüpfte Zeilen erzeugen). Ausnahme `create_case_task` (disposable Child, kein Dubletten-Node, kein HITL).
 - **`book_*`** verbucht Transaktionen auf bestehende Entitäten. **`set_*`** partielles UPDATE (`COALESCE(NULLIF(p->>'feld',''), spalte)`), legt nichts an; entitäts-besessene Recurring in-place ändern und beim Deaktivieren mit-pausieren; Validity-Split nur im standalone `set_recurring_payment`.
-- **`record_*`** idempotenter UPSERT auf externen Schlüssel · **`cancel_*`** Abbruch auf terminalen Nicht-Erfolgs-Status mit Historie · **`export_*`** Datei-Egress (erster gegateter READ-Egress) — alle Rang 0 (`owner_info`-fähig) in der einen Verb→Rang-Map `scripts/build/lib/approval_matrix.ps1` + `approval_matrix`-Block des Pakets. **`reset_*`** nie Agent-Tool (Owner-Ops), abgegrenzt von `purge` (Paket-Deinstallation) und `clear_*` (Test-Sentinel).
+- **`record_*`** idempotenter UPSERT auf externen Schlüssel · **`cancel_*`** Abbruch auf terminalen Nicht-Erfolgs-Status mit Historie · **`export_*`** Datei-Egress (erster gegateter READ-Egress). Alle Verben mit Mindest-Stufe: `$ApprovalVerbFloor` (`scripts/build/lib/approval_matrix.ps1`). **`reset_*`** nie Agent-Tool (Owner-Ops), abgegrenzt von `purge` (Paket-Deinstallation) und `clear_*` (Test-Sentinel).
 - Read/Helper: `resolve_*` (Name→ID, 0/>1 → `Build-ToolError`), `get_*`, `fetch_*`, `verify_*`/`validate_*`, `<entity>_context()`. Begründungen → `docs/reference/packages.md` *Entscheidungen*.
 
 ### Post-State-Vertrag (Erfolgs-Rückgabe)

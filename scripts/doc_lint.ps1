@@ -25,6 +25,8 @@
 #      -> Sektion in derselben Datei. Korpus fuer 8/8b zusaetzlich README/AGENTS/CONTRIBUTING/SECURITY und docs/*.md
 #      (nicht rekursiv, ohne fn_catalog.md) + .claude/skills/*/SKILL.md. Selbst-Asserts vor dem Scan (synthetische
 #      Positiv-/Negativ-Beispiele) gegen stilles Sterben der Extraktion: schlagen sie fehl, bricht das Lint hart ab.
+#   8c) Zeiger "contract_lint N" trifft eine Regel dort; "L1-Lx" in Zeilen ueber layout_lint endet auf dessen hoechster
+#      Regel (Korpus wie 8 + .pre-commit-config.yaml); Sektions-Anker in .env.example-Kommentaren loesen auf.
 #   9) Laengen-Gate fuer jede CLAUDE.md (hart > 200 Zeilen oder > 14 KB; Root > 10 KB; Hinweis Root > 150 Zeilen).
 #   9b) SKILL.md hart > 10 KB; description hart > 300 Zeichen; kein SKILL.md oder keine description-Zeile ist ebenfalls ein Fehler.
 #  10) Site-Befehls-Paritaet: Befehls-Tabelle der Showcase-Site
@@ -415,6 +417,48 @@ $anchorPointerRx = [regex]'(?:`(?<file>[^`]+\.md)`|\[[^\]]*\]\((?<file>[^)\s]+\.
 $innerAnchorRxA = [regex]'(?:\bs\.|\bsiehe\b|\bSiehe\b|→|->)\s*(?<!\*)\*([^*]+)\*(?!\*)'
 $innerAnchorRxB = [regex]'(?<!\*)\*([^*]+)\*(?!\*)\s+(?:oben|unten)\b'
 
+# 8c) Zeiger auf nummerierte Lint-Regeln und die Anker der Env-Vorlage.
+# Regel = (N) auf einer Kommentarzeile, die mit (N) beginnt ("(15)/(16)", "(17) ... + (18)"). Ihre Unterpunkte (a)
+# stehen in den folgenden Kommentarzeilen desselben Blocks und ergeben die Kennung Na.
+function Get-ContractRuleIds([string[]]$Lines) {
+    $ids = New-Object System.Collections.Generic.List[string]
+    $open = @()
+    foreach ($l in $Lines) {
+        if ($l -notmatch '^#') { $open = @(); continue }
+        if ($l -match '^#\s*\(\d+[a-z]?\)') {
+            $open = @()
+            foreach ($m in [regex]::Matches($l, '\((\d+)([a-z]?)\)')) {
+                $ids.Add($m.Groups[1].Value); $open += $m.Groups[1].Value
+                if ($m.Groups[2].Value) { $ids.Add($m.Groups[1].Value + $m.Groups[2].Value) }
+            }
+        }
+        foreach ($n in $open) { foreach ($m in [regex]::Matches($l, '(?<![\w.])\(([a-z])\)')) { $ids.Add($n + $m.Groups[1].Value) } }
+        foreach ($m in [regex]::Matches($l, '\((\d+[a-z])\)')) { if ($open.Count) { $ids.Add($m.Groups[1].Value) } }
+    }
+    $ids | Select-Object -Unique
+}
+$contractRefRx = [regex]'contract_lint(?:\.ps1)?`?\*{0,2}[ -]*(?:\(\s*)?(?:(?:Checks?|Regel|rules?)\s+)?(\d{1,2}[a-z]?(?:/\d{1,2}[a-z]?)*)(?![\w%]|\.\d)'
+function Get-ContractRefs([string]$Line) {
+    foreach ($m in $contractRefRx.Matches($Line)) { $m.Groups[1].Value -split '/' }
+}
+function Test-ContractRef([string]$Id, $Declared) { return (@($Declared) -ccontains $Id) }
+# Nur Zeilen ueber layout_lint: andere Lints haben eigene L-Nummern.
+function Get-LayoutRangeEnds([string]$Line) {
+    if ($Line -notmatch 'layout[_-]lint') { return }
+    foreach ($m in [regex]::Matches($Line, '\bL1\s*(?:–|-|\.\.|bis)\s*L(\d+)\b')) { $m.Groups[1].Value }
+}
+function Get-LayoutRuleMax([string[]]$Lines) {
+    $max = 0
+    foreach ($l in $Lines) { if ($l -match '^#\s+L(\d+)\s' -and [int]$Matches[1] -gt $max) { $max = [int]$Matches[1] } }
+    return $max
+}
+# Vorlagen-Kommentare tragen kein Markdown: Datei auch ohne Backticks, Sektion in *…* oder "…".
+$envAnchorRx = [regex]'`?(?<file>[\w./-]+\.md)`?\s*(?:(?:→|->)\s*)?(?:"(?<sec>[^"]+)"|\*(?<sec>[^*]+)\*)'
+function Get-EnvAnchors([string]$Line) {
+    if ($Line -notmatch '^\s*#') { return }
+    foreach ($m in $envAnchorRx.Matches($Line)) { [pscustomobject]@{ File = $m.Groups['file'].Value; Anchor = $m.Groups['sec'].Value } }
+}
+
 # --- Selbst-Asserts (Positiv-/Negativ-Beispiele) vor dem Scan: stirbt die Extraktion oder das
 # --- Matching still (Regex-Edit, PS-Verhalten), wird das Lint hart rot statt leise gruen.
 $selfTestFails = 0
@@ -440,6 +484,28 @@ $stM3 = $anchorPointerRx.Matches('vgl. `packages/CLAUDE.md` -> *Alpha*')
 if ($stM3.Count -ne 1)                                          { $selfTestFails++ }   # Pointer-Separator ASCII
 if ($innerAnchorRxB.Matches('… *Delta* oben …').Count -ne 1)    { $selfTestFails++ }
 if ($innerAnchorRxB.Matches('… **Fett** oben …').Count -ne 0)   { $selfTestFails++ }   # fett != Anker
+# Nummern-Zeiger und Vorlagen-Anker: je Form ein Treffer und ein Nicht-Treffer.
+$stDecl = @(Get-ContractRuleIds @('#   (6) Alpha', '#   (12) Block: (a) Schema', '#       (b) Paritaet', '', '# (15)/(16) Doppel', '# (17) E2E + (18) Methoden', '$x = 99 # (99)'))
+if ((($stDecl | Sort-Object) -join ',') -ne '12,12a,12b,15,16,17,18,6')       { $selfTestFails++ }
+if (((Get-ContractRefs '`contract_lint` (9b)') -join ',') -ne '9b')            { $selfTestFails++ }
+if (((Get-ContractRefs 'Gate: contract_lint 12e/12f.') -join ',') -ne '12e,12f') { $selfTestFails++ }
+if (((Get-ContractRefs '`contract_lint.ps1` Check 28') -join ',') -ne '28')    { $selfTestFails++ }
+if (@(Get-ContractRefs '`contract_lint` (SC1 Objekt-Form)').Count -ne 0)      { $selfTestFails++ }
+if (-not (Test-ContractRef '12' $stDecl))                                     { $selfTestFails++ }
+if (-not (Test-ContractRef '12a' $stDecl))                                    { $selfTestFails++ }
+if (Test-ContractRef '12z' $stDecl)                                           { $selfTestFails++ }
+if (Test-ContractRef '16a' $stDecl)                                           { $selfTestFails++ }   # kein (a) unter 16
+if (Test-ContractRef '99' $stDecl)                                            { $selfTestFails++ }
+if (((Get-LayoutRangeEnds 'layout_lint (Invarianten L1-L7)') -join ',') -ne '7') { $selfTestFails++ }
+if (((Get-LayoutRangeEnds '`layout_lint` L1–L9') -join ',') -ne '9')           { $selfTestFails++ }
+if (@(Get-LayoutRangeEnds 'mock_lint haelt L1-L3 ein').Count -ne 0)           { $selfTestFails++ }   # anderes L-Schema
+if ((Get-LayoutRuleMax @('#   L1 a', '#   L9 b', '# sonst L12')) -ne 9)       { $selfTestFails++ }
+$stEnv = @(Get-EnvAnchors '# repo (root CLAUDE.md "Alte-Policy").')
+if ($stEnv.Count -ne 1 -or $stEnv[0].File -ne 'CLAUDE.md' -or $stEnv[0].Anchor -ne 'Alte-Policy') { $selfTestFails++ }
+$stEnv2 = @(Get-EnvAnchors '# see `docs/x.md` -> *Alpha*')
+if ($stEnv2.Count -ne 1 -or $stEnv2[0].File -ne 'docs/x.md' -or $stEnv2[0].Anchor -ne 'Alpha')    { $selfTestFails++ }
+if (@(Get-EnvAnchors '# (docs/package-contract.md §3.8)').Count -ne 0)        { $selfTestFails++ }
+if (@(Get-EnvAnchors 'KEY=CLAUDE.md "x"').Count -ne 0)                        { $selfTestFails++ }   # nur Kommentarzeilen
 if ($selfTestFails -gt 0) {
     Fail 'doc_lint.ps1' "Check-8-Selbst-Assert fehlgeschlagen ($selfTestFails) -- Anker-Extraktion/-Matching defekt, Scan abgebrochen."
     Write-Host ""; Write-Host "doc_lint: $fails Drift-Befund(e)." -ForegroundColor Red
@@ -498,6 +564,38 @@ foreach ($doc in $anchorDocs) {
                 Fail "$rel`:$lineNo" "Interner Anker *$anchor* loest in $rel nicht auf -- Sektion umbenannt/verschoben? Cross-File-Verweis als ``datei.md`` *Sektion* schreiben."
             }
         }
+    }
+}
+
+# 8c) Quelle sind die Kopf-/Block-Kommentare der beiden Lints; leere Extraktion = Fail.
+$contractLint = Join-Path $RepoRoot 'scripts\contract_lint.ps1'
+$layoutLint   = Join-Path $RepoRoot 'scripts\layout_lint.ps1'
+$contractIds  = @(Get-ContractRuleIds ([System.IO.File]::ReadAllLines($contractLint)))
+$layoutMax    = Get-LayoutRuleMax ([System.IO.File]::ReadAllLines($layoutLint))
+if ($contractIds.Count -eq 0) { Fail 'scripts/contract_lint.ps1' 'Check 8c: keine Regel-Nummer extrahierbar.' }
+if ($layoutMax -eq 0)         { Fail 'scripts/layout_lint.ps1' 'Check 8c: keine L-Regel extrahierbar.' }
+foreach ($doc in (@($anchorDocs) + @(Get-Item (Join-Path $RepoRoot '.pre-commit-config.yaml')))) {
+    $rel = $doc.FullName.Substring($RepoRoot.Length + 1) -replace '\\', '/'
+    $lineNo = 0
+    foreach ($line in [System.IO.File]::ReadAllLines($doc.FullName)) {
+        $lineNo++
+        if ($line -match 'lint-ignore') { continue }
+        foreach ($id in @(Get-ContractRefs $line)) {
+            if (-not (Test-ContractRef $id $contractIds)) { Fail "$rel`:$lineNo" "Zeiger 'contract_lint $id': diese Regel gibt es in scripts/contract_lint.ps1 nicht." }
+        }
+        foreach ($end in @(Get-LayoutRangeEnds $line)) {
+            if ([int]$end -ne $layoutMax) { Fail "$rel`:$lineNo" "Regel-Bereich L1-L$end, scripts/layout_lint.ps1 reicht bis L$layoutMax." }
+        }
+    }
+}
+$lineNo = 0
+foreach ($line in [System.IO.File]::ReadAllLines((Join-Path $RepoRoot '.env.example'))) {
+    $lineNo++
+    if ($line -match 'lint-ignore') { continue }
+    foreach ($a in @(Get-EnvAnchors $line)) {
+        $target = Join-Path $RepoRoot ($a.File -replace '/', '\')
+        if (-not (Test-Path $target)) { Fail ".env.example:$lineNo" "Sektions-Pointer-Ziel existiert nicht: $($a.File)"; continue }
+        if (-not (Test-AnchorResolves (Get-DocSections $target) $a.Anchor)) { Fail ".env.example:$lineNo" "Sektions-Anker loest nicht auf: $($a.File) *$($a.Anchor)*." }
     }
 }
 

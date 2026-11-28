@@ -173,8 +173,8 @@ function New-LongSummary([string]$Id) {
     $l -join "`n"
 }
 
-# Sprache je Empfaenger: Lena (Mitglied) = en, Owner = de. Erwartete Knopf-Texte + ein Hinweis-Fragment
-# je Sprache; jeder abgefangene Button-Send wird darauf geprueft (nicht nur hitl08).
+# Sprache je Empfaenger (Lena = en, Owner = de), geprueft an jedem Button-Send. Bewusste Zweitquelle: Karten- und
+# Knopf-Texte (auch in den Faellen) stehen von Hand statt aus dem Textkatalog, eine Katalog-Aenderung soll hier rot werden.
 $LangExpect = @{
     member = @{ approve = '✅ Confirm'; cancel = '❌ Cancel'; hint = 'To change something, cancel and write again.' }
     # Zweitfreigabe (Owner gibt die Anfrage eines Mitglieds frei, Fall-Tier owner_approval): eigener Schlusssatz

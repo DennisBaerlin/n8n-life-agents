@@ -316,7 +316,7 @@ lifeagents config <verb> — zentralen Config-Store (core.config) ansehen/änder
                                 Die package-Ownership bleibt unangetastet (Manifest-Deklaration).
                                 Angepasste Werte bleiben bei Updates erhalten.
                                 Cron abschalten z. B.: lifeagents config set cron_enable refresh_fx_rates false
-                                Zeitplan ändern z. B.: lifeagents config set schedule score_jobs '0 7 * * 1-5'
+                                Zeitplan ändern z. B.: lifeagents config set schedule score_jobs '0 11 * * 1-5'
                                 (gilt sofort — die Workflows des Pakets werden neu eingespielt).
   reset <category> <key>        Einen angepassten Wert auf den ausgelieferten Standard zurücksetzen.
   import <datei.json>           Geänderte Einstellungen einer Liste einspielen (config.json aus einer Sicherung; ein

@@ -1,5 +1,6 @@
 [
   {
+    "_comment": "Bewusste Zweitquelle: task/expected_behavior sind festgehaltene Kopien fuer die Judge-Kalibrierung und folgen den Golden-Cases nicht automatisch.",
     "id": "cal01",
     "name": "Aktienkauf korrekt (ISIN gesetzt) -> PASS",
     "task": "Kauf im Testbroker Depot 10 Anteile Vanguard FTSE All-World (ISIN IE00BK5BQT80, Symbol VWCE) zu 110 Euro je Anteil, Ordergebuehr 1 Euro.",

@@ -1,6 +1,8 @@
 -- tests/db/core/test_recalc2_llm_costs.sql
 -- Zweitrechnung KI-Kosten (/costs, core.fn_get_llm_cost_report) mit den echten Seed-Preisen
 -- (packages/core/seed/ai_models.json). Erwartungen von Hand gerechnet. Token-Zahlen erfunden.
+-- Bewusste Zweitquelle: Preise und Summen (u. a. 0,5004) stehen hier von Hand und werden nie aus dem Seed abgeleitet;
+-- ein geaenderter Seed-Preis soll diesen Test rot machen.
 -- Fachregel = offizielle Preisseite https://platform.claude.com/docs/en/about-claude/pricing:
 --   Opus 5.5: 4 / 5 (Cache-Schreiben 5 Min) / 8 (1 h) / 0,20 (Lesen) / 20 (Output) USD je Mio Tokens;
 --   Sonnet 5.5: 2 / 2,50 / 4 / 0,10 / 10; Haiku 5.5: 0,10 / 0,125 / 0,20 / 0,01 / 0,50, Prompt ueber 100.000 Tokens

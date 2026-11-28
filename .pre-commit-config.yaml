@@ -615,6 +615,29 @@ repos:
         always_run: true
         stages: [pre-push]
 
+      - id: threshold-literal-lint
+        # read-ok: packages -- liest nur packages/*/db/*_init.sql und packages/*/db/migrations/R__*.sql, beide im files-Filter.
+        name: threshold_literal_lint (no new fixed threshold in a comparison or interval of an R__ fn or init SQL; reasoned shrink-only allowlist)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/threshold_literal_lint.ps1
+        pass_filenames: false
+        files: ^(packages/[^/]+/db/([^/]+_init\.sql|migrations/R__[^/]+\.sql)|scripts/(threshold_literal_lint\.ps1|build/threshold_literal_allowlist\.json))$
+
+      - id: threshold-literal-lint-full
+        name: threshold_literal_lint (full run before push)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/threshold_literal_lint.ps1
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: threshold-literal-lint-test
+        name: threshold_literal_lint_test (new threshold in a comparison, interval or BETWEEN and a stale, miscounted, unexplained or duplicate allowlist entry turn threshold_literal_lint red; comments, texts, CHECK, JSON index stay green; no Docker)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/threshold_literal_lint_test.ps1
+        pass_filenames: false
+        files: ^scripts/(threshold_literal_lint|dev/threshold_literal_lint_test|lib/test_common)\.ps1$
+
       - id: derived-input-lint-test
         name: derived_input_lint_test (derived field, compute instruction and stale or unexplained allowlist entry turn derived_input_lint red; no Docker)
         language: system

@@ -66,7 +66,12 @@ try {
     $d = Add-Worktree 'samecopy'; Set-BoxFile (Join-Path $d '.env') 'KEY=erfunden'
     $d = Add-Worktree 'ownenv'; Set-BoxFile (Join-Path $d '.env') 'KEY=anders'
     $d = Add-Worktree 'owndir'; Set-BoxFile (Join-Path $d '.local\notiz ä.md') 'nur hier'
-    $d = Add-Worktree 'dirty'; Set-BoxFile (Join-Path $d 'neu.txt') 'x'
+    foreach ($flag in 'skip-worktree', 'assume-unchanged') {
+        $d = Add-Worktree $flag
+        Invoke-SandboxGit @('update-index', "--$flag", 'a.txt') $d
+        Set-BoxFile (Join-Path $d 'a.txt') 'lokal geaendert'
+    }
+    $d = Add-Worktree 'dirty';Set-BoxFile (Join-Path $d 'neu.txt') 'x'
     $d = Add-Worktree 'ahead'; Add-Commit $d 'b.txt' 'b'
     $d = Add-Worktree 'picked'; Add-Commit $d 'c.txt' 'c'
     # Derselbe Inhalt als anderer Commit auf dem Basisstand (Rebase-Merge).
@@ -97,6 +102,8 @@ try {
     Assert-Verdict $r 'ownenv' 'nicht sicher' 'abweichende .env' '\.env'
     Assert-Verdict $r 'owndir' 'nicht sicher' 'Datei in ignoriertem Ordner, Name mit Umlaut' 'notiz ä\.md'
     Assert-Verdict $r 'dirty' 'nicht sicher' 'uncommittete Datei' 'uncommittet'
+    Assert-Verdict $r 'skip-worktree' 'nicht sicher' 'vor git status versteckte Aenderung (skip-worktree)' 'a\.txt'
+    Assert-Verdict $r 'assume-unchanged' 'nicht sicher' 'vor git status versteckte Aenderung (assume-unchanged)' 'a\.txt'
     Assert-Verdict $r 'ahead' 'nicht sicher' 'Commit nur auf dem Branch' 'nicht in origin/main'
     Assert-Verdict $r 'picked' 'sicher' 'inhaltsgleich uebernommener Commit: sicher'
     Assert-Verdict $r 'reflog' 'nicht sicher' 'Commit nur im Reflog' 'Reflog'

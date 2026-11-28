@@ -66,6 +66,15 @@ foreach ($t in ($trees | Select-Object -Skip 1)) {
             if ($null -eq $status) { $unknown += 'Stand der Dateien nicht lesbar' }
             elseif ($status.Count) { $against += "$($status.Count) uncommittete Datei(en): $(Format-Names @($status | ForEach-Object { $_.Substring(3) }))" }
 
+            # skip-worktree (S) und assume-unchanged (Kleinbuchstabe) verstecken eine Aenderung vor `git status`; ob eine
+            # vorliegt, sagt git nicht, darum zaehlt jede so markierte Datei.
+            $flags = Get-GitLines $dir @('ls-files', '-v')
+            if ($null -eq $flags) { $unknown += 'Datei-Markierungen nicht lesbar' }
+            else {
+                $hidden = @($flags | Where-Object { $_ -cmatch '^[a-zS] ' } | ForEach-Object { $_.Substring(2) })
+                if ($hidden.Count) { $against += "$($hidden.Count) Datei(en) vor git status versteckt (skip-worktree/assume-unchanged): $(Format-Names $hidden)" }
+            }
+
             $ignored = Get-GitLines $dir @('ls-files', '--others', '--ignored', '--exclude-standard')
             if ($null -eq $ignored) { $unknown += 'ignorierte Dateien nicht lesbar' }
             else {

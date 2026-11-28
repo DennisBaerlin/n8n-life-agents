@@ -872,6 +872,15 @@ repos:
         pass_filenames: false
         files: ^(\.claude/(settings\.json|hooks/.*)|\.pre-commit-config\.yaml|scripts/(hook_path_lint|dev/[^/]+_test|lib/test_common)\.ps1)$
 
+      # Sieht, was der files-Filter nicht sieht: reine Loeschungen (der einzige Test eines Hooks verschwindet).
+      - id: hook-path-lint-full
+        name: hook_path_lint (full run before push)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/hook_path_lint.ps1
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
       # Waechter-Block: Begleit-Hooks, Worktree-Pruefung, Skill-Verweise.
       - id: session-hook-test
         name: session_hook_test (the SessionStart hooks, the bypass-mode guard and the plan gate; throwaway repo, stubbed CI lookup, no network)
@@ -893,7 +902,7 @@ repos:
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/skill_ref_lint.ps1
         pass_filenames: false
-        files: ^((.*/)?CLAUDE\.md|\.claude/(rules|skills|hooks)/.*|scripts/skill_ref_lint\.ps1)$
+        files: ^((.*/)?CLAUDE\.md|AGENTS\.md|docs/reference/(sessions|ui)\.md|\.claude/(agents|rules|skills|hooks)/.*|scripts/skill_ref_lint\.ps1)$
 
       - id: skill-ref-lint-full
         name: skill_ref_lint (full run before push)

@@ -1,9 +1,11 @@
 ﻿#Requires -Version 5.1
 # skill_ref_lint.ps1 -- jeder Verweis /name auf einen Skill fuehrt zu .claude/skills/<name>/ (hartes Gate). Wird ein
 # Skill umbenannt oder geloescht, zeigen Anleitungen und Hook-Meldungen sonst still ins Leere.
-# Geprueft: alle CLAUDE.md, .claude/rules, .claude/skills/*/SKILL.md und .claude/hooks. Dazu je Skill-Ordner: SKILL.md
-# vorhanden, `name:` im Kopf = Ordnername. Kein Verweis ist ein /wort in einem Pfad, einer URL oder Aufzaehlung (a/b).
-# Ein /wort ohne Skill steht in $Allow; eine Ausnahme, die nirgends mehr vorkommt oder selbst ein Skill ist, ist rot.
+# Geprueft: alle CLAUDE.md, AGENTS.md, die Ablauf-Dokumente sessions.md und ui.md, .claude/{agents,rules,hooks} und
+# .claude/skills/*/SKILL.md. Die uebrige Referenz-Doku nennt vor allem Web-Pfade und bliebe nur Ausnahmeliste.
+# Dazu je Skill-Ordner: SKILL.md vorhanden, `name:` im Kopf = Ordnername. Kein Verweis ist ein /wort in einem Pfad,
+# einer URL oder Aufzaehlung (a/b). Ein /wort ohne Skill steht in $Allow; eine Ausnahme, die nirgends mehr vorkommt
+# oder selbst ein Skill ist, ist rot.
 # Aufruf: .\scripts\skill_ref_lint.ps1 [-Root <Baum>] [-Allow a,b]   (-Root/-Allow nur fuer scripts/dev/skill_ref_lint_test.ps1)
 # Exit-Code = Anzahl Fehler. Kein LLM, kein Netz, kein Docker.
 param([string]$Root, [string]$Allow = (@(
@@ -36,7 +38,11 @@ foreach ($s in $skills) {
 $files = @()
 if (Test-Path (Join-Path $Root '.git')) { $files = @(git -C $Root ls-files -- 'CLAUDE.md' '*/CLAUDE.md' | ForEach-Object { Join-Path $Root $_ }) }
 else { $files = @(Get-ChildItem $Root -Recurse -File -Filter 'CLAUDE.md' | ForEach-Object { $_.FullName }) }
-foreach ($dir in '.claude/rules', '.claude/hooks') {
+foreach ($rel in 'AGENTS.md', 'docs/reference/sessions.md', 'docs/reference/ui.md') {
+    $p = Join-Path $Root $rel
+    if (Test-Path -LiteralPath $p) { $files += $p }
+}
+foreach ($dir in '.claude/agents', '.claude/rules', '.claude/hooks') {
     $d = Join-Path $Root $dir
     if (Test-Path $d) { $files += @(Get-ChildItem $d -Recurse -File | ForEach-Object { $_.FullName }) }
 }

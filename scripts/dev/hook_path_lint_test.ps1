@@ -111,6 +111,20 @@ Test-Case 'Test mit always_run ist gruen' @{
     $S = $registered; $H = $script; $T = $testBody
     $C = (New-Config '^scripts/') -replace 'files: \S+', 'always_run: true'
 } $false '' -Bare
+Test-Case 'Test, den nur der Zuruf-Lauf startet, ist rot' @{
+    $S = $registered; $H = $script; $T = $testBody
+    $C = $wired + "        stages: [manual]`n"
+} $true 'kein Commit-Haken' -Bare
+Test-Case 'Test nur im Namen eines Hakens ist rot' @{
+    $S = $registered; $H = $script; $T = $testBody
+    $C = $wired.Replace('entry: powershell -File scripts/dev/guard_test.ps1', "name: wie guard_test.ps1`n        entry: powershell -File scripts/other.ps1")   # lint-ignore: erfundene Pfade
+} $true 'kein Commit-Haken' -Bare
+Test-Case 'gleichnamige Bibliothek aus scripts/lib bindet nichts ein' @{
+    $S = $registered; $C = $wired
+    $H = ". (Join-Path `$PSScriptRoot '..\..\scripts\lib\win.ps1')"
+    $T = "$testBody, '.claude\hooks\lib\win.ps1'"
+    '.claude/hooks/lib/win.ps1' = $script
+} $true 'bindet die Bibliothek ein' -Bare
 Test-Case 'Bibliothek, die kein Hook einbindet, ist rot' @{
     $S = $registered; $H = $script; $C = $wired
     $T = "$testBody, '.claude\hooks\lib\win.ps1'"

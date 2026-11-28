@@ -8,7 +8,6 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$hooks = Join-Path $repo '.claude\hooks'
 $coordination = Join-Path $repo '.claude\hooks\session_coordination.ps1'
 $devEnv = Join-Path $repo '.claude\hooks\check_dev_env.ps1'
 $ciStatus = Join-Path $repo '.claude\hooks\check_ci_status.ps1'

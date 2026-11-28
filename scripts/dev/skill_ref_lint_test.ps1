@@ -23,6 +23,9 @@ Test-Case 'unbekannter Skill in CLAUDE.md' @{ 'CLAUDE.md' = 'Nutze `/fature` und
 Test-Case 'unbekannter Skill in einer Unterordner-CLAUDE.md' @{ 'pkg/CLAUDE.md' = '(Skill /weg)' } $true '/weg'
 Test-Case 'unbekannter Skill in einer Regel' @{ '.claude/rules/a.md' = "x`nsiehe **/weg**." } $true '.claude/rules/a.md:2: /weg'
 Test-Case 'unbekannter Skill in einem Skill' @{ $S = $head + '`/weg Aufgabe`' } $true '/weg'
+foreach ($f in 'AGENTS.md', 'docs/reference/sessions.md', 'docs/reference/ui.md', '.claude/agents/a.md') {
+    Test-Case "unbekannter Skill in $f" @{ $f = '`/weg`' } $true "${f}:1: /weg"   # lint-ignore: erfundene Dateien
+}
 Test-Case 'unbekannter Skill in einer Hook-Meldung' @{ '.claude/hooks/g.ps1' = '$r = ''siehe Skill /weg.''' } $true '/weg'
 Test-Case 'Pfade, URLs und Aufzaehlungen sind gruen' @{
     '.claude/rules/a.md' = 'scripts/build `.claude/hooks` /etc/lifeagents https://example.com/seite $dir/x ./lauf und/oder "a"/auto <x>/ziel packages/*/build /opt/app.env **/*.md'   # lint-ignore: erfundene Pfade

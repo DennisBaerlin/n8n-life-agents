@@ -4,11 +4,11 @@
 --   finance.savings_goals.kind. Gruppen: reserves (Instandhaltung, Notreserve) · goals · kids (Beguenstigte role child;
 --   zaehlen in keine Summe).
 --   Zeile: Zeichen nach kind (finance.fn_list_symbol), Wert = gespart in EUR, Zusatz „von {Ziel}“ nur mit Zielbetrag;
---   Einzelheiten Zieldatum und Sparrate (finance.list.detail.goal_rate, Teile aus finance.fn_app_order_line). Rueckstand und Deckung zeigt die
+--   Einzelheiten Beguenstigte (nur Kinder-Ziele), Zieldatum und Sparrate (finance.list.detail.goal_rate, Teile aus finance.fn_app_order_line). Rueckstand und Deckung zeigt die
 --   Uebersicht (ein Urteil, ein Zuhause), nicht die Liste.
 --   Note „zusammen {sum} gespart“ ohne Kinder; entfaellt bei has_fx_gap.
 --   Sichtbarkeit: nur owner/partner, sonst forbidden. SECURITY DEFINER + gepinnter search_path + REVOKE PUBLIC.
---   p: {person_id}
+--   p: {person_id} (Pflicht)
 --   RUECKGABE: Listen-Karte v1 (gaps leer) | {ok:false, code: forbidden|bad_request}
 --   Tests: tests/db/finance/test_fn_list_card_goals.sql
 -- ============================================================

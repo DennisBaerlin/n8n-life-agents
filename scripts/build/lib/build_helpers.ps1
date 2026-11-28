@@ -1190,7 +1190,7 @@ function Get-StripChoicesJs {
 #   Absatz, leere Zeilen entfallen. Laenger als 4096 Zeichen -> der laengste text/expand wird gekuerzt (item nie), notfalls
 #   fallen Zeilen von hinten weg (Kopf bleibt).
 #   fromEntities: Text + Telegram-Entities einer schon gesendeten Nachricht zurueck in HTML (getippte Karte aendern, ohne die
-#   Formatierung zu verlieren; Offsets in UTF-16 wie JS-Strings). Test: workflow_lint (core.sub_send_chat_prompt).
+#   Formatierung zu verlieren; Offsets in UTF-16 wie JS-Strings). Test: workflow_lint (core.sub_send_chat_prompt; item: lib/workflow_lint_show_list.ps1).
 function Get-CardRenderJs {
     @'
 function cardRender() {

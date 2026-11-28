@@ -3,11 +3,11 @@
 --   Handler der Registry chat_lists (Schluessel loans). Quelle finance.loan_overview mit finance.fn_loan_is_outstanding
 --   (active + paused). Gruppen: loans · paused · kids (Kreditnehmer role child; zaehlen in keine Summe).
 --   Zeile: Zeichen des Kreditkontos (finance.fn_account_emoji), Name, Restschuld positiv in Kontowaehrung; Marke
---   „Bindung endet“ (warn) ueber finance.fn_loan_fixed_rate_warn. Einzelheiten Bank, Rate, Zins, Zinsbindung bis,
+--   „Bindung endet“ (warn) ueber finance.fn_loan_fixed_rate_warn. Einzelheiten Bank, Kreditnehmer (nur Kinder), Rate, Zins, Zinsbindung bis,
 --   schuldenfrei (Monat der Hochrechnung, nur wenn sie vor dem Laufzeitende fertig ist).
 --   Note „zusammen {sum} Restschuld“ ohne Kinder; entfaellt, wenn einer Restschuld der Kurs fehlt.
 --   Sichtbarkeit: nur owner/partner, sonst forbidden. SECURITY DEFINER + gepinnter search_path + REVOKE PUBLIC.
---   p: {person_id}
+--   p: {person_id} (Pflicht)
 --   RUECKGABE: Listen-Karte v1 (gaps leer) | {ok:false, code: forbidden|bad_request}
 --   Tests: tests/db/finance/test_fn_list_card_loans.sql
 -- ============================================================

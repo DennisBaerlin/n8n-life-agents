@@ -4,13 +4,16 @@
 #     description}; handler_fn zeigt ins eigene Paket-Schema und hat eine R__fn-Datei; der Schluessel ist
 #     paket-uebergreifend eindeutig (core.chat_lists.list_key ist PK, der Seeder wuerde sonst still umhaengen);
 #     description (englisch, Werkzeug-Beschreibung von agent.tool_show_list) ist nicht leer und ohne Apostroph/Backtick
-#     ($fromAI-Parser); picture ist leer oder ein Schluessel aus provides.pictures desselben Manifests.
+#     ($fromAI-Parser); picture ist leer oder ein Schluessel aus provides.pictures desselben Manifests; der Titel
+#     <pkg>.list.title.<key> steht im Katalog (de.json; locale_lint haelt en/ko gleich).
 # ---------------------------------------------------------------
 $chatListOwner = @{}
 foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue)) {
     $pkg = $pdir.Name
     $mf  = Read-Manifest $pkg
     if ($null -eq $mf -or -not $mf.chat_lists) { continue }
+    $deF  = Join-Path $pdir.FullName 'locales\de.json'
+    $deL  = if (Test-Path $deF) { [System.IO.File]::ReadAllText($deF, $Utf8NoBom) | ConvertFrom-Json } else { $null }
     $pics = @($mf.provides.pictures | ForEach-Object { [string]$_.key })
     foreach ($p in $mf.chat_lists.PSObject.Properties) {
         if ($p.Name -eq '_comment') { continue }
@@ -29,6 +32,7 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
         $d = [string]$v.description
         if ([string]::IsNullOrWhiteSpace($d)) { $errors.Add("${ctx}: description fehlt (englischer Text fuer die Werkzeug-Beschreibung).") }
         elseif ($d -match "['``]") { $errors.Add("${ctx}: description ohne Apostroph/Backtick (bricht den `$fromAI-Parser).") }
+        if (-not $deL -or [string]::IsNullOrWhiteSpace([string]$deL."$pkg.list.title.$($p.Name)")) { $errors.Add("${ctx}: Titel '$pkg.list.title.$($p.Name)' fehlt in packages/$pkg/locales/de.json.") }
         $pic = [string]$v.picture
         if ($pic -and $pics -notcontains $pic) { $errors.Add("${ctx}: picture '$pic' steht nicht in provides.pictures.") }
     }

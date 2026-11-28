@@ -2,7 +2,7 @@
 -- finance.fn_list_card_accounts(p jsonb) (READ) — Liste „Konten“ im Chat (Listen-Karte v1, §3.13)
 --   Handler der Registry chat_lists (Schluessel accounts). Haushalts-Zeilen = finance.fn_app_accounts_listed (die eine
 --   Konten-Regel: aktive cash/fixed_deposit/p2p ohne Kinder-Konten) + Bargeld (Kontoart wallet, Textvergleich: der
---   Typ entsteht in einer eigenen Migration; die Uebersicht zeigt ihn erst nach Owner-Entscheid); Kinder-Konten derselben
+--   Typ entsteht in einer eigenen Migration; die Uebersicht zeigt ihn noch nicht); Kinder-Konten derselben
 --   Arten in der Gruppe kids.
 --   Depots fehlen (ihr Marktwert hat sein Zuhause im Depot-Bildschirm, account_overview.balance ist dafuer kein Wert),
 --   Kreditkonten auch (Zuhause: Liste „Kredite“).
@@ -10,7 +10,7 @@
 --   („gemeinsam“ bei owner_person_id NULL, nie die View-Spalte account_holder), Festgeld-Ende.
 --   Note „zusammen {sum}“ = Summe balance_eur der Haushalts-Zeilen; entfaellt, wenn einem Konto mit Saldo der Kurs fehlt.
 --   Sichtbarkeit: nur owner/partner, sonst forbidden. SECURITY DEFINER + gepinnter search_path + REVOKE PUBLIC.
---   p: {person_id}
+--   p: {person_id} (Pflicht)
 --   RUECKGABE: Listen-Karte v1 (gaps leer) | {ok:false, code: forbidden|bad_request}
 --   Tests: tests/db/finance/test_fn_list_card_accounts.sql
 -- ============================================================

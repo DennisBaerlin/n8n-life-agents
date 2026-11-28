@@ -8,14 +8,14 @@
 --   Gruppen: income · consumption · loan · saving (inkl. saving_internal) · transfer (eigene Konten) · paused. Spaeter
 --   startende Ketten stehen in ihrer Gruppe (dieselben Regeln: Kredit-, Spar-Bindung, Kind, Ziel-Konto; Einmal-Zahlungen nie),
 --   zaehlen aber in keine Summe. Pausierte: je Kette ein Glied (fn_recurring_effective).
---   Zeile: Zeichen (Versicherungs-Beitrag 🛡️, Umbuchung = Zeichen des Ziel-Kontos, Einnahme 💶, sonst 💸 —
+--   Zeile: Zeichen (Versicherungs-Beitrag 🛡️, Umbuchung oder Sparen mit Ziel-Konto = Zeichen des Ziel-Kontos, Einnahme 💶, sonst 💸 —
 --   finance.fn_list_symbol), Betrag je Ausfuehrung positiv in Kontowaehrung, Zusatz = Rhythmus aus
 --   finance.fn_app_order_line; Einzelheiten „ab“ (spaeter startend), Quellkonto, „auf“ Ziel-Konto, „bis“ Ende.
 --   Gruppen-Summe im Monat wie die Monatsrechnung (Sparen = saving_eur, saving_internal 0; sonst monthly_equivalent_eur; nicht
 --   transfer/paused); entfaellt bei Kurs-Luecke der Gruppe.
 --   Note = Ausgaben (consumption + loan + saving) umgerechnet im Monat; entfaellt bei Kurs-Luecke.
 --   Sichtbarkeit: nur owner/partner, sonst forbidden. SECURITY DEFINER + gepinnter search_path + REVOKE PUBLIC.
---   p: {person_id}
+--   p: {person_id} (Pflicht)
 --   RUECKGABE: Listen-Karte v1 (gaps leer) | {ok:false, code: forbidden|bad_request}
 --   Tests: tests/db/finance/test_fn_list_card_recurring.sql
 -- ============================================================

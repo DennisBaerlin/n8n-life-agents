@@ -1,6 +1,6 @@
 -- ============================================================
 -- finance.fn_list_symbol(p_kind text, p_code text) (READ, IMMUTABLE) — Zeichen einer Zeile der Listen im Chat
---   Owner-Entscheid „Symbole aus vorhandenen Daten“: das Zeichen folgt allein der gespeicherten Art des Eintrags, nie
+--   Das Zeichen folgt allein der gespeicherten Art des Eintrags, nie
 --   dem Namen und nie dem Modell. p_kind: insurance (insurance_type), pension (pension_type), goal (savings_goal_kind),
 --   recurring (insurance = mit Versicherung verknuepfte Rate, income = Einnahme, sonst Ausgabe). Unbekannte Art eines
 --   bekannten kind -> Zeichen von 'other' bzw. der Ausgabe; unbekanntes kind oder NULL -> neutrales Zeichen, nie NULL.
@@ -29,7 +29,7 @@ $$;
 -- ============================================================
 -- finance.fn_list_symbol_choices() (READ, IMMUTABLE) — alle Zeichen, die eine Liste im Chat zeigen kann
 --   Vereinigung aus finance.fn_list_symbol (jede Art) und finance.fn_account_emoji_choices (Konto-Zeichen inkl.
---   Typ-Vorgaben). Wächter fuer Bild-Karten: je Zeichen muss ein Bild mitgeliefert sein (Bild-Karten-Plan §6 (a)).
+--   Typ-Vorgaben). Grundlage fuer einen spaeteren Waechter der Bild-Karten (je Zeichen ein mitgeliefertes Bild).
 --   RUECKGABE: text[] ohne Dubletten
 --   Tests: tests/db/finance/test_fn_list_symbol.sql
 -- ============================================================

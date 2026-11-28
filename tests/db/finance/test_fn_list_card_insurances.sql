@@ -7,8 +7,8 @@
 --   3) Vorsorge: privater Vertrag mit Wert; ohne Wert Marke „Wert fehlt“; gesetzlich mit Renteninformation =
 --      Hochrechnung im Monat, ohne Information Marke „Renteninfo fehlt“; pausiert mit Zusatz; ausgezahlt fehlt.
 --   4) Inhaber leer -> „gemeinsam“ (Katalog), nie der View-Festtext; Kinder-Versicherung in der Kinder-Gruppe.
---   5) leer -> count 0; Kind/Gast -> forbidden; Frei-SQL-Pfad nicht pruefbar (Superuser) -> Rollen-Test.
---   7) Vorsorge-Beitrag aus einem USD-Konto steht in USD.
+--   5) leer -> count 0; Kind/Gast -> forbidden (Ausfuehr-Rechte: tests/db/cross/test_role_permissions.sql, Listen im Chat).
+--   6) Vorsorge-Beitrag aus einem USD-Konto steht in USD.
 --   Versicherungs-Beitraege sind per Datenbank-Regel immer EUR (fn_create_insurance lehnt ein Fremdwaehrungs-Konto ab): kein Kurs-Fall.
 -- Self-contained (BEGIN..ROLLBACK).
 BEGIN;
@@ -122,18 +122,18 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS [5] Rolle';
 
-  -- 7) Vorsorge-Beitrag aus einem Fremdwaehrungs-Konto: Waehrung des Kontos, nie still EUR
+  -- 6) Vorsorge-Beitrag aus einem Fremdwaehrungs-Konto: Waehrung des Kontos, nie still EUR
   INSERT INTO finance.currencies (code, minor_unit) VALUES ('USD', 2) ON CONFLICT (code) DO NOTHING;
   r := finance.fn_create_pension(jsonb_build_object('name', '__lci_usd__', 'pension_type', 'private', 'contribution_amount', 100,
          'debit_account_id', (finance.fn_create_account('{"name":"__lci_usd_konto__","account_type":"cash","currency":"USD"}'::jsonb)->>'account_id')::int,
          'first_payment_date', (t + 5)::text));
-  IF (r->>'ok') IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'FAIL [7] Anlage: %', r; END IF;
+  IF (r->>'ok') IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'FAIL [6] Anlage: %', r; END IF;
   r := finance.fn_list_card_insurances(jsonb_build_object('person_id', 'lci_owner'));
   SELECT x INTO v_row FROM jsonb_array_elements(r->'card'->'groups') gg, jsonb_array_elements(gg->'rows') x WHERE x->>'name' = '__lci_usd__';
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_row->'detail') d
                   WHERE d->>'value' = 'finance.list.detail.contribution' AND d->'params'->'amount'->>'currency' = 'USD') THEN
-    RAISE EXCEPTION 'FAIL [7] Beitrag nicht in USD: %', v_row;
+    RAISE EXCEPTION 'FAIL [6] Beitrag nicht in USD: %', v_row;
   END IF;
-  RAISE NOTICE 'PASS [7] Vorsorge-Beitrag in Kontowaehrung';
+  RAISE NOTICE 'PASS [6] Vorsorge-Beitrag in Kontowaehrung';
 END $$;
 ROLLBACK;

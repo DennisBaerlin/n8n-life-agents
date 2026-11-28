@@ -826,7 +826,7 @@ _seed_app_screens() {
   done
 }
 
-# --- (4e2) core.chat_lists — Listen im Chat der Pakete (docs/package-contract.md §3.13) -----
+# --- (4e3) core.chat_lists — Listen im Chat der Pakete (docs/package-contract.md §3.13) -----
 # Muster des Bildschirm-Seeds davor: je Paket DELETE + INSERT (eine entfernte Liste verschwindet), Boundary eigenes
 # Schema, to_regprocedure-Warnung. description ist Build-Daten der Werkzeug-Beschreibung (nicht in der DB).
 _seed_chat_lists() {

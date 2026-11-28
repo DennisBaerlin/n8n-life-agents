@@ -8,8 +8,8 @@
 --   3) Zeile: Wert = Betrag je Ausfuehrung (positiv, Kontowaehrung), Zusatz = Rhythmus; spaeter startend -> Einzelheit „ab“.
 --   4) Summen: je Gruppe „zusammen“ im Monat (nicht transfer, nicht paused, nicht spaeter startend); Note = Ausgaben der
 --      Monatsrechnung (finance.parent_cashflow_summary: Konsum + Tilgung + Sparen ohne internen Anteil).
---   6) Einmal-Zahlung in der Zukunft fehlt; ein pausierter Auftrag mit zwei Gliedern steht genau einmal da.
 --   5) Kind/Gast -> forbidden.
+--   6) Einmal-Zahlung in der Zukunft fehlt; ein pausierter Auftrag mit zwei Gliedern steht genau einmal da.
 -- Self-contained (BEGIN..ROLLBACK).
 BEGIN;
 \ir ../../util/util_app_household.sql

@@ -1880,6 +1880,31 @@ BEGIN
   RAISE NOTICE 'PASS [Mini-App: Eingang + initData-Pruefung fuer keine Leser-/Paket-Rolle ausfuehrbar]';
 END $$;
 
+-- ===== Listen im Chat (docs/package-contract.md §3.13): der Verteiler core.fn_list_card laeuft nur unter der
+-- Host-Credential (agent.tool_show_list) und nimmt eine chat_id entgegen; keine Leser-/Paket-Rolle darf ihn ausfuehren.
+-- Die Listen-fns sind DEFINER-Lesefenster: Lese-Rollen nie (finance_rw bekommt sie per Bulk wie die Bildschirm-fns). =====
+DO $$
+DECLARE v_role text; v_fn text;
+BEGIN
+  FOREACH v_role IN ARRAY ARRAY['core_ro', 'context_ro', 'finance_ro', 'finance_rw', 'career_ro', 'estate_ro'] LOOP
+    CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_role);
+    IF has_function_privilege(v_role, 'core.fn_list_card(jsonb)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'FAIL [Listen: % darf core.fn_list_card ausfuehren]', v_role;
+    END IF;
+  END LOOP;
+  FOREACH v_role IN ARRAY ARRAY['core_ro', 'context_ro', 'finance_ro'] LOOP
+    CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_role);
+    FOREACH v_fn IN ARRAY ARRAY['finance.fn_list_card_insurances(jsonb)', 'finance.fn_list_card_accounts(jsonb)',
+                                'finance.fn_list_card_recurring(jsonb)', 'finance.fn_list_card_goals(jsonb)',
+                                'finance.fn_list_card_loans(jsonb)'] LOOP
+      IF has_function_privilege(v_role, v_fn, 'EXECUTE') THEN
+        RAISE EXCEPTION 'FAIL [Listen: % darf % ausfuehren]', v_role, v_fn;
+      END IF;
+    END LOOP;
+  END LOOP;
+  RAISE NOTICE 'PASS [Listen: Verteiler und Listen-fns fuer keine Leser-Rolle ausfuehrbar]';
+END $$;
+
 -- ===== Gebundene Fenster unter der echten Rolle =====
 --   career.fn_read_job_matches (read_job_matches unter career_rw) -> kein permission denied
 --   agent.fn_monitor_ro_eval   (Monitor-Specs; DEFINER, Eigentuemer core_ro_eval) -> die Frei-SQL-Rolle core_ro

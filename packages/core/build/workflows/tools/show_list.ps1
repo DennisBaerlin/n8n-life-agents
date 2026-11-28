@@ -31,7 +31,7 @@ function Build-ShowList {
         ,@('note', 'This list is empty, nothing was sent. Say so in one short sentence and ask one question (for example whether to add the first entry).', 'string')
     ) -Name 'Return empty'
 
-    # Eine Stelle fuer die spaetere Wahl Bild/Text/Tabelle (Bild-Karten-Plan §4 Punkt 4): heute immer Text.
+    # mode = die eine Stelle fuer eine spaetere Wahl Bild/Text/Tabelle (manifest chat_lists.picture); heute immer Text.
     $renderJs = (Get-UiRenderLibJs) + (Get-CardRenderJs) + @'
 
 const res = JSON.parse($('Read list').item.json.r || '{}');
@@ -101,7 +101,7 @@ return { json: { mode, html, plain, count: Number(res.count || 0), gaps: res.gap
 
     $sticky = Build-Sticky 'Doc Liste im Chat' @(120, -420) `
         'Liste im Chat (Seitenkanal-Versand ohne Write)' `
-        'Read list ruft core.fn_list_card (Registry core.chat_lists, Schluessel list + fest gebundenes package; Rolle nur owner/partner; Deckel 40 Zeilen; Texte in der Sprache des Empfaengers). Abgelehnt (unknown_list, package_inactive, forbidden ...) -> List refused (Werkzeug-Fehler, Modell korrigiert sich). Leer -> Return empty, nichts gesendet. Sonst Render list: Kopfzeile fett, Note, je Gruppe Ueberschrift mit „zusammen“, je Eintrag eine Zeile (item: Symbol, fetter Name, Wert, Zusatz, Marke) und ein aufklappbarer Kasten „Einzelheiten“ je Gruppe; bei genau einem Eintrag stehen die Einzelheiten direkt darunter. mode = text ist die Stelle fuer spaetere Bild-Karten. Send list (HTML, onError continue) -> Sent? -> Return sent mit count, gaps und shown_text (Kopie fuer das Modell, damit es nicht abtippt) bzw. Return not sent.' 340 640
+        'Read list ruft core.fn_list_card (Registry core.chat_lists, Schlüssel list + fest gebundenes package; Rolle nur owner/partner, Testchat = Owner; Deckel 40 Zeilen; Texte in der Sprache des Empfängers). Abgelehnt oder DB-Fehler (unknown_list, package_inactive, forbidden ...) -> List refused (Werkzeug-Fehler, Modell korrigiert sich). Leer -> Return empty, nichts gesendet. Sonst Render list: Kopfzeile fett, Note, Gruppen-Überschrift mit „zusammen“ (nur bei mehr als einer Gruppe), je Eintrag eine Zeile (item: Symbol, fetter Name, Wert, Zusatz, Marke) und ein aufklappbarer Kasten „Einzelheiten“ je Gruppe; bei genau einem Eintrag stehen die Einzelheiten direkt darunter. Wäre die Nachricht zu lang, lässt Render list selbst Zeilen weg und hängt „und {n} weitere“ an. mode = text ist die Stelle für spätere Bild-Karten. Send list (HTML, onError continue) -> Sent? -> Return sent mit count, gaps und shown_text (Kopie für das Modell, damit es nicht abtippt) bzw. Return not sent.' 340 680
 
     $nodes = @($trig, $read, $ifOk, $err, $ifAny, $retEmpty, $render, $send, $ifSent, $retSent, $retFailed, $sticky)
     $conns = [ordered]@{

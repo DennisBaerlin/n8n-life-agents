@@ -4,7 +4,7 @@
 --   agent.tool_show_list sendet die Karte.
 --   Versicherungen = finance.active_insurances (laufend, nicht beendet) + Art aus finance.insurances. Wert = Beitrag je
 --   Abbuchung in Kontowaehrung, Zusatz = Rhythmus aus finance.fn_app_order_line (dieselben Woerter wie die Uebersicht);
---   ohne Beitrags-Kette Marke „Beitrag fehlt“. Ein kleiner Beitrag (z. B. 1,00) ist ein Beitrag (Owner-Entscheid).
+--   ohne Beitrags-Kette Marke „Beitrag fehlt“. Ein kleiner Beitrag (z. B. 1,00) ist ein Beitrag.
 --   Vorsorge = finance.pension_overview ohne ausgezahlte Vertraege. Gesetzlich: juengste Renteninformation, Hochrechnung
 --   (sonst erreichter Anspruch) im Monat; ohne Information Marke „Renteninfo fehlt“ (der Wert ist per CHECK nie
 --   gespeichert). Sonst current_value, ohne Wert Marke „Wert fehlt“. Pausiert -> Zusatz „pausiert“.
@@ -13,7 +13,7 @@
 --   Vorsorge-Beitrag in der Waehrung seines Kontos (fn_create_pension erlaubt Fremdwaehrung). Inhaber leer = „gemeinsam“ aus dem Katalog (die View-Spalten tragen einen deutschen Festtext).
 --   Sichtbarkeit: nur owner/partner (core.fn_app_sees_household), sonst forbidden (der Verteiler prueft es ebenfalls).
 --   SECURITY DEFINER + gepinnter search_path + REVOKE PUBLIC (Muster finance.fn_app_screen_loans).
---   p: {person_id}
+--   p: {person_id} (Pflicht)
 --   RUECKGABE: Listen-Karte v1 {ok, v, count, gaps{premium_missing, value_missing, statement_missing, total}, card} |
 --              {ok:false, code: forbidden|bad_request}
 --   Tests: tests/db/finance/test_fn_list_card_insurances.sql

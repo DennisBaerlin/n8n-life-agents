@@ -39,11 +39,12 @@ END;
 $$;
 
 -- ============================================================
--- core.fn_list_card_result(p_count, p_gaps, p_title, p_headline, p_note, p_groups, p_kids) (READ) — Huelle v1
+-- core.fn_list_card_result(p_count, p_gaps, p_title, p_headline, p_note, p_groups) (READ) — Huelle v1
 --   groups ohne NULL (leere Gruppen), Gruppen-Ueberschrift nur bei mehr als einer Gruppe (sonst label NULL; eine
 --   einzige Kinder-Gruppe behaelt „Kinder“),
 --   p_note mit Kinder-Gruppe als „… (ohne Kinder)“ (core.list.without_kids), stamp = heute (Haushalts-Zeitzone).
---   RUECKGABE: {ok:true, v:1, count, gaps, card:{title, headline, headline_note, groups, more:null, stamp}}
+--   gaps bekommt total = Summe der Luecken-Zaehler.
+--   RUECKGABE: {ok:true, v:1, count, gaps{..., total}, card:{title, headline, headline_note, groups, more:null, stamp}}
 --   Tests: tests/db/finance/test_fn_list_card_*.sql (ueber die Listen-fns)
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_list_card_result(p_count int, p_gaps jsonb, p_title jsonb, p_headline jsonb,

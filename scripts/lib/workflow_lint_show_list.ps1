@@ -33,6 +33,8 @@ const b = run(res([ { key: 'a', label: tpl('g.a'), count: 45, rows: big } ], tpl
 out.bigLen = b.html.length; out.bigHead = b.html.indexOf('<b>3 Versicherungen</b>') === 0;
 out.bigTags = (b.html.match(/<(b|i|blockquote)[ >]/g) || []).length;
 out.bigHint = /<i>und \d+ weitere<\/i>$/.test(b.html);
+const fx = JSON.parse(require('fs').readFileSync('tests/fixtures/list_card_v1.json', 'utf8'));   // Vertrags-Beispiel §3.13
+out.fixture = run(Object.assign(fx, { ui })).html;
 process.stdout.write(JSON.stringify(out));
 '@
     $tmpL = New-LintTmpFile '.js'
@@ -52,6 +54,7 @@ process.stdout.write(JSON.stringify(out));
     Check 'Liste: genau ein Eintrag -> Einzelheiten direkt darunter' { $lo -and $lo.single.EndsWith("🚗 <b>Einzeln</b> · 123,90 € · vierteljährlich`n`nBeispiel AG · Kinder") -and -not $lo.single.Contains('blockquote') }
     Check 'Liste: Klartext-Kopie ohne Tags, Text-Modus, gaps durchgereicht' { $lo -and $lo.plain.Contains('Kfz <Test> & Co') -and -not $lo.plain.Contains('<b>') -and $lo.mode -eq 'text' -and $lo.gaps.total -eq 1 }
     Check 'Liste: 40 lange Zeilen <= 4096 Zeichen, Kopf bleibt, <= 90 Formatierungen' { $lo -and $lo.bigLen -le 4096 -and $lo.bigHead -and $lo.bigTags -le 90 }
+    Check 'Liste: Vertrags-Beispiel tests/fixtures/list_card_v1.json rendert (Zeilen, Marke, Kinder-Gruppe)' { $lo -and $lo.fixture.Contains('<b>Kfz Beispiel</b>') -and $lo.fixture.Contains('<b>Rechtsschutz Beispiel</b>') -and $lo.fixture.Contains('<b>Unfall Kind Beispiel</b>') }
     Check 'Liste: zu lang -> Zeilen selbst weggelassen, Hinweis und {n} weitere bleibt am Ende' { $lo -and $lo.bigHint }
 } elseif ($listPath -and -not $LintNode) {
     Check 'Liste: node lokal oder Docker verfuegbar' { $false }

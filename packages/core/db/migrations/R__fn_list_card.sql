@@ -10,11 +10,12 @@
 --   (v = 1, card.groups Array) -> list_failed.
 --   Deckel 40 Zeilen ueber alle Gruppen (eine Telegram-Nachricht hat 4096 Zeichen und rund 100 Formatierungen): danach
 --   card.more = „und {n} weitere“, Gruppen ohne gezeigte Zeile fallen weg, group.count, count und gaps bleiben voll.
---   ui = agent.fn_ui_texts_for fuer den Absender mit allen Keys der Karte + core.list.* + core.fmt.* (Sprache des
+--   ui = agent.fn_ui_texts_for fuer den Absender mit den festen Renderer-Keys (core.list.details/more/sum/joint, core.fmt.*)
+--   + allen Keys in der Karte (Sprache des
 --   Empfaengers; Geld/Datum formatiert erst der Renderer im Werkzeug).
 --   INVOKER unter der Host-Credential (Muster core.fn_app_screen); handler_fn ist installer-geschrieben und per CHECK
 --   schema-qualifiziert, nie Caller-Input.
---   p: {list, package, chat_id}
+--   p: {list, package, chat_id} (alle Pflicht)
 --   RUECKGABE: Handler-Ergebnis {ok:true, v:1, count, gaps, card} + ui | {ok:false, code:'forbidden'} |
 --              {ok:false, reason: unknown_list|package_inactive|list_unavailable|list_failed|handler_returned_null}
 --   Tests: tests/db/core/test_fn_list_card.sql
@@ -108,3 +109,10 @@ BEGIN
                'chat_id', p->>'chat_id', 'keys', v_keys, 'doc', v_res->'card')));
 END;
 $$;
+-- Nur die Host-Credential (agent.tool_show_list) ruft den Verteiler; keine Leser- oder Paket-Rolle (Muster core.fn_app_screen).
+REVOKE ALL ON FUNCTION core.fn_list_card(jsonb) FROM public;
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'context_ro') THEN
+        REVOKE ALL ON FUNCTION core.fn_list_card(jsonb) FROM context_ro;
+    END IF;
+END $$;

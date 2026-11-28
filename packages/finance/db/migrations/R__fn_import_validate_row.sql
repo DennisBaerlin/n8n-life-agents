@@ -124,8 +124,8 @@ BEGIN
         IF finance.fn_account_name_without_emoji(p->>'name') IS NOT NULL THEN
             RETURN 'an account name must not start with a sign - remove it from the name';
         END IF;
-        IF p->>'account_type' = 'loan' THEN
-            RETURN 'loans are imported as entity_type loan (with remaining debt and rate), not as an account';
+        IF p->>'account_type' IN ('loan', 'wallet') THEN   -- Bargeld nur ueber die Bargeld-Frage (tool_book_transaction paid_in_cash)
+            RETURN CASE p->>'account_type' WHEN 'loan' THEN 'loans are imported as entity_type loan (with remaining debt and rate), not as an account' ELSE 'a cash wallet is not imported - it is created with tool_create_account once the user chose to track cash' END;
         END IF;
         IF p->>'account_type' IN ('stocks_depot','crypto_depot') AND COALESCE(NULLIF(p->>'opening_balance','')::numeric, 0) <> 0 THEN
             RETURN 'a depot has no cash balance - put opening_balance on its settlement account';

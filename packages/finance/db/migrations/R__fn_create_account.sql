@@ -42,6 +42,8 @@
 --   Pruefziffer); Namens-Dublette unter aktiven Konten in Normalform core.fn_name_key (code duplicate_name, candidates, existing_names,
 --   suggested_name); ok:true traegt existing_names, similar_names;
 --   account_type fehlt/unbekannt; Verrechnungskonto nicht buchbar (Depot/Kredit);
+--   Bargeld-Konto (wallet) mit Kontonummer, Verrechnungskonto oder Festgeld-Feldern; zweites aktives Bargeld-Konto
+--   desselben Inhabers (NULL = gemeinsam; code wallet_exists);
 --   Zinssatz mit mehr als 4 Nachkommastellen (fn_rate_precision_reason) oder auf nicht verzinsbarem Kontotyp;
 --   Kadenzfeld (interval/day_of_month/posting_day_of_month) keine ganze Zahl; Zins-Konditionen ungueltig
 --   (fn_interest_terms_reason: Rhythmus, Buchungstag, Gutschrift-Tag, Konvention); Zins ohne
@@ -120,6 +122,21 @@ BEGIN
     IF v_acct_type = 'loan' THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'Loans are not created as plain accounts - use the loan tool (create_loan), which creates the loan account together with the remaining debt and the monthly rate.');
+    END IF;
+    -- Bargeld-Konto: Spiegel von CHECK finance_accounts_wallet_shape und Index finance_accounts_wallet_person_uq.
+    IF v_acct_type = 'wallet' THEN
+        IF v_number IS NOT NULL OR NULLIF(p->>'settlement_id', '') IS NOT NULL
+           OR NULLIF(p->>'fixed_deposit_maturity_date', '') IS NOT NULL OR NULLIF(p->>'fixed_deposit_auto_renew', '') IS NOT NULL THEN
+            RETURN jsonb_build_object('ok', false,
+                'reason', 'A cash wallet has no account number, no settlement account and no fixed-deposit terms - leave them empty.');
+        END IF;
+        SELECT name INTO v_taken FROM finance.accounts
+         WHERE account_type = 'wallet' AND status = 'active'
+           AND owner_person_id IS NOT DISTINCT FROM NULLIF(p->>'owner_person_id', '');
+        IF v_taken IS NOT NULL THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'wallet_exists',
+                'reason', 'There already is a cash wallet "' || v_taken || '" for this owner - book on it instead of creating a second one.');
+        END IF;
     END IF;
     -- Festgeld ohne Zins/Faelligkeit rechnet nichts (Spiegel-CHECK finance_accounts_fixed_deposit_maturity_chk fuer
     -- die Faelligkeit, der Zins liegt in account_interest_rates).

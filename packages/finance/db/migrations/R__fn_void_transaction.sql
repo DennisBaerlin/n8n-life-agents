@@ -32,6 +32,7 @@
 --   "Gutschrift"): je beruehrtem Konto der neue Saldo und change = Saldo nachher - vorher (DB-Delta; Kauf + Gegen-
 --   buchung einer Uebernahme -> 0), je beruehrter Position Stueck/Einstand nach dem Trigger. card_lines = dieselbe
 --   Wirkung je Konto fuer die HITL-Karte (der Probelauf vor der Karte liefert exakt die Zahlen des echten Writes).
+--   Je beruehrter Position zusaetzlich eine Hinweis-Zeile finance.note.void_holding_stays (sonst keine Depot-Zeile).
 --   Korrigierbar (Oversell-nach-Void (holding_id, resulting_shares), Reserve wuerde negativ (savings_goal_id,
 --   resulting_reserve), Bein im bestaetigten Stand eines anderen Kontos -> code partner_reconciled + account)
 --   -> {ok:false}.
@@ -253,6 +254,13 @@ BEGIN
     INTO v_holds
     FROM finance.depot_holdings h
     WHERE h.id IN (SELECT (jsonb_array_elements_text(v_holds))::int);
+    -- Hinweis nur, wenn die Gruppe wirklich eine Position beruehrt (Holding-Zeile bleibt, nur der Bestand aendert sich)
+    SELECT v_card || COALESCE(jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.void_holding_stays',
+                                                           'params', jsonb_build_object('symbol', COALESCE(d.symbol, d.name, d.isin)))
+                                        ORDER BY d.id), '[]'::jsonb)
+    INTO v_card
+    FROM finance.depot_holdings d
+    WHERE d.id IN (SELECT (h->>'holding_id')::int FROM jsonb_array_elements(v_holds) h);
 
     RETURN jsonb_build_object('ok', true, 'deleted_count', v_count, 'transaction_ids', to_jsonb(v_ids),
         'reverted_loans', v_loans, 'reverted_real_estate', v_res,

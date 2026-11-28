@@ -79,8 +79,7 @@ BEGIN
     SELECT id INTO v_cash FROM finance.accounts WHERE lower(name) = lower('Bargeld');
     IF v_cash IS NULL THEN
         v_r := finance.fn_create_account(jsonb_build_object(
-            'name','Bargeld', 'account_type','cash',
-            'account_holder','Erika', 'currency','EUR'));
+            'name','Bargeld', 'account_type','wallet', 'currency','EUR'));   -- gemeinsames Bargeld-Konto (Kontoart wallet, ohne Inhaber)
         PERFORM pg_temp.assert_ok('Bargeld', v_r);
         SELECT id INTO v_cash FROM finance.accounts WHERE lower(name) = lower('Bargeld');
         v_r := finance.fn_book_transaction(jsonb_build_object(

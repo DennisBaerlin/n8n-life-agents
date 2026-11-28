@@ -25,6 +25,9 @@
                                                                                    "name":  "category"
                                                                                },
                                                                                {
+                                                                                   "name":  "paid_in_cash"
+                                                                               },
+                                                                               {
                                                                                    "name":  "chat_id"
                                                                                }
                                                                            ]
@@ -42,9 +45,217 @@
                   {
                       "parameters":  {
                                          "operation":  "executeQuery",
+                                         "query":  "=SELECT finance.fn_cash_route($1::jsonb) AS r;",
+                                         "options":  {
+                                                         "queryReplacement":  "={{ JSON.stringify({ chat_id: String($(\u0027Start\u0027).item.json.chat_id || \u0027\u0027), paid_in_cash: String($(\u0027Start\u0027).item.json.paid_in_cash || \u0027\u0027), account_name: $(\u0027Start\u0027).item.json.account_name, direction: $(\u0027Start\u0027).item.json.direction, amount: $(\u0027Start\u0027).item.json.amount, description: $(\u0027Start\u0027).item.json.description }) }}"
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.postgres",
+                      "typeVersion":  2.6,
+                      "position":  [
+                                       0,
+                                       0
+                                   ],
+                      "id":  "a94949b7-b213-5924-8293-f38fbb163854",
+                      "name":  "Cash route",
+                      "credentials":  {
+                                          "postgres":  {
+                                                           "id":  "__CRED_POSTGRES_WRITE__",
+                                                           "name":  "Postgres account"
+                                                       }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "f3bf0fca-d1af-5b0c-a3e0-d150233cba40",
+                                                                                   "leftValue":  "={{ $(\u0027Cash route\u0027).item.json.r.ok }}",
+                                                                                   "rightValue":  false,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       0,
+                                       200
+                                   ],
+                      "id":  "e096e965-7601-56a2-aea7-339c9876dc42",
+                      "name":  "Cash refused?"
+                  },
+                  {
+                      "parameters":  {
+                                         "assignments":  {
+                                                             "assignments":  [
+                                                                                 {
+                                                                                     "id":  "290243af-92e1-5ca4-ad23-520bc7a68c96",
+                                                                                     "name":  "ok",
+                                                                                     "value":  "false",
+                                                                                     "type":  "boolean"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "697ce3ef-a343-52fe-ba18-1dae8be00944",
+                                                                                     "name":  "error",
+                                                                                     "value":  "={{ $(\u0027Cash route\u0027).item.json.r.reason }}",
+                                                                                     "type":  "string"
+                                                                                 }
+                                                                             ]
+                                                         },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.set",
+                      "typeVersion":  3.4,
+                      "position":  [
+                                       220,
+                                       400
+                                   ],
+                      "id":  "627b9a2d-b30d-58e6-a941-f3427005e9c8",
+                      "name":  "Cash refused"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "2e76abd6-a204-5d4d-abb8-e4873ccef9ed",
+                                                                                   "leftValue":  "={{ String(($(\u0027Cash route\u0027).item.json.r.mode) || \u0027\u0027) }}",
+                                                                                   "rightValue":  "ask",
+                                                                                   "operator":  {
+                                                                                                    "type":  "string",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       110,
+                                       -200
+                                   ],
+                      "id":  "adddfa6d-5299-5a3f-841d-3170e8772b6f",
+                      "name":  "Ask about cash?"
+                  },
+                  {
+                      "parameters":  {
+                                         "additionalFields":  {
+                                                                  "appendAttribution":  false
+                                                              },
+                                         "chatId":  "={{ String($(\u0027Start\u0027).item.json.chat_id || \u0027\u0027) }}",
+                                         "text":  "={{ ($(\u0027Cash route\u0027).item.json.r.text).replace(/[_*`[]/g, \u0027\\\\$\u0026\u0027) }}",
+                                         "replyMarkup":  "inlineKeyboard",
+                                         "inlineKeyboard":  {
+                                                                "rows":  [
+                                                                             {
+                                                                                 "row":  {
+                                                                                             "buttons":  [
+                                                                                                             {
+                                                                                                                 "text":  "={{ $(\u0027Cash route\u0027).item.json.r.buttons[0].text }}",
+                                                                                                                 "additionalFields":  {
+                                                                                                                                          "callback_data":  "={{ $(\u0027Cash route\u0027).item.json.r.buttons[0].data }}"
+                                                                                                                                      }
+                                                                                                             },
+                                                                                                             {
+                                                                                                                 "text":  "={{ $(\u0027Cash route\u0027).item.json.r.buttons[1].text }}",
+                                                                                                                 "additionalFields":  {
+                                                                                                                                          "callback_data":  "={{ $(\u0027Cash route\u0027).item.json.r.buttons[1].data }}"
+                                                                                                                                      }
+                                                                                                             }
+                                                                                                         ]
+                                                                                         }
+                                                                             }
+                                                                         ]
+                                                            }
+                                     },
+                      "type":  "n8n-nodes-base.telegram",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       330,
+                                       -400
+                                   ],
+                      "id":  "a5b98ac7-374a-5c40-9e20-03dc1b14eba1",
+                      "name":  "Send cash question",
+                      "retryOnFail":  true,
+                      "maxTries":  3,
+                      "waitBetweenTries":  2000,
+                      "credentials":  {
+                                          "telegramApi":  {
+                                                              "id":  "__CRED_TELEGRAM__",
+                                                              "name":  "Telegram account"
+                                                          }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "assignments":  {
+                                                             "assignments":  [
+                                                                                 {
+                                                                                     "id":  "248dce03-0196-5e6d-be25-4a3fd9dfaf1a",
+                                                                                     "name":  "ok",
+                                                                                     "value":  "true",
+                                                                                     "type":  "boolean"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "24b4b7ec-d2f8-5636-aa98-aa6ae82454be",
+                                                                                     "name":  "booked",
+                                                                                     "value":  "false",
+                                                                                     "type":  "boolean"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "1c444519-1441-5a62-8287-d3e448a70e91",
+                                                                                     "name":  "note",
+                                                                                     "value":  "Nothing was booked: the question whether to track cash was already sent with two buttons. Reply with at most one short sentence, do not ask which account and do not offer to create one.",
+                                                                                     "type":  "string"
+                                                                                 }
+                                                                             ]
+                                                         },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.set",
+                      "typeVersion":  3.4,
+                      "position":  [
+                                       550,
+                                       -400
+                                   ],
+                      "id":  "d17f9718-c7df-5fba-9422-b067230ebe69",
+                      "name":  "Return asked"
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "executeQuery",
                                          "query":  "=SELECT id, hit_count, candidates, currency, label FROM finance.fn_resolve_account(($1::jsonb)-\u003e\u003e\u0027account_name\u0027);",
                                          "options":  {
-                                                         "queryReplacement":  "={{ JSON.stringify({ account_name: $(\u0027Start\u0027).item.json.account_name }) }}"
+                                                         "queryReplacement":  "={{ JSON.stringify({ account_name: $(\u0027Cash route\u0027).item.json.r.account_name }) }}"
                                                      }
                                      },
                       "type":  "n8n-nodes-base.postgres",
@@ -109,7 +320,7 @@
                                                                                  {
                                                                                      "id":  "54fc92d8-0f03-561e-837a-2e1dc68df48c",
                                                                                      "name":  "error",
-                                                                                     "value":  "=Account \u0027{{ $(\u0027Start\u0027).item.json.account_name }}\u0027 resolves to {{ $(\u0027Resolve Account\u0027).item.json.hit_count }} matches. Candidates: {{ JSON.stringify($(\u0027Resolve Account\u0027).item.json.candidates) }}. Ask the user which exact account.",
+                                                                                     "value":  "=Account \u0027{{ $(\u0027Cash route\u0027).item.json.r.account_name }}\u0027 resolves to {{ $(\u0027Resolve Account\u0027).item.json.hit_count }} matches. Candidates: {{ JSON.stringify($(\u0027Resolve Account\u0027).item.json.candidates) }}. Ask the user which exact account.",
                                                                                      "type":  "string"
                                                                                  }
                                                                              ]
@@ -552,6 +763,22 @@
                                    ],
                       "id":  "d3ae881a-8891-51c4-919b-c0a668cecb0c",
                       "name":  "Write ok? (korrigierbare Ablehnung)"
+                  },
+                  {
+                      "parameters":  {
+                                         "content":  "## DB-Automatik\n**Cash route: finance.fn_cash_route entscheidet, nie das Modell**\n\nOhne paid_in_cash geht account_name unverändert weiter. Bar bezahlt: gibt es ein Bargeld-Konto (Kontoart wallet, eigenes vor gemeinsamem), wird darauf gebucht, egal welchen Namen das Modell nannte. Sonst keine Buchung: Erwachsene bekommen die Frage mit zwei Knöpfen (Send cash question, Text in ihrer Sprache aus der DB); beim ersten Mal mit Erklärung, nach einem Nein kurz. Der Tipp landet ohne KI in finance.fn_handle_cash_cb (Nein merkt sich der Haushalt in core.config, Ja fragt nach dem Bestand für tool_create_account). Kind oder unbekannter Absender -\u003e Cash refused. Läuft mit dem Haupt-Credential (liest agent.* und core.config), der Rest des Werkzeugs unter finance_rw.",
+                                         "height":  320,
+                                         "width":  560,
+                                         "color":  4
+                                     },
+                      "type":  "n8n-nodes-base.stickyNote",
+                      "typeVersion":  1,
+                      "position":  [
+                                       0,
+                                       -700
+                                   ],
+                      "id":  "3b3b2345-ff04-5fb5-a328-6c557f41542e",
+                      "name":  "Bar bezahlt (Bargeld optional)"
                   }
               ],
     "connections":  {
@@ -560,12 +787,70 @@
                                                    [
                                                        {
                                                            "index":  0,
-                                                           "node":  "Resolve Account",
+                                                           "node":  "Cash route",
                                                            "type":  "main"
                                                        }
                                                    ]
                                                ]
                                   },
+                        "Cash route":  {
+                                           "main":  [
+                                                        [
+                                                            {
+                                                                "index":  0,
+                                                                "node":  "Cash refused?",
+                                                                "type":  "main"
+                                                            }
+                                                        ]
+                                                    ]
+                                       },
+                        "Cash refused?":  {
+                                              "main":  [
+                                                           [
+                                                               {
+                                                                   "index":  0,
+                                                                   "node":  "Cash refused",
+                                                                   "type":  "main"
+                                                               }
+                                                           ],
+                                                           [
+                                                               {
+                                                                   "index":  0,
+                                                                   "node":  "Ask about cash?",
+                                                                   "type":  "main"
+                                                               }
+                                                           ]
+                                                       ]
+                                          },
+                        "Ask about cash?":  {
+                                                "main":  [
+                                                             [
+                                                                 {
+                                                                     "index":  0,
+                                                                     "node":  "Send cash question",
+                                                                     "type":  "main"
+                                                                 }
+                                                             ],
+                                                             [
+                                                                 {
+                                                                     "index":  0,
+                                                                     "node":  "Resolve Account",
+                                                                     "type":  "main"
+                                                                 }
+                                                             ]
+                                                         ]
+                                            },
+                        "Send cash question":  {
+                                                   "main":  [
+                                                                [
+                                                                    {
+                                                                        "index":  0,
+                                                                        "node":  "Return asked",
+                                                                        "type":  "main"
+                                                                    }
+                                                                ]
+                                                            ]
+                                               },
                         "Resolve Account":  {
                                                 "main":  [
                                                              [

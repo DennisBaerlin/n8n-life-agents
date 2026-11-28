@@ -77,6 +77,10 @@ DO $$ BEGIN
         'loan'
     );
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+-- Bargeld (Geldboerse): eigene Kontoart, damit jeder Filter account_type = 'cash' (Monats-Check, Puffer, IBAN-Lernen,
+-- Notreserve, Verrechnungskonto) es ohne Zusatz ausschliesst; summierende Stellen nehmen es ausdruecklich auf.
+-- Nie in einem DO-Block oder V__ dieses Applies als Enum-Literal nutzen (unsafe use of new value): Vergleiche ueber ::text.
+ALTER TYPE finance.account_type ADD VALUE IF NOT EXISTS 'wallet';
 
 DO $$ BEGIN
     CREATE TYPE finance.account_status AS ENUM (
@@ -916,6 +920,19 @@ DO $$ BEGIN
         CHECK (min_balance IS NULL OR (min_balance >= 0 AND account_type = 'cash'));
 END $$;
 
+-- Bargeld-Konto (wallet): keine Kontonummer, kein Verrechnungskonto, keine Festgeld-Felder (Zins verhindert schon
+-- fn_interest_eligible_account_type samt Trigger). account_type::text, weil der Wert im selben Apply per ADD VALUE
+-- entstehen kann. Je Person hoechstens ein aktives: Index in finance:V045 (ein Index-Praedikat braucht das Enum-Literal,
+-- ::text ist nicht IMMUTABLE). fn_create_account spiegelt beides.
+DO $$ BEGIN
+    ALTER TABLE finance.accounts DROP CONSTRAINT IF EXISTS finance_accounts_wallet_shape;
+    ALTER TABLE finance.accounts ADD CONSTRAINT finance_accounts_wallet_shape CHECK (
+        account_type::text <> 'wallet'
+        OR (account_number IS NULL AND settlement_account_id IS NULL
+            AND fixed_deposit_maturity_date IS NULL AND fixed_deposit_auto_renew IS NULL)
+    );
+END $$;
+
 -- Konto-Zeichen. Im Init, weil der CHECK die Liste braucht und R__finance_views alphabetisch vor jedem R__fn_* laeuft.
 -- Liste: je Zeichen genau ein Code-Punkt mit Standard-Emoji-Darstellung (kein VS16/ZWJ, sonst lehnt der CHECK je nach
 -- Tastatur zufaellig ab), Unicode <= 11, keine Warn-Farben. Tests: tests/db/finance/test_fn_account_label.sql.
@@ -936,8 +953,9 @@ $$;
 -- Die eine Stelle fuer den Ersatz je Kontoart; er wird nie gespeichert (NULL = Ersatz gilt).
 CREATE OR REPLACE FUNCTION finance.fn_account_emoji(p_emoji text, p_type finance.account_type)
 RETURNS text LANGUAGE sql IMMUTABLE AS $$
-    SELECT COALESCE(p_emoji, CASE p_type WHEN 'cash' THEN '🏦' WHEN 'p2p' THEN '🤝' WHEN 'stocks_depot' THEN '📈'
-                                         WHEN 'crypto_depot' THEN '💎' WHEN 'fixed_deposit' THEN '🔒' WHEN 'loan' THEN '🧾' END);
+    SELECT COALESCE(p_emoji, CASE p_type::text WHEN 'cash' THEN '🏦' WHEN 'p2p' THEN '🤝' WHEN 'stocks_depot' THEN '📈'
+                                         WHEN 'crypto_depot' THEN '💎' WHEN 'fixed_deposit' THEN '🔒' WHEN 'loan' THEN '🧾'
+                                         WHEN 'wallet' THEN '👛' END);
 $$;
 
 -- Name ohne fuehrendes Listen-Zeichen (samt VS16 und Leerzeichen); NULL = beginnt nicht damit. Guard emoji_in_name + Resolver.

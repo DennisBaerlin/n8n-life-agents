@@ -15,7 +15,7 @@
 --   RAISE-frei und alles COALESCE'd: die fn laeuft im Render-Fetch, ein RAISE braeche den ganzen
 --   load_context-Abruf ab. Die Summary-Views sind bare Aggregate (immer 1 Zeile).
 --
---   Freies Cash (Notreserve gehoert aufs Tagesgeld, nicht in Aktien): aktive account_type='cash'-Konten ohne
+--   Freies Cash (Notreserve gehoert aufs Tagesgeld, nicht in Aktien): aktive Konten der Art cash und wallet (Bargeld) ohne
 --   kind-besessene (core.fn_household_persons(), publiziertes Fenster), je Konto abzueglich der fuer aktive Sparziele
 --   reservierten Summe (account_reserve_status.reserved), hoechstens bis zum positiven Saldo:
 --   balance - LEAST(GREATEST(reserved,0), GREATEST(balance,0)). reserved = Ziel-Anteile (getaggt + zugeordnet,
@@ -64,7 +64,7 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
             FROM finance.account_overview a
             LEFT JOIN finance.account_reserve_status r ON r.account_id = a.id
             LEFT JOIN core.fn_household_persons() hp ON hp.person_id = a.owner_person_id
-            WHERE a.status = 'active' AND a.account_type = 'cash'
+            WHERE a.status = 'active' AND a.account_type IN ('cash', 'wallet')   -- Bargeld ist sofort verfuegbar
               AND hp.role IS DISTINCT FROM 'child'
         ) x
     ) c

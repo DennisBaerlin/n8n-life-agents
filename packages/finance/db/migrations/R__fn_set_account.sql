@@ -26,6 +26,8 @@
 --   emoji (Listen-Zeichen, VS16 wird bereinigt; sonst {ok:false, code:'invalid_emoji'} mit der Liste, CHECK = Backstop);
 --   emoji_default = true setzt zurueck auf das Zeichen der Kontoart (NULL); beides zugleich -> conflicting_input.
 --   Ein neuer name mit fuehrendem Listen-Zeichen -> {ok:false, code:'emoji_in_name'}.
+--   Bargeld-Konto (wallet): Kontonummer oder Festgeld-Feld -> {ok:false}; neuer Inhaber hat schon ein aktives Bargeld-Konto
+--   -> {ok:false, code:'wallet_exists'} (Spiegel von CHECK finance_accounts_wallet_shape / Index finance_accounts_wallet_person_uq).
 --   RUECKGABE: {ok:true, account_id, emoji (wirksam), label, effective}. RAISE nur bei not-found (Resolve haette greifen muessen).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_set_account(p jsonb)
@@ -104,6 +106,21 @@ BEGIN
     FROM finance.accounts a WHERE a.id = v_id;
     IF v_taken IS NOT NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason', v_taken);
+    END IF;
+
+    -- Bargeld-Konto: Spiegel von CHECK finance_accounts_wallet_shape und Index finance_accounts_wallet_person_uq
+    IF EXISTS (SELECT 1 FROM finance.accounts WHERE id = v_id AND account_type = 'wallet') THEN
+        IF v_number IS NOT NULL OR NULLIF(p->>'fixed_deposit_maturity_date', '') IS NOT NULL OR NULLIF(p->>'fixed_deposit_auto_renew', '') IS NOT NULL THEN
+            RETURN jsonb_build_object('ok', false,
+                'reason', 'A cash wallet has no account number and no fixed-deposit terms - leave them empty.');
+        END IF;
+        SELECT o.name INTO v_taken FROM finance.accounts o, finance.accounts a
+         WHERE a.id = v_id AND o.id <> v_id AND o.account_type = 'wallet' AND o.status = 'active' AND a.status = 'active'
+           AND o.owner_person_id IS NOT DISTINCT FROM COALESCE(NULLIF(p->>'owner_person_id', ''), a.owner_person_id);
+        IF v_taken IS NOT NULL THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'wallet_exists',
+                'reason', 'This owner already has the cash wallet "' || v_taken || '" - a person keeps at most one.');
+        END IF;
     END IF;
 
     UPDATE finance.accounts SET

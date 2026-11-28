@@ -1134,7 +1134,7 @@
                   {
                       "parameters":  {
                                          "name":  "tool_book_transaction",
-                                         "description":  "Book a SINGLE transaction on ONE of the user\u0027s own accounts against an EXTERNAL party that is NOT one of their accounts - money going OUT (insurance debit, rent, an external fee, any expense) or coming IN (salary, refund, a received payment). This is NOT a transfer (only one leg, no counter-account); for moving money between two own accounts use tool_book_transfer instead. The direction sets the sign (the tool computes it - always pass a positive amount). Inputs: account_name (exact), direction (\"inflow\" or \"outflow\"), amount (positive, in the account currency), transaction_date (only if the user names one - empty = today), description (optional Verwendungszweck), category (optional - default \"other\"; \"fee\" for an external fee on an outflow, \"interest\" for interest received).",
+                                         "description":  "Book a SINGLE transaction on ONE of the user\u0027s own accounts against an EXTERNAL party that is NOT one of their accounts - money going OUT (insurance debit, rent, an external fee, any expense) or coming IN (salary, refund, a received payment). This is NOT a transfer (only one leg, no counter-account); for moving money between two own accounts use tool_book_transfer instead. The direction sets the sign (the tool computes it - always pass a positive amount). Inputs: account_name, direction, amount, transaction_date, description, category, paid_in_cash. PAID IN CASH: paid_in_cash true, account_name empty - the database picks the cash wallet or asks the user (nothing booked).",
                                          "workflowId":  {
                                                             "__rl":  true,
                                                             "value":  "TPAxJMOTSobnslUN",
@@ -1145,12 +1145,13 @@
                                          "workflowInputs":  {
                                                                 "mappingMode":  "defineBelow",
                                                                 "value":  {
-                                                                              "account_name":  "={{ $fromAI(\u0027account_name\u0027, \u0027Exact name of the own account on which the transaction is booked\u0027, \u0027string\u0027) }}",
+                                                                              "account_name":  "={{ $fromAI(\u0027account_name\u0027, \u0027Exact name of the own account on which the transaction is booked\u0027, \u0027string\u0027, \u0027\u0027) }}",
                                                                               "direction":  "={{ $fromAI(\u0027direction\u0027, \u0027Either \"outflow\" (money leaves the account) or \"inflow\" (money arrives)\u0027, \u0027string\u0027) }}",
                                                                               "amount":  "={{ $fromAI(\u0027amount\u0027, \u0027Amount in the account currency, always positive - the direction sets the sign\u0027, \u0027number\u0027) }}",
                                                                               "transaction_date":  "={{ $fromAI(\u0027transaction_date\u0027, \u0027Booking date (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself), only if the user names a date (empty = today)\u0027, \u0027string\u0027, \u0027\u0027) }}",
                                                                               "description":  "={{ $fromAI(\u0027description\u0027, \u0027Optional Verwendungszweck / counterparty note; leave empty for an auto description\u0027, \u0027string\u0027, \u0027\u0027) }}",
                                                                               "category":  "={{ $fromAI(\u0027category\u0027, \u0027Optional: other (default), fee (external fee, outflow only), interest (interest received)\u0027, \u0027string\u0027, \u0027\u0027) }}",
+                                                                              "paid_in_cash":  "={{ $fromAI(\u0027paid_in_cash\u0027, \u0027true when paid or received in cash\u0027, \u0027string\u0027, \u0027\u0027) }}",
                                                                               "chat_id":  "={{ $(\u0027Start agent.finance\u0027).item.json.chat_id }}"
                                                                           },
                                                                 "matchingColumns":  [
@@ -1218,6 +1219,16 @@
                                                                                    "removed":  false
                                                                                },
                                                                                {
+                                                                                   "id":  "paid_in_cash",
+                                                                                   "displayName":  "paid_in_cash",
+                                                                                   "required":  false,
+                                                                                   "defaultMatch":  false,
+                                                                                   "display":  true,
+                                                                                   "canBeUsedToMatch":  true,
+                                                                                   "type":  "string",
+                                                                                   "removed":  false
+                                                                               },
+                                                                               {
                                                                                    "id":  "chat_id",
                                                                                    "displayName":  "chat_id",
                                                                                    "required":  false,
@@ -1256,7 +1267,7 @@
                                                                 "mappingMode":  "defineBelow",
                                                                 "value":  {
                                                                               "name":  "={{ $fromAI(\u0027name\u0027, \u0027Account display name (e.g. \"Lindenbank Giro\")\u0027, \u0027string\u0027) }}",
-                                                                              "account_type":  "={{ $fromAI(\u0027account_type\u0027, \u0027One of: cash, p2p, stocks_depot, crypto_depot, fixed_deposit\u0027, \u0027string\u0027) }}",
+                                                                              "account_type":  "={{ $fromAI(\u0027account_type\u0027, \u0027One of: cash, wallet, p2p, stocks_depot, crypto_depot, fixed_deposit\u0027, \u0027string\u0027) }}",
                                                                               "opening_balance":  "={{ $fromAI(\u0027opening_balance\u0027, \u0027The current balance the user states, as a plain number in the account currency (negative if overdrawn). Booked as the opening balance (not a reconciliation). Leave empty if not stated; never for depots.\u0027, \u0027string\u0027, \u0027\u0027) }}",
                                                                               "opening_balance_date":  "={{ $fromAI(\u0027opening_balance_date\u0027, \u0027OPTIONAL, (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself): the day opening_balance refers to - only the balance_date from a tool_reconcile_bank_statement account_unknown result. Empty = today.\u0027, \u0027string\u0027, \u0027\u0027) }}",
                                                                               "bank":  "={{ $fromAI(\u0027bank\u0027, \u0027Bank/broker name (optional)\u0027, \u0027string\u0027, \u0027\u0027) }}",

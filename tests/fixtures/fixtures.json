@@ -24,7 +24,7 @@
     {
       "name": "Bargeld",
       "check": { "type": "name", "table": "finance.accounts", "column": "name", "value": "Bargeld" },
-      "note": "cash; Eroeffnungssaldo 100."
+      "note": "wallet (Bargeld-Konto, gemeinsam, ohne Inhaber); Eroeffnungssaldo 100. tc178/tc180 schliessen es fuer ihre Dauer (setup_sql/teardown_sql)."
     },
     {
       "name": "Testbroker Depot",

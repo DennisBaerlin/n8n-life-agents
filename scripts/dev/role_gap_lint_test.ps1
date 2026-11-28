@@ -33,17 +33,20 @@ try {
     $r = Compare-RoleGap -Pairs $pairs -Tested $tested -Allow @{}
     Check 'ohne Liste: ungetestete fns sind Fehler' ((@($r.Errors) -join '|') -match 'core\.fn_today' -and (@($r.Errors) -join '|') -match 'agent\.fn_owner_person_id' -and (@($r.Errors) -join '|') -notmatch 'fn_book_x') (@($r.Errors) -join '|')
 
-    $r = Compare-RoleGap -Pairs $pairs -Tested $tested -Allow @{ 'core.fn_today' = 'Grund'; 'agent.fn_owner_person_id' = 'Grund' }
+    $r = Compare-RoleGap -Pairs $pairs -Tested $tested -Allow @{ 'core.fn_today' = 'Grund'; 'agent.fn_owner_person_id' = 'Grund' } -MaxEntries 3
     Check 'mit Liste: gruen' (@($r.Errors).Count -eq 0) (@($r.Errors) -join '|')
 
-    $r = Compare-RoleGap -Pairs $pairs -Tested $tested -Allow @{ 'core.fn_today' = 'Grund'; 'agent.fn_owner_person_id' = 'Grund'; 'finance.fn_book_x' = 'Grund' }
+    $r = Compare-RoleGap -Pairs $pairs -Tested $tested -Allow @{ 'core.fn_today' = 'Grund'; 'agent.fn_owner_person_id' = 'Grund'; 'finance.fn_book_x' = 'Grund' } -MaxEntries 3
     Check 'Eintrag fuer getestete fn ist Orphan (Liste schrumpft)' ((@($r.Errors) -join '|') -match 'finance\.fn_book_x') (@($r.Errors) -join '|')
 
-    $r = Compare-RoleGap -Pairs $pairs -Tested $tested -Allow @{ 'core.fn_today' = 'Grund'; 'agent.fn_owner_person_id' = 'Grund'; 'finance.fn_weg' = 'Grund' }
+    $r = Compare-RoleGap -Pairs $pairs -Tested $tested -Allow @{ 'core.fn_today' = 'Grund'; 'agent.fn_owner_person_id' = 'Grund'; 'finance.fn_weg' = 'Grund' } -MaxEntries 3
     Check 'Eintrag fuer nicht mehr aufgerufene fn ist Orphan' ((@($r.Errors) -join '|') -match 'finance\.fn_weg') (@($r.Errors) -join '|')
 
-    $r = Compare-RoleGap -Pairs $pairs -Tested $tested -Allow @{ 'core.fn_today' = ' '; 'agent.fn_owner_person_id' = 'Grund' }
+    $r = Compare-RoleGap -Pairs $pairs -Tested $tested -Allow @{ 'core.fn_today' = ' '; 'agent.fn_owner_person_id' = 'Grund' } -MaxEntries 3
     Check 'Eintrag ohne Grund ist Fehler' ((@($r.Errors) -join '|') -match 'Grund') (@($r.Errors) -join '|')
+
+    $r = Compare-RoleGap -Pairs $pairs -Tested $tested -Allow @{ 'core.fn_today' = 'Grund'; 'agent.fn_owner_person_id' = 'Grund' }
+    Check 'Liste waechst nicht: neue ungetestete fn bleibt rot, auch mit Grund' ((@($r.Errors) -join '|') -match 'Hoechstzahl') (@($r.Errors) -join '|')
 
     $blk = Get-RoleCatalogBlock -Pairs $pairs
     Check 'Katalog-Block: sortiert, je Paar eine Zeile' (($blk -match "\('core_ro', 'agent.fn_owner_person_id'\)") -and ($blk -match "\('finance_rw', 'finance.fn_book_x'\)") -and ($blk.IndexOf('core_ro') -lt $blk.IndexOf('finance_rw')))

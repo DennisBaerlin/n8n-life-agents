@@ -2,8 +2,8 @@
 -- Katalog-Rechtepruefung: jede fn, die ein gebauter Workflow unter einer engen Rolle aufruft, ist fuer genau diese Rolle
 -- ausfuehrbar (Schema-USAGE + EXECUTE), samt aller Helfer, die sie als INVOKER weiter aufruft (schema.fn_x( und
 -- unqualifiziertes fn_x( im eigenen Schema; eine DEFINER-fn laeuft mit Eigentuemer-Rechten und beendet die Kette).
--- db_test laeuft als Superuser und sieht ein vergessenes GRANT nie; ein echter SET-LOCAL-ROLE-Aufruf je fn steht in
--- test_role_permissions.sql (nur wo vorhanden). Die Paar-Liste erzeugt scripts/role_test_lint.ps1 -WriteCatalog aus den
+-- db_test laeuft als Superuser und sieht ein vergessenes GRANT nie; den echten SET-LOCAL-ROLE-Aufruf je fn verlangt
+-- role_test_lint (Zweig D). Die Paar-Liste erzeugt scripts/role_test_lint.ps1 -WriteCatalog aus den
 -- Workflows, der Lint haelt sie aktuell. Grenze: nur Ausfuehrungsrechte, keine Tabellen-/Sequenzrechte im Koerper.
 BEGIN;
 

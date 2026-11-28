@@ -714,7 +714,7 @@ repos:
 
       - id: ps-glue-lint
         # ls-files-ok: listet *.ps1, der Filter trifft dieselben Dateien.
-        name: ps_glue_lint (a command glued behind a comment - a lost line break - never runs; PowerShell parser tokens)
+        name: ps_glue_lint (a command glued behind a comment - a lost line break - never runs; process variables never via SetEnvironmentVariable, pwsh 7.6 keeps an empty one; PowerShell parser)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ps_glue_lint.ps1
         files: \.ps1$

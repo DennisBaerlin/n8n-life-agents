@@ -34,8 +34,9 @@ Write-Host 'Lesende Sitzung'
 $sql = Get-LiveReadOnlySql "SELECT 1;`r`n"
 Assert-True 'SET default_transaction_read_only = on steht vor dem SQL' ($sql.IndexOf('SET default_transaction_read_only = on;') -ge 0 -and $sql.IndexOf('SET default_transaction_read_only') -lt $sql.IndexOf('SELECT 1'))
 Assert-True 'CR entfernt' ($sql -notmatch "`r")
-# Die n8n-Tabellen liegen in public, der Datenbank-Pfad der App kennt nur pg_catalog, agent, core.
-Assert-True 'search_path haengt public hinten an (n8n-Tabellen ohne Praefix)' ($sql -match '(?m)^SET search_path = pg_catalog, agent, core, public;$' -and $sql.IndexOf('SET search_path') -lt $sql.IndexOf('SELECT 1'))
+# Die n8n-Tabellen liegen in public, der gehaertete Datenbank-Pfad kennt nur pg_catalog, agent, core; angehaengt, nicht ersetzt.
+$spLine = "SELECT set_config('search_path', current_setting('search_path') || ', public', false) AS live_read_search_path \gset"
+Assert-True 'search_path haengt public hinten an (n8n-Tabellen ohne Praefix), vor dem SQL' ($sql.Contains($spLine) -and $sql.IndexOf($spLine) -lt $sql.IndexOf('SELECT 1') -and $sql -notmatch '(?m)^SET search_path')
 Assert-True 'psql meldet Fehler nur als SQLSTATE (kein Meldungstext mit Werten)' ($sql -match '(?m)^\\set VERBOSITY sqlstate$')
 
 Write-Host 'Fehlerzeile ohne Werte'
@@ -44,6 +45,8 @@ Assert-True 'unbekannter Code -> nur der Code' ((Get-LiveSqlErrorText @('ERROR: 
 Assert-True 'Zeilen mit Text (koennten Werte zitieren) fallen weg' ($null -eq (Get-LiveSqlErrorText @('ERROR:  relation "x" does not exist', 'LINE 1: SELECT secret')))
 Assert-True 'kein stderr -> kein Text' ($null -eq (Get-LiveSqlErrorText @()))
 Assert-True 'psql-Praefix bei SQL von stdin' ((Get-LiveSqlErrorText @('psql:<stdin>:6: ERROR:  42703')) -eq 'SQLSTATE 42703 (Spalte unbekannt)')
+Assert-True 'Container fehlt -> fester Text' ((Get-LiveSqlErrorText @('Error response from daemon: No such container: lifeagents-postgres')) -eq 'Postgres-Container fehlt oder ist gestoppt')
+Assert-True 'psql ohne Verbindung -> fester Text ohne Meldung' ((Get-LiveSqlErrorText @('psql: error: connection to server on socket "/x" failed: FATAL:  database "n8n" does not exist')) -eq 'psql: keine Verbindung zur Datenbank')
 
 Write-Host 'Laufzeit-Erkennung (Aufruf-Attrappe statt ssh/docker)'
 function Invoke-LiveRemote($Target, [string]$Command, [string]$Stdin = '') {
@@ -70,7 +73,8 @@ Assert-True 'Rc 255 bei lokalem Ziel ist kein ssh-Fehler' ((Get-LiveRuntime $tl)
 $script:fake = [pscustomobject]@{ Lines = @(); Rc = 1 }; $script:fakeSql = [pscustomobject]@{ Lines = @(); Rc = 3; Err = @('psql:<stdin>:6: ERROR:  42P01') }
 $rs = Invoke-LiveSql $tl 'SELECT 1 FROM execution_entity;'
 Assert-True 'Invoke-LiveSql reicht den psql-Fehler als Text ohne Werte durch' ($rs.Rc -eq 3 -and $rs.ErrorText -eq 'SQLSTATE 42P01 (Tabelle oder Sicht unbekannt)')
-Assert-True 'das SQL ging mit erweitertem search_path an psql' ($script:lastStdin -match 'SET search_path = pg_catalog, agent, core, public;')
+Assert-True 'das SQL ging mit erweitertem search_path an psql' ($script:lastStdin.Contains($spLine))
+$script:fakeSql = $null; $script:lastStdin = $null
 
 Write-Host 'Sperrlisten-Skript: das Ziel-Objekt ueberschreibt nicht den Pfad der Ausgabedatei ($target)'
 $refresh = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\refresh_privacy_denylist.ps1'))

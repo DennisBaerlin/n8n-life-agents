@@ -46,16 +46,20 @@ function Get-LiveUsageCommand([string]$Runtime, [string]$Project, [string]$After
 }
 
 # Das SQL beginnt immer lesend; jede Sitzung ueber diesen Weg kann nicht schreiben.
-# search_path: der Datenbank-Pfad der App ist pg_catalog, agent, core; die n8n-Tabellen (execution_entity, workflow_entity,
-# execution_data) liegen in public und waeren ohne Praefix "unbekannt". VERBOSITY sqlstate: psql schreibt Fehler nur als
-# "ERROR:  <code>" auf stderr; der Meldungstext koennte Werte aus Daten oder SQL zitieren (Get-LiveSqlErrorText).
+# search_path: der gehaertete Datenbank-Pfad (pg_catalog, agent, core) kennt public nicht, dort liegen die n8n-Tabellen
+# (execution_entity, workflow_entity, execution_data) -> public hinten anhaengen statt den Pfad zu ersetzen (Paket-Schwaenze
+# bleiben); \gset schluckt die Ergebniszeile. VERBOSITY sqlstate: psql schreibt Fehler nur als "ERROR:  <code>" auf stderr;
+# der Meldungstext koennte Werte aus Daten oder SQL zitieren (Get-LiveSqlErrorText).
 function Get-LiveReadOnlySql([string]$Sql) {
     "\pset format unaligned`n\pset tuples_only on`n\pset fieldsep '\t'`n\set VERBOSITY sqlstate`n" +
-    "SET default_transaction_read_only = on;`nSET search_path = pg_catalog, agent, core, public;`n" + ($Sql -replace "`r", '')
+    "SET default_transaction_read_only = on;`n" +
+    "SELECT set_config('search_path', current_setting('search_path') || ', public', false) AS live_read_search_path \gset`n" +
+    ($Sql -replace "`r", '')
 }
 
-# Fehlerzeile ohne Werte aus dem stderr von psql: nur Zeilen der Form "ERROR:  <SQLSTATE>" zaehlen, jede andere Zeile faellt
-# weg; der Text zum Code ist fest. $null = kein psql-Fehler erkannt.
+# Fehlerzeile ohne Werte aus dem stderr: nur Zeilen der Form "ERROR:  <SQLSTATE>" bzw. bekannte Verbindungsfehler zaehlen,
+# jede andere Zeile faellt weg; der Text ist fest. Verbindungsfehler entstehen vor \set VERBOSITY und tragen Text -> nur
+# der Anfang wird erkannt, nie ausgegeben. $null = kein Fehler erkannt.
 $script:LiveSqlStateText = @{
     '42P01' = 'Tabelle oder Sicht unbekannt'; '42703' = 'Spalte unbekannt'; '42601' = 'Syntaxfehler'
     '42883' = 'Funktion oder Operator unbekannt'; '42501' = 'keine Berechtigung'; '25006' = 'Schreibversuch in lesender Sitzung'
@@ -68,6 +72,10 @@ function Get-LiveSqlErrorText([string[]]$ErrLines) {
             if ($script:LiveSqlStateText.ContainsKey($code)) { return "SQLSTATE $code ($($script:LiveSqlStateText[$code]))" }
             return "SQLSTATE $code"
         }
+    }
+    foreach ($l in @($ErrLines)) {
+        if ("$l" -cmatch '^Error response from daemon: (No such container|Container .* is not running)') { return 'Postgres-Container fehlt oder ist gestoppt' }
+        if ("$l" -cmatch '^psql: error: ') { return 'psql: keine Verbindung zur Datenbank' }
     }
     return $null
 }
@@ -90,10 +98,12 @@ function Invoke-NativeStdin([string]$File, [string[]]$ArgList, [string]$Stdin = 
     $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
     $psi.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
     $p = [System.Diagnostics.Process]::Start($psi)
+    # Beide Ausgaben vor dem stdin-Schreiben lesen: sonst blockiert ein volles stdout-Rohr psql und das Schreiben haengt.
     $errTask = $p.StandardError.ReadToEndAsync()
+    $outTask = $p.StandardOutput.ReadToEndAsync()
     $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($Stdin)
     try { if ($bytes.Length) { $p.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length) }; $p.StandardInput.Close() } catch { }
-    $out = $p.StandardOutput.ReadToEnd()
+    $out = [string]$outTask.Result
     $p.WaitForExit()
     $errText = [string]$errTask.Result
     $lines = @(); if ($out.Length) { $lines = @($out -split "`r?`n"); if ($lines[-1] -eq '') { $lines = @($lines[0..($lines.Count - 2)]) } }

@@ -866,11 +866,49 @@ repos:
         files: ^scripts/(desktop_paths_lint|lib/main_push|lib/test_common|dev/desktop_paths_lint_test)\.ps1$
 
       - id: hook-path-lint
-        name: hook_path_lint (every hook command in .claude/settings.json is anchored on CLAUDE_PROJECT_DIR or absolute and names an existing file; the test runs the lint on fixtures and on the real tree; no Docker)
+        name: hook_path_lint (every hook command in .claude/settings.json is anchored and names an existing file; every file in .claude/hooks is registered, has a test and a commit hook running it; no Docker)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_path_lint_test.ps1
         pass_filenames: false
-        files: ^(\.claude/(settings\.json|hooks/.*)|scripts/(hook_path_lint|dev/hook_path_lint_test|lib/test_common)\.ps1)$
+        files: ^(\.claude/(settings\.json|hooks/.*)|\.pre-commit-config\.yaml|scripts/(hook_path_lint|dev/[^/]+_test|lib/test_common)\.ps1)$
+
+      # Waechter-Block: Begleit-Hooks, Worktree-Pruefung, Skill-Verweise.
+      - id: session-hook-test
+        name: session_hook_test (the SessionStart hooks, the bypass-mode guard and the plan gate; throwaway repo, stubbed CI lookup, no network)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_hook_test.ps1
+        pass_filenames: false
+        files: ^(\.claude/hooks/(session_coordination|check_dev_env|check_ci_status|coordination_mode_guard|dev_cycle_plan_gate)|scripts/(check_ci_status|lib/(ci_wait|devenv|git_sandbox)|dev/session_hook_test))\.ps1$
+
+      - id: worktree-audit-test
+        name: worktree_audit_test (a worktree counts as safe to remove only when every fact is known and clean; throwaway repo, no Docker)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/worktree_audit_test.ps1
+        pass_filenames: false
+        files: ^scripts/(worktree_audit|dev/worktree_audit_test|lib/git_sandbox)\.ps1$
+
+      - id: skill-ref-lint
+        # ls-files-ok: listet nur die getrackten CLAUDE.md-Dateien, der Filter trifft jede.
+        name: skill_ref_lint (every /skillname in CLAUDE.md, rules, skills and hooks names a folder under .claude/skills; name in the head equals the folder)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/skill_ref_lint.ps1
+        pass_filenames: false
+        files: ^((.*/)?CLAUDE\.md|\.claude/(rules|skills|hooks)/.*|scripts/skill_ref_lint\.ps1)$
+
+      - id: skill-ref-lint-full
+        name: skill_ref_lint (full run before push)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/skill_ref_lint.ps1
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: skill-ref-lint-test
+        name: skill_ref_lint_test (an unknown /name, a wrong skill head and a stale exception turn skill_ref_lint red; paths stay green; no Docker)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/skill_ref_lint_test.ps1
+        pass_filenames: false
+        files: ^scripts/(skill_ref_lint|dev/skill_ref_lint_test|lib/test_common)\.ps1$
 
       - id: ci-wait-test
         name: ci_wait_test (check_ci_status -Wait verdict - green, red, pending, no run, rerun after red; no network)

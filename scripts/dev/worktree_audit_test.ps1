@@ -1,0 +1,117 @@
+﻿#Requires -Version 5.1
+# Test von scripts/worktree_audit.ps1 an einem Wegwerf-Repo mit je einem Worktree pro Urteilsgrund: "sicher" nur ohne
+# uncommittete Aenderungen, ohne ignorierte Datei, die es sonst nirgends gibt, ohne Commit nur im Reflog oder vor dem
+# Basisstand, nicht gesperrt und mit vorhandenem Ordner; fehlt eine Tatsache, "unklar". Dazu: der Lauf aendert nichts.
+# Kein Netz, kein Docker.
+# Usage:  .\scripts\dev\worktree_audit_test.ps1
+# Exit-Code = Anzahl Fehler.
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$audit = Join-Path $PSScriptRoot '..\worktree_audit.ps1'
+$failed = 0
+. (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+Clear-GitEnvironment   # im Commit-Hook setzt git GIT_DIR & Co.: ohne das traefe das Wegwerf-Repo das echte
+$box = Join-Path $env:TEMP ('wt_audit_' + [guid]::NewGuid().ToString('N'))
+$sandbox = Join-Path $box 'main'
+New-Item -ItemType Directory -Force $sandbox | Out-Null
+
+function Assert-That([string]$Name, [bool]$Ok, [string]$Detail = '') {
+    if ($Ok) { Write-Host "  [PASS] $Name" } else { Write-Host "  [FAIL] $Name $Detail" -ForegroundColor Red; $script:failed++ }
+}
+function Add-Worktree([string]$Name) {
+    Invoke-SandboxGit @('worktree', 'add', '-q', '-b', $Name, (Join-Path $box $Name))
+    return (Join-Path $box $Name)
+}
+function Set-BoxFile([string]$Path, [string]$Text) {
+    New-Item -ItemType Directory -Force (Split-Path $Path) | Out-Null
+    [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false)))
+}
+function Add-Commit([string]$Dir, [string]$File, [string]$Text) {
+    Set-BoxFile (Join-Path $Dir $File) $Text
+    Invoke-SandboxGit @('add', $File) $Dir
+    Invoke-SandboxGit @('commit', '-q', '-m', $File) $Dir
+}
+# Ausgabe -> je Worktree-Ordnername @{ Verdict; Text }.
+function Invoke-Audit([string[]]$More = @()) {
+    $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $audit -Repo $sandbox @More)
+    $res = @{ Code = $LASTEXITCODE; Raw = ($out -join "`n") }
+    $name = $null
+    foreach ($line in $out) {
+        $m = [regex]::Match($line, '^\[(sicher|nicht sicher|unklar)\]\s+(.+?)\s+\(')
+        if ($m.Success) { $name = Split-Path $m.Groups[2].Value -Leaf; $res[$name] = @{ Verdict = $m.Groups[1].Value; Text = $line } }
+        elseif ($name -and $line -match '^\s+-') { $res[$name].Text += "`n$line" }
+        else { $name = $null }
+    }
+    return $res
+}
+function Assert-Verdict($r, [string]$Name, [string]$Verdict, [string]$Why, [string]$Match = '') {
+    $v = $r[$Name]
+    Assert-That $Why ($v -and $v.Verdict -eq $Verdict -and (-not $Match -or $v.Text -match $Match)) "(erwartet $Verdict; bekommen: $(if ($v) { $v.Text } else { $r.Raw }))"
+}
+
+try {
+    Initialize-GitSandbox $sandbox
+    Set-BoxFile (Join-Path $sandbox '.gitignore') ".env`n.local/`n.claude/`n"
+    Add-Commit $sandbox 'a.txt' 'a'
+    Invoke-SandboxGit @('add', '.gitignore'); Invoke-SandboxGit @('commit', '-q', '-m', 'ignore')
+    Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    Set-BoxFile (Join-Path $sandbox '.env') 'KEY=erfunden'
+
+    $null = Add-Worktree 'clean'
+    $d = Add-Worktree 'stand'
+    foreach ($f in 'lead_session.txt', 'sub_sessions.txt','substrate_reservations.txt', 'plans\leitung-stand.md') { Set-BoxFile (Join-Path $d ".claude\$f") 'alter Stand' }
+    $d = Add-Worktree 'ownplan'; Set-BoxFile (Join-Path $d '.claude\plans\entwurf.md') 'nur hier'
+    $null = Add-Worktree 'nolog'
+    Remove-Item -LiteralPath (Join-Path $sandbox '.git\worktrees\nolog\logs\HEAD'), (Join-Path $sandbox '.git\logs\refs\heads\nolog')
+    $d = Add-Worktree 'samecopy'; Set-BoxFile (Join-Path $d '.env') 'KEY=erfunden'
+    $d = Add-Worktree 'ownenv'; Set-BoxFile (Join-Path $d '.env') 'KEY=anders'
+    $d = Add-Worktree 'owndir'; Set-BoxFile (Join-Path $d '.local\notiz ä.md') 'nur hier'
+    $d = Add-Worktree 'dirty'; Set-BoxFile (Join-Path $d 'neu.txt') 'x'
+    $d = Add-Worktree 'ahead'; Add-Commit $d 'b.txt' 'b'
+    $d = Add-Worktree 'picked'; Add-Commit $d 'c.txt' 'c'
+    # Derselbe Inhalt als anderer Commit auf dem Basisstand (Rebase-Merge).
+    Add-Commit $sandbox 'z.txt' 'z'
+    Invoke-SandboxGit @('cherry-pick', 'picked')
+    Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    $d = Add-Worktree 'reflog'
+    Invoke-SandboxGit @('checkout', '-q', '--detach') $d
+    Add-Commit $d 'lost.txt' 'nur im reflog'
+    Invoke-SandboxGit @('checkout', '-q', 'reflog') $d
+    $null = Add-Worktree 'locked'; Invoke-SandboxGit @('worktree', 'lock', (Join-Path $box 'locked'))
+    $d = Add-Worktree 'gone'; Remove-Item -LiteralPath $d -Recurse -Force
+
+    $listBefore = (@(git -C $sandbox worktree list --porcelain) -join "`n")
+    $index = Join-Path $sandbox '.git\worktrees\clean\index'
+    # Neuer Zeitstempel ohne Inhaltsaenderung: ein schreibendes `git status` wuerde den Index jetzt auffrischen.
+    (Get-Item (Join-Path $box 'clean\a.txt')).LastWriteTimeUtc = [datetime]::UtcNow.AddMinutes(-5)
+    $stamp = (Get-Item $index).LastWriteTimeUtc.Ticks
+
+    $r = Invoke-Audit
+    Assert-That 'Lauf endet mit 0' ($r.Code -eq 0) "(Exit $($r.Code): $($r.Raw))"
+    Assert-That 'Haupt-Checkout wird nicht bewertet' (-not $r.ContainsKey('main'))
+    Assert-Verdict $r 'clean' 'sicher' 'sauber und gemergt: sicher'
+    Assert-Verdict $r 'samecopy' 'sicher' 'ignorierte Datei mit gleicher Kopie im Haupt-Checkout: sicher'
+    Assert-Verdict $r 'stand' 'sicher' 'veraltete Kopien der Koordinations-Dateien: sicher'
+    Assert-Verdict $r 'ownplan' 'nicht sicher' 'eigene Plan-Datei' 'entwurf\.md'
+    Assert-Verdict $r 'nolog' 'sicher' 'leeres HEAD-Reflog (frischer Worktree): sicher'
+    Assert-Verdict $r 'ownenv' 'nicht sicher' 'abweichende .env' '\.env'
+    Assert-Verdict $r 'owndir' 'nicht sicher' 'Datei in ignoriertem Ordner, Name mit Umlaut' 'notiz ä\.md'
+    Assert-Verdict $r 'dirty' 'nicht sicher' 'uncommittete Datei' 'uncommittet'
+    Assert-Verdict $r 'ahead' 'nicht sicher' 'Commit nur auf dem Branch' 'nicht in origin/main'
+    Assert-Verdict $r 'picked' 'sicher' 'inhaltsgleich uebernommener Commit: sicher'
+    Assert-Verdict $r 'reflog' 'nicht sicher' 'Commit nur im Reflog' 'Reflog'
+    Assert-Verdict $r 'locked' 'nicht sicher' 'gesperrter Worktree' 'gesperrt'
+    Assert-Verdict $r 'gone' 'unklar' 'fehlender Ordner: unklar' 'Ordner fehlt'
+
+    Assert-That 'Lauf aendert keinen Worktree-Eintrag' ((@(git -C $sandbox worktree list --porcelain) -join "`n") -eq $listBefore)
+    Assert-That 'Lauf schreibt keinen Index' ((Get-Item $index).LastWriteTimeUtc.Ticks -eq $stamp)
+
+    $r = Invoke-Audit @('-Base', 'origin/gibtsnicht')
+    Assert-Verdict $r 'clean' 'unklar' 'Basisstand unbekannt: unklar statt sicher' 'origin/gibtsnicht'
+    Assert-Verdict $r 'dirty' 'nicht sicher' 'bekannter Grund bleibt trotz unbekannter Tatsache'
+} finally {
+    Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+Write-Host "worktree_audit_test: $failed Fehler."
+exit $failed

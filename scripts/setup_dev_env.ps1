@@ -286,6 +286,32 @@ $policyHint = Get-ExecutionPolicyHint
 if ($policyHint) { Write-SoftWarn $policyHint } else { Write-Ok "PowerShell-Skripte im Terminal erlaubt" }
 
 # ---------------------------------------------------------------------------
+# 5b) PowerShell 7 (Host der Git-Hooks). MSI statt MSIX: fester Pfad unter Programme, fragt einmal per UAC,
+#     darum ohne --silent (eine stille MSI-Installation ohne Admin-Rechte scheitert statt zu fragen).
+# ---------------------------------------------------------------------------
+Write-Step "5b) PowerShell 7 (pwsh)"
+$pwshMin = $script:DevEnvPins.pwsh_min
+$pwshArgs = @('install', '--id', 'Microsoft.PowerShell', '-e', '--version', "$($script:DevEnvPins.pwsh_install).0",
+    '--installer-type', 'wix', '--source', 'winget')
+$pwsh = Resolve-Pwsh
+$pwshVer = if ($pwsh) { Get-ToolVersion $pwsh @('--version') } else { $null }
+if (-not ($pwshVer -and [version]$pwshVer -ge [version]$pwshMin) -and -not $Verify) {
+    Write-Info "winget $($pwshArgs -join ' ')"
+    $r = Invoke-Native winget ($pwshArgs + @('--accept-source-agreements', '--accept-package-agreements'))
+    if ($r.Code -ne 0) { Write-SoftWarn "winget endete mit Exit $($r.Code)." }
+    $pwsh = Resolve-Pwsh
+    $pwshVer = if ($pwsh) { Get-ToolVersion $pwsh @('--version') } else { $null }
+}
+$pwshOk = [bool]($pwshVer -and [version]$pwshVer -ge [version]$pwshMin)
+if ($pwshOk) {
+    $script:versions['pwsh'] = "v$pwshVer"
+    Write-Ok "PowerShell $pwshVer ($pwsh)"
+} else {
+    $script:versions['pwsh'] = if ($pwshVer) { "v$pwshVer zu alt" } else { 'fehlt' }
+    Write-Miss 'pwsh' "PowerShell 7 $(if ($pwshVer) { "v$pwshVer ist aelter als v$pwshMin" } else { "fehlt (mindestens v$pwshMin)" }) -> winget $($pwshArgs -join ' ')"
+}
+
+# ---------------------------------------------------------------------------
 # 6) PostgreSQL-Client psql 17
 # ---------------------------------------------------------------------------
 Write-Step "6) psql (PostgreSQL 17 Client)"
@@ -336,38 +362,47 @@ if ($prek) {
 }
 
 # ---------------------------------------------------------------------------
-# 8) PSScriptAnalyzer (ps-lint). Reihenfolge: -ListAvailable -> Fallback-Pfad -> Install-Module
-#    (PSGallery trusted) -> bei KFM-Fehler Save-Module-Fallback.
+# 8) PSScriptAnalyzer (ps-lint) fuer pwsh, den Host der Git-Hooks. Reihenfolge: Modul oder Fallback-Pfad ->
+#    Install-Module -> bei KFM-Fehler Save-Module-Fallback.
 # ---------------------------------------------------------------------------
 Write-Step "8) PSScriptAnalyzer (ps-lint)"
 $psmodulesFallback = Join-Path $HOME '.local\psmodules'
-$psaFound = [bool](Get-Module -ListAvailable -Name PSScriptAnalyzer -ErrorAction SilentlyContinue) -or
-            (Test-Path (Join-Path $psmodulesFallback 'PSScriptAnalyzer'))
-if ($psaFound) {
+
+# pwsh ohne geerbten PSModulePath starten: sonst sieht das Kind die Module des 5.1-Hosts und meldet vorhanden,
+# was ein frisch gestarteter Hook nicht findet.
+function Invoke-PwshClean([string]$Command) {
+    $prevPath = $env:PSModulePath
+    Remove-Item Env:PSModulePath -ErrorAction SilentlyContinue
+    try { return Invoke-Native $pwsh @('-NoProfile', '-Command', $Command) }
+    finally { $env:PSModulePath = $prevPath }
+}
+
+if (-not $pwshOk) {
+    $script:versions['PSScriptAnalyzer'] = 'wartet auf pwsh'
+    Write-SoftWarn "PSScriptAnalyzer erst nach PowerShell 7 pruefbar (Schritt 5b)."
+} elseif ((Test-Path (Join-Path $psmodulesFallback 'PSScriptAnalyzer')) -or
+          (Invoke-PwshClean 'if (Get-Module -ListAvailable -Name PSScriptAnalyzer) { exit 0 }; exit 1').Code -eq 0) {
     $script:versions['PSScriptAnalyzer'] = 'vorhanden'
     Write-Ok "PSScriptAnalyzer vorhanden"
 } elseif ($Verify) {
     $script:versions['PSScriptAnalyzer'] = 'fehlt'
-    Write-Miss 'psscriptanalyzer' "PSScriptAnalyzer fehlt (Install-Module PSScriptAnalyzer -Scope CurrentUser)."
+    Write-Miss 'psscriptanalyzer' "PSScriptAnalyzer fehlt fuer pwsh (pwsh -c 'Install-Module PSScriptAnalyzer -Scope CurrentUser')."
 } else {
-    try {
-        if ((Get-PSRepository -Name PSGallery -ErrorAction SilentlyContinue).InstallationPolicy -ne 'Trusted') {
-            Set-PSRepository -Name PSGallery -InstallationPolicy Trusted -ErrorAction SilentlyContinue
-        }
-        Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -AllowClobber -ErrorAction Stop
+    $r = Invoke-PwshClean "`$ErrorActionPreference = 'Stop'; Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -AllowClobber"
+    if ($r.Code -eq 0) {
         $script:versions['PSScriptAnalyzer'] = 'installiert'
         Write-Ok "PSScriptAnalyzer via Install-Module installiert"
-    } catch {
+    } else {
         # KFM/OneDrive-Umleitung von Documents laesst Install-Module scheitern -> Save-Module-Fallback.
-        Write-Info "Install-Module fehlgeschlagen ($($_.Exception.Message)) -> Save-Module-Fallback nach $psmodulesFallback"
-        try {
-            New-Item -ItemType Directory -Force -Path $psmodulesFallback | Out-Null
-            Save-Module PSScriptAnalyzer -Path $psmodulesFallback -ErrorAction Stop
+        Write-Info "Install-Module fehlgeschlagen ($($r.Output -join ' ')) -> Save-Module-Fallback nach $psmodulesFallback"
+        New-Item -ItemType Directory -Force -Path $psmodulesFallback | Out-Null
+        $r = Invoke-PwshClean "`$ErrorActionPreference = 'Stop'; Save-Module PSScriptAnalyzer -Path '$psmodulesFallback' -Force"
+        if ($r.Code -eq 0) {
             $script:versions['PSScriptAnalyzer'] = 'installiert (Fallback)'
             Write-Ok "PSScriptAnalyzer via Save-Module -> $psmodulesFallback (ps_lint.ps1 prueft diesen Pfad)"
-        } catch {
+        } else {
             $script:versions['PSScriptAnalyzer'] = 'Install-Fehler'
-            Write-Miss 'psscriptanalyzer' "PSScriptAnalyzer Install-/Save-Module fehlgeschlagen: $($_.Exception.Message). Manuell: CONTRIBUTING.md *Setup*."
+            Write-Miss 'psscriptanalyzer' "PSScriptAnalyzer Install-/Save-Module fehlgeschlagen: $($r.Output -join ' '). Manuell: CONTRIBUTING.md *Setup*."
         }
     }
 }

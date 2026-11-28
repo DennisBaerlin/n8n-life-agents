@@ -88,7 +88,7 @@ return { json: { mode, html, count: Number(res.count || 0), gaps: res.gaps || { 
         ,@('sent', 'true', 'boolean')
         ,@('count', "={{ $L.count }}", 'number')
         ,@('gaps', "={{ $L.gaps }}", 'object')
-        ,@('note', 'The list was already sent to the user as its own message. Do not repeat it: name no entry, provider, amount or sum. Reply with exactly one short sentence; if gaps.total is above 0 it may instead be one sentence about what is missing plus one question whether to add it.', 'string')
+        ,@('note', 'The list was already sent to the user as its own message. Your whole reply: if gaps.total is 0, ONE short sentence in the user language that only points to the list, nothing else; if gaps.total is above 0, one sentence saying how many entries miss something plus one question whether to add it. No second sentence, no advice, no suggestions, no count of entries, and name no entry, provider, amount, balance or sum.', 'string')
     ) -Name 'Return sent'
     $retFailed = Build-Return @(1540, 0) @(
         ,@('ok', 'true', 'boolean')

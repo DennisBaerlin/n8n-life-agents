@@ -1,0 +1,63 @@
+{
+  "_comment": "Listen-Karte v1 (docs/package-contract.md §3.13): Form der Antwort einer <pkg>.fn_list_card_<key> nach core.fn_list_card (ohne ui). Alle Werte erfunden.",
+  "ok": true,
+  "v": 1,
+  "count": 3,
+  "gaps": { "premium_missing": 1, "total": 1 },
+  "card": {
+    "title": { "kind": "tpl", "value": "finance.list.title.insurances", "params": {} },
+    "headline": { "kind": "tpl", "value": "finance.list.count.insurance_other", "params": { "n": { "kind": "number", "value": 3, "digits": 0, "sign": false } } },
+    "headline_note": { "kind": "tpl", "value": "core.list.without_kids", "params": { "note": { "kind": "tpl", "value": "finance.list.note.premiums", "params": { "sum": { "kind": "money", "value": 42.30, "currency": "EUR" } } } } },
+    "groups": [
+      {
+        "key": "insurance",
+        "label": { "kind": "tpl", "value": "finance.list.group.insurance", "params": {} },
+        "sum": null,
+        "sum_note": null,
+        "count": 2,
+        "kid": false,
+        "rows": [
+          {
+            "symbol": "🚗",
+            "name": "Kfz Beispiel",
+            "value": { "kind": "money", "value": 123.90, "currency": "EUR" },
+            "note": { "kind": "tpl", "value": "finance.app.goals.rhythm_quarterly", "params": { "date": { "kind": "date", "value": "2000-03-01" } } },
+            "detail": ["Beispiel Versicherung", { "kind": "tpl", "value": "core.list.joint", "params": {} }],
+            "flag": null,
+            "kid": false
+          },
+          {
+            "symbol": "📜",
+            "name": "Rechtsschutz Beispiel",
+            "value": null,
+            "note": null,
+            "detail": null,
+            "flag": { "text": { "kind": "tpl", "value": "finance.list.flag.premium_missing", "params": {} }, "tone": "warn" },
+            "kid": false
+          }
+        ]
+      },
+      {
+        "key": "kids",
+        "label": { "kind": "tpl", "value": "core.list.group_kids", "params": {} },
+        "sum": null,
+        "sum_note": null,
+        "count": 1,
+        "kid": true,
+        "rows": [
+          {
+            "symbol": "🩹",
+            "name": "Unfall Kind Beispiel",
+            "value": { "kind": "money", "value": 5.00, "currency": "EUR" },
+            "note": { "kind": "tpl", "value": "finance.app.goals.rhythm_month", "params": {} },
+            "detail": ["Kind Beispiel"],
+            "flag": null,
+            "kid": true
+          }
+        ]
+      }
+    ],
+    "more": null,
+    "stamp": { "kind": "date", "value": "2000-01-15" }
+  }
+}

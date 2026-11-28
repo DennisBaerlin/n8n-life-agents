@@ -222,7 +222,7 @@ repos:
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/workflow_lint.ps1
         pass_filenames: false
-        files: ^(packages/|scripts/(build/|workflow_lint\.ps1$|lib/version_pins\.ps1$)|provisioning/provision\.sh$)
+        files: ^(packages/|scripts/(build/|workflow_lint\.ps1$|lib/version_pins\.ps1$|lib/workflow_lint_show_list\.ps1$)|provisioning/provision\.sh$)
 
       - id: workflow-lint-full
         name: workflow_lint (full run before push)

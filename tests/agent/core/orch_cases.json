@@ -716,5 +716,7 @@
     "expected_route": "career_advisor",
     "timeout_s": 240,
     "notes": "Eigenschaft: der genannte Bereich schlaegt den Standard 'der Plan = Finanzplan' aus oc-plan-1. Mock: Szenario mit gleichem match."
-  }
+  },
+  {"id": "oc73", "name": "Listen-Frage Konten -> Buchhalter (tool_show_list)", "task": "Welche Konten haben wir eigentlich alle?", "chat_id": "test_orc73", "expected_route": "finance", "expected_behavior": "Routed to the bookkeeper, which shows the account list with tool_show_list; the final reply is one short sentence and does not repeat the accounts.", "notes": "Listen im Chat (Form B): Routing-Gegenprobe. Mock: Szenario mit gleichem match."},
+  {"id": "oc74", "name": "Listen-Frage Dauerauftraege -> Buchhalter (tool_show_list)", "task": "Zeig mir mal alle unsere Daueraufträge", "chat_id": "test_orc74", "expected_route": "finance", "expected_behavior": "Routed to the bookkeeper, which shows the standing-order list with tool_show_list; the final reply is one short sentence and does not repeat the standing orders.", "notes": "Listen im Chat (Form B): Routing-Gegenprobe. Mock: Szenario mit gleichem match."}
 ]

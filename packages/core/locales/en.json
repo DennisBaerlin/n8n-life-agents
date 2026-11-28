@@ -1510,5 +1510,16 @@
   "core.plan_md.date_line": "{date} · {label}",
   "core.plan_md.date_deadline": "by {date} · {label}",
   "core.prompt.button.enter_now": "Enter it now",
-  "core.prompt.hint_enter": "→ Entering it now"
+  "core.prompt.hint_enter": "→ Entering it now",
+  "core.list.details": "Details",
+  "core.list.more": "and {n} more",
+  "core.list.sum": "total {sum}",
+  "core.list.joint": "joint",
+  "core.list.group_kids": "Children",
+  "core.list.group_paused": "Paused",
+  "core.list.from": "from {date}",
+  "core.list.until": "until {date}",
+  "core.list.paused": "paused",
+  "core.list.pair": "{a} and {b}",
+  "core.list.without_kids": "{note} (excluding children)"
 }

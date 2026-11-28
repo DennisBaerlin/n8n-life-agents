@@ -1185,8 +1185,10 @@ function Get-StripChoicesJs {
 #   text[, title]}]}: die DB liefert Klartext in der Sprache des Chats, nie HTML; hier wird jeder Wert escapt und nur dieser
 #   Renderer setzt Tags (parse_mode HTML). Zeilenarten: head/label/total fett, quote (aufeinanderfolgende = ein Zitat-Block),
 #   expand (aufklappbares Zitat mit Titel), row (aufeinanderfolgende ohne Leerzeile), warning (Warnzeichen davor, ausser die DB setzt es schon), hint kursiv,
-#   list (items [{state: done|current|open, text}]); unbekannte Art = Absatz, leere Zeilen entfallen. Laenger als 4096 Zeichen
-#   -> der laengste text/expand wird gekuerzt, notfalls fallen Zeilen von hinten weg (Kopf bleibt).
+#   list (items [{state: done|current|open, text}]), item (Listen im Chat, agent.tool_show_list: {symbol, name, value, note,
+#   flag} -> „Symbol <b>Name</b> · Wert · Zusatz · ⚠️ Marke“, haengt ohne Leerzeile an label und aneinander); unbekannte Art =
+#   Absatz, leere Zeilen entfallen. Laenger als 4096 Zeichen -> der laengste text/expand wird gekuerzt (item nie), notfalls
+#   fallen Zeilen von hinten weg (Kopf bleibt).
 #   fromEntities: Text + Telegram-Entities einer schon gesendeten Nachricht zurueck in HTML (getippte Karte aendern, ohne die
 #   Formatierung zu verlieren; Offsets in UTF-16 wie JS-Strings). Test: workflow_lint (core.sub_send_chat_prompt).
 function Get-CardRenderJs {
@@ -1210,6 +1212,8 @@ function cardRender() {
       case 'warning': return t ? ((t.charAt(0) === WARN.charAt(0)) ? esc(t) : WARN + ' ' + esc(t)) : '';
       case 'hint': return t ? '<i>' + esc(t) + '</i>' : '';
       case 'list': return (Array.isArray(l.items) ? l.items : []).map((x) => { const s = str(x && x.text); return s ? (MARK[x.state] || MARK.open) + ' ' + esc(s) : ''; }).filter(Boolean).join('\n');
+      case 'item': { const tail = [str(l.value), str(l.note)].filter(Boolean).map(esc).concat(str(l.flag) ? [WARN + ' ' + esc(str(l.flag))] : []);
+        return str(l.name) ? (str(l.symbol) ? esc(str(l.symbol)) + ' ' : '') + '<b>' + esc(str(l.name)) + '</b>' + (tail.length ? ' · ' + tail.join(' · ') : '') : ''; }
       default: return t ? esc(t) : '';
     }
   }
@@ -1223,6 +1227,7 @@ function cardRender() {
       const prev = parts.length ? parts[parts.length - 1] : null;
       if (prev && k === 'quote' && prev.k === 'quote') { prev.s += '\n' + s; continue; }
       if (prev && k === 'row' && prev.k === 'row') { prev.s += '\n' + s; continue; }
+      if (prev && k === 'item' && (prev.k === 'item' || prev.k === 'label')) { prev.s += '\n' + s; prev.k = 'item'; continue; }
       parts.push({ k, s });
     }
     let out = '';

@@ -15,7 +15,7 @@
 --     Kreditnehmer) ist dieselbe Zahl, solange das Kreditkonto eines ausstehenden Kredits aktiv ist (Randfall: dort
 --     zaehlt das Kreditkonto, hier der Kreditstatus). Der Hauptabschnitt hat keine Summe (sie waere der Hero).
 --   Pille nur bei Handlungsbedarf (Gesamtkonzept P3, nie ok; warn vor neutral): Zinsbindung endet in [heute, heute +
---   finance.fixed_rate_warn_months) -> warn „Zinsbindung endet" + Banner (mit voraussichtlicher Restschuld zum Bindungsende,
+--   finance.fixed_rate_warn_months, finance.fn_loan_fixed_rate_warn) -> warn „Zinsbindung endet" + Banner (mit voraussichtlicher Restschuld zum Bindungsende,
 --   wenn loan_overview sie kennt), auch wenn pausiert; Bindung schon abgelaufen -> warn „abgelaufen" ohne Banner
 --   (Anschluss oder Datum nachpflegen); pausiert -> neutral; Datum und Grund in der Erklaerzeile. „schuldenfrei {Jahr}" (payoff_date_projected, nur wenn die
 --   Tilgung bis zum Laufzeitende fertig ist) steht als Fakt im Untertitel; das Jahr ist Klartext (fn_ui_num setzte
@@ -46,7 +46,6 @@ DECLARE
     v_pid      text;
     v_hh       boolean;
     v_today    date := CURRENT_DATE;
-    v_warn_to  date;
     v_items    jsonb;
     v_kids     jsonb;
     v_kid_sum  numeric;
@@ -66,8 +65,6 @@ BEGIN
     END IF;
     v_pid     := p ->> 'person_id';
     v_hh      := core.fn_app_sees_household(v_pid);
-    v_warn_to := (v_today + make_interval(months =>
-                    COALESCE(NULLIF(core.fn_config_get('finance', 'finance', 'fixed_rate_warn_months'), '')::int, 12)))::date;
 
     -- probe (jeder App-Start): nur Existenz + Bindungs-Banner, ohne Details und ohne Tilgungs-Simulation
     IF p -> 'params' -> 'probe' = 'true'::jsonb THEN
@@ -82,7 +79,7 @@ BEGIN
                                     'name', lo.name, 'date', core.fn_ui_date(lo.interest_rate_fixed_until))) END,
                        'target', jsonb_build_object('screen', 'loans', 'params', '{}'::jsonb))
                      ORDER BY lo.interest_rate_fixed_until, lo.name)
-                     FILTER (WHERE lo.interest_rate_fixed_until >= v_today AND lo.interest_rate_fixed_until < v_warn_to),
+                     FILTER (WHERE finance.fn_loan_fixed_rate_warn(lo.interest_rate_fixed_until)),
                      '[]'::jsonb))
           INTO v_banners
           FROM finance.loan_overview lo
@@ -96,7 +93,7 @@ BEGIN
                (v_hh AND hp.role IS NOT DISTINCT FROM 'child') AS kid,
                hp.full_name AS borrower_name,
                -- warn vor neutral: auch ein pausierter Kredit braucht die Anschlussfinanzierung
-               CASE WHEN lo.interest_rate_fixed_until >= v_today AND lo.interest_rate_fixed_until < v_warn_to THEN 'ends'
+               CASE WHEN finance.fn_loan_fixed_rate_warn(lo.interest_rate_fixed_until) THEN 'ends'
                     WHEN lo.interest_rate_fixed_until < v_today THEN 'ended'
                     WHEN lo.status = 'paused' THEN 'paused' END AS flag,
                -- ein schon vergangenes Laufzeitende begrenzt die Hochrechnung nicht mehr (die Restschuld ist offen)

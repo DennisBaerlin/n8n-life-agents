@@ -72,6 +72,18 @@ function Get-OnboardingSectionKeys([string]$RepoRoot, [string]$Package, [switch]
     return @($secs | ForEach-Object { [string]$_.key })
 }
 
+# Listen im Chat eines Pakets (Manifest-Block chat_lists, docs/package-contract.md §3.13) fuer die Werkzeug-Beschreibung von
+# agent.tool_show_list: je Liste {key, description}, nach ord. Kein Block -> leere Liste.
+function Get-ChatListCatalog([string]$RepoRoot, [string]$Package) {
+    $f = Join-Path $RepoRoot "packages\$Package\manifest.json"
+    $enc = New-Object System.Text.UTF8Encoding($false)
+    $cl = ([System.IO.File]::ReadAllText($f, $enc) | ConvertFrom-Json).chat_lists
+    if ($null -eq $cl) { return @() }
+    return @($cl.PSObject.Properties | Where-Object { $_.Name -ne '_comment' } |
+        Sort-Object { [int]$_.Value.ord }, Name |
+        ForEach-Object { [pscustomobject]@{ key = $_.Name; description = [string]$_.Value.description } })
+}
+
 # Onboarding-Reihenfolge der Pakete (Menue + Dispatch) — abgeleitet, nie deklariert: Pakete mit
 # onboarding/sections.json; wer Daten/Dienste eines anderen Onboarding-Pakets konsumiert (consumes.reads
 # '<schema>.<fn>', consumes.services '<pkg>:<dienst>'), kommt danach (dessen Daten liegen dann schon vor).

@@ -24,6 +24,7 @@ Die eine Adresse für Gestaltungsregeln. Gilt für Doku-Seite, Mini-App, Wizard 
 18. **Im Aufklappen sagt jede Zeile, worauf sie sich bezieht.** Lose Sätze ohne Bezug gehören nicht hinein; eine Rechnung endet mit ihrer Ergebnis-Zeile („Tiefster Stand am 24.11.“).
 19. **Der erste Blick ist knapp.** Keine Füllwörter und Trennpunkte, wo eine Wortgruppe reicht („20.000 € bis 06.2040“).
 20. **Geld der Kinder zählt in keine Summe des Haushalts**, und der Kopf sagt das. Ihre Zeilen tragen Name und Streifen, nie nur Farbe.
+21. **Listen im Chat haben eine Form** (Vertrag §3.13): Kopfzeile ohne Anrede (wie viele, „zusammen …“); fette Gruppen-Überschrift nur bei mehr als einer Gruppe, Kinder und Pausiertes je in eigener Gruppe; eine Zeile je Eintrag mit Symbol, fettem Namen und der wichtigsten Angabe (Betrag so, wie er abgebucht wird, umgerechnet nur in Summen); Einzelheiten im aufklappbaren Kasten, bei einem Eintrag direkt darunter; was fehlt, steht als Marke in der Zeile; Symbol nur aus Daten; leer = ein Satz und eine Frage. Danach schreibt der Assistent genau einen kurzen Satz, bei Lücken einen Satz und eine Frage. „Betrag rechts“ (Regel 8) kann eine Telegram-Nachricht nicht.
 
 ## Sprache
 

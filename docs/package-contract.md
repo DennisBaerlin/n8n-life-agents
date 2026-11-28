@@ -889,6 +889,59 @@ page computes nothing — states, progress and sums come from the DB.
   every key of the response plus the shell keys (`core.app.*`, `core.fmt.*`), plus `date_short` on navigation and
   screen responses.
 
+### 3.13 `chat_lists` manifest block — lists in the chat
+
+A question for a whole list (all insurances, all accounts …) is answered by the system, not typed by the model: the
+package's read-fn builds the list (rows, groups, sums, symbols, gaps), the one core tool `agent.tool_show_list` renders
+and sends it, the model only picks the key and writes at most one sentence afterwards.
+
+```jsonc
+"chat_lists": {
+  "_comment": "…",
+  "accounts": { "handler_fn": "finance.fn_list_card_accounts", "ord": 20, "picture": "",
+                "description": "all bank accounts with their balance (Konten, Kontostände); not depots, not loan accounts" }
+}
+```
+
+- **Registry** (host-seeded like `app_screens`, §3.12): `seed_data.sh _seed_chat_lists` replaces the package's rows in
+  `core.chat_lists(list_key, package, handler_fn, ord, picture)`; own-schema boundary, `(jsonb)` arity warning; keys are
+  unique across packages; `fn_pkg_purge_data` deletes the package's rows. `description` (English, no apostrophe) is
+  build data: the binding agent puts its own package's keys and descriptions into the tool description
+  (`Get-ChatListCatalog`). `picture` = key of an image template (`provides.pictures`), empty = text only. `contract_lint` (43).
+- **Binding:** an agent binds `core:show_list` with the fixed input `package = '<own package>'` (never `$fromAI`); the
+  dispatcher only serves lists of that package.
+- **Dispatcher** `core.fn_list_card(p {list, package, chat_id})` (INVOKER under the host credential, never RAISEs):
+  registry + package → `unknown_list`; package inactive → `package_inactive`; handler missing → `list_unavailable`;
+  re-resolves the sender, only `owner`/`partner` (`core.fn_app_sees_household`) → else `forbidden`; handler raises →
+  `list_failed`, NULL → `handler_returned_null`, `ok:false` passes through, shape not v1 → `list_failed`. Caps at 40 rows
+  over all groups (one Telegram message: 4096 characters, ~100 formatting entities) and sets `card.more`; adds `ui`
+  (`agent.fn_ui_texts_for` for the sender).
+- **Handler contract** `<pkg>.fn_list_card_<key>(p jsonb {person_id}) RETURNS jsonb`: SECURITY DEFINER read window like
+  §3.12 (`core.fn_is_free_sql_session()` → `forbidden`, own role check), every text a typed reference, amounts
+  `core.fn_ui_money` in the row's currency, dates `core.fn_ui_date`, raw names plain. Helpers `core.fn_list_parts`,
+  `core.fn_list_group`, `core.fn_list_count` (`_one`/`_other` keys), `core.fn_list_card_result` (envelope, single group
+  without heading, „(ohne Kinder)“ note).
+- **List card v1** (fixture `tests/fixtures/list_card_v1.json`; field names shared with the image template `list`):
+
+```jsonc
+{ "ok": true, "v": 1, "count": <all entries>, "gaps": { "<code>": n, "total": n },
+  "card": { "title": <tpl>, "headline": <tpl>, "headline_note": <tpl>|null,
+            "groups": [ { "key": "…", "label": <tpl>|null, "sum": <money>|null, "sum_note": <tpl>|null,
+                          "count": n, "kid": false,
+                          "rows": [ { "symbol": "🚗", "name": "<raw>", "value": <money>|<tpl>|null, "note": <tpl>|null,
+                                      "detail": [ <typed>|"<raw>", … ]|null, "flag": { "text": <tpl>, "tone": "warn|alert" }|null,
+                                      "kid": false } ] } ],
+            "more": <tpl>|null, "stamp": <date> } }
+```
+
+  Rules: children's entries form their own group `kid: true` and count in no sum; paused entries form their own group
+  without a sum; a sum is omitted when a part has no FX rate; a flag names what is missing in at most two words;
+  symbols only from stored data (`finance.fn_list_symbol`, `fn_account_emoji`). Renderers ignore unknown fields.
+- **Rendering** (`agent.tool_show_list`, node `Render list`): `Get-UiRenderLibJs` formats typed values in the
+  recipient's locale, `Get-CardRenderJs` sets the HTML (line kind `item`: symbol, bold name, value, note, ⚠️ flag); one
+  expandable „Einzelheiten“ box per group, details directly below for a single entry. `const mode = 'text'` is the one
+  place where images or the Telegram table can be chosen later. The tool returns `{sent, count, gaps, shown_text}` and a
+  note: one short sentence, or one sentence about the gaps plus one question.
 ---
 
 ## 4. DB isolation — structural, not lint (D10)

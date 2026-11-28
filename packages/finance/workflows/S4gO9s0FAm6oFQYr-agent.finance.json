@@ -737,6 +737,72 @@
                   },
                   {
                       "parameters":  {
+                                         "name":  "tool_show_list",
+                                         "description":  "SHOW A WHOLE LIST. Use when the user asks for a complete list of: insurances = all insurance policies and pension plans (Versicherungen, Vorsorge, Rente, Altersvorsorge) with premium or value; accounts = all bank accounts with their balance (Konten, Kontostände); not depots, not loan accounts; recurring = all standing orders and regular payments (Daueraufträge, regelmäßige Zahlungen, Abos, Lastschriften, Einnahmen); goals = all savings goals and reserves (Sparziele, Rücklagen, Notreserve) with the amount saved; loans = all outstanding loans (Kredite, Darlehen, Finanzierungen) with the remaining debt. The tool sends the list itself (rows, sums and missing data come from the database); never type entries or numbers yourself. For one entry, some entries, a sum over a period or a comparison do not use it: read with postgres_select and answer in plain text. Returns sent, count, gaps and shown_text.",
+                                         "workflowId":  {
+                                                            "__rl":  true,
+                                                            "value":  "kQ4mR8vLt2XwN6pE",
+                                                            "mode":  "list",
+                                                            "cachedResultUrl":  "/workflow/kQ4mR8vLt2XwN6pE",
+                                                            "cachedResultName":  "agent.tool_show_list"
+                                                        },
+                                         "workflowInputs":  {
+                                                                "mappingMode":  "defineBelow",
+                                                                "value":  {
+                                                                              "list":  "={{ $fromAI(\u0027list\u0027, \u0027Key of the list: insurances, accounts, recurring, goals, loans\u0027, \u0027string\u0027) }}",
+                                                                              "package":  "finance",
+                                                                              "chat_id":  "={{ $(\u0027Start agent.finance\u0027).item.json.chat_id }}"
+                                                                          },
+                                                                "matchingColumns":  [
+
+                                                                                    ],
+                                                                "schema":  [
+                                                                               {
+                                                                                   "id":  "list",
+                                                                                   "displayName":  "list",
+                                                                                   "required":  false,
+                                                                                   "defaultMatch":  false,
+                                                                                   "display":  true,
+                                                                                   "canBeUsedToMatch":  true,
+                                                                                   "type":  "string",
+                                                                                   "removed":  false
+                                                                               },
+                                                                               {
+                                                                                   "id":  "package",
+                                                                                   "displayName":  "package",
+                                                                                   "required":  false,
+                                                                                   "defaultMatch":  false,
+                                                                                   "display":  true,
+                                                                                   "canBeUsedToMatch":  true,
+                                                                                   "type":  "string",
+                                                                                   "removed":  false
+                                                                               },
+                                                                               {
+                                                                                   "id":  "chat_id",
+                                                                                   "displayName":  "chat_id",
+                                                                                   "required":  false,
+                                                                                   "defaultMatch":  false,
+                                                                                   "display":  true,
+                                                                                   "canBeUsedToMatch":  true,
+                                                                                   "type":  "string",
+                                                                                   "removed":  false
+                                                                               }
+                                                                           ],
+                                                                "attemptToConvertTypes":  false,
+                                                                "convertFieldsToString":  false
+                                                            }
+                                     },
+                      "type":  "@n8n/n8n-nodes-langchain.toolWorkflow",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       -16,
+                                       1040
+                                   ],
+                      "id":  "2161eb70-fe26-5923-972f-07770b1bb26a",
+                      "name":  "tool_show_list"
+                  },
+                  {
+                      "parameters":  {
                                          "name":  "tool_book_dividend",
                                          "description":  "Book a dividend payment. The dividend is credited to the depot settlement account; the holding is auto-resolved from depot_name + isin (stocks/ETFs) or symbol (crypto, isin empty). Inputs: isin (ISIN for stocks/ETFs, empty for crypto), symbol (ticker or crypto symbol), depot_name, amount (positive, after withholding tax, in the settlement account currency), transaction_date (optional, see its parameter).",
                                          "workflowId":  {
@@ -8917,6 +8983,17 @@
                                                                                ]
                                                                            ]
                                                            },
+                        "tool_show_list":  {
+                                               "ai_tool":  [
+                                                               [
+                                                                   {
+                                                                       "index":  0,
+                                                                       "node":  "Finance Agent",
+                                                                       "type":  "ai_tool"
+                                                                   }
+                                                               ]
+                                                           ]
+                                           },
                         "tool_import_recurring_suggestions":  {
                                                                   "ai_tool":  [
                                                                                   [

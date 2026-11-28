@@ -147,6 +147,24 @@ if ($want.Count -eq 0) { Fail 'kein app_screens-Block in den Manifesten gefunden
 elseif ($diff.Count) { Fail "core.app_screens weicht von den Manifesten ab: $($diff | ForEach-Object { "$_ (Manifest '$($want[$_])', DB '$($have[$_])')" })" }
 else { Pass "Seeder: core.app_screens == Manifeste ($($want.Count) Bildschirm(e))" }
 
+# (5c) Seeder: core.chat_lists == chat_lists-Bloecke aller Manifeste (Listen im Chat, §3.13); faengt u. a. leere Felder, die
+# read bei IFS=Tab zusammenzieht (picture ist meist leer).
+$wantL = @{}
+foreach ($mf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json'))) {
+    $m = [System.IO.File]::ReadAllText($mf.FullName, $Utf8NoBom) | ConvertFrom-Json
+    if (-not $m.chat_lists) { continue }
+    foreach ($pr in $m.chat_lists.PSObject.Properties) {
+        if ($pr.Name -ne '_comment') { $wantL[$pr.Name] = "$($m.name)|$($pr.Value.handler_fn)|$($pr.Value.ord)|$($pr.Value.picture)" }
+    }
+}
+$q = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tA', '-F', '|', '-c', 'SELECT list_key, package, handler_fn, ord, picture FROM core.chat_lists ORDER BY list_key;')
+$haveL = @{}
+foreach ($line in @($q.Output)) { $f = "$line".Trim() -split '\|', 5; if ($f.Count -eq 5) { $haveL[$f[0]] = "$($f[1])|$($f[2])|$($f[3])|$($f[4])" } }
+$diffL = @(@($wantL.Keys) + @($haveL.Keys) | Sort-Object -Unique | Where-Object { $wantL[$_] -ne $haveL[$_] })
+if ($wantL.Count -eq 0) { Fail 'kein chat_lists-Block in den Manifesten gefunden' }
+elseif ($diffL.Count) { Fail "core.chat_lists weicht von den Manifesten ab: $($diffL | ForEach-Object { "$_ (Manifest '$($wantL[$_])', DB '$($haveL[$_])')" })" }
+else { Pass "Seeder: core.chat_lists == Manifeste ($($wantL.Count) Liste(n))" }
+
 # (6) Repo-Platzhalter ist live keine Adresse
 $p = $null
 try { $p = Invoke-WebRequest -Uri "$N8nUrl/webhook/__APP_PATH__" -Method GET -UseBasicParsing -TimeoutSec 15 } catch { $p = $_.Exception.Response }

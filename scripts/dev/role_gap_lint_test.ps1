@@ -48,6 +48,9 @@ try {
     $r = Compare-RoleGap -Pairs $pairs -Tested $tested -Allow @{ 'core.fn_today' = 'Grund'; 'agent.fn_owner_person_id' = 'Grund' }
     Check 'Liste waechst nicht: neue ungetestete fn bleibt rot, auch mit Grund' ((@($r.Errors) -join '|') -match 'Hoechstzahl') (@($r.Errors) -join '|')
 
+    $r = Compare-RoleGap -Pairs $pairs -Tested @($pairs | ForEach-Object { $_.Fn }) -Allow @{}
+    Check 'leere Liste, alles getestet: gruen beim Standard-Deckel' (@($r.Errors).Count -eq 0) (@($r.Errors) -join '|')
+
     $blk = Get-RoleCatalogBlock -Pairs $pairs
     Check 'Katalog-Block: sortiert, je Paar eine Zeile' (($blk -match "\('core_ro', 'agent.fn_owner_person_id'\)") -and ($blk -match "\('finance_rw', 'finance.fn_book_x'\)") -and ($blk.IndexOf('core_ro') -lt $blk.IndexOf('finance_rw')))
 } finally { Remove-Item -Recurse -Force $tree -ErrorAction SilentlyContinue }

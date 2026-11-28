@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # role_test_lint.ps1 -- hartes Commit-Gate: jede publizierte SECURITY-DEFINER-Bruecken-fn, die unter einer
 # restriktiven Lese-Rolle laeuft (EXECUTE-Grant an eine *_ro-Rolle), braucht in tests/db/cross/test_role_permissions.sql
-# einen SET-LOCAL-ROLE-Perspektiv-Test (Rollen-Perspektiv-Pflicht -> tests/CLAUDE.md *DB-Tests: Pattern*). Grund: der
+# einen SET-LOCAL-ROLE-Perspektiv-Test (Rollen-Perspektiv-Pflicht -> .claude/rules/sql.md *DB-Tests: Pattern*). Grund: der
 # db_test laeuft als Superuser und umgeht alle Rechtepruefungen, ein fehlender Grant / kein Zugriff unter der engen Rolle
 # ist im Superuser-Test unsichtbar.
 #

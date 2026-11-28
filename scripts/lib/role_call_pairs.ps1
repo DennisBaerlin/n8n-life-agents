@@ -10,6 +10,7 @@
 #                       mehr als MaxEntries Eintraege (Standard 0) = Fehler.
 #   Get-RoleCatalogBlock  die Paare als SQL-VALUES-Zeilen fuer tests/db/cross/test_role_catalog_exec.sql.
 # Grenze: nur Aufrufe in parameters.query der Postgres-Knoten; Aufrufe in Code-Knoten oder im Koerper anderer fns fehlen.
+# Getestet zaehlt je fn-Name, nicht je Rolle (die Ausfuehrungsrechte je Paar prueft test_role_catalog_exec.sql).
 
 function Remove-SqlComments([string]$Sql) {
     $s = [regex]::Replace($Sql, '(?s)/\*.*?\*/', ' ')
@@ -77,7 +78,7 @@ function Compare-RoleGap {
             continue
         }
         if (-not $isTested) {
-            $errors.Add("$fn wird von einem Workflow unter $(($roles[$fn] | Sort-Object -Unique) -join '/') aufgerufen, hat aber keinen SET-ROLE-Perspektiv-Test (tests/db) und steht nicht in scripts/build/role_test_gap_allowlist.json -> Rollen-Test schreiben (Muster: tests/db/cross/test_role_permissions.sql)")
+            $errors.Add("$fn wird von einem Workflow unter $(($roles[$fn] | Sort-Object -Unique) -join '/') aufgerufen, hat aber keinen SET-ROLE-Perspektiv-Test (tests/db) -> Rollen-Test schreiben (Muster: tests/db/cross/test_role_permissions.sql)")
         }
     }
     foreach ($k in $Allow.Keys) {

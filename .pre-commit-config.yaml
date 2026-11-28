@@ -1009,11 +1009,11 @@ repos:
 
       # Docker und ~2-3 min, darum nur vor dem Push und nur bei Schema-Dateien (nicht in ci.yml: der Windows-Runner hat kein Linux-Docker).
       - id: schema-upgrade-test
-        name: schema_upgrade_test (last stable release schema upgraded to the working tree equals a fresh install, compared via the catalog; self-probe without core V041 must turn red; needs Docker)
+        name: schema_upgrade_test (last stable release schema upgraded to the working tree equals a fresh install, compared via the catalog; self-probe without the newest named-CHECK migration must turn red; needs Docker)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/schema_upgrade_test.ps1
         pass_filenames: false
-        files: ^(packages/[^/]+/db/.*|provisioning/lib/apply_schema\.sh|scripts/(dev/schema_upgrade_test\.ps1|build/schema_upgrade_allowlist\.json))$
+        files: ^(packages/[^/]+/db/.*|packages/[^/]+/manifest\.json|provisioning/lib/apply_schema\.sh|scripts/(dev/schema_upgrade_test\.ps1|build/schema_upgrade_allowlist\.json|lib/test_common\.ps1))$
         stages: [pre-push]
 
       - id: capabilities-catalog

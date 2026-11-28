@@ -8,8 +8,9 @@
 #   old    = Baum des letzten stabilen Tags (ohne -rc), angewandt mit dessen eigenem provisioning/lib/apply_schema.sh
 #   up     = Kopie von old (CREATE DATABASE ... TEMPLATE), darauf der heutige Arbeitsbaum = der Update-Weg
 #   fresh  = leere DB, heutiger Arbeitsbaum = der Neuinstallations-Weg
-#   omit   = wie up, aber ohne die Selbstprobe-Migration ($SelfProbe): muss rot werden und das Objekt nennen, sonst beweist
-#            der Vergleich nichts.
+#   omit   = wie up, aber ohne die Selbstprobe-Migration: die neueste V__ seit dem Tag, die eine benannte CHECK anlegt
+#            (ADD CONSTRAINT <name> CHECK). Der Vergleich muss eine ihrer Constraints melden, sonst beweist er nichts. Gibt es
+#            seit dem Tag keine solche Migration, faellt nur die Selbstprobe weg (Warnung), der Vergleich laeuft.
 # Je Baum laeuft dieselbe Schema-Folge wie provision.sh / pkg_install_one: apply_schema core, dann je Paket (sortiert nach
 # requires) fn_pkg_register -> apply_schema <pkg> -> fn_provision_package_roles. Beide Baeume liegen im Container unter
 # demselben relativen Layout, die R__-Schluessel (relativer Pfad) sind also dieselben wie auf einer echten Installation.
@@ -26,7 +27,7 @@
 #
 # Aufruf: .\scripts\dev\schema_upgrade_test.ps1 [-FromTag v0.50.0] [-Keep]
 #   Container-Name: <$env:DBUP_PREFIX oder lifeagents>-dbup-<PID>, am Ende per docker rm -fv weg (-Keep laesst ihn stehen).
-# Exit 0 = gleich und Selbstprobe rot wie erwartet; 1 = Abweichung, Selbstprobe blind oder Aufbau gescheitert.
+# Exit 0 = gleich und Selbstprobe rot wie erwartet (oder mangels Migration uebersprungen); 1 = Abweichung, Selbstprobe blind oder Aufbau gescheitert.
 param(
     [string]$FromTag,
     [switch]$Keep
@@ -38,10 +39,6 @@ $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $RepoRoot = (git -C $PSScriptRoot rev-parse --show-toplevel)
 . (Join-Path $RepoRoot 'scripts\lib\test_common.ps1')   # Invoke-Native
 
-# V041 legt die benannte CHECK monitor_triggers_drawdown_no_jump nur per Migration an (frisch: Inline-CHECK im Init).
-# Liegt der Ausgangs-Tag einmal hinter V041, laeuft die Migration dort schon -> die Selbstprobe meldet sich als blind und
-# braucht eine neuere CHECK-Migration.
-$SelfProbe = @{ Package = 'core'; File = 'V041__monitor_drawdown_no_jump.sql'; Expect = 'monitor_triggers_drawdown_no_jump' }
 $Image = 'pgvector/pgvector:pg17'   # wie bootstrap_test_db.ps1 (paperless:V001 braucht die vector-Extension zum Droppen)
 $Prefix = if ($env:DBUP_PREFIX) { $env:DBUP_PREFIX } else { 'lifeagents' }
 $Container = "$Prefix-dbup-$PID"
@@ -55,8 +52,10 @@ function Invoke-Docker([string[]]$a, [string]$what) {
 }
 
 if (-not $FromTag) {
-    $FromTag = (git -C $RepoRoot describe --tags --abbrev=0 --match 'v*.*.*' --exclude '*-rc*' 2>$null)
-    if (-not $FromTag) { throw "Kein stabiler Tag gefunden (git describe --match 'v*.*.*' --exclude '*-rc*'). Im flachen Klon: git fetch --tags." }
+    # Invoke-Native statt 2>$null: PS 5.1 macht unter EAP Stop aus git-stderr einen Abbruch, die Erklaerung kaeme nie an.
+    $r = Invoke-Native git @('-C', $RepoRoot, 'describe', '--tags', '--abbrev=0', '--match', 'v*.*.*', '--exclude', '*-rc*')
+    if ($r.Code -ne 0) { Write-Host "schema_upgrade_test: kein stabiler Tag (git describe --exclude '*-rc*'). Im flachen Klon: git fetch --tags." -ForegroundColor Red; exit 1 }
+    $FromTag = ($r.Output -join '')
 }
 $FromTag = "$FromTag".Trim()
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Docker nicht im PATH: der Test braucht einen Postgres-Container.' }
@@ -130,10 +129,13 @@ done
 # (acldefault), damit "nie angefasst" und "explizit auf Standard gesetzt" gleich aussehen. Der Grantor bleibt weg.
 $catalogSql = @'
 \set ON_ERROR_STOP on
-CREATE OR REPLACE FUNCTION pg_temp.acl(a aclitem[], k text, own oid) RETURNS text LANGUAGE sql AS $$
+CREATE OR REPLACE FUNCTION pg_temp.acl_list(a aclitem[]) RETURNS text LANGUAGE sql AS $$
   SELECT coalesce(string_agg(g || ':' || x.privilege_type || CASE WHEN x.is_grantable THEN '*' ELSE '' END, ',' ORDER BY g, x.privilege_type), '-')
-    FROM aclexplode(coalesce(a, acldefault(k::"char", own))) x
+    FROM aclexplode(a) x
     CROSS JOIN LATERAL (SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(x.grantee) END AS g) n
+$$;
+CREATE OR REPLACE FUNCTION pg_temp.acl(a aclitem[], k text, own oid) RETURNS text LANGUAGE sql AS $$
+  SELECT pg_temp.acl_list(coalesce(a, acldefault(k::"char", own)))
 $$;
 WITH ns AS (
   SELECT oid, nspname FROM pg_namespace
@@ -159,7 +161,7 @@ SELECT regexp_replace(line, '\s*\n\s*', ' ', 'g') FROM (
          || ' notnull=' || a.attnotnull || ' default=' || coalesce(pg_get_expr(d.adbin, d.adrelid), '-')
          || ' identity=' || a.attidentity::text || ' generated=' || a.attgenerated::text
          || ' collation=' || coalesce((SELECT collname FROM pg_collation WHERE oid = a.attcollation AND a.attcollation <> 0), '-')
-         || ' acl=' || coalesce((SELECT string_agg(pg_get_userbyid(x.grantee) || ':' || x.privilege_type, ',' ORDER BY 1) FROM aclexplode(a.attacl) x), '-')
+         || ' acl=' || pg_temp.acl_list(a.attacl)
     FROM rel r JOIN pg_attribute a ON a.attrelid = r.oid AND a.attnum > 0 AND NOT a.attisdropped
     LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
    WHERE r.relkind <> 'S'
@@ -188,7 +190,7 @@ SELECT regexp_replace(line, '\s*\n\s*', ' ', 'g') FROM (
     FROM pg_rewrite ru JOIN rel r ON r.oid = ru.ev_class WHERE ru.rulename <> '_RETURN'
   UNION ALL
   SELECT 'pol|' || r.q || '.' || po.polname || '|cmd=' || po.polcmd::text || ' permissive=' || po.polpermissive
-         || ' roles=' || (SELECT string_agg(CASE WHEN x = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(x) END, ',' ORDER BY 1) FROM unnest(po.polroles) x)
+         || ' roles=' || (SELECT string_agg(g, ',' ORDER BY g) FROM unnest(po.polroles) x CROSS JOIN LATERAL (SELECT CASE WHEN x = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(x) END AS g) n)
          || ' using=' || coalesce(pg_get_expr(po.polqual, po.polrelid), '-') || ' check=' || coalesce(pg_get_expr(po.polwithcheck, po.polrelid), '-')
     FROM pg_policy po JOIN rel r ON r.oid = po.polrelid
   UNION ALL
@@ -205,7 +207,7 @@ SELECT regexp_replace(line, '\s*\n\s*', ' ', 'g') FROM (
     FROM pg_sequence s JOIN rel r ON r.oid = s.seqrelid
   UNION ALL
   SELECT 'defacl|' || pg_get_userbyid(da.defaclrole) || '.' || coalesce(n.nspname, '*') || '.' || da.defaclobjtype::text || '|'
-         || coalesce((SELECT string_agg(pg_get_userbyid(x.grantee) || ':' || x.privilege_type, ',' ORDER BY 1) FROM aclexplode(da.defaclacl) x), '-')
+         || pg_temp.acl_list(da.defaclacl)
     FROM pg_default_acl da LEFT JOIN pg_namespace n ON n.oid = da.defaclnamespace
   UNION ALL
   SELECT 'ext|' || e.extname || '|version=' || e.extversion || ' schema=' || e.extnamespace::regnamespace
@@ -247,7 +249,9 @@ try {
     $r = Invoke-Native git @('-C', $RepoRoot, 'archive', '-o', $tar, $FromTag, 'packages', 'provisioning/lib/apply_schema.sh')
     if ($r.Code -ne 0) { throw "git archive $FromTag fehlgeschlagen: $($r.Output -join "`n")" }
     New-Item -ItemType Directory -Path $oldDir | Out-Null
-    $r = Invoke-Native tar @('-xf', $tar, '-C', $oldDir)
+    # System32-tar (bsdtar): im Pre-Push-Hook aus Git Bash steht GNU tar vorn im PATH und liest C:\... als Remote-Host "C".
+    $tarExe = if ($env:SystemRoot -and (Test-Path (Join-Path $env:SystemRoot 'System32\tar.exe'))) { Join-Path $env:SystemRoot 'System32\tar.exe' } else { 'tar' }
+    $r = Invoke-Native $tarExe @('-xf', $tar, '-C', $oldDir)
     if ($r.Code -ne 0) { throw "tar -xf fehlgeschlagen: $($r.Output -join "`n")" }
     foreach ($d in @($newDir, $omitDir)) {
         foreach ($pkg in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory)) {
@@ -261,13 +265,19 @@ try {
         New-Item -ItemType Directory -Path (Join-Path $d 'provisioning\lib') -Force | Out-Null
         Copy-Item (Join-Path $RepoRoot 'provisioning\lib\apply_schema.sh') (Join-Path $d 'provisioning\lib')
     }
-    $probeRel = "packages\$($SelfProbe.Package)\db\migrations\$($SelfProbe.File)"
-    if (Test-Path (Join-Path $oldDir $probeRel)) { throw "Selbstprobe blind: $($SelfProbe.File) liegt schon in $FromTag. Eine neuere Migration mit benannter CHECK als `$SelfProbe eintragen." }
-    if (-not (Test-Path (Join-Path $omitDir $probeRel))) { throw "Selbstprobe-Migration fehlt im Arbeitsbaum: $probeRel" }
-    Remove-Item (Join-Path $omitDir $probeRel)
+    # Selbstprobe: die hoechste V-Nummer zuletzt, damit keine spaetere Migration desselben Pakets auf ihr aufbaut.
+    $probe = Get-ChildItem (Join-Path $newDir 'packages') -Recurse -File -Filter 'V*.sql' | ForEach-Object {
+        $rel = $_.FullName.Substring($newDir.Length + 1)
+        if (Test-Path (Join-Path $oldDir $rel)) { return }
+        $names = @([regex]::Matches([System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom), '(?is)ADD\s+CONSTRAINT\s+(\w+)\s+CHECK') | ForEach-Object { $_.Groups[1].Value })
+        if ($names.Count -gt 0 -and $_.Name -match '^V(\d+)__') { [pscustomobject]@{ Rel = $rel; Name = $_.Name; Ver = [int]$Matches[1]; Expect = $names } }
+    } | Sort-Object Ver, Rel | Select-Object -Last 1
+    if ($probe) { Remove-Item (Join-Path $omitDir $probe.Rel) }
 
     $order = @{}
-    foreach ($t in @(@{ n = 'old'; d = $oldDir }, @{ n = 'new'; d = $newDir }, @{ n = 'omit'; d = $omitDir })) {
+    $trees = @(@{ n = 'old'; d = $oldDir }, @{ n = 'new'; d = $newDir })
+    if ($probe) { $trees += @{ n = 'omit'; d = $omitDir } }
+    foreach ($t in $trees) {
         $order[$t.n] = Get-PackageOrder $t.d
         foreach ($pkg in $order[$t.n]) { Write-PackageSql $t.d $pkg }
     }
@@ -293,21 +303,21 @@ try {
 
     $t0 = $sw.Elapsed.TotalSeconds
     Invoke-Docker (@('exec', $Container, 'bash', '/work/run_update.sh', '/work/old', 'old') + $order['old']) "Schema $FromTag (old)" | Out-Null
-    foreach ($db in 'up', 'omit') {
+    foreach ($db in @('up') + @(if ($probe) { 'omit' })) {
         Invoke-Psql 'postgres' @('-c', "CREATE DATABASE $db ENCODING 'UTF8' LOCALE 'C.UTF-8' TEMPLATE old") "CREATE DATABASE $db" | Out-Null
     }
     Invoke-Docker (@('exec', $Container, 'bash', '/work/run_update.sh', '/work/new', 'up') + $order['new']) 'Update old -> Arbeitsbaum (up)' | Out-Null
-    Invoke-Docker (@('exec', $Container, 'bash', '/work/run_update.sh', '/work/omit', 'omit') + $order['omit']) 'Update ohne Selbstprobe-Migration (omit)' | Out-Null
+    if ($probe) { Invoke-Docker (@('exec', $Container, 'bash', '/work/run_update.sh', '/work/omit', 'omit') + $order['omit']) "Update ohne $($probe.Name) (omit)" | Out-Null }
     Invoke-Docker (@('exec', $Container, 'bash', '/work/run_update.sh', '/work/new', 'fresh') + $order['new']) 'Neuinstallation (fresh)' | Out-Null
     Write-Host ("  Schema-Laeufe fertig ({0:N0} s)" -f ($sw.Elapsed.TotalSeconds - $t0))
 
     $fresh = Get-Catalog 'fresh'
     $diff = Compare-Catalog (Get-Catalog 'up') $fresh
-    $probeDiff = Compare-Catalog (Get-Catalog 'omit') $fresh
+
 
     $allowPath = Join-Path $RepoRoot 'scripts\build\schema_upgrade_allowlist.json'
     $allow = @()
-    if (Test-Path $allowPath) { $allow = @(([System.IO.File]::ReadAllText($allowPath, $Utf8NoBom) | ConvertFrom-Json).allow) }
+    if (Test-Path $allowPath) { $allow = @(([System.IO.File]::ReadAllText($allowPath, $Utf8NoBom) | ConvertFrom-Json).allow | Where-Object { $_ }) }
     $fails = 0
     foreach ($a in $allow) {
         if (-not $a.reason) { Write-Host "  [FAIL] Ausnahme ohne Grund: $($a.key)" -ForegroundColor Red; $fails++ }
@@ -318,11 +328,16 @@ try {
         if ($k -in $allowKeys) { continue }
         Write-Host "  [FAIL] $k`n      $($diff[$k])" -ForegroundColor Red; $fails++
     }
-    $probeHit = @($probeDiff.Keys | Where-Object { $_ -match [regex]::Escape($SelfProbe.Expect) })
-    if ($probeHit.Count -eq 0) {
-        Write-Host "  [FAIL] Selbstprobe blind: ohne $($SelfProbe.File) meldet der Vergleich $($SelfProbe.Expect) nicht." -ForegroundColor Red; $fails++
+    if (-not $probe) {
+        Write-Host "  [WARN] Selbstprobe uebersprungen: seit $FromTag keine V__-Migration mit ADD CONSTRAINT <name> CHECK." -ForegroundColor Yellow
     } else {
-        Write-Host "  Selbstprobe rot wie erwartet (ohne $($SelfProbe.File)): $($probeHit -join ', ')"
+        $probeDiff = Compare-Catalog (Get-Catalog 'omit') $fresh
+        $probeHit = @($probeDiff.Keys | Where-Object { $k = $_; @($probe.Expect | Where-Object { $k -like "con|*.$_" }).Count -gt 0 })
+        if ($probeHit.Count -eq 0) {
+            Write-Host "  [FAIL] Selbstprobe blind: ohne $($probe.Name) meldet der Vergleich keine von $($probe.Expect -join ', ')." -ForegroundColor Red; $fails++
+        } else {
+            Write-Host "  Selbstprobe rot wie erwartet (ohne $($probe.Name)): $($probeHit -join ', ')"
+        }
     }
 
     $n = $fresh.Count

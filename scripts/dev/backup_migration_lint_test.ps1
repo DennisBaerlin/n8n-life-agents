@@ -23,7 +23,7 @@ function New-Tree([hashtable]$Files) {
 function Test-Case([string]$Name, [hashtable]$Files, [bool]$ExpectRed, [string]$ExpectText) {
     $root = New-Tree $Files
     try {
-        $out = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lint -Root $root) -join "`n"
+        $out = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint -Root $root) -join "`n"
         $red = $LASTEXITCODE -ne 0
         $ok = ($red -eq $ExpectRed) -and (-not $ExpectText -or $out -match [regex]::Escape($ExpectText))
         if ($ok) { Write-Host "  PASS $Name" -ForegroundColor Green }

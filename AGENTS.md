@@ -13,7 +13,9 @@ live in PostgreSQL (`agent.core_contexts`); workflows are build-generated into
 
 ## Quick start
 
-The dev tooling is **Windows-only** (PowerShell + Docker Desktop); the deploy target is Debian. From a fresh clone:
+The dev tooling is **Windows-only** (PowerShell 7.6 or newer + Docker Desktop); the deploy target is Debian. The
+git hooks run in `pwsh`; the Windows PowerShell 5.1 that ships with Windows is not enough (install command:
+[CONTRIBUTING.md](CONTRIBUTING.md) *Setup*). From a fresh clone:
 
 1. `scripts/setup_dev_env.ps1` — installs and wires the whole toolchain (details and the two manual steps:
    [CONTRIBUTING.md](CONTRIBUTING.md) *Setup*).

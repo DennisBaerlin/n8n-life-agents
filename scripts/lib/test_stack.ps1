@@ -257,9 +257,9 @@ function Invoke-TestStackCore {
     foreach ($k in $Switches.Keys) { $a += @('--env', $k) }
     $a += @('--mount', 'type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock', $Names.Image, 'stack', $Verb, '--json') + $Rest
     $saved = @{}
-    foreach ($k in $Switches.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, [string]$Switches[$k]) }
+    foreach ($k in $Switches.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); Set-Item "Env:$k" ([string]$Switches[$k]) }
     try { $r = Invoke-TestStackProcess -DockerArgs $a -StdinFile $StdinFile -LogBase (Join-Path $LogDir "core-$Verb") }
-    finally { foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) } }
+    finally { foreach ($k in $saved.Keys) { Set-Item "Env:$k" $saved[$k] } }
     try { $res = Read-TestStackCoreResult $r.Output }
     catch { throw "stack $Verb (Exit $($r.Code)): $($_.Exception.Message)`n$(Get-TestStackErrTail $r.ErrFile)" }
     $res | Add-Member -NotePropertyName exit_code -NotePropertyValue $r.Code -Force
@@ -480,9 +480,9 @@ function Start-TestStackMocks {
     $script = (Join-Path $RepoRoot 'tests\mock_pod\start_mocks.sh') -replace '\\', '/'
     $logs = (Join-Path $LogDir 'mocks') -replace '\\', '/'
     $saved = @{}
-    foreach ($k in $Env.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, [string]$Env[$k]) }
+    foreach ($k in $Env.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); Set-Item "Env:$k" ([string]$Env[$k]) }
     try { $r = Invoke-Native $bash (@($script, $Names.Project, $logs) + $Which) }
-    finally { foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) } }
+    finally { foreach ($k in $saved.Keys) { Set-Item "Env:$k" $saved[$k] } }
     if ($r.Code -ne 0) { throw "start_mocks.sh fehlgeschlagen (Exit $($r.Code)):`n$($r.Output -join "`n")" }
 }
 # Remove-TestStackSideContainers -- Attrappen und Bruecke (Select-TestStackSideContainers) entfernen, vor dem anchor.

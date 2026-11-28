@@ -10,7 +10,7 @@ $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 $script = Join-Path $repo 'scripts\post_merge_regenerate.ps1'
 $failed = 0
 function Test-Case($name, [string[]]$files, $expect) {
-    $out = (& powershell -NoProfile -ExecutionPolicy Bypass -File $script -Files $files) -join ''
+    $out = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $script -Files $files) -join ''
     if ($out -eq $expect) { Write-Host "  [PASS] $name" } else { Write-Host "  [FAIL] $name (erwartet '$expect', war '$out')" -ForegroundColor Red; $script:failed++ }
 }
 Test-Case 'keine relevante Datei'             @('README.md', 'packages/finance/manifest.json') 'Tokens=False Site=False FnCatalog=False'
@@ -25,7 +25,7 @@ Test-Case 'Katalog-Output allein loest nichts' @('docs/fn_catalog.md')          
 Test-Case 'Versions-Migration ist keine fn-Quelle' @('packages/finance/db/migrations/V001__rename_loan_payout_to_disbursement.sql') 'Tokens=False Site=False FnCatalog=False'
 # Echter Git-Ablauf im Wegwerf-Repo (-Plan baut nichts). Ohne die GIT_*-Variablen wuerde jedes git hier das Repo des Aufrufers
 # treffen, wenn der Test aus einem Git-Hook laeuft.
-Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' } | ForEach-Object { [Environment]::SetEnvironmentVariable($_.Name, $null, 'Process') }
+Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' } | ForEach-Object { Set-Item "Env:$($_.Name)" $null }
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('pmr_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Path $tmp | Out-Null
 # Git schreibt Hinweise nach stderr; unter ErrorActionPreference=Stop macht PS 5.1 daraus einen Abbruch.
@@ -36,7 +36,7 @@ function Invoke-Git {
 }
 function Test-Plan($name, [string[]]$extra, $expect) {
     Push-Location $tmp
-    try { $out = (& powershell -NoProfile -ExecutionPolicy Bypass -File $script @extra -Plan) -join '' } finally { Pop-Location }
+    try { $out = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $script @extra -Plan) -join '' } finally { Pop-Location }
     if ($out -eq $expect) { Write-Host "  [PASS] $name" } else { Write-Host "  [FAIL] $name (erwartet '$expect', war '$out')" -ForegroundColor Red; $script:failed++ }
 }
 try {
@@ -69,7 +69,7 @@ try {
     New-Item -ItemType Directory -Path (Split-Path $stub) | Out-Null
     [System.IO.File]::WriteAllText($stub, "Write-Output 'zeile eins'`nWrite-Output 'zeile zwei'`nexit 3`n")
     Push-Location $tmp
-    try { $log = (& powershell -NoProfile -ExecutionPolicy Bypass -File $script 2>&1 | Out-String) } finally { Pop-Location }
+    try { $log = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $script 2>&1 | Out-String) } finally { Pop-Location }
     if ($log -match 'build_site.ps1 ist fehlgeschlagen \(Exit 3\)' -and $log -notmatch 'Ergebnis steht als Aenderung') { Write-Host '  [PASS] Generator scheitert: Warnung statt Erfolgsmeldung' }
     else { Write-Host "  [FAIL] Generator scheitert: Warnung statt Erfolgsmeldung (Ausgabe: $log)" -ForegroundColor Red; $failed++ }
 } finally {

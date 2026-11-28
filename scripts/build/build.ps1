@@ -11,7 +11,7 @@
 # __OWNER_CHAT_ID__), die der Deploy (inject_credentials/deploy_workflows) gegen die frisch geminteten
 # ids tauscht.
 #
-# Voraussetzungen: git im PATH; .env im Repo-Root mit OWNER_CHAT_ID (sonst throw; -VerifyWorkflows liest keine .env).
+# Voraussetzungen: Windows PowerShell 5.1 (ein Aufruf aus pwsh startet sich dort neu); git im PATH; .env im Repo-Root mit OWNER_CHAT_ID (sonst throw; -VerifyWorkflows liest keine .env).
 # Exit-Code: 0 = OK; 1 = -VerifyCatalog/-VerifyWorkflows findet Drift bzw. ein Katalog-Text fehlt; jeder throw
 # (Vertragsbruch in Manifest/Build-Def) bricht den Lauf mit ungleich 0 ab.
 #
@@ -31,6 +31,24 @@ param([string]$Only = '*', [switch]$VerifyCatalog, [switch]$CatalogOnly, [switch
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+# Gebaut wird in Windows PowerShell 5.1: ConvertTo-Json schreibt unter pwsh anders (Einrueckung, Zeichen-Escapes), jede der
+# getrackten Workflow-JSONs wiche ab. Rueckbau: einmal alles unter pwsh neu bauen, sobald kein Branch mit Workflow-Aenderungen
+# offen ist; dann auch die Ausnahme in scripts/hook_path_lint.ps1.
+if ($PSVersionTable.PSEdition -eq 'Core') {
+    $ps51 = (Get-Command powershell.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+    if (-not $ps51) { Write-Host 'build.ps1: powershell.exe nicht gefunden -- der Workflow-Bau braucht Windows PowerShell 5.1.' -ForegroundColor Red; exit 1 }
+    $forward = @(foreach ($k in $PSBoundParameters.Keys) {
+        $v = $PSBoundParameters[$k]
+        if ($v -is [System.Management.Automation.SwitchParameter]) { if ($v) { "-$k" } } else { "-$k"; [string]$v }
+    })
+    $savedModulePath = $env:PSModulePath
+    Remove-Item Env:PSModulePath -ErrorAction SilentlyContinue   # 5.1 baut seinen eigenen, statt den von pwsh zu erben
+    try { & $ps51 -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @forward }
+    finally { $env:PSModulePath = $savedModulePath }
+    exit $LASTEXITCODE
+}
+
 $RepoRoot     = git -C $PSScriptRoot rev-parse --show-toplevel
 $Utf8NoBom    = New-Object System.Text.UTF8Encoding($false)
 # $WorkflowsDir wird erst nach dem Dot-Sourcen gesetzt (Get-WorkflowDirs lebt in workflow_lifecycle.ps1).

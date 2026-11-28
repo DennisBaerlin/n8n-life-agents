@@ -21,7 +21,7 @@ $failed = 0
 function Invoke-Hook($hook, $tool, $inputObj, $sessionId) {
     $payload = @{ tool_name = $tool; tool_input = $inputObj; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 5
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = 'powershell'
+    $psi.FileName = (Get-Process -Id $PID).Path
     $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$hook`""
     $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
     $psi.EnvironmentVariables['CLAUDE_CODE_HOST_SESSION_ID'] = $sessionId

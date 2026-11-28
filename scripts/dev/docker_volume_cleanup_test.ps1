@@ -100,8 +100,8 @@ function Test-Gone([string]$Name, [string[]]$Anon) {
 }
 function Invoke-Script([string]$Path, [hashtable]$ScriptParams, [hashtable]$EnvVars) {
     $prev = @{}
-    foreach ($k in $EnvVars.Keys) { $prev[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $EnvVars[$k]) }
-    try { & $Path @ScriptParams *> $null } finally { foreach ($k in $EnvVars.Keys) { [Environment]::SetEnvironmentVariable($k, $prev[$k]) } }
+    foreach ($k in $EnvVars.Keys) { $prev[$k] = [Environment]::GetEnvironmentVariable($k); Set-Item "Env:$k" $EnvVars[$k] }
+    try { & $Path @ScriptParams *> $null } finally { foreach ($k in $EnvVars.Keys) { Set-Item "Env:$k" $prev[$k] } }
 }
 
 try {

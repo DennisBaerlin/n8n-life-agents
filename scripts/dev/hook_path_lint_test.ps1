@@ -25,7 +25,7 @@ function Test-Case([string]$Name, [hashtable]$Files, [bool]$ExpectRed, [string]$
 $H = '.claude/hooks/guard.ps1'
 $S = '.claude/settings.json'
 $L = '.claude/settings.local.json'
-$ps = 'powershell -NoProfile -ExecutionPolicy Bypass -File'
+$ps = 'pwsh -NoProfile -ExecutionPolicy Bypass -File'
 $script = 'Write-Output ok'
 
 Test-Case 'relativer Pfad ist rot' @{
@@ -67,18 +67,47 @@ Test-Case 'settings.local.json zaehlt ohne -IncludeLocal nicht (nicht getrackt)'
     $H = $script
 } $false ''
 
+# Host der Commit-Pruefungen. Pfade zusammengesetzt: doc_lint liest ausgeschriebene Repo-Pfade als Verweise auf echte Dateien.
+$C = '.pre-commit-config.yaml'
+$D = 'scripts'
+$ok = New-Settings 'echo hallo'
+Test-Case 'Commit-Pruefung mit powershell ist rot' @{
+    $S = $ok
+    $C = "      - id: a`n        entry: pwsh -File x`n      - id: b`n        entry: powershell -NoProfile -File x`n"
+} $true '.pre-commit-config.yaml:4'
+Test-Case 'Commit-Pruefung mit powershell.exe ist rot' @{
+    $S = $ok
+    $C = "        entry: powershell.exe -File x`n"
+} $true 'pwsh'
+Test-Case 'Commit-Pruefungen mit pwsh und anderen Programmen sind gruen' @{
+    $S = $ok
+    $C = "        # entry: powershell -File alt`n        entry: pwsh -File x`n        entry: prek run shellcheck`n"
+} $false ''
+
+Test-Case 'Workflow-Bau darf in powershell bleiben' @{
+    $S = $ok
+    $C = "        entry: powershell -NoProfile -ExecutionPolicy Bypass -File $D/build/build.ps1 -VerifyWorkflows`n        entry: powershell -NoProfile -File $D/dev/workflow_drift_test.ps1`n"
+} $false ''
+
+# Ein Hook-Test laeuft in der PowerShell, mit der settings.json den Hook startet.
+$cmdFor = { param($shell) New-Settings "$shell -NoProfile -File `"`$CLAUDE_PROJECT_DIR/$H`"" }
+$entry = { param($shell) "        entry: $shell -NoProfile -File $D/dev/owner_window_hook_test.ps1`n" }
+foreach ($row in @(@('powershell', 'powershell', $false), @('powershell', 'pwsh', $true), @('pwsh', 'pwsh', $false), @('pwsh', 'powershell', $true))) {
+    Test-Case "Hooks in $($row[0]), ihr Test in $($row[1])" @{ $S = (& $cmdFor $row[0]); $H = $script; $C = (& $entry $row[1]) } $row[2] $(if ($row[2]) { 'owner_window_hook_test' } else { '' })
+}
+
 # Absoluter Pfad: der Baum-Pfad steht erst nach dem Anlegen fest, darum ein eigener Fall.
 $root = New-TestTree @{ $H = $script }
 try {
     $abs = (Join-Path $root $H).Replace('\', '/')
     [System.IO.File]::WriteAllText((Join-Path $root $S), (New-Settings "$ps `"$abs`""), $u8)
-    $out = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lint -Root $root) -join "`n"
+    $out = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint -Root $root) -join "`n"
     if ($LASTEXITCODE -eq 0) { Write-Host '  PASS absoluter Pfad auf vorhandene Datei ist gruen' -ForegroundColor Green }
     else { Write-Host "  FAIL absoluter Pfad auf vorhandene Datei: $out" -ForegroundColor Red; $fails++ }
 } finally { Remove-Item -Recurse -Force $root }
 
 # Der echte Baum.
-$real = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lint) -join "`n"
+$real = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint) -join "`n"
 if ($LASTEXITCODE -eq 0) { Write-Host '  PASS echte settings.json ist gruen' -ForegroundColor Green }
 else { Write-Host "  FAIL echte settings.json: $real" -ForegroundColor Red; $fails++ }
 

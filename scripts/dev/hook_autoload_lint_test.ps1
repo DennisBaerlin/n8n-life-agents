@@ -21,9 +21,9 @@ function Test-Case([string]$Name, [hashtable]$Files, [bool]$ExpectRed, [string]$
 $cfg = '.pre-commit-config.yaml'
 $D = 'scripts'
 $S = "$D/dev/neu.ps1"
-$hook = "- id: x`n  entry: powershell -NoProfile -File $S`n"
+$hook = "- id: x`n  entry: pwsh -NoProfile -File $S`n"
 $S2 = "$D/neu2.ps1"   # liegt direkt in scripts: dort ist "$PSScriptRoot\lib\x.ps1" die uebliche Einbindung, ohne ..
-$hook2 = "- id: y`n  entry: powershell -NoProfile -File $S2`n"
+$hook2 = "- id: y`n  entry: pwsh -NoProfile -File $S2`n"
 if ($PSVersionTable.PSEdition -eq 'Desktop') {
 Test-Case 'Get-FileHash im Hook-Skript ist rot' @{ $cfg = $hook; $S = "`$h = (Get-FileHash `$f).Hash`n" } $true 'Get-FileSha256'
 Test-Case 'Expand-Archive im Hook-Skript ist rot (nicht nur ein Name)' @{ $cfg = $hook; $S = "Expand-Archive -Path a -DestinationPath b`n" } $true 'Expand-Archive'
@@ -44,9 +44,9 @@ Test-Case 'Ausnahme ohne Grund ist rot' @{ $cfg = $hook; $S = "Get-FileHash x   
 # Zusammengesetzt wie oben, auch fuer Eintraege und erwartete Meldungsteile.
 $DocX = 'docs' + '/x.md'; $SqlX = 'packages/core/db' + '/x.sql'; $LibX = "$D/lib/hilfe.ps1"; $Probe = "$D/probe_lint.ps1"
 $L = "$D/probe_lint.ps1"
-$twin = "      - id: probe-lint-full`n        entry: powershell -NoProfile -File $L`n        always_run: true`n        stages: [pre-push]`n"
+$twin = "      - id: probe-lint-full`n        entry: pwsh -NoProfile -File $L`n        always_run: true`n        stages: [pre-push]`n"
 function New-Cfg([string]$Files, [string]$Notes = '', [string]$Twin = $twin) {
-    "      - id: probe-lint`n$Notes        entry: powershell -NoProfile -File $L`n        files: $Files`n`n$Twin"
+    "      - id: probe-lint`n$Notes        entry: pwsh -NoProfile -File $L`n        files: $Files`n`n$Twin"
 }
 $reads = "`$a = Join-Path `$Root 'packages'`n"
 $tree = @{ $L = $reads; 'packages/core/manifest.json' = '{}'; $SqlX = 'select 1;' }
@@ -74,8 +74,8 @@ Test-Filter 'ls-files mit Vermerk ist gruen' (New-Cfg $wide "        # ls-files-
 Test-Filter 'ohne -full-Zwilling rot' (New-Cfg $wide '' '') $true 'probe-lint-full'
 Test-Filter 'no-full mit Grund ersetzt den Zwilling' (New-Cfg $wide "        # no-full: eigener CI-Job`n" '') $false ''
 Test-Filter 'Zwilling mit anderer Stufe ist rot' (New-Cfg $wide '' ($twin -replace 'pre-push', 'manual')) $true 'Zwilling braucht'
-Test-Filter 'always_run-Haken braucht keinen Zwilling' "      - id: probe-lint`n        entry: powershell -NoProfile -File $L`n        always_run: true`n" $false ''
-Test-Filter 'Test-Haken (kein Pruef-Skript) bleibt unberuehrt' "      - id: probe-test`n        entry: powershell -NoProfile -File $S`n        files: ^nichts$`n" $false '' @{ $S = $reads }
+Test-Filter 'always_run-Haken braucht keinen Zwilling' "      - id: probe-lint`n        entry: pwsh -NoProfile -File $L`n        always_run: true`n" $false ''
+Test-Filter 'Test-Haken (kein Pruef-Skript) bleibt unberuehrt' "      - id: probe-test`n        entry: pwsh -NoProfile -File $S`n        files: ^nichts$`n" $false '' @{ $S = $reads }
 Test-Filter 'Zwilling mit anderen Argumenten ist rot' (New-Cfg $wide '' ($twin -replace 'probe_lint\.ps1', 'probe_lint.ps1 -Nur')) $true 'Zwilling braucht'
 Test-Filter 'Zwilling ohne -Staged ist derselbe Aufruf' ((New-Cfg $wide) -replace '(entry: [^\n]*probe_lint\.ps1)\n        files', "`$1 -Staged`n        files") $false ''
 Test-Filter 'Datei in der Wurzel zaehlt' (New-Cfg $wide) $true "liest '.env.example'" @{ $L = ($reads + "`$f = '.env.example'`n"); '.env.example' = 'A=1' }

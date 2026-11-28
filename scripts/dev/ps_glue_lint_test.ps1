@@ -28,7 +28,7 @@ New-Item -ItemType Directory -Path $dir -Force | Out-Null
 try {
     [System.IO.File]::WriteAllText((Join-Path $dir 'a.ps1'), "`$a = 1`n", $u8)
     [System.IO.File]::WriteAllText((Join-Path $dir 'b.ps1'), "`$a = 1   # nur so freiWrite-Host `"x`"`n", $u8)
-    $out = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lint (Join-Path $dir 'a.ps1') (Join-Path $dir 'b.ps1')) -join "`n"
+    $out = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint (Join-Path $dir 'a.ps1') (Join-Path $dir 'b.ps1')) -join "`n"
     if ($LASTEXITCODE -ne 0 -and $out -match 'b\.ps1') { Write-Host '  PASS zweite Datei der Argumente wird geprueft' -ForegroundColor Green }
     else { Write-Host "  FAIL zweite Datei der Argumente wird geprueft (Exit $LASTEXITCODE): $out" -ForegroundColor Red; $fails++ }
 } finally { Remove-Item -Recurse -Force $dir }

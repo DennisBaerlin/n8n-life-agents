@@ -4,9 +4,11 @@
 # Selbsttest: scripts/dev/git_sandbox_test.ps1 (Hook-Umgebung inkl. Worktree, gemeinsame Config, Aufrufer) und
 # scripts/dev/privacy_lint_test.ps1 (Abschnitt Sandbox), gegen ein Wegwerf-"echtes" Repo.
 
+# Variablen per Set-Item loeschen: [Environment]::SetEnvironmentVariable(name, $null) legt unter PowerShell 7.6 eine leere an
+# statt zu loeschen (aus $null wird ''), git bricht dann mit "not a git repository: ''" ab.
 function Clear-GitEnvironment {
     foreach ($n in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' } | ForEach-Object { $_.Name })) {
-        [Environment]::SetEnvironmentVariable($n, $null)
+        Set-Item "Env:$n" $null
     }
 }
 

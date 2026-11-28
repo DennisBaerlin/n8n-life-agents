@@ -104,7 +104,7 @@ function New-Scenario([string]$Branch, [string[]]$Files, [string]$From = 'origin
 }
 function Invoke-Guard([string[]]$ScriptArgs) {
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $null = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $guard @ScriptArgs -RunsFile $runsFile); return $LASTEXITCODE }
+    try { $null = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $guard @ScriptArgs -RunsFile $runsFile); return $LASTEXITCODE }
     finally { $ErrorActionPreference = $prev }
 }
 function Assert-Exit([string]$Name, [int]$Expect, [int]$Got) { Assert-True $Name ($Got -eq $Expect) "(erwartet Exit $Expect, got $Got)" }
@@ -112,7 +112,7 @@ function Assert-Exit([string]$Name, [int]$Expect, [int]$Got) { Assert-True $Name
 function Get-HookOutput([string]$Command) {
     $payload = @{ tool_name = 'Bash'; tool_input = @{ command = $Command }; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 5
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = 'powershell'
+    $psi.FileName = (Get-Process -Id $PID).Path
     $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$hook`""
     $psi.WorkingDirectory = $sandbox
     $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false

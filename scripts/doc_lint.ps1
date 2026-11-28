@@ -590,6 +590,13 @@ if ((Test-Path $devenvLib) -and (Test-Path $ciYml) -and (Test-Path $siteDrv)) {
         Assert-DocPins $contribText 'gitleaks_([0-9][0-9.]+)_windows'          $pinGitleaks 'CONTRIBUTING gitleaks-Download'
         Assert-DocPins $contribText 'squawk/releases/download/v([0-9][0-9.]+)' $pinSquawk   'CONTRIBUTING squawk-Download'
         Assert-DocPins $contribText 'hugo_([0-9][0-9.]+)_windows'             $pinHugo     'CONTRIBUTING hugo-Download'
+        $pinPwshMin = Get-Pin $libText "pwsh_min\s*=\s*'([0-9]+\.[0-9]+)\."       'devenv.ps1 pwsh_min-Pin'
+        $pinPwsh    = Get-Pin $libText "pwsh_install\s*=\s*'([0-9][0-9.]+)'"      'devenv.ps1 pwsh_install-Pin'
+        Assert-DocPins $contribText 'Microsoft\.PowerShell -e --version ([0-9]+\.[0-9]+\.[0-9]+)\.0 --installer-type wix' $pinPwsh 'CONTRIBUTING PowerShell-Installationsbefehl'
+        # Dieselbe Mindest-Version in beiden Einstiegs-Dokus (AGENTS.md verweist fuer den Befehl auf CONTRIBUTING).
+        $agentsPath = Join-Path $RepoRoot 'AGENTS.md'
+        $entryText = $contribText + $(if (Test-Path $agentsPath) { [System.IO.File]::ReadAllText($agentsPath) } else { '' })
+        Assert-DocPins $entryText 'PowerShell ([0-9]+\.[0-9]+) or newer' $pinPwshMin 'PowerShell-Mindestversion (CONTRIBUTING/AGENTS)'
     }
 }
 

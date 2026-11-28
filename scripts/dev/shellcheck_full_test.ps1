@@ -34,7 +34,7 @@ New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
     # SKIP: die Auslass-Liste des aeusseren prek-Laufs (CI) nennt Hooks, die es im Wegwerf-Repo nicht gibt; prek warnt dann
     # auf stderr, und 2>&1 macht daraus unter 'Stop' einen Abbruch.
-    foreach ($n in @('GIT_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_PREFIX','GIT_COMMON_DIR','SKIP')) { [Environment]::SetEnvironmentVariable($n, $null, 'Process') }
+    foreach ($n in @('GIT_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_PREFIX','GIT_COMMON_DIR','SKIP')) { Set-Item "Env:$n" $null }
     New-Item -ItemType Directory -Path (Join-Path $tmp 'config') | Out-Null
     Copy-Item (Join-Path $repo 'config\shellcheckrc') (Join-Path $tmp 'config\shellcheckrc')
     $wcfg = "repos:`n  - repo: https://github.com/shellcheck-py/shellcheck-py`n    rev: $rev`n    hooks:`n      - id: shellcheck`n        args: ['--rcfile=config/shellcheckrc']`n"

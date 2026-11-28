@@ -47,10 +47,10 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
 }
 if ($dockerOk) {
     $before = @(docker ps -a -q).Count; $vbefore = @(docker volume ls -q).Count
-    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\dev\docker_cleanup.ps1')
+    $out = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\dev\docker_cleanup.ps1')
     Assert-That 'Exit 0 und WhatIf-Hinweis' ($LASTEXITCODE -eq 0 -and ($out -join "`n") -match 'WhatIf: nichts geloescht')
     Assert-That 'Standard fasst verwaiste Volumes nicht an' (($out -join "`n") -notmatch 'WARNUNG' -and ($out -join "`n") -match 'IncludeOrphanAnonymousVolumes')
-    $out2 = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\dev\docker_cleanup.ps1') -IncludeOrphanAnonymousVolumes
+    $out2 = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\dev\docker_cleanup.ps1') -IncludeOrphanAnonymousVolumes
     Assert-That 'Schalter warnt, loescht im WhatIf trotzdem nichts' (($out2 -join "`n") -match 'WARNUNG' -and ($out2 -join "`n") -match 'WhatIf: nichts geloescht')
     Assert-That 'Container und Volumes unveraendert' (@(docker ps -a -q).Count -eq $before -and @(docker volume ls -q).Count -eq $vbefore)
 } else {

@@ -1,12 +1,12 @@
 ﻿#Requires -Version 5.1
 # hook_autoload_lint.ps1 -- zwei Gesetze fuer das Hook-Umfeld der .pre-commit-config.yaml (hartes Gate).
 # (1) Autoload: Hook-Skripte nutzen keine Befehle, die Windows PowerShell 5.1 per Modul-Autoload holt und die mit einem geerbten PSModulePath
-#   fehlen. In der CI startet prek unter pwsh 7 jeden Hook als `powershell -NoProfile -File ...`; 5.1 erbt den PSModulePath von pwsh 7 und
-#   findet Funktionen, die erst beim ersten Aufruf aus einem Modul geladen werden, nicht mehr ("The term 'Get-FileHash' is not recognized").
+#   fehlen. Startet pwsh 7 ein Skript in 5.1, erbt 5.1 den PSModulePath von pwsh 7 und findet Funktionen, die erst beim ersten Aufruf aus einem
+#   Modul geladen werden, nicht mehr ("The term 'Get-FileHash' is not recognized").
 #   Betroffen sind die Funktionen der Module unter $PSHOME\Modules, nicht die in den Host eingebauten Cmdlets. Die Liste der Befehle liest die
 #   Pruefung beim Lauf aus den Manifesten unter $PSHOME\Modules; ein paar bekannte Namen stehen fest dabei, falls die Liste nicht lesbar ist.
 #   Definiert ein Skript im Umfeld die Funktion selbst, zaehlt der Aufruf nicht. Statt Get-FileHash: Get-FileSha256 aus scripts/lib/hash.ps1.
-#   Ausnahme einer Zeile: `# hook-autoload: ok <Grund>` am Zeilenende. Dieses Gesetz gilt nur in Windows PowerShell 5.1 (Host der Hooks).
+#   Ausnahme einer Zeile: `# hook-autoload: ok <Grund>` am Zeilenende. Dieses Gesetz gilt nur in Windows PowerShell 5.1; darum laeuft die Pruefung als Commit-Haken dort.
 # (2) Dateifilter: Ein Pruef-Haken (Skript *_lint.ps1, config_test, gen_fn_catalog, test_stack_test, build.ps1), der beim Commit nur bei
 #   `files:` laeuft, muss jede Datei treffen, die er liest -- sonst faellt die Regel beim Commit still weg. "Liest" heisst: die Skripte selbst
 #   samt Dot-Sourcing und jeder Repo-Pfad, den sie als Zeichenkette nennen (auch zusammengesetzt aus Join-Path; ein Ordner oder Muster meint
@@ -17,7 +17,7 @@
 #                                              ls-files zaehlen nicht (die Datei selbst muss der Filter treffen)
 #     # ls-files-ok: <Grund>                   Skript listet getrackte Dateien (`ls-files`): wie der Filter das deckt
 #     # no-full: <Grund>                       kein Zwilling noetig
-# Hook-Umfeld = jedes Skript, das ein Eintrag `entry: powershell ... -File <skript>` startet, und alles, was es per Dot-Sourcing
+# Hook-Umfeld = jedes Skript, das ein Eintrag `entry: pwsh|powershell ... -File <skript>` startet, und alles, was es per Dot-Sourcing
 #   (`. <pfad>.ps1`) laedt. Skripte, die ein Hook per `&` oder `-File` als Kind startet, folgt die Pruefung nicht.
 # Aufruf: .\scripts\hook_autoload_lint.ps1 [-Root <Baum>]   (-Root nur fuer scripts/dev/hook_autoload_lint_test.ps1; ohne .git zaehlen
 #   alle Dateien des Baums als getrackt). Exit-Code = Anzahl Fehler. Kein LLM, kein Netz, kein Docker.
@@ -60,9 +60,9 @@ $hooks = @(foreach ($block in [regex]::Split($cfg, '(?m)^(?=\s*- id:)')) {
     $stages = [regex]::Match($block, '(?m)^\s*stages:\s*\[([^\]]*)\]')
     @{
         Id     = $id.Groups[1].Value
-        Script = [regex]::Match($block, '(?m)^\s*entry:\s*powershell[^\r\n]*?-File\s+(\S+\.ps1)').Groups[1].Value
+        Script = [regex]::Match($block, '(?m)^\s*entry:\s*(?:pwsh|powershell)[^\r\n]*?-File\s+(\S+\.ps1)').Groups[1].Value
         # Aufruf ab dem Skript ohne -Staged (der Commit-Haken sieht damit nur das Gestagte, der Zwilling alles).
-        Call   = ([regex]::Match($block, '(?m)^\s*entry:\s*powershell[^\r\n]*?-File\s+([^\r\n]+?)\s*$').Groups[1].Value -replace '\s+-Staged\b', '')
+        Call   = ([regex]::Match($block, '(?m)^\s*entry:\s*(?:pwsh|powershell)[^\r\n]*?-File\s+([^\r\n]+?)\s*$').Groups[1].Value -replace '\s+-Staged\b', '')
         Files  = $files.Groups[1].Value.Trim("'`"")
         Stages = @($stages.Groups[1].Value -split '\s*,\s*' | Where-Object { $_ })
         Always = $block -match '(?m)^\s*always_run:\s*true'

@@ -20,7 +20,7 @@ if ($conn) {
     catch { if ($_.Exception.Response) { $reachable = $true } }  # HTTP-Antwort (auch 404) = erreichbar
 }
 if ($reachable) {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $RepoRoot 'scripts\infra_test.ps1')
+    & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $RepoRoot 'scripts\infra_test.ps1')
     if ($LASTEXITCODE -ne 0) {
         Write-Host "  WARNUNG: infra_test rot -- bitte vor dem naechsten Deploy ansehen (Push NICHT blockiert)." -ForegroundColor Yellow
     } else {
@@ -31,7 +31,7 @@ if ($reachable) {
 }
 
 Write-Host "Contract-Smoke (externe APIs; nur Warnung) ..." -ForegroundColor Cyan
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $RepoRoot 'scripts\contract_test.ps1')
+& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $RepoRoot 'scripts\contract_test.ps1')
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  WARNUNG: Contract-Smoke rot -- externe API ggf. down ODER Schema-Drift (Push NICHT blockiert)." -ForegroundColor Yellow
 } else {

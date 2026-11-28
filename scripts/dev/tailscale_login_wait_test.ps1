@@ -45,9 +45,9 @@ function Remove-All {
 
 # Dienst-Definition aus compose.yml (Pflicht-Variablen nur fuer das Rendern; der Dienst tailscale nutzt sie nicht).
 $saved = @{}
-foreach ($k in 'LA_EDGE_PORT', 'LA_WIZARD_PORT', 'LA_PG_SUPERPW') { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, '1') }
+foreach ($k in 'LA_EDGE_PORT', 'LA_WIZARD_PORT', 'LA_PG_SUPERPW') { $saved[$k] = [Environment]::GetEnvironmentVariable($k); Set-Item "Env:$k" '1' }
 try { $cfg = (Invoke-Docker @('compose', '-f', $compose, '--profile', 'tunnel', 'config', '--format', 'json')) -join "`n" }
-finally { foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) } }
+finally { foreach ($k in $saved.Keys) { Set-Item "Env:$k" $saved[$k] } }
 if (-not $cfg) { throw 'docker compose config lieferte nichts (Docker laeuft?).' }
 $svc = ($cfg | ConvertFrom-Json).services.tailscale
 if (-not $svc) { throw 'Dienst tailscale fehlt in compose.yml.' }

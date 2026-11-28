@@ -306,9 +306,14 @@ $pwshOk = [bool]($pwshVer -and [version]$pwshVer -ge [version]$pwshMin)
 if ($pwshOk) {
     $script:versions['pwsh'] = "v$pwshVer"
     Write-Ok "PowerShell $pwshVer ($pwsh)"
+    if (-not (Get-Command pwsh -ErrorAction SilentlyContinue)) {
+        # Frisch installiert: -Full startet die Hooks noch aus diesem Prozess.
+        if (-not $Verify) { Set-Item -Path 'Env:PATH' -Value "$(Split-Path $pwsh);$env:PATH" }
+        else { Write-SoftWarn "pwsh ist in diesem Terminal noch nicht im PATH -- Terminal und Editor neu starten, sonst scheitern Commits." }
+    }
 } else {
     $script:versions['pwsh'] = if ($pwshVer) { "v$pwshVer zu alt" } else { 'fehlt' }
-    Write-Miss 'pwsh' "PowerShell 7 $(if ($pwshVer) { "v$pwshVer ist aelter als v$pwshMin" } else { "fehlt (mindestens v$pwshMin)" }) -> winget $($pwshArgs -join ' ')"
+    Write-Miss 'pwsh' "PowerShell 7 $(if ($pwshVer) { "v$pwshVer ($pwsh) ist aelter als v$pwshMin" } else { "fehlt (mindestens v$pwshMin)" }) -> winget $($pwshArgs -join ' ')"
 }
 
 # ---------------------------------------------------------------------------
@@ -395,8 +400,8 @@ if (-not $pwshOk) {
     } else {
         # KFM/OneDrive-Umleitung von Documents laesst Install-Module scheitern -> Save-Module-Fallback.
         Write-Info "Install-Module fehlgeschlagen ($($r.Output -join ' ')) -> Save-Module-Fallback nach $psmodulesFallback"
-        New-Item -ItemType Directory -Force -Path $psmodulesFallback | Out-Null
-        $r = Invoke-PwshClean "`$ErrorActionPreference = 'Stop'; Save-Module PSScriptAnalyzer -Path '$psmodulesFallback' -Force"
+        $quoted = $psmodulesFallback.Replace("'", "''")   # Benutzername mit Apostroph
+        $r = Invoke-PwshClean "`$ErrorActionPreference = 'Stop'; New-Item -ItemType Directory -Force -Path '$quoted' | Out-Null; Save-Module PSScriptAnalyzer -Path '$quoted' -Force"
         if ($r.Code -eq 0) {
             $script:versions['PSScriptAnalyzer'] = 'installiert (Fallback)'
             Write-Ok "PSScriptAnalyzer via Save-Module -> $psmodulesFallback (ps_lint.ps1 prueft diesen Pfad)"

@@ -242,7 +242,7 @@ try {
         [System.IO.File]::WriteAllText($f, $h.src, $u8)
         $paths[$h.id] = $f.Replace('\', '/')
     }
-    $raw = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lint -Files (@($paths.Values) -join ',') -Json
+    $raw = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint -Files (@($paths.Values) -join ',') -Json
     if ($LASTEXITCODE -ne 0) { Fail "Lint-Lauf -Files brach ab (Exit $LASTEXITCODE): $raw" }
     $found = @(($raw -join '') | ConvertFrom-Json | ForEach-Object { $_ })   # PS 5.1 liefert das JSON-Array als ein Objekt
     foreach ($c in @($cases + $heads)) {
@@ -267,20 +267,20 @@ try {
     $sandLint = Join-Path $repo 'scripts\comment_lint.ps1'
 
     $failsBefore = $fails
-    $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $sandLint -Base HEAD
+    $null = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $sandLint -Base HEAD
     if ($LASTEXITCODE -ne 0) { Fail "Diff-Modus: unveraenderter Bestand mit altem Fund muss gruen sein (Exit $LASTEXITCODE)" }
 
     [System.IO.File]::AppendAllText($old, "SELECT 2; -- NIE ohne Sperre`n", $u8)
     & git -C $repo add a.sql
-    $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $sandLint -Staged
+    $out = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $sandLint -Staged
     if ($LASTEXITCODE -ne 1 -or ($out -join ' ') -notmatch 'a\.sql:2 \[caps\]') { Fail "Diff-Modus -Staged: genau ein Fund in a.sql:2 erwartet (Exit $LASTEXITCODE): $out" }
 
     [System.IO.File]::WriteAllText((Join-Path $repo 'b.js'), "foo(); // eingebaut (KW45)`n", $u8)
-    $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $sandLint -Base HEAD
+    $out = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $sandLint -Base HEAD
     if ($LASTEXITCODE -ne 2) { Fail "Diff-Modus -Base: neue Zeile in a.sql und unversionierte b.js erwartet, 2 Funde (Exit $LASTEXITCODE): $out" }
     if ($fails -eq $failsBefore) { Write-Host '  ok diff-modus' -ForegroundColor DarkGray }
 } finally {
-    foreach ($k in $savedEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $savedEnv[$k]) }
+    foreach ($k in $savedEnv.Keys) { Set-Item "Env:$k" $savedEnv[$k] }
     Remove-Item -Recurse -Force $repo
 }
 

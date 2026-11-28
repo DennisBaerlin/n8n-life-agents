@@ -26,6 +26,17 @@ Test-Case 'Neues Intervall ist rot' @{ $fnPath = (New-Fn "RETURN p < now() - int
 Test-Case 'Intervall per Cast ist rot' @{ $fnPath = (New-Fn "RETURN p < now() - '30 days'::interval;") } $true "interval 30 days"
 Test-Case 'make_interval ist rot' @{ $fnPath = (New-Fn 'RETURN p < now() - make_interval(days => 7);') } $true 'interval 7 days'
 Test-Case 'BETWEEN ist rot' @{ $fnPath = (New-Fn 'RETURN extract(hour FROM now()) BETWEEN 9 AND 20;') } $true 'cmp 20'
+Test-Case 'Intervall mit zwei Einheiten ist rot' @{ $fnPath = (New-Fn "RETURN p < now() - interval '4 hours 30 minutes';") } $true 'interval 4 hours 30 minutes'
+Test-Case 'Kurze Einheit mons ist rot' @{ $fnPath = (New-Fn "RETURN p < now() - interval '2 mons';") } $true 'interval 2 months'
+Test-Case 'SQL-Standard-Form interval n day ist rot' @{ $fnPath = (New-Fn "RETURN p < now() - interval '3' day;") } $true 'interval 3 days'
+Test-Case 'Multiplikation mit Intervall ist rot' @{ $fnPath = (New-Fn "RETURN p < now() - 14 * interval '1 day';") } $true 'interval 14 days'
+Test-Case 'Intervall mal Zahl ist rot' @{ $fnPath = (New-Fn "RETURN p < now() - interval '1 hour' * 6;") } $true 'interval 6 hours'
+Test-Case 'make_interval positionell ist rot' @{ $fnPath = (New-Fn 'RETURN p < now() - make_interval(0, 0, 0, 7);') } $true 'interval 7 days'
+Test-Case 'Hochkomma im Dollar-Text verdeckt nichts' @{ $fnPath = (New-Fn "PERFORM `$q`$ it's `$q`$;`nRETURN current_date - p > 45;") } $true 'cmp 45'
+Test-Case 'Hochkomma im Dollar-Text ist selbst rot' @{ $fnPath = (New-Fn "PERFORM `$q`$ it's `$q`$;`nRETURN true;") } $true 'offener'
+Test-Case 'Dynamisches SQL im Dollar-Block wird gescannt' @{ $fnPath = (New-Fn "EXECUTE `$q`$ SELECT 1 WHERE now() - interval '9 days' > now() `$q`$;`nRETURN true;") } $true 'interval 9 days'
+Test-Case 'E-Text mit Backslash-Hochkomma verdeckt nichts' @{ $fnPath = (New-Fn "PERFORM E'it\'s';`nRETURN current_date - p > 45;") } $true 'cmp 45'
+Test-Case '1.0 ist trivial' @{ $fnPath = (New-Fn 'RETURN p::text::numeric > 1.0;') } $false
 Test-Case 'Triviale Werte sind gruen' @{ $fnPath = (New-Fn "RETURN (current_date - p) > 0 AND p >= 1 AND 0 < 1 AND p - interval '1 day' > p - interval '0 days';") } $false
 Test-Case 'Kommentar, Text und RAISE sind gruen' @{ $fnPath = (New-Fn "-- frueher > 45`n/* > 30 */`nRAISE NOTICE 'Wert > 99';`nRETURN true;") } $false
 Test-Case 'CHECK-Klausel ist gruen' @{ 'packages\x\db\x.tables_init.sql' = "CREATE TABLE IF NOT EXISTS x.t (n text CHECK (length(n) <= 200), m int CHECK (m BETWEEN 2 AND 9));" } $false
@@ -37,6 +48,7 @@ Test-Case 'Falsche Anzahl ist rot' @{ $fnPath = (New-Fn 'RETURN current_date - p
 Test-Case 'Eintrag ohne bekannten Grund ist rot' @{ $fnPath = (New-Fn 'RETURN current_date - p > 45;'); 'scripts\build\threshold_literal_allowlist.json' = (New-Allow @($entry45.Replace('law:', 'weil:'))) } $true 'reason'
 Test-Case 'Doppelter Eintrag ist rot' @{ $fnPath = (New-Fn 'RETURN current_date - p > 45;'); 'scripts\build\threshold_literal_allowlist.json' = (New-Allow @($entry45, $entry45)) } $true 'doppelt'
 Test-LintCase -Lint $lint -Name 'Baseline nennt den fehlenden Eintrag' -Files @{ $fnPath = (New-Fn 'RETURN current_date - p > 45;') } -ExpectRed $false -ExpectText '"literal": "cmp 45"' -LintArgs @('-Baseline')
+Test-LintCase -Lint $lint -Name 'Baseline meldet ORPHAN und ist dann rot' -Files @{ $fnPath = (New-Fn 'RETURN true;'); 'scripts\build\threshold_literal_allowlist.json' = (New-Allow @($entry45)) } -ExpectRed $true -ExpectText 'ORPHAN' -LintArgs @('-Baseline')
 
 if ($fails -eq 0) { Write-Host 'threshold_literal_lint_test: alle Faelle bestanden' }
 exit $fails

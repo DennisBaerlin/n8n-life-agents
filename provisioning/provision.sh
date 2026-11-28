@@ -63,6 +63,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$LIB_DIR/upgrade_guard.sh"   # Versionswechsel auf Bestands-Instanzen: erst sichern, dann tauschen
 # shellcheck source=lib/master_swap.sh
 . "$LIB_DIR/master_swap.sh"   # Docker-Verbund: master-Wechsel (Merkzettel des Rueckwegs, upgrade_guard.sh)
+# shellcheck source=lib/images_cli.sh
+. "$LIB_DIR/images_cli.sh"    # Docker-Verbund: alte eigene Abbilder nach einem erfolgreichen Lauf entfernen
 # shellcheck source=lib/apply_schema.sh
 . "$LIB_DIR/apply_schema.sh"
 # shellcheck source=lib/seed_data.sh
@@ -659,6 +661,8 @@ main() {
     result_set reason_code package
     result_set status partial
   else
+    # Verbund: alte eigene Abbilder erst nach einem Lauf ohne Ausfall weg (die Behalten-Menge kennt dann den neuen Stand).
+    if rt_is_compose; then images_prune_own >&2 || true; fi
     result_set status ok
   fi
 }

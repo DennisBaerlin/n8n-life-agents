@@ -26,7 +26,8 @@
 if rt_is_compose; then UPDATE_LOG_DIR="${UPDATE_LOG_DIR:-/var/lib/lifeagents/log}"; fi
 UPDATE_LOG_DIR="${UPDATE_LOG_DIR:-/var/log/lifeagents}"
 
-# update_cli [args] — der `lifeagents update`-Arm: --check | --run-requested (Timer, kehren zurueck) oder ein normales
+# update_cli [args] — der `lifeagents update`-Arm: --check | --run-requested [--no-idle] | --idle | --tick (Timer/Tick, kehren
+#   zurueck) oder ein normales
 #   Update (optional --version <tag>, --allow-downgrade; Rest geht an provision.sh) — fetch_and_run_release kehrt nie zurueck.
 update_cli() {
   # Aeussere Zeitgrenze um den ganzen Tick (UPDATE_TICK_TIMEOUT_S): der Tick laeuft als zweiter Prozess unter _ur_step, mit ihm
@@ -37,7 +38,8 @@ update_cli() {
   case "${1:-}" in --help|-h) ;; *) lifeagents_version_heal || true ;; esac   # vor dem Lesen von VERSION (common.sh)
   case "${1:-}" in
     --check)         update_check "$([ "${2:-}" = --scheduled ] && printf scheduled)"; return 0 ;;
-    --run-requested) update_run_requested; return 0 ;;
+    --run-requested) update_run_requested "${2:-}"; return 0 ;;
+    --idle)          update_idle; return 0 ;;
     --tick)          update_tick; return 0 ;;
   esac
   # Alles wird vor dem Laden geprueft: eine unbekannte Option liefe sonst bis provision.sh durch, im Verbund startete sie
@@ -97,10 +99,11 @@ _ur_installed() { cat "$(lifeagents_version_marker)" 2>/dev/null | head -n1 | tr
 # _ur_is_tag <s> — stabiles Release-Tag vX.Y.Z (gleiche Form wie der CHECK in core.update_requests).
 _ur_is_tag() { [[ "$1" =~ ^v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$ ]]; }
 
-# _ur_semver_cmp <a> <b> -> 1|0|-1 bzw. leer (nicht vergleichbar) — die eine SemVer-Logik lebt in der DB.
+# _ur_semver_cmp <ziel> <installiert> -> 1|0|-1 bzw. leer (nicht vergleichbar) — die SemVer-Logik lebt in der DB
+#   (core.fn_update_cmp: stabiles Ziel, installiert auch ein Vorab-Stand).
 _ur_semver_cmp() {
   _ur_sql "$(jq -nc --arg a "$1" --arg b "$2" '{a:$a,b:$b}')" \
-    "SELECT core.fn_semver_cmp((:'p'::jsonb)->>'a', (:'p'::jsonb)->>'b');" 2>/dev/null || true
+    "SELECT core.fn_update_cmp((:'p'::jsonb)->>'a', (:'p'::jsonb)->>'b');" 2>/dev/null || true
 }
 
 # _ur_require_signature — 0, wenn diese Installation unterschriebene Releases verlangt (Schluesselbund in /etc).
@@ -267,7 +270,8 @@ update_check() {
     return 0
   fi
   installed="$(_ur_installed)"
-  if ! _ur_is_tag "$installed"; then
+  # Ein Vorab-Stand bekommt die Karte fuer das naechste stabile Release (core.fn_release_card), nie fuer ein Vorab-Tag.
+  if ! _ur_is_tag "$installed" && ! is_prerelease_tag "$installed"; then
     log "Release-Check: installiert ist keine Release-Version ('${installed:-keine}') — nichts zu tun."
     # Release-Profil ohne Versionsnummer (leer/'dev') bekommt nie Update-Hinweise -> Waechter meldet es; ein benannter
     # Entwickler-Stand dev-<rev> oder ein anderes Profil ist gewollt still.
@@ -440,9 +444,12 @@ _ur_conclude() {
   return 0
 }
 
-# update_run_requested — der minuetliche Runner (`lifeagents update --run-requested`). Immer rc 0 bei erwartbaren
-#   Zustaenden (keine Auftraege, Sperre belegt), damit der Timer nicht im failed-Zustand haengt.
+# update_run_requested [--no-idle] — der minuetliche Runner (`lifeagents update --run-requested`). Immer rc 0 bei erwartbaren
+#   Zustaenden (keine Auftraege, Sperre belegt), damit der Timer nicht im failed-Zustand haengt. Ohne Auftrag sendet er
+#   offene Berichte und setzt Menue-Knoepfe (update_idle); --no-idle (Tick) laesst das dem eigenen kurzen Schritt.
 update_run_requested() {
+  local idle=1
+  [ "${1:-}" = --no-idle ] && idle=0
   require_root
   lifeagents_db_name >/dev/null
   # Lebenszeichen vor der Sperre: auch wenn ein Terminal-Update oder die Einrichtung die Sperre haelt, lebt die Schleife.
@@ -467,14 +474,27 @@ update_run_requested() {
   fi
 
   if [ "$(jq -r '.claimed' <<<"$claim")" = null ]; then
-    _ur_reports_flush
-    _ur_menu_refresh
+    if [ "$idle" = 1 ]; then _ur_reports_flush; _ur_menu_refresh; fi
     return 0
   fi
   id="$(jq -r '.claimed.id' <<<"$claim")"; tag="$(jq -r '.claimed.tag' <<<"$claim")"; kind="$(jq -r '.claimed.kind' <<<"$claim")"
   heartbeat_record loop busy "$(_ur_busy_s "$UPDATE_RUN_TIMEOUT_S")"   # ein Update haelt die Schleife bis zu 2 h an
   _ur_run_one "$id" "$tag" "$kind" "$installed"   # ein Update setzt am Ende ohnehin alle Menues (und schliesst den Auftrag)
   heartbeat_record loop ok   # busy nur, solange der Schritt laeuft (sonst zaehlte der Waechter bis zur Zeitgrenze nicht)
+  return 0
+}
+
+# update_idle — Tick-Schritt `lifeagents update --idle` unter UPDATE_IDLE_TIMEOUT_S: offene Berichte senden, Menue-Knoepfe
+#   setzen. Eigener Schritt, damit ein Haenger hier (n8n-API, psql, Telegram) Check und Sicherung nur kurz aufhaelt, nicht die
+#   2 h des Auftrags-Schritts. Still, solange ein master-Wechsel offen ist (der geht vor, update_run_requested) oder ein Update
+#   die Sperre haelt (dessen Ende meldet selbst). Immer rc 0.
+update_idle() {
+  require_root
+  lifeagents_db_name >/dev/null
+  if rt_is_compose && master_swap_pending; then return 0; fi
+  update_lock_free 5 || return 0
+  _ur_reports_flush
+  _ur_menu_refresh
   return 0
 }
 
@@ -572,10 +592,10 @@ UPDATE_TICK_STATE="${UPDATE_TICK_STATE:-/var/lib/lifeagents/update-tick.state}"
 UPDATE_CHECK_EVERY_S="${UPDATE_CHECK_EVERY_S:-7200}"   # wie OnCalendar von lifeagents-update-check.timer
 UPDATE_CHECK_RETRY_S="${UPDATE_CHECK_RETRY_S:-900}"    # Neuversuch nach einem Check ohne Entscheidung (GitHub anonym: 60 Abfragen/h)
 BACKUP_RETRY_EVERY_S="${BACKUP_RETRY_EVERY_S:-3600}"   # Abstand der Sicherungs-Laeufe (stuendlich wie der Timer)
-# Zeitgrenzen je Schritt: UPDATE_RUN_TIMEOUT_S, UPDATE_CHECK_TIMEOUT_S, BACKUP_TIMEOUT_S (common.sh, auch doctor liest sie).
+# Zeitgrenzen je Schritt: UPDATE_RUN_TIMEOUT_S, UPDATE_IDLE_TIMEOUT_S, UPDATE_CHECK_TIMEOUT_S, BACKUP_TIMEOUT_S (common.sh, auch doctor liest sie).
 UPDATE_STEP_KILL_S="${UPDATE_STEP_KILL_S:-60}"          # nach TERM so lange warten, dann KILL (systemd: TimeoutStopSec 90 s)
-# Ganzer Tick: alle drei Schritte samt KILL-Nachlauf plus Luft fuer die Zwischenschritte; greift also nur bei einem Haenger ausserhalb der Schritte.
-UPDATE_TICK_TIMEOUT_S="${UPDATE_TICK_TIMEOUT_S:-$(( UPDATE_RUN_TIMEOUT_S + UPDATE_CHECK_TIMEOUT_S + BACKUP_TIMEOUT_S + 3 * UPDATE_STEP_KILL_S + 600 ))}"
+# Ganzer Tick: alle vier Schritte samt KILL-Nachlauf plus Luft fuer die Zwischenschritte; greift also nur bei einem Haenger ausserhalb der Schritte.
+UPDATE_TICK_TIMEOUT_S="${UPDATE_TICK_TIMEOUT_S:-$(( UPDATE_RUN_TIMEOUT_S + UPDATE_IDLE_TIMEOUT_S + UPDATE_CHECK_TIMEOUT_S + BACKUP_TIMEOUT_S + 4 * UPDATE_STEP_KILL_S + 600 ))}"
 # Nach einer Sicherung, die an ihrer Zeitgrenze endete, laenger warten: sonst haelt jede Stunde ein neuer Haenger den Tick eine halbe Stunde auf.
 BACKUP_RETRY_AFTER_TIMEOUT_S="${BACKUP_RETRY_AFTER_TIMEOUT_S:-14400}"
 
@@ -611,8 +631,9 @@ update_tick() {
   la_is_retired && return 0
   mkdir -p "$(dirname "$UPDATE_TICK_STATE")"
   env_upsert "$UPDATE_TICK_STATE" LAST_TICK "$(date -u +%s)"
-  # Eigener Prozess: die Update-Sperre (fd 9) endet mit ihm.
-  _ur_step "$UPDATE_RUN_TIMEOUT_S" update --run-requested
+  # Eigener Prozess: die Update-Sperre (fd 9) endet mit ihm. Berichte und Knoepfe danach als eigener kurzer Schritt.
+  _ur_step "$UPDATE_RUN_TIMEOUT_S" update --run-requested --no-idle
+  _ur_step "$UPDATE_IDLE_TIMEOUT_S" update --idle
   local tz now last nowe
   tz="$(read_env_value "$(lifeagents_env_file core)" HOUSEHOLD_TIMEZONE 2>/dev/null || true)"
   now="$(TZ="${tz:-Europe/Berlin}" date +%H%M)"

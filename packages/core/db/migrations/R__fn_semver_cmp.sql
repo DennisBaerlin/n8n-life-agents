@@ -5,6 +5,8 @@
 --   Eingabe: a text, b text.
 --   Rueckgabe: 1 (a > b) | 0 (gleich) | -1 (a < b) | NULL, wenn eine Seite kein stabiles Tag ist ('dev',
 --   Prerelease 'v1.0.0-rc1', NULL) — Aufrufer behandeln NULL als "nicht vergleichbar" (nie als gleich).
+--   Ziel gegen einen installierten Vorab-Stand vergleicht core.fn_update_cmp; es wiederholt die stabile Tag-Form dieser fn
+--   (und des CHECK in core.update_requests) — eine Aenderung der Form trifft alle drei Stellen.
 --   Tests: tests/db/core/test_fn_release_card.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_semver_cmp(a text, b text)

@@ -49,7 +49,7 @@ Nur per CLI (`lifeagents backup`), nicht über den Chat → `provisioning/CLAUDE
 
 ## Update im Chat (`core.update_requests`)
 
-Callback `upd:` ist owner-only und legt höchstens einen offenen Auftrag an (Unique-Index); SemVer nur in `core.fn_semver_cmp`; alle Runner-Meldungen baut die DB (`core.fn_release_card`, `core.fn_update_report`), bash sendet nur. Brücke und Runner → `provisioning/CLAUDE.md` *Update im Chat*.
+Callback `upd:` ist owner-only und legt höchstens einen offenen Auftrag an (Unique-Index); SemVer nur in `core.fn_semver_cmp`/`core.fn_update_cmp`; alle Runner-Meldungen baut die DB (`core.fn_release_card`, `core.fn_update_report`), bash sendet nur. Brücke und Runner → `provisioning/CLAUDE.md` *Update im Chat*.
 
 ## Multi-User-Pairing (`agent.pairing_state`)
 

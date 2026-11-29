@@ -91,7 +91,7 @@ _doctor_proc_age() {
 }
 
 # _doctor_tick_step — laeuft gerade ein Tick-Schritt (update_runner.sh update_tick)? Ausgabe "<Name>\t<Sekunden seit Start>\t<Zeitgrenze s>"
-#   oder nichts. Ein Schritt ist ein eigener Prozess (`lifeagents update --run-requested | update --check | backup auto`,
+#   oder nichts. Ein Schritt ist ein eigener Prozess (`lifeagents update --run-requested | --idle | --check | backup auto`,
 #   Start aus /proc/<pid>/stat Feld 22 + /proc/uptime; der mtime von /proc/<pid> ist nur der erste Zugriff); laeuft er nicht als eigener Prozess (aelterer Tick), zeigt die belegte Update-Sperre
 #   ein Update an, gemessen ab LAST_TICK (der Tick beginnt mit dem Update-Schritt). Zeitgrenzen: common.sh (eine Adresse mit dem Tick).
 _doctor_tick_step() {
@@ -101,6 +101,7 @@ _doctor_tick_step() {
     cmd="$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null || true)"
     case "$cmd" in
       *"lifeagents update --run-requested"*) name=Update; lim="$UPDATE_RUN_TIMEOUT_S" ;;
+      *"lifeagents update --idle"*)          name="Berichte und Knöpfe"; lim="$UPDATE_IDLE_TIMEOUT_S" ;;
       *"lifeagents update --check"*)         name=Release-Check; lim="$UPDATE_CHECK_TIMEOUT_S" ;;
       *"lifeagents backup auto"*)            name=Sicherung; lim="$BACKUP_TIMEOUT_S" ;;
       *) continue ;;
@@ -252,7 +253,7 @@ _doctor_release_version() {
   [ -e "$m" ] || return 0   # nicht installiert (reversibel deinstalliert): kein Stand, dem eine Nummer fehlt
   v="$(head -n1 "$m" 2>/dev/null | tr -d '[:space:]' || true)"
   if is_release_tag "$v"; then _pass "Installierte Version: ${v}"; return 0; fi
-  if is_prerelease_tag "$v"; then _pass "Installierte Version: ${v} (Vorab-Release, ohne Update-Hinweise; 'lifeagents update' holt das nächste stabile)"; return 0; fi
+  if is_prerelease_tag "$v"; then _pass "Installierte Version: ${v} (Vorab-Release; das nächste stabile Release kommt als Update-Karte)"; return 0; fi
   if version_is_named "$v"; then _pass "Installierte Version: ${v} (Entwickler-Stand)"; return 0; fi
   shown="${v:-leer}"
   if [ -e /var/lib/lifeagents/upgrade.pending ] || [ -e /var/lib/lifeagents/master-swap/state ]; then

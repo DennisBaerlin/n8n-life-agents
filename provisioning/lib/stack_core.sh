@@ -28,7 +28,7 @@ fi
 # gespeicherter Wert waere nach dem naechsten Update veraltet. LA_PROJECT kommt vom Aufrufer.
 SC_VALUE_KEYS="LA_EDGE_PORT LA_WIZARD_PORT LA_PG_SUPERPW LA_TS_HOSTNAME"
 SC_VALUES_FILE=stack.env
-SC_FOREIGN_FILE='core-foreign-images'
+SC_FOREIGN_FILE="$LA_FOREIGN_IMAGES_FILE"
 # Test-Weichen, die `stack install` aus der eigenen Umgebung an provision.sh reicht (nur als Umgebung erlaubt: die
 # Antwort-Datei sperrt sie, release_inputs.sh _ANSWER_DENY_EXACT; die Ziele prueft der Installer selbst, z. B.
 # install_llm_gateway.sh nur 127.0.0.1). Feste Positivliste, alles andere kommt nie durch. Der Kern laeuft als eigener
@@ -263,7 +263,7 @@ sc_delegate() {
           if [ "$vcmp" = 1 ]; then
             sc_fail newer_installation "Die Daten stammen von ${inst}, dieses Programm ist ${own} — ein neueres Programm verwenden. Nichts geaendert."
           fi
-          # Ein Vorab-Stand bekommt keine Update-Karte (common.sh): dort fuehrt nur `lifeagents update` weiter.
+          # Ein Vorab-Tag kommt nie als Karte (core.fn_update_cmp): ist das naechste Ziel wieder ein Vorab-Stand, fuehrt nur `lifeagents update` weiter.
           if is_prerelease_tag "$inst"; then
             sc_fail older_installation "Die Daten stammen vom Vorab-Release ${inst}, dieses Programm ist ${own} — zuerst mit ${inst} starten, dann 'lifeagents update'. Nichts geaendert."
           fi

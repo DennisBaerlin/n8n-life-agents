@@ -256,6 +256,20 @@ if [ "$h1" = 'not_release||true' ] && [ "$h2" = 'skipped||true' ] && [ "$h3" = '
 else fail hb_check_not_release "release/dev=[$h1] release/dev-abc=[$h2] dev/dev=[$h3] $(show "$OUT")"; fi
 installed v9.9.8; latch_clear; hb_reset
 
+# 10c Installiert ist ein Vorab-Stand: Karte fuer das stabile Release derselben Basis (nie fuer ein Vorab-Tag), Check zaehlt
+#     als ok; liegt der Vorab-Stand ueber allen stabilen, keine Karte. Danach fuehrt der Runner den Auftrag aus.
+installed v9.9.10-rc1; latch_clear; tg_clear; hb_reset; cli --check; h1="$(hb check)"; n1="$(tg_n)"
+if [ "$h1" = 'ok||true' ] && [ "$n1" = 1 ] && tg_has 'upd:now:v9.9.10' && ! tg_has 'upd:now:v9.9.11' && ! tg_has 'Kurz neun.'; then
+  pass card_from_prerelease; else fail card_from_prerelease "check=[$h1] sends=$n1 $(show "$(tg_all)") out=$(show "$OUT")"; fi
+installed v9.9.11-rc1; latch_clear; tg_clear; hb_reset; cli --check
+if [ "$(hb check)" = 'ok||true' ] && [ "$(tg_n)" = 0 ]; then pass card_prerelease_above_stable
+else fail card_prerelease_above_stable "check=[$(hb check)] sends=$(tg_n) $(show "$OUT")"; fi
+installed v9.9.10-rc1; reset_db; scenario ok; tg_clear; id="$(request v9.9.10)"; cli --run-requested
+o="$(outcome "$id")"
+if [ "${o%%|*}" = succeeded ] && [ "$(cat "$VER")" = v9.9.10 ]; then pass run_from_prerelease
+else fail run_from_prerelease "outcome=$o ver=$(cat "$VER") $(show "$OUT")"; fi
+installed v9.9.8; reset_db; latch_clear; tg_clear; hb_reset
+
 # 10b Release-Check gegen die Sperre. Der Minuten-Runner haelt sie zur vollen Minute kurz, genau dann feuert auch der
 #     Check-Timer: der Check wartet und entscheidet. Ein echtes Update haelt sie laenger als die Wartezeit: ausgelassen.
 installed v9.9.8; reset_db; latch_clear; tg_clear; rm -f "$LKMARK"

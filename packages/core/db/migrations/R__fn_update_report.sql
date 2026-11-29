@@ -95,7 +95,7 @@ BEGIN
     -- ohne gueltiges cli_tty: aus cli ableiten (klassisch gleich, Verbund -i -> -it), nie den -i-Befehl fuer eine Rueckfrage
     v_cli_tty := CASE WHEN COALESCE(p->>'cli_tty', '') ~ v_cli_rx AND (p->>'cli_tty' LIKE 'docker exec %') = v_docker
                       THEN p->>'cli_tty' ELSE regexp_replace(v_cli, '^docker exec -i ', 'docker exec -it ') END;
-    v_can_rb  := COALESCE(v_r.from_version ~ '^v[0-9]+\.[0-9]+\.[0-9]+$', false) OR (v_docker AND v_r.from_version IS NOT NULL);
+    v_can_rb  := core.fn_version_base(v_r.from_version) IS NOT NULL OR (v_docker AND v_r.from_version IS NOT NULL);
     -- Codes -> ganze Katalog-Keys (locale_lint 8: SQL nennt Keys nur vollstaendig); Unbekanntes -> .unknown
     v_stage_key := COALESCE((SELECT s->>'key' FROM jsonb_array_elements(v_stages) s WHERE s->>'code' = v_r.stage),
                             'core.update.stage.unknown');
@@ -122,9 +122,9 @@ BEGIN
         'cli',     v_cli,
         'cli_tty', v_cli_tty,
         'where',   core.fn_ui_text(CASE WHEN v_docker THEN 'core.update.where.docker' ELSE 'core.update.where.server' END, v_lang));
-    -- "laeuft weiter (Version …)" nur mit Release-Tag: ohne VERSION stuende sonst "?", bei einem Entwicklungsstand "dev"
+    -- "laeuft weiter (Version …)" nur mit Release- oder Vorab-Tag: ohne VERSION stuende sonst "?", bei einem Entwicklungsstand "dev"
     v_params := v_params || jsonb_build_object('from_note',
-        CASE WHEN COALESCE(v_r.from_version ~ '^v[0-9]+\.[0-9]+\.[0-9]+$', false)
+        CASE WHEN core.fn_version_base(v_r.from_version) IS NOT NULL
              THEN core.fn_ui_text('core.update.from_note', v_lang, v_params) ELSE '' END);
 
     IF p->>'phase' = 'progress_plan' THEN

@@ -1,7 +1,8 @@
-# images_cli.sh — `lifeagents images keep`: welche Abbilder der Docker-Verbund fuer Betrieb und Rueckweg noch braucht.
-# Nur lesen: Loeschen gehoert der Start-App (sie fuehrt das Journal der selbst geladenen Abbilder; Regel im Kopf von
-# runtime.sh). Kein docker-Aufruf: die Quelle sind allein die Dateien, aus denen Betrieb, master-Wechsel und Rueckweg ihre
-# Abbilder nehmen.
+# images_cli.sh — `lifeagents images keep|prune`: welche Abbilder der Docker-Verbund fuer Betrieb und Rueckweg noch braucht,
+# und das Aufraeumen alter eigener Abbilder nach einem Update (images_prune_own). Die Start-App loescht beim Deinstallieren
+# weiter nach ihrem Journal; was ein Update im master laedt, steht in keinem Journal und raeumt nur prune weg (Regel im Kopf
+# von runtime.sh). keep ruft kein docker: die Quelle sind allein die Dateien, aus denen Betrieb, master-Wechsel und
+# Rueckweg ihre Abbilder nehmen.
 #   current     aktuelle compose.yml (alle Pins des x-images-Blocks)
 #   running     laufender master (LA_MASTER_IMAGE); zugleich swap_helper: der Helfer eines Wechsels startet aus ihm
 #   backup:<s>  je aufbewahrte Sicherung <s>: ihre compose-Kopie und FROM_MASTER_IMAGE der .meta (Ziel von `rollback`)
@@ -65,19 +66,64 @@ images_keep() {
     | {ok: true, images: .}'
 }
 
+# images_prune_own [--dry-run] — alte eigene Abbilder entfernen (Aufruf: provision.sh nach einem erfolgreichen Einspielen im
+#   Verbund, oder von Hand). Die eigene Merkliste (var_la, LA_OWN_IMAGES_FILE) waechst um jede Ref der Behalten-Menge: die
+#   stammt nur aus eigenen compose-Dateien und Sicherungs-Begleitdateien, also sind es eigene Pins; so kommt jeder Stand
+#   darauf, den ein Update einspielt, auch einer, den eine aeltere Fassung ohne diese Funktion geladen hat (er steht in der
+#   Vor-Update-Sicherung). Entfernt wird eine Ref der Liste, die nicht mehr in der Behalten-Menge steht, kein gebrauchtes
+#   Abbild unter anderem Namen ist (Vergleich der ID) und nicht auf der Merkliste fremder Abbilder steht. Ohne fremde
+#   Merkliste ist unbekannt, was vorher lag: dann nichts (wie der Abbau, stack_core.sh). Bewusst keine Platten-Schwelle: eine
+#   volle Platte merkt ein Laie erst, wenn ein Update am Platz scheitert. stdout: "entfernt <ref>" bzw. "wuerde entfernen
+#   <ref>" je Zeile. rc 0 im Verbund (ein Loeschfehler macht kein Update kaputt), klassisch rc 1, unbekannte Angabe rc 2.
+images_prune_own() {
+  local dry=0 dir own_f foreign_f keep own ref id keep_ids='' next=() said=()
+  case "${1:-}" in --dry-run) dry=1 ;; '') ;; *) images_usage; warn "lifeagents images prune: unbekannte Angabe '${1}' — nichts entfernt."; return 2 ;; esac
+  if ! rt_is_compose; then warn "lifeagents images prune gibt es nur im Docker-Verbund."; return 1; fi
+  require_root
+  dir="${UPGRADE_STATE_DIR:-/var/lib/lifeagents}"
+  own_f="$dir/$LA_OWN_IMAGES_FILE"; foreign_f="$dir/$LA_FOREIGN_IMAGES_FILE"
+  if [ ! -f "$foreign_f" ]; then log "Abbilder: keine Merkliste vorhandener Abbilder — nichts entfernt."; return 0; fi
+  keep="$(_img_pairs | cut -f1 | LC_ALL=C sort -u)"
+  own="$( { cat "$own_f" 2>/dev/null || true; printf '%s\n' "$keep"; } | grep -v '^$' | grep -vxF -f "$foreign_f" | LC_ALL=C sort -u || true)"
+  while IFS= read -r ref; do
+    [ -n "$ref" ] || continue
+    id="$(rt_image_id "$ref")" && keep_ids="${keep_ids}${id}"$'\n'
+  done <<<"$keep"
+  while IFS= read -r ref; do
+    [ -n "$ref" ] || continue
+    if grep -qxF -- "$ref" <<<"$keep"; then next+=("$ref"); continue; fi
+    id="$(rt_image_id "$ref")" || continue   # nicht mehr vorhanden: von der Liste
+    if grep -qxF -- "$id" <<<"$keep_ids"; then next+=("$ref"); continue; fi
+    if [ "$dry" = 1 ]; then said+=("wuerde entfernen $ref"); next+=("$ref"); continue; fi
+    if rt_image_rm_own "$ref"; then said+=("entfernt $ref")
+    else log "Abbilder: ${ref} bleibt (ein Container nutzt es oder Docker lehnte ab) — naechster Versuch beim naechsten Update."; next+=("$ref"); fi
+  done <<<"$own"
+  if [ "$dry" = 0 ]; then
+    if ! { { [ "${#next[@]}" -eq 0 ] || printf '%s\n' "${next[@]}"; } > "${own_f}.part" && mv -f "${own_f}.part" "$own_f"; }; then
+      warn "Abbilder: eigene Merkliste nicht schreibbar (${own_f})."
+    fi
+  fi
+  [ "${#said[@]}" -eq 0 ] || printf '%s\n' "${said[@]}"
+  return 0
+}
+
 images_usage() {
   cat >&2 <<'EOF'
-lifeagents images — Abbilder des Docker-Verbunds (nur lesen).
+lifeagents images — Abbilder des Docker-Verbunds.
 
-  keep [--plain]   Abbilder, die Betrieb, master-Wechsel und Rückweg noch brauchen: JSON für die Start-App
-                   ({"ok":true,"images":[{"ref":…,"sources":[…]}]}), mit --plain eine Referenz je Zeile.
-                   Gelöscht wird nichts. Braucht root.
+  keep [--plain]       Abbilder, die Betrieb, master-Wechsel und Rückweg noch brauchen: JSON für die Start-App
+                       ({"ok":true,"images":[{"ref":…,"sources":[…]}]}), mit --plain eine Referenz je Zeile.
+                       Gelöscht wird nichts. Braucht root.
+  prune [--dry-run]    Alte eigene Abbilder entfernen (läuft nach jedem erfolgreichen Update von selbst): es bleiben der
+                       aktuelle Stand und die Stände der letzten Sicherungen vor einem Update; Abbilder anderer Programme
+                       nie. --dry-run zeigt nur, was entfernt würde. Braucht root.
 EOF
 }
 
 images_cli() {
   case "${1:-help}" in
     keep) shift; images_keep "$@" ;;
+    prune) shift; images_prune_own "$@" ;;
     help|--help|-h) images_usage ;;
     *) images_usage; die "lifeagents images: unbekannter Befehl '${1}'." ;;
   esac

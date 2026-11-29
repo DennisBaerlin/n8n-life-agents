@@ -468,6 +468,14 @@
     "final": "Kredit angelegt."
   },
   {
+    "_comment": "tc194 Ratenkauf 0 %, feste Ratenzahl: frischer Kredit statt Dauerauftrag mit Enddatum.",
+    "match": "Fernseher fuer 900 Euro auf Raten",
+    "calls": [
+      { "tool": "tool_create_loan", "args": { "name": "Ratenkauf Ahornmarkt", "lender": "Ahornmarkt", "original_amount": "900", "current_balance": "", "disbursement_date": "", "interest_rate": 0, "monthly_annuity": "150", "first_payment_date": "{{date:+1m@1}}", "schedule_day_of_month": "", "disbursement_account_name": "", "debit_account_name": "Lindenbank Giro" } }
+    ],
+    "final": "Ratenkauf als Kredit angelegt."
+  },
+  {
     "_comment": "tc72 WP2: Auszahlungsdatum eines laufenden Kredits nachtragen (Fixture Baufinanzierung Buchenbank).",
     "match": "das Auszahlungsdatum 01.03.2021 nach",
     "calls": [

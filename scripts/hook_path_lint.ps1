@@ -5,6 +5,10 @@
 #   (A) jede Skriptdatei (.ps1 .sh .cmd .bat .js .mjs .py) und jeder Pfad mit ./ ../ oder .claude/ im Kommando ist
 #       verankert: `$CLAUDE_PROJECT_DIR/...` (auch `${...}` und `%...%`) oder ein absoluter Pfad;
 #   (B) die genannte Datei existiert (`$CLAUDE_PROJECT_DIR` = der Repo-Wurzel dieses Laufs).
+# Dazu je Datei unter .claude/hooks:
+#   (C) sie ist eingetragen (settings.json; eine Bibliothek in lib/ ist in einem Hook eingebunden);
+#   (D) ein Test scripts/dev/*_test.ps1 nennt ihren Pfad ausserhalb von Kommentaren;
+#   (E) ein Haken der .pre-commit-config.yaml startet einen dieser Tests, wenn sich die Datei aendert.
 # Geprueft wird jedes `command` der settings.json (hooks, statusLine). settings.local.json nur, wenn getrackt
 # (sie liegt sonst in .gitignore) oder mit -IncludeLocal.
 # Aufruf: .\scripts\hook_path_lint.ps1 [-Root <Baum>] [-IncludeLocal]   (-Root/-IncludeLocal nur fuer scripts/dev/hook_path_lint_test.ps1)
@@ -72,6 +76,63 @@ foreach ($rel in $files) {
     }
 }
 
-if ($fails -eq 0) { Write-Host "hook_path_lint: OK ($checked Hook-Kommando(s) in $($files.Count) Datei(en))" -ForegroundColor Green }
+# Zeilen ohne Kommentar: eine Nennung im Kommentar bindet nichts ein und fuehrt nichts aus. Schneidet ein '#' in einem
+# String zu viel weg, wird der Lint rot statt still gruen.
+function Get-Code([string]$path) {
+    (([System.IO.File]::ReadAllText($path, $u8) -replace '(?s)<#.*?#>', '') -split "`r?`n" | ForEach-Object { $_ -replace '(^|\s)#.*$', '' }) -join "`n"
+}
+
+$hookRoot = Join-Path $Root '.claude/hooks'
+$hookFiles = @()
+if (Test-Path $hookRoot) { $hookFiles = @(Get-ChildItem $hookRoot -File -Recurse) }
+if ($hookFiles.Count -gt 0) {
+    $settingsCmds = ''
+    $settings = Join-Path $Root '.claude/settings.json'
+    if (Test-Path $settings) {
+        try { $settingsCmds = (@(Get-Commands ([System.IO.File]::ReadAllText($settings, $u8) | ConvertFrom-Json)) -join "`n").Replace('\', '/') } catch { }
+    }
+    $dev = Join-Path $Root 'scripts/dev'
+    $tests = @{}
+    if (Test-Path $dev) { foreach ($t in Get-ChildItem $dev -File -Filter '*_test.ps1') { $tests[$t.Name] = Get-Code $t.FullName } }
+    # Ein Haken = die Zeilen von "- id:" bis zum naechsten "- id:".
+    $cfgPath = Join-Path $Root '.pre-commit-config.yaml'
+    $blocks = @()
+    if (Test-Path $cfgPath) {
+        $blocks = @([regex]::Split([System.IO.File]::ReadAllText($cfgPath, $u8), '(?m)^(?=\s*- id:)') | ForEach-Object {
+            ($_ -split "`r?`n" | ForEach-Object { $_ -replace '(^|\s)#.*$', '' }) -join "`n"
+        })
+    }
+    $topFiles = @($hookFiles | Where-Object { $_.Directory.Name -eq 'hooks' })
+    foreach ($h in $hookFiles) {
+        $sub = $h.FullName.Substring((Resolve-Path $hookRoot).Path.Length + 1).Replace('\', '/')
+        $rel = ".claude/hooks/$sub"
+        # (C) eingetragen: ein Hook im Kommando der settings.json, eine Bibliothek (Unterordner) im Code eines Hooks.
+        if ($sub.Contains('/')) {
+            $used = @($topFiles | Where-Object { (Get-Code $_.FullName).Replace('\', '/') -match ('(?<!scripts/)' + [regex]::Escape($sub) + '(?![\w.-])') }).Count -gt 0
+            if (-not $used) { Fail "${rel}: kein Hook bindet die Bibliothek ein -> einbinden oder loeschen" }
+        } elseif ($settingsCmds -notmatch ([regex]::Escape($rel) + '(?![\w.-])')) {
+            Fail "${rel}: steht in keinem Kommando der .claude/settings.json (der Hook laeuft nie) -> eintragen oder loeschen"
+        }
+        # (D) getestet: ein Test nennt den Hook-Pfad, (E) und ein Commit-Haken fuehrt ihn bei Aenderung des Hooks aus.
+        # Der Pfad zaehlt, nicht der Name allein: scripts/ hat gleichnamige Skripte.
+        $pathRx = 'hooks[\\/]+' + (($sub -split '/' | ForEach-Object { [regex]::Escape($_) }) -join '[\\/]+') + '(?![\w.-])'
+        $naming = @($tests.Keys | Where-Object { $tests[$_] -match $pathRx } | Sort-Object)
+        if ($naming.Count -eq 0) { Fail "${rel}: kein Test in scripts/dev nennt diese Datei -> Test schreiben (Muster scripts/dev/lead_guard_hook_test.ps1)"; continue }
+        $triggered = $false
+        foreach ($b in $blocks) {
+            # Nur der Aufruf zaehlt (nicht der Name des Hakens), und nur eine Stufe, die von selbst laeuft.
+            $entry = [regex]::Match($b, '(?m)^\s*entry:[^\n]*').Value
+            if (-not @($naming | Where-Object { $entry -match ('(?<![\w.-])' + [regex]::Escape($_) + '(?!\w)') }).Count) { continue }
+            $stages = [regex]::Match($b, '(?m)^\s*stages:\s*\[([^\]]*)\]')
+            if ($stages.Success -and $stages.Groups[1].Value -notmatch 'pre-commit|pre-push') { continue }
+            if ($b -match '(?m)^\s*always_run:\s*true') { $triggered = $true; break }
+            $f = [regex]::Match($b, '(?m)^\s*files:[ \t]*([^\n]+?)\s*$')
+            if ($f.Success -and [regex]::IsMatch($rel, $f.Groups[1].Value.Trim("'", '"'))) { $triggered = $true; break }
+        }
+        if (-not $triggered) { Fail "${rel}: kein Commit-Haken fuehrt bei einer Aenderung dieser Datei einen ihrer Tests aus ($($naming -join ', ')) -> files: in .pre-commit-config.yaml ergaenzen" }
+    }
+}
+
+if ($fails -eq 0) { Write-Host "hook_path_lint: OK ($($hookFiles.Count) Hook-Datei(en) eingetragen und getestet, $checked Hook-Kommando(s) in $($files.Count) Datei(en))" -ForegroundColor Green }
 else { Write-Host "hook_path_lint: $fails Fehler" -ForegroundColor Red }
 exit $fails

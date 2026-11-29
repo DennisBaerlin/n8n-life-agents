@@ -1,7 +1,8 @@
 ﻿#Requires -Version 5.1
 # Fehl- und Gutfaelle von scripts/hook_path_lint.ps1 in einem Wegwerf-Baum (-Root): ein relatives, ein nicht
 # verankertes oder ein auf eine fehlende Datei zeigendes Hook-Kommando muss rot werden; verankerte Pfade und
-# Kommandos ohne Skriptdatei gruen. Dazu der echte Baum: seine settings.json muss gruen sein. Kein Docker, kein git.
+# Kommandos ohne Skriptdatei gruen; ein Hook ohne Eintrag, Test oder Commit-Haken rot. Dazu der echte Baum: er
+# muss gruen sein. Kein Docker, kein git.
 # Usage: .\scripts\dev\hook_path_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -17,7 +18,14 @@ function New-Settings([string]$Command) {
     return $json
 }
 
-function Test-Case([string]$Name, [hashtable]$Files, [bool]$ExpectRed, [string]$ExpectText, [switch]$IncludeLocal) {
+# Ein Hook gilt erst mit Test und Commit-Haken als vollstaendig; die Pfad-Faelle bekommen beides dazu, damit nur ihr Gegenstand zaehlt.
+$T = 'scripts/dev/guard_test.ps1'   # lint-ignore: erfundene Datei im Wegwerf-Baum
+$C = '.pre-commit-config.yaml'
+$testBody = "Copy-Item '.claude\hooks\guard.ps1'"
+function New-Config([string]$Filter) { "repos:`n  - repo: local`n    hooks:`n      - id: guard`n        entry: powershell -File scripts/dev/guard_test.ps1`n        files: $Filter`n" }
+
+function Test-Case([string]$Name, [hashtable]$Files, [bool]$ExpectRed, [string]$ExpectText, [switch]$IncludeLocal, [switch]$Bare) {
+    if ($Files.ContainsKey($H) -and -not $Bare) { $Files[$T] = $testBody; $Files[$C] = New-Config '^\.claude/hooks/' }
     $more = @(); if ($IncludeLocal) { $more += '-IncludeLocal' }
     Test-LintCase -Lint $lint -Name $Name -Files $Files -ExpectRed $ExpectRed -ExpectText $ExpectText -LintArgs $more
 }
@@ -68,7 +76,7 @@ Test-Case 'settings.local.json zaehlt ohne -IncludeLocal nicht (nicht getrackt)'
 } $false ''
 
 # Absoluter Pfad: der Baum-Pfad steht erst nach dem Anlegen fest, darum ein eigener Fall.
-$root = New-TestTree @{ $H = $script }
+$root = New-TestTree @{ $H = $script; $T = $testBody; $C = (New-Config '^\.claude/hooks/') }
 try {
     $abs = (Join-Path $root $H).Replace('\', '/')
     [System.IO.File]::WriteAllText((Join-Path $root $S), (New-Settings "$ps `"$abs`""), $u8)
@@ -76,6 +84,58 @@ try {
     if ($LASTEXITCODE -eq 0) { Write-Host '  PASS absoluter Pfad auf vorhandene Datei ist gruen' -ForegroundColor Green }
     else { Write-Host "  FAIL absoluter Pfad auf vorhandene Datei: $out" -ForegroundColor Red; $fails++ }
 } finally { Remove-Item -Recurse -Force $root }
+
+# Eintrag, Test und Commit-Haken je Datei unter .claude/hooks.
+$registered = New-Settings "$ps `"`$CLAUDE_PROJECT_DIR/$H`""
+$wired = New-Config '^\.claude/hooks/'
+Test-Case 'Hook ohne Eintrag in settings.json ist rot' @{
+    $S = New-Settings 'echo hallo'
+    $H = $script; $T = $testBody; $C = $wired
+} $true 'steht in keinem Kommando' -Bare
+Test-Case 'Hook ohne Test ist rot' @{
+    $S = $registered; $H = $script; $C = $wired
+} $true 'kein Test in scripts/dev' -Bare
+Test-Case 'Nennung nur im Kommentar des Tests ist rot' @{
+    $S = $registered; $H = $script; $C = $wired
+    $T = "# prueft .claude/hooks/guard.ps1`nWrite-Output ok"
+} $true 'kein Test in scripts/dev' -Bare
+Test-Case 'gleichnamiges Skript ausserhalb von hooks zaehlt nicht' @{
+    $S = $registered; $H = $script; $C = $wired
+    $T = "& scripts/guard.ps1"
+} $true 'kein Test in scripts/dev' -Bare
+Test-Case 'Test ohne passenden files-Filter ist rot' @{
+    $S = $registered; $H = $script; $T = $testBody
+    $C = New-Config '^scripts/'
+} $true 'kein Commit-Haken' -Bare
+Test-Case 'Test mit always_run ist gruen' @{
+    $S = $registered; $H = $script; $T = $testBody
+    $C = (New-Config '^scripts/') -replace 'files: \S+', 'always_run: true'
+} $false '' -Bare
+Test-Case 'Test, den nur der Zuruf-Lauf startet, ist rot' @{
+    $S = $registered; $H = $script; $T = $testBody
+    $C = $wired + "        stages: [manual]`n"
+} $true 'kein Commit-Haken' -Bare
+Test-Case 'Test nur im Namen eines Hakens ist rot' @{
+    $S = $registered; $H = $script; $T = $testBody
+    $C = $wired.Replace('entry: powershell -File scripts/dev/guard_test.ps1', "name: wie guard_test.ps1`n        entry: powershell -File scripts/other.ps1")   # lint-ignore: erfundene Pfade
+} $true 'kein Commit-Haken' -Bare
+Test-Case 'gleichnamige Bibliothek aus scripts/lib bindet nichts ein' @{
+    $S = $registered; $C = $wired
+    $H = ". (Join-Path `$PSScriptRoot '..\..\scripts\lib\win.ps1')"
+    $T = "$testBody, '.claude\hooks\lib\win.ps1'"
+    '.claude/hooks/lib/win.ps1' = $script
+} $true 'bindet die Bibliothek ein' -Bare
+Test-Case 'Bibliothek, die kein Hook einbindet, ist rot' @{
+    $S = $registered; $H = $script; $C = $wired
+    $T = "$testBody, '.claude\hooks\lib\win.ps1'"
+    '.claude/hooks/lib/win.ps1' = $script
+} $true 'bindet die Bibliothek ein' -Bare
+Test-Case 'eingebundene und getestete Bibliothek ist gruen' @{
+    $S = $registered; $C = $wired
+    $H = ". (Join-Path `$PSScriptRoot 'lib\win.ps1')"
+    $T = "$testBody, '.claude\hooks\lib\win.ps1'"
+    '.claude/hooks/lib/win.ps1' = $script
+} $false '' -Bare
 
 # Der echte Baum.
 $real = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lint) -join "`n"

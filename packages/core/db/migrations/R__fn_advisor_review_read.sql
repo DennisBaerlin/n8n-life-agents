@@ -39,7 +39,7 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog
 AS $$
 DECLARE
-    v_grace int := COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'accepted_alert_grace_days'), '')::int, 7);
+    v_grace int := core.fn_config_require('core', 'advisor', 'accepted_alert_grace_days')::int;
 BEGIN
     UPDATE agent.advisor_accepted_alerts x SET last_seen_at = now()
       FROM jsonb_array_elements(COALESCE(p_alerts, '[]'::jsonb)) a

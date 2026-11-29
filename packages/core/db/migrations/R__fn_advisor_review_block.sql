@@ -22,7 +22,7 @@ DECLARE
     v_sender text := core.fn_chat_person(p_chat_id) ->> 'person_id';
     v_pid    text;
     v_lang   text;
-    v_max    int := COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'review_block_max_items'), '')::int, 15);
+    v_max    int := core.fn_config_require('core', 'advisor', 'review_block_max_items')::int;
     v_review jsonb;
     v_items  text[];
     v_acc    text;

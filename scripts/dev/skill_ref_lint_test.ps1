@@ -58,6 +58,11 @@ Test-Agent 'Agent mit memory (laege im oeffentlichen Repo)' "$ok`nmemory: projec
 Test-Agent 'Agent, den kein Skill und keine CLAUDE.md nennt' $ok $true 'kein Aufrufer' 'Ablauf `/feature`, danach /clear.'
 Test-Case 'Agent ueber 10 KB' @{ $A = "---`n$ok`n---`n" + ('a' * 10300); 'CLAUDE.md' = $ruft } $true '10 KB'
 
+Test-Agent 'Agent mit YAML-Liste in Klammern' ($ok -replace 'tools: Read, Grep, Glob', 'tools: [Read, Write]') $true 'Werkzeug-Liste'
+Test-Agent 'Agent mit allen Werkzeugen per Stern' ($ok -replace 'tools: Read, Grep, Glob', 'tools: *') $true 'Werkzeug-Liste'
+Test-Agent 'Agent mit mehrzeiliger description' ($ok -replace 'description: x', "description: >`n  lang") $true 'description'
+Test-Case 'Agent im Unterordner wird geprueft' @{ '.claude/agents/sub/pruefer.md' = "---`nname: pruefer`ndescription: x`n---`n"; 'CLAUDE.md' = $ruft } $true 'agents/sub/pruefer.md: kein model'   # lint-ignore: erfundene Datei
+
 $real = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint) -join "`n"
 if ($LASTEXITCODE -eq 0) { Write-Host '  PASS echter Baum ist gruen' -ForegroundColor Green }
 else { Write-Host "  FAIL echter Baum: $real" -ForegroundColor Red; $fails++ }

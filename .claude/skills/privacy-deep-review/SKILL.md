@@ -40,7 +40,7 @@ Alles Neue seit dem gemerkten Stand:
 
 ### Monatlich (`monat`)
 
-Der ganze öffentliche Stand, Bereich für Bereich:
+Der ganze öffentliche Stand, Bereich für Bereich. Gelesen wird nicht der Arbeitsbaum, er kann hinter `origin` liegen: Entpacke zuerst `git archive --format=zip origin/main` in den Scratchpad und gib dem Agenten die Pfade dort.
 
 1. **Prompts und Texte:** `packages/*/contexts/`, Manifeste, Tool-Beschreibungen, Textkataloge.
 2. **Doku:** `*.md` außerhalb der Pakete, `docs/`, Skills, Regeln.

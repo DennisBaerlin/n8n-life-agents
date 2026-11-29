@@ -40,20 +40,23 @@ foreach ($s in $skills) {
 
 $agents = @()
 $agentRoot = Join-Path $Root '.claude/agents'
-if (Test-Path $agentRoot) { $agents = @(Get-ChildItem $agentRoot -File -Filter '*.md') }
+if (Test-Path $agentRoot) { $agents = @(Get-ChildItem $agentRoot -Recurse -File -Filter '*.md') }
 $writeTools = 'Edit', 'Write', 'NotebookEdit'
 function Get-HeadValue([string]$Head, [string]$Key) { [regex]::Match($Head, "(?m)^${Key}:[ \t]*([^\r\n]*?)[ \t]*\r?$").Groups[1].Value }
 foreach ($a in $agents) {
-    $rel = ".claude/agents/$($a.Name)"
+    $rel = Rel $a.FullName
     $text = [System.IO.File]::ReadAllText($a.FullName, $u8)
     $head = [regex]::Match($text, '\A---\r?\n(?s)(.*?)\r?\n---').Groups[1].Value
     $name = Get-HeadValue $head 'name'
     if ($name -cne $a.BaseName) { Fail "${rel}: name '$name' weicht vom Dateinamen ab" }
     $desc = Get-HeadValue $head 'description'
-    if (-not $desc -or $desc.Length -gt 300) { Fail "${rel}: description fehlt oder > 300 Zeichen ($($desc.Length))" }
+    if (-not $desc -or $desc -match '^[>|]' -or $desc.Length -gt 300) { Fail "${rel}: description fehlt, ist mehrzeilig oder > 300 Zeichen" }
     if (@('sonnet', 'opus', 'haiku', 'fable') -cnotcontains (Get-HeadValue $head 'model')) { Fail "${rel}: kein model: (sonnet|opus|haiku|fable) im Kopf" }
     $tools = @((Get-HeadValue $head 'tools') -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     $denied = @((Get-HeadValue $head 'disallowedTools') -split ',' | ForEach-Object { $_.Trim() })
+    # Nur die Komma-Schreibweise: Klammern, Anfuehrungszeichen oder '*' liessen ein Schreib-Werkzeug unerkannt durch.
+    $odd = @(@($tools) + @($denied) | Where-Object { $_ -and $_ -notmatch '^\w+$' })
+    if ($odd.Count) { Fail "${rel}: Werkzeug-Liste nur als 'Name, Name' ($($odd -join ' '))" }
     if ($tools.Count) { $open = @($writeTools | Where-Object { $tools -ccontains $_ }) }
     else { $open = @($writeTools | Where-Object { $denied -cnotcontains $_ }) }
     if ($open.Count) { Fail "${rel}: Schreib-Werkzeug offen ($($open -join ', ')) -> tools: ohne sie oder disallowedTools: mit allen" }
@@ -68,7 +71,7 @@ else { $files = @(Get-ChildItem $Root -Recurse -File -Filter 'CLAUDE.md' | ForEa
 $callerText = (@($files) + @($skills | ForEach-Object { Join-Path $_.FullName 'SKILL.md' }) |
         Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { [System.IO.File]::ReadAllText($_, $u8) }) -join "`n"
 foreach ($a in $agents) {
-    if (-not $callerText.Contains('`' + $a.BaseName + '`')) { Fail ".claude/agents/$($a.Name): kein Aufrufer (keine CLAUDE.md und kein Skill nennt ``$($a.BaseName)``)" }
+    if (-not $callerText.Contains('`' + $a.BaseName + '`')) { Fail "$(Rel $a.FullName): kein Aufrufer (keine CLAUDE.md und kein Skill nennt ``$($a.BaseName)``)" }
 }
 foreach ($rel in 'AGENTS.md', 'docs/reference/sessions.md', 'docs/reference/ui.md') {
     $p = Join-Path $Root $rel

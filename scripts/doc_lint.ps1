@@ -65,7 +65,7 @@ $docFiles = @(Get-ChildItem -Path $RepoRoot -Recurse -Filter 'CLAUDE.md' |
 # relativ zu $RepoRoot; die transienten Worktrees unter .claude/worktrees/** bleiben draussen.
 $docFiles += @(Get-ChildItem -Path (Join-Path $RepoRoot '.claude\skills') -Recurse -Filter 'SKILL.md' -ErrorAction SilentlyContinue)
 # Agenten-Typen (.claude/agents/*.md) tragen ihren Pruef-Massstab als Zeiger -> derselbe Korpus.
-$docFiles += @(Get-ChildItem -Path (Join-Path $RepoRoot '.claude\agents') -Filter '*.md' -ErrorAction SilentlyContinue)
+$docFiles += @(Get-ChildItem -Path (Join-Path $RepoRoot '.claude\agents') -Recurse -Filter '*.md' -ErrorAction SilentlyContinue)
 # Referenz-Doku (docs/reference/*.md) + pfad-gebundene Regeln (.claude/rules/*.md) tragen den aus den Sub-CLAUDE.mds
 # ausgelagerten Text -> derselbe Korpus: Pfad-Tokens, Counts, Write-Tools-Tabelle (Check 4) und Sektions-Zeiger (Check 8).
 $docFiles += @(Get-ChildItem -Path (Join-Path $RepoRoot 'docs\reference') -Filter '*.md' -ErrorAction SilentlyContinue)

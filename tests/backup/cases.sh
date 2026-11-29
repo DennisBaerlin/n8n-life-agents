@@ -27,10 +27,6 @@ fails=0
 pass() { printf 'PASS %s\n' "$1"; }
 fail() { printf 'FAIL %s: %s\n' "$1" "$2"; fails=$((fails + 1)); }
 ok_if() { if eval "$2"; then pass "$1"; else fail "$1" "${3:-Bedingung falsch}"; fi; }
-# Faelle, die das Ziel der automatischen Sicherung im Dateisystem des Fall-Runners lesen (Ordner BACKUP_LOCAL_DIR, /var/backups/lifeagents):
-# im Docker-Verbund liegt das Ziel in einem Ordner auf dem Rechner, den nur ein Helfer-Container erreicht, der master sieht ihn nicht.
-# Dort ein sichtbares SKIP statt eines Falls, der nichts pruefen koennte.
-ok_if_local() { if rt_is_compose; then printf 'SKIP %s: Ziel im Verbund = Ordner auf dem Rechner, vom master nicht lesbar\n' "$1"; else ok_if "$@"; fi; }
 W="$(mktemp -d)"; chmod 0700 "$W"
 CLI="$ROOT/lifeagents"
 sed "s|@@LIBDIR@@|$ROOT|" "$ROOT/provisioning/templates/lifeagents.tpl" > "$CLI"; chmod 0700 "$CLI"
@@ -304,7 +300,7 @@ ok_if R.rs-apply-parts-ohne-aufrufer '( set -u; for f in release_inputs.sh apply
 ok_if R.rs-apply-ohne-option-laut '! ( set -u; for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done; _bkp_rs_apply "$W/leer" "" "" 0 "" "" "" ) > "$W/out.rsb" 2>&1 && grep -q "parts_only" "$W/out.rsb"' "$(head -c 200 "$W/out.rsb" 2>/dev/null | tr '\n' ' ')"
 
 # Jede Wiederherstellung mit eigenen Daten schreibt vorher eine Sicherung (Server: /var/backups/lifeagents).
-ok_if_local R.vorab-sicherung '[ -n "$(new_backups)" ]' \
+ok_if R.vorab-sicherung '[ -n "$(new_backups)" ]' \
   "keine neue Sicherung vor dem Ersetzen"
 
 fi
@@ -703,29 +699,29 @@ export BACKUP_LOCAL_DIR="$W/local"; PATH_VOR_F="$PATH"; export PATH="$W/shim:$PA
 own_n() { find "$W/local" -maxdepth 1 -type f -printf '%f\n' 2>/dev/null | grep -cE "^lifeagents-backup-[0-9]{14}-${kidA}-v[0-9A-Za-z.-]+\.nla\.enc\$"; }
 rm -f "$BACKUP_STATE_FILE"
 cli backup auto; rc=$?
-ok_if_local F.auto-schreibt-in-ordner '[ "$rc" -eq 0 ] && [ "$(own_n)" = 1 ]' "rc=$rc n=$(own_n)"
-ok_if_local F.ordner-nur-fuer-root '[ "$(stat -c %a "$W/local")" = 700 ]'
+ok_if F.auto-schreibt-in-ordner '[ "$rc" -eq 0 ] && [ "$(own_n)" = 1 ]' "rc=$rc n=$(own_n)"
+ok_if F.ordner-nur-fuer-root '[ "$(stat -c %a "$W/local")" = 700 ]'
 ok_if F.auto-last-ok '[ "$(( $(date +%s) - $(read_env_value "$BACKUP_STATE_FILE" LAST_OK) ))" -lt 120 ]'
 ok_if F.auto-ohne-schluessel-in-ausgabe '! grep -qiFf "$W/needles" "$W/out.$n"'
 erste="$(ls -1 "$W/local" | head -n1)"
 # --scheduled: heute schon gesichert -> nichts; seit 3 Tagen nicht -> eine neue Datei.
 cli backup auto --scheduled; rc=$?
-ok_if_local F.scheduled-heute-schon-gesichert '[ "$rc" -eq 0 ] && [ "$(own_n)" = 1 ]' "rc=$rc n=$(own_n)"
+ok_if F.scheduled-heute-schon-gesichert '[ "$rc" -eq 0 ] && [ "$(own_n)" = 1 ]' "rc=$rc n=$(own_n)"
 env_upsert "$BACKUP_STATE_FILE" LAST_OK "$(( $(date +%s) - 3 * 86400 ))"
 sleep 1; cli backup auto --scheduled; rc=$?
-ok_if_local F.scheduled-nach-3-tagen-sichert '[ "$rc" -eq 0 ] && [ "$(own_n)" = 2 ]' "rc=$rc n=$(own_n)"
+ok_if F.scheduled-nach-3-tagen-sichert '[ "$rc" -eq 0 ] && [ "$(own_n)" = 2 ]' "rc=$rc n=$(own_n)"
 # Aufbewahrung: 16 alte eigene + 1 fremder Schluessel + 1 Vorab-Sicherung; danach bleiben 14 eigene (die neuesten).
 for i in $(seq 1 16); do : > "$W/local/lifeagents-backup-2026010100$(printf %02d "$i")00-${kidA}-v0.0.1.nla.enc"; done
 : > "$W/local/lifeagents-backup-20250101000000-kdeadbeef-v0.0.1.nla.enc"
 : > "$W/local/pre-upgrade-n8n-1.0.0-20260101T000000Z.dump.gpg"
 env_upsert "$BACKUP_STATE_FILE" LAST_OK "$(( $(date +%s) - 3 * 86400 ))"
 sleep 1; cli backup auto; rc=$?
-ok_if_local F.rotation-behaelt-14 '[ "$rc" -eq 0 ] && [ "$(own_n)" = 14 ]' "rc=$rc n=$(own_n)"
-ok_if_local F.rotation-loescht-die-aeltesten '[ ! -e "$W/local/lifeagents-backup-20260101000100-${kidA}-v0.0.1.nla.enc" ] && [ -e "$W/local/lifeagents-backup-20260101001600-${kidA}-v0.0.1.nla.enc" ] && [ -e "$W/local/$erste" ]' "Reihenfolge"
-ok_if_local F.rotation-laesst-fremdes-liegen '[ -e "$W/local/lifeagents-backup-20250101000000-kdeadbeef-v0.0.1.nla.enc" ] && [ -e "$W/local/pre-upgrade-n8n-1.0.0-20260101T000000Z.dump.gpg" ]'
+ok_if F.rotation-behaelt-14 '[ "$rc" -eq 0 ] && [ "$(own_n)" = 14 ]' "rc=$rc n=$(own_n)"
+ok_if F.rotation-loescht-die-aeltesten '[ ! -e "$W/local/lifeagents-backup-20260101000100-${kidA}-v0.0.1.nla.enc" ] && [ -e "$W/local/lifeagents-backup-20260101001600-${kidA}-v0.0.1.nla.enc" ] && [ -e "$W/local/$erste" ]' "Reihenfolge"
+ok_if F.rotation-laesst-fremdes-liegen '[ -e "$W/local/lifeagents-backup-20250101000000-kdeadbeef-v0.0.1.nla.enc" ] && [ -e "$W/local/pre-upgrade-n8n-1.0.0-20260101T000000Z.dump.gpg" ]'
 # Ordner nicht anlegbar: kein Abbruch (rc 0), Grund "write" in backup.state.
 BACKUP_LOCAL_DIR=/proc/nirgends/sicherung cli backup auto; rc=$?
-ok_if_local F.ordner-fehlt-grund-write '[ "$rc" -eq 0 ] && [ "$(read_env_value "$BACKUP_STATE_FILE" LAST_FAIL_REASON)" = write ]' "rc=$rc"
+ok_if F.ordner-fehlt-grund-write '[ "$rc" -eq 0 ] && [ "$(read_env_value "$BACKUP_STATE_FILE" LAST_FAIL_REASON)" = write ]' "rc=$rc"
 # Lebenszeichen fuer den Waechter (core.heartbeats, Signal backup): jeder Lauf am Ende, mit der letzten eigenen Meldung;
 # ein abgebrochener Lauf (Zeitgrenze) schreibt keins. gpg haengt per Attrappe, damit der Lauf sicher vor dem Ende stirbt.
 hbq() { pg_su_psql -X -tA -q -d "$N8N_DB_NAME" -c "SELECT status || '|' || COALESCE(extract(epoch FROM notified_at)::bigint::text, '') || '|' || (beat_at > now() - interval '60 seconds') FROM core.heartbeats WHERE signal = 'backup'" 2>/dev/null; }

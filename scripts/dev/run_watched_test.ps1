@@ -155,7 +155,9 @@ try {
     Check 'aufruf_aus_shell' ($LASTEXITCODE -eq 0 -and (@($r) -join '|') -match '<-Schalter>\|<wert>') (@($r) -join '|')
 } finally {
     if ((Get-Location).Path -eq $work) { Pop-Location }
-    foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+    foreach ($k in $saved.Keys) {
+        if ($null -eq $saved[$k]) { Remove-Item "Env:$k" -ErrorAction SilentlyContinue } else { Set-Item "Env:$k" $saved[$k] }
+    }
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
 }
 if ($script:failed) { Write-Host "run_watched_test: $($script:failed) Fehler" -ForegroundColor Red }

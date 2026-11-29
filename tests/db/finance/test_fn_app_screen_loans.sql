@@ -309,6 +309,8 @@ BEGIN
   IF v_it->'label'->>'symbol' IS DISTINCT FROM '🚗' THEN
     RAISE EXCEPTION 'FAIL [5b3] gewaehltes Zeichen am Kreditkonto, got %', v_it->'label'; END IF;
   -- Tipp aufs Zeichen: tap traegt die ID des Kreditkontos (der Handler setzt das Zeichen am Konto), nur fuer den Owner
+  INSERT INTO core.package_registry (package, version, status) VALUES ('finance', '0.1.0', 'active')
+    ON CONFLICT (package) DO UPDATE SET status = 'active';
   DELETE FROM core.callback_handlers WHERE prefix = 'acem';
   INSERT INTO core.callback_handlers (prefix, handler_fn, package, member_permeable, app_allowed)
     VALUES ('acem', 'finance.fn_handle_account_emoji_cb', 'finance', FALSE, TRUE);

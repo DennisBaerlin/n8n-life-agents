@@ -23,6 +23,13 @@ BEGIN
   IF v->>'symbol' <> '🏠' OR v->>'name' <> 'Altkonto' THEN
     RAISE EXCEPTION 'FAIL [Name beginnt mit Zeichen]: %', v; END IF;
 
+  -- Name nur aus einem Listen-Zeichen: das Zeichen ist das Zeichen, der Name bleibt sichtbar
+  v := finance.fn_app_account_value(NULL, 'cash', '🏠', NULL);
+  IF v->>'symbol' <> '🏠' OR v->>'name' <> '🏠' THEN RAISE EXCEPTION 'FAIL [nur Zeichen im Namen]: %', v; END IF;
+  -- Zeichen im Namen: kein tap, denn ein gespeichertes Zeichen wuerde vom Namen ueberdeckt (Wahl ohne Wirkung)
+  IF finance.fn_app_account_value('🐷', 'cash', '🏠 Altkonto', NULL, 42) ? 'tap' THEN
+    RAISE EXCEPTION 'FAIL [kein tap bei Zeichen im Namen]'; END IF;
+
   -- Bank steht schon im Namen -> kein Kuerzel (ganzes Wort, Gross/klein egal)
   IF jsonb_typeof(finance.fn_app_account_value(NULL, 'cash', 'Girokonto Sparkasse', 'Sparkasse Musterstadt')->'badge') <> 'null' THEN
     RAISE EXCEPTION 'FAIL [Bank im Namen]'; END IF;

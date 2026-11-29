@@ -154,6 +154,8 @@ BEGIN
   IF s->'title'->'params'->'account'->>'symbol' IS DISTINCT FROM '🐷' THEN
     RAISE EXCEPTION 'FAIL [2z3] gewaehltes Zeichen, got %', s->'title'; END IF;
   -- Tipp aufs Zeichen (Mini-App-Aktion): tap + Zeichen-Liste nur fuer den Owner, nur mit app_allowed-Registry-Zeile
+  INSERT INTO core.package_registry (package, version, status) VALUES ('finance', '0.1.0', 'active')
+    ON CONFLICT (package) DO UPDATE SET status = 'active';
   DELETE FROM core.callback_handlers WHERE prefix = 'acem';
   INSERT INTO core.callback_handlers (prefix, handler_fn, package, member_permeable, app_allowed)
     VALUES ('acem', 'finance.fn_handle_account_emoji_cb', 'finance', FALSE, TRUE);
@@ -167,6 +169,13 @@ BEGIN
   UPDATE core.callback_handlers SET app_allowed = FALSE WHERE prefix = 'acem';
   IF finance.fn_app_screen_accounts(jsonb_build_object('person_id', 'fxh_jonas', 'params', '{}'::jsonb))::text LIKE '%"tap"%' THEN
     RAISE EXCEPTION 'FAIL [2z6] ohne app_allowed kein tap'; END IF;
+  -- Nennt der Name die Bank schon (kein Kuerzel), steht auch keine Zeile Bank
+  UPDATE finance.accounts SET bank = 'Sparkonto Bank' WHERE id = (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_sparkonto');
+  SELECT x INTO s FROM jsonb_array_elements(finance.fn_app_screen_accounts(jsonb_build_object('person_id', 'fxh_jonas', 'params', '{}'::jsonb))->'sections') x
+   WHERE x->'title'->'params'->'account'->>'name' = k_spar;
+  UPDATE finance.accounts SET bank = NULL WHERE id = (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_sparkonto');
+  IF jsonb_typeof(s->'title'->'params'->'account'->'badge') <> 'null' OR s::text LIKE '%finance.app.accounts.d_bank%' THEN
+    RAISE EXCEPTION 'FAIL [2z7] Bank im Namen: kein Kuerzel, keine Zeile Bank, got %', s->'title'; END IF;
   RAISE NOTICE 'PASS [2z] Konto-Wert: Zeichen, Kuerzel, Zeile Bank, tap nur Owner';
 
   -- [3] Partnerin = Owner

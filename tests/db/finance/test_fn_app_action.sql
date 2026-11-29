@@ -38,6 +38,8 @@ INSERT INTO core.config (package, category, key, value) VALUES
 ON CONFLICT (category, key) DO UPDATE SET value = excluded.value;
 
 -- Registry wie der Seeder sie aus den Manifesten schreibt; ein zweiter, nicht freigegebener Praefix als Gegenprobe
+INSERT INTO core.package_registry (package, version, status) VALUES ('finance', '0.1.0', 'active')
+  ON CONFLICT (package) DO UPDATE SET status = 'active';
 DELETE FROM core.callback_handlers WHERE prefix IN ('acem', 'zzaa');
 INSERT INTO core.callback_handlers (prefix, handler_fn, package, member_permeable, app_allowed) VALUES
   ('acem', 'finance.fn_handle_account_emoji_cb', 'finance', FALSE, TRUE),
@@ -119,6 +121,10 @@ BEGIN
      OR core.fn_app_can_act('__aa_k__', 'acem') IS NOT FALSE OR core.fn_app_can_act('__aa_o__', 'zzaa') IS NOT FALSE
      OR core.fn_app_can_act('__aa_o__', 'nope') IS NOT FALSE OR core.fn_app_can_act(NULL, 'acem') IS NOT FALSE THEN
     RAISE EXCEPTION 'FAIL [8] fn_app_can_act'; END IF;
+  -- inaktives Paket: keine Aktion (wie ein Bildschirm eines inaktiven Pakets)
+  UPDATE core.package_registry SET status = 'inactive' WHERE package = 'finance';
+  IF core.fn_app_can_act('__aa_o__', 'acem') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [8b] inaktives Paket'; END IF;
+  UPDATE core.package_registry SET status = 'active' WHERE package = 'finance';
   RAISE NOTICE 'PASS [8] fn_app_can_act';
 
   -- [9] Tipp-Feld im Konto-Wert: nur mit uebergebener Konto-ID (der Handler gibt sie nur Personen, die tippen duerfen)

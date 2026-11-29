@@ -12,7 +12,7 @@
 --   Zeilen je Konto — jede Karte gleich gebaut, immer vier (Owner-Abnahme 2026-10-31):
 --     1 Stand heute — Saldo; sub „davon x frei“, wenn Ziel-Geld darauf liegt (finance.fn_account_free_balance); liegt mehr
 --       Ziel-Geld darauf als Saldo -> warn „ueberplant“ mit Erklaerzeile. Aufklappen: Zurueckgelegt fuer Ziele (immer,
---       auch 0), Besitzer (Haushalts-Sicht), Bank (nur eingetragen, erklaert das Kuerzel), Kontoauszug (Datum; ein Geld-Konto ohne Auszug und darum ohne Vorschau:
+--       auch 0), Besitzer (Haushalts-Sicht), Bank (nur mit Kuerzel, erklaert es), Kontoauszug (Datum; ein Geld-Konto ohne Auszug und darum ohne Vorschau:
 --       „noch keiner“ — dieselbe Stelle bei jedem Konto).
 --     2 Urteil allein aus finance.fn_account_low_state (dieselbe Rechnung wie die Spiegel-Pille am Sparplan):
 --       outlook = „Tiefster Stand“ bis zum Geldeingang, Aufklappen = Erklaerzeilen (fn_app_low_state_explain) + Bruecke
@@ -160,7 +160,7 @@ BEGIN
                                                  'value', COALESCE(to_jsonb(v_acc.owner_name), core.fn_ui_tpl('finance.app.common.joint')));
         END IF;
         -- Bank ausgeschrieben: erklaert das Kuerzel an der Konto-Kachel
-        IF NULLIF(btrim(v_acc.bank), '') IS NOT NULL THEN
+        IF v_acc.acc_value->>'badge' IS NOT NULL THEN
             v_det := v_det || jsonb_build_object('label', core.fn_ui_tpl('finance.app.accounts.d_bank'), 'value', btrim(v_acc.bank));
         END IF;
         -- Kontoauszug bei jedem Konto an derselben Stelle; ein Geld-Konto, dem ohne Auszug die Vorschau fehlt (kein Urteil),

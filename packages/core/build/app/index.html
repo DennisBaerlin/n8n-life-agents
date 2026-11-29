@@ -298,6 +298,7 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
   let detSeq = 0;
   let gapText = null;
   let symChoices = null;
+  let closeSheet = null;
   const INFO = 'ⓘ';
 
   function el(tag, cls, text) {
@@ -362,7 +363,15 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
     const x = el('button', 'sheet-x', '×');
     x.type = 'button';
     if (R.has('core.app.close')) x.setAttribute('aria-label', R.t('core.app.close'));
-    const close = () => { if (back.parentNode) back.parentNode.removeChild(back); };
+    const esc = (e) => { if (e.key === 'Escape') close(); };
+    const close = () => {
+      if (back.parentNode) back.parentNode.removeChild(back);
+      document.removeEventListener('keydown', esc);
+      closeSheet = null;
+    };
+    if (closeSheet) closeSheet();
+    closeSheet = close;
+    document.addEventListener('keydown', esc);
     x.addEventListener('click', close);
     back.addEventListener('click', (e) => { if (e.target === back) close(); });
     head.appendChild(x);
@@ -382,13 +391,14 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
     x.focus();
   }
   function act(action) {
+    const my = seq;
     busy(true);
     post({ action: action }).then((resp) => {
-      busy(false);
+      if (my === seq) busy(false);
       if (typeof resp.toast === 'string') toast(resp.toast);
       else if (resp.text && resp.ui) toast(uiRender(resp.ui, {}).val(resp.text));
       if (resp.ok === true && current) load(true);
-    }).catch(() => { busy(false); toast('⚠'); });
+    }).catch(() => { if (my === seq) busy(false); toast('⚠'); });
   }
   function toast(text) {
     if (!text) return;
@@ -496,12 +506,14 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
 
   function open(target, reset) {
     if (!isTarget(target)) return;
+    if (closeSheet) closeSheet();
     if (reset) stack = [];
     else if (current) stack.push(current);
     current = { screen: target.screen, params: (target.params && typeof target.params === 'object') ? target.params : {} };
     load();
   }
   function back() {
+    if (closeSheet) { closeSheet(); return; }
     if (!stack.length) return;
     current = stack.pop();
     load();
@@ -554,6 +566,7 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
   }
 
   function renderView(v, R) {
+    if (closeSheet) closeSheet();
     clear(app);
     symChoices = Array.isArray(v.symbol_choices) ? v.symbol_choices : null;
     gapText = v.gap_note ? txt(R, v.gap_note) : null;

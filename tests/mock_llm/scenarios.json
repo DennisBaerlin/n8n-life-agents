@@ -1542,6 +1542,16 @@
     "final": "Fertig nachgedacht."
   },
   {
+    "_comment": "ZWEI WERKZEUG-RUNDEN (mock_route_test [memory-all-rounds]): der Router ruft den Finanz-Agenten zweimal nacheinander, dann das Signal. Beide Runden muessen im Router-Gedaechtnis landen, und das Speichern darf nicht an zurueckgespielten, serialisierten Runden scheitern (n8n Agent V3 saveToMemory/buildMessagesFromSteps). Der Sub-Agent hat kein eligible Tool und antwortet mit final.",
+    "match": "__mock_two_tool_rounds__",
+    "driver": "scripts/dev/mock_route_test.ps1",
+    "calls": [
+      { "tool": "Call_agent_finance_", "args": { "task": "__mock_two_tool_rounds__" } },
+      { "tool": "Call_agent_finance_", "args": { "task": "__mock_two_tool_rounds__" } }
+    ],
+    "final": "Zwei Runden ok"
+  },
+  {
     "_comment": "SCHRITTLIMIT (mock_route_test [step-limit]): der Orchestrator-Router ruft den Finanz-Agenten siebenmal nacheinander und ueberschreitet damit maxIterations 6. Erwartet: Hinweis core.orch.step_limit an den Nutzer, danach Execution-Fehler fuer den Owner-Alarm. Der Sub-Agent hat kein eligible Tool und antwortet mit final.",
     "match": "__mock_step_limit__",
     "driver": "scripts/dev/mock_route_test.ps1",

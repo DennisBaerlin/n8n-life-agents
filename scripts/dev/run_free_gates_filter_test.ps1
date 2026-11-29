@@ -34,6 +34,10 @@ Assert-That ((@($inJobs | Sort-Object) -join ',') -eq (@($all | Sort-Object) -jo
 $sel = @(ConvertFrom-JsonList (& $gates -ListJobs -Suites 'mr_estate,backup' | Out-String))
 $selSuites = @($sel | ForEach-Object { $_ -split ',' })
 Assert-That ((@($selSuites | Sort-Object) -join ',') -eq (@(@('mr_estate') + $parts | Sort-Object) -join ',')) "-ListJobs -Suites mr_estate,backup: $($sel -join ' | ')"
+$threw = $false; try { [void](& $gates -ListJobs -ChunkBudgetMin 0.1) } catch { $threw = "$_" -match 'Stueck' }
+Assert-That $threw '-ListJobs: ein Stueck ueber der Grenze (Summe Min) wirft'
+$threw = $false; try { [void](& $gates -ListJobs -ChunkBudgetMin 5.5) } catch { $threw = $true }
+Assert-That (-not $threw) '-ListJobs: jedes Stueck unter 5,5 Min Richtwert'
 $threw = $false; try { [void](& $gates -ListJobs -Suites nope) } catch { $threw = $true }
 Assert-That $threw '-ListJobs mit unbekannter Suite wirft'
 $threw = $false; try { [void](& $gates -ListPlan -Suites nope) } catch { $threw = $true }
@@ -94,4 +98,17 @@ try {
     $log = Join-Path $tmp 'free_gate_rfg-filter-test_boom.log'
     Assert-That ([bool](Select-String -Path $log -Pattern 'Substrat nicht erreichbar' -ErrorAction SilentlyContinue)) 'Suite mit throw: Grund steht lesbar im Log'
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
+
+# Fall-Teile (Select-TestShard, scripts/lib/test_common.ps1): die Teile <suite>_<k> zusammen = alle Faelle in Reihenfolge, je etwa gleich viele.
+. (Join-Path $repo 'scripts\lib\test_common.ps1')
+$items = @(1..10 | ForEach-Object { [pscustomobject]@{ id = "c$_"; stick = ($_ -eq 4) } })
+$parts = @(1..3 | ForEach-Object { , @(Select-TestShard -Items $items -Shard "$_/3" | ForEach-Object { $_.id }) })
+Assert-That ((($parts | ForEach-Object { $_ }) -join ',') -eq (($items | ForEach-Object { $_.id }) -join ',')) "Teile 1..3 zusammen = alle Faelle in Reihenfolge ($(($parts | ForEach-Object { $_ -join ' ' }) -join ' | '))"
+Assert-That (-not @($parts | Where-Object { $_.Count -lt 2 -or $_.Count -gt 5 }).Count) 'Teile etwa gleich gross'
+$sticky = @(1..3 | ForEach-Object { , @(Select-TestShard -Items $items -Shard "$_/3" -StickToPrevious { param($c) $c.stick } | ForEach-Object { $_.id }) })
+Assert-That (@($sticky | Where-Object { ($_ -contains 'c3') -and ($_ -contains 'c4') }).Count -eq 1) "Klebe-Fall c4 bleibt beim Vorgaenger c3 ($(($sticky | ForEach-Object { $_ -join ' ' }) -join ' | '))"
+Assert-That ((($sticky | ForEach-Object { $_ }) -join ',') -eq (($items | ForEach-Object { $_.id }) -join ',')) 'mit Klebe-Regel: zusammen alle Faelle'
+Assert-That (@(Select-TestShard -Items $items -Shard '').Count -eq 10) 'ohne Shard: alle Faelle'
+Assert-That (@(Select-TestShard -Items $items -Shard '2/2').Count -gt 0 -and @(Select-TestShard -Items @($items[0]) -Shard '2/2').Count -eq 0) 'mehr Teile als Faelle: hintere Teile leer'
+foreach ($bad in '0/2', '3/2', 'x', '1/0') { $threw = $false; try { [void](Select-TestShard -Items $items -Shard $bad) } catch { $threw = $true }; Assert-That $threw "Shard '$bad' wirft" }
 exit $failed

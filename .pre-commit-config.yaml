@@ -1105,6 +1105,14 @@ repos:
         pass_filenames: false
         files: ^scripts/(check_ci_status|lib/ci_wait|lib/github_runs|dev/ci_wait_test)\.ps1$
 
+      - id: ci-prek-shard-test
+        priority: 10
+        name: ci_prek_shard_test (the ci prek parts together hold every commit-stage hook exactly once; no hook runs)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_prek_shard_test.ps1
+        pass_filenames: false
+        files: ^(scripts/(ci_prek_shard|dev/ci_prek_shard_test)\.ps1|\.pre-commit-config\.yaml)$
+
       - id: gate-timing-test
         priority: 10
         name: gate_timing_test (gate duration watcher and job budget - wall clock, longest job, queue, job over the limit or over 1.5x its median, job-budget waits for every job; no network)

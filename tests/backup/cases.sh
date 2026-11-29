@@ -175,17 +175,18 @@ typo_token "$(printf '%s' "$KA" | backup_key_token)" > "$W/tok_typo"
 paper "$KA" > "$W/ka"
 token "$KA" > "$W/kaT"
 
-# Teile (je ein eigenes Substrat in der CI, free-gates.yml): 1 = E R, 2 = P V, 3 = S B N, 4 = K U F; L laeuft in jedem Teil ueber
-# dessen Ausgaben (L.blatt-ohne-rohschluessel nur in Teil 4, das Blatt entsteht in K), ohne Teil laeuft alles in dieser
-# Reihenfolge. Die Grenzen folgen den Abhaengigkeiten: P und K brauchen die Sicherungen A/B aus E (Teile 2 und 4 erzeugen sie vorab mit prep_ab, ohne Faelle); V/S/B/N bauen eigene Sicherungen (vexp);
-# N erwartet die Release v0.2.0, die V hinterlaesst (Teil 3 setzt sie selbst); P, U und F setzen ihren Schluessel-Stand selbst.
+# Teile (je ein eigenes Substrat in der CI, free-gates.yml): 1 = E, 2 = R, 3 = P, 4 = V, 5 = S B, 6 = N, 7 = K U, 8 = F; L laeuft in
+# jedem Teil ueber dessen Ausgaben (L.blatt-ohne-rohschluessel nur in Teil 7, das Blatt entsteht in K), ohne Teil laeuft alles in
+# dieser Reihenfolge. Die Grenzen folgen den Abhaengigkeiten: R, P und K brauchen die Sicherungen A/B aus E und KB aktiv (die Teile
+# 2, 3 und 7 erzeugen sie vorab mit prep_ab, ohne Faelle); V/S/B/N bauen eigene Sicherungen (vexp); S und N erwarten die Release
+# v0.2.0, die V hinterlaesst (Teile 5 und 6 setzen sie selbst); P, U und F setzen ihren Schluessel-Stand selbst.
 PART="${2:-}"
-case "$PART" in ''|1|2|3|4) ;; *) fail setup "unbekannter Teil '$PART' (1 bis 4 oder leer = alle)"; exit "$fails" ;; esac
+case "$PART" in ''|1|2|3|4|5|6|7|8) ;; *) fail setup "unbekannter Teil '$PART' (1 bis 8 oder leer = alle)"; exit "$fails" ;; esac
 in_part() { [ -z "$PART" ] || [ "$PART" = "$1" ]; }
 # prep_ab <fall>: Sicherung A (aktiver Schluessel KA, Standard-Name) und B (KB) wie in E; danach ist KB aktiv wie nach E.
 prep_ab() {
   set_active "$KA"; mkdir -p "$W/a"; exp_to "$W/a" "$W/out.pa"
-  A="$(ls -1 "$W"/a/lifeagents-backup-*.nla.enc 2>/dev/null | head -n1)"
+  A="$(ls -1 "$W"/a/lifeagents-backup-*.nla.enc 2>/dev/null | head -n1)"; fa="${A##*/}"   # Standard-Name wie fa aus E (R.beschaedigt)
   set_active "$KB"; mkdir -p "$W/b"; exp_to "$W/b" "$W/out.pb"
   B="$(ls -1 "$W"/b/lifeagents-backup-*.nla.enc 2>/dev/null | head -n1)"
   [ -s "$A" ] && [ -s "$B" ] || { fail "$1" "Sicherungen A/B nicht erzeugt: $(tail -n2 "$W/out.pa" "$W/out.pb" | tr '\n' ' ')"; exit "$fails"; }
@@ -269,7 +270,10 @@ set_active "$KB"
 mkdir -p "$W/b"; exp_to "$W/b" "$W/out.eb"
 B="$(ls -1 "$W"/b/lifeagents-backup-*.nla.enc 2>/dev/null | head -n1)"
 ok_if E.export-mit-zweitem-schluessel '[ -s "$B" ]'
+fi
 
+if in_part 2; then
+[ "$PART" != 2 ] || prep_ab R.vorbereitet
 # ---------------------------------------------------------------------------- R: Restore auf "neuem Rechner"
 cli backup restore "$A" --yes; rc=$?
 ok_if R.ohne-eingabe-abbruch '[ "$rc" -ne 0 ] && said -- "--key-stdin" && active_is "$KB" && [ "$(prev_n)" = 0 ]' "rc=$rc"
@@ -332,8 +336,8 @@ ok_if R.rs-apply-ohne-option-laut '! ( set -u; for f in release_inputs.sh apply_
 
 fi
 
-if in_part 2; then
-[ "$PART" != 2 ] || prep_ab P.vorbereitet
+if in_part 3; then
+[ "$PART" != 3 ] || prep_ab P.vorbereitet
 # ---------------------------------------------------------------------------- P: Start-App (Probelauf, stdin, Hintergrund)
 set_active "$KB"
 F0="$(fp)"
@@ -396,7 +400,9 @@ hd() { ( for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credenti
          _bkp_has_data "$1" && echo ja || echo nein ) 2>/dev/null; }
 ok_if P.eigene-daten '[ "$(hd public.bk_leer)" = nein ] && [ "$(hd public.bk_voll)" = ja ] && [ "$(hd public.bk_voll public.bk_voll)" = nein ]' "$(hd public.bk_leer)/$(hd public.bk_voll)/$(hd public.bk_voll public.bk_voll)"
 pg_su_psql -X -q -d "$N8N_DB_NAME" -c "DROP TABLE IF EXISTS public.bk_leer, public.bk_voll" >/dev/null 2>&1
+fi
 
+if in_part 4; then
 # ---------------------------------------------------------------------------- V: Aufbau der Sicherung gegen diese Version
 # Die Sperre vergleicht Tabellen und Spalten der Sicherung (COPY-Kopf des Abzugs, shared.json, verify_counts) mit dem Aufbau
 # hier, nicht Paket-Nummern. Den Unterschied erzeugt echtes DDL im Substrat vor bzw. nach einem echten Export; jede Ablehnung
@@ -539,9 +545,9 @@ cli package activate estate
 
 fi
 
-if in_part 3; then
+if in_part 5; then
 # Ohne V davor: die Release, die V hinterlaesst (V.status-release im N-Abschnitt erwartet sie).
-[ "$PART" != 3 ] || setver v0.2.0
+[ "$PART" != 5 ] || setver v0.2.0
 # ---------------------------------------------------------------------------- S: Abgleich mit dieser Version nach dem Einspielen
 # Eingespielte Tabellen tragen auch Code-Fakten (Rollen eines Onboarding-Abschnitts aus sections.json, Katalog-Zeilen einer
 # *_init.sql); eine Sicherung aus einem aelteren Stand bringt dort ihren alten Wert mit. Nach dem Einspielen muessen sie dem
@@ -617,7 +623,10 @@ vyes "$B0"; rc=$?
 ok_if B.alte-sicherung-laesst-neue-teile '[ "$rc" -eq 0 ] && [ -n "$B_VOR" ] && [ "$(bsum)" = "$B_VOR" ]' "rc=$rc $(js .code) / vorher $B_VOR nachher $(bsum)"
 q "DELETE FROM core.llm_usage WHERE id IN ('$LU_A','$LU_B'); DELETE FROM core.notification_state WHERE key IN ('bk_alt','bk_spaeter');
    DELETE FROM agent.access_blocks WHERE telegram_user_id IN (90001, 90002)"
+fi
 
+if in_part 6; then
+[ "$PART" != 6 ] || setver v0.2.0
 # ---------------------------------------------------------------------------- N: fehlende Pakete, Start-App (ohne Terminal)
 # Neuer Rechner ohne Karriere und Paperless. Beide werden eingerichtet (Paperless hat keine Daten, sein backup-Block macht es
 # einspielbar). Zugaenge kommen aus der Sicherung (access.json): Karriere traegt nur den JSearch-Schluessel, Adzuna fehlt -> der
@@ -669,8 +678,8 @@ setver "$VER0"
 set_active "$KB"
 fi
 
-if in_part 4; then
-[ "$PART" != 4 ] || prep_ab K.vorbereitet
+if in_part 7; then
+[ "$PART" != 7 ] || prep_ab K.vorbereitet
 # ---------------------------------------------------------------------------- K: backup key
 # Stand fuer K wie nach R: Blatt-Schluessel KA aktiv, KB als prev.
 set_active "$KB"; cli_in "$W/ka" backup restore "$A" --key-stdin --yes
@@ -718,7 +727,9 @@ set_active "$KB"
 # shellcheck source=/dev/null
 ( . "$ROOT/provisioning/lib/upgrade_guard.sh"; _upg_carry_backup_keys bk_carry ) > "$W/out.u1" 2>&1; rc=$?
 ok_if U.rueckweg-behaelt-blatt '[ "$rc" -eq 0 ] && active_is "$KA" && prev_has "$KB"' "rc=$rc"
+fi
 
+if in_part 8; then
 # ---------------------------------------------------------------------------- F: automatische Sicherung
 # `backup auto`: Ziel ist im LXC BACKUP_LOCAL_DIR (hier ein Wegwerf-Ordner), im Verbund der gemerkte Rechner-Ordner (hier ein
 # Wegwerf-Unterordner darin); die letzten 14, Vorab-Sicherungen und fremde Schluessel bleiben, --scheduled nur wenn heute noch nichts gelang. curl ist eine Attrappe (die Off-Site-Kopie ginge sonst ans Netz).
@@ -818,7 +829,7 @@ for f in "$W"/out.* ; do
   grep -qiFf "$W/needles" "$f" && { leak=1; printf 'LEAK in %s\n' "${f##*/}" >&2; }
 done
 ok_if L.kein-schluessel-in-ausgaben '[ "$leak" = 0 ]' "Schluessel in einer CLI-Ausgabe"
-if in_part 4; then
+if in_part 7; then
   printf '%s\n' "$KA" > "$W/needle_a"
   ok_if L.blatt-ohne-rohschluessel '! grep -qFf "$W/needle_a" "$W/blatt.txt"' "Rohform statt Token"
 fi

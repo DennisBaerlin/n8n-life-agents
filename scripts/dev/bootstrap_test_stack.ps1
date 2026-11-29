@@ -154,7 +154,11 @@ if ($mode -eq 'reset') {
     $stored = Get-TestStackSnapshotKeyStored $Names $StateVolumes
     # Der Schluessel sagt nur, dass der Schnappschuss zum gebauten Abbild passt; laeuft der master (nach einem Lauf ohne
     # Schalter auf einem anderen Arbeitsstand) aus einem anderen Abbild, stammen er und die abgeleiteten Volumes nicht dazu.
-    $running = ((Invoke-Native docker @('inspect', '-f', '{{.Image}}', $Names.Master)).Output -join '').Trim()
+    # Ohne master-Container gibt es nur mit der Liste von test_stack_seed.ps1 -Import (frischer Rechner) keinen fremden Lauf; ohne
+    # Liste (Container von Hand entfernt) kalt neu wie zuvor.
+    $mi = Invoke-Native docker @('inspect', '-f', '{{.Image}}', $Names.Master)
+    $seedList = Join-Path $LogDir 'seed-services.txt'
+    $running = if ($mi.Code -eq 0) { ($mi.Output -join '').Trim() } elseif (Test-Path $seedList) { $img.ImageId } else { '' }
     if ($stored -eq $key -and $running -ne $img.ImageId) { $stored = 'master-image' }
     if ($stored -ne $key) {
         $why = if (-not $stored) { 'fehlt' } elseif ($stored -eq 'master-image') { 'passt, aber der master laeuft aus einem anderen Abbild' } else { 'veraltet (Abbild, Antworten oder compose.yml geaendert)' }
@@ -183,7 +187,28 @@ if ($mode -eq 'cold') {
     Remove-TestStackSideContainers $Names
     Stop-TestStackContainers $Names
     Restore-TestStackSnapshot $Names $StateVolumes $RepoRoot
-    Resume-Stack
+    New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
+    # Frischer Rechner (Daten per test_stack_seed.ps1 -Import, noch kein Container): `stack up` legt sie an wie nach einem
+    # Neustart des Rechners; sonst `stack start` der vorhandenen.
+    $any = @((Invoke-Native docker @('ps', '-aq', '--filter', "label=io.lifeagents.install=$($Names.Project)")).Output | Where-Object { $_ })
+    if ($any.Count) { Resume-Stack } else {
+        Start-Stack
+        # `stack up` legt nur die Grund-Dienste an; n8n, Gateway, Tunnel legt sonst die Installation an. Die Liste schrieb
+        # test_stack_seed.ps1 -Import; angelegt wird nur, was nach `stack up` fehlt (nie anchor/master: ihre Neuanlage risse den Pod
+        # bzw. diesen docker exec ab), im master mit demselben Compose-Aufruf wie dort (lib/runtime.sh _rt_compose).
+        $have = @((Invoke-Native docker @('ps', '-a', '--filter', "label=com.docker.compose.project=$($Names.Project)", '--format', '{{.Label "com.docker.compose.service"}}')).Output | Where-Object { $_ })
+        $svcs = @([System.IO.File]::ReadAllLines($seedList) | Where-Object { $_ -match '^[a-z0-9_-]+$' -and $_ -notin $have })
+        $sh = 'set -e; . /opt/lifeagents/provisioning/lib/common.sh; . /opt/lifeagents/provisioning/lib/runtime.sh; COMPOSE_PROFILES="$(_rt_all_profiles)" _rt_compose up -d --no-deps ' + ($svcs -join ' ')
+        if ($svcs.Count) {
+            $r = Invoke-Native docker @('exec', $Names.Master, 'bash', '-c', $sh)
+            if ($r.Code -ne 0) { throw "Dienste des Pakets liessen sich nicht anlegen: $($r.Output -join "`n")" }
+            Write-Step "Dienste des Pakets angelegt: $($svcs -join ', ')"
+        }
+    }
+    # Den Sicherungs-Ordner auf dem Rechner (BACKUP_HOST_DIR, ein Unterordner von $BackupDir) legt die Installation an; nach -Down
+    # oder auf einem frischen Rechner fehlt er, und backup_test bricht im Vorlauf ab.
+    $hd = ((Invoke-Native docker @('exec', $Names.Master, 'sh', '-c', "sed -n 's/^BACKUP_HOST_DIR=//p' /etc/lifeagents/core.env")).Output -join '').Trim()
+    if ($hd -and $hd.StartsWith($BackupDir, [StringComparison]::OrdinalIgnoreCase)) { New-Item -ItemType Directory -Force -Path $hd | Out-Null }
 } else {
     Write-Step 'stack up + Installation ueber die vorhandenen Daten ...'
     Start-Stack

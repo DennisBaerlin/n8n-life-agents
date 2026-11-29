@@ -170,7 +170,7 @@ Assert-That ($winExe.Count -eq 0) "Linux-Skripte rufen kein powershell.exe/cmd.e
 $savedRt = $env:N8NTEST_RUNTIME; $savedCt = $env:N8NTEST_CONTAINER
 try {
     $env:N8NTEST_RUNTIME = $null
-    Assert-That ((Get-TestSuiteRuntime) -eq 'classic') 'Suiten-Weg: ohne N8NTEST_RUNTIME classic (Standard bis zur Umschaltung)'
+    Assert-That ((Get-TestSuiteRuntime) -eq 'classic') 'Suiten-Weg: ohne N8NTEST_RUNTIME classic (lokaler Standard)'
     $env:N8NTEST_RUNTIME = 'compose'
     Assert-That ((Get-TestSuiteRuntime) -eq 'compose') 'Suiten-Weg: compose'
     $env:N8NTEST_RUNTIME = 'classic'

@@ -20,6 +20,29 @@ function Invoke-Native {
     return [pscustomobject]@{ Code = $code; Output = @($out | ForEach-Object { "$_" }) }
 }
 
+# Select-TestShard -Items <faelle> -Shard 'k/n' [-StickToPrevious { param($c) ... }] -> die Faelle des Teils k von n: zusammenhaengende
+# Bloecke gleicher Anzahl in der Reihenfolge der Liste (eine Suite laeuft je Teil auf einem eigenen frischen Substrat, run_free_gates.ps1
+# <suite>_<k>). Bloecke statt jedem n-ten Fall: ein Fall sieht dann denselben Vorgaenger wie im vollen Lauf, bis auf den ersten des
+# Blocks. -StickToPrevious markiert Faelle, die den Zustand ihres Vorgaengers brauchen: vor ihnen wird nie geschnitten. Leer = alle.
+function Select-TestShard {
+    param([object[]]$Items, [string]$Shard, [scriptblock]$StickToPrevious)
+    if (-not $Shard) { return $Items }
+    if ($Shard -notmatch '^([1-9][0-9]*)/([1-9][0-9]*)$' -or [int]$Matches[1] -gt [int]$Matches[2]) { throw "Shard '$Shard' ungueltig (k/n mit 1 <= k <= n)." }
+    $k = [int]$Matches[1]; $n = [int]$Matches[2]
+    $groups = New-Object System.Collections.Generic.List[object]
+    foreach ($it in @($Items)) {
+        if ($groups.Count -and $StickToPrevious -and (& $StickToPrevious $it)) { $groups[$groups.Count - 1] += , $it } else { $groups.Add(@(, $it)) }
+    }
+    $total = @($Items).Count; $seen = 0; $out = @()
+    foreach ($g in $groups) {
+        # Teil eines Blocks = Lage seines Anfangs: jeder Teil bekommt etwa total/n Faelle, vordere zuerst; ein Klebe-Paar bleibt ganz.
+        $part = [math]::Min($n, [math]::Floor($seen * $n / [math]::Max(1, $total)) + 1)
+        if ($part -eq $k) { $out += $g }
+        $seen += $g.Count
+    }
+    return $out
+}
+
 # Invoke-SqlViaTempFile -Container <c> -Sql <text> [-AsLines] -> Ausgabe von psql -q -tA gegen die Container-DB. SQL geht ueber eine
 # Datei, nicht per -c: PS 5.1 verstuemmelt eingebettete Anfuehrungszeichen (JSON-Literale) beim Uebergeben an docker.
 # Ohne -AsLines ein zusammengefuegter, getrimmter String; mit -AsLines die Zeilen (leeres SQL = leeres Array, kein Aufruf).

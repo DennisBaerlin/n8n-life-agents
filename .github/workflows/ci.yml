@@ -20,8 +20,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  prek:
+  # Die Commit-Haken in vier Teilen auf vier Windows-Runnern (scripts/ci_prek_shard.ps1: jeder Haken in genau einem Teil); der
+  # Sammel-Job prek traegt den Namen des Pflicht-Checks im Ruleset und ist nur gruen, wenn jeder Teil gruen ist.
+  prek-part:
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/4', '2/4', '3/4', '4/4']
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,7 +60,7 @@ jobs:
         run: |
           "OWNER_CHAT_ID=0`nTEST_HARNESS_CRED_ID=ci-stub`n" | Out-File -FilePath .env -Encoding utf8 -NoNewline
 
-      - name: prek run (commit-stage hooks)
+      - name: prek run (commit-stage hooks, one part)
         shell: pwsh
         env:
           # Two hooks are skipped here, each with a dedicated alternative:
@@ -64,7 +70,19 @@ jobs:
           #  - gitleaks: the prek hook scans the staged diff (`--staged`), which is empty on a fresh
           #    CI checkout. The dedicated `gitleaks` job below scans the full history + tree instead.
           SKIP: dotenv-linter,gitleaks
-        run: prek run --all-files --hook-stage pre-commit --show-diff-on-failure
+          SHARD: ${{ matrix.shard }}
+        run: ./scripts/ci_prek_shard.ps1 -Shard $env:SHARD
+
+  prek:
+    needs: prek-part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All prek parts green
+        env:
+          RESULT: ${{ needs.prek-part.result }}
+        run: test "$RESULT" = success
 
   # Secret scan — the unavoidable CI net beside the local prek hook. Runs over the full git history
   # (fetch-depth: 0), not just the tree, so a secret added-then-removed within a PR is still caught.
@@ -133,9 +151,9 @@ jobs:
           if ($env:BASE_SHA -and $env:BASE_SHA -notmatch '^0+$') { .\scripts\comment_lint.ps1 -Base $env:BASE_SHA } else { .\scripts\comment_lint.ps1 }
           exit $LASTEXITCODE
 
-  # Waechter "Jobs bleiben klein" (scripts/ci_job_budget.ps1): Warnung je Job ueber 5 Min, rot ueber 15 Min.
+  # Waechter "Jobs bleiben klein": Grenzen im Kopf von scripts/ci_job_budget.ps1.
   job-budget:
-    needs: [prek, gitleaks, wizard, card-render, comment-lint]
+    needs: [prek-part, prek, gitleaks, wizard, card-render, comment-lint]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

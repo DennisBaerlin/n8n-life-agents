@@ -3,15 +3,15 @@
 # Dauer jedes abgeschlossenen Jobs des eigenen Laufs und meldet Jobs ueber -WarnMin als Warnung (Annotation + Zusammenfassung),
 # ueber -FailMin rot. Ein Job, der allein lange laeuft, bestimmt die Wanduhr des ganzen Laufs: dann teilen (Matrix-Stuecke,
 # Fall-Shards) statt warten. Trend gegen den Median der Vorlaeufe: scripts/dev/gate_timing_report.ps1 (braucht die Vorgeschichte).
-# Grenzen: Ziel 5 Min je Job. Rot erst ab 15 Min, weil Runner um ~20 % schwanken und heute noch Stuecke ueber 10 Min laufen
-# (Ruestzeit des Verbunds ~4,5 Min); nach dem Teilen der langen Stuecke auf 10 senken.
+# Grenzen (Owner-Entscheid): Warnung ab 5 Min je Job (Ziel), rot ab 10 Min (doppeltes Ziel: Runner schwanken um ~20 %, eine harte
+# 5-Min-Grenze wackelte). Die Stuecke von free-gates haelt run_free_gates.ps1 statisch klein (Summe der Richtwerte Min).
 # Usage (CI):  pwsh -File scripts/ci_job_budget.ps1 -Self job-budget       # GITHUB_RUN_ID, GITHUB_REPOSITORY, GITHUB_TOKEN
 #        lokal: .\scripts\ci_job_budget.ps1 -RunId 46289781028             # Token aus dem Git-Credential-Store
 # Exit-Code: 0 = kein Job ueber -FailMin, 1 = mindestens einer (oder Abruf gescheitert).
 param(
     [long]$RunId,
     [double]$WarnMin = 5,
-    [double]$FailMin = 15,
+    [double]$FailMin = 10,
     [string[]]$Self = @()
 )
 

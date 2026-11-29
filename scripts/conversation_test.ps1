@@ -45,9 +45,11 @@
 # Voraussetzung: Substrat (bootstrap_test_n8n.ps1) + enable_mock_telegram.ps1; ohne -Real zusaetzlich enable_mock_llm.ps1,
 # mit -Real das Gegenteil (Assert-LlmGatewayUpstream prueft den tatsaechlichen Upstream); -Real sperrt der Owner-Fenster-Hook.
 # Ausgabe: .local/conversation_runs/<Zeit>-<mock|real>.md (lesbar) + .json (maschinenlesbar), Pfad am Ende.
+# -Shard k/n: nur Block k von n der Faelle (Select-TestShard, scripts/lib/test_common.ps1; je Block ein frisches Substrat in der CI).
 # Exit-Code = Anzahl Fehler (Execution nicht success/Timeout, Setup-Fehler, verletzte expect_*/forbid_*, Laien-Regel).
 param(
     [string[]]$Id,
+    [string]$Shard,
     [switch]$Real,
     [int]$Timeout = 120,
     [double]$MaxCostUsd = 2.0,
@@ -91,6 +93,7 @@ $rawCases = [System.IO.File]::ReadAllText($CasesFile, $Utf8NoBom) | ConvertFrom-
 # Erst in die Variable, dann filtern: ConvertFrom-Json liefert das Array in PS 5.1 als EIN Pipeline-Objekt.
 $allCases = @($rawCases | Where-Object { $_.PSObject.Properties.Name -contains 'id' })
 $cases    = @(if ($Id) { $allCases | Where-Object { $_.id -in $Id } } else { $allCases })
+$cases    = @(Select-TestShard -Items $cases -Shard $Shard)
 $missing  = @(foreach ($one in @($Id)) { if ($one -and $one -notin @($allCases.id)) { $one } })
 if ($missing.Count) { throw "Fall nicht gefunden: $($missing -join ', ')." }
 if (-not $cases) { throw "Keine Faelle in $CasesFile." }

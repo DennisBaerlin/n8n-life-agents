@@ -1,0 +1,19 @@
+{
+ "template": "progress",
+ "lang": "de",
+ "data": {
+  "symbol": "🚗",
+  "title": "Autokredit",
+  "detail": "Beispielbank",
+  "cells": 5,
+  "filled": 2,
+  "bar_note": "Noch 3 Raten",
+  "result": {
+   "label": "Ab April frei",
+   "value": "210,00 €",
+   "note": "im Monat"
+  },
+  "stamp": "Stand 28.11.2026"
+ },
+ "theme": "light"
+}

@@ -1,0 +1,73 @@
+{
+ "template": "list",
+ "lang": "de",
+ "data": {
+  "title": "6 Sparziele",
+  "headline": "21.250,00 €",
+  "headline_note": "zusammen gespart",
+  "groups": [
+   {
+    "rows": [
+     {
+      "symbol": "🛟",
+      "name": "Notreserve",
+      "detail": "Tagesgeld",
+      "value": "9.000,00 €",
+      "note": "von 12.000,00 €",
+      "progress": {
+       "pct": 75
+      }
+     },
+     {
+      "symbol": "🔧",
+      "name": "Instandhaltung Wohnung",
+      "detail": "120,00 € im Monat",
+      "value": "1.950,00 €"
+     },
+     {
+      "symbol": "🎯",
+      "name": "Neues Auto",
+      "detail": "Ziel 09.2027",
+      "value": "6.000,00 €",
+      "note": "von 18.000,00 €",
+      "progress": {
+       "pct": 33.3
+      }
+     },
+     {
+      "symbol": "🎯",
+      "name": "Urlaub",
+      "detail": "Ziel 06.2027",
+      "value": "1.800,00 €",
+      "note": "von 3.000,00 €",
+      "progress": {
+       "pct": 60
+      }
+     },
+     {
+      "symbol": "🎯",
+      "name": "Fahrrad",
+      "detail": "Ziel 03.2027",
+      "value": "2.500,00 €",
+      "note": "von 2.500,00 €",
+      "progress": {
+       "pct": 100
+      }
+     },
+     {
+      "symbol": "🎯",
+      "name": "Umzug",
+      "detail": "Ziel 12.2027",
+      "value": "0,00 €",
+      "note": "von 4.000,00 €",
+      "progress": {
+       "pct": 0
+      }
+     }
+    ]
+   }
+  ],
+  "stamp": "Stand 28.11.2026"
+ },
+ "theme": "light"
+}

@@ -10,6 +10,7 @@ provisioning/** text eol=lf
 *.psd1 text eol=lf
 # tests/mock_telegram/server.js runs under Node IN the Debian test container — keep LF like the rest.
 *.js   text eol=lf
+*.mjs  text eol=lf
 *.json text eol=lf
 *.jsonc text eol=lf
 *.sql  text eol=lf
@@ -48,3 +49,8 @@ provisioning/desktop/** export-ignore
 *.ico binary
 # Pruefwert des Bot-Profilbilds (scripts/dev/render_bot_profile.ps1) -- LF wie der Rest des Baums.
 packages/core/build/bot_profile/source.sha256 text eol=lf
+# Bild-Maler: mitgelieferte Fremd-Dateien (WASM, Schriften, Emoji, Buendel) unveraendert lassen; ihre sha256 stehen in
+# vendor/vendor.lock.json (scripts/dev/build_card_renderer.ps1 -Verify). provisioning/** oben wuerde sie als Text normalisieren.
+provisioning/card_renderer/vendor/** -text
+# Emoji-Liste des Bild-Malers (Eingabe von build_card_renderer.ps1) -- LF wie der Rest des Baums.
+packages/core/build/cards/emoji.txt text eol=lf

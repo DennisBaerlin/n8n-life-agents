@@ -1,0 +1,29 @@
+{
+ "template": "progress",
+ "lang": "de",
+ "data": {
+  "symbol": "🚗",
+  "title": "Autokredit",
+  "detail": "Beispielbank · letzte Rate am 15.01.2027",
+  "cells": 8,
+  "filled": 6,
+  "cell_labels": [
+   "Jun",
+   "Jul",
+   "Aug",
+   "Sep",
+   "Okt",
+   "Nov",
+   "Dez",
+   "Jan"
+  ],
+  "bar_note": "Noch 2 Raten",
+  "result": {
+   "label": "Ab Februar frei",
+   "value": "348,27 €",
+   "note": "im Monat"
+  },
+  "stamp": "Stand 28.11.2026"
+ },
+ "theme": "light"
+}

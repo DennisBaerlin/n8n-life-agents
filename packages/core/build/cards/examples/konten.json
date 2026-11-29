@@ -1,0 +1,65 @@
+{
+ "template": "list",
+ "lang": "de",
+ "data": {
+  "title": "6 Konten",
+  "headline": "26.544,13 €",
+  "headline_note": "zusammen (ohne Kinder)",
+  "groups": [
+   {
+    "rows": [
+     {
+      "symbol": "🏦",
+      "name": "Girokonto",
+      "detail": "gemeinsam · Beispielbank",
+      "value": "3.412,55 €",
+      "flag": {
+       "text": "unter Puffer",
+       "tone": "warn"
+      }
+     },
+     {
+      "symbol": "💶",
+      "name": "Tagesgeld",
+      "detail": "gemeinsam · Lindenbank",
+      "value": "12.000,00 €"
+     },
+     {
+      "symbol": "📈",
+      "name": "Depot Mira",
+      "detail": "Testbroker",
+      "value": "9.870,40 €",
+      "note": "Kurse vom 27.11."
+     },
+     {
+      "symbol": "🔒",
+      "name": "Festgeld",
+      "detail": "Musterbank · bis 06.2027",
+      "value": "1.000,00 €"
+     },
+     {
+      "symbol": "👛",
+      "name": "Bargeld",
+      "detail": "gemeinsam",
+      "value": "261,18 €"
+     }
+    ]
+   },
+   {
+    "label": "KINDER",
+    "sum": "zählt nicht zur Summe",
+    "rows": [
+     {
+      "symbol": "🐷",
+      "name": "Sparbuch Lea",
+      "detail": "Eichenbank",
+      "value": "840,00 €",
+      "kid": true
+     }
+    ]
+   }
+  ],
+  "stamp": "Stand 28.11.2026"
+ },
+ "theme": "light"
+}

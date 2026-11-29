@@ -124,13 +124,15 @@ function Test-PcreCoversTerms([string[]]$Terms, [string]$PatternFile) {
         Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+# Ein Treffer von $ipRegex ist nur dann eine Adresse, wenn jeder Teil <= 255 ist (SVG-Koordinaten wie 10.8.278.471 sind keine).
+function Test-IpOctets([string]$Ip) { -not @($Ip.Split('.') | Where-Object { [int]$_ -gt 255 }) }
 # Prueft einen Text zeilenweise gegen (A) + (B); $Label = Quelle in der Meldung (nie der Wert selbst).
 function Test-PrivacyText([string]$Text, [string]$Label, $DenyRx) {
     $n = 0
     foreach ($line in ($Text -split "`r?`n")) {
         $n++
         foreach ($m in [regex]::Matches($line, $ipRegex)) {
-            if ($ipAllow -notcontains $m.Value) { Fail "private IP (keine Beispiel-Adresse) in ${Label}:$n" }
+            if ($ipAllow -notcontains $m.Value -and (Test-IpOctets $m.Value)) { Fail "private IP (keine Beispiel-Adresse) in ${Label}:$n" }
         }
         foreach ($m in [regex]::Matches($line, $hostRegex, 'IgnoreCase')) {
             if ($hostAllow -notcontains $m.Value.ToLowerInvariant()) { Fail "Heimnetz-Hostname in ${Label}:$n" }
@@ -147,6 +149,7 @@ $probeHost = 'nas.' + 'fritz.box'
 $probePath = 'C:' + '\Users\' + 'probe'
 if ("reverse_proxy ${probeIp}:5678" -notmatch $ipRegex -or $ipAllow -contains $Matches[0]) { Fail 'Selbst-Assert: IP-Erkennung defekt' }
 if (('10.' + '0.0.12') -notmatch $ipRegex) { Fail 'Selbst-Assert: IP-Erkennung 10/8 defekt' }
+if (-not (Test-IpOctets ('10.' + '8.27.47')) -or (Test-IpOctets ('10.' + '8.278.471'))) { Fail 'Selbst-Assert: Teil-Pruefung (<= 255) der IP-Erkennung defekt' }
 if ("ssh root@$probeHost" -notmatch $hostRegex) { Fail 'Selbst-Assert: Host-Erkennung defekt' }
 if ($probePath -notmatch $pathRegex) { Fail 'Selbst-Assert: Pfad-Erkennung defekt' }
 $probeRx = New-DenyRegex @(('Pro' + 'bewort'), ('x@' + 'probe.test'))
@@ -247,7 +250,7 @@ try {
         # --- (A1) private IPs ausserhalb der Allowlist --------------------------------------------------------------
         foreach ($h in (Invoke-GitGrep (@('-n', '-I', '-o', '-E', $ipRegex, '--') + $pathspec))) {
             $ip = ($h -split ':')[-1]
-            if ($ipAllow -notcontains $ip) { Fail "private IP $ip ist keine Beispiel-Adresse (Allowlist in privacy_lint.ps1): $h" }
+            if ($ipAllow -notcontains $ip -and (Test-IpOctets $ip)) { Fail "private IP $ip ist keine Beispiel-Adresse (Allowlist in privacy_lint.ps1): $h" }
         }
         # --- (A2) Heimnetz-Hostnamen --------------------------------------------------------------------------------
         foreach ($h in (Invoke-GitGrep (@('-n', '-I', '-o', '-i', '-E', $hostRegex, '--') + $pathspec))) {

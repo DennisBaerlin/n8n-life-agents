@@ -5,6 +5,7 @@
 --   2) Zeile: Zeichen nach kind, Wert = gespart (EUR), Zusatz „von {Ziel}“ nur mit Zielbetrag; Sparrate als Einzelheit.
 --   3) Kopfzeile „{n} Sparziele“, Note „zusammen {sum} gespart (ohne Kinder)“ ohne Kurs-Luecke.
 --   4) Kind -> forbidden.
+--   5) Notreserve: Betrag = Deckung, Zusatz = Ziel aus fn_emergency_reserve_status (wie die Uebersicht).
 -- Self-contained (BEGIN..ROLLBACK).
 BEGIN;
 \ir ../../util/util_app_household.sql
@@ -48,8 +49,11 @@ BEGIN
   IF v_row->>'symbol' IS DISTINCT FROM finance.fn_list_symbol('goal', 'maintenance_reserve') THEN RAISE EXCEPTION 'FAIL [2] Instandhaltung: %', v_row; END IF;
   RAISE NOTICE 'PASS [2] Zeilen';
 
-  SELECT sum(sp.current_amount), bool_or(sp.has_fx_gap) INTO v_sum, v_gap
+  -- Notreserve zaehlt mit ihrer Deckung (fn_emergency_reserve_status), wie in der Uebersicht
+  SELECT sum(sp.current_amount) + (finance.fn_emergency_reserve_status()->>'covered_eur')::numeric,
+         bool_or(sp.has_fx_gap) OR (finance.fn_emergency_reserve_status()->>'has_fx_gap')::boolean INTO v_sum, v_gap
     FROM finance.savings_goal_progress sp
+    JOIN finance.savings_goals sg ON sg.id = sp.id AND sg.kind <> 'emergency_reserve'
     LEFT JOIN core.fn_household_persons() hp ON hp.person_id = sp.beneficiary_person_id
    WHERE sp.status = 'active' AND hp.role IS DISTINCT FROM 'child';
   IF v_gap THEN
@@ -70,5 +74,27 @@ BEGIN
     RAISE EXCEPTION 'FAIL [4] Kind';
   END IF;
   RAISE NOTICE 'PASS [4] Rolle';
+
+  -- 5) Notreserve: Betrag und Ziel wie in der Uebersicht (Deckung und Ziel aus fn_emergency_reserve_status), auch
+  --    wenn das Ziel in Monaten steht und die gebuchte Zuordnung von der Deckung abweicht.
+  UPDATE finance.savings_goals SET target_amount = NULL, target_months = 3
+   WHERE id = (SELECT id::int FROM pg_temp.app_fx WHERE key = 'goal_emergency');
+  INSERT INTO finance.savings_goal_reserve_entries (savings_goal_id, account_id, delta_native, kind)
+  SELECT (SELECT id::int FROM pg_temp.app_fx WHERE key = 'goal_emergency'), account_id, 999999, 'manual'
+    FROM finance.savings_goal_reserve_entries WHERE savings_goal_id = (SELECT id::int FROM pg_temp.app_fx WHERE key = 'goal_emergency') LIMIT 1;
+  r := finance.fn_list_card_goals(jsonb_build_object('person_id', v_owner));
+  SELECT x INTO v_row FROM jsonb_array_elements(r->'card'->'groups') gg, jsonb_array_elements(gg->'rows') x
+   WHERE x->>'name' = (SELECT name FROM finance.savings_goals WHERE id = (SELECT id::int FROM pg_temp.app_fx WHERE key = 'goal_emergency'));
+  IF (v_row->'value'->>'value')::numeric IS DISTINCT FROM (finance.fn_emergency_reserve_status()->>'covered_eur')::numeric THEN
+    RAISE EXCEPTION 'FAIL [5] Notreserve-Betrag % (erwartet Deckung %)', v_row->'value', finance.fn_emergency_reserve_status()->'covered_eur';
+  END IF;
+  IF (finance.fn_emergency_reserve_status()->>'target_eur') IS NOT NULL
+     AND (v_row->'note'->'params'->'target'->>'value')::numeric IS DISTINCT FROM (finance.fn_emergency_reserve_status()->>'target_eur')::numeric THEN
+    RAISE EXCEPTION 'FAIL [5] Notreserve-Ziel % (erwartet %)', v_row->'note', finance.fn_emergency_reserve_status()->'target_eur';
+  END IF;
+  IF (finance.fn_emergency_reserve_status()->>'target_eur') IS NULL AND v_row->'note' <> 'null'::jsonb THEN
+    RAISE EXCEPTION 'FAIL [5] Notreserve ohne bestimmbares Ziel traegt Zusatz %', v_row->'note';
+  END IF;
+  RAISE NOTICE 'PASS [5] Notreserve wie Uebersicht';
 END $$;
 ROLLBACK;

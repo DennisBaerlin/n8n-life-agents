@@ -1530,5 +1530,10 @@
   "core.list.until": "{date}까지",
   "core.list.paused": "일시 중지됨",
   "core.list.pair": "{a}, {b}",
-  "core.list.without_kids": "{note} (자녀 제외)"
+  "core.list.without_kids": "{note} (자녀 제외)",
+  "core.list.kid_excluded": "합계에 포함되지 않음",
+  "core.list.picture_of": "이미지 {i}/{n}",
+  "core.list.part_of": "{i}/{n}부",
+  "core.list.all_sum": "{n}개 전체 합계",
+  "core.list.stamp": "{date} 기준"
 }

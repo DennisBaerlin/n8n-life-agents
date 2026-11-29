@@ -112,6 +112,20 @@ jobs:
       - name: Wizard tests (node --test)
         run: node --test --test-concurrency=1 tests/wizard/*.test.js
 
+  # Gratis-Tests des Bild-Malers (provisioning/card_renderer, Vorlagen packages/core/build/cards): Pruefsummen der Fremd-Dateien,
+  # Maler, Huelle, Zuordnung Liste -> Bild. Wegwerf-Container node:24-alpine ohne Netz; uiRender aus der Bau-Engine (pwsh).
+  card-render:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # tests only read the tree
+
+      - name: Card renderer tests
+        shell: pwsh
+        run: ./scripts/dev/card_render_test.ps1
+
   # Kommentar-Waechter auf den neuen Zeilen des PR bzw. Pushes (der prek-Hook prueft lokal den gestagten Diff, im prek-Job
   # oben ist nichts gestagt). Volle Historie, damit die Basis erreichbar ist; ohne Basis (Handstart) gilt merge-base mit main.
   comment-lint:

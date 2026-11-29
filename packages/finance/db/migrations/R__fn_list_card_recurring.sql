@@ -135,7 +135,9 @@ BEGIN
         CASE WHEN v_n > 0 THEN core.fn_list_count('finance.list.count.recurring_one', 'finance.list.count.recurring_other', v_n) END,
         CASE WHEN v_spend IS NOT NULL AND NOT v_gap
              THEN core.fn_ui_tpl('finance.list.note.spending', jsonb_build_object('sum', core.fn_ui_money(v_spend, 'EUR'))) END,
-        v_groups);
+        v_groups,
+        CASE WHEN v_spend IS NOT NULL AND NOT v_gap THEN core.fn_ui_money(v_spend, 'EUR') END,
+        core.fn_ui_tpl('finance.list.sum_note.spending'));
 END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_list_card_recurring(jsonb) FROM public;

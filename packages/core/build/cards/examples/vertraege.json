@@ -1,0 +1,76 @@
+{
+ "template": "list",
+ "lang": "de",
+ "data": {
+  "title": "5 Versicherungen und 2 Vorsorge-Verträge",
+  "headline": "399,70 €",
+  "headline_note": "zusammen im Monat, umgerechnet",
+  "groups": [
+   {
+    "label": "VERSICHERUNGEN",
+    "sum": "zusammen 137,20 € im Monat",
+    "rows": [
+     {
+      "symbol": "🚗",
+      "name": "Kfz Jonas",
+      "detail": "Lindenversicherung",
+      "value": "123,90 €",
+      "note": "alle 3 Monate"
+     },
+     {
+      "symbol": "💼",
+      "name": "Berufsunfähigkeit Mira",
+      "detail": "Eichenversicherung · Rente 1.500 €",
+      "value": "84,00 €",
+      "note": "im Monat"
+     },
+     {
+      "symbol": "🛋️",
+      "name": "Hausrat",
+      "detail": "Birkenversicherung",
+      "value": "78,00 €",
+      "note": "im Jahr"
+     },
+     {
+      "symbol": "⚖️",
+      "name": "Haftpflicht",
+      "detail": "Lindenversicherung",
+      "value": "64,80 €",
+      "note": "im Jahr"
+     },
+     {
+      "symbol": "📜",
+      "name": "Rechtsschutz",
+      "detail": "Birkenversicherung",
+      "flag": {
+       "text": "Beitrag fehlt",
+       "tone": "warn"
+      }
+     }
+    ]
+   },
+   {
+    "label": "VORSORGE",
+    "sum": "zusammen 262,50 € im Monat",
+    "rows": [
+     {
+      "symbol": "🌱",
+      "name": "Riester-Rente Mira",
+      "detail": "Testbroker · bis 2058",
+      "value": "162,50 €",
+      "note": "im Monat"
+     },
+     {
+      "symbol": "🏢",
+      "name": "Betriebsrente Jonas",
+      "detail": "Beispiel GmbH",
+      "value": "100,00 €",
+      "note": "im Monat"
+     }
+    ]
+   }
+  ],
+  "stamp": "Stand 28.11.2026"
+ },
+ "theme": "light"
+}

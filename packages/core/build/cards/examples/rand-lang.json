@@ -1,0 +1,29 @@
+{
+ "template": "list",
+ "lang": "de",
+ "data": {
+  "title": "2 Konten",
+  "headline": "1.234.567,89 €",
+  "headline_note": "zusammen, eine sehr lange Notiz neben der großen Zahl, die umbrechen darf",
+  "groups": [
+   {
+    "rows": [
+     {
+      "symbol": "🏦",
+      "name": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+      "detail": "Beispielbank",
+      "value": "1.234.567,89 €"
+     },
+     {
+      "symbol": "🍀",
+      "name": "Konto <Test> & \"Co\"",
+      "detail": "Musterbank",
+      "value": "0,00 €"
+     }
+    ]
+   }
+  ],
+  "stamp": "Stand 28.11.2026"
+ },
+ "theme": "light"
+}

@@ -34,19 +34,21 @@ repos:
       - id: check-added-large-files
         args: [--maxkb=500]
         stages: [pre-commit]
+        exclude: '^provisioning/card_renderer/vendor/'   # Fremd-Dateien des Bild-Malers, Grund unten bei end-of-file-fixer
       - id: check-yaml
         args: [--allow-multiple-documents]
       - id: check-json
       - id: detect-private-key
       # docs/site/public/ ist build_site.ps1-generierter Hugo-Output (wie workflows/*.json): eine
-      # Hook-Mutation braeche das -Verify-Regenerat-Diff (Output != frischer Build).
+      # Hook-Mutation braeche das -Verify-Regenerat-Diff (Output != frischer Build). Ebenso
+      # provisioning/card_renderer/vendor/ (Pruefsummen in vendor.lock.json, build_card_renderer.ps1 -Verify).
       - id: end-of-file-fixer
         stages: [pre-commit]
-        exclude: '(?i)(\.ps1$|(^|[/\\])workflows[/\\].*\.json$|^docs/site/public/)'
+        exclude: '(?i)(\.ps1$|(^|[/\\])workflows[/\\].*\.json$|^docs/site/public/|^provisioning/card_renderer/vendor/)'
       - id: trailing-whitespace
         args: [--markdown-linebreak-ext=md]
         stages: [pre-commit]
-        exclude: '(?i)(\.ps1$|(^|[/\\])workflows[/\\].*\.json$|^docs/site/public/)'
+        exclude: '(?i)(\.ps1$|(^|[/\\])workflows[/\\].*\.json$|^docs/site/public/|^provisioning/card_renderer/vendor/)'
 
   # --- GitHub Actions lint + supply-chain audit (our own CI) ----------------------
   - repo: https://github.com/rhysd/actionlint

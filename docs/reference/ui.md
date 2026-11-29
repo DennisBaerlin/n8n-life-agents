@@ -46,9 +46,21 @@ Die eine Adresse für Gestaltungsregeln. Gilt für Doku-Seite, Mini-App, Wizard 
 - **Zustandsfarbe nie allein:** `ok`, `warn` und `alert` nur als Punkt oder Rand. Die Fläche kommt von `*-wash`, die Schrift ist `ink`, und die Bedeutung steht zusätzlich im Text.
 - **Kontrast:** Text mindestens 4,5:1 auf seiner vorgesehenen Fläche, hell und dunkel; Punkte und Ränder 3:1, begründete Ausnahmen stehen an der Paarung in der Farbdatei.
 - **Formen:** `radius` für Flächen (Karten und Hinweise von Doku-Seite, Wizard und Start-App), `radius-pill` für Knöpfe und Chips, Trennlinie statt Schatten. Schatten nur beim Überfahren. Bewegung ruhig, 0,18 s.
-- **Listen-Flächen** (Mini-App, ihre Zeichnungen in Erklär-Bild und Ankündigungs-Film, Bild-Karten im Chat) haben keine abgesetzten Karten: oben ein getöntes Kopf-Band über die volle Breite (`bg-soft`) mit Titel und großer Zahl, darunter eine durchgehende Fläche (`bg`). Jeder Abschnitts-Name steht in einem Band in der Tönung des Kopfs, die Zeilen bleiben auf der Fläche und sind durch `hairline` getrennt, ein Abschnitt endet mit einer Linie. Beginnt ein Abschnitt direkt unter dem Kopf, bleibt ein schmaler Streifen Fläche dazwischen. Innenabstand 20 px, keine Akzent-Kante; gerundet sind dort nur Kleinteile (Pille und Balken mit `radius-pill`).
-- **Schrift:** Systemschrift (`font`), keine Schriftdatei und kein CDN.
+- **Listen-Flächen** (Mini-App, ihre Zeichnungen in Erklär-Bild und Ankündigungs-Film, Listen-Bilder im Chat) haben keine abgesetzten Karten: oben ein getöntes Kopf-Band über die volle Breite (`bg-soft`) mit Titel und großer Zahl, darunter eine durchgehende Fläche (`bg`). Jeder Abschnitts-Name steht in einem Band in der Tönung des Kopfs, die Zeilen bleiben auf der Fläche und sind durch `hairline` getrennt, ein Abschnitt endet mit einer Linie. Beginnt ein Abschnitt direkt unter dem Kopf, bleibt ein schmaler Streifen Fläche dazwischen. Innenabstand 20 px, keine Akzent-Kante; gerundet sind dort nur Kleinteile (Pille und Balken mit `radius-pill`).
+- **Schrift:** Systemschrift (`font`), keine Schriftdatei und kein CDN. Ausnahme Bild-Karten (unten).
 - **Mini-App:** Flächen und Text kommen von Telegrams Theme (`--tg-theme-*`): die Fläche von `bg_color`, Kopf- und Abschnitts-Band von `secondary_bg_color`; Akzent und Zustand aus der Farbdatei. Bedeutung je Element: `docs/package-contract.md` §3.12.
+
+## Bild-Karten
+
+Listen im Chat als fertig gemaltes Bild (Bild-Maler `provisioning/card_renderer`, Vorlagen `packages/core/build/cards`, Zuordnung von der Listen-Karte v1 in `list_picture.js`). Es gelten die Listen-Regeln oben; dazu:
+
+- **Größe:** 800 Pixel breit (400 Punkte mal zwei), höchstens 1.280 hoch.
+- **Form nach Platz:** 2 bis 10 Einträge in einem Bild, bis 7 mit Unterzeile, 8 bis 10 kompakt. Wird ein Bild zu hoch, folgt die kompakte Form, dann je Gruppe ein Bild, große Gruppen in gleich große Teile („Teil 1 von 2“, Kopf „alle 14 zusammen“). Mehr Bilder als die Grenze, 0 oder 1 Eintrag: Text-Liste.
+- **Kein Fakt nur im Bild:** unter dem Bild steht die Kopfzeile als Text, alles Weitere über „Als Text zeigen“. Name, Zusatz und Unterzeile brechen auf zwei Zeilen um, erst danach kürzt „…“; der Betrag nie.
+- **Balken** nur mit Zielbetrag und nie in der kompakten Form; beim Fortschritt in Feldern steht unter jedem Feld der Monat, der laufende fett.
+- **Die Vorlage enthält kein Wort und keine Farbe:** Texte kommen fertig formatiert aus dem Katalog, Farben und Projekt-Zeichen aus dem erzeugten Block der Fläche `cards` (`tokens.mjs`).
+- **Fuß:** Projekt-Zeichen und Stand-Datum, damit ein altes Bild im Verlauf als alt erkennbar ist.
+- **Abweichungen mit Grund:** eine Schriftdatei (Pretendard, der Server hat keine Systemschrift) und Emoji als mitgelieferte Bilder (Twemoji; im Bild malt der Server, nicht das Handy). Im Bild gibt es kein Aufklappen und kein ⓘ; Erklärung und „Das kannst du tun“ stehen in der Text-Liste und im Satz des Assistenten.
 
 ## Prüfen
 
@@ -58,7 +70,8 @@ Was mechanisch geht, prüft der Commit (`ui_token_lint`, `locale_lint`, `contrac
 
 Ergebnis der Muster-Prüfung (`/arch-challenge`), damit die Punkte nicht wiederkommen:
 
-- **Eigener Generator und Lint statt Style Dictionary und stylelint:** Die Toolchain hat kein Node, und stylelint prüft weder SVG-Attribute noch JS-Strings. Das Format bleibt DTCG, ein späterer Wechsel braucht keinen Farb-Umbau.
+- **Eigener Generator und Lint statt Style Dictionary und stylelint:** Node gibt es nur im Wegwerf-Container (Bild-Maler), nicht in der Toolchain, und stylelint prüft weder SVG-Attribute noch JS-Strings. Das Format bleibt DTCG, ein späterer Wechsel braucht keinen Farb-Umbau.
 - **Hell und Dunkel als Gruppen, ohne Resolver-Datei:** Die Farbdatei liest nur unser Skript.
 - **Vorschau-Seite statt Pflicht-Check am PR (Chromatic, Vercel):** Das sind kostenpflichtige Fremddienste, und bei einer einzigen prüfenden Person wäre der Pflicht-Check nur Papier.
 - **WCAG 2 statt APCA:** WCAG 3 ist noch Entwurf, 4,5:1 bleibt die geltende Schwelle. Eine Prüfung am fertigen Bild (axe) folgt erst, wenn ein Fund zeigt, dass die Paar-Liste etwas verpasst.
+- **Bild-Karten mit satori und resvg statt Browser ohne Fenster:** Chrome läuft nicht auf Alpine und bräuchte Sonderrechte und viel Speicher; satori + resvg ist der Weg großer Vorschau-Bilder ohne Browser (Muster-Prüfung im Bau-Plan des Bild-Malers). Alternative Takumi erst, wenn resvg einen Darstellungsfehler zeigt.

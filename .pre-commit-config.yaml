@@ -919,6 +919,20 @@ repos:
         pass_filenames: false
         files: ^scripts/(worktree_audit|dev/worktree_audit_test|lib/git_sandbox)\.ps1$
 
+      - id: session-status-hook-test
+        name: session_status_hook_test (each hook event writes the status note without command text or paths, never blocks; throwaway repo, no Docker)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_status_hook_test.ps1
+        pass_filenames: false
+        files: ^(\.claude/hooks/session_status|scripts/(lib/(session_status|git_sandbox|native_process)|dev/session_status_hook_test))\.ps1$
+
+      - id: run-watched-test
+        name: run_watched_test (streamed log, heartbeat before the command ends, exit file and passed-through exit code; no Docker)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/run_watched_test.ps1
+        pass_filenames: false
+        files: ^scripts/(lib/(session_status|native_process)|dev/run_watched(_test)?)\.ps1$
+
       - id: skill-ref-lint
         # ls-files-ok: listet nur die getrackten CLAUDE.md-Dateien, der Filter trifft jede.
         name: skill_ref_lint (every /skillname in CLAUDE.md, rules, skills and hooks names a folder under .claude/skills; name in the head equals the folder)

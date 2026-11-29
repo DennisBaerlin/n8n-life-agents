@@ -64,6 +64,20 @@ function Get-UiSurfaces {
             Colors = @('ink', 'gray', 'hairline', 'accent', 'accent-hover', 'accent-mid', 'accent-pale', 'accent-wash', 'warn', 'warn-wash', 'alert', 'alert-wash', 'bg', 'bg-soft')
             Shape  = @('radius', 'radius-sm', 'radius-pill', 'font', 'font-mono')
         }
+        # Bild-Karten (Bild-Maler, provisioning/card_renderer): satori kennt keine CSS-Variablen und der Maler-Container kein
+        # config/ -> Format js: Farben je Gruppe als Objekt TOKENS und das Projekt-Zeichen als MARK (Pfade, Farbe = Token-Name)
+        # in der Vorlagen-Datei; hell/dunkel waehlt der Maler je Anfrage.
+        [pscustomobject]@{
+            Name   = 'cards'
+            File   = 'packages/core/build/cards/tokens.mjs'
+            Format = 'js'
+            Rules  = @(
+                [pscustomobject]@{ Selector = 'light'; Group = 'light' }
+                [pscustomobject]@{ Selector = 'dark'; Group = 'dark' }
+            )
+            Colors = @('ink', 'gray', 'hairline', 'accent', 'accent-mid', 'accent-pale', 'warn', 'warn-wash', 'alert', 'alert-wash', 'kid', 'bg', 'bg-soft')
+            Shape  = @()
+        }
     )
 }
 
@@ -130,12 +144,12 @@ function Get-UiLocaleText([string]$RepoRoot, $Block) {
 # Wurzeln, unter denen der Lint Farb-Literale sucht. Eine UI-Datei ausserhalb dieser Wurzeln (und ausserhalb von
 # Get-UiExcludedPrefixes) ist ein Fehler: so rutscht eine neue Oberflaeche nicht unbemerkt durch.
 function Get-UiScanRoots {
-    @('docs/site/static/', 'docs/site/layouts/', 'packages/core/build/app/', 'packages/core/build/stickers/', 'provisioning/desktop/ui/', 'provisioning/desktop/preview/', 'provisioning/wizard/ui/', 'config/ui.')
+    @('docs/site/static/', 'docs/site/layouts/', 'packages/core/build/app/', 'packages/core/build/cards/', 'packages/core/build/stickers/', 'provisioning/desktop/ui/', 'provisioning/desktop/preview/', 'provisioning/wizard/ui/', 'config/ui.')
 }
 # public/ = Hugo-Output der Quellen oben.
 function Get-UiExcludedPrefixes { @('docs/site/public/') }
 function Get-UiFileExtensions { @('.css', '.html', '.htm', '.vue', '.svelte', '.tsx', '.jsx') }
-function Get-UiScanExtensions { @('.css', '.html', '.htm', '.js', '.svg', '.vue', '.svelte', '.tsx', '.jsx') }
+function Get-UiScanExtensions { @('.css', '.html', '.htm', '.js', '.mjs', '.svg', '.vue', '.svelte', '.tsx', '.jsx') }
 
 # Telegram-Profilbild des Bots: abgeleitet aus dem einen Zeichen und der Farbdatei (rendert scripts/dev/render_bot_profile.ps1,
 # prueft scripts/ui_token_lint.ps1). Farben gegenueber der Website getauscht: helles Zeichen auf voller Akzentflaeche, weil die
@@ -247,10 +261,34 @@ function Get-UiBlockRegex([string]$Surface) {
     [regex]::new('/\* ui-tokens:begin ' + [regex]::Escape($Surface) + '\b[^\n]*\*/\n[\s\S]*?/\* ui-tokens:end \*/')
 }
 
-# Der Block einer Oberflaeche, wie er in ihrer Datei stehen muss
-function Get-UiBlockText($Tokens, $Surface) {
+# Der Block einer Oberflaeche, wie er in ihrer Datei stehen muss. $MarkPaths (Get-UiMarkPaths) braucht nur Format js.
+function Get-UiBlockText($Tokens, $Surface, [string[]]$MarkPaths = @()) {
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add((Get-UiBlockBegin $Surface.Name))
+    if ($Surface.PSObject.Properties['Format'] -and $Surface.Format -eq 'js') {
+        if ($MarkPaths.Count -eq 0) { throw "Block '$($Surface.Name)' (js) braucht die Pfade des Projekt-Zeichens" }
+        $lines.Add('export const TOKENS = {')
+        foreach ($rule in $Surface.Rules) {
+            $pairs = ($Surface.Colors | ForEach-Object { "'$_': '$(Get-UiColorHex $Tokens $rule.Group $_)'" }) -join ', '
+            $lines.Add("  $($rule.Selector): { $pairs },")
+        }
+        $lines.Add('};')
+        # Farbe var(--mark, var(--accent)) -> Token-Name des innersten var (Standard laut config/ui.mark.svg)
+        $lines.Add('export const MARK = [')
+        foreach ($p in $MarkPaths) {
+            $attrs = foreach ($a in [regex]::Matches($p, '([\w-]+)="([^"]*)"')) {
+                $k = [regex]::Replace($a.Groups[1].Value, '-(\w)', { param($x) $x.Groups[1].Value.ToUpperInvariant() })
+                $v = $a.Groups[2].Value
+                $vm = [regex]::Matches($v, 'var\(--([\w-]+)\)')
+                if ($vm.Count -gt 0) { $v = $vm[$vm.Count - 1].Groups[1].Value }
+                "${k}: '$v'"
+            }
+            $lines.Add("  { $($attrs -join ', ') },")
+        }
+        $lines.Add('];')
+        $lines.Add($script:UiBlockEnd)
+        return ($lines -join "`n")
+    }
     $first = $true
     foreach ($rule in $Surface.Rules) {
         $media = $rule.PSObject.Properties['Media']

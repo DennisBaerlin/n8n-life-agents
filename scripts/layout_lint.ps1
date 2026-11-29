@@ -120,7 +120,8 @@ function Test-L3Path([string]$rel, $pkgSet) {
     # wizard/ = Gratis-Tests des Einrichtungs-Wizards (provisioning/wizard, node --test): Installer-Baustein, kein Paket
     # backup/ = Fall-Runner fuer `lifeagents backup` gegen das echte PostgreSQL des Substrats (kein Mock, kein Paket)
     # install/ = Klicktest und Debian-VM-Lauf des Linux-Einstiegs (CI linux-setup-debian.yml, braucht KVM/Browser, kein Substrat)
-    if ($top -eq 'util' -or $top -eq 'fixtures' -or $top -eq 'wizard' -or $top -eq 'backup' -or $top -eq 'install') { return $true }
+    # cards/ = Gratis-Tests des Bild-Malers (provisioning/card_renderer, node --test): Dienst-Baustein, kein Paket
+    if ($top -eq 'util' -or $top -eq 'fixtures' -or $top -eq 'wizard' -or $top -eq 'backup' -or $top -eq 'install' -or $top -eq 'cards') { return $true }
     if ($top -like 'mock_*') { return $true }
     return $false
 }

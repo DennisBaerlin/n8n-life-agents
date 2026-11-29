@@ -1,0 +1,52 @@
+{
+ "template": "list",
+ "lang": "ko",
+ "theme": "light",
+ "data": {
+  "title": "계좌 4개",
+  "headline": "€25,282.95",
+  "headline_note": "합계 (자녀 제외)",
+  "groups": [
+   {
+    "rows": [
+     {
+      "symbol": "🏦",
+      "name": "입출금 계좌",
+      "detail": "공동 · Beispielbank",
+      "value": "€3,412.55",
+      "flag": {
+       "text": "완충 미달",
+       "tone": "warn"
+      }
+     },
+     {
+      "symbol": "💶",
+      "name": "파킹 통장",
+      "detail": "공동 · Lindenbank",
+      "value": "€12,000.00"
+     },
+     {
+      "symbol": "📈",
+      "name": "Mira 증권",
+      "detail": "Testbroker",
+      "value": "€9,870.40"
+     }
+    ]
+   },
+   {
+    "label": "자녀",
+    "sum": "합계에 포함되지 않음",
+    "rows": [
+     {
+      "symbol": "🐷",
+      "name": "Lea 저축",
+      "detail": "Eichenbank",
+      "value": "€840.00",
+      "kid": true
+     }
+    ]
+   }
+  ],
+  "stamp": "2026. 11. 28. 기준"
+ }
+}

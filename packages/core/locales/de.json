@@ -1527,5 +1527,10 @@
   "core.list.until": "bis {date}",
   "core.list.paused": "pausiert",
   "core.list.pair": "{a} und {b}",
-  "core.list.without_kids": "{note} (ohne Kinder)"
+  "core.list.without_kids": "{note} (ohne Kinder)",
+  "core.list.kid_excluded": "zählt nicht zur Summe",
+  "core.list.picture_of": "Bild {i} von {n}",
+  "core.list.part_of": "Teil {i} von {n}",
+  "core.list.all_sum": "alle {n} zusammen",
+  "core.list.stamp": "Stand {date}"
 }

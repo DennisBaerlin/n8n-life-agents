@@ -2,9 +2,11 @@
 -- finance.fn_goal_progress_pct(p_goal_id int) (READ, STABLE) — Fuellstand des Balkens eines Sparziels (0..100)
 --   Die eine Formel fuer den Balken: auf eine Stelle gerundet und auf 0..100 begrenzt; erreicht (fn_savings_goal_pace)
 --   = 100. Notreserve: Deckung zum Ziel aus finance.fn_emergency_reserve_status (gedeckt = 100). Kein Balken (NULL) ohne
---   Zielbetrag (ui.md Regel 8), ohne bestimmbares Notreserve-Ziel, fuer unbekannte oder nicht aktive Ziele.
---   Verbraucher: finance.fn_list_card_goals (rows[].progress der Bild-Karte). finance.fn_app_screen_goals rechnet bis zu
---   seiner Umstellung (App-Fenster) noch selbst; test_fn_goal_progress_pct prueft die Gleichheit.
+--   Zielbetrag (ui.md Regel 8), ohne messbaren Fortschritt, ohne bestimmbares Notreserve-Ziel, fuer unbekannte oder nicht
+--   aktive Ziele.
+--   Verbraucher: finance.fn_list_card_goals (rows[].progress der Bild-Karte). finance.fn_app_screen_goals rechnet den Balken
+--   inline (Abschnitte Sparziele und Notreserve); test_fn_goal_progress_pct prueft die Gleichheit, bis die Uebersicht diese
+--   Funktion nutzt.
 --   RUECKGABE: numeric | NULL
 --   Tests: tests/db/finance/test_fn_goal_progress_pct.sql
 -- ============================================================
@@ -40,6 +42,8 @@ BEGIN
         RETURN NULL;
     ELSIF finance.fn_savings_goal_pace(p_goal_id) = 'reached' THEN
         RETURN 100;
+    ELSIF v_pct IS NULL THEN
+        RETURN NULL;   -- nicht messbar (z. B. Rate ohne Topf); GREATEST ignoriert NULL und gaebe sonst 0
     END IF;
     RETURN round(LEAST(GREATEST(v_pct, 0), 100), 1);
 END;

@@ -12,7 +12,8 @@
 --   card.more = „und {n} weitere“, Gruppen ohne gezeigte Zeile fallen weg, group.count, count und gaps bleiben voll.
 --   gaps.total > 0 -> card.question = die eine Frage unter der Liste (core.list.gaps_question_*); das Werkzeug sendet sie
 --   in derselben Nachricht, das Modell schreibt danach nichts (ohne Luecken kommt nur die Liste).
---   ui = agent.fn_ui_texts_for fuer den Absender mit den festen Renderer-Keys (core.list.details/more/sum/joint, core.fmt.*)
+--   ui = agent.fn_ui_texts_for fuer den Absender mit den festen Renderer-Keys (core.list.details/more/sum/joint, core.fmt.*;
+--   fuer die Bild-Karte core.list.kid_excluded/picture_of/part_of/all_sum/stamp, packages/core/build/cards/list_picture.js)
 --   + allen Keys in der Karte (Sprache des
 --   Empfaengers; Geld/Datum formatiert erst der Renderer im Werkzeug).
 --   INVOKER unter der Host-Credential (Muster core.fn_app_screen); handler_fn ist installer-geschrieben und per CHECK
@@ -40,6 +41,8 @@ DECLARE
     v_total  int := 0;
     v_shown  int := 0;
     v_keys   jsonb := to_jsonb(ARRAY['core.list.details', 'core.list.more', 'core.list.sum', 'core.list.joint',
+                                     'core.list.kid_excluded', 'core.list.picture_of', 'core.list.part_of',
+                                     'core.list.all_sum', 'core.list.stamp',
                                      'core.fmt.empty', 'core.fmt.default_suffix', 'core.fmt.yes', 'core.fmt.no',
                                      'core.fmt.removed']);
 BEGIN

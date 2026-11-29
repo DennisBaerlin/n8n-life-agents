@@ -113,7 +113,7 @@ foreach ($s in $surfaces) {
     if (-not (Test-Path $abs)) { Fail "Block '$($s.Name)': Datei fehlt: $($s.File)"; continue }
     $m = (Get-UiBlockRegex $s.Name).Match([System.IO.File]::ReadAllText($abs, $u8))
     if (-not $m.Success) { Fail "Block '$($s.Name)': keine Marker in $($s.File)"; continue }
-    if (-not [string]::Equals($m.Value, (Get-UiBlockText $tokens $s), [System.StringComparison]::Ordinal)) { Fail "Block '$($s.Name)' in $($s.File) ist veraltet oder von Hand geaendert -- .\scripts\build_ui_tokens.ps1 laufen lassen" }
+    if (-not [string]::Equals($m.Value, (Get-UiBlockText $tokens $s (Get-UiMarkPaths $RepoRoot)), [System.StringComparison]::Ordinal)) { Fail "Block '$($s.Name)' in $($s.File) ist veraltet oder von Hand geaendert -- .\scripts\build_ui_tokens.ps1 laufen lassen" }
 }
 # Geteilte Bausteine: jede Kopie wortgleich mit ihrer Quelle
 $copies = @(Get-UiCopies)

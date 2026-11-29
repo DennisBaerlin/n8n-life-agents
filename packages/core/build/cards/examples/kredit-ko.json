@@ -1,0 +1,29 @@
+{
+ "template": "progress",
+ "lang": "ko",
+ "data": {
+  "symbol": "🚗",
+  "title": "자동차 대출",
+  "detail": "Beispielbank · 마지막 상환 2027. 01. 15.",
+  "cells": 8,
+  "filled": 6,
+  "cell_labels": [
+   "6월",
+   "7월",
+   "8월",
+   "9월",
+   "10월",
+   "11월",
+   "12월",
+   "1월"
+  ],
+  "bar_note": "남은 상환 2회",
+  "result": {
+   "label": "2월부터 여유",
+   "value": "€348.27",
+   "note": "매월"
+  },
+  "stamp": "2026. 11. 28. 기준"
+ },
+ "theme": "light"
+}

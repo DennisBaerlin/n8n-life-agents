@@ -23,7 +23,7 @@ foreach ($s in (Get-UiSurfaces)) {
     $rx = Get-UiBlockRegex $s.Name
     $m = $rx.Match($text)
     if (-not $m.Success) { throw "Keine Marker fuer '$($s.Name)' in $($s.File): Zeile '/* ui-tokens:begin $($s.Name) */' und '/* ui-tokens:end */' von Hand einsetzen (Datei geschuetzt? Dann gilt deren Freigabe)." }
-    $want = Get-UiBlockText $tokens $s
+    $want = Get-UiBlockText $tokens $s (Get-UiMarkPaths $RepoRoot)
     if ([string]::Equals($m.Value, $want, [System.StringComparison]::Ordinal)) { Write-Host "  [OK] $($s.Name): aktuell" -ForegroundColor Green; continue }
     if ($Verify) { Write-Host "  [FAIL] $($s.Name): Block in $($s.File) ist veraltet" -ForegroundColor Red; $fails++; continue }
     # MatchEvaluator statt Ersatz-String: im Ersatz-String waeren $-Zeichen aus dem Block Sonderzeichen

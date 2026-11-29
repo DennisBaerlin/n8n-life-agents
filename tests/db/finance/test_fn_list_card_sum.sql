@@ -2,7 +2,7 @@
 -- Kopf-Summe der Listen-Karte v1 (§3.13) fuer die Bild-Karte: card.sum (Geld) + card.sum_note (Katalog-Verweis)
 -- getrennt vom Satz headline_note, in allen fuenf Finanz-Listen.
 --   1) sum steht genau dann, wenn der Satz eine Summe nennt, und ist derselbe Betrag (Waehrung EUR).
---   2) sum_note = finance.list.sum_note.<liste>; mit Kinder-Gruppe in core.list.without_kids gehuellt wie der Satz.
+--   2) sum_note = finance.list.sum_note.<art> (balance, saved, premiums, debt, spending); mit Kinder-Gruppe in core.list.without_kids gehuellt wie der Satz.
 --   3) leere Liste -> sum und sum_note NULL.
 -- Self-contained (BEGIN..ROLLBACK).
 BEGIN;
@@ -39,7 +39,7 @@ BEGIN
       RAISE EXCEPTION 'FAIL [2] % sum_note %', v_list, v_sn;
     END IF;
   END LOOP;
-  -- Der Fixture-Haushalt hat Kinder-Konten und Kinder-Ziele: beide Zweige von [2] sind abgedeckt
+  -- Kinder-Zweig von [2] erzwungen: der Fixture-Haushalt hat Kinder-Konten
   r := finance.fn_list_card_accounts(jsonb_build_object('person_id', v_owner));
   IF r->'card'->'sum_note'->>'value' IS DISTINCT FROM 'core.list.without_kids' THEN
     RAISE EXCEPTION 'FAIL [2] Konten ohne Kinder-Huelle: %', r->'card'->'sum_note';

@@ -1,0 +1,29 @@
+{
+ "template": "progress",
+ "lang": "de",
+ "data": {
+  "symbol": "🚗",
+  "title": "Autokredit",
+  "detail": "Beispielbank",
+  "cells": 8,
+  "filled": 7,
+  "cell_labels": [
+   "Mai",
+   "Jun",
+   "Jul",
+   "Aug",
+   "Sep",
+   "Okt",
+   "Nov",
+   "Dez"
+  ],
+  "bar_note": "Noch 1 Rate: 8.200,00 € am 01.12.2026",
+  "result": {
+   "label": "Ab Januar frei",
+   "value": "350,00 €",
+   "note": "im Monat"
+  },
+  "stamp": "Stand 28.11.2026"
+ },
+ "theme": "light"
+}

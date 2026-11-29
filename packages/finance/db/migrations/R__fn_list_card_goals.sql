@@ -4,11 +4,13 @@
 --   finance.savings_goals.kind. Gruppen: reserves (Instandhaltung, Notreserve) · goals · kids (Beguenstigte role child;
 --   zaehlen in keine Summe).
 --   Zeile: Zeichen nach kind (finance.fn_list_symbol), Wert = gespart in EUR, Zusatz „von {Ziel}“ nur mit Zielbetrag;
---   Notreserve mit Deckung und Ziel aus finance.fn_emergency_reserve_status (wie die Uebersicht, auch in der Summe);
+--   Notreserve: Betrag = gedeckter Betrag, Ziel = abgeleitetes Ziel aus finance.fn_emergency_reserve_status (wie die
+--   Uebersicht, auch in der Summe);
 --   progress {pct} = Balken der Bild-Karte aus finance.fn_goal_progress_pct (nur mit Zielbetrag);
---   Einzelheiten Beguenstigte (nur Kinder-Ziele), Zieldatum und Sparrate (finance.list.detail.goal_rate, Teile aus finance.fn_app_order_line). Rueckstand und Deckung zeigt die
+--   Einzelheiten Beguenstigte (nur Kinder-Ziele), Zieldatum und Sparrate (finance.list.detail.goal_rate, Teile aus finance.fn_app_order_line). Rueckstand und Deckungs-Urteil zeigt die
 --   Uebersicht (ein Urteil, ein Zuhause), nicht die Liste.
---   Note „zusammen {sum} gespart“ ohne Kinder; entfaellt bei has_fx_gap.
+--   Note „zusammen {sum} gespart“ ohne Kinder; entfaellt bei has_fx_gap. Dieselbe Summe getrennt vom Satz als card.sum +
+--   card.sum_note (finance.list.sum_note.saved) fuer die grosse Zahl der Bild-Karte, gleiche Bedingungen.
 --   Sichtbarkeit: nur owner/partner, sonst forbidden. SECURITY DEFINER + gepinnter search_path + REVOKE PUBLIC.
 --   p: {person_id} (Pflicht)
 --   RUECKGABE: Listen-Karte v1 (gaps leer) | {ok:false, code: forbidden|bad_request}

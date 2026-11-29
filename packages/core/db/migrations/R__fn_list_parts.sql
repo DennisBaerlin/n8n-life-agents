@@ -49,7 +49,7 @@ $$;
 --   RUECKGABE: {ok:true, v:1, count, gaps{..., total}, card:{title, headline, headline_note, sum, sum_note, groups, more:null, stamp}}
 --   Tests: tests/db/finance/test_fn_list_card_*.sql (ueber die Listen-fns)
 -- ============================================================
--- Signatur um p_sum/p_sum_note erweitert: die alte Fassung faellt, sonst bliebe sie als Ueberladung stehen.
+-- Die 6-Parameter-Signatur faellt weg, sonst bliebe sie als Ueberladung neben der neuen stehen.
 DROP FUNCTION IF EXISTS core.fn_list_card_result(int, jsonb, jsonb, jsonb, jsonb, jsonb[]);
 CREATE OR REPLACE FUNCTION core.fn_list_card_result(p_count int, p_gaps jsonb, p_title jsonb, p_headline jsonb,
                                                     p_note jsonb, p_groups jsonb[],

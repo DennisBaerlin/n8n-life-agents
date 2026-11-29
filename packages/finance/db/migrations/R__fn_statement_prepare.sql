@@ -1039,7 +1039,7 @@ BEGIN
     --   Zeilen der gedruckten Datei. Je Zeile auf Cent gerundet (wie fn_statement_match) -> oneoff_out >= unmatched_out.
     --   Grenze: core.config finance.everyday_oneoff_eur in
     --   Kontowaehrung zum period_end per fn_config_eur_in_currency; ohne Kurs oder 0 keine Grenze -> nichts einmalig.
-    v_oo_thr := finance.fn_config_eur_in_currency('everyday_oneoff_eur', 250, v_acct.currency, v_pe);
+    v_oo_thr := finance.fn_config_eur_in_currency('everyday_oneoff_eur', v_acct.currency, v_pe);
     IF v_oo_thr <= 0 THEN v_oo_thr := NULL; END IF;   -- 0 (bzw. auf 0,00 gerundet) waere "alles einmalig" -> keine Regel
     SELECT COALESCE(sum(u.amt) FILTER (WHERE u.amt < 0), 0),
            COALESCE(sum(u.amt) FILTER (WHERE u.amt > 0), 0),

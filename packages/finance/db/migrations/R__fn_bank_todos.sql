@@ -256,7 +256,7 @@ DECLARE
     v_item    jsonb;
     v_round   int;
     v_days    int;
-    v_nudge   text[] := string_to_array(COALESCE(NULLIF(core.fn_config_get('finance', 'finance', 'bank_todo_nudge_days'), ''), '7,21'), ',');
+    v_nudge   text[] := string_to_array(core.fn_config_require('finance', 'finance', 'bank_todo_nudge_days'), ',');
     v_pid     text;
     v_chat    bigint;
     v_key     text;

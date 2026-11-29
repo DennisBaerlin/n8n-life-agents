@@ -179,7 +179,6 @@
     { "file": "packages/finance/db/migrations/R__fn_interest_terms_reason.sql", "literal": "cmp 28", "count": 1, "reason": "law: Monatstag 1-28 (Schema-CHECK schedule_dom und posting_dom)" },
     { "file": "packages/finance/db/migrations/R__fn_match_household_holder.sql", "literal": "cmp 2", "count": 2, "reason": "tech: Token-Mindestlaenge 2 Zeichen bzw. gemeinsam = mind. 2 Personen" },
     { "file": "packages/finance/db/migrations/R__fn_pension_outlook.sql", "literal": "interval 13 months", "count": 1, "reason": "debt: Renteninformation gilt nach 13 Monaten als veraltet (DRV jaehrlich + Puffer); pruefen, kein Key" },
-    { "file": "packages/finance/db/migrations/R__fn_plan_rollout.sql", "literal": "interval 7 days", "count": 1, "reason": "debt: Bank-Zettel-Handoff wartet 7 Tage nach Versand; gleich core.advisor.rollout_wait_days, lesen statt fest" },
     { "file": "packages/finance/db/migrations/R__fn_plan_section_facts.sql", "literal": "cmp 6", "count": 1, "reason": "tech: Anzeige-Deckel 6 Fakten-Zeilen je Plan-Abschnitt" },
     { "file": "packages/finance/db/migrations/R__fn_possible_duplicate_note.sql", "literal": "cmp 3", "count": 1, "reason": "debt: Doppelbuchungs-Hinweis bei gleichem Betrag innerhalb +-3 Tage; pruefen, kein Key" },
     { "file": "packages/finance/db/migrations/R__fn_price_gap_claim.sql", "literal": "interval 20 hours", "count": 1, "reason": "tech: Latch Kurs-Luecken-Karte hoechstens eine je Tag (20 h statt 24 h, Cron-Drift)" },

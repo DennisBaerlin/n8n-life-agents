@@ -35,6 +35,11 @@ BEGIN
   UPDATE finance.bank_todos SET first_sent_at = now() - interval '8 days' WHERE id = v_id;
   r := finance.fn_plan_rollout('finance', NULL);
   IF (r->>'wait')::boolean THEN RAISE EXCEPTION 'FAIL [Wartefenster vorbei]: %', r; END IF;
+  -- Wartefenster = core.advisor.rollout_wait_days (dieselbe Frist wie die Abfolge), keine eigene Zahl
+  UPDATE core.config SET value = '10' WHERE category = 'advisor' AND key = 'rollout_wait_days';
+  r := finance.fn_plan_rollout('finance', NULL);
+  IF NOT (r->>'wait')::boolean THEN RAISE EXCEPTION 'FAIL [Wartefenster aus rollout_wait_days]: %', r; END IF;
+  UPDATE core.config SET value = default_value WHERE category = 'advisor' AND key = 'rollout_wait_days';
   RAISE NOTICE 'PASS Abfolge';
 END $$;
 

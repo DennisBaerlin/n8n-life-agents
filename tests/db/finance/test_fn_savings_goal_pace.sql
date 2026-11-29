@@ -23,7 +23,7 @@ DECLARE
 BEGIN
   INSERT INTO finance.currencies (code, minor_unit) VALUES ('CHF', 2) ON CONFLICT (code) DO NOTHING;
   DELETE FROM finance.fx_rates WHERE quote_currency = 'CHF' OR base_currency = 'CHF';
-  DELETE FROM core.config WHERE package = 'core' AND category = 'advisor' AND key = 'drift_pace_pp';
+  UPDATE core.config SET value = default_value WHERE package = 'core' AND category = 'advisor' AND key = 'drift_pace_pp';
 
   INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__pace_giro__', 'cash', 'EUR', 'active') RETURNING id INTO v_giro;
   INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__pace_pot__', 'cash', 'EUR', 'active') RETURNING id INTO v_pot;
@@ -153,7 +153,9 @@ BEGIN
        OR COALESCE(finance.fn_savings_goal_pace(p.id) = 'unknown', false) IS DISTINCT FROM COALESCE(p.pace_drift_pp > 10 AND p.has_fx_gap, false)
        OR COALESCE(finance.fn_savings_goal_pace(p.id) = 'unmeasurable', false) IS DISTINCT FROM (NOT p.progress_measurable));
   IF v_n <> 0 THEN RAISE EXCEPTION 'FAIL [3a] % Ziele weichen bei Toleranz 10 von der Regel ab', v_n; END IF;
-  INSERT INTO core.config (category, key, value, package) VALUES ('advisor', 'drift_pace_pp', '-5', 'core');
+  ALTER TABLE core.config DISABLE TRIGGER USER;   -- -5 liegt unter dem Manifest-Minimum, prueft nur die Regel der fn
+  UPDATE core.config SET value = '-5' WHERE category = 'advisor' AND key = 'drift_pace_pp';
+  ALTER TABLE core.config ENABLE TRIGGER USER;
   IF finance.fn_savings_goal_pace(g_late) IS DISTINCT FROM 'behind' THEN
     RAISE EXCEPTION 'FAIL [3b] Toleranz -5: drift 0 > -5 -> behind vor reached, got %', finance.fn_savings_goal_pace(g_late); END IF;
   SELECT count(*) INTO v_n FROM finance.savings_goal_progress p
@@ -166,7 +168,7 @@ BEGIN
   UPDATE core.config SET value = '0' WHERE category = 'advisor' AND key = 'drift_pace_pp';
   IF finance.fn_savings_goal_pace(g_late) IS DISTINCT FROM 'reached' THEN
     RAISE EXCEPTION 'FAIL [3d] Toleranz 0: drift 0 = Toleranz -> reached, got %', finance.fn_savings_goal_pace(g_late); END IF;
-  DELETE FROM core.config WHERE package = 'core' AND category = 'advisor' AND key = 'drift_pace_pp';
+  UPDATE core.config SET value = default_value WHERE package = 'core' AND category = 'advisor' AND key = 'drift_pace_pp';
   RAISE NOTICE 'PASS [3] behind|unknown <=> drift > Toleranz, unknown <=> zusaetzlich has_fx_gap, unmeasurable <=> NOT measurable (10 und -5)';
 
   -- ===== 4) has_fx_gap =====

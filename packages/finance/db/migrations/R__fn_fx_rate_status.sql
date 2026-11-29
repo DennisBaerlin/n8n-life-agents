@@ -13,7 +13,7 @@ RETURNS TABLE (code text, last_as_of date, status text) LANGUAGE sql STABLE AS $
   )
   SELECT l.code, l.last_as_of,
          CASE WHEN l.last_as_of IS NULL THEN 'missing'
-              WHEN current_date - l.last_as_of > COALESCE(NULLIF(core.fn_config_get('finance', 'finance', 'fx_stale_days'), '')::numeric, 7) THEN 'stale'
+              WHEN current_date - l.last_as_of > core.fn_config_require('finance', 'finance', 'fx_stale_days')::numeric THEN 'stale'
               ELSE 'ok' END
   FROM last_rate l
 $$;

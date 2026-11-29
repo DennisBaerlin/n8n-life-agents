@@ -14,7 +14,7 @@
 #   required (fn_config_require bzw. Helfer ohne Standard-Argument); where (Datei oder "<workflow> / <knoten>")}.
 
 # Helfer, die selbst Config lesen: Name -> Paket + Kategorie; fallbackArg = Index eines Standard-Arguments ($null = keins).
-$ConfigReadHelpers = @{ 'fn_config_eur_in_currency' = @{ pkg = 'finance'; cat = 'finance'; fallbackArg = 1 } }
+$ConfigReadHelpers = @{ 'fn_config_eur_in_currency' = @{ pkg = 'finance'; cat = 'finance'; fallbackArg = $null } }
 
 # --- Text-Werkzeuge -------------------------------------------------------------------------------------------------
 # SQL-Kommentare raus (quote-aware), Zeilenumbrueche bleiben.
@@ -362,7 +362,7 @@ function Test-ConfigReadScanner {
         @{ sql = "SELECT COALESCE((SELECT value FROM core.config WHERE category='a' AND key='k'),'false') AS g;"; want = 'a.k=false' }
         @{ sql = "IF core.fn_config_get('core','a','k') IS DISTINCT FROM 'true' THEN";                            want = 'a.k=-' }
         @{ sql = "v := core.fn_config_require('core','a','k')::int;";                                             want = 'a.k=-!' }
-        @{ sql = "-- core.fn_config_get('core','a','k')`nSELECT finance.fn_config_eur_in_currency('k', 500, c, d);"; want = 'finance.k=500' }
+        @{ sql = "-- core.fn_config_get('core','a','k')`nSELECT finance.fn_config_eur_in_currency('k', 'EUR', d);"; want = 'finance.k=-!' }
         @{ sql = "SELECT finance.fn_config_eur_in_currency('k', v_c, d);";                                        want = 'finance.k=-!' }
         @{ sql = "r := COALESCE(core.fn_config_get('f','a','r_' || b || '_x')::numeric, CASE b WHEN 'u' THEN 1.5 ELSE 2 END);"; want = 'a.r_*_x=2;a.r_u_x=1.5' }
         @{ sql = "v_def constant jsonb := '{`"s`":900}';`nFOR v_k IN SELECT jsonb_object_keys(v_def) LOOP v_t := core.fn_config_get('core','w', v_k);"; want = 'w.s=900' }

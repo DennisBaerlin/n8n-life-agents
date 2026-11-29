@@ -43,17 +43,17 @@ RETURNS TABLE (goal_id int, name text, target_date date, target_amount numeric, 
                active_plan boolean, accepted boolean, accepted_on date, limit_eur numeric, acceptance_expired boolean,
                needs_acceptance boolean, final_check_date date, headroom_eur numeric, headroom_eur_whole numeric,
                stress_loss_eur numeric, fx_gap boolean, stress_pct numeric)
-LANGUAGE plpgsql   -- late-bound: core.fn_config_get (anderes Paket) muss beim CREATE noch nicht existieren
+LANGUAGE plpgsql   -- late-bound: core.fn_config_require (anderes Paket) muss beim CREATE noch nicht existieren
 STABLE
 AS $$
 #variable_conflict use_column
 BEGIN
     RETURN QUERY
     WITH cfg AS (
-        SELECT GREATEST(COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'derisk_window_months'), '')::int, 60), 1) AS win,
-               COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'derisk_tolerance_pp'), '')::numeric, 10)      AS tol,
-               GREATEST(COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'derisk_accepted_final_months'), '')::int, 12), 0) AS fin,
-               GREATEST(COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'derisk_stress_pct'), '')::numeric, 30), 0) AS stress
+        SELECT GREATEST(core.fn_config_require('core', 'advisor', 'derisk_window_months')::int, 1) AS win,
+               core.fn_config_require('core', 'advisor', 'derisk_tolerance_pp')::numeric      AS tol,
+               GREATEST(core.fn_config_require('core', 'advisor', 'derisk_accepted_final_months')::int, 0) AS fin,
+               GREATEST(core.fn_config_require('core', 'advisor', 'derisk_stress_pct')::numeric, 0) AS stress
     ), dep AS (
         SELECT s.goal_id, sum(s.share_eur) AS share, bool_or(s.has_fx_gap) AS fx_gap
         FROM finance.savings_goal_account_share s

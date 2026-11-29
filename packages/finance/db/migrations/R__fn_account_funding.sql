@@ -75,9 +75,8 @@ BEGIN
     IF NOT FOUND OR v_acct.account_type = 'loan' THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'Funding is only available for non-loan accounts.');
     END IF;
-    v_months := GREATEST(COALESCE(p_horizon_months,
-                                  NULLIF(core.fn_config_get('finance', 'finance', 'funding_horizon_months'), '')::int, 24), 1);
-    v_alert  := LEAST(GREATEST(COALESCE(NULLIF(core.fn_config_get('finance', 'finance', 'funding_alert_months'), '')::int, 3), 1),
+    v_months := GREATEST(COALESCE(p_horizon_months, core.fn_config_require('finance', 'finance', 'funding_horizon_months')::int), 1);
+    v_alert  := LEAST(GREATEST(core.fn_config_require('finance', 'finance', 'funding_alert_months')::int, 1),
                       v_months);
     IF p_alert_only THEN
         v_months := v_alert;

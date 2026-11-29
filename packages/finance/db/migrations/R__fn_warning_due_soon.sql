@@ -16,11 +16,7 @@ BEGIN
     IF p_on IS NULL THEN
         RETURN false;
     END IF;
-    BEGIN
-        v_days := NULLIF(core.fn_config_get('finance', 'advisor', 'handoff_urgent_days'), '')::int;
-    EXCEPTION WHEN OTHERS THEN
-        v_days := NULL;
-    END;
-    RETURN p_on <= core.fn_today() + COALESCE(v_days, 30);
+    v_days := core.fn_config_require('finance', 'advisor', 'handoff_urgent_days')::int;
+    RETURN p_on <= core.fn_today() + v_days;
 END;
 $$;

@@ -64,7 +64,6 @@ Run-Case 'alle Leser ohne Rueckfall, jeder Key gelesen' 0
 $sameSql = $goodSql -replace "v := core.fn_config_require\('finance', 'advisor', 'window'\)::int;", "v := COALESCE(NULLIF(core.fn_config_get('finance','advisor','window'), '')::int, 60);"
 Run-Case 'Rueckfall gleich dem Manifest ist rot' 1 -Sql $sameSql -Says "advisor.window Rueckfall '60'"
 Run-Case 'cron_enable fail-closed bleibt erlaubt' 0 -Sql ($goodSql + "`nSELECT COALESCE(core.fn_config_get('finance','cron_enable','remind'), 'false');")
-Run-Case 'Helfer mit Standard-Argument ist rot' 1 -Sql ($goodSql + "`ny := finance.fn_config_eur_in_currency('fee_eur', 500, v_cur, v_day);") -Says "finance.fee_eur Rueckfall '500'"
 Run-Case 'Rueckfall ueber Variable ist rot' 1 -Sql ($goodSql + "`nv_w := core.fn_config_require('finance','advisor','window')::int;`nRETURN COALESCE(v_w, 12);") -Says "advisor.window Rueckfall '12'"
 Run-Case 'Workflow-SQL mit Rueckfall ist rot' 1 -Query "SELECT COALESCE((SELECT value FROM core.config WHERE category='feature' AND key='gate'),'true') AS gate_on" -Says "agent.finance.x / Read: feature.gate Rueckfall 'true'"
 Run-Case 'Ausdrucks-Rueckfall ist rot' 1 -Expr "={{ `$('L').item.json.general.voice || 'a' }}" -Says "general.voice Rueckfall 'a'"

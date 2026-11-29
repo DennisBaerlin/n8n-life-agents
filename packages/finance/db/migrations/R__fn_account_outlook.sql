@@ -135,8 +135,8 @@ BEGIN
     ELSE
         v_bsrc   := 'default';
         -- Kontowaehrung zum heutigen Kurs (fn_config_eur_in_currency); ohne Kurs der EUR-Wert (bisherige Rueckfallebene)
-        v_buffer := COALESCE(finance.fn_config_eur_in_currency('coverage_buffer_eur', 250, v_acct.currency, CURRENT_DATE),
-                             finance.fn_config_eur_in_currency('coverage_buffer_eur', 250, 'EUR', CURRENT_DATE));
+        v_buffer := COALESCE(finance.fn_config_eur_in_currency('coverage_buffer_eur', v_acct.currency, CURRENT_DATE),
+                             finance.fn_config_eur_in_currency('coverage_buffer_eur', 'EUR', CURRENT_DATE));
     END IF;
     v_short := GREATEST(v_buffer - round(COALESCE(v_min, v_base), 2), 0);
 

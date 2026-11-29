@@ -35,8 +35,7 @@ VOLATILE
 AS $$
 DECLARE
     v_today   date := (now() AT TIME ZONE 'UTC')::date;
-    v_cfg     text := core.fn_config_get('finance', 'finance', 'fx_feed_alert_days');
-    v_days    int  := CASE WHEN v_cfg ~ '^[0-9]{1,3}$' THEN v_cfg::int ELSE 2 END;
+    v_days    int  := core.fn_config_require('finance', 'finance', 'fx_feed_alert_days')::int;
     v_enabled boolean := COALESCE(core.fn_config_get('finance', 'cron_enable', 'refresh_fx_rates') = 'true', false);
     v_last    date;
     v_ecb     date;

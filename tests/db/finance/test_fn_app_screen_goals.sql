@@ -30,8 +30,8 @@ DECLARE
 BEGIN
   INSERT INTO finance.currencies (code, minor_unit) VALUES ('CHF', 2) ON CONFLICT (code) DO NOTHING;
   DELETE FROM finance.fx_rates WHERE quote_currency = 'CHF' OR base_currency = 'CHF';
-  DELETE FROM core.config WHERE package = 'core' AND category = 'advisor' AND key = 'drift_pace_pp';
-  DELETE FROM core.config WHERE package = 'finance' AND category = 'finance' AND key = 'depot_cover_warn_pct';
+  UPDATE core.config SET value = default_value WHERE package = 'core' AND category = 'advisor' AND key = 'drift_pace_pp';
+  UPDATE core.config SET value = default_value WHERE package = 'finance' AND category = 'finance' AND key = 'depot_cover_warn_pct';
 
   INSERT INTO agent.persons (person_id, full_name, role) VALUES
     ('apgl_owner',   'Owner Beispiel',   'owner'),

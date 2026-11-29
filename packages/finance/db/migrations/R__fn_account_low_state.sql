@@ -48,7 +48,7 @@ BEGIN
     IF NOT FOUND OR v_acct.account_type::text IN ('loan', 'stocks_depot', 'crypto_depot') THEN
         RETURN jsonb_build_object('ok', false);
     END IF;
-    v_stale  := COALESCE(NULLIF(core.fn_config_get('finance', 'finance', 'statement_stale_days'), '')::int, 45);
+    v_stale  := core.fn_config_require('finance', 'finance', 'statement_stale_days')::int;
 
     IF EXISTS (SELECT 1 FROM finance.fn_coverage_accounts() c(id) WHERE c.id = p_account_id) THEN
         v_o := finance.fn_account_outlook(p_account_id);

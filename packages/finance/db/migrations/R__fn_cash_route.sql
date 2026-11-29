@@ -87,7 +87,7 @@ BEGIN
         RETURN jsonb_build_object('state', 'tracked', 'wallet_account', jsonb_build_object('id', v_w.id, 'name', v_w.name));
     END IF;
     RETURN jsonb_build_object('state',
-        CASE WHEN COALESCE(core.fn_config_get('finance', 'finance', 'cash_tracking_declined'), 'false') = 'true' THEN 'declined' ELSE 'unasked' END);
+        CASE WHEN core.fn_config_require('finance', 'finance', 'cash_tracking_declined') = 'true' THEN 'declined' ELSE 'unasked' END);
 END;
 $$;
 

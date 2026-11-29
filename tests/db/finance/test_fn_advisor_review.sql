@@ -1196,7 +1196,7 @@ BEGIN
   -- 12-Monats-Fenster: bei 12 Restmonaten darf alles im Depot liegen, bei 13 liegt das Ziel ausserhalb -> kein Alert
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') x WHERE x->>'metric_key' = 'savings_goal_derisk:' || v_g1) THEN
     RAISE EXCEPTION 'FAIL [D4 Config-Fenster]: %', r->'alerts'; END IF;
-  DELETE FROM core.config WHERE category = 'advisor' AND key = 'derisk_window_months';
+  UPDATE core.config SET value = default_value WHERE category = 'advisor' AND key = 'derisk_window_months';
 
   -- (D5) bewusste Ausnahme: gueltige Entscheidung -> still; (D6) abgelaufen (Entscheidung vor dem Stichtag
   -- 12 Monate vor dem Termin, heute danach) -> genau die Meldung "du wolltest es bewusst so"; Latch im Zielmonat y1.

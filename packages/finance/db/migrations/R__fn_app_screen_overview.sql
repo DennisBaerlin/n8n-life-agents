@@ -9,6 +9,8 @@
 --   (finance.networth_items, dieselbe Rechnung, die Teile ergeben die Zeile; groesste zuerst, ohne leere Konten, mehr
 --   als acht -> sieben + „weitere n“; im Aufklappen ist die Doppelung gewollt). Konten und
 --   Depots darin als Konto-Wert (finance.fn_app_account_value), Immobilie/Vorsorge als roher Name.
+--   Darf die Person das Konto-Zeichen aendern (core.fn_app_can_act 'acem'), traegt der Konto-Wert tap und die View
+--   symbol_choices (finance.fn_account_emoji_choices) fuer das Raster.
 --   Abschnitt finance.app.overview.section_liquid: Frage: Woran kommen wir kurzfristig?
 --   Abschnitt finance.app.overview.section_bound: Frage: Was steckt langfristig fest?
 --   Abschnitt finance.app.overview.section_debts: Frage: Was schulden wir?

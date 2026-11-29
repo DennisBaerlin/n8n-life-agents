@@ -41,8 +41,8 @@
 --     mit dem Hinweis „vorlaeufig" wie im Rendite-Abschnitt), dann je Position
 --     „<Name>: Wert · Gewinn" (ohne EUR-Wert der native Wert, ohne Kurs „Kurs fehlt"), hoechstens 8 Zeilen (sonst
 --     „und n weitere Positionen"). Abschnitts-Summe ab zwei Kind-Depots ohne gap.
---   Depot-Auswahl ueberall = finance.fn_visible_depots. Depot-Name (Titel, Rendite-, Kind-Zeile) = Konto-Wert
---     finance.fn_app_account_value (Zeichen + Bank-Kuerzel); Positionen, Banner und ask-Texte bleiben roher Name.
+--   Depot-Auswahl = finance.fn_visible_depots. Depot-Name (Titel, Rendite-, Kind-Zeile) = Konto-Wert finance.fn_app_account_value,
+--     mit tap + View-symbol_choices, wenn core.fn_app_can_act 'acem'; Positionen, Banner und ask-Texte bleiben roh.
 --   ZERO-TRUST-SICHTBARKEIT (core.fn_app_sees_household): owner/partner sehen alle aktiven Depots, alle anderen nur
 --     Depots mit owner_person_id = ich (dann ohne Kinder-Trennung: der Hero ist die eigene Summe, kein Kinder-Abschnitt).
 --   params.probe = true -> {ok, empty, banners}: je Depot mit Kurs veraltet/fehlt ein warn-Banner, target = depot.

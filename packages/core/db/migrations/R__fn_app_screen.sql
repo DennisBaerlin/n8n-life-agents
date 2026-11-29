@@ -27,7 +27,7 @@
 --   bot: echter Benutzername des Bots (core.fn_app_bot_username, sonst null) fuer die Chat-Nachricht der Zeilen „Das kannst du tun“.
 --   RUECKGABE: {ok:true, ui, screens:[{screen, title, icon}], bot, first?:{screen, view}} | {ok:true, ui, view} | {ok, toast} (Aktion) |
 --              core.fn_app_refusal(...); jede unerwartete Ausnahme -> core.fn_app_refusal('error') (Notnetz).
---   Tests: tests/db/core/test_fn_app_screen.sql
+--   Tests: tests/db/core/test_fn_app_screen.sql, tests/db/finance/test_fn_app_action.sql (Aktion)
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_app_screen(p text)
 RETURNS jsonb

@@ -28,7 +28,8 @@
 --   dem Laufzeitende endet.
 --   Der Kreditgeber (lender) ist fuer Haushalts-Betrachter keine schutzwuerdige Information (Owner 2026-10-28; ein Kind
 --   sieht ohnehin nur eigene Kredite); er steht im Aufklappen und als Kuerzel am Zeilennamen (Konto-Wert
---   finance.fn_app_account_value mit dem Zeichen des Kreditkontos). Keine Kontonamen, keine IDs.
+--   finance.fn_app_account_value mit dem Zeichen des Kreditkontos). Keine Kontonamen; eine ID nur im Tipp-Feld tap
+--   (Kreditkonto, nur wer das Zeichen aendern darf: core.fn_app_can_act), dann auch symbol_choices.
 --   ZERO-TRUST-SICHTBARKEIT (core.fn_app_sees_household): owner/partner sehen alle; sonst nur borrower_person_id = ich
 --   (Haushaltskredit mit NULL bleibt unsichtbar).
 --   params.probe = true -> {ok, empty, banners} (eigene schlanke Abfrage: ohne Details und Tilgungs-Simulation).

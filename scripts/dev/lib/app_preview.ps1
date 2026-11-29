@@ -1,7 +1,8 @@
 ﻿#Requires -Version 5.1
 # app_preview.ps1 -- baut die Mini-App-Seite (packages/core/build/app/index.html) ohne Server als eigenstaendige HTML-Seite:
 # echter Renderer (Get-UiRenderLibJs), Texte aus dem Katalog (packages/core und packages/finance, locales/de.json), fetch-Stub, der wie
-# core.fn_app_screen antwortet (Navigation + Startseite, dann jeder Bildschirm einzeln) -- aus dem erfundenen Datenmodell
+# core.fn_app_screen antwortet (Navigation + Startseite, dann jeder Bildschirm einzeln; eine Aktion acem:<id>:<zeichen>
+# ersetzt das Zeichen im Modell und antwortet mit Toast) -- aus dem erfundenen Datenmodell
 # scripts/dev/lib/app_preview_data.json (Form der echten Handler-Antworten, alle Zustaende, nie echte Daten; Repo
 # oeffentlich). Das Telegram-Skript entfaellt (window.Telegram wird gestubbt). Kein Netz, keine DB, kein Container.
 # Verbraucher: per Grep nach app_preview.ps1 (Doku-Bilder, Vorher/Nachher-Vergleich, Freigabe-Bilder, Live-Vorschau im Browser

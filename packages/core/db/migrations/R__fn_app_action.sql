@@ -5,9 +5,10 @@
 --   „<prefix>:…“ (sonst malformed), core.fn_app_can_act (Prefix app_allowed und Rolle; sonst not_allowed, ohne den
 --   Handler zu rufen), danach derselbe Weg wie ein Chat-Knopf: core.fn_dispatch_callback (Member-Gate) -> Registry-
 --   Handler. Idempotent wie der Knopf (der letzte Tipp gilt), darum kein Idempotenz-Schluessel.
---   Nur der Toast des Handlers geht zurueck; owner_notice/choice_card/message bleiben im Chat-Weg.
+--   Nur der Toast des Handlers geht zurueck; owner_notice/choice_card/message verwirft der App-Weg.
 --   Nie RAISE (Notnetz -> core.fn_app_refusal('error')).
---   RUECKGABE: {ok, toast} (toast = Text in der Sprache des Tippenden) | core.fn_app_refusal(...)
+--   RUECKGABE: {ok, toast} (toast = Text in der Sprache des Tippenden; ok:false = Handler-Ablehnung) |
+--              core.fn_app_refusal(malformed | not_allowed | unavailable = Ablehnung ohne Toast | error = ok ohne Toast)
 --   Tests: tests/db/finance/test_fn_app_action.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_app_action(p_chat text, p_person_id text, p_action text)

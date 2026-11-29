@@ -8,6 +8,8 @@
 --   ohne Saldo und ohne Bewegung im Fenster von Zeile 3/4 entfaellt (Verrechnungskonto 0).
 --   Abschnitts-Titel = Konto-Wert (finance.fn_app_account_value: Zeichen + Bank-Kuerzel); Banner und ask-Texte nennen den
 --   rohen Namen.
+--   Darf die Person das Konto-Zeichen aendern (core.fn_app_can_act 'acem'), traegt der Konto-Wert tap und die View
+--   symbol_choices (finance.fn_account_emoji_choices) fuer das Raster.
 --   Kein Hero (die Frage ist je Konto; ein Haushalts-„Abgaenge“ mischt Sparen mit Rechnungen).
 --   Zeilen je Konto — jede Karte gleich gebaut, immer vier (Owner-Abnahme 2026-10-31):
 --     1 Stand heute — Saldo; sub „davon x frei“, wenn Ziel-Geld darauf liegt (finance.fn_account_free_balance); liegt mehr

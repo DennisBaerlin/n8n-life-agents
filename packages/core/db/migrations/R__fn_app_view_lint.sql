@@ -18,8 +18,9 @@
 --        info), ausser ihr Key steht in p_undated_keys (echte Handlungsaufforderung ohne Zahl, z. B. „Kurs fehlt“)
 --     L8 section.value nicht null, obwohl eine Zeile gap:true traegt (Summe waere unvollstaendig)
 --     shape  kaputte Form (View kein Objekt, sections/items/details kein Array, Element kein Objekt, Betrag keine
---            Zahl, Konto-Wert ohne symbol/name-Text oder badge weder Text noch null (Zeile bzw. Abschnitts-Titel), footer weder null noch {text, link{text, url https://…}}) mit Pfad; nie eine Exception, die uebrigen
---            Regeln laufen weiter
+--            Zahl, footer weder null noch {text, link{text, url https://…}}) mit Pfad; nie eine Exception, die uebrigen
+--            Regeln laufen weiter. Konto-Wert (kind account) ohne symbol/name als Text oder badge weder Text noch null ->
+--            shape an der Zeile bzw. am Abschnitts-Titel
 --   path: 0-basiert wie im JSON, z. B. sections[2].items[0].pill
 --   Seiten-uebergreifende Doppelung (dieselbe Zahl auf zwei Tabs) prueft diese fn nicht (Abnahme auf den gerenderten
 --   Seiten, Checkliste Abschnitt 12).

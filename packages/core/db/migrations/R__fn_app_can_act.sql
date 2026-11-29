@@ -5,7 +5,7 @@
 --   ein Bildschirm) UND (Rolle owner ODER member_permeable).
 --   Dispatcher (core.fn_dispatch_callback) und Handler pruefen danach selbst noch einmal (Zero-Trust).
 --   Unbekannte Person, unbekannter Prefix oder NULL -> false. plpgsql, weil core.fn_household_persons in einer
---   alphabetisch spaeteren R__-Datei entsteht. DEFINER: die finance-Handler rufen sie unter ihrer Rolle.
+--   alphabetisch spaeteren R__-Datei entsteht. DEFINER: die Bildschirm-fns der Pakete rufen sie unter ihrer Rolle.
 --   RUECKGABE: boolean
 --   Tests: tests/db/finance/test_fn_app_action.sql
 -- ============================================================

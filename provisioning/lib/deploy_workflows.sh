@@ -467,6 +467,9 @@ deploy_workflows() {
     keep_harness=0
   fi
   [ -n "$remap_json" ] || remap_json='{}'
+  # Platzhalter optionaler Zugaenge ohne Schluessel (nie angelegt) fallen beim Patchen aus dem Knoten (Laufzeit wie vorher: der Knoten
+  # scheitert, onError), sonst lehnt n8n das Veroeffentlichen ab ("Credential … no longer exists"). Pflicht-Platzhalter bleiben (sichtbar).
+  local opt_creds; opt_creds="$(jq -c '[(.credentials // {}) | to_entries[] | select(.key != "_comment" and .value.required == false) | .value.placeholder]' "$REPO_ROOT/packages/$scope/manifest.json" 2>/dev/null || printf '[]')"
 
   local owner_chat; owner_chat="$(_resolve_owner_chat_id)"
   if [ "$owner_chat" = "0" ]; then
@@ -519,12 +522,13 @@ deploy_workflows() {
       fi
       # Zeitplan-Platzhalter nur als exakte String-Werte (jq, kein sed: ein Cron enthaelt '/'). Eingangs-ids und App-Pfad ueber
       # die Umgebung, nie im argv (/proc/<pid>/cmdline ist fuer jeden lesbar, environ nicht).
-      WF_ING_MAP="$ing_map" WF_APP_PATH="$app_path" jq --argjson map "$remap_json" --argjson cfg "$cfg_map" --argjson hitl "$hitl_chat" '
+      WF_ING_MAP="$ing_map" WF_APP_PATH="$app_path" jq --argjson map "$remap_json" --argjson cfg "$cfg_map" --argjson hitl "$hitl_chat" --argjson opt "$opt_creds" '
         ($ENV.WF_ING_MAP | fromjson) as $ing | $ENV.WF_APP_PATH as $app | walk(
           if (type == "object") and (has("credentials")) and ((.credentials | type) == "object")
-          then .credentials |= map_values(
+          then (.credentials |= (map_values(
                  if (type == "object") and (.id != null) and ($map[.id] != null)
                  then .id = $map[.id] else . end)
+                 | with_entries(select(((.value | type) == "object") and ((.value.id // "") as $i | $opt | index([$i])) | not)))) | if .credentials == {} then del(.credentials) else . end
           elif (type == "string") and ($cfg[.] != null) then $cfg[.]
           elif . == "__HITL_CHAT_APPROVAL__" then $hitl
           elif . == "__APP_PATH__" then $app

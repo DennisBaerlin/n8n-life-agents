@@ -29,7 +29,7 @@
     { "path": "packages/finance/db/migrations/R__fn_statement_prepare.sql", "lines": 1496 },
     { "path": "provisioning/lib/backup_cli.sh", "lines": 2269 },
     { "path": "provisioning/lib/common.sh", "lines": 1757 },
-    { "path": "provisioning/lib/deploy_workflows.sh", "lines": 1078 },
+    { "path": "provisioning/lib/deploy_workflows.sh", "lines": 1082, "_reason": "R4-n8n: n8n 2.49.8 lehnt Veroeffentlichen mit nicht vorhandenem Zugang ab -> optionale Platzhalter beim Patchen entfernen" },
     { "path": "provisioning/lib/pkg_lifecycle.sh", "lines": 1265 },
     { "path": "provisioning/lib/release_inputs.sh", "lines": 1545 },
     { "path": "provisioning/lib/seed_data.sh", "lines": 1105 },

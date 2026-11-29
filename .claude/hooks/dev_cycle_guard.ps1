@@ -20,8 +20,9 @@
 # (4) 'git push' mit Ziel main -> scripts/main_push_guard.ps1: der Stand braucht gruene GitHub-Laeufe der Workflows, die der
 #     Push ausloesen wuerde (Weg: zuerst der Integrations-Branch). Rot oder nicht pruefbar = 'deny'. Test: scripts/dev/main_push_guard_test.ps1.
 # Kein jq -> native ConvertFrom-Json. ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
+param([string]$HookInput)   # vom Verteiler lib/guard_dispatch.ps1; direkt gestartet: stdin
 $ErrorActionPreference = 'Stop'
-$raw = [Console]::In.ReadToEnd()
+$raw = if ($PSBoundParameters.ContainsKey('HookInput')) { $HookInput } else { [Console]::In.ReadToEnd() }
 try { $j = $raw | ConvertFrom-Json } catch { exit 0 }
 $cmd = ''
 if ($j.tool_input -and $j.tool_input.command) { $cmd = [string]$j.tool_input.command }

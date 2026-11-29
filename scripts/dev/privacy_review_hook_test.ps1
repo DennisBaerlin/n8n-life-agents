@@ -3,6 +3,8 @@
 # scripts/privacy_review_stamp.ps1, alle als Kopie in einem Wegwerf-Repo mit Wegwerf-Remote. Kein Substrat, keine Kosten, kein Netz.
 # Alle Werte sind erfunden. prek startet ihn, sobald eine der Dateien sich aendert. Mit prek (Resolve-Prek) zusaetzlich der echte
 # Release-Ablauf per git push gegen das Wegwerf-Remote; ohne prek entfaellt dieser Teil (skip).
+# Mit HOOK_VIA_GATE=1 laeuft der Hook ueber .claude/hooks/guard_gate.sh und lib/guard_dispatch.ps1 (scripts/lib/hook_runner.ps1,
+# braucht dann Git-Bash); so startet ihn scripts/dev/guard_gate_test.ps1 als Pflicht-Nachweis.
 # Usage:  .\scripts\dev\privacy_review_hook_test.ps1
 # Exit-Code = Anzahl Fehler.
 . (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
@@ -10,6 +12,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $u8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+. (Join-Path $PSScriptRoot '..\lib\hook_runner.ps1')
 Clear-GitEnvironment
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 $id = [guid]::NewGuid().ToString('N').Substring(0, 12)
@@ -26,7 +29,7 @@ function New-SandboxCommit([string]$Message, [string]$Line = $Message) {
 Initialize-GitSandbox $sandbox
 Invoke-SandboxGit @('init', '-q', '--bare', '-b', 'main', $bare)
 New-Item -ItemType Directory -Force (Join-Path $sandbox '.claude\hooks'), (Join-Path $sandbox 'scripts') | Out-Null
-Copy-Item (Join-Path $repo '.claude\hooks\dev_cycle_guard.ps1') (Join-Path $sandbox '.claude\hooks\')
+Copy-HookSet (Join-Path $sandbox '.claude\hooks') @('dev_cycle_guard.ps1')
 foreach ($name in 'privacy_lint.ps1', 'owner_fact_lint.ps1', 'privacy_outgoing.ps1', 'privacy_review_stamp.ps1', 'release_pin_guard.ps1', 'main_push_guard.ps1',
     'lib\owner_machine.ps1', 'lib\ui_text_review.ps1', 'lib\release_images.ps1', 'lib\hash.ps1', 'lib\ci_wait.ps1', 'lib\main_push.ps1', 'lib\github_runs.ps1') {
     $dst = Join-Path $sandbox "scripts\$name"
@@ -52,14 +55,7 @@ $stampDir = Join-Path $sandbox '.local\privacy_review_stamps'
 
 function Get-HookOutput([string]$Command) {
     $payload = @{ tool_name = 'Bash'; tool_input = @{ command = $Command }; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 5
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = (Get-Process -Id $PID).Path
-    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$hook`""
-    $psi.WorkingDirectory = $sandbox
-    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
-    $p = [System.Diagnostics.Process]::Start($psi)
-    $p.StandardInput.Write($payload); $p.StandardInput.Close()
-    $out = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
+    $out = Invoke-HookProcess -Hook $hook -Payload $payload -Tool 'Bash' -WorkingDirectory $sandbox
     return $out
 }
 function Test-Denied([string]$Command) {

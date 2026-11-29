@@ -25,7 +25,8 @@
 # Grenze: Text-Abgleich und eine Kopie im Worktree; wer den Hook selbst oder die .git-Datei seines Worktrees
 # umschreibt, kommt vorbei. Das faengt kein Hook, die Regel dagegen ist die Maker-Checker-Vorgabe.
 # Test: scripts/dev/owner_window_hook_test.ps1. ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
-$inp = [Console]::In.ReadToEnd()
+param([string]$HookInput)   # vom Verteiler lib/guard_dispatch.ps1; direkt gestartet: stdin
+$inp = if ($PSBoundParameters.ContainsKey('HookInput')) { $HookInput } else { [Console]::In.ReadToEnd() }
 $j = $null
 try { $j = $inp | ConvertFrom-Json } catch { }
 # Kein lesbares JSON: den rohen Text wie einen Befehl pruefen, damit gesperrte Aktionen nicht durchrutschen.

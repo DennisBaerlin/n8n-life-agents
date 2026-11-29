@@ -2,21 +2,22 @@
 # Test des Hooks .claude/hooks/enforce_app_window.ps1 (Mini-App nur mit Zustimmung des Owners): fuettert ihn mit Tool-Aufrufen
 # wie Claude Code (JSON auf stdin) und prueft deny/allow. Kein Substrat, keine Kosten, braucht git. Legt unter $env:TEMP eine
 # Sandbox an (Hook-Kopie, app_grant.txt, Wegwerf-Repos und -Worktree mit Testdateien) und loescht sie am Ende; nie ins echte .claude/.
+# Mit HOOK_VIA_GATE=1 laeuft der Hook ueber .claude/hooks/guard_gate.sh und lib/guard_dispatch.ps1 (scripts/lib/hook_runner.ps1,
+# braucht dann Git-Bash); so startet ihn scripts/dev/guard_gate_test.ps1 als Pflicht-Nachweis.
 # Usage:  .\scripts\dev\app_window_hook_test.ps1
 # Exit-Code = Anzahl Fehler.
 . (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+. (Join-Path $PSScriptRoot '..\lib\hook_runner.ps1')
 Clear-GitEnvironment
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 $sandbox = Join-Path $env:TEMP ("app_window_hook_" + [guid]::NewGuid().ToString('N'))
 $hookDir = Join-Path $sandbox '.claude\hooks'
 New-Item -ItemType Directory -Force $hookDir | Out-Null
 function Add-HookCopy([string]$HooksDir) {
-    New-Item -ItemType Directory -Force $HooksDir | Out-Null
-    Copy-Item (Join-Path $repo '.claude\hooks\enforce_app_window.ps1') $HooksDir
-    Copy-Item (Join-Path $repo '.claude\hooks\lib') $HooksDir -Recurse
+    Copy-HookSet $HooksDir @('enforce_app_window.ps1')
 }
 Add-HookCopy $hookDir
 $hook = Join-Path $hookDir 'enforce_app_window.ps1'
@@ -31,16 +32,7 @@ $ErrorActionPreference = $prev
 # Ein String als $inputObj geht unveraendert auf stdin (Fall: kaputter Input). $envVars gilt nur fuer diesen einen Lauf.
 function Invoke-Hook($tool, $inputObj, $cwd = $sandbox, [hashtable]$envVars = @{}) {
     $payload = if ($inputObj -is [string]) { $inputObj } else { @{ tool_name = $tool; tool_input = $inputObj; cwd = $cwd } | ConvertTo-Json -Compress -Depth 5 }
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = (Get-Process -Id $PID).Path
-    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$hook`""
-    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false
-    foreach ($k in $envVars.Keys) { $psi.EnvironmentVariables[$k] = $envVars[$k] }
-    $p = [System.Diagnostics.Process]::Start($psi)
-    $errTask = $p.StandardError.ReadToEndAsync()
-    $p.StandardInput.Write($payload); $p.StandardInput.Close()
-    $out = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
-    [void]$errTask.Wait(5000)
+    $out = Invoke-HookProcess -Hook $hook -Payload $payload -Tool $tool -Env $envVars
     return $out -match '"permissionDecision":"deny"'
 }
 function Assert-Case($name, $expectDeny, $tool, $inputObj, $cwd = $sandbox, [hashtable]$envVars = @{}) {
@@ -73,6 +65,10 @@ Assert-Case 'Bash Umleitung schreibt'         $true  'Bash'  @{ command = 'echo 
 Assert-Case 'Bash git checkout Pfad'          $true  'Bash'  @{ command = 'git checkout HEAD~1 -- packages/core/build/app/index.html' }
 Assert-Case 'PowerShell Set-Content'          $true  'PowerShell' @{ command = 'Set-Content packages\core\build\app\index.html x' }
 Assert-Case 'Bash perl auf Locale .app.'      $true  'Bash'  @{ command = 'perl -pi -e s/finance.app.accounts.y/z/ packages/finance/locales/de.json' }
+Assert-Case 'Bash Umleitung in Locale .app.'  $true  'Bash'  @{ command = 'echo finance.app.accounts.y >> packages/finance/locales/de.json' }
+Assert-Case 'Bash Umleitung in Manifest'      $true  'Bash'  @{ command = 'echo app_screens > packages/finance/manifest.json' }
+Assert-Case 'Bash Umleitung in Locale ohne .app.' $false 'Bash' @{ command = 'echo finance.note.y >> packages/finance/locales/de.json' }
+Assert-Case 'Bash Locale mit .app. lesen'     $false 'Bash'  @{ command = 'grep finance.app.accounts packages/finance/locales/de.json' }
 Assert-Case 'Bash ohne App-Bezug'             $false 'Bash'  @{ command = 'rm -f /tmp/x; ls docs' }
 Assert-Case 'Grant-Skript ausfuehren'         $true  'PowerShell' @{ command = '.\scripts\grant_app_window.ps1' }
 Assert-Case 'Grant-Skript erwaehnen'          $false 'Bash'  @{ command = 'git log --oneline -- scripts/grant_app_window.ps1' }

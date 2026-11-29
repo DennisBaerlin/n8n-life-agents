@@ -160,6 +160,22 @@ try {
     $r = Invoke-Hook (New-Payload 's7' 'PostToolUse' @{ tool_response = ('x' * 3000000) })
     Check 'grosse_eingabe_working' ($r.Code -eq 0 -and (Get-Note 's7').state -eq 'working')
 
+    # PostToolUse laeuft async: startet er vor dem Stop-Hook und schreibt erst danach, bleibt der Stop-Zettel stehen.
+    $null = Invoke-Hook (New-Payload 'r1' 'PostToolUse')
+    $env:CLAUDE_PROJECT_DIR = $wt
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $shell
+    $psi.Arguments = (($shellArgs + @('-File', "`"$hook`"")) -join ' ')
+    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
+    $late = [System.Diagnostics.Process]::Start($psi)
+    Start-Sleep -Milliseconds 300
+    $null = Invoke-Hook (New-Payload 'r1' 'Stop')
+    $late.StandardInput.Write(((New-Payload 'r1' 'PostToolUse') | ConvertTo-Json -Compress)); $late.StandardInput.Close()
+    [void]$late.StandardOutput.ReadToEnd(); $late.WaitForExit()
+    Check 'spaeter_posttooluse_ueberschreibt_stop_nicht' ((Get-Note 'r1').state -eq 'done') (Get-NoteText 'r1')
+    $null = Invoke-Hook (New-Payload 'r1' 'PostToolUse')
+    Check 'naechster_posttooluse_wieder_working' ((Get-Note 'r1').state -eq 'working')
+
     # Kaputte Eingaben: Exit 0, kein Zettel, keine Ausgabe.
     $count = @(Get-ChildItem $dir -File).Count
     $bad = @(

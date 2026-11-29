@@ -4,12 +4,15 @@
 # Grant-Dateien liegen nur dort, das echte .claude/ bleibt unberuehrt. Kein Substrat, kein Netz, keine Kosten.
 # Prueft: Suche im Haupt-Checkout, geschlossen/abgelaufen, fail-closed und die Umgehungswege (Umgebungsvariablen, Pfade im Aufruf);
 # dazu das immer gesperrte Oeffnen des Fensters selbst (Grant-Skript, Schreiben der Grant-Datei).
+# Mit HOOK_VIA_GATE=1 laeuft der Hook ueber .claude/hooks/guard_gate.sh und lib/guard_dispatch.ps1 (scripts/lib/hook_runner.ps1,
+# braucht dann Git-Bash); so startet ihn scripts/dev/guard_gate_test.ps1 als Pflicht-Nachweis.
 # Usage:  .\scripts\dev\owner_window_hook_test.ps1
 # Exit-Code = Anzahl Fehler.
 . (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+. (Join-Path $PSScriptRoot '..\lib\hook_runner.ps1')
 Clear-GitEnvironment
 $HookSource = Join-Path $PSScriptRoot '..\..\.claude\hooks\enforce_owner_window.ps1'
 $PowerShellExe = (Get-Process -Id $PID).Path
@@ -28,10 +31,7 @@ function Invoke-QuietGit([string]$Dir, [string[]]$GitArgs) {
     if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') fehlgeschlagen" }
 }
 function Add-HookCopy([string]$Checkout) {
-    $dir = Join-Path $Checkout '.claude\hooks'
-    New-Item -ItemType Directory -Force $dir | Out-Null
-    Copy-Item $HookSource $dir
-    Copy-Item (Join-Path (Split-Path $HookSource) 'lib') $dir -Recurse
+    Copy-HookSet (Join-Path $Checkout '.claude\hooks') @('enforce_owner_window.ps1')
 }
 function Get-GrantPath([string]$Checkout) { Join-Path $Checkout '.claude\owner_grant.txt' }
 function Set-Grant([string]$Checkout, [int]$Minutes) {
@@ -46,17 +46,7 @@ function Clear-Grants {
 function Invoke-Hook([string]$Checkout, [string]$Tool, $InputObj, [hashtable]$Env = @{}, [string]$Cwd = $Checkout) {
     $payload = if ($InputObj -is [string]) { $InputObj } else { @{ tool_name = $Tool; tool_input = $InputObj; cwd = $Cwd } | ConvertTo-Json -Compress -Depth 5 }
     $hook = Join-Path $Checkout '.claude\hooks\enforce_owner_window.ps1'
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = $PowerShellExe
-    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$hook`""
-    $psi.WorkingDirectory = $Checkout
-    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false
-    foreach ($k in $Env.Keys) { $psi.EnvironmentVariables[$k] = $Env[$k] }
-    $p = [System.Diagnostics.Process]::Start($psi)
-    $errTask = $p.StandardError.ReadToEndAsync()
-    $p.StandardInput.Write($payload); $p.StandardInput.Close()
-    $out = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
-    [void]$errTask.Wait(5000)
+    $out = Invoke-HookProcess -Hook $hook -Payload $payload -Tool $Tool -Env $Env -WorkingDirectory $Checkout
     return $out -match '"permissionDecision":"deny"'
 }
 function Assert-Case([string]$Name, [bool]$ExpectDeny, [string]$Checkout, [string]$Tool, $InputObj, [hashtable]$Env = @{}, [string]$Cwd = '') {

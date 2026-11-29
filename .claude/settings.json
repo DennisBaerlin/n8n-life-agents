@@ -9,15 +9,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"$CLAUDE_PROJECT_DIR/.claude/hooks/enforce_owner_window.ps1\""
-          },
-          {
-            "type": "command",
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"$CLAUDE_PROJECT_DIR/.claude/hooks/dev_cycle_guard.ps1\""
-          },
-          {
-            "type": "command",
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"$CLAUDE_PROJECT_DIR/.claude/hooks/enforce_no_push.ps1\""
+            "command": "source \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_gate.sh\" shell"
           }
         ]
       },
@@ -31,11 +23,11 @@
         ]
       },
       {
-        "matcher": "Edit|Write|NotebookEdit|Bash|PowerShell",
+        "matcher": "Edit|Write|NotebookEdit",
         "hooks": [
           {
             "type": "command",
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"$CLAUDE_PROJECT_DIR/.claude/hooks/enforce_app_window.ps1\""
+            "command": "source \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_gate.sh\" edit"
           }
         ]
       },
@@ -73,7 +65,7 @@
           {
             "type": "command",
             "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"$CLAUDE_PROJECT_DIR/.claude/hooks/session_status.ps1\"",
-            "timeout": 10
+            "async": true
           }
         ]
       }

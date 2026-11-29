@@ -5,12 +5,15 @@
 # master-Images geaendert hat. Kein Substrat, kein Netz, keine Kosten; alle Werte erfunden. prek startet ihn bei Aenderungen.
 # Prueft auch den prek-pre-push-Weg (nur PRE_COMMIT_*-Variablen, Exit 0/1/2) und: ohne Owner-Maschine (keine Liste, keine echte
 # Chat-ID) sperrt nichts.
+# Mit HOOK_VIA_GATE=1 laeuft der Hook ueber .claude/hooks/guard_gate.sh und lib/guard_dispatch.ps1 (scripts/lib/hook_runner.ps1,
+# braucht dann Git-Bash); so startet ihn scripts/dev/guard_gate_test.ps1 als Pflicht-Nachweis.
 # Usage:  .\scripts\dev\release_pin_guard_test.ps1
 # Exit-Code = Anzahl Fehler.
 . (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 $u8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+. (Join-Path $PSScriptRoot '..\lib\hook_runner.ps1')
 Clear-GitEnvironment
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 $id = [guid]::NewGuid().ToString('N').Substring(0, 12)
@@ -34,7 +37,7 @@ function Set-Pin([string]$Hex) {
 Initialize-GitSandbox $sandbox
 Invoke-SandboxGit @('init', '-q', '--bare', '-b', 'main', $bare)
 New-Item -ItemType Directory -Force (Join-Path $sandbox '.claude\hooks') | Out-Null
-Copy-Item (Join-Path $repo '.claude\hooks\dev_cycle_guard.ps1') (Join-Path $sandbox '.claude\hooks\')
+Copy-HookSet (Join-Path $sandbox '.claude\hooks') @('dev_cycle_guard.ps1')
 foreach ($name in 'privacy_lint.ps1', 'owner_fact_lint.ps1', 'privacy_outgoing.ps1', 'privacy_review_stamp.ps1', 'release_pin_guard.ps1', 'main_push_guard.ps1',
     'lib\owner_machine.ps1', 'lib\ui_text_review.ps1', 'lib\release_images.ps1', 'lib\hash.ps1', 'lib\ci_wait.ps1', 'lib\main_push.ps1', 'lib\github_runs.ps1') {
     $dst = Join-Path $sandbox "scripts\$name"
@@ -57,14 +60,7 @@ $guard = Join-Path $sandbox 'scripts\release_pin_guard.ps1'
 # Hook-Entscheidung: 'pin' (Release-Pin-Sperre), 'deny' (andere Sperre, z. B. Pruefstempel), 'free'.
 function Get-HookVerdict([string]$Command) {
     $payload = @{ tool_name = 'Bash'; tool_input = @{ command = $Command }; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 5
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = (Get-Process -Id $PID).Path
-    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$hook`""
-    $psi.WorkingDirectory = $sandbox
-    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
-    $p = [System.Diagnostics.Process]::Start($psi)
-    $p.StandardInput.Write($payload); $p.StandardInput.Close()
-    $out = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
+    $out = Invoke-HookProcess -Hook $hook -Payload $payload -Tool 'Bash' -WorkingDirectory $sandbox
     if ($out -match '"permissionDecision":"deny"' -and $out -match 'RELEASE-TAG GESPERRT') { return 'pin' }
     if ($out -match '"permissionDecision":"deny"') { return 'deny' }
     return 'free'

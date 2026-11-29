@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # Fehl- und Gutfaelle von scripts/skill_ref_lint.ps1 in einem Wegwerf-Baum (-Root): ein Verweis auf einen Skill ohne
-# Ordner (in CLAUDE.md, Regel, Skill oder Hook), ein abweichender Name im Skill-Kopf, ein Ordner ohne SKILL.md und eine
-# unbenutzte Ausnahme werden rot; Pfade, URLs und Schraegstrich-Aufzaehlungen bleiben gruen. Dazu der echte Baum.
+# Ordner (in CLAUDE.md, Regel, Skill oder Hook), ein abweichender Name im Skill-Kopf, ein Ordner ohne SKILL.md, eine
+# unbenutzte Ausnahme und ein fehlerhafter Agenten-Kopf (Modell, Werkzeuge, Aufrufer) werden rot; Pfade, URLs und Schraegstrich-Aufzaehlungen bleiben gruen. Dazu der echte Baum.
 # Kein Docker, kein Netz.
 # Usage: .\scripts\dev\skill_ref_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 . (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
@@ -36,6 +36,27 @@ Test-Case 'Kopf ohne Name' @{ $S = "---`ndescription: x`n---`nname: feature" } $
 Test-Case 'Skill-Ordner ohne SKILL.md' @{ '.claude/skills/leer/notiz.md' = 'x' } $true 'ohne SKILL.md'
 Test-Case 'unbenutzte Ausnahme' @{} $true "Ausnahme 'doctor'" 'clear,doctor'
 Test-Case 'Ausnahme, die es als Skill gibt' @{} $true "Ausnahme 'feature'" 'clear,feature'
+
+# Agenten-Koepfe (.claude/agents/*.md). Der Aufrufer in CLAUDE.md haelt den Fall frei vom Waisen-Befund.
+$A = '.claude/agents/pruefer.md'   # lint-ignore: erfundene Datei
+$ruft = 'Ablauf `/feature`, danach /clear. Agent `pruefer`.'
+function Test-Agent([string]$Name, [string]$Front, [bool]$ExpectRed, [string]$ExpectText = '', [string]$Caller = $ruft) {
+    Test-Case $Name @{ $A = "---`n$Front`n---`nText"; 'CLAUDE.md' = $Caller } $ExpectRed $ExpectText
+}
+$ok = "name: pruefer`ndescription: x`nmodel: sonnet`ntools: Read, Grep, Glob"
+Test-Agent 'Agent mit Modell und Lese-Werkzeugen ist gruen' $ok $false
+Test-Agent 'Agent mit disallowedTools ist gruen' "name: pruefer`ndescription: x`nmodel: opus`ndisallowedTools: Edit, Write, NotebookEdit" $false
+Test-Agent 'Agent ohne model' ($ok -replace "`nmodel: sonnet", '') $true 'kein model'
+Test-Agent 'Agent mit model inherit' ($ok -replace 'model: sonnet', 'model: inherit') $true 'kein model'
+Test-Agent 'Agent-Name weicht vom Dateinamen ab' ($ok -replace 'name: pruefer', 'name: other') $true "name 'other'"
+Test-Agent 'Agent ohne description' ($ok -replace "`ndescription: x", '') $true 'description'
+Test-Agent 'Agent mit zu langer description' ($ok -replace 'description: x', ('description: ' + ('a' * 301))) $true 'description'
+Test-Agent 'Agent mit Schreib-Werkzeug' "$ok, Write" $true 'Schreib-Werkzeug'
+Test-Agent 'Agent ohne Werkzeug-Grenze' ($ok -replace "`ntools: Read, Grep, Glob", '') $true 'Schreib-Werkzeug'
+Test-Agent 'Agent mit unvollstaendiger Sperre' "name: pruefer`ndescription: x`nmodel: sonnet`ndisallowedTools: Edit, Write" $true 'Schreib-Werkzeug'
+Test-Agent 'Agent mit memory (laege im oeffentlichen Repo)' "$ok`nmemory: project" $true 'memory'
+Test-Agent 'Agent, den kein Skill und keine CLAUDE.md nennt' $ok $true 'kein Aufrufer' 'Ablauf `/feature`, danach /clear.'
+Test-Case 'Agent ueber 10 KB' @{ $A = "---`n$ok`n---`n" + ('a' * 10300); 'CLAUDE.md' = $ruft } $true '10 KB'
 
 $real = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint) -join "`n"
 if ($LASTEXITCODE -eq 0) { Write-Host '  PASS echter Baum ist gruen' -ForegroundColor Green }

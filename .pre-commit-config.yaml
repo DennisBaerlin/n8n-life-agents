@@ -944,7 +944,7 @@ repos:
 
       - id: skill-ref-lint
         # ls-files-ok: listet nur die getrackten CLAUDE.md-Dateien, der Filter trifft jede.
-        name: skill_ref_lint (every /skillname in CLAUDE.md, rules, skills and hooks names a folder under .claude/skills; name in the head equals the folder)
+        name: skill_ref_lint (every /skillname in CLAUDE.md, rules, skills and hooks names a folder under .claude/skills; name in the head equals the folder; every .claude/agents file has a model, no write tools and a caller)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/skill_ref_lint.ps1
         pass_filenames: false
@@ -959,7 +959,7 @@ repos:
         stages: [pre-push]
 
       - id: skill-ref-lint-test
-        name: skill_ref_lint_test (an unknown /name, a wrong skill head and a stale exception turn skill_ref_lint red; paths stay green; no Docker)
+        name: skill_ref_lint_test (an unknown /name, a wrong skill head, a wrong agent head and a stale exception turn skill_ref_lint red; paths stay green; no Docker)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/skill_ref_lint_test.ps1
         pass_filenames: false

@@ -6,7 +6,7 @@
 #
 # Checks (die Nummern sind stabile IDs, keine Lesereihenfolge; im Code liegt Block 6 vor Block 5):
 #   1) Backtick-Tokens mit Pfad-Gestalt (scripts|tests|packages|docs|.claude) im Doku-Korpus (CLAUDE.md, SKILL.md,
-#      docs/reference/*.md, .claude/rules/**/*.md) -> muessen existieren (gitignorte Pfade ausgenommen).
+#      docs/reference/*.md, .claude/rules/**/*.md, .claude/agents/*.md) -> muessen existieren (gitignorte Pfade ausgenommen).
 #   2) Bare Dateinamen-Tokens (*.ps1/*.sql) in der Doku -> muessen irgendwo unter scripts/tests/packages/docs liegen.
 #   3) Harte Case-Counts / ID-Ranges im gesamten Doku-Korpus -> Verstoss (Counts via .Count verifizieren).
 #   3b) Gezaehlte Agenten ("sieben Spezialisten") in Doku-Korpus, README/AGENTS/CONTRIBUTING und Site-Quellen.
@@ -64,6 +64,8 @@ $docFiles = @(Get-ChildItem -Path $RepoRoot -Recurse -Filter 'CLAUDE.md' |
 # Skills (.claude/skills/*/SKILL.md) tragen Pfad-/Sektions-Zeiger -> derselbe Korpus. Nur der Skills-Ordner,
 # relativ zu $RepoRoot; die transienten Worktrees unter .claude/worktrees/** bleiben draussen.
 $docFiles += @(Get-ChildItem -Path (Join-Path $RepoRoot '.claude\skills') -Recurse -Filter 'SKILL.md' -ErrorAction SilentlyContinue)
+# Agenten-Typen (.claude/agents/*.md) tragen ihren Pruef-Massstab als Zeiger -> derselbe Korpus.
+$docFiles += @(Get-ChildItem -Path (Join-Path $RepoRoot '.claude\agents') -Filter '*.md' -ErrorAction SilentlyContinue)
 # Referenz-Doku (docs/reference/*.md) + pfad-gebundene Regeln (.claude/rules/*.md) tragen den aus den Sub-CLAUDE.mds
 # ausgelagerten Text -> derselbe Korpus: Pfad-Tokens, Counts, Write-Tools-Tabelle (Check 4) und Sektions-Zeiger (Check 8).
 $docFiles += @(Get-ChildItem -Path (Join-Path $RepoRoot 'docs\reference') -Filter '*.md' -ErrorAction SilentlyContinue)

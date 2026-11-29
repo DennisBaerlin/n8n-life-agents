@@ -233,7 +233,7 @@ function Get-SqlReads([string]$Sql) {
         if ($sel -lt 0) { continue }
         if ($mask.Substring($sel, $m.Index - $sel) -notmatch '(?i)(?<![\w])(?:[a-z_]\w*\.)?value\b') { continue }
         $fnAt = [regex]::Matches($code.Substring(0, $sel), '(?i)CREATE\s+OR\s+REPLACE\s+FUNCTION\s+(?:\w+\.)?(\w+)')
-        if ($fnAt.Count -and $fnAt[$fnAt.Count - 1].Groups[1].Value -eq 'fn_config_get') { continue }   # das Lesefenster selbst
+        if ($fnAt.Count -and $fnAt[$fnAt.Count - 1].Groups[1].Value -in @('fn_config_get', 'fn_config_require')) { continue }   # die Lesefenster selbst
         $end = $m.Index + $m.Length; $d = 0
         while ($end -lt $mask.Length) {
             $c = $mask[$end]

@@ -259,6 +259,9 @@ BEGIN
     IF to_regprocedure('core.fn_config_get(text, text, text)') IS NOT NULL THEN
         EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_config_get(text, text, text) TO %I, %I', v_rw, v_ro);
     END IF;
+    IF to_regprocedure('core.fn_config_require(text, text, text)') IS NOT NULL THEN
+        EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_config_require(text, text, text) TO %I, %I', v_rw, v_ro);
+    END IF;
     -- Monitor-Trigger-Summary-Fenster: der Advisor-Cron (finance_ro) liest die
     -- armed/fired-Zaehler aus agent.monitor_triggers (fuer enge Rollen gesperrt) ueber dieses Fenster.
     IF to_regprocedure('core.fn_monitor_trigger_summary(text)') IS NOT NULL THEN

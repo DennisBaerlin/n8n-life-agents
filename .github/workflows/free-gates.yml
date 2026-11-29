@@ -185,7 +185,7 @@ jobs:
   # Matrix und braucht dessen Basis-Image nicht.
   backup-roundtrip:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       N8NTEST_RUNTIME: compose
       N8NTEST_CONTAINER: lastack
@@ -216,6 +216,16 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}   # die Skripte erwarten die Windows-Variable $env:TEMP
         run: ./scripts/dev/backup_roundtrip_test.ps1
+
+      # Die Faelle der Matrix-Suiten backup_<n> auch im Verbund (dort liegt das Sicherungs-Ziel in einem Ordner auf dem Rechner);
+      # -Reset davor, weil der Roundtrip einen wiederhergestellten Stand hinterlaesst.
+      - name: Sicherungs-Faelle im Verbund
+        shell: pwsh
+        env:
+          TEMP: ${{ runner.temp }}   # die Skripte erwarten die Windows-Variable $env:TEMP
+        run: |
+          ./scripts/dev/bootstrap_test_stack.ps1 -Reset
+          ./scripts/dev/backup_test.ps1 -Verbose
 
       # Die Container des Verbunds schreiben Dateien in den Log-Ordner (Sicherungen, Attrappen-Protokolle) mit ihrem Nutzer und 0600:
       # der Runner darf sie nicht lesen (upload-artifact: EACCES), und die verschluesselte Sicherung gehoert ohnehin nicht ins

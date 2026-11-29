@@ -1010,6 +1010,8 @@ BEGIN
                  WHERE a->>'metric_key' = 'savings_goal_unmeasurable:__p3_old_goal__'
                    AND (a->'msg')::text LIKE '%finance.advisor.savings_goal_unmeasurable%') THEN
     RAISE EXCEPTION 'FAIL [G1]: savings_goal_unmeasurable-Alert fehlt (alerts=%)', r->'alerts'; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') x WHERE COALESCE((x->>'acceptable')::boolean, false) <> (x->>'kind' IN ('maintenance_reserve_missing', 'maintenance_reserve_low', 'savings_goal_unmeasurable'))) THEN
+    RAISE EXCEPTION 'FAIL [acceptable nur an Empfehlungen]: %', r->'alerts'; END IF;
   IF (r->'digest'->'lines')::text NOT LIKE '%finance.advisor.digest_goal_line_unmeasurable%' THEN
     RAISE EXCEPTION 'FAIL [G1]: Digest zeigt das Ziel nicht als "nicht messbar"'; END IF;
   RAISE NOTICE 'PASS [G1: Ziel ohne Topf -> nicht messbar (Alert + Digest), kein savings_pace]';
@@ -1186,6 +1188,9 @@ BEGIN
      OR (a->'msg')::text NOT LIKE '%finance.advisor.goal_derisk"%' OR (a->'msg')::text NOT LIKE '%finance.advisor.goal_derisk_plan%'
      OR (a->'msg')::text NOT LIKE '%finance.advisor.goal_derisk_keep%' THEN
     RAISE EXCEPTION 'FAIL [D1 derisk-Alert]: %', a; END IF;
+  IF a->>'accept_via' IS DISTINCT FROM 'bookkeeper' THEN RAISE EXCEPTION 'FAIL [D1 accept_via]: %', a; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') x WHERE COALESCE((x->>'acceptable')::boolean, false) <> (x->>'kind' IN ('maintenance_reserve_missing', 'maintenance_reserve_low', 'savings_goal_unmeasurable'))) THEN
+    RAISE EXCEPTION 'FAIL [acceptable nur an Empfehlungen]: %', r->'alerts'; END IF;
   -- (D2)/(D3)
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') x WHERE x->>'metric_key' IN ('savings_goal_derisk:' || v_g2, 'savings_goal_derisk:' || v_g3)) THEN
     RAISE EXCEPTION 'FAIL [D2/D3]: Alert ausserhalb des Fensters bzw. unter der Toleranz'; END IF;
@@ -1265,6 +1270,11 @@ BEGIN
     RAISE EXCEPTION 'FAIL [MR2 fehlende Ruecklage]: %', r->'alerts'; END IF;
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') x WHERE x->>'metric_key' = 'maintenance_reserve_missing:' || v_haus) THEN
     RAISE EXCEPTION 'FAIL [MR2 Haus hat eine Ruecklage]'; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') x WHERE COALESCE((x->>'acceptable')::boolean, false) <> (x->>'kind' IN ('maintenance_reserve_missing', 'maintenance_reserve_low', 'savings_goal_unmeasurable'))) THEN
+    RAISE EXCEPTION 'FAIL [acceptable nur an Empfehlungen]: %', r->'alerts'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') x WHERE x->>'metric_key' = 'maintenance_reserve_missing:' || v_grund AND (x->>'acceptable')::boolean)
+     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') x WHERE x->>'metric_key' = 'maintenance_reserve_low:' || v_haus AND (x->>'acceptable')::boolean) THEN
+    RAISE EXCEPTION 'FAIL [MR acceptable]: %', r->'alerts'; END IF;
   -- Digest: eigene Zeile, kein savings_pace/goal_reached fuer die Ruecklage
   IF (r->'digest'->'lines')::text NOT LIKE '%finance.advisor.digest_maintenance_line%' THEN
     RAISE EXCEPTION 'FAIL [MR3 Digest-Zeile]: %', r->'digest'->'lines'; END IF;

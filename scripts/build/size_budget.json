@@ -15,7 +15,7 @@
     { "path": "packages/core/db/migrations/R__fn_advisor_save_section.sql", "lines": 514 },
     { "path": "packages/finance/build/workflows/agent.finance.ps1", "lines": 1087, "bytes": 218719, "line_chars": 6127, "_reason": "Listen im Chat r4-listen (Owner-Freigabe Plan 2026-11-28)" },
     { "path": "packages/finance/build/workflows/agent.finance_advisor.ps1", "line_chars": 7547 },
-    { "path": "packages/finance/db/migrations/R__fn_advisor_review.sql", "lines": 1194 },
+    { "path": "packages/finance/db/migrations/R__fn_advisor_review.sql", "lines": 1198, "_reason": "S4r4 acceptable/accept_via je Alert-Art (bewusst so entschieden), Kopf + 2 Zeilen" },
     { "path": "packages/finance/db/migrations/R__fn_app_screen_depot.sql", "lines": 423 },
     { "path": "packages/finance/db/migrations/R__fn_app_screen_goals.sql", "lines": 613 },
     { "path": "packages/finance/db/migrations/R__fn_apply_bank_statement.sql", "lines": 524 },
@@ -42,7 +42,7 @@
     { "path": "tests/agent/core/infra_cases.json", "lines": 804 },
     { "path": "tests/agent/core/orch_cases.json", "lines": 729 },
     { "path": "tests/agent/core/real_ingress_cases.json", "lines": 1865, "bytes": 121550, "_reason": "S4r4 selfpin: Faelle ri127/ri128 (eigener Bot / pinned_message), Liste ohne Folgesatz: ri129/ri130" },
-    { "path": "tests/agent/finance/advisor_cases.json", "bytes": 212349, "line_chars": 14295 },
+    { "path": "tests/agent/finance/advisor_cases.json", "bytes": 215100, "line_chars": 14295, "_reason": "S4r4 ac43/ac44 bewusst so entschieden (Plan v2 r4-advisor-hinweis)" },
     { "path": "tests/agent/finance/e2e_cases.json", "lines": 775, "bytes": 137658 },
     { "path": "tests/agent/finance/finance_cases.json", "lines": 1579, "bytes": 223919 },
     { "path": "tests/mock_llm/scenarios.json", "lines": 2536, "bytes": 188479 }

@@ -679,11 +679,11 @@ function New-AdvisorGateChain {
 # (DB-Fehler) fehlt nur der Kopf. $DomainJs = roher JS-Ausdruck der Domaene (E2E-Sentinel wie bei den Plan-Werkzeugen).
 function New-AdvisorConversationRead {
     param([Parameter(Mandatory)][int[]]$Pos, [Parameter(Mandatory)][string]$StartNode, [Parameter(Mandatory)][string]$DomainJs,
-          [string]$Name = 'Advisor conversation read')
+          [string]$Name = 'Advisor conversation read', [switch]$ReviewBlock)
     $n = Build-Pg $Name $Pos `
         ("=SELECT core.fn_advisor_progress(jsonb_build_object('domain', (`$1::jsonb)->>'domain', 'chat_id', (`$1::jsonb)->>'chat_id')) AS progress, " +
          "core.fn_open_chat_prompt((`$1::jsonb)->>'chat_id') AS open_prompt, " +
-         "core.fn_advisor_open_points((`$1::jsonb)->>'domain', (`$1::jsonb)->>'chat_id') AS open_points, " +
+         "core.fn_advisor_open_points((`$1::jsonb)->>'domain', (`$1::jsonb)->>'chat_id') AS open_points, " + $(if ($ReviewBlock) { "core.fn_advisor_review_block((`$1::jsonb)->>'domain', (`$1::jsonb)->>'chat_id') AS review_block, " } else { "" }) +
          "(SELECT string_agg(DISTINCT p.domain || CASE WHEN p.status = 'draft' THEN ' (draft)' ELSE '' END, ', ' ORDER BY p.domain || CASE WHEN p.status = 'draft' THEN ' (draft)' ELSE '' END) " +
          "FROM agent.advisor_plans p JOIN core.advisors a ON a.domain = p.domain WHERE p.status IN ('active', 'draft') AND p.domain <> (`$1::jsonb)->>'domain' AND core.fn_package_active(a.package) " +
          "AND CASE WHEN p.person_id IS NULL THEN core.fn_sender_sees_household((`$1::jsonb)->>'chat_id') ELSE p.person_id = core.fn_chat_person((`$1::jsonb)->>'chat_id')->>'person_id' END) AS other_plans;") `
@@ -692,7 +692,7 @@ function New-AdvisorConversationRead {
 }
 
 # JS-Ausdruck (ohne ={{ }}) fuer das Ende des System-Prompts: '' oder Zeilen progress (mit '| next <schritt>' aus rollout_next) /
-# open_prompt / open_points / other_plans. Die offene
+# open_prompt / open_points / other_plans / review_block (core.fn_advisor_review_block; nur mit -ReviewBlock, wenn der Prompt daily_check erklaert). Die offene
 # Frage nur, wenn sie diesem Agenten gehoert ($AgentName = Wert von agent.chat_prompts.agent).
 function Get-AdvisorConversationHeadJs([string]$AgentName, [string]$ReadNode = 'Advisor conversation read') {
     return "(() => { const r = `$('$ReadNode').item.json || {}; " +
@@ -701,7 +701,7 @@ function Get-AdvisorConversationHeadJs([string]$AgentName, [string]$ReadNode = '
         "if (pr.ok === true) { const cur = pr.current || null; out.push('progress: ' + (cur && cur.n ? 'part ' + cur.n + ' of ' + (pr.parts_total || 0) + ' (' + cur.section_key + ')' : 'all ' + (pr.parts_total || 0) + ' parts present') + ' | ' + (pr.parts_done || 0) + ' done | mode ' + pr.mode + ' | phase ' + pr.phase + (pr.rollout_next ? ' | next ' + pr.rollout_next : '')); } " +
         "if (op && op.id && String(op.agent || '') === '$AgentName') { out.push('open_prompt: ' + op.kind + ' ' + JSON.stringify(String(op.label || '')) + ' (' + op.id + ')'); } " +
         "if (Array.isArray(pts) && pts.length) { out.push('open_points: ' + pts.map(o => '[' + o.id + '] ' + o.text).join('; ')); } " +
-        "if (r.other_plans) { out.push('other_plans: ' + String(r.other_plans)); } " +
+        "if (r.other_plans) { out.push('other_plans: ' + String(r.other_plans)); } if (r.review_block) { out.push(String(r.review_block)); } " +
         "return out.length ? '\n' + out.join('\n') : ''; })()"
 }
 

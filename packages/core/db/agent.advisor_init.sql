@@ -71,6 +71,24 @@ CREATE TABLE IF NOT EXISTS agent.plan_reminder_declines (
 CREATE UNIQUE INDEX IF NOT EXISTS plan_reminder_declines_key
     ON agent.plan_reminder_declines (domain, person_id, lower(btrim(label))) NULLS NOT DISTINCT;
 
+-- Bewusst so entschiedene Empfehlungen der Plan-Pruefung: core.fn_advisor_review_evaluate/_read lassen den Alert weg,
+-- solange er acceptable traegt und seine latch_keys enthalten sind. Schreibweg nur core.fn_plan_sync (Karte).
+CREATE TABLE IF NOT EXISTS agent.advisor_accepted_alerts (
+    id           serial PRIMARY KEY,
+    domain       text NOT NULL CHECK (btrim(domain) <> ''),
+    package      text NOT NULL CHECK (package ~ '^[a-z][a-z0-9_]*$'),
+    person_id    text,
+    metric_key   text NOT NULL CHECK (length(metric_key) BETWEEN 1 AND 200),
+    latch_keys   jsonb CHECK (latch_keys IS NULL OR jsonb_typeof(latch_keys) = 'array'),
+    note         text NOT NULL CHECK (length(btrim(note)) BETWEEN 1 AND 200),
+    accepted_at  timestamptz NOT NULL DEFAULT now(),
+    last_seen_at timestamptz NOT NULL DEFAULT now()
+);
+COMMENT ON COLUMN agent.advisor_accepted_alerts.latch_keys IS 'Provenienz (Ausnahme c): Stufe des Alerts beim Annehmen (Probelauf), eine neue Stufe meldet neu';
+COMMENT ON COLUMN agent.advisor_accepted_alerts.last_seen_at IS 'Provenienz (Ausnahme c): letzter Lauf, in dem der Alert noch gemeldet worden waere; Aufraeumen nach advisor.accepted_alert_grace_days ohne';
+CREATE UNIQUE INDEX IF NOT EXISTS advisor_accepted_alerts_key
+    ON agent.advisor_accepted_alerts (domain, person_id, metric_key) NULLS NOT DISTINCT;
+
 -- Invarianten (siehe Kopf-Kommentar). NULLS NOT DISTINCT (PG15+): zwei household-NULL-Zeilen
 -- kollidieren -> "genau ein active/draft pro (domain, person_id)" haelt auch fuer person_id=NULL
 -- (sonst behandelt der Default NULLS DISTINCT zwei NULLs als verschieden -> stiller Verlust).

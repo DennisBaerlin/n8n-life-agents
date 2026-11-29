@@ -54,6 +54,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
+| `accepted_alert_grace_days` | `7` | integer >= 1 | So viele Tage ohne Anlass bleibt ein „bewusst so“ stehen, bevor es wegfällt. | packages/core/db/migrations/R__fn_advisor_review_read.sql |
 | `button_starts_per_day` | `3` | integer >= 1 | So viele Berater-Starts per Knopf gibt es am Tag. | packages/core/db/migrations/R__fn_handle_plan_cb.sql |
 | `cashflow_buffer_nudge` | `true` | boolean | Schaltet die Warnung „zu wenig Puffer am Monatsende“ ein oder aus (true/false). | packages/finance/db/migrations/R__fn_advisor_review.sql |
 | `cashflow_buffer_pct` | `0.10` | number 0..1 | Warnt, wenn monatlich weniger als dieser Anteil vom Einkommen übrig bleibt (0.10 = 10 %). | packages/finance/db/migrations/R__fn_advisor_review.sql |
@@ -71,6 +72,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `resume_first_days` | `4` | integer >= 1 | Nach so vielen Tagen Pause erinnert der Bot an eine angefangene Beratung. | packages/core/db/migrations/R__fn_advisor_resume_due.sql |
 | `resume_last_days` | `14` | integer >= 1 | Nach so vielen Tagen Pause kommt die letzte Erinnerung an eine Beratung. | packages/core/db/migrations/R__fn_advisor_resume_due.sql<br>packages/core/db/migrations/R__fn_get_next_step.sql |
 | `resume_rearm_days` | `14` | integer >= 1 | So viele Tage nach der letzten Erinnerung darf eine neue Pause wieder erinnert werden. | packages/core/db/migrations/R__fn_advisor_resume_due.sql |
+| `review_block_max_items` | `15` | integer 1..50 | So viele Punkte der täglichen Prüfung sieht der Berater höchstens auf einmal. | packages/core/db/migrations/R__fn_advisor_review_block.sql |
 | `risk_profile_stale_days` | `365` | integer >= 1 | Nach so vielen Tagen erinnert der Berater, deine Risiko-Einstellung neu zu prüfen. | packages/finance/db/migrations/R__fn_advisor_review.sql |
 | `rollout_draft_stale_days` | `30` | integer >= 0 | Bis zu diesem Alter hält ein offener Entwurf die Schritte zurück. | packages/core/db/migrations/R__fn_advisor_pins.sql<br>packages/core/db/migrations/R__fn_advisor_resume_due.sql<br>packages/core/db/migrations/R__fn_get_next_step.sql<br>packages/core/db/migrations/R__fn_plan_rollout_next.sql |
 | `rollout_gap_hours` | `20` | integer >= 0 | Mindestabstand vor dem Schluss-Schritt in Stunden. | packages/core/db/migrations/R__fn_plan_rollout_next.sql |

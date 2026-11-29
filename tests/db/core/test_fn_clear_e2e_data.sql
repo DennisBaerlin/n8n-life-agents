@@ -153,7 +153,10 @@ BEGIN
   INSERT INTO agent.core_contexts (name, description, load_strategy, content)
   VALUES ('__e2e_unmanaged__', 'unmanaged doc', 'lazy', '# unmanaged');
 
+  INSERT INTO agent.advisor_accepted_alerts (domain, package, metric_key, note) VALUES ('__e2e_fin__', 'finance', 'k', 'n'), ('__keepdom__', 'finance', 'k', 'n');
   SELECT agent.fn_clear_e2e_data() INTO v_res;
+  IF EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE domain = '__e2e_fin__') OR NOT EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE domain = '__keepdom__') THEN
+    RAISE EXCEPTION 'FAIL advisor-scope: bewusst so nicht gescoped geraeumt'; END IF;
 
   IF EXISTS (SELECT 1 FROM agent.advisor_plans WHERE domain = '__e2e_fin__') THEN
     RAISE EXCEPTION 'FAIL advisor-scope: Sentinel-Plan (domain-Match) nicht geloescht';

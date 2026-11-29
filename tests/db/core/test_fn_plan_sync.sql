@@ -161,4 +161,105 @@ BEGIN
   IF v->>'code' <> 'sync_stale' OR EXISTS (SELECT 1 FROM agent.monitor_triggers WHERE domain = d AND label = 'Erster bleibt nicht')
     THEN RAISE EXCEPTION 'FAIL sync_stale %', v; END IF;
 END $$;
+
+-- accepted / unaccept: bewusst so entschiedene Empfehlungen (agent.advisor_accepted_alerts) auf derselben Karte
+CREATE OR REPLACE FUNCTION finance.fn__test_sync_review(p_domain text, p_person_id text, p_obs jsonb)
+RETURNS jsonb LANGUAGE sql STABLE AS $$
+    SELECT jsonb_build_object('alerts', COALESCE(NULLIF(current_setting('test.alerts', true), ''), '[]')::jsonb, 'digest', '{}'::jsonb);
+$$;
+INSERT INTO core.advisors (domain, plan_context, review_fn, package) VALUES ('tacc', 'tacc_planning', 'finance.fn__test_sync_review', 'tacc');
+INSERT INTO core.advisors (domain, plan_context, review_fn, package) VALUES ('tpu', 'tpu_profile', 'finance.fn__test_sync_review', 'tpu');
+INSERT INTO core.context_scopes (context_name, scope, write_permission, package) VALUES ('tpu_profile', 'per_user', 'own_user_only', 'tpu');
+DO $$
+DECLARE
+  d CONSTANT TEXT := 'tacc';
+  v JSONB; v_id INT;
+  al CONSTANT TEXT := '[{"metric_key":"mr:1","acceptable":true,"msg":[{"kind":"tpl","value":"finance.advisor.maintenance_reserve_missing_data","params":{"property":"Haus A"}}]},'
+    || '{"metric_key":"low:1","acceptable":true,"latch_keys":["b1:1"],"msg":[{"kind":"tpl","value":"x.y","params":{}}]},'
+    || '{"metric_key":"cash","msg":[]}]';
+BEGIN
+  INSERT INTO agent.advisor_plans (domain, plan_name, status, version) VALUES (d, 'p', 'active', 1), ('__e2e_tacc__', 'p', 'active', 1);
+  PERFORM set_config('test.alerts', al, true);
+
+  -- gueltig: Eintrag mit Stufe aus dem Satz, Karten-Zeile, Post-State, changes
+  v := core.fn_plan_sync(jsonb_build_object('domain', d, 'accepted', '[{"metric_key":"mr:1","note":"  anderer hat das Nutzungsrecht "},{"metric_key":"low:1","note":"reicht so"}]'));
+  IF (v->>'ok')::boolean IS NOT TRUE OR (v->>'changes')::int <> 2 OR jsonb_array_length(v->'accepted') <> 2 THEN RAISE EXCEPTION 'FAIL acc %', v; END IF;
+  IF (v->'accepted'->0->>'id') IS NULL OR v->'accepted'->0->>'metric_key' <> 'mr:1' OR v->'accepted'->0->>'accepted_at' IS NULL THEN RAISE EXCEPTION 'FAIL acc post-state %', v; END IF;
+  IF v->'card_lines'->0->>'label' <> 'core.hitl.plan_sync_accepted' OR v->'card_lines'->0->>'value' <> 'core.tpl.plan_sync_accepted'
+     OR v->'card_lines'->0->'params'->>'note' <> 'anderer hat das Nutzungsrecht'
+     OR v->'card_lines'->0->'params'->'hint'->>'value' <> 'finance.advisor.maintenance_reserve_missing_data' THEN RAISE EXCEPTION 'FAIL acc card %', v; END IF;
+  IF v->'effective'->'accepted_latch' <> '{"mr:1": null, "low:1": ["b1:1"]}'::jsonb THEN RAISE EXCEPTION 'FAIL acc effective %', v; END IF;
+  IF (SELECT latch_keys FROM agent.advisor_accepted_alerts WHERE domain = d AND metric_key = 'low:1') <> '["b1:1"]'::jsonb
+     OR (SELECT note FROM agent.advisor_accepted_alerts WHERE domain = d AND metric_key = 'mr:1') <> 'anderer hat das Nutzungsrecht'
+     OR (SELECT package FROM agent.advisor_accepted_alerts WHERE domain = d AND metric_key = 'mr:1') <> 'tacc' THEN RAISE EXCEPTION 'FAIL acc row'; END IF;
+  SELECT id INTO v_id FROM agent.advisor_accepted_alerts WHERE domain = d AND metric_key = 'mr:1';
+
+  -- erneut mit neuem Grund: Upsert (Plan-Durchlauf liest den vollen Satz, auch Angenommenes)
+  v := core.fn_plan_sync(jsonb_build_object('domain', d, 'accepted', jsonb_build_array(jsonb_build_object('metric_key', 'mr:1', 'note', 'neuer Grund'))));
+  IF (v->>'ok')::boolean IS NOT TRUE OR (v->'accepted'->0->>'id')::int <> v_id
+     OR (SELECT note FROM agent.advisor_accepted_alerts WHERE id = v_id) <> 'neuer Grund' THEN RAISE EXCEPTION 'FAIL upsert %', v; END IF;
+  -- unveraendert erneut (gleiche Listen wie beim Publish): keine Aenderung, keine Karte
+  v := core.fn_plan_sync(jsonb_build_object('domain', d, 'accepted', jsonb_build_array(jsonb_build_object('metric_key', 'mr:1', 'note', 'neuer Grund'))));
+  IF (v->>'changes')::int <> 0 OR v->'skipped'->0->>'reason' <> 'existing' OR jsonb_array_length(v->'card_lines') <> 0 THEN RAISE EXCEPTION 'FAIL unveraendert %', v; END IF;
+
+  -- Ablehnungen als Daten
+  v := core.fn_plan_sync(jsonb_build_object('domain', d, 'accepted', '[{"metric_key":"gibt_es_nicht","note":"x"}]'));
+  IF v->>'code' <> 'accept_unknown' OR v->'candidates' <> '["mr:1", "low:1"]'::jsonb THEN RAISE EXCEPTION 'FAIL unknown %', v; END IF;
+  v := core.fn_plan_sync(jsonb_build_object('domain', d, 'accepted', '[{"metric_key":"cash","note":"x"}]'));
+  IF v->>'code' <> 'accept_not_allowed' THEN RAISE EXCEPTION 'FAIL not allowed %', v; END IF;
+  v := core.fn_plan_sync(jsonb_build_object('domain', d, 'accepted', '[{"metric_key":"mr:1","note":"   "}]'));
+  IF v->>'code' <> 'invalid_reminders' THEN RAISE EXCEPTION 'FAIL empty note %', v; END IF;
+  v := core.fn_plan_sync(jsonb_build_object('domain', d, 'accepted', jsonb_build_array(jsonb_build_object('metric_key', 'mr:1', 'note', repeat('x', 201)))));
+  IF v->>'code' <> 'invalid_reminders' THEN RAISE EXCEPTION 'FAIL long note %', v; END IF;
+  v := core.fn_plan_sync(jsonb_build_object('domain', d, 'accepted', '[{"metric_key":"mr:1","note":"a"}]', 'unaccept', '[{"metric_key":"mr:1"}]'));
+  IF v->>'code' <> 'sync_conflict' THEN RAISE EXCEPTION 'FAIL conflict %', v; END IF;
+  v := core.fn_plan_sync(jsonb_build_object('domain', d, 'unaccept', '[{"metric_key":"nie_angenommen"}]'));
+  IF v->>'code' <> 'accept_unknown' OR NOT (v->'candidates' ? 'mr:1') THEN RAISE EXCEPTION 'FAIL unaccept unknown %', v; END IF;
+  -- Mitglied
+  v := core.fn_plan_sync(jsonb_build_object('domain', d, 'chat_id', '222', 'accepted', '[{"metric_key":"mr:1","note":"x"}]'));
+  IF (v->>'ok')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL member %', v; END IF;
+
+  -- Rennen Karte/Tipp: Punkt inzwischen weg -> skipped resolved, Rest geschrieben; Stufe abweichend -> sync_stale
+  PERFORM set_config('test.alerts', '[{"metric_key":"low:1","acceptable":true,"latch_keys":["b2:1"]}]', true);
+  v := core.fn_plan_sync(jsonb_build_object('domain', d, 'accepted', '[{"metric_key":"mr:1","note":"x"}]', 'accepted_latch', '{"mr:1":null}'::jsonb,
+    'reminders', jsonb_build_array(jsonb_build_object('label', 'Nach Rennen', 'remind_on', core.fn_today() + 9))));
+  IF (v->>'ok')::boolean IS NOT TRUE OR v->'skipped'->0->>'reason' <> 'resolved' OR v->'skipped'->0->>'label' <> 'mr:1' OR jsonb_array_length(v->'created') <> 1
+    THEN RAISE EXCEPTION 'FAIL resolved %', v; END IF;
+  v := core.fn_plan_sync(jsonb_build_object('domain', d, 'accepted', '[{"metric_key":"low:1","note":"x"}]', 'accepted_latch', '{"low:1":["b1:1"]}'::jsonb));
+  IF v->>'code' <> 'sync_stale' THEN RAISE EXCEPTION 'FAIL stage stale %', v; END IF;
+
+  -- unaccept loescht, Karten-Zeile
+  PERFORM set_config('test.alerts', al, true);
+  v := core.fn_plan_sync(jsonb_build_object('domain', d, 'unaccept', '[{"metric_key":"mr:1"}]'));
+  IF (v->>'ok')::boolean IS NOT TRUE OR v->'unaccepted'->0->>'metric_key' <> 'mr:1' OR (v->>'changes')::int <> 1
+     OR v->'card_lines'->0->>'label' <> 'core.hitl.plan_sync_unaccepted'
+     OR EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE domain = d AND metric_key = 'mr:1') THEN RAISE EXCEPTION 'FAIL unaccept %', v; END IF;
+
+  -- Pflege im Durchlauf: alter Eintrag ohne Anlass (8 Tage) faellt weg, passender frischt auf
+  INSERT INTO agent.advisor_accepted_alerts (domain, package, metric_key, note, last_seen_at) VALUES (d, 'tacc', 'alt:9', 'weg', now() - interval '8 days');
+  UPDATE agent.advisor_accepted_alerts SET last_seen_at = now() - interval '8 days' WHERE domain = d AND metric_key = 'low:1';
+  PERFORM set_config('test.alerts', '[{"metric_key":"low:1","acceptable":true,"latch_keys":["b1:1"]}]', true);
+  v := core.fn_plan_sync(jsonb_build_object('domain', d));
+  IF EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE domain = d AND metric_key = 'alt:9')
+     OR NOT EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE domain = d AND metric_key = 'low:1' AND last_seen_at > now() - interval '1 minute')
+    THEN RAISE EXCEPTION 'FAIL Pflege %', v; END IF;
+
+  -- E2E-Sentinel: Pruefung der echten Domain, gespeichert unter der Sentinel-Domain
+  PERFORM set_config('test.alerts', al, true);
+  v := core.fn_plan_sync(jsonb_build_object('domain', '__e2e_tacc__', 'accepted', '[{"metric_key":"mr:1","note":"__E2E__ Grund"}]'));
+  IF (v->>'ok')::boolean IS NOT TRUE OR NOT EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE domain = '__e2e_tacc__' AND metric_key = 'mr:1' AND package = 'tacc')
+    THEN RAISE EXCEPTION 'FAIL e2e %', v; END IF;
+
+  -- per-user: person_id aus dem Absender
+  INSERT INTO agent.advisor_plans (domain, person_id, plan_name, status, version) VALUES ('tpu', 'lena', 'p', 'active', 1);
+  v := core.fn_plan_sync(jsonb_build_object('domain', 'tpu', 'chat_id', '222', 'accepted', '[{"metric_key":"mr:1","note":"eigene"}]'));
+  IF (v->>'ok')::boolean IS NOT TRUE OR NOT EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE domain = 'tpu' AND person_id = 'lena')
+    THEN RAISE EXCEPTION 'FAIL per-user %', v; END IF;
+
+  -- Probelauf schreibt nichts
+  DELETE FROM agent.advisor_accepted_alerts WHERE domain = d;
+  v := core.fn_dry_run('core.fn_plan_sync(jsonb)'::regprocedure, jsonb_build_object('domain', d, 'accepted', '[{"metric_key":"mr:1","note":"x"}]'));
+  IF (v->>'changes')::int <> 1 OR EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE domain = d) THEN RAISE EXCEPTION 'FAIL acc dry run %', v; END IF;
+  RAISE NOTICE 'PASS fn_plan_sync accepted';
+END $$;
 ROLLBACK;

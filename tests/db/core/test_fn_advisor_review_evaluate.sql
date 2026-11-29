@@ -275,4 +275,55 @@ BEGIN
   RAISE NOTICE 'PASS test_fn_advisor_review_evaluate Budget';
 END $$;
 
+-- Bewusst so entschieden (agent.advisor_accepted_alerts): weglassen nur bei acceptable + passender Stufe, Pflege der Liste
+DO $$
+DECLARE r jsonb;
+BEGIN
+  DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
+  DELETE FROM core.notification_state WHERE source LIKE 'advisor:__t%';
+  INSERT INTO agent.advisor_accepted_alerts (domain, package, person_id, metric_key, latch_keys, note) VALUES
+    ('__test__', 'core', NULL, 'acc', NULL, 'weil so'),
+    ('__test__', 'core', NULL, 'stufe', '["b1"]', 'Stufe 1'),
+    ('__test__', 'core', NULL, 'nicht_mehr', NULL, 'war mal abwaehlbar'),
+    ('__test__', 'core', NULL, 'luecke', NULL, 'kurz weg'),
+    ('__test__', 'core', NULL, 'lange_weg', NULL, 'lange weg'),
+    ('__test__', 'core', 'lena', 'fremd', NULL, 'andere Person'),
+    ('__tb2__', 'core', NULL, 'acc2', NULL, 'andere Domain');
+  UPDATE agent.advisor_accepted_alerts SET last_seen_at = now() - interval '3 days' WHERE metric_key = 'luecke';
+  UPDATE agent.advisor_accepted_alerts SET last_seen_at = now() - interval '8 days' WHERE metric_key IN ('lange_weg', 'acc');
+  -- volles Budget: weggelassene belegen keinen Slot (alles angenommen -> kein deferred)
+  PERFORM core.fn_proactive_claim(agent.fn_owner_person_id(), 'x1', 'normal'); PERFORM core.fn_proactive_claim(agent.fn_owner_person_id(), 'x2', 'normal');
+  PERFORM set_config('test.alerts', '[{"metric_key":"acc","acceptable":true},{"metric_key":"stufe","acceptable":true,"latch_keys":["b1"]}]', true);
+  r := core.fn_advisor_review_evaluate('__test__');
+  IF (r->>'send')::boolean OR (r->>'deferred')::boolean IS TRUE OR EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'advisor:__test__' AND key IN ('acc', 'stufe#b1')) THEN
+    RAISE EXCEPTION 'FAIL [A1 angenommen: kein Merker, kein Budget] %', r; END IF;
+  -- passender Eintrag frischt auf (acc war 8 Tage alt und bleibt)
+  IF NOT EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE domain = '__test__' AND metric_key = 'acc' AND last_seen_at > now() - interval '1 minute') THEN
+    RAISE EXCEPTION 'FAIL [A2 last_seen_at aufgefrischt]'; END IF;
+  -- Anlass weg: < 7 Tage bleibt, >= 7 Tage weg; fremde Person/Domain unberuehrt
+  IF NOT EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE metric_key = 'luecke')
+     OR EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE metric_key = 'lange_weg')
+     OR NOT EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE metric_key = 'fremd')
+     OR NOT EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE metric_key = 'acc2') THEN
+    RAISE EXCEPTION 'FAIL [A3 7-Tage-Frist / Scope]'; END IF;
+  DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
+  -- neue Stufe meldet; nicht mehr abwaehlbar meldet und raeumt den Eintrag; andere Person wirkt nicht
+  PERFORM set_config('test.alerts', '[{"metric_key":"acc","acceptable":true},{"metric_key":"stufe","acceptable":true,"latch_keys":["b2"]},'
+    || '{"metric_key":"nicht_mehr"},{"metric_key":"fremd","acceptable":true}]', true);
+  r := core.fn_advisor_review_evaluate('__test__');
+  IF (SELECT array_agg(a->>'metric_key' ORDER BY a->>'metric_key') FROM jsonb_array_elements(r->'alerts') a) <> ARRAY['fremd', 'nicht_mehr', 'stufe'] THEN
+    RAISE EXCEPTION 'FAIL [A4 neue Stufe / nicht abwaehlbar / andere Person melden] %', r; END IF;
+  IF EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE metric_key = 'nicht_mehr') THEN
+    RAISE EXCEPTION 'FAIL [A5 nicht mehr abwaehlbar -> Eintrag weg]'; END IF;
+  -- deferred-Zweig pflegt die Liste auch
+  UPDATE agent.advisor_accepted_alerts SET last_seen_at = now() - interval '8 days' WHERE metric_key = 'luecke';
+  DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
+  PERFORM core.fn_proactive_claim(agent.fn_owner_person_id(), 'x1', 'normal'); PERFORM core.fn_proactive_claim(agent.fn_owner_person_id(), 'x2', 'normal');
+  PERFORM set_config('test.alerts', '[{"metric_key":"neu_x"}]', true);
+  r := core.fn_advisor_review_evaluate('__test__');
+  IF (r->>'deferred')::boolean IS NOT TRUE OR EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE metric_key = 'luecke') THEN
+    RAISE EXCEPTION 'FAIL [A6 deferred raeumt auf] %', r; END IF;
+  RAISE NOTICE 'PASS test_fn_advisor_review_evaluate bewusst so';
+END $$;
+
 ROLLBACK;

@@ -8,12 +8,19 @@
 --   andere Art -> other_type; gleicher Name in general (ausser E2E) -> exists_general; abgelehnt ohne force -> declined;
 --   abgelehnt mit force -> Ablehnung weg, anlegen; sonst anlegen. Vergangenheit nur fuer Neues und Verschobenes.
 --   Eingabe jsonb: domain, chat_id, plan_id (nur intern), reminders [{label 1..80, remind_on ISO, action_note? bis 300, deadline?, force?}],
---     declined [{label, remind_on?}], retire [{label}], watch_candidates [Text bis 120, max 10], reminders_checked_on (effective des Probelaufs).
+--     declined [{label, remind_on?}], retire [{label}], watch_candidates [Text bis 120, max 10], reminders_checked_on (effective des Probelaufs),
+--     accepted [{metric_key, note 1..200}] (Empfehlung bleibt bewusst so, agent.advisor_accepted_alerts), unaccept [{metric_key}],
+--     accepted_latch (effective des Probelaufs: Stufe je Schluessel).
 --     Arrays auch als JSON-String, leerer String = nicht angegeben. warn_days_before folgt nur aus deadline und advisor.reminder_deadline_warn_days.
+--   accepted prueft gegen core.fn_advisor_review_read(<echte Domain>, person, include_accepted): Schluessel im Satz und acceptable; Stufe
+--     aus dem Satz; gleicher Grund und gleiche Stufe -> skipped existing. Im Write (accepted_latch da): Punkt weg -> skipped resolved,
+--     Stufe anders -> sync_stale. Jeder Durchlauf mit Eintraegen pflegt die
+--     Liste (core.fn_advisor_accepted_refresh).
 --   Rueckgabe: {ok:true, plan_id, synced_at, created:[{trigger_id,label,due_date}], moved:[...], retired:[{trigger_id,label}], skipped:[{label,reason}],
---     changes, effective:{reminders_checked_on}, card_lines}.
+--     accepted:[{id,metric_key,accepted_at}], unaccepted:[{metric_key}], changes, effective:{reminders_checked_on, accepted_latch}, card_lines}.
 --   Korrigierbar {ok:false, code, reason}: invalid_reminders, invalid_date, duplicate_reminder, sync_conflict, retire_unknown, retire_protected,
---     too_many_reminders, no_active_plan, sync_stale (Rollback, wenn ein Eintrag erst im Write scheitert).
+--     too_many_reminders, no_active_plan, accept_unknown (+candidates: abwaehlbare bzw. angenommene Schluessel), accept_not_allowed,
+--     sync_stale (Rollback, wenn ein Eintrag erst im Write scheitert).
 --   SECURITY INVOKER: laeuft unter der Host-Cred, keine Grants an Paket-Rollen. Tests: tests/db/core/test_fn_plan_sync.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_plan_sync(p jsonb)
@@ -57,6 +64,16 @@ DECLARE
     v_r        jsonb;
     v_fail     text;
     v_stamp    timestamptz;
+    v_acc      jsonb;
+    v_unacc    jsonb;
+    v_review   jsonb;
+    v_alerts   jsonb;
+    v_alert    jsonb;
+    v_given    jsonb;
+    v_latch    jsonb := '{}'::jsonb;
+    v_accs     jsonb := '[]'::jsonb;
+    v_unaccs   jsonb := '[]'::jsonb;
+    v_accepted jsonb := '[]'::jsonb;
 BEGIN
     IF v_domain IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'code', 'invalid_reminders', 'reason', 'domain is required');
@@ -79,7 +96,7 @@ BEGIN
     END IF;
 
     -- Array oder JSON-String (Tool-Binding liefert Strings); leerer String = nicht angegeben.
-    FOREACH v_key IN ARRAY ARRAY['reminders', 'declined', 'retire', 'watch_candidates'] LOOP
+    FOREACH v_key IN ARRAY ARRAY['reminders', 'declined', 'retire', 'watch_candidates', 'accepted', 'unaccept'] LOOP
         v_val := NULL;
         IF p ? v_key AND jsonb_typeof(p->v_key) IS DISTINCT FROM 'null' AND btrim(COALESCE(p->>v_key, '')) <> '' THEN
             IF jsonb_typeof(p->v_key) = 'string' THEN
@@ -101,6 +118,8 @@ BEGIN
     v_dec   := COALESCE(v_args->'declined', '[]'::jsonb);
     v_ret   := COALESCE(v_args->'retire', '[]'::jsonb);
     v_watch := v_args->'watch_candidates';
+    v_acc   := COALESCE(v_args->'accepted', '[]'::jsonb);
+    v_unacc := COALESCE(v_args->'unaccept', '[]'::jsonb);
 
     IF jsonb_array_length(v_rem) > 30 THEN
         RETURN jsonb_build_object('ok', false, 'code', 'too_many_reminders', 'reason', 'at most 30 reminders per plan sync');
@@ -146,6 +165,17 @@ BEGIN
     IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_rem) r
                 WHERE lower(btrim(r->>'label')) IN (SELECT lower(btrim(x->>'label')) FROM jsonb_array_elements(v_dec || v_ret) x)) THEN
         RETURN jsonb_build_object('ok', false, 'code', 'sync_conflict', 'reason', 'a name appears in reminders and also in declined or retire');
+    END IF;
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_acc) x
+                WHERE jsonb_typeof(x) <> 'object' OR length(COALESCE(x->>'metric_key', '')) NOT BETWEEN 1 AND 200
+                   OR length(btrim(COALESCE(x->>'note', ''))) NOT BETWEEN 1 AND 200)
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_unacc) x WHERE jsonb_typeof(x) <> 'object' OR COALESCE(x->>'metric_key', '') = '')
+       OR (SELECT count(*) <> count(DISTINCT x->>'metric_key') FROM jsonb_array_elements(v_acc) x) THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'invalid_reminders',
+            'reason', 'accepted entries need a metric_key and a reason (note) of 1-200 characters, each key once; unaccept entries need a metric_key');
+    END IF;
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_acc) a JOIN jsonb_array_elements(v_unacc) u ON u->>'metric_key' = a->>'metric_key') THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'sync_conflict', 'reason', 'a metric_key appears in accepted and also in unaccept');
     END IF;
 
     IF NULLIF(p->>'plan_id', '') IS NOT NULL THEN
@@ -231,6 +261,56 @@ BEGIN
         END IF;
     END LOOP;
 
+    -- Bewusst so: gegen den vollen aktuellen Satz der echten Domain (E2E-Sentinel liest die Pruefung von <d>), Stufe aus dem Satz,
+    -- nie vom Modell. accepted_latch (effective des Probelaufs) vorhanden = Tipp: Punkt weg -> skipped, Stufe anders -> sync_stale.
+    -- Die Paket-Pruefung ist teuer: nur mit accepted/unaccept oder vorhandenen Eintraegen (deren Pflege) lesen.
+    IF jsonb_array_length(v_acc) + jsonb_array_length(v_unacc) > 0
+       OR EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts x WHERE x.domain = v_domain AND x.person_id IS NOT DISTINCT FROM v_pid) THEN
+        v_review := core.fn_advisor_review_read(regexp_replace(v_domain, '^__e2e_(.+)__$', '\1'), v_pid, '{}'::jsonb, true);
+    END IF;
+    v_alerts := CASE WHEN (v_review->>'ok')::boolean THEN v_review->'alerts' ELSE '[]'::jsonb END;
+    v_given  := CASE WHEN jsonb_typeof(p->'accepted_latch') = 'object' THEN p->'accepted_latch' END;
+    FOR v_item IN SELECT value FROM jsonb_array_elements(v_acc) LOOP
+        v_key := v_item->>'metric_key';
+        SELECT a INTO v_alert FROM jsonb_array_elements(v_alerts) a WHERE a->>'metric_key' = v_key LIMIT 1;
+        IF v_alert IS NULL AND v_given ? v_key THEN
+            v_skipped := v_skipped || jsonb_build_object('label', v_key, 'reason', 'resolved');
+            CONTINUE;
+        ELSIF v_alert IS NULL THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'accept_unknown',
+                'reason', format('"%s" is not reported by the plan check right now', v_key),
+                'candidates', (SELECT COALESCE(jsonb_agg(a->'metric_key'), '[]'::jsonb) FROM jsonb_array_elements(v_alerts) a
+                                     WHERE COALESCE((a->>'acceptable')::boolean, false)));
+        ELSIF NOT COALESCE((v_alert->>'acceptable')::boolean, false) THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'accept_not_allowed',
+                'reason', format('"%s" is a warning about the current state and cannot be kept deliberately', v_key));
+        END IF;
+        v_r := CASE WHEN jsonb_typeof(v_alert->'latch_keys') = 'array' THEN v_alert->'latch_keys' ELSE 'null'::jsonb END;
+        IF v_given ? v_key AND v_given->v_key IS DISTINCT FROM v_r THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'sync_stale', 'reason', format('"%s" changed since the preview, nothing was saved', v_key));
+        END IF;
+        v_latch := v_latch || jsonb_build_object(v_key, v_r);
+        IF EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts x WHERE x.domain = v_domain AND x.person_id IS NOT DISTINCT FROM v_pid
+                      AND x.metric_key = v_key AND x.note = btrim(v_item->>'note') AND COALESCE(x.latch_keys, 'null'::jsonb) = v_r) THEN
+            v_skipped := v_skipped || jsonb_build_object('label', v_key, 'reason', 'existing');
+            CONTINUE;
+        END IF;
+        v_accs := v_accs || jsonb_build_object('metric_key', v_key, 'note', btrim(v_item->>'note'), 'latch', v_r,
+            'hint', COALESCE(v_alert->'msg'->0, to_jsonb(v_key)));
+    END LOOP;
+    FOR v_item IN SELECT value FROM jsonb_array_elements(v_unacc) LOOP
+        v_key := v_item->>'metric_key';
+        SELECT jsonb_build_object('id', x.id, 'metric_key', x.metric_key, 'note', x.note) INTO v_r FROM agent.advisor_accepted_alerts x
+         WHERE x.domain = v_domain AND x.person_id IS NOT DISTINCT FROM v_pid AND x.metric_key = v_key;
+        IF v_r IS NULL THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'accept_unknown', 'reason', format('"%s" was not kept deliberately', v_key),
+                'candidates', (SELECT COALESCE(jsonb_agg(x.metric_key), '[]'::jsonb) FROM agent.advisor_accepted_alerts x
+                                   WHERE x.domain = v_domain AND x.person_id IS NOT DISTINCT FROM v_pid));
+        END IF;
+        SELECT a->'msg'->0 INTO v_alert FROM jsonb_array_elements(v_alerts) a WHERE a->>'metric_key' = v_key LIMIT 1;
+        v_unaccs := v_unaccs || (v_r || jsonb_build_object('hint', COALESCE(v_alert, to_jsonb(v_key))));
+    END LOOP;
+
     -- Schreib-Schleife im Savepoint: ein ok:false der Trigger-fns (Bestand zwischen Karte und Tipp geaendert) rollt alles zurueck.
     BEGIN
         DELETE FROM agent.plan_reminder_declines d
@@ -271,6 +351,26 @@ BEGIN
             v_lines := v_lines || jsonb_build_object('label', 'core.hitl.plan_sync_declined', 'kind', 'text', 'value', v_item->>'label');
         END LOOP;
 
+        FOR v_item IN SELECT value FROM jsonb_array_elements(v_accs) LOOP
+            INSERT INTO agent.advisor_accepted_alerts AS x (domain, package, person_id, metric_key, latch_keys, note)
+            VALUES (v_domain, v_pkg, v_pid, v_item->>'metric_key', NULLIF(v_item->'latch', 'null'::jsonb), v_item->>'note')
+            ON CONFLICT (domain, person_id, metric_key) DO UPDATE
+               SET latch_keys = excluded.latch_keys, note = excluded.note, accepted_at = now(), last_seen_at = now()
+            RETURNING jsonb_build_object('id', x.id, 'metric_key', x.metric_key, 'accepted_at', x.accepted_at::text) INTO v_r;
+            v_accepted := v_accepted || v_r;
+            v_lines := v_lines || jsonb_build_object('label', 'core.hitl.plan_sync_accepted', 'kind', 'tpl', 'value', 'core.tpl.plan_sync_accepted',
+                'params', jsonb_build_object('hint', v_item->'hint', 'note', v_item->>'note'));
+        END LOOP;
+
+        FOR v_item IN SELECT value FROM jsonb_array_elements(v_unaccs) LOOP
+            DELETE FROM agent.advisor_accepted_alerts WHERE id = (v_item->>'id')::int;
+            v_lines := v_lines || jsonb_build_object('label', 'core.hitl.plan_sync_unaccepted', 'kind', 'tpl', 'value', 'core.tpl.plan_sync_accepted',
+                'params', jsonb_build_object('hint', v_item->'hint', 'note', v_item->>'note'));
+        END LOOP;
+        IF (v_review->>'ok')::boolean THEN
+            PERFORM core.fn_advisor_accepted_refresh(v_domain, v_pid, v_alerts);
+        END IF;
+
         UPDATE agent.advisor_plans
            SET synced_at = now(), watch_candidates = COALESCE(v_watch, watch_candidates)
          WHERE id = v_plan_id
@@ -282,8 +382,10 @@ BEGIN
 
     RETURN jsonb_build_object('ok', true, 'plan_id', v_plan_id, 'synced_at', v_stamp::text,
         'created', v_created, 'moved', v_moved, 'retired', v_retired, 'skipped', v_skipped,
-        'changes', jsonb_array_length(v_created) + jsonb_array_length(v_moved) + jsonb_array_length(v_retired) + jsonb_array_length(v_newdec),
-        'effective', jsonb_build_object('reminders_checked_on', v_check::text),
+        'accepted', v_accepted, 'unaccepted', (SELECT COALESCE(jsonb_agg(jsonb_build_object('metric_key', u->>'metric_key')), '[]'::jsonb) FROM jsonb_array_elements(v_unaccs) u),
+        'changes', jsonb_array_length(v_created) + jsonb_array_length(v_moved) + jsonb_array_length(v_retired) + jsonb_array_length(v_newdec)
+                   + jsonb_array_length(v_accepted) + jsonb_array_length(v_unaccs),
+        'effective', jsonb_build_object('reminders_checked_on', v_check::text, 'accepted_latch', v_latch),
         'card_lines', v_lines);
 END;
 $$;

@@ -25,7 +25,7 @@
 --        (z. B. advisor-Plan-Trigger). Host-Tabelle, von DROP SCHEMA <pkg> nicht erreicht. `origin='user'`-
 --        Guard: ein origin='core'-Trigger blockt sonst den Protect-Trigger -> Abbruch der Purge-Transaktion.
 --     3b'. agent.handoff_tasks WHERE package=<pkg> — vereinbarte Plan-Aufgaben (Uebergabe Berater -> Buchhalter);
---        agent.plan_reminder_declines WHERE package=<pkg>; core.notification_state unter <pkg>[:<sub>] (schon vor
+--        agent.plan_reminder_declines + agent.advisor_accepted_alerts WHERE package=<pkg>; core.notification_state unter <pkg>[:<sub>] (schon vor
 --        Schritt 1), advisor:<domain> und plan_rollout mit Key <domain>:* der Paket-Domains (core.advisors);
 --        agent.advisor_plans dieser Domains (Count advisor_plans).
 --     3c. Trigger, die eine Monitor-Methode des Pakets benutzen (acquisition_method in
@@ -136,6 +136,7 @@ BEGIN
     --      package = Purge-Owner). Der Endzustand-Trigger sperrt nur UPDATE, DELETE geht durch.
     DELETE FROM agent.handoff_tasks WHERE package = v_pkg;
     DELETE FROM agent.plan_reminder_declines WHERE package = v_pkg;
+    DELETE FROM agent.advisor_accepted_alerts WHERE package = v_pkg;
     -- Merker des Pakets und der Berater-Engine seiner Domains, sonst fragen sie nach einem Re-Install nie wieder.
     DELETE FROM core.notification_state n
      WHERE split_part(n.source, ':', 1) = v_pkg

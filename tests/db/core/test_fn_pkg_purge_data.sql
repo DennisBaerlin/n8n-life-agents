@@ -169,6 +169,7 @@ DO $$
 DECLARE v JSONB;
 BEGIN
   INSERT INTO agent.plan_reminder_declines (domain, package, label) VALUES ('zzd', 'zz', 'x'), ('yyd', 'yy', 'x');
+  INSERT INTO agent.advisor_accepted_alerts (domain, package, metric_key, note) VALUES ('zzd', 'zz', 'k', 'n'), ('yyd', 'yy', 'k', 'n');
   INSERT INTO agent.advisor_plans (domain, plan_name, status, version) VALUES ('zzd', 'p', 'draft', 3), ('zzd', 'p', 'active', 2), ('zzd', 'p', 'superseded', 1), ('yyd', 'q', 'active', 1);
   INSERT INTO core.notification_state (source, key, state) VALUES ('zz', 'a', 'fired'), ('advisor:zzd', 'b', 'fired'), ('yy', 'c', 'fired'), ('advisor:other', 'd', 'fired');
   INSERT INTO core.advisors (domain, package, plan_context, review_fn) VALUES ('zzd', 'zz', 'zzd_planning', 'zz.fn_review');
@@ -178,6 +179,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM core.notification_state WHERE source IN ('zz', 'advisor:zzd')) THEN RAISE EXCEPTION 'FAIL [purge state]'; END IF;
   IF (SELECT count(*) FROM core.notification_state WHERE source IN ('yy', 'advisor:other')) <> 2 THEN RAISE EXCEPTION 'FAIL [purge fremd]'; END IF;
   IF EXISTS (SELECT 1 FROM agent.plan_reminder_declines WHERE package = 'zz') OR NOT EXISTS (SELECT 1 FROM agent.plan_reminder_declines WHERE package = 'yy') THEN RAISE EXCEPTION 'FAIL [purge declines]'; END IF;
+  IF EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE package = 'zz') OR NOT EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE package = 'yy') THEN RAISE EXCEPTION 'FAIL [purge accepted]'; END IF;
 END $$;
 
 ROLLBACK;

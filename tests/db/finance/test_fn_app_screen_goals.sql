@@ -214,9 +214,9 @@ BEGIN
      OR v_it->'progress' <> '{"pct":20.0,"state":"neutral"}'::jsonb
      OR (v_it->>'gap')::boolean IS NOT FALSE
      OR v_it->'details' <> jsonb_build_array(
-          jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_rate_from', jsonb_build_object('account', '__apgl_giro__')),
+          jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_rate_from', jsonb_build_object('account', finance.fn_app_account_value(NULL, 'cash', '__apgl_giro__', NULL))),
                              'value', finance.fn_app_order_line((SELECT id FROM finance.recurring_payments WHERE name = '__apgl_rp_goal__'))),
-          jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_on_account', jsonb_build_object('account', '__apgl_pot__')),
+          jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_on_account', jsonb_build_object('account', finance.fn_app_account_value(NULL, 'cash', '__apgl_pot__', NULL))),
                              'value', core.fn_ui_money(2000, 'EUR')),
           jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_target_date'), 'value', core.fn_ui_date(v_td))) THEN
     RAISE EXCEPTION 'FAIL [1l] Ziel im Plan: Untertitel Monat, keine Pille, neutraler Balken, Rate vom Dauerauftrag, got %', v_it; END IF;
@@ -239,7 +239,7 @@ BEGIN
      OR v_it->'sub'->'params'->'sub' <> core.fn_ui_tpl('finance.app.goals.goal_sub_reached', jsonb_build_object(
                          'target', core.fn_ui_money(500, 'EUR'), 'date', core.fn_ui_date(current_date + 30)))
      OR v_it->'details' <> jsonb_build_array(jsonb_build_object(
-          'label', core.fn_ui_tpl('finance.app.goals.d_on_account', jsonb_build_object('account', 'Alpha Konto')),
+          'label', core.fn_ui_tpl('finance.app.goals.d_on_account', jsonb_build_object('account', finance.fn_app_account_value(NULL, 'cash', 'Alpha Konto', NULL))),
           'value', core.fn_ui_money(500, 'EUR'))) THEN
     RAISE EXCEPTION 'FAIL [1o] erreicht: keine Pille, voller Balken, „x erreicht · geplant fuer", nur „liegt auf" (ohne „keine laufende Rate", ohne Zieldatum), got %', v_it; END IF;
   -- Sparplan-Ziel: Betrag aller Plaene, Namen nach Monatsbetrag; Ziel mit Plan UND Dauerauftrag: zwei Rate-Zeilen
@@ -253,7 +253,7 @@ BEGIN
         'value', core.fn_ui_tpl('finance.app.goals.d_rate_plan', jsonb_build_object(
                      'rate', core.fn_ui_money(100, 'EUR'), 'plans', '__apgl_hh_plan__')))
      OR v_it->'details'->1 <> jsonb_build_object(
-        'label', core.fn_ui_tpl('finance.app.goals.d_rate_from', jsonb_build_object('account', '__apgl_giro__')),
+        'label', core.fn_ui_tpl('finance.app.goals.d_rate_from', jsonb_build_object('account', finance.fn_app_account_value(NULL, 'cash', '__apgl_giro__', NULL))),
         'value', finance.fn_app_order_line((SELECT id FROM finance.recurring_payments WHERE name = '__apgl_rp_mix__'))) THEN
     RAISE EXCEPTION 'FAIL [1q] Sparplan (Einzahl) + Dauerauftrag = zwei Rate-Zeilen, got %', v_it; END IF;
   -- Depot ohne Kurs: gap an den Zielen des Depots, keine Pille
@@ -297,7 +297,7 @@ BEGIN
                                              'value', NULL, 'kind', 'info'),
                           jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.todo_reserve_low'), 'value', NULL, 'kind', 'todo',
                                              'ask', core.fn_ui_tpl('finance.app.goals.ask_reserve_low', jsonb_build_object('goal', m.goal_name))),
-                          jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_rate_from', jsonb_build_object('account', '__apgl_giro__')),
+                          jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_rate_from', jsonb_build_object('account', finance.fn_app_account_value(NULL, 'cash', '__apgl_giro__', NULL))),
                                              'value', finance.fn_app_order_line((SELECT id FROM finance.recurring_payments WHERE name = '__apgl_rp_res__'))),
                           jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_guide'),
                                              'more', core.fn_ui_tpl('finance.app.goals.d_guide_more'),
@@ -354,8 +354,8 @@ BEGIN
      OR jsonb_typeof(v_it->'pill') <> 'null'
      OR v_it->'details' <> jsonb_build_array(
           jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_security'), 'value', 'Welt ETF'),
-          jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_depot'), 'value', '__apgl_hh_depot__'),
-          jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_from'), 'value', '__apgl_giro__'),
+          jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_depot'), 'value', finance.fn_app_account_value(NULL, 'stocks_depot', '__apgl_hh_depot__', NULL)),
+          jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_from'), 'value', finance.fn_app_account_value(NULL, 'cash', '__apgl_giro__', NULL)),
           jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_goal'), 'value', '__apgl_mix__')) THEN
     RAISE EXCEPTION 'FAIL [1z3] Plan einmal monatlich: „naechste", gedeckt ohne Pille, Details ohne ISIN, got %', v_it; END IF;
   SELECT i INTO v_it FROM jsonb_array_elements(v_sec->'items') i WHERE i->>'label' = '__apgl_week_plan__';
@@ -546,6 +546,43 @@ BEGIN
     RAISE EXCEPTION 'FAIL [1ea] volle Notreserve: still, „Ziel 1000 erreicht", zuletzt, got %', v->'sections'->0; END IF;
   RAISE NOTICE 'PASS [1e] Notreserve voll';
 
+  -- ===== Anzeige-Texte: kein doppeltes „Sparplan“, Einzahl bei genau 1 Monat =====
+  UPDATE finance.savings_plans SET name = 'sparplan  __apgl_hh_plan__' WHERE name = '__apgl_hh_plan__';
+  v := finance.fn_app_screen_goals(jsonb_build_object('person_id', 'apgl_owner'));
+  SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->1->'items') i WHERE i->>'label' = '__apgl_mix__';
+  IF jsonb_path_query_first(v_it, '$.details[*].value.params.plans') #>> '{}' IS DISTINCT FROM '__apgl_hh_plan__' THEN
+    RAISE EXCEPTION 'FAIL [8a] „aus Sparplan <Name>“ ohne zweites „Sparplan“ aus dem Namen, got %', v_it; END IF;
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v->'sections'->2->'items') i WHERE i->>'label' = 'sparplan  __apgl_hh_plan__') THEN
+    RAISE EXCEPTION 'FAIL [8b] die Sparplan-Zeile behaelt den vollen Namen, got %', v->'sections'->2; END IF;
+  UPDATE finance.savings_plans SET name = 'Sparplan' WHERE name = 'sparplan  __apgl_hh_plan__';
+  v := finance.fn_app_screen_goals(jsonb_build_object('person_id', 'apgl_owner'));
+  SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->1->'items') i WHERE i->>'label' = '__apgl_mix__';
+  IF jsonb_path_query_first(v_it, '$.details[*].value.params.plans') #>> '{}' IS DISTINCT FROM 'Sparplan' THEN
+    RAISE EXCEPTION 'FAIL [8c] ein Plan, der nur „Sparplan“ heisst, bleibt, got %', v_it; END IF;
+
+  UPDATE finance.savings_goals SET target_amount = NULL, target_months = 1 WHERE id = v_emerg;
+  v := finance.fn_app_screen_goals(jsonb_build_object('person_id', 'apgl_owner'));
+  SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->0->'items') i WHERE i->>'label' = '__apgl_emergency__';
+  IF v_it->'sub'->>'value' NOT IN ('finance.app.goals.emergency_sub_months_one', 'finance.app.goals.emergency_sub_unknown_one',
+                                   'finance.app.goals.emergency_sub_reached') THEN
+    RAISE EXCEPTION 'FAIL [8e] Ziel 1 Monat: Einzahl-Text, got %', v_it->'sub'; END IF;
+  -- mehr Monatsausgaben als gedeckt, damit der Text mit Monatszahl sicher erscheint
+  UPDATE finance.savings_goals SET target_months = 1.5 WHERE id = v_emerg;
+  v := finance.fn_app_screen_goals(jsonb_build_object('person_id', 'apgl_owner'));
+  SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->0->'items') i WHERE i->>'label' = '__apgl_emergency__';
+  IF v_it->'sub'->>'value' LIKE '%\_one' THEN
+    RAISE EXCEPTION 'FAIL [8f] 1,5 Monate bleiben Mehrzahl, got %', v_it->'sub'; END IF;
+  RAISE NOTICE 'PASS [8] Anzeige-Texte ohne Doppelwort, Einzahl';
+
+  UPDATE finance.accounts SET emoji = '🚗' WHERE name = '__apgl_giro__';
+  v := finance.fn_app_screen_goals(jsonb_build_object('person_id', 'apgl_owner'));
+  SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->0->'items') i WHERE i->>'label' = '__apgl_emergency__';
+  IF NOT jsonb_path_exists(v_it, '$.details[*] ? (@.label.value == "finance.app.goals.d_on_account" && @.label.params.account.kind == "account" && @.label.params.account.symbol == "🚗")') THEN
+    RAISE EXCEPTION 'FAIL [8g] Notreserve: Konto mit seinem Zeichen, got %', v_it; END IF;
+  SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->1->'items') i WHERE i->>'label' = '__apgl_mix__';
+  IF NOT jsonb_path_exists(v_it, '$.details[*] ? (@.label.value == "finance.app.goals.d_rate_from" && @.label.params.account.symbol == "🚗")') THEN
+    RAISE EXCEPTION 'FAIL [8h] Rate-Konto mit seinem Zeichen, got %', v_it; END IF;
+
   -- ===== 5) Eingabe-Fehler ohne RAISE =====
   IF finance.fn_app_screen_goals('{}') <> '{"ok":false,"code":"bad_request"}'::jsonb
      OR finance.fn_app_screen_goals('[1]') <> '{"ok":false,"code":"bad_request"}'::jsonb
@@ -607,7 +644,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [6d] Depot Tom: Einbruch ab Schwelle alert mit Depot-Name, zuerst, got %', v->'sections'->1; END IF;
   -- Dauerauftrags-Ziel nennt Konto + Rhythmus; Notreserve fehlen 5.000; kein Notreserve-/Konto-Banner im probe
   SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->1->'items') i WHERE i->>'label' = 'Fahrrad Mira';
-  IF v_it->'details'->0->'label' <> core.fn_ui_tpl('finance.app.goals.d_rate_from', jsonb_build_object('account', 'Girokonto Jonas')) THEN
+  IF v_it->'details'->0->'label'->'params'->'account'->>'name' IS DISTINCT FROM 'Girokonto Jonas' THEN
     RAISE EXCEPTION 'FAIL [6e] Fahrrad Mira: „Rate von Girokonto Jonas", got %', v_it; END IF;
   SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->0->'items') i WHERE i->>'label' = 'Notreserve';
   IF v_it->'pill' <> jsonb_build_object('state', 'warn', 'icon', 'alert', 'text', core.fn_ui_tpl(

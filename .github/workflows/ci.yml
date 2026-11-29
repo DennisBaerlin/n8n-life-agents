@@ -132,3 +132,24 @@ jobs:
         run: |
           if ($env:BASE_SHA -and $env:BASE_SHA -notmatch '^0+$') { .\scripts\comment_lint.ps1 -Base $env:BASE_SHA } else { .\scripts\comment_lint.ps1 }
           exit $LASTEXITCODE
+
+  # Waechter "Jobs bleiben klein" (scripts/ci_job_budget.ps1): Warnung je Job ueber 5 Min, rot ueber 15 Min.
+  job-budget:
+    needs: [prek, gitleaks, wizard, card-render, comment-lint]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read   # Job-Dauern des eigenen Laufs
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Dauer je Job pruefen
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./scripts/ci_job_budget.ps1 -Self job-budget

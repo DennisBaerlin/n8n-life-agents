@@ -8,9 +8,12 @@
 #   a) Schleife angehalten (systemd: Timer lifeagents-update-run gestoppt; compose: Tick findet die CLI nicht ausfuehrbar)
 #      -> Schleifen-Alarm des Betriebswegs kommt an, Stufe 1 gemerkt; wieder an -> Entwarnung, Vorfall geschlossen.
 #   b) Rechner schlaeft (docker pause laenger als watch.gap_s) -> danach keine Meldung.
-# Aufruf: bash tests/mock_telegram/heartbeat_e2e.sh <systemd|compose> <ziel> <log>   Exit = Anzahl FAIL.
+# Aufruf: bash tests/mock_telegram/heartbeat_e2e.sh <systemd|compose> <ziel> <log> [all|loop|sleep]   Exit = Anzahl FAIL.
+#   Phase loop = nur a), sleep = nur b), all (Standard) = beide nacheinander. b) haengt nicht an a): es hebt die Flatter-Sperre
+#   selbst auf. Darum kann die CI a) und b) auf zwei Runnern zugleich fahren (genericity.yml compose-stack-ops, Teile watch-*).
 set -uo pipefail
-RT="${1:?systemd|compose}"; T="${2:?ziel}"; LOG="${3:?mock-log}"
+RT="${1:?systemd|compose}"; T="${2:?ziel}"; LOG="${3:?mock-log}"; PHASE="${4:-all}"
+case "$PHASE" in all|loop|sleep) ;; *) echo "FAIL setup: Phase '$PHASE' unbekannt (all|loop|sleep)"; exit 1 ;; esac
 fails=0
 pass() { printf 'PASS %s\n' "$1"; }
 fail() { printf 'FAIL %s: %s\n' "$1" "$2"; fails=$((fails + 1)); }
@@ -71,6 +74,7 @@ wait_for 150 "SELECT count(*) FROM core.heartbeats WHERE signal = 'loop' AND bea
 
 # ---- a) Schleife steht -> Alarm, wieder an -> Entwarnung ----------------------------------------------------------------
 key="core.heartbeat.alert.loop.$RT"
+if [ "$PHASE" != sleep ]; then
 n0="$(log_n)"; loop_stop
 if wait_for 420 "SELECT alert_stage FROM core.heartbeats WHERE signal = 'loop'" 1; then
   f="$(frag "$key")"
@@ -85,6 +89,9 @@ else fail "a_clear_$RT" "keine Entwarnung binnen 5 min"; fi
 if [ "$RT" = compose ] && [ "$(q "SELECT count(*) FROM core.notification_state WHERE source = 'heartbeat' AND key LIKE ANY (ARRAY['check:%', 'backup:%'])")" != 0 ]; then
   fail a_cause_first "Pruefung/Sicherung als Folge gemeldet"
 elif [ "$RT" = compose ]; then pass a_cause_first; fi
+fi
+
+[ "$PHASE" = loop ] && exit "$fails"
 
 # ---- b) Rechner schlaeft laenger als gap_s -> keine Meldung ------------------------------------------------------------
 # Flatter-Sperre (24 h nach der Entwarnung) wuerde jede neue Stufe 1 ohnehin zurueckhalten -> vorher aufheben.

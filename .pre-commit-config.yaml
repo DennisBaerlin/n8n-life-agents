@@ -13,6 +13,13 @@ minimum_pre_commit_version: "3.0.0"
 # fire at commit-msg/pre-push). The live/LAN hooks below opt into pre-push / commit-msg explicitly.
 default_stages: [pre-commit]
 
+# Parallel run (prek `priority`, from 0.2.23): hooks with the same number run concurrently, lower numbers first; a hook
+# without `priority` would get an implicit one by position and run alone. Only the two mutating hooks (end-of-file-fixer 0,
+# trailing-whitespace 1) run alone before the rest; every other hook only reads the tree and gets 10. A new hook gets 10
+# unless it writes into the tree, shares a fixed container name, temp file or port with another hook, or needs to run
+# alone: then a number of its own (`hook_autoload_lint` checks that every hook has one). Integers, not `priorities:`
+# aliases: the aliases need prek 0.4.11.
+
 repos:
   # --- prek/pre-commit meta hooks: config self-consistency ---
   # check-hooks-apply: every configured hook matches >=1 file. check-useless-excludes: every `exclude:`
@@ -22,7 +29,9 @@ repos:
   - repo: meta
     hooks:
       - id: check-hooks-apply
+        priority: 10
       - id: check-useless-excludes
+        priority: 10
 
   # --- Recognizable hygiene layer ------------------------------------------------
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -31,21 +40,28 @@ repos:
       # A few of these ship upstream `stages` that include pre-push; pin them to pre-commit so the
       # mutating hooks (eof/trailing-ws) never rewrite files mid-push. default_stages covers the rest.
       - id: check-merge-conflict
+        priority: 10
       - id: check-added-large-files
+        priority: 10
         args: [--maxkb=500]
         stages: [pre-commit]
         exclude: '^provisioning/card_renderer/vendor/'   # Fremd-Dateien des Bild-Malers, Grund unten bei end-of-file-fixer
       - id: check-yaml
+        priority: 10
         args: [--allow-multiple-documents]
       - id: check-json
+        priority: 10
       - id: detect-private-key
+        priority: 10
       # docs/site/public/ ist build_site.ps1-generierter Hugo-Output (wie workflows/*.json): eine
       # Hook-Mutation braeche das -Verify-Regenerat-Diff (Output != frischer Build). Ebenso
       # provisioning/card_renderer/vendor/ (Pruefsummen in vendor.lock.json, build_card_renderer.ps1 -Verify).
       - id: end-of-file-fixer
+        priority: 0
         stages: [pre-commit]
         exclude: '(?i)(\.ps1$|(^|[/\\])workflows[/\\].*\.json$|^docs/site/public/|^provisioning/card_renderer/vendor/)'
       - id: trailing-whitespace
+        priority: 1
         args: [--markdown-linebreak-ext=md]
         stages: [pre-commit]
         exclude: '(?i)(\.ps1$|(^|[/\\])workflows[/\\].*\.json$|^docs/site/public/|^provisioning/card_renderer/vendor/)'
@@ -55,11 +71,13 @@ repos:
     rev: v1.7.12
     hooks:
       - id: actionlint
+        priority: 10
 
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
     rev: v1.31.1
     hooks:
       - id: zizmor
+        priority: 10
 
   # --- Per-language linters ---------------------------------------------------------
   # NOTE on hook sourcing: the canonical shellcheck hook (koalaman/shellcheck-precommit) is
@@ -80,9 +98,11 @@ repos:
       # lives in config/shellcheckrc. types:[shell] limits it to *.sh (the provisioning/templates/*.tpl
       # are Caddyfile/systemd/env config files, not shell — correctly skipped).
       - id: shellcheck
+        priority: 10
         args: ['--rcfile=config/shellcheckrc']
       # The one template that is shell: the `lifeagents` CLI (bash without a .sh suffix, so types:[shell] does not see it).
       - id: shellcheck
+        priority: 10
         alias: shellcheck-cli
         name: shellcheck (provisioning/templates/lifeagents.tpl, the lifeagents CLI)
         args: ['--rcfile=config/shellcheckrc', '--shell=bash']
@@ -99,6 +119,7 @@ repos:
       # trip false positives — none are conventional docs to style-lint. prek loads the Node toolchain
       # isolated — no global Node needed.
       - id: markdownlint-cli2
+        priority: 10
         args: ['--config', 'config/.markdownlint.jsonc']
         # Corpus (geseedete Modell-Instruktionen / generierte Kataloge), nicht hand-authored *.md:
         # docs/fn_catalog.md (generiert) + packages/<pkg>/{contexts,seed}/.
@@ -113,6 +134,7 @@ repos:
     rev: 4.4.0
     hooks:
       - id: sqlfluff-lint
+        priority: 10
         files: '^(packages/[^/]+/db|tests)/.*\.sql$'
         # Per-file excludes, each with a reason (rules stay live everywhere else — no rule exclude):
         #   - V001 (core) + V011 (finance): applied Flyway migrations are frozen (checksum drift
@@ -142,6 +164,7 @@ repos:
   - repo: local
     hooks:
       - id: doc-lint
+        priority: 10
         name: doc_lint (doc drift)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/doc_lint.ps1
@@ -149,6 +172,7 @@ repos:
         always_run: true
 
       - id: layout-lint
+        priority: 10
         name: layout_lint (repo layout/structure invariants L1-L9 incl. no mojibake in tracked text files and manifest tool list = tool build defs + retired-roots ratchet)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/layout_lint.ps1 -Staged
@@ -158,6 +182,7 @@ repos:
       # Voller Baumlauf (L4/L8 ueber alle getrackten Dateien): der Commit-Hook oben prueft sie nur auf den gestagten Dateien. CI faehrt den
       # Commit-Hook auf sauberem Checkout (nichts gestagt = voller Lauf); vor dem Push laeuft er hier.
       - id: layout-lint-full
+        priority: 10
         name: layout_lint (full tree, all rules over all tracked files)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/layout_lint.ps1
@@ -166,6 +191,7 @@ repos:
         stages: [pre-push]
 
       - id: config-test
+        priority: 10
         name: config_test (manifest .config types/defaults + cron cases + schedule placeholders + baking ratchet)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/config_test.ps1
@@ -173,6 +199,7 @@ repos:
         files: ^(packages/|tests/util/util_cron_cases\.sql$|scripts/(build/|config_test\.ps1$))
 
       - id: config-test-full
+        priority: 10
         name: config_test (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/config_test.ps1
@@ -181,6 +208,7 @@ repos:
         stages: [pre-push]
 
       - id: config-fallback-lint
+        priority: 10
         name: config_fallback_lint (a setting has one default, the manifest one - no fallback in SQL or workflows, every manifest key has a reader; reasoned shrink-only allowlist)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/config_fallback_lint.ps1
@@ -188,6 +216,7 @@ repos:
         files: ^(packages/|provisioning/|scripts/(config_fallback_lint\.ps1|lib/(config_reads|ordinal)\.ps1|build/config_fallback_allowlist\.json)$)
 
       - id: config-fallback-lint-full
+        priority: 10
         name: config_fallback_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/config_fallback_lint.ps1
@@ -196,6 +225,7 @@ repos:
         stages: [pre-push]
 
       - id: config-fallback-lint-test
+        priority: 10
         name: config_fallback_lint_test (any fallback, fn_config_get without reason, an unknown key, a manifest key without reader and a stale entry turn config_fallback_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/config_fallback_lint_test.ps1
@@ -203,6 +233,7 @@ repos:
         files: ^scripts/(config_fallback_lint|dev/config_fallback_lint_test|lib/config_reads)\.ps1$
 
       - id: mock-lint
+        priority: 10
         # skip-lib: scripts/lib/test_stack.ps1 -- kommt nur mit test_n8n_state mit; mock_lint startet keinen Verbund und ruft die lesenden Funktionen nicht.
         name: mock_lint (mock scenarios <-> *_cases.json drift)
         language: system
@@ -211,6 +242,7 @@ repos:
         files: ^(packages|scripts|tests)/
 
       - id: mock-lint-full
+        priority: 10
         name: mock_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/mock_lint.ps1
@@ -219,6 +251,7 @@ repos:
         stages: [pre-push]
 
       - id: workflow-lint
+        priority: 10
         # skip-lib: scripts/lib/version_pins.ps1 -- nur Get-RuntimePins (provision.sh, steht im Filter); der Baum-Abgleich gehoert doc_lint.
         name: workflow_lint (error-notify + cross-cutting workflow laws + expression syntax)
         language: system
@@ -227,6 +260,7 @@ repos:
         files: ^(packages/|scripts/(build/|workflow_lint\.ps1$|lib/version_pins\.ps1$|lib/workflow_lint_show_list\.ps1$)|provisioning/provision\.sh$)
 
       - id: workflow-lint-full
+        priority: 10
         name: workflow_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/workflow_lint.ps1
@@ -235,6 +269,7 @@ repos:
         stages: [pre-push]
 
       - id: locale-lint
+        priority: 10
         name: locale_lint (text catalog per language - completeness, placeholders, real umlauts)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/locale_lint.ps1
@@ -244,6 +279,7 @@ repos:
         files: ^(packages/|provisioning/|scripts/(build/lib/|build/umlaut_allowlist\.json|locale_lint\.ps1|dev/render_app_intro\.ps1)|tests/fixtures/app_view_model_v1\.json)
 
       - id: locale-lint-full
+        priority: 10
         name: locale_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/locale_lint.ps1
@@ -252,6 +288,7 @@ repos:
         stages: [pre-push]
 
       - id: contract-lint
+        priority: 10
         # read-ok: scripts -- liest dort nur *.sh/sql/tpl/conf/ps1 und scripts/build/.
         # read-ok: config -- Schluesselname 'config' im Manifest, kein Ordner.
         # ls-files-ok: listet *.sh/sql/tpl/conf/ps1 unter packages, provisioning und scripts; alle drei Orte samt Endungen trifft der Filter.
@@ -265,6 +302,7 @@ repos:
         files: ^(packages/|provisioning/|scripts/(build/|.*\.(sh|sql|tpl|conf|ps1)$)|tests/db/finance/test_view_column_hints\.sql|tests/agent/|\.github/workflows/|\.gitattributes$)
 
       - id: contract-lint-full
+        priority: 10
         name: contract_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/contract_lint.ps1
@@ -273,6 +311,7 @@ repos:
         stages: [pre-push]
 
       - id: approval-lint
+        priority: 10
         name: approval_lint (HITL approval_tier matrix vs built workflows, fail-closed)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/approval_lint.ps1
@@ -280,6 +319,7 @@ repos:
         files: ^(packages/|scripts/(build/|approval_lint\.ps1$))
 
       - id: approval-lint-full
+        priority: 10
         name: approval_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/approval_lint.ps1
@@ -288,6 +328,7 @@ repos:
         stages: [pre-push]
 
       - id: command-lint
+        priority: 10
         name: command_lint (manifest commands registry vs Command router + /help catalog, fail-closed)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/command_lint.ps1
@@ -295,6 +336,7 @@ repos:
         files: ^(packages/|scripts/command_lint\.ps1$)
 
       - id: command-lint-full
+        priority: 10
         name: command_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/command_lint.ps1
@@ -303,6 +345,7 @@ repos:
         stages: [pre-push]
 
       - id: cron-toggle-lint
+        priority: 10
         name: cron_toggle_lint (cron-toggle UX parity; opt-in chat buttons / always-on console)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/cron_toggle_lint.ps1
@@ -310,6 +353,7 @@ repos:
         files: ^(packages/|provisioning/lib/|scripts/cron_toggle_lint\.ps1$)
 
       - id: cron-toggle-lint-full
+        priority: 10
         name: cron_toggle_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/cron_toggle_lint.ps1
@@ -318,6 +362,7 @@ repos:
         stages: [pre-push]
 
       - id: core-literal-lint
+        priority: 10
         # read-ok: packages, scripts, scripts/dev -- liest nur core-Bau/-DB/-Kontexte, Manifeste, *.ps1 unter scripts/, scripts/build/ und scripts/dev/.
         name: core_literal_lint (no new core package-literal; ratchet allowlist)
         language: system
@@ -328,6 +373,7 @@ repos:
         files: ^(packages/core/(build|db|contexts)/|packages/core/manifest\.json|packages/[^/]+/manifest\.json|scripts/(build/|dev/[^/]+\.ps1|[^/]+\.ps1))
 
       - id: core-literal-lint-full
+        priority: 10
         name: core_literal_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/core_literal_lint.ps1
@@ -336,6 +382,7 @@ repos:
         stages: [pre-push]
 
       - id: ui-literal-lint
+        priority: 10
         name: ui_literal_lint (no new fixed German user text in workflows, R__ fns, init and V__ SQL, no fixed word in installer Telegram texts; ratchet allowlist)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ui_literal_lint.ps1
@@ -343,6 +390,7 @@ repos:
         files: ^(packages/|provisioning/|scripts/(ui_literal_lint\.ps1|build/ui_literal_allowlist\.json)$)
 
       - id: ui-literal-lint-full
+        priority: 10
         name: ui_literal_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ui_literal_lint.ps1
@@ -351,6 +399,7 @@ repos:
         stages: [pre-push]
 
       - id: ui-token-lint
+        priority: 10
         # ls-files-ok: listet den Baum nur nach UI-Endungen (css, html, vue, svelte, tsx, jsx) und den Ordnern aus Get-UiScanRoots; beides steht im Filter.
         name: ui_token_lint (one colour source for all UI surfaces - fixed colours, contrast, token blocks, unregistered UI files; ratchet allowlist)
         language: system
@@ -359,6 +408,7 @@ repos:
         files: (\.(css|html?|vue|svelte|tsx|jsx)$|^(config/ui\.|docs/site/(static|layouts)/|packages/core/(build/(app|stickers|bot_profile)/|locales/)|provisioning/(wizard/ui|desktop/(ui|preview))/|scripts/(ui_token_lint\.ps1|lib/(ui_tokens|ui_art)\.ps1|build/ui_token_allowlist\.json)))
 
       - id: ui-token-lint-full
+        priority: 10
         name: ui_token_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ui_token_lint.ps1
@@ -367,6 +417,7 @@ repos:
         stages: [pre-push]
 
       - id: role-test-lint
+        priority: 10
         name: role_test_lint (published DEFINER read-bridge fn with a _ro EXECUTE grant needs a SET-LOCAL-ROLE perspective test; every fn a workflow calls under a narrow role has one or sits on the shrink-only gap list; fail-closed)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/role_test_lint.ps1
@@ -374,6 +425,7 @@ repos:
         files: ^(packages/|tests/db/|scripts/(role_test_lint\.ps1|lib/role_call_pairs\.ps1|build/role_test_[a-z_]+\.json)$)
 
       - id: role-test-lint-full
+        priority: 10
         name: role_test_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/role_test_lint.ps1
@@ -382,6 +434,7 @@ repos:
         stages: [pre-push]
 
       - id: role-gap-lint-test
+        priority: 10
         name: role_gap_lint_test (workflow call pairs, role-test segments and the shrink-only gap list; a stale or unexplained entry turns role_test_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/role_gap_lint_test.ps1
@@ -389,6 +442,7 @@ repos:
         files: ^scripts/(lib/role_call_pairs|lib/test_common|dev/role_gap_lint_test|role_test_lint)\.ps1$
 
       - id: prop-test-lint
+        priority: 10
         name: prop_test_lint (every fn that UPDATEs a table dates, deadlines or amounts are derived from is called in a tests/db test_prop_ file or sits on the shrink-only list; fail-closed)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/prop_test_lint.ps1
@@ -396,6 +450,7 @@ repos:
         files: ^(packages/|tests/db/|tests/util/prop_test_allowlist\.json$|scripts/(prop_test_lint|lib/prop_test_coverage)\.ps1$)
 
       - id: prop-test-lint-full
+        priority: 10
         name: prop_test_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/prop_test_lint.ps1
@@ -404,6 +459,7 @@ repos:
         stages: [pre-push]
 
       - id: prop-test-lint-test
+        priority: 10
         name: prop_test_lint_test (changing fn, call in a property test and the shrink-only list; a missing test or a stale entry turns prop_test_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/prop_test_lint_test.ps1
@@ -411,6 +467,7 @@ repos:
         files: ^scripts/(lib/prop_test_coverage|lib/test_common|dev/prop_test_lint_test|prop_test_lint)\.ps1$
 
       - id: privacy-lint
+        priority: 10
         name: privacy_lint (no real owner data - private IPs/home hostnames/user paths everywhere, local denylist .local/privacy_denylist.txt)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/privacy_lint.ps1
@@ -418,6 +475,7 @@ repos:
         always_run: true
 
       - id: owner-fact-lint
+        priority: 10
         name: owner_fact_lint (no sentences about the operator in prompts, no provenance markers, no live finding with an amount)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner_fact_lint.ps1
@@ -425,6 +483,7 @@ repos:
         always_run: true
 
       - id: privacy-lint-test
+        priority: 10
         name: privacy_lint_test (regression test of privacy_lint and owner_fact_lint in a throwaway repo with worktree)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/privacy_lint_test.ps1
@@ -432,6 +491,7 @@ repos:
         files: ^(scripts/(privacy_lint|owner_fact_lint|dev/privacy_lint_test|lib/privacy_terms|lib/git_sandbox)\.ps1|packages/core/db/core\.schema_version_init\.sql|packages/finance/db/migrations/V019__takeover_unit_price\.sql)$
 
       - id: privacy-review-hook-test
+        priority: 10
         name: privacy_review_hook_test (every push needs the review stamp; tested in a throwaway repo with a throwaway remote)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/privacy_review_hook_test.ps1
@@ -439,6 +499,7 @@ repos:
         files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/privacy_review_hook_test|scripts/privacy_review_stamp|scripts/privacy_outgoing|scripts/lib/(git_sandbox|owner_machine))\.ps1$
 
       - id: release-pin-guard-test
+        priority: 10
         name: release_pin_guard_test (release tag blocked without a fresh master image pin; throwaway repo + remote)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_pin_guard_test.ps1
@@ -446,6 +507,7 @@ repos:
         files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/release_pin_guard_test|scripts/release_pin_guard|scripts/lib/(release_images|owner_machine|git_sandbox))\.ps1$
 
       - id: owner-window-hook-test
+        priority: 10
         name: owner_window_hook_test (paid suites only inside the owner window; tested in a throwaway repo with worktrees)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/owner_window_hook_test.ps1
@@ -453,6 +515,7 @@ repos:
         files: ^(\.claude/hooks/(enforce_owner_window|lib/grant_window)|scripts/grant_owner_window|scripts/dev/owner_window_hook_test|scripts/lib/git_sandbox)\.ps1$
 
       - id: app-window-hook-test
+        priority: 10
         name: app_window_hook_test (Mini App changes only inside the app window; shares the window search with the owner hook)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/app_window_hook_test.ps1
@@ -460,6 +523,7 @@ repos:
         files: ^(\.claude/hooks/(enforce_app_window|lib/grant_window)|scripts/dev/app_window_hook_test|scripts/lib/git_sandbox)\.ps1$
 
       - id: lead-guard-hook-test
+        priority: 10
         name: lead_guard_hook_test (sub-sessions ask via the lead, lead starts sessions before subagents, push lock)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lead_guard_hook_test.ps1
@@ -467,6 +531,7 @@ repos:
         files: ^(\.claude/hooks/(enforce_sub_session_questions|enforce_lead_start_first|enforce_no_push)|scripts/register_sub_session|scripts/dev/lead_guard_hook_test)\.ps1$
 
       - id: case-abort-test
+        priority: 10
         name: case_abort_test (a case that throws turns red and the run continues; helpers in test_n8n_state.ps1)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/case_abort_test.ps1
@@ -474,6 +539,7 @@ repos:
         files: ^scripts/dev/(case_abort_test|test_n8n_state|hitl_gate_test|mock_route_test|real_ingress_test)\.ps1$|^scripts/infra_test\.ps1$
 
       - id: paid-guard-test
+        priority: 10
         name: paid_guard_test (every paid suite keeps cost limit, abort handling and cleanup; no suite is started)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/paid_guard_test.ps1
@@ -481,6 +547,7 @@ repos:
         files: ^scripts/(dev/paid_guard_test|dev/test_n8n_state|lib/paid_guard|lib/judge_record|n8n_test|orch_test|e2e_test|multiturn_test|conversation_test|monitor_probe|judge_eval)\.ps1$
 
       - id: date-placeholder-test
+        priority: 10
         name: date_placeholder_test ({{date:+30d@2}} resolves identically in PowerShell and in the mock-LLM server; every mock server.js runs as a single file)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/date_placeholder_test.ps1
@@ -488,6 +555,7 @@ repos:
         files: ^(scripts/(dev/date_placeholder_test|dev/enable_mock_telegram|lib/date_placeholder|lib/version_pins)\.ps1|tests/mock_llm/date_placeholder_check\.js|tests/mock_[^/]+/server\.js|tests/util/date_placeholder_vectors\.json)$
 
       - id: version-pin-lint-test
+        priority: 10
         name: version_pin_lint_test (a version in docs, scripts, CI or a Dockerfile that differs from provision.sh turns doc_lint 11b red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/version_pin_lint_test.ps1
@@ -495,6 +563,7 @@ repos:
         files: ^scripts/(lib/(version_pins|git_sandbox)|dev/version_pin_lint_test|doc_lint)\.ps1$
 
       - id: n8ntest-state-file-test
+        priority: 10
         name: n8ntest_state_file_test (the test substrate's URL and API key file belongs to the container and lives in the main checkout, read alike from every worktree; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/n8ntest_state_file_test.ps1
@@ -502,6 +571,7 @@ repos:
         files: ^scripts/(lib/n8ntest_state_file|lib/date_placeholder|lib/git_sandbox|dev/test_n8n_state|dev/n8ntest_state_file_test)\.ps1$
 
       - id: test-n8n-runtime-test
+        priority: 10
         name: test_n8n_runtime_test (the test drivers pick their way from the state file - classic container or Docker stack - psql, gateway, mock logs; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_n8n_runtime_test.ps1
@@ -510,6 +580,7 @@ repos:
         files: ^scripts/.*\.ps1$
 
       - id: precondition-lint-test
+        priority: 10
         name: precondition_lint_test (a case with setup_sql but without precondition_sql turns mock_lint rule C7 red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/precondition_lint_test.ps1
@@ -517,6 +588,7 @@ repos:
         files: ^(scripts/(dev/precondition_lint_test|lib/precondition_check|mock_lint)\.ps1|tests/util/precondition_allowlist\.json)$
 
       - id: run-free-gates-filter-test
+        priority: 10
         name: run_free_gates_filter_test (-Suites runs only the named suites; no substrate is started)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/run_free_gates_filter_test.ps1
@@ -524,6 +596,7 @@ repos:
         files: ^scripts/dev/(run_free_gates|run_free_gates_filter_test)\.ps1$
 
       - id: next-step-marker-test
+        priority: 10
         name: next_step_marker_test (the direct test strips the NEXT_STEP line like the relay and hands it to the judge as a button; one pattern for both)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/next_step_marker_test.ps1
@@ -531,6 +604,7 @@ repos:
         files: ^scripts/(lib/(next_step_marker|judge_prompt)|dev/next_step_marker_test|build/lib/build_helpers|n8n_test)\.ps1$
 
       - id: choices-marker-test
+        priority: 10
         name: choices_marker_test (the direct test strips the advisor CHOICES line like the relay and hands its options to the judge as answer buttons)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/choices_marker_test.ps1
@@ -538,6 +612,7 @@ repos:
         files: ^scripts/(lib/(choices_marker|judge_prompt)|dev/choices_marker_test|build/lib/build_helpers|n8n_test|e2e_test)\.ps1$
 
       - id: case-teardown-test
+        priority: 10
         name: case_teardown_test (a case's teardown_sql runs after every case with setup_sql, also after a red case or a failed setup, and at the end of the run)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/case_teardown_test.ps1
@@ -545,6 +620,7 @@ repos:
         files: ^scripts/(dev/(case_teardown_test|test_n8n_state|mock_route_test)|n8n_test|e2e_test|multiturn_test)\.ps1$
 
       - id: chat-sender-test
+        priority: 10
         name: chat_sender_test (a case's numeric chat_id reaches the agent as that person, not always as the owner)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/chat_sender_test.ps1
@@ -552,6 +628,7 @@ repos:
         files: ^scripts/(dev/(chat_sender_test|test_n8n_state|mock_route_test)|n8n_test)\.ps1$
 
       - id: tool-call-order-test
+        priority: 10
         name: tool_call_order_test (tool calls of an agent run in time order, also the ones the n8n action log drops; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/tool_call_order_test.ps1
@@ -559,6 +636,7 @@ repos:
         files: ^scripts/dev/(tool_call_order_test|test_n8n_state)\.ps1$
 
       - id: judge-prompt-test
+        priority: 10
         name: judge_prompt_test (the judge learns whether the test approved or declined the card; no API call)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/judge_prompt_test.ps1
@@ -566,6 +644,7 @@ repos:
         files: ^scripts/(lib/judge_prompt|judge_eval|conversation_test|n8n_test|dev/judge_prompt_test|dev/test_n8n_state)\.ps1$
 
       - id: lay-metrics-test
+        priority: 10
         name: lay_metrics_test (each lay rule - one question, short text, choices as buttons, nothing twice, nothing to memorise - turns the measurement red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lay_metrics_test.ps1
@@ -573,6 +652,7 @@ repos:
         files: ^scripts/(lib/(lay_metrics|next_step_marker|choices_marker)|dev/lay_metrics_test)\.ps1$
 
       - id: judge-card-text-test
+        priority: 10
         name: judge_card_text_test (the walkthrough bundle keeps the confirmation card apart from the agent reply; no API call)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/judge_card_text_test.ps1
@@ -580,6 +660,7 @@ repos:
         files: ^scripts/(lib/(judge_card_text|judge_prompt)|conversation_test|dev/judge_card_text_test)\.ps1$
 
       - id: http-json-test
+        priority: 10
         name: http_json_test (API answers without charset are read as UTF-8, no mojibake; local listener, no API call)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/http_json_test.ps1
@@ -587,6 +668,7 @@ repos:
         files: ^scripts/(lib/http_json|judge_eval|monitor_probe|dev/http_json_test)\.ps1$
 
       - id: standin-lint
+        priority: 10
         # read-ok: docs -- docs/site/public/ ist erzeugt, der Lint ueberspringt public/.
         name: standin_lint (every fake_* fixture names the test of its real counterpart; hand-injected values carry a reason; no invented value in a real provider key shape)
         language: system
@@ -595,6 +677,7 @@ repos:
         files: ^(tests/|scripts/|provisioning/|packages/|docs/(?!site/public/)|config/|\.github/|\.env\.example$)
 
       - id: standin-lint-full
+        priority: 10
         name: standin_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/standin_lint.ps1
@@ -603,6 +686,7 @@ repos:
         stages: [pre-push]
 
       - id: derived-input-lint
+        priority: 10
         name: derived_input_lint (no write tool takes a derived quantity as a model input - peak, alert level, balance, EUR conversion, age - or tells the model to compute one; reasoned allowlist, shrink-only)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/derived_input_lint.ps1
@@ -610,6 +694,7 @@ repos:
         files: ^(packages/[^/]+/(workflows/.*\.json|manifest\.json)|scripts/(derived_input_lint\.ps1|build/derived_input_allowlist\.json|build/lib/approval_matrix\.ps1))$
 
       - id: derived-input-lint-full
+        priority: 10
         name: derived_input_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/derived_input_lint.ps1
@@ -618,6 +703,7 @@ repos:
         stages: [pre-push]
 
       - id: threshold-literal-lint
+        priority: 10
         # read-ok: packages -- liest nur packages/*/db/*_init.sql und packages/*/db/migrations/R__*.sql, beide im files-Filter.
         name: threshold_literal_lint (no new fixed threshold in a comparison or interval of an R__ fn or init SQL; reasoned shrink-only allowlist)
         language: system
@@ -626,6 +712,7 @@ repos:
         files: ^(packages/[^/]+/db/([^/]+_init\.sql|migrations/R__[^/]+\.sql)|scripts/(threshold_literal_lint\.ps1|build/threshold_literal_allowlist\.json))$
 
       - id: threshold-literal-lint-full
+        priority: 10
         name: threshold_literal_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/threshold_literal_lint.ps1
@@ -634,6 +721,7 @@ repos:
         stages: [pre-push]
 
       - id: threshold-literal-lint-test
+        priority: 10
         name: threshold_literal_lint_test (new threshold in a comparison, interval or BETWEEN and a stale, miscounted, unexplained or duplicate allowlist entry turn threshold_literal_lint red; comments, texts, CHECK, JSON index stay green; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/threshold_literal_lint_test.ps1
@@ -641,6 +729,7 @@ repos:
         files: ^scripts/(threshold_literal_lint|dev/threshold_literal_lint_test|lib/test_common)\.ps1$
 
       - id: derived-input-lint-test
+        priority: 10
         name: derived_input_lint_test (derived field, compute instruction and stale or unexplained allowlist entry turn derived_input_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/derived_input_lint_test.ps1
@@ -648,6 +737,7 @@ repos:
         files: ^scripts/(derived_input_lint|dev/derived_input_lint_test|lib/test_common)\.ps1$
 
       - id: standin-lint-test
+        priority: 10
         name: standin_lint_test (unmarked fixture, dangling marker, unexplained hand-injected value and provider-shaped fake key turn standin_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/standin_lint_test.ps1
@@ -655,6 +745,7 @@ repos:
         files: ^scripts/(standin_lint|dev/standin_lint_test|lib/test_common)\.ps1$
 
       - id: size-lint
+        priority: 10
         name: size_lint (ceilings for file sizes, for tools and tool descriptions per agent and for sticky notes; new ones stay below the limits, recorded ceilings only shrink)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/size_lint.ps1
@@ -662,6 +753,7 @@ repos:
         always_run: true
 
       - id: size-lint-test
+        priority: 10
         name: size_lint_test (file over a limit, grown file, stale or loose ceiling, agent without entry or with one more tool turn size_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/size_lint_test.ps1
@@ -669,6 +761,7 @@ repos:
         files: ^scripts/(size_lint|dev/size_lint_test|lib/(test_common|ordinal))\.ps1$
 
       - id: installer-shell-lint
+        priority: 10
         # read-ok: provisioning, provisioning/desktop/* -- liest nur *.sh und *.tpl; das Muster nimmt desktop/ bei Regel (E) aus.
         name: installer_shell_lint (only the minute runner takes or probes the update lock without waiting; every timer template is registered; exec without a program redirects only descriptors from 3 up; every executable installer script exports LANG and LC_ALL)
         language: system
@@ -677,6 +770,7 @@ repos:
         files: ^(provisioning/.*\.(sh|tpl)|scripts/installer_shell_lint\.ps1)$
 
       - id: installer-shell-lint-full
+        priority: 10
         name: installer_shell_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/installer_shell_lint.ps1
@@ -685,6 +779,7 @@ repos:
         stages: [pre-push]
 
       - id: installer-shell-lint-test
+        priority: 10
         name: installer_shell_lint_test (lock probe or take without a wait outside the allowed file and an unregistered timer turn installer_shell_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/installer_shell_lint_test.ps1
@@ -692,6 +787,7 @@ repos:
         files: ^scripts/(installer_shell_lint|dev/installer_shell_lint_test|lib/test_common)\.ps1$
 
       - id: backup-migration-lint
+        priority: 10
         # read-ok: packages -- liest nur Manifeste und die SQL-Dateien der Pakete.
         name: backup_migration_lint (a migration that drops or renames a column or table of a backed-up table needs a manifest backup entry, else older backups stop restoring; shrink-only allowlist)
         language: system
@@ -700,6 +796,7 @@ repos:
         files: ^(packages/[^/]+/(manifest\.json|db.*\.sql)|scripts/backup_migration_lint\.ps1|scripts/build/backup_migration_allowlist\.json)$
 
       - id: backup-migration-lint-full
+        priority: 10
         name: backup_migration_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/backup_migration_lint.ps1
@@ -708,6 +805,7 @@ repos:
         stages: [pre-push]
 
       - id: backup-migration-lint-test
+        priority: 10
         name: backup_migration_lint_test (undeclared drop or rename in a backed-up table and a stale allowlist entry turn backup_migration_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/backup_migration_lint_test.ps1
@@ -715,6 +813,7 @@ repos:
         files: ^scripts/(backup_migration_lint|dev/backup_migration_lint_test)\.ps1$
 
       - id: gate-wiring-lint
+        priority: 10
         # read-ok: scripts/dev -- liest nur *_test.ps1 und run_free_gates.ps1.
         name: gate_wiring_lint (every test in scripts/dev hangs on a gate - commit hook, free suites, workflow - or carries a manual-gate marker with a reason)
         language: system
@@ -723,6 +822,7 @@ repos:
         files: ^(scripts/dev/[^/]+_test\.ps1|scripts/dev/run_free_gates\.ps1|scripts/gate_wiring_lint\.ps1|\.pre-commit-config\.yaml|\.github/workflows/.*\.ya?ml)$
 
       - id: gate-wiring-lint-full
+        priority: 10
         name: gate_wiring_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/gate_wiring_lint.ps1
@@ -731,6 +831,7 @@ repos:
         stages: [pre-push]
 
       - id: gate-wiring-lint-test
+        priority: 10
         name: gate_wiring_lint_test (an unwired test, a marker without reason and a marker next to a gate turn gate_wiring_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/gate_wiring_lint_test.ps1
@@ -738,6 +839,7 @@ repos:
         files: ^scripts/(gate_wiring_lint|dev/gate_wiring_lint_test|lib/test_common)\.ps1$
 
       - id: ps-glue-lint
+        priority: 10
         # ls-files-ok: listet *.ps1, der Filter trifft dieselben Dateien.
         name: ps_glue_lint (a command glued behind a comment - a lost line break - never runs; process variables never via SetEnvironmentVariable, pwsh 7.6 keeps an empty one; PowerShell parser)
         language: system
@@ -745,6 +847,7 @@ repos:
         files: \.ps1$
 
       - id: ps-glue-lint-full
+        priority: 10
         name: ps_glue_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ps_glue_lint.ps1
@@ -753,6 +856,7 @@ repos:
         stages: [pre-push]
 
       - id: ps-glue-lint-test
+        priority: 10
         name: ps_glue_lint_test (a glued command turns ps_glue_lint red, compound words and strings stay green; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ps_glue_lint_test.ps1
@@ -760,6 +864,7 @@ repos:
         files: ^scripts/(ps_glue_lint|dev/ps_glue_lint_test|lib/test_common)\.ps1$
 
       - id: ps51-env-test
+        priority: 10
         name: ps51_env_test (Windows PowerShell 5.1 started behind a pwsh parent finds its autoload commands again - git push from pwsh; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ps51_env_test.ps1
@@ -767,6 +872,7 @@ repos:
         files: ^scripts/(lib/ps51_env|dev/ps51_env_test)\.ps1$
 
       - id: seed-reconcile-lint
+        priority: 10
         name: seed_reconcile_lint (tables the seed reconciles = tables the DB test for blocking FKs/triggers lists)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/seed_reconcile_lint.ps1
@@ -774,6 +880,7 @@ repos:
         files: ^(provisioning/lib/seed_data\.sh|tests/db/core/test_seed_reconcile_registry_unreferenced\.sql|scripts/seed_reconcile_lint\.ps1)$
 
       - id: seed-reconcile-lint-full
+        priority: 10
         name: seed_reconcile_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/seed_reconcile_lint.ps1
@@ -782,6 +889,7 @@ repos:
         stages: [pre-push]
 
       - id: seed-reconcile-lint-test
+        priority: 10
         name: seed_reconcile_lint_test (a table missing on either side turns seed_reconcile_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/seed_reconcile_lint_test.ps1
@@ -789,6 +897,7 @@ repos:
         files: ^scripts/(seed_reconcile_lint|dev/seed_reconcile_lint_test|lib/test_common)\.ps1$
 
       - id: native-process-test
+        priority: 10
         name: native_process_test (a file as stdin reaches a native program byte-exact - the master build context is a tar; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/native_process_test.ps1
@@ -796,6 +905,7 @@ repos:
         files: ^scripts/(lib/native_process|dev/native_process_test)\.ps1$
 
       - id: secret-stdin-lint
+        priority: 10
         name: secret_stdin_lint (no password or token goes to a program through a PowerShell pipe - it appends a newline and, in 5.1, a BOM; PowerShell parser)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/secret_stdin_lint.ps1
@@ -803,6 +913,7 @@ repos:
         files: \.ps1$
 
       - id: secret-stdin-lint-full
+        priority: 10
         name: secret_stdin_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/secret_stdin_lint.ps1
@@ -811,6 +922,7 @@ repos:
         stages: [pre-push]
 
       - id: secret-stdin-lint-test
+        priority: 10
         name: secret_stdin_lint_test (a piped secret turns secret_stdin_lint red, harmless pipes and the helper stay green; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/secret_stdin_lint_test.ps1
@@ -818,12 +930,14 @@ repos:
         files: ^scripts/(secret_stdin_lint|dev/secret_stdin_lint_test|lib/test_common)\.ps1$
 
       - id: secret-stdin-test
+        priority: 10
         name: secret_stdin_test (passwords and tokens reach gpg, git and the bootstrap teardown byte-exact; throwaway gpg keys, docker stand-in, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/secret_stdin_test.ps1
         pass_filenames: false
         files: ^scripts/(lib/(native_process|git_sandbox)|new_release_key|sign_release|dev/(secret_stdin_test|bootstrap_test_n8n))\.ps1$
       - id: hook-autoload-lint
+        priority: 10
         # read-ok: scripts -- liest dort nur die *.ps1 des Hook-Umfelds.
         # ls-files-ok: die Dateiliste dient dem Abgleich mit den Filtern; neu hinzugekommene Dateien anderer Ordner faengt der -full-Zwilling.
         name: hook_autoload_lint (no module-autoloaded command such as Get-FileHash in a hook script - 5.1 started from pwsh 7 does not find it; a commit lint's files filter covers everything it reads and has a -full twin)
@@ -833,6 +947,7 @@ repos:
         files: ^(scripts/.*\.ps1|\.pre-commit-config\.yaml)$
 
       - id: hook-autoload-lint-full
+        priority: 10
         name: hook_autoload_lint (full run before push)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/hook_autoload_lint.ps1
@@ -841,6 +956,7 @@ repos:
         stages: [pre-push]
 
       - id: hook-autoload-lint-test
+        priority: 10
         name: hook_autoload_lint_test (an autoloaded command in a hook script or a script it loads turns hook_autoload_lint red; no Docker)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_autoload_lint_test.ps1
@@ -848,6 +964,7 @@ repos:
         files: ^scripts/(hook_autoload_lint|dev/hook_autoload_lint_test|lib/test_common)\.ps1$
 
       - id: pre-push-check-test
+        priority: 10
         name: pre_push_check_test (the commit-stage run skips exactly the hooks with a -full twin, the push-stage run skips nothing extra, a red stage fails the script; prek stand-in, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/pre_push_check_test.ps1
@@ -855,6 +972,7 @@ repos:
         files: ^(\.pre-commit-config\.yaml|scripts/(pre_push_check|dev/pre_push_check_test|lib/test_common)\.ps1)$
 
       - id: release-notes-check-test
+        priority: 10
         name: release_notes_check_test (release-note summary cases - umlauts, emoji, limits, markers; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_notes_check_test.ps1
@@ -862,6 +980,7 @@ repos:
         files: ^(scripts/(release_notes_check|dev/release_notes_check_test)\.ps1|tests/fixtures/release_notes/.*)$
 
       - id: test-stack-test
+        priority: 10
         name: test_stack_test (building blocks of the test stack without Docker - names, ports, answers, invented keys, teardown match)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_stack_test.ps1
@@ -869,6 +988,7 @@ repos:
         files: ^((packages|provisioning|scripts|tests)/|\.gitattributes$)
 
       - id: test-stack-test-full
+        priority: 10
         name: test_stack_test (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_stack_test.ps1
@@ -876,6 +996,7 @@ repos:
         always_run: true
         stages: [pre-push]
       - id: desktop-paths-lint
+        priority: 10
         name: desktop_paths_lint (every file outside provisioning/desktop that the start app reads or its build reads is in both paths lists of desktop.yml, and both lists are equal)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/desktop_paths_lint.ps1
@@ -883,6 +1004,7 @@ repos:
         files: ^(provisioning/desktop/|\.github/workflows/desktop|scripts/(desktop_paths_lint|lib/main_push)\.ps1$|config/ui\.tokens\.json$)
 
       - id: desktop-paths-lint-full
+        priority: 10
         name: desktop_paths_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/desktop_paths_lint.ps1
@@ -891,6 +1013,7 @@ repos:
         stages: [pre-push]
 
       - id: desktop-paths-lint-test
+        priority: 10
         name: desktop_paths_lint_test (a read file missing from one paths list, unequal lists and a dangling include turn desktop_paths_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/desktop_paths_lint_test.ps1
@@ -898,6 +1021,7 @@ repos:
         files: ^scripts/(desktop_paths_lint|lib/main_push|lib/test_common|dev/desktop_paths_lint_test)\.ps1$
 
       - id: hook-path-lint
+        priority: 10
         name: hook_path_lint (every hook command in .claude/settings.json is anchored and names an existing file; every file in .claude/hooks is registered, has a test and a commit hook running it; every commit check starts pwsh unless the lint names a reason; no Docker)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_path_lint_test.ps1
@@ -906,6 +1030,7 @@ repos:
 
       # Sieht, was der files-Filter nicht sieht: reine Loeschungen (der einzige Test eines Hooks verschwindet).
       - id: hook-path-lint-full
+        priority: 10
         name: hook_path_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/hook_path_lint.ps1
@@ -915,6 +1040,7 @@ repos:
 
       # Waechter-Block: Begleit-Hooks, Worktree-Pruefung, Skill-Verweise.
       - id: session-hook-test
+        priority: 10
         name: session_hook_test (the SessionStart hooks, the bypass-mode guard and the plan gate; throwaway repo, stubbed CI lookup, no network)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_hook_test.ps1
@@ -922,6 +1048,7 @@ repos:
         files: ^(\.claude/hooks/(session_coordination|check_dev_env|check_ci_status|coordination_mode_guard|dev_cycle_plan_gate)|scripts/(check_ci_status|lib/(ci_wait|devenv|git_sandbox)|dev/session_hook_test))\.ps1$
 
       - id: worktree-audit-test
+        priority: 10
         name: worktree_audit_test (a worktree counts as safe to remove only when every fact is known and clean; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/worktree_audit_test.ps1
@@ -929,6 +1056,7 @@ repos:
         files: ^scripts/(worktree_audit|dev/worktree_audit_test|lib/git_sandbox)\.ps1$
 
       - id: session-status-hook-test
+        priority: 10
         name: session_status_hook_test (each hook event writes the status note without command text or paths, never blocks; throwaway repo, no Docker)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_status_hook_test.ps1
@@ -936,6 +1064,7 @@ repos:
         files: ^(\.claude/hooks/session_status|scripts/(lib/(session_status|git_sandbox|native_process)|dev/session_status_hook_test))\.ps1$
 
       - id: run-watched-test
+        priority: 10
         name: run_watched_test (streamed log, heartbeat before the command ends, exit file and passed-through exit code; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/run_watched_test.ps1
@@ -943,6 +1072,7 @@ repos:
         files: ^scripts/(lib/(session_status|native_process)|dev/run_watched(_test)?)\.ps1$
 
       - id: skill-ref-lint
+        priority: 10
         # ls-files-ok: listet nur die getrackten CLAUDE.md-Dateien, der Filter trifft jede.
         name: skill_ref_lint (every /skillname in CLAUDE.md, rules, skills and hooks names a folder under .claude/skills; name in the head equals the folder)
         language: system
@@ -951,6 +1081,7 @@ repos:
         files: ^((.*/)?CLAUDE\.md|AGENTS\.md|docs/reference/(sessions|ui)\.md|\.claude/(agents|rules|skills|hooks)/.*|scripts/skill_ref_lint\.ps1)$
 
       - id: skill-ref-lint-full
+        priority: 10
         name: skill_ref_lint (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/skill_ref_lint.ps1
@@ -959,6 +1090,7 @@ repos:
         stages: [pre-push]
 
       - id: skill-ref-lint-test
+        priority: 10
         name: skill_ref_lint_test (an unknown /name, a wrong skill head and a stale exception turn skill_ref_lint red; paths stay green; no Docker)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/skill_ref_lint_test.ps1
@@ -966,13 +1098,23 @@ repos:
         files: ^scripts/(skill_ref_lint|dev/skill_ref_lint_test|lib/test_common)\.ps1$
 
       - id: ci-wait-test
+        priority: 10
         name: ci_wait_test (check_ci_status -Wait verdict - green, red, pending, no run, rerun after red; no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_wait_test.ps1
         pass_filenames: false
         files: ^scripts/(check_ci_status|lib/ci_wait|lib/github_runs|dev/ci_wait_test)\.ps1$
 
+      - id: gate-timing-test
+        priority: 10
+        name: gate_timing_test (gate duration watcher and job budget - wall clock, longest job, queue, job over the limit or over 1.5x its median, job-budget waits for every job; no network)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/gate_timing_test.ps1
+        pass_filenames: false
+        files: ^(scripts/(lib/gate_timing|dev/gate_timing_test|dev/gate_timing_report|ci_job_budget)\.ps1|\.github/workflows/(ci|free-gates|genericity)\.yml)$
+
       - id: main-push-guard-test
+        priority: 10
         name: main_push_guard_test (push to main blocked without green GitHub runs of the workflows it would trigger; throwaway repo, no network)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/main_push_guard_test.ps1
@@ -980,6 +1122,7 @@ repos:
         files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/main_push_guard_test|scripts/main_push_guard|scripts/lib/(main_push|ci_wait|github_runs|owner_machine|git_sandbox))\.ps1$
 
       - id: reset-dev-guard-test
+        priority: 10
         name: reset_dev_guard_test (dev-instance reset aborts without the marker file on the target; LIVE_/DEV_INSTANCE_ keys separated; ssh/scp dummies, no real target)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/reset_dev_guard_test.ps1
@@ -987,6 +1130,7 @@ repos:
         files: ^(scripts/(reset_dev_instance|refresh_privacy_denylist|live_read|dev/reset_dev_guard_test)\.ps1|scripts/lib/(dotenv|dev_target|privacy_terms|live_read)\.(ps1|sql)|\.claude/skills/(live-findings|cost-report|reset-dev)/SKILL\.md|docs/reference/scripts\.md|\.env\.example)$
 
       - id: live-read-test
+        priority: 10
         name: live_read_test (routines read the live target per runtime - classic runuser vs. Docker stack docker exec; read-only session, ssh failure is no verdict; no Docker, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/live_read_test.ps1
@@ -994,6 +1138,7 @@ repos:
         files: ^(scripts/(live_read|dev/live_read_test)\.ps1|scripts/lib/(live_read|dotenv)\.ps1)$
 
       - id: probe-window-test
+        priority: 10
         name: probe_window_test (monitor_probe_test computes its reminder window after waiting past the hour change; injected clock, no substrate)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/probe_window_test.ps1
@@ -1001,6 +1146,7 @@ repos:
         files: ^scripts/(dev/probe_window_test|lib/probe_window)\.ps1$
 
       - id: cron-toggle-lint-test
+        priority: 10
         name: cron_toggle_lint_test (a sending cron without budget path turns rule k red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/cron_toggle_lint_test.ps1
@@ -1008,6 +1154,7 @@ repos:
         files: ^scripts/(cron_toggle_lint|dev/cron_toggle_lint_test)\.ps1$
 
       - id: docker-volume-cleanup-test
+        priority: 10
         name: docker_volume_cleanup_test (teardown of test containers leaves no anonymous Docker volume; every docker rm carries -v)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/docker_volume_cleanup_test.ps1
@@ -1017,6 +1164,7 @@ repos:
       # Nur der statische Teil, dafuer bei jeder Datei, die er liest (jede Abbau-Stelle in scripts/, .claude/hooks/ und den Workflows).
       # Der Docker-Teil oben nutzt feste Container-Namen und bleibt darum an den wenigen Abbau-Skripten.
       - id: docker-volume-static
+        priority: 10
         name: docker_volume_cleanup_test -StaticOnly (every docker rm in scripts, hooks and workflows carries -v)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/docker_volume_cleanup_test.ps1 -StaticOnly
@@ -1024,6 +1172,7 @@ repos:
         files: ^(scripts/.*\.ps1|\.claude/hooks/.*\.ps1|\.github/workflows/.*\.ya?ml)$
 
       - id: substrate-reservation-test
+        priority: 10
         name: substrate_reservation_test (substrate slot reservation, stack count + cleanup, SessionEnd hook, CLI; Docker part skips without Docker/busybox)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/substrate_reservation_test.ps1
@@ -1031,6 +1180,7 @@ repos:
         files: ^(scripts/(lib/substrate_reservations|reserve_substrate_slot|bootstrap_test_db|dev/(substrate_reservation_test|stop_test_containers))\.ps1|\.claude/hooks/stop_own_substrate\.ps1)$
 
       - id: dbtest-reuse-test
+        priority: 10
         name: dbtest_reuse_test (the test DB is reused only when it was built from this tree; skips without Docker or the local pgvector image)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/dbtest_reuse_test.ps1
@@ -1038,6 +1188,7 @@ repos:
         files: ^scripts/(bootstrap_test_db|db_apply|dev/dbtest_reuse_test|lib/(test_common|substrate_reservations))\.ps1$
 
       - id: git-sandbox-test
+        priority: 10
         name: git_sandbox_test (Initialize-GitSandbox aborts before git init under hook GIT_* variables and never touches the shared config; every caller clears first; throwaway repos, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/git_sandbox_test.ps1
@@ -1045,6 +1196,7 @@ repos:
         files: ^scripts/(lib/git_sandbox\.ps1|dev/[a-z0-9_]+_test\.ps1)$
 
       - id: docker-cleanup-test
+        priority: 10
         name: docker_cleanup_test (docker_cleanup selects only own stopped containers, anonymous volumes, own dangling images; WhatIf deletes nothing)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/docker_cleanup_test.ps1
@@ -1052,6 +1204,7 @@ repos:
         files: ^scripts/(lib/docker_cleanup_select|dev/docker_cleanup|dev/docker_cleanup_test)\.ps1$
 
       - id: post-merge-regenerate-test
+        priority: 10
         name: post_merge_regenerate_test (which changed sources trigger build_ui_tokens / build_site / gen_fn_catalog / gen_config_catalog after a merge)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/post_merge_regenerate_test.ps1
@@ -1063,6 +1216,7 @@ repos:
       # (install_git_hooks.ps1). Git ruft post-merge nicht, wenn ein Konflikt-Merge von Hand per `git commit` abgeschlossen wird;
       # dafuer die post-commit-Variante (-Commit: laeuft nur, wenn HEAD ein Merge-Commit ist).
       - id: post-merge-regenerate
+        priority: 10
         name: post_merge_regenerate (rebuild generated UI token blocks, site, fn catalog and settings overview when their sources changed in the merge)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/post_merge_regenerate.ps1
@@ -1071,6 +1225,7 @@ repos:
         stages: [post-merge]
 
       - id: post-commit-regenerate
+        priority: 10
         name: post_merge_regenerate -Commit (same rebuild after a hand-resolved conflict merge commit; no-op for other commits)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/post_merge_regenerate.ps1 -Commit
@@ -1079,6 +1234,7 @@ repos:
         stages: [post-commit]
 
       - id: release-images-test
+        priority: 10
         name: release_images_test (master image pin forms, image provenance in git, SHA256SUMS check, release tag baked into the image; no Docker, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_images_test.ps1
@@ -1086,6 +1242,7 @@ repos:
         files: ^(scripts/(lib/release_images|build_master_image|sign_release|dev/release_images_test)\.ps1|provisioning/compose/(compose\.yml|master\.Dockerfile)|\.github/workflows/genericity\.yml)$
 
       - id: release-tag-test
+        priority: 10
         name: release_tag_test (pre-release tag -> GitHub prerelease, never latest; install note; release.yml + sign_release wiring; no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_tag_test.ps1
@@ -1093,6 +1250,7 @@ repos:
         files: ^(scripts/(lib/release_tag|release_meta|sign_release|build_master_image|dev/release_tag_test)\.ps1|\.github/workflows/release\.yml)$
 
       - id: apt-repo-test
+        priority: 10
         name: apt_repo_test (fresh debian:12 container, real apt + pkgs.tailscale.com - without gpg, key/source registration never leaves an unsigned source; the documented first step works without curl; needs Docker + network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/apt_repo_test.ps1
@@ -1102,6 +1260,7 @@ repos:
 
       # Docker und ~2-3 min, darum nur vor dem Push und nur bei Schema-Dateien (nicht in ci.yml: der Windows-Runner hat kein Linux-Docker).
       - id: schema-upgrade-test
+        priority: 10
         name: schema_upgrade_test (last stable release schema upgraded to the working tree equals a fresh install, compared via the catalog; self-probe without the newest named-CHECK migration must turn red; needs Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/schema_upgrade_test.ps1
@@ -1111,6 +1270,7 @@ repos:
 
       # Einige Haken laufen in Windows PowerShell 5.1 (`entry: powershell`); welche und warum: scripts/hook_path_lint.ps1, Regel (C).
       - id: capabilities-catalog
+        priority: 10
         name: build.ps1 -VerifyCatalog -VerifyWorkflows (capabilities catalog drift; a generated workflow JSON that differs from a fresh build)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build.ps1 -VerifyCatalog -VerifyWorkflows
@@ -1120,6 +1280,7 @@ repos:
         files: ^(packages/|scripts/(build/|lib/(dotenv|next_step_marker|choices_marker|ordinal|ps51_env)\.ps1)|tests/agent/)
 
       - id: capabilities-catalog-full
+        priority: 10
         name: build.ps1 -VerifyCatalog -VerifyWorkflows (full run before push)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build.ps1 -VerifyCatalog -VerifyWorkflows
@@ -1128,6 +1289,7 @@ repos:
         stages: [pre-push]
 
       - id: workflow-drift-test
+        priority: 10
         name: workflow_drift_test (a hand-edited, orphaned, missing or id-less workflow JSON turns -VerifyWorkflows red; throwaway repo, no Docker)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/workflow_drift_test.ps1
@@ -1135,6 +1297,7 @@ repos:
         files: ^scripts/(build/build\.ps1|build/lib/(workflow_lifecycle|catalog)\.ps1|dev/workflow_drift_test\.ps1|lib/(git_sandbox|ordinal)\.ps1|gen_fn_catalog\.ps1)$
 
       - id: fn-catalog
+        priority: 10
         name: gen_fn_catalog -Verify (fn catalog drift)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/gen_fn_catalog.ps1 -Verify
@@ -1142,6 +1305,7 @@ repos:
         files: ^(packages/[^/]+/db/migrations/R__fn_[^/]+\.sql|docs/fn_catalog\.md|scripts/(gen_fn_catalog|lib/ordinal)\.ps1)$
 
       - id: fn-catalog-full
+        priority: 10
         name: gen_fn_catalog -Verify (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/gen_fn_catalog.ps1 -Verify
@@ -1150,6 +1314,7 @@ repos:
         stages: [pre-push]
 
       - id: config-catalog
+        priority: 10
         # read-ok: packages -- der Scanner liest dort nur Manifeste, Datenbank-SQL, gebaute Workflows und contexts.
         name: gen_config_catalog -Verify (settings overview drift)
         language: system
@@ -1158,6 +1323,7 @@ repos:
         files: ^(packages/[^/]+/manifest\.json|packages/[^/]+/db/.*\.sql|packages/[^/]+/workflows/.*\.json|packages/[^/]+/contexts/.*\.md|provisioning/|docs/config_catalog\.md|scripts/(gen_config_catalog|lib/config_reads|lib/ordinal)\.ps1)
 
       - id: config-catalog-full
+        priority: 10
         name: gen_config_catalog -Verify (full run before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/gen_config_catalog.ps1 -Verify
@@ -1166,6 +1332,7 @@ repos:
         stages: [pre-push]
 
       - id: gen-config-catalog-test
+        priority: 10
         name: gen_config_catalog_test (overview line per key with default, bounds, summary and readers; -Verify catches drift; deterministic; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/gen_config_catalog_test.ps1
@@ -1178,6 +1345,7 @@ repos:
       # SKIP, unlike dotenv-linter). Curated rules in config/PSScriptAnalyzerSettings.psd1. Fires when
       # any *.ps1 is staged and then scans the whole tree (cross-file dot-source awareness).
       - id: ps-lint
+        priority: 10
         # read-ok: packages, scripts -- liest nur *.ps1.
         # read-ok: config/PSScriptAnalyzerSettings.psd1 -- -Staged prueft nur gestagte *.ps1; eine geaenderte Regel faengt ps-lint-full (ganzer Baum).
         name: ps_lint (PSScriptAnalyzer on scripts/ and packages/*/build/)
@@ -1187,6 +1355,7 @@ repos:
         pass_filenames: false
 
       - id: ps-lint-full
+        priority: 10
         name: ps_lint (full tree before push)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ps_lint.ps1
@@ -1198,6 +1367,7 @@ repos:
       # Aufrufer einer geaenderten Funktion (SC2119/SC2120) faellt sonst erst in CI auf. Geschachteltes prek nutzt die
       # Hook-Umgebung des Hooks `shellcheck` oben (eine Versions-Quelle). Test: scripts/dev/shellcheck_full_test.ps1.
       - id: shellcheck-full
+        priority: 10
         name: shellcheck (all tracked shell scripts before push)
         language: system
         entry: prek run shellcheck --all-files
@@ -1206,6 +1376,7 @@ repos:
         stages: [pre-push]
 
       - id: shellcheck-full-test
+        priority: 10
         name: shellcheck_full_test (a caller untouched by the commit but broken by a changed function is caught by the full run; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/shellcheck_full_test.ps1
@@ -1225,6 +1396,7 @@ repos:
       # Unlike dotenv-linter this does run in CI (ci.yml installs the pinned binary) — substantive
       # safety net, no other gate covers it; not skipped.
       - id: squawk
+        priority: 10
         name: squawk (Postgres migration safety; packages/*/db/migrations/V*.sql)
         language: system
         entry: squawk
@@ -1244,6 +1416,7 @@ repos:
       # no update-check network call. Comma-joined names so a single token is parsed regardless of
       # clap num_args. Fires only when .env.example is staged.
       - id: dotenv-linter
+        priority: 10
         name: dotenv-linter (.env.example style; local-only)
         language: system
         entry: dotenv-linter
@@ -1261,6 +1434,7 @@ repos:
       # checkout). config/.gitleaks.toml carries the allowlist (redaction placeholder + synthetic
       # test fixtures) with per-entry reasons. Fires on every commit regardless of files staged.
       - id: gitleaks
+        priority: 10
         name: gitleaks (secret scan; staged diff)
         language: system
         entry: gitleaks
@@ -1271,6 +1445,7 @@ repos:
       # Oeffentliches Repo: ausgehende Commit-Messages/-Identitaeten + neue annotierte Tags (= Release-Notes) gegen
       # die privacy_lint-Regeln inkl. lokaler Denylist. pre-push only: CI hat keine Denylist und keinen Push-Bereich.
       - id: privacy-outgoing
+        priority: 10
         name: privacy_lint -Outgoing (commit messages, identities, new tags)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/privacy_lint.ps1 -Outgoing
@@ -1280,6 +1455,7 @@ repos:
 
       # Pruefstempel der Modell-Pruefung (Skill /privacy-review). Gilt nur auf der Owner-Maschine, Mitwirkende brauchen ihn nicht.
       - id: privacy-review-stamp
+        priority: 10
         name: privacy_outgoing -Check (model review stamp for exactly this push; owner machine only)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/privacy_outgoing.ps1 -Check
@@ -1290,6 +1466,7 @@ repos:
       # Release-Tag (v*.*.*) nur mit passendem master-Image-Pin. prek sieht nur Pushes mit neuen Commits; den reinen
       # Tag-Push und das Anlegen sperrt .claude/hooks/dev_cycle_guard.ps1. Branch-Pushes laufen durch, nur Owner-Maschine.
       - id: release-pin
+        priority: 10
         name: release_pin_guard (release tag needs a fresh master image pin; owner machine only)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/release_pin_guard.ps1
@@ -1299,6 +1476,7 @@ repos:
 
       # pre-push stage: Docker test DB/substrate + slow (excluded from CI — no test substrate there).
       - id: db-test
+        priority: 10
         name: db_test (Tier 1 — deterministic DB/fn_* suite)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/db_test.ps1
@@ -1311,6 +1489,7 @@ repos:
       # Content-Maschinen installiert (CONTRIBUTING), nicht in CI (ci.yml faehrt nur pre-commit) —
       # unbeteiligte Pushes brauchen es so nie.
       - id: site-verify
+        priority: 10
         name: build_site.ps1 -Verify (showcase site drift)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build_site.ps1 -Verify
@@ -1321,6 +1500,7 @@ repos:
       # Soft pre-push checks (never block, exit 0): reachability-gated infra_test + external
       # contract_test as warnings (a briefly unreachable VM must not block a push).
       - id: infra-softcheck
+        priority: 10
         name: infra_test + contract_test (soft; warning only)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/infra_softcheck.ps1
@@ -1330,6 +1510,7 @@ repos:
         stages: [pre-push]
 
       - id: llm-suite-advice
+        priority: 10
         name: LLM-suite recommendation (dirty-surface; non-blocking)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/llm_suite_advice.ps1
@@ -1340,6 +1521,7 @@ repos:
 
       # commit-msg stage: Conventional Commits (bespoke PS regex — no Node commitlint).
       - id: conventional-commit
+        priority: 10
         name: commit-msg (Conventional Commits)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/lint_commit_msg.ps1
@@ -1347,6 +1529,7 @@ repos:
 
       # Oeffentliches Repo: Commit-Message + Autor-/Committer-Identitaet gegen privacy_lint (prek haengt die Datei an).
       - id: privacy-msg
+        priority: 10
         name: commit-msg (privacy_lint -MessageFile)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/privacy_lint.ps1 -MessageFile
@@ -1356,6 +1539,7 @@ repos:
       # stumm. Im CI laeuft dieselbe Pruefung als eigener Job mit voller Historie (ci.yml `comment-lint`, -Base), weil
       # `prek run --all-files` keinen gestagten Diff hat.
       - id: comment-lint
+        priority: 10
         # ls-files-ok: listet nur zum Nachschlagen von Skriptnamen bzw. mit -All; der Commit-Haken prueft den gestagten Diff.
         # no-full: prueft nur neue Zeilen; den PR-/Push-Bereich faengt der CI-Job comment-lint.
         name: comment_lint (new comment lines - no provenance/history, commented-out code, TODO without trigger, caps emphasis, required heads)
@@ -1365,6 +1549,7 @@ repos:
         files: '(?i)\.(ps1|sql|sh|js)$|^provisioning/templates/lifeagents\.tpl$'
 
       - id: comment-lint-test
+        priority: 10
         name: comment_lint_test (rules per language incl. here-strings/literals, required heads, diff mode in a throwaway repo; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/comment_lint_test.ps1
@@ -1372,6 +1557,7 @@ repos:
         files: ^scripts/(comment_lint|dev/comment_lint_test|lib/git_sandbox)\.ps1$
 
       - id: session-watch-test
+        priority: 10
         name: session_watch_test (leader status table - states and deadlines per sub-session from notes, heartbeats, process tree and transcript; privacy of the output; read-only; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_watch_test.ps1
@@ -1379,6 +1565,7 @@ repos:
         files: ^scripts/(dev/session_watch(_test)?|lib/session_watch)\.ps1$
 
       - id: scheduled-task-check-test
+        priority: 10
         name: scheduled_task_check_test (a repo task without the shared final-step reference or with an old notification block is reported; foreign tasks are skipped; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/scheduled_task_check_test.ps1
@@ -1386,6 +1573,7 @@ repos:
         files: ^scripts/dev/scheduled_task_check(_test)?\.ps1$
 
       - id: layout-lint-test
+        priority: 10
         name: layout_lint_test (rule L8 - mojibake in a text file turns red, real umlauts/euro/Korean stay green; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/layout_lint_test.ps1
@@ -1393,6 +1581,7 @@ repos:
         files: ^scripts/(layout_lint|dev/layout_lint_test)\.ps1$
 
       - id: ui-literal-lint-test
+        priority: 10
         name: ui_literal_lint_test (installer Telegram texts and seed SQL - fixed words turn red, catalog keys, lookups, comments and log lines stay green; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ui_literal_lint_test.ps1

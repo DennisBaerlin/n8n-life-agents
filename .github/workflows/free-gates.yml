@@ -2,7 +2,8 @@
 # demselben Substrat wie genericity.yml (privilegierter systemd-Container, gleiches Image). Ein Runner je Stueck
 # (kurze Suiten nacheinander auf einem Substrat, lange in Teilen; Schnitt in run_free_gates.ps1), das Basis-Image wird einmal
 # gebaut und per Cache verteilt; die Matrix kommt aus dem Skript (-ListJobs). Kein Required Check.
-# suite-compose faehrt dieselbe Matrix auf dem Docker-Verbund (nicht sperrend bis zur Umschaltung), Installation je Job. Kein
+# suite-compose faehrt dieselbe Matrix auf dem Docker-Verbund (nicht sperrend bis zur Umschaltung, ausser den Stuecken mit backup_<n>:
+# sie sind die sperrende Pruefung der Sicherungs-Faelle im Verbund), Installation je Job. Kein
 # Archiv des eingerichteten Verbunds aus einem Vorab-Job: der Vorab-Job kostet vor allen Jobs mehr Zeit, als jeder Job danach spart.
 # Daneben eigene Jobs: backup-roundtrip (Docker-Verbund) und db (scripts/db_test.ps1).
 #
@@ -194,12 +195,13 @@ jobs:
 
   # Dieselbe Matrix auf dem Docker-Verbund (N8NTEST_RUNTIME=compose, bootstrap_test_stack.ps1): Installation je Job, kein
   # Basis-Image. Nicht sperrend, bis die Umschaltung den Verbund zum Standard macht (continue-on-error: ein rotes Stueck faerbt
-  # den Lauf nicht rot, steht aber im Job und in der Zusammenfassung).
+  # den Lauf nicht rot, steht aber im Job und in der Zusammenfassung). Ausnahme: Stuecke mit backup_<n> sperren, denn nur hier
+  # laufen die Sicherungs-Faelle im Verbund (Sicherungs-Ziel als Ordner auf dem Rechner).
   suite-compose:
     needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    continue-on-error: true
+    continue-on-error: ${{ !contains(matrix.suite, 'backup_') }}
     strategy:
       fail-fast: false
       matrix:
@@ -292,15 +294,7 @@ jobs:
           TEMP: ${{ runner.temp }}   # die Skripte erwarten die Windows-Variable $env:TEMP
         run: ./scripts/dev/backup_roundtrip_test.ps1
 
-      # Die Faelle der Matrix-Suiten backup_<n> auch im Verbund (dort liegt das Sicherungs-Ziel in einem Ordner auf dem Rechner);
-      # -Reset davor, weil der Roundtrip einen wiederhergestellten Stand hinterlaesst.
-      - name: Sicherungs-Faelle im Verbund
-        shell: pwsh
-        env:
-          TEMP: ${{ runner.temp }}   # die Skripte erwarten die Windows-Variable $env:TEMP
-        run: |
-          ./scripts/dev/bootstrap_test_stack.ps1 -Reset
-          ./scripts/dev/backup_test.ps1 -Verbose
+      # Die Faelle der Suiten backup_<n> im Verbund laufen in suite-compose (dort sperrend), nicht noch einmal hier.
 
       # Die Container des Verbunds schreiben Dateien in den Log-Ordner (Sicherungen, Attrappen-Protokolle) mit ihrem Nutzer und 0600:
       # der Runner darf sie nicht lesen (upload-artifact: EACCES), und die verschluesselte Sicherung gehoert ohnehin nicht ins
@@ -341,3 +335,24 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
         run: ./scripts/db_test.ps1
+
+  # Waechter "Jobs bleiben klein" (scripts/ci_job_budget.ps1): Warnung je Job ueber 5 Min, rot ueber 15 Min.
+  job-budget:
+    needs: [plan, setup, suite, suite-compose, backup-roundtrip, db]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read   # Job-Dauern des eigenen Laufs
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Dauer je Job pruefen
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./scripts/ci_job_budget.ps1 -Self job-budget

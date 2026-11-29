@@ -1,5 +1,6 @@
 ﻿#Requires -Version 5.1
-# hook_autoload_lint.ps1 -- zwei Gesetze fuer das Hook-Umfeld der .pre-commit-config.yaml (hartes Gate).
+# hook_autoload_lint.ps1 -- drei Gesetze fuer das Hook-Umfeld der .pre-commit-config.yaml (hartes Gate); (3) Parallel-Lauf: steht
+#   bei einem Haken `priority`, braucht jeder Haken eine Zahl (sonst liefe er still allein).
 # (1) Autoload: Hook-Skripte nutzen keine Befehle, die Windows PowerShell 5.1 per Modul-Autoload holt und die mit einem geerbten PSModulePath
 #   fehlen. Startet pwsh 7 ein Skript in 5.1, erbt 5.1 den PSModulePath von pwsh 7 und findet Funktionen, die erst beim ersten Aufruf aus einem
 #   Modul geladen werden, nicht mehr ("The term 'Get-FileHash' is not recognized").
@@ -256,6 +257,13 @@ foreach ($h in $hooks) {
             Fail "Haken $($t.Id): der Zwilling braucht denselben Aufruf (Skript und Argumente, ohne -Staged), always_run: true, stages: [pre-push] und keinen files-Filter"
         }
     }
+}
+
+# --- (3) Parallel-Lauf -----------------------------------------------------------------------------------------------
+# Traegt ein Haken `priority`, laeuft prek gruppiert parallel; ein Haken ohne bekaeme eine Nummer nach seiner Stelle und liefe
+# allein, still langsam. Darum braucht dann jeder eine (Begruendung der Nummern: Kopf der .pre-commit-config.yaml).
+if (@($hooks | Where-Object { $_.Block -match '(?m)^\s*priority:' }).Count) {
+    foreach ($h in $hooks) { if ($h.Block -notmatch '(?m)^\s*priority:\s*\d+\s*$') { Fail "Haken $($h.Id): keine priority (Zahl) -- 10 fuer reine Leser, eigene Nummer fuer schreibende Haken (Kopf der .pre-commit-config.yaml)" } }
 }
 
 if ($fails -eq 0) { Write-Host "hook_autoload_lint: OK ($autoInfo; $checked Pruef-Haken mit Dateifilter gedeckt)" -ForegroundColor Green }

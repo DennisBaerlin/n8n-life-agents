@@ -253,18 +253,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # Docker Hub laesst ohne Anmeldung nur wenige Downloads je Stunde zu; die Fremd-Abbilder kommen darum aus dem Cache
-      # (scripts/ci_image_cache.ps1, Schluessel = die Pins in compose.yml).
-      - name: Fremd-Abbilder aus dem Cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/images
-          key: images-${{ hashFiles('provisioning/compose/compose.yml') }}
-
-      - name: Fremd-Abbilder laden
-        shell: pwsh
-        run: ./scripts/ci_image_cache.ps1 -Dir "$env:RUNNER_TEMP/images"
-
       - name: Build the master image from the release tree, push, write the release pin
         run: |
           set -euo pipefail
@@ -680,10 +668,11 @@ jobs:
   # (--packages none) haelt den Lauf kurz; alle Pakete prueft compose-stack-cold.
   # Fuenf Teile auf fuenf Runnern zugleich, je mit eigener Installation (Schritte mit `if: matrix.leg`); am Stueck dauerte der
   # Job ~28 Min. ops = Sicherung, Update-Kette, Proxy, Abbau (die Schritte bauen aufeinander auf); packages = Paket-Weg (Kern
-  # allein, career dazu, Update, Deinstallation), Sperren und Abbruch 1 (haengen an keinem anderen Schritt); watch-loop und
+  # allein, career dazu, Update, Deinstallation), Sperren, Abbruch 1 und 2 (haengen an keinem anderen Schritt); watch-loop und
   # watch-sleep = die zwei unabhaengigen Haelften des Waechters (heartbeat_e2e.sh Phase loop/sleep, fast nur Warten auf den
-  # Minuten-Zeitgeber); restart = Abbruch 2 (der Helfer legt den master neu an wie ein Update) und danach Schlaf und Neustart
-  # des Rechners auf genau diesem neu angelegten master.
+  # Minuten-Zeitgeber); restart = Schlaf und Neustart des Rechners. Ein Tausch vorher bringt nichts: er legt den master ueber
+  # denselben Compose-Aufruf an wie `stack up` (lib/runtime.sh rt_master_recreate), also mit derselben Neustart-Regel.
+  # compose-stack-cold laedt die Fremd-Abbilder bewusst nicht vor: es prueft den ersten Lauf auf einem leeren Docker.
   compose-stack-ops:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -1007,7 +996,7 @@ jobs:
           test "$(docker inspect -f '{{.Config.Image}}' "$LA_PROJECT-master")" = ci-ops-master:a
 
       - name: Version jump, abort 2 — the new master image is broken (helper rolls back)
-        if: matrix.leg == 'restart'
+        if: matrix.leg == 'packages'
         run: |
           set -euo pipefail
           docker exec "$LA_PROJECT-master" bash -c '. /opt/lifeagents/provisioning/lib/common.sh; . /opt/lifeagents/provisioning/lib/master_swap.sh; master_swap_begin v9.1.0 "$LA_COMPOSE_FILE" ci-ops-master:c'

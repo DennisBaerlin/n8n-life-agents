@@ -33,7 +33,7 @@
 #                                                          (Mehr-Tool-Runden im Gedaechtnis wieder einlesen)
 #
 # Voraussetzung: laufendes Substrat + enable_mock_llm.ps1 + enable_mock_telegram.ps1 + .env TEST_HARNESS_SECRET.
-# Je Lauf zusaetzlich feste Faelle (nicht bei -Discover): mit Orchestrator-Ziel draft-fail, memory-thinking, step-limit,
+# Je Lauf zusaetzlich feste Faelle (nicht bei -Discover): mit Orchestrator-Ziel draft-fail, memory-thinking, memory-all-rounds, step-limit,
 # thinking-keepalive (~40 s), thinking-loop-end; mit Agent-Ziel, das postgres_select hat, sql-guard.
 # Seiteneffekte in der Container-DB: Fixtures und Owner-Pairing, je Fall Onboarding-Zustand, Chat-Gedaechtnis und __E2E__-Daten;
 # wartende Gate-Executions des Ziels werden gestoppt.
@@ -56,7 +56,7 @@ param(
     [string[]]$WriteTools = @(),
     [switch]$Discover,
     # Chat-Gedaechtnis nicht vor dem Fall leeren -> zwei Aufrufe nacheinander pruefen das Wiedereinlesen einer
-    # Historie mit mehreren Tool-Runden (n8n-Korrektur memory-all-tool-rounds, provisioning/lib/n8n_patches.sh).
+    # Historie mit mehreren Tool-Runden.
     [switch]$KeepMemory,
     [switch]$Verbose
 )
@@ -452,6 +452,45 @@ if ($isOrch -and -not $Discover -and @($cases).Count -gt 0) {
         Write-CaseAbort -ErrorRecord $_ -CaseId 'memory-thinking' -Cleanup { Clear-CaseLeftovers }
     }
     if ($ok) { $passed++; Write-Host "    [PASS]" -ForegroundColor Green } else { $failed++; Write-Host "    [FAIL] Chat-Speicher: Antwort fehlt, Denkblock gespeichert oder Tool-Runde verloren" -ForegroundColor Red }
+}
+
+# --- Zwei Werkzeug-Runden in einer Nachricht: beide im Router-Gedaechtnis, Speichern und Wiedereinlesen ohne Absturz ---
+# Mock-Szenario __mock_two_tool_rounds__: der Router ruft agent.finance zweimal nacheinander, dann das Signal. n8n spielt die
+# fruehere Runde beim zweiten Durchlauf serialisiert zurueck ({lc, kwargs} statt AIMessage); bricht das Speichern daran
+# (message.toDict is not a function), endet der Lauf im Fehler-Ausgang des Agenten. Die Folge-Nachricht liest beide Runden ein.
+if ($isOrch -and -not $Discover -and @($cases).Count -gt 0) {
+    $extra++
+    Write-Host ""
+    Write-Host "  [memory-all-rounds] zwei Werkzeug-Runden in einer Nachricht -> beide im Gedaechtnis, Folge-Nachricht liest sie"
+    $ok = $false
+    try {
+        Test-ForceAbort 'memory-all-rounds' $ForceAbortId
+        [long]$chatId = $PairedUid
+        Clear-ChatSessionMemory -Container $Container -SessionId "$chatId"
+        Clear-MockRequestLogs -Container $Container
+        $base = Get-MaxExecId -WfId $TargetWfId -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY
+        Send-TelegramIngress -IngressUrl $ingress.Url -Secret $ingress.Secret -ChatId $chatId -FromUid $PairedUid -Text '__mock_two_tool_rounds__' | Out-Null
+        $ex = Wait-ExecResolvingGates -WfId $TargetWfId -AfterId $base -Approve $false -Container $Container -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY -TimeoutSec $Timeout
+        $errMsg = ''; try { $errMsg = [string]$ex.data.resultData.error.message } catch { }
+        $routerReqs = @(Get-MockLlmRequests -Container $Container | Where-Object { $_.task -eq '__mock_two_tool_rounds__' -and @($_.offered | Where-Object { "$_" -like 'Call_*' }).Count -gt 0 }).Count
+        $answers = @(Get-MockTelegramRequests -Container $Container | Where-Object { $_.method -eq 'sendMessage' -and [string]$_.body.chat_id -eq "$chatId" -and [string]$_.body.text -like '*Zwei Runden ok*' }).Count
+        # Ein Werkzeug-Aufruf steht je nach n8n-Fassung als content-Block tool_use oder als tool_calls an der AI-Zeile.
+        $toolUse = "(EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(message->'content') = 'array' THEN message->'content' END) b WHERE b->>'type' = 'tool_use')" +
+                   " OR jsonb_array_length(CASE WHEN jsonb_typeof(message->'tool_calls') = 'array' THEN message->'tool_calls' ELSE '[]'::jsonb END) > 0)"
+        $toolRows = [int](Invoke-ScalarSql "SELECT count(*) FROM agent.orchestrator_chat_memory WHERE session_id = '$chatId' AND $toolUse;")
+        if ($Verbose) { Write-Host "    Execution=$($ex.status)  Router-Anfragen=$routerReqs  Antworten=$answers  Werkzeug-Zeilen=$toolRows  Meldung=$errMsg" -ForegroundColor DarkGray }
+        $ok = $ex -and ($ex.status -eq 'success') -and ($errMsg -notmatch 'toDict') -and ($routerReqs -eq 3) -and ($answers -eq 1) -and ($toolRows -eq 2)
+        if ($ok) {
+            $base = Get-MaxExecId -WfId $TargetWfId -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY
+            Send-TelegramIngress -IngressUrl $ingress.Url -Secret $ingress.Secret -ChatId $chatId -FromUid $PairedUid -Text '__mock_thinking_binding__' | Out-Null
+            $ex2 = Wait-ExecResolvingGates -WfId $TargetWfId -AfterId $base -Approve $false -Container $Container -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY -TimeoutSec $Timeout
+            if (-not $ex2 -or $ex2.status -ne 'success') { $ok = $false; Write-Host "    FEHLER: Folge-Nachricht mit beiden Runden in der Historie endet mit Status $($ex2.status)" -ForegroundColor Red }
+        }
+    } catch {
+        $ok = $false
+        Write-CaseAbort -ErrorRecord $_ -CaseId 'memory-all-rounds' -Cleanup { Clear-CaseLeftovers }
+    }
+    if ($ok) { $passed++; Write-Host "    [PASS]" -ForegroundColor Green } else { $failed++; Write-Host "    [FAIL] Zwei Werkzeug-Runden: Lauf gescheitert, Runde verloren oder Folge-Nachricht scheitert" -ForegroundColor Red }
 }
 
 # --- Schrittlimit des Orchestrators: der Nutzer bekommt einen Hinweis, kein stilles Ende -----------------------------

@@ -224,4 +224,24 @@ BEGIN
   RAISE NOTICE 'PASS set_loan [paid_off nur ueber die Abloesung]';
 END $$;
 
+-- Kreditgeber-Kopie am Kreditkonto (accounts.bank, Kuerzel der Mini-App-Kachel) zieht mit; eine von Hand gesetzte
+-- abweichende Bank bleibt (Muster Namenskopie).
+DO $$
+DECLARE r jsonb; v_debit int; v_loan int; v_acc int;
+BEGIN
+  v_debit := (finance.fn_create_account('{"name":"__t_sl_bk_giro__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  r := finance.fn_create_loan(jsonb_build_object('name','__t_sl_bk_kredit__','lender','Buchenbank','current_balance',3000,
+         'interest_rate',2.0,'monthly_annuity',100,'first_payment_date',(CURRENT_DATE + 20)::text,'debit_account_id',v_debit));
+  v_loan := (r->>'loan_id')::int;
+  SELECT loan_account_id INTO v_acc FROM finance.loans WHERE id = v_loan;
+  r := finance.fn_set_loan(jsonb_build_object('loan_id', v_loan, 'lender', 'Ahornbank'));
+  IF (r->>'ok')::boolean IS NOT TRUE OR (SELECT bank FROM finance.accounts WHERE id = v_acc) IS DISTINCT FROM 'Ahornbank' THEN
+    RAISE EXCEPTION 'FAIL set_loan [Kreditgeber -> accounts.bank]: % / %', r, (SELECT bank FROM finance.accounts WHERE id = v_acc); END IF;
+  UPDATE finance.accounts SET bank = 'Eigene Angabe' WHERE id = v_acc;
+  r := finance.fn_set_loan(jsonb_build_object('loan_id', v_loan, 'lender', 'Eichenbank'));
+  IF (SELECT bank FROM finance.accounts WHERE id = v_acc) IS DISTINCT FROM 'Eigene Angabe' THEN
+    RAISE EXCEPTION 'FAIL set_loan [abweichende Bank bleibt]'; END IF;
+  RAISE NOTICE 'PASS set_loan [Kreditgeber-Kopie am Kreditkonto]';
+END $$;
+
 ROLLBACK;

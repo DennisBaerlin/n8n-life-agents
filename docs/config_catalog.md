@@ -90,6 +90,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
+| `action_max_age_s` | `300` | integer 60..3600 | So lange nach dem Öffnen der Übersicht kann man dort ein Konto-Zeichen ändern (Sekunden). | packages/core/db/migrations/R__fn_app_screen.sql |
 | `audience` | `household` | text | Wer die Übersicht-App öffnen darf: owner (nur du) oder household (die ganze Familie). | packages/core/db/migrations/R__fn_app_screen.sql<br>provisioning/lib/deploy_workflows.sh |
 | `enabled` | `true` | boolean | Hauptschalter der Übersicht-App im Telegram-Menü (true/false). | packages/core/db/migrations/R__fn_app_screen.sql<br>provisioning/lib/deploy_workflows.sh |
 | `init_data_max_age_s` | `3600` | integer 60..86400 | So viele Sekunden bleibt eine geöffnete Übersicht gültig, danach neu öffnen. | packages/core/db/migrations/R__fn_app_verify_init_data.sql |

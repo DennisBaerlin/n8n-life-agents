@@ -159,7 +159,49 @@ body.loading #app { opacity: .45; }
 .row { display: flex; align-items: center; gap: 12px; width: 100%; }
 button.row:active, button.banner:active { opacity: .6; }
 .left { flex: 1; min-width: 0; }
-.label { font-weight: 500; overflow-wrap: anywhere; }
+/* Namen trennen nach Silben (Sprache aus ui.lang am <html>), erst ohne Trennstelle bricht ein Wort hart: neben Kachel
+   und Pille bricht ein langes Einzelwort sonst mitten im Wort */
+.label { font-weight: 500; overflow-wrap: break-word; hyphens: auto; -webkit-hyphens: auto; }
+/* Konto-Wert (kind account): Zeichen gross auf einer Kachel, Bank-Kuerzel als Abzeichen ueber der Kachel-Ecke, nie auf
+   dem Zeichen. In Zeilen eigene Spalte links (Name und Unterzeile ruecken daneben ein), in Band und Aufklappen vor dem Namen. */
+.acc { display: inline-flex; align-items: center; gap: 14px; max-width: 100%; vertical-align: middle; }
+.acc-name { min-width: 0; overflow-wrap: break-word; hyphens: auto; -webkit-hyphens: auto; }
+.acc-sym {
+  position: relative; flex: none; display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+  width: 42px; height: 42px; border-radius: 12px; background: var(--band); border: 1px solid var(--sep);
+  font-size: 26px; line-height: 1; letter-spacing: 0; text-transform: none; color: var(--text);
+}
+.sec-title .acc-sym, .kv-k .acc-sym { width: 36px; height: 36px; border-radius: 10px; font-size: 20px; }
+.sec-title .acc-sym { background: var(--surface); }
+.acc-badge {
+  position: absolute; right: -11px; bottom: -8px; padding: 2px 4px; border-radius: 6px;
+  background: var(--surface); border: 1px solid var(--sep); font: 700 10px/1 var(--font); letter-spacing: .03em; color: var(--text);
+}
+/* Kachel als Knopf (Wert mit tap): Trefferflaeche ueber die 42 px hinaus >= 44 px; in Zeilen steht sie neben dem
+   Aufklapp-Knopf, nie darin (kein Knopf im Knopf) */
+button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
+.rowwrap { display: flex; align-items: center; gap: 12px; }
+.rowwrap > .row { flex: 1; min-width: 0; }
+/* Zeichen-Raster als Bodenblatt: 5 Spalten, Zeichen mittig im Feld, aktuelles Zeichen umrandet */
+.sheet-back { position: fixed; inset: 0; z-index: 50; }
+.sheet-back::before { content: ""; position: absolute; inset: 0; background: var(--text); opacity: .35; }
+.sheet {
+  position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface); color: var(--text);
+  border-top: 1px solid var(--sep); border-radius: 16px 16px 0 0; padding: 14px 16px calc(18px + var(--safe-b));
+}
+.sheet-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
+.sheet-t { font-weight: 600; min-width: 0; overflow-wrap: break-word; }
+.sheet-x { flex: none; width: 44px; height: 44px; text-align: center; color: var(--hint); font-size: 26px; line-height: 1; }
+.grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.grid button {
+  display: flex; align-items: center; justify-content: center; height: 64px; text-align: center;
+  border: 1px solid var(--sep); border-radius: 14px; background: var(--band); font-size: 34px; line-height: 1;
+}
+.grid button.on { outline: 3px solid var(--active); outline-offset: -3px; }
+.toast {
+  position: fixed; left: 16px; right: 16px; bottom: calc(88px + var(--safe-b)); z-index: 60; padding: 10px 14px;
+  border-radius: 12px; background: var(--text); color: var(--surface); text-align: center;
+}
 .sub { color: var(--hint); font-size: 13px; margin-top: 2px; }
 .right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; max-width: 55%; }
 .value { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -255,6 +297,8 @@ button.row:active, button.banner:active { opacity: .6; }
   let seq = 0;
   let detSeq = 0;
   let gapText = null;
+  let symChoices = null;
+  let closeSheet = null;
   const INFO = 'ⓘ';
 
   function el(tag, cls, text) {
@@ -280,6 +324,89 @@ button.row:active, button.banner:active { opacity: .6; }
   }
   const stateOf = (s) => (STATES.indexOf(s) >= 0 ? s : 'neutral');
   const txt = (R, x) => (typeof x === 'string' ? x : R.val(x));
+  // Konto-Wert (finance.fn_app_account_value): direkt oder als einziger Parameter eines Titels, dessen Text nur dieser
+  // Platzhalter ist („{account}“); sonst null und der Wert bleibt Text (Zeichen + Name).
+  function acct(R, x) {
+    if (!x || typeof x !== 'object') return null;
+    if (x.kind === 'account') return typeof x.name === 'string' ? x : null;
+    if (x.kind !== 'tpl' || !x.params || typeof x.params !== 'object' || !R.has(x.value)) return null;
+    const ks = Object.keys(x.params);
+    const a = ks.length === 1 ? x.params[ks[0]] : null;
+    return (a && a.kind === 'account' && typeof a.name === 'string' && R.t(x.value).trim() === '{' + ks[0] + '}') ? a : null;
+  }
+  // Kachel; mit tap (nur fuer wer tippen darf, core.fn_app_can_act) und Zeichen-Liste der Seite ein Knopf zum Raster
+  function tile(a, R) {
+    const can = typeof a.tap === 'string' && Array.isArray(symChoices) && symChoices.length > 0;
+    const t = el(can ? 'button' : 'span', 'acc-sym', typeof a.symbol === 'string' ? a.symbol : '');
+    if (typeof a.badge === 'string' && a.badge) t.appendChild(el('span', 'acc-badge', a.badge));
+    if (can) {
+      t.type = 'button';
+      if (R.has('core.app.symbol_change')) t.setAttribute('aria-label', R.fill(R.t('core.app.symbol_change'), { account: a.name }));
+      t.addEventListener('click', (e) => { e.stopPropagation(); openGrid(a, R); });
+    }
+    return t;
+  }
+  function accUnit(a, R) {
+    const w = el('span', 'acc');
+    w.appendChild(tile(a, R));
+    w.appendChild(el('span', 'acc-name', a.name));
+    return w;
+  }
+  // Raster (Bodenblatt): ein Tipp schickt tap + ':' + Zeichen an denselben Eingang; die DB prueft alles
+  function openGrid(a, R) {
+    const back = el('div', 'sheet-back');
+    const sh = el('div', 'sheet');
+    sh.setAttribute('role', 'dialog');
+    sh.setAttribute('aria-modal', 'true');
+    const head = el('div', 'sheet-h');
+    head.appendChild(el('div', 'sheet-t', R.has('core.app.symbol_for') ? R.fill(R.t('core.app.symbol_for'), { account: a.name }) : a.name));
+    const x = el('button', 'sheet-x', '×');
+    x.type = 'button';
+    if (R.has('core.app.close')) x.setAttribute('aria-label', R.t('core.app.close'));
+    const esc = (e) => { if (e.key === 'Escape') close(); };
+    const close = () => {
+      if (back.parentNode) back.parentNode.removeChild(back);
+      document.removeEventListener('keydown', esc);
+      closeSheet = null;
+    };
+    if (closeSheet) closeSheet();
+    closeSheet = close;
+    document.addEventListener('keydown', esc);
+    x.addEventListener('click', close);
+    back.addEventListener('click', (e) => { if (e.target === back) close(); });
+    head.appendChild(x);
+    sh.appendChild(head);
+    const g = el('div', 'grid');
+    symChoices.forEach((c) => {
+      if (typeof c !== 'string') return;
+      const b = el('button', c === a.symbol ? 'on' : null, c);
+      b.type = 'button';
+      if (c === a.symbol) b.setAttribute('aria-pressed', 'true');
+      b.addEventListener('click', () => { close(); if (c !== a.symbol) act(a.tap + ':' + c); });
+      g.appendChild(b);
+    });
+    sh.appendChild(g);
+    back.appendChild(sh);
+    document.body.appendChild(back);
+    x.focus();
+  }
+  function act(action) {
+    const my = seq;
+    busy(true);
+    post({ action: action }).then((resp) => {
+      if (my === seq) busy(false);
+      if (typeof resp.toast === 'string') toast(resp.toast);
+      else if (resp.text && resp.ui) toast(uiRender(resp.ui, {}).val(resp.text));
+      if (resp.ok === true && current) load(true);
+    }).catch(() => { if (my === seq) busy(false); toast('⚠'); });
+  }
+  function toast(text) {
+    if (!text) return;
+    const t = el('div', 'toast', text);
+    t.setAttribute('role', 'status');
+    document.body.appendChild(t);
+    setTimeout(() => { if (t.parentNode) t.parentNode.removeChild(t); }, 2500);
+  }
   let botName = null;
   const isTarget = (t) => !!(t && typeof t === 'object' && typeof t.screen === 'string' && t.screen);
 
@@ -379,18 +506,22 @@ button.row:active, button.banner:active { opacity: .6; }
 
   function open(target, reset) {
     if (!isTarget(target)) return;
+    if (closeSheet) closeSheet();
     if (reset) stack = [];
     else if (current) stack.push(current);
     current = { screen: target.screen, params: (target.params && typeof target.params === 'object') ? target.params : {} };
     load();
   }
   function back() {
+    if (closeSheet) { closeSheet(); return; }
     if (!stack.length) return;
     current = stack.pop();
     load();
   }
-  function load() {
+  // keep = nach einer Aktion an derselben Stelle bleiben
+  function load(keep) {
     const my = ++seq;
+    const y = window.scrollY;
     busy(true);
     updateBack();
     markTab();
@@ -401,7 +532,7 @@ button.row:active, button.banner:active { opacity: .6; }
       if (resp.ui) lastUi = resp.ui;
       setLang(resp.ui);
       renderView((resp.view && typeof resp.view === 'object') ? resp.view : {}, uiRender(resp.ui, {}));
-      window.scrollTo(0, 0);
+      window.scrollTo(0, keep === true ? y : 0);
     }).catch(() => {
       if (my !== seq) return;
       busy(false);
@@ -435,7 +566,9 @@ button.row:active, button.banner:active { opacity: .6; }
   }
 
   function renderView(v, R) {
+    if (closeSheet) closeSheet();
     clear(app);
+    symChoices = Array.isArray(v.symbol_choices) ? v.symbol_choices : null;
     gapText = v.gap_note ? txt(R, v.gap_note) : null;
     if (v.title) app.appendChild(el('h1', 'title', txt(R, v.title)));
     if (v.hero && typeof v.hero === 'object') app.appendChild(hero(v.hero, R));
@@ -519,7 +652,10 @@ button.row:active, button.banner:active { opacity: .6; }
     const box = el('section', 'sec');
     if (s.title || !R.isEmpty(s.value)) {
       const head = el('div', 'sec-head');
-      head.appendChild(el('h2', 'sec-title', s.title ? txt(R, s.title) : ''));
+      const ta = s.title ? acct(R, s.title) : null;
+      const h2 = el('h2', 'sec-title', ta ? null : (s.title ? txt(R, s.title) : ''));
+      if (ta) h2.appendChild(accUnit(ta, R));
+      head.appendChild(h2);
       // Summe immer als Summe erkennbar: „zusammen {sum}“ (core.app.sum, §3.12 Design rules)
       if (!R.isEmpty(s.value)) {
         head.appendChild(el('span', 'sec-value', R.has('core.app.sum') ? R.fill(R.t('core.app.sum'), { sum: s.value }) : R.val(s.value)));
@@ -571,7 +707,9 @@ button.row:active, button.banner:active { opacity: .6; }
       it.details.forEach((d) => {
         if (!d || typeof d !== 'object') return;
         const kv = el('li', 'kv');
-        const label = el('span', 'kv-k', (d.kind === 'info' ? INFO + ' ' : '') + txt(R, d.label));
+        const da = acct(R, d.label);
+        const label = el('span', 'kv-k', da ? null : (d.kind === 'info' ? INFO + ' ' : '') + txt(R, d.label));
+        if (da) label.appendChild(accUnit(da, R));
         kv.appendChild(label);
         if (d.ask && (d.kind === 'todo' || d.ask_label)) { const a = askButton(d.ask, R, d.ask_label); if (a) label.appendChild(a); }
         if (!R.isEmpty(d.value)) kv.appendChild(el('span', 'kv-v', txt(R, d.value)));
@@ -596,8 +734,11 @@ button.row:active, button.banner:active { opacity: .6; }
         setTimeout(() => app.setAttribute('aria-live', 'polite'), 0);
       });
     }
+    const la = acct(R, it.label);
+    const lt = la ? tile(la, R) : null;
+    if (lt && lt.tagName !== 'BUTTON') row.appendChild(lt);
     const left = el('div', 'left');
-    left.appendChild(el('div', 'label', txt(R, it.label)));
+    left.appendChild(el('div', 'label', la ? la.name : txt(R, it.label)));
     if (it.sub) left.appendChild(el('div', 'sub', txt(R, it.sub)));
     if (it.gap === true) left.appendChild(gapNote(R));
     const right = el('div', 'right');
@@ -607,7 +748,12 @@ button.row:active, button.banner:active { opacity: .6; }
     row.appendChild(left);
     if (right.firstChild) row.appendChild(right);
     if (go || det) row.appendChild(icon('chev', 'ic chev'));
-    li.appendChild(row);
+    if (lt && lt.tagName === 'BUTTON') {
+      const wrap = el('div', 'rowwrap');
+      wrap.appendChild(lt);
+      wrap.appendChild(row);
+      li.appendChild(wrap);
+    } else li.appendChild(row);
     if (it.progress && typeof it.progress === 'object') li.appendChild(bar(it.progress));
     if (list) li.appendChild(list);
     return li;

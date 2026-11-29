@@ -4,7 +4,7 @@
 --   Abschnitt finance.app.loans.section: Frage: Was schulden wir wem, und wann sind wir es los?
 --   Abschnitt finance.app.loans.section_kids: Frage: Was schulden die Kinder wem, und wann sind sie es los?
 --   Quelle finance.loan_overview, nur ausstehende Kredite (finance.fn_loan_is_outstanding = active + paused). Je Kredit:
---   Rohname, Restschuld positiv in Kontowaehrung, Untertitel „Zins · Rate · schuldenfrei {Jahr}" bzw. „· Schlussrate
+--   Konto-Wert als Name, Restschuld positiv in Kontowaehrung, Untertitel „Zins · Rate · schuldenfrei {Jahr}" bzw. „· Schlussrate
 --   {Betrag} am {Datum}" (aktiver Kredit, zum kuenftigen Laufzeitende bleibt Restschuld; pausiert rechnet die
 --   Projektion ohne Raten, ein vergangenes Laufzeitende begrenzt die Hochrechnung nicht mehr), gap wie loan_summary
 --   (Restschuld ohne Kurs), Balken „getilgt" (neutral) nur mit Kreditbetrag (Prozent rechnet die DB).
@@ -27,7 +27,9 @@
 --   doppelt: Betrag und Datum stehen im Untertitel, die Restschuld zum Bindungsende entfaellt, wenn die Bindung erst mit
 --   dem Laufzeitende endet.
 --   Der Kreditgeber (lender) ist fuer Haushalts-Betrachter keine schutzwuerdige Information (Owner 2026-10-28; ein Kind
---   sieht ohnehin nur eigene Kredite); er steht im Aufklappen. Keine Kontonamen, keine IDs.
+--   sieht ohnehin nur eigene Kredite); er steht im Aufklappen und als Kuerzel am Zeilennamen (Konto-Wert
+--   finance.fn_app_account_value mit dem Zeichen des Kreditkontos). Keine Kontonamen; eine ID nur im Tipp-Feld tap
+--   (Kreditkonto, nur wer das Zeichen aendern darf: core.fn_app_can_act), dann auch symbol_choices.
 --   ZERO-TRUST-SICHTBARKEIT (core.fn_app_sees_household): owner/partner sehen alle; sonst nur borrower_person_id = ich
 --   (Haushaltskredit mit NULL bleibt unsichtbar).
 --   params.probe = true -> {ok, empty, banners} (eigene schlanke Abfrage: ohne Details und Tilgungs-Simulation).
@@ -45,6 +47,7 @@ AS $$
 DECLARE
     v_pid      text;
     v_hh       boolean;
+    v_tap      boolean;                 -- darf das Konto-Zeichen aus der App aendern (core.fn_app_can_act)
     v_today    date := CURRENT_DATE;
     v_items    jsonb;
     v_kids     jsonb;
@@ -65,6 +68,7 @@ BEGIN
     END IF;
     v_pid     := p ->> 'person_id';
     v_hh      := core.fn_app_sees_household(v_pid);
+    v_tap     := core.fn_app_can_act(v_pid, 'acem');
 
     -- probe (jeder App-Start): nur Existenz + Bindungs-Banner, ohne Details und ohne Tilgungs-Simulation
     IF p -> 'params' -> 'probe' = 'true'::jsonb THEN
@@ -111,7 +115,8 @@ BEGIN
            AND (v_hh OR lo.borrower_person_id = v_pid)
     ), it AS (
         SELECT l.*, jsonb_build_object(
-               'label', l.name,
+               -- Konto-Wert: Zeichen des Kreditkontos, Kredit-Name, Kuerzel aus dem Kreditgeber (auch eine Person)
+               'label', finance.fn_app_account_value(la.emoji, 'loan', l.name, l.lender, CASE WHEN v_tap THEN la.id END),
                -- Untertitel „Zins · Rate · schuldenfrei {Jahr}" bzw. „· Schlussrate {Betrag} am {Datum}" (Fakten, keine
                -- Pille), die Bank steht im Aufklappen
                'sub', CASE WHEN l.payoff_ok
@@ -218,6 +223,7 @@ BEGIN
                     WHERE l.payoff_ok AND l.interest_remaining_projected IS NOT NULL) x)
             ) AS item
           FROM l
+          LEFT JOIN finance.accounts la ON la.id = l.loan_account_id
     )
     SELECT COALESCE(jsonb_agg(it.item ORDER BY abs(it.current_remaining_debt_eur) DESC NULLS LAST, it.name)
                     FILTER (WHERE NOT it.kid), '[]'::jsonb),
@@ -265,6 +271,7 @@ BEGIN
                              'interest', core.fn_ui_money(v_interest, 'EUR'))) END),
         'banners', '[]'::jsonb,
         'footer', finance.fn_app_fx_footer(v_curs),
+        'symbol_choices', CASE WHEN v_tap THEN to_jsonb(finance.fn_account_emoji_choices()) END,
         'sections', v_sections);
 END;
 $$;

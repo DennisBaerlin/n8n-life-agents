@@ -32,9 +32,10 @@
     await wait(260);
   }
   function items(doc) {
+    var secs = all(doc, '.sec');
     return all(doc, '.item').map(function (el) {
       var sec = el.closest('.sec');
-      return { el: el, sec: sec ? txt(sec.querySelector('.sec-title')) : '', label: txt(el.querySelector('.label')), text: txt(el) };
+      return { el: el, sec: sec ? txt(sec.querySelector('.sec-title')) : '', si: secs.indexOf(sec), label: txt(el.querySelector('.label')), text: txt(el) };
     });
   }
   function expand(it) { var t = it.el.querySelector('.toggle'); if (t && t.getAttribute('aria-expanded') !== 'true') t.click(); }
@@ -51,9 +52,13 @@
   function markItems(self, other, oldSide) {
     var n = 0;
     self.forEach(function (it) {
-      var same = other.filter(function (o) { return o.sec === it.sec && o.label === it.label; })[0];
+      // Umbenannter Abschnitt (markHeads markiert den Titel): seine Zeilen ueber die Abschnitts-Position paaren, sonst
+      // erschiene jede unveraenderte Zeile darunter als verschoben.
+      var renamed = !other.some(function (o) { return o.sec === it.sec; });
+      var same = other.filter(function (o) { return o.label === it.label && (o.sec === it.sec || (renamed && o.si === it.si)); })[0];
       if (same) {
-        if (same.text !== it.text) n += markUnits(it, same, oldSide ? 'cmp-old' : 'cmp-chg');
+        // Abweichung ausserhalb der bekannten Teile (z. B. neues Bild neben dem Namen): ganze Zeile markieren, sonst bliebe sie stumm
+        if (same.text !== it.text) { var m = markUnits(it, same, oldSide ? 'cmp-old' : 'cmp-chg'); if (!m) { it.el.classList.add(oldSide ? 'cmp-old' : 'cmp-chg'); m = 1; } n += m; }
         return;
       }
       var moved = other.filter(function (o) { return o.label === it.label; })[0];
@@ -67,9 +72,11 @@
     all(a, '.hero-label,.hero-value,.hero-note,.sec-title,.banner').forEach(function (u) {
       if (all(b, '.' + u.className.split(' ')[0]).map(txt).indexOf(txt(u)) < 0) { u.classList.add(cls); n++; }
     });
+    // Titel oder Position: ein eingefuegter Abschnitt verschiebt Positionen, ein nur umbenannter aendert den Titel
     var key = function (u) { var s = u.closest('.sec'); return txt(s && s.querySelector('.sec-title')) + '|' + txt(u); };
-    var other = all(b, '.sec-value').map(key);
-    all(a, '.sec-value').forEach(function (u) { if (other.indexOf(key(u)) < 0) { u.classList.add(cls); n++; } });
+    var pos = function (u) { var s = u.closest('.sec'); return all(s.ownerDocument, '.sec').indexOf(s) + '#' + txt(u); };
+    var other = all(b, '.sec-value').map(key).concat(all(b, '.sec-value').map(pos));
+    all(a, '.sec-value').forEach(function (u) { if (other.indexOf(key(u)) < 0 && other.indexOf(pos(u)) < 0) { u.classList.add(cls); n++; } });
     return n;
   }
   function fit() {

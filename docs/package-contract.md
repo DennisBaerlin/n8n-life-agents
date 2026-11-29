@@ -62,10 +62,10 @@ key='core_version')`, seeded from the `.config` block of `packages/core/manifest
 | `backup` | – | Declarative backup surface (§3.7) — which of the package's user-data tables the CLI (`lifeagents backup`) dumps/restores: `{ schema_dump?, exclude_tables[]?, full_tables[]?, filtered_tables{qual→WHERE}?, system_tables[]?, removed_tables{}?, removed_columns{}?, renamed_columns{}? }`. Read by `backup_cli.sh` (jq), not by SQL. |
 | `credentials` | – | Declarative package secrets (§3.8) — the n8n credentials a package needs from external API keys: `{ "<name>": { placeholder, name, type, required?, env{ KEY: {field, validator?, secret?, prompt} } } }`. Read by `inject_credentials.sh` + the stage-4 wizard (jq), never by SQL. |
 | `approval_matrix` | – | Maker-checker tier per HITL-gate caller of this package (§3.10): `{ "<workflow-name>": { tier, reason[, break_glass] } }`. Build data only (`build.ps1` injects the tier, `approval_lint` verifies) — never read by the installer or SQL. |
-| `app_screens` | – | Screens this package contributes to the read-only Telegram Mini App (§3.12): `{ "<screen>": { handler_fn, ord, icon } }`. Host (`_seed_app_screens`) seeds them into `core.app_screens`; `core.fn_app_screen` dispatches generically. Own-schema-scoped, `(jsonb)` arity. |
+| `app_screens` | – | Screens this package contributes to the Telegram Mini App (reads, plus one-tap actions from the callback registry; §3.12): `{ "<screen>": { handler_fn, ord, icon } }`. Host (`_seed_app_screens`) seeds them into `core.app_screens`; `core.fn_app_screen` dispatches generically. Own-schema-scoped, `(jsonb)` arity. |
 | `config` | – | Per-package central config block `config.<category>.<key> = { value, description, summary, … }`, seeded into `core.config` (§3.6). |
 | `cron_labels` | – | `{ list[], person?, mandatory[]? }` — the package's reminders: the household ones (`list`) are switched by the owner, the personal ones (`person`) by each person for themselves in `/reminders` or at the card, `mandatory` = legally required reminders shown as info only (§8); the texts are catalog keys `<pkg>.cron.<key>.*` (§3.11, §8). |
-| `callback_handlers` | – | **Nested** `{ "<prefix>": { handler_fn, member_permeable } }` — package button prefixes dispatched by `core.fn_dispatch_callback` (§8). The handler returns `{ok, toast?, edit?, owner_notice?}`: `edit` = `{text}` or `{keep_text:true}` changes the tapped message and drops its buttons (`append` = an outcome line below, only together with `text` or `keep_text`, rendered by the handler), `owner_notice` = text the orchestrator sends to the owner (e.g. a member created something by button). |
+| `callback_handlers` | – | **Nested** `{ "<prefix>": { handler_fn, member_permeable, app_allowed? } }` — package button prefixes dispatched by `core.fn_dispatch_callback` (§8). The handler returns `{ok, toast?, edit?, owner_notice?}`: `edit` = `{text}` or `{keep_text:true}` changes the tapped message and drops its buttons (`append` = an outcome line below, only together with `text` or `keep_text`, rendered by the handler), `owner_notice` = text the orchestrator sends to the owner (e.g. a member created something by button). |
 | `protected_contexts` | – | List of the package's instruction contexts that cannot be deleted (§3.4). |
 | `read_surface` | – | Declares the package's read window for the core agents (`preferred_views` feed the SELECT-node descriptions at build time; §4.1). |
 | `migrations` | ✓ | Path to the package's `db/` migration set (own schema only; **no core/agent DDL** — DB4/R11). |
@@ -781,7 +781,7 @@ fixed texts.
 - **Bei uns anders:** plain `{name}` placeholders, no ICU MessageFormat/Fluent (no plural/gender cases in the
   catalog; CLDR: ko has only `other`).
 
-### 3.12 `app_screens` manifest block — screens of the read-only Telegram Mini App
+### 3.12 `app_screens` manifest block — screens of the Telegram Mini App (reads + one-tap actions)
 
 The Mini App (menu button „📊 Übersicht“, workflow `core.main_app_serve`) is a generic shell: it knows no
 package. Each screen is a package read-fn that returns a **view model** (structure + typed values, never text);
@@ -825,7 +825,20 @@ page computes nothing — states, progress and sums come from the DB.
     L3/L7 below.
   - Every text is a typed reference (`core.fn_ui_tpl`, keys `<pkg>.app.*` as complete literals); amounts
     `core.fn_ui_money`, dates `core.fn_ui_date`, months `core.fn_ui_month`, numbers `core.fn_ui_num`; raw names from data
-    are plain strings.
+    are plain strings, except an account, loan or depot name, which is `<account>` = `{kind:'account', symbol, badge,
+    name}` from `finance.fn_app_account_value` (symbol as in the chat, `badge` = bank initials or null). It may stand as
+    `item.label`, `details[].label` or a title tpl parameter; the renderer shows it as a tile with the badge on its
+    corner. Sentences, banners and `ask` texts keep the raw name. `tap` = `"acem:<account id>"` only when
+    `core.fn_app_can_act(person, 'acem')`; the view then carries `symbol_choices` (`finance.fn_account_emoji_choices`).
+- **One-tap action** (the only write from the app): the page posts `{init_data, action: "<tap>:<choice>"}` to the same
+  entry. `core.fn_app_screen` checks initData against the stricter `app.action_max_age_s` (missing → `unavailable`; the
+  signature does not bind the action), resolves the person itself (body `chat_id`/`person_id` never count), and hands
+  over to `core.fn_app_action`: prefix in `core.callback_handlers` with `app_allowed` and the role from
+  `core.fn_app_can_act` (`app_allowed` ∧ (owner ∨ `member_permeable`)), then `core.fn_dispatch_callback` → the same
+  registry handler a chat button calls. Answer `{ok, toast}` or a refusal. `app_allowed` (manifest, strict boolean,
+  default false) is only for prefixes whose whole effect lies in the DB and that need no HITL card; `contract_lint` pins
+  the set. No idempotency key (setting a value is idempotent, the last tap wins) and no rate limit (HMAC check before
+  every write, one household).
 - **View model v1** (handler output; fixture `tests/fixtures/app_view_model_v1.json`):
 
 ```jsonc
@@ -835,7 +848,7 @@ page computes nothing — states, progress and sums come from the DB.
   "banners": [ { "state": "alert|warn|ok", "icon": "alert|calendar|clock|check|pause|info", "text": <tpl>,
                  "target": { "screen": "<screen>", "params": {} } | null } ],
   "sections": [ { "title": <tpl>, "value"?: <money>|<tpl>|null, "note"?: <tpl>|null, "empty": <tpl>, "items": [ {
-      "label": "<raw name>" | <tpl>, "sub": <tpl>|null, "value": <money>|<number>|<tpl>|null, "gap": false,
+      "label": "<raw name>" | <account> | <tpl>, "sub": <tpl>|null, "value": <money>|<number>|<tpl>|null, "gap": false,
       "pill": { "state": "ok|warn|alert|neutral", "icon": "…", "text": <tpl> } | null,
       "trend"?: { "direction": "up|down|flat", "text": <tpl> } | null,
       "progress": { "pct": 0-100, "state": "ok|warn|alert|neutral" } | null,
@@ -848,7 +861,7 @@ page computes nothing — states, progress and sums come from the DB.
   signal). `gap: true` = an FX rate or price is missing in that sum (`has_fx_gap`), the page marks the value as
   incomplete. Optional fields (additive, still v1; a handler without them stays valid): `section.value` = the sum
   shown next to the section title; `item.details` = key/value lines the row expands to on tap (progressive
-  disclosure, no navigation, so no IDs leave the DB; a `target` wins over `details`); `section.note` = one grey
+  disclosure, no navigation, so no IDs leave the DB — the one exception is an account value's `tap`, sent only to a person who may tap it; a `target` wins over `details`); `section.note` = one grey
   sentence about the whole section (not a list row); `item.trend` = a change shown under the value as arrow + text in
   text colour (gain/return is information, not a verdict, so no pill colour); `footer` = one small grey line after all sections for a source credit a licence requires on the page (text + one link; the renderer opens only `https:` URLs via `Telegram.WebApp.openLink`; no free HTML). A handler sets it only when the screen needs it (finance: the screen uses an exchange rate, `finance.fn_app_fx_footer`); probe answers never carry it. Money may carry `sign: true`
   (`core.fn_ui_money(v, cur, true)`): the renderer puts `+` before a positive amount (gain since purchase, inflows).

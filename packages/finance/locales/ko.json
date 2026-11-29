@@ -156,6 +156,7 @@
   "finance.app.accounts.pill_overcommitted": "초과 배정",
   "finance.app.accounts.d_reserved": "목표용으로 따로 둔 돈",
   "finance.app.accounts.d_owner": "소유자",
+  "finance.app.accounts.d_bank": "은행",
   "finance.app.accounts.d_statement": "계좌 명세서",
   "finance.app.accounts.d_statement_none": "아직 없음",
   "finance.app.accounts.d_no_preview": "미리보기를 보려면 계좌 명세서가 필요해요 – 채팅으로 보내 주세요.",

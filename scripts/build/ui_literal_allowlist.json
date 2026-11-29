@@ -92,6 +92,12 @@
                       "reason":  "model:agent-eingabe (Satz bei mehreren Dateien ohne Bildunterschrift, fuer das Sprachmodell)"
                   },
                   {
+                      "where":  "packages/finance/db/migrations/R__fn_bank_initials.sql",
+                      "literal":  "und",
+                      "count":  1,
+                      "reason":  "data:vergleichswort (Fuellwort, das aus gespeicherten Bank-Namen fuer das Kuerzel entfernt wird; nie Nutzertext)"
+                  },
+                  {
                       "where":  "packages/finance/db/migrations/R__fn_holder_tokens.sql",
                       "literal":  "und",
                       "count":  1,

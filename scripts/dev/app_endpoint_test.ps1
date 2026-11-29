@@ -9,10 +9,13 @@
 #       ok-Banner „Alles in Ordnung“ genau dann, wenn kein alert/warn-Banner da ist (nur mit Daten im Substrat);
 #   (5) Origin: null (opaker Ursprung der Sandkasten-Seite) -> CORS-Antwort-Header vorhanden;
 #   (5b) der Installer-Seed: core.app_screens == app_screens-Bloecke aller Manifeste;
-#   (6) die Repo-Adresse (Platzhalter) ist live nicht registriert (Pfad je Instanz geheim).
+#   (6) die Repo-Adresse (Platzhalter) ist live nicht registriert (Pfad je Instanz geheim);
+#   (7) Ein-Tipp-Aktion {init_data, action} (Konto-Zeichen, core.fn_app_action): Owner speichert; Partnerin, initData
+#       aelter als app.action_max_age_s, Prefix ohne app_allowed und ein fremdes Formular ohne gueltige initData aendern nichts.
 # Die Adresse kommt aus dem Installer-Code (provisioning/lib/common.sh _app_path) im Container.
 # Voraussetzung: laufendes Substrat (bootstrap_test_n8n.ps1); Mock-Telegram optional (sonst entfaellt der Alert-Check).
-# Seiteneffekt: paart den Test-Owner in der Substrat-DB (agent.core_contexts 'family') und leert die Mock-Telegram-Anfragen.
+# Seiteneffekt: paart den Test-Owner in der Substrat-DB (agent.core_contexts 'family'; nach (7) nur ihn) und leert die
+# Mock-Telegram-Anfragen; das Testkonto aus (7) wird wieder geloescht.
 # Usage:  .\scripts\dev\app_endpoint_test.ps1 [-Verbose]
 # Exit-Code = Anzahl Fehler.
 param([switch]$Verbose)
@@ -50,8 +53,8 @@ function Get-Json($resp) { try { return ($Utf8NoBom.GetString($resp.RawContentSt
 # initData wie Telegram signieren (core.telegram.org/bots/webapps): Schluessel = core.app_secret (Substrat).
 $q = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAc', "SELECT encode(webapp_key, 'hex') FROM core.app_secret WHERE id;")
 $keyHex = ($q.Output | ForEach-Object { "$_".Trim() } | Where-Object { $_ -match '^[0-9a-f]{64}$' } | Select-Object -First 1)
-function New-InitData([long]$Uid, [string]$Lang = 'de', [switch]$Forge) {
-    $auth = [string][long]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+function New-InitData([long]$Uid, [string]$Lang = 'de', [switch]$Forge, [int]$AgeSec = 0) {
+    $auth = [string]([long]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) - $AgeSec)
     $user = '{"id":' + $Uid + ',"first_name":"Test","language_code":"' + $Lang + '"}'
     $dcs = "auth_date=$auth`nuser=$user"
     $key = [byte[]]::new(32); for ($i = 0; $i -lt 32; $i++) { $key[$i] = [Convert]::ToByte($keyHex.Substring($i * 2, 2), 16) }
@@ -124,6 +127,48 @@ else {
         $j = Get-Json $r
         if ($j.ok -ne $true -or $null -eq $j.view -or $j.view.ok -ne $true) { Fail "Bildschirm ${s}: $($j | ConvertTo-Json -Compress -Depth 6)" }
         else { Pass "Bildschirm $s ok (View-Modell geliefert)" }
+    }
+
+    # (7) Ein-Tipp-Aktion (Konto-Zeichen) ueber den echten Webhook: Owner speichert; Partnerin, zu alte initData,
+    #     nicht freigegebener Prefix und ein fremdes Formular ohne gueltige initData aendern nichts. Testkonto wird
+    #     danach geloescht, das Pairing auf den Owner allein zurueckgesetzt.
+    $partnerUid = [long](@($script:TestSenderUids.Keys | Where-Object { $script:TestSenderUids[$_] -eq 'lena' })[0])
+    $qa = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAc', "INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__app_endpoint_acem__', 'cash', 'EUR', 'active') RETURNING id;")
+    $accId = (@($qa.Output | ForEach-Object { "$_".Trim() } | Where-Object { $_ -match '^\d+$' }) | Select-Object -First 1)
+    $emojiOf = { (@((Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAc', "SELECT COALESCE(emoji, '-') FROM finance.accounts WHERE id = $accId;")).Output | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) | Select-Object -First 1) }
+    $act = { param($uid, $emoji, $age = 0) Get-Json (Invoke-App POST (@{ init_data = (New-InitData $uid -AgeSec $age); action = "acem:${accId}:$emoji" } | ConvertTo-Json -Compress)) }
+    try {
+        if (-not $accId) { Fail 'Aktion: Testkonto nicht angelegt' }
+        else {
+            $j = & $act $owner '🐷'
+            if ($j.ok -ne $true -or -not $j.toast -or (& $emojiOf) -ne '🐷') { Fail "Aktion Owner: $($j | ConvertTo-Json -Compress -Depth 5) / Zeichen $(& $emojiOf)" }
+            else { Pass 'Aktion: Owner setzt das Zeichen (Toast, gespeichert)' }
+
+            Set-TestSenderPairing -Container $Container -ChatId $partnerUid
+            $j = & $act $partnerUid '🌴'
+            if ($j.ok -ne $false -or (& $emojiOf) -ne '🐷') { Fail "Aktion Partnerin: $($j | ConvertTo-Json -Compress -Depth 5) / Zeichen $(& $emojiOf)" }
+            else { Pass "Aktion: Partnerin abgelehnt ($($j.code)), nichts geaendert" }
+
+            $j = & $act $owner '🌴' 900
+            if ($j.code -ne 'expired' -or (& $emojiOf) -ne '🐷') { Fail "Aktion mit 15 Min alter initData: $($j | ConvertTo-Json -Compress -Depth 5)" }
+            else { Pass 'Aktion: initData aelter als app.action_max_age_s -> expired' }
+
+            $j = Get-Json (Invoke-App POST (@{ init_data = (New-InitData $owner); action = 'lang:xx' } | ConvertTo-Json -Compress))
+            if ($j.code -ne 'not_allowed') { Fail "Aktion mit nicht freigegebenem Prefix: $($j | ConvertTo-Json -Compress -Depth 5)" }
+            else { Pass 'Aktion: Prefix ohne app_allowed -> not_allowed' }
+
+            # Content-Type wird bewusst nicht geprueft (die Seite muss im Sandkasten text/plain senden, n8n wandelt jeden
+            # Body in Text): Schutz gegen eine fremde Seite ist die Signatur. Ein Formular ohne gueltige initData scheitert.
+            $form = "init_data=auth_date%3D1%26hash%3D00&action=" + [Uri]::EscapeDataString("acem:${accId}:🌴")
+            $fr = $null
+            try { $fr = Invoke-WebRequest -Uri $AppUrl -Method POST -UseBasicParsing -TimeoutSec 30 -ContentType 'application/x-www-form-urlencoded' -Body $Utf8NoBom.GetBytes($form) } catch { $fr = $_.Exception.Response }
+            $j = Get-Json $fr
+            if ($j.ok -ne $false -or (& $emojiOf) -ne '🐷') { Fail "Aktion als fremdes Formular: $($j | ConvertTo-Json -Compress -Depth 5)" }
+            else { Pass "Aktion: fremdes Formular ohne gueltige initData abgelehnt ($($j.code))" }
+        }
+    } finally {
+        if ($accId) { $null = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c', "DELETE FROM finance.accounts WHERE id = $accId;") }
+        Set-TestSenderPairing -Container $Container -ChatId $owner
     }
 }
 

@@ -85,7 +85,7 @@ BEGIN
   SELECT i2->'details' INTO v_det FROM jsonb_array_elements(v->'sections') s, jsonb_array_elements(s->'items') i2
    WHERE i2->'label'->>'value' = 'cash';
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_det) d
-                  WHERE d->>'label' = '__r2f2_chf__' AND d->'value'->>'value' = 'finance.app.overview.d_fx_missing') THEN
+                  WHERE d->'label'->>'name' = '__r2f2_chf__' AND d->'value'->>'value' = 'finance.app.overview.d_fx_missing') THEN
     RAISE EXCEPTION 'FAIL [FX1] Grund fehlt oder Zeile unter „weitere“: %', v_det; END IF;
   IF (SELECT count(*) FROM jsonb_array_elements(v_det) d WHERE NOT d ? 'kind') > 8 THEN RAISE EXCEPTION 'FAIL [FX2] mehr als 8 Zeilen: %', v_det; END IF;
   -- Erklaerung und Handlung: der Kurs kommt vom taeglichen Abruf, die Nachricht nennt das betroffene Konto

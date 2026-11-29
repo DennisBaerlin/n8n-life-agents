@@ -757,19 +757,19 @@ _seed_ui_texts() {
 # Core (privilegiert) darf core.*/agent.* binden. Signatur uniform fn(jsonb)->jsonb.
 # package=<pkg> -> fn_pkg_purge_data raeumt die Zeile beim Uninstall (sonst Orphan-handler_fn).
 _seed_callback_handlers() {
-  local mf pkg prefix fn perm rk all=''
+  local mf pkg prefix fn perm app rk all=''
   for mf in "$REPO_ROOT"/packages/*/manifest.json; do
     [ -f "$mf" ] || continue
     rk="$(_seed_keys "$mf" '(.callback_handlers // {}) | keys[] | select(. != "_comment")')"; all="${all}${all:+${rk:+,}}$rk"
     _seed_skip_pkg "$(jq -r '.name // empty' "$mf")" && continue
     # Nested-Schema { "<prefix>": { "handler_fn": "<pkg>.<fn>", "member_permeable": <bool> } } (Muster
     # _seed_context_scopes). member_permeable strikt boolean-getypt: nur exakt jq-true -> "true", jeder
-    # andere/fehlende/falsch getypte Wert -> "false" = fail-closed (die Member-Route oeffnet nie versehentlich).
+    # andere/fehlende/falsch getypte Wert -> "false" = fail-closed (die Member-Route oeffnet nie versehentlich); app_allowed ebenso.
     jq -r '.name as $pkg | (.callback_handlers // {}) | to_entries[]
            | select(.key != "_comment")
-           | [.key, .value.handler_fn, (if (.value.member_permeable // false) == true then "true" else "false" end), $pkg]
+           | [.key, .value.handler_fn, (if (.value.member_permeable // false) == true then "true" else "false" end), (if (.value.app_allowed // false) == true then "true" else "false" end), $pkg]
            | @tsv' "$mf" |
-    while IFS=$'\t' read -r prefix fn perm pkg; do
+    while IFS=$'\t' read -r prefix fn perm app pkg; do
       [ -n "$prefix" ] || continue
       [ -n "$fn" ] || { warn "callback_handler '$prefix' ($pkg): handler_fn fehlt (nested-Schema {handler_fn, member_permeable}?) — uebersprungen."; continue; }
       if [ "$pkg" = core ]; then
@@ -777,9 +777,9 @@ _seed_callback_handlers() {
       else
         case "$fn" in "$pkg".*) : ;; *) warn "callback_handler '$prefix' -> '$fn' zeigt nicht ins Paket-Schema '$pkg' — uebersprungen (Boundary)."; continue ;; esac
       fi
-      printf 'INSERT INTO core.callback_handlers (prefix, handler_fn, package, member_permeable)\n'
-      printf 'VALUES (%s, %s, %s, %s)\n' "$(_sql_str "$prefix")" "$(_sql_str "$fn")" "$(_sql_str "$pkg")" "$perm"
-      printf 'ON CONFLICT (prefix) DO UPDATE SET handler_fn=EXCLUDED.handler_fn, package=EXCLUDED.package, member_permeable=EXCLUDED.member_permeable, updated_at=now();\n'
+      printf 'INSERT INTO core.callback_handlers (prefix, handler_fn, package, member_permeable, app_allowed)\n'
+      printf 'VALUES (%s, %s, %s, %s, %s)\n' "$(_sql_str "$prefix")" "$(_sql_str "$fn")" "$(_sql_str "$pkg")" "$perm" "$app"
+      printf 'ON CONFLICT (prefix) DO UPDATE SET handler_fn=EXCLUDED.handler_fn, package=EXCLUDED.package, member_permeable=EXCLUDED.member_permeable, app_allowed=EXCLUDED.app_allowed, updated_at=now();\n'
       # Install-Zeit-Sichtbarkeit (analog _seed_advisors): fehlt die Ziel-fn -> WARNING statt stiller
       # Laufzeit-Degradation (der Dispatcher gibt {ok:false,handler_fn_missing} zurueck). Signatur (jsonb)!
       # shellcheck disable=SC2016  # $cb$ ist ein literales SQL-Dollar-Quote-Tag, KEINE Shell-Expansion.

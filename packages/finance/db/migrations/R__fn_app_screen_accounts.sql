@@ -6,11 +6,15 @@
 --   Abschnitt finance.app.accounts.section_none: Frage: Welche Konten gibt es?
 --   Konten = finance.fn_app_accounts_listed (die eine Regel: Haushalt ohne Kinder-Konten, sonst nur eigene); ein Konto
 --   ohne Saldo und ohne Bewegung im Fenster von Zeile 3/4 entfaellt (Verrechnungskonto 0).
+--   Abschnitts-Titel = Konto-Wert (finance.fn_app_account_value: Zeichen + Bank-Kuerzel); Banner und ask-Texte nennen den
+--   rohen Namen.
+--   Darf die Person das Konto-Zeichen aendern (core.fn_app_can_act 'acem'), traegt der Konto-Wert tap und die View
+--   symbol_choices (finance.fn_account_emoji_choices) fuer das Raster.
 --   Kein Hero (die Frage ist je Konto; ein Haushalts-„Abgaenge“ mischt Sparen mit Rechnungen).
 --   Zeilen je Konto — jede Karte gleich gebaut, immer vier (Owner-Abnahme 2026-10-31):
 --     1 Stand heute — Saldo; sub „davon x frei“, wenn Ziel-Geld darauf liegt (finance.fn_account_free_balance); liegt mehr
 --       Ziel-Geld darauf als Saldo -> warn „ueberplant“ mit Erklaerzeile. Aufklappen: Zurueckgelegt fuer Ziele (immer,
---       auch 0), Besitzer (Haushalts-Sicht), Kontoauszug (Datum; ein Geld-Konto ohne Auszug und darum ohne Vorschau:
+--       auch 0), Besitzer (Haushalts-Sicht), Bank (nur mit Kuerzel, erklaert es), Kontoauszug (Datum; ein Geld-Konto ohne Auszug und darum ohne Vorschau:
 --       „noch keiner“ — dieselbe Stelle bei jedem Konto).
 --     2 Urteil allein aus finance.fn_account_low_state (dieselbe Rechnung wie die Spiegel-Pille am Sparplan):
 --       outlook = „Tiefster Stand“ bis zum Geldeingang, Aufklappen = Erklaerzeilen (fn_app_low_state_explain) + Bruecke
@@ -78,6 +82,7 @@ DECLARE
     v_shown    int := 0;
     v_out      boolean;                 -- geht im naechsten Monat etwas ab
     v_curs     text[] := '{}';          -- Waehrungen der gezeigten Konten (Quellen-Hinweis, finance.fn_app_fx_footer)
+    v_tap      boolean;                 -- darf das Konto-Zeichen aus der App aendern (core.fn_app_can_act)
 
 BEGIN
     IF core.fn_is_free_sql_session() THEN
@@ -88,9 +93,11 @@ BEGIN
     END IF;
     v_pid   := p ->> 'person_id';
     v_hh    := core.fn_app_sees_household(v_pid);
+    v_tap   := NOT v_probe AND core.fn_app_can_act(v_pid, 'acem');
 
     FOR v_acc IN
-        SELECT a.id, a.name, a.currency, a.account_type::text AS account_type, a.last_reconciled_at,
+        SELECT a.id, a.name, a.currency, a.account_type::text AS account_type, a.last_reconciled_at, a.bank,
+               finance.fn_app_account_value(a.emoji, a.account_type, a.name, a.bank, CASE WHEN v_tap THEN a.id END) AS acc_value,
                COALESCE(b.balance, 0) AS balance, hp.full_name AS owner_name
           FROM finance.fn_app_accounts_listed(v_pid) l(id)
           JOIN finance.accounts a ON a.id = l.id
@@ -153,6 +160,10 @@ BEGIN
         IF v_hh THEN
             v_det := v_det || jsonb_build_object('label', core.fn_ui_tpl('finance.app.accounts.d_owner'),
                                                  'value', COALESCE(to_jsonb(v_acc.owner_name), core.fn_ui_tpl('finance.app.common.joint')));
+        END IF;
+        -- Bank ausgeschrieben: erklaert das Kuerzel an der Konto-Kachel
+        IF v_acc.acc_value->>'badge' IS NOT NULL THEN
+            v_det := v_det || jsonb_build_object('label', core.fn_ui_tpl('finance.app.accounts.d_bank'), 'value', btrim(v_acc.bank));
         END IF;
         -- Kontoauszug bei jedem Konto an derselben Stelle; ein Geld-Konto, dem ohne Auszug die Vorschau fehlt (kein Urteil),
         -- sagt dort, was fehlt und wer es behebt (ein Sparkonto mit „Reicht bis“ braucht keinen)
@@ -319,7 +330,7 @@ BEGIN
 
         -- Sortierung: Kontoart, gemeinsame Konten vor eigenen, Name
         v_secs := v_secs || jsonb_build_object('rank', v_rank, 'own', v_acc.owner_name IS NOT NULL, 'name', v_acc.name, 'section', jsonb_build_object(
-            'title', core.fn_ui_tpl('finance.app.accounts.section', jsonb_build_object('account', v_acc.name)),
+            'title', core.fn_ui_tpl('finance.app.accounts.section', jsonb_build_object('account', v_acc.acc_value)),
             'value', NULL,
             'empty', core.fn_ui_tpl('finance.app.accounts.empty'),
             'items', v_items));
@@ -338,6 +349,7 @@ BEGIN
         'hero', NULL,
         'banners', '[]'::jsonb,
         'footer', finance.fn_app_fx_footer(v_curs),
+        'symbol_choices', CASE WHEN v_tap THEN to_jsonb(finance.fn_account_emoji_choices()) END,
         'sections', CASE WHEN jsonb_array_length(v_secs) = 0
                          THEN jsonb_build_array(jsonb_build_object(
                                   'title', core.fn_ui_tpl('finance.app.accounts.section_none'),

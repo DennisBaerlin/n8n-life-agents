@@ -156,6 +156,7 @@
   "finance.app.accounts.pill_overcommitted": "überplant",
   "finance.app.accounts.d_reserved": "Zurückgelegt für Ziele",
   "finance.app.accounts.d_owner": "Besitzer",
+  "finance.app.accounts.d_bank": "Bank",
   "finance.app.accounts.d_statement": "Kontoauszug",
   "finance.app.accounts.d_statement_none": "noch keiner",
   "finance.app.accounts.d_no_preview": "Für eine Vorschau fehlt noch ein Kontoauszug – schick einen im Chat.",

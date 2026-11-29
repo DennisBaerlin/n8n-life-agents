@@ -533,9 +533,14 @@ main() {
   # Erst den Core bare, dann jedes gebuendelte Paket ueber denselben per-Paket-Installpfad (pkg_install_one).
   ui_step 'Datenbank vorbereiten' schema
   ensure_lifeagents_dir  # /etc/lifeagents 750 root:n8n (Installer-Secret-Namespace)
+  # Kennzahlen aller Workflow-Dateien einmal je Lauf (Seed-Fingerabdruck, core.services, Deploy; Unterschalen erben sie).
+  rm -f /tmp/lifeagents_wf_index.* /tmp/lifeagents_wf_live.*   # Reste eines abgebrochenen Laufs (Update-Sperre: nie zwei Laeufe zugleich)
+  WF_INDEX_FILE="$(mktemp /tmp/lifeagents_wf_index.XXXXXX)"
+  wf_index_build > "$WF_INDEX_FILE" || die "Workflow-Dateien im Release-Baum nicht lesbar (jq) — Baum beschädigt?"
   apply_schema core      # bare Core: Schema (Flyway 3-Phasen) + Hardening/RO-Rollen + Owner-Grants agent,core
-  SEED_PKG=core seed_data   # Core-Daten: ai_models + core.config + Core-Instruktions-Contexts (no-PII)
-  register_package core active   # Core registriert+active (Routing-Status-Gate liest es)
+  register_package core   # Zeile vor dem Seed (er schreibt seinen Fingerabdruck hinein); Erstanlage = installing
+  SEED_PKG=core SEED_SKIP_UNCHANGED=1 seed_data   # Core-Daten: ai_models + core.config + Core-Instruktions-Contexts (no-PII)
+  register_package core active   # Core active erst nach dem Seed (Routing-Status-Gate liest es)
   ui_step_done
 
   # --- owner bootstrap: owner-setup + API key + host-only RO-secrets + Telegram-Basis -------------
@@ -556,6 +561,9 @@ main() {
   if [ -n "${N8N_API_KEY:-}" ]; then
     ui_step 'Agenten und Workflows einspielen' workflows
     inject_credentials      # geteilte Host-Creds (REST, autoritativ); Paket-Creds kommen per pkg_install_one
+    # Live-Versionen einmal je Lauf (Scopes disjunkt, deploy_workflows.sh); nicht abrufbar -> jeder Scope fragt selbst.
+    WF_LIVE_FILE="$(mktemp /tmp/lifeagents_wf_live.XXXXXX)"
+    _wf_live_versions > "$WF_LIVE_FILE" || { rm -f "$WF_LIVE_FILE"; WF_LIVE_FILE=''; }
     deploy_workflows core   # Core-Workflows (NAME-Remap gegen live n8n) -> import:workflow -> activate
     ui_step_done
     # Pakete ueber den per-Paket-Installpfad (Migration/Rollen/Creds/Seed/Deploy): die installierten (Update,
@@ -594,7 +602,8 @@ main() {
     _DEPLOY_SKIPPED=1
     warn "Workflows/Credentials/Pakete uebersprungen: Owner-Bootstrap lieferte keinen N8N_API_KEY (Mint skip/Fehler) — Deploy danach erneut laufbar."
   fi
-  menus_flush
+  rm -f -- "$WF_INDEX_FILE" ${WF_LIVE_FILE:+"$WF_LIVE_FILE"}
+  menus_flush   # dazu der /help-Katalog fuer den Endstand der Paket-Schleife (refresh_capabilities_catalog)
 
   ui_step 'Verwaltungsbefehl lifeagents einrichten' cli
   install_cli            # lifeagents-Admin-CLI nach /usr/local/bin + Provisioning-Baum spiegeln

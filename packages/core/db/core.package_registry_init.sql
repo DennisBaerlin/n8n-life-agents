@@ -71,6 +71,11 @@ ALTER TABLE core.package_registry DROP COLUMN IF EXISTS config;
 -- Additiv-idempotent (Init-only, Muster core.services.package; leerer Default = Paketname-Fallback).
 ALTER TABLE core.package_registry ADD COLUMN IF NOT EXISTS display_name text NOT NULL DEFAULT '';
 
+-- Fingerabdruck der zuletzt eingespielten Daten-Seeds des Pakets (sha256, provisioning/lib/seed_data.sh _seed_fingerprint):
+-- gleich -> ein Zweitlauf spielt nichts ein. Liegt in der Registry, damit Restore/Rueckweg ihren Stand mitbringen und die
+-- Deinstallation (core.fn_pkg_remove) ihn mitloescht. Leer = noch nie mit Fingerabdruck eingespielt.
+ALTER TABLE core.package_registry ADD COLUMN IF NOT EXISTS seed_fingerprint text NOT NULL DEFAULT '';
+
 DROP TRIGGER IF EXISTS trg_package_registry_touch ON core.package_registry;
 CREATE TRIGGER trg_package_registry_touch
     BEFORE UPDATE ON core.package_registry

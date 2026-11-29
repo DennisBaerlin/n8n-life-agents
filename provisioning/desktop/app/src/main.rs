@@ -156,8 +156,8 @@ fn main() {
         }
         return;
     }
-    // `--smoke <datei>`: einmal einrichten und wieder entfernen, ohne Fenster (Windows-PC, später VM); nur auf einem Rechner
-    // ohne Installation. Ergebnis als JSON in die Datei, Exit 1, wenn ein Schritt scheiterte.
+    // `--smoke <datei>`: einmal einrichten und wieder entfernen, ohne Fenster; nur auf einem Rechner ohne Installation
+    // (`commands::smoke`). Ergebnis als JSON in die Datei, Exit 1, wenn ein Schritt scheiterte.
     if let Some(i) = argv.iter().position(|a| a == "--smoke") {
         let out = commands::smoke(commands::resource_compose());
         let json = serde_json::to_string_pretty(&out).unwrap_or_default();

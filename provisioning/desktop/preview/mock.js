@@ -4,7 +4,8 @@
 //                   blocked, hints, interrupted, dmg, complete, wizard, laptop
 //   ?lang=en|ko     Sprache der Seiten (Standard de)
 //   ?os=win         Windows statt Mac      ?screen=<name>  direkt zu einem Bildschirm (z. B. power, report, uninstall)
-//   ?hold=1         Laden bzw. Starten bleibt stehen (Fortschritt aufnehmen)   ?fail=<code>  Docker holen scheitert
+//   ?hold=1         Laden bleibt stehen (Fortschritt aufnehmen), ?hold=start beim Verbund-Start nach dem Laden
+//   ?nomb=1         Verbund-Start ohne Größe vom Register (Laden ohne MB)   ?fail=<code>  Docker holen scheitert
 //   ?waitfail=<code>  Warten auf Docker scheitert (z. B. docker-closed)   ?corefail=<code>  Start des Verbunds scheitert (z. B. docker-network)
 //   ?kit=1         Notfallblatt schon abgehakt   ?kitfail=kit-write|kit-unavailable  Speichern scheitert (Bildschirme backupKit, backupDir)
 //   ?click=<id>    nach dem Bildschirm einmal den Knopf mit dieser id drücken, z. B. next (Hauptknopf) oder trash
@@ -167,8 +168,15 @@
       return { verdict: verdict() };
     },
     start_core: async () => {
+      const total = q.get('nomb') ? 0 : 612;
+      for (let mb = 0; mb <= 612; mb += 153) {
+        emit('core-progress', { stage: 'download', done_mb: total ? mb : 0, total_mb: total });
+        await wait(250);
+        if (q.get('hold') === '1' && mb >= 306) await new Promise(() => {});
+      }
+      emit('core-progress', { stage: 'start' });
       await wait(700);
-      if (q.get('hold')) await new Promise(() => {});
+      if (q.get('hold') === 'start') await new Promise(() => {});
       if (q.get('corefail')) throw q.get('corefail');
       if (fall !== 'wizard') throw 'compose-missing';
       return 5881;

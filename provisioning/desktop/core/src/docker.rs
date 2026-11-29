@@ -56,7 +56,9 @@ pub enum DockerCall<'a> {
     MasterImage,
     /// Läuft gerade ein Kern (`contract::CORE_CONTAINER`)? Fehlt der Container, scheitert der Aufruf.
     CoreRunning,
-    // --- ändern, nur unser Projekt ---
+    /// Schichten und Größen eines Abbilds beim Register (Fortschritt beim Laden in MB), ohne es zu laden.
+    ManifestInspect(&'a str),
+    // --- ändern: Verbund nur über den Kern, sonst einzelne Abbilder ---
     /// Abbild laden, nur nach Eintrag im Journal (`ImagesPulled`).
     ImagePull(&'a str),
     /// Image löschen, nur wenn das Journal sagt, dass wir es geladen haben.
@@ -129,6 +131,10 @@ impl Docker {
             }
             DockerCall::MasterImage => p(&mut a, &["container", "inspect", "--format", "{{.Config.Image}}", MASTER_CONTAINER]),
             DockerCall::CoreRunning => p(&mut a, &["container", "inspect", "--format", "{{.State.Running}}", CORE_CONTAINER]),
+            DockerCall::ManifestInspect(reference) => {
+                p(&mut a, &["manifest", "inspect", "--verbose"]);
+                a.push(reference.to_string());
+            }
             DockerCall::ImagePull(reference) => {
                 p(&mut a, &["image", "pull"]);
                 a.push(reference.to_string());
@@ -209,6 +215,7 @@ mod tests {
             DockerCall::OurVolumes,
             DockerCall::MasterImage,
             DockerCall::CoreRunning,
+            DockerCall::ManifestInspect("busybox@sha256:00"),
             DockerCall::ImagePull("busybox@sha256:00"),
             DockerCall::ImageRemove("busybox@sha256:00"),
             DockerCall::CoreRun { verb: CoreVerb::Up, image: "ghcr.io/example/master@sha256:00" },

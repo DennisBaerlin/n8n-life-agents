@@ -4,14 +4,14 @@
 //! und löscht sie beim Entfernen nach ihrem Journal. Dazu die Schnittstelle zum Fragebogen (Paket 4).
 //! Namen und Befehle kommen aus `contract`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::contract::{
     MasterCmd, BACKUP_CANDIDATES_VAR, FIRST_SERVICES, HOST_IP_VAR, HOST_NAMES_VAR, HOST_NAME_FRITZ_VAR, MASTER_IMAGE_VAR, MYFRITZ_VAR,
     PORT_RANGE, USER_FULLNAME_VAR, USER_LANG_VAR,
 };
 use crate::docker::{CoreVerb, Docker, DockerCall};
-use crate::host::Host;
+use crate::host::{Arch, Host};
 use crate::journal::{Journal, Step};
 
 /// Inhalt der Hinweis-Datei für den Fragebogen: je gefundenem Wert eine Zeile `KEY=wert`, nur harmlose Zeichen
@@ -186,6 +186,93 @@ fn pull_code(stderr: &str) -> &'static str {
     }
 }
 
+// ----------------------------------------------------------------------------------------------------- Fortschritt
+
+/// Fortschritt der Einrichtung für die Anzeige (Ereignis `core-progress`): Abbilder laden (`total_mb` 0 = Größe
+/// unbekannt), Teile starten (`stack up`), alles bereit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "stage", rename_all = "lowercase")]
+pub enum Progress {
+    Download { done_mb: u64, total_mb: u64 },
+    Start,
+    Ready,
+}
+
+const MIB: u64 = 1024 * 1024;
+
+/// Schichten (Digest, Bytes) eines Abbilds für diese Plattform aus `docker manifest inspect --verbose`: ein Objekt (ein
+/// Manifest) oder eine Liste je Plattform; das Manifest steht unter `SchemaV2Manifest` (Docker) oder `OCIManifest` (OCI).
+fn layers_of(manifest: &serde_json::Value, arch: &str) -> Option<Vec<(String, u64)>> {
+    let entry = match manifest {
+        serde_json::Value::Array(list) => list.iter().find(|e| {
+            let p = &e["Descriptor"]["platform"];
+            p["os"] == "linux" && p["architecture"] == arch
+        })?,
+        one => one,
+    };
+    let m = entry.get("SchemaV2Manifest").or_else(|| entry.get("OCIManifest"))?;
+    m.get("layers")?.as_array()?.iter().map(|l| Some((l.get("digest")?.as_str()?.to_string(), l.get("size")?.as_u64()?))).collect()
+}
+
+fn image_layers(host: &dyn Host, d: &Docker, image: &str, arch: &str) -> Option<Vec<(String, u64)>> {
+    let out = d.call(host, DockerCall::ManifestInspect(image)).ok()?;
+    if !out.success() {
+        return None;
+    }
+    layers_of(&serde_json::from_str(&out.stdout).ok()?, arch)
+}
+
+/// Kurz-Kennung einer fertigen Schicht aus einer Zeile von `docker pull` ohne Terminal (`<12 Hex-Zeichen>: Download complete`).
+fn pulled_layer(line: &str) -> Option<&str> {
+    let (id, status) = line.split_once(": ")?;
+    let done = matches!(status.trim(), "Download complete" | "Pull complete" | "Already exists");
+    (done && id.len() == 12 && id.bytes().all(|b| b.is_ascii_hexdigit())).then_some(id)
+}
+
+/// Geladene Bytes über alle Abbilder; jede Schicht zählt einmal, auch wenn zwei Abbilder sie teilen.
+struct Download {
+    /// Schichten je Abbild in Lade-Reihenfolge; `None` = eine Größe war nicht zu erfahren (Anzeige ohne MB).
+    images: Option<Vec<Vec<(String, u64)>>>,
+    done: BTreeSet<String>,
+    last: Option<Progress>,
+}
+
+impl Download {
+    fn sizes(&self) -> BTreeMap<&str, u64> {
+        self.images.iter().flatten().flatten().map(|(d, s)| (d.as_str(), *s)).collect()
+    }
+    fn progress(&self) -> Progress {
+        if self.images.is_none() {
+            return Progress::Download { done_mb: 0, total_mb: 0 };
+        }
+        let sizes = self.sizes();
+        let total: u64 = sizes.values().sum();
+        let done: u64 = sizes.iter().filter(|&(d, _)| self.done.contains(*d)).map(|(_, s)| s).sum();
+        let total_mb = total.div_ceil(MIB).max(1);
+        Progress::Download { done_mb: if done >= total { total_mb } else { done / MIB }, total_mb }
+    }
+    /// Eine Schicht laut Ausgabe fertig (Kurz-Kennung = die ersten 12 Hex-Zeichen des Digests).
+    fn layer_done(&mut self, short: &str) {
+        let hit: Vec<String> =
+            self.sizes().keys().filter(|d| d.strip_prefix("sha256:").is_some_and(|h| h.starts_with(short))).map(|d| d.to_string()).collect();
+        self.done.extend(hit);
+    }
+    /// Abbild fertig geladen: alle seine Schichten zählen, auch wenn die Ausgabe sie anders nannte (containerd-Speicher).
+    fn image_done(&mut self, k: usize) {
+        let layers: Vec<String> =
+            self.images.as_ref().and_then(|i| i.get(k)).map(|l| l.iter().map(|(d, _)| d.clone()).collect()).unwrap_or_default();
+        self.done.extend(layers);
+    }
+    /// Meldet den Stand, wenn er sich geändert hat.
+    fn emit(&mut self, on: &mut dyn FnMut(Progress)) {
+        let p = self.progress();
+        if self.last != Some(p) {
+            self.last = Some(p);
+            on(p);
+        }
+    }
+}
+
 // ------------------------------------------------------------------------------------------------------------ Kern
 
 /// Gründe des Kerns (`SC_REASONS`) → fester App-Code (`report::ERROR_CODES`, Text der Oberfläche). Nur bestehende Codes:
@@ -325,8 +412,8 @@ pub fn installed_image(host: &dyn Host, d: &Docker) -> Result<Option<String>, St
     }
 }
 
-/// Abbild für `start` und `uninstall`: das des vorhandenen master (so geht der Abbau auch ohne Netz und nach einem Update im
-/// Chat, das den master tauscht), ohne master das Release-Abbild.
+/// Abbild für Abbau und Rückweg: das des vorhandenen master (so geht der Abbau auch ohne Netz und nach einem Update im Chat,
+/// das den master tauscht), ohne master das Release-Abbild. Der Anmeldestart braucht einen master (`start_after_login`).
 pub fn core_image(host: &dyn Host, d: &Docker, release: Option<&str>) -> Result<String, String> {
     match installed_image(host, d)? {
         Some(i) => Ok(i),
@@ -345,22 +432,38 @@ pub fn core_running(host: &dyn Host, d: &Docker) -> Option<bool> {
 
 /// Erste Zustimmung (Nr. 8 bestätigt): fehlende Abbilder ins Journal und die für `up` selbst laden, dann `stack up` des
 /// Kerns aus dem Release-Abbild. Bei einem Fehler bleiben die Einträge begonnen: der Rückweg (`journal::rollback`) nimmt
-/// sie zurück. `on_step`: `pull` je geladenem Abbild, danach die Schritte des Kerns.
-pub fn core_up(host: &dyn Host, j: &mut Journal, d: &Docker, compose_text: &str, on_step: &mut dyn FnMut(&str)) -> Result<Ports, CoreError> {
+/// sie zurück. `on` bekommt den Fortschritt für die Anzeige.
+pub fn core_up(host: &dyn Host, j: &mut Journal, d: &Docker, compose_text: &str, on: &mut dyn FnMut(Progress)) -> Result<Ports, CoreError> {
     let journal = |_: String| CoreError::of("journal-unreadable");
     let release = release_image(host, compose_text).ok_or(CoreError::of("start-failed"))?;
     let (all, first) = up_images(compose_text, &release);
     let missing = missing_images(host, d, &all).map_err(|_| CoreError::of("start-failed"))?;
     let seq_img = if missing.is_empty() { None } else { Some(j.begin(host, Step::ImagesPulled { refs: missing.clone() }).map_err(journal)?) };
-    for image in first.iter().filter(|i| missing.contains(i)) {
-        on_step("pull");
-        let out = d.call(host, DockerCall::ImagePull(image)).map_err(|_| CoreError::of("docker-start-timeout"))?;
+    let to_pull: Vec<String> = first.into_iter().filter(|i| missing.contains(i)).collect();
+    let arch = match host.arch() {
+        Arch::Arm64 => "arm64",
+        Arch::X64 => "amd64",
+    };
+    let mut dl = Download { images: to_pull.iter().map(|i| image_layers(host, d, i, arch)).collect(), done: BTreeSet::new(), last: None };
+    dl.emit(on);
+    for (k, image) in to_pull.iter().enumerate() {
+        let out = d
+            .call_lines(host, DockerCall::ImagePull(image), &mut |line: &str| {
+                if let Some(id) = pulled_layer(line) {
+                    dl.layer_done(id);
+                    dl.emit(&mut *on);
+                }
+            })
+            .map_err(|_| CoreError::of("docker-start-timeout"))?;
         if !out.success() {
             return Err(CoreError::of(pull_code(&out.stderr)));
         }
+        dl.image_done(k);
+        dl.emit(on);
     }
     let seq = j.begin(host, Step::CoreStarted).map_err(journal)?;
-    let run = run_core(host, d, CoreVerb::Up, &release, on_step).map_err(|_| CoreError::of("docker-start-timeout"))?;
+    on(Progress::Start);
+    let run = run_core(host, d, CoreVerb::Up, &release, &mut |_: &str| {}).map_err(|_| CoreError::of("docker-start-timeout"))?;
     if !run.ok() {
         return Err(core_error(&run));
     }
@@ -369,6 +472,7 @@ pub fn core_up(host: &dyn Host, j: &mut Journal, d: &Docker, compose_text: &str,
         j.done(host, s, None).map_err(journal)?;
     }
     j.done(host, seq, None).map_err(journal)?;
+    on(Progress::Ready);
     Ok(ports)
 }
 
@@ -536,7 +640,7 @@ mod tests {
     }
 
     fn up(h: &FakeHost, j: &mut Journal) -> Result<Ports, CoreError> {
-        core_up(h, j, &d(), COMPOSE, &mut |_: &str| {})
+        core_up(h, j, &d(), COMPOSE, &mut |_: Progress| {})
     }
 
     #[test]
@@ -577,7 +681,7 @@ mod tests {
         let h = fresh();
         let mut j = Journal::default();
         let mut steps = Vec::new();
-        let ports = core_up(&h, &mut j, &d(), COMPOSE, &mut |s: &str| steps.push(s.to_string())).unwrap();
+        let ports = core_up(&h, &mut j, &d(), COMPOSE, &mut |p: Progress| steps.push(p)).unwrap();
         assert_eq!(ports, Ports { edge: 5880, wizard: 5881 });
         let entries: Vec<Step> = j.entries.iter().map(|e| e.step.clone()).collect();
         // Alle fehlenden stehen im Journal, auch n8n (lädt erst der master); geladen werden nur die für `up`.
@@ -597,9 +701,57 @@ mod tests {
         let calls = h.calls.borrow().clone();
         let pos = |s: String| calls.iter().position(|c| *c == s).unwrap();
         assert!(pos(cmd(DockerCall::ImagePull(MASTER_IMG))) < pos(up_cmd(MASTER_IMG)), "der Kern läuft aus dem schon geladenen Abbild");
-        assert_eq!(steps, vec!["pull", "pull", "pull", "lock", "start"]);
+        // Ohne Größen vom Register: Laden ohne MB, dann Starten und Fertig.
+        assert_eq!(steps, vec![Progress::Download { done_mb: 0, total_mb: 0 }, Progress::Start, Progress::Ready]);
         // Kein Wert der Installation verlässt die App: weder Passwort noch Ports im argv des Kerns.
         assert!(!up_cmd(MASTER_IMG).contains("LA_PG_SUPERPW") && !up_cmd(MASTER_IMG).contains("588"));
+    }
+
+    /// Erfundene Schicht: Digest aus einem wiederholten Hex-Zeichen, Größe in MiB.
+    fn layer(c: char, mib: u64) -> String {
+        format!("{{\"digest\":\"sha256:{}\",\"size\":{}}}", c.to_string().repeat(64), mib * MIB)
+    }
+
+    /// MB aus den Größen beim Register; je fertiger Schicht ein Schritt, jede Schicht zählt einmal. Eine Ausgabe ohne
+    /// erkennbare Schichten (containerd-Speicher) zählt das ganze Abbild, sobald es geladen ist.
+    #[test]
+    fn download_progress_counts_each_layer_once() {
+        let h = fresh();
+        h.set(
+            &cmd(DockerCall::ManifestInspect("postgres:17@sha256:bbbb")),
+            CmdOut::ok(&format!("{{\"Ref\":\"x\",\"SchemaV2Manifest\":{{\"layers\":[{},{}]}}}}", layer('a', 2), layer('b', 3))),
+        );
+        // Mehrere Plattformen: nur die des Rechners (FakeHost::mac ist arm64) zählt.
+        h.set(
+            &cmd(DockerCall::ManifestInspect(MASTER_IMG)),
+            CmdOut::ok(&format!(
+                "[{{\"Descriptor\":{{\"platform\":{{\"architecture\":\"amd64\",\"os\":\"linux\"}}}},\"OCIManifest\":{{\"layers\":[{}]}}}},{{\"Descriptor\":{{\"platform\":{{\"architecture\":\"arm64\",\"os\":\"linux\"}}}},\"OCIManifest\":{{\"layers\":[{}]}}}}]",
+                layer('e', 9),
+                layer('d', 4)
+            )),
+        );
+        h.set(&cmd(DockerCall::ManifestInspect("caddy:2@sha256:dddd")), CmdOut::ok(&format!("{{\"SchemaV2Manifest\":{{\"layers\":[{}]}}}}", layer('c', 1))));
+        h.set(
+            &cmd(DockerCall::ImagePull("postgres:17@sha256:bbbb")),
+            CmdOut::ok("17: Pulling from library/postgres\naaaaaaaaaaaa: Pulling fs layer\naaaaaaaaaaaa: Download complete\nbbbbbbbbbbbb: Download complete\naaaaaaaaaaaa: Pull complete\n"),
+        );
+        h.set(&cmd(DockerCall::ImagePull(MASTER_IMG)), CmdOut::ok("sha256: Pulling from example/master\nirgendwas: done\n"));
+        h.set(&cmd(DockerCall::ImagePull("caddy:2@sha256:dddd")), CmdOut::ok("cccccccccccc: Already exists\n"));
+        let mut seen = Vec::new();
+        core_up(&h, &mut Journal::default(), &d(), COMPOSE, &mut |p: Progress| seen.push(p)).unwrap();
+        let dl = |done_mb| Progress::Download { done_mb, total_mb: 10 };
+        assert_eq!(seen, vec![dl(0), dl(2), dl(5), dl(9), dl(10), Progress::Start, Progress::Ready]);
+        assert_eq!(serde_json::to_string(&dl(2)).unwrap(), "{\"stage\":\"download\",\"done_mb\":2,\"total_mb\":10}");
+        assert_eq!(serde_json::to_string(&Progress::Start).unwrap(), "{\"stage\":\"start\"}");
+    }
+
+    #[test]
+    fn pull_lines_name_only_finished_layers() {
+        assert_eq!(pulled_layer("0123456789ab: Download complete"), Some("0123456789ab"));
+        assert_eq!(pulled_layer("0123456789ab: Already exists"), Some("0123456789ab"));
+        for no in ["0123456789ab: Pulling fs layer", "Digest: sha256:0123", "Status: Downloaded newer image", "0123456789az: Pull complete"] {
+            assert_eq!(pulled_layer(no), None, "{no}");
+        }
     }
 
     #[test]
@@ -618,7 +770,7 @@ mod tests {
     fn without_release_pin_nothing_changes() {
         let h = fresh();
         let mut j = Journal::default();
-        assert_eq!(core_up(&h, &mut j, &d(), NEUTRAL, &mut |_: &str| {}).unwrap_err(), CoreError::of("start-failed"));
+        assert_eq!(core_up(&h, &mut j, &d(), NEUTRAL, &mut |_: Progress| {}).unwrap_err(), CoreError::of("start-failed"));
         assert!(j.entries.is_empty());
         assert!(h.calls.borrow().is_empty(), "{:?}", h.calls.borrow());
         let h = fresh().with_env("LA_MASTER_IMAGE", "--privileged");

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use lifeagents_desktop_core::changes::{self, ChangeList};
 use lifeagents_desktop_core::contract::COMPOSE_FILE;
-use lifeagents_desktop_core::core_start::{self, CoreError, WizardPhase, WizardStatus};
+use lifeagents_desktop_core::core_start::{self, CoreError, Progress, WizardPhase, WizardStatus};
 use lifeagents_desktop_core::detect::{self, Finding, Verdict};
 use lifeagents_desktop_core::docker::Docker;
 use lifeagents_desktop_core::docker_desktop::{self, FetchError};
@@ -320,14 +320,8 @@ fn inventory_file(name: &str) -> String {
     join(RealHost.os(), &[&journal::dir(&RealHost), name])
 }
 
-/// Schritt-Meldung des Kerns während `start_core` (`pull` je geladenem Abbild, dann die Schritte von `stack up`). Die
-/// Oberfläche zeigt heute eine Zeile und hört nicht darauf; eine Fortschritts-Anzeige braucht nur diesen Ereignis-Namen.
-#[derive(Clone, Serialize)]
-struct CoreProgress {
-    step: String,
-}
-
-/// Nach dem Ja auf der Seite „Das wird geändert“: Bestandsaufnahme, dann Abbilder laden und `stack up` des Kerns.
+/// Nach dem Ja auf der Seite „Das wird geändert“: Bestandsaufnahme, dann Abbilder laden und `stack up` des Kerns; der
+/// Fortschritt geht als Ereignis `core-progress` an die Seite (`core_start::Progress`).
 #[tauri::command(async)]
 pub fn start_core(app: AppHandle) -> Result<u16, String> {
     let h = RealHost;
@@ -347,8 +341,8 @@ pub fn start_core(app: AppHandle) -> Result<u16, String> {
         let seq = j.begin(&h, Step::Inventory { file }).map_err(|_| fail(&app, "journal-unreadable"))?;
         j.done(&h, seq, None).map_err(|_| fail(&app, "journal-unreadable"))?;
     }
-    let mut progress = |step: &str| {
-        let _ = app.emit("core-progress", CoreProgress { step: step.to_string() });
+    let mut progress = |p: Progress| {
+        let _ = app.emit("core-progress", p);
     };
     let ports = core_start::core_up(&h, &mut j, &d, &compose, &mut progress).map_err(|mut e| {
         // Docker antwortet der App, aber nicht dem Kern im Container: dessen Zugang zum Socket fehlt.
@@ -952,9 +946,9 @@ fn smoke_step(steps: &mut Vec<serde_json::Value>, step: &str, started: Instant, 
     err.is_none()
 }
 
-/// `--smoke`: ein Durchlauf ohne Fenster auf einem Rechner ohne Installation (Windows-PC, später eine VM): Docker finden →
-/// Abbilder → `stack up` → Fragebogen-Adresse → Entfernen samt Daten und Abbildern aus dem Journal. Je Schritt Ergebnis und
-/// Dauer, nur feste Codes (das Ergebnis darf in öffentliche Protokolle). Auf einem Rechner mit Installation ändert er nichts.
+/// `--smoke`: ein Durchlauf ohne Fenster auf einem Rechner ohne Installation. Schritte `docker` (bereit?), `fresh` (keine
+/// Installation), `compose`, `up` (Abbilder und `stack up`), `wizard` (Fragebogen-Adresse), `uninstall` (samt Daten und
+/// Abbildern aus dem Journal); je Schritt Ergebnis und Dauer, nur feste Codes (das Ergebnis darf in öffentliche Protokolle).
 pub fn smoke(compose: Option<String>) -> serde_json::Value {
     let h = RealHost;
     let mut steps = Vec::new();
@@ -980,7 +974,7 @@ pub fn smoke(compose: Option<String>) -> serde_json::Value {
         return result(steps);
     };
     let mut j = Journal::load(&h).unwrap_or_default();
-    let up = core_start::core_up(&h, &mut j, &d, &text, &mut |_: &str| {});
+    let up = core_start::core_up(&h, &mut j, &d, &text, &mut |_: Progress| {});
     if smoke_step(&mut steps, "up", t, up.err()) {
         let t = Instant::now();
         let url = core_start::wizard_url(&h, &d).err().map(|_| CoreError::of("wizard-unavailable"));

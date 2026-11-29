@@ -1217,6 +1217,9 @@ jobs:
           done
           out="$(docker exec "$m" bash /opt/lifeagents/provisioning/doctor.sh)" || { printf '%s\n' "$out"; exit 1; }
           printf '%s\n' "$out" | grep -F 'Proxy-Weg: Eingang für den eigenen Reverse Proxy läuft'
+          # Die Attrappe traegt das Install-Label, aber kein Compose-Label: uninstall raeumt sie nicht ab, der Abbau-Schritt
+          # verlangt danach null Container mit Install-Label.
+          docker rm -fv "$LA_PROJECT-tgmock" >/dev/null 2>&1 || true
 
       - name: Uninstall keeping data (older core hands over), data is found again; uninstall with data; neighbour unchanged
         run: |

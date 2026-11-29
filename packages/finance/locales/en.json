@@ -156,6 +156,7 @@
   "finance.app.accounts.pill_overcommitted": "overplanned",
   "finance.app.accounts.d_reserved": "Set aside for goals",
   "finance.app.accounts.d_owner": "Owner",
+  "finance.app.accounts.d_bank": "Bank",
   "finance.app.accounts.d_statement": "Bank statement",
   "finance.app.accounts.d_statement_none": "none yet",
   "finance.app.accounts.d_no_preview": "A preview needs a bank statement – send one in the chat.",

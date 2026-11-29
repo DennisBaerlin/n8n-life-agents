@@ -92,7 +92,7 @@ BEGIN
   IF v::text LIKE '%__apdp_closed%' THEN RAISE EXCEPTION 'FAIL [1e] geschlossenes Depot sichtbar'; END IF;
   IF v::text LIKE '%section_reserved%' THEN RAISE EXCEPTION 'FAIL [1e2] Reserve-Abschnitt gehoert auf den Bildschirm Ziele'; END IF;
 
-  SELECT array_agg((s->'title'->>'value') || ':' || COALESCE(s->'title'->'params'->>'name', '') ORDER BY o) INTO v_labels
+  SELECT array_agg((s->'title'->>'value') || ':' || COALESCE(s->'title'->'params'->'name'->>'name', '') ORDER BY o) INTO v_labels
     FROM jsonb_array_elements(v->'sections') WITH ORDINALITY AS t(s, o);
   IF v_labels IS DISTINCT FROM ARRAY['finance.app.depot.section:__apdp_hh_depot__', 'finance.app.depot.section:__apdp_p_depot__',
                                      'finance.app.depot.section:__apdp_g_depot__', 'finance.app.depot.section:__apdp_hh_crypto__',
@@ -131,7 +131,7 @@ BEGIN
      OR v_it->'details'->2->'value' <> core.fn_ui_tpl('finance.app.depot.d_holding_shares', jsonb_build_object('shares', core.fn_ui_num(2, 0))) THEN
     RAISE EXCEPTION 'FAIL [1k] Position ohne Kurs: kein Wert, gap, Pille, Bestand nur Stueck, got %', v_it; END IF;
   SELECT s INTO v_sec FROM jsonb_array_elements(v->'sections') s
-   WHERE s->'title' = core.fn_ui_tpl('finance.app.depot.section', jsonb_build_object('name', '__apdp_g_depot__'));
+   WHERE s->'title'->>'value' = 'finance.app.depot.section' AND s->'title'->'params'->'name'->>'name' = '__apdp_g_depot__';
   IF jsonb_typeof(v_sec->'items'->0->'pill') <> 'null' OR v_sec->'items'->0->'trend'->>'direction' <> 'down'
      OR v_sec->'items'->0->'trend'->'text'->'params'->'amount' <> core.fn_ui_money(-10, 'EUR', true) THEN
     RAISE EXCEPTION 'FAIL [1k2] Verlust: trend down -10, kein roter Alarm, got %', v_sec; END IF;
@@ -140,7 +140,7 @@ BEGIN
        'shares', core.fn_ui_num(1, 0), 'price', core.fn_ui_money(50, 'EUR'), 'date', core.fn_ui_date(current_date - 1))) THEN
     RAISE EXCEPTION 'FAIL [1k3] abweichendes Kurs-Datum im Bestand, got %', v_sec->'items'->0->'details'; END IF;
   SELECT s INTO v_sec FROM jsonb_array_elements(v->'sections') s
-   WHERE s->'title' = core.fn_ui_tpl('finance.app.depot.section', jsonb_build_object('name', '__apdp_hh_crypto__'));
+   WHERE s->'title'->>'value' = 'finance.app.depot.section' AND s->'title'->'params'->'name'->>'name' = '__apdp_hh_crypto__';
   IF v_sec->'items'->0->'value' <> core.fn_ui_money(20000, 'CHF') OR (v_sec->'items'->0->>'gap')::boolean IS NOT TRUE
      OR jsonb_typeof(v_sec->'items'->0->'pill') <> 'null' OR jsonb_typeof(v_sec->'value') <> 'null'
      OR v_sec->'items'->0->'details'->0->'value' <> core.fn_ui_tpl('finance.app.depot.d_holding_value', jsonb_build_object(
@@ -151,7 +151,7 @@ BEGIN
     VALUES (v_p, 'APD00000008', 'APDPP2', '__apdp_p_etf2__', 2, 40, 'EUR');
   INSERT INTO finance.market_prices (symbol, price, currency, as_of) VALUES ('APDPP2', 50, 'EUR', current_date);
   SELECT s INTO v_sec FROM jsonb_array_elements(finance.fn_app_screen_depot(jsonb_build_object('person_id', 'apdp_owner'))->'sections') s
-   WHERE s->'title' = core.fn_ui_tpl('finance.app.depot.section', jsonb_build_object('name', '__apdp_p_depot__'));
+   WHERE s->'title'->>'value' = 'finance.app.depot.section' AND s->'title'->'params'->'name'->>'name' = '__apdp_p_depot__';
   IF v_sec->'value' <> core.fn_ui_money(1100, 'EUR') THEN
     RAISE EXCEPTION 'FAIL [1l2] zwei Positionen ohne gap -> Depot-Summe 1100, got %', v_sec; END IF;
   -- einziges sichtbares Depot (Gast) mit zwei Positionen: die Summe waere der Hero -> keine
@@ -170,7 +170,7 @@ BEGIN
   INSERT INTO finance.fx_rates (base_currency, quote_currency, rate, as_of) VALUES ('EUR', 'CHF', 0.8, current_date);
   v := finance.fn_app_screen_depot(jsonb_build_object('person_id', 'apdp_owner'));
   SELECT s INTO v_sec FROM jsonb_array_elements(v->'sections') s
-   WHERE s->'title' = core.fn_ui_tpl('finance.app.depot.section', jsonb_build_object('name', '__apdp_hh_crypto__'));
+   WHERE s->'title'->>'value' = 'finance.app.depot.section' AND s->'title'->'params'->'name'->>'name' = '__apdp_hh_crypto__';
   IF v_sec->'items'->0->>'gap' <> 'false' OR v_sec->'items'->0->'value'->>'currency' <> 'EUR'
      OR v_sec->'items'->0->'details'->0->'value'->'params'->'price' <> core.fn_ui_money(40000, 'CHF') THEN
     RAISE EXCEPTION 'FAIL [1m] Fremdwaehrung mit Wechselkurs: Wert in EUR, Kurs nativ im Bestand, got %', v_sec; END IF;
@@ -201,7 +201,7 @@ BEGIN
   IF v_txt LIKE '%__apdp_%' THEN RAISE EXCEPTION 'FAIL [3b] Kind-Antwort enthaelt fremde Namen: %', v_txt; END IF;
   IF v_txt ~ '"[a-z_]*id"\s*:' THEN RAISE EXCEPTION 'FAIL [3c] *id-Feld: %', v_txt; END IF;
   IF jsonb_array_length(v->'sections') <> 1 OR v_txt NOT LIKE '%Alpha ETF%'
-     OR v->'sections'->0->'title' <> core.fn_ui_tpl('finance.app.depot.section', jsonb_build_object('name', 'Alpha Depot'))
+     OR v->'sections'->0->'title' <> core.fn_ui_tpl('finance.app.depot.section', jsonb_build_object('name', finance.fn_app_account_value(NULL, 'stocks_depot', 'Alpha Depot', NULL)))
      OR v_txt LIKE '%finance.app.depot.section_kids%' OR jsonb_typeof(v->'sections'->0->'value') <> 'null' THEN
     RAISE EXCEPTION 'FAIL [3d] Kind: eigenes Depot als normaler Abschnitt (eine Position, keine Summe), kein Kinder-Abschnitt, got %', v->'sections'; END IF;
   RAISE NOTICE 'PASS [3] Kind sieht nur das eigene Depot (Hero = eigene Summe), keine IDs';
@@ -269,7 +269,7 @@ BEGIN
     INSERT INTO finance.market_prices (symbol, price, currency, as_of) VALUES ('APDPR1', 110, 'EUR', core.fn_today());
     v_sec := finance.fn_app_screen_depot(jsonb_build_object('person_id', 'apdp_owner'))->'sections'->0;
     IF v_sec->'title' <> core.fn_ui_tpl('finance.app.depot.section_perf') OR jsonb_array_length(v_sec->'items') <> 1
-       OR v_sec->'items'->0->'label' <> '"__apdp_perf1__"'::jsonb THEN
+       OR v_sec->'items'->0->'label'->>'name' IS DISTINCT FROM '__apdp_perf1__' THEN
       RAISE EXCEPTION 'FAIL [6b2] ein Jahres-Depot: nur seine Zeile, keine jungen, kein Alle Depots, got %', v_sec; END IF;
 
     -- [6b3] zweites Depot mit vollem Jahr (400 Tage, Wert 440): zwei Zeilen, aber noch kein „Alle Depots", weil die
@@ -280,7 +280,7 @@ BEGIN
     INSERT INTO finance.transactions (account_id, amount, transaction_date, category, holding_id, shares) VALUES
       (v_giro, -400, core.fn_today() - 400, 'buy', h_r3, 4);
     INSERT INTO finance.market_prices (symbol, price, currency, as_of) VALUES ('APDPR3', 110, 'EUR', core.fn_today());
-    SELECT array_agg(it->>'label' ORDER BY o) INTO v_labels
+    SELECT array_agg(it->'label'->>'name' ORDER BY o) INTO v_labels
       FROM jsonb_array_elements(finance.fn_app_screen_depot(jsonb_build_object('person_id', 'apdp_owner'))->'sections'->0->'items')
            WITH ORDINALITY AS t(it, o);
     IF v_labels IS DISTINCT FROM ARRAY['__apdp_perf1__', '__apdp_perf3__'] THEN
@@ -294,14 +294,14 @@ BEGIN
   IF v_sec->'title' <> core.fn_ui_tpl('finance.app.depot.section_perf') OR jsonb_array_length(v_sec->'items') <> 3 THEN
     RAISE EXCEPTION 'FAIL [6b] Rendite-Abschnitt zuerst, 2 Jahres-Depots + Alle Depots (ohne junge Depots), got %', v_sec; END IF;
   v_it := v_sec->'items'->0;
-  IF v_it->'label' <> '"__apdp_perf1__"'::jsonb OR (v_it->>'gap')::boolean
+  IF v_it->'label' IS DISTINCT FROM finance.fn_app_account_value(NULL, 'stocks_depot', '__apdp_perf1__', NULL) OR (v_it->>'gap')::boolean
      OR v_it->'sub' <> core.fn_ui_tpl('finance.app.depot.perf_since', jsonb_build_object('date', core.fn_ui_date(core.fn_today() - 365)))
      OR jsonb_typeof(v_it->'pill') <> 'null'
      OR v_it->'value' <> core.fn_ui_tpl('finance.app.depot.perf_pa', jsonb_build_object('pct', core.fn_ui_num(10.0, 1, true)))
      OR v_it->'details' <> jsonb_build_array(jsonb_build_object('label', core.fn_ui_tpl('finance.app.depot.d_perf_how'), 'value', NULL)) THEN
     RAISE EXCEPTION 'FAIL [6c] Depot ab 1 Jahr: +10,0 %% pro Jahr als Wert (keine Pille), seit-Datum, nur die Erklaerung (kein „Wert heute"), got %', v_it; END IF;
   v_it := v_sec->'items'->1;
-  IF v_it->'label' <> '"__apdp_perf3__"'::jsonb
+  IF v_it->'label'->>'name' IS DISTINCT FROM '__apdp_perf3__'
      OR v_it->'sub' <> core.fn_ui_tpl('finance.app.depot.perf_since', jsonb_build_object('date', core.fn_ui_date(core.fn_today() - 400)))
      OR v_it->'value'->>'value' <> 'finance.app.depot.perf_pa' THEN
     RAISE EXCEPTION 'FAIL [6d] zweites Jahres-Depot nach Wert: pro Jahr, seit-Datum, got %', v_it; END IF;
@@ -327,7 +327,7 @@ BEGIN
   DELETE FROM finance.market_prices WHERE symbol = 'APDPR3';
   SELECT it INTO v_it
     FROM jsonb_array_elements(finance.fn_app_screen_depot(jsonb_build_object('person_id', 'apdp_owner'))->'sections'->0->'items') it
-   WHERE it->>'label' = '__apdp_perf3__';
+   WHERE it->'label'->>'name' = '__apdp_perf3__';
   IF v_it IS NULL OR (v_it->>'gap')::boolean OR v_it->'details'->0->'label' <> core.fn_ui_tpl('finance.app.depot.i_perf_missing')
      OR v_it->'pill' <> jsonb_build_object('state', 'warn', 'icon', 'alert', 'text', core.fn_ui_tpl('finance.app.depot.price_missing')) THEN
     RAISE EXCEPTION 'FAIL [6f3] altes Depot ohne Kurs: Zeile mit Kurs fehlt ohne gap, got %', v_it; END IF;
@@ -344,7 +344,7 @@ BEGIN
   v_it := v_sec->'items'->0;
   IF v_sec->'title' <> core.fn_ui_tpl('finance.app.depot.section_kids') OR jsonb_array_length(v_sec->'items') <> 1
      OR jsonb_typeof(v_sec->'value') <> 'null'
-     OR v_it->'label' <> '"Alpha Depot"'::jsonb
+     OR v_it->'label'->>'name' IS DISTINCT FROM 'Alpha Depot'
      OR v_it->'sub' <> core.fn_ui_tpl('finance.app.depot.kid_owner', jsonb_build_object('name', 'Kind Beispiel'))
      OR v_it->'value' <> core.fn_ui_money(300, 'EUR') OR (v_it->>'gap')::boolean OR jsonb_typeof(v_it->'pill') <> 'null'
      OR v_it->'trend' <> jsonb_build_object('direction', 'up', 'text', core.fn_ui_tpl('finance.app.depot.gain',
@@ -383,7 +383,7 @@ BEGIN
 
     v := finance.fn_app_screen_depot(jsonb_build_object('person_id', 'apdp_owner'));
     v_sec := v->'sections'->-1;
-    SELECT array_agg(i->>'label' ORDER BY o) INTO v_labels FROM jsonb_array_elements(v_sec->'items') WITH ORDINALITY AS t(i, o);
+    SELECT array_agg(i->'label'->>'name' ORDER BY o) INTO v_labels FROM jsonb_array_elements(v_sec->'items') WITH ORDINALITY AS t(i, o);
     IF v_labels IS DISTINCT FROM ARRAY['Beta Depot', 'Delta Depot', 'Alpha Depot'] OR jsonb_typeof(v_sec->'value') <> 'null' THEN
       RAISE EXCEPTION 'FAIL [7b] Pillen-Zeile zuerst, dann nach Wert; Depot ohne Positionen fehlt; Summe entfaellt bei gap, got % / %', v_labels, v_sec->'value'; END IF;
     v_it := v_sec->'items'->0;
@@ -418,7 +418,7 @@ BEGIN
     -- veralteter Kurs im Kind-Depot mit Jahres-Rendite: Pille mit Datum, Rendite + Hinweis „vorlaeufig" wie bei den Eltern
     UPDATE finance.market_prices SET as_of = core.fn_today() - 30 WHERE symbol = 'APDD1';
     v_it := finance.fn_app_screen_depot(jsonb_build_object('person_id', 'apdp_owner'))->'sections'->-1->'items'->0;
-    IF v_it->'label' <> '"Delta Depot"'::jsonb
+    IF v_it->'label'->>'name' IS DISTINCT FROM 'Delta Depot'
        OR v_it->'pill'->'text' <> core.fn_ui_tpl('finance.app.depot.price_outdated')
        OR v_it->'details'->0 <> jsonb_build_object('label', core.fn_ui_tpl('finance.app.depot.i_prices_outdated', jsonb_build_object('date', core.fn_ui_date(core.fn_today() - 30))), 'value', NULL, 'kind', 'info')
        OR v_it->'details'->1->>'kind' <> 'todo'
@@ -484,7 +484,7 @@ BEGIN;
 \ir ../../util/util_app_household.sql
 DO $$
 DECLARE
-  v jsonb; v_pid text; v_sec jsonb; v_txt text;
+  v jsonb; v_pid text; v_sec jsonb; v_txt text; v_it jsonb;
 BEGIN
   FOREACH v_pid IN ARRAY ARRAY['fxh_jonas', 'fxh_mira', 'fxh_lea', 'fxh_tom', 'fxh_gast'] LOOP
     v := finance.fn_app_screen_depot(jsonb_build_object('person_id', v_pid, 'params', '{}'::jsonb));
@@ -495,12 +495,19 @@ BEGIN
   -- Haushalt: Depot mit einer Position ohne Summe (B5), Kinder-Depots in einem Abschnitt (beide Kinder)
   v := finance.fn_app_screen_depot(jsonb_build_object('person_id', 'fxh_jonas', 'params', '{}'::jsonb));
   SELECT s INTO v_sec FROM jsonb_array_elements(v->'sections') s
-   WHERE s->'title'->'params'->>'name' = (SELECT name FROM finance.accounts WHERE id = (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_depot_jonas'));
+   WHERE s->'title'->'params'->'name'->>'name' = (SELECT name FROM finance.accounts WHERE id = (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_depot_jonas'));
   IF jsonb_array_length(v_sec->'items') <> 1 OR jsonb_typeof(v_sec->'value') <> 'null' THEN
     RAISE EXCEPTION 'FAIL [8b] Depot mit einer Position: keine Summe (B5), got %', v_sec; END IF;
   v_sec := v->'sections'->-1;
   IF v_sec->'title' <> core.fn_ui_tpl('finance.app.depot.section_kids') OR jsonb_array_length(v_sec->'items') <> 2 THEN
     RAISE EXCEPTION 'FAIL [8c] „Depots der Kinder" mit beiden Kind-Depots, got %', v_sec; END IF;
+  -- Konto-Wert (Zeichen + Kuerzel) an Depot-Ueberschrift und Kind-Zeile; Positionen bleiben roher Name
+  SELECT s INTO v_it FROM jsonb_array_elements(v->'sections') s
+   WHERE s->'title'->'params'->'name'->>'name' = (SELECT name FROM finance.accounts WHERE id = (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_depot_jonas'));
+  IF v_it->'title'->'params'->'name' <> finance.fn_app_account_value(NULL, 'stocks_depot', (SELECT name FROM finance.accounts WHERE id = (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_depot_jonas')), NULL)
+     OR jsonb_typeof(v_it->'items'->0->'label') <> 'string'
+     OR v_sec->'items'->0->'label'->>'kind' IS DISTINCT FROM 'account' OR v_sec->'items'->0->'label'->>'symbol' IS DISTINCT FROM '📈' THEN
+    RAISE EXCEPTION 'FAIL [8c2] Depot als Konto-Wert, Position roh, got % / %', v_it->'title', v_sec->'items'->0->'label'; END IF;
   -- Kind: nur das eigene Depot, kein Kinder-Abschnitt, nichts vom Geschwister
   v_txt := finance.fn_app_screen_depot(jsonb_build_object('person_id', 'fxh_lea', 'params', '{}'::jsonb))::text;
   IF v_txt LIKE '%finance.app.depot.section_kids%'

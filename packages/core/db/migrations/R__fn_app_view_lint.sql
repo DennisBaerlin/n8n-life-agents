@@ -13,12 +13,12 @@
 --     L6 doppelter Fakt auf der Seite: dasselbe benannte Ding (roher Namens-String als Anker: das Zeilen-Label bzw. das
 --        Label einer Detailzeile) mit demselben Betrag in zwei Abschnitten — egal ob als Zeilenwert, als Detailwert
 --        oder als Betrag in sub/Detail-Texten der Zeile; Betrag 0 zaehlt nicht; tpl-Labels („Gehen ab“ je Konto) sind
---        kein Anker (keine falschen Treffer bei Abschnitten je Konto)
+--        kein Anker (keine falschen Treffer bei Abschnitten je Konto); ein Konto-Wert (kind account) ankert an seinem name
 --     L7 warn/alert-Pille ohne money/date/month in den Text-Parametern und ohne Erklaerzeile (erste Detailzeile kind
 --        info), ausser ihr Key steht in p_undated_keys (echte Handlungsaufforderung ohne Zahl, z. B. „Kurs fehlt“)
 --     L8 section.value nicht null, obwohl eine Zeile gap:true traegt (Summe waere unvollstaendig)
 --     shape  kaputte Form (View kein Objekt, sections/items/details kein Array, Element kein Objekt, Betrag keine
---            Zahl, footer weder null noch {text, link{text, url https://…}}) mit Pfad; nie eine Exception, die uebrigen
+--            Zahl, Konto-Wert ohne symbol/name-Text oder badge weder Text noch null (Zeile bzw. Abschnitts-Titel), footer weder null noch {text, link{text, url https://…}}) mit Pfad; nie eine Exception, die uebrigen
 --            Regeln laufen weiter
 --   path: 0-basiert wie im JSON, z. B. sections[2].items[0].pill
 --   Seiten-uebergreifende Doppelung (dieselbe Zahl auf zwei Tabs) prueft diese fn nicht (Abnahme auf den gerenderten
@@ -50,6 +50,10 @@ DECLARE
     v_pill   jsonb;
     v_facts  jsonb := '[]'::jsonb;   -- [{s, anchor, amt, cur, path}] fuer L6
     v_badm   CONSTANT jsonpath := 'strict $.** ? (@.kind == "money" && @.value.type() != "number" && @.value.type() != "null")';
+    -- lax: ein fehlender Schluessel ist eine leere Folge (Vergleich false) statt eines Fehlers, der den Filter still verwirft
+    v_bada   CONSTANT jsonpath := 'lax $.** ? (@.kind == "account" && !(@.symbol.type() == "string" && @.name.type() == "string"
+                                                && (@.badge.type() == "string" || @.badge.type() == "null")))';
+    v_anchor text;
 BEGIN
     IF jsonb_typeof(p_view) IS DISTINCT FROM 'object' THEN
         rule := 'shape'; path := '$'; RETURN NEXT; RETURN;
@@ -83,6 +87,9 @@ BEGIN
             rule := 'shape'; path := v_sp || '.items'; RETURN NEXT; CONTINUE;
         END IF;
         v_n := jsonb_array_length(COALESCE(v_sec->'items', '[]'::jsonb));
+        IF jsonb_path_exists(COALESCE(v_sec->'title', 'null'::jsonb), v_bada) THEN
+            rule := 'shape'; path := v_sp || '.title'; RETURN NEXT;
+        END IF;
 
         IF jsonb_typeof(COALESCE(v_sec->'value', 'null'::jsonb)) <> 'null' THEN
             IF v_n <= 1 THEN rule := 'L1'; path := v_sp || '.value'; RETURN NEXT; END IF;
@@ -110,7 +117,7 @@ BEGIN
             IF jsonb_typeof(v_it) IS DISTINCT FROM 'object' THEN
                 rule := 'shape'; path := v_ip; RETURN NEXT; CONTINUE;
             END IF;
-            IF jsonb_path_exists(v_it, v_badm) THEN rule := 'shape'; path := v_ip; RETURN NEXT; END IF;
+            IF jsonb_path_exists(v_it, v_badm) OR jsonb_path_exists(v_it, v_bada) THEN rule := 'shape'; path := v_ip; RETURN NEXT; END IF;
 
             v_pill := v_it->'pill';
             IF jsonb_typeof(v_pill) = 'object' THEN
@@ -137,10 +144,12 @@ BEGIN
                 rule := 'L5'; path := v_ip || '.details'; RETURN NEXT;
             END IF;
 
-            -- L6-Fakten: benannte Zeile (roher String = ein Ding der Daten: Konto, Ziel, Position)
-            IF jsonb_typeof(v_it->'label') = 'string' THEN
+            -- L6-Fakten: benannte Zeile (roher String oder Konto-Wert = ein Ding der Daten: Konto, Ziel, Position)
+            v_anchor := CASE WHEN jsonb_typeof(v_it->'label') = 'string' THEN v_it->>'label'
+                             WHEN v_it->'label'->>'kind' = 'account' THEN v_it->'label'->>'name' END;
+            IF v_anchor IS NOT NULL THEN
                 -- Zeilenwert + Betraege in sub und in tpl-Texten der Details, alle am Zeilen-Namen verankert
-                SELECT v_facts || COALESCE(jsonb_agg(jsonb_build_object('s', v_si, 'anchor', v_it->>'label',
+                SELECT v_facts || COALESCE(jsonb_agg(jsonb_build_object('s', v_si, 'anchor', v_anchor,
                            'amt', (f.m->>'value')::numeric, 'cur', f.m->>'currency', 'path', v_ip)), '[]'::jsonb)
                   INTO v_facts
                   FROM (SELECT v_it->'value' AS m
@@ -148,15 +157,18 @@ BEGIN
                         SELECT q.m FROM jsonb_path_query(jsonb_build_array(v_it->'sub',
                                           (SELECT COALESCE(jsonb_agg(d.e), '[]'::jsonb)
                                              FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v_it->'details') = 'array' THEN v_it->'details' ELSE '[]'::jsonb END) d(e)
-                                            WHERE jsonb_typeof(d.e->'label') <> 'string')),
+                                            WHERE jsonb_typeof(d.e->'label') <> 'string' AND d.e->'label'->>'kind' IS DISTINCT FROM 'account')),
                                         'strict $.** ? (@.kind == "money")') AS q(m)) f
                  WHERE f.m->>'kind' = 'money' AND jsonb_typeof(f.m->'value') = 'number' AND f.m->'value' <> '0'::jsonb;
             END IF;
             -- Detailzeilen mit eigenem Namen (roher String) verankern an diesem Namen
             FOR v_d, v_di IN SELECT e, o - 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v_it->'details') = 'array' THEN v_it->'details' ELSE '[]'::jsonb END)
                                     WITH ORDINALITY AS t(e, o) LOOP
-                CONTINUE WHEN jsonb_typeof(v_d) IS DISTINCT FROM 'object' OR jsonb_typeof(v_d->'label') <> 'string';
-                SELECT v_facts || COALESCE(jsonb_agg(jsonb_build_object('s', v_si, 'anchor', v_d->>'label',
+                CONTINUE WHEN jsonb_typeof(v_d) IS DISTINCT FROM 'object';
+                v_anchor := CASE WHEN jsonb_typeof(v_d->'label') = 'string' THEN v_d->>'label'
+                                 WHEN v_d->'label'->>'kind' = 'account' THEN v_d->'label'->>'name' END;
+                CONTINUE WHEN v_anchor IS NULL;
+                SELECT v_facts || COALESCE(jsonb_agg(jsonb_build_object('s', v_si, 'anchor', v_anchor,
                            'amt', (q.m->>'value')::numeric, 'cur', q.m->>'currency', 'path', format('%s.details[%s]', v_ip, v_di))), '[]'::jsonb)
                   INTO v_facts
                   FROM jsonb_path_query(COALESCE(v_d->'value', 'null'::jsonb), 'strict $.** ? (@.kind == "money")') AS q(m)

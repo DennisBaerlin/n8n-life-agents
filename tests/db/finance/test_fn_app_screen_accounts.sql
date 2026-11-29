@@ -27,7 +27,7 @@ BEGIN
   IF (v->>'ok')::boolean IS NOT TRUE OR jsonb_typeof(v->'hero') <> 'null'
      OR v->'title' <> core.fn_ui_tpl('finance.app.accounts.title') THEN
     RAISE EXCEPTION 'FAIL [1a] ok, Titel, kein Hero, got %', v; END IF;
-  SELECT array_agg(x->'title'->'params'->>'account' ORDER BY o) INTO v_names
+  SELECT array_agg(x->'title'->'params'->'account'->>'name' ORDER BY o) INTO v_names
     FROM jsonb_array_elements(v->'sections') WITH ORDINALITY q(x, o);
   IF NOT v_names @> ARRAY['Girokonto Jonas', 'Gemeinschaftskonto', 'Sparkonto Zins', 'Broker-Cash Jonas', 'Tagesgeld Mira']
      OR v_names && ARRAY['Taschengeld Lea', 'Taschengeld Tom', 'Verrechnungskonto Krypto'] THEN
@@ -49,7 +49,7 @@ BEGIN
   RAISE NOTICE 'PASS [1] Owner: Konten-Menge, Reihenfolge, kein Hero/Abschnittswert, Lint = 0';
 
   -- [2] Zeilen
-  SELECT x INTO s FROM jsonb_array_elements(v->'sections') x WHERE x->'title'->'params'->>'account' = k_spar;
+  SELECT x INTO s FROM jsonb_array_elements(v->'sections') x WHERE x->'title'->'params'->'account'->>'name' = k_spar;
   IF s->'items'->0->'label' <> core.fn_ui_tpl('finance.app.accounts.balance_today')
      OR s->'items'->0->'value' <> core.fn_ui_money(28000, 'EUR')
      OR s->'items'->0->'sub' <> core.fn_ui_tpl('finance.app.accounts.free_of', jsonb_build_object('amount', core.fn_ui_money(11150, 'EUR'))) THEN
@@ -64,7 +64,7 @@ BEGIN
      OR it->'details'->0->'label' <> core.fn_ui_tpl('finance.app.accounts.i_net_out', jsonb_build_object('amount', core.fn_ui_money(2215, 'EUR'))) THEN
     RAISE EXCEPTION 'FAIL [2b] Sparkonto Reicht bis {Monat}, warn 2215 im Monat mehr ab als rein, got %', it; END IF;
   -- Girokonto: Bruecke <= 8 Zeilen, Gehen ab / Kommen rein
-  SELECT x INTO s FROM jsonb_array_elements(v->'sections') x WHERE x->'title'->'params'->>'account' = 'Girokonto Jonas';
+  SELECT x INTO s FROM jsonb_array_elements(v->'sections') x WHERE x->'title'->'params'->'account'->>'name' = 'Girokonto Jonas';
   SELECT i INTO it FROM jsonb_array_elements(s->'items') i WHERE i->'label' = core.fn_ui_tpl('finance.app.accounts.low');
   IF it IS NULL OR jsonb_array_length(it->'details') > 8 OR jsonb_array_length(it->'details') < 3 THEN
     RAISE EXCEPTION 'FAIL [2c] Girokonto: Tiefster Stand mit Bruecke (3..8 Zeilen), got %', it; END IF;
@@ -81,7 +81,7 @@ BEGIN
   VALUES ('Fenster-Abo Test', (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_giro_jonas'), -12, 'month', 28,
           (date_trunc('month', current_date) + interval '27 days')::date, current_date - 30);
   SELECT x INTO s FROM jsonb_array_elements(finance.fn_app_screen_accounts(jsonb_build_object('person_id', 'fxh_jonas', 'params', '{}'::jsonb))->'sections') x
-   WHERE x->'title'->'params'->>'account' = 'Girokonto Jonas';
+   WHERE x->'title'->'params'->'account'->>'name' = 'Girokonto Jonas';
   v_rest := extract(day FROM current_date) <= 15;
   v_from := CASE WHEN v_rest THEN current_date ELSE (date_trunc('month', current_date) + interval '1 month')::date END;
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(s->'items') i
@@ -115,7 +115,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [2d2] Girokonto: Kontoauszug-Datum im Aufklappen, got %', s->'items'->0; END IF;
   -- Gemeinschaftskonto: kein Auszug -> „Kontoauszug: noch keiner“; „Tiefster Stand —“, aufgeklappt was fehlt; keine
   -- Abschnitts-Notiz; Einzelposten gedeckelt
-  SELECT x INTO s FROM jsonb_array_elements(v->'sections') x WHERE x->'title'->'params'->>'account' = 'Gemeinschaftskonto';
+  SELECT x INTO s FROM jsonb_array_elements(v->'sections') x WHERE x->'title'->'params'->'account'->>'name' = 'Gemeinschaftskonto';
   IF s ? 'note'
      OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(s->'items'->0->'details') d
                      WHERE d->'label' = core.fn_ui_tpl('finance.app.accounts.d_statement')
@@ -126,13 +126,34 @@ BEGIN
      OR EXISTS (SELECT 1 FROM jsonb_array_elements(s->'items') i WHERE jsonb_array_length(COALESCE(i->'details', '[]'::jsonb)) > 8) THEN
     RAISE EXCEPTION 'FAIL [2e] Gemeinschaftskonto: Kontoauszug „noch keiner“, Tiefster Stand — mit Grund, keine Notiz, Deckel, got %', s; END IF;
   -- Tagesgeld Mira (Auszug, keine Bewegung): trotzdem vier Zeilen, „Gehen ab“ / „Kommen rein“ mit 0 · keine Zahlungen
-  SELECT x INTO s FROM jsonb_array_elements(v->'sections') x WHERE x->'title'->'params'->>'account' = 'Tagesgeld Mira';
+  SELECT x INTO s FROM jsonb_array_elements(v->'sections') x WHERE x->'title'->'params'->'account'->>'name' = 'Tagesgeld Mira';
   IF jsonb_array_length(s->'items') <> 4
      OR s->'items'->2->'value' <> core.fn_ui_money(0, 'EUR') OR s->'items'->2->'sub' <> core.fn_ui_tpl('finance.app.accounts.n_payments_none')
      OR s->'items'->3->'value' <> core.fn_ui_money(0, 'EUR') OR s->'items'->3->'sub' <> core.fn_ui_tpl('finance.app.accounts.n_incoming_none')
      OR jsonb_array_length(s->'items'->2->'details') <> 0 THEN
     RAISE EXCEPTION 'FAIL [2f] Tagesgeld ohne Bewegung: vier Zeilen, 0 · keine Zahlungen / Eingaenge, got %', s; END IF;
   RAISE NOTICE 'PASS [2] Zeilen: frei, Reicht bis, Bruecke, Kontoauszug, Deckel, getrennte Ab-/Eingaenge';
+
+  -- [2z] Konto-Ueberschrift = Konto-Wert (Zeichen + Kuerzel); Aufklapp-Zeile „Bank" nur mit eingetragener Bank
+  SELECT x INTO s FROM jsonb_array_elements(v->'sections') x WHERE x->'title'->'params'->'account'->>'name' = 'Girokonto Jonas';
+  IF s->'title' <> core.fn_ui_tpl('finance.app.accounts.section', jsonb_build_object('account',
+                     finance.fn_app_account_value(NULL, 'cash', 'Girokonto Jonas', 'Beispielbank')))
+     OR s->'title'->'params'->'account'->>'badge' IS DISTINCT FROM 'BE'
+     OR NOT (s->'items'->0->'details' @> jsonb_build_array(jsonb_build_object(
+               'label', core.fn_ui_tpl('finance.app.accounts.d_bank'), 'value', 'Beispielbank'))) THEN
+    RAISE EXCEPTION 'FAIL [2z1] Girokonto: Konto-Wert mit Kuerzel BE + Zeile Bank, got %', s->'title'; END IF;
+  SELECT x INTO s FROM jsonb_array_elements(v->'sections') x WHERE x->'title'->'params'->'account'->>'name' = k_spar;
+  IF s->'title'->'params'->'account'->>'symbol' IS DISTINCT FROM '🏦' OR jsonb_typeof(s->'title'->'params'->'account'->'badge') <> 'null'
+     OR s::text LIKE '%finance.app.accounts.d_bank%' THEN
+    RAISE EXCEPTION 'FAIL [2z2] Sparkonto ohne Bank: Standard-Zeichen, kein Kuerzel, keine Zeile Bank, got %', s->'title'; END IF;
+  -- gewaehltes Zeichen kommt an
+  UPDATE finance.accounts SET emoji = '🐷' WHERE id = (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_sparkonto');
+  SELECT x INTO s FROM jsonb_array_elements(finance.fn_app_screen_accounts(jsonb_build_object('person_id', 'fxh_jonas', 'params', '{}'::jsonb))->'sections') x
+   WHERE x->'title'->'params'->'account'->>'name' = k_spar;
+  UPDATE finance.accounts SET emoji = NULL WHERE id = (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_sparkonto');
+  IF s->'title'->'params'->'account'->>'symbol' IS DISTINCT FROM '🐷' THEN
+    RAISE EXCEPTION 'FAIL [2z3] gewaehltes Zeichen, got %', s->'title'; END IF;
+  RAISE NOTICE 'PASS [2z] Konto-Wert: Zeichen, Kuerzel, Zeile Bank';
 
   -- [3] Partnerin = Owner
   v2 := finance.fn_app_screen_accounts(jsonb_build_object('person_id', 'fxh_mira', 'params', '{}'::jsonb));
@@ -142,7 +163,7 @@ BEGIN
   -- [4] Kind: nur eigenes Konto, kein Haushaltsname
   v := finance.fn_app_screen_accounts(jsonb_build_object('person_id', 'fxh_lea', 'params', '{}'::jsonb));
   v_txt := v::text;
-  IF jsonb_array_length(v->'sections') <> 1 OR v->'sections'->0->'title'->'params'->>'account' <> 'Taschengeld Lea'
+  IF jsonb_array_length(v->'sections') <> 1 OR v->'sections'->0->'title'->'params'->'account'->>'name' <> 'Taschengeld Lea'
      OR v_txt LIKE '%Girokonto%' OR v_txt LIKE '%Gemeinschaftskonto%' OR v_txt LIKE '%Jonas%' OR v_txt LIKE '%Mira%' THEN
     RAISE EXCEPTION 'FAIL [4a] Kind: nur eigenes Konto, keine Eltern-/Haushaltsnamen, got %', v; END IF;
   -- Eingang vom Haushalt neutral: ueber ein Fenster, das den Taschengeld-Termin sicher enthaelt (das Fenster der Seite
@@ -192,7 +213,7 @@ BEGIN
     VALUES ('Beispiel P2P', 'p2p', 'EUR', 'active', 'fxh_jonas') RETURNING id INTO v_p2p_id;
   INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_p2p_id, 500, current_date - 40, 'other');
   v := finance.fn_app_screen_accounts(jsonb_build_object('person_id', 'fxh_jonas', 'params', '{}'::jsonb));
-  SELECT array_agg(x->'title'->'params'->>'account' ORDER BY o) INTO v_names
+  SELECT array_agg(x->'title'->'params'->'account'->>'name' ORDER BY o) INTO v_names
     FROM jsonb_array_elements(v->'sections') WITH ORDINALITY q(x, o);
   IF v_names[array_length(v_names, 1)] IS DISTINCT FROM 'Beispiel P2P' THEN
     RAISE EXCEPTION 'FAIL [7b] P2P zuletzt, got %', v_names; END IF;
@@ -211,12 +232,12 @@ BEGIN
   v := finance.fn_app_screen_accounts(jsonb_build_object('person_id', 'fxh_jonas', 'params', '{}'::jsonb));
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(v->'sections') s, jsonb_array_elements(s->'items') it,
                            jsonb_array_elements(COALESCE(it->'details', '[]'::jsonb)) d
-             WHERE s->'title'->'params'->>'account' = 'Tagesgeld Mira' AND d->'label'->>'value' = ANY (k_buf)) THEN
+             WHERE s->'title'->'params'->'account'->>'name' = 'Tagesgeld Mira' AND d->'label'->>'value' = ANY (k_buf)) THEN
     RAISE EXCEPTION 'FAIL [9a] Konto ohne Abgang zeigt eine Puffer-Zeile, got %',
-      (SELECT s FROM jsonb_array_elements(v->'sections') s WHERE s->'title'->'params'->>'account' = 'Tagesgeld Mira'); END IF;
+      (SELECT s FROM jsonb_array_elements(v->'sections') s WHERE s->'title'->'params'->'account'->>'name' = 'Tagesgeld Mira'); END IF;
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v->'sections') s, jsonb_array_elements(s->'items') it,
                                jsonb_array_elements(COALESCE(it->'details', '[]'::jsonb)) d
-                 WHERE s->'title'->'params'->>'account' = 'Girokonto Jonas' AND d->'label'->>'value' = ANY (k_buf)) THEN
+                 WHERE s->'title'->'params'->'account'->>'name' = 'Girokonto Jonas' AND d->'label'->>'value' = ANY (k_buf)) THEN
     RAISE EXCEPTION 'FAIL [9b] Girokonto mit Abbuchungen zeigt seinen Puffer'; END IF;
   -- die Puffer-Zeile traegt den Chat-Link „Puffer aendern“ (Standard- und eigener Puffer gleich)
   FOR i IN 1..2 LOOP
@@ -226,12 +247,12 @@ BEGIN
     END IF;
     IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v->'sections') s, jsonb_array_elements(s->'items') it,
                                  jsonb_array_elements(COALESCE(it->'details', '[]'::jsonb)) d
-                   WHERE s->'title'->'params'->>'account' = 'Girokonto Jonas'
+                   WHERE s->'title'->'params'->'account'->>'name' = 'Girokonto Jonas'
                      AND d->'label'->>'value' = k_buf[i]
                      AND d->'ask' = core.fn_ui_tpl('finance.app.accounts.ask_buffer', jsonb_build_object('account', 'Girokonto Jonas'))
                      AND d->'ask_label' = core.fn_ui_tpl('finance.app.accounts.change_buffer')) THEN
       RAISE EXCEPTION 'FAIL [9c] Puffer-Zeile (%) ohne Link „Puffer aendern“, got %', k_buf[i],
-        (SELECT s FROM jsonb_array_elements(v->'sections') s WHERE s->'title'->'params'->>'account' = 'Girokonto Jonas'); END IF;
+        (SELECT s FROM jsonb_array_elements(v->'sections') s WHERE s->'title'->'params'->'account'->>'name' = 'Girokonto Jonas'); END IF;
   END LOOP;
   RAISE NOTICE 'PASS [9] Puffer-Zeile nur bei Konten mit Puffer, mit Link „Puffer aendern“';
 END $$;

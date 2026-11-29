@@ -126,6 +126,17 @@ BEGIN
          pg_temp.sec(jsonb_build_array(pg_temp.it('"Leer"', pg_temp.m(0)))),
          pg_temp.sec(jsonb_build_array(pg_temp.it('"X"', pg_temp.m(7)), pg_temp.it('"X"', pg_temp.m(7)))))));
   IF r <> '' THEN RAISE EXCEPTION 'FAIL [6c] tpl-Label/0/gleicher Abschnitt duerfen nicht melden, got %', r; END IF;
+  -- Konto-Wert (kind account) verankert an seinem Namen: als Zeile wie als Detailzeile, gleich dem rohen Namen
+  r := pg_temp.lint(pg_temp.view(jsonb_build_array(
+         pg_temp.sec(jsonb_build_array(pg_temp.it('{"kind":"account","symbol":"🏦","badge":"TR","name":"Giro"}', pg_temp.m(2800)))),
+         pg_temp.sec(jsonb_build_array(pg_temp.it('"Giro"', pg_temp.m(2800))))), 9999));
+  IF r <> 'L6@sections[1].items[0]' THEN RAISE EXCEPTION 'FAIL [6f] L6 (Konto-Wert -> roher Name) erwartet, got %', r; END IF;
+  r := pg_temp.lint(pg_temp.view(jsonb_build_array(
+         pg_temp.sec(jsonb_build_array(pg_temp.it('"Giro"', pg_temp.m(2800)))),
+         pg_temp.sec(jsonb_build_array(pg_temp.it('"Bargeld"', pg_temp.m(50), NULL, NULL,
+                       jsonb_build_array(jsonb_build_object('label', '{"kind":"account","symbol":"🏦","badge":null,"name":"Giro"}'::jsonb,
+                                                            'value', pg_temp.m(2800))))))), 9999));
+  IF r <> 'L6@sections[1].items[0].details[0]' THEN RAISE EXCEPTION 'FAIL [6g] L6 (Detailzeile Konto-Wert) erwartet, got %', r; END IF;
   RAISE NOTICE 'PASS [6] L6';
 
   -- [7] L7: warn ohne Zahl; month und date zaehlen; undated-Key frei
@@ -181,6 +192,21 @@ BEGIN
      OR pg_temp.lint('{"footer": "Text"}'::jsonb) IS DISTINCT FROM 'shape@footer'
      OR pg_temp.lint('{"footer": {"link": {"url": "https://example.org"}}}'::jsonb) IS DISTINCT FROM 'shape@footer' THEN
     RAISE EXCEPTION 'FAIL [9e] footer ohne https-Link oder kein Objekt -> shape'; END IF;
+  -- Konto-Wert: symbol + name Text, badge Text oder null; kaputt -> shape an Zeile bzw. Abschnitts-Titel
+  IF pg_temp.lint(pg_temp.view(jsonb_build_array(pg_temp.sec(jsonb_build_array(
+       pg_temp.it('{"kind":"account","symbol":"🏦","badge":null,"name":"Giro"}', pg_temp.m(1)),
+       pg_temp.it('{"kind":"account","symbol":"🐷","badge":"TR","name":"Spar"}', pg_temp.m(2))))), 9999)) <> '' THEN
+    RAISE EXCEPTION 'FAIL [9f] gueltiger Konto-Wert meldet'; END IF;
+  r := pg_temp.lint(pg_temp.view(jsonb_build_array(pg_temp.sec(jsonb_build_array(
+         pg_temp.it('{"kind":"account","badge":null,"name":"Giro"}', pg_temp.m(1)),
+         pg_temp.it('{"kind":"account","symbol":"🐷","badge":5,"name":"Spar"}', pg_temp.m(2)),
+         pg_temp.it('"Bar"', pg_temp.m(3), NULL, NULL,
+                    jsonb_build_array(jsonb_build_object('label', '{"kind":"account","symbol":"🏦","badge":null}'::jsonb, 'value', NULL)))))), 9999));
+  IF r <> 'shape@sections[0].items[0] shape@sections[0].items[1] shape@sections[0].items[2]' THEN
+    RAISE EXCEPTION 'FAIL [9g] kaputter Konto-Wert -> shape an der Zeile, got %', r; END IF;
+  r := pg_temp.lint(pg_temp.view(jsonb_build_array(jsonb_build_object('title', pg_temp.t('x.app.s.section',
+         '{"account":{"kind":"account","symbol":"🏦","name":7}}'::jsonb), 'empty', pg_temp.t('x.app.s.empty'), 'items', '[]'::jsonb)), 9999));
+  IF r <> 'shape@sections[0].title' THEN RAISE EXCEPTION 'FAIL [9h] kaputter Konto-Wert im Titel -> shape, got %', r; END IF;
   RAISE NOTICE 'PASS [9] shape';
 
   -- [10] kein EXECUTE fuer PUBLIC

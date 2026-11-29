@@ -41,7 +41,8 @@
 --     mit dem Hinweis „vorlaeufig" wie im Rendite-Abschnitt), dann je Position
 --     „<Name>: Wert · Gewinn" (ohne EUR-Wert der native Wert, ohne Kurs „Kurs fehlt"), hoechstens 8 Zeilen (sonst
 --     „und n weitere Positionen"). Abschnitts-Summe ab zwei Kind-Depots ohne gap.
---   Depot-Auswahl ueberall = finance.fn_visible_depots.
+--   Depot-Auswahl ueberall = finance.fn_visible_depots. Depot-Name (Titel, Rendite-, Kind-Zeile) = Konto-Wert
+--     finance.fn_app_account_value (Zeichen + Bank-Kuerzel); Positionen, Banner und ask-Texte bleiben roher Name.
 --   ZERO-TRUST-SICHTBARKEIT (core.fn_app_sees_household): owner/partner sehen alle aktiven Depots, alle anderen nur
 --     Depots mit owner_person_id = ich (dann ohne Kinder-Trennung: der Hero ist die eigene Summe, kein Kinder-Abschnitt).
 --   params.probe = true -> {ok, empty, banners}: je Depot mit Kurs veraltet/fehlt ein warn-Banner, target = depot.
@@ -130,9 +131,10 @@ BEGIN
 
     -- je sichtbarem Depot: Positionen, Wert, Luecke, Kurs-Problem
     WITH d AS (
-        SELECT v.id, v.name, v.kid, v.owner_person_id FROM finance.fn_visible_depots(v_hh, v_pid) v
+        SELECT v.id, v.name, v.kid, v.owner_person_id, finance.fn_app_account_value(a.emoji, a.account_type, a.name, a.bank) AS acc_value
+          FROM finance.fn_visible_depots(v_hh, v_pid) v JOIN finance.accounts a ON a.id = v.id
     ), h AS (
-        SELECT d.id AS depot_id, d.name AS depot_name, d.kid, d.owner_person_id,
+        SELECT d.id AS depot_id, d.name AS depot_name, d.acc_value, d.kid, d.owner_person_id,
                o.holding_id, o.name, o.shares, o.currency, o.average_purchase_price, o.book_value, o.book_value_eur,
                o.market_value, o.market_value_eur, o.unrealized_gain_eur, o.price_currency, o.latest_price,
                o.price_as_of, o.price_status,
@@ -144,7 +146,7 @@ BEGIN
           JOIN finance.depot_holdings_overview o ON o.account_id = d.id
     ), per AS (
         -- Eltern-Depots (in der Kind-Sicht: die eigenen) als je ein Abschnitt
-        SELECT h.depot_name AS name,
+        SELECT h.depot_name AS name, h.acc_value,
                sum(h.market_value_eur) AS val,
                count(*) AS n,
                jsonb_agg(jsonb_build_object(
@@ -203,10 +205,10 @@ BEGIN
                bool_or(h.market_value_eur IS NULL) AS val_gap
           FROM h
          WHERE NOT h.kid
-         GROUP BY h.depot_id, h.depot_name
+         GROUP BY h.depot_id, h.depot_name, h.acc_value
     ), kd AS (
         -- Kind-Depots (nur Haushalts-Sicht): eine Zeile je Depot, Positionen im Aufklappen
-        SELECT h.depot_id, h.depot_name, hp.full_name AS owner_name,
+        SELECT h.depot_id, h.depot_name, h.acc_value, hp.full_name AS owner_name,
                sum(COALESCE(h.market_value_eur, h.book_value_eur)) AS val,
                bool_or(h.market_value_eur IS NULL) AS val_gap,
                sum(h.unrealized_gain_eur) FILTER (WHERE h.has_gain) AS gain,
@@ -229,7 +231,7 @@ BEGIN
           FROM h
           LEFT JOIN core.fn_household_persons() hp ON hp.person_id = h.owner_person_id
          WHERE h.kid
-         GROUP BY h.depot_id, h.depot_name, hp.full_name
+         GROUP BY h.depot_id, h.depot_name, h.acc_value, hp.full_name
     ), kp AS (
         -- Jahres-Rendite der Kind-Depots (aus derselben fn_depot_performance wie der Rendite-Abschnitt)
         SELECT (r ->> 'account_id')::int AS depot_id, (r ->> 'return_pa_pct')::numeric AS pa_pct,
@@ -249,7 +251,7 @@ BEGIN
           LEFT JOIN kp ON kp.depot_id = kd.depot_id
     )
     SELECT (SELECT COALESCE(jsonb_agg(jsonb_build_object(
-                'title', core.fn_ui_tpl('finance.app.depot.section', jsonb_build_object('name', per.name)),
+                'title', core.fn_ui_tpl('finance.app.depot.section', jsonb_build_object('name', per.acc_value)),
                 'value', CASE WHEN per.n >= 2 AND v_parents >= 2 AND per.val IS NOT NULL AND NOT per.val_gap
                               THEN core.fn_ui_money(per.val, 'EUR') END,
                 'empty', core.fn_ui_tpl('finance.app.depot.empty'),
@@ -260,7 +262,7 @@ BEGIN
                 'value', CASE WHEN count(*) >= 2 AND NOT bool_or(kr.val_gap) THEN core.fn_ui_money(sum(kr.val), 'EUR') END,
                 'empty', core.fn_ui_tpl('finance.app.depot.empty'),
                 'items', jsonb_agg(jsonb_build_object(
-                    'label', kr.depot_name,
+                    'label', kr.acc_value,
                     'sub', CASE WHEN kr.owner_name IS NOT NULL
                                 THEN core.fn_ui_tpl('finance.app.depot.kid_owner', jsonb_build_object('name', kr.owner_name)) END,
                     'value', core.fn_ui_money(kr.val, 'EUR'),
@@ -326,7 +328,7 @@ BEGIN
     )
     SELECT jsonb_agg(jsonb_build_object(
                'label', CASE WHEN (r.x ->> 'is_total')::boolean THEN core.fn_ui_tpl('finance.app.depot.perf_total')
-                             ELSE r.x -> 'depot_name' END,
+                             ELSE finance.fn_app_account_value(pa.emoji, pa.account_type, pa.name, pa.bank) END,
                'sub', core.fn_ui_tpl('finance.app.depot.perf_since',
                           jsonb_build_object('date', core.fn_ui_date((r.x ->> 'start_date')::date))),
                -- Wert rechts = die Rendite pro Jahr (Messwert, keine Ampel-Farbe; Mini-App UX 2026-10-30)
@@ -366,7 +368,7 @@ BEGIN
                                   WITH ORDINALITY AS d(e, k)))
              ORDER BY r.o) FILTER (WHERE NOT (r.x ->> 'is_total')::boolean OR (n.cnt >= 2 AND n.all_hh))
       INTO v_perf
-      FROM r CROSS JOIN n;
+      FROM r CROSS JOIN n LEFT JOIN finance.accounts pa ON pa.id = (r.x ->> 'account_id')::int;
     IF v_perf IS NOT NULL THEN
         v_depots := jsonb_build_array(jsonb_build_object(
                         'title', core.fn_ui_tpl('finance.app.depot.section_perf'),
@@ -374,9 +376,7 @@ BEGIN
                         'empty', core.fn_ui_tpl('finance.app.depot.empty'),
                         'items', v_perf)) || v_depots;
     END IF;
-    IF v_kids IS NOT NULL THEN
-        v_depots := v_depots || jsonb_build_array(v_kids);
-    END IF;
+    IF v_kids IS NOT NULL THEN v_depots := v_depots || jsonb_build_array(v_kids); END IF;
 
     -- Hero: dieselbe Zahl wie „Wertpapiere & Krypto" auf der Vermoegen-Seite (gleiche Quelle, gleiche Auswahl)
     SELECT COALESCE(round(sum(i.value_eur), 2), 0), COALESCE(bool_or(i.value_native <> 0 AND i.value_eur IS NULL), false)

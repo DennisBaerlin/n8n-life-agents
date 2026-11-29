@@ -7,7 +7,8 @@
 --   Dispatcher.) Quelle: networth_items (je Anlageart einmal gerundet, Wechselkurs-Luecke); networth_by_asset_class nur fuer die probe. Kontostaende stehen nicht als
 --   Zeilen hier (Heimat: Tab Konten, P2); im Aufklappen einer Anlageart stehen ihre Konten, Depots und Objekte mit Wert
 --   (finance.networth_items, dieselbe Rechnung, die Teile ergeben die Zeile; groesste zuerst, ohne leere Konten, mehr
---   als acht -> sieben + „weitere n“; Owner-Abnahme 2026-10-31: im Aufklappen ist die Doppelung gewollt).
+--   als acht -> sieben + „weitere n“; im Aufklappen ist die Doppelung gewollt). Konten und
+--   Depots darin als Konto-Wert (finance.fn_app_account_value), Immobilie/Vorsorge als roher Name.
 --   Abschnitt finance.app.overview.section_liquid: Frage: Woran kommen wir kurzfristig?
 --   Abschnitt finance.app.overview.section_bound: Frage: Was steckt langfristig fest?
 --   Abschnitt finance.app.overview.section_debts: Frage: Was schulden wir?
@@ -116,7 +117,9 @@ BEGIN
                             'ask', core.fn_ui_tpl('finance.app.overview.ask_fx_missing', jsonb_build_object(
                                 'account', (array_agg(d1.item_name ORDER BY d1.rn) FILTER (WHERE d1.val IS NULL))[1]))))
                     ELSE '[]'::jsonb END
-               || COALESCE(jsonb_agg(jsonb_build_object('label', d1.item_name,
+               || COALESCE(jsonb_agg(jsonb_build_object('label', CASE WHEN d1.item_kind = 'account'
+                                                             THEN finance.fn_app_account_value(a.emoji, a.account_type, a.name, a.bank)
+                                                             ELSE to_jsonb(d1.item_name) END,
                                   'value', CASE WHEN d1.val IS NULL THEN core.fn_ui_tpl('finance.app.overview.d_fx_missing')
                                                 ELSE core.fn_ui_money(round(d1.val, 2), 'EUR') END)
                                   ORDER BY d1.rn) FILTER (WHERE d1.cnt <= 8 OR d1.rn <= 7), '[]'::jsonb)
@@ -126,6 +129,8 @@ BEGIN
                                     THEN core.fn_ui_money(round(sum(d1.val) FILTER (WHERE d1.rn > 7), 2), 'EUR') END))
                        ELSE '[]'::jsonb END AS details
           FROM d1
+          -- Konten/Depots als Konto-Wert (Zeichen + Bank-Kuerzel); Immobilie/Vorsorge bleiben roher Name
+          LEFT JOIN finance.accounts a ON d1.item_kind = 'account' AND a.id = d1.item_id
          GROUP BY d1.bucket
     ), it AS (
         SELECT ord.o, ord.bucket, ord.liquid, ord.is_debt, jsonb_build_object(

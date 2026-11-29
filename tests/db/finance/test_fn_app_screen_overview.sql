@@ -249,7 +249,7 @@ BEGIN
                             - (i->'value'->>'value')::numeric) > 0.01 * jsonb_array_length(i->'details')))
      OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v->'sections') s CROSS JOIN LATERAL jsonb_array_elements(s->'items') i
                      CROSS JOIN LATERAL jsonb_array_elements(i->'details') d
-                     WHERE i->'label'->>'value' = 'cash' AND d->>'label' = 'Girokonto Jonas')
+                     WHERE i->'label'->>'value' = 'cash' AND d->'label' = finance.fn_app_account_value(NULL, 'cash', 'Girokonto Jonas', 'Beispielbank'))
      OR v::text LIKE '%Taschengeld Lea%' OR v::text LIKE '%Taschengeld Tom%'
      -- ein leeres Konto (Verrechnungskonto Krypto, 0 EUR) steht nicht im Aufklappen
      OR v::text LIKE '%Verrechnungskonto Krypto%'
@@ -259,8 +259,17 @@ BEGIN
                  WHERE s->'title' = core.fn_ui_tpl('finance.app.overview.section_liquid')
                    AND d.e->'value'->>'kind' = 'money' AND d2.e->'value'->>'kind' = 'money'
                    AND d.e->'value'->'value' < d2.e->'value'->'value'
-                   AND d2.e->'label'->>'kind' IS NULL) THEN
+                   AND d2.e->'label'->>'kind' IS DISTINCT FROM 'tpl') THEN
     RAISE EXCEPTION 'FAIL [8c] Fixture: Anlageart aufklappbar in ihre Konten (Summe = Zeile, keine Kinder, groesste zuerst), got %', v; END IF;
+  -- Konten und Depots als Konto-Wert, Immobilie/Vorsorge bleiben roher Name
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v->'sections') s CROSS JOIN LATERAL jsonb_array_elements(s->'items') i
+              CROSS JOIN LATERAL jsonb_array_elements(i->'details') d
+              WHERE (i->'label'->>'value' IN ('real_estate', 'pension') AND jsonb_typeof(d->'label') = 'object' AND d->'label'->>'kind' = 'account')
+                 OR (i->'label'->>'value' IN ('cash', 'depot') AND jsonb_typeof(d->'label') = 'string'))
+     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v->'sections') s CROSS JOIN LATERAL jsonb_array_elements(s->'items') i
+                     CROSS JOIN LATERAL jsonb_array_elements(i->'details') d
+                     WHERE i->'label'->>'value' = 'real_estate' AND jsonb_typeof(d->'label') = 'string') THEN
+    RAISE EXCEPTION 'FAIL [8c2] Konto-Wert nur an Konten/Depots, Immobilie roh, got %', v; END IF;
   -- die View-Ebenen sind EINE Rechnung: networth_by_asset_class = Summe networth_items
   -- (EXCEPT in beide Richtungen: NULL-Besitzer = Haushalt gilt dort als gleich)
   IF EXISTS ((SELECT bucket, asset_class, owner_person_id, value_eur FROM finance.networth_by_asset_class

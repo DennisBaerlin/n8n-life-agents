@@ -825,7 +825,10 @@ page computes nothing — states, progress and sums come from the DB.
     L3/L7 below.
   - Every text is a typed reference (`core.fn_ui_tpl`, keys `<pkg>.app.*` as complete literals); amounts
     `core.fn_ui_money`, dates `core.fn_ui_date`, months `core.fn_ui_month`, numbers `core.fn_ui_num`; raw names from data
-    are plain strings.
+    are plain strings, except an account, loan or depot name, which is `<account>` = `{kind:'account', symbol, badge,
+    name}` from `finance.fn_app_account_value` (symbol as in the chat, `badge` = bank initials or null). It may stand as
+    `item.label`, `details[].label` or a title tpl parameter; the renderer shows it as a tile with the badge on its
+    corner. Sentences, banners and `ask` texts keep the raw name.
 - **View model v1** (handler output; fixture `tests/fixtures/app_view_model_v1.json`):
 
 ```jsonc
@@ -835,7 +838,7 @@ page computes nothing — states, progress and sums come from the DB.
   "banners": [ { "state": "alert|warn|ok", "icon": "alert|calendar|clock|check|pause|info", "text": <tpl>,
                  "target": { "screen": "<screen>", "params": {} } | null } ],
   "sections": [ { "title": <tpl>, "value"?: <money>|<tpl>|null, "note"?: <tpl>|null, "empty": <tpl>, "items": [ {
-      "label": "<raw name>" | <tpl>, "sub": <tpl>|null, "value": <money>|<number>|<tpl>|null, "gap": false,
+      "label": "<raw name>" | <account> | <tpl>, "sub": <tpl>|null, "value": <money>|<number>|<tpl>|null, "gap": false,
       "pill": { "state": "ok|warn|alert|neutral", "icon": "…", "text": <tpl> } | null,
       "trend"?: { "direction": "up|down|flat", "text": <tpl> } | null,
       "progress": { "pct": 0-100, "state": "ok|warn|alert|neutral" } | null,

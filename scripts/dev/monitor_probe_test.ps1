@@ -1,12 +1,12 @@
 ﻿#Requires -Version 5.1
 # monitor_probe_test.ps1 - kostenlose Ende-zu-Ende-Pruefung des Waechter-Heartbeats (agent.monitor.cron_check_triggers) auf dem Substrat.
 # Jeder Fall spielt erfundene Sentinel-Waechter (Domain __e2e_monitor__) ein, startet den Cron echt ueber Start-TestCron und prueft
-# Mock-Telegram, DB und runData. Web-Antworten kommen aus Laufzeit-Szenarien (Mock-LLM; die Repo-scenarios.json bleibt unberuehrt,
-# Muster cron_text_test). Faelle laufen nacheinander und nie um Minute 10 oder zum Stundenwechsel (echter Zeitplan, Fenster).
+# Mock-Telegram, DB und runData. Web-Antworten kommen aus Laufzeit-Szenarien der Mock-LLM (die Repo-scenarios.json bleibt
+# unberuehrt). Faelle laufen nacheinander und nie um Minute 10 oder zum Stundenwechsel (echter Zeitplan, Fenster).
 #
-# Voraussetzung: Substrat + enable_mock_llm.ps1 + enable_mock_telegram.ps1 (eigene N8NTEST_CONTAINER/-PORT), .env mit TEST_HARNESS_SECRET.
+# Voraussetzung: Substrat (klassisch oder Verbund) + enable_mock_llm.ps1 + enable_mock_telegram.ps1 (eigene N8NTEST_CONTAINER/-PORT), .env mit TEST_HARNESS_SECRET.
 # Seiteneffekte: setzt next_check_at aller Waechter ausserhalb der Sentinel-Domain auf +1 Jahr (bleibt), ueberschreibt core.config
-# reminders_from/reminders_until, leert core.proactive_budget/proactive_deferred; scenarios.json im Container wird am Ende zurueckgespielt.
+# reminders_from/reminders_until, leert core.proactive_budget/proactive_deferred; die Laufzeit-Szenarien werden am Ende geloescht.
 # Usage:  .\scripts\dev\monitor_probe_test.ps1 [-Id mf07,mf10] [-ForceAbortId mf01] [-Timeout 150]
 # Exit-Code = Anzahl roter Faelle.
 param([string[]]$Id, [string]$ForceAbortId, [int]$Timeout = 150)
@@ -87,21 +87,13 @@ function New-WebTrig([string]$L, [string]$Marker, [string]$Extra = '', [string]$
 function Set-Due([string]$TrigId) { Invoke-Sql "UPDATE agent.monitor_triggers SET next_check_at = now() WHERE id = $TrigId;" | Out-Null }
 function Get-Field([string]$TrigId, [string]$Col) { Invoke-Sql "SELECT $Col FROM agent.monitor_triggers WHERE id = $TrigId;" }
 function Get-Obs([string]$TrigId, [string]$Col) { Invoke-Sql "SELECT $Col FROM agent.monitor_observations WHERE trigger_id = $TrigId ORDER BY id DESC LIMIT 1;" }
-function Add-Scn($List) {
-    $raw = (& docker exec $Container cat /opt/mock_llm/scenarios.json) -join "`n"
-    $new = @($raw | ConvertFrom-Json) + @($List)
-    $tmp = Join-Path $env:TEMP "monprobe_scn_$PID.json"
-    [System.IO.File]::WriteAllText($tmp, (ConvertTo-Json -InputObject $new -Depth 12), $Utf8NoBom)
-    & docker cp $tmp "${Container}:/opt/mock_llm/scenarios.json" | Out-Null
-    Remove-Item $tmp -Force
-}
 function Web-Ok([string]$M, $V = 150, [string]$U = 'USD/t') {
     @{ match = $M; final = (@{ ok = $true; value = $V; unit = $U; as_of = '2026-11-01'; source_url = "https://example.com/$($M.ToLower())" } | ConvertTo-Json -Compress) }
 }
 
 # Alle Faelle teilen eine Szenario-Tabelle; je Marker genau eine Antwort. Laengster match gewinnt (server.js), darum eindeutige Marker.
-$RawScenarios = (& docker exec $Container cat /opt/mock_llm/scenarios.json) -join "`n"
-Add-Scn @(
+$LlmPort = if ($state.mock_llm.port) { $state.mock_llm.port } else { 8088 }
+Set-TestMockLlmScenarios -Container $Container -Port $LlmPort -Scenarios @(
     (Web-Ok 'MF07WEB'), (Web-Ok 'MF08WEB'), (Web-Ok 'MF17WEB'), (Web-Ok 'MF10OKNEIGHBOR' 90),
     (Web-Ok 'MF09UNIT' 150 'EUR/kg'), (Web-Ok 'MF16UNIT' 150 'EUR/kg'), (Web-Ok 'MF11UNIT' 150 'EUR/kg'), (Web-Ok 'MF15UNIT' 150 'EUR/kg'), (Web-Ok 'MF14WEB' 150 'EUR/kg'),
     (Web-Ok 'MF10BOUNDS' 999999), (Web-Ok 'MF10JUMP' 150),
@@ -297,10 +289,7 @@ try {
     }
 } finally {
     Reset-Case
-    $tmp = Join-Path $env:TEMP "monprobe_scn_$PID.json"
-    [System.IO.File]::WriteAllText($tmp, $RawScenarios, $Utf8NoBom)
-    & docker cp $tmp "${Container}:/opt/mock_llm/scenarios.json" | Out-Null
-    Remove-Item $tmp -Force
+    Set-TestMockLlmScenarios -Container $Container -Port $LlmPort
 }
 Write-AbortedCases
 Write-Host "monitor_probe_test: $ran Faelle, $failed rot." -ForegroundColor $(if ($failed) { 'Red' } else { 'Green' })

@@ -11,7 +11,7 @@
 #   * taps           — Bestaetigungs-Fragen: Tipp simulieren (Invoke-HitlResume), Folge-Frage/Ergebnis-Zeile pruefen.
 #   * expect_sql     — nach dem Lauf: [{sql, expect}], die erste Ergebniszeile muss genau expect sein (z. B. was gemerkt wurde).
 #   * tg_fail        — Bot-API-Methode, die waehrend des Falls scheitert (Mock-Schalter /__fail); der Versuch steht trotzdem im Log.
-#   * stop_units     — systemd-Units des Substrats, die waehrend des Falls ruhen (z. B. die Timer, die sonst seed_sql ueberschreiben).
+#   * pause_timers   — true: waehrend des Falls ruhen die Zeitgeber (Verbund: die Tick-Schleife), die sonst seed_sql ueberschreiben.
 #   * harness / harness_body / harness_actor — statt des Crons einen Test-Eingang (Webhook) ausloesen; actor = wer den Schritt ausloest.
 #   * mock_llm_scenario — Mock-LLM-Szenario nur fuer diesen Fall.
 # Paket-neutral: Faelle aus tests/agent/<pkg>/cron_text_cases.json (kind cron_text). Je Fall nacheinander: reset_sql ->
@@ -20,7 +20,8 @@
 # So laufen nie zwei Crons gleichzeitig (die Berater-Crons teilen Latches) und kein Netz-Cron wird angefasst.
 # Zusaetzlich (einmal, nur ohne -Id): Datums-Paritaet core.fn_fmt_date (SQL-Dokumente) == Intl (Workflows) je Katalogsprache.
 #
-# Voraussetzung: Substrat (bootstrap_test_n8n.ps1 -Reset -HitlChatApproval) + enable_mock_llm.ps1 + enable_mock_telegram.ps1.
+# Voraussetzung: Substrat (bootstrap_test_n8n.ps1 -Reset -HitlChatApproval, Verbund: bootstrap_test_stack.ps1) + enable_mock_llm.ps1
+# + enable_mock_telegram.ps1.
 # Dazu .env mit TEST_HARNESS_SECRET. Aendert im Substrat: Fixtures und Pairing von Owner und Lena (bleiben), leert je Fall
 # core.proactive_budget/proactive_deferred; die Owner-Sprache stellt es am Ende zurueck.
 # Dauer ~3 Min gesamt (je Fall Sekunden; vorab einmal Pairing + Redeploy je Paket). Rueckfall auf einem Substrat ohne den
@@ -44,6 +45,7 @@ $N8nUrl    = $conn.Url
 $ApiKey    = $conn.ApiKey
 $Container = $conn.Container
 $Headers   = @{ 'X-N8N-API-KEY' = $ApiKey }
+$Runtime   = (Get-TestN8nTarget -Container $Container).Runtime
 
 $state = Get-TestN8nState
 if (-not $state.mock_llm)      { throw "Mock-LLM nicht aktiv. Zuerst: .\scripts\dev\enable_mock_llm.ps1" }
@@ -113,24 +115,7 @@ function Test-Sends($Reqs, [string[]]$Keys, [string[]]$Buttons, [string]$Lang) {
     }
     return $errs
 }
-# Mock-LLM-Szenario zur Laufzeit ergaenzen (das Repo-scenarios.json bleibt unberuehrt -> mock_lint unberuehrt).
-$ScnInC = '/opt/mock_llm/scenarios.json'
-function Add-MockScenario($Scenario) {
-    $raw = (& docker exec $Container cat $ScnInC) -join "`n"
-    $list = @($raw | ConvertFrom-Json) + @($Scenario)
-    $tmp = Join-Path $env:TEMP "cron_text_scn_$PID.json"
-    [System.IO.File]::WriteAllText($tmp, (ConvertTo-Json -InputObject $list -Depth 10), $Utf8NoBom)
-    & docker cp $tmp "${Container}:$ScnInC" | Out-Null
-    Remove-Item $tmp -Force
-    return $raw
-}
-function Restore-MockScenarios([string]$Raw) {
-    $tmp = Join-Path $env:TEMP "cron_text_scn_$PID.json"
-    [System.IO.File]::WriteAllText($tmp, $Raw, $Utf8NoBom)
-    & docker cp $tmp "${Container}:$ScnInC" | Out-Null
-    Remove-Item $tmp -Force
-}
-# Kommando im Substrat, Ausgabe und Fehler verworfen (Mock-Schalter, Timer anhalten/starten).
+# Kommando im Substrat, Ausgabe und Fehler verworfen (Mock-Schalter).
 function Invoke-ContainerQuiet([string]$Cmd) {
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     & docker exec $Container sh -c $Cmd 2>$null | Out-Null
@@ -209,16 +194,17 @@ try {
         $chat = $Recipient[[string]$c.recipient]
         if (-not $chat) { throw "$($c.id): unbekannter recipient '$($c.recipient)'" }
         $recLang = if ([string]$c.recipient -eq 'owner') { $lang } else { 'en' }
-        $errs = @(); $wfId = $null; $scnBackup = $null
+        $errs = @(); $wfId = $null; $scnSet = $false
         $mockPort = if ($state.mock_telegram.port) { $state.mock_telegram.port } else { 8089 }
+        $llmPort = if ($state.mock_llm.port) { $state.mock_llm.port } else { 8088 }
         try {
-            foreach ($u in @($c.stop_units | Where-Object { $_ })) { Invoke-ContainerQuiet "systemctl stop '$u'" }
+            if ($c.pause_timers) { Suspend-TestTimers -Container $Container -Runtime $Runtime }
             if ($c.tg_fail) { Invoke-ContainerQuiet "curl -s 'http://127.0.0.1:$mockPort/__fail?method=$($c.tg_fail)'" }
             Set-OwnerLanguage -Container $Container -Code $lang
             Invoke-Sql 'DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;' | Out-Null   # jeder Fall mit freiem Tagesbudget
             foreach ($s in (Resolve-Sql $c.reset_sql)) { Invoke-Sql $s | Out-Null }
             foreach ($s in (Resolve-Sql $c.seed_sql))  { Invoke-Sql $s | Out-Null }
-            if ($c.mock_llm_scenario) { $scnBackup = Add-MockScenario $c.mock_llm_scenario }
+            if ($c.mock_llm_scenario) { $scnSet = $true; Set-TestMockLlmScenarios -Container $Container -Port $llmPort -Scenarios $c.mock_llm_scenario }
             if ($c.cron_enable) { Invoke-LifeagentsConfig @('set', 'cron_enable', [string]$c.cron_enable, 'true') }
             Clear-MockRequestLogs -Container $Container
 
@@ -294,10 +280,10 @@ try {
         } finally {
             if ($wfId) { try { (Invoke-N8nGet "executions?workflowId=$wfId&status=waiting&limit=20").data | ForEach-Object { Stop-Exec $_.id } } catch { } }
             if ($c.cron_enable) { try { Invoke-LifeagentsConfig @('reset', 'cron_enable', [string]$c.cron_enable) } catch { } }
-            if ($null -ne $scnBackup) { try { Restore-MockScenarios $scnBackup } catch { } }
+            if ($scnSet) { try { Set-TestMockLlmScenarios -Container $Container -Port $llmPort } catch { Write-Host "    [WARN] Zusatz-Szenario nicht geloescht: $($_.Exception.Message)" -ForegroundColor Yellow } }
             foreach ($s in (Resolve-Sql $c.reset_sql)) { try { Invoke-Sql $s | Out-Null } catch { } }
             if ($c.tg_fail) { Invoke-ContainerQuiet "curl -s 'http://127.0.0.1:$mockPort/__fail?method=$($c.tg_fail)&off=1'" }
-            foreach ($u in @($c.stop_units | Where-Object { $_ })) { Invoke-ContainerQuiet "systemctl start '$u'" }
+            if ($c.pause_timers) { Resume-TestTimers -Container $Container -Runtime $Runtime }
         }
         if ($Verbose) { Get-Sends $chat | ForEach-Object { Write-Host "    > $((Get-RequestText $_) -replace "`n", ' / ')" -ForegroundColor DarkGray } }
         if ($errs.Count -eq 0) { $passed++; Write-Host '    [PASS]' -ForegroundColor Green }

@@ -3,11 +3,11 @@
 # Prüft: genau eine Rollout-Nachricht nach der Antwort, keine bei offener Karte oder Rückfrage, Antwort kommt auch bei Fehler im Sub,
 # Übergabe-Liste nicht doppelt, Bestandsplan bekommt Schritt 0, Wortlaut der Liste samt Folge-Zeile aus dem Textkatalog, stilles
 # Warten auf offene Einträge (zurückgestellte halten nicht auf). Laufzeit-Szenarien (Repo-scenarios bleibt unberührt).
-# Voraussetzung: Substrat + enable_mock_llm.ps1 + enable_mock_telegram.ps1; liest .env.
+# Voraussetzung: Substrat (klassisch oder Verbund) + enable_mock_llm.ps1 + enable_mock_telegram.ps1; liest .env.
 # Usage: .\scripts\dev\plan_rollout_test.ps1 [-Id rr1] [-ForceAbortId rr1] [-Timeout 120]. Exit = Anzahl roter Fälle.
 # Seiteneffekte im Substrat: leert finance-Übergaben und -Pläne (agent.handoff_tasks, agent.advisor_plans), agent.hitl_pending und die
-# plan_rollout-Merker, schaltet cron_enable plan_rollout am Ende aus; ersetzt kurz core.advisors.entry_effects_fn und scenarios.json
-# der Mock-LLM (danach zurück).
+# plan_rollout-Merker, schaltet cron_enable plan_rollout am Ende aus; ersetzt kurz core.advisors.entry_effects_fn und setzt
+# Laufzeit-Szenarien der Mock-LLM (danach geloescht).
 param([string[]]$Id, [string]$ForceAbortId, [int]$Timeout = 120)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -25,16 +25,8 @@ $Id = @($Id | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | 
 . "$PSScriptRoot\..\lib\test_common.ps1"
 function Invoke-Sql([string]$Sql) { Invoke-SqlViaTempFile -Container $Container -Sql $Sql }
 function Assert-Equal($Actual, $Expected, [string]$Msg) { if ("$Actual" -ne "$Expected") { throw "${Msg}: erwartet '$Expected', ist '$Actual'" } }
-function Add-Scn($List) {
-    $raw = (& docker exec $Container cat /opt/mock_llm/scenarios.json) -join "`n"
-    $new = @($raw | ConvertFrom-Json) + @($List)
-    $tmp = Join-Path $env:TEMP "rollout_scn_$PID.json"
-    [IO.File]::WriteAllText($tmp, (ConvertTo-Json -InputObject $new -Depth 12), $Utf8NoBom)
-    & docker cp $tmp "${Container}:/opt/mock_llm/scenarios.json" | Out-Null
-    Remove-Item $tmp -Force
-}
-$RawScn = (& docker exec $Container cat /opt/mock_llm/scenarios.json) -join "`n"
-Add-Scn @(@{ match = 'ROLLOUTPING'; final = 'Alles klar, erledigt.' }, @{ match = 'ROLLOUTFRAGE'; final = 'Meinst du wirklich?' })
+$LlmPort = if ($state.mock_llm.port) { $state.mock_llm.port } else { 8088 }
+Set-TestMockLlmScenarios -Container $Container -Port $LlmPort -Scenarios @(@{ match = 'ROLLOUTPING'; final = 'Alles klar, erledigt.' }, @{ match = 'ROLLOUTFRAGE'; final = 'Meinst du wirklich?' })
 
 Initialize-AgentTestState -Container $Container -RepoRoot $RepoRoot
 $Owner = [long]$script:TestOwnerTelegramUid
@@ -177,8 +169,7 @@ try {
     Reset-Rollout
     Reset-EffectStub
     Invoke-Sql "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = 'plan_rollout';" | Out-Null
-    $tmp = Join-Path $env:TEMP "rollout_scn_$PID.json"
-    [IO.File]::WriteAllText($tmp, $RawScn, $Utf8NoBom); & docker cp $tmp "${Container}:/opt/mock_llm/scenarios.json" | Out-Null; Remove-Item $tmp -Force
+    Set-TestMockLlmScenarios -Container $Container -Port $LlmPort
 }
 Write-AbortedCases
 Write-Host "plan_rollout_test: $ran Faelle, $failed rot." -ForegroundColor $(if ($failed) { 'Red' } else { 'Green' })

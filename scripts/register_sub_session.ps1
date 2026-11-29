@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # Traegt Sessions fuer die Leitungs-Hooks ein. Beide Dateien liegen gitignored im Haupt-Checkout; -Clear loescht beide am Sprint-Ende.
-# Die Hooks wirken ab dem naechsten Tool-Aufruf der betroffenen Session, sofern sie beim Start der Session schon im Stand ihres
-# Checkouts lagen.
+# Die Eintraege wirken ab dem naechsten Tool-Aufruf der betroffenen Session; wo die Hooks liegen muessen:
+# docs/reference/sessions.md, "Sessions ansprechen".
 #   -Id      Unter-Session (direkt nach start_session): fragt den Owner danach nicht mehr direkt, ihre Fragen laufen ueber die
 #            Leitung (Hook .claude/hooks/enforce_sub_session_questions.ps1). Der erste Eintrag gibt der Leitung Unteragenten frei.
 #   -Lead    die aufrufende Session ist Leitung (Kennung aus CLAUDE_CODE_HOST_SESSION_ID): Bis zur ersten Unter-Session sperrt

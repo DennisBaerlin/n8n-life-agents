@@ -25,19 +25,23 @@ try {
     $id = [string]$in.session_id
     $hook = [string]$in.hook_event_name
     if ($id -notmatch '^[A-Za-z0-9-]{1,64}$') { exit 0 }
-    # CLAUDE_PROJECT_DIR bleibt die Start-Wurzel der Session; cwd wandert mit jedem cd.
-    $start = if ($env:CLAUDE_PROJECT_DIR) { $env:CLAUDE_PROJECT_DIR } else { [string]$in.cwd }
-    $place = Get-SessionRepoPlace $start
+    # Falle: In Desktop-Sessions mit eigenem Worktree zeigt CLAUDE_PROJECT_DIR auf den Haupt-Checkout (die Hooks laufen
+    # von dort). Den Worktree nennt nur cwd; cwd wandert aber mit cd, auch aus dem Repo hinaus.
+    $project = Get-SessionRepoPlace $env:CLAUDE_PROJECT_DIR
+    $here = Get-SessionRepoPlace ([string]$in.cwd)
+    if ($here -and $project -and $here.Main -ne $project.Main) { $here = $null }
+    $place = if ($here) { $here } else { $project }
     if (-not $place) { exit 0 }
 
     $dir = Get-SessionStatusDir $place.Main
     $file = [System.IO.Path]::Combine($dir, "$id.json")
-    $oldState = ''; $oldSince = ''; $oldBg = @()
+    $oldState = ''; $oldSince = ''; $oldBg = @(); $oldWorktree = ''
     if ([System.IO.File]::Exists($file)) {
         try {
             $text = [System.IO.File]::ReadAllText($file)
             $old = $text | ConvertFrom-Json
             $oldState = [string]$old.state
+            $oldWorktree = [string]$old.worktree
             $oldBg = @($old.bg | Where-Object { $_ })
             # Aus dem Text, weil PowerShell 7 ISO-Zeiten beim Parsen in DateTime wandelt.
             if ($text -match '"since":\s*"([^"]+)"') { $oldSince = $Matches[1] }
@@ -79,8 +83,10 @@ try {
 
     $now = Get-IsoTime ([datetime]::Now)
     $since = if ($state -eq $oldState -and $oldSince) { $oldSince } else { $now }
+    # Ausserhalb des Repos und bei Unteragenten (eigener Worktree moeglich) bleibt der bekannte Name.
+    $worktree = if ($oldWorktree -and (-not $here -or $in.agent_id)) { $oldWorktree } else { $place.Worktree }
     $note = [ordered]@{
-        state = $state; since = $since; last_beat = $now; worktree = $place.Worktree
+        state = $state; since = $since; last_beat = $now; worktree = $worktree
         bg = [object[]]$bg; waiting_for = $waiting; hook = $hook
     }
     $null = [System.IO.Directory]::CreateDirectory($dir)

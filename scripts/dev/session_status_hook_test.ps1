@@ -37,7 +37,7 @@ try {
     New-Item -ItemType Directory -Force (Join-Path $wt 'sub\deeper') | Out-Null
     $dir = Join-Path $main '.claude\session-status'
 
-    # Ein Hook-Aufruf: Eingabe als JSON ueber stdin, CLAUDE_PROJECT_DIR wie in Claude Code (Start-Wurzel der Session).
+    # Ein Hook-Aufruf: Eingabe als JSON ueber stdin, dazu CLAUDE_PROJECT_DIR.
     function Invoke-Hook($Payload, [string]$ProjectDir = $wt) {
         $json = if ($Payload -is [string]) { $Payload } else { $Payload | ConvertTo-Json -Depth 8 -Compress }
         $env:CLAUDE_PROJECT_DIR = $ProjectDir
@@ -128,9 +128,27 @@ try {
     $null = Invoke-Hook (New-Payload 's2' 'SessionEnd' @{ reason = 'other' })
     Check 'sessionend_ended' ((Get-Note 's2').state -eq 'ended')
 
-    # Start-Ordner entscheidet: Unterordner, Haupt-Checkout, cwd als Rueckfall.
-    $null = Invoke-Hook (New-Payload 's3' 'PostToolUse') (Join-Path $wt 'sub\deeper')
-    Check 'unterordner_findet_worktree' ((Get-Note 's3').worktree -eq 'wt-alpha')
+    # In Desktop-Sessions zeigt CLAUDE_PROJECT_DIR auch aus einem Worktree auf den Haupt-Checkout: der Worktree kommt aus cwd.
+    $null = Invoke-Hook (New-Payload 'w1' 'PostToolUse') $main
+    Check 'cwd_im_worktree_schlaegt_project_dir' ((Get-Note 'w1').worktree -eq 'wt-alpha') (Get-Note 'w1').worktree
+    $null = Invoke-Hook (New-Payload 'w2' 'PostToolUse' @{ cwd = (Join-Path $wt 'sub\deeper') }) $main
+    Check 'cwd_im_unterordner_des_worktrees' ((Get-Note 'w2').worktree -eq 'wt-alpha')
+    # cwd wandert aus dem Repo oder in ein fremdes: der Worktree bleibt, nichts landet dort.
+    $foreign = Join-Path $root 'foreign'
+    New-Item -ItemType Directory -Force (Join-Path $foreign '.git') | Out-Null
+    $null = Invoke-Hook (New-Payload 'w1' 'Stop' @{ cwd = $outside }) $main
+    Check 'cwd_ausserhalb_behaelt_worktree' ((Get-Note 'w1').worktree -eq 'wt-alpha' -and (Get-Note 'w1').state -eq 'done')
+    $null = Invoke-Hook (New-Payload 'w1' 'PostToolUse' @{ cwd = $foreign }) $main
+    Check 'fremdes_repo_bekommt_nichts' ((Get-Note 'w1').worktree -eq 'wt-alpha' -and (Get-Note 'w1').state -eq 'working' -and -not (Test-Path (Join-Path $foreign '.claude')))
+    $null = Invoke-Hook (New-Payload 'w3' 'PostToolUse' @{ cwd = $outside }) $main
+    Check 'ohne_zettel_und_cwd_ausserhalb_zaehlt_project_dir' ((Get-Note 'w3').worktree -eq 'repo')
+    # Ein Unteragent in eigenem Worktree benennt die Session nicht um.
+    $null = Invoke-Hook (New-Payload 'w1' 'PostToolUse' @{ cwd = $main; agent_id = 'a1' }) $main
+    Check 'unteragent_aendert_worktree_nicht' ((Get-Note 'w1').worktree -eq 'wt-alpha')
+
+    # Rueckfaelle: Haupt-Checkout, ohne cwd, ohne CLAUDE_PROJECT_DIR, ohne Repo.
+    $null = Invoke-Hook (New-Payload 's3' 'PostToolUse' @{ cwd = '' }) (Join-Path $wt 'sub\deeper')
+    Check 'ohne_cwd_zaehlt_project_dir' ((Get-Note 's3').worktree -eq 'wt-alpha')
     $null = Invoke-Hook (New-Payload 's4' 'PostToolUse' @{ cwd = $main }) $main
     Check 'haupt_checkout_eigener_name' ((Get-Note 's4').worktree -eq 'repo')
     $null = Invoke-Hook (New-Payload 's5' 'PostToolUse') ''

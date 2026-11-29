@@ -8,7 +8,7 @@
 --   Dispatcher iteriert core.package_registry ∪ core.schema_version (faengt auch --keep-data-Deinstallierte),
 --   ruft je Paket mit eigenem Schema den Hook und merged die Zaehler flach. Paket mit Schema ohne Hook -> RAISE
 --   (Vertragsbruch laut statt still uebersprungen; contract_lint Check 17 faengt es schon beim Commit).
---   Selbst raeumt er die host-eigenen agent.*-Zeilen (Advisor-Plaene/-Docs, Plan-Aufgaben, agent.plan_reminder_declines,
+--   Selbst raeumt er die host-eigenen agent.*-Zeilen (Advisor-Plaene/-Docs, Plan-Aufgaben, agent.plan_reminder_declines, agent.advisor_accepted_alerts,
 --   Monitor-Trigger, Lern-Loop-State, Test-Chat-Memory aller Agenten) und leert core.proactive_budget +
 --   core.proactive_deferred ganz (ohne Sentinel-Filter).
 --
@@ -75,6 +75,7 @@ BEGIN
     DELETE FROM agent.handoff_tasks WHERE domain ILIKE v_pat OR text LIKE v_pat_any;
     GET DIAGNOSTICS v_ht = ROW_COUNT;
     DELETE FROM agent.plan_reminder_declines WHERE domain ILIKE v_pat OR label LIKE v_pat_any;
+    DELETE FROM agent.advisor_accepted_alerts WHERE domain ILIKE v_pat OR note LIKE v_pat_any;
 
     -- 3. Advisor-Plaene: Sentinel via plan_name (Prefix) ODER domain (der E2E-Pfad des Advisors schreibt unter
     --    sentinel-DOMAIN '__e2e_<domain>__'). ILIKE: der Domain-Sentinel ist lowercase.

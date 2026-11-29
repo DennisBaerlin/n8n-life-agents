@@ -22,6 +22,12 @@
                                                                                    "name":  "watch_candidates"
                                                                                },
                                                                                {
+                                                                                   "name":  "accepted"
+                                                                               },
+                                                                               {
+                                                                                   "name":  "unaccept"
+                                                                               },
+                                                                               {
                                                                                    "name":  "chat_id"
                                                                                }
                                                                            ]
@@ -41,7 +47,7 @@
                                          "operation":  "executeQuery",
                                          "query":  "=SELECT core.fn_dry_run(\u0027core.fn_plan_sync(jsonb)\u0027::regprocedure, $1::jsonb) AS r;",
                                          "options":  {
-                                                         "queryReplacement":  "={{ JSON.stringify({ domain: $(\u0027Start\u0027).item.json.domain, reminders: $(\u0027Start\u0027).item.json.reminders, declined: $(\u0027Start\u0027).item.json.declined, retire: $(\u0027Start\u0027).item.json.retire, watch_candidates: $(\u0027Start\u0027).item.json.watch_candidates, chat_id: $(\u0027Start\u0027).item.json.chat_id }) }}"
+                                                         "queryReplacement":  "={{ JSON.stringify({ domain: $(\u0027Start\u0027).item.json.domain, reminders: $(\u0027Start\u0027).item.json.reminders, declined: $(\u0027Start\u0027).item.json.declined, retire: $(\u0027Start\u0027).item.json.retire, watch_candidates: $(\u0027Start\u0027).item.json.watch_candidates, accepted: $(\u0027Start\u0027).item.json.accepted, unaccept: $(\u0027Start\u0027).item.json.unaccept, chat_id: $(\u0027Start\u0027).item.json.chat_id }) }}"
                                                      }
                                      },
                       "type":  "n8n-nodes-base.postgres",
@@ -145,9 +151,9 @@
                   {
                       "parameters":  {
                                          "operation":  "executeQuery",
-                                         "query":  "=SELECT (r-\u003e\u003e\u0027ok\u0027)::boolean AS ok, r-\u003e\u003e\u0027reason\u0027 AS reason, r-\u003e\u003e\u0027code\u0027 AS code, (r-\u003e\u003e\u0027plan_id\u0027)::int AS plan_id, r-\u003e\u003e\u0027synced_at\u0027 AS synced_at, r-\u003e\u0027created\u0027 AS created, r-\u003e\u0027moved\u0027 AS moved, r-\u003e\u0027retired\u0027 AS retired, r-\u003e\u0027skipped\u0027 AS skipped, (r-\u003e\u003e\u0027changes\u0027)::int AS changes FROM core.fn_plan_sync(($1::jsonb - \u0027_effective\u0027) || COALESCE(NULLIF(($1::jsonb)-\u003e\u0027_effective\u0027, \u0027null\u0027::jsonb), \u0027{}\u0027::jsonb)) AS r;",
+                                         "query":  "=SELECT (r-\u003e\u003e\u0027ok\u0027)::boolean AS ok, r-\u003e\u003e\u0027reason\u0027 AS reason, r-\u003e\u003e\u0027code\u0027 AS code, (r-\u003e\u003e\u0027plan_id\u0027)::int AS plan_id, r-\u003e\u003e\u0027synced_at\u0027 AS synced_at, r-\u003e\u0027created\u0027 AS created, r-\u003e\u0027moved\u0027 AS moved, r-\u003e\u0027retired\u0027 AS retired, r-\u003e\u0027skipped\u0027 AS skipped, r-\u003e\u0027accepted\u0027 AS accepted, r-\u003e\u0027unaccepted\u0027 AS unaccepted, (r-\u003e\u003e\u0027changes\u0027)::int AS changes FROM core.fn_plan_sync(($1::jsonb - \u0027_effective\u0027) || COALESCE(NULLIF(($1::jsonb)-\u003e\u0027_effective\u0027, \u0027null\u0027::jsonb), \u0027{}\u0027::jsonb)) AS r;",
                                          "options":  {
-                                                         "queryReplacement":  "={{ JSON.stringify({ domain: $(\u0027Start\u0027).item.json.domain, reminders: $(\u0027Start\u0027).item.json.reminders, declined: $(\u0027Start\u0027).item.json.declined, retire: $(\u0027Start\u0027).item.json.retire, watch_candidates: $(\u0027Start\u0027).item.json.watch_candidates, chat_id: $(\u0027Start\u0027).item.json.chat_id, _effective: ($(\u0027Dry run\u0027).item.json.r.effective || null) }) }}"
+                                                         "queryReplacement":  "={{ JSON.stringify({ domain: $(\u0027Start\u0027).item.json.domain, reminders: $(\u0027Start\u0027).item.json.reminders, declined: $(\u0027Start\u0027).item.json.declined, retire: $(\u0027Start\u0027).item.json.retire, watch_candidates: $(\u0027Start\u0027).item.json.watch_candidates, accepted: $(\u0027Start\u0027).item.json.accepted, unaccept: $(\u0027Start\u0027).item.json.unaccept, chat_id: $(\u0027Start\u0027).item.json.chat_id, _effective: ($(\u0027Dry run\u0027).item.json.r.effective || null) }) }}"
                                                      }
                                      },
                       "type":  "n8n-nodes-base.postgres",
@@ -447,6 +453,18 @@
                                                                                  },
                                                                                  {
                                                                                      "id":  "67857b5e-bcc1-503c-9160-2c2a495057dd",
+                                                                                     "name":  "accepted",
+                                                                                     "value":  "={{ $(\u0027Sync plan (atomic)\u0027).item.json.accepted }}",
+                                                                                     "type":  "array"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "8309c8f9-00bd-5a9d-9058-69f4bb610b1e",
+                                                                                     "name":  "unaccepted",
+                                                                                     "value":  "={{ $(\u0027Sync plan (atomic)\u0027).item.json.unaccepted }}",
+                                                                                     "type":  "array"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "98c501eb-9c0e-5259-af76-5cacfe885918",
                                                                                      "name":  "changes",
                                                                                      "value":  "={{ $(\u0027Sync plan (atomic)\u0027).item.json.changes }}",
                                                                                      "type":  "number"
@@ -468,7 +486,7 @@
                   },
                   {
                       "parameters":  {
-                                         "content":  "## DB-Automatik\n**Plan-Durchlauf auf dem veröffentlichten Plan (core.fn_plan_sync)**\n\nGleicht die Erinnerungen des aktiven Plans mit dem Bestand ab, ohne neue Version. Dieselbe fn läuft im Publish in derselben Transaktion. Dry run prüft vor der Karte und liefert changes (Neu + Verschoben + Weg + neu Abgelehnt). changes = 0: Anything to confirm? geht ohne Karte direkt zum Write, der nur den Stempel synced_at und watch_candidates speichert; kein Nutzer-Datenbestand ändert sich, darum kein Gate. Sonst eine Karte aus den card_lines der fn. effective.reminders_checked_on geht in den Write: Ein Tipp nach Mitternacht lehnt ein Datum von heute nicht ab. Wiederhol-Sperre je Domain. ok:false als Daten.",
+                                         "content":  "## DB-Automatik\n**Plan-Durchlauf auf dem veröffentlichten Plan (core.fn_plan_sync)**\n\nGleicht die Erinnerungen des aktiven Plans mit dem Bestand ab, ohne neue Version. Dieselbe fn läuft im Publish in derselben Transaktion. Dry run prüft vor der Karte und liefert changes (Neu + Verschoben + Weg + neu Abgelehnt + bewusst so + wieder melden). changes = 0: Anything to confirm? geht ohne Karte direkt zum Write, der nur den Stempel synced_at und watch_candidates speichert; kein Nutzer-Datenbestand ändert sich, darum kein Gate. Sonst eine Karte aus den card_lines der fn. effective geht in den Write: reminders_checked_on (ein Tipp nach Mitternacht lehnt ein Datum von heute nicht ab) und accepted_latch (Stufe je bewusst-so-Punkt; ist der Punkt beim Tipp weg, skipped resolved, ist die Stufe anders, sync_stale). accepted/unaccept: Empfehlungen der täglichen Plan-Prüfung bewusst so lassen bzw. wieder melden (agent.advisor_accepted_alerts); nur abwählbare Punkte des aktuellen Satzes, die DB prüft und baut die Kartenzeile. Wiederhol-Sperre je Domain. ok:false als Daten.",
                                          "height":  340,
                                          "width":  300,
                                          "color":  4

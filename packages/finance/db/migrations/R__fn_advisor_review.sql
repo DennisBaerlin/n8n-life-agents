@@ -73,7 +73,9 @@
 --   told_keys (Quelle finance:told_owner): cashflow_coverage, savings_squeeze, reserve_coverage (je Konto mit latch_keys),
 --   savings_goal_reached (je Ziel-ID) schweigen, wenn der Owner die Lage schon beim Eintragen gehoert hat.
 --
---   Rueckgabe jsonb: { alerts:[{metric_key,kind,value,target,drift,label,msg,priority,told_keys?,latch_keys?}],
+--   acceptable:true (maintenance_reserve_missing/_low, savings_goal_unmeasurable): darf bewusst so bleiben (core.fn_plan_sync accepted);
+--   accept_via:'bookkeeper' (savings_goal_derisk): Ausnahme nur ueber finance.savings_goal_risk_decisions.
+--   Rueckgabe jsonb: { alerts:[{metric_key,kind,value,target,drift,label,msg,priority,acceptable?,accept_via?,told_keys?,latch_keys?}],
 --     digest:{…Rohwerte, lines}, net_worth_by_class:[…], rebalanceable_drift:[…], non_rebalanceable_targets:[…],
 --     advisories:{unmapped:[…], null_tag:[…], null_price:[…], null_rate:[…], price_as_of, price_stale} }
 --   Tests: tests/db/finance/test_fn_advisor_review.sql
@@ -1173,7 +1175,9 @@ BEGIN
                WHEN a->>'kind' IN ('savings_goal_reached', 'savings_goal_unmeasurable') THEN 30
                WHEN a->>'kind' IN ('staleness', 'statement_stale', 'plan_staleness', 'risk_profile_staleness', 'fx_rate_stale') THEN 20
                WHEN a->>'kind' = 'data_quality' THEN 10
-               ELSE 50 END) ORDER BY ord), '[]'::jsonb)
+               ELSE 50 END)
+               || CASE WHEN a->>'kind' IN ('maintenance_reserve_missing', 'maintenance_reserve_low', 'savings_goal_unmeasurable') THEN '{"acceptable": true}'::jsonb
+                       WHEN a->>'kind' = 'savings_goal_derisk' THEN '{"accept_via": "bookkeeper"}'::jsonb ELSE '{}'::jsonb END ORDER BY ord), '[]'::jsonb)
       INTO v_alerts
       FROM jsonb_array_elements(v_alerts) WITH ORDINALITY t(a, ord);
 

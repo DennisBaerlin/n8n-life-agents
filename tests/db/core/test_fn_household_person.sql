@@ -165,7 +165,12 @@ BEGIN
          ('persona_sticker','premovable','fired'), ('persona_sticker','powner','fired')
   ON CONFLICT (source, key) DO UPDATE SET state='fired';
 
+  INSERT INTO agent.advisor_accepted_alerts (domain, package, person_id, metric_key, note)
+  VALUES ('career', 'career', 'premovable', 'k', 'n'), ('career', 'career', 'powner', 'k', 'n');
   r := agent.fn_remove_household_person('{"person_id":"premovable"}'::jsonb);
+  IF EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE person_id = 'premovable')
+     OR NOT EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE person_id = 'powner') THEN
+    RAISE EXCEPTION 'FAIL remove [bewusst so der Person nicht geraeumt oder fremde mit]'; END IF;
   IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL remove [unreferenzierte Person nicht geloescht: %]', r; END IF;
   IF EXISTS (SELECT 1 FROM agent.persons WHERE person_id = 'premovable') THEN
     RAISE EXCEPTION 'FAIL remove [premovable nach remove noch in agent.persons (GC?)]'; END IF;

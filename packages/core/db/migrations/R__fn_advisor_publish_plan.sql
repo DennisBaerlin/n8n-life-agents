@@ -25,7 +25,7 @@
 --       der juengste Ausgang, hoechster Durchgang); offene Zeile oder ein ausstehender weiterer Durchgang (ein Punkt hat Themen
 --       geaendert, advisor.check_max_passes nicht erreicht) -> final_check_open. Pflicht, wenn core.config
 --       <paket>.advisor.final_check_required = 'true' (Paket der Domain aus core.advisors, E2E-Domain -> echte Domain).
---     reminders, declined, retire, watch_candidates (Plan-Durchlauf core.fn_plan_sync vor Schritt 1, alles eine Transaktion; Pflicht reminders
+--     reminders, declined, retire, watch_candidates, accepted, unaccept (Plan-Durchlauf core.fn_plan_sync vor Schritt 1, alles eine Transaktion; Pflicht reminders
 --       bei <paket>.advisor.plan_sync_required = 'true', code plan_sync_missing; dessen ok:false geht unveraendert zurueck, kein Write).
 --   Naht-Backstop: vor jedem Write komponiert die fn die section_data block-weise und prueft
 --     deterministisch, dass jeder Top-Block (goal/risk_profile/target_allocation/glidepath)
@@ -78,7 +78,7 @@ DECLARE
     v_bad      TEXT;
     v_idx      INT;
     v_lines    JSONB := '[]'::jsonb;
-    v_sync_given BOOLEAN;               -- Plan-Durchlauf (reminders/declined/retire/watch_candidates) angegeben?
+    v_sync_given BOOLEAN;               -- Plan-Durchlauf (reminders/declined/retire/watch_candidates/accepted/unaccept) angegeben?
     v_sync     JSONB;
     v_rows_plan INT;                    -- Entwurf, dessen Prüfpunkte (agent.chat_prompts) den Gesamtcheck stellen
     v_rows_pass INT;
@@ -220,7 +220,7 @@ BEGIN
     END IF;
 
     -- Plan-Durchlauf: Pflicht, wenn das Paket advisor.plan_sync_required = 'true' setzt; '[]' heisst "ausdruecklich keine".
-    v_sync_given := EXISTS (SELECT 1 FROM unnest(ARRAY['reminders', 'declined', 'retire', 'watch_candidates']) k
+    v_sync_given := EXISTS (SELECT 1 FROM unnest(ARRAY['reminders', 'declined', 'retire', 'watch_candidates', 'accepted', 'unaccept']) k
                              WHERE jsonb_typeof(p->k) IS DISTINCT FROM 'null' AND btrim(COALESCE(p->>k, '')) <> '');
     IF btrim(COALESCE(p->>'reminders', '')) = '' AND jsonb_typeof(p->'reminders') IS DISTINCT FROM 'array'
        AND COALESCE(core.fn_config_get(v_pkg, 'advisor', 'plan_sync_required'), 'false') = 'true' THEN

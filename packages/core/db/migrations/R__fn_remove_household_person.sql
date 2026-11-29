@@ -14,7 +14,8 @@
 --     UPDATE entfernt — sonst waere eine referenzierte Person nie loeschbar (die Waisen-Pruefung blockte, und
 --     kein anderer Weg entfernt einen Profil-Eintrag). Echte Finanzdaten (Konten/Kredite/…) blockieren weiter
 --     ueber FK RESTRICT -> dann rollt auch die Kaskade zurueck.
---   Danach raeumt die fn die per_user-Kontexte der Person und ihre Latches (advisor, persona_sticker, persona_greet) mit.
+--   Danach raeumt die fn die per_user-Kontexte der Person, ihre Latches (advisor, persona_sticker, persona_greet) und ihre
+--   bewusst so entschiedenen Plan-Hinweise (agent.advisor_accepted_alerts) mit.
 --   p: { person_id (Pflicht) }
 --   Rueckgabe: {ok:true, person_id, removed:true, removed_from_contexts} | {ok:false, reason}
 --   Tests: tests/db/core/test_fn_household_person.sql
@@ -107,6 +108,7 @@ BEGIN
     -- Tagesgruss-Latch der Person (agent.fn_claim_persona_frame, key '<pid>:<datum>'; split_part statt LIKE: '_' im Slug)
     DELETE FROM core.notification_state
     WHERE source = 'persona_greet' AND split_part(key, ':', 1) = v_pid;
+    DELETE FROM agent.advisor_accepted_alerts WHERE person_id = v_pid;
 
     RETURN jsonb_build_object('ok', true, 'person_id', v_pid, 'removed', true, 'removed_from_contexts', v_ctx);
 END;

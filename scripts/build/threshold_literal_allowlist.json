@@ -88,6 +88,7 @@
     { "file": "packages/core/db/migrations/R__fn_plan_rollout_next.sql", "literal": "interval 30 minutes", "count": 7, "reason": "tech:Merker-Sperre bis zum Commit gegen Doppelangebot eines Schritts" },
     { "file": "packages/core/db/migrations/R__fn_plan_sync.sql", "literal": "cmp 10", "count": 1, "reason": "law:hoechstens 10 Watch-Eintraege je Plan-Sync, Eingabe-Gesetz" },
     { "file": "packages/core/db/migrations/R__fn_plan_sync.sql", "literal": "cmp 120", "count": 1, "reason": "law:Watch-Text 1-120 Zeichen, Eingabe-Gesetz" },
+    { "file": "packages/core/db/migrations/R__fn_plan_sync.sql", "literal": "cmp 200", "count": 2, "reason": "law:accepted metric_key und Grund 1-200 Zeichen, gespiegelt aus den CHECKs von agent.advisor_accepted_alerts" },
     { "file": "packages/core/db/migrations/R__fn_plan_sync.sql", "literal": "cmp 30", "count": 1, "reason": "law:hoechstens 30 Erinnerungen je Plan-Sync, Eingabe-Gesetz" },
     { "file": "packages/core/db/migrations/R__fn_plan_sync.sql", "literal": "cmp 300", "count": 1, "reason": "law:action_note hoechstens 300 Zeichen, Eingabe-Gesetz" },
     { "file": "packages/core/db/migrations/R__fn_plan_sync.sql", "literal": "cmp 80", "count": 2, "reason": "law:Label 1-80 Zeichen (Erinnerung und Beobachtung), Eingabe-Gesetz" },

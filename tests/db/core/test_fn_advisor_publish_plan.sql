@@ -364,6 +364,13 @@ BEGIN
   IF jsonb_array_length(v->'card_lines') <> 3 OR v->'card_lines'->0->>'label' IS DISTINCT FROM 'core.label.changes' OR (v->'effective'->>'reminders_checked_on') IS NULL THEN RAISE EXCEPTION 'FAIL [card] %', v; END IF;
   SELECT count(*) INTO v_cnt FROM agent.monitor_triggers WHERE domain = v_d AND label = 'Rente' AND due_date = v_due;
   IF v_cnt <> 1 OR (SELECT synced_at FROM agent.advisor_plans WHERE domain = v_d AND status = 'active') IS NULL THEN RAISE EXCEPTION 'FAIL [row] %', v_cnt; END IF;
+  -- Publish nur mit accepted ruft den Plan-Durchlauf (Pruefung der echten Domain finance ist hier unbekannt -> accept_unknown)
+  PERFORM agent.fn_advisor_save_section(jsonb_build_object('domain', v_d, 'plan_name', '__E2E__ s', 'section_key', 'goals_triggers', 'topic', 't2', 'section_content', 'y'));
+  v := agent.fn_advisor_publish_plan(jsonb_build_object('domain', v_d, 'plan_md', '# p', 'check_findings', '[]', 'check_passes', 1, 'reminders', '', 'accepted', '[{"metric_key":"k","note":"n"}]'));
+  IF v->>'code' IS DISTINCT FROM 'plan_sync_missing' THEN RAISE EXCEPTION 'FAIL [accepted ohne reminders bei Pflicht] %', v; END IF;
+  UPDATE core.config SET value = 'false' WHERE category = 'advisor' AND key = 'plan_sync_required';
+  v := agent.fn_advisor_publish_plan(jsonb_build_object('domain', v_d, 'plan_md', '# p', 'check_findings', '[]', 'check_passes', 1, 'accepted', '[{"metric_key":"k","note":"n"}]'));
+  IF v->>'code' IS DISTINCT FROM 'accept_unknown' THEN RAISE EXCEPTION 'FAIL [publish accepted -> Durchlauf] %', v; END IF;
 END $$;
 
 ROLLBACK;

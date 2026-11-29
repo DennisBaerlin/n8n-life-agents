@@ -32,6 +32,9 @@
 --   told_keys: ein alert darf told_keys:[{source,key,latch_key?}] tragen. Ist einer laut core.fn_notify_told gemeldet,
 --   wird der Merker gesetzt, der alert (bzw. mit latch_key das Element) aber nicht neu (Alertmanager inhibit_rules).
 --
+--   Bewusst so: ein Alert mit Eintrag in agent.advisor_accepted_alerts (Regel core.fn_advisor_alert_accepted) faellt vor
+--   allem anderen aus dem Satz (kein Merker, kein Budget); core.fn_advisor_accepted_refresh pflegt die Liste.
+--
 --   Budget: Ist etwas neu, belegt die fn vor dem ersten Merker den Slot des Owners (die Nachricht geht in den Owner-Chat):
 --   Waechter 'advisor_drift' normal (mehrere Domains = eine Nachricht), eigener Review-Cron 'advisor:<domain>' priority.
 --   Kein Platz -> { ok, send:false, deferred:true, alerts:[], first_run:false, digest }, keine Merker.
@@ -80,6 +83,12 @@ BEGIN
     EXECUTE format('SELECT %s($1, $2, $3)', v_fn) INTO v_result USING p_domain, p_person_id, p_observations;
     v_alerts := COALESCE(v_result->'alerts', '[]'::jsonb);
     v_digest := COALESCE(v_result->'digest', '{}'::jsonb);
+
+    -- Bewusst so entschiedene Empfehlungen fallen vor Budget-Blick und Merker aus dem Satz; ein alter Merker raeumt der Reconcile.
+    PERFORM core.fn_advisor_accepted_refresh(p_domain, p_person_id, v_alerts);
+    SELECT COALESCE(jsonb_agg(a ORDER BY ord), '[]'::jsonb) INTO v_alerts
+      FROM jsonb_array_elements(v_alerts) WITH ORDINALITY t(a, ord)
+     WHERE core.fn_advisor_alert_accepted(p_domain, p_person_id, a) IS NULL;
 
     -- Vorab-Blick ohne Schreiben: Nur eine wirklich neue Meldung belegt einen Tages-Slot. Kein Platz -> nichts gemerkt,
     -- auch nicht der Erst-Merker; der naechste Lauf meldet. v_keys vollstaendig, sonst raeumte der Reconcile gesetzte Merker.

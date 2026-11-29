@@ -104,7 +104,8 @@ BEGIN
                 OR tablename IN ('pairing_state', 'ingress_buffer', 'hitl_pending',
                                  'advisor_plan_wishes', 'dispatch_followup',   -- Mitglieder-Wuensche (Wortlaut einer Person) + Knopf-Folge-Bindung
                                  'handoff_tasks',    -- vereinbarte Plan-Aufgaben (Wortlaut + Werte einer Person)
-                                 'plan_reminder_declines'))
+                                 'plan_reminder_declines',
+                                 'advisor_accepted_alerts'))   -- Begruendung im Wortlaut des Owners
     LOOP
         EXECUTE format('REVOKE ALL ON %s FROM core_ro', v_t);
     END LOOP;

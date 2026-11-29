@@ -1782,6 +1782,7 @@ go_case() (   # go_case <remap-json> <ok|fail> -> Zugaenge aller Knoten nach dem
   jq -r '[.nodes[] | (.credentials // {} | to_entries[] | .value.id), (if has("credentials") then empty else "ohne" end)] | sort | join(",")' "$_go/out.json" 2>/dev/null
 )
 eq G.optionaler-zugang-ohne-schluessel-faellt-weg '__CRED_REQ__,ohne,ohne' "$(go_case '{}' ok)"
+eq G.pflicht-zugang-ohne-schluessel-bleibt-stehen 1 "$(go_case '{}' ok | grep -c '__CRED_REQ__')"   # Abbruch vorher: _inject_manifest_credentials die
 eq G.optionaler-zugang-vorhanden-bleibt '__CRED_REQ__,live1,live1,ohne' "$(go_case '{"__CRED_OPTX__":"live1"}' ok)"
 eq G.zugangsliste-unlesbar-alles-bleibt '__CRED_GEMINI__,__CRED_OPTX__,__CRED_OPTX__,__CRED_REQ__' "$(go_case '{}' fail)"
 # Abbruch (TERM) mitten im Superuser-SQL bzw. im Zugangsdaten-Import laesst keine Datei mit Geheimnissen liegen.

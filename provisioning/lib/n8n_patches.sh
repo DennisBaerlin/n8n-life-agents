@@ -19,6 +19,7 @@
 # der Leit-Anker fuer die Status-Erkennung.
 N8N_PATCHES=(
   "hitl-chat-no-link-fallback|n8n/node_modules/n8n-nodes-base/dist/nodes/Telegram/hitl/setup.js|31d04c90afa70dc283a47b753506e0927faff8a39587204a1f3ec7765bfbc74f|9e19ec5059ef3447d2d4ed8ce6a47bb39eea66cd2eda143705ce88d79fb9cb3c|Bestätigen im Chat fällt bei einem Telegram-Fehler still auf Link-Knöpfe zurück, die den Browser öffnen"   # lint-ignore: npm-Paketpfad unter `npm root -g`, kein Repo-Ordner
+  "memory-revive-ai-message|n8n/node_modules/@n8n/n8n-nodes-langchain/dist/utils/agent-execution/memoryManagement.js|a19c49d1762e4f5250984fc0fc26c07d9fdc2e0ceb6de4aac6f9ff365127bcaa|ada06e692278599ff3092ab3e79ae962335cddc4da283cab307a70ababb091ba|Agent V3: eine frühere Werkzeug-Runde kommt serialisiert zurück, das Chat-Gedächtnis bricht mit message.toDict is not a function ab (https://github.com/n8n-io/n8n/issues/41554)"   # lint-ignore: npm-Paketpfad unter `npm root -g`, kein Repo-Ordner
 )
 
 # _n8n_patch_pairs <id> -> JSON-Array der Ersatz-Paare
@@ -44,6 +45,16 @@ _n8n_patch_pairs() {
 ]
 JSON
       ;;
+    # memory-revive-ai-message (n8n 2.49.8 / nodes-langchain 2.49.8), getestet in tests/mock_n8n_patch/memory_revive_cases.js:
+    #   buildMessagesFromSteps uebernimmt step.action.messageLog[0] ungeprueft; eine aus den Ausfuehrungs-Metadaten zurueckgespielte
+    #   Runde ist dort ein serialisiertes {lc, kwargs} -> wieder zur AIMessage machen (der Gratis-Weg loest den Fall nicht aus).
+    memory-revive-ai-message) cat <<'JSON'
+[
+  ["        const existingAIMessage = step.action.messageLog?.[0];",
+   "        let existingAIMessage = step.action.messageLog?.[0];\n        if (existingAIMessage && typeof existingAIMessage.toDict !== 'function') {\n            existingAIMessage = new messages_1.AIMessage(existingAIMessage.lc === 1 && existingAIMessage.kwargs ? existingAIMessage.kwargs : existingAIMessage);\n        }"]
+]
+JSON
+      ;;
     *) return 1 ;;
   esac
 }
@@ -52,6 +63,7 @@ JSON
 _n8n_patch_anchor() {
   case "$1" in
     hitl-chat-no-link-fallback) printf '%s' "const webhookInfo = (await GenericFunctions_1.apiRequest.call(context, 'POST', 'getWebhookInfo', {}));" ;;
+    memory-revive-ai-message) printf '%s' 'const existingAIMessage = step.action.messageLog?.[0];' ;;
     *) return 1 ;;
   esac
 }

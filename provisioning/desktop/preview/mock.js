@@ -4,7 +4,8 @@
 //                   blocked, hints, interrupted, dmg, complete, wizard, laptop
 //   ?lang=en|ko     Sprache der Seiten (Standard de)
 //   ?os=win         Windows statt Mac      ?screen=<name>  direkt zu einem Bildschirm (z. B. power, report, uninstall)
-//   ?hold=1         Laden bzw. Starten bleibt stehen (Fortschritt aufnehmen)   ?fail=<code>  Docker holen scheitert
+//   ?hold=1         Laden bleibt stehen (Fortschritt aufnehmen), ?hold=start beim Verbund-Start nach dem Laden
+//   ?nomb=1         Verbund-Start ohne Größe vom Register (Laden ohne MB)   ?fail=<code>  Docker holen scheitert
 //   ?waitfail=<code>  Warten auf Docker scheitert (z. B. docker-closed)   ?corefail=<code>  Start des Verbunds scheitert (z. B. docker-network)
 //   ?kit=1         Notfallblatt schon abgehakt   ?kitfail=kit-write|kit-unavailable  Speichern scheitert (Bildschirme backupKit, backupDir)
 //   ?click=<id>    nach dem Bildschirm einmal den Knopf mit dieser id drücken, z. B. next (Hauptknopf) oder trash
@@ -167,8 +168,15 @@
       return { verdict: verdict() };
     },
     start_core: async () => {
+      const total = q.get('nomb') ? 0 : 612;
+      for (let mb = 0; mb <= 612; mb += 153) {
+        emit('core-progress', { stage: 'download', done_mb: total ? mb : 0, total_mb: total });
+        await wait(250);
+        if (q.get('hold') === '1' && mb >= 306) await new Promise(() => {});
+      }
+      emit('core-progress', { stage: 'start' });
       await wait(700);
-      if (q.get('hold')) await new Promise(() => {});
+      if (q.get('hold') === 'start') await new Promise(() => {});
       if (q.get('corefail')) throw q.get('corefail');
       if (fall !== 'wizard') throw 'compose-missing';
       return 5881;
@@ -188,7 +196,7 @@
     uninstall_plan: () => ({ data_volumes: ['lifeagents_pgdata', 'lifeagents_n8n'], power: { os: 'mac', ac: {} }, autostart: { kind: 'mac-launch-agent', path: '' }, docker_installed_by_us: fall === 'missing' }),
     uninstall_run: async () => (await wait(900), { failed: [], deviations: [] }),
     error_report: () =>
-      'lifeagents Fehlerbericht\napp: 0.1.0\nsystem: ' + os + ' 15.1 arm64\narbeitsspeicher: 16 GB, freier platz: 240 GB\npruefungen: os-version=ok, ram=ok, disk=ok\ndocker: ready docker-desktop 27.3.1 (API 1.47)\njournal: inventory:done, core-started:done\nfilevault: on\nletzter fehler: keiner\n',
+      'lifeagents Fehlerbericht\napp: 0.1.0\nsystem: ' + os + ' 15.1 arm64\narbeitsspeicher: 16 GB, freier platz: 240 GB\npruefungen: os-version=ok, ram=ok, disk=ok\ndocker: ready docker-desktop 27.3.1 (API 1.47)\njournal: inventory:done, core-started:done\nfilevault: on\nletzter fehler: keiner\nkern: keiner\n',
     open_link: () => null,
   };
 

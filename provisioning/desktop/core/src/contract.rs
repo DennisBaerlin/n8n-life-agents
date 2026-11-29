@@ -1,45 +1,30 @@
 //! Die schmale Schnittstelle zwischen Start-App und dem Rest des Systems, an einer Stelle.
 //!
-//! Namen von Paket 1 (Compose-Betriebsart, Branch-Stand 2026-11-06; Quelle der Volume-Liste ist
-//! `provisioning/lib/runtime.sh` `LA_STATE_VOLUMES`), Befehle von Paket 4 (Wizard, `ctl.js`). Ändert sich dort
-//! etwas, ändert sich nur diese Datei. Die Compose-Datei kommt später als signiertes Release-Asset (Paket 5);
-//! bis dahin liegt keine im App-Paket, und die App zeigt „fehlt in dieser Test-Fassung“.
+//! Namen des Docker-Verbunds und seines Kerns (`provisioning/compose/stack.sh`, Vertrag im Kopf von
+//! `provisioning/lib/stack_core.sh`), Befehle des Fragebogens (`ctl.js`). Ändert sich dort etwas, ändert sich nur diese
+//! Datei. Die Compose-Datei trägt die App eingebaut (Release-Pin des master); Werte, Volumes und Container legt der Kern an.
 
-/// Compose-Projektname (`LA_PROJECT` von Paket 1, Standard). Jedes Objekt trägt ihn im Namen.
+/// Compose-Projektname (`LA_PROJECT`, Standard). Jedes Objekt trägt ihn im Namen.
 pub const PROJECT: &str = "lifeagents";
 /// Label an allen Diensten, Netzen und Volumes; Wert = Projektname. Ein Treffer mit unserem Namen, aber ohne
 /// dieses Label, heißt Abbruch (Plan, Einwand 29).
 pub const LABEL: &str = "io.lifeagents.install";
-/// Dienste des ersten Starts nach der Zustimmung. `master` wartet per `depends_on` auf eine gesunde Datenbank,
-/// `edge` ist der einzige Dienst mit veröffentlichtem Port. n8n und gateway startet der `master` selbst.
+/// Dienste, die `stack up` startet. Ihre Abbilder lädt die App vorher selbst (Journal, Fehlerart beim Laden); die
+/// übrigen lädt der `master` später selbst.
 pub const FIRST_SERVICES: [&str; 4] = ["anchor", "postgres", "master", "edge"];
-/// Zustandsführende Volumes (`external` in compose.yml): legt die App vor dem ersten Start mit Label an.
-/// Eine Zeile, weil `contract_lint` 33 diese Liste mit `LA_STATE_VOLUMES` in runtime.sh vergleicht.
-#[rustfmt::skip]
-pub const STATE_VOLUMES: [&str; 9] = ["pgdata", "n8n_home", "etc_n8n", "etc_la", "var_la", "rt_tree", "gw_state", "ts_state", "wizard_state"];
 /// Container-Name des `master` (für `docker exec`), Muster `<projekt>-<dienst>`.
 pub const MASTER_CONTAINER: &str = "lifeagents-master";
 /// Kern (`stack <verb> --json`, `provisioning/lib/stack_core.sh`) als Kurzlauf-Container aus dem Abbild des `master`.
-/// Der Name ist Vertrag: Der Kern findet darüber sein eigenes Abbild (`rt_self_image`/`rt_core_container` in runtime.sh).
-/// Name, Etikett und Socket gleicht `contract_lint` 33 mit runtime.sh und `setup.sh boot-start` ab.
+/// Der Name ist Vertrag: Der Kern findet darüber sein eigenes Abbild (`rt_self_image`/`rt_core_container` in runtime.sh),
+/// und ein zweiter Kern scheitert an ihm, bevor er etwas ändert. Name und Socket gleicht `contract_lint` 33 mit
+/// runtime.sh und `setup.sh boot-start` ab.
 pub const CORE_CONTAINER: &str = "lifeagents-core";
-/// Etikett eines master-Abbilds mit Kern (`rt_image_has_core`, Wert `1`); Abbilder von vor dem Kern tragen es nicht.
-pub const CORE_IMAGE_LABEL: &str = "io.lifeagents.core";
-/// Docker-Zugang im Container (Fähigkeits-Prüfung und Kern).
+/// Docker-Zugang im Kern-Container.
 pub const DOCKER_SOCKET_MOUNT: &str = "type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock";
-/// Name der Compose-Datei im Ressourcen-Ordner der App (bis Paket 5 eine andere Quelle festlegt).
+/// Name der Compose-Datei im Ressourcen-Ordner der App.
 pub const COMPOSE_FILE: &str = "compose.yml";
-/// Pflicht-Variablen jedes Compose-Aufrufs (Datei `--env-file` der App, nie im argv).
-pub const PORT_VAR: &str = "LA_EDGE_PORT";
-pub const PG_PASSWORD_VAR: &str = "LA_PG_SUPERPW";
-/// Tailscale-Rechnername (`ts_name`); nicht geheim, steht ohnehin in öffentlichen Zertifikats-Protokollen.
-pub const TS_HOSTNAME_VAR: &str = "LA_TS_HOSTNAME";
-/// Volume mit dem Tailscale-Zustand: Gibt es es schon, lief das Gerät bisher unter `ts_name::FALLBACK`.
-pub const TS_STATE_VOLUME: &str = "ts_state";
-/// Hinweise für den Fragebogen: flüchtige Datei `<HINTS_DIR>/hints.env` im `master` (0600, `KEY=wert`), neu
-/// geschrieben vor jedem Öffnen des Fragebogens. Bewusst keine Umgebungsvariablen (Leitung 2026-11-06): Die stünden
-/// dauerhaft in `docker inspect`. Jeder Schlüssel nur, wenn gefunden; alle Werte privat.
-pub const HINTS_DIR: &str = "/run/lifeagents-wizard";
+/// Test-Bauten ohne Release-Pin: master-Abbild aus der Umgebung der App (nie aus einer Datei), Schreibweise wie der Pin.
+pub const MASTER_IMAGE_VAR: &str = "LA_MASTER_IMAGE";
 /// Heimnetz-Adresse des Rechners (Paperless vorausfüllen),
 pub const HOST_IP_VAR: &str = "LA_HOST_IP";
 /// MyFRITZ-Name der FritzBox (`<kennung>.myfritz.net`, `suggest.rs`),
@@ -55,30 +40,27 @@ pub const USER_LANG_VAR: &str = "LA_USER_LANG";
 /// Ordner-Vorschläge für „Wohin sichern?“: `<art>|<pfad>;…` mit art `icloud|onedrive|dropbox|documents` (`suggest.rs`).
 pub const BACKUP_CANDIDATES_VAR: &str = "LA_BACKUP_CANDIDATES";
 /// Fragebogen im Änderungs-Modus (Menüpunkt „Sicherungsordner ändern …“): `node <WIZARD_SERVER> --backup-dir`, danach wie
-/// bei der Einrichtung `WizardUrl`/`WizardStatus` (Phasen `backup_dir`, `backup_done`); er endet nach „Fertig“ selbst.
+/// bei der Einrichtung `StackWizardUrl`/`WizardStatus` (Phasen `backup_dir`, `backup_done`); er endet nach „Fertig“ selbst.
 pub const WIZARD_SERVER: &str = "/opt/lifeagents/provisioning/wizard/server.js";
-/// Zweiter freier Port auf 127.0.0.1, nur für den Wizard (veröffentlicht vom Dienst `edge`).
-pub const WIZARD_PORT_VAR: &str = "LA_WIZARD_PORT";
-/// Suchbereich für den freien Port (wie im Testpaket).
+/// Port-Spanne des Kerns auf 127.0.0.1 (`SC_PORT_FIRST`/`SC_PORT_LAST` in stack_core.sh): Vorschau auf der Seite „Das wird
+/// geändert“ und Prüfung der Fragebogen-Adresse.
 pub const PORT_RANGE: (u16, u16) = (5880, 5899);
-/// Volume der Fähigkeits-Prüfung (Plan Nr. 9): mit unserem Label, nach der Prüfung immer wieder entfernt.
-pub const PROBE_VOLUME: &str = "lifeagents_probe";
 
 /// Steuerung des Wizards im `master` (Paket 4): `docker exec lifeagents-master node <CTL> <befehl>`, je eine
 /// JSON-Zeile auf stdout. Die `lifeagents`-CLI gibt es im `master` erst nach der Installation.
 pub const WIZARD_CTL: &str = "/opt/lifeagents/provisioning/wizard/ctl.js";
 
 pub enum MasterCmd {
-    /// `{"url":"http://127.0.0.1:<port>/start?t=<einmalwert>"}`: Einmal-Wert, 10 Minuten gültig, ein neuer Aufruf
-    /// macht den alten ungültig. Er liegt nur im Arbeitsspeicher des `master`.
-    WizardUrl,
+    /// Kern im `master` (`stack wizard-url --hints-stdin --json`, wie setup.sh): legt die Hinweise von stdin als flüchtige
+    /// Datei für den Fragebogen ab (`/run/lifeagents-wizard/hints.env`, 0600; bewusst keine Umgebungsvariablen, die stünden
+    /// dauerhaft in `docker inspect`) und gibt den Einmal-Link `{"url":"http://127.0.0.1:<port>/start?t=…"}` (10 Minuten
+    /// gültig, ein neuer Aufruf macht den alten ungültig). Nur über `DockerCall::MasterIn`.
+    StackWizardUrl,
     /// `{"phase":"questions|installing|failed|pairing|connected|handoff","step":"…"}`. Bei `handoff` übernimmt die
     /// App (Dauerbetrieb, Fertig).
     WizardStatus,
     /// Nach der letzten App-Seite: Der Wizard löscht seinen Fortschritt und endet.
     PowerDone,
-    /// Vor dem Entfernen (Nr. 17): Telegram-Webhook zurücksetzen. Exit 0 = erledigt. Gehört zu Paket 2.
-    ReleaseWebhook,
     /// Notfallblatt (Sicherungs-Schlüssel) auf stdout. Geheim: die Ausgabe geht nur in die Datei in Downloads, nie in
     /// Fehlerbericht, Journal oder Log (`backup.rs`).
     BackupKit,
@@ -110,10 +92,9 @@ impl MasterCmd {
             v
         };
         let v: Vec<&str> = match self {
-            MasterCmd::WizardUrl => vec!["node", WIZARD_CTL, "url"],
+            MasterCmd::StackWizardUrl => vec!["stack", "wizard-url", "--hints-stdin", "--json"],
             MasterCmd::WizardStatus => vec!["node", WIZARD_CTL, "status"],
             MasterCmd::PowerDone => vec!["node", WIZARD_CTL, "power-done"],
-            MasterCmd::ReleaseWebhook => vec!["lifeagents", "telegram", "release-webhook"],
             MasterCmd::BackupKit => vec!["lifeagents", "backup", "key", "--file", "-"],
             MasterCmd::BackupToken => vec!["lifeagents", "backup", "key", "--token"],
             MasterCmd::BackupList => vec!["lifeagents", "backup", "list", "--json"],
@@ -129,9 +110,4 @@ impl MasterCmd {
 pub fn is_our_name(name: &str) -> bool {
     let n = name.trim_start_matches('/');
     n.starts_with(&format!("{PROJECT}-")) || n.starts_with(&format!("{PROJECT}_"))
-}
-
-/// `lifeagents_pgdata` usw.
-pub fn state_volume_names() -> Vec<String> {
-    STATE_VOLUMES.iter().map(|v| format!("{PROJECT}_{v}")).collect()
 }

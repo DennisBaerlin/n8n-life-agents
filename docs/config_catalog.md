@@ -284,7 +284,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `bank_todo_nudge_days` | `7,21` | string | Nach so vielen Tagen fragt der Bot beim Bank-Zettel nach. | packages/finance/db/migrations/R__fn_bank_todos.sql |
+| `bank_todo_nudge_days` | `7,21` | string | Nach so vielen Tagen fragt der Bot beim Bank-Zettel nach. | packages/finance/db/migrations/R__fn_advisor_review.sql<br>packages/finance/db/migrations/R__fn_bank_todos.sql |
 | `cash_tracking_declined` | `false` | boolean | Bar-Einkäufe nicht eintragen; der Bot fragt beim nächsten Bar-Einkauf kurz nach. | packages/finance/db/migrations/R__fn_cash_route.sql |
 | `coverage_buffer_eur` | `250` | number >= 0 | Puffer in Euro, unter den der vorausgesagte Kontostand nicht fallen soll. | packages/finance/db/migrations/R__fn_account_outlook.sql |
 | `depot_cover_warn_pct` | `10` | number 0..100 | Ab wie viel Prozent Kursminus unter dem Ziel-Geld ein Depot gelb wird (darunter grau). | packages/finance/db/migrations/R__fn_depot_cover_state.sql |

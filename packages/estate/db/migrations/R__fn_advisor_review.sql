@@ -13,7 +13,7 @@
 --   core.context_scopes-Zeile -> agent.fn_context_persons('estate_overview') ist leer -> der Eval-Cron
 --   faechert household (person_id NULL). Delta zu career: statt eines Plan-Sidecars sind die Register-Tabellen
 --   die Wahrheit; die Luecken rechnet estate.fn_gap_report() (doppel-guardet).
---   Config: advisor.estate_review_days (core.fn_config_get, Default 365).
+--   Config: advisor.estate_review_days (core.fn_config_require, fehlt die Zeile: config_missing).
 --
 --   Metriken (alle latch-faehig ueber metric_key):
 --     (A) Staleness je Erwachsenem: person_records.last_reviewed_at aelter als advisor.estate_review_days
@@ -38,7 +38,7 @@
 --   Der Core-Wrapper faengt nur eine fehlende fn ab, nicht ein RAISE innerhalb.
 --
 --   Rollen-Pfad: aufgerufen vom Core-Wrapper unter dem Haupt-RW-Credential (Owner/DDL) -> erreicht estate.*
---   + core.fn_household_persons()/fn_config_get() (DEFINER-Fenster) + finance.* (via fn_gap_report, guarded).
+--   + core.fn_household_persons()/fn_config_require() (DEFINER-Fenster) + finance.* (via fn_gap_report, guarded).
 --   estate.-qualifiziert (der Wrapper pinnt nur pg_catalog -> alles schema-qualifiziert). STABLE/INVOKER.
 --   Rueckgabe jsonb: { ok:true, alerts:[{metric_key,kind,label,value,target?,msg}], digest:{…,lines} }.
 --   Alerts nur, wenn mind. ein estate.onboarding_state-Abschnitt completed ist ("erst einladen, dann mahnen").
@@ -62,12 +62,7 @@ DECLARE
     v_lines        jsonb;
     r              record;
 BEGIN
-    -- estate-eigener Config-Key; Default 365, defensiv gegen fehlende/leere Zeile.
-    BEGIN
-        v_stale_days := COALESCE(NULLIF(core.fn_config_get('estate', 'advisor', 'estate_review_days'), '')::numeric, 365);
-    EXCEPTION WHEN OTHERS THEN
-        v_stale_days := 365;
-    END;
+    v_stale_days := core.fn_config_require('estate', 'advisor', 'estate_review_days')::numeric;
 
     -- Eine Gap-Quelle (doppel-guardet): Vorsorge-Dokumente, Register-Feld-Luecken, finance-Nachlass-Felder.
     v_report     := estate.fn_gap_report();

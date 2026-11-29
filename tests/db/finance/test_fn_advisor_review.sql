@@ -437,8 +437,8 @@ DECLARE
   v_prior text := to_char(date_trunc('year', current_date) - interval '1 day', 'YYYY-MM-DD'); -- 31.12. Vorjahr
   v_curr  text := to_char(date_trunc('year', current_date), 'YYYY-MM-DD');                     -- 01.01. lfd. Jahr
 BEGIN
-  -- (A1) unseeded default-on (M2): kein tax_year_nudge-Config-Eintrag -> Vorjahr-Stempel feuert den Nudge.
-  DELETE FROM core.config WHERE category = 'advisor' AND key = 'tax_year_nudge';
+  -- (A1) Standard an (Manifest true): Vorjahr-Stempel feuert den Nudge.
+  UPDATE core.config SET value = default_value WHERE category = 'advisor' AND key = 'tax_year_nudge';
   UPDATE agent.core_contexts SET metadata = jsonb_build_object('facts', jsonb_build_object(
       '_meta', jsonb_build_object('last_confirmed_at', v_prior)))
   WHERE name = 'financial_planning';
@@ -774,7 +774,7 @@ BEGIN
                  WHERE a->>'kind'='cashflow_coverage' AND (a->>'target')::numeric = 1000) THEN
     RAISE EXCEPTION 'FAIL [L5]: cashflow_buffer_pct=0.50 nicht geehrt (target!=1000), alerts=%', r->'alerts'; END IF;
   RAISE NOTICE 'PASS [L5: cashflow_buffer_pct=0.50 geehrt (target=1000)]';
-  DELETE FROM core.config WHERE category='advisor' AND key IN ('cashflow_buffer_pct','cashflow_buffer_nudge');
+  UPDATE core.config SET value = default_value WHERE category='advisor' AND key IN ('cashflow_buffer_pct','cashflow_buffer_nudge');
 
   -- (L6) leer / income=0: alle rp pausieren -> income NULL -> kein Alert, kein Crash
   UPDATE finance.recurring_payments SET status='paused';
@@ -1395,7 +1395,7 @@ END $$;
 ROLLBACK TO SAVEPOINT fx_stale;
 
 
--- Bank-Zettel: solange ein setup-Punkt laeuft, schweigt recurring_never_started; ab 21 Tagen kommt es wieder.
+-- Bank-Zettel: solange ein setup-Punkt laeuft, schweigt recurring_never_started; nach der letzten Nachfrage (Standard 21 Tage) kommt es wieder.
 DO $$
 DECLARE v_a int; v_b int; v_rp int; v_due date := core.fn_today() - 40; r jsonb;
 BEGIN
@@ -1416,6 +1416,12 @@ BEGIN
   r := finance.fn_advisor_review('finance');
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') a WHERE a->>'metric_key' = 'recurring_missing:' || v_rp) THEN
     RAISE EXCEPTION 'FAIL [nach 21 Tagen wieder]: %', r->'alerts'; END IF;
+  -- die Frist ist die letzte Nachfrage des Bank-Zettels (finance.bank_todo_nudge_days, 2. Wert), keine eigene Zahl
+  UPDATE core.config SET value = '7,30' WHERE category = 'finance' AND key = 'bank_todo_nudge_days';
+  r := finance.fn_advisor_review('finance');
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') a WHERE a->>'metric_key' = 'recurring_missing:' || v_rp) THEN
+    RAISE EXCEPTION 'FAIL [Frist folgt bank_todo_nudge_days]: %', r->'alerts'; END IF;
+  UPDATE core.config SET value = default_value WHERE category = 'finance' AND key = 'bank_todo_nudge_days';
   RAISE NOTICE 'PASS Bank-Zettel und nie gestartet';
 END $$;
 

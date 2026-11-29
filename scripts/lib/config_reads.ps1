@@ -132,7 +132,8 @@ function Find-VariableFallback([string]$Code, [string]$Mask, [int]$Pos) {
     if ($next -ge 0) { $rest = $rest.Substring(0, $next) }
     $lit = "('(?:[^']|'')*'|-?\d+(?:\.\d+)?|true|false)"
     $best = $null
-    foreach ($rx in @("(?i)COALESCE\(\s*$var(?:\s*::\s*[a-z]+)?\s*,\s*$lit", "(?i)(?<![\w.])$var\s*:=\s*$lit\s*;", "(?i)CASE\s+WHEN\s+$var\b[^;]*?\bELSE\s+$lit\s+END")) {
+    foreach ($rx in @("(?i)COALESCE\(\s*$var(?:\s*::\s*[a-z]+)?\s*,\s*$lit", "(?i)(?<![\w.])$var\s*:=\s*$lit\s*;", "(?i)CASE\s+WHEN\s+$var\s*(?:IS\s+(?:NOT\s+)?NULL|~|(?:=|<>)\s*'')[^;]*?\bELSE\s+$lit\s+END")) {
+        # CASE nur mit Pruefung auf fehlend/unlesbar: CASE WHEN v * 100 = trunc(...) THEN 0 ELSE 1 END ist kein Rueckfall.
         $h = [regex]::Match($rest, $rx)
         if ($h.Success -and ($null -eq $best -or $h.Index -lt $best.Index)) { $best = $h }
     }
@@ -368,6 +369,8 @@ function Test-ConfigReadScanner {
         @{ sql = "v_def constant jsonb := '{`"s`":900}';`nFOR v_k IN SELECT jsonb_object_keys(v_def) LOOP v_t := core.fn_config_get('core','w', v_k);"; want = 'w.s=900' }
         @{ sql = "IF core.fn_config_get('core','a','k')::int > 5 THEN x := 1; END IF;`nSELECT count(*) INTO v_cnt FROM t;`nRETURN COALESCE(v_cnt, 60);"; want = 'a.k=-' }
         @{ sql = "v_w := core.fn_config_get('core','a','k')::int;`nx := coalesce(v_w, 99);";                      want = 'a.k=99' }
+        @{ sql = "v_c := core.fn_config_get('core','a','k');`nx := CASE WHEN v_c ~ '^\d+$' THEN v_c::int ELSE 2 END;"; want = 'a.k=2' }
+        @{ sql = "v_b := core.fn_config_require('core','a','k')::numeric;`nx := CASE WHEN v_b * 100 = 1 THEN 0 ELSE 1 END;"; want = 'a.k=-!' }
         @{ sql = "SELECT value AS w FROM core.config WHERE category='a' AND key='k';";                             want = 'a.k=-' }
         @{ sql = "x := COALESCE((SELECT NULLIF(c.value,'')::int FROM core.config c WHERE c.category='a' AND c.key='k'), 99);"; want = 'a.k=99' }
         @{ sql = "SELECT value FROM core.config WHERE category = v_cat; DELETE FROM core.config WHERE value = 'x';"; want = 'core.config.*.*=-' }

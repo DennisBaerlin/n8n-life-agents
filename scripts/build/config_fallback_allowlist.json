@@ -1,5 +1,5 @@
 {
-  "_comment": "Ausnahmen von scripts/config_fallback_lint.ps1 je (where, read, fallback). reason: none:<warum> (ohne Rueckfall) | failclosed:<warum> (fehlend = aus) | optional:<warum> (Merkmal nur eines Pakets) | unread:<warum> (Manifest-Key ohne Leser) | debt:<warum> (Bestand im Umbau). Nur schrumpfen; ein neuer Eintrag braucht den Grund.",
+  "_comment": "Ausnahmen von scripts/config_fallback_lint.ps1 je (where, read, fallback). reason: none:<warum> (ohne Rueckfall) | failclosed:<warum> (fehlend = aus) | optional:<warum> (Merkmal nur eines Pakets) | unread:<warum> (Manifest-Key ohne Leser) | debt:<warum> (Bestand mit Ausloeser, nur schrumpfen). Nur schrumpfen; ein neuer Eintrag braucht den Grund.",
   "allow": [
     { "where": "agent.guide.tool_invite_household_member / Load bot username", "read": "telegram.bot_username", "fallback": "-", "count": 1, "reason": "none: ohne Namen gibt es keinen Einladungs-Link" },
     { "where": "core.sub_load_config / Load core.config", "read": "core.config.*.*", "fallback": "-", "count": 1, "reason": "none: laedt alle Zeilen fuer die Agenten, kein Wert je Schluessel" },
@@ -22,17 +22,6 @@
     { "where": "packages/core/db/migrations/R__fn_reminder_allowed.sql", "read": "cron_enable.l.cron_key", "fallback": "-", "count": 1, "reason": "none: Schluessel kommt aus core.cron_labels; fehlende Zeile = aus (fail-closed)" },
     { "where": "packages/core/db/migrations/R__fn_reminders_overview.sql", "read": "schedule.l.cron_key", "fallback": "-", "count": 1, "reason": "none: Schluessel kommt aus core.cron_labels; ohne Zeitplan keine Uhrzeit in der Uebersicht" },
     { "where": "packages/estate/db/migrations/R__fn_preview_case.sql", "read": "general.bundesland", "fallback": "-", "count": 1, "reason": "none: Pflichtangabe, Standard ist leer (fail-closed)" },
-    { "where": "packages/career/db/migrations/R__fn_advisor_review.sql", "read": "advisor.career_plan_stale_days", "fallback": "365", "count": 1, "reason": "debt: Rueckfall statt core.fn_config_require (Umbau A4 Paket K)" },
-    { "where": "packages/core/db/migrations/R__fn_app_verify_init_data.sql", "read": "app.init_data_max_age_s", "fallback": "3600", "count": 1, "reason": "debt: Rueckfall statt core.fn_config_require (Umbau A4 Paket K)" },
-    { "where": "packages/estate/db/migrations/R__fn_advisor_review.sql", "read": "advisor.estate_review_days", "fallback": "365", "count": 1, "reason": "debt: Rueckfall statt core.fn_config_require (Umbau A4 Paket K)" },
-    { "where": "packages/finance/db/migrations/R__fn_advisor_review.sql", "read": "advisor.cashflow_buffer_nudge", "fallback": "true", "count": 1, "reason": "debt: Rueckfall statt core.fn_config_require (Umbau A4 Paket K)" },
-    { "where": "packages/finance/db/migrations/R__fn_advisor_review.sql", "read": "advisor.cashflow_buffer_pct", "fallback": "0.10", "count": 1, "reason": "debt: Rueckfall statt core.fn_config_require (Umbau A4 Paket K)" },
-    { "where": "packages/finance/db/migrations/R__fn_advisor_review.sql", "read": "advisor.drift_pace_pp", "fallback": "10", "count": 1, "reason": "debt: Rueckfall statt core.fn_config_require (Umbau A4 Paket K)" },
-    { "where": "packages/finance/db/migrations/R__fn_advisor_review.sql", "read": "advisor.plan_stale_days", "fallback": "365", "count": 1, "reason": "debt: Rueckfall statt core.fn_config_require (Umbau A4 Paket K)" },
-    { "where": "packages/finance/db/migrations/R__fn_advisor_review.sql", "read": "advisor.risk_profile_stale_days", "fallback": "365", "count": 1, "reason": "debt: Rueckfall statt core.fn_config_require (Umbau A4 Paket K)" },
-    { "where": "packages/finance/db/migrations/R__fn_advisor_review.sql", "read": "advisor.savings_squeeze_nudge", "fallback": "true", "count": 1, "reason": "debt: Rueckfall statt core.fn_config_require (Umbau A4 Paket K)" },
-    { "where": "packages/finance/db/migrations/R__fn_advisor_review.sql", "read": "advisor.tax_year_nudge", "fallback": "true", "count": 1, "reason": "debt: Rueckfall statt core.fn_config_require (Umbau A4 Paket K)" },
-    { "where": "packages/finance/db/migrations/R__fn_advisor_review.sql", "read": "finance.fx_stale_days", "fallback": "7", "count": 1, "reason": "debt: Rueckfall statt core.fn_config_require (Umbau A4 Paket K)" },
-    { "where": "packages/finance/db/migrations/R__fn_advisor_review.sql", "read": "finance.statement_stale_days", "fallback": "45", "count": 1, "reason": "debt: Rueckfall statt core.fn_config_require (Umbau A4 Paket K)" }
+    { "where": "packages/core/db/migrations/R__fn_app_verify_init_data.sql", "read": "app.init_data_max_age_s", "fallback": "3600", "count": 1, "reason": "debt: Mini-App-Anmeldung, Aenderung nur mit Vorher/Nachher (Owner-Regel, ein Fehler sperrt den Owner aus); Ausloeser: naechste App-Arbeit mit Vorher/Nachher" }
   ]
 }

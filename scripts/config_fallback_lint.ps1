@@ -15,7 +15,7 @@
 #   failclosed:<warum>  Rueckfall 'false' oder keiner: fehlend = aus (Notschalter)
 #   optional:<warum>    Merkmal, das nur ein Paket deklariert; fehlende Zeile = Merkmal aus
 #   unread:<warum>      Manifest-Key ohne Leser (where = packages/<pkg>/manifest.json, fallback '-')
-#   debt:<warum>        Bestands-Rueckfall waehrend des Umbaus auf fn_config_require; die Liste schrumpft nur
+#   debt:<warum>        Bestands-Rueckfall, der noch nicht umgebaut werden darf, mit Ausloeser; die Liste schrumpft nur
 # Rot dort: reason passt nicht, doppelter Eintrag, count weicht ab, Eintrag ohne Fund. Selbst- und Scope-Asserts (Erkennung defekt,
 # nichts gelesen) sind ebenfalls Fehler.
 # Aufruf: .\scripts\config_fallback_lint.ps1 [-Verbose] [-Baseline] [-Root <Baum>]   (-Root nur fuer den Test)

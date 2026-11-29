@@ -127,7 +127,6 @@
     { "file": "packages/finance/db/migrations/R__fn_account_everyday_basis.sql", "literal": "cmp 3", "count": 2, "reason": "debt: Alltagsbasis nutzt die juengsten 3 Auszuege; Fenster pruefen, kein Manifest-Key" },
     { "file": "packages/finance/db/migrations/R__fn_advisor_review.sql", "literal": "cmp 2", "count": 1, "reason": "debt: gekuendigt-Erkennung nach 2 uebersprungenen Ausfuehrungen in Folge; pruefen, kein Key" },
     { "file": "packages/finance/db/migrations/R__fn_advisor_review.sql", "literal": "cmp 5", "count": 4, "reason": "tech: Anzeige-Deckel: hoechstens 5 Namen im Datenqualitaets-Hinweis, Rest als und n weitere" },
-    { "file": "packages/finance/db/migrations/R__fn_advisor_review.sql", "literal": "interval 21 days", "count": 1, "reason": "debt: Variante nie gestartet kehrt nach 21 Tagen zurueck; gleich finance.bank_todo_nudge_days (2. Wert), lesen statt fest" },
     { "file": "packages/finance/db/migrations/R__fn_app_holding_transactions.sql", "literal": "cmp 5", "count": 2, "reason": "tech: Anzeige-Deckel Transaktionsliste (bis 5 voll, sonst 4 + Sammelzeile)" },
     { "file": "packages/finance/db/migrations/R__fn_app_payment_rows.sql", "literal": "cmp 7", "count": 2, "reason": "tech: Anzeige-Deckel Zahlungsliste (ab 9 Gruppen erste 7 + Sammelzeile, UX-Konzept)" },
     { "file": "packages/finance/db/migrations/R__fn_app_payment_rows.sql", "literal": "cmp 8", "count": 2, "reason": "tech: Anzeige-Deckel Zahlungsliste (ab 9 Gruppen erste 7 + Sammelzeile, UX-Konzept)" },

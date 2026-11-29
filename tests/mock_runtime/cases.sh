@@ -1755,29 +1755,35 @@ gs_case() (   # -> "<ordner>|<import-ordner>|<datei>|<geheimnis-in-argv?>"
   printf '%s|%s' "$(cat "$_gs/perm" 2>/dev/null)" "$leak"
 )
 eq G.einspielung-ordner-privat-ohne-argv '750:root:n8n|750:root:n8n|640:root:n8n|nein' "$(gs_case)"
-# Optionaler Zugang ohne Schluessel (Manifest required:false, inject_credentials legt ihn nicht an): sein Platzhalter faellt aus dem
-# Knoten, sonst lehnt n8n das Veroeffentlichen des ganzen Workflows ab ("Credential … no longer exists", seit n8n 2.46). Ein fehlender
-# Pflicht-Zugang bleibt als Platzhalter stehen (Fehler sichtbar statt still entfernt).
+# Optionaler Zugang ohne Schluessel (Manifest required:false bzw. Host _CRED_HOST_OPTIONAL, inject_credentials legt ihn nicht an):
+# sein Platzhalter faellt aus dem Knoten, sonst lehnt n8n 2.49.8 das Veroeffentlichen des ganzen Workflows ab ("Credential … no longer
+# exists"). Bleiben: ein vorhandener optionaler Zugang (live-id), ein fehlender Pflicht-Zugang (Fehler sichtbar) und bei nicht lesbarer
+# Zugangsliste jeder Platzhalter (sonst verloere ein vorhandener Zugang still seine Bindung).
 # real-path-test: none (die Ablehnung beim Veroeffentlichen zeigt nur ein echtes n8n; einmal im Test-Verbund belegt)
-go_case() (   # -> Zugaenge des Knotens nach dem Patchen, sortiert
+go_case() (   # go_case <remap-json> <ok|fail> -> Zugaenge aller Knoten nach dem Patchen, sortiert ("ohne" = Knoten ohne Zugang)
   local _go="$W/go"; rm -rf "$_go"; mkdir -p "$_go/in" "$_go/repo/packages/core/workflows"
-  printf '{"id":"wfO","name":"core.cron_x","nodes":[{"id":"n1","credentials":{"httpCustomAuth":{"id":"__CRED_OPTX__","name":"Opt X"},"httpHeaderAuth":{"id":"__CRED_REQ__","name":"Req"}}},{"id":"n2","credentials":{"httpCustomAuth":{"id":"__CRED_OPTX__","name":"Opt X"}}}]}' \
+  printf '%s' '{"id":"wfO","name":"core.cron_x","nodes":[{"id":"n1","credentials":{"httpCustomAuth":{"id":"__CRED_OPTX__","name":"Opt X"},"httpHeaderAuth":{"id":"__CRED_REQ__","name":"Req"}}},{"id":"n2","credentials":{"httpCustomAuth":{"id":"__CRED_OPTX__","name":"Opt X"}}},{"id":"n3","credentials":{"googlePalmApi":{"id":"__CRED_GEMINI__","name":"Google Gemini(PaLM) Api account"}}}]}' \
     > "$_go/repo/packages/core/workflows/wfO-core.cron_x.json"
   printf '{"credentials":{"optx":{"placeholder":"__CRED_OPTX__","name":"Opt X","type":"httpCustomAuth","required":false},"req":{"placeholder":"__CRED_REQ__","name":"Req","type":"httpHeaderAuth","required":true}}}' \
     > "$_go/repo/packages/core/manifest.json"
   printf 'INGRESS_ID_KEY=test-fake-ingress-key\n' > "$_go/core.env"
+  # shellcheck source=/dev/null
+  . "$ROOT/provisioning/lib/inject_credentials.sh"
   # hand-injected: die Umgebung des Deploy-Schritts ist die Eingabe des Falls; geprueft wird nur die gepatchte Datei
   export N8N_API_KEY=x REPO_ROOT="$_go/repo" N8N_OWNER_ENV_FILE="$_go/core.env" LIFEAGENTS_DEPLOY_FULL=1 N8N_USER=n8n N8N_ENV_FILE=/dev/null
+  GO_REMAP="$1"; GO_LIST="$2"
   require_cmd() { :; }; require_su_tools() { :; }; n8n_bin_path() { printf /bin/true; }; _wf_noncore_agents() { :; }
-  _list_existing_creds() { printf '[]'; }; _build_cred_remap() { printf '{}'; }; _resolve_owner_chat_id() { printf 0; }
-  _schedule_placeholder_map() { printf '{}'; }; _hitl_chat_approval() { _HITL_CHAT_APPROVAL_VAL=false; }
+  _list_existing_creds() { [ "$GO_LIST" = ok ] && printf '[]'; }; _build_cred_remap() { printf '%s' "$GO_REMAP"; }
+  _resolve_owner_chat_id() { printf 0; }; _schedule_placeholder_map() { printf '{}'; }; _hitl_chat_approval() { _HITL_CHAT_APPROVAL_VAL=false; }
   _app_path() { printf 'test-fake-app-path-77'; }; _deactivate_live_triggers() { _DEPLOY_DEACTIVATED=(); }
   _wf_deploy_context() { printf ctx; }; n8n_input_dir() { printf '%s' "$_go/in"; }
   n8n_cli_env() { cp "$(ls -d "$_go"/in/n8n_wf_deploy.*)"/import/*.json "$_go/out.json"; return 1; }
   ( deploy_workflows core ) >/dev/null 2>&1
   jq -r '[.nodes[] | (.credentials // {} | to_entries[] | .value.id), (if has("credentials") then empty else "ohne" end)] | sort | join(",")' "$_go/out.json" 2>/dev/null
 )
-eq G.optionaler-zugang-ohne-schluessel-faellt-weg '__CRED_REQ__,ohne' "$(go_case)"
+eq G.optionaler-zugang-ohne-schluessel-faellt-weg '__CRED_REQ__,ohne,ohne' "$(go_case '{}' ok)"
+eq G.optionaler-zugang-vorhanden-bleibt '__CRED_REQ__,live1,live1,ohne' "$(go_case '{"__CRED_OPTX__":"live1"}' ok)"
+eq G.zugangsliste-unlesbar-alles-bleibt '__CRED_GEMINI__,__CRED_OPTX__,__CRED_OPTX__,__CRED_REQ__' "$(go_case '{}' fail)"
 # Abbruch (TERM) mitten im Superuser-SQL bzw. im Zugangsdaten-Import laesst keine Datei mit Geheimnissen liegen.
 # real-path-test: none (ein Abbruch laesst sich im echten Installer nicht planbar ausloesen; die Attrappe haelt genau dort an)
 gk_case() (   # gk_case driver|creds -> Anzahl Dateien, die der Abbruch liegen liess (Treiber: neue /tmp/la_drv.*, Import: Eingabe-Ordner)

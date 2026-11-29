@@ -46,6 +46,8 @@ _cred_host_placeholder_names() {
   printf '__CRED_ANTHROPIC__\tAnthropic account\tanthropicApi\n'
   printf '__CRED_HARNESS__\tlifeagents test harness auth\thttpHeaderAuth\n'
 }
+# Host-Zugaenge ohne Pflicht-Antwort (Schritt 5 unten: GOOGLE_API_KEY); fehlen sie, entfernt deploy_workflows ihren Platzhalter.
+_CRED_HOST_OPTIONAL='__CRED_GEMINI__'
 
 # _cred_pkg_manifest <pkg>  -> Pfad des Paket-Manifests (REPO_ROOT in provision.sh gesetzt,
 #   im Standalone-CLI-Kontext exportiert _pkg_resolve_env REPO_ROOT=$LIFEAGENTS_LIB; deploy_workflows

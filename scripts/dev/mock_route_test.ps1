@@ -454,10 +454,10 @@ if ($isOrch -and -not $Discover -and @($cases).Count -gt 0) {
     if ($ok) { $passed++; Write-Host "    [PASS]" -ForegroundColor Green } else { $failed++; Write-Host "    [FAIL] Chat-Speicher: Antwort fehlt, Denkblock gespeichert oder Tool-Runde verloren" -ForegroundColor Red }
 }
 
-# --- Zwei Werkzeug-Runden in einer Nachricht: beide im Router-Gedaechtnis, Speichern und Wiedereinlesen ohne Absturz ---
-# Mock-Szenario __mock_two_tool_rounds__: der Router ruft agent.finance zweimal nacheinander, dann das Signal. n8n spielt die
-# fruehere Runde beim zweiten Durchlauf serialisiert zurueck ({lc, kwargs} statt AIMessage); bricht das Speichern daran
-# (message.toDict is not a function), endet der Lauf im Fehler-Ausgang des Agenten. Die Folge-Nachricht liest beide Runden ein.
+# --- Zwei Werkzeug-Runden in einer Nachricht: beide im Router-Gedaechtnis, die Folge-Nachricht liest sie ohne Fehler ---
+# Mock-Szenario __mock_two_tool_rounds__: der Router ruft agent.finance zweimal nacheinander, dann das Signal. Rot, wenn n8n nur die
+# letzte Runde speichert. Den Abbruch "message.toDict is not a function" (serialisiert zurueckgespielte Runden) loest der
+# Attrappen-Weg nicht aus, auch nicht mit Karte (docs/reference/provisioning.md *n8n-Patches*).
 if ($isOrch -and -not $Discover -and @($cases).Count -gt 0) {
     $extra++
     Write-Host ""
@@ -471,15 +471,12 @@ if ($isOrch -and -not $Discover -and @($cases).Count -gt 0) {
         $base = Get-MaxExecId -WfId $TargetWfId -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY
         Send-TelegramIngress -IngressUrl $ingress.Url -Secret $ingress.Secret -ChatId $chatId -FromUid $PairedUid -Text '__mock_two_tool_rounds__' | Out-Null
         $ex = Wait-ExecResolvingGates -WfId $TargetWfId -AfterId $base -Approve $false -Container $Container -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY -TimeoutSec $Timeout
-        $errMsg = ''; try { $errMsg = [string]$ex.data.resultData.error.message } catch { }
         $routerReqs = @(Get-MockLlmRequests -Container $Container | Where-Object { $_.task -eq '__mock_two_tool_rounds__' -and @($_.offered | Where-Object { "$_" -like 'Call_*' }).Count -gt 0 }).Count
         $answers = @(Get-MockTelegramRequests -Container $Container | Where-Object { $_.method -eq 'sendMessage' -and [string]$_.body.chat_id -eq "$chatId" -and [string]$_.body.text -like '*Zwei Runden ok*' }).Count
-        # Ein Werkzeug-Aufruf steht je nach n8n-Fassung als content-Block tool_use oder als tool_calls an der AI-Zeile.
-        $toolUse = "(EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(message->'content') = 'array' THEN message->'content' END) b WHERE b->>'type' = 'tool_use')" +
-                   " OR jsonb_array_length(CASE WHEN jsonb_typeof(message->'tool_calls') = 'array' THEN message->'tool_calls' ELSE '[]'::jsonb END) > 0)"
+        $toolUse = "EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(message->'content') = 'array' THEN message->'content' END) b WHERE b->>'type' = 'tool_use')"
         $toolRows = [int](Invoke-ScalarSql "SELECT count(*) FROM agent.orchestrator_chat_memory WHERE session_id = '$chatId' AND $toolUse;")
-        if ($Verbose) { Write-Host "    Execution=$($ex.status)  Router-Anfragen=$routerReqs  Antworten=$answers  Werkzeug-Zeilen=$toolRows  Meldung=$errMsg" -ForegroundColor DarkGray }
-        $ok = $ex -and ($ex.status -eq 'success') -and ($errMsg -notmatch 'toDict') -and ($routerReqs -eq 3) -and ($answers -eq 1) -and ($toolRows -eq 2)
+        if ($Verbose) { Write-Host "    Execution=$($ex.status)  Router-Anfragen=$routerReqs  Antworten=$answers  Werkzeug-Zeilen=$toolRows" -ForegroundColor DarkGray }
+        $ok = $ex -and ($ex.status -eq 'success') -and ($routerReqs -eq 3) -and ($answers -eq 1) -and ($toolRows -eq 2)
         if ($ok) {
             $base = Get-MaxExecId -WfId $TargetWfId -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY
             Send-TelegramIngress -IngressUrl $ingress.Url -Secret $ingress.Secret -ChatId $chatId -FromUid $PairedUid -Text '__mock_thinking_binding__' | Out-Null

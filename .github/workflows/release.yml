@@ -1,5 +1,5 @@
 # Release-Artefakt-Action. Auf einen SemVer-Tag baut sie den getrackten Install-Baum als
-# reproduzierbares tar.gz + SHA256-Sidecar und laedt beide als Release-Assets hoch, dazu den Bootstrap-
+# reproduzierbares tar.gz und laedt es als Release-Asset hoch, dazu den Bootstrap-
 # Launcher provisioning/install.sh als Asset `install.sh` (stabiler Einstieg .../releases/latest/download/
 # install.sh, nicht main). Oeffentliches Repo: install.sh / provisioning/lib/fetch_release.sh laden die Assets
 # anonym (kein Token). Dazu der Linux-Einrichter als Asset `setup.sh` (provisioning/setup.sh mit dem Abbild-Pin der compose.yml)
@@ -43,7 +43,7 @@ jobs:
           grep -Eq '^  master:[[:space:]]+&img_master[[:space:]]+\$\{LA_MASTER_IMAGE:-[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}\}[[:space:]]*$' provisioning/compose/compose.yml \
             || { echo "::error::provisioning/compose/compose.yml traegt keinen Release-Pin des master-Images — vor dem Tag: .\\scripts\\build_master_image.ps1 -Version <tag>, Pin committen."; exit 1; }
 
-      - name: Build tar.gz + SHA256-Sidecar
+      - name: Build tar.gz
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -63,7 +63,6 @@ jobs:
             exit 1
           fi
 
-          sha256sum "${TARBALL}" > "${TARBALL}.sha256"
           # Bootstrap-Launcher und Compose-Datei des Docker-Verbunds als eigene Assets (byte-gleich mit dem Tag; die
           # Start-App traegt dieselbe compose.yml eingebaut). SHA256SUMS entsteht erst im Job desktop-assets, wenn auch
           # DMG und EXE vorliegen.
@@ -126,8 +125,7 @@ jobs:
             echo "::error::Release ${TAG} ist bereits unterschrieben — Assets bleiben unveraendert. Neu bauen nur als neues Tag."
             exit 1
           fi
-          # .sha256-Sidecar bleibt fuer Installationen ohne Schluesselbund (und aeltere CLIs); SHA256SUMS ist die signierte Liste.
-          gh release upload "${TAG}" "${TARBALL}" "${TARBALL}.sha256" install.sh setup.sh compose.yml --clobber
+          gh release upload "${TAG}" "${TARBALL}" install.sh setup.sh compose.yml --clobber
 
   # Start-App: DMG (macOS arm64, Ad-hoc-Signatur) und Windows-Setup, gebaut im selben
   # Lauf aus dem Tag-Commit (die eingebaute compose.yml prueft desktop-build.yml gegen die Datei des Tags). Eigene Pruefkette:

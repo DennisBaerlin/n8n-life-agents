@@ -15,7 +15,7 @@
 (function () {
   var W = 360, H = 560, SCALE = 2, PW = W * SCALE, PH = H * SCALE, FPS = 25, BITRATE = 1800000, T = 5.2;
   var SCHEMES = {
-    dunkel: { chat: '#0E1317', bubble: '#1B2329', bar: '#1B2329', page: '#1B2329', card: '#12181D', sk: '#3A4650', skSoft: '#2A343C', accent: '#5DB7DD', line: '#2A343C', finger: '#EEF3F6', ring: '#12181D' }
+    dunkel: { chat: '#0E1317', bubble: '#1B2329', bar: '#1B2329', band: '#1B2329', surface: '#12181D', sk: '#3A4650', skSoft: '#2A343C', accent: '#5DB7DD', line: '#2A343C', finger: '#EEF3F6', ring: '#12181D' }
   };
   function ease(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
   function span(t, a, b) { return ease((t - a) / (b - a)); }
@@ -26,8 +26,10 @@
   var BTN = { x: 16, y: H - 54, w: 56, h: 38 };
   var TELEGRAM_BLUE = '#2AABEE', TEXT = { btn: '', title: '' };
   function fitButton(c) { c.font = '600 15px ' + FONT; BTN.w = Math.ceil(c.measureText(TEXT.btn).width) + 24; }
-  // Reihen des Bildschirms „Vermoegen“: Zeile 1 klappt auf.
-  var ROW_H = 58, ROW_GAP = 8, ROW_TOP = 168, EXPAND = 74, TAP_ROW = 1;
+  // Reihen des Bildschirms „Vermoegen“: Zeile 1 klappt auf. Huelle wie die echte Seite (docs/reference/ui.md, Listen-Flaechen):
+  // Kopf-Band, Abschnitts-Band, Zeilen ohne Luecke auf durchgehender Flaeche mit Trennlinie.
+  var HEAD_H = 150, SEC_TOP = HEAD_H + 8, SEC_H = 28;
+  var ROW_H = 58, ROW_GAP = 0, ROW_TOP = SEC_TOP + SEC_H, EXPAND = 74, TAP_ROW = 1;
 
   function drawChat(c, s) {
     rr(c, 0, 0, W, H, 0, s.chat);
@@ -41,35 +43,40 @@
     rr(c, inputX, H - 42, Math.max(40, W - inputX - 28), 12, 6, s.skSoft);
   }
   function drawRow(c, s, y, h, open, labelW) {
-    rr(c, 16, y, W - 32, h, 14, s.card);
-    rr(c, 32, y + 16, labelW, 11, 5, s.sk);
-    rr(c, 32, y + 34, labelW * 0.55, 8, 4, s.skSoft);
-    rr(c, W - 110, y + 20, 60, 12, 6, s.sk);
-    var cx = W - 38, cy = y + 26, d = open * Math.PI;
+    rr(c, 20, y + 16, labelW, 11, 5, s.sk);
+    rr(c, 20, y + 34, labelW * 0.55, 8, 4, s.skSoft);
+    rr(c, W - 102, y + 20, 60, 12, 6, s.sk);
+    var cx = W - 28, cy = y + 26, d = open * Math.PI;
     c.save(); c.translate(cx, cy); c.rotate(d); c.strokeStyle = s.sk; c.lineWidth = 3; c.lineCap = 'round';
     c.beginPath(); c.moveTo(-5, -3); c.lineTo(0, 3); c.lineTo(5, -3); c.stroke(); c.restore();
     if (h > ROW_H + 4) {
-      c.save(); c.beginPath(); c.rect(16, y + ROW_H - 4, W - 32, h - ROW_H + 4); c.clip();
-      c.fillStyle = s.line; c.fillRect(32, y + ROW_H, W - 64, 1);
+      c.save(); c.beginPath(); c.rect(0, y + ROW_H - 4, W, h - ROW_H + 4); c.clip();
+      c.fillStyle = s.line; c.fillRect(20, y + ROW_H, W - 40, 1);
       [0, 1].forEach(function (i) {
         var ry = y + ROW_H + 13 + i * 26;
-        rr(c, 40, ry, [120, 90][i], 9, 4, s.skSoft);
-        rr(c, W - 100, ry, 50, 9, 4, s.skSoft);
+        rr(c, 28, ry, [120, 90][i], 9, 4, s.skSoft);
+        rr(c, W - 90, ry, 50, 9, 4, s.skSoft);
       });
       c.restore();
     }
+    c.fillStyle = s.line; c.fillRect(0, y + h - 1, W, 1);
   }
   function drawApp(c, s, top, open) {
     c.save(); c.translate(0, top);
-    rr(c, 0, 0, W, H + 30, [18, 18, 0, 0], s.page);
+    rr(c, 0, 0, W, H + 30, [18, 18, 0, 0], s.surface);
+    rr(c, 0, 0, W, HEAD_H, [18, 18, 0, 0], s.band);
+    c.fillStyle = s.line; c.fillRect(0, HEAD_H, W, 1);
     rr(c, W / 2 - 18, 8, 36, 4, 2, s.sk);
     c.font = '700 21px ' + FONT; c.textBaseline = 'middle'; c.fillStyle = s.finger;
     c.fillText(TEXT.title, 20, 35);
-    rr(c, 16, 56, W - 32, 96, 16, s.card);
-    c.save(); c.beginPath(); c.roundRect(16, 56, W - 32, 96, 16); c.clip(); c.fillStyle = s.accent; c.fillRect(16, 56, W - 32, 4); c.restore();
-    rr(c, 32, 76, 90, 9, 4, s.skSoft);
-    rr(c, 32, 96, 190, 24, 10, s.sk);
-    rr(c, 32, 130, 150, 8, 4, s.skSoft);
+    rr(c, 20, 66, 90, 9, 4, s.skSoft);
+    rr(c, 20, 86, 190, 24, 10, s.sk);
+    rr(c, 20, 120, 150, 8, 4, s.skSoft);
+    c.fillStyle = s.line; c.fillRect(0, SEC_TOP, W, 1);
+    rr(c, 0, SEC_TOP + 1, W, SEC_H - 2, 0, s.band);
+    c.fillStyle = s.line; c.fillRect(0, SEC_TOP + SEC_H - 1, W, 1);
+    rr(c, 20, SEC_TOP + 10, 96, 8, 4, s.skSoft);
+    rr(c, W - 130, SEC_TOP + 10, 110, 8, 4, s.skSoft);
     var y = ROW_TOP, lab = [120, 150, 100, 130];
     for (var i = 0; i < 4; i++) {
       var h = ROW_H + (i === TAP_ROW ? open * EXPAND : 0);

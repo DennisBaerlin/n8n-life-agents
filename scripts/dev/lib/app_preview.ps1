@@ -9,13 +9,16 @@
 # $RepoRoot muss gesetzt sein. Katalog, Datenmodell und Seite werden bei jedem Aufruf frisch gelesen.
 # Die Text-Map (ui.t) entsteht wie in agent.fn_ui_texts_for: jeder {kind:'tpl'}-Key im Dokument + jeder Enum-Wert-Key
 # <enum>.<wert> + die Shell-Keys des Dispatchers; ein Key, den der Katalog nicht kennt, bricht ab (Tippfehler im Modell).
-#   Get-AppPreviewPage -Scheme light|dark [-Width 390] [-ExpandKids] [-NoTransitions] [-CalmHome] [-Screen <name>] [-FullHeight]  -> HTML-String
+#   Get-AppPreviewPage -Scheme light|dark [-Width 390] [-ExpandKids] [-NoTransitions] [-CalmHome] [-Screen <name>] [-FullHeight] [-State <lage>]  -> HTML-String
 #     -Width         feste CSS-Breite des body in px (Headless-Chrome-Mindestbreite ~500 px), 0 = natuerlich
 #     -ExpandKids    klappt die letzte aufklappbare Zeile der Startseite auf (Kinder-Zeile; zeigt das Aufklappen)
 #     -NoTransitions keine CSS-Uebergaenge (deterministische Aufnahme)
 #     -CalmHome      Startseite ohne Hinweise, nur das gruene "Alles in Ordnung" (Doku-Bild: der Sollzustand, nicht die Alarme)
 #     -Screen        oeffnet diesen Reiter (Name aus screens im Datenmodell) statt der Startseite
 #     -FullHeight    Tab-Leiste fliesst am Seitenende statt fixiert (Aufnahme ganzer Bildschirme)
+#     -State         Lage, die das Datenmodell nicht traegt, weil sie die ganze Antwort betrifft: refusal (Ablehnungs-Satz),
+#                    nothing (keine Bildschirme), single (ein Bildschirm, keine Tab-Leiste), neterror (Abruf scheitert),
+#                    empty-section (erster Abschnitt der Startseite ohne Zeilen)
 # Dunkel gilt unabhaengig vom Geraet: ohne Telegram-Theme haengen die Flaechen an prefers-color-scheme, auf einem hell
 # eingestellten Geraet waere sonst nur der Akzent dunkel. Get-AppPreviewPage ersetzt dafuer die Regel
 # '@media (prefers-color-scheme: dark)' der Seite durch '@media all', ohne Farbwerte zu kopieren.
@@ -24,7 +27,7 @@ $script:AppPreviewUtf8NoBom = [System.Text.UTF8Encoding]::new($false)
 # Shell-Keys wie v_shell in core.fn_app_screen (Titel, Neu laden, Luecke, leer, Summe, Formate) + das ok-Banner (-CalmHome)
 $script:AppPreviewShellKeys = @('core.app.title', 'core.app.reload', 'core.app.ask_chat', 'core.app.gap', 'core.app.nothing', 'core.app.sum',
                                 'core.fmt.empty', 'core.fmt.default_suffix', 'core.fmt.yes', 'core.fmt.no', 'core.fmt.removed',
-                                'core.app.all_good')
+                                'core.app.all_good', 'core.app.error.denied')
 
 function Get-AppPreviewDataText {
     [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'app_preview_data.json'), $script:AppPreviewUtf8NoBom)
@@ -73,7 +76,8 @@ function Get-AppPreviewUiJson {
 
 function Get-AppPreviewPage {
     param([ValidateSet('light', 'dark')][string]$Scheme = 'light', [int]$Width = 0, [switch]$ExpandKids, [switch]$NoTransitions, [switch]$CalmHome,
-          [string]$Screen = '', [switch]$FullHeight)
+          [string]$Screen = '', [switch]$FullHeight,
+          [ValidateSet('', 'refusal', 'nothing', 'single', 'neterror', 'empty-section')][string]$State = '')
     $ui = Get-AppPreviewUiJson
     $data = Get-AppPreviewDataText
     # Seite wie im Build (core.main_app_serve) + fetch-Stub statt Server, ohne Telegram-Skript. Hell/Dunkel fest ueber
@@ -104,8 +108,16 @@ function Get-AppPreviewPage {
              "window.__APP_PREVIEW__ = $data;" +
              "window.__APP_PREVIEW__.ui = $ui;" +
              $(if ($CalmHome) { "window.__APP_PREVIEW__.banners = [{ state: 'ok', icon: 'check', target: null, text: { kind: 'tpl', value: 'core.app.all_good', params: {} } }];" } else { '' }) +
+             "(function (D, st) {" +
+             "  if (st === 'nothing') D.screens = [];" +
+             "  if (st === 'single') D.screens = D.screens.slice(0, 1);" +
+             "  if (st === 'empty-section') { var s0 = D.views[D.screens[0].screen].sections[0]; s0.items = []; delete s0.value; }" +
+             "})(window.__APP_PREVIEW__, '$State');" +
              "window.fetch = function (url, opts) {" +
              "  var D = window.__APP_PREVIEW__, body = {}, resp;" +
+             "  if ('$State' === 'neterror') return Promise.reject(new Error('net'));" +
+             "  if ('$State' === 'refusal') return Promise.resolve({ ok: true, json: function () { return Promise.resolve({ ok: false, ui: D.ui, text: { kind: 'tpl', value: 'core.app.error.denied', params: {} } }); } });" +
+             "  if (!D.screens.length) return Promise.resolve({ ok: true, json: function () { return Promise.resolve({ ok: true, ui: D.ui, screens: [], bot: D.bot }); } });" +
              "  try { body = JSON.parse((opts && opts.body) || '{}'); } catch (e) { body = {}; }" +
              "  var home = D.screens[0].screen;" +
              "  var withBanners = function (s) { return Object.assign({}, D.views[s], { banners: s === home ? D.banners : [] }); };" +

@@ -297,7 +297,8 @@ BEGIN
   INSERT INTO agent.advisor_plans (domain, person_id, plan_name, status, version, interview_state, updated_at)
   VALUES ('career', 'erika', 'K', 'draft', 1, '{}', now() - interval '5 days') RETURNING id INTO v_id2;
   r := core.fn_advisor_resume_due(p_in);
-  IF jsonb_array_length(r->'items') <> 0 OR core.fn_notify_told('advisor_resume', 'erika:career:' || v_id2 || ':1') THEN
+  IF jsonb_array_length(r->'items') <> 0 OR core.fn_notify_told('advisor_resume', 'erika:career:' || v_id2 || ':1')
+     OR core.fn_notify_told('advisor_resume', 'erika:finance:' || v_id || ':1') THEN
     RAISE EXCEPTION 'FAIL [24 zweiter Plan erinnert]: %', r; END IF;
   r := core.fn_advisor_resume_due(jsonb_set(p_in, '{plan_order}', '["career","finance"]'));
   IF r->'items'->0->>'domain' IS DISTINCT FROM 'career' OR jsonb_array_length(r->'items') <> 1 THEN
@@ -309,7 +310,9 @@ BEGIN
   UPDATE agent.advisor_plans SET updated_at = now() - interval '5 days' WHERE id = v_id;
   INSERT INTO core.notification_state (source, key, state, last_fired_at) VALUES
     ('next_step_day', 'erika:' || to_char(core.fn_today() - 1, 'YYYY-MM-DD') || ':1', 'fired', now() - interval '1 day'),
-    ('next_step_offer', 'erika:plan:finance:draft:1:1', 'fired', now() - interval '2 days');
+    ('next_step_offer', core.fn_next_step_offer_keys('erika', 'plan:finance', 'draft',
+        (SELECT floor(extract(epoch FROM ap.updated_at))::bigint FROM agent.advisor_plans ap WHERE ap.id = v_id))->'repeat'->>0,
+     'fired', now() - interval '2 days');
   SELECT jsonb_agg(to_jsonb(n) ORDER BY n.source, n.key) INTO it FROM core.notification_state n WHERE n.source LIKE 'next_step%';
   r := core.fn_advisor_resume_due(p_in);
   IF jsonb_array_length(r->'items') <> 1 THEN RAISE EXCEPTION 'FAIL [25 Versand]: %', r; END IF;

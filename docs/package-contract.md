@@ -147,8 +147,8 @@ The host seeds them into the package's own state table via `seed_data.sh` (`_see
   (`fn_onboarding_progress_event` and the setup nudges read only `sections`), it never blocks the path to other areas.
   A started plan (draft) has its own reminder, `agent.advisor.cron_resume_nudge` (`core.fn_advisor_resume_due`: 4 / 14
   idle days on the draft, then silence; never about agreed items still open after publishing — that list comes once,
-  then stays visible in the menu; texts name the plan with `<pkg>.plan.name`). Both nudges share `core.fn_nudge_stage`: at most one follow-up per person and day across
-  them, and the setup nudge stays silent for the owner while a started plan is the next step. The menu reads it from `core.fn_advisor_plan_status` (own DEFINER window for `core_ro`;
+  then stays visible in the menu; texts name the plan with `<pkg>.plan.name`). Both nudges share `core.fn_nudge_stage`:
+  at most one follow-up per person and day across them, and the setup nudge stays silent for the owner while a started plan is the next step. The menu reads it from `core.fn_advisor_plan_status` (own DEFINER window for `core_ro`;
   `fn_onboarding_overview` stays sections-only, its card/cron callers never pay for or fail on package fns; a failing
   package fn degrades to neutral) — the one address for state `none|draft|gaps|complete`, `open` = `gaps_fn`, `ready`/`missing` = `readiness_fn`, `can_write`
   = owner, as the plan tools are `owner_only`. Available once no *gating* section of the package is open (same

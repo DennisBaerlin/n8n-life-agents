@@ -938,7 +938,7 @@ repos:
       - id: run-watched-test
         name: run_watched_test (streamed log, heartbeat before the command ends, exit file and passed-through exit code; no Docker)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/run_watched_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/run_watched_test.ps1
         pass_filenames: false
         files: ^scripts/(lib/(session_status|native_process)|dev/run_watched(_test)?)\.ps1$
 
@@ -1371,12 +1371,12 @@ repos:
         pass_filenames: false
         files: ^scripts/(comment_lint|dev/comment_lint_test|lib/git_sandbox)\.ps1$
 
-      - id: session-stall-check-test
-        name: session_stall_check_test (a session blocked on an unanswered last tool call is reported; idle, fresh, deleted-worktree and copied-request lines are not; no Docker)
+      - id: session-watch-test
+        name: session_watch_test (leader status table - states and deadlines per sub-session from notes, heartbeats, process tree and transcript; privacy of the output; read-only; no Docker)
         language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_stall_check_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_watch_test.ps1
         pass_filenames: false
-        files: ^scripts/dev/session_stall_check(_test)?\.ps1$
+        files: ^scripts/(dev/session_watch(_test)?|lib/session_watch)\.ps1$
 
       - id: scheduled-task-check-test
         name: scheduled_task_check_test (a repo task without the shared final-step reference or with an old notification block is reported; foreign tasks are skipped; no Docker)

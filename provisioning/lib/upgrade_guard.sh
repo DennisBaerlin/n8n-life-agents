@@ -357,6 +357,8 @@ upgrade_finish() {
   local backup
   backup="$(read_env_value "$UPGRADE_MARKER" BACKUP || true)"
   rm -f "$UPGRADE_MARKER"
+  # Korrektur-Ordner der vorigen n8n-Fassung: erst jetzt, der neue Container laeuft mit seinen eigenen (lib/n8n_patches.sh).
+  if declare -F n8n_patches_prune >/dev/null; then n8n_patches_prune; fi
   if [ -d "$UPGRADE_BACKUP_DIR" ]; then
     local old
     find "$UPGRADE_BACKUP_DIR" -maxdepth 1 -name 'pre-upgrade-*.dump.gpg' -printf '%T@\t%p\n' 2>/dev/null \

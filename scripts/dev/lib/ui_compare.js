@@ -57,7 +57,8 @@
       var renamed = !other.some(function (o) { return o.sec === it.sec; });
       var same = other.filter(function (o) { return o.label === it.label && (o.sec === it.sec || (renamed && o.si === it.si)); })[0];
       if (same) {
-        if (same.text !== it.text) n += markUnits(it, same, oldSide ? 'cmp-old' : 'cmp-chg');
+        // Abweichung ausserhalb der bekannten Teile (z. B. neues Bild neben dem Namen): ganze Zeile markieren, sonst bliebe sie stumm
+        if (same.text !== it.text) { var m = markUnits(it, same, oldSide ? 'cmp-old' : 'cmp-chg'); if (!m) { it.el.classList.add(oldSide ? 'cmp-old' : 'cmp-chg'); m = 1; } n += m; }
         return;
       }
       var moved = other.filter(function (o) { return o.label === it.label; })[0];

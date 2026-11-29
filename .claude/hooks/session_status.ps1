@@ -1,0 +1,89 @@
+# Hook PostToolUse, Stop, Notification, StopFailure, SessionEnd: haelt den Status-Zettel dieser Session unter
+# <Haupt-Checkout>/.claude/session-status/<session_id>.json (gitignored). Vertrag mit dem Leser der Leitung
+# (scripts/lib/session_watch.ps1): state, since, last_beat, worktree, bg[{name,type}], waiting_for, hook; keine Pfade,
+# keine Befehlszeilen, kein Nachrichtentext. Blockiert nie: keine Ausgabe, immer Exit 0. ASCII-only.
+# Test: scripts/dev/session_status_hook_test.ps1.
+$ErrorActionPreference = 'Stop'
+try {
+    . "$PSScriptRoot\..\..\scripts\lib\session_status.ps1"
+
+    $reader = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false))
+    $raw = $reader.ReadToEnd().Trim()
+    if (-not ($raw.StartsWith('{') -and $raw.EndsWith('}'))) { exit 0 }
+    if ($raw.Length -lt 1000000) {
+        $in = $raw | ConvertFrom-Json
+    } else {
+        # Windows PowerShell 5.1 parst hoechstens 2 MB JSON; grosse Werkzeug-Ausgaben: nur die Kopf-Felder greifen.
+        $head = @{}
+        foreach ($k in 'session_id', 'hook_event_name', 'agent_id', 'cwd') {
+            $m = [regex]::Match($raw, '"' + $k + '"\s*:\s*"((?:[^"\\]|\\.)*)"')
+            if ($m.Success) { $head[$k] = $m.Groups[1].Value.Replace('\\', '\') }
+        }
+        $in = [pscustomobject]$head
+    }
+
+    $id = [string]$in.session_id
+    $hook = [string]$in.hook_event_name
+    if ($id -notmatch '^[A-Za-z0-9-]{1,64}$') { exit 0 }
+    # CLAUDE_PROJECT_DIR bleibt die Start-Wurzel der Session; cwd wandert mit jedem cd.
+    $start = if ($env:CLAUDE_PROJECT_DIR) { $env:CLAUDE_PROJECT_DIR } else { [string]$in.cwd }
+    $place = Get-SessionRepoPlace $start
+    if (-not $place) { exit 0 }
+
+    $dir = Get-SessionStatusDir $place.Main
+    $file = [System.IO.Path]::Combine($dir, "$id.json")
+    $oldState = ''; $oldSince = ''; $oldBg = @()
+    if ([System.IO.File]::Exists($file)) {
+        try {
+            $text = [System.IO.File]::ReadAllText($file)
+            $old = $text | ConvertFrom-Json
+            $oldState = [string]$old.state
+            $oldBg = @($old.bg | Where-Object { $_ })
+            # Aus dem Text, weil PowerShell 7 ISO-Zeiten beim Parsen in DateTime wandelt.
+            if ($text -match '"since":\s*"([^"]+)"') { $oldSince = $Matches[1] }
+        } catch { }
+    }
+
+    $bg = @()
+    $waiting = ''
+    switch ($hook) {
+        'PostToolUse' {
+            # Ein Unteragent arbeitet neben dem beendeten Zug: die Hintergrund-Laeufe bleiben stehen.
+            if ($in.agent_id -and $oldState -eq 'waiting_bg') { $state = 'waiting_bg'; $bg = $oldBg } else { $state = 'working' }
+        }
+        'Stop' {
+            foreach ($t in @($in.background_tasks)) {
+                if (-not $t -or [string]$t.status -match '^(completed|failed|killed|stopped)$') { continue }
+                $type = Get-ShortText ([string]$t.type) 20
+                $name = Get-ShortText ([string]$t.description) 40
+                if (-not $name) { $name = if ($type) { $type } else { 'bg' } }
+                $bg += [ordered]@{ name = $name; type = $type }
+            }
+            $state = if ($bg.Count) { 'waiting_bg' } else { 'done' }
+        }
+        'Notification' {
+            switch ([string]$in.notification_type) {
+                'permission_prompt' { $state = 'blocked'; $waiting = 'permission' }
+                'idle_prompt' {
+                    # Eine Antwort-Pause beendet keinen Hintergrund-Lauf.
+                    if ($oldState -eq 'waiting_bg') { exit 0 }
+                    $state = 'idle'; $waiting = 'input'
+                }
+                default { exit 0 }
+            }
+        }
+        'StopFailure' { $state = 'api_error' }
+        'SessionEnd' { $state = 'ended' }
+        default { exit 0 }
+    }
+
+    $now = Get-IsoTime ([datetime]::Now)
+    $since = if ($state -eq $oldState -and $oldSince) { $oldSince } else { $now }
+    $note = [ordered]@{
+        state = $state; since = $since; last_beat = $now; worktree = $place.Worktree
+        bg = [object[]]$bg; waiting_for = $waiting; hook = $hook
+    }
+    $null = [System.IO.Directory]::CreateDirectory($dir)
+    Write-AtomicText $file (ConvertTo-Json $note -Depth 4 -Compress)
+} catch { }
+exit 0

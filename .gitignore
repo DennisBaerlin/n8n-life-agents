@@ -19,6 +19,8 @@ node_modules/
 !.claude/rules/
 !.claude/settings.json
 !.claude/launch.json
+# Status-Zettel je Session (Hook .claude/hooks/session_status.ps1)
+.claude/session-status/
 
 # Transientes AI-Judge-Bundle (letzter n8n_test.ps1-Lauf)
 tests/agent/judge_bundle.json

@@ -8,6 +8,8 @@
     "title": { "kind": "tpl", "value": "finance.list.title.insurances", "params": {} },
     "headline": { "kind": "tpl", "value": "finance.list.count.insurance_other", "params": { "n": { "kind": "number", "value": 3, "digits": 0, "sign": false } } },
     "headline_note": { "kind": "tpl", "value": "core.list.without_kids", "params": { "note": { "kind": "tpl", "value": "finance.list.note.premiums", "params": { "sum": { "kind": "money", "value": 42.30, "currency": "EUR" } } } } },
+    "sum": { "kind": "money", "value": 42.30, "currency": "EUR" },
+    "sum_note": { "kind": "tpl", "value": "core.list.without_kids", "params": { "note": { "kind": "tpl", "value": "finance.list.sum_note.premiums", "params": {} } } },
     "groups": [
       {
         "key": "insurance",

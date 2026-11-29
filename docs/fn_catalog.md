@@ -7,7 +7,7 @@
 > bleibt die jeweilige SQL-Datei. Nach jeder fn-Aenderung neu generieren + committen;
 > Drift ist hartes Gate (prek-Hook `fn-catalog` -> `gen_fn_catalog.ps1 -Verify`).
 
-Umfang: 655 fn-Dateien.
+Umfang: 656 fn-Dateien.
 
 ## finance.fn_account_confirmed_until (READ, STABLE) -- bis zu welchem Tag der Stand eines Kontos bestaetigt ist
 - `finance.fn_account_confirmed_until(p_account_id int) -> date`
@@ -1211,6 +1211,11 @@ Umfang: 655 fn-Dateien.
 - jsonb-Keys: --
 - Die eine Adresse der Fenster-Regel des Glide Path (Fenster aus core.config advisor.derisk_window_months, Default 60, mindestens 1): Kalendermonate von heute bis zum Zieldatum <= Fenster -> true, auch ein schon verstrichenes Datum (Restmonate 0, das Geld wird jetzt gebraucht). Ohne Zieldatum (Ruecklagen) oder unbekanntes Ziel -> NULL; der Aufrufer entscheidet (die Ruecklagen-Arten haben eigene Konto-Regeln). Eingabe: p_goal (Ziel-id). Konsumenten: fn_savings_goal_derisk_status (in_window = Zieldatum in der Zukunft und diese Regel; daraus die bewusste Ausnahme fn_goal_depot_risk_fold), Alert standing_order_ending. plpgsql (late-bound): core.fn_config_get gehoert einem anderen Paket.
 
+## finance.fn_goal_progress_pct
+- `finance.fn_goal_progress_pct(p_goal_id int) -> numeric`
+- jsonb-Keys: covered_eur, goal_id, state, target_eur
+- finance.fn_goal_progress_pct(p_goal_id int) (READ, STABLE) — Fuellstand des Balkens eines Sparziels (0..100) Die eine Formel fuer den Balken: auf eine Stelle gerundet und auf 0..100 begrenzt; erreicht (fn_savings_goal_pace) = 100. Notreserve: Deckung zum Ziel aus finance.fn_emergency_reserve_status (gedeckt = 100). Kein Balken (NULL) ohne Zielbetrag (ui.md Regel 8), ohne bestimmbares Notreserve-Ziel, fuer unbekannte oder nicht aktive Ziele. Verbraucher: finance.fn_list_card_goals (rows[].progress der Bild-Karte). finance.fn_app_screen_goals rechnet bis zu seiner Umstellung (App-Fenster) noch selbst; test_fn_goal_progress_pct prueft die Gleichheit. RUECKGABE: numeric | NULL Tests: tests/db/finance/test_fn_goal_progress_pct.sql
+
 ## finance.fn_goal_reserve_account_reason (READ HELPER — Konto-Regel fuer einen Sparziel-Topf)
 - `finance.fn_goal_reserve_account_reason(p_account int, p_funding int) -> text`
 - jsonb-Keys: --
@@ -1679,7 +1684,7 @@ Umfang: 655 fn-Dateien.
 ## finance.fn_list_card_goals
 - `finance.fn_list_card_goals(p jsonb) -> jsonb`
 - jsonb-Keys: amount, covered_eur, goal_id, has_fx_gap, params, person_id, rhythm, target_eur
-- finance.fn_list_card_goals(p jsonb) (READ) — Liste „Sparziele“ im Chat (Listen-Karte v1, §3.13) Handler der Registry chat_lists (Schluessel goals). Quelle finance.savings_goal_progress (status active) + finance.savings_goals.kind. Gruppen: reserves (Instandhaltung, Notreserve) · goals · kids (Beguenstigte role child; zaehlen in keine Summe). Zeile: Zeichen nach kind (finance.fn_list_symbol), Wert = gespart in EUR, Zusatz „von {Ziel}“ nur mit Zielbetrag; Notreserve mit Deckung und Ziel aus finance.fn_emergency_reserve_status (wie die Uebersicht, auch in der Summe); Einzelheiten Beguenstigte (nur Kinder-Ziele), Zieldatum und Sparrate (finance.list.detail.goal_rate, Teile aus finance.fn_app_order_line). Rueckstand und Deckung zeigt die Uebersicht (ein Urteil, ein Zuhause), nicht die Liste. Note „zusammen {sum} gespart“ ohne Kinder; entfaellt bei has_fx_gap. Sichtbarkeit: nur owner/partner, sonst forbidden. SECURITY DEFINER + gepinnter search_path + REVOKE PUBLIC. p: {person_id} (Pflicht) RUECKGABE: Listen-Karte v1 (gaps leer) | {ok:false, code: forbidden|bad_request} Tests: tests/db/finance/test_fn_list_card_goals.sql
+- finance.fn_list_card_goals(p jsonb) (READ) — Liste „Sparziele“ im Chat (Listen-Karte v1, §3.13) Handler der Registry chat_lists (Schluessel goals). Quelle finance.savings_goal_progress (status active) + finance.savings_goals.kind. Gruppen: reserves (Instandhaltung, Notreserve) · goals · kids (Beguenstigte role child; zaehlen in keine Summe). Zeile: Zeichen nach kind (finance.fn_list_symbol), Wert = gespart in EUR, Zusatz „von {Ziel}“ nur mit Zielbetrag; Notreserve mit Deckung und Ziel aus finance.fn_emergency_reserve_status (wie die Uebersicht, auch in der Summe); progress {pct} = Balken der Bild-Karte aus finance.fn_goal_progress_pct (nur mit Zielbetrag); Einzelheiten Beguenstigte (nur Kinder-Ziele), Zieldatum und Sparrate (finance.list.detail.goal_rate, Teile aus finance.fn_app_order_line). Rueckstand und Deckung zeigt die Uebersicht (ein Urteil, ein Zuhause), nicht die Liste. Note „zusammen {sum} gespart“ ohne Kinder; entfaellt bei has_fx_gap. Sichtbarkeit: nur owner/partner, sonst forbidden. SECURITY DEFINER + gepinnter search_path + REVOKE PUBLIC. p: {person_id} (Pflicht) RUECKGABE: Listen-Karte v1 (gaps leer) | {ok:false, code: forbidden|bad_request} Tests: tests/db/finance/test_fn_list_card_goals.sql
 
 ## finance.fn_list_card_insurances
 - `finance.fn_list_card_insurances(p jsonb) -> jsonb`
@@ -1710,7 +1715,7 @@ Umfang: 655 fn-Dateien.
 - `core.fn_list_parts(VARIADIC p jsonb[]) -> jsonb`
 - `core.fn_list_group(p_key text, p_label jsonb, p_rows jsonb, p_sum jsonb DEFAULT NULL, p_sum_note jsonb DEFAULT NULL, p_kid boolean DEFAULT FALSE) -> jsonb`
 - `core.fn_list_count(p_one text, p_other text, p_n int) -> jsonb`
-- `core.fn_list_card_result(p_count int, p_gaps jsonb, p_title jsonb, p_headline jsonb, p_note jsonb, p_groups jsonb[]) -> jsonb`
+- `core.fn_list_card_result(p_count int, p_gaps jsonb, p_title jsonb, p_headline jsonb, p_note jsonb, p_groups jsonb[], p_sum jsonb DEFAULT NULL, p_sum_note jsonb DEFAULT NULL) -> jsonb`
 - jsonb-Keys: kid
 - core.fn_list_parts(VARIADIC p jsonb[]) (READ, IMMUTABLE) — Bausteine einer Listen-Karte v1 (§3.13) Teile einer Zeile (Einzelheiten) ohne die NULL-Teile, als jsonb-Array; leer -> NULL (der Renderer zeigt dann nichts). RUECKGABE: jsonb-Array | NULL Tests: tests/db/finance/test_fn_list_card_insurances.sql (ueber die Listen-fns)
 

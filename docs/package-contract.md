@@ -925,18 +925,21 @@ and sends it, the model only picks the key and writes at most one sentence after
 
 ```jsonc
 { "ok": true, "v": 1, "count": <all entries>, "gaps": { "<code>": n, "total": n },
-  "card": { "title": <tpl>, "headline": <tpl>, "headline_note": <tpl>|null,
+  "card": { "title": <tpl>, "headline": <tpl>, "headline_note": <tpl>|null, "sum": <money>|null, "sum_note": <tpl>|null,
             "groups": [ { "key": "…", "label": <tpl>|null, "sum": <money>|null, "sum_note": <tpl>|null,
                           "count": n, "kid": false,
                           "rows": [ { "symbol": "🚗", "name": "<raw>", "value": <money>|<tpl>|null, "note": <tpl>|null,
                                       "detail": [ <typed>|"<raw>", … ]|null, "flag": { "text": <tpl>, "tone": "warn|alert" }|null,
-                                      "kid": false } ] } ],
+                                      "progress": { "pct": 0..100 }|null, "kid": false } ] } ],
             "more": <tpl>|null, "stamp": <date> } }
 ```
 
   Rules: children's entries form their own group `kid: true` and count in no sum; paused entries form their own group
   without a sum; a sum is omitted when a part has no FX rate; a flag names what is missing in at most two words;
   symbols only from stored data (`finance.fn_list_symbol`, `fn_account_emoji`). Renderers ignore unknown fields.
+  `sum` + `sum_note` repeat the head sum of `headline_note` as money plus a catalog note starting with „zusammen“ (the
+  image template takes the big number from them; both null without a sum); `progress.pct` is the bar of a savings goal
+  with a target (`finance.fn_goal_progress_pct`, same value as the overview).
 - **Rendering** (`agent.tool_show_list`, node `Render list`): `Get-UiRenderLibJs` formats typed values in the
   recipient's locale, `Get-CardRenderJs` sets the HTML (line kind `item`: symbol, bold name, value, note, ⚠️ flag); one
   expandable „Einzelheiten“ box per group, details directly below for a single entry. `const mode = 'text'` is the one

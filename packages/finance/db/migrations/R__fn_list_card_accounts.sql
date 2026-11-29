@@ -72,7 +72,9 @@ BEGIN
         CASE WHEN v_sum IS NOT NULL AND NOT COALESCE(v_gap, false)
              THEN core.fn_ui_tpl('finance.list.note.balance', jsonb_build_object('sum', core.fn_ui_money(v_sum, 'EUR'))) END,
         ARRAY[core.fn_list_group('accounts', core.fn_ui_tpl('finance.list.group.accounts'), v_hh),
-              core.fn_list_group('kids', core.fn_ui_tpl('core.list.group_kids'), v_kids, NULL, NULL, true)]);
+              core.fn_list_group('kids', core.fn_ui_tpl('core.list.group_kids'), v_kids, NULL, NULL, true)],
+        CASE WHEN v_sum IS NOT NULL AND NOT COALESCE(v_gap, false) THEN core.fn_ui_money(v_sum, 'EUR') END,
+        core.fn_ui_tpl('finance.list.sum_note.balance'));
 END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_list_card_accounts(jsonb) FROM public;

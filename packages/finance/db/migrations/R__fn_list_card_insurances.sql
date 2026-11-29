@@ -132,7 +132,9 @@ BEGIN
              THEN core.fn_ui_tpl('finance.list.note.premiums', jsonb_build_object('sum', core.fn_ui_money(v_sum, 'EUR'))) END,
         ARRAY[core.fn_list_group('insurance', core.fn_ui_tpl('finance.list.group.insurance'), v_ins),
               core.fn_list_group('pension', core.fn_ui_tpl('finance.list.group.pension'), v_pen),
-              core.fn_list_group('kids', core.fn_ui_tpl('core.list.group_kids'), v_kids, NULL, NULL, true)]);
+              core.fn_list_group('kids', core.fn_ui_tpl('core.list.group_kids'), v_kids, NULL, NULL, true)],
+        CASE WHEN v_sum IS NOT NULL THEN core.fn_ui_money(v_sum, 'EUR') END,
+        core.fn_ui_tpl('finance.list.sum_note.premiums'));
 END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_list_card_insurances(jsonb) FROM public;

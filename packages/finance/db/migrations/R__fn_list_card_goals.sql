@@ -5,6 +5,7 @@
 --   zaehlen in keine Summe).
 --   Zeile: Zeichen nach kind (finance.fn_list_symbol), Wert = gespart in EUR, Zusatz „von {Ziel}“ nur mit Zielbetrag;
 --   Notreserve mit Deckung und Ziel aus finance.fn_emergency_reserve_status (wie die Uebersicht, auch in der Summe);
+--   progress {pct} = Balken der Bild-Karte aus finance.fn_goal_progress_pct (nur mit Zielbetrag);
 --   Einzelheiten Beguenstigte (nur Kinder-Ziele), Zieldatum und Sparrate (finance.list.detail.goal_rate, Teile aus finance.fn_app_order_line). Rueckstand und Deckung zeigt die
 --   Uebersicht (ein Urteil, ein Zuhause), nicht die Liste.
 --   Note „zusammen {sum} gespart“ ohne Kinder; entfaellt bei has_fx_gap.
@@ -68,10 +69,12 @@ BEGIN
                        CASE WHEN ol.l IS NOT NULL THEN core.fn_ui_tpl('finance.list.detail.goal_rate',
                                 jsonb_build_object('amount', ol.l -> 'params' -> 'amount', 'rhythm', ol.l -> 'params' -> 'rhythm')) END),
                    'flag', NULL,
+                   'progress', CASE WHEN pg.pct IS NOT NULL THEN jsonb_build_object('pct', pg.pct) END,
                    'kid', COALESCE(hp.role = 'child', false)) AS r
           FROM src sp
           LEFT JOIN core.fn_household_persons() hp ON hp.person_id = sp.beneficiary_person_id
           LEFT JOIN LATERAL (SELECT finance.fn_app_order_line(finance.fn_recurring_current(sp.recurring_payment_id, current_date)) AS l) ol ON true
+          CROSS JOIN LATERAL (SELECT finance.fn_goal_progress_pct(sp.id) AS pct) pg
     )
     SELECT count(*), count(*) FILTER (WHERE kind <> 'goal'), sum(current_amount) FILTER (WHERE NOT kid),
            bool_or(has_fx_gap) FILTER (WHERE NOT kid),
@@ -91,7 +94,9 @@ BEGIN
              THEN core.fn_ui_tpl('finance.list.note.saved', jsonb_build_object('sum', core.fn_ui_money(v_sum, 'EUR'))) END,
         ARRAY[core.fn_list_group('reserves', core.fn_ui_tpl('finance.list.group.reserves'), v_res),
               core.fn_list_group('goals', core.fn_ui_tpl('finance.list.group.goals'), v_goal),
-              core.fn_list_group('kids', core.fn_ui_tpl('core.list.group_kids'), v_kids, NULL, NULL, true)]);
+              core.fn_list_group('kids', core.fn_ui_tpl('core.list.group_kids'), v_kids, NULL, NULL, true)],
+        CASE WHEN v_sum IS NOT NULL AND NOT COALESCE(v_gap, false) THEN core.fn_ui_money(v_sum, 'EUR') END,
+        core.fn_ui_tpl('finance.list.sum_note.saved'));
 END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_list_card_goals(jsonb) FROM public;

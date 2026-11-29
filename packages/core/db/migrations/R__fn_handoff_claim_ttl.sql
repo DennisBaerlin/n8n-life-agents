@@ -1,6 +1,6 @@
 -- ============================================================
 -- core.fn_handoff_claim_ttl() — wie lange ein Claim einer vereinbarten Plan-Aufgabe als "diese Runde" gilt (READ)
---   Die eine Lese-Adresse fuer core.config advisor.handoff_claim_ttl_minutes (fehlend oder unlesbar -> 120), in Minuten.
+--   Die eine Lese-Adresse fuer core.config advisor.handoff_claim_ttl_minutes (fehlend -> config_missing), in Minuten.
 --   Aufrufer: core.fn_handoff_task_check, core.fn_handoff_status_now,
 --   agent.fn_stash_hitl_note.
 --   Rueckgabe int. STABLE, INVOKER, search_path gepinnt; plpgsql (late-bound).
@@ -12,7 +12,7 @@ LANGUAGE plpgsql STABLE
 SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
-    RETURN COALESCE(substring(COALESCE(core.fn_config_get('core', 'advisor', 'handoff_claim_ttl_minutes'), '') FROM '^\s*(\d{1,6})\s*$')::int, 120);
+    RETURN core.fn_config_require('core', 'advisor', 'handoff_claim_ttl_minutes')::int;
 END;
 $$;
 

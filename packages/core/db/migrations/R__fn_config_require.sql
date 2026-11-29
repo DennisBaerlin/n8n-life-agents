@@ -29,7 +29,7 @@ BEGIN
     IF v_value IS NULL THEN
         RAISE EXCEPTION 'config_missing: %/%/%', p_package, p_category, p_key
             USING ERRCODE = 'P0002',
-                  HINT = 'Einstellung fehlt in core.config: lifeagents update legt alle Manifest-Zeilen an (Seed).';
+                  HINT = 'Setting missing in core.config: lifeagents update seeds every manifest row.';
     END IF;
     RETURN v_value;
 END;

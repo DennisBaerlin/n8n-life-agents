@@ -23,14 +23,10 @@ DECLARE
 BEGIN
     IF EXISTS (SELECT 1 FROM agent.reminder_pause WHERE person_id = v_person AND until_date >= v_today) THEN RETURN false; END IF;
     IF EXISTS (SELECT 1 FROM core.proactive_budget WHERE person_id = v_person AND day = v_today AND slot = p_slot) THEN RETURN false; END IF;
-    BEGIN
-        v_max := core.fn_config_get('core', 'general', 'proactive_daily_max')::int;
-    EXCEPTION WHEN OTHERS THEN v_max := NULL; END;
-    BEGIN
-        v_age := core.fn_config_get('core', 'general', 'proactive_age_days')::int;
-    EXCEPTION WHEN OTHERS THEN v_age := NULL; END;
-    IF (SELECT count(*) FROM core.proactive_budget WHERE person_id = v_person AND day = v_today) < GREATEST(COALESCE(v_max, 2), 0) THEN RETURN true; END IF;
-    RETURN EXISTS (SELECT 1 FROM core.proactive_deferred WHERE person_id = v_person AND slot = p_slot AND since <= v_today - GREATEST(COALESCE(v_age, 3), 1) AND last_rejected >= v_today - 1);
+    v_max := core.fn_config_require('core', 'general', 'proactive_daily_max')::int;
+    v_age := core.fn_config_require('core', 'general', 'proactive_age_days')::int;
+    IF (SELECT count(*) FROM core.proactive_budget WHERE person_id = v_person AND day = v_today) < v_max THEN RETURN true; END IF;
+    RETURN EXISTS (SELECT 1 FROM core.proactive_deferred WHERE person_id = v_person AND slot = p_slot AND since <= v_today - v_age AND last_rejected >= v_today - 1);
 EXCEPTION WHEN OTHERS THEN
     RETURN true;
 END;

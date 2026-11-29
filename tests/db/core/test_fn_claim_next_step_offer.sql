@@ -19,7 +19,7 @@ BEGIN
   ON CONFLICT (name) DO UPDATE SET metadata = EXCLUDED.metadata;
   UPDATE agent.guide_onboarding_state SET status = 'unknown' WHERE section_key = 'household';
   DELETE FROM core.notification_state WHERE source IN ('next_step_day', 'next_step_offer');
-  DELETE FROM core.config WHERE package = 'core' AND category = 'next_step';
+  UPDATE core.config SET value = default_value WHERE package = 'core' AND category = 'next_step';
 
   -- ---------- (1) frisch: offer true; Claim true; danach offer false (1x/Tag) ----------
   s := core.fn_get_next_step(jsonb_build_object('chat_id', '111', 'order', v_order, 'smalltalk', 'greeting'));
@@ -43,7 +43,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [2 und jetzt hat gezaehlt]'; END IF;
 
   -- ---------- (3) 3x je Schritt: Tag-Grenze aus, dann genau beim 4. Mal Ruhe; Tag-Key bleibt dabei frei ----------
-  INSERT INTO core.config (category, key, value, package, value_type, minimum) VALUES ('next_step', 'offer_per_day', '0', 'core', 'integer', 0);
+  UPDATE core.config SET value = '0' WHERE category = 'next_step' AND key = 'offer_per_day';
   FOR i IN 2..3 LOOP
     IF NOT core.fn_claim_next_step_offer(jsonb_build_object('chat_id', '111', 'callback', s->>'callback', 'state', s->>'state',
                                                             'generation', s->'generation', 'smalltalk', 'greeting')) THEN
@@ -66,7 +66,7 @@ BEGIN
 
   -- ---------- (5) 0 = aus: keine Grenze ----------
   UPDATE core.config SET value = '0' WHERE category = 'next_step' AND key = 'offer_per_day';
-  INSERT INTO core.config (category, key, value, package, value_type, minimum) VALUES ('next_step', 'offer_max_repeats', '0', 'core', 'integer', 0);
+  UPDATE core.config SET value = '0' WHERE category = 'next_step' AND key = 'offer_max_repeats';
   s := core.fn_get_next_step(jsonb_build_object('chat_id', '111', 'order', v_order, 'smalltalk', 'greeting'));
   IF (s->>'offer')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [5 aus offer]: %', s; END IF;
   IF NOT core.fn_claim_next_step_offer(jsonb_build_object('chat_id', '111', 'callback', s->>'callback', 'state', s->>'state',
@@ -74,7 +74,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [5 aus Claim]'; END IF;
 
   -- ---------- (6) Keys: Kalendertag + Index, Lage + Generation + Zaehler ----------
-  DELETE FROM core.config WHERE package = 'core' AND category = 'next_step';
+  UPDATE core.config SET value = default_value WHERE package = 'core' AND category = 'next_step';
   s := core.fn_next_step_offer_keys('erika', 'onboarding:core:household', 'open', 42);
   IF s->'day' <> jsonb_build_array('erika:' || to_char(core.fn_today(), 'YYYY-MM-DD') || ':1')
      OR jsonb_array_length(s->'repeat') <> 3 OR s->'repeat'->>2 <> 'erika:onboarding:core:household:open:42:3' THEN

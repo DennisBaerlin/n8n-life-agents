@@ -22,7 +22,7 @@ BEGIN
             jsonb_build_object('person_id','__cr_partner__','first_name','CR','last_name','Partner',
                                'role','partner','birth_date','1982-01-01','telegram_user_id',7602,'as_of','2026-10-25')))))
   ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata, content = excluded.content;
-  DELETE FROM core.config WHERE category = 'cost' AND key = 'cold_start_min_tokens';
+  UPDATE core.config SET value = default_value WHERE category = 'cost' AND key = 'cold_start_min_tokens';
 
   -- Test-Modelle (mode embedding = kein Umschalter-Platz noetig; der Report kennt nur n8n_model_id + Preise)
   INSERT INTO agent.ai_models (model_key, provider, n8n_model_id, selector_index, mode, pricing_usd_per_mtok) VALUES

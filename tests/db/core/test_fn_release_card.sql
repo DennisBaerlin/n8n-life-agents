@@ -173,7 +173,7 @@ BEGIN
    WHERE name = 'family';
 
   -- ---------- 10) Fenster: scheduled-Check nur im Erinnerungs-Fenster ----------
-  DELETE FROM core.config WHERE category = 'general' AND key IN ('reminders_from', 'reminders_until');
+  UPDATE core.config SET value = default_value WHERE category = 'general' AND key IN ('reminders_from', 'reminders_until');
   v_night := ((timestamp '2026-11-07 03:00') AT TIME ZONE current_setting('TimeZone'))::text;
   v_noon  := ((timestamp '2026-11-07 12:00') AT TIME ZONE current_setting('TimeZone'))::text;
   r := core.fn_release_card(jsonb_build_object('installed', 'v2.0.0', 'releases', v_rel, 'scheduled', true, 'at', v_night));
@@ -187,11 +187,11 @@ BEGIN
   IF (r->>'due')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [10d nachts ohne scheduled (Handaufruf) -> faellig]: %', r; END IF;
   r := core.fn_release_card(jsonb_build_object('installed', 'v2.0.0', 'releases', v_rel, 'scheduled', false, 'at', v_night));
   IF (r->>'due')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [10e scheduled=false -> faellig]: %', r; END IF;
-  INSERT INTO core.config (package, category, key, value) VALUES
-    ('core', 'general', 'reminders_from', '2'), ('core', 'general', 'reminders_until', '22');
+  UPDATE core.config SET value = '2' WHERE category = 'general' AND key = 'reminders_from';
+  UPDATE core.config SET value = '22' WHERE category = 'general' AND key = 'reminders_until';
   r := core.fn_release_card(jsonb_build_object('installed', 'v2.0.0', 'releases', v_rel, 'scheduled', true, 'at', v_night));
   IF (r->>'due')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [10f Fenster 2-22 per Config folgt]: %', r; END IF;
-  DELETE FROM core.config WHERE category = 'general' AND key IN ('reminders_from', 'reminders_until');
+  UPDATE core.config SET value = default_value WHERE category = 'general' AND key IN ('reminders_from', 'reminders_until');
   r := core.fn_release_card(jsonb_build_object('installed', 'v2.0.0', 'releases', v_rel, 'scheduled', true, 'at', 'kein-datum'));
   IF r->>'due' IS NULL THEN RAISE EXCEPTION 'FAIL [10g at Muell -> kein RAISE, Antwort]: %', r; END IF;
   r := core.fn_release_card(jsonb_build_object('installed', 'v2.0.0', 'releases', v_rel, 'scheduled', true, 'at', v_night));

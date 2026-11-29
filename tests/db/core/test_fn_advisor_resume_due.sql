@@ -51,7 +51,7 @@ BEGIN
   INSERT INTO core.config (package, category, key, value) VALUES
     ('core', 'cron_enable', 'advisor_resume', 'true'), ('core', 'general', 'reminders_from', '0'), ('core', 'general', 'reminders_until', '24')
     ON CONFLICT (category, key) DO UPDATE SET value = EXCLUDED.value;
-  DELETE FROM core.config WHERE category = 'advisor' AND key LIKE 'resume_%';
+  UPDATE core.config SET value = default_value WHERE category = 'advisor' AND key LIKE 'resume_%';
   DELETE FROM core.notification_state WHERE source IN ('advisor_resume', 'onboarding_nudge', 'plan_rollout', 'next_step_day');
   DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred; DELETE FROM agent.reminder_pause;
   DELETE FROM agent.thinking_lease; DELETE FROM agent.hitl_pending;

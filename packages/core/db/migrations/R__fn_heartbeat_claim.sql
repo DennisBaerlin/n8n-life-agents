@@ -17,7 +17,7 @@
 --   gesundem Status schlug (nofolder zaehlt nicht). Rueckblick einmal, wenn die eigene Luecke watch.lookback_s
 --   uebersteigt; eine weitere Luecke vor dem Senden behaelt den Beginn der ersten und nennt die laengste.
 --   Nur an den gepaarten Owner, nur im Erinnerungs-Fenster (core.fn_in_reminder_window), nicht vor retry_after.
---   Config-Kreuzregeln (gap_s > step_cap_s, repeat_s >= repeat_first_s): Verstoss -> Standardwerte des Paars.
+--   Config-Kreuzregeln (gap_s > step_cap_s, repeat_s >= repeat_first_s): Verstoss -> config_invalid; fehlende Zeile -> config_missing.
 --   p: {at (nur Test: Zeitpunkt statt now())}
 --   Rueckgabe: {messages:[{key, chat_id, text}]}; leer ohne Lebenszeichen, ungepaart, ausserhalb des Fensters, vor
 --   retry_after oder wenn nichts faellig ist.
@@ -73,12 +73,7 @@ SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
     v_now     timestamptz := CASE WHEN pg_input_is_valid(p->>'at', 'timestamptz') THEN (p->>'at')::timestamptz ELSE now() END;
-    v_def     constant jsonb := '{"loop_s":900,"check_s":43200,"not_release_s":3600,"backup_s":93600,"lookback_s":82800,
-                                  "gap_s":1800,"step_cap_s":600,"repeat_first_s":86400,"repeat_s":604800,
-                                  "backup_notify_quiet_s":72000}';
-    v_cfg     jsonb := v_def;
-    v_k       text;
-    v_txt     text;
+    v_cfg     jsonb;
     v_obs     core.heartbeat_observer%ROWTYPE;
     v_delta   numeric;
     v_b       int;
@@ -99,17 +94,25 @@ BEGIN
         RETURN jsonb_build_object('messages', v_out);
     END IF;
 
-    FOR v_k IN SELECT jsonb_object_keys(v_def) LOOP
-        v_txt := core.fn_config_get('core', 'watch', v_k);
-        IF v_txt ~ '^[0-9]{1,9}$' AND v_txt::int > 0 THEN
-            v_cfg := jsonb_set(v_cfg, ARRAY[v_k], to_jsonb(v_txt::int));
-        END IF;
-    END LOOP;
+    v_cfg := jsonb_build_object(
+        'loop_s',                core.fn_config_require('core', 'watch', 'loop_s')::int,
+        'check_s',               core.fn_config_require('core', 'watch', 'check_s')::int,
+        'not_release_s',         core.fn_config_require('core', 'watch', 'not_release_s')::int,
+        'backup_s',              core.fn_config_require('core', 'watch', 'backup_s')::int,
+        'lookback_s',            core.fn_config_require('core', 'watch', 'lookback_s')::int,
+        'gap_s',                 core.fn_config_require('core', 'watch', 'gap_s')::int,
+        'step_cap_s',            core.fn_config_require('core', 'watch', 'step_cap_s')::int,
+        'repeat_first_s',        core.fn_config_require('core', 'watch', 'repeat_first_s')::int,
+        'repeat_s',              core.fn_config_require('core', 'watch', 'repeat_s')::int,
+        'backup_notify_quiet_s', core.fn_config_require('core', 'watch', 'backup_notify_quiet_s')::int);
+    -- Kreuzregeln ueber zwei Zeilen kann der Trigger auf core.config nicht pruefen.
     IF (v_cfg->>'gap_s')::int <= (v_cfg->>'step_cap_s')::int THEN
-        v_cfg := v_cfg || jsonb_build_object('gap_s', v_def->'gap_s', 'step_cap_s', v_def->'step_cap_s');
+        RAISE EXCEPTION 'config_invalid: core/watch/gap_s (%) must be greater than step_cap_s (%)', v_cfg->>'gap_s', v_cfg->>'step_cap_s'
+            USING ERRCODE = '22023';
     END IF;
     IF (v_cfg->>'repeat_s')::int < (v_cfg->>'repeat_first_s')::int THEN
-        v_cfg := v_cfg || jsonb_build_object('repeat_s', v_def->'repeat_s', 'repeat_first_s', v_def->'repeat_first_s');
+        RAISE EXCEPTION 'config_invalid: core/watch/repeat_s (%) must not be smaller than repeat_first_s (%)', v_cfg->>'repeat_s', v_cfg->>'repeat_first_s'
+            USING ERRCODE = '22023';
     END IF;
 
     v_delta := extract(epoch FROM v_now - v_obs.seen_at);

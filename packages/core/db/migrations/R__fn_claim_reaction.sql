@@ -42,7 +42,7 @@ DECLARE
     v_kind    text;
     v_id      bigint;
 BEGIN
-    IF COALESCE(core.fn_config_get('core', 'persona', 'reactions_enabled'), 'true') <> 'true' THEN
+    IF core.fn_config_require('core', 'persona', 'reactions_enabled') <> 'true' THEN
         RETURN v_none;
     END IF;
     BEGIN

@@ -65,8 +65,6 @@
     { "file": "packages/core/db/migrations/R__fn_heartbeat_finish.sql", "literal": "interval 30 minutes", "count": 1, "reason": "tech:Basis des exponentiellen Wiederhol-Abstands nach Fehlschlag (Backoff)" },
     { "file": "packages/core/db/migrations/R__fn_household_context.sql", "literal": "interval 25 years", "count": 1, "reason": "law:Kindergeld laeuft hoechstens bis zum 25. Geburtstag (gesetzliche Altersgrenze)" },
     { "file": "packages/core/db/migrations/R__fn_import_llm_usage.sql", "literal": "interval 13 months", "count": 1, "reason": "tech:Aufbewahrung der KI-Nutzungszeilen, 13 Monate fuer Vorjahres-Vergleich" },
-    { "file": "packages/core/db/migrations/R__fn_in_reminder_window.sql", "literal": "cmp 23", "count": 1, "reason": "fact:Uhrzeit-Grenze: volle Stunde 0-23 fuer reminders_from" },
-    { "file": "packages/core/db/migrations/R__fn_in_reminder_window.sql", "literal": "cmp 24", "count": 1, "reason": "fact:Uhrzeit-Grenze: reminders_until hoechstens 24 (Tagesende)" },
     { "file": "packages/core/db/migrations/R__fn_llm_incident_note.sql", "literal": "interval 10 minutes", "count": 1, "reason": "tech:erste Nachschau nach 10 min bei Sperre (Limit/Guthaben/Anmeldung), Probe-Plan" },
     { "file": "packages/core/db/migrations/R__fn_llm_incident_note.sql", "literal": "interval 2 minutes", "count": 1, "reason": "tech:erste Nachschau nach 2 min bei Stoerung, Probe-Plan" },
     { "file": "packages/core/db/migrations/R__fn_llm_probe_due.sql", "literal": "cmp 80", "count": 1, "reason": "tech:Zitat der gemerkten Nachricht auf 80 Zeichen kuerzen (Kartenlaenge)" },

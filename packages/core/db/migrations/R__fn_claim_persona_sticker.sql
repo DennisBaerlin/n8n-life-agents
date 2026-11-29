@@ -42,13 +42,13 @@ DECLARE
     v_bypass  boolean := false;
     v_hours   int;
 BEGIN
-    IF COALESCE(core.fn_config_get('core', 'persona', 'stickers_enabled'), 'true') <> 'true' THEN
+    IF core.fn_config_require('core', 'persona', 'stickers_enabled') <> 'true' THEN
         RETURN v_none;
     END IF;
     BEGIN
         v_chat  := NULLIF(p->>'chat_id', '')::bigint;
         v_since := NULLIF(p->>'run_started_at', '')::timestamptz;
-        v_hours := COALESCE(NULLIF(core.fn_config_get('core', 'persona', 'sticker_cooldown_hours'), '')::int, 4);
+        v_hours := core.fn_config_require('core', 'persona', 'sticker_cooldown_hours')::int;
     EXCEPTION WHEN OTHERS THEN
         RETURN v_none;
     END;

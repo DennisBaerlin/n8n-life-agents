@@ -4,7 +4,7 @@
 --   Abschnitt finance.app.loans.section: Frage: Was schulden wir wem, und wann sind wir es los?
 --   Abschnitt finance.app.loans.section_kids: Frage: Was schulden die Kinder wem, und wann sind sie es los?
 --   Quelle finance.loan_overview, nur ausstehende Kredite (finance.fn_loan_is_outstanding = active + paused). Je Kredit:
---   Konto-Wert als Name, Restschuld positiv in Kontowaehrung, Untertitel nur „{Rate} im Monat" (zugeklappt steht nur das
+--   Konto-Wert als Name, Restschuld positiv in Kontowaehrung, Untertitel nur „{Rate} im Monat", angehalten keiner (zugeklappt steht nur das
 --   Wichtigste; Zins, schuldenfrei und Schlussrate stehen im Aufklappen), gap wie loan_summary (Restschuld ohne Kurs),
 --   Balken „getilgt" (neutral) nur mit Kreditbetrag (Prozent rechnet die DB).
 --   HERO = Restschuld gesamt in EUR; Note „Raten im Monat · davon Zins" (EUR-Summen der aktiven Kredite). Haushalts-
@@ -16,10 +16,10 @@
 --   Pille nur bei Handlungsbedarf (Gesamtkonzept P3, nie ok; warn vor neutral): Zinsbindung endet in [heute, heute +
 --   finance.fixed_rate_warn_months, finance.fn_loan_fixed_rate_warn) -> warn „Zinsbindung endet" + Banner (mit voraussichtlicher Restschuld zum Bindungsende,
 --   wenn loan_overview sie kennt), auch wenn pausiert; Bindung schon abgelaufen -> warn „abgelaufen" ohne Banner
---   (Anschluss oder Datum nachpflegen); pausiert -> neutral; Datum und Grund in der Erklaerzeile. „schuldenfrei {Jahr}" (payoff_date_projected, nur wenn die
+--   (Anschluss oder Datum nachpflegen); pausiert -> neutral; Grund in der Erklaerzeile, Datum in der Zeile darunter. „schuldenfrei {Jahr}" (payoff_date_projected, nur wenn die
 --   Tilgung bis zum Laufzeitende fertig ist) steht im Aufklappen.
 --   Aufklappen (details, NULL-Zeilen entfallen, hoechstens 8): Bank, Kreditnehmer (nur Haushalt), Kreditbetrag +
---   Auszahlung, getilgt, „Rate (Zins x %)" mit Zins/Tilgung (ohne laufende Rate nur die Beschriftung), „Zinsbindung
+--   Auszahlung, getilgt, „Rate (Zins x %)" mit Zins/Tilgung (angehalten „zurzeit keine"), „Zinsbindung
 --   bis" + Restschuld dann, „Laufzeitende" + Schlussrate (nur ohne Payoff), schuldenfrei voraussichtlich + Zinsen bis
 --   dahin (nur bei Payoff bis zum Laufzeitende; keine Projektion darueber hinaus). Endet die Bindung mit der
 --   Laufzeit, steht nur die Laufzeitende-Zeile; ohne Restbetrag steht sie ohne Betrag.
@@ -114,8 +114,8 @@ BEGIN
         SELECT l.*, jsonb_build_object(
                -- Konto-Wert: Zeichen des Kreditkontos, Kredit-Name, Kuerzel aus dem Kreditgeber (auch eine Person)
                'label', finance.fn_app_account_value(la.emoji, 'loan', l.name, l.lender, CASE WHEN v_tap THEN la.id END),
-               'sub', core.fn_ui_tpl('finance.app.loans.rate_line', jsonb_build_object(
-                          'rate', core.fn_ui_money(l.monthly_annuity, l.currency))),
+               'sub', CASE WHEN l.status = 'active' THEN core.fn_ui_tpl('finance.app.loans.rate_line', jsonb_build_object(
+                          'rate', core.fn_ui_money(l.monthly_annuity, l.currency))) END,
                'value', core.fn_ui_money(abs(l.current_remaining_debt), l.currency),
                'gap', COALESCE(l.current_remaining_debt <> 0 AND l.current_remaining_debt_eur IS NULL, false),
                'pill', CASE l.flag
@@ -133,9 +133,7 @@ BEGIN
                'details', (SELECT COALESCE(jsonb_agg(x.d ORDER BY x.o), '[]'::jsonb) FROM (
                    SELECT -2 AS o, jsonb_build_object('label', core.fn_ui_tpl(CASE l.flag WHEN 'paused' THEN 'finance.app.loans.i_paused'
                                                                                      WHEN 'ends' THEN 'finance.app.loans.i_ends'
-                                                                                     ELSE 'finance.app.loans.i_ended' END,
-                              CASE WHEN l.flag = 'paused' THEN '{}'::jsonb
-                                   ELSE jsonb_build_object('date', core.fn_ui_date(l.interest_rate_fixed_until)) END),
+                                                                                     ELSE 'finance.app.loans.i_ended' END),
                               'value', NULL, 'kind', 'info') AS d
                     WHERE l.flag IS NOT NULL
                    UNION ALL
@@ -172,7 +170,8 @@ BEGIN
                    SELECT 4, jsonb_build_object(
                               'label', core.fn_ui_tpl('finance.app.loans.d_split', jsonb_build_object(
                                            'interest', core.fn_ui_num(l.interest_rate, 2))),
-                              'value', CASE WHEN l.status = 'active' AND l.monthly_annuity IS NOT NULL AND l.monthly_interest_current IS NOT NULL
+                              'value', CASE WHEN l.status <> 'active' THEN core.fn_ui_tpl('finance.app.goals.d_rate_none')
+                                            WHEN l.monthly_annuity IS NOT NULL AND l.monthly_interest_current IS NOT NULL
                                             THEN core.fn_ui_tpl('finance.app.loans.d_split_value', jsonb_build_object(
                                                      'interest', core.fn_ui_money(LEAST(l.monthly_interest_current, l.monthly_annuity), l.currency),
                                                      'principal', core.fn_ui_money(GREATEST(l.monthly_principal_current, 0), l.currency))) END)

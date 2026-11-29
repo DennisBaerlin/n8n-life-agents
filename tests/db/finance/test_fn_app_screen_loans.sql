@@ -102,8 +102,7 @@ BEGIN
      OR NOT jsonb_path_exists(v_it, '$.details[*] ? (@.label.value == "finance.app.loans.d_split" && @.label.params.interest.value == 3.5)')
      OR v_it->'pill'->>'state' <> 'warn' OR v_it->'pill'->>'icon' <> 'calendar'
      OR v_it->'pill'->'text' <> core.fn_ui_tpl('finance.app.loans.fixed_ends')
-     OR v_it->'details'->0->'label' <> core.fn_ui_tpl('finance.app.loans.i_ends',
-          jsonb_build_object('date', core.fn_ui_date((t + interval '12 months')::date - 1))) THEN
+     OR v_it->'details'->0->'label' <> core.fn_ui_tpl('finance.app.loans.i_ends') THEN
     RAISE EXCEPTION 'FAIL [1d] Haus-Kredit (Rest, 20 %% getilgt, nur die Rate im Untertitel, Zins in der Detail-Zeile, warn 1 Tag vor 12 Monaten): %', v_it; END IF;
   SELECT array_agg(d->'label'->>'value' ORDER BY o) INTO v_keys FROM jsonb_array_elements(v_it->'details') WITH ORDINALITY AS t(d, o);
   IF v_keys IS DISTINCT FROM ARRAY['finance.app.loans.i_ends', 'finance.app.loans.todo_ends', 'finance.app.loans.d_lender', 'finance.app.loans.d_borrower', 'finance.app.loans.d_amount', 'finance.app.loans.d_repaid',
@@ -128,9 +127,14 @@ BEGIN
   SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->0->'items') i WHERE i->'label'->>'name' = '__apl_pause_frei__';
   IF v_it->'pill'->>'state' <> 'neutral' OR v_it->'pill'->>'icon' <> 'pause' OR v_it->'pill'->'text' <> core.fn_ui_tpl('finance.app.loans.paused') THEN
     RAISE EXCEPTION 'FAIL [1f2] pausiert ohne Bindung -> neutral pause: %', v_it; END IF;
+  -- angehalten ohne laufende Rate: kein Untertitel (die Pille sagt es), die Zins-Zeile nennt „zurzeit keine“
+  IF jsonb_typeof(v_it->'sub') <> 'null'
+     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_it->'details') d
+                     WHERE d->'label'->>'value' = 'finance.app.loans.d_split' AND d->'value'->>'value' = 'finance.app.goals.d_rate_none') THEN
+    RAISE EXCEPTION 'FAIL [1f3] angehalten: kein „0 im Monat“, Zins-Zeile „zurzeit keine“, got %', v_it; END IF;
   SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->0->'items') i WHERE i->'label'->>'name' = '__apl_abgelaufen__';
   IF v_it->'pill'->>'state' <> 'warn' OR v_it->'pill'->'text' <> core.fn_ui_tpl('finance.app.loans.fixed_ended')
-     OR v_it->'details'->0->'label' <> core.fn_ui_tpl('finance.app.loans.i_ended', jsonb_build_object('date', core.fn_ui_date(t - 30))) THEN
+     OR v_it->'details'->0->'label' <> core.fn_ui_tpl('finance.app.loans.i_ended') THEN
     RAISE EXCEPTION 'FAIL [1g] abgelaufene Bindung -> warn „endete“: %', v_it; END IF;
   IF NOT (v_it->'details' @> jsonb_build_array(jsonb_build_object('label', core.fn_ui_tpl('finance.app.loans.d_fixed',
             jsonb_build_object('date', core.fn_ui_date(t - 30))))))

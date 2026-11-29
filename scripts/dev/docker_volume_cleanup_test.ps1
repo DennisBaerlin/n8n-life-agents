@@ -16,6 +16,7 @@
 #   nutzt feste Container-Namen und die .env des Checkouts und liefe sonst bei fast jedem Skript-Commit paralleler Sessions gegeneinander.
 # Exit-Code = Anzahl Fehler.
 param([switch]$StaticOnly)
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
@@ -100,8 +101,8 @@ function Test-Gone([string]$Name, [string[]]$Anon) {
 }
 function Invoke-Script([string]$Path, [hashtable]$ScriptParams, [hashtable]$EnvVars) {
     $prev = @{}
-    foreach ($k in $EnvVars.Keys) { $prev[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $EnvVars[$k]) }
-    try { & $Path @ScriptParams *> $null } finally { foreach ($k in $EnvVars.Keys) { [Environment]::SetEnvironmentVariable($k, $prev[$k]) } }
+    foreach ($k in $EnvVars.Keys) { $prev[$k] = [Environment]::GetEnvironmentVariable($k); Set-Item "Env:$k" $EnvVars[$k] }
+    try { & $Path @ScriptParams *> $null } finally { foreach ($k in $EnvVars.Keys) { Set-Item "Env:$k" $prev[$k] } }
 }
 
 try {

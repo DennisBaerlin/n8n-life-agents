@@ -1,5 +1,5 @@
 ﻿#Requires -Version 5.1
-# hook_path_lint.ps1 -- Hook-Kommandos in .claude/settings.json (hartes Gate).
+# hook_path_lint.ps1 -- Hook-Kommandos in .claude/settings.json und Host der Commit-Pruefungen (hartes Gate).
 # Ein relativer Hook-Pfad loest sich gegen das Arbeitsverzeichnis der Session auf: aus einem Unterordner startet der Hook
 # mit Exit 127 und laeuft nicht (der Fehlstart bricht nichts ab, die Sperre fehlt still). Der Lint haelt je Kommando:
 #   (A) jede Skriptdatei (.ps1 .sh .cmd .bat .js .mjs .py) und jeder Pfad mit ./ ../ oder .claude/ im Kommando ist
@@ -9,6 +9,10 @@
 #   (C) sie ist eingetragen (settings.json; eine Bibliothek in lib/ ist in einem Hook eingebunden);
 #   (D) ein Test scripts/dev/*_test.ps1 nennt ihren Pfad ausserhalb von Kommentaren;
 #   (E) ein Haken der .pre-commit-config.yaml startet einen dieser Tests, wenn sich die Datei aendert.
+# Und fuer die .pre-commit-config.yaml:
+#   (F) jeder `entry:` startet pwsh; Ausnahmen (Grund unten): Workflow-Bau, hook_autoload_lint und, solange settings.json die Hooks in
+#       powershell startet, die Tests, die eine Datei unter .claude/hooks nennen;
+#   (G) ein Skript, das ein Eintrag in powershell startet, bindet scripts/lib/ps51_env.ps1 ein.
 # Geprueft wird jedes `command` der settings.json (hooks, statusLine). settings.local.json nur, wenn getrackt
 # (sie liegt sonst in .gitignore) oder mit -IncludeLocal.
 # Aufruf: .\scripts\hook_path_lint.ps1 [-Root <Baum>] [-IncludeLocal]   (-Root/-IncludeLocal nur fuer scripts/dev/hook_path_lint_test.ps1)
@@ -130,6 +134,38 @@ if ($hookFiles.Count -gt 0) {
             if ($f.Success -and [regex]::IsMatch($rel, $f.Groups[1].Value.Trim("'", '"'))) { $triggered = $true; break }
         }
         if (-not $triggered) { Fail "${rel}: kein Commit-Haken fuehrt bei einer Aenderung dieser Datei einen ihrer Tests aus ($($naming -join ', ')) -> files: in .pre-commit-config.yaml ergaenzen" }
+    }
+}
+
+# (F) Commit-Pruefungen starten mit pwsh. In 5.1 bleiben: der Workflow-Bau (die getrackten JSONs sind in der Schreibweise von
+# ConvertTo-Json 5.1 erzeugt; unter pwsh weicht jede Datei ab, Inhalt gleich) und hook_autoload_lint (sein Autoload-Gesetz prueft
+# nur in 5.1). Ein Test, der eine Hook-Datei nennt, laeuft in der PowerShell, mit der settings.json die Hooks startet.
+$stay51 = @('scripts/build/build.ps1', 'scripts/dev/workflow_drift_test.ps1', 'scripts/hook_autoload_lint.ps1', 'scripts/dev/hook_autoload_lint_test.ps1')
+$settingsFile = Join-Path $Root '.claude/settings.json'
+$hooksIn51 = (Test-Path $settingsFile) -and ([System.IO.File]::ReadAllText($settingsFile, $u8) -match '"command"\s*:\s*"powershell(\.exe)?\s')
+$devDir = Join-Path $Root 'scripts/dev'
+$hookTests = @()
+if (Test-Path $devDir) {
+    $hookTests = @(Get-ChildItem $devDir -File -Filter '*_test.ps1' | Where-Object { (Get-Code $_.FullName) -match '\.claude[\\/]+hooks[\\/]|''\.claude'' ''hooks''|hooks[\\/]+[\w-]+\.ps1' } | ForEach-Object { "scripts/dev/$($_.Name)" })
+}
+$precommit = Join-Path $Root '.pre-commit-config.yaml'
+if (Test-Path $precommit) {
+    $n = 0
+    $seen51 = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($line in [System.IO.File]::ReadAllLines($precommit, $u8)) {
+        $n++
+        $m = [regex]::Match($line, '^\s*entry:\s*(powershell(?:\.exe)?|pwsh)(\s|$)')
+        if (-not $m.Success) { continue }
+        $script = [regex]::Match($line, '-File\s+(\S+)').Groups[1].Value
+        # (G) in 5.1 gestartet: lib/ps51_env.ps1 einbinden (Kopf dort), sonst fehlen hinter einem git aus pwsh die Autoload-Befehle.
+        $file = if ($script) { Join-Path $Root $script }
+        if ($m.Groups[1].Value -ne 'pwsh' -and $file -and (Test-Path -LiteralPath $file) -and (Get-Code $file) -notmatch '(?m)^\s*\.\s[^\n]*ps51_env\.ps1') {
+            if ($seen51.Add($script)) { Fail "${script}: laeuft als Commit-Haken in 5.1 ohne ps51_env.ps1 -> als Erstes '. (Join-Path `$PSScriptRoot <Pfad>\lib\ps51_env.ps1)'" }
+        }
+        if ($stay51 -ccontains $script) { continue }
+        $want = if ($hooksIn51 -and $hookTests -ccontains $script) { 'powershell' } else { 'pwsh' }
+        $have = $m.Groups[1].Value -replace '\.exe$', ''
+        if ($have -ne $want) { Fail ".pre-commit-config.yaml:${n}: Commit-Pruefung '$script' startet $have -> 'entry: $want ...'" }
     }
 }
 

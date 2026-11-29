@@ -3,6 +3,7 @@
 # Code (JSON auf stdin) und prueft deny/allow. Kein Substrat, keine Kosten, schreibt nur in einen eigenen Temp-Klon des Hook-Ordners.
 # Usage:  .\scripts\dev\lead_guard_hook_test.ps1
 # Exit-Code = Anzahl Fehler.
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
@@ -21,7 +22,7 @@ $failed = 0
 function Invoke-Hook($hook, $tool, $inputObj, $sessionId) {
     $payload = @{ tool_name = $tool; tool_input = $inputObj; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 5
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = 'powershell'
+    $psi.FileName = (Get-Process -Id $PID).Path
     $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$hook`""
     $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
     $psi.EnvironmentVariables['CLAUDE_CODE_HOST_SESSION_ID'] = $sessionId

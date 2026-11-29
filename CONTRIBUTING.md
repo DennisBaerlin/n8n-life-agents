@@ -11,7 +11,7 @@ architecture in the [CLAUDE.md](CLAUDE.md) family.
 - **Pull requests are welcome.** They are reviewed as time allows, and no support is promised. The issue
   tracker is switched off, so describe your reasoning in the PR. Security problems go privately via
   [SECURITY.md](SECURITY.md). Work on your own fork.
-- The local dev tooling is **Windows-only** (PowerShell 5.1 + Docker Desktop); the deploy target is Debian 12.
+- The local dev tooling is **Windows-only** (PowerShell 7 + Docker Desktop); the deploy target is Debian 12.
   Without Windows you can still open a PR: once a maintainer approves the run, CI runs the lints on Windows and
   the free suites on Linux for you. You just cannot run the commit hooks yourself.
 - Everything in this repo is public, including commit messages and PR texts. Use invented values only: no
@@ -26,14 +26,24 @@ architecture in the [CLAUDE.md](CLAUDE.md) family.
 
 ## Setup
 
-**Fresh Windows machine? One command detects and installs the whole dev toolchain:**
+**Prerequisite: PowerShell 7.6 or newer.** The git hooks run in `pwsh`; the Windows PowerShell 5.1 that
+ships with Windows is not enough. The setup command below installs it (it asks for admin rights once), or
+install it by hand and then restart your terminal and editor so `pwsh` is on PATH:
+
+```powershell
+winget install --id Microsoft.PowerShell -e --version 7.6.10.0 --installer-type wix --source winget
+```
+
+**Fresh Windows machine? One command detects and installs the whole dev toolchain** (it also starts from
+Windows PowerShell 5.1):
 
 ```powershell
 scripts/setup_dev_env.ps1          # detect + install everything missing (idempotent)
 scripts/setup_dev_env.ps1 -Verify  # only check, change nothing (exit code = number missing)
 ```
 
-It installs the winget packages (PostgreSQL 17, `prek`), `PSScriptAnalyzer`, and the three pinned
+It installs the winget packages (PowerShell 7 LTS, which asks for admin rights once; PostgreSQL 17;
+`prek`), `PSScriptAnalyzer`, and the three pinned
 binaries (`gitleaks`, `squawk`, `dotenv-linter`) into `$HOME\.local\bin` — **and adds that directory
 to your user PATH** — wires the git hooks, and creates `.env` from `.env.example` with an
 `OWNER_CHAT_ID=0` placeholder (enough for lint/build; replace it with your numeric Telegram chat_id
@@ -67,7 +77,7 @@ The `ps-lint` commit-stage hook runs [PSScriptAnalyzer](https://github.com/Power
 over `scripts/**/*.ps1` and `packages/*/build/**/*.ps1` (rules curated in [config/PSScriptAnalyzerSettings.psd1](config/PSScriptAnalyzerSettings.psd1)).
 It is a PowerShell **module**, not a binary `prek` can fetch, so it runs as a `language: system` hook —
 which means it runs in **both** points (local *and* CI, where it is preinstalled on `windows-latest`).
-Install it once locally:
+Install it once locally, from PowerShell 7 (`pwsh`, the host of the git hooks):
 
 ```powershell
 Install-Module PSScriptAnalyzer -Scope CurrentUser
@@ -193,7 +203,7 @@ installs it, because Docker Desktop needs a reboot. Install it from
 - **OneDrive-redirected `Documents` → `Install-Module` fails.** Known-Folder-Move breaks the default
   module path; `setup_dev_env.ps1` (and [scripts/ps_lint.ps1](scripts/ps_lint.ps1)) fall back to
   `Save-Module … -Path "$HOME\.local\psmodules"`.
-- **winget PATH refresh.** A fresh `winget install` (PostgreSQL, prek) updates the *persisted* PATH but
+- **winget PATH refresh.** A fresh `winget install` (PowerShell 7, PostgreSQL, prek) updates the *persisted* PATH but
   not your current shell. `setup_dev_env.ps1` mirrors every PATH/env change into the running process so
   its own later steps see it — but **you** still need to restart terminals *and* VS Code afterwards.
 - **Success-marker limitation.** The marker `.local/devenv_state.json` fingerprints the *requirement

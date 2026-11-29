@@ -1,6 +1,6 @@
 # CI — the unavoidable second enforcement point (the local prek gate is the first). Runs the
-# same commit-stage hooks as the developer's machine via the same runner OS (Windows → `powershell`
-# resolves; our domain linters are PowerShell). Live/LAN hooks (db_test/infra_test) are pre-push
+# same commit-stage hooks as the developer's machine via the same runner OS (Windows; our domain
+# linters are PowerShell and run in `pwsh`). Live/LAN hooks (db_test/infra_test) are pre-push
 # stage and excluded here — no VM is reachable from CI. Pinned prek + SHA-pinned actions (zizmor).
 # Further jobs: gitleaks (full history), wizard (provisioning/wizard tests), comment-lint (new comment lines of the PR).
 name: ci
@@ -53,18 +53,6 @@ jobs:
         shell: pwsh
         run: |
           "OWNER_CHAT_ID=0`nTEST_HARNESS_CRED_ID=ci-stub`n" | Out-File -FilePath .env -Encoding utf8 -NoNewline
-
-      # The ps-lint hook is a `language: system` hook that invokes `powershell` (Windows PowerShell
-      # 5.1) and imports PSScriptAnalyzer. The runner image preinstalls PSScriptAnalyzer, but does not
-      # document that it is visible to the 5.1 host (vs pwsh 7 only). Guard it deterministically in the
-      # same 5.1 host the hook uses: install only if the module isn't already importable there.
-      - name: Ensure PSScriptAnalyzer for the ps-lint hook (Windows PowerShell 5.1)
-        shell: powershell
-        run: |
-          if (-not (Get-Module -ListAvailable PSScriptAnalyzer)) {
-            Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
-            Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -AllowClobber
-          }
 
       - name: prek run (commit-stage hooks)
         shell: pwsh
@@ -138,7 +126,7 @@ jobs:
           persist-credentials: false   # linting only reads the tree
 
       - name: comment_lint on the new lines
-        shell: powershell
+        shell: pwsh
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |

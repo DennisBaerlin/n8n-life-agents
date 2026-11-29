@@ -128,7 +128,7 @@ function Invoke-NewsCase($Case) {
 function Invoke-E2eCase($Case) {
     $cur = Get-LlmUsageCursor -Container $Container
     $suite = Join-Path $PSScriptRoot 'e2e_test.ps1'
-    & powershell -NoProfile -ExecutionPolicy Bypass -File $suite -Id $Case.e2e_id -TargetWorkflow agent.monitor -WebhookPath monitor-test -CasesFile 'tests\agent\core\monitor_e2e_cases.json' | Tee-Object -FilePath (Join-Path $RunDir "$($Case.id).log") | Out-Host
+    & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $suite -Id $Case.e2e_id -TargetWorkflow agent.monitor -WebhookPath monitor-test -CasesFile 'tests\agent\core\monitor_e2e_cases.json' | Tee-Object -FilePath (Join-Path $RunDir "$($Case.id).log") | Out-Host
     $code = $LASTEXITCODE
     $m = Measure-Gateway $cur
     return [pscustomobject]@{ Pass = ($code -eq 0); Usd = $m.Usd; Tokens = $m.Tokens; Searches = $m.Searches; Finding = "exit=$code" }

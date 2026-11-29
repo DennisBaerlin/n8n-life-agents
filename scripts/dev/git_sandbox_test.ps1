@@ -51,16 +51,16 @@ try {
         $cfgBefore = Get-Hash (Join-Path $common 'config'); $headBefore = Get-Hash (Join-Path $admin 'HEAD')
         $log = Join-Path $box 'probe.log'
         $saved = @{}; foreach ($k in $envNames) { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
-        foreach ($k in $envs[$case].Keys) { [Environment]::SetEnvironmentVariable($k, $envs[$case][$k]) }
+        foreach ($k in $envs[$case].Keys) { Set-Item "Env:$k" $envs[$case][$k] }
         $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         try {
             Set-Location $wt
-            & powershell -NoProfile -ExecutionPolicy Bypass -Command "`$ErrorActionPreference = 'Stop'; . '$SandboxLib'; Initialize-GitSandbox '$target'" *> $log
+            & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -Command "`$ErrorActionPreference = 'Stop'; . '$SandboxLib'; Initialize-GitSandbox '$target'" *> $log
             $code = $LASTEXITCODE
         } finally {
             Set-Location $repo
             $ErrorActionPreference = $prev
-            foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+            foreach ($k in $saved.Keys) { Set-Item "Env:$k" $saved[$k] }
         }
         $msg = if (Test-Path $log) { [System.IO.File]::ReadAllText($log) } else { '' }
         $cw = & git config --file (Join-Path $common 'config') --get core.worktree
@@ -74,7 +74,7 @@ try {
     Write-Host 'Ohne GIT_*-Variablen (nach Clear-GitEnvironment) entsteht das Wegwerf-Repo, das echte bleibt unberuehrt:'
     $cfgBefore = Get-Hash (Join-Path $common 'config')
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { & powershell -NoProfile -ExecutionPolicy Bypass -Command "`$ErrorActionPreference = 'Stop'; . '$SandboxLib'; Clear-GitEnvironment; Initialize-GitSandbox '$target'" *> $null; $code = $LASTEXITCODE } finally { $ErrorActionPreference = $prev }
+    try { & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -Command "`$ErrorActionPreference = 'Stop'; . '$SandboxLib'; Clear-GitEnvironment; Initialize-GitSandbox '$target'" *> $null; $code = $LASTEXITCODE } finally { $ErrorActionPreference = $prev }
     Assert-That 'Initialize-GitSandbox nach Clear-GitEnvironment: Exit 0, Repo im Zielordner' ($code -eq 0 -and (Test-Path (Join-Path $target '.git\config')))
     Assert-That 'echte gemeinsame Config unveraendert' ((Get-Hash (Join-Path $common 'config')) -eq $cfgBefore)
 } finally {

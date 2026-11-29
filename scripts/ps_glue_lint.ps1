@@ -1,5 +1,6 @@
 ﻿#Requires -Version 5.1
-# ps_glue_lint.ps1 -- zusammengeklebte Zeilen in PowerShell-Dateien (hartes Gate). Ging beim Merge ein Zeilenumbruch verloren,
+# ps_glue_lint.ps1 -- stille Fallen in PowerShell-Dateien (hartes Gate): zusammengeklebte Zeilen und Prozess-Variablen ueber
+# [Environment]::SetEnvironmentVariable (Grund an der Pruefung unten). Ging beim Merge ein Zeilenumbruch verloren,
 # steckt der Befehl der naechsten Zeile hinter dem Kommentar der vorigen: er laeuft nie, und weder der Parser noch PSScriptAnalyzer
 # merken es. Erkennung: ein Kommentar-Token, in dem ein Befehl der Form Verb-Substantiv (Write-Host, Invoke-Native ...) ohne
 # Leerzeichen an ein Wort anschliesst (Wort und Befehl ohne Leerzeichen zusammengeschrieben). Die Token kommen vom PowerShell-Parser, ein `#` in einem String zaehlt nicht.
@@ -38,6 +39,12 @@ foreach ($p in $paths) {
     $tokens = $null; $errs = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($p, [ref]$tokens, [ref]$errs)
     $parsed += [pscustomobject]@{ Path = $p; Tokens = $tokens }
+    # Zweite Falle: [Environment]::SetEnvironmentVariable fuer den Prozess. Aus $null wird '', unter pwsh 7.6 bleibt eine leere
+    # Variable stehen (GIT_DIR='' bricht git). Set-Item "Env:<name>" <wert> loescht bei $null in beiden PowerShells.
+    foreach ($c in $ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and "$($x.Member)" -eq 'SetEnvironmentVariable' }, $true)) {
+        if ($c.Arguments.Count -eq 3 -and $c.Arguments[2].Extent.Text -notmatch 'Process') { continue }
+        Fail "${p}:$($c.Extent.StartLineNumber): SetEnvironmentVariable fuer den Prozess -> Set-Item `"Env:<name>`" <wert> (`$null loescht)."
+    }
     foreach ($f in $ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { [void]$known.Add($f.Name) }
 }
 function Test-Command([string]$Name) { return $known.Contains($Name) -or [bool](Get-Command $Name -ErrorAction SilentlyContinue) }

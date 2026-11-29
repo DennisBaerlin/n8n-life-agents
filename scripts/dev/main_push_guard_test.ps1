@@ -5,6 +5,7 @@
 # die Lauf-Liste kommt aus einer Datei. Kein Netz, kein Token, kein Substrat; alle Werte erfunden.
 # Usage:  .\scripts\dev\main_push_guard_test.ps1
 # Exit-Code = Anzahl Fehler.
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $u8 = New-Object System.Text.UTF8Encoding($false)
@@ -104,7 +105,7 @@ function New-Scenario([string]$Branch, [string[]]$Files, [string]$From = 'origin
 }
 function Invoke-Guard([string[]]$ScriptArgs) {
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $null = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $guard @ScriptArgs -RunsFile $runsFile); return $LASTEXITCODE }
+    try { $null = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $guard @ScriptArgs -RunsFile $runsFile); return $LASTEXITCODE }
     finally { $ErrorActionPreference = $prev }
 }
 function Assert-Exit([string]$Name, [int]$Expect, [int]$Got) { Assert-True $Name ($Got -eq $Expect) "(erwartet Exit $Expect, got $Got)" }
@@ -112,7 +113,7 @@ function Assert-Exit([string]$Name, [int]$Expect, [int]$Got) { Assert-True $Name
 function Get-HookOutput([string]$Command) {
     $payload = @{ tool_name = 'Bash'; tool_input = @{ command = $Command }; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 5
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = 'powershell'
+    $psi.FileName = (Get-Process -Id $PID).Path
     $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$hook`""
     $psi.WorkingDirectory = $sandbox
     $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
@@ -231,7 +232,7 @@ try {
     Assert-Exit 'Elternstand = origin/main, nur ci gruen: Exit 1' 1 (Invoke-Guard (@('-Ref', 'pin3') + $toMain))
     Set-Runs ((New-Runs $base3 @('ci', 'genericity')) + @(New-Run 'free-gates' $base3 'completed' 'failure'))
     Assert-Exit 'Elternstand = origin/main, free-gates rot: Exit 1' 1 (Invoke-Guard (@('-Ref', 'pin3') + $toMain))
-    $o = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $guard -Ref pin3 @toMain -RunsFile $runsFile) -join "`n"
+    $o = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $guard -Ref pin3 @toMain -RunsFile $runsFile) -join "`n"
     Assert-True 'Meldung nennt den Elternstand und was ihm fehlt' ($o -match "Elternteil $($base3.Substring(0, 8)).*\(free-gates: rot \(failure\)\)") $o
     Set-Runs (New-Runs $base3 $all)
     Assert-Exit 'Elternstand = origin/main, alle drei gruen: Exit 0' 0 (Invoke-Guard (@('-Ref', 'pin3') + $toMain))

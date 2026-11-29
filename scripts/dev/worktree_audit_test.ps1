@@ -33,7 +33,7 @@ function Add-Commit([string]$Dir, [string]$File, [string]$Text) {
 }
 # Ausgabe -> je Worktree-Ordnername @{ Verdict; Text }.
 function Invoke-Audit([string[]]$More = @()) {
-    $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $audit -Repo $sandbox @More)
+    $out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $audit -Repo $sandbox @More)
     $res = @{ Code = $LASTEXITCODE; Raw = ($out -join "`n") }
     $name = $null
     foreach ($line in $out) {

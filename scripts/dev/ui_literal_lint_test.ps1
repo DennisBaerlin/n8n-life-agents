@@ -119,13 +119,13 @@ try {
     foreach ($c in $cases) {
         $f = Join-Path $dir "$($c.id).sh"
         [System.IO.File]::WriteAllText($f, ($c.sh -replace "`r`n", "`n") + "`n", $u8)
-        $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lint -ShellFile $f
+        $out = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint -ShellFile $f
         if ($LASTEXITCODE -ne $c.want) { Fail "$($c.id): erwartet $($c.want) Treffer, war $LASTEXITCODE ($($out -join ' | '))" }
     }
     foreach ($c in $sqlCases) {
         $f = Join-Path $dir "$($c.id).sql"
         [System.IO.File]::WriteAllText($f, ($c.sql -replace "`r`n", "`n") + "`n", $u8)
-        $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lint -SqlFile $f
+        $out = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint -SqlFile $f
         if ($LASTEXITCODE -ne $c.want) { Fail "$($c.id): erwartet $($c.want) Treffer, war $LASTEXITCODE ($($out -join ' | '))" }
     }
 } finally { Remove-Item -Recurse -Force $dir }

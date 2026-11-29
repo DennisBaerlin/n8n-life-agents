@@ -109,7 +109,7 @@ function New-DenyRegex([string[]]$Terms) {
 function Test-PcreCoversTerms([string[]]$Terms, [string]$PatternFile) {
     $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('plp_' + [guid]::NewGuid().ToString('N'))
     $savedEnv = @{}
-    foreach ($k in 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE') { $savedEnv[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $null) }
+    foreach ($k in 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE') { $savedEnv[$k] = [Environment]::GetEnvironmentVariable($k); Set-Item "Env:$k" $null }
     try {
         New-Item -ItemType Directory -Force $dir | Out-Null
         [System.IO.File]::WriteAllLines((Join-Path $dir 'p.txt'), $Terms, $u8)
@@ -120,7 +120,7 @@ function Test-PcreCoversTerms([string[]]$Terms, [string]$PatternFile) {
         return ($lines.Count -eq @($Terms).Count)
     } catch { return $false }
     finally {
-        foreach ($k in $savedEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $savedEnv[$k]) }
+        foreach ($k in $savedEnv.Keys) { Set-Item "Env:$k" $savedEnv[$k] }
         Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

@@ -5,6 +5,7 @@
 # schreibung, beide bei weichem Trennstrich). Der Vergleich darf nichts schreiben.
 # Aufruf: .\scripts\dev\workflow_drift_test.ps1     Exit-Code = Anzahl roter Faelle. Kein Docker, kein Netz; die echte .env bleibt
 # ungelesen (das Wegwerf-Repo bekommt eine mit erfundenem OWNER_CHAT_ID).
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
@@ -28,7 +29,7 @@ try {
     $build = Join-Path $sandbox 'scripts\build\build.ps1'
     function Invoke-Script([string]$Script, [string[]]$ScriptArgs) {
         $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { $out = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Script @ScriptArgs 2>&1 | Out-String) }
+        try { $out = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $Script @ScriptArgs 2>&1 | Out-String) }
         finally { $ErrorActionPreference = $prev }
         return @{ code = $LASTEXITCODE; out = $out }
     }
@@ -36,6 +37,24 @@ try {
 
     $r = Invoke-Verify
     Assert-Case ($r.code -eq 0 -and $r.out -match 'Workflow-Verify OK') 'unveraenderter Stand ist gruen' "(Exit $($r.code)): $($r.out)"
+
+    # Unter PowerShell 7 gestartet baut build.ps1 trotzdem in 5.1 (pwsh schriebe jedes JSON anders), reicht Argumente und Exit-Code
+    # durch und bricht ohne powershell.exe ab.
+    $pwsh = (Get-Command pwsh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+    if (-not $pwsh) { $pwsh = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe' }
+    function Invoke-Core([string[]]$ScriptArgs) {
+        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try { $out = (& $pwsh -NoProfile -ExecutionPolicy Bypass -File $build @ScriptArgs 2>&1 | Out-String) }
+        finally { $ErrorActionPreference = $prev }
+        return @{ code = $LASTEXITCODE; out = $out }
+    }
+    $r = Invoke-Core @('-VerifyWorkflows')
+    Assert-Case ($r.code -eq 0 -and $r.out -match 'Workflow-Verify OK') 'aus pwsh gestartet: unveraenderter Stand bleibt gruen' "(Exit $($r.code)): $($r.out)"
+    $r = Invoke-Core @('-VerifyWorkflows', '-Only', 'gibt.es nicht*')
+    Assert-Case ($r.code -eq 1 -and $r.out.Contains("kein Workflow passt zu 'gibt.es nicht*'")) 'aus pwsh gestartet: Argumente und Exit-Code kommen an' "(Exit $($r.code)): $($r.out)"
+    $savedPath = $env:PATH
+    try { $env:PATH = Split-Path $pwsh; $r = Invoke-Core @('-VerifyWorkflows') } finally { $env:PATH = $savedPath }
+    Assert-Case ($r.code -eq 1 -and $r.out -match 'powershell\.exe nicht gefunden') 'aus pwsh ohne powershell.exe: klarer Abbruch' "(Exit $($r.code)): $($r.out)"
 
     # Erzeugte Texte (Faehigkeiten-Katalog, fn-Katalog): der Vergleich ist ordinal. -ne/-ceq uebergingen Gross-/Kleinschreibung bzw.
     # Zeichen ohne Gewicht (weicher Trennstrich U+00AD), ein Hand-Eingriff bliebe gruen. -VerifyCatalog allein liest OWNER_CHAT_ID

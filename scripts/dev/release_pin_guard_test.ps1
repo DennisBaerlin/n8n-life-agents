@@ -7,6 +7,7 @@
 # Chat-ID) sperrt nichts.
 # Usage:  .\scripts\dev\release_pin_guard_test.ps1
 # Exit-Code = Anzahl Fehler.
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 $u8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
@@ -57,7 +58,7 @@ $guard = Join-Path $sandbox 'scripts\release_pin_guard.ps1'
 function Get-HookVerdict([string]$Command) {
     $payload = @{ tool_name = 'Bash'; tool_input = @{ command = $Command }; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 5
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = 'powershell'
+    $psi.FileName = (Get-Process -Id $PID).Path
     $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$hook`""
     $psi.WorkingDirectory = $sandbox
     $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
@@ -74,12 +75,12 @@ function Assert-Hook([string]$Name, [bool]$ExpectPin, [string]$Command) {
     else { Write-Host "  [FAIL] $Name (erwartet Pin-Sperre=$ExpectPin, got $v)" -ForegroundColor Red; $script:failed++ }
 }
 function Invoke-Guard([string[]]$ScriptArgs = @(), [hashtable]$Environment = @{}) {
-    foreach ($k in $Environment.Keys) { [Environment]::SetEnvironmentVariable($k, $Environment[$k]) }
+    foreach ($k in $Environment.Keys) { Set-Item "Env:$k" $Environment[$k] }
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $null = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $guard @ScriptArgs); return $LASTEXITCODE }
+    try { $null = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $guard @ScriptArgs); return $LASTEXITCODE }
     finally {
         $ErrorActionPreference = $prev
-        foreach ($k in $Environment.Keys) { [Environment]::SetEnvironmentVariable($k, $null) }
+        foreach ($k in $Environment.Keys) { Set-Item "Env:$k" $null }
     }
 }
 function Assert-Exit([string]$Name, [int]$Expect, [int]$Got) {

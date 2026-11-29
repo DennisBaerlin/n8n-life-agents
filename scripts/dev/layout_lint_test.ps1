@@ -26,7 +26,7 @@ try {
     foreach ($c in $cases) {
         $f = Join-Path $dir "$($c.id).$($c.ext)"
         [System.IO.File]::WriteAllText($f, "erste Zeile`n$($c.text)`n", $u8)
-        $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lint -MojibakeFile $f
+        $out = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint -MojibakeFile $f
         $red = ($LASTEXITCODE -ne 0)
         if ($red -ne $c.bad) { Fail "$($c.id): erwartet rot=$($c.bad), war rot=$red ($out)" }
         elseif ($c.bad -and ($out -join ' ') -notmatch [regex]::Escape("$($c.id).$($c.ext):2")) { Fail "$($c.id): Fund nennt nicht Datei:Zeile 2 ($out)" }

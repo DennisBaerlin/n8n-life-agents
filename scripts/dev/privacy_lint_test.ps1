@@ -45,13 +45,13 @@ function Add-TestWorktree([string]$Repo) {
 # Startet das Lint als eigenen Prozess; liefert den Exit-Code.
 function Invoke-TestLint([string]$Dir, [hashtable]$Environment = @{}, [string[]]$LintArgs = @()) {
     $saved = @{}
-    foreach ($k in @('CI', 'GITHUB_ACTIONS') + @($Environment.Keys)) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $null) }
-    foreach ($k in $Environment.Keys) { [Environment]::SetEnvironmentVariable($k, $Environment[$k]) }
+    foreach ($k in @('CI', 'GITHUB_ACTIONS') + @($Environment.Keys)) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); Set-Item "Env:$k" $null }
+    foreach ($k in $Environment.Keys) { Set-Item "Env:$k" $Environment[$k] }
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Dir 'scripts\privacy_lint.ps1') @LintArgs *> $null; $code = $LASTEXITCODE }
+    try { & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Dir 'scripts\privacy_lint.ps1') @LintArgs *> $null; $code = $LASTEXITCODE }
     finally {
         $ErrorActionPreference = $prev
-        foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+        foreach ($k in $saved.Keys) { Set-Item "Env:$k" $saved[$k] }
     }
     $code
 }
@@ -74,14 +74,14 @@ function Invoke-SandboxProbe([string]$Real, [string]$Target, [bool]$ClearEnv) {
     $probe = ". '$SandboxLib'; $clear Initialize-GitSandbox '$Target'; Set-Content (Join-Path '$Target' 'a.txt') x; & git -C '$Target' add -A"
     $saved = @{}
     foreach ($k in 'GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE') { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
-    [Environment]::SetEnvironmentVariable('GIT_DIR', (Join-Path $Real '.git'))
-    [Environment]::SetEnvironmentVariable('GIT_INDEX_FILE', (Join-Path $Real '.git\index'))
-    [Environment]::SetEnvironmentVariable('GIT_WORK_TREE', $Real)
+    Set-Item Env:GIT_DIR (Join-Path $Real '.git')
+    Set-Item Env:GIT_INDEX_FILE (Join-Path $Real '.git\index')
+    Set-Item Env:GIT_WORK_TREE $Real
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { & powershell -NoProfile -ExecutionPolicy Bypass -Command "`$ErrorActionPreference = 'Stop'; $probe" *> $null; $code = $LASTEXITCODE }
+    try { & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -Command "`$ErrorActionPreference = 'Stop'; $probe" *> $null; $code = $LASTEXITCODE }
     finally {
         $ErrorActionPreference = $prev
-        foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+        foreach ($k in $saved.Keys) { Set-Item "Env:$k" $saved[$k] }
     }
     $code
 }
@@ -271,10 +271,10 @@ $corpusFiles = [ordered]@{
 # Funde = Quelle:Zeile aller "Wert aus ..."-Meldungen eines Laufs (Meldungen nennen nie den Wert selbst).
 function Get-CorpusFinds([string]$Repo, [hashtable]$Environment) {
     $saved = @{}
-    foreach ($k in $Environment.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $Environment[$k]) }
+    foreach ($k in $Environment.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); Set-Item "Env:$k" $Environment[$k] }
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Repo 'scripts\privacy_lint.ps1') 2>&1 | ForEach-Object { "$_" }) }
-    finally { $ErrorActionPreference = $prev; foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) } }
+    try { $out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Repo 'scripts\privacy_lint.ps1') 2>&1 | ForEach-Object { "$_" }) }
+    finally { $ErrorActionPreference = $prev; foreach ($k in $saved.Keys) { Set-Item "Env:$k" $saved[$k] } }
     @($out | Where-Object { $_ -match 'Wert aus \.local' } | ForEach-Object { ($_ -replace '^.*bzw\. \.env:?\s*', '').Trim() } | Where-Object { $_ -like 'corpus/*' } | Sort-Object -Unique)
 }
 $r = New-TestRepo
@@ -298,10 +298,10 @@ Assert-Lint 'Korpus: dieselben Funde mit LC_ALL=C' $false (& $same $viaPcreC $vi
 $tmpBefore = @(Get-ChildItem ([System.IO.Path]::GetTempPath()) -Directory -Filter 'plp_*' -ErrorAction SilentlyContinue).Count
 $viaProbe = Get-CorpusFinds $r @{ PRIVACY_LINT_TEST_PCRE_DROP = 'Zauberwort' }
 Assert-Lint 'Selbstprobe: abweichend gelesener Begriff erzwingt den Rueckfall, alle Funde bleiben' $false (& $same $viaProbe $expectedFinds)
-$probeOut = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $r 'scripts\privacy_lint.ps1') 2>&1 | ForEach-Object { "$_" })
+$probeOut = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $r 'scripts\privacy_lint.ps1') 2>&1 | ForEach-Object { "$_" })
 Assert-Lint 'Selbstprobe: ohne Abweichung kein Rueckfall-Hinweis' $false $(if (@($probeOut | Where-Object { $_ -match 'Selbstprobe fehlgeschlagen' }).Count -eq 0) { 0 } else { 1 })
 $env:PRIVACY_LINT_TEST_PCRE_DROP = 'Zauberwort'
-$dropOut = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $r 'scripts\privacy_lint.ps1') 2>&1 | ForEach-Object { "$_" })
+$dropOut = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $r 'scripts\privacy_lint.ps1') 2>&1 | ForEach-Object { "$_" })
 Remove-Item Env:PRIVACY_LINT_TEST_PCRE_DROP
 Assert-Lint 'Selbstprobe: Rueckfall wird gemeldet, ohne Begriff in der Ausgabe' $false $(if (@($dropOut | Where-Object { $_ -match 'Selbstprobe fehlgeschlagen, alter Weg' }).Count -eq 1 -and @($dropOut | Where-Object { $_ -match 'Zauberwort' }).Count -eq 0) { 0 } else { 1 })
 Assert-Lint 'Selbstprobe: keine Temp-Datei mit Begriffen bleibt liegen' $false $(if (@(Get-ChildItem ([System.IO.Path]::GetTempPath()) -Directory -Filter 'plp_*' -ErrorAction SilentlyContinue).Count -le $tmpBefore) { 0 } else { 1 })
@@ -316,7 +316,7 @@ function Assert-OwnerFact([string]$Name, [bool]$ExpectFail, [string[]]$RelParts,
     Write-Utf8 (Join-Path $r ($RelParts -join '\')) "$Text`n"
     Invoke-TestGit $r @('add', '-A')
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $r 'scripts\owner_fact_lint.ps1') *> $null; $code = $LASTEXITCODE }
+    try { & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $r 'scripts\owner_fact_lint.ps1') *> $null; $code = $LASTEXITCODE }
     finally { $ErrorActionPreference = $prev }
     Assert-Lint $Name $ExpectFail $code
     Remove-TestRepo $r

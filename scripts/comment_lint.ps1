@@ -362,7 +362,8 @@ foreach ($p in @($targets.Keys)) {
     if (-not $lang) { continue }
     $set = $targets[$p]
     if ($null -ne $set -and $set.Count -eq 0) { continue }
-    if ($Staged) { $src = (Invoke-Git @('show', ":$rel")) -join "`n" }
+    # Eine BOM aus `git show` behaelt pwsh (5.1 nicht): vor der ersten Zeile faengt der Kopf sonst nicht an.
+    if ($Staged) { $src = ((Invoke-Git @('show', ":$rel")) -join "`n").TrimStart([char]0xFEFF) }
     else {
         $full = if ([System.IO.Path]::IsPathRooted($p)) { $p } else { Join-Path $RepoRoot $p }
         if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { continue }

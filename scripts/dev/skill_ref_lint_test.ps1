@@ -4,6 +4,7 @@
 # unbenutzte Ausnahme werden rot; Pfade, URLs und Schraegstrich-Aufzaehlungen bleiben gruen. Dazu der echte Baum.
 # Kein Docker, kein Netz.
 # Usage: .\scripts\dev\skill_ref_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $lint = Join-Path $PSScriptRoot '..\skill_ref_lint.ps1'
@@ -36,7 +37,7 @@ Test-Case 'Skill-Ordner ohne SKILL.md' @{ '.claude/skills/leer/notiz.md' = 'x' }
 Test-Case 'unbenutzte Ausnahme' @{} $true "Ausnahme 'doctor'" 'clear,doctor'
 Test-Case 'Ausnahme, die es als Skill gibt' @{} $true "Ausnahme 'feature'" 'clear,feature'
 
-$real = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lint) -join "`n"
+$real = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint) -join "`n"
 if ($LASTEXITCODE -eq 0) { Write-Host '  PASS echter Baum ist gruen' -ForegroundColor Green }
 else { Write-Host "  FAIL echter Baum: $real" -ForegroundColor Red; $fails++ }
 

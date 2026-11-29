@@ -22,13 +22,22 @@ Test-Case 'Raute im String ist kein Kommentar' "`$a = 'frei#freiWrite-Host x'`n"
 Test-Case 'Ausnahme mit Grund ist gruen' "`$a = 1   # ps-glue-lint: ok Beispieltext freiWrite-Host`n" $false
 Test-Case 'Ausnahme ohne Grund ist rot' "`$a = 1   # freiWrite-Host ps-glue-lint: ok`n" $true
 
+# Prozess-Variablen nie ueber [Environment]::SetEnvironmentVariable: unter pwsh 7.6 legt $null eine leere an. Der Aufruf ist
+# zusammengesetzt, damit die Falle nicht im Testtext selbst steht.
+$set = '[Environment]::SetEnvironment' + 'Variable'
+Test-Case 'SetEnvironmentVariable mit $null ist rot' "$set('GIT_DIR', `$null)`n" $true
+Test-Case 'SetEnvironmentVariable mit Variable ist rot (kann $null sein)' "foreach (`$k in `$s.Keys) { $set(`$k, `$s[`$k]) }`n" $true
+Test-Case 'SetEnvironmentVariable Process ist rot' "$set('A', 'b', 'Process')`n" $true
+Test-Case 'SetEnvironmentVariable fuer den Benutzer ist gruen' "$set('Path', `$p, 'User')`n" $false
+Test-Case 'Set-Item Env ist gruen' "Set-Item `"Env:`$k`" `$s[`$k]`n" $false
+
 # Aufruf wie pre-commit: mehrere Dateien als Argumente, die verklebte zuletzt. Jede Datei zaehlt, keine wird als -Root gelesen.
 $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('pgl_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 try {
     [System.IO.File]::WriteAllText((Join-Path $dir 'a.ps1'), "`$a = 1`n", $u8)
     [System.IO.File]::WriteAllText((Join-Path $dir 'b.ps1'), "`$a = 1   # nur so freiWrite-Host `"x`"`n", $u8)
-    $out = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lint (Join-Path $dir 'a.ps1') (Join-Path $dir 'b.ps1')) -join "`n"
+    $out = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint (Join-Path $dir 'a.ps1') (Join-Path $dir 'b.ps1')) -join "`n"
     if ($LASTEXITCODE -ne 0 -and $out -match 'b\.ps1') { Write-Host '  PASS zweite Datei der Argumente wird geprueft' -ForegroundColor Green }
     else { Write-Host "  FAIL zweite Datei der Argumente wird geprueft (Exit $LASTEXITCODE): $out" -ForegroundColor Red; $fails++ }
 } finally { Remove-Item -Recurse -Force $dir }

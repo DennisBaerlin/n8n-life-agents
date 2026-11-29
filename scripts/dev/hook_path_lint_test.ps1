@@ -4,6 +4,7 @@
 # Kommandos ohne Skriptdatei gruen; ein Hook ohne Eintrag, Test oder Commit-Haken rot. Dazu der echte Baum: er
 # muss gruen sein. Kein Docker, kein git.
 # Usage: .\scripts\dev\hook_path_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $lint = Join-Path $PSScriptRoot '..\hook_path_lint.ps1'
@@ -22,7 +23,7 @@ function New-Settings([string]$Command) {
 $T = 'scripts/dev/guard_test.ps1'   # lint-ignore: erfundene Datei im Wegwerf-Baum
 $C = '.pre-commit-config.yaml'
 $testBody = "Copy-Item '.claude\hooks\guard.ps1'"
-function New-Config([string]$Filter) { "repos:`n  - repo: local`n    hooks:`n      - id: guard`n        entry: powershell -File scripts/dev/guard_test.ps1`n        files: $Filter`n" }
+function New-Config([string]$Filter) { "repos:`n  - repo: local`n    hooks:`n      - id: guard`n        entry: pwsh -File scripts/dev/guard_test.ps1`n        files: $Filter`n" }
 
 function Test-Case([string]$Name, [hashtable]$Files, [bool]$ExpectRed, [string]$ExpectText, [switch]$IncludeLocal, [switch]$Bare) {
     if ($Files.ContainsKey($H) -and -not $Bare) { $Files[$T] = $testBody; $Files[$C] = New-Config '^\.claude/hooks/' }
@@ -33,7 +34,7 @@ function Test-Case([string]$Name, [hashtable]$Files, [bool]$ExpectRed, [string]$
 $H = '.claude/hooks/guard.ps1'
 $S = '.claude/settings.json'
 $L = '.claude/settings.local.json'
-$ps = 'powershell -NoProfile -ExecutionPolicy Bypass -File'
+$ps = 'pwsh -NoProfile -ExecutionPolicy Bypass -File'
 $script = 'Write-Output ok'
 
 Test-Case 'relativer Pfad ist rot' @{
@@ -75,12 +76,49 @@ Test-Case 'settings.local.json zaehlt ohne -IncludeLocal nicht (nicht getrackt)'
     $H = $script
 } $false ''
 
+# Host der Commit-Pruefungen. Pfade zusammengesetzt: doc_lint liest ausgeschriebene Repo-Pfade als Verweise auf echte Dateien.
+$C = '.pre-commit-config.yaml'
+$D = 'scripts'
+$ok = New-Settings 'echo hallo'
+Test-Case 'Commit-Pruefung mit powershell ist rot' @{
+    $S = $ok
+    $C = "      - id: a`n        entry: pwsh -File x`n      - id: b`n        entry: powershell -NoProfile -File x`n"
+} $true '.pre-commit-config.yaml:4'
+Test-Case 'Commit-Pruefung mit powershell.exe ist rot' @{
+    $S = $ok
+    $C = "        entry: powershell.exe -File x`n"
+} $true 'pwsh'
+Test-Case 'Commit-Pruefungen mit pwsh und anderen Programmen sind gruen' @{
+    $S = $ok
+    $C = "        # entry: powershell -File alt`n        entry: pwsh -File x`n        entry: prek run shellcheck`n"
+} $false ''
+
+Test-Case 'Workflow-Bau darf in powershell bleiben' @{
+    $S = $ok
+    $C = "        entry: powershell -NoProfile -ExecutionPolicy Bypass -File $D/build/build.ps1 -VerifyWorkflows`n        entry: powershell -NoProfile -File $D/dev/workflow_drift_test.ps1`n"
+} $false ''
+
+# Was ein Haken in 5.1 startet, bindet lib/ps51_env.ps1 ein.
+$entry51 = "        entry: powershell -NoProfile -File $D/dev/workflow_drift_test.ps1`n"
+$drift = "$D/dev/workflow_drift_test.ps1"
+$dot = ". (Join-Path `$PSScriptRoot '..\lib\ps51_env.ps1')"
+Test-Case '5.1-Haken ohne ps51_env ist rot' @{ $S = $ok; $C = $entry51; $drift = '$a = 1' } $true 'ps51_env'
+Test-Case 'ps51_env nur im Kommentar ist rot' @{ $S = $ok; $C = $entry51; $drift = "# $dot`n`$a = 1" } $true 'ps51_env'
+Test-Case '5.1-Haken mit ps51_env ist gruen' @{ $S = $ok; $C = $entry51; $drift = "$dot`n`$a = 1" } $false ''
+
+# Ein Hook-Test laeuft in der PowerShell, mit der settings.json den Hook startet.
+$cmdFor = { param($shell) New-Settings "$shell -NoProfile -File `"`$CLAUDE_PROJECT_DIR/$H`"" }
+$entry = { param($shell) "      - id: g`n        entry: $shell -NoProfile -File $D/dev/owner_window_hook_test.ps1`n        always_run: true`n" }
+foreach ($row in @(@('powershell', 'powershell', $false), @('powershell', 'pwsh', $true), @('pwsh', 'pwsh', $false), @('pwsh', 'powershell', $true))) {
+    Test-Case "Hooks in $($row[0]), ihr Test in $($row[1])" @{ $S = (& $cmdFor $row[0]); $H = $script; "$D/dev/owner_window_hook_test.ps1" = "$dot`n$testBody"; $C = (& $entry $row[1]) } $row[2] $(if ($row[2]) { 'owner_window_hook_test' } else { '' }) -Bare
+}
+
 # Absoluter Pfad: der Baum-Pfad steht erst nach dem Anlegen fest, darum ein eigener Fall.
 $root = New-TestTree @{ $H = $script; $T = $testBody; $C = (New-Config '^\.claude/hooks/') }
 try {
     $abs = (Join-Path $root $H).Replace('\', '/')
     [System.IO.File]::WriteAllText((Join-Path $root $S), (New-Settings "$ps `"$abs`""), $u8)
-    $out = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lint -Root $root) -join "`n"
+    $out = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint -Root $root) -join "`n"
     if ($LASTEXITCODE -eq 0) { Write-Host '  PASS absoluter Pfad auf vorhandene Datei ist gruen' -ForegroundColor Green }
     else { Write-Host "  FAIL absoluter Pfad auf vorhandene Datei: $out" -ForegroundColor Red; $fails++ }
 } finally { Remove-Item -Recurse -Force $root }
@@ -117,7 +155,7 @@ Test-Case 'Test, den nur der Zuruf-Lauf startet, ist rot' @{
 } $true 'kein Commit-Haken' -Bare
 Test-Case 'Test nur im Namen eines Hakens ist rot' @{
     $S = $registered; $H = $script; $T = $testBody
-    $C = $wired.Replace('entry: powershell -File scripts/dev/guard_test.ps1', "name: wie guard_test.ps1`n        entry: powershell -File scripts/other.ps1")   # lint-ignore: erfundene Pfade
+    $C = $wired.Replace('entry: pwsh -File scripts/dev/guard_test.ps1', "name: wie guard_test.ps1`n        entry: pwsh -File scripts/other.ps1")   # lint-ignore: erfundene Pfade
 } $true 'kein Commit-Haken' -Bare
 Test-Case 'gleichnamige Bibliothek aus scripts/lib bindet nichts ein' @{
     $S = $registered; $C = $wired
@@ -138,7 +176,7 @@ Test-Case 'eingebundene und getestete Bibliothek ist gruen' @{
 } $false '' -Bare
 
 # Der echte Baum.
-$real = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lint) -join "`n"
+$real = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint) -join "`n"
 if ($LASTEXITCODE -eq 0) { Write-Host '  PASS echte settings.json ist gruen' -ForegroundColor Green }
 else { Write-Host "  FAIL echte settings.json: $real" -ForegroundColor Red; $fails++ }
 

@@ -7,6 +7,7 @@
 # Unter Windows prueft eine Docker-Attrappe (docker.cmd) den SessionEnd-Hook zusaetzlich ohne Docker.
 # Usage:  .\scripts\dev\substrate_reservation_test.ps1
 # Exit-Code = Anzahl Fehler.
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
@@ -221,7 +222,7 @@ if (-not $haveDocker) {
     try {
         New-Probe 's4t5s' $swt
         New-Probe 's4t5t' 'C:\s4t5-fremder-worktree'
-        & powershell -NoProfile -ExecutionPolicy Bypass -File $stopper -ComposeOnly -Worktree $swt -StateDir $state *> $null
+        & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $stopper -ComposeOnly -Worktree $swt -StateDir $state *> $null
         $stopCode = $LASTEXITCODE
         Assert-That 'stop_test_containers -ComposeOnly: Verbund dieses Worktrees weg' (-not (Test-DExists 'container' 's4t5s-anchor') -and -not (Test-DExists 'network' 's4t5s_internal') -and -not (Test-DExists 'volume' 's4t5s_pgdata'))
         Assert-That 'stop_test_containers -ComposeOnly: Exit 0 und State-Datei weg' ($stopCode -eq 0 -and -not (Test-Path (Join-Path $state 'n8ntest_state.s4t5s.json')))
@@ -319,7 +320,7 @@ Assert-That 'Port reservieren: belegter Port (docker ps) wird uebersprungen' ((A
 Write-Host 'Bedienung (reserve_substrate_slot.ps1):'
 Reset-File
 function Invoke-Cli([string[]]$a) {
-    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $cli @a -ListFile $file
+    $out = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $cli @a -ListFile $file
     return [pscustomobject]@{ Code = $LASTEXITCODE; Out = ($out -join "`n") }
 }
 $o = Invoke-Cli @('-Container', 'cli-a', '-By', 'testleitung')
@@ -364,7 +365,7 @@ Assert-Rejected 'ueberzaehlige Angabe (-Container a b): Fehler' @('-Container', 
 Assert-Rejected '-Container mit Wert -By (Wert beginnt mit -): Fehler' @('-Container', '-By', 'x')
 Assert-Rejected 'unbekannter Parameter -Name: Fehler' @('-Name', 'x')
 Reset-File
-$null = & powershell -NoProfile -ExecutionPolicy Bypass -Command "& '$cli' -List:`$false -Container cli-sw -ListFile '$file'" 2>$null
+$null = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -Command "& '$cli' -List:`$false -Container cli-sw -ListFile '$file'" 2>$null
 Assert-That 'Schalter mit :$false zaehlt nicht als Modus (-List:$false -Container x reserviert x)' ($LASTEXITCODE -eq 0 -and (Get-Content $file -Raw) -match 'cli-sw')
 
 Write-Host 'Wait-SubstrateSlot (eine Funktion fuer beide Bootstraps, ohne Docker):'

@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # Geteilte Helfer der Dev-Umgebungs-Einrichtung (dot-source-only, keine Seiteneffekte beim Laden).
 #
-# Inhalt: gepinnte Toolchain-Versionen ($DevEnvPins; doc_lint Check 11 liest sie textuell), prek-Aufloesung (Resolve-Prek),
+# Inhalt: gepinnte Toolchain-Versionen ($DevEnvPins; doc_lint Check 11 liest sie textuell), Aufloesung von prek (Resolve-Prek) und pwsh (Resolve-Pwsh),
 # Hinweis auf die Windows-Skriptsperre (Get-ExecutionPolicyHint) und Fingerprint der Anforderungs-Liste fuer den
 # Frisch-System-Marker (Get-DevEnvRequirementHash). Nutzer: per Grep nach devenv.ps1 (Skripte und .claude/hooks).
 #
@@ -14,6 +14,17 @@ $script:DevEnvPins = [ordered]@{
     squawk        = '2.70.0'   # == .github/workflows/ci.yml (squawk-Install)
     dotenv_linter = '4.0.0'    # local-only (CI: SKIP=dotenv-linter) -> keine externe Zweitquelle
     hugo          = '0.168.0'  # == scripts/build_site.ps1 $PinnedHugoVersion (nur -Site)
+    pwsh_min      = '7.6.0'    # PowerShell 7 LTS: aeltere gelten als fehlend
+    pwsh_install  = '7.6.10'   # installierte Version; ab 7.7 liefert winget kein MSI mehr, nur MSIX
+}
+
+# PATH -> MSI-Zielordner (direkt nach der Installation kennt der laufende Prozess den neuen PATH noch nicht).
+function Resolve-Pwsh {
+    $p = (Get-Command pwsh -ErrorAction SilentlyContinue).Source
+    if ($p) { return $p }
+    $cand = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
+    if (Test-Path $cand) { return $cand }
+    return $null
 }
 
 # 3-stufige prek-Aufloesung: PATH -> winget-Links-Shim
@@ -51,7 +62,7 @@ function Get-DevEnvRequirementFingerprint {
     $tokens = New-Object System.Collections.Generic.List[string]
     foreach ($k in $script:DevEnvPins.Keys) { $tokens.Add("pin:$k=$($script:DevEnvPins[$k])") }
     foreach ($t in @('winget', 'git-identity', 'developer-mode', 'junction-probe', 'docker',
-                     'psql17', 'prek', 'psscriptanalyzer', 'localbin-path', 'dotenv-file')) {
+                     'psql17', 'prek', 'pwsh', 'psscriptanalyzer', 'localbin-path', 'dotenv-file')) {
         $tokens.Add("tool:$t")
     }
     return (($tokens | Sort-Object) -join "`n")

@@ -5,6 +5,7 @@
 # Release-Ablauf per git push gegen das Wegwerf-Remote; ohne prek entfaellt dieser Teil (skip).
 # Usage:  .\scripts\dev\privacy_review_hook_test.ps1
 # Exit-Code = Anzahl Fehler.
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $u8 = New-Object System.Text.UTF8Encoding($false)
@@ -52,7 +53,7 @@ $stampDir = Join-Path $sandbox '.local\privacy_review_stamps'
 function Get-HookOutput([string]$Command) {
     $payload = @{ tool_name = 'Bash'; tool_input = @{ command = $Command }; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 5
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = 'powershell'
+    $psi.FileName = (Get-Process -Id $PID).Path
     $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$hook`""
     $psi.WorkingDirectory = $sandbox
     $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
@@ -74,21 +75,21 @@ function Assert-True([string]$Name, [bool]$Ok) {
 }
 # Ruft privacy_outgoing.ps1 als eigenen Prozess; liefert Exit-Code und Hash.
 function Invoke-Outgoing([string[]]$ScriptArgs = @(), [hashtable]$Environment = @{}) {
-    foreach ($k in $Environment.Keys) { [Environment]::SetEnvironmentVariable($k, $Environment[$k]) }
+    foreach ($k in $Environment.Keys) { Set-Item "Env:$k" $Environment[$k] }
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try {
-        $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $outgoing @ScriptArgs)
+        $out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $outgoing @ScriptArgs)
         $code = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $prev
-        foreach ($k in $Environment.Keys) { [Environment]::SetEnvironmentVariable($k, $null) }
+        foreach ($k in $Environment.Keys) { Set-Item "Env:$k" $null }
     }
     @{ code = $code; hash = [string](@($out | Where-Object { $_ -match '^[0-9a-f]{64}$' }) | Select-Object -Last 1) }
 }
 # Setzt einen Stempel direkt, mit denselben Feldern wie das Stempel-Skript (dessen Pruefungen von Baum und Lint haben unten eigene Faelle).
 function Add-Stamp([string[]]$ScriptArgs) {
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $line = [string](@(& powershell -NoProfile -ExecutionPolicy Bypass -File $outgoing @ScriptArgs -Manifest) | Where-Object { $_ -match '^\{' } | Select-Object -Last 1) }
+    try { $line = [string](@(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $outgoing @ScriptArgs -Manifest) | Where-Object { $_ -match '^\{' } | Select-Object -Last 1) }
     finally { $ErrorActionPreference = $prev }
     if (-not $line) { throw 'kein Hash' }
     $m = $line | ConvertFrom-Json
@@ -236,7 +237,7 @@ Write-Host 'Stempel-Skript:'
 if (Test-Path $stampDir) { Remove-Item $stampDir -Recurse -Force }
 function Invoke-Stamp([string[]]$ScriptArgs = @()) {
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $sandbox 'scripts\privacy_review_stamp.ps1') @ScriptArgs *> $null; return $LASTEXITCODE }
+    try { & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $sandbox 'scripts\privacy_review_stamp.ps1') @ScriptArgs *> $null; return $LASTEXITCODE }
     finally { $ErrorActionPreference = $prev }
 }
 function Assert-Stamp([string]$Name, [bool]$ExpectStamp, [string[]]$ScriptArgs = @()) {
@@ -334,7 +335,7 @@ if (-not $prek) {
         try { & git -C $sandbox -c user.name=Test -c user.email=test@example.com @('push', '-q') @PushArgs *> $null; return $LASTEXITCODE } finally { $ErrorActionPreference = $prev }
     }
     Write-SandboxFile '.pre-commit-config.yaml' ("repos:`n  - repo: local`n    hooks:`n      - id: stamp`n        name: stamp`n        language: system`n" +
-        "        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/privacy_outgoing.ps1 -Check`n        pass_filenames: false`n        always_run: true`n        stages: [pre-push]`n")
+        "        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/privacy_outgoing.ps1 -Check`n        pass_filenames: false`n        always_run: true`n        stages: [pre-push]`n")
     Invoke-SandboxGit @('checkout', '-q', 'main')
     # Die Konfig bleibt ungetrackt (kein Commit noetig); das Remote kennt den Stand von main bis hierher.
     $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'

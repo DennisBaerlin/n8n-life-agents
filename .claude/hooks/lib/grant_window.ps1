@@ -3,9 +3,10 @@
 # ASCII-only, kein BOM (Hook-Regel).
 
 # Beim Laden: Eine geerbte GIT_*-Variable koennte sonst jeden git-Aufruf des Hooks auf einen fremden Ordner umlenken,
-# also die Fenster-Suche und den Commit-Backstop des App-Hooks.
+# also die Fenster-Suche und den Commit-Backstop des App-Hooks. Set-Item, weil [Environment]::SetEnvironmentVariable mit $null
+# unter pwsh 7.6 nur einen leeren Wert setzt statt zu loeschen.
 foreach ($n in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' } | ForEach-Object { $_.Name })) {
-  [Environment]::SetEnvironmentVariable($n, $null)
+  Set-Item "Env:$n" $null
 }
 
 # Traegt der Shell-Befehl einen Schreib-Operator? Text-Abgleich, deshalb bewusst breit; im Zweifel den Befehl trennen.

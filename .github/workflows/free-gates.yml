@@ -59,12 +59,12 @@ env:
   DBTEST_PG_PORT: '5640'
 
 jobs:
-  setup:
+  # Job-Liste fuer beide Matrizen: eigener Job, damit die Verbund-Matrix nicht auf den Bau des klassischen Basis-Images wartet.
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 10
     outputs:
       suites: ${{ steps.suites.outputs.list }}
-      image-key: ${{ steps.key.outputs.value }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,6 +77,17 @@ jobs:
         env:
           SUITES: ${{ inputs.suites }}   # leer bei push/pull_request; ueber env statt im Skript-Text (keine Einschleusung)
         run: '"list=$(./scripts/dev/run_free_gates.ps1 -ListJobs -Suites $env:SUITES)" >> $env:GITHUB_OUTPUT'
+
+  setup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      image-key: ${{ steps.key.outputs.value }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # der Lauf pusht nie
 
       # Dieselben Eingaben wie Get-SubstrateBaseSpec im Bootstrap: aendert sich dort der Image-Tag, aendert sich auch der Schluessel.
       - name: Cache-Schluessel
@@ -132,13 +143,13 @@ jobs:
           ls -lh "$RUNNER_TEMP/substrate-base.tar.zst"
 
   suite:
-    needs: setup
+    needs: [plan, setup]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(needs.setup.outputs.suites) }}
+        suite: ${{ fromJSON(needs.plan.outputs.suites) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -169,24 +180,6 @@ jobs:
           SUITE: ${{ matrix.suite }}
         run: ./scripts/dev/run_free_gates.ps1 -Child -Reset -Suites $env:SUITE -ResultFile "$env:TEMP/free_gates_result.json"
 
-      # Minuten je Schritt und uebersprungene Faelle je Suite, ins Job-Log (per gh lesbar) und in die Zusammenfassung: Vergleich
-      # klassisch/Verbund (kein SKIP nur wegen des Unterbaus) und Grundlage der Umschaltung.
-      - name: Zeiten und Uebersprungenes
-        if: always()
-        shell: pwsh
-        env:
-          TEMP: ${{ runner.temp }}
-          SUITE: ${{ matrix.suite }}
-        run: |
-          $f = Join-Path $env:TEMP 'free_gates_result.json'
-          if (-not (Test-Path $f)) { "kein Ergebnis fuer $env:SUITE" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY; exit 0 }
-          $rows = @([System.IO.File]::ReadAllText($f) | ConvertFrom-Json)
-          $md = @("### klassisch: $env:SUITE", '', '| Schritt | Minuten | ok | SKIP-Zeilen |', '|---|---|---|---|') + @($rows | ForEach-Object {
-            $log = Join-Path $env:TEMP "free_gate_$($env:N8NTEST_CONTAINER)_$($_.Suite).log"
-            $skip = if (Test-Path $log) { @(Select-String -Path $log -Pattern 'SKIP|uebersprungen').Count } else { '-' }
-            "| $($_.Suite) | $($_.Minuten) | $($_.Ok) | $skip |" })
-          $md | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
-
       - name: Suite-Logs bei Fehler
         if: failure()
         run: tail -n 60 "$RUNNER_TEMP"/free_gate_*.log
@@ -204,14 +197,14 @@ jobs:
   # Basis-Image. Nicht sperrend, bis die Umschaltung den Verbund zum Standard macht (continue-on-error: ein rotes Stueck faerbt
   # den Lauf nicht rot, steht aber im Job und in der Zusammenfassung).
   suite-compose:
-    needs: setup
+    needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(needs.setup.outputs.suites) }}
+        suite: ${{ fromJSON(needs.plan.outputs.suites) }}
     env:
       N8NTEST_RUNTIME: compose
       N8NTEST_CONTAINER: lastack
@@ -233,24 +226,6 @@ jobs:
           TEMP: ${{ runner.temp }}
           SUITE: ${{ matrix.suite }}
         run: ./scripts/dev/run_free_gates.ps1 -Child -Reset -Runtime compose -Suites $env:SUITE -ResultFile "$env:TEMP/free_gates_result.json"
-
-      # Minuten je Schritt und uebersprungene Faelle je Suite, ins Job-Log (per gh lesbar) und in die Zusammenfassung: Vergleich
-      # klassisch/Verbund (kein SKIP nur wegen des Unterbaus) und Grundlage der Umschaltung.
-      - name: Zeiten und Uebersprungenes
-        if: always()
-        shell: pwsh
-        env:
-          TEMP: ${{ runner.temp }}
-          SUITE: ${{ matrix.suite }}
-        run: |
-          $f = Join-Path $env:TEMP 'free_gates_result.json'
-          if (-not (Test-Path $f)) { "kein Ergebnis fuer $env:SUITE" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY; exit 0 }
-          $rows = @([System.IO.File]::ReadAllText($f) | ConvertFrom-Json)
-          $md = @("### compose: $env:SUITE", '', '| Schritt | Minuten | ok | SKIP-Zeilen |', '|---|---|---|---|') + @($rows | ForEach-Object {
-            $log = Join-Path $env:TEMP "free_gate_$($env:N8NTEST_CONTAINER)_$($_.Suite).log"
-            $skip = if (Test-Path $log) { @(Select-String -Path $log -Pattern 'SKIP|uebersprungen').Count } else { '-' }
-            "| $($_.Suite) | $($_.Minuten) | $($_.Ok) | $skip |" })
-          $md | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
 
       - name: Suite-Logs bei Fehler
         if: failure()

@@ -55,6 +55,15 @@ try {
     Assert-That $threw 'unbekannter N8NTEST_RUNTIME wirft'
     $env:N8NTEST_RUNTIME = $null; $env:N8NTEST_STACK_PORTS = '57510-57519'
     Assert-That (@(Get-Plan @{ Runtime = 'compose' }).Count -eq $all.Count) '-Runtime compose mit Spanne: Plan wie klassisch'
+    # Das Skript laeuft im Prozess des Aufrufers: -Runtime darf dort nichts zuruecklassen (sonst baute der naechste Lauf ohne
+    # -Runtime still den Verbund).
+    Assert-That ($null -eq $env:N8NTEST_RUNTIME) '-Runtime laesst N8NTEST_RUNTIME in der Shell unveraendert'
+    $env:N8NTEST_STACK_PORTS = $null
+    $threw = $false; try { [void](& $gates -ListPlan -Runtime Compose) } catch { $threw = "$_" -match 'N8NTEST_STACK_PORTS' }
+    Assert-That $threw '-Runtime Compose (gross) gilt als compose'
+    $env:N8NTEST_STACK_PORTS = '5860-5862'
+    $threw = $false; try { [void](& $gates -Runtime compose -Parallel) } catch { $threw = "$_" -match 'vier Ports' }
+    Assert-That ($threw -and -not (Test-Path (Join-Path $repo '.local\run_free_gates.lock'))) '-Parallel mit zu kurzer Spanne wirft vor der Sperre (keine Sperrdatei)'
 } finally { $env:N8NTEST_RUNTIME = $prevRt; $env:N8NTEST_STACK_PORTS = $prevSp }
 
 # Bricht eine Suite mit throw ab, muss der Grund lesbar im Suite-Log stehen (Windows PowerShell 5.1 ohne Profil schreibt `*>` als
@@ -70,6 +79,9 @@ Assert-That ((Split-StackPortRange '57510-57519') -join ' ' -eq '57510-57514 575
 Assert-That ((Split-StackPortRange '5860-5864') -join ' ' -eq '5860-5861 5862-5864') 'Spanne 5 Ports: 2 + 3'
 $threw = $false; try { [void](Split-StackPortRange '5860-5862') } catch { $threw = $true }
 Assert-That $threw 'Spanne mit 3 Ports wirft'
+$threw = $false; try { [void](Split-StackPortRange '57501-57510' 57500) } catch { $threw = $true }
+Assert-That $threw 'Bruecke des -b-Verbunds (Port+1) in der Spanne wirft'
+Assert-That ((Split-StackPortRange '5860-5869' 5850) -join ' ' -eq '5860-5864 5865-5869') 'Bruecken ausserhalb der Spanne: gilt'
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('rfg_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp -Force | Out-Null
 try {

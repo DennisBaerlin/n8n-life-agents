@@ -1665,7 +1665,7 @@ function New-TelegramSendNode {
         text   = (Resolve-TgTextExpr $TextExpr $NoEscape.IsPresent)
     }
     # -ForceReply: Telegram oeffnet das Eingabefeld als Antwort auf diese Nachricht. n8n kennt nur force_reply + selective,
-    # keinen input_field_placeholder (Quelltext 2.45.7) -> der Hinweis steht im Text selbst.
+    # keinen input_field_placeholder (Quelltext 2.49.8) -> der Hinweis steht im Text selbst.
     if ($ForceReply) { $params['replyMarkup'] = 'forceReply'; $params['forceReply'] = [ordered]@{ force_reply = $true; selective = $true } }
     $node = [ordered]@{
         parameters = $params

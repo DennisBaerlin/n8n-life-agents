@@ -123,6 +123,9 @@ Assert-That ((Resolve-TestHitlBotToken -Target $tp -ScriptToken 'aus-env') -eq $
 Assert-That ((Resolve-TestHitlBotToken -Target $tp -BotToken $installed) -eq $installed) 'HITL compose: gleiches -BotToken ist ok'
 Assert-Throws { Resolve-TestHitlBotToken -Target $tp -BotToken 'anderes-token' } 'HITL compose: abweichendes -BotToken = Abbruch'
 Assert-That ((Resolve-TestHitlBotToken -Target $tc -BotToken 'param' -ScriptToken 'script') -eq 'param') 'HITL classic: -BotToken vor der Skript-Variable'
+# Erwartung = Ausgabe von deriveHitlSecretToken (n8n-nodes-base dist/nodes/Telegram/hitl/tokens.js, n8n 2.49.8) fuer dieses
+# erfundene Token; aendert n8n die Ableitung, wird der Fall rot, bevor die Karten-Faelle der Suiten still mit 403 scheitern.
+Assert-That ((ConvertTo-HitlTelegramSecret -BotToken '123456:test-fake-bot-token') -eq 'gvJCbrJ-AZZQFomheOVx_mEajE82sTyo2K80K26lNc4') 'HITL-Secret: Ableitung wie n8n (nur aus dem Bot-Token)'
 
 
 Write-Host 'Test-Bot-Schutz (ein Substrat bekommt den echten Token nie ohne ausdruecklichen Schalter)'

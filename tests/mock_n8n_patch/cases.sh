@@ -35,7 +35,7 @@ LIVE_OVERRIDE="$FILE.orig"; check original_erkannt "$(n8n_patch_status "$ID")" o
 unset LIVE_OVERRIDE
 rm -f "$TMP"
 n8n_patch_must_stay "$ID"; check entfernt_ist_doctor_rot "$?" 0
-n8n_patch_must_stay memory-all-tool-rounds; check andere_korrektur_nur_hinweis "$?" 1
+n8n_patch_must_stay erfundene-korrektur; check andere_korrektur_nur_hinweis "$?" 1
 
 # Handkorrektur an der Datei: das Update stellt aus dem npm-Paket (Attrappe) das Original her und patcht; passt es nicht, bleibt alles.
 N8N_PATCH_FILE_BACKUP="$(mktemp)"; cp -p "$FILE" "$N8N_PATCH_FILE_BACKUP"

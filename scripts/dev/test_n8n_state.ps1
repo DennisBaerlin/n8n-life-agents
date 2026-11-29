@@ -378,11 +378,11 @@ function Get-HitlExecId {
 }
 
 # Get-HitlTelegramSecret — der Secret-Header, den der Orchestrator-Trigger beim Weiterreichen eines Tipps setzt
-# (n8n Telegram hitl/tokens.js deriveHitlSecretToken): HMAC-SHA256(Schluessel = hmacSignatureSecret der Instanz,
-# 'n8n-telegram-hitl-secret:<Bot-Token>') als base64url, 43 Zeichen. hmacSignatureSecret = sha256hex('hmac-signature:'
-# + N8N_ENCRYPTION_KEY) (n8n-core InstanceSettings, ohne N8N_HMAC_SIGNATURE_SECRET). Bot-Token = die Telegram-
-# Credential des Substrats: classic -BotToken, sonst TEST_TELEGRAM_BOT_TOKEN (Skript-Variable des Aufrufers oder .env); im Verbund
-# das Token der Installation (Get-TestBotToken), ein abweichendes -BotToken ist dort ein Fehler. Je Container gecacht.
+# (n8n Telegram hitl/tokens.js deriveHitlSecretToken; nur aus dem Bot-Token, weil Registrierung und Pruefung unter Engine v2
+# in verschiedenen Prozessen laufen): HMAC-SHA256(Schluessel = Bot-Token, 'n8n-telegram-hitl-secret:<Bot-id>') als
+# base64url, 43 Zeichen; Bot-id = Teil vor dem ersten ':'. Den Wert von n8n haelt test_n8n_runtime_test.ps1 fest. Bot-Token =
+# die Telegram-Credential des Substrats: classic -BotToken, sonst TEST_TELEGRAM_BOT_TOKEN (Skript-Variable des Aufrufers oder
+# .env); im Verbund das Token der Installation (Get-TestBotToken), ein abweichendes -BotToken ist dort ein Fehler.
 # Resolve-TestHitlBotToken -Target -BotToken -ScriptToken -- das Token fuer die Signatur (Regeln oben); ohne Docker pruefbar.
 function Resolve-TestHitlBotToken {
     param([Parameter(Mandatory)]$Target, [string]$BotToken, [string]$ScriptToken)
@@ -397,28 +397,20 @@ function Resolve-TestHitlBotToken {
     if (-not $t) { throw "Get-HitlTelegramSecret: Bot-Token unbekannt (TEST_TELEGRAM_BOT_TOKEN aus .env oder -BotToken)." }
     return $t
 }
-$script:HitlSecretCache = @{}
+function ConvertTo-HitlTelegramSecret {
+    param([Parameter(Mandatory)][string]$BotToken)
+    $utf8 = [System.Text.Encoding]::UTF8
+    $h = New-Object System.Security.Cryptography.HMACSHA256 (,$utf8.GetBytes($BotToken))
+    $b64 = [Convert]::ToBase64String($h.ComputeHash($utf8.GetBytes("n8n-telegram-hitl-secret:$(($BotToken -split ':')[0])")))
+    $tok = $b64.TrimEnd('=').Replace('+', '-').Replace('/', '_')
+    if ($tok.Length -gt 43) { $tok = $tok.Substring(0, 43) }
+    return $tok
+}
 function Get-HitlTelegramSecret {
     param([Parameter(Mandatory)][string]$Container, [string]$BotToken)
     $target = Get-TestN8nTarget -Container $Container
     $BotToken = Resolve-TestHitlBotToken -Target $target -BotToken $BotToken -ScriptToken (Resolve-TestTelegramToken $script:TEST_TELEGRAM_BOT_TOKEN)
-    $cacheKey = "$Container|$BotToken"
-    if ($script:HitlSecretCache[$cacheKey]) { return $script:HitlSecretCache[$cacheKey] }
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    # n8n.env liegt classic im Container, im Verbund im Volume etc_n8n, das der master einhaengt.
-    $enc = (& docker exec $target.Master sh -c "grep -E '^N8N_ENCRYPTION_KEY=' /etc/n8n/n8n.env | tail -n1 | cut -d= -f2-" 2>$null | Select-Object -First 1)
-    $ErrorActionPreference = $prev
-    $enc = ([string]$enc).Trim().Trim("'").Trim('"')
-    if (-not $enc) { throw "N8N_ENCRYPTION_KEY im Container $Container nicht lesbar." }
-    $utf8 = [System.Text.Encoding]::UTF8
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    $hmacSecret = -join ($sha.ComputeHash($utf8.GetBytes("hmac-signature:$enc")) | ForEach-Object { $_.ToString('x2') })
-    $h = New-Object System.Security.Cryptography.HMACSHA256 (,$utf8.GetBytes($hmacSecret))
-    $b64 = [Convert]::ToBase64String($h.ComputeHash($utf8.GetBytes("n8n-telegram-hitl-secret:$BotToken")))
-    $tok = $b64.TrimEnd('=').Replace('+', '-').Replace('/', '_')
-    if ($tok.Length -gt 43) { $tok = $tok.Substring(0, 43) }
-    $script:HitlSecretCache[$cacheKey] = $tok
-    return $tok
+    return (ConvertTo-HitlTelegramSecret -BotToken $BotToken)
 }
 
 # Invoke-HitlResume — Link-Knopf: die (umgeschriebene) Resume-URL als GET feuern (= Browser-GET). Chat-Knopf

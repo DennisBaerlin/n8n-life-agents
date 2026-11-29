@@ -9,7 +9,6 @@ const path = require('path');
 const setupPath = require('fs').realpathSync(path.resolve(process.argv[2]));
 const req = Module.createRequire(setupPath);
 const { NodeOperationError } = req('n8n-workflow');
-const { buildResumeUrlSuffix } = req('n8n-core');
 
 // Antwort-Drehbuch je Telegram-Methode: Eintrag = Error (wirft) oder Ergebnis-Objekt; der letzte Eintrag gilt weiter.
 let script = {};
@@ -40,7 +39,8 @@ function ctx({ chatApproval = true, responseType = 'approval', base = 'https://b
   const params = { chatApproval, responseType };
   return {
     getNodeParameter: (n, _i, d) => (n in params ? params[n] : d),
-    getSignedResumeUrl: () => `${base}${buildResumeUrlSuffix(EXEC, NODE.id)}?signature=x`,
+    // Rueckruf-Adresse wie n8n sie signiert: <basis>/<ausfuehrung bzw. schritt>/<knoten-id>; setup.js schneidet die letzten zwei Teile ab.
+    getSignedResumeUrl: () => `${base}/${EXEC}/${NODE.id}?signature=x`,
     getExecutionId: () => EXEC,
     getNode: () => NODE,
     getCredentials: async () => ({ accessToken: '123:abc' }),

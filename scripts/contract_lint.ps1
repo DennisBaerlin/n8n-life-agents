@@ -102,7 +102,7 @@
 #       laut Positivliste (fester Projektname, nie prune/--all/ps -q ...). Lexer erkennt die Befehls-Stellung. Selbst-Asserts.
 #       Einzige Ausnahme: provisioning/setup.sh (eigenstaendiges Asset ohne lib/) mit eigener, enger Positivliste.
 #   (33) COMPOSE-PINS: compose.yml/master.Dockerfile per Digest, n8n, Postgres und Node = Pins aus provision.sh, mem_limit +
-#       Label + Namens-Vorsatz je Dienst, externe Volumes = LA_STATE_VOLUMES, Patch-Mount je n8n-Korrektur. Selbst-Asserts.
+#       Label + Namens-Vorsatz je Dienst, externe Volumes = LA_STATE_VOLUMES, genau ein Patch-Mount je n8n-Korrektur (subpath <id>@<N8N_VERSION>), keiner ohne. Selbst-Asserts.
 #   (34) RAND-PFADE: eine Liste oeffentlicher Pfade (common.sh LA_PUBLIC_PATHS) fuer CLI und Rand, keine zweite; Editor/Wizard aus
 #       dem eigenen Namensraum gesperrt, `admin off` in jeder Caddy-Konfiguration. Selbst-Asserts.
 #   (35) KNOPF-STUFE: ein Registry-Prefix, der per Knopf ohne HITL-Gate anlegt (rsug), bleibt an die Freigabe-Stufe
@@ -588,7 +588,7 @@ if ($null -eq $coreMf) {
         }
     }
 
-    # Ein Agent, der auf eine Freigabe wartet, liefert dem aufrufenden executeWorkflow [null]; n8n 2.45.7 scheitert dann an
+    # Ein Agent, der auf eine Freigabe wartet, liefert dem aufrufenden executeWorkflow [null]; n8n 2.49.8 scheitert dann an
     # output.length (ExecuteWorkflow.node.ts), obwohl der Lauf schon parkt. Nur onError=continueRegularOutput laesst ihn
     # parken; beim Tipp ersetzt n8n das Fehler-Item durch das Agent-Ergebnis. Tragfaehiger Weg: agent.sub_dispatch_agent.
     foreach ($wid in $workflows.Keys) {
@@ -2468,7 +2468,7 @@ foreach ($sa in @(
 #     (provision.sh N8N_VERSION/PG_VERSION/NODE_MAJOR) und gegen die Schutzregeln des Verbunds: jedes Image per Digest
 #     (ein Pull verschiebt nie ein Tag des Nachbarn), jeder Dienst mit mem_limit, Label und Namens-Vorsatz, keine
 #     Bind-Mounts ausser dem Docker-Socket, die externen Volumes = LA_STATE_VOLUMES (lib/runtime.sh), je n8n-Korrektur
-#     (lib/n8n_patches.sh) genau ein Patch-Mount auf das Verzeichnis der Datei. Sonst liefe der Docker-Weg still mit einer
+#     (lib/n8n_patches.sh) genau ein Patch-Mount auf das Verzeichnis der Datei, subpath <id>@<N8N_VERSION>, kein Mount ohne Korrektur. Sonst liefe der Docker-Weg still mit einer
 #     anderen n8n-/Postgres-Fassung als die CLI.
 # ---------------------------------------------------------------
 function Get-ComposePinIssues([string]$Cy, [hashtable]$Pin, [string[]]$StateVols, [object[]]$Patches) {
@@ -2505,11 +2505,18 @@ function Get-ComposePinIssues([string]$Cy, [hashtable]$Pin, [string[]]$StateVols
     foreach ($v in $ext) {
         if ($Cy -notmatch ("(?m)^  ${v}:[ \t]*\r?\n\s+external:\s*true[ \t]*\r?\n\s+name:\s*\`$\{LA_PROJECT:-lifeagents\}_${v}\s*$")) { $iss.Add("externes Volume '$v' ohne name `${LA_PROJECT:-lifeagents}_$v (rt_volumes_ensure legt genau diesen Namen an).") }
     }
+    # subpath = <id>@<N8N_VERSION>: sonst hinge ein vergessener oder alter Eintrag Dateien einer anderen n8n-Fassung ein (lib/n8n_patches.sh).
+    $mounts = @(foreach ($m in [regex]::Matches($Cy, '(?m)^\s+source:\s*n8n_patches\s*\r?\n((?:[ \t]+(?!-\s)\S[^\n]*\n?){1,6})')) {
+        @{ Target = [regex]::Match($m.Groups[1].Value, '(?m)^\s+target:\s*(\S+)').Groups[1].Value; Sub = [regex]::Match($m.Groups[1].Value, '(?m)^\s+subpath:\s*(\S+)').Groups[1].Value } })
+    foreach ($mt in $mounts) {
+        $mid = $mt.Sub -replace '@.*$', ''
+        if (@($Patches | ForEach-Object { $_.Id }) -notcontains $mid) { $iss.Add("Patch-Mount '$($mt.Sub)' ohne Korrektur in lib/n8n_patches.sh -- Mount streichen.") }
+        elseif ($mt.Sub -ne "$mid@$($Pin.N8N_VERSION)") { $iss.Add("Patch-Mount '$($mt.Sub)': subpath muss '$mid@$($Pin.N8N_VERSION)' lauten (Ordner aus dem Image der gepinnten n8n-Fassung).") } }
     foreach ($p in $Patches) {
         $tail = (($p.Path -split 'node_modules/')[-1]) -replace '/[^/]+$', ''   # Verzeichnis der Datei (Mount = Verzeichnis)
-        $mm = [regex]::Matches($Cy, ('(?m)^\s+target:\s*(\S+)[^\n]*\n(?:\s+\S.*\r?\n){0,3}?\s+subpath:\s*' + [regex]::Escape("$($p.Id)") + '\s*$'))
-        if ($mm.Count -ne 1) { $iss.Add("n8n-Korrektur '$($p.Id)' hat $($mm.Count) Patch-Mount(s) (subpath $($p.Id), erwartet genau 1).") }
-        elseif (-not $mm[0].Groups[1].Value.EndsWith("/$tail")) { $iss.Add("Patch-Mount '$($p.Id)' zielt auf '$($mm[0].Groups[1].Value)', passt nicht zu '$tail' (lib/n8n_patches.sh).") }
+        $mm = @($mounts | Where-Object { ($_.Sub -replace '@.*$', '') -eq $p.Id })
+        if ($mm.Count -ne 1) { $iss.Add("n8n-Korrektur '$($p.Id)' hat $($mm.Count) Patch-Mount(s) (subpath $($p.Id)@$($Pin.N8N_VERSION), erwartet genau 1).") }
+        elseif (-not $mm[0].Target.EndsWith("/$tail")) { $iss.Add("Patch-Mount '$($p.Id)' zielt auf '$($mm[0].Target)', passt nicht zu '$tail' (lib/n8n_patches.sh).") }
     }
     return , $iss
 }
@@ -2642,7 +2649,7 @@ $saD = '@sha256:' + ('a' * 64)
 $saOk = "x-images:`n  busybox: &img_busybox busybox:1$saD`n  postgres: &img_postgres postgres:17$saD`n  n8n: &img_n8n n8nio/n8n:2.45.7$saD`n  node: &img_node node:24-alpine$saD`n  master: &img_master $MasterPinNeutral`n" +
         "services:`n" + ((@('sa', 'sb', 'sc', 'sd', 'se') | ForEach-Object { "  ${_}:`n    image: *img_busybox`n    container_name: `${LA_PROJECT:-lifeagents}-$_`n    labels: *labels`n    mem_limit: 8m`n" }) -join '') +
         "  master:`n    image: *img_master`n    container_name: `${LA_PROJECT:-lifeagents}-master`n    labels: *labels`n    mem_limit: 8m`n    environment:`n      LA_MASTER_IMAGE: *img_master`n" +
-        "  n8n:`n    image: *img_n8n`n    container_name: `${LA_PROJECT:-lifeagents}-n8n`n    labels: *labels`n    mem_limit: 1g`n    volumes:`n      - type: volume`n        target: /x/node_modules/@n8n/p`n        read_only: true`n        volume:`n          subpath: fix-a`n" +
+        "  n8n:`n    image: *img_n8n`n    container_name: `${LA_PROJECT:-lifeagents}-n8n`n    labels: *labels`n    mem_limit: 1g`n    volumes:`n      - type: volume`n        source: n8n_patches`n        target: /x/node_modules/@n8n/p`n        read_only: true`n        volume:`n          subpath: fix-a@2.45.7`n" +
         "volumes:`n  pgdata:`n    external: true`n    name: `${LA_PROJECT:-lifeagents}_pgdata`n"
 $saP = @(@{ Id = 'fix-a'; Path = 'pkg/node_modules/@n8n/p/f.js' })
 foreach ($sa in @(
@@ -2652,7 +2659,10 @@ foreach ($sa in @(
     @{ n = 'ohne mem_limit';   t = $saOk -replace '    mem_limit: 1g\n', '';           want = 1 },
     @{ n = 'Bind-Mount';       t = $saOk -replace '      - type: volume', "      - /srv/x:/y`n      - type: volume"; want = 1 },
     @{ n = 'Volume-Liste';     t = $saOk -replace 'pgdata', 'pgdatax';                 want = 1 },
-    @{ n = 'Patch-Mount fehlt'; t = $saOk -replace 'subpath: fix-a', 'subpath: fix-b';  want = 1 },
+    @{ n = 'Patch-Mount fehlt'; t = $saOk -replace 'subpath: fix-a', 'subpath: fix-b';  want = 2 },   # fix-a ohne Mount + fix-b ohne Korrektur
+    @{ n = 'Patch-Mount ohne Version'; t = $saOk -replace 'subpath: fix-a@2\.45\.7', 'subpath: fix-a'; want = 1 },
+    @{ n = 'Patch-Mount alte Version'; t = $saOk -replace 'subpath: fix-a@2\.45\.7', 'subpath: fix-a@2.44.4'; want = 1 },
+    @{ n = 'Patch-Mount ohne Korrektur'; t = $saOk -replace '(subpath: fix-a@2\.45\.7\n)', "`$1      - type: volume`n        source: n8n_patches`n        target: /x/node_modules/@n8n/q`n        read_only: true`n        volume:`n          subpath: fix-z@2.45.7`n"; want = 1 },
     @{ n = 'master-Pin gesetzt'; t = $saOk.Replace($MasterPinNeutral, '${LA_MASTER_IMAGE:-ghcr.io/o/r/master' + $saD + '}'); want = 0 },
     @{ n = 'master-Pin mit Tag'; t = $saOk.Replace($MasterPinNeutral, '${LA_MASTER_IMAGE:-ghcr.io/o/r/master:v1}'); want = 1 },
     @{ n = 'master ohne Anker'; t = $saOk.Replace('      LA_MASTER_IMAGE: *img_master', '      LA_MASTER_IMAGE: x'); want = 1 })) {

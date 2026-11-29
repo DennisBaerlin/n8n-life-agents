@@ -50,13 +50,14 @@ check update_stelle_entfernt "$(n8n_patch_status "$ID")" changed
 LIVE_OVERRIDE="$ORIG"; check original_erkannt "$(n8n_patch_status "$ID")" original
 unset LIVE_OVERRIDE
 n8n_patch_must_stay "$ID"; check entfernt_ist_doctor_rot "$?" 0
-n8n_patch_must_stay memory-all-tool-rounds; check andere_korrektur_nur_hinweis "$?" 1
+n8n_patch_must_stay erfundene-korrektur; check andere_korrektur_nur_hinweis "$?" 1
 
-# Anwenden gegen einen Temp-Ordner statt des Volumes: erzeugt <id>/<datei> in der Zielfassung, meldet die Aenderung (n8n-Neustart),
+# Anwenden gegen einen Temp-Ordner statt des Volumes: erzeugt <id>@<n8n-Version>/<datei> in der Zielfassung, meldet die Aenderung (n8n-Neustart),
 # und ein Zweitlauf aendert nichts.
 N8N_PATCHES=("$(printf '%s\n' "${N8N_PATCHES[@]}" | grep "^$ID|")")
 N8N_PATCH_DIR="$OUT" apply_n8n_patches >/dev/null 2>&1
-check anwenden_erzeugt_zielfassung "$([ -f "$OUT/$ID/$NAME" ] && sha "$OUT/$ID/$NAME")" "$(_n8n_patch_field "$ID" 4)"
+DIR="$(n8n_patch_dir "$ID")"
+check anwenden_erzeugt_zielfassung "$([ -f "$OUT/$DIR/$NAME" ] && sha "$OUT/$DIR/$NAME")" "$(_n8n_patch_field "$ID" 4)"
 check anwenden_fordert_neustart "$N8N_PATCH_CHANGED" 1
 N8N_PATCH_DIR="$OUT" apply_n8n_patches >/dev/null 2>&1
 check zweitlauf_aendert_nichts "$N8N_PATCH_CHANGED" 0

@@ -2466,6 +2466,9 @@ rh_has RH.verbund-alt-kein-rueckweg "$RHG" 'KEIN RÜCKWEG'
 RHK="$(rh_case 0 v0.40.0 -)"
 rh_has RH.klassisch-unveraendert "$RHK" 'dropdb'
 
+# ---------------------------------------------------------------------------- PD: Korrektur-Ordner der n8n-Korrekturen (Verbund)
+. "$(dirname "${BASH_SOURCE[0]}")/patch_dir_cases.sh"
+
 # ---------------------------------------------------------------------------- RT: Stilllegung fuer den Umzug (retire)
 . "$(dirname "${BASH_SOURCE[0]}")/retire_cases.sh"
 

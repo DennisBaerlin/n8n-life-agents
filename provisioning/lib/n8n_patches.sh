@@ -18,28 +18,13 @@
 # Ersatz-Paare je id in _n8n_patch_pairs (JSON [[anker, ersatz], ...], woertlich, kein Regex); der erste Anker ist
 # der Leit-Anker fuer die Status-Erkennung.
 N8N_PATCHES=(
-  "memory-all-tool-rounds|n8n/node_modules/@n8n/n8n-nodes-langchain/dist/utils/agent-execution/memoryManagement.js|265e5c43cf6474f882ef03a24bb120579022ac2da2d93a297db865635e7eff73|47358c76e32c0618b7dff6561ecc7285a79cabf20f489e7a5b4f4ccb0baae84c|AI Agent V3 speichert nur die letzte Tool-Runde einer Nachricht im Chat-Gedächtnis (https://github.com/n8n-io/n8n/issues/41554)"   # lint-ignore: npm-Paketpfad unter `npm root -g`, kein Repo-Ordner
-  "hitl-chat-no-link-fallback|n8n/node_modules/n8n-nodes-base/dist/nodes/Telegram/hitl/setup.js|6cc81da933001db3fd436891a8b4a79a5fe100ef863653d1b3f26d2b0afcb08c|0ad6de2771418e81dc5b0305c5aa2af1ab7d49219e59e08b4597dd3b7ee2d456|Bestätigen im Chat fällt bei einem Telegram-Fehler still auf Link-Knöpfe zurück, die den Browser öffnen"   # lint-ignore: npm-Paketpfad unter `npm root -g`, kein Repo-Ordner
+  "hitl-chat-no-link-fallback|n8n/node_modules/n8n-nodes-base/dist/nodes/Telegram/hitl/setup.js|31d04c90afa70dc283a47b753506e0927faff8a39587204a1f3ec7765bfbc74f|9e19ec5059ef3447d2d4ed8ce6a47bb39eea66cd2eda143705ce88d79fb9cb3c|Bestätigen im Chat fällt bei einem Telegram-Fehler still auf Link-Knöpfe zurück, die den Browser öffnen"   # lint-ignore: npm-Paketpfad unter `npm root -g`, kein Repo-Ordner
 )
 
 # _n8n_patch_pairs <id> -> JSON-Array der Ersatz-Paare
-#   memory-all-tool-rounds (n8n 2.44.4 / langchain 2.44.2; in n8n 2.45.7 / langchain 2.45.6 byte-gleiche Datei):
-#   (1) saveToMemory schneidet die Tool-Runden einer Nachricht nicht bis auf die letzte ab (= Upstream-PR #41577);
-#   (2) buildMessagesFromSteps: fruehere Runden kommen ueber die Ausfuehrungs-Metadaten serialisiert zurueck
-#       ({lc, kwargs} statt AIMessage) -> wieder zur AIMessage machen, sonst bricht die Postgres-Chat-Memory mit
-#       "message.toDict is not a function" ab (PR #41577 allein reicht nicht).
 _n8n_patch_pairs() {
   case "$1" in
-    memory-all-tool-rounds) cat <<'JSON'
-[
-  ["const newSteps = previousStepsCount ? steps.slice(previousStepsCount) : steps;",
-   "const newSteps = steps;"],
-  ["        const existingAIMessage = step.action.messageLog?.[0];",
-   "        let existingAIMessage = step.action.messageLog?.[0];\n        if (existingAIMessage && typeof existingAIMessage.toDict !== 'function') {\n            existingAIMessage = new messages_1.AIMessage(existingAIMessage.lc === 1 && existingAIMessage.kwargs ? existingAIMessage.kwargs : existingAIMessage);\n        }"]
-]
-JSON
-      ;;
-    # hitl-chat-no-link-fallback (n8n 2.45.7 / nodes-base 2.45.6), getestet in tests/mock_n8n_patch/:
+    # hitl-chat-no-link-fallback (n8n 2.49.8 / nodes-base 2.49.8), getestet in tests/mock_n8n_patch/:
     #   beide Telegram-Aufrufe der Vorpruefung (idempotent) je 3 Versuche; danach und bei nicht oeffentlicher Adresse Stopp
     #   statt Link-Knoepfen. chatApproval=false endet schon vorher in n8ns eigenem `return false`, bleibt also beim Link.
     hitl-chat-no-link-fallback) cat <<'JSON'
@@ -66,7 +51,6 @@ JSON
 # _n8n_patch_anchor <id> -> Leit-Anker (erste Ersatz-Stelle; ihr Fehlen = n8n hat die Stelle geaendert)
 _n8n_patch_anchor() {
   case "$1" in
-    memory-all-tool-rounds) printf '%s' 'const newSteps = previousStepsCount ? steps.slice(previousStepsCount) : steps;' ;;
     hitl-chat-no-link-fallback) printf '%s' "const webhookInfo = (await GenericFunctions_1.apiRequest.call(context, 'POST', 'getWebhookInfo', {}));" ;;
     *) return 1 ;;
   esac
@@ -128,17 +112,62 @@ _n8n_patch_render() {
       fs.writeFileSync(process.env.PATCH_DST, s);'
 }
 
+# n8n_patch_dir <id> -> Name des Korrektur-Ordners im Volume: <id>@<n8n-Version>. Die Version kommt aus dem Tag des n8n-Images
+#   (LA_N8N_IMAGE, n8nio/n8n:<version>@sha256:…), aus dem der Ordner gebaut wird; compose.yml haengt denselben Namen als subpath ein
+#   (contract_lint 33). So haengt eine Container-Definition nie Dateien einer anderen n8n-Fassung ein: nicht nach einem Abbruch
+#   mitten im Update, nicht nach einem Neustart des Rechners (der startet gestoppte Container mit ihrer alten Definition), nicht
+#   nach dem Rueckweg. rc 1 = keine Version im Image-Namen.
+n8n_patch_dir() {
+  local v="${LA_N8N_IMAGE:-}"
+  v="${v%%@*}"; v="${v##*/}"; v="${v#*:}"
+  case "$v" in [0-9]*.[0-9]*.[0-9]*) printf '%s@%s' "$1" "$v" ;; *) return 1 ;; esac
+}
+
+# n8n_patches_prune — Verbund: Ordner im Volume, die zu keiner Korrektur dieser n8n-Fassung gehoeren (andere Version, gestrichene
+#   Korrektur, Ordner ohne Version aus aelteren Staenden), weg. Nur ohne offenes Update (Merkzettel): solange kann der alte
+#   Container sie noch einhaengen. Der Rueckweg baut die Ordner seiner Fassung beim Einspielen selbst neu.
+n8n_patches_prune() {
+  rt_is_compose || return 0
+  [ ! -f "${UPGRADE_MARKER:-/nonexistent}" ] || return 0
+  local out="${N8N_PATCH_DIR:-/opt/n8n-patches}" keep=' ' id d e
+  [ -d "$out" ] || return 0
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    d="$(n8n_patch_dir "$id")" || return 0
+    keep="${keep}${d} "
+  done < <(n8n_patch_ids)
+  for e in "$out"/* "$out"/.[!.]*; do
+    [ -e "$e" ] || continue
+    case "$keep" in *" $(basename "$e") "*) ;; *) rm -rf -- "$e"; log "n8n-Korrektur-Ordner $(basename "$e") entfernt (gehört zu keiner Korrektur dieser n8n-Fassung)." ;; esac
+  done
+}
+
+# _n8n_patch_stage_put <stage> <ziel> <id> — legt den vorbereiteten Ordner im Volume ab, wenn er sich unterscheidet (dann
+#   N8N_PATCH_CHANGED=1: der folgende n8n-Neustart haengt ihn ein). rc 0 = schon gleich.
+_n8n_patch_stage_put() {
+  chmod -R u=rwX,go=rX "$1"
+  if [ -d "$2" ] && diff -rq "$1" "$2" >/dev/null 2>&1; then return 0; fi
+  rm -rf "${2:?}"; mkdir -p "$2"; cp -a "$1/." "$2/"
+  N8N_PATCH_CHANGED=1
+  return 1
+}
+
 # _apply_n8n_patches_compose — Verbund: n8n liegt im unveraenderlichen Image (kein eigenes Image). Das
 #   Verzeichnis der zu korrigierenden Datei wird aus dem Image kopiert (n8n_image_tar, nie aus dem laufenden Container mit
 #   dem Mount), die Datei darin geprueft und gepatcht, das Ergebnis liegt im Volume N8N_PATCH_DIR (`n8n_patches`) unter
-#   <id>/; compose.yml haengt <id>/ per Volume-Unterpfad schreibgeschuetzt ueber das Original-Verzeichnis. Verzeichnis statt
-#   Einzeldatei: ein Unterpfad auf eine Datei lehnen Docker-Engines unter Linux ab ("readdirent … not a directory"),
-#   Docker Desktop nicht. Geaendert -> N8N_PATCH_CHANGED=1, der folgende n8n-Neustart haengt die neue Fassung ein.
+#   <id>@<version>/ (n8n_patch_dir); compose.yml haengt ihn per Volume-Unterpfad schreibgeschuetzt ueber das Original-Verzeichnis.
+#   Verzeichnis statt Einzeldatei: ein Unterpfad auf eine Datei lehnen Docker-Engines unter Linux ab ("readdirent … not a
+#   directory"), Docker Desktop nicht. Passt die Korrektur nicht zur Image-Fassung, liegt dort die unveraenderte Kopie des Images:
+#   der Unterpfad muss existieren (sonst startet n8n nicht), und ein Ordner eines frueheren Laufs darf nie stehen bleiben.
 _apply_n8n_patches_compose() {
-  local id f name stage out="${N8N_PATCH_DIR:-/opt/n8n-patches}" sha
+  local id f name stage out="${N8N_PATCH_DIR:-/opt/n8n-patches}" sha dir
   install -d -m 0755 "$out"
   while IFS= read -r id; do
     [ -n "$id" ] || continue
+    if ! dir="$(n8n_patch_dir "$id")"; then
+      warn "n8n-Korrektur '${id}': keine n8n-Version im Image-Namen (${LA_N8N_IMAGE:-leer}) — nicht angelegt."
+      continue
+    fi
     f="$(n8n_patch_file "$id")"; name="$(basename "$f")"
     stage="$(mktemp -d)"
     if ! n8n_image_tar "$(dirname "$f")" 2>/dev/null | tar -xf - -C "$stage" 2>/dev/null || [ ! -f "$stage/$name" ]; then
@@ -147,25 +176,19 @@ _apply_n8n_patches_compose() {
     fi
     sha="$(sha256sum "$stage/$name" | cut -d' ' -f1)"
     if [ "$sha" != "$(_n8n_patch_field "$id" 3)" ]; then
-      warn "n8n-Korrektur '${id}': Image-Fassung ist nicht die erwartete Original-Datei — NICHT gepatcht ($(_n8n_patch_field "$id" 5))."
-      rm -rf "$stage"; continue
-    fi
-    if _n8n_patch_render "$id" "$stage/$name" "$stage/.$name.new" \
+      warn "n8n-Korrektur '${id}': Image-Fassung ist nicht die erwartete Original-Datei — NICHT gepatcht, n8n läuft mit dem Original ($(_n8n_patch_field "$id" 5))."
+    elif _n8n_patch_render "$id" "$stage/$name" "$stage/.$name.new" \
        && [ "$(sha256sum "$stage/.$name.new" | cut -d' ' -f1)" = "$(_n8n_patch_field "$id" 4)" ]; then
       mv -f "$stage/.$name.new" "$stage/$name"
-      chmod -R u=rwX,go=rX "$stage"
-      if [ -d "$out/$id" ] && diff -rq "$stage" "$out/$id" >/dev/null 2>&1; then
-        ok "n8n-Korrektur '${id}' ist aktiv."
-      else
-        rm -rf "${out:?}/$id"; mkdir -p "$out/$id"; cp -a "$stage/." "$out/$id/"
-        N8N_PATCH_CHANGED=1
-        ok "n8n-Korrektur '${id}' erzeugt (${out}/${id}/${name})."
-      fi
     else
-      warn "n8n-Korrektur '${id}': Ersatz ergab nicht die erwartete Fassung — nicht angelegt."
+      warn "n8n-Korrektur '${id}': Ersatz ergab nicht die erwartete Fassung — NICHT gepatcht, n8n läuft mit dem Original."
     fi
+    rm -f "$stage/.$name.new"
+    if _n8n_patch_stage_put "$stage" "$out/$dir" "$id"; then ok "n8n-Korrektur-Ordner '${dir}' ist aktuell."
+    else ok "n8n-Korrektur-Ordner '${dir}' erzeugt (${out}/${dir}/${name})."; fi
     rm -rf "$stage"
   done < <(n8n_patch_ids)
+  n8n_patches_prune
 }
 
 # _n8n_patch_restore_original <id> — nur systemd: legt eine abweichende Datei (Handkorrektur) wieder als Original an, aus dem npm-Paket

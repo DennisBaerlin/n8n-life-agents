@@ -32,8 +32,8 @@ name: lifeagents
 
 x-images:
   busybox: &img_busybox busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
-  postgres: &img_postgres postgres:17@sha256:0d938e975177bef9f1f61f3f9dbcf2e0aa0a139568f66d3415ed8892eb97f6ac
-  n8n: &img_n8n n8nio/n8n:2.45.7@sha256:9a8d8dcea75667496695d7810d7e1fe018a65efb36cc499d347f3931b3957b5d
+  postgres: &img_postgres postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+  n8n: &img_n8n n8nio/n8n:2.49.8@sha256:9a83f64039070a846723cdf7d95b85db9ad1e6fadb38cad1ca12eceb04e04f33
   node: &img_node node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
   caddy: &img_caddy caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
   tailscale: &img_tailscale tailscale/tailscale:stable@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
@@ -116,22 +116,17 @@ services:
       - etc_n8n:/etc/n8n:ro
       - etc_la:/etc/lifeagents:ro
       - shared:/shared:ro
-      # n8n-Korrektur 'memory-all-tool-rounds' (lib/n8n_patches.sh): der master legt eine Kopie des Original-Verzeichnisses samt
-      # korrigierter Datei ins Volume n8n_patches (<id>/); hier liegt sie per Unterpfad schreibgeschuetzt ueber dem Original.
+      # n8n-Korrekturen (lib/n8n_patches.sh): der master legt eine Kopie des Original-Verzeichnisses samt korrigierter Datei ins
+      # Volume n8n_patches (<id>@<n8n-Version>/); hier liegt sie per Unterpfad schreibgeschuetzt ueber dem Original. Die Version im
+      # Unterpfad bindet den Ordner an das Image, aus dem er gebaut wurde: ein Ordner einer anderen n8n-Fassung wird nie eingehaengt.
       # Verzeichnis statt Datei: einen Datei-Unterpfad lehnt Docker Engine unter Linux ab. Kein eigenes Image.
       # Ziel = echter pnpm-Pfad im Image (der npm-Pfad aus n8n_patches.sh ist dort ein Symlink); contract_lint 33.
-      - type: volume
-        source: n8n_patches
-        target: /usr/local/lib/node_modules/n8n/node_modules/.pnpm/@n8n+n8n-nodes-langchain@file++++home+runner+_work+n8n+n8n+packages+@n8n+nodes-langchain/node_modules/@n8n/n8n-nodes-langchain/dist/utils/agent-execution   # lint-ignore: Pfad im n8n-Image, kein Repo-Ordner
-        read_only: true
-        volume:
-          subpath: memory-all-tool-rounds
       - type: volume
         source: n8n_patches
         target: /usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-nodes-base@file++++home+runner+_work+n8n+n8n+packages+nodes-base/node_modules/n8n-nodes-base/dist/nodes/Telegram/hitl   # lint-ignore: Pfad im n8n-Image, kein Repo-Ordner
         read_only: true
         volume:
-          subpath: hitl-chat-no-link-fallback
+          subpath: hitl-chat-no-link-fallback@2.49.8
 
   gateway:
     <<: *pod

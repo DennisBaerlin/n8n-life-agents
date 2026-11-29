@@ -190,17 +190,17 @@ pub fn reset_kit(host: &dyn Host) -> Result<(), String> {
     Ok(())
 }
 
-/// Fragebogen im Änderungs-Modus starten und seine Einmal-Adresse holen: Hinweise (Ordner-Vorschläge) frisch an den
-/// `master`, Server im Hintergrund starten, dann bis zu `tries` Mal nach der Adresse fragen (er braucht ein, zwei Sekunden).
-pub fn open_backup_dir(host: &dyn Host, d: &Docker, port: u16, tries: u32) -> Result<String, String> {
-    crate::core_start::send_hints(host, d)?;
+/// Fragebogen im Änderungs-Modus starten und seine Einmal-Adresse holen: Server im Hintergrund starten, dann bis zu `tries`
+/// Mal nach der Adresse fragen (er braucht ein, zwei Sekunden); jede Anfrage legt die Hinweise (Ordner-Vorschläge) frisch
+/// in den `master` (`core_start::wizard_url`).
+pub fn open_backup_dir(host: &dyn Host, d: &Docker, tries: u32) -> Result<String, String> {
     let out = d.call(host, DockerCall::MasterBackupDir)?;
     if !out.success() {
         return Err(format!("Fragebogen nicht gestartet ({})", out.code));
     }
     let mut last = String::new();
     for i in 0..tries.max(1) {
-        match crate::core_start::wizard_url(host, d, port) {
+        match crate::core_start::wizard_url(host, d) {
             Ok(u) => return Ok(u),
             Err(e) => last = e,
         }
@@ -378,14 +378,18 @@ mod tests {
 
     #[test]
     fn change_folder_starts_the_wizard_mode_and_returns_only_our_address() {
-        let h =
-            FakeHost::mac().on(&cmd(DockerCall::MasterHints), CmdOut::ok("")).on(&cmd(DockerCall::MasterBackupDir), CmdOut::ok("")).on_seq(
-                &cmd(DockerCall::Master(MasterCmd::WizardUrl)),
-                vec![CmdOut::fail(1, "Wizard läuft nicht."), CmdOut::ok("{\"url\":\"http://127.0.0.1:5881/start?t=0123abcd\"}\n")],
-            );
-        let u = open_backup_dir(&h, &d(), 5881, 3).unwrap();
+        let h = FakeHost::mac().on(&cmd(DockerCall::MasterBackupDir), CmdOut::ok("")).on_seq(
+            &cmd(DockerCall::MasterIn(MasterCmd::StackWizardUrl)),
+            vec![
+                CmdOut::fail(1, "").with_stdout("{\"v\":1,\"type\":\"result\",\"verb\":\"wizard-url\",\"ok\":false,\"reason\":\"internal\",\"detail\":\"x\"}\n"),
+                CmdOut::ok("{\"v\":1,\"type\":\"result\",\"verb\":\"wizard-url\",\"ok\":true,\"url\":\"http://127.0.0.1:5881/start?t=0123abcd\"}\n"),
+            ],
+        );
+        let u = open_backup_dir(&h, &d(), 3).unwrap();
         assert_eq!(u, "http://127.0.0.1:5881/start?t=0123abcd");
         assert!(h.called(&cmd(DockerCall::MasterBackupDir)));
+        // Die Ordner-Vorschläge gehen mit jeder Anfrage über stdin an den Fragebogen.
+        assert_eq!(h.stdin_log.borrow().len(), 2);
         assert!(cmd(DockerCall::MasterBackupDir).ends_with("node /opt/lifeagents/provisioning/wizard/server.js --backup-dir"));
     }
 

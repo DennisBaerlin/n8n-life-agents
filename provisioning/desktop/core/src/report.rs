@@ -23,6 +23,9 @@ pub struct ErrorReport {
     pub filevault: String,
     /// Fester Code des letzten Fehlers in der App (z. B. `start-failed`), nie dessen Meldungstext.
     pub last_error: String,
+    /// Grund, mit dem der Kern zuletzt abgelehnt hat (`core_start::REASON_CODES`, z. B. `busy`): mehrere Gründe teilen
+    /// sich einen App-Code und damit einen Text der Oberfläche, der Bericht unterscheidet sie.
+    pub core_reason: String,
 }
 
 fn code<T: serde::Serialize>(v: &T) -> String {
@@ -87,7 +90,25 @@ fn code_only(s: &str) -> String {
     }
 }
 
-pub fn build(app_version: &str, sys: &SystemReport, f: Option<&Finding>, j: &Journal, fv: FileVault, last_error: &str) -> ErrorReport {
+fn reason_only(s: &str) -> String {
+    if s.is_empty() {
+        String::new()
+    } else if crate::core_start::REASON_CODES.iter().any(|(r, _)| *r == s) {
+        s.to_string()
+    } else {
+        "other".into()
+    }
+}
+
+pub fn build(
+    app_version: &str,
+    sys: &SystemReport,
+    f: Option<&Finding>,
+    j: &Journal,
+    fv: FileVault,
+    last_error: &str,
+    core_reason: &str,
+) -> ErrorReport {
     let running = f.and_then(|f| f.running.as_ref());
     ErrorReport {
         app_version: version_only(app_version),
@@ -109,6 +130,7 @@ pub fn build(app_version: &str, sys: &SystemReport, f: Option<&Finding>, j: &Jou
         journal: j.entries.iter().map(|e| format!("{}:{}", code(&e.step), code(&e.state))).collect(),
         filevault: code(&fv),
         last_error: code_only(last_error),
+        core_reason: reason_only(core_reason),
     }
 }
 
@@ -116,7 +138,7 @@ impl ErrorReport {
     /// Text zum Kopieren in eine Nachricht.
     pub fn to_text(&self) -> String {
         format!(
-            "lifeagents Fehlerbericht\napp: {}\nsystem: {} {} {}\narbeitsspeicher: {} GB, freier platz: {} GB\npruefungen: {}\ndocker: {} {} {} (API {})\njournal: {}\nfilevault: {}\nletzter fehler: {}\n",
+            "lifeagents Fehlerbericht\napp: {}\nsystem: {} {} {}\narbeitsspeicher: {} GB, freier platz: {} GB\npruefungen: {}\ndocker: {} {} {} (API {})\njournal: {}\nfilevault: {}\nletzter fehler: {}\nkern: {}\n",
             self.app_version,
             self.os,
             self.os_version,
@@ -130,7 +152,8 @@ impl ErrorReport {
             self.docker_api,
             self.journal.join(", "),
             self.filevault,
-            if self.last_error.is_empty() { "keiner" } else { &self.last_error }
+            if self.last_error.is_empty() { "keiner" } else { &self.last_error },
+            if self.core_reason.is_empty() { "keiner" } else { &self.core_reason }
         )
     }
 }
@@ -194,17 +217,28 @@ mod tests {
             )
             .unwrap();
         j.done(&h, seq, None).unwrap();
-        let r = build("0.1.0", &sys, Some(&f), &j, FileVault::On, "Start scheiterte: Bind for 127.0.0.1:5880 failed /Users/erika");
+        let r = build(
+            "0.1.0",
+            &sys,
+            Some(&f),
+            &j,
+            FileVault::On,
+            "Start scheiterte: Bind for 127.0.0.1:5880 failed /Users/erika",
+            "Zwischen 5880 und 5899 /Users/erika",
+        );
         let text = r.to_text();
-        for bad in ["/Users", "erika", "127.0.0.1", "secret", "context", "Bind"] {
+        for bad in ["/Users", "erika", "127.0.0.1", "secret", "context", "Bind", "Zwischen"] {
             assert!(!text.contains(bad), "{bad} im Bericht:\n{text}");
         }
+        assert!(text.contains("kern: other"), "{text}");
+        assert_eq!(build("0.1.0", &sys, None, &j, FileVault::On, "start-failed", "busy").core_reason, "busy");
+        assert!(build("0.1.0", &sys, None, &j, FileVault::On, "", "").to_text().ends_with("kern: keiner\n"));
         assert!(text.contains("docker: ready docker-desktop 27.3.1 (API 1.47)"), "{text}");
         assert!(text.contains("journal: autostart-installed:done"), "{text}");
         assert!(text.contains("filevault: on"));
         assert!(text.contains("letzter fehler: other"));
         assert_eq!(version_only("Microsoft Windows 11 Home (26100)"), "26100");
         assert_eq!(version_only("15.1"), "15.1");
-        assert_eq!(build("0.1.0", &sys, None, &j, FileVault::On, "start-failed").last_error, "start-failed");
+        assert_eq!(build("0.1.0", &sys, None, &j, FileVault::On, "start-failed", "").last_error, "start-failed");
     }
 }

@@ -188,7 +188,7 @@
     uninstall_plan: () => ({ data_volumes: ['lifeagents_pgdata', 'lifeagents_n8n'], power: { os: 'mac', ac: {} }, autostart: { kind: 'mac-launch-agent', path: '' }, docker_installed_by_us: fall === 'missing' }),
     uninstall_run: async () => (await wait(900), { failed: [], deviations: [] }),
     error_report: () =>
-      'lifeagents Fehlerbericht\napp: 0.1.0\nsystem: ' + os + ' 15.1 arm64\narbeitsspeicher: 16 GB, freier platz: 240 GB\npruefungen: os-version=ok, ram=ok, disk=ok\ndocker: ready docker-desktop 27.3.1 (API 1.47)\njournal: inventory:done, core-started:done\nfilevault: on\nletzter fehler: keiner\n',
+      'lifeagents Fehlerbericht\napp: 0.1.0\nsystem: ' + os + ' 15.1 arm64\narbeitsspeicher: 16 GB, freier platz: 240 GB\npruefungen: os-version=ok, ram=ok, disk=ok\ndocker: ready docker-desktop 27.3.1 (API 1.47)\njournal: inventory:done, core-started:done\nfilevault: on\nletzter fehler: keiner\nkern: keiner\n',
     open_link: () => null,
   };
 

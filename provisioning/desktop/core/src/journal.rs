@@ -23,20 +23,13 @@ pub enum Step {
     Inventory {
         file: String,
     },
-    /// Zustandsführende Volumes, die die App mit Label angelegt hat. Umkehrung: keine, sie tragen Daten;
-    /// gelöscht wird nur beim Entfernen nach ausdrücklicher Frage (`uninstall`).
-    VolumesCreated {
-        names: Vec<String>,
-    },
-    /// Images, die vor dem Start fehlten und darum von uns geladen werden.
+    /// Images, die vor dem Start fehlten und darum von uns geladen werden (auch die, die der `master` erst später lädt).
     ImagesPulled {
         refs: Vec<String>,
     },
-    /// `anchor` + `master` gestartet.
-    CoreStarted {
-        compose_file: String,
-        env_file: String,
-    },
+    /// `stack up` des Kerns: Werte, Volumes und `anchor`/`postgres`/`master`/`edge`. Umkehrung: `stack uninstall` ohne
+    /// `--delete-data`; Daten-Volumes löscht nur das Entfernen nach ausdrücklicher Frage (`uninstall`).
+    CoreStarted,
     PowerChanged {
         backup: PowerBackup,
     },
@@ -85,10 +78,9 @@ pub enum Status {
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Undo {
     Nothing,
-    ComposeDown {
-        compose_file: String,
-        env_file: String,
-    },
+    /// `stack uninstall` ohne `--delete-data`: Container, Netze und abgeleitete Volumes, nie Daten. Der Kern übernimmt
+    /// beim Anlegen vorhandene Volumes; ein Rückweg mit Daten-Löschung träfe auch die einer früheren Installation.
+    CoreUninstall,
     RemoveImages {
         refs: Vec<String>,
     },
@@ -105,11 +97,9 @@ pub enum Undo {
 pub fn undo_of(step: &Step) -> Undo {
     match step {
         Step::DockerInstalled => Undo::AskRemoveDocker,
-        Step::DockerStarted | Step::Inventory { .. } | Step::VolumesCreated { .. } | Step::SetupComplete => Undo::Nothing,
+        Step::DockerStarted | Step::Inventory { .. } | Step::SetupComplete => Undo::Nothing,
         Step::ImagesPulled { refs } => Undo::RemoveImages { refs: refs.clone() },
-        Step::CoreStarted { compose_file, env_file } => {
-            Undo::ComposeDown { compose_file: compose_file.clone(), env_file: env_file.clone() }
-        }
+        Step::CoreStarted => Undo::CoreUninstall,
         Step::PowerChanged { backup } => Undo::RestorePower { backup: backup.clone() },
         Step::AutostartInstalled { entry } => Undo::RemoveAutostart { entry: entry.clone() },
     }
@@ -234,17 +224,18 @@ impl Journal {
     }
 }
 
-/// Eine Umkehrung ausführen. `AskRemoveDocker` führt hier nie etwas aus (eigene Frage, `uninstall`).
-pub fn apply_undo(host: &dyn Host, docker: Option<&Docker>, undo: &Undo) -> Result<(), String> {
+/// Eine Umkehrung ausführen. `AskRemoveDocker` führt hier nie etwas aus (eigene Frage, `uninstall`). `release` = Abbild
+/// des Release-Pins, für den Kern nur, wenn kein `master` mehr steht (`core_start::core_image`).
+pub fn apply_undo(host: &dyn Host, docker: Option<&Docker>, release: Option<&str>, undo: &Undo) -> Result<(), String> {
     match undo {
         Undo::Nothing | Undo::AskRemoveDocker => Ok(()),
-        Undo::ComposeDown { compose_file, env_file } => {
+        Undo::CoreUninstall => {
             let d = docker.ok_or("Docker nicht erreichbar")?;
-            let out = d.call(host, DockerCall::ComposeDown { file: compose_file, env_file })?;
-            if out.success() {
+            let run = crate::core_start::core_uninstall(host, d, release, false)?;
+            if run.code == 0 {
                 Ok(())
             } else {
-                Err(format!("compose down -> {}", out.code))
+                Err(format!("stack uninstall -> {}", run.code))
             }
         }
         Undo::RemoveImages { refs } => {
@@ -261,12 +252,12 @@ pub fn apply_undo(host: &dyn Host, docker: Option<&Docker>, undo: &Undo) -> Resu
 }
 
 /// Rückweg gehen; bricht beim ersten Fehler ab und lässt den Rest im Journal (erneut aufrufbar).
-pub fn rollback(host: &dyn Host, journal: &mut Journal, docker: Option<&Docker>) -> Result<(), String> {
+pub fn rollback(host: &dyn Host, journal: &mut Journal, docker: Option<&Docker>, release: Option<&str>) -> Result<(), String> {
     for (seq, undo) in journal.rollback_plan() {
         if undo == Undo::AskRemoveDocker {
             continue;
         }
-        apply_undo(host, docker, &undo)?;
+        apply_undo(host, docker, release, &undo)?;
         journal.mark_undone(host, seq)?;
     }
     Ok(())
@@ -279,18 +270,31 @@ mod tests {
     use std::collections::BTreeMap;
 
     const JPATH: &str = "/Users/erika/Library/Application Support/io.lifeagents.desktop/journal.json";
+    const MASTER: &str = "ghcr.io/example/master@sha256:bb";
 
     fn docker() -> Docker {
         Docker { bin: "docker".into(), context: "desktop-linux".into() }
     }
+    fn cmd(call: DockerCall) -> String {
+        format!("docker {}", docker().args(&call).join(" "))
+    }
+    /// Rückweg des Verbunds: `stack uninstall` ohne `--delete-data` im Abbild des vorhandenen master.
+    fn core_down() -> String {
+        cmd(DockerCall::CoreRun { verb: crate::docker::CoreVerb::Uninstall { delete_data: false }, image: MASTER })
+    }
+    fn with_master(h: FakeHost, down: CmdOut) -> FakeHost {
+        h.on(&cmd(DockerCall::MasterImage), CmdOut::ok(&format!("{MASTER}\n"))).on(&core_down(), down)
+    }
+    const DOWN_OK: &str =
+        "{\"v\":1,\"type\":\"result\",\"verb\":\"uninstall\",\"ok\":true,\"removed\":{\"containers\":4,\"volumes\":[],\"images\":[]},\"kept\":[]}\n";
 
     fn full_setup() -> Vec<Step> {
         vec![
             Step::DockerInstalled,
             Step::DockerStarted,
             Step::Inventory { file: "inventory-before.json".into() },
-            Step::ImagesPulled { refs: vec!["busybox@sha256:aa".into(), "ghcr.io/example/master@sha256:bb".into()] },
-            Step::CoreStarted { compose_file: "/c/compose.yml".into(), env_file: "/c/app.env".into() },
+            Step::ImagesPulled { refs: vec!["busybox@sha256:aa".into(), MASTER.into()] },
+            Step::CoreStarted,
             Step::PowerChanged { backup: PowerBackup::Mac { ac: BTreeMap::from([("sleep".to_string(), "1".to_string())]) } },
             Step::AutostartInstalled {
                 entry: Autostart::MacLaunchAgent { path: "/Users/erika/Library/LaunchAgents/io.lifeagents.desktop.autostart.plist".into() },
@@ -342,7 +346,7 @@ mod tests {
     fn resumed_setup_becomes_complete() {
         let h = FakeHost::mac();
         let mut j = Journal::default();
-        let core = Step::CoreStarted { compose_file: "/c/compose.yml".into(), env_file: "/c/app.env".into() };
+        let core = Step::CoreStarted;
         j.begin(&h, core.clone()).unwrap(); // erster Versuch bricht ab
         assert!(matches!(j.status(), Status::Interrupted { .. }));
         let seq = j.begin(&h, core).unwrap(); // Fortsetzen
@@ -355,18 +359,44 @@ mod tests {
 
     #[test]
     fn rollback_with_own_docker_counts_as_rolled_back() {
-        let h = FakeHost::mac().on(
-            "docker --context desktop-linux compose --project-name lifeagents --file /c/compose.yml --env-file /c/app.env --profile * down",
-            CmdOut::ok(""),
-        );
+        let h = with_master(FakeHost::mac(), CmdOut::ok(DOWN_OK));
         let mut j = Journal::default();
-        for s in [Step::DockerInstalled, Step::CoreStarted { compose_file: "/c/compose.yml".into(), env_file: "/c/app.env".into() }] {
+        for s in [Step::DockerInstalled, Step::CoreStarted] {
             let seq = j.begin(&h, s).unwrap();
             j.done(&h, seq, None).unwrap();
         }
-        rollback(&h, &mut j, Some(&docker())).unwrap();
+        rollback(&h, &mut j, Some(&docker()), None).unwrap();
         assert_eq!(j.status(), Status::RolledBack);
         assert!(j.has_done(|s| *s == Step::DockerInstalled), "Docker bleibt für die Frage beim Entfernen vermerkt");
+    }
+
+    /// Der Rückweg einer abgebrochenen Einrichtung löscht nie Daten: Der Kern übernimmt vorhandene Volumes, ein Abbau mit
+    /// `--delete-data` träfe auch die Daten einer früheren Installation.
+    #[test]
+    fn rollback_never_deletes_data() {
+        let h = with_master(FakeHost::mac(), CmdOut::ok(DOWN_OK));
+        let mut j = Journal::default();
+        j.begin(&h, Step::CoreStarted).unwrap();
+        rollback(&h, &mut j, Some(&docker()), None).unwrap();
+        assert!(h.called(&core_down()));
+        assert!(h.calls.borrow().iter().all(|c| !c.contains("--delete-data")), "{:?}", h.calls.borrow());
+    }
+
+    /// Ohne master (Start brach vor ihm ab) läuft der Abbau aus dem Release-Abbild; ohne beides bleibt der Eintrag stehen.
+    #[test]
+    fn rollback_without_master_uses_the_release_image() {
+        let release = "ghcr.io/example/master@sha256:cc";
+        let down = cmd(DockerCall::CoreRun { verb: crate::docker::CoreVerb::Uninstall { delete_data: false }, image: release });
+        let h = FakeHost::mac()
+            .on(&cmd(DockerCall::MasterImage), CmdOut::fail(1, "Error: No such container: lifeagents-master"))
+            .on(&down, CmdOut::ok(DOWN_OK));
+        let mut j = Journal::default();
+        j.begin(&h, Step::CoreStarted).unwrap();
+        assert!(rollback(&h, &mut j, Some(&docker()), None).is_err(), "ohne Abbild kein Abbau");
+        assert!(matches!(j.status(), Status::Interrupted { .. }));
+        rollback(&h, &mut j, Some(&docker()), Some(release)).unwrap();
+        assert!(h.called(&down));
+        assert_eq!(j.status(), Status::RolledBack);
     }
 
     #[test]
@@ -406,11 +436,7 @@ mod tests {
         let steps = full_setup();
         for stop in 1..=steps.len() {
             for interrupted in [false, true] {
-                let h = FakeHost::mac()
-                    .on(
-                        "docker --context desktop-linux compose --project-name lifeagents --file /c/compose.yml --env-file /c/app.env --profile * down",
-                        CmdOut::ok(""),
-                    )
+                let h = with_master(FakeHost::mac(), CmdOut::ok(DOWN_OK))
                     .on("docker --context desktop-linux image rm busybox@sha256:aa", CmdOut::ok(""))
                     .on(
                         "docker --context desktop-linux image rm ghcr.io/example/master@sha256:bb",
@@ -430,16 +456,10 @@ mod tests {
                 if interrupted {
                     assert!(matches!(j.status(), Status::Interrupted { .. }));
                 }
-                rollback(&h, &mut j, Some(&docker())).unwrap_or_else(|e| panic!("Stufe {stop}: {e}"));
+                rollback(&h, &mut j, Some(&docker()), None).unwrap_or_else(|e| panic!("Stufe {stop}: {e}"));
                 let reached: Vec<&Step> = steps.iter().take(stop).collect();
                 let has = |f: fn(&Step) -> bool| reached.iter().any(|s| f(s));
-                assert_eq!(
-                    h.called(
-                        "docker --context desktop-linux compose --project-name lifeagents --file /c/compose.yml --env-file /c/app.env --profile * down"
-                    ),
-                    has(|s| matches!(s, Step::CoreStarted { .. })),
-                    "Stufe {stop}"
-                );
+                assert_eq!(h.called(&core_down()), has(|s| *s == Step::CoreStarted), "Stufe {stop}");
                 assert_eq!(
                     h.calls_starting("docker --context desktop-linux image rm").len(),
                     if has(|s| matches!(s, Step::ImagesPulled { .. })) { 2 } else { 0 }
@@ -452,9 +472,9 @@ mod tests {
                 // Docker selbst wird nie still entfernt; der Eintrag bleibt für die eigene Frage stehen.
                 let left: Vec<&Entry> = j.entries.iter().filter(|e| e.state != State::Undone).collect();
                 assert!(left.iter().all(|e| e.step == Step::DockerInstalled), "Stufe {stop}: {left:?}");
-                // Reihenfolge: jüngster zuerst (Verbund stoppen vor Images löschen).
+                // Reihenfolge: jüngster zuerst (Verbund abbauen vor Images löschen).
                 let calls = h.calls.borrow().clone();
-                let down = calls.iter().position(|c| c.ends_with(" down"));
+                let down = calls.iter().position(|c| *c == core_down());
                 let rm = calls.iter().position(|c| c.contains("image rm"));
                 if let (Some(d), Some(r)) = (down, rm) {
                     assert!(d < r, "erst stoppen, dann Images");
@@ -465,22 +485,17 @@ mod tests {
 
     #[test]
     fn rollback_stops_at_first_failure_and_can_resume() {
-        let h = FakeHost::mac().on(
-            "docker --context desktop-linux compose --project-name lifeagents --file /c/compose.yml --env-file /c/app.env --profile * down",
-            CmdOut::fail(1, "Docker antwortet nicht"),
-        );
+        let busy = "{\"v\":1,\"type\":\"result\",\"verb\":\"uninstall\",\"ok\":false,\"reason\":\"busy\",\"detail\":\"x\"}\n";
+        let h = with_master(FakeHost::mac(), CmdOut::fail(1, "").with_stdout(busy));
         let mut j = Journal::default();
-        for s in [Step::DockerStarted, Step::CoreStarted { compose_file: "/c/compose.yml".into(), env_file: "/c/app.env".into() }] {
+        for s in [Step::DockerStarted, Step::CoreStarted] {
             let seq = j.begin(&h, s).unwrap();
             j.done(&h, seq, None).unwrap();
         }
-        assert!(rollback(&h, &mut j, Some(&docker())).is_err());
+        assert!(rollback(&h, &mut j, Some(&docker()), None).is_err());
         assert_eq!(j.status(), Status::InProgress, "nichts als zurückgenommen markiert");
-        h.set(
-            "docker --context desktop-linux compose --project-name lifeagents --file /c/compose.yml --env-file /c/app.env --profile * down",
-            CmdOut::ok(""),
-        );
-        rollback(&h, &mut j, Some(&docker())).unwrap();
+        h.set(&core_down(), CmdOut::ok(DOWN_OK));
+        rollback(&h, &mut j, Some(&docker()), None).unwrap();
         assert_eq!(j.status(), Status::RolledBack);
     }
 }

@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lifeagents_desktop_core::changes::{self, ChangeList};
-use lifeagents_desktop_core::contract::{COMPOSE_FILE, PORT_VAR};
-use lifeagents_desktop_core::core_start::{self, CorePaths, WizardPhase, WizardStatus};
+use lifeagents_desktop_core::contract::COMPOSE_FILE;
+use lifeagents_desktop_core::core_start::{self, CoreError, WizardPhase, WizardStatus};
 use lifeagents_desktop_core::detect::{self, Finding, Verdict};
 use lifeagents_desktop_core::docker::Docker;
 use lifeagents_desktop_core::docker_desktop::{self, FetchError};
@@ -28,10 +28,15 @@ pub const HELP_URL: &str = "https://dennisbaerlin.github.io/n8n-life-agents/docs
 pub const BACKUP_GUIDE_URL: &str = "https://dennisbaerlin.github.io/n8n-life-agents/docs/sicherung.html";
 /// Wie lange die App auf ein startendes Docker wartet.
 const DOCKER_WAIT: Duration = Duration::from_secs(240);
+/// Wie lange die App auf einen schon laufenden Kern wartet (`stack up` wartet bis 180 s auf „gesund“, dann bis 120 s
+/// Selbsttest des master).
+const CORE_WAIT: Duration = Duration::from_secs(360);
 
 #[derive(Default)]
 pub struct AppState {
     pub last_error: Mutex<String>,
+    /// Grund des Kerns zum letzten Fehler (nur für den Fehlerbericht), leer bei Fehlern der App selbst.
+    pub core_reason: Mutex<String>,
     pub bot: Mutex<String>,
     /// Eigene Adresse des App-Fensters (beim Start gemerkt), Ziel der Rückkehr aus dem Fragebogen.
     pub app_url: Mutex<Option<tauri::Url>>,
@@ -40,28 +45,45 @@ pub struct AppState {
 fn fail(app: &AppHandle, code: &str) -> String {
     if let Some(s) = app.try_state::<AppState>() {
         *s.last_error.lock().unwrap() = code.to_string();
+        s.core_reason.lock().unwrap().clear();
     }
     code.to_string()
+}
+
+fn fail_core(app: &AppHandle, e: CoreError) -> String {
+    let code = fail(app, e.code);
+    if let (Some(s), Some(r)) = (app.try_state::<AppState>(), e.reason) {
+        *s.core_reason.lock().unwrap() = r.to_string();
+    }
+    code
 }
 
 fn journal_or_err(app: &AppHandle) -> Result<Journal, String> {
     Journal::load(&RealHost).map_err(|_| fail(app, "journal-unreadable"))
 }
 
-fn compose_path(app: &AppHandle) -> Option<String> {
-    let dir = app.path().resource_dir().ok()?;
-    let p = dir.join(COMPOSE_FILE);
-    p.exists().then(|| p.to_string_lossy().to_string())
+/// Eingebaute compose.yml (Release-Pin des master), gelesen über den Ressourcen-Ordner der App.
+fn compose_text(app: &AppHandle) -> Option<String> {
+    let p = app.path().resource_dir().ok()?.join(COMPOSE_FILE);
+    RealHost.read_file(&p.to_string_lossy())
 }
 
-fn core_paths(app: &AppHandle) -> Option<CorePaths> {
-    compose_path(app).map(|c| core_start::paths(&RealHost, &c))
+/// Release-Abbild für den Kern, wenn kein master mehr steht (Rückweg, Entfernen).
+fn release_image(app: &AppHandle) -> Option<String> {
+    compose_text(app).and_then(|t| core_start::release_image(&RealHost, &t))
 }
 
-/// n8n-Port aus der `--env-file` der App (einmal gewählt, danach fest), für die Seite „Das wird geändert“.
-fn saved_port() -> Option<u16> {
-    let p = join(RealHost.os(), &[&journal::dir(&RealHost), "app.env"]);
-    core_start::env_value(&RealHost.read_file(&p)?, PORT_VAR).and_then(|v| v.parse().ok())
+/// Läuft noch ein Kern (App während `stack up` beendet: er läuft weiter)? Dann warten, höchstens `CORE_WAIT`; ein zweiter
+/// Kern scheiterte sonst an dessen Namen, ein Rückweg währenddessen an seiner Sperre. `false` = er läuft noch.
+fn wait_core_idle(d: &Docker) -> bool {
+    let start = Instant::now();
+    loop {
+        match core_start::core_running(&RealHost, d) {
+            Some(false) => return true,
+            _ if start.elapsed() > CORE_WAIT => return false,
+            _ => std::thread::sleep(Duration::from_secs(3)),
+        }
+    }
 }
 
 /// Docker nur dann, wenn eine frische Erkennung „läuft und reicht“ meldet.
@@ -110,7 +132,7 @@ pub fn startup(app: AppHandle) -> Startup {
         location,
         journal: Journal::load(&RealHost).ok().map(|j| j.status()),
         version: app.package_info().version.to_string(),
-        compose_ready: compose_path(&app).is_some(),
+        compose_ready: compose_text(&app).is_some(),
         download,
         lang: lang::current(&RealHost),
     }
@@ -145,7 +167,7 @@ pub fn check_docker() -> DockerOverview {
         programs = inventory::take(&h, d).map(|s| inventory::running_programs(&s)).unwrap_or_default();
         own = inventory::own_objects(&h, d).ok();
     }
-    let port = saved_port().or_else(|| inventory::free_port(&h));
+    let port = inventory::free_port(&h);
     let changes = port.and_then(|p| changes::plan(h.os(), &finding, &programs, p));
     DockerOverview { finding, programs, own, port, changes }
 }
@@ -297,14 +319,24 @@ fn inventory_file(name: &str) -> String {
     join(RealHost.os(), &[&journal::dir(&RealHost), name])
 }
 
-/// Nach dem Ja auf der Seite „Das wird geändert“: Bestandsaufnahme, Port, `anchor` + `master` starten.
+/// Schritt-Meldung des Kerns während `start_core` (`pull` je geladenem Abbild, dann die Schritte von `stack up`). Die
+/// Oberfläche zeigt heute eine Zeile und hört nicht darauf; eine Fortschritts-Anzeige braucht nur diesen Ereignis-Namen.
+#[derive(Clone, Serialize)]
+struct CoreProgress {
+    step: String,
+}
+
+/// Nach dem Ja auf der Seite „Das wird geändert“: Bestandsaufnahme, dann Abbilder laden und `stack up` des Kerns.
 #[tauri::command(async)]
 pub fn start_core(app: AppHandle) -> Result<u16, String> {
     let h = RealHost;
-    let paths = core_paths(&app).ok_or_else(|| fail(&app, "compose-missing"))?;
+    let compose = compose_text(&app).ok_or_else(|| fail(&app, "compose-missing"))?;
     let d = ready_docker(&app)?;
     if let Ok(OwnObjects::Foreign { .. }) = inventory::own_objects(&h, &d) {
         return Err(fail(&app, "foreign-objects"));
+    }
+    if !wait_core_idle(&d) {
+        return Err(fail(&app, "start-failed"));
     }
     let mut j = journal_or_err(&app)?;
     if !j.has_done(|s| matches!(s, Step::Inventory { .. })) {
@@ -314,16 +346,16 @@ pub fn start_core(app: AppHandle) -> Result<u16, String> {
         let seq = j.begin(&h, Step::Inventory { file }).map_err(|_| fail(&app, "journal-unreadable"))?;
         j.done(&h, seq, None).map_err(|_| fail(&app, "journal-unreadable"))?;
     }
-    // Gemerkte Ports nur behalten, wenn unser Verbund schon lief (dann hält er sie selbst) oder sie noch frei sind.
-    let started = j.has_done(|s| matches!(s, Step::CoreStarted { .. }));
-    let ports = core_start::saved_ports(&h, &paths)
-        .filter(|p| started || (h.port_free(p.edge) && h.port_free(p.wizard)))
-        .or_else(|| match inventory::free_ports(&h, 2).as_slice() {
-            [edge, wizard] => Some(core_start::Ports { edge: *edge, wizard: *wizard }),
-            _ => None,
-        })
-        .ok_or_else(|| fail(&app, "no-free-port"))?;
-    core_start::start_first(&h, &mut j, &d, &paths, ports).map_err(|e| fail(&app, core_start::error_code(&e)))?;
+    let mut progress = |step: &str| {
+        let _ = app.emit("core-progress", CoreProgress { step: step.to_string() });
+    };
+    let ports = core_start::core_up(&h, &mut j, &d, &compose, &mut progress).map_err(|mut e| {
+        // Docker antwortet der App, aber nicht dem Kern im Container: dessen Zugang zum Socket fehlt.
+        if e.reason == Some("docker_unreachable") && docker_if_ready().is_some() {
+            e.code = "docker-capability";
+        }
+        fail_core(&app, e)
+    })?;
     Ok(ports.edge)
 }
 
@@ -331,11 +363,8 @@ pub fn start_core(app: AppHandle) -> Result<u16, String> {
 #[tauri::command(async)]
 pub fn open_wizard(app: AppHandle) -> Result<bool, String> {
     let d = ready_docker(&app)?;
-    let paths = core_paths(&app).ok_or_else(|| fail(&app, "compose-missing"))?;
-    let ports = core_start::saved_ports(&RealHost, &paths).ok_or_else(|| fail(&app, "start-failed"))?;
-    // Vorschläge (Heimnetz, FritzBox, Name, Sprache) als flüchtige Datei im master; ohne sie bleiben Felder leer.
-    let _ = core_start::send_hints(&RealHost, &d);
-    let Ok(url) = core_start::wizard_url(&RealHost, &d, ports.wizard) else {
+    // Vorschläge (Heimnetz, FritzBox, Name, Sprache) gehen dabei als flüchtige Datei in den master; ohne sie bleiben Felder leer.
+    let Ok(url) = core_start::wizard_url(&RealHost, &d) else {
         fail(&app, "wizard-unavailable");
         return Ok(false);
     };
@@ -580,9 +609,7 @@ pub fn change_backup_folder(app: AppHandle) -> Result<bool, String> {
         return Err("setup-incomplete".into());
     }
     let d = docker_if_ready().ok_or_else(|| fail(&app, "backup-dir-unavailable"))?;
-    let paths = core_paths(&app).ok_or_else(|| fail(&app, "compose-missing"))?;
-    let ports = core_start::saved_ports(&RealHost, &paths).ok_or_else(|| fail(&app, "backup-dir-unavailable"))?;
-    let url = backup::open_backup_dir(&RealHost, &d, ports.wizard, 20).map_err(|_| fail(&app, "backup-dir-unavailable"))?;
+    let url = backup::open_backup_dir(&RealHost, &d, 20).map_err(|_| fail(&app, "backup-dir-unavailable"))?;
     let parsed: tauri::Url = url.parse().map_err(|_| fail(&app, "backup-dir-unavailable"))?;
     let w = app.get_webview_window("main").ok_or_else(|| fail(&app, "backup-dir-unavailable"))?;
     let back = app.state::<AppState>().app_url.lock().unwrap().clone().or_else(|| w.url().ok());
@@ -772,12 +799,15 @@ pub fn restore_seen(started: u64) -> Result<(), String> {
 
 // ---------------------------------------------------------------------------------- Rückweg und Entfernen
 
-/// Prüfliste Nr. 2/18: abgebrochene Einrichtung Schritt für Schritt zurücknehmen.
+/// Prüfliste Nr. 2/18: abgebrochene Einrichtung Schritt für Schritt zurücknehmen (Daten bleiben, `journal::Undo::CoreUninstall`).
 #[tauri::command(async)]
 pub fn rollback(app: AppHandle) -> Result<(), String> {
     let mut j = journal_or_err(&app)?;
     let d = detect::detect(&RealHost).docker;
-    journal::rollback(&RealHost, &mut j, d.as_ref()).map_err(|_| fail(&app, "rollback-failed"))
+    if d.as_ref().is_some_and(|d| !wait_core_idle(d)) {
+        return Err(fail(&app, "rollback-failed"));
+    }
+    journal::rollback(&RealHost, &mut j, d.as_ref(), release_image(&app).as_deref()).map_err(|_| fail(&app, "rollback-failed"))
 }
 
 #[tauri::command(async)]
@@ -791,8 +821,12 @@ pub fn uninstall_plan(app: AppHandle) -> Result<Plan, String> {
 pub fn uninstall_run(app: AppHandle, choices: Choices) -> Result<Outcome, String> {
     let mut j = journal_or_err(&app)?;
     let d = detect::detect(&RealHost).docker;
+    // Läuft der Kern danach noch, scheitert der Abbau an dessen Namen und meldet `stop`.
+    if let Some(d) = &d {
+        let _ = wait_core_idle(d);
+    }
     let p = uninstall::plan(&RealHost, &j, d.as_ref());
-    let o = uninstall::run(&RealHost, &mut j, d.as_ref(), &p, choices);
+    let o = uninstall::run(&RealHost, &mut j, d.as_ref(), release_image(&app).as_deref(), &p, choices);
     if !o.deviations.is_empty() {
         fail(&app, "deviation");
     }
@@ -808,7 +842,8 @@ pub fn error_report(app: AppHandle) -> String {
     let f = detect::detect(&h);
     let j = Journal::load(&h).unwrap_or_default();
     let last = app.state::<AppState>().last_error.lock().unwrap().clone();
-    report::build(&app.package_info().version.to_string(), &sys, Some(&f), &j, power::filevault(&h), &last).to_text()
+    let reason = app.state::<AppState>().core_reason.lock().unwrap().clone();
+    report::build(&app.package_info().version.to_string(), &sys, Some(&f), &j, power::filevault(&h), &last, &reason).to_text()
 }
 
 /// Nur feste Ziele; die Oberfläche kann keine beliebige Adresse öffnen.
@@ -885,8 +920,7 @@ pub fn autostart_bring_up(app: &AppHandle) {
     let mut tried = false;
     while start.elapsed() < DOCKER_WAIT {
         if let Some(d) = docker_if_ready() {
-            let Some(p) = core_paths(app) else { return };
-            if core_start::start_after_login(&h, &d, &p).is_ok() {
+            if core_start::start_after_login(&h, &d).is_ok() {
                 return;
             }
             tried = true;
@@ -894,4 +928,69 @@ pub fn autostart_bring_up(app: &AppHandle) {
         std::thread::sleep(Duration::from_secs(5));
     }
     fail(app, if tried { "start-failed" } else { "docker-start-timeout" });
+}
+
+/// compose.yml im Ressourcen-Ordner neben dem Programm, ohne Tauri (macOS `Contents/Resources`, Windows neben der exe).
+pub fn resource_compose() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    [dir.join(COMPOSE_FILE), dir.join("..").join("Resources").join(COMPOSE_FILE)]
+        .into_iter()
+        .find(|p| p.exists())
+        .map(|p| p.to_string_lossy().to_string())
+}
+
+fn smoke_step(steps: &mut Vec<serde_json::Value>, step: &str, started: Instant, err: Option<CoreError>) -> bool {
+    steps.push(serde_json::json!({
+        "step": step,
+        "ok": err.is_none(),
+        "code": err.map(|e| e.code),
+        "reason": err.and_then(|e| e.reason),
+        "secs": started.elapsed().as_secs(),
+    }));
+    err.is_none()
+}
+
+/// `--smoke`: ein Durchlauf ohne Fenster auf einem Rechner ohne Installation (Windows-PC, später eine VM): Docker finden →
+/// Abbilder → `stack up` → Fragebogen-Adresse → Entfernen samt Daten und Abbildern aus dem Journal. Je Schritt Ergebnis und
+/// Dauer, nur feste Codes (das Ergebnis darf in öffentliche Protokolle). Auf einem Rechner mit Installation ändert er nichts.
+pub fn smoke(compose: Option<String>) -> serde_json::Value {
+    let h = RealHost;
+    let mut steps = Vec::new();
+    let result = |steps: Vec<serde_json::Value>| {
+        let ok = steps.iter().all(|s| s["ok"] == true);
+        serde_json::json!({ "ok": ok, "steps": steps })
+    };
+    let t = Instant::now();
+    let Some(d) = docker_if_ready() else {
+        smoke_step(&mut steps, "docker", t, Some(CoreError::of("docker-start-timeout")));
+        return result(steps);
+    };
+    smoke_step(&mut steps, "docker", t, None);
+    let t = Instant::now();
+    let fresh = Journal::load(&h).is_ok_and(|j| matches!(j.status(), Status::Fresh | Status::RolledBack))
+        && matches!(inventory::own_objects(&h, &d), Ok(OwnObjects::None));
+    if !smoke_step(&mut steps, "fresh", t, (!fresh).then(|| CoreError::of("foreign-objects"))) {
+        return result(steps);
+    }
+    let t = Instant::now();
+    let Some(text) = compose.and_then(|p| h.read_file(&p)) else {
+        smoke_step(&mut steps, "compose", t, Some(CoreError::of("compose-missing")));
+        return result(steps);
+    };
+    let mut j = Journal::load(&h).unwrap_or_default();
+    let up = core_start::core_up(&h, &mut j, &d, &text, &mut |_: &str| {});
+    if smoke_step(&mut steps, "up", t, up.err()) {
+        let t = Instant::now();
+        let url = core_start::wizard_url(&h, &d).err().map(|_| CoreError::of("wizard-unavailable"));
+        smoke_step(&mut steps, "wizard", t, url);
+    }
+    // Abbau auch nach einem gescheiterten Start: der Rechner soll danach aussehen wie vorher.
+    let t = Instant::now();
+    let p = uninstall::plan(&h, &j, Some(&d));
+    let release = core_start::release_image(&h, &text);
+    let o = uninstall::run(&h, &mut j, Some(&d), release.as_deref(), &p, Choices { delete_data: true, ..Choices::default() });
+    let left = !o.failed.is_empty() || !o.deviations.is_empty();
+    smoke_step(&mut steps, "uninstall", t, left.then(|| CoreError::of("rollback-failed")));
+    result(steps)
 }

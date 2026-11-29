@@ -53,7 +53,7 @@
 }
 /* ui-tokens:end */
 /* Huelle = Listen-Flaeche (docs/reference/ui.md): durchgehende Flaeche (--surface), Kopf- und Abschnitts-Band (--band),
-   keine abgesetzten Karten. Der Zeichner vergibt weiter die Klasse .card; sie traegt keine eigene Regel mehr. */
+   keine abgesetzten Karten. */
 :root {
   --surface: var(--tg-theme-bg-color, var(--bg));
   --band: var(--tg-theme-secondary-bg-color, var(--bg-soft));
@@ -79,10 +79,16 @@ body {
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   padding: 0 0 calc(24px + var(--safe-b));
+  position: relative;
 }
+/* Federt die Seite am oberen Anschlag nach (iOS), laege zwischen Telegrams Kopf und dem Kopf-Band sonst ein Streifen in
+   der Farbe der Flaeche; das Feld oberhalb der Seite fuellt die Luecke in der Toenung des Kopfs. */
+body::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 100vh; background: var(--band); }
 body.has-tabs { padding-bottom: calc(80px + var(--safe-b)); }
 button { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0; text-align: inherit; cursor: pointer; }
 button:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; border-radius: 8px; }
+/* der Hinweis reicht bis an den Fensterrand: ein Rahmen ausserhalb waere links und rechts abgeschnitten */
+button.banner:focus-visible { outline-offset: -2px; border-radius: 0; }
 .ic { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 .st-ok { --st: var(--ok); }
@@ -101,14 +107,15 @@ body.loading #app { opacity: .45; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Kopf: Titel und Kopf-Zahl sind ein Band ueber die volle Breite; .hero schliesst mit -11px an den Titel an und deckt
-   dessen Linie, damit nur eine Linie unter dem ganzen Band steht (ein Bildschirm ohne .hero behaelt die Linie des Titels). */
+   dessen Linie, damit nur eine Linie unter dem ganzen Band steht (ein Bildschirm ohne .hero behaelt die Linie des Titels,
+   einer ohne Titel den oberen Abstand der Kopf-Zahl). */
 .title {
   font-size: 22px; font-weight: 700; letter-spacing: -0.01em; margin: 0; padding: 16px 20px 14px;
   background: var(--band); border-bottom: 1px solid var(--sep);
 }
 
-.hero { background: var(--band); padding: 0 20px 18px; border-bottom: 1px solid var(--sep); }
-.title + .hero { margin-top: -11px; }
+.hero { background: var(--band); padding: 16px 20px 18px; border-bottom: 1px solid var(--sep); }
+.title + .hero { margin-top: -11px; padding-top: 0; }
 .hero-label { color: var(--hint); font-size: 14px; }
 .hero-value {
   font-size: clamp(30px, 9vw, 40px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15;
@@ -329,7 +336,7 @@ button.row:active, button.banner:active { opacity: .6; }
     tabs.hidden = true;
     document.body.classList.remove('has-tabs');
     clear(app);
-    app.appendChild(el('p', 'card refusal', resp.text ? R.val(resp.text) : R.empty));
+    app.appendChild(el('p', 'refusal', resp.text ? R.val(resp.text) : R.empty));
   }
 
   function start() {
@@ -362,7 +369,7 @@ button.row:active, button.banner:active { opacity: .6; }
         return;
       }
       clear(app);
-      app.appendChild(el('p', 'card refusal', navR.has('core.app.nothing') ? navR.t('core.app.nothing') : navR.empty));
+      app.appendChild(el('p', 'refusal', navR.has('core.app.nothing') ? navR.t('core.app.nothing') : navR.empty));
     }).catch(() => {
       if (my !== seq) return;
       busy(false);
@@ -523,10 +530,10 @@ button.row:active, button.banner:active { opacity: .6; }
     if (s.note) box.appendChild(el('p', 'sec-note', txt(R, s.note)));
     const items = Array.isArray(s.items) ? s.items : [];
     if (!items.length) {
-      box.appendChild(el('p', 'card sec-empty', s.empty ? txt(R, s.empty) : R.empty));
+      box.appendChild(el('p', 'sec-empty', s.empty ? txt(R, s.empty) : R.empty));
       return box;
     }
-    const list = el('ul', 'card list');
+    const list = el('ul', 'list');
     items.forEach((it) => { if (it) list.appendChild(item(it, R)); });
     box.appendChild(list);
     return box;

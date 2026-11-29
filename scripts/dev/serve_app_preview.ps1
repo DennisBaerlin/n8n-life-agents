@@ -8,6 +8,9 @@
 # genuegt); nur eine Aenderung an lib/app_preview.ps1 oder am Renderer (build_helpers.ps1) braucht einen Neustart des Servers.
 #   .\scripts\dev\serve_app_preview.ps1 [-Port 8765]
 #   http://localhost:8765/              hell        http://localhost:8765/?scheme=dark   dunkel
+#   http://localhost:8765/?state=refusal            Sonderlagen der ganzen Antwort: refusal (abgelehnt), nothing (kein
+#     Bildschirm), single (ein Bildschirm, keine Reiter), neterror (keine Verbindung), empty-section (leerer Abschnitt);
+#     mit &scheme=dark kombinierbar, unbekannter Wert -> 500 mit der Liste der erlaubten
 # Strg+C (bzw. Stoppen der Vorschau) beendet den Server. Nur localhost (HttpListener braucht dafuer keine Admin-Rechte).
 # Exit-Code: der Server laeuft bis Strg+C; scheitert der Start (z. B. Port belegt), bricht er mit Exit 1 ab.
 param([int]$Port = 8765)
@@ -21,7 +24,7 @@ $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $listener = [System.Net.HttpListener]::new()
 $listener.Prefixes.Add("http://localhost:$Port/")
 $listener.Start()
-Write-Host "Mini-App-Vorschau: http://localhost:$Port/  (dunkel: ?scheme=dark). Strg+C beendet." -ForegroundColor Cyan
+Write-Host "Mini-App-Vorschau: http://localhost:$Port/  (dunkel: ?scheme=dark, Sonderlagen: ?state=). Strg+C beendet." -ForegroundColor Cyan
 try {
     while ($listener.IsListening) {
         $ctx = $listener.GetContext()
@@ -34,7 +37,7 @@ try {
                 $res.StatusCode = 404
             } else {
                 $scheme = if ($ctx.Request.QueryString['scheme'] -eq 'dark') { 'dark' } else { 'light' }
-                $bytes = [System.Text.Encoding]::UTF8.GetBytes((Get-AppPreviewPage -Scheme $scheme))
+                $bytes = [System.Text.Encoding]::UTF8.GetBytes((Get-AppPreviewPage -Scheme $scheme -State ([string]$ctx.Request.QueryString['state'])))
                 $res.ContentType = 'text/html; charset=utf-8'
                 $res.Headers['Cache-Control'] = 'no-store'
                 $res.ContentLength64 = $bytes.Length

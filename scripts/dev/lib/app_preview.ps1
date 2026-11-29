@@ -111,7 +111,7 @@ function Get-AppPreviewPage {
              "(function (D, st) {" +
              "  if (st === 'nothing') D.screens = [];" +
              "  if (st === 'single') D.screens = D.screens.slice(0, 1);" +
-             "  if (st === 'empty-section') D.views[D.screens[0].screen].sections[0].items = [];" +
+             "  if (st === 'empty-section') { var s0 = D.views[D.screens[0].screen].sections[0]; s0.items = []; delete s0.value; }" +
              "})(window.__APP_PREVIEW__, '$State');" +
              "window.fetch = function (url, opts) {" +
              "  var D = window.__APP_PREVIEW__, body = {}, resp;" +

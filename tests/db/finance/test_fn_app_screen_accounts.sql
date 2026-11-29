@@ -153,7 +153,21 @@ BEGIN
   UPDATE finance.accounts SET emoji = NULL WHERE id = (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_sparkonto');
   IF s->'title'->'params'->'account'->>'symbol' IS DISTINCT FROM '🐷' THEN
     RAISE EXCEPTION 'FAIL [2z3] gewaehltes Zeichen, got %', s->'title'; END IF;
-  RAISE NOTICE 'PASS [2z] Konto-Wert: Zeichen, Kuerzel, Zeile Bank';
+  -- Tipp aufs Zeichen (Mini-App-Aktion): tap + Zeichen-Liste nur fuer den Owner, nur mit app_allowed-Registry-Zeile
+  DELETE FROM core.callback_handlers WHERE prefix = 'acem';
+  INSERT INTO core.callback_handlers (prefix, handler_fn, package, member_permeable, app_allowed)
+    VALUES ('acem', 'finance.fn_handle_account_emoji_cb', 'finance', FALSE, TRUE);
+  v2 := finance.fn_app_screen_accounts(jsonb_build_object('person_id', 'fxh_jonas', 'params', '{}'::jsonb));
+  IF v2->'sections'->0->'title'->'params'->'account'->>'tap' IS NULL
+     OR v2->'symbol_choices' IS DISTINCT FROM to_jsonb(finance.fn_account_emoji_choices()) THEN
+    RAISE EXCEPTION 'FAIL [2z4] Owner: tap + symbol_choices, got % / %', v2->'sections'->0->'title', v2->'symbol_choices'; END IF;
+  v2 := finance.fn_app_screen_accounts(jsonb_build_object('person_id', 'fxh_mira', 'params', '{}'::jsonb));
+  IF v2::text LIKE '%"tap"%' OR jsonb_typeof(v2->'symbol_choices') = 'array' THEN
+    RAISE EXCEPTION 'FAIL [2z5] Partnerin: kein tap, keine Zeichen-Liste'; END IF;
+  UPDATE core.callback_handlers SET app_allowed = FALSE WHERE prefix = 'acem';
+  IF finance.fn_app_screen_accounts(jsonb_build_object('person_id', 'fxh_jonas', 'params', '{}'::jsonb))::text LIKE '%"tap"%' THEN
+    RAISE EXCEPTION 'FAIL [2z6] ohne app_allowed kein tap'; END IF;
+  RAISE NOTICE 'PASS [2z] Konto-Wert: Zeichen, Kuerzel, Zeile Bank, tap nur Owner';
 
   -- [3] Partnerin = Owner
   v2 := finance.fn_app_screen_accounts(jsonb_build_object('person_id', 'fxh_mira', 'params', '{}'::jsonb));

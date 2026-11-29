@@ -785,6 +785,14 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
             if ($null -ne $cbVal.member_permeable -and $cbVal.member_permeable -isnot [bool]) {
                 $errors.Add("CALLBACK-SCHEMA: packages/$pkg/manifest.json callback_handlers '$($p.Name)': member_permeable muss boolean (true/false) sein, got '$($cbVal.member_permeable)'.")
             }
+            # app_allowed oeffnet einen Schreibweg aus der Mini-App (core.fn_app_action): strikt boolean, und die Menge
+            # ist festgenagelt -- eine neue Freigabe ist eine bewusste Aenderung dieser Liste (nur Prefixe, deren Wirkung
+            # ganz in der DB liegt und die ohne HITL-Karte erlaubt sind).
+            if ($null -ne $cbVal.app_allowed -and $cbVal.app_allowed -isnot [bool]) {
+                $errors.Add("CALLBACK-SCHEMA: packages/$pkg/manifest.json callback_handlers '$($p.Name)': app_allowed muss boolean (true/false) sein, got '$($cbVal.app_allowed)'.")
+            } elseif ($cbVal.app_allowed -eq $true -and "$pkg/$($p.Name)" -notin @('finance/acem')) {
+                $errors.Add("CALLBACK-APP-ALLOWED: packages/$pkg/manifest.json callback_handlers '$($p.Name)': app_allowed=true ist nur fuer finance/acem freigegeben (Mini-App-Schreibweg, docs/package-contract.md §3.12).")
+            }
         }
     }
 }

@@ -42,6 +42,7 @@ AS $$
 DECLARE
     v_pid      text;
     v_hh       boolean;
+    v_tap      boolean;                 -- darf das Konto-Zeichen aus der App aendern (core.fn_app_can_act)
     v_total    numeric;
     v_assets   numeric;
     v_liquid   numeric;
@@ -65,6 +66,7 @@ BEGIN
     END IF;
     v_pid := p ->> 'person_id';
     v_hh  := core.fn_app_sees_household(v_pid);
+    v_tap := core.fn_app_can_act(v_pid, 'acem');
 
     IF p -> 'params' -> 'probe' = 'true'::jsonb THEN
         RETURN jsonb_build_object('ok', true, 'empty', NOT EXISTS (
@@ -118,7 +120,7 @@ BEGIN
                                 'account', (array_agg(d1.item_name ORDER BY d1.rn) FILTER (WHERE d1.val IS NULL))[1]))))
                     ELSE '[]'::jsonb END
                || COALESCE(jsonb_agg(jsonb_build_object('label', CASE WHEN d1.item_kind = 'account'
-                                                             THEN finance.fn_app_account_value(a.emoji, a.account_type, a.name, a.bank)
+                                                             THEN finance.fn_app_account_value(a.emoji, a.account_type, a.name, a.bank, CASE WHEN v_tap THEN a.id END)
                                                              ELSE to_jsonb(d1.item_name) END,
                                   'value', CASE WHEN d1.val IS NULL THEN core.fn_ui_tpl('finance.app.overview.d_fx_missing')
                                                 ELSE core.fn_ui_money(round(d1.val, 2), 'EUR') END)
@@ -279,6 +281,7 @@ BEGIN
                          WHEN v_bookval THEN core.fn_ui_tpl('finance.app.overview.hero_note_bookval_only') END),
         'banners', '[]'::jsonb,
         'footer', finance.fn_app_fx_footer(v_curs),
+        'symbol_choices', CASE WHEN v_tap THEN to_jsonb(finance.fn_account_emoji_choices()) END,
         'sections', v_sections);
 END;
 $$;

@@ -80,6 +80,7 @@ DECLARE
     v_shown    int := 0;
     v_out      boolean;                 -- geht im naechsten Monat etwas ab
     v_curs     text[] := '{}';          -- Waehrungen der gezeigten Konten (Quellen-Hinweis, finance.fn_app_fx_footer)
+    v_tap      boolean;                 -- darf das Konto-Zeichen aus der App aendern (core.fn_app_can_act)
 
 BEGIN
     IF core.fn_is_free_sql_session() THEN
@@ -90,10 +91,11 @@ BEGIN
     END IF;
     v_pid   := p ->> 'person_id';
     v_hh    := core.fn_app_sees_household(v_pid);
+    v_tap   := NOT v_probe AND core.fn_app_can_act(v_pid, 'acem');
 
     FOR v_acc IN
         SELECT a.id, a.name, a.currency, a.account_type::text AS account_type, a.last_reconciled_at, a.bank,
-               finance.fn_app_account_value(a.emoji, a.account_type, a.name, a.bank) AS acc_value,
+               finance.fn_app_account_value(a.emoji, a.account_type, a.name, a.bank, CASE WHEN v_tap THEN a.id END) AS acc_value,
                COALESCE(b.balance, 0) AS balance, hp.full_name AS owner_name
           FROM finance.fn_app_accounts_listed(v_pid) l(id)
           JOIN finance.accounts a ON a.id = l.id
@@ -345,6 +347,7 @@ BEGIN
         'hero', NULL,
         'banners', '[]'::jsonb,
         'footer', finance.fn_app_fx_footer(v_curs),
+        'symbol_choices', CASE WHEN v_tap THEN to_jsonb(finance.fn_account_emoji_choices()) END,
         'sections', CASE WHEN jsonb_array_length(v_secs) = 0
                          THEN jsonb_build_array(jsonb_build_object(
                                   'title', core.fn_ui_tpl('finance.app.accounts.section_none'),

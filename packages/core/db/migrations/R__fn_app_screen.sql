@@ -1,6 +1,8 @@
 -- ============================================================
--- core.fn_app_screen (READ, Dispatcher) — der eine Eingang der Mini-App „Übersicht“ (docs/package-contract.md §3.12)
---   Die Seite schickt per POST {init_data, screen?, params?} (roh als Text, der Workflow reicht ihn ungeprueft durch).
+-- core.fn_app_screen (READ + Ein-Tipp-Aktion, Dispatcher) — der eine Eingang der Mini-App „Übersicht“ (docs/package-contract.md §3.12)
+--   Die Seite schickt per POST {init_data, screen?, params?} oder {init_data, action} (roh als Text, der Workflow reicht
+--   ihn ungeprueft durch). Mit action: initData zusaetzlich hoechstens app.action_max_age_s alt (fehlt der Wert ->
+--   unavailable), nach Person/Schalter weiter an core.fn_app_action (Vorrang vor screen; action kein Text -> malformed).
 --   Kette, jede Stufe lehnt ueber core.fn_app_refusal ab (nie ein RAISE, sonst ein Owner-Alert je Muell-Anfrage):
 --     Frei-SQL-Sitzung -> forbidden; Body kein JSON-Objekt -> malformed; initData (core.fn_app_verify_init_data) ->
 --     malformed/bad_signature/expired/no_secret; Person selbst aufloesen (agent.fn_resolve_sender, Zero-Trust: eine
@@ -23,7 +25,7 @@
 --   CHECK schema-qualifiziert, nie Caller-Input.
 --   p: Request-Body als Text
 --   bot: echter Benutzername des Bots (core.fn_app_bot_username, sonst null) fuer die Chat-Nachricht der Zeilen „Das kannst du tun“.
---   RUECKGABE: {ok:true, ui, screens:[{screen, title, icon}], bot, first?:{screen, view}} | {ok:true, ui, view} |
+--   RUECKGABE: {ok:true, ui, screens:[{screen, title, icon}], bot, first?:{screen, view}} | {ok:true, ui, view} | {ok, toast} (Aktion) |
 --              core.fn_app_refusal(...); jede unerwartete Ausnahme -> core.fn_app_refusal('error') (Notnetz).
 --   Tests: tests/db/core/test_fn_app_screen.sql
 -- ============================================================
@@ -46,6 +48,7 @@ DECLARE
     v_first  jsonb;
     v_prev   record;
     v_home   boolean;
+    v_amax   int;
     v_short  jsonb := jsonb_build_object('date_short', jsonb_build_object(
                           'from', to_char(core.fn_today() - interval '3 months', 'YYYY-MM-DD'),
                           'to', to_char(core.fn_today() + interval '9 months', 'YYYY-MM-DD')));
@@ -71,6 +74,16 @@ BEGIN
         RETURN core.fn_app_refusal(v_ver->>'code');
     END IF;
     v_chat   := v_ver->>'telegram_user_id';
+    -- Aktion (Tipp im Raster): engeres Alter, denn initData bindet die Aktion nicht; fehlt die Einstellung -> abgelehnt
+    IF v_body ? 'action' THEN
+        v_amax := NULLIF(core.fn_config_get('core', 'app', 'action_max_age_s'), '')::int;
+        IF v_amax IS NULL THEN
+            RETURN core.fn_app_refusal('unavailable', v_chat);
+        END IF;
+        IF extract(epoch FROM now())::bigint - (v_ver->>'auth_date')::bigint > v_amax THEN
+            RETURN core.fn_app_refusal('expired', v_chat);
+        END IF;
+    END IF;
     v_sender := agent.fn_resolve_sender((v_ver->>'telegram_user_id')::bigint);
     IF (v_sender->>'found') IS DISTINCT FROM 'true' THEN
         RETURN core.fn_app_refusal('unknown');
@@ -82,6 +95,14 @@ BEGIN
     IF core.fn_config_get('core', 'app', 'audience') IS DISTINCT FROM 'household'
        AND (v_sender->>'role') IS DISTINCT FROM 'owner' THEN
         RETURN core.fn_app_refusal('not_allowed', v_chat);
+    END IF;
+
+    -- action hat Vorrang vor screen; Person und chat_id allein aus der Verifikation
+    IF v_body ? 'action' THEN
+        IF jsonb_typeof(v_body->'action') IS DISTINCT FROM 'string' THEN
+            RETURN core.fn_app_refusal('malformed', v_chat);
+        END IF;
+        RETURN core.fn_app_action(v_chat, v_pid, v_body->>'action');
     END IF;
 
     v_screen := NULLIF(v_body->>'screen', '');

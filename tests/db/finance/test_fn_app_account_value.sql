@@ -37,7 +37,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [Kredit]: %', v; END IF;
 
   IF (SELECT provolatile FROM pg_proc
-       WHERE oid = 'finance.fn_app_account_value(text,finance.account_type,text,text)'::regprocedure) <> 'i' THEN
+       WHERE oid = 'finance.fn_app_account_value(text,finance.account_type,text,text,integer)'::regprocedure) <> 'i' THEN
     RAISE EXCEPTION 'FAIL [IMMUTABLE]'; END IF;
   RAISE NOTICE 'PASS fn_app_account_value';
 END $$;

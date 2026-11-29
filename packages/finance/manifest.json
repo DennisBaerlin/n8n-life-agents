@@ -153,7 +153,7 @@
   "callback_handlers": {
     "btodo": { "handler_fn": "finance.fn_handle_bank_todo_cb", "member_permeable": true },
     "rsug": { "handler_fn": "finance.fn_handle_recurring_suggestion_cb", "member_permeable": true },
-    "acem": { "handler_fn": "finance.fn_handle_account_emoji_cb", "member_permeable": false },
+    "acem": { "handler_fn": "finance.fn_handle_account_emoji_cb", "member_permeable": false, "app_allowed": true },
     "cash": { "handler_fn": "finance.fn_handle_cash_cb", "member_permeable": true }
   },
   "app_screens": {

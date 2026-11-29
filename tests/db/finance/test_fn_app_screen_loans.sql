@@ -308,6 +308,16 @@ BEGIN
    WHERE i->'label'->>'name' = 'Wohnwagenkredit';
   IF v_it->'label'->>'symbol' IS DISTINCT FROM '🚗' THEN
     RAISE EXCEPTION 'FAIL [5b3] gewaehltes Zeichen am Kreditkonto, got %', v_it->'label'; END IF;
+  -- Tipp aufs Zeichen: tap traegt die ID des Kreditkontos (der Handler setzt das Zeichen am Konto), nur fuer den Owner
+  DELETE FROM core.callback_handlers WHERE prefix = 'acem';
+  INSERT INTO core.callback_handlers (prefix, handler_fn, package, member_permeable, app_allowed)
+    VALUES ('acem', 'finance.fn_handle_account_emoji_cb', 'finance', FALSE, TRUE);
+  SELECT i INTO v_it FROM jsonb_array_elements(finance.fn_app_screen_loans(jsonb_build_object('person_id', 'fxh_jonas', 'params', '{}'::jsonb))->'sections'->0->'items') i
+   WHERE i->'label'->>'name' = 'Wohnwagenkredit';
+  IF v_it->'label'->>'tap' IS DISTINCT FROM 'acem:' || (SELECT loan_account_id FROM finance.loans WHERE id = (SELECT id::int FROM pg_temp.app_fx WHERE key = 'loan_balloon')) THEN
+    RAISE EXCEPTION 'FAIL [5b4] tap mit Kreditkonto-ID, got %', v_it->'label'; END IF;
+  IF finance.fn_app_screen_loans(jsonb_build_object('person_id', 'fxh_mira', 'params', '{}'::jsonb))::text LIKE '%"tap"%' THEN
+    RAISE EXCEPTION 'FAIL [5b5] Partnerin ohne tap'; END IF;
   SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->0->'items') i
    WHERE i->'label'->>'name' = (SELECT name FROM finance.loans WHERE id = (SELECT id::int FROM pg_temp.app_fx WHERE key = 'loan_home'));
   IF v_it->'pill'->>'state' <> 'warn' OR v_it->'pill'->'text'->>'value' <> 'finance.app.loans.fixed_ends' THEN

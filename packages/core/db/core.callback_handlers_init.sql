@@ -46,12 +46,14 @@ CREATE TABLE IF NOT EXISTS core.callback_handlers (
                      CHECK (handler_fn ~ '^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$'),  -- schema.fn, lowercase, kein Injection-Zeichen
     package          text NOT NULL DEFAULT '',              -- deklarierendes Paket (Audit / Uninstall-Purge-Scope)
     member_permeable boolean NOT NULL DEFAULT FALSE,        -- darf ein aufgeloestes Nicht-Owner-Mitglied diesen Prefix ausloesen? Fail-closed
+    app_allowed      boolean NOT NULL DEFAULT FALSE,        -- darf die Mini-App diesen Prefix ausloesen (core.fn_app_action)? Fail-closed; nur Prefixe, deren Wirkung ganz in der DB liegt
     updated_at       timestamptz NOT NULL DEFAULT now()
 );
 -- Bestands-DBs: CREATE TABLE IF NOT EXISTS legt keine neue Spalte auf einer existierenden Tabelle an
 -- (.claude/rules/sql.md *Schema-Aenderungs-Regeln*); das
 -- -Reset-Substrat baut frisch und verdeckt das, der Seed braeche aber beim echten Upgrade.
 ALTER TABLE core.callback_handlers ADD COLUMN IF NOT EXISTS member_permeable boolean NOT NULL DEFAULT FALSE;
+ALTER TABLE core.callback_handlers ADD COLUMN IF NOT EXISTS app_allowed boolean NOT NULL DEFAULT FALSE;
 -- Kein updated_at-Touch-Trigger (Muster core.context_validators/advisors): core.touch_updated_at lebt in
 -- core.package_registry_init.sql, das alphabetisch nach dieser Datei applied wird. Der Seed setzt updated_at
 -- im ON CONFLICT DO UPDATE explizit.

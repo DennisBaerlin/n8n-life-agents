@@ -1872,7 +1872,8 @@ BEGIN
     CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_role);
     FOREACH v_fn IN ARRAY ARRAY['core.fn_app_screen(text)', 'core.fn_app_verify_init_data(text, timestamptz)',
                                 'core.fn_app_refusal(text, text)', 'core.fn_app_nav(text)',
-                                'core.fn_app_sees_household(text)'] LOOP
+                                'core.fn_app_sees_household(text)', 'core.fn_app_action(text, text, text)',
+                                'core.fn_app_can_act(text, text)'] LOOP
       IF has_function_privilege(v_role, v_fn, 'EXECUTE') THEN
         RAISE EXCEPTION 'FAIL [Mini-App: % darf % ausfuehren]', v_role, v_fn;
       END IF;

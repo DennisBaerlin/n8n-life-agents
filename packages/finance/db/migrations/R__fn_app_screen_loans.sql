@@ -46,6 +46,7 @@ AS $$
 DECLARE
     v_pid      text;
     v_hh       boolean;
+    v_tap      boolean;                 -- darf das Konto-Zeichen aus der App aendern (core.fn_app_can_act)
     v_today    date := CURRENT_DATE;
     v_items    jsonb;
     v_kids     jsonb;
@@ -66,6 +67,7 @@ BEGIN
     END IF;
     v_pid     := p ->> 'person_id';
     v_hh      := core.fn_app_sees_household(v_pid);
+    v_tap     := core.fn_app_can_act(v_pid, 'acem');
 
     -- probe (jeder App-Start): nur Existenz + Bindungs-Banner, ohne Details und ohne Tilgungs-Simulation
     IF p -> 'params' -> 'probe' = 'true'::jsonb THEN
@@ -113,7 +115,7 @@ BEGIN
     ), it AS (
         SELECT l.*, jsonb_build_object(
                -- Konto-Wert: Zeichen des Kreditkontos, Kredit-Name, Kuerzel aus dem Kreditgeber (auch eine Person)
-               'label', finance.fn_app_account_value(la.emoji, 'loan', l.name, l.lender),
+               'label', finance.fn_app_account_value(la.emoji, 'loan', l.name, l.lender, CASE WHEN v_tap THEN la.id END),
                -- Untertitel „Zins · Rate · schuldenfrei {Jahr}" bzw. „· Schlussrate {Betrag} am {Datum}" (Fakten, keine
                -- Pille), die Bank steht im Aufklappen
                'sub', CASE WHEN l.payoff_ok
@@ -268,6 +270,7 @@ BEGIN
                              'interest', core.fn_ui_money(v_interest, 'EUR'))) END),
         'banners', '[]'::jsonb,
         'footer', finance.fn_app_fx_footer(v_curs),
+        'symbol_choices', CASE WHEN v_tap THEN to_jsonb(finance.fn_account_emoji_choices()) END,
         'sections', v_sections);
 END;
 $$;

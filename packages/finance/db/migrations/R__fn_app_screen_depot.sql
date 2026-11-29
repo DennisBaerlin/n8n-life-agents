@@ -58,7 +58,7 @@ SET search_path = pg_catalog, finance, core, pg_temp
 AS $$
 DECLARE
     v_pid      text;
-    v_hh       boolean;
+    v_hh       boolean; v_tap boolean;  -- v_tap: darf das Konto-Zeichen aus der App aendern (core.fn_app_can_act)
     v_date     date;
     v_gain     numeric;
     v_book     numeric;
@@ -82,7 +82,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'code', 'bad_request');
     END IF;
     v_pid := p ->> 'person_id';
-    v_hh  := core.fn_app_sees_household(v_pid);
+    v_hh  := core.fn_app_sees_household(v_pid); v_tap := core.fn_app_can_act(v_pid, 'acem');
 
     -- probe (jeder App-Start): nur Existenz + Kurs-Banner je Depot, ohne Positionen/Details zu bauen
     IF p -> 'params' -> 'probe' = 'true'::jsonb THEN
@@ -131,7 +131,7 @@ BEGIN
 
     -- je sichtbarem Depot: Positionen, Wert, Luecke, Kurs-Problem
     WITH d AS (
-        SELECT v.id, v.name, v.kid, v.owner_person_id, finance.fn_app_account_value(a.emoji, a.account_type, a.name, a.bank) AS acc_value
+        SELECT v.id, v.name, v.kid, v.owner_person_id, finance.fn_app_account_value(a.emoji, a.account_type, a.name, a.bank, CASE WHEN v_tap THEN a.id END) AS acc_value
           FROM finance.fn_visible_depots(v_hh, v_pid) v JOIN finance.accounts a ON a.id = v.id
     ), h AS (
         SELECT d.id AS depot_id, d.name AS depot_name, d.acc_value, d.kid, d.owner_person_id,
@@ -328,7 +328,7 @@ BEGIN
     )
     SELECT jsonb_agg(jsonb_build_object(
                'label', CASE WHEN (r.x ->> 'is_total')::boolean THEN core.fn_ui_tpl('finance.app.depot.perf_total')
-                             ELSE finance.fn_app_account_value(pa.emoji, pa.account_type, pa.name, pa.bank) END,
+                             ELSE finance.fn_app_account_value(pa.emoji, pa.account_type, pa.name, pa.bank, CASE WHEN v_tap THEN pa.id END) END,
                'sub', core.fn_ui_tpl('finance.app.depot.perf_since',
                           jsonb_build_object('date', core.fn_ui_date((r.x ->> 'start_date')::date))),
                -- Wert rechts = die Rendite pro Jahr (Messwert, keine Ampel-Farbe; Mini-App UX 2026-10-30)
@@ -414,7 +414,7 @@ BEGIN
                 THEN core.fn_ui_tpl('finance.app.depot.hero_note_date', jsonb_build_object('date', core.fn_ui_date(v_date)))
                 END),
         'banners', '[]'::jsonb,
-        'footer', finance.fn_app_fx_footer(v_curs),
+        'footer', finance.fn_app_fx_footer(v_curs), 'symbol_choices', CASE WHEN v_tap THEN to_jsonb(finance.fn_account_emoji_choices()) END,
         'sections', v_depots);
 END;
 $$;

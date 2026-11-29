@@ -31,10 +31,7 @@
 # Sperre: .local/run_free_gates.lock (PID, Container); ein zweiter Lauf bricht ab, solange der erste lebt (db_test.ps1 prueft dieselbe Datei).
 #   .\scripts\dev\run_free_gates.ps1 -Suites mr_estate,hitl_gate   # nur diese Substrat-Suiten, ohne db_test (mit -Reset frisches Substrat)
 #   .\scripts\dev\run_free_gates.ps1 -Suites backup              # ein Name ohne _<n> faehrt alle Teile backup_<n>
-# -Child / -ResultFile sind intern (Kind-Prozess eines -Parallel-Laufs, je Stueck ein Job in .github/workflows/free-gates.yml).
-# N8NTEST_STACK_ARCHIVE (nur CI, Verbund): Archiv eines eingerichteten Verbunds aus demselben Lauf; -Reset spielt es ein statt zu
-#   installieren (bootstrap_test_stack.ps1 -ImportArchive, Rueckfall kalt).
-# -ListPlan gibt die Suiten aus, die dieser Aufruf fahren wuerde (Selbsttest: scripts/dev/run_free_gates_filter_test.ps1).
+# -Child / -ResultFile sind intern (Kind-Prozess eines -Parallel-Laufs, je Stueck ein Job in .github/workflows/free-gates.yml).# -ListPlan gibt die Suiten aus, die dieser Aufruf fahren wuerde (Selbsttest: scripts/dev/run_free_gates_filter_test.ps1).
 # -ListSuites gibt die Substrat-Suiten als JSON aus: jede Suite einmal (Selbsttest-Grundlage).
 # -ListJobs gibt die CI-Jobs als JSON aus (Stuecke der Gruppen, Trennmarke `|`): daraus baut free-gates.yml seine Matrix; eine neue
 #   Suite muss in einer Gruppe stehen und fehlt dort darum nie still.
@@ -208,8 +205,6 @@ function Invoke-SubstrateBoot {
     $boot = @{ Reset = $true }
     if ($Cold -and $Runtime -eq 'compose') { Invoke-Gate 'abbau' $BootScript @{ Down = $true }; if (-not $results[-1].Ok) { return $false } }
     elseif ($Cold) { $boot['Cold'] = $true }
-    # CI (free-gates.yml): ein Archiv aus dem Setup-Job desselben Laufs; der Bootstrap faellt bei jedem Unpassenden auf kalt zurueck.
-    if ($Runtime -eq 'compose' -and $env:N8NTEST_STACK_ARCHIVE) { $boot = @{ ImportArchive = $env:N8NTEST_STACK_ARCHIVE } }
     Invoke-Gate 'substrat' $BootScript $boot
     if ($results[-1].Ok) { return $true }
     Write-Host "Substrat-Aufbau rot -> Abbruch (Log: $env:TEMP\free_gate_$($env:N8NTEST_CONTAINER)_substrat.log)" -ForegroundColor Red

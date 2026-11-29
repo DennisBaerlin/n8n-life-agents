@@ -89,7 +89,8 @@ fn resolve(value: &str, anchors: &HashMap<String, String>) -> Option<String> {
 /// Alle Abbilder der Compose-Datei, je einmal. Test `images_of_the_real_compose_file` liest die echte Datei.
 pub fn compose_images(compose_text: &str) -> Vec<String> {
     let a = anchors(compose_text);
-    let mut out: Vec<String> = compose_text.lines().filter_map(|l| l.trim().strip_prefix("image:")).filter_map(|v| resolve(v, &a)).collect();
+    let mut out: Vec<String> =
+        compose_text.lines().filter_map(|l| l.trim().strip_prefix("image:")).filter_map(|v| resolve(v, &a)).collect();
     out.sort();
     out.dedup();
     out
@@ -253,8 +254,12 @@ impl Download {
     }
     /// Eine Schicht laut Ausgabe fertig (Kurz-Kennung = die ersten 12 Hex-Zeichen des Digests).
     fn layer_done(&mut self, short: &str) {
-        let hit: Vec<String> =
-            self.sizes().keys().filter(|d| d.strip_prefix("sha256:").is_some_and(|h| h.starts_with(short))).map(|d| d.to_string()).collect();
+        let hit: Vec<String> = self
+            .sizes()
+            .keys()
+            .filter(|d| d.strip_prefix("sha256:").is_some_and(|h| h.starts_with(short)))
+            .map(|d| d.to_string())
+            .collect();
         self.done.extend(hit);
     }
     /// Abbild fertig geladen: alle seine Schichten zählen, auch wenn die Ausgabe sie anders nannte (containerd-Speicher).
@@ -346,9 +351,7 @@ impl CoreRun {
     /// `kept` des Abbaus: (was, Grund) je Eintrag, z. B. (`lifeagents_pgdata`, `volume_busy`), (`telegram-webhook`, `webhook_failed`).
     pub fn kept(&self) -> Vec<(String, String)> {
         let Some(list) = self.field("kept").and_then(|k| k.as_array()) else { return vec![] };
-        list.iter()
-            .filter_map(|e| Some((e.get("what")?.as_str()?.to_string(), e.get("reason")?.as_str()?.to_string())))
-            .collect()
+        list.iter().filter_map(|e| Some((e.get("what")?.as_str()?.to_string(), e.get("reason")?.as_str()?.to_string()))).collect()
     }
     /// Abbilder, die der Abbau selbst entfernt hat (nur mit `--delete-data`).
     pub fn removed_images(&self) -> Vec<String> {
@@ -438,7 +441,8 @@ pub fn core_up(host: &dyn Host, j: &mut Journal, d: &Docker, compose_text: &str,
     let release = release_image(host, compose_text).ok_or(CoreError::of("start-failed"))?;
     let (all, first) = up_images(compose_text, &release);
     let missing = missing_images(host, d, &all).map_err(|_| CoreError::of("start-failed"))?;
-    let seq_img = if missing.is_empty() { None } else { Some(j.begin(host, Step::ImagesPulled { refs: missing.clone() }).map_err(journal)?) };
+    let seq_img =
+        if missing.is_empty() { None } else { Some(j.begin(host, Step::ImagesPulled { refs: missing.clone() }).map_err(journal)?) };
     let to_pull: Vec<String> = first.into_iter().filter(|i| missing.contains(i)).collect();
     let arch = match host.arch() {
         Arch::Arm64 => "arm64",
@@ -509,9 +513,11 @@ fn master_json(host: &dyn Host, d: &Docker, cmd: MasterCmd) -> Result<serde_json
 
 /// Ergebnis-Zeile eines Kern-Aufrufs im master (`"type":"result"`, `"v":1`).
 fn result_line(stdout: &str) -> Option<serde_json::Value> {
-    stdout.lines().rev().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).find(|v| {
-        v.get("v").and_then(|x| x.as_u64()) == Some(1) && v.get("type").and_then(|t| t.as_str()) == Some("result")
-    })
+    stdout
+        .lines()
+        .rev()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .find(|v| v.get("v").and_then(|x| x.as_u64()) == Some(1) && v.get("type").and_then(|t| t.as_str()) == Some("result"))
 }
 
 /// Nur `http://127.0.0.1:<port>/…` mit einem Port der Kern-Spanne: Der Container der App kann so keine fremde Seite
@@ -689,7 +695,12 @@ mod tests {
             entries,
             vec![
                 Step::ImagesPulled {
-                    refs: vec!["caddy:2@sha256:dddd".into(), MASTER_IMG.into(), "n8n:2@sha256:eeee".into(), "postgres:17@sha256:bbbb".into()]
+                    refs: vec![
+                        "caddy:2@sha256:dddd".into(),
+                        MASTER_IMG.into(),
+                        "n8n:2@sha256:eeee".into(),
+                        "postgres:17@sha256:bbbb".into()
+                    ]
                 },
                 Step::CoreStarted
             ]
@@ -730,7 +741,10 @@ mod tests {
                 layer('d', 4)
             )),
         );
-        h.set(&cmd(DockerCall::ManifestInspect("caddy:2@sha256:dddd")), CmdOut::ok(&format!("{{\"SchemaV2Manifest\":{{\"layers\":[{}]}}}}", layer('c', 1))));
+        h.set(
+            &cmd(DockerCall::ManifestInspect("caddy:2@sha256:dddd")),
+            CmdOut::ok(&format!("{{\"SchemaV2Manifest\":{{\"layers\":[{}]}}}}", layer('c', 1))),
+        );
         h.set(
             &cmd(DockerCall::ImagePull("postgres:17@sha256:bbbb")),
             CmdOut::ok("17: Pulling from library/postgres\naaaaaaaaaaaa: Pulling fs layer\naaaaaaaaaaaa: Download complete\nbbbbbbbbbbbb: Download complete\naaaaaaaaaaaa: Pull complete\n"),
@@ -749,7 +763,8 @@ mod tests {
     fn pull_lines_name_only_finished_layers() {
         assert_eq!(pulled_layer("0123456789ab: Download complete"), Some("0123456789ab"));
         assert_eq!(pulled_layer("0123456789ab: Already exists"), Some("0123456789ab"));
-        for no in ["0123456789ab: Pulling fs layer", "Digest: sha256:0123", "Status: Downloaded newer image", "0123456789az: Pull complete"] {
+        for no in ["0123456789ab: Pulling fs layer", "Digest: sha256:0123", "Status: Downloaded newer image", "0123456789az: Pull complete"]
+        {
             assert_eq!(pulled_layer(no), None, "{no}");
         }
     }
@@ -791,10 +806,19 @@ mod tests {
     #[test]
     fn failed_pull_names_its_cause_and_stays_begun_for_the_way_back() {
         let cases = [
-            ("error getting credentials - err: exec: \"docker-credential-desktop\": executable file not found in $PATH, out: ``", "docker-credentials"),
-            ("Error response from daemon: Get \"https://registry-1.docker.io/v2/\": dial tcp: lookup registry-1.docker.io: no such host", "docker-network"),
+            (
+                "error getting credentials - err: exec: \"docker-credential-desktop\": executable file not found in $PATH, out: ``",
+                "docker-credentials",
+            ),
+            (
+                "Error response from daemon: Get \"https://registry-1.docker.io/v2/\": dial tcp: lookup registry-1.docker.io: no such host",
+                "docker-network",
+            ),
             ("write /var/lib/docker/tmp/x: no space left on device", "docker-disk"),
-            ("Cannot connect to the Docker daemon at unix:///Users/erika/.docker/run/docker.sock. Is the docker daemon running?", "docker-start-timeout"),
+            (
+                "Cannot connect to the Docker daemon at unix:///Users/erika/.docker/run/docker.sock. Is the docker daemon running?",
+                "docker-start-timeout",
+            ),
             // Schlüsselbund gesperrt: dieselbe Einleitung, aber kein fehlendes Programm.
             ("error getting credentials - err: exit status 1, out: `User interaction is not allowed.`", "start-failed"),
             ("manifest unknown", "start-failed"),
@@ -806,7 +830,10 @@ mod tests {
             let e = up(&h, &mut j).unwrap_err();
             assert_eq!(e, CoreError::of(want), "{stderr}");
             assert!(crate::report::ERROR_CODES.contains(&e.code));
-            assert!(matches!(j.status(), Status::Interrupted { step: Step::ImagesPulled { .. } }), "geladene Abbilder fallen beim Rückweg weg");
+            assert!(
+                matches!(j.status(), Status::Interrupted { step: Step::ImagesPulled { .. } }),
+                "geladene Abbilder fallen beim Rückweg weg"
+            );
             assert!(!h.called(&up_cmd(MASTER_IMG)), "ohne Abbilder kein Kern");
         }
     }
@@ -835,7 +862,10 @@ mod tests {
             (0, "{\"v\":1,\"type\":\"result\",\"verb\":\"up\",\"ok\":true}\n"),
         ] {
             let h = fresh();
-            h.set(&up_cmd(MASTER_IMG), CmdOut { code, stdout: stdout.into(), stderr: "docker: Error response from daemon: Conflict".into() });
+            h.set(
+                &up_cmd(MASTER_IMG),
+                CmdOut { code, stdout: stdout.into(), stderr: "docker: Error response from daemon: Conflict".into() },
+            );
             let e = up(&h, &mut Journal::default()).unwrap_err();
             assert_eq!(e, CoreError::of("start-failed"), "{code} {stdout}");
         }
@@ -948,7 +978,9 @@ mod tests {
         }
         h.set(
             &cmd(DockerCall::MasterIn(MasterCmd::StackWizardUrl)),
-            CmdOut::fail(1, "").with_stdout("{\"v\":1,\"type\":\"result\",\"verb\":\"wizard-url\",\"ok\":false,\"reason\":\"master_not_running\",\"detail\":\"x\"}\n"),
+            CmdOut::fail(1, "").with_stdout(
+                "{\"v\":1,\"type\":\"result\",\"verb\":\"wizard-url\",\"ok\":false,\"reason\":\"master_not_running\",\"detail\":\"x\"}\n",
+            ),
         );
         assert!(wizard_url(&h, &d()).is_err());
     }

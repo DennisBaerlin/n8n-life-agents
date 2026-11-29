@@ -77,7 +77,14 @@ pub fn plan(host: &dyn Host, j: &Journal, d: Option<&Docker>) -> Plan {
 
 /// Verbund über den Kern abbauen. `true` = Container sind weg (auch wenn ein Daten-Volume stehen blieb); die Codes der
 /// Teile, die nicht gingen, stehen danach in `failed`. Abbilder, die der Kern selbst entfernt hat, kommen nach `removed`.
-fn core_down(host: &dyn Host, d: &Docker, release: Option<&str>, delete_data: bool, failed: &mut Vec<String>, removed: &mut Vec<String>) -> bool {
+fn core_down(
+    host: &dyn Host,
+    d: &Docker,
+    release: Option<&str>,
+    delete_data: bool,
+    failed: &mut Vec<String>,
+    removed: &mut Vec<String>,
+) -> bool {
     let Ok(run) = crate::core_start::core_uninstall(host, d, release, delete_data) else {
         failed.push("stop".into());
         return false;

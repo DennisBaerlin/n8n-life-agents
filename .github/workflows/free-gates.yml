@@ -3,8 +3,7 @@
 # (kurze Suiten nacheinander auf einem Substrat, lange in Teilen; Schnitt in run_free_gates.ps1), das Basis-Image wird einmal
 # gebaut und per Cache verteilt; die Matrix kommt aus dem Skript (-ListJobs). Kein Required Check.
 # suite-compose faehrt dieselbe Matrix auf dem Docker-Verbund (nicht sperrend bis zur Umschaltung), Installation je Job. Kein
-# Archiv des eingerichteten Verbunds aus einem Vorab-Job: gemessen sparte es je Job rund 2 Min., der Vorab-Job kostete vor allen
-# Jobs rund 7 Min., der Lauf wuerde also laenger.
+# Archiv des eingerichteten Verbunds aus einem Vorab-Job: der Vorab-Job kostet vor allen Jobs mehr Zeit, als jeder Job danach spart.
 # Daneben eigene Jobs: backup-roundtrip (Docker-Verbund) und db (scripts/db_test.ps1).
 #
 # Sicherheit: Der Workflow laeuft bei PRs, auch von Forks, und startet privilegierte Container mit fremdem Code.

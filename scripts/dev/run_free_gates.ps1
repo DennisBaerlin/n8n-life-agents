@@ -7,7 +7,8 @@
 # retire/move halten n8n im Substrat voruebergehend an (seriell innerhalb ihrer Gruppe, nie gleichzeitig mit anderen Suiten desselben Substrats).
 # Unterbau: -Runtime classic|compose (ohne Angabe N8NTEST_RUNTIME, ohne Wert classic; Get-TestSuiteRuntime). classic = systemd-Substrat
 # (bootstrap_test_n8n.ps1), compose = Docker-Verbund (bootstrap_test_stack.ps1, braucht N8NTEST_STACK_PORTS; -Reset = Schnappschuss,
-# -Cold = vorher -Down). Der Wert geht als N8NTEST_RUNTIME an jede Suite und jeden Kind-Prozess.
+# als CI-Kind mit GITHUB_ACTIONS=true kalt ohne Schnappschuss (-NoSnapshot); -Cold = vorher -Down). Der Wert geht als N8NTEST_RUNTIME
+# an jede Suite (nur um den Aufruf) und als -Runtime an Kind-Prozesse.
 # Voraussetzung: .env im Checkout (TEST_HARNESS_SECRET u. a.; ein frischer Worktree hat keine, CI legt sie mit new_ci_env.ps1 an).
 # Fallen bei Handarbeit: fehlende Mock-Vorbedingung (infra_test braucht mock_paperless), ein aus Bash
 # uebergebenes -WriteTools kommt als ein String an, und eine psql-NOTICE bricht unter *>-Umleitung ab.

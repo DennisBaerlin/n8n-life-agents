@@ -1512,6 +1512,8 @@
   "core.prompt.button.enter_now": "Jetzt eintragen",
   "core.prompt.hint_enter": "→ Jetzt eintragen",
   "core.list.details": "Einzelheiten",
+  "core.list.gaps_question_one": "Bei einem Eintrag fehlt noch etwas (⚠️). Soll ich das mit dir ergänzen?",
+  "core.list.gaps_question_other": "Bei {n} Einträgen fehlt noch etwas (⚠️). Soll ich das mit dir ergänzen?",
   "core.list.more": "und {n} weitere",
   "core.list.sum": "zusammen {sum}",
   "core.list.joint": "gemeinsam",

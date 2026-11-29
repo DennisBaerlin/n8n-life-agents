@@ -421,7 +421,13 @@ fn local_wizard_url(url: &str) -> bool {
 /// dabei über stdin, nie ins argv (für jeden Prozess lesbar). Ohne Funde eine leere Datei, damit keine alten Werte stehen
 /// bleiben.
 pub fn wizard_url(host: &dyn Host, d: &Docker) -> Result<String, String> {
-    let out = d.call_stdin(host, DockerCall::MasterIn(MasterCmd::StackWizardUrl), &hints_text(host))?;
+    wizard_url_with(host, d, &hints_text(host))
+}
+
+/// Wie `wizard_url` mit schon gesammelten Hinweisen (das Sammeln fragt FritzBox und Namensdienst, dauert Sekunden; wer
+/// mehrmals fragt, sammelt einmal).
+pub fn wizard_url_with(host: &dyn Host, d: &Docker, hints: &str) -> Result<String, String> {
+    let out = d.call_stdin(host, DockerCall::MasterIn(MasterCmd::StackWizardUrl), hints)?;
     let v = result_line(&out.stdout).ok_or("keine Ergebnis-Zeile")?;
     if v.get("ok").and_then(|o| o.as_bool()) != Some(true) {
         return Err("kein Link".into());
@@ -693,6 +699,13 @@ mod tests {
         for (r, c) in REASON_CODES {
             assert!(crate::report::ERROR_CODES.contains(&c), "{r} -> {c}: Code fehlt in ERROR_CODES");
         }
+    }
+
+    #[test]
+    fn port_range_is_the_one_of_the_core() {
+        let core = include_str!("../../../lib/stack_core.sh");
+        let val = |k: &str| core.lines().find_map(|l| l.strip_prefix(k)).and_then(|v| v.trim().parse::<u16>().ok()).expect(k);
+        assert_eq!(PORT_RANGE, (val("SC_PORT_FIRST="), val("SC_PORT_LAST=")), "contract::PORT_RANGE = Spanne des Kerns");
     }
 
     #[test]

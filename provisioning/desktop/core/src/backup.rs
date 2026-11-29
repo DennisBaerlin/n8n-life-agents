@@ -191,16 +191,17 @@ pub fn reset_kit(host: &dyn Host) -> Result<(), String> {
 }
 
 /// Fragebogen im Änderungs-Modus starten und seine Einmal-Adresse holen: Server im Hintergrund starten, dann bis zu `tries`
-/// Mal nach der Adresse fragen (er braucht ein, zwei Sekunden); jede Anfrage legt die Hinweise (Ordner-Vorschläge) frisch
-/// in den `master` (`core_start::wizard_url`).
+/// Mal nach der Adresse fragen (er braucht ein, zwei Sekunden); jede Anfrage legt die einmal gesammelten Hinweise
+/// (Ordner-Vorschläge) in den `master` (`core_start::wizard_url_with`).
 pub fn open_backup_dir(host: &dyn Host, d: &Docker, tries: u32) -> Result<String, String> {
     let out = d.call(host, DockerCall::MasterBackupDir)?;
     if !out.success() {
         return Err(format!("Fragebogen nicht gestartet ({})", out.code));
     }
+    let hints = crate::core_start::hints_text(host);
     let mut last = String::new();
     for i in 0..tries.max(1) {
-        match crate::core_start::wizard_url(host, d) {
+        match crate::core_start::wizard_url_with(host, d, &hints) {
             Ok(u) => return Ok(u),
             Err(e) => last = e,
         }

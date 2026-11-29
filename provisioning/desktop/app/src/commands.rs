@@ -74,16 +74,17 @@ fn release_image(app: &AppHandle) -> Option<String> {
 }
 
 /// Läuft noch ein Kern (App während `stack up` beendet: er läuft weiter)? Dann warten, höchstens `CORE_WAIT`; ein zweiter
-/// Kern scheiterte sonst an dessen Namen, ein Rückweg währenddessen an seiner Sperre. `false` = er läuft noch.
+/// Kern scheiterte sonst an dessen Namen, ein Rückweg währenddessen an seiner Sperre. `false` = er läuft noch. Antwortet
+/// Docker nicht, gibt es nichts abzuwarten: der Rückweg von Energie und Anmeldestart braucht Docker nicht.
 fn wait_core_idle(d: &Docker) -> bool {
     let start = Instant::now();
-    loop {
-        match core_start::core_running(&RealHost, d) {
-            Some(false) => return true,
-            _ if start.elapsed() > CORE_WAIT => return false,
-            _ => std::thread::sleep(Duration::from_secs(3)),
+    while core_start::core_running(&RealHost, d) == Some(true) {
+        if start.elapsed() > CORE_WAIT {
+            return false;
         }
+        std::thread::sleep(Duration::from_secs(3));
     }
+    true
 }
 
 /// Docker nur dann, wenn eine frische Erkennung „läuft und reicht“ meldet.

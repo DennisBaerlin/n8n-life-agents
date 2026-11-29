@@ -87,7 +87,8 @@ fn core_down(host: &dyn Host, d: &Docker, release: Option<&str>, delete_data: bo
             "webhook_failed" => failed.push("webhook".into()),
             // Ein Abbild, das der Kern gerade selbst nutzt, löscht danach die App nach ihrem Journal.
             "image_in_use" => {}
-            _ if delete_data => failed.push(format!("data:{what}")),
+            // Daten-Volumes bleiben nur mit `ok:false` (`data_kept`) stehen; mit `ok:true` ist es ein abgeleitetes Volume.
+            _ if delete_data && !run.ok() => failed.push(format!("data:{what}")),
             _ => failed.push(format!("volume:{what}")),
         }
     }

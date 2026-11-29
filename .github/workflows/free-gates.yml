@@ -2,6 +2,8 @@
 # demselben Substrat wie genericity.yml (privilegierter systemd-Container, gleiches Image). Ein Runner je Stueck
 # (kurze Suiten nacheinander auf einem Substrat, lange in Teilen; Schnitt in run_free_gates.ps1), das Basis-Image wird einmal
 # gebaut und per Cache verteilt; die Matrix kommt aus dem Skript (-ListJobs). Kein Required Check.
+# suite-compose faehrt dieselbe Matrix auf dem Docker-Verbund (nicht sperrend bis zur Umschaltung), Installation je Job. Kein
+# Archiv des eingerichteten Verbunds aus einem Vorab-Job: der Vorab-Job kostet vor allen Jobs mehr Zeit, als jeder Job danach spart.
 # Daneben eigene Jobs: backup-roundtrip (Docker-Verbund) und db (scripts/db_test.ps1).
 #
 # Sicherheit: Der Workflow laeuft bei PRs, auch von Forks, und startet privilegierte Container mit fremdem Code.
@@ -56,12 +58,12 @@ env:
   DBTEST_PG_PORT: '5640'
 
 jobs:
-  setup:
+  # Job-Liste fuer beide Matrizen: eigener Job, damit die Verbund-Matrix nicht auf den Bau des klassischen Basis-Images wartet.
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 10
     outputs:
       suites: ${{ steps.suites.outputs.list }}
-      image-key: ${{ steps.key.outputs.value }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,6 +76,17 @@ jobs:
         env:
           SUITES: ${{ inputs.suites }}   # leer bei push/pull_request; ueber env statt im Skript-Text (keine Einschleusung)
         run: '"list=$(./scripts/dev/run_free_gates.ps1 -ListJobs -Suites $env:SUITES)" >> $env:GITHUB_OUTPUT'
+
+  setup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      image-key: ${{ steps.key.outputs.value }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # der Lauf pusht nie
 
       # Dieselben Eingaben wie Get-SubstrateBaseSpec im Bootstrap: aendert sich dort der Image-Tag, aendert sich auch der Schluessel.
       - name: Cache-Schluessel
@@ -129,13 +142,13 @@ jobs:
           ls -lh "$RUNNER_TEMP/substrate-base.tar.zst"
 
   suite:
-    needs: setup
+    needs: [plan, setup]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(needs.setup.outputs.suites) }}
+        suite: ${{ fromJSON(needs.plan.outputs.suites) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -176,6 +189,68 @@ jobs:
         with:
           name: free-gate-logs-${{ matrix.suite }}
           path: ${{ runner.temp }}/free_gate*.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  # Dieselbe Matrix auf dem Docker-Verbund (N8NTEST_RUNTIME=compose, bootstrap_test_stack.ps1): Installation je Job, kein
+  # Basis-Image. Nicht sperrend, bis die Umschaltung den Verbund zum Standard macht (continue-on-error: ein rotes Stueck faerbt
+  # den Lauf nicht rot, steht aber im Job und in der Zusammenfassung).
+  suite-compose:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.plan.outputs.suites) }}
+    env:
+      N8NTEST_RUNTIME: compose
+      N8NTEST_CONTAINER: lastack
+      N8NTEST_PORT: '5850'
+      N8NTEST_STACK_PORTS: '5860-5869'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Erfundene .env anlegen
+        shell: pwsh
+        run: ./scripts/dev/new_ci_env.ps1
+
+      - name: Suite fahren
+        shell: pwsh
+        env:
+          TEMP: ${{ runner.temp }}
+          SUITE: ${{ matrix.suite }}
+        run: ./scripts/dev/run_free_gates.ps1 -Child -Reset -Runtime compose -Suites $env:SUITE -ResultFile "$env:TEMP/free_gates_result.json"
+
+      - name: Suite-Logs bei Fehler
+        if: failure()
+        run: tail -n 60 "$RUNNER_TEMP"/free_gate_*.log
+
+      # Wie backup-roundtrip: die Dateien im Log-Ordner des Verbunds gehoeren den Containern (0600), darum nur die eigenen *.out/*.err
+      # und die Container-Logs.
+      - name: Container-Logs sammeln
+        if: failure()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/stack-logs"
+          for c in $(docker ps -a --filter "label=io.lifeagents.install=$N8NTEST_CONTAINER" --format '{{.Names}}'); do
+            docker logs --tail 300 "$c" > "$RUNNER_TEMP/stack-logs/$c.log" 2>&1 || true
+          done
+
+      - name: Suite-Logs sichern
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: free-gate-compose-logs-${{ matrix.suite }}
+          path: |
+            ${{ runner.temp }}/free_gate*.log
+            /tmp/lifeagents-test-stack/lastack/*.out
+            /tmp/lifeagents-test-stack/lastack/*.err
+            ${{ runner.temp }}/stack-logs
           if-no-files-found: warn
           retention-days: 7
 

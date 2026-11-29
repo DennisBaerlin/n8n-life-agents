@@ -14,6 +14,8 @@
 #   … .\scripts\dev\bootstrap_test_stack.ps1 -Down      # Verbund, Daten, Schnappschuss, Abbild, Zustandsdatei weg
 #     -Down braucht das gebaute Abbild, solange ein Verbund installiert ist (sonst Abbruch: erst ohne -Down bauen).
 #   -HitlChatApproval / -FullDeploy / $env:LLM_GATEWAY_SERIAL_TOOLS wie bootstrap_test_n8n.ps1; -Verbose zeigt die Kern-Ausgabe.
+#   -NoSnapshot: nach einer kalten Installation keinen Schnappschuss (spart Anhalten, Kopie, Start; fuer Wegwerf-Rechner der CI,
+#     run_free_gates.ps1); ein spaeteres -Reset installiert dann kalt neu.
 # Ohne Schalter auf einem vorhandenen Verbund: `stack up` (neues Abbild ersetzt den master) und eine Installation ueber die
 # vorhandenen Daten, kein neuer Schnappschuss (er bliebe sonst nicht der Stand „frisch installiert“).
 # Attrappen: Telegram, KI und Paperless laufen am anchor (tests/mock_pod/start_mocks.sh, nach jedem Start neu); ihre Ziele gehen
@@ -26,6 +28,7 @@ param(
     [switch]$Down,
     [switch]$HitlChatApproval,
     [switch]$FullDeploy,
+    [switch]$NoSnapshot,
     [switch]$Verbose
 )
 $ErrorActionPreference = 'Stop'
@@ -169,10 +172,12 @@ if ($mode -eq 'cold') {
     if (Remove-SlotReservation -Container $Names.Project) { Write-Host "Reservierung fuer $($Names.Project) eingeloest." }
     New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
     Install-Stack
-    Write-Step 'Schnappschuss der Daten-Volumes ...'
-    Stop-TestStackContainers $Names
-    New-TestStackSnapshot $Names $StateVolumes $key $RepoRoot
-    Resume-Stack
+    if (-not $NoSnapshot) {
+        Write-Step 'Schnappschuss der Daten-Volumes ...'
+        Stop-TestStackContainers $Names
+        New-TestStackSnapshot $Names $StateVolumes $key $RepoRoot
+        Resume-Stack
+    }
 } elseif ($mode -eq 'reset') {
     Write-Step 'Schnappschuss passt: anhalten, zurueckspielen, starten ...'
     Remove-TestStackSideContainers $Names

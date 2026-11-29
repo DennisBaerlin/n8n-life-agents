@@ -5,6 +5,7 @@
 # schreibung, beide bei weichem Trennstrich). Der Vergleich darf nichts schreiben.
 # Aufruf: .\scripts\dev\workflow_drift_test.ps1     Exit-Code = Anzahl roter Faelle. Kein Docker, kein Netz; die echte .env bleibt
 # ungelesen (das Wegwerf-Repo bekommt eine mit erfundenem OWNER_CHAT_ID).
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')

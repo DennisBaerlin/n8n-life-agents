@@ -6,6 +6,7 @@
 # dazu das immer gesperrte Oeffnen des Fensters selbst (Grant-Skript, Schreiben der Grant-Datei).
 # Usage:  .\scripts\dev\owner_window_hook_test.ps1
 # Exit-Code = Anzahl Fehler.
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')

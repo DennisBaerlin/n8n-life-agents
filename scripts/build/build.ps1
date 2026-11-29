@@ -48,6 +48,7 @@ if ($PSVersionTable.PSEdition -eq 'Core') {
     finally { $env:PSModulePath = $savedModulePath }
     exit $LASTEXITCODE
 }
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 
 $RepoRoot     = git -C $PSScriptRoot rev-parse --show-toplevel
 $Utf8NoBom    = New-Object System.Text.UTF8Encoding($false)

@@ -11,7 +11,8 @@
 #   (E) ein Haken der .pre-commit-config.yaml startet einen dieser Tests, wenn sich die Datei aendert.
 # Und fuer die .pre-commit-config.yaml:
 #   (F) jeder `entry:` startet pwsh; Ausnahmen (Grund unten): Workflow-Bau, hook_autoload_lint und, solange settings.json die Hooks in
-#       powershell startet, die Tests, die eine Datei unter .claude/hooks nennen.
+#       powershell startet, die Tests, die eine Datei unter .claude/hooks nennen;
+#   (G) ein Skript, das ein Eintrag in powershell startet, bindet scripts/lib/ps51_env.ps1 ein.
 # Geprueft wird jedes `command` der settings.json (hooks, statusLine). settings.local.json nur, wenn getrackt
 # (sie liegt sonst in .gitignore) oder mit -IncludeLocal.
 # Aufruf: .\scripts\hook_path_lint.ps1 [-Root <Baum>] [-IncludeLocal]   (-Root/-IncludeLocal nur fuer scripts/dev/hook_path_lint_test.ps1)
@@ -150,11 +151,17 @@ if (Test-Path $devDir) {
 $precommit = Join-Path $Root '.pre-commit-config.yaml'
 if (Test-Path $precommit) {
     $n = 0
+    $seen51 = New-Object 'System.Collections.Generic.HashSet[string]'
     foreach ($line in [System.IO.File]::ReadAllLines($precommit, $u8)) {
         $n++
         $m = [regex]::Match($line, '^\s*entry:\s*(powershell(?:\.exe)?|pwsh)(\s|$)')
         if (-not $m.Success) { continue }
         $script = [regex]::Match($line, '-File\s+(\S+)').Groups[1].Value
+        # (G) in 5.1 gestartet: lib/ps51_env.ps1 einbinden (Kopf dort), sonst fehlen hinter einem git aus pwsh die Autoload-Befehle.
+        $file = if ($script) { Join-Path $Root $script }
+        if ($m.Groups[1].Value -ne 'pwsh' -and $file -and (Test-Path -LiteralPath $file) -and (Get-Code $file) -notmatch '(?m)^\s*\.\s[^\n]*ps51_env\.ps1') {
+            if ($seen51.Add($script)) { Fail "${script}: laeuft als Commit-Haken in 5.1 ohne ps51_env.ps1 -> als Erstes '. (Join-Path `$PSScriptRoot <Pfad>\lib\ps51_env.ps1)'" }
+        }
         if ($stay51 -ccontains $script) { continue }
         $want = if ($hooksIn51 -and $hookTests -ccontains $script) { 'powershell' } else { 'pwsh' }
         $have = $m.Groups[1].Value -replace '\.exe$', ''

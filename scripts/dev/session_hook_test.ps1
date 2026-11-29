@@ -5,6 +5,7 @@
 # git fragen, laufen in einem Wegwerf-Repo; die CI-Abfrage ist dort eine Attrappe. Kein Netz, kein Substrat, keine Kosten.
 # Usage:  .\scripts\dev\session_hook_test.ps1
 # Exit-Code = Anzahl Fehler.
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path

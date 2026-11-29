@@ -16,6 +16,7 @@
 #   nutzt feste Container-Namen und die .env des Checkouts und liefe sonst bei fast jedem Skript-Commit paralleler Sessions gegeneinander.
 # Exit-Code = Anzahl Fehler.
 param([switch]$StaticOnly)
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')

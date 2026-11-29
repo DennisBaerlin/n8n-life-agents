@@ -4,6 +4,7 @@
 # Kommandos ohne Skriptdatei gruen; ein Hook ohne Eintrag, Test oder Commit-Haken rot. Dazu der echte Baum: er
 # muss gruen sein. Kein Docker, kein git.
 # Usage: .\scripts\dev\hook_path_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $lint = Join-Path $PSScriptRoot '..\hook_path_lint.ps1'
@@ -97,11 +98,19 @@ Test-Case 'Workflow-Bau darf in powershell bleiben' @{
     $C = "        entry: powershell -NoProfile -ExecutionPolicy Bypass -File $D/build/build.ps1 -VerifyWorkflows`n        entry: powershell -NoProfile -File $D/dev/workflow_drift_test.ps1`n"
 } $false ''
 
+# Was ein Haken in 5.1 startet, bindet lib/ps51_env.ps1 ein.
+$entry51 = "        entry: powershell -NoProfile -File $D/dev/workflow_drift_test.ps1`n"
+$drift = "$D/dev/workflow_drift_test.ps1"
+$dot = ". (Join-Path `$PSScriptRoot '..\lib\ps51_env.ps1')"
+Test-Case '5.1-Haken ohne ps51_env ist rot' @{ $S = $ok; $C = $entry51; $drift = '$a = 1' } $true 'ps51_env'
+Test-Case 'ps51_env nur im Kommentar ist rot' @{ $S = $ok; $C = $entry51; $drift = "# $dot`n`$a = 1" } $true 'ps51_env'
+Test-Case '5.1-Haken mit ps51_env ist gruen' @{ $S = $ok; $C = $entry51; $drift = "$dot`n`$a = 1" } $false ''
+
 # Ein Hook-Test laeuft in der PowerShell, mit der settings.json den Hook startet.
 $cmdFor = { param($shell) New-Settings "$shell -NoProfile -File `"`$CLAUDE_PROJECT_DIR/$H`"" }
 $entry = { param($shell) "      - id: g`n        entry: $shell -NoProfile -File $D/dev/owner_window_hook_test.ps1`n        always_run: true`n" }
 foreach ($row in @(@('powershell', 'powershell', $false), @('powershell', 'pwsh', $true), @('pwsh', 'pwsh', $false), @('pwsh', 'powershell', $true))) {
-    Test-Case "Hooks in $($row[0]), ihr Test in $($row[1])" @{ $S = (& $cmdFor $row[0]); $H = $script; "$D/dev/owner_window_hook_test.ps1" = $testBody; $C = (& $entry $row[1]) } $row[2] $(if ($row[2]) { 'owner_window_hook_test' } else { '' }) -Bare
+    Test-Case "Hooks in $($row[0]), ihr Test in $($row[1])" @{ $S = (& $cmdFor $row[0]); $H = $script; "$D/dev/owner_window_hook_test.ps1" = "$dot`n$testBody"; $C = (& $entry $row[1]) } $row[2] $(if ($row[2]) { 'owner_window_hook_test' } else { '' }) -Bare
 }
 
 # Absoluter Pfad: der Baum-Pfad steht erst nach dem Anlegen fest, darum ein eigener Fall.

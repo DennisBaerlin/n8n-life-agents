@@ -22,6 +22,7 @@
 # Aufruf: .\scripts\hook_autoload_lint.ps1 [-Root <Baum>]   (-Root nur fuer scripts/dev/hook_autoload_lint_test.ps1; ohne .git zaehlen
 #   alle Dateien des Baums als getrackt). Exit-Code = Anzahl Fehler. Kein LLM, kein Netz, kein Docker.
 param([string]$Root)
+. (Join-Path $PSScriptRoot 'lib\ps51_env.ps1')
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
 if (-not $Root) { $Root = git -C $PSScriptRoot rev-parse --show-toplevel }

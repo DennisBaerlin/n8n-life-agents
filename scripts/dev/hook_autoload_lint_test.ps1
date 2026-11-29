@@ -5,6 +5,7 @@
 # Bibliothek, ein ungedeckter Pfad, ls-files ohne Vermerk, ein fehlender -full-Zwilling und verwaiste Ausnahmen sind rot. Kein Docker, kein git.
 # Usage: .\scripts\dev\hook_autoload_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle. Die Autoload-Faelle gelten nur in Windows
 # PowerShell 5.1 (wie das Gesetz) und werden unter PowerShell 7 uebersprungen.
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $lint = Join-Path $PSScriptRoot '..\hook_autoload_lint.ps1'

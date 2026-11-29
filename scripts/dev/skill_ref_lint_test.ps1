@@ -4,6 +4,7 @@
 # unbenutzte Ausnahme werden rot; Pfade, URLs und Schraegstrich-Aufzaehlungen bleiben gruen. Dazu der echte Baum.
 # Kein Docker, kein Netz.
 # Usage: .\scripts\dev\skill_ref_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $lint = Join-Path $PSScriptRoot '..\skill_ref_lint.ps1'

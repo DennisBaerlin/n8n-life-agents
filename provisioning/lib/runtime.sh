@@ -120,12 +120,10 @@ n8n_cli_env() {
 n8n_exec() { if rt_is_compose; then docker exec -u "$LA_N8N_EXEC_USER" "$LA_N8N_CONTAINER" "$@"; else "$@"; fi; }
 # n8n_present — gibt es ein n8n, das man fragen kann? (compose: der Container laeuft)
 n8n_present() { if rt_is_compose; then svc_is_active n8n; else need_cmd n8n; fi; }
-# n8n_image_tar <verzeichnis> — tar-Strom eines Verzeichnisses aus dem unveraenderten n8n-Image (nur compose: die
-# n8n-Korrektur legt eine Kopie des Verzeichnisses samt korrigierter Datei ins Volume, s. n8n_patches.sh).
-n8n_image_tar() {
-  docker run --rm --name "${LA_PROJECT}-patchsrc" --label "${LA_LABEL}=${LA_PROJECT}" --network none \
-    --entrypoint tar "${LA_N8N_IMAGE:?LA_N8N_IMAGE nicht gesetzt}" -C "$1" -cf - .
-}
+# n8n_image_tar <verzeichnis> / rt_n8n_mounted_subpaths (nur compose, Korrektur-Ordner in n8n_patches.sh): tar-Strom eines Verzeichnisses
+# aus dem unveraenderten n8n-Image / Volume-Unterpfade des vorhandenen n8n-Containers, je Zeile einer (leer ohne Container).
+n8n_image_tar() { docker run --rm --name "${LA_PROJECT}-patchsrc" --label "${LA_LABEL}=${LA_PROJECT}" --network none --entrypoint tar "${LA_N8N_IMAGE:?LA_N8N_IMAGE nicht gesetzt}" -C "$1" -cf - .; }
+rt_n8n_mounted_subpaths() { docker inspect -f '{{range .HostConfig.Mounts}}{{if .VolumeOptions}}{{if .VolumeOptions.Subpath}}{{println .VolumeOptions.Subpath}}{{end}}{{end}}{{end}}' "$LA_N8N_CONTAINER" 2>/dev/null || true; }
 # n8n_live_cat <pfad> — die Datei, wie n8n sie gerade sieht (compose: im laufenden Container, inkl. Patch-Mount).
 n8n_live_cat() { if rt_is_compose; then docker exec "$LA_N8N_CONTAINER" cat "$1"; else cat "$1"; fi; }
 

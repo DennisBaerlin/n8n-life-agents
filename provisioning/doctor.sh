@@ -449,9 +449,7 @@ main() {
         patched)  _pass "n8n-Korrektur '${_pid}' aktiv" ;;
         changed)  if n8n_patch_must_stay "$_pid"; then _red "n8n-Korrektur '${_pid}': n8n hat die Stelle geändert, die Korrektur fehlt — Patch an die n8n-Version anpassen"
                   else _warn "n8n-Korrektur '${_pid}': n8n hat die Stelle geändert (vermutlich behoben) — Patch prüfen/entfernen"; fi ;;
-        # Verbund: der Korrektur-Ordner traegt dann die unveraenderte Image-Datei, ein erneutes Update aendert daran nichts.
-        original) if rt_is_compose; then _red "n8n-Korrektur '${_pid}' fehlt — sie passt nicht zu dieser n8n-Fassung; bitte den Entwicklern melden"
-                  else _red "n8n-Korrektur '${_pid}' fehlt — 'lifeagents update' erneut starten"; fi ;;
+        original) _red "n8n-Korrektur '${_pid}' fehlt — 'lifeagents update' erneut starten" ;;
         *)        _red "n8n-Korrektur '${_pid}': ${_pst} (Datei unbekannt/fehlt) — nicht gepatcht, Patch an die n8n-Version anpassen" ;;
       esac
     done < <(n8n_patch_ids)

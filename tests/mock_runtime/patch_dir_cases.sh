@@ -2,14 +2,17 @@
 # _apply_n8n_patches_compose, n8n_patches_prune; Aufraeumen in upgrade_finish). Der Ordner im Volume heisst <id>@<n8n-Version>,
 # compose.yml haengt genau diesen Unterpfad ein: eine Container-Definition sieht nie Dateien einer anderen n8n-Fassung, auch nach
 # einem Abbruch mitten im Update oder einem Neustart des Rechners. Eingebunden von cases.sh (dieselben Attrappen, $W, pass/fail/eq).
-# Echter Code; ersetzt sind nur n8n_image_tar (liefert ein Test-Verzeichnis statt des Images) und die Korrektur-Tabelle.
-# real-path-test: scripts/dev/n8n_patch_test.ps1 mit N8NTEST_RUNTIME=compose (echtes Image, echtes Volume, laufender Verbund)
+# Echter Code; ersetzt sind der Zugriff auf Docker (n8n_image_tar liefert ein Test-Verzeichnis, rt_n8n_mounted_subpaths die
+# Unterpfade des vorhandenen n8n-Containers aus PD_MOUNTED), die Korrektur-Tabelle samt Ersatz-Paaren sowie warn/ok.
+# real-path-test: .github/workflows/genericity.yml (compose-stack-cold: Anlegen und Einhaengen, doctor prueft die Korrektur im laufenden
+# n8n); Aufraeumen nach einem n8n-Wechsel: none (kein automatischer Test springt im Verbund ueber eine n8n-Version)
 # shellcheck shell=bash disable=SC2030,SC2031,SC2034,SC2154,SC2329  # Attrappen-Funktionen ruft der Lib-Code; fails/W/ROOT setzt cases.sh
 
 # shellcheck source=/dev/null
 . "$ROOT/provisioning/lib/n8n_patches.sh"
 # shellcheck source=/dev/null
 . "$ROOT/provisioning/lib/upgrade_guard.sh"
+rt_n8n_mounted_subpaths() { [ -z "${PD_MOUNTED:-}" ] || printf '%s\n' "$PD_MOUNTED"; }
 
 PD="$W/pd"; mkdir -p "$PD/img/pkg/dist"
 printf 'const a = 1;\nconst b = 2;\n' > "$PD/img/pkg/dist/f.js"
@@ -91,3 +94,9 @@ _pd_out="$( export LIFEAGENTS_RUNTIME=compose LA_N8N_IMAGE="n8nio/n8n@sha256:x" 
   apply_n8n_patches )"
 eq PD-e.ohne-version-kein-ordner '' "$(pd_ls "$PD/o6")"
 eq PD-e.ohne-version-warnt 1 "$(printf '%s\n' "$_pd_out" | grep -c '^WARN ')"
+
+# PD-f: einen Ordner, den der vorhandene n8n-Container noch einhaengt, raeumt auch ein Lauf ohne Merkzettel nicht weg (upgrade_detect
+#   legt keinen an, wenn die Datenbank fehlt; ein Abbruch vor dem Neuanlegen und ein Neustart des Rechners starteten den alten Container).
+rm -rf "$PD/o7"; mkdir -p "$PD/o7/fix@9.9.8" "$PD/o7/weg@9.9.9"
+PD_MOUNTED='fix@9.9.8' pd_apply "$PD/o7" >/dev/null
+eq PD-f.eingehaengt-bleibt 'fix@9.9.8 fix@9.9.9' "$(pd_ls "$PD/o7")"

@@ -124,13 +124,15 @@ n8n_patch_dir() {
 }
 
 # n8n_patches_prune — Verbund: Ordner im Volume, die zu keiner Korrektur dieser n8n-Fassung gehoeren (andere Version, gestrichene
-#   Korrektur, Ordner ohne Version aus aelteren Staenden), weg. Nur ohne offenes Update (Merkzettel): solange kann der alte
-#   Container sie noch einhaengen. Der Rueckweg baut die Ordner seiner Fassung beim Einspielen selbst neu.
+#   Korrektur, Ordner ohne Version), weg. Nie, solange ein Update offen ist (Merkzettel), und nie einen Ordner, den der vorhandene
+#   n8n-Container einhaengt: ein Neustart des Rechners startet ihn mit seiner alten Definition, bevor das Update ihn neu anlegt
+#   (upgrade_detect legt ohne Datenbank keinen Merkzettel an). Der Rueckweg baut die Ordner seiner Fassung beim Einspielen selbst neu.
 n8n_patches_prune() {
   rt_is_compose || return 0
   [ ! -f "${UPGRADE_MARKER:-/nonexistent}" ] || return 0
   local out="${N8N_PATCH_DIR:-/opt/n8n-patches}" keep=' ' id d e
   [ -d "$out" ] || return 0
+  while IFS= read -r d; do [ -z "$d" ] || keep="${keep}${d} "; done < <(rt_n8n_mounted_subpaths)
   while IFS= read -r id; do
     [ -n "$id" ] || continue
     d="$(n8n_patch_dir "$id")" || return 0
@@ -142,7 +144,7 @@ n8n_patches_prune() {
   done
 }
 
-# _n8n_patch_stage_put <stage> <ziel> <id> — legt den vorbereiteten Ordner im Volume ab, wenn er sich unterscheidet (dann
+# _n8n_patch_stage_put <stage> <ziel> — legt den vorbereiteten Ordner im Volume ab, wenn er sich unterscheidet (dann
 #   N8N_PATCH_CHANGED=1: der folgende n8n-Neustart haengt ihn ein). rc 0 = schon gleich.
 _n8n_patch_stage_put() {
   chmod -R u=rwX,go=rX "$1"
@@ -158,7 +160,7 @@ _n8n_patch_stage_put() {
 #   <id>@<version>/ (n8n_patch_dir); compose.yml haengt ihn per Volume-Unterpfad schreibgeschuetzt ueber das Original-Verzeichnis.
 #   Verzeichnis statt Einzeldatei: ein Unterpfad auf eine Datei lehnen Docker-Engines unter Linux ab ("readdirent … not a
 #   directory"), Docker Desktop nicht. Passt die Korrektur nicht zur Image-Fassung, liegt dort die unveraenderte Kopie des Images:
-#   der Unterpfad muss existieren (sonst startet n8n nicht), und ein Ordner eines frueheren Laufs darf nie stehen bleiben.
+#   der Unterpfad muss existieren (sonst startet n8n nicht), und ein dort liegender frueherer Stand wird ersetzt.
 _apply_n8n_patches_compose() {
   local id f name stage out="${N8N_PATCH_DIR:-/opt/n8n-patches}" sha dir
   install -d -m 0755 "$out"
@@ -184,7 +186,7 @@ _apply_n8n_patches_compose() {
       warn "n8n-Korrektur '${id}': Ersatz ergab nicht die erwartete Fassung — NICHT gepatcht, n8n läuft mit dem Original."
     fi
     rm -f "$stage/.$name.new"
-    if _n8n_patch_stage_put "$stage" "$out/$dir" "$id"; then ok "n8n-Korrektur-Ordner '${dir}' ist aktuell."
+    if _n8n_patch_stage_put "$stage" "$out/$dir"; then ok "n8n-Korrektur-Ordner '${dir}' ist aktuell."
     else ok "n8n-Korrektur-Ordner '${dir}' erzeugt (${out}/${dir}/${name})."; fi
     rm -rf "$stage"
   done < <(n8n_patch_ids)

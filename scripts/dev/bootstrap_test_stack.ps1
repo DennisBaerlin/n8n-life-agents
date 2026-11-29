@@ -14,6 +14,12 @@
 #   … .\scripts\dev\bootstrap_test_stack.ps1 -Down      # Verbund, Daten, Schnappschuss, Abbild, Zustandsdatei weg
 #     -Down braucht das gebaute Abbild, solange ein Verbund installiert ist (sonst Abbruch: erst ohne -Down bauen).
 #   -HitlChatApproval / -FullDeploy / $env:LLM_GATEWAY_SERIAL_TOOLS wie bootstrap_test_n8n.ps1; -Verbose zeigt die Kern-Ausgabe.
+#   … .\scripts\dev\bootstrap_test_stack.ps1 -ExportArchive <datei.tar>   # nach der Einrichtung: Schnappschuss + abgeleitete
+#     Volumes als ein Tar (dazu <datei>.meta); fuer einen anderen Rechner desselben CI-Laufs (free-gates.yml).
+#   … .\scripts\dev\bootstrap_test_stack.ps1 -ImportArchive <datei.tar>   # ohne installierten Verbund: `stack up`, anhalten, Tar in
+#     alle Volumes, Schnappschuss, starten. Fehlt die Datei oder passt ihr .meta nicht (anderer Arbeitsstand, Antworten,
+#     compose.yml, Weichen, Volume-Liste), wird kalt installiert: der Weg ist nie falsch, nur schneller. Die Antworten muessen aus derselben
+#     .env stammen (CI gibt sie mit); der Schluessel dieses Rechners gilt danach fuer -Reset.
 # Ohne Schalter auf einem vorhandenen Verbund: `stack up` (neues Abbild ersetzt den master) und eine Installation ueber die
 # vorhandenen Daten, kein neuer Schnappschuss (er bliebe sonst nicht der Stand „frisch installiert“).
 # Attrappen: Telegram, KI und Paperless laufen am anchor (tests/mock_pod/start_mocks.sh, nach jedem Start neu); ihre Ziele gehen
@@ -26,6 +32,8 @@ param(
     [switch]$Down,
     [switch]$HitlChatApproval,
     [switch]$FullDeploy,
+    [string]$ExportArchive,
+    [string]$ImportArchive,
     [switch]$Verbose
 )
 $ErrorActionPreference = 'Stop'
@@ -48,7 +56,15 @@ $N8nUrl = "http://127.0.0.1:$($Ports.Bridge)"
 $LogDir = Get-TestStackLogDir $Names.Project
 $BackupDir = Join-Path $LogDir 'backup'
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
-$StateVolumes = Get-TestStackStateVolumes ([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning\lib\runtime.sh'), $Utf8NoBom))
+$runtimeSh = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning\lib\runtime.sh'), $Utf8NoBom)
+$StateVolumes = Get-TestStackStateVolumes $runtimeSh
+# Abgeleitete Volumes schreibt nur der Installer (Kopf runtime.sh): ein Archiv fuer einen frischen Rechner braucht sie mit.
+$derivedMatch = [regex]::Match($runtimeSh, '(?m)^LA_DERIVED_VOLUMES="([a-z0-9_ ]+)"\r?$')
+if (-not $derivedMatch.Success) { throw 'LA_DERIVED_VOLUMES="…" in provisioning/lib/runtime.sh nicht gefunden.' }
+$DerivedVolumes = @($derivedMatch.Groups[1].Value -split ' ' | Where-Object { $_ })
+if ($ExportArchive -and ($Down -or $Reset -or $ImportArchive)) { throw '-ExportArchive steht allein (nach einer Einrichtung).' }
+if ($ImportArchive -and ($Down -or $Reset)) { throw '-ImportArchive schliesst -Down und -Reset aus.' }
+function Resolve-ArchivePath([string]$Path) { return $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path) }
 $StateFile = Get-TestN8nStateFile -Container $Names.Project
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
 function Write-Step([string]$Text) { Write-Host ("[{0,5:n0} s] {1}" -f $clock.Elapsed.TotalSeconds, $Text) -ForegroundColor Cyan }
@@ -121,6 +137,41 @@ $composeText = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning\
 # Die Weichen landen im installierten Stand (Gateway-Ziel, Telegram-Adresse des n8n-Zugangs): sie gehoeren in den Schluessel.
 $switchText = (@($script:TestStackMockSwitches.Keys) | ForEach-Object { "$_=$($script:TestStackMockSwitches[$_])" }) -join "`n"
 $key = Get-TestStackSnapshotKey -ImageId $img.ImageId -AnswersText ($answers.Text + $switchText) -ComposeText $composeText
+# Merkmale fuer ein Archiv auf einem anderen Rechner: die Abbild-ID ist dort eine andere (Bau-Zeitpunkte), der Baum nicht.
+$archiveMeta = [ordered]@{ v = 1; tree = $img.Tree; answers = (Get-TestStackSha256 ($answers.Text + $switchText))
+    compose = (Get-TestStackSha256 $composeText); state = ($StateVolumes -join ' ') }
+$archiveMetaJson = $archiveMeta | ConvertTo-Json -Compress
+
+# Invoke-ArchiveTar <tar-Befehl> <Ordner> <zusaetzliche --mount-Argumente> -- Kurzlauf aus dem eigenen Abbild ohne Netz, der
+# Ordner auf dem Rechner haengt unter /out. Volume-Namen sind feste Bezeichner aus runtime.sh ([a-z0-9_]).
+# Abgeleitete Volumes, die es gibt: ein Profil-Dienst, der nicht laeuft (lan, wan), hat keins, und ein --mount auf einen fehlenden
+# Namen legte ein Volume ohne die Etiketten von Compose an.
+function Get-ExistingDerivedVolumes { return @($DerivedVolumes | Where-Object { (Invoke-Native docker @('volume', 'inspect', (& $Names.Volume $_))).Code -eq 0 }) }
+function Invoke-ArchiveTar([string]$Sh, [string]$Dir, [string[]]$Mounts) {
+    $a = @('run', '--rm', '--network', 'none', '--label', "lifeagents.worktree=$RepoRoot", '--mount', "type=bind,src=$Dir,dst=/out") + $Mounts
+    $r = Invoke-Native docker ($a + @($Names.Image, 'sh', '-c', $Sh))
+    if ($r.Code -ne 0) { throw "Archiv-Kurzlauf fehlgeschlagen: $($r.Output -join "`n")" }
+}
+
+if ($ExportArchive) {
+    # Quelle sind die Schnappschuss-Volumes (bei angehaltenem Verbund kopiert, also stimmig, ohne erneutes Anhalten) und die
+    # abgeleiteten Volumes, die nach der Installation niemand mehr schreibt.
+    if (-not (Test-StackInstalled)) { throw '-ExportArchive braucht einen eingerichteten Verbund (erst ohne Schalter oder mit -Reset).' }
+    if ((Get-TestStackSnapshotKeyStored $Names $StateVolumes) -ne $key) { throw '-ExportArchive: Schnappschuss fehlt oder passt nicht zum Arbeitsstand (erst -Reset).' }
+    $path = Resolve-ArchivePath $ExportArchive
+    $dir = Split-Path -Parent $path; $leaf = Split-Path -Leaf $path
+    if ($leaf -cnotmatch '^[A-Za-z0-9._-]+$') { throw "-ExportArchive: Dateiname '$leaf' nur aus Buchstaben, Ziffern, . _ -." }
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Remove-Item $path, "$path.meta" -Force -ErrorAction SilentlyContinue
+    $mounts = @(foreach ($s in $StateVolumes) { '--mount'; "type=volume,src=$(& $Names.Snapshot $s),dst=/from/$s,readonly" }) +
+              @(foreach ($s in (Get-ExistingDerivedVolumes)) { '--mount'; "type=volume,src=$(& $Names.Volume $s),dst=/from/$s,readonly" })
+    Write-Step "Archiv $leaf ..."
+    # Lesbar fuer den Runner-Nutzer (upload-artifact): der Kurzlauf schreibt als root.
+    Invoke-ArchiveTar "tar -C /from --numeric-owner -cpf /out/$leaf . && chmod 0644 /out/$leaf" $dir $mounts
+    [System.IO.File]::WriteAllText("$path.meta", $archiveMetaJson, $Utf8NoBom)
+    Write-Step ("Archiv fertig: {0:n0} MB" -f ((Get-Item $path).Length / 1MB))
+    return
+}
 
 function Install-Stack {
     $in = Join-Path $LogDir 'answers.stdin'
@@ -147,6 +198,14 @@ function Resume-Stack {
 }
 
 $mode = if (-not (Test-StackInstalled)) { 'cold' } elseif ($Reset) { 'reset' } else { 'warm' }
+if ($ImportArchive) {
+    $path = Resolve-ArchivePath $ImportArchive
+    $why = ''
+    if ($mode -ne 'cold') { $why = 'Verbund ist schon eingerichtet' }
+    elseif (-not (Test-Path $path) -or -not (Test-Path "$path.meta")) { $why = 'Datei oder .meta fehlt' }
+    elseif ([System.IO.File]::ReadAllText("$path.meta", $Utf8NoBom).Trim() -ne $archiveMetaJson) { $why = 'passt nicht (Arbeitsstand, Antworten, compose.yml oder Volume-Liste)' }
+    if ($why) { Write-Step "Archiv nicht genutzt: $why - normaler Weg ($mode)." } else { $mode = 'archive' }
+}
 if ($mode -eq 'reset') {
     $stored = Get-TestStackSnapshotKeyStored $Names $StateVolumes
     # Der Schluessel sagt nur, dass der Schnappschuss zum gebauten Abbild passt; laeuft der master (nach einem Lauf ohne
@@ -171,6 +230,26 @@ if ($mode -eq 'cold') {
     Install-Stack
     Write-Step 'Schnappschuss der Daten-Volumes ...'
     Stop-TestStackContainers $Names
+    New-TestStackSnapshot $Names $StateVolumes $key $RepoRoot
+    Resume-Stack
+} elseif ($mode -eq 'archive') {
+    # `stack up` legt Volumes (mit den Etiketten des Kerns) und Container an wie beim kalten Weg; der Inhalt kommt dann aus dem
+    # Archiv statt aus einer Installation. Ein Fehler hier bricht ab (kein stiller Rueckfall auf halbem Stand).
+    Remove-TestStackSnapshot $Names $StateVolumes
+    Wait-SubstrateSlot -Own $Names.Project
+    New-TestStackPgdata $Names $RepoRoot
+    Write-Step "stack up (Archiv) ..."
+    Start-Stack
+    if (Remove-SlotReservation -Container $Names.Project) { Write-Host "Reservierung fuer $($Names.Project) eingeloest." }
+    New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
+    Remove-TestStackSideContainers $Names
+    Stop-TestStackContainers $Names
+    Write-Step 'Archiv in die Volumes ...'
+    $all = @($StateVolumes) + @(Get-ExistingDerivedVolumes)
+    $mounts = @(foreach ($s in $all) { '--mount'; "type=volume,src=$(& $Names.Volume $s),dst=/to/$s" })
+    $sh = 'set -e; for v in ' + ($all -join ' ') + '; do find /to/$v -mindepth 1 -delete; done; tar -C /to --numeric-owner -xpf /out/' + (Split-Path -Leaf $path)
+    Invoke-ArchiveTar $sh (Split-Path -Parent $path) $mounts
+    Write-Step 'Schnappschuss der Daten-Volumes ...'
     New-TestStackSnapshot $Names $StateVolumes $key $RepoRoot
     Resume-Stack
 } elseif ($mode -eq 'reset') {

@@ -41,11 +41,35 @@ Assert-That $threw 'unbekannte Suite wirft'
 $threw = $false; try { [void](& $gates -ListPlan -Suites infra -Parallel) } catch { $threw = $true }
 Assert-That $threw '-Suites mit -Parallel wirft'
 
+# Unterbau: compose verlangt die Spanne des Kerns (sonst liefe der Verbund-Bootstrap erst nach den Mocks rot); ein falscher Wert wirft.
+$prevRt = $env:N8NTEST_RUNTIME; $prevSp = $env:N8NTEST_STACK_PORTS
+try {
+    $env:N8NTEST_STACK_PORTS = $null
+    $threw = $false; try { [void](& $gates -ListPlan -Runtime compose) } catch { $threw = "$_" -match 'N8NTEST_STACK_PORTS' }
+    Assert-That $threw '-Runtime compose ohne N8NTEST_STACK_PORTS wirft mit Namen'
+    $env:N8NTEST_RUNTIME = 'compose'
+    $threw = $false; try { [void](& $gates -ListPlan) } catch { $threw = "$_" -match 'N8NTEST_STACK_PORTS' }
+    Assert-That $threw 'N8NTEST_RUNTIME=compose ohne -Runtime gilt ebenso'
+    $env:N8NTEST_RUNTIME = 'systemd'
+    $threw = $false; try { [void](& $gates -ListPlan) } catch { $threw = $true }
+    Assert-That $threw 'unbekannter N8NTEST_RUNTIME wirft'
+    $env:N8NTEST_RUNTIME = $null; $env:N8NTEST_STACK_PORTS = '57510-57519'
+    Assert-That (@(Get-Plan @{ Runtime = 'compose' }).Count -eq $all.Count) '-Runtime compose mit Spanne: Plan wie klassisch'
+} finally { $env:N8NTEST_RUNTIME = $prevRt; $env:N8NTEST_STACK_PORTS = $prevSp }
+
 # Bricht eine Suite mit throw ab, muss der Grund lesbar im Suite-Log stehen (Windows PowerShell 5.1 ohne Profil schreibt `*>` als
 # UTF-16; ein Anhang in anderer Kodierung waere Zeichensalat). Invoke-Gate kommt aus dem Skript selbst (AST), ohne dass es laeuft.
 $u8 = New-Object System.Text.UTF8Encoding($true)
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($gates, [ref]$null, [ref]$null)
 $fn = $ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Invoke-Gate' }, $true)
+
+# -Parallel im Verbund: zwei Spannen ohne Ueberlappung, je mindestens zwei Ports; zu kurz wirft (Funktion aus dem Skript, per AST).
+$sp = $ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Split-StackPortRange' }, $true)
+. ([scriptblock]::Create($sp.Extent.Text))
+Assert-That ((Split-StackPortRange '57510-57519') -join ' ' -eq '57510-57514 57515-57519') 'Spanne 10 Ports: 5 + 5'
+Assert-That ((Split-StackPortRange '5860-5864') -join ' ' -eq '5860-5861 5862-5864') 'Spanne 5 Ports: 2 + 3'
+$threw = $false; try { [void](Split-StackPortRange '5860-5862') } catch { $threw = $true }
+Assert-That $threw 'Spanne mit 3 Ports wirft'
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('rfg_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp -Force | Out-Null
 try {

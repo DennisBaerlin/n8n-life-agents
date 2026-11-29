@@ -2,6 +2,8 @@
 # demselben Substrat wie genericity.yml (privilegierter systemd-Container, gleiches Image). Ein Runner je Stueck
 # (kurze Suiten nacheinander auf einem Substrat, lange in Teilen; Schnitt in run_free_gates.ps1), das Basis-Image wird einmal
 # gebaut und per Cache verteilt; die Matrix kommt aus dem Skript (-ListJobs). Kein Required Check.
+# suite-compose faehrt dieselbe Matrix auf dem Docker-Verbund (nicht sperrend bis zur Umschaltung); compose-measure und
+# compose-measure-restore messen per Handstart (measure=true) den Aufbau und den Archiv-Weg.
 # Daneben eigene Jobs: backup-roundtrip (Docker-Verbund) und db (scripts/db_test.ps1).
 #
 # Sicherheit: Der Workflow laeuft bei PRs, auch von Forks, und startet privilegierte Container mit fremdem Code.
@@ -28,6 +30,11 @@ on:
         description: "Komma-getrennte Suiten (run_free_gates.ps1 -ListSuites; Name ohne _<n> = alle Teile); leer = alle"
         required: false
         default: ""
+      measure:
+        description: "Messlauf Docker-Verbund: Abbilder ziehen, kalt/warm/Reset, Archiv packen und auf einem zweiten Rechner einspielen"
+        type: boolean
+        required: false
+        default: false
   push:
     branches: [main]
     paths-ignore:
@@ -178,6 +185,203 @@ jobs:
           path: ${{ runner.temp }}/free_gate*.log
           if-no-files-found: warn
           retention-days: 7
+
+  # Dieselbe Matrix auf dem Docker-Verbund (N8NTEST_RUNTIME=compose, bootstrap_test_stack.ps1): Installation je Job, kein
+  # Basis-Image. Nicht sperrend, bis die Umschaltung den Verbund zum Standard macht (continue-on-error: ein rotes Stueck faerbt
+  # den Lauf nicht rot, steht aber im Job und in der Zusammenfassung).
+  suite-compose:
+    needs: setup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.setup.outputs.suites) }}
+    env:
+      N8NTEST_RUNTIME: compose
+      N8NTEST_CONTAINER: lastack
+      N8NTEST_PORT: '5850'
+      N8NTEST_STACK_PORTS: '5860-5869'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Erfundene .env anlegen
+        shell: pwsh
+        run: ./scripts/dev/new_ci_env.ps1
+
+      - name: Suite fahren
+        shell: pwsh
+        env:
+          TEMP: ${{ runner.temp }}
+          SUITE: ${{ matrix.suite }}
+        run: ./scripts/dev/run_free_gates.ps1 -Child -Reset -Runtime compose -Suites $env:SUITE -ResultFile "$env:TEMP/free_gates_result.json"
+
+      # Minuten je Schritt (Aufbau, Attrappen, Suiten): die Messgrundlage fuer Schnappschuss-Weg und Umschaltung.
+      - name: Zeiten
+        if: always()
+        shell: pwsh
+        env:
+          TEMP: ${{ runner.temp }}
+          SUITE: ${{ matrix.suite }}
+        run: |
+          $f = Join-Path $env:TEMP 'free_gates_result.json'
+          if (-not (Test-Path $f)) { "kein Ergebnis fuer $env:SUITE" >> $env:GITHUB_STEP_SUMMARY; exit 0 }
+          $rows = @([System.IO.File]::ReadAllText($f) | ConvertFrom-Json)
+          $md = @("### compose: $env:SUITE", '', '| Schritt | Minuten | ok |', '|---|---|---|') + @($rows | ForEach-Object { "| $($_.Suite) | $($_.Minuten) | $($_.Ok) |" })
+          $md -join "`n" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Suite-Logs bei Fehler
+        if: failure()
+        run: tail -n 60 "$RUNNER_TEMP"/free_gate_*.log
+
+      # Wie backup-roundtrip: die Dateien im Log-Ordner des Verbunds gehoeren den Containern (0600), darum nur die eigenen *.out/*.err
+      # und die Container-Logs.
+      - name: Container-Logs sammeln
+        if: failure()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/stack-logs"
+          for c in $(docker ps -a --filter "label=io.lifeagents.install=$N8NTEST_CONTAINER" --format '{{.Names}}'); do
+            docker logs --tail 300 "$c" > "$RUNNER_TEMP/stack-logs/$c.log" 2>&1 || true
+          done
+
+      - name: Suite-Logs sichern
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: free-gate-compose-logs-${{ matrix.suite }}
+          path: |
+            ${{ runner.temp }}/free_gate*.log
+            /tmp/lifeagents-test-stack/lastack/*.out
+            /tmp/lifeagents-test-stack/lastack/*.err
+            ${{ runner.temp }}/stack-logs
+          if-no-files-found: warn
+          retention-days: 7
+
+  # Messlauf (nur Handstart mit measure=true): misst, ob ein Archiv des eingerichteten Verbunds aus einem Job desselben Laufs die
+  # Installation je Job lohnend ersetzt. Abbilder einzeln ziehen (Anteil am Aufbau), kalt einrichten, warm erneut (Entwickler-Schritt
+  # „neu einspielen“ ohne -Reset), -Reset, Archiv packen. Das Archiv und die .env enthalten nur erfundene Werte (new_ci_env.ps1);
+  # Artefakte eines oeffentlichen Repos kann jeder angemeldete Nutzer laden, darum ein Tag Aufbewahrung.
+  compose-measure:
+    if: inputs.measure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      N8NTEST_RUNTIME: compose
+      N8NTEST_CONTAINER: lastack
+      N8NTEST_PORT: '5850'
+      N8NTEST_STACK_PORTS: '5860-5869'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Erfundene .env anlegen
+        shell: pwsh
+        run: ./scripts/dev/new_ci_env.ps1
+
+      # Gepinnte Abbilder aus dem x-images-Block (ohne master, der wird gebaut), je Abbild die Zeit.
+      - name: Abbilder ziehen (Zeit je Abbild)
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo '### Abbilder ziehen' >> "$GITHUB_STEP_SUMMARY"
+          echo '| Abbild | Sekunden |' >> "$GITHUB_STEP_SUMMARY"; echo '|---|---|' >> "$GITHUB_STEP_SUMMARY"
+          total=0
+          for ref in $(awk '/^x-images:/{b=1;next} b&&/^[^ #]/{b=0} b&&/^  [a-z0-9_]+: &img_/{print $3}' provisioning/compose/compose.yml | grep -v '^\$'); do
+            s=$(date +%s); docker pull -q "$ref" >/dev/null; d=$(( $(date +%s) - s )); total=$(( total + d ))
+            echo "| ${ref%%@*} | $d |" >> "$GITHUB_STEP_SUMMARY"
+          done
+          echo "| **Summe** | **$total** |" >> "$GITHUB_STEP_SUMMARY"
+          docker system df >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Kalt, warm, Reset, Archiv
+        shell: pwsh
+        env:
+          TEMP: ${{ runner.temp }}
+        run: |
+          $out = @('### Verbund-Aufbau', '', '| Schritt | Sekunden |', '|---|---|')
+          foreach ($step in @(@{ N = 'kalt (Abbilder schon da)'; A = @{} }, @{ N = 'warm (neu einspielen)'; A = @{} }, @{ N = 'Reset (Schnappschuss)'; A = @{ Reset = $true } },
+                              @{ N = 'Archiv packen'; A = @{ ExportArchive = (Join-Path $env:TEMP 'archive/stack.tar') } })) {
+            $a = $step.A
+            $t = Measure-Command { ./scripts/dev/bootstrap_test_stack.ps1 @a | Out-Host }
+            $out += "| $($step.N) | $([int]$t.TotalSeconds) |"
+          }
+          $tar = Get-Item (Join-Path $env:TEMP 'archive/stack.tar')
+          $out += "| Archiv-Groesse (MB, ungepackt) | $([int]($tar.Length / 1MB)) |"
+          $out -join "`n" >> $env:GITHUB_STEP_SUMMARY
+          Copy-Item .env (Join-Path $env:TEMP 'archive/dot.env')
+
+      - name: Archiv hochladen
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compose-archive-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/archive
+          retention-days: 1
+          if-no-files-found: error
+
+  # Zweiter Rechner des Messlaufs: Platz pruefen, Archiv laden, einspielen (Rueckfall kalt) und ein echtes Stueck fahren; die Zeiten
+  # stehen neben denen desselben Stuecks in suite-compose (Installation je Job).
+  compose-measure-restore:
+    needs: compose-measure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      N8NTEST_RUNTIME: compose
+      N8NTEST_CONTAINER: lastack
+      N8NTEST_PORT: '5850'
+      N8NTEST_STACK_PORTS: '5860-5869'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Platz pruefen
+        id: space
+        run: |
+          free=$(df -BG --output=avail "$RUNNER_TEMP" | tail -n1 | tr -dc '0-9')
+          echo "frei: ${free} GB" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$free" -ge 8 ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Archiv laden
+        id: dl
+        if: steps.space.outputs.ok == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compose-archive-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/archive
+
+      # Die .env des Archivs gehoert zu seinen Antworten; ohne Archiv eine neue (der Bootstrap installiert dann kalt).
+      - name: .env
+        shell: pwsh
+        env:
+          TEMP: ${{ runner.temp }}
+        run: |
+          $e = Join-Path $env:TEMP 'archive/dot.env'
+          if (Test-Path $e) { Copy-Item $e .env; "N8NTEST_STACK_ARCHIVE=$(Join-Path $env:TEMP 'archive/stack.tar')" >> $env:GITHUB_ENV }
+          else { ./scripts/dev/new_ci_env.ps1 }
+
+      - name: Stueck hitl_gate,mr_estate
+        shell: pwsh
+        env:
+          TEMP: ${{ runner.temp }}
+        run: |
+          $t = Measure-Command { ./scripts/dev/run_free_gates.ps1 -Child -Reset -Runtime compose -Suites 'hitl_gate,mr_estate' -ResultFile "$env:TEMP/free_gates_result.json" | Out-Host }
+          $rows = @([System.IO.File]::ReadAllText("$env:TEMP/free_gates_result.json") | ConvertFrom-Json)
+          $md = @('### Mit Archiv: hitl_gate,mr_estate', '', '| Schritt | Minuten | ok |', '|---|---|---|') + @($rows | ForEach-Object { "| $($_.Suite) | $($_.Minuten) | $($_.Ok) |" })
+          $md += "| gesamt (s) | $([int]$t.TotalSeconds) | |"
+          # Welcher Weg lief (archive oder Rueckfall cold): die Schlusszeile des Bootstraps im Aufbau-Log.
+          $mode = (Select-String -Path "$env:TEMP/free_gate_$($env:N8NTEST_CONTAINER)_substrat.log" -Pattern 'Test-Verbund bereit|Archiv nicht genutzt' -ErrorAction SilentlyContinue | ForEach-Object { $_.Line.Trim() }) -join '; '
+          $md += "| Aufbau-Weg | $mode | |"
+          $md -join "`n" >> $env:GITHUB_STEP_SUMMARY
+          if (@($rows | Where-Object { -not $_.Ok }).Count) { exit 1 }
 
   # "Alles wie vorher": ein Docker-Verbund mit erfundenen Daten in jedem Sicherungsteil wird gesichert, frisch aufgesetzt und
   # wieder eingespielt; der Fingerabdruck davor und danach muss gleich sein (scripts/dev/backup_roundtrip_test.ps1). Eigener

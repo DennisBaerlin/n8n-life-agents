@@ -5,7 +5,8 @@
 --   Z10 nichts; Z11 nichts (auch Wochen nach der Liste); Thema-Etikett (Thema / Abschnitts-Name / keins); offene Punkte im Entwurf; offener fremder Abschnitt +
 --   Entwurf -> Erinnerung (R6 mit "Angefangenes geht vor"); R7 Gruss-Vorschlag heute; R8 Denk-Schalter / offene Karte;
 --   rem:off und Notschalter vor jedem Merker; ready=false; Paket inaktiv; Mitglied mit eigenem Entwurf nie;
---   Quellen-Grenze (onboarding_nudge heute); ausserhalb des Erinnerungs-Fensters nichts; neuer Entwurf = neue Merker.
+--   Quellen-Grenze (onboarding_nudge heute); ausserhalb des Erinnerungs-Fensters nichts; neuer Entwurf = neue Merker;
+--   ohne Telegram-Verbindung nichts; anderer Plan zuerst dran -> keiner fuer den zweiten; next_step-Merker unveraendert.
 -- db_test hat kein seed_data -> Personen, Registry, Berater, Texte self-seeden. BEGIN..ROLLBACK.
 BEGIN;
 
@@ -272,9 +273,51 @@ BEGIN
   r := core.fn_advisor_resume_due(p_in);
   IF jsonb_array_length(r->'items') <> 0 OR EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'advisor_resume' AND key LIKE '%:handoff:%') THEN
     RAISE EXCEPTION 'FAIL [22 Erinnerung an die Liste]: %', r; END IF;
+  DELETE FROM agent.handoff_tasks; DELETE FROM agent.advisor_plans;
+  UPDATE core.advisors SET gaps_fn = NULL WHERE domain = 'finance';
+
+  -- ---------- (23) Owner ohne Telegram-Verbindung -> nichts, kein Merker; mit Verbindung kommt sie (Gegenprobe) ----------
+  DELETE FROM core.notification_state WHERE source = 'advisor_resume'; DELETE FROM core.proactive_budget;
+  INSERT INTO agent.advisor_plans (domain, person_id, plan_name, status, version, interview_state, updated_at)
+  VALUES ('finance', NULL, 'Plan', 'draft', 1, '{}', now() - interval '5 days') RETURNING id INTO v_id;
+  UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons,0}', (metadata->'facts'->'persons'->0) - 'telegram_user_id')
+   WHERE name = 'family';
+  r := core.fn_advisor_resume_due(p_in);
+  IF jsonb_array_length(r->'items') <> 0 OR EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'advisor_resume') THEN
+    RAISE EXCEPTION 'FAIL [23 ohne Telegram]: %', r; END IF;
+  UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons,0,telegram_user_id}', '111') WHERE name = 'family';
+  r := core.fn_advisor_resume_due(p_in);
+  IF jsonb_array_length(r->'items') <> 1 THEN RAISE EXCEPTION 'FAIL [23 Gegenprobe mit Telegram]: %', r; END IF;
+
+  -- ---------- (24) anderer Plan laut naechstem Schritt zuerst dran -> keine Erinnerung fuer den zweiten ----------
+  -- finance (plan_order zuerst) ruht erst eine Stunde, der Karriere-Entwurf des Owners schon 5 Tage: naechster Schritt
+  -- ist finance (noch nicht faellig) -> nichts, kein Karriere-Merker. Gegenprobe mit umgekehrter plan_order.
+  DELETE FROM core.notification_state WHERE source = 'advisor_resume'; DELETE FROM core.proactive_budget;
+  UPDATE agent.advisor_plans SET updated_at = now() - interval '1 hour' WHERE id = v_id;
+  INSERT INTO agent.advisor_plans (domain, person_id, plan_name, status, version, interview_state, updated_at)
+  VALUES ('career', 'erika', 'K', 'draft', 1, '{}', now() - interval '5 days') RETURNING id INTO v_id2;
+  r := core.fn_advisor_resume_due(p_in);
+  IF jsonb_array_length(r->'items') <> 0 OR core.fn_notify_told('advisor_resume', 'erika:career:' || v_id2 || ':1') THEN
+    RAISE EXCEPTION 'FAIL [24 zweiter Plan erinnert]: %', r; END IF;
+  r := core.fn_advisor_resume_due(jsonb_set(p_in, '{plan_order}', '["career","finance"]'));
+  IF r->'items'->0->>'domain' IS DISTINCT FROM 'career' OR jsonb_array_length(r->'items') <> 1 THEN
+    RAISE EXCEPTION 'FAIL [24 Gegenprobe career zuerst]: %', r; END IF;
+  DELETE FROM agent.advisor_plans WHERE id = v_id2;
+
+  -- ---------- (25) Versand laesst vorhandene next_step-Merker unveraendert (Vorher/Nachher statt "leer") ----------
+  DELETE FROM core.notification_state WHERE source = 'advisor_resume'; DELETE FROM core.proactive_budget;
+  UPDATE agent.advisor_plans SET updated_at = now() - interval '5 days' WHERE id = v_id;
+  INSERT INTO core.notification_state (source, key, state, last_fired_at) VALUES
+    ('next_step_day', 'erika:' || to_char(core.fn_today() - 1, 'YYYY-MM-DD') || ':1', 'fired', now() - interval '1 day'),
+    ('next_step_offer', 'erika:plan:finance:draft:1:1', 'fired', now() - interval '2 days');
+  SELECT jsonb_agg(to_jsonb(n) ORDER BY n.source, n.key) INTO it FROM core.notification_state n WHERE n.source LIKE 'next_step%';
+  r := core.fn_advisor_resume_due(p_in);
+  IF jsonb_array_length(r->'items') <> 1 THEN RAISE EXCEPTION 'FAIL [25 Versand]: %', r; END IF;
+  IF it IS DISTINCT FROM (SELECT jsonb_agg(to_jsonb(n) ORDER BY n.source, n.key) FROM core.notification_state n WHERE n.source LIKE 'next_step%') THEN
+    RAISE EXCEPTION 'FAIL [25 next_step-Merker veraendert]: vorher %', it; END IF;
 
   ALTER TABLE agent.advisor_plans ENABLE TRIGGER trg_advisor_plans_touch;
-  RAISE NOTICE 'PASS test_fn_advisor_resume_due (Z0-Z11, Thema-Etikett, offene Punkte, R6/R7/R8, rem:off, Notschalter, Quellen-Grenze, Fenster, Paket inaktiv, Mitglied/Kind, neuer Entwurf, keine Listen-Erinnerung)';
+  RAISE NOTICE 'PASS test_fn_advisor_resume_due (Z0-Z11, Thema-Etikett, offene Punkte, R6/R7/R8, rem:off, Notschalter, Quellen-Grenze, Fenster, Paket inaktiv, Mitglied/Kind, neuer Entwurf, keine Listen-Erinnerung, ohne Telegram, Plan-Reihenfolge, next_step-Merker)';
 END $$;
 
 ROLLBACK;

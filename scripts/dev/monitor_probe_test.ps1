@@ -289,7 +289,7 @@ try {
     }
 } finally {
     Reset-Case
-    Set-TestMockLlmScenarios -Container $Container -Port $LlmPort
+    try { Set-TestMockLlmScenarios -Container $Container -Port $LlmPort } catch { Write-Host "    [WARN] Zusatz-Szenarien nicht geloescht: $($_.Exception.Message)" -ForegroundColor Yellow }
 }
 Write-AbortedCases
 Write-Host "monitor_probe_test: $ran Faelle, $failed rot." -ForegroundColor $(if ($failed) { 'Red' } else { 'Green' })

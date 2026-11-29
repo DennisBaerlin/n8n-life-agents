@@ -47,7 +47,7 @@ if ($IsCompose) {
     $nodeBin = ((Invoke-InC @('sh', '-c', 'command -v node')).Output -join '').Trim()
     $r = Invoke-InC (@('systemd-run', "--unit=$Unit", '--collect') + @($unitEnv | ForEach-Object { "--setenv=$_" }) + @($nodeBin, $GwJs))
 }
-if ($r.Code -ne 0) { Write-Host "Gateway-Einheit startet nicht: $($r.Output -join ' ')" -ForegroundColor Red; exit 1 }
+if ($r.Code -ne 0) { Write-Host "Gateway-Einheit startet nicht: $($r.Output -join ' ')" -ForegroundColor Red; Stop-ProbeGateway; exit 1 }
 $ok = $false
 try {
     for ($i = 0; $i -lt 25; $i++) {

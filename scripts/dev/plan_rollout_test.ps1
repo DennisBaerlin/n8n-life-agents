@@ -169,7 +169,7 @@ try {
     Reset-Rollout
     Reset-EffectStub
     Invoke-Sql "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = 'plan_rollout';" | Out-Null
-    Set-TestMockLlmScenarios -Container $Container -Port $LlmPort
+    try { Set-TestMockLlmScenarios -Container $Container -Port $LlmPort } catch { Write-Host "    [WARN] Zusatz-Szenarien nicht geloescht: $($_.Exception.Message)" -ForegroundColor Yellow }
 }
 Write-AbortedCases
 Write-Host "plan_rollout_test: $ran Faelle, $failed rot." -ForegroundColor $(if ($failed) { 'Red' } else { 'Green' })

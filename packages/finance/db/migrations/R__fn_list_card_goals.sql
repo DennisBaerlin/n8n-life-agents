@@ -4,6 +4,7 @@
 --   finance.savings_goals.kind. Gruppen: reserves (Instandhaltung, Notreserve) · goals · kids (Beguenstigte role child;
 --   zaehlen in keine Summe).
 --   Zeile: Zeichen nach kind (finance.fn_list_symbol), Wert = gespart in EUR, Zusatz „von {Ziel}“ nur mit Zielbetrag;
+--   Notreserve mit Deckung und Ziel aus finance.fn_emergency_reserve_status (wie die Uebersicht, auch in der Summe);
 --   Einzelheiten Beguenstigte (nur Kinder-Ziele), Zieldatum und Sparrate (finance.list.detail.goal_rate, Teile aus finance.fn_app_order_line). Rueckstand und Deckung zeigt die
 --   Uebersicht (ein Urteil, ein Zuhause), nicht die Liste.
 --   Note „zusammen {sum} gespart“ ohne Kinder; entfaellt bei has_fx_gap.
@@ -26,6 +27,7 @@ DECLARE
     v_n_res int;
     v_sum  numeric;
     v_gap  boolean;
+    v_es   jsonb;
 BEGIN
     IF core.fn_is_free_sql_session() THEN
         RETURN jsonb_build_object('ok', false, 'code', 'forbidden');
@@ -37,14 +39,28 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'code', 'forbidden');
     END IF;
 
-    WITH rws AS (
-        SELECT sg.kind, COALESCE(hp.role = 'child', false) AS kid, sp.name, sp.current_amount, sp.has_fx_gap,
+    v_es := finance.fn_emergency_reserve_status();
+    WITH src AS (
+        -- Notreserve: Betrag = Deckung, Ziel = abgeleitetes Ziel (fn_emergency_reserve_status), wie die Uebersicht;
+        -- die gebuchte Zuordnung (current_amount) und ein Monatsziel ohne Betrag (target_amount NULL) taeten das nicht.
+        SELECT sp.*, sg.kind,
+               CASE WHEN sg.id = (v_es->>'goal_id')::int
+                    THEN (v_es->>'covered_eur')::numeric ELSE sp.current_amount END AS shown_amount,
+               CASE WHEN sg.id = (v_es->>'goal_id')::int
+                    THEN (v_es->>'target_eur')::numeric ELSE sp.target_amount END AS shown_target,
+               CASE WHEN sg.id = (v_es->>'goal_id')::int
+                    THEN (v_es->>'has_fx_gap')::boolean ELSE sp.has_fx_gap END AS shown_gap
+          FROM finance.savings_goal_progress sp
+          JOIN finance.savings_goals sg ON sg.id = sp.id
+         WHERE sp.status = 'active'
+    ), rws AS (
+        SELECT sp.kind, COALESCE(hp.role = 'child', false) AS kid, sp.name, sp.shown_amount AS current_amount, sp.shown_gap AS has_fx_gap,
                jsonb_build_object(
-                   'symbol', finance.fn_list_symbol('goal', sg.kind::text),
+                   'symbol', finance.fn_list_symbol('goal', sp.kind::text),
                    'name', sp.name,
-                   'value', core.fn_ui_money(COALESCE(sp.current_amount, 0), 'EUR'),
-                   'note', CASE WHEN sp.target_amount IS NOT NULL THEN core.fn_ui_tpl('finance.list.value.goal_target',
-                                    jsonb_build_object('target', core.fn_ui_money(sp.target_amount, 'EUR'))) END,
+                   'value', core.fn_ui_money(COALESCE(sp.shown_amount, 0), 'EUR'),
+                   'note', CASE WHEN sp.shown_target IS NOT NULL THEN core.fn_ui_tpl('finance.list.value.goal_target',
+                                    jsonb_build_object('target', core.fn_ui_money(sp.shown_target, 'EUR'))) END,
                    'detail', core.fn_list_parts(
                        CASE WHEN hp.role = 'child' THEN to_jsonb(hp.full_name) END,
                        CASE WHEN sp.target_date IS NOT NULL THEN core.fn_ui_tpl('finance.list.detail.goal_date',
@@ -53,11 +69,9 @@ BEGIN
                                 jsonb_build_object('amount', ol.l -> 'params' -> 'amount', 'rhythm', ol.l -> 'params' -> 'rhythm')) END),
                    'flag', NULL,
                    'kid', COALESCE(hp.role = 'child', false)) AS r
-          FROM finance.savings_goal_progress sp
-          JOIN finance.savings_goals sg ON sg.id = sp.id
+          FROM src sp
           LEFT JOIN core.fn_household_persons() hp ON hp.person_id = sp.beneficiary_person_id
           LEFT JOIN LATERAL (SELECT finance.fn_app_order_line(finance.fn_recurring_current(sp.recurring_payment_id, current_date)) AS l) ol ON true
-         WHERE sp.status = 'active'
     )
     SELECT count(*), count(*) FILTER (WHERE kind <> 'goal'), sum(current_amount) FILTER (WHERE NOT kid),
            bool_or(has_fx_gap) FILTER (WHERE NOT kid),

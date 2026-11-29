@@ -124,6 +124,8 @@
     { "file": "packages/finance/db/finance.tables_init.sql", "literal": "cmp 28", "count": 1, "reason": "law: Monatstag 1-28 (Schema-CHECK schedule_dom)" },
     { "file": "packages/finance/db/finance.tables_init.sql", "literal": "cmp 32", "count": 1, "reason": "law: II. BV Par. 28 Altersband 32 Jahre; Saetze liegen in finance.maintenance_rate_*" },
     { "file": "packages/finance/db/finance.tables_init.sql", "literal": "interval 100 years", "count": 1, "reason": "tech: Projektions-Horizont Tilgungsende 100 Jahre (Endlos-Schutz)" },
+    { "file": "packages/finance/db/migrations/R__fn_bank_initials.sql", "literal": "cmp 2", "count": 1, "reason": "tech: Kuerzel aus den ersten zwei Woertern (Format-Regel der Konto-Kachel, keine Entscheidung)" },
+    { "file": "packages/finance/db/migrations/R__fn_bank_initials.sql", "literal": "cmp 3", "count": 1, "reason": "tech: Kuerzel hoechstens drei Zeichen (Platz im Abzeichen der Konto-Kachel)" },
     { "file": "packages/finance/db/migrations/R__fn_account_emoji_page.sql", "literal": "cmp 3", "count": 1, "reason": "tech: Emoji-Seiten 0-3 (Seitengroesse 4 x 6 Emojis)" },
     { "file": "packages/finance/db/migrations/R__fn_account_everyday_basis.sql", "literal": "cmp 3", "count": 2, "reason": "debt: Alltagsbasis nutzt die juengsten 3 Auszuege; Fenster pruefen, kein Manifest-Key" },
     { "file": "packages/finance/db/migrations/R__fn_advisor_review.sql", "literal": "cmp 2", "count": 1, "reason": "debt: gekuendigt-Erkennung nach 2 uebersprungenen Ausfuehrungen in Folge; pruefen, kein Key" },

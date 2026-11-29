@@ -221,11 +221,16 @@ BEGIN
         notes                     = COALESCE(NULLIF(p->>'notes', ''), notes)
     WHERE id = v_id;
 
-    -- Namenskopien mitfuehren (Raten-Kette + Kreditkonto)
+    -- Namenskopien mitfuehren (Raten-Kette + Kreditkonto); Kreditgeber-Kopie am Kreditkonto (accounts.bank, Kuerzel der
+    -- Mini-App) nur, solange sie noch die alte Kopie ist
     PERFORM finance.fn_rename_owned_recurring(v_rp, 'Kreditrate', v_loan.name, v_name);
     IF v_name IS DISTINCT FROM v_loan.name THEN
         UPDATE finance.accounts SET name = left('Kredit ' || v_name, 100)
          WHERE id = v_loan.loan_account_id AND name = 'Kredit ' || v_loan.name;
+    END IF;
+    IF NULLIF(p->>'lender', '') IS DISTINCT FROM v_loan.lender AND NULLIF(p->>'lender', '') IS NOT NULL THEN
+        UPDATE finance.accounts SET bank = p->>'lender'
+         WHERE id = v_loan.loan_account_id AND bank IS NOT DISTINCT FROM v_loan.lender;
     END IF;
 
     -- Status-Kaskade auf alle noch laufenden Glieder der Kette (auch eine eben angelegte Kette eines pausierten Kredits)

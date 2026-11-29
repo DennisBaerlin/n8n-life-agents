@@ -7,7 +7,7 @@
 > bleibt die jeweilige SQL-Datei. Nach jeder fn-Aenderung neu generieren + committen;
 > Drift ist hartes Gate (prek-Hook `fn-catalog` -> `gen_fn_catalog.ps1 -Verify`).
 
-Umfang: 659 fn-Dateien.
+Umfang: 660 fn-Dateien.
 
 ## finance.fn_account_confirmed_until (READ, STABLE) -- bis zu welchem Tag der Stand eines Kontos bestaetigt ist
 - `finance.fn_account_confirmed_until(p_account_id int) -> date`
@@ -463,6 +463,12 @@ Umfang: 659 fn-Dateien.
 - `finance.fn_bank_export_resolve_account(p_account_name text, p_profile text, p_currencies jsonb DEFAULT '[]'::jsonb) -> jsonb`
 - jsonb-Keys: bank, id, interest_source, is_broker, key, name
 - Die eine Konto-Aufloesung fuer Bank-Export-Dateien - nie der Prompt. Aufrufer: fn_bank_export_load (fuer fn_statement_prepare source:'file', fn_replace_takeover_with_lots und die anderen Datei-Wege). Kandidaten = aktive, buchbare Konten (fn_bookable_account_reason NULL: nie Depot/Kredit) mit dem Datei-Profil (fn_bank_export_account_profile = p_profile) in einer Waehrung des Exports (p_currencies leer = jede), nach id. Ohne account_name: genau 1 Kandidat -> dieses Konto; mehrere -> account_ambiguous; keiner -> account_unknown. Mit account_name: fn_resolve_account (account_unknown/account_ambiguous), nicht buchbar -> not_bookable, andere Waehrung als der Export -> currency_mismatch, anderes Profil -> export_account_mismatch. Ein Konto ohne Profil gilt nur, wenn sein Bank-Feld leer ist und kein Kandidat existiert (sonst waere ein geratenes Konto wieder buchbar); eine eingetragene andere Bank weist immer ab. Nur Datei-Wege: der gedruckte Auszug (IBAN/Name) laeuft nie hier durch. plpgsql (late-bound): fn_bookable_account_reason / fn_resolve_account liegen alphabetisch spaeter. Eingabe: p_account_name (optional), p_profile (Profil-key), p_currencies (Waehrungen der Datei, jsonb-Array). Rueckgabe: {ok:true, account_id, account_name} | {ok:false, code, reason, bank (Bank der Datei), account_name?, candidates[{id,name,bank,account_type,status}]}; account_unknown ohne Kandidaten und ohne account_name traegt profile, is_broker, interest_source.
+
+## finance.fn_bank_initials
+- `finance.fn_bank_initials(p_bank text) -> text`
+- `finance.fn_bank_words(p_bank text) -> text[]`
+- jsonb-Keys: --
+- finance.fn_bank_initials(p_bank text) (READ, IMMUTABLE) — Bank-Kuerzel auf der Konto-Kachel der Mini-App Zwei oder mehr tragende Woerter (finance.fn_bank_words) -> je erster Buchstabe der ersten zwei; ein Wort bis drei Zeichen -> ganz (NWB, K24); ein laengeres Wort -> die ersten zwei. Immer gross, hoechstens drei Zeichen. Bei Kredit-Konten ist die Bank der Kreditgeber, auch eine Person. Der Chat zeigt kein Kuerzel (Text kann nichts ueberlagern). plpgsql, weil fn_bank_words erst weiter unten in dieser Datei entsteht. RUECKGABE: text oder NULL (keine Bank, nur Rechtsform) Tests: tests/db/finance/test_fn_bank_initials.sql
 
 ## finance.fn_bank_setup_kind (READ HELPER) -- muss der Nutzer diese Kette selbst bei Bank oder Broker einrichten?
 - `finance.fn_bank_setup_kind(p_rp_id int, p_existing boolean DEFAULT FALSE) -> text`

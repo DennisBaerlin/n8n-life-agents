@@ -1,0 +1,96 @@
+﻿#Requires -Version 5.1
+# lage.ps1 -- Lage beim Laden von /coordinate und /leitung, eingespielt per !`...` im Skill (laeuft vor dem Modell, ohne
+# PreToolUse-Hooks, deshalb nur lesend). Ohne -Lead: Groesse der Stand-Datei (Warnung ueber -WarnKb) plus die Abschnitte
+# `## Sperren` und `## Merge-Reihenfolge`. Mit -Lead dazu Lagebild der Unter-Sessions (session_watch), git status des
+# Haupt-Checkouts, CI-Ampel (check_ci_status -Hook, still bei Gruen) und offene Zeilen des Befund-Eingangs.
+# Vertrag: Exit-Code immer 0 -- ein Fehler-Exit bricht das Laden des ganzen Skills ab (Claude-Code-Doku "skills",
+# Abschnitt "Inject dynamic context"); jeder Teil faengt seine Fehler selbst und meldet sie als Zeile.
+#
+# Usage:  .\scripts\dev\lage.ps1            Sperren + Merge-Reihenfolge (jede Session)
+#         .\scripts\dev\lage.ps1 -Lead      volle Lage der Leitung
+#         Quellen-Parameter (-StandFile, -BefundFile, -WatchScript, -CiScript, -GitRoot) nur fuer den Test: scripts/dev/lage_test.ps1.
+param(
+    [switch]$Lead,
+    [string]$StandFile, [string]$BefundFile, [string]$WatchScript, [string]$CiScript, [string]$GitRoot,
+    [int]$WarnKb = 15, [int]$MaxLines = 40
+)
+
+$ErrorActionPreference = 'Stop'
+trap { Write-Output "FEHLER im Lage-Skript: $($_.Exception.Message)"; exit 0 }
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$Utf8 = New-Object System.Text.UTF8Encoding($false)
+
+$main = $null
+if (-not ($StandFile -and $BefundFile -and $GitRoot)) {
+    try { $main = Split-Path -Parent ((git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir).Trim()) } catch { $main = $null }
+}
+if (-not $StandFile -and $main) { $StandFile = Join-Path $main '.claude\plans\leitung-stand.md' }
+if (-not $BefundFile -and $main) { $BefundFile = Join-Path $main '.local\befund-eingang.md' }
+if (-not $GitRoot -and $main) { $GitRoot = $main }
+if (-not $WatchScript) { $WatchScript = Join-Path $PSScriptRoot 'session_watch.ps1' }
+if (-not $CiScript) { $CiScript = Join-Path $PSScriptRoot '..\check_ci_status.ps1' }
+
+function Get-Section([string[]]$lines, [string]$head) {
+    $out = @(); $in = $false
+    foreach ($l in $lines) {
+        if ($l -match '^## ') { $in = $l.StartsWith("## $head"); continue }
+        if ($in -and $l.Trim()) { $out += $l }
+    }
+    ,$out
+}
+
+function Write-Capped([string[]]$lines) {
+    if (-not $lines.Count) { Write-Output '(leer)'; return }
+    $lines | Select-Object -First $MaxLines | ForEach-Object { Write-Output $_ }
+    if ($lines.Count -gt $MaxLines) { Write-Output "... ($($lines.Count - $MaxLines) weitere Zeilen in der Stand-Datei)" }
+}
+
+# Fremdes Skript in eigenem Prozess: Exit-Code und Throw bleiben dort; Ausgabe zaehlt, Exit-Code nicht.
+function Invoke-Part([string]$label, [string]$path, [string[]]$extra) {
+    Write-Output "### $label"
+    try {
+        $exe = (Get-Process -Id $PID).Path
+        $o = & $exe -NoProfile -ExecutionPolicy Bypass -File $path @extra 2>&1 | Out-String
+        if ($o.Trim()) { Write-Output $o.TrimEnd() } else { Write-Output '(keine Meldung)' }
+    } catch { Write-Output "nicht lesbar: $($_.Exception.Message)" }
+    $global:LASTEXITCODE = 0
+}
+
+Write-Output "## Lage ($(Get-Date -Format 'yyyy-MM-dd HH:mm'))"
+try {
+    if (-not $StandFile -or -not (Test-Path -LiteralPath $StandFile -PathType Leaf)) {
+        Write-Output 'keine Stand-Datei: es gibt keine Leitung (/coordinate Abschnitt 2).'
+    } else {
+        $kb = (Get-Item -LiteralPath $StandFile).Length / 1KB
+        $size = '{0:N1} KB' -f $kb
+        if ($kb -gt $WarnKb) {
+            Write-Output "Stand-Datei $size -- WARNUNG: ueber $WarnKb KB. Datiertes (Verlauf, erledigte Merges, Verbesserungen) gehoert ins Tagebuch .claude/plans/leitung-journal.md (/leitung Abschnitt 5)."
+        } else { Write-Output "Stand-Datei $size" }
+        $lines = [IO.File]::ReadAllText($StandFile, $Utf8) -split "\r?\n"
+        Write-Output '### Sperren'
+        Write-Capped (Get-Section $lines 'Sperren')
+        Write-Output '### Merge-Reihenfolge'
+        Write-Capped (Get-Section $lines 'Merge-Reihenfolge')
+    }
+} catch { Write-Output "Stand-Datei nicht lesbar: $($_.Exception.Message)" }
+
+if ($Lead) {
+    Invoke-Part 'Lagebild der Unter-Sessions' $WatchScript @('-Titles')
+    Write-Output '### git status (Haupt-Checkout)'
+    try {
+        $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        $g = & git -C $GitRoot status -sb 2>&1 | Select-Object -First 15
+        $ErrorActionPreference = $eap
+        if ($LASTEXITCODE -ne 0) { Write-Output 'git status nicht lesbar' } else { $g | ForEach-Object { Write-Output "$_" } }
+    } catch { Write-Output 'git status nicht lesbar' }
+    $global:LASTEXITCODE = 0
+    Invoke-Part 'CI-Ampel (still = gruen)' $CiScript @('-Hook')
+    Write-Output '### Befund-Eingang: offen'
+    try {
+        if ($BefundFile -and (Test-Path -LiteralPath $BefundFile -PathType Leaf)) {
+            $rows = @([IO.File]::ReadAllText($BefundFile, $Utf8) -split "\r?\n" | Where-Object { $_ -match '\|\s*neu\b[^|]*\|\s*$' })
+            if ($rows.Count) { $rows | ForEach-Object { Write-Output $_ } } else { Write-Output '(nichts neu)' }
+        } else { Write-Output '(kein Befund-Eingang)' }
+    } catch { Write-Output "Befund-Eingang nicht lesbar: $($_.Exception.Message)" }
+}
+exit 0

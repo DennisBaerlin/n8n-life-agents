@@ -1,0 +1,103 @@
+﻿#Requires -Version 5.1
+# lage_test.ps1 -- prueft scripts/dev/lage.ps1 gegen erfundene Stand-Dateien, Befund-Eingaenge und Ersatz-Skripte
+# (Lagebild, CI) in Wegwerf-Ordnern. Kein Netz, kein Docker, kein echtes Lagebild. Laeuft unter PowerShell 5.1 und 7.
+# Kernvertrag: Das Skript endet immer mit Exit 0 (ein Fehler-Exit bricht das Laden des Skills ab, der es per !`...` einspielt).
+# Usage: .\scripts\dev\lage_test.ps1   Exit-Code = Anzahl roter Faelle.
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$script:failed = 0
+$Script = Join-Path $PSScriptRoot 'lage.ps1'
+$Utf8 = New-Object System.Text.UTF8Encoding($false)
+$root = Join-Path ([IO.Path]::GetTempPath()) ('lage_test_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force $root | Out-Null
+
+function Check([string]$name, [bool]$ok, $detail) {
+    if ($ok) { Write-Host "[PASS] $name" }
+    else { Write-Host "[FAIL] $name"; if ($detail) { Write-Host ($detail | Out-String) }; $script:failed++ }
+}
+function Save([string]$name, [string]$text) {
+    $p = Join-Path $root $name
+    [IO.File]::WriteAllText($p, $text, $Utf8)
+    $p
+}
+# Startet das Skript als eigenen Prozess wie die Skill-Einspielung; liefert Ausgabe und Exit-Code.
+function Run-Lage([hashtable]$opt) {
+    $exe = (Get-Process -Id $PID).Path
+    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Script)
+    foreach ($k in $opt.Keys) {
+        if ($opt[$k] -is [bool]) { if ($opt[$k]) { $argList += "-$k" } } else { $argList += "-$k"; $argList += "$($opt[$k])" }
+    }
+    $out = & $exe @argList 2>&1 | Out-String
+    @{ out = $out; code = $LASTEXITCODE }
+}
+
+$small = @"
+# Stand der Leitung (2026-01-01)
+
+## Sperren
+- Push-Sperre seit gestern, Owner: "erst nach dem Test"
+
+## Owner-Freigaben
+- FREIGABE_NICHT_ZEIGEN
+
+## Merge-Reihenfolge
+1. feat/beispiel abc1234 (Dateien: scripts/x.ps1)
+
+## Sessions
+- SESSION_NICHT_ZEIGEN
+"@
+$big = $small + "`n## Wartet auf den Owner`n" + ("- Fuelltext fuer die Groesse`n" * 900)
+$befund = @"
+# Befund-Eingang
+
+| Datum | Aufgabe | Bericht | Kern | Status |
+|---|---|---|---|---|
+| 2026-01-01 | routine-a | Lauf x | OFFENER_BEFUND | neu |
+| 2026-01-02 | routine-b | Lauf y | ALTER_BEFUND | erledigt |
+| 2026-01-03 | routine-c | Lauf z | EILIGER_BEFUND | neu · eilig |
+"@
+$watch = Save 'watch.ps1' "Write-Output 'LAGEBILD_TABELLE'; exit 3"
+$ci = Save 'ci.ps1' "Write-Output 'CI_ROT_HINWEIS'; exit 1"
+$boom = Save 'boom.ps1' "throw 'kaputt'"
+
+try {
+    $s = Save 'stand_klein.md' $small
+    $r = Run-Lage @{ StandFile = $s; BefundFile = (Join-Path $root 'fehlt.md') }
+    Check '01_exit_0' ($r.code -eq 0) $r
+    Check '02_sperren_und_reihenfolge' ($r.out -match 'Push-Sperre seit gestern' -and $r.out -match 'feat/beispiel abc1234') $r
+    Check '03_andere_abschnitte_nicht' ($r.out -notmatch 'FREIGABE_NICHT_ZEIGEN' -and $r.out -notmatch 'SESSION_NICHT_ZEIGEN') $r
+    Check '04_keine_warnung_klein' ($r.out -notmatch 'WARNUNG') $r
+    Check '05_ohne_lead_kein_lagebild' ($r.out -notmatch 'Lagebild') $r
+
+    $b = Save 'stand_gross.md' $big
+    $r = Run-Lage @{ StandFile = $b }
+    Check '06_warnung_ueber_grenze' ($r.code -eq 0 -and $r.out -match 'WARNUNG' -and $r.out -match 'leitung-journal') $r
+
+    $r = Run-Lage @{ StandFile = (Join-Path $root 'nicht_da.md') }
+    Check '07_fehlende_stand_datei' ($r.code -eq 0 -and $r.out -match 'keine Stand-Datei') $r
+
+    $f = Save 'befund.md' $befund
+    $r = Run-Lage @{ Lead = $true; StandFile = $s; BefundFile = $f; WatchScript = $watch; CiScript = $ci; GitRoot = $root }
+    Check '08_lead_exit_0_trotz_roter_teile' ($r.code -eq 0) $r
+    Check '09_lead_lagebild_und_ci' ($r.out -match 'LAGEBILD_TABELLE' -and $r.out -match 'CI_ROT_HINWEIS') $r
+    Check '10_befund_nur_offene' ($r.out -match 'OFFENER_BEFUND' -and $r.out -match 'EILIGER_BEFUND' -and $r.out -notmatch 'ALTER_BEFUND') $r
+    Check '11_git_nicht_lesbar_bricht_nicht' ($r.out -match 'git') $r
+
+    $r = Run-Lage @{ Lead = $true; StandFile = $s; WatchScript = $boom; CiScript = $boom; GitRoot = $root; BefundFile = $f }
+    Check '12_werfende_teile_exit_0' ($r.code -eq 0 -and $r.out -match 'Push-Sperre seit gestern' -and $r.out -match 'OFFENER_BEFUND') $r
+
+    $long = "## Sperren`n" + (1..80 | ForEach-Object { "- Sperre $_`n" }) -join ''
+    $l = Save 'stand_lang.md' $long
+    $r = Run-Lage @{ StandFile = $l; MaxLines = 10 }
+    Check '13_abschnitt_gekappt' ($r.out -match 'Sperre 10' -and $r.out -notmatch 'Sperre 11\b' -and $r.out -match '70 weitere') $r
+
+    # 14: nur lesend -- keine schreibenden Befehle im Skript
+    $text = [IO.File]::ReadAllText($Script)
+    $bad = @('Set-Content', 'Add-Content', 'Out-File', 'WriteAllText', 'Remove-Item', 'New-Item', 'Stop-Process', 'git (commit|push|checkout|reset|stash)')
+    $hits = @($bad | Where-Object { $text -match $_ })
+    Check '14_nur_lesend' ($hits.Count -eq 0) $hits
+} finally {
+    Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
+}
+if ($script:failed) { Write-Host "$($script:failed) rot" -ForegroundColor Red } else { Write-Host 'alle gruen' -ForegroundColor Green }
+exit $script:failed

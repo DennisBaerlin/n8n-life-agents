@@ -1,0 +1,71 @@
+﻿#Requires -Version 5.1
+# new_brief.ps1 -- erzeugt den Standard-Teil eines Briefs an eine Unter-Session: Ausgangs-Commit (lokales main des
+# Haupt-Checkouts), Session-ID der Leitung (.claude/lead_session.txt), eigene Container-Namen mit freien Ports und den
+# Verweis auf den Skill /unter-session, der die festen Regeln traegt. Die Leitung ergaenzt Owner-Entscheide und Aufgabe.
+# Freie Ports: DB ueber Find-FreeDbPort (scripts/lib/substrate_reservations.ps1, zaehlt fremde Reservierungen und
+# `docker ps`), n8n ab 5681 gegen `docker ps`. Ohne -Reserve nur lesend; -Reserve traegt den DB-Port unter Sperre ein.
+# Vorher `git fetch` und `git log origin/main..main` (fremde ungepushte Commits klaert die Leitung, docs/reference/sessions.md
+# *Brief an eine Unter-Session*).
+#
+# Usage:  .\scripts\dev\new_brief.ps1 -Kuerzel ab [-Aufgabe "<Text>"] [-Out <datei>] [-Reserve]
+#         -LeadFile, -ReservationsFile, -InUsePorts, -Head nur fuer den Test (scripts/dev/new_brief_test.ps1).
+# Exit-Code 0 = Brief erzeugt; 1 = Fehlbedienung (Kuerzel) oder kein freier Port.
+param(
+    [Parameter(Mandatory)][string]$Kuerzel,
+    [string]$Aufgabe = '<Aufgabe, Dateigruppe, woran "fertig" erkennbar ist, passender Skill als Rahmen>',
+    [string]$Out, [switch]$Reserve,
+    [string]$LeadFile, [string]$ReservationsFile, [string]$InUsePorts, [string]$Head
+)
+
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$Utf8 = New-Object System.Text.UTF8Encoding($false)
+. (Join-Path $PSScriptRoot '..\lib\substrate_reservations.ps1')
+
+# Container-Namen landen in docker- und Reservierungs-Zeilen (Trenner `|`); nur Kleinbuchstaben, Ziffern, Bindestrich.
+if ($Kuerzel -notmatch '^[a-z0-9][a-z0-9-]{1,15}$') { Write-Error "Kuerzel '$Kuerzel' ungueltig: 2-16 Zeichen a-z, 0-9, Bindestrich." ; exit 1 }
+
+$main = Split-Path -Parent ((git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir).Trim())
+if (-not $LeadFile) { $LeadFile = Join-Path $main '.claude\lead_session.txt' }
+if (-not $ReservationsFile) { $ReservationsFile = Get-SlotReservationFile }
+# Komma-Liste als Text: ein int[]-Parameter kommt bei -File-Aufrufen nicht als Liste an.
+$inUse = if ($PSBoundParameters.ContainsKey('InUsePorts')) { @($InUsePorts -split ',' | Where-Object { $_.Trim() } | ForEach-Object { [int]$_ }) } else { @(Get-DockerHostPorts) }
+if (-not $Head) { $Head = (git -C $main rev-parse --short=12 main).Trim() }
+
+$leadId = $null
+if (Test-Path -LiteralPath $LeadFile) { $leadId = @([IO.File]::ReadAllLines($LeadFile) | ForEach-Object { $_.Trim() } | Where-Object { $_ })[0] }
+if (-not $leadId) { $leadId = '<Session-ID der Leitung: get_session self>' }
+
+$db = "$Kuerzel-dbtest"; $n8n = "$Kuerzel-n8ntest"
+$dbPort = Find-FreeDbPort -Reservations @(Read-SlotReservations -File $ReservationsFile) -InUse $inUse -Own $db
+if (-not $dbPort) { Write-Error 'Kein freier DB-Port in 55432..55471.'; exit 1 }
+$n8nPort = @(5681..5720 | Where-Object { $inUse -notcontains $_ })[0]
+if (-not $n8nPort) { Write-Error 'Kein freier n8n-Port in 5681..5720.'; exit 1 }
+
+$brief = @"
+# Brief: $Kuerzel
+
+Lade zuerst den Skill ``/unter-session``: Er traegt die festen Regeln fuer jede Unter-Session (Stand-Datei, Fragen ueber die Leitung, Privacy-Stempel, Bericht, kein Push).
+
+- **Ausgangs-Commit:** ``$Head`` (main). Zuerst ``git log -1``; steht der Worktree woanders: ``git merge --ff-only $Head`` oder die Abweichung melden.
+- **Leitung:** ``$leadId`` -- Nachrichten per ``SendMessage`` an diese ID.
+- **Eigene Container:** ``DBTEST_CONTAINER=$db``, ``DBTEST_PG_PORT=$dbPort``, ``N8NTEST_CONTAINER=$n8n``, ``N8NTEST_PORT=$n8nPort``; in jedem Aufruf setzen, auch bei ``git push``. n8n-Substrat nur nach Reservierung durch die Leitung.
+- **Owner-Entscheide (Wortlaut der Karte):** <Frage -> gewaehlte Antwort, oder "keine">
+- **Leitungs-Vorschlag:** <getrennt vom Owner-Wort; begruendet uebernehmen oder weglassen, oder "keiner">
+
+## Aufgabe
+
+$Aufgabe
+"@
+
+if ($Out) { [IO.File]::WriteAllText($Out, $brief + "`n", $Utf8); Write-Output "Brief geschrieben: $Out" } else { Write-Output $brief }
+
+if ($Reserve) {
+    $got = Add-DbPortReservation -File $ReservationsFile -By $db -Port $dbPort -InUse $inUse
+    if (-not $got) { Write-Error "DB-Port $dbPort inzwischen belegt; Skript erneut starten."; exit 1 }
+    Write-Output "Leitung: DB-Port $dbPort fuer $db reserviert."
+} else {
+    Write-Output ''
+    Write-Output "Leitung vor dem Start: .\scripts\reserve_substrate_slot.ps1 -DbPort $dbPort -By $db  (oder dieses Skript mit -Reserve)"
+}
+exit 0

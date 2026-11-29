@@ -2,7 +2,7 @@
 -- fn_set_proactive_pause (ATOMIC WRITE) — eine Person setzt oder beendet ihre Pause ungefragter Nachrichten
 --   p: { chat_id (vom Callback, nie LLM), enabled }. Person nur aus agent.fn_resolve_sender(chat_id).
 --   enabled=true: Upsert until_date = core.fn_today() + general.proactive_pause_days; false: Zeile weg.
---   Rueckgabe: {ok:true, enabled, until_date|null} | {ok:false, reason: invalid_input|unresolved_sender}. Nie RAISE (Callback-Pfad) ausser config_missing (Seed fehlt).
+--   Rueckgabe: {ok:true, enabled, until_date|null} | {ok:false, reason: invalid_input|unresolved_sender}. Nie RAISE (Callback-Pfad) ausser bei fehlender oder unlesbarer Einstellung (laut statt still 14 Tage).
 --   INVOKER: gerufen von core.fn_handle_reminder_cb unter der Host-Cred des Dispatchers.
 --   Tests: tests/db/core/test_fn_reminder_prefs.sql
 -- ============================================================

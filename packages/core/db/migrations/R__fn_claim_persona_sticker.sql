@@ -21,7 +21,7 @@
 --     Gate (Vertrag der Notify-Schicht). yay + Persona-Wahl umgehen die Pruefung, setzen den Latch aber neu.
 --     0 Stunden = keine Bremse. Aus-Schalter persona.stickers_enabled.
 --   Eingabe p: {chat_id, text, tool_called, has_file, signal, reply_ok, run_started_at (timestamptz), event?}
---   Rueckgabe: {ok:true, sticker:'<set>_<ausdruck>'|null}  (nie RAISE -> ein Fehler kostet nur den Sticker)
+--   Rueckgabe: {ok:true, sticker:'<set>_<ausdruck>'|null}  (RAISE nur bei config_missing; jeder andere Fehler kostet nur den Sticker)
 --   Seiteneffekt: Notify-Latch 'persona_sticker' (core.notification_state).
 --   Tests: tests/db/core/test_fn_claim_persona_sticker.sql
 -- ============================================================
@@ -48,10 +48,10 @@ BEGIN
     BEGIN
         v_chat  := NULLIF(p->>'chat_id', '')::bigint;
         v_since := NULLIF(p->>'run_started_at', '')::timestamptz;
-        v_hours := core.fn_config_require('core', 'persona', 'sticker_cooldown_hours')::int;
     EXCEPTION WHEN OTHERS THEN
         RETURN v_none;
     END;
+    v_hours := core.fn_config_require('core', 'persona', 'sticker_cooldown_hours')::int;
     v_sender := agent.fn_resolve_sender(v_chat);
     IF COALESCE((v_sender->>'found')::boolean, false) IS NOT TRUE THEN
         RETURN v_none;
@@ -96,8 +96,10 @@ BEGIN
     END IF;
 
     RETURN jsonb_build_object('ok', true, 'sticker', v_set || '_' || v_expr);
-EXCEPTION WHEN OTHERS THEN
-    RETURN v_none;
+-- Eine fehlende Einstellung (config_missing) bleibt laut; alles andere: lieber kein Sticker als ein Abbruch.
+EXCEPTION
+    WHEN SQLSTATE 'P0002' THEN RAISE;
+    WHEN OTHERS THEN RETURN v_none;
 END;
 $$;
 

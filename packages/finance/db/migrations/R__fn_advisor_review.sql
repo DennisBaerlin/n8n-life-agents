@@ -155,7 +155,7 @@ BEGIN
     v_alloc := v_facts->'target_allocation';
 
     -- Tunbare Schwellen aus core.config ueber den Pflicht-Getter core.fn_config_require
-    -- (paket-rollen-sicher; COALESCE-Defaults bleiben). Advisor-Config wohnt im Paket 'core'.
+    -- (paket-rollen-sicher, kein Ersatzwert im Code). Advisor-Config wohnt im Paket 'core'.
     v_stale_days       := core.fn_config_require('core', 'advisor', 'plan_stale_days')::numeric;
     -- Allokations-Toleranz: aus dem Plan (target_allocation.rebalance_drift_pp), Default 5pp.
     v_drift_tol := COALESCE(NULLIF(v_alloc->>'rebalance_drift_pp','')::numeric, 5);

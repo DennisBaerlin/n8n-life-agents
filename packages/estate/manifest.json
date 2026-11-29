@@ -87,7 +87,7 @@
       }
     },
     "advisor": {
-      "estate_review_days": { "value": "365", "type": "integer", "minimum": 1, "description": "Staleness threshold (days) of the yearly preparedness review: estate.fn_advisor_review nudges each adult whose person_records.last_reviewed_at is older than this. fn_confirm_review stamps last_reviewed_at -> re-arms the latch. Read via core.fn_config_get('estate','advisor','estate_review_days') with a COALESCE default of 365. Parity: core advisor.plan_stale_days / career advisor.career_plan_stale_days.", "summary": "Nach so vielen Tagen erinnert der Berater, die Angaben im Notfall-Register zu prüfen." }
+      "estate_review_days": { "value": "365", "type": "integer", "minimum": 1, "description": "Staleness threshold (days) of the yearly preparedness review: estate.fn_advisor_review nudges each adult whose person_records.last_reviewed_at is older than this. fn_confirm_review stamps last_reviewed_at -> re-arms the latch. Read via core.fn_config_require('estate','advisor','estate_review_days'). Parity: core advisor.plan_stale_days / career advisor.career_plan_stale_days.", "summary": "Nach so vielen Tagen erinnert der Berater, die Angaben im Notfall-Register zu prüfen." }
     }
   },
   "context_renderers": {

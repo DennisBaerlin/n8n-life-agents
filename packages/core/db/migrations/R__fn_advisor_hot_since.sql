@@ -5,7 +5,7 @@
 --   gelesen ueber core.fn_config_require). Gilt auch fuer die offene Frage eines Chats (agent.chat_prompts), die
 --   wie ein laufendes Gespraech das Routing haelt.
 --   Konsumenten: core.fn_advisor_pins, core.fn_advisor_hint_prompt, core.fn_advisor_hint_state, core.fn_plan_rollout_claim.
---   plpgsql STABLE INVOKER (core.fn_config_get liegt alphabetisch spaeter), search_path gepinnt.
+--   plpgsql STABLE INVOKER (core.fn_config_require liegt alphabetisch spaeter), search_path gepinnt.
 --   Tests: tests/db/core/test_fn_advisor_pins.sql, tests/db/finance/test_fn_advisor_hints.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_advisor_hot_since()

@@ -4,7 +4,7 @@
 --   muessen, ob eine Meldung ueberhaupt raus darf (fn_monitor_due, fn_monitor_evaluate).
 --   Eingabe: p_person_id (NULL = Owner), p_slot. Rueckgabe boolean: false bei laufender Pause oder wenn der Slot heute
 --   schon belegt ist (Kein zweiter Lauf am Tag); true, wenn verschiedene Slots heute < general.proactive_daily_max oder
---   der Slot seit general.proactive_age_days ohne Unterbrechung wartet. Fehler -> true (fail-open). Schreibt nichts.
+--   der Slot seit general.proactive_age_days ohne Unterbrechung wartet. Fehler -> true (fail-open), ausser config_missing (laut). Schreibt nichts.
 --   DEFINER: Aufrufer sind core.fn_proactive_claim und die Monitor-fns unter der Haupt-Credential; kein Grant an Paket-Rollen.
 --   Tests: tests/db/core/test_fn_proactive_has_room.sql
 -- ============================================================
@@ -27,8 +27,10 @@ BEGIN
     v_age := core.fn_config_require('core', 'general', 'proactive_age_days')::int;
     IF (SELECT count(*) FROM core.proactive_budget WHERE person_id = v_person AND day = v_today) < v_max THEN RETURN true; END IF;
     RETURN EXISTS (SELECT 1 FROM core.proactive_deferred WHERE person_id = v_person AND slot = p_slot AND since <= v_today - v_age AND last_rejected >= v_today - 1);
-EXCEPTION WHEN OTHERS THEN
-    RETURN true;
+-- Eine fehlende Einstellung (config_missing) bleibt laut; jeder andere Fehler: fail-open.
+EXCEPTION
+    WHEN SQLSTATE 'P0002' THEN RAISE;
+    WHEN OTHERS THEN RETURN true;
 END;
 $$;
 

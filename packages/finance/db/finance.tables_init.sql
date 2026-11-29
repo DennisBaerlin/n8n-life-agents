@@ -3056,7 +3056,7 @@ RETURNS text LANGUAGE sql IMMUTABLE AS $$
            END;
 $$;
 
--- plpgsql (late-bound): core.fn_config_get ist eine core-R__ -> beim Init-Apply nicht zwingend schon da.
+-- plpgsql (late-bound): core.fn_config_require ist eine core-R__ -> beim Init-Apply nicht zwingend schon da.
 CREATE OR REPLACE FUNCTION finance.fn_price_status(p_as_of date)
 RETURNS text LANGUAGE plpgsql STABLE AS $$
 BEGIN

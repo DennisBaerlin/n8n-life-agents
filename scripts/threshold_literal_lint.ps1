@@ -237,7 +237,7 @@ if ($Baseline) {
 }
 
 foreach ($k in ($found.Keys | Sort-Object)) {
-    if (-not $allow.ContainsKey($k)) { if (-not $Baseline) { Fail "neue feste Schwelle '$($k.Split('|')[1])' in $($k.Split('|')[0]) ($($found[$k])x) -- als Einstellung lesen (core.fn_config_get, Standard im Manifest) oder begruendet in scripts/build/threshold_literal_allowlist.json" } }
+    if (-not $allow.ContainsKey($k)) { if (-not $Baseline) { Fail "neue feste Schwelle '$($k.Split('|')[1])' in $($k.Split('|')[0]) ($($found[$k])x) -- als Einstellung lesen (core.fn_config_require, Standard im Manifest) oder begruendet in scripts/build/threshold_literal_allowlist.json" } }
     elseif ($allow[$k] -ne $found[$k]) { Fail "'$k': $($found[$k])x gefunden, allowlist sagt $($allow[$k]) -- count anpassen" }
 }
 foreach ($k in ($allow.Keys | Sort-Object)) { if (-not $found.ContainsKey($k)) { Fail "allowlist-ORPHAN '$k' -- nicht (mehr) vorhanden, Eintrag entfernen" } }

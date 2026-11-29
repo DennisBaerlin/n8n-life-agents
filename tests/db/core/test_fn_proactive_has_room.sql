@@ -47,4 +47,17 @@ BEGIN
   RAISE NOTICE 'PASS test_fn_proactive_has_room';
 END $$;
 
+-- Fehlende Einstellung bleibt laut: der Fang-alles-Block (fail-open) verschluckt config_missing nicht.
+DO $$
+BEGIN
+  DELETE FROM core.proactive_budget; DELETE FROM agent.reminder_pause;
+  DELETE FROM core.config WHERE category = 'general' AND key = 'proactive_daily_max';
+  BEGIN
+    PERFORM core.fn_proactive_has_room(NULL, 'zz_missing');
+    RAISE EXCEPTION 'FAIL [7 fehlende Einstellung -> still]';
+  EXCEPTION WHEN SQLSTATE 'P0002' THEN NULL;
+  END;
+  RAISE NOTICE 'PASS test_fn_proactive_has_room [config_missing laut]';
+END $$;
+
 ROLLBACK;

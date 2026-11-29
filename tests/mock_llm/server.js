@@ -106,10 +106,15 @@ function resolveDatePlaceholders(v, today) {
   return v;
 }
 
+// Laufzeit-Szenarien einer Suite (POST /__scenarios ersetzt die Liste, [] loescht): im Speicher statt in der Datei, die
+// im Verbund nur lesbar eingehaengt ist. Ein Neustart der Attrappe vergisst sie.
+let extraScenarios = [];
+
 function loadScenarios() {
   let raw;
   try { raw = JSON.parse(fs.readFileSync(SCENARIOS_FILE, 'utf8')); }
-  catch (e) { process.stderr.write('mock-llm: Szenarien nicht ladbar: ' + e.message + '\n'); return []; }
+  catch (e) { process.stderr.write('mock-llm: Szenarien nicht ladbar: ' + e.message + '\n'); raw = []; }
+  raw = raw.concat(extraScenarios);
   // Ein verfehlter Platzhalter darf nicht alle Szenarien kosten: unaufgeloest weiterreichen (die betroffenen matchen dann nicht).
   try { return resolveDatePlaceholders(raw); }
   catch (e) { process.stderr.write('mock-llm: Datums-Platzhalter ungueltig, Szenarien unaufgeloest: ' + e.message + '\n'); return raw; }
@@ -419,6 +424,19 @@ const server = http.createServer((req, res) => {
     logLine({ method: '__upstream_error', name: upstreamErrorAll });
     res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, name: upstreamErrorAll })); return;
   }
+  if (req.url === '/__scenarios' && req.method === 'POST') {
+    const parts = [];
+    req.on('data', (c) => parts.push(c));
+    req.on('end', () => {
+      let list = null;
+      try { list = JSON.parse(Buffer.concat(parts).toString('utf8')); } catch (e) { /* 400 unten */ }
+      const ok = Array.isArray(list);
+      if (ok) extraScenarios = list;
+      logLine({ method: '__scenarios', ok, count: ok ? list.length : null });
+      res.writeHead(ok ? 200 : 400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok }));
+    });
+    return;
+  }
   // Verbindungs-Nummer je TCP-Verbindung (llm_gateway_test (o): frische vs. wiederverwendete Upstream-Verbindung).
   if (!req.socket.mockConn) req.socket.mockConn = ++connSeq;
   const conn = req.socket.mockConn;
@@ -532,5 +550,5 @@ if (require.main === module) {
     process.stdout.write('mock-llm (anthropic) listening on 127.0.0.1:' + PORT + ' (scenarios: ' + SCENARIOS_FILE + ')\n');
   });
 } else {
-  module.exports = { datePlaceholderValue, resolveDatePlaceholders };   // fuer scripts/dev/date_placeholder_test.ps1
+  module.exports = { datePlaceholderValue, resolveDatePlaceholders, server };   // fuer scripts/dev/date_placeholder_test.ps1
 }

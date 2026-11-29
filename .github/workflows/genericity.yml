@@ -705,6 +705,8 @@ jobs:
           core_args() {
             CORE_A=(--name "$LA_PROJECT-core" --label "io.lifeagents.install=$LA_PROJECT" --env LA_CORE=1 --env LA_PROJECT)
             if [ -n "${LA_CORE_PORTS:-}" ]; then CORE_A+=(--env LA_CORE_PORTS); fi
+            # Test-Weiche nur als Name (Wert aus der Umgebung des Schritts), wie setup.sh sie an den Kern reicht.
+            if [ -n "${LIFEAGENTS_TELEGRAM_API:-}" ]; then CORE_A+=(--env LIFEAGENTS_TELEGRAM_API); fi
             CORE_A+=(--mount type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock "$CORE_IMAGE" stack)
           }
           core() { core_args; docker run --rm -i "${CORE_A[@]}" "$@"; }
@@ -731,6 +733,30 @@ jobs:
             # hand-injected: so uebergibt die Start-App ihre Werte (app.env); genau diesen Bestand soll der Kern uebernehmen
             LA_PG_SUPERPW="$APP_PW" LA_MASTER_IMAGE="$1" LA_TS_HOSTNAME=bot \
               docker compose -p "$LA_PROJECT" -f provisioning/compose/compose.yml up -d --wait anchor postgres master edge
+          }
+          pq() { docker exec "$LA_PROJECT-postgres" psql -U postgres -d n8n -tAc "$1" | tr -d '[:space:]'; }
+          # dangling — literale executeWorkflow/toolWorkflow-Ziele ohne Workflow. n8n aktiviert so einen Workflow nicht
+          # (workflow-validation.service.ts): ein Kern-Workflow mit Verweis auf ein fehlendes Paket = tauber Bot. Muss in jedem
+          # Paket-Stand leer sein.
+          dangling() {
+            docker exec "$LA_PROJECT-postgres" psql -U postgres -d n8n -tA -c "
+              WITH refs AS (
+                SELECT w.name AS src, COALESCE(n->'parameters'->'workflowId'->>'value', n->'parameters'->>'workflowId') AS tgt
+                FROM public.workflow_entity w, json_array_elements(w.nodes) n
+                WHERE n->>'type' IN ('n8n-nodes-base.executeWorkflow','@n8n/n8n-nodes-langchain.toolWorkflow'))
+              SELECT src || ' -> ' || tgt FROM refs
+              WHERE tgt IS NOT NULL AND tgt <> '' AND left(tgt,1) <> '='
+                AND NOT EXISTS (SELECT 1 FROM public.workflow_entity t WHERE t.id = refs.tgt)"
+          }
+          assert_no_dangling() {
+            local d; d="$(dangling)"
+            [ -z "$d" ] || { echo "FAIL lose Workflow-Verweise ($1):"; echo "$d"; return 1; }
+          }
+          # search_path einer Rolle (Teil "search_path=…" aus rolconfig, Leerraum vereinheitlicht)
+          role_path() {
+            docker exec "$LA_PROJECT-postgres" psql -U postgres -d n8n -tAc \
+              "SELECT s FROM pg_roles r, unnest(r.rolconfig) s WHERE r.rolname='$1' AND s LIKE 'search_path=%'" \
+              | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//'
           }
           CORE
 
@@ -808,6 +834,69 @@ jobs:
           for _ in $(seq 1 30); do docker exec "$LA_PROJECT-master" grep -q '^LAST_TICK=' /var/lib/lifeagents/update-tick.state 2>/dev/null && break; sleep 5; done
           docker exec "$LA_PROJECT-master" cat /var/lib/lifeagents/update-tick.state \
             || { echo "FAIL tick loop wrote no update-tick.state within 150 s"; docker top "$LA_PROJECT-master"; exit 1; }
+          docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
+
+      # Nur Kern, dann ein Paket: beweist, dass der Paket-Weg generisch ist (nicht heimlich an finance gebunden) und dass in
+      # jedem Paket-Stand (nur Kern, +career, Update mit abgeschaltetem career, nach Deinstallation) kein Workflow auf einen
+      # fehlenden zeigt. Die Installation oben lief mit --packages none.
+      - name: Bare core is package-neutral (no package schema, base search_path, no dangling workflow refs)
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/core.sh"
+          test "$(pq "SELECT status FROM core.package_registry WHERE package='core'")" = active
+          test "$(pq "SELECT count(*) FROM core.package_registry WHERE package <> 'core'")" = 0
+          test "$(pq "SELECT to_regnamespace('finance') IS NULL")" = t
+          test "$(pq "SELECT to_regnamespace('career') IS NULL")" = t
+          # core_ro kennt nur die Basis-Schemas: kein finance fest verdrahtet, noch kein Paket-Schwanz.
+          p="$(role_path core_ro)"; echo "core_ro: $p"
+          test "$p" = "search_path=pg_catalog, agent, core"
+          assert_no_dangling 'nur Kern'
+          # Ein Befehl/Agent eines fehlenden Pakets bekommt eine freundliche Antwort statt eines Absturzes.
+          test "$(pq "SELECT core.fn_package_status('{\"package\":\"estate\"}'::jsonb)->>'reason'")" = not_installed
+
+      - name: Add the career package on top (the generic per-package path; finance still absent, career in both role paths)
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/core.sh"
+          docker exec "$LA_PROJECT-master" lifeagents package install career
+          docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
+          test "$(pq "SELECT status FROM core.package_registry WHERE package='career'")" = active
+          test "$(pq "SELECT to_regnamespace('finance') IS NULL")" = t
+          test "$(pq "SELECT to_regnamespace('career') IS NOT NULL")" = t
+          owner="$(docker exec "$LA_PROJECT-master" sh -c "sed -n 's/^DB_POSTGRESDB_USER=//p' /etc/n8n/n8n.env | head -n1")"
+          [ -n "$owner" ]
+          for role in core_ro "$owner"; do
+            p="$(role_path "$role")"; echo "$role: $p"
+            case "$p" in *career*) : ;; *) echo "FAIL search_path von $role ohne career"; exit 1 ;; esac
+          done
+          assert_no_dangling 'Kern + career'
+
+      - name: Update keeps the installed set (career switched off stays off; no other package appears)
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/core.sh"
+          m="$LA_PROJECT-master"
+          docker exec "$m" lifeagents package deactivate career
+          # Wie `lifeagents update`: ohne --packages -> Kern + die installierten Pakete.
+          docker exec "$m" node /tmp/render_ci_answers.js --reach tunnel --packages none --backup "$RUNNER_TEMP/bk-wizard" \
+            | docker exec -i "$m" sh -c 'umask 077; cat > /run/lifeagents-wizard/answers.env'
+          # hand-injected: wie im Erstlauf (Bot-Aufrufe auf den Mock, Gateway ohne Aufwaermen); ein Lauf ohne sie setzte die Credential-Adresse auf api.telegram.org zurueck
+          docker exec -e LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:8089 -e LLM_GATEWAY_KEEPALIVE_HOURS=0 "$m" bash /opt/lifeagents/provisioning/provision.sh --profile release --unattended /run/lifeagents-wizard/answers.env
+          docker exec "$m" rm -f /run/lifeagents-wizard/answers.env
+          test "$(pq "SELECT status FROM core.package_registry WHERE package='career'")" = inactive
+          test "$(pq "SELECT count(*) FROM core.package_registry WHERE package NOT IN ('core','career')")" = 0
+          test "$(pq "SELECT to_regnamespace('finance') IS NULL")" = t
+          assert_no_dangling 'nach dem Update'
+
+      - name: Uninstall career — the core stays runnable (registry clean, no dangling workflow refs)
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/core.sh"
+          docker exec "$LA_PROJECT-master" lifeagents package uninstall career --yes
+          test "$(pq "SELECT count(*) FROM core.package_registry WHERE package='career'")" = 0
+          assert_no_dangling 'nach der Deinstallation'
+          # Die Deinstallation startet n8n einmal neu (pkg_teardown.sh): erst nach readiness pruefen.
+          for _ in $(seq 1 60); do curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:${LA_EDGE_PORT}/healthz/readiness" && break; sleep 3; done
           docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
 
       - name: Pair the owner (real ingress, Telegram mock) — the update card and its tap need a paired owner
@@ -1056,6 +1145,59 @@ jobs:
           test "$(docker exec "$m" lifeagents version)" = v9.1.0
           docker exec "$m" bash /opt/lifeagents/provisioning/doctor.sh
 
+      # Proxy-Hintertuer (lib/reach.sh, Weg proxy): nur eine Antwort-Datei setzt ihn, der Wizard bietet ihn nicht an. Ein
+      # eigener Reverse Proxy im Heimnetz erreicht den Bot ueber lan (Port 5678 am Rechner), lan gibt genau die Pfad-Liste des
+      # Rands frei. Weg wie setup.sh --answers: Antworten ueber stdin an den Kern (`stack install`), der Kern an provision.sh.
+      # Werte erfunden (example.test, TEST-NET-2 nach RFC 5737).
+      - name: Proxy path from an answer file (REACH_MODE=proxy) — lan answers on 5678 with the public path list only
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/core.sh"
+          m="$LA_PROJECT-master"
+          # Die Attrappe merkt sich setWebhook: n8n meldet den Bot beim Aktivieren auf DOMAIN an, doctor fragt das per getWebhookInfo ab.
+          docker exec "$m" curl -sf 'http://127.0.0.1:8089/__webhook?track=1' >/dev/null
+          # Der master wurde beim Update neu angelegt: der Renderer liegt nicht mehr in /tmp.
+          docker cp tests/wizard/render_ci_answers.js "$m:/tmp/render_ci_answers.js"
+          docker exec "$m" node /tmp/render_ci_answers.js --reach tunnel --packages none --backup "$RUNNER_TEMP/bk-wizard" \
+            | grep -v -e '^REACH_MODE=' -e '^DOMAIN=' -e '^TRUSTED_PROXIES=' > "$RUNNER_TEMP/proxy.env"
+          printf '%s\n' 'REACH_MODE=proxy' 'DOMAIN=bot.example.test' 'TRUSTED_PROXIES=198.51.100.0/24' 'LLM_GATEWAY_KEEPALIVE_HOURS=0' >> "$RUNNER_TEMP/proxy.env"
+          # hand-injected: LIFEAGENTS_TELEGRAM_API ist die Test-Weiche der Positivliste SC_TEST_SWITCHES (lib/stack_core.sh); der Kern reicht sie nur als Name an provision.sh
+          export LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:8089
+          # core_run liest stdin aus /dev/null; die Antworten kommen hier wie bei setup.sh ueber stdin. Kern aus dem Abbild des
+          # laufenden master (nach dem Update b), sonst gaebe ihn der Kern von a dorthin weiter.
+          test "$(docker inspect -f '{{.Config.Image}}' "$m")" = "$B_REF"
+          rc=0; CORE_IMAGE="$B_REF" core install --json -- --profile release < "$RUNNER_TEMP/proxy.env" > "$RUNNER_TEMP/core-proxy.jsonl" 2> "$RUNNER_TEMP/core-proxy.err" || rc=$?
+          unset LIFEAGENTS_TELEGRAM_API
+          cat "$RUNNER_TEMP/core-proxy.jsonl"
+          [ "$rc" = 0 ] || { tail -n 40 "$RUNNER_TEMP/core-proxy.err"; echo "FAIL stack install (proxy): Exit $rc"; exit 1; }
+          core_res proxy | jq -e '.ok and .provision_exit == 0'
+          docker exec "$m" test ! -e /run/lifeagents-wizard/answers.env
+          # Die drei Werte bleiben in core.env (ein Update und ein Rechnerwechsel per --answers behalten den Weg).
+          docker exec "$m" grep -qx 'REACH_MODE=proxy' /etc/lifeagents/core.env
+          docker exec "$m" grep -qx 'DOMAIN=bot.example.test' /etc/lifeagents/core.env
+          docker exec "$m" grep -qx 'TRUSTED_PROXIES=198.51.100.0/24' /etc/lifeagents/core.env
+          test "$(docker inspect -f '{{.State.Running}}' "$LA_PROJECT-lan")" = true
+          docker port "$LA_PROJECT-lan" | tee "$RUNNER_TEMP/lan.ports"
+          grep -q '^5678/tcp -> ' "$RUNNER_TEMP/lan.ports"
+          body() { curl -s --path-as-is --max-time 5 "$@" || true; }
+          # lan reicht an edge:8088 weiter; die Liste laedt edge binnen 5 s nach dem Ende der Installation.
+          for _ in $(seq 1 15); do [ "$(body http://127.0.0.1:5678/webhook/ci-nope)" != "Not Found" ] && break; sleep 2; done
+          # Oeffentlich: landet bei n8n (JSON-Antwort von n8n), nie die 404 des Rands ("Not Found" als Klartext).
+          for p in /webhook/ci-nope /webhook-waiting/ci-nope; do
+            b="$(body "http://127.0.0.1:5678$p")"; echo "$p -> ${b:0:80}"
+            [ -n "$b" ] && [ "$b" != "Not Found" ] || { echo "FAIL $p erreicht n8n ueber lan nicht"; exit 1; }
+          done
+          b="$(body -X POST -H 'Content-Type: application/json' --data '{}' http://127.0.0.1:5678/webhook-waiting-telegram)"
+          [ "$b" != "Not Found" ] || { echo "FAIL /webhook-waiting-telegram ueber lan gesperrt"; exit 1; }
+          # Gesperrt: Editor, REST, API, Gesundheit, Wizard-Pfade, Tricks mit .. und Kodierung -> genau die 404 des Rands.
+          for p in / /rest/settings /rest/login /api/v1/workflows /healthz /signin /start /webhook /webhook-test/ci-nope /webhook-waiting-telegramx \
+                   /webhook/../rest/settings /webhook/%2e%2e/rest/settings /webhook%2f..%2frest%2fsettings; do
+            b="$(body "http://127.0.0.1:5678$p")"
+            [ "$b" = "Not Found" ] || { echo "FAIL $p ist ueber lan oeffentlich: ${b:0:120}"; exit 1; }
+          done
+          out="$(docker exec "$m" bash /opt/lifeagents/provisioning/doctor.sh)" || { printf '%s\n' "$out"; exit 1; }
+          printf '%s\n' "$out" | grep -F 'Proxy-Weg: Eingang für den eigenen Reverse Proxy läuft'
+
       - name: doctor sees a separated namespace after a lone anchor restart (Einwand 17)
         run: |
           set -euo pipefail
@@ -1137,13 +1279,14 @@ jobs:
           docker ps -a --filter "label=io.lifeagents.install=$LA_PROJECT" --format '{{.Names}}' | sort | while read -r c; do
             docker inspect -f '{{.Name}} {{.State.Status}} paused={{.State.Paused}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} restarts={{.RestartCount}} started={{.State.StartedAt}} finished={{.State.FinishedAt}}' "$c" 2>&1 || true
           done
-          for c in master n8n postgres gateway edge tailscale swap; do echo "=== $c"; docker logs --tail 80 "$LA_PROJECT-$c" 2>&1 || true; done
+          for c in master n8n postgres gateway edge tailscale lan swap; do echo "=== $c"; docker logs --tail 80 "$LA_PROJECT-$c" 2>&1 || true; done
           docker exec "$LA_PROJECT-master" sh -c 'cat /var/lib/lifeagents/master-swap/state; tail -n 60 /var/lib/lifeagents/log/*.log' 2>&1 || true
 
       - name: Teardown (only our project + the neighbour)
         if: always()
         run: |
           docker rm -fv "$LA_PROJECT-tgmock" >/dev/null 2>&1 || true   # der Mock haengt am anchor: zuerst weg
+          docker rm -fv "$LA_PROJECT-lan" >/dev/null 2>&1 || true      # Profil proxy: down ohne Profil liesse ihn samt Netz stehen
           docker compose -p "$LA_PROJECT" -f provisioning/compose/compose.yml down -v --remove-orphans || true
           docker rm -fv "$LA_PROJECT-swap" "$LA_PROJECT-tgmock" >/dev/null 2>&1 || true
           docker volume rm "${LA_PROJECT}_fremd" "${LA_PROJECT}_shared" "${LA_PROJECT}_gw_code" "${LA_PROJECT}_n8n_patches" >/dev/null 2>&1 || true

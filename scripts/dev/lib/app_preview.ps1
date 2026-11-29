@@ -26,6 +26,7 @@
 $script:AppPreviewUtf8NoBom = [System.Text.UTF8Encoding]::new($false)
 # Shell-Keys wie v_shell in core.fn_app_screen (Titel, Neu laden, Luecke, leer, Summe, Formate) + das ok-Banner (-CalmHome)
 $script:AppPreviewShellKeys = @('core.app.title', 'core.app.reload', 'core.app.ask_chat', 'core.app.gap', 'core.app.nothing', 'core.app.sum',
+                                'core.app.symbol_for', 'core.app.symbol_change', 'core.app.close',
                                 'core.fmt.empty', 'core.fmt.default_suffix', 'core.fmt.yes', 'core.fmt.no', 'core.fmt.removed',
                                 'core.app.all_good', 'core.app.error.denied')
 
@@ -121,6 +122,10 @@ function Get-AppPreviewPage {
              "  try { body = JSON.parse((opts && opts.body) || '{}'); } catch (e) { body = {}; }" +
              "  var home = D.screens[0].screen;" +
              "  var withBanners = function (s) { return Object.assign({}, D.views[s], { banners: s === home ? D.banners : [] }); };" +
+             "  if (typeof body.action === 'string') { var m = body.action.match(/^(acem:[0-9]+):(.+)$/), nm = '';" +
+             "    if (m) JSON.stringify(D.views, function (k, v) { if (v && v.kind === 'account' && v.tap === m[1]) { v.symbol = m[2]; nm = v.name; } return v; });" +
+             "    resp = m ? { ok: true, toast: m[2] + ' ' + nm } : { ok: false, code: 'malformed' };" +
+             "    return Promise.resolve({ ok: true, json: function () { return Promise.resolve(resp); } }); }" +
              "  if (!body.screen) { resp = { ok: true, ui: D.ui, screens: D.screens, bot: D.bot, first: { screen: home, view: withBanners(home) } }; }" +
              "  else if (D.views[body.screen]) { resp = { ok: true, ui: D.ui, view: withBanners(body.screen) }; }" +
              "  else { resp = { ok: false, code: 'unknown_screen' }; }" +

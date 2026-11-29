@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # session_status_hook_test.ps1 -- prueft .claude/hooks/session_status.ps1 mit erfundenen Hook-Eingaben in einem Wegwerf-Repo
 # samt Worktree: je Ereignis der erwartete Status-Zettel (Vertrag mit scripts/lib/session_watch.ps1), kein Befehlstext und
-# keine Pfade im Zettel, bei kaputter Eingabe Exit 0 ohne Zettel, Eigenzeit ueber dem reinen Shell-Start unter 200 ms.
+# keine Pfade im Zettel, bei kaputter Eingabe Exit 0 ohne Zettel, Eigenzeit ueber dem Shell-Start im Rahmen.
 # Laeuft mit der Shell, die den Test startet (powershell 5.1 oder pwsh 7). Kein Docker, kein Netz.
 # Usage: .\scripts\dev\session_status_hook_test.ps1   Exit-Code = Anzahl roter Faelle.
 . (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
@@ -180,10 +180,12 @@ try {
     Check 'kaputter_alter_zettel_ersetzt' ((Get-Note 's1').state -eq 'working')
     Check 'keine_temp_dateien' (@(Get-ChildItem $dir -File | Where-Object { $_.Extension -ne '.json' }).Count -eq 0)
 
-    # Laufzeit: Eigenzeit ueber dem Start derselben Shell mit leerer Skriptdatei, je Minimum aus 7 Laeufen (Fremdlast treibt sonst den Wert).
-    $json = New-Payload 's1' 'PostToolUse' | ConvertTo-Json -Compress
+    # Laufzeit: Eigenzeit ueber dem Start derselben Shell mit leerer Skriptdatei, abwechselnd gemessen, je Minimum aus 7.
+    # Ziel sind unter 200 ms (Ruhe: rund 180). Die Grenze hat Abstand und waechst mit dem Shell-Start, weil Fremdlast
+    # (Commit-/Push-Haken, CI) beide streckt: bei 600 ms Start wurden ueber 400 ms Eigenzeit gemessen.
     $empty = Join-Path $root 'empty.ps1'
     [IO.File]::WriteAllText($empty, 'exit 0')
+    $json = New-Payload 's1' 'PostToolUse' | ConvertTo-Json -Compress
     $base = @(); $full = @()
     foreach ($i in 1..7) {
         $base += (Measure-Command { $null = Invoke-NativeStdinBytes -FilePath $shell -ArgumentList ($shellArgs + @('-File', $empty)) -InputText $json -CaptureOutput }).TotalMilliseconds
@@ -192,8 +194,18 @@ try {
     $minFull = ($full | Measure-Object -Minimum).Minimum
     $minBase = ($base | Measure-Object -Minimum).Minimum
     $own = $minFull - $minBase
-    Check 'eigenzeit_unter_200ms' ($own -lt 200) ("eigen {0:N0} ms, gesamt {1:N0} ms, Shell-Start {2:N0} ms" -f $own, $minFull, $minBase)
-    Write-Host ("  Messung: eigen {0:N0} ms, gesamt {1:N0} ms" -f $own, $minFull)
+    $limit = [Math]::Max(400, 1.5 * $minBase)
+    $timing = "eigen {0:N0} ms, Grenze {1:N0}, gesamt {2:N0}, Shell-Start {3:N0}" -f $own, $limit, $minFull, $minBase
+    Check 'eigenzeit_im_rahmen' ($own -lt $limit) $timing
+    Write-Host "  Messung: $timing"
+
+    # Lastunabhaengig: ein fremdes Programm je Werkzeug-Aufruf waere der teure Fehler.
+    $code = foreach ($f in $hook, (Join-Path $PSScriptRoot '..\lib\session_status.ps1')) {
+        [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f).Path, [ref]$null, [ref]$null).FindAll({ param($a) $a -is [System.Management.Automation.Language.CommandAst] }, $true) |
+            ForEach-Object { if ($_.GetCommandName()) { $_.GetCommandName() } }
+    }
+    $external = @($code | Where-Object { $_ -match '^(git|gh|docker|cmd|powershell|pwsh)(\.exe)?$|^(Start-Process|Start-Job|Invoke-WebRequest|Invoke-RestMethod)$' })
+    Check 'hook_startet_kein_programm' (@($code).Count -gt 0 -and $external.Count -eq 0) ($external -join ', ')
 } finally {
     $env:CLAUDE_PROJECT_DIR = $savedProject
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue

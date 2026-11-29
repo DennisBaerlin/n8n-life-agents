@@ -1712,6 +1712,8 @@ fail=1' "$(dd_tsw 99 3)"
 #    laufenden n8n-Containers, nicht aus dem Pin von provision.sh. Sonst ergaebe dieselbe Instanz je Einstieg (Installer
 #    mit Pin, CLI ohne) zwei Fingerabdruecke und jeder CLI-Lauf spielte alle Workflows neu ein.
 # shellcheck source=/dev/null
+. "$ROOT/provisioning/lib/seed_data.sh"   # wf_index_rows (wie in provision.sh und lifeagents immer mit geladen)
+# shellcheck source=/dev/null
 . "$ROOT/provisioning/lib/deploy_workflows.sh"
 gx() {   # gx <N8N_VERSION|-> <Image des n8n-Containers|-> -> Kontext-Zeile
   ( export LIFEAGENTS_RUNTIME=compose LA_PROJECT=t LA_N8N_CONTAINER=t-n8n; N8N_ENV_FILE="$W/gx.env"; : > "$N8N_ENV_FILE"
@@ -2522,5 +2524,8 @@ rh_has RH.klassisch-unveraendert "$RHK" 'dropdb'
 
 # ---------------------------------------------------------------------------- SH: Fallen der Shell (argv, stderr, Sperre, pipefail)
 . "$(dirname "${BASH_SOURCE[0]}")/shell_trap_cases.sh"
+
+# ---------------------------------------------------------------------------- ZL: Zweitlauf ohne Aenderung (Seed-Fingerabdruck, Deploy ohne jq je Datei)
+. "$(dirname "${BASH_SOURCE[0]}")/zweitlauf_cases.sh"
 
 exit "$fails"

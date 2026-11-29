@@ -142,11 +142,17 @@ $archiveMeta = [ordered]@{ v = 1; tree = $img.Tree; answers = (Get-TestStackSha2
     compose = (Get-TestStackSha256 $composeText); state = ($StateVolumes -join ' ') }
 $archiveMetaJson = $archiveMeta | ConvertTo-Json -Compress
 
-# Invoke-ArchiveTar <tar-Befehl> <Ordner> <zusaetzliche --mount-Argumente> -- Kurzlauf aus dem eigenen Abbild ohne Netz, der
-# Ordner auf dem Rechner haengt unter /out. Volume-Namen sind feste Bezeichner aus runtime.sh ([a-z0-9_]).
 # Abgeleitete Volumes, die es gibt: ein Profil-Dienst, der nicht laeuft (lan, wan), hat keins, und ein --mount auf einen fehlenden
 # Namen legte ein Volume ohne die Etiketten von Compose an.
 function Get-ExistingDerivedVolumes { return @($DerivedVolumes | Where-Object { (Invoke-Native docker @('volume', 'inspect', (& $Names.Volume $_))).Code -eq 0 }) }
+# Split-ArchivePath <pfad> -> Ordner + Dateiname; der Name geht unquotiert in sh -c, darum nur [A-Za-z0-9._-].
+function Split-ArchivePath([string]$Path) {
+    $full = Resolve-ArchivePath $Path; $leaf = Split-Path -Leaf $full
+    if ($leaf -cnotmatch '^[A-Za-z0-9._-]+$') { throw "Archiv-Dateiname '$leaf' nur aus Buchstaben, Ziffern, . _ -." }
+    return [pscustomobject]@{ Full = $full; Dir = (Split-Path -Parent $full); Leaf = $leaf }
+}
+# Invoke-ArchiveTar <tar-Befehl> <Ordner> <zusaetzliche --mount-Argumente> -- Kurzlauf aus dem eigenen Abbild ohne Netz, der
+# Ordner auf dem Rechner haengt unter /out. Volume-Namen sind feste Bezeichner aus runtime.sh ([a-z0-9_]).
 function Invoke-ArchiveTar([string]$Sh, [string]$Dir, [string[]]$Mounts) {
     $a = @('run', '--rm', '--network', 'none', '--label', "lifeagents.worktree=$RepoRoot", '--mount', "type=bind,src=$Dir,dst=/out") + $Mounts
     $r = Invoke-Native docker ($a + @($Names.Image, 'sh', '-c', $Sh))
@@ -158,9 +164,8 @@ if ($ExportArchive) {
     # abgeleiteten Volumes, die nach der Installation niemand mehr schreibt.
     if (-not (Test-StackInstalled)) { throw '-ExportArchive braucht einen eingerichteten Verbund (erst ohne Schalter oder mit -Reset).' }
     if ((Get-TestStackSnapshotKeyStored $Names $StateVolumes) -ne $key) { throw '-ExportArchive: Schnappschuss fehlt oder passt nicht zum Arbeitsstand (erst -Reset).' }
-    $path = Resolve-ArchivePath $ExportArchive
-    $dir = Split-Path -Parent $path; $leaf = Split-Path -Leaf $path
-    if ($leaf -cnotmatch '^[A-Za-z0-9._-]+$') { throw "-ExportArchive: Dateiname '$leaf' nur aus Buchstaben, Ziffern, . _ -." }
+    $ap = Split-ArchivePath $ExportArchive
+    $path = $ap.Full; $dir = $ap.Dir; $leaf = $ap.Leaf
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     Remove-Item $path, "$path.meta" -Force -ErrorAction SilentlyContinue
     $mounts = @(foreach ($s in $StateVolumes) { '--mount'; "type=volume,src=$(& $Names.Snapshot $s),dst=/from/$s,readonly" }) +
@@ -199,7 +204,7 @@ function Resume-Stack {
 
 $mode = if (-not (Test-StackInstalled)) { 'cold' } elseif ($Reset) { 'reset' } else { 'warm' }
 if ($ImportArchive) {
-    $path = Resolve-ArchivePath $ImportArchive
+    $ap = Split-ArchivePath $ImportArchive; $path = $ap.Full
     $why = ''
     if ($mode -ne 'cold') { $why = 'Verbund ist schon eingerichtet' }
     elseif (-not (Test-Path $path) -or -not (Test-Path "$path.meta")) { $why = 'Datei oder .meta fehlt' }
@@ -219,6 +224,33 @@ if ($mode -eq 'reset') {
         $mode = 'cold'
     }
 }
+if ($mode -eq 'archive') {
+    # `stack up` legt Volumes (mit den Etiketten des Kerns) und Container an wie beim kalten Weg; der Inhalt kommt dann aus dem
+    # Archiv statt aus einer Installation. Scheitert ein Schritt, wird alles Eigene abgebaut und kalt installiert (nie halber Stand).
+    try {
+        Remove-TestStackSnapshot $Names $StateVolumes
+        Wait-SubstrateSlot -Own $Names.Project
+        New-TestStackPgdata $Names $RepoRoot
+        Write-Step "stack up (Archiv) ..."
+        Start-Stack
+        if (Remove-SlotReservation -Container $Names.Project) { Write-Host "Reservierung fuer $($Names.Project) eingeloest." }
+        New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
+        Remove-TestStackSideContainers $Names
+        Stop-TestStackContainers $Names
+        Write-Step 'Archiv in die Volumes ...'
+        $all = @($StateVolumes) + @(Get-ExistingDerivedVolumes)
+        $mounts = @(foreach ($s in $all) { '--mount'; "type=volume,src=$(& $Names.Volume $s),dst=/to/$s" })
+        $sh = 'set -e; for v in ' + ($all -join ' ') + '; do find /to/$v -mindepth 1 -delete; done; tar -C /to --numeric-owner -xpf /out/' + $ap.Leaf
+        Invoke-ArchiveTar $sh $ap.Dir $mounts
+        Write-Step 'Schnappschuss der Daten-Volumes ...'
+        New-TestStackSnapshot $Names $StateVolumes $key $RepoRoot
+        Resume-Stack
+    } catch {
+        Write-Step "Archiv nicht genutzt: Einspielen scheiterte ($($_.Exception.Message)) - abbauen, kalt neu."
+        Remove-OwnStack -WithSnapshot
+        $mode = 'cold'
+    }
+}
 if ($mode -eq 'cold') {
     Remove-TestStackSnapshot $Names $StateVolumes
     Wait-SubstrateSlot -Own $Names.Project
@@ -230,26 +262,6 @@ if ($mode -eq 'cold') {
     Install-Stack
     Write-Step 'Schnappschuss der Daten-Volumes ...'
     Stop-TestStackContainers $Names
-    New-TestStackSnapshot $Names $StateVolumes $key $RepoRoot
-    Resume-Stack
-} elseif ($mode -eq 'archive') {
-    # `stack up` legt Volumes (mit den Etiketten des Kerns) und Container an wie beim kalten Weg; der Inhalt kommt dann aus dem
-    # Archiv statt aus einer Installation. Ein Fehler hier bricht ab (kein stiller Rueckfall auf halbem Stand).
-    Remove-TestStackSnapshot $Names $StateVolumes
-    Wait-SubstrateSlot -Own $Names.Project
-    New-TestStackPgdata $Names $RepoRoot
-    Write-Step "stack up (Archiv) ..."
-    Start-Stack
-    if (Remove-SlotReservation -Container $Names.Project) { Write-Host "Reservierung fuer $($Names.Project) eingeloest." }
-    New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
-    Remove-TestStackSideContainers $Names
-    Stop-TestStackContainers $Names
-    Write-Step 'Archiv in die Volumes ...'
-    $all = @($StateVolumes) + @(Get-ExistingDerivedVolumes)
-    $mounts = @(foreach ($s in $all) { '--mount'; "type=volume,src=$(& $Names.Volume $s),dst=/to/$s" })
-    $sh = 'set -e; for v in ' + ($all -join ' ') + '; do find /to/$v -mindepth 1 -delete; done; tar -C /to --numeric-owner -xpf /out/' + (Split-Path -Leaf $path)
-    Invoke-ArchiveTar $sh (Split-Path -Parent $path) $mounts
-    Write-Step 'Schnappschuss der Daten-Volumes ...'
     New-TestStackSnapshot $Names $StateVolumes $key $RepoRoot
     Resume-Stack
 } elseif ($mode -eq 'reset') {

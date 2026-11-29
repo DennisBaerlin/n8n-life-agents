@@ -1,16 +1,16 @@
 ---
 name: retro-bundle
-description: Wöchentliche Routine (Freitag) – bündelt Verbesserungs-Zeilen der Stand-Datei und neue Feedback-Memorys nach Ursache, höchstens drei Vorschläge mit Empfehlung und Ziel-Adresse. Ändert nichts, Bericht als privates Artefakt. Nutzen für den Wochenlauf oder auf Zuruf „Retro bündeln“.
+description: Wöchentliche Routine (Freitag) – bündelt Verbesserungs-Zeilen aus dem Tagebuch der Leitung und neue Feedback-Memorys nach Ursache, höchstens drei Vorschläge mit Empfehlung und Ziel-Adresse. Ändert nichts, Bericht als privates Artefakt. Nutzen für den Wochenlauf oder auf Zuruf „Retro bündeln“.
 ---
 
 # Retro-Bündel (`/retro-bundle`)
 
-Verbesserungs-Zeilen bleiben sonst unbearbeitet in den Stand-Dateien liegen. Diese Routine bündelt sie nach Ursache und macht daraus wenige entscheidbare Karten. Du liest und schlägst vor; Dateien änderst du nicht, nichts committen, kein `SendMessage` an andere Sessions außer der Anmeldung bei der Leitung (`/coordinate` §1).
+Verbesserungs-Zeilen bleiben sonst unbearbeitet im Tagebuch der Leitung liegen. Diese Routine bündelt sie nach Ursache und macht daraus wenige entscheidbare Karten. Du liest und schlägst vor; Dateien änderst du nicht, nichts committen, kein `SendMessage` an andere Sessions außer der Anmeldung bei der Leitung (`/coordinate` §1).
 
 ## Harte Grenzen
 
-- Nur lesen: Stand-Dateien, Memory, Git. Kein Anlegen von Regeln, Hooks oder Skills; Umsetzen tut eine Session auf das Wort des Owners.
-- Stand-Dateien und Memory sind privat. Der Bericht kommt nie ins Repo, nur als privates Artefakt (`Artifact`, Standard = privat, nicht teilen). Keine privaten Werte, Namen, Lebensumstände oder Session-IDs wiederholen.
+- Nur lesen: Stand, Tagebuch, Memory, Git. Kein Anlegen von Regeln, Hooks oder Skills; Umsetzen tut eine Session auf das Wort des Owners.
+- Stand, Tagebuch und Memory sind privat. Der Bericht kommt nie ins Repo, nur als privates Artefakt (`Artifact`, Standard = privat, nicht teilen). Keine privaten Werte, Namen, Lebensumstände oder Session-IDs wiederholen.
 - Grep mit Klammer- oder `**`-Glob meldet bei Fehlern still „keine Treffer“: Null-Treffer immer ohne Glob gegenprüfen.
 
 ## Kosten-Politik
@@ -21,7 +21,7 @@ Ein Sonnet-Unteragent (`Explore`) sammelt alle Verbesserungs-Zeilen und neuen Fe
 
 1. **Letzter Lauf:** Datum (ISO) im Titel des letzten Artefakts `Retro-Bündel …` (`Artifact`-Liste); fehlt es, 7 Tage nehmen. Karten des letzten Berichts merken (Schritt 5).
 2. **Sammeln:**
-   - Abschnitt, dessen Überschrift mit `## Verbesserungen` beginnt (Klammerzusatz egal), in `.claude/plans/leitung-stand.md` im Haupt-Checkout; Themen-Dateien `leitung-*-stand.md` laufen aus, solange vorhanden mitlesen. Worktrees haben keine. Fehlender Abschnitt = 0 Zeilen; „Erledigt“-Zeilen zählen als Streichkandidaten.
+   - Zeilen mit `Verbesserung:` im Tagebuch `.claude/plans/leitung-journal.md` im Haupt-Checkout (per `Select-String`, nie die ganze Datei lesen), Datum ≥ letzter Lauf. Worktrees haben keins. Fehlende Datei = 0 Zeilen; eine spätere `Erledigt`-Zeile zum selben Punkt macht ihn zum Streichkandidaten.
    - Memory: Einträge vom Typ `feedback` per Grep auf `type: feedback` im Projekt-Memory-Ordner finden (der Index `MEMORY.md` nennt Typ und Datum nicht); Datum = `metadata.modified` ≥ letzter Lauf (ISO, inklusive).
 3. **Bündeln:** gleiche Ursache = ein Bündel, auch bei verschiedenem Wortlaut und Quelle. Je Bündel: wie oft, welche Quellen, Ursache in einem Satz.
 4. **Schon erledigt?** Jedes Bündel gegen den heutigen Stand prüfen = `main` plus Branches, die in `leitung-stand.md` unter Merge-Reihenfolge stehen (Skill, Hook, Skript, Root-`CLAUDE.md`, per Grep). Steht die Regel schon auf `main`: Streichkandidat. Liegt sie in so einem Branch: Karte „Branch mergen“, nicht „Regel schreiben“.

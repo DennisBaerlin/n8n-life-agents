@@ -1,0 +1,151 @@
+﻿#Requires -Version 5.1
+# push_branch_test.ps1 -- prueft scripts/dev/push_branch.ps1 in einem Wegwerf-Repo mit Wegwerf-Remote (bare): Push nur aus
+# sauberem Ordner ohne laufenden Push, nie main/Tags, nie bei Push-Sperre oder fehlendem Stempel, eigene Test-Container,
+# volle Ausgabe im Log, GitHub-Laeufe nur nach Erfolg. Stempel und gh sind Ersatz-Skripte; kein Netz, kein Docker.
+# Usage: .\scripts\dev\push_branch_test.ps1   Exit-Code = Anzahl roter Faelle.
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$script:failed = 0
+$Script = Join-Path $PSScriptRoot 'push_branch.ps1'
+. (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+Clear-GitEnvironment
+$Utf8 = New-Object System.Text.UTF8Encoding($false)
+$root = Join-Path ([IO.Path]::GetTempPath()) ('push_test_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force $root | Out-Null
+
+function Check([string]$name, [bool]$ok, $detail) {
+    if ($ok) { Write-Host "[PASS] $name" }
+    else { Write-Host "[FAIL] $name"; if ($detail) { Write-Host ($detail | Out-String) }; $script:failed++ }
+}
+function Save([string]$path, [string]$text) { [IO.File]::WriteAllText($path, $text, $Utf8); $path }
+
+$stampOk = Save (Join-Path $root 'stamp_ok.ps1') 'exit 0'
+$stampBad = Save (Join-Path $root 'stamp_bad.ps1') "Write-Output 'Stempel fehlt'; exit 1"
+$ghLog = Join-Path $root 'gh_calls.txt'
+$downLog = Join-Path $root 'down_calls.txt'
+$down = Save (Join-Path $root 'down.ps1') "Add-Content -LiteralPath '$downLog' -Value (`$env:DBTEST_CONTAINER + ' ' + (`$args -join ' ')) -Encoding utf8; exit 0"
+$gh = Save (Join-Path $root 'gh.ps1') "Add-Content -LiteralPath '$ghLog' -Value (`$args -join ' ') -Encoding utf8; exit 0"
+$res = Join-Path $root 'res.txt'
+$logDir = Join-Path $root 'logs'
+$remote = Join-Path $root 'remote.git'
+
+function New-Repo([string]$name) {
+    $dir = Join-Path $root $name
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    Initialize-GitSandbox $dir
+    $script:sandbox = $dir
+    Write-SandboxFile 'a.txt' "eins`n"
+    Invoke-SandboxGit @('add', '-A')
+    Invoke-SandboxGit @('commit', '-qm', 'start')
+    Invoke-SandboxGit @('checkout', '-qb', 'feat/probe')
+    Write-SandboxFile 'b.txt' "zwei`n"
+    Invoke-SandboxGit @('add', '-A')
+    Invoke-SandboxGit @('commit', '-qm', 'probe')
+    $dir
+}
+function Run-Push([string]$repo, [string[]]$extra, [hashtable]$envs = @{}) {
+    if (Test-Path $ghLog) { Remove-Item $ghLog }
+    if (Test-Path $downLog) { Remove-Item $downLog }
+    $exe = (Get-Process -Id $PID).Path
+    $stamp = if ($extra -contains '-StampScript') { @() } else { @('-StampScript', $stampOk) }
+    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Script, '-RepoDir', $repo, '-Remote', 'origin') + $stamp + @(
+        '-GhScript', $gh, '-DbDownScript', $down, '-LogDir', $logDir, '-ReservationsFile', $res, '-InUsePorts', '55432') + $extra
+    $saved = @{}
+    foreach ($k in @('DBTEST_CONTAINER', 'DBTEST_PG_PORT', 'N8NTEST_CONTAINER', 'N8NTEST_PORT')) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); Set-Item "Env:$k" $null }
+    foreach ($k in $envs.Keys) { Set-Item "Env:$k" $envs[$k] }
+    $ErrorActionPreference = 'Continue'
+    try { $out = & $exe @argList 2>&1 | Out-String; $code = $LASTEXITCODE }
+    finally { foreach ($k in $saved.Keys) { Set-Item "Env:$k" $saved[$k] } }
+    @{ out = $out; code = $code; gh = $(if (Test-Path $ghLog) { [IO.File]::ReadAllText($ghLog) } else { '' })
+       down = $(if (Test-Path $downLog) { [IO.File]::ReadAllText($downLog) } else { '' }) }
+}
+function Remote-Has([string]$branch) {
+    $ErrorActionPreference = 'Continue'
+    & git -C $remote rev-parse --verify --quiet "refs/heads/$branch" *> $null
+    $LASTEXITCODE -eq 0
+}
+
+try {
+    $ErrorActionPreference = 'Continue'
+    & git init -q --bare $remote *> $null
+    $ErrorActionPreference = 'Stop'
+    $repo = New-Repo 'repo'
+    Invoke-SandboxGit @('remote', 'add', 'origin', $remote) $repo
+
+    # 1: sauberer Ordner, Stempel gueltig -> Push, Log, Laeufe
+    $r = Run-Push $repo @('-Branch', 'feat/probe')
+    Check '01_push_ok_exit_0' ($r.code -eq 0 -and (Remote-Has 'feat/probe')) $r
+    $log = @(Get-ChildItem $logDir -Filter '*.log' -ErrorAction SilentlyContinue)
+    Check '02_log_mit_voller_ausgabe' ($log.Count -eq 1 -and ([IO.File]::ReadAllText($log[0].FullName)) -match 'feat/probe' -and $r.out -match [regex]::Escape($log[0].Name)) $r
+    Check '03_laeufe_nach_erfolg' ($r.gh -match 'workflow run free-gates\.yml --ref feat/probe' -and $r.gh -match 'ci\.yml' -and $r.gh -match 'genericity\.yml') $r
+    Check '04_eigene_container' ($r.out -match 'DBTEST_CONTAINER=push-feat-probe-dbtest' -and $r.out -match 'DBTEST_PG_PORT=55433' -and $r.out -match 'N8NTEST_CONTAINER=push-feat-probe-n8ntest') $r
+    Check '05_wait_befehl' ($r.out -match 'check_ci_status\.ps1 -Wait free-gates -Sha [0-9a-f]{7,}') $r
+    Check '06b_eigene_test_db_abgebaut' ($r.down -match 'push-feat-probe-dbtest -Down') $r
+    $lock = Join-Path $repo '.git\push_branch.lock'
+    Check '06_sperrdatei_weg' (-not (Test-Path $lock)) $null
+
+    # 7: uncommittete Aenderung -> verweigert, nichts gepusht
+    Write-SandboxFile 'b.txt' "geaendert`n"
+    Invoke-SandboxGit @('commit', '-qam', 'zwei') $repo
+    Write-SandboxFile 'a.txt' "ungespeichert`n"
+    $r = Run-Push $repo @('-Branch', 'feat/probe')
+    Check '07_unsauber_verweigert' ($r.code -eq 2 -and $r.out -match 'uncommittet' -and -not $r.gh) $r
+    Invoke-SandboxGit @('checkout', '--', 'a.txt') $repo
+
+    # 8: laufender Push (lebende PID in der Sperrdatei) -> verweigert; tote PID -> geht durch
+    [IO.File]::WriteAllText($lock, "$PID", $Utf8)
+    $r = Run-Push $repo @('-Branch', 'feat/probe')
+    Check '08_laufender_push_verweigert' ($r.code -eq 2 -and $r.out -match 'laeuft schon' -and (Test-Path $lock)) $r
+    [IO.File]::WriteAllText($lock, '999999', $Utf8)
+    $r = Run-Push $repo @('-Branch', 'feat/probe')
+    Check '09_tote_sperre_ignoriert' ($r.code -eq 0 -and -not (Test-Path $lock)) $r
+
+    # 10: Stempel fehlt -> verweigert
+    $r = Run-Push $repo @('-Branch', 'feat/probe', '-StampScript', $stampBad)
+    Check '10_stempel_fehlt_verweigert' ($r.code -eq 2 -and $r.out -match 'Stempel' -and -not $r.gh) $r
+
+    # 11: Push-Sperre -> verweigert
+    New-Item -ItemType Directory -Force (Join-Path $repo '.claude') | Out-Null
+    $np = Save (Join-Path $repo '.claude\no_push.txt') 'gesperrt'
+    $r = Run-Push $repo @('-Branch', 'feat/probe')
+    Check '11_push_sperre_verweigert' ($r.code -eq 2 -and $r.out -match 'Push-Sperre') $r
+    Remove-Item $np
+
+    # 12: main und Tags nie ueber dieses Skript
+    $r = Run-Push $repo @('-Branch', 'main')
+    $r2 = Run-Push $repo @('-Branch', 'v1.2.3')
+    Check '12_main_und_tag_verweigert' ($r.code -eq 2 -and $r2.code -eq 2 -and -not (Remote-Has 'main')) @($r, $r2)
+
+    # 13: Branch nicht ausgecheckt -> verweigert
+    $r = Run-Push $repo @('-Branch', 'feat/gibtsnicht')
+    Check '13_nicht_ausgecheckt_verweigert' ($r.code -eq 2) $r
+
+    # 14: Push scheitert (Remote weiter, kein Fast-Forward) -> Exit 1, keine Laeufe
+    $other = Join-Path $root 'other'
+    $ErrorActionPreference = 'Continue'
+    & git clone -q $remote $other *> $null
+    $ErrorActionPreference = 'Stop'
+    $script:sandbox = $other
+    Invoke-SandboxGit @('checkout', '-q', 'feat/probe') $other
+    Write-SandboxFile 'c.txt' "fremd`n"
+    Invoke-SandboxGit @('add', '-A') $other
+    Invoke-SandboxGit @('commit', '-qm', 'fremd') $other
+    Invoke-SandboxGit @('push', '-q', 'origin', 'feat/probe') $other
+    $script:sandbox = $repo
+    Write-SandboxFile 'd.txt' "lokal`n"
+    Invoke-SandboxGit @('add', '-A') $repo
+    Invoke-SandboxGit @('commit', '-qm', 'lokal') $repo
+    $r = Run-Push $repo @('-Branch', 'feat/probe')
+    Check '14_push_rot_exit_1_ohne_laeufe' ($r.code -eq 1 -and -not $r.gh -and $r.out -match '\.log') $r
+    Check '14b_abbau_auch_nach_rotem_push' ($r.down -match '-Down') $r
+
+    # 15: gesetzte Container aus der Umgebung bleiben
+    $r = Run-Push $repo @('-Branch', 'feat/probe', '-NoRuns') @{ DBTEST_CONTAINER = 'eigen-dbtest'; DBTEST_PG_PORT = '55499' }
+    Check '15_vorhandene_container_bleiben' ($r.out -match 'DBTEST_CONTAINER=eigen-dbtest' -and $r.out -match 'DBTEST_PG_PORT=55499' -and -not $r.down) $r
+    $r = Run-Push $repo @('-Branch', 'feat/probe', '-NoRuns', '-KeepDb')
+    Check '16_keepdb_behaelt' (-not $r.down) $r
+} finally {
+    Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
+}
+if ($script:failed) { Write-Host "$($script:failed) rot" -ForegroundColor Red } else { Write-Host 'alle gruen' -ForegroundColor Green }
+exit $script:failed

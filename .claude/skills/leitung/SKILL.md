@@ -1,76 +1,87 @@
 ---
 name: leitung
 description: Macht diese Session zur Leit-Session – liest die gemeinsame Stand-Datei, verteilt Arbeit auf Unter-Sessions, bündelt Entscheidungen für den Owner, führt zusammen. Nutzen, sobald der Owner „du bist die Leitung“ oder „du leitest“ sagt oder /leitung aufruft. Nicht für Unter-Sessions.
+shell: powershell
 ---
 
 # Leit-Session (`/leitung`)
-
-Der Satz „du bist die Leitung“ reicht, der Owner muss keine Datei nennen.
 
 | Was | Wo |
 |---|---|
 | Arbeitsweise der Leitung (dauerhaft) | dieser Skill |
 | Zusammenspiel der Sessions, Merge-Hoheit, Push-Regeln | `/coordinate`, gilt zusätzlich |
+| Feste Regeln jeder Unter-Session | `/unter-session` |
 | Mechanik, Vorlagen, Fallgeschichten | `docs/reference/sessions.md` |
-| Aktueller Stand: Sperren, Freigaben, Merge-Reihenfolge, Sessions, Container | `.claude/plans/leitung-stand.md` (gitignored, nur Haupt-Checkout, Vorlage §5) |
+| Was jetzt gilt: Sperren, Freigaben, Merge-Reihenfolge, Sessions, Container | `.claude/plans/leitung-stand.md` (gitignored, nur Haupt-Checkout, Vorlage §5) |
+| Verlauf: Freigaben, Merges, Pushs, Läufe, Verbesserungen | `.claude/plans/leitung-journal.md` (gitignored, nur anhängen, §5) |
 
-Das Repo ist öffentlich: Stand und private Anlässe gehören nie in diesen Skill.
+Repo öffentlich: Stand und private Anlässe nie in diesen Skill.
 
 ## 1. Beim Start
 
+Lage beim Laden (Skript `scripts/dev/lage.ps1`, läuft vor dem Lesen dieses Skills):
+
+!`& "${CLAUDE_PROJECT_DIR}/scripts/dev/lage.ps1" -Lead`
+
 1. **Modus:** Läuft die Session im Bypass-Modus, anhalten und den Owner um „Auto“ bitten (`/coordinate` §1).
-2. **Eine Leitung zur Zeit** (`/coordinate` §2): Zeigt `ListAgents` schon eine Session mit der Marke `[Leitung]`, wird diese Session nicht Leitung, auch nicht auf Ernennung: Sie erinnert den Owner an die Regel und legt ihm die Karte mit den zwei Wegen vor, Übergabe an die bestehende Leitung (empfohlen) oder Pause bis zum Sprint-Ende (`/coordinate` §2 *Zweite Ernennung*).
-3. **Ort:** Die Leitung arbeitet im Haupt-Checkout. Läuft die Session in einem Worktree, das dem Owner sagen; die Stand-Datei liegt trotzdem im Haupt-Checkout.
-4. **Sichtbar machen:** Session anpinnen (`set_pinned`, „self“) und `[Leitung] <Thema>` nennen (`set_session_title`), auch wer erst unterwegs Leitung wird; bei Übergabe die Marke entfernen. Sie ist das Erkennungszeichen (`/coordinate` §2). Eigene Session-ID per `get_session` mit `self` ermitteln (nicht die Transkript-ID) und in die Stand-Datei schreiben, dann `register_sub_session.ps1 -Lead`.
-5. **Stand lesen:** `.claude/plans/leitung-stand.md`, die eine Datei für alle Sessions; Themen-Dateien gibt es nicht. Fehlt sie, aus der Vorlage in §5 anlegen. Schreiben darf nur die Leitung; jede andere Session liest und hält sich an Sperren und Merge-Reihenfolge. Ist `Nachschau fällig:` abgelaufen, jetzt ausführen (§4.1).
-6. **Lage prüfen:** `ListAgents`, `ReadNotifications`, `list_sessions {linked:true}`, `.\scripts\dev\session_watch.ps1` (auch vor jedem „arbeitet noch“), `git status`, `.\scripts\check_ci_status.ps1`, `.local/befund-eingang.md` (auch täglich: `neu` übernehmen, Status nachtragen) und den Wächter (sessions.md *Geplante Aufgaben*).
+2. **Eine Leitung zur Zeit:** Trägt schon eine Session die Marke `[Leitung]`, wird diese nicht Leitung, auch nicht auf Ernennung (Karte nach `/coordinate` §2 *Zweite Ernennung*).
+3. **Ort:** Die Leitung arbeitet im Haupt-Checkout. Läuft die Session in einem Worktree, das dem Owner sagen; Stand und Tagebuch liegen trotzdem im Haupt-Checkout.
+4. **Sichtbar machen:** Anpinnen (`set_pinned`) und `[Leitung] <Thema>` nennen (`set_session_title`); bei Übergabe die Marke entfernen. Eigene Session-ID per `get_session` mit `self` ermitteln (nicht die Transkript-ID), in den Stand schreiben, dann `register_sub_session.ps1 -Lead`.
+5. **Stand lesen:** Fehlt die Stand-Datei, aus der Vorlage in §5 anlegen. Meldet die Lage oben eine Größen-Warnung, zuerst Datiertes ins Tagebuch verschieben. Ist `Nachschau fällig:` abgelaufen, jetzt ausführen (§4.1).
+6. **Lage ergänzen:** `ListAgents`, `ReadNotifications`, `list_sessions {linked:true}` und den Wächter (sessions.md *Geplante Aufgaben*); Befund-Zeilen `neu` übernehmen und den Status nachtragen (auch täglich). Später im Sprint dasselbe Skript von Hand: `.\scripts\dev\lage.ps1 -Lead`.
 7. **Melden:** in wenigen Sätzen an den Owner: was offen ist, was als Nächstes dran ist, was der Owner entscheiden muss. Nichts aus dem Stand ohne Auftrag beginnen.
 
 ## 2. Während der Arbeit
 
 - **Hauptüberlegung bei jedem Arbeitspaket**: zuerst die Aufgabe klären, dann ausdrücklich prüfen, wie sie sich auf mehrere Unter-Sessions verteilen lässt. Der Schnitt folgt den Dateigruppen (keine zwei Sessions an denselben Dateien); eine einzige Session braucht eine Begründung.
-- **Verteilen:** Was wenige Tool-Aufrufe braucht, macht die Leitung selbst. Eigenständige Aufgaben bekommen je eine Unter-Session (`start_session`, „fresh“, eigener Worktree). Braucht ein Paket Opus/high oder Owner-Zeit, fragt eine eigene Karte seine tragende Annahme ab („Du hilfst aus der Ferne?“). Starts nur auf getippte Owner-Nachricht, Zuschnitt und Start-Frage in einem Zug, davor kein Unteragent (Hook, sessions.md *Start verweigert*). Direkt danach `.\scripts\register_sub_session.ps1 -Id <local_…>` und die Denkstufe setzen (sessions.md *Sessions ansprechen*, *Denkstufe setzen*).
-- **Brief:** Inhalt nach `docs/reference/sessions.md` *Brief an eine Unter-Session*; Owner-Entscheide im Wortlaut der Karte, eigene Zusätze getrennt als Vorschlag. Nachrichten gehen an den ListAgents-Titel, nicht an den `name` aus `start_session`; Folge-Aufträge je Session in einer Nachricht, vor unbeaufsichtigten Läufen alle Folgerunden schon im Brief.
-- **Entscheidungen gebündelt:** Alles, was der Owner entscheiden muss (Paket-Freigaben, Release-Umfang, Fragen der Unter-Sessions, Verbesserungen), sammelt die Leitung in der Stand-Datei und legt es einmal am Tag als eine Karten-Reihe vor, jede Karte mit Folgen und Empfehlung, dazu derselbe Inhalt als nummerierter Klartext in der Nachricht (die Handy-App zeigt Karten oft nicht). Sofort nur ein Blocker für mehrere Sessions. Meldungen der Unter-Sessions nicht einzeln weitergeben: Jede Nachricht an den Owner endet mit der Liste „Wartet auf dich: …“ (Fragen, wartende Sessions mit Link); ein Punkt bleibt darin, bis er beantwortet ist. Einen Befehl bekommt der Owner erst als Code-Block, wenn er ihn jetzt ausführen kann; spätere Schritte nur in Worten.
-- **Freigaben:** Merge, Push und Release nur auf das eigene Wort des Owners im Chat der Leitung, mit Umfang (`/coordinate` §3 *Push-Regeln*); Wortlaut, Datum und Chat kommen in `## Owner-Freigaben`. Prüfungen werden nicht übersprungen.
-- **Stand sofort festhalten:** Session-ID, Branch, Container, Sperren, Zusagen zwischen Sessions und jede Owner-Entscheidung im Wortlaut kommen gleich in die Stand-Datei, nicht erst am Ende (Pflege → sessions.md *Stand-Datei*). Uhrzeiten darin nur aus `Get-Date`, nie geschätzt.
-- **Modell sparsam:** Mechanische Pakete (Doku, Tests, Werkzeug) laufen als Unter-Session auf Sonnet (`model` im `start_session`), Opus nur für Design und Architektur; wenige parallele Opus-Sessions. Je Sprint Qualität (Nacharbeit, rote Gates) und Tempo der Sonnet-Pakete in der Stand-Datei notieren.
-- **Schlank bleiben:** Große Dateien und lange Protokolle lesen Unter-Sessions, die Leitung bekommt das Ergebnis.
-- **Plan-Freigabe:** Planende Unter-Sessions melden die Plan-Datei statt einer Plan-Karte (`/feature` §2); die Leitung prüft sie und legt den Plan selbst vor (`docs/reference/sessions.md` *Plan-Freigabe*).
-- **Warten auf GitHub-Läufe** → `/coordinate` §5 *Offene Läufe*.
-- **Über Remote Control:** Bilder und Diffs als Datei in den Chat.
-- **Nur Belegtes behaupten:** Eine Regel oder Zusage erst schreiben, wenn sie ausprobiert ist. Was aus dem Bericht einer Session oder eines Unteragenten stammt, erreicht den Owner als Tatsache nur, wenn die Leitung es selbst in Code oder Ausgabe gelesen hat; sonst mit dem Zusatz „laut Bericht, nicht gegengelesen“. Eine Richtigstellung kommt als Zeile unter `## Verbesserungen` (Urteil, kein Wächter; die Prozess-Session zählt sie).
+- **Verteilen:** Was wenige Tool-Aufrufe braucht, macht die Leitung selbst. Eigenständige Aufgaben bekommen je eine frische Unter-Session (`start_session`, „fresh“, eigener Worktree); eine bestehende nur, wenn sie genau dieses Thema schon hat. Freigegebene Pakete startet die Leitung ohne getipptes „Start“, alle absehbaren Starts im selben getippten Zug des Owners; verweigert die App den Start, eine Vorschlags-Karte (`own_initiative`, vollständiger Brief) plus `PushNotification` (sessions.md *Start verweigert*). Direkt danach `.\scripts\register_sub_session.ps1 -Id <local_…>`, Modell und Denkstufe setzen und prüfen (sessions.md *Denkstufe setzen*).
+- **Speicher:** Vor jedem lokalen Substrat und jeder weiteren bauenden Session den freien Speicher aus der Lage lesen; unter rund 2,5 GB kein neues lokales Substrat und keine weitere bauende Session, Prüfläufe auf GitHub.
+- **Brief:** Standard-Teil aus `.\scripts\dev\new_brief.ps1 -Kuerzel <kürzel> -Reserve`, dazu Aufgabe und Owner-Entscheide im Wortlaut der Karte, eigene Zusätze getrennt als Vorschlag (sessions.md *Brief an eine Unter-Session*). Nachrichten gehen an die `local_…`-ID; Vor unbeaufsichtigten Läufen alle Folgerunden schon in den Brief.
+- **Selbst kontrollieren:** Ist eine Session still oder meldet „läuft“, sieht die Leitung selbst nach (Lagebild, Prozesse samt Kindern, Hintergrund-Ausgaben, Branch, GitHub-Läufe, `list_events`); „fertig“ oder „läuft“ sagt sie erst, wenn alles zusammenpasst. Nachfragen ergänzt nur. Fertiges geht sofort weiter, ein Nachzügler hält den Rest nicht auf.
+- **Entscheidungen gebündelt:** Alles, was der Owner entscheiden muss, sammelt die Leitung unter `## Wartet auf den Owner` und legt es einmal am Tag als Karten-Reihe vor, jede Karte mit Folgen, Empfehlung und der Erklärung im Kartentext plus nummerierter Klartext. Sofort nur ein Blocker für mehrere Sessions. Jede Nachricht an den Owner endet mit „Wartet auf dich: …“ (wartende Sessions mit Link); braucht ein Punkt den Owner wirklich, kommt eine Karte oder `PushNotification`, nie nur Text. Befehle als Code-Block erst, wenn sie jetzt ausführbar sind.
+- **Vorschau:** Vorher/Nachher und andere Vorschauen zuerst als anklickbaren Link in die Nachricht (Artefakt dazu öffnen, Push); die Entscheidungs-Karte erst nach „gesehen“.
+- **Freigaben:** Merge, Push und Release nur auf das eigene Wort des Owners im Chat der Leitung, mit Umfang (`/coordinate` §3 *Push-Regeln*); Wortlaut in `## Owner-Freigaben`, Datum und Chat ins Tagebuch. Prüfungen werden nicht übersprungen.
+- **Stand sofort festhalten:** Session-ID, Branch, Container, Sperren, Zusagen und jede Owner-Entscheidung kommen gleich in den Stand; Erledigtes zieht sofort ins Tagebuch (sessions.md *Stand-Datei*). Uhrzeiten nur aus `Get-Date`.
+- **Bremsen selbst finden:** Laufzeiten, Wartezeiten und Kosten frisch messen statt alte Zahlen zitieren; eine Bremse (Lauf deutlich länger, Warten auf Plätze, wiederholt roter Job) meldet die Leitung ungefragt mit Vorschlag.
+- **Modell sparsam:** Mechanische Pakete (Doku, Tests, Werkzeug) auf Sonnet, Opus nur für Design und Architektur; wenige parallele Opus-Sessions.
+- **Plan-Freigabe:** Planende Unter-Sessions melden die Plan-Datei statt einer Plan-Karte (`/feature` §2); die Leitung prüft sie und legt den Plan selbst vor (sessions.md *Plan-Freigabe*).
+- **Warten auf GitHub-Läufe** → `/coordinate` §5 *Offene Läufe*. **Über Remote Control:** Bilder und Diffs als Datei.
+- **Nur Belegtes behaupten:** Eine Regel oder Zusage erst schreiben, wenn sie ausprobiert ist. Was aus dem Bericht einer Session oder eines Unteragenten stammt, erreicht den Owner als Tatsache nur, wenn die Leitung es selbst gelesen hat; sonst mit „laut Bericht, nicht gegengelesen“. Eine Richtigstellung kommt als `Verbesserung` ins Tagebuch.
 
 ## 3. Arbeitsweise weiterentwickeln
 
-Auslöser: Der Owner korrigiert die Arbeitsweise, dieselbe Reibung tritt zweimal auf oder eine Regel erweist sich als falsch.
-
-1. **Festhalten:** Jede Reibung, jeder eigene Fehler und jede Owner-Korrektur kommt sofort als Zeile in die Stand-Datei unter `## Verbesserungen`: was passiert ist, die Ursache, ein Vorschlag mit Ziel-Adresse (Skill, Hook, Skript). Leitfragen: Wo stand die Arbeit still? Was musste der Owner zweimal sagen oder selbst bemerken? Was hat Kontingent gekostet, ohne zu helfen?
+1. **Festhalten:** Jede Reibung, jeder eigene Fehler und jede Owner-Korrektur kommt sofort als Tagebuch-Zeile `Verbesserung:` hinein: was passiert ist, Ursache, Vorschlag mit Ziel-Adresse. Leitfragen: Wo stand die Arbeit still? Was musste der Owner zweimal sagen? Was kostete Kontingent ohne Nutzen?
 2. **Vorlegen:** gebündelt über `/retro-bundle` bzw. in der Prozess-Session am Sprint-Ende (§4), höchstens drei Vorschläge je Runde, einzeln zur Entscheidung; was sich sonst im selben Sprint wiederholen würde, sofort (§2 *Entscheidungen gebündelt*).
-3. **Richtige Adresse wählen (ein Fakt, eine Adresse):** Alltag der Leitung → hier; Zusammenspiel der Sessions → `/coordinate`; Mechanik und Fallgeschichten → `docs/reference/sessions.md`; Ablauf einer Aufgabenart → deren Skill; gilt für jede Session → Root-`CLAUDE.md`; hartes Verbot → Hook, nur nach ausdrücklicher Owner-Freigabe.
-4. **Umbauen statt anhängen:** Die Regel ersetzt, was ihr widerspricht. Anlass nur nennen, wenn die Regel sonst unverständlich wäre, und dann ohne Privates.
+3. **Richtige Adresse wählen (ein Fakt, eine Adresse):** Alltag der Leitung → hier; Zusammenspiel der Sessions → `/coordinate`; Pflichten jeder Unter-Session → `/unter-session`; Mechanik und Fallgeschichten → `docs/reference/sessions.md`; Ablauf einer Aufgabenart → deren Skill; gilt für jede Session → Root-`CLAUDE.md`; wiederkehrende Handarbeit → Skript; hartes Verbot → Hook, nur nach ausdrücklicher Owner-Freigabe.
+4. **Umbauen statt anhängen:** Die Regel ersetzt, was ihr widerspricht. Anlass nur ohne Privates.
 5. **Sichern:** auf das Ja des Owners committen, unabhängig von laufenden Paketen. Laufende Unter-Sessions bekommen die Regel per `SendMessage`.
 
-## 4. Sprint-Ende und Übergabe
+## 4. Sprint-Ende: Checkliste, Übergabe zuletzt
 
-Ein Sprint endet mit dem Tag, der Archivierung aller Unter-Sessions, Worktrees, Branches und Container und der Prozess-Session; erst dann startet die nächste Leitung.
+Abhaken in dieser Reihenfolge; Befehle und Grenzen → sessions.md *Sprint-Ende*. Die Übergabe an eine neue Leitung ist der letzte Schritt, nie vorher.
 
-1. **Release-Nachschau:** Nach dem Tag in der Stand-Datei `Nachschau fällig: <Tag + 24 h>` eintragen, keine geplante Aufgabe; Ablauf → sessions.md *Release-Ablauf* 9.
-2. **Aufräumen:** Fertige Unter-Sessions gesammelt zum Archivieren vorschlagen und auf das Ja des Owners archivieren; dann Worktrees, Branches, Container und Abmeldung; Befund-Eingang: `erledigt` löschen, Wächter. Reihenfolge, Befehle und Grenzen → `docs/reference/sessions.md` *Sprint-Ende*.
-3. **Prozess-Session:** Nach dem Aufräumen, nicht erst am Freitag: Die Leitung schlägt dem Owner eine eigene Session vor (`start_session`, „fresh“, eigener Worktree), die auf sein getipptes Wort startet; sie wird nicht registriert (`register_sub_session.ps1`), die Session fragt den Owner direkt. Der Brief nennt die Verbesserungs-Zeilen des Sprints, die Feedback-Memorys seit dem letzten Sprint-Ende und die Leitfragen aus §3.1. Die Session bündelt nach Ursache wie `/retro-bundle`, legt höchstens drei Vorschläge mit Empfehlung und Ziel-Adresse (§3.3) als Karten vor und baut die freigegebenen selbst ein; erledigte Zeilen streicht danach die Leitung.
-4. **Übergabe:** Stand-Datei archivieren und neu beginnen (sessions.md *Sprint-Ende*); Memory so aktualisieren, dass eine neue Session ohne dieses Gespräch weitermachen kann; auf neue Session oder `/clear` hinweisen (Root-`CLAUDE.md` *Entwicklungszyklus*). Die nächste Leitung startet der Owner mit dem einen Satz.
+1. **Nachschau:** nach dem Tag `Nachschau fällig: <Tag + 24 h>` in den Stand (sessions.md *Release-Ablauf* 9).
+2. **Archivieren:** fertige Unter-Sessions gesammelt vorschlagen, auf das Ja des Owners archivieren.
+3. **Worktrees:** `archive_session` löst einen Worktree nur, entfernt ihn nicht: Status prüfen, dann `git worktree remove`.
+4. **Zweige:** lokale Zweige nur löschen, wenn sie in `integ`/`main` stecken (`git cherry`).
+5. **Container** der archivierten Sessions, Abmeldung (`register_sub_session.ps1 -Clear`), Befund-Eingang.
+6. **Prozess-Session** (eigene Session, „fresh“): Brief mit den `Verbesserung`-Zeilen des Sprints, den Feedback-Memorys seit dem letzten Sprint-Ende und den Leitfragen aus §3.1; sie legt höchstens drei Vorschläge (§3.3) über die Leitung vor und baut die freigegebenen ein.
+7. **Stand und Tagebuch archivieren**, neu beginnen.
+8. **Memory** so, dass eine neue Session ohne dieses Gespräch weitermacht.
+9. **Übergabe:** erst jetzt die neue Leitung bzw. neue Session oder `/clear`.
+## 5. Vorlagen: Stand (nur das Jetzt) und Tagebuch
 
-Routinen daneben → `docs/reference/sessions.md` *Sprint-Ende*.
-
-## 5. Vorlage der Stand-Datei
+Der Stand bleibt unter 15 KB (die Lage warnt darüber); er sagt, was jetzt gilt, nicht wie es dazu kam.
 
 ```markdown
 # Stand der Leitung (<Datum>)
 
-## Sperren (Push/Merge/bezahlte Suiten: was, seit wann, Owner-Wortlaut)
-## Owner-Freigaben (Wortlaut, Datum, Chat)
+## Sperren (was, seit wann, Owner-Wortlaut, wer aufhebt)
+## Owner-Freigaben (nur gültige, Wortlaut)
 ## Merge-Reihenfolge (Session, Branch, Hash, gesperrte Dateien, Gates auf GitHub)
-## Sessions (ID, Titel, Branch, Container, Stand)
+## Sessions (ID, Titel, Branch, Container, Stand in einem Satz)
 ## Container (Name, Port, Halter)
-## Verbesserungen (was passiert ist, Ursache, Vorschlag + Ziel-Adresse)
+## Wartet auf den Owner (Frage, Empfehlung, seit wann)
 ```
+
+Tagebuch: eine Zeile je Ereignis, nur anhängen, nie ganz lesen, sondern durchsuchen: `- <Get-Date> <Art>: <was>`, Arten `Freigabe`, `Merge`, `Push`, `Lauf`, `Erledigt`, `Verbesserung` (was passiert ist, Ursache, Vorschlag + Ziel-Adresse).

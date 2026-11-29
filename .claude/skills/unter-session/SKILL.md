@@ -1,0 +1,36 @@
+---
+name: unter-session
+description: Feste Regeln für jede Session, die die Leitung gestartet hat – Ausgangs-Commit, Stand-Datei, Fragen über die Leitung, eigene Container, Privacy-Stempel, Bericht, kein Push. Nutzen, sobald ein Brief der Leitung diesen Skill nennt; gilt bis zum Ende der Session.
+---
+
+# Unter-Session (`/unter-session`)
+
+Die Leitung hat dich gestartet; ihr Brief nennt Aufgabe, Dateigruppe, Ausgangs-Commit, ihre Session-ID und deine Container. Diese Regeln gelten zusätzlich und ändern sich nicht je Brief. Zusammenspiel der Sessions: `/coordinate` §4 und §5.
+
+## Beim Start
+
+1. **Ausgangs-Commit:** `git log -1`. Steht der Worktree woanders als im Brief: `git merge --ff-only <hash>` oder die Abweichung an die Leitung melden.
+2. **Stand-Datei:** `.claude/plans/leitung-stand.md` im Haupt-Checkout lesen (`.\scripts\dev\lage.ps1` zeigt `## Sperren` und `## Merge-Reihenfolge`); diese gelten, schreiben darfst du nicht.
+3. **Rahmen:** Der passende Aufgaben-Skill aus dem Brief (`/feature`, `/test-task`, `/docs-task`, `/mini-app-task`, `/ui-task`) gibt den Ablauf vor.
+
+## Während der Arbeit
+
+- **Dateigruppe:** Nur die Dateien deiner Gruppe. Brauchst du eine andere, zuerst die Leitung fragen. Regel-Dateien (`CLAUDE.md` jeder Ebene, `.claude/rules/**`, Skills) änderst du inhaltlich nur nach Rückfrage, auch innerhalb der Gruppe.
+- **Fragen an den Owner** laufen per `SendMessage` an die Session-ID der Leitung, nie per `AskUserQuestion` (Hook); die Antwort kommt im Wortlaut zurück. Owner-Entscheide meldest du im Wortlaut an die Leitung.
+- **Eigene Container:** `DBTEST_*` und `N8NTEST_*` aus dem Brief in jedem Aufruf setzen; sonst trifft `db_test` den geteilten Container. Ein n8n-Substrat startest du nur nach Reservierung durch die Leitung.
+- **Sperren** (Owner-Fenster, App-Fenster, Push-Sperre, Hook-Ablehnung) meldest du der Leitung mit dem Befehl, der gesperrt wurde; nie umgehen, auch nicht über einen anders geschriebenen Befehl.
+- **Keine interaktiven Befehle im Hintergrund** (Abfragen, Editoren, Passwörter): Eine wartende Eingabe sieht niemand, die Session steht still.
+- **Repo öffentlich:** nur erfundene Werte, auch in Commits, Kommentaren und Testnotizen. Testfälle nie ändern, nur damit sie grün werden; Streichen erst nach Owner-Freigabe.
+- **Bezahlte Suiten und Mini-App** nur im jeweiligen Owner-Fenster.
+- **Live-System** nur lesend über die Skripte unter `scripts/`; kein `docker run` oder `pull` dort.
+- **Haupt-Checkout:** Du schreibst dort nichts; Pläne, Berichte und Notizen liegen in `.claude/plans/` des eigenen Worktrees, sonst im Notizordner der Sitzungs-Gruppe (Pfad in der Meldung).
+- **Berechtigungs-Karten** gebündelt ans Blockende legen und den Befehl melden, statt einzeln zu blockieren.
+- **Bremsen** (Lauf deutlich länger als erwartet, Warten auf Plätze) meldest du mit gemessener Zahl an die Leitung.
+
+## Fertig melden
+
+1. Committet auf dem eigenen Branch, Gates grün. Kein Push, kein Merge, nichts auf `main`: Das macht nur die Leitung.
+2. **Modell-Prüfung:** `/privacy-review` mit `-Ref HEAD -Remote origin -DestRef <eigener Branch>`, Funde im eigenen Branch bereinigen, Stempel setzen (`scripts/privacy_review_stamp.ps1`); die Leitung prüft ihn vor dem Merge mit `scripts/privacy_outgoing.ps1 -Check`. Jeder weitere Commit braucht einen neuen Stempel.
+3. **Bericht** per `SendMessage` an die Leitung: Branch, Hash, Gates, Stempel, offene Punkte. Jeder Beleg nennt, was gesehen wurde (Antwort gelesen, nur Exit-Code, nur Code gelesen); „läuft“ ohne gelesene Ausgabe ist kein Beleg. Keine Frage an den Owner am Zug-Ende.
+4. Eigene Container abbauen; den Worktree räumt die Leitung nach dem Tag.
+5. **Unbeaufsichtigt:** Die App sperrt Nachrichten nach 10 Sitzungs-Nachrichten ohne Owner-Eingabe; dann den Bericht als Datei in den Notizordner schreiben.

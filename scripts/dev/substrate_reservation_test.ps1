@@ -385,6 +385,20 @@ $img = ''; $null = Wait-SubstrateSlot -Own 'me' -Max 5 -WaitMin 0 -ReservationFi
 Assert-That 'ohne -Image zaehlt das nackte Abbild des klassischen Unterbaus mit (beide Bootstraps gleich)' ($img -and $img -eq $ClassicSubstrateImage)
 Reset-File
 
+# Kurz gestoppte Substrate belegen ihren Platz (Neustart im Bootstrap), alte Leichen nicht.
+Assert-That 'laufend belegt' (Test-SubstrateOccupies 'Up 3 minutes')
+Assert-That 'pausiert belegt' (Test-SubstrateOccupies 'Up 2 hours (Paused)')
+Assert-That 'angelegt belegt' (Test-SubstrateOccupies 'Created')
+Assert-That 'neu startend belegt' (Test-SubstrateOccupies 'Restarting (1) 5 seconds ago')
+Assert-That 'vor Sekunden gestoppt belegt' (Test-SubstrateOccupies 'Exited (0) 40 seconds ago')
+Assert-That 'vor 12 Minuten gestoppt belegt' (Test-SubstrateOccupies 'Exited (137) 12 minutes ago')
+Assert-That 'vor 45 Minuten gestoppt frei' (-not (Test-SubstrateOccupies 'Exited (0) 45 minutes ago'))
+Assert-That 'vor Stunden gestoppt frei' (-not (Test-SubstrateOccupies 'Exited (0) 2 hours ago'))
+Assert-That 'vor einer Stunde gestoppt frei' (-not (Test-SubstrateOccupies 'Exited (0) About an hour ago'))
+Assert-That 'vor Tagen gestoppt frei' (-not (Test-SubstrateOccupies 'Exited (1) 3 days ago'))
+Assert-That 'Frist einstellbar' (-not (Test-SubstrateOccupies 'Exited (0) 12 minutes ago' -StoppedMin 10))
+Assert-That 'unbekannter Status belegt (fail-closed)' (Test-SubstrateOccupies 'Dead')
+
 Remove-Item $sandbox -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host "substrate_reservation_test: $failed Fehler."
 exit $failed

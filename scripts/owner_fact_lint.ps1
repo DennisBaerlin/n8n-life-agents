@@ -6,6 +6,8 @@
 #   (M) Ueberall: keine Herkunftsmarken, die einen Sachverhalt als echt ausweisen. Ein Befund beschreibt die Eigenschaft, nicht
 #       die Person, Bank oder Summe.
 #   (B) Ueberall: kein "Live-Befund" zusammen mit einem Geldbetrag auf derselben Zeile oder, bei Kommentaren, auf der Folgezeile.
+#   (N) Testnotizen ("notes" in tests/**/*.json): kein "live" in jeder Form. Eine Notiz nennt die gepruefte Eigenschaft; der Betrieb
+#       als Anlass verband Testfaelle mit Ereignissen beim Betreiber (Regel tests/CLAUDE.md *Testdaten nur erfunden*).
 # Die Muster bleiben grob: Sie finden typische Formulierungen, keine Umschreibungen; die pruefen /privacy-review und der Owner.
 # Ausgenommen: generierte Dateien (ihre Quellen werden geprueft), angewandte V__-Migrationen (Pruefsummen-Schutz), diese Datei
 # und scripts/dev/privacy_lint_test.ps1. Selbst-Asserts vorab: jede Regel trifft ihre Probe und keinen Fachbegriff, keine
@@ -24,6 +26,7 @@ $markerRegex = '\b(Owner-(Befund|Fund|Vorfall|Import|Lauf)|Owner-Fall\b|Prod-(En
 $amountRegex = '(Live-?[Bb]efund|Live-?[Ff]all).*([0-9],[0-9]{2}\b|[0-9]\.[0-9]{2} ?(EUR|€)|-[0-9]+\.[0-9]{2}\b)'
 $foundRegex = '(Live-?[Bb]efund|Live-?[Ff]all)'
 $commentRegex = '^\s*(--|#|//)'
+$notesRegex = '"notes"\s*:\s*".*\blive'
 # Folgezeile: auch ganze Euro ("um 700"); ein Datum wie 31.12.-31.03. ist kein Betrag
 $nextAmountRegex = '([0-9],[0-9]{2}\b|[0-9]\.[0-9]{2} ?(EUR|€)|-[0-9]+\.[0-9]{2}\b(?!\.)|\bum [0-9]{2,}\b|\b[0-9]{2,} ?(EUR|€|Euro)\b)'
 $promptPaths = @('packages/*/contexts/*', 'packages/*/manifest.json', 'packages/*/build/*', 'packages/*/seed/*')
@@ -39,6 +42,8 @@ if (('Live-' + 'Befund: -1.23 raus') -cnotmatch $amountRegex) { Fail 'Selbst-Ass
 if (('Live-' + 'Befund 2026-10-24 n8n 2.44.4') -cmatch $amountRegex) { Fail 'Selbst-Assert: Betrags-Regel trifft eine Version' }
 if ('-- blaehte die Summe um 123 auf' -notmatch $nextAmountRegex) { Fail 'Selbst-Assert: Folgezeilen-Regel defekt' }
 if ('-- erste Periode 24.10.-31.12., dann 31.12.-31.03.' -match $nextAmountRegex) { Fail 'Selbst-Assert: Folgezeilen-Regel trifft ein Datum' }
+if (('"notes": "wie ' + 'Live-System"') -notmatch $notesRegex) { Fail 'Selbst-Assert: Notiz-Regel defekt' }
+if ('"notes": "deliver alive Oliver"' -match $notesRegex) { Fail 'Selbst-Assert: Notiz-Regel trifft ein Wortinneres' }
 
 function Invoke-Rule([string]$Label, [string[]]$GrepArgs) {
     $out = & git -C $RepoRoot (@('grep', '-n', '-I', '-E') + $GrepArgs)
@@ -50,6 +55,7 @@ function Invoke-Rule([string]$Label, [string[]]$GrepArgs) {
 Invoke-Rule 'Satz ueber den Betreiber in einem Prompt' (@('-i', $promptRegex, '--') + $promptPaths + $generated)
 Invoke-Rule 'Herkunftsmarke' (@($markerRegex, '--', '.') + $generated)
 Invoke-Rule 'Live-Befund mit Betrag' (@($amountRegex, '--', '.') + $generated)
+Invoke-Rule 'Testnotiz nennt den Betrieb (live)' (@('-i', $notesRegex, '--', ':(glob)tests/**/*.json'))
 # Regel (B), Folgezeile: Betrag steht eine Zeile unter dem Befund-Kommentar. git grep -A1 trennt Kontextzeilen mit "-".
 $ctx = & git -C $RepoRoot (@('grep', '-n', '-I', '-E', '-A1', $foundRegex, '--', '.') + $generated)
 if ($LASTEXITCODE -gt 1) { Fail "git grep fehlgeschlagen (Exit $LASTEXITCODE): Live-Befund mit Betrag (Folgezeile)" }

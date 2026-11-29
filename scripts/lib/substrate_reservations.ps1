@@ -197,7 +197,22 @@ function Get-DockerLines([string[]]$DockerArgs) {
 # Nacktes Abbild des klassischen Unterbaus (bootstrap_test_n8n.ps1 nimmt es von hier; dieselbe Referenz wie CI genericity.yml).
 # Vorgabe der Zaehlung, damit jeder Aufrufer Alt-Container ohne Etikett mitzaehlt.
 $ClassicSubstrateImage = 'jrei/systemd-debian:12'
-function Get-RunningSubstrates([string]$Image = $ClassicSubstrateImage) {
+
+# Belegt ein Container mit diesem `docker ps -a`-Status einen Platz? Laufend, pausiert, angelegt oder neu startend ja; gestoppt nur
+# innerhalb von $StoppedMin Minuten: Ein Bootstrap stoppt und startet sein Substrat, in der Luecke liess die Zaehlung sonst ein
+# drittes zu. Laenger Gestoppte belegen keinen Speicher und blockieren nicht ewig. Unbekannter Status zaehlt (fail-closed).
+function Test-SubstrateOccupies([string]$Status, [int]$StoppedMin = 30) {
+    if ($Status -notmatch '^Exited\b') { return $true }
+    if ($Status -match '(\d+|About a|Less than a) (second|minute)s?\s+ago') {
+        $num = $Matches[1]; $unit = $Matches[2]
+        if ($unit -eq 'second') { return $true }
+        $n = if ($num -match '^\d+$') { [int]$num } else { 1 }
+        return ($n -lt $StoppedMin)
+    }
+    return $false
+}
+
+function Get-RunningSubstrates([string]$Image = $ClassicSubstrateImage, [int]$StoppedMin = 0) {
     $filters = @('label=lifeagents.substrate=n8n', 'label=lifeagents.substrate-base=1')
     if ($Image) { $filters += "ancestor=$Image" }
     $seen = @{}
@@ -205,10 +220,12 @@ function Get-RunningSubstrates([string]$Image = $ClassicSubstrateImage) {
         # PS 5.1 mit ErrorActionPreference=Stop beim Aufrufer: jede stderr-Zeile von docker (Daemon aus, Windows-Runner)
         # waere trotz 2>$null ein Abbruch -> nur hier auf Continue, ein Fehler heisst „kein Substrat“.
         $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { $out = & docker ps --filter $f --format '{{.Names}}|{{.Status}}|{{.Labels}}' 2>$null } finally { $ErrorActionPreference = $eap }
+        $all = if ($StoppedMin -gt 0) { @('-a') } else { @() }
+        try { $out = & docker ps @all --filter $f --format '{{.Names}}|{{.Status}}|{{.Labels}}' 2>$null } finally { $ErrorActionPreference = $eap }
         if ($LASTEXITCODE -ne 0) { continue }
         foreach ($line in @($out | Where-Object { $_ })) {
             $s = ConvertFrom-SubstrateLine "$line"
+            if ($StoppedMin -gt 0 -and -not (Test-SubstrateOccupies $s.Status $StoppedMin)) { continue }
             if (-not $seen.ContainsKey($s.Name)) { $seen[$s.Name] = $s }
         }
     }
@@ -224,7 +241,7 @@ function Get-RunningSubstrates([string]$Image = $ClassicSubstrateImage) {
 
 # Wait-SubstrateSlot -Own <name> [-Image <nacktes Abbild>] -- Parallel-Grenze fuer beide Bootstraps (klassisch: Container-Name,
 # Verbund: Projektname). Ein Substrat belegt 1-1,5 GB RAM; bei 16 GB und mehreren Sessions lagert Windows sonst aus und alle Tests
-# werden langsam. Zaehlt laufende Substrate (Get-RunningSubstrates) ausser genau $Own -- ein <Own>-b von run_free_gates -Parallel
+# werden langsam. Zaehlt laufende und vor weniger als 30 Min gestoppte Substrate (Get-RunningSubstrates -StoppedMin) ausser genau $Own -- ein <Own>-b von run_free_gates -Parallel
 # belegt seinen eigenen Platz -- und gueltige Reservierungen fuer andere. Ab $Max (N8NTEST_MAX_PARALLEL, Vorgabe 2) wird gewartet
 # (Poll 30 s, hoechstens $WaitMin = N8NTEST_WAIT_MIN, Vorgabe 15 Min), dann Abbruch. Kein Deckel je Container: ein harter
 # --memory-Deckel koennte n8n mitten im Test beenden, die Summe begrenzt diese Grenze. -GetRunning/-ReservationFile nur fuer den
@@ -236,7 +253,7 @@ function Wait-SubstrateSlot {
         [int]$Max = $(if ($env:N8NTEST_MAX_PARALLEL) { [int]$env:N8NTEST_MAX_PARALLEL } else { 2 }),
         [int]$WaitMin = $(if ($env:N8NTEST_WAIT_MIN) { [int]$env:N8NTEST_WAIT_MIN } else { 15 }),
         [string]$ReservationFile = (Get-SlotReservationFile),
-        [scriptblock]$GetRunning = { param($img) Get-RunningSubstrates -Image $img }
+        [scriptblock]$GetRunning = { param($img) Get-RunningSubstrates -Image $img -StoppedMin 30 }
     )
     $deadline = (Get-Date).AddMinutes($WaitMin)
     while ($true) {

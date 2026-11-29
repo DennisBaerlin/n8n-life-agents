@@ -2,17 +2,18 @@
 # lage.ps1 -- Lage beim Laden von /coordinate und /leitung, eingespielt per !`...` im Skill (laeuft vor dem Modell, ohne
 # PreToolUse-Hooks, deshalb nur lesend). Ohne -Lead: Groesse der Stand-Datei (Warnung ueber -WarnKb) plus die Abschnitte
 # `## Sperren` und `## Merge-Reihenfolge`. Mit -Lead dazu Lagebild der Unter-Sessions (session_watch), git status des
-# Haupt-Checkouts, CI-Ampel (check_ci_status -Hook, still bei Gruen) und offene Zeilen des Befund-Eingangs.
+# Haupt-Checkouts, CI-Ampel (check_ci_status -Hook, still bei Gruen), offene Zeilen des Befund-Eingangs und freien
+# Speicher (Warnung unter -MinFreeGb: dann kein neues lokales Substrat, keine weitere bauende Session, /leitung Abschnitt 2).
 # Vertrag: Exit-Code immer 0 -- ein Fehler-Exit bricht das Laden des ganzen Skills ab (Claude-Code-Doku "skills",
 # Abschnitt "Inject dynamic context"); jeder Teil faengt seine Fehler selbst und meldet sie als Zeile.
 #
 # Usage:  .\scripts\dev\lage.ps1            Sperren + Merge-Reihenfolge (jede Session)
 #         .\scripts\dev\lage.ps1 -Lead      volle Lage der Leitung
-#         Quellen-Parameter (-StandFile, -BefundFile, -WatchScript, -CiScript, -GitRoot) nur fuer den Test: scripts/dev/lage_test.ps1.
+#         Quellen-Parameter (-StandFile, -BefundFile, -WatchScript, -CiScript, -GitRoot, -FreeGb) nur fuer den Test: scripts/dev/lage_test.ps1.
 param(
     [switch]$Lead,
     [string]$StandFile, [string]$BefundFile, [string]$WatchScript, [string]$CiScript, [string]$GitRoot,
-    [int]$WarnKb = 15, [int]$MaxLines = 40
+    [int]$WarnKb = 15, [int]$MaxLines = 40, [double]$MinFreeGb = 2.5, [double]$FreeGb = -1
 )
 
 $ErrorActionPreference = 'Stop'
@@ -75,6 +76,13 @@ try {
 } catch { Write-Output "Stand-Datei nicht lesbar: $($_.Exception.Message)" }
 
 if ($Lead) {
+    Write-Output '### Freier Speicher'
+    try {
+        if ($FreeGb -lt 0) { $FreeGb = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB }
+        $mem = '{0:N1} GB frei' -f $FreeGb
+        if ($FreeGb -lt $MinFreeGb) { Write-Output "$mem -- WARNUNG: unter $MinFreeGb GB. Kein neues lokales Substrat, keine weitere bauende Session; Prueflaeufe auf GitHub." }
+        else { Write-Output $mem }
+    } catch { Write-Output "Speicher nicht lesbar: $($_.Exception.Message)" }
     Invoke-Part 'Lagebild der Unter-Sessions' $WatchScript @('-Titles')
     Write-Output '### git status (Haupt-Checkout)'
     try {

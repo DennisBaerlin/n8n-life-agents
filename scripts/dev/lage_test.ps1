@@ -91,6 +91,13 @@ try {
     $r = Run-Lage @{ StandFile = $l; MaxLines = 10 }
     Check '13_abschnitt_gekappt' ($r.out -match 'Sperre 10' -and $r.out -notmatch 'Sperre 11\b' -and $r.out -match '70 weitere') $r
 
+    $r = Run-Lage @{ Lead = $true; StandFile = $s; WatchScript = $watch; CiScript = $ci; GitRoot = $root; FreeGb = 1.2 }
+    Check '15_speicher_warnung' ($r.code -eq 0 -and $r.out -match '1[.,]2 GB frei -- WARNUNG') $r
+    $r = Run-Lage @{ Lead = $true; StandFile = $s; WatchScript = $watch; CiScript = $ci; GitRoot = $root; FreeGb = 6 }
+    Check '16_speicher_genug' ($r.out -match '6[.,]0 GB frei' -and $r.out -notmatch 'GB frei -- WARNUNG') $r
+    $r = Run-Lage @{ StandFile = $s; FreeGb = 1 }
+    Check '17_speicher_nur_mit_lead' ($r.out -notmatch 'GB frei') $r
+
     # 14: nur lesend -- keine schreibenden Befehle im Skript
     $text = [IO.File]::ReadAllText($Script)
     $bad = @('Set-Content', 'Add-Content', 'Out-File', 'WriteAllText', 'Remove-Item', 'New-Item', 'Stop-Process', 'git (commit|push|checkout|reset|stash)')

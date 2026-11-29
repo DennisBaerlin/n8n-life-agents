@@ -1510,5 +1510,16 @@
   "core.plan_md.date_line": "{date} · {label}",
   "core.plan_md.date_deadline": "{date}까지 · {label}",
   "core.prompt.button.enter_now": "지금 등록",
-  "core.prompt.hint_enter": "→ 지금 등록"
+  "core.prompt.hint_enter": "→ 지금 등록",
+  "core.list.details": "세부 정보",
+  "core.list.more": "외 {n}개",
+  "core.list.sum": "합계 {sum}",
+  "core.list.joint": "공동",
+  "core.list.group_kids": "자녀",
+  "core.list.group_paused": "일시 중지",
+  "core.list.from": "{date}부터",
+  "core.list.until": "{date}까지",
+  "core.list.paused": "일시 중지됨",
+  "core.list.pair": "{a}, {b}",
+  "core.list.without_kids": "{note} (자녀 제외)"
 }

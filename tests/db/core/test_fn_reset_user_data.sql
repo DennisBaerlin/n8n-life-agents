@@ -62,7 +62,7 @@ DECLARE
               || pg_get_functiondef('core.fn_reset_onboarding_state()'::regprocedure);
   v_keep text[] := ARRAY[
     -- Stammdaten und Einstellungen aus Manifest/Seed, kein Nutzer-Inhalt
-    'agent.ai_models', 'core.advisors', 'core.app_screens', 'core.callback_handlers', 'core.config', 'core.context_renderers',
+    'agent.ai_models', 'core.advisors', 'core.app_screens', 'core.callback_handlers', 'core.chat_lists', 'core.config', 'core.context_renderers',
     'core.context_scopes', 'core.context_validators',
     'core.cron_labels', 'core.help_catalog', 'core.monitor_acquisition_methods', 'core.package_registry', 'core.prompt_kinds',
     'core.schema_version', 'core.services', 'core.ui_languages', 'core.ui_personas', 'core.ui_texts',

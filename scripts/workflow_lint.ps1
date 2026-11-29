@@ -310,6 +310,8 @@ process.stdout.write(JSON.stringify(out));
     Check 'Renderer: node lokal oder Docker verfuegbar' { $false }
 }
 
+. (Join-Path $PSScriptRoot 'lib\workflow_lint_show_list.ps1')   # agent.tool_show_list (Listen-Renderer)
+
 # --- Querschnitts-Gesetze (alle getrackten Workflows) ---
 Write-Host ""
 Write-Host "Querschnitt (alle Workflows): chat_id-Typsicherheit + Code-Node-Return-Shape:"
@@ -389,6 +391,8 @@ $tgEscapeAllowLike = @(
     # Karten der offenen Frage: 'Build prompt' (Get-CardRenderJs) escapt jeden Wert (& < >) und setzt nur eigene Tags,
     # parse_mode=HTML; Logik-Test oben (core.sub_send_chat_prompt).
     'core.sub_send_chat_prompt :: *'
+    # Listen im Chat: 'Render list' (derselbe Get-CardRenderJs) escapt jeden Wert, parse_mode=HTML; Logik-Test oben.
+    'agent.tool_show_list :: Send list'
     # Fertige DB-Texte (KI-Pause): 'Split messages' escapt jeden Text (& < >), parse_mode=HTML, keine eigenen Tags.
     'core.sub_send_messages :: *'
 )

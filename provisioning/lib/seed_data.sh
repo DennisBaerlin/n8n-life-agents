@@ -826,6 +826,38 @@ _seed_app_screens() {
   done
 }
 
+# --- (4e3) core.chat_lists — Listen im Chat der Pakete (docs/package-contract.md §3.13) -----
+# Muster des Bildschirm-Seeds davor: je Paket DELETE + INSERT (eine entfernte Liste verschwindet), Boundary eigenes
+# Schema, to_regprocedure-Warnung. description ist Build-Daten der Werkzeug-Beschreibung (nicht in der DB).
+_seed_chat_lists() {
+  local mf pkg key fn ord pic
+  for mf in "$REPO_ROOT"/packages/*/manifest.json; do
+    [ -f "$mf" ] || continue
+    pkg="$(jq -r '.name // empty' "$mf")"
+    _seed_skip_pkg "$pkg" && continue
+    printf 'DELETE FROM core.chat_lists WHERE package = %s;\n' "$(_sql_str "$pkg")"
+    jq -r '.name as $pkg | (.chat_lists // {}) | to_entries[]
+           | select(.key != "_comment")
+           | [.key, (.value.handler_fn // "-"), ((.value.ord // 100) | tostring), ((.value.picture // "") | if . == "" then "-" else . end)]
+           | @tsv' "$mf" |
+    while IFS=$'\t' read -r key fn ord pic; do
+      # Leere Felder kommen als "-": Tab ist IFS-Whitespace, read zoege leere Felder sonst zusammen (Muster Advisor-Seed).
+      [ -n "$key" ] || continue
+      [ "$fn" = "-" ] && fn=''
+      [ "$pic" = "-" ] && pic=''
+      [ -n "$fn" ] || { warn "chat_list '$key' ($pkg): handler_fn fehlt — uebersprungen."; continue; }
+      case "$fn" in "$pkg".*) : ;; *) warn "chat_list '$key' -> '$fn' zeigt nicht ins Paket-Schema '$pkg' — uebersprungen (Boundary)."; continue ;; esac
+      printf '%s' "$ord" | grep -qE '^-?[0-9]{1,9}$' || { warn "chat_list '$key' ($pkg): ord '$ord' ist keine ganze Zahl -> 100."; ord=100; }
+      printf 'INSERT INTO core.chat_lists (list_key, package, handler_fn, ord, picture)\n'
+      printf 'VALUES (%s, %s, %s, %s, %s)\n' "$(_sql_str "$key")" "$(_sql_str "$pkg")" "$(_sql_str "$fn")" "$ord" "$(_sql_str "$pic")"
+      printf 'ON CONFLICT (list_key) DO UPDATE SET package=EXCLUDED.package, handler_fn=EXCLUDED.handler_fn, ord=EXCLUDED.ord, picture=EXCLUDED.picture, updated_at=now();\n'
+      # shellcheck disable=SC2016  # $as$ ist ein literales SQL-Dollar-Quote-Tag, keine Shell-Expansion.
+      printf 'DO $as$ BEGIN IF to_regprocedure(%s) IS NULL THEN RAISE WARNING %s; END IF; END $as$;\n' \
+        "$(_sql_str "$fn(jsonb)")" "$(_sql_str "chat_list $key -> $fn(jsonb) nicht gefunden (Manifest-Typo/Apply-Order?)")"
+    done
+  done
+}
+
 # --- (4f) core.monitor_acquisition_methods — Monitor-Beschaffungs-Methoden der Pakete -----
 # Jedes Paket deklariert im manifest.json einen "monitor_acquisition_methods"-Block, verschachtelt:
 #   { "<method>": { "acquire_fn": "<pkg>.<fn>", "validate_fn": "<pkg>.<fn>", "label": "...", "params_description": "..." } }
@@ -1056,6 +1088,7 @@ seed_data() {
     _seed_cron_labels          # core.cron_labels aus den Paket-Manifesten (Cron-Toggle-Registry)
     _seed_callback_handlers    # core.callback_handlers aus den Paket-Manifesten (Callback-Dispatch-Registry)
     _seed_app_screens          # core.app_screens aus den Paket-Manifesten (Mini-App „Übersicht“, §3.12)
+    _seed_chat_lists           # core.chat_lists aus den Paket-Manifesten (Listen im Chat, §3.13)
     _seed_monitor_acquisition_methods  # core.monitor_acquisition_methods aus den Paket-Manifesten (Monitor-Methoden)
     _seed_protected_contexts  # core.protected_contexts aus den Paket-Manifesten (Loeschschutz)
     _seed_onboarding_sections  # <pkg>.onboarding_state aus packages/<pkg>/onboarding/sections.json

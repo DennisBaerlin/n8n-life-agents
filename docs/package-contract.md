@@ -889,6 +889,59 @@ page computes nothing — states, progress and sums come from the DB.
   every key of the response plus the shell keys (`core.app.*`, `core.fmt.*`), plus `date_short` on navigation and
   screen responses.
 
+### 3.13 `chat_lists` manifest block — lists in the chat
+
+A question for a whole list (all insurances, all accounts …) is answered by the system, not typed by the model: the
+package's read-fn builds the list (rows, groups, sums, symbols, gaps), the one core tool `agent.tool_show_list` renders
+and sends it, the model only picks the key and writes at most one sentence afterwards.
+
+```jsonc
+"chat_lists": {
+  "_comment": "…",
+  "accounts": { "handler_fn": "finance.fn_list_card_accounts", "ord": 20, "picture": "",
+                "description": "all bank accounts with their balance (Konten, Kontostände); not depots, not loan accounts" }
+}
+```
+
+- **Registry** (host-seeded like `app_screens`, §3.12): `seed_data.sh _seed_chat_lists` replaces the package's rows in
+  `core.chat_lists(list_key, package, handler_fn, ord, picture)`; own-schema boundary, `(jsonb)` arity warning; keys are
+  unique across packages (unlike §3.12 there is no core exception: core has no list, a core handler would need the `core.*`/`agent.*` boundary first); `fn_pkg_purge_data` deletes the package's rows. `description` (English, no apostrophe) is
+  build data: the binding agent puts its own package's keys and descriptions into the tool description
+  (`Get-ChatListCatalog`). `picture` = key of an image template (`provides.pictures`), empty = text only. `contract_lint` (43).
+- **Binding:** an agent binds `core:show_list` with the fixed input `package = '<own package>'` (never `$fromAI`); the
+  dispatcher only serves lists of that package.
+- **Dispatcher** `core.fn_list_card(p {list, package, chat_id})` (INVOKER under the host credential, never RAISEs):
+  registry + package → `unknown_list`; package inactive → `package_inactive`; handler missing → `list_unavailable`;
+  re-resolves the sender, only `owner`/`partner` (`core.fn_app_sees_household`) → else `forbidden`; handler raises →
+  `list_failed`, NULL → `handler_returned_null`, `ok:false` passes through, shape not v1 → `list_failed`. Caps at 40 rows
+  over all groups (one Telegram message: 4096 characters, ~100 formatting entities) and sets `card.more`; adds `ui`
+  (`agent.fn_ui_texts_for` for the sender).
+- **Handler contract** `<pkg>.fn_list_card_<key>(p jsonb {person_id}) RETURNS jsonb`: SECURITY DEFINER read window like
+  §3.12 (`core.fn_is_free_sql_session()` → `forbidden`, own role check), every text a typed reference, amounts
+  `core.fn_ui_money` in the row's currency, dates `core.fn_ui_date`, raw names plain. Helpers `core.fn_list_parts`,
+  `core.fn_list_group`, `core.fn_list_count` (`_one`/`_other` keys), `core.fn_list_card_result` (envelope, single group
+  without heading, „(ohne Kinder)“ note).
+- **List card v1** (fixture `tests/fixtures/list_card_v1.json`; field names shared with the image template `list`):
+
+```jsonc
+{ "ok": true, "v": 1, "count": <all entries>, "gaps": { "<code>": n, "total": n },
+  "card": { "title": <tpl>, "headline": <tpl>, "headline_note": <tpl>|null,
+            "groups": [ { "key": "…", "label": <tpl>|null, "sum": <money>|null, "sum_note": <tpl>|null,
+                          "count": n, "kid": false,
+                          "rows": [ { "symbol": "🚗", "name": "<raw>", "value": <money>|<tpl>|null, "note": <tpl>|null,
+                                      "detail": [ <typed>|"<raw>", … ]|null, "flag": { "text": <tpl>, "tone": "warn|alert" }|null,
+                                      "kid": false } ] } ],
+            "more": <tpl>|null, "stamp": <date> } }
+```
+
+  Rules: children's entries form their own group `kid: true` and count in no sum; paused entries form their own group
+  without a sum; a sum is omitted when a part has no FX rate; a flag names what is missing in at most two words;
+  symbols only from stored data (`finance.fn_list_symbol`, `fn_account_emoji`). Renderers ignore unknown fields.
+- **Rendering** (`agent.tool_show_list`, node `Render list`): `Get-UiRenderLibJs` formats typed values in the
+  recipient's locale, `Get-CardRenderJs` sets the HTML (line kind `item`: symbol, bold name, value, note, ⚠️ flag); one
+  expandable „Einzelheiten“ box per group, details directly below for a single entry. `const mode = 'text'` is the one
+  place where images or the Telegram table can be chosen later. The tool returns `{sent, count, gaps}` (no copy of the rows: with one the model repeated entries) and a
+  note: one short sentence, or one sentence about the gaps plus one question.
 ---
 
 ## 4. DB isolation — structural, not lint (D10)
@@ -1247,6 +1300,7 @@ wird unten als „bei uns anders"-Notiz festgehalten (damit sie nicht je Paket r
 | **Callback-Handler** | NEUER Paket-Prefix = **nested Daten-Zeile** in `core.callback_handlers` (`prefix→{handler_fn, member_permeable}`), dispatch via die generische `extra`-Fallback-Verzweigung; die direkt-verdrahteten Core-Prefixes stehen nicht in der Registry (Multi-Node-Ketten). **`member_permeable`** (bool, **fail-closed** DEFAULT false) = darf ein aufgelöstes Nicht-Owner-Mitglied den Prefix auslösen? Der Dispatcher `core.fn_dispatch_callback` enforced es (re-resolvt den Sender selbst: owner/member/unresolved), die FEINE Auth (adults_only/Per-Item-Eigentum) macht der Handler; Owner-Admin-Prefixes (nicht in der Registry) sind für Mitglieder strukturell unerreichbar (`unknown_callback_prefix`) | `learn:` (direkt) · z. B. `job:`/`est:`/`lang:`/`rem:`/`plan:`/`handoff:` (Registry, vollständig: `callback_handlers` in `packages/core/manifest.json`; `member_permeable=true`; `lang:` = Sprach-Picker, Owner jede Person, Mitglied nur sich; `plan:` = Plan-Schritt, Mitglied bekommt den Handler-Toast; `handoff:` = Durchgehen vereinbarter Plan-Eintraege) | `real_ingress` (ri19–21, ri23–24), `contract_lint` (9b), `db_test test_fn_set_person_language` |
 | **Fester Nutzertext** (Textkatalog, §3.11) | Text nie als Literal im Build-Def/SQL, sondern Key in `packages/<pkg>/locales/<code>.json` (alle Sprachen der Core-Liste, ganze Sätze, `{platzhalter}`); Laufzeit-Lookup über `core.fn_ui_text(s)` in der Sprache des Empfängers (`agent.fn_person_lang`); HITL-Karte = `New-HitlSummary` (Keys + typisierte Rohwerte, das Gate rendert je Empfänger); Workflow-Text = `t`-Map + `Get-UiTextExpr`; DB-Toast = `core.fn_ui_text` mit der Sprache des Tippenden | `agent.tool_human_approval` + `finance/tools/book_transaction.ps1`; Orchestrator-Toasts (`Resolve callback sender` → `t`); `estate.fn_handle_case_task_callback` | `locale_lint`, `ui_literal_lint` (Ratchet), `workflow_lint` (HITL-Summary strukturiert, echte Umlaute), `hitl_gate_test` (hitl08), `real_ingress_test` (ri30–ri37) |
 | **App-Bildschirm** (Mini-App, §3.12) | Manifest-Block `app_screens` → `_seed_app_screens` **ersetzt** die Zeilen des Pakets (DELETE+INSERT; bei uns anders als upsert-only: ein entfernter Bildschirm bleibt nicht als tote Navigation stehen) → `core.app_screens` → Dispatcher `core.fn_app_screen` (initData, Person, Schalter, `fn_package_active`+`to_regprocedure`) → `<pkg>.fn_app_screen_<screen>(jsonb)` = DEFINER-Fenster, löst die Rolle selbst auf (nur owner/partner = Haushalt), liefert das View-Modell mit typisierten Text-Verweisen | `finance.fn_app_screen_overview` | `contract_lint` (29/29b), `db_test test_fn_app_screen`/`test_fn_app_screen_overview`/`test_fn_pkg_purge_data`/`test_role_permissions`, `app_endpoint_test` |
+| **Liste im Chat** (§3.13) | Manifest-Block `chat_lists` → `_seed_chat_lists` ersetzt die Zeilen des Pakets (DELETE+INSERT) → `core.chat_lists` → Verteiler `core.fn_list_card` (INVOKER, nur Host-Credential, Chat-Tor `core.fn_sender_sees_household`, Paket fest gebunden, Deckel 40) → Handler `<pkg>.fn_list_card_<key>` (DEFINER-Lesefenster, Listen-Karte v1, typisierte Werte) → Kern-Werkzeug `agent.tool_show_list` (Renderer `Get-CardRenderJs`, Zeilenart `item`) | `finance.fn_list_card_accounts` + `finance` Manifest `chat_lists` | `contract_lint` 43, `db_test test_fn_list_card*` + `test_fn_pkg_purge_data` + `test_role_permissions`, `workflow_lint` (Listen-Renderer), `app_endpoint_test` (5c) |
 | **Monitor-Beschaffungs-Methode** (Phase B, §3.9) | Manifest-Block `monitor_acquisition_methods` → `core.monitor_acquisition_methods` (Core-Builtins web_search/sql/none fest, Paket-Methoden per Registry-Dispatch, `to_regprocedure`-Guard) + FK von `monitor_triggers.acquisition_method` + `validate_fn` im BEFORE-Trigger; nicht verfuegbar → Trigger geparkt | finance `fx_rate` | `contract_lint` (18), `db_test test_monitor_acquisition_methods`/`test_core_only` |
 | **Daten-Lebenszyklus** (Phase B, §6) | Werkszustand-Reset deny-by-default ueber Tabellen-Marker `lifecycle:reference` / Schema-Marker `lifecycle:reset-skip` (kein Paket-Code); E2E-Cleanup = Konventions-Hook `<pkg>.fn_clear_e2e_data(text)` (Muster `<pkg>.onboarding_state`) | finance/career/estate (paperless No-op, leeres Schema) | `contract_lint` (17), `db_test test_fn_reset_user_data`/`test_fn_clear_e2e_data`/`test_core_only` |
 | **Command-Handler** (WS-5) | NEUER Paket-Slash-Command = Eintrag im Manifest-`commands`-Block mit `dispatch:{agent,task}` (= **CODE-PFAD-Command**, startet einen Agenten) → `build.ps1 $CommandDispatchList` (Union aller Manifeste, Muster `$OnboardingDispatchList`) generiert build-time einen `/xxx`-Switch-Case im Orchestrator-`Command router` + einen Run/Relay-Dispatch-Arm → `agent.<agent>` INLINE (message.text, synthetischer Task, call_depth=1); Fallback ZULETZT. **DISCRIMINANT:** Code-Pfad-Command → Build-Zeit-`Command router`-Switch; reiner Text-/Button-Callback-Prefix → Laufzeit-`core.callback_handlers` (Zeile oben). Core-Commands (`/help`/`/onboarding`/`/start`) haben KEIN `dispatch` = host-bespoke | estate `/notfall`→`agent.estate_advisor` | `command_lint`, `real_ingress` (ri17/ri18) |

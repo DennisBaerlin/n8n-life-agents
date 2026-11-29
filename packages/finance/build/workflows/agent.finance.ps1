@@ -194,6 +194,12 @@ $nToolSendBankTodos = New-ToolWorkflowNode 'tool_send_bank_todos' `
     'SHOW WHAT IS STILL TO SET UP AT THE BANK. Use when the user asks what they have to set up at their bank, or says they finished it without tapping the button (the list comes back with the button). Sends one message per bank, reads only, shows only what this user may see. Do not repeat the list afterwards.' `
     @() @(-16, 720)
 
+# Listen im Chat (core:show_list, Paket fest; Schluessel nur in der Beschreibung: $fromAI kennt keine Werteliste).
+$financeLists = @(Get-ChatListCatalog $RepoRoot 'finance')
+$nToolShowList = New-AdvisorToolNode 'tool_show_list' (Resolve-CoreServiceAlias 'core:show_list' $CoreServiceMap) `
+    ('SHOW A WHOLE LIST. Use when the user asks for a complete list of: ' + (($financeLists | ForEach-Object { "$($_.key) = $($_.description)" }) -join '; ') + '. The tool sends the list itself; never type, repeat or sum up its entries. For one entry, some entries, a sum over a period or a comparison do not use it: read with postgres_select and answer in plain text. Returns sent, count and gaps.') `
+    @( ,@('list', ('Key of the list: ' + (($financeLists | ForEach-Object { $_.key }) -join ', ')), 'string') ) ([ordered]@{ package = 'finance' }) @(-16, 1040) -StartNode 'Start agent.finance'
+
 $nToolSendEmojiPicker = New-ToolWorkflowNode 'tool_send_account_emoji_picker' `
     'SEND THE LIST OF ACCOUNT SIGNS. Use when the user wants a different sign for an account (words such as Zeichen, Symbol, Emoji, Icon) without naming a specific one, asks which signs exist, or tool_set_account answered invalid_emoji. Sends a message with buttons; further pages come from a button without you. Never write a list of emojis yourself. Inputs: account_name. ok:false -> follow the reason exactly (a household member gets the list as text from the reason).' `
     @(
@@ -955,7 +961,7 @@ $allNodes = @($nTrigger) + $gate.Nodes + @(
     $nLoadConfig, $nLoadCtx, $nOnboardRead, $nFindMarker, $nIfTable, $nReadFacts, $nBuildInput, $nAgent,
     $nMemory,
     $nToolSelect, $nToolLoad, $nToolWebSearch,
-    $nToolSendBankTodos, $nToolSendEmojiPicker, $nToolDividend, $nToolTransfer, $nToolStockBuy, $nToolBookTransaction,
+    $nToolSendBankTodos, $nToolSendEmojiPicker, $nToolShowList, $nToolDividend, $nToolTransfer, $nToolStockBuy, $nToolBookTransaction,
     $nToolCreateAccount, $nToolCreateInsurance, $nToolCreateLoan, $nToolCreateRealEstate,
     $nToolBookStockSell, $nToolBookLoanPayment, $nToolCreateSavingsGoal, $nToolBookSavingsGoalTransfer,
     $nToolBookSavingsReservation,
@@ -1026,6 +1032,7 @@ $connRest = [ordered]@{
     'tool_create_recurring_transfer' = @{ ai_tool = @(,@( E 'Finance Agent' 'ai_tool' )) }
     'tool_send_bank_todos' = @{ ai_tool = @(,@( E 'Finance Agent' 'ai_tool' )) }
     'tool_send_account_emoji_picker' = @{ ai_tool = @(,@( E 'Finance Agent' 'ai_tool' )) }
+    'tool_show_list' = @{ ai_tool = @(,@( E 'Finance Agent' 'ai_tool' )) }
     'tool_import_recurring_suggestions' = @{ ai_tool = @(,@( E 'Finance Agent' 'ai_tool' )) }
     'tool_send_recurring_suggestions' = @{ ai_tool = @(,@( E 'Finance Agent' 'ai_tool' )) }
     'tool_cancel_handoff_task' = @{ ai_tool = @(,@( E 'Finance Agent' 'ai_tool' )) }

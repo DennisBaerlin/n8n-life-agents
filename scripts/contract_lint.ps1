@@ -118,6 +118,7 @@
 #   (42) Test-Zugaenge in CI: ein Workflow, der TEST_-Secrets oder das Environment install-test nennt, laeuft nur per
 #       schedule/workflow_dispatch, liest Secrets nur im env: eines Schritts eines Jobs mit environment install-test,
 #       ohne Sammel-Zugriff, Eingaben im Befehl, ungepinnte Actions oder Artefakte. Selbst-Asserts.
+#   (43) LISTEN IM CHAT: chat_lists-Eintraege gueltig, Handler im eigenen Schema, Keys eindeutig (scripts/lib/contract_lint_chat_lists.ps1).
 #
 # Gerichtete Checks (Payload SUBSET-OF fn-Reads), bewusst keine Gleichheit: fns lesen auch
 # berechnete/aufgeloeste Keys, die kein Tool sendet. Umgekehrte Luecken (deklarierter
@@ -2226,6 +2227,7 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
 foreach ($fn in $appHeadExcept) {
     if (-not $appHeadSeen.ContainsKey($fn)) { $errors.Add("APP-FRAGE: scripts/contract_lint.ps1 Ausnahme '$fn' ist ueberfluessig (kein app_screens-Handler mehr) -- Zeile streichen.") }
 }
+. (Join-Path $RepoRoot 'scripts\lib\contract_lint_chat_lists.ps1')   # (43) Listen im Chat
 $saHead = "--   Abschnitt x.app.s.section_a: Frage: Was?`nSELECT jsonb_build_object('title', core.fn_ui_tpl('x.app.s.section_a'), 'title', core.fn_ui_tpl('x.app.s.title'))"
 foreach ($sa in @(@{ t = $saHead; want = 0 },
                   @{ t = $saHead + "`n, 'title', core.fn_ui_tpl('x.app.s.section_b')"; want = 1 },

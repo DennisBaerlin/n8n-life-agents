@@ -1510,5 +1510,16 @@
   "core.plan_md.date_line": "{date} · {label}",
   "core.plan_md.date_deadline": "bis {date} · {label}",
   "core.prompt.button.enter_now": "Jetzt eintragen",
-  "core.prompt.hint_enter": "→ Jetzt eintragen"
+  "core.prompt.hint_enter": "→ Jetzt eintragen",
+  "core.list.details": "Einzelheiten",
+  "core.list.more": "und {n} weitere",
+  "core.list.sum": "zusammen {sum}",
+  "core.list.joint": "gemeinsam",
+  "core.list.group_kids": "Kinder",
+  "core.list.group_paused": "Pausiert",
+  "core.list.from": "ab {date}",
+  "core.list.until": "bis {date}",
+  "core.list.paused": "pausiert",
+  "core.list.pair": "{a} und {b}",
+  "core.list.without_kids": "{note} (ohne Kinder)"
 }

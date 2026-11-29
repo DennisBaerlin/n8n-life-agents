@@ -159,7 +159,24 @@ body.loading #app { opacity: .45; }
 .row { display: flex; align-items: center; gap: 12px; width: 100%; }
 button.row:active, button.banner:active { opacity: .6; }
 .left { flex: 1; min-width: 0; }
-.label { font-weight: 500; overflow-wrap: anywhere; }
+/* Namen trennen nach Silben (Sprache aus ui.lang am <html>), erst ohne Trennstelle bricht ein Wort hart: neben Kachel
+   und Pille bricht ein langes Einzelwort sonst mitten im Wort */
+.label { font-weight: 500; overflow-wrap: break-word; hyphens: auto; -webkit-hyphens: auto; }
+/* Konto-Wert (kind account): Zeichen gross auf einer Kachel, Bank-Kuerzel als Abzeichen ueber der Kachel-Ecke, nie auf
+   dem Zeichen. In Zeilen eigene Spalte links (Name und Unterzeile ruecken daneben ein), in Band und Aufklappen vor dem Namen. */
+.acc { display: inline-flex; align-items: center; gap: 14px; max-width: 100%; vertical-align: middle; }
+.acc-name { min-width: 0; overflow-wrap: break-word; hyphens: auto; -webkit-hyphens: auto; }
+.acc-sym {
+  position: relative; flex: none; display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+  width: 42px; height: 42px; border-radius: 12px; background: var(--band); border: 1px solid var(--sep);
+  font-size: 26px; line-height: 1; letter-spacing: 0; text-transform: none; color: var(--text);
+}
+.sec-title .acc-sym, .kv-k .acc-sym { width: 36px; height: 36px; border-radius: 10px; font-size: 20px; }
+.sec-title .acc-sym { background: var(--surface); }
+.acc-badge {
+  position: absolute; right: -11px; bottom: -8px; padding: 2px 4px; border-radius: 6px;
+  background: var(--surface); border: 1px solid var(--sep); font: 700 10px/1 var(--font); letter-spacing: .03em; color: var(--text);
+}
 .sub { color: var(--hint); font-size: 13px; margin-top: 2px; }
 .right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; max-width: 55%; }
 .value { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -280,6 +297,27 @@ button.row:active, button.banner:active { opacity: .6; }
   }
   const stateOf = (s) => (STATES.indexOf(s) >= 0 ? s : 'neutral');
   const txt = (R, x) => (typeof x === 'string' ? x : R.val(x));
+  // Konto-Wert (finance.fn_app_account_value): direkt oder als einziger Parameter eines Titels, dessen Text nur dieser
+  // Platzhalter ist („{account}“); sonst null und der Wert bleibt Text (Zeichen + Name).
+  function acct(R, x) {
+    if (!x || typeof x !== 'object') return null;
+    if (x.kind === 'account') return typeof x.name === 'string' ? x : null;
+    if (x.kind !== 'tpl' || !x.params || typeof x.params !== 'object' || !R.has(x.value)) return null;
+    const ks = Object.keys(x.params);
+    const a = ks.length === 1 ? x.params[ks[0]] : null;
+    return (a && a.kind === 'account' && typeof a.name === 'string' && R.t(x.value).trim() === '{' + ks[0] + '}') ? a : null;
+  }
+  function tile(a) {
+    const t = el('span', 'acc-sym', typeof a.symbol === 'string' ? a.symbol : '');
+    if (typeof a.badge === 'string' && a.badge) t.appendChild(el('span', 'acc-badge', a.badge));
+    return t;
+  }
+  function accUnit(a) {
+    const w = el('span', 'acc');
+    w.appendChild(tile(a));
+    w.appendChild(el('span', 'acc-name', a.name));
+    return w;
+  }
   let botName = null;
   const isTarget = (t) => !!(t && typeof t === 'object' && typeof t.screen === 'string' && t.screen);
 
@@ -519,7 +557,10 @@ button.row:active, button.banner:active { opacity: .6; }
     const box = el('section', 'sec');
     if (s.title || !R.isEmpty(s.value)) {
       const head = el('div', 'sec-head');
-      head.appendChild(el('h2', 'sec-title', s.title ? txt(R, s.title) : ''));
+      const ta = s.title ? acct(R, s.title) : null;
+      const h2 = el('h2', 'sec-title', ta ? null : (s.title ? txt(R, s.title) : ''));
+      if (ta) h2.appendChild(accUnit(ta));
+      head.appendChild(h2);
       // Summe immer als Summe erkennbar: „zusammen {sum}“ (core.app.sum, §3.12 Design rules)
       if (!R.isEmpty(s.value)) {
         head.appendChild(el('span', 'sec-value', R.has('core.app.sum') ? R.fill(R.t('core.app.sum'), { sum: s.value }) : R.val(s.value)));
@@ -571,7 +612,9 @@ button.row:active, button.banner:active { opacity: .6; }
       it.details.forEach((d) => {
         if (!d || typeof d !== 'object') return;
         const kv = el('li', 'kv');
-        const label = el('span', 'kv-k', (d.kind === 'info' ? INFO + ' ' : '') + txt(R, d.label));
+        const da = acct(R, d.label);
+        const label = el('span', 'kv-k', da ? null : (d.kind === 'info' ? INFO + ' ' : '') + txt(R, d.label));
+        if (da) label.appendChild(accUnit(da));
         kv.appendChild(label);
         if (d.ask && (d.kind === 'todo' || d.ask_label)) { const a = askButton(d.ask, R, d.ask_label); if (a) label.appendChild(a); }
         if (!R.isEmpty(d.value)) kv.appendChild(el('span', 'kv-v', txt(R, d.value)));
@@ -596,8 +639,10 @@ button.row:active, button.banner:active { opacity: .6; }
         setTimeout(() => app.setAttribute('aria-live', 'polite'), 0);
       });
     }
+    const la = acct(R, it.label);
+    if (la) row.appendChild(tile(la));
     const left = el('div', 'left');
-    left.appendChild(el('div', 'label', txt(R, it.label)));
+    left.appendChild(el('div', 'label', la ? la.name : txt(R, it.label)));
     if (it.sub) left.appendChild(el('div', 'sub', txt(R, it.sub)));
     if (it.gap === true) left.appendChild(gapNote(R));
     const right = el('div', 'right');

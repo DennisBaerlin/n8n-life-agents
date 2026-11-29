@@ -1147,13 +1147,13 @@ function uiRender(B, LANGS) {
         const k = String(x.enum) + '.' + String(v).toLowerCase().replace(/[^a-z0-9_]+/g, '_');
         return has(k) ? T[k] : String(v);
       }
-      case 'bool': return (v === true || v === 'true') ? t('core.fmt.yes')
-        : ((v === false || v === 'false') ? t('core.fmt.no') : empty);
+      case 'bool': return (v === true || v === 'true') ? t('core.fmt.yes') : ((v === false || v === 'false') ? t('core.fmt.no') : empty);
       case 'language': return isEmpty(v) ? empty : (LANGS[v] || String(v));
       case 'key': return isEmpty(v) ? empty : (has(v) ? T[v] : (x.fallback || String(v)));
       case 'tpl': return isEmpty(v) ? empty : fill(t(v), x.params);
       case 'removed': return t('core.fmt.removed');
       case 'list': return (Array.isArray(v) && v.length) ? v.map(val).join(', ') : empty;
+      case 'account': return isEmpty(x.name) ? empty : (isEmpty(x.symbol) ? String(x.name) : String(x.symbol) + ' ' + String(x.name));
       default: return isEmpty(v) ? empty : (Array.isArray(v) ? v.join(', ') : String(v));
     }
   }

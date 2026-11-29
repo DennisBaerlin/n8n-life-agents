@@ -6,8 +6,8 @@
 # und der Fall „lange Liste“ (dieselben Dauerauftraege ohne Einnahmen und Umbuchungen). Kredit („laeuft aus“, Vorlage progress) aus
 # packages/core/build/cards/examples/, solange keine DB-Funktion den Auslauf liefert.
 # Die Test-DB hat keinen Textkatalog: die Texte (ui) kommen aus packages/*/locales/<lang>.json, in derselben Form wie
-# agent.fn_ui_texts_for sie liefert. Ergebnis: .local/ui_review/cards/vergleich.html (Bilder eingebettet) und die PNG daneben
-# (fuer ui-review).
+# agent.fn_ui_texts_for sie liefert. Ergebnis: .local/ui_review/cards/vergleich.html (Bilder eingebettet; Seitenrumpf ohne
+# html/head/body, Form einer privaten Artefakt-Seite fuers Handy) und die PNG daneben (fuer ui-review).
 # Voraussetzungen: Docker; Test-DB laeuft (scripts/db_test.ps1 bzw. bootstrap_test_db.ps1, eigene $env:DBTEST_CONTAINER/
 # $env:DBTEST_PG_PORT); psql wie db_apply.ps1; gebauter Workflow (packages/core/workflows/*-agent.tool_show_list.json).
 #   .\scripts\dev\card_preview.ps1 [-Lang de]
@@ -183,30 +183,32 @@ $rows = foreach ($e in $prevData) {
 "@
 }
 $page = @"
-<!doctype html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bild-Karten Vorschau</title>
+<title>Bild-Karten Vorher/Nachher</title>
+<meta name="claude:viewport-fit-sides" content="cover">
 <style>
-:root { --bg: #f4f6f8; --card: #ffffff; --ink: #17212b; --gray: #55636e; --chat: #dfe9d8; }
-body { margin: 0; font: 15px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
-header, section { max-width: 920px; margin: 0 auto; padding: 16px; }
-h1 { font-size: 22px; margin: 8px 0; } h2 { font-size: 18px; margin: 24px 0 8px; } h2 span { color: var(--gray); font-weight: 400; font-size: 14px; }
-h3 { font-size: 13px; color: var(--gray); margin: 0 0 8px; text-transform: uppercase; letter-spacing: .04em; }
-.pair { display: flex; gap: 16px; flex-wrap: wrap; } .col { flex: 1 1 400px; min-width: 0; }
-.bubble { background: var(--chat); border-radius: 14px; padding: 10px 14px; max-width: 400px; }
-.bubble blockquote { border-left: 3px solid #6b8f5e; margin: 6px 0; padding: 2px 8px; color: #33452c; }
-.shots img { display: block; max-width: 100%; height: auto; border-radius: 12px; margin-bottom: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
-.shots.dark { display: none; } body.dark .shots.dark { display: block; } body.dark .shots.light { display: none; }
-.hint { color: var(--gray); font-size: 14px; } button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid #c5cdd4; background: var(--card); cursor: pointer; }
-</style></head>
-<body>
+/* Zwei Spalten je Liste: links der Chat von heute (Sprechblase), rechts das gemalte Bild; auf dem Handy untereinander. */
+:root { --bg: #f3f5f7; --surface: #ffffff; --ink: #17212b; --muted: #55636e; --line: #d5dce2; --chat: #e3eedc; --quote: #6b8f5e; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #12181d; --surface: #1b2329; --ink: #eef3f6; --muted: #a2b1bc; --line: #2f3a42; --chat: #23301f; --quote: #8fb37f; color-scheme: dark } }
+:root[data-theme="dark"] { --bg: #12181d; --surface: #1b2329; --ink: #eef3f6; --muted: #a2b1bc; --line: #2f3a42; --chat: #23301f; --quote: #8fb37f; color-scheme: dark }
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 8px 32px; }
+header, section { max-width: 920px; margin: 0 auto; }
+h1 { font-size: 22px; margin: 16px 0 8px; text-wrap: balance; } h2 { font-size: 18px; margin: 28px 0 10px; } h2 span { color: var(--muted); font-weight: 400; font-size: 14px; }
+h3 { font-size: 12px; color: var(--muted); margin: 0 0 8px; text-transform: uppercase; letter-spacing: .05em; }
+.pair { display: flex; gap: 16px; flex-wrap: wrap; } .col { flex: 1 1 340px; min-width: 0; }
+.bubble { background: var(--chat); border-radius: 14px; padding: 10px 14px; max-width: 400px; overflow-wrap: anywhere; }
+.bubble blockquote { border-left: 3px solid var(--quote); margin: 6px 0; padding: 2px 8px; color: var(--muted); }
+.shots img { display: block; max-width: 100%; height: auto; border-radius: 12px; margin-bottom: 10px; border: 1px solid var(--line); }
+.shots.dark { display: none; } body.dark-cards .shots.dark { display: block; } body.dark-cards .shots.light { display: none; }
+.hint { color: var(--muted); font-size: 14px; max-width: 65ch; }
+button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--quote); outline-offset: 2px; }
+</style>
 <header>
   <h1>Bild-Karten: Vorschau mit erfundenen Werten</h1>
-  <p class="hint">Links die Text-Liste, wie der Bot sie heute schickt. Rechts dieselbe Liste als Bild, gemalt vom Bild-Maler. Nichts davon ist live: Im Chat kommt weiter die Text-Liste. Lange Listen kommen als mehrere Bilder (je Gruppe eines).</p>
-  <button onclick="document.body.classList.toggle('dark')">Karte hell / dunkel</button>
+  <p class="hint">Links die Text-Liste, wie der Bot sie heute schickt. Rechts dieselbe Liste als Bild, gemalt vom Bild-Maler. Nichts davon ist live: Im Chat kommt weiter die Text-Liste. Lange Listen kommen als mehrere Bilder (je Gruppe eines). Der Knopf schaltet die Bilder zwischen heller und dunkler Karte um.</p>
+  <button id="cardtheme" type="button" onclick="document.body.classList.toggle('dark-cards')">Karte hell / dunkel</button>
 </header>
 $($rows -join "`n")
-</body></html>
 "@
 [System.IO.File]::WriteAllText((Join-Path $outDir 'vergleich.html'), $page, $Utf8NoBom)
 Write-Host "card_preview: $(Join-Path $outDir 'vergleich.html')" -ForegroundColor Green

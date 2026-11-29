@@ -7,7 +7,7 @@
 #      bisheriger als prev; prev-Sicherung ohne Eingabe; zweimal hintereinander.
 #   K  `backup key`: nur Terminal/--file/--file -, Datei 0600, nie ueberschreiben; die Datei selbst taugt als --key-stdin.
 #   U  Rueckweg nach Update: _upg_carry_backup_keys behaelt den uebernommenen Schluessel.
-#   F  `backup auto` (klassisch): Ordner, 14 behalten (Fremdes bleibt), --scheduled nur einmal am Tag, doctor ROT/gruen.
+#   F  `backup auto` (klassisch Ordner, Verbund Rechner-Ordner per Helfer-Container): 14 behalten (Fremdes bleibt), --scheduled nur einmal am Tag, doctor ROT/gruen.
 #   L  Leck-Probe: kein Schluessel in Ausgaben, /proc/*/cmdline|environ waehrend eines Restores, Resten im tmpfs.
 #   P  Start-App: Probelauf, Blatt ueber stdin, Hintergrund-Lauf, Sperre, Abbruch.
 #   V  Aufbau der Sicherung gegen diese Version (Versions-Sperre): neuer/aelter/vertraeglich, Release im Kopf.
@@ -35,6 +35,24 @@ export BACKUP_STATE_FILE="$W/backup.state"
 # shellcheck source=/dev/null
 . "$ROOT/provisioning/lib/common.sh"
 lifeagents_db_name >/dev/null
+# Verbund: Vorab- und automatische Sicherungen gehen in einen Ordner auf dem Rechner (BACKUP_HOST_DIR), den der master nicht sieht.
+# bkh <skript> faehrt sh in einem Helfer-Container aus dem master-Abbild, cwd = dieser Ordner (HD_SRC = seine Docker-Form).
+HD0=''; HD_SRC=''; HD_IMG=''
+# shellcheck source=/dev/null
+hd_form() { ( . "$ROOT/provisioning/lib/backup_cli.sh"; _bkp_hd "$1" ); }
+# shellcheck source=/dev/null
+hd_join() { ( . "$ROOT/provisioning/lib/backup_cli.sh"; _bkp_join "$1" "$2" ); }
+bkh() { docker run --rm --network none --label "${LA_LABEL}=${LA_PROJECT}" --mount "type=bind,src=$HD_SRC,dst=/b" -w /b --entrypoint sh "$HD_IMG" -c "$1"; }
+hd_set() { env_upsert "$(lifeagents_env_file core)" BACKUP_HOST_DIR "$1"; }
+if rt_is_compose; then
+  HD0="$(read_env_value "$(lifeagents_env_file core)" BACKUP_HOST_DIR)"
+  case "$HD0" in *[/\\]bk-faelle) HD0="${HD0%[/\\]bk-faelle}"; hd_set "$HD0" ;; esac   # Rest eines abgebrochenen Laufs
+  HD_SRC="$(hd_form "$HD0")"; HD_IMG="$(docker inspect -f '{{.Config.Image}}' "${LA_PROJECT}-master")"
+  # Ohne diesen Zugriff waeren die Faelle "keine neue Sicherung" trivial wahr: abbrechen.
+  { [ -n "$HD0" ] && [ -n "$HD_IMG" ] && bkh 'test -w .'; } || { fail setup "Sicherungs-Ordner auf dem Rechner per Helfer-Container nicht erreichbar"; exit "$fails"; }
+fi
+# in_dir <klassischer-ordner> <skript> -- Skript im Ziel der Sicherungen: klassisch der Ordner, im Verbund der Rechner-Ordner.
+in_dir() { if rt_is_compose; then bkh "$2"; else ( cd "$1" 2>/dev/null && sh -c "$2" ); fi; }
 
 # --- Hilfen: Schluessel nur ueber \set im Strom, nie im argv ---
 sqlk() { { psql_setvar k "$1"; printf '%s\n' "$2"; } | psql_superuser_driver -tA -q 2>/dev/null; }
@@ -72,8 +90,16 @@ restore_orig() {
     done <<<"$ORIG"
     printf 'COMMIT;\n'; } | psql_superuser_driver -q >/dev/null 2>&1
 }
-new_backups() { local f; for f in /var/backups/lifeagents/lifeagents-backup-*.nla.enc; do [ -e "$f" ] && ! grep -qxF "$f" "$W/bk_before" && printf '%s\n' "$f"; done; return 0; }
-cleanup() { restore_orig; new_backups | xargs -r rm -f;pg_su_psql -X -q -d "$N8N_DB_NAME" -c "DROP TABLE IF EXISTS public.bk_leer, public.bk_voll" >/dev/null 2>&1; pg_su_psql -X -q -d "$N8N_DB_NAME" -c "ALTER TABLE agent.core_contexts DROP CONSTRAINT IF EXISTS bk_test_fail" >/dev/null 2>&1; pg_su_exec dropdb --if-exists bk_carry >/dev/null 2>&1
+# bk_list -- Dateinamen am Ziel der Sicherung vor einer Wiederherstellung. Ein Fehler des Helfers ergibt eine wechselnde Zeile,
+# damit kein Vergleich "unveraendert" meldet.
+bk_list() { in_dir /var/backups/lifeagents 'for f in lifeagents-backup-*.nla.enc; do [ ! -e "$f" ] || echo "$f"; done' || { ! rt_is_compose || echo "HELFER-FEHLER-$RANDOM"; }; }
+new_backups() { bk_list | grep -vxF -f "$W/bk_before"; return 0; }
+# neu_seit <liste-vorher> -- rc 0 nur bei einer echten Sicherungs-Datei, die vorher nicht da war (die Helfer-Fehlerzeile zaehlt nie).
+neu_seit() { new_backups | grep '^lifeagents-backup-' | grep -qvxF -e "${1:-.}"; }
+# hd_back -- Verbund: gemerkten Sicherungs-Ordner wiederherstellen, Wegwerf-Ordner der F-Faelle entfernen.
+hd_back() { rt_is_compose || return 0; HD_SRC="$(hd_form "$HD0")"; hd_set "$HD0"; bkh 'rm -rf -- bk-faelle'; }
+cleanup() { restore_orig; hd_back; new_backups | while IFS= read -r f; do in_dir /var/backups/lifeagents "rm -f -- '$f'"; done
+  pg_su_psql -X -q -d "$N8N_DB_NAME" -c "DROP TABLE IF EXISTS public.bk_leer, public.bk_voll" >/dev/null 2>&1; pg_su_psql -X -q -d "$N8N_DB_NAME" -c "ALTER TABLE agent.core_contexts DROP CONSTRAINT IF EXISTS bk_test_fail" >/dev/null 2>&1; pg_su_exec dropdb --if-exists bk_carry >/dev/null 2>&1
   pg_su_psql -X -q -d "$N8N_DB_NAME" -c "DROP TABLE IF EXISTS finance.bk_neu, finance.bk_ziel; ALTER TABLE finance.accounts DROP COLUMN IF EXISTS bk_neu, DROP COLUMN IF EXISTS bk_ziel, DROP COLUMN IF EXISTS bk_pflicht, DROP COLUMN IF EXISTS bk_alt, DROP COLUMN IF EXISTS bk_dev, DROP COLUMN IF EXISTS bk_ber; ALTER TABLE agent.monitor_triggers DROP COLUMN IF EXISTS bk_neu, DROP COLUMN IF EXISTS bk_std; DELETE FROM agent.monitor_triggers WHERE origin = 'user' AND label = 'bk Testfrist'; DELETE FROM finance.accounts WHERE name = 'bk Testkonto'" >/dev/null 2>&1
   [ -z "${VER0:-}" ] || printf '%s\n' "$VER0" > "$ROOT/VERSION"
   [ ! -s "$W/career.manifest" ] || cp "$W/career.manifest" "$ROOT/packages/career/manifest.json"
@@ -84,6 +110,8 @@ cleanup() { restore_orig; new_backups | xargs -r rm -f;pg_su_psql -X -q -d "$N8N
   pg_su_psql -X -q -d "$N8N_DB_NAME" -c "ALTER TABLE estate.task_templates DROP COLUMN IF EXISTS bk_titel" >/dev/null 2>&1
   [ ! -s "$W/career.sections" ] || cp "$W/career.sections" "$ROOT/packages/career/onboarding/sections.json"
   rm -rf "$W"; }
+bk_list > "$W/bk_before"
+if grep -q '^HELFER-FEHLER' "$W/bk_before"; then fail setup "Sicherungs-Ordner nicht lesbar"; rm -rf "$W"; exit "$fails"; fi
 trap cleanup EXIT
 # Die Zeitgeber des Substrats ruhen waehrend der Faelle (Suspend-TestTimers im Treiber, scripts/lib/test_stack.ps1): ein
 # 'backup auto --scheduled' schriebe dasselbe Lebenszeichen (Signal backup), das die F.hb-Faelle pruefen.
@@ -105,7 +133,6 @@ paper() { printf '%s' "$1" | old_paper; }   # gedrucktes Blatt im alten Format (
 token() { printf '%s\n' "$(printf '%s' "$1" | backup_key_token)"; }
 N0="$(rows)"
 BACKUP_RESTORE_LOCK_T="$W/restore.lock"
-: > "$W/bk_before"; for _f in /var/backups/lifeagents/lifeagents-backup-*.nla.enc; do [ -e "$_f" ] && printf '%s\n' "$_f" >> "$W/bk_before"; done
 # Fingerabdruck fuer „schreibt nichts“: Nutzerdaten, Schluessel, Paket-Liste, backup.state.
 fp() { printf '%s|' "$(rows)" "$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c "SELECT md5(string_agg(key || value, ',' ORDER BY key)) FROM core.backup_key")" \
   "$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c "SELECT string_agg(package || status || version, ',' ORDER BY package) FROM core.package_registry")" \
@@ -120,7 +147,8 @@ VER0="$(cat "$ROOT/VERSION")"
 setver() { printf '%s\n' "$1" > "$ROOT/VERSION"; }
 fin() { pg_su_psql -X -tA -d "$N8N_DB_NAME" -c "SELECT count(*) || ':' || md5(COALESCE(string_agg(t::text, ',' ORDER BY t.id), '')) FROM (SELECT id, name, account_type FROM finance.accounts) t"; }
 # vfp -> Fingerabdruck fuer „nichts geaendert“: Kontexte/Schluessel/Pakete/backup.state (fp) | Konten (fin) | neue Sicherungsdateien.
-vfp() { printf '%s|%s|%s' "$(fp)" "$(fin)" "$(new_backups | wc -l)"; }
+# Namen statt Anzahl: die Rotation hielte die Anzahl bei einer neuen Datei gleich.
+vfp() { printf '%s|%s|%s' "$(fp)" "$(fin)" "$(new_backups | tr '\n' ',')"; }
 # vexp <ordner> -> Pfad der frischen Sicherung (Standard-Name, traegt die Release aus VERSION)
 vexp() { mkdir -p "$W/v/$1"; exp_to "$W/v/$1" "$W/out.v$1"; ls -1 "$W/v/$1"/lifeagents-backup-*.nla.enc 2>/dev/null | head -n1; }
 vplan() { n=$((n + 1)); "$CLI" backup restore "$1" --plan --json > "$W/out.$n" 2>"$W/err.$n" < /dev/null; }
@@ -272,6 +300,7 @@ fi
 # Nur der Notfallschluessel (eine Zeile, wie kopiert) — dabei /proc beobachten (Leck-Probe L). Das alte Blatt fuehrt unten
 # (K.altes-blatt-gueltig, P.hintergrund-*) ebenfalls bis zur Uebernahme.
 : > "$W/proc_hits"
+R_VOR="$(new_backups)"
 ( "$CLI" backup restore "$A" --key-stdin --yes > "$W/out.r4" 2>&1 < "$W/kaT"; echo $? > "$W/rc.r4" ) &
 bg=$!
 while kill -0 "$bg" 2>/dev/null; do
@@ -282,6 +311,8 @@ while kill -0 "$bg" 2>/dev/null; do
 done
 wait "$bg"; rc="$(cat "$W/rc.r4")"
 ok_if R.mit-notfallblatt '[ "$rc" -eq 0 ] && active_is "$KA" && prev_has "$KB" && [ "$(prev_n)" = 1 ] && [ "$(rows)" = "$N0" ]' "rc=$rc"
+# Jede Wiederherstellung mit eigenen Daten schreibt vorher eine Sicherung.
+ok_if R.vorab-sicherung 'neu_seit "$R_VOR"' "keine neue Sicherung vor dem Ersetzen"
 ok_if L.kein-schluessel-in-proc '[ ! -s "$W/proc_hits" ]' "Treffer in $(wc -l < "$W/proc_hits") Prozess(en)"
 # Danach gilt das Blatt: eigene Sicherung ohne Eingabe; prev-Sicherung (KB) ohne Eingabe und ohne Aenderung.
 cli backup restore "$A" --yes; rc=$?
@@ -298,10 +329,6 @@ mkdir -p "$W/leer"
 ok_if R.rs-apply-parts-ohne-aufrufer '( set -u; for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done; unset parts_only; _bkp_rs_apply "$W/leer" "" "" 0 "" "" "" 1 ) > "$W/out.rsa" 2>&1' "$(head -c 200 "$W/out.rsa" 2>/dev/null | tr '\n' ' ')"
 # Fehlt die Option, scheitert der Aufruf laut, statt still den ersetzenden Weg zu nehmen.
 ok_if R.rs-apply-ohne-option-laut '! ( set -u; for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done; _bkp_rs_apply "$W/leer" "" "" 0 "" "" "" ) > "$W/out.rsb" 2>&1 && grep -q "parts_only" "$W/out.rsb"' "$(head -c 200 "$W/out.rsb" 2>/dev/null | tr '\n' ' ')"
-
-# Jede Wiederherstellung mit eigenen Daten schreibt vorher eine Sicherung (Server: /var/backups/lifeagents).
-ok_if R.vorab-sicherung '[ -n "$(new_backups)" ]' \
-  "keine neue Sicherung vor dem Ersetzen"
 
 fi
 
@@ -409,7 +436,9 @@ vblock V.inhalt-unlesbar "$V10" corrupt
 # Aelter + vertraeglich: das Ziel bekommt nach dem Export eine leer erlaubte Spalte und eine Tabelle -> einspielen.
 v0="$(fin)"
 q "ALTER TABLE finance.accounts ADD COLUMN bk_ziel text; CREATE TABLE finance.bk_ziel (id int)"; qa=$?
-vplan "$V0"; c1="$(js .ok)"; vyes "$V0"; rc=$?
+vplan "$V0"; c1="$(js .ok)"; nb_v="$(new_backups)"; vyes "$V0"; rc=$?
+# Gegenprobe zu den Ablehnungs-Faellen: eine gelingende Wiederherstellung ist am selben Ziel sichtbar.
+ok_if V.vorab-sicherung-sichtbar 'neu_seit "$nb_v"' "keine neue Datei nach dem Einspielen"
 ok_if V.aelter-vertraeglich '[ "$qa" -eq 0 ] && [ "$c1" = true ] && [ "$rc" -eq 0 ] && [ "$(fin)" = "$v0" ]' "Aufbau=$qa Probelauf=$c1/$(js .code) echt rc=$rc / $(fin) vs $v0 / $(tail -n2 "$W/q.err" 2>/dev/null)"
 q "ALTER TABLE finance.accounts DROP COLUMN bk_ziel; DROP TABLE finance.bk_ziel"
 # Aelter + Pflicht-Spalte ohne Standard (an einer Tabelle mit Zeilen: erst mit Standard anlegen, dann den Standard entfernen).
@@ -629,11 +658,11 @@ ct="$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c "SELECT table_name FROM information
 q "ALTER TABLE career.${ct} ADD COLUMN bk_neu text"
 NB2="$(vexp pakete-neu)"; q "ALTER TABLE career.${ct} DROP COLUMN bk_neu"
 cli package uninstall career --purge --yes
-nb0="$(new_backups | wc -l)"
+nb0="$(new_backups)"
 n=$((n + 1)); BACKUP_RESTORE_LOCK="$BACKUP_RESTORE_LOCK_T" LIFEAGENTS_LOG_DIR="$W/log" "$CLI" backup restore "$NB2" --yes --detach --json > "$W/out.$n" 2>/dev/null < /dev/null
 for _ in $(seq 1 600); do case "$(rs_state)" in running:|idle:|"") sleep 0.5 ;; *) break ;; esac; done
 rsr() { BACKUP_RESTORE_LOCK="$BACKUP_RESTORE_LOCK_T" "$CLI" backup restore-status --json 2>/dev/null | jq -r '.release // ""'; }
-ok_if V.status-release '[ "$(rs_state)" = fail:version_newer ] && [ "$(rsr)" = v0.2.0 ] && [ "$(new_backups | wc -l)" = "$nb0" ]' "$(rs_state) release=$(rsr)"
+ok_if V.status-release '[ "$(rs_state)" = fail:version_newer ] && [ "$(rsr)" = v0.2.0 ] && [ "$(new_backups)" = "$nb0" ]' "$(rs_state) release=$(rsr)"
 # Paperless fuer die folgenden Faelle wieder einrichten (wie die Einrichtung ohne Terminal; Ergebnis nicht Teil der Pruefung).
 cli package install paperless
 setver "$VER0"
@@ -690,20 +719,30 @@ set_active "$KB"
 ( . "$ROOT/provisioning/lib/upgrade_guard.sh"; _upg_carry_backup_keys bk_carry ) > "$W/out.u1" 2>&1; rc=$?
 ok_if U.rueckweg-behaelt-blatt '[ "$rc" -eq 0 ] && active_is "$KA" && prev_has "$KB"' "rc=$rc"
 
-# ---------------------------------------------------------------------------- F: automatische Sicherung (klassischer Betrieb)
-# `backup auto` im LXC: Ordner BACKUP_LOCAL_DIR (hier ein Wegwerf-Ordner), die letzten 14, Vorab-Sicherungen und fremde Schluessel
-# bleiben, --scheduled nur wenn heute noch nichts gelang. curl ist eine Attrappe (die Off-Site-Kopie ginge sonst ans Netz).
+# ---------------------------------------------------------------------------- F: automatische Sicherung
+# `backup auto`: Ziel ist im LXC BACKUP_LOCAL_DIR (hier ein Wegwerf-Ordner), im Verbund der gemerkte Rechner-Ordner (hier ein
+# Wegwerf-Unterordner darin); die letzten 14, Vorab-Sicherungen und fremde Schluessel bleiben, --scheduled nur wenn heute noch nichts gelang. curl ist eine Attrappe (die Off-Site-Kopie ginge sonst ans Netz).
 set_active "$KA"
 mkdir -p "$W/shim"; printf '#!/bin/sh\nexit 0\n' > "$W/shim/curl"; chmod +x "$W/shim/curl"
 export BACKUP_LOCAL_DIR="$W/local"; PATH_VOR_F="$PATH"; export PATH="$W/shim:$PATH"
-own_n() { find "$W/local" -maxdepth 1 -type f -printf '%f\n' 2>/dev/null | grep -cE "^lifeagents-backup-[0-9]{14}-${kidA}-v[0-9A-Za-z.-]+\.nla\.enc\$"; }
+if rt_is_compose; then
+  FDIR="$(hd_join "$HD0" bk-faelle)"; bkh 'rm -rf -- bk-faelle && mkdir bk-faelle'; hd_set "$FDIR"; HD_SRC="$(hd_form "$FDIR")"
+fi
+in_f() { in_dir "$W/local" "$1"; }
+own_n() { in_f 'ls -1' | grep -cE "^lifeagents-backup-[0-9]{14}-${kidA}-v[0-9A-Za-z.-]+\.nla\.enc\$"; }
 rm -f "$BACKUP_STATE_FILE"
 cli backup auto; rc=$?
 ok_if F.auto-schreibt-in-ordner '[ "$rc" -eq 0 ] && [ "$(own_n)" = 1 ]' "rc=$rc n=$(own_n)"
-ok_if F.ordner-nur-fuer-root '[ "$(stat -c %a "$W/local")" = 700 ]'
+if rt_is_compose; then
+  # Den Rechner-Ordner legt der Nutzer an: geschuetzt ist die Datei, mit dem Modus, den umask 077 dort ergibt.
+  mo="$(in_f 'umask 077; : > .bk-modus; stat -c %a .bk-modus; rm -f .bk-modus')"; mf="$(in_f 'stat -c %a lifeagents-backup-*.nla.enc')"
+  ok_if F.datei-nur-fuer-eigentuemer '[ -n "$mo" ] && [ "$mf" = "$mo" ]' "Datei=$mf erwartet=$mo"
+else
+  ok_if F.ordner-nur-fuer-root '[ "$(stat -c %a "$W/local")" = 700 ]'
+fi
 ok_if F.auto-last-ok '[ "$(( $(date +%s) - $(read_env_value "$BACKUP_STATE_FILE" LAST_OK) ))" -lt 120 ]'
 ok_if F.auto-ohne-schluessel-in-ausgabe '! grep -qiFf "$W/needles" "$W/out.$n"'
-erste="$(ls -1 "$W/local" | head -n1)"
+erste="$(in_f 'ls -1' | head -n1)"
 # --scheduled: heute schon gesichert -> nichts; seit 3 Tagen nicht -> eine neue Datei.
 cli backup auto --scheduled; rc=$?
 ok_if F.scheduled-heute-schon-gesichert '[ "$rc" -eq 0 ] && [ "$(own_n)" = 1 ]' "rc=$rc n=$(own_n)"
@@ -711,17 +750,21 @@ env_upsert "$BACKUP_STATE_FILE" LAST_OK "$(( $(date +%s) - 3 * 86400 ))"
 sleep 1; cli backup auto --scheduled; rc=$?
 ok_if F.scheduled-nach-3-tagen-sichert '[ "$rc" -eq 0 ] && [ "$(own_n)" = 2 ]' "rc=$rc n=$(own_n)"
 # Aufbewahrung: 16 alte eigene + 1 fremder Schluessel + 1 Vorab-Sicherung; danach bleiben 14 eigene (die neuesten).
-for i in $(seq 1 16); do : > "$W/local/lifeagents-backup-2026010100$(printf %02d "$i")00-${kidA}-v0.0.1.nla.enc"; done
-: > "$W/local/lifeagents-backup-20250101000000-kdeadbeef-v0.0.1.nla.enc"
-: > "$W/local/pre-upgrade-n8n-1.0.0-20260101T000000Z.dump.gpg"
+in_f "for i in \$(seq -w 1 16); do : > lifeagents-backup-2026010100\${i}00-${kidA}-v0.0.1.nla.enc; done
+  : > lifeagents-backup-20250101000000-kdeadbeef-v0.0.1.nla.enc; : > pre-upgrade-n8n-1.0.0-20260101T000000Z.dump.gpg"
+has() { in_f "test -e '$1'"; }
 env_upsert "$BACKUP_STATE_FILE" LAST_OK "$(( $(date +%s) - 3 * 86400 ))"
 sleep 1; cli backup auto; rc=$?
 ok_if F.rotation-behaelt-14 '[ "$rc" -eq 0 ] && [ "$(own_n)" = 14 ]' "rc=$rc n=$(own_n)"
-ok_if F.rotation-loescht-die-aeltesten '[ ! -e "$W/local/lifeagents-backup-20260101000100-${kidA}-v0.0.1.nla.enc" ] && [ -e "$W/local/lifeagents-backup-20260101001600-${kidA}-v0.0.1.nla.enc" ] && [ -e "$W/local/$erste" ]' "Reihenfolge"
-ok_if F.rotation-laesst-fremdes-liegen '[ -e "$W/local/lifeagents-backup-20250101000000-kdeadbeef-v0.0.1.nla.enc" ] && [ -e "$W/local/pre-upgrade-n8n-1.0.0-20260101T000000Z.dump.gpg" ]'
-# Ordner nicht anlegbar: kein Abbruch (rc 0), Grund "write" in backup.state.
-BACKUP_LOCAL_DIR=/proc/nirgends/sicherung cli backup auto; rc=$?
-ok_if F.ordner-fehlt-grund-write '[ "$rc" -eq 0 ] && [ "$(read_env_value "$BACKUP_STATE_FILE" LAST_FAIL_REASON)" = write ]' "rc=$rc"
+ok_if F.rotation-loescht-die-aeltesten '! has "lifeagents-backup-20260101000100-${kidA}-v0.0.1.nla.enc" && has "lifeagents-backup-20260101001600-${kidA}-v0.0.1.nla.enc" && [ -n "$erste" ] && has "$erste"' "Reihenfolge"
+ok_if F.rotation-laesst-fremdes-liegen 'has lifeagents-backup-20250101000000-kdeadbeef-v0.0.1.nla.enc && has pre-upgrade-n8n-1.0.0-20260101T000000Z.dump.gpg'
+# Ordner nicht nutzbar: kein Abbruch (rc 0), fester Grund in backup.state (nicht anlegbar bzw. Rechner-Ordner weg).
+if rt_is_compose; then
+  hd_set "$(hd_join "$HD0" bk-fehlt)"; cli backup auto; rc=$?; hd_set "$FDIR"; grund='folder'
+else
+  BACKUP_LOCAL_DIR=/proc/nirgends/sicherung cli backup auto; rc=$?; grund='write'
+fi
+ok_if "F.ordner-fehlt-grund-$grund" '[ "$rc" -eq 0 ] && [ "$(read_env_value "$BACKUP_STATE_FILE" LAST_FAIL_REASON)" = "$grund" ]' "rc=$rc $(read_env_value "$BACKUP_STATE_FILE" LAST_FAIL_REASON)"
 # Lebenszeichen fuer den Waechter (core.heartbeats, Signal backup): jeder Lauf am Ende, mit der letzten eigenen Meldung;
 # ein abgebrochener Lauf (Zeitgrenze) schreibt keins. gpg haengt per Attrappe, damit der Lauf sicher vor dem Ende stirbt.
 hbq() { pg_su_psql -X -tA -q -d "$N8N_DB_NAME" -c "SELECT status || '|' || COALESCE(extract(epoch FROM notified_at)::bigint::text, '') || '|' || (beat_at > now() - interval '60 seconds') FROM core.heartbeats WHERE signal = 'backup'" 2>/dev/null; }
@@ -764,6 +807,7 @@ out="$(dr_backup - - 0)"; ok_if F.doctor-frische-installation-gruen 'printf "%s"
 out="$(DR_SIZE=$((45 * 1024 * 1024)) dr_backup 3600 - 30)"; ok_if F.doctor-grosse-sicherung-gelb 'printf "%s" "$out" | grep -q "Sicherung ist 45 MB groß" && [ "$(printf "%s" "$out" | tail -n1)" = fail=0 ]' "$out"
 out="$(dr_backup - - 5)"; ok_if F.doctor-nie-gesichert-nach-frist-rot 'printf "%s" "$out" | grep -q "^  \[FAIL\] Letzte Sicherung: noch keine" && [ "$(printf "%s" "$out" | tail -n1)" = fail=1 ]' "$out"
 export PATH="$PATH_VOR_F"; unset BACKUP_LOCAL_DIR
+hd_back
 fi
 
 # ---------------------------------------------------------------------------- L: Leck-Probe Ausgaben + tmpfs

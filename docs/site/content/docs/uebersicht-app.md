@@ -24,6 +24,7 @@ Zeilen mit einem kleinen Pfeil nach unten **klappen beim Antippen auf** und zeig
 - **Eine farbige Markierung heißt: hier gibt es etwas zu tun.** Gelb oder rot nennt immer, wie viel fehlt oder ab wann. Grau sagt, was fehlt und wer es beheben kann. Ist alles in Ordnung, steht gar nichts da; grün ist allein der Satz „Alles in Ordnung“ oben auf der Startseite.
 - **Ein Balken zeigt den Weg zu einem Zielbetrag**, blau ohne Wertung; gelb oder rot nur zusammen mit einer Markierung. Ist das Ziel erreicht, entfällt er.
 - **Ein kleiner Pfeil mit Betrag** (↑/↓) zeigt eine Veränderung, etwa den Gewinn seit dem Kauf. Er ist Information, keine Warnung.
+- **Vor Konten, Krediten und Depots steht ihr Zeichen** auf einer kleinen Kachel, dasselbe wie im Chat. Das Kürzel an der Kachel-Ecke ist die Bank, etwa „NB“ für eine Nordbank; ausgeschrieben steht sie auf der Seite Konten beim Aufklappen. Nennt der Kontoname die Bank schon, fehlt das Kürzel. Bei einem Kredit ist es der Kreditgeber.
 - **Ein grauer Satz unter einer Überschrift** erklärt den ganzen Abschnitt.
 - **Daten in den nächsten Monaten stehen ohne Jahr** („23.11.“); weiter entfernte mit Jahr.
 

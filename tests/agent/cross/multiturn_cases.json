@@ -48,5 +48,21 @@
                              },
       "timeout_s":  240,
       "notes":  "Plan regelmaessige-zahlungen-aus-pdf B3 (bezahlt, nicht gelaufen). Konto bis 30.06.2000 bestaetigt -> jeder Auszug endet in already_covered und ergaenzt den Stapel (fn_import_stage_recurring); jeder Turn ruft danach tool_send_recurring_suggestions. Erwartet: nach Turn 1 zwei Vorschlaege zum Pruefen (Videodienst, Sportverein), Turn 2 und 3 schicken dieselben Vorschlaege mit neuer Fassung (version 2/3, danach sicher), nie neue Zeilen fuer dieselbe Zahlung. Pruefbar nach dem Lauf: SELECT payload->>'name', version, sent_version FROM finance.import_staging WHERE origin = 'recurring_suggestion' (2 Zeilen, version 3). Fixture mock_photo_136a-c (make_doc_fixtures.ps1)."
+  },
+  {
+      "id": "mt05",
+      "name": "Liste mit Luecke, dann nur Ja plus Betrag: der Buchhalter weiss, welcher Eintrag gemeint ist",
+      "setup_sql": "SELECT pg_temp.ok('__E2E__ Rechtsschutz', finance.fn_create_insurance(jsonb_build_object('name','__E2E__ Rechtsschutz','insurance_type','legal')));",
+      "precondition_sql": "(SELECT count(*) FROM finance.insurances WHERE name = '__E2E__ Rechtsschutz' AND recurring_payment_id IS NULL) = 1",
+      "turns": [
+          "Zeig mir unsere Versicherungen.",
+          "Ja, 15 Euro im Monat."
+      ],
+      "expected_tool": "tool_set_insurance",
+      "expected_tool_args": {
+          "insurance_name": "__E2E__ Rechtsschutz",
+          "premium_amount": 15
+      },
+      "notes": "Liste allein: Turn 1 sendet die Liste samt Frage zur Luecke in einer Nachricht, der Buchhalter antwortet NO_REPLY (die Frage steht nur in der Telegram-Nachricht). Turn 2 nennt weder Eintrag noch Feld: der Agent muss aus dem Werkzeug-Ergebnis im Gedaechtnis (gaps) den Eintrag ohne Beitrag finden und tool_set_insurance mit 15 Euro monatlich vorschlagen (Karte wird abgelehnt). Rot = das Gedaechtnis traegt die Luecke nicht, dann braucht es eine offene Frage (agent.chat_prompts) statt NO_REPLY."
   }
 ]

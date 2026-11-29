@@ -139,7 +139,7 @@ L_BEGIN="$(grep -n '^  menus_defer_begin ' "$P" | head -1 | cut -d: -f1)"
 L_OWNER="$(grep -n '^  bootstrap_owner$' "$P" | head -1 | cut -d: -f1)"
 # shellcheck disable=SC2016  # Suchmuster, kein Ausdruck
 L_LOOP="$(grep -n 'pkg_install_one "\$_pkg"' "$P" | head -1 | cut -d: -f1)"
-L_FLUSH="$(grep -n '^  menus_flush$' "$P" | head -1 | cut -d: -f1)"
+L_FLUSH="$(grep -nE '^  menus_flush( |$)' "$P" | head -1 | cut -d: -f1)"
 if [ -n "$L_BEGIN" ] && [ -n "$L_OWNER" ] && [ "$L_BEGIN" -lt "$L_OWNER" ]; then pass 'provision.sh: Aufschub vor dem Owner-Bootstrap'; else fail 'provision.sh: Aufschub vor dem Owner-Bootstrap' "begin=$L_BEGIN owner=$L_OWNER"; fi
 if [ -n "$L_FLUSH" ] && [ -n "$L_LOOP" ] && [ "$L_FLUSH" -gt "$L_LOOP" ]; then pass 'provision.sh: Setzen nach dem Paket-Lauf'; else fail 'provision.sh: Setzen nach dem Paket-Lauf' "flush=$L_FLUSH loop=$L_LOOP"; fi
 

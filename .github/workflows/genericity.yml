@@ -896,7 +896,9 @@ jobs:
           test "$(pq "SELECT count(*) FROM core.package_registry WHERE package='career'")" = 0
           assert_no_dangling 'nach der Deinstallation'
           # Die Deinstallation startet n8n einmal neu (pkg_teardown.sh): erst nach readiness pruefen.
-          for _ in $(seq 1 60); do curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:${LA_EDGE_PORT}/healthz/readiness" && break; sleep 3; done
+          ready=""
+          for _ in $(seq 1 60); do curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:${LA_EDGE_PORT}/healthz/readiness" && { ready=1; break; }; sleep 3; done
+          [ -n "$ready" ] || { docker logs --tail 60 "$LA_PROJECT-n8n"; echo "FAIL n8n nach der Deinstallation nicht bereit (180 s)"; exit 1; }
           docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
 
       - name: Pair the owner (real ingress, Telegram mock) — the update card and its tap need a paired owner
@@ -1145,15 +1147,30 @@ jobs:
           test "$(docker exec "$m" lifeagents version)" = v9.1.0
           docker exec "$m" bash /opt/lifeagents/provisioning/doctor.sh
 
+      - name: doctor sees a separated namespace after a lone anchor restart (Einwand 17)
+        run: |
+          set -euo pipefail
+          # Der Mock haengt am Namensraum des anchor und wird vor dessen Neustart entfernt.
+          docker rm -fv "$LA_PROJECT-tgmock" >/dev/null 2>&1 || true
+          docker restart "$LA_PROJECT-anchor" >/dev/null
+          out="$(docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh || true)"
+          printf '%s\n' "$out" | grep 'Netz-Namensraum getrennt'
+          docker compose -p "$LA_PROJECT" -f provisioning/compose/compose.yml restart anchor >/dev/null   # restart: true im Pod zieht die Mitglieder nach
+          for _ in $(seq 1 60); do curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:${LA_EDGE_PORT}/healthz/readiness" && break; sleep 3; done
+          docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
+
       # Proxy-Hintertuer (lib/reach.sh, Weg proxy): nur eine Antwort-Datei setzt ihn, der Wizard bietet ihn nicht an. Ein
       # eigener Reverse Proxy im Heimnetz erreicht den Bot ueber lan (Port 5678 am Rechner), lan gibt genau die Pfad-Liste des
       # Rands frei. Weg wie setup.sh --answers: Antworten ueber stdin an den Kern (`stack install`), der Kern an provision.sh.
-      # Werte erfunden (example.test, TEST-NET-2 nach RFC 5737).
+      # Werte erfunden (example.test, TEST-NET-2 nach RFC 5737). Steht hinter den Tunnel-Schritten, weil der Weg in core.env
+      # bleibt; der Abbau danach beweist mit, dass lan (Profil proxy) mit entfernt wird.
       - name: Proxy path from an answer file (REACH_MODE=proxy) — lan answers on 5678 with the public path list only
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/core.sh"
           m="$LA_PROJECT-master"
+          # Der Schritt davor hat die Attrappe vor dem Neustart des anchor entfernt.
+          bash tests/mock_telegram/start_in_pod.sh "$LA_PROJECT" "$RUNNER_TEMP/tgmock"
           # Die Attrappe merkt sich setWebhook: n8n meldet den Bot beim Aktivieren auf DOMAIN an, doctor fragt das per getWebhookInfo ab.
           docker exec "$m" curl -sf 'http://127.0.0.1:8089/__webhook?track=1' >/dev/null
           # Der master wurde beim Update neu angelegt: der Renderer liegt nicht mehr in /tmp.
@@ -1181,14 +1198,15 @@ jobs:
           grep -q '^5678/tcp -> ' "$RUNNER_TEMP/lan.ports"
           body() { curl -s --path-as-is --max-time 5 "$@" || true; }
           # lan reicht an edge:8088 weiter; die Liste laedt edge binnen 5 s nach dem Ende der Installation.
-          for _ in $(seq 1 15); do [ "$(body http://127.0.0.1:5678/webhook/ci-nope)" != "Not Found" ] && break; sleep 2; done
+          # Leer = lan nimmt noch nicht an (curl scheitert still); erst eine Antwort ungleich der Rand-404 beendet das Warten.
+          for _ in $(seq 1 15); do b="$(body http://127.0.0.1:5678/webhook/ci-nope)"; [ -n "$b" ] && [ "$b" != "Not Found" ] && break; sleep 2; done
           # Oeffentlich: landet bei n8n (JSON-Antwort von n8n), nie die 404 des Rands ("Not Found" als Klartext).
           for p in /webhook/ci-nope /webhook-waiting/ci-nope; do
             b="$(body "http://127.0.0.1:5678$p")"; echo "$p -> ${b:0:80}"
             [ -n "$b" ] && [ "$b" != "Not Found" ] || { echo "FAIL $p erreicht n8n ueber lan nicht"; exit 1; }
           done
           b="$(body -X POST -H 'Content-Type: application/json' --data '{}' http://127.0.0.1:5678/webhook-waiting-telegram)"
-          [ "$b" != "Not Found" ] || { echo "FAIL /webhook-waiting-telegram ueber lan gesperrt"; exit 1; }
+          [ -n "$b" ] && [ "$b" != "Not Found" ] || { echo "FAIL /webhook-waiting-telegram ueber lan gesperrt oder stumm"; exit 1; }
           # Gesperrt: Editor, REST, API, Gesundheit, Wizard-Pfade, Tricks mit .. und Kodierung -> genau die 404 des Rands.
           for p in / /rest/settings /rest/login /api/v1/workflows /healthz /signin /start /webhook /webhook-test/ci-nope /webhook-waiting-telegramx \
                    /webhook/../rest/settings /webhook/%2e%2e/rest/settings /webhook%2f..%2frest%2fsettings; do
@@ -1197,18 +1215,6 @@ jobs:
           done
           out="$(docker exec "$m" bash /opt/lifeagents/provisioning/doctor.sh)" || { printf '%s\n' "$out"; exit 1; }
           printf '%s\n' "$out" | grep -F 'Proxy-Weg: Eingang für den eigenen Reverse Proxy läuft'
-
-      - name: doctor sees a separated namespace after a lone anchor restart (Einwand 17)
-        run: |
-          set -euo pipefail
-          # Der Mock haengt am Namensraum des anchor und wird vor dessen Neustart entfernt.
-          docker rm -fv "$LA_PROJECT-tgmock" >/dev/null 2>&1 || true
-          docker restart "$LA_PROJECT-anchor" >/dev/null
-          out="$(docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh || true)"
-          printf '%s\n' "$out" | grep 'Netz-Namensraum getrennt'
-          docker compose -p "$LA_PROJECT" -f provisioning/compose/compose.yml restart anchor >/dev/null   # restart: true im Pod zieht die Mitglieder nach
-          for _ in $(seq 1 60); do curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:${LA_EDGE_PORT}/healthz/readiness" && break; sleep 3; done
-          docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
 
       - name: Uninstall keeping data (older core hands over), data is found again; uninstall with data; neighbour unchanged
         run: |

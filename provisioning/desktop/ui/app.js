@@ -1656,7 +1656,7 @@ const SCREENS = {
         step: 'questions',
         title: t('core.desktop.core.busy_title'),
         body: [
-          h('p', { class: 'lead' }, t('core.desktop.core.busy_text')),
+          stage === 'ready' ? null : h('p', { class: 'lead' }, t('core.desktop.core.busy_text')),
           steps(order.map((s, k) => [mark(k), label(s, k === i)])),
           stage === 'download' && mb[1] ? bar(mb[0], mb[1]) : null,
         ],

@@ -1542,7 +1542,7 @@
     "final": "Fertig nachgedacht."
   },
   {
-    "_comment": "ZWEI WERKZEUG-RUNDEN (mock_route_test [memory-all-rounds]): der Router ruft den Finanz-Agenten zweimal nacheinander, dann das Signal. Beide Runden muessen im Router-Gedaechtnis landen, und das Speichern darf nicht an zurueckgespielten, serialisierten Runden scheitern (n8n Agent V3 saveToMemory/buildMessagesFromSteps). Der Sub-Agent hat kein eligible Tool und antwortet mit final.",
+    "_comment": "ZWEI WERKZEUG-RUNDEN (mock_route_test [memory-all-rounds]): der Router ruft den Finanz-Agenten zweimal nacheinander, dann das Signal. Beide Runden muessen im Router-Gedaechtnis landen (n8n Agent V3 saveToMemory). Der Sub-Agent hat kein eligible Tool und antwortet mit final.",
     "match": "__mock_two_tool_rounds__",
     "driver": "scripts/dev/mock_route_test.ps1",
     "calls": [

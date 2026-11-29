@@ -1,8 +1,9 @@
 ﻿#Requires -Version 5.1
 # Definition agent.advisor.cron_resume_nudge -> Build-CronAdvisorResumeNudge. Dot-gesourct von build.ps1.
-# Erinnerung an eine angefangene Beratung: Stufe 1 nach 4, Stufe 2 nach 14 Tagen Pause, dann Ruhe; einmal an offene
-# Uebergabe-Punkte nach dem Veroeffentlichen. Entscheidung, Merker und Text-Struktur macht core.fn_advisor_resume_due; dieser
-# Workflow rendert nur (Sprache der Person, uiRender) und sendet. Deterministisch, kein LLM.
+# Erinnerung an eine angefangene Beratung: Stufe 1 nach 4, Stufe 2 nach 14 Tagen Pause, dann Ruhe; nie an offene
+# Uebergabe-Punkte nach dem Veroeffentlichen (die Liste kommt einmal, danach still im Menue). Entscheidung, Merker
+# und Text-Struktur macht core.fn_advisor_resume_due; dieser Workflow rendert nur (Sprache der Person, uiRender) und
+# sendet. Deterministisch, kein LLM.
 # order/plan_order = dieselbe build-time-Quelle wie der Orchestrator (Get-NextStepOrder) -> Erinnerung und Gruss-Knopf nennen
 # denselben Schritt (Tor R6 in der fn).
 function Build-CronAdvisorResumeNudge {

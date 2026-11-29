@@ -1303,6 +1303,7 @@ cat > "$W/bin/lifeagents" <<'STUB'
 #!/usr/bin/env bash
 case "$1 ${2:-}" in
   "update --run-requested") echo run >> "$TICK_LOG" ;;
+  "update --idle") ;;   # Berichte und Knoepfe (eigener kurzer Schritt, KZ.knoepfe-haengen-kurze-grenze)
   "update --check")
     echo check >> "$TICK_LOG"; echo "${3#--}" >> "$CHECK_ARGS"
     if [ -n "${STUB_OUTCOME:-}" ] && [ -n "${UPDATE_CHECK_OUTCOME_FILE:-}" ]; then echo "$STUB_OUTCOME" > "$UPDATE_CHECK_OUTCOME_FILE"; fi ;;
@@ -1823,11 +1824,14 @@ eq H.verbund-still 'fail=0' "$(hd 1)"
 mkdir -p "$W/kzbin"
 { printf '#!/usr/bin/env bash\nd=%q\n' "$W/kz"
   cat <<'STUB'
-w=''
+w='' hw=''
+# Ohne --no-idle erledigt der Auftrags-Schritt auch Berichte und Knoepfe: haengen die (hang=idle), haengt er mit.
 case "$1 ${2:-}" in
-  "update --run-requested") w=run ;; "update --check") w=check ;; "backup auto") w=backup ;;
+  "update --run-requested") w=run; [ "${3:-}" = --no-idle ] || hw=idle ;; "update --idle") w=idle ;;
+  "update --check") w=check ;; "backup auto") w=backup ;;
 esac
-if [ -n "$w" ] && [ "$(cat "$d/hang" 2>/dev/null)" = "$w" ]; then sleep 30 & echo $! > "$d/child.pid"; wait; fi
+h="$(cat "$d/hang" 2>/dev/null)"
+if [ -n "$w" ] && [ -n "$h" ] && { [ "$h" = "$w" ] || [ "$h" = "$hw" ]; }; then sleep 30 & echo $! > "$d/child.pid"; wait; fi
 echo "$w" >> "$d/log"
 STUB
 } > "$W/kzbin/lifeagents"
@@ -1841,15 +1845,33 @@ kz_case() (   # kz_case <haengender-schritt> -> "<sekunden>|<log>|<kind-lebt?>"
   lifeagents_version_marker() { printf '%s' "$KZ_DIR/V"; }; echo v9.0.0 > "$KZ_DIR/V"
   lifeagents_env_file() { printf '%s' "$KZ_DIR/core.env"; }; printf 'HOUSEHOLD_TIMEZONE=UTC\n' > "$KZ_DIR/core.env"
   UPDATE_TICK_STATE="$KZ_DIR/tick.state"; BACKUP_STATE_FILE="$KZ_DIR/b.state"; BACKUP_AUTO_AT=0000
-  UPDATE_RUN_TIMEOUT_S=2 UPDATE_CHECK_TIMEOUT_S=2 BACKUP_TIMEOUT_S=2 UPDATE_STEP_KILL_S=1
+  UPDATE_RUN_TIMEOUT_S="${KZ_RUN_S:-2}" UPDATE_IDLE_TIMEOUT_S=2 UPDATE_CHECK_TIMEOUT_S=2 BACKUP_TIMEOUT_S=2 UPDATE_STEP_KILL_S=1
   local t0 alive=nein; t0="$(date +%s)"
   update_tick >/dev/null 2>&1
   if [ -s "$KZ_DIR/child.pid" ] && kill -0 "$(cat "$KZ_DIR/child.pid")" 2>/dev/null; then alive=ja; kill "$(cat "$KZ_DIR/child.pid")"; fi
   printf '%s|%s|%s' "$(( $(date +%s) - t0 < 15 ))" "$(tr '\n' ' ' < "$KZ_DIR/log" 2>/dev/null | sed 's/ $//')" "$alive"
 )
-eq KZ.auftrag-haengt-tick-geht-weiter '1|check backup|nein' "$(kz_case run)"
-eq KZ.check-haengt-tick-geht-weiter '1|run backup|nein' "$(kz_case check)"
-eq KZ.sicherung-haengt-tick-endet '1|run check|nein' "$(kz_case backup)"
+eq KZ.auftrag-haengt-tick-geht-weiter '1|idle check backup|nein' "$(kz_case run)"
+eq KZ.check-haengt-tick-geht-weiter '1|run idle backup|nein' "$(kz_case check)"
+eq KZ.sicherung-haengt-tick-endet '1|run idle check|nein' "$(kz_case backup)"
+# Berichte und Knoepfe haben eine eigene kurze Grenze: haengen sie, warten Check und Sicherung nicht die 2 h des Auftrags-Schritts
+# (hier 20 s), sondern nur UPDATE_IDLE_TIMEOUT_S.
+eq KZ.knoepfe-haengen-kurze-grenze '1|run check backup|nein' "$(KZ_RUN_S=20 kz_case idle)"
+# Der Auftrags-Schritt ohne Auftrag: klassisch (Timer-Unit, ein Prozess) erledigt er Berichte und Knoepfe selbst, mit --no-idle
+# (Tick) nicht. Der eigene Schritt `--idle` schweigt, solange ein master-Wechsel offen ist oder ein Update die Sperre haelt.
+kz_idle() (   # kz_idle <run|idle> [arg] [swap|lock] -> aufgerufene Teile
+  local kzi_mode="${3:-}"
+  require_root() { :; }; lifeagents_db_name() { echo n8n; }; heartbeat_record() { :; }; update_lock_acquire() { return 0; }
+  rt_is_compose() { return 0; }; master_swap_pending() { [ "$kzi_mode" = swap ]; }; update_lock_free() { [ "$kzi_mode" != lock ]; }
+  _ur_swap_continue() { printf 'swap '; }; _ur_installed() { echo v9.0.0; }; _ur_sql() { printf '{"claimed":null}'; }
+  _ur_reports_flush() { printf 'flush '; }; _ur_menu_refresh() { printf 'menu '; }; UPGRADE_MARKER="$W/kz-kein-merkzettel"
+  if [ "$1" = run ]; then update_run_requested "${2:-}"; else update_idle; fi
+)
+eq KZ.auftrag-ohne-auftrag-klassisch-alles 'flush menu ' "$(kz_idle run)"
+eq KZ.auftrag-no-idle-ohne-knoepfe '' "$(kz_idle run --no-idle)"
+eq KZ.idle-berichte-und-knoepfe 'flush menu ' "$(kz_idle idle '' '')"
+eq KZ.idle-still-bei-offenem-wechsel '' "$(kz_idle idle '' swap)"
+eq KZ.idle-still-bei-belegter-sperre '' "$(kz_idle idle '' lock)"
 # Nach einer Sicherung, die an ihrer Grenze endete, wartet der Tick BACKUP_RETRY_AFTER_TIMEOUT_S statt einer Stunde; danach und
 # nach einem normalen Ende gilt wieder der Stunden-Abstand.
 kz_pause() (   # -> "<marker nach haenger>|<sicherung nach 1 h?>|<nach 5 h?>|<marker danach>"
@@ -2201,8 +2223,8 @@ eq VH.lauf-vorab-tag-bleibt '0|v0.51.0-rc.1|' "$(vh_resolve release v0.51.0-rc.1
 eq VH.lauf-dev-nimmt-vorab-abbild-tag '0|v0.51.0-rc.1|' "$(vh_resolve release dev v0.51.0-rc.1)"
 eq VH.lauf-kaputtes-suffix-bricht-ab '1||no_version' "$(vh_resolve release v0.51.0- v0.51.0-)"
 
-# Vorab-Release im Versionsvergleich: der Release-Check kennt nur reine vX.Y.Z (installiert ein Vorab-Tag -> still, kein Alarm
-# not_release); auf dem Host ordnet release_cmp (v0.51.0-rc.1 < v0.51.0; sort -V der ganzen Tags ordnete es dahinter).
+# Vorab-Release im Versionsvergleich: installiert ein Vorab-Tag -> der Release-Check fragt GitHub (Karte fuer das naechste
+# stabile Release, core.fn_update_cmp); auf dem Host ordnet release_cmp (v0.51.0-rc.1 < v0.51.0; sort -V ordnete es dahinter).
 # Ein Update ab einem Vorab-Stand ist ein Release-Wechsel (erst sichern).
 vh_inst() (   # vh_inst <VERSION> -> _upg_installed_release
   vh_env release "$1"; lifeagents_version_marker() { printf '%s' "$W/vh/lib/VERSION"; }
@@ -2218,7 +2240,7 @@ vh_check() (   # vh_check <VERSION> -> Lebenszeichen des Release-Checks
   _ur_check_in() { printf 'netz'; }; _ur_outcome() { :; }
   update_check 2>/dev/null
 )
-eq VH.check-vorab-still 'check/skipped' "$(vh_check v0.51.0-rc.1)"
+eq VH.check-vorab-fragt-github 'netz' "$(vh_check v0.51.0-rc.1)"
 eq VH.check-dev-alarm 'check/not_release' "$(vh_check dev)"
 eq VH.check-release-fragt-github 'netz' "$(vh_check v0.50.0)"
 vh_down() (   # vh_down <VERSION> <ziel-tag> -> frei|downgrade
@@ -2241,6 +2263,10 @@ eq VH.cmp-vorab-vor-stabil '-1|0' "$(vh_cmp v0.51.0-rc.1 v0.51.0)"
 eq VH.cmp-gleich '0|0' "$(vh_cmp v0.51.0-rc.1 v0.51.0-rc.1)"
 eq VH.cmp-zahlen-nicht-text '1|0' "$(vh_cmp v0.10.0 v0.9.0)"
 eq VH.cmp-dev-unvergleichbar '|1' "$(vh_cmp dev-0123abc v0.51.0)"
+# Gemeinsame Fall-Tabelle mit core.fn_update_cmp (tests/db/core/test_fn_update_cmp.sql): stabiles Ziel gegen Vorab-Stand.
+eq VH.cmp-stabil-ueber-eigenem-vorab '1|0' "$(vh_cmp v0.51.0 v0.51.0-rc.4)"
+eq VH.cmp-aelteres-stabil-unter-vorab '-1|0' "$(vh_cmp v0.50.2 v0.51.0-rc.5)"
+eq VH.cmp-hoehere-basis-ueber-vorab '1|0' "$(vh_cmp v0.51.1 v0.51.0-rc.4)"
 
 # doctor: im Release-Profil ist eine fehlende Versionsnummer ROT, mit dem Weg, wie sie wiederkommt; dev-<rev> ist in Ordnung.
 vh_doc() (   # vh_doc <profil> <VERSION> <env-tag> [systemd] -> Ausgabe + fail=<n>
@@ -2339,6 +2365,8 @@ ik_open() (
   images_cli keep --plain 2>/dev/null | tr '\n' ' '
 )
 eq IK.offener-wechsel-und-merkzettel 'busybox:1.37@sha256:b1 m:new m:old m:older n8nio/n8n:2.45.7@sha256:n1 postgres:17@sha256:p3 postgres:17@sha256:p4 postgres:17@sha256:p5 ' "$(ik_open)"
+# ---------------------------------------------------------------------------- IP: alte eigene Abbilder aufraeumen
+. "$(dirname "${BASH_SOURCE[0]}")/images_cases.sh"
 # ---------------------------------------------------------------------------- CL: Befehl in Meldungen je Betriebsart
 # Eine Adresse (rt_cli_hint): klassisch `sudo lifeagents`, Verbund `docker exec -i <projekt>-master lifeagents`; -it fuer Befehle
 # mit Rueckfrage (rollback/reconfigure brechen mit nur -i ab). Der Runner gibt beide Formen an core.fn_update_report mit.

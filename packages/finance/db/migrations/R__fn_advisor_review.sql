@@ -1048,7 +1048,7 @@ BEGIN
         'free',            round(v_free, 2),
         'saving',          round(abs(v_cf.monthly_saving), 2),
         'account_change',  round(v_chg, 2),
-        'cash_total',      (SELECT round(COALESCE(sum(balance_eur), 0), 2) FROM finance.account_overview WHERE status = 'active' AND account_type = 'cash'),
+        'cash_total',      (SELECT round(COALESCE(sum(balance_eur), 0), 2) FROM finance.account_overview WHERE status = 'active' AND account_type IN ('cash', 'wallet')),
         'depot_book_value',(SELECT round(COALESCE(sum(book_value_eur), 0), 2) FROM finance.depot_holdings_overview),
         'debt_total',      (SELECT round(ABS(COALESCE(total_debt, 0)), 2) FROM finance.loan_summary),
         'triggers_armed',  (SELECT armed FROM core.fn_monitor_trigger_summary('finance')),

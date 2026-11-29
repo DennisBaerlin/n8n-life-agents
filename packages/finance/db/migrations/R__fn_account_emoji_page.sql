@@ -25,6 +25,7 @@ BEGIN
         WHEN 'crypto_depot'  THEN ARRAY['💎','📈','🌱','🎯','🌟','🍀']
         WHEN 'fixed_deposit' THEN ARRAY['🔒','🐷','💰','🎯','🌱','🏠']
         WHEN 'loan'          THEN ARRAY['🧾','🚗','🏠','🎓','🛒','🔧']
+        WHEN 'wallet'        THEN ARRAY['👛','💶','💰','🛒','🐷','🎁']
     END;
     v_order := v_head || ARRAY(SELECT e FROM unnest(finance.fn_account_emoji_choices()) WITH ORDINALITY AS t(e, n)
                                 WHERE NOT e = ANY(v_head) ORDER BY n);

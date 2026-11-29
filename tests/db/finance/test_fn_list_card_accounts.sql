@@ -6,6 +6,7 @@
 --   3) Kopfzeile „{n} Konten“ (alle Zeilen), Note „zusammen {sum} (ohne Kinder)“ = Summe balance_eur der Haushalts-Zeilen.
 --   4) Fremdwaehrungs-Konto ohne Kurs -> Zeile in Kontowaehrung, Note entfaellt.
 --   5) Partner = Owner; Kind/Gast -> forbidden.
+--   6) Bargeld-Konto (wallet) steht unter Konten und zaehlt in die Summe.
 -- Self-contained (BEGIN..ROLLBACK).
 BEGIN;
 \ir ../../util/util_app_household.sql
@@ -56,6 +57,23 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS [5] Rolle';
 
+  -- 6) Bargeld (wallet, gemeinsam): eigene Zeile mit Konto-Zeichen, zaehlt in die Summe (fn_app_accounts_listed fuehrt den
+  --    Typ nicht, die Liste nimmt ihn ausdruecklich auf).
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__lca_bargeld__', 'wallet', 'EUR', 'active');
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category, description)
+    SELECT id, 60, CURRENT_DATE, 'other', 'Startbetrag' FROM finance.accounts WHERE name = '__lca_bargeld__';
+  r := finance.fn_list_card_accounts(jsonb_build_object('person_id', v_owner));
+  SELECT x INTO v_row FROM jsonb_array_elements(r->'card'->'groups') g, jsonb_array_elements(g->'rows') x
+   WHERE g->>'key' = 'accounts' AND x->>'name' = '__lca_bargeld__';
+  IF v_row IS NULL OR v_row->>'symbol' IS DISTINCT FROM finance.fn_account_emoji(NULL, 'wallet')
+     OR (v_row->'value'->>'value')::numeric <> 60 OR (v_row->>'kid')::boolean THEN
+    RAISE EXCEPTION 'FAIL [6] Bargeld-Zeile: %', v_row;
+  END IF;
+  IF (r->'card'->'headline_note'->'params'->'note'->'params'->'sum'->>'value')::numeric IS DISTINCT FROM v_sum + 60 THEN
+    RAISE EXCEPTION 'FAIL [6] Bargeld nicht in der Summe: % (erwartet %)', r->'card'->'headline_note', v_sum + 60;
+  END IF;
+  RAISE NOTICE 'PASS [6] Bargeld in Liste und Summe';
+
   INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__lca_chf__', 'cash', 'CHF', 'active');
   INSERT INTO finance.transactions (account_id, amount, transaction_date, category, description)
     SELECT id, 50, CURRENT_DATE, 'other', 'Startbetrag' FROM finance.accounts WHERE name = '__lca_chf__';
@@ -64,7 +82,5 @@ BEGIN
   SELECT x INTO v_row FROM jsonb_array_elements(r->'card'->'groups'->0->'rows') x WHERE x->>'name' = '__lca_chf__';
   IF v_row->'value'->>'currency' IS DISTINCT FROM 'CHF' OR (v_row->'value'->>'value')::numeric <> 50 THEN RAISE EXCEPTION 'FAIL [4] Zeile: %', v_row; END IF;
   RAISE NOTICE 'PASS [4] Fremdwaehrung';
-  -- wallet: sobald der Kontotyp wallet existiert und fn_app_accounts_listed ihn fuehrt, hier „wallet in Liste und Summe“
-  -- ergaenzen (Abstimmung r4-bargeld).
 END $$;
 ROLLBACK;

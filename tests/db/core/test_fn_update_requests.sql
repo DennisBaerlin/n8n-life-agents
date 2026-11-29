@@ -361,6 +361,10 @@ BEGIN
     UPDATE core.update_requests SET from_version = 'dev' WHERE id = v_id;
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'cli', 'sudo lifeagents'))->>'text';
     IF position('RB ' IN v_t) > 0 OR position('TU WS|' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14d klassisch dev ohne Rueckweg]: %', v_t; END IF;
+    UPDATE core.update_requests SET from_version = 'v0.15.0-rc.2' WHERE id = v_id;
+    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'cli', 'sudo lifeagents'))->>'text';
+    IF position('RB WS|sudo lifeagents rollback' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14d klassisch Vorab-Stand mit Rueckweg]: %', v_t; END IF;
+    UPDATE core.update_requests SET from_version = 'dev' WHERE id = v_id;
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'cli', c_dk, 'cli_tty', c_dkt))->>'text';
     IF position('RB WD|' || c_dkt IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14d Docker dev mit Rueckweg]: %', v_t; END IF;
     UPDATE core.update_requests SET from_version = NULL WHERE id = v_id;
@@ -434,6 +438,9 @@ BEGIN
       UPDATE core.update_requests SET from_version = 'dev' WHERE id = v_id;
       v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'missing', 'X'))->>'text';
       IF position(v_case[3] || '.' IN v_t) = 0 OR position('dev' IN v_t) > 0 THEN RAISE EXCEPTION 'FAIL [16c % dev]: %', v_case[3], v_t; END IF;
+      UPDATE core.update_requests SET from_version = 'v0.15.0-rc.2' WHERE id = v_id;
+      v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'missing', 'X'))->>'text';
+      IF position(v_case[3] || ' (V v0.15.0-rc.2).' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [16d % Vorab-Stand mit Version]: %', v_case[3], v_t; END IF;
     END LOOP;
   END;
 

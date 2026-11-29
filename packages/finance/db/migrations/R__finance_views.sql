@@ -965,7 +965,7 @@ parts AS (
       AND da.status = 'active'   -- wie Cash unten: ein geschlossenes Depot zaehlt nicht
 
     UNION ALL
-    -- Cash/Festgeld = Brutto-balance (kein Earmark-Netting); Festgeld eigene Klasse; p2p eigene Klasse;
+    -- Cash/Festgeld = Brutto-balance (kein Earmark-Netting); Festgeld eigene Klasse; p2p eigene Klasse; Bargeld (wallet) faellt in cash;
     -- Kredit negativ; reine Depot-Konten raus.
     SELECT CASE a.account_type WHEN 'p2p' THEN 'p2p' WHEN 'loan' THEN 'loan' WHEN 'fixed_deposit' THEN 'fixed_deposit' ELSE 'cash' END AS bucket,
            CASE a.account_type WHEN 'p2p' THEN 'p2p' WHEN 'loan' THEN 'loan' WHEN 'fixed_deposit' THEN 'fixed_deposit' ELSE 'cash' END AS asset_class,
@@ -983,7 +983,7 @@ parts AS (
          ORDER BY l.id LIMIT 1
     ) ln ON true
     WHERE a.status = 'active'
-      AND a.account_type IN ('cash','fixed_deposit','p2p','loan')
+      AND a.account_type IN ('cash','wallet','fixed_deposit','p2p','loan')   -- Bargeld (wallet) zaehlt als Klasse cash
 
     UNION ALL
     -- Immobilie (Brutto-Wert; gilt als EUR)

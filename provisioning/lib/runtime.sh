@@ -16,8 +16,8 @@
 # Dazu fuer den Deinstaller (nur nach ausdruecklicher Rueckfrage): `docker volume rm <name>` nur in
 # rt_volume_rm_own (prueft vorher unser Label an genau diesem einen Namen) und `compose down` nur in rt_stack_down (ohne
 # -v/--rmi: externe Volumes und Images bleiben; entfernt nur Container + Netze DIESES Projekts) und `docker image rm "$1"`
-# nur in rt_image_rm_own (ohne -f: nutzt ein Container das Abbild, lehnt Docker ab; welche Abbilder, waehlt der Kern
-# lib/stack_core.sh aus compose.yml abzueglich der vorher schon vorhandenen).
+# nur in rt_image_rm_own (ohne -f: nutzt ein Container das Abbild, lehnt Docker ab). Auswahl nie ohne die fremde Merkliste:
+# beim Abbau aus compose.yml (lib/stack_core.sh), nach einem Update die eigene Merkliste minus Gebrauchtes (lib/images_cli.sh).
 # Verboten sind breite Befehle (prune, --all/-a, ps -q, rm $(…), down -v/--volumes, --rmi, system …): unser master hat
 # Zugriff auf ganz Docker, ein Fehler hier traefe fremde Container (z. B. Paperless) — die wichtigste Regel des Verbunds.
 # Bind-Mounts nur per `--mount` (der Schalter -v ist wegen `down -v` gesperrt). Alles, was wir anlegen, traegt den
@@ -389,8 +389,9 @@ rt_self_image() {
 }
 # rt_image_has_core <abbild> — traegt das Abbild das Kern-Etikett (master.Dockerfile, Stand ab dem Kern)?
 rt_image_has_core() { [ "$(docker image inspect -f '{{index .Config.Labels "io.lifeagents.core"}}' "$1" 2>/dev/null)" = 1 ]; }
-# rt_image_present <abbild> — liegt das Abbild lokal vor?
+# rt_image_present <abbild> — liegt das Abbild lokal vor? rt_image_id -> seine ID (sha256:…; ein Abbild kann mehrere Refs haben).
 rt_image_present() { docker image inspect "$1" >/dev/null 2>&1; }
+rt_image_id() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null; }
 # rt_core_delegate <abbild> <verb> [args…] — denselben Aufruf im Abbild der Installation fahren (stdin, stdout, stderr und
 #   Exit durchgereicht). LA_CORE_DELEGATED verhindert eine zweite Weitergabe; Werte gehen nie ueber die Umgebung mit.
 #   Gesetzte Test-Weichen (SC_TEST_SWITCHES, lib/stack_core.sh) gehen als Name mit; der innere Kern prueft sie selbst.
@@ -483,8 +484,7 @@ rt_stack_start() {
   profiles="$(_rt_all_profiles)" || return 1
   COMPOSE_PROFILES="$profiles" _rt_compose start "$@" >&2
 }
-# rt_image_rm_own <abbild> — ein Abbild entfernen, das der Kern laut compose.yml selbst geladen hat (Auswahl: stack_core.sh).
-#   Ohne -f: nutzt ein Container (auch ein fremder) das Abbild, lehnt Docker ab. rc 0 = entfernt oder nicht vorhanden.
+# rt_image_rm_own <abbild> — eigenes Abbild entfernen, ohne -f (nutzt ein Container es, lehnt Docker ab); rc 0 = entfernt/fehlt.
 rt_image_rm_own() {
   rt_image_present "$1" || return 0
   docker image rm "$1" >/dev/null 2>&1

@@ -35,6 +35,10 @@ config/.sqlfluff text eol=lf
 *.html text eol=lf
 *.css  text eol=lf
 *.svg  text eol=lf
+# Erzeugte Kataloge: beim Zusammenfuehren beide Seiten behalten statt Konflikt; post-merge erzeugt die Datei neu
+# (scripts/post_merge_regenerate.ps1), Reste meldet -Verify vor dem Push.
+docs/fn_catalog.md merge=union
+docs/config_catalog.md merge=union
 # Binaere Test-Dokumente (tests/mock_telegram/docs): ein PDF traegt Byte-Offsets (xref) -> nie Zeilenenden umschreiben.
 *.pdf binary
 *.png binary

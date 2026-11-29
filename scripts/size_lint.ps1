@@ -17,12 +17,15 @@
 #   (4) Decke mehr als headroom_pct ueber dem Wert (tools: jede Abweichung) -> Decke senken;
 #   (5) Regel ohne id, include oder Grenze.
 # Die Decken sinken nur. Eine Decke anzuheben oder einen Eintrag neu anzulegen ist eine Entscheidung des Owners, kein Ausweg aus
-# (1) und (2). Gemessen wird nach Umwandlung von CRLF in LF (gleiche Zahlen unter Windows und Linux); bytes = UTF-8 ohne BOM.
+# (1) und (2). Je Eintrag darf `_reason` die Entscheidung begruenden.
+# Gemessen wird nach Umwandlung von CRLF in LF (gleiche Zahlen unter Windows und Linux); bytes = UTF-8 ohne BOM.
 # Aufruf: .\scripts\size_lint.ps1 [-Update] [-Root <Baum>]
 #   -Update    schreibt size_budget.json neu: Decken, die nicht mehr passen, bekommen den gemessenen Wert, Eintraege ohne Anlass
 #              entfallen, fehlende kommen dazu; endet mit 0. Das hebt auch Decken an: nur nach dem Zusammenfuehren von Zweigen
 #              (ihr gemeinsamer Stand ist der neue Bestand) oder nach einer Owner-Entscheidung, nie um ein Rot im eigenen Zweig
 #              zu beseitigen. Das Ergebnis mit git diff lesen.
+#              Loest auch Konfliktmarken in size_budget.json selbst, solange sie nur Bestands-Eintraege betreffen: je Eintrag gilt der
+#              gemessene Wert, die Begruendungen beider Seiten bleiben. Vorher alle anderen Konflikte loesen und die Workflows bauen.
 #   -Root      prueft einen anderen Baum und nimmt dort alle Dateien statt der git-getrackten (nur scripts/dev/size_lint_test.ps1).
 # Exit-Code = Anzahl Fehler. Kein LLM, kein Netz, kein Docker.
 param([switch]$Update, [string]$Root)
@@ -56,7 +59,8 @@ function Measure-TextFile([string]$Path) {
         if ($text.EndsWith("`n", $Ordinal)) { $lines-- }
         foreach ($p in $parts) { if ($p.Length -gt $longest) { $longest = $p.Length } }
     }
-    return @{ lines = $lines; bytes = $u8.GetByteCount($text); line_chars = $longest }
+    $conflicted = ($text -cmatch '(?m)^<<<<<<< ') -and ($text -cmatch '(?m)^>>>>>>> ')
+    return @{ lines = $lines; bytes = $u8.GetByteCount($text); line_chars = $longest; conflicted = $conflicted }
 }
 
 # Aus den gebauten Workflows: Werkzeug-Last je Agent-Knoten (was das Modell bei jedem Aufruf dieses Agenten mitliest) und die
@@ -70,7 +74,9 @@ function Read-BuiltWorkflows {
         $wfDir = Join-Path $pkg.FullName 'workflows'
         if (-not (Test-Path $wfDir)) { continue }
         foreach ($f in (Get-ChildItem $wfDir -Filter '*.json' -File)) {
-            $wf = [System.IO.File]::ReadAllText($f.FullName, $u8) | ConvertFrom-Json
+            $text = [System.IO.File]::ReadAllText($f.FullName, $u8)
+            if ($text -cmatch '(?m)^<<<<<<< ') { Write-Host "  [FAIL] Konfliktmarken in packages/$($pkg.Name)/workflows/$($f.Name) -- Quellen loesen, dann scripts/build/build.ps1" -ForegroundColor Red; exit 1 }
+            $wf = $text | ConvertFrom-Json
             $byName = New-OrdinalMap
             foreach ($n in $wf.nodes) {
                 $byName[[string]$n.name] = $n
@@ -96,7 +102,36 @@ function Read-BuiltWorkflows {
 
 $budgetPath = [System.IO.Path]::Combine($Root, 'scripts', 'build', 'size_budget.json')
 if (-not (Test-Path -LiteralPath $budgetPath -PathType Leaf)) { Write-Host '  [FAIL] scripts/build/size_budget.json fehlt' -ForegroundColor Red; exit 1 }
-$budget = [System.IO.File]::ReadAllText($budgetPath, $u8) | ConvertFrom-Json
+# Konfliktmarken -> beide Seiten hintereinander (der diff3-Basisblock entfaellt) und die Kommas der Eintragszeilen neu setzen. Nur fuer
+# Bestands-Eintraege: Bei Regeln oder Kopf-Feldern kann der Messwert nicht entscheiden, welche Seite gilt ($null).
+function Merge-ConflictedBudget([string]$Text) {
+    $lines = New-Object System.Collections.Generic.List[string]
+    $side = ''
+    foreach ($line in $Text.Replace("`r`n", "`n").Split([char]10)) {
+        if ($line -cmatch '^<<<<<<<( |$)') { $side = 'ours'; continue }
+        if ($side -and $line -cmatch '^\|\|\|\|\|\|\|( |$)') { $side = 'base'; continue }
+        if ($side -and $line -ceq '=======') { $side = 'theirs'; continue }
+        if ($side -and $line -cmatch '^>>>>>>>( |$)') { $side = ''; continue }
+        if ($side -and $line.Trim() -and $line -cnotmatch '^\s*\{\s*"(path|agent|sticky)":.*\}\s*,?\s*$') { return $null }
+        if ($side -ne 'base') { $lines.Add($line) }
+    }
+    $prev = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -cmatch '^\s*\]') { $prev = -1; continue }
+        if ($lines[$i] -cnotmatch '^\s*\{.*\}\s*,?\s*$') { continue }
+        $lines[$i] = $lines[$i].TrimEnd().TrimEnd(',')
+        if ($prev -ge 0) { $lines[$prev] += ',' }
+        $prev = $i
+    }
+    return $lines -join "`n"
+}
+$budgetText = [System.IO.File]::ReadAllText($budgetPath, $u8)
+if ($budgetText -cmatch '(?m)^<<<<<<<( |\r?$)') {
+    if (-not $Update) { Write-Host '  [FAIL] scripts/build/size_budget.json enthaelt Konfliktmarken -- nach den uebrigen Konflikten: .\scripts\size_lint.ps1 -Update' -ForegroundColor Red; exit 1 }
+    $budgetText = Merge-ConflictedBudget $budgetText
+    if ($null -eq $budgetText) { Write-Host '  [FAIL] scripts/build/size_budget.json: Konfliktmarken ausserhalb der Bestands-Eintraege (Regeln, Kopf) -- von Hand loesen' -ForegroundColor Red; exit 1 }
+}
+$budget = $budgetText | ConvertFrom-Json
 $headroom = if ($budget.PSObject.Properties['headroom_pct']) { [int]$budget.headroom_pct } else { 0 }
 $stickyLimit = if ($budget.PSObject.Properties['sticky_chars']) { [int]$budget.sticky_chars } else { 0 }   # 0 = Sticky-Notes ohne Grenze
 function Get-MaxCap([int]$Value) { return [int][math]::Floor($Value * (100 + $headroom) / 100) }
@@ -123,12 +158,15 @@ Read-BuiltWorkflows
 $longStickies = @(Sort-Ordinal @($stickies.Keys | Where-Object { $stickyLimit -gt 0 -and $stickies[$_] -gt $stickyLimit }))
 
 if ($Update) {
+    $unresolved = @(Sort-Ordinal @($measured.Keys | Where-Object { $measured[$_].conflicted }))
+    if ($unresolved.Count -gt 0) { Write-Host "  [FAIL] Konfliktmarken in $($unresolved -join ', ') -- erst diese Konflikte loesen, sonst zaehlen beide Seiten" -ForegroundColor Red; exit 1 }
     # Eine gueltige Decke bleibt stehen (Wert <= Decke <= Wert + headroom_pct); sonst gilt der gemessene Wert. Eintraege ohne Anlass
     # entfallen. Geschrieben wird die ganze Datei, ein Eintrag je Zeile.
     function Get-KeptCap($Entry, [string]$Dim, [int]$Value, [int]$MaxCap) {
         if ($Entry -and $Entry.PSObject.Properties[$Dim]) { $cap = [int]$Entry.$Dim; if ($Value -le $cap -and $cap -le $MaxCap) { return $cap } }
         return $Value
     }
+    # Leerzeile zwischen den Eintraegen: git meldet Aenderungen an benachbarten Zeilen zweier Zweige als Konflikt.
     # Eigener Schreiber statt ConvertTo-Json: der maskiert in Windows PowerShell 5.1 auch < > & ' und in pwsh 7 nicht; die Datei
     # soll unter beiden gleich aussehen.
     function ConvertTo-JsonValue($Value) {
@@ -139,22 +177,36 @@ if ($Update) {
     function ConvertTo-JsonRow($Row) {
         return '    { ' + (@($Row.Keys | ForEach-Object { '"' + $_ + '": ' + (ConvertTo-JsonValue $Row[$_]) }) -join ', ') + ' }'
     }
+    # Steht ein Schluessel zweimal da (zwei Seiten eines Konflikts), gilt keine der beiden Decken, nur der gemessene Wert.
+    function Add-OldEntry($Map, [string]$Key, $Entry) {
+        if (-not $Map.ContainsKey($Key)) { $Map[$Key] = $Entry; return }
+        # Begruendungen wachsen mit ' + ': jeden Teil einmal behalten, sonst verdoppelt sich der gemeinsame Anfang je Merge.
+        $parts = New-Object System.Collections.Generic.List[string]
+        foreach ($p in @(("$($Map[$Key]._reason)" -split ' \+ ') + ("$($Entry._reason)" -split ' \+ '))) { if ($p -and -not $parts.Contains($p)) { $parts.Add($p) } }
+        $Map[$Key] = [pscustomobject]@{ _reason = $parts -join ' + ' }
+    }
+    function Add-Reason($Row, $Entry) { if ($Entry -and $Entry._reason) { $Row['_reason'] = [string]$Entry._reason } }
     $old = @{ files = (New-OrdinalMap); agents = (New-OrdinalMap); stickies = (New-OrdinalMap) }
-    foreach ($e in @($budget.files | Where-Object { $_ }))    { $old.files[[string]$e.path] = $e }
-    foreach ($e in @($budget.agents | Where-Object { $_ }))   { $old.agents[[string]$e.agent] = $e }
-    foreach ($e in @($budget.stickies | Where-Object { $_ })) { $old.stickies[[string]$e.sticky] = $e }
+    foreach ($e in @($budget.files | Where-Object { $_ }))    { Add-OldEntry $old.files ([string]$e.path) $e }
+    foreach ($e in @($budget.agents | Where-Object { $_ }))   { Add-OldEntry $old.agents ([string]$e.agent) $e }
+    foreach ($e in @($budget.stickies | Where-Object { $_ })) { Add-OldEntry $old.stickies ([string]$e.sticky) $e }
     $ruleRows = @(foreach ($r in @($budget.rules | Where-Object { $_ })) { $row = [ordered]@{}; foreach ($p in $r.PSObject.Properties) { $row[$p.Name] = $p.Value }; ConvertTo-JsonRow $row })
     $fileRows = @(foreach ($rel in (Sort-Ordinal @($measured.Keys))) {
         $m = $measured[$rel]; $row = [ordered]@{ path = $rel }
         foreach ($d in $FileDims) { if ($m.Rule.Limits.ContainsKey($d) -and $m[$d] -gt $m.Rule.Limits[$d]) { $row[$d] = Get-KeptCap $old.files[$rel] $d $m[$d] (Get-MaxCap $m[$d]) } }
-        if ($row.Count -gt 1) { ConvertTo-JsonRow $row }
+        if ($row.Count -gt 1) { Add-Reason $row $old.files[$rel]; ConvertTo-JsonRow $row }
     })
     $agentRows = @(foreach ($k in (Sort-Ordinal @($loads.Keys))) {
         $row = [ordered]@{ agent = $k }
         foreach ($d in $AgentDims) { $v = $loads[$k][$d]; $row[$d] = Get-KeptCap $old.agents[$k] $d $v $(if ($d -eq 'tools') { $v } else { Get-MaxCap $v }) }
+        Add-Reason $row $old.agents[$k]
         ConvertTo-JsonRow $row
     })
-    $stickyRows = @(foreach ($k in $longStickies) { ConvertTo-JsonRow ([ordered]@{ sticky = $k; chars = (Get-KeptCap $old.stickies[$k] 'chars' $stickies[$k] (Get-MaxCap $stickies[$k])) }) })
+    $stickyRows = @(foreach ($k in $longStickies) {
+        $row = [ordered]@{ sticky = $k; chars = (Get-KeptCap $old.stickies[$k] 'chars' $stickies[$k] (Get-MaxCap $stickies[$k])) }
+        Add-Reason $row $old.stickies[$k]
+        ConvertTo-JsonRow $row
+    })
     $out = New-Object System.Collections.Generic.List[string]
     $out.Add('{')
     foreach ($p in $budget.PSObject.Properties) {
@@ -167,7 +219,7 @@ if ($Update) {
         $rows = @($sections[$names[$i]]); $tail = if ($i -lt $names.Count - 1) { ',' } else { '' }
         if ($rows.Count -eq 0) { $out.Add('  "' + $names[$i] + '": []' + $tail); continue }
         $out.Add('  "' + $names[$i] + '": [')
-        $out.Add($rows -join ",`n")
+        $out.Add($rows -join ",`n`n")
         $out.Add('  ]' + $tail)
     }
     $out.Add('}')

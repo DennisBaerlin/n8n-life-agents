@@ -123,8 +123,6 @@ $sb = New-Object System.Text.StringBuilder
 [void]$sb.AppendLine('> bleibt die jeweilige SQL-Datei. Nach jeder fn-Aenderung neu generieren + committen;')
 [void]$sb.AppendLine('> Drift ist hartes Gate (prek-Hook `fn-catalog` -> `gen_fn_catalog.ps1 -Verify`).')
 [void]$sb.AppendLine('')
-[void]$sb.AppendLine("Umfang: $($files.Count) fn-Dateien.")
-[void]$sb.AppendLine('')
 
 foreach ($n in (Sort-Ordinal @($byName.Keys))) {
     $e = ConvertFrom-FnFile $byName[$n]

@@ -6,7 +6,8 @@
 #   Quellen fn-Katalog packages/*/db/migrations/R__fn_*.sql, scripts/gen_fn_catalog.ps1                -> gen_fn_catalog.ps1
 #   Quellen Einstellungs-Uebersicht Manifeste, packages/*/db (ohne V__), Workflows, contexts, provisioning *.sh|*.tpl,
 #                  scripts/gen_config_catalog.ps1, scripts/lib/config_reads.ps1                          -> gen_config_catalog.ps1
-#   (Merge-Commits fahren keine Commit-Hooks; ohne diesen Lauf bleibt der Katalog nach dem Merge zweier fn-Branches veraltet.)
+#   (Merge-Commits fahren keine Commit-Hooks, und die Kataloge fuehrt git per merge=union aus beiden Seiten zusammen (.gitattributes):
+#   ohne diesen Lauf stehen nach dem Merge zweier fn-Branches doppelte oder veraltete Zeilen drin.)
 # Das Ergebnis bleibt als Aenderung im Arbeitsbaum stehen (kein Auto-Commit); der Merge-Commit selbst bleibt unberuehrt.
 # Zwei Ausloeser, ein Skript:
 #   post-merge  (Stage post-merge)   sauber durchgelaufener Merge/Pull; geaenderte Dateien = ORIG_HEAD..HEAD. Fehlt ORIG_HEAD, passiert nichts.

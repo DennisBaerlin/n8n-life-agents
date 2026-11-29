@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 # Test der Auswahl in scripts/post_merge_regenerate.ps1: welche Quellen-Dateien welchen Generator anstossen (Tokens, Site, fn-Katalog,
-# Einstellungs-Uebersicht);
+# Einstellungs-Uebersicht) und dass .gitattributes die erzeugten Kataloge ohne Konflikt zusammenfuehrt;
 # dazu -Commit/-Plan gegen echte Merges in einem Wegwerf-Repo (braucht git) und die Warnung statt Erfolgsmeldung, wenn ein Generator
 # scheitert (Stand-in mit Exit 3). Baut nichts Echtes.
 # Usage:  .\scripts\dev\post_merge_regenerate_test.ps1
@@ -76,6 +76,32 @@ try {
     try { $log = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $script 2>&1 | Out-String) } finally { Pop-Location }
     if ($log -match 'build_site.ps1 ist fehlgeschlagen \(Exit 3\)' -and $log -notmatch 'Ergebnis steht als Aenderung') { Write-Host '  [PASS] Generator scheitert: Warnung statt Erfolgsmeldung' }
     else { Write-Host "  [FAIL] Generator scheitert: Warnung statt Erfolgsmeldung (Ausgabe: $log)" -ForegroundColor Red; $failed++ }
+    # Erzeugte Kataloge (.gitattributes des Repos): beide Zweige aendern dieselbe Zeile, der Merge laeuft trotzdem durch und
+    # post-merge sieht die fn-Quelle zum Neu-Erzeugen.
+    Copy-Item (Join-Path $repo '.gitattributes') (Join-Path $tmp '.gitattributes')
+    $cats = @('docs\fn_catalog.md', 'docs\config_catalog.md') | ForEach-Object { Join-Path $tmp $_ }
+    $fnSql = Join-Path $tmp 'packages\x\db\migrations\R__fn_y.sql'
+    New-Item -ItemType Directory -Path (Split-Path $fnSql) -Force | Out-Null
+    foreach ($c in $cats) { [System.IO.File]::WriteAllText($c, "kopf`nzeile`nfuss`n") }
+    Invoke-Git add -A; Invoke-Git commit -q -m catalogs
+    Invoke-Git checkout -q -b fnside
+    foreach ($c in $cats) { [System.IO.File]::WriteAllText($c, "kopf`nseite`nfuss`n") }
+    [System.IO.File]::WriteAllText($fnSql, "-- y`n"); Invoke-Git add -A; Invoke-Git commit -q -m fnside
+    Invoke-Git checkout -q main
+    foreach ($c in $cats) { [System.IO.File]::WriteAllText($c, "kopf`nhaupt`nfuss`n") }
+    Invoke-Git commit -qam fnmain
+    Invoke-Git merge --no-ff -m 'merge fnside' fnside
+    foreach ($c in $cats) {
+        $text = [System.IO.File]::ReadAllText($c)
+        $name = Split-Path $c -Leaf
+        if ($text -match 'haupt' -and $text -match 'seite' -and $text -notmatch '<<<<<<<') { Write-Host "  [PASS] $name`: dieselbe Zeile auf beiden Seiten, Merge ohne Konflikt" }
+        else { Write-Host "  [FAIL] $name`: Merge mit Konflikt ($text)" -ForegroundColor Red; $failed++ }
+    }
+    Test-Plan 'Katalog-Merge: post-merge findet die fn-Quelle' @() 'Tokens=False Site=False FnCatalog=True ConfigCatalog=True'
+    # Eine Summenzeile aendert sich in jedem Zweig, der eine Funktion hinzufuegt.
+    $tracked = [System.IO.File]::ReadAllText((Join-Path $repo 'docs\fn_catalog.md'))
+    if ($tracked -notmatch '(?m)^Umfang:') { Write-Host '  [PASS] fn-Katalog ohne Summenzeile' }
+    else { Write-Host '  [FAIL] fn-Katalog ohne Summenzeile' -ForegroundColor Red; $failed++ }
 } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }

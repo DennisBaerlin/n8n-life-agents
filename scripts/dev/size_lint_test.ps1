@@ -1,7 +1,8 @@
 ﻿#Requires -Version 5.1
 # Fehl- und Gutfaelle von scripts/size_lint.ps1 in einem Wegwerf-Baum (-Root): Datei ueber einer Grenze ohne Decke, gewachsene Datei,
 # Decke ohne Anlass oder zu weit ueber dem Wert, Agent ohne Eintrag, Agent mit einem Werkzeug mehr, zu lange Sticky-Note muessen rot
-# werden; die passenden Gegenstuecke gruen. Kein Docker, kein git.
+# werden; die passenden Gegenstuecke gruen. Dazu -Update nach dem Zusammenfuehren von Zweigen. Kein Docker; git nur fuer
+# `git merge-file` auf losen Dateien (kein Repo).
 # Usage: .\scripts\dev\size_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -88,6 +89,83 @@ try {
     if ($green -and $txt -match 'a\.ps1", "lines": 5 ' -and $txt -match 'b\.ps1", "lines": 21 ' -and $txt -notmatch 'weg\.ps1' -and $txt -match '"tools": 2, "description_chars": 6') {
         Write-Host '  PASS -Update zieht die Decken nach und laesst gueltige stehen' -ForegroundColor Green
     } else { Write-Host "  FAIL -Update (gruen danach: $green): $txt" -ForegroundColor Red; $fails++ }
+} finally { Remove-Item -Recurse -Force $root }
+
+# Zusammenfuehren von Zweigen: Begruendungen bleiben, Nachbar-Eintraege kollidieren nicht, Konfliktmarken loest -Update auf.
+$shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+$u8 = New-Object System.Text.UTF8Encoding($false)
+function Check([string]$Name, [bool]$Ok, [string]$Detail) {
+    if ($Ok) { Write-Host "  PASS $Name" -ForegroundColor Green } else { Write-Host "  FAIL ${Name}: $Detail" -ForegroundColor Red; $script:fails++ }
+}
+function Invoke-Lint([string]$Root, [switch]$Update) {
+    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $lint, '-Root', $Root)
+    if ($Update) { $a += '-Update' }
+    $out = (& $shell @a | Out-String)
+    return @{ Code = $LASTEXITCODE; Out = $out }
+}
+$fa = "$P/x/build/a.ps1"; $fb = "$P/x/build/b.ps1"
+function New-Row([string]$Path, [int]$Lines, [string]$Reason) { return '    { "path": "' + $Path + '", "lines": ' + $Lines + ', "_reason": "' + $Reason + '" }' }
+$agentReason = '{ "agent": "agent.x / A", "tools": 2, "description_chars": 6, "longest_description": 4, "_reason": "Agent-Grund" }'
+$noteReason = '{ "sticky": "core.x / Doc", "chars": 13, "_reason": "Notiz-Grund" }'
+
+$root = New-TestTree @{
+    $B = (New-Budget ((New-Row $fa 5 'Grund A') + ', ' + (New-Row $fb 20 'Grund B')) $agentReason -Stickies $noteReason)
+    $fa = $Five; $fb = $twenty; $Wf = (New-Workflow 't1', 'tool'); "$P/x/workflows/id2-core.x.json" = (New-StickyWorkflow 'dreizehn text')
+} 'lr'
+try {
+    $null = Invoke-Lint $root -Update
+    $base = [System.IO.File]::ReadAllText((Join-Path $root $B), $u8)
+    Check '-Update behaelt _reason (Dateien, Agenten, Sticky-Notes)' (($base -match 'Grund A') -and ($base -match 'Grund B') -and ($base -match 'Agent-Grund') -and ($base -match 'Notiz-Grund')) $base
+
+    $va = Join-Path $root 'ours.json'; $vb = Join-Path $root 'base.json'; $vc = Join-Path $root 'theirs.json'
+    [System.IO.File]::WriteAllText($vb, $base, $u8)
+    $mine = $base -replace '("lines": )5(?![0-9])', '${1}6'
+    $other = $base -replace '("lines": )20(?![0-9])', '${1}21'
+    [System.IO.File]::WriteAllText($va, $mine, $u8)
+    [System.IO.File]::WriteAllText($vc, $other, $u8)
+    $merged = (& git merge-file -p $va $vb $vc | Out-String)
+    Check 'Nachbar-Eintraege aus zwei Zweigen: Merge ohne Konflikt' (($LASTEXITCODE -eq 0) -and ($mine -cne $base) -and ($other -cne $base)) $merged
+} finally { Remove-Item -Recurse -Force $root }
+
+# Beide Zweige heben denselben Eintrag an, die Marken stehen in der Datei; der Eintrag davor ist der letzte seines Abschnitts.
+function New-Conflicted([string[]]$Ours, [string[]]$Theirs) {
+    return (@('{', '  "headroom_pct": 10,', '  "sticky_chars": 10,', '  "rules": [', ('    ' + $Rule), '  ],', '  "files": [',
+        '<<<<<<< ours') + $Ours + @('||||||| base', (New-Row $fa 4 'Basis'), '=======') + $Theirs + @('>>>>>>> theirs', '  ],', '  "agents": [],', '  "stickies": []', '}')) -join "`n"
+}
+$root = New-TestTree @{ $B = (New-Conflicted @(New-Row $fa 6 'Grund eins') @(New-Row $fa 7 'Grund zwei')); $fa = $Five } 'lc'
+try {
+    $r = Invoke-Lint $root
+    Check 'Konfliktmarken ohne -Update: rot mit Hinweis auf -Update' (($r.Code -ne 0) -and ($r.Out -match 'Konfliktmarken') -and ($r.Out -match '-Update')) $r.Out
+    $null = Invoke-Lint $root -Update
+    $txt = [System.IO.File]::ReadAllText((Join-Path $root $B), $u8)
+    $r = Invoke-Lint $root
+    Check '-Update loest den Konflikt: ein Eintrag, Decke = Messwert, beide Begruendungen' (($r.Code -eq 0) -and ([regex]::Matches($txt, 'a\.ps1').Count -eq 1) -and ($txt -match '"lines": 5,') -and ($txt -match 'Grund eins \+ Grund zwei') -and ($txt -notmatch '<<<<<<<|Basis')) $txt
+} finally { Remove-Item -Recurse -Force $root }
+
+$root = New-TestTree @{ $B = (New-Conflicted @(New-Row $fa 6 'Basis + Zusatz A') @(New-Row $fa 7 'Basis + Zusatz B')); $fa = $Five } 'lg'
+try {
+    $null = Invoke-Lint $root -Update
+    $txt = [System.IO.File]::ReadAllText((Join-Path $root $B), $u8)
+    Check 'gemeinsamer Teil zweier Begruendungen steht nur einmal' ($txt -match '"_reason": "Basis \+ Zusatz A \+ Zusatz B"') $txt
+} finally { Remove-Item -Recurse -Force $root }
+
+$root = New-TestTree @{ $B = (New-Budget); $Wf = "{`n<<<<<<< ours`n=======`n>>>>>>> theirs`n}`n" } 'lw'
+try {
+    $r = Invoke-Lint $root -Update
+    Check 'Konfliktmarken in einem gebauten Workflow: Meldung nennt Datei und build.ps1' (($r.Code -ne 0) -and ($r.Out -match 'id1-agent\.x\.json') -and ($r.Out -match 'build\.ps1')) $r.Out
+} finally { Remove-Item -Recurse -Force $root }
+
+$ruleConflict = (New-Conflicted @('    { "id": "neu", "include": "^x", "lines": 1 }') @('    { "id": "neu", "include": "^x", "lines": 2 }'))
+$root = New-TestTree @{ $B = $ruleConflict; $fa = $Five } 'lk'
+try {
+    $r = Invoke-Lint $root -Update
+    Check 'Konflikt ausserhalb der Bestands-Eintraege: -Update bricht ab und laesst die Datei' (($r.Code -ne 0) -and ([System.IO.File]::ReadAllText((Join-Path $root $B), $u8) -match '<<<<<<<')) $r.Out
+} finally { Remove-Item -Recurse -Force $root }
+
+$root = New-TestTree @{ $B = (New-Budget); $fa = "<<<<<<< ours`n=======`n>>>>>>> theirs`n" } 'lm'
+try {
+    $r = Invoke-Lint $root -Update
+    Check '-Update bricht ab, solange eine gemessene Datei Konfliktmarken hat' (($r.Code -ne 0) -and ($r.Out -match 'Konfliktmarken')) $r.Out
 } finally { Remove-Item -Recurse -Force $root }
 
 if ($fails -eq 0) { Write-Host 'size_lint_test: alle Faelle bestanden.' -ForegroundColor Green } else { Write-Host "size_lint_test: $fails Fehler." -ForegroundColor Red }

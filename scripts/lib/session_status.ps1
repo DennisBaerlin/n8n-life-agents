@@ -43,19 +43,21 @@ function Get-ShortText([string]$Text, [int]$Max) {
     return $t
 }
 
-# Temp-Datei, dann ersetzen: ein Leser sieht nie eine halbe Datei. Scheitert es, bleibt der alte Stand.
-function Write-AtomicText([string]$Path, [string]$Text) {
+# Temp-Datei, dann ersetzen: ein Leser sieht nie eine halbe Datei. $false = nicht geschrieben (ein Leser ohne
+# Loesch-Freigabe blockiert das Ersetzen); der alte Stand bleibt, Wiederholen ist Sache des Aufrufers.
+function Write-AtomicText([string]$Path, [string]$Text, [int]$Tries = 5) {
     $tmp = "$Path.$PID.tmp"
     try {
         [System.IO.File]::WriteAllText($tmp, $Text, ([System.Text.UTF8Encoding]::new($false)))
-        foreach ($try in 1..5) {
+        foreach ($try in 1..$Tries) {
             try {
                 # [NullString]: ein $null wuerde zum leeren Sicherungs-Pfad.
                 if ([System.IO.File]::Exists($Path)) { [System.IO.File]::Replace($tmp, $Path, [NullString]::Value) }
                 else { [System.IO.File]::Move($tmp, $Path) }
-                return
+                return $true
             } catch { [System.Threading.Thread]::Sleep(20) }
         }
+        return $false
     } finally {
         if ([System.IO.File]::Exists($tmp)) { try { [System.IO.File]::Delete($tmp) } catch { } }
     }

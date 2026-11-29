@@ -50,7 +50,7 @@ function Get-RunSessionKey($Place) {
     return ($Place.Worktree -replace '[^A-Za-z0-9._-]', '_')
 }
 
-function Write-Beat {
+function Write-Beat([int]$Tries = 5) {
     $beat = [ordered]@{
         started = Get-IsoTime $started
         last_output = if ($script:lastOutput) { Get-IsoTime $script:lastOutput } else { $null }
@@ -59,9 +59,11 @@ function Write-Beat {
         alive = Get-IsoTime (Get-Date)
         worktree = $worktree
     }
-    Write-AtomicText $beatFile (ConvertTo-Json $beat -Compress)
-    $script:beatAt = Get-Date
-    $script:dirty = $false
+    # Nicht geschrieben: der Stand bleibt offen, der Takt versucht es wieder.
+    if (Write-AtomicText $beatFile (ConvertTo-Json $beat -Compress) $Tries) {
+        $script:beatAt = Get-Date
+        $script:dirty = $false
+    } else { $script:dirty = $true }
 }
 
 # Der erste Treffer nach einer Pause schreibt sofort, danach hoechstens alle 5 s; der Rest holt der Takt nach.
@@ -92,7 +94,7 @@ try {
     $stream = New-Object System.IO.FileStream((Join-Path $outDir "$name.log"), 'Create', 'Write', 'ReadWrite, Delete')
     $log = New-Object System.IO.StreamWriter($stream, (New-Object System.Text.UTF8Encoding($false)))
     $log.AutoFlush = $true
-    $script:lastOutput = $null; $script:lastLine = ''; $script:lineBeatAt = [datetime]::MinValue
+    $script:lastOutput = $null; $script:lastLine = ''; $script:lineBeatAt = [datetime]::MinValue; $script:beatAt = [datetime]::MinValue
     Write-Beat
 
     $found = @(Get-Command $command[0] -CommandType Application, ExternalScript -ErrorAction SilentlyContinue)
@@ -146,14 +148,17 @@ try {
     $code = 255
 } finally {
     if ($log) {
-        Write-Beat
+        # Ende: laenger versuchen, danach kommt keiner mehr; ohne exit.json saehe der Lauf abgebrochen aus.
+        Write-Beat 100
         $log.Dispose()
         $finished = Get-Date
         $end = [ordered]@{
             exit_code = $code; started = Get-IsoTime $started; finished = Get-IsoTime $finished
             duration_s = [int][Math]::Round(($finished - $started).TotalSeconds)
         }
-        Write-AtomicText $exitFile (ConvertTo-Json $end -Compress)
+        if (-not (Write-AtomicText $exitFile (ConvertTo-Json $end -Compress) 100)) {
+            [Console]::Error.WriteLine('run_watched: Ausgangs-Datei nicht geschrieben')
+        }
     }
 }
 exit $code

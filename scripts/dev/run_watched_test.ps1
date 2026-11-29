@@ -49,7 +49,8 @@ try {
         $psi.WorkingDirectory = $work
         return [System.Diagnostics.Process]::Start($psi)
     }
-    function Wait-For([scriptblock]$Condition, [int]$Seconds = 30) {
+    # Grosszuegig: unter Last braucht allein der Start zweier Shells lange; die Dauer zaehlt nur im Fehlerfall.
+    function Wait-For([scriptblock]$Condition, [int]$Seconds = 90) {
         $until = (Get-Date).AddSeconds($Seconds)
         while ((Get-Date) -lt $until) { if (& $Condition) { return $true }; Start-Sleep -Milliseconds 200 }
         return $false
@@ -64,13 +65,17 @@ try {
 
     # Drei Zeilen, Exit 3: der Befehl wartet nach der ersten Zeile auf eine Freigabe-Datei.
     $go = Join-Path $work 'go.flag'
-    $three = Write-Child 'three' "Write-Output 'eins'`nwhile (-not (Test-Path '$go')) { Start-Sleep -Milliseconds 100 }`n[Console]::Error.WriteLine('zwei')`nWrite-Output 'drei'`nexit 3"
+    # Zwischen stderr und stdout gibt es keine Reihenfolge: "drei" erst, wenn "zwei" im Log steht.
+    $goLast = Join-Path $work 'go-last.flag'
+    $three = Write-Child 'three' "Write-Output 'eins'`nwhile (-not (Test-Path '$go')) { Start-Sleep -Milliseconds 100 }`n[Console]::Error.WriteLine('zwei')`nwhile (-not (Test-Path '$goLast')) { Start-Sleep -Milliseconds 100 }`nWrite-Output 'drei'`nexit 3"
     $p = Start-Watch @('-Name', 'three', '-ExpectMinutes', '5', '--', $three)
     $d = Join-Path $base 'sess-1'
     $streamed = Wait-For { (Read-Shared (Join-Path $d 'three.log')) -match 'eins' -and (Read-Shared (Join-Path $d 'three.beat.json')) -match '"last_line_kurz":\s*"eins"' }
     Check 'log_und_herzschlag_vor_befehlsende' ($streamed -and -not $p.HasExited)
     Check 'keine_exit_datei_waehrend_lauf' (-not (Test-Path (Join-Path $d 'three.exit.json')))
     [IO.File]::WriteAllText($go, '')
+    $null = Wait-For { (Read-Shared (Join-Path $d 'three.log')) -match 'zwei' }
+    [IO.File]::WriteAllText($goLast, '')
     $stdout = $p.StandardOutput.ReadToEnd()
     $p.WaitForExit()
     Check 'exit_code_durchgereicht' ($p.ExitCode -eq 3) "rc=$($p.ExitCode)"
@@ -83,7 +88,7 @@ try {
     $beatText = Read-Shared (Join-Path $d 'three.beat.json')
     $fields = @(($beatText | ConvertFrom-Json).PSObject.Properties.Name | Sort-Object) -join ','
     Check 'beat_felder_wie_vertrag' ($fields -eq 'alive,expect_until,last_line_kurz,last_output,started,worktree') $fields
-    Check 'beat_letzter_stand' ($beatText -match '"last_line_kurz":\s*"drei"' -and $beatText -match '"worktree":\s*"wt-beta"' -and $beatText -match '"expect_until":\s*"\d{4}')
+    Check 'beat_letzter_stand' ($beatText -match '"last_line_kurz":\s*"drei"' -and $beatText -match '"worktree":\s*"wt-beta"' -and $beatText -match '"expect_until":\s*"\d{4}') "beat=$beatText log=$($log -replace '\s+', ' ')"
 
     # Neuer Lauf gleichen Namens: alte Ausgangs-Datei weg, Log neu.
     Remove-Item $go
@@ -92,7 +97,8 @@ try {
     $started = Wait-For { $l = Read-Shared (Join-Path $d 'three.log'); $l -match 'eins' -and $l -notmatch 'drei' }
     Check 'neuer_lauf_loescht_alte_exit_datei' ($started -and -not (Test-Path (Join-Path $d 'three.exit.json')))
     Check 'neuer_lauf_neues_log' ((Read-Shared (Join-Path $d 'three.log')) -notmatch 'drei')
-    Check 'ohne_expect_null' ((Read-Shared (Join-Path $d 'three.beat.json')) -match '"expect_until":\s*null')
+    # Solange der Lauf schreibt, kann ein Einzel-Lesen mitten ins Ersetzen fallen: warten statt einmal lesen.
+    Check 'ohne_expect_null' (Wait-For { (Read-Shared (Join-Path $d 'three.beat.json')) -match '"expect_until":\s*null' })
     [IO.File]::WriteAllText($go, '')
     $null = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
 
@@ -105,10 +111,30 @@ try {
     $first = (Read-Shared $qb) -replace '(?s).*"alive":\s*"([^"]+)".*', '$1'
     $moved = Wait-For { $now = (Read-Shared $qb) -replace '(?s).*"alive":\s*"([^"]+)".*', '$1'; $now -and $now -ne $first } 15
     Check 'stiller_befehl_alive_schlag' ($moved -and -not $p.HasExited)
-    Check 'stiller_befehl_last_output_null' ((Read-Shared $qb) -match '"last_output":\s*null')
+    Check 'stiller_befehl_last_output_null' (Wait-For { (Read-Shared $qb) -match '"last_output":\s*null' })
     [IO.File]::WriteAllText($go2, '')
     $null = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
     Check 'stiller_befehl_exit_0' ($p.ExitCode -eq 0)
+
+    # Ein Leser ohne Loesch-Freigabe (Virenscanner, fremdes Werkzeug) blockiert das Ersetzen: der Stand kommt nach.
+    $go4 = Join-Path $work 'go4.flag'
+    $go5 = Join-Path $work 'go5.flag'
+    $two = Write-Child 'two' "Write-Output 'erste'`nwhile (-not (Test-Path '$go4')) { Start-Sleep -Milliseconds 100 }`nWrite-Output 'zweite'`nwhile (-not (Test-Path '$go5')) { Start-Sleep -Milliseconds 100 }"
+    $p = Start-Watch @('-Name', 'locked', '--', $two)
+    $lb = Join-Path $d 'locked.beat.json'
+    $ready = Wait-For { (Read-Shared $lb) -match '"last_line_kurz":\s*"erste"' }
+    $lock = New-Object System.IO.FileStream($lb, 'Open', 'Read', 'Read')
+    try {
+        [IO.File]::WriteAllText($go4, '')
+        $null = Wait-For { (Read-Shared (Join-Path $d 'locked.log')) -match 'zweite' }
+        # Laenger als die 5-s-Drossel, damit ein Schreibversuch sicher in die Sperre faellt.
+        Start-Sleep -Seconds 8
+        $blocked = (Read-Shared $lb) -match '"last_line_kurz":\s*"erste"'
+    } finally { $lock.Dispose() }
+    $caughtUp = Wait-For { (Read-Shared $lb) -match '"last_line_kurz":\s*"zweite"' } 20
+    Check 'gesperrter_herzschlag_wird_nachgeholt' ($ready -and $blocked -and $caughtUp -and -not $p.HasExited) "ready=$ready blocked=$blocked beat=$(Read-Shared $lb)"
+    [IO.File]::WriteAllText($go5, '')
+    $null = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
 
     # last_line_kurz: ohne Pfade, URL, Adresse; hoechstens 60 Zeichen. Das Log behaelt die Zeile.
     $fakeHome = 'C:' + '\Us' + 'ers'

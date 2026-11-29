@@ -84,6 +84,6 @@ try {
         bg = [object[]]$bg; waiting_for = $waiting; hook = $hook
     }
     $null = [System.IO.Directory]::CreateDirectory($dir)
-    Write-AtomicText $file (ConvertTo-Json $note -Depth 4 -Compress)
+    $null = Write-AtomicText $file (ConvertTo-Json $note -Depth 4 -Compress)
 } catch { }
 exit 0

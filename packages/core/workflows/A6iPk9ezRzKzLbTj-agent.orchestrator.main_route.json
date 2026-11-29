@@ -133,6 +133,40 @@
                                                                         },
                                                             "conditions":  [
                                                                                {
+                                                                                   "id":  "a8230091-4afc-532d-af09-d5af83bda7fc",
+                                                                                   "leftValue":  "={{ !!$json.callback_query || (!!$json.message \u0026\u0026 !(($json.message.from || {}).is_bot) \u0026\u0026 !Object.keys($json.message).some(k =\u003e /^(pinned_message|forum_topic_|message_auto_delete|chat_background|write_access|connected_website|proximity_alert|successful_payment|refunded_payment|gift|unique_gift|checklist_tasks)/.test(k))) }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       -2800,
+                                       200
+                                   ],
+                      "id":  "e5c076d9-084e-508e-8d90-235fb4c3ad25",
+                      "name":  "Human message?"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
                                                                                    "id":  "07644716-3d1d-524e-9cc5-dd72da50ecda",
                                                                                    "leftValue":  "={{ $json.message !== undefined \u0026\u0026 $json.message !== null }}",
                                                                                    "rightValue":  true,
@@ -5056,7 +5090,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "// Agent-Fehler: der Fehler-Ausgang setzt \u0027Agent error reply\u0027 (step_limit = Meldung \u0027Max iterations\u0027); die Agent-Daten sind dann unbrauchbar.\nlet limitHit = false;\ntry { limitHit = $(\u0027Agent error reply\u0027).first().json.step_limit === true; } catch (e) { limitHit = false; }\nlet a = {};\nif (!limitHit) { try { a = $(\u0027Orchestrator agent\u0027).first().json || {}; } catch (e) { a = {}; } }\nconst steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];\nconst rs = $(\u0027Resolve sender\u0027).first().json || {};\nconst T = rs.t || {};\n// Vorschlags-Marker (core.fn_get_next_step): eine Zeile NEXT_STEP wird VOR jedem Parsen entfernt; ein Knopf darf nur\n// kommen, wenn sie die letzte Zeile einer Quelle mit Marker-Recht war (Router ohne Werkzeug, Agenten aus MARK_AGENTS).\nconst MARK_RE = /^\\s*NEXT_STEP\\s*$/i;\nconst MARK_AGENTS = [\u0027guide\u0027];\nconst stripMarker = (s) =\u003e {\n  const ls = String(s || \u0027\u0027).split(\u0027\\n\u0027);\n  let last = ls.length - 1;\n  while (last \u003e= 0 \u0026\u0026 !ls[last].trim()) last--;\n  return { text: ls.filter((l) =\u003e !MARK_RE.test(l)).join(\u0027\\n\u0027).trim(), marked: last \u003e= 0 \u0026\u0026 MARK_RE.test(ls[last]) };\n};\nconst markRight = (tool) =\u003e { const t = String(tool || \u0027\u0027).replace(/[^a-z0-9]/gi, \u0027\u0027).toLowerCase(); return MARK_AGENTS.some((m) =\u003e t.endsWith(\u0027agent\u0027 + m)); };\n// Antwort-Knoepfe (offene Frage, Art choice): die letzte Zeile \u0027CHOICES a | b | c\u0027 eines Beraters wird hier entfernt (jede\n// CHOICES-Zeile, auch an anderer Stelle); Knoepfe nur, wenn sie die letzte Zeile der letzten Quelle war und die Quelle ein\n// Berater ist. Pruefen (2-3 Optionen, Laenge, Links) und anlegen macht core.fn_create_choice_prompt.\nconst CHOICE_AGENTS = [\u0027careeradvisor\u0027, \u0027estateadvisor\u0027, \u0027financeadvisor\u0027];\nconst choiceRight = (tool) =\u003e { const t = String(tool || \u0027\u0027).replace(/[^a-z0-9]/gi, \u0027\u0027).toLowerCase(); return CHOICE_AGENTS.some((m) =\u003e t.endsWith(\u0027agent\u0027 + m)); };\nconst stripChoices = ((s) =\u003e { const RE = /^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/; const ls = String(s || \u0027\u0027).split(\u0027\\n\u0027).map((l) =\u003e l.replace(/\\r$/, \u0027\u0027)); let last = ls.length - 1; while (last \u003e= 0 \u0026\u0026 !ls[last].trim()) last--; const m = last \u003e= 0 ? RE.exec(ls[last]) : null; const o = m ? m[1].split(\u0027|\u0027).map((x) =\u003e x.trim()).filter(Boolean) : []; const ok = o.length \u003e= 2 \u0026\u0026 o.length \u003c= 3 \u0026\u0026 o.every((x) =\u003e x.length \u003c= 24 \u0026\u0026 !/https?:|:\\/\\/|t\\.me\\//i.test(x)); return { text: ls.filter((l) =\u003e !RE.test(l)).join(\u0027\\n\u0027).trim(), options: ok ? o : [] }; });\nconst agentOf = (tool) =\u003e \u0027agent.\u0027 + String(tool || \u0027\u0027).replace(/^Call_+agent_/, \u0027\u0027).replace(/_+$/, \u0027\u0027);\nconst rawFull = String(a.output || \u0027\u0027).trim();\nconst rawM = stripMarker(rawFull.split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*HANDOVER\\s*$/i.test(l)).join(\u0027\\n\u0027));   // HANDOVER gilt nur Spezialisten, nie roh senden\nconst raw = stripChoices(rawM.text).text;\nconst nl = raw.indexOf(\u0027\\n\u0027);\nconst firstLine = (nl \u003c 0 ? raw : raw.slice(0, nl)).trim();\nconst afterFirst = (nl \u003c 0 ? \u0027\u0027 : raw.slice(nl + 1)).trim();\n// Signal = fuehrendes Wort (auch \"FRAME - und dann Prosa\" zaehlt; Review 2026-10-26).\nconst sm = raw.match(/^\\W*(NOFRAME|FRAME)\\b/i);\nconst signal = sm ? sm[1].toUpperCase() : \u0027\u0027;\n// Reine Signal-Zeile: das Signal, hoechstens gefolgt von einer Stimmung, sonst nur Satzzeichen/Markdown.\nconst MOOD_RE = /^(LOVE|CHEER|RELIEF|FUN)$/i;\nconst words = firstLine.replace(/[^A-Za-z]+/g, \u0027 \u0027).trim().split(\u0027 \u0027).filter(Boolean);\nconst signalLine = signal !== \u0027\u0027 \u0026\u0026 words.length \u003e= 1 \u0026\u0026 words[0].toUpperCase() === signal \u0026\u0026\n  (words.length === 1 || (words.length === 2 \u0026\u0026 MOOD_RE.test(words[1])));\nconst isSignal = signalLine \u0026\u0026 afterFirst === \u0027\u0027;\nconst isReact = !steps.length \u0026\u0026 /^\\W*REACT\\b/i.test(firstLine);\n// Stimmung nur aus der ersten Zeile und nur aus einer Signal-/REACT-Zeile; NOFRAME verwirft sie.\nconst mm = firstLine.match(/\\b(LOVE|CHEER|RELIEF|FUN)\\b/i);\nconst mood = (mm \u0026\u0026 (isReact || (signalLine \u0026\u0026 signal === \u0027FRAME\u0027))) ? mm[1].toUpperCase() : \u0027\u0027;\nconst textOf = (obs) =\u003e {\n  if (obs === null || obs === undefined) return \u0027\u0027;\n  let v = obs;\n  if (typeof v === \u0027string\u0027) {\n    const s = v.trim();\n    if (!s) return \u0027\u0027;\n    try { v = JSON.parse(s); } catch (e) { return \u0027\u0027; }\n  }\n  // Ein Werkzeug liefert immer JSON (\u0027[{\"output\":\"...\"}]\u0027); ein Nicht-JSON-String ist eine n8n-/Tool-Fehlermeldung\n  // (Stacktrace, Node-Namen) und gehoert nie in den Chat -\u003e verworfen.\n  if (typeof v === \u0027string\u0027) return \u0027\u0027;\n  const arr = Array.isArray(v) ? v : [v];\n  const outs = [];\n  for (const x of arr) {\n    if (typeof x === \u0027string\u0027) { if (x.trim()) outs.push(x.trim()); continue; }\n    if (x \u0026\u0026 typeof x === \u0027object\u0027) {\n      const o = (x.output !== undefined \u0026\u0026 x.output !== null) ? x.output : x.text;\n      if (typeof o === \u0027string\u0027 \u0026\u0026 o.trim()) outs.push(o.trim());\n    }\n  }\n  return outs.join(\u0027\\n\\n\u0027);\n};\nconst byTool = new Map();\nconst markedBy = new Map();\nconst choicesBy = new Map();\n// Abgabe: endet ein Spezialist mit der Zeile HANDOVER (gehoert zu einem anderen, global_instructions), faellt sein Teil weg, sobald\n// ein anderer Spezialist in diesem Lauf geantwortet hat; allein bleibt er (ohne die Zeile) die Antwort.\nconst HAND_RE = /^\\s*HANDOVER\\s*$/i;\nconst handBy = new Map();\n// Ein Berater, der eine Karte vorgeschlagen hat (tool_propose_plan_topics), schreibt nichts: leere Ausgabe als gueltiges JSON.\n// Dann kein Ersatztext hier; die Karte sendet core.sub_send_chat_prompt am Laufende (fehlt sie dort, kommt der Hinweis).\nlet quietAdvisor = false;\nfor (const st of steps) {\n  const tool = String((st \u0026\u0026 st.action \u0026\u0026 st.action.tool) || \u0027\u0027);\n  const rawText = textOf(st \u0026\u0026 st.observation);\n  const hand = rawText.split(\u0027\\n\u0027).some((l) =\u003e HAND_RE.test(l));\n  const sm = stripMarker(rawText.split(\u0027\\n\u0027).filter((l) =\u003e !HAND_RE.test(l)).join(\u0027\\n\u0027));\n  const ch = stripChoices(sm.text);\n  if (!ch.text) {\n    let o = st \u0026\u0026 st.observation;\n    if (typeof o === \u0027string\u0027) { try { o = JSON.parse(o.trim() || \u0027null\u0027); } catch (e) { o = null; } }\n    // Nur eine leere Antwort ohne Fehler (jedes Item mit output, ohne error/ok:false) gilt als vorgeschlagene Karte; ein\n    // Fehler-Objekt nimmt den Fehlerweg (fester Hinweis, kein Sticker, keine Reaktion).\n    const items = (o !== null \u0026\u0026 typeof o === \u0027object\u0027) ? (Array.isArray(o) ? o : [o]) : [];\n    if (items.length \u0026\u0026 choiceRight(tool) \u0026\u0026 items.every((x) =\u003e x \u0026\u0026 typeof x === \u0027object\u0027 \u0026\u0026 typeof x.output === \u0027string\u0027 \u0026\u0026 !x.error \u0026\u0026 x.ok !== false)) quietAdvisor = true;\n    continue;\n  }\n  if (byTool.has(tool)) byTool.delete(tool);\n  byTool.set(tool, ch.text);\n  markedBy.set(tool, sm.marked \u0026\u0026 markRight(tool));\n  choicesBy.set(tool, choiceRight(tool) ? ch.options : []);\n  handBy.set(tool, hand);\n}\nif (Array.from(byTool.keys()).some((t) =\u003e !handBy.get(t))) {\n  for (const t of Array.from(byTool.keys())) { if (handBy.get(t)) { byTool.delete(t); markedBy.delete(t); choicesBy.delete(t); } }\n}\nconst parts = Array.from(byTool.values());\nconst lastTool = Array.from(byTool.keys()).pop();\nlet body;\nlet reply_ok;\nlet await_prompt = false;\nif (parts.length) {\n  body = parts.join(\u0027\\n\\n\u0027);\n  reply_ok = true;\n} else if (quietAdvisor) {\n  body = \u0027\u0027;\n  reply_ok = true;\n  await_prompt = true;\n} else if (isReact) {\n  // \u0027REACT \u003cMOOD\u003e\u0027 allein -\u003e leerer Body (die Reaktion ist die Antwort); mit Text -\u003e nur der Text.\n  body = afterFirst;\n  reply_ok = body !== \u0027\u0027 || mood !== \u0027\u0027;\n} else if (!steps.length \u0026\u0026 raw \u0026\u0026 !isSignal) {\n  body = raw;\n  reply_ok = true;\n} else {\n  // Werkzeug lief, lieferte aber nichts Brauchbares (Fehler/leer) -\u003e nie Router-Text (der koennte Daten erfinden);\n  // ohne Werkzeug nur ein Signal -\u003e ebenfalls der feste Hinweis.\n  body = limitHit ? (T[\u0027core.orch.step_limit\u0027] || \u0027core.orch.step_limit\u0027) : (T[\u0027core.orch.relay_empty\u0027] || \u0027core.orch.relay_empty\u0027);\n  reply_ok = false;\n}\n// Router memory signal: lief ein Werkzeug, gehoert ins Router-Gedaechtnis nur das Signal (nie eine eigene Fassung, die\n// der Nutzer nicht sah -- auch nicht beim festen Leer-Hinweis); ohne Werkzeug bleibt die Router-Antwort stehen (auch\n// \u0027REACT ...\u0027: so lernt der Router, dass reine Wertschaetzung eine Reaktion bekommt).\nconst memory_signal = steps.length ? (signal === \u0027FRAME\u0027 ? \u0027FRAME\u0027 : \u0027NOFRAME\u0027) : \u0027\u0027;\n// Ohne Werkzeug mit entferntem Marker: ins Gedaechtnis die bereinigte Fassung (sonst haengte der Router ihn kuenftig ueberall an).\nconst memory_content = (!steps.length \u0026\u0026 rawFull !== raw) ? raw : \u0027\u0027;\n// Knopf nur am letzten Teil einer Quelle mit Marker-Recht bzw. am eigenen Router-Satz; nie am festen Hinweis.\n// Knoepfe nur an einer Antwort, die in eine Telegram-Nachricht passt (laengere gehen ohne Knoepfe in Teilen raus).\nconst choices = (reply_ok \u0026\u0026 body !== \u0027\u0027 \u0026\u0026 body.length \u003c= 3800 \u0026\u0026 parts.length \u0026\u0026 lastTool !== undefined) ? (choicesBy.get(lastTool) || []) : [];\nconst choice_agent = choices.length ? agentOf(lastTool) : \u0027\u0027;\nconst next_marker = !choices.length \u0026\u0026 reply_ok \u0026\u0026 body !== \u0027\u0027 \u0026\u0026 (parts.length ? markedBy.get(lastTool) === true : (!steps.length \u0026\u0026 rawM.marked));\n// Eingaben fuer Claim expression: reply_ok=false = fester Leer-/Fehler-Hinweis -\u003e nie Sticker/Reaktion davor.\nreturn [{ json: { body, memory_signal, memory_content, next_marker, raw_output: String(a.output ?? \u0027\u0027), signal, mood, tool_called: steps.length \u003e 0,\n  reply_ok, react_only: isReact \u0026\u0026 body === \u0027\u0027 \u0026\u0026 mood !== \u0027\u0027, has_text: body !== \u0027\u0027, has_parts: parts.length \u003e 0, await_prompt, choices, choice_agent, answer_agent: lastTool !== undefined ? agentOf(lastTool) : \u0027\u0027 } }];"
+                                         "jsCode":  "// Agent-Fehler: der Fehler-Ausgang setzt \u0027Agent error reply\u0027 (step_limit = Meldung \u0027Max iterations\u0027); die Agent-Daten sind dann unbrauchbar.\nlet limitHit = false;\ntry { limitHit = $(\u0027Agent error reply\u0027).first().json.step_limit === true; } catch (e) { limitHit = false; }\nlet a = {};\nif (!limitHit) { try { a = $(\u0027Orchestrator agent\u0027).first().json || {}; } catch (e) { a = {}; } }\nconst steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];\nconst rs = $(\u0027Resolve sender\u0027).first().json || {};\nconst T = rs.t || {};\n// Vorschlags-Marker (core.fn_get_next_step): eine Zeile NEXT_STEP wird VOR jedem Parsen entfernt; ein Knopf darf nur\n// kommen, wenn sie die letzte Zeile einer Quelle mit Marker-Recht war (Router ohne Werkzeug, Agenten aus MARK_AGENTS).\nconst MARK_RE = /^\\s*NEXT_STEP\\s*$/i;\nconst MARK_AGENTS = [\u0027guide\u0027];\nconst stripMarker = (s) =\u003e {\n  const ls = String(s || \u0027\u0027).split(\u0027\\n\u0027);\n  let last = ls.length - 1;\n  while (last \u003e= 0 \u0026\u0026 !ls[last].trim()) last--;\n  return { text: ls.filter((l) =\u003e !MARK_RE.test(l)).join(\u0027\\n\u0027).trim(), marked: last \u003e= 0 \u0026\u0026 MARK_RE.test(ls[last]) };\n};\nconst markRight = (tool) =\u003e { const t = String(tool || \u0027\u0027).replace(/[^a-z0-9]/gi, \u0027\u0027).toLowerCase(); return MARK_AGENTS.some((m) =\u003e t.endsWith(\u0027agent\u0027 + m)); };\n// Antwort-Knoepfe (offene Frage, Art choice): die letzte Zeile \u0027CHOICES a | b | c\u0027 eines Beraters wird hier entfernt (jede\n// CHOICES-Zeile, auch an anderer Stelle); Knoepfe nur, wenn sie die letzte Zeile der letzten Quelle war und die Quelle ein\n// Berater ist. Pruefen (2-3 Optionen, Laenge, Links) und anlegen macht core.fn_create_choice_prompt.\nconst CHOICE_AGENTS = [\u0027careeradvisor\u0027, \u0027estateadvisor\u0027, \u0027financeadvisor\u0027];\nconst choiceRight = (tool) =\u003e { const t = String(tool || \u0027\u0027).replace(/[^a-z0-9]/gi, \u0027\u0027).toLowerCase(); return CHOICE_AGENTS.some((m) =\u003e t.endsWith(\u0027agent\u0027 + m)); };\nconst stripChoices = ((s) =\u003e { const RE = /^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/; const ls = String(s || \u0027\u0027).split(\u0027\\n\u0027).map((l) =\u003e l.replace(/\\r$/, \u0027\u0027)); let last = ls.length - 1; while (last \u003e= 0 \u0026\u0026 !ls[last].trim()) last--; const m = last \u003e= 0 ? RE.exec(ls[last]) : null; const o = m ? m[1].split(\u0027|\u0027).map((x) =\u003e x.trim()).filter(Boolean) : []; const ok = o.length \u003e= 2 \u0026\u0026 o.length \u003c= 3 \u0026\u0026 o.every((x) =\u003e x.length \u003c= 24 \u0026\u0026 !/https?:|:\\/\\/|t\\.me\\//i.test(x)); return { text: ls.filter((l) =\u003e !RE.test(l)).join(\u0027\\n\u0027).trim(), options: ok ? o : [] }; });\nconst agentOf = (tool) =\u003e \u0027agent.\u0027 + String(tool || \u0027\u0027).replace(/^Call_+agent_/, \u0027\u0027).replace(/_+$/, \u0027\u0027);\nconst rawFull = String(a.output || \u0027\u0027).trim();\nconst rawM = stripMarker(rawFull.split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*HANDOVER\\s*$/i.test(l)).join(\u0027\\n\u0027));   // HANDOVER gilt nur Spezialisten, nie roh senden\nconst raw = stripChoices(rawM.text).text;\nconst nl = raw.indexOf(\u0027\\n\u0027);\nconst firstLine = (nl \u003c 0 ? raw : raw.slice(0, nl)).trim();\nconst afterFirst = (nl \u003c 0 ? \u0027\u0027 : raw.slice(nl + 1)).trim();\n// Signal = fuehrendes Wort (auch \"FRAME - und dann Prosa\" zaehlt; Review 2026-10-26).\nconst sm = raw.match(/^\\W*(NOFRAME|FRAME)\\b/i);\nconst signal = sm ? sm[1].toUpperCase() : \u0027\u0027;\n// Reine Signal-Zeile: das Signal, hoechstens gefolgt von einer Stimmung, sonst nur Satzzeichen/Markdown.\nconst MOOD_RE = /^(LOVE|CHEER|RELIEF|FUN)$/i;\nconst words = firstLine.replace(/[^A-Za-z]+/g, \u0027 \u0027).trim().split(\u0027 \u0027).filter(Boolean);\nconst signalLine = signal !== \u0027\u0027 \u0026\u0026 words.length \u003e= 1 \u0026\u0026 words[0].toUpperCase() === signal \u0026\u0026\n  (words.length === 1 || (words.length === 2 \u0026\u0026 MOOD_RE.test(words[1])));\nconst isSignal = signalLine \u0026\u0026 afterFirst === \u0027\u0027;\nconst isReact = !steps.length \u0026\u0026 /^\\W*REACT\\b/i.test(firstLine);\n// Stimmung nur aus der ersten Zeile und nur aus einer Signal-/REACT-Zeile; NOFRAME verwirft sie.\nconst mm = firstLine.match(/\\b(LOVE|CHEER|RELIEF|FUN)\\b/i);\nconst mood = (mm \u0026\u0026 (isReact || (signalLine \u0026\u0026 signal === \u0027FRAME\u0027))) ? mm[1].toUpperCase() : \u0027\u0027;\nconst textOf = (obs) =\u003e {\n  if (obs === null || obs === undefined) return \u0027\u0027;\n  let v = obs;\n  if (typeof v === \u0027string\u0027) {\n    const s = v.trim();\n    if (!s) return \u0027\u0027;\n    try { v = JSON.parse(s); } catch (e) { return \u0027\u0027; }\n  }\n  // Ein Werkzeug liefert immer JSON (\u0027[{\"output\":\"...\"}]\u0027); ein Nicht-JSON-String ist eine n8n-/Tool-Fehlermeldung\n  // (Stacktrace, Node-Namen) und gehoert nie in den Chat -\u003e verworfen.\n  if (typeof v === \u0027string\u0027) return \u0027\u0027;\n  const arr = Array.isArray(v) ? v : [v];\n  const outs = [];\n  for (const x of arr) {\n    if (typeof x === \u0027string\u0027) { if (x.trim()) outs.push(x.trim()); continue; }\n    if (x \u0026\u0026 typeof x === \u0027object\u0027) {\n      const o = (x.output !== undefined \u0026\u0026 x.output !== null) ? x.output : x.text;\n      if (typeof o === \u0027string\u0027 \u0026\u0026 o.trim()) outs.push(o.trim());\n    }\n  }\n  return outs.join(\u0027\\n\\n\u0027);\n};\nconst byTool = new Map();\nconst markedBy = new Map();\nconst choicesBy = new Map();\n// Abgabe: endet ein Spezialist mit der Zeile HANDOVER (gehoert zu einem anderen, global_instructions), faellt sein Teil weg, sobald\n// ein anderer Spezialist in diesem Lauf geantwortet hat; allein bleibt er (ohne die Zeile) die Antwort.\nconst HAND_RE = /^\\s*HANDOVER\\s*$/i;\nconst handBy = new Map();\n// Ein Berater, der eine Karte vorgeschlagen hat (tool_propose_plan_topics), schreibt nichts: leere Ausgabe als gueltiges JSON.\n// Dann kein Ersatztext hier; die Karte sendet core.sub_send_chat_prompt am Laufende (fehlt sie dort, kommt der Hinweis).\nlet quietAdvisor = false;\n// NO_REPLY: der Spezialist hat bewusst nichts zu sagen (agent.tool_show_list sendete die Liste schon) -\u003e kein Teil, kein Leer-Hinweis.\nconst NOREPLY_RE = /^\\s*NO_REPLY\\s*$/;\nlet noReply = false;\nfor (const st of steps) {\n  const tool = String((st \u0026\u0026 st.action \u0026\u0026 st.action.tool) || \u0027\u0027);\n  const rawLines = textOf(st \u0026\u0026 st.observation).split(\u0027\\n\u0027);\n  if (rawLines.some((l) =\u003e NOREPLY_RE.test(l))) noReply = true;\n  const rawText = rawLines.filter((l) =\u003e !NOREPLY_RE.test(l)).join(\u0027\\n\u0027);\n  const hand = rawText.split(\u0027\\n\u0027).some((l) =\u003e HAND_RE.test(l));\n  const sm = stripMarker(rawText.split(\u0027\\n\u0027).filter((l) =\u003e !HAND_RE.test(l)).join(\u0027\\n\u0027));\n  const ch = stripChoices(sm.text);\n  if (!ch.text) {\n    let o = st \u0026\u0026 st.observation;\n    if (typeof o === \u0027string\u0027) { try { o = JSON.parse(o.trim() || \u0027null\u0027); } catch (e) { o = null; } }\n    // Nur eine leere Antwort ohne Fehler (jedes Item mit output, ohne error/ok:false) gilt als vorgeschlagene Karte; ein\n    // Fehler-Objekt nimmt den Fehlerweg (fester Hinweis, kein Sticker, keine Reaktion).\n    const items = (o !== null \u0026\u0026 typeof o === \u0027object\u0027) ? (Array.isArray(o) ? o : [o]) : [];\n    if (items.length \u0026\u0026 choiceRight(tool) \u0026\u0026 items.every((x) =\u003e x \u0026\u0026 typeof x === \u0027object\u0027 \u0026\u0026 typeof x.output === \u0027string\u0027 \u0026\u0026 !x.error \u0026\u0026 x.ok !== false)) quietAdvisor = true;\n    continue;\n  }\n  if (byTool.has(tool)) byTool.delete(tool);\n  byTool.set(tool, ch.text);\n  markedBy.set(tool, sm.marked \u0026\u0026 markRight(tool));\n  choicesBy.set(tool, choiceRight(tool) ? ch.options : []);\n  handBy.set(tool, hand);\n}\nif (Array.from(byTool.keys()).some((t) =\u003e !handBy.get(t))) {\n  for (const t of Array.from(byTool.keys())) { if (handBy.get(t)) { byTool.delete(t); markedBy.delete(t); choicesBy.delete(t); } }\n}\nconst parts = Array.from(byTool.values());\nconst lastTool = Array.from(byTool.keys()).pop();\nlet body;\nlet reply_ok;\nlet await_prompt = false;\nif (parts.length) {\n  body = parts.join(\u0027\\n\\n\u0027);\n  reply_ok = true;\n} else if (quietAdvisor) {\n  body = \u0027\u0027;\n  reply_ok = true;\n  await_prompt = true;\n} else if (noReply) {\n  body = \u0027\u0027;\n  reply_ok = true;\n} else if (isReact) {\n  // \u0027REACT \u003cMOOD\u003e\u0027 allein -\u003e leerer Body (die Reaktion ist die Antwort); mit Text -\u003e nur der Text.\n  body = afterFirst;\n  reply_ok = body !== \u0027\u0027 || mood !== \u0027\u0027;\n} else if (!steps.length \u0026\u0026 raw \u0026\u0026 !isSignal) {\n  body = raw;\n  reply_ok = true;\n} else {\n  // Werkzeug lief, lieferte aber nichts Brauchbares (Fehler/leer) -\u003e nie Router-Text (der koennte Daten erfinden);\n  // ohne Werkzeug nur ein Signal -\u003e ebenfalls der feste Hinweis.\n  body = limitHit ? (T[\u0027core.orch.step_limit\u0027] || \u0027core.orch.step_limit\u0027) : (T[\u0027core.orch.relay_empty\u0027] || \u0027core.orch.relay_empty\u0027);\n  reply_ok = false;\n}\n// Router memory signal: lief ein Werkzeug, gehoert ins Router-Gedaechtnis nur das Signal (nie eine eigene Fassung, die\n// der Nutzer nicht sah -- auch nicht beim festen Leer-Hinweis); ohne Werkzeug bleibt die Router-Antwort stehen (auch\n// \u0027REACT ...\u0027: so lernt der Router, dass reine Wertschaetzung eine Reaktion bekommt).\nconst memory_signal = steps.length ? (signal === \u0027FRAME\u0027 ? \u0027FRAME\u0027 : \u0027NOFRAME\u0027) : \u0027\u0027;\n// Ohne Werkzeug mit entferntem Marker: ins Gedaechtnis die bereinigte Fassung (sonst haengte der Router ihn kuenftig ueberall an).\nconst memory_content = (!steps.length \u0026\u0026 rawFull !== raw) ? raw : \u0027\u0027;\n// Knopf nur am letzten Teil einer Quelle mit Marker-Recht bzw. am eigenen Router-Satz; nie am festen Hinweis.\n// Knoepfe nur an einer Antwort, die in eine Telegram-Nachricht passt (laengere gehen ohne Knoepfe in Teilen raus).\nconst choices = (reply_ok \u0026\u0026 body !== \u0027\u0027 \u0026\u0026 body.length \u003c= 3800 \u0026\u0026 parts.length \u0026\u0026 lastTool !== undefined) ? (choicesBy.get(lastTool) || []) : [];\nconst choice_agent = choices.length ? agentOf(lastTool) : \u0027\u0027;\nconst next_marker = !choices.length \u0026\u0026 reply_ok \u0026\u0026 body !== \u0027\u0027 \u0026\u0026 (parts.length ? markedBy.get(lastTool) === true : (!steps.length \u0026\u0026 rawM.marked));\n// Eingaben fuer Claim expression: reply_ok=false = fester Leer-/Fehler-Hinweis -\u003e nie Sticker/Reaktion davor.\nconst silent = noReply \u0026\u0026 !parts.length \u0026\u0026 !quietAdvisor;\nreturn [{ json: { body, memory_signal, memory_content, next_marker, raw_output: String(a.output ?? \u0027\u0027), signal: silent ? \u0027NOFRAME\u0027 : signal, mood, tool_called: steps.length \u003e 0, silent,\n  reply_ok, react_only: isReact \u0026\u0026 body === \u0027\u0027 \u0026\u0026 mood !== \u0027\u0027, has_text: body !== \u0027\u0027, has_parts: parts.length \u003e 0, await_prompt, choices, choice_agent, answer_agent: lastTool !== undefined ? agentOf(lastTool) : \u0027\u0027 } }];"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -5231,7 +5265,7 @@
                                                             "conditions":  [
                                                                                {
                                                                                    "id":  "02c123e2-e19d-5795-9d27-9f753d8b241a",
-                                                                                   "leftValue":  "={{ !!$(\u0027Relay final\u0027).first().json.body || (!(($(\u0027Claim expression\u0027).first().json.reaction_r || {}).emoji) \u0026\u0026 $(\u0027Relay final\u0027).first().json.await_prompt !== true) }}",
+                                                                                   "leftValue":  "={{ !!$(\u0027Relay final\u0027).first().json.body || (!(($(\u0027Claim expression\u0027).first().json.reaction_r || {}).emoji) \u0026\u0026 $(\u0027Relay final\u0027).first().json.await_prompt !== true \u0026\u0026 $(\u0027Relay final\u0027).first().json.silent !== true) }}",
                                                                                    "rightValue":  true,
                                                                                    "operator":  {
                                                                                                     "type":  "boolean",
@@ -5755,7 +5789,7 @@
                   },
                   {
                       "parameters":  {
-                                         "content":  "## Ablauf\n**agent.orchestrator.main_route -- zentraler Telegram-Eingang (einziger Webhook)**\n\nNew Telegram message -\u003e Private chat? (nur Einzelchats; Gruppe/Kanal endet vor jedem DB-Zugriff — in Gruppen ist chat.id negativ und Antworten gingen an alle; ein Knopf-Tipp aus einer Gruppe bekommt per Group button tap? -\u003e Answer group tap nur eine leere Quittung) -\u003e Eingangs-Bündelung (Doc: Eingangs-Bündelung; nur message, Button-Taps direkt) -\u003e Trigger normalize (zusammengeführtes bzw. Roh-Update) -\u003e Update type (message vs Button-Tap callback_query) -\u003e Sender-Gate (fn_resolve_sender; unbekannt -\u003e Pairing/Knock) -\u003e Card open check (Karte-offen-Sperre, agent.fn_get_hitl_pending_state: offene Bestätigungskarte für diesen Chat -\u003e Reply card open, fester Hinweis \"tippe dort\" bzw. \"wartet auf Freigabe\", KEIN Agent; Text zur eigenen Karte merkt Stash card note (agent.fn_stash_hitl_note) und sagt das zu, im Eintrage-Modus (entry) stattdessen: der Eintrag bleibt, geaendert wird im Plan-Gespraech; DB-Fehler -\u003e weiter; nach der Relay-Antwort löscht Finish card lock die freigegebenen Sperren des Chats) -\u003e Load core.config -\u003e Load Agent Context (include_manifest=false: der Router callt nie load_context) -\u003e Interview pin -\u003e Onboarding pin -\u003e Which type of message. Button-Taps (callback_query) laufen am LLM vorbei in den deterministischen Callback-Handler (Owner bestätigt/lehnt Member-Einladungen). Der Orchestrator agent routet via je ein Call-Tool pro provides.agents-Eintrag (finance, finance_advisor, monitor, guide, career_advisor, estate_advisor, paperless_assistant) und relayed die Antwort; der task ist die Nachricht aus Agent input WÖRTLICH (kein $fromAI: der Router wählt nur, er formuliert nicht um); kam die letzte sichtbare Antwort von einem anderen Agenten, hängt das Call-Tool sie als markierten Block an (Doc: Previous specialist). PAKET-NEUTRAL:WANN welcher Agent (inkl. Grenzen zwischen Paketen + angenommene Anhang-Dokumentarten) steht NUR in der router_description des besitzenden Pakets = die Tool-Beschreibung; der Prompt orchestrator_agent_instructions trägt nur Mechanik (Pins, Sticky, Anhang-Reihenfolge, Backup-Hinweis). Interview pin (Haupt-Credential, onError continue) liest core.fn_advisor_pins und injiziert drei Flags (GENERISCH: der advisor_agent der Domäne mit offenem Draft; nur der EIGENE Personen-Draft bzw. — für den Owner — ein Haushalts-Draft, nie der Draft eines anderen Mitglieds): interview_advisor (Draft frisch) -\u003e kurze/ambige Folgeturns während eines Advisor-Interviews gehen an genau diesen Advisor (Regel 3); paused_advisor (Draft liegt länger, bis zur Stale-Grenze) -\u003e nur eine ausdrückliche Weitermachen-Bitte geht dorthin (Regel 3c), kurze Antworten folgen den übrigen Regeln; open_prompt_agent (Agent der offenen Frage dieses Chats, Regel 2c) -\u003e Text ist Antwort oder Änderung dazu und geht an diesen Agenten (Doc Offene Frage). Onboarding pin (RO) injiziert onboarding_in_progress (Haushalt offen, nur für den Owner relevant; Regel 3b) -\u003e bevorzugt agent.guide; das Interview hat Vorrang. persona (Bot-Persona aus Resolve sender, agent.fn_resolve_sender; fehlt -\u003e neutral) steht am Ende des System-Prompts = nur Rahmen: eigene Sätze im Persona-Stil; nach einem Spezialisten antwortet der Router nur mit der Signal-Zeile, Claim expression wählt dann einen festen Katalog-Rahmensatz bzw. Tagesgruß vor die WÖRTLICHE Spezialisten-Antwort, ernste Themen ohne Rahmen; danach user_style + daypart (Doc: Agent + Modell + Send) (Regeln im statischen Kontext persona_styles.md, gecacht). Die Spezialisten sehen die Persona nie.",
+                                         "content":  "## Ablauf\n**agent.orchestrator.main_route -- zentraler Telegram-Eingang (einziger Webhook)**\n\nNew Telegram message -\u003e Private chat? (nur Einzelchats; Gruppe/Kanal endet vor jedem DB-Zugriff — in Gruppen ist chat.id negativ und Antworten gingen an alle; ein Knopf-Tipp aus einer Gruppe bekommt per Group button tap? -\u003e Answer group tap nur eine leere Quittung) -\u003e Human message? (Bots und Service-Nachrichten enden still) -\u003e Eingangs-Bündelung (Doc: Eingangs-Bündelung; nur message, Button-Taps direkt) -\u003e Trigger normalize (zusammengeführtes bzw. Roh-Update) -\u003e Update type (message vs Button-Tap callback_query) -\u003e Sender-Gate (fn_resolve_sender; unbekannt -\u003e Pairing/Knock) -\u003e Card open check (Karte-offen-Sperre, agent.fn_get_hitl_pending_state: offene Bestätigungskarte für diesen Chat -\u003e Reply card open, fester Hinweis \"tippe dort\" bzw. \"wartet auf Freigabe\", KEIN Agent; Text zur eigenen Karte merkt Stash card note (agent.fn_stash_hitl_note) und sagt das zu, im Eintrage-Modus (entry) stattdessen: der Eintrag bleibt, geaendert wird im Plan-Gespraech; DB-Fehler -\u003e weiter; nach der Relay-Antwort löscht Finish card lock die freigegebenen Sperren des Chats) -\u003e Load core.config -\u003e Load Agent Context (include_manifest=false: der Router callt nie load_context) -\u003e Interview pin -\u003e Onboarding pin -\u003e Which type of message. Button-Taps (callback_query) laufen am LLM vorbei in den deterministischen Callback-Handler (Owner bestätigt/lehnt Member-Einladungen). Der Orchestrator agent routet via je ein Call-Tool pro provides.agents-Eintrag (finance, finance_advisor, monitor, guide, career_advisor, estate_advisor, paperless_assistant) und relayed die Antwort; der task ist die Nachricht aus Agent input WÖRTLICH (kein $fromAI: der Router wählt nur, er formuliert nicht um); kam die letzte sichtbare Antwort von einem anderen Agenten, hängt das Call-Tool sie als markierten Block an (Doc: Previous specialist). PAKET-NEUTRAL:WANN welcher Agent (inkl. Grenzen zwischen Paketen + angenommene Anhang-Dokumentarten) steht NUR in der router_description des besitzenden Pakets = die Tool-Beschreibung; der Prompt orchestrator_agent_instructions trägt nur Mechanik (Pins, Sticky, Anhang-Reihenfolge, Backup-Hinweis). Interview pin (Haupt-Credential, onError continue) liest core.fn_advisor_pins und injiziert drei Flags (GENERISCH: der advisor_agent der Domäne mit offenem Draft; nur der EIGENE Personen-Draft bzw. — für den Owner — ein Haushalts-Draft, nie der Draft eines anderen Mitglieds): interview_advisor (Draft frisch) -\u003e kurze/ambige Folgeturns während eines Advisor-Interviews gehen an genau diesen Advisor (Regel 3); paused_advisor (Draft liegt länger, bis zur Stale-Grenze) -\u003e nur eine ausdrückliche Weitermachen-Bitte geht dorthin (Regel 3c), kurze Antworten folgen den übrigen Regeln; open_prompt_agent (Agent der offenen Frage dieses Chats, Regel 2c) -\u003e Text ist Antwort oder Änderung dazu und geht an diesen Agenten (Doc Offene Frage). Onboarding pin (RO) injiziert onboarding_in_progress (Haushalt offen, nur für den Owner relevant; Regel 3b) -\u003e bevorzugt agent.guide; das Interview hat Vorrang. persona (Bot-Persona aus Resolve sender, agent.fn_resolve_sender; fehlt -\u003e neutral) steht am Ende des System-Prompts = nur Rahmen: eigene Sätze im Persona-Stil; nach einem Spezialisten antwortet der Router nur mit der Signal-Zeile, Claim expression wählt dann einen festen Katalog-Rahmensatz bzw. Tagesgruß vor die WÖRTLICHE Spezialisten-Antwort, ernste Themen ohne Rahmen; danach user_style + daypart (Doc: Agent + Modell + Send) (Regeln im statischen Kontext persona_styles.md, gecacht). Die Spezialisten sehen die Persona nie.",
                                          "height":  320,
                                          "width":  720,
                                          "color":  4
@@ -5851,7 +5885,7 @@
                   },
                   {
                       "parameters":  {
-                                         "content":  "## Ablauf\n**Orchestrator agent + Auslieferung**\n\nModell via Model Selector aus core.config (model.orchestrator, default claude-haiku-latest, Denk-Tiefe low; je Chat-Modell eine Regel model_key-\u003eselector_index aus packages/core/seed/ai_models.json, gemeinsamer Builder New-ModelSelectorBundle). Eigenes Chat-Memory agent.orchestrator_chat_memory (sessionKey=chat_id), getrennt von den Agenten. maxIterations=6: der Router ruft meist ein Tool (Aufruf + Signal-Zeile = 2 Läufe), bei mehreren Anliegen nacheinander mehrere (der Gateway schaltet parallele Tool-Aufrufe ab) - eine Tool-Schleife bricht ab statt Tokens zu verbrennen. Agent-Fehler: Die Node wirft beim Limit \"Max iterations (6) reached\"; der Fehler-Ausgang (onError continueErrorOutput) führt über Agent error reply in dieselbe Zustell-Kette (Relay compose: Limit -\u003e core.orch.step_limit, anderer Fehler -\u003e core.orch.relay_empty; keine Reaktion/kein Sticker) und danach in Agent error alert (Stop and Error mit der echten Meldung) - der Nutzer bekommt einen Hinweis, der Owner den Fehler-Alarm. Ausnahme KI-Pause (Limit, Guthaben, Schlüssel, Störung beim Anbieter): passende Nachricht statt Hinweis, kein Alarm (Doc KI-Pause). Call-Tools (generiert): finance, finance_advisor, monitor, guide, career_advisor, estate_advisor, paperless_assistant. task = $(\u0027Agent input\u0027).first().json.chat_message WÖRTLICH (kein $fromAI, der Router wählt nur das Tool; enthält eine Nachricht mehrere Anliegen, bekommt jeder gewählte Agent die ganze Nachricht; Block bei Agenten-Wechsel siehe Doc: Previous specialist). Paket-Agenten (alle Nicht-Core-Agenten) sowie die Paket-Onboarding- und Paket-Befehls-Arme laufen über den Core-Verteiler agent.sub_dispatch_agent (feste Eingaben workflow_id/package; Anzeigename + Hinweise holt er zur Laufzeit aus dem Textkatalog in der Sprache des Absenders): er prüft core.fn_package_status und ruft den Agenten per Ausdrucks-ID - ein nicht installiertes/ausgeschaltetes Paket bekommt eine freundliche Antwort statt eines Absturzes; der Orchestrator selbst verweist nie literal auf einen Paket-Workflow (sonst verweigert n8n seine Aktivierung). WÖRTLICHES WEITERREICHEN (der Router darf Spezialisten-Antworten nicht umformulieren):der Agent gibt per returnIntermediateSteps die Tool-Ergebnisse mit; Relay compose sendet die Spezialisten-Texte WÖRTLICH (Aufruf-Reihenfolge, je Tool der letzte Aufruf). Nach einem Tool antwortet der Router nur mit einer Signal-Zeile FRAME oder NOFRAME (ein angehängtes \u003cMOOD\u003e bleibt ohne Wirkung) - nie Modelltext neben Zahlen. Ohne Tool geht die Router-Antwort raus; eine erste Zeile REACT \u003cMOOD\u003e schneidet Relay compose immer ab (allein = nur Reaktion, kein Text; mit Text = nur der Text, keine Reaktion). Nichts Brauchbares -\u003e core.orch.relay_empty. Router-Flags am Ende des System-Prompts: persona, user_style (agent.fn_chat_style: expressive/neutral/terse aus den letzten 20 Nachrichten, Emoji-Spiegeln) und daypart (core.fn_daypart, passende Begrüßung). STICKER, REAKTION, RAHMENSATZ (KEIN LLM): Relay compose -\u003e Claim expression (EINE Abfrage, Write-Cred, onError continue): agent.fn_claim_persona_sticker (Set = Persona, neutral = Roboter; yay/top/hmm/hallo; nie bei NOFRAME; Bremse je Person), dann agent.fn_claim_reaction mit dem Sticker-Ergebnis (👌 nach endgültig bestätigter Karte dieses Laufs + FRAME, ersetzt ein 👀; Stimmung ❤/🎉/🙏/😁 (LOVE/CHEER/RELIEF/FUN) nur als reine Reaktion statt Text (REACT \u003cMOOD\u003e allein), nie neben einer Antwort, nie bei NOFRAME oder Fehler-Hinweis; Aus-Schalter persona.reactions_enabled), dann agent.fn_claim_persona_frame (Persona != neutral + FRAME + Spezialisten-Text: erste solche Antwort des Tages = Tagesgruß mit Vornamen, sonst fester Katalog-Rahmensatz core.persona.frame.\u003ccode\u003e.\u003cn\u003e, gewählt per message_id). -\u003e Sticker due? -\u003e Send sticker -\u003e Reaction due? -\u003e Send reaction (beide über den Telegram-Relay des LLM-Gateways, 3-s-Limit, onError continue; beide False-Ausgänge verdrahtet) -\u003e Has text? -\u003e Relay-Kette (Text = Rahmensatz + Leerzeile + Body; fehlt die zugesagte Reaktion bei leerem Body, ein kurzer Ersatztext statt Stille) bzw. bei reiner Reaktion direkt Router memory signal -\u003e Finish card lock. Die Antwort kommt immer. Router memory signal (nach dem Senden, vor Finish card lock, executeOnce, onError continue): hat der Router nach einem Werkzeug doch eine eigene Fassung geschrieben (der Nutzer sieht sie nie), ersetzt agent.fn_set_router_memory_signal sie im Router-Gedächtnis durch das Signal - die gesendete Antwort steht direkt davor wörtlich als tool-Zeile; sonst ahmen die Folge-Turns die Umformulierung nach.Teile \u003c= 3500 Zeichen an Absatzgrenzen; Send a text message läuft je Teil in Reihenfolge mit parse_mode=HTML und escaptem Text (= echtes Plain; alle Agenten schreiben Plain-Text; leeres parse_mode macht n8n still zu Markdown) -\u003e kein Parse-Fehler, kein Fallback-Zweig; ein echter Zustellausfall bleibt UNGEFANGEN -\u003e errorWorkflow. Finish card lock executeOnce (mehrere Teile). appendAttribution=false (Mehrbyte-Entity-Bug). KNOWN ISSUE: Send hängt sporadisch ~3-5 Min (Node-keepAlive-Socket) -\u003e CLAUDE.md, kein Code-Bug. BOT DENKT NACH: Sprache/Audio/Foto/Dokument direkt an Which type of message, Text nach dem Command-router-Fallback -\u003e Open thinking lease (Schalter agent.thinking_lease, synchron) -\u003e Show thinking (core.sub_show_thinking fire-and-forget mit execution_id; liegt höher -\u003e v1 führt es vor Transkription/Agent aus, wartet nicht, onError continue) = Telegram-Platzhalter \"Thinking...\" (am Client nur ~8 s je Draft), den der Sub alle 5 s erneuert, solange der Schalter lebt; bei offener Bestätigungskarte pausiert er. Close thinking lease liegt SERIELL vor Relay compose (und damit vor dem Senden) bzw. Reply voice unavailable: löscht den Schalter und wartet ein evtl. laufendes Draft-Fenster ab (\u003c= 1 s) -\u003e kein \"Thinking...\" unter der Antwort; Finish card lock löscht die Schalter des Chats ein zweites Mal (Netz), core.sub_error_notify beim Absturz; je Chat ein Schalter (eine neue Nachricht verdrängt einen liegengebliebenen). Paket-Befehle und Paket-Onboarding-Tipps (thinking=loop an agent.sub_dispatch_agent) führen ihre Schleife im Vermittler; der KI-Weg lässt thinking leer.",
+                                         "content":  "## Ablauf\n**Orchestrator agent + Auslieferung**\n\nModell via Model Selector aus core.config (model.orchestrator, default claude-haiku-latest, Denk-Tiefe low; je Chat-Modell eine Regel model_key-\u003eselector_index aus packages/core/seed/ai_models.json, gemeinsamer Builder New-ModelSelectorBundle). Eigenes Chat-Memory agent.orchestrator_chat_memory (sessionKey=chat_id), getrennt von den Agenten. maxIterations=6: der Router ruft meist ein Tool (Aufruf + Signal-Zeile = 2 Läufe), bei mehreren Anliegen nacheinander mehrere (der Gateway schaltet parallele Tool-Aufrufe ab) - eine Tool-Schleife bricht ab statt Tokens zu verbrennen. Agent-Fehler: Die Node wirft beim Limit \"Max iterations (6) reached\"; der Fehler-Ausgang (onError continueErrorOutput) führt über Agent error reply in dieselbe Zustell-Kette (Relay compose: Limit -\u003e core.orch.step_limit, anderer Fehler -\u003e core.orch.relay_empty; keine Reaktion/kein Sticker) und danach in Agent error alert (Stop and Error mit der echten Meldung) - der Nutzer bekommt einen Hinweis, der Owner den Fehler-Alarm. Ausnahme KI-Pause (Limit, Guthaben, Schlüssel, Störung beim Anbieter): passende Nachricht statt Hinweis, kein Alarm (Doc KI-Pause). Call-Tools (generiert): finance, finance_advisor, monitor, guide, career_advisor, estate_advisor, paperless_assistant. task = $(\u0027Agent input\u0027).first().json.chat_message WÖRTLICH (kein $fromAI, der Router wählt nur das Tool; enthält eine Nachricht mehrere Anliegen, bekommt jeder gewählte Agent die ganze Nachricht; Block bei Agenten-Wechsel siehe Doc: Previous specialist). Paket-Agenten (alle Nicht-Core-Agenten) sowie die Paket-Onboarding- und Paket-Befehls-Arme laufen über den Core-Verteiler agent.sub_dispatch_agent (feste Eingaben workflow_id/package; Anzeigename + Hinweise holt er zur Laufzeit aus dem Textkatalog in der Sprache des Absenders): er prüft core.fn_package_status und ruft den Agenten per Ausdrucks-ID - ein nicht installiertes/ausgeschaltetes Paket bekommt eine freundliche Antwort statt eines Absturzes; der Orchestrator selbst verweist nie literal auf einen Paket-Workflow (sonst verweigert n8n seine Aktivierung). WÖRTLICHES WEITERREICHEN (der Router darf Spezialisten-Antworten nicht umformulieren):der Agent gibt per returnIntermediateSteps die Tool-Ergebnisse mit; Relay compose sendet die Spezialisten-Texte WÖRTLICH (Aufruf-Reihenfolge, je Tool der letzte Aufruf). Nach einem Tool antwortet der Router nur mit einer Signal-Zeile FRAME oder NOFRAME (ein angehängtes \u003cMOOD\u003e bleibt ohne Wirkung) - nie Modelltext neben Zahlen. Ohne Tool geht die Router-Antwort raus; eine erste Zeile REACT \u003cMOOD\u003e schneidet Relay compose immer ab (allein = nur Reaktion, kein Text; mit Text = nur der Text, keine Reaktion). Nichts Brauchbares -\u003e core.orch.relay_empty. Router-Flags am Ende des System-Prompts: persona, user_style (agent.fn_chat_style: expressive/neutral/terse aus den letzten 20 Nachrichten, Emoji-Spiegeln) und daypart (core.fn_daypart, passende Begrüßung). STICKER, REAKTION, RAHMENSATZ (KEIN LLM): Relay compose -\u003e Claim expression (EINE Abfrage, Write-Cred, onError continue): agent.fn_claim_persona_sticker (Set = Persona, neutral = Roboter; yay/top/hmm/hallo; nie bei NOFRAME; Bremse je Person), dann agent.fn_claim_reaction mit dem Sticker-Ergebnis (👌 nach endgültig bestätigter Karte dieses Laufs + FRAME, ersetzt ein 👀; Stimmung ❤/🎉/🙏/😁 (LOVE/CHEER/RELIEF/FUN) nur als reine Reaktion statt Text (REACT \u003cMOOD\u003e allein), nie neben einer Antwort, nie bei NOFRAME oder Fehler-Hinweis; Aus-Schalter persona.reactions_enabled), dann agent.fn_claim_persona_frame (Persona != neutral + FRAME + Spezialisten-Text: erste solche Antwort des Tages = Tagesgruß mit Vornamen, sonst fester Katalog-Rahmensatz core.persona.frame.\u003ccode\u003e.\u003cn\u003e, gewählt per message_id). -\u003e Sticker due? -\u003e Send sticker -\u003e Reaction due? -\u003e Send reaction (beide über den Telegram-Relay des LLM-Gateways, 3-s-Limit, onError continue; beide False-Ausgänge verdrahtet) -\u003e Has text? -\u003e Relay-Kette (Text = Rahmensatz + Leerzeile + Body; fehlt die zugesagte Reaktion bei leerem Body, ein kurzer Ersatztext statt Stille) bzw. bei reiner Reaktion direkt Router memory signal -\u003e Finish card lock. Die Antwort kommt immer (außer NO_REPLY). Router memory signal (nach dem Senden, vor Finish card lock, executeOnce, onError continue): hat der Router nach einem Werkzeug doch eine eigene Fassung geschrieben (der Nutzer sieht sie nie), ersetzt agent.fn_set_router_memory_signal sie im Router-Gedächtnis durch das Signal - die gesendete Antwort steht direkt davor wörtlich als tool-Zeile; sonst ahmen die Folge-Turns die Umformulierung nach.Teile \u003c= 3500 Zeichen an Absatzgrenzen; Send a text message läuft je Teil in Reihenfolge mit parse_mode=HTML und escaptem Text (= echtes Plain; alle Agenten schreiben Plain-Text; leeres parse_mode macht n8n still zu Markdown) -\u003e kein Parse-Fehler, kein Fallback-Zweig; ein echter Zustellausfall bleibt UNGEFANGEN -\u003e errorWorkflow. Finish card lock executeOnce (mehrere Teile). appendAttribution=false (Mehrbyte-Entity-Bug). KNOWN ISSUE: Send hängt sporadisch ~3-5 Min (Node-keepAlive-Socket, CLAUDE.md). BOT DENKT NACH: Sprache/Audio/Foto/Dokument direkt an Which type of message, Text nach dem Command-router-Fallback -\u003e Open thinking lease (Schalter agent.thinking_lease, synchron) -\u003e Show thinking (core.sub_show_thinking fire-and-forget mit execution_id; liegt höher -\u003e v1 führt es vor Transkription/Agent aus, wartet nicht, onError continue) = Telegram-Platzhalter \"Thinking...\" (am Client nur ~8 s je Draft), den der Sub alle 5 s erneuert, solange der Schalter lebt; bei offener Bestätigungskarte pausiert er. Close thinking lease liegt SERIELL vor Relay compose (und damit vor dem Senden) bzw. Reply voice unavailable: löscht den Schalter und wartet ein evtl. laufendes Draft-Fenster ab (\u003c= 1 s) -\u003e kein \"Thinking...\" unter der Antwort; Finish card lock löscht die Schalter des Chats ein zweites Mal (Netz), core.sub_error_notify beim Absturz; je Chat ein Schalter (eine neue Nachricht verdrängt einen liegengebliebenen). Paket-Befehle und Paket-Onboarding-Tipps (thinking=loop an agent.sub_dispatch_agent) führen ihre Schleife im Vermittler; der KI-Weg lässt thinking leer.",
                                          "height":  320,
                                          "width":  800,
                                          "color":  4
@@ -5864,6 +5898,22 @@
                                    ],
                       "id":  "c649bfb3-15d4-5f6a-a0b3-74d0bbe679e9",
                       "name":  "Doc: Agent + Modell + Send"
+                  },
+                  {
+                      "parameters":  {
+                                         "content":  "## DB-Automatik\n**Bewusst keine Antwort: NO_REPLY**\n\nAntwortet ein Spezialist nur mit der Zeile NO_REPLY (agent.tool_show_list hat die Liste samt Lücken-Frage schon gesendet), setzt Relay compose silent: kein Text, kein Leer-Hinweis, kein Sticker, kein Rahmensatz, keine Folge-Nachricht der Geführten Abfolge (silent lesen Has text?, Run plan rollout und Send due prompt). Jede Relay-Kette entfernt die Zeile ebenfalls. Eine wirklich leere Antwort bleibt ein Fehler (Hinweis des Vermittlers bzw. core.orch.relay_empty). Test real_ingress ri129/ri130.",
+                                         "height":  300,
+                                         "width":  200,
+                                         "color":  4
+                                     },
+                      "type":  "n8n-nodes-base.stickyNote",
+                      "typeVersion":  1,
+                      "position":  [
+                                       1480,
+                                       0
+                                   ],
+                      "id":  "f990f2f3-a3ef-5af2-bf3d-89fb9c3dfee8",
+                      "name":  "Doc: NO_REPLY"
                   },
                   {
                       "parameters":  {
@@ -6668,7 +6718,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "const body = String(($(\u0027Run onboarding finance\u0027).first().json.output) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
+                                         "jsCode":  "const body = String(($(\u0027Run onboarding finance\u0027).first().json.output) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l) \u0026\u0026 !/^\\s*NO_REPLY\\s*$/.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\n// Leer (z. B. nur NO_REPLY): ein Leer-Item, damit \u0027\u003cName\u003e any?\u0027 den Folge-Schritt (-DoneTo) trotzdem erreicht.\nif (!chunks.length) return [{ json: { empty: true } }];\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -6678,6 +6728,40 @@
                                    ],
                       "id":  "48786a2c-e812-5dff-bf84-de9589cf6d6c",
                       "name":  "Relay onboarding finance split"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "fc585545-3cf4-550d-8df2-4191179df6ae",
+                                                                                   "leftValue":  "={{ $json.empty !== true }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       -80,
+                                       1720
+                                   ],
+                      "id":  "b9d757d1-0c1b-5666-97d1-fc0c86f6dd98",
+                      "name":  "Relay onboarding finance any?"
                   },
                   {
                       "parameters":  {
@@ -6794,7 +6878,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "const body = String(($(\u0027Run onboarding estate\u0027).first().json.output) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
+                                         "jsCode":  "const body = String(($(\u0027Run onboarding estate\u0027).first().json.output) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l) \u0026\u0026 !/^\\s*NO_REPLY\\s*$/.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\n// Leer (z. B. nur NO_REPLY): ein Leer-Item, damit \u0027\u003cName\u003e any?\u0027 den Folge-Schritt (-DoneTo) trotzdem erreicht.\nif (!chunks.length) return [{ json: { empty: true } }];\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -6804,6 +6888,40 @@
                                    ],
                       "id":  "afcc1ad3-b234-54e7-8f79-49c1568f4f07",
                       "name":  "Relay onboarding estate split"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "93b5fc77-7464-5072-9703-a2df37c428bb",
+                                                                                   "leftValue":  "={{ $json.empty !== true }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       -80,
+                                       1880
+                                   ],
+                      "id":  "59adf997-3e8d-5108-9a18-3f9c7680270a",
+                      "name":  "Relay onboarding estate any?"
                   },
                   {
                       "parameters":  {
@@ -6920,7 +7038,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "const body = String(($(\u0027Run onboarding career\u0027).first().json.output) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
+                                         "jsCode":  "const body = String(($(\u0027Run onboarding career\u0027).first().json.output) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l) \u0026\u0026 !/^\\s*NO_REPLY\\s*$/.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\n// Leer (z. B. nur NO_REPLY): ein Leer-Item, damit \u0027\u003cName\u003e any?\u0027 den Folge-Schritt (-DoneTo) trotzdem erreicht.\nif (!chunks.length) return [{ json: { empty: true } }];\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -6930,6 +7048,40 @@
                                    ],
                       "id":  "78a1f4b2-8f1b-5e0c-852b-497331c76c90",
                       "name":  "Relay onboarding career split"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "8d3e0a1b-4af4-589f-8309-53bafebd489b",
+                                                                                   "leftValue":  "={{ $json.empty !== true }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       -80,
+                                       2040
+                                   ],
+                      "id":  "4b84492a-b453-5750-b3cb-f97265877878",
+                      "name":  "Relay onboarding career any?"
                   },
                   {
                       "parameters":  {
@@ -7077,7 +7229,7 @@
                                                                 "mappingMode":  "defineBelow",
                                                                 "value":  {
                                                                               "chat_id":  "={{ String((($(\u0027Trigger normalize\u0027).first().json.message || ($(\u0027Trigger normalize\u0027).first().json.callback_query || {}).message || {}).chat || {}).id || \u0027\u0027) }}",
-                                                                              "replied":  "={{ String(!$(\u0027Relay final\u0027).isExecuted || $(\u0027Relay final\u0027).first().json.has_text === true) }}",
+                                                                              "replied":  "={{ String(!$(\u0027Relay final\u0027).isExecuted || $(\u0027Relay final\u0027).first().json.has_text === true || $(\u0027Relay final\u0027).first().json.silent === true) }}",
                                                                               "run_started_at":  "={{ String(($(\u0027Resolve sender\u0027).isExecuted ? $(\u0027Resolve sender\u0027).first().json.run_at : ($(\u0027Resolve callback sender\u0027).isExecuted ? $(\u0027Resolve callback sender\u0027).first().json.run_at : \u0027\u0027)) || \u0027\u0027) }}",
                                                                               "send_next":  "={{ String(!(($(\u0027Relay final\u0027).isExecuted ? $(\u0027Relay final\u0027).first().json : {}).choice)) }}",
                                                                               "edit_message_id":  "",
@@ -7198,7 +7350,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "// Endgueltiger Antworttext: ist die Auswahl-Frage angelegt, nimmt Send due prompt den Text samt Knoepfen (choice), die Relay-Kette nichts.\nconst rc = $(\u0027Relay compose\u0027).first().json;\nlet cp = {};\ntry { cp = (($(\u0027Choice prompt\u0027).first().json || {}).r) || {}; } catch (e) { cp = {}; }\nconst made = cp.ok === true \u0026\u0026 !!cp.prompt_id;\nconst choice = made ? { prompt_id: cp.prompt_id, buttons: cp.buttons || [], text: rc.body || \u0027\u0027 } : null;\nreturn [{ json: { body: made ? \u0027\u0027 : (rc.body || \u0027\u0027), has_text: made ? false : rc.has_text === true, await_prompt: made || rc.await_prompt === true, choice } }];"
+                                         "jsCode":  "// Endgueltiger Antworttext: ist die Auswahl-Frage angelegt, nimmt Send due prompt den Text samt Knoepfen (choice), die Relay-Kette nichts.\nconst rc = $(\u0027Relay compose\u0027).first().json;\nlet cp = {};\ntry { cp = (($(\u0027Choice prompt\u0027).first().json || {}).r) || {}; } catch (e) { cp = {}; }\nconst made = cp.ok === true \u0026\u0026 !!cp.prompt_id;\nconst choice = made ? { prompt_id: cp.prompt_id, buttons: cp.buttons || [], text: rc.body || \u0027\u0027 } : null;\nreturn [{ json: { body: made ? \u0027\u0027 : (rc.body || \u0027\u0027), has_text: made ? false : rc.has_text === true, await_prompt: made || rc.await_prompt === true, silent: rc.silent === true, choice } }];"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -7223,7 +7375,7 @@
                                                                 "value":  {
                                                                               "chat_id":  "={{ String((($(\u0027Trigger normalize\u0027).first().json.message || ($(\u0027Trigger normalize\u0027).first().json.callback_query || {}).message || {}).chat || {}).id || \u0027\u0027) }}",
                                                                               "footer_key":  "",
-                                                                              "skip":  "={{ String((($(\u0027Relay plan finance send choice\u0027).isExecuted \u0026\u0026 (($(\u0027Relay plan finance send choice\u0027).first().json) || {}).sent === true) || ($(\u0027Relay plan career send choice\u0027).isExecuted \u0026\u0026 (($(\u0027Relay plan career send choice\u0027).first().json) || {}).sent === true) || ($(\u0027Relay prompt career send choice\u0027).isExecuted \u0026\u0026 (($(\u0027Relay prompt career send choice\u0027).first().json) || {}).sent === true) || ($(\u0027Relay prompt estate send choice\u0027).isExecuted \u0026\u0026 (($(\u0027Relay prompt estate send choice\u0027).first().json) || {}).sent === true) || ($(\u0027Relay prompt finance send choice\u0027).isExecuted \u0026\u0026 (($(\u0027Relay prompt finance send choice\u0027).first().json) || {}).sent === true) || ($(\u0027Relay plan finance choices\u0027).isExecuted \u0026\u0026 /[?？]\\s*$/.test(String($(\u0027Relay plan finance choices\u0027).first().json.text || \u0027\u0027))) || ($(\u0027Relay plan career choices\u0027).isExecuted \u0026\u0026 /[?？]\\s*$/.test(String($(\u0027Relay plan career choices\u0027).first().json.text || \u0027\u0027))) || ($(\u0027Relay prompt career choices\u0027).isExecuted \u0026\u0026 /[?？]\\s*$/.test(String($(\u0027Relay prompt career choices\u0027).first().json.text || \u0027\u0027))) || ($(\u0027Relay prompt estate choices\u0027).isExecuted \u0026\u0026 /[?？]\\s*$/.test(String($(\u0027Relay prompt estate choices\u0027).first().json.text || \u0027\u0027))) || ($(\u0027Relay prompt finance choices\u0027).isExecuted \u0026\u0026 /[?？]\\s*$/.test(String($(\u0027Relay prompt finance choices\u0027).first().json.text || \u0027\u0027)))) || ($(\u0027Relay compose\u0027).isExecuted \u0026\u0026 ($(\u0027Relay compose\u0027).first().json.react_only === true || /[?？]\\s*$/.test(String($(\u0027Relay final\u0027).first().json.body || \u0027\u0027)))) || (($(\u0027Send due prompt\u0027).first().json || {}).sent === true)) }}"
+                                                                              "skip":  "={{ String((($(\u0027Relay plan finance send choice\u0027).isExecuted \u0026\u0026 (($(\u0027Relay plan finance send choice\u0027).first().json) || {}).sent === true) || ($(\u0027Relay plan career send choice\u0027).isExecuted \u0026\u0026 (($(\u0027Relay plan career send choice\u0027).first().json) || {}).sent === true) || ($(\u0027Relay prompt career send choice\u0027).isExecuted \u0026\u0026 (($(\u0027Relay prompt career send choice\u0027).first().json) || {}).sent === true) || ($(\u0027Relay prompt estate send choice\u0027).isExecuted \u0026\u0026 (($(\u0027Relay prompt estate send choice\u0027).first().json) || {}).sent === true) || ($(\u0027Relay prompt finance send choice\u0027).isExecuted \u0026\u0026 (($(\u0027Relay prompt finance send choice\u0027).first().json) || {}).sent === true) || ($(\u0027Relay plan finance choices\u0027).isExecuted \u0026\u0026 /[?？]\\s*$/.test(String($(\u0027Relay plan finance choices\u0027).first().json.text || \u0027\u0027))) || ($(\u0027Relay plan career choices\u0027).isExecuted \u0026\u0026 /[?？]\\s*$/.test(String($(\u0027Relay plan career choices\u0027).first().json.text || \u0027\u0027))) || ($(\u0027Relay prompt career choices\u0027).isExecuted \u0026\u0026 /[?？]\\s*$/.test(String($(\u0027Relay prompt career choices\u0027).first().json.text || \u0027\u0027))) || ($(\u0027Relay prompt estate choices\u0027).isExecuted \u0026\u0026 /[?？]\\s*$/.test(String($(\u0027Relay prompt estate choices\u0027).first().json.text || \u0027\u0027))) || ($(\u0027Relay prompt finance choices\u0027).isExecuted \u0026\u0026 /[?？]\\s*$/.test(String($(\u0027Relay prompt finance choices\u0027).first().json.text || \u0027\u0027)))) || ($(\u0027Relay compose\u0027).isExecuted \u0026\u0026 ($(\u0027Relay compose\u0027).first().json.react_only === true || $(\u0027Relay compose\u0027).first().json.silent === true || /[?？]\\s*$/.test(String($(\u0027Relay final\u0027).first().json.body || \u0027\u0027)))) || (($(\u0027Send due prompt\u0027).first().json || {}).sent === true)) }}"
                                                                           },
                                                                 "matchingColumns":  [
 
@@ -7614,7 +7766,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "const body = String(($(\u0027Relay plan finance choices\u0027).first().json.text) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
+                                         "jsCode":  "const body = String(($(\u0027Relay plan finance choices\u0027).first().json.text) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l) \u0026\u0026 !/^\\s*NO_REPLY\\s*$/.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\n// Leer (z. B. nur NO_REPLY): ein Leer-Item, damit \u0027\u003cName\u003e any?\u0027 den Folge-Schritt (-DoneTo) trotzdem erreicht.\nif (!chunks.length) return [{ json: { empty: true } }];\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -7624,6 +7776,40 @@
                                    ],
                       "id":  "148599f4-4f2d-5854-930a-a47ca28f2963",
                       "name":  "Relay plan finance split"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "b76319cc-51b0-54cc-aa1e-aa4f7635f9e6",
+                                                                                   "leftValue":  "={{ $json.empty !== true }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       250,
+                                       2600
+                                   ],
+                      "id":  "7dea4f98-fac6-51cf-b78c-c5fdbcf22470",
+                      "name":  "Relay plan finance any?"
                   },
                   {
                       "parameters":  {
@@ -7891,7 +8077,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "const body = String(($(\u0027Relay plan career choices\u0027).first().json.text) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
+                                         "jsCode":  "const body = String(($(\u0027Relay plan career choices\u0027).first().json.text) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l) \u0026\u0026 !/^\\s*NO_REPLY\\s*$/.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\n// Leer (z. B. nur NO_REPLY): ein Leer-Item, damit \u0027\u003cName\u003e any?\u0027 den Folge-Schritt (-DoneTo) trotzdem erreicht.\nif (!chunks.length) return [{ json: { empty: true } }];\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -7901,6 +8087,40 @@
                                    ],
                       "id":  "28229555-a30a-527d-99a7-35ade6f8e430",
                       "name":  "Relay plan career split"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "4bdc30dd-b9b3-529c-83a0-f32711b75eb6",
+                                                                                   "leftValue":  "={{ $json.empty !== true }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       250,
+                                       2760
+                                   ],
+                      "id":  "93132672-84d9-5dbe-8539-a8de119870cc",
+                      "name":  "Relay plan career any?"
                   },
                   {
                       "parameters":  {
@@ -8017,7 +8237,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "const body = String(($(\u0027Run plan general\u0027).first().json.output) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
+                                         "jsCode":  "const body = String(($(\u0027Run plan general\u0027).first().json.output) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l) \u0026\u0026 !/^\\s*NO_REPLY\\s*$/.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\n// Leer (z. B. nur NO_REPLY): ein Leer-Item, damit \u0027\u003cName\u003e any?\u0027 den Folge-Schritt (-DoneTo) trotzdem erreicht.\nif (!chunks.length) return [{ json: { empty: true } }];\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -8027,6 +8247,40 @@
                                    ],
                       "id":  "5586cf7d-7492-5c38-acb8-083f007b1598",
                       "name":  "Relay plan general split"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "3f1c0209-e191-5f22-81a5-7b56ed2bcc1b",
+                                                                                   "leftValue":  "={{ $json.empty !== true }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       -80,
+                                       2920
+                                   ],
+                      "id":  "ddc53ae4-0d9f-55a5-875b-73e3539cd829",
+                      "name":  "Relay plan general any?"
                   },
                   {
                       "parameters":  {
@@ -8607,7 +8861,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "const body = String(($(\u0027Relay prompt career choices\u0027).first().json.text) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
+                                         "jsCode":  "const body = String(($(\u0027Relay prompt career choices\u0027).first().json.text) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l) \u0026\u0026 !/^\\s*NO_REPLY\\s*$/.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\n// Leer (z. B. nur NO_REPLY): ein Leer-Item, damit \u0027\u003cName\u003e any?\u0027 den Folge-Schritt (-DoneTo) trotzdem erreicht.\nif (!chunks.length) return [{ json: { empty: true } }];\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -8617,6 +8871,40 @@
                                    ],
                       "id":  "c315a55a-5820-5214-a459-6e35cb38ffe2",
                       "name":  "Relay prompt career split"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "30a46ed4-492a-54c0-babf-db25c29ab0c6",
+                                                                                   "leftValue":  "={{ $json.empty !== true }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       1350,
+                                       2000
+                                   ],
+                      "id":  "ab13f81a-06b8-59e4-90e3-24bdd386c56b",
+                      "name":  "Relay prompt career any?"
                   },
                   {
                       "parameters":  {
@@ -8856,7 +9144,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "const body = String(($(\u0027Relay prompt estate choices\u0027).first().json.text) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
+                                         "jsCode":  "const body = String(($(\u0027Relay prompt estate choices\u0027).first().json.text) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l) \u0026\u0026 !/^\\s*NO_REPLY\\s*$/.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\n// Leer (z. B. nur NO_REPLY): ein Leer-Item, damit \u0027\u003cName\u003e any?\u0027 den Folge-Schritt (-DoneTo) trotzdem erreicht.\nif (!chunks.length) return [{ json: { empty: true } }];\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -8866,6 +9154,40 @@
                                    ],
                       "id":  "91e0e4b4-2a25-59c2-b37b-62b4b27356f1",
                       "name":  "Relay prompt estate split"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "98e62e73-1147-59a2-91b0-632cd5ee1252",
+                                                                                   "leftValue":  "={{ $json.empty !== true }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       1350,
+                                       2240
+                                   ],
+                      "id":  "136269bd-fb56-5bbc-85e4-58626e8535a9",
+                      "name":  "Relay prompt estate any?"
                   },
                   {
                       "parameters":  {
@@ -9105,7 +9427,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "const body = String(($(\u0027Relay prompt finance choices\u0027).first().json.text) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
+                                         "jsCode":  "const body = String(($(\u0027Relay prompt finance choices\u0027).first().json.text) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l) \u0026\u0026 !/^\\s*NO_REPLY\\s*$/.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\n// Leer (z. B. nur NO_REPLY): ein Leer-Item, damit \u0027\u003cName\u003e any?\u0027 den Folge-Schritt (-DoneTo) trotzdem erreicht.\nif (!chunks.length) return [{ json: { empty: true } }];\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -9115,6 +9437,40 @@
                                    ],
                       "id":  "9084ce79-2c42-5f3e-b3f5-908b1369e10b",
                       "name":  "Relay prompt finance split"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "17742bfe-c073-5978-bffe-1b1eca9a89cb",
+                                                                                   "leftValue":  "={{ $json.empty !== true }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       1350,
+                                       2480
+                                   ],
+                      "id":  "1add3f83-19e1-57eb-8b43-5d3f6ad2c764",
+                      "name":  "Relay prompt finance any?"
                   },
                   {
                       "parameters":  {
@@ -9458,7 +9814,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "const body = String(($(\u0027Run handoff finance\u0027).first().json.output) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
+                                         "jsCode":  "const body = String(($(\u0027Run handoff finance\u0027).first().json.output) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l) \u0026\u0026 !/^\\s*NO_REPLY\\s*$/.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\n// Leer (z. B. nur NO_REPLY): ein Leer-Item, damit \u0027\u003cName\u003e any?\u0027 den Folge-Schritt (-DoneTo) trotzdem erreicht.\nif (!chunks.length) return [{ json: { empty: true } }];\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -9468,6 +9824,40 @@
                                    ],
                       "id":  "7bbf9fcf-8a6e-5598-9c22-df7fb45d0166",
                       "name":  "Relay handoff finance split"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "d653ab8b-db30-51cd-b88a-d64265905876",
+                                                                                   "leftValue":  "={{ $json.empty !== true }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       -80,
+                                       3240
+                                   ],
+                      "id":  "fa3a4e4d-7e8b-5600-9f75-bb321fcf897f",
+                      "name":  "Relay handoff finance any?"
                   },
                   {
                       "parameters":  {
@@ -9831,7 +10221,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "const body = String(($(\u0027Run command notfall\u0027).first().json.output) || (String((($(\u0027Resolve sender\u0027).first().json.t) || {})[\u0027core.orch.agent_unavailable\u0027] || \u0027core.orch.agent_unavailable\u0027)) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
+                                         "jsCode":  "const body = String(($(\u0027Run command notfall\u0027).first().json.output) || (String((($(\u0027Resolve sender\u0027).first().json.t) || {})[\u0027core.orch.agent_unavailable\u0027] || \u0027core.orch.agent_unavailable\u0027)) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l) \u0026\u0026 !/^\\s*NO_REPLY\\s*$/.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\n// Leer (z. B. nur NO_REPLY): ein Leer-Item, damit \u0027\u003cName\u003e any?\u0027 den Folge-Schritt (-DoneTo) trotzdem erreicht.\nif (!chunks.length) return [{ json: { empty: true } }];\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -9841,6 +10231,40 @@
                                    ],
                       "id":  "13d946c2-d235-5c1e-b2f3-9f5972b51c1c",
                       "name":  "Relay command notfall split"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "bdb0afdb-99f5-58c0-9823-4681cc44e5cf",
+                                                                                   "leftValue":  "={{ $json.empty !== true }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       548,
+                                       580
+                                   ],
+                      "id":  "44d6e634-091e-5136-a05e-ec64d129b18f",
+                      "name":  "Relay command notfall any?"
                   },
                   {
                       "parameters":  {
@@ -10062,7 +10486,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "const body = String(((((($(\u0027Claim expression\u0027).first().json.frame_r || {}).text || \u0027\u0027) ? (($(\u0027Claim expression\u0027).first().json.frame_r || {}).text || \u0027\u0027) + \u0027\\n\\n\u0027 : \u0027\u0027) + ($(\u0027Relay final\u0027).first().json.body || \u0027\u0027))) || (($(\u0027Resolve sender\u0027).first().json.t || {})[\u0027core.orch.react_fallback\u0027]) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
+                                         "jsCode":  "const body = String(((((($(\u0027Claim expression\u0027).first().json.frame_r || {}).text || \u0027\u0027) ? (($(\u0027Claim expression\u0027).first().json.frame_r || {}).text || \u0027\u0027) + \u0027\\n\\n\u0027 : \u0027\u0027) + ($(\u0027Relay final\u0027).first().json.body || \u0027\u0027))) || (($(\u0027Resolve sender\u0027).first().json.t || {})[\u0027core.orch.react_fallback\u0027]) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l) \u0026\u0026 !/^\\s*NO_REPLY\\s*$/.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\n// Leer (z. B. nur NO_REPLY): ein Leer-Item, damit \u0027\u003cName\u003e any?\u0027 den Folge-Schritt (-DoneTo) trotzdem erreicht.\nif (!chunks.length) return [{ json: { empty: true } }];\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -10072,6 +10496,40 @@
                                    ],
                       "id":  "4f5719f1-6e71-5e83-a18f-39d0613c2360",
                       "name":  "Send a text message split"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "1ec5ad61-9d77-5660-bca8-7da5e4798f0a",
+                                                                                   "leftValue":  "={{ $json.empty !== true }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       1760,
+                                       -280
+                                   ],
+                      "id":  "3a4531db-892a-537d-b189-6254ebec89ac",
+                      "name":  "Send a text message any?"
                   },
                   {
                       "parameters":  {
@@ -10117,7 +10575,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "const body = String(($(\u0027Run onboarding cb\u0027).first().json.output) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
+                                         "jsCode":  "const body = String(($(\u0027Run onboarding cb\u0027).first().json.output) || (\u0027\u0027) || \u0027\u0027).split(\u0027\\n\u0027).filter((l) =\u003e !/^\\s*NEXT_STEP\\s*$/.test(l) \u0026\u0026 !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))[*_]*\\s*:?\\s+(.*?)\\s*$/.test(l) \u0026\u0026 !/^\\s*HANDOVER\\s*$/i.test(l) \u0026\u0026 !/^\\s*NO_REPLY\\s*$/.test(l)).join(\u0027\\n\u0027).trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = \u0027\u0027;\nconst push = (s) =\u003e { if (s.trim()) chunks.push(s); };\nfor (const para of body.split(\u0027\\n\\n\u0027)) {\n  const add = cur ? cur + \u0027\\n\\n\u0027 + para : para;\n  if (add.length \u003c= LIMIT) { cur = add; continue; }\n  push(cur); cur = \u0027\u0027;\n  let rest = para;\n  while (rest.length \u003e LIMIT) {\n    let cut = rest.lastIndexOf(\u0027\\n\u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = rest.lastIndexOf(\u0027 \u0027, LIMIT);\n    if (cut \u003c LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, \u0027\u0027);\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) =\u003e s.replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\n// Leer (z. B. nur NO_REPLY): ein Leer-Item, damit \u0027\u003cName\u003e any?\u0027 den Folge-Schritt (-DoneTo) trotzdem erreicht.\nif (!chunks.length) return [{ json: { empty: true } }];\nreturn chunks.map((c, i) =\u003e ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -10127,6 +10585,40 @@
                                    ],
                       "id":  "7aaca32c-4534-595c-83b5-f27b10818085",
                       "name":  "Relay onboarding cb split"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "97ec4a91-63c9-5c97-b0b6-941612416b72",
+                                                                                   "leftValue":  "={{ $json.empty !== true }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       -80,
+                                       1560
+                                   ],
+                      "id":  "07e18cf7-63b1-50f4-b9f3-808b83045db9",
+                      "name":  "Relay onboarding cb any?"
                   },
                   {
                       "parameters":  {
@@ -10188,7 +10680,7 @@
                                                            [
                                                                {
                                                                    "index":  0,
-                                                                   "node":  "Message update?",
+                                                                   "node":  "Human message?",
                                                                    "type":  "main"
                                                                }
                                                            ],
@@ -10201,6 +10693,20 @@
                                                            ]
                                                        ]
                                           },
+                        "Human message?":  {
+                                               "main":  [
+                                                            [
+                                                                {
+                                                                    "index":  0,
+                                                                    "node":  "Message update?",
+                                                                    "type":  "main"
+                                                                }
+                                                            ],
+                                                            [
+
+                                                            ]
+                                                        ]
+                                           },
                         "Group button tap?":  {
                                                   "main":  [
                                                                [
@@ -12163,12 +12669,30 @@
                                                                             [
                                                                                 {
                                                                                     "index":  0,
-                                                                                    "node":  "Relay onboarding finance loop",
+                                                                                    "node":  "Relay onboarding finance any?",
                                                                                     "type":  "main"
                                                                                 }
                                                                             ]
                                                                         ]
                                                            },
+                        "Relay onboarding finance any?":  {
+                                                              "main":  [
+                                                                           [
+                                                                               {
+                                                                                   "index":  0,
+                                                                                   "node":  "Relay onboarding finance loop",
+                                                                                   "type":  "main"
+                                                                               }
+                                                                           ],
+                                                                           [
+                                                                               {
+                                                                                   "index":  0,
+                                                                                   "node":  "Set followup onboarding finance",
+                                                                                   "type":  "main"
+                                                                               }
+                                                                           ]
+                                                                       ]
+                                                          },
                         "Relay onboarding finance loop":  {
                                                               "main":  [
                                                                            [
@@ -12225,12 +12749,30 @@
                                                                            [
                                                                                {
                                                                                    "index":  0,
-                                                                                   "node":  "Relay onboarding estate loop",
+                                                                                   "node":  "Relay onboarding estate any?",
                                                                                    "type":  "main"
                                                                                }
                                                                            ]
                                                                        ]
                                                           },
+                        "Relay onboarding estate any?":  {
+                                                             "main":  [
+                                                                          [
+                                                                              {
+                                                                                  "index":  0,
+                                                                                  "node":  "Relay onboarding estate loop",
+                                                                                  "type":  "main"
+                                                                              }
+                                                                          ],
+                                                                          [
+                                                                              {
+                                                                                  "index":  0,
+                                                                                  "node":  "Set followup onboarding estate",
+                                                                                  "type":  "main"
+                                                                              }
+                                                                          ]
+                                                                      ]
+                                                         },
                         "Relay onboarding estate loop":  {
                                                              "main":  [
                                                                           [
@@ -12287,12 +12829,30 @@
                                                                            [
                                                                                {
                                                                                    "index":  0,
-                                                                                   "node":  "Relay onboarding career loop",
+                                                                                   "node":  "Relay onboarding career any?",
                                                                                    "type":  "main"
                                                                                }
                                                                            ]
                                                                        ]
                                                           },
+                        "Relay onboarding career any?":  {
+                                                             "main":  [
+                                                                          [
+                                                                              {
+                                                                                  "index":  0,
+                                                                                  "node":  "Relay onboarding career loop",
+                                                                                  "type":  "main"
+                                                                              }
+                                                                          ],
+                                                                          [
+                                                                              {
+                                                                                  "index":  0,
+                                                                                  "node":  "Set followup onboarding career",
+                                                                                  "type":  "main"
+                                                                              }
+                                                                          ]
+                                                                      ]
+                                                         },
                         "Relay onboarding career loop":  {
                                                              "main":  [
                                                                           [
@@ -12429,12 +12989,30 @@
                                                                       [
                                                                           {
                                                                               "index":  0,
-                                                                              "node":  "Relay plan finance loop",
+                                                                              "node":  "Relay plan finance any?",
                                                                               "type":  "main"
                                                                           }
                                                                       ]
                                                                   ]
                                                      },
+                        "Relay plan finance any?":  {
+                                                        "main":  [
+                                                                     [
+                                                                         {
+                                                                             "index":  0,
+                                                                             "node":  "Relay plan finance loop",
+                                                                             "type":  "main"
+                                                                         }
+                                                                     ],
+                                                                     [
+                                                                         {
+                                                                             "index":  0,
+                                                                             "node":  "Set followup plan finance",
+                                                                             "type":  "main"
+                                                                         }
+                                                                     ]
+                                                                 ]
+                                                    },
                         "Relay plan finance loop":  {
                                                         "main":  [
                                                                      [
@@ -12560,12 +13138,30 @@
                                                                      [
                                                                          {
                                                                              "index":  0,
-                                                                             "node":  "Relay plan career loop",
+                                                                             "node":  "Relay plan career any?",
                                                                              "type":  "main"
                                                                          }
                                                                      ]
                                                                  ]
                                                     },
+                        "Relay plan career any?":  {
+                                                       "main":  [
+                                                                    [
+                                                                        {
+                                                                            "index":  0,
+                                                                            "node":  "Relay plan career loop",
+                                                                            "type":  "main"
+                                                                        }
+                                                                    ],
+                                                                    [
+                                                                        {
+                                                                            "index":  0,
+                                                                            "node":  "Set followup plan career",
+                                                                            "type":  "main"
+                                                                        }
+                                                                    ]
+                                                                ]
+                                                   },
                         "Relay plan career loop":  {
                                                        "main":  [
                                                                     [
@@ -12622,12 +13218,30 @@
                                                                       [
                                                                           {
                                                                               "index":  0,
-                                                                              "node":  "Relay plan general loop",
+                                                                              "node":  "Relay plan general any?",
                                                                               "type":  "main"
                                                                           }
                                                                       ]
                                                                   ]
                                                      },
+                        "Relay plan general any?":  {
+                                                        "main":  [
+                                                                     [
+                                                                         {
+                                                                             "index":  0,
+                                                                             "node":  "Relay plan general loop",
+                                                                             "type":  "main"
+                                                                         }
+                                                                     ],
+                                                                     [
+                                                                         {
+                                                                             "index":  0,
+                                                                             "node":  "Set followup plan general",
+                                                                             "type":  "main"
+                                                                         }
+                                                                     ]
+                                                                 ]
+                                                    },
                         "Relay plan general loop":  {
                                                         "main":  [
                                                                      [
@@ -12828,12 +13442,30 @@
                                                                          [
                                                                              {
                                                                                  "index":  0,
-                                                                                 "node":  "Relay handoff finance loop",
+                                                                                 "node":  "Relay handoff finance any?",
                                                                                  "type":  "main"
                                                                              }
                                                                          ]
                                                                      ]
                                                         },
+                        "Relay handoff finance any?":  {
+                                                           "main":  [
+                                                                        [
+                                                                            {
+                                                                                "index":  0,
+                                                                                "node":  "Relay handoff finance loop",
+                                                                                "type":  "main"
+                                                                            }
+                                                                        ],
+                                                                        [
+                                                                            {
+                                                                                "index":  0,
+                                                                                "node":  "Run handoff chain finance",
+                                                                                "type":  "main"
+                                                                            }
+                                                                        ]
+                                                                    ]
+                                                       },
                         "Relay handoff finance loop":  {
                                                            "main":  [
                                                                         [
@@ -13009,12 +13641,30 @@
                                                                        [
                                                                            {
                                                                                "index":  0,
-                                                                               "node":  "Relay prompt career loop",
+                                                                               "node":  "Relay prompt career any?",
                                                                                "type":  "main"
                                                                            }
                                                                        ]
                                                                    ]
                                                       },
+                        "Relay prompt career any?":  {
+                                                         "main":  [
+                                                                      [
+                                                                          {
+                                                                              "index":  0,
+                                                                              "node":  "Relay prompt career loop",
+                                                                              "type":  "main"
+                                                                          }
+                                                                      ],
+                                                                      [
+                                                                          {
+                                                                              "index":  0,
+                                                                              "node":  "Set followup prompt career",
+                                                                              "type":  "main"
+                                                                          }
+                                                                      ]
+                                                                  ]
+                                                     },
                         "Relay prompt career loop":  {
                                                          "main":  [
                                                                       [
@@ -13129,12 +13779,30 @@
                                                                        [
                                                                            {
                                                                                "index":  0,
-                                                                               "node":  "Relay prompt estate loop",
+                                                                               "node":  "Relay prompt estate any?",
                                                                                "type":  "main"
                                                                            }
                                                                        ]
                                                                    ]
                                                       },
+                        "Relay prompt estate any?":  {
+                                                         "main":  [
+                                                                      [
+                                                                          {
+                                                                              "index":  0,
+                                                                              "node":  "Relay prompt estate loop",
+                                                                              "type":  "main"
+                                                                          }
+                                                                      ],
+                                                                      [
+                                                                          {
+                                                                              "index":  0,
+                                                                              "node":  "Set followup prompt estate",
+                                                                              "type":  "main"
+                                                                          }
+                                                                      ]
+                                                                  ]
+                                                     },
                         "Relay prompt estate loop":  {
                                                          "main":  [
                                                                       [
@@ -13249,12 +13917,30 @@
                                                                         [
                                                                             {
                                                                                 "index":  0,
-                                                                                "node":  "Relay prompt finance loop",
+                                                                                "node":  "Relay prompt finance any?",
                                                                                 "type":  "main"
                                                                             }
                                                                         ]
                                                                     ]
                                                        },
+                        "Relay prompt finance any?":  {
+                                                          "main":  [
+                                                                       [
+                                                                           {
+                                                                               "index":  0,
+                                                                               "node":  "Relay prompt finance loop",
+                                                                               "type":  "main"
+                                                                           }
+                                                                       ],
+                                                                       [
+                                                                           {
+                                                                               "index":  0,
+                                                                               "node":  "Set followup prompt finance",
+                                                                               "type":  "main"
+                                                                           }
+                                                                       ]
+                                                                   ]
+                                                      },
                         "Relay prompt finance loop":  {
                                                           "main":  [
                                                                        [
@@ -13581,12 +14267,30 @@
                                                                          [
                                                                              {
                                                                                  "index":  0,
-                                                                                 "node":  "Relay command notfall loop",
+                                                                                 "node":  "Relay command notfall any?",
                                                                                  "type":  "main"
                                                                              }
                                                                          ]
                                                                      ]
                                                         },
+                        "Relay command notfall any?":  {
+                                                           "main":  [
+                                                                        [
+                                                                            {
+                                                                                "index":  0,
+                                                                                "node":  "Relay command notfall loop",
+                                                                                "type":  "main"
+                                                                            }
+                                                                        ],
+                                                                        [
+                                                                            {
+                                                                                "index":  0,
+                                                                                "node":  "Finish card lock",
+                                                                                "type":  "main"
+                                                                            }
+                                                                        ]
+                                                                    ]
+                                                       },
                         "Relay command notfall loop":  {
                                                            "main":  [
                                                                         [
@@ -13621,12 +14325,30 @@
                                                                        [
                                                                            {
                                                                                "index":  0,
-                                                                               "node":  "Send a text message loop",
+                                                                               "node":  "Send a text message any?",
                                                                                "type":  "main"
                                                                            }
                                                                        ]
                                                                    ]
                                                       },
+                        "Send a text message any?":  {
+                                                         "main":  [
+                                                                      [
+                                                                          {
+                                                                              "index":  0,
+                                                                              "node":  "Send a text message loop",
+                                                                              "type":  "main"
+                                                                          }
+                                                                      ],
+                                                                      [
+                                                                          {
+                                                                              "index":  0,
+                                                                              "node":  "Router memory signal",
+                                                                              "type":  "main"
+                                                                          }
+                                                                      ]
+                                                                  ]
+                                                     },
                         "Send a text message loop":  {
                                                          "main":  [
                                                                       [
@@ -13661,12 +14383,30 @@
                                                                        [
                                                                            {
                                                                                "index":  0,
-                                                                               "node":  "Relay onboarding cb loop",
+                                                                               "node":  "Relay onboarding cb any?",
                                                                                "type":  "main"
                                                                            }
                                                                        ]
                                                                    ]
                                                       },
+                        "Relay onboarding cb any?":  {
+                                                         "main":  [
+                                                                      [
+                                                                          {
+                                                                              "index":  0,
+                                                                              "node":  "Relay onboarding cb loop",
+                                                                              "type":  "main"
+                                                                          }
+                                                                      ],
+                                                                      [
+                                                                          {
+                                                                              "index":  0,
+                                                                              "node":  "Set followup onboarding cb",
+                                                                              "type":  "main"
+                                                                          }
+                                                                      ]
+                                                                  ]
+                                                     },
                         "Relay onboarding cb loop":  {
                                                          "main":  [
                                                                       [

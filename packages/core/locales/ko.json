@@ -1516,6 +1516,8 @@
   "core.prompt.button.enter_now": "지금 등록",
   "core.prompt.hint_enter": "→ 지금 등록",
   "core.list.details": "세부 정보",
+  "core.list.gaps_question_one": "항목 1개에 아직 빠진 정보가 있어요(⚠️). 같이 채울까요?",
+  "core.list.gaps_question_other": "항목 {n}개에 아직 빠진 정보가 있어요(⚠️). 같이 채울까요?",
   "core.list.more": "외 {n}개",
   "core.list.sum": "합계 {sum}",
   "core.list.joint": "공동",

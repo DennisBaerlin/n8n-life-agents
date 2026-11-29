@@ -1516,6 +1516,8 @@
   "core.prompt.button.enter_now": "Enter it now",
   "core.prompt.hint_enter": "→ Entering it now",
   "core.list.details": "Details",
+  "core.list.gaps_question_one": "One entry is still missing something (⚠️). Shall we fill it in?",
+  "core.list.gaps_question_other": "{n} entries are still missing something (⚠️). Shall we fill them in?",
   "core.list.more": "and {n} more",
   "core.list.sum": "total {sum}",
   "core.list.joint": "joint",

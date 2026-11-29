@@ -65,9 +65,11 @@ function build(limit) {
   const more = total - Math.min(limit, shown);
   const hint = more > 0 ? U.fill(U.t('core.list.more'), { n: { kind: 'number', value: more, digits: 0 } }) : '';
   if (hint) lines.push({ kind: 'hint', text: hint });
+  const q = card.question ? v(card.question) : '';
+  if (q) lines.push({ kind: 'text', text: q });
   const out = C.html({ lines });
-  // vollstaendig = die letzte Zeile (Hinweis bzw. letzter Eintrag) steht noch da
-  return { html: out, whole: out.includes(hint ? C.esc(hint) : '<b>' + C.esc(last) + '</b>') };
+  // vollstaendig = die letzte Zeile (Frage, Hinweis bzw. letzter Eintrag) steht noch da
+  return { html: out, whole: out.includes(q ? C.esc(q) : hint ? C.esc(hint) : '<b>' + C.esc(last) + '</b>') };
 }
 // cardRender kuerzt bei Ueberlaenge von hinten: dann fehlten Zeilen ohne Hinweis. Lieber selbst Zeilen weglassen und zaehlen.
 let res2 = build(shown);
@@ -88,7 +90,7 @@ return { json: { mode, html, count: Number(res.count || 0), gaps: res.gaps || { 
         ,@('sent', 'true', 'boolean')
         ,@('count', "={{ $L.count }}", 'number')
         ,@('gaps', "={{ $L.gaps }}", 'object')
-        ,@('note', 'The list was already sent to the user as its own message. Your whole reply: if gaps.total is 0, ONE short sentence in the user language that only points to the list, nothing else; if gaps.total is above 0, one sentence saying how many entries miss something plus one question whether to add it. No second sentence, no advice, no suggestions, no count of entries, and name no entry, provider, amount, balance or sum.', 'string')
+        ,@('note', 'The list was already sent to the user, together with the question about missing entries when gaps.total is above 0. Your whole reply is exactly the single line NO_REPLY: no sentence about the list, no repeated question, no entry, amount or sum. Only if the user message also asked for something else, answer just that other part instead. gaps names what is missing: if the user agrees in the next message, look up those entries and offer to add the missing data.', 'string')
     ) -Name 'Return sent'
     $retFailed = Build-Return @(1540, 0) @(
         ,@('ok', 'true', 'boolean')
@@ -99,7 +101,7 @@ return { json: { mode, html, count: Number(res.count || 0), gaps: res.gaps || { 
 
     $sticky = Build-Sticky 'Doc Liste im Chat' @(120, -420) `
         'Liste im Chat (Seitenkanal-Versand ohne Write)' `
-        'Read list ruft core.fn_list_card (Registry core.chat_lists, Schlüssel list + fest gebundenes package; Rolle nur owner/partner, Testchat = Owner; Deckel 40 Zeilen; Texte in der Sprache des Empfängers). Abgelehnt oder DB-Fehler (unknown_list, package_inactive, forbidden ...) -> List refused (Werkzeug-Fehler, Modell korrigiert sich). Leer -> Return empty, nichts gesendet. Sonst Render list: Kopfzeile fett, Note, Gruppen-Überschrift mit „zusammen“ (nur bei mehr als einer Gruppe), je Eintrag eine Zeile (item: Symbol, fetter Name, Wert, Zusatz, Marke) und ein aufklappbarer Kasten „Einzelheiten“ je Gruppe; bei genau einem Eintrag stehen die Einzelheiten direkt darunter. Wäre die Nachricht zu lang, lässt Render list selbst Zeilen weg und hängt „und {n} weitere“ an. mode = text ist die Stelle für spätere Bild-Karten. Send list (HTML, onError continue) -> Sent? -> Return sent mit count und gaps (bewusst ohne die Zeilen: mit einer Kopie wiederholte das Modell Einträge) bzw. Return not sent.' 340 680
+        'Read list ruft core.fn_list_card (Registry core.chat_lists, Schlüssel list + fest gebundenes package; Rolle nur owner/partner, Testchat = Owner; Deckel 40 Zeilen; Texte in der Sprache des Empfängers). Abgelehnt oder DB-Fehler (unknown_list, package_inactive, forbidden ...) -> List refused (Werkzeug-Fehler, Modell korrigiert sich). Leer -> Return empty, nichts gesendet. Sonst Render list: Kopfzeile fett, Note, Gruppen-Überschrift mit „zusammen“ (nur bei mehr als einer Gruppe), je Eintrag eine Zeile (item: Symbol, fetter Name, Wert, Zusatz, Marke) und ein aufklappbarer Kasten „Einzelheiten“ je Gruppe; bei genau einem Eintrag stehen die Einzelheiten direkt darunter. Wäre die Nachricht zu lang, lässt Render list selbst Zeilen weg und hängt „und {n} weitere“ an. Fehlt Einträgen etwas (gaps.total > 0), steht die eine Frage dazu (card.question aus der DB) als letzte Zeile in derselben Nachricht. Nach jeder gesendeten Liste antwortet das Modell nur mit NO_REPLY, der Orchestrator sendet dann nichts weiter. mode = text ist die Stelle für spätere Bild-Karten. Send list (HTML, onError continue) -> Sent? -> Return sent mit count und gaps (bewusst ohne die Zeilen: mit einer Kopie wiederholte das Modell Einträge) bzw. Return not sent.' 340 680
 
     $nodes = @($trig, $read, $ifOk, $err, $ifAny, $retEmpty, $render, $send, $ifSent, $retSent, $retFailed, $sticky)
     $conns = [ordered]@{

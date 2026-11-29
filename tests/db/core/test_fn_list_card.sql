@@ -8,6 +8,8 @@
 --      list_failed; Ablehnung des Handlers geht unveraendert durch.
 --   5) Deckel: 45 Zeilen in zwei Gruppen -> 40 gezeigt, more = „und 5 weitere“, Gruppen-count bleibt voll, leere Gruppe
 --      nach dem Deckel faellt weg; count/gaps unveraendert.
+--   6) Frage unter der Liste: gaps.total > 0 -> card.question = core.list.gaps_question_* (Plural ueber core.fn_list_count,
+--      Text in ui.t); gaps.total = 0 -> keine Frage (dann kommt nur die Liste).
 -- Self-contained (BEGIN..ROLLBACK).
 BEGIN;
 
@@ -112,5 +114,15 @@ BEGIN
   END IF;
   IF (r->>'count')::int <> 45 OR (r->'gaps'->>'total')::int <> 2 THEN RAISE EXCEPTION 'FAIL [5] count/gaps: %', r; END IF;
   RAISE NOTICE 'PASS [5] Deckel 40';
+
+  -- 6) Frage unter der Liste
+  IF r->'card'->'question'->>'value' IS DISTINCT FROM 'core.list.gaps_question_other'
+     OR (r->'card'->'question'->'params'->'n'->>'value')::int <> 2
+     OR NOT (r->'ui'->'t') ? 'core.list.gaps_question_other' THEN
+    RAISE EXCEPTION 'FAIL [6] Frage bei Luecken: %', r->'card'->'question';
+  END IF;
+  r := core.fn_list_card(jsonb_build_object('list', 'tl_echo', 'package', 'core', 'chat_id', 111));
+  IF r->'card' ? 'question' THEN RAISE EXCEPTION 'FAIL [6] Frage ohne Luecken: %', r->'card'->'question'; END IF;
+  RAISE NOTICE 'PASS [6] Frage unter der Liste';
 END $$;
 ROLLBACK;

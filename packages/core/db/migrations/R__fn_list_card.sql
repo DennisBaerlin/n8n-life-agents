@@ -10,13 +10,15 @@
 --   (v = 1, card.groups Array) -> list_failed.
 --   Deckel 40 Zeilen ueber alle Gruppen (eine Telegram-Nachricht hat 4096 Zeichen und rund 100 Formatierungen): danach
 --   card.more = „und {n} weitere“, Gruppen ohne gezeigte Zeile fallen weg, group.count, count und gaps bleiben voll.
+--   gaps.total > 0 -> card.question = die eine Frage unter der Liste (core.list.gaps_question_*); das Werkzeug sendet sie
+--   in derselben Nachricht, das Modell schreibt danach nichts (ohne Luecken kommt nur die Liste).
 --   ui = agent.fn_ui_texts_for fuer den Absender mit den festen Renderer-Keys (core.list.details/more/sum/joint, core.fmt.*)
 --   + allen Keys in der Karte (Sprache des
 --   Empfaengers; Geld/Datum formatiert erst der Renderer im Werkzeug).
 --   INVOKER unter der Host-Credential (Muster core.fn_app_screen); handler_fn ist installer-geschrieben und per CHECK
 --   schema-qualifiziert, nie Caller-Input.
 --   p: {list, package, chat_id} (alle Pflicht)
---   RUECKGABE: Handler-Ergebnis {ok:true, v:1, count, gaps, card} + ui | {ok:false, code:'forbidden'} |
+--   RUECKGABE: Handler-Ergebnis {ok:true, v:1, count, gaps, card (+ card.more, card.question)} + ui | {ok:false, code:'forbidden'} |
 --              {ok:false, reason: unknown_list|package_inactive|list_unavailable|list_failed|handler_returned_null}
 --   Tests: tests/db/core/test_fn_list_card.sql
 -- ============================================================
@@ -103,6 +105,11 @@ BEGIN
     IF v_total > v_shown THEN
         v_res := jsonb_set(v_res, '{card,more}',
                      core.fn_ui_tpl('core.list.more', jsonb_build_object('n', core.fn_ui_num(v_total - v_shown))));
+    END IF;
+
+    IF COALESCE((v_res->'gaps'->>'total')::int, 0) > 0 THEN
+        v_res := jsonb_set(v_res, '{card,question}', core.fn_list_count('core.list.gaps_question_one',
+                     'core.list.gaps_question_other', (v_res->'gaps'->>'total')::int));
     END IF;
 
     RETURN v_res || jsonb_build_object('ui', agent.fn_ui_texts_for(jsonb_build_object(

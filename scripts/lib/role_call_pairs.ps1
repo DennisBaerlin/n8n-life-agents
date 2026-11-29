@@ -6,9 +6,11 @@
 #                       dem naechsten SET ROLE, ROLLBACK, COMMIT oder Dateiende; ein SET LOCAL gilt bis dahin). Segmente mit
 #                       insufficient_privilege sind Negativ-Tests (Aufruf muss scheitern) und zaehlen nicht; ein
 #                       EXECUTE format('SET LOCAL ROLE %I') ist unsichtbar (die fn gilt dann als ungetestet).
-#   Compare-RoleGap     jede aufgerufene fn hat einen Rollen-Test oder steht mit Grund in der Liste; Orphan = Fehler.
+#   Compare-RoleGap     jede aufgerufene fn hat einen Rollen-Test oder steht mit Grund in der Liste; Orphan = Fehler,
+#                       mehr als MaxEntries Eintraege (Standard 0) = Fehler.
 #   Get-RoleCatalogBlock  die Paare als SQL-VALUES-Zeilen fuer tests/db/cross/test_role_catalog_exec.sql.
 # Grenze: nur Aufrufe in parameters.query der Postgres-Knoten; Aufrufe in Code-Knoten oder im Koerper anderer fns fehlen.
+# Getestet zaehlt je fn-Name, nicht je Rolle (die Ausfuehrungsrechte je Paar prueft test_role_catalog_exec.sql).
 
 function Remove-SqlComments([string]$Sql) {
     $s = [regex]::Replace($Sql, '(?s)/\*.*?\*/', ' ')
@@ -59,8 +61,12 @@ function Get-RoleTestedFns {
 }
 
 function Compare-RoleGap {
-    param($Pairs, [string[]]$Tested, [hashtable]$Allow)
+    # MaxEntries ist der Deckel der Liste: ohne ihn liesse sich jede neue ungetestete fn mit einem Satz Grund eintragen.
+    param($Pairs, [string[]]$Tested, [hashtable]$Allow, [int]$MaxEntries = 0)
     $errors = New-Object System.Collections.Generic.List[string]
+    if ($Allow.Count -gt $MaxEntries) {
+        $errors.Add("role_test_gap_allowlist: $($Allow.Count) Eintraege, Hoechstzahl $MaxEntries -> Rollen-Test schreiben statt eintragen; die Liste darf nur schrumpfen")
+    }
     $called = @($Pairs | ForEach-Object { $_.Fn } | Sort-Object -Unique)
     $roles = @{}
     foreach ($p in $Pairs) { if (-not $roles.ContainsKey($p.Fn)) { $roles[$p.Fn] = @() }; $roles[$p.Fn] += $p.Role }
@@ -72,7 +78,7 @@ function Compare-RoleGap {
             continue
         }
         if (-not $isTested) {
-            $errors.Add("$fn wird von einem Workflow unter $(($roles[$fn] | Sort-Object -Unique) -join '/') aufgerufen, hat aber keinen SET-ROLE-Perspektiv-Test (tests/db) und steht nicht in scripts/build/role_test_gap_allowlist.json -> Rollen-Test schreiben (Muster: tests/db/cross/test_role_permissions.sql)")
+            $errors.Add("$fn wird von einem Workflow unter $(($roles[$fn] | Sort-Object -Unique) -join '/') aufgerufen, hat aber keinen SET-ROLE-Perspektiv-Test (tests/db) -> Rollen-Test schreiben (Muster: tests/db/cross/test_role_permissions.sql)")
         }
     }
     foreach ($k in $Allow.Keys) {

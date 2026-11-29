@@ -587,8 +587,7 @@ function Assert-TestSuiteStateRuntime {
 # Get-TestStackTickScript -Action pause|resume -- sh-Text. Die Schleife im master (compose.yml) ruft `lifeagents update --tick` nur,
 # wenn /usr/local/bin/lifeagents ausfuehrbar ist. Ein `chmod a-x` (so pausiert heartbeat_e2e.sh, das die CLI nie selbst ruft) bremste
 # auch den Runner, der die CLI direkt ausfuehrt (`command -v lifeagents`, update_runner.sh) -> Link-Tausch: waehrend der Pause liegt die
-# CLI unter /usr/local/sbin (steht vor /usr/local/bin im PATH), /usr/local/bin/lifeagents fehlt der Schleife. Ein Merker (stillgelegt-
-# Datei) kaeme nicht in Frage: er sperrt auch CLI und Installer. Beim Pausieren wartet das Skript auf einen schon laufenden Schritt der
+# CLI unter /usr/local/sbin (steht vor /usr/local/bin im PATH), /usr/local/bin/lifeagents fehlt der Schleife. Beim Pausieren wartet das Skript auf einen schon laufenden Schritt der
 # Schleife; das Muster ist am Anfang der Befehlszeile verankert, weil die Schleife (PID 1) den Text selbst in ihrer Befehlszeile traegt.
 function Get-TestStackTickScript {
     param([Parameter(Mandatory)][string]$Action)

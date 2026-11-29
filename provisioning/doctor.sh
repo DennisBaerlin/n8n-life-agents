@@ -12,7 +12,7 @@
 # Pruefungen (Gliederung = die `# ---`-Abschnitte in main): Platz, PostgreSQL + UTF-8, n8n + n8n-Korrekturen, Update im Chat
 # (Zeitgeber bzw. Tick-Schleife, Sicherung, Versionsnummer), LLM-Gateway, Bind + Firewall, Credential-Dubletten, Paket-Secrets,
 # Grund-Zugaenge, Env-Datei, Ingress (Orchestrator-Trigger, HTTPS, Telegram-Webhook, Bestaetigen im Chat, Mini-App), im Verbund
-# Pod und Tunnel; stillgelegt nur der Ruhezustand (_doctor_retired). Beim Ingress zaehlt das Ergebnis (Trigger aktiv +
+# Pod und Tunnel. Beim Ingress zaehlt das Ergebnis (Trigger aktiv +
 # oeffentliches HTTPS erreichbar), nicht welcher Proxy laeuft.
 # Test-Naehte: DOCTOR_PROC_ROOT (ersetzt /proc), DOCTOR_TS_TRIES, UPDATE_TICK_STATE, N8N_ENV_FILE.
 set -euo pipefail
@@ -365,34 +365,8 @@ _doctor_compose_pod() {
   done <<<"$(reach_lan_doctor)"
 }
 
-# _doctor_retired — stillgelegte Installation (lib/retire_cli.sh): geprueft wird der Ruhezustand,
-#   nicht der Betrieb — n8n und Zeitgeber aus ist hier gruen, die Datenbank muss fuer den Rueckweg laufen.
-_doctor_retired() {
-  local st u
-  st="$(read_env_value "$(la_retired_file)" STAGE 2>/dev/null || true)"
-  if [ "$st" = 'done' ]; then _pass "Stillgelegt für den Umzug (seit $(read_env_value "$(la_retired_file)" AT 2>/dev/null || printf '?')) — Zurück: lifeagents retire --undo"
-  else _red "Stilllegung nicht abgeschlossen (Stand ${st:-?}) — weiter: lifeagents retire, zurück: lifeagents retire --undo"; fi
-  svc_active postgresql "PostgreSQL (für den Rückweg)"
-  if svc_is_active n8n; then _red "n8n läuft auf einer stillgelegten Installation — zwei Bots möglich. Sofort: lifeagents retire"
-  else _pass "n8n angehalten"; fi
-  if ! rt_is_compose; then
-    for u in lifeagents-update-check.timer lifeagents-update-run.timer lifeagents-backup.timer; do
-      if svc_is_active "$u"; then _red "Zeitgeber ${u} läuft noch — lifeagents retire"; else _pass "Zeitgeber ${u} angehalten"; fi
-    done
-  fi
-  echo
-  if [ "$_fail" -eq 0 ]; then ok "Diagnose: stillgelegt, alles im erwarteten Zustand."; else err "Diagnose: ${_fail} Check(s) ROT."; fi
-  return "$_fail"
-}
-
 main() {
   printf 'Diagnose — n8n-life-agents Provisioning\n'
-  if la_is_retired; then _doctor_retired; return; fi
-  # Umzug offen (lib/move_cli.sh): nur ein Hinweis, nie ROT (die Sperre ist gewollt).
-  if la_move_open; then
-    _warn "Umzug offen seit $(read_env_value "$(la_move_file)" AT 2>/dev/null || printf '?') (Stand $(read_env_value "$(la_move_file)" STAGE 2>/dev/null || printf '?')): Updates sind gesperrt — nach der Probezeit lifeagents move done"
-  fi
-
   # --- disk ---
   local avail_mb
   avail_mb="$(df -Pm / 2>/dev/null | awk 'NR==2 {print $4}')"

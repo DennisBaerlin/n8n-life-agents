@@ -473,7 +473,7 @@ _hold_update_for_missing_keys() {
     lang="$(backup_kit_lang)"
     msg="$(pkg_text core update.held_notice "$lang")"
     msg="${msg//"{labels}"/"$labels"}"; msg="${msg//"{cli}"/"$cli"}"
-    msg="${msg//"{where}"/"$(pkg_text core "update.where.$(if rt_is_compose; then echo docker; else echo server; fi)" "$lang")"}"
+    msg="${msg//"{where}"/"$(pkg_text core update.where.docker "$lang")"}"
     if [ -n "$msg" ] && notify_owner_telegram "$msg"; then
       { printf '%s' "$keyset" > "$marker"; chmod 600 "$marker"; } 2>/dev/null || true
       log "Owner per Telegram informiert."

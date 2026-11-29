@@ -28,7 +28,6 @@ DB="$(grep -E '^DB_POSTGRESDB_DATABASE=' /etc/n8n/n8n.env | tail -n1 | cut -d= -
 # shellcheck source=/dev/null
 . "$LIB/provisioning/lib/runtime.sh"
 sql() { pg_su_psql -X -tA -q -v ON_ERROR_STOP=1 -d "$DB" -c "$1"; }
-if rt_is_compose; then RT_NAME=compose; else RT_NAME=systemd; fi
 
 ORIG_VER="$(cat "$VER" 2>/dev/null || printf dev)"
 MOCK_PID=''; TGMOCK_PID=''
@@ -167,7 +166,7 @@ reset_db; latch_clear
 # 1-3 Release-Karte: faellig, genau einmal, erst nach erfolgreichem Senden gemerkt
 installed v9.9.8; reset_db; latch_clear; tg_clear; hb_reset; cli --check
 h="$(hb check)"
-if [ "$h" = 'ok||true' ] && [ "$(sql "SELECT runtime || ' ' || help_url FROM core.heartbeat_observer")" = "$RT_NAME https://owner.github.io/repo/docs/update-hilfe.html" ]; then
+if [ "$h" = 'ok||true' ] && [ "$(sql "SELECT help_url FROM core.heartbeat_observer")" = "https://owner.github.io/repo/docs/update-hilfe.html" ]; then
   pass hb_check_ok; else fail hb_check_ok "check=[$h] $(show "$OUT")"; fi
 if [ "$(tg_n)" = 1 ] && tg_has 'upd:now:v9.9.10' && tg_has 'Kurz zehn.' && tg_has 'Kurz neun.' && ! tg_has 'RC-Text' && ! tg_has 'Alt acht' \
    && [ "$(sql "SELECT state FROM core.notification_state WHERE source='release_update' AND key='v9.9.10'")" = fired ]; then

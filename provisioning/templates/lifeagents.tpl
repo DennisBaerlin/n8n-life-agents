@@ -69,12 +69,6 @@ Usage: lifeagents <befehl> [optionen]
   images      Docker-Verbund: keep = Abbilder, die Betrieb und Rückweg noch brauchen (JSON für die Start-App);
               prune = alte eigene Abbilder entfernen (läuft nach jedem Update von selbst, --dry-run zeigt nur).
               `lifeagents images help` für Details. Braucht root.
-  retire      Umzug auf eine neue Maschine: diese Installation stilllegen und alles für die neue in einen
-              Ordner legen; --check (Trockenlauf), --status, --undo [--restore <ordner>] (zurück).
-              `lifeagents retire help` für Details. Braucht root.
-  move        Umzug auf dieser (neuen) Maschine annehmen: apply <ordner> spielt die Sicherung ein (mit Gesprächen, Einstellungen, Zugängen),
-              check (Vergleich mit der alten Maschine), status, done (Abnahme; bis dahin keine Updates), abort (Ausweg).
-              `lifeagents move help` für Details. Braucht root.
   doctor      Diagnose (Dienste/Schema/Routen; read-only). Exit = Anzahl ROT.
   uninstall   Instanz abbauen (Schema DROP, Dienste stop; im Docker-Verbund entfernt die Start-App); --purge-data für den Voll-Wipe,
               --yes für ohne Rückfrage durchreichen: `lifeagents uninstall --purge-data --yes`. Braucht root.
@@ -120,44 +114,6 @@ cmd="${1:-help}"
 # Befehle unabhaengig von der Schreibweise (z. B. "lifeagents Update" vom Handy).
 cmd="${cmd,,}"
 [ "$#" -gt 0 ] && shift || true
-
-# Stillgelegt (lib/retire_cli.sh): nur lesende Befehle, Sicherungen, der Abbau und `retire` selbst laufen; alles andere (n8n
-# starten, umbauen, Daten aendern: der Umzugs-Ordner ist geschrieben, Geaendertes fehlte der neuen Maschine) endet hier mit einem
-# Satz statt tief im Lauf an der Sperre in lib/runtime.sh. Positivliste: ein neues Verb ist gesperrt, bis es hier steht. Der
-# Minuten-Takt (`update --tick`) darf durch, er setzt selbst aus.
-_retired=0
-if [ -f "${LIFEAGENTS_PROV}/lib/runtime.sh" ]; then
-  # shellcheck source=/dev/null
-  . "${LIFEAGENTS_PROV}/lib/runtime.sh"
-  if la_is_retired; then _retired=1; fi
-fi
-# _retired_allows <befehl> [args…] — 0, wenn der Befehl auf einer stillgelegten Installation laufen darf. Eigene Funktion statt einer
-#   zweiten `case "$cmd"`-Stelle: die Verb-Arme des Verteilers liest contract_lint (Hilfe <-> Arme) an der ersten.
-_retired_allows() {
-  local verb="$1"; shift
-  case "$verb" in
-    retire|doctor|version|--version|-v|help|--help|-h|uninstall) return 0 ;;
-    images) case "${1:-}" in keep|help|--help|-h|"") return 0 ;; esac ;;   # prune loescht: auf einer stillgelegten Installation nie
-    telegram)  case "${1:-}" in release-webhook|help|--help|-h|"") return 0 ;; esac ;;   # relink holt den Bot zurueck: auf einer stillgelegten Installation nie
-    update) [ "${1:-}" = --tick ]; return ;;
-    backup)
-      case "${1:-}" in
-        export|key|list|auto|host-dir|restore-status|help|--help|-h) return 0 ;;
-        restore) case " $* " in *" --plan "*) return 0 ;; esac ;;   # der Probelauf aendert nichts
-      esac ;;
-    config)    case "${1:-}" in list|help|--help|-h) return 0 ;; esac ;;
-    household) case "${1:-}" in list|blocked|help|--help|-h) return 0 ;; esac ;;
-    package)   case "${1:-}" in list|catalog|doctor|help|--help|-h) return 0 ;; esac ;;
-    proxy)     case "${1:-}" in show|help|--help|-h) return 0 ;; esac ;;
-  esac
-  return 1
-}
-if [ "$_retired" = 1 ]; then
-  if ! _retired_allows "$cmd" "$@"; then
-    printf 'lifeagents %s: diese Installation ist stillgelegt (Umzug). Zurück: lifeagents retire --undo\n' "$cmd" >&2
-    exit 1
-  fi
-fi
 
 case "$cmd" in
   update)
@@ -312,41 +268,6 @@ case "$cmd" in
       . "${LIFEAGENTS_PROV}/lib/$f"
     done
     images_cli "$@"
-    ;;
-  retire)
-    # Umzug (lib/retire_cli.sh): Sicherung + Restore wie der backup-Arm, Bot ueber telegram_cli.sh, Unit-Namen aus den
-    # Install-Libs der Timer und des Gateways (nur Namen, nichts wird installiert).
-    for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh config_cli.sh telegram_cli.sh install_update_timers.sh install_backup_timer.sh install_llm_gateway.sh retire_cli.sh; do
-      [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
-    done
-    # shellcheck source=/dev/null
-    . "${LIFEAGENTS_PROV}/lib/common.sh"
-    for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh config_cli.sh telegram_cli.sh install_update_timers.sh install_backup_timer.sh install_llm_gateway.sh retire_cli.sh; do
-      # shellcheck source=/dev/null
-      . "${LIFEAGENTS_PROV}/lib/$f"
-    done
-    export LIFEAGENTS_DOCTOR
-    retire_cli "$@"
-    ;;
-  move)
-    # Annahme auf der neuen Maschine (lib/move_cli.sh): Sicherung + Restore wie der backup-Arm, Gedaechtnis und Ordner-Zugriff aus
-    # retire_cli.sh, Einstellungen aus config_cli.sh, der Abschluss (Bot auf die chat_id einstellen) aus owner_connect.sh wie bei
-    # `household pair-owner`. Auf einer stillgelegten (alten) Maschine gibt es ihn nicht (_retired_allows).
-    _move_libs="release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh bootstrap_owner.sh firewall.sh owner_connect.sh backup_cli.sh telegram_cli.sh install_update_timers.sh install_backup_timer.sh install_llm_gateway.sh retire_cli.sh config_cli.sh move_cli.sh"
-    # shellcheck disable=SC2086  # bewusst in Dateinamen zerlegt
-    for f in common.sh $_move_libs; do
-      [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
-    done
-    # shellcheck disable=SC2034  # von der dynamisch gesourcten release_inputs.sh gelesen (load_install_env)
-    INSTALL_ENV_FILE="/etc/lifeagents/core.env"
-    # shellcheck source=/dev/null
-    . "${LIFEAGENTS_PROV}/lib/common.sh"
-    # shellcheck disable=SC2086  # bewusst in Dateinamen zerlegt
-    for f in $_move_libs; do
-      # shellcheck source=/dev/null
-      . "${LIFEAGENTS_PROV}/lib/$f"
-    done
-    move_cli "$@"
     ;;
   doctor)
     [ -f "$LIFEAGENTS_DOCTOR" ] || { printf 'lifeagents: doctor.sh fehlt (%s).\n' "$LIFEAGENTS_DOCTOR" >&2; exit 1; }

@@ -61,9 +61,6 @@ update_cli() {
     esac
   done
   case "$tag" in *[!A-Za-z0-9._-]*|'') die "Ungültiges Tag '${tag}' (erwartet z. B. v0.14.0)." ;; esac
-  # Vor dem Laden und damit vor jedem master-Wechsel: die Sperre des Verbs sitzt hier (der Chat-Runner ruft denselben Weg;
-  # rollback und provision.sh: upgrade_guard.sh upgrade_move_guard).
-  if la_move_open; then die "$(la_move_text)"; fi
   fetch_and_run_release "$tag" "${pass[@]}"
 }
 
@@ -254,13 +251,6 @@ update_check() {
   lifeagents_db_name >/dev/null
   local installed work scheduled=false
   [ "${1:-}" = scheduled ] && scheduled=true
-  # Eine Karte, die sich nicht ausfuehren laesst, ist Rauschen: solange der Umzug offen ist, kommt keine (ohne Netzabruf).
-  if la_move_open; then
-    log "Release-Check: Umzug offen — keine Update-Karte bis lifeagents move done."
-    heartbeat_record check skipped
-    _ur_outcome decided
-    return 0
-  fi
   # Mitten in einem Update liest der Check noch die alte VERSION und schickt eine ueberfluessige Karte. Die Sperre
   # nur pruefen, nie nehmen (der Check ist kein Update); ein Lauf, der sie selbst haelt (Folge-Check), prueft weiter.
   # Mit Wartezeit: der Minuten-Runner haelt die Sperre zu jeder vollen Minute kurz; ein Update haelt sie Minuten.
@@ -351,11 +341,6 @@ _ur_run_one() {
   local id="$1" tag="$2" kind="$3" installed="$4"
   local cmp work code latest log rf rc
 
-  # Ein Auftrag aus einer Karte von vor dem Umzug: vorhandener Grund „locked“, ohne Update und ohne Netz.
-  if la_move_open; then
-    _ur_finish "$id" failed preflight locked false "Umzug offen — $(la_move_text)"
-    _ur_reports_flush; return 0
-  fi
   if ! _ur_is_tag "$tag"; then
     _ur_finish "$id" failed preflight unknown false "Ungültiges Tag im Auftrag."; _ur_reports_flush; return 0
   fi
@@ -627,8 +612,6 @@ _ur_step() {
 update_tick() {
   require_root
   [ -r "$(lifeagents_version_marker)" ] || return 0
-  # Stillgelegt (lib/retire_cli.sh): kein Update, keine Sicherung — beides gehoert jetzt der neuen Maschine.
-  la_is_retired && return 0
   mkdir -p "$(dirname "$UPDATE_TICK_STATE")"
   env_upsert "$UPDATE_TICK_STATE" LAST_TICK "$(date -u +%s)"
   # Eigener Prozess: die Update-Sperre (fd 9) endet mit ihm. Berichte und Knoepfe danach als eigener kurzer Schritt.

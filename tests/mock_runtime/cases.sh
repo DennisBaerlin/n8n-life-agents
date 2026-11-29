@@ -15,8 +15,6 @@
 #   D  doctor im Docker-Verbund: Alter von Release-Check und Sicherungs-Versuch, Tunnel (Tailscale).
 #   G  Fingerabdruck des Workflow-Deploys: n8n-Version je Einstieg gleich, Versionswechsel aendert ihn.
 #   H  doctor-Warnung: ein Dienst laeuft noch mit dem alten Node (ersetzte Binary in /proc).
-#   RT Stilllegung fuer den Umzug (lib/retire_cli.sh) und die Sperre „nie zwei Bots“; eigene Datei retire_cases.sh.
-#   MV Annahme auf der neuen Maschine (lib/move_cli.sh: move apply/check/status/done, config import, Update-Sperre); eigene Datei move_cases.sh.
 #   SU Linux-Einrichter provisioning/setup.sh (Pruefungen vor jeder Aenderung, Docker-Einrichtung, Kern-Aufruf, Befehl + Systemd-Einheit,
 #      Abbau); eigene Datei setup_cases.sh, hier eingebunden.
 #   SH Fallen der Shell im Lib-Code (Geheimnis im argv, umgeleitetes stderr, vererbte Sperre, stiller Abbruch unter pipefail);
@@ -1034,13 +1032,6 @@ STUB_RUNNING=lifeagents-swap STUB_VOLS='' scr status --json
 eq SC.status-update-laeuft true "$(res .update_running)"
 STUB_VOLS="${_lp}pgdata" STUB_FAIL='|ps|--format|' scr status --json
 eq SC.status-ps-fehler-leere-liste 'true|0' "$(res .ok)|$(res '.services | length')"
-# Stilllegung und offener Umzug (Merker im Volume var_la); nicht lesbar zaehlt als true wie in sc_start.
-STUB_VOLS="$SC_ALLVOLS" scr status --json
-eq SC.status-merker-aus 'false|false' "$(res .retired)|$(res .move_open)"
-STUB_VOLS="$SC_ALLVOLS" STUB_CAT__var_la_retired='STAGE=done' STUB_CAT__var_la_move_open=1 scr status --json
-eq SC.status-merker-an 'true|true' "$(res .retired)|$(res .move_open)"
-STUB_VOLS="$SC_ALLVOLS" STUB_FAIL='|/var_la/retired' STUB_FAIL2='|/var_la/move-open' scr status --json
-eq SC.status-merker-unlesbar 'true|true|true' "$(res .ok)|$(res .retired)|$(res .move_open)"
 # install: nur die Test-Weichen der Positivliste (SC_TEST_SWITCHES) gehen an provision.sh, als Name (-e NAME, Wert aus der
 # Umgebung des Kerns, nie in einer Befehlszeile); andere Variablen, auch gesperrte LIFEAGENTS_*, kommen nie durch.
 SC_TEST_SWITCHES_EXP='LIFEAGENTS_TELEGRAM_API LIFEAGENTS_LLM_UPSTREAM'
@@ -1090,13 +1081,6 @@ eq SC.start-neustart-schleife 'false|start_failed' "$(res .ok)|$(res .reason)"
 # nichts gestartet -> nie ok mit started:[]. Ganz unlesbar endet schon sc_init mit internal.
 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING='lifeagents-anchor' STUB_FAIL='|config|--profiles' STUB_FAIL_FROM=2 scr start --json
 eq SC.start-dienste-unlesbar 'false|start_failed' "$(res .ok)|$(res .reason)"
-# Stillgelegt (lib/retire_cli.sh _ret_stop haelt n8n und das Gateway an): der Boot-Start laesst beide aus.
-_sc_cfg_rt="$(jq -c '.services.n8n = {image:"n8n:t",container_name:"lifeagents-n8n"} | .services.gateway = {image:"gw:t",container_name:"lifeagents-gateway"}' <<<"$SC_CFG")"
-SC_CFG="$_sc_cfg_rt" STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING='lifeagents-anchor lifeagents-n8n lifeagents-gateway lifeagents-edge' \
-  STUB_RUNNING=lifeagents-anchor STUB_CAT__var_la_retired='STAGE=done' scr start --json
-_st="$(grep '^docker|compose|.*|start|' "$STUB_LOG" | head -1)"
-case "$_st" in *'|n8n'*|*'|gateway'*) fail SC.stillgelegt-ohne-gateway "$_st" ;; *'|edge'*) pass SC.stillgelegt-ohne-gateway ;; *) fail SC.stillgelegt-ohne-gateway "kein start: $_st" ;; esac
-eq SC.stillgelegt-ok true "$(res .ok)"
 # Test-Weichen kommen nur als Umgebung durch: jede steht in der festen Sperrliste der Antwort-Datei.
 _sw="$(sed -n 's/^SC_TEST_SWITCHES="\(.*\)"$/\1/p' "$ROOT/provisioning/lib/stack_core.sh")"
 _bad=''; for _s in $_sw; do
@@ -2302,7 +2286,7 @@ eq VH.installiert-dev-leer '' "$(vh_inst dev-0123abc)"
 vh_check() (   # vh_check <VERSION> -> Lebenszeichen des Release-Checks
   vh_env release "$1"; export LIFEAGENTS_DIR="$W/vh/etc"
   lifeagents_version_marker() { printf '%s' "$W/vh/lib/VERSION"; }; lifeagents_env_file() { printf '%s/%s.env' "$W/vh/etc" "$1"; }
-  require_root() { :; }; lifeagents_db_name() { echo n8n; }; la_move_open() { return 1; }
+  require_root() { :; }; lifeagents_db_name() { echo n8n; };
   LIFEAGENTS_UPDATE_LOCK_HELD=1; _ur_installed() { vh_ver; }; heartbeat_record() { printf '%s/%s' "$1" "$2"; }
   _ur_check_in() { printf 'netz'; }; _ur_outcome() { :; }
   update_check 2>/dev/null
@@ -2466,11 +2450,9 @@ hl_case() (   # hl_case <compose 0|1> <lang> -> der Telegram-Text
 )
 hl_has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1" "fehlt '$3' in: $2" ;; esac; }
 hl_not() { case "$2" in *"$3"*) fail "$1" "unerwartet '$3' in: $2" ;; *) pass "$1" ;; esac; }
-HLC="$(hl_case 0 de)"; HLD="$(hl_case 1 de)"; HLE="$(hl_case 1 en)"
-hl_has HL.klassisch-befehl "$HLC" $'\nsudo lifeagents reconfigure\n'
-hl_has HL.klassisch-server "$HLC" 'Server'
-hl_has HL.klassisch-daten "$HLC" 'An deinen Daten wurde nichts geändert'
-hl_has HL.klassisch-angabe "$HLC" 'Anthropic-Schlüssel'
+HLD="$(hl_case 1 de)"; HLE="$(hl_case 1 en)"
+hl_has HL.verbund-daten "$HLD" 'An deinen Daten wurde nichts geändert'
+hl_has HL.verbund-angabe "$HLD" 'Anthropic-Schlüssel'
 hl_has HL.verbund-befehl "$HLD" $'\ndocker exec -it la-x-master lifeagents reconfigure\n'
 hl_not HL.verbund-kein-server "$HLD" 'Server'
 hl_not HL.verbund-kein-sudo "$HLD" 'sudo'
@@ -2513,11 +2495,6 @@ rh_has RH.klassisch-unveraendert "$RHK" 'dropdb'
 # ---------------------------------------------------------------------------- PD: Korrektur-Ordner der n8n-Korrekturen (Verbund)
 . "$(dirname "${BASH_SOURCE[0]}")/patch_dir_cases.sh"
 
-# ---------------------------------------------------------------------------- RT: Stilllegung fuer den Umzug (retire)
-. "$(dirname "${BASH_SOURCE[0]}")/retire_cases.sh"
-
-# ---------------------------------------------------------------------------- MV: Annahme auf der neuen Maschine (move)
-. "$(dirname "${BASH_SOURCE[0]}")/move_cases.sh"
 
 # ---------------------------------------------------------------------------- SU: Linux-Einrichter (setup.sh)
 . "$(dirname "${BASH_SOURCE[0]}")/setup_cases.sh"

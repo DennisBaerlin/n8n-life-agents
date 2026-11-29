@@ -1236,7 +1236,6 @@ $promptAllow = @{  # Datei -> erlaubte Primitive (Definition/Delegat/sanktionier
     'provisioning/install.sh'            = @()                       # self-contained Bootstrap: fragt nichts (anonymer Download)
     'provisioning/lib/bootstrap_owner.sh' = @()
     'provisioning/lib/owner_connect.sh' = @('ui_choose', 'ui_wait_key')  # Gefuehrtes Ende: 'Erneut pruefen/Spaeter' + Pairing-Warten
-    'provisioning/lib/move_cli.sh'      = @('ui_choose')            # `move done`: Abnahme-Bestaetigung (kein Rueckweg mehr, Updates wieder frei)
 }
 foreach ($f in (Get-ChildItem $provDir -Recurse -Include '*.sh','*.tpl' -File -ErrorAction SilentlyContinue)) {
     $rel = $f.FullName.Substring($RepoRoot.Length + 1) -replace '\\','/'
@@ -2386,10 +2385,9 @@ $dockerAllow = '^\s+(exec|inspect|version|restart|logs)\b|^\s+stop\s+"\$\{LA_PRO
 $composeAllow = '^\s+(up|start|stop|restart|ps|config|pull|version)\b|^\s+down\s+--remove-orphans\s*(;|\}|$)'
 $dockerBanned = '(^|\s)(prune|-a|--all|-q|--quiet|-aq|-qa|-v|--volumes|--rmi)(\s|=|$)'
 # Einzige Ausnahme von "docker/systemctl nur in runtime.sh": setup.sh, ein Release-Asset ohne lib/, richtet Docker ein und startet
-# den Kern. Nur die Formen unten; `docker "${a[@]}"` ist die Zeile in core() (Feld-Kopf per Selbst-Pruefung), die letzte Form
-# entsperrt verschluesselte Umzugs-Antworten (setup.sh --answers *.gpg) mit move_unlock.sh im master, nur dessen vier Verben.
+# den Kern. Nur die Formen unten; `docker "${a[@]}"` ist die Zeile in core() (Feld-Kopf per Selbst-Pruefung).
 $setupRel = 'provisioning/setup.sh'
-$setupDockerAllow = '^\s+version\s+>/dev/null|^\s+inspect\s+(-f\s+''\{\{\.Config\.Image\}\}''\s+)?"\$P-(master|core)"\s+>?|^\s+image\s+inspect\s+"\$IMAGE"\s+>/dev/null|^\s+image\s+rm\s+"\$img"\s+>/dev/null|^\s+"\$\{a\[@\]\}"\s+<\s+"\$in"\s+\|\s+tee\s+"\$OUT"\s+\||^\s+exec\s+-i\s+"\$P-master"\s+stack\s+wizard-url\s+--hints-stdin\s+--json|^\s+exec\s+"\$P-master"\s+bash\s+/opt/lifeagents/provisioning/compose/reach_ctl\.sh\s+status\b|^\s+exec\s+(-i\s+|-it\s+)?"\$P-master"\s+bash\s+/opt/lifeagents/provisioning/compose/move_unlock\.sh\s+(put|open|take|drop)\b'
+$setupDockerAllow = '^\s+version\s+>/dev/null|^\s+inspect\s+(-f\s+''\{\{\.Config\.Image\}\}''\s+)?"\$P-(master|core)"\s+>?|^\s+image\s+inspect\s+"\$IMAGE"\s+>/dev/null|^\s+image\s+rm\s+"\$img"\s+>/dev/null|^\s+"\$\{a\[@\]\}"\s+<\s+"\$in"\s+\|\s+tee\s+"\$OUT"\s+\||^\s+exec\s+-i\s+"\$P-master"\s+stack\s+wizard-url\s+--hints-stdin\s+--json|^\s+exec\s+"\$P-master"\s+bash\s+/opt/lifeagents/provisioning/compose/reach_ctl\.sh\s+status\b'
 $setupSystemctlAllow = '^\s+enable\s+(--now\s+docker|(--now\s+)?"\$UNIT_NAME")\s+>&2|^\s+start\s+"\$UNIT_NAME"\s+>&2|^\s+is-active\s+--quiet\s+"\$UNIT_NAME"|^\s+disable\s+"\$UNIT_NAME"\s+>&2|^\s+daemon-reload\s+>&2|^\s+is-enabled\s+--quiet\s+"\$UNIT_NAME"'
 function Get-RuntimeWrapperIssues([string]$Rel, [string]$Text) {
     $iss = New-Object System.Collections.Generic.List[string]
@@ -2458,7 +2456,6 @@ foreach ($sa in @(
     @{ n = 'setup: image rm ok';     r = $setupRel; t = "  docker image rm `"`$img`" >/dev/null 2>&1`n";          want = 0 },
     @{ n = 'setup: exec Link ok';    r = $setupRel; t = "  docker exec -i `"`$P-master`" stack wizard-url --hints-stdin --json`n"; want = 0 },
     @{ n = 'setup: exec frei';       r = $setupRel; t = "  docker exec -i `"`$P-master`" sh -c x`n";              want = 1 },
-    @{ n = 'setup: move_unlock';     r = $setupRel; t = "  docker exec -it `"`$P-master`" bash /opt/lifeagents/provisioning/compose/move_unlock.sh open`n  docker exec `"`$P-master`" bash /opt/lifeagents/provisioning/compose/move_unlock.sh cat`n"; want = 1 },
     @{ n = 'setup: enable Docker ok'; r = $setupRel; t = "  systemctl enable --now docker >&2`n";                 want = 0 },
     @{ n = 'setup: kill frei';       r = $setupRel; t = "  docker kill `"`$P-core`"`n";                             want = 1 },
     @{ n = 'setup: run frei';        r = $setupRel; t = "  docker run busybox true`n";                             want = 1 },

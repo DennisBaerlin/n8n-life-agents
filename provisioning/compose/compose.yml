@@ -362,7 +362,7 @@ services:
     # Nur beim eigenen Reverse Proxy im Heimnetz (Profil proxy, nicht beworbene Hintertuer; der master startet ihn gezielt,
     # nachdem der Port frei ist, lib/reach.sh REACH_LAN_PORT). Veroeffentlicht die Pfad-Liste des Rands (edge:8088) als
     # schlichtes HTTP im Heimnetz; TLS und Zertifikat macht der Proxy des Nutzers. Port 5678 wie n8n der CLI-Installation:
-    # ein bestehender Proxy aendert beim Umzug nur die Adresse seines Ziels. Vertraut keinem Vorgaenger (wie wan).
+    # ein bestehender Proxy aendert beim Rechnerwechsel nur die Adresse seines Ziels. Vertraut keinem Vorgaenger (wie wan).
     profiles: [proxy]
     image: *img_caddy
     container_name: ${LA_PROJECT:-lifeagents}-lan

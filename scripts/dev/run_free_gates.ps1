@@ -4,7 +4,6 @@
 #
 # Die eine Adresse fuer "freie Gates auf dem Gesamtstand" (/coordinate): richtige Reihenfolge ([Substrat] -> Mocks llm, telegram, paperless -> Suiten aus $Gates; db_test im Eltern-Prozess), alle Mocks,
 # jede Suite einzeln geloggt, Zusammenfassung am Ende. Bezahlte Suiten laufen hier nie (Owner-Fenster).
-# retire/move halten n8n im Substrat voruebergehend an (seriell innerhalb ihrer Gruppe, nie gleichzeitig mit anderen Suiten desselben Substrats).
 # Unterbau: -Runtime classic|compose (ohne Angabe N8NTEST_RUNTIME, ohne Wert classic; Get-TestSuiteRuntime). classic = systemd-Substrat
 # (bootstrap_test_n8n.ps1), compose = Docker-Verbund (bootstrap_test_stack.ps1, braucht N8NTEST_STACK_PORTS; -Reset = Schnappschuss,
 # als CI-Kind mit GITHUB_ACTIONS=true kalt ohne Schnappschuss (-NoSnapshot); -Cold = vorher -Down). Der Wert geht als N8NTEST_RUNTIME
@@ -94,8 +93,6 @@ $Gates = [ordered]@{
     backup_7      = @{ Min = 2.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '7' } }
     backup_8      = @{ Min = 1.5; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '8' } }
     n8n_patch     = @{ Min = 0.1; Script = 'scripts\dev\n8n_patch_test.ps1' }   # n8n-Korrektur Bestaetigungs-Karten gegen das installierte n8n (nur Container)
-    retire        = @{ Min = 1.3; Script = 'scripts\dev\retire_test.ps1' }   # Umzug: `lifeagents retire` (haelt n8n voruebergehend an; Mock-Telegram)
-    move          = @{ Min = 3.3; Script = 'scripts\dev\move_test.ps1' }   # Umzug: `lifeagents move`/`config import` (wie retire)
     infra        = @{ Min = 0.6; Script = 'scripts\infra_test.ps1' }
     hitl_gate     = @{ Min = 5.2; Script = 'scripts\dev\hitl_gate_test.ps1' }
     cron_text     = @{ Min = 3.9; Script = 'scripts\dev\cron_text_test.ps1' }
@@ -135,7 +132,7 @@ $GroupA = @('infra', 'cron_text', '|', 'bot_menu', 'update_chat', '|', 'llm_gate
 $GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'backup_9', '|', 'runtime', '|',
             'backup_5', '|', 'backup_6', '|', 'backup_7', 'backup_8', 'n8n_patch', 'bot_profile_photo', '|', 'hitl_gate', '|', 'mr_estate',
             'mr_orch_1', '|', 'mr_orch_2', '|', 'mr_orch_3', '|', 'real_ingress_1', '|', 'real_ingress_2', '|', 'real_ingress_3', '|',
-            'app_endpoint', 'monitor_probe', 'plan_rollout', '|', 'conversation_1', '|', 'conversation_2', '|', 'retire', 'move')
+            'app_endpoint', 'monitor_probe', 'plan_rollout', '|', 'conversation_1', '|', 'conversation_2')
 # Obergrenze je Stueck in Minuten reiner Pruefzeit (Summe Min): mit ~2 Min Ruestzeit bleibt jeder Job unter der Sperr-Grenze von
 # job-budget (10 Min). Ein Stueck darueber bricht -ListJobs und jeden Lauf ab: dann teilen. -ChunkBudgetMin nur fuer den Selbsttest.
 if (-not $ChunkBudgetMin) { $ChunkBudgetMin = 5.5 }

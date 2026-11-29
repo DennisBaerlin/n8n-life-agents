@@ -594,7 +594,7 @@ _bkp_access_inject() {
 #   Einstellungen
 #   (core.fn_config_export) je md5 des Werts; Gespraeche je Tabelle Zeilen + md5 mit id (der Restore uebernimmt ids und
 #   Folge-Nummern); Zugaenge (access.json-Umfang) nur md5 des Werts, nie der Wert.
-#   Gleich auf beiden Seiten = alles wie vorher. Nutzer: move (vorher.txt/nachher.txt) und tests/backup/roundtrip_cases.sh.
+#   Gleich auf beiden Seiten = alles wie vorher. Nutzer: tests/backup/roundtrip_cases.sh.
 #   Der md5 haengt nicht an der Maschine: Text der Zeilen mit festen Sitzungs-Einstellungen (Zeitzone/Datumsform setzt ein LXC aus
 #   der System-Locale, das Docker-Abbild auf UTC), sortiert und verbunden werden je Zeile md5-Werte (hex: Sortierung ohne Collation,
 #   feste Laenge statt einer Tabelle als ein Text bis zur 1-GB-Grenze).
@@ -651,7 +651,7 @@ backup_fingerprint() {
 # Die Tabellen legt n8n zur Laufzeit an (Chat-Memory-Knoten, je Agent eine). Sie reisen als eigener Bundle-Teil: memory.dump
 # (pg_dump -Fc, Aufbau + Daten + Folge-Nummern) und memory.counts ("tabelle<TAB>zeilen<TAB>max_id"). Ein Bundle mit memory.counts
 # bringt den Teil mit (auch leer = keine Gespraeche); aeltere Sicherungen ohne die Datei lassen das Gedaechtnis des Ziels stehen.
-# Tests: tests/backup/cases.sh (G.*), tests/backup/retire_cases.sh, tests/backup/move_cases.sh
+# Tests: tests/backup/cases.sh (G.*)
 
 # _bkp_memory_tables -> die Gedaechtnis-Tabellen dieser Datenbank, eine je Zeile (agent.<agent>_chat_memory).
 _bkp_memory_tables() {
@@ -2108,7 +2108,7 @@ _bkp_restore_parts() {
   fi
   [ -n "$bad" ] || return 0
   warn "Nicht übernommen:${bad} — die Daten sind eingespielt; 'lifeagents backup restore <datei> --parts' holt es nach."
-  _bkp_state_set LAST_RESTORE_PARTS "${bad# }"   # restore-status parts_failed; move apply holt sie nach
+  _bkp_state_set LAST_RESTORE_PARTS "${bad# }"   # restore-status parts_failed
   return 1
 }
 
@@ -2250,7 +2250,7 @@ Nur im Docker-Verbund (Mac/Windows-App) — Sicherungen liegen in einem Ordner A
   restore <datei> --parts  Nur Gespräche, Einstellungen und Zugänge aus der Sicherung nachholen (die Daten bleiben, wie sie sind),
                            wenn ein Teil beim Einspielen scheiterte (restore-status: parts_failed).
   fingerprint              Vergleichswerte des ganzen Sicherungs-Umfangs (Zeilen + Prüfsummen, nie Werte); gleich vor dem
-                           Sichern und nach dem Einspielen = alles wie vorher (auch lifeagents move check).
+                           Sichern und nach dem Einspielen = alles wie vorher.
 
 Automatisch (LXC/Server, klassischer Betrieb) — läuft von selbst, nichts einzurichten: der Timer lifeagents-backup sichert täglich ab
 03:30 (Haushalts-Zeitzone) nach /var/backups/lifeagents/daily und behält die letzten 14. Verlauf: journalctl -u lifeagents-backup;

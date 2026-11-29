@@ -8,7 +8,6 @@
 #   apt-get update && apt-get install -y curl && curl -fsSL https://github.com/<slug>/releases/latest/download/setup.sh -o setup.sh && bash setup.sh
 #   bash setup.sh --yes                       # Docker ohne Rueckfrage einrichten
 #   bash setup.sh --answers antworten.env     # statt Fragebogen: Antwort-Datei (nach `--` Optionen fuer provision.sh)
-#   bash setup.sh --answers <ordner>/move.env.gpg   # Umzug: verschluesselte Antworten, fragt einmal das Notfallblatt (Terminal)
 #   bash setup.sh --uninstall [--delete-data] # Verbund entfernen; Docker bleibt
 # Optionen: --yes, --image <ref> (Entwickler/CI; Releases tragen den Pin), --answers <datei>, --uninstall, --delete-data, --help.
 # Test-Naehte (nicht in der Hilfe): LA_PROJECT, LA_CORE_PORTS (an den Kern), LA_SETUP_ROOT (Pfad-Praefix), LA_SETUP_WAIT,
@@ -80,10 +79,6 @@ done
 # Eine Referenz, die mit - beginnt, wuerde Docker als Option lesen.
 [ -z "$IMAGE_ARG" ] || [[ "$IMAGE_ARG" =~ ^[a-z0-9][A-Za-z0-9._:/@-]*$ ]] || usage_err "--image: ungueltige Abbild-Referenz."
 [ -z "$ANSWERS" ] || [ -r "$ANSWERS" ] || die "Antwort-Datei nicht lesbar: $ANSWERS"
-# Verschluesselte Umzugs-Antworten brauchen ein Terminal fuer das Notfallblatt: vor jedem Schritt pruefen, nicht erst nach dem Start.
-if [[ "$ANSWERS" == *.gpg ]] && ! { [ -t 0 ] && [ -t 1 ]; }; then
-  die "Die Umzugs-Antworten sind verschlüsselt — setup.sh braucht dafür ein Terminal (Schlüssel vom Notfallblatt der alten Maschine). Es wurde nichts eingerichtet."
-fi
 
 # ask <frage> <hinweis-ohne-terminal> — ja = 0. Ohne --yes und ohne Terminal nie raten.
 ask() {
@@ -143,7 +138,7 @@ esac
 ARCH="$(dpkg --print-architecture)"
 case "$ARCH" in amd64|arm64) ;; *) die "Unterstützt sind amd64 und arm64, hier ist es $ARCH." ;; esac
 if [ -e "$R/etc/lifeagents/core.env" ] || [ -e "$R/etc/systemd/system/n8n.service" ]; then
-  die "Auf diesem Rechner läuft eine klassische Installation (n8n als Systemdienst). setup.sh richtet sie nicht neu ein und ändert nichts; der Umzug ist ein eigener Schritt."
+  die "Auf diesem Rechner läuft eine klassische Installation (n8n als Systemdienst). setup.sh richtet sie nicht neu ein und ändert nichts. Neuer Weg: auf einem frischen Rechner einrichten und die Daten über Sicherung und Wiederherstellen übernehmen."
 fi
 # Fremde Dateien gleichen Namens nie ueberschreiben oder entfernen: erst pruefen, dann arbeiten.
 foreign_check() { [ ! -e "$1" ] || grep -q "$MARK" "$1" || die "$1 gehört nicht zu setup.sh und wird nicht überschrieben."; }
@@ -380,7 +375,7 @@ fi
 # „Tunnel noch nicht fertig“), darum fragt setup.sh den Stand im master ab (compose/reach_ctl.sh status) und nennt, was jetzt zu tun
 # ist. Nie fatal: scheitert die Abfrage, bleibt es bei der Meldung „Eingerichtet“. Nur Links von login.tailscale.com.
 reach_hint() {
-  local r='' mode state url next dir
+  local r='' mode state url
   for _ in 1 2 3 4 5; do
     r="$(docker exec "$P-master" bash /opt/lifeagents/provisioning/compose/reach_ctl.sh status 2>/dev/null | jq -Rc 'fromjson? | select(type == "object")' | tail -n1 || true)"
     [ -n "$r" ] || return 0
@@ -405,13 +400,7 @@ reach_hint() {
     needs_machine_auth) printf '\nIm Tailscale-Konto die Maschine freigeben: https://login.tailscale.com/admin/machines\n' ;;
     *) return 0 ;;
   esac
-  if [[ "$ANSWERS" == *.gpg ]] || head -n1 "$ANSWERS" | grep -q '^# lifeagents-move'; then
-    dir="$(dirname "$(readlink -f "$ANSWERS")")"
-    next="Danach die Daten einspielen: lifeagents move apply ${dir}   (wartet auf die Anmeldung und macht dann weiter)"
-  else
-    next="Danach prüft lifeagents doctor den Stand"
-  fi
-  printf '%s. Den Link gibt es auch später: lifeagents proxy show\n' "$next"
+  printf 'Danach prüft lifeagents doctor den Stand. Den Link gibt es auch später: lifeagents proxy show\n'
 } >&2
 
 if [ -n "$ANSWERS" ]; then
@@ -419,26 +408,7 @@ if [ -n "$ANSWERS" ]; then
   case " ${PROV[*]} " in *" --profile "*|*" --profile="*) ;; *) PROV=(--profile release "${PROV[@]}") ;; esac
   log "Richte mit der Antwort-Datei ein …"
   rc=0
-  if [[ "$ANSWERS" == *.gpg ]]; then
-    # Umzugs-Antworten (lifeagents retire) sind mit dem Sicherungs-Schluessel verschluesselt: im master entsperren
-    # (compose/move_unlock.sh fragt einmal das Notfallblatt), der Klartext geht nur durch eine Pipe an den Kern, nie auf die Platte.
-    # Jeder Abbruch ab hier (Strg-C, Fehler, gescheiterte Einrichtung) raeumt Antworten und abgelegten Schluessel im master weg.
-    trap 'rm -f "$OUT"; docker exec "$P-master" bash /opt/lifeagents/provisioning/compose/move_unlock.sh drop all >/dev/null 2>&1 || true' EXIT
-    docker exec -i "$P-master" bash /opt/lifeagents/provisioning/compose/move_unlock.sh put < "$ANSWERS" \
-      || die "Die Umzugs-Antworten ließen sich nicht in den master legen. Es wurde nichts eingerichtet."
-    docker exec -it "$P-master" bash /opt/lifeagents/provisioning/compose/move_unlock.sh open \
-      || die "Die Umzugs-Antworten ließen sich nicht entschlüsseln (Meldung oben). Es wurde nichts eingerichtet."
-    mv_plain="$(docker exec "$P-master" bash /opt/lifeagents/provisioning/compose/move_unlock.sh take)" \
-      || die "Die entschlüsselten Umzugs-Antworten ließen sich nicht lesen. Es wurde nichts eingerichtet."
-    core <(printf '%s\n' "$mv_plain") install --json -- "${PROV[@]}" || rc=$?
-    unset mv_plain
-    if [ "$rc" -eq 0 ]; then   # eingerichtet: der Schluessel bleibt fuer move apply, nur die Antworten gehen
-      docker exec "$P-master" bash /opt/lifeagents/provisioning/compose/move_unlock.sh drop >/dev/null 2>&1 || true
-      trap 'rm -f "$OUT"' EXIT
-    fi
-  else
-    core "$ANSWERS" install --json -- "${PROV[@]}" || rc=$?
-  fi
+  core "$ANSWERS" install --json -- "${PROV[@]}" || rc=$?
   core_verdict "$rc" || exit 1
   ok "Eingerichtet ($version). Zustand prüfen: lifeagents doctor"
   reach_hint

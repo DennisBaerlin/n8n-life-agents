@@ -2,7 +2,7 @@
 -- core.fn_handle_update_cb(p) — Registry-Handler des Callback-Prefix 'upd' (owner-only)
 --   callback_data 'upd:now|retry:<tag>' von der Release-Karte ([Jetzt aktualisieren], core.fn_release_card) bzw.
 --   der Fehler-Hilfe ([Erneut versuchen], core.fn_update_report). Legt einen Auftrag in core.update_requests an;
---   ausgefuehrt wird er vom root-Runner (systemd-Timer, `lifeagents update --run-requested`), der Tag, VERSION und
+--   ausgefuehrt wird er vom root-Runner (Tick-Schleife im master, `lifeagents update --run-requested`), der Tag, VERSION und
 --   releases/latest selbst noch einmal prueft (diese fn ist Komfort, nie die Sicherheitsgrenze fuer root).
 --   Erreicht ueber core.fn_dispatch_callback (Member-Gate: member_permeable=false -> nur der Owner); der Handler
 --   prueft die Owner-Rolle zusaetzlich selbst (direkter Aufruf, Defense-in-Depth).

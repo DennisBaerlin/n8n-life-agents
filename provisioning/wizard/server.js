@@ -1066,7 +1066,7 @@ function readReach(r) {
 // --- Tunnel vor der Installation (Phase tunnel) ---------------------------------------------------------------------
 // startTunnel — nach der Übersicht beim Tunnel-Weg: reach_ctl.sh start (Container, Anmeldung anstoßen), dann zeigt die Seite
 //   den Zustand, bis der Tunnel steht (tunnelTick). Erst danach startInstall: provision.sh übernimmt den Namen per
-//   reach_prepare als DOMAIN, ein zweiter Lauf (reach_ctl.sh activate) ist nicht nötig.
+//   reach_prepare als DOMAIN, ein zweiter Installer-Lauf ist nicht nötig.
 function startTunnel() {
   const open = firstMissing();
   if (open) { P.cursor = open; save(); return { error: T('core.wizard.msg.missing') }; }

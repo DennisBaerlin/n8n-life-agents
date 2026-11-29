@@ -1378,7 +1378,7 @@ _pkg_dir() {
 }
 # thinking_workflow_id -> Workflow-ID der "Bot denkt nach"-Schleife (core.sub_show_thinking, stabile ID im Dateinamen), leer ohne
 #   Baum. Zaehlt beim Abwarten laufender Ausfuehrungen nie mit: sie laeuft rein kosmetisch Minuten lang, auch waehrend einer offenen
-#   Karte, ein Abbruch schadet nicht (upgrade_guard.sh _upg_drain, retire_cli.sh).
+#   Karte, ein Abbruch schadet nicht (upgrade_guard.sh _upg_drain).
 thinking_workflow_id() {
   local f
   for f in "$(_pkg_dir)"/core/workflows/*-core.sub_show_thinking.json; do

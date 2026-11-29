@@ -3,7 +3,7 @@
 --   Anwenden via: db_apply.ps1 -File packages\core\db\core.update_requests_init.sql
 --
 -- Zweck: die Bruecke zwischen dem unprivilegierten n8n (Owner tippt [Jetzt aktualisieren] auf der Release-Karte)
---   und dem root-Runner (systemd-Timer lifeagents-update-run, `lifeagents update --run-requested`). Der Tap endet
+--   und dem root-Runner (Tick-Schleife im master, `lifeagents update --run-requested`). Der Tap endet
 --   ueber die Callback-Registry in core.fn_handle_update_cb -> eine Zeile hier; der Runner uebernimmt sie atomar
 --   (core.fn_update_request_claim), fuehrt das Update aus und schliesst sie (core.fn_update_request_finish).
 --   Muster "Trigger = Daten-Zeile" (Monitor): keine Spool-Datei, kein Datei-Node in n8n (provisioning/CLAUDE.md).

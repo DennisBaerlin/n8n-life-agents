@@ -318,17 +318,17 @@ BEGIN
   IF (SELECT finished_at FROM core.update_requests WHERE id = v_id) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [13g Mitglied schliesst nicht]'; END IF;
 
   -- ---------- 14) Befehl je Weg: der Runner gibt cli/cli_tty mit (rt_cli_hint), die Hilfe nennt genau diesen Befehl ----------
-  -- Klassisch `sudo lifeagents`, Verbund `docker exec -i|-it <projekt>-master lifeagents`; -it nur fuer Befehle mit Rueckfrage
-  -- (rollback, reconfigure). Unbekanntes/fehlendes cli (alter Runner beim Umstieg) -> klassisch.
+  -- `docker exec -i|-it <projekt>-master lifeagents`; -it nur fuer Befehle mit Rueckfrage (rollback, reconfigure).
+  -- Unbekanntes/fehlendes cli (alter Runner) -> Standard-Projekt lifeagents.
   INSERT INTO core.ui_texts (key, lang, text, package) VALUES
-    ('core.update.where.server', 'de', 'WS', 'core'), ('core.update.where.docker', 'de', 'WD', 'core'),
+    ('core.update.where.docker', 'de', 'WD', 'core'),
     ('core.update.todo.later', 'de', 'TL {where}|{cli} update', 'core'),
     ('core.update.todo.terminal_update', 'de', 'TU {where}|{cli} update', 'core'),
     ('core.update.todo.rollback', 'de', 'RB {where}|{cli_tty} rollback', 'core'),
     ('core.update.todo.held', 'de', 'TH {where}|{cli_tty} reconfigure', 'core'),
     ('core.update.todo.doctor', 'de', 'TD {where}|{cli} doctor', 'core'),
     ('core.update.done_not_ready', 'de', 'DNR {where}|{cli} doctor', 'core'),
-    ('core.update.todo.disk', 'de', 'DISK', 'core'), ('core.update.todo.disk_docker', 'de', 'DISKDOCKER', 'core')
+    ('core.update.todo.disk_docker', 'de', 'DISKDOCKER', 'core')
   ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
   DECLARE
     c_dk  constant text := 'docker exec -i la-x-master lifeagents';
@@ -343,42 +343,28 @@ BEGIN
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false,
              'cli', c_dk, 'cli_tty', c_dkt))->>'text';
     IF position('TU WD|' || c_dk || ' update' IN v_t) = 0 OR position('RB WD|' || c_dkt || ' rollback' IN v_t) = 0
-       OR position('sudo' IN v_t) > 0 THEN RAISE EXCEPTION 'FAIL [14a Docker bot_down]: %', v_t; END IF;
-    -- 14b gleicher Fall klassisch: sudo, Ort "Server", kein docker
-    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false,
-             'cli', 'sudo lifeagents', 'cli_tty', 'sudo lifeagents'))->>'text';
-    IF position('TU WS|sudo lifeagents update' IN v_t) = 0 OR position('RB WS|sudo lifeagents rollback' IN v_t) = 0
-       OR position('docker' IN v_t) > 0 THEN RAISE EXCEPTION 'FAIL [14b klassisch bot_down]: %', v_t; END IF;
-    -- 14c ohne cli (alter Runner) -> klassisch; fremdes cli (kein erlaubtes Muster) -> klassisch, nie der fremde Text
+       THEN RAISE EXCEPTION 'FAIL [14a bot_down]: %', v_t; END IF;
+    -- 14c ohne cli (alter Runner) -> Standard-Projekt; fremdes cli (kein erlaubtes Muster) -> Standard, nie der fremde Text
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false))->>'text';
-    IF position('TU WS|sudo lifeagents update' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14c ohne cli]: %', v_t; END IF;
+    IF position('TU WD|docker exec -i lifeagents-master lifeagents update' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14c ohne cli]: %', v_t; END IF;
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false,
-             'cli', 'rm -rf / ; lifeagents', 'cli_tty', 'docker exec -it a b; lifeagents'))->>'text';
-    IF position('rm -rf' IN v_t) > 0 OR position('a b;' IN v_t) > 0 OR position('TU WS|sudo lifeagents update' IN v_t) = 0
-       OR position('RB WS|sudo lifeagents rollback' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14c fremdes cli]: %', v_t; END IF;
-    -- 14d Rueckweg nur, wenn `lifeagents rollback` dort laufen kann (upgrade_rollback): klassisch nur mit Release-Tag,
-    --     Verbund mit irgendeiner Versionsangabe (dev), ohne Angabe nirgends
-    UPDATE core.update_requests SET from_version = 'dev' WHERE id = v_id;
-    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'cli', 'sudo lifeagents'))->>'text';
-    IF position('RB ' IN v_t) > 0 OR position('TU WS|' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14d klassisch dev ohne Rueckweg]: %', v_t; END IF;
-    UPDATE core.update_requests SET from_version = 'v0.15.0-rc.2' WHERE id = v_id;
-    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'cli', 'sudo lifeagents'))->>'text';
-    IF position('RB WS|sudo lifeagents rollback' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14d klassisch Vorab-Stand mit Rueckweg]: %', v_t; END IF;
+             'cli', 'sudo lifeagents', 'cli_tty', 'docker exec -it a b; lifeagents'))->>'text';
+    IF position('sudo' IN v_t) > 0 OR position('a b;' IN v_t) > 0
+       OR position('TU WD|docker exec -i lifeagents-master lifeagents update' IN v_t) = 0
+       OR position('RB WD|docker exec -it lifeagents-master lifeagents rollback' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14c fremdes cli]: %', v_t; END IF;
+    -- 14d Rueckweg nur, wenn `lifeagents rollback` laufen kann (upgrade_rollback): mit irgendeiner Versionsangabe (dev), ohne nie
     UPDATE core.update_requests SET from_version = 'dev' WHERE id = v_id;
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'cli', c_dk, 'cli_tty', c_dkt))->>'text';
-    IF position('RB WD|' || c_dkt IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14d Docker dev mit Rueckweg]: %', v_t; END IF;
+    IF position('RB WD|' || c_dkt IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14d dev mit Rueckweg]: %', v_t; END IF;
     UPDATE core.update_requests SET from_version = NULL WHERE id = v_id;
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'cli', c_dk, 'cli_tty', c_dkt))->>'text';
-    IF position('RB ' IN v_t) > 0 THEN RAISE EXCEPTION 'FAIL [14d Docker ohne Version ohne Rueckweg]: %', v_t; END IF;
-    -- 14e nichts geaendert: spaeter (cli -i), Speicherplatz je Weg (Docker ohne df-Befehl); Bot aus -> kein Wiederholen-Knopf, also "spaeter"
+    IF position('RB ' IN v_t) > 0 THEN RAISE EXCEPTION 'FAIL [14d ohne Version ohne Rueckweg]: %', v_t; END IF;
+    -- 14e nichts geaendert: spaeter (cli -i), Speicherplatz ohne df-Befehl; Bot aus -> kein Wiederholen-Knopf, also "spaeter"
     DELETE FROM core.update_requests;
     INSERT INTO core.update_requests (tag, claimed_at, from_version, finished_at, outcome, stage, reason_code, changed)
     VALUES ('v0.16.0', now(), 'v0.15.0', now(), 'failed', 'preflight', 'disk', false) RETURNING id INTO v_id;
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'cli', c_dk, 'cli_tty', c_dkt))->>'text';
-    IF position('DISKDOCKER' IN v_t) = 0 OR position('TL WD|' || c_dk || ' update' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14e Docker Platz]: %', v_t; END IF;
-    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'cli', 'sudo lifeagents'))->>'text';
-    IF position('DISKDOCKER' IN v_t) > 0 OR position('DISK' IN v_t) = 0 OR position('TL WS|sudo lifeagents update' IN v_t) = 0
-    THEN RAISE EXCEPTION 'FAIL [14e klassisch Platz]: %', v_t; END IF;
+    IF position('DISKDOCKER' IN v_t) = 0 OR position('TL WD|' || c_dk || ' update' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14e Platz]: %', v_t; END IF;
     -- 14f wartet (reconfigure mit -it), teilweise + fertig ohne Bot (doctor mit -i)
     DELETE FROM core.update_requests;
     INSERT INTO core.update_requests (tag, claimed_at, from_version, finished_at, outcome, changed)
@@ -389,8 +375,8 @@ BEGIN
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'failed', 'Y', 'cli', c_dk, 'cli_tty', c_dkt))->>'text';
     IF position('TD WD|' || c_dk || ' doctor' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14f partial Docker]: %', v_t; END IF;
     UPDATE core.update_requests SET outcome = 'succeeded' WHERE id = v_id;
-    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'cli', 'sudo lifeagents'))->>'text';
-    IF position('DNR WS|sudo lifeagents doctor' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14f done_not_ready klassisch]: %', v_t; END IF;
+    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'cli', c_dk, 'cli_tty', c_dkt))->>'text';
+    IF position('DNR WD|' || c_dk || ' doctor' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14f done_not_ready]: %', v_t; END IF;
   END;
 
   -- ---------- 15) Abbruch-Gruende ohne Sinn fuer eine Wiederholung: eigener Satz, kein Knopf, kein "spaeter" ----------
@@ -401,7 +387,7 @@ BEGIN
     VALUES ('v0.16.0', now(), 'v0.15.0', now(), 'failed', 'preflight', v_txt, false) RETURNING id INTO v_id;
     IF core.fn_update_retry_allowed('v0.16.0') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [15a % -> kein retry]', v_txt; END IF;
     r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true,
-           'help_url', 'https://example.org/hilfe', 'cli', 'sudo lifeagents'));
+           'help_url', 'https://example.org/hilfe', 'cli', 'docker exec -i la-x-master lifeagents'));
     IF position('core.update.reason.' || v_txt IN r->>'text') = 0 OR position('core.update.reason.unknown' IN r->>'text') > 0
     THEN RAISE EXCEPTION 'FAIL [15b % eigener Satz]: %', v_txt, r->>'text'; END IF;
     IF position('core.update.todo.no_retry' IN r->>'text') = 0 OR position('TL ' IN r->>'text') > 0
@@ -452,7 +438,7 @@ BEGIN
   IF (SELECT stage FROM core.update_requests WHERE id = v_id) IS DISTINCT FROM 'n8n'
      OR (SELECT reason_code FROM core.update_requests WHERE id = v_id) IS DISTINCT FROM 'n8n_start'
   THEN RAISE EXCEPTION 'FAIL [17a Code mit Ziffer verworfen]: %', (SELECT row_to_json(u) FROM core.update_requests u WHERE id = v_id); END IF;
-  r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'cli', 'sudo lifeagents'));
+  r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'cli', 'docker exec -i la-x-master lifeagents'));
   IF position(core.fn_ui_text('core.update.stage.unknown', 'de') IN r->>'text') > 0
      OR position(core.fn_ui_text('core.update.reason.unknown', 'de') IN r->>'text') > 0
   THEN RAISE EXCEPTION 'FAIL [17b Bericht nennt Schritt/Grund nicht]: %', r->>'text'; END IF;

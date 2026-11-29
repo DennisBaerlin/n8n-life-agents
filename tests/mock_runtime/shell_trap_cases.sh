@@ -56,7 +56,7 @@ case "$_sh_out" in *'pull postgres n8n gateway edge'*) pass SH-D.pin-unlesbar-la
 # upgrade_rollback: ohne Merkzettel und ohne Sicherungs-Ordner (es gab nie ein Update) kommt der Satz, kein stiller Abbruch.
 _sh_out="$( (
   set -euo pipefail
-  require_root() { :; }; lifeagents_db_name() { :; }; N8N_DB_NAME=n8n; upgrade_move_guard() { :; }; rt_is_compose() { return 0; }
+  require_root() { :; }; lifeagents_db_name() { :; }; N8N_DB_NAME=n8n; rt_is_compose() { return 0; }
   UPGRADE_MARKER="$W/sh.kein.pending"; UPGRADE_BACKUP_DIR="$W/sh.kein-ordner"
   upgrade_rollback --yes
 ) 2>&1; echo " rc=$?" )"

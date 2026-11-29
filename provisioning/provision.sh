@@ -339,9 +339,6 @@ main() {
     uninstall
     exit 0
   fi
-  # Stillgelegt (lib/retire_cli.sh): ein Einrichtungs-Lauf startete n8n und holte den Bot von der neuen Maschine zurueck.
-  # Plain die: der Chat-Weg kommt hier nie an (Timer aus, Tick ausgesetzt), ein Grund-Code braeuchte Chat-Texte.
-  la_is_retired && die "Diese Installation ist stillgelegt (Umzug) — hier wird nichts eingerichtet. Zurück: lifeagents retire --undo"
 
   # --unattended <env-file>: die Datei frueh in die Umgebung laden — sie ist die einzige Eingabe-Quelle
   # (Owner-Identitaet, Domain, LLM-/Telegram-Keys und die First-Init-Secret-Overrides). Muss vor der
@@ -386,9 +383,6 @@ main() {
   # Gesetz Versionsnummer (common.sh): ein Release-Lauf ohne Nummer nimmt die des laufenden Abbilds oder bricht hier ab.
   # --apply-network schreibt keine VERSION und bleibt so auch fuer einen Stand ohne Nummer moeglich.
   if [ "$APPLY_NETWORK" -ne 1 ]; then release_tag_resolve "$PROFILE"; fi
-  # Umzug offen: kein Versionswechsel, auch nicht ueber install.sh --version (upgrade_guard.sh). Ziel = genau der Wert, den install_cli
-  # als VERSION schreibt (nach release_tag_resolve); vor dem ersten Schreiben in core.env (DOMAIN, reach_prepare) und vor jedem Schritt.
-  if [ "$APPLY_NETWORK" -ne 1 ]; then upgrade_move_guard "${RELEASE_TAG:-dev}"; fi
 
   # Internet-Adresse: load_install_env hat DOMAIN normalisiert (eine Regel fuer alle Eingabewege). Steht in core.env
   # dieselbe Adresse nur anders geschrieben (https://name:443/), wird sie einmal korrigiert zurueckgeschrieben (danach

@@ -22,8 +22,8 @@
 #            Pfad-Liste als HTTP auf Port REACH_LAN_PORT am Rechner frei, TLS und Zertifikat macht der Proxy; DOMAIN = seine
 #            Adresse. Port belegt -> nichts starten (wie fritzbox). TRUSTED_PROXIES nutzt der Verbund nur fuer den /etc/hosts-Pin
 #            der Knopf-Probe (common.sh hitl_chat_reachable), keine Firewall.
-# Den Weg waehlt der Wizard (REACH_MODE in der Antwort-Datei; proxy bietet er nicht an, den setzt nur eine Antwort-Datei, z. B.
-# die des Umzugs, retire_cli.sh); gespeichert in core.env, damit ein Update ihn behaelt.
+# Den Weg waehlt der Wizard (REACH_MODE in der Antwort-Datei; proxy bietet er nicht an, den setzt nur eine Antwort-Datei,
+# setup.sh --answers); gespeichert in core.env, damit ein Update ihn behaelt.
 
 REACH_CORE_ENV="${LIFEAGENTS_DIR:-/etc/lifeagents}/core.env"
 REACH_CONF_DIR="${REACH_CONF_DIR:-/var/lib/lifeagents-reach}"   # Volume reach_conf (master rw, wan ro): Adresse fuer wan

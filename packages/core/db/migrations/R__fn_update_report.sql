@@ -20,11 +20,9 @@
 --     (private Meldung, Issues sind aus; ohne vorausgefuellten Text, also nie detail/Log im Link).
 --   phase progress_plan: alle Texte der Fortschritts-Nachricht samt Balken, fertig gerendert. Der Runner liest sie einmal vor
 --   dem Update, denn danach ist die DB zeitweise weg. Prozent = Beginn des Schritts, fest geschaetzt; der Helfer rechnet nichts.
---   Befehle im Text: cli/cli_tty liefert der Runner (rt_cli_hint: klassisch `sudo lifeagents`, Verbund `docker exec -i|-it
---   <projekt>-master lifeagents`; -it fuer Befehle mit Rueckfrage). Nur diese Muster gelten, sonst (alter Runner beim Umstieg)
---   klassisch; Docker ja/nein folgt aus cli und waehlt den Ort ({where}) und den Platz-Schritt. Der Rueckweg-Schritt erscheint
---   nur, wenn `lifeagents rollback` dort laufen kann (Vorbedingung von upgrade_rollback: klassisch nur mit Release-Tag als
---   Ausgang, im Verbund mit irgendeiner Versionsangabe).
+--   Befehle im Text: cli/cli_tty liefert der Runner (rt_cli_hint: `docker exec -i|-it <projekt>-master lifeagents`; -it fuer
+--   Befehle mit Rueckfrage). Nur dieses Muster gilt, sonst der Standard-Projektname `lifeagents`. Der Rueckweg-Schritt erscheint
+--   nur, wenn `lifeagents rollback` laufen kann (Vorbedingung von upgrade_rollback: irgendeine Versionsangabe als Ausgang).
 --   p: {request_id, phase:'start'|'result'|'progress_plan', bot_up?(Default true), help_url?, repo_slug?, backup?, log?,
 --       missing?, failed?, latest?, cli?, cli_tty?}
 --   Rueckgabe: {text, keyboard:[[...]], class} — unbekannter Auftrag -> {text:'', keyboard:[]}. Nie RAISE.
@@ -57,10 +55,9 @@ DECLARE
     v_empty   text;
     v_help    text := CASE WHEN COALESCE(p->>'help_url', '') ~ '^https://[^\s#]+$' THEN p->>'help_url' END;
     v_slug    text := CASE WHEN COALESCE(p->>'repo_slug', '') ~ '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' THEN p->>'repo_slug' END;
-    v_cli_rx  constant text := '^(sudo lifeagents|docker exec -it? [A-Za-z0-9][A-Za-z0-9_.-]{0,62}-master lifeagents)$';
-    v_cli     text := CASE WHEN COALESCE(p->>'cli', '') ~ v_cli_rx THEN p->>'cli' ELSE 'sudo lifeagents' END;
+    v_cli_rx  constant text := '^docker exec -it? [A-Za-z0-9][A-Za-z0-9_.-]{0,62}-master lifeagents$';
+    v_cli     text := CASE WHEN COALESCE(p->>'cli', '') ~ v_cli_rx THEN p->>'cli' ELSE 'docker exec -i lifeagents-master lifeagents' END;
     v_cli_tty text;
-    v_docker  boolean;
     v_can_rb  boolean;
     -- Die eine Adresse fuer Schritt-Code -> Prozent + Text. Neuer ui_step-Code: hier eintragen und Key anlegen.
     v_stages  jsonb := '[
@@ -91,11 +88,10 @@ BEGIN
     END IF;
 
     v_lang := agent.fn_person_lang(NULL)->>'lang';   -- NULL = Owner
-    v_docker  := v_cli LIKE 'docker exec %';
-    -- ohne gueltiges cli_tty: aus cli ableiten (klassisch gleich, Verbund -i -> -it), nie den -i-Befehl fuer eine Rueckfrage
-    v_cli_tty := CASE WHEN COALESCE(p->>'cli_tty', '') ~ v_cli_rx AND (p->>'cli_tty' LIKE 'docker exec %') = v_docker
+    -- ohne gueltiges cli_tty: aus cli ableiten (-i -> -it), nie den -i-Befehl fuer eine Rueckfrage
+    v_cli_tty := CASE WHEN COALESCE(p->>'cli_tty', '') ~ v_cli_rx
                       THEN p->>'cli_tty' ELSE regexp_replace(v_cli, '^docker exec -i ', 'docker exec -it ') END;
-    v_can_rb  := core.fn_version_base(v_r.from_version) IS NOT NULL OR (v_docker AND v_r.from_version IS NOT NULL);
+    v_can_rb  := v_r.from_version IS NOT NULL;
     -- Codes -> ganze Katalog-Keys (locale_lint 8: SQL nennt Keys nur vollstaendig); Unbekanntes -> .unknown
     v_stage_key := COALESCE((SELECT s->>'key' FROM jsonb_array_elements(v_stages) s WHERE s->>'code' = v_r.stage),
                             'core.update.stage.unknown');
@@ -121,7 +117,7 @@ BEGIN
         'log',     COALESCE(p->>'log', ''),
         'cli',     v_cli,
         'cli_tty', v_cli_tty,
-        'where',   core.fn_ui_text(CASE WHEN v_docker THEN 'core.update.where.docker' ELSE 'core.update.where.server' END, v_lang));
+        'where',   core.fn_ui_text('core.update.where.docker', v_lang));
     -- "laeuft weiter (Version …)" nur mit Release- oder Vorab-Tag: ohne VERSION stuende sonst "?", bei einem Entwicklungsstand "dev"
     v_params := v_params || jsonb_build_object('from_note',
         CASE WHEN core.fn_version_base(v_r.from_version) IS NOT NULL
@@ -198,8 +194,7 @@ BEGIN
                AND core.fn_update_retry_allowed(v_r.tag);
 
     v_todo := CASE v_class
-        WHEN 'unchanged'   THEN CASE WHEN v_r.reason_code = 'disk' AND v_docker THEN ARRAY['core.update.todo.disk_docker']
-                                     WHEN v_r.reason_code = 'disk' THEN ARRAY['core.update.todo.disk'] ELSE '{}'::text[] END
+        WHEN 'unchanged'   THEN CASE WHEN v_r.reason_code = 'disk' THEN ARRAY['core.update.todo.disk_docker'] ELSE '{}'::text[] END
                                 || CASE WHEN v_r.reason_code IN ('master_image', 'pg_major') THEN 'core.update.todo.no_retry'
                                         WHEN v_retry THEN 'core.update.todo.retry' ELSE 'core.update.todo.later' END::text
         WHEN 'security'    THEN ARRAY['core.update.todo.security']

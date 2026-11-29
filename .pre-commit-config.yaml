@@ -1029,7 +1029,7 @@ repos:
         files: ^scripts/(lib/docker_cleanup_select|dev/docker_cleanup|dev/docker_cleanup_test)\.ps1$
 
       - id: post-merge-regenerate-test
-        name: post_merge_regenerate_test (which changed sources trigger build_ui_tokens / build_site / gen_fn_catalog after a merge)
+        name: post_merge_regenerate_test (which changed sources trigger build_ui_tokens / build_site / gen_fn_catalog / gen_config_catalog after a merge)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/post_merge_regenerate_test.ps1
         pass_filenames: false
@@ -1040,7 +1040,7 @@ repos:
       # (install_git_hooks.ps1). Git ruft post-merge nicht, wenn ein Konflikt-Merge von Hand per `git commit` abgeschlossen wird;
       # dafuer die post-commit-Variante (-Commit: laeuft nur, wenn HEAD ein Merge-Commit ist).
       - id: post-merge-regenerate
-        name: post_merge_regenerate (rebuild generated UI token blocks, site and fn catalog when their sources changed in the merge)
+        name: post_merge_regenerate (rebuild generated UI token blocks, site, fn catalog and settings overview when their sources changed in the merge)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/post_merge_regenerate.ps1
         pass_filenames: false
@@ -1124,6 +1124,29 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-push]
+
+      - id: config-catalog
+        # read-ok: packages -- der Scanner liest dort nur Manifeste, Datenbank-SQL, gebaute Workflows und contexts.
+        name: gen_config_catalog -Verify (settings overview drift)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/gen_config_catalog.ps1 -Verify
+        pass_filenames: false
+        files: ^(packages/[^/]+/manifest\.json|packages/[^/]+/db/.*\.sql|packages/[^/]+/workflows/.*\.json|packages/[^/]+/contexts/.*\.md|provisioning/|docs/config_catalog\.md|scripts/(gen_config_catalog|lib/config_reads|lib/ordinal)\.ps1)
+
+      - id: config-catalog-full
+        name: gen_config_catalog -Verify (full run before push)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/gen_config_catalog.ps1 -Verify
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: gen-config-catalog-test
+        name: gen_config_catalog_test (overview line per key with default, bounds, summary and readers; -Verify catches drift; deterministic; no Docker)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/gen_config_catalog_test.ps1
+        pass_filenames: false
+        files: ^scripts/(gen_config_catalog|dev/gen_config_catalog_test|lib/config_reads)\.ps1$
 
       # PowerShell static analysis (PSScriptAnalyzer) over scripts/**/*.ps1 and packages/*/build/**/*.ps1.
       # language:system because PSScriptAnalyzer is a module, not a binary: preinstalled on windows-latest CI, locally in

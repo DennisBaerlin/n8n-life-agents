@@ -1,0 +1,343 @@
+# Einstellungs-Übersicht
+
+GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`.config`) und den Lese-Stellen (`scripts/lib/config_reads.ps1`), nie hand-editieren. Wert ändern: `lifeagents config set <kategorie> <key> <wert>`. Der Standard steht nur im Manifest; Leser nehmen `core.fn_config_require` (fehlt die Zeile: Fehler statt Ersatzwert, Wächter `config_fallback_lint`).
+
+## career
+
+### career / advisor
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `career_plan_stale_days` | `365` | integer >= 1 | Nach so vielen Tagen erinnert der Berater, deinen Karriereplan zu überprüfen. | packages/career/db/migrations/R__fn_advisor_review.sql |
+
+### career / career
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `job_max_per_run` | `7` | integer >= 1 | Höchstens so viele Stellen-Treffer schickt der Scan pro Lauf (weitere bleiben abrufbar). | agent.career.cron_score_jobs / Enumerate persons |
+| `job_score_threshold` | `3` | integer 1..4 | Ab dieser Passgenauigkeit (1–4) wird dir ein Stellenangebot gemeldet. | agent.career.cron_score_jobs / Enumerate persons |
+| `job_source_adzuna` | `true` | boolean | Sucht zusätzlich bei Adzuna, inkl. StepStone-Anzeigen (true/false; braucht Zugangsdaten). | agent.career.cron_score_jobs / Enumerate persons |
+| `job_source_bundesagentur` | `true` | boolean | Sucht Stellen bei der Bundesagentur für Arbeit (true/false). | agent.career.cron_score_jobs / Enumerate persons |
+| `job_source_jsearch` | `true` | boolean | Sucht zusätzlich bei JSearch, inkl. LinkedIn-Stellen (true/false; braucht Zugangsdaten). | agent.career.cron_score_jobs / Enumerate persons |
+
+### career / cron_enable
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `refresh_market_signals` | `true` | boolean | Schaltet die wöchentliche Stellenmarkt-Zählung (Nachfrage-Trend) ein oder aus (true/false). | agent.career.cron_refresh_market_signals / Cron enabled? |
+| `score_jobs` | `true` | boolean | Notschalter des Stellen-Scans für alle (true/false); jede Person schaltet ihre Vorschläge selbst. | agent.career.cron_score_jobs / Cron enabled?<br>agent.career.tool_record_job_match / Read scan flag |
+
+### career / feature
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `career_onboarding_gate` | `true` | boolean | Karriere-Beratung erst nach dem Karriere-Einstieg (/onboarding) der Person (true/false). | agent.career_advisor / Career onboarding read |
+
+### career / model
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `career_advisor` | `claude-opus-latest` | text | KI-Modell für den Karriere-Berater (Gespräch, Beratung, Karriereplan). | Modell-Knoten (config_test 4b) |
+| `cv_extract` | `claude-sonnet-latest` | text | KI-Modell, das Fotos/PDFs von Lebensläufen ausliest. | Modell-Knoten (config_test 4b) |
+| `job_scorer` | `claude-sonnet-latest` | text | KI-Modell, das Stellenangebote nach Passgenauigkeit bewertet. | Modell-Knoten (config_test 4b) |
+
+### career / schedule
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `refresh_market_signals` | `0 6 * * 1` | cron | Zeitplan der Stellenmarkt-Zählung (Cron; „0 6 \* \* 1“ = montags 6:00 Uhr) | Bau-Platzhalter im Cron-Workflow |
+| `score_jobs` | `15 10 * * 1-5` | cron | Zeitplan des Stellen-Scans (Cron; „15 10 \* \* 1-5“ = werktags 10:15 Uhr) | Bau-Platzhalter im Cron-Workflow |
+
+## core
+
+### core / advisor
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `button_starts_per_day` | `3` | integer >= 1 | So viele Berater-Starts per Knopf gibt es am Tag. | packages/core/db/migrations/R__fn_handle_plan_cb.sql |
+| `cashflow_buffer_nudge` | `true` | boolean | Schaltet die Warnung „zu wenig Puffer am Monatsende“ ein oder aus (true/false). | packages/finance/db/migrations/R__fn_advisor_review.sql |
+| `cashflow_buffer_pct` | `0.10` | number 0..1 | Warnt, wenn monatlich weniger als dieser Anteil vom Einkommen übrig bleibt (0.10 = 10 %). | packages/finance/db/migrations/R__fn_advisor_review.sql |
+| `check_max_passes` | `2` | integer 1..5 | So oft liest der Berater den Plan zum Schluss höchstens durch. | packages/core/db/migrations/R__fn_advisor_check_max_passes.sql |
+| `derisk_accepted_final_months` | `12` | integer >= 0 | So viele Monate vor dem Zieldatum erinnert der Berater trotz bewusstem Risiko noch einmal. | packages/finance/db/migrations/R__fn_savings_goal_derisk_status.sql |
+| `derisk_stress_pct` | `30` | number 0..100 | Mit diesem Kurssturz in Prozent rechnet die Warnkarte vor, wie viel dir fehlen würde. | packages/finance/db/migrations/R__fn_savings_goal_derisk_status.sql |
+| `derisk_tolerance_pp` | `10` | number 0..100 | Erst ab so vielen Prozentpunkten zu viel Depot-Geld meldet sich der Berater zum Umschichten. | packages/finance/db/migrations/R__fn_savings_goal_derisk_status.sql |
+| `derisk_window_months` | `60` | integer >= 1 | So viele Monate vor dem Zieldatum rät der Berater, Depot-Geld eines Sparziels umzuschichten. | packages/finance/db/migrations/R__fn_goal_in_derisk_window.sql<br>packages/finance/db/migrations/R__fn_savings_goal_derisk_status.sql |
+| `draft_hot_minutes` | `120` | integer >= 1 | So viele Minuten nach der letzten Änderung gilt ein Plan-Entwurf als laufendes Gespräch. | packages/core/db/migrations/R__fn_advisor_hot_since.sql |
+| `drift_pace_pp` | `10` | number >= 0 | Ab so vielen Prozentpunkten Rückstand meldet sich ein Sparziel als „hinter Plan“. | packages/finance/db/migrations/R__fn_advisor_review.sql<br>packages/finance/db/migrations/R__fn_savings_goal_pace.sql |
+| `handoff_claim_ttl_minutes` | `120` | integer 5..10080 | Nach wie vielen Minuten ein angefangener Eintrag aus dem Plan-Gespräch neu gestartet werden darf. | packages/core/db/migrations/R__fn_handoff_claim_ttl.sql |
+| `plan_stale_days` | `365` | integer >= 1 | Nach so vielen Tagen erinnert der Finanzberater, deinen Finanzplan zu überprüfen. | packages/finance/db/migrations/R__fn_advisor_review.sql |
+| `price_stale_days` | `7` | integer >= 1 | Ab so vielen Tagen ohne neuen Kurs gilt ein Wertpapierpreis als veraltet. | packages/finance/db/finance.tables_init.sql |
+| `reminder_deadline_warn_days` | `7` | integer >= 0 | So viele Tage vor einer Frist kommt die erste Warnung. | packages/core/db/migrations/R__fn_plan_sync.sql |
+| `resume_first_days` | `4` | integer >= 1 | Nach so vielen Tagen Pause erinnert der Bot an eine angefangene Beratung. | packages/core/db/migrations/R__fn_advisor_resume_due.sql |
+| `resume_last_days` | `14` | integer >= 1 | Nach so vielen Tagen Pause kommt die letzte Erinnerung an eine Beratung. | packages/core/db/migrations/R__fn_advisor_resume_due.sql<br>packages/core/db/migrations/R__fn_get_next_step.sql |
+| `resume_rearm_days` | `14` | integer >= 1 | So viele Tage nach der letzten Erinnerung darf eine neue Pause wieder erinnert werden. | packages/core/db/migrations/R__fn_advisor_resume_due.sql |
+| `risk_profile_stale_days` | `365` | integer >= 1 | Nach so vielen Tagen erinnert der Berater, deine Risiko-Einstellung neu zu prüfen. | packages/finance/db/migrations/R__fn_advisor_review.sql |
+| `rollout_draft_stale_days` | `30` | integer >= 0 | Bis zu diesem Alter hält ein offener Entwurf die Schritte zurück. | packages/core/db/migrations/R__fn_advisor_pins.sql<br>packages/core/db/migrations/R__fn_advisor_resume_due.sql<br>packages/core/db/migrations/R__fn_get_next_step.sql<br>packages/core/db/migrations/R__fn_plan_rollout_next.sql |
+| `rollout_gap_hours` | `20` | integer >= 0 | Mindestabstand vor dem Schluss-Schritt in Stunden. | packages/core/db/migrations/R__fn_plan_rollout_next.sql |
+| `rollout_wait_days` | `7` | integer >= 0 | So viele Tage wartet die Abfolge auf einen offenen Schritt. | packages/core/db/migrations/R__fn_plan_rollout_next.sql<br>packages/finance/db/migrations/R__fn_plan_rollout.sql |
+| `savings_squeeze_nudge` | `true` | boolean | Warnt, wenn das Sparen dein Girokonto leerzieht (true/false). | packages/finance/db/migrations/R__fn_advisor_review.sql |
+| `tax_year_nudge` | `true` | boolean | Erinnert einmal im Jahr, Steuerwerte (z. B. Freistellungsauftrag) zu prüfen (true/false). | packages/finance/db/migrations/R__fn_advisor_review.sql |
+
+### core / api
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `core_version` | `0.4.0` | text (verwaltet: system) | Interne Versionsnummer der Paket-Schnittstelle – nicht ändern (setzt jedes Update neu). | packages/core/db/migrations/R__fn_core_api_version.sql<br>packages/core/db/migrations/R__fn_pkg_check_deps.sql |
+
+### core / app
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `audience` | `household` | text | Wer die Übersicht-App öffnen darf: owner (nur du) oder household (die ganze Familie). | packages/core/db/migrations/R__fn_app_screen.sql<br>provisioning/lib/deploy_workflows.sh |
+| `enabled` | `true` | boolean | Hauptschalter der Übersicht-App im Telegram-Menü (true/false). | packages/core/db/migrations/R__fn_app_screen.sql<br>provisioning/lib/deploy_workflows.sh |
+| `init_data_max_age_s` | `3600` | integer 60..86400 | So viele Sekunden bleibt eine geöffnete Übersicht gültig, danach neu öffnen. | packages/core/db/migrations/R__fn_app_verify_init_data.sql |
+
+### core / cost
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `cold_start_min_tokens` | `20000` | integer >= 1000 | Ab so vielen neu geschriebenen Cache-Tokens zählt die Kostenübersicht eine Anfrage als Kaltstart. | packages/core/db/migrations/R__fn_get_llm_cost_report.sql |
+
+### core / cron_enable
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `advisor_resume` | `true` | boolean | Notschalter der Beratungs-Erinnerung für alle (true/false); jede Person schaltet ihre per Knopf. | agent.advisor.cron_resume_nudge / Cron enabled? |
+| `backup_telegram_copy` | `true` | boolean | Neueste Sicherung als angeheftete Kopie in deinem Telegram-Chat (true/false). | provisioning/lib/backup_cli.sh |
+| `drift_check` | `false` | boolean | Schaltet die tägliche Plan-Abweichungs-Prüfung ein oder aus (true/false). | agent.advisor.cron_drift_check / Cron enabled?<br>packages/core/db/migrations/R__fn_plan_rollout_next.sql |
+| `learn_context` | `false` | boolean | Schaltet die täglichen Merk-Vorschläge aus deinen Chats ein oder aus (true/false). | agent.guide.cron_learn_context / Cron enabled?<br>packages/core/db/migrations/R__fn_onboarding_progress_event.sql |
+| `onboarding_nudge` | `true` | boolean | Notschalter der Einrichtungs-Erinnerung für alle (true/false); jede Person schaltet ihre per Knopf. | agent.guide.cron_onboarding_nudge / Cron enabled? |
+| `plan_news` | `true` | boolean | Notschalter der Plan-Nachrichten an Erwachsene (true/false); jede Person schaltet ihre per Knopf. | core.sub_share_plan / Load targets |
+| `plan_review` | `false` | boolean | Schaltet den regelmäßigen Plan-Rückblick ein oder aus (true/false). | agent.advisor.cron_review / Cron enabled?<br>packages/core/db/migrations/R__fn_plan_rollout_next.sql |
+| `plan_rollout` | `true` | boolean | Schaltet die geführten Schritte nach dem Veröffentlichen ein oder aus. | agent.advisor.cron_plan_rollout / Cron enabled? |
+
+### core / feature
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `monitor_triggers` | `true` | boolean | Hauptschalter für alle Wert-Beobachtungen, z. B. Kurs-Alarme (true/false). | agent.monitor.cron_check_triggers / Read feature flag |
+| `update_check` | `true` | boolean | Regelmäßig nach neuen Versionen schauen und dir eine Update-Karte schicken (true/false). | packages/core/db/migrations/R__fn_release_card.sql |
+
+### core / general
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `proactive_age_days` | `3` | integer 1..7 | Nach so vielen Tagen Warten kommt eine zurückgestellte Nachricht auf jeden Fall. | packages/core/db/migrations/R__fn_proactive_has_room.sql |
+| `proactive_daily_max` | `2` | integer 0..20 | So viele normale Nachrichten schickt der Bot höchstens von sich aus am Tag. | packages/core/db/migrations/R__fn_proactive_has_room.sql |
+| `proactive_pause_days` | `14` | integer 1..90 | So viele Tage dauert eine Pause der Erinnerungen. | core.sub_send_reminders_menu / Read texts<br>packages/core/db/migrations/R__fn_set_proactive_pause.sql |
+| `reminders_from` | `10` | integer 0..23 | Ab dieser Uhrzeit (volle Stunde) schickt der Bot Erinnerungen, die nicht eilen. | core.sub_send_reminders_menu / Read texts<br>packages/core/db/migrations/R__fn_in_reminder_window.sql |
+| `reminders_until` | `20` | integer 1..24 | Ab dieser Uhrzeit (volle Stunde) schickt der Bot keine Erinnerungen mehr, die nicht eilen. | core.sub_send_reminders_menu / Read texts<br>packages/core/db/migrations/R__fn_in_reminder_window.sql |
+
+### core / learn_context
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `daily_cap` | `3` | integer >= 0 | Höchstens so viele neue Merk-Vorschläge am Tag. | packages/core/db/migrations/R__fn_record_learn_candidates.sql |
+| `expiry_days` | `7` | integer >= 1 | Nach so vielen Tagen verfällt ein unbeantworteter Merk-Vorschlag. | packages/core/db/migrations/R__fn_record_learn_candidates.sql |
+
+### core / model
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `advisor_review` | `claude-haiku-latest` | text | KI-Modell für die Texte der Plan-Erinnerungen. | Modell-Knoten (config_test 4b) |
+| `guide` | `claude-sonnet-latest` | text | KI-Modell für freie Fragen zum System und die Einrichtung im Gespräch (/help läuft ohne KI). | Modell-Knoten (config_test 4b) |
+| `learn_context` | `claude-sonnet-latest` | text | KI-Modell, das aus deinen Chats Merk-Vorschläge für den Haushalt herausliest. | Modell-Knoten (config_test 4b) |
+| `monitor` | `claude-sonnet-latest` | text | KI-Modell für den Beobachtungs-Assistenten (Kurs-Alarme anlegen und pflegen). | Modell-Knoten (config_test 4b) |
+| `monitor_acquisition` | `claude-sonnet-latest` | text | KI-Modell, das beobachtete Werte im Web nachschlägt. | Modell-Knoten (config_test 4b) |
+| `orchestrator` | `claude-haiku-latest` | text | KI-Modell, das jede Nachricht an den passenden Assistenten weiterleitet. | Modell-Knoten (config_test 4b) |
+| `panel_a` | `claude-sonnet-latest` | text | Erstes KI-Modell der Zweitmeinungs-Runde. | Modell-Knoten (config_test 4b) |
+| `panel_b` | `claude-opus-latest` | text | Zweites KI-Modell der Zweitmeinungs-Runde, stärkeres Modell. | Modell-Knoten (config_test 4b) |
+| `web_search` | `claude-sonnet-latest` | text | KI-Modell für die Websuche der Assistenten (kostet ca. 10 $ je 1.000 Suchen). | Modell-Knoten (config_test 4b) |
+
+### core / monitor
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `fail_alert_streak` | `3` | integer >= 1 | Nach so vielen Fehlversuchen in Folge meldet eine Beobachtung ein Problem. | packages/core/db/migrations/R__fn_monitor_evaluate.sql |
+| `unsent_retry_days` | `3` | integer >= 0 | So viele Tage nach dem Termin wird eine nicht zugestellte Erinnerung noch erneut versucht. | packages/core/db/migrations/R__fn_monitor_reset_unsent.sql |
+
+### core / next_step
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `offer_max_repeats` | `3` | integer 0..20 | Derselbe Vorschlag höchstens so oft ohne Tipp, dann Ruhe (0 = ohne Grenze). | packages/core/db/migrations/R__fn_next_step_offer_keys.sql |
+| `offer_per_day` | `1` | integer 0..20 | Vorschlag mit Knopf beim Gruß höchstens so oft am Tag (0 = ohne Grenze). | packages/core/db/migrations/R__fn_next_step_offer_keys.sql |
+
+### core / persona
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `reactions_enabled` | `true` | boolean | Emoji-Reaktionen an Nachrichten setzen (true/false). | packages/core/db/migrations/R__fn_claim_reaction.sql |
+| `sticker_cooldown_hours` | `4` | integer 0..168 | Höchstens ein Sticker je Person in so vielen Stunden (0 = ohne Pause). | packages/core/db/migrations/R__fn_claim_persona_sticker.sql |
+| `stickers_enabled` | `true` | boolean | Gezeichnete Sticker vor manchen Antworten schicken (true/false). | packages/core/db/migrations/R__fn_claim_persona_sticker.sql |
+
+### core / schedule
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `advisor_resume` | `45 10 * * *` | cron | Zeitplan der Erinnerung an eine angefangene Beratung (Cron; „45 10 \* \* \*“ = täglich 10:45 Uhr) | Bau-Platzhalter im Cron-Workflow |
+| `drift_check` | `0 10 * * *` | cron | Zeitplan der täglichen Plan-Abweichungs-Prüfung (Cron; „0 10 \* \* \*“ = täglich 10:00 Uhr) | Bau-Platzhalter im Cron-Workflow |
+| `heartbeat_watch` | `*/10 * * * *` | cron | Wie oft der Wächter den Hintergrund-Teil prüft (Cron; „\*/10 \* \* \* \*“ = alle 10 Minuten) | Bau-Platzhalter im Cron-Workflow |
+| `learn_context` | `20 10 * * *` | cron | Zeitplan der täglichen Merk-Vorschläge (Cron; „20 10 \* \* \*“ = täglich 10:20 Uhr) | Bau-Platzhalter im Cron-Workflow |
+| `llm_probe` | `*/2 * * * *` | cron | Wie oft der Bot in einer KI-Pause nachschaut (Cron; „\*/2 \* \* \* \*“ = alle 2 Minuten) | Bau-Platzhalter im Cron-Workflow |
+| `llm_usage_import` | `40 3 * * *` | cron | Zeitplan der nächtlichen KI-Kosten-Übernahme (Cron; „40 3 \* \* \*“ = täglich 03:40 Uhr) | Bau-Platzhalter im Cron-Workflow |
+| `monitor_triggers` | `10 * * * *` | cron | Grundtakt der Beobachtungs-Prüfung (Cron; „10 \* \* \* \*“ = stündlich zur Minute 10) | Bau-Platzhalter im Cron-Workflow |
+| `onboarding_nudge` | `30 10 * * *` | cron | Zeitplan der Erinnerung an liegengebliebenes Einrichten (Cron; „30 10 \* \* \*“ = täglich 10:30 Uhr) | Bau-Platzhalter im Cron-Workflow |
+| `plan_review` | `5 10 1 1,4,7,10 *` | cron | Zeitplan des Plan-Rückblicks (Cron; „5 10 1 1,4,7,10 \*“ = quartalsweise am 1., 10:05) | Bau-Platzhalter im Cron-Workflow |
+| `plan_rollout` | `16 10 * * *` | cron | Wann der tägliche Nachzügler der Plan-Schritte läuft. | Bau-Platzhalter im Cron-Workflow |
+
+### core / telegram
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `bot_username` | `your_bot` | text (verwaltet: instance) | Name deines Telegram-Bots (ohne @) – für Einladungs-Links an Haushaltsmitglieder. | agent.guide.tool_invite_household_member / Load bot username<br>packages/core/db/migrations/R__fn_app_bot_username.sql |
+
+### core / transcription
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `provider` | `google` | text | Dienst, der Sprachnachrichten in Text umwandelt (nur google). | agent.tool_transcribe_telegram_voice / Voice unavailable<br>agent.tool_transcribe_telegram_voice / Which transcription model |
+
+### core / watch
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `backup_notify_quiet_s` | `72000` | integer >= 3600 | Kam eine Sicherungs-Meldung in so vielen Sekunden, schweigt der Wächter dazu. | packages/core/db/migrations/R__fn_heartbeat_claim.sql |
+| `backup_s` | `93600` | integer >= 600 | Nach so vielen Sekunden ohne Lauf der täglichen Sicherung meldet sich der Bot. | packages/core/db/migrations/R__fn_heartbeat_claim.sql |
+| `check_s` | `43200` | integer >= 600 | Nach so vielen Sekunden ohne erfolgreiche Update-Prüfung meldet sich der Bot. | packages/core/db/migrations/R__fn_heartbeat_claim.sql |
+| `gap_s` | `1800` | integer >= 120 | Längere Pausen des Wächters (Sekunden) zählen nicht, z. B. ein zugeklappter Rechner. | packages/core/db/migrations/R__fn_heartbeat_claim.sql |
+| `lookback_s` | `82800` | integer >= 3600 | War der Bot länger als so viele Sekunden weg, sagt er danach einmal Bescheid. | packages/core/db/migrations/R__fn_heartbeat_claim.sql |
+| `loop_s` | `900` | integer >= 60 | Nach so vielen Sekunden ohne Lebenszeichen der Update-Schleife meldet sich der Bot. | packages/core/db/migrations/R__fn_heartbeat_claim.sql |
+| `not_release_s` | `3600` | integer >= 60 | So lange darf die Version unbekannt sein, bevor der Bot es meldet (Sekunden). | packages/core/db/migrations/R__fn_heartbeat_claim.sql |
+| `repeat_first_s` | `86400` | integer >= 3600 | Nach so vielen Sekunden kommt die erste Erinnerung (Standard ein Tag). | packages/core/db/migrations/R__fn_heartbeat_claim.sql |
+| `repeat_s` | `604800` | integer >= 3600 | Danach erinnert der Bot in diesem Abstand (Sekunden, Standard eine Woche). | packages/core/db/migrations/R__fn_heartbeat_claim.sql |
+| `step_cap_s` | `600` | integer >= 60 | So viele Sekunden zählt ein Lauf des Wächters höchstens. | packages/core/db/migrations/R__fn_heartbeat_claim.sql |
+
+## estate
+
+### estate / advisor
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `estate_review_days` | `365` | integer >= 1 | Nach so vielen Tagen erinnert der Berater, die Angaben im Notfall-Register zu prüfen. | packages/estate/db/migrations/R__fn_advisor_review.sql |
+
+### estate / cron_enable
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `remind_case_tasks` | `true` | boolean | Schaltet die Fristen-Erinnerung im Todes- oder Vorsorgefall ein oder aus (true/false). | agent.estate.cron_remind_case_tasks / Cron enabled? |
+| `review_register` | `true` | boolean | Schaltet die jährliche Erinnerung zum Notfall-Register ein oder aus (true/false). | agent.estate.cron_review_register / Cron enabled? |
+
+### estate / general
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `bundesland` | (leer) | text | Euer Bundesland – nötig, um Fristen mit Feiertagen richtig zu berechnen (z. B. bayern). | packages/estate/db/migrations/R__fn_preview_case.sql |
+
+### estate / model
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `estate_advisor` | `claude-opus-latest` | text | KI-Modell für den Nachlass- und Vorsorge-Berater. | Modell-Knoten (config_test 4b) |
+
+### estate / schedule
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `remind_case_tasks` | `0 10 * * *` | cron | Zeitplan der Fristen-Erinnerung im Ernstfall (Cron; „0 10 \* \* \*“ = täglich 10:00 Uhr) | Bau-Platzhalter im Cron-Workflow |
+| `review_register` | `5 10 1 * *` | cron | Zeitplan der Prüfung, ob das Notfall-Register aktuell ist (Cron; „5 10 1 \* \*“ = am 1., 10:05) | Bau-Platzhalter im Cron-Workflow |
+
+## finance
+
+### finance / advisor
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `final_check_required` | `true` | boolean | Vor dem Veröffentlichen prüft der Berater den ganzen Plan auf Widersprüche und Lücken (true/false). | packages/core/db/migrations/R__fn_advisor_publish_plan.sql |
+| `handoff_urgent_days` | `30` | integer 1..365 | Bis so viele Tage voraus gilt eine Konto-Warnung im Plan-Gespräch als dringend. | packages/finance/db/migrations/R__fn_warning_due_soon.sql |
+| `plan_sync_required` | `true` | boolean | Beim Veröffentlichen müssen die Erinnerungen des Plans mitgegeben werden. | packages/core/db/migrations/R__fn_advisor_progress.sql<br>packages/core/db/migrations/R__fn_advisor_publish_plan.sql<br>packages/core/db/migrations/R__fn_plan_rollout_next.sql |
+| `topic_max_chars` | `900` | integer 300..3500 | So viele Zeichen darf ein Thema im Finanzplan höchstens haben (900 ≈ eine Handyseite). | packages/core/db/migrations/R__fn_advisor_save_section.sql |
+
+### finance / cron_enable
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `networth_snapshot` | `true` | boolean | Schaltet das tägliche Festhalten des Vermögensstands ein oder aus (true/false). | agent.finance.cron_networth_snapshot / Cron enabled? |
+| `reconcile_accounts` | `true` | boolean | Schaltet die Monats-Check-Erinnerung (Kontoauszug schicken) ein oder aus (true/false). | agent.finance.cron_reconcile_accounts / Cron enabled? |
+| `refresh_fx_rates` | `true` | boolean | Schaltet den täglichen Wechselkurs-Abruf ein oder aus (true/false). | agent.finance.cron_refresh_fx_rates / Catch-up needed?<br>agent.finance.cron_refresh_fx_rates / Cron enabled?<br>packages/finance/db/migrations/R__fn_fx_feed_gap.sql |
+| `refresh_market_prices` | `true` | boolean | Schaltet den täglichen Wertpapierkurs-Abruf ein oder aus (true/false). | agent.finance.cron_refresh_market_prices / Catch-up needed? |
+| `remind_bank_end` | `true` | boolean | Schaltet die Bank-Erinnerung an den Owner (beendete Aufträge) ein oder aus (true/false). | agent.finance.cron_remind_bank_end / Cron enabled? |
+| `remind_bank_end_person` | `true` | boolean | Schaltet die Bank-Erinnerung an die Mitglieder für alle ein oder aus (true/false). | agent.finance.cron_remind_bank_end / Cron enabled? |
+| `remind_bank_todo` | `true` | boolean | Bank-Zettel an den Haushalts-Inhaber. | agent.finance.cron_remind_bank_todo / Cron enabled? |
+| `remind_bank_todo_person` | `true` | boolean | Bank-Zettel an erwachsene Mitglieder. | agent.finance.cron_remind_bank_todo / Cron enabled? |
+| `remind_interest` | `true` | boolean | Schaltet die Erinnerung an Zinsgutschriften ein oder aus (true/false). | agent.finance.cron_remind_interest / Cron enabled? |
+| `remind_missing_prices` | `true` | boolean | Schaltet den Kurs-Check (fehlende Wertpapierkurse melden) ein oder aus (true/false). | agent.finance.cron_remind_missing_prices / Cron enabled? |
+| `remind_pension_statement` | `true` | boolean | Schaltet die Renten-Check-Erinnerung (Renteninformation schicken) ein oder aus (true/false). | agent.finance.cron_remind_pension_statement / Cron enabled? |
+
+### finance / feature
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `onboarding_gate` | `true` | boolean | Finanzberatung erst nach abgeschlossenem Einstieg (/onboarding) (true/false). | agent.finance_advisor / Onboarding gate read |
+
+### finance / finance
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `bank_todo_nudge_days` | `7,21` | string | Nach so vielen Tagen fragt der Bot beim Bank-Zettel nach. | packages/finance/db/migrations/R__fn_bank_todos.sql |
+| `cash_tracking_declined` | `false` | boolean | Bar-Einkäufe nicht eintragen; der Bot fragt beim nächsten Bar-Einkauf kurz nach. | packages/finance/db/migrations/R__fn_cash_route.sql |
+| `coverage_buffer_eur` | `250` | number >= 0 | Puffer in Euro, unter den der vorausgesagte Kontostand nicht fallen soll. | packages/finance/db/migrations/R__fn_account_outlook.sql |
+| `depot_cover_warn_pct` | `10` | number 0..100 | Ab wie viel Prozent Kursminus unter dem Ziel-Geld ein Depot gelb wird (darunter grau). | packages/finance/db/migrations/R__fn_depot_cover_state.sql |
+| `everyday_oneoff_eur` | `250` | number >= 1 | Ab welchem Einzelbetrag eine Ausgabe als einmalig gilt (zählt nicht zu den Alltagsausgaben). | packages/finance/db/migrations/R__fn_statement_prepare.sql |
+| `fixed_rate_warn_months` | `12` | integer 1..120 | Wie viele Monate vor Ende der Zinsbindung die Übersicht warnt. | packages/finance/db/migrations/R__fn_loan_fixed_rate_warn.sql |
+| `funding_alert_months` | `3` | integer 1..24 | Ab wie vielen Monaten bis zur Lücke die Übersicht rot warnt. | packages/finance/db/migrations/R__fn_account_funding.sql |
+| `funding_horizon_months` | `24` | integer 1..120 | Wie viele Monate voraus die Übersicht prüft, ob das Geld für Sparpläne und Daueraufträge reicht. | packages/finance/db/migrations/R__fn_account_funding.sql |
+| `fx_feed_alert_days` | `2` | integer >= 1 | Ab so vielen Tagen ohne neue Wechselkurse meldet der Bot den Ausfall. | packages/finance/db/migrations/R__fn_fx_feed_gap.sql |
+| `fx_stale_days` | `7` | integer >= 1 | Ab so vielen Tagen ohne neuen Wechselkurs gilt er als veraltet; der Finanzberater weist darauf hin. | packages/finance/db/migrations/R__fn_advisor_review.sql<br>packages/finance/db/migrations/R__fn_fx_rate_status.sql |
+| `maintenance_rate_from22_eur_m2` | `14.58` | number >= 0 | Instandhaltung je m² und Jahr für Gebäude ab 22 Jahren (II. BV, Stand 2026). | packages/finance/db/finance.tables_init.sql |
+| `maintenance_rate_from32_eur_m2` | `18.62` | number >= 0 | Instandhaltung je m² und Jahr für Gebäude ab 32 Jahren (II. BV, Stand 2026). | packages/finance/db/finance.tables_init.sql |
+| `maintenance_rate_under22_eur_m2` | `11.50` | number >= 0 | Instandhaltung je m² und Jahr für Gebäude unter 22 Jahren (II. BV, Stand 2026). | packages/finance/db/finance.tables_init.sql |
+| `statement_stale_days` | `45` | integer >= 1 | Ab so vielen Tagen ohne neuen Kontoauszug bittet der Berater um einen frischen Auszug. | packages/finance/db/migrations/R__fn_account_low_state.sql<br>packages/finance/db/migrations/R__fn_advisor_hints.sql<br>packages/finance/db/migrations/R__fn_advisor_review.sql |
+
+### finance / model
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `finance` | `claude-sonnet-latest` | text | KI-Modell für den Finanz-Assistenten (Buchungen, Konten, Depot). | Modell-Knoten (config_test 4b) |
+| `finance_advisor` | `claude-opus-latest` | text | KI-Modell für den Finanzberater (Gespräch, Beratung, Finanzplan). | Modell-Knoten (config_test 4b) |
+| `vision_extract` | `claude-sonnet-latest` | text | KI-Modell, das Fotos/PDFs von Finanz-Unterlagen ausliest. | Modell-Knoten (config_test 4b) |
+
+### finance / monitor
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `fx_stale_days` | `5` | integer >= 1 | Ab so vielen Tagen ohne neuen Wechselkurs schlägt eine Kurs-Beobachtung Alarm. | packages/finance/db/migrations/R__fn_monitor_acquire_fx_rate.sql |
+
+### finance / schedule
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `networth_snapshot` | `55 * * * *` | cron | Zeitplan des Vermögens-Tagesstands (Cron; „55 \* \* \* \*“ = stündlich, letzter Lauf des Tages zählt) | Bau-Platzhalter im Cron-Workflow |
+| `reconcile_accounts` | `5 10 3,17 * *` | cron | Zeitplan der Monats-Check-Erinnerung (Cron; „5 10 3,17 \* \*“ = am 3. und 17., 10:05) | Bau-Platzhalter im Cron-Workflow |
+| `refresh_catchup` | `15 3-23 * * *` | cron | Zeitplan der Nachhol-Prüfung der Kurs-Abrufe (Cron; „15 3-23 \* \* \*“ = stündlich ab 3:15 Uhr) | Bau-Platzhalter im Cron-Workflow |
+| `refresh_fx_rates` | `0 6 * * *` | cron | Zeitplan des Wechselkurs-Abrufs (Cron; „0 6 \* \* \*“ = täglich 6:00 Uhr) | Bau-Platzhalter im Cron-Workflow |
+| `refresh_market_prices` | `0 7 * * *` | cron | Zeitplan des Wertpapierkurs-Abrufs (Cron; „0 7 \* \* \*“ = täglich 7:00 Uhr) | Bau-Platzhalter im Cron-Workflow |
+| `remind_bank_end` | `12 10 * * *` | cron | Zeitplan der Bank-Erinnerung (Cron-Ausdruck). | Bau-Platzhalter im Cron-Workflow |
+| `remind_bank_todo` | `14 10 * * *` | cron | Uhrzeit des Bank-Zettels. | Bau-Platzhalter im Cron-Workflow |
+| `remind_interest` | `10 10 * * *` | cron | Zeitplan der Zinsgutschrift-Erinnerung (Cron; „10 10 \* \* \*“ = täglich 10:10 Uhr) | Bau-Platzhalter im Cron-Workflow |
+| `remind_missing_prices` | `25 10 * * *` | cron | Zeitplan des Kurs-Checks (Cron; „25 10 \* \* \*“ = täglich 10:25 Uhr) | Bau-Platzhalter im Cron-Workflow |
+| `remind_pension_statement` | `15 10 5 * *` | cron | Zeitplan der Renten-Check-Erinnerung (Cron; „15 10 5 \* \*“ = am 5. jedes Monats, 10:15) | Bau-Platzhalter im Cron-Workflow |
+
+## paperless
+
+### paperless / general
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `paperless_url` | (leer) | text | Adresse deiner Paperless-Instanz, z. B. <http://192.168.1.50:8000> (leer = aus). | agent.paperless.tool_ask_documents / Load config<br>agent.paperless.tool_get_document / Load config<br>agent.paperless.tool_search_documents / Load config |
+
+### paperless / model
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `paperless_assistant` | `claude-haiku-latest` | text | KI-Modell für den Dokumenten-Assistenten. | Modell-Knoten (config_test 4b) |

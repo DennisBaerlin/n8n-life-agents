@@ -44,7 +44,7 @@ BEGIN
         RETURN jsonb_build_object('state', 'ok', 'gap', 0, 'reserved', COALESCE(r.reserved, 0), 'market_value', r.market_value);
     END IF;
 
-    v_pct := COALESCE(NULLIF(core.fn_config_get('finance', 'finance', 'depot_cover_warn_pct'), '')::numeric, 10);
+    v_pct := core.fn_config_require('finance', 'finance', 'depot_cover_warn_pct')::numeric;
     RETURN jsonb_build_object(
         'state', CASE WHEN r.shortfall < r.reserved * v_pct / 100 THEN 'dip' ELSE 'short' END,
         'gap', r.shortfall, 'reserved', r.reserved, 'market_value', r.market_value);

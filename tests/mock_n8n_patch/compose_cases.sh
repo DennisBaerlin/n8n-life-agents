@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Korrektur hitl-chat-no-link-fallback im Docker-Verbund: das Original kommt aus dem unveraenderten n8n-Image, die gepatchte Datei liegt
+# Korrekturen hitl-chat-no-link-fallback und memory-revive-ai-message im Docker-Verbund: das Original kommt aus dem unveraenderten n8n-Image, die gepatchte Datei liegt
 # im Volume n8n_patches und ist ueber compose.yml in den n8n-Container eingehaengt (n8n_patches.sh _apply_n8n_patches_compose).
 # Aufruf: bash compose_cases.sh <wurzel mit provisioning/ und mock_n8n_patch/>, im master des laufenden Verbunds (cases.sh ruft es dort
 # selbst). Ausgabe PASS/FAIL je Fall. Das Volume des Verbunds bleibt unberuehrt: die Anwendung laeuft gegen einen Temp-Ordner.
@@ -50,13 +50,22 @@ check update_stelle_entfernt "$(n8n_patch_status "$ID")" changed
 LIVE_OVERRIDE="$ORIG"; check original_erkannt "$(n8n_patch_status "$ID")" original
 unset LIVE_OVERRIDE
 n8n_patch_must_stay "$ID"; check entfernt_ist_doctor_rot "$?" 0
-n8n_patch_must_stay memory-all-tool-rounds; check andere_korrektur_nur_hinweis "$?" 1
+n8n_patch_must_stay erfundene-korrektur; check andere_korrektur_nur_hinweis "$?" 1
 
-# Anwenden gegen einen Temp-Ordner statt des Volumes: erzeugt <id>/<datei> in der Zielfassung, meldet die Aenderung (n8n-Neustart),
+# Korrektur memory-revive-ai-message: im laufenden n8n eingehaengt, Verhalten gegen die Datei am Originalpfad (so sieht n8n sie).
+MID=memory-revive-ai-message; MFILE="$(n8n_patch_file "$MID")"
+check memory_status_im_laufenden_n8n "$(n8n_patch_status "$MID")" patched
+docker cp "$ROOT/mock_n8n_patch/memory_revive_cases.js" "$LA_N8N_CONTAINER:/tmp/memory_revive_cases.js" >/dev/null 2>&1 \
+  || printf 'FAIL memory_probe: Probe nicht in den n8n-Container kopierbar\n'
+docker exec "$LA_N8N_CONTAINER" node /tmp/memory_revive_cases.js "$MFILE" 2>&1 | sed 's/^\(PASS\|FAIL\) /\1 memory_/'
+docker exec "$LA_N8N_CONTAINER" rm -f /tmp/memory_revive_cases.js >/dev/null 2>&1
+
+# Anwenden gegen einen Temp-Ordner statt des Volumes: erzeugt <id>@<n8n-Version>/<datei> in der Zielfassung, meldet die Aenderung (n8n-Neustart),
 # und ein Zweitlauf aendert nichts.
 N8N_PATCHES=("$(printf '%s\n' "${N8N_PATCHES[@]}" | grep "^$ID|")")
 N8N_PATCH_DIR="$OUT" apply_n8n_patches >/dev/null 2>&1
-check anwenden_erzeugt_zielfassung "$([ -f "$OUT/$ID/$NAME" ] && sha "$OUT/$ID/$NAME")" "$(_n8n_patch_field "$ID" 4)"
+DIR="$(n8n_patch_dir "$ID")"
+check anwenden_erzeugt_zielfassung "$([ -f "$OUT/$DIR/$NAME" ] && sha "$OUT/$DIR/$NAME")" "$(_n8n_patch_field "$ID" 4)"
 check anwenden_fordert_neustart "$N8N_PATCH_CHANGED" 1
 N8N_PATCH_DIR="$OUT" apply_n8n_patches >/dev/null 2>&1
 check zweitlauf_aendert_nichts "$N8N_PATCH_CHANGED" 0

@@ -7,6 +7,10 @@
 # Das Muster gilt je Zeile und ist in .NET und JavaScript gleich lesbar.
 $script:NextStepMarkerPattern = '^\s*NEXT_STEP\s*$'
 
+# Die Zeile NO_REPLY: der Spezialist hat bewusst nichts zu sagen (agent.tool_show_list hat die Liste samt Frage schon gesendet).
+# Relay compose, New-TelegramRelayChain und core.sub_handoff_next senden dann nichts, auch keinen Leer-Hinweis; Test real_ingress ri129.
+$script:NoReplyMarkerPattern = '^\s*NO_REPLY\s*$'
+
 # Beschriftung des vom System gewaehlten naechsten Schritts (core.fn_get_next_step, Knoten-Ausgabe step.label) aus dem runData eines
 # Agenten; '' wenn kein Knoten sie traegt. Der Knopf unter der Antwort zeigt genau diesen Schritt.
 function Get-SystemNextStepLabel([object]$RunData) {

@@ -7,7 +7,7 @@
 #   Pruefung beim Lauf aus den Manifesten unter $PSHOME\Modules; ein paar bekannte Namen stehen fest dabei, falls die Liste nicht lesbar ist.
 #   Definiert ein Skript im Umfeld die Funktion selbst, zaehlt der Aufruf nicht. Statt Get-FileHash: Get-FileSha256 aus scripts/lib/hash.ps1.
 #   Ausnahme einer Zeile: `# hook-autoload: ok <Grund>` am Zeilenende. Dieses Gesetz gilt nur in Windows PowerShell 5.1; darum laeuft die Pruefung als Commit-Haken dort.
-# (2) Dateifilter: Ein Pruef-Haken (Skript *_lint.ps1, config_test, gen_fn_catalog, test_stack_test, build.ps1), der beim Commit nur bei
+# (2) Dateifilter: Ein Pruef-Haken (Skript *_lint.ps1, config_test, gen_fn_catalog, gen_config_catalog, test_stack_test, build.ps1), der beim Commit nur bei
 #   `files:` laeuft, muss jede Datei treffen, die er liest -- sonst faellt die Regel beim Commit still weg. "Liest" heisst: die Skripte selbst
 #   samt Dot-Sourcing und jeder Repo-Pfad, den sie als Zeichenkette nennen (auch zusammengesetzt aus Join-Path; ein Ordner oder Muster meint
 #   alle getrackten Dateien darunter). Dazu braucht er den Zwilling `<id>-full` (Stufe pre-push, always_run, derselbe Aufruf ohne -Staged): `files:` sieht
@@ -186,7 +186,7 @@ function Expand-Read([string]$lit) {
 
 $checked = 0
 foreach ($h in $hooks) {
-    if (-not $h.Script -or (Split-Path $h.Script -Leaf) -notmatch '(_lint|^config_test|^gen_fn_catalog|^test_stack_test|^build)\.ps1$') { continue }
+    if (-not $h.Script -or (Split-Path $h.Script -Leaf) -notmatch '(_lint|^config_test|^gen_fn_catalog|^gen_config_catalog|^test_stack_test|^build)\.ps1$') { continue }
     $notes = @{}
     foreach ($m in [regex]::Matches($h.Block, '(?m)^\s*#\s*(read-ok|skip-lib|ls-files-ok|no-full):[ \t]*([^\r\n]*)')) {
         if (-not $notes.ContainsKey($m.Groups[1].Value)) { $notes[$m.Groups[1].Value] = @() }

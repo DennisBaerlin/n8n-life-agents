@@ -36,7 +36,7 @@
 --     Zurueckgelegten" (ein fuer den Betrachter SICHTBARES Depot mit Ziel-Geld im Zustand short; eine Delle (dip) zeigt
 --     nichts; mehrere Ziele auf einem Depot tragen dieselbe Pille, der Depot-Name sagt, wen sie betrifft) > warn „hinter
 --     Plan · fehlen x" (behind_amount > 0; bei fx-Luecke liefert fn_savings_goal_pace nie behind, sondern unknown ->
---     keine Pille, nur gap; 2026-11-06)
+--     keine Pille, nur gap)
 --     > neutral pausiert / nicht messbar. gap auch bei einem sichtbaren Depot ohne Kurs (unknown) und bei einer
 --     Plan-Rate ohne Kurs. Aufklappen (<= 8 Zeilen): Rate je Quellen-Art (Sparplaene mit Namen — fuer das Kind nur die
 --     sichtbaren, der Betrag zaehlt alle; Dauerauftrag „Rate von <Konto>" = Betrag · Rhythmus; sonst „keine laufende
@@ -108,7 +108,7 @@ BEGIN
     v_hh    := core.fn_app_sees_household(v_pid);
     v_probe := COALESCE(p -> 'params' -> 'probe' = 'true'::jsonb, false);
 
-    -- Notreserve (2026-10-30): Ruecklage des HAUSHALTS -> nur fuer Haushalts-Betrachter (Zero-Trust); Rechnung allein in
+    -- Notreserve: Ruecklage des Haushalts -> nur fuer Haushalts-Betrachter (Zero-Trust); Rechnung allein in
     -- finance.fn_emergency_reserve_status (Ziel, Basis, Deckung je Konto)
     v_es := CASE WHEN v_hh THEN finance.fn_emergency_reserve_status() ELSE jsonb_build_object('exists', false) END;
 

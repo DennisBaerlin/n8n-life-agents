@@ -38,6 +38,9 @@ try {
     if ($SqlFile) { $r = Invoke-LiveSql $t ([System.IO.File]::ReadAllText((Resolve-Path $SqlFile).Path, $u8)) }
     else { $r = Invoke-LiveUsage $t $After $Limit }
 } catch { Write-Host "Quelle nicht lesbar: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
-if ($r.Rc -ne 0) { Write-Host "Quelle nicht lesbar (Exit $($r.Rc), Laufzeit $($r.Runtime))." -ForegroundColor Red; exit 1 }
+if ($r.Rc -ne 0) {
+    $why = ''; if ($r.PSObject.Properties['ErrorText'] -and $r.ErrorText) { $why = ": $($r.ErrorText)" }
+    Write-Host "Quelle nicht lesbar (Exit $($r.Rc), Laufzeit $($r.Runtime))$why." -ForegroundColor Red; exit 1
+}
 $r.Lines
 exit 0

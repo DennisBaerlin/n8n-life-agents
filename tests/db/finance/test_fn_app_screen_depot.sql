@@ -28,7 +28,7 @@ DECLARE
 BEGIN
   INSERT INTO finance.currencies (code, minor_unit) VALUES ('CHF', 2) ON CONFLICT (code) DO NOTHING;
   DELETE FROM finance.fx_rates WHERE quote_currency = 'CHF' OR base_currency = 'CHF';
-  DELETE FROM core.config WHERE package = 'core' AND category = 'advisor' AND key = 'price_stale_days';
+  UPDATE core.config SET value = default_value WHERE package = 'core' AND category = 'advisor' AND key = 'price_stale_days';
 
   INSERT INTO agent.persons (person_id, full_name, role) VALUES
     ('apdp_owner',   'Owner Beispiel',   'owner'),

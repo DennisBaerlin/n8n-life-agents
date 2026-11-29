@@ -108,6 +108,10 @@ pg_server_versions() {
 # backup.service.tpl). Die eine Adresse fuer den Tick im Verbund (update_runner.sh _ur_step) und fuer doctor (_doctor_tick_step).
 # shellcheck disable=SC2034  # gelesen von update_runner.sh und doctor.sh
 UPDATE_RUN_TIMEOUT_S="${UPDATE_RUN_TIMEOUT_S:-7200}" UPDATE_CHECK_TIMEOUT_S="${UPDATE_CHECK_TIMEOUT_S:-300}" BACKUP_TIMEOUT_S="${BACKUP_TIMEOUT_S:-1800}"
+# shellcheck disable=SC2034  # nur Tick (keine Unit): Berichte nachsenden + Menue-Knoepfe (update_runner.sh update_idle)
+UPDATE_IDLE_TIMEOUT_S="${UPDATE_IDLE_TIMEOUT_S:-300}"
+# shellcheck disable=SC2034  # Merklisten der Abbilder in var_la (master: /var/lib/lifeagents): fremde Pins von vor der Einrichtung (stack_core.sh), eigene (images_cli.sh)
+LA_FOREIGN_IMAGES_FILE='core-foreign-images' LA_OWN_IMAGES_FILE='core-own-images'
 
 # --- Betriebsart (systemd | compose): alle runuser/systemctl/docker-Aufrufe leben in lib/runtime.sh ------------------
 # shellcheck source=runtime.sh
@@ -253,7 +257,7 @@ lifeagents_version_marker() { printf '%s/VERSION' "$(lifeagents_runtime_dir)"; }
 # --- Versionsnummer der Installation (Gesetz: im Release-Profil traegt VERSION immer eine) ----------------------------
 # Versionsnummer = Release-Tag vX.Y.Z, ein Vorab-Tag vX.Y.Z-<suffix> (Probe-Maschinen; scripts/lib/release_tag.ps1, gleiche
 # Form) oder ein benannter Entwickler-Stand dev-<rev> (/reset-dev installiert ihn bewusst im Release-Profil). Der Release-Check
-# (update_runner.sh, core.fn_semver_cmp) kennt nur reine vX.Y.Z: ein Vorab-Stand bekommt wie dev-<rev> keine Update-Hinweise.
+# (update_runner.sh, core.fn_update_cmp) bietet nur reine vX.Y.Z an: Vorab-Stand -> Karte fuers naechste stabile, dev-<rev> keine.
 # Reihenfolge beider Formen auf dem Host allein ueber release_cmp (Rueckschritt-Sperre, Fassungs-Sperre des Kerns, Restore-
 # Meldung), nie ueber sort -V der ganzen Tags: das ordnete v0.51.0-rc.1 hinter v0.51.0. Keine Versionsnummer = leer
 # oder genau 'dev' (ein Lauf ohne Tag): daran haengt der Release-Check still fest, und der Rueckweg kennt das Ziel nicht. Quelle

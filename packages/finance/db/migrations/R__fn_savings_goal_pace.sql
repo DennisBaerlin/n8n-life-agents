@@ -55,7 +55,7 @@ BEGIN
     IF r.target_amount IS NULL THEN
         RETURN NULL;
     END IF;
-    v_tol := COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'drift_pace_pp'), '')::numeric, 10);
+    v_tol := core.fn_config_require('core', 'advisor', 'drift_pace_pp')::numeric;
     IF r.pace_drift_pp > v_tol THEN
         RETURN CASE WHEN r.has_fx_gap THEN 'unknown' ELSE 'behind' END;
     END IF;

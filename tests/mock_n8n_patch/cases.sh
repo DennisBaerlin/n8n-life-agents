@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Korrektur hitl-chat-no-link-fallback am installierten n8n: Fingerabdruck, Status-Erkennung, Verhalten (hitl_chat_approval_cases.js).
+# Korrekturen hitl-chat-no-link-fallback und memory-revive-ai-message am installierten n8n: Fingerabdruck, Status-Erkennung, Verhalten
+# (hitl_chat_approval_cases.js, memory_revive_cases.js).
 # Aufruf: bash cases.sh <wurzel mit provisioning/ und mock_n8n_patch/>. Ausgabe PASS/FAIL je Fall.
 set -uo pipefail
 ROOT="$1"
@@ -35,7 +36,14 @@ LIVE_OVERRIDE="$FILE.orig"; check original_erkannt "$(n8n_patch_status "$ID")" o
 unset LIVE_OVERRIDE
 rm -f "$TMP"
 n8n_patch_must_stay "$ID"; check entfernt_ist_doctor_rot "$?" 0
-n8n_patch_must_stay memory-all-tool-rounds; check andere_korrektur_nur_hinweis "$?" 1
+n8n_patch_must_stay erfundene-korrektur; check andere_korrektur_nur_hinweis "$?" 1
+
+# Korrektur memory-revive-ai-message: angewendet, Original gesichert, Verhalten gegen die installierte Datei (memory_revive_cases.js).
+MID=memory-revive-ai-message; MFILE="$(n8n_patch_file "$MID")"
+check memory_status_installiert "$(n8n_patch_status "$MID")" patched
+check memory_original_gesichert "$([ -f "$MFILE.orig" ] && sha256sum < "$MFILE.orig" | cut -d' ' -f1)" "$(_n8n_patch_field "$MID" 3)"
+node "$ROOT/mock_n8n_patch/memory_revive_cases.js" "$MFILE" 2>&1 | sed 's/^\(PASS\|FAIL\) /\1 memory_/'
+n8n_patch_must_stay "$MID"; check memory_entfernt_nur_hinweis "$?" 1
 
 # Handkorrektur an der Datei: das Update stellt aus dem npm-Paket (Attrappe) das Original her und patcht; passt es nicht, bleibt alles.
 N8N_PATCH_FILE_BACKUP="$(mktemp)"; cp -p "$FILE" "$N8N_PATCH_FILE_BACKUP"

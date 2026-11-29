@@ -161,7 +161,7 @@ BEGIN
         IF NOT core.fn_should_notify('plan_verb', v_verb || ':' || v_domain || ':' || v_chat, interval '10 minutes') THEN
             RETURN jsonb_build_object('ok', false, 'reason', 'busy', 'toast', core.fn_ui_text('core.toast.plan_verb_busy', v_lang));
         END IF;
-        v_limit := COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'button_starts_per_day'), '')::int, 3);
+        v_limit := core.fn_config_require('core', 'advisor', 'button_starts_per_day')::int;
         v_day := to_char(core.fn_today(), 'YYYY-MM-DD');
         FOR v_n IN 1..v_limit LOOP
             IF core.fn_should_notify('plan_verb_day', v_n || ':' || v_day, interval '36 hours') THEN v_slot := true; EXIT; END IF;

@@ -7,7 +7,7 @@ Buchhalter (`agent.finance`, CQRS) + Berater (`agent.finance_advisor`, bucht nie
 - Ein Event-Fold (Sofort-Hinweis im `{ok:true}`-Envelope eines Write-`fn_*`) ist nur gerechtfertigt, wenn alle vier gelten: Wert im Schreib-Pfad billig vorhanden (Variable oder ein Single-Row-View-Read) · durch einen Nutzer-Schreibvorgang ausgelöst (nicht Zeit/Kurs-Cron) · sofort handlungsrelevant · nicht-blockierend. Sonst rein periodisch (`fn_advisor_review`). Fold-Matrix → `docs/reference/finance.md`.
 - Das Tool reicht nur `r->'<key>'->>'note'` durch (null-sicher); persistent-negative Folds laufen über `core.fn_should_notify` (Meldung nur beim Übergang).
 - Belegte Ausnahme „billig“: `savings_funding` (eine Projektion je Deckungs-Konto, Budget ≤ 0,25 s je Tool; Rückfrage als Freitext, keine Buttons) → `docs/reference/finance.md` *Event-Fold-Schicht*.
-- Jeder `alert` und der `digest` tragen ein paket-gerendertes deutsches `text`-Feld — die generischen Core-Crons kennen keine finance-Felder. Drift nur über handelbare Blöcke (Depot + Cash); Immobilie/Vorsorge/p2p/Festgeld nie im Drift. Block-Join auf den stabilen `key`, nie auf den Namen.
+- Drift nur über handelbare Blöcke (Depot + Cash); Immobilie/Vorsorge/p2p/Festgeld nie im Drift. Block-Join auf den stabilen `key`, nie auf den Namen.
 - `risk_profile` bleibt grob (`low|medium|high`), kein gespeicherter Horizont (Core-Denylist), kein `risk_need`.
 - **Plan-Lücken:** `finance.fn_plan_gaps` ist die eine Adresse für „was fehlt am aktiven Plan“; `fn_render_plan_facts` zeigt daraus die Header-Zeile `Plan gaps:`. Der Katalog darin und die Liste im Berater-Prompt müssen gleich sein (`contract_lint` 28). Onboarding-Sektionen mit `"gates_advisor": false` sperren den Berater-Eingang nicht.
 
@@ -53,7 +53,7 @@ Buchhalter (`agent.finance`, CQRS) + Berater (`agent.finance_advisor`, bucht nie
 ## Trade-Fee-Regel (Aktien/ETF/Crypto)
 
 - Order-Gebühr ist in `amount` gefaltet und zusätzlich in `order_fee` gespeichert (Netto-Kurswert = `amount + order_fee`). Buy = eine Tx `category='buy'`, `amount = -(shares*price + fee)`; Sell = eine Tx `category='sell'`, `amount = +(shares*price - fee)`.
-- `average_purchase_price` = gleitender Durchschnitt (`fn_holding_avg_cost`, chronologisch): Verkäufe senken die Kostenbasis anteilig, ein Nachkauf nach (Teil-/Voll-)Verkauf mittelt mit dem Rest-Bestand → Sell-Gebühren verfälschen das avg nie. `category='fee'` nur für Nicht-Trade-Gebühren (Depot-/Kontoführung). Der Agent fragt aktiv nach der Order-Gebühr.
+- `average_purchase_price` = gleitender Durchschnitt (`fn_holding_avg_cost`, chronologisch): Verkäufe senken die Kostenbasis anteilig, ein Nachkauf nach (Teil-/Voll-)Verkauf mittelt mit dem Rest-Bestand → Sell-Gebühren verfälschen das avg nie. `category='fee'` nur für Nicht-Trade-Gebühren (Depot-/Kontoführung).
 - **Kostenbasis je Kauf:** normal = `|amount|` (abgebuchter Cent-Betrag inkl. Gebühr, Broker-Konvention); nur Bestandsübernahme speichert `unit_price` (der genannte Einstand) und rechnet `shares × unit_price + fee` — nie aus einem gerundeten Betrag zurückrechnen. Einheitswerte (Kurs, „1 Einheit in EUR") nur über `fn_to_eur_unrounded`, Beträge über `fn_to_eur` (Cent).
 
 ## „Kein-Schritt-vergessen": Invarianten-Checkliste

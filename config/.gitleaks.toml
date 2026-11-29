@@ -2,7 +2,7 @@
 # step (full tree + history). This is the second secret net beside the hygiene-layer
 # detect-private-key (which only catches PEM key blocks). Our policy: no secret ever enters the
 # tracked tree (secrets live in the n8n credential store / core.secret / gitignored .env; the
-# pull pipeline redacts the owner Telegram id to __OWNER_CHAT_ID__).
+# workflow build redacts the owner Telegram id to __OWNER_CHAT_ID__).
 #
 # This extends gitleaks' built-in ruleset and adds a documented allowlist only for
 # verified false positives (synthetic test fixtures, the redaction placeholder). Every allowlist
@@ -16,7 +16,7 @@ useDefault = true
 [[allowlists]]
 description = "Verified non-secrets (synthetic fixtures + redaction placeholder)"
 # Precise regexes (not whole-file paths) so a real secret added later is still caught:
-#  - __OWNER_CHAT_ID__: the pull pipeline's redaction placeholder for the owner Telegram id.
+#  - __OWNER_CHAT_ID__: the workflow build's redaction placeholder for the owner Telegram id.
 #  - __<word>_\d+: synthetic `__`-sentinel test values. Old commits still carry such keys and the CI
 #    gitleaks job scans the full history, so the pattern must stay. Present working-tree matches are
 #    synthetic fixtures only (e.g. tests/db/finance/test_schedule_dom_domain.sql). Real secrets never

@@ -152,6 +152,10 @@ const UI_TEXT = {
     "core.desktop.common.view_report": "Fehlerbericht ansehen",
     "core.desktop.core.busy_text": "Das dauert beim ersten Mal ein paar Minuten.",
     "core.desktop.core.busy_title": "Der Fragebogen wird vorbereitet",
+    "core.desktop.core.step_download": "lifeagents wird heruntergeladen",
+    "core.desktop.core.step_download_progress": "lifeagents wird heruntergeladen ({done} MB von {total} MB)",
+    "core.desktop.core.step_ready": "Alles bereit",
+    "core.desktop.core.step_start": "Module werden gestartet",
     "core.desktop.docker.busy_text": "Ist Docker auf diesem {machine} schon da, und läuft es?",
     "core.desktop.docker.busy_title": "Docker wird geprüft",
     "core.desktop.done.backup": "Deine Daten werden ab jetzt jeden Tag in den gewählten Ordner gesichert.",
@@ -517,6 +521,10 @@ const UI_TEXT = {
     "core.desktop.common.view_report": "View error report",
     "core.desktop.core.busy_text": "The first time this takes a few minutes.",
     "core.desktop.core.busy_title": "Preparing the questionnaire",
+    "core.desktop.core.step_download": "Downloading lifeagents",
+    "core.desktop.core.step_download_progress": "Downloading lifeagents ({done} MB of {total} MB)",
+    "core.desktop.core.step_ready": "All set",
+    "core.desktop.core.step_start": "Starting modules",
     "core.desktop.docker.busy_text": "Is Docker already on this {machine}, and is it running?",
     "core.desktop.docker.busy_title": "Checking Docker",
     "core.desktop.done.backup": "From now on your data is backed up every day to the folder you chose.",
@@ -882,6 +890,10 @@ const UI_TEXT = {
     "core.desktop.common.view_report": "오류 보고서 보기",
     "core.desktop.core.busy_text": "처음에는 몇 분 걸려요.",
     "core.desktop.core.busy_title": "설정 질문을 준비하는 중",
+    "core.desktop.core.step_download": "lifeagents를 내려받는 중",
+    "core.desktop.core.step_download_progress": "lifeagents를 내려받는 중 ({total} MB 중 {done} MB)",
+    "core.desktop.core.step_ready": "모두 준비됐어요",
+    "core.desktop.core.step_start": "모듈을 시작하는 중",
     "core.desktop.docker.busy_text": "이 {machine}에 Docker가 이미 있고 실행 중인지 확인해요",
     "core.desktop.docker.busy_title": "Docker 확인 중",
     "core.desktop.done.backup": "이제부터 데이터가 매일 고른 폴더에 백업돼요.",
@@ -1628,14 +1640,46 @@ const SCREENS = {
     });
   },
 
+  // Drei Schritte aus dem Ereignis core-progress (core_start::Progress): laden (MB, total_mb 0 = Größe unbekannt), starten, bereit.
   async coreStart() {
-    busy('questions', t('core.desktop.core.busy_title'), t('core.desktop.core.busy_text'));
+    const order = ['download', 'start', 'ready'];
+    let stage = 'download';
+    let mb = [0, 0];
+    const label = (s, current) => {
+      if (s === 'download' && current && mb[1]) return t('core.desktop.core.step_download_progress', { done: mb[0], total: mb[1] });
+      return t('core.desktop.core.step_' + s);
+    };
+    const draw = () => {
+      const i = order.indexOf(stage);
+      const mark = (k) => (k < i || stage === 'ready' ? 'ok' : k === i ? 'run' : '');
+      show('core-start', {
+        step: 'questions',
+        title: t('core.desktop.core.busy_title'),
+        body: [
+          stage === 'ready' ? null : h('p', { class: 'lead' }, t('core.desktop.core.busy_text')),
+          steps(order.map((s, k) => [mark(k), label(s, k === i)])),
+          stage === 'download' && mb[1] ? bar(mb[0], mb[1]) : null,
+        ],
+      });
+    };
+    const off = await listen('core-progress', (p) => {
+      stage = p.stage;
+      if (p.stage === 'download') mb = [p.done_mb, p.total_mb];
+      draw();
+    });
+    draw();
     try {
       await invoke('start_core');
     } catch (e) {
       if (e === 'compose-missing') return SCREENS.wizardMissing();
       return failed(e, () => SCREENS.coreStart());
+    } finally {
+      off();
     }
+    // „Alles bereit“ kurz stehen lassen, bevor der Fragebogen das Fenster übernimmt.
+    stage = 'ready';
+    draw();
+    await new Promise((r) => setTimeout(r, 800));
     return SCREENS.wizard();
   },
 

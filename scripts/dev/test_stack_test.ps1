@@ -279,7 +279,7 @@ $mk = @(Get-TestStackNodeUnitCreateArgs -Project 's4t3b' -Unit 'n8ntest-gwt-mock
 Assert-That ($mk[0] -eq 'create' -and $mk[($mk.IndexOf('--network') + 1)] -eq 'container:s4t3b-anchor' -and $mk -contains 'MOCK_LLM_PORT=8096') 'Attrappen-Einheit: docker create im Namensraum des anchor (danach docker cp, docker start)'
 Assert-That ($mk[-1] -eq '/tmp/gwtest_mock.js' -and $mk[-2] -eq 's4t3b-master:wt') 'Attrappen-Einheit: node + Skript im master-Abbild'
 
-foreach ($s in @('update_chat_test', 'bot_menu_test', 'backup_test')) {
+foreach ($s in @('update_chat_test', 'bot_menu_test', 'backup_test', 'cron_text_test')) {
     $p = Join-Path $repo "scripts\dev\$s.ps1"
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($p, [ref]$null, [ref]$null)
     $sus = @(Get-SuiteCommands $p 'Suspend-TestTimers')
@@ -360,6 +360,35 @@ $snapNames = Get-TestStackNames 's4t0'
 Assert-That (Test-Throws { New-TestStackSnapshot $snapNames @('pgdata', 'var_la') 'k1' 'C:/x' }) 'Schnappschuss: abgebrochene Kopie wirft'
 Assert-That ($script:snapVols.Count -eq 0) 'Schnappschuss: nach abgebrochener Kopie bleibt kein Volume mit Schluessel zurueck'
 Assert-That ($null -eq (Get-TestStackSnapshotKeyStored $snapNames @('pgdata', 'var_la'))) 'Schnappschuss: der naechste -Reset findet keinen passenden Schluessel'
+
+# --- Mock-LLM-Szenarien zur Laufzeit + verbundfaehige Treiber -------------------------------------------------------------
+# Die Zusatz-Szenarien gehen als POST /__scenarios an die Attrappe, byte-genau ueber stdin (Umlaute), auf beiden Unterbauten
+# gleich. Docker ist hier eine Attrappe (ueberschreibt Invoke-NativeStdinBytes, darum am Dateiende).
+$script:scnCalls = @(); $script:scnCode = 0
+function Invoke-NativeStdinBytes {
+    param([string]$FilePath, [string[]]$ArgumentList = @(), [string]$InputText = '', [switch]$CaptureOutput)
+    $script:scnCalls += [pscustomobject]@{ Args = $ArgumentList; Text = $InputText }
+    return [pscustomobject]@{ Code = $script:scnCode; Output = @('nein') }
+}
+Assert-That ([bool](Get-Command Set-TestMockLlmScenarios -ErrorAction SilentlyContinue)) 'Helfer Set-TestMockLlmScenarios vorhanden'
+if (Get-Command Set-TestMockLlmScenarios -ErrorAction SilentlyContinue) {
+    Set-TestMockLlmScenarios -Container 's4t0-master' -Scenarios @(@{ match = 'A'; final = 'b' })
+    Set-TestMockLlmScenarios -Container 's4t0-master' -Port 8123
+    $one = $script:scnCalls[0]; $none = $script:scnCalls[1]
+    Assert-That (($one.Args -join ' ') -eq 'exec -i s4t0-master curl -sS --fail -X POST -H Content-Type: application/json --data-binary @- http://127.0.0.1:8088/__scenarios') 'Szenarien: curl im Ziel-Container, Inhalt ueber stdin'
+    Assert-That ($one.Text.StartsWith('[') -and @($one.Text | ConvertFrom-Json).Count -eq 1) 'Szenarien: auch ein einzelnes Szenario bleibt eine Liste'
+    Assert-That (($none.Text -replace '\s', '') -eq '[]' -and ($none.Args -join ' ').EndsWith('http://127.0.0.1:8123/__scenarios')) 'Szenarien: ohne -Scenarios eine leere Liste (loeschen), Port waehlbar'
+    $script:scnCode = 22
+    Assert-That (Test-Throws { Set-TestMockLlmScenarios -Container 's4t0-master' }) 'Szenarien: Fehler der Attrappe bricht ab'
+}
+# Diese Treiber laufen auch im Verbund: dort gibt es weder systemd noch /opt/mock_llm.
+foreach ($f in @('cron_text_test.ps1', 'plan_rollout_test.ps1', 'monitor_probe_test.ps1')) {
+    $t = [System.IO.File]::ReadAllText((Join-Path $repo "scripts\dev\$f"))
+    Assert-That ($t -notmatch '/opt/mock_llm|systemctl|journalctl|systemd-run') "$f ohne klassischen Sonderweg (/opt/mock_llm, systemd)"
+}
+foreach ($f in @(Get-ChildItem (Join-Path $repo 'tests\agent\*\cron_text_cases.json'))) {
+    Assert-That ([System.IO.File]::ReadAllText($f.FullName) -notmatch '"stop_units"') "$($f.Directory.Name)/cron_text_cases.json ohne systemd-Einheiten (pause_timers)"
+}
 
 Write-Host "test_stack_test: $failed Fehler."
 exit $failed

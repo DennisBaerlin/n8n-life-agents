@@ -20,8 +20,8 @@
 --     persona.reactions_enabled.
 --   Eingabe p: {chat_id, message_id, event:'seen'|'reply', signal, mood, react_only, has_text, tool_called, reply_ok,
 --       run_started_at (timestamptz), sticker}
---   Rueckgabe: {ok:true, emoji:text|null, kind:'seen'|'done'|'answer'|null}  (nie RAISE -> ein Fehler kostet nur
---     die Reaktion)
+--   Rueckgabe: {ok:true, emoji:text|null, kind:'seen'|'done'|'answer'|null}  (RAISE nur bei config_missing; jeder
+--     andere Fehler kostet nur die Reaktion)
 --   Tests: tests/db/core/test_fn_claim_reaction.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_claim_reaction(p jsonb)
@@ -42,7 +42,7 @@ DECLARE
     v_kind    text;
     v_id      bigint;
 BEGIN
-    IF COALESCE(core.fn_config_get('core', 'persona', 'reactions_enabled'), 'true') <> 'true' THEN
+    IF core.fn_config_require('core', 'persona', 'reactions_enabled') <> 'true' THEN
         RETURN v_none;
     END IF;
     BEGIN
@@ -100,8 +100,10 @@ BEGIN
     END IF;
 
     RETURN jsonb_build_object('ok', true, 'emoji', v_emoji, 'kind', v_kind);
-EXCEPTION WHEN OTHERS THEN
-    RETURN v_none;
+-- Eine fehlende Einstellung (config_missing) bleibt laut; alles andere: lieber kein Sticker als ein Abbruch.
+EXCEPTION
+    WHEN SQLSTATE 'P0002' THEN RAISE;
+    WHEN OTHERS THEN RETURN v_none;
 END;
 $$;
 

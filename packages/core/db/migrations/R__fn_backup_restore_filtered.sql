@@ -9,7 +9,9 @@
 --       (deren Live-persons[] leeren, nur fuer Kontexte, die das Bundle mitbringt; sonst verloere ein Bundle
 --       ohne sie die Live-Facts / der Orphan-Check blockte den family-Write). Form-getrieben ueber den
 --       reservierten Core-Key persons[] statt des Literals finance_profile (bewusst nicht registry-getrieben:
---       das Bundle ist Daten, die Registry kann zum Restore-Zeitpunkt abweichen).
+--       das Bundle ist Daten, die Registry kann zum Restore-Zeitpunkt abweichen). Immer geschrieben werden description,
+--       agent_name, load_strategy, content und metadata ({} ohne Schluessel), jede weitere Spalte nur, wenn die Zeile
+--       ihren Schluessel traegt; id, created_at und updated_at nie.
 --     * agent.monitor_triggers (origin='user'): DELETE origin='user' (observations CASCADE) + Fresh-id-
 --       Insert (kein UNIQUE(domain,lower(label))-Bruch gegen bestehende user-Zeilen; nichts referenziert
 --       Trigger-ids ausser den ausgeschlossenen observations).
@@ -67,6 +69,7 @@ DECLARE
     v_mt_n    INT := 0;
     v_cols    TEXT;
     v_missing TEXT;
+    v_new     BOOLEAN;
 BEGIN
     -- agent.monitor_triggers: user-Zeilen wipen + Fresh-id-Insert.
     IF jsonb_typeof(v_mt) = 'array' THEN
@@ -116,8 +119,7 @@ BEGIN
           AND EXISTS (SELECT 1 FROM jsonb_array_elements(v_cc) c WHERE c->>'name' = lc.name);
 
         -- Phase 1+2: family zuerst (ORDER BY name <> 'family'), dann die uebrigen Kontexte. Protected/
-        -- managed Contexts werden per UPDATE ersetzt (nie DELETE, der Protect-Trigger blockte). managed_by/
-        -- package aus dem Bundle (COALESCE haelt den Bestandswert bzw. defaultet agent/Paket beim INSERT).
+        -- managed Contexts werden per UPDATE ersetzt (nie DELETE, der Protect-Trigger blockte).
         FOR v_row IN SELECT * FROM jsonb_array_elements(v_cc) c
                      ORDER BY (c->>'name' <> 'family'), c->>'name' LOOP
             -- Backups von vor dem Textkatalog (core:V027) tragen Freitext-Sprachen ("Deutsch"): vor dem Write
@@ -135,23 +137,34 @@ BEGIN
                                   THEN e.pp - 'persona' ELSE e.pp END ORDER BY e.ord), '[]'::jsonb)
                       FROM jsonb_array_elements(v_row->'metadata'->'facts'->'persons') WITH ORDINALITY AS e(pp, ord)));
             END IF;
-            UPDATE agent.core_contexts
-            SET description   = v_row->>'description',
-                agent_name    = NULLIF(v_row->>'agent_name',''),
-                load_strategy = v_row->>'load_strategy',
-                content       = v_row->>'content',
-                managed_by    = COALESCE(NULLIF(v_row->>'managed_by',''), managed_by),
-                package       = COALESCE(NULLIF(v_row->>'package',''),    package),
-                metadata      = COALESCE(v_row->'metadata', '{}'::jsonb)
-            WHERE name = v_row->>'name';
-            IF NOT FOUND THEN
-                INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, managed_by, package, metadata)
-                VALUES (v_row->>'name', v_row->>'description', NULLIF(v_row->>'agent_name',''),
-                        v_row->>'load_strategy', v_row->>'content',
-                        COALESCE(NULLIF(v_row->>'managed_by',''), 'agent'),
-                        COALESCE(NULLIF(v_row->>'package',''), 'core'),
-                        COALESCE(v_row->'metadata', '{}'::jsonb));
+            -- Fester Teil: diese Spalten werden immer geschrieben, auch wenn der Schluessel fehlt. Leeres managed_by/package
+            -- faellt weg (UPDATE haelt den Bestand, INSERT nimmt unten agent/core).
+            IF COALESCE(v_row->>'managed_by', '') = '' THEN v_row := v_row - 'managed_by'; END IF;
+            IF COALESCE(v_row->>'package', '') = '' THEN v_row := v_row - 'package'; END IF;
+            v_row := v_row || jsonb_build_object('description', v_row->>'description', 'agent_name', NULLIF(v_row->>'agent_name',''),
+                                           'load_strategy', v_row->>'load_strategy', 'content', v_row->>'content',
+                                           'metadata', COALESCE(v_row->'metadata', '{}'::jsonb));
+            IF NOT EXISTS (SELECT 1 FROM agent.core_contexts c WHERE c.name = v_row->>'name') THEN
+                v_row := '{"managed_by":"agent","package":"core"}'::jsonb || v_row;
+                v_new := true;
+            ELSE
+                v_new := false;
             END IF;
+            -- Spaltenliste aus dem Katalog, begrenzt auf die Schluessel der Zeile: eine spaeter ergaenzte Spalte reist ohne
+            -- Aenderung hier mit; fehlt ihr Schluessel (aeltere Sicherung), bleibt der Bestand bzw. greift der Standard.
+            SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position)
+            INTO v_cols
+            FROM information_schema.columns
+            WHERE table_schema = 'agent' AND table_name = 'core_contexts'
+              AND is_generated = 'NEVER' AND column_name NOT IN ('id', 'created_at', 'updated_at')
+              AND v_row ? column_name;
+            EXECUTE format(
+                CASE WHEN v_new
+                     THEN 'INSERT INTO agent.core_contexts (%1$s) SELECT %1$s FROM jsonb_populate_record(NULL::agent.core_contexts, $1)'
+                     ELSE 'UPDATE agent.core_contexts SET (%1$s) = (SELECT %1$s FROM jsonb_populate_record(NULL::agent.core_contexts, $1))'
+                          ' WHERE name = $1->>''name'''
+                END, v_cols)
+            USING v_row;
             v_cc_n := v_cc_n + 1;
         END LOOP;
     END IF;

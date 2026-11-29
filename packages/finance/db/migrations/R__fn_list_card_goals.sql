@@ -1,0 +1,84 @@
+-- ============================================================
+-- finance.fn_list_card_goals(p jsonb) (READ) — Liste „Sparziele“ im Chat (Listen-Karte v1, §3.13)
+--   Handler der Registry chat_lists (Schluessel goals). Quelle finance.savings_goal_progress (status active) +
+--   finance.savings_goals.kind. Gruppen: reserves (Instandhaltung, Notreserve) · goals · kids (Beguenstigte role child;
+--   zaehlen in keine Summe).
+--   Zeile: Zeichen nach kind (finance.fn_list_symbol), Wert = gespart in EUR, Zusatz „von {Ziel}“ nur mit Zielbetrag;
+--   Einzelheiten Beguenstigte (nur Kinder-Ziele), Zieldatum und Sparrate (finance.list.detail.goal_rate, Teile aus finance.fn_app_order_line). Rueckstand und Deckung zeigt die
+--   Uebersicht (ein Urteil, ein Zuhause), nicht die Liste.
+--   Note „zusammen {sum} gespart“ ohne Kinder; entfaellt bei has_fx_gap.
+--   Sichtbarkeit: nur owner/partner, sonst forbidden. SECURITY DEFINER + gepinnter search_path + REVOKE PUBLIC.
+--   p: {person_id} (Pflicht)
+--   RUECKGABE: Listen-Karte v1 (gaps leer) | {ok:false, code: forbidden|bad_request}
+--   Tests: tests/db/finance/test_fn_list_card_goals.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_list_card_goals(p jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, finance, core, pg_temp
+AS $$
+DECLARE
+    v_res  jsonb;
+    v_goal jsonb;
+    v_kids jsonb;
+    v_n    int;
+    v_n_res int;
+    v_sum  numeric;
+    v_gap  boolean;
+BEGIN
+    IF core.fn_is_free_sql_session() THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'forbidden');
+    END IF;
+    IF jsonb_typeof(p) IS DISTINCT FROM 'object' OR jsonb_typeof(p -> 'person_id') IS DISTINCT FROM 'string' THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'bad_request');
+    END IF;
+    IF NOT core.fn_app_sees_household(p ->> 'person_id') THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'forbidden');
+    END IF;
+
+    WITH rws AS (
+        SELECT sg.kind, COALESCE(hp.role = 'child', false) AS kid, sp.name, sp.current_amount, sp.has_fx_gap,
+               jsonb_build_object(
+                   'symbol', finance.fn_list_symbol('goal', sg.kind::text),
+                   'name', sp.name,
+                   'value', core.fn_ui_money(COALESCE(sp.current_amount, 0), 'EUR'),
+                   'note', CASE WHEN sp.target_amount IS NOT NULL THEN core.fn_ui_tpl('finance.list.value.goal_target',
+                                    jsonb_build_object('target', core.fn_ui_money(sp.target_amount, 'EUR'))) END,
+                   'detail', core.fn_list_parts(
+                       CASE WHEN hp.role = 'child' THEN to_jsonb(hp.full_name) END,
+                       CASE WHEN sp.target_date IS NOT NULL THEN core.fn_ui_tpl('finance.list.detail.goal_date',
+                                jsonb_build_object('date', core.fn_ui_date(sp.target_date))) END,
+                       CASE WHEN ol.l IS NOT NULL THEN core.fn_ui_tpl('finance.list.detail.goal_rate',
+                                jsonb_build_object('amount', ol.l -> 'params' -> 'amount', 'rhythm', ol.l -> 'params' -> 'rhythm')) END),
+                   'flag', NULL,
+                   'kid', COALESCE(hp.role = 'child', false)) AS r
+          FROM finance.savings_goal_progress sp
+          JOIN finance.savings_goals sg ON sg.id = sp.id
+          LEFT JOIN core.fn_household_persons() hp ON hp.person_id = sp.beneficiary_person_id
+          LEFT JOIN LATERAL (SELECT finance.fn_app_order_line(finance.fn_recurring_current(sp.recurring_payment_id, current_date)) AS l) ol ON true
+         WHERE sp.status = 'active'
+    )
+    SELECT count(*), count(*) FILTER (WHERE kind <> 'goal'), sum(current_amount) FILTER (WHERE NOT kid),
+           bool_or(has_fx_gap) FILTER (WHERE NOT kid),
+           jsonb_agg(r ORDER BY kind DESC, lower(name)) FILTER (WHERE NOT kid AND kind <> 'goal'),
+           jsonb_agg(r ORDER BY lower(name)) FILTER (WHERE NOT kid AND kind = 'goal'),
+           jsonb_agg(r ORDER BY lower(name)) FILTER (WHERE kid)
+      INTO v_n, v_n_res, v_sum, v_gap, v_res, v_goal, v_kids FROM rws;
+
+    -- Kopfzeile nennt Ruecklagen und Sparziele getrennt (wie die Gruppen); Kinder-Ziele zaehlen bei ihrer Art.
+    RETURN core.fn_list_card_result(v_n, '{}'::jsonb, core.fn_ui_tpl('finance.list.title.goals'),
+        CASE WHEN v_n_res > 0 AND v_n > v_n_res THEN core.fn_ui_tpl('core.list.pair', jsonb_build_object(
+                     'a', core.fn_list_count('finance.list.count.reserve_one', 'finance.list.count.reserve_other', v_n_res),
+                     'b', core.fn_list_count('finance.list.count.goal_one', 'finance.list.count.goal_other', v_n - v_n_res)))
+             WHEN v_n_res > 0 THEN core.fn_list_count('finance.list.count.reserve_one', 'finance.list.count.reserve_other', v_n_res)
+             WHEN v_n > 0 THEN core.fn_list_count('finance.list.count.goal_one', 'finance.list.count.goal_other', v_n) END,
+        CASE WHEN v_sum IS NOT NULL AND NOT COALESCE(v_gap, false)
+             THEN core.fn_ui_tpl('finance.list.note.saved', jsonb_build_object('sum', core.fn_ui_money(v_sum, 'EUR'))) END,
+        ARRAY[core.fn_list_group('reserves', core.fn_ui_tpl('finance.list.group.reserves'), v_res),
+              core.fn_list_group('goals', core.fn_ui_tpl('finance.list.group.goals'), v_goal),
+              core.fn_list_group('kids', core.fn_ui_tpl('core.list.group_kids'), v_kids, NULL, NULL, true)]);
+END;
+$$;
+REVOKE ALL ON FUNCTION finance.fn_list_card_goals(jsonb) FROM public;
+-- EXECUTE an finance_rw: core.fn_provision_package_roles (Bulk); finance_ro/core_ro bekommen ihn nicht (DEFINER).

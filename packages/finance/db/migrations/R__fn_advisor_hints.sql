@@ -24,7 +24,7 @@
 CREATE OR REPLACE FUNCTION finance.fn_advisor_hints(p_domain text DEFAULT 'finance')
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
-    v_stale CONSTANT numeric := COALESCE(NULLIF(core.fn_config_get('finance', 'finance', 'statement_stale_days'), '')::numeric, 45);
+    v_stale CONSTANT numeric := core.fn_config_require('finance', 'finance', 'statement_stale_days')::numeric;
     v_raw   jsonb;
     v_named text[];
 BEGIN

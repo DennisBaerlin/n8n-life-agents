@@ -102,7 +102,7 @@
 #       laut Positivliste (fester Projektname, nie prune/--all/ps -q ...). Lexer erkennt die Befehls-Stellung. Selbst-Asserts.
 #       Einzige Ausnahme: provisioning/setup.sh (eigenstaendiges Asset ohne lib/) mit eigener, enger Positivliste.
 #   (33) COMPOSE-PINS: compose.yml/master.Dockerfile per Digest, n8n, Postgres und Node = Pins aus provision.sh, mem_limit +
-#       Label + Namens-Vorsatz je Dienst, externe Volumes = LA_STATE_VOLUMES, Patch-Mount je n8n-Korrektur. Selbst-Asserts.
+#       Label + Namens-Vorsatz je Dienst, externe Volumes = LA_STATE_VOLUMES, genau ein Patch-Mount je n8n-Korrektur (subpath <id>@<N8N_VERSION>), keiner ohne. Selbst-Asserts.
 #   (34) RAND-PFADE: eine Liste oeffentlicher Pfade (common.sh LA_PUBLIC_PATHS) fuer CLI und Rand, keine zweite; Editor/Wizard aus
 #       dem eigenen Namensraum gesperrt, `admin off` in jeder Caddy-Konfiguration. Selbst-Asserts.
 #   (35) KNOPF-STUFE: ein Registry-Prefix, der per Knopf ohne HITL-Gate anlegt (rsug), bleibt an die Freigabe-Stufe
@@ -118,6 +118,7 @@
 #   (42) Test-Zugaenge in CI: ein Workflow, der TEST_-Secrets oder das Environment install-test nennt, laeuft nur per
 #       schedule/workflow_dispatch, liest Secrets nur im env: eines Schritts eines Jobs mit environment install-test,
 #       ohne Sammel-Zugriff, Eingaben im Befehl, ungepinnte Actions oder Artefakte. Selbst-Asserts.
+#   (43) LISTEN IM CHAT: chat_lists-Eintraege gueltig, Handler im eigenen Schema, Keys eindeutig (scripts/lib/contract_lint_chat_lists.ps1).
 #
 # Gerichtete Checks (Payload SUBSET-OF fn-Reads), bewusst keine Gleichheit: fns lesen auch
 # berechnete/aufgeloeste Keys, die kein Tool sendet. Umgekehrte Luecken (deklarierter
@@ -588,7 +589,7 @@ if ($null -eq $coreMf) {
         }
     }
 
-    # Ein Agent, der auf eine Freigabe wartet, liefert dem aufrufenden executeWorkflow [null]; n8n 2.45.7 scheitert dann an
+    # Ein Agent, der auf eine Freigabe wartet, liefert dem aufrufenden executeWorkflow [null]; n8n 2.49.8 scheitert dann an
     # output.length (ExecuteWorkflow.node.ts), obwohl der Lauf schon parkt. Nur onError=continueRegularOutput laesst ihn
     # parken; beim Tipp ersetzt n8n das Fehler-Item durch das Agent-Ergebnis. Tragfaehiger Weg: agent.sub_dispatch_agent.
     foreach ($wid in $workflows.Keys) {
@@ -1077,13 +1078,13 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
     }
 }
 # (12g) ein `.config`-Eintrag, den ein gebauter Workflow zur Laufzeit liest
-#       (core.fn_config_get('<pkg>','<cat>','<key>')) und der leer ausgeliefert wird, muss fragbar sein (`prompt`) —
+#       (core.fn_config_get/fn_config_require('<pkg>','<cat>','<key>')) und der leer ausgeliefert wird, muss fragbar sein (`prompt`) —
 #       sonst liefe das Feature nach jeder Installation ins Leere, bis jemand die Konsole bemueht.
 $runtimeCfg = @{}
 foreach ($w in $workflows.Values) {
     foreach ($n in $w.Json.nodes) {
         $q = "$($n.parameters.query)"
-        foreach ($m in [regex]::Matches($q, "fn_config_get\(\s*'([a-z_]+)'\s*,\s*'([a-z_]+)'\s*,\s*'([a-z_]+)'")) {
+        foreach ($m in [regex]::Matches($q, "fn_config_(?:get|require)\(\s*'([a-z_]+)'\s*,\s*'([a-z_]+)'\s*,\s*'([a-z_]+)'")) {
             $runtimeCfg["$($m.Groups[1].Value)|$($m.Groups[2].Value)|$($m.Groups[3].Value)"] = $w.Name
         }
     }
@@ -2226,6 +2227,7 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
 foreach ($fn in $appHeadExcept) {
     if (-not $appHeadSeen.ContainsKey($fn)) { $errors.Add("APP-FRAGE: scripts/contract_lint.ps1 Ausnahme '$fn' ist ueberfluessig (kein app_screens-Handler mehr) -- Zeile streichen.") }
 }
+. (Join-Path $RepoRoot 'scripts\lib\contract_lint_chat_lists.ps1')   # (43) Listen im Chat
 $saHead = "--   Abschnitt x.app.s.section_a: Frage: Was?`nSELECT jsonb_build_object('title', core.fn_ui_tpl('x.app.s.section_a'), 'title', core.fn_ui_tpl('x.app.s.title'))"
 foreach ($sa in @(@{ t = $saHead; want = 0 },
                   @{ t = $saHead + "`n, 'title', core.fn_ui_tpl('x.app.s.section_b')"; want = 1 },
@@ -2468,7 +2470,7 @@ foreach ($sa in @(
 #     (provision.sh N8N_VERSION/PG_VERSION/NODE_MAJOR) und gegen die Schutzregeln des Verbunds: jedes Image per Digest
 #     (ein Pull verschiebt nie ein Tag des Nachbarn), jeder Dienst mit mem_limit, Label und Namens-Vorsatz, keine
 #     Bind-Mounts ausser dem Docker-Socket, die externen Volumes = LA_STATE_VOLUMES (lib/runtime.sh), je n8n-Korrektur
-#     (lib/n8n_patches.sh) genau ein Patch-Mount auf das Verzeichnis der Datei. Sonst liefe der Docker-Weg still mit einer
+#     (lib/n8n_patches.sh) genau ein Patch-Mount auf das Verzeichnis der Datei, subpath <id>@<N8N_VERSION>, kein Mount ohne Korrektur. Sonst liefe der Docker-Weg still mit einer
 #     anderen n8n-/Postgres-Fassung als die CLI.
 # ---------------------------------------------------------------
 function Get-ComposePinIssues([string]$Cy, [hashtable]$Pin, [string[]]$StateVols, [object[]]$Patches) {
@@ -2505,11 +2507,18 @@ function Get-ComposePinIssues([string]$Cy, [hashtable]$Pin, [string[]]$StateVols
     foreach ($v in $ext) {
         if ($Cy -notmatch ("(?m)^  ${v}:[ \t]*\r?\n\s+external:\s*true[ \t]*\r?\n\s+name:\s*\`$\{LA_PROJECT:-lifeagents\}_${v}\s*$")) { $iss.Add("externes Volume '$v' ohne name `${LA_PROJECT:-lifeagents}_$v (rt_volumes_ensure legt genau diesen Namen an).") }
     }
+    # subpath = <id>@<N8N_VERSION>: sonst hinge ein vergessener oder alter Eintrag Dateien einer anderen n8n-Fassung ein (lib/n8n_patches.sh).
+    $mounts = @(foreach ($m in [regex]::Matches($Cy, '(?m)^\s+source:\s*n8n_patches\s*\r?\n((?:[ \t]+(?!-\s)\S[^\n]*\n?){1,6})')) {
+        @{ Target = [regex]::Match($m.Groups[1].Value, '(?m)^\s+target:\s*(\S+)').Groups[1].Value; Sub = [regex]::Match($m.Groups[1].Value, '(?m)^\s+subpath:\s*(\S+)').Groups[1].Value } })
+    foreach ($mt in $mounts) {
+        $mid = $mt.Sub -replace '@.*$', ''
+        if (@($Patches | ForEach-Object { $_.Id }) -notcontains $mid) { $iss.Add("Patch-Mount '$($mt.Sub)' ohne Korrektur in lib/n8n_patches.sh -- Mount streichen.") }
+        elseif ($mt.Sub -ne "$mid@$($Pin.N8N_VERSION)") { $iss.Add("Patch-Mount '$($mt.Sub)': subpath muss '$mid@$($Pin.N8N_VERSION)' lauten (Ordner aus dem Image der gepinnten n8n-Fassung).") } }
     foreach ($p in $Patches) {
         $tail = (($p.Path -split 'node_modules/')[-1]) -replace '/[^/]+$', ''   # Verzeichnis der Datei (Mount = Verzeichnis)
-        $mm = [regex]::Matches($Cy, ('(?m)^\s+target:\s*(\S+)[^\n]*\n(?:\s+\S.*\r?\n){0,3}?\s+subpath:\s*' + [regex]::Escape("$($p.Id)") + '\s*$'))
-        if ($mm.Count -ne 1) { $iss.Add("n8n-Korrektur '$($p.Id)' hat $($mm.Count) Patch-Mount(s) (subpath $($p.Id), erwartet genau 1).") }
-        elseif (-not $mm[0].Groups[1].Value.EndsWith("/$tail")) { $iss.Add("Patch-Mount '$($p.Id)' zielt auf '$($mm[0].Groups[1].Value)', passt nicht zu '$tail' (lib/n8n_patches.sh).") }
+        $mm = @($mounts | Where-Object { ($_.Sub -replace '@.*$', '') -eq $p.Id })
+        if ($mm.Count -ne 1) { $iss.Add("n8n-Korrektur '$($p.Id)' hat $($mm.Count) Patch-Mount(s) (subpath $($p.Id)@$($Pin.N8N_VERSION), erwartet genau 1).") }
+        elseif (-not $mm[0].Target.EndsWith("/$tail")) { $iss.Add("Patch-Mount '$($p.Id)' zielt auf '$($mm[0].Target)', passt nicht zu '$tail' (lib/n8n_patches.sh).") }
     }
     return , $iss
 }
@@ -2536,30 +2545,10 @@ if (Test-Path $composePath) {
         foreach ($v in $cyVars) { if ($stackVars -notcontains $v) { $errors.Add("COMPOSE-PINS: compose.yml interpoliert $v, LA_STACK_VARS (lib/runtime.sh) kennt es nicht -- Kern und Helfer legten den master anders an.") } }
     }
 }
-# Spiegel der Start-App: provisioning/desktop/core/src/contract.rs STATE_VOLUMES muss dieselbe Menge sein (die App
-# legt die Volumes vor dem ersten Start an). Datei fehlt (Branch ohne App) = nichts zu pruefen.
-function Get-AppStateVolumes([string]$Rs) {
-    $m = [regex]::Match($Rs, '(?s)STATE_VOLUMES\s*:\s*\[\s*&(?:''static\s+)?str\s*;\s*\d+\s*\]\s*=\s*\[(.*?)\]')
-    if (-not $m.Success) { return $null }
-    return , @([regex]::Matches($m.Groups[1].Value, '"([a-z0-9_]+)"') | ForEach-Object { $_.Groups[1].Value })
-}
+# Kern-Aufruf der Start-App (DockerCall::CoreRun) = setup.sh boot-start: dieselbe Form. Der Container-Name ist Vertrag (der
+# Kern findet darueber sein Abbild, rt_core_container); Werte, Volumes und Container legt nur der Kern an.
+# Datei fehlt (Branch ohne App) = nichts zu pruefen.
 $appContract = Join-Path $provDir 'desktop\core\src\contract.rs'
-if ((Test-Path $appContract) -and $cState.Count) {
-    $appVols = Get-AppStateVolumes ([System.IO.File]::ReadAllText($appContract, $Utf8NoBom))
-    if ($null -eq $appVols) { $errors.Add("COMPOSE-PINS: STATE_VOLUMES in provisioning/desktop/core/src/contract.rs nicht lesbar -- Check 33 ist defekt oder die Form hat sich geaendert.") }
-    elseif ((@($appVols | Sort-Object) -join ' ') -ne (@($cState | Sort-Object) -join ' ')) {
-        $errors.Add("COMPOSE-PINS: STATE_VOLUMES der Start-App ($($appVols -join ', ')) != LA_STATE_VOLUMES in lib/runtime.sh ($($cState -join ', ')) -- beide Listen gleich halten.")
-    }
-}
-foreach ($sa in @(
-    @{ n = 'App-Liste lesbar'; t = 'pub const STATE_VOLUMES: [&str; 2] = ["pgdata", "etc_la"];'; want = 'etc_la pgdata' },
-    @{ n = 'static-Form';      t = "pub const STATE_VOLUMES: [&'static str; 1] = [`n  `"pgdata`",`n];"; want = 'pgdata' })) {
-    $got = ((Get-AppStateVolumes $sa.t) | Sort-Object) -join ' '
-    if ($got -ne $sa.want) { $errors.Add("COMPOSE-PINS SELBST-ASSERT '$($sa.n)': erwartet '$($sa.want)', gefunden '$got' -- Check 33 ist defekt.") }
-}
-# Anmeldestart der Start-App (DockerCall::CoreStart) = setup.sh boot-start: derselbe Kern-Aufruf. Der Container-Name ist
-# Vertrag (der Kern findet darueber sein Abbild, rt_core_container), das Etikett entscheidet Kern oder compose start
-# (rt_image_has_core); ohne Kern-Start liefe auf einer stillgelegten Start-App-Installation n8n wieder an.
 function Get-RsConst([string]$Rs, [string]$Name) {
     $m = [regex]::Match($Rs, "(?m)^pub const $Name\s*:\s*&(?:'static\s+)?str\s*=\s*`"([^`"]+)`";")
     if ($m.Success) { return $m.Groups[1].Value } else { return $null }
@@ -2567,34 +2556,32 @@ function Get-RsConst([string]$Rs, [string]$Name) {
 function Get-BootStartBlock([string]$Sh) {
     return [regex]::Match($Sh, '(?ms)^\s*boot-start\)\s*\r?\n(.*?);;').Groups[1].Value
 }
-function Get-CoreStartArm([string]$Rs) {
-    return [regex]::Match($Rs, '(?ms)DockerCall::CoreStart \{ image \} => \{(.*?)\r?\n\s*\}').Groups[1].Value
+function Get-CoreRunArm([string]$Rs) {
+    return [regex]::Match($Rs, '(?ms)DockerCall::CoreRun \{ verb, image \} => \{(.*?)\r?\n\s*\}').Groups[1].Value
 }
 $setupPath = Join-Path $provDir 'setup.sh'
 if ((Test-Path $appContract) -and (Test-Path $setupPath)) {
     $appRs = [System.IO.File]::ReadAllText($appContract, $Utf8NoBom)
-    $coreName = Get-RsConst $appRs 'CORE_CONTAINER'; $coreLabel = Get-RsConst $appRs 'CORE_IMAGE_LABEL'; $sockMount = Get-RsConst $appRs 'DOCKER_SOCKET_MOUNT'
+    $coreName = Get-RsConst $appRs 'CORE_CONTAINER'; $sockMount = Get-RsConst $appRs 'DOCKER_SOCKET_MOUNT'
     $rtSuffix = [regex]::Match($rtTxt, "(?m)^rt_core_container\(\)\s*\{\s*printf '%s(-[a-z]+)%s'").Groups[1].Value
-    $rtLabel = [regex]::Match($rtTxt, '(?m)^rt_image_has_core\(\).*?\.Config\.Labels "([^"]+)"').Groups[1].Value
     $boot = Get-BootStartBlock ([System.IO.File]::ReadAllText($setupPath, $Utf8NoBom))
-    if (-not $coreName -or -not $coreLabel -or -not $sockMount) { $errors.Add("COMPOSE-PINS: CORE_CONTAINER/CORE_IMAGE_LABEL/DOCKER_SOCKET_MOUNT in provisioning/desktop/core/src/contract.rs nicht lesbar -- Check 33 ist defekt oder die Form hat sich geaendert.") }
-    elseif (-not $rtSuffix -or -not $rtLabel -or -not $boot) { $errors.Add("COMPOSE-PINS: rt_core_container/rt_image_has_core (lib/runtime.sh) oder boot-start (setup.sh) nicht lesbar -- Check 33 ist defekt.") }
+    if (-not $coreName -or -not $sockMount) { $errors.Add("COMPOSE-PINS: CORE_CONTAINER/DOCKER_SOCKET_MOUNT in provisioning/desktop/core/src/contract.rs nicht lesbar -- Check 33 ist defekt oder die Form hat sich geaendert.") }
+    elseif (-not $rtSuffix -or -not $boot) { $errors.Add("COMPOSE-PINS: rt_core_container (lib/runtime.sh) oder boot-start (setup.sh) nicht lesbar -- Check 33 ist defekt.") }
     else {
         if ($coreName -ne "lifeagents$rtSuffix") { $errors.Add("COMPOSE-PINS: CORE_CONTAINER der Start-App ($coreName) != rt_core_container in lib/runtime.sh (lifeagents$rtSuffix) -- der Kern faende sein Abbild nicht.") }
-        if ($coreLabel -ne $rtLabel) { $errors.Add("COMPOSE-PINS: CORE_IMAGE_LABEL der Start-App ($coreLabel) != rt_image_has_core in lib/runtime.sh ($rtLabel).") }
         foreach ($t in @('--rm', "--name `"`$P$rtSuffix`"", "--label `"io.lifeagents.install=`$P`"", '--env LA_CORE=1', "--mount $sockMount", "{{.Config.Image}}' `"`$P-master`"", 'stack start --json')) {
-            if (-not $boot.Contains($t)) { $errors.Add("COMPOSE-PINS: setup.sh boot-start ohne '$t' -- Anmeldestart der Start-App (DockerCall::CoreStart) und boot-start sind derselbe Kern-Aufruf.") }
+            if (-not $boot.Contains($t)) { $errors.Add("COMPOSE-PINS: setup.sh boot-start ohne '$t' -- Kern-Aufruf der Start-App (DockerCall::CoreRun) und boot-start sind dieselbe Form.") }
         }
-        $rsArm = Get-CoreStartArm ([System.IO.File]::ReadAllText((Join-Path $provDir 'desktop\core\src\docker.rs'), $Utf8NoBom))
-        foreach ($t in @('"run", "--rm", "--name", CORE_CONTAINER, "--label"', '{LABEL}={PROJECT}', '"--env", "LA_CORE=1", "--mount", DOCKER_SOCKET_MOUNT, image, "stack", "start", "--json"')) {
-            if (-not $rsArm.Contains($t)) { $errors.Add("COMPOSE-PINS: DockerCall::CoreStart (provisioning/desktop/core/src/docker.rs) ohne '$t' -- Anmeldestart und setup.sh boot-start sind derselbe Kern-Aufruf.") }
+        $rsArm = Get-CoreRunArm ([System.IO.File]::ReadAllText((Join-Path $provDir 'desktop\core\src\docker.rs'), $Utf8NoBom))
+        foreach ($t in @('"run", "--rm", "--name", CORE_CONTAINER, "--label"', '{LABEL}={PROJECT}', '"--env", "LA_CORE=1", "--mount", DOCKER_SOCKET_MOUNT, image, "stack"', 'verb.args()', '"--json"')) {
+            if (-not $rsArm.Contains($t)) { $errors.Add("COMPOSE-PINS: DockerCall::CoreRun (provisioning/desktop/core/src/docker.rs) ohne '$t' -- Kern-Aufruf der Start-App und setup.sh boot-start sind dieselbe Form.") }
         }
     }
 }
 foreach ($sa in @(
     @{ n = 'Konstante lesbar'; got = (Get-RsConst "pub const CORE_CONTAINER: &str = `"lifeagents-core`";`n" 'CORE_CONTAINER'); want = 'lifeagents-core' },
     @{ n = 'boot-start-Block'; got = (Get-BootStartBlock "case x in`n  boot-start)`n    exec docker run --rm img stack start --json ;;`n  *) y ;;`n").Trim(); want = 'exec docker run --rm img stack start --json' },
-    @{ n = 'CoreStart-Arm'; got = (Get-CoreStartArm "            DockerCall::CoreStart { image } => {`n                p(&mut a, &[`"run`"]);`n            }`n            DockerCall::X => {}`n").Trim(); want = 'p(&mut a, &["run"]);' })) {
+    @{ n = 'CoreRun-Arm'; got = (Get-CoreRunArm "            DockerCall::CoreRun { verb, image } => {`n                p(&mut a, &[`"run`"]);`n            }`n            DockerCall::X => {}`n").Trim(); want = 'p(&mut a, &["run"]);' })) {
     if ($sa.got -ne $sa.want) { $errors.Add("COMPOSE-PINS SELBST-ASSERT '$($sa.n)': erwartet '$($sa.want)', gefunden '$($sa.got)' -- Check 33 ist defekt.") }
 }
 # Linux-Einrichter: im Baum nur der Platzhalter MASTER_IMAGE_PIN='' (das master-Image traegt die neutrale Form, den Pin setzt erst
@@ -2642,7 +2629,7 @@ $saD = '@sha256:' + ('a' * 64)
 $saOk = "x-images:`n  busybox: &img_busybox busybox:1$saD`n  postgres: &img_postgres postgres:17$saD`n  n8n: &img_n8n n8nio/n8n:2.45.7$saD`n  node: &img_node node:24-alpine$saD`n  master: &img_master $MasterPinNeutral`n" +
         "services:`n" + ((@('sa', 'sb', 'sc', 'sd', 'se') | ForEach-Object { "  ${_}:`n    image: *img_busybox`n    container_name: `${LA_PROJECT:-lifeagents}-$_`n    labels: *labels`n    mem_limit: 8m`n" }) -join '') +
         "  master:`n    image: *img_master`n    container_name: `${LA_PROJECT:-lifeagents}-master`n    labels: *labels`n    mem_limit: 8m`n    environment:`n      LA_MASTER_IMAGE: *img_master`n" +
-        "  n8n:`n    image: *img_n8n`n    container_name: `${LA_PROJECT:-lifeagents}-n8n`n    labels: *labels`n    mem_limit: 1g`n    volumes:`n      - type: volume`n        target: /x/node_modules/@n8n/p`n        read_only: true`n        volume:`n          subpath: fix-a`n" +
+        "  n8n:`n    image: *img_n8n`n    container_name: `${LA_PROJECT:-lifeagents}-n8n`n    labels: *labels`n    mem_limit: 1g`n    volumes:`n      - type: volume`n        source: n8n_patches`n        target: /x/node_modules/@n8n/p`n        read_only: true`n        volume:`n          subpath: fix-a@2.45.7`n" +
         "volumes:`n  pgdata:`n    external: true`n    name: `${LA_PROJECT:-lifeagents}_pgdata`n"
 $saP = @(@{ Id = 'fix-a'; Path = 'pkg/node_modules/@n8n/p/f.js' })
 foreach ($sa in @(
@@ -2652,7 +2639,10 @@ foreach ($sa in @(
     @{ n = 'ohne mem_limit';   t = $saOk -replace '    mem_limit: 1g\n', '';           want = 1 },
     @{ n = 'Bind-Mount';       t = $saOk -replace '      - type: volume', "      - /srv/x:/y`n      - type: volume"; want = 1 },
     @{ n = 'Volume-Liste';     t = $saOk -replace 'pgdata', 'pgdatax';                 want = 1 },
-    @{ n = 'Patch-Mount fehlt'; t = $saOk -replace 'subpath: fix-a', 'subpath: fix-b';  want = 1 },
+    @{ n = 'Patch-Mount fehlt'; t = $saOk -replace 'subpath: fix-a', 'subpath: fix-b';  want = 2 },   # fix-a ohne Mount + fix-b ohne Korrektur
+    @{ n = 'Patch-Mount ohne Version'; t = $saOk -replace 'subpath: fix-a@2\.45\.7', 'subpath: fix-a'; want = 1 },
+    @{ n = 'Patch-Mount alte Version'; t = $saOk -replace 'subpath: fix-a@2\.45\.7', 'subpath: fix-a@2.44.4'; want = 1 },
+    @{ n = 'Patch-Mount ohne Korrektur'; t = $saOk -replace '(subpath: fix-a@2\.45\.7\n)', "`$1      - type: volume`n        source: n8n_patches`n        target: /x/node_modules/@n8n/q`n        read_only: true`n        volume:`n          subpath: fix-z@2.45.7`n"; want = 1 },
     @{ n = 'master-Pin gesetzt'; t = $saOk.Replace($MasterPinNeutral, '${LA_MASTER_IMAGE:-ghcr.io/o/r/master' + $saD + '}'); want = 0 },
     @{ n = 'master-Pin mit Tag'; t = $saOk.Replace($MasterPinNeutral, '${LA_MASTER_IMAGE:-ghcr.io/o/r/master:v1}'); want = 1 },
     @{ n = 'master ohne Anker'; t = $saOk.Replace('      LA_MASTER_IMAGE: *img_master', '      LA_MASTER_IMAGE: x'); want = 1 })) {

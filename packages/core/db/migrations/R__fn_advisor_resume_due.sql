@@ -1,7 +1,7 @@
 -- ============================================================
 -- core.fn_advisor_resume_due(p) — Erinnerung an eine angefangene Beratung (WRITE)
 --   Wer einen Plan-Entwurf liegen laesst, bekommt hoechstens zwei Nachrichten (Stufe 1 nach advisor.resume_first_days,
---   Stufe 2 nach advisor.resume_last_days, Defaults 4/14; first >= last -> Defaults), dann Ruhe. An die Liste noch offener
+--   Stufe 2 nach advisor.resume_last_days; first >= last -> config_invalid), dann Ruhe. An die Liste noch offener
 --   vereinbarter Eintraege nach dem Veroeffentlichen erinnert sie nie: die Liste kommt einmal (core.fn_plan_rollout_next),
 --   danach bleibt sie still im Menue sichtbar (handoffs_open). Die DB entscheidet und baut die Text-
 --   Struktur; der Cron agent.advisor.cron_resume_nudge rendert und sendet nur.
@@ -64,11 +64,14 @@ BEGIN
     IF NOT core.fn_in_reminder_window() THEN
         RETURN jsonb_build_object('ok', true, 'items', v_out);
     END IF;
-    v_first := COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'resume_first_days'), '')::int, 4);
-    v_last  := COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'resume_last_days'), '')::int, 14);
-    IF v_first >= v_last THEN v_first := 4; v_last := 14; END IF;
-    v_rearm := COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'resume_rearm_days'), '')::int, 14);
-    v_stale := COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'rollout_draft_stale_days'), '')::int, 30);
+    v_first := core.fn_config_require('core', 'advisor', 'resume_first_days')::int;
+    v_last  := core.fn_config_require('core', 'advisor', 'resume_last_days')::int;
+    IF v_first >= v_last THEN
+        RAISE EXCEPTION 'config_invalid: core/advisor/resume_first_days (%) must be smaller than resume_last_days (%)', v_first, v_last
+            USING ERRCODE = '22023';
+    END IF;
+    v_rearm := core.fn_config_require('core', 'advisor', 'resume_rearm_days')::int;
+    v_stale := core.fn_config_require('core', 'advisor', 'rollout_draft_stale_days')::int;
 
     FOR r IN SELECT ap.person_id FROM agent.persons ap ORDER BY ap.person_id LOOP
         v_chat := agent.fn_person_chat_id(r.person_id);

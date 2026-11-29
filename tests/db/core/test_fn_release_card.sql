@@ -173,7 +173,7 @@ BEGIN
    WHERE name = 'family';
 
   -- ---------- 10) Fenster: scheduled-Check nur im Erinnerungs-Fenster ----------
-  DELETE FROM core.config WHERE category = 'general' AND key IN ('reminders_from', 'reminders_until');
+  UPDATE core.config SET value = default_value WHERE category = 'general' AND key IN ('reminders_from', 'reminders_until');
   v_night := ((timestamp '2026-11-07 03:00') AT TIME ZONE current_setting('TimeZone'))::text;
   v_noon  := ((timestamp '2026-11-07 12:00') AT TIME ZONE current_setting('TimeZone'))::text;
   r := core.fn_release_card(jsonb_build_object('installed', 'v2.0.0', 'releases', v_rel, 'scheduled', true, 'at', v_night));
@@ -187,11 +187,11 @@ BEGIN
   IF (r->>'due')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [10d nachts ohne scheduled (Handaufruf) -> faellig]: %', r; END IF;
   r := core.fn_release_card(jsonb_build_object('installed', 'v2.0.0', 'releases', v_rel, 'scheduled', false, 'at', v_night));
   IF (r->>'due')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [10e scheduled=false -> faellig]: %', r; END IF;
-  INSERT INTO core.config (package, category, key, value) VALUES
-    ('core', 'general', 'reminders_from', '2'), ('core', 'general', 'reminders_until', '22');
+  UPDATE core.config SET value = '2' WHERE category = 'general' AND key = 'reminders_from';
+  UPDATE core.config SET value = '22' WHERE category = 'general' AND key = 'reminders_until';
   r := core.fn_release_card(jsonb_build_object('installed', 'v2.0.0', 'releases', v_rel, 'scheduled', true, 'at', v_night));
   IF (r->>'due')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [10f Fenster 2-22 per Config folgt]: %', r; END IF;
-  DELETE FROM core.config WHERE category = 'general' AND key IN ('reminders_from', 'reminders_until');
+  UPDATE core.config SET value = default_value WHERE category = 'general' AND key IN ('reminders_from', 'reminders_until');
   r := core.fn_release_card(jsonb_build_object('installed', 'v2.0.0', 'releases', v_rel, 'scheduled', true, 'at', 'kein-datum'));
   IF r->>'due' IS NULL THEN RAISE EXCEPTION 'FAIL [10g at Muell -> kein RAISE, Antwort]: %', r; END IF;
   r := core.fn_release_card(jsonb_build_object('installed', 'v2.0.0', 'releases', v_rel, 'scheduled', true, 'at', v_night));
@@ -200,6 +200,23 @@ BEGIN
   IF r->>'reason' IS DISTINCT FROM 'up_to_date' THEN RAISE EXCEPTION 'FAIL [10h nachts + nichts Neues -> up_to_date]: %', r; END IF;
   r := core.fn_release_card(jsonb_build_object('installed', 'v2.0.0', 'releases', v_rel, 'scheduled', true, 'at', v_night));
   IF r->>'reason' IS DISTINCT FROM 'notified' THEN RAISE EXCEPTION 'FAIL [10i nachts + gemerkt -> notified vor outside_window]: %', r; END IF;
+
+  -- ---------- 11) Installiert ist ein Vorab-Stand: Karte fuer das naechste stabile Release, nie fuer ein Vorab-Tag ----------
+  v_rel := '[
+    {"tag":"v3.1.0-rc.1","draft":false,"prerelease":true,"body":"RC31X","html_url":"https://example.org/r/rc31","assets":[]},
+    {"tag":"v3.1.0-rc.2","draft":false,"prerelease":false,"body":"RCUNMARKEDX","html_url":"https://example.org/r/rc32","assets":[]},
+    {"tag":"v3.0.0","draft":false,"prerelease":false,"body":"Fertig.","html_url":"https://example.org/r/v3.0.0","assets":[]},
+    {"tag":"v2.9.0","draft":false,"prerelease":false,"body":"ALT29X","html_url":"https://example.org/r/v2.9.0","assets":[]}
+  ]'::jsonb;
+  r := core.fn_release_card(jsonb_build_object('installed', 'v3.0.0-rc.4', 'releases', v_rel));
+  IF (r->>'due')::boolean IS NOT TRUE OR r->>'tag' IS DISTINCT FROM 'v3.0.0' THEN
+    RAISE EXCEPTION 'FAIL [11a rc.4 -> Karte fuer v3.0.0]: %', r; END IF;
+  IF r->>'text' ~ '(RC31X|RCUNMARKEDX|ALT29X)' THEN RAISE EXCEPTION 'FAIL [11b nur das stabile, nie ein Vorab-Tag]: %', r->>'text'; END IF;
+  IF r#>>'{keyboard,0,0,callback_data}' IS DISTINCT FROM 'upd:now:v3.0.0' THEN RAISE EXCEPTION 'FAIL [11c Knopf]: %', r->'keyboard'; END IF;
+  r := core.fn_release_card(jsonb_build_object('installed', 'v3.1.0-rc.5', 'releases', v_rel));
+  IF r->>'reason' IS DISTINCT FROM 'up_to_date' THEN RAISE EXCEPTION 'FAIL [11d rc.5 ueber allen stabilen -> up_to_date]: %', r; END IF;
+  r := core.fn_release_card(jsonb_build_object('installed', 'dev-abc123', 'releases', v_rel));
+  IF r->>'reason' IS DISTINCT FROM 'not_release' THEN RAISE EXCEPTION 'FAIL [11e dev-<rev> bleibt not_release]: %', r; END IF;
 
   RAISE NOTICE 'test_fn_release_card: alle Faelle gruen';
 END $$;

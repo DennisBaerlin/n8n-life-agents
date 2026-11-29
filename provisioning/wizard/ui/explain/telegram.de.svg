@@ -69,18 +69,20 @@ text { font-family: var(--font); fill: var(--ink); }
   <g class="in5" clip-path="url(#screen)">
     <g class="sheet">
       <rect x="42" y="63" width="216" height="267" fill="var(--bg)" />
-      <path d="M136 72 H164" stroke="var(--hairline)" stroke-width="4" stroke-linecap="round" />
+      <rect x="42" y="63" width="216" height="47" fill="var(--bg-soft)" />
+      <path d="M42 110 H258" stroke="var(--hairline)" stroke-width="1.5" />
+      <path d="M136 72 H164" stroke="var(--accent-mid)" stroke-width="4" stroke-linecap="round" />
       <text x="56" y="98" font-size="16" font-weight="600">Übersicht</text>
-      <rect x="52" y="108" width="196" height="52" rx="10" fill="var(--bg-soft)" />
-      <text class="sub" x="62" y="127">Frei bis Monatsende</text>
-      <text class="val" x="62" y="148">850 €</text>
-      <rect x="52" y="168" width="196" height="62" rx="10" fill="var(--bg-soft)" />
-      <text class="sub" x="62" y="187">Sparziel Urlaub</text>
-      <text class="val" x="62" y="208">1.200 € von 1.200 €</text>
-      <rect x="62" y="217" width="176" height="6" rx="3" fill="var(--ok)" />
-      <rect x="52" y="238" width="196" height="52" rx="10" fill="var(--bg-soft)" />
-      <text class="sub" x="62" y="257">Nächste Zahlung</text>
-      <text class="val" x="62" y="278">15.11.: 49 €</text>
+      <text class="sub" x="56" y="130">Frei bis Monatsende</text>
+      <text class="val" x="56" y="151">850 €</text>
+      <path d="M42 164 H258" stroke="var(--hairline)" stroke-width="1.5" />
+      <text class="sub" x="56" y="184">Sparziel Urlaub</text>
+      <text class="val" x="56" y="205">1.200 € von 1.200 €</text>
+      <rect x="56" y="214" width="188" height="6" rx="3" fill="var(--accent)" />
+      <path d="M42 232 H258" stroke="var(--hairline)" stroke-width="1.5" />
+      <text class="sub" x="56" y="252">Nächste Zahlung</text>
+      <text class="val" x="56" y="273">15.11.: 49 €</text>
+      <path d="M42 286 H258" stroke="var(--hairline)" stroke-width="1.5" />
     </g>
   </g>
   </g>

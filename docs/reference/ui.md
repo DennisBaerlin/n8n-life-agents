@@ -24,6 +24,7 @@ Die eine Adresse für Gestaltungsregeln. Gilt für Doku-Seite, Mini-App, Wizard 
 18. **Im Aufklappen sagt jede Zeile, worauf sie sich bezieht.** Lose Sätze ohne Bezug gehören nicht hinein; eine Rechnung endet mit ihrer Ergebnis-Zeile („Tiefster Stand am 24.11.“).
 19. **Der erste Blick ist knapp.** Keine Füllwörter und Trennpunkte, wo eine Wortgruppe reicht („20.000 € bis 06.2040“).
 20. **Geld der Kinder zählt in keine Summe des Haushalts**, und der Kopf sagt das. Ihre Zeilen tragen Name und Streifen, nie nur Farbe.
+21. **Listen im Chat haben eine Form** (Vertrag §3.13): Kopfzeile ohne Anrede (wie viele, „zusammen …“); fette Gruppen-Überschrift nur bei mehr als einer Gruppe, Kinder und Pausiertes je in eigener Gruppe; eine Zeile je Eintrag mit Symbol, fettem Namen und der wichtigsten Angabe (Betrag so, wie er abgebucht wird, umgerechnet nur in Summen); Einzelheiten im aufklappbaren Kasten, bei einem Eintrag direkt darunter; was fehlt, steht als Marke in der Zeile; Symbol nur aus Daten; leer = ein Satz und eine Frage. Danach schreibt der Assistent genau einen kurzen Satz, bei Lücken einen Satz und eine Frage. „Betrag rechts“ (Regel 8) kann eine Telegram-Nachricht nicht.
 
 ## Sprache
 
@@ -44,9 +45,10 @@ Die eine Adresse für Gestaltungsregeln. Gilt für Doku-Seite, Mini-App, Wizard 
 - **Akzent:** `accent` für Links und „läuft“, `accent-pale` als Fläche für Gewähltes, Text darauf `ink`.
 - **Zustandsfarbe nie allein:** `ok`, `warn` und `alert` nur als Punkt oder Rand. Die Fläche kommt von `*-wash`, die Schrift ist `ink`, und die Bedeutung steht zusätzlich im Text.
 - **Kontrast:** Text mindestens 4,5:1 auf seiner vorgesehenen Fläche, hell und dunkel; Punkte und Ränder 3:1, begründete Ausnahmen stehen an der Paarung in der Farbdatei.
-- **Formen:** `radius` für Flächen, `radius-pill` für Knöpfe und Chips, Trennlinie statt Schatten. Schatten nur beim Überfahren. Bewegung ruhig, 0,18 s.
+- **Formen:** `radius` für Flächen (Karten und Hinweise von Doku-Seite, Wizard und Start-App), `radius-pill` für Knöpfe und Chips, Trennlinie statt Schatten. Schatten nur beim Überfahren. Bewegung ruhig, 0,18 s.
+- **Listen-Flächen** (Mini-App, ihre Zeichnungen in Erklär-Bild und Ankündigungs-Film, Bild-Karten im Chat) haben keine abgesetzten Karten: oben ein getöntes Kopf-Band über die volle Breite (`bg-soft`) mit Titel und großer Zahl, darunter eine durchgehende Fläche (`bg`). Jeder Abschnitts-Name steht in einem Band in der Tönung des Kopfs, die Zeilen bleiben auf der Fläche und sind durch `hairline` getrennt, ein Abschnitt endet mit einer Linie. Beginnt ein Abschnitt direkt unter dem Kopf, bleibt ein schmaler Streifen Fläche dazwischen. Innenabstand 20 px, keine Akzent-Kante; gerundet sind dort nur Kleinteile (Pille und Balken mit `radius-pill`).
 - **Schrift:** Systemschrift (`font`), keine Schriftdatei und kein CDN.
-- **Mini-App:** Flächen und Text kommen von Telegrams Theme (`--tg-theme-*`), Akzent und Zustand aus der Farbdatei. Bedeutung je Element: `docs/package-contract.md` §3.12.
+- **Mini-App:** Flächen und Text kommen von Telegrams Theme (`--tg-theme-*`): die Fläche von `bg_color`, Kopf- und Abschnitts-Band von `secondary_bg_color`; Akzent und Zustand aus der Farbdatei. Bedeutung je Element: `docs/package-contract.md` §3.12.
 
 ## Prüfen
 

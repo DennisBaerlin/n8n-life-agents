@@ -38,9 +38,10 @@
 # `lifeagents config set` geaenderter Zeitplan ueberlebt so jedes Update. Bleibt ein Platzhalter ohne Wert, bricht
 # der Deploy mit Klartext ab (nie ein Platzhalter als Cron).
 #
-# Liest Globals: REPO_ROOT, N8N_URL, N8N_API_KEY, N8N_USER, N8N_ENV_FILE, N8N_DB_NAME, OWNER_CHAT_ID (optional).
+# Liest Globals: REPO_ROOT, N8N_URL, N8N_API_KEY, N8N_USER, N8N_ENV_FILE, N8N_DB_NAME, OWNER_CHAT_ID (optional),
+#   WF_INDEX_FILE/WF_LIVE_FILE (optional: provision.sh liest Dateien und Live-Versionen einmal je Lauf statt je Scope).
 # Nutzt (gesourcte Geschwister): _list_existing_creds/_cred_host_placeholder_names/_cred_pkg_placeholder_names
-#   (inject_credentials.sh).
+#   (inject_credentials.sh), wf_index_rows (seed_data.sh: Kennzahlen aller Workflow-Dateien aus einem jq-Lauf).
 
 DB_SUPERUSER="${DB_SUPERUSER:-postgres}"
 
@@ -418,8 +419,8 @@ retire_stale() {
   return 0
 }
 
-# _wf_private <pfad> <modus> <arbeitsordner> — root:n8n mit <modus>; scheitert es, Arbeitsordner (geheime Eingangs-ids) weg und Abbruch.
-_wf_private() { if ! { chown "root:${N8N_USER:-n8n}" "$1" && chmod "$2" "$1"; }; then rm -rf -- "$3"; die "Rechte von $1 ließen sich nicht setzen (root:n8n $2)."; fi; }
+# _wf_private <modus> <arbeitsordner> <pfad…> — root:n8n mit <modus>; scheitert es, Arbeitsordner (geheime Eingangs-ids) weg und Abbruch.
+_wf_private() { local m="$1" c="$2"; shift 2; if ! { chown "root:${N8N_USER:-n8n}" "$@" && chmod "$m" "$@"; }; then rm -rf -- "$c"; die "Rechte von $1 ließen sich nicht setzen (root:n8n $m)."; fi; }
 
 # deploy_workflows [scope]  — scope='core' (Default) | '<pkg>'. Deployt die Workflows des Scopes.
 deploy_workflows() {
@@ -444,10 +445,9 @@ deploy_workflows() {
     fi
   fi
 
-  # Quell-Verzeichnisse: packages/*/workflows (jedes Paket besitzt seine Workflows).
-  local wf_dirs=() d
-  for d in "$REPO_ROOT"/packages/*/workflows; do [ -d "$d" ] && wf_dirs+=("$d"); done
-  [ "${#wf_dirs[@]}" -gt 0 ] || die "Keine Workflow-Verzeichnisse."
+  # Kennzahlen aller Workflow-Dateien (packages/*/workflows) aus einem jq-Lauf (wf_index_rows, seed_data.sh).
+  compgen -G "$REPO_ROOT/packages/*/workflows" >/dev/null || die "Keine Workflow-Verzeichnisse."
+  local index; index="$(wf_index_rows)" || die "Workflow-Dateien im Release-Baum nicht lesbar (jq) — Baum beschädigt?"
 
   # Live-Cred-Liste laden + Remap (Namens-Aufloesung) bauen. _list_existing_creds ist fail-closed (rc1 bei
   # GET-Fehlschlag); deploy bleibt bewusst mild (leere Liste -> Remap ggf. unvollstaendig -> unaufgeloeste
@@ -467,6 +467,9 @@ deploy_workflows() {
     keep_harness=0
   fi
   [ -n "$remap_json" ] || remap_json='{}'
+  # Platzhalter optionaler Paket-Zugaenge (Manifest required:false, nur Knoten ohne Zugangspflicht wie HTTP-Abruf) ohne Schluessel fallen aus
+  # dem Knoten, sonst lehnt n8n das Veroeffentlichen ab ("Credential … no longer exists"); nur bei gelesener Zugangsliste, Pflicht bleibt.
+  local opt_creds='[]'; [ "$creds_ok" -eq 0 ] || opt_creds="$(jq -c '[(.credentials // {}) | to_entries[] | select(.key != "_comment" and .value.required == false) | .value.placeholder]' "$REPO_ROOT/packages/$scope/manifest.json" 2>/dev/null || printf '[]')"
 
   local owner_chat; owner_chat="$(_resolve_owner_chat_id)"
   if [ "$owner_chat" = "0" ]; then
@@ -483,61 +486,42 @@ deploy_workflows() {
   local app_path; app_path="$(_app_path)"
 
   # Der Ordner traegt die geheimen Eingangs-ids: root:n8n 0750/0640 (n8n liest als n8n, im Verbund uid 1000), sonst niemand.
-  local staging; staging="$(mktemp -d "$(n8n_input_dir)/n8n_wf_deploy.XXXXXX")"; _wf_private "$staging" 0750 "$staging"
+  local staging; staging="$(mktemp -d "$(n8n_input_dir)/n8n_wf_deploy.XXXXXX")"; _wf_private 0750 "$staging" "$staging"
   log "Workflows patchen (Scope '$scope': Credential-Remap + Zeitplaene + Owner-chat_id) -> $staging ..."
-  local f base name count=0
-  for d in "${wf_dirs[@]}"; do
-    for f in "$d"/*.json; do
-      [ -f "$f" ] || continue
-      base="$(basename "$f")"; case "$base" in _*) continue ;; esac
-      name="$(jq -r '.name // empty' "$f")"
-      # Scope-Filter ueber den Namen.
-      if [ "$scope" = core ]; then
-        [ -n "$excl_agents" ] && _wf_name_matches "$name" "$excl_agents" && continue   # gehoert einem Paket
-      else
-        _wf_name_matches "$name" "$incl_agents" || continue                            # nur dieses Paket
-      fi
-      # Test-Harness auf einer Prod-Instanz: nicht stagen, (id, name) aus dem Baum zum Entfernen vormerken.
-      if [ "$keep_harness" -eq 0 ]; then
-        case "$name" in
-          *.test_harness)
-            _DEPLOY_HARNESS_RETIRE+="$(jq -r '[.id // "", .name] | @tsv' "$f")"$'\n'
-            continue ;;
-        esac
-      fi
-      local ing_map='{}'
-      if jq -e 'any(.nodes[]?; .type == "n8n-nodes-base.telegramTrigger")' "$f" >/dev/null 2>&1; then
-        if [ -z "$ingress_key" ]; then
-          rm -rf "$staging"
-          die "Eingangs-Schlüssel INGRESS_ID_KEY fehlt in core.env — ohne ihn wäre die Telegram-Eingangsadresse öffentlich ableitbar. Abhilfe: 'lifeagents update' (bzw. provision.sh) erneut ausführen."
-        fi
-        ing_map="$(_ingress_id_map "$f" "$ingress_key")"
-      fi
-      if [ -z "$app_path" ] && grep -q '"__APP_PATH__"' "$f"; then
+  local f base name wid tg app count=0 ing_maps='{}' files=()
+  local -A id_of=() tg_of=()
+  while IFS=$'\x1f' read -r f name wid tg app; do
+    [ -n "$f" ] || continue
+    base="${f##*/}"
+    # Scope-Filter ueber den Namen.
+    if [ "$scope" = core ]; then
+      [ -n "$excl_agents" ] && _wf_name_matches "$name" "$excl_agents" && continue   # gehoert einem Paket
+    else
+      _wf_name_matches "$name" "$incl_agents" || continue                            # nur dieses Paket
+    fi
+    # Test-Harness auf einer Prod-Instanz: nicht stagen, (id, name) aus dem Baum zum Entfernen vormerken.
+    if [ "$keep_harness" -eq 0 ]; then
+      case "$name" in
+        *.test_harness)
+          _DEPLOY_HARNESS_RETIRE+="${wid}"$'\t'"${name}"$'\n'
+          continue ;;
+      esac
+    fi
+    if [ "$tg" = 1 ]; then
+      if [ -z "$ingress_key" ]; then
         rm -rf "$staging"
-        die "Eingangs-Schlüssel INGRESS_ID_KEY fehlt in core.env — ohne ihn wäre die Adresse der Übersicht öffentlich ableitbar. Abhilfe: 'lifeagents update' (bzw. provision.sh) erneut ausführen."
+        die "Eingangs-Schlüssel INGRESS_ID_KEY fehlt in core.env — ohne ihn wäre die Telegram-Eingangsadresse öffentlich ableitbar. Abhilfe: 'lifeagents update' (bzw. provision.sh) erneut ausführen."
       fi
-      # Zeitplan-Platzhalter nur als exakte String-Werte (jq, kein sed: ein Cron enthaelt '/'). Eingangs-ids und App-Pfad ueber
-      # die Umgebung, nie im argv (/proc/<pid>/cmdline ist fuer jeden lesbar, environ nicht).
-      WF_ING_MAP="$ing_map" WF_APP_PATH="$app_path" jq --argjson map "$remap_json" --argjson cfg "$cfg_map" --argjson hitl "$hitl_chat" '
-        ($ENV.WF_ING_MAP | fromjson) as $ing | $ENV.WF_APP_PATH as $app | walk(
-          if (type == "object") and (has("credentials")) and ((.credentials | type) == "object")
-          then .credentials |= map_values(
-                 if (type == "object") and (.id != null) and ($map[.id] != null)
-                 then .id = $map[.id] else . end)
-          elif (type == "string") and ($cfg[.] != null) then $cfg[.]
-          elif . == "__HITL_CHAT_APPROVAL__" then $hitl
-          elif . == "__APP_PATH__" then $app
-          else . end)
-        | if has("nodes") then .nodes |= map(
-            if .type == "n8n-nodes-base.telegramTrigger"
-            then .id = ($ing[.id] // .id) | (if has("webhookId") then .webhookId = ($ing[.webhookId] // .webhookId) else . end)
-            else . end) else . end
-      ' "$f" | sed "s/__OWNER_CHAT_ID__/${owner_chat}/g" > "$staging/$base"
-      _wf_private "$staging/$base" 0640 "$staging"
-      count=$((count + 1))
-    done
-  done
+      # Abgeleitete ids nur ueber die Umgebung (nie im argv, s. u.).
+      ing_maps="$(WF_M="$ing_maps" WF_V="$(_ingress_id_map "$f" "$ingress_key")" jq -cn --arg b "$base" '($ENV.WF_M | fromjson) + {($b): ($ENV.WF_V | fromjson)}')"
+    fi
+    if [ -z "$app_path" ] && [ "$app" = 1 ]; then
+      rm -rf "$staging"
+      die "Eingangs-Schlüssel INGRESS_ID_KEY fehlt in core.env — ohne ihn wäre die Adresse der Übersicht öffentlich ableitbar. Abhilfe: 'lifeagents update' (bzw. provision.sh) erneut ausführen."
+    fi
+    files+=("$f"); id_of[$base]="$wid"; tg_of[$base]="$tg"
+    count=$((count + 1))
+  done <<< "$index"
   if [ "$count" -eq 0 ]; then
     # Ein Paket ohne (verbliebene) Workflows ist legitim (z. B. alle stillgelegt) — die Stilllegung muss
     # trotzdem laufen, sonst blieben genau dann die Alt-Workflows/-Creds liegen.
@@ -545,6 +529,37 @@ deploy_workflows() {
     retire_stale "$scope"
     return 0
   fi
+  # Ein jq-Lauf je Scope: vor jedem Ergebnis eine Marken-Zeile \x1e<datei> (jq schreibt Steuerzeichen in Strings als \u001e, keine
+  # Ausgabezeile beginnt so), awk teilt in Einzeldateien, byteweise wie ein Einzel-jq (sonst spielte das naechste Update alles neu
+  # ein; Test tests/mock_runtime/zweitlauf_cases.sh), dazu unter .fp/ je Datei Kontext-Zeile + Inhalt fuer einen sha256sum-Lauf.
+  # Zeitplan-Platzhalter nur als exakte Strings (kein sed: ein Cron enthaelt '/'). Eingangs-ids, App-Pfad und Kontext ueber die
+  # Umgebung, nie im argv (/proc/<pid>/cmdline ist fuer jeden lesbar, environ nicht).
+  local ctx; ctx="$(_wf_deploy_context)"
+  mkdir -p "$staging/.fp"
+  if ! WF_ING_MAPS="$ing_maps" WF_APP_PATH="$app_path" jq -r --argjson map "$remap_json" --argjson cfg "$cfg_map" --argjson hitl "$hitl_chat" --argjson opt "$opt_creds" '
+      (input_filename | sub("^.*/"; "")) as $base | (($ENV.WF_ING_MAPS | fromjson)[$base] // {}) as $ing | $ENV.WF_APP_PATH as $app
+      | ("\u001e" + $base), (walk(
+          if (type == "object") and (has("credentials")) and ((.credentials | type) == "object")
+          then (.credentials |= (map_values(
+                 if (type == "object") and (.id != null) and ($map[.id] != null)
+                 then .id = $map[.id] else . end)
+                 | with_entries(select(((.value | type) == "object") and ((.value.id // "") as $i | $opt | index([$i])) | not)))) | if .credentials == {} then del(.credentials) else . end
+          elif (type == "string") and ($cfg[.] != null) then $cfg[.]
+          elif . == "__HITL_CHAT_APPROVAL__" then $hitl
+          elif . == "__APP_PATH__" then $app
+          else . end)
+        | if has("nodes") then .nodes |= map(
+            if .type == "n8n-nodes-base.telegramTrigger"
+            then .id = ($ing[.id] // .id) | (if has("webhookId") then .webhookId = ($ing[.webhookId] // .webhookId) else . end)
+            else . end) else . end)
+    ' "${files[@]}" | sed "s/__OWNER_CHAT_ID__/${owner_chat}/g" \
+    | WF_CTX="$ctx" awk -v d="$staging" '
+        index($0, "\036") == 1 { if (out != "") { close(out); close(fpf) }; b = substr($0, 2); out = d "/" b; fpf = d "/.fp/" b; print ENVIRON["WF_CTX"] > fpf; next }
+        { print > out; print > fpf }'; then
+    rm -rf "$staging"
+    die "Workflows des Scopes '$scope' ließen sich nicht patchen (jq) — Fehlerstelle in der Ausgabe oben."
+  fi
+  _wf_private 0640 "$staging" "$staging"/*.json
   # Rest-Platzhalter = Zeitplan ohne Wert in core.config (Seed fehlt/DB nicht lesbar) -> Abbruch vor jeder Live-Aenderung
   local missing; missing="$(grep -oh '__CFG_[A-Z0-9_]*__\|"__APP_PATH__"' "$staging"/*.json 2>/dev/null | sort -u | tr '\n' ' ' || true)"
   if [ -n "$missing" ]; then
@@ -553,33 +568,37 @@ deploy_workflows() {
   fi
   ok "$count Workflow(s) im Scope '$scope' gepatcht."
 
-  # Plan je Workflow (s. Kopf „Nur Geaenderte“): import | publish (unveraendert, aber nicht published) | skip.
+  # Plan je Workflow (s. Kopf „Nur Geaenderte“): import (auch ohne lesbaren Fingerabdruck) | publish (unveraendert, aber nicht published) | skip.
   # all_ids = das ganze Deploy-Set (Schutzliste fuer retire_stale); id-lose Dateien werden immer importiert.
   # Telegram-Trigger (refresh_ids): auch unveraendert jedes Mal ab- und wieder anmelden — bootstrap_owner::_wire_telegram
   # loescht bei JEDEM Installer-Lauf den Bot-Webhook (deleteWebhook), erst das Aktivieren setzt ihn neu (setWebhook).
-  local id all_ids=() import_ids=() publish_ids=() refresh_ids=() n_skip=0 full=0 ctx fp
-  local -A st_fp=() st_vid=() lv_vid=() lv_avid=() fp_of=()
+  # Live-Versionen aus WF_LIVE_FILE (provision.sh, vor dem ersten Scope; Scopes disjunkt), sonst je Scope frisch.
+  local id all_ids=() import_ids=() publish_ids=() refresh_ids=() n_skip=0 full=0 fp h
+  local -A st_fp=() st_vid=() lv_vid=() lv_avid=() fp_of=() fp_by_base=()
   local lv_id lv_v lv_a s_id s_fp s_v live
   if [ "${LIFEAGENTS_DEPLOY_FULL:-0}" = 1 ]; then full=1; log "LIFEAGENTS_DEPLOY_FULL=1 -> alle Workflows des Scopes werden neu eingespielt."
+  elif [ -n "${WF_LIVE_FILE:-}" ] && [ -r "$WF_LIVE_FILE" ]; then live="$(cat "$WF_LIVE_FILE")"
   elif ! live="$(_wf_live_versions)"; then full=1; warn "Live-Workflow-Liste nicht abrufbar -> alle Workflows des Scopes werden neu eingespielt."
-  else
+  fi
+  if [ "$full" = 0 ]; then
     while IFS='|' read -r lv_id lv_v lv_a; do [ -n "$lv_id" ] && { lv_vid[$lv_id]="$lv_v"; lv_avid[$lv_id]="$lv_a"; }; done <<< "$live"
     if [ -r "$WF_DEPLOY_STATE_FILE" ]; then
       while IFS=$'\t' read -r s_id s_fp s_v; do [ -n "$s_id" ] && [ -n "$s_v" ] && { st_fp[$s_id]="$s_fp"; st_vid[$s_id]="$s_v"; }; done < "$WF_DEPLOY_STATE_FILE"
     fi
   fi
-  ctx="$(_wf_deploy_context)"
-  mkdir -p "$staging/import"; _wf_private "$staging/import" 0750 "$staging"
+  while read -r h base; do [ -n "$base" ] && fp_by_base[$base]="$h"; done < <(cd "$staging/.fp" && sha256sum -- *)
+  rm -rf "$staging/.fp"
+  mkdir -p "$staging/import"; _wf_private 0750 "$staging" "$staging/import"
   for f in "$staging"/*.json; do
-    id="$(jq -r '.id // empty' "$f")"
+    base="${f##*/}"; id="${id_of[$base]:-}"
     if [ -z "$id" ]; then mv "$f" "$staging/import/"; continue; fi
     all_ids+=("$id")
-    fp="$({ printf '%s\n' "$ctx"; cat "$f"; } | sha256sum | cut -c1-64)"
+    fp="${fp_by_base[$base]:-}"
     fp_of[$id]="$fp"
-    if [ "$full" = 1 ] || [ -z "${lv_vid[$id]+x}" ] || [ "${st_fp[$id]:-}" != "$fp" ] \
+    if [ "$full" = 1 ] || [ -z "$fp" ] || [ -z "${lv_vid[$id]+x}" ] || [ "${st_fp[$id]:-}" != "$fp" ] \
        || [ -z "${lv_vid[$id]}" ] || [ "${st_vid[$id]:-}" != "${lv_vid[$id]}" ]; then
       import_ids+=("$id"); publish_ids+=("$id"); mv "$f" "$staging/import/"
-    elif jq -e 'any(.nodes[]?; .type == "n8n-nodes-base.telegramTrigger")' "$f" >/dev/null 2>&1; then
+    elif [ "${tg_of[$base]:-0}" = 1 ]; then
       refresh_ids+=("$id"); publish_ids+=("$id")
     elif [ "${lv_avid[$id]}" != "${lv_vid[$id]}" ]; then
       publish_ids+=("$id")
@@ -1074,5 +1093,6 @@ refresh_bot_command_menus() {
 #   vor dem Owner-Bootstrap ein; waehrend der Paket-Installs (jeder Statuswechsel ruft _pkg_refresh_surfaces) und in
 #   _wire_telegram passiert nichts, menus_flush setzt danach einmal fuer den Endstand. Ohne Aufschub (Einzelpaket-Befehle,
 #   Pairing) setzt jeder Aufruf sofort. Der Merker ist eine Shell-Variable: Subshells (`( pkg_install_one )`) erben ihn.
+#   Der /help-Katalog folgt denselben aktiven Paketen und kommt darum mit (refresh_capabilities_catalog, seed_data.sh).
 menus_defer_begin() { LIFEAGENTS_MENU_DEFER=1; }
-menus_flush() { LIFEAGENTS_MENU_DEFER=0; refresh_bot_command_menus; return 0; }
+menus_flush() { LIFEAGENTS_MENU_DEFER=0; refresh_bot_command_menus; if declare -F refresh_capabilities_catalog >/dev/null; then refresh_capabilities_catalog; fi; return 0; }

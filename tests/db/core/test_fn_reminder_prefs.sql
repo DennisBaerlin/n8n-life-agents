@@ -161,7 +161,7 @@ BEGIN
             jsonb_build_object('person_id','__pa_owner__','first_name','PA','last_name','Owner','role','owner','birth_date','1980-01-01','telegram_user_id',7221,'as_of','2026-11-01'),
             jsonb_build_object('person_id','__pa_member__','first_name','PA','last_name','Member','role','partner','birth_date','1982-01-01','telegram_user_id',7222,'as_of','2026-11-01')))))
   ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata, content = excluded.content;
-  DELETE FROM core.config WHERE category = 'general' AND key = 'proactive_pause_days';
+  UPDATE core.config SET value = default_value WHERE category = 'general' AND key = 'proactive_pause_days';
 
   r := core.fn_handle_reminder_cb('{"data":"rem:pause:on:m","chat_id":"7222","chat_type":"private"}');
   IF (r->>'ok')::boolean IS NOT TRUE OR r->>'route' <> 'reminders' OR r->>'toast' IS NULL THEN RAISE EXCEPTION 'FAIL [P1 an]: %', r; END IF;

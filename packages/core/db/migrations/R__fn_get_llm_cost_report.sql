@@ -9,7 +9,7 @@
 --   d30 = heute + 29 zurueck, Vorwoche = heute-13 .. heute-7 (nur wenn die Daten so weit zurueckreichen).
 --   days_covered = Tage seit der fruehesten Zeile (max. Fensterlaenge) -> Schnitt und Hochrechnung (x 30) ehrlich,
 --   solange die Mitschrift juenger als das Fenster ist.
---   Kaltstart = echte Anfrage mit 1h-Cache-Write >= core.config cost.cold_start_min_tokens (Default 20000):
+--   Kaltstart = echte Anfrage mit 1h-Cache-Write >= core.config cost.cold_start_min_tokens:
 --   ein grosser Agenten-Anfang wurde neu geschrieben (Update, > 24 h Pause).
 --   Cache-Trefferquote = Cache-Lesen / Gesamt-Eingabe der echten Anfragen (7 Tage), ganze Prozent.
 --   Owner-Gate (DB-Gesetz): Absender aus chat_id via agent.fn_resolve_sender; nicht Owner -> {ok:false, reason:'owner_only'}.
@@ -51,7 +51,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'owner_only');
     END IF;
 
-    v_cold := COALESCE(NULLIF(core.fn_config_get('core', 'cost', 'cold_start_min_tokens'), '')::bigint, 20000);
+    v_cold := core.fn_config_require('core', 'cost', 'cold_start_min_tokens')::bigint;
     SELECT min(u.ts)::date INTO v_since FROM core.llm_usage u;
     v_cov7  := CASE WHEN v_since IS NULL THEN 0 ELSE LEAST(7,  v_today - v_since + 1) END;
     v_cov30 := CASE WHEN v_since IS NULL THEN 0 ELSE LEAST(30, v_today - v_since + 1) END;

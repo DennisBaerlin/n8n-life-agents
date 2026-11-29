@@ -737,6 +737,72 @@
                   },
                   {
                       "parameters":  {
+                                         "name":  "tool_show_list",
+                                         "description":  "SHOW A WHOLE LIST. Use when the user asks for a complete list of: insurances = all insurance policies and pension plans (Versicherungen, Vorsorge, Rente, Altersvorsorge) with premium or value; accounts = all bank accounts with their balance (Konten, Kontostände); not depots, not loan accounts; recurring = all standing orders and regular payments (Daueraufträge, regelmäßige Zahlungen, Abos, Lastschriften, Einnahmen); goals = all savings goals and reserves (Sparziele, Rücklagen, Notreserve) with the amount saved; loans = all outstanding loans (Kredite, Darlehen, Finanzierungen) with the remaining debt. The tool sends the list itself; never type, repeat or sum up its entries. For one entry, some entries, a sum over a period or a comparison do not use it: read with postgres_select and answer in plain text. Returns sent, count and gaps.",
+                                         "workflowId":  {
+                                                            "__rl":  true,
+                                                            "value":  "kQ4mR8vLt2XwN6pE",
+                                                            "mode":  "list",
+                                                            "cachedResultUrl":  "/workflow/kQ4mR8vLt2XwN6pE",
+                                                            "cachedResultName":  "agent.tool_show_list"
+                                                        },
+                                         "workflowInputs":  {
+                                                                "mappingMode":  "defineBelow",
+                                                                "value":  {
+                                                                              "list":  "={{ $fromAI(\u0027list\u0027, \u0027Key of the list: insurances, accounts, recurring, goals, loans\u0027, \u0027string\u0027) }}",
+                                                                              "package":  "finance",
+                                                                              "chat_id":  "={{ $(\u0027Start agent.finance\u0027).item.json.chat_id }}"
+                                                                          },
+                                                                "matchingColumns":  [
+
+                                                                                    ],
+                                                                "schema":  [
+                                                                               {
+                                                                                   "id":  "list",
+                                                                                   "displayName":  "list",
+                                                                                   "required":  false,
+                                                                                   "defaultMatch":  false,
+                                                                                   "display":  true,
+                                                                                   "canBeUsedToMatch":  true,
+                                                                                   "type":  "string",
+                                                                                   "removed":  false
+                                                                               },
+                                                                               {
+                                                                                   "id":  "package",
+                                                                                   "displayName":  "package",
+                                                                                   "required":  false,
+                                                                                   "defaultMatch":  false,
+                                                                                   "display":  true,
+                                                                                   "canBeUsedToMatch":  true,
+                                                                                   "type":  "string",
+                                                                                   "removed":  false
+                                                                               },
+                                                                               {
+                                                                                   "id":  "chat_id",
+                                                                                   "displayName":  "chat_id",
+                                                                                   "required":  false,
+                                                                                   "defaultMatch":  false,
+                                                                                   "display":  true,
+                                                                                   "canBeUsedToMatch":  true,
+                                                                                   "type":  "string",
+                                                                                   "removed":  false
+                                                                               }
+                                                                           ],
+                                                                "attemptToConvertTypes":  false,
+                                                                "convertFieldsToString":  false
+                                                            }
+                                     },
+                      "type":  "@n8n/n8n-nodes-langchain.toolWorkflow",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       -16,
+                                       1040
+                                   ],
+                      "id":  "2161eb70-fe26-5923-972f-07770b1bb26a",
+                      "name":  "tool_show_list"
+                  },
+                  {
+                      "parameters":  {
                                          "name":  "tool_book_dividend",
                                          "description":  "Book a dividend payment. The dividend is credited to the depot settlement account; the holding is auto-resolved from depot_name + isin (stocks/ETFs) or symbol (crypto, isin empty). Inputs: isin (ISIN for stocks/ETFs, empty for crypto), symbol (ticker or crypto symbol), depot_name, amount (positive, after withholding tax, in the settlement account currency), transaction_date (optional, see its parameter).",
                                          "workflowId":  {
@@ -1134,7 +1200,7 @@
                   {
                       "parameters":  {
                                          "name":  "tool_book_transaction",
-                                         "description":  "Book a SINGLE transaction on ONE of the user\u0027s own accounts against an EXTERNAL party that is NOT one of their accounts - money going OUT (insurance debit, rent, an external fee, any expense) or coming IN (salary, refund, a received payment). This is NOT a transfer (only one leg, no counter-account); for moving money between two own accounts use tool_book_transfer instead. The direction sets the sign (the tool computes it - always pass a positive amount). Inputs: account_name (exact), direction (\"inflow\" or \"outflow\"), amount (positive, in the account currency), transaction_date (only if the user names one - empty = today), description (optional Verwendungszweck), category (optional - default \"other\"; \"fee\" for an external fee on an outflow, \"interest\" for interest received).",
+                                         "description":  "Book a SINGLE transaction on ONE of the user\u0027s own accounts against an EXTERNAL party that is NOT one of their accounts - money going OUT (insurance debit, rent, an external fee, any expense) or coming IN (salary, refund, a received payment). This is NOT a transfer (only one leg, no counter-account); for moving money between two own accounts use tool_book_transfer instead. The direction sets the sign (the tool computes it - always pass a positive amount). Inputs: account_name, direction, amount, transaction_date, description, category, paid_in_cash. PAID IN CASH: paid_in_cash true, account_name empty - the database picks the cash wallet or asks the user (nothing booked).",
                                          "workflowId":  {
                                                             "__rl":  true,
                                                             "value":  "TPAxJMOTSobnslUN",
@@ -1145,12 +1211,13 @@
                                          "workflowInputs":  {
                                                                 "mappingMode":  "defineBelow",
                                                                 "value":  {
-                                                                              "account_name":  "={{ $fromAI(\u0027account_name\u0027, \u0027Exact name of the own account on which the transaction is booked\u0027, \u0027string\u0027) }}",
+                                                                              "account_name":  "={{ $fromAI(\u0027account_name\u0027, \u0027Exact name of the own account on which the transaction is booked\u0027, \u0027string\u0027, \u0027\u0027) }}",
                                                                               "direction":  "={{ $fromAI(\u0027direction\u0027, \u0027Either \"outflow\" (money leaves the account) or \"inflow\" (money arrives)\u0027, \u0027string\u0027) }}",
                                                                               "amount":  "={{ $fromAI(\u0027amount\u0027, \u0027Amount in the account currency, always positive - the direction sets the sign\u0027, \u0027number\u0027) }}",
                                                                               "transaction_date":  "={{ $fromAI(\u0027transaction_date\u0027, \u0027Booking date (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself), only if the user names a date (empty = today)\u0027, \u0027string\u0027, \u0027\u0027) }}",
                                                                               "description":  "={{ $fromAI(\u0027description\u0027, \u0027Optional Verwendungszweck / counterparty note; leave empty for an auto description\u0027, \u0027string\u0027, \u0027\u0027) }}",
                                                                               "category":  "={{ $fromAI(\u0027category\u0027, \u0027Optional: other (default), fee (external fee, outflow only), interest (interest received)\u0027, \u0027string\u0027, \u0027\u0027) }}",
+                                                                              "paid_in_cash":  "={{ $fromAI(\u0027paid_in_cash\u0027, \u0027true when paid or received in cash\u0027, \u0027string\u0027, \u0027\u0027) }}",
                                                                               "chat_id":  "={{ $(\u0027Start agent.finance\u0027).item.json.chat_id }}"
                                                                           },
                                                                 "matchingColumns":  [
@@ -1218,6 +1285,16 @@
                                                                                    "removed":  false
                                                                                },
                                                                                {
+                                                                                   "id":  "paid_in_cash",
+                                                                                   "displayName":  "paid_in_cash",
+                                                                                   "required":  false,
+                                                                                   "defaultMatch":  false,
+                                                                                   "display":  true,
+                                                                                   "canBeUsedToMatch":  true,
+                                                                                   "type":  "string",
+                                                                                   "removed":  false
+                                                                               },
+                                                                               {
                                                                                    "id":  "chat_id",
                                                                                    "displayName":  "chat_id",
                                                                                    "required":  false,
@@ -1256,7 +1333,7 @@
                                                                 "mappingMode":  "defineBelow",
                                                                 "value":  {
                                                                               "name":  "={{ $fromAI(\u0027name\u0027, \u0027Account display name (e.g. \"Lindenbank Giro\")\u0027, \u0027string\u0027) }}",
-                                                                              "account_type":  "={{ $fromAI(\u0027account_type\u0027, \u0027One of: cash, p2p, stocks_depot, crypto_depot, fixed_deposit\u0027, \u0027string\u0027) }}",
+                                                                              "account_type":  "={{ $fromAI(\u0027account_type\u0027, \u0027One of: cash, wallet, p2p, stocks_depot, crypto_depot, fixed_deposit\u0027, \u0027string\u0027) }}",
                                                                               "opening_balance":  "={{ $fromAI(\u0027opening_balance\u0027, \u0027The current balance the user states, as a plain number in the account currency (negative if overdrawn). Booked as the opening balance (not a reconciliation). Leave empty if not stated; never for depots.\u0027, \u0027string\u0027, \u0027\u0027) }}",
                                                                               "opening_balance_date":  "={{ $fromAI(\u0027opening_balance_date\u0027, \u0027OPTIONAL, (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself): the day opening_balance refers to - only the balance_date from a tool_reconcile_bank_statement account_unknown result. Empty = today.\u0027, \u0027string\u0027, \u0027\u0027) }}",
                                                                               "bank":  "={{ $fromAI(\u0027bank\u0027, \u0027Bank/broker name (optional)\u0027, \u0027string\u0027, \u0027\u0027) }}",
@@ -1756,7 +1833,7 @@
                                                                               "original_amount":  "={{ $fromAI(\u0027original_amount\u0027, \u0027ORIGINAL loan sum in EUR (positive) - REQUIRED for a fresh loan, OPTIONAL info for a running loan (only if the user states it). Loans are kept in EUR, debit and payout accounts must be EUR accounts.\u0027, \u0027string\u0027, \u0027\u0027) }}",
                                                                               "current_balance":  "={{ $fromAI(\u0027current_balance\u0027, \u0027Remaining debt (Restschuld) TODAY in EUR - REQUIRED for an already-running loan, leave empty for a fresh loan. Above 0 and not above original_amount (if given). Becomes the loan account balance as of today.\u0027, \u0027string\u0027, \u0027\u0027) }}",
                                                                               "disbursement_date":  "={{ $fromAI(\u0027disbursement_date\u0027, \u0027Payout date (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself) - for a fresh loan if the user names it (empty = opened as of today), required with disbursement_account_name; OPTIONAL info for a running loan. Never in the future.\u0027, \u0027string\u0027, \u0027\u0027) }}",
-                                                                              "interest_rate":  "={{ $fromAI(\u0027interest_rate\u0027, \u0027Annual interest rate in percent (e.g. 3.5) exactly as the user or the contract states it - never guess it; ask if it is not known\u0027, \u0027number\u0027) }}",
+                                                                              "interest_rate":  "={{ $fromAI(\u0027interest_rate\u0027, \u0027Annual interest rate in percent (e.g. 3.5) exactly as the user or the contract states it (0 for an interest-free Ratenkauf) - never guess it; ask if it is not known\u0027, \u0027number\u0027) }}",
                                                                               "interest_rate_fixed_until":  "={{ $fromAI(\u0027interest_rate_fixed_until\u0027, \u0027Zinsbindungsende (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself) if the user states it (ask only together with another missing value, never on its own); empty if unknown.\u0027, \u0027string\u0027, \u0027\u0027) }}",
                                                                               "term_end_date":  "={{ $fromAI(\u0027term_end_date\u0027, \u0027Laufzeitende (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself) = date of the last rate (for a balloon payment the date of that final payment). Ask only together with another missing value, never on its own; empty if unknown.\u0027, \u0027string\u0027, \u0027\u0027) }}",
                                                                               "monthly_annuity":  "={{ $fromAI(\u0027monthly_annuity\u0027, \u0027Monthly rate in EUR (Zins + Tilgung) - the amount actually debited; leave empty only for a paused/family loan without a rate. If given, first_payment_date is required.\u0027, \u0027string\u0027, \u0027\u0027) }}",
@@ -3015,7 +3092,7 @@
                   {
                       "parameters":  {
                                          "name":  "tool_create_recurring_payment",
-                                         "description":  "Create a standalone recurring income or expense: salary, rent, subscription, pension payout, membership, utilities - also a regular payment INTO the account a savings plan debits by someone outside the household (e.g. grandparents paying for a child): direction income on that account, no source account. NOT for insurance premiums / loan rates / savings rates - those have their own create tools (create_insurance/create_loan/create_savings_goal) which book their own recurring payment. This records the MONEY FLOW for the cash flow; the contract itself (what happens to it on death, cancellation) is an estate provider contract, recorded by the estate advisor. direction = income (money in) or expense (money out); amount is always positive and the tool applies the sign. schedule_unit day|week|month|year with schedule_interval (e.g. 3 + month = quarterly). For a LATER amount change (e.g. Gehalt -\u003e Elterngeld -\u003e Gehalt) add a NEW entry with a new valid_from and set valid_to on the previous one. The tool rejects a second running payment with the same name (ok:false with candidates - ask whether to change the existing one with tool_set_recurring_payment); a same-named payment that belongs to an insurance/loan only shows a hint on the card. Required: name, account_name, direction, amount, schedule_unit, first_payment_date. Optional: schedule_interval (default 1), schedule_day_of_month (1-28, -1 for last day or -2 for second-to-last day), valid_from (default first_payment_date), valid_to, notes, counterparty_iban (ONLY an IBAN the user gave for this payment: stored so the monthly check recognises the payment even when its amount changes; shown on the card; never guessed and never taken from a suggestion - suggestions are created by their own buttons).",
+                                         "description":  "Create a standalone recurring income or expense: salary, rent, subscription, pension payout, membership, utilities - also a regular payment INTO the account a savings plan debits by someone outside the household (e.g. grandparents paying for a child): direction income on that account, no source account. NOT for insurance premiums / loan rates / savings rates - those have their own create tools (create_insurance/create_loan/create_savings_goal) which book their own recurring payment. A Ratenkauf/financing with fixed rates (also 0 %) is a loan: tool_create_loan. This records the MONEY FLOW for the cash flow; the contract itself (what happens to it on death, cancellation) is an estate provider contract, recorded by the estate advisor. direction = income (money in) or expense (money out); amount is always positive and the tool applies the sign. schedule_unit day|week|month|year with schedule_interval (e.g. 3 + month = quarterly). For a LATER amount change (e.g. Gehalt -\u003e Elterngeld -\u003e Gehalt) add a NEW entry with a new valid_from and set valid_to on the previous one. The tool rejects a second running payment with the same name (ok:false with candidates - ask whether to change the existing one with tool_set_recurring_payment); a same-named payment that belongs to an insurance/loan only shows a hint on the card. Required: name, account_name, direction, amount, schedule_unit, first_payment_date. Optional: schedule_interval (default 1), schedule_day_of_month (1-28, -1 for last day or -2 for second-to-last day), valid_from (default first_payment_date), valid_to, notes, counterparty_iban (ONLY an IBAN the user gave for this payment: stored so the monthly check recognises the payment even when its amount changes; shown on the card; never guessed and never taken from a suggestion - suggestions are created by their own buttons).",
                                          "workflowId":  {
                                                             "__rl":  true,
                                                             "value":  "zTttsqMWVl1SYhUy",
@@ -8917,6 +8994,17 @@
                                                                                ]
                                                                            ]
                                                            },
+                        "tool_show_list":  {
+                                               "ai_tool":  [
+                                                               [
+                                                                   {
+                                                                       "index":  0,
+                                                                       "node":  "Finance Agent",
+                                                                       "type":  "ai_tool"
+                                                                   }
+                                                               ]
+                                                           ]
+                                           },
                         "tool_import_recurring_suggestions":  {
                                                                   "ai_tool":  [
                                                                                   [

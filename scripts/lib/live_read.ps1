@@ -46,8 +46,38 @@ function Get-LiveUsageCommand([string]$Runtime, [string]$Project, [string]$After
 }
 
 # Das SQL beginnt immer lesend; jede Sitzung ueber diesen Weg kann nicht schreiben.
+# search_path: der gehaertete Datenbank-Pfad (pg_catalog, agent, core) kennt public nicht, dort liegen die n8n-Tabellen
+# (execution_entity, workflow_entity, execution_data) -> public hinten anhaengen statt den Pfad zu ersetzen (Paket-Schwaenze
+# bleiben); \gset schluckt die Ergebniszeile. VERBOSITY sqlstate: psql schreibt Fehler nur als "ERROR:  <code>" auf stderr;
+# der Meldungstext koennte Werte aus Daten oder SQL zitieren (Get-LiveSqlErrorText).
 function Get-LiveReadOnlySql([string]$Sql) {
-    "\pset format unaligned`n\pset tuples_only on`n\pset fieldsep '\t'`nSET default_transaction_read_only = on;`n" + ($Sql -replace "`r", '')
+    "\pset format unaligned`n\pset tuples_only on`n\pset fieldsep '\t'`n\set VERBOSITY sqlstate`n" +
+    "SET default_transaction_read_only = on;`n" +
+    "SELECT set_config('search_path', current_setting('search_path') || ', public', false) AS live_read_search_path \gset`n" +
+    ($Sql -replace "`r", '')
+}
+
+# Fehlerzeile ohne Werte aus dem stderr: nur Zeilen der Form "ERROR:  <SQLSTATE>" bzw. bekannte Verbindungsfehler zaehlen,
+# jede andere Zeile faellt weg; der Text ist fest. Verbindungsfehler entstehen vor \set VERBOSITY und tragen Text -> nur
+# der Anfang wird erkannt, nie ausgegeben. $null = kein Fehler erkannt.
+$script:LiveSqlStateText = @{
+    '42P01' = 'Tabelle oder Sicht unbekannt'; '42703' = 'Spalte unbekannt'; '42601' = 'Syntaxfehler'
+    '42883' = 'Funktion oder Operator unbekannt'; '42501' = 'keine Berechtigung'; '25006' = 'Schreibversuch in lesender Sitzung'
+    '3F000' = 'Schema unbekannt'; '42804' = 'Datentyp passt nicht'; '57014' = 'Abfrage abgebrochen'
+}
+function Get-LiveSqlErrorText([string[]]$ErrLines) {
+    foreach ($l in @($ErrLines)) {
+        if ("$l" -cmatch '^(?:psql:[^ ]* )?(?:ERROR|FATAL):\s+([0-9A-Z]{5})\s*$') {
+            $code = $Matches[1]
+            if ($script:LiveSqlStateText.ContainsKey($code)) { return "SQLSTATE $code ($($script:LiveSqlStateText[$code]))" }
+            return "SQLSTATE $code"
+        }
+    }
+    foreach ($l in @($ErrLines)) {
+        if ("$l" -cmatch '^Error response from daemon: (No such container|Container .* is not running)') { return 'Postgres-Container fehlt oder ist gestoppt' }
+        if ("$l" -cmatch '^psql: error: ') { return 'psql: keine Verbindung zur Datenbank' }
+    }
+    return $null
 }
 
 function Get-LiveRuntimeCommand([string]$Project) { "docker inspect -f '{{.State.Running}}' $Project-master" }
@@ -55,8 +85,8 @@ function Get-LiveRuntimeCommand([string]$Project) { "docker inspect -f '{{.State
 # --- Ausfuehrung ---------------------------------------------------------------------------------------------------------
 function ConvertTo-ArgQuoted([string]$s) { '"' + ($s -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"' }
 
-# Fuehrt eine Datei mit Argumenten aus, schreibt $Stdin (UTF-8 ohne BOM) auf stdin; stderr bleibt draussen (eine psql-Meldung
-# kann Werte zitieren). Liefert @{ Lines; Rc }.
+# Fuehrt eine Datei mit Argumenten aus, schreibt $Stdin (UTF-8 ohne BOM) auf stdin. stderr geht nie roh nach aussen (eine
+# psql-Meldung kann Werte zitieren), nur als Zeilen Err fuer Get-LiveSqlErrorText. Liefert @{ Lines; Rc; Err }.
 function Invoke-NativeStdin([string]$File, [string[]]$ArgList, [string]$Stdin = '') {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     # Process.Start sucht nur .exe; ein .cmd auf dem PATH (Test-Attrappen) laeuft ueber cmd.exe.
@@ -68,14 +98,16 @@ function Invoke-NativeStdin([string]$File, [string[]]$ArgList, [string]$Stdin = 
     $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
     $psi.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
     $p = [System.Diagnostics.Process]::Start($psi)
+    # Beide Ausgaben vor dem stdin-Schreiben lesen: sonst blockiert ein volles stdout-Rohr psql und das Schreiben haengt.
     $errTask = $p.StandardError.ReadToEndAsync()
+    $outTask = $p.StandardOutput.ReadToEndAsync()
     $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($Stdin)
     try { if ($bytes.Length) { $p.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length) }; $p.StandardInput.Close() } catch { }
-    $out = $p.StandardOutput.ReadToEnd()
+    $out = [string]$outTask.Result
     $p.WaitForExit()
-    $null = $errTask.Result
+    $errText = [string]$errTask.Result
     $lines = @(); if ($out.Length) { $lines = @($out -split "`r?`n"); if ($lines[-1] -eq '') { $lines = @($lines[0..($lines.Count - 2)]) } }
-    [pscustomobject]@{ Lines = $lines; Rc = $p.ExitCode }
+    [pscustomobject]@{ Lines = $lines; Rc = $p.ExitCode; Err = @($errText -split "`r?`n" | Where-Object { $_ -ne '' }) }
 }
 
 # Windows: `bash` auf dem PATH ist oft das WSL-Relais (kein Docker, anderes Dateisystem); die Git-Bash liegt neben git.
@@ -115,11 +147,11 @@ function Get-LiveRuntime($Target) {
     return 'classic'
 }
 
-# SQL lesend auf dem Ziel (beide Laufzeiten); Zeilen "art<TAB>wert" usw. Liefert @{ Lines; Rc; Runtime }.
+# SQL lesend auf dem Ziel (beide Laufzeiten); Zeilen "art<TAB>wert" usw. Liefert @{ Lines; Rc; Runtime; ErrorText } (ErrorText ohne Werte oder $null).
 function Invoke-LiveSql($Target, [string]$Sql) {
     $rt = Get-LiveRuntime $Target
     $r = Invoke-LiveRemote $Target (Get-LiveSqlCommand $rt $Target.Project) (Get-LiveReadOnlySql $Sql)
-    [pscustomobject]@{ Lines = $r.Lines; Rc = $r.Rc; Runtime = $rt }
+    [pscustomobject]@{ Lines = $r.Lines; Rc = $r.Rc; Runtime = $rt; ErrorText = (Get-LiveSqlErrorText $r.Err) }
 }
 
 function Invoke-LiveUsage($Target, [string]$After = '', [int]$Limit = 5000) {

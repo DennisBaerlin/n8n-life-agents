@@ -4,9 +4,10 @@
 --   Aufrufer: der root-Check `lifeagents update --check` (provisioning/lib/update_runner.sh) mit dem jq-Auszug von
 --   GET /repos/<slug>/releases. Gemerkt wird erst nach erfolgreichem Senden (core.fn_release_card_sent) — ein
 --   gescheiterter Send heisst: beim naechsten Check erneut.
---   Faellig, wenn: Schalter config feature.update_check = 'true' (fail-closed) und installed ein stabiles Tag (nicht
---   'dev') und es stabile Releases > installed gibt (keine Drafts/Prereleases/Nicht-SemVer; mit require_signature nur
---   solche mit Asset 'SHA256SUMS.sig') und fuer das neueste noch keine Karte ging (Latch release_update/<tag>).
+--   Faellig, wenn: Schalter config feature.update_check = 'true' (fail-closed) und installed ein stabiles oder Vorab-Tag
+--   (nicht 'dev'/'dev-<rev>') und es stabile Releases > installed gibt (core.fn_update_cmp: ein Vorab-Stand liegt unter
+--   seinem stabilen Release; keine Drafts/Prereleases/Nicht-SemVer; mit require_signature nur solche mit Asset
+--   'SHA256SUMS.sig') und fuer das neueste noch keine Karte ging (Latch release_update/<tag>).
 --   Text: Titel + die Kurzfassungen der hoechstens 3 neuesten Releases in der Owner-Sprache
 --   (core.fn_release_intro(body, lang): summary:<lang>-Marker, sonst englischer Einleitungsabsatz) + Hinweis.
 --   Knoepfe: [Jetzt aktualisieren] (upd:now:<tag>, core.fn_handle_update_cb) + Link [Alle Aenderungen] (nur https).
@@ -43,7 +44,7 @@ BEGIN
         RETURN jsonb_build_object('due', false, 'reason', 'disabled');
     END IF;
     v_inst := p->>'installed';
-    IF core.fn_semver_cmp(v_inst, v_inst) IS NULL THEN
+    IF core.fn_version_base(v_inst) IS NULL THEN
         RETURN jsonb_build_object('due', false, 'reason', 'not_release');
     END IF;
     IF jsonb_typeof(p->'releases') IS DISTINCT FROM 'array' THEN
@@ -55,7 +56,7 @@ BEGIN
       INTO v_newer
       FROM jsonb_array_elements(p->'releases') e
      WHERE jsonb_typeof(e) = 'object'
-       AND core.fn_semver_cmp(e->>'tag', v_inst) = 1
+       AND core.fn_update_cmp(e->>'tag', v_inst) = 1   -- nur stabile Ziele: ein falsch markiertes Vorab-Tag faellt hier raus
        AND NOT COALESCE(e->'draft' = 'true'::jsonb, false)
        AND NOT COALESCE(e->'prerelease' = 'true'::jsonb, false)
        AND (NOT v_req OR (jsonb_typeof(e->'assets') = 'array' AND e->'assets' ? 'SHA256SUMS.sig'));

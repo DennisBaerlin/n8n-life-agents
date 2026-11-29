@@ -28,7 +28,7 @@ fi
 # gespeicherter Wert waere nach dem naechsten Update veraltet. LA_PROJECT kommt vom Aufrufer.
 SC_VALUE_KEYS="LA_EDGE_PORT LA_WIZARD_PORT LA_PG_SUPERPW LA_TS_HOSTNAME"
 SC_VALUES_FILE=stack.env
-SC_FOREIGN_FILE='core-foreign-images'
+SC_FOREIGN_FILE="$LA_FOREIGN_IMAGES_FILE"
 # Test-Weichen, die `stack install` aus der eigenen Umgebung an provision.sh reicht (nur als Umgebung erlaubt: die
 # Antwort-Datei sperrt sie, release_inputs.sh _ANSWER_DENY_EXACT; die Ziele prueft der Installer selbst, z. B.
 # install_llm_gateway.sh nur 127.0.0.1). Feste Positivliste, alles andere kommt nie durch. Der Kern laeuft als eigener
@@ -223,6 +223,8 @@ sc_lock() {
   fi
   sc_fail busy "Ein master-Wechsel ist noch offen — er wird beim naechsten Tick abgeschlossen; danach erneut versuchen. Nichts geaendert."
 }
+# _sc_version_missing — 0 nur, wenn VERSION im rt_tree sicher fehlt (rt_vol_get rc 1); unlesbar (rc 2) zaehlt nicht als fehlend.
+_sc_version_missing() { local rc=0; rt_vol_get rt_tree VERSION >/dev/null 2>&1 || rc=$?; [ "$rc" = 1 ]; }
 # sc_delegate — laeuft die Installation mit einem anderen Abbild, macht deren eigener Kern die Arbeit (ein neuerer oder
 #   aelterer Einstieg legt so nie einen Verbund mit fremden Pins an; Updates gehen nur ueber den signierten Weg im Chat).
 #   Kehrt nur zurueck, wenn dieser Kern selbst weitermacht.
@@ -232,6 +234,19 @@ sc_delegate() {
   img="$(rt_container_image "$m" || true)"
   if [ -n "$img" ] && [ "$img" != "$SC_SELF" ]; then
     if rt_image_has_core "$img"; then
+      # Aelterer master, noch nie eingerichtet, Fragebogen wartet auf Antworten: die Weitergabe liesse den liegengebliebenen
+      # Vorab-Stand fuer immer auf seiner Fassung. Selbst anheben hiesse den master samt halber Daten (evtl. andere
+      # Postgres-Hauptversion) austauschen -> klar abbrechen und den Weg nennen. Jede unklare Antwort (Release, Etikett, VERSION
+      # unlesbar, Fragebogen in einer anderen Phase oder stumm) = Weitergabe wie bisher.
+      case "$SC_VERB" in up|install)
+        local other phase
+        # Der Kern ist immer Verbund; die Betriebsart kommt sonst nur aus der ENV des master-Abbilds (die Fall-Runner setzen sie nicht).
+        other="$(LIFEAGENTS_RUNTIME=compose rt_image_release_tag "$img" 2>/dev/null || true)"
+        if [ "$(release_cmp "$own" "$other" 2>/dev/null || true)" = 1 ] && rt_vol_own rt_tree && _sc_version_missing; then
+          phase="$(rt_master_exec node /opt/lifeagents/provisioning/wizard/ctl.js status 2>/dev/null | jq -r '.phase // empty' 2>/dev/null || true)"
+          [ "$phase" != questions ] || sc_fail older_installation "Der Verbund ist noch nicht eingerichtet und laeuft mit ${other}, dieses Programm ist ${own}. Nichts geaendert. Auf die neue Fassung: den Verbund samt Daten entfernen (es gibt noch keine) und neu einrichten, unter Linux: bash setup.sh --uninstall --delete-data --yes, danach bash setup.sh --yes."
+        fi ;;
+      esac
       [ -z "${LA_CORE_DELEGATED:-}" ] || sc_fail internal "Weitergabe: der master laeuft mit ${img}, nicht mit diesem Abbild."
       log "Die Installation laeuft mit ${img} — dessen Kern uebernimmt."
       SC_DELEGATING=1
@@ -263,7 +278,7 @@ sc_delegate() {
           if [ "$vcmp" = 1 ]; then
             sc_fail newer_installation "Die Daten stammen von ${inst}, dieses Programm ist ${own} — ein neueres Programm verwenden. Nichts geaendert."
           fi
-          # Ein Vorab-Stand bekommt keine Update-Karte (common.sh): dort fuehrt nur `lifeagents update` weiter.
+          # Ein Vorab-Tag kommt nie als Karte (core.fn_update_cmp): ist das naechste Ziel wieder ein Vorab-Stand, fuehrt nur `lifeagents update` weiter.
           if is_prerelease_tag "$inst"; then
             sc_fail older_installation "Die Daten stammen vom Vorab-Release ${inst}, dieses Programm ist ${own} — zuerst mit ${inst} starten, dann 'lifeagents update'. Nichts geaendert."
           fi

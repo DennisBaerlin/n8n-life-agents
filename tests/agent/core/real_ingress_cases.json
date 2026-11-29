@@ -568,6 +568,49 @@
     "notes": "Security-Audit 2026-10 (Owner: nur Einzelchats): 'Private chat?' verwirft Gruppen-Updates vor jedem DB-Zugriff; ein Knopf-Tipp bekommt nur eine leere answerCallbackQuery (Lade-Kreisel stoppt). Der Treiber setzt type=group bei negativer chat_id."
   },
   {
+    "id": "ri127",
+    "name": "Eigener Bot heftet die Sicherungs-Nachricht an (pinned_message, from.is_bot) -> still verworfen, keine Fremden-Karte",
+    "kind": "node_ran",
+    "chat_id": 880055071,
+    "from_uid": 7000000001,
+    "from_is_bot": true,
+    "message_extra": {"pinned_message": {"message_id": 4711, "date": 1700000000, "chat": {"id": 880055071, "type": "private"}, "from": {"id": 7000000001, "is_bot": true, "first_name": "TestBot"}, "document": {"file_id": "test-fake-doc", "file_unique_id": "test-fake-u"}, "caption": "Backup ok", "reply_markup": {"inline_keyboard": [[{"text": "Restore", "callback_data": "test:noop"}]]}}},
+    "expected_node": "Human message?",
+    "expected_not_node": "Message update?",
+    "notes": "backup_cli.sh pinChatMessage kommt als message vom Bot selbst; ohne Filter Knock-Pfad mit Owner-Karte core.orch.unknown_user."
+  },
+  {
+    "id": "ri128",
+    "name": "Owner heftet selbst an (pinned_message ohne Text) -> still verworfen, kein Modell-Lauf",
+    "kind": "node_ran",
+    "chat_id": 880055071,
+    "from_uid": 880055071,
+    "message_extra": {"pinned_message": {"message_id": 4712, "date": 1700000000, "chat": {"id": 880055071, "type": "private"}, "text": "x"}},
+    "expected_node": "Human message?",
+    "expected_not_node": "Message update?"
+  },
+  {
+    "id": "ri129",
+    "name": "Liste ohne Luecken: nur die Liste, danach kein Text (Buchhalter NO_REPLY)",
+    "kind": "node_ran",
+    "chat_id": 880055071,
+    "from_uid": 880055071,
+    "text": "Zeig mir die Kredit-Liste.",
+    "expected_node": "Has text?",
+    "expected_not_node": "Send a text message split",
+    "expect_tg_method": "sendMessage"
+  },
+  {
+    "id": "ri130",
+    "name": "Buchhalter antwortet wirklich leer -> fester Hinweis des Vermittlers bleibt (kein NO_REPLY = Fehler)",
+    "kind": "node_ran",
+    "chat_id": 880055071,
+    "from_uid": 880055071,
+    "text": "Antworte mir bitte gar nichts zu den Krediten.",
+    "expected_node": "Send a text message split",
+    "expected_output_contains": "nicht geantwortet"
+  },
+  {
     "id": "ri23c",
     "name": "Ungepairter Fremder tappt onboarding:career:profile_basics -> Discard, KEIN Onboarding-Arm",
     "kind": "callback",

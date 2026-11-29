@@ -1,6 +1,6 @@
 # Referenz zu `scripts/CLAUDE.md` — Substrat, Mock-LLM, Deploy-Modell, Test-`.env`
 
-On-demand lesen; **keine Regeln** (die stehen in `scripts/CLAUDE.md`). Pro Skript gilt sein Kopf-Kommentar; die Gate-Matrix (Hook × Stage, CI-Parität) steht in `CONTRIBUTING.md` *The enforcement gates*, die Hooks selbst in `.pre-commit-config.yaml`.
+On-demand lesen; **keine Regeln** (die stehen in `scripts/CLAUDE.md`). Pro Skript gilt sein Kopf-Kommentar; Gate-Stufen, Härte und CI-Parität stehen in `CONTRIBUTING.md` *The enforcement gates*, die Hooks selbst in `.pre-commit-config.yaml`.
 
 ## Docker-Test-Substrat (n8n-Integrations-Tiers)
 

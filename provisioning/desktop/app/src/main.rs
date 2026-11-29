@@ -156,6 +156,17 @@ fn main() {
         }
         return;
     }
+    // `--smoke <datei>`: einmal einrichten und wieder entfernen, ohne Fenster; nur auf einem Rechner ohne Installation
+    // (`commands::smoke`). Ergebnis als JSON in die Datei, Exit 1, wenn ein Schritt scheiterte.
+    if let Some(i) = argv.iter().position(|a| a == "--smoke") {
+        let out = commands::smoke(commands::resource_compose());
+        let json = serde_json::to_string_pretty(&out).unwrap_or_default();
+        match argv.get(i + 1) {
+            Some(path) => std::fs::write(path, json).expect("Smoke-Datei nicht schreibbar"),
+            None => println!("{json}"),
+        }
+        std::process::exit(if out["ok"] == true { 0 } else { 1 });
+    }
     let autostart = argv.iter().any(|a| a == AUTOSTART_ARG);
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())

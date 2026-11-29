@@ -18,8 +18,13 @@
 #     'agent') sowie die persoenlichen Lazy-Docs (vehicles/financial_planning/career_planning/
 #     shared_memory) — die fuellt der Owner/Guide zur Laufzeit. Sie liegen im .local-Mirror
 #     (gitignored) und kommen nie in den Tarball.
-# capabilities_catalog (generiert von build.ps1, getrackt, keine PII) wird als managed_by='build'
-# mitgeseedet.
+# capabilities_catalog/installed_packages (managed_by='build') liest den Paket-Zustand der Registry und laeuft darum als
+# refresh_capabilities_catalog nach der Paket-Schleife, nicht hier.
+# Zweitlauf (SEED_SKIP_UNCHANGED=1): gleicher Fingerabdruck der Eingaben (_seed_fingerprint) wie in
+# core.package_registry.seed_fingerprint -> nichts einspielen. In der DB, nicht in einer Datei: reist mit Restore/Rueckweg mit,
+# faellt mit der Deinstallation. Ohne den Schalter (_bkp_converge) oder mit LIFEAGENTS_DEPLOY_FULL=1 immer. Grenze: eine von
+# Hand per SQL geaenderte Seed-Zeile heilt erst ein Lauf mit geaenderten Eingaben oder LIFEAGENTS_DEPLOY_FULL=1; wer Seed-Zeilen
+# loescht und die Registry-Zeile stehen laesst, muss seed_fingerprint auf '' setzen (sonst gilt der Seed als eingespielt).
 #
 # Laeuft als postgres-Superuser (runuser, peer-Auth) in einer psql-Session, ON_ERROR_STOP=1.
 # Der Treiber ist 0644 in /tmp — zulaessig, weil alle Inhalte hier PII-frei sind (genau das ist
@@ -28,6 +33,7 @@
 # Reads globals (provision.sh): REPO_ROOT, N8N_DB_NAME.
 
 DB_SUPERUSER="${DB_SUPERUSER:-postgres}"
+_SEED_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # _seed_psql … — psql als postgres-Superuser gegen die n8n-DB (peer-Auth, ON_ERROR_STOP, -X).
 _seed_psql() {
@@ -157,7 +163,7 @@ _seed_fm_value() {
   printf '%s\n' "$2" | awk -v k="$1:" 'index($0, k) == 1 && !seen { v = substr($0, length(k) + 1); sub(/^[[:space:]]+/, "", v); print v; seen = 1 }'
 }
 
-# --- Markdown-Context-Seed (capabilities_catalog + packages/*/contexts/*.md) -----
+# --- Markdown-Context-Seed (_seed_context_md: packages/*/contexts/*.md und der Katalog aus refresh_capabilities_catalog) -----
 # Frontmatter (--- … ---) + Body trennen; Body via Dollar-Quoting (beliebiger Inhalt, inkl.
 # '---' im Body). managed_by wird vom Aufrufer gesetzt (build|seed).
 #
@@ -209,9 +215,8 @@ _seed_context_md() {
 # Fragment (packages/<pkg>/seed/capabilities_catalog/<lang>.fragment.md) und je Sprache die komponierte Uebersicht
 # (packages/core/seed/capabilities_catalog/<lang>.md) aus allen Paketen. Der Installer komponiert zur Laufzeit je
 # Sprache: Kopf (bis zur ersten '## '-Kategorie) der komponierten Datei + die Fragmente von Core + jedem 'active'
-# Paket in core.package_registry (dieselbe Regel wie Telegram-Menue + Onboarding) (+ dem gerade geseedeten SEED_PKG,
-# das in Stufe 5 noch 'installing' ist), sortiert nach Manifest catalog.ord. Gleiche Reihenfolge-/Strip-Regel wie
-# Build-ComposedCatalog (scripts/build/lib/catalog.ps1).
+# Paket in core.package_registry (dieselbe Regel wie Telegram-Menue + Onboarding), sortiert nach Manifest catalog.ord.
+# Gleiche Reihenfolge-/Strip-Regel wie Build-ComposedCatalog (scripts/build/lib/catalog.ps1).
 #
 # Zusatz-Sektion „Weitere Funktionen" am Ende (gebuendelte, aber nicht aktive Pakete mit
 # Einzeiler + dem richtigen Server-Befehl, Texte core.help.more_* + <pkg>.package.*) — gleiche Zustands-Regel wie
@@ -220,7 +225,7 @@ _seed_context_md() {
 _capabilities_catalog_md() {
   local lang="$1" composed="$REPO_ROOT/packages/core/seed/capabilities_catalog/$1.md" mf pkg ord frag keep rows=''
   [ -f "$composed" ] || return 1
-  keep=" core ${SEED_PKG:-} $(_seed_psql -tA -c "SELECT package FROM core.package_registry WHERE status = 'active'" 2>/dev/null | tr '\n' ' ') "
+  keep=" core $(_seed_psql -tA -c "SELECT package FROM core.package_registry WHERE status = 'active'" 2>/dev/null | tr '\n' ' ') "
   for mf in "$REPO_ROOT"/packages/*/manifest.json; do
     pkg="$(jq -r '.name // empty' "$mf" 2>/dev/null)"
     [ -n "$pkg" ] || continue
@@ -355,8 +360,8 @@ _seed_capabilities_catalog() {
   rm -rf "$tmpd"
 }
 
-# refresh_capabilities_catalog — den Katalog nach einem Status-Wechsel (install/activate/deactivate/uninstall)
-# neu komponieren (eigene kurze Transaktion; nie fatal). Aufrufer: pkg_lifecycle.sh.
+# refresh_capabilities_catalog — den Katalog nach einem Status-Wechsel bzw. am Ende einer Paket-Schleife neu komponieren (eigene
+# kurze Transaktion; nie fatal). Aufrufer: pkg_lifecycle.sh und menus_flush (deploy_workflows.sh).
 refresh_capabilities_catalog() {
   [ -n "${N8N_DB_NAME:-}" ] || return 0
   local driver; driver="$(mktemp /tmp/seed_catalog.XXXXXX.sql)"; chmod 0644 "$driver"
@@ -368,12 +373,8 @@ refresh_capabilities_catalog() {
 
 # --- (3) Contexts  -----------------------------------------------------------
 _seed_contexts() {
-  # (a) Capabilities-Katalog: immer (auch beim per-Paket-Seed) laufzeit-komponiert aus Core + installierten
-  #     Paketen (s. _capabilities_catalog_md) — ein Host-Komposit, kein Paket-Artefakt.
-  _seed_capabilities_catalog
-
-  # (b) Per-Paket-Contexts: packages/<pkg>/contexts/*.md (package = <pkg>). Alle
-  #     Instruktions-Contexts sind paket-besessen.
+  # Per-Paket-Contexts: packages/<pkg>/contexts/*.md (package = <pkg>). Alle Instruktions-Contexts sind
+  # paket-besessen; der Capabilities-Katalog kommt aus refresh_capabilities_catalog (Kopf).
   local d pkg f seeded=0 seeded_names=''
   for d in "$REPO_ROOT"/packages/*/contexts; do
     [ -d "$d" ] || continue
@@ -826,6 +827,38 @@ _seed_app_screens() {
   done
 }
 
+# --- (4e3) core.chat_lists — Listen im Chat der Pakete (docs/package-contract.md §3.13) -----
+# Muster des Bildschirm-Seeds davor: je Paket DELETE + INSERT (eine entfernte Liste verschwindet), Boundary eigenes
+# Schema, to_regprocedure-Warnung. description ist Build-Daten der Werkzeug-Beschreibung (nicht in der DB).
+_seed_chat_lists() {
+  local mf pkg key fn ord pic
+  for mf in "$REPO_ROOT"/packages/*/manifest.json; do
+    [ -f "$mf" ] || continue
+    pkg="$(jq -r '.name // empty' "$mf")"
+    _seed_skip_pkg "$pkg" && continue
+    printf 'DELETE FROM core.chat_lists WHERE package = %s;\n' "$(_sql_str "$pkg")"
+    jq -r '.name as $pkg | (.chat_lists // {}) | to_entries[]
+           | select(.key != "_comment")
+           | [.key, (.value.handler_fn // "-"), ((.value.ord // 100) | tostring), ((.value.picture // "") | if . == "" then "-" else . end)]
+           | @tsv' "$mf" |
+    while IFS=$'\t' read -r key fn ord pic; do
+      # Leere Felder kommen als "-": Tab ist IFS-Whitespace, read zoege leere Felder sonst zusammen (Muster Advisor-Seed).
+      [ -n "$key" ] || continue
+      [ "$fn" = "-" ] && fn=''
+      [ "$pic" = "-" ] && pic=''
+      [ -n "$fn" ] || { warn "chat_list '$key' ($pkg): handler_fn fehlt — uebersprungen."; continue; }
+      case "$fn" in "$pkg".*) : ;; *) warn "chat_list '$key' -> '$fn' zeigt nicht ins Paket-Schema '$pkg' — uebersprungen (Boundary)."; continue ;; esac
+      printf '%s' "$ord" | grep -qE '^-?[0-9]{1,9}$' || { warn "chat_list '$key' ($pkg): ord '$ord' ist keine ganze Zahl -> 100."; ord=100; }
+      printf 'INSERT INTO core.chat_lists (list_key, package, handler_fn, ord, picture)\n'
+      printf 'VALUES (%s, %s, %s, %s, %s)\n' "$(_sql_str "$key")" "$(_sql_str "$pkg")" "$(_sql_str "$fn")" "$ord" "$(_sql_str "$pic")"
+      printf 'ON CONFLICT (list_key) DO UPDATE SET package=EXCLUDED.package, handler_fn=EXCLUDED.handler_fn, ord=EXCLUDED.ord, picture=EXCLUDED.picture, updated_at=now();\n'
+      # shellcheck disable=SC2016  # $as$ ist ein literales SQL-Dollar-Quote-Tag, keine Shell-Expansion.
+      printf 'DO $as$ BEGIN IF to_regprocedure(%s) IS NULL THEN RAISE WARNING %s; END IF; END $as$;\n' \
+        "$(_sql_str "$fn(jsonb)")" "$(_sql_str "chat_list $key -> $fn(jsonb) nicht gefunden (Manifest-Typo/Apply-Order?)")"
+    done
+  done
+}
+
 # --- (4f) core.monitor_acquisition_methods — Monitor-Beschaffungs-Methoden der Pakete -----
 # Jedes Paket deklariert im manifest.json einen "monitor_acquisition_methods"-Block, verschachtelt:
 #   { "<method>": { "acquire_fn": "<pkg>.<fn>", "validate_fn": "<pkg>.<fn>", "label": "...", "params_description": "..." } }
@@ -945,22 +978,45 @@ _seed_onboarding_sections() {
   done
 }
 
-# _collect_workflow_name_ids — TSV (name<TAB>id) aller getrackten Workflow-JSONs
-# (packages/*/workflows; Build-Artefakte _*.json uebersprungen — dieselbe Dir-Logik wie
-# deploy_workflows.sh). Reine Datei-Lese (kein REST, keine Import-Abhaengigkeit) — dieselbe Art Artefakt-
-# Lese wie die Manifest-/Context-Reads. Liefert die name->id-Quelle fuer _seed_services (artefakt-
-# deklarierte id; n8n uebernimmt sie id-erhaltend beim Import).
-_collect_workflow_name_ids() {
-  local d f dirs=()
-  for d in "$REPO_ROOT"/packages/*/workflows; do [ -d "$d" ] && dirs+=("$d"); done
-  [ "${#dirs[@]}" -gt 0 ] || return 0
-  for d in "${dirs[@]}"; do
-    for f in "$d"/*.json; do
-      [ -f "$f" ] || continue
-      case "$(basename "$f")" in _*) continue ;; esac
-      jq -r 'select(.name and .id) | [.name, .id] | @tsv' "$f" 2>/dev/null || true
-    done
-  done
+# _collect_workflow_name_ids — TSV (name<TAB>id) aller getrackten Workflow-JSONs: die name->id-Quelle fuer _seed_services
+#   (artefakt-deklarierte id; n8n uebernimmt sie id-erhaltend beim Import).
+_collect_workflow_name_ids() { { wf_index_rows 2>/dev/null || true; } | awk -F'\037' '$2 != "" && $3 != "" {print $2 "\t" $3}'; }
+
+# wf_index_build — je Workflow-Datei (packages/*/workflows/*.json ohne _*.json) eine Zeile <pfad> <name> <id> <tg 0|1> <__APP_PATH__
+#   0|1>, getrennt durch \x1f (ein Tab ist fuer `read` Leerraum: eine leere id verschoebe die Spalten), aus einem jq-Lauf (statt eines
+#   Prozessstarts je Datei und Paket-Durchgang); rc != 0 = kein JSON. wf_index_rows liest WF_INDEX_FILE (provision.sh, einmal je
+#   Lauf; Unterschalen erben ihn), sonst frisch.
+wf_index_build() {
+  local f files=()
+  for f in "$REPO_ROOT"/packages/*/workflows/*.json; do [ -f "$f" ] && case "${f##*/}" in _*) ;; *) files+=("$f") ;; esac; done
+  [ "${#files[@]}" -gt 0 ] || return 0
+  jq -r '[input_filename, (.name // "" | tostring), (.id // "" | tostring), (if any(.nodes[]?; .type == "n8n-nodes-base.telegramTrigger")
+          then "1" else "0" end), (if any(..; . == "__APP_PATH__") then "1" else "0" end)] | join("\u001f")' "${files[@]}"
+}
+wf_index_rows() { if [ -n "${WF_INDEX_FILE:-}" ] && [ -r "$WF_INDEX_FILE" ]; then cat "$WF_INDEX_FILE"; else wf_index_build; fi; }
+
+# _seed_fp_inputs <pkg> — die Dateien (relativ zu REPO_ROOT), die der Seed eines Pakets liest, grosszuegig (lieber einmal zu oft
+#   einspielen als still veraltet): eigener Paket-Baum samt Migrationen (sie koennen Seed-Zeilen umbauen), Core-Baum, alle Manifeste;
+#   der Core-Lauf dazu locales und Migrationen aller Pakete (_seed_ui_texts). Workflows nur ueber name->id. Eine neue Eingabe eines Seeders
+#   gehoert hierher (Test: tests/mock_runtime/zweitlauf_cases.sh).
+_seed_fp_inputs() {
+  local d
+  find packages/core -path packages/core/workflows -prune -o -type f -print
+  [ "$1" = core ] || find "packages/$1" -path "packages/$1/workflows" -prune -o -type f -print
+  for d in packages/*/manifest.json; do [ -f "$d" ] && printf '%s\n' "$d"; done
+  if [ "$1" = core ]; then for d in packages/*/locales packages/*/db; do [ -d "$d" ] && find "$d" -type f; done; fi
+  return 0
+}
+
+# _seed_fingerprint <pkg> -> sha256 der Seed-Eingaben: Code der Seeder (lib/*.sh), _seed_fp_inputs, Workflow name->id und die
+#   Schalter, die den Treiber aendern (CRON_DISABLE, SEED_SKIP_ONBOARDING). Leer bei einem Lesefehler (dann wird eingespielt).
+_seed_fingerprint() {
+  local out
+  out="$( { printf 'seed-fp-v1|pkg=%s|cron=%s|skip_onboarding=%s\n' "$1" "${CRON_DISABLE:-}" "${SEED_SKIP_ONBOARDING:-0}"
+    ( cd "$_SEED_LIB_DIR" && sha256sum -- *.sh )
+    ( cd "$REPO_ROOT" && _seed_fp_inputs "$1" | LC_ALL=C sort -u | tr '\n' '\0' | xargs -0 -r sha256sum -- )
+    _collect_workflow_name_ids | LC_ALL=C sort; } | sha256sum)" || return 0
+  printf '%s' "${out%% *}"
 }
 
 # --- (6) core.services — generischer Service-Alias-Seeder -------------
@@ -1034,7 +1090,15 @@ seed_data() {
   require_su_tools
   require_cmd jq
 
-  log "Daten-Seeds laden (ai_models -> config -> capabilities + instruction contexts -> Manifest-Registries [validators/scopes/renderers/advisors/cron_labels/callbacks/monitor-methods] + protected + onboarding + services) ..."
+  # Fingerabdruck (Kopf): nur fuer einen Paket-Lauf; der Voll-Seed (SEED_PKG leer) laeuft immer.
+  local fp=''
+  [ -z "${SEED_PKG:-}" ] || fp="$(_seed_fingerprint "$SEED_PKG")"
+  if [ -n "$fp" ] && [ "${SEED_SKIP_UNCHANGED:-0}" = 1 ] && [ "${LIFEAGENTS_DEPLOY_FULL:-0}" != 1 ] && [ "$fp" = \
+       "$(_seed_psql -tA -c "SELECT seed_fingerprint FROM core.package_registry WHERE package = $(_sql_str "$SEED_PKG")" 2>/dev/null || true)" ]; then
+    ok "Daten-Seeds '${SEED_PKG}' unverändert seit dem letzten Lauf — nichts einzuspielen."; return 0
+  fi
+
+  log "Daten-Seeds laden (ai_models -> config -> instruction contexts -> Manifest-Registries [validators/scopes/renderers/advisors/cron_labels/callbacks/monitor-methods] + protected + onboarding + services) ..."
 
   local driver; driver="$(mktemp /tmp/seed_data.XXXXXX.sql)"
   chmod 0644 "$driver"   # postgres-User liest den Treiber; alle Inhalte sind PII-frei (Seed-Trennung)
@@ -1056,10 +1120,14 @@ seed_data() {
     _seed_cron_labels          # core.cron_labels aus den Paket-Manifesten (Cron-Toggle-Registry)
     _seed_callback_handlers    # core.callback_handlers aus den Paket-Manifesten (Callback-Dispatch-Registry)
     _seed_app_screens          # core.app_screens aus den Paket-Manifesten (Mini-App „Übersicht“, §3.12)
+    _seed_chat_lists           # core.chat_lists aus den Paket-Manifesten (Listen im Chat, §3.13)
     _seed_monitor_acquisition_methods  # core.monitor_acquisition_methods aus den Paket-Manifesten (Monitor-Methoden)
     _seed_protected_contexts  # core.protected_contexts aus den Paket-Manifesten (Loeschschutz)
     _seed_onboarding_sections  # <pkg>.onboarding_state aus packages/<pkg>/onboarding/sections.json
     _seed_services             # core.services aus provides.services aller Manifeste + getrackten Workflow-ids
+    # Fingerabdruck in derselben Transaktion (scheitert der Seed, bleibt der alte); die Zeile legt register_package vorher an.
+    [ -z "$fp" ] || printf 'UPDATE core.package_registry SET seed_fingerprint = %s WHERE package = %s AND seed_fingerprint IS DISTINCT FROM %s;\n' \
+      "$(_sql_str "$fp")" "$(_sql_str "$SEED_PKG")" "$(_sql_str "$fp")"
     printf 'COMMIT;\n'
   } > "$driver"
 

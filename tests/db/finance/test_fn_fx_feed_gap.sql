@@ -83,14 +83,20 @@ BEGIN
        OR finance.fn_weekdays_between('2026-11-25', '2026-11-20') <> 0 THEN
         RAISE EXCEPTION 'FAIL [20f Arbeitstage]'; END IF;
 
-    -- [21] Config 3 -> 2 Tage aus ist noch kein Ausfall; fehlender Wert -> Default 2 (unlesbare Werte lehnt die
+    -- [21] Config 3 -> 2 Tage aus ist noch kein Ausfall; fehlender Wert -> config_missing (unlesbare Werte lehnt die
     -- Typ-Pruefung von core.config schon beim Schreiben ab)
     UPDATE core.config SET value = '3' WHERE category = 'finance' AND key = 'fx_feed_alert_days';
     IF (finance.fn_fx_feed_gap()->>'feed_down')::boolean IS DISTINCT FROM false THEN
         RAISE EXCEPTION 'FAIL [21 Config 3]'; END IF;
-    DELETE FROM core.config WHERE category = 'finance' AND key = 'fx_feed_alert_days';
+    UPDATE core.config SET value = default_value WHERE category = 'finance' AND key = 'fx_feed_alert_days';
     IF (finance.fn_fx_feed_gap()->>'feed_down')::boolean IS DISTINCT FROM true THEN
-        RAISE EXCEPTION 'FAIL [21 fehlend -> Default 2]'; END IF;
+        RAISE EXCEPTION 'FAIL [21 Standard 2]'; END IF;
+    DELETE FROM core.config WHERE category = 'finance' AND key = 'fx_feed_alert_days';
+    BEGIN
+        PERFORM finance.fn_fx_feed_gap();
+        RAISE EXCEPTION 'FAIL [21 fehlend -> kein Fehler]';
+    EXCEPTION WHEN SQLSTATE 'P0002' THEN NULL;
+    END;
     INSERT INTO core.config (category, key, value, package) VALUES ('finance', 'fx_feed_alert_days', '2', 'finance');
 
     -- [20e] Abruf abgeschaltet -> keine Meldung

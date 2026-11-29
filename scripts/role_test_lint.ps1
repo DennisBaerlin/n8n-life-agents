@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # role_test_lint.ps1 -- hartes Commit-Gate: jede publizierte SECURITY-DEFINER-Bruecken-fn, die unter einer
 # restriktiven Lese-Rolle laeuft (EXECUTE-Grant an eine *_ro-Rolle), braucht in tests/db/cross/test_role_permissions.sql
-# einen SET-LOCAL-ROLE-Perspektiv-Test (Rollen-Perspektiv-Pflicht -> tests/CLAUDE.md *DB-Tests: Pattern*). Grund: der
+# einen SET-LOCAL-ROLE-Perspektiv-Test (Rollen-Perspektiv-Pflicht -> .claude/rules/sql.md *DB-Tests: Pattern*). Grund: der
 # db_test laeuft als Superuser und umgeht alle Rechtepruefungen, ein fehlender Grant / kein Zugriff unter der engen Rolle
 # ist im Superuser-Test unsichtbar.
 #
@@ -31,7 +31,7 @@
 # muss fuer diese Rolle ausfuehrbar sein (PUBLIC-Default oder Grant), Details am Block unten.
 #
 # Zweig (D): jede fn, die ein Workflow unter einer engen Rolle aufruft (auch _rw), hat einen SET-ROLE-Test in tests/db oder
-# steht in scripts/build/role_test_gap_allowlist.json (schrumpfend, Orphan = Fehler); die Rolle/fn-Paare stehen erzeugt in
+# steht in scripts/build/role_test_gap_allowlist.json (Deckel 0 Eintraege, Orphan = Fehler); die Rolle/fn-Paare stehen erzeugt in
 # tests/db/cross/test_role_catalog_exec.sql (Ausfuehrungsrechte samt Helfern) und test_role_call_probe.sql (Aufruf unter der
 # Rolle, Tabellenrechte im Koerper); eine veraltete Paar-Liste ist ein Fehler, -WriteCatalog schreibt sie neu (nur ohne andere
 # Fehler).
@@ -269,8 +269,8 @@ if ($nCalls -lt 1) { Fail "(C) keine core./agent.-Aufrufe unter engen Rollen gef
 if ($Verbose) { Write-Host "  (C) $nCalls Aufruf(e) unter engen Rollen geprueft" -ForegroundColor DarkGray }
 
 # --- (D) jede fn, die ein Workflow unter enger Rolle aufruft: Rollen-Test oder Eintrag in der schrumpfenden Liste ---
-# Stufe 1 der Rollen-Perspektiv-Pflicht (sql.md): die Liste scripts/build/role_test_gap_allowlist.json haelt die Bestands-
-# luecken ({entries: {schema.fn: Grund}}), jeder neue Rollen-Test streicht einen Eintrag (Orphan = Fehler). Die Paar-Liste
+# Rollen-Perspektiv-Pflicht (sql.md): die Liste scripts/build/role_test_gap_allowlist.json ({entries: {schema.fn: Grund}})
+# ist leer und hat den Deckel aus Compare-RoleGap; eine Ausnahme braucht dort einen angehobenen Wert. Die Paar-Liste
 # (Rolle, fn) steht erzeugt in tests/db/cross/test_role_catalog_exec.sql (Ausfuehrungsrechte, auch der Helfer); -WriteCatalog
 # schreibt sie neu, Drift ist ein Fehler. Grenze und Methode: scripts/lib/role_call_pairs.ps1.
 $gapPairs = @(Get-RoleCallPairs -Root $RepoRoot)

@@ -1,0 +1,45 @@
+﻿#Requires -Version 5.1
+# Fehl- und Gutfaelle von scripts/skill_ref_lint.ps1 in einem Wegwerf-Baum (-Root): ein Verweis auf einen Skill ohne
+# Ordner (in CLAUDE.md, Regel, Skill oder Hook), ein abweichender Name im Skill-Kopf, ein Ordner ohne SKILL.md und eine
+# unbenutzte Ausnahme werden rot; Pfade, URLs und Schraegstrich-Aufzaehlungen bleiben gruen. Dazu der echte Baum.
+# Kein Docker, kein Netz.
+# Usage: .\scripts\dev\skill_ref_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$lint = Join-Path $PSScriptRoot '..\skill_ref_lint.ps1'
+$fails = 0
+. (Join-Path $PSScriptRoot '..\lib\test_common.ps1')
+
+$S = '.claude/skills/feature/SKILL.md'
+$head = "---`nname: feature`ndescription: x`n---`n"
+function Test-Case([string]$Name, [hashtable]$Files, [bool]$ExpectRed, [string]$ExpectText = '', [string]$Allow = 'clear') {
+    if (-not $Files.ContainsKey($S)) { $Files[$S] = $head }
+    if (-not $Files.ContainsKey('CLAUDE.md')) { $Files['CLAUDE.md'] = 'Ablauf `/feature`, danach /clear.' }
+    Test-LintCase -Lint $lint -Name $Name -Files $Files -ExpectRed $ExpectRed -ExpectText $ExpectText -LintArgs @('-Allow', $Allow)
+}
+
+Test-Case 'bekannte Verweise sind gruen' @{} $false
+Test-Case 'unbekannter Skill in CLAUDE.md' @{ 'CLAUDE.md' = 'Nutze `/fature` und /clear.' } $true 'CLAUDE.md:1: /fature'
+Test-Case 'unbekannter Skill in einer Unterordner-CLAUDE.md' @{ 'pkg/CLAUDE.md' = '(Skill /weg)' } $true '/weg'
+Test-Case 'unbekannter Skill in einer Regel' @{ '.claude/rules/a.md' = "x`nsiehe **/weg**." } $true '.claude/rules/a.md:2: /weg'
+Test-Case 'unbekannter Skill in einem Skill' @{ $S = $head + '`/weg Aufgabe`' } $true '/weg'
+foreach ($f in 'AGENTS.md', 'docs/reference/sessions.md', 'docs/reference/ui.md', '.claude/agents/a.md') {
+    Test-Case "unbekannter Skill in $f" @{ $f = '`/weg`' } $true "${f}:1: /weg"   # lint-ignore: erfundene Dateien
+}
+Test-Case 'unbekannter Skill in einer Hook-Meldung' @{ '.claude/hooks/g.ps1' = '$r = ''siehe Skill /weg.''' } $true '/weg'
+Test-Case 'Pfade, URLs und Aufzaehlungen sind gruen' @{
+    '.claude/rules/a.md' = 'scripts/build `.claude/hooks` /etc/lifeagents https://example.com/seite $dir/x ./lauf und/oder "a"/auto <x>/ziel packages/*/build /opt/app.env **/*.md'   # lint-ignore: erfundene Pfade
+} $false
+Test-Case 'Name im Kopf weicht ab' @{ $S = "---`nname: features`n---`n" } $true "name 'features'"
+Test-Case 'Kopf ohne Name' @{ $S = "---`ndescription: x`n---`nname: feature" } $true 'kein name'
+Test-Case 'Skill-Ordner ohne SKILL.md' @{ '.claude/skills/leer/notiz.md' = 'x' } $true 'ohne SKILL.md'
+Test-Case 'unbenutzte Ausnahme' @{} $true "Ausnahme 'doctor'" 'clear,doctor'
+Test-Case 'Ausnahme, die es als Skill gibt' @{} $true "Ausnahme 'feature'" 'clear,feature'
+
+$real = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint) -join "`n"
+if ($LASTEXITCODE -eq 0) { Write-Host '  PASS echter Baum ist gruen' -ForegroundColor Green }
+else { Write-Host "  FAIL echter Baum: $real" -ForegroundColor Red; $fails++ }
+
+if ($fails -eq 0) { Write-Host 'skill_ref_lint_test: OK' -ForegroundColor Green }
+else { Write-Host "skill_ref_lint_test: $fails Fehler" -ForegroundColor Red }
+exit $fails

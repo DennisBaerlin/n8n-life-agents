@@ -13,7 +13,7 @@ DECLARE
 BEGIN
   INSERT INTO finance.currencies (code, minor_unit) VALUES ('CHF', 2) ON CONFLICT (code) DO NOTHING;
   DELETE FROM finance.fx_rates WHERE quote_currency = 'CHF' OR base_currency = 'CHF';
-  DELETE FROM core.config WHERE package = 'finance' AND category = 'finance' AND key IN ('funding_horizon_months', 'funding_alert_months');
+  UPDATE core.config SET value = default_value WHERE package = 'finance' AND category = 'finance' AND key IN ('funding_horizon_months', 'funding_alert_months');
   DELETE FROM core.notification_state WHERE source = 'finance' AND key LIKE 'savings_funding:%';
 
   INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__t_sf_giro__', 'cash', 'EUR', 'active') RETURNING id INTO v_giro;

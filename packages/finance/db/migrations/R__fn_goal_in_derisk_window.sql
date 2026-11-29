@@ -22,7 +22,7 @@ BEGIN
     IF v_date IS NULL THEN
         RETURN NULL;
     END IF;
-    v_win := GREATEST(COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'derisk_window_months'), '')::int, 60), 1);
+    v_win := GREATEST(core.fn_config_require('core', 'advisor', 'derisk_window_months')::int, 1);
     RETURN GREATEST((EXTRACT(YEAR FROM v_date)::int * 12 + EXTRACT(MONTH FROM v_date)::int)
                     - (EXTRACT(YEAR FROM current_date)::int * 12 + EXTRACT(MONTH FROM current_date)::int), 0) <= v_win;
 END;

@@ -154,9 +154,9 @@ BEGIN
     v_goal  := finance.fn_plan_goal_resolved(v_facts->'goal');   -- abgeleiteter dritter Zielwert (z. B. Zielportfolio)
     v_alloc := v_facts->'target_allocation';
 
-    -- Tunbare Schwellen aus core.config ueber das generische DEFINER-Lesefenster core.fn_config_get
-    -- (paket-rollen-sicher; COALESCE-Defaults bleiben). Advisor-Config wohnt im Paket 'core'.
-    v_stale_days       := COALESCE(core.fn_config_get('core', 'advisor', 'plan_stale_days')::numeric, 365);
+    -- Tunbare Schwellen aus core.config ueber den Pflicht-Getter core.fn_config_require
+    -- (paket-rollen-sicher, kein Ersatzwert im Code). Advisor-Config wohnt im Paket 'core'.
+    v_stale_days       := core.fn_config_require('core', 'advisor', 'plan_stale_days')::numeric;
     -- Allokations-Toleranz: aus dem Plan (target_allocation.rebalance_drift_pp), Default 5pp.
     v_drift_tol := COALESCE(NULLIF(v_alloc->>'rebalance_drift_pp','')::numeric, 5);
     -- eine Lese-Adresse fuer freies Cash/Pflicht-Basis und fuer den Monats-Cashflow
@@ -212,7 +212,7 @@ BEGIN
                                                 jsonb_build_object('date', core.fn_ui_date(r.projected))) END,
                                   -- woran „hinter Plan“ gemessen wird (gleichmaessig seit Anlage + Toleranz)
                                   core.fn_ui_tpl('finance.advisor.savings_pace_basis', jsonb_build_object('tolerance',
-                                      core.fn_ui_num(COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'drift_pace_pp'), '')::numeric, 10))))));
+                                      core.fn_ui_num(core.fn_config_require('core', 'advisor', 'drift_pace_pp')::numeric)))));
         END IF;
     END LOOP;
 
@@ -443,7 +443,7 @@ BEGIN
     -- auch fuer die Tool-Antwort und die Mini-App). Gelatcht ueber den Core-Wrapper (stabiler metric_key je Konto).
     -- Veralteter Auszug (Alter > finance.statement_stale_days): die Vorschau zieht den Alltag ab dem letzten Abgleich ohne
     -- Obergrenze ab und unterschritte den Puffer jede Woche -> statt account_coverage der Hinweis statement_stale:<konto>.
-    v_stmt_stale := COALESCE(NULLIF(core.fn_config_get('finance', 'finance', 'statement_stale_days'), '')::numeric, 45);
+    v_stmt_stale := core.fn_config_require('finance', 'finance', 'statement_stale_days')::numeric;
     FOR r IN
         SELECT x.o
         FROM (SELECT finance.fn_account_outlook(c.id) AS o
@@ -565,11 +565,11 @@ BEGIN
         -- Satzwahl: ein Auftrag, den der Nutzer selbst einrichten muss und der nie lief, ist nicht "gekuendigt",
         -- sondern vermutlich nie bei der Bank angelegt (fn_bank_setup_note: Institut beim Namen, sonst _generic).
         -- Key, Schwelle und Latch bleiben gleich.
-        -- Solange der Bank-Zettel den Punkt fuehrt, schweigt die Variante "nie gestartet" (ein Fall, ein Weg); nach 21 Tagen kommt sie wieder.
+        -- Solange der Bank-Zettel den Punkt fuehrt, schweigt die Variante "nie gestartet" (ein Fall, ein Weg); nach der letzten Nachfrage des Bank-Zettels (finance.bank_todo_nudge_days, 2. Wert) kommt sie wieder.
         CONTINUE WHEN finance.fn_recurring_never_ran(r.head)
             AND finance.fn_bank_setup_note(r.head, 'recurring_never_started', '{}'::jsonb) <> '[]'::jsonb
             AND EXISTS (SELECT 1 FROM finance.bank_todos bt WHERE bt.head_id = r.head AND bt.status = 'open' AND bt.event = 'setup'
-                          AND (bt.first_sent_at IS NULL OR bt.first_sent_at > now() - interval '21 days')
+                          AND (bt.first_sent_at IS NULL OR bt.first_sent_at > now() - make_interval(days => (string_to_array(core.fn_config_require('finance', 'finance', 'bank_todo_nudge_days'), ','))[2]::int))
                           AND finance.fn_bank_todo_visible(bt.id));
         v_never := CASE WHEN finance.fn_recurring_never_ran(r.head)
                         THEN finance.fn_bank_setup_note(r.head, 'recurring_never_started',
@@ -654,7 +654,7 @@ BEGIN
             -- Guards wie plan_staleness (ein kaputtes Datum darf nicht die ganze fn killen). Gelatcht/
             -- re-armt jahr-ueber-jahr ueber die Engine -> hoechstens eine Nachricht/Jahr.
             IF extract(year from v_last_conf::date) < extract(year from current_date)
-               AND COALESCE(core.fn_config_get('core', 'advisor', 'tax_year_nudge'), 'true') = 'true' THEN
+               AND core.fn_config_require('core', 'advisor', 'tax_year_nudge') = 'true' THEN
                 v_alerts := v_alerts || jsonb_build_object(
                     'metric_key', 'tax_year_staleness',
                     'kind',       'staleness',
@@ -679,7 +679,7 @@ BEGIN
         DECLARE
             v_rp_asof TEXT := v_facts->'risk_profile'->>'as_of';
             v_rp_age  NUMERIC;
-            v_rp_days NUMERIC := COALESCE(core.fn_config_get('core', 'advisor', 'risk_profile_stale_days')::numeric, 365);
+            v_rp_days NUMERIC := core.fn_config_require('core', 'advisor', 'risk_profile_stale_days')::numeric;
         BEGIN
             v_rp_age := current_date - v_rp_asof::date;
             v_alerts := v_alerts || core.fn_staleness_alert(
@@ -694,7 +694,7 @@ BEGIN
     -- Stand je Waehrung aus fn_fx_rate_status; aelter als finance.fx_stale_days -> Hinweis fx_rate_stale:<waehrung>
     -- (rechnen die Summen mit einem alten Kurs weiter, waere das still falsch). Ohne jeden Kurs meldet data_quality
     -- (dq_null_rate), hier nicht doppelt.
-    v_fx_stale := COALESCE(NULLIF(core.fn_config_get('finance', 'finance', 'fx_stale_days'), '')::numeric, 7);
+    v_fx_stale := core.fn_config_require('finance', 'finance', 'fx_stale_days')::numeric;
     FOR r IN
         SELECT s.code, s.last_as_of AS as_of
         FROM finance.fn_fx_rate_status() s
@@ -716,8 +716,8 @@ BEGIN
     -- Baender teilen den metric_key -> hoechstens eines feuert (IF/ELSIF). Latch via Core-Wrapper.
     -- has_fx_gap: eine laufende Zahlung ohne Wechselkurs -> Zusatzsatz (Zahl unvollstaendig, nie still falsch).
     DECLARE
-        v_cf_buf   numeric := COALESCE(core.fn_config_get('core','advisor','cashflow_buffer_pct')::numeric, 0.10);
-        v_cf_nudge text    := COALESCE(core.fn_config_get('core','advisor','cashflow_buffer_nudge'), 'true');
+        v_cf_buf   numeric := core.fn_config_require('core','advisor','cashflow_buffer_pct')::numeric;
+        v_cf_nudge text    := core.fn_config_require('core','advisor','cashflow_buffer_nudge');
         v_fx_tpl   jsonb   := CASE WHEN v_cf.has_fx_gap THEN core.fn_ui_tpl('finance.advisor.cashflow_fx_gap') END;
     BEGIN
         IF v_cf.monthly_income > 0 THEN
@@ -751,7 +751,7 @@ BEGIN
     -- = die Sparraten uebersteigen das frei Verfuegbare. gap = |Kontoveraenderung|. Eigener metric_key. Toggle
     -- advisor.savings_squeeze_nudge.
     DECLARE
-        v_sq_nudge text := COALESCE(core.fn_config_get('core','advisor','savings_squeeze_nudge'), 'true');
+        v_sq_nudge text := core.fn_config_require('core','advisor','savings_squeeze_nudge');
     BEGIN
         IF v_sq_nudge = 'true' AND v_cf.monthly_income > 0 AND v_free >= 0
            AND v_cf.monthly_saving < 0 AND v_chg < 0 THEN
@@ -1048,7 +1048,7 @@ BEGIN
         'free',            round(v_free, 2),
         'saving',          round(abs(v_cf.monthly_saving), 2),
         'account_change',  round(v_chg, 2),
-        'cash_total',      (SELECT round(COALESCE(sum(balance_eur), 0), 2) FROM finance.account_overview WHERE status = 'active' AND account_type = 'cash'),
+        'cash_total',      (SELECT round(COALESCE(sum(balance_eur), 0), 2) FROM finance.account_overview WHERE status = 'active' AND account_type IN ('cash', 'wallet')),
         'depot_book_value',(SELECT round(COALESCE(sum(book_value_eur), 0), 2) FROM finance.depot_holdings_overview),
         'debt_total',      (SELECT round(ABS(COALESCE(total_debt, 0)), 2) FROM finance.loan_summary),
         'triggers_armed',  (SELECT armed FROM core.fn_monitor_trigger_summary('finance')),

@@ -1,6 +1,8 @@
 -- tests/db/core/test_recalc2_llm_costs.sql
 -- Zweitrechnung KI-Kosten (/costs, core.fn_get_llm_cost_report) mit den echten Seed-Preisen
 -- (packages/core/seed/ai_models.json). Erwartungen von Hand gerechnet. Token-Zahlen erfunden.
+-- Bewusste Zweitquelle: Preise und Summen (u. a. 0,5004) stehen hier von Hand und werden nie aus dem Seed abgeleitet;
+-- ein geaenderter Seed-Preis soll diesen Test rot machen.
 -- Fachregel = offizielle Preisseite https://platform.claude.com/docs/en/about-claude/pricing:
 --   Opus 5.5: 4 / 5 (Cache-Schreiben 5 Min) / 8 (1 h) / 0,20 (Lesen) / 20 (Output) USD je Mio Tokens;
 --   Sonnet 5.5: 2 / 2,50 / 4 / 0,10 / 10; Haiku 5.5: 0,10 / 0,125 / 0,20 / 0,01 / 0,50, Prompt ueber 100.000 Tokens
@@ -37,7 +39,7 @@ BEGIN
             jsonb_build_object('person_id','__r2c_owner__','first_name','Kim','last_name','Muster',
                                'role','owner','birth_date','1980-01-01','telegram_user_id',7701,'as_of','2026-10-25')))))
   ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata, content = excluded.content;
-  DELETE FROM core.config WHERE category = 'cost' AND key = 'cold_start_min_tokens';
+  UPDATE core.config SET value = default_value WHERE category = 'cost' AND key = 'cold_start_min_tokens';
   DELETE FROM core.llm_usage;
   INSERT INTO core.llm_usage (id, ts, wf, model, keepalive, input_tokens, cache_creation_input_tokens,
                               ephemeral_1h_input_tokens, cache_read_input_tokens, output_tokens, web_search_requests, status) VALUES

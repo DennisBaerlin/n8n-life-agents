@@ -22,13 +22,13 @@
 #
 # Routing-Asserts sind deterministisch aus dem Execution-Log (kein LLM-Judge fuers Routing).
 #
+# Service-Nachricht (node_ran): message_extra = Felder statt Text (pinned_message), from_is_bot = Absender ist ein Bot.
 # Mehrere Zuege (node_ran): before = fruehere Nachrichten, die vorher ohne Gedaechtnis-Leeren durch den echten Eingang gehen;
 # expect_task_contains = Teiltexte, die in der JSON-Ausgabe von expected_node (Sub-Zweig) stehen muessen.
 # Fall-Felder fuer den naechsten Schritt (node_ran): expect_next_button = genau eine Tastatur an chat_id mit dem callback des
 # aktuellen Schritts (core.fn_get_next_step, Reihenfolge Get-NextStepOrder); forbid_keyboard = keine Tastatur an chat_id;
 # as_child = die Fixture-Person lisa (child) traegt nur fuer diesen Fall die Telegram-id 880055201; fail_tg {method, markup}
-# = Mock-Telegram lehnt diese Methode fuer die Dauer des Falls ab (markup = nur Aufrufe mit Knopf); expected_not_ran (Sub-
-# Zweig) = Knoten, die in der Sub-Execution nicht laufen duerfen. Die Vorschlags-Merker werden zu Beginn jedes Laufs geleert.
+# = Mock-Telegram lehnt diese Methode fuer die Dauer des Falls ab (markup = nur Aufrufe mit Knopf); expected_not_ran (Sub-Zweig) = Knoten, die in der Sub-Execution nicht laufen duerfen. Die Vorschlags-Merker werden zu Beginn jedes Laufs geleert.
 # Felder bei offener Karte (kind hitl): probe_card_open = zweite Nachricht in denselben Chat; expect_probe_text = Katalog-Schluessel (core, de)
 # der Antwort darauf; probe_entry_open = die Person hat waehrend des Falls einen frisch beanspruchten vereinbarten Eintrag. Ebenfalls bei kind hitl: pre_sql vor dem Update, check_sql nach dem Lauf (muss genau t liefern), post_sql danach (auch bei Rot); scheitert check_sql, druckt der Treiber diag_sql und die Knoten-Ausgaben des juengsten Laufs von diag_wf (Workflow-Name).
 #
@@ -266,8 +266,8 @@ if (-not $cases) { throw "Keine Testfaelle in real_ingress_cases.json." }
 if ($ForceAbortId -and $ForceAbortId -notin @($cases.id)) { throw "-ForceAbortId $ForceAbortId ist nicht unter den ausgewaehlten Faellen." }
 
 # Telegram-Update-Form bauen + an den echten Webhook POSTen. Liefert die Fire-Zeit (UTC).
-function Send-TelegramUpdate([long]$ChatId, [long]$FromUid, [string]$Text, [string]$VoiceFileId = '', [string]$LanguageCode = '') {
-    $from = @{ id = $FromUid; is_bot = $false; first_name = 'IngressTest' }
+function Send-TelegramUpdate([long]$ChatId, [long]$FromUid, [string]$Text, [string]$VoiceFileId = '', [string]$LanguageCode = '', $Extra = $null, [bool]$FromBot = $false) {
+    $from = @{ id = $FromUid; is_bot = $FromBot; first_name = 'IngressTest' }
     if ($LanguageCode) { $from['language_code'] = $LanguageCode }   # Telegram-App-Sprache (Pairing-Vorschlag)
     $msg = @{
         message_id = [int](Get-Random -Minimum 1000 -Maximum 99999)
@@ -275,14 +275,14 @@ function Send-TelegramUpdate([long]$ChatId, [long]$FromUid, [string]$Text, [stri
         from       = $from
         chat       = @{ id = $ChatId; type = $(if ($ChatId -lt 0) { 'group' } else { 'private' }) }   # Telegram: negative chat_id = Gruppe
     }
-    # Sprachnachricht (optional, Case-Feld voice_file_id): Telegram schickt dann message.voice statt message.text.
-    if ($VoiceFileId) { $msg['voice'] = @{ file_id = $VoiceFileId; file_unique_id = 'ingress'; duration = 2; mime_type = 'audio/ogg' } }
+    # Sprachnachricht (voice_file_id) -> message.voice; message_extra -> diese Felder statt message.text (Service-Nachricht); sonst text.
+    if ($VoiceFileId) { $msg['voice'] = @{ file_id = $VoiceFileId; file_unique_id = 'ingress'; duration = 2; mime_type = 'audio/ogg' } } elseif ($Extra) { foreach ($p in $Extra.PSObject.Properties) { $msg[$p.Name] = $p.Value } }
     else { $msg['text'] = $Text }
     $update = @{
         update_id = New-TestUpdateId
         message   = $msg
     }
-    $body = $update | ConvertTo-Json -Depth 6 -Compress
+    $body = $update | ConvertTo-Json -Depth 12 -Compress
     $fire = (Get-Date).ToUniversalTime()
     try {
         Invoke-RestMethod -Uri $IngressUrl -Method Post -TimeoutSec 8 `
@@ -1082,7 +1082,7 @@ foreach ($tc in $cases) {
                     # = callback_query.message.chat.id (die Welcome-Buttons sitzen in der Owner-Nachricht).
                     Send-TelegramCallback $fromUid $chatId "$($tc.callback_data)"
                 } else {
-                    Send-TelegramUpdate $chatId $fromUid $tc.text "$($tc.voice_file_id)" | Out-Null
+                    Send-TelegramUpdate $chatId $fromUid $tc.text "$($tc.voice_file_id)" '' $tc.message_extra ($tc.from_is_bot -eq $true) | Out-Null
                 }
                 $orch = Wait-NewExecTerminal $OrchWfId $orchBase $Timeout
             } finally {

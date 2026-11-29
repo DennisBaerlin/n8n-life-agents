@@ -159,4 +159,16 @@ BEGIN
   RAISE NOTICE 'PASS reaction_log [Arten ohne mood, Koppel-CHECK, ❤ ohne VS16, UNIQUE je Art, FK Person]';
 END $$;
 
+-- Fehlende Einstellung bleibt laut: der Fang-alles-Block verschluckt config_missing nicht.
+DO $$
+BEGIN
+  DELETE FROM core.config WHERE category = 'persona' AND key = 'reactions_enabled';
+  BEGIN
+    PERFORM agent.fn_claim_reaction(jsonb_build_object('chat_id', '111', 'message_id', '5'));
+    RAISE EXCEPTION 'FAIL claim_reaction [fehlende Einstellung -> still]';
+  EXCEPTION WHEN SQLSTATE 'P0002' THEN NULL;
+  END;
+  RAISE NOTICE 'PASS claim_reaction [config_missing laut]';
+END $$;
+
 ROLLBACK;

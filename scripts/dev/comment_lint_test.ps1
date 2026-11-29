@@ -278,6 +278,12 @@ try {
     [System.IO.File]::WriteAllText((Join-Path $repo 'b.js'), "foo(); // eingebaut (KW45)`n", $u8)
     $out = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $sandLint -Base HEAD
     if ($LASTEXITCODE -ne 2) { Fail "Diff-Modus -Base: neue Zeile in a.sql und unversionierte b.js erwartet, 2 Funde (Exit $LASTEXITCODE): $out" }
+    # -Staged liest den Stand aus git show: eine BOM davor darf die erste Kopfzeile nicht aus dem Kopf werfen (pwsh behaelt sie).
+    & git -C $repo reset -q; Remove-Item (Join-Path $repo 'b.js')
+    [System.IO.File]::WriteAllText((Join-Path $repo 'scripts\neu.ps1'), "#Requires -Version 5.1`n# Neu.`n# Aufruf: .\scripts\neu.ps1   Exit-Code = Fehler.`n`$a = 1`n", [System.Text.UTF8Encoding]::new($true))
+    & git -C $repo add scripts/neu.ps1
+    $out = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $sandLint -Staged
+    if ($LASTEXITCODE -ne 0) { Fail "Diff-Modus -Staged: vollstaendiger Kopf hinter einer BOM muss gruen sein (Exit $LASTEXITCODE): $out" }
     if ($fails -eq $failsBefore) { Write-Host '  ok diff-modus' -ForegroundColor DarkGray }
 } finally {
     foreach ($k in $savedEnv.Keys) { Set-Item "Env:$k" $savedEnv[$k] }

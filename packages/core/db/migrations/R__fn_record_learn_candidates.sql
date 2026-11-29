@@ -32,8 +32,8 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog, agent, core
 AS $$
 DECLARE
-    v_cap     int := COALESCE(NULLIF(core.fn_config_get('core', 'learn_context', 'daily_cap'),   '')::int, 3);
-    v_expiry  int := COALESCE(NULLIF(core.fn_config_get('core', 'learn_context', 'expiry_days'), '')::int, 7);
+    v_cap     int := core.fn_config_require('core', 'learn_context', 'daily_cap')::int;
+    v_expiry  int := core.fn_config_require('core', 'learn_context', 'expiry_days')::int;
     v_cand    jsonb;
     v_tk      text;     -- target_kind
     v_ctx     text;

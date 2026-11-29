@@ -1,0 +1,485 @@
+{
+    "id":  "kQ4mR8vLt2XwN6pE",
+    "name":  "agent.tool_show_list",
+    "nodes":  [
+                  {
+                      "parameters":  {
+                                         "workflowInputs":  {
+                                                                "values":  [
+                                                                               {
+                                                                                   "name":  "list"
+                                                                               },
+                                                                               {
+                                                                                   "name":  "package"
+                                                                               },
+                                                                               {
+                                                                                   "name":  "chat_id"
+                                                                               }
+                                                                           ]
+                                                            }
+                                     },
+                      "type":  "n8n-nodes-base.executeWorkflowTrigger",
+                      "typeVersion":  1.1,
+                      "position":  [
+                                       0,
+                                       0
+                                   ],
+                      "id":  "838c306f-ae7c-55ed-9af3-d9752e2e68d1",
+                      "name":  "Start"
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "executeQuery",
+                                         "query":  "=SELECT core.fn_list_card(jsonb_build_object(\u0027list\u0027, ($1::jsonb)-\u003e\u003e\u0027list\u0027, \u0027package\u0027, ($1::jsonb)-\u003e\u003e\u0027package\u0027, \u0027chat_id\u0027, ($1::jsonb)-\u003e\u003e\u0027chat_id\u0027))::text AS r;",
+                                         "options":  {
+                                                         "queryReplacement":  "={{ JSON.stringify({ list: String($(\u0027Start\u0027).item.json.list || \u0027\u0027).trim().toLowerCase(), package: String($(\u0027Start\u0027).item.json.package || \u0027\u0027), chat_id: String($(\u0027Start\u0027).item.json.chat_id || \u0027\u0027) }) }}"
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.postgres",
+                      "typeVersion":  2.6,
+                      "position":  [
+                                       220,
+                                       0
+                                   ],
+                      "id":  "68e1df8d-1ce8-5837-bee9-daa68fff8119",
+                      "name":  "Read list",
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "postgres":  {
+                                                           "id":  "__CRED_POSTGRES_WRITE__",
+                                                           "name":  "Postgres account"
+                                                       }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "397da276-d934-55b0-8ca8-78f2c509453a",
+                                                                                   "leftValue":  "={{ JSON.parse($(\u0027Read list\u0027).item.json.r || \u0027{}\u0027).ok === true }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       440,
+                                       0
+                                   ],
+                      "id":  "74e85bfa-792b-5391-ba2c-4a18e9c320f8",
+                      "name":  "List ok?"
+                  },
+                  {
+                      "parameters":  {
+                                         "assignments":  {
+                                                             "assignments":  [
+                                                                                 {
+                                                                                     "id":  "6d4bf2ef-888c-5a59-94d6-9562a1629e40",
+                                                                                     "name":  "ok",
+                                                                                     "value":  "false",
+                                                                                     "type":  "boolean"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "08a1cfaf-9dae-5ed6-8571-826664d4f625",
+                                                                                     "name":  "error",
+                                                                                     "value":  "={{ \u0027List not shown: \u0027 + (JSON.parse($(\u0027Read list\u0027).item.json.r || \u0027{}\u0027).reason || JSON.parse($(\u0027Read list\u0027).item.json.r || \u0027{}\u0027).code || \u0027unknown\u0027) + \u0027. Allowed keys are named in the tool description; on forbidden say nothing about other people and do not list anything yourself.\u0027 }}",
+                                                                                     "type":  "string"
+                                                                                 }
+                                                                             ]
+                                                         },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.set",
+                      "typeVersion":  3.4,
+                      "position":  [
+                                       660,
+                                       200
+                                   ],
+                      "id":  "689b91c1-8066-5250-88b4-9b7be1d5c25d",
+                      "name":  "List refused"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "3a10d5b7-0db1-57bd-9237-f0e785fb1d4f",
+                                                                                   "leftValue":  "={{ Number(JSON.parse($(\u0027Read list\u0027).item.json.r || \u0027{}\u0027).count || 0) \u003e 0 }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       660,
+                                       0
+                                   ],
+                      "id":  "87b8eb53-a842-576e-befb-97fd13cbdc4e",
+                      "name":  "Anything to show?"
+                  },
+                  {
+                      "parameters":  {
+                                         "assignments":  {
+                                                             "assignments":  [
+                                                                                 {
+                                                                                     "id":  "f130fe6e-82b3-5d78-a9cb-dc0c7d229b58",
+                                                                                     "name":  "ok",
+                                                                                     "value":  "true",
+                                                                                     "type":  "boolean"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "4dfd0fe0-81f5-58e6-b3c5-43ee4984f0d6",
+                                                                                     "name":  "sent",
+                                                                                     "value":  "false",
+                                                                                     "type":  "boolean"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "1d4bb5b1-8fa7-5024-851e-1f7c5946c3d4",
+                                                                                     "name":  "count",
+                                                                                     "value":  "0",
+                                                                                     "type":  "number"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "1459d877-32b3-5299-9bdb-66cd463b2a08",
+                                                                                     "name":  "note",
+                                                                                     "value":  "This list is empty, nothing was sent. Say so in one short sentence and ask one question (for example whether to add the first entry).",
+                                                                                     "type":  "string"
+                                                                                 }
+                                                                             ]
+                                                         },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.set",
+                      "typeVersion":  3.4,
+                      "position":  [
+                                       880,
+                                       160
+                                   ],
+                      "id":  "a5d29cbb-3c3a-528f-b456-1e8caed08c22",
+                      "name":  "Return empty"
+                  },
+                  {
+                      "parameters":  {
+                                         "mode":  "runOnceForEachItem",
+                                         "jsCode":  "function uiRender(B, LANGS) {\n  B = B || {};\n  LANGS = LANGS || {};\n  const T = B.t || {};\n  const loc = B.locale || \u0027en-GB\u0027;\n  // fn_ui_texts liefert fuer einen fehlenden Key den Key selbst -\u003e das zaehlt hier als \"nicht vorhanden\".\n  const has = (k) =\u003e Object.prototype.hasOwnProperty.call(T, k) \u0026\u0026 T[k] !== k;\n  const t = (k) =\u003e (has(k) ? T[k] : String(k));\n  const empty = has(\u0027core.fmt.empty\u0027) ? T[\u0027core.fmt.empty\u0027] : \u0027—\u0027;\n  const isEmpty = (v) =\u003e v === null || v === undefined || v === \u0027\u0027;\n  // Platzhalter in EINEM Durchlauf: einfache Werte unveraendert (auch \u0027\u0027 fuer optionale Zusaetze wie die Einheit),\n  // nur typisierte Werte ({kind: money|date|enum|...}) laufen durch val(); null/undefined -\u003e \u0027\u0027. Ein FEHLENDER\n  // Parameter zaehlt wie undefined: n8n verwirft undefined-Felder beim Speichern des Summary-Objekts, sonst stuende\n  // Rohtext wie \"{isin}\" auf der Karte (Owner 2026-10-22). Vertippte Parameter-Namen faengt der Build\n  // (Assert-HitlTplParams in New-HitlLine/New-HitlNote/New-HitlSummary).\n  function fill(txt, params) {\n    return String(txt).replace(/\\{(\\w+)\\}/g, (m, n) =\u003e {\n      if (!params || !Object.prototype.hasOwnProperty.call(params, n)) return \u0027\u0027;\n      const p = params[n];\n      if (p === null || p === undefined) return \u0027\u0027;\n      return (typeof p === \u0027object\u0027) ? val(p) : String(p);\n    });\n  }\n  // sign = true (core.fn_ui_money p_sign): \u0027+\u0027 vor positive Betraege (Gewinn seit Kauf); negative tragen ihr Minus ohnehin.\n  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier).\n  function money(v, c, sign, digits) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const plus = (sign === true \u0026\u0026 n \u003e 0) ? \u0027+\u0027 : \u0027\u0027;\n    // Ohne gueltigen Waehrungscode KEIN stilles EUR (ein USD-Betrag sahe sonst wie Euro aus): Zahl + Rohcode.\n    const whole = (digits === 0);\n    if (!(typeof c === \u0027string\u0027 \u0026\u0026 /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : 2) + (isEmpty(c) ? \u0027\u0027 : \u0027 \u0027 + String(c));\n    const cur = c.toUpperCase();\n    try { return plus + (whole ? Number(n).toLocaleString(loc,{style:\u0027currency\u0027,currency:(/^[A-Za-z]{3}$/.test(cur)?cur:\u0027EUR\u0027),currencyDisplay:\u0027narrowSymbol\u0027,minimumFractionDigits:0,maximumFractionDigits:0}) : Number(n).toLocaleString(loc,{style:\u0027currency\u0027,currency:(/^[A-Za-z]{3}$/.test(cur)?cur:\u0027EUR\u0027),currencyDisplay:\u0027narrowSymbol\u0027})); } catch (e) { return plus + String(v) + \u0027 \u0027 + cur; }\n  }\n  // B.date_short = {from, to} (nur die Mini-App, core.fn_app_screen): ein ISO-Datum im Fenster [from, to) ohne Jahr\n  // (String-Vergleich, die App rechnet kein Datum); Chat/HITL/Cron setzen es nie -\u003e dort immer mit Jahr.\n  const DS = (B.date_short \u0026\u0026 typeof B.date_short.from === \u0027string\u0027 \u0026\u0026 typeof B.date_short.to === \u0027string\u0027) ? B.date_short : null;\n  function date(v) {\n    if (isEmpty(v)) return empty;\n    const m = DS ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(v)) : null;\n    if (m \u0026\u0026 String(v) \u003e= DS.from \u0026\u0026 String(v) \u003c DS.to) {\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, { timeZone: \u0027UTC\u0027, month: \u00272-digit\u0027, day: \u00272-digit\u0027 }); }\n      catch (e) { /* weiter mit Jahr */ }\n    }\n    try { return ((m) =\u003e m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, {timeZone:\u0027UTC\u0027, year:\u0027numeric\u0027, month:\u00272-digit\u0027, day:\u00272-digit\u0027}) : String(v))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(v))); } catch (e) { return String(v); }\n  }\n  // {kind:\u0027month\u0027, value:\u0027YYYY-MM\u0027} (core.fn_ui_month): 2-stelliger Monat + Jahr im Locale (de „04.2027“), immer mit Jahr.\n  // Aus dem vollen Datum des Locales ohne den Tag gebaut: Intl liefert fuer {month, year} allein in de „04/2027“\n  // (Abnahme 2026-10-31); so folgt der Trenner dem gewohnten Datum (de „04.2027“, en-GB „04/2027“, ko „2027. 04.“).\n  // style \u0027long\u0027 (core.fn_ui_month(d, true)): Monatsname, das Jahr nur ausserhalb des Kurz-Fensters wie bei date()\n  // („Gehen ab im November“ / „… im November 2027“).\n  function month(v, style) {\n    if (isEmpty(v)) return empty;\n    const m = /^(\\d{4})-(\\d{2})$/.exec(String(v));\n    if (!m) return String(v);\n    if (style === \u0027long\u0027) {\n      const short = DS \u0026\u0026 String(v) \u003e= DS.from.slice(0, 7) \u0026\u0026 String(v) \u003c DS.to.slice(0, 7);\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(loc, short ? { timeZone: \u0027UTC\u0027, month: \u0027long\u0027 } : { timeZone: \u0027UTC\u0027, month: \u0027long\u0027, year: \u0027numeric\u0027 }); }\n      catch (e) { return String(v); }\n    }\n    try {\n      const parts = new Intl.DateTimeFormat(loc, { timeZone: \u0027UTC\u0027, day: \u00272-digit\u0027, month: \u00272-digit\u0027, year: \u0027numeric\u0027 })\n        .formatToParts(new Date(Date.UTC(+m[1], +m[2] - 1, 1)));\n      const d = parts.findIndex((p) =\u003e p.type === \u0027day\u0027);\n      if (d \u003c 0) return String(v);\n      if (d === 0) parts.splice(0, 2); else parts.splice(d - 1, 2);\n      return parts.map((p) =\u003e p.value).join(\u0027\u0027);\n    } catch (e) { return String(v); }\n  }\n  // Nachkommastellen, die der Wert selbst traegt (ohne Null-Schwanz der DB, z. B. numeric(18,8) \"10.00000000\" -\u003e 0).\n  function decimals(v) {\n    const s = String(v).trim();\n    const e = s.match(/^-?\\d+(?:\\.(\\d+))?e-(\\d+)$/i);\n    if (e) return Math.min(20, (e[1] || \u0027\u0027).length + Number(e[2]));\n    const m = s.match(/\\.(\\d+)$/);\n    return m ? Math.min(20, m[1].replace(/0+$/, \u0027\u0027).length) : 0;\n  }\n  // digits \u003c 0 = so viele Stellen wie der Wert hat (Stueckzahlen: Krypto bis 8 Stellen, nie gerundet).\n  function num(v, digits, sign) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const d = (Number(digits) \u003c 0) ? decimals(v) : Math.max(0, Math.min(6, Number(digits) || 0));\n    try { return n.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d, signDisplay: sign ? \u0027exceptZero\u0027 : \u0027auto\u0027 }); }\n    catch (e) { return String(v); }\n  }\n  function val(x) {\n    if (isEmpty(x)) return empty;\n    if (typeof x !== \u0027object\u0027) return String(x);\n    if (Array.isArray(x)) return x.length ? x.map(val).join(\u0027, \u0027) : empty;\n    const v = x.value;\n    switch (x.kind) {\n      case \u0027money\u0027: return money(v, x.currency, x.sign, x.digits);\n      case \u0027date\u0027: return date(v);\n      case \u0027month\u0027: return month(v, x.style);\n      case \u0027number\u0027: return num(v, x.digits, x.sign);\n      case \u0027enum\u0027: {\n        if (isEmpty(v)) return empty;\n        const k = String(x.enum) + \u0027.\u0027 + String(v).toLowerCase().replace(/[^a-z0-9_]+/g, \u0027_\u0027);\n        return has(k) ? T[k] : String(v);\n      }\n      case \u0027bool\u0027: return (v === true || v === \u0027true\u0027) ? t(\u0027core.fmt.yes\u0027)\n        : ((v === false || v === \u0027false\u0027) ? t(\u0027core.fmt.no\u0027) : empty);\n      case \u0027language\u0027: return isEmpty(v) ? empty : (LANGS[v] || String(v));\n      case \u0027key\u0027: return isEmpty(v) ? empty : (has(v) ? T[v] : (x.fallback || String(v)));\n      case \u0027tpl\u0027: return isEmpty(v) ? empty : fill(t(v), x.params);\n      case \u0027removed\u0027: return t(\u0027core.fmt.removed\u0027);\n      case \u0027list\u0027: return (Array.isArray(v) \u0026\u0026 v.length) ? v.map(val).join(\u0027, \u0027) : empty;\n      default: return isEmpty(v) ? empty : (Array.isArray(v) ? v.join(\u0027, \u0027) : String(v));\n    }\n  }\n  function msg(parts) {\n    return (Array.isArray(parts) ? parts : [parts]).filter((p) =\u003e !isEmpty(p)).map(val).join(\u0027 \u0027);\n  }\n  function lines(ls) {\n    return (Array.isArray(ls) ? ls : []).map((l) =\u003e (l === null || l === undefined) ? \u0027\u0027\n      : (Array.isArray(l) ? msg(l) : val(l))).join(\u0027\\n\u0027);\n  }\n  return { T, loc, has, t, empty, isEmpty, fill, money, date, num, val, msg, lines };\n}function cardRender() {\n  const LIMIT = 4096;\n  const esc = (s) =\u003e String(s).replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\n  const str = (v) =\u003e (v === null || v === undefined) ? \u0027\u0027 : String(v).trim();\n  const E = (cp) =\u003e String.fromCodePoint(cp);\n  const VS = E(0xFE0F);\n  const MARK = { done: E(0x2705), current: E(0x25B6) + VS, open: E(0x25FB) + VS };\n  const WARN = E(0x26A0) + VS;\n  const BLOCK = { quote: true, expand: true };\n  function seg(l) {\n    const k = String((l \u0026\u0026 l.kind) || \u0027text\u0027);\n    const t = str(l \u0026\u0026 l.text);\n    switch (k) {\n      case \u0027head\u0027: case \u0027label\u0027: case \u0027total\u0027: return t ? \u0027\u003cb\u003e\u0027 + esc(t) + \u0027\u003c/b\u003e\u0027 : \u0027\u0027;\n      case \u0027quote\u0027: return t ? esc(t) : \u0027\u0027;\n      case \u0027expand\u0027: { const ti = str(l.title); return t ? \u0027\u003cblockquote expandable\u003e\u0027 + (ti ? \u0027\u003cb\u003e\u0027 + esc(ti) + \u0027\u003c/b\u003e\\n\u0027 : \u0027\u0027) + esc(t) + \u0027\u003c/blockquote\u003e\u0027 : \u0027\u0027; }\n      case \u0027warning\u0027: return t ? ((t.charAt(0) === WARN.charAt(0)) ? esc(t) : WARN + \u0027 \u0027 + esc(t)) : \u0027\u0027;\n      case \u0027hint\u0027: return t ? \u0027\u003ci\u003e\u0027 + esc(t) + \u0027\u003c/i\u003e\u0027 : \u0027\u0027;\n      case \u0027list\u0027: return (Array.isArray(l.items) ? l.items : []).map((x) =\u003e { const s = str(x \u0026\u0026 x.text); return s ? (MARK[x.state] || MARK.open) + \u0027 \u0027 + esc(s) : \u0027\u0027; }).filter(Boolean).join(\u0027\\n\u0027);\n      case \u0027item\u0027: { const tail = [str(l.value), str(l.note)].filter(Boolean).map(esc).concat(str(l.flag) ? [WARN + \u0027 \u0027 + esc(str(l.flag))] : []);\n        return str(l.name) ? (str(l.symbol) ? esc(str(l.symbol)) + \u0027 \u0027 : \u0027\u0027) + \u0027\u003cb\u003e\u0027 + esc(str(l.name)) + \u0027\u003c/b\u003e\u0027 + (tail.length ? \u0027 · \u0027 + tail.join(\u0027 · \u0027) : \u0027\u0027) : \u0027\u0027; }\n      default: return t ? esc(t) : \u0027\u0027;\n    }\n  }\n  // Zitat-Bloecke zeigt Telegram als eigenen Block mit Abstand: davor und danach ein Zeilenumbruch, sonst zwei (Absatz).\n  function join(lines) {\n    const parts = [];\n    for (const l of lines) {\n      const s = seg(l);\n      if (!s) continue;\n      const k = String(l.kind || \u0027text\u0027);\n      const prev = parts.length ? parts[parts.length - 1] : null;\n      if (prev \u0026\u0026 k === \u0027quote\u0027 \u0026\u0026 prev.k === \u0027quote\u0027) { prev.s += \u0027\\n\u0027 + s; continue; }\n      if (prev \u0026\u0026 k === \u0027row\u0027 \u0026\u0026 prev.k === \u0027row\u0027) { prev.s += \u0027\\n\u0027 + s; continue; }\n      if (prev \u0026\u0026 k === \u0027item\u0027 \u0026\u0026 (prev.k === \u0027item\u0027 || prev.k === \u0027label\u0027)) { prev.s += \u0027\\n\u0027 + s; prev.k = \u0027item\u0027; continue; }\n      parts.push({ k, s });\n    }\n    let out = \u0027\u0027;\n    parts.forEach((p, i) =\u003e {\n      const s = p.k === \u0027quote\u0027 ? \u0027\u003cblockquote\u003e\u0027 + p.s + \u0027\u003c/blockquote\u003e\u0027 : p.s;\n      if (i === 0) { out = s; return; }\n      const near = BLOCK[p.k] || BLOCK[parts[i - 1].k];\n      out += (near ? \u0027\\n\u0027 : \u0027\\n\\n\u0027) + s;\n    });\n    return out;\n  }\n  function html(card) {\n    let lines = ((card \u0026\u0026 Array.isArray(card.lines)) ? card.lines : []).filter((l) =\u003e l \u0026\u0026 typeof l === \u0027object\u0027).map((l) =\u003e Object.assign({}, l));\n    let out = join(lines);\n    for (let i = 0; i \u003c 20 \u0026\u0026 out.length \u003e LIMIT; i++) {\n      let best = -1; let len = 0;\n      lines.forEach((l, j) =\u003e { if ((l.kind === \u0027text\u0027 || l.kind === \u0027expand\u0027) \u0026\u0026 typeof l.text === \u0027string\u0027 \u0026\u0026 l.text.length \u003e len) { best = j; len = l.text.length; } });\n      if (best \u003c 0 || len \u003c 40) break;\n      const cut = Math.max(20, len - (out.length - LIMIT) - 20);\n      lines[best].text = lines[best].text.slice(0, cut).replace(/\\s+\\S*$/, \u0027\u0027) + \u0027 …\u0027;\n      out = join(lines);\n    }\n    while (out.length \u003e LIMIT \u0026\u0026 lines.length \u003e 1) { lines = lines.slice(0, -1); out = join(lines); }\n    return out.length \u003e LIMIT ? out.slice(0, LIMIT) : out;\n  }\n  const TAG = { bold: \u0027b\u0027, italic: \u0027i\u0027, underline: \u0027u\u0027, strikethrough: \u0027s\u0027, code: \u0027code\u0027, spoiler: \u0027tg-spoiler\u0027 };\n  function fromEntities(text, entities) {\n    const s = String(text || \u0027\u0027);\n    const ents = (Array.isArray(entities) ? entities : []).filter((e) =\u003e e \u0026\u0026 Number.isInteger(e.offset) \u0026\u0026 Number.isInteger(e.length) \u0026\u0026 e.length \u003e 0);\n    const open = {}; const close = {};\n    ents.forEach((e, i) =\u003e {\n      let o = \u0027\u0027; let c = \u0027\u0027;\n      if (TAG[e.type]) { o = \u0027\u003c\u0027 + TAG[e.type] + \u0027\u003e\u0027; c = \u0027\u003c/\u0027 + TAG[e.type] + \u0027\u003e\u0027; }\n      else if (e.type === \u0027blockquote\u0027) { o = \u0027\u003cblockquote\u003e\u0027; c = \u0027\u003c/blockquote\u003e\u0027; }\n      else if (e.type === \u0027expandable_blockquote\u0027) { o = \u0027\u003cblockquote expandable\u003e\u0027; c = \u0027\u003c/blockquote\u003e\u0027; }\n      else return;\n      (open[e.offset] = open[e.offset] || []).push({ i, len: e.length, o });\n      (close[e.offset + e.length] = close[e.offset + e.length] || []).push({ i, len: e.length, c });\n    });\n    let out = \u0027\u0027;\n    for (let p = 0; p \u003c= s.length; p++) {\n      if (close[p]) out += close[p].sort((a, b) =\u003e a.len - b.len).map((x) =\u003e x.c).join(\u0027\u0027);\n      if (open[p]) out += open[p].sort((a, b) =\u003e b.len - a.len).map((x) =\u003e x.o).join(\u0027\u0027);\n      if (p \u003c s.length) out += esc(s[p]);\n    }\n    return out;\n  }\n  return { html, fromEntities, esc };\n}\nconst res = JSON.parse($(\u0027Read list\u0027).item.json.r || \u0027{}\u0027);\nconst mode = \u0027text\u0027;\nconst U = uiRender(res.ui || {});\nconst C = cardRender();\nconst v = (x) =\u003e (x === null || x === undefined || x === \u0027\u0027) ? \u0027\u0027 : U.val(x);\nconst card = res.card || {};\nconst groups = Array.isArray(card.groups) ? card.groups : [];\nconst shown = groups.reduce((n, g) =\u003e n + (Array.isArray(g.rows) ? g.rows.length : 0), 0);\nconst total = shown + Number((card.more \u0026\u0026 card.more.params \u0026\u0026 card.more.params.n \u0026\u0026 card.more.params.n.value) || 0);\nconst detailText = (r) =\u003e (Array.isArray(r.detail) ? r.detail : []).map(v).filter(Boolean).join(\u0027 · \u0027);\n// limit = hoechstens so viele Zeilen; die restlichen nennt der Hinweis „und {n} weitere“.\nfunction build(limit) {\n  const lines = [ { kind: \u0027head\u0027, text: v(card.headline) } ];\n  if (card.headline_note) lines.push({ kind: \u0027text\u0027, text: v(card.headline_note) });\n  let left = limit; let last = \u0027\u0027;\n  for (const g of groups) {\n    const rows = (Array.isArray(g.rows) ? g.rows : []).slice(0, Math.max(0, left));\n    left -= rows.length;\n    if (!rows.length) continue;\n    if (g.label) {\n      const sum = g.sum ? \u0027 · \u0027 + U.fill(U.t(\u0027core.list.sum\u0027), { sum: g.sum }) + (g.sum_note ? \u0027 \u0027 + v(g.sum_note) : \u0027\u0027) : \u0027\u0027;\n      lines.push({ kind: \u0027label\u0027, text: v(g.label) + sum });\n    }\n    for (const r of rows) { lines.push({ kind: \u0027item\u0027, symbol: r.symbol, name: r.name, value: v(r.value), note: v(r.note), flag: r.flag ? v(r.flag.text) : \u0027\u0027 }); last = String(r.name).trim(); }\n    const det = rows.map((r) =\u003e { const d = detailText(r); return d ? String(r.name) + \u0027: \u0027 + d : \u0027\u0027; }).filter(Boolean);\n    if (det.length \u0026\u0026 total === 1) lines.push({ kind: \u0027text\u0027, text: detailText(rows[0]) });\n    else if (det.length) lines.push({ kind: \u0027expand\u0027, title: U.t(\u0027core.list.details\u0027), text: det.join(\u0027\\n\u0027) });\n  }\n  const more = total - Math.min(limit, shown);\n  const hint = more \u003e 0 ? U.fill(U.t(\u0027core.list.more\u0027), { n: { kind: \u0027number\u0027, value: more, digits: 0 } }) : \u0027\u0027;\n  if (hint) lines.push({ kind: \u0027hint\u0027, text: hint });\n  const q = card.question ? v(card.question) : \u0027\u0027;\n  if (q) lines.push({ kind: \u0027text\u0027, text: q });\n  const out = C.html({ lines });\n  // vollstaendig = die letzte Zeile (Frage, Hinweis bzw. letzter Eintrag) steht noch da\n  return { html: out, whole: out.includes(q ? C.esc(q) : hint ? C.esc(hint) : \u0027\u003cb\u003e\u0027 + C.esc(last) + \u0027\u003c/b\u003e\u0027) };\n}\n// cardRender kuerzt bei Ueberlaenge von hinten: dann fehlten Zeilen ohne Hinweis. Lieber selbst Zeilen weglassen und zaehlen.\nlet res2 = build(shown);\nfor (let n = shown - 1; n \u003e 0 \u0026\u0026 !res2.whole; n--) res2 = build(n);\nconst html = res2.html;\nreturn { json: { mode, html, count: Number(res.count || 0), gaps: res.gaps || { total: 0 } } };"
+                                     },
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       880,
+                                       -100
+                                   ],
+                      "id":  "2815b513-9e9d-5ad7-ac02-17472b5bf42f",
+                      "name":  "Render list"
+                  },
+                  {
+                      "parameters":  {
+                                         "additionalFields":  {
+                                                                  "appendAttribution":  false,
+                                                                  "parse_mode":  "HTML"
+                                                              },
+                                         "chatId":  "={{ String($(\u0027Start\u0027).item.json.chat_id || \u0027\u0027) }}",
+                                         "text":  "={{ $(\u0027Render list\u0027).item.json.html }}"
+                                     },
+                      "type":  "n8n-nodes-base.telegram",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       1100,
+                                       -100
+                                   ],
+                      "id":  "af358f05-fc00-504b-8577-324151ffd38a",
+                      "name":  "Send list",
+                      "retryOnFail":  true,
+                      "maxTries":  3,
+                      "waitBetweenTries":  2000,
+                      "credentials":  {
+                                          "telegramApi":  {
+                                                              "id":  "__CRED_TELEGRAM__",
+                                                              "name":  "Telegram account"
+                                                          }
+                                      },
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "48549387-f546-567e-9ada-d2a2dad759ee",
+                                                                                   "leftValue":  "={{ !$json.error }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       1320,
+                                       -100
+                                   ],
+                      "id":  "8aa3c429-6a47-5573-83f3-c7810a9e3587",
+                      "name":  "Sent?"
+                  },
+                  {
+                      "parameters":  {
+                                         "assignments":  {
+                                                             "assignments":  [
+                                                                                 {
+                                                                                     "id":  "b0062c3b-6767-5eb4-8627-4d05bd5f34e9",
+                                                                                     "name":  "ok",
+                                                                                     "value":  "true",
+                                                                                     "type":  "boolean"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "bfce94da-8433-5954-bcbd-10b66471c760",
+                                                                                     "name":  "sent",
+                                                                                     "value":  "true",
+                                                                                     "type":  "boolean"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "7deacd64-904d-5993-82f4-c2bc58a1b891",
+                                                                                     "name":  "count",
+                                                                                     "value":  "={{ $(\u0027Render list\u0027).item.json.count }}",
+                                                                                     "type":  "number"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "676f020c-65b9-5961-88ad-6152c9a8de11",
+                                                                                     "name":  "gaps",
+                                                                                     "value":  "={{ $(\u0027Render list\u0027).item.json.gaps }}",
+                                                                                     "type":  "object"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "ab264584-26ba-5e8c-90eb-cd8908524059",
+                                                                                     "name":  "note",
+                                                                                     "value":  "The list was already sent to the user, together with the question about missing entries when gaps.total is above 0. Your whole reply is exactly the single line NO_REPLY: no sentence about the list, no repeated question, no entry, amount or sum. Only if the user message also asked for something else, answer just that other part instead. gaps names what is missing: if the user agrees in the next message, look up those entries and offer to add the missing data.",
+                                                                                     "type":  "string"
+                                                                                 }
+                                                                             ]
+                                                         },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.set",
+                      "typeVersion":  3.4,
+                      "position":  [
+                                       1540,
+                                       -200
+                                   ],
+                      "id":  "a3e47864-1496-5e5d-960d-05945f7c0bb7",
+                      "name":  "Return sent"
+                  },
+                  {
+                      "parameters":  {
+                                         "assignments":  {
+                                                             "assignments":  [
+                                                                                 {
+                                                                                     "id":  "f14eb7b7-76c6-5914-a8f7-96c4f3f0036b",
+                                                                                     "name":  "ok",
+                                                                                     "value":  "true",
+                                                                                     "type":  "boolean"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "407f9fbf-b1a1-5031-b141-47c584ffa96a",
+                                                                                     "name":  "sent",
+                                                                                     "value":  "false",
+                                                                                     "type":  "boolean"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "9014dcf2-da2a-5259-a4af-b4df2e3bb6f3",
+                                                                                     "name":  "reason",
+                                                                                     "value":  "send_failed",
+                                                                                     "type":  "string"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "ade7d889-d96a-535f-bba7-63f79cb34d76",
+                                                                                     "name":  "note",
+                                                                                     "value":  "The list could not be delivered. Tell the user in one sentence and offer to try again; do not type the list yourself.",
+                                                                                     "type":  "string"
+                                                                                 }
+                                                                             ]
+                                                         },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.set",
+                      "typeVersion":  3.4,
+                      "position":  [
+                                       1540,
+                                       0
+                                   ],
+                      "id":  "ca03260e-5155-51f7-a067-c6bc2d3ebce1",
+                      "name":  "Return not sent"
+                  },
+                  {
+                      "parameters":  {
+                                         "content":  "## DB-Automatik\n**Liste im Chat (Seitenkanal-Versand ohne Write)**\n\nRead list ruft core.fn_list_card (Registry core.chat_lists, Schlüssel list + fest gebundenes package; Rolle nur owner/partner, Testchat = Owner; Deckel 40 Zeilen; Texte in der Sprache des Empfängers). Abgelehnt oder DB-Fehler (unknown_list, package_inactive, forbidden ...) -\u003e List refused (Werkzeug-Fehler, Modell korrigiert sich). Leer -\u003e Return empty, nichts gesendet. Sonst Render list: Kopfzeile fett, Note, Gruppen-Überschrift mit „zusammen“ (nur bei mehr als einer Gruppe), je Eintrag eine Zeile (item: Symbol, fetter Name, Wert, Zusatz, Marke) und ein aufklappbarer Kasten „Einzelheiten“ je Gruppe; bei genau einem Eintrag stehen die Einzelheiten direkt darunter. Wäre die Nachricht zu lang, lässt Render list selbst Zeilen weg und hängt „und {n} weitere“ an. Fehlt Einträgen etwas (gaps.total \u003e 0), steht die eine Frage dazu (card.question aus der DB) als letzte Zeile in derselben Nachricht. Nach jeder gesendeten Liste antwortet das Modell nur mit NO_REPLY, der Orchestrator sendet dann nichts weiter. mode = text ist die Stelle für spätere Bild-Karten. Send list (HTML, onError continue) -\u003e Sent? -\u003e Return sent mit count und gaps (bewusst ohne die Zeilen: mit einer Kopie wiederholte das Modell Einträge) bzw. Return not sent.",
+                                         "height":  340,
+                                         "width":  680,
+                                         "color":  4
+                                     },
+                      "type":  "n8n-nodes-base.stickyNote",
+                      "typeVersion":  1,
+                      "position":  [
+                                       120,
+                                       -420
+                                   ],
+                      "id":  "1d165900-4b1d-586e-868b-679c3f06ed18",
+                      "name":  "Doc Liste im Chat"
+                  }
+              ],
+    "connections":  {
+                        "Start":  {
+                                      "main":  [
+                                                   [
+                                                       {
+                                                           "index":  0,
+                                                           "node":  "Read list",
+                                                           "type":  "main"
+                                                       }
+                                                   ]
+                                               ]
+                                  },
+                        "Read list":  {
+                                          "main":  [
+                                                       [
+                                                           {
+                                                               "index":  0,
+                                                               "node":  "List ok?",
+                                                               "type":  "main"
+                                                           }
+                                                       ]
+                                                   ]
+                                      },
+                        "List ok?":  {
+                                         "main":  [
+                                                      [
+                                                          {
+                                                              "index":  0,
+                                                              "node":  "Anything to show?",
+                                                              "type":  "main"
+                                                          }
+                                                      ],
+                                                      [
+                                                          {
+                                                              "index":  0,
+                                                              "node":  "List refused",
+                                                              "type":  "main"
+                                                          }
+                                                      ]
+                                                  ]
+                                     },
+                        "Anything to show?":  {
+                                                  "main":  [
+                                                               [
+                                                                   {
+                                                                       "index":  0,
+                                                                       "node":  "Render list",
+                                                                       "type":  "main"
+                                                                   }
+                                                               ],
+                                                               [
+                                                                   {
+                                                                       "index":  0,
+                                                                       "node":  "Return empty",
+                                                                       "type":  "main"
+                                                                   }
+                                                               ]
+                                                           ]
+                                              },
+                        "Render list":  {
+                                            "main":  [
+                                                         [
+                                                             {
+                                                                 "index":  0,
+                                                                 "node":  "Send list",
+                                                                 "type":  "main"
+                                                             }
+                                                         ]
+                                                     ]
+                                        },
+                        "Send list":  {
+                                          "main":  [
+                                                       [
+                                                           {
+                                                               "index":  0,
+                                                               "node":  "Sent?",
+                                                               "type":  "main"
+                                                           }
+                                                       ]
+                                                   ]
+                                      },
+                        "Sent?":  {
+                                      "main":  [
+                                                   [
+                                                       {
+                                                           "index":  0,
+                                                           "node":  "Return sent",
+                                                           "type":  "main"
+                                                       }
+                                                   ],
+                                                   [
+                                                       {
+                                                           "index":  0,
+                                                           "node":  "Return not sent",
+                                                           "type":  "main"
+                                                       }
+                                                   ]
+                                               ]
+                                  }
+                    },
+    "settings":  {
+                     "executionOrder":  "v1",
+                     "errorWorkflow":  "Nd3UVmUTzTLOBeba"
+                 }
+}

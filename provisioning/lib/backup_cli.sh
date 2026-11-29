@@ -1420,8 +1420,8 @@ _bkp_schema_check() {
   target=$'\n'"$(_bkp_bulk_tables "$extra")"$'\n'"$(_bkp_filtered "$extra" | cut -f1)"$'\n'
   # Gefiltert: Regel je Spalte folgt dem Schreibweg in core.fn_backup_restore_filtered. monitor_triggers schreibt alle Spalten
   #   per jsonb_populate_recordset (fehlender Schluessel = NULL, der Standard greift nicht) -> Pflicht oder Standard ist
-  #   unvertraeglich. core_contexts schreibt description/agent_name/load_strategy/content ausdruecklich (ebenso streng), den
-  #   Rest per COALESCE bzw. INSERT-Standard (nur Pflicht ohne Standard). Unbekannte kuenftige Tabellen: streng.
+  #   unvertraeglich. core_contexts: description/agent_name/load_strategy/content immer geschrieben (ebenso streng),
+  #   metadata ohne Schluessel als {}, Rest nur mit Schluessel (nur Pflicht ohne Standard). Unbekannte Tabellen: streng.
   local diff_new='' diff_old='' tt
   local tabs; tabs="$(cut -f1 "$bside" | sort -u)"
   local q_in='' skip; skip=$'\n'"$(_bkp_skip_tables "$extra")"$'\n'

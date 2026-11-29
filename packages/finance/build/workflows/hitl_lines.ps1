@@ -123,7 +123,7 @@ function Get-FinanceHitlLines {
                 # Stichtag des Saldos (Konto aus Kontoauszug): Wert aus dem Probelauf der fn, nur im Einzel-Tool (-D.BalanceDate)
                 if ($D.ContainsKey('BalanceDate')) { New-HitlLine 'finance.label.statement_date' $D['BalanceDate'] -Kind date -If "!!$S.opening_balance_date" }
                 (& $settle "$S.settlement_account_name" "($isDepot || !!$S.settlement_account_name)")
-                (New-HitlLine 'finance.label.interest'           "($hasInt ? 'finance.tpl.percent_pa' : 'finance.value.none')" -Kind tpl -Params @{ value = "$S.interest_rate" } -If "(!$isDepot || $hasInt)")
+                (New-HitlLine 'finance.label.interest'           "($hasInt ? 'finance.tpl.percent_pa' : 'finance.value.none')" -Kind tpl -Params @{ value = "$S.interest_rate" } -If "((!$isDepot && $S.account_type !== 'wallet') || $hasInt)")
                 (Get-FinanceInterestScheduleLines -If $hasInt -Unit "$S.interest_credit_unit" -Interval "$S.interest_credit_interval" `
                     -Dom "$S.interest_credit_day_of_month" -Pdom "$S.interest_posting_day_of_month" `
                     -FirstCredit (& $need 'FirstCredit') -Conv (& $need 'Conv') -ConvReason (& $need 'ConvReason'))

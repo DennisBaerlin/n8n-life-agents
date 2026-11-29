@@ -117,6 +117,7 @@ BEGIN
     SELECT count(*) INTO v_cnt FROM core.fn_list_monitor_triggers('finance');  -- Advisor<->Monitor: Dedup-Lesefenster
     v_bool := core.fn_package_active('finance');
     v_out  := core.fn_config_get('core', 'api', 'core_version');
+    v_out  := core.fn_config_require('core', 'api', 'core_version');
     v_out  := core.fn_core_api_version();  -- publiziertes Versions-Brueckenfenster (v_rw,v_ro granted) -> role_test_lint-Deckung
     PERFORM core.fn_onboarding_status('finance');
     PERFORM core.fn_ui_texts_for('{"keys":["core.hitl.hint"]}'::jsonb);   -- Textkatalog: Cron-/Gate-Texte
@@ -1819,7 +1820,7 @@ DECLARE
   v_role text;
   v_bad  text;
   v_published text[] := ARRAY['fn_core_api_version', 'fn_advisor_read_plan', 'fn_onboarding_status', 'fn_package_active',
-                              'fn_config_get', 'fn_monitor_trigger_summary', 'fn_list_monitor_triggers',
+                              'fn_config_get', 'fn_config_require', 'fn_monitor_trigger_summary', 'fn_list_monitor_triggers',
                               'fn_household_persons', 'fn_resolve_person', 'fn_ui_texts_for', 'fn_today',
                               'fn_resolve_date', 'fn_resolve_input_dates', 'fn_handoff_tasks_read', 'fn_advisor_open_handoffs',
                               'fn_advisor_open_points', 'fn_advisor_topic_index', 'fn_advisor_hint_state', 'fn_advisor_handoff_mentions',
@@ -1878,6 +1879,31 @@ BEGIN
     END LOOP;
   END LOOP;
   RAISE NOTICE 'PASS [Mini-App: Eingang + initData-Pruefung fuer keine Leser-/Paket-Rolle ausfuehrbar]';
+END $$;
+
+-- ===== Listen im Chat (docs/package-contract.md §3.13): der Verteiler core.fn_list_card laeuft nur unter der
+-- Host-Credential (agent.tool_show_list) und nimmt eine chat_id entgegen; keine Leser-/Paket-Rolle darf ihn ausfuehren.
+-- Die Listen-fns sind DEFINER-Lesefenster: Lese-Rollen nie (finance_rw bekommt sie per Bulk wie die Bildschirm-fns). =====
+DO $$
+DECLARE v_role text; v_fn text;
+BEGIN
+  FOREACH v_role IN ARRAY ARRAY['core_ro', 'context_ro', 'finance_ro', 'finance_rw', 'career_ro', 'estate_ro'] LOOP
+    CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_role);
+    IF has_function_privilege(v_role, 'core.fn_list_card(jsonb)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'FAIL [Listen: % darf core.fn_list_card ausfuehren]', v_role;
+    END IF;
+  END LOOP;
+  FOREACH v_role IN ARRAY ARRAY['core_ro', 'context_ro', 'finance_ro'] LOOP
+    CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_role);
+    FOREACH v_fn IN ARRAY ARRAY['finance.fn_list_card_insurances(jsonb)', 'finance.fn_list_card_accounts(jsonb)',
+                                'finance.fn_list_card_recurring(jsonb)', 'finance.fn_list_card_goals(jsonb)',
+                                'finance.fn_list_card_loans(jsonb)'] LOOP
+      IF has_function_privilege(v_role, v_fn, 'EXECUTE') THEN
+        RAISE EXCEPTION 'FAIL [Listen: % darf % ausfuehren]', v_role, v_fn;
+      END IF;
+    END LOOP;
+  END LOOP;
+  RAISE NOTICE 'PASS [Listen: Verteiler und Listen-fns fuer keine Leser-Rolle ausfuehrbar]';
 END $$;
 
 -- ===== Gebundene Fenster unter der echten Rolle =====

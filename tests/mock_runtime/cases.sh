@@ -157,6 +157,8 @@ case "$(printf '|%s' "$@")" in
   *"|config|--format|json|"*|*"|config|--format|json") printf '%s' "${STUB_CONFIG_JSON:-}"; exit 0 ;;
   *"|config|--profiles") printf '%s' "${STUB_PROFILES:-}"; exit 0 ;;
   *"|cat|/var/lib/postgresql/data/PG_VERSION"*) printf '%s\n' "${STUB_PG_MAJOR:-17}"; exit 0 ;;
+  # Fragebogen-Status im master (wizard/ctl.js status); STUB_WIZ_PHASE leer = keine Antwort.
+  *"/wizard/ctl.js|status") [ -z "${STUB_WIZ_PHASE:-}" ] || printf '{"phase":"%s"}\n' "$STUB_WIZ_PHASE"; exit 0 ;;
 esac
 exit 0
 STUB
@@ -941,6 +943,27 @@ case "$_cn" in *'|--env|LIFEAGENTS_TELEGRAM_API|'*) case "$_cn" in *LA_FREMD*|*1
   *) fail SC.weitergabe-weichen "$_cn" ;; esac
 STUB_DELEGATE_RC=1 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" STUB_CORE_IMAGES="$OTHER" scr up --json
 eq SC.weitergabe-exit-durchgereicht 1 "$SC_RC"
+# Noch nie eingerichtet (kein VERSION im rt_tree), Fragebogen wartet auf Antworten und der master ist aelter: keine Weitergabe an den
+# alten Kern (sonst bliebe der Vorab-Stand fuer immer), aber auch kein Austausch des master -> older_installation mit dem Weg im Satz,
+# nichts geaendert; dasselbe fuer install. Laeuft dort gerade eine Einrichtung (andere Phase) -> Weitergabe wie bisher.
+_nd() { grep -c '^docker|run|--rm|-i|--name|lifeagents-core-next|' "$STUB_LOG"; }
+STUB_WIZ_PHASE=questions STUB_REL_ENV=v8.9.0-rc.3 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_RUNNING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" STUB_CORE_IMAGES="$OTHER" scr up --json
+eq SC.leer-aelter-abbruch "older_installation|0|0" "$(res .reason)|$(_nd)|$(grep -c '|up|-d|' "$STUB_LOG")"
+case "$(res .detail)" in *'noch nicht eingerichtet'*'setup.sh --uninstall --delete-data --yes'*'setup.sh --yes'*) pass SC.leer-aelter-weg ;; *) fail SC.leer-aelter-weg "$(res .detail)" ;; esac
+STUB_WIZ_PHASE=questions STUB_REL_ENV=v8.9.0-rc.3 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_RUNNING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" STUB_CORE_IMAGES="$OTHER" scr install --json </dev/null
+eq SC.leer-aelter-install-abbruch "older_installation|0" "$(res .reason)|$(_nd)"
+STUB_WIZ_PHASE=installing STUB_REL_ENV=v8.9.0-rc.3 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_RUNNING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" STUB_CORE_IMAGES="$OTHER" scr up --json
+eq SC.leer-aelter-einrichtung-laeuft-weitergabe 1 "$(_nd)"
+STUB_REL_ENV=v8.9.0 STUB_CAT__rt_tree_VERSION=v8.9.0 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" STUB_CORE_IMAGES="$OTHER" scr up --json
+eq SC.eingerichtet-aelter-weitergabe 1 "$(_nd)"
+STUB_REL_ENV=v9.1.0 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" STUB_CORE_IMAGES="$OTHER" scr up --json
+eq SC.leer-neuer-weitergabe 1 "$(_nd)"
+STUB_WIZ_PHASE=questions STUB_REL_ENV=v8.9.0 STUB_FAIL='cat "$1"|_|/rt_tree/VERSION' STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" STUB_CORE_IMAGES="$OTHER" scr up --json
+eq SC.leer-aelter-version-unlesbar-weitergabe 1 "$(_nd)"
+STUB_WIZ_PHASE=questions STUB_REL_ENV='' STUB_REL_LABEL='' STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" STUB_CORE_IMAGES="$OTHER" scr up --json
+eq SC.leer-release-unlesbar-weitergabe 1 "$(_nd)"
+STUB_REL_ENV=v8.9.0 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" scr up --json
+eq SC.leer-aelter-ohne-kern-legacy 'legacy_installation|0' "$(res .reason)|$(_nd)"
 # Kein Kern-Etikett (Stand vor dem Kern) -> legacy_installation, keine Weitergabe; start/status gehen weiter.
 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" scr up --json
 eq SC.legacy-up 'legacy_installation|0' "$(res .reason)|$(grep -c '^docker|run|.*core-next' "$STUB_LOG")"
@@ -1303,6 +1326,7 @@ cat > "$W/bin/lifeagents" <<'STUB'
 #!/usr/bin/env bash
 case "$1 ${2:-}" in
   "update --run-requested") echo run >> "$TICK_LOG" ;;
+  "update --idle") ;;   # Berichte und Knoepfe (eigener kurzer Schritt, KZ.knoepfe-haengen-kurze-grenze)
   "update --check")
     echo check >> "$TICK_LOG"; echo "${3#--}" >> "$CHECK_ARGS"
     if [ -n "${STUB_OUTCOME:-}" ] && [ -n "${UPDATE_CHECK_OUTCOME_FILE:-}" ]; then echo "$STUB_OUTCOME" > "$UPDATE_CHECK_OUTCOME_FILE"; fi ;;
@@ -1688,6 +1712,8 @@ fail=1' "$(dd_tsw 99 3)"
 #    laufenden n8n-Containers, nicht aus dem Pin von provision.sh. Sonst ergaebe dieselbe Instanz je Einstieg (Installer
 #    mit Pin, CLI ohne) zwei Fingerabdruecke und jeder CLI-Lauf spielte alle Workflows neu ein.
 # shellcheck source=/dev/null
+. "$ROOT/provisioning/lib/seed_data.sh"   # wf_index_rows (wie in provision.sh und lifeagents immer mit geladen)
+# shellcheck source=/dev/null
 . "$ROOT/provisioning/lib/deploy_workflows.sh"
 gx() {   # gx <N8N_VERSION|-> <Image des n8n-Containers|-> -> Kontext-Zeile
   ( export LIFEAGENTS_RUNTIME=compose LA_PROJECT=t LA_N8N_CONTAINER=t-n8n; N8N_ENV_FILE="$W/gx.env"; : > "$N8N_ENV_FILE"
@@ -1731,6 +1757,48 @@ gs_case() (   # -> "<ordner>|<import-ordner>|<datei>|<geheimnis-in-argv?>"
   printf '%s|%s' "$(cat "$_gs/perm" 2>/dev/null)" "$leak"
 )
 eq G.einspielung-ordner-privat-ohne-argv '750:root:n8n|750:root:n8n|640:root:n8n|nein' "$(gs_case)"
+# Optionaler Zugang ohne Schluessel (Manifest required:false, inject_credentials legt ihn nicht an): sein Platzhalter faellt aus dem
+# Knoten, sonst lehnt n8n 2.49.8 das Veroeffentlichen des ganzen Workflows ab ("Credential … no longer exists"). Bleiben: ein
+# vorhandener optionaler Zugang (live-id), ein fehlender Pflicht-Zugang (Fehler sichtbar) und bei nicht lesbarer Zugangsliste jeder
+# Platzhalter (sonst verloere ein vorhandener Zugang still seine Bindung).
+# real-path-test: none (die Ablehnung beim Veroeffentlichen zeigt nur ein echtes n8n; einmal im Test-Verbund belegt)
+go_case() (   # go_case <remap-json> <ok|fail> -> Zugaenge aller Knoten nach dem Patchen, sortiert ("ohne" = Knoten ohne Zugang)
+  local _go="$W/go"; rm -rf "$_go"; mkdir -p "$_go/in" "$_go/repo/packages/core/workflows"
+  printf '%s' '{"id":"wfO","name":"core.cron_x","nodes":[{"id":"n1","credentials":{"httpCustomAuth":{"id":"__CRED_OPTX__","name":"Opt X"},"httpHeaderAuth":{"id":"__CRED_REQ__","name":"Req"}}},{"id":"n2","credentials":{"httpCustomAuth":{"id":"__CRED_OPTX__","name":"Opt X"}}}]}' \
+    > "$_go/repo/packages/core/workflows/wfO-core.cron_x.json"
+  printf '{"credentials":{"optx":{"placeholder":"__CRED_OPTX__","name":"Opt X","type":"httpCustomAuth","required":false},"req":{"placeholder":"__CRED_REQ__","name":"Req","type":"httpHeaderAuth","required":true}}}' \
+    > "$_go/repo/packages/core/manifest.json"
+  printf 'INGRESS_ID_KEY=test-fake-ingress-key\n' > "$_go/core.env"
+  # hand-injected: die Umgebung des Deploy-Schritts ist die Eingabe des Falls; geprueft wird nur die gepatchte Datei
+  export N8N_API_KEY=x REPO_ROOT="$_go/repo" N8N_OWNER_ENV_FILE="$_go/core.env" LIFEAGENTS_DEPLOY_FULL=1 N8N_USER=n8n N8N_ENV_FILE=/dev/null
+  GO_REMAP="$1"; GO_LIST="$2"
+  require_cmd() { :; }; require_su_tools() { :; }; n8n_bin_path() { printf /bin/true; }; _wf_noncore_agents() { :; }
+  _list_existing_creds() { [ "$GO_LIST" = ok ] && printf '[]'; }; _build_cred_remap() { printf '%s' "$GO_REMAP"; }
+  _resolve_owner_chat_id() { printf 0; }; _schedule_placeholder_map() { printf '{}'; }; _hitl_chat_approval() { _HITL_CHAT_APPROVAL_VAL=false; }
+  _app_path() { printf 'test-fake-app-path-77'; }; _deactivate_live_triggers() { _DEPLOY_DEACTIVATED=(); }
+  _wf_deploy_context() { printf ctx; }; n8n_input_dir() { printf '%s' "$_go/in"; }
+  n8n_cli_env() { cp "$(ls -d "$_go"/in/n8n_wf_deploy.*)"/import/*.json "$_go/out.json"; return 1; }
+  ( deploy_workflows core ) >/dev/null 2>&1
+  jq -r '[.nodes[] | (.credentials // {} | to_entries[] | .value.id), (if has("credentials") then empty else "ohne" end)] | sort | join(",")' "$_go/out.json" 2>/dev/null
+)
+eq G.optionaler-zugang-ohne-schluessel-faellt-weg '__CRED_REQ__,ohne' "$(go_case '{}' ok)"
+eq G.pflicht-zugang-ohne-schluessel-bleibt-stehen 1 "$(go_case '{}' ok | grep -c '__CRED_REQ__')"   # Abbruch vorher: _inject_manifest_credentials die
+eq G.optionaler-zugang-vorhanden-bleibt '__CRED_REQ__,live1,live1' "$(go_case '{"__CRED_OPTX__":"live1"}' ok)"
+eq G.zugangsliste-unlesbar-alles-bleibt '__CRED_OPTX__,__CRED_OPTX__,__CRED_REQ__' "$(go_case '{}' fail)"
+# Google-Zugang ohne GOOGLE_API_KEY: der Gemini-Knoten verlangt einen Zugang (n8n 2.49.8 veroeffentlicht ihn sonst nicht, und mit der
+# Transkription bliebe der Orchestrator aus). Angelegt wird ein Platzhalter-Zugang auf einen geschlossenen lokalen Port (nichts verlaesst
+# den Rechner, zur Laufzeit Fehler-Ausgang -> voice_unavailable), ohne Verbindungs-Pruefung; nie, wenn schon ein Google-Zugang besteht.
+# real-path-test: .github/workflows/genericity.yml (compose-stack-cold installiert ohne GOOGLE_API_KEY, Assert: jeder Workflow veroeffentlicht)
+gm_case() (   # gm_case <vorhandene-id|-> -> "<host>|<pruef-ids>" des gestagten Google-Zugangs, leer = keiner gestagt
+  # shellcheck source=/dev/null
+  . "$ROOT/provisioning/lib/inject_credentials.sh"
+  GM_ID="$1"; _CRED_ITEMS='[]'; _CRED_TEST_IDS=''
+  _cred_matching_ids() { [ "$GM_ID" = - ] || printf '%s\n' "$GM_ID"; }; _gen_cred_id() { printf neu1; }
+  _cred_stage_google_placeholder
+  printf '%s|%s' "$(jq -r '.[] | select(.type == "googlePalmApi") | .data.host' <<<"$_CRED_ITEMS")" "$(printf '%s' "$_CRED_TEST_IDS" | cut -f1 | paste -sd,)"
+)
+eq G.google-ohne-schluessel-platzhalter-lokal 'http://127.0.0.1:9|' "$(gm_case -)"
+eq G.google-vorhanden-bleibt-unangetastet '|' "$(gm_case live9)"
 # Abbruch (TERM) mitten im Superuser-SQL bzw. im Zugangsdaten-Import laesst keine Datei mit Geheimnissen liegen.
 # real-path-test: none (ein Abbruch laesst sich im echten Installer nicht planbar ausloesen; die Attrappe haelt genau dort an)
 gk_case() (   # gk_case driver|creds -> Anzahl Dateien, die der Abbruch liegen liess (Treiber: neue /tmp/la_drv.*, Import: Eingabe-Ordner)
@@ -1823,11 +1891,14 @@ eq H.verbund-still 'fail=0' "$(hd 1)"
 mkdir -p "$W/kzbin"
 { printf '#!/usr/bin/env bash\nd=%q\n' "$W/kz"
   cat <<'STUB'
-w=''
+w='' hw=''
+# Ohne --no-idle erledigt der Auftrags-Schritt auch Berichte und Knoepfe: haengen die (hang=idle), haengt er mit.
 case "$1 ${2:-}" in
-  "update --run-requested") w=run ;; "update --check") w=check ;; "backup auto") w=backup ;;
+  "update --run-requested") w=run; [ "${3:-}" = --no-idle ] || hw=idle ;; "update --idle") w=idle ;;
+  "update --check") w=check ;; "backup auto") w=backup ;;
 esac
-if [ -n "$w" ] && [ "$(cat "$d/hang" 2>/dev/null)" = "$w" ]; then sleep 30 & echo $! > "$d/child.pid"; wait; fi
+h="$(cat "$d/hang" 2>/dev/null)"
+if [ -n "$w" ] && [ -n "$h" ] && { [ "$h" = "$w" ] || [ "$h" = "$hw" ]; }; then sleep 30 & echo $! > "$d/child.pid"; wait; fi
 echo "$w" >> "$d/log"
 STUB
 } > "$W/kzbin/lifeagents"
@@ -1841,15 +1912,33 @@ kz_case() (   # kz_case <haengender-schritt> -> "<sekunden>|<log>|<kind-lebt?>"
   lifeagents_version_marker() { printf '%s' "$KZ_DIR/V"; }; echo v9.0.0 > "$KZ_DIR/V"
   lifeagents_env_file() { printf '%s' "$KZ_DIR/core.env"; }; printf 'HOUSEHOLD_TIMEZONE=UTC\n' > "$KZ_DIR/core.env"
   UPDATE_TICK_STATE="$KZ_DIR/tick.state"; BACKUP_STATE_FILE="$KZ_DIR/b.state"; BACKUP_AUTO_AT=0000
-  UPDATE_RUN_TIMEOUT_S=2 UPDATE_CHECK_TIMEOUT_S=2 BACKUP_TIMEOUT_S=2 UPDATE_STEP_KILL_S=1
+  UPDATE_RUN_TIMEOUT_S="${KZ_RUN_S:-2}" UPDATE_IDLE_TIMEOUT_S=2 UPDATE_CHECK_TIMEOUT_S=2 BACKUP_TIMEOUT_S=2 UPDATE_STEP_KILL_S=1
   local t0 alive=nein; t0="$(date +%s)"
   update_tick >/dev/null 2>&1
   if [ -s "$KZ_DIR/child.pid" ] && kill -0 "$(cat "$KZ_DIR/child.pid")" 2>/dev/null; then alive=ja; kill "$(cat "$KZ_DIR/child.pid")"; fi
   printf '%s|%s|%s' "$(( $(date +%s) - t0 < 15 ))" "$(tr '\n' ' ' < "$KZ_DIR/log" 2>/dev/null | sed 's/ $//')" "$alive"
 )
-eq KZ.auftrag-haengt-tick-geht-weiter '1|check backup|nein' "$(kz_case run)"
-eq KZ.check-haengt-tick-geht-weiter '1|run backup|nein' "$(kz_case check)"
-eq KZ.sicherung-haengt-tick-endet '1|run check|nein' "$(kz_case backup)"
+eq KZ.auftrag-haengt-tick-geht-weiter '1|idle check backup|nein' "$(kz_case run)"
+eq KZ.check-haengt-tick-geht-weiter '1|run idle backup|nein' "$(kz_case check)"
+eq KZ.sicherung-haengt-tick-endet '1|run idle check|nein' "$(kz_case backup)"
+# Berichte und Knoepfe haben eine eigene kurze Grenze: haengen sie, warten Check und Sicherung nicht die 2 h des Auftrags-Schritts
+# (hier 20 s), sondern nur UPDATE_IDLE_TIMEOUT_S.
+eq KZ.knoepfe-haengen-kurze-grenze '1|run check backup|nein' "$(KZ_RUN_S=20 kz_case idle)"
+# Der Auftrags-Schritt ohne Auftrag: klassisch (Timer-Unit, ein Prozess) erledigt er Berichte und Knoepfe selbst, mit --no-idle
+# (Tick) nicht. Der eigene Schritt `--idle` schweigt, solange ein master-Wechsel offen ist oder ein Update die Sperre haelt.
+kz_idle() (   # kz_idle <run|idle> [arg] [swap|lock] -> aufgerufene Teile
+  local kzi_mode="${3:-}"
+  require_root() { :; }; lifeagents_db_name() { echo n8n; }; heartbeat_record() { :; }; update_lock_acquire() { return 0; }
+  rt_is_compose() { return 0; }; master_swap_pending() { [ "$kzi_mode" = swap ]; }; update_lock_free() { [ "$kzi_mode" != lock ]; }
+  _ur_swap_continue() { printf 'swap '; }; _ur_installed() { echo v9.0.0; }; _ur_sql() { printf '{"claimed":null}'; }
+  _ur_reports_flush() { printf 'flush '; }; _ur_menu_refresh() { printf 'menu '; }; UPGRADE_MARKER="$W/kz-kein-merkzettel"
+  if [ "$1" = run ]; then update_run_requested "${2:-}"; else update_idle; fi
+)
+eq KZ.auftrag-ohne-auftrag-klassisch-alles 'flush menu ' "$(kz_idle run)"
+eq KZ.auftrag-no-idle-ohne-knoepfe '' "$(kz_idle run --no-idle)"
+eq KZ.idle-berichte-und-knoepfe 'flush menu ' "$(kz_idle idle '' '')"
+eq KZ.idle-still-bei-offenem-wechsel '' "$(kz_idle idle '' swap)"
+eq KZ.idle-still-bei-belegter-sperre '' "$(kz_idle idle '' lock)"
 # Nach einer Sicherung, die an ihrer Grenze endete, wartet der Tick BACKUP_RETRY_AFTER_TIMEOUT_S statt einer Stunde; danach und
 # nach einem normalen Ende gilt wieder der Stunden-Abstand.
 kz_pause() (   # -> "<marker nach haenger>|<sicherung nach 1 h?>|<nach 5 h?>|<marker danach>"
@@ -2201,8 +2290,8 @@ eq VH.lauf-vorab-tag-bleibt '0|v0.51.0-rc.1|' "$(vh_resolve release v0.51.0-rc.1
 eq VH.lauf-dev-nimmt-vorab-abbild-tag '0|v0.51.0-rc.1|' "$(vh_resolve release dev v0.51.0-rc.1)"
 eq VH.lauf-kaputtes-suffix-bricht-ab '1||no_version' "$(vh_resolve release v0.51.0- v0.51.0-)"
 
-# Vorab-Release im Versionsvergleich: der Release-Check kennt nur reine vX.Y.Z (installiert ein Vorab-Tag -> still, kein Alarm
-# not_release); auf dem Host ordnet release_cmp (v0.51.0-rc.1 < v0.51.0; sort -V der ganzen Tags ordnete es dahinter).
+# Vorab-Release im Versionsvergleich: installiert ein Vorab-Tag -> der Release-Check fragt GitHub (Karte fuer das naechste
+# stabile Release, core.fn_update_cmp); auf dem Host ordnet release_cmp (v0.51.0-rc.1 < v0.51.0; sort -V ordnete es dahinter).
 # Ein Update ab einem Vorab-Stand ist ein Release-Wechsel (erst sichern).
 vh_inst() (   # vh_inst <VERSION> -> _upg_installed_release
   vh_env release "$1"; lifeagents_version_marker() { printf '%s' "$W/vh/lib/VERSION"; }
@@ -2218,7 +2307,7 @@ vh_check() (   # vh_check <VERSION> -> Lebenszeichen des Release-Checks
   _ur_check_in() { printf 'netz'; }; _ur_outcome() { :; }
   update_check 2>/dev/null
 )
-eq VH.check-vorab-still 'check/skipped' "$(vh_check v0.51.0-rc.1)"
+eq VH.check-vorab-fragt-github 'netz' "$(vh_check v0.51.0-rc.1)"
 eq VH.check-dev-alarm 'check/not_release' "$(vh_check dev)"
 eq VH.check-release-fragt-github 'netz' "$(vh_check v0.50.0)"
 vh_down() (   # vh_down <VERSION> <ziel-tag> -> frei|downgrade
@@ -2241,6 +2330,10 @@ eq VH.cmp-vorab-vor-stabil '-1|0' "$(vh_cmp v0.51.0-rc.1 v0.51.0)"
 eq VH.cmp-gleich '0|0' "$(vh_cmp v0.51.0-rc.1 v0.51.0-rc.1)"
 eq VH.cmp-zahlen-nicht-text '1|0' "$(vh_cmp v0.10.0 v0.9.0)"
 eq VH.cmp-dev-unvergleichbar '|1' "$(vh_cmp dev-0123abc v0.51.0)"
+# Gemeinsame Fall-Tabelle mit core.fn_update_cmp (tests/db/core/test_fn_update_cmp.sql): stabiles Ziel gegen Vorab-Stand.
+eq VH.cmp-stabil-ueber-eigenem-vorab '1|0' "$(vh_cmp v0.51.0 v0.51.0-rc.4)"
+eq VH.cmp-aelteres-stabil-unter-vorab '-1|0' "$(vh_cmp v0.50.2 v0.51.0-rc.5)"
+eq VH.cmp-hoehere-basis-ueber-vorab '1|0' "$(vh_cmp v0.51.1 v0.51.0-rc.4)"
 
 # doctor: im Release-Profil ist eine fehlende Versionsnummer ROT, mit dem Weg, wie sie wiederkommt; dev-<rev> ist in Ordnung.
 vh_doc() (   # vh_doc <profil> <VERSION> <env-tag> [systemd] -> Ausgabe + fail=<n>
@@ -2339,6 +2432,8 @@ ik_open() (
   images_cli keep --plain 2>/dev/null | tr '\n' ' '
 )
 eq IK.offener-wechsel-und-merkzettel 'busybox:1.37@sha256:b1 m:new m:old m:older n8nio/n8n:2.45.7@sha256:n1 postgres:17@sha256:p3 postgres:17@sha256:p4 postgres:17@sha256:p5 ' "$(ik_open)"
+# ---------------------------------------------------------------------------- IP: alte eigene Abbilder aufraeumen
+. "$(dirname "${BASH_SOURCE[0]}")/images_cases.sh"
 # ---------------------------------------------------------------------------- CL: Befehl in Meldungen je Betriebsart
 # Eine Adresse (rt_cli_hint): klassisch `sudo lifeagents`, Verbund `docker exec -i <projekt>-master lifeagents`; -it fuer Befehle
 # mit Rueckfrage (rollback/reconfigure brechen mit nur -i ab). Der Runner gibt beide Formen an core.fn_update_report mit.
@@ -2415,6 +2510,9 @@ rh_has RH.verbund-alt-kein-rueckweg "$RHG" 'KEIN RÜCKWEG'
 RHK="$(rh_case 0 v0.40.0 -)"
 rh_has RH.klassisch-unveraendert "$RHK" 'dropdb'
 
+# ---------------------------------------------------------------------------- PD: Korrektur-Ordner der n8n-Korrekturen (Verbund)
+. "$(dirname "${BASH_SOURCE[0]}")/patch_dir_cases.sh"
+
 # ---------------------------------------------------------------------------- RT: Stilllegung fuer den Umzug (retire)
 . "$(dirname "${BASH_SOURCE[0]}")/retire_cases.sh"
 
@@ -2426,5 +2524,8 @@ rh_has RH.klassisch-unveraendert "$RHK" 'dropdb'
 
 # ---------------------------------------------------------------------------- SH: Fallen der Shell (argv, stderr, Sperre, pipefail)
 . "$(dirname "${BASH_SOURCE[0]}")/shell_trap_cases.sh"
+
+# ---------------------------------------------------------------------------- ZL: Zweitlauf ohne Aenderung (Seed-Fingerabdruck, Deploy ohne jq je Datei)
+. "$(dirname "${BASH_SOURCE[0]}")/zweitlauf_cases.sh"
 
 exit "$fails"

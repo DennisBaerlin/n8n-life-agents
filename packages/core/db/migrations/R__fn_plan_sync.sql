@@ -158,7 +158,7 @@ BEGIN
         END IF;
     END IF;
 
-    v_warn := COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'reminder_deadline_warn_days'), '')::int, 7);
+    v_warn := core.fn_config_require('core', 'advisor', 'reminder_deadline_warn_days')::int;
 
     -- Klassifizieren (Reihenfolge = die Regel-Tabelle im Kopf).
     v_i := 0;

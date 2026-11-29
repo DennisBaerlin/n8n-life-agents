@@ -237,7 +237,7 @@
     "workflow": "core.cron_heartbeat_watch",
     "schedule_key": "heartbeat_watch",
     "recipient": "owner",
-    "stop_units": ["lifeagents-update-run.timer", "lifeagents-update-check.timer", "lifeagents-backup.timer"],
+    "pause_timers": true,
     "reset_sql": [
       "DELETE FROM core.heartbeats; DELETE FROM core.heartbeat_observer; DELETE FROM core.notification_state WHERE source = 'heartbeat';",
       "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';"
@@ -258,7 +258,7 @@
     "schedule_key": "heartbeat_watch",
     "recipient": "owner",
     "owner_lang": "de",
-    "stop_units": ["lifeagents-update-run.timer", "lifeagents-update-check.timer", "lifeagents-backup.timer"],
+    "pause_timers": true,
     "reset_sql": [
       "DELETE FROM core.heartbeats; DELETE FROM core.heartbeat_observer; DELETE FROM core.notification_state WHERE source = 'heartbeat';",
       "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';"
@@ -278,7 +278,7 @@
     "workflow": "core.cron_heartbeat_watch",
     "schedule_key": "heartbeat_watch",
     "recipient": "owner",
-    "stop_units": ["lifeagents-update-run.timer", "lifeagents-update-check.timer", "lifeagents-backup.timer"],
+    "pause_timers": true,
     "reset_sql": [
       "DELETE FROM core.heartbeats; DELETE FROM core.heartbeat_observer; DELETE FROM core.notification_state WHERE source = 'heartbeat';",
       "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';"
@@ -299,7 +299,7 @@
     "workflow": "core.cron_heartbeat_watch",
     "schedule_key": "heartbeat_watch",
     "recipient": "owner",
-    "stop_units": ["lifeagents-update-run.timer", "lifeagents-update-check.timer", "lifeagents-backup.timer"],
+    "pause_timers": true,
     "reset_sql": [
       "DELETE FROM core.heartbeats; DELETE FROM core.heartbeat_observer; DELETE FROM core.notification_state WHERE source = 'heartbeat';",
       "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';"
@@ -320,7 +320,7 @@
     "schedule_key": "heartbeat_watch",
     "recipient": "owner",
     "tg_fail": "sendMessage",
-    "stop_units": ["lifeagents-update-run.timer", "lifeagents-update-check.timer", "lifeagents-backup.timer"],
+    "pause_timers": true,
     "reset_sql": [
       "DELETE FROM core.heartbeats; DELETE FROM core.heartbeat_observer; DELETE FROM core.notification_state WHERE source = 'heartbeat';",
       "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';"

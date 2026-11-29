@@ -11,7 +11,7 @@
 --   per_user-Dokumente career_planning__<pid> / career_profile__<pid>. p_domain und p_observations werden
 --   nicht ausgewertet (Vertragssignatur).
 --   Rueckgabe: {ok:true, alerts:[…], digest:{lines:[…]}}; kein ok:false-Pfad.
---   Config: core.fn_config_get('career','advisor','career_plan_stale_days'), Default 365.
+--   Config: core.fn_config_require('career','advisor','career_plan_stale_days') (fehlt die Zeile: config_missing).
 --
 --   Metriken: Plan-Staleness (Soll-Plan ueberfaellig; metric_key 'plan_staleness') + Skill-Gap
 --   (career.fn_skill_gap: Soll target_roles[].required_skills[] vs Ist career_profile.skills[]) -> ein gelatchter
@@ -60,12 +60,7 @@ BEGIN
     SELECT c.metadata->'facts' INTO v_profile
     FROM agent.core_contexts c WHERE c.name = COALESCE('career_profile__' || v_owner, 'career_profile');
 
-    -- career-eigener Config-Key; Default 365, falls nicht geseedet -> kein Crash
-    BEGIN
-        v_stale_days := COALESCE(core.fn_config_get('career', 'advisor', 'career_plan_stale_days')::numeric, 365);
-    EXCEPTION WHEN OTHERS THEN
-        v_stale_days := 365;
-    END;
+    v_stale_days := core.fn_config_require('career', 'advisor', 'career_plan_stale_days')::numeric;
 
     -- ---------- (1) Plan-Staleness ----------
     IF v_plan IS NOT NULL AND jsonb_typeof(v_plan) = 'object'

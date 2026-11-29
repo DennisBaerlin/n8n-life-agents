@@ -33,7 +33,7 @@ function Get-UiSurfaces {
                 [pscustomobject]@{ Selector = ':root[data-scheme="dark"]'; Group = 'dark' }
             )
             Colors = @('ink', 'gray', 'hairline', 'accent', 'ok', 'warn', 'alert', 'kid', 'bg', 'bg-soft')
-            Shape  = @('radius', 'radius-pill', 'font')
+            Shape  = @('radius-pill', 'font')
         }
         # Wizard im Fenster der Start-App: hell/dunkel nach der System-Einstellung. Der QR-Code steht immer auf der hellen
         # Flaeche (.qr = helle Gruppe): nicht jede Kamera-App liest einen invertierten Code.

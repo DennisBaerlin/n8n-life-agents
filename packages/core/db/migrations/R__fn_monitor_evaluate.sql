@@ -64,8 +64,7 @@ DECLARE
 BEGIN
     v_today := core.fn_today(v_now);
     v_fail_alert := COALESCE(NULLIF(p->>'fail_alert_streak', '')::int,
-        (SELECT c.value::int FROM core.config c
-          WHERE c.category = 'monitor' AND c.key = 'fail_alert_streak'), 3);
+        core.fn_config_require('core', 'monitor', 'fail_alert_streak')::int);
 
     v_window := core.fn_in_reminder_window(v_now);
     -- Der Tages-Slot 'monitor' deckt die eine Sammelnachricht je Lauf. Vor dem Loop festgehalten: Der erste Claim belegt ihn,

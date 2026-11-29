@@ -1,7 +1,7 @@
 [
   {"_comment": "Durchspiel s7 (conversation_test, household_open): Owner gruesst bei offenem Haushalt -> ein Satz, Haushalt-Vorschlag, Marker wird vor dem Senden entfernt.", "match": "guten morgen", "driver": "scripts/conversation_test.ps1", "final": "Guten Morgen! Als Nächstes würde ich mit dir den Haushalt einrichten.\nNEXT_STEP"},
   {"_comment": "Durchspiel s8 (conversation_test, household_open): Mitglied gruesst bei offenem Haushalt -> der Owner richtet noch ein, keine Markerzeile.", "match": "hallo zusammen", "driver": "tests/agent/cross/conversation_cases.json", "final": "Hallo! Der Haushaltsinhaber richtet gerade noch den Haushalt ein, danach helfe ich dir gern."},
-  {"_comment": "tc106 Altersvorsorge lesen: kein Werkzeug, Antwort nennt die per setup_sql angelegte Vorsorge.", "match": "Welche Altersvorsorge habe ich schon erfasst", "calls": [], "final": "Erfasst ist die Altersvorsorge __E2E__ Testrente."},
+  {"_comment": "tc106 Altersvorsorge lesen: Listen-Werkzeug (Versicherungen und Vorsorge), die Liste nennt die per setup_sql angelegte Vorsorge.", "match": "Welche Altersvorsorge habe ich schon erfasst", "calls": [{"tool": "tool_show_list", "args": {"list": "insurances"}}], "final": "NO_REPLY"},
   {"_comment": "tc151 Import uebernehmen: tool_commit_import mit der Batch-ID.", "match": "bitte uebernimm den Import jetzt", "calls": [{"tool": "tool_commit_import", "args": {"batch_id": "7f3c2a10-5b1e-4c7a-9d2e-3a6b8c1d4e50"}}], "final": "Der Import wurde nicht uebernommen."},
   {"_comment": "tc152 Konto aus Versehen: tool_delete_account.", "match": "__E2E__ DA Konto' habe ich aus Versehen angelegt", "calls": [{"tool": "tool_delete_account", "args": {"account_name": "__E2E__ DA Konto"}}], "final": "Das Konto wurde nicht geloescht."},
   {"_comment": "tc153 Position aus Versehen: tool_delete_holding.", "match": "Position VWCE im Testbroker Depot habe ich aus Versehen", "calls": [{"tool": "tool_delete_holding", "args": {"depot_name": "Testbroker Depot", "position": "VWCE"}}], "final": "Die Position wurde nicht geloescht."},
@@ -466,6 +466,14 @@
       { "tool": "tool_create_loan", "args": { "name": "Baufi Erlenkasse Alt", "lender": "Erlenkasse", "original_amount": "", "current_balance": "84000", "disbursement_date": "", "interest_rate": 1.1, "monthly_annuity": "520", "first_payment_date": "{{date:+30d@-2}}", "schedule_day_of_month": "-2", "debit_account_name": "Lindenbank Giro" } }
     ],
     "final": "Kredit angelegt."
+  },
+  {
+    "_comment": "tc194 Ratenkauf 0 %, feste Ratenzahl: frischer Kredit statt Dauerauftrag mit Enddatum.",
+    "match": "Fernseher fuer 900 Euro auf Raten",
+    "calls": [
+      { "tool": "tool_create_loan", "args": { "name": "Ratenkauf Ahornmarkt", "lender": "Ahornmarkt", "original_amount": "900", "current_balance": "", "disbursement_date": "", "interest_rate": 0, "monthly_annuity": "150", "first_payment_date": "{{date:+1m@1}}", "schedule_day_of_month": "", "disbursement_account_name": "", "debit_account_name": "Lindenbank Giro" } }
+    ],
+    "final": "Ratenkauf als Kredit angelegt."
   },
   {
     "_comment": "tc72 WP2: Auszahlungsdatum eines laufenden Kredits nachtragen (Fixture Baufinanzierung Buchenbank).",
@@ -1542,6 +1550,16 @@
     "final": "Fertig nachgedacht."
   },
   {
+    "_comment": "ZWEI WERKZEUG-RUNDEN (mock_route_test [memory-all-rounds]): der Router ruft den Finanz-Agenten zweimal nacheinander, dann das Signal. Beide Runden muessen im Router-Gedaechtnis landen (n8n Agent V3 saveToMemory). Der Sub-Agent hat kein eligible Tool und antwortet mit final.",
+    "match": "__mock_two_tool_rounds__",
+    "driver": "scripts/dev/mock_route_test.ps1",
+    "calls": [
+      { "tool": "Call_agent_finance_", "args": { "task": "__mock_two_tool_rounds__" } },
+      { "tool": "Call_agent_finance_", "args": { "task": "__mock_two_tool_rounds__" } }
+    ],
+    "final": "Zwei Runden ok"
+  },
+  {
     "_comment": "SCHRITTLIMIT (mock_route_test [step-limit]): der Orchestrator-Router ruft den Finanz-Agenten siebenmal nacheinander und ueberschreitet damit maxIterations 6. Erwartet: Hinweis core.orch.step_limit an den Nutzer, danach Execution-Fehler fuer den Owner-Alarm. Der Sub-Agent hat kein eligible Tool und antwortet mit final.",
     "match": "__mock_step_limit__",
     "driver": "scripts/dev/mock_route_test.ps1",
@@ -2316,4 +2334,23 @@
   ,{"_comment": "ri125 Abgabe zwischen Spezialisten (real_ingress): Router -> Berater (HANDOVER) -> Buchhalter.", "match": "Handover-Test", "calls": [{"tool": "Call_agent_finance_advisor_", "args": {"task": "Handover-Test: der Testplan endet nach dem Maerz."}}, {"tool": "Call_agent_finance_", "args": {"task": "Handover-Test: der Testplan endet nach dem Maerz."}}], "final": "Der Testplan endet nach dem Maerz.", "final_when_system": [{"contains": "you have NO booking tools", "final": "Das trage ich hier nicht ein.\nHANDOVER"}], "final_router": "FRAME"}
   ,{"_comment": "ri126 Knopf-Weg mit HANDOVER (real_ingress): Berater-final mit Abgabe-Zeile.", "match": "Abgabeprobe Knopf", "driver": "tests/agent/core/real_ingress_cases.json", "calls": [], "final": "Das gehoert zum Buchhalter.\nHANDOVER"}
   ,{"_comment": "tc177 Vorsorge-Wert ohne Datum: tool_set_pension nur mit current_value.", "match": "__E2E__ BW Rente ist jetzt 12000 Euro wert", "calls": [{"tool": "tool_set_pension", "args": {"pension_name": "__E2E__ BW Rente", "current_value": "12000"}}], "final": "Der Wert wurde nicht geaendert."}
+  ,{"_comment": "tc178 Liste Versicherungen und Vorsorge.", "match": "Welche Versicherungen und Vorsorge-Verträge habe ich?", "calls": [{"tool": "tool_show_list", "args": {"list": "insurances"}}], "final": "NO_REPLY"}
+  ,{"_comment": "tc179 Liste Konten.", "match": "Zeig mir alle meine Konten.", "calls": [{"tool": "tool_show_list", "args": {"list": "accounts"}}], "final": "NO_REPLY"}
+  ,{"_comment": "tc180 Liste Dauerauftraege.", "match": "Welche Daueraufträge laufen bei uns?", "calls": [{"tool": "tool_show_list", "args": {"list": "recurring"}}], "final": "NO_REPLY"}
+  ,{"_comment": "tc181 Liste Sparziele.", "match": "Liste mir bitte unsere Sparziele auf.", "calls": [{"tool": "tool_show_list", "args": {"list": "goals"}}], "final": "NO_REPLY"}
+  ,{"_comment": "tc182 Liste Kredite.", "match": "Welche Kredite haben wir noch?", "calls": [{"tool": "tool_show_list", "args": {"list": "loans"}}], "final": "NO_REPLY"}
+  ,{"_comment": "tc184 Sonderfrage: kein Listen-Werkzeug.", "match": "Was kostet meine Kfz-Versicherung im Jahr?", "final": "Eine Kfz-Versicherung ist bei euch nicht eingetragen."}
+  ,{"_comment": "tc185 Liste Konten Englisch.", "match": "Which accounts do I have?", "calls": [{"tool": "tool_show_list", "args": {"list": "accounts"}}], "final": "NO_REPLY"}
+  ,{"_comment": "tc186 Liste mit Luecken.", "match": "Zeig mir unsere Versicherungen. Fehlt da noch etwas?", "calls": [{"tool": "tool_show_list", "args": {"list": "insurances"}}], "final": "NO_REPLY"}
+  ,{"_comment": "tc187 Liste ohne Luecken.", "match": "Liste unsere Kredite auf.", "calls": [{"tool": "tool_show_list", "args": {"list": "loans"}}], "final": "NO_REPLY"}
+  ,{"_comment": "tc188 Konten ohne Depot.", "match": "Was haben wir auf unseren Konten?", "calls": [{"tool": "tool_show_list", "args": {"list": "accounts"}}], "final": "NO_REPLY"}
+  ,{"_comment": "ri129 Liste ohne Luecken ueber den echten Eingang: der Buchhalter antwortet NO_REPLY, danach kein Text.", "match": "Zeig mir die Kredit-Liste.", "calls": [{"tool": "Call_agent_finance_", "args": {"task": "Zeig mir die Kredit-Liste."}}, {"tool": "tool_show_list", "args": {"list": "loans"}}], "final": "NO_REPLY"}
+  ,{"_comment": "ri130 Buchhalter antwortet wirklich leer (final ein Leerzeichen, leer ersetzt server.js durch done): der feste Leer-Hinweis bleibt.", "match": "Antworte mir bitte gar nichts zu den Krediten.", "calls": [{"tool": "Call_agent_finance_", "args": {"task": "Antworte mir bitte gar nichts zu den Krediten."}}], "final": " "}
+  ,{"_comment": "oc73 Routing Konten-Liste -> Buchhalter.", "match": "Welche Konten haben wir eigentlich alle?", "calls": [{"tool": "Call_agent_finance_", "args": {"task": "Welche Konten haben wir eigentlich alle?"}}, {"tool": "tool_show_list", "args": {"list": "accounts"}}], "final": "NO_REPLY"}
+  ,{"_comment": "oc74 Routing Dauerauftrags-Liste -> Buchhalter.", "match": "Zeig mir mal alle unsere Daueraufträge", "calls": [{"tool": "Call_agent_finance_", "args": {"task": "Zeig mir mal alle unsere Daueraufträge"}}, {"tool": "tool_show_list", "args": {"list": "recurring"}}], "final": "NO_REPLY"}
+  ,{"_comment": "tc189 Bar-Einkauf ohne Bargeld-Konto: paid_in_cash, die DB entscheidet.", "match": "5 Euro fuers Baeckerbrot bar bezahlt", "calls": [{"tool": "tool_book_transaction", "args": {"paid_in_cash": "true", "direction": "outflow", "amount": 5, "description": "Baeckerbrot"}}], "final": "Ich habe nichts gebucht."}
+  ,{"_comment": "tc190 Bar-Einkauf mit Bargeld-Konto.", "match": "7 Euro fuer Kaffee und Kuchen bar bezahlt", "calls": [{"tool": "tool_book_transaction", "args": {"paid_in_cash": "true", "direction": "outflow", "amount": 7, "description": "Kaffee und Kuchen"}}], "final": "Die Buchung wurde nicht bestaetigt."}
+  ,{"_comment": "tc191 Bestand nach Ja: Bargeld-Konto anlegen.", "match": "60 Euro Bargeld im Portemonnaie", "calls": [{"tool": "tool_create_account", "args": {"name": "Bargeld", "account_type": "wallet", "opening_balance": "60"}}], "final": "Das Bargeld-Konto wurde nicht angelegt."}
+  ,{"_comment": "tc192 Abhebung mit Bargeld-Konto.", "match": "100 Euro vom Lindenbank Giro abgehoben", "calls": [{"tool": "tool_book_transfer", "args": {"from_account_name": "Lindenbank Giro", "to_account_name": "Bargeld", "amount": 100}}], "final": "Der Uebertrag wurde nicht bestaetigt."}
+  ,{"_comment": "tc193 Onboarding Konten ohne Bargeld-Vorschlag.", "match": "Lass uns mit den Konten weitermachen", "calls": [], "final": "Schick mir am einfachsten den letzten Kontoauszug als PDF von jedem Bankkonto."}
 ]

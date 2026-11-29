@@ -179,11 +179,11 @@ repos:
         stages: [pre-push]
 
       - id: config-fallback-lint
-        name: config_fallback_lint (a fallback value for a setting in SQL or a workflow equals the manifest default; reasoned shrink-only allowlist)
+        name: config_fallback_lint (a setting has one default, the manifest one - no fallback in SQL or workflows, every manifest key has a reader; reasoned shrink-only allowlist)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/config_fallback_lint.ps1
         pass_filenames: false
-        files: ^(packages/|scripts/(config_fallback_lint\.ps1|build/config_fallback_allowlist\.json)$)
+        files: ^(packages/|provisioning/|scripts/(config_fallback_lint\.ps1|lib/(config_reads|ordinal)\.ps1|build/config_fallback_allowlist\.json)$)
 
       - id: config-fallback-lint-full
         name: config_fallback_lint (full run before push)
@@ -194,11 +194,11 @@ repos:
         stages: [pre-push]
 
       - id: config-fallback-lint-test
-        name: config_fallback_lint_test (a differing fallback, an unknown key, a read without fallback and a stale entry turn config_fallback_lint red; no Docker)
+        name: config_fallback_lint_test (any fallback, fn_config_get without reason, an unknown key, a manifest key without reader and a stale entry turn config_fallback_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/config_fallback_lint_test.ps1
         pass_filenames: false
-        files: ^scripts/(config_fallback_lint|dev/config_fallback_lint_test)\.ps1$
+        files: ^scripts/(config_fallback_lint|dev/config_fallback_lint_test|lib/config_reads)\.ps1$
 
       - id: mock-lint
         # skip-lib: scripts/lib/test_stack.ps1 -- kommt nur mit test_n8n_state mit; mock_lint startet keinen Verbund und ruft die lesenden Funktionen nicht.
@@ -222,7 +222,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/workflow_lint.ps1
         pass_filenames: false
-        files: ^(packages/|scripts/(build/|workflow_lint\.ps1$|lib/version_pins\.ps1$)|provisioning/provision\.sh$)
+        files: ^(packages/|scripts/(build/|workflow_lint\.ps1$|lib/version_pins\.ps1$|lib/workflow_lint_show_list\.ps1$)|provisioning/provision\.sh$)
 
       - id: workflow-lint-full
         name: workflow_lint (full run before push)
@@ -615,6 +615,29 @@ repos:
         always_run: true
         stages: [pre-push]
 
+      - id: threshold-literal-lint
+        # read-ok: packages -- liest nur packages/*/db/*_init.sql und packages/*/db/migrations/R__*.sql, beide im files-Filter.
+        name: threshold_literal_lint (no new fixed threshold in a comparison or interval of an R__ fn or init SQL; reasoned shrink-only allowlist)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/threshold_literal_lint.ps1
+        pass_filenames: false
+        files: ^(packages/[^/]+/db/([^/]+_init\.sql|migrations/R__[^/]+\.sql)|scripts/(threshold_literal_lint\.ps1|build/threshold_literal_allowlist\.json))$
+
+      - id: threshold-literal-lint-full
+        name: threshold_literal_lint (full run before push)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/threshold_literal_lint.ps1
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: threshold-literal-lint-test
+        name: threshold_literal_lint_test (new threshold in a comparison, interval or BETWEEN and a stale, miscounted, unexplained or duplicate allowlist entry turn threshold_literal_lint red; comments, texts, CHECK, JSON index stay green; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/threshold_literal_lint_test.ps1
+        pass_filenames: false
+        files: ^scripts/(threshold_literal_lint|dev/threshold_literal_lint_test|lib/test_common)\.ps1$
+
       - id: derived-input-lint-test
         name: derived_input_lint_test (derived field, compute instruction and stale or unexplained allowlist entry turn derived_input_lint red; no Docker)
         language: system
@@ -866,11 +889,58 @@ repos:
         files: ^scripts/(desktop_paths_lint|lib/main_push|lib/test_common|dev/desktop_paths_lint_test)\.ps1$
 
       - id: hook-path-lint
-        name: hook_path_lint (every hook command in .claude/settings.json is anchored on CLAUDE_PROJECT_DIR or absolute and names an existing file; every commit check starts pwsh; the test runs the lint on fixtures and on the real tree; no Docker)
+        name: hook_path_lint (every hook command in .claude/settings.json is anchored and names an existing file; every file in .claude/hooks is registered, has a test and a commit hook running it; every commit check starts pwsh unless the lint names a reason; no Docker)
         language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_path_lint_test.ps1
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_path_lint_test.ps1
         pass_filenames: false
-        files: ^(\.pre-commit-config\.yaml|\.claude/(settings\.json|hooks/.*)|scripts/(hook_path_lint|dev/hook_path_lint_test|lib/test_common)\.ps1)$
+        files: ^(\.claude/(settings\.json|hooks/.*)|\.pre-commit-config\.yaml|scripts/(hook_path_lint|dev/[^/]+_test|lib/test_common)\.ps1)$
+
+      # Sieht, was der files-Filter nicht sieht: reine Loeschungen (der einzige Test eines Hooks verschwindet).
+      - id: hook-path-lint-full
+        name: hook_path_lint (full run before push)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/hook_path_lint.ps1
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      # Waechter-Block: Begleit-Hooks, Worktree-Pruefung, Skill-Verweise.
+      - id: session-hook-test
+        name: session_hook_test (the SessionStart hooks, the bypass-mode guard and the plan gate; throwaway repo, stubbed CI lookup, no network)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_hook_test.ps1
+        pass_filenames: false
+        files: ^(\.claude/hooks/(session_coordination|check_dev_env|check_ci_status|coordination_mode_guard|dev_cycle_plan_gate)|scripts/(check_ci_status|lib/(ci_wait|devenv|git_sandbox)|dev/session_hook_test))\.ps1$
+
+      - id: worktree-audit-test
+        name: worktree_audit_test (a worktree counts as safe to remove only when every fact is known and clean; throwaway repo, no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/worktree_audit_test.ps1
+        pass_filenames: false
+        files: ^scripts/(worktree_audit|dev/worktree_audit_test|lib/git_sandbox)\.ps1$
+
+      - id: skill-ref-lint
+        # ls-files-ok: listet nur die getrackten CLAUDE.md-Dateien, der Filter trifft jede.
+        name: skill_ref_lint (every /skillname in CLAUDE.md, rules, skills and hooks names a folder under .claude/skills; name in the head equals the folder)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/skill_ref_lint.ps1
+        pass_filenames: false
+        files: ^((.*/)?CLAUDE\.md|AGENTS\.md|docs/reference/(sessions|ui)\.md|\.claude/(agents|rules|skills|hooks)/.*|scripts/skill_ref_lint\.ps1)$
+
+      - id: skill-ref-lint-full
+        name: skill_ref_lint (full run before push)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/skill_ref_lint.ps1
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: skill-ref-lint-test
+        name: skill_ref_lint_test (an unknown /name, a wrong skill head and a stale exception turn skill_ref_lint red; paths stay green; no Docker)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/skill_ref_lint_test.ps1
+        pass_filenames: false
+        files: ^scripts/(skill_ref_lint|dev/skill_ref_lint_test|lib/test_common)\.ps1$
 
       - id: ci-wait-test
         name: ci_wait_test (check_ci_status -Wait verdict - green, red, pending, no run, rerun after red; no network)
@@ -889,7 +959,7 @@ repos:
       - id: reset-dev-guard-test
         name: reset_dev_guard_test (dev-instance reset aborts without the marker file on the target; LIVE_/DEV_INSTANCE_ keys separated; ssh/scp dummies, no real target)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/reset_dev_guard_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/reset_dev_guard_test.ps1
         pass_filenames: false
         files: ^(scripts/(reset_dev_instance|refresh_privacy_denylist|live_read|dev/reset_dev_guard_test)\.ps1|scripts/lib/(dotenv|dev_target|privacy_terms|live_read)\.(ps1|sql)|\.claude/skills/(live-findings|cost-report|reset-dev)/SKILL\.md|docs/reference/scripts\.md|\.env\.example)$
 
@@ -917,7 +987,7 @@ repos:
       - id: docker-volume-cleanup-test
         name: docker_volume_cleanup_test (teardown of test containers leaves no anonymous Docker volume; every docker rm carries -v)
         language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/docker_volume_cleanup_test.ps1
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/docker_volume_cleanup_test.ps1
         pass_filenames: false
         files: ^(scripts/(bootstrap_test_db|dev/bootstrap_test_n8n|dev/docker_volume_cleanup_test|lib/git_sandbox|lib/test_common)|\.claude/hooks/stop_own_substrate)\.ps1$
 
@@ -926,14 +996,14 @@ repos:
       - id: docker-volume-static
         name: docker_volume_cleanup_test -StaticOnly (every docker rm in scripts, hooks and workflows carries -v)
         language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/docker_volume_cleanup_test.ps1 -StaticOnly
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/docker_volume_cleanup_test.ps1 -StaticOnly
         pass_filenames: false
         files: ^(scripts/.*\.ps1|\.claude/hooks/.*\.ps1|\.github/workflows/.*\.ya?ml)$
 
       - id: substrate-reservation-test
         name: substrate_reservation_test (substrate slot reservation, stack count + cleanup, SessionEnd hook, CLI; Docker part skips without Docker/busybox)
         language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/substrate_reservation_test.ps1
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/substrate_reservation_test.ps1
         pass_filenames: false
         files: ^(scripts/(lib/substrate_reservations|reserve_substrate_slot|bootstrap_test_db|dev/(substrate_reservation_test|stop_test_containers))\.ps1|\.claude/hooks/stop_own_substrate\.ps1)$
 
@@ -959,7 +1029,7 @@ repos:
         files: ^scripts/(lib/docker_cleanup_select|dev/docker_cleanup|dev/docker_cleanup_test)\.ps1$
 
       - id: post-merge-regenerate-test
-        name: post_merge_regenerate_test (which changed sources trigger build_ui_tokens / build_site / gen_fn_catalog after a merge)
+        name: post_merge_regenerate_test (which changed sources trigger build_ui_tokens / build_site / gen_fn_catalog / gen_config_catalog after a merge)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/post_merge_regenerate_test.ps1
         pass_filenames: false
@@ -970,7 +1040,7 @@ repos:
       # (install_git_hooks.ps1). Git ruft post-merge nicht, wenn ein Konflikt-Merge von Hand per `git commit` abgeschlossen wird;
       # dafuer die post-commit-Variante (-Commit: laeuft nur, wenn HEAD ein Merge-Commit ist).
       - id: post-merge-regenerate
-        name: post_merge_regenerate (rebuild generated UI token blocks, site and fn catalog when their sources changed in the merge)
+        name: post_merge_regenerate (rebuild generated UI token blocks, site, fn catalog and settings overview when their sources changed in the merge)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/post_merge_regenerate.ps1
         pass_filenames: false
@@ -1005,6 +1075,15 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/apt_repo_test.ps1
         pass_filenames: false
         files: ^(provisioning/(setup\.sh|install\.sh|lib/common\.sh|lib/reach_cli\.sh)|tests/util/apt_repo/.*|scripts/dev/apt_repo_test\.ps1)$
+        stages: [pre-push]
+
+      # Docker und ~2-3 min, darum nur vor dem Push und nur bei Schema-Dateien (nicht in ci.yml: der Windows-Runner hat kein Linux-Docker).
+      - id: schema-upgrade-test
+        name: schema_upgrade_test (last stable release schema upgraded to the working tree equals a fresh install, compared via the catalog; self-probe without the newest named-CHECK migration must turn red; needs Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/schema_upgrade_test.ps1
+        pass_filenames: false
+        files: ^(packages/[^/]+/db/.*|packages/[^/]+/manifest\.json|provisioning/lib/apply_schema\.sh|scripts/(dev/schema_upgrade_test\.ps1|build/schema_upgrade_allowlist\.json|lib/test_common\.ps1))$
         stages: [pre-push]
 
       # Einige Haken laufen in Windows PowerShell 5.1 (`entry: powershell`); welche und warum: scripts/hook_path_lint.ps1, Regel (C).
@@ -1046,6 +1125,29 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-push]
+
+      - id: config-catalog
+        # read-ok: packages -- der Scanner liest dort nur Manifeste, Datenbank-SQL, gebaute Workflows und contexts.
+        name: gen_config_catalog -Verify (settings overview drift)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/gen_config_catalog.ps1 -Verify
+        pass_filenames: false
+        files: ^(packages/[^/]+/manifest\.json|packages/[^/]+/db/.*\.sql|packages/[^/]+/workflows/.*\.json|packages/[^/]+/contexts/.*\.md|provisioning/|docs/config_catalog\.md|scripts/(gen_config_catalog|lib/config_reads|lib/ordinal)\.ps1)
+
+      - id: config-catalog-full
+        name: gen_config_catalog -Verify (full run before push)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/gen_config_catalog.ps1 -Verify
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: gen-config-catalog-test
+        name: gen_config_catalog_test (overview line per key with default, bounds, summary and readers; -Verify catches drift; deterministic; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/gen_config_catalog_test.ps1
+        pass_filenames: false
+        files: ^scripts/(gen_config_catalog|dev/gen_config_catalog_test|lib/config_reads)\.ps1$
 
       # PowerShell static analysis (PSScriptAnalyzer) over scripts/**/*.ps1 and packages/*/build/**/*.ps1.
       # language:system because PSScriptAnalyzer is a module, not a binary: preinstalled on windows-latest CI, locally in

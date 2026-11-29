@@ -15,7 +15,7 @@ BEGIN
             jsonb_build_object('person_id',o,'first_name','PC','last_name','Owner','role','owner','birth_date','1980-01-01','telegram_user_id',7301,'as_of','2026-11-01'),
             jsonb_build_object('person_id',m,'first_name','PC','last_name','Member','role','partner','birth_date','1982-01-01','telegram_user_id',7302,'as_of','2026-11-01')))))
   ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata, content = excluded.content;
-  DELETE FROM core.config WHERE category = 'general' AND key IN ('proactive_daily_max', 'proactive_age_days', 'proactive_pause_days');
+  UPDATE core.config SET value = default_value WHERE category = 'general' AND key IN ('proactive_daily_max', 'proactive_age_days', 'proactive_pause_days');
 
   -- zwei Slots frei, dritter abgewiesen
   IF core.fn_proactive_claim(o, 'a', 'normal') IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [1 erster Slot]'; END IF;
@@ -51,7 +51,7 @@ BEGIN
 
   -- Config 1, 0, kaputt
   DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
-  INSERT INTO core.config (package, category, key, value) VALUES ('core', 'general', 'proactive_daily_max', '1');
+  UPDATE core.config SET value = '1' WHERE category = 'general' AND key = 'proactive_daily_max';
   IF core.fn_proactive_claim(o, 'x', 'normal') IS NOT TRUE OR core.fn_proactive_claim(o, 'y', 'normal') IS NOT FALSE THEN
     RAISE EXCEPTION 'FAIL [7 Config 1]'; END IF;
   DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
@@ -59,10 +59,12 @@ BEGIN
   IF core.fn_proactive_claim(o, 'x', 'normal') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [7 Config 0]'; END IF;
   IF core.fn_proactive_claim(o, 'q', 'priority') IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [7 Config 0 priority]'; END IF;
   DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
-  UPDATE core.config SET value = 'kaputt' WHERE category = 'general' AND key = 'proactive_daily_max';
-  PERFORM core.fn_proactive_claim(o, 'x', 'normal'); PERFORM core.fn_proactive_claim(o, 'y', 'normal');
-  IF core.fn_proactive_claim(o, 'z', 'normal') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [7 kaputt = Default 2]'; END IF;
-  DELETE FROM core.config WHERE category = 'general' AND key = 'proactive_daily_max';
+  BEGIN
+    UPDATE core.config SET value = 'kaputt' WHERE category = 'general' AND key = 'proactive_daily_max';
+    RAISE EXCEPTION 'FAIL [7 kaputter Wert gespeichert]';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  UPDATE core.config SET value = default_value WHERE category = 'general' AND key = 'proactive_daily_max';
 
   -- Pause
   DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;

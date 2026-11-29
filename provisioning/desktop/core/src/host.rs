@@ -63,6 +63,9 @@ pub trait Host {
     fn run(&self, program: &str, args: &[String]) -> Result<CmdOut, String>;
     /// Wie `run`, aber `input` geht über stdin (private Werte nie ins argv, das jeder Prozess lesen kann).
     fn run_stdin(&self, program: &str, args: &[String], input: &str) -> Result<CmdOut, String>;
+    /// Wie `run`, aber jede stdout-Zeile geht schon an `on_line`, solange das Programm läuft (Fortschritt des Kerns);
+    /// das Ergebnis enthält danach trotzdem die ganze Ausgabe.
+    fn run_lines(&self, program: &str, args: &[String], on_line: &mut dyn FnMut(&str)) -> Result<CmdOut, String>;
     /// Programm starten, ohne zu warten (Docker Desktop öffnen).
     fn spawn(&self, program: &str, args: &[String]) -> Result<(), String>;
     fn read_file(&self, path: &str) -> Option<String>;
@@ -244,6 +247,35 @@ impl Host for RealHost {
         }
         let out = child.wait_with_output().map_err(|e| e.to_string())?;
         Ok(CmdOut { code: out.status.code().unwrap_or(-1), stdout: decode(&out.stdout), stderr: decode(&out.stderr) })
+    }
+    fn run_lines(&self, program: &str, args: &[String], on_line: &mut dyn FnMut(&str)) -> Result<CmdOut, String> {
+        use std::io::{BufRead, Read};
+        use std::process::Stdio;
+        let mut cmd = std::process::Command::new(program);
+        cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        prepare_child(&mut cmd);
+        let mut child = cmd.spawn().map_err(|e| format!("{program}: {e}"))?;
+        // stderr in eigenem Faden: liefe sein Puffer voll, während hier stdout gelesen wird, warteten beide Seiten ewig.
+        let err_reader = child.stderr.take().map(|mut pipe| {
+            std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                let _ = pipe.read_to_end(&mut buf);
+                buf
+            })
+        });
+        let mut stdout = String::new();
+        if let Some(pipe) = child.stdout.take() {
+            for line in std::io::BufReader::new(pipe).split(b'\n') {
+                let Ok(bytes) = line else { break };
+                let text = String::from_utf8_lossy(&bytes).trim_end_matches('\r').to_string();
+                on_line(&text);
+                stdout.push_str(&text);
+                stdout.push('\n');
+            }
+        }
+        let status = child.wait().map_err(|e| e.to_string())?;
+        let stderr = err_reader.and_then(|t| t.join().ok()).map(|b| decode(&b)).unwrap_or_default();
+        Ok(CmdOut { code: status.code().unwrap_or(-1), stdout, stderr })
     }
     fn spawn(&self, program: &str, args: &[String]) -> Result<(), String> {
         let mut cmd = std::process::Command::new(program);
@@ -489,6 +521,13 @@ impl Host for FakeHost {
         self.stdin_log.borrow_mut().push((line, input.to_string()));
         r
     }
+    fn run_lines(&self, program: &str, args: &[String], on_line: &mut dyn FnMut(&str)) -> Result<CmdOut, String> {
+        let out = self.run(program, args)?;
+        for l in out.stdout.lines() {
+            on_line(l);
+        }
+        Ok(out)
+    }
     fn spawn(&self, program: &str, args: &[String]) -> Result<(), String> {
         let line = if args.is_empty() { program.to_string() } else { format!("{program} {}", args.join(" ")) };
         self.spawned.borrow_mut().push(line);
@@ -621,6 +660,18 @@ mod tests {
         // Niemand lauscht: schnell None, kein Fehler.
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         assert!(RealHost.peer_cert_der("127.0.0.1", closed, std::time::Duration::from_millis(500)).is_none());
+    }
+
+    /// Der Kern meldet seine Schritte als Zeilen, während er läuft; stderr darf dabei nicht verloren gehen.
+    #[cfg(unix)]
+    #[test]
+    fn run_lines_hands_over_each_line_and_keeps_stderr() {
+        let mut seen = Vec::new();
+        let out = RealHost
+            .run_lines("sh", &args(&["-c", "echo eins; echo fehler >&2; echo zwei; exit 3"]), &mut |l| seen.push(l.to_string()))
+            .unwrap();
+        assert_eq!(seen, vec!["eins", "zwei"]);
+        assert_eq!((out.code, out.stdout.as_str(), out.stderr.as_str()), (3, "eins\nzwei\n", "fehler\n"));
     }
 
     #[test]

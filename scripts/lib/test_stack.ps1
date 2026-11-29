@@ -697,3 +697,16 @@ function Get-TestStackNodeUnitCreateArgs {
     foreach ($e in $Env) { $a += @('-e', $e) }
     return $a + @('--entrypoint', 'node', $Image, $ScriptPath)
 }
+
+# --- Laufzeit-Szenarien des Mock-LLM (beide Unterbauten) ----------------------------------------------------------------------
+# Set-TestMockLlmScenarios -Container <c> [-Scenarios <objekte>] [-Port <p>] -- ersetzt, was die KI-Attrappe zusaetzlich zu
+# scenarios.json kennt (POST /__scenarios); ohne -Scenarios wird die Zusatzliste geloescht (gehoert in ein finally).
+# <c> = Substrat bzw. master: beide teilen 127.0.0.1 mit der Attrappe. Der Inhalt geht byte-genau ueber stdin (Umlaute).
+function Set-TestMockLlmScenarios {
+    param([Parameter(Mandatory)][string]$Container, [object[]]$Scenarios = @(), [int]$Port = 8088)
+    $json = ConvertTo-Json -InputObject @($Scenarios) -Depth 12 -Compress
+    $a = @('exec', '-i', $Container, 'curl', '-sS', '--fail', '-X', 'POST', '-H', 'Content-Type: application/json',
+        '--data-binary', '@-', "http://127.0.0.1:$Port/__scenarios")
+    $r = Invoke-NativeStdinBytes -FilePath docker -ArgumentList $a -InputText $json -CaptureOutput
+    if ($r.Code -ne 0) { throw "Mock-LLM nimmt keine Laufzeit-Szenarien an (Exit $($r.Code); alte Attrappe? enable_mock_llm.ps1 erneut): $($r.Output -join ' | ')" }
+}

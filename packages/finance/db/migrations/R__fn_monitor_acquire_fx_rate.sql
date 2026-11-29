@@ -21,7 +21,7 @@ DECLARE
     v_metal     boolean;
     v_as_of     date := COALESCE(NULLIF(p->>'as_of', '')::date, CURRENT_DATE);
     v_stale     int  := COALESCE(NULLIF(p->>'stale_days', '')::int,
-                                 NULLIF(core.fn_config_get('finance', 'monitor', 'fx_stale_days'), '')::int, 5);
+                                 core.fn_config_require('finance', 'monitor', 'fx_stale_days')::int);
     v_rate      numeric;
     v_rate_date date;
 BEGIN

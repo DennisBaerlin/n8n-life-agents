@@ -912,9 +912,9 @@ pkg_install_one() {
   inject_package_credentials "$pkg"
 
   # Stufe 5: Seed paket-skopiert (config/contexts/validators/protected/onboarding/services nur fuer <pkg>).
-  #   --no-seed ueberspringt nur <pkg>.onboarding_state (Restore bringt sie); Code-Seeds laufen immer.
-  if [ "$no_seed" -eq 1 ]; then SEED_PKG="$pkg" SEED_SKIP_ONBOARDING=1 seed_data
-  else                          SEED_PKG="$pkg" seed_data; fi
+  #   --no-seed ueberspringt nur <pkg>.onboarding_state (Restore bringt sie); unveraenderte Eingaben -> nichts (seed_data.sh Kopf).
+  if [ "$no_seed" -eq 1 ]; then SEED_PKG="$pkg" SEED_SKIP_ONBOARDING=1 SEED_SKIP_UNCHANGED=1 seed_data
+  else                          SEED_PKG="$pkg" SEED_SKIP_UNCHANGED=1 seed_data; fi
   # Stufe 5b: vorab erfragte Paket-Einstellungen (Manifest .config.prompt) in die eben geseedeten Zeilen.
   _pkg_apply_settings "$pkg"
 
@@ -1012,17 +1012,18 @@ _pkg_set_status() {
   return 0
 }
 
-# _pkg_menus_defer / _pkg_menus_flush — Menue, Bot-Name und Knoepfe einmal nach einer Paket-Schleife statt je Paket
+# _pkg_menus_defer / _pkg_menus_flush — Menue, Bot-Name, Knoepfe und /help-Katalog einmal nach einer Paket-Schleife statt je Paket
 #   (deploy_workflows.sh menus_defer_begin/menus_flush; ohne diese Datei im Lauf: no-op, jeder Statuswechsel setzt sofort).
 _pkg_menus_defer() { if declare -F menus_defer_begin >/dev/null; then menus_defer_begin; fi; return 0; }
 _pkg_menus_flush() { if declare -F menus_flush >/dev/null; then _pkg_resolve_env; menus_flush; fi; return 0; }
 
 # _pkg_refresh_surfaces — /help-Katalog (seed_data.sh) + Telegram-Befehlsmenue (deploy_workflows.sh) nach
 # einem Paket-Statuswechsel neu setzen (beide zeigen nur aktive Pakete). Nie fatal; _pkg_resolve_env stellt
-# REPO_ROOT/N8N_DB_NAME auch im Standalone-CLI-Kontext sicher (die psql-Helfer laufen in Subshells).
+# REPO_ROOT/N8N_DB_NAME auch im Standalone-CLI-Kontext sicher (die psql-Helfer laufen in Subshells). Im Aufschub
+# (menus_defer_begin) setzt menus_flush beides einmal am Ende der Paket-Schleife.
 _pkg_refresh_surfaces() {
   _pkg_resolve_env
-  if declare -F refresh_capabilities_catalog >/dev/null; then refresh_capabilities_catalog; fi
+  if [ "${LIFEAGENTS_MENU_DEFER:-0}" != 1 ] && declare -F refresh_capabilities_catalog >/dev/null; then refresh_capabilities_catalog; fi
   if declare -F refresh_bot_command_menus >/dev/null; then refresh_bot_command_menus; fi
   return 0
 }

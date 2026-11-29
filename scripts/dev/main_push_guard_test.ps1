@@ -221,6 +221,21 @@ try {
     Set-Runs ((New-Runs $code $all) + @($all | ForEach-Object { New-Run $_ $code 'in_progress' '' $later }))
     Assert-Exit 'kein Pin-Commit: gruen, juengerer laeuft noch bleibt gesperrt: Exit 1' 1 (Invoke-Guard (@('-Ref', 'code') + $toMain))
 
+    # Release-Ablauf: der Elternstand ist schon origin/main, sein Diff dagegen leer. Trotzdem zaehlt jeder Workflow des Pins.
+    Write-Host 'Skript, Pin-Commit auf dem veroeffentlichten main:'
+    $base3 = New-Scenario 'pin3' @('provisioning\a.sh')
+    Invoke-SandboxGit @('push', '-q', 'origin', 'pin3:main')
+    Add-Content -LiteralPath (Join-Path $sandbox 'provisioning\compose\compose.yml') -Value '  pin: drei' -Encoding UTF8
+    Invoke-SandboxGit @('commit', '-q', '-am', 'chore(release): pin master image')
+    Set-Runs (New-Runs $base3 @('ci'))
+    Assert-Exit 'Elternstand = origin/main, nur ci gruen: Exit 1' 1 (Invoke-Guard (@('-Ref', 'pin3') + $toMain))
+    Set-Runs ((New-Runs $base3 @('ci', 'genericity')) + @(New-Run 'free-gates' $base3 'completed' 'failure'))
+    Assert-Exit 'Elternstand = origin/main, free-gates rot: Exit 1' 1 (Invoke-Guard (@('-Ref', 'pin3') + $toMain))
+    $o = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $guard -Ref pin3 @toMain -RunsFile $runsFile) -join "`n"
+    Assert-True 'Meldung nennt den Elternstand und was ihm fehlt' ($o -match "Elternteil $($base3.Substring(0, 8)).*\(free-gates: rot \(failure\)\)") $o
+    Set-Runs (New-Runs $base3 $all)
+    Assert-Exit 'Elternstand = origin/main, alle drei gruen: Exit 0' 0 (Invoke-Guard (@('-Ref', 'pin3') + $toMain))
+
     Write-Host 'Hook:'
     Invoke-SandboxGit @('checkout', '-q', 'code')
     Set-Runs @()

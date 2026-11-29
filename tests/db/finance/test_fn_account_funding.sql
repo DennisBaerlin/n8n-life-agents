@@ -15,7 +15,7 @@ DECLARE
 BEGIN
   INSERT INTO finance.currencies (code, minor_unit) VALUES ('CHF', 2) ON CONFLICT (code) DO NOTHING;
   DELETE FROM finance.fx_rates WHERE quote_currency = 'CHF' OR base_currency = 'CHF';
-  DELETE FROM core.config WHERE package = 'finance' AND category = 'finance' AND key IN ('funding_horizon_months', 'funding_alert_months');
+  UPDATE core.config SET value = default_value WHERE package = 'finance' AND category = 'finance' AND key IN ('funding_horizon_months', 'funding_alert_months');
 
   INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__t_fu_giro__', 'cash', 'EUR', 'active') RETURNING id INTO v_giro;
   INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__t_fu_kid__', 'cash', 'EUR', 'active') RETURNING id INTO v_kid;
@@ -121,8 +121,8 @@ BEGIN
   RAISE NOTICE 'PASS [h] ohne Kurs neutral';
 
   -- [i] Config: Horizont 2 Monate -> warn-Konto (leer nach ~5 Monaten) ist ok; alert-Fenster wird auf den Horizont gedeckelt
-  INSERT INTO core.config (package, category, key, value) VALUES ('finance', 'finance', 'funding_horizon_months', '2'),
-                                                                  ('finance', 'finance', 'funding_alert_months', '12');
+  UPDATE core.config SET value = '2' WHERE category = 'finance' AND key = 'funding_horizon_months';
+  UPDATE core.config SET value = '12' WHERE category = 'finance' AND key = 'funding_alert_months';
   v := finance.fn_account_funding(v_warn);
   IF (v->>'state') <> 'ok' THEN RAISE EXCEPTION 'FAIL [i] Horizont 2 Monate, got %', v; END IF;
   v := finance.fn_account_funding(v_alert);
@@ -130,7 +130,7 @@ BEGIN
   -- probe: nur das (gedeckelte) alert-Fenster = 2 Monate
   v := finance.fn_account_funding(v_warn, true);
   IF (v->>'horizon_end')::date <> (t + interval '2 months')::date THEN RAISE EXCEPTION 'FAIL [i3] p_alert_only, got %', v; END IF;
-  DELETE FROM core.config WHERE package = 'finance' AND category = 'finance' AND key IN ('funding_horizon_months', 'funding_alert_months');
+  UPDATE core.config SET value = default_value WHERE package = 'finance' AND category = 'finance' AND key IN ('funding_horizon_months', 'funding_alert_months');
   RAISE NOTICE 'PASS [i] Config + probe-Fenster';
 
   -- [k] Ausgabenkonto (Miete ohne Ziel, kein Sparplan): ohne Auszug Alltagsausgaben unbekannt -> neutral statt „gedeckt";
@@ -238,7 +238,7 @@ END $$;
 DO $$
 DECLARE t DATE := CURRENT_DATE; v_acc INT; v JSONB;
 BEGIN
-  DELETE FROM core.config WHERE package = 'finance' AND category = 'finance' AND key IN ('funding_horizon_months', 'funding_alert_months');
+  UPDATE core.config SET value = default_value WHERE package = 'finance' AND category = 'finance' AND key IN ('funding_horizon_months', 'funding_alert_months');
   INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__t_fu_minus__', 'cash', 'EUR', 'active') RETURNING id INTO v_acc;
   INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_acc, -50, t - 3, 'other');
   -- ein Kontoauszug ohne Alltagsausgaben macht den Alltag bekannt (sonst bleibt die Lage neutral)

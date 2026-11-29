@@ -24,7 +24,7 @@ BEGIN
     ('finance', 'financial_planning', 'finance.fn_advisor_review', 'agent.finance_advisor', 'finance', true),
     ('career',  'career_planning',    'career.fn_advisor_review',  'agent.career_advisor',  'career',  true);
   DELETE FROM agent.advisor_plans WHERE domain IN ('finance', 'career');
-  DELETE FROM core.config WHERE category = 'advisor' AND key = 'rollout_draft_stale_days';
+  UPDATE core.config SET value = default_value WHERE category = 'advisor' AND key = 'rollout_draft_stale_days';
   -- trg_advisor_plans_touch stempelt updated_at selbst -> fuer die Alters-Faelle in dieser Transaktion aus
   ALTER TABLE agent.advisor_plans DISABLE TRIGGER trg_advisor_plans_touch;
 
@@ -52,18 +52,18 @@ BEGIN
   v := core.fn_advisor_pins(jsonb_build_object('person_id', 'erika', 'role', 'owner'));
   IF v->>'interview_advisor' IS NOT NULL OR v->>'paused_advisor' IS NOT NULL THEN RAISE EXCEPTION 'FAIL [3 stale]: %', v; END IF;
   UPDATE agent.advisor_plans SET updated_at = now() - interval '3 days' WHERE domain = 'finance';
-  INSERT INTO core.config (package, category, key, value) VALUES ('core', 'advisor', 'rollout_draft_stale_days', '2');
+  UPDATE core.config SET value = '2' WHERE category = 'advisor' AND key = 'rollout_draft_stale_days';
   v := core.fn_advisor_pins(jsonb_build_object('person_id', 'erika', 'role', 'owner'));
   IF v->>'paused_advisor' IS NOT NULL THEN RAISE EXCEPTION 'FAIL [3 Grenze aus core.config]: %', v; END IF;
-  DELETE FROM core.config WHERE category = 'advisor' AND key = 'rollout_draft_stale_days';
+  UPDATE core.config SET value = default_value WHERE category = 'advisor' AND key = 'rollout_draft_stale_days';
   -- Grenze "heiss" aus core.config advisor.draft_hot_minutes: 300 Minuten -> ein 3 Stunden alter Entwurf laeuft noch
-  DELETE FROM core.config WHERE category = 'advisor' AND key = 'draft_hot_minutes';
-  INSERT INTO core.config (package, category, key, value) VALUES ('core', 'advisor', 'draft_hot_minutes', '300');
+  UPDATE core.config SET value = default_value WHERE category = 'advisor' AND key = 'draft_hot_minutes';
+  UPDATE core.config SET value = '300' WHERE category = 'advisor' AND key = 'draft_hot_minutes';
   UPDATE agent.advisor_plans SET updated_at = now() - interval '3 hours' WHERE domain = 'finance';
   v := core.fn_advisor_pins(jsonb_build_object('person_id', 'erika', 'role', 'owner'));
   IF v->>'interview_advisor' IS DISTINCT FROM 'agent.finance_advisor' OR v->>'paused_advisor' IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL [3 heiss-Grenze aus core.config]: %', v; END IF;
-  DELETE FROM core.config WHERE category = 'advisor' AND key = 'draft_hot_minutes';
+  UPDATE core.config SET value = default_value WHERE category = 'advisor' AND key = 'draft_hot_minutes';
   UPDATE agent.advisor_plans SET updated_at = now() - interval '3 days' WHERE domain = 'finance';
 
   -- ---------- (4) Haushalts-Entwurf fuer ein Mitglied -> leer (nur der Owner) ----------

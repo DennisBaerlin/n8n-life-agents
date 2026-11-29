@@ -21,7 +21,7 @@ Autoren-Regeln für jeden Workflow/Def; Engine-Mechanik → `scripts/build/CLAUD
 - **Feste Nutzertexte nie als Literal:** Katalog-Key + `t`-Map (`Get-UiTextExpr`) bzw. `core.fn_ui_text` mit der Empfänger-Sprache; `ui_literal_lint` (Ratchet, §3.11).
 - **Command-Registry:** Slash-Befehle leben im `commands`-Block des Manifests; `dispatch:{agent,task}` = Code-Pfad-Command (Build-Zeit-Switch), reiner Text-/Callback-Prefix = Laufzeit-`core.callback_handlers`. Switch-Fallback zuletzt dynamisch verdrahten (sonst bleibt Chat-Text still).
 
-## n8n-Versionshinweise (2.45.7)
+## n8n-Versionshinweise (2.49.8)
 
 - **Typed Sub-Workflow Inputs** im Start-Node des Sub-Workflows deklarieren (`executeWorkflowTrigger` → `workflowInputs.values`), nicht im Aufrufer; immer `inputSource: "workflowInputs"` — `passthrough` unterdrückt jede Schema-Deklaration still.
 - **Node-`typeVersion`s bleiben beim n8n-Update stehen**: neuere ändern Verhalten still (z. B. `scheduleTrigger` 1.4 Nachholen, `lmChatAnthropic` 1.6 eigenes Caching); ein Bump ist ein eigenes, getestetes Feature. Ein Postgres-SELECT liefert bei 0 Zeilen kein Item (auch mit `WITH`/Kommentar vorn) → aggregieren (`count`/`jsonb_agg`), wenn der Folge-Node laufen muss; Tool-Read per id/Name → `New-RequiredRowGate`.
@@ -53,7 +53,7 @@ Symptom → Fix; Fallgeschichten → `docs/reference/packages.md` *Build-Gotchas
 ## Scheduled Workflows (`cron`)
 
 - Dedizierter Workflow, Rolle `cron`, Scope nach Domäne (`agent.<pkg>.cron_*`); Defs `packages/*/build/workflows/cron.*.ps1`, Zuordnung = Manifest-`provides.crons`.
-- **Schedule immer aus `core.config`:** `Build-ScheduleTrigger … -ScheduleKey '<job>'` schreibt `__CFG_SCHEDULE_<JOB>__`, `deploy_workflows.sh` setzt den Wert ein (n8n liest den Plan statisch beim Aktivieren); Cron-Expression als `config.schedule.<job>` im Manifest. Schwellen zur Laufzeit per `core.fn_config_get` lesen, nie einbacken; LLM-Schritte lesen ihr Modell über `New-ModelConfigNode`.
+- **Schedule immer aus `core.config`:** `Build-ScheduleTrigger … -ScheduleKey '<job>'` schreibt `__CFG_SCHEDULE_<JOB>__`, `deploy_workflows.sh` setzt den Wert ein (n8n liest den Plan statisch beim Aktivieren); Cron-Expression als `config.schedule.<job>` im Manifest. Schwellen zur Laufzeit per `core.fn_config_require` lesen (ohne Ersatzwert im Code), nie einbacken; LLM-Schritte lesen ihr Modell über `New-ModelConfigNode`.
 - **Ableiten statt materialisieren:** Pattern speichern, Vorkommen per testbarer `fn_*(p_date)` berechnen (DB-Test zuerst, Vorlage `test_fn_recurring_due_open.sql`); nur nicht-ableitbaren State (Skips) materialisieren.
 - **Dialog nur Button-wählbar** (`New-TelegramSendAndWaitNode`, 2 Buttons; >2 Ausgänge = Stufen-Dialog). Reiner Reminder mit Freitext-Antwort ⟹ `sendMessage` — Text erreicht ein offenes Gate nicht.
 - **Loop = `splitInBatches` v3:** `main[0]=done`, `main[1]=loop`, alle Zweige zurück zur Loop-Node.
@@ -68,7 +68,7 @@ Symptom → Fix; Fallgeschichten → `docs/reference/packages.md` *Build-Gotchas
 
 - **`create_*`** neue Stammdaten-Entität (Pflicht-Dubletten-Node; darf verknüpfte Zeilen erzeugen). Ausnahme `create_case_task` (disposable Child, kein Dubletten-Node, kein HITL).
 - **`book_*`** verbucht Transaktionen auf bestehende Entitäten. **`set_*`** partielles UPDATE (`COALESCE(NULLIF(p->>'feld',''), spalte)`), legt nichts an; entitäts-besessene Recurring in-place ändern und beim Deaktivieren mit-pausieren; Validity-Split nur im standalone `set_recurring_payment`.
-- **`record_*`** idempotenter UPSERT auf externen Schlüssel · **`cancel_*`** Abbruch auf terminalen Nicht-Erfolgs-Status mit Historie · **`export_*`** Datei-Egress (erster gegateter READ-Egress) — alle Rang 0 (`owner_info`-fähig) in der einen Verb→Rang-Map `scripts/build/lib/approval_matrix.ps1` + `approval_matrix`-Block des Pakets. **`reset_*`** nie Agent-Tool (Owner-Ops), abgegrenzt von `purge` (Paket-Deinstallation) und `clear_*` (Test-Sentinel).
+- **`record_*`** idempotenter UPSERT auf externen Schlüssel · **`cancel_*`** Abbruch auf terminalen Nicht-Erfolgs-Status mit Historie · **`export_*`** Datei-Egress (erster gegateter READ-Egress). Alle Verben mit Mindest-Stufe: `$ApprovalVerbFloor` (`scripts/build/lib/approval_matrix.ps1`). **`reset_*`** nie Agent-Tool (Owner-Ops), abgegrenzt von `purge` (Paket-Deinstallation) und `clear_*` (Test-Sentinel).
 - Read/Helper: `resolve_*` (Name→ID, 0/>1 → `Build-ToolError`), `get_*`, `fetch_*`, `verify_*`/`validate_*`, `<entity>_context()`. Begründungen → `docs/reference/packages.md` *Entscheidungen*.
 
 ### Post-State-Vertrag (Erfolgs-Rückgabe)

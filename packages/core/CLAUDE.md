@@ -49,7 +49,7 @@ Nur per CLI (`lifeagents backup`), nicht über den Chat → `provisioning/CLAUDE
 
 ## Update im Chat (`core.update_requests`)
 
-Callback `upd:` ist owner-only und legt höchstens einen offenen Auftrag an (Unique-Index); SemVer nur in `core.fn_semver_cmp`; alle Runner-Meldungen baut die DB (`core.fn_release_card`, `core.fn_update_report`), bash sendet nur. Brücke und Runner → `provisioning/CLAUDE.md` *Update im Chat*.
+Callback `upd:` ist owner-only und legt höchstens einen offenen Auftrag an (Unique-Index); SemVer nur in `core.fn_semver_cmp`/`core.fn_update_cmp`; alle Runner-Meldungen baut die DB (`core.fn_release_card`, `core.fn_update_report`), bash sendet nur. Brücke und Runner → `provisioning/CLAUDE.md` *Update im Chat*.
 
 ## Multi-User-Pairing (`agent.pairing_state`)
 
@@ -80,7 +80,7 @@ Callback `upd:` ist owner-only und legt höchstens einen offenen Auftrag an (Uni
 
 ## Zentral-Config (`core.config`)
 
-- SSOT = `.config`-Block der Manifeste + `packages/core/seed/ai_models.json`; geseedet nur über `core.fn_config_seed` (Owner-Wert überlebt Updates). Werte typisiert (`value_type`, `minimum`/`maximum`) — Trigger lehnt ungültige Werte deutsch ab.
+- SSOT = `.config`-Block der Manifeste + `packages/core/seed/ai_models.json`; Übersicht `docs/config_catalog.md`; Seed über `core.fn_config_seed` (Owner-Wert bleibt), Lesen über `core.fn_config_require`. Typen und Grenzen prüft ein Trigger.
 - Modell-Werte zeigen per FK auf `agent.ai_models`; die FKs liegen bewusst in `core:V024`, nicht im Init (Inits bleiben reihenfolge-tolerant). Apply/Seed-Reihenfolge: `ai_models` vor `core.config`.
 
 ## Paket-Framework (`core`-Schema)

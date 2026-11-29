@@ -66,8 +66,9 @@ Usage: lifeagents <befehl> [optionen]
               `lifeagents backup help` für Details. Braucht root.
   telegram    Telegram-Bot warten: release-webhook (Webhook loesen; ruft die Start-App beim Abbau), relink (Bot wieder
               mit dieser Installation verbinden, wenn Telegram ihn nicht erreicht). `lifeagents telegram help` für Details.
-  images      Docker-Verbund: keep = Abbilder, die Betrieb und Rückweg noch brauchen (JSON für die Start-App;
-              nur lesen, löscht nichts). `lifeagents images help` für Details. Braucht root.
+  images      Docker-Verbund: keep = Abbilder, die Betrieb und Rückweg noch brauchen (JSON für die Start-App);
+              prune = alte eigene Abbilder entfernen (läuft nach jedem Update von selbst, --dry-run zeigt nur).
+              `lifeagents images help` für Details. Braucht root.
   retire      Umzug auf eine neue Maschine: diese Installation stilllegen und alles für die neue in einen
               Ordner legen; --check (Trockenlauf), --status, --undo [--restore <ordner>] (zurück).
               `lifeagents retire help` für Details. Braucht root.
@@ -135,7 +136,8 @@ fi
 _retired_allows() {
   local verb="$1"; shift
   case "$verb" in
-    retire|doctor|version|--version|-v|help|--help|-h|images|uninstall) return 0 ;;
+    retire|doctor|version|--version|-v|help|--help|-h|uninstall) return 0 ;;
+    images) case "${1:-}" in keep|help|--help|-h|"") return 0 ;; esac ;;   # prune loescht: auf einer stillgelegten Installation nie
     telegram)  case "${1:-}" in release-webhook|help|--help|-h|"") return 0 ;; esac ;;   # relink holt den Bot zurueck: auf einer stillgelegten Installation nie
     update) [ "${1:-}" = --tick ]; return ;;
     backup)
@@ -302,7 +304,7 @@ case "$cmd" in
     telegram_cli "$@"
     ;;
   images)
-    # Lesende Liste fuer die Start-App (lib/images_cli.sh); Pfade von Sicherungen und master-Wechsel kommen aus
+    # Liste fuer die Start-App und Aufraeumen (lib/images_cli.sh); Pfade von Sicherungen und master-Wechsel kommen aus
     # upgrade_guard.sh bzw. master_swap.sh (ueber fetch_release.sh).
     for f in common.sh fetch_release.sh deploy_workflows.sh upgrade_guard.sh images_cli.sh; do
       [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }

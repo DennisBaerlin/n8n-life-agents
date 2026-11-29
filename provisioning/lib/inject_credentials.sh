@@ -46,8 +46,6 @@ _cred_host_placeholder_names() {
   printf '__CRED_ANTHROPIC__\tAnthropic account\tanthropicApi\n'
   printf '__CRED_HARNESS__\tlifeagents test harness auth\thttpHeaderAuth\n'
 }
-# Host-Zugaenge ohne Pflicht-Antwort (Schritt 5 unten: GOOGLE_API_KEY); fehlen sie, entfernt deploy_workflows ihren Platzhalter.
-_CRED_HOST_OPTIONAL='__CRED_GEMINI__'
 
 # _cred_pkg_manifest <pkg>  -> Pfad des Paket-Manifests (REPO_ROOT in provision.sh gesetzt,
 #   im Standalone-CLI-Kontext exportiert _pkg_resolve_env REPO_ROOT=$LIFEAGENTS_LIB; deploy_workflows
@@ -241,7 +239,8 @@ inject_credentials() {
   if [ -n "${GOOGLE_API_KEY:-}" ]; then
     _cred_stage_google "$GOOGLE_API_KEY"
   else
-    note "GOOGLE_API_KEY fehlt — Credential 'Google Gemini(PaLM) Api account' uebersprungen."
+    note "GOOGLE_API_KEY fehlt — Sprachnachrichten bleiben aus (Platzhalter-Zugang ohne Verbindung nach aussen)."
+    _cred_stage_google_placeholder
   fi
 
   # 6) Anthropic.  (headerName/headerValue/allowedDomains Pflicht-Feldform.) url = der lokale LLM-Gateway
@@ -274,6 +273,16 @@ inject_credentials() {
 _cred_stage_google() {
   _cred_stage 'Google Gemini(PaLM) Api account' 'googlePalmApi' \
        "$(_cred_json '{host:"https://generativelanguage.googleapis.com", apiKey:env.LA_C_K, allowedDomains:""}' "LA_C_K=$1")"
+}
+# _cred_stage_google_placeholder — ohne GOOGLE_API_KEY: der Gemini-Knoten verlangt einen Zugang, sonst veroeffentlicht n8n die
+#   Transkription nicht (und mit ihr den Orchestrator, der sie aufruft). Platzhalter auf einen geschlossenen lokalen Port: zur Laufzeit
+#   scheitert der Knoten lokal (Fehler-Ausgang -> voice_unavailable), nichts verlaesst den Rechner; ohne Verbindungs-Pruefung (Warnung
+#   bei jedem Lauf). Nie ueber einen bestehenden Google-Zugang; ein spaeter eingetragener Schluessel ersetzt ihn (gleicher Name).
+_cred_stage_google_placeholder() {
+  local name='Google Gemini(PaLM) Api account' tests="$_CRED_TEST_IDS"
+  [ -z "$(_cred_matching_ids "$name" googlePalmApi | head -n1 || true)" ] || return 0
+  _cred_stage "$name" googlePalmApi '{"host":"http://127.0.0.1:9","apiKey":"not-configured","allowedDomains":""}'
+  _CRED_TEST_IDS="$tests"
 }
 
 # inject_access_credentials [<pkg>…] — nur die vom Nutzer eingegebenen Dienst-Zugaenge neu setzen (Restore mit access.json,

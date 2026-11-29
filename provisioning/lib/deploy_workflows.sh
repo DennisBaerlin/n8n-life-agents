@@ -467,9 +467,9 @@ deploy_workflows() {
     keep_harness=0
   fi
   [ -n "$remap_json" ] || remap_json='{}'
-  # Platzhalter optionaler Zugaenge (Manifest required:false, Host _CRED_HOST_OPTIONAL) ohne Schluessel fallen beim Patchen aus dem Knoten,
-  # sonst lehnt n8n das Veroeffentlichen ab ("Credential … no longer exists"); nur bei gelesener Zugangsliste, Pflicht-Platzhalter bleiben.
-  local opt_creds='[]'; [ "$creds_ok" -eq 0 ] || opt_creds="$(jq -c --arg h "${_CRED_HOST_OPTIONAL:-}" '($h | split(" ") | map(select(. != ""))) + [(.credentials // {}) | to_entries[] | select(.key != "_comment" and .value.required == false) | .value.placeholder]' "$REPO_ROOT/packages/$scope/manifest.json" 2>/dev/null || printf '[]')"
+  # Platzhalter optionaler Paket-Zugaenge (Manifest required:false, nur Knoten ohne Zugangspflicht wie HTTP-Abruf) ohne Schluessel fallen aus
+  # dem Knoten, sonst lehnt n8n das Veroeffentlichen ab ("Credential … no longer exists"); nur bei gelesener Zugangsliste, Pflicht bleibt.
+  local opt_creds='[]'; [ "$creds_ok" -eq 0 ] || opt_creds="$(jq -c '[(.credentials // {}) | to_entries[] | select(.key != "_comment" and .value.required == false) | .value.placeholder]' "$REPO_ROOT/packages/$scope/manifest.json" 2>/dev/null || printf '[]')"
 
   local owner_chat; owner_chat="$(_resolve_owner_chat_id)"
   if [ "$owner_chat" = "0" ]; then

@@ -1755,20 +1755,18 @@ gs_case() (   # -> "<ordner>|<import-ordner>|<datei>|<geheimnis-in-argv?>"
   printf '%s|%s' "$(cat "$_gs/perm" 2>/dev/null)" "$leak"
 )
 eq G.einspielung-ordner-privat-ohne-argv '750:root:n8n|750:root:n8n|640:root:n8n|nein' "$(gs_case)"
-# Optionaler Zugang ohne Schluessel (Manifest required:false bzw. Host _CRED_HOST_OPTIONAL, inject_credentials legt ihn nicht an):
-# sein Platzhalter faellt aus dem Knoten, sonst lehnt n8n 2.49.8 das Veroeffentlichen des ganzen Workflows ab ("Credential … no longer
-# exists"). Bleiben: ein vorhandener optionaler Zugang (live-id), ein fehlender Pflicht-Zugang (Fehler sichtbar) und bei nicht lesbarer
-# Zugangsliste jeder Platzhalter (sonst verloere ein vorhandener Zugang still seine Bindung).
+# Optionaler Zugang ohne Schluessel (Manifest required:false, inject_credentials legt ihn nicht an): sein Platzhalter faellt aus dem
+# Knoten, sonst lehnt n8n 2.49.8 das Veroeffentlichen des ganzen Workflows ab ("Credential … no longer exists"). Bleiben: ein
+# vorhandener optionaler Zugang (live-id), ein fehlender Pflicht-Zugang (Fehler sichtbar) und bei nicht lesbarer Zugangsliste jeder
+# Platzhalter (sonst verloere ein vorhandener Zugang still seine Bindung).
 # real-path-test: none (die Ablehnung beim Veroeffentlichen zeigt nur ein echtes n8n; einmal im Test-Verbund belegt)
 go_case() (   # go_case <remap-json> <ok|fail> -> Zugaenge aller Knoten nach dem Patchen, sortiert ("ohne" = Knoten ohne Zugang)
   local _go="$W/go"; rm -rf "$_go"; mkdir -p "$_go/in" "$_go/repo/packages/core/workflows"
-  printf '%s' '{"id":"wfO","name":"core.cron_x","nodes":[{"id":"n1","credentials":{"httpCustomAuth":{"id":"__CRED_OPTX__","name":"Opt X"},"httpHeaderAuth":{"id":"__CRED_REQ__","name":"Req"}}},{"id":"n2","credentials":{"httpCustomAuth":{"id":"__CRED_OPTX__","name":"Opt X"}}},{"id":"n3","credentials":{"googlePalmApi":{"id":"__CRED_GEMINI__","name":"Google Gemini(PaLM) Api account"}}}]}' \
+  printf '%s' '{"id":"wfO","name":"core.cron_x","nodes":[{"id":"n1","credentials":{"httpCustomAuth":{"id":"__CRED_OPTX__","name":"Opt X"},"httpHeaderAuth":{"id":"__CRED_REQ__","name":"Req"}}},{"id":"n2","credentials":{"httpCustomAuth":{"id":"__CRED_OPTX__","name":"Opt X"}}}]}' \
     > "$_go/repo/packages/core/workflows/wfO-core.cron_x.json"
   printf '{"credentials":{"optx":{"placeholder":"__CRED_OPTX__","name":"Opt X","type":"httpCustomAuth","required":false},"req":{"placeholder":"__CRED_REQ__","name":"Req","type":"httpHeaderAuth","required":true}}}' \
     > "$_go/repo/packages/core/manifest.json"
   printf 'INGRESS_ID_KEY=test-fake-ingress-key\n' > "$_go/core.env"
-  # shellcheck source=/dev/null
-  . "$ROOT/provisioning/lib/inject_credentials.sh"
   # hand-injected: die Umgebung des Deploy-Schritts ist die Eingabe des Falls; geprueft wird nur die gepatchte Datei
   export N8N_API_KEY=x REPO_ROOT="$_go/repo" N8N_OWNER_ENV_FILE="$_go/core.env" LIFEAGENTS_DEPLOY_FULL=1 N8N_USER=n8n N8N_ENV_FILE=/dev/null
   GO_REMAP="$1"; GO_LIST="$2"
@@ -1781,10 +1779,24 @@ go_case() (   # go_case <remap-json> <ok|fail> -> Zugaenge aller Knoten nach dem
   ( deploy_workflows core ) >/dev/null 2>&1
   jq -r '[.nodes[] | (.credentials // {} | to_entries[] | .value.id), (if has("credentials") then empty else "ohne" end)] | sort | join(",")' "$_go/out.json" 2>/dev/null
 )
-eq G.optionaler-zugang-ohne-schluessel-faellt-weg '__CRED_REQ__,ohne,ohne' "$(go_case '{}' ok)"
+eq G.optionaler-zugang-ohne-schluessel-faellt-weg '__CRED_REQ__,ohne' "$(go_case '{}' ok)"
 eq G.pflicht-zugang-ohne-schluessel-bleibt-stehen 1 "$(go_case '{}' ok | grep -c '__CRED_REQ__')"   # Abbruch vorher: _inject_manifest_credentials die
-eq G.optionaler-zugang-vorhanden-bleibt '__CRED_REQ__,live1,live1,ohne' "$(go_case '{"__CRED_OPTX__":"live1"}' ok)"
-eq G.zugangsliste-unlesbar-alles-bleibt '__CRED_GEMINI__,__CRED_OPTX__,__CRED_OPTX__,__CRED_REQ__' "$(go_case '{}' fail)"
+eq G.optionaler-zugang-vorhanden-bleibt '__CRED_REQ__,live1,live1' "$(go_case '{"__CRED_OPTX__":"live1"}' ok)"
+eq G.zugangsliste-unlesbar-alles-bleibt '__CRED_OPTX__,__CRED_OPTX__,__CRED_REQ__' "$(go_case '{}' fail)"
+# Google-Zugang ohne GOOGLE_API_KEY: der Gemini-Knoten verlangt einen Zugang (n8n 2.49.8 veroeffentlicht ihn sonst nicht, und mit der
+# Transkription bliebe der Orchestrator aus). Angelegt wird ein Platzhalter-Zugang auf einen geschlossenen lokalen Port (nichts verlaesst
+# den Rechner, zur Laufzeit Fehler-Ausgang -> voice_unavailable), ohne Verbindungs-Pruefung; nie, wenn schon ein Google-Zugang besteht.
+# real-path-test: .github/workflows/genericity.yml (compose-stack-cold installiert ohne GOOGLE_API_KEY, Assert: jeder Workflow veroeffentlicht)
+gm_case() (   # gm_case <vorhandene-id|-> -> "<host>|<pruef-ids>" des gestagten Google-Zugangs, leer = keiner gestagt
+  # shellcheck source=/dev/null
+  . "$ROOT/provisioning/lib/inject_credentials.sh"
+  GM_ID="$1"; _CRED_ITEMS='[]'; _CRED_TEST_IDS=''
+  _cred_matching_ids() { [ "$GM_ID" = - ] || printf '%s\n' "$GM_ID"; }; _gen_cred_id() { printf neu1; }
+  _cred_stage_google_placeholder
+  printf '%s|%s' "$(jq -r '.[] | select(.type == "googlePalmApi") | .data.host' <<<"$_CRED_ITEMS")" "$(printf '%s' "$_CRED_TEST_IDS" | cut -f1 | paste -sd,)"
+)
+eq G.google-ohne-schluessel-platzhalter-lokal 'http://127.0.0.1:9|' "$(gm_case -)"
+eq G.google-vorhanden-bleibt-unangetastet '|' "$(gm_case live9)"
 # Abbruch (TERM) mitten im Superuser-SQL bzw. im Zugangsdaten-Import laesst keine Datei mit Geheimnissen liegen.
 # real-path-test: none (ein Abbruch laesst sich im echten Installer nicht planbar ausloesen; die Attrappe haelt genau dort an)
 gk_case() (   # gk_case driver|creds -> Anzahl Dateien, die der Abbruch liegen liess (Treiber: neue /tmp/la_drv.*, Import: Eingabe-Ordner)

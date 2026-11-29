@@ -13,7 +13,7 @@ Es gibt genau eine leitende Session mit Merge-Hoheit (`/leitung`); alle anderen 
 - **Bypass-Modus:** Eine Session mit „Bypass permissions“ kann sich mit den übrigen nicht austauschen → anhalten und den Owner bitten, auf „Auto“ zu wechseln, danach die Anmeldung wiederholen (`docs/reference/sessions.md` *Bypass-Modus*).
 - **Stand-Datei:** `.claude/plans/leitung-stand.md` im Haupt-Checkout (gitignored) ist die eine Datei für alle Sessions; schreiben darf nur die Leitung. Jede Session hält sich an `## Sperren` und `## Merge-Reihenfolge`, hier beim Laden eingespielt (`scripts/dev/lage.ps1`, vor jedem Merge-Wunsch erneut von Hand). Zusagen zwischen Sessions gelten erst, wenn sie dort stehen. Fehlt die Datei, gibt es keine Leitung (§2).
 
-!`& "${CLAUDE_PROJECT_DIR}/scripts/dev/lage.ps1"`
+!`try { & '${CLAUDE_PROJECT_DIR}/scripts/dev/lage.ps1' } catch { 'Lage nicht geladen: .\scripts\dev\lage.ps1 von Hand' }`
 
 - `ListAgents` (deferred → per `ToolSearch` laden) + `ReadNotifications`.
 - **Geplante Aufgaben** (Routine-Skills wie `/backlog-care`, `/live-findings`, `/retro-bundle`) laufen als eigene Sessions und folgen diesem Abschnitt: Ihr erster Schritt ist die Anmeldung bei der Leitung (Aufgabe, berührte Dateien), bevor sie eine Datei berühren; Ihr letzter Schritt ist der gemeinsame Schlussschritt (`docs/reference/sessions.md` *Geplante Aufgaben*).

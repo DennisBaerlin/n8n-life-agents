@@ -53,7 +53,9 @@ try {
     Check '13_datei_geschrieben' ($r.code -eq 0 -and (Test-Path $out) -and ([IO.File]::ReadAllText($out) -match 'xy-dbtest') -and $r.out -match 'reserve_substrate_slot') $r
 
     $r = Run-Brief (@('-Kuerzel', 'xy', '-InUsePorts', '0', '-Reserve') + $base)
-    Check '14_reserve_traegt_ein' ($r.code -eq 0 -and ([IO.File]::ReadAllText($res)) -match 'dbport-55433\|[^|]+\|xy-dbtest') $r
+    Check '14_reserve_traegt_ein' ($r.code -eq 0 -and ([IO.File]::ReadAllText($res)) -match 'dbport-55433\|[^|]+\|xy-dbtest' -and ([IO.File]::ReadAllText($res)) -match 'n8nport-5681\|[^|]+\|xy-n8ntest') $r
+    $r = Run-Brief (@('-Kuerzel', 'ab', '-InUsePorts', '0') + $base)
+    Check '15_zweiter_brief_anderer_n8n_port' ($r.out -match 'N8NTEST_PORT=5682' -and $r.out -match 'DBTEST_PG_PORT=55434') $r
 } finally {
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
 }

@@ -21,7 +21,7 @@ Repo öffentlich: Stand und private Anlässe nie in diesen Skill.
 
 Lage beim Laden (Skript `scripts/dev/lage.ps1`, läuft vor dem Lesen dieses Skills):
 
-!`& "${CLAUDE_PROJECT_DIR}/scripts/dev/lage.ps1" -Lead`
+!`try { & '${CLAUDE_PROJECT_DIR}/scripts/dev/lage.ps1' -Lead } catch { 'Lage nicht geladen: .\scripts\dev\lage.ps1 -Lead von Hand' }`
 
 1. **Modus:** Läuft die Session im Bypass-Modus, anhalten und den Owner um „Auto“ bitten (`/coordinate` §1).
 2. **Eine Leitung zur Zeit:** Trägt schon eine Session die Marke `[Leitung]`, wird diese nicht Leitung, auch nicht auf Ernennung (Karte nach `/coordinate` §2 *Zweite Ernennung*).

@@ -98,6 +98,13 @@ try {
     $r = Run-Lage @{ StandFile = $s; FreeGb = 1 }
     Check '17_speicher_nur_mit_lead' ($r.out -notmatch 'GB frei') $r
 
+    $sec = Save 'stand_sektionen.md' "## Sperren (was, seit wann)`n- AKTIVE_SPERRE`n## Sperren-Archiv`n- ARCHIV_SPERRE`n## Merge-Reihenfolge`n``````markdown`n## Sperren`n- IM_CODEBLOCK`n```````n- REIHE_EINS`n"
+    $r = Run-Lage @{ StandFile = $sec }
+    Check '18_ueberschrift_genau' ($r.out -match 'AKTIVE_SPERRE' -and $r.out -notmatch 'ARCHIV_SPERRE' -and $r.out -match 'REIHE_EINS') $r
+    $noisy = Save 'watch_laut.ps1' "[Console]::Error.WriteLine('warnung auf stderr'); Write-Output 'TABELLE_NACH_STDERR'; exit 2"
+    $r = Run-Lage @{ Lead = $true; StandFile = $s; WatchScript = $noisy; CiScript = $ci; GitRoot = $root; FreeGb = 6 }
+    Check '19_stderr_des_kindes_kein_abbruch' ($r.code -eq 0 -and $r.out -match 'TABELLE_NACH_STDERR') $r
+
     # 14: nur lesend -- keine schreibenden Befehle im Skript
     $text = [IO.File]::ReadAllText($Script)
     $bad = @('Set-Content', 'Add-Content', 'Out-File', 'WriteAllText', 'Remove-Item', 'New-Item', 'Stop-Process', 'git (commit|push|checkout|reset|stash)')

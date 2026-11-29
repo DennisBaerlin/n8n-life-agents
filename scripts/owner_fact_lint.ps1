@@ -26,7 +26,8 @@ $markerRegex = '\b(Owner-(Befund|Fund|Vorfall|Import|Lauf)|Owner-Fall\b|Prod-(En
 $amountRegex = '(Live-?[Bb]efund|Live-?[Ff]all).*([0-9],[0-9]{2}\b|[0-9]\.[0-9]{2} ?(EUR|€)|-[0-9]+\.[0-9]{2}\b)'
 $foundRegex = '(Live-?[Bb]efund|Live-?[Ff]all)'
 $commentRegex = '^\s*(--|#|//)'
-$notesRegex = '"notes"\s*:\s*".*\blive'
+# Nur innerhalb des Notiz-Texts (bis zum schliessenden, nicht maskierten Anfuehrungszeichen); einzeilige Faelle tragen weitere Felder dahinter.
+$notesRegex = '"notes"\s*:\s*"([^"\\]|\\.)*\blive'
 # Folgezeile: auch ganze Euro ("um 700"); ein Datum wie 31.12.-31.03. ist kein Betrag
 $nextAmountRegex = '([0-9],[0-9]{2}\b|[0-9]\.[0-9]{2} ?(EUR|€)|-[0-9]+\.[0-9]{2}\b(?!\.)|\bum [0-9]{2,}\b|\b[0-9]{2,} ?(EUR|€|Euro)\b)'
 $promptPaths = @('packages/*/contexts/*', 'packages/*/manifest.json', 'packages/*/build/*', 'packages/*/seed/*')
@@ -44,6 +45,8 @@ if ('-- blaehte die Summe um 123 auf' -notmatch $nextAmountRegex) { Fail 'Selbst
 if ('-- erste Periode 24.10.-31.12., dann 31.12.-31.03.' -match $nextAmountRegex) { Fail 'Selbst-Assert: Folgezeilen-Regel trifft ein Datum' }
 if (('"notes": "wie ' + 'Live-System"') -notmatch $notesRegex) { Fail 'Selbst-Assert: Notiz-Regel defekt' }
 if ('"notes": "deliver alive Oliver"' -match $notesRegex) { Fail 'Selbst-Assert: Notiz-Regel trifft ein Wortinneres' }
+if (('{"notes": "Rundungsfall", "task": "Ist das ' + 'live?"}') -match $notesRegex) { Fail 'Selbst-Assert: Notiz-Regel liest ueber die Notiz hinaus' }
+if (('"notes": "sagt \"wie ' + 'live\" dazu"') -notmatch $notesRegex) { Fail 'Selbst-Assert: Notiz-Regel endet an maskiertem Anfuehrungszeichen' }
 
 function Invoke-Rule([string]$Label, [string[]]$GrepArgs) {
     $out = & git -C $RepoRoot (@('grep', '-n', '-I', '-E') + $GrepArgs)

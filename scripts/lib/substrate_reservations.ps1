@@ -100,7 +100,8 @@ function Remove-SlotReservation {
 # die schon laufenden, sie zaehlen nur einmal) die Plaetze.
 function Get-SlotAvailability {
     param([string[]]$Running = @(), $Reservations = @(), [Parameter(Mandatory)][string]$Own, [int]$Max = 2)
-    $Reservations = @($Reservations | Where-Object { $_.Container -notlike 'dbport-*' })   # DB-Port-Eintraege belegen keinen Substrat-Platz
+    # Port-Eintraege (dbport-*, n8nport-* aus scripts/dev/new_brief.ps1) belegen keinen Substrat-Platz
+    $Reservations = @($Reservations | Where-Object { $_.Container -notlike 'dbport-*' -and $_.Container -notlike 'n8nport-*' })
     $running = @($Running | Where-Object { $_ -and $_ -ne $Own })
     $forOthers = @($Reservations | Where-Object { $_.Container -ne $Own -and $running -notcontains $_.Container })
     $ownReserved = [bool]@($Reservations | Where-Object { $_.Container -eq $Own }).Count
@@ -198,10 +199,12 @@ function Get-DockerLines([string[]]$DockerArgs) {
 # Vorgabe der Zaehlung, damit jeder Aufrufer Alt-Container ohne Etikett mitzaehlt.
 $ClassicSubstrateImage = 'jrei/systemd-debian:12'
 
-# Belegt ein Container mit diesem `docker ps -a`-Status einen Platz? Laufend, pausiert, angelegt oder neu startend ja; gestoppt nur
+# Belegt ein Container mit diesem `docker ps -a`-Status einen Platz? Laufend, pausiert oder neu startend ja; gestoppt nur
 # innerhalb von $StoppedMin Minuten: Ein Bootstrap stoppt und startet sein Substrat, in der Luecke liess die Zaehlung sonst ein
-# drittes zu. Laenger Gestoppte belegen keinen Speicher und blockieren nicht ewig. Unbekannter Status zaehlt (fail-closed).
+# drittes zu. Laenger Gestoppte, nur Angelegte (Start gescheitert, z. B. Port belegt) und Tote belegen keinen Speicher und
+# blockieren sonst ewig. Unbekannter Status zaehlt (fail-closed).
 function Test-SubstrateOccupies([string]$Status, [int]$StoppedMin = 30) {
+    if ($Status -match '^(Created|Dead)\b') { return $false }
     if ($Status -notmatch '^Exited\b') { return $true }
     if ($Status -match '(\d+|About a|Less than a) (second|minute)s?\s+ago') {
         $num = $Matches[1]; $unit = $Matches[2]

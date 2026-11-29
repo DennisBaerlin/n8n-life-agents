@@ -81,6 +81,7 @@ try {
     Check '04_eigene_container' ($r.out -match 'DBTEST_CONTAINER=push-feat-probe-dbtest' -and $r.out -match 'DBTEST_PG_PORT=55433' -and $r.out -match 'N8NTEST_CONTAINER=push-feat-probe-n8ntest') $r
     Check '05_wait_befehl' ($r.out -match 'check_ci_status\.ps1 -Wait free-gates -Sha [0-9a-f]{7,}') $r
     Check '06b_eigene_test_db_abgebaut' ($r.down -match 'push-feat-probe-dbtest -Down') $r
+    Check '06c_db_port_wieder_frei' (-not ((Test-Path $res) -and ([IO.File]::ReadAllText($res)) -match 'push-feat-probe-dbtest')) $null
     $lock = Join-Path $repo '.git\push_branch.lock'
     Check '06_sperrdatei_weg' (-not (Test-Path $lock)) $null
 

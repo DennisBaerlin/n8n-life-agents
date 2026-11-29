@@ -31,10 +31,13 @@ if (-not $GitRoot -and $main) { $GitRoot = $main }
 if (-not $WatchScript) { $WatchScript = Join-Path $PSScriptRoot 'session_watch.ps1' }
 if (-not $CiScript) { $CiScript = Join-Path $PSScriptRoot '..\check_ci_status.ps1' }
 
+# Ueberschrift genau so oder mit Klammerzusatz (Vorlage /leitung Abschnitt 5); "## " in einem Code-Block ist keine Ueberschrift.
 function Get-Section([string[]]$lines, [string]$head) {
-    $out = @(); $in = $false
+    $out = @(); $in = $false; $fence = $false
+    $re = '^## ' + [regex]::Escape($head) + '(\s+\(.*\))?\s*$'
     foreach ($l in $lines) {
-        if ($l -match '^## ') { $in = $l.StartsWith("## $head"); continue }
+        if ($l -match '^\s*```') { $fence = -not $fence }
+        if (-not $fence -and $l -match '^## ') { $in = $l -match $re; continue }
         if ($in -and $l.Trim()) { $out += $l }
     }
     ,$out
@@ -49,11 +52,14 @@ function Write-Capped([string[]]$lines) {
 # Fremdes Skript in eigenem Prozess: Exit-Code und Throw bleiben dort; Ausgabe zaehlt, Exit-Code nicht.
 function Invoke-Part([string]$label, [string]$path, [string[]]$extra) {
     Write-Output "### $label"
+    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try {
         $exe = (Get-Process -Id $PID).Path
+        # PS 5.1 macht unter 'Stop' jede Stderr-Zeile des Kindes zum Abbruch; die gesammelte Ausgabe ginge verloren.
         $o = & $exe -NoProfile -ExecutionPolicy Bypass -File $path @extra 2>&1 | Out-String
         if ($o.Trim()) { Write-Output $o.TrimEnd() } else { Write-Output '(keine Meldung)' }
     } catch { Write-Output "nicht lesbar: $($_.Exception.Message)" }
+    finally { $ErrorActionPreference = $prev }
     $global:LASTEXITCODE = 0
 }
 
@@ -87,9 +93,14 @@ if ($Lead) {
     Write-Output '### git status (Haupt-Checkout)'
     try {
         $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        $g = & git -C $GitRoot status -sb 2>&1 | Select-Object -First 15
+        # Erst ganz lesen, dann kappen: Select-Object -First beendet git vorzeitig und verfaelscht den Exit-Code.
+        $g = @(& git -C $GitRoot status -sb 2>&1)
         $ErrorActionPreference = $eap
-        if ($LASTEXITCODE -ne 0) { Write-Output 'git status nicht lesbar' } else { $g | ForEach-Object { Write-Output "$_" } }
+        if ($LASTEXITCODE -ne 0) { Write-Output 'git status nicht lesbar' }
+        else {
+            $g | Select-Object -First 15 | ForEach-Object { Write-Output "$_" }
+            if ($g.Count -gt 15) { Write-Output "... ($($g.Count - 15) weitere Zeilen)" }
+        }
     } catch { Write-Output 'git status nicht lesbar' }
     $global:LASTEXITCODE = 0
     Invoke-Part 'CI-Ampel (still = gruen)' $CiScript @('-Hook')

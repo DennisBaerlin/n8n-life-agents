@@ -3,7 +3,8 @@
 # Haupt-Checkouts), Session-ID der Leitung (.claude/lead_session.txt), eigene Container-Namen mit freien Ports und den
 # Verweis auf den Skill /unter-session, der die festen Regeln traegt. Die Leitung ergaenzt Owner-Entscheide und Aufgabe.
 # Freie Ports: DB ueber Find-FreeDbPort (scripts/lib/substrate_reservations.ps1, zaehlt fremde Reservierungen und
-# `docker ps`), n8n ab 5681 gegen `docker ps`. Ohne -Reserve nur lesend; -Reserve traegt den DB-Port unter Sperre ein.
+# `docker ps`), n8n ab 5681 gegen `docker ps` und Eintraege n8nport-<port> derselben Liste (zwei Briefe vor dem ersten Start
+# bekaemen sonst denselben Port). Ohne -Reserve nur lesend; -Reserve traegt beide Ports ein, bevor der Brief entsteht.
 # Vorher `git fetch` und `git log origin/main..main` (fremde ungepushte Commits klaert die Leitung, docs/reference/sessions.md
 # *Brief an eine Unter-Session*).
 #
@@ -33,14 +34,21 @@ $inUse = if ($PSBoundParameters.ContainsKey('InUsePorts')) { @($InUsePorts -spli
 if (-not $Head) { $Head = (git -C $main rev-parse --short=12 main).Trim() }
 
 $leadId = $null
-if (Test-Path -LiteralPath $LeadFile) { $leadId = @([IO.File]::ReadAllLines($LeadFile) | ForEach-Object { $_.Trim() } | Where-Object { $_ })[0] }
+if (Test-Path -LiteralPath $LeadFile) { $leadId = @([IO.File]::ReadAllLines($LeadFile, $Utf8) | ForEach-Object { $_.Trim() } | Where-Object { $_ })[0] }
 if (-not $leadId) { $leadId = '<Session-ID der Leitung: get_session self>' }
 
 $db = "$Kuerzel-dbtest"; $n8n = "$Kuerzel-n8ntest"
-$dbPort = Find-FreeDbPort -Reservations @(Read-SlotReservations -File $ReservationsFile) -InUse $inUse -Own $db
+$res = @(Read-SlotReservations -File $ReservationsFile)
+$dbPort = Find-FreeDbPort -Reservations $res -InUse $inUse -Own $db
 if (-not $dbPort) { Write-Error 'Kein freier DB-Port in 55432..55471.'; exit 1 }
-$n8nPort = @(5681..5720 | Where-Object { $inUse -notcontains $_ })[0]
+$takenN8n = @($res | Where-Object { $_.Container -like 'n8nport-*' -and $_.By -ne $n8n } | ForEach-Object { [int]($_.Container -replace '^n8nport-', '') })
+$n8nPort = @(5681..5720 | Where-Object { $inUse -notcontains $_ -and $takenN8n -notcontains $_ })[0]
 if (-not $n8nPort) { Write-Error 'Kein freier n8n-Port in 5681..5720.'; exit 1 }
+if ($Reserve) {
+    $got = Add-DbPortReservation -File $ReservationsFile -By $db -Port $dbPort -InUse $inUse
+    if (-not $got) { Write-Error "DB-Port $dbPort inzwischen belegt; Skript erneut starten."; exit 1 }
+    Add-SlotReservation -File $ReservationsFile -Container "n8nport-$n8nPort" -By $n8n
+}
 
 $brief = @"
 # Brief: $Kuerzel
@@ -61,9 +69,7 @@ $Aufgabe
 if ($Out) { [IO.File]::WriteAllText($Out, $brief + "`n", $Utf8); Write-Output "Brief geschrieben: $Out" } else { Write-Output $brief }
 
 if ($Reserve) {
-    $got = Add-DbPortReservation -File $ReservationsFile -By $db -Port $dbPort -InUse $inUse
-    if (-not $got) { Write-Error "DB-Port $dbPort inzwischen belegt; Skript erneut starten."; exit 1 }
-    Write-Output "Leitung: DB-Port $dbPort fuer $db reserviert."
+    Write-Output "Leitung: DB-Port $dbPort fuer $db und n8n-Port $n8nPort fuer $n8n reserviert."
 } else {
     Write-Output ''
     Write-Output "Leitung vor dem Start: .\scripts\reserve_substrate_slot.ps1 -DbPort $dbPort -By $db  (oder dieses Skript mit -Reserve)"

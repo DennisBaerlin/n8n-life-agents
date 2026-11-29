@@ -63,7 +63,7 @@ if ($dirty.Count) { Stop-Refused "Ordner des Branches hat $($dirty.Count) uncomm
 $gitDir = ((Invoke-Native 'git' @('-C', $wt, 'rev-parse', '--absolute-git-dir')).out | Select-Object -First 1).Trim()
 $lock = Join-Path $gitDir 'push_branch.lock'
 if (Test-Path -LiteralPath $lock) {
-    $old = 0; [void][int]::TryParse(([IO.File]::ReadAllText($lock)).Trim(), [ref]$old)
+    $old = 0; [void][int]::TryParse(([IO.File]::ReadAllText($lock, $Utf8)).Trim(), [ref]$old)
     if ($old -and (Get-Process -Id $old -ErrorAction SilentlyContinue)) { Stop-Refused "In diesem Ordner laeuft schon ein Push (PID $old); erst dessen Ende abwarten." }
 }
 
@@ -105,6 +105,8 @@ try {
         if (-not $DbDownScript) { $DbDownScript = Join-Path $PSScriptRoot '..\bootstrap_test_db.ps1' }
         $down = Invoke-Native (Get-Process -Id $PID).Path @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $DbDownScript, '-Down')
         if ($down.code -ne 0) { Write-Output "Test-DB $env:DBTEST_CONTAINER nicht abgebaut (Exit $($down.code)); von Hand: .\scripts\bootstrap_test_db.ps1 -Down" }
+        # -Down gibt den Port nur frei, wenn ein Container lief; ohne db_test-Lauf (Doku-Push, frueherer Hook rot) bliebe er reserviert.
+        [void](Remove-SlotReservation -File $ReservationsFile -Container (Get-DbPortEntryName ([int]$env:DBTEST_PG_PORT)))
     }
 }
 

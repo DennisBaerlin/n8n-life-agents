@@ -388,7 +388,7 @@ Reset-File
 # Kurz gestoppte Substrate belegen ihren Platz (Neustart im Bootstrap), alte Leichen nicht.
 Assert-That 'laufend belegt' (Test-SubstrateOccupies 'Up 3 minutes')
 Assert-That 'pausiert belegt' (Test-SubstrateOccupies 'Up 2 hours (Paused)')
-Assert-That 'angelegt belegt' (Test-SubstrateOccupies 'Created')
+Assert-That 'nur angelegt frei (Start gescheitert)' (-not (Test-SubstrateOccupies 'Created'))
 Assert-That 'neu startend belegt' (Test-SubstrateOccupies 'Restarting (1) 5 seconds ago')
 Assert-That 'vor Sekunden gestoppt belegt' (Test-SubstrateOccupies 'Exited (0) 40 seconds ago')
 Assert-That 'vor 12 Minuten gestoppt belegt' (Test-SubstrateOccupies 'Exited (137) 12 minutes ago')
@@ -397,7 +397,10 @@ Assert-That 'vor Stunden gestoppt frei' (-not (Test-SubstrateOccupies 'Exited (0
 Assert-That 'vor einer Stunde gestoppt frei' (-not (Test-SubstrateOccupies 'Exited (0) About an hour ago'))
 Assert-That 'vor Tagen gestoppt frei' (-not (Test-SubstrateOccupies 'Exited (1) 3 days ago'))
 Assert-That 'Frist einstellbar' (-not (Test-SubstrateOccupies 'Exited (0) 12 minutes ago' -StoppedMin 10))
-Assert-That 'unbekannter Status belegt (fail-closed)' (Test-SubstrateOccupies 'Dead')
+$nres = @([pscustomobject]@{ Container = 'n8nport-5681'; Since = [datetime]::UtcNow; By = 'xy-n8ntest' })
+Assert-That 'n8n-Port-Eintrag belegt keinen Platz' ((Get-SlotAvailability -Running @('a') -Reservations $nres -Own 'me' -Max 2).Free)
+Assert-That 'tot frei' (-not (Test-SubstrateOccupies 'Dead'))
+Assert-That 'unbekannter Status belegt (fail-closed)' (Test-SubstrateOccupies 'Removal In Progress')
 
 Remove-Item $sandbox -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host "substrate_reservation_test: $failed Fehler."

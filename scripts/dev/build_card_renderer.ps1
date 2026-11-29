@@ -82,6 +82,12 @@ if ($Verify) {
     if (($emojiHave -join ',') -ne ($emojiWant -join ',')) { Bad "Emoji-Teilmenge passt nicht zu emoji.txt (neu bauen)" }
     $sql = if (Test-Path $EmojiSql) { [System.IO.File]::ReadAllText($EmojiSql, $Utf8NoBom) } else { '' }
     if ($sql -ne (Get-EmojiSql $list)) { Bad 'R__fn_picture_emoji.sql passt nicht zu emoji.txt (neu bauen)' }
+    # Gleiche Regel wie die CRLF-Pruefung des master-Images (grep -rlI): eine Text-Datei (ohne NUL-Byte) unter provisioning/
+    # traegt kein CR, sonst scheitert der Bau des Images. vendor/ ist -text (Pruefsummen), also schuetzt kein eol=lf.
+    foreach ($f in @($have) + @('vendor.lock.json')) {
+        $b = [System.IO.File]::ReadAllBytes((Join-Path $VendorDir $f))
+        if (([Array]::IndexOf($b, [byte]0) -lt 0) -and ([Array]::IndexOf($b, [byte]13) -ge 0)) { Bad "Zeilenende CR in Text-Datei: vendor/$f (neu bauen)" }
+    }
     if ($bad) { Write-Host "build_card_renderer -Verify: $bad Abweichung(en)" -ForegroundColor Red; exit 1 }
     Write-Host "build_card_renderer -Verify: $($have.Count) Dateien, $($list.Count) Emoji passen" -ForegroundColor Green
     exit 0
@@ -124,7 +130,7 @@ const runtime = Object.entries(lock.packages).filter(([k, x]) => k && !x.dev).ma
 const v = Object.fromEntries(runtime.concat(["esbuild"]).map((n) => [n, pk(n).version]));
 fs.writeFileSync("out/versions.json", JSON.stringify(v, null, 2) + "\n");
 let t = "Third-party files of the card renderer (unmodified sources; satori and its dependencies bundled by esbuild into libs.mjs). Built by scripts/dev/build_card_renderer.ps1.\n";
-const txt = Object.fromEntries(runtime.map((n) => { const f = findLic("node_modules/" + n, 2); return [n, f ? fs.readFileSync(f, "utf8").trim() : ""]; }));
+const txt = Object.fromEntries(runtime.map((n) => { const f = findLic("node_modules/" + n, 2); return [n, f ? fs.readFileSync(f, "utf8").replace(/\r\n?/g, "\n").trim() : ""]; }));
 const lic = (n) => pk(n).license || "see package";
 const full = {}; for (const n of runtime) if (txt[n] && !full[lic(n)]) full[lic(n)] = n;
 for (const n of runtime) {
@@ -156,7 +162,8 @@ fs.writeFileSync("out/THIRD_PARTY_LICENSES", t);
         if ($Verbose) { Write-Host "  vendor/$f" -ForegroundColor DarkGray }
     }
     $lockObj = [ordered]@{ '_comment' = 'GENERIERT von scripts/dev/build_card_renderer.ps1 (sha256 je Datei); -Verify prueft.'; versions = $versions; files = $files }
-    [System.IO.File]::WriteAllText($LockFile, ((ConvertTo-Json $lockObj -Depth 4) + "`n"), $Utf8NoBom)
+    # ConvertTo-Json schreibt unter Windows CRLF; vendor/ ist -text, die Datei landet so im Image (CRLF-Pruefung, -Verify oben)
+    [System.IO.File]::WriteAllText($LockFile, ((ConvertTo-Json $lockObj -Depth 4).Replace("`r`n", "`n") + "`n"), $Utf8NoBom)
     [System.IO.File]::WriteAllText($EmojiSql, (Get-EmojiSql $list), $Utf8NoBom)
     Write-Host "build_card_renderer: $($files.Count) Dateien in provisioning/card_renderer/vendor/, $($list.Count) Emoji" -ForegroundColor Green
 } finally {

@@ -13,7 +13,7 @@ BEGIN
           jsonb_build_object('managed_by','agent','facts', jsonb_build_object('persons', jsonb_build_array(
             jsonb_build_object('person_id',o,'first_name','HR','last_name','Owner','role','owner','birth_date','1980-01-01','telegram_user_id',7311,'as_of','2026-11-01')))))
   ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata, content = excluded.content;
-  DELETE FROM core.config WHERE category = 'general' AND key IN ('proactive_daily_max', 'proactive_age_days');
+  UPDATE core.config SET value = default_value WHERE category = 'general' AND key IN ('proactive_daily_max', 'proactive_age_days');
   DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
 
   IF core.fn_proactive_has_room(o, 'a') IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [1 frei]'; END IF;
@@ -45,6 +45,19 @@ BEGIN
   IF core.fn_proactive_has_room(NULL, 'zz') IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [6 NULL]'; END IF;
 
   RAISE NOTICE 'PASS test_fn_proactive_has_room';
+END $$;
+
+-- Fehlende Einstellung bleibt laut: der Fang-alles-Block (fail-open) verschluckt config_missing nicht.
+DO $$
+BEGIN
+  DELETE FROM core.proactive_budget; DELETE FROM agent.reminder_pause;
+  DELETE FROM core.config WHERE category = 'general' AND key = 'proactive_daily_max';
+  BEGIN
+    PERFORM core.fn_proactive_has_room(NULL, 'zz_missing');
+    RAISE EXCEPTION 'FAIL [7 fehlende Einstellung -> still]';
+  EXCEPTION WHEN SQLSTATE 'P0002' THEN NULL;
+  END;
+  RAISE NOTICE 'PASS test_fn_proactive_has_room [config_missing laut]';
 END $$;
 
 ROLLBACK;

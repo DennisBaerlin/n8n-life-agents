@@ -117,6 +117,7 @@ BEGIN
     SELECT count(*) INTO v_cnt FROM core.fn_list_monitor_triggers('finance');  -- Advisor<->Monitor: Dedup-Lesefenster
     v_bool := core.fn_package_active('finance');
     v_out  := core.fn_config_get('core', 'api', 'core_version');
+    v_out  := core.fn_config_require('core', 'api', 'core_version');
     v_out  := core.fn_core_api_version();  -- publiziertes Versions-Brueckenfenster (v_rw,v_ro granted) -> role_test_lint-Deckung
     PERFORM core.fn_onboarding_status('finance');
     PERFORM core.fn_ui_texts_for('{"keys":["core.hitl.hint"]}'::jsonb);   -- Textkatalog: Cron-/Gate-Texte
@@ -1819,7 +1820,7 @@ DECLARE
   v_role text;
   v_bad  text;
   v_published text[] := ARRAY['fn_core_api_version', 'fn_advisor_read_plan', 'fn_onboarding_status', 'fn_package_active',
-                              'fn_config_get', 'fn_monitor_trigger_summary', 'fn_list_monitor_triggers',
+                              'fn_config_get', 'fn_config_require', 'fn_monitor_trigger_summary', 'fn_list_monitor_triggers',
                               'fn_household_persons', 'fn_resolve_person', 'fn_ui_texts_for', 'fn_today',
                               'fn_resolve_date', 'fn_resolve_input_dates', 'fn_handoff_tasks_read', 'fn_advisor_open_handoffs',
                               'fn_advisor_open_points', 'fn_advisor_topic_index', 'fn_advisor_hint_state', 'fn_advisor_handoff_mentions',

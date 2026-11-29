@@ -1078,13 +1078,13 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
     }
 }
 # (12g) ein `.config`-Eintrag, den ein gebauter Workflow zur Laufzeit liest
-#       (core.fn_config_get('<pkg>','<cat>','<key>')) und der leer ausgeliefert wird, muss fragbar sein (`prompt`) —
+#       (core.fn_config_get/fn_config_require('<pkg>','<cat>','<key>')) und der leer ausgeliefert wird, muss fragbar sein (`prompt`) —
 #       sonst liefe das Feature nach jeder Installation ins Leere, bis jemand die Konsole bemueht.
 $runtimeCfg = @{}
 foreach ($w in $workflows.Values) {
     foreach ($n in $w.Json.nodes) {
         $q = "$($n.parameters.query)"
-        foreach ($m in [regex]::Matches($q, "fn_config_get\(\s*'([a-z_]+)'\s*,\s*'([a-z_]+)'\s*,\s*'([a-z_]+)'")) {
+        foreach ($m in [regex]::Matches($q, "fn_config_(?:get|require)\(\s*'([a-z_]+)'\s*,\s*'([a-z_]+)'\s*,\s*'([a-z_]+)'")) {
             $runtimeCfg["$($m.Groups[1].Value)|$($m.Groups[2].Value)|$($m.Groups[3].Value)"] = $w.Name
         }
     }

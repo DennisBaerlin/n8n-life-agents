@@ -3,7 +3,7 @@
 # Heartbeat des generischen Trigger-Monitorings: laeuft stuendlich (schedule.monitor_triggers,
 # beim Einspielen aus core.config eingesetzt; nur der Aufloesungsboden, die per-Trigger-Frequenz lebt als
 # check_interval/next_check_at an der Trigger-Zeile, Due-Selection in agent.fn_monitor_due).
-# Kill-Switch feature.monitor_triggers zur Laufzeit (default true; ohne Trigger-Zeilen
+# Kill-Switch feature.monitor_triggers zur Laufzeit (core.fn_config_require, Standard im Manifest; ohne Trigger-Zeilen
 # natuerlicherweise stumm). Nur die web_search-Beschaffung laeuft im Canvas (Claude-web_search-HTTP
 # je faelligem Web-Trigger, strikter JSON-Vertrag, deterministischer Parse); sql/none/Paket-
 # Methoden beschafft fn_monitor_evaluate selbst (sql unter SET LOCAL ROLE core_ro). Vergleich/
@@ -16,7 +16,7 @@ function Build-CronMonitorCheckTriggers {
 
     # Kill-Switch zur Laufzeit (default true; abschalten = Config-Zeile + re-seed, kein Rebuild)
     $flag = Build-Pg 'Read feature flag' @(-880, 0) `
-        "=SELECT COALESCE((SELECT value FROM core.config WHERE category = 'feature' AND key = 'monitor_triggers'), 'true') AS flag;" `
+        "=SELECT core.fn_config_require('core', 'feature', 'monitor_triggers') AS flag;" `
         $null
     $ifEnabled = Build-If 'Enabled?' @(-660, 0) '={{ $json.flag }}' 'true' 'equals' 'string'
     $off = Build-NoOp 'Disabled' @(-440, 200)

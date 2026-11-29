@@ -253,7 +253,7 @@ BEGIN
   ON CONFLICT (category, key) DO UPDATE SET value = '20';
   v := core.fn_get_next_step(jsonb_build_object('chat_id', '111', 'order', v_order, 'plan_order', '["finance","career"]'::jsonb));
   IF v->>'kind' <> 'plan' THEN RAISE EXCEPTION 'FAIL [14 resume_last_days aus core.config]: %', v; END IF;
-  DELETE FROM core.config WHERE category = 'advisor' AND key = 'resume_last_days';
+  UPDATE core.config SET value = default_value WHERE category = 'advisor' AND key = 'resume_last_days';
   -- aelter als 30 Tage -> Abschnitt
   UPDATE agent.advisor_plans SET updated_at = now() - interval '31 days' WHERE domain = 'finance';
   v := core.fn_get_next_step(jsonb_build_object('chat_id', '111', 'order', v_order, 'plan_order', '["finance","career"]'::jsonb));

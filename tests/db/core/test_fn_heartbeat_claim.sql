@@ -15,7 +15,7 @@
 --  11) Rueckblick: Luecke > 23 h -> einmal; erster Lauf ueberhaupt keiner; zweite Luecke -> zweiter; zwei Luecken vor
 --      dem Senden -> einer mit dem ersten Beginn und der laengsten Luecke
 --  12) Mac-Schlaf: Luecke > gap_s zaehlt nicht; Gegenfall ohne Beat nach dem Aufwachen meldet; Uhr zurueck zaehlt 0
---  13) Config-Kreuzregel faellt auf Standardwerte zurueck; Owner ko bekommt ko-Texte; alte Merker werden aufgeraeumt
+--  13) Config-Kreuzregel verletzt -> config_invalid; Owner ko bekommt ko-Texte; alte Merker werden aufgeraeumt
 --  14) Docker: schlaegt die Schleife wieder, zaehlt check weiter, auch wenn die Entwarnung noch aussteht (nachts)
 -- Texte: db_test seedet keinen Katalog -> Test-Texte fuer die gepruefte Komposition, sonst Assertions auf Keys.
 BEGIN;
@@ -30,7 +30,7 @@ VALUES ('family', 'heartbeat fixture', NULL, 'lazy', E'## fam',
                              'birth_date','2015-01-01','telegram_user_id',8202,'language','de','as_of','2026-06-10')))))
 ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata, content = excluded.content;
 
-DELETE FROM core.config WHERE category = 'watch';
+UPDATE core.config SET value = default_value WHERE category = 'watch';
 INSERT INTO core.ui_languages (code, name, locale, ord) VALUES ('de', 'Deutsch', 'de-DE', 1), ('ko', '한국어', 'ko-KR', 3)
 ON CONFLICT (code) DO NOTHING;
 INSERT INTO core.ui_texts (key, lang, text, package) VALUES
@@ -59,7 +59,7 @@ BEGIN
   DELETE FROM core.heartbeats;
   DELETE FROM core.heartbeat_observer;
   DELETE FROM core.notification_state WHERE source = 'heartbeat';
-  DELETE FROM core.config WHERE category = 'watch';
+  UPDATE core.config SET value = default_value WHERE category = 'watch';
   PERFORM core.fn_heartbeat_record(jsonb_build_object('signal','loop','status','ok','runtime',p_runtime,
             'help_url','https://example.org/hilfe','at',pg_temp.t(p_start)));
   PERFORM core.fn_heartbeat_record(jsonb_build_object('signal','check','status','ok','runtime',p_runtime,'at',pg_temp.t(p_start)));
@@ -189,7 +189,7 @@ BEGIN
   v := pg_temp.ticks(10, 50);
   IF v <> '' THEN RAISE EXCEPTION 'FAIL [4a] waehrend busy nichts (auch kein Pruef-Alarm): %', v; END IF;
   IF (pg_temp.row('check')).stale_observed_s <> 0 THEN RAISE EXCEPTION 'FAIL [4b] check zaehlt nicht waehrend busy'; END IF;
-  DELETE FROM core.config WHERE category = 'watch';
+  UPDATE core.config SET value = default_value WHERE category = 'watch';
   v := pg_temp.ticks(60, 90);
   IF v <> '80=loop:1;' THEN RAISE EXCEPTION 'FAIL [4c] nach busy_until zaehlt es ab busy_until: %', v; END IF;
   RAISE NOTICE 'PASS [4] busy haelt, danach ab busy_until';
@@ -362,9 +362,13 @@ DO $$
 DECLARE msgs jsonb;
 BEGIN
   PERFORM pg_temp.setup('compose');
-  PERFORM pg_temp.cfg('gap_s', 300);                        -- gap_s <= step_cap_s -> Standardwerte
-  PERFORM pg_temp.run(10);
-  IF (pg_temp.row('loop')).stale_observed_s <> 600 THEN RAISE EXCEPTION 'FAIL [13a] Kreuzregel faellt auf Standard'; END IF;
+  PERFORM pg_temp.cfg('gap_s', 300);                        -- gap_s <= step_cap_s -> config_invalid
+  BEGIN
+    PERFORM pg_temp.run(10);
+    RAISE EXCEPTION 'FAIL [13a] Kreuzregel ohne Fehler';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+  UPDATE core.config SET value = default_value WHERE category = 'watch';
   PERFORM pg_temp.setup('compose');
   UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons,0,language}', '"ko"') WHERE name = 'family';
   PERFORM pg_temp.run(10);

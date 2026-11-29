@@ -10,7 +10,7 @@
 --     repeat (next_step_offer) <pid>:<callback>:<state>:<generation>:<n>    n = 1..offer_max_repeats
 --   generation = Epoch der letzten Lage-Aenderung (Abschnitt status_changed_at, Plan updated_at): eine Rueckkehr in eine
 --   fruehere Lage ergibt neue Keys, die Ruhe endet also nicht nur beim Schrittwechsel.
---   Grenzen aus core.config (core/next_step/offer_per_day, offer_max_repeats); unlesbar/negativ -> Default 1 bzw. 3; 0 = aus
+--   Grenzen aus core.config (core/next_step/offer_per_day, offer_max_repeats; fehlend -> config_missing); 0 = aus
 --   (leeres Array = keine Grenze).
 --   RUECKGABE jsonb: { day:[key…], repeat:[key…] }. STABLE, INVOKER (Aufrufer: core.fn_get_next_step,
 --   core.fn_claim_next_step_offer, core.fn_check_next_step_tap, core.fn_advisor_resume_due).
@@ -27,18 +27,8 @@ DECLARE
     v_rep    int;
     v_today  text := to_char(core.fn_today(), 'YYYY-MM-DD');
 BEGIN
-    BEGIN
-        v_day := NULLIF(core.fn_config_get('core', 'next_step', 'offer_per_day'), '')::int;
-    EXCEPTION WHEN OTHERS THEN
-        v_day := NULL;
-    END;
-    BEGIN
-        v_rep := NULLIF(core.fn_config_get('core', 'next_step', 'offer_max_repeats'), '')::int;
-    EXCEPTION WHEN OTHERS THEN
-        v_rep := NULL;
-    END;
-    IF v_day IS NULL OR v_day < 0 THEN v_day := 1; END IF;
-    IF v_rep IS NULL OR v_rep < 0 THEN v_rep := 3; END IF;
+    v_day := core.fn_config_require('core', 'next_step', 'offer_per_day')::int;
+    v_rep := core.fn_config_require('core', 'next_step', 'offer_max_repeats')::int;
     RETURN jsonb_build_object(
         'day',    COALESCE((SELECT jsonb_agg(p_person_id || ':' || v_today || ':' || i ORDER BY i) FROM generate_series(1, v_day) i), '[]'::jsonb),
         'repeat', COALESCE((SELECT jsonb_agg(p_person_id || ':' || COALESCE(p_callback, '') || ':' || COALESCE(p_state, '') || ':'

@@ -7,7 +7,7 @@
 --     2. Mitglied und Haushalt offen -> kind wait (sonst Kreis Menue <-> "erst Haushalt").
 --     3a. nur Owner, Angefangenes geht vor: ein Plan mit state draft, can_write und reif -> plan:<domain> (bei mehreren der
 --        erste in p.plan_order), vor offenen Abschnitten, solange der Entwurf juenger ist als advisor.resume_last_days
---        (Default 14) oder die letzte Beratungs-Erinnerung (core.fn_advisor_resume_due, Merker <pid>:<domain>:<plan_id>:2)
+--        oder die letzte Beratungs-Erinnerung (core.fn_advisor_resume_due, Merker <pid>:<domain>:<plan_id>:2)
 --        noch aussteht. Der Vorrang endet also mit der letzten Erinnerung; ohne Erinnerung (rem:off) nach resume_last_days,
 --        spaetestens nach advisor.rollout_draft_stale_days. Sonst laege die Stufe 2 (Stillstand >= 14 Tage) nie auf dem Plan.
 --        Plan-Status nur, wenn so ein Entwurf existiert (sonst liefe jede Nachricht durch die Paket-fns).
@@ -86,8 +86,8 @@ BEGIN
 
     -- 3a: frischer Entwurf des Owners vor offenen Abschnitten (Scope wie die generation-Abfrage unten)
     IF v_owner AND EXISTS (SELECT 1 FROM agent.advisor_plans ap WHERE ap.status = 'draft' AND (ap.person_id IS NULL OR ap.person_id = v_pid)) THEN
-        v_lastd  := COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'resume_last_days'), '')::int, 14);
-        v_staled := COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'rollout_draft_stale_days'), '')::int, 30);
+        v_lastd  := core.fn_config_require('core', 'advisor', 'resume_last_days')::int;
+        v_staled := core.fn_config_require('core', 'advisor', 'rollout_draft_stale_days')::int;
         SELECT array_agg(ap.domain) INTO v_fresh
         FROM agent.advisor_plans ap
         WHERE ap.status = 'draft' AND (ap.person_id IS NULL OR ap.person_id = v_pid)

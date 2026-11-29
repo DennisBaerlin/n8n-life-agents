@@ -85,9 +85,9 @@ BEGIN
     v_who := COALESCE(v_pid, 'household');
     v_prefix := p_domain || ':' || v_who || ':' || v_plan.version || ':';
     v_sync := COALESCE(core.fn_config_get(v_pkg, 'advisor', 'plan_sync_required'), 'false') = 'true';
-    v_wait := COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'rollout_wait_days'), '')::int, 7);
-    v_gap := COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'rollout_gap_hours'), '')::int, 20);
-    v_stale := COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'rollout_draft_stale_days'), '')::int, 30);
+    v_wait := core.fn_config_require('core', 'advisor', 'rollout_wait_days')::int;
+    v_gap := core.fn_config_require('core', 'advisor', 'rollout_gap_hours')::int;
+    v_stale := core.fn_config_require('core', 'advisor', 'rollout_draft_stale_days')::int;
     v_draft := EXISTS (SELECT 1 FROM agent.advisor_plans d WHERE d.domain = p_domain AND d.person_id IS NOT DISTINCT FROM v_pid
                         AND d.status = 'draft' AND d.updated_at > now() - make_interval(days => v_stale));
 

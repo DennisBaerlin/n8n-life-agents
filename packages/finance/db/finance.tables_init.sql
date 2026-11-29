@@ -622,7 +622,7 @@ $$;
 -- Wohnflaeche und Jahr nach dem Alter seit Bezugsfertigkeit "am Ende des Kalenderjahres" (= Kalenderjahr - year_built):
 -- unter 22 Jahre / ab 22 / ab 32 (Gesetzeskonstanten hier). Die Betraege werden alle 3 Jahre per VPI angepasst
 -- (§ 26 Abs. 4) und stehen deshalb in core.config finance.maintenance_rate_{under22,from22,from32}_eur_m2 (Werte:
--- packages/finance/manifest.json; die COALESCE-Defaults unten muessen gleich bleiben). Rate = Flaeche x Satz / 12,
+-- packages/finance/manifest.json). Rate = Flaeche x Satz / 12,
 -- auf ganze Euro
 -- aufgerundet (Untergrenze, Dauerauftrags-tauglich). Zuschlaege (Aufzug, Waermelieferung) bewusst nicht.
 -- Genutzt von maintenance_reserve_status, fn_create/set_savings_goal, fn_maintenance_card_lines (Karte von
@@ -649,8 +649,11 @@ BEGIN
                    || p_area || ' m2, ' || p_year_built || ').');
     END IF;
     v_band := CASE WHEN v_age < 22 THEN 'under22' WHEN v_age < 32 THEN 'from22' ELSE 'from32' END;
-    v_rate := COALESCE(NULLIF(core.fn_config_get('finance', 'finance', 'maintenance_rate_' || v_band || '_eur_m2'), '')::numeric,
-                       CASE v_band WHEN 'under22' THEN 11.50 WHEN 'from22' THEN 14.58 ELSE 18.62 END);
+    v_rate := CASE v_band
+                  WHEN 'under22' THEN core.fn_config_require('finance', 'finance', 'maintenance_rate_under22_eur_m2')::numeric
+                  WHEN 'from22'  THEN core.fn_config_require('finance', 'finance', 'maintenance_rate_from22_eur_m2')::numeric
+                  ELSE                core.fn_config_require('finance', 'finance', 'maintenance_rate_from32_eur_m2')::numeric
+              END;
     RETURN jsonb_build_object('ok', true, 'age_years', v_age, 'band', v_band, 'rate_eur_m2', v_rate,
         'annual_eur', round(p_area * v_rate, 2), 'monthly_eur', CEIL(p_area * v_rate / 12));
 END;
@@ -3053,7 +3056,7 @@ RETURNS text LANGUAGE sql IMMUTABLE AS $$
            END;
 $$;
 
--- plpgsql (late-bound): core.fn_config_get ist eine core-R__ -> beim Init-Apply nicht zwingend schon da.
+-- plpgsql (late-bound): core.fn_config_require ist eine core-R__ -> beim Init-Apply nicht zwingend schon da.
 CREATE OR REPLACE FUNCTION finance.fn_price_status(p_as_of date)
 RETURNS text LANGUAGE plpgsql STABLE AS $$
 BEGIN
@@ -3061,7 +3064,7 @@ BEGIN
         RETURN 'missing';
     END IF;
     IF (current_date - p_as_of)
-       > COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'price_stale_days'), '')::numeric, 7) THEN
+       > core.fn_config_require('core', 'advisor', 'price_stale_days')::numeric THEN
         RETURN 'stale';
     END IF;
     RETURN 'ok';

@@ -53,7 +53,7 @@ Symptom → Fix; Fallgeschichten → `docs/reference/packages.md` *Build-Gotchas
 ## Scheduled Workflows (`cron`)
 
 - Dedizierter Workflow, Rolle `cron`, Scope nach Domäne (`agent.<pkg>.cron_*`); Defs `packages/*/build/workflows/cron.*.ps1`, Zuordnung = Manifest-`provides.crons`.
-- **Schedule immer aus `core.config`:** `Build-ScheduleTrigger … -ScheduleKey '<job>'` schreibt `__CFG_SCHEDULE_<JOB>__`, `deploy_workflows.sh` setzt den Wert ein (n8n liest den Plan statisch beim Aktivieren); Cron-Expression als `config.schedule.<job>` im Manifest. Schwellen zur Laufzeit per `core.fn_config_get` lesen, nie einbacken; LLM-Schritte lesen ihr Modell über `New-ModelConfigNode`.
+- **Schedule immer aus `core.config`:** `Build-ScheduleTrigger … -ScheduleKey '<job>'` schreibt `__CFG_SCHEDULE_<JOB>__`, `deploy_workflows.sh` setzt den Wert ein (n8n liest den Plan statisch beim Aktivieren); Cron-Expression als `config.schedule.<job>` im Manifest. Schwellen zur Laufzeit per `core.fn_config_require` lesen (ohne Ersatzwert im Code), nie einbacken; LLM-Schritte lesen ihr Modell über `New-ModelConfigNode`.
 - **Ableiten statt materialisieren:** Pattern speichern, Vorkommen per testbarer `fn_*(p_date)` berechnen (DB-Test zuerst, Vorlage `test_fn_recurring_due_open.sql`); nur nicht-ableitbaren State (Skips) materialisieren.
 - **Dialog nur Button-wählbar** (`New-TelegramSendAndWaitNode`, 2 Buttons; >2 Ausgänge = Stufen-Dialog). Reiner Reminder mit Freitext-Antwort ⟹ `sendMessage` — Text erreicht ein offenes Gate nicht.
 - **Loop = `splitInBatches` v3:** `main[0]=done`, `main[1]=loop`, alle Zweige zurück zur Loop-Node.

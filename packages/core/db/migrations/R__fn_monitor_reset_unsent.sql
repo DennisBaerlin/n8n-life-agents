@@ -11,8 +11,7 @@
 CREATE OR REPLACE FUNCTION agent.fn_monitor_reset_unsent(p jsonb DEFAULT '{}'::jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
-    v_days     INT := COALESCE((SELECT c.value::int FROM core.config c
-                                 WHERE c.category = 'monitor' AND c.key = 'unsent_retry_days'), 3);
+    v_days     INT := core.fn_config_require('core', 'monitor', 'unsent_retry_days')::int;
     v_today    DATE := core.fn_today();
     v_ids      INT[] := ARRAY(SELECT (x)::int FROM jsonb_array_elements_text(COALESCE(p->'trigger_ids', '[]'::jsonb)) x);
     v_prob     INT[] := ARRAY(SELECT (x)::int FROM jsonb_array_elements_text(COALESCE(p->'problem_ids', '[]'::jsonb)) x);

@@ -25,7 +25,7 @@
                   {
                       "parameters":  {
                                          "operation":  "executeQuery",
-                                         "query":  "=SELECT COALESCE((SELECT value FROM core.config WHERE category = \u0027feature\u0027 AND key = \u0027monitor_triggers\u0027), \u0027true\u0027) AS flag;",
+                                         "query":  "=SELECT core.fn_config_require(\u0027core\u0027, \u0027feature\u0027, \u0027monitor_triggers\u0027) AS flag;",
                                          "options":  {
 
                                                      }

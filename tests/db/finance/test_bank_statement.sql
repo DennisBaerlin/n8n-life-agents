@@ -305,7 +305,7 @@ DECLARE
   v_eur INT; v_usd INT; v_chf INT; v_res JSONB; v_stmt JSONB; r record;
 BEGIN
   INSERT INTO finance.currencies (code, minor_unit) VALUES ('USD', 2), ('CHF', 2) ON CONFLICT (code) DO NOTHING;
-  DELETE FROM core.config WHERE category = 'finance' AND key = 'everyday_oneoff_eur';
+  UPDATE core.config SET value = default_value WHERE category = 'finance' AND key = 'everyday_oneoff_eur';
   INSERT INTO finance.fx_rates (base_currency, quote_currency, rate, as_of) VALUES ('EUR', 'USD', 1.25, ps);
   DELETE FROM finance.fx_rates WHERE quote_currency = 'CHF';
   v_eur := (finance.fn_create_account(jsonb_build_object('name', '__t_bs_oo_eur__', 'account_type', 'cash', 'currency', 'EUR',
@@ -352,7 +352,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [O3 ohne Kurs]: %', v_res; END IF;
 
   -- Grenze aus der Config (Owner aendert sie per CLI): 600 EUR = 750 USD -> -800 einmalig
-  INSERT INTO core.config (package, category, key, value) VALUES ('finance', 'finance', 'everyday_oneoff_eur', '600');
+  UPDATE core.config SET value = '600' WHERE category = 'finance' AND key = 'everyday_oneoff_eur';
   v_res := finance.fn_statement_prepare(jsonb_build_object('account_name', '__t_bs_oo_usd__', 'currency', 'USD',
               'period_start', ps, 'period_end', pe, 'opening_balance', 2000, 'closing_balance', 2000 - 800,
               'lines', jsonb_build_array(jsonb_build_object('date', ps + 3, 'amount', -800, 'counterparty', 'Store'))));

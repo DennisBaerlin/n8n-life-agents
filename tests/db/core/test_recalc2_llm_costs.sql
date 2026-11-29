@@ -39,7 +39,7 @@ BEGIN
             jsonb_build_object('person_id','__r2c_owner__','first_name','Kim','last_name','Muster',
                                'role','owner','birth_date','1980-01-01','telegram_user_id',7701,'as_of','2026-10-25')))))
   ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata, content = excluded.content;
-  DELETE FROM core.config WHERE category = 'cost' AND key = 'cold_start_min_tokens';
+  UPDATE core.config SET value = default_value WHERE category = 'cost' AND key = 'cold_start_min_tokens';
   DELETE FROM core.llm_usage;
   INSERT INTO core.llm_usage (id, ts, wf, model, keepalive, input_tokens, cache_creation_input_tokens,
                               ephemeral_1h_input_tokens, cache_read_input_tokens, output_tokens, web_search_requests, status) VALUES

@@ -6,6 +6,8 @@
 --   nie eine Paket-DB-Rolle. Eine Paket-Rolle hat kein direktes SELECT auf
 --   core.config (core-Schema gesperrt) -> sie liest ueber diese fn.
 --   Eingabe: p_package, p_category, p_key. Rueckgabe: text-Wert oder NULL.
+--   Nur fuer fail-closed-Gates (NULL = aus) und Merkmale, die nur ein Paket deklariert; ein Wert mit Standard im
+--   Manifest wird ueber core.fn_config_require gelesen (fehlt die Zeile: laut, kein Code-Standard).
 --
 --   Typischer Aufrufer: die Paket-Crons laufen unter ihren Paket-DB-Rollen (Least Privilege) und
 --   pruefen ihren Enable-Flag ueber das kombinierte Gate-SQL (DB entscheidet den Vergleich):

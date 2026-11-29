@@ -6,7 +6,7 @@
 --   (finance.bank_todo.intro[_generic] {bank, holder}), Leerzeile, je Punkt "<n>." + dessen Zeile (fn_bank_todo_item),
 --   Leerzeile, finance.bank_todo.howto; Knopf finance.bank_todo.btn_done[_generic] {bank} mit btodo:<erste>:<max>
 --   (derselbe Handler wie der Cron); latches = die Merker des Claims dieser Gruppe (der Sender schreibt fest oder gibt frei).
---   wait=true, solange ein Punkt aus der Uebergabe sichtbar ist und seine erste Sendung juenger als 7 Tage ist.
+--   wait=true, solange ein Punkt aus der Uebergabe sichtbar ist und seine erste Sendung juenger als core.advisor.rollout_wait_days ist.
 --   Eingaben: p_domain, p_person (Haushalt, ungenutzt). Rueckgabe: {wait, messages}.
 --   Tests: tests/db/finance/test_fn_plan_rollout.sql
 -- ============================================================
@@ -39,6 +39,6 @@ BEGIN
     RETURN jsonb_build_object('messages', v_msgs, 'wait', EXISTS (
         SELECT 1 FROM finance.bank_todos t
          WHERE t.status = 'open' AND finance.fn_bank_todo_visible(t.id)
-           AND t.first_sent_at > now() - interval '7 days'
+           AND t.first_sent_at > now() - make_interval(days => core.fn_config_require('core', 'advisor', 'rollout_wait_days')::int)
            AND finance.fn_bank_todo_in_handoff(t.id)));
 END $$;

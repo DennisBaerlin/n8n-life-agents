@@ -7,7 +7,7 @@
 --     interview_advisor = sein advisor_agent, wenn er frisch ist (core.fn_advisor_hot_since; Gespraech laeuft, kurze Antworten
 --                         gehoeren dem Berater);
 --     paused_advisor    = sein advisor_agent, wenn er nicht mehr frisch und juenger als
---                         advisor.rollout_draft_stale_days (Default 30) ist (eine ausdrueckliche Bitte "weiter mit der
+--                         advisor.rollout_draft_stale_days ist (eine ausdrueckliche Bitte "weiter mit der
 --                         Beratung" erreicht den Berater). Ein heisser Entwurf laesst paused_advisor leer.
 --   Personen-Regel wie der Interview-Pin: eigener Entwurf (person_id = p.person_id); Haushalts-Entwurf (person_id NULL)
 --   nur fuer role owner. Nie der Entwurf eines anderen Mitglieds.
@@ -35,7 +35,7 @@ DECLARE
     v_at    timestamptz;
     v_open  text;
 BEGIN
-    v_stale := COALESCE(NULLIF(core.fn_config_get('core', 'advisor', 'rollout_draft_stale_days'), '')::int, 30);
+    v_stale := core.fn_config_require('core', 'advisor', 'rollout_draft_stale_days')::int;
     SELECT a.advisor_agent, ap.updated_at INTO v_agent, v_at
       FROM agent.advisor_plans ap
       JOIN core.advisors a ON a.domain = ap.domain

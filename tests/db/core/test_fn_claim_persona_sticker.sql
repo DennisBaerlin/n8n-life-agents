@@ -138,4 +138,16 @@ BEGIN
   RAISE NOTICE 'PASS fn_claim_persona_sticker [Prioritaet, Set je Persona, endgueltige Freigabe dieses Laufs, NOFRAME, Bremse + Ausnahmen, Aus-Schalter]';
 END $$;
 
+-- Fehlende Einstellung bleibt laut: der Fang-alles-Block verschluckt config_missing nicht.
+DO $$
+BEGIN
+  DELETE FROM core.config WHERE category = 'persona' AND key = 'sticker_cooldown_hours';
+  BEGIN
+    PERFORM agent.fn_claim_persona_sticker(jsonb_build_object('chat_id', '111', 'text', 'Hallo'));
+    RAISE EXCEPTION 'FAIL claim_sticker [fehlende Einstellung -> still]';
+  EXCEPTION WHEN SQLSTATE 'P0002' THEN NULL;
+  END;
+  RAISE NOTICE 'PASS claim_sticker [config_missing laut]';
+END $$;
+
 ROLLBACK;

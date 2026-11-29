@@ -79,7 +79,7 @@ function Build-AgentFinanceAdvisor {
          "s.blk AS open, COALESCE((s.st->>'viewer_is_member')::boolean, false) AS viewer_is_member, finance.fn_plan_readiness('finance', NULL) AS readiness, " +
          "(SELECT CASE WHEN bool_or(rp.status = 'active') THEN 'published' WHEN bool_or(rp.status = 'draft') THEN 'draft' ELSE 'none' END " +
          "FROM core.fn_advisor_read_plan(CASE WHEN (`$1::jsonb)->>'chat_id' LIKE 'test_e2e%' THEN '__e2e_finance__' ELSE 'finance' END, (`$1::jsonb)->>'chat_id') rp) AS plan_state, " +
-         "COALESCE((SELECT value FROM core.config WHERE category='feature' AND key='onboarding_gate'),'true') AS gate_on, " +
+         "core.fn_config_require('finance','feature','onboarding_gate') AS gate_on, " +
          "core.fn_ui_texts_for(jsonb_build_object('chat_id', (`$1::jsonb)->>'chat_id', 'keys', to_jsonb($gateKeys), " +
          "'doc', (SELECT jsonb_agg((o->>'source') || '.onboarding.' || (o->>'key')) FROM jsonb_array_elements(s.blk) o)))->'t' AS t " +
          "FROM (SELECT x.st, COALESCE((SELECT jsonb_agg(o.e ORDER BY o.n) FROM jsonb_array_elements(x.st->'open') WITH ORDINALITY o(e, n) " +

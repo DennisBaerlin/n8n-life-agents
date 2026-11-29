@@ -56,12 +56,12 @@ function Build-CronScoreJobs {
   -- der Header zeigt kompakt nur 8 Skills; der Scorer bekommt ALLE (Roh-Liste Name/Level/seit, ohne Rechnung)
   (SELECT metadata->'facts'->'skills' FROM agent.core_contexts WHERE name = 'career_profile__' || p.person_id) AS profile_skills,
   career.fn_render_career_preferences('career_preferences__' || p.person_id) AS preferences,
-  COALESCE(NULLIF(core.fn_config_get('career','career','job_score_threshold'),''),'3')::int AS threshold,
-  COALESCE(NULLIF(core.fn_config_get('career','career','job_max_per_run'),''),'7')::int      AS max_per_run,
+  core.fn_config_require('career','career','job_score_threshold')::int AS threshold,
+  core.fn_config_require('career','career','job_max_per_run')::int      AS max_per_run,
   jsonb_build_object(
-    'bundesagentur', COALESCE(NULLIF(core.fn_config_get('career','career','job_source_bundesagentur'),'') = 'true', true),
-    'adzuna',        COALESCE(NULLIF(core.fn_config_get('career','career','job_source_adzuna'),'')        = 'true', true),
-    'jsearch',       COALESCE(NULLIF(core.fn_config_get('career','career','job_source_jsearch'),'')       = 'true', true)
+    'bundesagentur', core.fn_config_require('career','career','job_source_bundesagentur') = 'true',
+    'adzuna',        core.fn_config_require('career','career','job_source_adzuna')        = 'true',
+    'jsearch',       core.fn_config_require('career','career','job_source_jsearch')       = 'true'
   ) AS sources_enabled,
   COALESCE(
     (SELECT jsonb_object_agg(source, ids)
@@ -306,8 +306,8 @@ return [{ json: { postings: indexed,
 const r = $('Score postings').first().json;
 const prep = $('Normalize postings').first().json;
 const postings = prep.postings || [];
-const threshold = Number(prep.threshold) || 3;
-const maxPerRun = Number(prep.max_per_run) || 7;
+const threshold = Number(prep.threshold);
+const maxPerRun = Number(prep.max_per_run);
 let scores = [];
 try {
   const res = anthropicText(r);

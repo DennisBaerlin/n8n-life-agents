@@ -31,6 +31,16 @@ Check 'Workflow-Name aus path, nicht aus dem Titel' ($r.Workflow -eq 'free-gates
 $r = Get-GateRunTiming -Run (New-FakeRun 2 'ci' 0 100) -Jobs @((New-FakeJob 'prek' 0 1 90), (New-FakeJob 'wizard' 0 1 -1))
 Check 'laufender Job zaehlt nicht' ($r.LongestJob -eq 'prek' -and @($r.Jobs).Count -eq 1) "$($r.LongestJob) $(@($r.Jobs).Count)"
 
+# pwsh 7: Invoke-RestMethod liefert die Zeiten als DateTime; unter deutscher Einstellung darf das nicht am Text-Umweg scheitern.
+$prevCulture = [Threading.Thread]::CurrentThread.CurrentCulture
+try {
+    [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('de-DE')
+    $dtRun = New-FakeRun 3 'ci' 0 100; $dtJob = New-FakeJob 'prek' 0 1 90
+    foreach ($o in @($dtRun, $dtJob)) { foreach ($k in 'run_started_at', 'created_at', 'updated_at', 'started_at', 'completed_at') { if ($o.PSObject.Properties[$k] -and $o.$k) { $o.$k = [datetime]::Parse($o.$k, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind) } } }
+    $r = Get-GateRunTiming -Run $dtRun -Jobs @($dtJob)
+    Check 'Zeiten als DateTime unter de-DE: Dauer stimmt' ($r.WallSec -eq 100 -and $r.LongestSec -eq 89) "$($r.WallSec) $($r.LongestSec)"
+} finally { [Threading.Thread]::CurrentThread.CurrentCulture = $prevCulture }
+
 # Befunde: Grenze und Faktor x Median
 $hist = @(
     (Get-GateRunTiming -Run (New-FakeRun 13 'genericity' 0 700) -Jobs @((New-FakeJob 'ops' 0 1 600), (New-FakeJob 'cold' 0 1 300))),

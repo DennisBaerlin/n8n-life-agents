@@ -1,7 +1,13 @@
 ﻿# gate_timing.ps1 -- Dauer-Urteile ueber GitHub-Laeufe, getrennt vom Netz-Abruf (Test: scripts/dev/gate_timing_test.ps1,
 # Nutzer: scripts/dev/gate_timing_report.ps1). Dot-sourcen.
 
-function Get-GateSeconds($From, $To) { [int]([datetime]::Parse("$To").ToUniversalTime() - [datetime]::Parse("$From").ToUniversalTime()).TotalSeconds }
+# Zeitpunkt -> UTC. pwsh 7 liefert die Zeiten der GitHub-API schon als DateTime (Invoke-RestMethod), 5.1 als ISO-Text; ein
+# DateTime als Text waere kulturabhaengig ("11/29/2026 ...") und liesse sich unter deutscher Einstellung nicht zurueckparsen.
+function ConvertTo-GateUtc($Value) {
+    if ($Value -is [datetime]) { return $Value.ToUniversalTime() }
+    return [datetime]::Parse("$Value", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()
+}
+function Get-GateSeconds($From, $To) { [int]((ConvertTo-GateUtc $To) - (ConvertTo-GateUtc $From)).TotalSeconds }
 
 function Get-GateMedian([double[]]$Values) {
     $v = @($Values | Sort-Object)
@@ -25,7 +31,7 @@ function Get-GateRunTiming {
         Workflow   = [System.IO.Path]::GetFileNameWithoutExtension("$($Run.path)")
         RunId      = [long]$Run.id
         Branch     = "$($Run.head_branch)"
-        Started    = [datetime]::Parse("$start").ToUniversalTime()
+        Started    = ConvertTo-GateUtc $start
         WallSec    = (Get-GateSeconds $start $Run.updated_at)
         LongestJob = $(if ($longest) { $longest.Name } else { '' })
         LongestSec = $(if ($longest) { $longest.Sec } else { 0 })
@@ -52,7 +58,7 @@ function Get-GateBudgetVerdict {
 # Matrix-Jobs vergleicht der Name samt Klammer ("suite (a,b)"): ein neu geschnittenes Stueck hat keine Vorgeschichte und
 # bekommt erst nach drei Laeufen ein Trend-Urteil.
 function Get-GateTimingFindings {
-    param([object[]]$Timings, [double]$LimitMin = 13, [double]$Factor = 1.5, [double]$QueueLimitMin = 5)
+    param([object[]]$Timings, [double]$LimitMin = 10, [double]$Factor = 1.5, [double]$QueueLimitMin = 5)
     $out = @()
     foreach ($g in ($Timings | Where-Object { $_ } | Group-Object Workflow)) {
         $runs = @($g.Group | Sort-Object Started -Descending)

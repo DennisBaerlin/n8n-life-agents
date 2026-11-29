@@ -20,14 +20,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Die Commit-Haken in vier Teilen auf vier Windows-Runnern (scripts/ci_prek_shard.ps1: jeder Haken in genau einem Teil); der
+  # Die Commit-Haken in sechs Teilen auf sechs Windows-Runnern (scripts/ci_prek_shard.ps1: jeder Haken in genau einem Teil); der
   # Sammel-Job prek traegt den Namen des Pflicht-Checks im Ruleset und ist nur gruen, wenn jeder Teil gruen ist.
   prek-part:
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/4', '2/4', '3/4', '4/4']
+        shard: ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

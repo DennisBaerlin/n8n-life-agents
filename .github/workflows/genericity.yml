@@ -1205,8 +1205,10 @@ jobs:
             b="$(body "http://127.0.0.1:5678$p")"; echo "$p -> ${b:0:80}"
             [ -n "$b" ] && [ "$b" != "Not Found" ] || { echo "FAIL $p erreicht n8n ueber lan nicht"; exit 1; }
           done
-          b="$(body -X POST -H 'Content-Type: application/json' --data '{}' http://127.0.0.1:5678/webhook-waiting-telegram)"
-          [ -n "$b" ] && [ "$b" != "Not Found" ] || { echo "FAIL /webhook-waiting-telegram ueber lan gesperrt oder stumm"; exit 1; }
+          # n8n beantwortet den leeren Callback ohne Body (wie im kalten Edge-Test): Status + Body pruefen, 000 = lan stumm.
+          b="$(body -w '|%{http_code}' -X POST -H 'Content-Type: application/json' --data '{}' http://127.0.0.1:5678/webhook-waiting-telegram)"
+          echo "/webhook-waiting-telegram -> ${b:0:80}"
+          case "$b" in *'|000'|'Not Found|404') echo "FAIL /webhook-waiting-telegram ueber lan gesperrt oder stumm"; exit 1 ;; esac
           # Gesperrt: Editor, REST, API, Gesundheit, Wizard-Pfade, Tricks mit .. und Kodierung -> genau die 404 des Rands.
           for p in / /rest/settings /rest/login /api/v1/workflows /healthz /signin /start /webhook /webhook-test/ci-nope /webhook-waiting-telegramx \
                    /webhook/../rest/settings /webhook/%2e%2e/rest/settings /webhook%2f..%2frest%2fsettings; do

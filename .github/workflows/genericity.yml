@@ -675,11 +675,11 @@ jobs:
   # CLI ueberlebt jede Neuanlage des master, Sicherung in einen Ordner auf dem Rechner + Restore, doctor misst Namensraum und
   # Netz-Grenze, Deinstallation ohne und mit Daten neben einem Nachbarn (Vorher-Nachher gleich). Kern-Installation
   # (--packages none) haelt den Lauf kurz; alle Pakete prueft compose-stack-cold.
-  # Sieben Teile auf sieben Runnern zugleich, je mit eigener Installation (Schritte mit `if: matrix.leg`), jeder mit Luft unter der
+  # Acht Teile auf acht Runnern zugleich, je mit eigener Installation (Schritte mit `if: matrix.leg`), jeder mit Luft unter der
   # Sperr-Grenze von job-budget (am Stueck dauerte der Job ~28 Min). ops = Sicherung, Release, Update per echtem Auftrag (die Schritte
   # bauen aufeinander auf); rollback = Abbruch 3 mit Rueckweg und proxy = Proxy-Weg, Abbau, Installation von vor dem Kern, beide ab dem
   # Stand nach einem Update (Tausch-Helfer, Schritt vor Abbruch 3); packages = Paket-Weg (Kern allein, career dazu, Update,
-  # Deinstallation), Sperren, Abbruch 1 und 2; watch-loop und watch-sleep = die zwei unabhaengigen Haelften des Waechters
+  # Deinstallation); aborts = Sperren, Abbruch 1 und 2; watch-loop und watch-sleep = die zwei unabhaengigen Haelften des Waechters
   # (heartbeat_e2e.sh Phase loop/sleep); restart = Schlaf und Neustart des Rechners. Ein Tausch vorher bringt dort nichts: er legt den
   # master ueber denselben Compose-Aufruf an wie `stack up` (lib/runtime.sh rt_master_recreate), also mit derselben Neustart-Regel.
   compose-stack-ops:
@@ -688,7 +688,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        leg: [ops, rollback, proxy, packages, watch-loop, watch-sleep, restart]
+        leg: [ops, rollback, proxy, packages, aborts, watch-loop, watch-sleep, restart]
     # Das neue master-Image kommt wie im Release aus einem Register (Digest in der compose.yml des Release-Baums); die Auftrags-
     # Schritte laden es von hier.
     services:
@@ -964,7 +964,7 @@ jobs:
           test "$(q "SELECT content FROM agent.core_contexts WHERE name = 'ci_restore_probe'")" = vorher
 
       - name: Locks — a running core blocks a second core and the start of an update
-        if: matrix.leg == 'packages'
+        if: matrix.leg == 'aborts'
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/core.sh"
@@ -983,7 +983,7 @@ jobs:
           test "$(docker inspect -f '{{.Config.Image}}' "$LA_PROJECT-master")" = ci-ops-master:a
 
       - name: Version jump, abort 1 — the new master image cannot be loaded (nothing changes)
-        if: matrix.leg == 'packages'
+        if: matrix.leg == 'aborts'
         run: |
           set -euo pipefail
           if docker exec "$LA_PROJECT-master" bash -c '. /opt/lifeagents/provisioning/lib/common.sh; . /opt/lifeagents/provisioning/lib/master_swap.sh; master_swap_begin v9.1.0 "$LA_COMPOSE_FILE" ci-ops-master:gibt-es-nicht'; then
@@ -993,7 +993,7 @@ jobs:
           test "$(docker inspect -f '{{.Config.Image}}' "$LA_PROJECT-master")" = ci-ops-master:a
 
       - name: Version jump, abort 2 — the new master image is broken (helper rolls back)
-        if: matrix.leg == 'packages'
+        if: matrix.leg == 'aborts'
         run: |
           set -euo pipefail
           docker exec "$LA_PROJECT-master" bash -c '. /opt/lifeagents/provisioning/lib/common.sh; . /opt/lifeagents/provisioning/lib/master_swap.sh; master_swap_begin v9.1.0 "$LA_COMPOSE_FILE" ci-ops-master:c'

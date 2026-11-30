@@ -63,10 +63,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Kurze Schwellen: 180 s beobachtet (ein Durchlauf der Docker-Schleife dauert 60 s Pause + Tick, also ueber 60 s), jede
+# Kurze Schwellen: 120 s beobachtet (ein Durchlauf der Docker-Schleife dauert 60 s Pause + Tick, typisch 65-75 s), jede
 # Minute ein Lauf (step_cap = Takt), Luecken ueber 120 s zaehlen nicht (Untergrenze von watch.gap_s im Manifest; der Waechter
 # laeuft jede Minute, die Schlaf-Pause in b liegt mit 150 s klar darueber).
-if ! { cfg set watch step_cap_s 60 && cfg set watch gap_s 120 && cfg set watch loop_s 180 \
+if ! { cfg set watch step_cap_s 60 && cfg set watch gap_s 120 && cfg set watch loop_s 120 \
         && cfg set general reminders_from 0 && cfg set general reminders_until 24 \
         && cfg set schedule heartbeat_watch '* * * * *'; }; then echo "FAIL setup: config set"; exit 1; fi
 q "DELETE FROM core.notification_state WHERE source = 'heartbeat'" >/dev/null

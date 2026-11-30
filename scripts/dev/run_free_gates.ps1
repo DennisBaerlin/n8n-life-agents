@@ -87,7 +87,8 @@ $Gates = [ordered]@{
     n8n_patch     = @{ Min = 0.1; Script = 'scripts\dev\n8n_patch_test.ps1' }   # n8n-Korrektur Bestaetigungs-Karten gegen das installierte n8n (nur Container)
     infra        = @{ Min = 0.6; Script = 'scripts\infra_test.ps1' }
     hitl_gate     = @{ Min = 5.2; Script = 'scripts\dev\hitl_gate_test.ps1' }
-    cron_text     = @{ Min = 3.9; Script = 'scripts\dev\cron_text_test.ps1' }
+    cron_text_1   = @{ Min = 2.0; Script = 'scripts\dev\cron_text_test.ps1'; Params = @{ Shard = '1/2' } }   # Datums-Paritaet nur hier
+    cron_text_2   = @{ Min = 2.0; Script = 'scripts\dev\cron_text_test.ps1'; Params = @{ Shard = '2/2' } }
     bot_menu      = @{ Min = 0.8; Script = 'scripts\dev\bot_menu_test.ps1' }
     bot_profile_photo = @{ Min = 0.2; Script = 'scripts\dev\bot_profile_photo_test.ps1' }   # Bot-Profilbild gegen Mock-Telegram (nur Container)
     app_endpoint  = @{ Min = 0.1; Script = 'scripts\dev\app_endpoint_test.ps1' }   # Mini-App-Eingang (HTTP, initData, CORS)
@@ -119,7 +120,7 @@ $Gates = [ordered]@{
 # freier Buendel, weil jedes Stueck dann ein Ausschnitt einer Reihenfolge ist, die lokal schon auf einem Substrat laeuft. Ein Stueck
 # bleibt klein (Summe der Richtwerte Min <= $ChunkBudgetMin, Pruefung unten): die Ruestzeit je Job ist mit dem eingespielten Verbund
 # (free-gates.yml stack-seed) kurz, und ein langes Stueck bestimmt allein die Wanduhr des Laufs.
-$GroupA = @('infra', 'cron_text', '|', 'bot_menu', 'update_chat', '|', 'llm_gateway', 'mr_finance_1', '|', 'mr_finance_2', 'mr_advisor',
+$GroupA = @('infra', 'cron_text_1', '|', 'cron_text_2', '|', 'bot_menu', 'update_chat', '|', 'llm_gateway', 'mr_finance_1', '|', 'mr_finance_2', 'mr_advisor',
             'mr_guide', 'mr_monitor', 'mr_career', 'mr_paperless')
 $GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'backup_9', '|', 'runtime', '|',
             'backup_5', '|', 'backup_6', '|', 'backup_7', 'backup_8', 'n8n_patch', 'bot_profile_photo', '|', 'hitl_gate', '|', 'mr_estate',

@@ -31,10 +31,11 @@
 # core.proactive_budget/proactive_deferred; die Owner-Sprache stellt es am Ende zurueck.
 # Dauer ~3 Min gesamt (je Fall Sekunden; vorab einmal Pairing + Redeploy je Paket). Rueckfall auf einem Substrat ohne den
 # Test-Eingang: Zeitplan '* * * * *' (CLI-Redeploy) + Warten auf die Minute (~2 Min je Fall). Gezielt, nicht im Pre-Push.
-# Usage:  .\scripts\dev\cron_text_test.ps1 [-Id ctf01] [-Timeout 150] [-Verbose]
+# Usage:  .\scripts\dev\cron_text_test.ps1 [-Id ctf01] [-Shard 2/2] [-Timeout 150] [-Verbose]   (-Shard: Select-TestShard, test_common.ps1;
 # Exit-Code = Anzahl Fehler.
 param(
     [string]$Id,
+    [string]$Shard,
     [int]$Timeout = 150,
     [switch]$Verbose
 )
@@ -149,6 +150,7 @@ foreach ($f in (Get-ChildItem (Join-Path $RepoRoot 'tests\agent\*\cron_text_case
     $cases += @(Get-SuiteCases $f.FullName | Where-Object { $_.kind -eq 'cron_text' })   # samt Teil-Dateien, doppelte id wirft
 }
 if ($Id) { $cases = @($cases | Where-Object { $_.id -eq $Id }) }
+$cases = @(Select-TestShard -Items $cases -Shard $Shard)
 if ($cases.Count -eq 0) { throw "Keine cron_text-Faelle gefunden (Filter '$Id')." }
 $wfList = Get-N8nWorkflows
 
@@ -179,7 +181,7 @@ Write-Host "cron_text_test — $($cases.Count) Fall/Faelle gegen $N8nUrl"
 Write-Host ('-' * 64)
 
 # --- Datums-Paritaet: core.fn_fmt_date (SQL-Dokumente) == Fmt-DateJs-Intl (Workflows) je Katalogsprache --------------
-if (-not $Id) {
+if (-not $Id -and (-not $Shard -or $Shard -like '1/*')) {
     $errs = @()
     foreach ($row in (Invoke-Sql "SELECT code || '|' || locale || '|' || core.fn_fmt_date(DATE '2026-03-05', code) FROM core.ui_languages ORDER BY ord;")) {
         $p = $row.Split('|'); if ($p.Count -lt 3) { continue }

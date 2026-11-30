@@ -14,6 +14,7 @@ on:
 # Least privilege: linting only needs to read the tree.
 permissions:
   contents: read
+  packages: read   # Docker-Hub-Spiegel auf ghcr.io (.github/actions/hub-mirror)
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -128,6 +129,9 @@ jobs:
         with:
           persist-credentials: false   # tests only read the tree
 
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
+
       - name: Card renderer tests
         shell: pwsh
         run: ./scripts/dev/card_render_test.ps1
@@ -148,6 +152,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
 
       - name: schema_upgrade_test
         if: matrix.check == 'schema-upgrade'

@@ -28,6 +28,7 @@ on:
 # Least privilege: this job only reads the tree + drives a local container.
 permissions:
   contents: read
+  packages: read   # Docker-Hub-Spiegel auf ghcr.io (.github/actions/hub-mirror)
 
 concurrency:
   group: genericity-${{ github.workflow }}-${{ github.ref }}
@@ -58,7 +59,11 @@ jobs:
     # compose.yml, ohne LA_MASTER_IMAGE in der Umgebung (Form: scripts/lib/release_images.ps1).
     services:
       registry:
-        image: registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+        # Dienst-Container startet GitHub vor dem ersten Schritt, also am Hub-Spiegel vorbei: direkt aus dem Spiegel.
+        image: ghcr.io/${{ github.repository_owner }}/mirror/library/registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
         ports:
           - 127.0.0.1:5000:5000
     env:
@@ -70,6 +75,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
+        with:
+          images: 'alpine:3.20 busybox:1.37'   # nur in den Schritten genannt (Nachbar, Rueckfall)
 
       - name: Build the master image from the release tree, push, write the release pin
         run: |
@@ -506,7 +516,11 @@ jobs:
     # Schritte laden es von hier.
     services:
       registry:
-        image: registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+        # Dienst-Container startet GitHub vor dem ersten Schritt, also am Hub-Spiegel vorbei: direkt aus dem Spiegel.
+        image: ghcr.io/${{ github.repository_owner }}/mirror/library/registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
         ports:
           - 127.0.0.1:5000:5000
     env:
@@ -521,6 +535,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
+        with:
+          images: 'alpine:3.20 busybox:1.37'   # nur in den Schritten genannt (Nachbar, Rueckfall)
 
       - name: Build master images (a = release tree, b = newer, c = broken, d = setup fails after the backup)
         run: |
@@ -1207,6 +1226,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
+
       - name: Build the master image from the release tree and serve it from a registry that outlives Docker (crane)
         run: |
           set -euo pipefail
@@ -1245,6 +1267,11 @@ jobs:
           if command -v dockerd >/dev/null 2>&1; then echo "FAIL dockerd ist noch da"; exit 1; fi
           # Die Registry (ein Prozess ohne Docker) muss das Entfernen und die Schritte danach ueberleben.
           curl -fsS http://127.0.0.1:5001/v2/ >/dev/null || { echo "FAIL die Registry laeuft nicht mehr"; tail -20 "$RUNNER_TEMP/crane.log"; exit 1; }
+
+      # Das Entfernen nahm /etc/docker mit: das frische Docker von setup.sh soll wieder ueber den Spiegel laden (nginx laeuft weiter,
+      # die Hub-Sperre in /etc/hosts bleibt). Kein Docker-Paket, also bleibt der Server kalt.
+      - name: Docker Hub mirror for the Docker that setup.sh installs
+        run: bash scripts/ci/hub_mirror.sh config
 
       - name: setup.sh on the cold server (installs Docker, starts the stack, prints the SSH command, unit enabled)
         run: |

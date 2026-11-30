@@ -1,0 +1,57 @@
+# Spiegel der Docker-Hub-Abbilder auf ghcr.io/<owner>/mirror/<Hub-Pfad>: die einzige Stelle der CI, die Docker Hub erreicht.
+# Die Gate-Jobs laden ueber den Spiegel (.github/actions/hub-mirror, Docker Hub dort gesperrt). Liste aus dem Baum
+# (scripts/lib/ci_images.ps1), Kopie mit gleichem Digest (scripts/ci_images.ps1 -Mirror), danach Pruefung jedes Tags (-Check).
+# Woechentlich fuer die ungepinnten Tags (postgres:17, debian:12 ...), bei Push auf Abbild-Quellen und von Hand:
+#   gh workflow run mirror-images.yml --ref <branch>
+# Ein neuer Pin auf einem Branch: diesen Workflow auf dem Branch starten, bevor die Gates laufen (sonst fehlt das Abbild dort).
+name: mirror-images
+
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+  push:
+    paths:
+      - 'provisioning/compose/compose.yml'
+      - '**/Dockerfile'
+      - '**/*.Dockerfile'
+      - 'scripts/ci_images.ps1'
+      - 'scripts/lib/ci_images.ps1'
+      - '.github/workflows/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write   # Spiegel-Pakete anlegen und taggen
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Login to ghcr.io (skopeo)
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GHCR_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Derived image list
+        shell: pwsh
+        run: ./scripts/ci_images.ps1 -List
+
+      - name: Copy what is missing or outdated (same digest)
+        shell: pwsh
+        run: ./scripts/ci_images.ps1 -Mirror
+
+      - name: Every mirror tag present, pinned images with the pinned digest
+        shell: pwsh
+        run: ./scripts/ci_images.ps1 -Check

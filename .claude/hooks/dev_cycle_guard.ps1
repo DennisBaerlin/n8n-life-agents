@@ -44,12 +44,20 @@ function Out-Decision($decision, $reason) {
 $stampProbe = if (-not $j) { [string]$raw }
               elseif ([string]$j.tool_name -in @('Edit', 'Write', 'NotebookEdit')) { [string]$j.tool_input.file_path + ' ' + [string]$j.tool_input.notebook_path }
               else { $cmd }
-# Stempel-Ordner und das eine Skript, das je Ordner schreibt.
+# Stempel-Ordner und das eine Skript, das je Ordner schreibt. Gesucht wird der Wortstamm (<name>_review_), damit auch ein Glob
+# (privacy_review_stamp*) oder ein zusammengesetzter Name ('privacy_review_' + ...) faellt; frei sind nur die Skripte selbst.
 $stampDirs = [ordered]@{ privacy_review_stamps = 'scripts/privacy_review_stamp.ps1'; ui_text_review_stamps = 'scripts/ui_text_review_stamp.ps1' }
+$stampFree = '(?:stamp\.ps1|stamp_test\.ps1|hook_test\.ps1)'
+$stampDeny = { param($d) Out-Decision 'deny' "PRUEFSTEMPEL NUR UEBER SEIN SKRIPT: .local/$d schreibt nur $($stampDirs[$d]) nach der Pruefung; geprueft wird er mit scripts/privacy_outgoing.ps1 -Check. Den Ordner nicht per Shell oder Datei-Werkzeug anfassen, nicht umgehen." }
 foreach ($d in $stampDirs.Keys) {
-  if ($stampProbe -match ('(?i)' + $d)) {
-    Out-Decision 'deny' "PRUEFSTEMPEL NUR UEBER SEIN SKRIPT: .local/$d schreibt nur $($stampDirs[$d]) nach der Pruefung; geprueft wird er mit scripts/privacy_outgoing.ps1 -Check. Den Ordner nicht per Shell oder Datei-Werkzeug anfassen, nicht umgehen."
-  }
+  $stem = ($d -split '_review_')[0] + '_review_'
+  if ($stampProbe -match ('(?i)' + [regex]::Escape($stem) + '(?!' + $stampFree + ')')) { & $stampDeny $d }
+}
+# Schreiben nach .local mit Platzhalter oder zusammengesetztem Ziel (* ? [ $ + `): welcher Ordner gemeint ist, zeigt der Text nicht.
+if ($stampProbe -match '(?i)\.local[\\/]' -and $stampProbe -match '[*?\[$+`]') {
+  $writes = $true
+  try { . (Join-Path $PSScriptRoot 'lib\grant_window.ps1'); $writes = (Test-ShellWrite $stampProbe) -or ($stampProbe -match '>') } catch { }
+  if ($writes) { & $stampDeny 'privacy_review_stamps' }
 }
 if (-not $j) { exit 0 }
 $lint = Join-Path $PSScriptRoot '..\..\scripts\privacy_lint.ps1'
@@ -171,10 +179,17 @@ foreach ($tc in $tagCalls) {
 # liefe ein `git -c credential.helper= push` ungeprueft durch (fail-open).
 $pushes = [regex]::Matches($cmd, '(?:^|[;&|(]|\r?\n)\s*(?:[A-Za-z_]\w*=\S*\s+)*git(?:\.exe)?((?:\s+(?:-[Cc]\s+(?:"[^"]+"|''[^'']+''|\S+)|--[\w-]+(?:=\S*)?))*)\s+push\b([^;&|\r\n]*)')
 # (6) Der pre-push-Lauf startet Test-Container: ohne eigene Namen und Ports traefe er die geteilten Standard-Container anderer
-# Sessions. Jede Variable steht im Befehl (PowerShell $env:X = .., Bash X=..) oder schon in der Umgebung, die der Befehl erbt.
-if ($pushes.Count -gt 0) {
+# Sessions. Jede Variable steht mit Wert im Befehl (PowerShell $env:X = .., Bash X=..; leer zaehlt nicht) oder schon in der
+# Umgebung, die der Befehl erbt. Ein reiner Loesch-Push (-d/--delete, nur :ziel) veroeffentlicht nichts und startet nichts.
+$publishing = @($pushes | Where-Object {
+  $a = @($_.Groups[2].Value.Trim() -split '\s+' | Where-Object { $_ })
+  $specs = @($a | Where-Object { $_ -notmatch '^-' } | Select-Object -Skip 1)
+  -not (($a | Where-Object { $_ -ceq '-d' -or $_ -match '^--d(e(l(e(te?)?)?)?)?$' }) -or ($specs.Count -gt 0 -and -not ($specs | Where-Object { $_ -notmatch '^:' })))
+})
+if ($publishing.Count -gt 0) {
   $missing = @('N8NTEST_CONTAINER', 'N8NTEST_PORT', 'DBTEST_CONTAINER', 'DBTEST_PG_PORT' | Where-Object {
-    -not [Environment]::GetEnvironmentVariable($_) -and $cmd -notmatch ('(?i)\$env:' + $_ + '\s*=|(?<![\w:$])' + $_ + '=\S') })
+    -not [Environment]::GetEnvironmentVariable($_) -and
+    $cmd -notmatch ('(?i)\$env:' + $_ + '\s*=\s*(?![''"]{2}|\$null\b)[^\s;]|(?<![\w:$])' + $_ + '=(?![''"]{2})[^\s;]') })
   if ($missing.Count -gt 0) {
     Out-Decision 'deny' "PUSH OHNE EIGENE TEST-CONTAINER: im selben Befehl fehlt $($missing -join ', '). Der pre-push-Lauf traefe sonst die geteilten Standard-Container anderer Sessions. Eigene Werte setzen (PowerShell: `$env:N8NTEST_CONTAINER = '...'; ...; git push ...) und erneut senden (CLAUDE.md *Scripts*)."
   }

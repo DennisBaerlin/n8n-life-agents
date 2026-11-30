@@ -17,8 +17,8 @@ Clear-GitEnvironment
 Set-HookTestContainerEnv
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 $id = [guid]::NewGuid().ToString('N').Substring(0, 12)
-$sandbox = Join-Path $env:TEMP "privacy_review_hook_$id"
-$bare = Join-Path $env:TEMP "privacy_review_remote_$id"
+$sandbox = Join-Path $env:TEMP "privrev_hook_$id"
+$bare = Join-Path $env:TEMP "privrev_remote_$id"
 New-Item -ItemType Directory -Force $sandbox, $bare | Out-Null
 $failed = 0
 
@@ -212,6 +212,11 @@ foreach ($c in @(@('ohne Variablen gesperrt', 'container', 'git push origin feat
                  @('git -C ohne Variablen gesperrt', 'container', "git -C $sandbox push origin HEAD"),
                  @('drei von vier gesperrt', 'container', "`$env:N8NTEST_CONTAINER = 'a'; `$env:N8NTEST_PORT = '1'; `$env:DBTEST_CONTAINER = 'b'; git push origin feat/a"),
                  @('Name nur im Text gesperrt', 'container', 'git push origin feat/a  # N8NTEST_CONTAINER N8NTEST_PORT DBTEST_CONTAINER DBTEST_PG_PORT'),
+                 @('leere Werte gesperrt', 'container', "`$env:N8NTEST_CONTAINER = ''; `$env:N8NTEST_PORT = ''; `$env:DBTEST_CONTAINER = ''; `$env:DBTEST_PG_PORT = ''; git push origin feat/a"),
+                 @('Bash leere Werte gesperrt', 'container', "N8NTEST_CONTAINER='' N8NTEST_PORT='' DBTEST_CONTAINER='' DBTEST_PG_PORT='' git push origin feat/a"),
+                 @('$null gesperrt', 'container', "`$env:N8NTEST_CONTAINER = `$null; `$env:N8NTEST_PORT = '1'; `$env:DBTEST_CONTAINER = 'b'; `$env:DBTEST_PG_PORT = '2'; git push origin feat/a"),
+                 @('Loesch-Push frei', 'anders', 'git push origin --delete feat/alt'),
+                 @('Loesch-Push mit :ziel frei', 'anders', 'git push origin :feat/alt'),
                  @('PowerShell-Zuweisungen frei', 'anders', "$psVars; git push origin feat/a"),
                  @('Bash-Praefix frei', 'anders', 'N8NTEST_CONTAINER=a N8NTEST_PORT=1 DBTEST_CONTAINER=b DBTEST_PG_PORT=2 git push origin feat/a'),
                  @('ohne Push frei', 'anders', 'git status'))) {
@@ -225,6 +230,12 @@ Assert-Case 'Stempel per Umleitung'           $true  "echo {} > .local/privacy_r
 Assert-Case 'Stempel per Copy-Item'           $true  'Copy-Item x.json .local\PRIVACY_REVIEW_STAMPS\'
 Assert-Case 'Stempel-Ordner lesen'            $true  'ls .local/privacy_review_stamps'
 Assert-Case 'Laien-Stempel per Umleitung'     $true  'echo {} > .local/ui_text_review_stamps/abc.json'
+Assert-Case 'Stempel per Glob'                $true  'cp /tmp/x.json .local/privacy_review_stamp*/'
+Assert-Case 'Stempel per zusammengesetztem Namen' $true "Copy-Item x.json (Join-Path .local ('privacy_review_' + 'stamps'))"
+Assert-Case 'Schreiben nach .local mit Platzhalter' $true 'cp x.json .local/priv*/a.json'
+Assert-Case 'Schreiben nach .local mit Variable'  $true "Copy-Item x.json `"`$root\.local\`$d\a.json`""
+Assert-Case '.local lesen mit Platzhalter frei'   $false 'ls .local/*.md'
+Assert-Case 'Datenschutz-Hook-Test frei'      $false '.\scripts\dev\privacy_review_hook_test.ps1'
 Assert-Case 'Laien-Stempel-Skript frei'       $false '.\scripts\ui_text_review_stamp.ps1 -Ref HEAD'
 Assert-Case 'Stempel-Skript frei'             $false '.\scripts\privacy_review_stamp.ps1 -Ref HEAD'
 Assert-Case 'Stempel-Pruefung frei'           $false '.\scripts\privacy_outgoing.ps1 -Check'

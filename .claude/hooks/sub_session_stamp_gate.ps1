@@ -9,7 +9,7 @@
 #     Pruefung wie vor dem Push; sie verlangt alle Stempel, die der Stand braucht.
 # Dann: {"decision":"block"} mit dem Weg (/privacy-review). Fehlt ein Baustein (git, Skript, Liste), schweigt er: Er erinnert,
 # die harte Sperre vor dem Push bleibt dev_cycle_guard.ps1 und prek pre-push.
-# Test: scripts/dev/sub_session_stamp_hook_test.ps1. ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
+# Test: scripts/dev/guard_gate_test.ps1 Abschnitt (F). ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
 $raw = [Console]::In.ReadToEnd()
 try { $j = $raw | ConvertFrom-Json } catch { exit 0 }
 if ($j.stop_hook_active -eq $true) { exit 0 }
@@ -48,9 +48,9 @@ try {
   $null = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $check -Ref HEAD -Remote origin -DestRef $branch -Check 2>$null)
   $rc = $LASTEXITCODE
 } catch { exit 0 }
-if ($rc -eq 0) { exit 0 }
-$why = if ($rc -eq 1) { 'kein gueltiger Pruefstempel' } else { "Stempel nicht pruefbar (Exit $rc)" }
-$reason = "Committet, aber nicht gestempelt ($why fuer $ahead Commit(s) auf $branch). Vor der Fertig-Meldung: /privacy-review fuer den eigenen Branch ausfuehren (Stempel per scripts/privacy_review_stamp.ps1), dann Hash und Stempel an die Leitung melden."
+# Nur "Stempel fehlt" (Exit 1) schickt zurueck; "nicht pruefbar" (Exit 2: offline, Remote weg) behebt /privacy-review nicht.
+if ($rc -ne 1) { exit 0 }
+$reason = "Committet, aber nicht gestempelt (kein gueltiger Pruefstempel fuer $ahead Commit(s) auf $branch). Vor der Fertig-Meldung: /privacy-review fuer den eigenen Branch ausfuehren (Stempel per scripts/privacy_review_stamp.ps1), dann Hash und Stempel an die Leitung melden."
 $out = @{ decision = 'block'; reason = $reason } | ConvertTo-Json -Compress
 [Console]::Out.Write($out)
 exit 0

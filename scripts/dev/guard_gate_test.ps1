@@ -353,6 +353,11 @@ try {
     Write-Host '(F) Branch auf dem Remote:'
     Invoke-SandboxGit @('push', '-q', 'origin', 'feat/a')
     Assert-True 'alles schon auf origin/feat/a: still' ((Get-StopVerdict) -eq 'still')
+    Add-Content -LiteralPath (Join-Path $sandbox 'doc.txt') -Value 'fuenf' -Encoding UTF8
+    Invoke-SandboxGit @('commit', '-q', '-am', 'fuenf')
+    Assert-True 'neuer Commit ueber origin/feat/a: block' ((Get-StopVerdict) -eq 'block')
+    Invoke-SandboxGit @('remote', 'set-url', 'origin', (Join-Path $tmp 'gibt_es_nicht'))
+    Assert-True 'Remote nicht erreichbar (nicht pruefbar): still' ((Get-StopVerdict) -eq 'still')
 }
 finally {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue

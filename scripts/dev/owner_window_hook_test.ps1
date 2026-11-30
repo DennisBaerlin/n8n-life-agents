@@ -96,6 +96,7 @@ try {
     Assert-Case 'Durchspiel ohne .ps1 gratis'         $false $wt   'PowerShell' @{ command = '.\scripts\conversation_test -Id s2' }
     Assert-Case 'fn_monitor_probe-Test frei'          $false $wt   'PowerShell' @{ command = ".\scripts\db_test.ps1 -Filter '*monitor_probe*'" }
     Assert-Case 'Ausgabe-Ordner monitor_probe frei'   $false $wt   'Bash'       @{ command = 'ls .local/monitor_probe/' }
+    Assert-Case 'Ausgabe-Ordner ohne Schraegstrich'   $false $wt   'PowerShell' @{ command = 'Get-ChildItem .local\monitor_probe' }
     Assert-Case 'Fall-Datei monitor_probe frei'       $false $wt   'Bash'       @{ command = 'cat tests/agent/core/monitor_probe_cases.json' }
     Assert-Case 'anderer Befehl frei'                 $false $wt   'PowerShell' @{ command = 'git status' }
 

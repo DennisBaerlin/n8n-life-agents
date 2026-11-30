@@ -53,7 +53,7 @@ if ($cmd -match 'grant_owner_window\.ps1') {
 }
 # Skriptname mit Endung ueberall, ohne Endung als Pfad-Aufruf (PowerShell startet .\scripts\orch_test als orch_test.ps1):
 # Trenner davor, Befehlsende danach. So bleiben fn_monitor_probe, *monitor_probe*-Filter und der Ordner .local/monitor_probe/ frei.
-function Get-ScriptRx([string]$Names) { return '(?:' + $Names + ')\.ps1|[\\/](?:' + $Names + ')(?=$|[\s"'';|&)])' }
+function Get-ScriptRx([string]$Names) { return '(?:' + $Names + ')\.ps1|(?<!\.local)[\\/](?:' + $Names + ')(?=$|[\s"'';|&)])' }
 $isReset = $cmd -match (Get-ScriptRx 'reset_dev_instance')
 if ($isReset -and $cmd -match '(?i)-KeepInstance\b') { $isReset = $false }   # Update-Pfad: kein Abbau -> nicht gefenstert
 $isRealConv = $cmd -match ('(?is)(?:' + (Get-ScriptRx 'conversation_test') + ').*\s-R(?:e(?:al?)?)?(?![A-Za-z])')   # nur der bezahlte Modus; PowerShell nimmt -R/-Re/-Rea als Kurzform von -Real, der Gratis-Lauf bleibt frei

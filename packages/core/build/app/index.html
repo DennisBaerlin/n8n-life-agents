@@ -219,6 +219,8 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
 .pill {
   position: relative; isolation: isolate; display: inline-flex; align-items: center; gap: 4px;
   padding: 2px 9px; border: 1px solid var(--st); border-radius: var(--radius-pill); font-size: 12.5px; font-weight: 500;
+  /* ein Katalogtext darf die zweite Zeile selbst setzen (langes erstes Wort); so bleibt die Pille schmal */
+  white-space: pre-line; text-align: center;
 }
 .pill::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--st); opacity: .22; }
 .pill .ic { width: 13px; height: 13px; }
@@ -762,7 +764,7 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
     const s = el('span', 'pill st-' + stateOf(p.state));
     const ic = icon(p.icon);
     if (ic) s.appendChild(ic);
-    if (p.text) s.appendChild(el('span', null, txt(R, p.text) + (infoText ? ' ' + INFO : '')));
+    if (p.text) s.appendChild(el('span', null, txt(R, p.text) + (infoText ? '\u00a0' + INFO : '')));
     if (infoText) s.title = infoText;
     return s;
   }

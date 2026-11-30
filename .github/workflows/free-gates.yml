@@ -217,7 +217,9 @@ jobs:
         id: key
         env:
           INPUTS_HASH: ${{ hashFiles('provisioning/**', 'packages/**', '.gitattributes', 'tests/wizard/render_ci_answers.js', 'tests/mock_pod/**', 'scripts/lib/test_stack.ps1', 'scripts/lib/test_install_env.ps1', 'scripts/lib/test_common.ps1', 'scripts/dev/bootstrap_test_stack.ps1', 'scripts/dev/test_stack_seed.ps1', 'scripts/dev/new_ci_env.ps1') }}
-        run: echo "value=stack-seed-containerd-$INPUTS_HASH" >> "$GITHUB_OUTPUT"
+        # Mit dem Speichertreiber von Docker: dasselbe Abbild hat je Speicher (overlay2, containerd) eine andere ID, ein Paket aus
+        # dem anderen Speicher passte nie (test_stack_seed.ps1 -Import vergleicht die ID).
+        run: echo "value=stack-seed-$(docker info -f '{{.Driver}}')-$INPUTS_HASH" >> "$GITHUB_OUTPUT"
 
       - name: Paket aus dem Cache
         id: cache

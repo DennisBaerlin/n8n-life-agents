@@ -55,17 +55,6 @@ jobs:
           - { reach: tunnel, leg: main }
           - { reach: tunnel, leg: noop }
           - { reach: fritzbox, leg: all }
-    # Wie ein Release: der master kommt per Digest aus einem Register (hier ein lokales registry:2) ueber den Release-Pin in
-    # compose.yml, ohne LA_MASTER_IMAGE in der Umgebung (Form: scripts/lib/release_images.ps1).
-    services:
-      registry:
-        # Dienst-Container startet GitHub vor dem ersten Schritt, also am Hub-Spiegel vorbei: direkt aus dem Spiegel.
-        image: ghcr.io/${{ github.repository_owner }}/mirror/library/registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
-        credentials:
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-        ports:
-          - 127.0.0.1:5000:5000
     env:
       LA_PROJECT: ci-lifeagents
       LA_EDGE_PORT: '5880'
@@ -80,6 +69,15 @@ jobs:
         uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
         with:
           images: 'alpine:3.20 busybox:1.37'   # nur in den Schritten genannt (Nachbar, Rueckfall)
+
+      # Wie ein Release: der master kommt per Digest aus einem Register (hier ein lokales registry:2) ueber den Release-Pin in
+      # compose.yml, ohne LA_MASTER_IMAGE in der Umgebung (Form: scripts/lib/release_images.ps1). Ein Schritt statt Dienst-Container:
+      # den startete GitHub vor dem Spiegel-Schritt, also an ihm vorbei.
+      - name: Local registry for the master image
+        run: |
+          docker run -d --name ci-registry --restart always -p 127.0.0.1:5000:5000 registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 >/dev/null
+          for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:5000/v2/ >/dev/null 2>&1 && exit 0; sleep 1; done
+          echo "FAIL Register antwortet nicht"; exit 1
 
       - name: Build the master image from the release tree, push, write the release pin
         run: |
@@ -512,17 +510,6 @@ jobs:
       fail-fast: false
       matrix:
         leg: [ops, rollback, proxy, packages, aborts, watch-loop, watch-sleep, restart]
-    # Das neue master-Image kommt wie im Release aus einem Register (Digest in der compose.yml des Release-Baums); die Auftrags-
-    # Schritte laden es von hier.
-    services:
-      registry:
-        # Dienst-Container startet GitHub vor dem ersten Schritt, also am Hub-Spiegel vorbei: direkt aus dem Spiegel.
-        image: ghcr.io/${{ github.repository_owner }}/mirror/library/registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
-        credentials:
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-        ports:
-          - 127.0.0.1:5000:5000
     env:
       LA_PROJECT: ci-ops
       LA_EDGE_PORT: '5890'
@@ -540,6 +527,15 @@ jobs:
         uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
         with:
           images: 'alpine:3.20 busybox:1.37'   # nur in den Schritten genannt (Nachbar, Rueckfall)
+
+      # Das neue master-Image kommt wie im Release aus einem Register (Digest in der compose.yml des Release-Baums); die Auftrags-
+      # Schritte laden es von hier. Ein Schritt statt Dienst-Container:
+      # den startete GitHub vor dem Spiegel-Schritt, also an ihm vorbei.
+      - name: Local registry for the master image
+        run: |
+          docker run -d --name ci-registry --restart always -p 127.0.0.1:5000:5000 registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 >/dev/null
+          for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:5000/v2/ >/dev/null 2>&1 && exit 0; sleep 1; done
+          echo "FAIL Register antwortet nicht"; exit 1
 
       - name: Build master images (a = release tree, b = newer, c = broken, d = setup fails after the backup)
         run: |

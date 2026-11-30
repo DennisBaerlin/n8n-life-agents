@@ -1,10 +1,10 @@
 ﻿#Requires -Version 5.1
 # Fremd-Abbilder (Docker Hub) der CI und ihr Spiegel auf ghcr.io/<owner>/mirror/<Hub-Pfad>. Die Liste wird aus dem Baum
 # abgeleitet, nie abgeschrieben: x-images in provisioning/compose/compose.yml, FROM-Zeilen der Dockerfiles unter provisioning/
-# und tests/, Abbild-Konstanten der Skripte (`$Image = '<ref>'` am Zeilenanfang), Spiegel-Referenzen und `images:` des Spiegel-
-# Schritts (.github/actions/hub-mirror) in den Workflows. Wer ein Abbild an anderer Stelle einfuehrt, merkt es am gesperrten
-# Docker Hub im CI-Lauf (scripts/ci_hub_mirror.sh).
-# Benutzer: scripts/ci_images.ps1 (Spiegeln, Pruefen), scripts/ci_hub_lint.ps1; Test: scripts/dev/ci_images_test.ps1.
+# und tests/, Abbild-Konstanten der Skripte (`$Image = '<ref>'` am Zeilenanfang), in den Workflows gepinnte Referenzen
+# (<ref>@sha256:..., auch Spiegel-Referenzen) und `images:` des Spiegel-Schritts (.github/actions/hub-mirror). Wer ein Abbild an
+# anderer Stelle einfuehrt, merkt es am gesperrten Docker Hub im CI-Lauf (scripts/ci/hub_mirror.sh).
+# Benutzer: scripts/ci_images.ps1 (Spiegeln, Pruefen, Vorab-Pruefung im Job); Test: scripts/dev/ci_images_test.ps1.
 
 # Hub-Referenz zerlegen; $null fuer fremde Register (ghcr.io, localhost:5000) und Referenzen mit Variablen.
 # Name = kurze Schreibweise (busybox, n8nio/n8n), Repo = Pfad im Register (library/busybox), Tag leer bei reinem Digest.
@@ -98,11 +98,12 @@ function Get-CiForeignImages {
         }
     }
 
-    # Workflows: Spiegel-Referenzen (Dienst-Container) und images: des Spiegel-Schritts.
+    # Workflows: gepinnte Referenzen (docker run <ref>@sha256:...), Spiegel-Referenzen und images: des Spiegel-Schritts.
     $wf = Join-Path $Root '.github/workflows'
     if (Test-Path $wf) {
         foreach ($f in (Get-ChildItem $wf -File -Filter '*.yml')) {
             & $scan $f 'ghcr\.io/(?:\$\{\{[^}]*\}\}|[^/\s]+)/mirror/([^\s"''#]+)' 1
+            & $scan $f '(?<![\w./:-])([a-z0-9][\w.-]*(?:/[\w.-]+)*:[\w.-]+@sha256:[0-9a-f]{64})' 1
             $lines = [System.IO.File]::ReadAllLines($f.FullName, $u8)
             $rel = Get-RepoRelPath $Root $f.FullName
             for ($i = 0; $i -lt $lines.Count; $i++) {

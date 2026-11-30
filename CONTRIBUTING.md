@@ -271,8 +271,9 @@ image source, and by hand (`gh workflow run mirror-images.yml --ref <branch>`). 
 `ghcr.io/<owner>/mirror/<Docker Hub path>` with the same digest (`scripts/ci_images.ps1`; the list is derived by
 `scripts/lib/ci_images.ps1`, never typed). Every Linux job that uses Docker starts with the step `./.github/actions/hub-mirror`:
 Docker pulls Docker Hub images through the mirror, and Docker Hub itself is blocked for the rest of the job
-(`scripts/ci/hub_mirror.sh`). `scripts/ci_hub_lint.ps1` keeps it that way. A branch that pins a new image runs the mirror workflow
-before its gates. Local machines and the installer are unchanged.
+(`scripts/ci/hub_mirror.sh`). `scripts/ci_hub_lint.ps1` keeps it that way. When a push pins a new image, the same push starts the
+mirror workflow, and the step waits up to 15 minutes for every pinned image to arrive (`scripts/ci_images.ps1 -Preflight`). Local
+machines and the installer are unchanged.
 
 ### `--no-verify`
 

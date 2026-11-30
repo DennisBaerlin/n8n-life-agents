@@ -45,6 +45,8 @@ $dockerCache = @{}
 function Test-ScriptUsesDocker([string]$Path, [hashtable]$Seen) {
     if ($dockerCache.ContainsKey($Path)) { return $dockerCache[$Path] }
     if ($Seen.ContainsKey($Path)) { return $false }
+    # Ein "nein" unterhalb des Einstiegs kann an einem Zyklus abgeschnitten sein: im Cache nur "ja" und das "nein" des Einstiegs.
+    $top = ($Seen.Count -eq 0)
     $Seen[$Path] = $true
     $code = (Get-CodeLines ([System.IO.File]::ReadAllText($Path, $u8))) -join "`n"
     $uses = $code -cmatch $DockerRx
@@ -55,7 +57,7 @@ function Test-ScriptUsesDocker([string]$Path, [hashtable]$Seen) {
             if ($uses) { break }
         }
     }
-    $dockerCache[$Path] = $uses
+    if ($uses -or $top) { $dockerCache[$Path] = $uses }
     return $uses
 }
 function Test-TextUsesDocker([string]$Text) {
@@ -101,7 +103,7 @@ foreach ($f in $ymls) {
         # (B)
         if ($l -match '^(\s*)image:\s*([''"]?)(.+?)\2\s*(#.*)?$') {
             $img = $Matches[3]
-            if ($img -notmatch '^ghcr\.io/') { Fail "${at}: Container-Abbild $img nicht von ghcr.io (Spiegel: ghcr.io/`${{ github.repository_owner }}/mirror/<Hub-Pfad>)" }
+            if ($img -notmatch '^ghcr\.io/') { Fail "${at}: Container-Abbild $img nicht von ghcr.io (GitHub startet es vor dem Spiegel-Schritt: lieber per Schritt docker run danach)" }
             $svc = $i - 1
             while ($svc -ge 0 -and ($lines[$svc] -replace '^(\s*).*$', '$1').Length -ge ($l -replace '^(\s*).*$', '$1').Length) { $svc-- }
             if ($svc -ge 0 -and -not ((Get-Block $lines $svc) -match '^\s+credentials:')) { Fail "${at}: Container-Abbild ohne credentials: (privates Paket, GitHub laedt vor dem ersten Schritt)" }
@@ -128,26 +130,38 @@ foreach ($f in $ymls) {
     for ($i = 0; $i -lt $lines.Count; $i++) {
         if ($lines[$i] -match '^permissions:') { $wfGrants = Test-GrantsPackages @(Get-Block $lines $i) }
     }
-    $jobsAt = [array]::IndexOf($lines, 'jobs:')
+    $jobsAt = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^jobs:\s*(#.*)?$') { $jobsAt = $i; break } }
     if ($jobsAt -lt 0) { continue }
+    # Einrueckung aus der Datei statt fester Zahlen: Job-Kopf = Einrueckung der ersten Zeile unter jobs:.
+    $ji = $jobsAt + 1
+    while ($ji -lt $lines.Count -and $lines[$ji] -match '^\s*(#.*)?$') { $ji++ }
+    if ($ji -ge $lines.Count) { continue }
+    $jobIndent = ($lines[$ji] -replace '^(\s*).*$', '$1').Length
     for ($i = $jobsAt + 1; $i -lt $lines.Count; $i++) {
-        if ($lines[$i] -notmatch '^  ([\w-]+):\s*$') { continue }
+        if ($lines[$i] -notmatch "^ {$jobIndent}([\w-]+):\s*(#.*)?$") { continue }
         $job = $Matches[1]; $block = @(Get-Block $lines $i)
         $text = $block -join "`n"
-        $runsOn = ($block | Where-Object { $_ -match '^\s{4}runs-on:' } | Select-Object -First 1)
+        $runsOn = ($block | Where-Object { $_ -match '^\s+runs-on:' } | Select-Object -First 1)
         if (-not $runsOn) { continue }   # wiederverwendeter Workflow (uses:), dort selbst geprueft
         $linux = $runsOn -match 'ubuntu' -or ($runsOn -match '\$\{\{' -and $text -match 'ubuntu')
         if (-not $linux) { continue }
-        # Schritte: Zeilen "      - " direkt unter steps:
-        $stepsAt = [array]::IndexOf($block, '    steps:')
-        if ($stepsAt -lt 0) { continue }
         $steps = New-Object System.Collections.Generic.List[string]
-        $cur = $null
-        foreach ($l in $block[($stepsAt + 1)..($block.Count - 1)]) {
-            if ($l -match '^      - ') { if ($null -ne $cur) { $steps.Add($cur) }; $cur = $l }
-            elseif ($null -ne $cur) { $cur += "`n$l" }
+        $stepsAt = -1
+        for ($k = 0; $k -lt $block.Count; $k++) { if ($block[$k] -match '^\s+steps:\s*(#.*)?$') { $stepsAt = $k; break } }
+        if ($stepsAt -ge 0) {
+            $item = $null; $cur = $null
+            foreach ($l in $block[($stepsAt + 1)..($block.Count - 1)]) {
+                if ($null -eq $item -and $l -match '^(\s*)- ') { $item = $Matches[1].Length }
+                if ($null -ne $item -and $l -match "^ {$item}- ") { if ($null -ne $cur) { $steps.Add($cur) }; $cur = $l }
+                elseif ($null -ne $cur) { $cur += "`n$l" }
+            }
+            if ($null -ne $cur) { $steps.Add($cur) }
         }
-        if ($null -ne $cur) { $steps.Add($cur) }
+        if ($steps.Count -eq 0) {
+            if (Test-TextUsesDocker $text) { Fail "${rel}: Job ${job}: benutzt Docker, aber seine Schritte sind nicht lesbar (steps: mit Listen-Eintraegen erwartet)" }
+            continue
+        }
         $firstDocker = -1; $guardAt = -1
         for ($s = 0; $s -lt $steps.Count; $s++) {
             if ($guardAt -lt 0 -and $steps[$s] -match "uses:\s*$([regex]::Escape($GuardUse))\s*(#.*)?(\n|$)") { $guardAt = $s; continue }

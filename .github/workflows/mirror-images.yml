@@ -3,7 +3,8 @@
 # (scripts/lib/ci_images.ps1), Kopie mit gleichem Digest (scripts/ci_images.ps1 -Mirror), danach Pruefung jedes Tags (-Check).
 # Woechentlich fuer die ungepinnten Tags (postgres:17, debian:12 ...), bei Push auf Abbild-Quellen und von Hand:
 #   gh workflow run mirror-images.yml --ref <branch>
-# Ein neuer Pin auf einem Branch: diesen Workflow auf dem Branch starten, bevor die Gates laufen (sonst fehlt das Abbild dort).
+# Ein neuer Pin startet diesen Workflow mit demselben Push; die Gate-Jobs warten im Spiegel-Schritt auf ihn (ci_images.ps1 -Preflight).
+# Ungepinnte Neuzugaenge (Skript-Konstante, images:) brauchen einen Handstart auf dem Branch vor den Gates.
 name: mirror-images
 
 on:

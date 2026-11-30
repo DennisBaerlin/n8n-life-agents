@@ -51,6 +51,8 @@ function New-Fixture {
     Write-Fx 'scripts/dev/x_test.ps1' "`$Image = 'debian:12'   # Kommentar`n`$other = 'redis:7'`n  `$image = `"golang:1`"`n"   # lint-ignore: Fixture-Pfad
     Write-Fx 'scripts/dev/uses_docker.ps1' "& docker run --rm x`n"   # lint-ignore: Fixture-Pfad
     Write-Fx 'scripts/dev/calls_other.ps1' ". (Join-Path `$PSScriptRoot 'uses_docker.ps1')`n"   # lint-ignore: Fixture-Pfad
+    Write-Fx 'scripts/dev/cyc_a.ps1' ". (Join-Path $PSScriptRoot 'cyc_b.ps1')`n. (Join-Path $PSScriptRoot 'uses_docker.ps1')`n"   # lint-ignore: Fixture-Pfad
+    Write-Fx 'scripts/dev/cyc_b.ps1' ". (Join-Path $PSScriptRoot 'cyc_a.ps1')`n"   # lint-ignore: Fixture-Pfad
     Write-Fx 'scripts/dev/no_docker.ps1' "# docker run steht nur im Kommentar`nWrite-Host 'docker.io ist kein Befehl'`n"   # lint-ignore: Fixture-Pfad
     Write-Fx '.github/workflows/mirror-images.yml' "jobs:`n  m:`n    runs-on: ubuntu-24.04`n    steps:`n      - run: skopeo copy docker://docker.io/library/busybox:1 x`n"
     Write-Fx '.github/workflows/w.yml' (@'
@@ -76,6 +78,8 @@ jobs:
           images: 'alpine:3.20 busybox:1.37'
       - name: Neighbour
         run: docker run -d alpine:3.20
+      - name: Zyklus zuerst ueber a
+        run: pwsh ./scripts/dev/cyc_a.ps1
   b:
     runs-on: ubuntu-24.04
     steps:
@@ -117,6 +121,8 @@ $cases = @(
     @{ n = 'Docker ohne Spiegel-Schritt'; f = { param($t) $t.Replace("      - name: Docker Hub mirror (ghcr.io)`n        uses: ./.github/actions/hub-mirror`n        with:`n          images: 'alpine:3.20 busybox:1.37'`n", '') }; says = 'ohne den Schritt' }
     @{ n = 'Spiegel-Schritt nach dem ersten Docker-Schritt'; f = { param($t) $t.Replace("      - name: Checkout`n        uses: actions/checkout@v9`n      - name: Docker Hub mirror", "      - name: Checkout`n        uses: actions/checkout@v9`n      - run: docker pull x`n      - name: Docker Hub mirror") }; says = 'erst nach dem ersten' }
     @{ n = 'Docker ueber ein Skript, transitiv'; f = { param($t) $t.Replace('pwsh ./scripts/dev/no_docker.ps1', 'pwsh ./scripts/dev/calls_other.ps1') }; says = 'Job b: benutzt Docker' }
+    @{ n = 'Docker ueber einen Skript-Zyklus, anderer Einstieg'; f = { param($t) $t.Replace('pwsh ./scripts/dev/no_docker.ps1', 'pwsh ./scripts/dev/cyc_b.ps1') }; says = 'Job b: benutzt Docker' }
+    @{ n = 'Job-Kopf mit Kommentar'; f = { param($t) $t.Replace("  b:`n", "  b: # Kommentar`n").Replace('pwsh ./scripts/dev/no_docker.ps1', 'docker info') }; says = 'Job b: benutzt Docker' }
     @{ n = 'Workflow ohne packages: read'; f = { param($t) $t.Replace("  packages: read`n", '') }; says = 'packages: read' }
     @{ n = 'Dienst-Container von Docker Hub'; f = { param($t) $t.Replace('ghcr.io/${{ github.repository_owner }}/mirror/library/registry', 'registry') }; says = 'nicht von ghcr.io' }
     @{ n = 'Dienst-Container ohne credentials'; f = { param($t) $t -replace '(?s)        credentials:\n.*?GITHUB_TOKEN \}\}\n', '' }; says = 'ohne credentials' }

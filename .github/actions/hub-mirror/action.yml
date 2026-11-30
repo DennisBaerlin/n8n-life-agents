@@ -25,3 +25,9 @@ runs:
         GHCR_TOKEN: ${{ github.token }}
         HUB_MIRROR_BLOCK: ${{ inputs.block-hub }}
       run: bash "$GITHUB_WORKSPACE/scripts/ci/hub_mirror.sh" start
+
+    # Ein neuer Pin und mirror-images.yml starten mit demselben Push: auf den Spiegel warten statt mitten im Lauf zu scheitern.
+    - name: Every pinned image in the mirror (waits for a running mirror-images.yml)
+      if: runner.os == 'Linux'
+      shell: pwsh
+      run: '& "$env:GITHUB_WORKSPACE/scripts/ci_images.ps1" -Preflight'

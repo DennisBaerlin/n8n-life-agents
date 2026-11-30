@@ -61,6 +61,10 @@ http {
     listen 127.0.0.1:$PORT;
     proxy_http_version 1.1;
     proxy_ssl_server_name on;
+    # nginx prueft das Zertifikat des Ziels sonst nicht, und das Token ginge an jeden, der sich als ghcr.io ausgibt.
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 3;
+    proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
     proxy_set_header Host ghcr.io;
     proxy_set_header Authorization "Bearer $bearer";
     proxy_buffering off;

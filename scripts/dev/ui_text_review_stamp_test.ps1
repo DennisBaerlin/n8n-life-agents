@@ -4,7 +4,6 @@
 # Kein Substrat, kein Netz, alle Werte erfunden.
 # Gegenprobe: -OutgoingScript <alte privacy_outgoing.ps1> setzt eine andere Sperre ein; mit dem Stand vor der Laien-Pruefung muessen
 # die Faelle "gesperrt" rot werden (der Test sieht die Luecke).
-# gate: manual (noch kein prek-Haken; laeuft auf Zuruf, bis der Haken in .pre-commit-config.yaml steht)
 # Usage:  .\scripts\dev\ui_text_review_stamp_test.ps1 [-OutgoingScript <pfad>] [-Keep]
 # Exit-Code = Anzahl Fehler.
 param([string]$OutgoingScript, [switch]$Keep)

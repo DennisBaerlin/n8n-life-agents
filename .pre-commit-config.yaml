@@ -888,6 +888,13 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/gate_timing_test.ps1
         pass_filenames: false
         files: ^(scripts/(lib/gate_timing|dev/gate_timing_test|dev/gate_timing_report|ci_job_budget)\.ps1|\.github/workflows/(ci|free-gates|genericity)\.yml)$
+      - id: ui-text-review-stamp-test
+        priority: 10
+        name: ui_text_review_stamp_test (a push that changes user texts needs a lay-review stamp - forged stamps, open findings, stale report, rebuild keeps the old report, same fingerprint under PowerShell 5.1 and 7; throwaway repo, no network)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ui_text_review_stamp_test.ps1
+        pass_filenames: false
+        files: ^(scripts/(privacy_outgoing|ui_text_review_stamp|lib/ui_text_review|lib/owner_machine|lib/git_sandbox|dev/build_text_review|dev/ui_text_review_stamp_test)\.ps1)$
 
       - id: main-push-guard-test
         priority: 10

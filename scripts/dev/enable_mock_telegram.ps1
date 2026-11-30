@@ -111,7 +111,7 @@ function Get-TelegramRouteStatus([string]$WebhookId) {
     try { return [int](Invoke-WebRequest -Uri "$N8nUrl/webhook/$WebhookId/webhook" -Method Post -UseBasicParsing -ContentType 'application/json' -Body '{}' -TimeoutSec 15).StatusCode }
     catch { if ($_.Exception.Response) { return [int]$_.Exception.Response.StatusCode }; return -1 }
 }
-$allWf = (Invoke-RestMethod -Uri "$N8nUrl/api/v1/workflows?limit=250" -Headers $Headers -Method Get).data
+$allWf = (Get-N8nWorkflowList -Get { param($p) Invoke-RestMethod -Uri "$N8nUrl/api/v1/$p" -Headers $Headers -Method Get }).data
 foreach ($wf in @($allWf | Where-Object { $_.nodes.type -contains 'n8n-nodes-base.telegramTrigger' })) {
     $hookId = ($wf.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.telegramTrigger' } | Select-Object -First 1).webhookId
     if ((Get-TelegramRouteStatus $hookId) -ne 404) { continue }

@@ -874,6 +874,13 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/local_runs_test.ps1
         pass_filenames: false
         files: ^(scripts/(db_test|pre_push_check|lib/local_runs|dev/(local_runs_test|bootstrap_test_stack|schema_upgrade_test|apt_repo_test))\.ps1|\.pre-commit-config\.yaml)$
+      - id: n8n-workflows-test
+        priority: 10
+        name: n8n_workflows_test (the workflow list of an n8n instance is read over all API pages, and no script reads it with a single page - tests and installer; fake API, no network)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/n8n_workflows_test.ps1
+        pass_filenames: false
+        files: \.(ps1|sh|tpl)$
       - id: gate-timing-test
         priority: 10
         name: gate_timing_test (gate duration watcher and job budget - wall clock, longest job, queue, job over the limit or over 1.5x its median, job-budget waits for every job; no network)

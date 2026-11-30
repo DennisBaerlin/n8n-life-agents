@@ -471,7 +471,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/case_abort_test.ps1
         pass_filenames: false
-        files: ^scripts/dev/(case_abort_test|test_n8n_state|hitl_gate_test|mock_route_test|real_ingress_test)\.ps1$|^scripts/infra_test\.ps1$
+        files: ^scripts/dev/(case_abort_test|test_n8n_state|hitl_gate_test|mock_route_test|real_ingress_test)\.ps1$|^scripts/(infra_test|n8n_test|e2e_test|multiturn_test|conversation_test)\.ps1$
 
       - id: paid-guard-test
         name: paid_guard_test (every paid suite keeps cost limit, abort handling and cleanup; no suite is started)

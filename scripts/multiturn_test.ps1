@@ -86,7 +86,7 @@ function Invoke-Turn([string]$Task, [long]$ChatId, [int]$TurnTimeout) {
         Invoke-RestMethod -Uri $WebhookUrl -Method Post -Headers @{ $AuthHeader = $TEST_HARNESS_SECRET } `
             -TimeoutSec 8 -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) | Out-Null
     } catch {
-        if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) { throw }
+        if (-not (Test-RestTimeout $_)) { throw }
     }
     return Wait-ExecResolvingGates -WfId $FinanceWfId -AfterId $base -Approve $false -Container $Container -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY -TimeoutSec $TurnTimeout
 }

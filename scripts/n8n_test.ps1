@@ -213,7 +213,7 @@ foreach ($tc in $cases) {
         Invoke-RestMethod -Uri $WebhookUrl -Method Post -Headers @{ $AuthHeader = $TEST_HARNESS_SECRET } `
             -TimeoutSec 8 -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) | Out-Null
     } catch {
-        if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) {
+        if (-not (Test-RestTimeout $_)) {
             Write-Host "    [FAIL] Webhook-POST fehlgeschlagen: $_" -ForegroundColor Red
             Write-Host "    DIAGNOSE: Harness aktiv? Header-Auth-Secret korrekt (X-Test-Auth)? URL: $WebhookUrl" -ForegroundColor Yellow
             $failed++; continue

@@ -287,7 +287,7 @@ function Send-TelegramUpdate([long]$ChatId, [long]$FromUid, [string]$Text, [stri
     } catch {
         # Telegram-Trigger antwortet i. d. R. sofort; ein Client-Timeout ist kein Fehler (Execution
         # laeuft serverseitig weiter, wie bei den uebrigen Harnesses).
-        if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) {
+        if (-not (Test-RestTimeout $_)) {
             throw
         }
     }
@@ -318,7 +318,7 @@ function Send-TelegramCallback([long]$FromUid, [long]$OwnerChatId, [string]$Data
             -Headers @{ 'X-Telegram-Bot-Api-Secret-Token' = $IngressSecret } `
             -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) | Out-Null
     } catch {
-        if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) { throw }
+        if (-not (Test-RestTimeout $_)) { throw }
     }
 }
 

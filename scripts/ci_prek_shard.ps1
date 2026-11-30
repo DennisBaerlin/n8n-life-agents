@@ -30,6 +30,8 @@ $Weight = @{
     'workflow-drift-test' = 300; 'privacy-review-hook-test' = 245; 'hook-autoload-lint-test' = 176; 'shellcheck' = 161
     'release-pin-guard-test' = 151; 'ps-lint' = 133; 'privacy-lint-test' = 115; 'sqlfluff-lint' = 79; 'capabilities-catalog' = 65
     'main-push-guard-test' = 63; 'owner-window-hook-test' = 61; 'hook-autoload-lint' = 61; 'size-lint-test' = 54; 'app-window-hook-test' = 51
+    # Stufe manual, noch ohne CI-Messung: lokale Einzelzeiten (prek -v, Ein-Datei-Commit unter Parallel-Last) als Richtwert.
+    'ui-literal-lint' = 129; 'contract-lint' = 110; 'workflow-lint' = 99; 'layout-lint' = 70; 'locale-lint' = 69
 }
 function Get-StageIds([string]$Stage) {
     $dry = @(& prek run --all-files --hook-stage $Stage --dry-run -v 2>&1 | ForEach-Object { "$_" })

@@ -58,7 +58,7 @@ function Get-GateBudgetVerdict {
 # Matrix-Jobs vergleicht der Name samt Klammer ("suite (a,b)"): ein neu geschnittenes Stueck hat keine Vorgeschichte und
 # bekommt erst nach drei Laeufen ein Trend-Urteil.
 function Get-GateTimingFindings {
-    param([object[]]$Timings, [double]$LimitMin = 10, [double]$Factor = 1.5, [double]$QueueLimitMin = 5)
+    param([object[]]$Timings, [double]$LimitMin = 10, [double]$Factor = 1.5, [double]$QueueLimitMin = 5, [int]$TrendMinSec = 120)
     $out = @()
     foreach ($g in ($Timings | Where-Object { $_ } | Group-Object Workflow)) {
         $runs = @($g.Group | Sort-Object Started -Descending)
@@ -70,7 +70,8 @@ function Get-GateTimingFindings {
             $min = $j.Sec / 60
             if ($min -gt $LimitMin) { $out += [pscustomobject]($base + @{ Kind = 'limit'; Job = $j.Name; Minutes = $min; Median = $null }) }
             $hist = @($older | ForEach-Object { $_.Jobs } | Where-Object { $_.Name -ceq $j.Name } | ForEach-Object { [double]$_.Sec })
-            if ($hist.Count -ge 3) {
+            # Kurze Jobs (Sammel-Jobs, job-budget) schwanken um Sekunden und waeren sonst ein Trend-Befund ohne Bedeutung.
+            if ($hist.Count -ge 3 -and $j.Sec -ge $TrendMinSec) {
                 $med = Get-GateMedian $hist
                 if ($med -gt 0 -and $j.Sec -gt $Factor * $med) { $out += [pscustomobject]($base + @{ Kind = 'trend'; Job = $j.Name; Minutes = $min; Median = $med / 60 }) }
             }

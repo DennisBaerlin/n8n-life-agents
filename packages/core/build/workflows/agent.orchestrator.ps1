@@ -370,6 +370,7 @@ function Build-AgentOrchestrator {
         @{ Left = "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').split(':')[0] }}"; Type = 'string'; Op = 'equals'; Right = 'onboarding'; OutputKey = 'onboarding' }
         @{ Left = "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').split(':')[0] }}"; Type = 'string'; Op = 'equals'; Right = 'learn';      OutputKey = 'learn' }
     )
+    $nMarkFixed = New-MarkTappedFixedArmsNode   # Knopf-Ausgang der festen Arme (core.sub_mark_tapped.ps1)
     $nConfirm = New-OrchPg 'Run confirm pairing' @(-620, 560) `
         (Get-PairingSql "agent.fn_confirm_pairing(`$1::jsonb)" @('core.orch.member_confirmed', 'core.orch.member_confirmed_unnamed', 'core.onboarding.ready.member_areas', 'core.onboarding.ready.btn_areas', 'core.next_step.example_neutral') -Example) `
         $CRED_POSTGRES ([ordered]@{ id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '')" })
@@ -532,19 +533,16 @@ function Build-AgentOrchestrator {
         -BodyExpr "{ chat_id: String((`$('Trigger normalize').item.json.callback_query.from || {}).id || ''), sticker: `$('Claim persona sticker').item.json.r.sticker }"
 
     # Generische Registry-Felder (Core kennt kein Paket-Feld; Bedeutung im Sticky 'Doc Registry-Felder'): owner_notice (= owner_info) nach dem
-    # Toast-Ast (ein haengender Send schoebe die Quittung ueber Telegrams Frist); edit ohne Tastatur -> Knoepfe weg; keep_text
-    # liest ohne Formatierung, formatierte Karten nehmen den q:-Weg. Beide nicht fatal.
+    # Toast-Ast (ein haengender Send schoebe die Quittung ueber Telegrams Frist); Markieren -> Sticky.
     $RD = "((`$('Dispatch callback').item.json.result || {}))"
-    $CQM = "((`$('Trigger normalize').item.json.callback_query || {}).message || {})"
     $nOwnerNoticeIf = Build-If 'Owner notice?' @(-400, 1880) "={{ !!($RD.owner_notice) }}" 'true' 'equals' 'boolean'
     $nOwnerNotice = New-TelegramSendNode 'Send owner notice' @(-180, 1880) "={{ String($RD.owner_notice || '') }}" -OnError 'continueRegularOutput'
-    $nEditCbIf = Build-If 'Edit tapped message?' @(-400, 2060) `
-        "={{ !!($RD.edit && ($RD.edit.text || $RD.edit.keep_text) && $CQM.message_id && $CQM.chat) && !String((`$('Trigger normalize').item.json.callback_query || {}).data || '').startsWith('q:') }}" 'true' 'equals' 'boolean'
-    $nEditCb = New-TelegramEditMessageNode 'Edit tapped message' @(-180, 2060) `
-        -ChatIdExpr "={{ String(($CQM.chat || {}).id || '') }}" -MessageIdExpr "={{ $CQM.message_id }}" `
-        -TextExpr "={{ String(($RD.edit.keep_text ? $CQM.text : $RD.edit.text) || '') + ($RD.edit.append ? '\n\n' + String($RD.edit.append) : '') }}"
-    $nEditCbSticky = Build-Sticky 'Doc Registry-Felder' @(-420, 2240) 'Registry-Handler: Owner-Hinweis, Nachricht ändern, Antwort, Routen' `
-        'Liefert ein Registry-Handler result.owner_notice, geht der Text an den Owner (nach dem Toast-Ast: ein haengender Send darf die Quittung nicht ueber Telegrams Frist schieben). result.edit ändert die getippte Nachricht: text = neuer Text, keep_text = alter Text bleibt (ohne Formatierung), append = Ausgangs-Zeile darunter; ohne Tastatur verschwinden die Knöpfe. Keine Zeitgrenze (48 h nur bei Business-Nachrichten). result.reply = {text, buttons} geht als neue Nachricht an den Tippenden (core.sub_send_messages). Nur für llm:-Knöpfe: route llm_probe -> Run LLM probe (core.sub_llm_probe, trigger button); route replay + update -> Replay update -> zurück in Trigger normalize: die gemerkten Nachrichten laufen wie eine neue Nachricht durch den Eingang (n8n: .first() liest den letzten Durchlauf eines Knotens, .item folgt der Herkunft; nur die Eingangs-Knoten lesen das Roh-Update). Beide Sends sind nicht fatal. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis (kein answerCallbackQuery vorab). Nutzer: rsug, btodo, est.' 300 440
+    $nMarkCbIf = Build-If 'Mark dispatched?' @(-400, 2060) "={{ ($RD.ok === true && $RD.route !== 'onboarding') || !!($RD.edit) }}" 'true' 'equals' 'boolean'
+    $nMarkCb = New-MarkTappedCallNode 'Mark tapped (dispatched)' @(-180, 2060) "`$('Trigger normalize').item.json.callback_query" `
+        -AppendExpr "(($RD.edit || {}).append || ($RD.edit || {}).text || '')" `
+        -ModeExpr "(($RD.ok === true) || ($RD.edit || {}).append || ($RD.edit || {}).text) ? 'choice' : 'plain'"
+    $nEditCbSticky = Build-Sticky 'Doc Registry-Felder' @(-420, 2240) 'Registry-Handler: Owner-Hinweis, Nachricht markieren, Antwort, Routen' `
+        'result.owner_notice geht an den Owner (nach dem Toast-Ast: ein haengender Send darf die Quittung nicht verzögern). Mark dispatched? -> Mark tapped (dispatched) = Knopf-Ausgang core.sub_mark_tapped: ok:true -> Text samt Formatierung bleibt, Knöpfe weg, darunter result.edit.append oder „→ <Knopftext>“; ok:false nur mit edit (veralteter Knopf) -> nur Knöpfe weg; Ablehnung ohne edit (Karte offen, Limit, nur Owner) -> Nachricht bleibt. Alles Weitere kommt als neue Nachricht: result.reply = {text, buttons} an den Tippenden (core.sub_send_messages), result.choice_card, Routen. Nur für llm:-Knöpfe: route llm_probe -> Run LLM probe (core.sub_llm_probe, trigger button); route replay + update -> Replay update -> zurück in Trigger normalize: die gemerkten Nachrichten laufen wie eine neue Nachricht durch den Eingang (n8n: .first() liest den letzten Durchlauf eines Knotens, .item folgt der Herkunft; nur die Eingangs-Knoten lesen das Roh-Update). Sends und Markieren sind nicht fatal. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis (kein answerCallbackQuery vorab).' 300 440
     # KI-Pause-Knoepfe (llm:*, core.fn_handle_llm_cb) und generisch result.reply. Unterhalb der Toast-Aeste (v1-Reihenfolge):
     # erst quittieren, dann senden. route llm_probe -> core.sub_llm_probe (trigger button); route replay -> die gemerkten
     # Nachrichten laufen als ein Update zurueck in 'Trigger normalize' und nehmen denselben Weg wie eine neue Nachricht
@@ -601,6 +599,9 @@ function Build-AgentOrchestrator {
     $nAnswerLearnUndo = New-TelegramAnswerCallbackNode 'Answer learn undo' @(-400, 2320) `
         "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
         ("={{ ((`$('Run undo learn').item.json.result||{}).ok === true) ? " + (Get-UiTextJs $tCb 'core.orch.toast_undone') + ' : ' + (Get-UiTextJs $tCb 'core.orch.toast_already_done') + ' }}')
+    # Unbekannte learn-Aktion: ohne Quittung dreht der Knopf, bis Telegram aufgibt.
+    $nAnswerLearnUnknown = New-TelegramAnswerCallbackNode 'Answer learn unknown' @(-620, 2480) `
+        "={{ `$('Trigger normalize').item.json.callback_query.id }}" ('={{ ' + (Get-UiTextJs $tCb 'core.orch.toast_action_unavailable') + ' }}')
 
     # === HELP/ONBOARDING-CALLBACKS (die Welcome-Buttons aus bare /start): deterministisch, kein LLM.
     # help:overview -> Faehigkeiten-Katalog senden + Button quittieren. onboarding:household -> agent.guide
@@ -828,8 +829,6 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
             replied         = 'false'
             run_started_at  = ''
             send_next       = 'false'
-            edit_message_id = ''
-            edit_json       = ''
             note_text       = ''
             choice_json     = "={{ JSON.stringify({ prompt_id: ((`$('$Name choice prompt').first().json.r) || {}).prompt_id, buttons: ((`$('$Name choice prompt').first().json.r) || {}).buttons, text: `$('$Name choices').first().json.text }) }}"
             agent           = ''
@@ -873,8 +872,6 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
         replied         = "={{ String(!`$('Relay final').isExecuted || `$('Relay final').first().json.has_text === true || `$('Relay final').first().json.silent === true) }}"
         run_started_at  = "={{ String((`$('Resolve sender').isExecuted ? `$('Resolve sender').first().json.run_at : (`$('Resolve callback sender').isExecuted ? `$('Resolve callback sender').first().json.run_at : '')) || '') }}"
         send_next       = "={{ String(!($RF.choice)) }}"
-        edit_message_id = ''
-        edit_json       = ''
         note_text       = ''
         choice_json     = "={{ $RF.choice ? JSON.stringify($RF.choice) : '' }}"
         # Agent, der diesen Lauf beantwortet hat (core.fn_next_chat_prompt gibt einen pausierten Stapel nur nach einem Lauf desselben Beraters frei).
@@ -1061,10 +1058,9 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
 
     # === OFFENE FRAGE: q:<id>:<key> (agent.chat_prompts) ===================================
     # core.fn_answer_chat_prompt (Registry-Handler, member_permeable) hat Absender, Sperre einer echten Karte und Zustand geprueft und
-    # ueber die answer_fn der Art gespeichert; den Toast gab schon 'Answer dispatched cb'. Hier nur noch die Folgen aus result:
-    # Prompt card (core.sub_send_chat_prompt) aendert die getippte Nachricht (edit.keep_text: Text samt Formatierung aus der Telegram-
-    # Nachricht + edit.append, Knoepfe weg; auch bei veraltetem Tipp), sendet force_reply (Anmerkung: Eingabefeld) und bei then 'next'
-    # die naechste Zeile des Stapels ohne Modell-Lauf. then 'continue' startet danach den Agenten aus continue.agent (nur Berater) mit
+    # ueber die answer_fn der Art gespeichert; den Toast gab schon 'Answer dispatched cb', die getippte Karte markiert der gemeinsame
+    # Knopf-Ausgang (Mark tapped (dispatched)). Hier nur noch die Folgen aus result: Prompt card (core.sub_send_chat_prompt) sendet
+    # force_reply (Anmerkung: Eingabefeld) und bei then 'next' die naechste Zeile des Stapels ohne Modell-Lauf. then 'continue' startet danach den Agenten aus continue.agent (nur Berater) mit
     # continue.text: as 'message' = der Optionstext wie eine Nutzer-Nachricht, as 'task' = fester englischer Auftrag der DB.
     $RQ = "((`$('Dispatch callback').item.json.result || {}))"
     $CQ = "(`$('Trigger normalize').item.json.callback_query || {})"
@@ -1077,8 +1073,6 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         replied         = 'false'
         run_started_at  = ''
         send_next       = "={{ String($RQ.then === 'next') }}"
-        edit_message_id = "={{ String(($CQ.message || {}).message_id || '') }}"
-        edit_json       = "={{ ($RQ.edit && ($CQ.message || {}).message_id) ? JSON.stringify({ text: String(($CQ.message || {}).text || ''), entities: ($CQ.message || {}).entities || [], append: String(($RQ.edit || {}).append || '') }) : '' }}"
         note_text       = "={{ String(($RQ.force_reply || {}).text || '') }}"
         choice_json     = ''
         agent           = ''
@@ -1126,8 +1120,8 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         $nRollout.parameters.workflowInputs.value['skip'] = $nRollout.parameters.workflowInputs.value['skip'].Replace('={{ String(', "={{ String(($sentChoice) || ")
     }
     $promptNodes += Build-Sticky 'Doc Offene Frage' @(-200, 2200) 'Offene Frage: Tipp auf q:<id>:<key>' `
-        ('Karten der offenen Frage (agent.chat_prompts) tragen Knöpfe q:<id>:<key>. Der Tipp läuft wie jeder Registry-Knopf über Dispatch callback (core.fn_answer_chat_prompt: Absender, Sperre einer offenen Bestätigungskarte, veraltet, speichern über die answer_fn der Art) und Answer dispatched cb (Toast; ohne Toast der DB keiner). Das allgemeine Edit tapped message lässt q: aus. ' +
-         'Prompt route? -> Prompt card (core.sub_send_chat_prompt): getippte Nachricht ändern (Text samt Formatierung aus der Telegram-Nachricht, Zusatz wie „✓ Übernommen“, Knöpfe weg; auch beim veralteten Tipp), bei force_reply die Rückfrage „Was soll anders sein?“ mit Eingabefeld, bei then next die nächste Karte des Stapels ohne Modell-Lauf. ' +
+        ('Karten der offenen Frage (agent.chat_prompts) tragen Knöpfe q:<id>:<key>. Der Tipp läuft wie jeder Registry-Knopf über Dispatch callback (core.fn_answer_chat_prompt: Absender, Sperre einer offenen Bestätigungskarte, veraltet, speichern über die answer_fn der Art) und Answer dispatched cb (Toast; ohne Toast der DB keiner); die getippte Karte markiert Mark tapped (dispatched) wie jeden Knopf (Text samt Formatierung bleibt, Zusatz wie „✓ Übernommen“, Knöpfe weg; beim veralteten Tipp ohne Zusatz). ' +
+         'Prompt route? -> Prompt card (core.sub_send_chat_prompt): bei force_reply die Rückfrage „Was soll anders sein?“ mit Eingabefeld, bei then next die nächste Karte des Stapels ohne Modell-Lauf. ' +
          'Bei then continue danach Prompt agent? -> Run prompt <domain> (Berater aus continue.agent über agent.sub_dispatch_agent; Text der Option wie eine Nutzer-Nachricht bzw. fester Auftrag) -> Relay prompt <domain> (CHOICES wie im Hauptweg; lehnt Telegram den Send mit Knöpfen ab, geht der Text ohne Knöpfe über die Relay-Kette) -> Folge-Bindung -> Finish card lock -> Send due prompt. ' +
          'Text statt Tipp: der Router schickt ihn an open_prompt_agent (Router-Flag aus core.fn_advisor_pins), der Agent behandelt ihn als Antwort oder Änderung. Kein Ablauf, keine Sperre: eine liegende Karte ist „später“. Eine schon offene Karte kommt nach jeder Antwort erneut, damit die offene Frage unten steht.') 360 500
 
@@ -1830,15 +1824,15 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
         $nClaim, $nClaimStaged, $nOwnerInvite, $nMemberWaiting,
         $nResolveTarget, $nConsume, $nSendPairing,
         $nKnock, $nNotifyIf, $nNotify,
-        $nResolveCbSender, $nCbOwner, $nCbMember, $nCbDiscard, $nCbAction,
+        $nResolveCbSender, $nCbOwner, $nCbMember, $nCbDiscard, $nCbAction, $nMarkFixed,
         $nConfirm, $nAnswerConfirm, $nMemberConfirmed, $nMemberHasAreas, $nNotifyMemberAreas, $nNotifyMemberOk, $nMemberNeedsLang, $nMemberPicker,
         $nReject, $nAnswerReject, $nMemberRejected, $nNotifyMemberNo,
         $nBlock, $nAnswerBlock, $nBlockDone, $nUnblock, $nAnswerUnblock, $nUnblockDone,
         $nCronOn, $nAnswerCronOn, $nCronOnDone, $nCronOff, $nAnswerCronOff, $nCronOffDone,
         $nDispatchCb, $nOnbRoute, $nAnswerDispatch, $nChoiceCard, $nSendChoiceCard, $nChoiceSticky, $nPersonaSticker, $nClaimPersonaSticker, $nPersonaStickerDue, $nSendPersonaSticker,
-        $nOwnerNoticeIf, $nOwnerNotice, $nEditCbIf, $nEditCb, $nEditCbSticky, $nCbReplyIf, $nCbReply, $nCbProbeIf, $nCbProbe, $nCbReplayIf, $nCbReplay,
+        $nOwnerNoticeIf, $nOwnerNotice, $nMarkCbIf, $nMarkCb, $nEditCbSticky, $nCbReplyIf, $nCbReply, $nCbProbeIf, $nCbProbe, $nCbReplayIf, $nCbReplay,
         $nLearnAction, $nLearnOk, $nAnswerLearnOk, $nApprovedNote, $nOfferUndo,
-        $nLearnNo, $nAnswerLearnNo, $nLearnUndo, $nAnswerLearnUndo,
+        $nLearnNo, $nAnswerLearnNo, $nLearnUndo, $nAnswerLearnUndo, $nAnswerLearnUnknown,
         $nAnswerHelpCb, $nLoadCapCb, $nSplitHelpCb, $nSendHelpCb,
         $nOnbSection, $nRunOnboardingCb, $nAnswerOnboardingCb,
         $nLoadCfg, $nLoadCtx, $nInterviewPin, $nOnboardingPin, $nNextStep, $nTypeSwitch,
@@ -1928,15 +1922,15 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
             @( E 'Discard non-owner callback' )    # [1] false=unbekannter Sender -> Ack (kein Handler)
         ) }
         'Callback action'         = @{ main = @(
-            @( E 'Run confirm pairing' ),   # [0] confirm:<id>
-            @( E 'Run reject pairing' ),    # [1] reject:<id>
-            @( E 'Run block knocker' ),     # [2] block:<uid>
-            @( E 'Run unblock knocker' ),   # [3] unblock:<uid>
-            @( E 'Run cron on' ),           # [4] cron_on:<key>
-            @( E 'Run cron off' ),          # [5] cron_off:<key>
-            @( E 'Answer help cb' ),        # [6] help:overview  (Answer zuerst -> Load -> Split -> Send)
-            @( E 'Next step tap' ),         # [7] onboarding:<key> (':next'-Knopf erst pruefen)
-            @( E 'Learn action' ),          # [8] learn:<ok|no|undo>:<id>
+            @( (E 'Run confirm pairing') ),   # [0] confirm:<id>
+            @( (E 'Run reject pairing') ),    # [1] reject:<id>
+            @( (E 'Run block knocker') ),     # [2] block:<uid>
+            @( (E 'Run unblock knocker') ),   # [3] unblock:<uid>
+            @( (E 'Run cron on') ),           # [4] cron_on:<key>
+            @( (E 'Run cron off') ),          # [5] cron_off:<key>
+            @( (E 'Answer help cb') ),        # [6] help:overview  (Answer zuerst -> Load -> Split -> Send)
+            @( (E 'Next step tap') ),         # [7] onboarding:<key> (':next'-Knopf erst pruefen)
+            @( (E 'Learn action') ),          # [8] learn:<ok|no|undo>:<id>
             @( E 'Dispatch callback' )      # [9] extra -> generischer Registry-Dispatch
         ) }
         # Block/Unblock-Ketten
@@ -1951,14 +1945,14 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
         'Answer cron off'         = @{ main = @( ,@( E 'Notify cron off' ) ) }
         # Generischer Callback-Dispatch (extra-Fallback -> Registry -> Toast)
         # Toast zuerst (Telegram verwirft eine spaete Quittung; ein Send kann haengen), danach Owner-Hinweis und Nachricht aendern (v1-Reihenfolge)
-        'Dispatch callback'       = @{ main = @( ,@( (E 'Onboarding route?'), (E 'Persona sticker?'), (E 'Owner notice?'), (E 'Edit tapped message?'),
+        'Dispatch callback'       = @{ main = @( ,@( (E 'Onboarding route?'), (E 'Persona sticker?'), (E 'Owner notice?'), (E 'Mark dispatched?'),
                                                     (E 'Registry reply?'), (E 'LLM probe route?'), (E 'Replay route?') ) ) }
         'Registry reply?'         = @{ main = @( @( E 'Send registry reply' ), @() ) }
         'LLM probe route?'        = @{ main = @( @( E 'Run LLM probe' ), @() ) }
         'Replay route?'           = @{ main = @( @( E 'Replay update' ), @() ) }
         'Replay update'           = @{ main = @( ,@( E 'Trigger normalize' ) ) }
         'Owner notice?'           = @{ main = @( @( E 'Send owner notice' ), @() ) }
-        'Edit tapped message?'    = @{ main = @( @( E 'Edit tapped message' ), @() ) }
+        'Mark dispatched?'        = @{ main = @( @( E 'Mark tapped (dispatched)' ), @() ) }
         'Persona sticker?'        = @{ main = @( @( E 'Claim persona sticker' ), @() ) }
         'Claim persona sticker'   = @{ main = @( ,@( E 'Persona sticker due?' ) ) }
         'Persona sticker due?'    = @{ main = @( @( E 'Send persona sticker' ), @() ) }
@@ -1975,7 +1969,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
             @( E 'Run approve learn' ),   # [0] ok   -> approve (dispatch fact|note)
             @( E 'Run reject learn' ),    # [1] no   -> reject (durable)
             @( E 'Run undo learn' ),      # [2] undo -> remove note + reject
-            @()                           # [3] extra -> Ende
+            @( E 'Answer learn unknown' ) # [3] extra -> quittieren (sonst dreht der Knopf)
         ) }
         'Run approve learn'       = @{ main = @( ,@( E 'Answer learn ok' ) ) }
         'Answer learn ok'         = @{ main = @( ,@( E 'Approved note?' ) ) }
@@ -2152,6 +2146,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
     foreach ($k in $cmdPkgConns.Keys) { $conns[$k] = $cmdPkgConns[$k] }
     foreach ($rc in @($relayChain, $relayCbChain)) { foreach ($k in $rc.Conns.Keys) { $conns[$k] = $rc.Conns[$k] } }
 
+    Add-MarkTappedFixedArmEdge $nodes $conns
     $wf = Build-Workflow $WF_NAME $nodes $conns
     $wf.settings['binaryMode'] = 'separate'   # Voice/Vision-Binaries
     return $wf

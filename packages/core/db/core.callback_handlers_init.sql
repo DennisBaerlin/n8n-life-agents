@@ -42,7 +42,7 @@ CREATE SCHEMA IF NOT EXISTS core;
 CREATE TABLE IF NOT EXISTS core.callback_handlers (
     prefix           text PRIMARY KEY                       -- callback_data-Verb vor dem ersten ":" (z. B. 'job')
                      CHECK (prefix ~ '^[a-z][a-z0-9_]*$'),  -- lowercase Identifier, kein ":" / Injection-Zeichen
-    handler_fn       text NOT NULL                          -- schema-qualifizierte fn(jsonb)->jsonb; bekommt das Callback-Payload, gibt {ok, toast?, message?}
+    handler_fn       text NOT NULL                          -- schema-qualifizierte fn(jsonb)->jsonb; bekommt das Callback-Payload, gibt {ok, toast?, edit?, ...} (§2)
                      CHECK (handler_fn ~ '^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$'),  -- schema.fn, lowercase, kein Injection-Zeichen
     package          text NOT NULL DEFAULT '',              -- deklarierendes Paket (Audit / Uninstall-Purge-Scope)
     member_permeable boolean NOT NULL DEFAULT FALSE,        -- darf ein aufgeloestes Nicht-Owner-Mitglied diesen Prefix ausloesen? Fail-closed

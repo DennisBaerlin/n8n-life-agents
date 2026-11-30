@@ -35,7 +35,7 @@ BEGIN
     -- Mitglied tippt Nein: Haushalt merkt es, Text wird zum Ergebnis, Owner bekommt den Hinweis in seiner Sprache
     r := pg_temp.cb('cash:no', '7902');
     IF NOT (r->>'ok')::boolean OR pg_temp.declined() <> 'true' OR NULLIF(r->>'toast', '') IS NULL
-       OR r->'edit'->>'text' <> 'en:done' THEN RAISE EXCEPTION 'FAIL [Nein Mitglied]: %', r; END IF;
+       OR r->'edit'->>'append' <> 'en:done' THEN RAISE EXCEPTION 'FAIL [Nein Mitglied]: %', r; END IF;
     IF r->>'owner_notice' <> 'de:notice Petra' THEN
         RAISE EXCEPTION 'FAIL [Owner-Hinweis]: %', r; END IF;
     -- Doppel-Tipp: gleich, kein Fehler
@@ -43,7 +43,7 @@ BEGIN
     IF NOT (r->>'ok')::boolean OR pg_temp.declined() <> 'true' THEN RAISE EXCEPTION 'FAIL [Nein doppelt]: %', r; END IF;
     -- Owner tippt Nein: kein Hinweis an sich selbst
     r := pg_temp.cb('cash:no', '7901');
-    IF NOT (r->>'ok')::boolean OR r ? 'owner_notice' OR r->'edit'->>'text' <> 'de:done' THEN
+    IF NOT (r->>'ok')::boolean OR r ? 'owner_notice' OR r->'edit'->>'append' <> 'de:done' THEN
         RAISE EXCEPTION 'FAIL [Nein Owner]: %', r; END IF;
 
     -- Kind, Unbekannte, kaputte Daten: nichts geschrieben, immer ein Toast
@@ -58,17 +58,17 @@ BEGIN
     r := pg_temp.cb('cash:no:x', '7901');
     IF (r->>'ok')::boolean OR pg_temp.declined() <> 'false' THEN RAISE EXCEPTION 'FAIL [zu viele Teile]: %', r; END IF;
 
-    -- Ja: nimmt das Nein zurueck, bittet um den Bestand nach dem Einkauf, legt nichts an
+    -- Ja: nimmt das Nein zurueck, fragt als neue Nachricht nach dem Bestand (Knopf-Ausgang markiert die Frage), legt nichts an
     UPDATE core.config SET value = 'true' WHERE package = 'finance' AND category = 'finance' AND key = 'cash_tracking_declined';
     r := pg_temp.cb('cash:yes', '7901');
-    IF NOT (r->>'ok')::boolean OR pg_temp.declined() <> 'false' OR r->'edit'->>'text' <> 'de:amount'
+    IF NOT (r->>'ok')::boolean OR pg_temp.declined() <> 'false' OR r->'reply'->>'text' <> 'de:amount' OR r ? 'edit'
        OR r ? 'owner_notice' THEN RAISE EXCEPTION 'FAIL [Ja]: %', r; END IF;
     IF (SELECT count(*) FROM finance.accounts WHERE account_type::text = 'wallet') <> v_n THEN RAISE EXCEPTION 'FAIL [Ja legt an]'; END IF;
 
-    -- Ja mit vorhandenem Bargeld-Konto: Hinweis mit Namen, alter Text bleibt
+    -- Ja mit vorhandenem Bargeld-Konto: Hinweis mit Namen, die Frage zeigt nur die Auswahl
     INSERT INTO finance.accounts (name, account_type, owner_person_id) VALUES ('__cc Bargeld', 'wallet', '__cc_o__');
     r := pg_temp.cb('cash:yes', '7901');
-    IF NOT (r->>'ok')::boolean OR r->>'toast' <> 'de:exists __cc Bargeld' OR (r->'edit'->>'keep_text')::boolean IS DISTINCT FROM true THEN
+    IF NOT (r->>'ok')::boolean OR r->>'toast' <> 'de:exists __cc Bargeld' OR r ? 'edit' THEN
         RAISE EXCEPTION 'FAIL [Ja vorhanden]: %', r; END IF;
 END $$;
 ROLLBACK;

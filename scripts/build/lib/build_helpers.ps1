@@ -1983,28 +1983,28 @@ function New-ShowThinkingCallNode {
     $n
 }
 
-# Telegram editMessageText (resource 'message'/operation 'editMessageText', messageType 'message'): aendert eine eigene
-# Bot-Nachricht nach einem Knopf-Tipp (Ergebnis-Text, Callback-Registry result.edit). Ohne replyMarkup schickt der Node kein
-# reply_markup -> Telegram entfernt die Inline-Tastatur. Eigene Nachrichten im Privatchat sind ohne 48-h-Grenze editierbar.
-# parse_mode explizit Markdown (n8n setzt es nur bei sendMessage selbst), Text zentral escapt wie jeder Send; workflow_lint
-# prueft ihn wie die Send-Helfer (Attribution-Feld, Retry, Escape). Nicht fatal: ein gescheiterter Edit kostet nur die Anzeige.
-# -Html: der Text ist schon fertiges, escaptes Telegram-HTML (Karten-Renderer Get-CardRenderJs) -> parse_mode HTML, kein
-# Markdown-Escape.
+# Der eine Knopf-Ausgang (docs/reference/packages.md *Knopf-Ausgang*, Waechter workflow_lint): core.sub_mark_tapped, wartet nicht.
+# $CallbackExpr = JS des callback_query-Objekts, $AppendExpr = Ergebnis-Zeile ('' = "→ <Knopftext>"), $ModeExpr = choice|plain.
+function New-MarkTappedCallNode {
+    param([Parameter(Mandatory)][string]$Name, [int[]]$Pos, [string]$CallbackExpr, [string]$AppendExpr = "''", [string]$ModeExpr = "'choice'")
+    if (-not $Name.StartsWith('Mark tapped')) { throw "New-MarkTappedCallNode: Name '$Name' muss mit 'Mark tapped' beginnen (workflow_lint)." }
+    $c = "(($CallbackExpr) || {})"; $id = Get-RequiredWorkflowId 'core.sub_mark_tapped' -Caller "New-MarkTappedCallNode '$Name'"
+    $n = Build-CallWorkflow $Name $Pos $id 'core.sub_mark_tapped' ([ordered]@{ message_json = "={{ JSON.stringify($c.message || {}) }}"; data = "={{ String($c.data || '') }}"
+        append = "={{ String(($AppendExpr) || '') }}"; mode = "={{ String(($ModeExpr) || 'choice') }}"; chat_id = "={{ String((($c.message || {}).chat || {}).id || '') }}" })
+    $n.parameters.options = [ordered]@{ waitForSubWorkflow = $false }; $n['onError'] = 'continueRegularOutput'; $n
+}
+
+# Telegram editMessageText: nur fuer den Knopf-Ausgang und das Neu-Zeichnen veralteter Karten (workflow_lint). Text = fertiges,
+# escaptes Telegram-HTML (Get-CardRenderJs); ohne replyMarkup entfernt Telegram die Tastatur (Privatchat: keine 48-h-Grenze). Nicht fatal.
 function New-TelegramEditMessageNode {
     param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][int[]]$Pos, [Parameter(Mandatory)][string]$ChatIdExpr,
-          [Parameter(Mandatory)][string]$MessageIdExpr, [Parameter(Mandatory)][string]$TextExpr,
-          [int]$MaxTries = 2, [int]$WaitBetweenTries = 1000, [switch]$Html)
-    $p = [ordered]@{
-        resource = 'message'; operation = 'editMessageText'; messageType = 'message'
-        chatId = $ChatIdExpr; messageId = $MessageIdExpr
-        text = (Resolve-TgTextExpr $TextExpr $Html.IsPresent)
-        additionalFields = [ordered]@{ appendAttribution = $false; parse_mode = $(if ($Html) { 'HTML' } else { 'Markdown' }) }
-    }
+          [Parameter(Mandatory)][string]$MessageIdExpr, [Parameter(Mandatory)][string]$TextExpr)
     [ordered]@{
-        parameters = $p
+        parameters = [ordered]@{ resource = 'message'; operation = 'editMessageText'; messageType = 'message'; chatId = $ChatIdExpr; messageId = $MessageIdExpr
+            text = (Resolve-TgTextExpr $TextExpr $true); additionalFields = [ordered]@{ appendAttribution = $false; parse_mode = 'HTML' } }
         type = 'n8n-nodes-base.telegram'; typeVersion = 1.2; position = $Pos
         id = (New-Id); name = $Name; onError = 'continueRegularOutput'
-        retryOnFail = $true; maxTries = $MaxTries; waitBetweenTries = $WaitBetweenTries
+        retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000
         credentials = @{ telegramApi = $CRED_TELEGRAM }
     }
 }

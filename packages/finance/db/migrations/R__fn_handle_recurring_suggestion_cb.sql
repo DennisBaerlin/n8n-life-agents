@@ -5,14 +5,14 @@
 --   Anlege-fn bleibt das Gesetz (Dubletten, IBAN), dazu fn_recurring_known gegen inzwischen Angelegtes.
 --   Nur Privatchat; Sender selbst aufgeloest: Owner alle Vorschlaege, erwachsenes Mitglied (partner) nur die aus dem
 --   eigenen Chat, Kind nichts. Zeile FOR UPDATE gesperrt: fehlt oder Stapel abgelaufen (fn_recurring_suggestion_expired) -> "abgelaufen", committed -> "schon uebernommen",
---   declined -> "schon abgelehnt", andere Fassung -> "ueberholt"; jeweils edit {keep_text} (Knoepfe weg, Text bleibt),
+--   declined -> "schon abgelehnt", andere Fassung -> "ueberholt"; jeweils edit {keep_text} (veralteter Knopf: Knoepfe weg),
 --   nichts angelegt. ok: Anlage mit chat_id des Tippenden, Zeile committed (+ recurring_payment_id, Payload auf Name
---   gekuerzt), Text aus der angelegten Zeile (Name, Betrag, Rhythmus, Start, Konto) plus je Event-Fold der Anlege-fn
+--   gekuerzt), Ergebnis-Zeile unter dem Vorschlag (edit.append, Knopf-Ausgang) aus der angelegten Zeile (Name, Betrag, Rhythmus, Start, Konto) plus je Event-Fold der Anlege-fn
 --   eine Zeile (cashflow_coverage -> note_cashflow, Kartenzeilen mit fold-Herkunft); Ablehnung der Anlege-fn oder schon
---   bekannt -> declined + Text mit Grund. no: declined. Uebernimmt ein Mitglied, liefert owner_notice den Hinweis in
+--   bekannt -> declined + Zeile mit Grund. no: declined. Uebernimmt ein Mitglied, liefert owner_notice den Hinweis in
 --   Owner-Sprache (Gleichstand zur Stufe owner_info der Einzelanlage), samt Cashflow-Warnung. Die fn ist schnell, deshalb kommt der Toast aus
 --   ihrem Ergebnis (kein answerCallbackQuery vorab).
---   p: {data, chat_id, chat_type}. Rueckgabe {ok, toast, edit?:{text}|{keep_text:true}, declined? (no),
+--   p: {data, chat_id, chat_type}. Rueckgabe {ok, toast, edit?:{append}|{keep_text:true}, declined? (no),
 --   recurring_payment_id? (ok), owner_notice?} | {ok:false, reason, toast, edit?}; reason: not_allowed | unknown | expired
 --   | already_committed | already_declined | outdated | already_known | create_rejected | error.
 --   Nie RAISE (EXCEPTION WHEN OTHERS).
@@ -81,7 +81,7 @@ BEGIN
         UPDATE finance.import_staging SET status = 'declined' WHERE id = v_row.id;
         RETURN jsonb_build_object('ok', true, 'declined', true,
             'toast', core.fn_ui_text('finance.recurring_suggest.toast_declined', v_lang),
-            'edit', jsonb_build_object('text', finance.fn_recurring_suggestion_text('declined', v_info, v_lang)));
+            'edit', jsonb_build_object('append', finance.fn_recurring_suggestion_text('declined', v_info, v_lang)));
     END IF;
 
     v_known := finance.fn_recurring_known(jsonb_build_object(
@@ -97,7 +97,7 @@ BEGIN
         UPDATE finance.import_staging SET status = 'declined', validation_error = 'already_known' WHERE id = v_row.id;
         RETURN jsonb_build_object('ok', false, 'reason', 'already_known',
             'toast', core.fn_ui_text('finance.recurring_suggest.toast_declined', v_lang),
-            'edit', jsonb_build_object('text', finance.fn_recurring_suggestion_text('failed',
+            'edit', jsonb_build_object('append', finance.fn_recurring_suggestion_text('failed',
                         v_info || jsonb_build_object('reason_key', 'finance.recurring_suggest.reason_known'), v_lang)));
     END IF;
 
@@ -113,7 +113,7 @@ BEGIN
         WHERE id = v_row.id;
         RETURN jsonb_build_object('ok', false, 'reason', 'create_rejected',
             'toast', core.fn_ui_text('finance.recurring_suggest.toast_declined', v_lang),
-            'edit', jsonb_build_object('text', finance.fn_recurring_suggestion_text('failed', v_info, v_lang)));
+            'edit', jsonb_build_object('append', finance.fn_recurring_suggestion_text('failed', v_info, v_lang)));
     END IF;
 
     v_rpid := (v_res->>'recurring_payment_id')::int;
@@ -154,14 +154,14 @@ BEGIN
         -- die Cashflow-Warnung betrifft den ganzen Haushalt: der Owner bekommt sie mit der Info (der Latch zaehlt nur einmal)
         RETURN jsonb_build_object('ok', true, 'recurring_payment_id', v_rpid,
             'toast', core.fn_ui_text('finance.recurring_suggest.toast_accepted', v_lang),
-            'edit', jsonb_build_object('text', v_text),
+            'edit', jsonb_build_object('append', v_text),
             'owner_notice', concat_ws(E'\n', finance.fn_recurring_suggestion_text('owner_notice',
                                 v_info || jsonb_build_object('member', v_s->>'first_name'), v_owner),
                             CASE WHEN v_cf IS NOT NULL THEN core.fn_ui_text('finance.recurring_suggest.note_cashflow', v_owner, v_cf) END));
     END IF;
     RETURN jsonb_build_object('ok', true, 'recurring_payment_id', v_rpid,
         'toast', core.fn_ui_text('finance.recurring_suggest.toast_accepted', v_lang),
-        'edit', jsonb_build_object('text', v_text));
+        'edit', jsonb_build_object('append', v_text));
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'error',
         'toast', core.fn_ui_text('finance.recurring_suggest.toast_expired', v_lang));

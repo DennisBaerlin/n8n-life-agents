@@ -62,8 +62,6 @@ case "${1:-}" in
     # reach_ctl.sh status (Tunnel-Stand): eine JSON-Zeile; STUB_REACH_RC = Abfrage scheitert.
     r='{"mode":"none","state":"unavailable","url":"","dns_name":""}'
     case "$a" in *'reach_ctl.sh|status|'*) [ -z "${STUB_REACH_RC:-}" ] || exit "$STUB_REACH_RC"; printf '%s\n' "${STUB_REACH_JSON:-$r}"; exit 0 ;; esac
-    # move_unlock.sh (verschluesselte Umzugs-Antworten, setup.sh --answers *.gpg): STUB_UNLOCK_RC; danach liest setup.sh den Klartext.
-    case "$a" in *'move_unlock.sh|open'*) exit "${STUB_UNLOCK_RC:-0}" ;; *'move_unlock.sh|take|'*) printf "# lifeagents-move v9\nTELEGRAM_BOT_TOKEN='y'\n"; exit 0 ;; esac
     exit 0 ;;
 esac
 exit 0
@@ -180,8 +178,8 @@ su_root debian 11 bullseye; su_abort debian-11 'Debian 12'
 su_root ubuntu 20.04 focal; su_abort ubuntu-20 'Ubuntu 22.04'
 su_root fedora 40 x; su_abort fedora 'Debian'
 su_root debian 12 bookworm; STUB_ARCH=armhf su_abort fremde-architektur 'amd64'
-su_root debian 12 bookworm; mkdir -p "$SUR/etc/lifeagents"; : > "$SUR/etc/lifeagents/core.env"; su_abort klassisch-core-env 'klassische'
-su_root debian 12 bookworm; : > "$SUR/etc/systemd/system/n8n.service"; su_abort klassisch-n8n-unit 'klassische'
+su_root debian 12 bookworm; mkdir -p "$SUR/etc/lifeagents"; : > "$SUR/etc/lifeagents/core.env"; su_abort klassisch-core-env 'ältere Installation'
+su_root debian 12 bookworm; : > "$SUR/etc/systemd/system/n8n.service"; su_abort klassisch-n8n-unit 'ältere Installation'
 su_root debian 12 bookworm; STUB_SNAP=1 su_abort snap-docker 'Snap'
 su_root debian 12 bookworm; STUB_DPKG='docker.io' STUB_NO_DOCKER=1 su_abort fremdes-docker-paket 'docker.io'
 su_root debian 12 bookworm; STUB_CORE_EXISTS=1 su_abort kern-laeuft-schon 'lifeagents-core'
@@ -364,36 +362,6 @@ su_root debian 12 bookworm
 sux --yes --image "$IMG" --answers "$SUD/answers.env" -- --profile dev --packages finance
 su_has SU.answers-eigene-optionen "$(grep '|stack|install|' "$SUL")" '|--|--profile|dev|--packages|finance'
 su_not SU.answers-profil-nicht-doppelt "$(grep '|stack|install|' "$SUL")" '--profile|release'
-# Verschluesselte Umzugs-Antworten (move.env.gpg): ohne Terminal Abbruch vor jeder Einrichtung; mit Terminal im master entsperren
-# (move_unlock.sh, docker exec -it), der Klartext geht per Pipe an den Kern, danach beide Dateien im master weg.
-su_root debian 12 bookworm
-printf 'binaer' > "$SUD/move.env.gpg"
-sux --yes --image "$IMG" --answers "$SUD/move.env.gpg"
-eq SU.umzug-verschluesselt-ohne-terminal-rc 1 "$SU_RC"
-su_has SU.umzug-verschluesselt-ohne-terminal-satz "$(cat "$SUD/err")" 'Terminal'
-su_not SU.umzug-verschluesselt-ohne-terminal-vor-dem-start "$(su_log)" '|stack|'
-if command -v script >/dev/null 2>&1; then
-  su_tty() {   # su_tty [env…] — setup.sh mit Pseudo-Terminal (script), sonst wie su_run
-    SU_RC=0
-    script -qec "env -u LA_PROJECT -u LA_CORE_PORTS PATH='$SUB:$PATH' STUB_LOG='$SUL' LA_SETUP_ROOT='$SUR' LA_SETUP_WAIT=0 SUDO_USER=alice $* bash '$SUS' --yes --image '$IMG' --answers '$SUD/move.env.gpg'" /dev/null >"$SUD/out" 2>&1 || SU_RC=$?
-  }
-  su_root debian 12 bookworm; rm -f "$SUL.put"; su_tty
-  eq SU.umzug-verschluesselt-rc 0 "$SU_RC"
-  su_has SU.umzug-entsperrt-im-master "$(su_log)" '|exec|-it|lifeagents-master|bash|/opt/lifeagents/provisioning/compose/move_unlock.sh|open'
-  su_has SU.umzug-klartext-an-kern "$(cat "$SUL.put" 2>/dev/null)" "TELEGRAM_BOT_TOKEN='y'"
-  su_has SU.umzug-antworten-weg "$(su_log)" 'move_unlock.sh|drop'
-  su_not SU.umzug-schluessel-bleibt-fuer-apply "$(su_log)" 'move_unlock.sh|drop|all'
-  su_root debian 12 bookworm; su_tty STUB_UNLOCK_RC=1
-  eq SU.umzug-schluessel-falsch-rc 1 "$SU_RC"
-  su_not SU.umzug-schluessel-falsch-nichts "$(su_log)" '|stack|install|'
-  su_has SU.umzug-schluessel-falsch-raeumt-alles "$(su_log)" 'move_unlock.sh|drop|all'
-  printf '%s\n' '{"v":1,"type":"result","verb":"install","ok":false,"reason":"install_failed","detail":"x"}' > "$SUD/install_fail.json"
-  su_root debian 12 bookworm; su_tty STUB_RC_install=1 STUB_OUT_install="$SUD/install_fail.json"
-  eq SU.umzug-einrichtung-scheitert-rc 1 "$SU_RC"
-  su_has SU.umzug-einrichtung-scheitert-raeumt-alles "$(su_log)" 'move_unlock.sh|drop|all'
-else
-  printf 'SKIP SU.umzug-verschluesselt: kein script(1) fuer ein Pseudo-Terminal\n'
-fi
 # Jeder Fortschritts-Schritt des Kerns (sc_step) hat in setup.sh einen Text, sonst stuende er roh in der Ausgabe.
 _steps="$(sed -n "s/^STEPS='\(.*\)'$/\1/p" "$SUS")"
 _miss=''
@@ -425,14 +393,6 @@ eq SU.answers-link-exit-0 0 "$SU_RC"
 su_has SU.answers-link-sichtbar "$(cat "$SUD/out" "$SUD/err")" 'https://login.tailscale.com/a/xyz'
 su_has SU.answers-link-hinweis "$(cat "$SUD/out" "$SUD/err")" 'lifeagents proxy show'
 su_has SU.answers-link-abfrage-im-master "$(su_log)" 'docker|exec|lifeagents-master|bash|/opt/lifeagents/provisioning/compose/reach_ctl.sh|status'
-# Eine Umzugs-Datei (Kopfzeile von `lifeagents retire`) bekommt den naechsten Schritt genannt.
-printf "# lifeagents-move v9.0.0 2026-11-20T10:00:00Z\nREACH_MODE='tunnel'\n" > "$SUD/move.env"
-su_root debian 12 bookworm
-su_run env STUB_REACH_JSON="$_su_nl" bash "$SUS" --yes --image "$IMG" --answers "$SUD/move.env"
-su_has SU.answers-link-move-naechster-schritt "$(cat "$SUD/out" "$SUD/err")" 'lifeagents move apply'
-su_root debian 12 bookworm
-su_run env STUB_REACH_JSON="$_su_nl" bash "$SUS" --yes --image "$IMG" --answers "$SUD/answers.env"
-su_not SU.answers-ohne-move-kein-apply "$(cat "$SUD/out" "$SUD/err")" 'move apply'
 # Tunnel schon fertig oder gar nicht gewaehlt: kein Link, kein Laerm.
 for _st in ready unavailable; do
   su_root debian 12 bookworm

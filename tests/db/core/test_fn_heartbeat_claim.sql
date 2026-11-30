@@ -4,7 +4,7 @@
 --   1) Docker: Schleife steht -> Schleifen-Alarm nach 15 min beobachteter Zeit; Stufe 2 nach 24 h, Stufe 3 nach 7 Tagen;
 --      check/backup schweigen und zaehlen nicht (Ursache vor Folge); Entwarnung genau einmal; danach keine Folge-Alarme
 --   2) Flattern: neue Stufe 1 fruehestens 24 h nach der letzten Entwarnung; neuer Vorfall = neuer Schluessel
---   3) klassisch: kein Inhibit, Schleife und Pruefung melden getrennt; Docker im selben Lauf nur die Schleife
+--   3) Ursache vor Folge: steht die Schleife, meldet im selben Lauf nur sie
 --   4) busy haelt bis busy_until, danach zaehlt es ab busy_until
 --   5) Text not_release nach 1 h Wanduhr, skipped still; Entwarnung nach ok
 --   6) Sicherung: Ruhe nach eigener Meldung in 20 h, nofolder still, sonst Sicherungs-Alarm; nofolder ist keine Entwarnung
@@ -54,21 +54,20 @@ CREATE FUNCTION pg_temp.t(p_min int) RETURNS timestamptz LANGUAGE sql IMMUTABLE 
   SELECT timestamptz '2026-06-10 12:00:00+02' + make_interval(mins => p_min);
 $f$;
 -- frischer Zustand: alle drei Signale gesund zu t(p_start), Wächter zuletzt zu t(p_start) gelaufen
-CREATE FUNCTION pg_temp.setup(p_runtime text, p_start int DEFAULT 0) RETURNS void LANGUAGE plpgsql AS $f$
+CREATE FUNCTION pg_temp.setup(p_start int DEFAULT 0) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
   DELETE FROM core.heartbeats;
   DELETE FROM core.heartbeat_observer;
   DELETE FROM core.notification_state WHERE source = 'heartbeat';
   UPDATE core.config SET value = default_value WHERE category = 'watch';
-  PERFORM core.fn_heartbeat_record(jsonb_build_object('signal','loop','status','ok','runtime',p_runtime,
+  PERFORM core.fn_heartbeat_record(jsonb_build_object('signal','loop','status','ok',
             'help_url','https://example.org/hilfe','at',pg_temp.t(p_start)));
-  PERFORM core.fn_heartbeat_record(jsonb_build_object('signal','check','status','ok','runtime',p_runtime,'at',pg_temp.t(p_start)));
-  PERFORM core.fn_heartbeat_record(jsonb_build_object('signal','backup','status','current','runtime',p_runtime,'at',pg_temp.t(p_start)));
+  PERFORM core.fn_heartbeat_record(jsonb_build_object('signal','check','status','ok','at',pg_temp.t(p_start)));
+  PERFORM core.fn_heartbeat_record(jsonb_build_object('signal','backup','status','current','at',pg_temp.t(p_start)));
   UPDATE core.heartbeat_observer SET seen_at = pg_temp.t(p_start);
 END $f$;
 CREATE FUNCTION pg_temp.beat(p_sig text, p_status text, p_min int, p_extra jsonb DEFAULT '{}') RETURNS void LANGUAGE sql AS $f$
-  SELECT core.fn_heartbeat_record(jsonb_build_object('signal',p_sig,'status',p_status,'at',pg_temp.t(p_min),
-           'runtime',(SELECT runtime FROM core.heartbeat_observer)) || p_extra);
+  SELECT core.fn_heartbeat_record(jsonb_build_object('signal',p_sig,'status',p_status,'at',pg_temp.t(p_min)) || p_extra);
   SELECT NULL::void;
 $f$;
 CREATE FUNCTION pg_temp.cfg(p_key text, p_val int) RETURNS void LANGUAGE sql AS $f$
@@ -113,10 +112,10 @@ $f$;
 DO $$
 DECLARE v text; msgs jsonb;
 BEGIN
-  PERFORM pg_temp.setup('compose');
+  PERFORM pg_temp.setup();
   v := pg_temp.ticks(10, 60, 'loop');
   IF v <> '' THEN RAISE EXCEPTION 'FAIL [1a] gesunde Schleife meldet: %', v; END IF;
-  PERFORM pg_temp.setup('compose');
+  PERFORM pg_temp.setup();
   PERFORM pg_temp.run(10);
   msgs := pg_temp.run(20);
   IF pg_temp.kinds(msgs) <> 'loop:1' THEN RAISE EXCEPTION 'FAIL [1b] Schleifen-Alarm nach 15 min beobachtet erwartet: %', msgs; END IF;
@@ -147,7 +146,7 @@ END $$;
 DO $$
 DECLARE v text; k1 text; k2 text;
 BEGIN
-  PERFORM pg_temp.setup('compose');
+  PERFORM pg_temp.setup();
   PERFORM pg_temp.run(10); k1 := pg_temp.run(20)->0->>'key';
   v := pg_temp.ticks(30, 60, 'loop');                       -- erholt bei 30 -> Entwarnung zu t(30)
   IF v <> '30=loop:clear;' THEN RAISE EXCEPTION 'FAIL [2a] Entwarnung: %', v; END IF;
@@ -160,30 +159,22 @@ BEGIN
   RAISE NOTICE 'PASS [2] Flatter-Sperre 24 h, neuer Vorfall-Schluessel';
 END $$;
 
--- ===== 3) klassisch ohne Inhibit, Docker mit =====
+-- ===== 3) Ursache vor Folge =====
 DO $$
 DECLARE v text;
 BEGIN
-  PERFORM pg_temp.setup('systemd');
+  PERFORM pg_temp.setup();
   PERFORM pg_temp.cfg('check_s', 1200);
   v := pg_temp.ticks(10, 40);
-  IF v <> '20=loop:1,check:1;' THEN RAISE EXCEPTION 'FAIL [3a] klassisch melden beide getrennt: %', v; END IF;
-  PERFORM pg_temp.setup('compose');
-  PERFORM pg_temp.cfg('check_s', 1200);
-  v := pg_temp.ticks(10, 40);
-  IF v <> '20=loop:1;' THEN RAISE EXCEPTION 'FAIL [3b] Docker: im selben Lauf nur die Schleife: %', v; END IF;
-  -- klassischer Schleifen-Text ist ein eigener Key
-  PERFORM pg_temp.setup('systemd');
-  PERFORM pg_temp.run(10);
-  IF pg_temp.run(20)->0->>'text' <> 'core.heartbeat.alert.loop.systemd' THEN RAISE EXCEPTION 'FAIL [3c] klassischer Text'; END IF;
-  RAISE NOTICE 'PASS [3] klassisch getrennt, Docker Ursache vor Folge';
+  IF v <> '20=loop:1;' THEN RAISE EXCEPTION 'FAIL [3] im selben Lauf nur die Schleife: %', v; END IF;
+  RAISE NOTICE 'PASS [3] Ursache vor Folge';
 END $$;
 
 -- ===== 4) busy =====
 DO $$
 DECLARE v text;
 BEGIN
-  PERFORM pg_temp.setup('compose');
+  PERFORM pg_temp.setup();
   PERFORM pg_temp.cfg('check_s', 1200);
   PERFORM pg_temp.beat('loop', 'busy', 0, '{"busy_s":3600}');
   v := pg_temp.ticks(10, 50);
@@ -199,7 +190,7 @@ END $$;
 DO $$
 DECLARE v text; msgs jsonb;
 BEGIN
-  PERFORM pg_temp.setup('compose');
+  PERFORM pg_temp.setup();
   PERFORM pg_temp.beat('check', 'not_release', 0);
   v := pg_temp.ticks(10, 50, 'loop');
   IF v <> '' THEN RAISE EXCEPTION 'FAIL [5a] not_release erst nach 1 h: %', v; END IF;
@@ -210,7 +201,7 @@ BEGIN
   PERFORM pg_temp.beat('check', 'ok', 65);
   v := pg_temp.ticks(70, 90, 'loop');
   IF v <> '70=check:clear;' THEN RAISE EXCEPTION 'FAIL [5c] Entwarnung nach ok: %', v; END IF;
-  PERFORM pg_temp.setup('compose');
+  PERFORM pg_temp.setup();
   PERFORM pg_temp.beat('check', 'skipped', 0);
   v := pg_temp.ticks(10, 200, 'loop');
   IF v <> '' THEN RAISE EXCEPTION 'FAIL [5d] skipped bleibt still: %', v; END IF;
@@ -221,17 +212,17 @@ END $$;
 DO $$
 DECLARE v text;
 BEGIN
-  PERFORM pg_temp.setup('systemd');
+  PERFORM pg_temp.setup();
   PERFORM pg_temp.cfg('backup_s', 1200);
   PERFORM pg_temp.beat('backup', 'attempted', 0, jsonb_build_object('notified_at', extract(epoch FROM pg_temp.t(-60))::bigint));
   v := pg_temp.ticks(10, 120, 'loop');
   IF v <> '' THEN RAISE EXCEPTION 'FAIL [6a] eigene Sicherungs-Meldung in 20 h -> still: %', v; END IF;
-  PERFORM pg_temp.setup('systemd');
+  PERFORM pg_temp.setup();
   PERFORM pg_temp.cfg('backup_s', 1200);
   PERFORM pg_temp.beat('backup', 'nofolder', 0);
   v := pg_temp.ticks(10, 120, 'loop');
   IF v <> '' THEN RAISE EXCEPTION 'FAIL [6b] nofolder still: %', v; END IF;
-  PERFORM pg_temp.setup('systemd');
+  PERFORM pg_temp.setup();
   PERFORM pg_temp.cfg('backup_s', 1200);
   v := pg_temp.ticks(10, 40, 'loop');
   IF v <> '20=backup:1;' THEN RAISE EXCEPTION 'FAIL [6c] Sicherungs-Alarm: %', v; END IF;
@@ -248,7 +239,7 @@ END $$;
 DO $$
 DECLARE v text;
 BEGIN
-  PERFORM pg_temp.setup('compose', 470);                    -- 19:50, Schleife steht ab jetzt
+  PERFORM pg_temp.setup(470);                    -- 19:50, Schleife steht ab jetzt
   v := pg_temp.ticks(480, 1300);                            -- bis 9:40 am naechsten Tag
   IF v <> '' THEN RAISE EXCEPTION 'FAIL [7a] nachts nichts: %', v; END IF;
   v := pg_temp.ticks(1310, 1330);
@@ -260,7 +251,7 @@ END $$;
 DO $$
 DECLARE v text;
 BEGIN
-  PERFORM pg_temp.setup('compose');
+  PERFORM pg_temp.setup();
   PERFORM pg_temp.run(10);
   IF pg_temp.kinds(pg_temp.run(20, false)) <> 'loop:1' THEN RAISE EXCEPTION 'FAIL [8a] erster Versuch'; END IF;
   IF (pg_temp.row('loop')).alert_stage <> 0 THEN RAISE EXCEPTION 'FAIL [8b] gescheitert -> nichts vermerkt'; END IF;
@@ -280,7 +271,7 @@ END $$;
 DO $$
 DECLARE a jsonb; b jsonb;
 BEGIN
-  PERFORM pg_temp.setup('compose');
+  PERFORM pg_temp.setup();
   PERFORM core.fn_heartbeat_claim(jsonb_build_object('at', pg_temp.t(10)));
   PERFORM core.fn_heartbeat_claim(jsonb_build_object('at', pg_temp.t(10)));
   IF (pg_temp.row('loop')).stale_observed_s <> 600 THEN
@@ -297,7 +288,7 @@ END $$;
 DO $$
 DECLARE v text;
 BEGIN
-  PERFORM pg_temp.setup('compose');
+  PERFORM pg_temp.setup();
   UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons,0}', (metadata->'facts'->'persons'->0) - 'telegram_user_id')
    WHERE name = 'family';
   v := pg_temp.ticks(10, 40);
@@ -313,7 +304,7 @@ END $$;
 DO $$
 DECLARE msgs jsonb; v text;
 BEGIN
-  PERFORM pg_temp.setup('compose');
+  PERFORM pg_temp.setup();
   UPDATE core.heartbeat_observer SET seen_at = NULL;
   IF pg_temp.ticks(1500, 1500, 'all') <> '' THEN RAISE EXCEPTION 'FAIL [11a] erster Lauf ueberhaupt: kein R'; END IF;
   PERFORM pg_temp.beat('loop', 'ok', 2940);                 -- 13:00 am Tag darauf: Luecke 24 h
@@ -341,16 +332,16 @@ END $$;
 DO $$
 DECLARE v text;
 BEGIN
-  PERFORM pg_temp.setup('compose');
+  PERFORM pg_temp.setup();
   PERFORM pg_temp.run(300);                                 -- 5 h Schlaf: zaehlt nicht
   PERFORM pg_temp.beat('loop', 'ok', 301);
   v := pg_temp.ticks(310, 330, 'loop');
   IF v <> '' OR (pg_temp.row('loop')).stale_observed_s > 60 THEN RAISE EXCEPTION 'FAIL [12a] Schlaf zaehlt nicht: %', v; END IF;
-  PERFORM pg_temp.setup('compose');
+  PERFORM pg_temp.setup();
   PERFORM pg_temp.run(300);
   v := pg_temp.ticks(310, 330);                             -- nach dem Aufwachen kein Beat -> zaehlt wieder
   IF v <> '320=loop:1;' THEN RAISE EXCEPTION 'FAIL [12b] Gegenfall meldet: %', v; END IF;
-  PERFORM pg_temp.setup('compose');
+  PERFORM pg_temp.setup();
   PERFORM pg_temp.run(10);
   PERFORM pg_temp.run(5);                                   -- Uhr springt zurueck
   IF (pg_temp.row('loop')).stale_observed_s > 600 THEN RAISE EXCEPTION 'FAIL [12c] Uhr zurueck zaehlt 0'; END IF;
@@ -361,7 +352,7 @@ END $$;
 DO $$
 DECLARE msgs jsonb;
 BEGIN
-  PERFORM pg_temp.setup('compose');
+  PERFORM pg_temp.setup();
   PERFORM pg_temp.cfg('gap_s', 300);                        -- gap_s <= step_cap_s -> config_invalid
   BEGIN
     PERFORM pg_temp.run(10);
@@ -369,7 +360,7 @@ BEGIN
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
   END;
   UPDATE core.config SET value = default_value WHERE category = 'watch';
-  PERFORM pg_temp.setup('compose');
+  PERFORM pg_temp.setup();
   UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons,0,language}', '"ko"') WHERE name = 'family';
   PERFORM pg_temp.run(10);
   msgs := pg_temp.run(20);
@@ -388,7 +379,7 @@ END $$;
 DO $$
 DECLARE v text;
 BEGIN
-  PERFORM pg_temp.setup('compose', 450);                    -- 19:30, Schleife steht ab jetzt
+  PERFORM pg_temp.setup(450);                    -- 19:30, Schleife steht ab jetzt
   PERFORM pg_temp.cfg('check_s', 3000);
   v := pg_temp.ticks(460, 470);
   IF v <> '470=loop:1;' THEN RAISE EXCEPTION 'FAIL [14a] Schleifen-Alarm 19:50: %', v; END IF;

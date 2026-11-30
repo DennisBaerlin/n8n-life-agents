@@ -118,7 +118,7 @@ _schedule_placeholder_map() {
 #   /webhook-waiting/* (kein Update verschlechtert eine laufende Installation). Entschieden wird nur beim
 #   Core-Deploy (Installation/update/reconfigure) und in core.env HITL_CHAT_APPROVAL festgehalten; Paket-Deploys
 #   (package install, config set schedule) uebernehmen diesen Wert -> alle Workflows im selben Modus, doctor liest ihn.
-#   LIFEAGENTS_HITL_CHAT_APPROVAL=true|false erzwingt den Wert (nur Test-Substrat, bootstrap_test_n8n -HitlChatApproval;
+#   LIFEAGENTS_HITL_CHAT_APPROVAL=true|false erzwingt den Wert (nur Test-Substrat, bootstrap_test_stack -HitlChatApproval;
 #   dort gibt es keinen /etc/hosts-Pin, darum raeumt dieser Zweig bewusst nichts auf).
 _hitl_chat_approval() {
   local scope="${1:-core}" envf; envf="$(lifeagents_env_file core)"
@@ -187,18 +187,13 @@ _deactivate_live_triggers() {
 WF_DEPLOY_STATE_FILE="${WF_DEPLOY_STATE_FILE:-/var/lib/lifeagents/workflow_deploy.state}"
 
 # _wf_n8n_version — die n8n-Version des Fingerabdrucks, fuer jeden Einstieg dieselbe (Installer, `lifeagents update`,
-#   CLI-Befehle). Verbund: das Image des laufenden n8n-Containers (compose.yml haelt die eine Adresse; der Pin
-#   N8N_VERSION setzt nur provision.sh, ein CLI-Lauf im master kennt ihn nicht und rechnete mit leerer Version -> jeder
-#   CLI-Lauf spielte alle Workflows neu ein). LXC: package.json neben dem Binary. Zuletzt der Pin; kein CLI-Start.
+#   CLI-Befehle): das Image des laufenden n8n-Containers (compose.yml haelt die eine Adresse; der Pin N8N_VERSION setzt
+#   nur provision.sh, ein CLI-Lauf im master kennt ihn nicht und rechnete mit leerer Version -> jeder CLI-Lauf spielte alle
+#   Workflows neu ein). Zuletzt der Pin; kein CLI-Start.
 _wf_n8n_version() {
-  local ver='' img bin
-  if rt_is_compose; then
-    img="$(rt_container_image "${LA_N8N_CONTAINER:-${LA_PROJECT}-n8n}" || true)"; img="${img%%@*}"
-    case "$img" in *:*) ver="${img##*:}" ;; esac
-  else
-    bin="$(command -v n8n 2>/dev/null || true)"
-    [ -z "$bin" ] || ver="$(jq -r '.version // empty' "$(dirname "$(dirname "$(readlink -f "$bin")")")/package.json" 2>/dev/null || true)"
-  fi
+  local ver='' img
+  img="$(rt_container_image "${LA_N8N_CONTAINER:-${LA_PROJECT}-n8n}" || true)"; img="${img%%@*}"
+  case "$img" in *:*) ver="${img##*:}" ;; esac
   [ -n "$ver" ] || ver="${N8N_VERSION:-}"
   printf '%s' "$ver"
 }

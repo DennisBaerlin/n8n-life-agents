@@ -2,7 +2,7 @@
 # Gesourct (kein Shebang, kein `set -e` — der Top-Aufrufer `lifeagents` traegt den Error-Mode).
 #
 # Aufruf: `lifeagents backup <verb> [args]` (die CLI sourct diese Datei + common.sh).
-# DB-Zugriff: postgres-Superuser via runuser/Peer-Auth am lokalen Socket (wie config_cli/pkg_lifecycle/
+# DB-Zugriff: postgres-Superuser im Datenbank-Container (pg_su_* in runtime.sh, wie config_cli/pkg_lifecycle/
 # apply_schema). Superuser ist Pflicht: pg_restore --disable-triggers schaltet auch die internen RI-(FK-)
 # Trigger ab (-> keine Topo-Sort/Saldo-Recompute noetig), das geht nur als Superuser.
 #
@@ -594,7 +594,7 @@ _bkp_access_inject() {
 #   Einstellungen
 #   (core.fn_config_export) je md5 des Werts; Gespraeche je Tabelle Zeilen + md5 mit id (der Restore uebernimmt ids und
 #   Folge-Nummern); Zugaenge (access.json-Umfang) nur md5 des Werts, nie der Wert.
-#   Gleich auf beiden Seiten = alles wie vorher. Nutzer: move (vorher.txt/nachher.txt) und tests/backup/roundtrip_cases.sh.
+#   Gleich auf beiden Seiten = alles wie vorher. Nutzer: tests/backup/roundtrip_cases.sh.
 #   Der md5 haengt nicht an der Maschine: Text der Zeilen mit festen Sitzungs-Einstellungen (Zeitzone/Datumsform setzt ein LXC aus
 #   der System-Locale, das Docker-Abbild auf UTC), sortiert und verbunden werden je Zeile md5-Werte (hex: Sortierung ohne Collation,
 #   feste Laenge statt einer Tabelle als ein Text bis zur 1-GB-Grenze).
@@ -651,7 +651,7 @@ backup_fingerprint() {
 # Die Tabellen legt n8n zur Laufzeit an (Chat-Memory-Knoten, je Agent eine). Sie reisen als eigener Bundle-Teil: memory.dump
 # (pg_dump -Fc, Aufbau + Daten + Folge-Nummern) und memory.counts ("tabelle<TAB>zeilen<TAB>max_id"). Ein Bundle mit memory.counts
 # bringt den Teil mit (auch leer = keine Gespraeche); aeltere Sicherungen ohne die Datei lassen das Gedaechtnis des Ziels stehen.
-# Tests: tests/backup/cases.sh (G.*), tests/backup/retire_cases.sh, tests/backup/move_cases.sh
+# Tests: tests/backup/cases.sh (G.*)
 
 # _bkp_memory_tables -> die Gedaechtnis-Tabellen dieser Datenbank, eine je Zeile (agent.<agent>_chat_memory).
 _bkp_memory_tables() {
@@ -720,9 +720,9 @@ _bkp_memory_restore() {
   ok "Gesprächs-Gedächtnis eingespielt ($(grep -c . "$counts") Tabelle(n)), Lern-Lauf setzt danach an."
 }
 
-# _bkp_require_pg <programm> — pg_dump/pg_restore muessen dort liegen, wo die Wrapper sie ausfuehren: auf dem LXC lokal,
-#   im Docker-Verbund im Datenbank-Container (pg_su_exec = docker exec, im master gibt es sie nicht).
-_bkp_require_pg() { if rt_is_compose; then require_cmd docker; else require_cmd "$1"; fi; }
+# _bkp_require_pg <programm> — pg_dump/pg_restore laufen im Datenbank-Container (pg_su_exec = docker exec, im master gibt es
+#   sie nicht): gebraucht wird nur docker.
+_bkp_require_pg() { require_cmd docker; }
 
 # --- Sicherungs-Ordner auf dem Rechner (Docker-Verbund) ------------------------------------------
 # Die Docker-Platte kann mit allen Volumes verschwinden ("Clean up data", defekte VM-Platte) -> Sicherungen gehen in einen
@@ -845,7 +845,6 @@ _bkp_foreign_ids() {
 #   --create: <ordner> ist der Eltern-Ordner (z. B. iCloud Drive); Ziel nach _bkp_folder_target, fehlt es, wird es angelegt,
 #   die Schreibprobe laeuft dort, erst dann wird es gemerkt. Sicherungen eines anderen Schluessels bleiben, es gibt einen Hinweis.
 backup_cmd_host_dir() {
-  rt_is_compose || die "Der Sicherungs-Ordner auf dem Rechner gibt es nur im Docker-Verbund."
   if [ "$#" -eq 0 ]; then
     local d; d="$(_bkp_host_dir)"
     if [ -n "$d" ]; then printf '%s\n' "$d"; else log "Noch kein Sicherungs-Ordner gewählt."; fi
@@ -878,9 +877,8 @@ backup_cmd_host_dir() {
   fi
 }
 
-# _bkp_stale_notify — Verbund und klassisch: ist die Bezugszeit (backup_ref_epoch) aelter als BACKUP_STALE_S, bekommt der Owner eine
-#   Telegram-Nachricht mit dem festen Grund als Alltagssatz (nie ein Nutzerpfad oder Schluessel; Verbund: Ordnername, klassisch der feste
-#   Systemordner BACKUP_LOCAL_DIR, Texte `notify.lxc.*` ohne Start-App; der Systempfad ist kein Personenbezug). Nur tagsueber
+# _bkp_stale_notify — ist die Bezugszeit (backup_ref_epoch) aelter als BACKUP_STALE_S, bekommt der Owner eine
+#   Telegram-Nachricht mit dem festen Grund als Alltagssatz (nie ein Nutzerpfad oder Schluessel, nur der Ordnername). Nur tagsueber
 #   (BACKUP_NOTIFY_HOURS, Haushalts-Zeitzone; der Takt laeuft um 03:30 und danach stuendlich bis zum Erfolg), hoechstens alle
 #   20 h, ohne gewaehlten Ordner nur woechentlich (dort hilft taegliches Erinnern nicht). Sperre LAST_NOTIFY.
 #   Best-effort, immer rc 0.
@@ -905,13 +903,7 @@ _bkp_stale_notify() {
   folder="$(_bkp_host_dir)"; folder="${folder//\\//}"; folder="${folder##*/}"
   if [ "$ok_at" -gt 0 ]; then days=$(( (now - ok_at) / 86400 )); txt="$(backup_text notify.stale_since days "$days")"
   else txt="$(backup_text notify.stale_never)"; fi
-  if rt_is_compose; then
-    txt="${txt} $(backup_text "notify.reason.${reason}" folder "${folder:-?}")"
-  else
-    # Klassisch gibt es weder Start-App noch gewaehlten Ordner: eigene Texte, der Pfad ist der feste Systemordner.
-    case "$reason" in write|key) ;; *) reason=failed ;; esac
-    txt="${txt} $(backup_text "notify.lxc.${reason}" dir "$BACKUP_LOCAL_DIR")"
-  fi
+  txt="${txt} $(backup_text "notify.reason.${reason}" folder "${folder:-?}")"
   txt="${txt}"$'\n'"$(backup_text notify.guide url "$BACKUP_GUIDE_URL")"
   notify_owner_telegram "$txt" >/dev/null 2>&1 || return 0
   _bkp_state_set LAST_NOTIFY "$now"
@@ -929,30 +921,6 @@ _bkp_auto_due() {
   ok_at="$(read_env_value "$BACKUP_STATE_FILE" LAST_OK 2>/dev/null || true)"; case "$ok_at" in ''|*[!0-9]*) ok_at=0 ;; esac
   [ "$ok_at" -lt "$since" ]
 }
-# _bkp_local_rotate <ordner> <schluessel-id> — eigene alte Sicherungen im lokalen Ordner entfernen (Auswahl wie im Rechner-Ordner,
-#   _bkp_rotate_victims: Vorab-Sicherungen und Dateien fremder Schluessel bleiben liegen).
-_bkp_local_rotate() {
-  local v=() f
-  mapfile -t v < <(find "$1" -maxdepth 1 -type f -printf '%f\n' 2>/dev/null | _bkp_rotate_victims "$BACKUP_HOST_KEEP" "$2" || true)
-  for f in "${v[@]}"; do [ -n "$f" ] && { rm -f -- "$1/$f" || warn "Alte Sicherung '$f' ließ sich nicht entfernen."; }; done
-  return 0
-}
-_bkp_auto_local_run() {
-  local dir="$BACKUP_LOCAL_DIR" key kid copy=()
-  _bkp_copy_enabled && copy=(--notify-telegram)
-  if ! { mkdir -p "$dir" && chmod 0700 "$dir"; } 2>/dev/null; then
-    _bkp_state_set LAST_FAIL "$(date +%s)"; _bkp_state_set LAST_FAIL_REASON write
-    warn "Sicherungs-Ordner '${dir}' ließ sich nicht anlegen — nächster Versuch in einer Stunde."
-    return 0
-  fi
-  if ! ( cd "$dir" && backup_cmd_export ${copy[@]+"${copy[@]}"} ); then
-    warn "Tägliche Sicherung fehlgeschlagen — nächster Versuch in einer Stunde."
-    return 0
-  fi
-  key="$(_bkp_key)"   # ohne den Zeilenumbruch von psql: die ID entsteht aus dem reinen Schluessel (wie im Export)
-  kid="$(printf '%s' "$key" | backup_key_id)"
-  _bkp_local_rotate "$dir" "$kid"
-}
 # _bkp_heartbeat <current|attempted|nofolder> — Lebenszeichen der Sicherung (core.heartbeats) am Ende jedes Laufs, mit der
 #   letzten eigenen Sicherungs-Meldung (LAST_NOTIFY): der Waechter schweigt dann, statt doppelt zu melden. Ein von der
 #   Zeitgrenze abgebrochener Lauf erreicht diese Zeile nie und schreibt darum keins.
@@ -961,30 +929,18 @@ _bkp_heartbeat() {
   n="$(read_env_value "$BACKUP_STATE_FILE" LAST_NOTIFY 2>/dev/null || true)"; case "$n" in ''|*[!0-9]*) n='' ;; esac
   heartbeat_record backup "$1" '' "$(jq -nc --arg n "$n" 'if $n == "" then {} else {notified_at: ($n | tonumber)} end')"
 }
-# _bkp_auto_local <scheduled 0|1> — ein Versuch; danach in jedem Fall der Chat-Hinweis (prueft selbst, ob die Sicherung veraltet ist).
-_bkp_auto_local() {
-  _bkp_notify_reconcile
-  if [ "$1" = 1 ] && ! _bkp_auto_due; then _bkp_heartbeat current; return 0; fi
-  _bkp_auto_local_run
-  _bkp_resolve_db; _bkp_stale_notify
-  _bkp_heartbeat attempted
-  return 0
-}
 # backup_cmd_auto [--scheduled] — taegliche Sicherung.
-#   Verbund: in den Rechner-Ordner (Tick im master, update_runner.sh: stuendlich ab BACKUP_AUTO_AT). Ohne gemerkten Ordner nur
+#   In den Rechner-Ordner (Tick im master, update_runner.sh: stuendlich ab BACKUP_AUTO_AT). Ohne gemerkten Ordner nur
 #   der Vermerk "nofolder" (doctor ROT + Chat-Hinweis statt Dialog); jeder Fehler nur als Warnung, damit der Tick weiterlaeuft.
 #   Danach ggf. die Erinnerung bei veralteter Sicherung (_bkp_stale_notify).
-#   Klassisch (systemd): nach BACKUP_LOCAL_DIR.
-#   Beide Betriebsarten: zuerst, bei jedem Lauf, der Abgleich der Kopie-Nachricht (_bkp_notify_reconcile); bei Schalter an
-#   geht die neue Sicherung danach in die Kopie im Owner-Chat (--notify-telegram). `--scheduled` (Timer lifeagents-backup
-#   bzw. Tick, stuendlich ab BACKUP_AUTO_AT) sichert nicht noch einmal, wenn seit BACKUP_AUTO_AT schon eine Sicherung gelang;
-#   ohne die Option sichert der Aufruf immer. Immer rc 0 (Fehler stehen in backup.state).
+#   Zuerst, bei jedem Lauf, der Abgleich der Kopie-Nachricht (_bkp_notify_reconcile); bei Schalter an geht die neue Sicherung
+#   danach in die Kopie im Owner-Chat (--notify-telegram). `--scheduled` (der Tick) sichert nicht noch einmal, wenn seit
+#   BACKUP_AUTO_AT schon eine Sicherung gelang; ohne die Option sichert der Aufruf immer. Immer rc 0 (Fehler stehen in backup.state).
 backup_cmd_auto() {
   local scheduled=0 a
   for a in "$@"; do
     case "$a" in --scheduled) scheduled=1 ;; *) die "Unbekannte Option: $a" ;; esac
   done
-  if ! rt_is_compose; then _bkp_auto_local "$scheduled"; return 0; fi
   _bkp_notify_reconcile
   if [ "$scheduled" = 1 ] && ! _bkp_auto_due; then _bkp_heartbeat current; return 0; fi
   local st=attempted copy=()
@@ -1026,9 +982,8 @@ backup_cmd_export() {
     esac
   done
   if [ "$want_host" -eq 1 ] && [ -n "$out" ]; then die "Entweder ein Pfad im System oder --to-host — nicht beides."; fi
-  if rt_is_compose && [ -z "$out" ]; then want_host=1; fi
+  if [ -z "$out" ]; then want_host=1; fi
   if [ "$want_host" -eq 1 ]; then
-    rt_is_compose || die "--to-host gibt es nur im Docker-Verbund."
     [ -n "$host" ] || host="$(_bkp_host_dir)"
     [ -n "$host" ] || _bkp_fail folder "Kein Sicherungs-Ordner auf dem Rechner gewählt — einmalig: lifeagents backup host-dir <ordner>"
     local hprob; hprob="$(_bkp_folder_problem "$host")"
@@ -1064,8 +1019,8 @@ backup_cmd_export() {
     _bkp_qual_ok "$t" || { warn "Ueberspringe ungueltigen Tabellennamen: $t"; continue; }
     dump_args+=( -t "$t" )
   done <<< "$bulk"
-  # pg_dump laeuft als postgres (runuser/Peer-Auth) und darf das root-eigene 0700-tmpfs nicht beschreiben
-  # -> Ausgabe auf stdout, die root-Shell leitet in die Datei um (postgres fasst das Verzeichnis nie an).
+  # pg_dump laeuft im Datenbank-Container und sieht das tmpfs des master nicht -> Ausgabe auf stdout, die Shell im master
+  # leitet in die Datei um.
   # stderr erst nach dem Lauf gefiltert ausgeben (_bkp_pgdump_stderr), der Exit-Code bleibt der von pg_dump.
   local dump_rc=0
   pg_su_exec pg_dump -d "$N8N_DB_NAME" -a --disable-triggers -Fc "${dump_args[@]}" > "$tmp/data.dump" 2> "$tmp/dump.err" || dump_rc=$?
@@ -1111,7 +1066,8 @@ backup_cmd_export() {
   # Defaults als eigene Guards (nicht inline ${x:-{}} — bash matcht dort die erste '}' als Expansions-Ende
   # und haengt bei nicht-leerem Wert ein Streu-'}' an -> ungueltiges JSON fuer jq --argjson).
   # release + migrations (angewandte V__ je Paket): Felder nur dazu, bundle_format bleibt 2 (Leser pruefen nur das Format).
-  #   release waehlt beim Restore den Satz; migrations hat noch keinen Leser: Voraussetzung fuer das Vorwaerts-Wiederherstellen
+  #   release waehlt beim Restore den Satz; migrations hat noch keinen Leser (ein kuenftiger Leser beachtet die Baseline: Eintraege
+  #   unter LA_SCHEMA_BASELINE, apply_schema.sh, gibt es auf frischen Installationen nicht): Voraussetzung fuer das Vorwaerts-Wiederherstellen
   #   (Kopf *Versions-Sperre*), sonst wuesste eine Sicherung nicht, welche Migrationen sie schon hatte.
   local mig_json
   mig_json="$(_bkp_psql_scalar "SELECT COALESCE(jsonb_object_agg(package, vs), '{}'::jsonb) FROM (SELECT package, jsonb_agg(version ORDER BY version) AS vs FROM core.schema_version WHERE kind = 'versioned' GROUP BY package) x")"
@@ -1290,8 +1246,7 @@ _bkp_brought_key() {
     _bkp_rdie "$_BKP_TRY_CODE" "${_BKP_TRY_MSG} ${un}" --arg id "$fkid" --argjson line "${_BKP_TRY_LINE:-0}" --argjson token "$( [ "$_BKP_TRY_ERR" = token ] && echo true || echo false)"
   fi
   if [ "$_BKP_JSON" = 1 ] || ! ui_interactive; then
-    if rt_is_compose; then cmd="$(rt_master_cli_hint) backup restore <datei> --key-stdin < Notfallblatt.txt"
-    else cmd="lifeagents backup restore <datei> --key-stdin < notfallblatt.txt"; fi
+    cmd="$(rt_master_cli_hint) backup restore <datei> --key-stdin < Notfallblatt.txt"
     _bkp_rdie key_needed "$(backup_text msg.no_tty cmd "$cmd") ${un}" --arg id "$fkid"
   fi
   if [ -n "$fkid" ]; then parsed="$(backup_text ask.intro_id id "$fkid")"; else parsed="$(backup_text ask.intro)"; fi
@@ -1689,29 +1644,17 @@ backup_cmd_restore() {
   if [ "$detach" = 1 ] && { [ "$force" != 1 ] || [ "$_BKP_JSON" != 1 ] || [ "$plan" = 1 ]; }; then
     die "--detach braucht --yes und --json (Start-App) und schliesst --plan aus."
   fi
-  # Picker bei fehlendem Argument: *.nla.enc aus cwd + /root — realpath-dedupe (als root ist cwd oft
-  # /root selbst, sonst Dubletten), dann absteigend nach Basename sortiert (der traegt den
-  # Timestamp -> neueste zuerst; eine Voll-Pfad-Sortierung liesse das Verzeichnis-Praefix
-  # dominieren). Danach laufen Wipe-Uebersicht + 'ja'-Confirm unveraendert.
-  # Kein Treffer/Abbruch -> unveraenderte Usage.
-  if [ "$in_stdin" = 0 ] && rt_is_compose && { [ -z "$enc" ] || [ ! -r "$enc" ]; }; then from_host=1; fi
-  if [ -z "$enc" ] && [ "$in_stdin" = 0 ] && [ "$_BKP_JSON" = 0 ] && [ "$from_host" -eq 1 ] && ui_interactive; then
+  # Fehlt die Datei oder ist sie im master nicht lesbar, ist sie ein Name im Rechner-Ordner (die Docker-Platte haelt keine
+  # Sicherungen). Picker bei fehlendem Argument: Auswahl aus dem Rechner-Ordner; danach laufen Wipe-Uebersicht + 'ja'-Confirm
+  # unveraendert. Kein Treffer/Abbruch -> unveraenderte Usage.
+  if [ "$in_stdin" = 0 ] && { [ -z "$enc" ] || [ ! -r "$enc" ]; }; then from_host=1; fi
+  if [ -z "$enc" ] && [ "$in_stdin" = 0 ] && [ "$_BKP_JSON" = 0 ] && ui_interactive; then
     ensure_gum
     local _hd _hpick
     _hd="$(_bkp_host_dir)"
     [ -n "$_hd" ] || die "Kein Sicherungs-Ordner auf dem Rechner gewählt — Datei mit vollem Pfad angeben: lifeagents backup restore --from-host <ordner>/<datei>"
     _hpick="$(rt_host_ls "$(_bkp_hd "$_hd")" | _bkp_pick_lines | ui_choose 'Backup wiederherstellen (Wipe-Uebersicht + Bestaetigung folgen):' 0 || true)"
     [ -n "$_hpick" ] && enc="$_hpick"
-  elif [ -z "$enc" ] && [ "$in_stdin" = 0 ] && [ "$_BKP_JSON" = 0 ] && ui_interactive; then
-    ensure_gum
-    local _pick
-    _pick="$( { ls -1 -- *.nla.enc /root/*.nla.enc 2>/dev/null || true; } \
-      | while IFS= read -r f; do realpath -- "$f" 2>/dev/null; done | sort -u \
-      | while IFS= read -r f; do printf '%s\t%s\n' "$(basename -- "$f")" "$f"; done \
-      | sort -t "$(printf '\t')" -k1,1 -r \
-      | while IFS=$'\t' read -r b f; do printf '%s   (%s)\t%s\n' "$b" "$f" "$f"; done \
-      | ui_choose 'Backup wiederherstellen (Wipe-Uebersicht + Bestaetigung folgen):' 0 || true)"
-    [ -n "$_pick" ] && enc="$_pick"
   fi
   [ -n "$enc" ] || _bkp_rdie unreadable "Usage: lifeagents backup restore <datei.nla.enc> [--from-host] [--key-stdin] [--yes]"
   local host_src=""
@@ -1825,7 +1768,7 @@ backup_cmd_restore() {
   local adopt_id=''; [ -n "$brought" ] && adopt_id="$(printf '%s' "$brought" | backup_key_id)"
   # Ohne Ordner keine Vorab-Sicherung -> mit eigenen Daten keine Wiederherstellung (die Daten waeren ohne Rueckweg weg).
   # Schon im Probelauf, damit die Vorschau gar nicht erst zum Bestaetigen einlaedt.
-  if [ "$has_data" = 1 ] && [ "$parts_only" != 1 ] && rt_is_compose && [ -z "$(_bkp_host_dir)" ]; then
+  if [ "$has_data" = 1 ] && [ "$parts_only" != 1 ] && [ -z "$(_bkp_host_dir)" ]; then
     _bkp_rdie nofolder "Es sind schon eigene Daten da, aber kein Sicherungs-Ordner gewählt — erst einen wählen, dann wird vor dem Ersetzen gesichert."
   fi
 
@@ -1963,12 +1906,7 @@ _bkp_rs_apply() {
   # die Update-Sperre ist geerbt (LIFEAGENTS_UPDATE_LOCK_HELD).
   if [ "$has_data" = 1 ]; then
     log "Sichere die jetzigen Daten vor dem Ersetzen ..."
-    if rt_is_compose; then
-      ( backup_cmd_export --to-host ) || _bkp_rdie safety "Die Sicherung der jetzigen Daten ist fehlgeschlagen — nichts ersetzt."
-    else
-      mkdir -p /var/backups/lifeagents && chmod 0700 /var/backups/lifeagents 2>/dev/null || true
-      ( cd /var/backups/lifeagents && backup_cmd_export ) || _bkp_rdie safety "Die Sicherung der jetzigen Daten ist fehlgeschlagen — nichts ersetzt."
-    fi
+    ( backup_cmd_export --to-host ) || _bkp_rdie safety "Die Sicherung der jetzigen Daten ist fehlgeschlagen — nichts ersetzt."
   fi
 
   # --- (4) Atomarer Restore: TRUNCATE + pg_restore-SQL + fn + Count-Verify in einer psql -1-TX ---
@@ -1988,8 +1926,8 @@ _bkp_rs_apply() {
   done <<< "$bulk"
   [ -z "$trunc" ] || printf 'TRUNCATE %s CASCADE;\n' "$trunc" >> "$restore_sql"
   # (b) pg_restore -> SQL-Text (kein eigener DB-Connect; laeuft so in unserer einen TX).
-  # pg_restore (postgres via runuser) liest die Archiv-Datei nicht direkt (root-eigenes 0700-tmpfs) -> die
-  # root-Shell oeffnet sie per stdin-Redirect; pg_restore -f - schreibt das SQL auf stdout (in unsere EINE TX).
+  # pg_restore (im Datenbank-Container) sieht das tmpfs des master nicht -> die Shell im master oeffnet die Archiv-Datei
+  # per stdin-Redirect; pg_restore -f - schreibt das SQL auf stdout (in unsere EINE TX).
   #     Erklaerte Aufbau-Aenderungen (_bkp_skip_tables, _bkp_col_changes): Tabellen fallen aus dem Strom (ihr Stand hier
   #     bleibt), Spalten fallen weg bzw. tragen den neuen Namen. Das Protokoll nennt nur, was die Sicherung wirklich traegt.
   local skip chg ct cc ck cn; skip="$(_bkp_skip_tables)"; chg="$(_bkp_col_changes)"
@@ -2043,8 +1981,8 @@ _bkp_rs_apply() {
     printf 'END $verify$;\n'
   } >> "$restore_sql"
 
-  # psql (postgres via runuser) liest das Skript ueber stdin (`-f -`; root oeffnet die Datei) — kein Dateipfad (das root-eigene
-  # 0700-tmpfs ist fuer postgres nicht traversierbar). -1 = eine TX ueber den ganzen Strom; `-f -` statt nacktem stdin, weil
+  # psql (im Datenbank-Container) liest das Skript ueber stdin (`-f -`; die Shell im master oeffnet die Datei) — kein
+  # Dateipfad (das tmpfs des master sieht der Container nicht). -1 = eine TX ueber den ganzen Strom; `-f -` statt nacktem stdin, weil
   # psql -1 nur fuer -c/-f zusagt. Ein mitgebrachter Schluessel steht vorn im Strom (\set), nie in restore.sql. stderr geht
   # in den tmpfs, damit ein Sperr-Timeout als busy erkennbar ist (Fehlertext enthaelt nie den Schluessel: \set echot nicht).
   if { if [ -n "$brought" ]; then
@@ -2108,7 +2046,7 @@ _bkp_restore_parts() {
   fi
   [ -n "$bad" ] || return 0
   warn "Nicht übernommen:${bad} — die Daten sind eingespielt; 'lifeagents backup restore <datei> --parts' holt es nach."
-  _bkp_state_set LAST_RESTORE_PARTS "${bad# }"   # restore-status parts_failed; move apply holt sie nach
+  _bkp_state_set LAST_RESTORE_PARTS "${bad# }"   # restore-status parts_failed
   return 1
 }
 
@@ -2233,10 +2171,10 @@ lifeagents backup <verb> — Backup/Restore der Nutzerdaten (verschluesselt, pak
                            neue Datei an (nur für root lesbar), --file - schreibt auf stdout. Ausdrucken oder im
                            Passwort-Manager ablegen — ohne den Schlüssel lässt sich keine Sicherung öffnen.
   key --token              Nur der Notfallschlüssel als eine Zeile (zum Kopieren in den Passwort-Manager).
-  auto [--scheduled]       Tägliche Sicherung jetzt machen (Docker: in den Rechner-Ordner, ohne Ordner nur ein Vermerk; LXC/Server:
-                           nach /var/backups/lifeagents/daily). --scheduled (nur der Timer) tut nichts, wenn heute schon eine gelang.
+  auto [--scheduled]       Tägliche Sicherung jetzt machen (in den Rechner-Ordner, ohne Ordner nur ein Vermerk). --scheduled
+                           (nur der Takt im master) tut nichts, wenn heute schon eine gelang.
 
-Nur im Docker-Verbund (Mac/Windows-App) — Sicherungen liegen in einem Ordner AUF DEM RECHNER, nicht auf der Docker-Platte:
+Sicherungen liegen in einem Ordner AUF DEM RECHNER, nicht auf der Docker-Platte:
   host-dir [<ordner>]      Sicherungs-Ordner auf dem Rechner zeigen bzw. setzen (absoluter Pfad, wird auf Schreibrecht geprüft).
   export [--to-host [<ordner>]]
                            Ohne Pfad schreibt der Verbund immer in den Rechner-Ordner (behält die letzten 14 Sicherungen
@@ -2250,13 +2188,9 @@ Nur im Docker-Verbund (Mac/Windows-App) — Sicherungen liegen in einem Ordner A
   restore <datei> --parts  Nur Gespräche, Einstellungen und Zugänge aus der Sicherung nachholen (die Daten bleiben, wie sie sind),
                            wenn ein Teil beim Einspielen scheiterte (restore-status: parts_failed).
   fingerprint              Vergleichswerte des ganzen Sicherungs-Umfangs (Zeilen + Prüfsummen, nie Werte); gleich vor dem
-                           Sichern und nach dem Einspielen = alles wie vorher (auch lifeagents move check).
+                           Sichern und nach dem Einspielen = alles wie vorher.
 
-Automatisch (LXC/Server, klassischer Betrieb) — läuft von selbst, nichts einzurichten: der Timer lifeagents-backup sichert täglich ab
-03:30 (Haushalts-Zeitzone) nach /var/backups/lifeagents/daily und behält die letzten 14. Verlauf: journalctl -u lifeagents-backup;
-Stand: lifeagents doctor.
-
-Kopie im Telegram-Chat (beide Betriebsarten): nach jeder automatischen Sicherung tauscht der Bot die Datei in einer angehefteten
+Kopie im Telegram-Chat: nach jeder automatischen Sicherung tauscht der Bot die Datei in einer angehefteten
 Nachricht aus (keine neue Nachricht). Aus: Knopf an der Nachricht oder lifeagents config set cron_enable backup_telegram_copy false;
 wieder an: /reminders im Chat oder derselbe Befehl mit true.
 

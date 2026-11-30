@@ -83,7 +83,7 @@ BEGIN
     END LOOP;
 END $$;
 
--- Bestand bereinigen (V036, idempotent): Denkbloecke aus allen Zeilen, handgesetzte Vorgaenger der Sperre abraeumen.
+-- Bestand bereinigen (idempotent): Denkbloecke aus allen Zeilen, handgesetzte Vorgaenger der Sperre abraeumen.
 --   Rueckgabe: Zahl der bereinigten Zeilen.
 CREATE OR REPLACE FUNCTION agent.fn_chat_memory_cleanup()
 RETURNS bigint LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$

@@ -24,7 +24,7 @@ DECLARE
   v_obs  core.heartbeat_observer%ROWTYPE;
   r      jsonb;
 BEGIN
-  PERFORM core.fn_heartbeat_record('{"signal":"loop","status":"ok","runtime":"systemd","help_url":"https://example.org/h"}');
+  PERFORM core.fn_heartbeat_record('{"signal":"loop","status":"ok","help_url":"https://example.org/h"}');
   UPDATE core.heartbeats SET incident_at = v_inc WHERE signal = 'loop';
 
   -- ===== 1) sent=true =====

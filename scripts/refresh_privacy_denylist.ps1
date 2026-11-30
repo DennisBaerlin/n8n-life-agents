@@ -11,14 +11,12 @@
 # Usage (Zugang zum Produktiv-System aus der .env des Haupt-Checkouts: LIVE_INSTANCE_HOST/_USER/_SSH_KEY):
 #   .\scripts\refresh_privacy_denylist.ps1 -Preview     # nichts schreiben, nur Treffer im getrackten Baum als Datei:Zeile melden
 #   .\scripts\refresh_privacy_denylist.ps1              # Liste aktualisieren
-#   .\scripts\refresh_privacy_denylist.ps1 -Container lifeagents-n8ntest-xx   # klassisches Test-Substrat statt Instanz
 #   .\scripts\refresh_privacy_denylist.ps1 -Local -Project <name>             # lokaler Test-Verbund (Projektname = Container-Praefix)
-# Die Laufzeit des Ziels (klassisch/Docker-Verbund) erkennt scripts/lib/live_read.ps1 selbst.
+# Zugang und Vorab-Pruefung des Verbunds auf dem Ziel: scripts/lib/live_read.ps1.
 # Exit-Code: 0 = ok; 1 = Zugang fehlt, Quelle nicht lesbar oder keine Werte der Art name/date gelesen (Liste bleibt unveraendert);
 # bei -Preview Anzahl der Treffer-Zeilen.
 param(
     [switch]$Preview,
-    [string]$Container,
     [switch]$Local,
     [string]$Project = 'lifeagents'
 )
@@ -33,10 +31,9 @@ $localDir = Join-Path $MainRoot '.local'
 $target = Join-Path $localDir 'privacy_denylist.generated.txt'
 $sqlFile = Join-Path $PSScriptRoot 'lib\privacy_terms.sql'
 
-# SQL lesend auf dem Ziel (klassisch oder Verbund, scripts/lib/live_read.ps1); Zeilen "art<TAB>wert".
+# SQL lesend auf dem Ziel (scripts/lib/live_read.ps1); Zeilen "art<TAB>wert".
 # stderr bleibt draussen: eine psql-Fehlermeldung kann Werte zitieren.
-if ($Container) { $liveTarget = New-LiveTarget 'container' $Project $null $Container }
-elseif ($Local) { $liveTarget = New-LiveTarget 'local' $Project }
+if ($Local) { $liveTarget = New-LiveTarget 'local' $Project }
 else {
     $access = Get-LiveAccess $MainRoot
     if (-not $access) { Write-Host 'LIVE_INSTANCE_HOST oder LIVE_INSTANCE_SSH_KEY fehlt in der .env des Haupt-Checkouts (kein Rueckfall auf DEV_INSTANCE_*: das ist die Entwickler-Instanz, siehe .env.example).' -ForegroundColor Red; exit 1 }

@@ -6,7 +6,8 @@
 $ErrorActionPreference = 'Stop'
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 $gates = Join-Path $repo 'scripts\dev\run_free_gates.ps1'
-$env:N8NTEST_CONTAINER = 'rfg-filter-test'; $env:N8NTEST_PORT = '1'; $env:DBTEST_CONTAINER = 'rfg-filter-test-db'; $env:DBTEST_PG_PORT = '1'
+$env:N8NTEST_CONTAINER = 'rfg-filter-test'; $env:N8NTEST_PORT = '1'; $env:N8NTEST_STACK_PORTS = '57510-57519'
+$env:DBTEST_CONTAINER = 'rfg-filter-test-db'; $env:DBTEST_PG_PORT = '1'
 $failed = 0
 function Assert-That([bool]$Cond, [string]$Name) {
     if ($Cond) { Write-Host "  [PASS] $Name" -ForegroundColor Green } else { Write-Host "  [FAIL] $Name" -ForegroundColor Red; $script:failed++ }
@@ -45,30 +46,16 @@ Assert-That $threw 'unbekannte Suite wirft'
 $threw = $false; try { [void](& $gates -ListPlan -Suites infra -Parallel) } catch { $threw = $true }
 Assert-That $threw '-Suites mit -Parallel wirft'
 
-# Unterbau: compose verlangt die Spanne des Kerns (sonst liefe der Verbund-Bootstrap erst nach den Mocks rot); ein falscher Wert wirft.
-$prevRt = $env:N8NTEST_RUNTIME; $prevSp = $env:N8NTEST_STACK_PORTS
+# Der Verbund verlangt die Spanne des Kerns (sonst liefe der Bootstrap erst nach den Mocks rot); eine zu kurze Spanne wirft.
+$prevSp = $env:N8NTEST_STACK_PORTS
 try {
     $env:N8NTEST_STACK_PORTS = $null
-    $threw = $false; try { [void](& $gates -ListPlan -Runtime compose) } catch { $threw = "$_" -match 'N8NTEST_STACK_PORTS' }
-    Assert-That $threw '-Runtime compose ohne N8NTEST_STACK_PORTS wirft mit Namen'
-    $env:N8NTEST_RUNTIME = 'compose'
     $threw = $false; try { [void](& $gates -ListPlan) } catch { $threw = "$_" -match 'N8NTEST_STACK_PORTS' }
-    Assert-That $threw 'N8NTEST_RUNTIME=compose ohne -Runtime gilt ebenso'
-    $env:N8NTEST_RUNTIME = 'systemd'
-    $threw = $false; try { [void](& $gates -ListPlan) } catch { $threw = $true }
-    Assert-That $threw 'unbekannter N8NTEST_RUNTIME wirft'
-    $env:N8NTEST_RUNTIME = $null; $env:N8NTEST_STACK_PORTS = '57510-57519'
-    Assert-That (@(Get-Plan @{ Runtime = 'compose' }).Count -eq $all.Count) '-Runtime compose mit Spanne: Plan wie klassisch'
-    # Das Skript laeuft im Prozess des Aufrufers: -Runtime darf dort nichts zuruecklassen (sonst baute der naechste Lauf ohne
-    # -Runtime still den Verbund).
-    Assert-That ($null -eq $env:N8NTEST_RUNTIME) '-Runtime laesst N8NTEST_RUNTIME in der Shell unveraendert'
-    $env:N8NTEST_STACK_PORTS = $null
-    $threw = $false; try { [void](& $gates -ListPlan -Runtime Compose) } catch { $threw = "$_" -match 'N8NTEST_STACK_PORTS' }
-    Assert-That $threw '-Runtime Compose (gross) gilt als compose'
+    Assert-That $threw 'ohne N8NTEST_STACK_PORTS wirft mit Namen'
     $env:N8NTEST_STACK_PORTS = '5860-5862'
-    $threw = $false; try { [void](& $gates -Runtime compose -Parallel) } catch { $threw = "$_" -match 'vier Ports' }
+    $threw = $false; try { [void](& $gates -Parallel) } catch { $threw = "$_" -match 'vier Ports' }
     Assert-That ($threw -and -not (Test-Path (Join-Path $repo '.local\run_free_gates.lock'))) '-Parallel mit zu kurzer Spanne wirft vor der Sperre (keine Sperrdatei)'
-} finally { $env:N8NTEST_RUNTIME = $prevRt; $env:N8NTEST_STACK_PORTS = $prevSp }
+} finally { $env:N8NTEST_STACK_PORTS = $prevSp }
 
 # Bricht eine Suite mit throw ab, muss der Grund lesbar im Suite-Log stehen (Windows PowerShell 5.1 ohne Profil schreibt `*>` als
 # UTF-16; ein Anhang in anderer Kodierung waere Zeichensalat). Invoke-Gate kommt aus dem Skript selbst (AST), ohne dass es laeuft.

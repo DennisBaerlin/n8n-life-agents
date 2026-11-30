@@ -105,51 +105,14 @@ exit 1
     $mk = 'MARKER-FOUND'
     Write-Env 'devbox.example.invalid' 'livebox.example.invalid'
 
-    Write-Host 'Ohne Merkdatei: Abbruch vor jedem Schreiben'
-    Set-GuardAnswer "MARKER-MISSING`nHOST=devbox`n"
-    $r = Invoke-Sandboxed 'scripts\reset_dev_instance.ps1'
-    Assert-True 'Exit ungleich 0' ($r.Code -ne 0) "Code=$($r.Code)"
-    Assert-True 'genau ein ssh-Aufruf (nur die Abfrage)' ($r.Calls.Count -eq 1 -and $r.Calls[0] -match '^ssh ') ($r.Calls -join ' | ')
-    Assert-True 'kein Schreibzugriff (scp, mkdir, rm, chmod, Umleitung)' (Test-NoWrite $r) ($r.Calls -join ' | ')
-    Assert-True 'Meldung nennt Merkdatei und den Befehl zum Anlegen' ($r.Text -match '/etc/lifeagents-dev-instance' -and $r.Text -match 'printf') $r.Text
-    Assert-True 'ssh prueft den Host-Key streng (eine Nutzer-Config mit "no" darf ihn nicht abschalten)' ($r.Calls[0] -match 'StrictHostKeyChecking=yes') ($r.Calls -join ' | ')
-
-    Write-Host 'Auch -KeepInstance schreibt (Upload) und ist gesperrt'
-    $r = Invoke-Sandboxed 'scripts\reset_dev_instance.ps1' @('-KeepInstance')
-    Assert-True 'Exit ungleich 0, nur die Abfrage' ($r.Code -ne 0 -and $r.Calls.Count -eq 1 -and (Test-NoWrite $r)) ($r.Calls -join ' | ')
-
-    Write-Host 'Merkdatei eines anderen Rechners (kopiert/geklont): Abbruch'
-    Set-GuardAnswer "$mk`nlifeagents-dev-instance: otherbox`ndata: test-only`nHOST=devbox`n"
-    $r = Invoke-Sandboxed 'scripts\reset_dev_instance.ps1'
-    Assert-True 'Exit ungleich 0, nur die Abfrage' ($r.Code -ne 0 -and $r.Calls.Count -eq 1 -and (Test-NoWrite $r)) ($r.Calls -join ' | ')
-
-    Write-Host 'Merkdatei ohne Testdaten-Zusage: Abbruch'
-    Set-GuardAnswer "$mk`nlifeagents-dev-instance: devbox`nHOST=devbox`n"
-    $r = Invoke-Sandboxed 'scripts\reset_dev_instance.ps1'
-    Assert-True 'Exit ungleich 0, nur die Abfrage' ($r.Code -ne 0 -and $r.Calls.Count -eq 1 -and (Test-NoWrite $r)) ($r.Calls -join ' | ')
-
-    Write-Host 'DEV und LIVE zeigen auf dasselbe Ziel: Abbruch ohne einen ssh-Aufruf'
-    Write-Env 'LiveBox.example.invalid' 'livebox.example.invalid'
-    Set-GuardAnswer "$mk`nlifeagents-dev-instance: devbox`ndata: test-only`nHOST=devbox`n"
-    $r = Invoke-Sandboxed 'scripts\reset_dev_instance.ps1'
-    Assert-True 'Exit ungleich 0, kein Aufruf' ($r.Code -ne 0 -and $r.Calls.Count -eq 0) ($r.Calls -join ' | ')
-    Assert-True 'Meldung nennt LIVE_INSTANCE_HOST' ($r.Text -match 'LIVE_INSTANCE_HOST') $r.Text
-
-    Write-Host 'DEV als Adresse, LIVE als Name desselben Rechners: Abbruch ohne ssh-Aufruf'
-    Write-Env '127.0.0.1' 'localhost'
-    $r = Invoke-Sandboxed 'scripts\reset_dev_instance.ps1'
-    Assert-True 'Exit ungleich 0, kein Aufruf' ($r.Code -ne 0 -and $r.Calls.Count -eq 0) ($r.Calls -join ' | ')
-
-    Write-Host 'Gueltige Merkdatei: Sperre laesst durch (der naechste ssh-Aufruf ist der erste Schreibschritt)'
+    Write-Host 'reset_dev_instance.ps1 ist stillgelegt: Abbruch ohne einen ssh-Aufruf'
     Write-Env 'devbox.example.invalid' 'livebox.example.invalid'
     Set-GuardAnswer "$mk`nlifeagents-dev-instance: devbox`ndata: test-only`nHOST=devbox`n"
-    $r = Invoke-Sandboxed 'scripts\reset_dev_instance.ps1'
-    Assert-True 'zweiter ssh-Aufruf legt den Ordner an' ($r.Calls.Count -ge 2 -and $r.Calls[1] -match 'mkdir -p') ($r.Calls -join ' | ')
-
-    Write-Host 'Ohne LIVE_INSTANCE_* (Sperre prueft dann nur die Merkdatei)'
-    Write-Env 'devbox.example.invalid' ''
-    $r = Invoke-Sandboxed 'scripts\reset_dev_instance.ps1'
-    Assert-True 'Merkdatei gueltig -> weiter' ($r.Calls.Count -ge 2 -and $r.Calls[1] -match 'mkdir -p') ($r.Calls -join ' | ')
+    foreach ($args2 in @(@(), @('-KeepInstance'))) {
+        $r = Invoke-Sandboxed 'scripts\reset_dev_instance.ps1' $args2
+        Assert-True "Exit ungleich 0, kein Aufruf ($($args2 -join ' '))" ($r.Code -ne 0 -and $r.Calls.Count -eq 0) ($r.Calls -join ' | ')
+        Assert-True 'Meldung nennt den Verbund-Weg' ($r.Text -match 'stillgelegt' -and $r.Text -match 'bootstrap_test_stack') $r.Text
+    }
 
     Write-Host 'Privacy-Liste liest nur LIVE_INSTANCE_*, kein stiller Rueckfall auf DEV_INSTANCE_*'
     Write-Env 'devbox.example.invalid' ''

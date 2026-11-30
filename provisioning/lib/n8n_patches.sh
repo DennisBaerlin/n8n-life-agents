@@ -1,20 +1,16 @@
 # shellcheck disable=SC2034  # N8N_PATCH_CHANGED liest install_n8n_unit (install_n8n.sh, gesourct): Neustart nach angewendeter Korrektur
-# n8n_patches.sh — gezielte Korrekturen an der npm-global installierten n8n, bis n8n sie selbst liefert.
+# n8n_patches.sh — gezielte Korrekturen an Dateien des n8n-Images, bis n8n sie selbst liefert.
 # Gesourct von provision.sh (apply_n8n_patches in install_n8n) + doctor.sh (n8n_patch_status, read-only).
 #
-# Warum ein eigener Mechanismus: n8n laeuft als `npm install -g` ohne eigenes
-# Projekt-Manifest -> patch-package/pnpm patch/npm overrides greifen nicht ohne Umbau (Fork, anderer ExecStart).
-# Etabliertes Muster stattdessen: idempotenter, verankerter Ersatz (Ansible `replace`) mit Fingerabdruck der ganzen
-# Datei vorher und nachher (strenger als ein Diff-Kontext, kein Zusatzpaket wie `patch`):
-#   Datei = bekannte Original-Fassung  -> jede Anker-Stelle woertlich ersetzen (je genau ein Vorkommen),
-#                                         <datei>.orig behalten, Ergebnis-Hash pruefen
-#   Datei = bekannte gepatchte Fassung -> nichts tun (Zweitlauf = no-op)
-#   Leit-Anker fehlt                   -> nichts tun; n8n hat die Stelle geaendert (vermutlich behoben) -> pruefen
-#   sonst (unbekannte Fassung)         -> nichts anfassen, warnen; doctor meldet ROT
-# Ein npm-Reinstall/Update ersetzt die Datei -> install_n8n ruft apply_n8n_patches bei jedem Lauf nach
-# ensure_n8n_package. n8n-Pin-Wechsel: Hashes je Patch neu pruefen bzw. den Patch loeschen (provisioning/CLAUDE.md).
+# Warum ein eigener Mechanismus: n8n liegt im unveraenderlichen Image n8nio/n8n (kein eigenes Image, kein Projekt-Manifest)
+# -> patch-package/pnpm patch/npm overrides greifen nicht. Etabliertes Muster stattdessen: idempotenter, verankerter Ersatz
+# (Ansible `replace`) mit Fingerabdruck der ganzen Datei vorher und nachher (strenger als ein Diff-Kontext, kein Zusatzpaket
+# wie `patch`). Das Ergebnis liegt als Korrektur-Ordner im Volume n8n_patches; compose.yml haengt ihn ueber das Original:
+#   Image-Datei = bekannte Original-Fassung -> jede Anker-Stelle woertlich ersetzen (je genau ein Vorkommen), Ergebnis-Hash pruefen
+#   sonst                                   -> unveraenderte Kopie ablegen, warnen; doctor meldet den Status der Live-Datei
+# n8n-Pin-Wechsel: Hashes je Patch neu pruefen bzw. den Patch loeschen (provisioning/CLAUDE.md).
 #
-# Tabelle: id|Pfad relativ zu `npm root -g`|sha256 Original|sha256 gepatcht|Grund (Issue)
+# Tabelle: id|Pfad relativ zum globalen npm-root des n8n-Images|sha256 Original|sha256 gepatcht|Grund (Issue)
 # Ersatz-Paare je id in _n8n_patch_pairs (JSON [[anker, ersatz], ...], woertlich, kein Regex); der erste Anker ist
 # der Leit-Anker fuer die Status-Erkennung.
 N8N_PATCHES=(
@@ -84,23 +80,21 @@ _n8n_patch_field() {
 # n8n_patch_ids -> alle Patch-ids, je Zeile eine
 n8n_patch_ids() { local row; for row in "${N8N_PATCHES[@]}"; do printf '%s\n' "${row%%|*}"; done; }
 
-# n8n_patch_file <id> -> absoluter Pfad (Fehler, wenn npm fehlt). compose: Pfad im n8n-Image (dessen globales npm-root;
-#   compose.yml legt die gepatchte Datei genau dort ueber das Original, contract_lint 33 haelt beide gleich).
+# n8n_patch_file <id> -> absoluter Pfad im n8n-Image (dessen globales npm-root; compose.yml legt den Korrektur-Ordner genau
+#   dort ueber das Original, contract_lint 33 haelt beide gleich).
 N8N_IMAGE_NPM_ROOT="${N8N_IMAGE_NPM_ROOT:-/usr/local/lib/node_modules}"
 n8n_patch_file() {
-  local root
-  if rt_is_compose; then root="$N8N_IMAGE_NPM_ROOT"; else root="$(npm root -g 2>/dev/null || true)"; fi
-  [ -n "$root" ] || return 1
-  printf '%s/%s' "$root" "$(_n8n_patch_field "$1" 2)"
+  [ -n "$N8N_IMAGE_NPM_ROOT" ] || return 1
+  printf '%s/%s' "$N8N_IMAGE_NPM_ROOT" "$(_n8n_patch_field "$1" 2)"
 }
 
-# n8n_patch_status <id> -> original | patched | changed | unknown | missing   (read-only; compose: die Datei, wie der
-#   laufende n8n-Container sie sieht, also inkl. Patch-Mount)
+# n8n_patch_status <id> -> original | patched | changed | unknown | missing   (read-only; die Datei, wie der laufende
+#   n8n-Container sie sieht, also inkl. Patch-Mount)
 n8n_patch_status() {
   local f sha tmp st
   f="$(n8n_patch_file "$1" 2>/dev/null || true)"
   [ -n "$f" ] || { printf 'missing'; return 0; }
-  # Ein Lesezugriff (compose: ein docker exec), dann Hash und Anker lokal.
+  # Ein Lesezugriff (ein docker exec), dann Hash und Anker lokal.
   tmp="$(mktemp)"
   if ! n8n_live_cat "$f" > "$tmp" 2>/dev/null; then rm -f "$tmp"; printf 'missing'; return 0; fi
   sha="$(sha256sum < "$tmp" | cut -d' ' -f1)"
@@ -111,8 +105,8 @@ n8n_patch_status() {
   rm -f "$tmp"; printf '%s' "$st"
 }
 
-# _n8n_patch_render <id> <quelle> <ziel> — woertlicher Ersatz je Paar, jeder Anker genau einmal (node ist da: n8n laeuft
-#   darauf; compose: node im master). Paare ueber Env. rc 0 = geschrieben.
+# _n8n_patch_render <id> <quelle> <ziel> — woertlicher Ersatz je Paar, jeder Anker genau einmal (node im master). Paare ueber
+#   Env. rc 0 = geschrieben.
 _n8n_patch_render() {
   PATCH_SRC="$2" PATCH_DST="$3" PATCH_PAIRS="$(_n8n_patch_pairs "$1")" node -e '
       const fs = require("fs"); let s = fs.readFileSync(process.env.PATCH_SRC, "utf8");
@@ -140,7 +134,6 @@ n8n_patch_dir() {
 #   n8n-Container einhaengt: ein Neustart des Rechners startet ihn mit seiner alten Definition, bevor das Update ihn neu anlegt
 #   (upgrade_detect legt ohne Datenbank keinen Merkzettel an). Der Rueckweg baut die Ordner seiner Fassung beim Einspielen selbst neu.
 n8n_patches_prune() {
-  rt_is_compose || return 0
   [ ! -f "${UPGRADE_MARKER:-/nonexistent}" ] || return 0
   local out="${N8N_PATCH_DIR:-/opt/n8n-patches}" keep=' ' id d e
   [ -d "$out" ] || return 0
@@ -205,60 +198,10 @@ _apply_n8n_patches_compose() {
   n8n_patches_prune
 }
 
-# _n8n_patch_restore_original <id> — nur systemd: legt eine abweichende Datei (Handkorrektur) wieder als Original an, aus dem npm-Paket
-#   der installierten Version und nur bei passendem Fingerabdruck. Sonst bliebe sie bei gleicher n8n-Version fuer immer ungepatcht
-#   (ein Update installiert n8n dann nicht neu). rc 0 = Original liegt. Scheitert es (kein Netz, andere Fassung), bleibt die Datei.
-_n8n_patch_restore_original() {
-  local f rel pkg inner dir ver stage
-  f="$(n8n_patch_file "$1")" || return 1
-  rel="$(_n8n_patch_field "$1" 2)"; rel="${rel#*node_modules/}"; pkg="${rel%%/*}"; inner="${rel#*/}"; dir="${f%/"$inner"}"
-  ver="$(PKG_JSON="$dir/package.json" node -p 'require(process.env.PKG_JSON).version' 2>/dev/null)" || return 1
-  stage="$(mktemp -d)"
-  if (cd "$stage" && npm pack --silent "${pkg}@${ver}" >/dev/null 2>&1) \
-     && tar -xzf "$stage"/*.tgz -C "$stage" "package/$inner" 2>/dev/null \
-     && [ "$(sha256sum "$stage/package/$inner" | cut -d' ' -f1)" = "$(_n8n_patch_field "$1" 3)" ]; then
-    cp "$stage/package/$inner" "${f}.lifeagents-tmp" \
-      && chmod --reference="$f" "${f}.lifeagents-tmp" && chown --reference="$f" "${f}.lifeagents-tmp" \
-      && mv -f "${f}.lifeagents-tmp" "$f"
-    local rc=$?
-    rm -rf "$stage"
-    return "$rc"
-  fi
-  rm -rf "$stage"
-  return 1
-}
-
-# apply_n8n_patches — alle Patches anwenden (root, nach ensure_n8n_package). Setzt N8N_PATCH_CHANGED=1, wenn eine
-# Datei geaendert wurde (install_n8n_unit startet n8n dann neu). Bricht den Install nie ab (warn statt die).
+# apply_n8n_patches — alle Korrektur-Ordner anlegen (bei jedem Lauf, vor dem n8n-(Neu)Start). Setzt N8N_PATCH_CHANGED=1, wenn
+# ein Ordner geaendert wurde (install_n8n_unit startet n8n dann neu). Bricht den Install nie ab (warn statt die).
 apply_n8n_patches() {
-  local id f tmp st
   N8N_PATCH_CHANGED=0
-  if rt_is_compose; then _apply_n8n_patches_compose; return 0; fi
-  while IFS= read -r id; do
-    [ -n "$id" ] || continue
-    st="$(n8n_patch_status "$id")"
-    case "$st" in unknown|changed) if n8n_patch_must_stay "$id" && _n8n_patch_restore_original "$id"; then st=original; fi ;; esac
-    case "$st" in
-      patched)  ok "n8n-Korrektur '${id}' ist aktiv." ;;
-      missing)  warn "n8n-Korrektur '${id}': Datei nicht gefunden — n8n-Aufbau geändert? Patch prüfen ($(_n8n_patch_field "$id" 5))." ;;
-      changed)  if n8n_patch_must_stay "$id"; then warn "n8n-Korrektur '${id}': Datei weicht ab und das Original war nicht wiederherstellbar — NICHT gepatcht ($(_n8n_patch_field "$id" 5))."
-                else warn "n8n-Korrektur '${id}': die fehlerhafte Zeile ist nicht mehr da — vermutlich hat n8n sie behoben; Patch prüfen und ggf. entfernen ($(_n8n_patch_field "$id" 5))."; fi ;;
-      unknown)  warn "n8n-Korrektur '${id}': unbekannte Datei-Fassung, NICHT gepatcht ($(_n8n_patch_field "$id" 5))." ;;
-      original)
-        f="$(n8n_patch_file "$id")"
-        tmp="${f}.lifeagents-tmp"
-        # Woertlicher Ersatz je Paar, jeder Anker genau einmal (node ist da: n8n laeuft darauf); Paare ueber Env
-        if _n8n_patch_render "$id" "$f" "$tmp" \
-           && [ "$(sha256sum "$tmp" | cut -d' ' -f1)" = "$(_n8n_patch_field "$id" 4)" ]; then
-          cp -p "$f" "${f}.orig"
-          chmod --reference="$f" "$tmp" && chown --reference="$f" "$tmp"
-          mv -f "$tmp" "$f"
-          N8N_PATCH_CHANGED=1
-          ok "n8n-Korrektur '${id}' angewendet (Original: ${f}.orig)."
-        else
-          rm -f "$tmp"
-          warn "n8n-Korrektur '${id}': Ersatz ergab nicht die erwartete Fassung — Datei unverändert gelassen."
-        fi ;;
-    esac
-  done < <(n8n_patch_ids)
+  _apply_n8n_patches_compose
+  return 0
 }

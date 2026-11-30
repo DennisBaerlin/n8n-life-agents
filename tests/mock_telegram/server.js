@@ -215,8 +215,8 @@ function buildResult(method, body) {
 // Fallback ohne Knopf geht durch). GET /__hang?method=<m> laesst Aufrufe unbeantwortet (Zeitgrenzen), &off=1 aus.
 const failMethods = new Map();
 const hangMethods = new Set();
-// Webhook-Adresse, die getWebhookInfo meldet: GET /__webhook?url=<adresse> setzt sie ("der Bot hoert woanders", Rueckweg-Pruefung
-// von lifeagents retire --undo, tests/backup/retire_cases.sh), /__webhook?off=1 zurueck auf leer. &track=1 merkt sich zusaetzlich
+// Webhook-Adresse, die getWebhookInfo meldet: GET /__webhook?url=<adresse> setzt sie ("der Bot hoert woanders", z. B.
+// tests/mock_telegram/relink_cases.sh), /__webhook?off=1 zurueck auf leer. &track=1 merkt sich zusaetzlich
 // setWebhook/deleteWebhook (sieht, ob n8n den Bot wieder anmeldet), &track=0 aus. Ohne Aufruf: leer, nichts gemerkt (n8n-Knopf-Karten
 // fragen getWebhookInfo und setzen bei leerer Adresse selbst einen Webhook; andere Suiten verlassen sich auf die leere Antwort).
 let webhookUrl = '';

@@ -1,7 +1,8 @@
 ﻿#Requires -Version 5.1
 # test_stack_test.ps1 -- die Bausteine des Test-Verbunds (scripts/lib/test_stack.ps1) ohne Docker: Projektname, Namen, Ports,
 # Daten-Volumes aus runtime.sh, Schnappschuss-Schluessel, Vertrag der Kern-Ausgabe, TEST_*-Zuordnung, Zusatz-Zeilen der
-# Antwort-Datei, Abbau-Abgleich, Attrappen-Weichen; dazu der Suiten-Weg (N8NTEST_RUNTIME, Wegwerf-Container, Tick-/Zeitgeber-Pause)
+# Antwort-Datei, Abbau-Abgleich, Attrappen-Weichen; dazu der Suiten-Weg (Wegwerf-Container, Tick-Pause, Unterbau-Pruefung),
+# die Treiber-Bibliothek scripts/dev/test_n8n_state.ps1 (.env-Lesart, Ziel je Rolle, psql, Gateway-Cursor, Attrappen-Logs, HITL-Secret)
 # und statische Pruefungen der Suiten- und Linux-Skripte. Braucht git und bash (Syntax-Pruefung erzeugter sh-Skripte).
 # Den echten Weg (kalt, -Reset per Schnappschuss, -Down) beweist bootstrap_test_stack.ps1 selbst.
 # Usage:  .\scripts\dev\test_stack_test.ps1     Exit-Code = Anzahl Fehler.
@@ -60,7 +61,7 @@ Assert-That (Test-Throws { Read-TestStackCoreResult ($ok + $ok[1]) }) 'zwei resu
 Assert-That (Test-Throws { Read-TestStackCoreResult (@('Text fuer Menschen') + $ok) }) 'Zeile ohne JSON v1 = Abbruch'
 Assert-That (Test-Throws { Read-TestStackCoreResult @('{"v":2,"type":"result","ok":true}') }) 'v2 = Abbruch'
 
-# --- TEST_*-Zuordnung (wie bootstrap_test_n8n.ps1) und Zusatz-Zeilen ------------------------------------------------------
+# --- TEST_*-Zuordnung und Zusatz-Zeilen ------------------------------------------------------
 $map = Get-TestInstallEnvMap $repo
 Assert-That ($map['TEST_TELEGRAM_BOT_TOKEN'] -eq 'TELEGRAM_BOT_TOKEN' -and $map['TEST_TELEGRAM_CHAT_ID'] -eq 'OWNER_CHAT_ID' -and $map['TEST_HARNESS_SECRET'] -eq 'TEST_HARNESS_SECRET') 'feste TEST_*-Zuordnung'
 Assert-That ($map['TEST_ADZUNA_APP_ID'] -eq 'ADZUNA_APP_ID') 'Paket-Zugang aus dem Manifest'
@@ -73,9 +74,9 @@ $plain = @((ConvertTo-TestStackExtra -Map $map -Values @{}) -split "`n" | Where-
 $want = @('TEST_HARNESS_HEADER=X-Test-Auth', 'LIFEAGENTS_HITL_CHAT_APPROVAL=false', 'LIFEAGENTS_DEPLOY_FULL=0', 'LLM_GATEWAY_KEEPALIVE_HOURS=0', 'BOT_PROFILE_PHOTO=0', 'TELEGRAM_WEBHOOK_TAKEOVER=1', 'CRON_DISABLE=refresh_fx_rates')
 Assert-That (($plain -join '|') -eq ($want -join '|')) 'ohne Werte nur die Test-Schalter mit ihren Vorgaben, in fester Reihenfolge'
 
-# --- Eine Adresse fuer TEST_*-Zuordnung und Test-Schalter: beide Bootstraps rufen scripts/lib/test_install_env.ps1 -----------
+# --- Eine Adresse fuer TEST_*-Zuordnung und Test-Schalter: der Bootstrap ruft scripts/lib/test_install_env.ps1 --------------
 $sw = Get-TestDevSwitches -HitlChatApproval -FullDeploy -SerialTools '1'
-Assert-That ((@($sw.Keys) -join ',') -eq 'TEST_HARNESS_HEADER,LIFEAGENTS_HITL_CHAT_APPROVAL,LIFEAGENTS_DEPLOY_FULL,LLM_GATEWAY_KEEPALIVE_HOURS,LLM_GATEWAY_SERIAL_TOOLS,BOT_PROFILE_PHOTO,TELEGRAM_WEBHOOK_TAKEOVER,CRON_DISABLE') 'Test-Schalter: Reihenfolge wie im klassischen Bootstrap, SerialTools nur wenn gesetzt'
+Assert-That ((@($sw.Keys) -join ',') -eq 'TEST_HARNESS_HEADER,LIFEAGENTS_HITL_CHAT_APPROVAL,LIFEAGENTS_DEPLOY_FULL,LLM_GATEWAY_KEEPALIVE_HOURS,LLM_GATEWAY_SERIAL_TOOLS,BOT_PROFILE_PHOTO,TELEGRAM_WEBHOOK_TAKEOVER,CRON_DISABLE') 'Test-Schalter: feste Reihenfolge, SerialTools nur wenn gesetzt'
 Assert-That ($sw['LIFEAGENTS_HITL_CHAT_APPROVAL'] -eq 'true' -and $sw['LIFEAGENTS_DEPLOY_FULL'] -eq '1' -and $sw['LLM_GATEWAY_SERIAL_TOOLS'] -eq '1') 'Schalter-Werte aus den Parametern'
 # CRON_DISABLE nennt nur cron_enable-Schluessel, die genau ein Manifest deklariert: ein umbenannter Schluessel liesse den UPDATE des Seeds
 # still ins Leere laufen, und die Test-Installationen holten wieder echte Kurse.
@@ -86,14 +87,9 @@ foreach ($k in @(([string]$sw['CRON_DISABLE']) -split '[ ,]+' | Where-Object { $
     Assert-That ($owners.Count -eq 1) "CRON_DISABLE: '$k' ist cron_enable-Schluessel in genau einem Manifest"
 }
 Assert-That (@(([string]$sw['CRON_DISABLE']) -split '[ ,]+' | Where-Object { $_ }).Count -ge 1) 'CRON_DISABLE: mindestens ein Schluessel (sonst prueft die Schleife davor nichts)'
-$classic = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\dev\bootstrap_test_n8n.ps1'))
-$envFile = @(ConvertTo-TestEnvFileLines -Map $map -Values @{ TEST_TELEGRAM_BOT_TOKEN = "1:it's-invented"; TEST_GOOGLE_API_KEY = '' })
-Assert-That ($envFile -contains "TELEGRAM_BOT_TOKEN='1:it'\''s-invented'" -and -not ($envFile -match '^GOOGLE_API_KEY=')) 'Env-Datei des Klassikers: gesetzte TEST_*-Werte shell-gequotet, leere fehlen'
-Assert-That ($envFile -contains "TEST_HARNESS_HEADER='X-Test-Auth'" -and $envFile -contains "BOT_PROFILE_PHOTO='0'" -and $envFile -contains "TELEGRAM_WEBHOOK_TAKEOVER='1'" -and $envFile -contains "LLM_GATEWAY_KEEPALIVE_HOURS='0'" -and $envFile -contains "CRON_DISABLE='refresh_fx_rates'") 'Env-Datei des Klassikers traegt die Test-Schalter'
-Assert-That ($classic -match 'ConvertTo-TestEnvFileLines' -and $classic -notmatch 'envLines\.Add\(') 'klassischer Bootstrap baut seine Env-Datei nur ueber die Bibliothek'
 $stackSrc = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\dev\bootstrap_test_stack.ps1'))
 Assert-That ($stackSrc -match 'ConvertTo-TestStackExtra' -and $stackSrc -match '-ExtraText \$extra') 'Verbund reicht die Zusatz-Zeilen (Werte + Schalter) an die Antwort-Datei'
-Assert-That ($classic -notmatch "'TEST_TELEGRAM_BOT_TOKEN'\s*=" -and $classic -notmatch 'TELEGRAM_WEBHOOK_TAKEOVER=1' -and $classic -notmatch 'X-Test-Auth') 'klassischer Bootstrap haelt keine eigene Kopie der Zuordnung oder der Schalter'
+Assert-That ($stackSrc -notmatch "'TEST_TELEGRAM_BOT_TOKEN'\s*=" -and $stackSrc -notmatch 'TELEGRAM_WEBHOOK_TAKEOVER=1' -and $stackSrc -notmatch 'X-Test-Auth') 'Bootstrap haelt keine eigene Kopie der Zuordnung oder der Schalter'
 $js = [System.IO.File]::ReadAllText((Join-Path $repo 'tests\wizard\render_ci_answers.js'))
 Assert-That ($js -notmatch 'X-Test-Auth|TELEGRAM_WEBHOOK_TAKEOVER') 'render_ci_answers.js haelt keine eigene Kopie der Test-Schalter'
 Assert-That (Test-Throws { ConvertTo-TestStackExtra -Map $map -Values @{} -SerialTools '2' }) 'SerialTools nur 0 oder 1'
@@ -165,26 +161,14 @@ foreach ($f in $linuxScripts) {
     }
 }
 Assert-That ($winExe.Count -eq 0) "Linux-Skripte rufen kein powershell.exe/cmd.exe auf (unter Linux nur pwsh; Host nehmen wie (Get-Process -Id `$PID).Path): $($winExe -join ', ')"
-# --- Suiten ohne Verbund (N8NTEST_RUNTIME, Wegwerf-Container aus dem master-Abbild) ---------------------------------------------
-# Ohne Docker: Weg-Auswahl, Namen, Argumente von docker run, Abbruch ohne Projektnamen und bei Suiten, die den Verbund brauchen.
-$savedRt = $env:N8NTEST_RUNTIME; $savedCt = $env:N8NTEST_CONTAINER
+# --- Suiten ohne Verbund (Wegwerf-Container aus dem master-Abbild) -----------------------------------------------------------
+# Ohne Docker: Namen, Argumente von docker run, Abbruch ohne Projektnamen.
+$savedCt = $env:N8NTEST_CONTAINER
 try {
-    $env:N8NTEST_RUNTIME = $null
-    Assert-That ((Get-TestSuiteRuntime) -eq 'classic') 'Suiten-Weg: ohne N8NTEST_RUNTIME classic (lokaler Standard)'
-    $env:N8NTEST_RUNTIME = 'compose'
-    Assert-That ((Get-TestSuiteRuntime) -eq 'compose') 'Suiten-Weg: compose'
-    $env:N8NTEST_RUNTIME = 'classic'
-    Assert-That ((Get-TestSuiteRuntime) -eq 'classic') 'Suiten-Weg: classic'
-    foreach ($badRt in @('Compose', 'docker', 'systemd')) {
-        $env:N8NTEST_RUNTIME = $badRt
-        Assert-That (Test-Throws { Get-TestSuiteRuntime }) "Suiten-Weg: unbekannter Wert '$badRt' = Abbruch statt stillem Rueckfall"
-    }
-
-    # Verbund-Weg ohne eigenen Projektnamen: kein geteilter Standard (das klassische lifeagents-n8ntest waere ein fremder Platz).
-    $env:N8NTEST_RUNTIME = 'compose'; $env:N8NTEST_CONTAINER = $null
-    Assert-That (Test-Throws { Resolve-TestSuiteContainer -Suite 'runtime_test' -RepoRoot $repo }) 'Verbund-Weg ohne N8NTEST_CONTAINER = Abbruch (vor jedem Docker-Aufruf)'
-
-} finally { $env:N8NTEST_RUNTIME = $savedRt; $env:N8NTEST_CONTAINER = $savedCt }
+    # Ohne eigenen Projektnamen: kein geteilter Standard.
+    $env:N8NTEST_CONTAINER = $null
+    Assert-That (Test-Throws { Resolve-TestSuiteContainer -Suite 'runtime_test' -RepoRoot $repo }) 'Wegwerf-Container ohne N8NTEST_CONTAINER = Abbruch (vor jedem Docker-Aufruf)'
+} finally { $env:N8NTEST_CONTAINER = $savedCt }
 
 $sn = Get-TestSuiteScratchName 's4t3a' 'runtime_test'
 Assert-That ($sn -eq 's4t3a-suite-runtime-test') 'Wegwerf-Container: <projekt>-suite-<suite>'
@@ -194,10 +178,6 @@ $sa = @(Get-TestSuiteScratchRunArgs -Names (Get-TestStackNames 's4t3a') -Suite '
 Assert-That ($sa[0] -eq 'run' -and $sa -contains '-d' -and $sa -contains '--rm' -and $sa[($sa.IndexOf('--name') + 1)] -eq $sn) 'Wegwerf-Container: docker run -d --rm mit Namen'
 Assert-That ($sa -contains 'lifeagents.worktree=C:/x' -and $sa -contains 'lifeagents.substrate=n8n-suite') 'Wegwerf-Container: Etiketten fuer den Session-Ende-Haken (Worktree + n8n-*)'
 Assert-That (-not (@($sa | Where-Object { $_ -like 'io.lifeagents.install=*' }).Count) -and $sa -contains 's4t3a-master:wt') 'Wegwerf-Container: kein Install-Etikett (kein Teil des Verbunds), Abbild <projekt>-master:wt'
-# Das Abbild setzt LIFEAGENTS_RUNTIME=compose (Dockerfile ENV). Ein Runner, der den klassischen Weg prueft, setzt die Betriebsart selbst,
-# sonst haengt sein Ergebnis an der Umgebung (im Abbild: rote Faelle in release_fetch_test). Der Container bekommt keine Sonder-Variable.
-$gh = [System.IO.File]::ReadAllText((Join-Path $repo 'tests\mock_github\cases.sh'))
-Assert-That ($gh -match '(?m)^export LIFEAGENTS_RUNTIME=systemd\b') 'mock_github/cases.sh setzt die klassische Betriebsart selbst (export LIFEAGENTS_RUNTIME=systemd)'
 Assert-That (-not ($sa -contains '-e')) 'Wegwerf-Container: keine Sonder-Umgebung, die Runner setzen ihre Betriebsart selbst'
 Assert-That ($sa -contains '--init') 'Wegwerf-Container: --init (PID 1 raeumt verwaiste Prozesse ab; sonst meldet ein Fall einen Zombie als lebend)'
 Assert-That ($sa[-2] -eq 'sleep' -and [int]$sa[-1] -gt 0) 'Wegwerf-Container: Ruhe-Befehl mit Ablauf (raeumt sich auch bei totem Skript ab)'
@@ -207,7 +187,7 @@ $tg = Get-WorktreeComposeTargets -Worktree 'C:/x' -ContainerLines @("$sn|lifeage
 Assert-That (($tg.Containers -join ',') -eq $sn) 'Session-Ende-Haken raeumt den Wegwerf-Container dieses Worktrees ab, nie den eines anderen'
 
 # Die Suiten selbst, am Syntaxbaum gelesen (ein Treffer in einem Kommentar oder ausserhalb von finally zaehlt nicht): Eine Suite, die
-# Resolve vergisst, liefe auf dem Verbund-Weg still gegen das klassische Substrat; ein Abbau ausserhalb von finally liesse den
+# Resolve vergisst, liefe ohne eigenen Container gegen einen fremden; ein Abbau ausserhalb von finally liesse den
 # Wegwerf-Container bei einem Abbruch stehen.
 function Get-SuiteCommands([string]$Path, [string]$Name) {
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$null)
@@ -247,19 +227,13 @@ $ta = @(Get-TestStackTickArgs -Master 's4t3b-master' -Action pause)
 Assert-That ($ta[0] -eq 'exec' -and $ta[1] -eq 's4t3b-master' -and $ta[2] -eq 'sh' -and $ta[3] -eq '-c') 'Tick: docker exec nur im master dieses Verbunds'
 Assert-That (Test-Throws { Get-TestStackTickArgs -Master '' -Action pause }) 'Tick: ohne master-Namen = Abbruch'
 
-# Der laufende Unterbau muss zu N8NTEST_RUNTIME passen: ein Lauf im Verbund-Weg gegen ein klassisches Substrat (oder umgekehrt) fuehrte
-# systemd- bzw. docker-Aufrufe ins Leere und liefe mit irrefuehrenden Fehlern.
+# Der laufende Unterbau muss der Verbund sein: eine Zustandsdatei ohne runtime=compose (fremder oder alter Stand) fuehrte docker-Aufrufe
+# ins Leere und liefe mit irrefuehrenden Fehlern.
 . (Join-Path $repo 'scripts\lib\n8ntest_state_file.ps1')
-$savedRt2 = $env:N8NTEST_RUNTIME
-try {
-    $env:N8NTEST_RUNTIME = 'compose'
-    Assert-That (-not (Test-Throws { Assert-TestSuiteStateRuntime -State ([pscustomobject]@{ runtime = 'compose' }) })) 'Unterbau passt: compose/compose kein Abbruch'
-    $msg = ''; try { Assert-TestSuiteStateRuntime -State ([pscustomobject]@{ container = 'x' }) } catch { $msg = $_.Exception.Message }
-    Assert-That ($msg -match 'compose' -and $msg -match 'classic') 'Unterbau passt nicht: compose gewaehlt, Substrat klassisch = Abbruch mit beiden Namen'
-    $env:N8NTEST_RUNTIME = 'classic'
-    Assert-That (Test-Throws { Assert-TestSuiteStateRuntime -State ([pscustomobject]@{ runtime = 'compose' }) }) 'Unterbau passt nicht: classic gewaehlt, Verbund laeuft = Abbruch'
-    Assert-That (-not (Test-Throws { Assert-TestSuiteStateRuntime -State ([pscustomobject]@{ container = 'x' }) })) 'Unterbau passt: classic/ohne Feld (alte Zustandsdatei) kein Abbruch'
-} finally { $env:N8NTEST_RUNTIME = $savedRt2 }
+Assert-That (-not (Test-Throws { Assert-TestSuiteStateRuntime -State ([pscustomobject]@{ runtime = 'compose' }) })) 'Unterbau passt: compose kein Abbruch'
+$msg = ''; try { Assert-TestSuiteStateRuntime -State ([pscustomobject]@{ container = 'x' }) } catch { $msg = $_.Exception.Message }
+Assert-That ($msg -match 'bootstrap_test_stack\.ps1 -Reset') 'Unterbau passt nicht: Zustandsdatei ohne runtime = Abbruch mit Neubau-Hinweis'
+Assert-That (Test-Throws { Assert-TestSuiteStateRuntime -State ([pscustomobject]@{ runtime = 'classic' }) }) 'Unterbau passt nicht: runtime=classic = Abbruch'
 
 $un = Get-TestStackUnitName -Project 's4t3b' -Unit 'n8ntest-gwt-mock'
 Assert-That ($un -eq 's4t3b-n8ntest-gwt-mock') 'Einheit: <projekt>-<einheit>'
@@ -287,38 +261,21 @@ foreach ($s in @('update_chat_test', 'bot_menu_test', 'backup_test', 'cron_text_
         Where-Object { @($_.Finally.FindAll({ param($c) $c -is [System.Management.Automation.Language.CommandAst] -and $c.GetCommandName() -eq 'Resume-TestTimers' }, $true)).Count -gt 0 })
     # Jede Pause steht im Rumpf eines try, dessen finally fortsetzt: scheitert die Pause selbst (der Link ist dann schon getauscht), laeuft das finally trotzdem.
     $guarded = @($sus | Where-Object { $c = $_; @($inFinally | Where-Object { $c.Extent.StartOffset -ge $_.Body.Extent.StartOffset -and $c.Extent.EndOffset -le $_.Body.Extent.EndOffset }).Count -gt 0 })
-    Assert-That ($sus.Count -ge 1 -and $guarded.Count -eq $sus.Count) "$s : legt die Zeitgeber (Verbund: den Tick) im Rumpf eines try still und setzt sie in finally fort (auch wenn die Pause selbst scheitert)"
-}
-# Klassisch: Suspend-TestTimers legt alle aktiven lifeagents-*.timer still (keine feste Liste), sonst brachte ein nicht gelisteter
-# Zeitgeber (die stuendliche Sicherung hielt die Update-Sperre) die Runner-Faelle mit "Sperre belegt" ins Leere.
-$tmOff = Get-TestSubstrateTimerScript -Action pause
-$tmOn = Get-TestSubstrateTimerScript -Action resume
-Assert-That ($tmOff -match [regex]::Escape("--type=timer --state=active") -and $tmOff -match [regex]::Escape("'lifeagents-*.timer'")) 'Zeitgeber: pausieren = alle aktiven lifeagents-*.timer, keine feste Liste'
-Assert-That ($tmOff -match 'systemctl stop' -and $tmOff -match 'systemctl is-active' -and $tmOff -notmatch 'is-active --quiet') 'Zeitgeber: pausieren stoppt die Timer und wartet auf einen schon laufenden Dienst'
-Assert-That ($tmOff -match 'lifeagents-test-timers-stopped' -and $tmOn -match 'lifeagents-test-timers-stopped' -and $tmOn -match 'systemctl start') 'Zeitgeber: fortsetzen startet genau die gemerkten Timer'
-Assert-That (Test-Throws { Get-TestSubstrateTimerScript -Action 'stop' }) 'Zeitgeber: unbekannte Aktion = Abbruch'
-$bashTm = Get-TestStackBash
-foreach ($pair in @(@('pause', $tmOff), @('resume', $tmOn))) {
-    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("tm_" + [guid]::NewGuid().ToString('N') + '.sh')
-    try {
-        [System.IO.File]::WriteAllText($tmp, ($pair[1] -replace "`r", ''), (New-Object System.Text.UTF8Encoding($false)))
-        $syn = Invoke-Native $bashTm @('-n', ($tmp -replace '\\', '/'))
-        Assert-That ($syn.Code -eq 0) "Zeitgeber: $($pair[0])-Skript ist gueltiges sh ($($syn.Output -join ' '))"
-    } finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
+    Assert-That ($sus.Count -ge 1 -and $guarded.Count -eq $sus.Count) "$s : legt den Tick im Rumpf eines try still und setzt ihn in finally fort (auch wenn die Pause selbst scheitert)"
 }
 foreach ($s in @('update_chat_test', 'bot_menu_test', 'llm_gateway_test', 'backup_test', 'n8n_patch_test')) {
     $p = Join-Path $repo "scripts\dev\$s.ps1"
-    Assert-That ((Get-SuiteCommands $p 'Get-TestSuiteRuntime').Count -ge 1) "$s : waehlt den Weg ueber Get-TestSuiteRuntime (N8NTEST_RUNTIME), nicht ueber Annahmen"
+    Assert-That ((Get-SuiteCommands $p 'Assert-TestSuiteStateRuntime').Count -ge 1) "$s : prueft vor dem ersten docker exec, dass der Verbund laeuft (Assert-TestSuiteStateRuntime)"
 }
 
-# backup/cases.sh im Verbund: der Standard-Name kommt aus der Meldung des Exports ohne Pfad. Fehlt er dort, bricht der Runner mit einem
+# backup/cases.sh: der Standard-Name kommt aus der Meldung des Exports ohne Pfad. Fehlt er dort, bricht der Runner mit einem
 # klaren FAIL ab, statt mit einer anderen Datei weiterzupruefen. Der Block wird aus der Datei gezogen und in bash gegen eine Meldung mit
 # und ohne Namen ausgefuehrt; die Gegenprobe (Guard entfernt) belegt, dass der Test den Unterschied sieht.
 $bkText = [System.IO.File]::ReadAllText((Join-Path $repo 'tests\backup\cases.sh'), (New-Object System.Text.UTF8Encoding($false)))
-$bkBlock = [regex]::Match($bkText, '(?s)if rt_is_compose; then\r?\n  fa="\$\(grep -m1 -o .*?\r?\nfi\r?\n').Value
-Assert-That ($bkBlock.Length -gt 0 -and $bkBlock -match 'E\.name-aus-meldung') 'backup/cases.sh: Verbund-Block fuer den Namen aus der Meldung gefunden (mit Abbruch-Guard)'
+$bkBlock = [regex]::Match($bkText, '(?m)^fa="\$\(grep -m1 -o [^\n]*\n(?:#[^\n]*\n)*\[ -n "\$fa" \] \|\| \{ fail E\.name-aus-meldung [^\n]*\n').Value
+Assert-That ($bkBlock.Length -gt 0) 'backup/cases.sh: Block fuer den Namen aus der Meldung gefunden (mit Abbruch-Guard)'
 function Invoke-BackupNameBlock([string]$Block, [string]$Message) {
-    $sh = "rt_is_compose() { return 0; }`nfails=0; fail() { printf 'FAIL %s: %s\n' `"`$1`" `"`$2`"; fails=`$((fails + 1)); }`n" +
+    $sh = "fails=0; fail() { printf 'FAIL %s: %s\n' `"`$1`" `"`$2`"; fails=`$((fails + 1)); }`n" +
           "W=`$(mktemp -d); printf '%s\n' '$Message' > `"`$W/out.e2`"; fa=''`n$Block`nprintf 'FA=%s\n' `"`$fa`"`n"
     # Datei statt stdin: PS 5.1 stellt beim Pipen in ein natives Programm eine BOM vor die erste Zeile.
     $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("bkname_" + [guid]::NewGuid().ToString('N') + '.sh')
@@ -336,6 +293,86 @@ if ($bkBlock.Length -gt 0) {
     $mm = Invoke-BackupNameBlock $mutated '[+] Backup geschrieben: irgendwo'
     Assert-That ($mutated -ne $bkBlock -and $mm.Code -eq 0 -and ($mm.Output -join "`n") -match 'FA=\s*$') 'backup/cases.sh: Gegenprobe - ohne den Guard laeuft der Block still mit leerem Namen weiter (der Test sieht den Unterschied)'
 }
+
+# --- Treiber-Bibliothek (scripts/dev/test_n8n_state.ps1): .env-Lesart, Ziel je Rolle, psql, Gateway, Attrappen-Logs, HITL -------
+. (Join-Path $repo 'scripts\dev\test_n8n_state.ps1')
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+$e = ConvertFrom-DotEnvLine 'TEST_TELEGRAM_BOT_TOKEN="123456:ABC-def"'
+Assert-That ($e.Name -eq 'TEST_TELEGRAM_BOT_TOKEN' -and $e.Value -eq '123456:ABC-def') '.env: doppelte Anfuehrungszeichen um den Wert fallen ab'
+$e = ConvertFrom-DotEnvLine "  KEY = 'a=b c' "
+Assert-That ($e.Name -eq 'KEY' -and $e.Value -eq 'a=b c') '.env: einfache Anfuehrungszeichen, Leerraum, "=" im Wert'
+Assert-That ((ConvertFrom-DotEnvLine 'KEY=plain').Value -eq 'plain') '.env: ungequoteter Wert bleibt'
+Assert-That ($null -eq (ConvertFrom-DotEnvLine '# KEY=x') -and $null -eq (ConvertFrom-DotEnvLine '') -and $null -eq (ConvertFrom-DotEnvLine 'ohne gleich')) '.env: Kommentar, Leerzeile, Zeile ohne "=" sind keine Eintraege'
+$tmpEnv = Join-Path ([System.IO.Path]::GetTempPath()) ("dotenv_probe_" + [guid]::NewGuid().ToString('N') + '.env')
+[System.IO.File]::WriteAllText($tmpEnv, "A=1`nA=`"zwei`"`nB='x'`n", $utf8)
+$vals = Read-DotEnvValues $tmpEnv
+Remove-Item $tmpEnv -Force
+Assert-That ($vals['A'] -eq 'zwei' -and $vals['B'] -eq 'x') '.env: Read-DotEnvValues, letzte Zeile gewinnt, Anfuehrungszeichen ab'
+# Kein Skript liest die .env mit einer eigenen Schleife: nur die Lesart der Bibliothek entfernt umschliessende Anfuehrungszeichen.
+$own = @(Get-ChildItem (Join-Path $repo 'scripts') -Recurse -Filter '*.ps1' | Where-Object { $_.FullName -ne $PSCommandPath -and $_.Name -ne 'dotenv.ps1' } |
+    Where-Object { [System.IO.File]::ReadAllText($_.FullName, $utf8) -match 'Read-DotEnvLines\b' } | ForEach-Object { $_.Name })
+Assert-That ($own.Count -eq 0) "kein Skript liest .env-Zeilen selbst (Read-DotEnvValues, Import-DotEnvVariables, Get-TestEnvValue): $($own -join ', ')"
+
+$probe = [pscustomobject]@{ url = 'http://127.0.0.1:57800'; container = 'probe-master'; api_key = 'k'; runtime = 'compose'; project = 'probe' }
+$tp = ConvertTo-TestN8nTarget -State $probe
+Assert-That ($tp.Master -eq 'probe-master' -and $tp.Postgres -eq 'probe-postgres' -and $tp.Gateway -eq 'probe-gateway') 'Ziel: master, postgres, gateway je eigener Container'
+Assert-That ($tp.MockLogDir -eq (Join-Path (Get-TestStackLogDir 'probe') 'mocks')) 'Ziel: Attrappen-Logs im Log-Ordner des Verbunds (eine Adresse: Get-TestStackLogDir)'
+Assert-That (Test-Throws { ConvertTo-TestN8nTarget -State ([pscustomobject]@{ url = 'u'; container = 'c'; runtime = 'compose' }) }) 'Ziel: compose ohne project = Abbruch'
+Assert-That (Test-Throws { ConvertTo-TestN8nTarget -State ([pscustomobject]@{ url = 'u'; container = 'c' }) }) 'Ziel: Zustand ohne runtime = Abbruch'
+Assert-That (Test-Throws { Get-TestN8nTarget -Container 'fremd' -State $probe }) 'Ziel: Container nicht der master = Abbruch'
+Assert-That ((Get-TestN8nTarget -Container 'probe-master' -State $probe).Postgres -eq 'probe-postgres') 'Ziel: Container des Zustands = Ziel aus dem Zustand'
+$a = Get-TestN8nPsqlDockerArgs -Target $tp -Database 'n8n' -PsqlArgs @('-tAc', 'SELECT 1')
+Assert-That (($a -join '|') -eq 'exec|-u|postgres|probe-postgres|psql|--no-psqlrc|-X|-v|ON_ERROR_STOP=1|-d|n8n|-tAc|SELECT 1') 'psql: docker exec -u postgres im Postgres-Container'
+Assert-That (((Get-TestLlmGatewayRestartArgs -Target $tp) -join '|') -eq 'restart|probe-gateway') 'Gateway: docker restart <p>-gateway'
+$gl = @(
+    '2026-11-20T10:00:00.100000000Z gateway listening on 127.0.0.1:8090',
+    '2026-11-20T10:00:01.000000000Z {"t":"x","ev":"usage","id":1,"model":"m","input_tokens":5}',
+    '2026-11-20T10:00:02.000000000Z {"t":"x","ev":"usage","id":2,"model":"m","input_tokens":7}',
+    '2026-11-20T10:00:03.000000000Z {"t":"x","ev":"other"}')
+Assert-That ((Get-LlmUsageCursorFromLogLines -Lines $gl) -eq '2026-11-20T10:00:03.000000000Z') 'Gateway: Cursor = neuester Zeitstempel'
+# stdout und stderr kommen ueber 2>&1 ungeordnet an: eine aeltere stderr-Zeile zuletzt darf den Cursor nicht zurueckstellen.
+Assert-That ((Get-LlmUsageCursorFromLogLines -Lines ($gl + '2026-11-20T09:59:59.000000000Z warn: x')) -eq '2026-11-20T10:00:03.000000000Z') 'Gateway: Cursor = groesster, nicht letzter Zeitstempel'
+Assert-That ($null -eq (Get-LlmUsageCursorFromLogLines -Lines @())) 'Gateway: ohne Zeilen kein Cursor'
+$u = @(Select-LlmUsageFromLogLines -Lines $gl -AfterCursor '2026-11-20T10:00:01.000000000Z')
+Assert-That ($u.Count -eq 1 -and $u[0].id -eq 2) 'Gateway: nur usage-Zeilen nach dem Cursor'
+$u = @(Select-LlmUsageFromLogLines -Lines $gl)
+Assert-That ($u.Count -eq 2 -and $u[0].id -eq 1) 'Gateway: ohne Cursor alle usage-Zeilen, aelteste zuerst'
+Assert-That ((Resolve-TestMockLogPath -Target $tp -LogFile '/tmp/mock_telegram.jsonl') -eq (Join-Path $tp.MockLogDir 'mock_telegram.jsonl')) 'Attrappen-Log: gleicher Dateiname im Log-Ordner auf dem Rechner'
+$tmpLog = Join-Path ([System.IO.Path]::GetTempPath()) ('tnr_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force $tmpLog | Out-Null
+try {
+    $f = Join-Path $tmpLog 'mock_llm.jsonl'
+    Assert-That (@(Read-TestMockLogFile -Path $f).Count -eq 0) 'Attrappen-Log: fehlende Datei = keine Eintraege'
+    [System.IO.File]::WriteAllText($f, "{`"a`":1}`n`nkein json`n{`"a`":2,`"t`":`"Gr$([char]0x00FC)$([char]0x00DF)e`"}`n", $utf8)
+    $r = @(Read-TestMockLogFile -Path $f)
+    Assert-That ($r.Count -eq 2 -and $r[1].a -eq 2 -and $r[1].t -eq "Gr$([char]0x00FC)$([char]0x00DF)e") 'Attrappen-Log: JSON-Zeilen in Reihenfolge, Leer- und Fremdzeilen uebersprungen, UTF-8'
+    # Die Attrappe haelt die Datei zum Anhaengen offen (O_APPEND): Lesen und Leeren muessen das vertragen.
+    $fs = New-Object System.IO.FileStream($f, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
+    try {
+        Assert-That (@(Read-TestMockLogFile -Path $f).Count -eq 2) 'Attrappen-Log: lesbar, waehrend ein Schreiber sie offen haelt'
+        Clear-TestMockLogFile -Path $f
+    } finally { $fs.Dispose() }
+    Assert-That ((Get-Item $f).Length -eq 0) 'Attrappen-Log: Leeren kuerzt die Datei auf 0'
+    Clear-TestMockLogFile -Path (Join-Path $tmpLog 'fehlt.jsonl')
+    Assert-That (-not (Test-Path (Join-Path $tmpLog 'fehlt.jsonl'))) 'Attrappen-Log: Leeren einer fehlenden Datei legt keine an'
+    $sf = Join-Path $tmpLog 'state.json'
+    [System.IO.File]::WriteAllText($sf, '{"url":"u","container":"c","mock_llm":{"port":1}}', $utf8)
+    Set-TestN8nStateBlock -StateFile $sf -Name 'mock_telegram' -Block ([ordered]@{ port = 8089; nested = @{ x = @{ y = 1 } } })
+    $s = [System.IO.File]::ReadAllText($sf, $utf8) | ConvertFrom-Json
+    Assert-That ($s.url -eq 'u' -and $s.mock_llm.port -eq 1 -and $s.mock_telegram.port -eq 8089 -and $s.mock_telegram.nested.x.y -eq 1) 'Zustands-Block: setzen laesst die uebrigen Felder stehen'
+    Set-TestN8nStateBlock -StateFile $sf -Name 'mock_llm' -Block $null
+    $s = [System.IO.File]::ReadAllText($sf, $utf8) | ConvertFrom-Json
+    Assert-That (-not $s.PSObject.Properties['mock_llm'] -and $s.mock_telegram.port -eq 8089) 'Zustands-Block: $null entfernt nur diesen Block'
+    $raw = [System.IO.File]::ReadAllBytes($sf)
+    Assert-That (-not ($raw[0] -eq 0xEF -and $raw[1] -eq 0xBB)) 'Zustands-Block: Datei ohne BOM'
+} finally { Remove-Item -Recurse -Force $tmpLog -ErrorAction SilentlyContinue }
+$installed = $script:TestStackMockAnswers.TELEGRAM_BOT_TOKEN
+Assert-That ([bool]$installed -and (Get-TestBotToken) -eq $installed -and $installed -eq $script:TestInventedBotToken) 'Bot-Token: das erfundene Token der Installation (eine Adresse: TestInventedBotToken)'
+Assert-That ((Resolve-TestHitlBotToken) -eq $installed -and (Resolve-TestHitlBotToken -BotToken $installed) -eq $installed) 'HITL: Token der Installation, gleiches -BotToken ist ok'
+Assert-That (Test-Throws { Resolve-TestHitlBotToken -BotToken 'anderes-token' }) 'HITL: abweichendes -BotToken = Abbruch'
+# Erwartung = Ausgabe von deriveHitlSecretToken (n8n-nodes-base dist/nodes/Telegram/hitl/tokens.js, n8n 2.49.8) fuer dieses
+# erfundene Token; aendert n8n die Ableitung, wird der Fall rot, bevor die Karten-Faelle der Suiten still mit 403 scheitern.
+Assert-That ((ConvertTo-HitlTelegramSecret -BotToken '123456:test-fake-bot-token') -eq 'gvJCbrJ-AZZQFomheOVx_mEajE82sTyo2K80K26lNc4') 'HITL-Secret: Ableitung wie n8n (nur aus dem Bot-Token)'
 
 # --- Docker-Pruefung des Bootstraps: nur Erfolg plus "linux" gilt ------------------------------------------------------------
 Assert-That (Test-TestStackDockerLinux 0 @('linux')) 'Docker-Pruefung: Erfolg und linux = bereit'
@@ -362,8 +399,7 @@ Assert-That ($script:snapVols.Count -eq 0) 'Schnappschuss: nach abgebrochener Ko
 Assert-That ($null -eq (Get-TestStackSnapshotKeyStored $snapNames @('pgdata', 'var_la'))) 'Schnappschuss: der naechste -Reset findet keinen passenden Schluessel'
 
 # --- Mock-LLM-Szenarien zur Laufzeit + verbundfaehige Treiber -------------------------------------------------------------
-# Die Zusatz-Szenarien gehen als POST /__scenarios an die Attrappe, byte-genau ueber stdin (Umlaute), auf beiden Unterbauten
-# gleich. Docker ist hier eine Attrappe (ueberschreibt Invoke-NativeStdinBytes, darum am Dateiende).
+# Die Zusatz-Szenarien gehen als POST /__scenarios an die Attrappe, byte-genau ueber stdin (Umlaute). Docker ist hier eine Attrappe (ueberschreibt Invoke-NativeStdinBytes, darum am Dateiende).
 $script:scnCalls = @(); $script:scnCode = 0
 function Invoke-NativeStdinBytes {
     param([string]$FilePath, [string[]]$ArgumentList = @(), [string]$InputText = '', [switch]$CaptureOutput)
@@ -381,10 +417,10 @@ if (Get-Command Set-TestMockLlmScenarios -ErrorAction SilentlyContinue) {
     $script:scnCode = 22
     Assert-That (Test-Throws { Set-TestMockLlmScenarios -Container 's4t0-master' }) 'Szenarien: Fehler der Attrappe bricht ab'
 }
-# Diese Treiber laufen auch im Verbund: dort gibt es weder systemd noch /opt/mock_llm.
-foreach ($f in @('cron_text_test.ps1', 'plan_rollout_test.ps1', 'monitor_probe_test.ps1')) {
+# Die Treiber laufen im Verbund: dort gibt es weder systemd noch /opt/mock_llm.
+foreach ($f in @('cron_text_test.ps1', 'plan_rollout_test.ps1', 'monitor_probe_test.ps1', 'enable_mock_llm.ps1', 'enable_mock_telegram.ps1', 'enable_mock_paperless.ps1', 'llm_gateway_test.ps1')) {
     $t = [System.IO.File]::ReadAllText((Join-Path $repo "scripts\dev\$f"))
-    Assert-That ($t -notmatch '/opt/mock_llm|systemctl|journalctl|systemd-run') "$f ohne klassischen Sonderweg (/opt/mock_llm, systemd)"
+    Assert-That ($t -notmatch '/opt/mock_llm|systemctl|journalctl|systemd-run') "$f ohne systemd-Sonderweg (/opt/mock_llm, systemctl)"
 }
 foreach ($f in @(Get-ChildItem (Join-Path $repo 'tests\agent\*\cron_text_cases.json'))) {
     Assert-That ([System.IO.File]::ReadAllText($f.FullName) -notmatch '"stop_units"') "$($f.Directory.Name)/cron_text_cases.json ohne systemd-Einheiten (pause_timers)"

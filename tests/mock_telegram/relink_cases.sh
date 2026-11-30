@@ -4,7 +4,7 @@
 # Prueft `lifeagents telegram relink` (Bot wieder mit dieser Installation verbinden) ueber die echte CLI-Vorlage gegen den
 # Mock tests/mock_telegram/server.js und die n8n-Attrappe fake_n8n_api.js: fremde Adresse -> Re-Publish -> Adresse stimmt;
 # schon verbunden -> nichts anfassen (ein Re-Publish verwirft wartende Nachrichten); Fehlerwege mit Klartext, nie der
-# Schluessel; stillgelegte Installation lehnt ab; doctor nennt den Befehl.
+# Schluessel; doctor nennt den Befehl.
 #
 # Usage: bash relink_cases.sh <root> <port>     (<port> = Mock-Telegram, <port>+1 = n8n-Attrappe)
 # Ausgabe je Fall "PASS <fall>" / "FAIL <fall>: <grund>"; Exit = Anzahl FAIL.
@@ -99,21 +99,7 @@ run 1 env
 eq 'Telegram nicht erreichbar: Exit 1' 1 "$RC"
 eq 'Telegram nicht erreichbar: n8n unberuehrt' "$before" "$(n8n_calls)"
 
-# 8) Stillgelegte Installation (Umzug): relink lehnt ab, release-webhook bleibt erlaubt.
-: > "$W/state/retired"
-hook 'url=https%3A%2F%2Fexample.com%2Fwebhook%2Fabc%2Fwebhook'
-before="$(n8n_calls)"
-run "$PORT" env
-eq 'stillgelegt: Exit 1' 1 "$RC"
-has 'stillgelegt: Satz nennt den Umzug' 'stillgelegt' "$OUT"
-eq 'stillgelegt: n8n unberuehrt' "$before" "$(n8n_calls)"
-OUT="$(env -u TELEGRAM_BOT_TOKEN LIFEAGENTS_DIR="$W/etc" LIFEAGENTS_STATE_DIR="$W/state" LIFEAGENTS_TELEGRAM_API="http://127.0.0.1:$PORT" bash "$W/lifeagents" telegram release-webhook 2>&1)"; RC=$?
-eq 'stillgelegt: release-webhook laeuft weiter' 0 "$RC"
-OUT="$(LIFEAGENTS_DIR="$W/etc" LIFEAGENTS_STATE_DIR="$W/state" bash "$W/lifeagents" telegram 2>&1)"; RC=$?
-eq 'stillgelegt: nacktes telegram zeigt die Hilfe' 0 "$RC"
-rm -f "$W/state/retired"
-
-# 9) Hilfe und doctor nennen den Befehl; die Diagnose-Helfer trennen fremd von eigen.
+# 8) Hilfe und doctor nennen den Befehl; die Diagnose-Helfer trennen fremd von eigen.
 OUT="$(bash "$W/lifeagents" help 2>&1)"
 has 'lifeagents help nennt telegram relink' 'relink' "$OUT"
 OUT="$(LIFEAGENTS_DIR="$W/etc" bash "$W/lifeagents" telegram help 2>&1)"

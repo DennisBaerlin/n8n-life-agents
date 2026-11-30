@@ -28,7 +28,7 @@
 #      (Root-CLAUDE.md ausgenommen: always-loaded, kein verzeichnisgebundener Auto-Load). Das Laengen-Gate
 #      jeder CLAUDE.md steht in doc_lint Check 9.
 #   L6 (nur Haelfte 2) Pathspec-Listen-Check: die slashlosen Mirror-/Archiv-Listen (release.yml
-#      git-archive-Pathspec, provision.sh install_cli-Mirror, bootstrap_test_n8n-foreach, $ReleasePathspec) -- jedes
+#      git-archive-Pathspec, provision.sh install_cli-Mirror, $ReleasePathspec) -- jedes
 #      Listen-Token loest als getracktes Root-Artefakt auf oder ist ein bekanntes Release-Artefakt
 #      (VERSION). Ein Root-Eintrag ausserhalb der Listen bricht Release-Archiv bzw. Mirror. Extraktion 0 Treffer = FAIL
 #      (Zeile verschoben/reformatiert = totes Gate). Dazu traegt die Pathspec in release.yml dieselben Tokens wie
@@ -146,7 +146,6 @@ function Test-L4Skip([string]$rel) {
 $L6Sites = @(
     @{ file = '.github/workflows/release.yml';      rx = '^\s*HEAD\s+(.+)$';                 split = 'ws' },
     @{ file = 'provisioning/provision.sh';          rx = 'for\s+d\s+in\s+(.+?);\s*do';       split = 'ws' },
-    @{ file = 'scripts/dev/bootstrap_test_n8n.ps1'; rx = 'foreach\s*\(\s*\$d\s+in\s+(.+?)\)'; split = 'psarray' },
     @{ file = 'scripts/lib/release_images.ps1';     rx = '^\$ReleasePathspec\s*=\s*@\((.+?)\)'; split = 'psarray' }
 )
 function Get-L6Tokens([string]$group, [string]$split) {

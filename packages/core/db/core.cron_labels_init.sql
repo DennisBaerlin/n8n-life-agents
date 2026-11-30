@@ -15,7 +15,7 @@
 --       (docs/package-contract.md §8).
 --   (2) Texte: die Toast-/Meldungstexte je Richtung (an/aus) stehen im Textkatalog des deklarierenden Pakets
 --       (<pkg>.cron.<cron_key>.on_message|off_message, docs/package-contract.md §3.11) und kommen in
---       der Sprache des Tippenden; diese Tabelle hat keine Text-Spalten (core:V029 hat sie entfernt).
+--       der Sprache des Tippenden; diese Tabelle hat keine Text-Spalten.
 --
 -- Boundary (Deklaration vs. Ausfuehrung, docs/package-contract.md §3): das Paket deklariert die Zeile nur
 --   im manifest.json ("cron_labels"-Liste); der Host (seed_data.sh, _seed_cron_labels, jq) upsertet sie.

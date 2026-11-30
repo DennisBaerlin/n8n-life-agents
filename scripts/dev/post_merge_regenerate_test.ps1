@@ -23,7 +23,7 @@ Test-Case 'Site-Skript'                       @('scripts/build_site.ps1')       
 Test-Case 'fn-Quelle: nur fn-Katalog'         @('packages/finance/db/migrations/R__fn_account_confirmed_until.sql') 'Tokens=False Site=False FnCatalog=True ConfigCatalog=True'
 Test-Case 'fn-Generator mit Windows-Pfad'   @('scripts\gen_fn_catalog.ps1')                 'Tokens=False Site=False FnCatalog=True ConfigCatalog=False'
 Test-Case 'Katalog-Output allein loest nichts' @('docs/fn_catalog.md')                       'Tokens=False Site=False FnCatalog=False ConfigCatalog=False'
-Test-Case 'Versions-Migration ist keine fn-Quelle' @('packages/finance/db/migrations/V001__rename_loan_payout_to_disbursement.sql') 'Tokens=False Site=False FnCatalog=False ConfigCatalog=False'
+Test-Case 'Versions-Migration ist keine fn-Quelle' @('packages/core/db/migrations/V043__drop_heartbeat_runtime.sql') 'Tokens=False Site=False FnCatalog=False ConfigCatalog=False'
 Test-Case 'Manifest: nur Einstellungs-Uebersicht'  @('packages/finance/manifest.json')                'Tokens=False Site=False FnCatalog=False ConfigCatalog=True'
 Test-Case 'Workflow und Shell-Leser'          @('packages/core/workflows/Wm3rT8kZq5Lp2VxN-core.sub_send_reminders_menu.json', 'provisioning/lib/backup_cli.sh') 'Tokens=False Site=False FnCatalog=False ConfigCatalog=True'
 Test-Case 'Uebersichts-Generator'             @('scripts\gen_config_catalog.ps1')             'Tokens=False Site=False FnCatalog=False ConfigCatalog=True'

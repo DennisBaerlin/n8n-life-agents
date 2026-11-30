@@ -1,9 +1,6 @@
 # Freie Gates auf GitHub: faehrt die Suiten aus scripts/dev/run_free_gates.ps1 unter PowerShell 7 auf Linux-Runnern, auf dem
-# Docker-Verbund (suite-compose, N8NTEST_RUNTIME=compose). Ein Runner je Stueck (kurze Suiten nacheinander auf einem Verbund,
+# Docker-Verbund (suite-compose). Ein Runner je Stueck (kurze Suiten nacheinander auf einem Verbund,
 # lange in Teilen; Schnitt in run_free_gates.ps1); die Matrix kommt aus dem Skript (-ListJobs). Kein Required Check.
-# Das klassische systemd-Substrat (gleiches Image wie genericity.yml) faehrt nur noch suite-classic mit retire und move: nur dort
-# laeuft der Umzug einer klassischen Installation ganz (im Verbund prueft move nur die Versions-Sperre). Owner-Entscheid: die
-# klassische Matrix ist abgeschaltet, dieser Rest-Job bleibt, solange es klassische Installationen gibt.
 # Daneben eigene Jobs: backup-roundtrip (Docker-Verbund), db (scripts/db_test.ps1) und job-budget.
 #
 # Sicherheit: Der Workflow laeuft bei PRs, auch von Forks, und startet privilegierte Container mit fremdem Code.
@@ -13,8 +10,8 @@
 #  - Der Runner ist eine Wegwerf-VM (der Nutzer hat dort ohnehin sudo): --privileged gibt fremdem Code nicht mehr als er
 #    schon hat. Offen bleibt der Missbrauch von Rechenzeit und Netz. Ein Fork-PR kann diese Datei aendern, Limits hier binden
 #    ihn also nicht; es schuetzt nur die Repo-Einstellung zur Freigabe externer Beitragender.
-#  - Basis-Image im Cache: ein PR-Lauf schreibt nur in den Cache seines eigenen PR-Refs und liest sonst den des Ziel-Branch.
-#    Der Lauf auf main befuellt den Cache, den alle PRs und Branch-Laeufe nutzen.
+#  - Verbund-Paket im Cache (stack-seed): ein PR-Lauf schreibt nur in den Cache seines eigenen PR-Refs und liest sonst den des
+#    Ziel-Branch. Der Lauf auf main befuellt den Cache, den alle PRs und Branch-Laeufe nutzen.
 name: free-gates
 # Ein Handstart mit Auswahl traegt den Merker [Auswahl] im Titel: Push-Sperre und Warte-Modus (scripts/lib/ci_wait.ps1,
 # Test-CiPartialRun) werten ihn nie als Lauf des ganzen Stands. Sonst der Titel, den GitHub ohne run-name zeigt.
@@ -58,7 +55,7 @@ env:
   DBTEST_PG_PORT: '5640'
 
 jobs:
-  # Job-Liste fuer beide Matrizen: eigener Job, damit die Verbund-Matrix nicht auf den Bau des klassischen Basis-Images wartet.
+  # Job-Liste der Matrix: eigener Job, damit suite-compose sie neben stack-seed bekommt.
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -77,122 +74,6 @@ jobs:
           SUITES: ${{ inputs.suites }}   # leer bei push/pull_request; ueber env statt im Skript-Text (keine Einschleusung)
         run: '"list=$(./scripts/dev/run_free_gates.ps1 -ListJobs -Suites $env:SUITES)" >> $env:GITHUB_OUTPUT'
 
-  setup:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    outputs:
-      image-key: ${{ steps.key.outputs.value }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false   # der Lauf pusht nie
-
-      # Dieselben Eingaben wie Get-SubstrateBaseSpec im Bootstrap: aendert sich dort der Image-Tag, aendert sich auch der Schluessel.
-      - name: Cache-Schluessel
-        id: key
-        env:
-          INPUTS_HASH: ${{ hashFiles('scripts/dev/substrate-image/**', 'provisioning/provision.sh', 'provisioning/lib/common.sh', 'provisioning/lib/runtime.sh', 'provisioning/lib/packages.sh', 'provisioning/lib/install_pg.sh', 'provisioning/lib/install_n8n.sh') }}
-        run: echo "value=substrate-base-$INPUTS_HASH" >> "$GITHUB_OUTPUT"
-
-      - name: Basis-Image aus dem Cache
-        id: cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/substrate-base.tar.zst
-          key: ${{ steps.key.outputs.value }}
-
-      - name: Erfundene .env anlegen
-        if: steps.cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: ./scripts/dev/new_ci_env.ps1
-
-      - name: Basis-Image bauen (nur Container hoch, keine Installation)
-        if: steps.cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        env:
-          TEMP: ${{ runner.temp }}   # die Skripte erwarten die Windows-Variable $env:TEMP
-        run: |
-          ./scripts/dev/bootstrap_test_n8n.ps1 -SkipInstall
-          ./scripts/dev/bootstrap_test_n8n.ps1 -Down
-
-      # Der Bootstrap zeigt bei einem Fehlschlag nur die letzten 30 Zeilen des Docker-Logs; die Ursache eines npm-Abbruchs
-      # (z. B. 504 beim Laden eines vorgebauten Bausteins von github.com, danach scheitert der Quell-Bau an fehlendem make)
-      # steht weiter oben. Deshalb die Ursache-Zeilen ins Job-Log und das volle Log als Artefakt.
-      - name: Bau-Log bei Fehler
-        if: failure() && steps.cache.outputs.cache-hit != 'true'
-        run: grep -nE 'response status|Hit error|ERR! stack Error|npm error (code|path|command)' .local/substrate-base-build.log | head -n 40 || true
-
-      - name: Bau-Log sichern
-        if: failure() && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: substrate-base-build-log
-          path: .local/substrate-base-build.log
-          if-no-files-found: warn
-          retention-days: 7
-
-      - name: Basis-Image packen
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          img="$(docker image ls --filter label=lifeagents.substrate-base=1 --format '{{.Repository}}:{{.Tag}}' | head -n1)"
-          echo "Image: $img"
-          docker save "$img" | zstd -T0 -3 -o "$RUNNER_TEMP/substrate-base.tar.zst"
-          ls -lh "$RUNNER_TEMP/substrate-base.tar.zst"
-
-  suite-classic:
-    needs: setup
-    if: inputs.suites == '' || contains(inputs.suites, 'retire') || contains(inputs.suites, 'move')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [retire, move]   # je ein Runner: beide zusammen lagen an der Sperr-Grenze von job-budget
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # Kein fail-on-cache-miss: speichern zwei Laeufe denselben Schluessel gleichzeitig, verliert einer. Fehlt das Image, baut
-      # es der Bootstrap selbst; das ist langsamer, aber nie falsch.
-      - name: Basis-Image aus dem Cache
-        id: restore
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/substrate-base.tar.zst
-          key: ${{ needs.setup.outputs.image-key }}
-
-      - name: Basis-Image laden
-        if: steps.restore.outputs.cache-hit == 'true'
-        run: zstd -dc "$RUNNER_TEMP/substrate-base.tar.zst" | docker load
-
-      - name: Erfundene .env anlegen
-        shell: pwsh
-        run: ./scripts/dev/new_ci_env.ps1
-
-      - name: Suite fahren
-        shell: pwsh
-        env:
-          TEMP: ${{ runner.temp }}
-          SUITE: ${{ matrix.suite }}
-        run: ./scripts/dev/run_free_gates.ps1 -Child -Reset -Suites $env:SUITE -ResultFile "$env:TEMP/free_gates_result.json"
-
-      - name: Suite-Logs bei Fehler
-        if: failure()
-        run: tail -n 60 "$RUNNER_TEMP"/free_gate_*.log
-
-      - name: Suite-Logs sichern
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: free-gate-logs-classic-${{ matrix.suite }}
-          path: ${{ runner.temp }}/free_gate*.log
-          if-no-files-found: warn
-          retention-days: 7
-
   # Einmal installieren, ueberall einspielen: stack-seed installiert den Verbund kalt mit Schnappschuss und packt ihn
   # (scripts/dev/test_stack_seed.ps1: master-Abbild, Schnappschuss-Volumes, .env); jedes Stueck von suite-compose spielt das
   # Paket ein (~1 Min statt ~4 Min Installation je Stueck). Cache ueber Laeufe: Schluessel = alle Eingaben der Installation.
@@ -203,7 +84,6 @@ jobs:
     outputs:
       key: ${{ steps.key.outputs.value }}
     env:
-      N8NTEST_RUNTIME: compose
       N8NTEST_CONTAINER: lastack
       N8NTEST_PORT: '5850'
       N8NTEST_STACK_PORTS: '5860-5869'
@@ -242,7 +122,7 @@ jobs:
           ./scripts/dev/bootstrap_test_stack.ps1
           ./scripts/dev/test_stack_seed.ps1 -Export "$env:RUNNER_TEMP/stack-seed"
 
-  # Die Matrix auf dem Docker-Verbund (N8NTEST_RUNTIME=compose, bootstrap_test_stack.ps1), sperrend.
+  # Die Matrix auf dem Docker-Verbund (bootstrap_test_stack.ps1), sperrend.
   suite-compose:
     needs: [plan, stack-seed]
     runs-on: ubuntu-24.04
@@ -252,7 +132,6 @@ jobs:
       matrix:
         suite: ${{ fromJSON(needs.plan.outputs.suites) }}
     env:
-      N8NTEST_RUNTIME: compose
       N8NTEST_CONTAINER: lastack
       N8NTEST_PORT: '5850'
       N8NTEST_STACK_PORTS: '5860-5869'
@@ -285,7 +164,7 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
           SUITE: ${{ matrix.suite }}
-        run: ./scripts/dev/run_free_gates.ps1 -Child -Reset -Runtime compose -Suites $env:SUITE -ResultFile "$env:TEMP/free_gates_result.json"
+        run: ./scripts/dev/run_free_gates.ps1 -Child -Reset -Suites $env:SUITE -ResultFile "$env:TEMP/free_gates_result.json"
 
       - name: Suite-Logs bei Fehler
         if: failure()
@@ -317,14 +196,13 @@ jobs:
 
   # "Alles wie vorher": ein Docker-Verbund mit erfundenen Daten in jedem Sicherungsteil wird gesichert, frisch aufgesetzt und
   # wieder eingespielt; der Fingerabdruck davor und danach muss gleich sein (scripts/dev/backup_roundtrip_test.ps1). Eigener
-  # Job statt Matrix-Eintrag: der Verbund ist ein anderer Unterbau (N8NTEST_RUNTIME=compose) als das systemd-Substrat der
-  # Matrix und braucht dessen Basis-Image nicht.
+  # Job statt Matrix-Eintrag: nach der Sicherung baut er den Verbund ein zweites Mal kalt auf und braucht mehr Zeit als ein
+  # Stueck (timeout 75 statt 45 Min).
   backup-roundtrip:
     needs: stack-seed
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
-      N8NTEST_RUNTIME: compose
       N8NTEST_CONTAINER: lastack
       N8NTEST_PORT: '5850'
       N8NTEST_STACK_PORTS: '5860-5869'
@@ -413,7 +291,7 @@ jobs:
 
   # Waechter "Jobs bleiben klein": Grenzen im Kopf von scripts/ci_job_budget.ps1.
   job-budget:
-    needs: [plan, setup, suite-classic, stack-seed, suite-compose, backup-roundtrip, db]
+    needs: [plan, stack-seed, suite-compose, backup-roundtrip, db]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -1,8 +1,8 @@
 # update_runner.sh — Update im Chat: Release-Check alle 2 Stunden + Runner fuer Update-Auftraege.
 #
-# Gesourct von der lifeagents-CLI fuer die Arme `update --check` (systemd-Timer lifeagents-update-check, alle 2 h) und
-# `update --run-requested` (Timer lifeagents-update-run, minuetlich) — zusammen mit common.sh, deploy_workflows.sh
-# (Owner-chat_id aus der DB) und fetch_release.sh (_gh_http). Laeuft als root; n8n bleibt ohne Rechte.
+# Gesourct von der lifeagents-CLI im master fuer die Arme `update --tick` (die Schleife im master, jede Minute; darin
+# `update --run-requested` und alle 2 h `update --check`) — zusammen mit common.sh, deploy_workflows.sh (Owner-chat_id aus
+# der DB) und fetch_release.sh (_gh_http). Laeuft als root; n8n bleibt ohne Rechte.
 #
 # Ablauf (Mechanik + Begruendung -> docs/reference/provisioning.md *Update im Chat*):
 #   Check:  GET /releases (anonym, 1 Abfrage) -> jq-Auszug -> core.fn_release_card (faellig? Text/Knoepfe in Owner-
@@ -22,11 +22,10 @@
 # shellcheck source=update_progress.sh
 . "$(dirname "${BASH_SOURCE[0]}")/update_progress.sh"
 
-# Verbund: auf dem Volume var_la (das Protokoll eines Updates muss den master-Wechsel ueberleben).
-if rt_is_compose; then UPDATE_LOG_DIR="${UPDATE_LOG_DIR:-/var/lib/lifeagents/log}"; fi
-UPDATE_LOG_DIR="${UPDATE_LOG_DIR:-/var/log/lifeagents}"
+# Auf dem Volume var_la (das Protokoll eines Updates muss den master-Wechsel ueberleben).
+UPDATE_LOG_DIR="${UPDATE_LOG_DIR:-/var/lib/lifeagents/log}"
 
-# update_cli [args] — der `lifeagents update`-Arm: --check | --run-requested [--no-idle] | --idle | --tick (Timer/Tick, kehren
+# update_cli [args] — der `lifeagents update`-Arm: --check | --run-requested [--no-idle] | --idle | --tick (Tick, kehren
 #   zurueck) oder ein normales
 #   Update (optional --version <tag>, --allow-downgrade; Rest geht an provision.sh) — fetch_and_run_release kehrt nie zurueck.
 update_cli() {
@@ -42,9 +41,9 @@ update_cli() {
     --idle)          update_idle; return 0 ;;
     --tick)          update_tick; return 0 ;;
   esac
-  # Alles wird vor dem Laden geprueft: eine unbekannte Option liefe sonst bis provision.sh durch, im Verbund startete sie
-  # vorher schon den master-Wechsel. Weitergereicht wird nur, was provision.sh parse_args fuer einen normalen Lauf kennt
-  # (nicht --uninstall/--purge-data/--unattended/--yes: dafuer gibt es eigene Befehle).
+  # Alles wird vor dem Laden geprueft: eine unbekannte Option startete sonst schon den master-Wechsel, bevor provision.sh
+  # sie ablehnt. Weitergereicht wird nur, was provision.sh parse_args fuer einen normalen Lauf kennt (nicht
+  # --unattended/--yes: das ist kein Update).
   local tag=latest pass=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -52,18 +51,15 @@ update_cli() {
       --version)         [ -n "${2:-}" ] || die "--version braucht ein Tag (z. B. --version v0.14.0)."; tag="$2"; shift 2 ;;
       --version=*)       tag="${1#*=}"; shift ;;
       --allow-downgrade) export LIFEAGENTS_ALLOW_DOWNGRADE=1; shift ;;
-      --profile|--domain|--trusted-proxies|--trusted-proxy|--packages)
+      --profile|--domain|--packages)
         case "${2:-}" in ''|-*) die "$1 braucht einen Wert (lifeagents update --help)." ;; esac
         pass+=("$1" "$2"); shift 2 ;;
-      --profile=*|--domain=*|--trusted-proxies=*|--trusted-proxy=*|--packages=*|--apply-network|--core-only|--verbose)
+      --profile=*|--domain=*|--packages=*|--core-only|--verbose)
         pass+=("$1"); shift ;;
       *) die "Unbekannte Option für update: $1 — es wurde nichts geändert (lifeagents update --help)." ;;
     esac
   done
   case "$tag" in *[!A-Za-z0-9._-]*|'') die "Ungültiges Tag '${tag}' (erwartet z. B. v0.14.0)." ;; esac
-  # Vor dem Laden und damit vor jedem master-Wechsel: die Sperre des Verbs sitzt hier (der Chat-Runner ruft denselben Weg;
-  # rollback und provision.sh: upgrade_guard.sh upgrade_move_guard).
-  if la_move_open; then die "$(la_move_text)"; fi
   fetch_and_run_release "$tag" "${pass[@]}"
 }
 
@@ -74,17 +70,14 @@ Usage: lifeagents update [--version <tag>] [--allow-downgrade] [Einrichtungs-Opt
   Neuestes Release (oder <tag>) laden, Echtheit prüfen und einspielen. Braucht root.
   --version <tag>     genau dieses Release (z. B. v0.48.1)
   --allow-downgrade   älter als installiert zulassen (besser: lifeagents rollback)
-  Weitergereicht an die Einrichtung: --profile, --domain, --trusted-proxies, --packages, --apply-network,
-  --core-only, --verbose
+  Weitergereicht an die Einrichtung: --profile, --domain, --packages, --core-only, --verbose
 EOF
 }
-UPDATE_MIN_FREE_KB="${UPDATE_MIN_FREE_KB:-2097152}"   # 2 GB frei auf / und /var (n8n-npm-Install + Sicherung + Tarball)
+UPDATE_MIN_FREE_KB="${UPDATE_MIN_FREE_KB:-2097152}"   # 2 GB frei auf / und /var (Sicherung + Tarball)
 
-# _ur_alert / _ur_notice <text> — wie warn / log, unter systemd (JOURNAL_STREAM) zusaetzlich mit Syslog-Praefix <4>/<5>:
-#   die Runner-Unit laesst wegen des minuetlichen Leerlaufs nur notice+ ins Journal (LogLevelMax=notice) — Fehler und ein
-#   gestartetes Update bleiben so in `journalctl -u lifeagents-update-run` sichtbar (systemd SyslogLevelPrefix=, Standard an).
-_ur_alert()  { warn "$*"; if [ -n "${JOURNAL_STREAM:-}" ]; then printf '<4>%s\n' "$*" >&2; fi; return 0; }
-_ur_notice() { log "$*";  if [ -n "${JOURNAL_STREAM:-}" ]; then printf '<5>%s\n' "$*" >&2; fi; return 0; }
+# _ur_alert / _ur_notice <text> — warn / log mit rc 0 (unter set -e darf eine Meldung den Runner nie beenden).
+_ur_alert()  { warn "$*"; return 0; }
+_ur_notice() { log "$*";  return 0; }
 
 # _ur_sql <json> <sql> — SQL (mit :'p' als jsonb-Parameter) als Superuser gegen die App-DB; Ergebnis auf stdout.
 #   Die Daten gehen als psql-Variable (sauber gequotet), das SQL ueber stdin (-v wird bei -c nicht ersetzt).
@@ -161,13 +154,13 @@ _ur_bot_up() {
 
 # _ur_report <request_id> <phase> [key=value ...] — Meldung zum Auftrag bauen (core.fn_update_report) und senden; erst nach
 #   2xx gilt sie als zugestellt. Zusatz-Felder (bot_up, backup, log, missing, failed, latest) als key=value; Texte/Knoepfe
-#   kommen aus der DB, die Befehle darin (cli, cli_tty) aus rt_cli_hint. Immer rc 0: unter set -e darf eine Meldung nie den
+#   kommen aus der DB, die Befehle darin (cli, cli_tty) aus rt_master_cli_hint. Immer rc 0: unter set -e darf eine Meldung nie den
 #   Runner beenden.
 _ur_report() {
   local id="$1" phase="$2"; shift 2
   local p kv out
   p="$(jq -nc --argjson id "$id" --arg ph "$phase" --arg h "$(lifeagents_help_url)" --arg s "$PROVISION_REPO_SLUG" \
-         --arg c "$(rt_cli_hint)" --arg ct "$(rt_cli_hint tty)" \
+         --arg c "$(rt_master_cli_hint)" --arg ct "$(rt_master_cli_hint tty)" \
          '{request_id:$id, phase:$ph, help_url:$h, repo_slug:$s, cli:$c, cli_tty:$ct}')"
   for kv in "$@"; do
     case "${kv%%=*}" in
@@ -246,21 +239,14 @@ _ur_code_reason() {
 #   Karte nicht gesendet, ausserhalb des Erinnerungs-Fensters). Nur im ersten Fall gilt das volle Pruefintervall.
 _ur_outcome() { if [ -n "${UPDATE_CHECK_OUTCOME_FILE:-}" ]; then echo "$1" > "$UPDATE_CHECK_OUTCOME_FILE" 2>/dev/null || true; fi; }
 
-# update_check [scheduled] — der Release-Check (`lifeagents update --check`). Immer rc 0 (ein Timer-Fehlschlag
-#   ist kein Alarm wert; der naechste Lauf versucht es erneut). `scheduled` (Timer/Tick, alle 2 h) laesst die DB die
+# update_check [scheduled] — der Release-Check (`lifeagents update --check`). Immer rc 0 (ein Fehlschlag im Tick
+#   ist kein Alarm wert; der naechste Lauf versucht es erneut). `scheduled` (Tick, alle 2 h) laesst die DB die
 #   Karte auf das Erinnerungs-Fenster beschraenken; Handaufruf und Folge-Check nach einem Update schicken sofort.
 update_check() {
   require_root
   lifeagents_db_name >/dev/null
   local installed work scheduled=false
   [ "${1:-}" = scheduled ] && scheduled=true
-  # Eine Karte, die sich nicht ausfuehren laesst, ist Rauschen: solange der Umzug offen ist, kommt keine (ohne Netzabruf).
-  if la_move_open; then
-    log "Release-Check: Umzug offen — keine Update-Karte bis lifeagents move done."
-    heartbeat_record check skipped
-    _ur_outcome decided
-    return 0
-  fi
   # Mitten in einem Update liest der Check noch die alte VERSION und schickt eine ueberfluessige Karte. Die Sperre
   # nur pruefen, nie nehmen (der Check ist kein Update); ein Lauf, der sie selbst haelt (Folge-Check), prueft weiter.
   # Mit Wartezeit: der Minuten-Runner haelt die Sperre zu jeder vollen Minute kurz; ein Update haelt sie Minuten.
@@ -351,11 +337,6 @@ _ur_run_one() {
   local id="$1" tag="$2" kind="$3" installed="$4"
   local cmp work code latest log rf rc
 
-  # Ein Auftrag aus einer Karte von vor dem Umzug: vorhandener Grund „locked“, ohne Update und ohne Netz.
-  if la_move_open; then
-    _ur_finish "$id" failed preflight locked false "Umzug offen — $(la_move_text)"
-    _ur_reports_flush; return 0
-  fi
   if ! _ur_is_tag "$tag"; then
     _ur_finish "$id" failed preflight unknown false "Ungültiges Tag im Auftrag."; _ur_reports_flush; return 0
   fi
@@ -393,7 +374,7 @@ _ur_run_one() {
   _ur_notice "Update-Auftrag ${id}: ${installed} -> ${tag} (${kind}), Protokoll ${log}"
   _up_start "$id" "$rf" || true
   rc=0
-  # LIFEAGENTS_UPDATE_REQUEST_ID: im Docker-Verbund merkt sich der master-Wechsel den Auftrag (lib/master_swap.sh), damit der
+  # LIFEAGENTS_UPDATE_REQUEST_ID: darueber merkt sich der master-Wechsel den Auftrag (lib/master_swap.sh), damit der
   # neue master ihn abschliesst.
   # Linke Seite einer ||-Liste: errexit greift im Block nicht, PIPESTATUS gehoert noch der Pipeline (Exit des Updates,
   # nicht von tee). Die Sperre erbt das Kind ueber den offenen fd + LIFEAGENTS_UPDATE_LOCK_HELD (update_lock_acquire).
@@ -405,7 +386,7 @@ _ur_run_one() {
   } || true
   chmod 0640 "$log" 2>/dev/null || true
   if [ "$(_ur_result "$rf" status)" = handoff ]; then
-    # Docker-Verbund: der Helfer wechselt gleich den master, der neue schliesst den Auftrag ab (lib/master_swap.sh).
+    # Der Helfer wechselt gleich den master, der neue schliesst den Auftrag ab (lib/master_swap.sh).
     _up_stop
     rm -f -- "$rf"
     _ur_notice "Update-Auftrag ${id}: an den master-Wechsel übergeben — der neue master setzt fort."
@@ -445,7 +426,7 @@ _ur_conclude() {
 }
 
 # update_run_requested [--no-idle] — der minuetliche Runner (`lifeagents update --run-requested`). Immer rc 0 bei erwartbaren
-#   Zustaenden (keine Auftraege, Sperre belegt), damit der Timer nicht im failed-Zustand haengt. Ohne Auftrag sendet er
+#   Zustaenden (keine Auftraege, Sperre belegt): kein Tick-Alarm. Ohne Auftrag sendet er
 #   offene Berichte und setzt Menue-Knoepfe (update_idle); --no-idle (Tick) laesst das dem eigenen kurzen Schritt.
 update_run_requested() {
   local idle=1
@@ -458,9 +439,9 @@ update_run_requested() {
   # nimmt dieselbe Sperre) -> haengende Auftraege duerfen als interrupted geschlossen werden.
   update_lock_acquire || { log "Update-Sperre belegt (anderes Update/Einrichtung läuft) — nächster Lauf."; return 0; }
   local installed claim id tag kind
-  # Docker-Verbund: ein offener master-Wechsel geht vor jeden neuen Auftrag — und vor dem Schliessen haengender Auftraege,
+  # Ein offener master-Wechsel geht vor jeden neuen Auftrag — und vor dem Schliessen haengender Auftraege,
   # denn sein Auftrag steht bis zum Abschluss offen (lib/master_swap.sh).
-  if rt_is_compose && master_swap_pending; then _ur_swap_continue; return 0; fi
+  if master_swap_pending; then _ur_swap_continue; return 0; fi
   installed="$(_ur_installed)"
   claim="$(_ur_sql "$(jq -nc --arg i "$installed" '{installed:$i, report:true}')" "SELECT core.fn_update_request_claim(:'p'::jsonb);")" \
     || { _ur_alert "Update-Runner: DB nicht erreichbar."; return 0; }
@@ -491,7 +472,7 @@ update_run_requested() {
 update_idle() {
   require_root
   lifeagents_db_name >/dev/null
-  if rt_is_compose && master_swap_pending; then return 0; fi
+  if master_swap_pending; then return 0; fi
   update_lock_free 5 || return 0
   _ur_reports_flush
   _ur_menu_refresh
@@ -569,7 +550,7 @@ _ur_swap_continue() {
         _ur_alert "Rückweg: die Daten sind zurückgesetzt, der vorherige Stand ${tag:-?} startete aber nicht — n8n wurde wieder gestartet. Diagnose: lifeagents doctor"
       fi
       if [ -n "$id" ]; then
-        # Schritt "base": im Verbund stecken die Basis-Programme im master-Image (core.fn_update_report kennt den Code).
+        # Schritt "base": die Basis-Programme stecken im master-Image (core.fn_update_report kennt den Code).
         if [ "$what" = rolled_back ]; then
           _ur_finish "$id" failed base unknown false "Das neue Programm-Paket startete nicht — der vorherige Stand läuft unverändert weiter."
         else
@@ -582,18 +563,18 @@ _ur_swap_continue() {
   return 0
 }
 
-# update_tick — Ersatz der beiden systemd-Timer im Docker-Verbund (`lifeagents update --tick`, die Schleife im master ruft es
-#   jede Minute als frischen Prozess): Auftraege wie lifeagents-update-run, alle UPDATE_CHECK_EVERY_S
-#   Sekunden (2 h) der Release-Check wie lifeagents-update-check (`update_check scheduled`: Karte nur im Erinnerungs-Fenster).
+# update_tick — der Zeitgeber im master (`lifeagents update --tick`, die Schleife im master ruft es
+#   jede Minute als frischen Prozess): Auftraege (update_run_requested), alle UPDATE_CHECK_EVERY_S
+#   Sekunden (2 h) der Release-Check (`update_check scheduled`: Karte nur im Erinnerungs-Fenster).
 #   Vor der ersten Installation (keine VERSION) still. Zustand in UPDATE_TICK_STATE (doctor prueft, ob die Schleife lebt). Immer rc 0.
 #   Ein neuer langer Schritt bekommt vorher `heartbeat_record loop busy` mit seiner Zeitgrenze und danach `loop ok`, sonst meldet der Waechter
 #   (core.cron_heartbeat_watch) nach 15 Minuten eine stehende Schleife.
 UPDATE_TICK_STATE="${UPDATE_TICK_STATE:-/var/lib/lifeagents/update-tick.state}"
-UPDATE_CHECK_EVERY_S="${UPDATE_CHECK_EVERY_S:-7200}"   # wie OnCalendar von lifeagents-update-check.timer
+UPDATE_CHECK_EVERY_S="${UPDATE_CHECK_EVERY_S:-7200}"   # Release-Check alle 2 h
 UPDATE_CHECK_RETRY_S="${UPDATE_CHECK_RETRY_S:-900}"    # Neuversuch nach einem Check ohne Entscheidung (GitHub anonym: 60 Abfragen/h)
-BACKUP_RETRY_EVERY_S="${BACKUP_RETRY_EVERY_S:-3600}"   # Abstand der Sicherungs-Laeufe (stuendlich wie der Timer)
+BACKUP_RETRY_EVERY_S="${BACKUP_RETRY_EVERY_S:-3600}"   # Abstand der Sicherungs-Laeufe (stuendlich)
 # Zeitgrenzen je Schritt: UPDATE_RUN_TIMEOUT_S, UPDATE_IDLE_TIMEOUT_S, UPDATE_CHECK_TIMEOUT_S, BACKUP_TIMEOUT_S (common.sh, auch doctor liest sie).
-UPDATE_STEP_KILL_S="${UPDATE_STEP_KILL_S:-60}"          # nach TERM so lange warten, dann KILL (systemd: TimeoutStopSec 90 s)
+UPDATE_STEP_KILL_S="${UPDATE_STEP_KILL_S:-60}"          # nach TERM so lange warten, dann KILL
 # Ganzer Tick: alle vier Schritte samt KILL-Nachlauf plus Luft fuer die Zwischenschritte; greift also nur bei einem Haenger ausserhalb der Schritte.
 UPDATE_TICK_TIMEOUT_S="${UPDATE_TICK_TIMEOUT_S:-$(( UPDATE_RUN_TIMEOUT_S + UPDATE_IDLE_TIMEOUT_S + UPDATE_CHECK_TIMEOUT_S + BACKUP_TIMEOUT_S + 4 * UPDATE_STEP_KILL_S + 600 ))}"
 # Nach einer Sicherung, die an ihrer Zeitgrenze endete, laenger warten: sonst haelt jede Stunde ein neuer Haenger den Tick eine halbe Stunde auf.
@@ -627,8 +608,6 @@ _ur_step() {
 update_tick() {
   require_root
   [ -r "$(lifeagents_version_marker)" ] || return 0
-  # Stillgelegt (lib/retire_cli.sh): kein Update, keine Sicherung — beides gehoert jetzt der neuen Maschine.
-  la_is_retired && return 0
   mkdir -p "$(dirname "$UPDATE_TICK_STATE")"
   env_upsert "$UPDATE_TICK_STATE" LAST_TICK "$(date -u +%s)"
   # Eigener Prozess: die Update-Sperre (fd 9) endet mit ihm. Berichte und Knoepfe danach als eigener kurzer Schritt.
@@ -656,7 +635,7 @@ update_tick() {
       env_upsert "$UPDATE_TICK_STATE" LAST_CHECK "$((nowe - UPDATE_CHECK_EVERY_S + UPDATE_CHECK_RETRY_S))"
     fi
   fi
-  # Taegliche Sicherung in den Ordner auf dem Rechner wie lifeagents-backup.timer: ab BACKUP_AUTO_AT (Haushalts-Zeitzone) jede
+  # Taegliche Sicherung in den Ordner auf dem Rechner: ab BACKUP_AUTO_AT (Haushalts-Zeitzone) jede
   # Stunde `backup auto --scheduled`; ob seit BACKUP_AUTO_AT schon gesichert wurde, entscheidet backup.state (LAST_OK,
   # backup_cli.sh _bkp_auto_due), ein Lauf danach kostet nichts. So holt der naechste Takt einen Fehlschlag, eine belegte
   # Sperre oder einen Lauf ohne Vermerk (Zeitgrenze, Neustart) nach, und ohne gewaehlten Ordner erreicht der Hinweis das
@@ -666,7 +645,7 @@ update_tick() {
   [ "$try" -le "$nowe" ] || try=0   # Uhr zurueckgestellt
   local every="$BACKUP_RETRY_EVERY_S"
   [ "$(read_env_value "$UPDATE_TICK_STATE" LAST_BACKUP_TIMEOUT 2>/dev/null || true)" != 1 ] || every="$BACKUP_RETRY_AFTER_TIMEOUT_S"
-  if rt_is_compose && [ "$((10#$now))" -ge "$((10#$BACKUP_AUTO_AT))" ] && [ "$((nowe - try))" -ge "$every" ]; then
+  if [ "$((10#$now))" -ge "$((10#$BACKUP_AUTO_AT))" ] && [ "$((nowe - try))" -ge "$every" ]; then
     env_upsert "$UPDATE_TICK_STATE" LAST_BACKUP_TRY "$nowe"
     heartbeat_record loop busy "$(_ur_busy_s "$BACKUP_TIMEOUT_S")"
     _ur_step "$BACKUP_TIMEOUT_S" backup auto --scheduled

@@ -71,13 +71,6 @@ $m = Format-SlotBlockedMessage -Availability $s -Own 'me' -Max 2
 Assert-That 'Meldung: Reservieren erst nach Zusage der Leitung' ($m -match 'erst nach Zusage der Leitung')
 Assert-That 'Meldung: -Parallel braucht zwei Plaetze (<name> und <name>-b)' ($m -match '-Parallel' -and $m -match 'me-b' -and $m -match 'zwei Plaetze')
 
-Write-Host 'Laufende Substrate (docker-ps-Zeile):'
-$line = 'sub-a|Up 25 minutes|lifeagents.substrate=n8n,lifeagents.worktree=C:\wt\x,foo=bar'
-$p = ConvertFrom-SubstrateLine $line
-Assert-That 'Zeile: Name, Status, Worktree' ($p.Name -eq 'sub-a' -and $p.Status -eq 'Up 25 minutes' -and $p.Worktree -eq 'C:\wt\x')
-$p = ConvertFrom-SubstrateLine 'alt|Up 2 hours|'
-Assert-That 'Zeile ohne Worktree-Label: leerer Worktree' ($p.Name -eq 'alt' -and $p.Worktree -eq '')
-
 Write-Host 'Laufende Substrate des Verbunds (Volume- und Container-Zeilen):'
 $wtA = 'C:\wt\a'
 $volA = "s4t5a_pgdata|io.lifeagents.install=s4t5a,lifeagents.substrate=n8n,lifeagents.worktree=$wtA"
@@ -103,8 +96,8 @@ Assert-That 'ohne Volume-Zeilen: leer' ($c.Count -eq 0)
 $two = @(ConvertFrom-ComposeSubstrateRows -VolumeLines @($volA, "s4t5b_pgdata|io.lifeagents.install=s4t5b,lifeagents.substrate=n8n,lifeagents.worktree=C:\wt\b") `
     -ContainerLines @($conA, 's4t5b-anchor|Up 1 minute|io.lifeagents.install=s4t5b'))
 Assert-That 'zwei Verbuende: zwei Substrate, nach Name sortiert' (($two | ForEach-Object Name) -join ',' -eq 's4t5a,s4t5b')
-$sl = Get-SlotAvailability -Running (@('klassisch') + @($two[0].Name)) -Reservations @() -Own 'me' -Max 2
-Assert-That 'ein klassisches + ein Verbund = zwei Plaetze belegt (beide Unterbauten zaehlen zusammen)' (-not $sl.Free)
+$sl = Get-SlotAvailability -Running @($two.Name) -Reservations @() -Own 'me' -Max 2
+Assert-That 'zwei fremde Verbuende = zwei Plaetze belegt' (-not $sl.Free)
 $sl = Get-SlotAvailability -Running @($two[0].Name) -Reservations @() -Own $two[0].Name -Max 2
 Assert-That 'der eigene Verbund zaehlt nicht gegen sich selbst' ($sl.Free -and $sl.Used -eq 0)
 
@@ -368,10 +361,10 @@ Reset-File
 $null = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -Command "& '$cli' -List:`$false -Container cli-sw -ListFile '$file'" 2>$null
 Assert-That 'Schalter mit :$false zaehlt nicht als Modus (-List:$false -Container x reserviert x)' ($LASTEXITCODE -eq 0 -and (Get-Content $file -Raw) -match 'cli-sw')
 
-Write-Host 'Wait-SubstrateSlot (eine Funktion fuer beide Bootstraps, ohne Docker):'
+Write-Host 'Wait-SubstrateSlot (ohne Docker):'
 Reset-File
-$run2 = { param($img) @([pscustomobject]@{ Name = 'me' }, [pscustomobject]@{ Name = 'other-a' }, [pscustomobject]@{ Name = 'me-b' }) }
-$run1 = { param($img) @([pscustomobject]@{ Name = 'me' }, [pscustomobject]@{ Name = 'other-a' }) }
+$run2 = { @([pscustomobject]@{ Name = 'me' }, [pscustomobject]@{ Name = 'other-a' }, [pscustomobject]@{ Name = 'me-b' }) }
+$run1 = { @([pscustomobject]@{ Name = 'me' }, [pscustomobject]@{ Name = 'other-a' }) }
 $threw = $false; try { Wait-SubstrateSlot -Own 'me' -Max 2 -WaitMin 0 -ReservationFile $file -GetRunning $run1 } catch { $threw = $true }
 Assert-That 'ein fremdes Substrat laeuft, Grenze 2: Platz frei, der eigene Name zaehlt nicht' (-not $threw)
 $msg = ''; try { Wait-SubstrateSlot -Own 'me' -Max 2 -WaitMin 0 -ReservationFile $file -GetRunning $run2 } catch { $msg = $_.Exception.Message }
@@ -379,10 +372,6 @@ Assert-That 'me-b (run_free_gates -Parallel) zaehlt als eigener Platz: zwei frem
 Add-SlotReservation -File $file -Container 'other-r' -By 'leitung'
 $threw = $false; try { Wait-SubstrateSlot -Own 'me' -Max 2 -WaitMin 0 -ReservationFile $file -GetRunning $run1 } catch { $threw = $true }
 Assert-That 'Reservierung fuer einen anderen belegt den zweiten Platz' $threw
-$img = ''; $null = Wait-SubstrateSlot -Own 'me' -Image 'jrei/x' -Max 5 -WaitMin 0 -ReservationFile $file -GetRunning { param($i) $script:img = $i; @() }
-Assert-That '-Image geht an die Zaehlung (Alt-Container ohne Etikett)' ($img -eq 'jrei/x')
-$img = ''; $null = Wait-SubstrateSlot -Own 'me' -Max 5 -WaitMin 0 -ReservationFile $file -GetRunning { param($i) $script:img = $i; @() }
-Assert-That 'ohne -Image zaehlt das nackte Abbild des klassischen Unterbaus mit (beide Bootstraps gleich)' ($img -and $img -eq $ClassicSubstrateImage)
 Reset-File
 
 # Kurz gestoppte Substrate belegen ihren Platz (Neustart im Bootstrap), alte Leichen nicht.
@@ -401,6 +390,11 @@ $nres = @([pscustomobject]@{ Container = 'n8nport-5681'; Since = [datetime]::Utc
 Assert-That 'n8n-Port-Eintrag belegt keinen Platz' ((Get-SlotAvailability -Running @('a') -Reservations $nres -Own 'me' -Max 2).Free)
 Assert-That 'tot frei' (-not (Test-SubstrateOccupies 'Dead'))
 Assert-That 'unbekannter Status belegt (fail-closed)' (Test-SubstrateOccupies 'Removal In Progress')
+# Verbund-Zweig von Get-RunningSubstrates -StoppedMin: erst filtern, dann ConvertFrom-ComposeSubstrateRows.
+$sVols = @('ka_pgdata|io.lifeagents.install=ka,lifeagents.substrate=n8n', 'kb_pgdata|io.lifeagents.install=kb,lifeagents.substrate=n8n')
+$sCons = @('ka-master-1|Exited (0) 5 minutes ago|io.lifeagents.install=ka', 'kb-master-1|Exited (0) 2 hours ago|io.lifeagents.install=kb')
+$sRun = @(ConvertFrom-ComposeSubstrateRows -VolumeLines $sVols -ContainerLines (Select-OccupyingContainerLines $sCons 30))
+Assert-That 'Verbund: kurz gestoppt belegt, lange gestoppt frei' ((($sRun | ForEach-Object Name) -join ',') -eq 'ka')
 
 Remove-Item $sandbox -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host "substrate_reservation_test: $failed Fehler."

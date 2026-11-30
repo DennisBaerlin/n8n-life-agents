@@ -138,8 +138,6 @@ repos:
         priority: 10
         files: '^(packages/[^/]+/db|tests)/.*\.sql$'
         # Per-file excludes, each with a reason (rules stay live everywhere else — no rule exclude):
-        #   - V001 (core) + V011 (finance): applied Flyway migrations are frozen (checksum drift
-        #     guard) → their 6 casing findings are permanently unfixable.
         #   - R__finance_views.sql: exceeds sqlfluff's parse depth (limit 255) → PRS error, 0% rule
         #     coverage possible.
         #   - 5 finance test files: SAVEPOINT sections the pinned sqlfluff postgres dialect cannot
@@ -147,8 +145,6 @@ repos:
         #     the raw templater and is never linted anywhere — a pre-existing, accepted blind spot.
         exclude: |
           (?x)^(
-            packages/core/db/migrations/V001__promote_context_provenance_columns\.sql|
-            packages/finance/db/migrations/V011__reserve_entries_native_currency\.sql|
             packages/finance/db/migrations/R__finance_views\.sql|
             tests/db/finance/test_fn_create_recurring_payment\.sql|
             tests/db/finance/test_fn_set_recurring_payment\.sql|
@@ -489,7 +485,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/privacy_lint_test.ps1
         pass_filenames: false
-        files: ^(scripts/(privacy_lint|owner_fact_lint|dev/privacy_lint_test|lib/privacy_terms|lib/git_sandbox)\.ps1|packages/core/db/core\.schema_version_init\.sql|packages/finance/db/migrations/V019__takeover_unit_price\.sql)$
+        files: ^(scripts/(privacy_lint|owner_fact_lint|dev/privacy_lint_test|lib/privacy_terms|lib/git_sandbox)\.ps1|packages/core/db/core\.schema_version_init\.sql)$
 
       - id: privacy-review-hook-test
         priority: 10
@@ -570,15 +566,6 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/n8ntest_state_file_test.ps1
         pass_filenames: false
         files: ^scripts/(lib/n8ntest_state_file|lib/date_placeholder|lib/git_sandbox|dev/test_n8n_state|dev/n8ntest_state_file_test)\.ps1$
-
-      - id: test-n8n-runtime-test
-        priority: 10
-        name: test_n8n_runtime_test (the test drivers pick their way from the state file - classic container or Docker stack - psql, gateway, mock logs; no Docker)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_n8n_runtime_test.ps1
-        pass_filenames: false
-        # Jedes Skript: der Test prueft auch, dass keines die .env mit einer eigenen Schleife liest.
-        files: ^scripts/.*\.ps1$
 
       - id: precondition-lint-test
         priority: 10
@@ -940,11 +927,11 @@ repos:
 
       - id: secret-stdin-test
         priority: 10
-        name: secret_stdin_test (passwords and tokens reach gpg, git and the bootstrap teardown byte-exact; throwaway gpg keys, docker stand-in, no Docker)
+        name: secret_stdin_test (passwords and tokens reach gpg and git byte-exact; throwaway gpg keys, docker stand-in, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/secret_stdin_test.ps1
         pass_filenames: false
-        files: ^scripts/(lib/(native_process|git_sandbox)|new_release_key|sign_release|dev/(secret_stdin_test|bootstrap_test_n8n))\.ps1$
+        files: ^scripts/(lib/(native_process|git_sandbox)|new_release_key|sign_release|dev/secret_stdin_test)\.ps1$
       - id: hook-autoload-lint
         priority: 10
         # read-ok: scripts -- liest dort nur die *.ps1 des Hook-Umfelds.
@@ -990,7 +977,7 @@ repos:
 
       - id: test-stack-test
         priority: 10
-        name: test_stack_test (building blocks of the test stack without Docker - names, ports, answers, invented keys, teardown match)
+        name: test_stack_test (building blocks of the test stack and the driver library without Docker - names, ports, answers, invented keys, teardown match, target per role, psql, mock logs; no script reads .env itself)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_stack_test.ps1
         pass_filenames: false
@@ -1149,7 +1136,7 @@ repos:
 
       - id: live-read-test
         priority: 10
-        name: live_read_test (routines read the live target per runtime - classic runuser vs. Docker stack docker exec; read-only session, ssh failure is no verdict; no Docker, no network)
+        name: live_read_test (routines read the live target on the Docker stack via docker exec; read-only session, ssh failure is no verdict; no Docker, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/live_read_test.ps1
         pass_filenames: false
@@ -1177,7 +1164,7 @@ repos:
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/docker_volume_cleanup_test.ps1
         pass_filenames: false
-        files: ^(scripts/(bootstrap_test_db|dev/bootstrap_test_n8n|dev/docker_volume_cleanup_test|lib/git_sandbox|lib/test_common)|\.claude/hooks/stop_own_substrate)\.ps1$
+        files: ^(scripts/(bootstrap_test_db|dev/docker_volume_cleanup_test|lib/git_sandbox|lib/test_common)|\.claude/hooks/stop_own_substrate)\.ps1$
 
       # Nur der statische Teil, dafuer bei jeder Datei, die er liest (jede Abbau-Stelle in scripts/, .claude/hooks/ und den Workflows).
       # Der Docker-Teil oben nutzt feste Container-Namen und bleibt darum an den wenigen Abbau-Skripten.
@@ -1273,7 +1260,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/apt_repo_test.ps1
         pass_filenames: false
-        files: ^(provisioning/(setup\.sh|install\.sh|lib/common\.sh|lib/reach_cli\.sh)|tests/util/apt_repo/.*|scripts/dev/apt_repo_test\.ps1)$
+        files: ^(provisioning/(setup\.sh|lib/common\.sh)|tests/util/apt_repo/.*|scripts/dev/apt_repo_test\.ps1)$
         stages: [pre-push]
 
       # Docker und ~2-3 min, darum nur vor dem Push und nur bei Schema-Dateien (nicht in ci.yml: der Windows-Runner hat kein Linux-Docker).

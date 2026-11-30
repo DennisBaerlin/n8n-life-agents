@@ -338,8 +338,7 @@ $$;
 -- fn_insurance_period_amount: Beitrag je Abbuchung aus einer genannten Jahrespraemie (nur wenn der Nutzer den
 -- Jahresbeitrag nennt; sonst kommt der Betrag je Abbuchung roh). Exakte Umkehrung von fn_monthly_equivalent
 -- (365,25-Tage-Basis): day annual*n/365.25, week annual*n*7/365.25, month annual*n/12, year annual*n.
--- RUECKGABE: positiver Betrag (2 Nachkommastellen). Im Init, weil finance:V027 im Pre-flight
--- dagegen vergleicht und V-Migrationen vor allen R__-fns laufen.
+-- RUECKGABE: positiver Betrag (2 Nachkommastellen).
 CREATE OR REPLACE FUNCTION finance.fn_insurance_period_amount(
     p_annual numeric, p_interval int, p_unit finance.schedule_unit
 ) RETURNS numeric LANGUAGE sql IMMUTABLE AS $$
@@ -865,7 +864,7 @@ RETURNS text LANGUAGE sql IMMUTABLE AS $$
 $$;
 -- fn_iban_valid: IBAN-Pruefziffer ISO 13616 mod 97. TRUE, wenn keine IBAN-Form
 -- (Depotnummer, P2P-Id, maskierte Karte, NULL) oder IBAN mit stimmender Pruefziffer; FALSE nur fuer eine verlesene/
--- vertippte IBAN. Init-Baseline-Helfer wie oben (gekoppelt an CHECK finance_accounts_iban_chk, V021). Konsumenten:
+-- vertippte IBAN. Init-Baseline-Helfer wie oben (gekoppelt an CHECK finance_accounts_iban_chk unten). Konsumenten:
 -- fn_create_account, fn_set_account, fn_statement_prepare (verlesene Kopf-IBAN -> unreadable statt "neues Konto").
 CREATE OR REPLACE FUNCTION finance.fn_iban_valid(p text)
 RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $$
@@ -911,13 +910,27 @@ CREATE UNIQUE INDEX IF NOT EXISTS finance_accounts_number_active_uq
     ON finance.accounts (account_number)
     WHERE account_number IS NOT NULL AND status = 'active';
 
+-- Spiegelnde CHECKs der freundlichen Guards von fn_create_account/fn_set_account ({ok:false}): ein aktives Konto
+-- traegt keine IBAN-foermige Nummer mit falscher Pruefziffer, ein aktives Festgeld ein Faelligkeitsdatum (ohne Datum
+-- weder Faelligkeits-Hinweis noch Zins-Ende). Geschlossene Konten sind ausgenommen (Historie).
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'finance_accounts_iban_chk') THEN
+        ALTER TABLE finance.accounts ADD CONSTRAINT finance_accounts_iban_chk
+            CHECK (status <> 'active' OR account_number IS NULL OR finance.fn_iban_valid(account_number));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'finance_accounts_fixed_deposit_maturity_chk') THEN
+        ALTER TABLE finance.accounts ADD CONSTRAINT finance_accounts_fixed_deposit_maturity_chk
+            CHECK (account_type <> 'fixed_deposit' OR status <> 'active' OR fixed_deposit_maturity_date IS NOT NULL);
+    END IF;
+END $$;
+
 -- Ein Verrechnungskonto haben nur Depots, P2P-Konten (das verifizierte Auszahlungskonto, z. B. Bondora Go&Grow ->
 -- Girokonto des Inhabers; der Monats-Check paart Ein-/Auszahlungen ohne Gegen-IBAN damit) und Geld-Konten (cash)
 -- eines Anbieters, dessen Export Ein-/Auszahlungen ohne Gegen-IBAN fuehrt (Profil mit counterparty_pattern, z. B.
 -- Euro-Guthaben einer Krypto-Boerse). Die Profil-Bedingung prueft fn_settlement_account_reason (die Profile sind R__,
 -- ein CHECK kann sie nicht lesen); dieser CHECK ist der Backstop der Kontoarten.
--- NOT VALID nur beim ersten Anlegen (Altbestand mit Verrechnungskonto bei anderer Kontoart):
--- finance:V032 raeumt auf und VALIDATEt. Kein DROP+ADD je Apply (Muster finance_transactions_transfer_grouped);
+-- NOT VALID nur beim ersten Anlegen (ein Altbestand mit Verrechnungskonto bei anderer Kontoart liesse das Init sonst
+-- scheitern; auf einer frischen DB gleichwertig). Kein DROP+ADD je Apply (Muster finance_transactions_transfer_grouped);
 -- der Wechsel auf die Fassung mit cash ersetzt einmal (nur lockernd, der Bestand erfuellt sie).
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'finance_accounts_settlement_kind') THEN
@@ -944,8 +957,8 @@ END $$;
 
 -- Bargeld-Konto (wallet): keine Kontonummer, kein Verrechnungskonto, keine Festgeld-Felder (Zins verhindert schon
 -- fn_interest_eligible_account_type samt Trigger). account_type::text, weil der Wert im selben Apply per ADD VALUE
--- entstehen kann. Je Person hoechstens ein aktives: Index in finance:V045 (ein Index-Praedikat braucht das Enum-Literal,
--- ::text ist nicht IMMUTABLE). fn_create_account spiegelt beides.
+-- entstehen kann. Je Person hoechstens ein aktives: Index finance_accounts_wallet_person_uq unten. fn_create_account
+-- spiegelt beides.
 DO $$ BEGIN
     ALTER TABLE finance.accounts DROP CONSTRAINT IF EXISTS finance_accounts_wallet_shape;
     ALTER TABLE finance.accounts ADD CONSTRAINT finance_accounts_wallet_shape CHECK (
@@ -954,6 +967,12 @@ DO $$ BEGIN
             AND fixed_deposit_maturity_date IS NULL AND fixed_deposit_auto_renew IS NULL)
     );
 END $$;
+-- Bargeld-Konto je Person hoechstens ein aktives (NULL = gemeinsam, auch hoechstens eins). Das Praedikat braucht das
+-- Enum-Literal (::text ist nicht IMMUTABLE): darum als eigene Top-Level-Anweisung, nie im DO-Block. Inits laufen im
+-- Autocommit, ADD VALUE 'wallet' oben ist hier schon committet (sonst: unsafe use of new value).
+CREATE UNIQUE INDEX IF NOT EXISTS finance_accounts_wallet_person_uq
+    ON finance.accounts ((coalesce(owner_person_id, '')))
+    WHERE account_type = 'wallet' AND status = 'active';
 
 -- Konto-Zeichen. Im Init, weil der CHECK die Liste braucht und R__finance_views alphabetisch vor jedem R__fn_* laeuft.
 -- Liste: je Zeichen genau ein Code-Punkt mit Standard-Emoji-Darstellung (kein VS16/ZWJ, sonst lehnt der CHECK je nach
@@ -1056,6 +1075,21 @@ DO $$ BEGIN
     ALTER TABLE finance.account_interest_rates DROP CONSTRAINT IF EXISTS finance_air_day_count_chk;
     ALTER TABLE finance.account_interest_rates ADD CONSTRAINT finance_air_day_count_chk
         CHECK (day_count_convention IN ('30E/360', 'ACT/365', 'ACT/360'));
+END $$;
+
+-- Tages-Domaenen (Spiegel: fn_valid_schedule_dom / fn_interest_terms_reason, {ok:false}). Buchungstag 1-28 | -1
+-- (Monatsletzter): 29-31 liefen in kurzen Monaten ueber, die Perioden kachelten nicht mehr. -2 gibt es hier bewusst
+-- nicht (das Zins-Raster kennt nur -1 als Kalender-Ende). Gutschrift-Tag 1-28: Arrears-Gutschrift im Folgemonat, ein
+-- -1 laege vor dem Periodenende.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'finance_air_schedule_dom_chk') THEN
+        ALTER TABLE finance.account_interest_rates ADD CONSTRAINT finance_air_schedule_dom_chk
+            CHECK (schedule_day_of_month IS NULL OR schedule_day_of_month = -1 OR schedule_day_of_month BETWEEN 1 AND 28);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'finance_air_posting_dom_chk') THEN
+        ALTER TABLE finance.account_interest_rates ADD CONSTRAINT finance_air_posting_dom_chk
+            CHECK (posting_day_of_month IS NULL OR posting_day_of_month BETWEEN 1 AND 28);
+    END IF;
 END $$;
 
 -- ============================================================
@@ -1265,13 +1299,26 @@ DO $$ BEGIN
         CHECK (target_account_id IS NULL OR target_account_id <> account_id);
 END $$;
 
+-- Betrag nie 0 (eine Null-Rate hat weder Richtung noch Cashflow). Tages-Domaene 1-28 | -1 (Monatsletzter) | -2
+-- (vorletzter Tag): 29-31 liefen in kurzen Monaten ueber; Spiegel fn_valid_schedule_dom / fn_schedule_dom_reason.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'recurring_payments_amount_nonzero'
+                   AND conrelid = 'finance.recurring_payments'::regclass) THEN
+        ALTER TABLE finance.recurring_payments ADD CONSTRAINT recurring_payments_amount_nonzero CHECK (amount <> 0);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'finance_rp_schedule_dom_chk') THEN
+        ALTER TABLE finance.recurring_payments ADD CONSTRAINT finance_rp_schedule_dom_chk
+            CHECK (schedule_day_of_month IS NULL OR schedule_day_of_month IN (-1, -2) OR schedule_day_of_month BETWEEN 1 AND 28);
+    END IF;
+END $$;
+
 -- Vorgaenger-Kette (Lineage). Ein Validity-Split (fn_split_recurring_payment) oder ein
 -- Reopen nach Soft-Close (fn_reopen_recurring_payment) legt eine Folge-rp an; predecessor_id zeigt auf die
 -- Vorgaengerin. Besitzer-Entitaeten (Kredit/Sparplan/Sparziel/Versicherung/Vorsorge) zeigen immer auf den Kopf
 -- der Kette (fn_repoint_recurring_owners); alte Vorkommen/Historie findet fn_recurring_lineage. DB-Gesetz:
 -- lineare Kette (partieller UNIQUE = hoechstens ein Nachfolger) + FK NO ACTION (kein Mittelglied still
 -- herausloeschbar; NO ACTION statt RESTRICT, damit eine ganze buchungsfreie Kette in einem Statement geloescht
--- werden kann). Der Bestands-Backfill ist einmalig -> V014.
+-- werden kann).
 ALTER TABLE finance.recurring_payments ADD COLUMN IF NOT EXISTS predecessor_id int;
 DO $$ BEGIN
     ALTER TABLE finance.recurring_payments DROP CONSTRAINT IF EXISTS finance_recurring_payments_predecessor_fk;
@@ -1702,7 +1749,7 @@ ALTER TABLE finance.pension_statements ADD COLUMN IF NOT EXISTS regular_retireme
 -- (die "anfaengliche Tilgung" eines alten Angebots passt bei einem laufenden Kredit nicht zur Rate; die Rate ist die
 -- Wahrheit).
 --
--- EINE QUELLE (finance:V026): Rate, Rhythmus und Abbuchungstag stehen nur an der Raten-Kette
+-- EINE QUELLE: Rate, Rhythmus und Abbuchungstag stehen nur an der Raten-Kette
 -- (recurring_payment_id -> Kopf, fn_recurring_lineage); loan_overview liest das heute gueltige Glied
 -- (fn_recurring_current). Eine Ratenaenderung legt ein neues Glied an (Historie).
 -- loan_overview.initial_principal_rate rechnet die anfaengliche Tilgung aus Kreditbetrag + erster Rate.
@@ -1729,9 +1776,6 @@ CREATE TABLE IF NOT EXISTS finance.loans (
     interest_rate             numeric(6,4) NOT NULL,     -- annual rate, e.g. 3.5000 = 3.5%
     interest_rate_fixed_until date,                      -- Zinsbindungsende
     term_end_date             date,                      -- Laufzeitende (Termin der letzten Rate); NULL = nicht angegeben
-    -- Geruest: finance:V012/V024 setzen ungeguardet einen CHECK auf diese Spalte -> auf einer frischen DB muss
-    -- sie bis dahin existieren; finance:V026 droppt sie danach (Abbuchungstag steht nur an der Raten-Kette).
-    schedule_day_of_month     smallint,
     status                    finance.loan_status NOT NULL DEFAULT 'active',
     loan_account_id           int NOT NULL REFERENCES finance.accounts(id), -- Kreditkonto (negative balance = Restschuld)
     debit_account_id          int REFERENCES finance.accounts(id),          -- Abbuchungskonto fuer die Rate (Girokonto)
@@ -1751,17 +1795,12 @@ ALTER TABLE finance.loans ALTER COLUMN disbursement_date DROP NOT NULL;
 ALTER TABLE finance.loans ADD COLUMN IF NOT EXISTS term_end_date date;
 
 -- Constraint: ein aktiver Kredit hat eine Raten-Kette; paused/paid_off/refinanced duerfen ohne sein.
--- Bestands-DBs tauschen den alten CHECK (monthly_annuity) in finance:V026 nach dessen Pre-flight -> hier erst,
--- wenn die Kopie monthly_annuity weg ist (frische DB sofort; Init laeuft vor den V-Migrationen).
 -- Laufzeit-CHECKs (Spiegel der fn_create_loan/fn_set_loan-Guards): Zinsbindung nicht nach dem Laufzeitende, Laufzeitende
 -- nicht vor der Auszahlung.
 DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
-                   WHERE table_schema = 'finance' AND table_name = 'loans' AND column_name = 'monthly_annuity') THEN
-        ALTER TABLE finance.loans DROP CONSTRAINT IF EXISTS finance_loans_active_needs_annuity;
-        ALTER TABLE finance.loans ADD CONSTRAINT finance_loans_active_needs_annuity
-            CHECK (recurring_payment_id IS NOT NULL OR status <> 'active');
-    END IF;
+    ALTER TABLE finance.loans DROP CONSTRAINT IF EXISTS finance_loans_active_needs_annuity;
+    ALTER TABLE finance.loans ADD CONSTRAINT finance_loans_active_needs_annuity
+        CHECK (recurring_payment_id IS NOT NULL OR status <> 'active');
     ALTER TABLE finance.loans DROP CONSTRAINT IF EXISTS finance_loans_term_end_chk;
     ALTER TABLE finance.loans ADD CONSTRAINT finance_loans_term_end_chk CHECK (
         term_end_date IS NULL
@@ -1771,7 +1810,7 @@ END $$;
 
 -- ============================================================
 -- INSURANCES
--- EINE QUELLE (finance:V027): Beitrag je Abbuchung, Rhythmus, Abbuchungstag, Vertragsende
+-- EINE QUELLE: Beitrag je Abbuchung, Rhythmus, Abbuchungstag, Vertragsende
 -- und Abbuchungskonto stehen nur an der Raten-Kette (recurring_payment_id -> Kopf); active_insurances liest das heute
 -- gueltige Glied und leitet Jahres-/Monatswert ab (fn_annual_equivalent, rp.monthly_equivalent).
 -- fn_create_insurance verlangt einen
@@ -1785,9 +1824,6 @@ CREATE TABLE IF NOT EXISTS finance.insurances (
     insurance_company     varchar(100),
     policy_number         varchar(50),
     policyholder_person_id text,                         -- Multi-Member: Versicherungsnehmer-Person, das einzige Inhaber-Feld (Slug aus family; NULL=Haushalt); FK unten
-    -- Geruest: finance:V012/V024 setzen ungeguardet einen CHECK auf diese Spalte -> auf einer frischen DB muss
-    -- sie bis dahin existieren; finance:V027 droppt sie danach (Abbuchungstag steht nur an der Raten-Kette).
-    schedule_day_of_month smallint,
     valid_from            date NOT NULL,                 -- Vertragsbeginn
     status                finance.insurance_status NOT NULL DEFAULT 'active',
     recurring_payment_id  int REFERENCES finance.recurring_payments(id),   -- Kopf der Beitrags-Kette (NULL = Beitrag fehlt noch)
@@ -1853,7 +1889,7 @@ CREATE TABLE IF NOT EXISTS finance.depot_holdings (
     symbol                 varchar(20) NOT NULL,        -- ticker (e.g. VWCE) or crypto symbol (e.g. BTC)
     name                   varchar(100) NOT NULL,
     shares                 numeric(18,8) NOT NULL DEFAULT 0,  -- trigger-maintained; never write directly
-    average_purchase_price numeric(20,8),               -- gleitender Durchschnitt (fn_holding_avg_cost) inkl. Gebuehren; trigger-maintained; never write directly. (20,8) wie market_prices.price (Mini-Kurse < 0.0001; Bestand via V013)
+    average_purchase_price numeric(20,8),               -- gleitender Durchschnitt (fn_holding_avg_cost) inkl. Gebuehren; trigger-maintained; never write directly. (20,8) wie market_prices.price (Mini-Kurse < 0.0001)
     currency               char(3) NOT NULL DEFAULT 'EUR',
     asset_class            varchar(40),                 -- Allokations-Block-key (lowercase snake, kein FK -> advisor-JSON-key); CHECK = Backstop; auto-getaggt beim Kauf (HITL), korrigierbar via set_holding
     provider_symbol        varchar(30),                 -- optionaler Yahoo-Finance-Feed-Symbol-Override (einheitlich Yahoo). Aktie/ETF: Ticker mit Boersen-Suffix (VWCE.DE Xetra / AAPL US / VWRL.L London). Krypto: Yahoos TICKER-FIAT (BTC-EUR; bei mehrdeutigem Ticker das eindeutige UNI7083-USD). NULL = nicht abweichend -> Cron nutzt symbol (Aktie) bzw. symbol||'-EUR' (Krypto). Frei (kein FK/CHECK), HITL-gesetzt via book_stock_buy/set_holding.
@@ -2111,7 +2147,7 @@ END $$;
 -- agent.fn_project_persons blockt -> der family-Write rollt atomar zurueck). agent.persons
 -- existiert sicher (agent.persons_init.sql laeuft alphabetisch vor finance.tables_init.sql).
 -- *_person_id ist das einzige Inhaber-Feld; Freitext-Inhaber (account_holder/owner/
--- policyholder/borrower) gibt es nicht (finance:V006 droppt sie auf Bestands-DBs). NULL=Haushalt/gemeinsam
+-- policyholder/borrower) gibt es nicht. NULL=Haushalt/gemeinsam
 -- (Joint-Konvention; kein M2M noetig). Getaggt wird ueber die create_*/set_*-Tools (Personen-NAME ->
 -- core.fn_resolve_person -> Slug); kein Auto-Backfill (Freitext-Name ist kein verlaesslicher Person-Key).
 -- ============================================================
@@ -2176,7 +2212,7 @@ CREATE TABLE IF NOT EXISTS finance.transactions (
     holding_id           int REFERENCES finance.depot_holdings(id), -- depot buy/sell: links to specific holding
     shares               numeric(18,8),                                   -- Anteilsdelta: + buy, - sell; NULL for non-depot
     order_fee            numeric(12,2),                                   -- buy/sell: order fee already folded into amount; kept separately for tax/reporting (Anschaffungsnebenkosten). Never booked as a separate 'fee' transaction.
-    unit_price           numeric(20,8),                                   -- nur Bestandsuebernahme (existing_position): der genannte Einstands-/Stueckpreis; fn_holding_avg_cost rechnet daraus statt aus dem cent-gerundeten amount. NULL = normaler Kauf (Kostenbasis = |amount|, Broker-Konvention). CHECK finance_transactions_unit_price_chk (V019).
+    unit_price           numeric(20,8),                                   -- nur Bestandsuebernahme (existing_position): der genannte Einstands-/Stueckpreis; fn_holding_avg_cost rechnet daraus statt aus dem cent-gerundeten amount. NULL = normaler Kauf (Kostenbasis = |amount|, Broker-Konvention). CHECK finance_transactions_unit_price_chk.
     interest_period_end  date,                                            -- Zins-Scheduler: das Perioden-Ende, das diese Gutschrift abdeckt. Idempotenz- + booked-Erkennungs-Key (nicht transaction_date — value_date/period_end sind bei Arrears entkoppelt). NULL = generische (Nicht-Scheduler-)Zinseinnahme (z. B. via fn_book_transaction) — fuer den Scheduler unsichtbar, zaehlt aber in die Zins-Basis.
     created_at           timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT finance_transactions_category_consistency CHECK (
@@ -2197,8 +2233,24 @@ CREATE TABLE IF NOT EXISTS finance.transactions (
 
 -- order_fee auf Bestands-DBs nachziehen
 ALTER TABLE finance.transactions ADD COLUMN IF NOT EXISTS order_fee numeric(12,2);
--- Stueckpreis der Bestandsuebernahme (additiv, nullable; Backfill + CHECK in V019).
+-- Stueckpreis der Bestandsuebernahme (additiv, nullable).
 ALTER TABLE finance.transactions ADD COLUMN IF NOT EXISTS unit_price numeric(20,8);
+
+-- Spiegel der fn_book_stock_buy/_sell-Guards ({ok:false}): eine negative Order-Gebuehr senkte still die
+-- Anschaffungskosten bzw. erhoehte den Erloes; ein gesetzter Stueckpreis muss zum gebuchten Betrag passen
+-- (fn_book_stock_buy rundet den Kurs auf 8 Stellen und rechnet amount und unit_price daraus). category::text wie
+-- finance_transactions_position_takeover_shape.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'finance_transactions_order_fee_chk') THEN
+        ALTER TABLE finance.transactions ADD CONSTRAINT finance_transactions_order_fee_chk
+            CHECK (order_fee IS NULL OR order_fee >= 0);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'finance_transactions_unit_price_chk') THEN
+        ALTER TABLE finance.transactions ADD CONSTRAINT finance_transactions_unit_price_chk CHECK (
+            category::text <> 'buy' OR unit_price IS NULL
+            OR (unit_price > 0 AND round(shares * unit_price + COALESCE(order_fee, 0), 2) = -amount));
+    END IF;
+END $$;
 
 -- interest_period_end additiv (Init-only, nullable, keine V-Migration).
 -- Bewusst kein harter CHECK "interest ⟹ interest_period_end IS NOT NULL": fn_book_transaction bucht
@@ -2367,8 +2419,8 @@ END $$;
 -- Umbuchungs-Gruppierung (Backstop zu fn_book_transaction, das 'transfer' gar nicht annimmt, und zu
 -- fn_book_transfer/fn_book_recurring_transfer, die beide Beine mit EINER group_id schreiben): eine transfer-Zeile
 -- ohne group_id waere ein einbeiniger Transfer, den fn_void_transaction nicht als Paar stornieren kann.
--- NOT VALID nur beim ersten Anlegen (Altbestand): finance:V022 traegt die group_id nach und VALIDATEt. Kein DROP+ADD
--- je Apply (das setzte den Constraint jedes Mal wieder auf NOT VALID).
+-- NOT VALID nur beim ersten Anlegen (ein Altbestand mit einbeinigen Transfers liesse das Init sonst scheitern; auf einer
+-- frischen DB gleichwertig). Kein DROP+ADD je Apply (das setzte den Constraint jedes Mal wieder auf NOT VALID).
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'finance_transactions_transfer_grouped') THEN
         ALTER TABLE finance.transactions ADD CONSTRAINT finance_transactions_transfer_grouped
@@ -2417,7 +2469,7 @@ DO $$ BEGIN
 END $$;
 
 -- Renteninformation-Gesetze. NOT VALID nur beim ersten Anlegen (Altbestand: eine gesetzliche Rente mit
--- eigener Monatsrente, ein negativer Altwert): finance:V030 traegt nach und VALIDATEt. Kein DROP+ADD je Apply (das setzte
+-- eigener Monatsrente, ein negativer Altwert, liesse das Init sonst scheitern). Kein DROP+ADD je Apply (das setzte
 -- den Constraint jedes Mal wieder auf NOT VALID; Muster finance_transactions_transfer_grouped).
 DO $$ BEGIN
     -- Gesetzliche Rente: Monatsrente/Wert stehen in der Renteninformation (pension_statements), nie doppelt am Parent.
@@ -2438,6 +2490,20 @@ DO $$ BEGIN
             AND (scenario_2pct IS NULL OR scenario_1pct IS NULL OR scenario_2pct >= scenario_1pct)
             AND (scenario_2pct IS NULL OR projection IS NULL OR scenario_2pct >= projection)) NOT VALID;
     END IF;
+END $$;
+
+-- Die fuenf NOT VALID angelegten Regeln oben gleich pruefen, solange sie ungeprueft sind: frisch (leere Tabellen) und auf dem
+-- Bestand, der sie schon geprueft hat (dann No-op), steht danach dieselbe gepruefte Regel. Eine Altzeile, die verstoesst,
+-- gibt es nur unter dem Datenbank-Grundstand, den schema_baseline_guard (provisioning/lib/apply_schema.sh) vorher anhaelt.
+DO $$
+DECLARE r record;
+BEGIN
+    FOR r IN SELECT c.conname, c.conrelid::regclass AS tbl FROM pg_constraint c
+              WHERE NOT c.convalidated AND c.conname IN ('finance_accounts_settlement_kind', 'finance_transactions_transfer_grouped',
+                    'finance_pension_statutory_no_amounts', 'finance_pension_statements_nonneg',
+                    'finance_pension_statements_scenarios_rise') LOOP
+        EXECUTE format('ALTER TABLE %s VALIDATE CONSTRAINT %I', r.tbl, r.conname);
+    END LOOP;
 END $$;
 
 -- Multi-Waehrung: currency-Spalten an die Waehrungs-Dimension binden (FK = Tippfehler-Schutz).
@@ -2538,8 +2604,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS finance_loans_rp_uq
     ON finance.loans (recurring_payment_id) WHERE recurring_payment_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS finance_pension_rp_uq
     ON finance.pension (recurring_payment_id) WHERE recurring_payment_id IS NOT NULL;
--- Hoechstens EINE aktive gesetzliche Rente je Person (NULL = Haushalt zaehlt als eine): Index finance_pension_statutory_uq
--- legt finance:V030 an (nach dem Aufraeumen des Altbestands; ein Init-CREATE scheiterte vor der V-Phase an Dubletten).
+-- Hoechstens EINE aktive gesetzliche Rente je Person (NULL = Haushalt zaehlt als eine).
+CREATE UNIQUE INDEX IF NOT EXISTS finance_pension_statutory_uq
+    ON finance.pension (owner_person_id) NULLS NOT DISTINCT WHERE pension_type = 'statutory' AND status = 'active';
 CREATE UNIQUE INDEX IF NOT EXISTS finance_savings_goals_rp_uq
     ON finance.savings_goals (recurring_payment_id) WHERE recurring_payment_id IS NOT NULL;
 -- Hoechstens EINE aktive Instandhaltungsruecklage je Immobilie (fn_create/set_savings_goal lehnen vorher freundlich ab).
@@ -2573,8 +2640,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS finance_savings_plans_rp_uq
 --   RECURRING: 3-spaltig (rp_id, recurring_due_date, account_id) — ein interner Transfer bucht ZWEI Beine mit
 --     identischem (rp_id, due), unterschieden nur durch account_id (Soll v_from / Haben v_to); ein 2-spaltiger Index
 --     braeche jeden Transfer. Deckt recurring_occurrence + recurring_transfer + Kreditrate + Sparplan-Kauf. Keyt auf
---     die Faelligkeit, nicht aufs Buchungsdatum (der alte Index finance_transactions_recurring_occurrence_uq
---     auf transaction_date faellt per finance:V015).
+--     die Faelligkeit, nicht aufs Buchungsdatum.
 CREATE UNIQUE INDEX IF NOT EXISTS finance_transactions_recurring_due_uq
     ON finance.transactions (recurring_payment_id, recurring_due_date, account_id)
     WHERE recurring_payment_id IS NOT NULL;
@@ -2619,7 +2685,6 @@ CREATE TABLE IF NOT EXISTS finance.onboarding_state (
     ord         int  NOT NULL,
     label       text NOT NULL,
     status      text NOT NULL DEFAULT 'unknown' CHECK (status IN ('unknown', 'completed', 'skipped')),
-    skipped_at  timestamptz,                          -- ungenutzt (ableitbar aus status+status_changed_at): bleibt nur, weil core:V003 sie beim frischen Bootstrap liest; finance:V029 droppt sie
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
 -- Nachfassen: Zeitpunkt der letzten Status-Aenderung, gesetzt nur von core.fn_set_onboarding_section
@@ -2881,7 +2946,7 @@ CREATE TRIGGER trg_finance_update_holding_shares
 --   ein Nachkauf startet neu (10@100, -5, +5@200 ergibt 150, nicht 133.33 aus allen Kaeufen aller Zeiten).
 --   Nie Division durch <= 0. Bei Bestand 0 bleibt der letzte
 --   Durchschnitt sichtbar; NULL nur, wenn die Holding nie einen Kauf hatte. Intern volle Genauigkeit,
---   gerundet wird nur das Ergebnis (8 Stellen = Spaltenpraezision numeric(20,8), V013).
+--   gerundet wird nur das Ergebnis (8 Stellen = Spaltenpraezision numeric(20,8)).
 --   Kostenbasis je Kauf: Bestandsuebernahme mit unit_price -> shares x unit_price + order_fee (der genannte
 --   Einstand, ungerundet; Betrag/Stueck waere der Einstand mit Rundungsrest); sonst
 --   |amount| = der abgebuchte Cent-Betrag inkl. Gebuehr (Broker-Konvention).

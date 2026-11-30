@@ -3,7 +3,7 @@
 # Aus jedem Worktree desselben Repos zeigt Get-TestN8nStateFile auf .local/n8ntest_state.<container>.json im Haupt-Checkout, und der
 # Datums-Bezugstag (scripts/lib/date_placeholder.ps1) liest dieselbe Datei. Sonst liest ein zweiter Worktree einen alten Schluessel
 # (Symptom: 401 Unauthorized gegen ein laufendes Substrat).
-# Dazu das Unterbau-Feld (lib/n8ntest_state_file.ps1): ohne runtime = classic, Write-TestN8nState schreibt die Felder ohne BOM,
+# Dazu das Unterbau-Feld (lib/n8ntest_state_file.ps1): ohne runtime = Abbruch, Write-TestN8nState schreibt die Felder ohne BOM,
 # ein unbekannter Unterbau bricht beim Schreiben und Lesen ab. Wegwerf-Repo mit Worktree, kein Docker, kein Netz.
 # Usage:  .\scripts\dev\n8ntest_state_file_test.ps1     Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
@@ -46,9 +46,10 @@ try {
     $day = Get-DatePlaceholderReferenceDay 3> $null
     Assert-That ($day.ToString('yyyy-MM-dd') -eq '2026-03-01') 'Bezugstag aus dem Worktree liest dieselbe Zustandsdatei'
 
-    # Unterbau-Feld: der klassische Bootstrap schreibt kein runtime (fehlt = classic); der Verbund schreibt runtime + project.
+    # Unterbau-Feld: der Verbund schreibt runtime + project; eine Datei ohne runtime kennt kein Treiber.
     . (Join-Path $wt 'scripts\lib\n8ntest_state_file.ps1')
-    Assert-That ((Get-TestN8nRuntime -State ([System.IO.File]::ReadAllText($want) | ConvertFrom-Json)) -eq 'classic') 'State ohne runtime = classic'
+    $bad = $false; try { Get-TestN8nRuntime -State ([System.IO.File]::ReadAllText($want) | ConvertFrom-Json) | Out-Null } catch { $bad = $true }
+    Assert-That $bad 'State ohne runtime = Abbruch mit Neubau-Hinweis'
     Write-TestN8nState -Runtime compose -Project 'nsf-probe' -Url 'http://127.0.0.1:57501' -ApiKey 'invented-key' -Container 'nsf-probe-master' -ContainerId 'abc'
     $s = [System.IO.File]::ReadAllText($want) | ConvertFrom-Json
     Assert-That ($s.runtime -eq 'compose' -and $s.project -eq 'nsf-probe' -and $s.url -eq 'http://127.0.0.1:57501' -and $s.api_key -eq 'invented-key' -and $s.container -eq 'nsf-probe-master' -and $s.container_id -eq 'abc' -and $s.built_at) 'Write-TestN8nState schreibt alle Felder in die Datei des Containers'

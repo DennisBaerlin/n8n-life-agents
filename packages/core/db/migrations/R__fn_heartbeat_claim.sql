@@ -6,9 +6,8 @@
 --   Beobachtete Zeit: Beitrag b = min(Luecke seit dem letzten Lauf, watch.step_cap_s); eine Luecke > watch.gap_s
 --   (Rechner schlief, n8n stand), < 0 (Uhr zurueck) oder der erste Lauf ueberhaupt zaehlt 0. Je Signal
 --   stale := min(stale + b, now - max(beat_at, busy_until)); solange busy_until in der Zukunft liegt 0.
---   Docker-Verbund (eine Schleife fuer alles): solange die Schleife faellig oder busy ist oder seit ihrem Alarm nicht
---   wieder schlug, zaehlen und melden Pruefung und Sicherung nicht (Ursache vor Folge). Klassisch (drei Timer) meldet
---   jedes Signal fuer sich.
+--   Eine Schleife fuer alles (master des Docker-Verbunds): solange sie faellig oder busy ist oder seit ihrem Alarm nicht
+--   wieder schlug, zaehlen und melden Pruefung und Sicherung nicht (Ursache vor Folge).
 --   Faellig (watch.*): loop ab loop_s; check ab check_s, bei Status not_release ab not_release_s Wanduhr seit
 --   status_since (Text not_release); backup ab backup_s, still bei nofolder oder eigener Sicherungs-Meldung in
 --   backup_notify_quiet_s.
@@ -77,7 +76,6 @@ DECLARE
     v_obs     core.heartbeat_observer%ROWTYPE;
     v_delta   numeric;
     v_b       int;
-    v_compose boolean;
     v_inhibit boolean;
     v_chat    bigint;
     v_lang    text;
@@ -127,7 +125,6 @@ BEGIN
                                  THEN greatest(o.lookback_gap_s, least(v_delta, 2000000000)::int) ELSE o.lookback_gap_s END
      WHERE o.id
     RETURNING * INTO v_obs;
-    v_compose := v_obs.runtime = 'compose';
 
     -- Zaehlen: direkte UPDATEs (ein paralleler Beat setzt stale auf 0 und gewinnt, kein Lesen-Aendern-Schreiben)
     UPDATE core.heartbeats h
@@ -141,8 +138,8 @@ BEGIN
     END IF;
     -- alarmiert zaehlt nur bis zum ersten Beat danach: steht die Entwarnung noch aus (nachts, Sendefehler), zaehlen die
     -- Folgen schon wieder
-    v_inhibit := v_compose AND (r.stale_observed_s >= (v_cfg->>'loop_s')::int OR r.busy_until > v_now
-                                OR (r.alert_stage > 0 AND r.beat_at <= r.last_alert_at));
+    v_inhibit := r.stale_observed_s >= (v_cfg->>'loop_s')::int OR r.busy_until > v_now
+                 OR (r.alert_stage > 0 AND r.beat_at <= r.last_alert_at);
     UPDATE core.heartbeats h
        SET stale_observed_s = greatest(0, least(h.stale_observed_s + CASE WHEN v_inhibit THEN 0 ELSE v_b END,
                                   floor(extract(epoch FROM v_now - GREATEST(h.beat_at, h.busy_until)))))::int
@@ -173,15 +170,15 @@ BEGIN
         -- v_bad = Text-Key der Lage (ausgeschrieben: locale_lint prueft jedes Key-Literal)
         v_bad := CASE
             WHEN r.signal = 'loop' AND r.stale_observed_s >= (v_cfg->>'loop_s')::int THEN
-                 CASE WHEN v_compose THEN 'core.heartbeat.alert.loop.compose' ELSE 'core.heartbeat.alert.loop.systemd' END
+                 'core.heartbeat.alert.loop.compose'
             WHEN r.signal = 'check' AND r.status = 'not_release'
                  AND v_now - r.status_since >= make_interval(secs => (v_cfg->>'not_release_s')::int) THEN
                  'core.heartbeat.alert.not_release'
             WHEN r.signal = 'check' AND r.stale_observed_s >= (v_cfg->>'check_s')::int THEN
-                 CASE WHEN v_compose THEN 'core.heartbeat.alert.check.compose' ELSE 'core.heartbeat.alert.check.systemd' END
+                 'core.heartbeat.alert.check.compose'
             WHEN r.signal = 'backup' AND r.stale_observed_s >= (v_cfg->>'backup_s')::int AND r.status <> 'nofolder'
                  AND NOT COALESCE(r.notified_at > v_now - make_interval(secs => (v_cfg->>'backup_notify_quiet_s')::int), false) THEN
-                 CASE WHEN v_compose THEN 'core.heartbeat.alert.backup.compose' ELSE 'core.heartbeat.alert.backup.systemd' END
+                 'core.heartbeat.alert.backup.compose'
         END;
 
         IF v_bad IS NOT NULL THEN
@@ -215,8 +212,7 @@ BEGIN
             v_msg := core.fn_ui_text(CASE
                          WHEN r.signal = 'check'  THEN 'core.heartbeat.clear.check'
                          WHEN r.signal = 'backup' THEN 'core.heartbeat.clear.backup'
-                         WHEN v_compose           THEN 'core.heartbeat.clear.loop.compose'
-                         ELSE                          'core.heartbeat.clear.loop.systemd' END, v_lang);
+                         ELSE                          'core.heartbeat.clear.loop.compose' END, v_lang);
         ELSE
             IF r.alert_stage = 0 AND r.incident_at IS NOT NULL THEN
                 UPDATE core.heartbeats SET incident_at = NULL WHERE signal = r.signal;   -- nie gesendeter Vorfall

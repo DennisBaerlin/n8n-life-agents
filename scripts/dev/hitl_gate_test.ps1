@@ -1373,11 +1373,11 @@ if (-not $chatMode) {
                 $ok = ($mine.Count -eq 2) -and ($skips -eq 0) -and ($status -eq 'waiting')
                 if (-not $ok) { $detail = "Fragen=$($mine.Count) Skips=$skips Status=$status" }
                 if ($mine.Count -ge 1) { try { Invoke-HitlResume -Url (Get-HitlResumeUrl -Request $mine[-1] -Approved $true -BridgeUrl $N8nUrl) | Out-Null } catch { } }
-                Start-Sleep -Seconds 2
             }
         } finally {
             if (-not $viaHarness) { Set-CronSchedule 'reset' '' }
-            if ($cronWf) { try { (Invoke-N8nGet "executions?workflowId=$cronWf&status=waiting&limit=20").data | ForEach-Object { Stop-Exec $_.id } } catch { } }
+            # Erst weiter, wenn kein Cron-Lauf mehr laeuft oder wartet: nach dem letzten Tipp stellt er noch die naechste Zins-Frage (Status running) -> die Tastatur fiele sonst in hitlC5/C6.
+            if ($cronWf) { for ($i = 0; $i -lt 30; $i++) { $open = @('running', 'waiting' | ForEach-Object { try { (Invoke-N8nGet "executions?workflowId=$cronWf&status=$_&limit=20").data } catch { } } | Where-Object { $_ }); if (-not $open.Count) { break }; $open | ForEach-Object { Stop-Exec $_.id }; Start-Sleep -Seconds 1 } }
         }
         if ($ok) { $passed++; Write-Host "    [PASS]" -ForegroundColor Green } else { $failed++; Write-Host "    [FAIL] hitlC4 ($detail)" -ForegroundColor Red }
     } catch { Register-Abort $_ 'hitlC4' -NoCase }
@@ -1412,7 +1412,7 @@ if (-not $chatMode) {
             if (-not $gate -or $gate.status -ne 'error') { $probs += "Gate-Lauf nicht rot (Status $($gate.status))" }
             $probs += Get-CancelledMessageProblem $tool 'could not be delivered' 'tapped the cancel button|expired'
             $reqs = @(Get-MockTelegramRequests -Container $Container)
-            if (@($reqs | Where-Object { $_.method -eq 'sendMessage' -and $_.body.reply_markup }).Count) { $probs += 'trotz Fehler Knoepfe gesendet' }
+            $kbs = @($reqs | Where-Object { $_.method -eq 'sendMessage' -and $_.body.reply_markup }); if ($kbs.Count) { $probs += "trotz Fehler Knoepfe gesendet (Chat/Knopf: $(($kbs | ForEach-Object { "$($_.body.chat_id)/$("$(@($_.body.reply_markup.inline_keyboard | ForEach-Object { $_ })[0].callback_data)".Split('|')[0..1] -join '|')" }) -join ', '))" }
             if (@($reqs | Where-Object { $_.method -eq $method }).Count -lt 3) { $probs += "$method nicht wiederholt" }
             Start-Sleep -Seconds 3
             if ($gate) { $open = @(Get-PendingRows ([string]$gate.id) | Where-Object { $_.Split('|')[2] -ne 'true' }); if ($open.Count) { $probs += "Sperre offen: $($open -join ', ')" } }

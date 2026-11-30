@@ -355,7 +355,7 @@
                 { "label": { "kind": "tpl", "value": "finance.app.loans.d_borrower", "params": {} }, "value": "Mia Muster" },
                 { "label": { "kind": "tpl", "value": "finance.app.loans.d_amount", "params": {} }, "value": { "kind": "tpl", "value": "finance.app.loans.d_amount_paid_out", "params": { "amount": { "kind": "money", "value": 5000.00, "currency": "EUR" }, "date": { "kind": "date", "value": "2025-02-01" } } } },
                 { "label": { "kind": "tpl", "value": "finance.app.loans.d_repaid", "params": {} }, "value": { "kind": "tpl", "value": "finance.app.loans.d_repaid_value", "params": { "pct": { "kind": "number", "value": 32.0, "digits": 1, "sign": false }, "amount": { "kind": "money", "value": 1600.00, "currency": "EUR" } } } },
-                { "label": { "kind": "tpl", "value": "finance.app.loans.d_split", "params": { "interest": { "kind": "number", "value": 4.20, "digits": 2, "sign": false } } }, "value": { "kind": "tpl", "value": "finance.app.goals.d_rate_none", "params": {} } },
+                { "label": { "kind": "tpl", "value": "finance.app.loans.d_split", "params": { "interest": { "kind": "number", "value": 4.20, "digits": 2, "sign": false } } }, "value": { "kind": "tpl", "value": "finance.app.loans.d_rate_none", "params": {} } },
                 { "label": { "kind": "tpl", "value": "finance.app.loans.d_fixed", "params": { "date": { "kind": "date", "value": "2028-08-31" } } }, "value": null },
                 { "label": { "kind": "tpl", "value": "finance.app.loans.d_term", "params": { "date": { "kind": "date", "value": "2029-01-31" } } }, "value": null }
               ] }

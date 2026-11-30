@@ -75,8 +75,8 @@ Vorsorge-Dokumente, Verträge, digitale Konten, Schlüssel-Kontakte und Fundorte
 ## Nachlass & Vorsorge (Beratung)
 Dein Assistent hilft dir, für den Ernstfall vorzusorgen.
 • Vorsorge: Er hält fest, welche Vorsorge-Dokumente, Verträge, Online-Konten (nie Passwörter), wichtigen Kontakte und Bestattungswünsche es gibt und wo sie liegen.
-• Im Todesfall oder wenn jemand nicht mehr selbst entscheiden kann: Er führt Schritt für Schritt durch die wichtigsten Aufgaben, mit den gesetzlichen Fristen und einer täglichen Erinnerung.
-• Notfallmappe: Alles, was du erfasst hast, als ein Dokument zum Ausdrucken oder Weitergeben, dazu wo du den Code findest, mit dem sich deine Datensicherung wieder öffnen lässt.
+• Im Todesfall oder wenn jemand nicht mehr selbst entscheiden kann: Er führt Schritt für Schritt durch die wichtigsten Aufgaben, mit den wichtigsten gesetzlichen Fristen und einer täglichen Erinnerung.
+• Notfallmappe: Alles, was du erfasst hast, als ein Dokument zum Ausdrucken oder Weitergeben, dazu wo dein Notfallblatt liegt (das Blatt mit dem Notfallschlüssel für deine Datensicherung).
 Im Ernstfall startest du mit /notfall direkt. Eine Rechtsberatung ersetzt das nicht.
 
 ## Dokumente

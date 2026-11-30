@@ -130,7 +130,7 @@ BEGIN
   -- angehalten ohne laufende Rate: kein Untertitel (die Pille sagt es), die Zins-Zeile nennt „zurzeit keine“
   IF jsonb_typeof(v_it->'sub') <> 'null'
      OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_it->'details') d
-                     WHERE d->'label'->>'value' = 'finance.app.loans.d_split' AND d->'value'->>'value' = 'finance.app.goals.d_rate_none') THEN
+                     WHERE d->'label'->>'value' = 'finance.app.loans.d_split' AND d->'value'->>'value' = 'finance.app.loans.d_rate_none') THEN
     RAISE EXCEPTION 'FAIL [1f3] angehalten: kein „0 im Monat“, Zins-Zeile „zurzeit keine“, got %', v_it; END IF;
   SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->0->'items') i WHERE i->'label'->>'name' = '__apl_abgelaufen__';
   IF v_it->'pill'->>'state' <> 'warn' OR v_it->'pill'->'text' <> core.fn_ui_tpl('finance.app.loans.fixed_ended')

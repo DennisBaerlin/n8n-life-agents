@@ -31,7 +31,9 @@
 # core.proactive_budget/proactive_deferred; die Owner-Sprache stellt es am Ende zurueck.
 # Dauer ~3 Min gesamt (je Fall Sekunden; vorab einmal Pairing + Redeploy je Paket). Rueckfall auf einem Substrat ohne den
 # Test-Eingang: Zeitplan '* * * * *' (CLI-Redeploy) + Warten auf die Minute (~2 Min je Fall). Gezielt, nicht im Pre-Push.
-# Usage:  .\scripts\dev\cron_text_test.ps1 [-Id ctf01] [-Shard 2/2] [-Timeout 150] [-Verbose]   (-Shard: Select-TestShard, test_common.ps1;
+# Usage:  .\scripts\dev\cron_text_test.ps1 [-Id ctf01] [-Shard 2/2] [-Timeout 150] [-Verbose]
+#   -Shard k/n: Block k von n der Faelle (Select-TestShard, scripts/lib/test_common.ps1); die Datums-Paritaet ctd00 laeuft nur ohne -Id
+#   und nur ohne Teil oder im Teil 1.
 # Exit-Code = Anzahl Fehler.
 param(
     [string]$Id,

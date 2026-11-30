@@ -63,10 +63,10 @@ function Get-CiAffectedSuites($Map, [hashtable]$Scripts, [string[]]$Changed) {
 }
 
 # Get-CiScriptRefs <root> <pfad> <getrackt> [<stopp-muster>] -> getrackte Repo-Dateien, die ein Skript in Code-Zeilen nennt
-# (repo-relativ oder ueber $PSScriptRoot), transitiv ueber .ps1/.sh/.js. Dateien unter den Stopp-Mustern (all) werden genannt, aber
+# (repo-relativ oder ueber $PSScriptRoot), transitiv ueber .ps1/.sh/.js (-LoadsOnly: nur ueber Ladezeilen). Dateien unter den Stopp-Mustern (all) werden genannt, aber
 # nicht weiter verfolgt: was all laedt, betrifft ohnehin jede Suite. Kommentarzeilen zaehlen nicht (dort stehen Verweise auf andere
 # Skripte). Nur ein Netz fuer vergessene Zuordnungen, kein Parser: was hier nicht erkannt wird, deckt das Muster der Suite.
-function Get-CiScriptRefs([string]$Root, [string]$Path, [string[]]$Tracked, [string[]]$Stop = @()) {
+function Get-CiScriptRefs([string]$Root, [string]$Path, [string[]]$Tracked, [string[]]$Stop = @(), [switch]$LoadsOnly) {
     $rootFull = ([System.IO.Path]::GetFullPath($Root)).TrimEnd('\', '/')
     $trackedSet = New-Object System.Collections.Generic.HashSet[string] (, [string[]]$Tracked)
     $seen = New-Object System.Collections.Generic.HashSet[string]
@@ -78,7 +78,10 @@ function Get-CiScriptRefs([string]$Root, [string]$Path, [string[]]$Tracked, [str
         if ($cur -notmatch '\.(ps1|sh|js)$' -or ($cur -ne $Path -and (Test-CiGlob $cur $Stop))) { continue }
         $full = Join-Path $Root $cur
         if (-not (Test-Path $full)) { continue }
-        $code = ([System.IO.File]::ReadAllLines($full, $script:CiSuiteUtf8) | Where-Object { $_ -notmatch '^\s*(#|//)' }) -join "`n"
+        $lines = [System.IO.File]::ReadAllLines($full, $script:CiSuiteUtf8) | Where-Object { $_ -notmatch '^\s*(#|//)' }
+        # -LoadsOnly: nur Ladezeilen (PowerShell '. <datei>', bash 'source'/'. '), nicht Pfade in Meldungen oder Aufruf-Listen.
+        if ($LoadsOnly) { $lines = $lines | Where-Object { $_ -match '^\s*(\.|source)\s+\S' } }
+        $code = $lines -join "`n"
         $dir = Split-Path $cur -Parent
         $cands = @()
         foreach ($m in [regex]::Matches($code, '\$PSScriptRoot[\\/]+((?:\.\.[\\/]+)*[\w.\\/-]+\.(?:ps1|sh|js|json|sql))')) {

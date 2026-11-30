@@ -6,6 +6,7 @@
 #   (3) Jede Suite in suites gibt es in run_free_gates.ps1.
 #   (4) Jede Datei, die ein Treiber transitiv nennt (scripts/lib/ci_suite_paths.ps1 Get-CiScriptRefs), gehoert zu seiner Suite oder
 #       zu all: sonst liefe die Suite nach einer Aenderung dieser Datei nicht.
+#   (4b) Jede Datei, die eine all-Datei aus scripts/ oder tests/ per Ladezeile mitlaedt, gehoert selbst zu all.
 #   (5) Jedes Muster trifft mindestens eine getrackte Datei (keine toten Eintraege).
 # Aufruf: .\scripts\ci_suite_paths_lint.ps1 [-MapPath <json>]   (-MapPath nur fuer scripts/dev/ci_suite_paths_lint_test.ps1)
 # Exit-Code = Anzahl Fehler. Kein Netz, kein Docker.
@@ -40,6 +41,12 @@ foreach ($b in $scripts.Keys) {
         foreach ($ref in (Get-CiScriptRefs $Root $d $tracked @($map.all))) {
             if (-not (Test-CiGlob $ref $globs)) { Fail "Suite ${b}: $d laedt $ref, das weder zu suites.$b noch zu all gehoert" }
         }
+    }
+}
+# (4b) Was eine all-Datei des Test-Unterbaus per Ladezeile mitlaedt (scripts/, tests/), betrifft ebenfalls jede Suite und gehoert zu all.
+foreach ($f in @($tracked | Where-Object { $_ -match '^(scripts|tests)/.*\.(ps1|sh|js)$' -and (Test-CiGlob $_ @($map.all)) })) {
+    foreach ($ref in (Get-CiScriptRefs $Root $f $tracked @($map.all) -LoadsOnly)) {
+        if (-not (Test-CiGlob $ref @($map.all))) { Fail "$f (all) laedt $ref, das nicht zu all gehoert" }
     }
 }
 # (5)

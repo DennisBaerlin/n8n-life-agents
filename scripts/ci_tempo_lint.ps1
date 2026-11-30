@@ -19,7 +19,7 @@ function Fail($m) { Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fails
 
 $Heavy = @('ci.yml', 'free-gates.yml', 'genericity.yml')
 # Die Ausnahmen von der gemeinsamen Gruppe, woertlich wie im Workflow (jede Abweichung soll hier auffallen).
-$Release = "(github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/integ/') || startsWith(github.ref, 'refs/tags/'))"
+$Release = "(github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/integ/') || startsWith(github.ref, 'refs/tags/') || startsWith(github.head_ref, 'integ/') || github.base_ref == 'main')"
 
 foreach ($wf in $Heavy) {
     $path = Join-Path $Root ".github/workflows/$wf"
@@ -42,7 +42,7 @@ foreach ($wf in $Heavy) {
 # --- (S) Seed kalt auf Release-Refs ---------------------------------------------------------------------------------------
 $fg = Join-Path $Root '.github/workflows/free-gates.yml'
 $fgText = if (Test-Path $fg) { [System.IO.File]::ReadAllText($fg, $u8) } else { '' }
-if (-not $fgText.Contains('$prefix = if (Test-TestStackReleaseRef $env:GITHUB_REF) { '''' } else {')) {
+if (-not $fgText.Contains('$prefix = if (Test-TestStackReleaseRef $env:GITHUB_REF $env:GITHUB_HEAD_REF $env:GITHUB_BASE_REF) { '''' } else {')) {
     Fail 'free-gates.yml: der Seed-Praefix (restore-keys) wird nicht ueber Test-TestStackReleaseRef fuer main/integ/Tags geleert'
 }
 foreach ($m in [regex]::Matches($fgText, '(?m)^\s*restore-keys:\s*(.*)$')) {
@@ -52,7 +52,7 @@ foreach ($wf in @(Get-ChildItem (Join-Path $Root '.github/workflows') -Filter *.
     if ($wf.Name -ne 'free-gates.yml' -and [System.IO.File]::ReadAllText($wf.FullName, $u8).Contains('-Incremental')) { Fail "$($wf.Name): -Incremental nur im Seed-Job von free-gates.yml" }
 }
 $boot = Join-Path $Root 'scripts/dev/bootstrap_test_stack.ps1'
-if (-not (Test-Path $boot) -or -not [System.IO.File]::ReadAllText($boot, $u8).Contains('if ($Incremental -and (Test-TestStackReleaseRef $env:GITHUB_REF)) { throw')) {
+if (-not (Test-Path $boot) -or -not [System.IO.File]::ReadAllText($boot, $u8).Contains('if ($Incremental -and (Test-TestStackReleaseRef $env:GITHUB_REF $env:GITHUB_HEAD_REF $env:GITHUB_BASE_REF)) { throw')) {
     Fail 'bootstrap_test_stack.ps1: die Sperre gegen -Incremental auf main/integ/Tags fehlt'
 }
 

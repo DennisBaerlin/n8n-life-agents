@@ -52,7 +52,7 @@ $RepoRoot = ([string](git -C $PSScriptRoot rev-parse --show-toplevel)).Trim()
 if (-not $Down) { Assert-LocalFullRunAllowed -What 'Test-Verbund (bootstrap_test_stack)' }
 if ($Incremental -and -not $Reset) { throw '-Incremental nur mit -Reset (er ersetzt nur den kalten Rueckfall eines unpassenden Schnappschusses).' }
 # Release-Kandidaten werden immer vom frischen Stand geprueft.
-if ($Incremental -and (Test-TestStackReleaseRef $env:GITHUB_REF)) { throw "-Incremental ist auf $($env:GITHUB_REF) verboten: main, integ/* und Tags pruefen kalt." }
+if ($Incremental -and (Test-TestStackReleaseRef $env:GITHUB_REF $env:GITHUB_HEAD_REF $env:GITHUB_BASE_REF)) { throw "-Incremental ist auf $($env:GITHUB_REF) ($($env:GITHUB_HEAD_REF) -> $($env:GITHUB_BASE_REF)) verboten: main, integ/*, Tags und PRs nach main pruefen kalt." }
 
 if (-not $env:N8NTEST_CONTAINER -or -not $env:N8NTEST_PORT -or -not $env:N8NTEST_STACK_PORTS) {
     throw 'N8NTEST_CONTAINER, N8NTEST_PORT und N8NTEST_STACK_PORTS setzen (eigener Verbund je Session, kein geteilter Standard).'

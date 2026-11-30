@@ -47,10 +47,10 @@ permissions:
 
 concurrency:
   # Schwere Saetze: auf feat-Branches und PRs teilen sich alle Laeufe eines Workflows eine Gruppe und warten der Reihe nach
-  # (queue: max, FIFO). Zwei Saetze zugleich (je ~250 Platz-Minuten) ueberlaufen die 40 Plaetze. integ/*, main und Tags
-  # behalten ihre eigene Gruppe je Ref und laufen sofort. Nie abbrechen: queue verbietet cancel-in-progress, und ein neuer
+  # (queue: max, FIFO). Zwei Saetze zugleich (je ~250 Platz-Minuten) ueberlaufen die 40 Plaetze. integ/*, main, Tags und PRs
+  # von integ/* oder nach main behalten ihre eigene Gruppe je Ref und laufen sofort. Nie abbrechen: queue verbietet cancel-in-progress, und ein neuer
   # Lauf eines anderen Branches darf den laufenden nicht beenden. Waechter: scripts/ci_tempo_lint.ps1.
-  group: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/integ/') || startsWith(github.ref, 'refs/tags/')) && format('{0}-{1}-{2}', github.workflow, github.ref, inputs.suites) || format('heavy-feat-{0}', github.workflow) }}
+  group: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/integ/') || startsWith(github.ref, 'refs/tags/') || startsWith(github.head_ref, 'integ/') || github.base_ref == 'main') && format('{0}-{1}-{2}', github.workflow, github.ref, inputs.suites) || format('heavy-feat-{0}', github.workflow) }}
   cancel-in-progress: false
   queue: max
 
@@ -91,7 +91,7 @@ jobs:
           . ./scripts/lib/test_stack.ps1
           $pick = $env:SUITES
           $why = if ($pick) { "Handstart: $pick" } else { "alle ($env:GITHUB_REF)" }
-          if (-not $pick -and -not (Test-TestStackReleaseRef $env:GITHUB_REF)) {
+          if (-not $pick -and -not (Test-TestStackReleaseRef $env:GITHUB_REF $env:GITHUB_HEAD_REF $env:GITHUB_BASE_REF)) {
             $base = @(git for-each-ref --sort=-committerdate --format='%(refname:short)' refs/remotes/origin/integ/)[0]
             if (-not $base) { $base = 'origin/main' }
             $r = try { ./scripts/ci_affected_suites.ps1 -Base $base } catch { Write-Warning "Auswahl gescheitert, alles: $($_.Exception.Message)"; 'ALL' }
@@ -143,7 +143,7 @@ jobs:
           . ./scripts/lib/test_stack.ps1
           $driver = (docker info -f '{{.Driver}}').Trim()
           "value=stack-seed-$driver-$env:INPUTS_HASH" >> $env:GITHUB_OUTPUT
-          $prefix = if (Test-TestStackReleaseRef $env:GITHUB_REF) { '' } else { "stack-seed-$driver-" }
+          $prefix = if (Test-TestStackReleaseRef $env:GITHUB_REF $env:GITHUB_HEAD_REF $env:GITHUB_BASE_REF) { '' } else { "stack-seed-$driver-" }
           "prefix=$prefix" >> $env:GITHUB_OUTPUT
 
       - name: Paket aus dem Cache
@@ -165,14 +165,30 @@ jobs:
         run: |
           $pkg = "$env:RUNNER_TEMP/stack-seed"
           $done = $false
-          if ($env:MATCHED) {
+          # Die .env des alten Pakets muss dieselbe Gestalt haben wie die, die new_ci_env.ps1 heute schreibt (Schluessel und feste
+          # Werte; die Zufallsteile, 32 Hex-Zeichen, zaehlen nicht): sonst prueften die Suiten mit veralteten Testwerten -> kalt.
+          $shape = { param($f) @([System.IO.File]::ReadAllLines($f) | Where-Object { $_ -match '=' } | ForEach-Object { $_ -replace '[0-9a-f]{32}', 'X' } | Sort-Object) -join "`n" }
+          ./scripts/dev/new_ci_env.ps1
+          $fresh = & $shape '.env'
+          Remove-Item -Force .env
+          if ($env:MATCHED -and (Test-Path "$pkg/seed.env") -and (& $shape "$pkg/seed.env") -ne $fresh) {
+            Write-Warning "Paket $env:MATCHED hat eine veraltete .env, kalt."
+          } elseif ($env:MATCHED) {
             try {
               ./scripts/dev/test_stack_seed.ps1 -Import $pkg
               ./scripts/dev/bootstrap_test_stack.ps1 -Reset -Incremental
               $done = $true
             } catch {
               Write-Warning "Update auf dem Paket $env:MATCHED gescheitert, kalt: $($_.Exception.Message)"
-              ./scripts/dev/bootstrap_test_stack.ps1 -Down
+              # Gelingt der Abbau ueber den Kern nicht (halb installiert), raeumt das Etikett des Projekts den Rest; der kalte Lauf
+              # danach findet sonst Daten vor und installierte nur darueber.
+              try { ./scripts/dev/bootstrap_test_stack.ps1 -Down } catch {
+                Write-Warning "Abbau ueber den Kern gescheitert, per Etikett: $($_.Exception.Message)"
+                $label = "label=io.lifeagents.install=$env:N8NTEST_CONTAINER"
+                @(docker ps -aq --filter $label) | Where-Object { $_ } | ForEach-Object { docker rm -fv $_ | Out-Null }
+                @(docker volume ls -q --filter $label) | Where-Object { $_ } | ForEach-Object { docker volume rm -f $_ | Out-Null }
+                @(docker volume ls -q) | Where-Object { $_.StartsWith("$($env:N8NTEST_CONTAINER)_") -or $_.StartsWith("$($env:N8NTEST_CONTAINER)snap_") } | ForEach-Object { docker volume rm -f $_ | Out-Null }
+              }
               Remove-Item -Force .env -ErrorAction SilentlyContinue
             }
           }
@@ -192,7 +208,7 @@ jobs:
           . ./scripts/lib/test_stack.ps1
           $f = Join-Path (Get-TestStackLogDir $env:N8NTEST_CONTAINER) 'bootstrap-mode.txt'
           $raw = if (Test-Path $f) { (Get-Content -Raw $f).Trim() } else { '' }
-          $mode = if ($env:HIT -eq 'true') { 'Treffer' } elseif ($raw -eq 'cold') { 'kalt' } elseif ($raw -eq 'incremental') { 'inkrementell' } else { "unbekannt ($raw)" }
+          $mode = if ($env:HIT -eq 'true') { 'Treffer' } elseif ($raw -eq 'cold') { 'kalt' } elseif ($raw -eq 'incremental') { 'inkrementell' } elseif ($raw -eq 'reset') { 'Schnappschuss des aelteren Pakets passte' } else { "unbekannt ($raw)" }
           "seed: $mode" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
   # Die Matrix auf dem Docker-Verbund (bootstrap_test_stack.ps1), sperrend.
   suite-compose:

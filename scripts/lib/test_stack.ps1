@@ -83,11 +83,14 @@ function Get-TestStackSha256([string]$Text) {
 function Get-TestStackSnapshotKey([string]$ImageId, [string]$AnswersText, [string]$ComposeText) {
     return Get-TestStackSha256 ("$ImageId`n" + (Get-TestStackSha256 $AnswersText) + "`n" + (Get-TestStackSha256 $ComposeText))
 }
-# Test-TestStackReleaseRef <GITHUB_REF> -- $true fuer main, integ/* und Tags: diese Refs pruefen vom kalten Stand
-# (bootstrap_test_stack.ps1 -Incremental verweigert sie; dieselbe Liste in der concurrency der schweren Workflows, ci_tempo_lint).
-function Test-TestStackReleaseRef([string]$Ref) {
+# Test-TestStackReleaseRef <GITHUB_REF> [<GITHUB_HEAD_REF>] [<GITHUB_BASE_REF>] -- $true fuer einen Release-Kandidaten: main, integ/*,
+# Tags und jeder PR von integ/* oder nach main (ein PR laeuft unter refs/pull/<n>/merge, sein Zweig steht nur in HEAD_REF/BASE_REF).
+# Diese pruefen vom kalten Stand mit allen Suiten (bootstrap_test_stack.ps1 -Incremental verweigert sie; dieselbe Regel in der
+# concurrency der schweren Workflows, ci_tempo_lint).
+function Test-TestStackReleaseRef([string]$Ref, [string]$HeadRef = '', [string]$BaseRef = '') {
     return ($Ref -eq 'refs/heads/main' -or $Ref.StartsWith('refs/heads/integ/', [StringComparison]::Ordinal) -or
-        $Ref.StartsWith('refs/tags/', [StringComparison]::Ordinal))
+        $Ref.StartsWith('refs/tags/', [StringComparison]::Ordinal) -or $HeadRef.StartsWith('integ/', [StringComparison]::Ordinal) -or
+        $BaseRef -eq 'main')
 }
 
 # Read-TestStackCoreResult <zeilen> -- Vertrag des Kerns mit --json (Kopf von provisioning/lib/stack_core.sh): nur JSON-Zeilen mit

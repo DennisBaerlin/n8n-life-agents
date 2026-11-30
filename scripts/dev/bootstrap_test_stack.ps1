@@ -146,7 +146,8 @@ $extra = $null
 $composeText = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning\compose\compose.yml'), $Utf8NoBom)
 # Die Weichen landen im installierten Stand (Gateway-Ziel, Telegram-Adresse des n8n-Zugangs): sie gehoeren in den Schluessel.
 $switchText = (@($llm.Switches.Keys) | ForEach-Object { "$_=$($llm.Switches[$_])" }) -join "`n"
-$mockWhich = if ($llm.Real) { @('tg', 'pl') } else { @() }
+# @(if …) statt if … else { @() }: ein leerer else-Zweig liefert $null, und das ValidateSet von -Which lehnt $null ab.
+$mockWhich = @(if ($llm.Real) { 'tg'; 'pl' })
 $key = Get-TestStackSnapshotKey -ImageId $img.ImageId -AnswersText ($answers.Text + $switchText) -ComposeText $composeText
 
 function Install-Stack {

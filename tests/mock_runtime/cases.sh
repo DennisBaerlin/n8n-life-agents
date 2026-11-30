@@ -2153,7 +2153,8 @@ uv_unset() (
     case "$builtin$allow" in *" $v "*) continue ;; esac
     bare="$(grep -nE "\\\$$v([^A-Za-z0-9_:+=?-]|\$)|\\\$\\{$v\\}" "${files[@]}" | grep -vE '^\S+:[0-9]+:\s*#' | head -n1)"
     [ -n "$bare" ] || continue
-    printf '%s\n' "$all" | grep -qE "(^|[^A-Za-z0-9_])$v=|read [^;|]*\\b$v\\b|for $v in|(local|declare|export|readonly)( -[a-zA-Z]+)* [^;]*\\b$v\\b|unset $v" && continue
+    # Here-String statt Pipe: grep -q endet beim ersten Treffer, printf bekaeme SIGPIPE und pipefail machte daraus "kein Treffer".
+    grep -qE "(^|[^A-Za-z0-9_])$v=|read [^;|]*\\b$v\\b|for $v in|(local|declare|export|readonly)( -[a-zA-Z]+)* [^;]*\\b$v\\b|unset $v" <<<"$all" && continue
     printf '%s ' "$v"
   done
 )

@@ -6,7 +6,7 @@ Leitfaden für Claude Code in diesem Repo: nur, was der Code nicht zeigt. Prozed
 
 - Einfache, alltagsnahe Sprache: was du tust und warum, verständlich ohne Technikwissen; Fachjargon nur in Klammern dahinter.
 - Vollständig, ohne Füllstoff: jeder Satz trägt Information. Fehler und Unsicherheiten klar benennen, samt praktischer Folge.
-- Jeder Owner-Schritt mit fertigem Befehl (nackter Standardweg, Pflicht-Argumente dabei), je Befehl ein Code-Block mit Ort, erst wenn er jetzt ausführbar ist; Start-Texte für Sessions vollständig im Code-Block.
+- Jeder Owner-Schritt mit fertigem Befehl (nackter Standardweg, Pflicht-Argumente, Ort; Block nach Charta 8), erst wenn er jetzt ausführbar ist; Start-Texte für Sessions vollständig im Code-Block.
 
 ## Owner-Charta (vor jeder Antwort, Option, Empfehlung, Abnahme und jedem Brief)
 
@@ -19,7 +19,7 @@ Messbares sperrt ein Wächter am Ort des Fehlers (`scripts/lib/rule_guards.ps1`,
 5. Das LLM rechnet nicht; jede abgeleitete Größe rechnet eine `fn_*`.
 6. Keine Option anbieten, die einem dieser Sätze widerspricht, auch nicht als Alternative.
 7. Entschiedenes nicht neu fragen; Owner-Aufträge nie verkleinern („alle“ heißt alle), Wortlaut unverändert in den Brief; nicht pessimistisch schätzen, parallelisieren.
-8. Fragen an den Owner: Karte und nummerierter Text, je mit Empfehlung; Klicks gebündelt am Anfang oder Ende.
+8. Fragen an den Owner: Karte und nummerierter Text, je mit Empfehlung; Klicks gebündelt am Anfang oder Ende; jeder Owner-Befehl als eigener einzeiliger `powershell`-Block zum Anklicken, jede Vorschau im selben Zug geöffnet.
 9. Push, Merge, Release nur auf Owner-Wort; Unter-Sessions pushen nie; vor jedem Push Datenschutz-Stempel und eigener Test-Container.
 10. Belegen statt behaupten: Berichte und eigene Zustände selbst prüfen, sonst „laut Bericht“.
 11. Proxmox nur über die Operator-Session; schreibende Schritte bestätigt der Owner dort.

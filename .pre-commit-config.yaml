@@ -1408,6 +1408,14 @@ repos:
         pass_filenames: false
         files: ^scripts/(inline_allowlist_lint|dev/inline_allowlist_lint_test)\.ps1$
 
+      - id: answer-guard-test
+        priority: 10
+        name: answer_guard_test (a lead answer naming an owner command without its own one-line powershell block, or pointing to a preview the turn did not open, is held; with block or Artifact/SendUserFile it passes; invented transcripts, no network)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/answer_guard_test.ps1
+        pass_filenames: false
+        files: ^scripts/(lib/answer_guard|dev/answer_guard(_test)?)\.ps1$
+
       - id: release-ready-test
         priority: 10
         name: release_ready_test (release-ready notice only when user-visible changes since the last tag are approved and ci, free-gates and genericity are green; infrastructure never triggers or blocks it; throwaway repo, no Docker, no network)

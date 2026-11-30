@@ -156,6 +156,13 @@ BEGIN
   IF m->>'text' LIKE '%Stand heute%' OR array_length(string_to_array(m->>'text', E'\n'), 1) <> 2
      OR m->>'ask_key' <> 'finance.dialog.loan_end_btn_final' OR m->>'ask_label' <> 'Letzte Rate planen' THEN
     RAISE EXCEPTION 'FAIL [4c] ohne Kurs: %', m; END IF;
+  -- Kredit selbst in fremder Waehrung ohne Kurs (Owner-Entscheid): keine Geld-Zeile, Knopf Letzte Rate planen
+  UPDATE finance.accounts SET currency = 'CHF' WHERE id = (SELECT loan_account_id FROM finance.loans WHERE id = v_id);
+  UPDATE finance.accounts SET currency = 'EUR' WHERE name = '__lrm_chf__';   -- Luecke nur noch am Kredit selbst
+  m := finance.fn_loan_runoff_message(jsonb_build_object('loan_id', v_id, 'lang', 'de', 'on', t));
+  IF m->>'text' LIKE '%Stand heute%' OR m->>'ask_key' <> 'finance.dialog.loan_end_btn_final'
+     OR m->'buttons'->0->0->>'text' <> 'Letzte Rate planen' THEN
+    RAISE EXCEPTION 'FAIL [4d] Kredit in fremder Waehrung: %', m; END IF;
   RAISE NOTICE 'PASS [4] groessere letzte Rate';
 
   -- [5] Gedaechtnis-Struktur und unbekannter Kredit

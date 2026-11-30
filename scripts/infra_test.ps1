@@ -73,7 +73,7 @@ function Get-FieldValue([object]$RunData, [string]$NodeName, [string]$FieldPath)
 }
 
 Write-Host "Suche Workflows ..."
-$wfList = Invoke-N8nGet 'workflows?limit=200'
+$wfList = Get-N8nWorkflows
 $wfMap  = @{}
 foreach ($wf in $wfList.data) { $wfMap[$wf.name] = $wf.id }
 

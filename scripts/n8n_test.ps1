@@ -115,7 +115,7 @@ $routeAgents = Get-TestRouteAgent
 $target = Resolve-TestTarget -RouteAgents $routeAgents -TargetWorkflow $TargetWorkflow
 if ($null -eq $target) { throw "n8n_test prueft einen Agenten ueber seinen Harness; fuer den Orchestrator: .\scripts\orch_test.ps1" }
 
-$wfList = Invoke-N8nGet 'workflows?limit=200'
+$wfList = Get-N8nWorkflows
 $targetWf  = $wfList.data | Where-Object { $_.name -eq $TargetWorkflow } | Select-Object -First 1
 $harnessWf = $wfList.data | Where-Object { $_.name -eq "$TargetWorkflow.test_harness" } | Select-Object -First 1
 if (-not $targetWf) { throw "Workflow '$TargetWorkflow' nicht gefunden." }

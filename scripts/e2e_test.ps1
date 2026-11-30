@@ -106,7 +106,7 @@ function Invoke-Verify([string]$Sql) {
 }
 
 Write-Host "Suche Workflows ($TargetWorkflow + $TargetWorkflow.test_harness) ..."
-$wfList   = Invoke-N8nGet 'workflows?limit=200'
+$wfList   = Get-N8nWorkflows
 $financeWf = $wfList.data | Where-Object { $_.name -eq $TargetWorkflow } | Select-Object -First 1
 $harnessWf = $wfList.data | Where-Object { $_.name -eq "$TargetWorkflow.test_harness" } | Select-Object -First 1
 if (-not $financeWf) { throw "Workflow '$TargetWorkflow' nicht gefunden." }
@@ -277,7 +277,7 @@ finally {
     $tdErr = Complete-TestCaseTeardown -Container $Container
     if ($tdErr) { Write-Host "  [FAIL] $tdErr" -ForegroundColor Red; $failed++ }
 
-    $hWfId = try { ((Invoke-N8nGet 'workflows?limit=200').data | Where-Object { $_.name -eq "$TargetWorkflow.test_harness" } | Select-Object -First 1).id } catch { $null }
+    $hWfId = try { ((Get-N8nWorkflows).data | Where-Object { $_.name -eq "$TargetWorkflow.test_harness" } | Select-Object -First 1).id } catch { $null }
     Invoke-PaidRunCleanup -Container $Container -WorkflowId @($wfDef.id, $hWfId)
     if (-not $completed) { Write-LlmCostReport -Usage (Get-LlmUsage -Container $Container -AfterCursor $llmCursor) -Label 'e2e_test (abgebrochen)' -RepoRoot $RepoRoot }
 }

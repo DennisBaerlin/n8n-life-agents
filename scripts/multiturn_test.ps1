@@ -52,7 +52,7 @@ $llmPrices = Get-LlmPriceTable -RepoRoot $RepoRoot
 # Konten der Faelle noch den Absender.
 Initialize-AgentTestState -Container $Container -RepoRoot $RepoRoot
 
-$wfList    = Invoke-N8nGet 'workflows?limit=200'
+$wfList    = Get-N8nWorkflows
 $financeWf = $wfList.data | Where-Object { $_.name -eq 'agent.finance' } | Select-Object -First 1
 $harnessWf = $wfList.data | Where-Object { $_.name -eq 'agent.finance.test_harness' } | Select-Object -First 1
 if (-not $financeWf) { throw "Workflow 'agent.finance' nicht gefunden." }

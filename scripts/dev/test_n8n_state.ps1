@@ -24,6 +24,7 @@
 # Namen, Log-Ordner und Attrappen-Ziele des Verbunds (eine Adresse); bringt Invoke-Native (test_common.ps1) mit.
 . (Join-Path $PSScriptRoot '..\lib\test_stack.ps1')
 . (Join-Path $PSScriptRoot '..\lib\dotenv.ps1')
+. (Join-Path $PSScriptRoot '..\lib\n8n_workflows.ps1')   # Get-N8nWorkflowList (alle Seiten)
 
 # Read-TestN8nStateJson <pfad> -- die Zustandsdatei als Objekt, $null wenn sie fehlt; unlesbar = Abbruch mit Hinweis.
 function Read-TestN8nStateJson([string]$Path) {
@@ -146,6 +147,8 @@ function Invoke-N8nGet([string]$Path) {
     $api = Get-N8nApi
     Invoke-RestMethod -Uri "$($api.Url)/api/v1/$Path" -Headers $api.Headers -Method Get
 }
+# Alle Workflows des Substrats (alle Seiten; eine einzelne Seite schnitte ab).
+function Get-N8nWorkflows { Get-N8nWorkflowList -Get { param($p) Invoke-N8nGet $p } }
 function Get-ExecDetail([string]$ExecId) { Invoke-N8nGet "executions/$ExecId`?includeData=true" }
 # Stoppen darf scheitern (Execution schon beendet): Aufraeumen, kein Testergebnis.
 function Stop-Exec([string]$ExecId) {
@@ -743,7 +746,7 @@ function Get-MaxExecId {
 # Test-TestCronHarness: $true, wenn das Substrat den Eingang hat (aelteres Substrat -> Zeitplan-Weg des Aufrufers).
 function Test-TestCronHarness {
     param([Parameter(Mandatory)][string]$BridgeUrl, [Parameter(Mandatory)][string]$ApiKey)
-    $wf = (Invoke-RestMethod -Uri "$BridgeUrl/api/v1/workflows?limit=250" -Headers @{ 'X-N8N-API-KEY' = $ApiKey } -Method Get).data
+    $wf = (Get-N8nWorkflowList -Get { param($p) Invoke-RestMethod -Uri "$BridgeUrl/api/v1/$p" -Headers @{ 'X-N8N-API-KEY' = $ApiKey } -Method Get }).data
     return $null -ne ($wf | Where-Object { $_.name -eq 'core.cron_run.test_harness' -and $_.active })
 }
 function Start-TestCron {
@@ -763,7 +766,7 @@ function Start-TestCron {
 function Resolve-OrchestratorIngress {
     param([Parameter(Mandatory)][string]$BridgeUrl, [Parameter(Mandatory)][string]$ApiKey)
     $headers = @{ 'X-N8N-API-KEY' = $ApiKey }
-    $wfList = Invoke-RestMethod -Uri "$BridgeUrl/api/v1/workflows?limit=200" -Headers $headers -Method Get
+    $wfList = Get-N8nWorkflowList -Get { param($p) Invoke-RestMethod -Uri "$BridgeUrl/api/v1/$p" -Headers $headers -Method Get }
     $orchWf = $wfList.data | Where-Object { $_.name -eq 'agent.orchestrator.main_route' } | Select-Object -First 1
     if (-not $orchWf) { throw "Workflow 'agent.orchestrator.main_route' nicht gefunden (Substrat deployt?)." }
     $orchDetail = Invoke-RestMethod -Uri "$BridgeUrl/api/v1/workflows/$($orchWf.id)" -Headers $headers -Method Get

@@ -83,11 +83,12 @@ $Gates = [ordered]@{
     runtime       = @{ Min = 2.7; Script = 'scripts\dev\runtime_test.ps1' }   # Betriebsart-Naht systemd/compose, Antwort-Datei, Telegram-Pruefung (nur Container)
     # Suiten mit Endung _<n> sind Teile einer Suite (je ein CI-Job auf eigenem Substrat, lokal nacheinander); zusammen jeder Fall
     # eines Laufs ohne Teil (Faelle, die die Ausgaben pruefen, je Teil). -Suites <name> faehrt alle Teile.
-    # backup: Abschnitte von tests/backup/cases.sh (1 E, 2 R, 3 P, 4 V, 5 S B, 6 N, 7 K U, 8 F; Abhaengigkeiten dort).
+    # backup: Abschnitte von tests/backup/cases.sh (1 E, 2 R, 3 P, 4 + 9 V, 5 S B, 6 N, 7 K U, 8 F; Abhaengigkeiten dort).
     backup_1      = @{ Min = 2.5; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '1' } }   # Notfallblatt + Schluessel-Uebernahme gegen das echte PostgreSQL (nur Container)
     backup_2      = @{ Min = 3.6; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '2' } }
     backup_3      = @{ Min = 1.6; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '3' } }
-    backup_4      = @{ Min = 5.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '4' } }
+    backup_4      = @{ Min = 3.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '4' } }
+    backup_9      = @{ Min = 2.5; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '9' } }
     backup_5      = @{ Min = 3.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '5' } }
     backup_6      = @{ Min = 2.9; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '6' } }
     backup_7      = @{ Min = 2.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '7' } }
@@ -131,7 +132,7 @@ $Gates = [ordered]@{
 # (free-gates.yml stack-seed) kurz, und ein langes Stueck bestimmt allein die Wanduhr des Laufs.
 $GroupA = @('infra', 'cron_text', '|', 'bot_menu', 'update_chat', '|', 'llm_gateway', 'mr_finance_1', '|', 'mr_finance_2', 'mr_advisor',
             'mr_guide', 'mr_monitor', 'mr_career', 'mr_paperless')
-$GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'runtime', '|',
+$GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'backup_9', '|', 'runtime', '|',
             'backup_5', '|', 'backup_6', '|', 'backup_7', 'backup_8', 'n8n_patch', 'bot_profile_photo', '|', 'hitl_gate', '|', 'mr_estate',
             'mr_orch_1', '|', 'mr_orch_2', '|', 'mr_orch_3', '|', 'real_ingress_1', '|', 'real_ingress_2', '|', 'real_ingress_3', '|',
             'app_endpoint', 'monitor_probe', 'plan_rollout', '|', 'conversation_1', '|', 'conversation_2', '|', 'retire', 'move')

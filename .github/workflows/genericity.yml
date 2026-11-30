@@ -234,8 +234,13 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      # tunnel in zwei Teilen: noop = zweiter Lauf ohne Aenderung (haengt nur an der Installation), main = Tunnel, Pairing,
+      # Neustart, Abbau (bauen aufeinander auf); fritzbox am Stueck (kuerzer).
       matrix:
-        reach: [tunnel, fritzbox]
+        include:
+          - { reach: tunnel, leg: main }
+          - { reach: tunnel, leg: noop }
+          - { reach: fritzbox, leg: all }
     # Wie ein Release: der master kommt per Digest aus einem Register (hier ein lokales registry:2) ueber den Release-Pin in
     # compose.yml, ohne LA_MASTER_IMAGE in der Umgebung (Form: scripts/lib/release_images.ps1).
     services:
@@ -407,6 +412,7 @@ jobs:
           if grep -v ' -> 127\.0\.0\.1:' "$RUNNER_TEMP/ports"; then echo "FAIL edge publishes beyond 127.0.0.1"; exit 1; fi
 
       - name: Second run is a no-op (no container recreated) and n8n survives a restart
+        if: matrix.leg != 'main'
         run: |
           set -euo pipefail
           # Wie `lifeagents update`: ohne --packages -> Grundsystem + die installierten Pakete (aus der Registry, also ueber
@@ -448,6 +454,7 @@ jobs:
           docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
 
       - name: Edge paths (one public list, editor and wizard closed to the tailnet, proxy hops)
+        if: matrix.leg != 'noop'
         run: |
           set -euo pipefail
           # Eingang :8088 (Ziel von Funnel und wan) direkt ueber die Container-Adresse des Rands.
@@ -484,7 +491,7 @@ jobs:
           docker exec "$LA_PROJECT-master" grep -qx 'REACH_MODE=${{ matrix.reach }}' /etc/lifeagents/core.env
 
       - name: Tunnel (Tailscale without an account -> login link, same namespace as the edge)
-        if: matrix.reach == 'tunnel'
+        if: (matrix.reach == 'tunnel') && (matrix.leg != 'noop')
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/core.sh"
@@ -531,7 +538,7 @@ jobs:
           test "$(docker exec "$LA_PROJECT-tailscale" tailscale debug prefs | jq -r .Hostname)" = "$ts"
 
       - name: FritzBox (ports 80/443 checked first, wan with internal certificate, nothing overwritten)
-        if: matrix.reach == 'fritzbox'
+        if: (matrix.reach == 'fritzbox') && (matrix.leg != 'noop')
         run: |
           set -euo pipefail
           lib='. /opt/lifeagents/provisioning/lib/common.sh'
@@ -567,7 +574,7 @@ jobs:
           test "$(docker inspect -f '{{.State.StartedAt}}' "$LA_PROJECT-wan")" = "$s1"
 
       - name: Pair the owner over the real ingress, then the finish step against the Telegram mock
-        if: matrix.reach == 'tunnel'
+        if: (matrix.reach == 'tunnel') && (matrix.leg != 'noop')
         timeout-minutes: 15
         run: bash tests/mock_telegram/pair_and_finalize.sh "$LA_PROJECT" "$RUNNER_TEMP/tgmock"
 
@@ -584,6 +591,7 @@ jobs:
           diff "$RUNNER_TEMP/neighbour.before" "$RUNNER_TEMP/neighbour.after"
 
       - name: Docker restart (like a reboot of a Linux server) — one stack start afterwards brings everything back
+        if: matrix.leg != 'noop'
         # Nach dem Nachbar-Vergleich: der Nachbar hat keine Neustart-Regel und bliebe danach stehen.
         # Die Neustart-Regel allein reicht nicht (docs/reference/provisioning.md, Kern *Nach einem Neustart von Docker*); die
         # Ausgabe vor dem Start haelt fest, was Docker allein schaffte.
@@ -612,6 +620,7 @@ jobs:
           docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
 
       - name: Uninstall with data through the core — only the images it loaded itself go (first run on an empty Docker)
+        if: matrix.leg != 'noop'
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/core.sh"
@@ -673,7 +682,6 @@ jobs:
   # Deinstallation), Sperren, Abbruch 1 und 2; watch-loop und watch-sleep = die zwei unabhaengigen Haelften des Waechters
   # (heartbeat_e2e.sh Phase loop/sleep); restart = Schlaf und Neustart des Rechners. Ein Tausch vorher bringt dort nichts: er legt den
   # master ueber denselben Compose-Aufruf an wie `stack up` (lib/runtime.sh rt_master_recreate), also mit derselben Neustart-Regel.
-  # compose-stack-cold laedt die Fremd-Abbilder bewusst nicht vor: es prueft den ersten Lauf auf einem leeren Docker.
   compose-stack-ops:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -681,6 +689,13 @@ jobs:
       fail-fast: false
       matrix:
         leg: [ops, rollback, proxy, packages, watch-loop, watch-sleep, restart]
+    # Das neue master-Image kommt wie im Release aus einem Register (Digest in der compose.yml des Release-Baums); die Auftrags-
+    # Schritte laden es von hier.
+    services:
+      registry:
+        image: registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+        ports:
+          - 127.0.0.1:5000:5000
     env:
       LA_PROJECT: ci-ops
       LA_EDGE_PORT: '5890'
@@ -693,24 +708,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      # Docker Hub laesst ohne Anmeldung nur wenige Downloads je Stunde zu; die Fremd-Abbilder kommen darum aus dem Cache
-      # (scripts/ci_image_cache.ps1, Schluessel = die Pins in compose.yml).
-      - name: Fremd-Abbilder aus dem Cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/images
-          key: images-containerd-ops-${{ hashFiles('provisioning/compose/compose.yml') }}
-
-      - name: Fremd-Abbilder laden
-        shell: pwsh
-        run: ./scripts/ci_image_cache.ps1 -Dir "$env:RUNNER_TEMP/images" -Extra registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
-
-      # Das neue master-Image kommt wie im Release aus einem Register (Digest in der compose.yml des Release-Baums); die Auftrags-
-      # Schritte laden es von hier. Eigener Container statt `services:`: der Abbild-Cache startet Docker neu (containerd-Speicher),
-      # ein vorher gestarteter Dienst-Container waere danach nicht mehr da.
-      - name: Register starten
-        run: docker run -d --name ci-registry -p 127.0.0.1:5000:5000 registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
 
       - name: Build master images (a = release tree, b = newer, c = broken, d = setup fails after the backup)
         run: |

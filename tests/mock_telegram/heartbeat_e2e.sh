@@ -64,8 +64,9 @@ cleanup() {
 trap cleanup EXIT
 
 # Kurze Schwellen: 180 s beobachtet (ein Durchlauf der Docker-Schleife dauert 60 s Pause + Tick, also ueber 60 s), jede
-# Minute ein Lauf (step_cap = Takt), Luecken ueber 150 s zaehlen nicht.
-if ! { cfg set watch step_cap_s 60 && cfg set watch gap_s 150 && cfg set watch loop_s 180 \
+# Minute ein Lauf (step_cap = Takt), Luecken ueber 100 s zaehlen nicht (der Waechter laeuft jede Minute; die Schwelle liegt
+# klar darueber und klar unter der Schlaf-Pause in b).
+if ! { cfg set watch step_cap_s 60 && cfg set watch gap_s 100 && cfg set watch loop_s 180 \
         && cfg set general reminders_from 0 && cfg set general reminders_until 24 \
         && cfg set schedule heartbeat_watch '* * * * *'; }; then echo "FAIL setup: config set"; exit 1; fi
 q "DELETE FROM core.notification_state WHERE source = 'heartbeat'" >/dev/null
@@ -97,7 +98,7 @@ fi
 # Flatter-Sperre (24 h nach der Entwarnung) wuerde jede neue Stufe 1 ohnehin zurueckhalten -> vorher aufheben.
 q "UPDATE core.heartbeats SET last_clear_at = NULL" >/dev/null
 q "DELETE FROM core.notification_state WHERE source = 'heartbeat'" >/dev/null
-n2="$(log_n)"; sleep_on; sleep 200; sleep_off
+n2="$(log_n)"; sleep_on; sleep 130; sleep_off   # Pause > gap_s (100)
 # Statt einer festen Wartezeit zwei Waechter-Laeufe nach dem Aufwachen (core.heartbeat_observer.seen_at, Zeitplan jede
 # Minute): erst dann ist geprueft, dass keiner die Schlaf-Luecke als Stillstand meldet. Laeuft er nicht, ist das ein FAIL.
 seen() { q "SELECT seen_at FROM core.heartbeat_observer"; }

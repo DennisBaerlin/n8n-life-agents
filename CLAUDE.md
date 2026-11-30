@@ -6,6 +6,25 @@ Leitfaden für Claude Code in diesem Repo: nur, was der Code nicht zeigt. Prozed
 
 - Einfache, alltagsnahe Sprache: was du tust und warum, verständlich ohne Technikwissen; Fachjargon nur in Klammern dahinter.
 - Vollständig, ohne Füllstoff: jeder Satz trägt Information. Fehler und Unsicherheiten klar benennen, samt praktischer Folge.
+- Jeder Owner-Schritt mit fertigem Befehl (nackter Standardweg, Pflicht-Argumente dabei), je Befehl ein Code-Block mit Ort, erst wenn er jetzt ausführbar ist; Start-Texte für Sessions vollständig im Code-Block.
+
+## Owner-Charta (vor jeder Antwort, Option, Empfehlung, Abnahme und jedem Brief)
+
+Messbares sperrt ein Wächter am Ort des Fehlers (`scripts/lib/rule_guards.ps1`, `scripts/ratchet_guard.ps1`).
+
+1. Texte und Optik nimmt nur der Owner ab: Vorher/Nachher samt `ui-review` vorlegen, Merge erst nach seinem Wort.
+2. Jeder Nutzer-Text besteht den Laientest: Der erste Satz sagt, was passiert und was es für mich heißt; ruhiger Ton.
+3. Auf den ersten Blick nur das Nötigste, gleiche Aufgabe = gleicher Baustein, Knöpfe nennen, was man bekommt.
+4. Grenzen, Wächter und Gates nie aufweichen oder anheben, um etwas durchzubekommen; Ursache an der Wurzel lösen.
+5. Das LLM rechnet nicht; jede abgeleitete Größe rechnet eine `fn_*`.
+6. Keine Option anbieten, die einem dieser Sätze widerspricht, auch nicht als Alternative.
+7. Entschiedenes nicht neu fragen; Owner-Aufträge nie verkleinern („alle“ heißt alle), Wortlaut unverändert in den Brief; nicht pessimistisch schätzen, parallelisieren.
+8. Fragen an den Owner: Karte und nummerierter Text, je mit Empfehlung; Klicks gebündelt am Anfang oder Ende.
+9. Push, Merge, Release nur auf Owner-Wort; Unter-Sessions pushen nie; vor jedem Push Datenschutz-Stempel und eigener Test-Container.
+10. Belegen statt behaupten: Berichte und eigene Zustände selbst prüfen, sonst „laut Bericht“.
+11. Proxmox nur über die Operator-Session; schreibende Schritte bestätigt der Owner dort.
+12. Die Sperren schützen vor Vergessen, nicht vor Absicht; Abschottung (KI-Konto, Rulesets, verwaltete Einstellungen) hat der Owner abgelehnt.
+13. Eine neue Owner-Regel wird ein Satz hier oder eine Sperre, nie nur eine Memory-Notiz.
 
 ## Projekt
 
@@ -14,7 +33,7 @@ Persönliches Multi-Agent-System auf self-hosted n8n: Telegram-Bot → `agent.or
 ## Arbeitsweise (Gotchas, die der Code nicht zeigt)
 
 - Neue Oberfläche = bestehendes Analog übernehmen (meist `finance`; Katalog `docs/package-contract.md` §8). Abweichung nur mit belegtem Grund (n8n-Quirk, DB-Gesetz, Single-User), nicht „YAGNI". Zweiter Konsument eines Sonderwegs → sofort vereinheitlichen; Core-Single-Paket-Naht → jetzt generisch.
-- Bugs, stille Falschrechnung, toter Code, Drift: sofort fixen. Privates Backlog `.local/BACKLOG.md` (Haupt-Checkout, nie ins Repo) nur für bewusst vertagte Features und getriggerte Entscheidungen.
+- Bugs, stille Falschrechnung, toter Code, Drift, wiederkehrende Werkzeug-Fehler: sofort an der Wurzel fixen. Privates Backlog `.local/BACKLOG.md` (Haupt-Checkout, nie ins Repo) nur für bewusst vertagte Features und getriggerte Entscheidungen.
 - Recherche vor dem Design bei unklarem Scope, Quellen verlinken. n8n-Doku vor jedem Node-Bau: n8n akzeptiert ungültige Parameter beim Publish und failt zur Laufzeit still. Fallen → `packages/CLAUDE.md` *Build-Gotchas*.
 - Daten-Integrität: DB-Constraint/Trigger ist Gesetz → `fn_*` ist atomare Durchsetzung → Tool/Prompt sind Komfort und driften. Invariante zuerst als Constraint (`.claude/rules/sql.md` *Integritäts-Konventionen*).
 - Das LLM rechnet nicht: Tool-Inputs sind minimale Roh-Werte; jede abgeleitete Größe (Rate, Zins/Tilgung, Vorzeichen, Monats-Normalisierung) berechnet eine `fn_*`/GENERATED-Spalte, kein `$fromAI`-Feld. HITL-Preview-Werte read-only aus derselben `fn` (`packages/CLAUDE.md` *Post-State-Vertrag*).
@@ -42,7 +61,7 @@ Ausgabesprache zentral in `packages/core/contexts/global_instructions.md` *Langu
 
 ## Versionen & Deploy-Modell
 
-n8n 2.49.8 · PostgreSQL 17. Der getrackte Baum ist die Source of Truth, keine Instanz ist Sync-Ziel. Dev/Test = ephemeres Docker-Substrat; Dev-Instanz = realer LXC für den Install-Test des Owners, nur per `/reset-dev`; Prod = Deploy-Ziel (`provision.sh`, `lifeagents update`) → `scripts/CLAUDE.md` *Deploy-Modell*. Instruktions-Contexts sind getrackt, PII-Contexts entstehen nur per Onboarding; Modellwechsel = Manifest-Wert oder `lifeagents config set model <key> <wert>` (`packages/core/CLAUDE.md` *Zentral-Config*).
+n8n 2.49.8 · PostgreSQL 17. Der getrackte Baum ist die Source of Truth, keine Instanz ist Sync-Ziel: Dev/Test = Docker-Substrat, Dev-Instanz nur per `/reset-dev`, Prod per `provision.sh`/`lifeagents update` (`scripts/CLAUDE.md` *Deploy-Modell*). Modellwechsel → `packages/core/CLAUDE.md` *Zentral-Config*.
 
 ## Credentials & Privacy
 
@@ -60,7 +79,7 @@ n8n 2.49.8 · PostgreSQL 17. Der getrackte Baum ist die Source of Truth, keine I
 
 ## Entwicklungszyklus
 
-Ein Diff, der in einen Satz passt, braucht keinen Plan. Blast-Radius-Arbeit (Liste im Skill) → `/feature`; neue Architektur/Mechanik → vorher `/arch-challenge`; parallele Sessions → `/coordinate`, „du bist die Leitung“ → `/leitung`, neue geplante Aufgabe → `docs/reference/sessions.md` *Geplante Aufgaben*. Ein rotes Gate wird gefixt, nicht mit `--no-verify` umgangen. Neues Thema nach fertiger Arbeit → `/clear` oder neue Session vorschlagen (Offenes ins Memory), nicht mitten im Sprint.
+Ein Diff, der in einen Satz passt, braucht keinen Plan. Blast-Radius-Arbeit (Liste im Skill) → `/feature`; neue Architektur/Mechanik → vorher `/arch-challenge`; parallele Sessions → `/coordinate`, „du bist die Leitung“ → `/leitung`, neue geplante Aufgabe → `docs/reference/sessions.md` *Geplante Aufgaben*. Neues Thema nach fertiger Arbeit → `/clear` oder neue Session vorschlagen (Offenes ins Memory), nicht mitten im Sprint.
 
 ## Compact Instructions
 
@@ -77,25 +96,9 @@ Zusammenfassungen behalten: eigene Container + Ports, Übergabe-Plandatei, offen
 
 Neues Tool ⟹ Golden-Case in `tests/agent/<pkg>/*_cases.json` + „Not yet available"-Liste im Prompt kürzen.
 
-## Schreibzugriffe: HITL & Atomarität
+## Agenten, Tools, Schreibzugriffe
 
-- Persistente Writes bestätigt ein Tipp: Karte über `agent.tool_human_approval` (Maker-Checker: Owner ein Tap, Mitglieder je `approval_matrix`; Decline → `{ok:false, cancelled:true}`; Text erreicht die wartende Karte nicht; Format → `packages/CLAUDE.md` *HITL-Bestätigungs-Format*) oder Knopf einer Vorschlags-Nachricht (Callback-Registry, z. B. `rsug`; Werte aus der DB → `docs/reference/packages.md` *Knopf statt Karte*).
-- Alle Writes eines Tools in einer PL/pgSQL-Function `fn_<tool>(p jsonb)` (RAISE → Rollback), auch bei 1-INSERT-Tools.
-- Nutzerkorrigierbare Fehler als Daten (`{ok:false, reason}` ohne RAISE → `Build-ToolError`), `Stop and Error` nur für echte Ausnahmen (`packages/CLAUDE.md` *Korrigierbare Ablehnung*). `maxIterations` an jedem Agent-Node cappen.
-
-## Anti-Loop-Konvention
-
-Strikter DAG `orchestrator → agent.<x> → tool_* → human_approval`; kein `tool_*` enthält einen Agenten (Depth-Gate → `packages/CLAUDE.md` *Workflow-Bau*).
-
-## Modell-/Kosten-Politik
-
-Alle Sprachmodelle sind Claude (Register `packages/core/seed/ai_models.json`); Denk-Tiefe (`effort`) je Verbraucher bewusst: Router low, Werkzeug-Agenten medium, Berater/Panel high (Opus). Direkte Aufrufe nur über `New-AnthropicMessagesNode`; keine Sampling-Parameter (5.5 lehnt `temperature` ab). Claude-Code-Sessions: Stufe laut Plan-Zeile *Denkstufe* (`/feature`).
-
-## Agenten & Prompt-Design
-
-- Write nur über `agent.<pkg>.tool_*`, kein rohes `postgres_execute`; Read über `postgres_select` (`<pkg>_ro`) + `load_context`; kein Tool → „kein Tool für X“ (Katalog `docs/reference/packages.md` *Write-Tools-Katalog*).
-- Orchestrator-Routing kennt kein Paket: WANN welcher Agent steht allein in `provides.agents[].router_description` (`docs/package-contract.md` §2).
-- System-Prompt schlank: Tool-Spezifisches in die Tool-Description, Übergreifendes in den System-Prompt, nicht doppelt.
+HITL-Karte, Atomarität (`fn_<tool>`), Anti-Loop-DAG, Modell-Politik, Prompt-Design → `.claude/rules/agents.md` (lädt bei `packages/`). Claude-Code-Sessions: Denkstufe laut Plan-Zeile (`/feature`).
 
 ## Subagenten
 

@@ -29,7 +29,7 @@ No API credits are needed for any of this. The paid LLM suites need your own Ant
 
 - **Data integrity is law:** DB constraints/triggers → `fn_*` enforcement → tool/prompt are convenience.
   **The LLM does not do arithmetic** — derived values are computed in the DB, never by a `$fromAI` field.
-- **HITL before persistent writes** as `approval_matrix` decides (exceptions: [CLAUDE.md](CLAUDE.md) → *Schreibzugriffe*, `packages/CLAUDE.md`), via the
+- **HITL before persistent writes** as `approval_matrix` decides (exceptions: [.claude/rules/agents.md](.claude/rules/agents.md) → *Schreibzugriffe*, `packages/CLAUDE.md`), via the
   shared `agent.tool_human_approval` gate; all writes of a tool run in one PL/pgSQL function. Finance is CQRS:
   reads via `postgres_select`, writes only via `tool_*`.
 - **Secrets never enter the repo**; no PII in the tracked tree (owner chat id is redacted to `__OWNER_CHAT_ID__`).

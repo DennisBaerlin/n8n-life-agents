@@ -285,7 +285,7 @@ _doctor_compose_pod() {
   if [ -z "$anchor" ]; then
     _red "anchor-Container läuft nicht — der ganze Verbund ist ohne Netz (Start-App: Neu starten)"
   else
-    for c in postgres n8n gateway master; do
+    for c in postgres n8n gateway cards master; do
       rt_container_running "${LA_PROJECT}-${c}" || continue   # laeuft nicht: melden die Dienst-Pruefungen
       ns="$(rt_netns "${LA_PROJECT}-${c}" || true)"
       [ "$ns" = "$anchor" ] || bad="${bad:+${bad}, }${c}"
@@ -293,7 +293,7 @@ _doctor_compose_pod() {
     if [ -n "$bad" ]; then
       _red "Netz-Namensraum getrennt (${bad}) — der anchor wurde einzeln neu gestartet. Abhilfe: in der Start-App Neu starten (docker compose -p ${LA_PROJECT} restart anchor — startet die Pod-Container danach mit)"
     else
-      _pass "Pod teilt einen Netz-Namensraum (anchor, postgres, n8n, gateway, master)"
+      _pass "Pod teilt einen Netz-Namensraum (anchor, postgres, n8n, gateway, cards, master)"
     fi
   fi
   # Rand: tailscale haengt per network_mode am Namensraum von edge — wird edge neu angelegt (z. B. anderer Port), bleibt
@@ -317,13 +317,13 @@ _doctor_compose_pod() {
   if rt_probe_internal "$N8N_PORT"; then _pass "Rand erreicht n8n (gemessen aus dem internen Netz, n8n bindet $1 im Verbund)"
   else _red "Rand erreicht n8n nicht — Telegram und Mini-App kommen nicht an (gemessen aus dem internen Netz)"; fi
   local open=0
-  for p in 5432 8090; do
+  for p in 5432 8090 8085; do
     if rt_probe_internal "$p"; then
-      open=1; n="PostgreSQL"; [ "$p" = 8090 ] && n="LLM-Gateway"
+      open=1; n="PostgreSQL"; [ "$p" = 8090 ] && n="LLM-Gateway"; [ "$p" = 8085 ] && n="Bild-Maler"
       _red "${n} (Port ${p}) ist aus dem internen Netz erreichbar — muss nur im Verbund lauschen (127.0.0.1)"
     fi
   done
-  [ "$open" -eq 1 ] || _pass "PostgreSQL und LLM-Gateway von außen nicht erreichbar (gemessen)"
+  [ "$open" -eq 1 ] || _pass "PostgreSQL, LLM-Gateway und Bild-Maler von außen nicht erreichbar (gemessen)"
   # FritzBox-Weg: Antwort über die Adresse des Rechners; bei Ausbleiben startet reach_lan_doctor wan einmal neu.
   local lvl txt
   while IFS=$'\t' read -r lvl txt; do
@@ -444,9 +444,14 @@ main() {
     fi
   fi
 
+  # --- Bild-Maler (lib/install_card_renderer.sh): Ausfall = Listen kommen als Text, darum nur WARN ---
+  if curl -fsS --max-time 3 -o /dev/null "http://127.0.0.1:8085/health" 2>/dev/null; then   # Port fest (install_card_renderer.sh)
+    _pass "Bild-Maler Health OK (Listen kommen als Bild)"
+  else _warn "Bild-Maler antwortet nicht — Listen kommen im Chat als Text. Diagnose: $(svc_logs_hint lifeagents-cards 50)"; fi
+
   # --- Netzwerk: Pod + Netz-Grenze ---
   # Ein Netz-Namensraum fuer den ganzen Pod, und die Grenze von aussen gemessen — ein Kurzlauf-Container im internen
-  # Netz sieht, was der Rand sieht: n8n ja, Postgres und Gateway nein.
+  # Netz sieht, was der Rand sieht: n8n ja, Postgres, Gateway und Bild-Maler nein.
   local _bind
   _bind="$(read_env_value "$N8N_ENV_FILE" N8N_LISTEN_ADDRESS 2>/dev/null || true)"
   _doctor_compose_pod "${_bind:-0.0.0.0}"

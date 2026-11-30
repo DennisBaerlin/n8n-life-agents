@@ -1,7 +1,8 @@
 ﻿#Requires -Version 5.1
 # card_preview.ps1 -- Vorher/Nachher der Bild-Karten mit erfundenen Werten: links die Text-Liste aus dem jsCode des Knotens
-# 'Render list' im gebauten Workflow agent.tool_show_list, rechts dieselbe Liste als Bild (list_picture.js +
-# Bild-Maler), hell und dunkel. Die Listen kommen ueber den echten Weg core.fn_list_card aus der Test-DB (erfundener Haushalt
+# 'Render list' im gebauten Workflow agent.tool_show_list, rechts dieselbe Liste so, wie sie im Chat ankommt (pictureMessages aus
+# list_picture.js + Bild-Maler: Ankuendigung, Bilder, die eine Zeile darunter, Knoepfe), hell und dunkel; am Ende die Hinweise
+# des Knopf-Wegs. Die Listen kommen ueber den echten Weg core.fn_list_card aus der Test-DB (erfundener Haushalt
 # tests/util/util_app_household.sql, Testchat = Owner, alles in einer Transaktion mit ROLLBACK); dazu erfundene Versicherungen
 # und der Fall „lange Liste“ (dieselben Dauerauftraege ohne Einnahmen und Umbuchungen). Kredit („laeuft aus“, Vorlage progress) aus
 # packages/core/build/cards/examples/, solange keine DB-Funktion den Auslauf liefert.
@@ -111,7 +112,7 @@ $js = @'
 import fs from 'node:fs';
 import { createPainter } from '/repo/provisioning/card_renderer/painter.mjs';
 const lib = fs.readFileSync('/gen/ui_render.js', 'utf8') + '\n' + fs.readFileSync('/repo/packages/core/build/cards/list_picture.js', 'utf8');
-const { uiRender, listPicture, pickPictures } = new Function(lib + '\nreturn { uiRender, listPicture, pickPictures };')();
+const { uiRender, listPicture, pickPictures, pictureMessages } = new Function(lib + '\nreturn { uiRender, listPicture, pickPictures, pictureMessages };')();
 const renderList = fs.readFileSync('/gen/render_list.js', 'utf8');
 const ui = JSON.parse(fs.readFileSync('/gen/ui.json', 'utf8'));
 const lists = JSON.parse(fs.readFileSync('/gen/lists.json', 'utf8'));
@@ -132,6 +133,13 @@ for (const [key, res] of Object.entries(lists)) {
     if (!pick.images) { entry.note = 'Text-Liste (' + pick.text + ')'; break; }
     pick.images.forEach((im, i) => { const f = key + '-' + theme + '-' + (i + 1) + '.png'; fs.writeFileSync('/gen/out/' + f, im.png); entry.images[theme].push({ f, h: im.h }); });
   }
+  // Texte der Chat-Nachrichten aus derselben Funktion wie im Werkzeug (Bilder ohne Inhalt, nur die Texte zaehlen hier)
+  if (!entry.note) {
+    const m = await pictureMessages(res, U, { maxImages: 4, budgetMs: 600000, stepMs: 600000, pkg: 'finance', list: key.replace(/_long$/, '') },
+      async (spec) => { try { await painter.render(Object.assign({ theme: 'light', lang: ui.lang }, spec)); return { ok: true, png: '' }; } catch (e) { return { ok: false, reason: e.reason }; } });
+    entry.announce = m.announce || null;
+    entry.captions = (m.photos || []).map((ph) => ({ text: ph.text, button: ph.button ? ph.button.text : '' }));
+  }
   out.push(entry);
 }
 for (const id of ['kredit', 'kredit-schlussrate', 'kredit-en', 'kredit-ko']) {
@@ -144,6 +152,7 @@ for (const id of ['kredit', 'kredit-schlussrate', 'kredit-en', 'kredit-ko']) {
   out.push(entry);
 }
 fs.writeFileSync('/gen/out/preview.json', JSON.stringify(out));
+fs.writeFileSync('/gen/out/hints.json', JSON.stringify(['core.list.unavailable', 'core.list.gone', 'core.list.text_refused', 'core.list.text_unavailable', 'core.list.text_empty'].map((k) => ({ k, text: U.t(k) }))));
 '@
 [System.IO.File]::WriteAllText((Join-Path $gen 'preview.mjs'), $js, $Utf8NoBom)
 $compose = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning/compose/compose.yml'), $Utf8NoBom)
@@ -163,12 +172,19 @@ $rows = foreach ($e in $prevData) {
     $imgs = foreach ($th in 'light', 'dark') {
         $list = @($e.images.$th)
         if (-not $list.Count) { continue }
-        # Bilder eingebettet: die Seite funktioniert auch als einzelne Datei (weitergeleitet, am Handy, statische Vorschau)
-        "<div class=`"shots $th`">" + (($list | ForEach-Object {
+        # Bilder eingebettet: die Seite funktioniert auch als einzelne Datei (weitergeleitet, am Handy, statische Vorschau).
+        # Je Bild wie im Chat: Bild, darunter die eine Zeile und der Knopf (nur am letzten); davor die Ankuendigung.
+        $ann = if ($e.announce) { "<div class=`"bubble`">$(& $enc $e.announce.text)</div><div class=`"btn`">$(& $enc $e.announce.button.text)</div>" } else { '' }
+        $i = 0
+        "<div class=`"shots $th`">$ann" + (($list | ForEach-Object {
             $b64 = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes((Join-Path $outDir $_.f)))
-            "<img src=`"data:image/png;base64,$b64`" width=`"400`" alt=`"$(& $enc $names[$e.key]) $th`">" }) -join '') + '</div>'
+            $cap = if ($e.captions -and $i -lt @($e.captions).Count) { @($e.captions)[$i] } else { $null }
+            $i++
+            "<figure class=`"photo`"><img src=`"data:image/png;base64,$b64`" width=`"400`" alt=`"$(& $enc $names[$e.key]) $th`">" +
+            $(if ($cap) { "<figcaption>$(& $enc $cap.text)</figcaption>" } else { '' }) + '</figure>' +
+            $(if ($cap -and $cap.button) { "<div class=`"btn`">$(& $enc $cap.button)</div>" } else { '' }) }) -join '') + '</div>'
     }
-    $left = if ($e.example) { '<p class="hint">Heute gibt es diese Meldung noch nicht. Das Bild entsteht aus Beispiel-Werten, weil die Datenbank-Funktion für den Kredit noch fehlt.</p>' }
+    $left = if ($e.example) { '<p class="hint">Heute gibt es diese Meldung noch nicht. Das Bild entsteht aus Beispiel-Werten, weil die Datenbank-Funktion für den Kredit noch fehlt; Zeile und Knopf darunter kommen mit dem Paket „Kredit läuft aus“.</p>' }
             else { '<div class="bubble">' + ([string]$e.text -replace "`n", '<br>') + '</div>' }
     $note = if ($e.note) { "<p class=`"hint`">$(& $enc $e.note)</p>" } else { '' }
     $count = if ($e.example) { 'Beispiel' } else { "$($e.count) Einträge" }
@@ -197,7 +213,11 @@ h3 { font-size: 12px; color: var(--muted); margin: 0 0 8px; text-transform: uppe
 .pair { display: flex; gap: 16px; flex-wrap: wrap; } .col { flex: 1 1 340px; min-width: 0; }
 .bubble { background: var(--chat); border-radius: 14px; padding: 10px 14px; max-width: 400px; overflow-wrap: anywhere; }
 .bubble blockquote { border-left: 3px solid var(--quote); margin: 6px 0; padding: 2px 8px; color: var(--muted); }
-.shots img { display: block; max-width: 100%; height: auto; border-radius: 12px; margin-bottom: 10px; border: 1px solid var(--line); }
+.shots img { display: block; max-width: 100%; height: auto; border-radius: 12px 12px 0 0; }
+.photo { margin: 0 0 6px; max-width: 400px; background: var(--chat); border-radius: 12px; overflow: hidden; }
+.photo figcaption { padding: 6px 12px 8px; overflow-wrap: anywhere; }
+.btn { max-width: 400px; text-align: center; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px; margin: 0 0 14px; color: var(--quote); font-weight: 600; }
+.shots .bubble { margin-bottom: 6px; }
 .shots.dark { display: none; } body.dark-cards .shots.dark { display: block; } body.dark-cards .shots.light { display: none; }
 .hint { color: var(--muted); font-size: 14px; max-width: 65ch; }
 button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
@@ -205,10 +225,15 @@ button:focus-visible { outline: 2px solid var(--quote); outline-offset: 2px; }
 </style>
 <header>
   <h1>Bild-Karten: Vorschau mit erfundenen Werten</h1>
-  <p class="hint">Links die Text-Liste, wie der Bot sie heute schickt. Rechts dieselbe Liste als Bild, gemalt vom Bild-Maler. Nichts davon ist live: Im Chat kommt weiter die Text-Liste. Lange Listen kommen als mehrere Bilder (je Gruppe eines). Der Knopf schaltet die Bilder zwischen heller und dunkler Karte um.</p>
+  <p class="hint">Links die Text-Liste, wie der Bot sie heute schickt. Rechts, wie dieselbe Liste neu im Chat ankommt: das Bild, darunter eine Zeile und der Knopf „Als Text zeigen“. Lange Listen kommen mit einer kurzen Ankündigung und je Gruppe einem Bild. Bilder lassen sich nicht weiterleiten oder speichern. Der Knopf oben schaltet zwischen heller und dunkler Karte um.</p>
   <button id="cardtheme" type="button" onclick="document.body.classList.toggle('dark-cards')">Karte hell / dunkel</button>
 </header>
 $($rows -join "`n")
+<section>
+  <h2>Hinweise nach einem Knopf-Tipp <span>nur wenn die Text-Liste nicht kommt</span></h2>
+  $((([System.IO.File]::ReadAllText((Join-Path $outDir 'hints.json'), $Utf8NoBom) | ConvertFrom-Json) | ForEach-Object { "<div class=`"bubble`" style=`"margin-bottom:8px`">$(& $enc $_.text)</div>" }) -join '')
+  <p class="hint">Die ersten beiden: kleine Einblendung oben (Gruppenchat; alter Knopf einer Liste, die es nicht mehr gibt). Die anderen kommen als Nachricht: die Liste darf nicht gezeigt werden, der Versand klappt gerade nicht, oder die Liste ist inzwischen leer.</p>
+</section>
 "@
 [System.IO.File]::WriteAllText((Join-Path $outDir 'vergleich.html'), $page, $Utf8NoBom)
 Write-Host "card_preview: $(Join-Path $outDir 'vergleich.html')" -ForegroundColor Green

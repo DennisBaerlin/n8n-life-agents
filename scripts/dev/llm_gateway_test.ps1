@@ -578,6 +578,21 @@ try {
     if ($res.Status -eq '400' -and $res2.Status -eq '404') { Pass 'Sticker-Name ausserhalb des Musters -> 400, fehlende Datei -> 404' }
     else { Fail "Sticker-Name: $($res.Status)/$($res2.Status)" }
 
+    # Bild-Karte (agent.tool_show_list): PNG als base64, protect_content setzt der Gateway selbst (auch wenn der Aufrufer false schickt)
+    $png1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+    $res = Send-Tg '/__telegram/sendPhoto' ('{"chat_id":"4242","photo":"' + $png1 + '","caption":"6 Konten &amp; mehr","protect_content":false,"buttons":[[{"text":"Frage","data":"plan:ask:pkg:k:1"}],[{"text":"Als Text zeigen","data":"list:pkg:key"}]]}')
+    $ph = @(Get-TgEntries | Where-Object { $_.method -eq 'sendPhoto' }) | Select-Object -Last 1
+    if ($res.Status -eq '200' -and $ph -and "$($ph.body.protect_content)" -eq 'true' -and $ph.body.doc_png -eq $true -and $ph.body.parse_mode -eq 'HTML' -and
+        $ph.body.caption -eq '6 Konten &amp; mehr' -and @($ph.body.reply_markup.inline_keyboard).Count -eq 2 -and $ph.body.reply_markup.inline_keyboard[1][0].callback_data -eq 'list:pkg:key') { Pass 'Foto: geschuetzt (protect_content fest), PNG, Unterschrift HTML, Knopf-Reihen' }
+    else { Fail "Foto: $($res.Status) log=$($ph | ConvertTo-Json -Compress -Depth 8)" }
+    $n = @(Get-TgEntries | Where-Object { $_.method -eq 'sendPhoto' }).Count
+    $res = Send-Tg '/__telegram/sendPhoto' '{"chat_id":"4242","photo":"bm9wbmc="}'
+    $res2 = Send-Tg '/__telegram/sendPhoto' ('{"chat_id":"4242","photo":"' + $png1 + '","buttons":[[{"text":"x","data":"' + ('d' * 65) + '"}]]}')
+    $res3 = Send-Tg '/__telegram/sendPhoto' ('{"chat_id":"4242","photo":"' + $png1 + '","buttons":[[],[{"text":"x","data":"y"}]]}')
+    $res4 = Send-Tg '/__telegram/sendPhoto' ('{"chat_id":"4242","photo":"' + $png1 + '","button":{"text":"x","data":"y"}}')
+    if ($res.Status -eq '400' -and $res2.Status -eq '400' -and $res3.Status -eq '400' -and $res4.Status -eq '400' -and @(Get-TgEntries | Where-Object { $_.method -eq 'sendPhoto' }).Count -eq $n) { Pass 'Foto ohne PNG-Kennung / Knopf-Daten ueber 64 Bytes / leere Reihe / altes Feld button -> 400, kein Aufruf' }
+    else { Fail "Foto-Grenzen: $($res.Status)/$($res2.Status)/$($res3.Status)/$($res4.Status)" }
+
     $jr = @(Get-UnitJournal $Units.tg)
     if (@($jr | Where-Object { $_.Contains('test-fake-telegram-bot-token') }).Count -eq 0) { Pass 'Bot-Token nie im Journal' } else { Fail 'Bot-Token im Journal' }
     $h = $null

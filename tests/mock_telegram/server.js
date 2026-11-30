@@ -148,6 +148,9 @@ function buildResult(method, body) {
       };
     case 'sendDocument':
       return { message_id: ++messageId, from: BOT_USER, chat: { id: body && body.chat_id, type: 'private' }, date: Math.floor(Date.now() / 1000), document: { file_name: body && body.doc_name } };
+    case 'sendPhoto':
+      return { message_id: ++messageId, from: BOT_USER, chat: { id: body && body.chat_id, type: 'private' }, date: Math.floor(Date.now() / 1000),
+               photo: [{ file_id: 'mock_sent_photo_' + messageId, width: 800, height: 600 }], caption: body && body.caption };
     case 'editMessageMedia':
     case 'editMessageCaption':
       // Bearbeiten behaelt die message_id (die Sicherungs-Kopie tauscht in derselben Nachricht).
@@ -211,7 +214,8 @@ function buildResult(method, body) {
 
 // Fehler-Schalter je Bot-API-Methode (Tests fuer Fehlerwege, z. B. sendMessageDraft abgelehnt -> die Antwort muss
 // trotzdem kommen): GET /__fail?method=<m> schaltet an, /__fail?method=<m>&off=1 aus. Antwort dann HTTP 400 wie Telegram;
-// optional &code=429&retry_after=30&desc=<text>; &times=N = nur die ersten N Aufrufe scheitern; &markup=1 = nur Aufrufe mit reply_markup (Knopf-Send scheitert, der Text-
+// optional &code=429&retry_after=30&desc=<text>; &times=N = nur die ersten N Aufrufe scheitern; &skip=N = die ersten N Aufrufe
+// gehen noch durch (spaeteres Foto einer Bild-Folge scheitert); &markup=1 = nur Aufrufe mit reply_markup (Knopf-Send scheitert, der Text-
 // Fallback ohne Knopf geht durch). GET /__hang?method=<m> laesst Aufrufe unbeantwortet (Zeitgrenzen), &off=1 aus.
 const failMethods = new Map();
 const hangMethods = new Set();
@@ -229,7 +233,7 @@ const server = http.createServer((req, res) => {
     const q = new URLSearchParams(req.url.split('?')[1] || '');
     const m = q.get('method') || '';
     if (q.get('off')) failMethods.delete(m);
-    else if (m) failMethods.set(m, { code: Number(q.get('code') || 400), retry_after: q.get('retry_after'), desc: q.get('desc'), markup: q.get('markup') === '1', times: q.get('times') ? Number(q.get('times')) : Infinity });
+    else if (m) failMethods.set(m, { code: Number(q.get('code') || 400), retry_after: q.get('retry_after'), desc: q.get('desc'), markup: q.get('markup') === '1', times: q.get('times') ? Number(q.get('times')) : Infinity, skip: Number(q.get('skip') || 0) });
     res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end([...failMethods.keys()].join(',')); return;
   }
   if (req.url.startsWith('/__webhook?')) {
@@ -322,14 +326,18 @@ const server = http.createServer((req, res) => {
       ? inspectProfileUpload(ct.indexOf('multipart/form-data') !== -1 ? parseMultipart(Buffer.concat(chunks), ct) : [])
       : null;
     if (upload) body = upload;
-    // sendDocument/editMessageMedia (Sicherungs-Kopie): Textfelder + Dateiname + Groesse, nie die Bytes.
-    if ((method === 'sendDocument' || method === 'editMessageMedia') && ct.indexOf('multipart/form-data') !== -1) {
+    // sendDocument/editMessageMedia (Sicherungs-Kopie) und sendPhoto (Bild-Karte): Textfelder + Dateiname + Groesse, nie die Bytes;
+    // bei sendPhoto zusaetzlich doc_png = die Datei beginnt mit der PNG-Kennung, reply_markup als Objekt.
+    if ((method === 'sendDocument' || method === 'editMessageMedia' || method === 'sendPhoto') && ct.indexOf('multipart/form-data') !== -1) {
       const parts = parseMultipart(Buffer.concat(chunks), ct);
       body = { doc_name: null, doc_size: 0 };
       for (const p of parts) {
-        if (p.filename !== null) { body.doc_name = p.filename; body.doc_size = p.data.length; }
-        else body[p.name] = p.data.toString('utf8');
+        if (p.filename !== null) {
+          body.doc_name = p.filename; body.doc_size = p.data.length;
+          if (method === 'sendPhoto') body.doc_png = p.data.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+        } else body[p.name] = p.data.toString('utf8');
       }
+      if (method === 'sendPhoto' && typeof body.reply_markup === 'string') { try { body.reply_markup = JSON.parse(body.reply_markup); } catch (e) { /* roh lassen */ } }
     }
 
     const result = buildResult(method, typeof body === 'object' ? body : {});
@@ -343,7 +351,8 @@ const server = http.createServer((req, res) => {
     // Per /__fail eingeschaltete Methode (mock_route_test [draft-fail]) -> HTTP 400 wie die echte Bot-API.
     if (hangMethods.has(method)) return;
     const fm = failMethods.get(method);
-    if (fm && (!fm.markup || (body && typeof body === 'object' && body.reply_markup))) {
+    if (fm && fm.skip > 0) fm.skip -= 1;
+    else if (fm && (!fm.markup || (body && typeof body === 'object' && body.reply_markup))) {
       const f = fm;
       if (--fm.times <= 0) failMethods.delete(method);   // times=N: nur die ersten N Aufrufe scheitern
       res.writeHead(f.code, { 'Content-Type': 'application/json' });

@@ -1,14 +1,14 @@
 # compose.yml — der Docker-Verbund (LIFEAGENTS_RUNTIME=compose im master), die einzige Betriebsart.
 #
-# POD-MUSTER (wie Kubernetes): `anchor` haelt den Netz-Namensraum, postgres, n8n, gateway und master haengen per
-# network_mode: service:anchor daran. Dadurch gelten 127.0.0.1:5432 (Postgres), :5678 (n8n) und :8090 (Gateway) fuer
-# alle Container gleich (lib/runtime.sh). Postgres und Gateway lauschen nur auf 127.0.0.1.
+# POD-MUSTER (wie Kubernetes): `anchor` haelt den Netz-Namensraum, postgres, n8n, gateway, cards und master haengen per
+# network_mode: service:anchor daran. Dadurch gelten 127.0.0.1:5432 (Postgres), :5678 (n8n), :8090 (Gateway) und :8085
+# (Bild-Maler) fuer alle Container gleich (lib/runtime.sh). Postgres, Gateway und Bild-Maler lauschen nur auf 127.0.0.1.
 #
 # DER RAND (`edge`, Caddy; beim Tunnel-Weg zusaetzlich `tailscale` in DESSEN Namensraum, beim FritzBox-Weg `wan` mit 80/443
 # und Zertifikat) liegt AUSSERHALB des Pods:
 # nur er veroeffentlicht Ports (Port-Wechsel ohne neuen anchor) und erreicht den Pod nur ueber das interne Netz
 # `internal` (Docker veroeffentlicht an einem internal-Netz keine Ports, darum zusaetzlich `edge_public`). n8n lauscht im
-# Pod auf 0.0.0.0 und ist so fuer den Rand erreichbar, Postgres/Gateway nicht (Probe: rt_probe_internal, doctor _doctor_compose_pod). Die eine Liste
+# Pod auf 0.0.0.0 und ist so fuer den Rand erreichbar, Postgres/Gateway/Bild-Maler nicht (Probe: rt_probe_internal, doctor _doctor_compose_pod). Die eine Liste
 # oeffentlicher Pfade, die Sperre aus dem Tailnet und beide Wege nach aussen: Kopf von lib/reach.sh.
 #
 # SCHUTZ FUER NACHBARN (Paperless & Co.): fester Projektname, alle Namen mit Vorsatz
@@ -17,8 +17,8 @@
 # angelegt von rt_volumes_ensure): `compose down` loescht sie nie, auch nicht den Schluessel in etc_n8n.
 #
 # ANLAUF: zuerst `up -d anchor postgres master edge` (master wartet auf die gesunde Datenbank), dann richtet der master
-# per provision.sh den Rest ein und startet n8n und gateway selbst (`up -d --no-deps`): n8n braucht die erzeugte
-# Patch-Datei, gateway seine Env-Datei — beide gibt es vor dem ersten Lauf nicht.
+# per provision.sh den Rest ein und startet n8n, gateway und cards selbst (`up -d --no-deps`): n8n braucht die erzeugte
+# Patch-Datei, gateway seine Env-Datei, cards den kopierten Code — das gibt es vor dem ersten Lauf nicht.
 #
 # PFLICHT-VARIABLEN (setzt der Kern, lib/stack_core.sh, aus seiner Werte-Datei im Volume var_la; der master bekommt dieselben,
 # damit sein `docker compose` die Container nicht als geaendert ansieht): LA_PROJECT, LA_EDGE_PORT und LA_WIZARD_PORT (zwei
@@ -154,6 +154,27 @@ services:
       - gw_code:/gw:ro
       - gw_state:/var/lib/lifeagents-llm-gateway
 
+  # Bild-Maler der Bild-Karten (provisioning/card_renderer, lib/install_card_renderer.sh): keine Geheimnisse, kein Netz-Ziel
+  # ausser dem Pod (er laedt nichts nach), alles nur lesend. Malt mit einem Kind-Prozess (WASM-Speicher kommt nur mit dessen
+  # Ende frei), darum etwas mehr Speicher als der Gateway. Faellt er aus, kommt die Text-Liste.
+  cards:
+    <<: *pod
+    image: *img_node
+    container_name: ${LA_PROJECT:-lifeagents}-cards
+    mem_limit: 320m
+    user: "1000:1000"
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["node", "/cards/card_renderer/server.mjs"]
+    environment:
+      CARDS_HOST: 127.0.0.1
+      CARDS_PORT: "8085"
+      CARDS_TEMPLATES: /cards/templates
+    volumes:
+      - cards_code:/cards:ro
+
   master:
     <<: *pod
     image: *img_master
@@ -206,6 +227,7 @@ services:
       LA_PROBE_IMAGE: *img_busybox
       TMPDIR: /shared                  # Dateien fuer `n8n import:*` muessen der n8n-Container unter demselben Pfad sehen
       LLM_GATEWAY_DIR: /gw
+      CARDS_DIR: /cards
       N8N_PATCH_DIR: /opt/n8n-patches
       LANG: C.UTF-8
       LC_ALL: C.UTF-8
@@ -219,6 +241,7 @@ services:
       - shared:/shared
       - gw_code:/gw
       - gw_state:/var/lib/lifeagents-llm-gateway
+      - cards_code:/cards
       - n8n_patches:/opt/n8n-patches
       - wizard_state:/var/lib/lifeagents-wizard   # Fortschritt des Wizards; nur der master sieht ihn
       - reach_conf:/var/lib/lifeagents-reach      # Adresse fuer wan (FritzBox-Weg), lib/reach.sh
@@ -431,6 +454,8 @@ volumes:
   shared:
     labels: *labels
   gw_code:
+    labels: *labels
+  cards_code:
     labels: *labels
   n8n_patches:
     labels: *labels

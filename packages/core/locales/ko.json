@@ -1108,7 +1108,7 @@
   "core.update.stage.backup": "백업",
   "core.update.stage.postgres": "데이터베이스 서버",
   "core.update.stage.n8n": "n8n 설정",
-  "core.update.stage.gateway": "AI 게이트웨이",
+  "core.update.stage.gateway": "AI 연결과 채팅 그림",
   "core.update.stage.schema": "데이터베이스 준비",
   "core.update.stage.access": "접근 설정",
   "core.update.stage.workflows": "에이전트와 워크플로",
@@ -1567,5 +1567,16 @@
   "core.list.picture_of": "이미지 {i}/{n}",
   "core.list.part_of": "{i}/{n}부",
   "core.list.all_sum": "{n}개 전체 합계",
-  "core.list.stamp": "{date} 기준"
+  "core.list.stamp": "{date} 기준",
+  "core.list.show_text": "텍스트로 보기",
+  "core.list.all_text": "전체 목록을 텍스트로",
+  "core.list.pictures_follow": "{line}. 그림 {n}장이 차례로 전송됩니다.",
+  "core.list.caption": "{head}, {note}",
+  "core.list.picture_gaps_other": "{title}: 항목 {n}개에 아직 빠진 정보가 있어요(그림에 표시). 같이 채워 볼까요?",
+  "core.list.picture_gaps_one": "{title}: 항목 1개에 아직 빠진 정보가 있어요(그림에 표시). 같이 채워 볼까요?",
+  "core.list.unavailable": "이 목록은 나와의 1:1 대화에서만 보여 드려요.",
+  "core.list.text_refused": "이 목록은 보여 드릴 수 없어요.",
+  "core.list.gone": "이 목록은 더 이상 최신이 아니에요. 다시 물어봐 주세요.",
+  "core.list.text_unavailable": "지금은 목록을 보내 드릴 수 없어요. 잠시 후 다시 물어봐 주세요.",
+  "core.list.text_empty": "목록이 이제 비어 있어요. 첫 항목을 추가할까요?"
 }

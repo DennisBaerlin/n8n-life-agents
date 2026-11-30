@@ -50,6 +50,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$LIB_DIR/n8n_patches.sh"   # bekannte n8n-Fehler korrigieren, bis n8n sie selbst liefert (apply_n8n_patches)
 # shellcheck source=lib/install_llm_gateway.sh
 . "$LIB_DIR/install_llm_gateway.sh"   # lokaler LLM-Gateway: Prompt-Caching + Nutzungs-Messung (vor inject_credentials)
+# shellcheck source=lib/install_card_renderer.sh
+. "$LIB_DIR/install_card_renderer.sh"   # Bild-Maler der Bild-Karten (nie fail-closed: ohne ihn kommt die Text-Liste)
 # shellcheck source=lib/upgrade_guard.sh
 . "$LIB_DIR/upgrade_guard.sh"   # Versionswechsel auf Bestands-Instanzen: erst sichern, dann tauschen
 # shellcheck source=lib/master_swap.sh
@@ -424,12 +426,10 @@ main() {
   ui_step "n8n ${N8N_VERSION} installieren" n8n
   install_n8n
   ui_step_done
-  # LLM-Gateway nach install_n8n (Node da) und vor inject_credentials (fail-closed: antwortet er nicht, bricht
-  # der Lauf hier ab, bevor die Anthropic-Credential auf ihn zeigt) — install_llm_gateway.sh.
-  ui_step 'KI-Gateway (Prompt-Caching) einrichten' gateway
+  ui_step 'KI-Gateway und Bild-Maler einrichten' gateway
   install_llm_gateway
-  # Versionswechsel steht (n8n bereit, Gateway neu gestartet) -> Merkzettel weg, alte Sicherungen raeumen. Das Deploy
-  # danach ist ein normaler, wiederholbarer Schritt; ein Abbruch vor hier laesst den Merkzettel stehen (naechster Lauf setzt fort).
+  install_card_renderer
+  # Versionswechsel steht -> Merkzettel weg, alte Sicherungen raeumen; ein Abbruch vor hier laesst ihn stehen (naechster Lauf setzt fort).
   upgrade_finish
   ui_step_done
 

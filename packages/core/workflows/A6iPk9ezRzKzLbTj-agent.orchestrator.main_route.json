@@ -988,7 +988,7 @@
                   {
                       "parameters":  {
                                          "operation":  "executeQuery",
-                                         "query":  "SELECT x.s AS sender, y.l-\u003e\u003e\u0027lang\u0027 AS lang, core.fn_ui_texts(y.l-\u003e\u003e\u0027lang\u0027, ARRAY[\u0027core.orch.toast_confirm_failed\u0027,\u0027core.orch.toast_already_done\u0027,\u0027core.orch.blocked\u0027,\u0027core.orch.unblocked\u0027,\u0027core.orch.btn_block\u0027,\u0027core.orch.btn_unblock\u0027,\u0027core.orch.learn_undo_offer\u0027,\u0027core.orch.btn_undo\u0027,\u0027core.orch.toast_plan\u0027,\u0027core.orch.toast_handoff\u0027,\u0027core.orch.agent_unavailable\u0027,\u0027core.plan_share.toast_sent\u0027,\u0027core.plan_share.toast_already\u0027,\u0027core.plan_share.toast_none\u0027,\u0027core.plan_share.toast_failed\u0027,\u0027core.plan_share.toast_working\u0027,\u0027core.toast.plan_not_current\u0027,\u0027core.orch.toast_action_unavailable\u0027,\u0027core.toast.area_unavailable\u0027,\u0027core.toast.save_failed\u0027,\u0027core.toast.owner_only\u0027,\u0027core.cron.off_reminders_hint\u0027,\u0027core.toast.reminder_unavailable\u0027,\u0027core.reminders.card_footer\u0027]::text[]) AS t, clock_timestamp() AS run_at FROM (SELECT agent.fn_resolve_sender((($1::jsonb)-\u003e\u003e\u0027uid\u0027)::bigint) AS s) x CROSS JOIN LATERAL (SELECT agent.fn_person_lang(x.s-\u003e\u003e\u0027person_id\u0027) AS l) y;",
+                                         "query":  "SELECT x.s AS sender, y.l-\u003e\u003e\u0027lang\u0027 AS lang, core.fn_ui_texts(y.l-\u003e\u003e\u0027lang\u0027, ARRAY[\u0027core.orch.toast_confirm_failed\u0027,\u0027core.orch.toast_already_done\u0027,\u0027core.orch.blocked\u0027,\u0027core.orch.unblocked\u0027,\u0027core.orch.btn_block\u0027,\u0027core.orch.btn_unblock\u0027,\u0027core.orch.learn_undo_offer\u0027,\u0027core.orch.btn_undo\u0027,\u0027core.orch.toast_plan\u0027,\u0027core.orch.toast_handoff\u0027,\u0027core.orch.agent_unavailable\u0027,\u0027core.plan_share.toast_sent\u0027,\u0027core.plan_share.toast_already\u0027,\u0027core.plan_share.toast_none\u0027,\u0027core.plan_share.toast_failed\u0027,\u0027core.plan_share.toast_working\u0027,\u0027core.toast.plan_not_current\u0027,\u0027core.orch.toast_action_unavailable\u0027,\u0027core.toast.area_unavailable\u0027,\u0027core.toast.save_failed\u0027,\u0027core.toast.owner_only\u0027,\u0027core.cron.off_reminders_hint\u0027,\u0027core.toast.reminder_unavailable\u0027,\u0027core.reminders.card_footer\u0027,\u0027core.list.text_unavailable\u0027,\u0027core.list.text_empty\u0027,\u0027core.list.text_refused\u0027]::text[]) AS t, clock_timestamp() AS run_at FROM (SELECT agent.fn_resolve_sender((($1::jsonb)-\u003e\u003e\u0027uid\u0027)::bigint) AS s) x CROSS JOIN LATERAL (SELECT agent.fn_person_lang(x.s-\u003e\u003e\u0027person_id\u0027) AS l) y;",
                                          "options":  {
                                                          "queryReplacement":  "={{ JSON.stringify({ uid: (($(\u0027Trigger normalize\u0027).item.json.callback_query.from || {}).id) }) }}"
                                                      }
@@ -9966,6 +9966,185 @@
                   },
                   {
                       "parameters":  {
+                                         "content":  "## DB-Automatik\n**Liste als Text (Knopf unter Listen-Bildern)**\n\nlist:\u003cpackage\u003e:\u003clist\u003e vom Knopf Als Text zeigen unter einem Listen-Bild bzw. Alles als Text-Liste an der Ankündigung. core.fn_handle_list_cb (Registry, member_permeable) prüft Privatchat und Registry-Zeile und gibt route=list. List route? ist das letzte Glied der route-Kette vor Answer dispatched cb, damit der Tipp genau einmal quittiert wird: Answer list cb ohne Toast -\u003e Run list as text = agent.tool_show_list mit mode text an den Tippenden, kein Modell-Lauf -\u003e kam nichts an: Notify list text failed mit core.list.text_refused (abgelehnt oder Werkzeug-Fehler), core.list.text_empty (Liste leer) bzw. core.list.text_unavailable (Versand gescheitert).",
+                                         "height":  360,
+                                         "width":  300,
+                                         "color":  4
+                                     },
+                      "type":  "n8n-nodes-base.stickyNote",
+                      "typeVersion":  1,
+                      "position":  [
+                                       260,
+                                       1160
+                                   ],
+                      "id":  "26536c19-a92e-587b-a5a9-98a317889ff1",
+                      "name":  "Doc Liste als Text"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "75a55f82-fd9f-5973-afb8-07aa4b87c8b1",
+                                                                                   "leftValue":  "={{ String($(\u0027Trigger normalize\u0027).item.json.callback_query.data || \u0027\u0027).startsWith(\u0027list:\u0027) \u0026\u0026 ((($(\u0027Dispatch callback\u0027).item.json.result || {})).route) === \u0027list\u0027 }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       260,
+                                       1400
+                                   ],
+                      "id":  "6a60e0ea-850a-5fec-92a7-e62694fd98d1",
+                      "name":  "List route?"
+                  },
+                  {
+                      "parameters":  {
+                                         "resource":  "callback",
+                                         "operation":  "answerQuery",
+                                         "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
+                                         "additionalFields":  {
+
+                                                              }
+                                     },
+                      "type":  "n8n-nodes-base.telegram",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       480,
+                                       1320
+                                   ],
+                      "id":  "2a230a61-045c-51dc-b1e1-06812bed83d1",
+                      "name":  "Answer list cb",
+                      "retryOnFail":  true,
+                      "maxTries":  1,
+                      "waitBetweenTries":  2000,
+                      "credentials":  {
+                                          "telegramApi":  {
+                                                              "id":  "__CRED_TELEGRAM__",
+                                                              "name":  "Telegram account"
+                                                          }
+                                      },
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
+                                         "workflowId":  {
+                                                            "__rl":  true,
+                                                            "value":  "kQ4mR8vLt2XwN6pE",
+                                                            "mode":  "list",
+                                                            "cachedResultUrl":  "/workflow/kQ4mR8vLt2XwN6pE",
+                                                            "cachedResultName":  "agent.tool_show_list"
+                                                        },
+                                         "workflowInputs":  {
+                                                                "mappingMode":  "defineBelow",
+                                                                "value":  {
+                                                                              "list":  "={{ String((($(\u0027Dispatch callback\u0027).item.json.result || {})).list || \u0027\u0027) }}",
+                                                                              "package":  "={{ String((($(\u0027Dispatch callback\u0027).item.json.result || {})).package || \u0027\u0027) }}",
+                                                                              "chat_id":  "={{ String($(\u0027Trigger normalize\u0027).first().json.callback_query.from.id || \u0027\u0027) }}",
+                                                                              "mode":  "text"
+                                                                          },
+                                                                "matchingColumns":  [
+
+                                                                                    ],
+                                                                "schema":  [
+
+                                                                           ],
+                                                                "attemptToConvertTypes":  false,
+                                                                "convertFieldsToString":  true
+                                                            },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.executeWorkflow",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       700,
+                                       1320
+                                   ],
+                      "id":  "612ae145-874a-536d-970f-8ae91633e17e",
+                      "name":  "Run list as text",
+                      "onError":  "continueErrorOutput"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "b825761d-35a7-5c94-8318-f6e651ee87d8",
+                                                                                   "leftValue":  "={{ $json.sent !== true }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       920,
+                                       1320
+                                   ],
+                      "id":  "02d62e3d-fea4-5f48-83a7-6a982ac15585",
+                      "name":  "List text missing?"
+                  },
+                  {
+                      "parameters":  {
+                                         "additionalFields":  {
+                                                                  "appendAttribution":  false
+                                                              },
+                                         "chatId":  "={{ String($(\u0027Trigger normalize\u0027).first().json.callback_query.from.id || \u0027\u0027) }}",
+                                         "text":  "={{ (($json.ok !== true) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.list.text_refused\u0027] || \u0027core.list.text_refused\u0027) : (Number($json.count || 0) === 0 \u0026\u0026 $json.reason !== \u0027send_failed\u0027) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.list.text_empty\u0027] || \u0027core.list.text_empty\u0027) : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.list.text_unavailable\u0027] || \u0027core.list.text_unavailable\u0027)).replace(/[_*`[]/g, \u0027\\\\$\u0026\u0027) }}"
+                                     },
+                      "type":  "n8n-nodes-base.telegram",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       1140,
+                                       1400
+                                   ],
+                      "id":  "a524288c-2179-5a51-b1d5-fdbee1f48333",
+                      "name":  "Notify list text failed",
+                      "retryOnFail":  true,
+                      "maxTries":  1,
+                      "waitBetweenTries":  2000,
+                      "credentials":  {
+                                          "telegramApi":  {
+                                                              "id":  "__CRED_TELEGRAM__",
+                                                              "name":  "Telegram account"
+                                                          }
+                                      },
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
                                          "operation":  "executeQuery",
                                          "query":  "SELECT agent.fn_set_dispatch_followup($1::jsonb) AS r, agent.fn_set_router_button_turn($1::jsonb) AS m;",
                                          "options":  {
@@ -13644,7 +13823,7 @@
                                                             [
                                                                 {
                                                                     "index":  0,
-                                                                    "node":  "Answer dispatched cb",
+                                                                    "node":  "List route?",
                                                                     "type":  "main"
                                                                 }
                                                             ]
@@ -13668,6 +13847,64 @@
                                                              ]
                                                          ]
                                             },
+                        "List route?":  {
+                                            "main":  [
+                                                         [
+                                                             {
+                                                                 "index":  0,
+                                                                 "node":  "Answer list cb",
+                                                                 "type":  "main"
+                                                             }
+                                                         ],
+                                                         [
+                                                             {
+                                                                 "index":  0,
+                                                                 "node":  "Answer dispatched cb",
+                                                                 "type":  "main"
+                                                             }
+                                                         ]
+                                                     ]
+                                        },
+                        "Answer list cb":  {
+                                               "main":  [
+                                                            [
+                                                                {
+                                                                    "index":  0,
+                                                                    "node":  "Run list as text",
+                                                                    "type":  "main"
+                                                                }
+                                                            ]
+                                                        ]
+                                           },
+                        "Run list as text":  {
+                                                 "main":  [
+                                                              [
+                                                                  {
+                                                                      "index":  0,
+                                                                      "node":  "List text missing?",
+                                                                      "type":  "main"
+                                                                  }
+                                                              ],
+                                                              [
+                                                                  {
+                                                                      "index":  0,
+                                                                      "node":  "Notify list text failed",
+                                                                      "type":  "main"
+                                                                  }
+                                                              ]
+                                                          ]
+                                             },
+                        "List text missing?":  {
+                                                   "main":  [
+                                                                [
+                                                                    {
+                                                                        "index":  0,
+                                                                        "node":  "Notify list text failed",
+                                                                        "type":  "main"
+                                                                    }
+                                                                ]
+                                                            ]
+                                               },
                         "Prompt route?":  {
                                               "main":  [
                                                            [

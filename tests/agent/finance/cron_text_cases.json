@@ -188,10 +188,11 @@
   {
     "kind": "cron_text",
     "id": "ctf10",
-    "name": "Kredit laeuft aus an den Owner (ko): Restschuld 500, Rate 300, erste Rate in 5 Tagen -> Satz bald abbezahlt mit Kreditgeber, zwei offene Raten mit kleinerer letzter Rate, Kaestchen, frei ab Folgemonat, Berater-Knopf + Abschalt-Knopf, Merker finance:loan_end gesetzt",
+    "name": "Kredit laeuft aus als Text an den Owner (ko, Bild-Maler aus): Restschuld 500, Rate 300, erste Rate in 5 Tagen -> Satz bald abbezahlt mit Kreditgeber, zwei offene Raten mit kleinerer letzter Rate, Kaestchen, frei ab Folgemonat, Berater-Knopf + Abschalt-Knopf, Merker finance:loan_end gesetzt",
     "workflow": "agent.finance.cron_remind_loan_end",
     "schedule_key": "remind_loan_end",
     "recipient": "owner",
+    "card_renderer": "off",
     "reset_sql": [
       "DELETE FROM core.notification_state WHERE source = 'finance:loan_end';",
       "DELETE FROM core.proactive_budget WHERE slot = 'loan_end';",
@@ -214,10 +215,11 @@
   {
     "kind": "cron_text",
     "id": "ctf11",
-    "name": "Kredit mit Schlussrate an den Owner (ko): Laufzeitende in gut einem Monat, Rest bleibt, keine Zinsbindung -> Satz Schlussrate faellig mit Betrag, Zeile freies Geld (im Fixture-Haushalt reicht es), danach frei, Knopf Wohin mit dem Geld? (bei Fehlbetrag Was ist jetzt zu tun?) + Abschalt-Knopf",
+    "name": "Kredit mit Schlussrate als Text an den Owner (ko, Bild-Maler aus): Laufzeitende in gut einem Monat, Rest bleibt, keine Zinsbindung -> Satz Schlussrate faellig mit Betrag, Zeile freies Geld (im Fixture-Haushalt reicht es), danach frei, Knopf Wohin mit dem Geld? (bei Fehlbetrag Was ist jetzt zu tun?) + Abschalt-Knopf",
     "workflow": "agent.finance.cron_remind_loan_end",
     "schedule_key": "remind_loan_end",
     "recipient": "owner",
+    "card_renderer": "off",
     "reset_sql": [
       "DELETE FROM core.notification_state WHERE source = 'finance:loan_end';",
       "DELETE FROM core.proactive_budget WHERE slot = 'loan_end';",
@@ -247,5 +249,33 @@
       }
     ],
     "notes": "Die Geld-Zeile (reicht / fehlt / nichts frei) haengt vom freien Geld der Fixture-Konten ab und ist darum nicht als Key erwartet; welche Zeile bei welchem Stand kommt, belegt test_fn_loan_runoff [6b-d]."
+  },
+  {
+    "kind": "cron_text",
+    "id": "ctf12",
+    "name": "Kredit laeuft aus als Bild an den Owner (ko, Bild-Maler an): wie ctf10, aber ein geschuetztes PNG-Foto mit genau einer Zeile (finance.dialog.loan_end_cap_full) und beiden Knoepfen am Foto, kein Text-Send; Merker gesetzt",
+    "workflow": "agent.finance.cron_remind_loan_end",
+    "schedule_key": "remind_loan_end",
+    "recipient": "owner",
+    "card_renderer": "on",
+    "reset_sql": [
+      "DELETE FROM core.notification_state WHERE source = 'finance:loan_end';",
+      "DELETE FROM core.proactive_budget WHERE slot = 'loan_end';",
+      "DELETE FROM finance.transactions WHERE loan_id IN (SELECT id FROM finance.loans WHERE name = '__ctf12 Autokredit') OR account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf12%');",
+      "DELETE FROM finance.loans WHERE name = '__ctf12 Autokredit';",
+      "DELETE FROM finance.recurring_payments WHERE name LIKE '%__ctf12%' OR account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf12%') OR target_account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf12%');",
+      "DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf12%');",
+      "DELETE FROM finance.accounts WHERE name LIKE '__ctf12%';"
+    ],
+    "seed_sql": [
+      "INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('__ctf12 Giro', 'cash', 'EUR', 'active', 'Musterbank');",
+      "SELECT finance.fn_create_loan(jsonb_build_object('name', '__ctf12 Autokredit', 'lender', 'Beispielbank', 'current_balance', 500, 'interest_rate', 0, 'monthly_annuity', 300, 'first_payment_date', (current_date + 5)::text, 'debit_account_id', (SELECT id FROM finance.accounts WHERE name = '__ctf12 Giro')));"
+    ],
+    "expect_keys": ["finance.dialog.loan_end_cap_full"],
+    "expect_photos": {"count": 1, "texts": 0, "data": ["plan:ask:finance:loan_end:", "loan:text:", "cron_off:remind_loan_end"]},
+    "expect_buttons": ["finance.dialog.loan_end_btn_full", "core.list.show_text", "core.reminders.btn_off"],
+    "expect_sql": [
+      {"sql": "SELECT state FROM core.notification_state WHERE source = 'finance:loan_end' AND key = (SELECT id::text FROM finance.loans WHERE name = '__ctf12 Autokredit')", "expect": "fired"}
+    ]
   }
 ]

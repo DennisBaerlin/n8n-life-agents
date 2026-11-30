@@ -1108,7 +1108,7 @@
   "core.update.stage.backup": "Backup",
   "core.update.stage.postgres": "Database server",
   "core.update.stage.n8n": "Set up n8n",
-  "core.update.stage.gateway": "AI gateway",
+  "core.update.stage.gateway": "AI connection and chat pictures",
   "core.update.stage.schema": "Prepare database",
   "core.update.stage.access": "Set up access",
   "core.update.stage.workflows": "Agents and workflows",
@@ -1567,5 +1567,16 @@
   "core.list.picture_of": "image {i} of {n}",
   "core.list.part_of": "part {i} of {n}",
   "core.list.all_sum": "all {n} in total",
-  "core.list.stamp": "as of {date}"
+  "core.list.stamp": "as of {date}",
+  "core.list.show_text": "Show as text",
+  "core.list.all_text": "Whole list as text",
+  "core.list.pictures_follow": "{line}. The {n} pictures follow one after another.",
+  "core.list.caption": "{head}, {note}",
+  "core.list.picture_gaps_other": "{title}: {n} entries are still missing something (marked in the picture). Shall we fill them in together?",
+  "core.list.picture_gaps_one": "{title}: one entry is still missing something (marked in the picture). Shall we fill it in together?",
+  "core.list.unavailable": "I only show this list in a private chat with you.",
+  "core.list.text_refused": "I can't show you this list.",
+  "core.list.gone": "This list is no longer current. Just ask me for it again.",
+  "core.list.text_unavailable": "I can't send you the list right now. Please ask me again in a moment.",
+  "core.list.text_empty": "The list is empty now. Shall I add a first entry?"
 }

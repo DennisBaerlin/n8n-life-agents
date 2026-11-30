@@ -14,6 +14,11 @@
 #   * pause_timers   — true: waehrend des Falls ruhen die Zeitgeber (Verbund: die Tick-Schleife), die sonst seed_sql ueberschreiben.
 #   * harness / harness_body / harness_actor — statt des Crons einen Test-Eingang (Webhook) ausloesen; actor = wer den Schritt ausloest.
 #   * mock_llm_scenario — Mock-LLM-Szenario nur fuer diesen Fall.
+#   * card_renderer  — 'on'/'off': Bild-Maler fuer diesen Fall an bzw. aus (Set-TestCardRenderer), danach wieder an
+#                      (Normalzustand des Verbunds). Ohne Angabe bleibt er, wie er ist.
+#   * expect_photos  — {count, texts, data?}: so viele geschuetzte PNG-Fotos (protect_content) und so viele Text-Sends; data = die
+#                      Knopf-Daten jedes Fotos der Reihe nach als Anfang (z. B. 'loan:text:'). Unterschrift und Knopf-Texte
+#                      pruefen expect_keys/expect_buttons wie bei Text.
 # Paket-neutral: Faelle aus tests/agent/<pkg>/cron_text_cases.json (kind cron_text). Je Fall nacheinander: reset_sql ->
 # seed_sql -> ggf. cron_enable an -> Cron sofort starten (Start-TestCron: Test-Eingang core.cron_run.test_harness ->
 # 'Test run'-Einstieg) -> auf die neue Execution warten -> pruefen -> finally: wartende Executions stoppen, cron_enable zurueck, reset_sql.
@@ -59,6 +64,7 @@ $Recipient = @{ 'owner' = $OwnerUid; 'person:lena' = $LenaUid }
 # SQL ueber eine Datei, nicht per -c: PS 5.1 verstuemmelt eingebettete Anfuehrungszeichen (JSON-Literale) beim
 # Uebergeben an docker. Leere Fall-Felder (kein reset_sql) sind ein No-op.
 . "$PSScriptRoot\..\lib\test_common.ps1"
+. "$PSScriptRoot\lib\card_case_checks.ps1"   # Set-TestCardRenderer
 function Invoke-Sql([string]$Sql) { Invoke-SqlViaTempFile -Container $Container -Sql $Sql -AsLines }
 function Invoke-LifeagentsConfig([string[]]$CmdArgs) {
     $a = @('exec', '-e', 'LIFEAGENTS_HITL_CHAT_APPROVAL=true', $Container, 'lifeagents', 'config') + $CmdArgs
@@ -77,7 +83,7 @@ function Get-RequestText($Req) {
 function Get-Buttons($Reqs) { @($Reqs | ForEach-Object { foreach ($row in @($_.body.reply_markup.inline_keyboard)) { foreach ($b in @($row)) { if ($b) { [string]$b.text } } } }) }
 function Get-Sends([string]$ChatId) {
     @(Get-MockTelegramRequests -Container $Container | Where-Object {
-        $_.method -in @('sendMessage', 'sendDocument') -and [string]$_.body.chat_id -eq $ChatId })
+        $_.method -in @('sendMessage', 'sendDocument', 'sendPhoto') -and [string]$_.body.chat_id -eq $ChatId })
 }
 # Statt fester Pause: warten, bis mindestens $Min Sends (ab Index $Skip) da sind und 3 s lang keiner dazukommt.
 # Die Ruhezeit faengt Nachzuegler ab (Sub-Workflows laufen ohne Warten weiter, ein doppelter Send soll auffallen;
@@ -206,6 +212,9 @@ try {
             foreach ($s in (Resolve-Sql $c.seed_sql))  { Invoke-Sql $s | Out-Null }
             if ($c.mock_llm_scenario) { $scnSet = $true; Set-TestMockLlmScenarios -Container $Container -Port $llmPort -Scenarios $c.mock_llm_scenario }
             if ($c.cron_enable) { Invoke-LifeagentsConfig @('set', 'cron_enable', [string]$c.cron_enable, 'true') }
+            if ($c.card_renderer -and -not (Set-TestCardRenderer -Container $Container -On:($c.card_renderer -eq 'on') -Off:($c.card_renderer -ne 'on'))) {
+                throw "Bild-Maler laesst sich nicht auf '$($c.card_renderer)' stellen"
+            }
             Clear-MockRequestLogs -Container $Container
 
             if ($c.harness) {
@@ -245,6 +254,21 @@ try {
             $sends = @(Wait-Sends $chat)
             if ($sends.Count -eq 0) { $errs += "kein Send an $($c.recipient) ($chat)" }
             $errs += @(Test-Sends $sends @($c.expect_keys) @($c.expect_buttons) $recLang)
+            if ($null -ne $c.expect_photos) {
+                $ph = @($sends | Where-Object { $_.method -eq 'sendPhoto' })
+                $tx = @($sends | Where-Object { $_.method -ne 'sendPhoto' })
+                if ($ph.Count -ne [int]$c.expect_photos.count) { $errs += "Fotos: $($ph.Count), erwartet $($c.expect_photos.count)" }
+                if ($tx.Count -ne [int]$c.expect_photos.texts) { $errs += "Text-Sends: $($tx.Count), erwartet $($c.expect_photos.texts)" }
+                foreach ($x in $ph) {
+                    if ("$($x.body.protect_content)" -ne 'true' -or $x.body.doc_png -ne $true) { $errs += "Foto ungeschuetzt oder kein PNG (protect_content=$($x.body.protect_content))" }
+                    if ($null -ne $c.expect_photos.data) {
+                        $got = @($x.body.reply_markup.inline_keyboard | ForEach-Object { @($_) } | ForEach-Object { "$($_.callback_data)" })
+                        $want = @($c.expect_photos.data)
+                        $bad = ($got.Count -ne $want.Count) -or (@(0..([math]::Max(0, $want.Count - 1)) | Where-Object { $want.Count -and -not $got[$_].StartsWith([string]$want[$_]) }).Count -gt 0)
+                        if ($bad) { $errs += "Foto-Knopfdaten '$($got -join ',')' (erwartet Anfaenge '$($want -join ',')')" }
+                    }
+                }
+            }
             if ($null -ne $c.expect_silent) {
                 $silent = @($sends | Where-Object { [string]$_.body.disable_notification -ieq 'true' }).Count -gt 0
                 if ($silent -ne [bool]$c.expect_silent) { $errs += "disable_notification: erwartet $($c.expect_silent), gesendet $silent" }
@@ -284,6 +308,7 @@ try {
             foreach ($s in (Resolve-Sql $c.reset_sql)) { try { Invoke-Sql $s | Out-Null } catch { } }
             if ($c.tg_fail) { Invoke-ContainerQuiet "curl -s 'http://127.0.0.1:$mockPort/__fail?method=$($c.tg_fail)&off=1'" }
             if ($c.pause_timers) { Resume-TestTimers -Container $Container }
+            if ($c.card_renderer) { try { Set-TestCardRenderer -Container $Container -On | Out-Null } catch { } }
         }
         if ($Verbose) { Get-Sends $chat | ForEach-Object { Write-Host "    > $((Get-RequestText $_) -replace "`n", ' / ')" -ForegroundColor DarkGray } }
         if ($errs.Count -eq 0) { $passed++; Write-Host '    [PASS]' -ForegroundColor Green }

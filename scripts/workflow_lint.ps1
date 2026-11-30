@@ -348,7 +348,7 @@ function Test-RawMoneyDate([string]$Text) {
 
 $ORCH_ID = 'A6iPk9ezRzKzLbTj'
 $vChatCond = @(); $vChatExpr = @(); $vExprProto = @(); $vCodeShape = @(); $vSrcBind = @(); $vWebhookPath = @()
-$vTgAttr = @(); $vTgRetry = @(); $vTgEscape = @(); $vConnRef = @(); $vConnShape = @(); $vCronTestRun = @(); $vTgFmt = @(); $vNoSticky = @(); $vTgApprover = @(); $vStaleTap = @(); $vHitlStruct = @(); $vUmlaut = @(); $vTgWaitLimit = @(); $vTgEmptyParse = @()
+$vTgAttr = @(); $vTgRetry = @(); $vTgEscape = @(); $vConnRef = @(); $vConnShape = @(); $vCronTestRun = @(); $vTgFmt = @(); $vNoSticky = @(); $vTgApprover = @(); $vStaleTap = @(); $vHitlStruct = @(); $vUmlaut = @(); $vTgWaitLimit = @(); $vTgEmptyParse = @(); $vTgPhotoProtect = @()
 # Ausnahmen vom Stale-Tap-Guard (10), je mit Grund:
 $staleTapExempt = @(
     # HITL-Gate: je Empfaenger genau EIN Warte-Node pro Execution; die Owner-Stufe des Vier-Augen-Pfads hat andere
@@ -472,6 +472,8 @@ foreach ($wfFile in (Get-AllWfFiles)) {
             # (New-TelegramSendDocumentNode, Notfallmappe-Egress); sonst prueft der Escape-Check die
             # Caption gar nicht. Attribution/Retry sind node-unabhaengig.
             $isDoc = ("$($n.parameters.operation)" -eq 'sendDocument')
+            # Fotos nur ueber New-TelegramSendPhotoNode (Grund im Kopf des Helfers): ein nativer sendPhoto ist immer ein Verstoss.
+            if ("$($n.parameters.operation)" -eq 'sendPhoto') { $vTgPhotoProtect += $key }
             $attr = if ($isSAW) { $n.parameters.options.appendAttribution } else { $n.parameters.additionalFields.appendAttribution }
             if ($attr -ne $false -and -not $isDraft) { $vTgAttr += $key }
             if ($n.retryOnFail -ne $true -and -not $isDraft) { $vTgRetry += $key }
@@ -584,7 +586,7 @@ foreach ($wfFile in (Get-AllWfFiles)) {
     }
 }
 
-foreach ($v in ($vChatCond + $vChatExpr + $vExprProto + $vCodeShape + $vSrcBind + $vTgAttr + $vTgRetry + $vTgEscape + $vConnRef + $vConnShape + $vTgFmt + $vNoSticky + $vTgApprover + $vStaleTap + $vHitlStruct + $vUmlaut + $vTgWaitLimit + $vTgEmptyParse + $vCronTestRun + $vWebhookPath | Sort-Object -Unique)) {
+foreach ($v in ($vChatCond + $vChatExpr + $vExprProto + $vCodeShape + $vSrcBind + $vTgAttr + $vTgRetry + $vTgEscape + $vConnRef + $vConnShape + $vTgFmt + $vNoSticky + $vTgApprover + $vStaleTap + $vHitlStruct + $vUmlaut + $vTgWaitLimit + $vTgEmptyParse + $vTgPhotoProtect + $vCronTestRun + $vWebhookPath | Sort-Object -Unique)) {
     Write-Host "    OFFENDER: $v" -ForegroundColor Yellow
 }
 Check 'Stickies: jeder Workflow traegt >= 1 Sticky-Note (Workflows sind die Doku)' { $vNoSticky.Count -eq 0 }
@@ -603,6 +605,7 @@ Check 'Sichtbare Telegram-Texte: echte Umlaute statt Ersatzschreibweise' { $vUml
 Check 'Telegram: Bestaetigen im Chat nur mit approverIds (nie leer, kein .item)' { $vTgApprover.Count -eq 0 }
 Check 'Telegram: mehrere Chat-Fragen je Workflow nur mit Doppel-Tipp-Schutz (tap check)' { $vStaleTap.Count -eq 0 }
 Check 'Telegram: sendAndWait-Wartegrenze unter options (top-level limitWaitTime wird ignoriert)' { $vTgWaitLimit.Count -eq 0 }
+Check 'Telegram: kein nativer sendPhoto (verwirft protect_content; Fotos nur ueber New-TelegramSendPhotoNode/Gateway)' { $vTgPhotoProtect.Count -eq 0 }
 Check "Telegram: kein leeres parse_mode (n8n macht daraus 'Markdown'; Plain = HTML + Escape)" { $vTgEmptyParse.Count -eq 0 }
 Check 'Connections: jede Quelle/jedes Ziel referenziert einen Node'     { $vConnRef.Count -eq 0 }
 Check 'Connections: main = Array von Arrays (n8n-Import-Form)'           { $vConnShape.Count -eq 0 }

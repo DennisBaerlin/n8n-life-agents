@@ -29,6 +29,7 @@ LA_COMPOSE_FILE="${LA_COMPOSE_FILE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/
 LA_PG_CONTAINER="${LA_PG_CONTAINER:-${LA_PROJECT}-postgres}"
 LA_N8N_CONTAINER="${LA_N8N_CONTAINER:-${LA_PROJECT}-n8n}"
 LA_GW_CONTAINER="${LA_GW_CONTAINER:-${LA_PROJECT}-gateway}"
+LA_CARDS_CONTAINER="${LA_CARDS_CONTAINER:-${LA_PROJECT}-cards}"
 LA_N8N_EXEC_USER="${LA_N8N_EXEC_USER:-node}"   # Nutzer des n8n-Images (uid 1000)
 # Zustandsfuehrende Volumes (compose.yml: alle `external`, `compose down` loescht sie nie; nur der Deinstaller nach
 # Rueckfrage). Eine Liste fuer rt_volumes_ensure und den Deinstaller.
@@ -36,7 +37,7 @@ LA_STATE_VOLUMES="pgdata n8n_home etc_n8n etc_la var_la rt_tree gw_state ts_stat
 # Abgeleitete Volumes (compose.yml: von Compose verwaltet, jeder Installer-Lauf schreibt sie neu, keine Nutzerdaten):
 # der Deinstaller entfernt sie immer. contract_lint 33 haelt die Liste gleich mit compose.yml.
 # shellcheck disable=SC2034  # gelesen von lib/stack_core.sh
-LA_DERIVED_VOLUMES="shared gw_code n8n_patches reach_conf caddy_data"
+LA_DERIVED_VOLUMES="shared gw_code cards_code n8n_patches reach_conf caddy_data"
 # Variablen, die compose.yml interpoliert: der Kern (lib/stack_core.sh) setzt sie, der Helfer des master-Wechsels
 # (lib/master_swap.sh) schreibt sie in seine Env-Datei. contract_lint 33 haelt die Liste gleich mit compose.yml.
 # shellcheck disable=SC2034  # gelesen von lib/master_swap.sh und lib/stack_core.sh
@@ -115,13 +116,14 @@ svc_service() {
   case "$1" in
     n8n|n8n.service)                                       printf 'n8n' ;;
     lifeagents-llm-gateway|lifeagents-llm-gateway.service) printf 'gateway' ;;
+    lifeagents-cards)                                      printf 'cards' ;;
     postgresql|postgresql.service)                         printf 'postgres' ;;
     *) return 1 ;;
   esac
 }
 _svc_container() {
   case "$(svc_service "$1")" in
-    n8n) printf '%s' "$LA_N8N_CONTAINER" ;; gateway) printf '%s' "$LA_GW_CONTAINER" ;;
+    n8n) printf '%s' "$LA_N8N_CONTAINER" ;; gateway) printf '%s' "$LA_GW_CONTAINER" ;; cards) printf '%s' "$LA_CARDS_CONTAINER" ;;
     postgres) printf '%s' "$LA_PG_CONTAINER" ;; *) return 1 ;;
   esac
 }
@@ -613,13 +615,13 @@ rt_host_gateway() {
 # --- Erneuern der Dienste ausserhalb des Installer-Schritts (Rand, Gateway) --------------------------------------------
 # rt_container_id <container> -> Kennung (leer = es gibt ihn nicht).
 rt_container_id() { docker inspect -f '{{.Id}}' "$1" 2>/dev/null; }
-# rt_stack_refresh — edge, gateway und die laufenden Profil-Dienste (wan, lan, tailscale) auf den Stand dieser compose.yml bringen:
-#   `up -d --no-deps` legt nur neu an, was sich geaendert hat (z. B. ein neuer Pin nach einem Update), sonst no-op. Das Gateway
-#   startet der Installer nur per `docker restart` neu (enable_start_unit), ein neuer Pin kaeme so nie an. anchor nie: seine
+# rt_stack_refresh — edge, gateway, cards und die laufenden Profil-Dienste (wan, lan, tailscale) auf den Stand dieser compose.yml
+#   bringen: `up -d --no-deps` legt nur neu an, was sich geaendert hat (z. B. ein neuer Pin nach einem Update), sonst no-op. Gateway
+#   und Bild-Maler startet der Installer nur per `docker restart` neu (enable_start_unit), ein neuer Pin kaeme so nie an. anchor nie: seine
 #   Neuanlage risse den Pod ab. tailscale haengt im Namensraum von edge; die Compose-Pruefsumme sieht nur `service:edge`, nicht
 #   die Kennung -> nach einer Neuanlage von edge tailscale gezielt neu anlegen. rc 1 = mindestens ein Aufruf scheiterte.
 rt_stack_refresh() {
-  local before after ts=0 rc=0 s svcs=(edge gateway)
+  local before after ts=0 rc=0 s svcs=(edge gateway cards)
   before="$(rt_container_id "${LA_PROJECT}-edge")"
   rt_container_running "${LA_PROJECT}-tailscale" && ts=1
   for s in wan lan; do rt_container_running "${LA_PROJECT}-$s" && svcs+=("$s"); done

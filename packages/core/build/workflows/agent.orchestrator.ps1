@@ -100,7 +100,7 @@ function Build-AgentOrchestrator {
         'core.orch.learn_undo_offer', 'core.orch.btn_undo',
         'core.orch.toast_plan', 'core.orch.toast_handoff', 'core.orch.agent_unavailable', 'core.plan_share.toast_sent', 'core.plan_share.toast_already', 'core.plan_share.toast_none', 'core.plan_share.toast_failed', 'core.plan_share.toast_working', 'core.toast.plan_not_current', 'core.orch.toast_action_unavailable', 'core.toast.area_unavailable', 'core.toast.save_failed',
         'core.toast.owner_only', 'core.cron.off_reminders_hint', 'core.toast.reminder_unavailable', 'core.reminders.card_footer'
-    )
+    ) + $OrchListKeys
     # Sender-Aufloesung + t-Maps in einer Abfrage (immer genau eine Zeile).
     # -SmalltalkExpr: zusaetzlich core.fn_smalltalk_kind(<text>) AS smalltalk (reiner Dank/Gruss, Herz-Kurzschluss) —
     # in derselben Abfrage, kein eigener Knoten.
@@ -708,7 +708,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         $planConns['Plan verb?']        = @{ main = @( @( E 'Answer share plan' ), @( E 'Plan domain?' ) ) }
         $planConns['Answer share plan'] = @{ main = @( ,@( E 'Run share plan' ) ) }
         $planConns['Run share plan']    = @{ main = @( ,@( E 'Notify share result' ) ) }
-        $planConns['Plan route?']  = @{ main = @( @( E 'Plan verb?' ), @( E 'Answer dispatched cb' ) ) }
+        $planConns['Plan route?']  = @{ main = @( @( E 'Plan verb?' ), @( E 'List route?' ) ) }
         $planConns['Plan domain?'] = @{ main = $planOuts }
     }
 
@@ -784,14 +784,13 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
             $hY += 240
         }
         $hOuts += ,@( E 'Answer dispatched cb' )   # extra (Fallback zuletzt): unbekannte Domain -> Toast
-        $handoffConns['Handoff route?']  = @{ main = @( @( E 'Handoff domain?' ), @( E 'Answer dispatched cb' ) ) }
+        $handoffConns['Handoff route?']  = @{ main = @( @( E 'Handoff domain?' ), @( E 'List route?' ) ) }
         $handoffConns['Handoff domain?'] = @{ main = $hOuts }
         if ($AdvisorPlanStepList.Count -gt 0) {
             $planConns['Plan route?'] = @{ main = @( @( E 'Plan verb?' ), @( E 'Handoff route?' ) ) }
         }
     }
-    $afterOnbRoute = $(if ($AdvisorPlanStepList.Count -gt 0) { 'Plan route?' } elseif ($handoffList.Count -gt 0) { 'Handoff route?' } else { 'Answer dispatched cb' })
-
+    $afterOnbRoute = $(if ($AdvisorPlanStepList.Count -gt 0) { 'Plan route?' } elseif ($handoffList.Count -gt 0) { 'Handoff route?' } else { 'List route?' })
     # === OFFENE FRAGE: q:<id>:<key> (agent.chat_prompts) ===================================
     # core.fn_answer_chat_prompt (Registry-Handler, member_permeable) hat Absender, Sperre einer echten Karte und Zustand geprueft und
     # ueber die answer_fn der Art gespeichert; den Toast gab schon 'Answer dispatched cb', die getippte Karte markiert der gemeinsame
@@ -1582,7 +1581,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
         $nClaimSeen, $nSeenDue, $nReactSeen,
         $nOpenThinking, $nCloseThinking, $nCloseThinkingVoice,
         $stOverview, $stIngress, $stSender, $stCallback, $stCommand, $stVoice, $stAgent, $stNoReply
-    ) + $agentCallNodes + $onbPkgNodes + $planNodes + $promptNodes + $handoffNodes + @($followupNodes) + $cmdPkgNodes + $mb.Nodes + $relayChain.Nodes + $relayCbChain.Nodes   # Route-Tool-Call-Nodes + Paket-Onboarding-/Paket-Command-Dispatch-Arme (build-time) + Relay-Ketten
+    ) + $agentCallNodes + $onbPkgNodes + $planNodes + $promptNodes + $handoffNodes + ($lr = New-OrchListRoute $tCb).Nodes + @($followupNodes) + $cmdPkgNodes + $mb.Nodes + $relayChain.Nodes + $relayCbChain.Nodes   # Route-Tool-Call-Nodes + Paket-Onboarding-/Paket-Command-Dispatch-Arme (build-time) + Relay-Ketten
 
     $conns = [ordered]@{
         'New Telegram message' = @{ main = @( ,@( E 'Private chat?' ) ) }
@@ -1856,7 +1855,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
     $conns['Onboarding section?'] = @{ main = $onbSwitchOuts }
     foreach ($k in $onbPkgConns.Keys) { $conns[$k] = $onbPkgConns[$k] }
     foreach ($k in $planConns.Keys) { $conns[$k] = $planConns[$k] }
-    foreach ($k in $handoffConns.Keys) { $conns[$k] = $handoffConns[$k] }   # Uebergabe: Handoff route? / Handoff domain? / je Domain Answer->Run->Relay|Release
+    foreach ($src in $handoffConns, $lr.Conns) { foreach ($k in $src.Keys) { $conns[$k] = $src[$k] } }
     foreach ($k in $promptConns.Keys) { $conns[$k] = $promptConns[$k] }   # offene Frage: Prompt route? -> Prompt card -> Berater je Domain
     $conns['Finish card lock'] = @{ main = @( ,@( E 'Send due prompt' ) ) }
     $conns['Send due prompt']  = @{ main = @( ,@( E 'Prompt missing?' ) ) }

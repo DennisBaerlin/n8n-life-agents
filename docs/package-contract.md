@@ -924,7 +924,16 @@ and sends it, the model only picks the key and writes at most one sentence after
   `core.chat_lists(list_key, package, handler_fn, ord, picture)`; own-schema boundary, `(jsonb)` arity warning; keys are
   unique across packages (unlike §3.12 there is no core exception: core has no list, a core handler would need the `core.*`/`agent.*` boundary first); `fn_pkg_purge_data` deletes the package's rows. `description` (English, no apostrophe) is
   build data: the binding agent puts its own package's keys and descriptions into the tool description
-  (`Get-ChatListCatalog`). `picture` = key of an image template (`provides.pictures`), empty = text only. `contract_lint` (43).
+  (`Get-ChatListCatalog`). `picture` = key of an image template (`provides.pictures` of the package or of core; core
+  ships the generic templates `list` and `progress`, `provides.pictures: [{key, file}]`), empty = text only.
+  `list:<package>:<list_key>` must fit Telegram's 64-byte `callback_data` (CHECK `chat_lists_button_fits`). `contract_lint` (43).
+- **Picture cards:** with a `picture` key the tool paints the list on the local card renderer (`127.0.0.1:8085`,
+  `provisioning/card_renderer`) and sends one protected photo (`protect_content`) per image: caption = one line (the
+  head line, or the gaps question instead of it), button "show as text" (`list:<package>:<list>`, registry handler
+  `core.fn_handle_list_cb`, orchestrator `List route?` → `agent.tool_show_list` with `mode = 'text'`, no model run).
+  More than one image: an announcement with the button "whole list as text" first. Any failure (no renderer, budget
+  `cards.paint_budget_ms` used up, `missing_glyph`, Telegram refuses) sends the text list. The model sees the same
+  tool result either way.
 - **Binding:** an agent binds `core:show_list` with the fixed input `package = '<own package>'` (never `$fromAI`); the
   dispatcher only serves lists of that package.
 - **Dispatcher** `core.fn_list_card(p {list, package, chat_id})` (INVOKER under the host credential, never RAISEs):

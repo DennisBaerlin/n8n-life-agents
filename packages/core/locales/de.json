@@ -1108,7 +1108,7 @@
   "core.update.stage.backup": "Sicherung",
   "core.update.stage.postgres": "Datenbank-Server",
   "core.update.stage.n8n": "n8n einrichten",
-  "core.update.stage.gateway": "KI-Gateway",
+  "core.update.stage.gateway": "KI-Anbindung und Chat-Bilder",
   "core.update.stage.schema": "Datenbank vorbereiten",
   "core.update.stage.access": "Zugänge einrichten",
   "core.update.stage.workflows": "Agenten und Workflows",
@@ -1567,5 +1567,16 @@
   "core.list.picture_of": "Bild {i} von {n}",
   "core.list.part_of": "Teil {i} von {n}",
   "core.list.all_sum": "alle {n} zusammen",
-  "core.list.stamp": "Stand {date}"
+  "core.list.stamp": "Stand {date}",
+  "core.list.show_text": "Als Text zeigen",
+  "core.list.all_text": "Alles als Text-Liste",
+  "core.list.pictures_follow": "{line}. Die {n} Bilder kommen nacheinander.",
+  "core.list.caption": "{head}, {note}",
+  "core.list.picture_gaps_other": "{title}: Bei {n} Einträgen fehlt noch etwas (im Bild markiert). Soll ich das mit dir ergänzen?",
+  "core.list.picture_gaps_one": "{title}: Bei einem Eintrag fehlt noch etwas (im Bild markiert). Soll ich das mit dir ergänzen?",
+  "core.list.unavailable": "Diese Liste zeige ich nur im Einzel-Chat mit dir.",
+  "core.list.text_refused": "Diese Liste kann ich dir nicht zeigen.",
+  "core.list.gone": "Diese Liste ist nicht mehr aktuell. Frag mich einfach neu danach.",
+  "core.list.text_unavailable": "Die Liste kann ich dir gerade nicht schicken. Frag mich bitte gleich noch einmal danach.",
+  "core.list.text_empty": "Die Liste ist inzwischen leer. Soll ich einen ersten Eintrag anlegen?"
 }

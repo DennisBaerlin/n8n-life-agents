@@ -47,30 +47,26 @@ export function bar(T, p) {
 // Platz: der Betrag wird nie gekuerzt; die rechte Spalte schrumpft nie unter ihren Inhalt und nimmt hoechstens knapp die
 // Haelfte. Name, Zusatz und Unterzeile brechen auf zwei Zeilen um, statt mitten im Wort abgeschnitten zu werden (echte Zusaetze
 // sind lang: „monatlich an den Tagen 4, 11, 18, 25“); erst was eine dritte Zeile braeuchte, endet mit …
-export function row(T, r, last, compact) {
-  const tile = compact ? 28 : 38;
+// Eine Form fuer alle Listen (Owner: die Zeilen der festen Ausgaben sind der Standard, keine gestauchte Form).
+export function row(T, r, last) {
   const sub = r.progress ? [r.note, r.detail].filter(Boolean).join(' · ') : r.detail;
   const note = r.progress ? null : r.note;
   const value = r.value ? txt(r.value, { fontSize: 15.5, fontWeight: 600, flexShrink: 0, whiteSpace: 'nowrap' }) : null;
   const flag = r.flag ? h('div', { flexShrink: 0 }, pill(T, r.flag)) : null;
-  const valueBlock = compact
-    ? h('div', { alignItems: 'center', justifyContent: 'flex-end', flexShrink: 0, maxWidth: '55%' },
-        note ? txt(note, Object.assign({ fontSize: 12, color: T.gray, marginRight: 7, flexShrink: 1, minWidth: 0, textAlign: 'right' }, TWO)) : null,
-        value, flag)
-    : h('div', { flexDirection: 'column', alignItems: 'flex-end', flexShrink: 0, maxWidth: '45%' },
-        value,
-        note ? txt(note, Object.assign({ fontSize: 12, color: T.gray, textAlign: 'right', maxWidth: '100%' }, TWO)) : null,
-        flag);
-  const style = { flexDirection: 'column', padding: (compact ? 6 : 10) + 'px 20px ' + (compact ? 6 : 10) + 'px ' + (r.kid ? 16 : 20) + 'px' };
+  const valueBlock = h('div', { flexDirection: 'column', alignItems: 'flex-end', flexShrink: 0, maxWidth: '45%' },
+    value,
+    note ? txt(note, Object.assign({ fontSize: 12, color: T.gray, textAlign: 'right', maxWidth: '100%' }, TWO)) : null,
+    flag);
+  const style = { flexDirection: 'column', padding: '10px 20px 10px ' + (r.kid ? 16 : 20) + 'px' };
   if (!last) style.borderBottom = '1px solid ' + T.hairline;
   if (r.kid) style.borderLeft = '4px solid ' + T.kid;
   return h('div', style,
     h('div', { alignItems: 'center' },
-      h('div', { width: tile, height: tile, borderRadius: compact ? 9 : 12, backgroundColor: T['bg-soft'], alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: compact ? 16 : 20 },
+      h('div', { width: 38, height: 38, borderRadius: 12, backgroundColor: T['bg-soft'], alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: 20 },
         r.symbol ? txt(r.symbol, {}) : null),
-      h('div', { flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 0, marginLeft: compact ? 10 : 12, marginRight: 10 },
+      h('div', { flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 0, marginLeft: 12, marginRight: 10 },
         txt(r.name, Object.assign({ fontSize: 15.5, fontWeight: 600 }, TWO)),
-        (!compact && sub) ? txt(sub, Object.assign({ fontSize: 12.5, color: T.gray }, TWO)) : null),
+        sub ? txt(sub, Object.assign({ fontSize: 12.5, color: T.gray }, TWO)) : null),
       valueBlock),
     r.progress ? bar(T, r.progress) : null);
 }

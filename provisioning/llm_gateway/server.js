@@ -45,7 +45,7 @@
 //   Eingabe-Stuecke).
 //
 // TELEGRAM-RELAY (zweite Aufgabe, Bot mit Gesicht 2026-10-30): POST /__telegram/<methode> fuer genau die Bot-API-
-//   Aufrufe, die n8n nicht (Reaktion) bzw. nicht mit Zeitlimit (Sticker vor der Antwort) kann. Allowlist, Token je
+//   Aufrufe, die n8n nicht (Reaktion, geschuetztes Foto der Bild-Karten) bzw. nicht mit Zeitlimit (Sticker vor der Antwort) kann. Allowlist, Token je
 //   Anfrage im Header (nie geloggt, nie an Anthropic), 3-s-Zeitlimit, Sticker-Dateien nur aus LLM_GATEWAY_STICKER_DIR.
 //   Details am Abschnitt "Telegram-Relay".
 //
@@ -114,7 +114,7 @@ const TG_UPSTREAM = new URL(process.env.LLM_GATEWAY_TELEGRAM_API || 'https://api
 const tgClient = TG_UPSTREAM.protocol === 'http:' ? http : https;
 // Ohne Keep-Alive: jede Anfrage auf frischer Verbindung (der bekannte Haenger sitzt auf wiederverwendeten Sockets).
 const tgAgent = new tgClient.Agent({ keepAlive: false });
-const TG_METHODS = new Set(['setMessageReaction', 'sendSticker']);
+const TG_METHODS = new Set(['setMessageReaction', 'sendSticker', 'sendPhoto']);
 const TG_TOKEN_RE = /^\d{5,15}:[A-Za-z0-9_-]{30,64}$/;
 const TG_CHAT_RE = /^-?\d{1,20}$/;
 const TG_STICKER_RE = /^[a-z_]{1,32}_(hallo|top|hmm|yay)$/;
@@ -122,6 +122,13 @@ const TG_STICKER_RE = /^[a-z_]{1,32}_(hallo|top|hmm|yay)$/;
 const TG_REACTIONS = new Set(['❤', '👌', '🎉', '👀', '🙏', '😁']);
 const TG_MAX_BODY = 4096;
 const TG_TIMEOUT_MS = 3000;
+// sendPhoto (Bild-Karten, agent.tool_show_list): PNG als base64 im JSON. Grenzen: Bild hoechstens 2 MB (eine Karte hat
+// 30-200 KB), Unterschrift 1024 Zeichen (Telegram), ein Inline-Knopf mit callback_data <= 64 Bytes. Laengeres Zeitlimit,
+// weil der Upload zaehlt; der Aufrufer schickt bei Fehler die Text-Liste.
+const TG_PHOTO_MAX_BODY = 3 * 1024 * 1024;
+const TG_PHOTO_MAX_BYTES = 2 * 1024 * 1024;
+const TG_PHOTO_TIMEOUT_MS = 15000;
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const TG_STICKER_DIR = process.env.LLM_GATEWAY_STICKER_DIR || '';
 
 function emit(obj) {
@@ -605,13 +612,13 @@ function tgReply(res, status, obj) {
   res.end(JSON.stringify(obj));
 }
 
-function tgCall(token, method, body, contentType, cb) {
+function tgCall(token, method, body, contentType, cb, timeoutMs) {
   let finished = false;
   const done = (status, json) => { if (!finished) { finished = true; cb(status, json); } };
   const target = new URL(TG_UPSTREAM.origin + '/bot' + token + '/' + method);
   const upReq = tgClient.request(target, { method: 'POST', agent: tgAgent,
     headers: { 'content-type': contentType, 'content-length': String(body.length) } });
-  upReq.setTimeout(TG_TIMEOUT_MS, () => { diag('tg_timeout'); upReq.destroy(); done(504, null); });
+  upReq.setTimeout(timeoutMs || TG_TIMEOUT_MS, () => { diag('tg_timeout'); upReq.destroy(); done(504, null); });
   upReq.on('response', (up) => {
     const parts = [];
     up.on('data', (c) => { if (parts.length < 64) parts.push(c); });
@@ -626,14 +633,14 @@ function tgCall(token, method, body, contentType, cb) {
   upReq.end(body);
 }
 
-function tgMultipart(fields, fileField, fileName, fileBytes) {
+function tgMultipart(fields, fileField, fileName, fileBytes, fileType) {
   const boundary = '----lifeagents' + crypto.randomBytes(12).toString('hex');
   const parts = [];
   for (const k of Object.keys(fields)) {
     parts.push(Buffer.from('--' + boundary + '\r\nContent-Disposition: form-data; name="' + k + '"\r\n\r\n' + fields[k] + '\r\n', 'utf8'));
   }
   parts.push(Buffer.from('--' + boundary + '\r\nContent-Disposition: form-data; name="' + fileField + '"; filename="' + fileName +
-    '"\r\nContent-Type: image/webp\r\n\r\n', 'utf8'), fileBytes, Buffer.from('\r\n--' + boundary + '--\r\n', 'utf8'));
+    '"\r\nContent-Type: ' + (fileType || 'image/webp') + '\r\n\r\n', 'utf8'), fileBytes, Buffer.from('\r\n--' + boundary + '--\r\n', 'utf8'));
   return { body: Buffer.concat(parts), contentType: 'multipart/form-data; boundary=' + boundary };
 }
 
@@ -646,7 +653,8 @@ function handleTelegram(req, res) {
   const chunks = [];
   let size = 0;
   let tooBig = false;
-  req.on('data', (c) => { size += c.length; if (size > TG_MAX_BODY) tooBig = true; else chunks.push(c); });
+  const maxBody = method === 'sendPhoto' ? TG_PHOTO_MAX_BODY : TG_MAX_BODY;
+  req.on('data', (c) => { size += c.length; if (size > maxBody) tooBig = true; else chunks.push(c); });
   req.on('end', () => {
     if (tooBig) { tgReply(res, 413, { ok: false, code: 'too_large' }); return; }
     if (!TG_TOKEN_RE.test(token)) { diag('tg_bad_token'); tgReply(res, 400, { ok: false, code: 'bad_token' }); return; }
@@ -666,6 +674,30 @@ function handleTelegram(req, res) {
       const body = Buffer.from(JSON.stringify({ chat_id: chatId, message_id: Number(p.message_id),
         reaction: [{ type: 'emoji', emoji }] }), 'utf8');
       tgCall(token, method, body, 'application/json', answer);
+      return;
+    }
+
+    // sendPhoto: geschuetztes Foto, protect_content fest (Grund: Kopf von New-TelegramSendPhotoNode). n8n schickt {chat_id, photo: <PNG base64>, caption?, buttons?: [[{text, data}]]}
+    // (hoechstens 4 Reihen zu 2 Knoepfen); parse_mode HTML (die Unterschrift ist schon escapt). Nur callback-Knoepfe, keine Links; Antwort nur {ok, code?}.
+    if (method === 'sendPhoto') {
+      const png = Buffer.from(String(p.photo || ''), 'base64');
+      const caption = typeof p.caption === 'string' ? p.caption : '';
+      const oneBtn = (b) => !!b && typeof b.text === 'string' && b.text.length >= 1 && b.text.length <= 64 &&
+        typeof b.data === 'string' && Buffer.byteLength(b.data, 'utf8') >= 1 && Buffer.byteLength(b.data, 'utf8') <= 64;
+      const rows = p.buttons;
+      // das Einzelfeld button ist nicht (mehr) Teil des Vertrags -> 400, der Aufrufer faellt auf seine Text-Fassung zurueck
+      const btnOk = p.button === undefined && (rows === undefined || rows === null || (Array.isArray(rows) && rows.length >= 1 && rows.length <= 4 &&
+        rows.every((r) => Array.isArray(r) && r.length >= 1 && r.length <= 2 && r.every(oneBtn))));
+      // Telegram zaehlt die Unterschrift nach dem Aufloesen der Entities (n8n schickt &amp; &lt; &gt; escapt)
+      const visible = caption.replace(/&(amp|lt|gt);/g, 'x').length;
+      if (png.length < 8 || png.length > TG_PHOTO_MAX_BYTES || !png.subarray(0, 8).equals(PNG_MAGIC) || visible > 1024 || !btnOk) {
+        tgReply(res, 400, { ok: false, code: 'bad_photo' }); return;
+      }
+      const fields = { chat_id: chatId, protect_content: 'true' };
+      if (caption) { fields.caption = caption; fields.parse_mode = 'HTML'; }
+      if (rows) fields.reply_markup = JSON.stringify({ inline_keyboard: rows.map((r) => r.map((b) => ({ text: b.text, callback_data: b.data }))) });
+      const mp = tgMultipart(fields, 'photo', 'liste.png', png, 'image/png');
+      tgCall(token, method, mp.body, mp.contentType, answer, TG_PHOTO_TIMEOUT_MS);
       return;
     }
 

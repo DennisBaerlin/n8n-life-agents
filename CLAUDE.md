@@ -39,7 +39,7 @@ Persönliches Multi-Agent-System auf self-hosted n8n: Telegram-Bot → `agent.or
 - Recherche vor dem Design bei unklarem Scope, Quellen verlinken. n8n-Doku vor jedem Node-Bau: n8n akzeptiert ungültige Parameter beim Publish und failt zur Laufzeit still. Fallen → `packages/CLAUDE.md` *Build-Gotchas*.
 - Daten-Integrität: DB-Constraint/Trigger ist Gesetz → `fn_*` ist atomare Durchsetzung → Tool/Prompt sind Komfort und driften. Invariante zuerst als Constraint (`.claude/rules/sql.md` *Integritäts-Konventionen*).
 - Das LLM rechnet nicht (Charta 5): Tool-Inputs sind Roh-Werte, Abgeleitetes (Rate, Zins/Tilgung, Vorzeichen, Monats-Normalisierung) nie als `$fromAI`-Feld. HITL-Preview-Werte read-only aus derselben `fn` (`packages/CLAUDE.md` *Post-State-Vertrag*).
-- Benennung folgt dem etablierten Standard (Flyway `V__`/`R__`); Surgical Changes, KISS; YAGNI begrenzt nur den Ausbaugrad, nicht Standards oder Bestands-Muster.
+- Benennung folgt dem etablierten Standard (z. B. Flyway `V__`/`R__`); Surgical Changes, KISS; YAGNI begrenzt nur den Ausbaugrad, nicht Standards oder Bestands-Muster.
 - Generiertes nur per Generator: `packages/<pkg>/workflows/` via `build.ps1`, `docs/site/public/` via `build_site.ps1`, `docs/fn_catalog.md` via `gen_fn_catalog.ps1`.
 - Jeder Workflow erklärt sich über Sticky-Notes (deutsch, `Build-Sticky`: Überblick + nicht offensichtliche Stellen); bei jeder Graph-Änderung gegenlesen.
 - Kommentare im Code: Leser sind KI-Modelle → `.claude/rules/comments.md` (lädt beim Öffnen von Code).

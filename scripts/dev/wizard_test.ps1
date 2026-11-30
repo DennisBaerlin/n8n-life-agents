@@ -11,7 +11,9 @@
 #   -Container wizardtest-xx                           eigener Containername je Session/Worktree (Standard: $env:WIZARDTEST_CONTAINER,
 #                                                      sonst wizardtest-<pid>)
 #   -Verbose                                           zeigt Bild und Container
-# Exit = Exit-Code von node --test (0 = gruen).
+# Exit = Exit-Code von node --test (0 = gruen). Achtung: ein -Filter ohne Treffer endet ebenfalls mit 0 (node meldet "pass 0");
+# die Zahl der bestandenen Tests in der Ausgabe pruefen. Bewusst ohne den Filter-Umschlag scripts/lib/test_filter_hit.ps1: die CI
+# faehrt node direkt (Job wizard in ci.yml), dieser lokale Umschlag haette dort keine Gegenprobe im Container.
 param([string]$Filter = '', [string]$Image = '', [string]$Container = '', [switch]$Verbose)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'

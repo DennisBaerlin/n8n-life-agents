@@ -19,7 +19,8 @@
 #
 # Geprueft wird:
 #   (1) Edit/Write/NotebookEdit auf die App-Flaeche ohne Fenster -> deny.
-#   (2) Shell-Befehl, der einen App-Pfad nennt UND einen Schreib-Operator traegt, ohne Fenster -> deny. Blosses Lesen
+#   (2) Shell-Befehl, der einen App-Pfad nennt UND einen Schreib-Operator traegt, ohne Fenster -> deny; eine Umleitung (> >>)
+#       zaehlt als Schreiben, wenn sie in einen App-Pfad zeigt oder in Locale/Manifest mit App-Text im Befehl. Blosses Lesen
 #       (cat, grep, sed -n, git diff) laeuft durch. Text-Abgleich, deshalb bewusst breit; im Zweifel den Befehl trennen.
 #   (3) 'git commit', dessen Stand die App-Flaeche beruehrt, ohne Fenster -> deny. Backstop fuer alles, was (2) nicht sieht
 #       (Skript, Variable). Ohne lesbares git-Ergebnis laeuft der Befehl durch; prek ist davon unberuehrt.
@@ -29,7 +30,8 @@
 # Kein lesbares JSON: der rohe Text wird wie ein Shell-Befehl geprueft.
 # Grenze: wirkt nur auf Claude-Sessions; Commits des Owners im Terminal sind frei. Kein Match -> kein Output.
 # Test: scripts/dev/app_window_hook_test.ps1. ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
-$inp = [Console]::In.ReadToEnd()
+param([string]$HookInput)   # vom Verteiler lib/guard_dispatch.ps1; direkt gestartet: stdin
+$inp = if ($PSBoundParameters.ContainsKey('HookInput')) { $HookInput } else { [Console]::In.ReadToEnd() }
 $j = $null
 try { $j = $inp | ConvertFrom-Json } catch { }
 $libOk = $false
@@ -84,7 +86,9 @@ if ($cmd -match $Grant -and (-not $libOk -or (Test-ShellGrantWrite $cmd 'app_gra
 }
 
 # (2) Schreib-Operator + App-Pfad im selben Befehl, oder Umleitung in einen App-Pfad
-$redirect = $cmd -match ">>?\s*[""']?[^\s""']*$AppPath"
+$redirect = ($cmd -match ">>?\s*[""']?[^\s""']*$AppPath") -or
+            ($cmd -match ">>?\s*[""']?[^\s""']*$LocalePath" -and $cmd -match $LocaleText) -or
+            ($cmd -match ">>?\s*[""']?[^\s""']*$ManifestPath" -and $cmd -match $ManifestText)
 $pathHit = ($cmd -match $AppPath) -or
            ($cmd -match $LocalePath -and $cmd -match $LocaleText) -or
            ($cmd -match $ManifestPath -and $cmd -match $ManifestText)

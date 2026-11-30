@@ -6,13 +6,19 @@
 #       verankert: `$CLAUDE_PROJECT_DIR/...` (auch `${...}` und `%...%`) oder ein absoluter Pfad;
 #   (B) die genannte Datei existiert (`$CLAUDE_PROJECT_DIR` = der Repo-Wurzel dieses Laufs).
 # Dazu je Datei unter .claude/hooks:
-#   (C) sie ist eingetragen (settings.json; eine Bibliothek in lib/ ist in einem Hook eingebunden);
+#   (C) sie ist eingetragen (settings.json; eine Bibliothek in lib/ ist in einem Hook eingebunden; ein Waechter hinter einem
+#       Verteiler zaehlt, wenn eine Bibliothek ihn als '<name>.ps1' nennt);
 #   (D) ein Test scripts/dev/*_test.ps1 nennt ihren Pfad ausserhalb von Kommentaren;
 #   (E) ein Haken der .pre-commit-config.yaml startet einen dieser Tests, wenn sich die Datei aendert.
 # Und fuer die .pre-commit-config.yaml:
 #   (F) jeder `entry:` startet pwsh; Ausnahmen (Grund unten): Workflow-Bau, hook_autoload_lint und, solange settings.json die Hooks in
 #       powershell startet, die Tests, die eine Datei unter .claude/hooks nennen;
 #   (G) ein Skript, das ein Eintrag in powershell startet, bindet scripts/lib/ps51_env.ps1 ein.
+# Und fuer Tests (scripts/dev/*_test.ps1) und Dateien unter .claude/hooks, die unter einem Commit-Haken laufen:
+#   (H) ein Aufruf `git [-C x|-c x|--opt] init|config` steht erst nach Clear-GitEnvironment oder Initialize-GitSandbox
+#       (scripts/lib/git_sandbox.ps1). Grund: prek setzt GIT_DIR/GIT_WORK_TREE, ein `git -C <temp> init` schreibt dann
+#       core.worktree in die gemeinsame .git/config, und git arbeitet in allen Worktrees auf dem fremden Ordner.
+#       Ausnahme einer Zeile: `# git-env: ok <Grund>` am Zeilenende.
 # Geprueft wird jedes `command` der settings.json (hooks, statusLine). settings.local.json nur, wenn getrackt
 # (sie liegt sonst in .gitignore) oder mit -IncludeLocal.
 # Aufruf: .\scripts\hook_path_lint.ps1 [-Root <Baum>] [-IncludeLocal]   (-Root/-IncludeLocal nur fuer scripts/dev/hook_path_lint_test.ps1)
@@ -115,7 +121,11 @@ if ($hookFiles.Count -gt 0) {
             $used = @($topFiles | Where-Object { (Get-Code $_.FullName).Replace('\', '/') -match ('(?<!scripts/)' + [regex]::Escape($sub) + '(?![\w.-])') }).Count -gt 0
             if (-not $used) { Fail "${rel}: kein Hook bindet die Bibliothek ein -> einbinden oder loeschen" }
         } elseif ($settingsCmds -notmatch ([regex]::Escape($rel) + '(?![\w.-])')) {
-            Fail "${rel}: steht in keinem Kommando der .claude/settings.json (der Hook laeuft nie) -> eintragen oder loeschen"
+            # Ein Waechter hinter einem Verteiler (lib/guard_dispatch.ps1 ruft ihn per Dateinamen) zaehlt als eingetragen, wenn eine
+            # eingebundene Bibliothek ihn als '<name>.ps1' nennt; ob die Bibliothek selbst eingebunden ist, prueft der lib-Zweig.
+            $quoted = "'" + [regex]::Escape($h.Name) + "'"
+            $viaLib = @($hookFiles | Where-Object { $_.Directory.Name -ne 'hooks' -and (Get-Code $_.FullName) -match $quoted }).Count -gt 0
+            if (-not $viaLib) { Fail "${rel}: steht in keinem Kommando der .claude/settings.json (der Hook laeuft nie) -> eintragen oder loeschen" }
         }
         # (D) getestet: ein Test nennt den Hook-Pfad, (E) und ein Commit-Haken fuehrt ihn bei Aenderung des Hooks aus.
         # Der Pfad zaehlt, nicht der Name allein: scripts/ hat gleichnamige Skripte.
@@ -134,6 +144,24 @@ if ($hookFiles.Count -gt 0) {
             if ($f.Success -and [regex]::IsMatch($rel, $f.Groups[1].Value.Trim("'", '"'))) { $triggered = $true; break }
         }
         if (-not $triggered) { Fail "${rel}: kein Commit-Haken fuehrt bei einer Aenderung dieser Datei einen ihrer Tests aus ($($naming -join ', ')) -> files: in .pre-commit-config.yaml ergaenzen" }
+    }
+}
+
+# (H) git init/config nur nach geleerter git-Umgebung.
+$gitWriteRx = [regex]'(?i)(?<![\w.-])git(\.exe)?((\s+-[Cc]\s+("[^"]*"|''[^'']*''|\S+))|(\s+--?[\w-]+(=\S*)?))*\s+(init|config)\b'
+$gitEnvFiles = @()
+$devTests = Join-Path $Root 'scripts/dev'
+if (Test-Path $devTests) { $gitEnvFiles += @(Get-ChildItem $devTests -File -Filter '*_test.ps1') }
+if (Test-Path $hookRoot) { $gitEnvFiles += @(Get-ChildItem $hookRoot -File -Recurse) }
+foreach ($f in $gitEnvFiles) {
+    $relF = $f.FullName.Substring($Root.Length + 1).Replace('\', '/')
+    $cleared = $false; $n = 0
+    foreach ($line in [System.IO.File]::ReadAllLines($f.FullName, $u8)) {
+        $n++
+        $code = $line -replace '(^|\s)#.*$', ''
+        if ($code -match '\b(Clear-GitEnvironment|Initialize-GitSandbox)\b') { $cleared = $true }
+        if ($cleared -or $line -match '#\s*git-env:\s*ok\b' -or -not $gitWriteRx.IsMatch($code)) { continue }
+        Fail "${relF}:${n}: git init/config ohne vorher geleerte git-Umgebung (unter einem Commit-Haken schreibt das core.worktree in die gemeinsame .git/config) -> zuerst Clear-GitEnvironment, dann Initialize-GitSandbox (scripts/lib/git_sandbox.ps1)"
     }
 }
 

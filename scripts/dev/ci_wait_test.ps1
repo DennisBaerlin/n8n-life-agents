@@ -12,7 +12,7 @@ function Check([string]$Name, [bool]$Ok, [string]$Got) {
 }
 function Run([string]$Name, [string]$Sha, [string]$Status, [string]$Conclusion, [string]$Created, [long]$Id = 1) {
     return [pscustomobject]@{ name = $Name; path = ".github/workflows/$Name.yml"; head_sha = $Sha; status = $Status
-        conclusion = $Conclusion; created_at = $Created; id = $Id; html_url = "https://example.invalid/runs/$Id" }
+        conclusion = $Conclusion; created_at = $Created; id = $Id; html_url = "https://example.invalid/runs/$Id"; head_branch = 'integ/s1' }
 }
 $sha = 'aaaaaaa1111111111111111111111111111111111'
 $other = 'bbbbbbb2222222222222222222222222222222222'
@@ -53,11 +53,18 @@ $pr = Run 'free-gates' $sha 'completed' 'success' '2026-01-01T12:00:00Z' 8
 $pr | Add-Member display_title 'free-gates [Auswahl] im Titel eines PR'; $pr | Add-Member event 'pull_request'
 $v = Get-CiWaitVerdict -Runs @($pr) -Workflow 'free-gates' -Sha $sha
 Check 'Merker im Titel eines PR-Laufs: voller Lauf' ($v.verdict -eq 'green') $v.verdict
-
+# free-gates auf einem feat-Branch faehrt nur betroffene Suiten auf fortgeschriebenem Seed: zaehlt nie; ci dort zaehlt.
+$feat = Run 'free-gates' $sha 'completed' 'success' '2026-01-01T12:00:00Z' 9; $feat.head_branch = 'feat/x'
+Check 'free-gates auf feat-Branch = none' ((Get-CiWaitVerdict -Runs @($feat) -Workflow 'free-gates' -Sha $sha).verdict -eq 'none') ''
+$featPr = Run 'free-gates' $sha 'completed' 'success' '2026-01-01T12:00:00Z' 10; $featPr.head_branch = 'feat/x'
+$featPr | Add-Member pull_requests @([pscustomobject]@{ base = [pscustomobject]@{ ref = 'main' } })
+Check 'free-gates im PR nach main zaehlt' ((Get-CiWaitVerdict -Runs @($featPr) -Workflow 'free-gates' -Sha $sha).verdict -eq 'green') ''
+$featCi = Run 'ci' $sha 'completed' 'success' '2026-01-01T12:00:00Z' 11; $featCi.head_branch = 'feat/x'
+Check 'ci auf feat-Branch zaehlt' ((Get-CiWaitVerdict -Runs @($featCi) -Workflow 'ci' -Sha $sha).verdict -eq 'green') ''
 # Ampel (ohne -Wait): je Workflow-Datei der juengste abgeschlossene Lauf auf main. Mit run-name im Workflow traegt das Feld name den
 # Titel des Laufs (bei free-gates die Commit-Message): gruppiert wird darum nach der Datei.
 function MainRun([string]$Wf, [string]$Name, [string]$Conclusion, [string]$Created, [string]$Branch = 'main') {
-    $r = Run $Wf $sha 'completed' $Conclusion $Created; $r.name = $Name; $r | Add-Member head_branch $Branch; return $r
+    $r = Run $Wf $sha 'completed' $Conclusion $Created; $r.name = $Name; $r.head_branch = $Branch; return $r
 }
 # PR eines Forks aus dessen eigenem main: head_branch ist ebenfalls main, der Lauf gehoert aber nicht zum Stand von main.
 $forkPr = MainRun 'ci' 'ci' 'failure' '2026-01-01T15:00:00Z'; $forkPr | Add-Member event 'pull_request'

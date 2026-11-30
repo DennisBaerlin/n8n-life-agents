@@ -1,16 +1,18 @@
 ﻿#Requires -Version 5.1
 # Test der Hooks .claude/hooks/enforce_sub_session_questions.ps1, enforce_lead_start_first.ps1 und enforce_no_push.ps1: fuettert sie mit Tool-Aufrufen wie Claude
 # Code (JSON auf stdin) und prueft deny/allow. Kein Substrat, keine Kosten, schreibt nur in einen eigenen Temp-Klon des Hook-Ordners.
+# enforce_no_push laeuft wie in settings.json ueber .claude/hooks/guard_gate.sh und lib/guard_dispatch.ps1 (Pflicht-Nachweis:
+# kein Sperr-Fall faellt am Tor durch; scripts/lib/hook_runner.ps1, braucht Git-Bash). HOOK_VIA_GATE=0: direkt.
 # Usage:  .\scripts\dev\lead_guard_hook_test.ps1
 # Exit-Code = Anzahl Fehler.
 . (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+. (Join-Path $PSScriptRoot '..\lib\hook_runner.ps1')
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 $sandbox = Join-Path $env:TEMP ("lead_guard_hook_" + [guid]::NewGuid().ToString('N'))
 $hookDir = Join-Path $sandbox '.claude\hooks'
-New-Item -ItemType Directory -Force $hookDir | Out-Null
-Copy-Item (Join-Path $repo '.claude\hooks\enforce_sub_session_questions.ps1'), (Join-Path $repo '.claude\hooks\enforce_lead_start_first.ps1'), (Join-Path $repo '.claude\hooks\enforce_no_push.ps1') $hookDir
+Copy-HookSet $hookDir @('.claude\hooks\enforce_sub_session_questions.ps1', '.claude\hooks\enforce_lead_start_first.ps1', '.claude\hooks\enforce_no_push.ps1')
 $askHook = Join-Path $hookDir 'enforce_sub_session_questions.ps1'
 $pushHook = Join-Path $hookDir 'enforce_no_push.ps1'
 $agentHook = Join-Path $hookDir 'enforce_lead_start_first.ps1'
@@ -21,16 +23,8 @@ $failed = 0
 
 function Invoke-Hook($hook, $tool, $inputObj, $sessionId) {
     $payload = @{ tool_name = $tool; tool_input = $inputObj; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 5
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = (Get-Process -Id $PID).Path
-    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$hook`""
-    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
-    $psi.EnvironmentVariables['CLAUDE_CODE_HOST_SESSION_ID'] = $sessionId
-    # Im Commit-Hook setzt git GIT_DIR & Co.: damit fuehrte der git-Aufruf im Hook ins echte Repo und laese dessen Leitungs-Dateien.
-    foreach ($k in @($psi.EnvironmentVariables.Keys | Where-Object { $_ -like 'GIT_*' })) { $psi.EnvironmentVariables.Remove($k) }
-    $p = [System.Diagnostics.Process]::Start($psi)
-    $p.StandardInput.Write($payload); $p.StandardInput.Close()
-    $out = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
+    # -RemoveGitEnv: im Commit-Hook setzt git GIT_DIR & Co., der git-Aufruf im Hook fuehrte sonst ins echte Repo und laese dessen Leitungs-Dateien.
+    $out = Invoke-HookProcess -Hook $hook -Payload $payload -Tool $tool -Env @{ CLAUDE_CODE_HOST_SESSION_ID = $sessionId } -RemoveGitEnv
     return $out -match '"permissionDecision":"deny"'
 }
 function Assert-Case($name, $expectDeny, $hook, $tool, $inputObj, $sessionId = 'local_lead') {

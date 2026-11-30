@@ -8,6 +8,8 @@
 # Usage: .\scripts\dev\shellcheck_full_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+. (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+Clear-GitEnvironment
 $u8 = New-Object System.Text.UTF8Encoding($false)
 $repo = (git -C $PSScriptRoot rev-parse --show-toplevel)
 $cfg = [System.IO.File]::ReadAllText((Join-Path $repo '.pre-commit-config.yaml'), $u8)
@@ -41,7 +43,7 @@ try {
     [System.IO.File]::WriteAllText((Join-Path $tmp 'caller.sh'), "#!/usr/bin/env bash`n# shellcheck source=lib.sh`n. ./lib.sh`nf`n", $u8)
     Push-Location $tmp
     try {
-        git init -q 2>&1 | Out-Null
+        Initialize-GitSandbox $tmp
         git config user.email t@example.invalid; git config user.name t; git config core.autocrlf false
         git add -A; git commit -q -m base 2>&1 | Out-Null
         [System.IO.File]::WriteAllText((Join-Path $tmp 'lib.sh'), "#!/usr/bin/env bash`nf() { echo `"`$1`"; }`n", $u8)

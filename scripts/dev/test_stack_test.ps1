@@ -44,6 +44,11 @@ Assert-That ($vols -contains 'pgdata' -and $vols -contains 'var_la' -and $vols -
 Assert-That (Test-Throws { Get-TestStackStateVolumes 'kein solcher text' }) 'fehlende LA_STATE_VOLUMES-Zeile = Abbruch'
 
 # --- Schnappschuss-Schluessel: jede Eingabe zaehlt, kein Wert im Klartext -------------------------------------------------
+foreach ($r in 'refs/heads/main', 'refs/heads/integ/s4-2026-11', 'refs/tags/v1.2.3') { Assert-That (Test-TestStackReleaseRef $r) "$r prueft kalt (kein -Incremental)" }
+foreach ($r in 'refs/heads/feat/x', 'refs/pull/7/merge', 'refs/heads/mainline', 'refs/heads/integration', '') { Assert-That (-not (Test-TestStackReleaseRef $r)) "'$r' darf inkrementell" }
+Assert-That (Test-TestStackReleaseRef 'refs/pull/7/merge' 'integ/s5' 'main') 'PR von integ/* nach main prueft kalt'
+Assert-That (Test-TestStackReleaseRef 'refs/pull/8/merge' 'feat/x' 'main') 'PR nach main prueft kalt'
+Assert-That (-not (Test-TestStackReleaseRef 'refs/pull/9/merge' 'feat/x' 'integ/s5')) 'PR von feat nach integ darf inkrementell'
 $k1 = Get-TestStackSnapshotKey -ImageId 'sha256:aa' -AnswersText "A=geheim`n" -ComposeText 'c'
 Assert-That ($k1 -match '^[0-9a-f]{64}$') 'Schluessel = 64 Hex'
 Assert-That ($k1 -eq (Get-TestStackSnapshotKey -ImageId 'sha256:aa' -AnswersText "A=geheim`n" -ComposeText 'c')) 'Schluessel stabil'

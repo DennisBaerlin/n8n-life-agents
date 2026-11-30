@@ -26,13 +26,14 @@
 #   .\scripts\dev\run_free_gates.ps1 -Reset -Cold       # vorher abbauen, dann kalt installieren (Install-Kern geaendert)
 # Exit-Code = Anzahl roter Suiten (0 = alles gruen). Logs: $env:TEMP\free_gate_<N8NTEST_CONTAINER>_<suite>.log
 # (je Container benannt: den TEMP-Ordner teilen alle Sessions desselben Windows-Nutzers).
-# Sperre: .local/run_free_gates.lock (PID, Container); ein zweiter Lauf bricht ab, solange der erste lebt (db_test.ps1 prueft dieselbe Datei).
+# Sperre je Container (scripts/lib/container_lock.ps1): ein zweiter Lauf auf denselben Containern bricht ab, Kind-Laeufe nutzen sie mit.
 #   .\scripts\dev\run_free_gates.ps1 -Suites mr_estate,hitl_gate   # nur diese Substrat-Suiten, ohne db_test (mit -Reset frisches Substrat)
 #   .\scripts\dev\run_free_gates.ps1 -Suites backup              # ein Name ohne _<n> faehrt alle Teile backup_<n>
 # -Child / -ResultFile sind intern (Kind-Prozess eines -Parallel-Laufs, je Stueck ein Job in .github/workflows/free-gates.yml).
 #   Ein Kind schreibt Minuten und SKIP-Zeilen je Suite ins Log und, in GitHub Actions, in die Job-Zusammenfassung.
 # -ListPlan gibt die Suiten aus, die dieser Aufruf fahren wuerde (Selbsttest: scripts/dev/run_free_gates_filter_test.ps1).
 # -ListSuites gibt die Substrat-Suiten als JSON aus: jede Suite einmal (Selbsttest-Grundlage).
+# -ListScripts gibt je Suite ihr Treiber-Skript aus ([{Suite, Script}], fuer scripts/lib/ci_suite_paths.ps1).
 # -ListJobs gibt die CI-Jobs als JSON aus (Stuecke der Gruppen, Trennmarke `|`): daraus baut free-gates.yml seine Matrix; eine neue
 #   Suite muss in einer Gruppe stehen und fehlt dort darum nie still.
 #   Mit -Suites nur die Jobs, die eine dieser Suiten tragen, gekuerzt auf sie (Handstart mit Auswahl).
@@ -47,6 +48,7 @@ param(
     [switch]$ListSuites,
     [switch]$ListJobs,
     [switch]$ListPlan,
+    [switch]$ListScripts,
     [double]$ChunkBudgetMin
 )
 
@@ -63,7 +65,7 @@ $Suites = @($Suites | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Tri
 # Defaults und risse fremde Substrate ab.
 $missing = @('N8NTEST_CONTAINER', 'N8NTEST_PORT', 'N8NTEST_STACK_PORTS', 'DBTEST_CONTAINER', 'DBTEST_PG_PORT') |
     Where-Object { [string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($_)) }
-if ($missing -and -not ($ListSuites -or $ListJobs)) { throw "Eigene Test-Container setzen, fehlt: $($missing -join ', ') (siehe Usage im Skript-Kopf)." }
+if ($missing -and -not ($ListSuites -or $ListJobs -or $ListScripts)) { throw "Eigene Test-Container setzen, fehlt: $($missing -join ', ') (siehe Usage im Skript-Kopf)." }
 
 # --- Die Substrat-Suiten (Reihenfolge = Laufreihenfolge je Gruppe) ------------------------------------------------
 $Gates = [ordered]@{
@@ -87,7 +89,8 @@ $Gates = [ordered]@{
     n8n_patch     = @{ Min = 0.1; Script = 'scripts\dev\n8n_patch_test.ps1' }   # n8n-Korrektur Bestaetigungs-Karten gegen das installierte n8n (nur Container)
     infra        = @{ Min = 0.6; Script = 'scripts\infra_test.ps1' }
     hitl_gate     = @{ Min = 5.2; Script = 'scripts\dev\hitl_gate_test.ps1' }
-    cron_text     = @{ Min = 3.9; Script = 'scripts\dev\cron_text_test.ps1' }
+    cron_text_1   = @{ Min = 2.0; Script = 'scripts\dev\cron_text_test.ps1'; Params = @{ Shard = '1/2' } }   # Datums-Paritaet nur hier
+    cron_text_2   = @{ Min = 2.0; Script = 'scripts\dev\cron_text_test.ps1'; Params = @{ Shard = '2/2' } }
     bot_menu      = @{ Min = 0.8; Script = 'scripts\dev\bot_menu_test.ps1' }
     bot_profile_photo = @{ Min = 0.2; Script = 'scripts\dev\bot_profile_photo_test.ps1' }   # Bot-Profilbild gegen Mock-Telegram (nur Container)
     app_endpoint  = @{ Min = 0.1; Script = 'scripts\dev\app_endpoint_test.ps1' }   # Mini-App-Eingang (HTTP, initData, CORS)
@@ -119,7 +122,7 @@ $Gates = [ordered]@{
 # freier Buendel, weil jedes Stueck dann ein Ausschnitt einer Reihenfolge ist, die lokal schon auf einem Substrat laeuft. Ein Stueck
 # bleibt klein (Summe der Richtwerte Min <= $ChunkBudgetMin, Pruefung unten): die Ruestzeit je Job ist mit dem eingespielten Verbund
 # (free-gates.yml stack-seed) kurz, und ein langes Stueck bestimmt allein die Wanduhr des Laufs.
-$GroupA = @('infra', 'cron_text', '|', 'bot_menu', 'update_chat', '|', 'llm_gateway', 'mr_finance_1', '|', 'mr_finance_2', 'mr_advisor',
+$GroupA = @('infra', 'cron_text_1', '|', 'cron_text_2', '|', 'bot_menu', 'update_chat', '|', 'llm_gateway', 'mr_finance_1', '|', 'mr_finance_2', 'mr_advisor',
             'mr_guide', 'mr_monitor', 'mr_career', 'mr_paperless')
 $GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'backup_9', '|', 'runtime', '|',
             'backup_5', '|', 'backup_6', '|', 'backup_7', 'backup_8', 'n8n_patch', 'bot_profile_photo', '|', 'hitl_gate', '|', 'mr_estate',
@@ -178,6 +181,7 @@ if ($Parallel -and $Suites.Count -gt 0 -and -not $Child) { throw '-Suites und -P
 $Filtered = ($Suites.Count -gt 0 -and -not $Child)
 $Planned = if ($Filtered) { @($Suites) } else { @($Gates.Keys) }
 if ($ListPlan) { ConvertTo-Json -InputObject @($Planned) -Compress; exit 0 }
+if ($ListScripts) { ConvertTo-Json -InputObject @($Gates.Keys | ForEach-Object { [ordered]@{ Suite = $_; Script = $Gates[$_].Script } }) -Compress; exit 0 }
 # Vor der Sperre: ein Abbruch hier liesse sonst die Sperrdatei liegen.
 $ranges = if ($Parallel -and -not $Child) { Split-StackPortRange $env:N8NTEST_STACK_PORTS ([int]$env:N8NTEST_PORT) } else { @($null, $null) }
 
@@ -187,21 +191,14 @@ if (-not $Child -and -not (Test-Path (Join-Path $RepoRoot '.env'))) {
     throw ".env fehlt in $RepoRoot (frischer Worktree?). Aus dem Haupt-Checkout kopieren (Copy-Item <Haupt-Checkout>\.env $RepoRoot\.env) oder scripts\dev\new_ci_env.ps1 nutzen; Keys siehe .env.example."
 }
 
-# Sperre gegen parallele Laeufe auf denselben Containern (ein git push waehrend des Skripts:
-# Pre-Push-db_test und infra-softcheck kollidieren mit den Suiten). db_test.ps1 prueft dieselbe Datei. Ein Kind-Prozess
-# laeuft unter der Sperre seines Eltern-Laufs.
-$lock = Join-Path $RepoRoot '.local\run_free_gates.lock'
-if (-not $Child) {
-    if (Test-Path $lock) {
-        $held = [System.IO.File]::ReadAllText($lock, (New-Object System.Text.UTF8Encoding($false))) | ConvertFrom-Json
-        if (Get-Process -Id $held.pid -ErrorAction SilentlyContinue) {
-            throw "run_free_gates laeuft bereits (PID $($held.pid), Container $($held.n8n)/$($held.db)) -- abwarten statt parallel starten."
-        }
-    }
-    New-Item -ItemType Directory -Force (Split-Path $lock) | Out-Null
-    $lockJson = @{ pid = $PID; n8n = $env:N8NTEST_CONTAINER; db = $env:DBTEST_CONTAINER } | ConvertTo-Json -Compress
-    [System.IO.File]::WriteAllText($lock, $lockJson, (New-Object System.Text.UTF8Encoding($false)))
-}
+# Sperre je Container gegen parallele Laeufe (ein git push waehrend des Skripts: Pre-Push-db_test und infra-softcheck
+# kollidierten mit den Suiten). Suiten per & laufen im selben Prozess, Kind-Prozesse (-Parallel) erben die Sperre; ein -Child als
+# eigener CI-Job nimmt sie selbst. Mit -Parallel haelt der Eltern-Lauf auch das zweite Substrat.
+. (Join-Path $RepoRoot 'scripts\lib\container_lock.ps1')
+$lockN8n = if ($env:N8NTEST_CONTAINER) { $env:N8NTEST_CONTAINER } else { 'lifeagents-n8ntest' }
+$lockNames = @($lockN8n, $(if ($env:DBTEST_CONTAINER) { $env:DBTEST_CONTAINER } else { 'lifeagents-dbtest' }))
+if ($Parallel -and -not $Child) { $lockNames += "$lockN8n-b" }
+foreach ($n in $lockNames) { Enter-TestContainerLock $n -Purpose 'run_free_gates.ps1' }
 
 $results = New-Object System.Collections.Generic.List[object]
 function Invoke-Gate {
@@ -210,7 +207,13 @@ function Invoke-Gate {
     Write-Host ("==> {0,-12} {1}" -f $Name, $Script) -ForegroundColor Cyan
     $start = Get-Date
     $prevEAP = $ErrorActionPreference; $ErrorActionPreference = 'Continue'   # native stderr der Suiten nicht als Abbruch werten
-    try { & (Join-Path $RepoRoot $Script) @Params *> $log; $code = $LASTEXITCODE }
+    # In der CI zusaetzlich ins Job-Protokoll: GitHub stempelt jede Zeile mit der Uhrzeit, daraus kommt die Dauer je Fall
+    # (Grundlage fuer die Fall-Teile <suite>_<n>). Lokal nur die Datei, die Konsole bleibt die Zusammenfassung.
+    try {
+        if ($env:GITHUB_ACTIONS -eq 'true') { & (Join-Path $RepoRoot $Script) @Params *>&1 | Tee-Object -FilePath $log | Out-Host }
+        else { & (Join-Path $RepoRoot $Script) @Params *> $log }
+        $code = $LASTEXITCODE
+    }
     # Ohne -Encoding: der Anhang nimmt dieselbe Standard-Kodierung wie `*>` (5.1 UTF-16, pwsh UTF-8); gemischt waere der Grund unlesbar.
     catch { $_ | Out-File -FilePath $log -Append; $code = 99 }
     finally { $ErrorActionPreference = $prevEAP }
@@ -273,7 +276,7 @@ if ($Parallel) {
     # Belegte Plaetze aller laufenden Verbuende (Get-RunningSubstrates).
     $others = @(Get-RunningSubstrates | ForEach-Object { $_.Name } | Where-Object { $_ -and $_ -ne $env:N8NTEST_CONTAINER -and $_ -ne $b })
     if ($others.Count -gt 0) {
-        Remove-Item $lock -Force -ErrorAction SilentlyContinue
+        Exit-TestContainerLock $lockNames
         throw "-Parallel braucht beide Substrat-Plaetze, belegt: $($others -join ', ') -- seriell laufen lassen (ohne -Parallel) oder abwarten."
     }
     $ps = (Get-Process -Id $PID).Path
@@ -315,13 +318,13 @@ if ($Parallel) {
     catch { Write-Host "Abbau $b fehlgeschlagen: $_ -- von Hand: $(Split-Path -Leaf $BootScript) -Down (N8NTEST_CONTAINER=$b)" -ForegroundColor Yellow }
     finally { $env:N8NTEST_CONTAINER = $prevC; $env:N8NTEST_PORT = $prevP; $env:N8NTEST_STACK_PORTS = $prevK }
 } else {
-    if ($Reset -and -not (Invoke-SubstrateBoot)) { Remove-Item $lock -Force -ErrorAction SilentlyContinue; exit 1 }
+    if ($Reset -and -not (Invoke-SubstrateBoot)) { Exit-TestContainerLock $lockNames; exit 1 }
     if (-not $Filtered) { Invoke-Gate 'db' 'scripts\db_test.ps1' }
     $Reset = $false   # Substrat steht -> Invoke-SubstrateSuites baut nicht erneut
     [void](Invoke-SubstrateSuites $Planned)
 }
 
-Remove-Item $lock -Force -ErrorAction SilentlyContinue
+Exit-TestContainerLock $lockNames
 
 # Vollstaendigkeit: jede Suite hat genau ein Ergebnis (ein fehlendes Kind-Ergebnis oder ein verschlucktes rotes darf nie
 # als "alles gruen" durchgehen).

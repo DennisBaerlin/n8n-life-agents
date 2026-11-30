@@ -1,0 +1,52 @@
+{
+  "_doc": "Welche Dateien welche free-gates-Suite betreffen (feat-Branches fahren nur die betroffenen; main, integ/* und Tags immer alle). Muster: ** = beliebig viele Ordner, * = innerhalb eines Ordners. all = jede Suite (Unterbau, Pakete, gemeinsame Treiber-Teile); suites.<name> = zusaetzlich zum Treiber-Skript der Suite (aus run_free_gates.ps1, implizit); none = keine Suite liest sie. Waechter: scripts/ci_suite_paths_lint.ps1 (jede getrackte Datei hat eine Zuordnung, jede Datei, die ein Treiber transitiv laedt, gehoert zu seiner Suite oder zu all).",
+  "all": [
+    "provisioning/**",
+    "packages/**",
+    "config/ui.*",
+    "config/ci_suite_paths.json",
+    "scripts/lib/**",
+    "scripts/build/**",
+    "scripts/ci/**",
+    "scripts/dev/lib/**",
+    "scripts/dev/run_free_gates.ps1",
+    "scripts/dev/bootstrap_test_stack.ps1",
+    "scripts/dev/test_stack_seed.ps1",
+    "scripts/dev/test_n8n_state.ps1",
+    "scripts/dev/new_ci_env.ps1",
+    "scripts/dev/enable_mock_*.ps1",
+    "tests/mock_*/**",
+    "tests/fixtures/**",
+    "tests/agent/**",
+    "tests/util/**",
+    "tests/wizard/render_ci_answers.js",
+    ".github/workflows/free-gates.yml",
+    ".github/actions/**",
+    ".gitattributes",
+    ".env.example"
+  ],
+  "suites": {
+    "backup": ["tests/backup/**"]
+  },
+  "none": [
+    "docs/**",
+    "**/*.md",
+    "AGENTS.md",
+    "LICENSE",
+    ".claude/**",
+    ".github/*",
+    ".github/workflows/*.yml",
+    ".gitignore",
+    ".editorconfig",
+    ".worktreeinclude",
+    ".pre-commit-config.yaml",
+    "config/*",
+    "scripts/*.ps1",
+    "scripts/dev/*",
+    "tests/db/**",
+    "tests/cards/**",
+    "tests/install/**",
+    "tests/wizard/**",
+    "tests/*"
+  ]
+}

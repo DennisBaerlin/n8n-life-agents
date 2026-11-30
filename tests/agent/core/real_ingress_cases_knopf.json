@@ -1,0 +1,55 @@
+[
+  {
+    "id": "ri04",
+    "name": "Owner tippt Sperren-Button (callback block:<uid>) -> echter Webhook -> fn_block_knocker, access_blocks-Zeile entsteht",
+    "kind": "callback",
+    "action": "block",
+    "chat_id": 880055071,
+    "from_uid": 880055071,
+    "target_uid": 900900900,
+    "expect_texts": ["Diese Person bekommt keine Hinweise mehr und kann sich nicht verbinden.", "unblock:900900900"],
+    "forbid_texts": ["Nutzer 900900900"],
+    "notes": "Text: die neue Nachricht traegt nur die Folge und den Gegen-Knopf, sie wiederholt die Zeile darunter nicht (nichts doppelt; die Zeile ist ein edit). Owner-Tap (callback_query.from.id = gepairter Owner, sonst verwirft 'Callback owner?') auf block:<target>. Der Treiber ent-sperrt das Ziel vorher, feuert den callback an den ECHTEN Webhook, prueft dass 'Run block knocker' lief UND eine access_blocks-Zeile entstand. Die Pairing-Sperre selbst (gesperrte uid pairt nicht) ist fn-intern + deterministisch in test_fn_pairing_challenge.sql abgedeckt -> hier nicht durch den Ingress dupliziert (braeuchte eine armierte Einladungs-Fixture, kein neues Orchestrator-Wiring)."
+  },
+  {
+    "id": "ri05",
+    "name": "Owner tippt Entsperren-Button (callback unblock:<uid>) -> echter Webhook -> fn_unblock_knocker, Zeile weg",
+    "kind": "callback",
+    "action": "unblock",
+    "chat_id": 880055071,
+    "from_uid": 880055071,
+    "target_uid": 900900900,
+    "expect_texts": ["Diese Person kann sich wieder verbinden.", "block:900900900"],
+    "forbid_texts": ["Nutzer 900900900", "unblock:900900900"],
+    "notes": "Inverser Toggle: der Treiber sperrt das Ziel vorher, feuert unblock:<target>, prueft 'Run unblock knocker' + dass die access_blocks-Zeile entfernt wurde. Text wie ri04: nur Folge + Gegen-Knopf."
+  },
+  {
+    "id": "ri133",
+    "name": "Lern-Vorschlag [Ja, merken] (learn:ok:<id>) fuer eine Notiz -> neue Nachricht nur mit Undo-Frage und Knopf, ohne die Zeile zu wiederholen",
+    "kind": "node_ran",
+    "update": "callback",
+    "chat_id": 880055071,
+    "from_uid": 880055071,
+    "callback_data": "learn:ok:990133",
+    "pre_sql": "SELECT agent.fn_clear_e2e_data(); DO $$ BEGIN IF NOT core.fn_note_context_allowed('family') THEN RAISE EXCEPTION 'ri133: family ist nicht notizfaehig (managed_by)'; END IF; END $$; INSERT INTO agent.guide_learn_candidates (id, agent_name, source_id, target_kind, context_name, proposed_value, kind, slot_key, expires_at) VALUES (990133, 'guide', 990133, 'note', 'family', '__E2E__ RI Gartenarbeit am Samstag', 'new', 'family|ri133', now() + interval '1 day');",
+    "check_sql": "SELECT status = 'approved' FROM agent.guide_learn_candidates WHERE id = 990133;",
+    "post_sql": "SELECT agent.fn_clear_e2e_data();",
+    "expected_node": "Offer undo",
+    "expect_texts": ["Wieder löschen?", "learn:undo:990133"],
+    "forbid_texts": ["Notiz gespeichert"],
+    "notes": "Ziel-Kontext family (immer notizfaehig, wenn managed_by=agent; das pre_sql bricht sonst mit Grund ab). Die Zeile unter der getippten Karte sagt schon, dass gemerkt ist; die neue Nachricht fragt nur nach dem Undo (nichts doppelt). post_sql raeumt Kandidat und Sentinel-Zeile unter ## Gelernt (fn_clear_e2e_data)."
+  },
+  {
+    "id": "ri134",
+    "name": "KI-Pause Monatslimit: Owner tippt [Bis ... warten] -> neue Nachricht beginnt mit dem Neuen, wiederholt die Zeile nicht, traegt [Limit erhoehen]",
+    "kind": "llm_pause",
+    "chat_id": 880055071,
+    "from_uid": 880055071,
+    "fixture": "spend_limit",
+    "steps": [
+      {"send": "owner", "text": "Wie hoch ist mein aktueller Kontostand beim Lindenbank Giro?", "expect": {"owner": {"texts": ["KI-Ausgabenlimit ist erreicht"], "buttons": ["llm:guide", "llm:wait"]}}},
+      {"tap": "owner", "action": "wait", "expect": {"owner": {"texts": ["geht es weiter, dann melde ich mich.", "Bis dahin merke ich mir, was ihr mir schreibt."], "forbid": ["Wartet bis", "Alles klar"], "buttons": ["llm:guide"]}}, "check_sql": "SELECT owner_choice = 'wait' FROM core.llm_incidents WHERE closed_at IS NULL"}
+    ],
+    "notes": "Texte pruefen nur sendMessage an den Owner: die Zeile 'Wartet bis ...' steht als edit unter der Pausen-Nachricht und darf in der neuen Nachricht nicht wiederkehren. Datum und Uhrzeit nicht im Text-Assert (kommen aus der Attrappe, die prueft ri115)."
+  }
+]

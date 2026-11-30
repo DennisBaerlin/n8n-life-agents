@@ -1,0 +1,7 @@
+# actionlint 1.7.12 (letzte Fassung) kennt `concurrency: queue` noch nicht (GitHub seit 2026-05-07,
+# https://github.blog/changelog/2026-05-07-github-actions-concurrency-groups-now-allow-larger-queues). Nur genau diese Meldung
+# wird ignoriert; sobald eine actionlint-Fassung `queue` kennt, faellt der Eintrag weg (Rev in .pre-commit-config.yaml anheben).
+paths:
+  .github/workflows/**/*.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'

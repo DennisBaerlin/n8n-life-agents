@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 # Reine Bausteine fuer db_test.ps1 (ohne Docker/psql; Test: scripts/dev/db_test_parallel_test.ps1): Driver-Zeilen, Auswertung
-# der stderr-Marker, Gewichte und Verteilung der Dateien auf Teile, Zahl der Worker.
+# der stderr-Marker, Gewichte und Verteilung der Dateien auf Teile, Zahl der Worker, Auswahl der Dateien zum Filter.
 #
 # Parallel-Modell: jeder Worker hat eine eigene Datenbank im selben Postgres-Container (Kopie der gebauten Test-DB per
 # CREATE DATABASE ... TEMPLATE). Daten einer Datenbank sieht keine andere Session einer anderen Datenbank; gemeinsam sind nur
@@ -117,4 +117,20 @@ function Get-DbTestWorkerCount {
     }
     if ($Tests -gt 0) { $n = [math]::Min($n, [math]::Max(1, [math]::Floor($Tests / $MinTestsPerWorker))) }
     return [int]$n
+}
+
+# Test-Dateien zum Filter (komma-getrennt oder Liste -> Vereinigung). Jedes Muster muss mindestens eine Datei treffen, sonst wirft
+# es mit dem Muster: ein Tippfehler im Filter lief sonst null Tests und meldete gruen. -File: ein Muster wie '*estate*' trifft
+# sonst den Paket-Ordner tests/db/<pkg>.
+function Resolve-DbTestFiles {
+    param([Parameter(Mandatory)][string]$TestDir, [Parameter(Mandatory)][string[]]$Filter)
+    $patterns = @($Filter | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if (-not $patterns.Count) { throw 'Filter ist leer.' }
+    $files = @()
+    foreach ($p in $patterns) {
+        $hit = @(Get-ChildItem -Path $TestDir -Filter $p -Recurse -File)
+        if (-not $hit.Count) { throw "Filter '$p' trifft keine Test-Datei in $TestDir." }
+        $files += $hit
+    }
+    return @($files | Sort-Object FullName -Unique)
 }

@@ -59,6 +59,9 @@ if (-not (Get-Command psql -ErrorAction SilentlyContinue)) {
 }
 
 . (Join-Path $PSScriptRoot 'lib\test_common.ps1')   # Invoke-Native
+# Ein zweiter Lauf auf derselben Test-DB baute sie unter dem ersten neu: Sperre je Container (Kette von db_test nutzt sie mit).
+. (Join-Path $PSScriptRoot 'lib\container_lock.ps1')
+Enter-TestContainerLock $Container -Purpose 'bootstrap_test_db.ps1'
 
 function Assert-Docker {
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {

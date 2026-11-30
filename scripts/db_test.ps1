@@ -29,7 +29,7 @@
 #
 # Vorbedingung: Docker (Desktop) laeuft (die Test-DB ist ein Wegwerf-Container), psql im PATH oder unter
 # C:\Program Files\PostgreSQL\17\bin. Eigener Container/Port je Worktree: $env:DBTEST_CONTAINER / $env:DBTEST_PG_PORT.
-# Bricht mit throw ab, solange scripts/dev/run_free_gates.ps1 (Sperrdatei .local/run_free_gates.lock) dieselbe Test-DB haelt.
+# Bricht mit throw ab, solange ein anderer Lauf dieselbe Test-DB haelt (Sperre je Container, scripts/lib/container_lock.ps1).
 # Exit-Code = Anzahl fehlgeschlagener Tests plus Abweichungen der Gegenprobe (0 = alle gruen, >0 = CI-Fehler).
 param(
     [string[]]$Filter = @('test_*.sql'),
@@ -51,20 +51,21 @@ $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 
 # Die Test-DB kommt aus bootstrap_test_db.ps1 (hash-gegated, -Reset erzwingt Neubau); db_test liest
 # keine Prod-PG_*-Keys (struktureller Schutz gegen Prod-Kontamination).
-# Kollisionsschutz: laeuft scripts/dev/run_free_gates.ps1 in einem anderen Prozess auf derselben Test-DB
-# (z. B. ein git push mit Pre-Push-db_test), wuerden sich beide die DB gegenseitig neu bauen.
-$freeGatesLock = Join-Path $RepoRoot '.local\run_free_gates.lock'
-if (Test-Path $freeGatesLock) {
-    $held = [System.IO.File]::ReadAllText($freeGatesLock, (New-Object System.Text.UTF8Encoding($false))) | ConvertFrom-Json
-    $myDb = if ($env:DBTEST_CONTAINER) { $env:DBTEST_CONTAINER } else { 'lifeagents-dbtest' }
-    if ($held.pid -ne $PID -and $held.db -eq $myDb -and (Get-Process -Id $held.pid -ErrorAction SilentlyContinue)) {
-        throw "run_free_gates.ps1 (PID $($held.pid)) nutzt gerade die Test-DB $myDb -- erst abwarten (oder eigene DBTEST_CONTAINER/DBTEST_PG_PORT)."
-    }
-}
-
 # Volle Laeufe laufen auf GitHub (scripts/lib/local_runs.ps1); lokal nur -Filter, vor dem ersten Container.
 . (Join-Path $PSScriptRoot 'lib\local_runs.ps1')
 if ((@($Filter) -join ',') -eq 'test_*.sql' -or $CrossCheck) { Assert-LocalFullRunAllowed -What 'db_test ueber alle Dateien' }
+
+# Kollisionsschutz: ein zweiter Lauf auf derselben Test-DB (paralleler git push mit Pre-Push-db_test, run_free_gates) baute die
+# DB unter dem ersten neu. Die Sperre gilt bis zum Ende dieses Prozesses; Kind-Laeufe derselben Kette nutzen sie mit.
+. (Join-Path $PSScriptRoot 'lib\container_lock.ps1')
+Enter-TestContainerLock $(if ($env:DBTEST_CONTAINER) { $env:DBTEST_CONTAINER } else { 'lifeagents-dbtest' }) -Purpose 'db_test.ps1'
+
+# Dateiauswahl nach der Sperre (container_lock_test prueft sie mit einem Filter ohne Treffer), vor dem Container: ein Filter
+# ohne Treffer endet mit Exit 1.
+$testDir = Join-Path $RepoRoot 'tests\db'
+if (-not (Test-Path $testDir)) { throw "Test-Verzeichnis nicht gefunden: $testDir" }
+try { $tests = @(Resolve-DbTestFiles -TestDir $testDir -Filter $Filter) }
+catch { Write-Host "db_test: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
 
 $bootstrapArgs = @{}
 if ($Reset) { $bootstrapArgs['Reset'] = $true }
@@ -89,20 +90,6 @@ $env:PGPASSWORD       = $PG_PASSWORD
 $env:PGDATABASE       = $PG_DATABASE
 $env:PGCLIENTENCODING = 'UTF8'
 
-$testDir = Join-Path $RepoRoot 'tests\db'
-if (-not (Test-Path $testDir)) {
-    throw "Test-Verzeichnis nicht gefunden: $testDir"
-}
-# -File: der Filter darf nie ein Verzeichnis treffen (tests/db/<pkg> matcht sonst z. B. '*estate*'
-# und crasht Get-TestKey mit DirectoryInfo).
-# Mehrere Muster komma-getrennt ("*transfer*,*reconcile*" oder als PS-Liste) -> Vereinigung.
-$filters = @($Filter | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-$tests = @($filters | ForEach-Object { Get-ChildItem -Path $testDir -Filter $_ -Recurse -File }) |
-    Sort-Object FullName -Unique
-if ($tests.Count -eq 0) {
-    Write-Host "Keine Test-Dateien gefunden (Filter: $Filter in $testDir)"
-    exit 0
-}
 
 # Report-Key = Relativpfad zu tests\db (Forward-Slash, ohne .sql), nicht BaseName: gleichnamige Dateien in
 # verschiedenen Paket-Ordnern wuerden ihre Marker-Bloecke lautlos ineinander maskieren.

@@ -5,8 +5,18 @@
 # Teil-Lauf: ein Handstart mit Suiten-Auswahl (free-gates.yml setzt den run-name "free-gates [Auswahl] ...") prueft nicht den
 # ganzen Stand und zaehlt darum nie als Lauf des Workflows, weder gruen noch rot. Nur workflow_dispatch und Titel-Anfang: ein
 # PR-Titel oder eine Commit-Message mit demselben Wort bleibt ein voller Lauf.
+# Ebenso jeder free-gates-Lauf ausserhalb der Release-Zweige: auf feat-Branches faehrt er nur die betroffenen Suiten auf einem
+# fortgeschriebenen Seed (free-gates.yml plan/stack-seed), welche das waren, steht nicht am Lauf. Release = Zweig main, integ/* oder
+# ein Tag v*, oder ein PR nach main (Regel wie Test-TestStackReleaseRef, hier aus den Feldern des API-Laufs).
+function Test-CiReleaseRun($Run) {
+    $hb = "$($Run.head_branch)"
+    return ($hb -eq 'main' -or $hb.StartsWith('integ/', [StringComparison]::Ordinal) -or $hb -match '^v[0-9]' -or
+        @($Run.pull_requests | Where-Object { $_ -and "$($_.base.ref)" -eq 'main' }).Count -gt 0)
+}
 function Test-CiPartialRun($Run) {
-    "$($Run.event)" -eq 'workflow_dispatch' -and "$($Run.display_title)".StartsWith('free-gates [Auswahl]', [StringComparison]::Ordinal)
+    if ("$($Run.event)" -eq 'workflow_dispatch' -and "$($Run.display_title)".StartsWith('free-gates [Auswahl]', [StringComparison]::Ordinal)) { return $true }
+    $isFree = "$($Run.path)" -like '*/free-gates.yml' -or "$($Run.name)" -eq 'free-gates'
+    return ($isFree -and -not (Test-CiReleaseRun $Run))
 }
 
 # Juengster Lauf des Workflows auf dem Stand entscheidet: ein neuer Anlauf nach Rot gilt, der alte rote Lauf nicht.

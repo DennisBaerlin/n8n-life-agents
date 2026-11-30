@@ -19,10 +19,16 @@
 #     Branch-Pushes und andere Tags laufen nie hinein. Test: scripts/dev/release_pin_guard_test.ps1.
 # (4) 'git push' mit Ziel main -> scripts/main_push_guard.ps1: der Stand braucht gruene GitHub-Laeufe der Workflows, die der
 #     Push ausloesen wuerde (Weg: zuerst der Integrations-Branch). Rot oder nicht pruefbar = 'deny'. Test: scripts/dev/main_push_guard_test.ps1.
+# (5) Shell-Befehl oder Edit/Write/NotebookEdit, der einen Stempel-Ordner ($stampDirs) nennt -> 'deny' (nur ueber sein Skript);
+#     laeuft dafuer auch im edit-Modus des Verteilers. Test: scripts/dev/privacy_review_hook_test.ps1.
+# (6) echter 'git push' ohne N8NTEST_CONTAINER, N8NTEST_PORT, DBTEST_CONTAINER, DBTEST_PG_PORT (im Befehl gesetzt oder geerbt)
+#     -> 'deny'. Test: scripts/dev/privacy_review_hook_test.ps1.
 # Kein jq -> native ConvertFrom-Json. ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
+param([string]$HookInput)   # vom Verteiler lib/guard_dispatch.ps1; direkt gestartet: stdin
 $ErrorActionPreference = 'Stop'
-$raw = [Console]::In.ReadToEnd()
-try { $j = $raw | ConvertFrom-Json } catch { exit 0 }
+$raw = if ($PSBoundParameters.ContainsKey('HookInput')) { $HookInput } else { [Console]::In.ReadToEnd() }
+$j = $null
+try { $j = $raw | ConvertFrom-Json } catch { }
 $cmd = ''
 if ($j.tool_input -and $j.tool_input.command) { $cmd = [string]$j.tool_input.command }
 function Out-Decision($decision, $reason) {
@@ -30,6 +36,34 @@ function Out-Decision($decision, $reason) {
   Write-Output $out
   exit 0
 }
+# (5) Pruefstempel: die Push-Pruefung (privacy_outgoing.ps1 -Check, beide Schichten) vertraut der Stempel-Datei; fuer den
+# Datenschutz-Stempel zaehlt allein, dass .local/privacy_review_stamps/<hash>.json existiert. Ein Shell-Befehl oder Edit/Write,
+# der einen Stempel-Ordner nennt, koennte ihn ohne Pruefung anlegen: immer deny, auch Lesen (niemand braucht die Ordner direkt;
+# Pruefung und Stempel-Skripte nennen sie nicht im Befehl).
+# Ohne lesbares JSON zaehlt der rohe Text.
+$stampProbe = if (-not $j) { [string]$raw }
+              elseif ([string]$j.tool_name -in @('Edit', 'Write', 'NotebookEdit')) { [string]$j.tool_input.file_path + ' ' + [string]$j.tool_input.notebook_path }
+              else { $cmd }
+# Stempel-Ordner und das eine Skript, das je Ordner schreibt. Gesucht wird der Wortstamm (<name>_review_), damit auch ein Glob
+# (privacy_review_stamp*) oder ein zusammengesetzter Name ('privacy_review_' + ...) faellt; frei sind nur die Skripte selbst.
+$stampDirs = [ordered]@{ privacy_review_stamps = 'scripts/privacy_review_stamp.ps1'; ui_text_review_stamps = 'scripts/ui_text_review_stamp.ps1' }
+# Frei: die Skriptnamen (auch ohne Endung, etwa in einer Commit-Message), nicht aber stamps oder stamp mit Platzhalter.
+$stampFree = '(?:stamp(?:\.ps1|_test\.ps1|\b(?![s*?\[]))|hook_test\.ps1)'
+$stampDeny = { param($d) Out-Decision 'deny' "PRUEFSTEMPEL NUR UEBER SEIN SKRIPT: .local/$d schreibt nur $($stampDirs[$d]) nach der Pruefung; geprueft wird er mit scripts/privacy_outgoing.ps1 -Check. Den Ordner nicht per Shell oder Datei-Werkzeug anfassen, nicht umgehen." }
+foreach ($d in $stampDirs.Keys) {
+  $stem = ($d -split '_review_')[0] + '_review_'
+  if ($stampProbe -match ('(?i)' + [regex]::Escape($stem) + '(?!' + $stampFree + ')')) { & $stampDeny $d }
+}
+# Schreiben nach .local mit einem Ziel, das der Text nicht ausschreibt: Platzhalter, zusammengesetzt ($ + ( `) oder Windows-
+# Kurzname (PRIVAC~1). Geprueft wird das Ziel-Wort selbst bzw. ein Join-Path auf .local, nicht der ganze Befehl (fast jeder
+# PowerShell-Befehl traegt irgendwo ein $). Datei-Werkzeuge schreiben immer.
+$isFileTool = $j -and ([string]$j.tool_name -in @('Edit', 'Write', 'NotebookEdit'))
+if ($stampProbe -match '(?i)(\S*[*?\[$+`]\S*\.local[\\/]|\.local[\\/]\S*[*?\[$+`~])' -or $stampProbe -match '(?i)Join-Path[^;|\n]*\.local[^;|\n]*[$(+]') {
+  $writes = $true
+  if (-not $isFileTool) { try { . (Join-Path $PSScriptRoot 'lib\grant_window.ps1'); $writes = (Test-ShellWrite $stampProbe) -or ($stampProbe -match '>') } catch { } }
+  if ($writes) { & $stampDeny 'privacy_review_stamps' }
+}
+if (-not $j) { exit 0 }
 $lint = Join-Path $PSScriptRoot '..\..\scripts\privacy_lint.ps1'
 $outgoing = Join-Path $PSScriptRoot '..\..\scripts\privacy_outgoing.ps1'
 $pinGuard = Join-Path $PSScriptRoot '..\..\scripts\release_pin_guard.ps1'
@@ -148,6 +182,22 @@ foreach ($tc in $tagCalls) {
 # Vor 'push' beliebig viele globale Optionen (-C/-c <arg>, --opt[=wert]) und Bash-Env-Praefixe (X=1 git ...): sonst
 # liefe ein `git -c credential.helper= push` ungeprueft durch (fail-open).
 $pushes = [regex]::Matches($cmd, '(?:^|[;&|(]|\r?\n)\s*(?:[A-Za-z_]\w*=\S*\s+)*git(?:\.exe)?((?:\s+(?:-[Cc]\s+(?:"[^"]+"|''[^'']+''|\S+)|--[\w-]+(?:=\S*)?))*)\s+push\b([^;&|\r\n]*)')
+# (6) Der pre-push-Lauf startet Test-Container: ohne eigene Namen und Ports traefe er die geteilten Standard-Container anderer
+# Sessions. Jede Variable steht mit Wert im Befehl (PowerShell $env:X = .., Bash X=..; leer zaehlt nicht) oder schon in der
+# Umgebung, die der Befehl erbt. Ein reiner Loesch-Push (-d/--delete, nur :ziel) veroeffentlicht nichts und startet nichts.
+$publishing = @($pushes | Where-Object {
+  $a = @($_.Groups[2].Value.Trim() -split '\s+' | Where-Object { $_ })
+  $specs = @($a | Where-Object { $_ -notmatch '^-' } | Select-Object -Skip 1)
+  -not (($a | Where-Object { $_ -ceq '-d' -or $_ -match '^--d(e(l(e(te?)?)?)?)?$' }) -or ($specs.Count -gt 0 -and -not ($specs | Where-Object { $_ -notmatch '^:' })))
+})
+if ($publishing.Count -gt 0) {
+  $missing = @('N8NTEST_CONTAINER', 'N8NTEST_PORT', 'DBTEST_CONTAINER', 'DBTEST_PG_PORT' | Where-Object {
+    -not [Environment]::GetEnvironmentVariable($_) -and
+    $cmd -notmatch ('(?i)\$env:' + $_ + '\s*=\s*(?![''"]{2}|\$null\b)[^\s;]|(?<![\w:$])' + $_ + '=(?![''"]{2})[^\s;]') })
+  if ($missing.Count -gt 0) {
+    Out-Decision 'deny' "PUSH OHNE EIGENE TEST-CONTAINER: im selben Befehl fehlt $($missing -join ', '). Der pre-push-Lauf traefe sonst die geteilten Standard-Container anderer Sessions. Eigene Werte setzen (PowerShell: `$env:N8NTEST_CONTAINER = '...'; ...; git push ...) und erneut senden (CLAUDE.md *Scripts*)."
+  }
+}
 $fails = @()
 $stampFails = @()
 $pinFails = @()

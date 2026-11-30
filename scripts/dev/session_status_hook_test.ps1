@@ -63,7 +63,7 @@ try {
     Check 'posttooluse_zettel_im_haupt_checkout' ($null -ne $n)
     Check 'posttooluse_working' ($n.state -eq 'working' -and $n.worktree -eq 'wt-alpha' -and $n.hook -eq 'PostToolUse' -and $n.waiting_for -eq '')
     $fields = @($n.PSObject.Properties.Name | Sort-Object) -join ','
-    Check 'felder_genau_wie_vertrag' ($fields -eq 'bg,hook,last_beat,since,state,waiting_for,worktree') $fields
+    Check 'felder_genau_wie_vertrag' ($fields -eq 'bg,hook,last_beat,mode,since,state,waiting_for,worktree') $fields
     Check 'bg_leeres_array' ((Get-NoteText 's1') -match '"bg":\s*\[\s*\]')
     Check 'zeiten_utc_iso' ((Get-NoteText 's1') -match '"since":\s*"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"' -and (Get-NoteText 's1') -match '"last_beat":\s*"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"')
     Check 'kein_befehlstext_im_zettel' ((Get-NoteText 's1') -notmatch 'prek|all-files|secret-user|repo')
@@ -159,6 +159,34 @@ try {
     # Grosse Werkzeug-Ausgabe (ueber der JSON-Grenze von 5.1) liefert trotzdem den Zettel.
     $r = Invoke-Hook (New-Payload 's7' 'PostToolUse' @{ tool_response = ('x' * 3000000) })
     Check 'grosse_eingabe_working' ($r.Code -eq 0 -and (Get-Note 's7').state -eq 'working')
+
+    # Berechtigungs-Modus: nur Buchstaben; fehlt er oder ist er unerwartet, bleibt der bekannte.
+    $null = Invoke-Hook (New-Payload 'm1' 'PostToolUse' @{ permission_mode = 'acceptEdits' })
+    Check 'modus_steht_im_zettel' ((Get-Note 'm1').mode -eq 'acceptEdits')
+    $null = Invoke-Hook (New-Payload 'm1' 'Stop')
+    Check 'modus_fehlt_bleibt' ((Get-Note 'm1').mode -eq 'acceptEdits')
+    $null = Invoke-Hook (New-Payload 'm1' 'Stop' @{ permission_mode = 'C:\x y"z' })
+    Check 'modus_unerwartet_bleibt' ((Get-Note 'm1').mode -eq 'acceptEdits' -and (Get-NoteText 'm1') -notmatch 'C:')
+    $null = Invoke-Hook (New-Payload 'm1' 'Notification' @{ notification_type = 'idle_prompt'; permission_mode = 'auto' })
+    Check 'modus_wechselt' ((Get-Note 'm1').mode -eq 'auto')
+    $r = Invoke-Hook (New-Payload 'm2' 'PostToolUse' @{ permission_mode = 'plan'; tool_response = ('x' * 3000000) })
+    Check 'modus_bei_grosser_eingabe' ((Get-Note 'm2').mode -eq 'plan')
+
+    # PostToolUse laeuft async: startet er vor dem Stop-Hook und schreibt erst danach, bleibt der Stop-Zettel stehen.
+    $null = Invoke-Hook (New-Payload 'r1' 'PostToolUse')
+    $env:CLAUDE_PROJECT_DIR = $wt
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $shell
+    $psi.Arguments = (($shellArgs + @('-File', "`"$hook`"")) -join ' ')
+    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
+    $late = [System.Diagnostics.Process]::Start($psi)
+    Start-Sleep -Milliseconds 300
+    $null = Invoke-Hook (New-Payload 'r1' 'Stop')
+    $late.StandardInput.Write(((New-Payload 'r1' 'PostToolUse') | ConvertTo-Json -Compress)); $late.StandardInput.Close()
+    [void]$late.StandardOutput.ReadToEnd(); $late.WaitForExit()
+    Check 'spaeter_posttooluse_ueberschreibt_stop_nicht' ((Get-Note 'r1').state -eq 'done') (Get-NoteText 'r1')
+    $null = Invoke-Hook (New-Payload 'r1' 'PostToolUse')
+    Check 'naechster_posttooluse_wieder_working' ((Get-Note 'r1').state -eq 'working')
 
     # Kaputte Eingaben: Exit 0, kein Zettel, keine Ausgabe.
     $count = @(Get-ChildItem $dir -File).Count

@@ -175,13 +175,14 @@ typo_token "$(printf '%s' "$KA" | backup_key_token)" > "$W/tok_typo"
 paper "$KA" > "$W/ka"
 token "$KA" > "$W/kaT"
 
-# Teile (je ein eigenes Substrat in der CI, free-gates.yml): 1 = E, 2 = R, 3 = P, 4 = V, 5 = S B, 6 = N, 7 = K U, 8 = F; L laeuft in
+# Teile (je ein eigenes Substrat in der CI, free-gates.yml): 1 = E, 2 = R, 3 = P, 4 = V (erste Haelfte), 9 = V (zweite Haelfte),
+# 5 = S B, 6 = N, 7 = K U, 8 = F; ohne Teil laeuft 9 direkt nach 4. L laeuft in
 # jedem Teil ueber dessen Ausgaben (L.blatt-ohne-rohschluessel nur in Teil 7, das Blatt entsteht in K), ohne Teil laeuft alles in
 # dieser Reihenfolge. Die Grenzen folgen den Abhaengigkeiten: R, P und K brauchen die Sicherungen A/B aus E und KB aktiv (die Teile
 # 2, 3 und 7 erzeugen sie vorab mit prep_ab, ohne Faelle); V/S/B/N bauen eigene Sicherungen (vexp); S und N erwarten die Release
 # v0.2.0, die V hinterlaesst (Teile 5 und 6 setzen sie selbst); P, U und F setzen ihren Schluessel-Stand selbst.
 PART="${2:-}"
-case "$PART" in ''|1|2|3|4|5|6|7|8) ;; *) fail setup "unbekannter Teil '$PART' (1 bis 8 oder leer = alle)"; exit "$fails" ;; esac
+case "$PART" in ''|1|2|3|4|5|6|7|8|9) ;; *) fail setup "unbekannter Teil '$PART' (1 bis 9 oder leer = alle)"; exit "$fails" ;; esac
 in_part() { [ -z "$PART" ] || [ "$PART" = "$1" ]; }
 # prep_ab <fall>: Sicherung A (aktiver Schluessel KA, Standard-Name) und B (KB) wie in E; danach ist KB aktiv wie nach E.
 prep_ab() {
@@ -473,6 +474,29 @@ q "ALTER TABLE agent.monitor_triggers ADD COLUMN bk_std text DEFAULT 'x'"
 vplan "$V5"; ok_if V.gefiltert-leer '[ "$(js .ok)" = true ]' "$(js .code)"
 q "ALTER TABLE agent.monitor_triggers DROP COLUMN bk_std"
 
+# Die Paket-Nummer entscheidet nichts: gleiche Tabellen, Paket-Version von Hand verstellt -> Probelauf ok.
+# hand-injected: kein Export schreibt eine fremde Paket-Version.
+for pv in 0.0.1 999.0.0; do
+  mkdir -p "$W/v/pn$pv"; tar -xzf "$W/v/hand/b.tgz" -C "$W/v/pn$pv"
+  jq --arg v "$pv" '.packages[0].version = $v' "$W/v/pn$pv/manifest.json" > "$W/v/pn$pv/m2" && mv "$W/v/pn$pv/m2" "$W/v/pn$pv/manifest.json"
+  tar -czf "$W/v/pn$pv/n.tgz" -C "$W/v/pn$pv" manifest.json data.dump shared.json
+  rm -f "$W/v/pn$pv/${V0##*/}"; gpg_sym_encrypt "$KA" "$W/v/pn$pv/${V0##*/}" "$W/v/pn$pv/n.tgz"
+  vplan "$W/v/pn$pv/${V0##*/}"; ok_if "V.paketnummer-egal-$pv" '[ "$(js .ok)" = true ]' "$(js .code)"
+done
+# Kopf: neue Sicherungen tragen Release und angewandte Migrationen.
+ok_if V.kopf '[ "$(jq -r .release "$W/v/hand/manifest.json")" = v0.2.0 ] && [ "$(jq -r "(.migrations // {}) | has(\"core\")" "$W/v/hand/manifest.json")" = true ]' \
+  "release=$(jq -r .release "$W/v/hand/manifest.json") migrations=$(jq -c '.migrations | keys?' "$W/v/hand/manifest.json")"
+# Ausgeschaltetes Paket: seine Tabellen zaehlen erst nach dem Einschalten -> keine falsche Sperre im Probelauf.
+cli package deactivate estate
+vplan "$V0"
+ok_if V.paket-aus '[ "$(js .ok)" = true ] && [ "$(js ".packages[] | select(.name == \"estate\") | .state")" = activate ]' "$(js .code)"
+cli package activate estate
+fi
+
+if in_part 9; then
+# V, zweite Haelfte (eigener Teil in der CI): braucht nur den Grundstand vom Anfang von V (Schluessel KA, Testkonto, Release
+# v0.2.0), keine Sicherung aus der ersten Haelfte.
+if [ "$PART" = 9 ]; then set_active "$KA"; q "INSERT INTO finance.accounts (name, account_type) VALUES ('bk Testkonto', 'cash')"; setver v0.2.0; fi
 # Entfernte Spalte: die Sicherung ist nachweislich aelter (v0.1.0 < v0.2.0) -> "aelter", nicht "erst aktualisieren".
 setver v0.1.0; q "ALTER TABLE finance.accounts ADD COLUMN bk_alt text"
 V6="$(vexp entfernt)"; q "ALTER TABLE finance.accounts DROP COLUMN bk_alt"; setver v0.2.0
@@ -524,25 +548,6 @@ V7="$(vexp unbekannt)"; q "ALTER TABLE finance.accounts DROP COLUMN bk_dev"
 vplan "$V7"
 ok_if V.release-unbekannt '[ "$(js .code)" = version_newer ] && grep -q "lifeagents update" "$W/err.$n" && grep -qF "$BACKUP_GUIDE_URL" "$W/err.$n"' "$(js .code): $(tail -n1 "$W/err.$n")"
 setver v0.2.0
-
-# Die Paket-Nummer entscheidet nichts: gleiche Tabellen, Paket-Version von Hand verstellt -> Probelauf ok.
-# hand-injected: kein Export schreibt eine fremde Paket-Version.
-for pv in 0.0.1 999.0.0; do
-  mkdir -p "$W/v/pn$pv"; tar -xzf "$W/v/hand/b.tgz" -C "$W/v/pn$pv"
-  jq --arg v "$pv" '.packages[0].version = $v' "$W/v/pn$pv/manifest.json" > "$W/v/pn$pv/m2" && mv "$W/v/pn$pv/m2" "$W/v/pn$pv/manifest.json"
-  tar -czf "$W/v/pn$pv/n.tgz" -C "$W/v/pn$pv" manifest.json data.dump shared.json
-  rm -f "$W/v/pn$pv/${V0##*/}"; gpg_sym_encrypt "$KA" "$W/v/pn$pv/${V0##*/}" "$W/v/pn$pv/n.tgz"
-  vplan "$W/v/pn$pv/${V0##*/}"; ok_if "V.paketnummer-egal-$pv" '[ "$(js .ok)" = true ]' "$(js .code)"
-done
-# Kopf: neue Sicherungen tragen Release und angewandte Migrationen.
-ok_if V.kopf '[ "$(jq -r .release "$W/v/hand/manifest.json")" = v0.2.0 ] && [ "$(jq -r "(.migrations // {}) | has(\"core\")" "$W/v/hand/manifest.json")" = true ]' \
-  "release=$(jq -r .release "$W/v/hand/manifest.json") migrations=$(jq -c '.migrations | keys?' "$W/v/hand/manifest.json")"
-# Ausgeschaltetes Paket: seine Tabellen zaehlen erst nach dem Einschalten -> keine falsche Sperre im Probelauf.
-cli package deactivate estate
-vplan "$V0"
-ok_if V.paket-aus '[ "$(js .ok)" = true ] && [ "$(js ".packages[] | select(.name == \"estate\") | .state")" = activate ]' "$(js .code)"
-cli package activate estate
-
 fi
 
 if in_part 5; then

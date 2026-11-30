@@ -62,6 +62,10 @@ if (Test-Path $freeGatesLock) {
     }
 }
 
+# Volle Laeufe laufen auf GitHub (scripts/lib/local_runs.ps1); lokal nur -Filter, vor dem ersten Container.
+. (Join-Path $PSScriptRoot 'lib\local_runs.ps1')
+if ((@($Filter) -join ',') -eq 'test_*.sql' -or $CrossCheck) { Assert-LocalFullRunAllowed -What 'db_test ueber alle Dateien' }
+
 $bootstrapArgs = @{}
 if ($Reset) { $bootstrapArgs['Reset'] = $true }
 & "$PSScriptRoot\bootstrap_test_db.ps1" @bootstrapArgs

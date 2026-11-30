@@ -8,6 +8,8 @@
 param([switch]$Verbose)
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\lib\local_runs.ps1')
+Assert-LocalFullRunAllowed -What 'apt_repo_test'   # voller Docker-Lauf: auf GitHub (scripts/lib/local_runs.ps1)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 . "$PSScriptRoot\..\lib\test_common.ps1"

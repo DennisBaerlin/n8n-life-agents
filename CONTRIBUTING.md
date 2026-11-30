@@ -234,7 +234,10 @@ describes the stages and their hardness.
 - **manual**: the heavy checks: lints that read the whole tree and took over ~30 s on a commit, and checks that
   need Docker or Hugo (`db_test`, `schema_upgrade_test`, `apt_repo_test`, `site-verify`). They run in CI (the lints in
   the prek parts, the others in the job `scripts/ci_prek_shard.ps1 -Elsewhere` names). Locally, run them once per
-  branch on its changed files before calling it done: `scripts/pre_push_check.ps1 -Branch`.
+  branch on its changed files before calling it done: `scripts/pre_push_check.ps1 -Branch`. Full Docker runs (`db_test` without
+  `-Filter`, the test stack, `schema_upgrade_test`, `apt_repo_test`) do not run on a developer machine: they stop with a pointer
+  to GitHub (`scripts/lib/local_runs.ps1`, an exception needs the owner's word) and `pre_push_check.ps1` skips their hooks; locally
+  run `db_test.ps1 -Filter` for your own files.
 - **post-merge / post-commit**: regenerate generated files after a merge; never commit anything.
 
 **Which hooks run on a commit.** A lint that reads only part of the tree carries a `files:` filter: a commit that stages none of its inputs skips it. A `files:` filter sees neither pure deletions nor merge commits; CI runs every commit-stage hook with `--all-files` (`scripts/ci_prek_shard.ps1`), which is the full run. Only a hook called with `-Staged` checks nothing there and needs a twin `<id>-full` (stage manual, `always_run`, same call) or a `no-full` reason. `scripts/hook_autoload_lint.ps1` turns red when a filter misses a file the lint names (its scripts, dot-sourced libraries and path strings), when a `-Staged` hook lacks its twin, when a twin duplicates the CI run, or when an exception is stale; exceptions are comment lines inside the hook (`read-ok`, `skip-lib`, `ls-files-ok`, `no-full`, each with a reason; head of the script). Lints that need the whole tree run on every commit when they are fast (`doc_lint`, `size_lint`, `privacy_lint`, `owner_fact_lint`, `gitleaks`); the slow ones sit in stage manual (see above). `scripts/pre_push_check.ps1` runs the commit, manual and push stages over all files (everything CI checks, locally).

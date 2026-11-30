@@ -34,25 +34,33 @@ if (-not $prek) {
 $ids = @([regex]::Matches([System.IO.File]::ReadAllText((Join-Path $RepoRoot '.pre-commit-config.yaml')), '(?m)^\s*- id:\s*(\S+)') | ForEach-Object { $_.Groups[1].Value })
 $twins = @($ids | Where-Object { $ids -ccontains "$_-full" } | Sort-Object -Unique)
 
+# Docker-Haken (db_test, Schema-Upgrade, apt) laufen nur auf GitHub (scripts/lib/local_runs.ps1): lokal uebersprungen, mit
+# Ausnahme-Schalter oder auf einem GitHub-Runner gefahren.
+. (Join-Path $PSScriptRoot 'lib\local_runs.ps1')
+$dockerSkip = @()
+if (-not (Test-LocalFullRunAllowed)) {
+    $dockerSkip = $LocalFullRunHooks
+    Write-Host "Docker-Pruefungen ($($dockerSkip -join ', ')) laufen auf GitHub, hier uebersprungen." -ForegroundColor Yellow
+}
+$savedSkip = $env:SKIP
+$manualSkip = (@($savedSkip -split ',') + $dockerSkip | Where-Object { $_ }) -join ','
+
 if ($Branch) {
     $base = if ($Base) { $Base } else { ((git -C $RepoRoot merge-base origin/main HEAD) | Out-String).Trim() }
     if (-not $base) { throw 'Keine Abzweigung von origin/main gefunden (git fetch origin?).' }
     Push-Location $RepoRoot
-    try { & $prek run --hook-stage manual --from-ref $base --to-ref HEAD; $code = $LASTEXITCODE } finally { Pop-Location }
+    try { $env:SKIP = $manualSkip; & $prek run --hook-stage manual --from-ref $base --to-ref HEAD; $code = $LASTEXITCODE }
+    finally { $env:SKIP = $savedSkip; Pop-Location }
     $short = $base.Substring(0, [math]::Min(8, $base.Length))
-    if ($code -ne 0) { Write-Host "
-Branch-Pruefung ROT (Stufe manual seit $short) -- erst fixen." -ForegroundColor Red; exit 1 }
-    Write-Host "
-Branch-Pruefung OK (Stufe manual seit $short)." -ForegroundColor Green
+    if ($code -ne 0) { Write-Host "`nBranch-Pruefung ROT (Stufe manual seit $short) -- erst fixen." -ForegroundColor Red; exit 1 }
+    Write-Host "`nBranch-Pruefung OK (Stufe manual seit $short)." -ForegroundColor Green
     exit 0
 }
-
 Push-Location $RepoRoot
-$savedSkip = $env:SKIP
 $rc = [ordered]@{}
 try {
     foreach ($stage in 'pre-commit', 'manual', 'pre-push') {
-        $env:SKIP = if ($stage -eq 'pre-commit') { (@($savedSkip -split ',') + $twins | Where-Object { $_ }) -join ',' } else { $savedSkip }
+        $env:SKIP = if ($stage -eq 'pre-commit') { (@($savedSkip -split ',') + $twins | Where-Object { $_ }) -join ',' } elseif ($stage -eq 'manual') { $manualSkip } else { $savedSkip }
         & $prek run --all-files --hook-stage $stage
         $rc[$stage] = $LASTEXITCODE
     }

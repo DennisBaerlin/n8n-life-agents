@@ -36,6 +36,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\lib\local_runs.ps1')
+Assert-LocalFullRunAllowed -What 'schema_upgrade_test'   # voller Docker-Lauf: auf GitHub (scripts/lib/local_runs.ps1)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $RepoRoot = (git -C $PSScriptRoot rev-parse --show-toplevel)

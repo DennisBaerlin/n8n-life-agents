@@ -867,6 +867,13 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_capacity_test.ps1
         pass_filenames: false
         files: ^scripts/(lib/(test_capacity|substrate_reservations)|dev/test_capacity(_test)?|reserve_substrate_slot)\.ps1$
+      - id: local-runs-test
+        priority: 10
+        name: local_runs_test (full Docker runs stop on a developer machine with the way via GitHub - db_test without -Filter, test stack, schema upgrade, apt; every one of them calls the lock; real db_test aborts before Docker; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/local_runs_test.ps1
+        pass_filenames: false
+        files: ^(scripts/(db_test|pre_push_check|lib/local_runs|dev/(local_runs_test|bootstrap_test_stack|schema_upgrade_test|apt_repo_test))\.ps1|\.pre-commit-config\.yaml)$
       - id: gate-timing-test
         priority: 10
         name: gate_timing_test (gate duration watcher and job budget - wall clock, longest job, queue, job over the limit or over 1.5x its median, job-budget waits for every job; no network)

@@ -1219,7 +1219,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/post_merge_regenerate_test.ps1
         pass_filenames: false
-        files: ^scripts/(post_merge_regenerate|dev/post_merge_regenerate_test)\.ps1$
+        files: ^(scripts/(post_merge_regenerate|dev/post_merge_regenerate_test|gen_fn_catalog)\.ps1|\.gitattributes|docs/fn_catalog\.md)$
 
       # Nach Merge/Pull: erzeugte UI-Tokens, Site und fn-Katalog neu bauen, wenn deren Quellen im Merge geaendert wurden. Ergebnis bleibt
       # unkommittet im Arbeitsbaum (kein Auto-Commit). Braucht `prek install --hook-type post-merge --hook-type post-commit`

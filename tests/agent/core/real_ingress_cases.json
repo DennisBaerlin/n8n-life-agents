@@ -77,7 +77,7 @@
   },
   {
     "id": "ri06",
-    "expect_texts": ["Plan-Überwachung aus: Ich melde mich nicht mehr", "Wieder einschalten: Tippe auf /reminders."],
+    "expect_texts": ["Plan-Wächter aus: Ich melde mich nicht mehr", "Wieder einschalten: Tippe auf /reminders."],
     "name": "Owner tippt Abschalten-Button (callback cron_off:drift_check) -> echter Webhook -> core.fn_set_cron_enable, cron_enable=false",
     "kind": "callback",
     "action": "cron_off",

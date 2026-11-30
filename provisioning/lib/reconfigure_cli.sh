@@ -26,8 +26,8 @@ lifeagents reconfigure [core|<paket>] — Angaben nach der Installation ändern.
   <paket>          Zugangsdaten eines Pakets erneut erfragen (= lifeagents package reconfigure <paket>).
 
 Nicht hier: die n8n-Anmeldung (in n8n selbst), Name/Geburtsdatum nach dem Verbinden (pflegt der
-Bot im Chat), der Ort des Reverse Proxys ('lifeagents proxy set'). Optionale Angaben lassen sich
-hier nur ändern, nicht leeren.
+Bot im Chat), der Weg nach außen (Wizard bzw. App). Optionale Angaben lassen sich hier nur ändern,
+nicht leeren.
 EOF
 }
 
@@ -56,11 +56,10 @@ reconfigure_cli() {
 }
 
 # _host_status_box <KEY…> — „aktueller Stand"-Kasten des Grundsystems (derselbe Renderer wie die Uebersicht vor dem
-#   Installieren; Secrets nie im Klartext). Der Proxy-Ort steht nur zur Info dabei (aendern: lifeagents proxy set).
+#   Installieren; Secrets nie im Klartext).
 _host_status_box() {
   local k items=''
   for k in "$@"; do items="${items}host"$'\t'"-"$'\t'"${k}"$'\t'"$(_host_key_label "$k")"$'\n'; done
-  if [ -n "${DOMAIN:-}" ]; then items="${items}host"$'\t'"-"$'\t'"TRUSTED_PROXIES"$'\t'"$(_host_key_label TRUSTED_PROXIES)"$'\n'; fi
   _review_render "$items" | ui_box 'Grundsystem — aktueller Stand'
 }
 
@@ -108,8 +107,8 @@ EOF
   # reask speichert selbst nichts), danach zurueck zur Auswahl — Muster „Eine Angabe ändern" der Uebersicht, aber ohne
   # _review_edit (das speichert sofort; hier gilt: erst nach „Fertig" speichern, Strg-C/Abbrechen = nichts geaendert).
   local -A before=()
-  local pick missing proxy_asked=0
-  for k in $keys REACH_MODE DOMAIN TRUSTED_PROXIES; do eval "before[$k]=\${$k:-}"; done
+  local pick missing
+  for k in $keys DOMAIN; do eval "before[$k]=\${$k:-}"; done
   while :; do
     # shellcheck disable=SC2086  # Key-Namen sind [A-Z_] (kein Globbing/Leerzeichen)
     pick="$( { for k in $keys; do printf '%s: %s\t%s\n' "$(_host_key_label "$k")" "$(_review_status host - "$k")" "$k"; done
@@ -126,12 +125,7 @@ EOF
         if [ -n "$missing" ]; then warn "Pflichtangabe fehlt noch: ${missing} — bitte zuerst eintragen."; continue; fi
         break ;;
       ''|abort) log "Abgebrochen — nichts geändert."; return 0 ;;
-      *)
-        _host_key_reask "$pick"
-        # Neu eine Adresse -> einmal im Lauf auch: wo laeuft der Reverse Proxy? (gibt es nur mit Adresse; setzt nur die Variable)
-        if [ "$pick" = "DOMAIN" ] && [ -z "${before[DOMAIN]}" ] && [ -n "${DOMAIN:-}" ] && [ "$proxy_asked" = 0 ]; then
-          _ask_trusted_proxies 1; proxy_asked=1
-        fi ;;
+      *) _host_key_reask "$pick" ;;
     esac
   done
 

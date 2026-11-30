@@ -35,7 +35,7 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat (systemd-Docker-Co
 - **Install-UX-Phase 6/7:** Begrüßung erst nach `_oc_finalize` (vorher steht die Owner-chat_id in den Workflows auf 0); Paket-Zustand aus genau einer Regel (`_pkg_state_rows`, Registry). `_is_first_install` = VERSION-Marker fehlt. Re-Ask (`reask=1`) speichert erst nach der letzten Antwort; Esc in der Übersicht = Abbrechen, nichts installiert. `lifeagents reconfigure core` wendet per vollem Converge an.
 - **Geräte-Erreichbarkeit** (`reach_*`, doctor + Installer) blockiert nie, vergleicht Antworten statt IPs (anders als Nextcloud AIO/Mailcow → Referenz *Release-Ingress*).
 - `--profile` steuert nur Netzwerk/Ingress; `--unattended <env-file>` ist der nicht-interaktive Modus (Pfad Pflicht; gelesen, nie ausgeführt); `--yes` ist nicht `--unattended`. `INSTALL_PROFILE` persistiert in core.env, ebenso `HOUSEHOLD_TIMEZONE` (Standard Berlin, nie die Container-Zeitzone; daraus n8n-Zeitpläne und die DB-Sitzungs-Zeitzone für „heute“, Mechanik → `docs/reference/provisioning.md`).
-- **Bootstrap-Launcher:** `install.sh` prüft SHA256 vor dem Entpacken; `fetch_release.sh` ruft nie `install.sh`; Download immer anonym aus dem öffentlichen Repo (kein Token, keine Frage; Download-Block in beiden byte-gleich, `contract_lint` 23). Release-Asset = nur getrackte Dateien (`git archive`).
+- **Release-Download** (`fetch_release.sh`): Unterschrift und SHA256 vor dem Entpacken; Download immer anonym aus dem öffentlichen Repo (kein Token, keine Frage). Release-Asset = nur getrackte Dateien (`git archive`).
 
 ## Update im Chat + Release-Signatur
 
@@ -44,7 +44,7 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat (systemd-Docker-Co
 - **Runner-Units:** keine Abhängigkeit auf `n8n.service`; ein Re-Provision startet nur die Timer neu, nie den laufenden Runner-Service (er führt genau dieses Update aus).
 - **Ergebnis statt Exit-Code:** neue Abbruchstellen mit festem Grund → `die_because <code>`; neuer Schritt in `provision.sh main` → `ui_step <text> <stage>` (+ Key `core.update.stage.<code>` und Prozent in `v_stages`, `core.fn_update_report`). `die` zählt nur in der Haupt-Shell als gescheitertes Update.
 - **Fortschritt nie im Update-Pfad** (`lib/update_progress.sh`): erst das Ergebnis in die DB, dann Telegram.
-- **Release-Schlüsselbund** `/etc/lifeagents/release-signing.gpg`: einmal anlegen, nie durch ein Update überschreiben; die Prüfung lebt im gespiegelten gh-download-Block (`_release_fetch_verify`). Schlüssel nur über `scripts/new_release_key.ps1` (contract_lint 24).
+- **Release-Schlüsselbund** `/etc/lifeagents/release-signing.gpg`: einmal anlegen, nie durch ein Update überschreiben; die Prüfung lebt in `fetch_release.sh` (`_release_fetch_verify`). Schlüssel nur über `scripts/new_release_key.ps1`.
 
 ## Backup/Restore
 

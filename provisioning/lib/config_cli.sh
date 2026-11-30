@@ -242,8 +242,8 @@ config_cmd_set() {
 # genannte Owner-Zeilen zurueck auf den Standard. Gerufen von `backup restore`.
 
 # config_import_rows <datei> [<pakete-json>] -> Ergebnis-JSON von core.fn_config_import auf stdout. Der Inhalt geht als base64 im
-#   SQL ueber stdin (nie argv, kein Quoting-Risiko); pg_su_stdin, weil psql im klassischen Betrieb als postgres laeuft und die
-#   root-Datei nicht liest. <pakete-json> = Pakete der Sicherung (nur deren nicht genannte Werte gehen auf den Standard zurueck);
+#   SQL ueber stdin (nie argv, kein Quoting-Risiko); pg_su_stdin, weil psql im Postgres-Container laeuft und die Datei im master
+#   nicht sieht. <pakete-json> = Pakete der Sicherung (nur deren nicht genannte Werte gehen auf den Standard zurueck);
 #   ohne Angabe setzt der Import nichts zurueck.
 config_import_rows() {
   local b64 pk

@@ -317,7 +317,7 @@ BEGIN
   r := core.fn_handle_update_cb('{"data":"upd:now:v0.15.0","chat_id":"8202"}');
   IF (SELECT finished_at FROM core.update_requests WHERE id = v_id) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [13g Mitglied schliesst nicht]'; END IF;
 
-  -- ---------- 14) Befehl je Weg: der Runner gibt cli/cli_tty mit (rt_cli_hint), die Hilfe nennt genau diesen Befehl ----------
+  -- ---------- 14) Befehl je Weg: der Runner gibt cli/cli_tty mit (rt_master_cli_hint), die Hilfe nennt genau diesen Befehl ----------
   -- `docker exec -i|-it <projekt>-master lifeagents`; -it nur fuer Befehle mit Rueckfrage (rollback, reconfigure).
   -- Unbekanntes/fehlendes cli (alter Runner) -> Standard-Projekt lifeagents.
   INSERT INTO core.ui_texts (key, lang, text, package) VALUES

@@ -4,20 +4,19 @@
 # Faehrt den ECHTEN Code des Worktrees (provisioning/lib/common.sh -> runtime.sh, release_inputs.sh) gegen Attrappen:
 #   A  Antwort-Datei (install_answers_load): liest 'Text', "Text", Woerter, '\'', Kommentare; fuehrt NIE etwas aus
 #      ($(), Backticks, ;, Leerzeichen-Befehl), Zeilenumbruch im Wert bleibt Wert, gesperrte Schluessel, CR, Meldung ohne Wert.
-#   W  Betriebsart-Wrapper: systemd-Zweig ruft runuser/systemctl genau wie vorher; compose-Zweig ruft docker exec mit
-#      festem Container, -i nur, wenn psql stdin liest (Probelauf-Fund: `docker exec -i` frass die Paket-Schleife).
+#   W  Dienst-Wrapper: docker exec mit festem Container, -i nur, wenn psql stdin liest (`docker exec -i`
+#      frass die Paket-Schleife); Compose-Aufrufe nur fuer Dienste des Verbunds.
 #   V  rt_volumes_ensure: legt fehlende Volumes mit Label an, bricht bei fremdem Volume gleichen Namens ab.
-#   N  PG-Minor-Neustart (install_pg.sh): laufende Minor != Paket-Minor -> gezielter Neustart, Zweitlauf/Verbund no-op.
+#   N  install_postgres im Verbund startet PostgreSQL nie neu.
 #   T  Telegram-Pruefung (Pruefliste Nr. 10): frei / unser Webhook / fremder Webhook / 409 Long-Polling / nicht pruefbar;
 #      unattended Erstinstallation bricht ohne TELEGRAM_WEBHOOK_TAKEOVER=1 ab, nie mit offset/drop_pending_updates.
-#   R  Netz-Wiederholung (rt_stack_up dreimal, add_apt_key curl --retry-all-errors).
-#   I  Sicherungs-Timer (install_backup_timer.sh): Units, Zweitlauf no-op, alte crontab-Zeile (nur diese), Abbau, "faellig"-Rechnung.
+#   R  Netz-Wiederholung (rt_stack_up dreimal).
+#   I  Sicherungs-Takt (backup_cli.sh): Hilfe ohne crontab, "faellig"-Rechnung, Chat-Hinweis mit Start-App-Text.
 #   D  doctor im Docker-Verbund: Alter von Release-Check und Sicherungs-Versuch, Tunnel (Tailscale).
 #   G  Fingerabdruck des Workflow-Deploys: n8n-Version je Einstieg gleich, Versionswechsel aendert ihn.
-#   H  doctor-Warnung: ein Dienst laeuft noch mit dem alten Node (ersetzte Binary in /proc).
 #   SU Linux-Einrichter provisioning/setup.sh (Pruefungen vor jeder Aenderung, Docker-Einrichtung, Kern-Aufruf, Befehl + Systemd-Einheit,
 #      Abbau); eigene Datei setup_cases.sh, hier eingebunden.
-#   SH Fallen der Shell im Lib-Code (Geheimnis im argv, umgeleitetes stderr, vererbte Sperre, stiller Abbruch unter pipefail);
+#   SH Fallen der Shell im Lib-Code (Geheimnis im argv, umgeleitetes stderr, offene Sperre, stiller Abbruch unter pipefail);
 #      eigene Datei shell_trap_cases.sh.
 # Braucht kein n8n, kein Docker und kein Netz.
 #
@@ -34,7 +33,7 @@ eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "erwartet '$2', bekomm
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/bin"
 # Attrappen: protokollieren argv (eine Zeile, Felder mit | getrennt) und ob stdin Daten lieferte.
-for c in docker systemctl runuser; do
+{ c=docker
   cat > "$W/bin/$c" <<'STUB'
 #!/usr/bin/env bash
 me="$(basename "$0")"
@@ -161,7 +160,7 @@ esac
 exit 0
 STUB
   chmod +x "$W/bin/$c"
-done
+}
 export PATH="$W/bin:$PATH" STUB_LOG="$W/log"
 
 # shellcheck source=/dev/null
@@ -215,14 +214,6 @@ if [ -e "$P" ]; then fail A.nichts-ausgefuehrt "Datei $P entstand"; else pass A.
 # ---------------------------------------------------------------------------- W: Wrapper
 last() { tail -n1 "$STUB_LOG"; }
 : > "$STUB_LOG"
-LIFEAGENTS_RUNTIME=systemd
-pg_su_psql -X -tA -c 'SELECT 1' >/dev/null;   eq W.systemd-psql 'runuser|-u|postgres|--|psql|-X|-tA|-c|SELECT 1|stdin=' "$(last)"
-svc_up postgresql;                            eq W.systemd-svc_up 'systemctl|enable|--now|postgresql|stdin=' "$(last)"
-svc_is_active n8n;                            eq W.systemd-is-active 'systemctl|is-active|--quiet|n8n|stdin=' "$(last)"
-svc_stop lifeagents-update-run.timer n8n;     eq W.systemd-stop-mehrere 'systemctl|stop|lifeagents-update-run.timer|n8n|stdin=' "$(last)"
-N8N_USER=n8n n8n_cli_env /etc/n8n/n8n.env import:workflow --separate --input=/tmp/x
-case "$(last)" in 'runuser|-u|n8n|--|bash|-c|'*'|_|/etc/n8n/n8n.env|'*'|import:workflow|--separate|--input=/tmp/x|stdin=') pass W.systemd-n8n-cli ;; *) fail W.systemd-n8n-cli "$(last)" ;; esac
-
 export LIFEAGENTS_RUNTIME=compose STUB_STDIN=1
 pg_su_psql -X -tA -c 'SELECT 1' >/dev/null </dev/null; eq W.compose-psql-c-ohne-i 'docker|exec|-u|postgres|lifeagents-postgres|psql|-X|-tA|-c|SELECT 1|stdin=' "$(last)"
 printf 'SELECT 2;\n' | pg_su_psql -X -q -d n8n;      eq W.compose-psql-stdin-mit-i 'docker|exec|-i|-u|postgres|lifeagents-postgres|psql|-X|-q|-d|n8n|stdin=ja' "$(last)"
@@ -236,7 +227,6 @@ svc_up n8n;                                   eq W.compose-svc_up "docker|compos
 : > "$STUB_LOG"; svc_stop lifeagents-update-run.timer n8n
 eq W.compose-stop-nur-dienste "docker|compose|-p|lifeagents|-f|$LA_COMPOSE_FILE|stop|n8n|stdin=" "$(last)"
 : > "$STUB_LOG"; svc_stop lifeagents-update-run.timer; eq W.compose-stop-timer-noop '' "$(cat "$STUB_LOG")"
-svc_daemon_reload; svc_enable n8n;            eq W.compose-systemd-verwaltung-noop '' "$(cat "$STUB_LOG")"
 unset STUB_STDIN
 
 # ---------------------------------------------------------------------------- V: Volumes
@@ -386,36 +376,33 @@ fi
 # (http://127.0.0.1:<port>), alles andere bricht ab, bevor etwas geschrieben wird. Ohne Weiche bleibt das Ziel unveraendert.
 # shellcheck source=/dev/null
 . "$ROOT/provisioning/lib/install_llm_gateway.sh"
-# Dienst-Start und Port-Probe sind hier Attrappen (kein Docker, kein systemd); was die Weiche schreibt, laeuft echt.
+# Dienst-Start und Port-Probe sind hier Attrappen (kein Docker); was die Weiche schreibt, laeuft echt.
 # real-path-test: L.echter-weg schickt die geschriebene gateway.env durch den echten Gateway gegen die echte KI-Attrappe.
 _wait_llm_gateway_health() { return 0; }
 _llm_gateway_port_foreign() { return 1; }
 LW="$W/lw"
-# gwrun <Betriebsart> <Weiche|-> : install_llm_gateway in frischem Ordner; Ausgabe in $LW/out.
+# gwrun <Weiche|-> : install_llm_gateway in frischem Ordner (Verbund); Ausgabe in $LW/out.
 gwrun() {
   rm -rf "$LW"; mkdir -p "$LW"
-  ( export LIFEAGENTS_RUNTIME="$1" LLM_GATEWAY_DIR="$LW/gw" STATE_DIRECTORY="$LW/st" INSTALL_ENV_FILE="$LW/core.env" \
+  ( export LIFEAGENTS_RUNTIME=compose LLM_GATEWAY_DIR="$LW/gw" STATE_DIRECTORY="$LW/st" INSTALL_ENV_FILE="$LW/core.env" \
       SCRIPT_DIR="$ROOT/provisioning" LLM_GATEWAY_SRC="$ROOT/provisioning/llm_gateway/server.js" LLM_GATEWAY_STICKER_SRC="$LW/keine" \
       LLM_GATEWAY_KEEPALIVE_HOURS=0
     unset LIFEAGENTS_LLM_UPSTREAM
-    [ "$2" = - ] || export LIFEAGENTS_LLM_UPSTREAM="$2"
+    [ "$1" = - ] || export LIFEAGENTS_LLM_UPSTREAM="$1"
     install_llm_gateway ) >"$LW/out" 2>&1
 }
 gwenv() { read_env_value "$LW/gw/gateway.env" "$1" 2>/dev/null || true; }
-gwrun compose http://127.0.0.1:8088;   eq L.weiche-schreibt-ziel http://127.0.0.1:8088 "$(gwenv LLM_GATEWAY_UPSTREAM)"
-gwrun compose http://127.0.0.1:08088;  eq L.fuehrende-null-normalisiert http://127.0.0.1:8088 "$(gwenv LLM_GATEWAY_UPSTREAM)"
-gwrun compose -
+gwrun http://127.0.0.1:8088;   eq L.weiche-schreibt-ziel http://127.0.0.1:8088 "$(gwenv LLM_GATEWAY_UPSTREAM)"
+gwrun http://127.0.0.1:08088;  eq L.fuehrende-null-normalisiert http://127.0.0.1:8088 "$(gwenv LLM_GATEWAY_UPSTREAM)"
+gwrun -
 if [ -f "$LW/gw/gateway.env" ] && ! grep -q '^LLM_GATEWAY_UPSTREAM=' "$LW/gw/gateway.env"; then pass L.ohne-weiche-keine-zeile; else fail L.ohne-weiche-keine-zeile "Zeile vorhanden oder gateway.env fehlt"; fi
 for bad in https://api.anthropic.com http://example.org http://127.0.0.1.evil.test:80 http://localhost:8088 http://127.0.0.1:0 \
            http://127.0.0.1:99999 http://127.0.0.1:8088/x http://u@127.0.0.1:8088 http://127.0.0.1 http://127.0.0.1:8088/ 'http://[::1]:8088' 'http://127.0.0.1:8088 x'; do
-  if gwrun compose "$bad"; then fail "L.fremdes-ziel-bricht-ab [$bad]" "kein Abbruch"
+  if gwrun "$bad"; then fail "L.fremdes-ziel-bricht-ab [$bad]" "kein Abbruch"
   elif [ -e "$LW/gw" ]; then fail "L.fremdes-ziel-bricht-ab [$bad]" "es wurde schon geschrieben"
   elif sed 's|http://127.0.0.1:<port>||g' "$LW/out" | grep -qF -- "$bad"; then fail "L.fremdes-ziel-bricht-ab [$bad]" "die Meldung nennt den Wert"
   else pass "L.fremdes-ziel-bricht-ab [$bad]"; fi
 done
-# systemd-Betrieb: die Unit-Vorlage bleibt unveraendert, die Weiche gibt es nur im Verbund.
-if gwrun systemd http://127.0.0.1:8088; then fail L.systemd-lehnt-ab "kein Abbruch"
-elif [ -e "$LW/gw" ]; then fail L.systemd-lehnt-ab "es wurde schon geschrieben"; else pass L.systemd-lehnt-ab; fi
 # Antwort-Datei: die Weiche setzt nur die Umgebung des Aufrufers, nie eine Antwort (Sperrliste).
 printf '%s\n' 'LIFEAGENTS_LLM_UPSTREAM=http://127.0.0.1:8088' > "$W/a"; ok_ans L.antwortdatei-sperrt '[ "${LIFEAGENTS_LLM_UPSTREAM:-}" != http://127.0.0.1:8088 ]'
 # Echter Weg: gateway.env -> echter Gateway (provisioning/llm_gateway/server.js) -> echte KI-Attrappe (tests/mock_llm/server.js).
@@ -439,7 +426,7 @@ lwhy() { printf 'mock=%s gateway=%s | %s | %s' "$(kill -0 "$LPID1" 2>/dev/null &
 lstop() { kill "${LPID1:-0}" "${LPID2:-0}" 2>/dev/null; wait "${LPID1:-0}" "${LPID2:-0}" 2>/dev/null; return 0; }
 trap 'lstop; rm -rf "$W"' EXIT
 if command -v node >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
-  gwrun compose "http://127.0.0.1:$LMOCK" && mkdir -p "$LW/st"
+  gwrun "http://127.0.0.1:$LMOCK" && mkdir -p "$LW/st"
   if lstart "$LW/gw/gateway.env"; then
     lup="$(curl -sf "http://127.0.0.1:$LGW/__health" | jq -r .upstream)"
     eq L.echter-weg-ziel "http://127.0.0.1:$LMOCK" "$lup"
@@ -454,7 +441,7 @@ if command -v node >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
   # Ohne Weiche zeigt der Gateway auf api.anthropic.com; es wird hier bewusst kein Aufruf geschickt (er ginge an den echten Dienst).
   # Eigene Ports: der Standort des ersten Laufs ist erst nach dem Beenden der Prozesse frei.
   LMOCK=18189; LGW=18198
-  gwrun compose - && mkdir -p "$LW/st"
+  gwrun - && mkdir -p "$LW/st"
   if lstart "$LW/gw/gateway.env"; then
     eq L.ohne-weiche-kein-loopback https://api.anthropic.com "$(curl -sf "http://127.0.0.1:$LGW/__health" | jq -r .upstream)"
   else fail L.ohne-weiche-kein-loopback "Gateway oder KI-Attrappe starten nicht: $(lwhy)"; fi
@@ -669,7 +656,7 @@ kit_case() (   # kit_case <lang> -> backup_kit_text mit K1 aktiv, K2 aelter
   _pkg_dir() { printf '%s' "$ROOT/packages"; }; backup_kit_lang() { printf '%s' "$KC_LANG"; }; KC_LANG="$1"; _BACKUP_LANG=''
   backup_key_candidates() { printf '%s\n' "$K1" "$K2"; }; pg_su_psql() { printf '2026-11-12\n'; }
   lifeagents_version_marker() { printf '%s' "$W/kc.ver"; }; printf 'v0.51.0\n' > "$W/kc.ver"
-  read_env_value() { return 1; }; rt_is_compose() { return 0; }
+  read_env_value() { return 1; }
   backup_kit_text
 )
 # Die eingecheckte Datei des neuen Blatts (Rust-Test der Start-App liest sie) ist genau die heutige Ausgabe.
@@ -685,7 +672,7 @@ done
 eq B.key-token "$T1" "$( ( _bkp_resolve_db() { :; }; backup_key_read() { printf '%s\n' "$K1"; }; backup_cmd_key --token ) 2>/dev/null )"
 if ( _bkp_resolve_db() { :; }; backup_key_read() { printf '%s\n' "$K1"; }; backup_cmd_key --token --file - ) >/dev/null 2>&1; then
   fail B.key-token-nicht-mit-file "angenommen"; else pass B.key-token-nicht-mit-file; fi
-# Terminal-Frage (_bkp_ask_key_tty, auch vom Umzug): Antworten der Reihe nach; Ergebnis "<ausgabe>|<anzahl fragen>".
+# Terminal-Frage (_bkp_ask_key_tty): Antworten der Reihe nach; Ergebnis "<ausgabe>|<anzahl fragen>".
 tty_case() (
   _pkg_dir() { printf '%s' "$ROOT/packages"; }; backup_kit_lang() { printf de; }; _BACKUP_LANG=''
   printf '%s\n' "$@" > "$W/tty.in"; : > "$W/tty.n"
@@ -1392,8 +1379,6 @@ unset LIFEAGENTS_RUNTIME
 # (Wizard-Abschluss nach dem Pairing) darf nie nach /tmp ausweichen.
 eq E.verbund-ohne-tmpdir '/shared' "$(unset TMPDIR; LIFEAGENTS_RUNTIME=compose n8n_input_dir)"
 eq E.verbund-mit-fremdem-tmpdir '/shared' "$(TMPDIR=/var/tmp LIFEAGENTS_RUNTIME=compose n8n_input_dir)"
-eq E.klassisch-ohne-tmpdir '/tmp' "$(unset TMPDIR; LIFEAGENTS_RUNTIME=systemd n8n_input_dir)"
-eq E.klassisch-mit-tmpdir '/var/tmp' "$(TMPDIR=/var/tmp LIFEAGENTS_RUNTIME=systemd n8n_input_dir)"
 
 # ---------------------------------------------------------------------------- O: veroeffentlichte Ports (Wizard, Paperless)
 _ps_rows='{"image":"ghcr.io/paperless-ngx/paperless-ngx:2","ports":"0.0.0.0:8010->8000/tcp, [::]:8010->8000/tcp"}
@@ -1410,26 +1395,19 @@ eq O.ohne-docker " rc=1" "$out rc=$rc"
 out="$(STUB_PS='kein json' rt_published_ports_json paperless-ngx 8000)"; rc=$?
 eq O.kaputte-ausgabe " rc=1" "$out rc=$rc"
 
-# ---------------------------------------------------------------------------- N: PG-Minor-Neustart (install_pg.sh)
-# Paket-Skripte duerfen im Substrat nicht starten (policy-rc.d) -> der Server laeuft nach --only-upgrade mit alter Minor.
+# ---------------------------------------------------------------------------- N: kein PG-Neustart im Verbund (install_pg.sh)
 # shellcheck source=/dev/null
 . "$ROOT/provisioning/lib/install_pg.sh"
-pg_minor_stale "17.11 (Debian 17.11-1.pgdg12+1)" "17.12-1.pgdg12+1"; eq N.alt-gegen-neu-veraltet 0 $?
-pg_minor_stale "17.12 (Debian 17.12-1.pgdg12+1)" "17.12-1.pgdg12+1"; eq N.gleich-nicht-veraltet 1 $?
-pg_minor_stale "" "17.12-1.pgdg12+1"; eq N.laufend-unbekannt-nicht-veraltet 1 $?
-pg_minor_stale "17.11" ""; eq N.paket-unbekannt-nicht-veraltet 1 $?
-# pg_n_run <laufend> <ready:0|1> <runtime> — fuehrt install_postgres mit Attrappen in einem SUBSHELL aus (Attrappen
-# bleiben lokal) und gibt die Zahl der Neustarts aus; `die` am Ende (kein N8N_DB_PASSWORD) beendet nur den Subshell.
+# pg_n_run <laufend> <ready:0|1> — fuehrt install_postgres mit Attrappen in einem SUBSHELL aus (Attrappen bleiben lokal)
+# und gibt die Zahl der Neustarts aus; `die` am Ende (kein N8N_DB_PASSWORD) beendet nur den Subshell.
 pg_n_run() {
   local cnt="$W/pg_restarts"; : > "$cnt"
   (
-    PG_VERSION=17; LIFEAGENTS_RUNTIME="$3"; RUN_VER="$1"; PG_READY="$2"; unset N8N_DB_PASSWORD
+    PG_VERSION=17; LIFEAGENTS_RUNTIME=compose; RUN_VER="$1"; PG_READY="$2"; unset N8N_DB_PASSWORD
     need_su_tools() { return 0; }
     pg_ready() { [ "$PG_READY" = 0 ]; }
     pg_wait_ready() { return 0; }
     pg_su_psql() { printf '%s\n' "$RUN_VER"; }
-    dpkg-query() { printf '17.12-1.pgdg12+1'; }
-    install_pg_packages() { :; }
     svc_up() { :; }
     rt_wait_healthy() { return 0; }
     _pg_super() { return 0; }
@@ -1439,100 +1417,9 @@ pg_n_run() {
   ) >/dev/null 2>&1 || true
   wc -l < "$cnt" | tr -d ' '
 }
-eq N.install_postgres-veraltet-startet-neu-einmal 1 "$(pg_n_run '17.11 (Debian 17.11-1.pgdg12+1)' 0 systemd)"
-eq N.install_postgres-aktuell-kein-neustart 0 "$(pg_n_run '17.12 (Debian 17.12-1.pgdg12+1)' 0 systemd)"
-eq N.install_postgres-server-steht-kein-neustart 0 "$(pg_n_run '17.11' 1 systemd)"
-eq N.install_postgres-verbund-kein-neustart 0 "$(pg_n_run '17.11' 0 compose)"
+eq N.install_postgres-verbund-kein-neustart 0 "$(pg_n_run '17.11' 0)"
 
-# ---------------------------------------------------------------------------- N: Node-Unterversion im Update (install_n8n.sh)
-# Gleiche Hauptversion, neuere NodeSource-Unterversion: ensure_node hebt an, upgrade_detect zaehlt es als Tausch.
-# shellcheck source=/dev/null
-. "$ROOT/provisioning/lib/install_n8n.sh"
-node_minor_newer "24.22.2-1nodesource1" "24.22.3-1nodesource1"; eq N.node-neueres-angebot 0 $?
-node_minor_newer "24.22.3-1nodesource1" "24.22.3-1nodesource1"; eq N.node-gleich-kein-tausch 1 $?
-node_minor_newer "24.22.3-1nodesource1" "24.22.2-1nodesource1"; eq N.node-aelteres-angebot-kein-downgrade 1 $?
-node_minor_newer "" "24.22.3-1nodesource1"; eq N.node-nicht-per-dpkg-kein-tausch 1 $?
-node_minor_newer "24.22.2-1nodesource1" ""; eq N.node-kein-kandidat-kein-tausch 1 $?
-# node_stub_env <installiert> <angebotene-version> — Attrappen fuer Node-Pakete (madison-Zeilen wie apt-cache sie liefert)
-node_stub_env() {
-  NODE_MAJOR=24; INST="$1"; CAND="$2"; NODE_MINOR_CHANGED=0
-  node() { echo "v${INST%%-*}"; }
-  dpkg-query() { [ -n "$INST" ] && printf '%s' "$INST"; return 0; }
-  apt-cache() { printf '     nodejs | %s | https://deb.nodesource.com/node_24.x nodistro/main amd64 Packages\n     nodejs | 24.22.1-1nodesource1 | https://deb.nodesource.com/node_24.x nodistro/main amd64 Packages\n' "$CAND"; }
-  apt_update_once() { :; }
-  apt_install() { echo "$*" >> "$W/node_inst"; local a; for a in "$@"; do case "$a" in nodejs=*) INST="${a#nodejs=}";; esac; done; }
-}
-# node_n_run <installiert> <angebot> — ensure_node zweimal in einem SUBSHELL; gibt "<Installationen> <Neustart-Schalter>" aus
-node_n_run() {
-  : > "$W/node_inst"
-  ( node_stub_env "$1" "$2"; ensure_node; ensure_node; echo "$(wc -l < "$W/node_inst" | tr -d ' ') ${NODE_MINOR_CHANGED:-0} ${INST%%-*}" ) 2>/dev/null | tail -n1
-}
-eq N.ensure_node-hebt-einmal-an "1 1 24.22.3" "$(node_n_run 24.22.2-1nodesource1 24.22.3-1nodesource1)"
-eq N.ensure_node-aktuell-kein-eingriff "0 0 24.22.3" "$(node_n_run 24.22.3-1nodesource1 24.22.3-1nodesource1)"
-eq N.ensure_node-andere-hauptversion-nie "0 0 24.22.2" "$(node_n_run 24.22.2-1nodesource1 25.1.0-1nodesource1)"
-# _upg_changes_systemd: Node-Minor erscheint als Zeile, ohne neueres Angebot bleibt die Liste leer (kein Merkzettel/Stopp)
-node_chg() { ( node_stub_env "$1" "$2"; N8N_VERSION=2.45.7; n8n() { echo 2.45.7; }; _upg_pg_versions() { :; }; _upg_changes_systemd ) 2>/dev/null; }
-eq U.node-minor-zeile 'Node.js 24.22.2 -> 24.22.3' "$(node_chg 24.22.2-1nodesource1 24.22.3-1nodesource1)"
-eq U.node-aktuell-leer '' "$(node_chg 24.22.3-1nodesource1 24.22.3-1nodesource1)"
-
-# ---------------------------------------------------------------------------- I: Sicherungs-Timer (install_backup_timer.sh, klassisch)
-# shellcheck source=/dev/null
-. "$ROOT/provisioning/lib/install_backup_timer.sh"
-unset LIFEAGENTS_RUNTIME
-TEMPLATE_DIR="$ROOT/provisioning/templates"; SYSTEMD_UNIT_DIR="$W/units"; mkdir -p "$SYSTEMD_UNIT_DIR"
-PROVISION_REPO_SLUG=o/r; UPDATE_CLI_BIN=/usr/local/bin/lifeagents
-rm -f "$W/log"; : > "$STUB_LOG"
-( TIMEZONE=Europe/Berlin BACKUP_AUTO_AT=0330 install_backup_timer ) >/dev/null 2>&1
-bt="$SYSTEMD_UNIT_DIR/lifeagents-backup.timer"; bs="$SYSTEMD_UNIT_DIR/lifeagents-backup.service"
-if [ -s "$bt" ] && [ -s "$bs" ]; then pass I.units-angelegt; else fail I.units-angelegt "Unit-Dateien fehlen"; fi
-if grep -qFx 'OnCalendar=*-*-* 03..23:30:00 Europe/Berlin' "$bt"; then pass I.timer-kalender-haushalts-zeitzone; else fail I.timer-kalender-haushalts-zeitzone "$(grep OnCalendar "$bt")"; fi
-if grep -qFx 'Persistent=true' "$bt"; then pass I.timer-persistent; else fail I.timer-persistent "Persistent=true fehlt"; fi
-if grep -qFx 'ExecStart=/usr/local/bin/lifeagents backup auto --scheduled' "$bs"; then pass I.service-ruft-backup-auto; else fail I.service-ruft-backup-auto "$(grep ExecStart "$bs")"; fi
-if grep -qE '^(Requires|PartOf|BindsTo)=' "$bs"; then fail I.service-ohne-n8n-bindung "Bindung gefunden"; else pass I.service-ohne-n8n-bindung; fi
-if grep -q '@@' "$bt" "$bs"; then fail I.keine-platzhalter-uebrig "$(grep -h '@@' "$bt" "$bs")"; else pass I.keine-platzhalter-uebrig; fi
-if grep -q 'daemon-reload' "$STUB_LOG" && grep -q 'enable|lifeagents-backup.timer' "$STUB_LOG" && grep -q 'restart|lifeagents-backup.timer' "$STUB_LOG"; then pass I.timer-wird-aktiviert; else fail I.timer-wird-aktiviert "$(tr '\n' ' ' < "$STUB_LOG")"; fi
-if grep -q 'restart|lifeagents-backup.service\|start|lifeagents-backup.service' "$STUB_LOG"; then fail I.service-nie-gestartet "Service angefasst"; else pass I.service-nie-gestartet; fi
-: > "$STUB_LOG"; ( TIMEZONE=Europe/Berlin BACKUP_AUTO_AT=0330 install_backup_timer ) >/dev/null 2>&1
-if grep -qE 'daemon-reload|restart' "$STUB_LOG"; then fail I.zweitlauf-noop "$(tr '\n' ' ' < "$STUB_LOG")"; else pass I.zweitlauf-noop; fi
-( TIMEZONE=UTC BACKUP_AUTO_AT=0415 install_backup_timer ) >/dev/null 2>&1
-if grep -qFx 'OnCalendar=*-*-* 04..23:15:00 UTC' "$bt"; then pass I.uhrzeit-aus-backup-auto-at; else fail I.uhrzeit-aus-backup-auto-at "$(grep OnCalendar "$bt")"; fi
-( TIMEZONE=UTC BACKUP_AUTO_AT=2460 install_backup_timer ) >/dev/null 2>&1; rc=$?
-if [ "$rc" -ne 0 ]; then pass I.ungueltige-uhrzeit-bricht-ab; else fail I.ungueltige-uhrzeit-bricht-ab "rc=$rc"; fi
-rm -f "$bt" "$bs"; : > "$STUB_LOG"
-( LIFEAGENTS_RUNTIME=compose install_backup_timer; LIFEAGENTS_RUNTIME=compose uninstall_backup_timer ) >/dev/null 2>&1
-if [ ! -e "$bt" ] && [ ! -s "$STUB_LOG" ]; then pass I.verbund-no-op; else fail I.verbund-no-op "Datei oder Aufruf im Verbund"; fi
-_u_stop_unit() { echo "stop $*" >> "$W/ustop"; }
-: > "$W/ustop"; ( uninstall_backup_timer ) >/dev/null 2>&1
-eq I.abbau-timer-und-service 'stop lifeagents-backup.timer 1 stop lifeagents-backup.service 1' "$(tr '\n' ' ' < "$W/ustop" | sed 's/ $//')"
-
-# alte crontab-Zeile: genau diese Zeile geht, alles andere bleibt (Attrappe: der Speicher ist eine Datei)
-cat > "$W/bin/crontab" <<'STUB'
-#!/usr/bin/env bash
-store="$CRON_STORE"
-case "$*" in
-  "-l -u root") [ -f "$store" ] || exit 1; cat "$store" ;;
-  "-u root "*) cp "$3" "$store"; echo x >> "$store.writes" ;;
-  *) exit 2 ;;
-esac
-STUB
-chmod +x "$W/bin/crontab"; export CRON_STORE="$W/crontab.store"
-LEGACY='30 3 * * * cd /root && lifeagents backup export --notify-telegram >> /var/log/lifeagents-backup.log 2>&1'
-printf 'MAILTO=owner@example.test\n%s\n0 5 * * * /usr/local/bin/other-job\n' "$LEGACY" > "$CRON_STORE"; rm -f "$CRON_STORE.writes"
-out="$( remove_legacy_backup_cron 2>&1 )"
-eq I.cron-nur-diese-zeile-weg $'MAILTO=owner@example.test\n0 5 * * * /usr/local/bin/other-job' "$(cat "$CRON_STORE")"
-case "$out" in *"Alte Sicherungs-Zeile aus der root-crontab entfernt"*) pass I.cron-protokoll-vermerk ;; *) fail I.cron-protokoll-vermerk "$out" ;; esac
-rm -f "$CRON_STORE.writes"; out="$( remove_legacy_backup_cron 2>&1 )"
-if [ -z "$out" ] && [ ! -e "$CRON_STORE.writes" ]; then pass I.cron-zweitlauf-still-ohne-schreiben; else fail I.cron-zweitlauf-still-ohne-schreiben "Ausgabe '$out'"; fi
-printf '45 3 * * * cd /root && lifeagents backup export --notify-telegram >> /var/log/lifeagents-backup.log 2>&1\n# %s\n' "$LEGACY" > "$CRON_STORE"; cp "$CRON_STORE" "$W/cron.before"
-out="$( remove_legacy_backup_cron 2>&1 )"
-if cmp -s "$CRON_STORE" "$W/cron.before" && [ -z "$out" ]; then pass I.cron-abgewandelte-zeile-bleibt; else fail I.cron-abgewandelte-zeile-bleibt "veraendert"; fi
-rm -f "$CRON_STORE"; out="$( remove_legacy_backup_cron 2>&1 )"
-if [ -z "$out" ] && [ ! -e "$CRON_STORE" ]; then pass I.cron-ohne-crontab-still; else fail I.cron-ohne-crontab-still "$out"; fi
-printf '%s\n' "$LEGACY" > "$CRON_STORE"; out="$( LIFEAGENTS_RUNTIME=compose remove_legacy_backup_cron 2>&1 )"
-if [ "$(cat "$CRON_STORE")" = "$LEGACY" ]; then pass I.cron-verbund-no-op; else fail I.cron-verbund-no-op "Zeile im Verbund entfernt"; fi
-out="$( svc_is_active() { return 1; }; remove_legacy_backup_cron 2>&1 )"
-if [ "$(cat "$CRON_STORE")" = "$LEGACY" ] && [ -z "$out" ]; then pass I.cron-bleibt-ohne-laufenden-timer; else fail I.cron-bleibt-ohne-laufenden-timer "Zeile trotz inaktivem Timer entfernt"; fi
-eq I.standard-ordner-getrennt-von-vorab-sicherungen '/var/backups/lifeagents/daily' "$BACKUP_LOCAL_DIR"
+# ---------------------------------------------------------------------------- I: Sicherungs-Takt (backup_cli.sh)
 ( backup_cli help 2>&1 ) > "$W/help.out" 2>&1 || true
 if grep -q 'crontab' "$W/help.out"; then fail I.hilfe-ohne-crontab-empfehlung "$(grep crontab "$W/help.out")"; else pass I.hilfe-ohne-crontab-empfehlung; fi
 
@@ -1551,37 +1438,17 @@ eq I.nach-letzter-uhrzeit-gesichert-nicht-faellig none "$(due "$_two")"
 env_upsert "$_bs" LAST_OK "$(( $(date +%s) - 3 * 3600 ))"
 eq I.vor-letzter-uhrzeit-gesichert-faellig due "$(due "$_two")"
 
-# Chat-Hinweis im klassischen Betrieb: derselbe Rahmen (2 Tage, nur tagsueber, 20 h Sperre), aber LXC-Texte ohne Start-App.
-lxc_note() {   # lxc_note <grund> [<sprache>] -> Text der Telegram-Nachricht
-  ( _pkg_dir() { printf "%s" "$ROOT/packages"; }; BACKUP_STATE_FILE="$W/lxc.state"; : > "$BACKUP_STATE_FILE"; BACKUP_NOTIFY_HOURS=00-23; BACKUP_LOCAL_DIR=/srv/sicherung; _BACKUP_LANG="${2:-de}"
-    notify_owner_telegram() { printf '%s' "$1" > "$W/lxc.note"; }
+# Chat-Hinweis im Verbund: Texte mit der Start-App.
+bk_note() {   # bk_note <grund> -> Text der Telegram-Nachricht
+  ( _pkg_dir() { printf "%s" "$ROOT/packages"; }; BACKUP_STATE_FILE="$W/bkn.state"; : > "$BACKUP_STATE_FILE"; BACKUP_NOTIFY_HOURS=00-23; _BACKUP_LANG=de
+    LIFEAGENTS_RUNTIME=compose
+    notify_owner_telegram() { printf '%s' "$1" > "$W/bkn.note"; }
     env_upsert "$BACKUP_STATE_FILE" LAST_OK "$(( $(date +%s) - 3 * 86400 ))"; env_upsert "$BACKUP_STATE_FILE" LAST_FAIL_REASON "$1"
-    rm -f "$W/lxc.note"; _bkp_stale_notify; cat "$W/lxc.note" 2>/dev/null )
+    rm -f "$W/bkn.note"; _bkp_stale_notify; cat "$W/bkn.note" 2>/dev/null )
 }
-for g in write key dump encrypt busy; do
-  t="$(lxc_note "$g")"
-  case "$t" in *"Start-App"*|*"Sicherungsordner ändern"*) fail "I.hinweis-lxc-ohne-start-app:$g" "$t" ;; *"auf dem Server"*|*"Auf dem Server"*) pass "I.hinweis-lxc-ohne-start-app:$g" ;; *) fail "I.hinweis-lxc-ohne-start-app:$g" "kein LXC-Text: $t" ;; esac
-done
-case "$(lxc_note write)" in *"/srv/sicherung"*"voll oder schreibgeschützt"*) pass I.hinweis-lxc-schreibfehler-nennt-ordner ;; *) fail I.hinweis-lxc-schreibfehler-nennt-ordner "$(lxc_note write)" ;; esac
-case "$(lxc_note dump)" in *"journalctl -u lifeagents-backup"*"Anleitung:"*) pass I.hinweis-lxc-verweist-auf-protokoll ;; *) fail I.hinweis-lxc-verweist-auf-protokoll "$(lxc_note dump)" ;; esac
-case "$(lxc_note key en)" in *"backup key is missing"*"journalctl"*) pass I.hinweis-lxc-englisch ;; *) fail I.hinweis-lxc-englisch "$(lxc_note key en)" ;; esac
-# Verbund bleibt bei den Start-App-Texten.
-case "$( LIFEAGENTS_RUNTIME=compose lxc_note key )" in *"Start-App"*) pass I.hinweis-verbund-unveraendert ;; *) fail I.hinweis-verbund-unveraendert "$( LIFEAGENTS_RUNTIME=compose lxc_note key )" ;; esac
-# backup auto (klassisch) ruft den Hinweis nach jedem Versuch: Ordner nicht anlegbar, Export gescheitert, Erfolg.
-na() {   # na <ordner> <export-rc> -> "<Hinweis-Pruefungen>/<Rotationen>"
-  ( BACKUP_LOCAL_DIR="$1"; rm -f "$W/na.n" "$W/na.r"; : > "$W/na.n"; : > "$W/na.r"
-    _rc="$2"; _bkp_stale_notify() { echo x >> "$W/na.n"; }; backup_cmd_export() { return "$_rc"; }; _bkp_key() { printf k; }
-    _bkp_local_rotate() { echo r >> "$W/na.r"; }
-    BACKUP_STATE_FILE="$W/na.state"; : > "$BACKUP_STATE_FILE"
-    _bkp_auto_local 0 >/dev/null 2>&1; printf '%s/%s' "$(wc -l < "$W/na.n" | tr -d ' ')" "$(wc -l < "$W/na.r" | tr -d ' ')" )
-}
-eq I.auto-ordner-nicht-anlegbar-hinweis-ohne-rotation 1/0 "$(na /proc/nirgends/x 0)"
-eq I.auto-export-gescheitert-hinweis-ohne-rotation 1/0 "$(na "$W/na.dir" 1)"
-eq I.auto-erfolg-rotiert-und-hinweis 1/1 "$(na "$W/na.dir2" 0)"
-eq I.auto-hinweis-nicht-faellig-kein-aufruf 0 "$( ( BACKUP_LOCAL_DIR="$W/na.dir3"; rm -f "$W/na.n"; _bkp_stale_notify() { echo x >> "$W/na.n"; }; _bkp_auto_due() { return 1; }; _bkp_auto_local 1 >/dev/null 2>&1; cat "$W/na.n" 2>/dev/null | wc -l | tr -d ' ' ) )"
+case "$(bk_note key)" in *"Start-App"*) pass I.hinweis-verbund-unveraendert ;; *) fail I.hinweis-verbund-unveraendert "$(bk_note key)" ;; esac
 
-# R  Netz-Wiederholung: rt_stack_up versucht es bis zu dreimal (Registry-Limit, Aussetzer); add_apt_key laedt erst in eine Datei
-#    und schaltet curl-Wiederholung auch fuer curl 18 ein (kein halber Schluessel in gpg).
+# R  Netz-Wiederholung: rt_stack_up versucht es bis zu dreimal (Registry-Limit, Aussetzer).
 rt_try() {   # rt_try <fehlschlaege-vor-erfolg> -> "<rc>/<aufrufe>"
   ( : > "$W/rt.n"; RT_UP_RETRY_DELAY=0; _fails="$1"
     _rt_compose() { echo x >> "$W/rt.n"; [ "$(wc -l < "$W/rt.n" | tr -d ' ')" -gt "$_fails" ]; }
@@ -1592,13 +1459,6 @@ eq R.up-gelingt-sofort 0/1 "$(rt_try 0)"
 eq R.up-zweiter-versuch 0/2 "$(rt_try 1)"
 eq R.up-dritter-versuch 0/3 "$(rt_try 2)"
 eq R.up-gibt-nach-drei-versuchen-auf 1/3 "$(rt_try 9)"
-mkdir -p "$W/akbin"
-printf '#!/usr/bin/env bash\nprintf "%%s " "$@" > "%s/curl.args"\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && { printf KEY > "$2"; }; shift; done\n' "$W" > "$W/akbin/curl"
-printf '#!/usr/bin/env bash\ncat > "$4"\n' > "$W/akbin/gpg"
-chmod +x "$W/akbin/curl" "$W/akbin/gpg"
-( PATH="$W/akbin:$PATH"; add_apt_key https://example.invalid/k.asc "$W/ak/key.gpg" ) >/dev/null 2>&1
-eq R.apt-key-curl-wiederholt-auch-curl18 1 "$(grep -c -e '--retry-all-errors' "$W/curl.args" 2>/dev/null)"
-eq R.apt-key-landet-vollstaendig-im-schluesselbund KEY "$(cat "$W/ak/key.gpg" 2>/dev/null)"
 
 # D  doctor im Docker-Verbund: Alter von Release-Check und Sicherungs-Versuch (Tick-Zustand), Tunnel (Tailscale).
 #    Echter Code von doctor.sh in einer Teilschale; nur Docker-Wrapper und Zeit-Dateien sind Attrappen.
@@ -1846,29 +1706,7 @@ fail=0' "$(dt_run 900 belegt)"
 eq D.tick-sperre-belegt-ueber-zeitgrenze-rot 'fail=1' "$(dt_run 8000 belegt | tail -n1)"
 
 
-# H  doctor: ein Dienst laeuft noch mit dem alten Node (apt hat die Datei ersetzt, der Neustart blieb aus). Erkennung ueber
-#    /proc/<pid>/exe = "…/node (deleted)"; die Probe-Wurzel ist ersetzbar, sonst echter Code von doctor.sh.
-hp() {   # hp <pid> <exe-ziel> <cmdline> -> Eintrag im Attrappen-/proc
-  local parts; read -ra parts <<<"$3"
-  mkdir -p "$W/hproc/$1"; ln -sfn "$2" "$W/hproc/$1/exe"; printf '%s\0' "${parts[@]}" > "$W/hproc/$1/cmdline"
-}
-hd() {   # hd <compose:0|1> -> Ausgabe von _doctor_node_stale + fail=<n>
-  ( . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1
-    _fail=0; DOCTOR_PROC_ROOT="$W/hproc"; id() { echo 0; }
-    if [ "$1" = 1 ]; then LIFEAGENTS_RUNTIME=compose; else unset LIFEAGENTS_RUNTIME; fi
-    _doctor_node_stale; echo "fail=$_fail" )
-}
-rm -rf "$W/hproc"; hp 101 /usr/bin/node 'node /usr/lib/node_modules/n8n/bin/n8n start'; hp 102 /usr/bin/node 'node /opt/lifeagents/llm_gateway/server.js'; hp 103 /usr/bin/bash 'bash'
-eq H.alles-aktuell-still 'fail=0' "$(hd 0)"
-hp 101 '/usr/bin/node (deleted)' 'node /usr/lib/node_modules/n8n/bin/n8n start'
-eq H.n8n-alter-node-warnt '  [WARN] Node.js: n8n läuft noch mit der alten Version — ein Neustart steht aus (Abhilfe: '"'lifeagents update'"' oder '"'systemctl restart n8n'"')
-fail=0' "$(hd 0)"
-hp 102 '/usr/bin/node (deleted)' 'node /opt/lifeagents/llm_gateway/server.js'
-eq H.beide-alt-nennt-beide '  [WARN] Node.js: n8n, LLM-Gateway laufen noch mit der alten Version — ein Neustart steht aus (Abhilfe: '"'lifeagents update'"' oder '"'systemctl restart n8n lifeagents-llm-gateway'"')
-fail=0' "$(hd 0)"
-eq H.verbund-still 'fail=0' "$(hd 1)"
-
-# ---------------------------------------------------------------------------- KZ: Zeitgrenzen im Tick (wie die drei Units)
+# ---------------------------------------------------------------------------- KZ: Zeitgrenzen im Tick
 # Ein haengender Schritt (Auftraege, Check, Sicherung) wird nach seiner Grenze beendet, samt Kindprozessen; die anderen
 # Schritte laufen weiter. Attrappen auf beiden Ebenen (Shell-Funktion und CLI), damit der Fall vom Aufrufweg unabhaengig ist.
 # real-path-test: none (Zeitgrenze im echten Verbund: Runde 8 im Bericht ob)
@@ -1888,7 +1726,7 @@ STUB
 } > "$W/kzbin/lifeagents"
 chmod +x "$W/kzbin/lifeagents"
 kz_case() (   # kz_case <haengender-schritt> -> "<sekunden>|<log>|<kind-lebt?>"
-  local KZ_DIR="$W/kz" KZ_HANG="$1"; rt_is_compose() { return 0; }; _ur_cli() { printf "%s" "$W/kzbin/lifeagents"; }
+  local KZ_DIR="$W/kz" KZ_HANG="$1"; _ur_cli() { printf "%s" "$W/kzbin/lifeagents"; }
   rm -rf "$KZ_DIR"; mkdir -p "$KZ_DIR"; printf "%s" "$KZ_HANG" > "$KZ_DIR/hang"
   _kz() { if [ "$KZ_HANG" = "$1" ]; then sleep 30 & echo $! > "$KZ_DIR/child.pid"; wait; fi; echo "$1" >> "$KZ_DIR/log"; }
   update_run_requested() { _kz run; }; update_check() { _kz check; }
@@ -1908,17 +1746,17 @@ eq KZ.sicherung-haengt-tick-endet '1|run idle check|nein' "$(kz_case backup)"
 # Berichte und Knoepfe haben eine eigene kurze Grenze: haengen sie, warten Check und Sicherung nicht die 2 h des Auftrags-Schritts
 # (hier 20 s), sondern nur UPDATE_IDLE_TIMEOUT_S.
 eq KZ.knoepfe-haengen-kurze-grenze '1|run check backup|nein' "$(KZ_RUN_S=20 kz_case idle)"
-# Der Auftrags-Schritt ohne Auftrag: klassisch (Timer-Unit, ein Prozess) erledigt er Berichte und Knoepfe selbst, mit --no-idle
+# Der Auftrags-Schritt ohne Auftrag: von Hand (`update --run-requested`) erledigt er Berichte und Knoepfe selbst, mit --no-idle
 # (Tick) nicht. Der eigene Schritt `--idle` schweigt, solange ein master-Wechsel offen ist oder ein Update die Sperre haelt.
 kz_idle() (   # kz_idle <run|idle> [arg] [swap|lock] -> aufgerufene Teile
   local kzi_mode="${3:-}"
   require_root() { :; }; lifeagents_db_name() { echo n8n; }; heartbeat_record() { :; }; update_lock_acquire() { return 0; }
-  rt_is_compose() { return 0; }; master_swap_pending() { [ "$kzi_mode" = swap ]; }; update_lock_free() { [ "$kzi_mode" != lock ]; }
+  master_swap_pending() { [ "$kzi_mode" = swap ]; }; update_lock_free() { [ "$kzi_mode" != lock ]; }
   _ur_swap_continue() { printf 'swap '; }; _ur_installed() { echo v9.0.0; }; _ur_sql() { printf '{"claimed":null}'; }
   _ur_reports_flush() { printf 'flush '; }; _ur_menu_refresh() { printf 'menu '; }; UPGRADE_MARKER="$W/kz-kein-merkzettel"
   if [ "$1" = run ]; then update_run_requested "${2:-}"; else update_idle; fi
 )
-eq KZ.auftrag-ohne-auftrag-klassisch-alles 'flush menu ' "$(kz_idle run)"
+eq KZ.auftrag-ohne-auftrag-alles 'flush menu ' "$(kz_idle run)"
 eq KZ.auftrag-no-idle-ohne-knoepfe '' "$(kz_idle run --no-idle)"
 eq KZ.idle-berichte-und-knoepfe 'flush menu ' "$(kz_idle idle '' '')"
 eq KZ.idle-still-bei-offenem-wechsel '' "$(kz_idle idle '' swap)"
@@ -1926,7 +1764,7 @@ eq KZ.idle-still-bei-belegter-sperre '' "$(kz_idle idle '' lock)"
 # Nach einer Sicherung, die an ihrer Grenze endete, wartet der Tick BACKUP_RETRY_AFTER_TIMEOUT_S statt einer Stunde; danach und
 # nach einem normalen Ende gilt wieder der Stunden-Abstand.
 kz_pause() (   # -> "<marker nach haenger>|<sicherung nach 1 h?>|<nach 5 h?>|<marker danach>"
-  local KZ_DIR="$W/kz" KZ_HANG=backup; rt_is_compose() { return 0; }; _ur_cli() { printf "%s" "$W/kzbin/lifeagents"; }
+  local KZ_DIR="$W/kz" KZ_HANG=backup; _ur_cli() { printf "%s" "$W/kzbin/lifeagents"; }
   rm -rf "$KZ_DIR"; mkdir -p "$KZ_DIR"; printf backup > "$KZ_DIR/hang"
   update_run_requested() { :; }; update_check() { :; }; require_root() { :; }; _ur_alert() { :; }; heartbeat_record() { :; }
   lifeagents_version_marker() { printf '%s' "$KZ_DIR/V"; }; echo v9.0.0 > "$KZ_DIR/V"
@@ -1961,7 +1799,7 @@ kz_outer() (   # -> "<sekunden-ok>|<kind-lebt?>"
 eq KZ.ganzer-tick-hat-zeitgrenze '1|nein' "$(kz_outer)"
 # SIGTERM (docker stop, Neuanlage durch den Helfer) erreicht den laufenden Schritt, nicht erst SIGKILL nach 10 s.
 kz_term() (
-  local KZ_DIR="$W/kz"; rt_is_compose() { return 0; }; _ur_cli() { printf "%s" "$W/kzbin/lifeagents"; }
+  local KZ_DIR="$W/kz"; _ur_cli() { printf "%s" "$W/kzbin/lifeagents"; }
   rm -rf "$KZ_DIR"; mkdir -p "$KZ_DIR"; printf run > "$KZ_DIR/hang"
   update_run_requested() { sleep 30 & echo $! > "$KZ_DIR/child.pid"; wait; }
   require_root() { :; }; _ur_alert() { :; }
@@ -1993,7 +1831,7 @@ eq KZ.unterbrochen-rueckweg-n8n-wieder-an n8n "$(kz_intr rollback)"
 # Compose); anchor nie. Wird edge neu angelegt, muss tailscale (in seinem Namensraum) mit. Attrappe: docker (STUB_LOG).
 # real-path-test: none (Neuanlage im echten Verbund: Runde 8 im Bericht ob)
 kr_case() (   # kr_case <laufend> <edge-id-vorher> <edge-id-nachher> -> Compose-up-Aufrufe
-  rt_is_compose() { return 0; }; export STUB_RUNNING="$1"
+  export STUB_RUNNING="$1"
   rt_container_id() { if [ -s "$W/kr.after" ]; then cat "$W/kr.after"; else printf '%s' "$KR_BEFORE"; fi; }
   KR_BEFORE="$2"; rm -f "$W/kr.after"; : > "$STUB_LOG"
   _rt_compose() { echo "$*" >> "$W/kr.calls"; printf '%s' "$KR_AFTER" > "$W/kr.after"; }
@@ -2036,7 +1874,8 @@ eq KL.junge-bleiben-alle 14 "$(kl_young)"
 # nicht ladbar), muss im alten master scheitern: kein Helfer, kein Zustand, der alte Stand laeuft unveraendert.
 # real-path-test: none (Wechsel im echten Verbund: Runde 8 im Bericht ob)
 sv_case() (   # sv_case <pg-major-der-daten> <stub-fail> -> "<rc>|<zustand?>|<helfer?>|<grund>"
-  rt_is_compose() { return 0; }; export STUB_PG_MAJOR="$1" STUB_FAIL="$2" STUB_IMAGE_PRESENT=0
+  # hand-injected: Antworten der docker-Attrappe (Daten-Hauptversion, Fehlerstelle, Abbild schon da), keine Werte des geprueften Codes
+  export STUB_PG_MAJOR="$1" STUB_FAIL="$2" STUB_IMAGE_PRESENT=0
   # hand-injected: Antwort der docker-Attrappe auf 'compose config' (PostgreSQL-Pin des neuen Stands), kein Wert des geprueften Codes
   export STUB_CONFIG_JSON='{"services":{"postgres":{"image":"postgres:17@sha256:cccc"}}}'
   rt_image_ensure() { return 0; }; unset LIFEAGENTS_UPDATE_LOCK_HELD
@@ -2052,12 +1891,12 @@ eq SV.abbilder-nicht-ladbar-bricht-vorher-ab '1|nein|nein|net' "$(sv_case 17 '|p
 case "$(sv_case 17 '')" in 0\|ja\|ja\|*) pass SV.alles-da-wechsel-startet ;; *) fail SV.alles-da-wechsel-startet "$(sv_case 17 '')" ;; esac
 rm -rf "$SWAP_DIR"
 
-# ---------------------------------------------------------------------------- KB: Sicherung im Tick wie lifeagents-backup.timer
+# ---------------------------------------------------------------------------- KB: Sicherung im Tick
 # Ab BACKUP_AUTO_AT stuendlich `backup auto --scheduled`; ob heute schon gesichert ist, entscheidet backup.state (LAST_OK).
 # Ohne gewaehlten Ordner kommt so tagsueber der Hinweis an (der 03:30-Lauf liegt ausserhalb von 09-20 Uhr), und ein Lauf, der
 # ohne Fehler-Vermerk endete (Zeitgrenze, Neustart des master), wird nachgeholt statt erst morgen.
 kb_tick() (   # kb_tick <LAST_OK> <LAST_FAIL> <LAST_FAIL_REASON> -> CLI-Aufrufe der Sicherung
-  rt_is_compose() { return 0; }; _ur_cli() { printf '%s' "$W/bin/lifeagents"; }; require_root() { :; }
+  _ur_cli() { printf '%s' "$W/bin/lifeagents"; }; require_root() { :; }
   local d="$W/kb"; rm -rf "$d"; mkdir -p "$d"
   lifeagents_version_marker() { printf '%s' "$W/kb/V"; }; echo v9.0.0 > "$d/V"
   lifeagents_env_file() { printf '%s' "$W/kb/core.env"; }; printf 'HOUSEHOLD_TIMEZONE=UTC\n' > "$d/core.env"
@@ -2073,7 +1912,7 @@ eq KB.ohne-ordner-stuendlich-mit-hinweis 'cli backup auto --scheduled;' "$(kb_ti
 eq KB.lauf-ohne-vermerk-wird-nachgeholt 'cli backup auto --scheduled;' "$(kb_tick 100 '' '')"
 # Die Entscheidung "heute schon gesichert?" trifft --scheduled auch im Verbund; faellig ohne Ordner -> Vermerk + Hinweis-Pruefung.
 kb_auto() (   # kb_auto <faellig 0|1> -> "<grund>|<hinweis-aufrufe>"
-  rt_is_compose() { return 0; }; local d="$W/kba"; rm -rf "$d"; mkdir -p "$d"; BACKUP_STATE_FILE="$d/b.state"
+  local d="$W/kba"; rm -rf "$d"; mkdir -p "$d"; BACKUP_STATE_FILE="$d/b.state"
   _bkp_auto_due() { [ "$KB_DUE" = 1 ]; }; _bkp_host_dir() { :; }; _bkp_resolve_db() { :; }
   _bkp_stale_notify() { echo n >> "$d/n"; }; KB_DUE="$1"
   backup_cmd_auto --scheduled >/dev/null 2>&1
@@ -2084,30 +1923,27 @@ eq KB.geplant-faellig-ohne-ordner 'nofolder|1' "$(kb_auto 1)"
 
 # ---------------------------------------------------------------------------- RB: Rueckweg im Verbund aus einem Stand ohne Release-Tag
 # Im Verbund ist der vorherige Stand das vorherige master-Image samt compose.yml (Merkzettel), kein Download: ein Bestand mit
-# VERSION 'dev' (Image ohne -Version gebaut) kommt so zurueck. Klassisch bleibt ein Tag Pflicht (install.sh des Vorgaengers).
-rb_case() (   # rb_case <compose 0|1> <from_release> -> erreicht | abbruch:<meldung>
+# VERSION 'dev' (Image ohne -Version gebaut) kommt so zurueck.
+rb_case() (   # rb_case <from_release> -> erreicht | abbruch:<meldung>
   local d="$W/rb"; rm -rf "$d"; mkdir -p "$d"
-  if [ "$1" = 1 ]; then rt_is_compose() { return 0; }; else rt_is_compose() { return 1; }; fi
   require_root() { :; }; lifeagents_db_name() { :; }; N8N_DB_NAME=n8n
   UPGRADE_MARKER="$d/upgrade.pending"; printf 'x' > "$d/b.dump.gpg"; printf 'services: {}\n' > "$d/b.compose.yml"
   printf 'FROM_RELEASE=%s\nBACKUP=%s\nKEY_TABLE=core.backup_key\nFROM_MASTER_IMAGE=reg.example/master@sha256:dddd\nFROM_COMPOSE=%s\n' \
-    "$2" "$d/b.dump.gpg" "$d/b.compose.yml" > "$UPGRADE_MARKER"
+    "$1" "$d/b.dump.gpg" "$d/b.compose.yml" > "$UPGRADE_MARKER"
   update_lock_acquire() { echo erreicht > "$d/out"; return 1; }
   die() { [ -s "$d/out" ] || printf 'abbruch:%s' "$*" > "$d/out"; exit 1; }; die_because() { shift; die "$@"; }
   ( upgrade_rollback --yes ) >/dev/null 2>&1
-  [ "$1" = 1 ] || ( upgrade_rollback ) >/dev/null 2>&1 </dev/null
   head -c 60 "$d/out"
 )
-eq RB.verbund-dev-kommt-zurueck erreicht "$(rb_case 1 dev)"
-case "$(rb_case 0 dev)" in abbruch:*) pass RB.klassisch-dev-ohne-rueckweg ;; *) fail RB.klassisch-dev-ohne-rueckweg "$(rb_case 0 dev)" ;; esac
-case "$(rb_case 1 '')" in abbruch:*) pass RB.verbund-ohne-version-abbruch ;; *) fail RB.verbund-ohne-version-abbruch "$(rb_case 1 '')" ;; esac
+eq RB.verbund-dev-kommt-zurueck erreicht "$(rb_case dev)"
+case "$(rb_case '')" in abbruch:*) pass RB.verbund-ohne-version-abbruch ;; *) fail RB.verbund-ohne-version-abbruch "$(rb_case '')" ;; esac
 
 # ---------------------------------------------------------------------------- KU: unterbrochenes Update ohne master-Wechsel
 # Starb der Lauf (Zeitgrenze, Neustart) nach upgrade_prepare, steht n8n; der naechste Runner schliesst den Auftrag als
 # interrupted und startet n8n wieder (der Merkzettel bleibt, das naechste Update setzt fort).
 ku_case() (   # ku_case <merkzettel 0|1> <recovered-json> -> gestartete Dienste
   local d="$W/ku"; rm -rf "$d"; mkdir -p "$d"; UPGRADE_MARKER="$d/upgrade.pending"; [ "$1" = 1 ] && : > "$UPGRADE_MARKER"
-  require_root() { :; }; lifeagents_db_name() { :; }; update_lock_acquire() { return 0; }; rt_is_compose() { return 1; }
+  require_root() { :; }; lifeagents_db_name() { :; }; update_lock_acquire() { return 0; }; master_swap_pending() { return 1; }
   _ur_installed() { printf v9.0.0; }; _ur_reports_flush() { :; }; _ur_menu_refresh() { :; }; _ur_alert() { :; }
   _ur_sql() { printf '{"recovered":%s,"claimed":null}' "$KU_REC"; }; KU_REC="$2"
   svc_start() { echo "$*" >> "$d/s"; }
@@ -2155,7 +1991,7 @@ eq UO.weitergabe-mit-wert '0|latest --packages=finance' "$(uo_case --packages=fi
 eq UO.weitergabe-wert-fehlt '1|' "$(uo_case --domain)"
 uo_rb() (   # uo_rb <args…> -> "<rc>|<weiter?>"
   require_root() { :; }; lifeagents_db_name() { printf weiter > "$W/uo.rb"; exit 7; }
-  die() { exit 1; }; rt_is_compose() { return 0; }; rm -f "$W/uo.rb"; local rc=0
+  die() { exit 1; }; rm -f "$W/uo.rb"; local rc=0
   ( upgrade_rollback "$@" ) >/dev/null 2>&1 || rc=$?
   printf '%s|%s' "$rc" "$(cat "$W/uo.rb" 2>/dev/null)"
 )
@@ -2195,10 +2031,10 @@ vh_env() {   # vh_env <profil|-> <VERSION|-fehlt|-leer> -> core.env + VERSION un
   case "$2" in -fehlt) ;; -leer) : > "$W/vh/lib/VERSION" ;; *) printf '%s\n' "$2" > "$W/vh/lib/VERSION" ;; esac
 }
 vh_ver() { if [ -e "$W/vh/lib/VERSION" ]; then head -n1 "$W/vh/lib/VERSION"; else echo fehlt; fi; }
-vh_case() (   # vh_case <profil> <VERSION> <env-tag> <etikett> [systemd] -> "<rc>|<VERSION danach>|<docker-aufrufe>"
+vh_case() (   # vh_case <profil> <VERSION> <env-tag> <etikett> -> "<rc>|<VERSION danach>|<docker-aufrufe>"
   vh_env "$1" "$2"; : > "$STUB_LOG"
   # hand-injected: Umgebung und Etikett des master-Abbilds sind die Eingabe des Falls (echter Weg: genericity.yml Schritt "Update aus dev")
-  export LIFEAGENTS_DIR="$W/vh/etc" LIFEAGENTS_RUNTIME="${5:-compose}" STUB_REL_ENV="$3" STUB_REL_LABEL="$4"
+  export LIFEAGENTS_DIR="$W/vh/etc" LIFEAGENTS_RUNTIME=compose STUB_REL_ENV="$3" STUB_REL_LABEL="$4"
   lifeagents_version_marker() { printf '%s' "$W/vh/lib/VERSION"; }; lifeagents_env_file() { printf '%s/%s.env' "$W/vh/etc" "$1"; }
   local rc=0; lifeagents_version_heal >/dev/null 2>&1 || rc=$?
   printf '%s|%s|%s' "$rc" "$(vh_ver)" "$(grep -c '^docker' "$STUB_LOG")"
@@ -2213,7 +2049,6 @@ eq VH.entwickler-stand-bleibt '0|dev-0123abc|0' "$(vh_case release dev-0123abc v
 eq VH.release-bleibt '0|v1.2.3|0' "$(vh_case release v1.2.3 v9.0.0 '')"
 eq VH.dev-profil-unberuehrt '0|dev|0' "$(vh_case dev dev v9.0.0 '')"
 eq VH.ohne-installation-nichts '0|fehlt|0' "$(vh_case release -fehlt v9.0.0 '')"
-eq VH.klassisch-keine-quelle '1|dev|0' "$(vh_case release dev v9.0.0 '' systemd)"
 # Vorab-Release (vX.Y.Z-<suffix>, Probe-Maschinen): eine Versionsnummer wie dev-<rev>, aus dem Abbild uebernehmbar; ein
 # kaputtes Suffix bleibt keine.
 eq VH.vorab-bleibt '0|v0.51.0-rc.1|0' "$(vh_case release v0.51.0-rc.1 v9.0.0 '')"
@@ -2254,10 +2089,10 @@ eq VH.cli-auftrag-heilt-vorher 'v9.0.0|run ' "$(vh_cli --run-requested)"
 eq VH.cli-hilfe-aendert-nichts 'dev|' "$(vh_cli --help)"
 
 # provision.sh: ein Release-Lauf ohne Versionsnummer nimmt die des Abbilds oder bricht vor jeder Aenderung ab.
-vh_resolve() (   # vh_resolve <profil> <RELEASE_TAG|-> <env-tag> [systemd] -> "<rc>|<RELEASE_TAG>|<reason_code>"
+vh_resolve() (   # vh_resolve <profil> <RELEASE_TAG|-> <env-tag> -> "<rc>|<RELEASE_TAG>|<reason_code>"
   # Eigener bash-Prozess: die_because schreibt den Grund nur in der Haupt-Shell (wie in provision.sh main).
   # hand-injected: Umgebung und Etikett des master-Abbilds sind die Eingabe des Falls (echter Weg: genericity.yml Schritt "Update aus dev")
-  export LIFEAGENTS_RUNTIME="${4:-compose}" STUB_REL_ENV="$3" STUB_REL_LABEL='' LIFEAGENTS_RESULT_FILE="$W/vh.result"
+  export LIFEAGENTS_RUNTIME=compose STUB_REL_ENV="$3" STUB_REL_LABEL='' LIFEAGENTS_RESULT_FILE="$W/vh.result"
   rm -f "$W/vh.result"; if [ "$2" = - ]; then unset RELEASE_TAG; else export RELEASE_TAG="$2"; fi
   local rc=0 tag
   tag="$(bash -c '. "$1/provisioning/lib/common.sh"; release_tag_resolve "$2" 2>/dev/null; printf "%s" "${RELEASE_TAG:-}"' _ "$ROOT" "$1")" || rc=$?
@@ -2266,13 +2101,53 @@ vh_resolve() (   # vh_resolve <profil> <RELEASE_TAG|-> <env-tag> [systemd] -> "<
 eq VH.lauf-dev-nimmt-abbild-tag '0|v9.0.0|' "$(vh_resolve release dev v9.0.0)"
 eq VH.lauf-ohne-tag-nimmt-abbild-tag '0|v9.0.0|' "$(vh_resolve release - v9.0.0)"
 eq VH.lauf-ohne-quelle-bricht-ab '1||no_version' "$(vh_resolve release dev dev)"
-eq VH.lauf-klassisch-ohne-tag-bricht-ab '1||no_version' "$(vh_resolve release dev v9.0.0 systemd)"
 eq VH.lauf-entwickler-stand-bleibt '0|dev-0123abc|' "$(vh_resolve release dev-0123abc v9.0.0)"
 eq VH.lauf-dev-profil-unberuehrt '0|dev|' "$(vh_resolve dev dev v9.0.0)"
-# Probe mit Vorab-Release: install.sh --version / setup.sh uebergeben das Vorab-Tag bzw. das Abbild traegt es.
+# Probe mit Vorab-Release: setup.sh uebergibt das Vorab-Tag bzw. das Abbild traegt es.
 eq VH.lauf-vorab-tag-bleibt '0|v0.51.0-rc.1|' "$(vh_resolve release v0.51.0-rc.1 v9.0.0)"
 eq VH.lauf-dev-nimmt-vorab-abbild-tag '0|v0.51.0-rc.1|' "$(vh_resolve release dev v0.51.0-rc.1)"
 eq VH.lauf-kaputtes-suffix-bricht-ab '1||no_version' "$(vh_resolve release v0.51.0- v0.51.0-)"
+
+# RS: Rest-Schutz einer klassischen Installation (classic_install_guard): Abbruch vor jeder Aenderung mit master_image und
+# changed=false, den die alte DB als "nichts geaendert, kein Neuversuch" meldet (tests/db/core/test_fn_update_requests.sql 15).
+# Der Verbund laeuft durch; /etc/lifeagents/core.env ist kein Merkmal (liegt in jedem master).
+rs_guard() (   # rs_guard <LIFEAGENTS_RUNTIME|-> <unit-pfad> -> "<rc>|<status>|<reason_code>|<changed>"
+  # hand-injected: die Betriebsart ist die Eingabe des Falls (echter Weg: RS.provision-* unten und genericity.yml compose-stack-ops)
+  rm -f "$W/rs.result"; export LIFEAGENTS_RESULT_FILE="$W/rs.result"
+  if [ "$1" = - ]; then unset LIFEAGENTS_RUNTIME; else export LIFEAGENTS_RUNTIME="$1"; fi
+  local rc=0
+  bash -c '. "$1/provisioning/lib/common.sh"; classic_install_guard "$2"' _ "$ROOT" "$2" 2>/dev/null || rc=$?
+  printf '%s|%s|%s|%s' "$rc" "$(read_env_value "$W/rs.result" status 2>/dev/null)" \
+    "$(read_env_value "$W/rs.result" reason_code 2>/dev/null)" "$(read_env_value "$W/rs.result" changed 2>/dev/null)"
+)
+: > "$W/rs.unit"
+eq RS.klassisch-ohne-betriebsart '1|failed|master_image|false' "$(rs_guard - "$W/rs.keine")"
+eq RS.klassisch-systemd '1|failed|master_image|false' "$(rs_guard systemd "$W/rs.keine")"
+eq RS.verbund-mit-n8n-unit '1|failed|master_image|false' "$(rs_guard compose "$W/rs.unit")"
+eq RS.verbund-laeuft-durch '0|||' "$(rs_guard compose "$W/rs.keine")"
+# Echter Einstieg: provision.sh ruft den Schutz als ersten Schritt, vor Sperre, Ergebnis "running" und jedem Schreiben.
+rs_prov() (
+  rm -rf "$W/rs.state"; mkdir -p "$W/rs.state"; rm -f "$W/rs.result"
+  export LIFEAGENTS_RESULT_FILE="$W/rs.result" LIFEAGENTS_DIR="$W/rs.state/etc" LIFEAGENTS_UPDATE_LOCK="$W/rs.state/lock"
+  unset LIFEAGENTS_RUNTIME
+  local rc=0 err
+  err="$(bash "$ROOT/provisioning/provision.sh" --profile release 2>&1 >/dev/null)" || rc=$?
+  printf '%s|%s|%s|%s|%s' "$rc" "$(read_env_value "$W/rs.result" reason_code 2>/dev/null)" \
+    "$(read_env_value "$W/rs.result" changed 2>/dev/null)" "$(find "$W/rs.state" -mindepth 1 | wc -l)" \
+    "$(case "$err" in *'bekommt keine Updates mehr'*) printf satz ;; esac)"
+)
+eq RS.provision-bricht-vor-jeder-aenderung-ab '1|master_image|false|0|satz' "$(rs_prov)"
+
+# TP: Adressen des eigenen Reverse Proxys (lib/trusted_proxies.sh, Weg proxy aus der Antwort-Datei): gueltig wird
+# normalisiert (/32 weg, Netz auf Netzadresse, Enthaltenes und Doppeltes faellt weg, leer = 127.0.0.1), ungueltig = rc 1.
+tp_norm() ( . "$ROOT/provisioning/lib/trusted_proxies.sh"; out="$(normalize_trusted_proxies "$1" 2>/dev/null)" || { printf 'rc1'; return 0; }; printf '%s' "$out" )
+eq TP.einzelne-adresse '192.168.178.10' "$(tp_norm '192.168.178.10')"
+eq TP.slash32-faellt-weg '192.168.178.10' "$(tp_norm '192.168.178.10/32')"
+eq TP.netz-auf-netzadresse '192.168.1.0/24' "$(tp_norm '192.168.1.7/24')"
+eq TP.enthaltenes-und-doppeltes-weg '192.168.178.0/24,192.168.1.50' "$(tp_norm '192.168.178.0/24 192.168.178.10, 192.168.1.50,192.168.1.50')"
+eq TP.leer-ist-lokal '127.0.0.1' "$(tp_norm '')"
+eq TP.zu-breites-netz-abgelehnt 'rc1' "$(tp_norm '192.168.1.0/8')"
+eq TP.name-abgelehnt 'rc1' "$(tp_norm 'proxy.example.org')"
 
 # Vorab-Release im Versionsvergleich: installiert ein Vorab-Tag -> der Release-Check fragt GitHub (Karte fuer das naechste
 # stabile Release, core.fn_update_cmp); auf dem Host ordnet release_cmp (v0.51.0-rc.1 < v0.51.0; sort -V ordnete es dahinter).
@@ -2320,10 +2195,10 @@ eq VH.cmp-aelteres-stabil-unter-vorab '-1|0' "$(vh_cmp v0.50.2 v0.51.0-rc.5)"
 eq VH.cmp-hoehere-basis-ueber-vorab '1|0' "$(vh_cmp v0.51.1 v0.51.0-rc.4)"
 
 # doctor: im Release-Profil ist eine fehlende Versionsnummer ROT, mit dem Weg, wie sie wiederkommt; dev-<rev> ist in Ordnung.
-vh_doc() (   # vh_doc <profil> <VERSION> <env-tag> [systemd] -> Ausgabe + fail=<n>
+vh_doc() (   # vh_doc <profil> <VERSION> <env-tag> -> Ausgabe + fail=<n>
   vh_env "$1" "$2"
   ( . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1
-    _fail=0; export LIFEAGENTS_DIR="$W/vh/etc" LIFEAGENTS_RUNTIME="${4:-compose}" STUB_REL_ENV="$3" STUB_REL_LABEL=''; LA_PROJECT=t
+    _fail=0; export LIFEAGENTS_DIR="$W/vh/etc" LIFEAGENTS_RUNTIME=compose STUB_REL_ENV="$3" STUB_REL_LABEL=''; LA_PROJECT=t
     lifeagents_runtime_dir() { printf '%s' "$W/vh/lib"; }
     _doctor_release_version; echo "fail=$_fail" )
 )
@@ -2333,8 +2208,6 @@ eq VH.doctor-dev-rot-heilt-selbst '  [FAIL] Keine Versionsnummer eingetragen (VE
 fail=1' "$(vh_doc release dev v9.0.0)"
 eq VH.doctor-dev-rot-ohne-quelle "  [FAIL] Keine Versionsnummer eingetragen (VERSION: dev) — Update-Hinweise im Chat kommen so nicht an. Abhilfe: einmal '$(LA_PROJECT=t rt_master_cli_hint) update'
 fail=1" "$(vh_doc release dev dev)"
-eq VH.doctor-klassisch-rot "  [FAIL] Keine Versionsnummer eingetragen (VERSION: leer) — Update-Hinweise im Chat kommen so nicht an. Abhilfe: einmal '$(LIFEAGENTS_RUNTIME=systemd rt_cli_hint) update'
-fail=1" "$(vh_doc release -leer v9.0.0 systemd)"
 eq VH.doctor-entwickler-stand '  [ OK ] Installierte Version: dev-0123abc (Entwickler-Stand)
 fail=0' "$(vh_doc release dev-0123abc v9.0.0)"
 eq VH.doctor-dev-profil-still 'fail=0' "$(vh_doc dev dev v9.0.0)"
@@ -2399,8 +2272,6 @@ eq IK.rueckweg-ziel-aus-merkzettel 'backup:pre-upgrade-2.dump.gpg' \
   "$(printf '%s' "$ik_out" | jq -r '.images[] | select(.ref == "ci-ops-master:b") | .sources | join(" ")' 2>/dev/null)"
 eq IK.neutrale-zeile-keine-referenz 0 "$(printf '%s' "$ik_out" | jq '[.images[].ref | select(test("LA_MASTER"))] | length' 2>/dev/null)"
 eq IK.plain-eine-je-zeile 9 "$(ik_case --plain | grep -c .)"
-eq IK.klassisch-abgelehnt '{"ok":false,"reason":"not_compose"}|1' \
-  "$( ( LIFEAGENTS_RUNTIME=systemd; rc=0; out="$(images_cli keep 2>/dev/null)" || rc=$?; printf '%s|%s' "$out" "$rc" ) )"
 # Offener Wechsel und unvollendetes Update ohne Sicherung: Ziel und vorheriger Stand bleiben gelistet.
 ik_open() (
   local d="$W/ik2"; rm -rf "$d"; mkdir -p "$d/bk" "$d/swap" "$d/state"
@@ -2418,31 +2289,26 @@ ik_open() (
 eq IK.offener-wechsel-und-merkzettel 'busybox:1.37@sha256:b1 m:new m:old m:older n8nio/n8n:2.45.7@sha256:n1 postgres:17@sha256:p3 postgres:17@sha256:p4 postgres:17@sha256:p5 ' "$(ik_open)"
 # ---------------------------------------------------------------------------- IP: alte eigene Abbilder aufraeumen
 . "$(dirname "${BASH_SOURCE[0]}")/images_cases.sh"
-# ---------------------------------------------------------------------------- CL: Befehl in Meldungen je Betriebsart
-# Eine Adresse (rt_cli_hint): klassisch `sudo lifeagents`, Verbund `docker exec -i <projekt>-master lifeagents`; -it fuer Befehle
-# mit Rueckfrage (rollback/reconfigure brechen mit nur -i ab). Der Runner gibt beide Formen an core.fn_update_report mit.
-cl_hint() ( if [ "$1" = 1 ]; then rt_is_compose() { return 0; }; else rt_is_compose() { return 1; }; fi; LA_PROJECT=la-x; rt_cli_hint "${2:-}" )
-eq CL.klassisch 'sudo lifeagents' "$(cl_hint 0)"
-eq CL.klassisch-tty 'sudo lifeagents' "$(cl_hint 0 tty)"
-eq CL.verbund 'docker exec -i la-x-master lifeagents' "$(cl_hint 1)"
-eq CL.verbund-tty 'docker exec -it la-x-master lifeagents' "$(cl_hint 1 tty)"
-eq CL.master-hint-unveraendert 'docker exec -i la-x-master lifeagents' "$(LA_PROJECT=la-x rt_master_cli_hint)"
-cl_report() (   # cl_report <compose 0|1> -> das p, das _ur_report an die DB gibt (cli|cli_tty)
-  if [ "$1" = 1 ]; then rt_is_compose() { return 0; }; else rt_is_compose() { return 1; }; fi; LA_PROJECT=la-x
+# ---------------------------------------------------------------------------- CL: Befehl in Meldungen
+# Eine Adresse (rt_master_cli_hint): `docker exec -i <projekt>-master lifeagents`; -it fuer Befehle mit Rueckfrage
+# (rollback/reconfigure brechen mit nur -i ab). Der Runner gibt beide Formen an core.fn_update_report mit.
+eq CL.verbund 'docker exec -i la-x-master lifeagents' "$(LA_PROJECT=la-x rt_master_cli_hint)"
+eq CL.verbund-tty 'docker exec -it la-x-master lifeagents' "$(LA_PROJECT=la-x rt_master_cli_hint tty)"
+cl_report() (   # cl_report -> das p, das _ur_report an die DB gibt (cli|cli_tty)
+  LA_PROJECT=la-x
   _ur_sql() { case "$2" in *'fn_update_report('*) printf '%s' "$1" > "$W/cl.p"; printf '{}' ;; esac; }
   _ur_send() { return 1; }; _up_close() { :; }; rm -f "$W/cl.p"
   _ur_report 7 result bot_up=false >/dev/null 2>&1
   jq -r '"\(.cli)|\(.cli_tty)"' "$W/cl.p" 2>/dev/null
 )
-eq CL.runner-klassisch 'sudo lifeagents|sudo lifeagents' "$(cl_report 0)"
-eq CL.runner-verbund 'docker exec -i la-x-master lifeagents|docker exec -it la-x-master lifeagents' "$(cl_report 1)"
+eq CL.runner-verbund 'docker exec -i la-x-master lifeagents|docker exec -it la-x-master lifeagents' "$(cl_report)"
 # ---------------------------------------------------------------------------- HL: Halt-Nachricht, wenn eine Pflichtangabe fehlt
-# Unbeaufsichtigtes Update haelt an: Telegram-Text aus dem Katalog in der Owner-Sprache, Befehl je Betriebsart aus rt_cli_hint
-# (reconfigure fragt nach -> -it), "an deinen Daten", kein "Server" im Verbund.
-hl_case() (   # hl_case <compose 0|1> <lang> -> der Telegram-Text
-  if [ "$1" = 1 ]; then rt_is_compose() { return 0; }; else rt_is_compose() { return 1; }; fi; LA_PROJECT=la-x
+# Unbeaufsichtigtes Update haelt an: Telegram-Text aus dem Katalog in der Owner-Sprache, Befehl aus rt_master_cli_hint
+# (reconfigure fragt nach -> -it), "an deinen Daten", kein "Server".
+hl_case() (   # hl_case <lang> -> der Telegram-Text
+  LA_PROJECT=la-x
   _pkg_dir() { printf '%s' "$ROOT/packages"; }
-  backup_kit_lang() { printf '%s' "$HL_LANG"; }; HL_LANG="$2"   # Owner-Sprache aus der DB: eigene Faelle in tests/backup
+  backup_kit_lang() { printf '%s' "$HL_LANG"; }; HL_LANG="$1"   # Owner-Sprache aus der DB: eigene Faelle in tests/backup
   LIFEAGENTS_DIR="$W/hl"; rm -rf "$LIFEAGENTS_DIR"; mkdir -p "$LIFEAGENTS_DIR"; LIFEAGENTS_UPDATE_REQUESTED=0
   notify_owner_telegram() { printf '%s' "$1" > "$W/hl.msg"; return 0; }; rm -f "$W/hl.msg"
   ( _hold_update_for_missing_keys ANTHROPIC_API_KEY 'Anthropic-Schlüssel' ) >/dev/null 2>&1
@@ -2450,7 +2316,7 @@ hl_case() (   # hl_case <compose 0|1> <lang> -> der Telegram-Text
 )
 hl_has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1" "fehlt '$3' in: $2" ;; esac; }
 hl_not() { case "$2" in *"$3"*) fail "$1" "unerwartet '$3' in: $2" ;; *) pass "$1" ;; esac; }
-HLD="$(hl_case 1 de)"; HLE="$(hl_case 1 en)"
+HLD="$(hl_case de)"; HLE="$(hl_case en)"
 hl_has HL.verbund-daten "$HLD" 'An deinen Daten wurde nichts geändert'
 hl_has HL.verbund-angabe "$HLD" 'Anthropic-Schlüssel'
 hl_has HL.verbund-befehl "$HLD" $'\ndocker exec -it la-x-master lifeagents reconfigure\n'
@@ -2462,35 +2328,33 @@ hl_not HL.verbund-englisch-kein-deutsch "$HLE" 'wartet'
 
 # ---------------------------------------------------------------------------- RH: Rueckweg-Hinweis im Verbund
 # Scheitert n8n nach einem Versionswechsel, druckt upgrade_rollback_hint den Rueckweg. Im Verbund gibt es kein systemctl,
-# runuser, dropdb oder install.sh: dort nur der Befehl, der hier laeuft (rollback mit -it, fragt nach), und wo das Protokoll
+# runuser, dropdb oder install.sh: nur der Befehl, der hier laeuft (rollback mit -it, fragt nach), und wo das Protokoll
 # steht. Geht `lifeagents rollback` nicht (kein vorheriges Programm-Paket im Merkzettel), wird er nicht versprochen.
-rh_case() (   # rh_case <compose 0|1> <from_release> <master-image|-> -> Ausgabe des Hinweises
+rh_case() (   # rh_case <from_release> <master-image|-> -> Ausgabe des Hinweises
   local d="$W/rh"; rm -rf "$d"; mkdir -p "$d"
-  if [ "$1" = 1 ]; then rt_is_compose() { return 0; }; else rt_is_compose() { return 1; }; fi; LA_PROJECT=la-x
+  LA_PROJECT=la-x
   UPGRADE_MARKER="$d/upgrade.pending"; printf 'x' > "$d/b.dump.gpg"
-  { printf 'FROM_RELEASE=%s\nBACKUP=%s\nKEY_TABLE=core.backup_key\n' "$2" "$d/b.dump.gpg"
-    [ "$3" = - ] || printf 'FROM_MASTER_IMAGE=%s\nFROM_COMPOSE=%s\n' "$3" "$d/b.compose.yml"; } > "$UPGRADE_MARKER"
+  { printf 'FROM_RELEASE=%s\nBACKUP=%s\nKEY_TABLE=core.backup_key\n' "$1" "$d/b.dump.gpg"
+    [ "$2" = - ] || printf 'FROM_MASTER_IMAGE=%s\nFROM_COMPOSE=%s\n' "$2" "$d/b.compose.yml"; } > "$UPGRADE_MARKER"
   ui_fd() { echo 2; }; RELEASE_TAG=v9.9.9; N8N_DB_NAME=n8n
   upgrade_rollback_hint 2>&1
 )
 rh_has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1" "fehlt '$3' in: $2" ;; esac; }
 rh_not() { case "$2" in *"$3"*) fail "$1" "unerwartet '$3' in: $2" ;; *) pass "$1" ;; esac; }
-RHV="$(rh_case 1 v0.40.0 reg.example/master@sha256:dddd)"
+RHV="$(rh_case v0.40.0 reg.example/master@sha256:dddd)"
 rh_has RH.verbund-befehl "$RHV" 'docker exec -it la-x-master lifeagents rollback'
 rh_has RH.verbund-ort "$RHV" 'PowerShell'
 rh_has RH.verbund-protokoll "$RHV" 'docker logs'
 for w in systemctl runuser dropdb install.sh journalctl; do rh_not "RH.verbund-ohne-$w" "$RHV" "$w"; done
-RHD="$(rh_case 1 dev reg.example/master@sha256:dddd)"
+RHD="$(rh_case dev reg.example/master@sha256:dddd)"
 rh_has RH.verbund-dev-befehl "$RHD" 'lifeagents rollback'
-RHN="$(rh_case 1 v0.40.0 -)"
+RHN="$(rh_case v0.40.0 -)"
 rh_not RH.verbund-ohne-merkzettel-kein-befehl "$RHN" 'lifeagents rollback'
 rh_has RH.verbund-ohne-merkzettel-sicherung "$RHN" "$W/rh/b.dump.gpg"
 for w in systemctl dropdb install.sh; do rh_not "RH.verbund-ohne-merkzettel-ohne-$w" "$RHN" "$w"; done
-RHG="$(rh_case 1 v0.9.0 reg.example/master@sha256:dddd)"
+RHG="$(rh_case v0.9.0 reg.example/master@sha256:dddd)"
 rh_not RH.verbund-alt-ohne-journalctl "$RHG" 'journalctl'
 rh_has RH.verbund-alt-kein-rueckweg "$RHG" 'KEIN RÜCKWEG'
-RHK="$(rh_case 0 v0.40.0 -)"
-rh_has RH.klassisch-unveraendert "$RHK" 'dropdb'
 
 # ---------------------------------------------------------------------------- PD: Korrektur-Ordner der n8n-Korrekturen (Verbund)
 . "$(dirname "${BASH_SOURCE[0]}")/patch_dir_cases.sh"

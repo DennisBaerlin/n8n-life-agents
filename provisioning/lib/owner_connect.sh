@@ -1,5 +1,5 @@
 # shellcheck disable=SC2034,SC1111  # SC1111: deutsche Anfuehrungszeichen in Nutzertexten gewollt; SC2034: OWNER_CONNECT_*/_INGRESS_HELP_SHOWN liest der Aufrufer (provision.sh, household_cli.sh)
-# owner_connect.sh — Gefuehrtes Ende der Installation: Erreichbarkeit (bring-your-own Reverse Proxy) +
+# owner_connect.sh — Gefuehrtes Ende der Installation: Erreichbarkeit (Weg nach aussen, lib/reach.sh) +
 # Telegram-Owner-Pairing. Gesourct (kein Shebang, kein set -e).
 #
 # Ein Code-Pfad, zwei Aufrufer: owner_connect_guided am Ende von provision.sh main() und
@@ -8,7 +8,7 @@
 #   1. schon gepairt? -> fertig.  Voraussetzungen fehlen / kein TTY -> "spaeter" (Recap nennt den Befehl).
 #   2. Erreichbarkeit: https://<domain> antwortet + Orchestrator aktiv + Telegram-Webhook gesetzt
 #      (getWebhookInfo ist das Pruefstor — ein lokaler HTTPS-Test besteht auch bei Hairpin-NAT/Split-DNS,
-#      wo Telegram trotzdem nicht durchkommt). Nicht erreichbar -> Caddyfile + Anforderungen + Auswahl
+#      wo Telegram trotzdem nicht durchkommt). Nicht erreichbar -> Hilfe zum Weg + Auswahl
 #      "Erneut pruefen / Spaeter". Webhook fehlt -> Orchestrator neu aktivieren (Telegram lehnt setWebhook
 #      ab, solange die Domain nicht aufloest).
 #   3. Pairing im Geraete-Code-Muster (RFC 8628 / `gh auth login`): Code armieren, Deep-Link
@@ -30,78 +30,12 @@ _INGRESS_HELP_SHOWN=0
 _OC_PROBLEM=''
 _OC_ACT_ERR=''
 
-# emit_ingress_help <template-dir> <domain> <n8n-port> <webhook-url> — fertiges Caddyfile + Anforderungen
-#   fuer einen bestehenden Proxy (bring your own). Explizite Parameter (statt
-#   provision.sh-Globals) -> auch aus der CLI (`household pair-owner`) nutzbar. Schreibt das Caddyfile
-#   zusaetzlich nach /etc/lifeagents/reverse-proxy.caddyfile (write_if_changed: Zweitlauf no-op).
-#   Zwei Faelle aus TRUSTED_PROXIES (lib/firewall.sh) — ein Baustein (Caddyfile.tpl,
-#   Block zwischen den lifeagents-webhooks-Markern):
-#   * Proxy auf diesem Rechner: komplettes Caddyfile, Upstream 127.0.0.1:<port>.
-#   * Proxy auf einem anderen Rechner: nur der Einfuege-Baustein fuer dessen bestehenden Domain-Block, Upstream
-#     <LAN-IP dieses Rechners>:<port> (ip route get Richtung Proxy), plus Angaben fuer NPM/Traefik.
+# emit_ingress_help <template-dir> <domain> <n8n-port> <webhook-url> — was der Nutzer fuer seinen Weg nach aussen tun
+#   muss (reach_ingress_help). Die Parameter bleiben fuer die Aufrufer (provision.sh, household pair-owner, reconfigure);
+#   gelesen wird nur <domain>.
 emit_ingress_help() {
-  local tpl_dir="$1" domain="$2" port="$3" webhook_url="$4" caddyfile list nonloop upstream proxies bind paths
-  [ -n "$domain" ] || return 0
-  paths="$(printf '%s' "$LA_PUBLIC_PATHS" | sed 's/ /   /g')"   # Lesefassung der einen Liste (common.sh)
-  # Docker-Verbund: der Rand bringt seinen Proxy mit (Tunnel oder FritzBox) — statt Caddyfile die Hilfe zum Weg.
-  if rt_is_compose; then DOMAIN="$domain" reach_ingress_help; return 0; fi
-  # CLI-Tunnel: Tailscale ist die Tuer, es gibt keinen Proxy einzurichten (lib/reach_cli.sh).
-  if [ "$(reach_cli_mode)" = tunnel ]; then DOMAIN="$domain" N8N_PORT="$port" reach_cli_tunnel_help; return 0; fi
-  list="$(normalize_trusted_proxies "${TRUSTED_PROXIES:-}" 2>/dev/null || printf '127.0.0.1')"
-  nonloop="$(_proxy_nonloop "$list")"
-  if [ -z "$nonloop" ]; then
-    caddyfile="$(render_template "$tpl_dir/Caddyfile.tpl" SITE_ADDRESS="$domain" N8N_UPSTREAM="127.0.0.1:${port}" PUBLIC_PATHS="$LA_PUBLIC_PATHS")"
-    printf '%s\n' "$caddyfile" | write_if_changed "${LIFEAGENTS_DIR:-/etc/lifeagents}/reverse-proxy.caddyfile" 0644 "root:${N8N_USER:-n8n}" || true
-    ui_box "Fertige Caddy-Konfiguration für ${domain} (auch gespeichert in ${LIFEAGENTS_DIR:-/etc/lifeagents}/reverse-proxy.caddyfile)" <<EOF
-${caddyfile}
-EOF
-    ui_box 'Reverse Proxy auf diesem Rechner — was er können muss (auch für NPM, Traefik, nginx …)' <<EOF
-n8n ist nur auf diesem Rechner erreichbar (127.0.0.1:${port}). Der Reverse Proxy nimmt die
-HTTPS-Verbindungen aus dem Internet an (Zertifikat z. B. von Let's Encrypt) und reicht weiter:
-
-  NUR diese Pfade (alles andere gesperrt lassen):
-    ${paths}
-    →   http://127.0.0.1:${port}
-  /webhook-waiting/* ist für die Bestätigungs-Knöpfe nötig (ohne bleiben Bestätigungen hängen);
-  mit /webhook-waiting-telegram antworten sie direkt im Chat statt über eine Webseite.
-Diese Kopfzeilen an n8n durchreichen: X-Forwarded-For, X-Forwarded-Host, X-Forwarded-Proto
-(Caddy macht das automatisch).
-Im Router: Port 443 auf diesen Rechner weiterleiten (Telegram nutzt nur 443, 80, 88 oder 8443).
-n8n erwartet die Adresse ${webhook_url} — das ist bereits eingestellt.
-Läuft dein Proxy stattdessen auf einem anderen Rechner: lifeagents proxy set <IP des Proxy-Rechners>
-Schritt-für-Schritt: Doku-Seite „Installation"; mit FRITZ!Box: Doku-Seite „FritzBox einrichten".
-EOF
-  else
-    upstream="$(this_host_lan_ip "$(printf '%s' "$nonloop" | head -n1)")"
-    [ -n "$upstream" ] || upstream="<IP dieses Rechners>"
-    proxies="$(printf '%s' "$nonloop" | paste -sd, - | sed 's/,/, /g')"
-    bind="$(read_env_value "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" N8N_LISTEN_ADDRESS 2>/dev/null || true)"
-    caddyfile="$(caddy_webhook_block "$tpl_dir" "${upstream}:${port}")"
-    printf '%s\n' "$caddyfile" | write_if_changed "${LIFEAGENTS_DIR:-/etc/lifeagents}/reverse-proxy.caddyfile" 0644 "root:${N8N_USER:-n8n}" || true
-    ui_box "Baustein für deinen bestehenden Caddy (Proxy-Rechner ${proxies}) — in den Block „${domain} { … }“ einfügen" <<EOF
-${caddyfile}
-EOF
-    ui_box 'Reverse Proxy auf einem anderen Rechner — so gehört es zusammen' <<EOF
-1. Der Baustein oben kommt in den bestehenden Block deiner Domain ${domain}, und zwar VOR einen
-   eventuellen Sammel-Block „handle { … }“ ohne Pfad (z. B. für Home Assistant) — Caddy prüft die
-   Pfad-Regel zuerst, alles andere geht weiter an den Sammel-Block. Danach: systemctl reload caddy.
-   Gespeichert auch in ${LIFEAGENTS_DIR:-/etc/lifeagents}/reverse-proxy.caddyfile.
-   Nginx Proxy Manager / Traefik: genau diese Pfade an http://${upstream}:${port}
-     ${paths}
-     (alles andere NICHT weiterleiten)
-   X-Forwarded-For/-Host/-Proto durchreichen (Caddy macht das automatisch).
-2. Dieser Rechner lässt n8n (Port ${port}) NUR von ${proxies} zu (Firewall);
-   alle anderen Geräte im Heimnetz werden abgewiesen.
-3. Ändert sich eine der beiden IP-Adressen, findet der Proxy n8n nicht mehr (Fehler 502).
-   Darum im Router für BEIDE Rechner eine feste IP vergeben (FRITZ!Box: „Diesem Netzwerkgerät
-   immer die gleiche IPv4-Adresse zuweisen“). Proxy-Adresse ändern: lifeagents proxy set <IP>
-n8n erwartet die Adresse ${webhook_url} — das ist bereits eingestellt.
-EOF
-    if [ -n "$bind" ] && [ "$bind" = "127.0.0.1" ]; then
-      warn "Achtung: n8n lauscht noch nur lokal (die Firewall ließ sich nicht einrichten, siehe oben) — der Proxy erreicht n8n so nicht."
-    fi
-  fi
-  _INGRESS_HELP_SHOWN=1
+  [ -n "$2" ] || return 0
+  DOMAIN="$2" reach_ingress_help
 }
 
 # _oc_owner_person_exists -> 0 wenn das Owner-Person-Skelett existiert (ohne kann fn_consume nichts mergen).
@@ -140,17 +74,16 @@ _oc_activate_orchestrator() {
   return 1
 }
 
-# _oc_gateway_hint <http-code> — Klartext fuer "Proxy erreicht, n8n nicht" (502/503/504), je nach Proxy-Ort.
+# _oc_gateway_hint <http-code> — Klartext fuer "Eingang erreicht, n8n nicht" (502/503/504). Eigener Proxy: er muss die
+#   oeffentlichen Pfade an REACH_LAN_PORT dieses Rechners weiterleiten (Adresse = LA_HOST_IP der Start-App, falls da).
 _oc_gateway_hint() {
-  local list nonloop up
-  list="$(normalize_trusted_proxies "${TRUSTED_PROXIES:-}" 2>/dev/null || printf '127.0.0.1')"
-  nonloop="$(_proxy_nonloop "$list")"
-  if [ -z "$nonloop" ]; then
-    printf 'Dein Reverse Proxy antwortet (Fehler %s), kommt aber nicht bis zu n8n durch. Läuft er auf diesem Rechner, muss er an http://127.0.0.1:%s weiterleiten. Läuft er auf einem ANDEREN Rechner: lifeagents proxy set <IP des Proxy-Rechners>' "$1" "${N8N_PORT:-5678}"
+  local ip
+  if [ "$(reach_mode)" = proxy ]; then
+    ip="$(_reach_hint LA_HOST_IP)"
+    printf 'Dein Reverse Proxy antwortet (Fehler %s), kommt aber nicht bis zu n8n durch. Prüfe: leitet er die Pfade %s per HTTP an http://%s:%s weiter? (Anzeige: lifeagents proxy show)' \
+      "$1" "$LA_PUBLIC_PATHS" "${ip:-<IP dieses Rechners>}" "$REACH_LAN_PORT"
   else
-    up="$(this_host_lan_ip "$(printf '%s' "$nonloop" | head -n1)")"
-    printf 'Dein Reverse Proxy antwortet (Fehler %s), kommt aber nicht bis zu n8n durch. Prüfe: leitet er an http://%s:%s weiter, und hat der Proxy-Rechner wirklich die IP %s? (Anzeige: lifeagents proxy show)' \
-      "$1" "${up:-<IP dieses Rechners>}" "${N8N_PORT:-5678}" "$(printf '%s' "$nonloop" | paste -sd, -)"
+    printf 'Der Weg nach außen antwortet (Fehler %s), kommt aber nicht bis zu n8n durch — Details: lifeagents doctor' "$1"
   fi
 }
 
@@ -204,7 +137,7 @@ _oc_reachable() {
   return 0
 }
 
-# _oc_wait_reachable — Erreichbarkeit pruefen; bei Problem Caddyfile + Auswahl. 0 = erreichbar.
+# _oc_wait_reachable — Erreichbarkeit pruefen; bei Problem Hilfe zum Weg + Auswahl. 0 = erreichbar.
 _oc_wait_reachable() {
   local choice
   while :; do
@@ -214,12 +147,8 @@ _oc_wait_reachable() {
     if [ "$_INGRESS_HELP_SHOWN" -eq 0 ]; then
       emit_ingress_help "${OC_TEMPLATE_DIR:-$REPO_ROOT/provisioning/templates}" "$DOMAIN" "$N8N_PORT" "https://${DOMAIN}/"
     fi
-    if [ "$(reach_cli_mode)" = tunnel ] && ! rt_is_compose; then
-      choice="$(printf '%s\n' "Erneut prüfen	retry" "Später einrichten	later" | ui_choose 'Telegram kommt noch nicht durch den Tunnel:' 0)"
-    else
-      choice="$(printf '%s\n' "Erneut prüfen (Reverse Proxy ist eingerichtet)	retry" "Später einrichten	later" \
-                  | ui_choose 'Damit Telegram deinen Bot erreicht, muss der Reverse Proxy stehen:' 0)"
-    fi
+    choice="$(printf '%s\n' "Erneut prüfen (Reverse Proxy ist eingerichtet)	retry" "Später einrichten	later" \
+                | ui_choose 'Damit Telegram deinen Bot erreicht, muss der Reverse Proxy stehen:' 0)"
     [ "$choice" = "retry" ] || return 1
   done
 }

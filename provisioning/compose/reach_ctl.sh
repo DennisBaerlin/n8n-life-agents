@@ -21,7 +21,7 @@ export LANG=C.UTF-8 LC_ALL=C.UTF-8
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/common.sh
 . "$HERE/../lib/common.sh"
-rt_is_compose || die "reach_ctl.sh gilt nur im Docker-Verbund (LIFEAGENTS_RUNTIME=compose)."
+[ "${LIFEAGENTS_RUNTIME:-}" = compose ] || die "reach_ctl.sh gilt nur im Docker-Verbund (LIFEAGENTS_RUNTIME=compose)."
 
 case "${1:-}" in
   status) reach_status_json ;;

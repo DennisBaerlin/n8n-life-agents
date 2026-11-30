@@ -1,5 +1,5 @@
 # shell_trap_cases.sh — Faelle SH*: Fallen der Shell im Lib-Code, die kein Wrapper-Fall sieht (Geheimnis im argv eines
-# Hilfsprogramms, dauerhaft umgeleitetes stderr, vererbte Update-Sperre, stiller Abbruch unter pipefail); eingebunden von
+# Hilfsprogramms, dauerhaft umgeleitetes stderr, offene Update-Sperre, stiller Abbruch unter pipefail); eingebunden von
 # cases.sh (dieselben Attrappen, $W, $STUB_LOG, pass/fail/eq).
 # real-path-test: scripts/dev/update_chat_test.ps1 (Runner und Sperre im echten Substrat); das Rendern von n8n.env faehrt jede Installation (scripts/dev/bootstrap_test_n8n.ps1)
 # shellcheck shell=bash disable=SC2016,SC2030,SC2031,SC2034,SC2154,SC2329  # Attrappen-Funktionen ruft der Lib-Code; Pruef-Ausdruecke in einfachen Quotes; fails/W/ROOT setzt cases.sh
@@ -28,16 +28,6 @@ eq SH-B.sperre-zu zu "$_sh_out"
 _sh_out="$( ( _ur_lock_release; _ur_lock_release; echo "rc=$?" ) 2>&1 )"
 eq SH-B.ohne-sperre-still 'rc=0' "$_sh_out"
 
-# ---------------------------------------------------------------------------- SH-C: Hintergrund-Anmeldung erbt die Update-Sperre nicht
-# `tailscale up` wartet bis zu 15 Minuten auf die Anmeldung; mit geerbtem fd 9 hielte er die Sperre so lange (Runner, Sicherung, Update).
-printf '#!/bin/sh\nif [ -e "/proc/$$/fd/9" ]; then echo offen; else echo zu; fi > "%s/sh.fd9"\n' "$W" > "$W/shbin/setsid"
-printf '#!/bin/sh\nexit 0\n' > "$W/shbin/tailscale"
-chmod +x "$W/shbin/setsid" "$W/shbin/tailscale"
-rm -f "$W/sh.fd9"
-( exec 9>"$W/sh.lock"; INSTALL_ENV_FILE="$W/sh.core.env"; PATH="$W/shbin:$PATH"; reach_cli_ts_login_start )
-for _ in $(seq 1 50); do [ -s "$W/sh.fd9" ] && break; sleep 0.1; done
-eq SH-C.sperre-nicht-geerbt zu "$(cat "$W/sh.fd9" 2>/dev/null)"
-
 # ---------------------------------------------------------------------------- SH-D: kein stiller Abbruch unter pipefail
 # lifeagents_db_name: fehlt die Zeile in n8n.env, gilt der Standard (grep ohne Treffer darf den Aufrufer nicht beenden).
 printf 'N8N_PORT=5678\n' > "$W/sh.n8n.env"
@@ -56,7 +46,7 @@ case "$_sh_out" in *'pull postgres n8n gateway edge'*) pass SH-D.pin-unlesbar-la
 # upgrade_rollback: ohne Merkzettel und ohne Sicherungs-Ordner (es gab nie ein Update) kommt der Satz, kein stiller Abbruch.
 _sh_out="$( (
   set -euo pipefail
-  require_root() { :; }; lifeagents_db_name() { :; }; N8N_DB_NAME=n8n; rt_is_compose() { return 0; }
+  require_root() { :; }; lifeagents_db_name() { :; }; N8N_DB_NAME=n8n
   UPGRADE_MARKER="$W/sh.kein.pending"; UPGRADE_BACKUP_DIR="$W/sh.kein-ordner"
   upgrade_rollback --yes
 ) 2>&1; echo " rc=$?" )"

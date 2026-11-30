@@ -43,7 +43,7 @@ docs/config_catalog.md merge=union
 *.pdf binary
 *.png binary
 # Release-Signierschluessel (provisioning/keys, OpenPGP binaer): die provisioning/**-Zeile oben darf ihn nie als Text
-# normalisieren, sonst passt der Bund nicht mehr zu RELEASE_KEY_B64 in install.sh (contract_lint 24).
+# normalisieren, sonst aendert sich der Bund, den install_release_keyring einmal nach /etc legt.
 *.gpg binary
 *.sig binary
 # Start-App (Tauri): gehoert nicht in das Server-Release (git archive), das der Installer auf dem Rechner/LXC auspackt;

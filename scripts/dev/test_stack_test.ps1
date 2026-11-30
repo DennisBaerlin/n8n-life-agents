@@ -194,10 +194,6 @@ $sa = @(Get-TestSuiteScratchRunArgs -Names (Get-TestStackNames 's4t3a') -Suite '
 Assert-That ($sa[0] -eq 'run' -and $sa -contains '-d' -and $sa -contains '--rm' -and $sa[($sa.IndexOf('--name') + 1)] -eq $sn) 'Wegwerf-Container: docker run -d --rm mit Namen'
 Assert-That ($sa -contains 'lifeagents.worktree=C:/x' -and $sa -contains 'lifeagents.substrate=n8n-suite') 'Wegwerf-Container: Etiketten fuer den Session-Ende-Haken (Worktree + n8n-*)'
 Assert-That (-not (@($sa | Where-Object { $_ -like 'io.lifeagents.install=*' }).Count) -and $sa -contains 's4t3a-master:wt') 'Wegwerf-Container: kein Install-Etikett (kein Teil des Verbunds), Abbild <projekt>-master:wt'
-# Das Abbild setzt LIFEAGENTS_RUNTIME=compose (Dockerfile ENV). Ein Runner, der den klassischen Weg prueft, setzt die Betriebsart selbst,
-# sonst haengt sein Ergebnis an der Umgebung (im Abbild: rote Faelle in release_fetch_test). Der Container bekommt keine Sonder-Variable.
-$gh = [System.IO.File]::ReadAllText((Join-Path $repo 'tests\mock_github\cases.sh'))
-Assert-That ($gh -match '(?m)^export LIFEAGENTS_RUNTIME=systemd\b') 'mock_github/cases.sh setzt die klassische Betriebsart selbst (export LIFEAGENTS_RUNTIME=systemd)'
 Assert-That (-not ($sa -contains '-e')) 'Wegwerf-Container: keine Sonder-Umgebung, die Runner setzen ihre Betriebsart selbst'
 Assert-That ($sa -contains '--init') 'Wegwerf-Container: --init (PID 1 raeumt verwaiste Prozesse ab; sonst meldet ein Fall einen Zombie als lebend)'
 Assert-That ($sa[-2] -eq 'sleep' -and [int]$sa[-1] -gt 0) 'Wegwerf-Container: Ruhe-Befehl mit Ablauf (raeumt sich auch bei totem Skript ab)'
@@ -311,14 +307,14 @@ foreach ($s in @('update_chat_test', 'bot_menu_test', 'llm_gateway_test', 'backu
     Assert-That ((Get-SuiteCommands $p 'Get-TestSuiteRuntime').Count -ge 1) "$s : waehlt den Weg ueber Get-TestSuiteRuntime (N8NTEST_RUNTIME), nicht ueber Annahmen"
 }
 
-# backup/cases.sh im Verbund: der Standard-Name kommt aus der Meldung des Exports ohne Pfad. Fehlt er dort, bricht der Runner mit einem
+# backup/cases.sh: der Standard-Name kommt aus der Meldung des Exports ohne Pfad. Fehlt er dort, bricht der Runner mit einem
 # klaren FAIL ab, statt mit einer anderen Datei weiterzupruefen. Der Block wird aus der Datei gezogen und in bash gegen eine Meldung mit
 # und ohne Namen ausgefuehrt; die Gegenprobe (Guard entfernt) belegt, dass der Test den Unterschied sieht.
 $bkText = [System.IO.File]::ReadAllText((Join-Path $repo 'tests\backup\cases.sh'), (New-Object System.Text.UTF8Encoding($false)))
-$bkBlock = [regex]::Match($bkText, '(?s)if rt_is_compose; then\r?\n  fa="\$\(grep -m1 -o .*?\r?\nfi\r?\n').Value
-Assert-That ($bkBlock.Length -gt 0 -and $bkBlock -match 'E\.name-aus-meldung') 'backup/cases.sh: Verbund-Block fuer den Namen aus der Meldung gefunden (mit Abbruch-Guard)'
+$bkBlock = [regex]::Match($bkText, '(?m)^fa="\$\(grep -m1 -o [^\n]*\n(?:#[^\n]*\n)*\[ -n "\$fa" \] \|\| \{ fail E\.name-aus-meldung [^\n]*\n').Value
+Assert-That ($bkBlock.Length -gt 0) 'backup/cases.sh: Block fuer den Namen aus der Meldung gefunden (mit Abbruch-Guard)'
 function Invoke-BackupNameBlock([string]$Block, [string]$Message) {
-    $sh = "rt_is_compose() { return 0; }`nfails=0; fail() { printf 'FAIL %s: %s\n' `"`$1`" `"`$2`"; fails=`$((fails + 1)); }`n" +
+    $sh = "fails=0; fail() { printf 'FAIL %s: %s\n' `"`$1`" `"`$2`"; fails=`$((fails + 1)); }`n" +
           "W=`$(mktemp -d); printf '%s\n' '$Message' > `"`$W/out.e2`"; fa=''`n$Block`nprintf 'FA=%s\n' `"`$fa`"`n"
     # Datei statt stdin: PS 5.1 stellt beim Pipen in ein natives Programm eine BOM vor die erste Zeile.
     $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("bkname_" + [guid]::NewGuid().ToString('N') + '.sh')

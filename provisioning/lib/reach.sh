@@ -1,8 +1,7 @@
 # shellcheck disable=SC1111,SC2034  # SC1111: deutsche Anfuehrungszeichen in Nutzertexten gewollt; SC2034: REACH_* lesen die Aufrufer
 # reach.sh — Weg nach aussen im Docker-Verbund (LIFEAGENTS_RUNTIME=compose).
 # Gesourct (kein Shebang, kein set -e). Docker nur ueber lib/runtime.sh (rt_edge_*, rt_stack_up,
-# rt_host_port_free). Die CLI-Installation (systemd) nutzt nur die reinen Funktionen reach_ts_eval, reach_public_ipv4 und
-# reach_dslite (lib/reach_cli.sh) — deren Verhalten bleibt fuer beide Betriebsarten gleich.
+# rt_host_port_free). Keine Eingaben: die Terminal-Dialoge leben in release_inputs.sh (contract_lint 12d).
 #
 # Der Rand (`edge`, Caddy, compose.yml LA_CADDYFILE) hat drei Eingaenge: :8080 Editor und :8081 Wizard nur ueber
 # 127.0.0.1 des Rechners, :8088 = die eine Liste oeffentlicher Pfade (common.sh LA_PUBLIC_PATHS, reach_edge_public_write,
@@ -37,6 +36,16 @@ reach_mode() {
   local m="${REACH_MODE:-}"
   [ -n "$m" ] || m="$(read_env_value "$REACH_CORE_ENV" REACH_MODE 2>/dev/null || true)"
   case "$m" in tunnel|fritzbox|proxy) printf '%s' "$m" ;; *) printf 'none' ;; esac
+}
+
+# reach_mode_label <mode> -> Anzeige des Wegs (Recap am Installer-Ende).
+reach_mode_label() {
+  case "$1" in
+    tunnel)   printf 'Tunnel (Tailscale)' ;;
+    fritzbox) printf 'FritzBox' ;;
+    proxy)    printf 'eigene Domain + eigener Reverse Proxy' ;;
+    *)        printf 'nur Heimnetz (Telegram erreicht den Bot dann nicht)' ;;
+  esac
 }
 
 # --- Tunnel (Tailscale) ---------------------------------------------------------------------------------------------
@@ -79,13 +88,28 @@ reach_ts_eval() {
   return 0
 }
 
+# reach_cli_state_text <state> -> ein Satz zum Tunnel-Stand aus reach_ts_eval (doctor; ersetzt dort „lifeagents
+#   reconfigure“ durch seinen Befehls-Hinweis).
+reach_cli_state_text() {
+  case "$1" in
+    ready)              printf 'bereit — Tailscale reicht die Telegram-Pfade an n8n weiter' ;;
+    needs_login)        printf 'bei Tailscale anmelden: lifeagents reconfigure core → „Unverändert neu anwenden“' ;;
+    needs_machine_auth) printf 'Gerät im Tailscale-Konto freigeben (Machines)' ;;
+    needs_funnel)       printf 'Funnel im Tailscale-Konto erlauben (lifeagents reconfigure core zeigt den Link)' ;;
+    key_expired)        printf 'Tailscale-Anmeldung abgelaufen — neu anmelden: lifeagents reconfigure core' ;;
+    busy)               printf 'Port 443 von Tailscale ist schon für etwas anderes eingerichtet — nichts geändert' ;;
+    missing)            printf 'Tailscale ist nicht installiert' ;;
+    *)                  printf 'startet …' ;;
+  esac
+}
+
 # _reach_ts_status -> `tailscale status --json` aus dem Tailscale-Container (leer, wenn er nicht laeuft/antwortet).
 _reach_ts_status() {
   rt_edge_active tailscale || return 0
   rt_edge_exec tailscale tailscale status --json --peers=false 2>/dev/null || true
 }
 
-# --- Anmeldeschluessel aus der Antwort-Datei (TS_AUTHKEY, beide Wege) ------------------------------------------------
+# --- Anmeldeschluessel aus der Antwort-Datei (TS_AUTHKEY) ------------------------------------------------------------
 # Fuer Installationen ohne Bildschirm und die Install-Tests: statt Anmelde-Link meldet ein Schluessel den Knoten an. Der
 # Wert kommt nur aus der Antwort-Datei (install_answers_load -> _answers_ts_authkey_guard in release_inputs.sh legt ihn in
 # die nicht exportierte Variable _reach_authkey; ein TS_AUTHKEY aus der Umgebung des Aufrufers zaehlt nie) und geht nur
@@ -124,11 +148,11 @@ _reach_key_login() {
 }
 
 # _reach_ts_up_flags <rechnername> -> REACH_TS_UP_FLAGS: die Schalter, die jeder `tailscale up` nennt (mit Schluessel hier,
-#   ohne Schluessel reach_login_start, CLI reach_cli_ts_login_start). Jeder spaetere `up` muss sie gleich nennen, sonst lehnt
+#   ohne Schluessel reach_login_start). Jeder spaetere `up` muss sie gleich nennen, sonst lehnt
 #   tailscale ab („requires mentioning all non-default flags“).
 _reach_ts_up_flags() { REACH_TS_UP_FLAGS=(--hostname="$1" --accept-dns=false); }
 
-# _reach_key_up <rechnername> <laeufer…> — der eine `up`-Aufruf mit Schluessel beider Wege, Wert von stdin. --timeout: `up`
+# _reach_key_up <rechnername> <laeufer…> — der eine `up`-Aufruf mit Schluessel, Wert von stdin. --timeout: `up`
 #   wartet sonst unbegrenzt auf Running.
 _reach_key_up() {
   local host="$1"; shift
@@ -301,6 +325,27 @@ reach_myfritz_zone() {
   return 0
 }
 
+# reach_box_myfritz_zone -> <kennung>.myfritz.net direkt aus dem Zertifikat der FritzBox (fritz.box:443) oder leer —
+#   fuer den Terminal-Dialog, wenn keine Hinweise der Start-App da sind.
+reach_box_myfritz_zone() {
+  need_cmd openssl || return 0
+  timeout 5 openssl s_client -connect fritz.box:443 -servername fritz.box </dev/null 2>/dev/null \
+    | openssl x509 -noout -ext subjectAltName 2>/dev/null | tr ',' '\n' | sed -n 's/^ *DNS://p' \
+    | tr '[:upper:]' '[:lower:]' | grep -E '^[a-z0-9]([a-z0-9-]*[a-z0-9])?\.myfritz\.net$' | head -n1 || true
+}
+
+# reach_domain_check <name> -> ok | pending | wrong | unknown: zeigt der Name (IPv4, ueber die Telegram zustellt) auf
+#   den eigenen Anschluss? pending = noch kein Eintrag (MyFRITZ! braucht etwa eine Minute); unknown = eigene IPv4 nicht
+#   ermittelbar — dann prueft das gefuehrte Ende ohnehin noch einmal.
+reach_domain_check() {
+  local a me
+  a="$(_reach_dns4 "$1")"
+  [ -n "$a" ] || { printf pending; return 0; }
+  me="$(reach_public_ipv4)"
+  [ -n "$me" ] || { printf unknown; return 0; }
+  if [ "$a" = "$me" ]; then printf ok; else printf wrong; fi
+}
+
 # reach_ipv4_eval — setzt REACH_IPV4 (own | none | unknown) und REACH_IPV4_REASON (no_zone | no_a_record | shared_address |
 #   matches | differs | dns_failed | echo_failed; aus UPnP: upnp_no_ipv4 | upnp_shared | upnp_public | upnp_differs). Fuer
 #   die Fall-Tests sind DNS, Echo und UPnP eigene Funktionen.
@@ -424,7 +469,7 @@ ts_name_ensure() {
 }
 
 # --- Oeffentliche Pfade fuer den Rand -------------------------------------------------------------------------------
-# reach_edge_public_write — den Baustein der CLI (common.sh caddy_webhook_block, Upstream anchor:5678) nach
+# reach_edge_public_write — den Baustein der oeffentlichen Pfade (common.sh caddy_webhook_block, Upstream anchor:5678) nach
 #   reach_conf/edge-public.caddy schreiben; edge laedt ihn binnen 5 s ohne Neustart (compose.yml). rc 0 = geaendert.
 # `|| true`: gesourcte Libs laufen unter dem set -e des Aufrufers; ohne templates/ daneben (Basis-Image des
 # Test-Substrats kopiert nur lib/) braeche sonst schon das Einlesen ab.
@@ -712,7 +757,7 @@ reach_lan_doctor() {
   printf 'red\tFritzBox-Weg antwortet auch nach dem Neustart nicht über %s — Port-Weiterleitung 80/443 in der FritzBox und Docker prüfen (%s)\n' "$via" "$(rt_edge_logs_hint wan)"
 }
 
-# reach_ingress_help — was der Nutzer fuer seinen Weg tun muss (Ersatz fuer das Caddyfile der CLI, emit_ingress_help).
+# reach_ingress_help — was der Nutzer fuer seinen Weg tun muss (Aufrufer: owner_connect.sh emit_ingress_help).
 reach_ingress_help() {
   case "$(reach_mode)" in
     tunnel) ui_box 'Erreichbarkeit: Tunnel (Tailscale Funnel)' <<EOF

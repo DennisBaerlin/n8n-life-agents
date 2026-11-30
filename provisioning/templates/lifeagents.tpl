@@ -5,8 +5,7 @@
 # Muster: ein Verb-Dispatcher wie `openclaw <verb>` / `rustup <verb>` — der einzige Runtime-Einstieg
 # fuer den ganzen Lebenszyklus. Die Logik liegt im gespiegelten Provisioning-Baum
 # (@@LIBDIR@@/provisioning). `update` traegt die Fetch-Logik selbst (gespiegelte lib/fetch_release.sh),
-# laedt das neueste Release und startet den neuen provision.sh — ruft nie install.sh (der Wegwerf-
-# Bootstrap lebt nicht in der Runtime).
+# laedt das neueste Release und startet den neuen provision.sh.
 #
 # Aufruf: lifeagents <befehl> [optionen] (Liste: `lifeagents help`). Exit: help/version 0; unbekannter Befehl, fehlende
 # lib/ im Baum oder fehlendes root 1; sonst der Exit des Verbs (doctor = Anzahl ROT).
@@ -15,17 +14,16 @@ set -euo pipefail
 # System sagt (Proxmox-Vorlagen: LANG="C" -> Umlaute als <C3><A4> im Pager).
 export LANG=C.UTF-8 LC_ALL=C.UTF-8
 
-# psql-Pager hart aus (erbt in jede runuser/psql-Kette): auf dem interaktiven Terminal wuerde psql
+# psql-Pager hart aus (erbt in jede psql-Kette): auf dem interaktiven Terminal wuerde psql
 # sonst seine Ausgaben pagen ('--More--', wartet auf Tastendruck) — package install/list etc. hingen.
 # Den Pager des Owners vorher merken: lange Anzeige-Listen (`config list`, ui_page in common.sh) blaettern
-# bewusst ueber ihn (sonst less) — der PAGER=cat-Export unten gilt psql und kuenftigen systemctl-Ausgaben.
+# bewusst ueber ihn (sonst less) — der PAGER=cat-Export unten gilt psql.
 # shellcheck disable=SC2034  # gelesen von ui_page (lib/common.sh, im selben Prozess gesourct)
 LIFEAGENTS_USER_PAGER="${PAGER-}"
 export PSQL_PAGER=cat PAGER=cat
 
 LIFEAGENTS_LIB="@@LIBDIR@@"
 LIFEAGENTS_PROV="${LIFEAGENTS_LIB}/provisioning"
-LIFEAGENTS_PROVISION="${LIFEAGENTS_PROV}/provision.sh"
 LIFEAGENTS_DOCTOR="${LIFEAGENTS_PROV}/doctor.sh"
 LIFEAGENTS_VERSION_FILE="${LIFEAGENTS_LIB}/VERSION"
 
@@ -55,10 +53,9 @@ Usage: lifeagents <befehl> [optionen]
   reconfigure Angaben nach der Installation ändern oder neu anwenden: Grundsystem (Internet-Adresse,
               Telegram-Bot, Google-/Anthropic-Schlüssel) oder die Zugangsdaten eines Pakets; ohne
               Argument mit Auswahl-Liste. `lifeagents reconfigure help` für Details. Braucht root.
-  config      Zentralen Config-Store (core.config) ansehen/ändern: list/set/reset/import. Cron-Schalter +
+  config      Zentralen Config-Store (core.config) ansehen/ändern: list/set/reset. Cron-Schalter +
               Modell-/Tuning-Werte zur Laufzeit. `lifeagents config help` für Details.
-  proxy       Reverse Proxy: show (Stand + Proxy-Konfiguration erneut) / set <ip> (Proxy auf einem
-              anderen Rechner: n8n nur für diese Adresse öffnen; 127.0.0.1 = dieser Rechner). Braucht root.
+  proxy       Weg nach außen anzeigen: show (Stand + Pfad-Liste für einen eigenen Reverse Proxy). Braucht root.
   household   Owner-Lifecycle am Haushalt: list/add/remove/unlink/pair-owner (Personen) + block/unblock/
               blocked (unbekannte Anklopfer sperren). `lifeagents household help` für Details. Braucht root.
   backup      Nutzerdaten sichern/wiederherstellen: export/restore/key (verschluesselt, paket-bewusst,
@@ -70,8 +67,7 @@ Usage: lifeagents <befehl> [optionen]
               prune = alte eigene Abbilder entfernen (läuft nach jedem Update von selbst, --dry-run zeigt nur).
               `lifeagents images help` für Details. Braucht root.
   doctor      Diagnose (Dienste/Schema/Routen; read-only). Exit = Anzahl ROT.
-  uninstall   Instanz abbauen (Schema DROP, Dienste stop; im Docker-Verbund entfernt die Start-App); --purge-data für den Voll-Wipe,
-              --yes für ohne Rückfrage durchreichen: `lifeagents uninstall --purge-data --yes`. Braucht root.
+  uninstall   Zeigt, wie man abbaut: auf dem Rechner `setup.sh --uninstall` bzw. in der Start-App „Deinstallieren“.
   version     Installierte Release-Version anzeigen.
   help        Diese Hilfe.
 
@@ -83,8 +79,8 @@ EOF
 # cmd-Default-Substitution stehen: eine Zeile weiter kollabieren "kein Argument" und explizites
 # `lifeagents help` beide auf cmd='help' und sind nicht mehr unterscheidbar. Non-TTY/unattended/
 # ESC -> Usage (Exit 0, byte-identisch; Skripte sehen nie ein Menue). common.sh wird
-# nur in diesem Zweig gesourct (Existenz-Guard analog der Verb-Arme) — doctor/version/help/
-# uninstall funktionieren auch ohne libs. Bei uns anders:
+# nur in diesem Zweig gesourct (Existenz-Guard analog der Verb-Arme) — doctor/version/help
+# funktionieren auch ohne libs. Bei uns anders:
 # bare-Invocation-Menue statt gh-/clig.dev-Hilfetext -> docs/reference/provisioning.md *Entscheidungen*.
 if [ "$#" -eq 0 ] && [ -f "${LIFEAGENTS_PROV}/lib/common.sh" ]; then
   # shellcheck source=/dev/null
@@ -96,13 +92,12 @@ update — Neuestes Release ziehen und installieren	update
 package — Fach-Pakete verwalten (Katalog/Install/...)	package
 reconfigure — Angaben ändern (Telegram-Bot, Schlüssel, Adresse, Paket-Zugänge)	reconfigure
 config — Zentrale Einstellungen ansehen/ändern	config
-proxy — Reverse Proxy anzeigen/ändern	proxy
+proxy — Weg nach außen anzeigen	proxy
 household — Haushalt: Personen + Sperrliste	household
 backup — Nutzerdaten sichern/wiederherstellen	backup
 rollback — Nach einem gescheiterten Update zurück zur vorherigen Version	rollback
 doctor — Diagnose (read-only)	doctor
 version — Installierte Version anzeigen	version
-uninstall — Instanz abbauen (fragt vorher nach)	uninstall
 help — Hilfe anzeigen	help
 MENU
 )"
@@ -117,7 +112,7 @@ cmd="${cmd,,}"
 
 case "$cmd" in
   update)
-    # Fetch-Logik selbst tragen (kein install.sh-Aufruf): die gespiegelte lib/ sourcen und
+    # Fetch-Logik selbst tragen: die gespiegelte lib/ sourcen und
     # fetch_and_run_release fahren -> laedt 'latest', verifiziert, entpackt, exec't den NEUEN
     # provision.sh (re-spiegelt CLI + Baum -> self-updating). Root erzwingt die Lib; der Download ist anonym (keine
     # Frage -> release_inputs.sh wird hier nicht gebraucht).
@@ -139,7 +134,7 @@ case "$cmd" in
     ;;
   rollback)
     # Gefuehrter Rueckweg nach einem gescheiterten Update (lib/upgrade_guard.sh upgrade_rollback): Daten von vor dem
-    # Update + vorheriger Stand, mit Rueckfrage. fetch_release.sh = Download des alten install.sh, deploy_workflows.sh =
+    # Update + vorheriger Stand, mit Rueckfrage. fetch_release.sh = Pruefhilfen des Release-Downloads, deploy_workflows.sh =
     # Owner-chat_id fuer die Fertig-Meldung.
     for f in common.sh fetch_release.sh deploy_workflows.sh upgrade_guard.sh; do
       [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
@@ -150,7 +145,7 @@ case "$cmd" in
     ;;
   package)
     # Fach-Paket-Lebenszyklus: common.sh + pkg_lifecycle.sh + pkg_teardown.sh sourcen und dispatchen.
-    # Braucht root (DB-Zugriff via runuser postgres-Peer-Auth; uninstall stoppt/startet n8n). pkg_teardown.sh
+    # Braucht root (DB-Zugriff ueber den Postgres-Container; uninstall stoppt/startet n8n). pkg_teardown.sh
     # traegt die n8n-REST-Teardown-Helfer fuer `uninstall`. release_inputs.sh liefert
     # _prompt_validated + die Validator-fns fuer den Stage-4-Secrets-Wizard/`reconfigure`.
     # install braucht die paket-skopierten Primitive (apply_schema/seed_data/inject_credentials/
@@ -172,7 +167,7 @@ case "$cmd" in
     # Angaben nach der Installation aendern: Grundsystem (core.env-Host-Keys -> voller Converge des
     # installierten Baums, run_installed_release) oder ein Paket (pkg_cmd_reconfigure). Braucht die household-
     # Bibliotheken (Owner-Skelett-Pruefung, Proxy-Frage, Proxy-Vorlage) + fetch_release.sh. Braucht root.
-    for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh bootstrap_owner.sh firewall.sh owner_connect.sh fetch_release.sh reconfigure_cli.sh; do
+    for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh bootstrap_owner.sh owner_connect.sh fetch_release.sh reconfigure_cli.sh; do
       [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
     done
     [ "$(id -u)" -eq 0 ] || { printf 'lifeagents reconfigure: braucht root (core.env + DB-Zugriff).\n' >&2; exit 1; }
@@ -180,7 +175,7 @@ case "$cmd" in
     INSTALL_ENV_FILE="/etc/lifeagents/core.env"
     # shellcheck source=/dev/null
     . "${LIFEAGENTS_PROV}/lib/common.sh"
-    for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh bootstrap_owner.sh firewall.sh owner_connect.sh fetch_release.sh reconfigure_cli.sh; do
+    for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh bootstrap_owner.sh owner_connect.sh fetch_release.sh reconfigure_cli.sh; do
       # shellcheck source=/dev/null
       . "${LIFEAGENTS_PROV}/lib/$f"
     done
@@ -188,7 +183,7 @@ case "$cmd" in
     ;;
   config)
     # Zentraler Config-Store (core.config): config_cli.sh sourcen und dispatchen. Braucht root (DB-Zugriff via
-    # runuser postgres-Peer-Auth, host-vermittelt). list = read-only, set = UPDATE-only (kein INSERT;
+    # Postgres-Container). list = read-only, set = UPDATE-only (kein INSERT;
     # package-Ownership unveraenderbar). Ein geaenderter Zeitplan spielt die Workflows des Pakets neu ein ->
     # dieselben Deploy-Primitive wie der `package`-Arm (deploy_workflows + _pkg_resolve_env, ein Code-Pfad).
     for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh config_cli.sh; do
@@ -204,12 +199,11 @@ case "$cmd" in
     config_cli "$@"
     ;;
   proxy)
-    # Reverse Proxy: wo laeuft er, wem ist n8n geoeffnet (TRUSTED_PROXIES in core.env).
-    # show = Stand + Proxy-Konfiguration erneut; set = speichern + ueber provision.sh --apply-network anwenden.
-    for f in common.sh release_inputs.sh firewall.sh owner_connect.sh proxy_cli.sh; do
+    # Weg nach aussen anzeigen (show): Stand und Pfad-Liste fuer einen eigenen Reverse Proxy (nur lesen).
+    for f in common.sh release_inputs.sh owner_connect.sh proxy_cli.sh; do
       [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
     done
-    for f in common.sh release_inputs.sh firewall.sh owner_connect.sh proxy_cli.sh; do
+    for f in common.sh release_inputs.sh owner_connect.sh proxy_cli.sh; do
       # shellcheck source=/dev/null
       . "${LIFEAGENTS_PROV}/lib/$f"
     done
@@ -217,10 +211,10 @@ case "$cmd" in
     ;;
   household)
     # Owner-Lifecycle am Haushalt (Personen-CRUD + Knocker-Sperre): common.sh + household_cli.sh
-    # sourcen und dispatchen. Braucht root (DB-Zugriff via runuser postgres-Peer-Auth, host-vermittelt).
+    # sourcen und dispatchen. Braucht root (DB-Zugriff via Postgres-Container).
     # `pair-owner` faehrt das gefuehrte Ende der Installation (owner_connect.sh: Erreichbarkeit, Pairing,
     # Workflows mit der chat_id neu deployen) -> dieselben Install-Primitive wie der package-/backup-Arm.
-    for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh bootstrap_owner.sh firewall.sh owner_connect.sh household_cli.sh; do
+    for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh bootstrap_owner.sh owner_connect.sh household_cli.sh; do
       [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
     done
     [ "$(id -u)" -eq 0 ] || { printf 'lifeagents household: braucht root (DB-Zugriff).\n' >&2; exit 1; }
@@ -228,7 +222,7 @@ case "$cmd" in
     INSTALL_ENV_FILE="/etc/lifeagents/core.env"
     # shellcheck source=/dev/null
     . "${LIFEAGENTS_PROV}/lib/common.sh"
-    for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh bootstrap_owner.sh firewall.sh owner_connect.sh household_cli.sh; do
+    for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh bootstrap_owner.sh owner_connect.sh household_cli.sh; do
       # shellcheck source=/dev/null
       . "${LIFEAGENTS_PROV}/lib/$f"
     done
@@ -274,8 +268,9 @@ case "$cmd" in
     exec bash "$LIFEAGENTS_DOCTOR" "$@"
     ;;
   uninstall)
-    [ -f "$LIFEAGENTS_PROVISION" ] || { printf 'lifeagents: provision.sh fehlt (%s).\n' "$LIFEAGENTS_PROVISION" >&2; exit 1; }
-    exec bash "$LIFEAGENTS_PROVISION" --uninstall "$@"
+    # Der Abbau loescht Container und Volumes von aussen; aus dem master heraus geht das nicht (er waere selbst betroffen).
+    printf 'lifeagents uninstall: abbauen auf dem Rechner mit „bash setup.sh --uninstall“ (Daten bleiben; mit --delete-data auch die Daten) bzw. in der Start-App unter „Deinstallieren“.\n' >&2
+    exit 1
     ;;
   version|--version|-v)   # -V kommt klein an (cmd,, oben)
     # Ohne VERSION (der Erfolgs-Marker von install_cli; das reversible Deinstallieren entfernt ihn) gibt es keine

@@ -3,12 +3,8 @@
 # Nie von provision.sh gesourct (der Applier laeuft auf einem bereits vorliegenden Baum). Gesourct von der
 # `lifeagents`-CLI (fuer `update` nur zusammen mit common.sh — keine release_inputs.sh-Helfer nutzen):
 # fetch_and_run_release() laedt den getrackten Baum eines getaggten Releases als SHA256-verifiziertes
-# Asset, entpackt ihn und exec't den neuen `provision.sh` (self-replacing). Ruft nie install.sh (der
-# Wegwerf-Bootstrap lebt nicht in der Runtime).
-#
-# Der Bootstrap-Launcher install.sh nutzt dieselbe Mechanik inline/self-contained (bewusste kleine
-# Doppelung Bootstrap<->Runtime); der Download-Block `# >>> gh-download` ist in beiden Dateien
-# byte-gleich (contract_lint Check 23).
+# Asset, entpackt ihn und wechselt auf das master-Image des Releases (lib/master_swap.sh) bzw. exec't den neuen
+# `provision.sh`, wenn das Image schon laeuft.
 #
 # Sicherheitsmodell: Datei + Pruefsumme holen, die Pruefsumme vor dem Entpacken/Ausfuehren verifizieren,
 # dann den verifizierten Baum starten.
@@ -20,15 +16,15 @@
 # Zweiter Einstieg: run_installed_release = derselbe exec-Schwanz (_exec_applier) auf einer Kopie des
 # installierten Baums, ohne Download (`lifeagents reconfigure`).
 
-# Release-Quelle (PROVISION_REPO_SLUG, PROVISION_GH_API) lebt in common.sh — geteilt mit dem Rueckweg-Hinweis
-# (upgrade_guard.sh); install.sh traegt als self-contained Bootstrap bewusst eine eigene Kopie.
+# Release-Quelle (PROVISION_REPO_SLUG, PROVISION_GH_API) lebt in common.sh — geteilt mit dem Release-Check
+# (update_runner.sh).
 PROVISION_ASSET_BASENAME="n8n-life-agents"
-# Docker-Verbund: Update = master-Wechsel ueber einen Helfer (fetch_and_run_release, upgrade_rollback).
+# Update = master-Wechsel ueber einen Helfer (fetch_and_run_release, upgrade_rollback).
 # shellcheck source=master_swap.sh
 . "$(dirname "${BASH_SOURCE[0]}")/master_swap.sh"
 
-# >>> gh-download — GESPIEGELT in provisioning/install.sh UND provisioning/lib/fetch_release.sh; beide Bloecke
-#     byte-gleich halten (contract_lint Check 23). Erwartet vom Umfeld: PROVISION_GH_API, PROVISION_REPO_SLUG, die, die_because.
+# --- Release-Download (Abschnitt bis _release_fetch_verify) ---------------------------------------------------------------
+#     Erwartet vom Umfeld: PROVISION_GH_API, PROVISION_REPO_SLUG, die, die_because.
 #     Immer anonym: nie ein Auth-Header, kein Token (oeffentliches Repo).
 
 # _gh_http <accept> <url> <out> <max-time> → HTTP-Status auf STDOUT ('000' = keine bzw. abgebrochene Antwort, 'local' =
@@ -116,7 +112,7 @@ _release_fetch_verify() {
   url="$(_asset_url "$rel" "$name")"
   [ -n "$url" ] || die "Asset '$name' fehlt im Release ${tag}."
   _gh_fetch 'application/octet-stream' "$url" "$dir/$name" 600 "$name"
-  command -v gpgv >/dev/null 2>&1 || die_because signature "gpgv fehlt — ohne Prüfung der Unterschrift wird nichts installiert (apt-get install gpgv)."
+  command -v gpgv >/dev/null 2>&1 || die_because signature "gpgv fehlt — ohne Prüfung der Unterschrift wird nichts installiert (das master-Abbild ist unvollständig)."
   for _f in SHA256SUMS SHA256SUMS.sig; do
     url="$(_asset_url "$rel" "$_f")"
     [ -n "$url" ] || die_because signature "Release ${tag} ist nicht unterschrieben (Asset '$_f' fehlt) — ABBRUCH vor dem Entpacken."
@@ -131,27 +127,18 @@ _release_fetch_verify() {
   ok "Unterschrift + SHA256 verifiziert: $name"
 }
 
-# <<< gh-download
 
-# _ensure_release_deps — die wenigen Tools, die der Download braucht (frischer Host hat ggf. weder jq
-# noch curl). Root vorausgesetzt (fetch_and_run_release fordert).
+# _ensure_release_deps — die Tools, die der Download braucht; das master-Image bringt sie mit, ein Fehlen ist ein
+#   Image-Defekt -> Abbruch vor jeder Aenderung (Tests stubben diese Stelle als Marker "nach der Sperre").
 _ensure_release_deps() {
-  local missing=() c
-  for c in curl jq tar sha256sum; do need_cmd "$c" || missing+=("$c"); done
-  [ "${#missing[@]}" -eq 0 ] && return 0
-  log "Fehlende Tools fuer den Release-Download: ${missing[*]} — installiere ..."
-  local pkgs=() m
-  for m in "${missing[@]}"; do
-    case "$m" in sha256sum) pkgs+=(coreutils) ;; *) pkgs+=("$m") ;; esac
-  done
-  apt_update_once
-  apt_install "${pkgs[@]}"
+  local c
+  for c in curl jq tar sha256sum; do require_cmd "$c"; done
 }
 
 # fetch_and_run_release [tag] [provision-args...]  — der `lifeagents update`-Pfad. Laedt + verifiziert
 # + entpackt das Release und exec't den gepinnten provision.sh (Passthrough-Args). Kehrt nie zurueck
 # (exec) — bei jedem Fehler `die` (Abbruch vor jeder Aenderung am System). tag default 'latest'.
-# Arbeitsverzeichnis: bei jedem Abbruch per EXIT-Trap weg; `exec` des Appliers loest keinen Trap aus (wie install.sh).
+# Arbeitsverzeichnis: bei jedem Abbruch per EXIT-Trap weg; `exec` des Appliers loest keinen Trap aus.
 fetch_and_run_release() {
   local tag="${1:-latest}"; [ "$#" -gt 0 ] && shift || true
   require_root
@@ -184,11 +171,11 @@ fetch_and_run_release() {
   local tarball_name="${PROVISION_ASSET_BASENAME}-${tag}.tar.gz"
   # Pruefen vor dem Entpacken (gh-download-Block): Unterschrift + Pruefsummenliste gegen den installierten
   # Schluesselbund. Fehlt er, bricht das Update ab: jede Installation bringt ihn mit — ein fehlender Bund hiesse
-  # sonst still "nur SHA256 aus demselben Release" (keine Echtheit). Den Bund holt install.sh zurueck (der
-  # Schluessel ist dort eingebettet). Bricht ab, bevor irgendetwas entpackt oder ausgefuehrt wird.
+  # sonst still "nur SHA256 aus demselben Release" (keine Echtheit). Den Bund legt die Einrichtung zurueck
+  # (provision.sh install_release_keyring, Schluessel im Baum). Bricht ab, bevor irgendetwas entpackt oder ausgefuehrt wird.
   result_set stage verify
   local kr; kr="$(_release_keyring)"
-  [ -n "$kr" ] || die_because signature "Der Release-Signierschlüssel fehlt (/etc/lifeagents/release-signing.gpg) — ohne ihn lässt sich die Echtheit eines Updates nicht prüfen, ABBRUCH. Abhilfe: das Installationsskript install.sh erneut ausführen (es bringt den Schlüssel mit und behält deine Daten)."
+  [ -n "$kr" ] || die_because signature "Der Release-Signierschlüssel fehlt (/etc/lifeagents/release-signing.gpg) — ohne ihn lässt sich die Echtheit eines Updates nicht prüfen, ABBRUCH. Abhilfe: die Einrichtung erneut starten (Start-App bzw. setup.sh; sie bringt den Schlüssel mit und behält deine Daten)."
   _release_fetch_verify "$rel" "$work" "$tarball_name" "$tag" "$kr"
 
   tar -xzf "$work/$tarball_name" -C "$work" || die "Entpacken von '$tarball_name' fehlgeschlagen."
@@ -197,16 +184,14 @@ fetch_and_run_release() {
   [ -n "$applier" ] || die "Im Asset fehlt provisioning/provision.sh (unvollstaendiges Release)."
   ok "Release ${tag} entpackt nach ${applier%/provisioning/provision.sh}"
 
-  # Docker-Verbund: das Release bringt ein eigenes master-Image (lib/master_swap.sh). Ziel aus der geprueften compose.yml;
-  # ist es nicht das laufende, uebernimmt der Helfer (der master endet hier) und der neue master setzt fort.
-  if rt_is_compose; then
-    local _tree="${applier%/provisioning/provision.sh}" _target
-    _target="$(rt_master_image_of "$_tree/provisioning/compose/compose.yml")"
-    [ -n "$_target" ] || die_because master_image "Das Release ${tag} nennt kein master-Image (compose.yml) — Update im Docker-Verbund abgebrochen, es wurde nichts geändert."
-    if [ "$_target" != "${LA_MASTER_IMAGE:-}" ]; then
-      master_swap_begin "$tag" "$_tree/provisioning/compose/compose.yml" "$_target"
-      exit 0
-    fi
+  # Das Release bringt ein eigenes master-Image (lib/master_swap.sh). Ziel aus der geprueften compose.yml; ist es nicht
+  # das laufende, uebernimmt der Helfer (der master endet hier) und der neue master setzt fort.
+  local _tree="${applier%/provisioning/provision.sh}" _target
+  _target="$(rt_master_image_of "$_tree/provisioning/compose/compose.yml")"
+  [ -n "$_target" ] || die_because master_image "Das Release ${tag} nennt kein master-Image (compose.yml) — Update im Docker-Verbund abgebrochen, es wurde nichts geändert."
+  if [ "$_target" != "${LA_MASTER_IMAGE:-}" ]; then
+    master_swap_begin "$tag" "$_tree/provisioning/compose/compose.yml" "$_target"
+    exit 0
   fi
 
   _exec_applier "$applier" "$tag" "$@"

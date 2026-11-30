@@ -436,8 +436,8 @@
                   {
                       "where":  "provisioning/lib/upgrade_guard.sh",
                       "literal":  "Rückweg fertig: dein System läuft wieder auf {}, mit den Daten vom {}.",
-                      "count":  2,
-                      "reason":  "debt:Meldung nach Rueckweg (LXC und Compose), fest deutsch statt pkg_text in der Owner-Sprache"
+                      "count":  1,
+                      "reason":  "debt:Meldung nach Rueckweg, fest deutsch statt pkg_text in der Owner-Sprache"
                   },
                   {
                       "where":  "packages/career/db/migrations/V001__migrate_career_pii_per_user.sql",

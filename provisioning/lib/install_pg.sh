@@ -1,14 +1,9 @@
-# install_pg.sh — PostgreSQL from PGDG, major-version-pinned (PG_VERSION), with the n8n DB + role.
-# Sourced by provision.sh (and scripts/dev/substrate-image/build_base.sh). Defines install_pg_packages() (package step
-# only, no running service) and install_postgres() (= packages + service + DB/role). Reads these globals (provision.sh
-# sets defaults): PG_VERSION, N8N_DB_NAME, N8N_DB_USER, N8N_DB_PASSWORD, TIMEZONE (install_postgres only).
+# install_pg.sh — PostgreSQL im Docker-Verbund (offizieller postgres-Container, Hauptversion PG_VERSION per Image-Pin)
+# mit n8n-DB und -Rolle. Gesourct von provision.sh. Definiert install_postgres (Container + DB/Rolle), require_utf8_db,
+# apply_db_timezone. Liest Globals (provision.sh setzt Defaults): PG_VERSION, N8N_DB_NAME, N8N_DB_USER, N8N_DB_PASSWORD,
+# TIMEZONE (nur install_postgres).
 
-PG_KEYRING="/usr/share/keyrings/postgresql-archive-keyring.gpg"
-PG_LIST="/etc/apt/sources.list.d/pgdg.list"
-# Long-lived PGDG signing key (id ACCC4CF8) — ASCII-armored, dearmored once by add_apt_key.
-PG_KEY_URL="https://www.postgresql.org/media/keys/ACCC4CF8.asc"
-
-# Ein Programm als Postgres-Superuser (pg_su_exec, runtime.sh: runuser bzw. docker exec im Verbund).
+# Ein Programm als Postgres-Superuser (pg_su_exec, runtime.sh: docker exec im Postgres-Container).
 _pg_super() { pg_su_exec "$@"; }
 
 # require_utf8_db — UTF-8 ist Gesetz (provisioning/CLAUDE.md): eine bestehende Nicht-UTF8-App-DB (angelegt auf einem
@@ -27,13 +22,13 @@ dieser Installer bricht ab, n8n läuft unverändert weiter. Für den Umzug auf U
   fi
   die "Die Datenbank '${N8N_DB_NAME}' ist nicht UTF-8 (sondern ${enc}) — angelegt von einer älteren Installer-Version auf \
 einem System ohne Spracheinstellung; Umlaute würden darin nicht korrekt gespeichert. Sie enthält noch keine Daten \
-(fehlgeschlagene Erstinstallation): 'bash install.sh --uninstall --purge-data' (bzw. 'lifeagents uninstall \
---purge-data') löscht sie, danach neu installieren."
+(fehlgeschlagene Erstinstallation): 'bash setup.sh --uninstall --delete-data' auf dem Rechner löscht sie, danach neu \
+einrichten."
 }
 
 # apply_db_timezone — Sitzungs-Zeitzone der App-DB = Haushalts-Zeitzone (TIMEZONE, provision.sh
 # resolve_household_timezone). Jede SQL-Stelle mit CURRENT_DATE / ::date / core.fn_today() rechnet "heute" in der
-# Sitzungs-Zeitzone; ohne das gilt die initdb-Zeitzone des Clusters (LXC: meist UTC -> zwischen 00 und 02 Uhr ein
+# Sitzungs-Zeitzone; ohne das gilt die initdb-Zeitzone des Clusters (Container: UTC -> zwischen 00 und 02 Uhr ein
 # anderer Tag). PostgreSQL-Weg: Default je Datenbank (ALTER DATABASE … SET, gilt fuer neue Sitzungen jeder Rolle);
 # PostgreSQL prueft den Namen selbst gegen seine tz-Datenbank. Idempotent: nur bei Abweichung (pg_db_role_setting),
 # dann PG_TZ_CHANGED=1 -> install_n8n_unit startet n8n neu (seine offenen DB-Verbindungen behielten sonst die alte).
@@ -55,77 +50,12 @@ WHERE d.datname = current_database() AND r.setrole = 0 AND lower(split_part(s, '
   ok "Datenbank-Zeitzone auf ${TIMEZONE} gesetzt${cur:+ (vorher ${cur})}."
 }
 
-# install_pg_packages — nur der Paket-Schritt (Repo, UTF-8-Drop-in, Server-Paket, Hold), ohne laufenden Dienst.
-# Zweiter Konsument: das Basis-Image des Test-Substrats (scripts/dev/substrate-image/build_base.sh, docker build
-# ohne systemd) — dieselbe Funktion statt einer Kopie, damit Image und Installer nicht auseinanderlaufen.
-install_pg_packages() {
-  local codename="${VERSION_CODENAME:-}"
-  # /etc/os-release is a runtime system file (absent on the lint host) — not statically followable.
-  # shellcheck disable=SC1091
-  [ -n "$codename" ] || { . /etc/os-release; codename="$VERSION_CODENAME"; }
-
-  # --- repo (idempotent: key dearmored once, source line written if changed) ---
-  log "PGDG-Repo einrichten ..."
-  add_apt_key "$PG_KEY_URL" "$PG_KEYRING"
-  # rc 1 heisst hier nur „Schluesselbund fehlt“ (die Quelle bleibt dann weg); den Abbruch bringt der Paket-Install.
-  add_apt_source "$PG_LIST" \
-      "deb [signed-by=${PG_KEYRING}] https://apt.postgresql.org/pub/repos/apt ${codename}-pgdg main" || true
-  force_apt_update
-
-  # --- UTF-8 ist Gesetz (provisioning/CLAUDE.md) ---
-  # postgresql-common legt den Cluster beim Paket-Install mit der System-Locale aus /etc/default/locale an
-  # (maintscripts-functions::set_system_locale; die Sitzung zaehlt bewusst nicht). Proxmox-Debian-Vorlagen tragen dort
-  # LANG="C" -> initdb waehlt SQL_ASCII. Der offizielle Drop-in-Weg (createcluster.conf(5),
-  # include_dir createcluster.d) erzwingt UTF-8 unabhaengig davon; die Hauptdatei bleibt unberuehrt (kein ucf-Konflikt).
-  # C.UTF-8 ist unter Debian 12 immer da (glibc, ohne locales-Paket) und sortiert stabil nach Code-Punkt (keine
-  # Kollations-Drift bei glibc-Updates). Folge: ORDER BY reiht „Ä…" hinter „Z…" (Byte-Order);
-  # sprachrichtige Sortierung waere eine eigene Entscheidung (ICU), kein Teil dieses Gesetzes.
-  install -d -m 0755 /etc/postgresql-common/createcluster.d
-  printf '%s\n' "# n8n-life-agents: Cluster immer UTF-8, egal was /etc/default/locale sagt (install_pg.sh)" \
-    "initdb_options = '--encoding=UTF8 --locale=C.UTF-8'" > /etc/postgresql-common/createcluster.d/lifeagents-utf8.conf
-
-  # --- server (Hauptversion im Paketnamen; Minor-Updates nur ueber diesen Lauf) ---
-  # Die Hauptversion kann nie springen: postgresql-<PG_VERSION> ist ein eigenes Paket (PGDG-Wiki „Apt"), nur das
-  # Metapaket `postgresql` wuerde wechseln. Der Hold bleibt, damit kein anderer Weg (apt upgrade von Hand,
-  # unattended-upgrades) den Cluster unter laufendem n8n neu startet. Er blockiert aber auch jedes
-  # 17.x-Sicherheits-Update (PostgreSQL: „always run the current minor release") -> hier gezielt loesen, die Minor
-  # nachziehen, wieder halten. n8n steht dabei bereits (upgrade_guard.sh, PG-Minor zaehlt als Versionswechsel).
-  if ! dpkg -s "postgresql-${PG_VERSION}" >/dev/null 2>&1; then
-    apt_install "postgresql-${PG_VERSION}" "postgresql-client-${PG_VERSION}"
-  else
-    apt-mark unhold "postgresql-${PG_VERSION}" "postgresql-client-${PG_VERSION}" >/dev/null 2>&1 || true
-    apt_install --only-upgrade "postgresql-${PG_VERSION}" "postgresql-client-${PG_VERSION}"
-    log "postgresql-${PG_VERSION} auf aktuellem Stand ($(dpkg-query -W -f='${Version}' "postgresql-${PG_VERSION}" 2>/dev/null))."
-  fi
-  apt-mark hold "postgresql-${PG_VERSION}" "postgresql-client-${PG_VERSION}" >/dev/null
-}
-
-# pg_restart_if_stale — ein laufender Server mit alter Minor laedt nach `--only-upgrade` die neue Bibliothek
-# (plpgsql.so: "undefined symbol") und bricht beim naechsten Backend ab. Auf einem echten LXC startet das Paket den
-# Cluster selbst (prerm stop_version, postinst `invoke-rc.d postgresql start`); wo die Paket-Skripte nicht starten
-# duerfen (policy-rc.d exit 101, Substrat/Container) bleibt der alte Postmaster stehen. Darum hier ausdruecklich pruefen
-# und gezielt neu starten. Voraussetzung: n8n steht (upgrade_guard.sh, PG-Minor zaehlt als Versionswechsel) — das prueft
-# diese Funktion bewusst nicht selbst. Zweitlauf: Versionen gleich = no-op. Verbund: kein Paket -> leer -> no-op.
-pg_restart_if_stale() {
-  local v run="" inst=""; v="$(pg_server_versions)"; read -r run inst <<<"$v"
-  pg_minor_stale "$run" "$inst" || return 0
-  log "PostgreSQL laeuft noch als ${run}, installiert ist ${inst} -> Cluster neu starten ..."
-  svc_restart postgresql
-  pg_wait_ready 60 || die "PostgreSQL-Cluster nimmt nach dem Neustart keine Verbindungen an (journalctl -u postgresql -n 50)."
-}
-
 install_postgres() {
-  if rt_is_compose; then
-    # Verbund: der offizielle postgres:17-Container (UTF-8/C.UTF-8 per initdb-Args in compose.yml). Auf frischem Volume
-    # laeuft erst ein Init-Server nur am Socket, dann der echte Start -> auf den TCP-Healthcheck warten, sonst greift der
-    # Installer in den Neustart hinein.
-    svc_up postgresql
-    rt_wait_healthy "$LA_PG_CONTAINER" 180 || die "PostgreSQL-Container wurde nicht gesund ($(svc_logs_hint postgresql))."
-  else
-    install_pg_packages
-    svc_up postgresql
-    pg_restart_if_stale
-  fi
+  # Der offizielle postgres:17-Container (UTF-8/C.UTF-8 per initdb-Args in compose.yml). Auf frischem Volume laeuft erst ein
+  # Init-Server nur am Socket, dann der echte Start -> auf den TCP-Healthcheck warten, sonst greift der Installer in den
+  # Neustart hinein.
+  svc_up postgresql
+  rt_wait_healthy "$LA_PG_CONTAINER" 180 || die "PostgreSQL-Container wurde nicht gesund ($(svc_logs_hint postgresql))."
 
   # Eine frische Installation braucht einen Moment, bis der Cluster Verbindungen annimmt.
   pg_wait_ready 30 || die "PostgreSQL-Cluster nimmt keine Verbindungen an."

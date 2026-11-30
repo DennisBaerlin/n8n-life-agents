@@ -32,6 +32,16 @@ die()  { err "$*"; [ "${BASH_SUBSHELL:-0}" -eq 0 ] && result_set status failed; 
 # die_because <reason_code> <text> — wie die, merkt aber den festen Grund fuer die Fehler-Hilfe im Chat
 # (Codes und ihre Texte: core.fn_update_report; neue Abbruchstelle = neuer Code dort).
 die_because() { [ "${BASH_SUBSHELL:-0}" -eq 0 ] && result_set reason_code "$1"; shift; die "$@"; }
+# classic_install_guard [<n8n-unit>] — Rest-Schutz: eine klassische Installation (ohne Docker; ihre alte CLI holt beim Update
+#   das neueste Release und startet dessen provision.sh) bricht vor jeder Aenderung ab. Merkmale nur LIFEAGENTS_RUNTIME und die
+#   n8n-Unit, nie /etc/lifeagents/core.env (liegt auch in jedem master). Grund master_image + changed=false: die alte DB kennt
+#   beides und meldet „nichts geaendert, kein Neuversuch" (core.fn_update_report, Klasse unchanged); ein neuer Code hiesse dort
+#   „unbekannt". Aufrufer: provision.sh main als erster Schritt. Test: tests/mock_runtime/cases.sh (RS.*).
+classic_install_guard() {
+  [ "${LIFEAGENTS_RUNTIME:-}" = compose ] && [ ! -e "${1:-/etc/systemd/system/n8n.service}" ] && return 0
+  result_set changed false
+  die_because master_image "Diese Installation ist klassisch und bekommt keine Updates mehr. Neuer Weg: setup.sh oder Start-App, Daten über Sicherung und Wiederherstellen."
+}
 
 # --- Ergebnis-Datei eines Laufs (Update im Chat) -----------------------------------------------------------------
 # Der Chat-Runner (lib/update_runner.sh) setzt LIFEAGENTS_RESULT_FILE und liest danach KEY=VALUE-Zeilen statt aus
@@ -84,28 +94,8 @@ pg_db_encoding() {
   pg_su_psql -X -tA -c "SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname='$1'" 2>/dev/null || true
 }
 
-# pg_minor_stale <laufend> <paket> — 0, wenn der laufende Server eine andere Minor als das installierte Paket hat.
-# <laufend> = `SHOW server_version` ("17.11 (Debian 17.11-1.pgdg12+1)"), <paket> = dpkg-Version ("17.12-1.pgdg12+1");
-# verglichen wird nur "17.11" gegen "17.12". Leere Seite = unbekannt = nicht veraltet (nie auf Verdacht handeln).
-pg_minor_stale() {
-  local run="${1%% *}" inst="${2%%-*}"
-  [ -n "$run" ] && [ -n "$inst" ] && [ "$run" != "$inst" ]
-}
-# pg_server_versions — "<laufend> <installiert>" (z. B. "17.11 17.12"); leer im Verbund (eigener postgres-Container, kein
-# Paket), ohne Superuser-Zugriff oder wenn der Server steht. Eine Quelle fuer Installer (pg_restart_if_stale) + doctor.
-pg_server_versions() {
-  rt_is_compose && return 0
-  need_su_tools || return 0
-  pg_ready 2>/dev/null || return 0
-  local run inst
-  run="$(pg_su_psql -X -tAc 'SHOW server_version' 2>/dev/null || true)"
-  inst="$(dpkg-query -W -f='${Version}' "postgresql-${PG_VERSION:-17}" 2>/dev/null || true)"
-  [ -n "$run" ] && [ -n "$inst" ] || return 0
-  printf '%s %s' "${run%% *}" "${inst%%-*}"
-}
-
-# Zeitgrenzen der drei Hintergrund-Schritte = TimeoutStartSec ihrer Units (templates/lifeagents-update-run|update-check|
-# backup.service.tpl). Die eine Adresse fuer den Tick im Verbund (update_runner.sh _ur_step) und fuer doctor (_doctor_tick_step).
+# Zeitgrenzen der drei Hintergrund-Schritte. Die eine Adresse fuer den Tick (update_runner.sh _ur_step) und fuer doctor
+# (_doctor_tick_step).
 # shellcheck disable=SC2034  # gelesen von update_runner.sh und doctor.sh
 UPDATE_RUN_TIMEOUT_S="${UPDATE_RUN_TIMEOUT_S:-7200}" UPDATE_CHECK_TIMEOUT_S="${UPDATE_CHECK_TIMEOUT_S:-300}" BACKUP_TIMEOUT_S="${BACKUP_TIMEOUT_S:-1800}"
 # shellcheck disable=SC2034  # nur Tick (keine Unit): Berichte nachsenden + Menue-Knoepfe (update_runner.sh update_idle)
@@ -113,15 +103,12 @@ UPDATE_IDLE_TIMEOUT_S="${UPDATE_IDLE_TIMEOUT_S:-300}"
 # shellcheck disable=SC2034  # Merklisten der Abbilder in var_la (master: /var/lib/lifeagents): fremde Pins von vor der Einrichtung (stack_core.sh), eigene (images_cli.sh)
 LA_FOREIGN_IMAGES_FILE='core-foreign-images' LA_OWN_IMAGES_FILE='core-own-images'
 
-# --- Betriebsart (systemd | compose): alle runuser/systemctl/docker-Aufrufe leben in lib/runtime.sh ------------------
+# --- Docker-Verbund: alle docker-Aufrufe leben in lib/runtime.sh -----------------------------------------------------
 # shellcheck source=runtime.sh
 . "$(dirname "${BASH_SOURCE[0]}")/runtime.sh"
-# Weg nach aussen im Verbund (Tunnel/FritzBox, reach_status_json); im systemd-Betrieb ungenutzt.
+# Weg nach aussen (Tunnel/FritzBox/eigener Proxy, reach_status_json).
 # shellcheck source=reach.sh
 . "$(dirname "${BASH_SOURCE[0]}")/reach.sh"
-# Weg nach aussen der CLI-Installation (Tunnel/FritzBox/eigener Proxy); nutzt die reinen Funktionen aus reach.sh.
-# shellcheck source=reach_cli.sh
-. "$(dirname "${BASH_SOURCE[0]}")/reach_cli.sh"
 
 # --- random secrets (hex → safe in env files, sed, and shell, no escaping) ----
 rand_hex()    { openssl rand -hex "${1:-24}"; }
@@ -228,7 +215,7 @@ LIFEAGENTS_DIR="${LIFEAGENTS_DIR:-/etc/lifeagents}"
 lifeagents_env_file() { printf '%s/%s.env' "$LIFEAGENTS_DIR" "$1"; }
 
 # Release-Quelle: eine Adresse fuer die Runtime (fetch_release.sh = lifeagents update, upgrade_guard.sh = Rueckweg-
-# Hinweis). install.sh (self-contained Bootstrap, sourct nichts) traegt bewusst eine eigene Kopie.
+# Hinweis).
 PROVISION_REPO_SLUG="${PROVISION_REPO_SLUG:-DennisBaerlin/n8n-life-agents}"
 # shellcheck disable=SC2034  # gelesen von fetch_release.sh + upgrade_guard.sh (gesourct)
 PROVISION_GH_API="${PROVISION_GH_API:-https://api.github.com}"   # Override nur Test (Mock); Download immer anonym
@@ -261,8 +248,8 @@ lifeagents_version_marker() { printf '%s/VERSION' "$(lifeagents_runtime_dir)"; }
 # Reihenfolge beider Formen auf dem Host allein ueber release_cmp (Rueckschritt-Sperre, Fassungs-Sperre des Kerns, Restore-
 # Meldung), nie ueber sort -V der ganzen Tags: das ordnete v0.51.0-rc.1 hinter v0.51.0. Keine Versionsnummer = leer
 # oder genau 'dev' (ein Lauf ohne Tag): daran haengt der Release-Check still fest, und der Rueckweg kennt das Ziel nicht. Quelle
-# zum Nachtragen ist allein das laufende master-Abbild (rt_master_release_tag); klassisch gibt es keine, dann bleibt es beim
-# klaren Abbruch bzw. doctor ROT.
+# zum Nachtragen ist allein das laufende master-Abbild (rt_master_release_tag); fehlt sie dort, bleibt es beim klaren Abbruch
+# bzw. doctor ROT.
 is_release_tag() { [[ "${1:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
 is_prerelease_tag() { [[ "${1:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*$ ]]; }
 version_is_named() { is_release_tag "${1:-}" || is_prerelease_tag "${1:-}" || [[ "${1:-}" =~ ^dev-[A-Za-z0-9._-]+$ ]]; }
@@ -293,14 +280,14 @@ lifeagents_help_url() {
 # heartbeat_record <signal> <status> [busy_s] [extra-json] — Lebenszeichen des Hintergrund-Teils (core.fn_heartbeat_record,
 #   Waechter core.cron_heartbeat_watch). Signale: loop (update --run-requested), check (Release-Check), backup (backup auto).
 #   Nie fatal und nie lange: Verbindung 5 s, Sperre 2 s, Anweisung 5 s; ein Fehler steht nur im Log, denn ein Beat darf den
-#   Lauf, den er meldet, weder aufhalten noch abbrechen. Laufzeit und Hilfe-Link gehen mit jedem Beat mit. Immer rc 0.
+#   Lauf, den er meldet, weder aufhalten noch abbrechen. Der Hilfe-Link geht mit jedem Beat mit. Immer rc 0.
 heartbeat_record() {
   local sig="$1" status="$2" busy="${3:-}" extra="${4:-}" p
   [ -n "$extra" ] || extra='{}'
   lifeagents_db_name >/dev/null 2>&1 || return 0
-  p="$(jq -nc --arg s "$sig" --arg st "$status" --arg b "$busy" --arg rt "${LIFEAGENTS_RUNTIME:-systemd}" \
+  p="$(jq -nc --arg s "$sig" --arg st "$status" --arg b "$busy" \
          --arg h "$(lifeagents_help_url)" --argjson x "$extra" \
-         '{signal:$s, status:$st, runtime:$rt, help_url:$h} + (if $b == "" then {} else {busy_s:($b|tonumber)} end) + $x' \
+         '{signal:$s, status:$st, help_url:$h} + (if $b == "" then {} else {busy_s:($b|tonumber)} end) + $x' \
          2>/dev/null)" || { log "Lebenszeichen ${sig}/${status}: Eingabe nicht lesbar."; return 0; }
   # connect_timeout in der Verbindungs-Zeichenkette: PGCONNECT_TIMEOUT erreicht psql im Docker-Verbund nicht (docker exec
   # reicht die Umgebung nicht weiter).
@@ -339,13 +326,13 @@ release_tag_resolve() {
   [ "${1:-}" = release ] || return 0
   version_is_named "${RELEASE_TAG:-}" && return 0
   local tag fix
-  fix="'$(rt_cli_hint) update' holt das neueste Release samt Nummer."
+  fix="'$(rt_master_cli_hint) update' holt das neueste Release samt Nummer."
   if tag="$(rt_master_release_tag)"; then
     log "Versionsnummer aus dem laufenden Programm-Paket: ${tag} (übergeben: '${RELEASE_TAG:-leer}')."
     export RELEASE_TAG="$tag"; return 0
   fi
   [ -e "$(lifeagents_version_marker)" ] \
-    || fix="ein Release installieren (install.sh oder Start-App); ein selbst gebautes master-Abbild braucht --build-arg RELEASE_TAG=<vX.Y.Z oder dev-<rev>>."
+    || fix="ein Release installieren (setup.sh oder Start-App); ein selbst gebautes master-Abbild braucht --build-arg RELEASE_TAG=<vX.Y.Z oder dev-<rev>>."
   die_because no_version "Für diesen Stand ist keine Versionsnummer bekannt (übergeben: '${RELEASE_TAG:-leer}') — abgebrochen, bevor etwas installiert wurde. Abhilfe: ${fix}"
 }
 
@@ -423,68 +410,6 @@ render_template() {
   printf '%s\n' "$content"
 }
 
-# enable_start_unit (systemd-Unit bzw. Compose-Dienst anwerfen) -> lib/runtime.sh.
-
-# --- apt: idempotent repo + key registration ---------------------------------
-# ensure_gpg — gpg bereitstellen. Frisches Debian hat kein gnupg, und manche Quellen (Tunnel) werden vor
-#   install_base_packages eingerichtet, das gnupg sonst mitbringt.
-ensure_gpg() {
-  need_cmd gpg && return 0
-  # Ein Ueberbleibsel-Eintrag ohne Schluessel laesst `apt-get update` mit rc 100 enden, die Paketlisten der Hauptquellen
-  # sind dann trotzdem frisch -> Fehlschlag hier nicht fatal, der Install entscheidet.
-  apt_update_once || true
-  apt_install gnupg || return 1
-  need_cmd gpg
-}
-
-# add_apt_key <url> <keyring-path>  — dearmor the key only if the keyring is missing.
-add_apt_key() {
-  local url="$1" keyring="$2"
-  if [ -s "$keyring" ]; then return 0; fi
-  ensure_gpg || return 1
-  mkdir -p "$(dirname "$keyring")"
-  # Erst vollstaendig in eine Datei: bei einem Abbruch mitten im Download (curl 18) bekaeme gpg sonst einen halben Schluessel.
-  # --retry-all-errors faengt auch curl 18/56 ab (--retry allein nur Zeitueberschreitung und 5xx).
-  local tmp; tmp="$(mktemp)"
-  if ! curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors "$url" -o "$tmp"; then rm -f "$tmp"; return 1; fi
-  gpg --dearmor --yes -o "$keyring" < "$tmp"; local rc=$?
-  rm -f "$tmp"
-  [ "$rc" -eq 0 ] || return "$rc"
-  chmod 0644 "$keyring"
-}
-
-# add_apt_source <list-path> <line>  — write the sources.list.d entry if absent/different.
-#   Eine Quelle, deren signed-by-Schluesselbund fehlt/leer ist, wird nie geschrieben (rc 1) und ein Ueberbleibsel davon
-#   entfernt: apt-get update scheitert sonst mit "not signed", und das bricht jeden spaeteren Installationsschritt, nicht
-#   nur den, der die Quelle wollte. Greift fuer alle Aufrufer, auch wenn die den rc von add_apt_key ignorieren.
-add_apt_source() {
-  local list="$1" line="$2" keyring=""
-  case "$line" in *signed-by=*) keyring="${line#*signed-by=}"; keyring="${keyring%%[] ]*}" ;; esac
-  if [ -n "$keyring" ] && [ ! -s "$keyring" ]; then
-    rm -f "$list"
-    warn "apt-Quelle ${list##*/} nicht eingerichtet: Schluesselbund ${keyring} fehlt."
-    return 1
-  fi
-  printf '%s\n' "$line" | write_if_changed "$list" 0644 || true
-}
-
-# apt_update_once — run `apt-get update` at most once per install invocation.
-_APT_UPDATED=0
-apt_update_once() {
-  if [ "$_APT_UPDATED" -eq 0 ]; then
-    log "apt-get update ..."
-    DEBIAN_FRONTEND=noninteractive apt-get update -qq
-    _APT_UPDATED=1
-  fi
-}
-# force_apt_update — invalidate the once-guard (call after adding a new repo).
-force_apt_update() { _APT_UPDATED=0; apt_update_once; }
-
-apt_install() {
-  log "apt-get install: $*"
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$@"
-}
-
 # --- terminal UX (ui_*-Schicht) ------------------------------------------------
 # Eine Ausgabe-/Eingabe-Schicht fuer beide Install-Pfade (Haupt-Install + Paket-Install): jede
 # ui_*-Funktion hat einen gum-Zweig (huebsch, optional) und einen plain-ANSI-Fallback (funktional
@@ -536,8 +461,7 @@ _ui_gum_bin() {
 }
 
 # ensure_gum — gum best-effort bereitstellen (nur interaktiv; nie fatal). Statisches Go-Binary
-# vom GitHub-Release, SHA256-VOR-dem-Entpacken verifiziert (dasselbe "safer curl|bash"-Muster wie
-# install.sh/fetch_release). Jeder Fehlschlag -> log + plain weiter. GUM_DISABLE=1 -> no-op.
+# vom GitHub-Release, SHA256-VOR-dem-Entpacken verifiziert (dasselbe Muster wie fetch_release). Jeder Fehlschlag -> log + plain weiter. GUM_DISABLE=1 -> no-op.
 ensure_gum() {
   [ "${GUM_DISABLE:-0}" != "1" ] || return 0
   _ui_term_capable || return 0
@@ -981,10 +905,8 @@ BACKUP_KEY_PREV_PREFIX="backup_encryption_key_prev_"
 # Sicherung gilt sie als veraltet.
 BACKUP_STATE_FILE="${BACKUP_STATE_FILE:-/var/lib/lifeagents/backup.state}"
 BACKUP_STALE_S="${BACKUP_STALE_S:-172800}"   # 2 Tage
-# Uhrzeit (HHMM, Haushalts-Zeitzone) der taeglichen Sicherung: Docker-Tick (update_runner.sh) und systemd-Timer (install_backup_timer.sh)
-# lesen denselben Wert. BACKUP_LOCAL_DIR = Ziel im klassischen Betrieb (kein Rechner-Ordner wie im Verbund); eigener Unterordner, damit die Rotation nie die Sicherung vor einer Wiederherstellung (gleicher Dateiname, backup_cli.sh restore) im Elternordner erfasst.
+# Uhrzeit (HHMM, Haushalts-Zeitzone) der taeglichen Sicherung im Tick der master-Schleife (update_runner.sh).
 BACKUP_AUTO_AT="${BACKUP_AUTO_AT:-0330}"
-BACKUP_LOCAL_DIR="${BACKUP_LOCAL_DIR:-/var/backups/lifeagents/daily}"
 BACKUP_HOST_KEEP="${BACKUP_HOST_KEEP:-14}"   # so viele automatische Sicherungen bleiben im Ordner (aelteste gehen zuerst)
 # backup_ref_epoch -> Bezugszeit fuer "wie alt ist die Sicherung": LAST_OK, ohne gelungene Sicherung die Installation bzw. das
 #   letzte Update (VERSION) — sonst gaelte eine frische Installation oder ein Bestand vor backup.state sofort als veraltet.
@@ -1169,13 +1091,10 @@ backup_kit_text() {
     printf '%s' "${keys[$i]}" | _backup_key_show | sed 's/^/  /'
   done
   if [ -n "$folder" ]; then k="$(backup_text kit.where_folder folder "$folder")"
-  elif rt_is_compose; then k="$(backup_text kit.where_none)"
-  else k="$(backup_text kit.where_local)"; fi
+  else k="$(backup_text kit.where_none)"; fi
   printf '\n%s\n\n%s\n' "$k" "$(backup_text kit.restore_title)"
-  # Docker-Weg: Menuepunkt der Start-App statt Terminal.
-  local r2=kit.restore_2; rt_is_compose && r2=kit.restore_2_app
-  printf -- '1: %s\n2: %s\n3: %s\n\n' "$(backup_text kit.restore_1 version "$ver")" "$(backup_text "$r2")" "$(backup_text kit.restore_3)"
-  if rt_is_compose; then k="$(backup_text kit.again_app)"; else k="$(backup_text kit.again)"; fi
+  printf -- '1: %s\n2: %s\n3: %s\n\n' "$(backup_text kit.restore_1 version "$ver")" "$(backup_text kit.restore_2_app)" "$(backup_text kit.restore_3)"
+  k="$(backup_text kit.again_app)"
   printf '%s\n%s\n' "$(backup_text kit.guide url "$BACKUP_GUIDE_URL")" "$k"
 }
 BACKUP_GUIDE_URL="https://dennisbaerlin.github.io/n8n-life-agents/docs/sicherung.html"
@@ -1659,13 +1578,10 @@ tg_webhook_delivers() {
 # Heimnetz droht Hairpin-NAT bzw. der IPv6-Abzweig zur FritzBox (MyFRITZ!-AAAA = die Box selbst).
 HITL_ROUTE_SUFFIX='/webhook-waiting-telegram'
 
-# Die eine Liste oeffentlicher Pfade fuer beide Installationswege (contract_lint 34): das Caddyfile der CLI
-# (templates/Caddyfile.tpl), die Hilfetexte fuer einen eigenen Proxy (owner_connect.sh) und der Rand des Docker-Verbunds
+# Die eine Liste oeffentlicher Pfade (contract_lint 34): Vorlage templates/Caddyfile.tpl, die Hilfetexte fuer einen eigenen
+# Proxy (owner_connect.sh, lifeagents proxy show) und der Rand des Docker-Verbunds
 # (lib/reach.sh schreibt denselben Baustein fuer edge). /webhook-waiting/* ist Pflicht fuer die Bestaetigungs-Knoepfe.
 LA_PUBLIC_PATHS='/webhook/* /webhook-waiting/* /webhook-waiting-telegram'
-# Nie oeffentlich: der Pfad /webhook-test startet Test-Laeufe aus dem Editor (contract_lint 34 haelt ihn aus der Liste). Ein aelterer Stand hat den Pfad noch im Funnel;
-# reach_cli_funnel_ensure nimmt ihn zurueck (er zaehlt dort als unser Rest, nicht als fremder Eintrag).
-LA_RETIRED_PUBLIC_PATHS='/webhook-test'
 # caddy_webhook_block <template-dir> <upstream> -> der Einfuege-Baustein aus Caddyfile.tpl (Block zwischen den
 #   lifeagents-webhooks-Markern, ohne Einrueckung): Pfad-Matcher + Weiterleitung an <upstream>.
 caddy_webhook_block() {

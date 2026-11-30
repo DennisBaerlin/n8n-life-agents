@@ -9,7 +9,7 @@
 # Nicht-Core-Paket aufruft (ein Code-Pfad, zwei Aufrufer) und den die Restore-vor-Install nutzt.
 #
 # Aufruf: `lifeagents package <verb> [args]` (die CLI sourct diese Datei + common.sh).
-# DB-Zugriff: postgres-Superuser via runuser/Peer-Auth am lokalen Socket (wie apply_schema.sh).
+# DB-Zugriff: postgres-Superuser ueber pg_su_psql (runtime.sh, im Datenbank-Container; wie apply_schema.sh).
 
 DB_SUPERUSER="${DB_SUPERUSER:-postgres}"
 
@@ -401,13 +401,9 @@ _bundled_packages() {
   done
 }
 
-# ensure_jq_quiet — jq sicherstellen, bevor install_base_packages laeuft (frisches Debian hat keins; install.sh/
-#   fetch_release bringen es mit, ein direkter provision.sh-Lauf nicht). Still, nie fatal (0 = jq da).
-ensure_jq_quiet() {
-  need_cmd jq && return 0
-  { apt_update_once && apt_install jq; } >/dev/null 2>&1 || true
-  need_cmd jq
-}
+# ensure_jq_quiet — 0, wenn jq da ist (das master-Image bringt es mit). Still, nie fatal: die Aufrufer fallen ohne jq auf
+#   ihren Weg ohne Vorab-Fragen zurueck.
+ensure_jq_quiet() { need_cmd jq; }
 
 # _installed_packages -> die installierten Nicht-Core-Pakete (jede Registry-Zeile, egal welcher Status), eins je
 #   Zeile. Leer, solange es noch keine Datenbank gibt (frische Installation) — `|| true`, nie fatal.
@@ -701,14 +697,12 @@ _pkg_apply_settings() {
 #   pkg_install_one findet danach jeden Key ueber das Seen-Gate vor und laeuft still. Nur interaktiv
 #   (unattended/kein TTY: unveraendert). umask 077:
 #   die <pkg>.env entstehen vor dem n8n-User — Stage 4 setzt danach 640 root:n8n.
-#   jq fehlt auf einem frischen Debian vor install_base_packages (install.sh/fetch_release bringen ihn
-#   mit, ein direkter provision.sh-Lauf nicht) -> still nachinstallieren, bevor der Wizard liest.
 collect_package_inputs() {
   ui_interactive || return 0
   local pkgs pkg old_umask
   pkgs="$(printf '%s\n' "$@" | grep -v '^$' || true)"
   [ -n "$pkgs" ] || return 0
-  ensure_jq_quiet || { warn "jq fehlt und liess sich nicht installieren — Paket-Zugangsdaten werden später je Paket gefragt."; return 0; }
+  ensure_jq_quiet || { warn "jq fehlt — Paket-Zugangsdaten werden später je Paket gefragt."; return 0; }
   old_umask="$(umask)"; umask 077
   ensure_lifeagents_dir
   while IFS= read -r pkg; do
@@ -782,7 +776,7 @@ pkg_cmd_install() {
   local work p
   work="$(_pkg_sort_by_requires "$(printf '%s\n' "${pkgs[@]}")")"
   for p in "${pkgs[@]}"; do
-    [ "$p" = "core" ] && die "Das Core-Paket wird mit dem System installiert (install.sh), nicht per 'package install'."
+    [ "$p" = "core" ] && die "Das Core-Paket wird mit dem System eingerichtet (Start-App bzw. setup.sh), nicht per 'package install'."
     _pkg_name_ok "$p" || die "Ungueltiger Paketname: $p"
     [ -r "$(_pkg_dir)/$p/manifest.json" ] || die "Paket '$p' nicht im Katalog gefunden (lifeagents package catalog)."
   done
@@ -872,7 +866,7 @@ pkg_install_one() {
     esac
   done
   [ -n "$pkg" ] || die "Usage: lifeagents package install <pkg> [--no-seed]"
-  [ "$pkg" = "core" ] && die "Das privilegierte Core-Paket wird mit dem System installiert (provision.sh/install.sh), nicht per CLI."
+  [ "$pkg" = "core" ] && die "Das privilegierte Core-Paket wird mit dem System eingerichtet (Start-App bzw. setup.sh), nicht per CLI."
   _pkg_name_ok "$pkg" || die "Ungueltiger Paketname: $pkg"
   require_cmd jq
   local mf; mf="$(_pkg_dir)/$pkg/manifest.json"
@@ -1051,8 +1045,6 @@ pkg_cmd_activate() {
 }
 
 # --- _pkg_confirm <force> <prompt> -> TTY-Rueckfrage (nur exaktes 'ja'); --yes (force=1) ueberspringt.
-#   Muster wie uninstall.sh::_u_confirm (eigenstaendig: pkg_lifecycle.sh sourct uninstall.sh nicht —
-#   das traegt provision.sh-Globals; KISS).
 _pkg_confirm() {
   local force="$1" prompt="$2" a=""
   [ "$force" -eq 1 ] && return 0

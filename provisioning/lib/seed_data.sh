@@ -26,7 +26,7 @@
 # Hand per SQL geaenderte Seed-Zeile heilt erst ein Lauf mit geaenderten Eingaben oder LIFEAGENTS_DEPLOY_FULL=1; wer Seed-Zeilen
 # loescht und die Registry-Zeile stehen laesst, muss seed_fingerprint auf '' setzen (sonst gilt der Seed als eingespielt).
 #
-# Laeuft als postgres-Superuser (runuser, peer-Auth) in einer psql-Session, ON_ERROR_STOP=1.
+# Laeuft als postgres-Superuser (pg_su_psql, Postgres-Container) in einer psql-Session, ON_ERROR_STOP=1.
 # Der Treiber ist 0644 in /tmp — zulaessig, weil alle Inhalte hier PII-frei sind (genau das ist
 # der Sinn der Seed/Onboarding-Trennung; PII laeuft ueber die 600-Treiber in bootstrap_owner.sh).
 #

@@ -51,8 +51,8 @@
 #       (e) CONFIG-FRAGE, (f) OWNER-ANZEIGE, (g) LAUFZEIT-FRAGE (s. die Bloecke unten).
 #   (13) CLI-HELP-PARITAET (die CLI-Hilfe ist die eine Befehls-Referenz): je
 #       Dispatcher (lifeagents.tpl/pkg_lifecycle/config_cli/household_cli/backup_cli) bidirektional
-#       Verb-Arm <-> Help-Heredoc; Flags parse_args <-> usage() (provision.sh bidirektional,
-#       install.sh geparst ⊆ dokumentiert — Passthrough pauschal). Selbst-Asserts bei Extraktions-Drift.
+#       Verb-Arm <-> Help-Heredoc; Flags parse_args <-> usage() (provision.sh bidirektional). Selbst-Asserts bei
+#       Extraktions-Drift.
 #   (14) ADVISOR metric_key-NAMING (Pattern-Paritaet -> finance-Standard "schlicht"): ein alert-metric_key
 #       in packages/<pkg>/db/migrations/R__fn_advisor_review.sql darf nie mit dem eigenen Domaenen-Praefix
 #       '<pkg>_' beginnen -- die Domaene traegt bereits die core.notification_state.source-Spalte
@@ -81,9 +81,6 @@
 #       Ersatzschreibweise (scripts/build/lib/umlaut.ps1 + umlaut_allowlist.json). Workflow-Texte prueft workflow_lint,
 #       den Katalog locale_lint.
 #   (22) JQ-BOOL-DEFAULT: kein `// true` in provisioning/scripts-Shell (ersetzt ein gesetztes false).
-#   (23) GH-DOWNLOAD-SPIEGEL: der `# >>> gh-download`-Block (Release-Download) ist in provisioning/install.sh und
-#       provisioning/lib/fetch_release.sh byte-gleich.
-#   (24) RELEASE-KEY-SPIEGEL: RELEASE_KEY_B64 in provisioning/install.sh = base64 von provisioning/keys/release-signing.gpg.
 #   (25) PERSONA-STIL-PARITAET: je Persona aus personas.list (ausser neutral) genau ein '### <code>'-Abschnitt in
 #       packages/core/contexts/persona_styles.md und umgekehrt.
 #   (26) LLM-RECHNET-HINWEIS (Warnung): $fromAI-Descriptions mit Rechen-Verben (compute/calculate/convert/...) — das
@@ -1222,18 +1219,15 @@ foreach ($f in (Get-ChildItem $provDir -Recurse -Include '*.sh','*.tpl' -File -E
 # (12d) PROMPT-GATE-GUARD: Eingabe-Primitive nur an sanktionierten Stellen + Gate-Assert.
 $promptAllow = @{  # Datei -> erlaubte Primitive (Definition/Delegat/sanktionierte Wrapper)
     'provisioning/lib/common.sh'         = @('ui_input-def', 'ui_choose-def', 'ui_wait_key-def')
-    'provisioning/lib/release_inputs.sh' = @('ui_input', 'ui_choose')  # + Proxy-Ort-Frage
-    'provisioning/lib/proxy_cli.sh'      = @('ui_input', 'ui_choose')  # `lifeagents proxy set`: Adresse + Netz-Bestaetigung
+    'provisioning/lib/release_inputs.sh' = @('ui_input', 'ui_choose')
     'provisioning/lib/pkg_lifecycle.sh'  = @('ui_input', 'ui_choose', 'rawtty')  # Wizard-reask + _pkg_confirm (--yes-Achse) + Verb-/Missing-Arg-Picker
     'provisioning/lib/fetch_release.sh'  = @()                       # Download immer anonym: keine Frage (Public-Repo)
-    'provisioning/lib/uninstall.sh'      = @('rawtty')               # _u_confirm (--yes-Achse, bewusst nicht UNATTENDED)
     'provisioning/lib/backup_cli.sh'     = @('rawtty', 'ui_choose', 'ui_input')  # Restore-Confirm 'ja' (--yes-Achse) + Restore-/Verb-Picker + verdeckte Notfallblatt-Eingabe (gatet ueber ui_interactive, sonst --key-stdin)
     'provisioning/lib/config_cli.sh'     = @('ui_input', 'ui_choose') # config-set-Picker (Key/Modell) + Wert-Prompt
     'provisioning/lib/household_cli.sh'  = @('ui_choose')            # Personen-/Unblock-/Rollen-/Verb-Picker
     'provisioning/lib/reconfigure_cli.sh' = @('ui_choose')           # `lifeagents reconfigure`: Ziel-/Aktions-Picker (Werte fragt _prompt_validated)
     'provisioning/templates/lifeagents.tpl' = @('ui_choose')         # Hauptmenue bei nacktem Aufruf
     'provisioning/lib/upgrade_guard.sh'  = @('ui_choose')            # `lifeagents rollback`: Bestaetigung (Daten seit der Sicherung gehen verloren)
-    'provisioning/install.sh'            = @()                       # self-contained Bootstrap: fragt nichts (anonymer Download)
     'provisioning/lib/bootstrap_owner.sh' = @()
     'provisioning/lib/owner_connect.sh' = @('ui_choose', 'ui_wait_key')  # Gefuehrtes Ende: 'Erneut pruefen/Spaeter' + Pairing-Warten
 }
@@ -1279,8 +1273,7 @@ if ($relTxt -notmatch '(?s)_prompt_validated\(\)\s*\{.*?ui_interactive') {
 # (13) CLI-HELP-PARITAET: die CLI-Hilfe ist die eine Befehls-Referenz (Site/README verweisen nur
 #     darauf, keine zweite Adresse) — also darf sie nie driften. Bidirektional je Dispatcher: jeder
 #     case-Verb-Arm ist im help-Heredoc dokumentiert und jedes dokumentierte Verb hat einen Arm (Aliasse
-#     mit '-'-Praefix + help/* exempt). Flags: provision.sh parse_args <-> usage() bidirektional; install.sh
-#     armed ⊆ usage (Passthrough-Launcher: dokumentiert mehr als er selbst parst — erlaubt). Selbst-Asserts
+#     mit '-'-Praefix + help/* exempt). Flags: provision.sh parse_args <-> usage() bidirektional. Selbst-Asserts
 #     bei leerer Extraktion (nie still gruen).
 # ---------------------------------------------------------------
 function Get-CliCaseBlock([string]$Txt, [string]$Header) {
@@ -1343,7 +1336,7 @@ foreach ($t in $cliTargets) {
         }
     }
 }
-# Flag-Paritaet: provision.sh bidirektional; install.sh armed ⊆ usage (Passthrough dokumentiert mehr).
+# Flag-Paritaet: provision.sh bidirektional.
 function Get-CliFlags([string]$Txt, [string]$Start, [string]$End) {
     $i = $Txt.IndexOf($Start); if ($i -lt 0) { return $null }
     $j = $Txt.IndexOf($End, $i); if ($j -lt 0) { $j = $Txt.Length }
@@ -1359,15 +1352,6 @@ if ($null -eq $provArm -or $provArm.Count -lt 3 -or $null -eq $provDoc -or $prov
 } else {
     foreach ($f in $provArm) { if (-not $provDoc.Contains($f)) { $errors.Add("CLI-HELP FEHLT: provision.sh parse_args kennt '$f', aber usage() dokumentiert es nicht.") } }
     foreach ($f in $provDoc) { if (-not $provArm.Contains($f)) { $errors.Add("CLI-HELP ORPHAN: provision.sh usage() dokumentiert '$f', aber parse_args kennt es nicht.") } }
-}
-$instTxt = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning\install.sh'), $Utf8NoBom)
-$instDoc = Get-CliFlags $instTxt 'usage() {' "`nEOF"
-$instArm = New-Object System.Collections.Generic.HashSet[string]
-foreach ($m in [regex]::Matches($instTxt, '(?m)^\s*(--[a-z][a-z-]+)[^)]*\)')) { [void]$instArm.Add($m.Groups[1].Value) }
-if ($null -eq $instDoc -or $instDoc.Count -lt 2 -or $instArm.Count -lt 1) {
-    $errors.Add("CLI-HELP Selbst-Assert: install.sh Flags nicht extrahierbar (usage/Arg-Loop-Struktur-Drift?).")
-} else {
-    foreach ($f in $instArm) { if (-not $instDoc.Contains($f)) { $errors.Add("CLI-HELP FEHLT: install.sh parst '$f', aber usage() dokumentiert es nicht (Passthrough-Flags sind pauschal dokumentiert, selbst geparste MUESSEN einzeln stehen).") } }
 }
 
 # ---------------------------------------------------------------
@@ -1980,48 +1964,6 @@ foreach ($sc in @(
     @{ n = 'Kommentar frei'; l = @('  # jq: `// true` waere falsch');              want = 0 })) {
     $got = @(Get-JqTrueDefault $sc.l).Count
     if ($got -ne $sc.want) { $errors.Add("JQ-BOOL-DEFAULT SELBST-ASSERT '$($sc.n)': erwartet $($sc.want) Treffer, gefunden $got -- Check 22 ist defekt.") }
-}
-
-# (23) GH-DOWNLOAD-SPIEGEL: der Release-Download (Status-Erfassung, Abbruch-/Limit-/404-Meldungen, Redirect nur https,
-#      Tag-Sanity) steht zweimal — im self-contained Bootstrap provisioning/install.sh und in der Runtime
-#      provisioning/lib/fetch_release.sh (`lifeagents update`), bewusste rustup-artige Doppelung. Der Block zwischen
-#      `# >>> gh-download` und `# <<< gh-download` muss in beiden Dateien byte-gleich sein, sonst verhalten sich
-#      Erstinstallation und Update verschieden (ein Fix nur in einer Kopie).
-function Get-GhDownloadBlock([string]$Text) {
-    # Marker am Zeilenanfang: Kopf-Kommentare erwaehnen `# >>> gh-download` mitten in der Zeile.
-    $m = [regex]::Match($Text, '(?ms)^# >>> gh-download.*?^# <<< gh-download')
-    if ($m.Success) { $m.Value } else { $null }
-}
-$ghBlocks = @{}
-foreach ($f in 'provisioning/install.sh', 'provisioning/lib/fetch_release.sh') {
-    $p = Join-Path $RepoRoot $f
-    $b = if (Test-Path $p) { Get-GhDownloadBlock ([System.IO.File]::ReadAllText($p, $Utf8NoBom)) } else { $null }
-    if ($null -eq $b) { $errors.Add("GH-DOWNLOAD-SPIEGEL: $f -- Block '# >>> gh-download' ... '# <<< gh-download' fehlt.") } else { $ghBlocks[$f] = $b }
-}
-if ($ghBlocks.Count -eq 2 -and -not [string]::Equals($ghBlocks['provisioning/install.sh'], $ghBlocks['provisioning/lib/fetch_release.sh'], [System.StringComparison]::Ordinal)) {
-    $errors.Add("GH-DOWNLOAD-SPIEGEL: der gh-download-Block in provisioning/install.sh und provisioning/lib/fetch_release.sh weicht ab -- beide Kopien byte-gleich halten (Aenderung in beide uebernehmen).")
-}
-foreach ($sc in @(
-    @{ n = 'Block da';    t = "x`n# >>> gh-download`nf() { :; }`n# <<< gh-download`ny"; want = $true },
-    @{ n = 'Block fehlt'; t = "x`nf() { :; }`n";                                         want = $false },
-    @{ n = 'nur Erwaehnung'; t = "# siehe ``# >>> gh-download`` und ``# <<< gh-download```n";  want = $false })) {
-    if (($null -ne (Get-GhDownloadBlock $sc.t)) -ne $sc.want) { $errors.Add("GH-DOWNLOAD-SPIEGEL SELBST-ASSERT '$($sc.n)' -- Check 23 ist defekt.") }
-}
-
-# (24) RELEASE-KEY-SPIEGEL: der oeffentliche Release-Signierschluessel steht zweimal — als Schluesselbund
-#      provisioning/keys/release-signing.gpg (install_release_keyring legt ihn nach /etc) und base64-eingebettet in
-#      provisioning/install.sh (RELEASE_KEY_B64, Erstinstallation). Beide muessen gleich sein (leer = das Projekt signiert
-#      noch nicht, dann darf es auch keine Datei geben); scripts/new_release_key.ps1 schreibt beide.
-$instTxt = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning\install.sh'), $Utf8NoBom)
-$mKey = [regex]::Match($instTxt, "(?m)^RELEASE_KEY_B64='([A-Za-z0-9+/=]*)'$")
-$keyPath = Join-Path $RepoRoot 'provisioning\keys\release-signing.gpg'
-if (-not $mKey.Success) {
-    $errors.Add("RELEASE-KEY-SPIEGEL: provisioning/install.sh -- Zeile RELEASE_KEY_B64='<base64>' fehlt.")
-} else {
-    $want = if (Test-Path $keyPath) { [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($keyPath)) } else { '' }
-    if ($mKey.Groups[1].Value -cne $want) {
-        $errors.Add("RELEASE-KEY-SPIEGEL: RELEASE_KEY_B64 in provisioning/install.sh passt nicht zu provisioning/keys/release-signing.gpg -- beide ueber scripts/new_release_key.ps1 setzen.")
-    }
 }
 
 # ---------------------------------------------------------------

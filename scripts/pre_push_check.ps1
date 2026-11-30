@@ -3,8 +3,12 @@
 # steht nur dort: `stages:` je Hook). Der echte .git/hooks/pre-push
 # ist prek-eigen (Installer: scripts/install_git_hooks.ps1). Dieses Skript ist der manuelle Befehl
 # "alle Gates jetzt voll ueber alle Dateien laufen lassen" (Commit-, manual- und Push-Stufe; lokal, was sonst erst GitHub prueft).
-# Usage:  .\scripts\pre_push_check.ps1
+# Usage:  .\scripts\pre_push_check.ps1            # alle Stufen ueber alle Dateien
+#         .\scripts\pre_push_check.ps1 -Branch    # nur Stufe manual (die schweren Pruefungen, die beim Commit nicht laufen) auf den
+#                                                 # Dateien seit der Abzweigung von origin/main: einmal je Branch vor "fertig"
 # Voraussetzung: prek (winget install --id j178.Prek). Exit 0 = alle Stufen gruen, 1 = mindestens eine rot.
+
+param([switch]$Branch)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -28,6 +32,18 @@ if (-not $prek) {
 # ueberspringt die Commit-Stufe, der Zwilling prueft dasselbe voll. Test: scripts/dev/pre_push_check_test.ps1.
 $ids = @([regex]::Matches([System.IO.File]::ReadAllText((Join-Path $RepoRoot '.pre-commit-config.yaml')), '(?m)^\s*- id:\s*(\S+)') | ForEach-Object { $_.Groups[1].Value })
 $twins = @($ids | Where-Object { $ids -ccontains "$_-full" } | Sort-Object -Unique)
+
+if ($Branch) {
+    $base = ((git -C $RepoRoot merge-base origin/main HEAD) | Out-String).Trim()
+    if (-not $base) { throw 'Keine Abzweigung von origin/main gefunden (git fetch origin?).' }
+    Push-Location $RepoRoot
+    try { & $prek run --hook-stage manual --from-ref $base --to-ref HEAD; $code = $LASTEXITCODE } finally { Pop-Location }
+    if ($code -ne 0) { Write-Host "
+Branch-Pruefung ROT (Stufe manual seit $($base.Substring(0, 8))) -- erst fixen." -ForegroundColor Red; exit 1 }
+    Write-Host "
+Branch-Pruefung OK (Stufe manual seit $($base.Substring(0, 8)))." -ForegroundColor Green
+    exit 0
+}
 
 Push-Location $RepoRoot
 $savedSkip = $env:SKIP

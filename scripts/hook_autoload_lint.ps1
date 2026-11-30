@@ -7,7 +7,7 @@
 #   Betroffen sind die Funktionen der Module unter $PSHOME\Modules, nicht die in den Host eingebauten Cmdlets. Die Liste der Befehle liest die
 #   Pruefung beim Lauf aus den Manifesten unter $PSHOME\Modules; ein paar bekannte Namen stehen fest dabei, falls die Liste nicht lesbar ist.
 #   Definiert ein Skript im Umfeld die Funktion selbst, zaehlt der Aufruf nicht. Statt Get-FileHash: Get-FileSha256 aus scripts/lib/hash.ps1.
-#   Ausnahme einer Zeile: `# hook-autoload: ok <Grund>` am Zeilenende. Dieses Gesetz gilt nur in Windows PowerShell 5.1; darum laeuft die Pruefung als Commit-Haken dort.
+#   Ausnahme einer Zeile: `# hook-autoload: ok <Grund>` am Zeilenende. Dieses Gesetz gilt nur in Windows PowerShell 5.1; darum laeuft die Pruefung dort (Haken mit `entry: powershell`, Stufe manual, in der CI auf Windows).
 # (2) Dateifilter: Ein Pruef-Haken (Skript *_lint.ps1, config_test, gen_fn_catalog, gen_config_catalog, test_stack_test, build.ps1), der beim Commit nur bei
 #   `files:` laeuft, muss jede Datei treffen, die er liest -- sonst faellt die Regel beim Commit still weg. "Liest" heisst: die Skripte selbst
 #   samt Dot-Sourcing und jeder Repo-Pfad, den sie als Zeichenkette nennen (auch zusammengesetzt aus Join-Path; ein Ordner oder Muster meint
@@ -196,9 +196,11 @@ foreach ($h in $hooks) {
         if (-not $notes.ContainsKey($m.Groups[1].Value)) { $notes[$m.Groups[1].Value] = @() }
         $notes[$m.Groups[1].Value] += $m.Groups[2].Value.Trim()
     }
+    # Stufe manual zaehlt wie pre-commit: pre_push_check.ps1 -Branch faehrt sie mit dem files-Filter auf den Dateien des Branches.
     $commitStage = $h.Stages.Count -eq 0 -or $h.Stages -contains 'pre-commit'
-    if (-not $commitStage -or -not $h.Files) {
-        foreach ($k in $notes.Keys) { Fail "Haken $($h.Id): Ausnahme '$k' ohne Wirkung (kein Datei-Filter in der Commit-Stufe) -- Zeile entfernen" }
+    $filtered = $commitStage -or $h.Stages -contains 'manual'
+    if (-not $filtered -or -not $h.Files) {
+        foreach ($k in $notes.Keys) { Fail "Haken $($h.Id): Ausnahme '$k' ohne Wirkung (kein Datei-Filter in der Commit- oder manual-Stufe) -- Zeile entfernen" }
         continue
     }
     $checked++
@@ -253,7 +255,11 @@ foreach ($h in $hooks) {
     $twin = @($hooks | Where-Object { $_.Id -ceq "$($h.Id)-full" })
     $noFull = "$(@($notes['no-full']) -join '')"
     $staged = $h.Block -match '(?m)^\s*entry:[^\r\n]*\s-Staged\b'
-    if (-not $staged) {
+    if (-not $commitStage) {
+        # manual laeuft in der CI immer mit --all-files: kein Zwilling, keine no-full-Ausnahme.
+        if ($twin.Count) { Fail "Haken $($h.Id): Stufe manual laeuft in der CI voll, der Zwilling $($h.Id)-full doppelt sie -- Zwilling entfernen" }
+        if ($notes.ContainsKey('no-full')) { Fail "Haken $($h.Id): no-full ist verwaist (Stufe manual, die CI prueft voll) -- Zeile entfernen" }
+    } elseif (-not $staged) {
         if ($twin.Count) { Fail "Haken $($h.Id): der Zwilling $($h.Id)-full doppelt den CI-Lauf mit --all-files (derselbe Aufruf) -- Zwilling entfernen" }
         if ($notes.ContainsKey('no-full')) { Fail "Haken $($h.Id): no-full ist verwaist (kein -Staged, die CI prueft voll) -- Zeile entfernen" }
     } elseif ($twin.Count -eq 0) {

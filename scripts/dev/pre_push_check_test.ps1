@@ -1,7 +1,8 @@
 ﻿#Requires -Version 5.1
 # pre_push_check.ps1 mit einer prek-Attrappe auf dem PATH (protokolliert Argumente und SKIP, prueft nichts): Commit-, manual- und Push-Stufe
 # laufen nacheinander, in der Commit-Stufe stehen genau die Haken mit `-full`-Zwilling in SKIP (der Zwilling prueft voll), die anderen Stufen
-# laufen ohne diese Liste, ein vorhandenes SKIP bleibt erhalten, und ein roter Lauf einer Stufe macht das Skript rot.
+# laufen ohne diese Liste, ein vorhandenes SKIP bleibt erhalten, und ein roter Lauf einer Stufe macht das Skript rot. -Branch faehrt nur
+# die Stufe manual ab der Abzweigung von origin/main.
 # Usage: .\scripts\dev\pre_push_check_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle. Kein Docker, kein Netz.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -45,6 +46,15 @@ try {
     Check 'rote manual-Stufe -> Exit 1' ($r.Code -eq 1) "Exit $($r.Code)"
     $r = Invoke-Check '' 'pre-push'
     Check 'rote Push-Stufe -> Exit 1' ($r.Code -eq 1) "Exit $($r.Code)"
+
+    Remove-Item -LiteralPath (Join-Path $fake 'calls.log') -ErrorAction SilentlyContinue
+    $env:SKIP = ''; $env:FAKE_PREK_RED = 'nie-rot'
+    $null = & $shell -NoProfile -ExecutionPolicy Bypass -File $check -Branch
+    $calls = @(Get-Content -LiteralPath (Join-Path $fake 'calls.log'))
+    Check '-Branch: ein Lauf, Stufe manual ab der Abzweigung bis HEAD' ($LASTEXITCODE -eq 0 -and $calls.Count -eq 1 -and $calls[0] -match '--hook-stage manual --from-ref [0-9a-f]{40} --to-ref HEAD') ($calls -join ' ## ')
+    $env:FAKE_PREK_RED = 'manual'
+    $null = & $shell -NoProfile -ExecutionPolicy Bypass -File $check -Branch
+    Check '-Branch: rote manual-Stufe -> Exit 1' ($LASTEXITCODE -eq 1) "Exit $LASTEXITCODE"
 } finally {
     $env:PATH = $savedPath; $env:SKIP = $savedSkip; $env:FAKE_PREK_RED = $savedRed
     Remove-Item -Recurse -Force $fake

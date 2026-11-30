@@ -80,6 +80,10 @@ Test-Filter '-Staged ohne Zwilling rot' (New-StagedCfg) $true 'probe-lint-full'
 Test-Filter '-Staged mit Zwilling in der Stufe manual gruen' (New-StagedCfg '' $twin) $false ''
 Test-Filter '-Staged: no-full mit Grund ersetzt den Zwilling' (New-StagedCfg "        # no-full: ohne Gestagtes prueft das Skript alles`n") $false ''
 Test-Filter 'Zwilling mit Stufe pre-push ist rot' (New-StagedCfg '' ($twin -replace 'manual', 'pre-push')) $true 'Zwilling braucht'
+function New-ManualCfg([string]$Files, [string]$Twin = '') { (New-Cfg $Files '' $Twin) -replace '(        files: [^\n]*\n)', "`$1        stages: [manual]`n" }
+Test-Filter 'Stufe manual: Filter deckt alles Gelesene, gruen' (New-ManualCfg $wide) $false ''
+Test-Filter 'Stufe manual: zu enger Filter bleibt rot' (New-ManualCfg '^(packages/core/db/|scripts/probe_lint\.ps1$)') $true "liest 'packages'"
+Test-Filter 'Stufe manual: Zwilling doppelt die CI, rot' (New-ManualCfg $wide $twin) $true 'doppelt sie'
 Test-Filter 'always_run-Haken braucht keinen Zwilling' "      - id: probe-lint`n        entry: pwsh -NoProfile -File $L`n        always_run: true`n" $false ''
 Test-Filter 'Test-Haken (kein Pruef-Skript) bleibt unberuehrt' "      - id: probe-test`n        entry: pwsh -NoProfile -File $S`n        files: ^nichts$`n" $false '' @{ $S = $reads }
 Test-Filter 'Zwilling mit anderen Argumenten ist rot' (New-StagedCfg '' ($twin -replace 'probe_lint\.ps1', 'probe_lint.ps1 -Nur')) $true 'Zwilling braucht'

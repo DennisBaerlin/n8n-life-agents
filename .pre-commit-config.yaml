@@ -179,6 +179,7 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/layout_lint.ps1 -Staged
         pass_filenames: false
         always_run: true
+        stages: [manual]
 
       - id: config-test
         priority: 10
@@ -221,6 +222,7 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/workflow_lint.ps1
         pass_filenames: false
         files: ^(packages/|scripts/(build/|workflow_lint\.ps1$|lib/version_pins\.ps1$|lib/workflow_lint_show_list\.ps1$)|provisioning/provision\.sh$)
+        stages: [manual]
 
       - id: locale-lint
         priority: 10
@@ -228,9 +230,10 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/locale_lint.ps1
         pass_filenames: false
-        # Commit: nur wenn eine Eingabe des Lints gestagt ist (Pakete, Installer-Texte, Umlaut-Helfer, Fixture, Lint selbst); sonst entfaellt er.
+        # Stufe manual: im Branch-Lauf nur, wenn eine Eingabe des Lints geaendert ist (Pakete, Installer-Texte, Umlaut-Helfer, Fixture, Lint selbst).
         # Voller Lauf: CI (--all-files).
         files: ^(packages/|provisioning/|scripts/(build/lib/|build/umlaut_allowlist\.json|locale_lint\.ps1|dev/render_app_intro\.ps1)|tests/fixtures/app_view_model_v1\.json)
+        stages: [manual]
 
       - id: contract-lint
         priority: 10
@@ -241,10 +244,11 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/contract_lint.ps1
         pass_filenames: false
-        # Commit: nur wenn eine Eingabe des Lints gestagt ist (Pakete, Installer, Bau-Engine samt Allowlists, Release-Image-Helfer, View-Test,
-        # Agent-Faelle der Werkzeug-Abdeckung, Workflows der CI-Test-Zugaenge); sonst entfaellt er.
+        # Stufe manual: im Branch-Lauf nur, wenn eine Eingabe des Lints geaendert ist (Pakete, Installer, Bau-Engine samt Allowlists,
+        # Release-Image-Helfer, View-Test, Agent-Faelle der Werkzeug-Abdeckung, Workflows der CI-Test-Zugaenge).
         # Voller Lauf: CI (--all-files).
         files: ^(packages/|provisioning/|scripts/(build/|.*\.(sh|sql|tpl|conf|ps1)$)|tests/db/finance/test_view_column_hints\.sql|tests/agent/|\.github/workflows/|\.gitattributes$)
+        stages: [manual]
 
       - id: approval-lint
         priority: 10
@@ -288,6 +292,7 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ui_literal_lint.ps1
         pass_filenames: false
         files: ^(packages/|provisioning/|scripts/(ui_literal_lint\.ps1|build/ui_literal_allowlist\.json)$)
+        stages: [manual]
 
       - id: ui-token-lint
         priority: 10
@@ -728,6 +733,7 @@ repos:
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/hook_autoload_lint.ps1
         pass_filenames: false
         files: ^(scripts/.*\.ps1|\.pre-commit-config\.yaml)$
+        stages: [manual]
 
       - id: hook-autoload-lint-test
         priority: 10
@@ -1036,9 +1042,10 @@ repos:
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build.ps1 -VerifyCatalog -VerifyWorkflows
         pass_filenames: false
-        # Commit: nur wenn eine Eingabe des Baus (oder ein generiertes JSON, Routing-Case) gestagt ist. Reine Loeschungen sieht der Filter
-        # nicht; sie faengt der volle Lauf (CI mit --all-files), ebenso Merge-Commits ohne Commit-Hooks.
+        # Stufe manual: im Branch-Lauf nur, wenn eine Eingabe des Baus (oder ein generiertes JSON, Routing-Case) geaendert ist. Reine
+        # Loeschungen sieht der Filter nicht; sie faengt der volle Lauf (CI mit --all-files).
         files: ^(packages/|scripts/(build/|lib/(dotenv|next_step_marker|choices_marker|ordinal|ps51_env)\.ps1)|tests/agent/)
+        stages: [manual]
 
       - id: workflow-drift-test
         priority: 10
@@ -1076,18 +1083,18 @@ repos:
       # PowerShell static analysis (PSScriptAnalyzer) over scripts/**/*.ps1 and packages/*/build/**/*.ps1.
       # language:system because PSScriptAnalyzer is a module, not a binary: preinstalled on windows-latest CI, locally in
       # $HOME/.local/psmodules (see CONTRIBUTING.md / ps_lint.ps1) — so it runs in both points (no CI
-      # SKIP, unlike dotenv-linter). Curated rules in config/PSScriptAnalyzerSettings.psd1. Fires when
-      # any *.ps1 is staged and then scans the whole tree (cross-file dot-source awareness).
+      # SKIP, unlike dotenv-linter). Curated rules in config/PSScriptAnalyzerSettings.psd1. Stage manual (CI and
+      # pre_push_check.ps1 -Branch, ~2 min): with nothing staged it scans the whole tree (cross-file dot-source awareness).
       - id: ps-lint
         priority: 10
         # read-ok: packages, scripts -- liest nur *.ps1.
-        # read-ok: config/PSScriptAnalyzerSettings.psd1 -- -Staged prueft nur gestagte *.ps1; eine geaenderte Regel faengt der CI-Lauf (ganzer Baum).
-        # no-full: ohne gestagte *.ps1 (CI, --all-files) prueft ps_lint -Staged den ganzen Baum.
+        # read-ok: config/PSScriptAnalyzerSettings.psd1 -- ohne Gestagtes prueft ps_lint den ganzen Baum mit diesen Regeln.
         name: ps_lint (PSScriptAnalyzer on scripts/ and packages/*/build/)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ps_lint.ps1 -Staged
         files: '(?i)\.ps1$'
         pass_filenames: false
+        stages: [manual]
 
       # shellcheck ueber ALLE Shell-Skripte: der Commit-Hook sieht nur die geaenderten Dateien, einen unveraenderten Aufrufer einer
       # geaenderten Funktion (SC2119/SC2120) faengt der CI-Lauf mit --all-files. Test: scripts/dev/shellcheck_full_test.ps1.

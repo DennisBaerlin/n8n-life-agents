@@ -3,8 +3,8 @@
 # (44) KNOPF-AUSGANG (docs/reference/packages.md *Knopf-Ausgang*, Vertrag docs/package-contract.md §2 callback_handlers):
 #     Nach einem Tipp bleibt der Text der alten Nachricht stehen; ein Handler liefert hoechstens eine Ergebnis-Zeile
 #     (edit.append) oder eine neue Nachricht (reply), nie einen Ersatz-Text (edit.text). Geprueft wird der Rumpf jeder
-#     handler_fn aus den callback_handlers-Bloecken und jeder answer_fn aus core.prompt_kinds (Seed in
-#     agent.chat_prompts_init.sql). Nicht erkannt: ein edit-Objekt, das erst in einer Variable entsteht (dafuer der DB-Test des Handlers).
+#     handler_fn aus den callback_handlers-Bloecken und jeder answer_fn aus core.prompt_kinds (Core-Arten im Seed von
+#     agent.chat_prompts_init.sql, Paket-Arten im Manifest-Block prompt_kinds). Nicht erkannt: ein edit-Objekt, das erst in einer Variable entsteht (dafuer der DB-Test des Handlers).
 #     Die Gegenprobe (Selbst-Assert) laeuft bei jedem Lauf.
 # ---------------------------------------------------------------
 $beBad = "'edit'\s*,\s*jsonb_build_object\((?:[^()]|\([^()]*\))*?'text'\s*,|'edit'\s*,\s*'\{[^}]*`"text`""
@@ -22,6 +22,12 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
     $mf = Read-Manifest $pdir.Name
     if ($null -eq $mf -or -not $mf.callback_handlers) { continue }
     foreach ($p in $mf.callback_handlers.PSObject.Properties) { if ($p.Value.handler_fn) { $beFns["$($p.Value.handler_fn)"] = "callback_handlers '$($p.Name)' ($($pdir.Name))" } }
+}
+# Paket-Arten der offenen Frage: Manifest-Block prompt_kinds { "<kind>": { answer_fn, on_reply } }.
+foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue)) {
+    $mf = Read-Manifest $pdir.Name
+    if ($null -eq $mf -or -not $mf.prompt_kinds) { continue }
+    foreach ($p in $mf.prompt_kinds.PSObject.Properties) { if ($p.Name -ne '_comment' -and $p.Value.answer_fn) { $beFns["$($p.Value.answer_fn)"] = "prompt_kinds '$($p.Name)' ($($pdir.Name))" } }
 }
 $pkInit = Join-Path $pkgDir 'core\db\agent.chat_prompts_init.sql'
 if (Test-Path $pkInit) {

@@ -12,8 +12,9 @@
 #   .\scripts\dev\test_stack_seed.ps1 -Export <ordner>   # Verbund installiert, Schnappschuss vorhanden (Bootstrap ohne -NoSnapshot)
 #   .\scripts\dev\test_stack_seed.ps1 -Import <ordner>   # frischer Rechner: kein Volume und kein Abbild dieses Projekts vorhanden
 # -Import legt die .env des Pakets an, wenn das Repo keine hat; eine abweichende vorhandene .env ist ein Fehler (der Schluessel
-# passte dann nicht). Die .env der CI besteht aus erfundenen Werten (scripts/dev/new_ci_env.ps1).
-# Exit 0 = fertig; jeder Fehler wirft.
+# passte dann nicht). Die .env der CI besteht aus erfundenen Werten (scripts/dev/new_ci_env.ps1). Passt das geladene Abbild nicht zum
+# Paket (anderer Speicher von Docker), legt -Import nichts an und warnt; der Bootstrap installiert dann kalt.
+# Exit 0 = fertig (auch: nichts eingespielt, Warnung); jeder andere Fehler wirft.
 param([string]$Export, [string]$Import)
 
 $ErrorActionPreference = 'Stop'
@@ -75,6 +76,17 @@ $seedEnv = [System.IO.File]::ReadAllText((Join-Path $Import 'seed.env'), $Utf8No
 if (Test-Path $envFile) {
     if ([System.IO.File]::ReadAllText($envFile, $Utf8NoBom) -cne $seedEnv) { throw ".env weicht vom Paket ab - der Schnappschuss-Schluessel passte nicht (Paket ohne .env-Kopie einspielen oder .env entfernen)." }
 } else { [System.IO.File]::WriteAllText($envFile, $seedEnv, $Utf8NoBom) }
+# Abbild zuerst: dasselbe Abbild hat je Speicher von Docker (overlay2 = Config-Digest, containerd = Manifest-Digest) eine andere
+# ID. Passt sie nicht, gehoerte der Schnappschuss-Schluessel zu einem anderen Abbild: keine Volumes anlegen, der Bootstrap
+# installiert dann kalt (langsamer, nie falsch).
+$r = Invoke-Native docker @('load', '-i', (Join-Path $Import 'master.tar'))
+if ($r.Code -ne 0) { throw "docker load fehlgeschlagen: $($r.Output -join "`n")" }
+$id = ((Invoke-Native docker @('image', 'inspect', '-f', '{{.Id}}', $Names.Image)).Output -join '').Trim()
+if ($id -ne $manifest.ImageId) {
+    $msg = "Paket passt nicht zu diesem Docker (Abbild $id statt $($manifest.ImageId)): nichts eingespielt, der Bootstrap installiert kalt."
+    if ($env:GITHUB_ACTIONS -eq 'true') { Write-Host "::warning title=Verbund-Paket::$msg" } else { Write-Warning $msg }
+    exit 0
+}
 foreach ($v in $manifest.Volumes) {
     foreach ($pair in @(@{ N = (& $Names.Volume $v.Name); L = $v.Data }, @{ N = (& $Names.Snapshot $v.Name); L = $v.Snapshot })) {
         if ((Invoke-Native docker @('volume', 'inspect', $pair.N)).Code -eq 0) { throw "Volume $($pair.N) existiert schon - Import nur auf einem frischen Rechner." }
@@ -93,10 +105,6 @@ foreach ($v in @($manifest.Derived)) {
     $r = Invoke-Native docker ($a + $n)
     if ($r.Code -ne 0) { throw "Volume $n liess sich nicht anlegen: $($r.Output -join "`n")" }
 }
-$r = Invoke-Native docker @('load', '-i', (Join-Path $Import 'master.tar'))
-if ($r.Code -ne 0) { throw "docker load fehlgeschlagen: $($r.Output -join "`n")" }
-$id = ((Invoke-Native docker @('image', 'inspect', '-f', '{{.Id}}', $Names.Image)).Output -join '').Trim()
-if ($id -ne $manifest.ImageId) { throw "Geladenes Abbild $id ist nicht das des Pakets ($($manifest.ImageId))." }
 Invoke-SnapshotTar $Import 'mkdir -p /d && tar --numeric-owner -xpf /p/snapshots.tar -C /v && tar --numeric-owner -xpf /p/derived.tar -C /d' -Derived $derived
 # Liste fuer bootstrap_test_stack.ps1 -Reset auf diesem frischen Rechner: diese Dienste legt er nach `stack up` an.
 $logDir = Get-TestStackLogDir $Names.Project

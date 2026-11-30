@@ -1,0 +1,115 @@
+﻿#Requires -Version 5.1
+# app_window_commit_guard_test.ps1 -- scripts/app_window_commit_guard.ps1 im Wegwerf-Repo: App-Datei, App-Text und app_screens
+# sperren ohne offenes Fenster, auch wenn "git add" und "git commit" in einem Befehl standen (die Luecke des PreToolUse-Backstops);
+# offenes Fenster, fremde Dateien, Commit ausserhalb einer Claude-Session und unveraendert gemergte App-Dateien bleiben frei.
+# Prueft ausserdem, dass Haken und Hook .claude/hooks/enforce_app_window.ps1 dieselben Muster tragen. Kein Docker, kein Netz.
+# Usage: .\scripts\dev\app_window_commit_guard_test.ps1    Exit-Code = Anzahl Fehlschlaege.
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+. (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+
+$script:fails = 0; $script:passes = 0
+function Assert([string]$Name, [bool]$Ok) {
+    if ($Ok) { $script:passes++; Write-Host "  [PASS] $Name" -ForegroundColor Green }
+    else { $script:fails++; Write-Host "  [FAIL] $Name" -ForegroundColor Red }
+}
+$guard = Join-Path $PSScriptRoot '..\app_window_commit_guard.ps1'
+$hook = Join-Path $PSScriptRoot '..\..\.claude\hooks\enforce_app_window.ps1'
+
+Write-Host '(1) Gleiche Muster wie der App-Hook'
+$g = [IO.File]::ReadAllText((Resolve-Path $guard).Path); $h = [IO.File]::ReadAllText((Resolve-Path $hook).Path)
+foreach ($v in 'AppPath', 'LocaleText', 'ManifestText') {
+    $rx = '(?m)^\$' + $v + ' = (.+)$'
+    $a = [regex]::Match($g, $rx).Groups[1].Value.Trim(); $b = [regex]::Match($h, $rx).Groups[1].Value.Trim()
+    Assert "Muster $v gleich" ($a -and $a -eq $b)
+}
+
+Write-Host '(2) Wegwerf-Repo'
+$prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+Clear-GitEnvironment
+$sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ("app_commit_" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+function Invoke-Guard([switch]$NoForce) {
+    $a = @('-NoProfile', '-File', $guard, '-RepoDir', $sandbox, '-MainRoot', $sandbox); if (-not $NoForce) { $a += '-Force' }
+    # Ohne -Force zaehlt die Claude-Kennung; der Test laeuft selbst oft in einer Claude-Session, darum fuer den Fall entfernen.
+    $saved = $env:CLAUDECODE
+    if ($NoForce) { Remove-Item Env:CLAUDECODE -ErrorAction SilentlyContinue }
+    try { & powershell.exe @a *>&1 | Out-String } finally { if ($null -ne $saved) { $env:CLAUDECODE = $saved } }
+}
+function Set-Window([int]$Minutes) {
+    New-Item -ItemType Directory -Force (Join-Path $sandbox '.claude') | Out-Null
+    [IO.File]::WriteAllText((Join-Path $sandbox '.claude\app_grant.txt'), [datetime]::UtcNow.AddMinutes($Minutes).ToString('o') + "`n")
+}
+function Reset-Index { Invoke-SandboxGit @('reset', '-q', '--hard', 'HEAD'); Invoke-SandboxGit @('clean', '-qfd', '-e', '.claude') }
+try {
+    New-Item -ItemType Directory -Force -Path $sandbox | Out-Null
+    Initialize-GitSandbox $sandbox
+    Invoke-SandboxGit @('config', 'user.email', 'test@example.test'); Invoke-SandboxGit @('config', 'user.name', 'Test')
+    Write-SandboxFile '.gitignore' ".claude/`n"
+    Write-SandboxFile 'packages/demo/locales/de.json' "{`n  `"demo.app.title`": `"Alt`",`n  `"demo.chat.hello`": `"Hallo`"`n}`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Write-SandboxFile 'packages/demo/manifest.json' "{`n  `"app_screens`": [`"a`"],`n  `"name`": `"demo`"`n}`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'base')
+
+    Write-SandboxFile 'packages/core/workflows/X-core.main_app_serve.json' "{`"v`":1}`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '-A')
+    $out = Invoke-Guard
+    Assert 'App-Datei nach add+commit ohne Fenster: gesperrt' ($LASTEXITCODE -eq 1 -and $out -match 'main_app_serve')
+    $out = Invoke-Guard -NoForce
+    Assert 'Commit ausserhalb einer Claude-Session: frei' ($LASTEXITCODE -eq 0)
+    Set-Window 30
+    $out = Invoke-Guard
+    Assert 'offenes Fenster: frei' ($LASTEXITCODE -eq 0)
+    Set-Window -5
+    $out = Invoke-Guard
+    Assert 'abgelaufenes Fenster: gesperrt' ($LASTEXITCODE -eq 1)
+    Reset-Index
+
+    Write-SandboxFile 'packages/demo/build/app/index.html' "<p>x</p>`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '-A')
+    Assert 'Mini-App-Seite: gesperrt' (((Invoke-Guard) -match 'build/app') -and $LASTEXITCODE -eq 1)
+    Reset-Index
+    Write-SandboxFile 'packages/demo/db/migrations/R__fn_app_screen_x.sql' "select 1;`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '-A')
+    $null = Invoke-Guard
+    Assert 'App-Funktion: gesperrt' ($LASTEXITCODE -eq 1)
+    Reset-Index
+    Write-SandboxFile 'packages/demo/locales/de.json' "{`n  `"demo.app.title`": `"Neu`",`n  `"demo.chat.hello`": `"Hallo`"`n}`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '-A')
+    $null = Invoke-Guard
+    Assert 'App-Text im Katalog: gesperrt' ($LASTEXITCODE -eq 1)
+    Reset-Index
+    Write-SandboxFile 'packages/demo/locales/de.json' "{`n  `"demo.app.title`": `"Alt`",`n  `"demo.chat.hello`": `"Hallo du`"`n}`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '-A')
+    $null = Invoke-Guard
+    Assert 'anderer Text im Katalog: frei' ($LASTEXITCODE -eq 0)
+    Reset-Index
+    Write-SandboxFile 'packages/demo/manifest.json' "{`n  `"app_screens`": [`"a`", `"b`"],`n  `"name`": `"demo`"`n}`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '-A')
+    $null = Invoke-Guard
+    Assert 'app_screens im Manifest: gesperrt' ($LASTEXITCODE -eq 1)
+    Reset-Index
+    Write-SandboxFile 'scripts/x.ps1' "1`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '-A')
+    $null = Invoke-Guard
+    Assert 'fremde Datei: frei' ($LASTEXITCODE -eq 0)
+    Reset-Index
+
+    Write-Host '(3) Merge'
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/app')
+    Write-SandboxFile 'packages/demo/build/app/page.js' "x`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'app')
+    Invoke-SandboxGit @('checkout', '-q', '-'); Write-SandboxFile 'doc.txt' "d`n"; Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'doc')
+    Invoke-SandboxGit @('merge', '-q', '--no-ff', '--no-commit', 'feat/app')
+    $null = Invoke-Guard
+    Assert 'unveraendert mitgebrachte App-Datei im Merge: frei' ($LASTEXITCODE -eq 0)
+    Write-SandboxFile 'packages/demo/build/app/page.js' "eigene Aufloesung`n"; Invoke-SandboxGit @('add', '-A')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    $null = Invoke-Guard
+    Assert 'im Merge veraenderte App-Datei: gesperrt' ($LASTEXITCODE -eq 1)
+} finally {
+    $ErrorActionPreference = $prevEap
+    if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
+}
+
+Write-Host ''
+Write-Host "app_window_commit_guard_test: $($script:passes) bestanden, $($script:fails) fehlgeschlagen."
+exit $script:fails

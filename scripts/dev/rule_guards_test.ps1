@@ -76,13 +76,32 @@ Blocks 'Vermerk fuer anderen Stand zaehlt nicht' (Test-ProtectedPushRule 'git pu
 
 Write-Host '(5) Merge mit Oberflaechen-Aenderung nur mit Owner-Abnahme'
 $files = @{ 'feat/ui' = @('packages/finance/locales/de.json', 'scripts/x.ps1'); 'feat/db' = @('packages/finance/db/migrations/R__fn_x.sql') }  # lint-ignore: erfundener Pfad im Wegwerf-Repo
-$changed = { param($rev) $files[$rev] }.GetNewClosure()
+$changed = { param($base, $rev) $files[$rev] }.GetNewClosure()
 $hashOf['feat/ui'] = 'e' * 40; $hashOf['feat/db'] = 'f' * 40
 $onInteg = { 'integ/s5-2026-12' }
 Blocks 'Merge UI nach integ' (Test-MergeAbnahmeRule 'git merge --no-ff feat/ui -m "Merge"' $onInteg $resolve $changed $has) 'noch nicht abgenommen'
 Blocks 'Meldung nennt Datei und Aufruf' (Test-MergeAbnahmeRule 'git merge feat/ui' $onInteg $resolve $changed $has) 'locales/de.json'
 Blocks 'signierter Merge (-S)' (Test-MergeAbnahmeRule 'git merge -S feat/ui' $onInteg $resolve $changed $has) 'ABNAHME-SPERRE'
 Blocks 'Merge UI nach main' (Test-MergeAbnahmeRule 'git merge feat/ui' $onMain $resolve $changed $has) 'ABNAHME-SPERRE'
+$hashOf['origin/feat/ui'] = '1' * 40; $files['origin/feat/ui'] = $files['feat/ui']
+$cfiles = { param($rev) if ($rev -like '*ui*') { @('packages/core/build/app/index.html') } else { @('scripts/y.ps1') } }  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+$prs = @{ '12' = @{ Base = 'integ/s5-2026-12'; HeadOid = '2' * 40; Files = @('docs/site/content/x.md') }; '13' = @{ Base = 'feat/x'; HeadOid = '3' * 40; Files = @('docs/site/content/x.md') } }  # lint-ignore: erfundene Pfade
+$pr = { param($s) $prs[$s] }.GetNewClosure()
+Blocks 'pull in integ' (Test-MergeAbnahmeRule 'git pull origin feat/ui' $onInteg $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE'
+Blocks 'pull mit unbekanntem Stand' (Test-MergeAbnahmeRule 'git pull origin gibts-nicht' $onInteg $resolve $changed $has $cfiles $pr) 'nicht pruefbar'
+Passes 'pull im Arbeits-Branch' (Test-MergeAbnahmeRule 'git pull origin feat/ui' $onFeat $resolve $changed $has $cfiles $pr)
+Blocks 'cherry-pick in integ' (Test-MergeAbnahmeRule 'git cherry-pick feat/ui' $onInteg $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE'
+Blocks 'cherry-pick-Bereich in main' (Test-MergeAbnahmeRule 'git cherry-pick main..feat/ui' $onMain $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE'
+Passes 'cherry-pick ohne Oberflaeche' (Test-MergeAbnahmeRule 'git cherry-pick feat/db' $onInteg $resolve $changed $has $cfiles $pr)
+Passes 'cherry-pick --continue' (Test-MergeAbnahmeRule 'git cherry-pick --continue' $onInteg $resolve $changed $has $cfiles $pr)
+Blocks 'rebase von integ auf UI-Stand' (Test-MergeAbnahmeRule 'git rebase feat/ui' $onInteg $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE'
+Blocks 'rebase mit Ziel-Branch integ' (Test-MergeAbnahmeRule 'git rebase feat/ui integ/s5' $onFeat $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE'
+Passes 'rebase des Arbeits-Branch' (Test-MergeAbnahmeRule 'git rebase feat/ui' $onFeat $resolve $changed $has $cfiles $pr)
+Blocks 'gh pr merge nach integ' (Test-MergeAbnahmeRule 'gh pr merge 12 --squash' $onFeat $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE'
+Passes 'gh pr merge in Arbeits-Branch' (Test-MergeAbnahmeRule 'gh pr merge 13' $onFeat $resolve $changed $has $cfiles $pr)
+Blocks 'gh pr merge nicht lesbar' (Test-MergeAbnahmeRule 'gh pr merge 99' $onFeat $resolve $changed $has $cfiles $pr) 'nicht pruefbar'
+$approved["abnahme|$('2' * 40)"] = $true
+Passes 'gh pr merge mit Abnahme' (Test-MergeAbnahmeRule 'gh pr merge 12' $onFeat $resolve $changed $has $cfiles $pr)
 Passes 'Merge ohne Oberflaeche' (Test-MergeAbnahmeRule 'git merge feat/db' $onInteg $resolve $changed $has)
 Passes 'Merge in Arbeits-Branch' (Test-MergeAbnahmeRule 'git merge feat/ui' $onFeat $resolve $changed $has)
 Passes 'merge --abort' (Test-MergeAbnahmeRule 'git merge --abort' $onInteg $resolve $changed $has)
@@ -129,6 +148,7 @@ try {
     Write-SandboxFile 'packages/demo/locales/de.json' "{`"a`":1}`n"; Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'mehr text')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
     Invoke-SandboxGit @('checkout', '-q', 'integ/s5')
     Blocks 'neuer Stand braucht neue Abnahme' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox) 'ABNAHME-SPERRE'
+    Blocks 'echter cherry-pick ohne Abnahme' (Invoke-RuleGuards 'git cherry-pick feat/ui' $sandbox 'local_a' $sandbox) 'ABNAHME-SPERRE'
     & powershell.exe -NoProfile -File $writer -Art decke -Ref 'ohne-raute' -MainRoot $sandbox -Wortlaut 'ja' | Out-Null
     Assert 'decke ohne Datei#Eintrag abgelehnt' ($LASTEXITCODE -eq 1)
     Blocks 'echter Push main' (Invoke-RuleGuards 'git push origin main' $sandbox 'local_a' $sandbox) 'PUSH-SPERRE'

@@ -1,5 +1,5 @@
-﻿# Dot-gesourct von scripts/workflow_lint.ps1 (nutzt dessen Check, Resolve-WfPath, New-LintTmpFile, Invoke-LintNode, $LintNode,
-# $Utf8NoBom, $Verbose): Logik-Test des Listen-Renderers agent.tool_show_list.
+﻿# Dot-gesourct von scripts/workflow_lint.ps1 (nutzt dessen Check, Resolve-WfPath, Get-AllWfFiles, New-LintTmpFile, Invoke-LintNode,
+# $LintNode, $Utf8NoBom, $Verbose): Logik-Tests der Chat-Renderer, Listen (agent.tool_show_list) und Knopf-Ausgang (core.sub_mark_tapped).
 # --- agent.tool_show_list (Listen im Chat) ---
 # Logik-Test von 'Render list' (Get-UiRenderLibJs + Get-CardRenderJs, Zeilenart item) gegen erfundene Listen-Karten v1 in
 # der Form von core.fn_list_card: Kopfzeile, Gruppen-Summe, Zeile mit Wert/Zusatz/Marke, Escaping, ein Kasten je Gruppe,
@@ -58,4 +58,161 @@ process.stdout.write(JSON.stringify(out));
     Check 'Liste: zu lang -> Zeilen selbst weggelassen, Hinweis und {n} weitere und die Luecken-Frage bleiben am Ende' { $lo -and $lo.bigHint }
 } elseif ($listPath -and -not $LintNode) {
     Check 'Liste: node lokal oder Docker verfuegbar' { $false }
+}
+
+# --- Knopf-Ausgang (core.sub_mark_tapped) ---
+# (a) Logik-Test von 'Build mark' (Text samt Formatierung, Auswahl-Zeile aus dem getippten Knopf, eigene Zeile, plain,
+#     Doppeltipp ohne Knoepfe, Foto, zu lang). (b) Waechter: jeder Tipp-Ast erreicht den einen Ausgang
+#     (docs/reference/packages.md *Knopf-Ausgang*); die Gegenprobe beschaedigt eine Kopie des Orchestrators und muss rot werden.
+Write-Host ""
+Write-Host "core.sub_mark_tapped (Knopf-Ausgang):"
+$markPath = Resolve-WfPath 'core.sub_mark_tapped'
+Check 'Workflow-Datei vorhanden' { [bool]$markPath -and (Test-Path $markPath) }
+if ($markPath -and (Test-Path $markPath) -and $LintNode) {
+    $mw = [System.IO.File]::ReadAllText($markPath, $Utf8NoBom) | ConvertFrom-Json
+    $mjs = "$(($mw.nodes | Where-Object { $_.name -eq 'Build mark' } | Select-Object -First 1).parameters.jsCode)"
+    $markFixture = @'
+const run = (start, tap) => (new Function('$', __CODE__))((n) => ({ first: () => ({ json: n === 'Tap line' ? { r: (tap === undefined ? { line: 'Abgebrochen <x>' } : tap) } : start }) })).json;
+const kb = { inline_keyboard: [ [ { text: 'Übernehmen', callback_data: 'x:ok:1' }, { text: 'Nein', callback_data: 'x:no:1' } ] ] };
+const msg = (extra) => JSON.stringify(Object.assign({ message_id: 77, chat: { id: 42 }, text: 'Teil 3 · Topf 💰\nStand heute',
+  entities: [ { type: 'bold', offset: 0, length: 16 }, { type: 'italic', offset: 17, length: 11 } ], reply_markup: kb }, extra || {}));
+const out = {};
+const a = run({ message_json: msg(), data: 'x:no:1', append: '', mode: 'choice' });
+Object.assign(out, { a: a.html, adue: a.due, aid: a.message_id, achat: a.chat_id });
+out.own = run({ message_json: msg(), data: 'x:ok:1', append: '✅ Bei Bank erledigt', mode: 'choice' }).html;
+out.plain = run({ message_json: msg(), data: 'x:ok:1', append: '', mode: 'plain' }).html;
+out.noTap = run({ message_json: msg(), data: 'x:ok:1', append: '', mode: 'choice' }, {}).html;
+out.tapStr = run({ message_json: msg(), data: 'x:ok:1', append: '', mode: 'choice' }, JSON.stringify({ line: 'Übernommen' })).html;
+out.noKb = run({ message_json: msg({ reply_markup: undefined }), data: 'x:ok:1', append: '', mode: 'choice' }).due;
+out.photo = run({ message_json: JSON.stringify({ message_id: 5, chat: { id: 42 }, caption: 'Bild', reply_markup: kb }), data: 'x:ok:1', append: '', mode: 'choice' }).due;
+const long = run({ message_json: msg({ text: 'Wort '.repeat(1000), entities: [] }), data: 'x:ok:1', append: '', mode: 'choice' }, { line: 'Übernommen' });
+Object.assign(out, { longLen: long.html.length, longEnd: long.html.endsWith('…\n\nÜbernommen'), longDue: long.due });
+out.broken = run({ message_json: 'kaputt', data: '', append: '', mode: '' }).due;process.stdout.write(JSON.stringify(out));
+'@
+    $tmpM = New-LintTmpFile '.js'
+    [System.IO.File]::WriteAllText($tmpM.Full, $markFixture.Replace('__CODE__', ($mjs | ConvertTo-Json -Compress)), $Utf8NoBom)
+    $raw = ''
+    try { $raw = Invoke-LintNode @($tmpM.Rel) } finally { Remove-Item $tmpM.Full -ErrorAction SilentlyContinue }
+    $mo = $null; try { $mo = $raw | ConvertFrom-Json } catch { Write-Host "    node-Ausgabe: $raw" -ForegroundColor DarkGray }
+    if ($Verbose -and $mo) { Write-Host "    Markiert:`n$($mo.a)" -ForegroundColor DarkGray }
+    Check 'Markieren: Text samt Formatierung bleibt, darunter die Vergangenheitsform aus Tap line (escapt)' {
+        $mo -and $mo.a -eq "<b>Teil 3 · Topf 💰</b>`n<i>Stand heute</i>`n`nAbgebrochen &lt;x&gt;" -and $mo.adue -eq $true -and $mo.aid -eq '77' -and $mo.achat -eq '42'
+    }
+    Check 'Markieren: eigene Zeile des Handlers geht vor, Tap line auch als JSON-Text lesbar' { $mo -and $mo.own.EndsWith("`n`n✅ Bei Bank erledigt") -and -not $mo.own.Contains('Abgebrochen') -and $mo.tapStr.EndsWith("`n`nÜbernommen") }
+    Check 'Markieren: plain und fehlende Vergangenheitsform -> nur Knoepfe weg, keine Zeile' {
+        $mo -and $mo.plain -eq "<b>Teil 3 · Topf 💰</b>`n<i>Stand heute</i>" -and $mo.noTap -eq $mo.plain
+    }
+    Check 'Markieren: ohne Knoepfe (Doppeltipp), Foto oder kaputte Nachricht -> kein Edit' { $mo -and $mo.noKb -eq $false -and $mo.photo -eq $false -and $mo.broken -eq $false }
+    Check 'Markieren: zu langer Text <= 4096, gekuerzt, Auswahl bleibt' { $mo -and $mo.longLen -le 4096 -and $mo.longEnd -and $mo.longDue -eq $true }
+} elseif ($markPath -and -not $LintNode) {
+    Check 'Markieren: node lokal oder Docker verfuegbar' { $false }
+}
+
+# Waechter: liefert die Verstoesse eines Orchestrator-Graphen gegen den Knopf-Ausgang (leer = ok).
+#   1. jede Quittung (answerCallbackQuery) hinter einem festen Arm von 'Callback action' fuehrt direkt auch zu einem Mark-Knoten;
+#   2. 'Dispatch callback' fuehrt ueber ein IF (true-Ausgang) zu einem Mark-Knoten;
+#   3. jede Quittung liegt hinter 'Callback action'/'Dispatch callback' (ein Tipp-Weg daneben haette keinen Ausgang); ausgenommen
+#      die zwei Quittungen ohne Wahl (fremder Absender, Gruppe). Die Rueckwaerts-Suche endet an 'Trigger normalize' (sonst fuehrte
+#      die Wiederhol-Schleife Replay update -> Trigger normalize jeden Weg zu Dispatch callback) und an 'Dispatch callback';
+#   4. jeder Ausgang von 'Learn action' hat ein Ziel (sonst dreht der Knopf).
+# Mark-Knoten = executeWorkflow auf core.sub_mark_tapped mit Namen 'Mark tapped*' (New-MarkTappedCallNode).
+function Get-TapExitViolation($Wf) {
+    $v = @()
+    $byName = @{}; foreach ($n in $Wf.nodes) { $byName[$n.name] = $n }
+    $isMark = { param($nm) $n = $byName[$nm]; $n -and "$($n.type)" -eq 'n8n-nodes-base.executeWorkflow' -and "$($n.name)".StartsWith('Mark tapped') -and "$($n.parameters.workflowId.cachedResultName)" -eq 'core.sub_mark_tapped' }
+    $outs = { param($nm) $c = $Wf.connections.PSObject.Properties[$nm]; if ($c) { ,@($c.Value.main) } else { ,@() } }   # Komma: Ausgaenge nicht ausrollen
+    $dOk = $false
+    $dm = & $outs 'Dispatch callback'
+    if ($dm.Count -gt 0) {
+        foreach ($t in @($dm[0])) {
+            if (-not $t) { continue }
+            $tt = & $outs $t.node
+            if ($tt.Count -gt 0 -and (@($tt[0]) | Where-Object { $_ -and (& $isMark $_.node) })) { $dOk = $true }
+        }
+    }
+    if (-not $dOk) { $v += "Dispatch callback ohne IF -> Mark-Knoten" }
+    $lo = & $outs 'Learn action'
+    for ($i = 0; $i -lt $lo.Count; $i++) { if (-not @($lo[$i] | Where-Object { $_ })) { $v += "Learn action [$i] ohne Ziel" } }
+    $pred = @{}
+    foreach ($p in $Wf.connections.PSObject.Properties) {
+        foreach ($out in @($p.Value.main)) { foreach ($t in @($out)) { if ($t) { if (-not $pred[$t.node]) { $pred[$t.node] = @() }; $pred[$t.node] += $p.Name } } }
+    }
+    $noChoice = @('Discard non-owner callback', 'Answer group tap')
+    foreach ($n in $Wf.nodes) {
+        if ("$($n.type)" -ne 'n8n-nodes-base.telegram' -or "$($n.parameters.resource)" -ne 'callback' -or $noChoice -contains $n.name) { continue }
+        $seen = @{}; $stack = [System.Collections.Stack]::new(); $stack.Push($n.name); $fixed = $false; $disp = $false
+        while ($stack.Count -gt 0) {
+            $cur = $stack.Pop(); if ($seen[$cur]) { continue }; $seen[$cur] = $true
+            if ($cur -eq 'Callback action') { $fixed = $true; continue }
+            if ($cur -eq 'Dispatch callback') { $disp = $true; continue }
+            if ($cur -eq 'Trigger normalize') { continue }
+            foreach ($pp in @($pred[$cur])) { if ($pp) { $stack.Push($pp) } }
+        }
+        $mo = & $outs $n.name
+        if ($fixed -and -not ($mo.Count -gt 0 -and (@($mo[0]) | Where-Object { $_ -and (& $isMark $_.node) }))) { $v += "Quittung '$($n.name)' hinter festem Arm ohne Mark-Knoten" }
+        if (-not $fixed -and -not $disp) { $v += "Quittung '$($n.name)' liegt neben dem Knopf-Ausgang" }
+    }
+    return ,$v
+}
+$orchWfPath = Resolve-WfPath 'agent.orchestrator.main_route'
+if ($orchWfPath) {
+    $ow = [System.IO.File]::ReadAllText($orchWfPath, $Utf8NoBom) | ConvertFrom-Json
+    $ov = Get-TapExitViolation $ow
+    if ($ov.Count) { $ov | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray } }
+    Check 'Knopf-Ausgang: jeder Tipp-Ast des Orchestrators erreicht core.sub_mark_tapped' { $ov.Count -eq 0 }
+    # Gegenprobe auf beschaedigten Kopien: Quittung eines festen Arms ohne Mark, Dispatch ohne Mark, Quittung ohne Vorgaenger,
+    # Quittung direkt am Eingang (Update type) - je muss die passende Regel anschlagen.
+    $copy = { $ow | ConvertTo-Json -Depth 60 | ConvertFrom-Json }
+    $g1 = & $copy; $g1.connections.'Answer confirm'.main[0] = @(@($g1.connections.'Answer confirm'.main[0]) | Where-Object { -not "$($_.node)".StartsWith('Mark tapped') })
+    $g2 = & $copy; foreach ($p in $g2.connections.PSObject.Properties) { foreach ($o in @($p.Value.main)) { foreach ($t in @($o)) { if ($t -and "$($t.node)" -eq 'Mark tapped (dispatched)') { $t.node = 'Send owner notice' } } } }
+    $stray = { param($g, $nm) $g.nodes += [pscustomobject]@{ name = $nm; type = 'n8n-nodes-base.telegram'; parameters = [pscustomobject]@{ resource = 'callback' } } }
+    $g3 = & $copy; & $stray $g3 'Answer stray'
+    $g4 = & $copy; & $stray $g4 'Answer beside'; $g4.connections.'Update type'.main[0] = @(@($g4.connections.'Update type'.main[0]) + [pscustomobject]@{ node = 'Answer beside'; type = 'main'; index = 0 })
+    Check 'Knopf-Ausgang Gegenprobe: fester Arm ohne Mark, Dispatch ohne Mark, Quittung daneben bzw. am Eingang -> je rot' {
+        ((Get-TapExitViolation $g1) -match "'Answer confirm' hinter festem Arm") -and ((Get-TapExitViolation $g2) -match 'Dispatch callback') -and
+        ((Get-TapExitViolation $g3) -match 'Answer stray') -and ((Get-TapExitViolation $g4) -match 'Answer beside')
+    }
+}# editMessageText ist der Ausgang selbst: ausserhalb von core.sub_mark_tapped nur das Neu-Zeichnen veralteter Karten ohne Tipp.
+# Quittungen (answerCallbackQuery) gibt es nur im Orchestrator, dort bewacht oben.
+$editAllow = @('core.sub_mark_tapped|Edit tapped message', 'core.sub_send_chat_prompt|Clear stale buttons')
+$editBad = @(); $answerBad = @()
+foreach ($wfF in (Get-AllWfFiles)) {
+    $w = $null; try { $w = [System.IO.File]::ReadAllText($wfF.FullName, $Utf8NoBom) | ConvertFrom-Json } catch { continue }
+    foreach ($n in @($w.nodes)) {
+        if ("$($n.type)" -ne 'n8n-nodes-base.telegram') { continue }
+        if ("$($n.parameters.operation)" -eq 'editMessageText' -and $editAllow -notcontains "$($w.name)|$($n.name)") { $editBad += "$($w.name): $($n.name)" }
+        if ("$($n.parameters.resource)" -eq 'callback' -and "$($w.name)" -ne 'agent.orchestrator.main_route') { $answerBad += "$($w.name): $($n.name)" }
+    }
+}
+foreach ($b in $editBad + $answerBad) { Write-Host "    $b" -ForegroundColor DarkGray }
+Check 'Knopf-Ausgang: editMessageText nur im Ausgang (bzw. veraltete Karten), Quittungen nur im Orchestrator' { $editBad.Count -eq 0 -and $answerBad.Count -eq 0 }
+
+# Warte-Karten (sendAndWait): jede erreicht nach dem Tipp ihren Knopf-Ausgang 'Mark tapped (<Send>)' (New-MarkWaitCardNode).
+function Get-WaitCardViolation($Wf) {
+    $v = @(); $byName = @{}; foreach ($n in $Wf.nodes) { $byName[$n.name] = $n }
+    foreach ($n in $Wf.nodes) {
+        if ("$($n.parameters.operation)" -ne 'sendAndWait') { continue }
+        $want = "Mark tapped ($($n.name))"; $seen = @{}; $q = [System.Collections.Queue]::new(); $q.Enqueue($n.name); $hit = $false
+        while ($q.Count -and -not $hit) {
+            $cur = $q.Dequeue(); if ($seen[$cur]) { continue }; $seen[$cur] = $true
+            $c = $Wf.connections.PSObject.Properties[$cur]; if (-not $c) { continue }
+            foreach ($o in @($c.Value.main)) { foreach ($t in @($o)) { if (-not $t) { continue }
+                if ($t.node -eq $want -and "$($byName[$want].parameters.workflowId.cachedResultName)" -eq 'core.sub_mark_tapped') { $hit = $true } else { $q.Enqueue($t.node) } } }
+        }
+        if (-not $hit) { $v += "$($Wf.name): Warte-Karte '$($n.name)' ohne '$want'" }
+    }
+    return ,$v
+}
+$waitBad = @(); $gateWf = $null
+foreach ($wfF in (Get-AllWfFiles)) {
+    $w = $null; try { $w = [System.IO.File]::ReadAllText($wfF.FullName, $Utf8NoBom) | ConvertFrom-Json } catch { continue }
+    $waitBad += Get-WaitCardViolation $w
+    if ("$($w.name)" -eq 'agent.tool_human_approval') { $gateWf = $w }
+}
+foreach ($b in $waitBad) { Write-Host "    $b" -ForegroundColor DarkGray }
+Check 'Knopf-Ausgang: jede Warte-Karte (sendAndWait) erreicht nach dem Tipp core.sub_mark_tapped' { $waitBad.Count -eq 0 }
+if ($gateWf) {
+    $g5 = $gateWf | ConvertTo-Json -Depth 60 | ConvertFrom-Json
+    foreach ($p in $g5.connections.PSObject.Properties) { foreach ($o in @($p.Value.main)) { foreach ($t in @($o)) { if ($t -and "$($t.node)" -eq 'Mark tapped (Owner approval)') { $t.node = 'Return owner' } } } }
+    Check 'Knopf-Ausgang Gegenprobe: Bestaetigungskarte ohne Ausgang -> rot' { (Get-WaitCardViolation $g5) -match "'Owner approval' ohne" }
 }

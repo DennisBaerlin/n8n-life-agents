@@ -182,6 +182,8 @@ return [{ json: Object.assign({}, $('Pick candidate').first().json, { tickers: o
         -DisapproveLabel (Get-UiTextExpr $T 'finance.dialog.price_gap_btn_later') `
         -UnauthorizedReply (Get-UiTextExpr $T 'core.hitl.unauthorized') -LimitWaitMinutes 480
     $gAsk = New-StaleTapGuard -AskName 'Ask price symbol' -Next 'Apply?' -Pos @(1460, -160)
+    # Knopf-Ausgang (nur nach frischem Tipp): die Karte zeigt die Wahl, die Ergebnis-Zeile kommt als neue Nachricht.
+    $markAsk = New-MarkWaitCardNode 'Ask price symbol' @(1820, -360) "`$('Accept?').first().json.text_card" (Get-UiTextJs $T 'finance.dialog.price_gap_btn_apply') (Get-UiTextJs $T 'finance.dialog.price_gap_btn_later')
     $ifApply = Build-If 'Apply?' @(1820, -160) "={{ `$json.data && `$json.data.approved === true }}" 'true' 'equals' 'boolean'
 
     # Kandidat aus dem letzten Lauf von Accept? (.first() = juengster Lauf, Hauptausgang true): Accept? laeuft je Runde
@@ -248,7 +250,7 @@ return [{ json: { text: U.fill(U.t('finance.dialog.price_gap_later'), { name: g.
         'Der Tipp ist das HITL. Apply symbol = finance.fn_apply_price_symbol: Guard zuerst (Lücke noch offen, Feed-Symbol noch das der Karte, sonst code already_resolved -> "nichts überschrieben"), dann fn_set_holding mit provider_symbol + quote_currency (immer, auch EUR). Danach Refresh market prices (alwaysOutputData; den Wechselkurs jeder Feed-Währung hält cron_refresh_fx_rates schon vor) -> Read new price (fn_holding_price_status, aggregiert -> immer ein Item) -> Ergebnis-Zeile mit Kurs und Datum. Nicht jetzt / kein Tipp in 8 h -> nur Hinweis "in 7 Tagen wieder".' 340 440
     $stickyStale = Build-Sticky 'Doppel-Tipp-Schutz' @(1460, -480) `
         'Mehrere Karten in einer Execution' `
-        'n8n bindet einen Tipp an die Execution, nicht an die Nachricht. Hinter der Karte merkt sich "(tap check)" die beantworteten Nachrichten; ein Tipp auf eine schon beantwortete Karte stellt die aktuelle neu (New-StaleTapGuard, Muster cron_remind_interest).' 300 260
+        'n8n bindet einen Tipp an die Execution, nicht an die Nachricht. Hinter der Karte merkt sich "(tap check)" die beantworteten Nachrichten; ein Tipp auf eine schon beantwortete Karte stellt die aktuelle neu (New-StaleTapGuard, Muster cron_remind_interest). Nur ein frischer Tipp geht zusaetzlich an Mark tapped (Ask price symbol): die Karte zeigt die Wahl (Knopf-Ausgang core.sub_mark_tapped).' 300 300
     $stickyGate = Build-Sticky 'F9 Cron-Gate' @(-1100, -260) `
         'Paket aktiv UND cron_enable.remind_missing_prices' `
         'core.fn_package_active(''finance'') AND core.fn_config_get(''finance'',''cron_enable'',''remind_missing_prices'')=''true'' (DB entscheidet, fail-closed). Läuft unter finance_rw (Latch + fn_apply_price_symbol). Toggle: /reminders oder lifeagents config set cron_enable remind_missing_prices false. Aus heißt auch: keine Wechselkurs-Ausfall-Meldung.' 300 300
@@ -256,7 +258,7 @@ return [{ json: { text: U.fill(U.t('finance.dialog.price_gap_later'), { name: g.
         'Wechselkurse kommen nicht mehr: eine Meldung, keine Entwarnung' `
         'Zweiter Ausgang von Find gaps, unabhängig von Wertpapier-Lücken (läuft auch ohne Depot). fn_fx_feed_gap misst am jüngsten Quell-Datum (as_of) beider Quellen und meldet erst, wenn beide ausfallen: der Tages-Feed open.er-api.com ab finance.fx_feed_alert_days Kalendertagen (Standard 2) ohne neuen Stand (ohne jede Zeile ab der Paket-Installation), die Ersatzquelle EZB (Nachlauf und Ersatz-Abruf von cron_refresh_fx_rates) ab ebenso vielen Werktagen ohne neuen Kurs (Wochenende ist kein Ausfall). never (eigener Text ohne Datum) = aus keiner Quelle je ein Kurs; bei abgeschaltetem Abruf (cron_enable refresh_fx_rates) nie. Claim FX feed down = finance.fn_feed_down_claim(fx): eigener Slot fx_feed_down und Latch finance:fx, erste Meldung sofort, dann höchstens alle 7 Tage. Kehrt der Dienst zurück, re-armt fn_fx_feed_gap den Latch still (keine Entwarnung, wie bei Wertpapieren). Nur an den Owner.' 340 380
 
-    $nodes = @($trig, $gate, $gateIf, $gateOff, $find, $plan, $ifFeed, $claimFeed, $ifFeedDue, $nFeed,
+    $nodes = @($markAsk, $trig, $gate, $gateIf, $gateOff, $find, $plan, $ifFeed, $claimFeed, $ifFeedDue, $nFeed,
                $loop, $done, $claim, $ifDue, $resolve, $pick, $ifAccept, $ifTryWeb, $web, $parse, $ifTickers,
                $resolveWeb, $pickWeb, $nNone, $ask, $ifApply, $apply, $ifApplied, $callPrices, $readNew,
                $composeApplied, $composeRejected, $composeLater, $nResult,
@@ -336,5 +338,6 @@ return [{ json: { text: U.fill(U.t('finance.dialog.price_gap_later'), { name: g.
         'Notify result'               = @{ main = @( ,@( E 'Loop Over Items' ) ) }
     }
     foreach ($k in $gAsk.Connections.Keys) { $conns[$k] = $gAsk.Connections[$k] }
+    $conns['Ask price symbol (fresh tap?)'].main[0] = @(@($conns['Ask price symbol (fresh tap?)'].main[0]) + (E 'Mark tapped (Ask price symbol)'))
     return (Build-Workflow 'agent.finance.cron_remind_missing_prices' $nodes $conns)
 }

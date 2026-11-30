@@ -309,7 +309,7 @@ function Send-TelegramCallback([long]$FromUid, [long]$OwnerChatId, [string]$Data
                 message_id = [int](Get-Random -Minimum 1000 -Maximum 99999)
                 date = [long][System.DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
                 chat = @{ id = $OwnerChatId; type = $(if ($OwnerChatId -lt 0) { 'group' } else { 'private' }) }   # Telegram: negative chat_id = Gruppe
-                text = 'knock notice'
+                text = 'knock notice'; reply_markup = @{ inline_keyboard = @( ,@( @{ text = 'Tap'; callback_data = $Data } ) ) }
             }
             data = $Data
         }
@@ -1096,9 +1096,9 @@ foreach ($tc in $cases) {
                 $csVal = "$($cs.Output | ForEach-Object { "$_".Trim() } | Where-Object { $_ } | Select-Object -First 1)"
                 if ($cs.Code -ne 0 -or $csVal -ne 't') { $effectOk = $false; Write-Host "    check_sql lieferte '$csVal' (erwartet t)" -ForegroundColor Red }
             }
-            if ($tc.expect_tg_method -and -not (@(Get-MockTelegramRequests -Container $Container) | Where-Object { $_.method -eq "$($tc.expect_tg_method)" })) {
-                $effectOk = $false; Write-Host "    keine abgefangene Methode $($tc.expect_tg_method)" -ForegroundColor Red
-            }
+            # Der Knopf-Ausgang (core.sub_mark_tapped) wartet nicht -> die Methode kann kurz nach dem Orchestrator-Ende ankommen.
+            for ($tgTry = 0; $tc.expect_tg_method -and $tgTry -lt 15; $tgTry++) { if (@(Get-MockTelegramRequests -Container $Container) | Where-Object { $_.method -eq "$($tc.expect_tg_method)" }) { break }; Start-Sleep -Seconds 1 }
+            if ($tc.expect_tg_method -and $tgTry -ge 15) { $effectOk = $false; Write-Host "    keine abgefangene Methode $($tc.expect_tg_method)" -ForegroundColor Red }
             if ($tc.post_sql) { [void](Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c', "$($tc.post_sql)")) }
             if (-not $orch) { Write-Host "    [FAIL] Keine Orchestrator-Execution gefunden (Timeout)." -ForegroundColor Red; $failed++; continue }
 

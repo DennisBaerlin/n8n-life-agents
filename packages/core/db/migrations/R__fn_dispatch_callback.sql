@@ -28,7 +28,9 @@
 --   dies ist der eine Callback-Gate, kein verstreutes Duplikat).
 --
 --   Eingabe p: das volle Callback-Payload { data:<callback_data>, chat_id, callback_id, ... }. Prefix = split_part(data,':',1).
---   Die Handler-fn(jsonb)->jsonb bekommt dasselbe p und gibt { ok, toast?, message? } zurueck.
+--   Die Handler-fn(jsonb)->jsonb bekommt dasselbe p und gibt { ok, toast?, edit?, reply?, choice_card?, owner_notice?, route? }
+--   zurueck (Feldvertrag docs/package-contract.md §2 callback_handlers; die getippte Nachricht markiert danach der
+--   Knopf-Ausgang core.sub_mark_tapped).
 --   Rueckgabe: das Handler-Ergebnis (Passthrough) | {ok:false, reason[, toast]} bei leerem/unbekanntem Prefix,
 --   fehlender Handler-fn, unaufgeloestem Sender, owner-only-Callback oder NULL vom Handler (handler_returned_null)
 --   (kein RAISE -> kein Owner-Alert; der

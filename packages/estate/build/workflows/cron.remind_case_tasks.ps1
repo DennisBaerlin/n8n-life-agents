@@ -30,15 +30,12 @@ function Build-EstateCronRemindCaseTasks {
         @"
 =WITH due AS (
   SELECT ct.id, ct.title, ct.due_date, ct.hardness, hp.full_name AS subject,
-         -- Vorlagen-Aufgabe: Titel-Key fuer den Katalog in Empfaenger-Sprache (+ Sonderfall-Beschreibung); ohne
-         -- Sonderfall-Zeile mehr bleibt der gespeicherte Schnappschuss
-         CASE WHEN ct.template_key IS NOT NULL AND (ct.subject_ref = '' OR sa.id IS NOT NULL)
-              THEN 'estate.task.' || ct.template_key || '.title' END AS title_key,
-         sa.description AS title_suffix
+         -- Titel-Bausteine aus der einen Adresse (estate.fn_case_task_title_parts; der est:-Knopf nennt denselben Titel)
+         tp->>'title_key' AS title_key, tp->>'title_suffix' AS title_suffix
   FROM estate.case_tasks ct
   JOIN estate.cases c ON c.id = ct.case_id AND c.status = 'open'
   LEFT JOIN LATERAL (SELECT full_name FROM core.fn_household_persons() WHERE person_id = c.subject_person_id) hp ON true
-  LEFT JOIN estate.special_assets sa ON ct.subject_ref = 'asset:' || sa.id
+  LEFT JOIN LATERAL estate.fn_case_task_title_parts(ct.id) tp ON true
   WHERE ct.status = 'open' AND ct.due_date IS NOT NULL AND ct.due_date <= CURRENT_DATE + 3
 ),
 latched AS MATERIALIZED (
@@ -86,8 +83,8 @@ return [{ json: { count: tasks.length, top_id: String(tasks[0].id), message: hea
     # estate.fn_handle_case_task_callback (owner-first). Text escapt der Helper.
     $send = New-TelegramInlineKeyboardSendNode 'Send reminder' @(220, 0) `
         "={{ `$json.message }}" `
-        @( @{ Text = "={{ `$json.btn_done }}"; Data = "=est:done:{{ `$json.top_id }}" },
-           @{ Text = "={{ `$json.btn_skip }}"; Data = "=est:skip:{{ `$json.top_id }}" } )
+        -Rows @( @( @{ Text = "={{ `$json.btn_done }}"; Data = "=est:done:{{ `$json.top_id }}" } ),
+                 @( @{ Text = "={{ `$json.btn_skip }}"; Data = "=est:skip:{{ `$json.top_id }}" } ) )   # untereinander: zwei lange Knopf-Texte nebeneinander kuerzt Telegram
 
     $stickyOverview = Build-Sticky 'Überblick' @(-1140, -320) `
         'agent.estate.cron_remind_case_tasks — täglicher Fristen-Reminder (always-on)' `

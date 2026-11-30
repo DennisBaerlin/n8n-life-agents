@@ -2,7 +2,6 @@
   "_comment": "Ausnahmen von scripts/contract_lint.ps1 und scripts/lib/contract_lint_button_exit.ps1 (Leser: scripts/lib/lint_allowlist.ps1). Nur schrumpfen: ein neuer Eintrag braucht ein Owner-Wort (scripts/ratchet_guard.ps1).",
   "appHeadExcept": [],
   "promptAllow": [
-    { "name": "provisioning/lib/common.sh", "value": ["ui_input-def", "ui_choose-def", "ui_wait_key-def"], "reason": "Definition der Eingabe-Primitive" },
     { "name": "provisioning/lib/release_inputs.sh", "value": ["ui_input", "ui_choose"], "reason": "Release-Eingaben" },
     { "name": "provisioning/lib/pkg_lifecycle.sh", "value": ["ui_input", "ui_choose", "rawtty"], "reason": "Wizard-reask + _pkg_confirm (--yes-Achse) + Verb-/Missing-Arg-Picker" },
     { "name": "provisioning/lib/fetch_release.sh", "value": [], "reason": "Download immer anonym: keine Frage (Public-Repo)" },

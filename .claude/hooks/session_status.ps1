@@ -1,6 +1,7 @@
 # Hook PostToolUse, Stop, Notification, StopFailure, SessionEnd: haelt den Status-Zettel dieser Session unter
 # <Haupt-Checkout>/.claude/session-status/<session_id>.json (gitignored). Vertrag mit dem Leser der Leitung
-# (scripts/lib/session_watch.ps1): state, since, last_beat, worktree, bg[{name,type}], waiting_for, hook; keine Pfade,
+# (scripts/lib/session_watch.ps1): state, since, last_beat, worktree, bg[{name,type}], waiting_for, hook, mode (permission_mode,
+# nur Buchstaben; das Lagebild markiert Sessions, deren Modus von dem der Leitung abweicht); keine Pfade,
 # keine Befehlszeilen, kein Nachrichtentext. Blockiert nie: keine Ausgabe, immer Exit 0; nach PostToolUse async (settings.json). ASCII-only.
 # Test: scripts/dev/session_status_hook_test.ps1.
 $ErrorActionPreference = 'Stop'
@@ -15,7 +16,7 @@ try {
     } else {
         # Windows PowerShell 5.1 parst hoechstens 2 MB JSON; grosse Werkzeug-Ausgaben: nur die Kopf-Felder greifen.
         $head = @{}
-        foreach ($k in 'session_id', 'hook_event_name', 'agent_id', 'cwd') {
+        foreach ($k in 'session_id', 'hook_event_name', 'agent_id', 'cwd', 'permission_mode') {
             $m = [regex]::Match($raw, '"' + $k + '"\s*:\s*"((?:[^"\\]|\\.)*)"')
             if ($m.Success) { $head[$k] = $m.Groups[1].Value.Replace('\\', '\') }
         }
@@ -35,13 +36,14 @@ try {
 
     $dir = Get-SessionStatusDir $place.Main
     $file = [System.IO.Path]::Combine($dir, "$id.json")
-    $oldState = ''; $oldSince = ''; $oldBg = @(); $oldWorktree = ''
+    $oldState = ''; $oldSince = ''; $oldBg = @(); $oldWorktree = ''; $oldMode = ''
     if ([System.IO.File]::Exists($file)) {
         try {
             $text = [System.IO.File]::ReadAllText($file)
             $old = $text | ConvertFrom-Json
             $oldState = [string]$old.state
             $oldWorktree = [string]$old.worktree
+            $oldMode = [string]$old.mode
             $oldBg = @($old.bg | Where-Object { $_ })
             # Aus dem Text, weil PowerShell 7 ISO-Zeiten beim Parsen in DateTime wandelt.
             if ($text -match '"since":\s*"([^"]+)"') { $oldSince = $Matches[1] }
@@ -91,9 +93,12 @@ try {
     $since = if ($state -eq $oldState -and $oldSince) { $oldSince } else { $now }
     # Ausserhalb des Repos und bei Unteragenten (eigener Worktree moeglich) bleibt der bekannte Name.
     $worktree = if ($oldWorktree -and (-not $here -or $in.agent_id)) { $oldWorktree } else { $place.Worktree }
+    # Fehlt das Feld oder ist es unerwartet, bleibt der bekannte Modus (nie freier Text im Zettel).
+    $mode = [string]$in.permission_mode
+    if ($mode -notmatch '^[A-Za-z]{1,24}$') { $mode = $oldMode }
     $note = [ordered]@{
         state = $state; since = $since; last_beat = $now; worktree = $worktree
-        bg = [object[]]$bg; waiting_for = $waiting; hook = $hook
+        bg = [object[]]$bg; waiting_for = $waiting; hook = $hook; mode = $mode
     }
     $text = ConvertTo-Json $note -Depth 4 -Compress
     $null = [System.IO.Directory]::CreateDirectory($dir)

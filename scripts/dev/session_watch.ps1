@@ -5,6 +5,7 @@
 # %TEMP%\run_watched\<cliSessionId|worktree>\<name>.beat.json/.exit.json -> Rueckfall (Prozessbaum, Transkript, tasks-Ausgabe).
 # Zustaende und Fristen: scripts/lib/session_watch.ps1. Nur lesend; schreibt allein die eigene Rueckfall-Zustandsdatei
 # unter %TEMP%. Ausgabe ohne Pfade, Befehlszeilen und Adressen; Titel nur mit -Titles.
+# Hinweis "Modus X (Leitung Y)": Berechtigungs-Modus laut Status-Zettel weicht von dem im Zettel der Leitung ab.
 #
 # Usage:  .\scripts\dev\session_watch.ps1 [-Titles] [-Ci]                  einmal die Tabelle
 #         pwsh -NoProfile -File scripts/dev/session_watch.ps1 -Follow     fuer das Monitor-Werkzeug: Tabelle, danach
@@ -74,11 +75,14 @@ function Get-ObservedSessions {
     $files = @(Get-ChildItem -Path (Join-Path $AppRoot '*\*\local_*.json') -File -ErrorAction SilentlyContinue |
         Where-Object { $_.LastWriteTime -ge $since } | Sort-Object LastWriteTime -Descending)
     $script:unreadable = 0
+    $script:leadCli = ''
     $seen = @{}
     foreach ($f in $files) {
         $o = Read-JsonFile $f.FullName
         if (-not $o -or -not $o.sessionId) { $script:unreadable++; continue }
         $id = [string]$o.sessionId
+        # Die Leitung wird nicht beobachtet; ihr Zettel liefert nur den Vergleichs-Modus.
+        if ($id -eq $lead -and -not $script:leadCli) { $script:leadCli = [string]$o.cliSessionId }
         if ($seen.ContainsKey($id) -or $id -eq $lead) { continue }
         $seen[$id] = $true
         if ($o.isArchived) { continue }
@@ -112,6 +116,7 @@ function Get-Note($s) {
     $o = Read-JsonFile (Join-Path $StatusDir "$($s.cli).json")
     if (-not $o -or -not $o.state) { return $null }
     @{ state = [string]$o.state; since = (ConvertTo-WatchTime $o.since); lastBeat = (ConvertTo-WatchTime $o.last_beat)
+        mode = $(if ([string]$o.mode -match '^[A-Za-z]{1,24}$') { [string]$o.mode } else { '' })
         bg = @($o.bg | Where-Object { $_.name } | ForEach-Object { Get-SafeText ([string]$_.name) 40 }) }
 }
 
@@ -209,6 +214,8 @@ function Get-Rows($history, $ciRuns) {
     $sessions = @(Get-ObservedSessions)
     $procs = @(Get-ProcessSnapshot)
     $cli = Resolve-CliProcesses $sessions $procs
+    $leadNote = Get-Note @{ cli = $script:leadCli }
+    $leadMode = if ($leadNote) { $leadNote.mode } else { '' }
     $next = @{}
     $rows = foreach ($s in $sessions) {
         $note = Get-Note $s
@@ -240,6 +247,8 @@ function Get-Rows($history, $ciRuns) {
         if (-not $s.cli) { $hint += 'Quelle unlesbar (cliSessionId)' }
         elseif (-not $note) { $hint += 'Hooks fehlen' }
         if ($match -and -not $match.proc -and $match.possible) { $hint += 'Prozess ohne Zuordnung' }
+        # Laut Werkzeug-Beschreibung haelt eine Session in anderem Modus Nachrichten anderer Sessions zur Freigabe zurueck.
+        if ($note -and $note.mode -and $leadMode -and $note.mode -ne $leadMode) { $hint += "Modus $($note.mode) (Leitung $leadMode)" }
 
         $lastRun = '-'
         $ended = $runs | Where-Object { $null -ne $_.exitCode } | Sort-Object { $_.ended } -Descending | Select-Object -First 1

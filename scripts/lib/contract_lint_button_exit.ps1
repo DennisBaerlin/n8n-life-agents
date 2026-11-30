@@ -119,10 +119,7 @@ $beGeneric = @{
            'decline', 'reject', 'cancel', 'save', 'discard', 'switch on', 'turn on', 'turn off', 'done', 'help', 'undo', 'no different',
            'leave as is', 'check now', 'open', 'back', 'block', 'unblock', 'not applicable')
 }
-$beGenericOk = @{
-    'core.hitl.approve' = 'Bestaetigungskarte: der Titel nennt die Handlung (... anlegen - bitte pruefen), ein Paar fuer alle Karten'
-    'core.hitl.cancel'  = 'Bestaetigungskarte: Gegenstueck zu core.hitl.approve'
-}
+$beGenericOk = Get-LintAllowMap 'contract_lint' 'beGenericOk'
 function Get-GenericButtonText([hashtable]$Txt, [string[]]$Keys, [string[]]$Bad, [hashtable]$Ok) {
     @(foreach ($k in $Keys) {
         if ($Ok.ContainsKey($k) -or -not $Txt.ContainsKey($k)) { continue }
@@ -151,20 +148,8 @@ if ((@($gg) -join ',') -ne "a.btn_x ('Was jetzt?'),b.btn_y ('✅ Weiter')") { $e
 # Deterministisch: jede reply eines Handlers ($beFns) traegt Knoepfe ('buttons') oder ihr Text-Key steht mit Grund in $beReplyOk;
 # jeder Telegram-Send der festen Orchestrator-Arme (orchestrator/callbacks.ps1) steht mit Grund in $beFixedSendOk. Nicht erkannt:
 # eine reply, die erst in einer Variable entsteht (dafuer der DB-Test des Handlers), und ob ein Knopf-Text die Tatsache wiederholt.
-$beReplyOk = @{
-    'finance.cash.ask_amount' = 'Frage nach dem Bargeld-Bestand: die Antwort kommt als Nachricht des Nutzers'
-}
-$beFixedSendOk = @{
-    'Notify member confirmed'         = 'geht an das neue Mitglied, nicht an den Tippenden'
-    'Notify member confirmed (areas)' = 'geht an das neue Mitglied, nicht an den Tippenden'
-    'Notify member rejected'          = 'geht an die abgelehnte Person, nicht an den Tippenden'
-    'Notify block done'               = 'traegt den Gegen-Knopf (entsperren); Text nur die Folge, nicht die Zeile'
-    'Notify unblock done'             = 'traegt den Gegen-Knopf (sperren); Text nur die Folge, nicht die Zeile'
-    'Notify cron on'                  = 'nur bei Ablehnung (Cron on failed?): Hinweis auf /reminders; Erfolg = Zeile'
-    'Notify cron off'                 = 'nur bei Ablehnung (Cron off failed?): Hinweis auf /reminders; Erfolg = Zeile'
-    'Send owner notice'               = 'geht an den Owner, wenn ein Mitglied getippt hat'
-    'Offer undo'                      = 'traegt den Knopf Notiz wieder loeschen; Text nur die Frage, nicht die Zeile'
-}
+$beReplyOk = Get-LintAllowMap 'contract_lint' 'beReplyOk'
+$beFixedSendOk = Get-LintAllowMap 'contract_lint' 'beFixedSendOk'
 function Get-ReplyWithoutButton([string]$Body, [hashtable]$Ok) {
     # Je 'reply', jsonb_build_object(...) das ausbalancierte Objekt (SQL-Strings uebersprungen); ohne 'buttons' -> erster Text-Key.
     @(foreach ($m in [regex]::Matches($Body, "'reply'\s*,\s*jsonb_build_object\(")) {

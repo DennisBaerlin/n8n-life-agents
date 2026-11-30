@@ -4,6 +4,8 @@
 # Eintrag braucht einen Owner-Vermerk decke fuer "<datei>#<eintrag>" (scripts/lib/owner_vermerk.ps1); die Meldung nennt den
 # fertigen Aufruf fuer die Leitung. Erst die Ursache loesen (Datei teilen, Fund beheben), anheben nur auf Owner-Wort.
 # Vergleich (scripts/lib/ratchet.ps1): Standard Index gegen HEAD (Commit-Hook); -Base/-Head vergleicht zwei Commits.
+# Umzug ist keine Anhebung: Ein Eintrag, dessen Texte derselbe Stand aus .ps1-Code entfernt (Inline-Liste -> JSON,
+# scripts/lib/lint_allowlist.ps1), zaehlt nicht; eine neue Datei nur, wenn jeder ihrer Eintraege so umzieht.
 # Ohne Haupt-Checkout-Vermerke (CI) zaehlt jedes Wachstum.
 #
 # Usage:  .\scripts\ratchet_guard.ps1                     # vorgemerkter Stand gegen HEAD
@@ -34,15 +36,34 @@ $listArgs = if ($Head) { @('ls-tree', '-r', '--name-only', $Head) } else { @('ls
 $files = @((Invoke-Git $listArgs) -split "`n" | Where-Object { $_ -match $pattern })
 $baseFiles = @((Invoke-Git @('ls-tree', '-r', '--name-only', $Base)) -split "`n" | Where-Object { $_ -match $pattern })
 
-$open = 0; $approved = 0
+# Zeilen, die derselbe Stand aus Skript-Code entfernt: Quelle umgezogener Inline-Ausnahmen (Test-RatchetMoved).
+$diffArgs = if ($Head) { @('diff', '-U0', $Base, $Head, '--', '*.ps1') } else { @('diff', '--cached', '-U0', $Base, '--', '*.ps1') }
+$removed = (@((Invoke-Git $diffArgs) -split "`n" | Where-Object { $_.StartsWith('-') -and -not $_.StartsWith('---') }) -join "`n")
+
+$open = 0; $approved = 0; $moved = 0
 foreach ($f in $files) {
     $newJson = if ($Head) { Invoke-Git @('show', "${Head}:$f") } else { Invoke-Git @('show', ":$f") }
     if ($baseFiles -notcontains $f) {
+        # Neue Datei: frei nur, wenn sie Eintraege hat und jeder aus dem Skript-Code umzieht; sonst braucht sie den Vermerk.
+        $nf = Get-RatchetNewFileElements $newJson
+        $stay = @($nf.Elements | Where-Object { -not (Test-RatchetMoved $_ $nf.Leaves $removed) })
+        if ($nf.Elements.Count -and -not $stay.Count -and -not $nf.Opaque) {
+            $moved += $nf.Elements.Count
+            Write-Host "  [UMZUG] $f`: $($nf.Elements.Count) Eintrag/Eintraege aus dem Skript-Code, keine neue Ausnahme"
+            continue
+        }
+        foreach ($s in $stay) { Write-Host "         nicht aus Skript-Code umgezogen: $s" }
         $items = @(@{ Key = 'neue-datei'; Old = $null; New = 1 })
     } else {
         # In size_budget.json sind rules und die Einzelwerte selbst Grenzen: Entfernen lockert, Hinzufuegen verschaerft.
         $limit = if ($f -eq 'scripts/build/size_budget.json') { '^(rules\[|sticky_chars$|headroom_pct$)' } else { $null }
         $items = Compare-RatchetJson (Invoke-Git @('show', "${Base}:$f")) $newJson $limit
+        $leaves = Get-RatchetLeaves $newJson
+        $items = @($items | Where-Object {
+                $isMoved = ($null -eq $_.Old) -and ($null -ne $_.New) -and $_.Key.EndsWith(']') -and (Test-RatchetMoved $_.Key $leaves $removed)
+                if ($isMoved) { $script:moved++; Write-Host "  [UMZUG] $f -> $($_.Key) (aus dem Skript-Code)" }
+                -not $isMoved
+            })
     }
     foreach ($it in $items) {
         # Kurz-Kennung statt Klartext: Eintraege enthalten Anfuehrungszeichen, die einen kopierten PowerShell-Aufruf brechen.
@@ -57,6 +78,6 @@ foreach ($f in $files) {
     }
 }
 if ($open) { Write-Host "ratchet_guard: $open Anhebung(en) ohne Owner-Wort (Owner-Charta: Grenzen nie anheben)." -ForegroundColor Red }
-else { Write-Host "ratchet_guard: OK ($approved mit Owner-Vermerk)" }
+else { Write-Host "ratchet_guard: OK ($approved mit Owner-Vermerk, $moved aus Skript-Code umgezogen)" }
 # Exit-Codes zaehlen modulo 256: 256 Funde ergaeben sonst 0 = gruen.
 exit ([int]($open -gt 0))

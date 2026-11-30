@@ -1,7 +1,8 @@
 ﻿#Requires -Version 5.1
 # ratchet_guard_test.ps1 -- scripts/ratchet_guard.ps1 + scripts/lib/ratchet.ps1: Anheben einer Decke, neuer Ausnahme-Eintrag,
 # hoeherer Zaehler und neue Ausnahmeliste sperren ohne Owner-Vermerk; Senken, Umsortieren und geaenderte Begruendungen nicht;
-# ein Vermerk gilt nur fuer genau seinen Eintrag. Reine Vergleiche plus ein Wegwerf-Repo. Kein Docker, kein Netz.
+# ein Vermerk gilt nur fuer genau seinen Eintrag. Ein Eintrag, der 1:1 aus entferntem Skript-Code umzieht, ist keine Anhebung;
+# ein versteckter neuer Eintrag beim Umzug schon. Reine Vergleiche plus ein Wegwerf-Repo. Kein Docker, kein Netz.
 # Usage: .\scripts\dev\ratchet_guard_test.ps1    Exit-Code = Anzahl Fehlschlaege.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -44,6 +45,12 @@ Assert 'neue Grenz-Regel = verschaerft, kein Fund' ((Compare-RatchetJson $withRu
 Assert 'neue Byte-Grenze in Regel = verschaerft' ((Compare-RatchetJson $withRules ($withRules -replace '"lines":800', '"lines":800,"bytes":9000') $limit).Count -eq 0)
 Assert 'Grenz-Regel angehoben = Fund' ((Compare-RatchetJson $withRules ($withRules -replace '"lines":800', '"lines":900') $limit).Count -eq 1)
 Assert 'Kennung stabil und kurz' ((Get-RatchetKeyId 'files[path=a.ps1].lines') -match '^k[0-9a-f]{12}$' -and (Get-RatchetKeyId 'x') -eq (Get-RatchetKeyId 'x'))
+
+$lv = Get-RatchetLeaves '{"m":[{"name":"upd_free","value":"p/doctor.sh","reason":"r"}]}'
+$mk = @($lv.Keys | Where-Object { $_ -match '^m\[[^\]]*\]$' })[0]
+Assert 'Umzug: Eintrag mit zwei Texten, beide im entfernten Code' (Test-RatchetMoved $mk $lv "-    'upd_free' = 'p/doctor.sh'")
+Assert 'Umzug: nur einer der Texte entfernt = kein Umzug' (-not (Test-RatchetMoved $mk $lv "-    'upd_free' = 'x'"))
+Assert 'Umzug: nichts entfernt = kein Umzug' (-not (Test-RatchetMoved $mk $lv ''))
 
 Write-Host '(2) Wegwerf-Repo: Sperre und Owner-Vermerk'
 $guard = Join-Path $PSScriptRoot '..\ratchet_guard.ps1'
@@ -90,6 +97,36 @@ try {
     Invoke-SandboxGit @('commit', '-q', '-m', 'liste')
     $out = & powershell.exe -NoProfile -File $guard -RepoDir $sandbox -MainRoot $sandbox -Base 'HEAD~1' -Head 'HEAD' *>&1 | Out-String
     Assert 'Commit-Vergleich -Base/-Head' ($LASTEXITCODE -eq 1 -and $out -match 'new_allowlist\.json')
+
+    Write-Host '(3) Umzug einer Inline-Liste in eine JSON-Datei'
+    Write-SandboxFile 'scripts/demo_lint.ps1' "`$demoAllow = @('a.x', 'exec >`"`$f`" 2>&1')`n`$keep = 1`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'inline')
+    Write-SandboxFile 'scripts/demo_lint.ps1' "`$demoAllow = Get-LintAllowNames 'demo_lint' 'demoAllow'`n`$keep = 1`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    $moveJson = '{"_comment":"c","demoAllow":[{"name":"a.x","reason":"r1"},{"name":"exec >\"$f\" 2>&1","reason":"r2"}],"leer":[]}'
+    Write-SandboxFile 'scripts/build/demo_lint_allowlist.json' $moveJson  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard
+    Assert 'Umzug 1:1 in neue Datei: gruen' ($LASTEXITCODE -eq 0 -and $out -match 'UMZUG' -and $out -match '2 aus Skript-Code umgezogen')
+    Write-SandboxFile 'scripts/build/demo_lint_allowlist.json' ($moveJson -replace '\],"leer"', ',{"name":"c.neu","reason":"r3"}],"leer"')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard
+    Assert 'Umzug mit verstecktem neuem Eintrag: rot, nennt ihn' ($LASTEXITCODE -eq 1 -and $out -match 'demo_lint_allowlist\.json -> neue-datei' -and $out -match 'nicht aus Skript-Code umgezogen: demoAllow\[name=c\.neu\]')
+    Write-SandboxFile 'scripts/build/demo_lint_allowlist.json' $moveJson  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Write-SandboxFile 'scripts/demo_lint.ps1' "`$demoAllow = @('a.x', 'exec >`"`$f`" 2>&1')`n`$keep = 1`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard
+    Assert 'Neue Datei ohne entfernten Code: rot (kein Umzug)' ($LASTEXITCODE -eq 1 -and $out -match 'demo_lint_allowlist\.json -> neue-datei')
+    Write-SandboxFile 'scripts/demo_lint.ps1' "`$demoAllow = Get-LintAllowNames 'demo_lint' 'demoAllow'`n`$keep = 1`n`$more = @('d.y')`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'umzug')
+    Write-SandboxFile 'scripts/demo_lint.ps1' "`$demoAllow = Get-LintAllowNames 'demo_lint' 'demoAllow'`n`$keep = 1`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Write-SandboxFile 'scripts/build/demo_lint_allowlist.json' ($moveJson -replace '"leer":\[\]', '"leer":[{"name":"d.y","reason":"r"}]')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard
+    Assert 'Bestehende Datei, Eintrag aus dem Code umgezogen: gruen' ($LASTEXITCODE -eq 0 -and $out -match 'UMZUG.*leer\[name=d\.y\]')
+    Write-SandboxFile 'scripts/build/demo_lint_allowlist.json' ($moveJson -replace '"leer":\[\]', '"leer":[{"name":"d.y","reason":"r"},{"name":"e.z","reason":"r"}]')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard
+    Assert 'Bestehende Datei, Eintrag ohne Code-Gegenstueck: rot' ($LASTEXITCODE -eq 1 -and $out -match 'neuer Eintrag: scripts/build/demo_lint_allowlist\.json -> leer\[name=e\.z\]')
 } finally {
     $ErrorActionPreference = $prevEap
     if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }

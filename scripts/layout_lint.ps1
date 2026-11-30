@@ -86,12 +86,9 @@ $L4Rx  = [regex]'((?<![\w./@-])(?:db|n8n)/)|(^/(?:db|n8n)/)'
 # L8: Abbild der Bytes 0x80-0x9F in Windows-1252 (in Latin-1 bleiben sie Steuerzeichen U+0080-U+009F, die der Bereich mit abdeckt).
 $L8Cp1252 = '\u20AC\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u017D\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u017E\u0178'
 $L8Rx = [regex]('\u00C3[\u0080-\u00BF' + $L8Cp1252 + ']|\u00E2[\u20AC\u0080][\u0080-\u00BF' + $L8Cp1252 + ']|\u00C2[\u00A0-\u00BF]')
-$L8Allow = @{}   # 'pfad' = 'Grund' (z. B. Testdaten fuer genau diesen Fehler)
-$L9Allow = @{
-    'core|manifest|load_context'                  = 'Def liegt als agent.tool_load_context.ps1 neben den Agenten, nicht unter tools/'
-    'finance|manifest|set_onboarding_section'     = 'Def heisst finance_set_onboarding_section.ps1 (core hat eine Def gleichen Werkzeug-Namens)'
-    'finance|file|finance_set_onboarding_section' = 'Werkzeug-Name im Manifest: set_onboarding_section'
-}
+. (Join-Path $PSScriptRoot 'lib\lint_allowlist.ps1')   # Ausnahmelisten aus scripts/build/<lint>_allowlist.json
+$L8Allow = Get-LintAllowMap 'layout_lint' 'L8Allow'   # 'pfad' = 'Grund' (z. B. Testdaten fuer genau diesen Fehler)
+$L9Allow = Get-LintAllowMap 'layout_lint' 'L9Allow'
 # L9: Abweichungen eines Pakets als Schluessel '<pkg>|manifest|<name>' (nur im Manifest) bzw. '<pkg>|file|<name>' (nur als Datei).
 function Get-L9Gaps([string]$Pkg, [string[]]$Declared, [string[]]$Defs) {
     @($Declared | Where-Object { $Defs -cnotcontains $_ } | ForEach-Object { "$Pkg|manifest|$_" }) +

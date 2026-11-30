@@ -23,15 +23,10 @@ $fails = 0
 function Fail($m) { Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fails++ }
 function Rel([string]$p) { return $p.Substring($Root.Length).TrimStart('\', '/').Replace('\', '/') }
 
-$BareAllowed = @{
-    'update_lock_free'    = 'provisioning/doctor.sh'
-    'update_lock_acquire' = 'provisioning/lib/update_runner.sh'
-}
+. (Join-Path $PSScriptRoot 'lib\lint_allowlist.ps1')   # Ausnahmelisten aus scripts/build/<lint>_allowlist.json
+$BareAllowed = Get-LintAllowMap 'installer_shell_lint' 'BareAllowed' 'value'
 # (D) Gewollte Umleitungen von stdin/stdout/stderr der Shell selbst: Datei -> Zeilen (ohne Einrueckung, zeichengenau).
-$ExecStdAllowed = @{
-    'provisioning/lib/common.sh'     = @('exec >>"$UI_LOG_FILE" 2>&1', 'exec 0</dev/null')   # ui_log_begin: Installer-Protokoll
-    'provisioning/lib/backup_cli.sh' = @('exec </dev/null >"$log_f" 2>&1')                    # abgeloester Hintergrund-Lauf in einer Subshell
-}
+$ExecStdAllowed = Get-LintAllowMap 'installer_shell_lint' 'ExecStdAllowed' 'value'
 
 $prov = Join-Path $Root 'provisioning'
 $files = @()

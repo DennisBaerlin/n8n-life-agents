@@ -22,7 +22,8 @@ $fails = 0
 function Fail($m) { Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fails++ }
 
 $MirrorWorkflow = 'mirror-images.yml'
-$OpenHubAllowed = @('linux-setup-debian.yml')
+. (Join-Path $PSScriptRoot 'lib\lint_allowlist.ps1')   # Ausnahmelisten aus scripts/build/<lint>_allowlist.json
+$OpenHubAllowed = Get-LintAllowNames 'ci_hub_lint' 'OpenHubAllowed'
 $GuardUse = './.github/actions/hub-mirror'
 # docker als Befehl, nicht docker.io, docker://, docker-ce, docker:cli.
 $DockerRx = '\bdocker\b(?![.:/-])'

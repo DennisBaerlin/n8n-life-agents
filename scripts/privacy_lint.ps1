@@ -75,8 +75,9 @@ function Invoke-Git([string[]]$GitArgs) {
 }
 
 # Beispiel-Adressen, die Doku/Installer/Tests verwenden duerfen (keine echte Owner-Infrastruktur).
-$ipAllow = @('192.168.1.0', '192.168.1.7', '192.168.1.50', '192.168.178.0', '192.168.178.10', '192.168.178.20', '192.168.178.30')
-$hostAllow = @('deine-domain.myfritz.net')
+. (Join-Path $PSScriptRoot 'lib\lint_allowlist.ps1')   # Ausnahmelisten aus scripts/build/<lint>_allowlist.json
+$ipAllow = Get-LintAllowNames 'privacy_lint' 'ipAllow'
+$hostAllow = Get-LintAllowNames 'privacy_lint' 'hostAllow'
 $exempt = @()
 # Die Regexe gelten fuer PowerShell -match (case-insensitiv) UND git grep -E -i.
 $ipRegex = '\b(10\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}|192\.168)\.[0-9]{1,3}\.[0-9]{1,3}\b'
@@ -85,7 +86,7 @@ $pathRegex = '\b[a-z]:[\\/]+users[\\/]+[a-z]'
 $wordTermRegex = '^\w(.*\w)?$'
 $pathspec = @('.') + @($exempt | ForEach-Object { ":(exclude)$_" })
 $binaryRegex = '(?i)\.(pdf|xlsx|xls|docx|png|webp|jpe?g|gif|mp4|ico|zip|gz|tgz|gpg)$'
-$binaryAllow = @('docs/site/public/img/', 'docs/site/static/img/', 'packages/core/build/stickers/', 'packages/core/build/bot_profile/','provisioning/keys/', 'tests/mock_telegram/docs/')
+$binaryAllow = Get-LintAllowNames 'privacy_lint' 'binaryAllow'
 
 # Das eine Regex aus der Begriffsliste (Baum und Text-Modi): Wort-Begriffe mit Grenze, der Rest als Teilstring. Grenze = kein
 # Buchstabe, keine Ziffer: '_' trennt also (sonst bliebe ein Bezeichner wie name_abschnitt unerkannt). Endet ein Begriff auf

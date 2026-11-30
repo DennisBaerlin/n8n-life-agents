@@ -1,0 +1,6 @@
+{
+  "_comment": "Ausnahmen von scripts/ci_hub_lint.ps1 (Leser: scripts/lib/lint_allowlist.ps1). Nur schrumpfen: ein neuer Eintrag braucht ein Owner-Wort (scripts/ratchet_guard.ps1).",
+  "OpenHubAllowed": [
+    { "name": "linux-setup-debian.yml", "reason": "Pruef (E): block-hub 'false' - die VM laedt dort wie ein Nutzer" }
+  ]
+}

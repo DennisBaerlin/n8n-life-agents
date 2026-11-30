@@ -1,0 +1,15 @@
+{
+  "_comment": "Ausnahmen von scripts/cron_toggle_lint.ps1 (Leser: scripts/lib/lint_allowlist.ps1). Nur schrumpfen: ein neuer Eintrag braucht ein Owner-Wort (scripts/ratchet_guard.ps1).",
+  "exemptSchedule": [
+    { "name": "monitor_triggers", "reason": "Herzschlag der vom Nutzer selbst bestellten Waechter (geschaltet je Trigger ueber den Monitor-Agenten, Wert-Waechter melden bewusst sofort)" },
+    { "name": "heartbeat_watch", "reason": "Betriebs-Waechter (nur an den Owner, nicht abschaltbar im Chat; das Fenster prueft core.fn_heartbeat_claim, der Zeitplan laeuft rund um die Uhr)" }
+  ],
+  "budgetExempt": [
+    { "name": "plan_review", "reason": "Quartals-Rueckblick, immer ohne Ton" },
+    { "name": "remind_interest", "reason": "Bestaetigungs-Karte" },
+    { "name": "remind_case_tasks", "reason": "Pflicht-Fristen im Ereignisfall" },
+    { "name": "learn_context", "reason": "Opt-in; eine verworfene Karte kaeme nicht wieder" },
+    { "name": "score_jobs", "reason": "Opt-in je Person, eigene Mengenbegrenzung" },
+    { "name": "heartbeat_watch", "reason": "Betriebs-Waechter nur an den Owner, eigener Takt der Wiederholungen in der DB (watch.repeat_*)" }
+  ]
+}

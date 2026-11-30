@@ -1,0 +1,23 @@
+{
+  "_comment": "Ausnahmen von scripts/privacy_lint.ps1 (Leser: scripts/lib/lint_allowlist.ps1). Nur erfundene Beispiel-Werte, keine echte Infrastruktur. Nur schrumpfen: ein neuer Eintrag braucht ein Owner-Wort (scripts/ratchet_guard.ps1).",
+  "ipAllow": [
+    { "name": "192.168.1.0", "reason": "Beispiel-Adresse fuer Doku/Installer/Tests" },
+    { "name": "192.168.1.7", "reason": "Beispiel-Adresse fuer Doku/Installer/Tests" },
+    { "name": "192.168.1.50", "reason": "Beispiel-Adresse fuer Doku/Installer/Tests" },
+    { "name": "192.168.178.0", "reason": "Beispiel-Adresse fuer Doku/Installer/Tests" },
+    { "name": "192.168.178.10", "reason": "Beispiel-Adresse fuer Doku/Installer/Tests" },
+    { "name": "192.168.178.20", "reason": "Beispiel-Adresse fuer Doku/Installer/Tests" },
+    { "name": "192.168.178.30", "reason": "Beispiel-Adresse fuer Doku/Installer/Tests" }
+  ],
+  "hostAllow": [
+    { "name": "deine-domain.myfritz.net", "reason": "Platzhalter-Name fuer Doku/Installer" }
+  ],
+  "binaryAllow": [
+    { "name": "docs/site/public/img/", "reason": "Bilder der Doku-Site (gebaut)" },
+    { "name": "docs/site/static/img/", "reason": "Bilder der Doku-Site" },
+    { "name": "packages/core/build/stickers/", "reason": "Sticker des Bots" },
+    { "name": "packages/core/build/bot_profile/", "reason": "Profilbild des Bots" },
+    { "name": "provisioning/keys/", "reason": "oeffentlicher Signatur-Schluessel" },
+    { "name": "tests/mock_telegram/docs/", "reason": "erfundene Test-Dokumente der Telegram-Attrappe" }
+  ]
+}

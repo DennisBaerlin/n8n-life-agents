@@ -1,0 +1,31 @@
+{
+  "_comment": "Ausnahmen von scripts/workflow_lint.ps1 und scripts/lib/workflow_lint_show_list.ps1 (Leser: scripts/lib/lint_allowlist.ps1). Schluessel 'wf :: node'; *Like-Listen mit Wildcard. Nur schrumpfen: ein neuer Eintrag braucht ein Owner-Wort (scripts/ratchet_guard.ps1).",
+  "staleTapExempt": [
+    { "name": "agent.tool_human_approval", "reason": "HITL-Gate: je Empfaenger genau EIN Warte-Node pro Execution; die Owner-Stufe des Vier-Augen-Pfads hat andere approverIds als die Member-Stufe -> ein wiederholter Member-Tipp prallt ab (hitl_gate_test hitlC2 beweist es)." }
+  ],
+  "tgEscapeAllow": [
+    { "name": "agent.orchestrator.main_route :: Send a text message", "reason": "Relay-Kette (New-TelegramRelayChain): der Text ist upstream im Code-Node '<Name> split' HTML-escapt (& < >) und geht mit parse_mode=HTML raus (echtes Plain, woertliches Weiterreichen) -> keine Markdown-Entities moeglich." },
+    { "name": "core.sub_error_notify :: Send Telegram Alert", "reason": "Escape passiert upstream im Format-Message-Code-Node (eigener Check in der error_notify-Sektion: Code escapt Markdown-Entities)." },
+    { "name": "core.sub_send_cost_report :: Send cost report", "reason": "/kosten: der Code-Node 'Build message' baut deterministisches HTML (<pre>-Tabellen, <b>/<i>) und escapt jeden DB-Wert (& < >); parse_mode=HTML -> keine Markdown-Entities moeglich. Kein LLM-Text." }
+  ],
+  "tgEscapeAllowLike": [
+    { "name": "agent.orchestrator.main_route :: Relay onboarding *", "reason": "build-time je Paket generierte Relay-Kette (Onboarding-Arme inkl. cb), Text im '<Name> split'-Code-Node HTML-escapt, parse_mode=HTML" },
+    { "name": "agent.orchestrator.main_route :: Relay command *", "reason": "Command-Arme (/notfall), dieselbe Relay-Kette" },
+    { "name": "agent.orchestrator.main_route :: Relay plan *", "reason": "Plan-Schritt-Arme (Onboarding), dieselbe Relay-Kette" },
+    { "name": "agent.orchestrator.main_route :: Relay handoff *", "reason": "Uebergabe-Arme (Knopf Durchgehen), dieselbe Relay-Kette" },
+    { "name": "agent.orchestrator.main_route :: Relay prompt *", "reason": "Knopf-Arme der offenen Frage (Berater-Lauf nach Tipp), dieselbe Relay-Kette" },
+    { "name": "core.sub_send_chat_prompt :: *", "reason": "Karten der offenen Frage: 'Build prompt' (Get-CardRenderJs) escapt jeden Wert (& < >) und setzt nur eigene Tags, parse_mode=HTML; Logik-Test im Lint (core.sub_send_chat_prompt)." },
+    { "name": "core.sub_mark_tapped :: Edit tapped message", "reason": "Knopf-Ausgang: 'Build mark' (derselbe Get-CardRenderJs) escapt Text und Auswahl-Zeile, parse_mode=HTML; Logik-Test im Lint." },
+    { "name": "agent.tool_show_list :: Send list", "reason": "Listen im Chat: 'Render list' (derselbe Get-CardRenderJs) escapt jeden Wert, parse_mode=HTML; Logik-Test im Lint." },
+    { "name": "core.sub_send_messages :: *", "reason": "Fertige DB-Texte (KI-Pause): 'Split messages' escapt jeden Text (& < >), parse_mode=HTML, keine eigenen Tags." }
+  ],
+  "tgFmtAllow": [],
+  "tgFmtAllowLike": [],
+  "geminiAllow": [
+    { "name": "agent.tool_transcribe_telegram_voice", "reason": "Google-Gemini-Aufruf nur im Transkriptions-Tool (Claude versteht kein Audio)" }
+  ],
+  "editAllow": [
+    { "name": "core.sub_mark_tapped|Edit tapped message", "reason": "editMessageText ist der Knopf-Ausgang selbst" },
+    { "name": "core.sub_send_chat_prompt|Clear stale buttons", "reason": "Neu-Zeichnen veralteter Karten ohne Tipp" }
+  ]
+}

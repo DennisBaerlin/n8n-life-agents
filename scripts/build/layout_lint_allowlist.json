@@ -1,0 +1,9 @@
+{
+  "_comment": "Ausnahmen von scripts/layout_lint.ps1 (Leser: scripts/lib/lint_allowlist.ps1). L8Allow: Pfad -> Grund (z. B. Testdaten fuer genau diesen Fehler). L9Allow: 'paket|art|name' -> Grund. Nur schrumpfen: ein neuer Eintrag braucht ein Owner-Wort (scripts/ratchet_guard.ps1).",
+  "L8Allow": [],
+  "L9Allow": [
+    { "name": "core|manifest|load_context", "reason": "Def liegt als agent.tool_load_context.ps1 neben den Agenten, nicht unter tools/" },
+    { "name": "finance|manifest|set_onboarding_section", "reason": "Def heisst finance_set_onboarding_section.ps1 (core hat eine Def gleichen Werkzeug-Namens)" },
+    { "name": "finance|file|finance_set_onboarding_section", "reason": "Werkzeug-Name im Manifest: set_onboarding_section" }
+  ]
+}

@@ -174,7 +174,7 @@ if ($orchWfPath) {
     }
 }# editMessageText ist der Ausgang selbst: ausserhalb von core.sub_mark_tapped nur das Neu-Zeichnen veralteter Karten ohne Tipp.
 # Quittungen (answerCallbackQuery) gibt es nur im Orchestrator, dort bewacht oben.
-$editAllow = @('core.sub_mark_tapped|Edit tapped message', 'core.sub_send_chat_prompt|Clear stale buttons')
+$editAllow = Get-LintAllowNames 'workflow_lint' 'editAllow'
 $editBad = @(); $answerBad = @()
 foreach ($wfF in (Get-AllWfFiles)) {
     $w = $null; try { $w = [System.IO.File]::ReadAllText($wfF.FullName, $Utf8NoBom) | ConvertFrom-Json } catch { continue }

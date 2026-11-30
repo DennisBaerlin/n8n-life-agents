@@ -1384,6 +1384,22 @@ repos:
         pass_filenames: false
         files: ^scripts/(lib/(rule_guards|owner_vermerk|ui_text_review|git_sandbox)|dev/(rule_guards_test|owner_vermerk))\.ps1$
 
+      - id: inline-allowlist-lint
+        priority: 10
+        name: inline_allowlist_lint (no exception list from fixed values in the code of a lint - exceptions live in scripts/build/<lint>_allowlist.json where ratchet_guard sees every new entry; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/inline_allowlist_lint.ps1
+        pass_filenames: false
+        files: ^scripts/(build/|lib/)?[^/]*lint[^/]*\.ps1$
+
+      - id: inline-allowlist-lint-test
+        priority: 10
+        name: inline_allowlist_lint_test (fixed-value exception list in a lint turns the lint red; empty collectors, lists read from JSON, other names, tests and non-lint scripts stay green; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/inline_allowlist_lint_test.ps1
+        pass_filenames: false
+        files: ^scripts/(inline_allowlist_lint|dev/inline_allowlist_lint_test)\.ps1$
+
       - id: release-ready-test
         priority: 10
         name: release_ready_test (release-ready notice only when user-visible changes since the last tag are approved and ci, free-gates and genericity are green; infrastructure never triggers or blocks it; throwaway repo, no Docker, no network)

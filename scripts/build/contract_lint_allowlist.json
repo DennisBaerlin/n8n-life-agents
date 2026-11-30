@@ -1,0 +1,40 @@
+{
+  "_comment": "Ausnahmen von scripts/contract_lint.ps1 und scripts/lib/contract_lint_button_exit.ps1 (Leser: scripts/lib/lint_allowlist.ps1). Nur schrumpfen: ein neuer Eintrag braucht ein Owner-Wort (scripts/ratchet_guard.ps1).",
+  "appHeadExcept": [],
+  "promptAllow": [
+    { "name": "provisioning/lib/common.sh", "value": ["ui_input-def", "ui_choose-def", "ui_wait_key-def"], "reason": "Definition der Eingabe-Primitive" },
+    { "name": "provisioning/lib/release_inputs.sh", "value": ["ui_input", "ui_choose"], "reason": "Release-Eingaben" },
+    { "name": "provisioning/lib/pkg_lifecycle.sh", "value": ["ui_input", "ui_choose", "rawtty"], "reason": "Wizard-reask + _pkg_confirm (--yes-Achse) + Verb-/Missing-Arg-Picker" },
+    { "name": "provisioning/lib/fetch_release.sh", "value": [], "reason": "Download immer anonym: keine Frage (Public-Repo)" },
+    { "name": "provisioning/lib/backup_cli.sh", "value": ["rawtty", "ui_choose", "ui_input"], "reason": "Restore-Confirm 'ja' (--yes-Achse) + Restore-/Verb-Picker + verdeckte Notfallblatt-Eingabe (gatet ueber ui_interactive, sonst --key-stdin)" },
+    { "name": "provisioning/lib/config_cli.sh", "value": ["ui_input", "ui_choose"], "reason": "config-set-Picker (Key/Modell) + Wert-Prompt" },
+    { "name": "provisioning/lib/household_cli.sh", "value": ["ui_choose"], "reason": "Personen-/Unblock-/Rollen-/Verb-Picker" },
+    { "name": "provisioning/lib/reconfigure_cli.sh", "value": ["ui_choose"], "reason": "`lifeagents reconfigure`: Ziel-/Aktions-Picker (Werte fragt _prompt_validated)" },
+    { "name": "provisioning/templates/lifeagents.tpl", "value": ["ui_choose"], "reason": "Hauptmenue bei nacktem Aufruf" },
+    { "name": "provisioning/lib/upgrade_guard.sh", "value": ["ui_choose"], "reason": "`lifeagents rollback`: Bestaetigung (Daten seit der Sicherung gehen verloren)" },
+    { "name": "provisioning/lib/bootstrap_owner.sh", "value": [], "reason": "keine Frage" },
+    { "name": "provisioning/lib/owner_connect.sh", "value": ["ui_choose", "ui_wait_key"], "reason": "Gefuehrtes Ende: 'Erneut pruefen/Spaeter' + Pairing-Warten" }
+  ],
+  "coreBackupAllowed": [
+    { "name": "core.llm_usage", "reason": "Kostenverlauf (Restore-Regeln in core.fn_backup_restore_filtered)" },
+    { "name": "core.notification_state", "reason": "\"schon gezeigt\"-Merker (Restore-Regeln in core.fn_backup_restore_filtered)" }
+  ],
+  "beGenericOk": [
+    { "name": "core.hitl.approve", "reason": "Bestaetigungskarte: der Titel nennt die Handlung (... anlegen - bitte pruefen), ein Paar fuer alle Karten" },
+    { "name": "core.hitl.cancel", "reason": "Bestaetigungskarte: Gegenstueck zu core.hitl.approve" }
+  ],
+  "beReplyOk": [
+    { "name": "finance.cash.ask_amount", "reason": "Frage nach dem Bargeld-Bestand: die Antwort kommt als Nachricht des Nutzers" }
+  ],
+  "beFixedSendOk": [
+    { "name": "Notify member confirmed", "reason": "geht an das neue Mitglied, nicht an den Tippenden" },
+    { "name": "Notify member confirmed (areas)", "reason": "geht an das neue Mitglied, nicht an den Tippenden" },
+    { "name": "Notify member rejected", "reason": "geht an die abgelehnte Person, nicht an den Tippenden" },
+    { "name": "Notify block done", "reason": "traegt den Gegen-Knopf (entsperren); Text nur die Folge, nicht die Zeile" },
+    { "name": "Notify unblock done", "reason": "traegt den Gegen-Knopf (sperren); Text nur die Folge, nicht die Zeile" },
+    { "name": "Notify cron on", "reason": "nur bei Ablehnung (Cron on failed?): Hinweis auf /reminders; Erfolg = Zeile" },
+    { "name": "Notify cron off", "reason": "nur bei Ablehnung (Cron off failed?): Hinweis auf /reminders; Erfolg = Zeile" },
+    { "name": "Send owner notice", "reason": "geht an den Owner, wenn ein Mitglied getippt hat" },
+    { "name": "Offer undo", "reason": "traegt den Knopf Notiz wieder loeschen; Text nur die Frage, nicht die Zeile" }
+  ]
+}

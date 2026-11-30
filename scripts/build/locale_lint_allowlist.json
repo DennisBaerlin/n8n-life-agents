@@ -1,0 +1,6 @@
+{
+  "_comment": "Ausnahmen von scripts/locale_lint.ps1 (Leser: scripts/lib/lint_allowlist.ps1). Nur schrumpfen: ein neuer Eintrag braucht ein Owner-Wort (scripts/ratchet_guard.ps1).",
+  "appWordExcept": [
+    { "name": "finance.app.goals.d_guide_more", "reason": "Rechtsquelle nur hinter dem Info-Zeichen (docs/reference/ui.md Regel 3)" }
+  ]
+}

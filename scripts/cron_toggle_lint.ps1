@@ -252,7 +252,8 @@ foreach ($mf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json'))
 # melden bewusst sofort), und heartbeat_watch, der Betriebs-Waechter (nur an den Owner, nicht abschaltbar im Chat; das
 # Fenster prueft core.fn_heartbeat_claim, der Zeitplan laeuft rund um die Uhr). Plumbing-Crons ohne Telegram-Send
 # brauchen keinen Eintrag.
-$exemptSchedule = @('monitor_triggers', 'heartbeat_watch')
+. (Join-Path $PSScriptRoot 'lib\lint_allowlist.ps1')   # Ausnahmelisten aus scripts/build/<lint>_allowlist.json
+$exemptSchedule = Get-LintAllowNames 'cron_toggle_lint' 'exemptSchedule'
 # (j) jede registrierte Erinnerung hat ihre Menue-Bezeichnung <pkg>.cron.<key>.label in locales/de.json (sonst
 # zeigt das /reminders-Menue den rohen Key; locale_lint haelt die anderen Sprachen paritaetisch).
 foreach ($pair in @($regList.GetEnumerator()) + @($regPerson.GetEnumerator()) + @($regMand.GetEnumerator())) {
@@ -283,14 +284,7 @@ $budgetWays = @{
     remind_missing_prices = 'fn_price_gap_claim'; onboarding_nudge = 'fn_onboarding_nudges_due'
     monitor_triggers = 'fn_monitor_evaluate'; plan_rollout = '"budget"'; advisor_resume = 'fn_advisor_resume_due'
 }
-$budgetExempt = @{
-    plan_review = 'Quartals-Rueckblick, immer ohne Ton'
-    remind_interest = 'Bestaetigungs-Karte'
-    remind_case_tasks = 'Pflicht-Fristen im Ereignisfall'
-    learn_context = 'Opt-in; eine verworfene Karte kaeme nicht wieder'
-    score_jobs = 'Opt-in je Person, eigene Mengenbegrenzung'
-    heartbeat_watch = 'Betriebs-Waechter nur an den Owner, eigener Takt der Wiederholungen in der DB (watch.repeat_*)'
-}
+$budgetExempt = Get-LintAllowMap 'cron_toggle_lint' 'budgetExempt'
 $allFiles = @(Get-ChildItem $wfDirs -Filter '*.json')
 if ($ExtraWorkflowDir) { $allFiles += @(Get-ChildItem $ExtraWorkflowDir -Filter '*.json') }
 $subSends = @{}

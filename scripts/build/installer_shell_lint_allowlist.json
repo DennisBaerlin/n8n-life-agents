@@ -1,0 +1,11 @@
+{
+  "_comment": "Ausnahmen von scripts/installer_shell_lint.ps1 (Leser: scripts/lib/lint_allowlist.ps1). BareAllowed: Funktion -> einzige Datei mit nacktem Aufruf. ExecStdAllowed: Datei -> Zeilen (ohne Einrueckung, zeichengenau). Nur schrumpfen: ein neuer Eintrag braucht ein Owner-Wort (scripts/ratchet_guard.ps1).",
+  "BareAllowed": [
+    { "name": "update_lock_free", "value": "provisioning/doctor.sh", "reason": "Der Doktor prueft, ob die Update-Sperre frei ist" },
+    { "name": "update_lock_acquire", "value": "provisioning/lib/update_runner.sh", "reason": "Update-Lauf nimmt die Sperre selbst" }
+  ],
+  "ExecStdAllowed": [
+    { "name": "provisioning/lib/common.sh", "value": ["exec >>\"$UI_LOG_FILE\" 2>&1", "exec 0</dev/null"], "reason": "ui_log_begin: Installer-Protokoll" },
+    { "name": "provisioning/lib/backup_cli.sh", "value": ["exec </dev/null >\"$log_f\" 2>&1"], "reason": "abgeloester Hintergrund-Lauf in einer Subshell" }
+  ]
+}

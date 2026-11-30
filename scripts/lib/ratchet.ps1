@@ -54,6 +54,43 @@ function Get-RatchetLeaves([string]$Json) {
     return $leaves
 }
 
+# Umzug statt Anhebung: Ein Listen-Element, dessen Texte (Kennung und Unterwerte, ohne Begruendungen) alle in Zeilen stehen, die
+# derselbe Stand aus Skript-Code entfernt, war vorher eine Inline-Ausnahme und ist keine neue (scripts/lib/lint_allowlist.ps1).
+# Ein neuer Eintrag ohne Gegenstueck im entfernten Code bleibt Wachstum.
+function Get-RatchetTokens([string]$Key) {
+    $out = @()
+    foreach ($m in [regex]::Matches($Key, '\[([^\[\]]*)\]')) {
+        foreach ($part in ($m.Groups[1].Value -split ',')) {
+            $v = if ($part -match '^[^=]+=(.*)$') { $Matches[1] } else { $part }
+            if ($v -and $v -ne '?') { $out += $v }
+        }
+    }
+    # Ohne Komma: die Aufrufer sammeln mit @(); ein verpacktes Array kaeme dort als ein Element an und wuerde zu einem Text verklebt.
+    return $out
+}
+
+function Test-RatchetMoved([string]$Key, [hashtable]$Leaves, [string]$Removed) {
+    if (-not $Removed) { return $false }
+    $tokens = @(Get-RatchetTokens $Key)
+    foreach ($k in $Leaves.Keys) { if ($k.StartsWith("$Key.") -or $k.StartsWith("$Key[")) { $tokens += @(Get-RatchetTokens $k.Substring($Key.Length)) } }
+    if (-not $tokens.Count) { return $false }
+    foreach ($t in $tokens) { if (-not $Removed.Contains($t)) { return $false } }
+    return $true
+}
+
+# Elemente einer neuen Datei: je Liste auf oberster Ebene ihre Elemente. Opaque = eine Eigenschaft mit Inhalt, die keine Liste von
+# Elementen ist (dann ist ein Umzug nicht belegbar).
+function Get-RatchetNewFileElements([string]$Json) {
+    $leaves = Get-RatchetLeaves $Json
+    $elements = @(); $opaque = $false
+    foreach ($top in @($leaves.Keys | Where-Object { $_ -notmatch '[\.\[]' })) {
+        $kids = @($leaves.Keys | Where-Object { $_ -match ('^' + [regex]::Escape($top) + '\[[^\[\]]*\]$') })
+        $deeper = @($leaves.Keys | Where-Object { $_.StartsWith("$top.") })
+        if ($kids.Count) { $elements += $kids } elseif ($deeper.Count -or $leaves[$top] -is [double]) { $opaque = $true }
+    }
+    return @{ Elements = $elements; Leaves = $leaves; Opaque = $opaque }
+}
+
 # Rueckgabe: Liste @{Key; Old; New} (Old $null = neu, New $null = entfernt). Unterblaetter eines neuen bzw. entfernten Elements
 # werden nicht einzeln gemeldet. $LimitPattern: Pfade, die selbst Grenzen sind (size_budget: rules, sticky_chars, headroom_pct);
 # dort lockert Entfernen, ein neuer Eintrag verschaerft nur. Sonst gilt umgekehrt: neu = Ausnahme dazu, entfernt = abgebaut.

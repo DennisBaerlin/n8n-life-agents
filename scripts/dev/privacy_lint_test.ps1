@@ -32,6 +32,9 @@ function New-TestRepo([string]$Tracked = 'nichts Besonderes') {
     Write-Utf8 (Join-Path $dir '.gitignore') ".local/`n.env`n"
     Write-Utf8 (Join-Path $dir 'doc.txt') "$Tracked`n"
     Copy-Item $Lint (New-Item -ItemType Directory -Force (Join-Path $dir 'scripts')).FullName
+    # Der Lint liest seine Ausnahmen ueber den Leser aus scripts/build (scripts/lib/lint_allowlist.ps1).
+    Copy-Item (Join-Path $PSScriptRoot '..\lib\lint_allowlist.ps1') (New-Item -ItemType Directory -Force (Join-Path $dir 'scripts\lib')).FullName
+    Copy-Item (Join-Path $PSScriptRoot '..\build\privacy_lint_allowlist.json') (New-Item -ItemType Directory -Force (Join-Path $dir 'scripts\build')).FullName
     Invoke-TestGit $dir @('add', '-A')
     Invoke-TestGit $dir @('commit', '-q', '-m', 'test')
     $dir

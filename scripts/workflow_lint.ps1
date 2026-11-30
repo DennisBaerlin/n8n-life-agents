@@ -305,6 +305,7 @@ process.stdout.write(JSON.stringify(out));
     Check 'Renderer: node lokal oder Docker verfuegbar' { $false }
 }
 
+. (Join-Path $PSScriptRoot 'lib\lint_allowlist.ps1')   # Ausnahmelisten aus scripts/build/<lint>_allowlist.json
 . (Join-Path $PSScriptRoot 'lib\workflow_lint_show_list.ps1')   # Chat-Renderer: agent.tool_show_list + Knopf-Ausgang core.sub_mark_tapped
 
 # --- Querschnitts-Gesetze (alle getrackten Workflows) ---
@@ -350,11 +351,7 @@ $ORCH_ID = 'A6iPk9ezRzKzLbTj'
 $vChatCond = @(); $vChatExpr = @(); $vExprProto = @(); $vCodeShape = @(); $vSrcBind = @(); $vWebhookPath = @()
 $vTgAttr = @(); $vTgRetry = @(); $vTgEscape = @(); $vConnRef = @(); $vConnShape = @(); $vCronTestRun = @(); $vTgFmt = @(); $vNoSticky = @(); $vTgApprover = @(); $vStaleTap = @(); $vHitlStruct = @(); $vUmlaut = @(); $vTgWaitLimit = @(); $vTgEmptyParse = @(); $vTgPhotoProtect = @()
 # Ausnahmen vom Stale-Tap-Guard (10), je mit Grund:
-$staleTapExempt = @(
-    # HITL-Gate: je Empfaenger genau EIN Warte-Node pro Execution; die Owner-Stufe des Vier-Augen-Pfads hat andere
-    # approverIds als die Member-Stufe -> ein wiederholter Member-Tipp prallt ab (hitl_gate_test hitlC2 beweist es).
-    'agent.tool_human_approval'
-)
+$staleTapExempt = Get-LintAllowNames 'workflow_lint' 'staleTapExempt'
 
 # (6/7) Telegram-Gesetze: jeder Send (nicht nur error_notify/Gate) braucht appendAttribution=false
 # + retryOnFail; jeder dynamische Text ({{...}}) muss die 4 Legacy-Markdown-Entities escapen
@@ -362,41 +359,15 @@ $staleTapExempt = @(
 # entities"-Klasse). Neue Sends entstehen nur via New-TelegramSendNode/-SendAndWaitNode
 # (lib/build_helpers.ps1) und erfuellen das strukturell; dieser Lint ist der Backstop.
 # Escape-Allowlist (bewusst unescapte dynamische Texte, je mit Grund):
-$tgEscapeAllow = @(
-    # Relay-Ketten (New-TelegramRelayChain, Hauptpfad + Onboarding-/Befehls-Arme unten als Muster): der Text ist
-    # upstream im Code-Node '<Name> split' HTML-escapt (& < >) und geht mit parse_mode=HTML raus (echtes Plain,
-    # woertliches Weiterreichen) -> keine Markdown-Entities moeglich.
-    'agent.orchestrator.main_route :: Send a text message'
-    # Escape passiert upstream im Format-Message-Code-Node (eigener Check in der error_notify-Sektion oben:
-    # "Code escapt Markdown-Entities").
-    'core.sub_error_notify :: Send Telegram Alert'
-    # /kosten: der Code-Node 'Build message' baut deterministisches HTML (<pre>-Tabellen, <b>/<i>) und escapt jeden
-    # DB-Wert (& < >); parse_mode=HTML -> keine Markdown-Entities moeglich. Kein LLM-Text.
-    'core.sub_send_cost_report :: Send cost report'
-)
+$tgEscapeAllow = Get-LintAllowNames 'workflow_lint' 'tgEscapeAllow'
 # Muster-Allowlist: die build-time pro Paket generierten Relay-Ketten (New-TelegramRelayChain, Text im
 # '<Name> split'-Code-Node HTML-escapt, parse_mode=HTML); ein neues Paket dockt an, ohne dass diese Liste editiert
 # werden muss. 'Relay onboarding *' = Onboarding-Arme (inkl. cb); 'Relay command *' = Command-Arme (/notfall).
-$tgEscapeAllowLike = @(
-    'agent.orchestrator.main_route :: Relay onboarding *'
-    'agent.orchestrator.main_route :: Relay command *'
-    'agent.orchestrator.main_route :: Relay plan *'   # Plan-Schritt-Arme (Onboarding), dieselbe Relay-Kette
-    'agent.orchestrator.main_route :: Relay handoff *'   # Uebergabe-Arme (Knopf Durchgehen), dieselbe Relay-Kette
-    'agent.orchestrator.main_route :: Relay prompt *'    # Knopf-Arme der offenen Frage (Berater-Lauf nach Tipp), dieselbe Relay-Kette
-    # Karten der offenen Frage: 'Build prompt' (Get-CardRenderJs) escapt jeden Wert (& < >) und setzt nur eigene Tags,
-    # parse_mode=HTML; Logik-Test oben (core.sub_send_chat_prompt).
-    'core.sub_send_chat_prompt :: *'
-    # Knopf-Ausgang: 'Build mark' (derselbe Get-CardRenderJs) escapt Text und Auswahl-Zeile, parse_mode=HTML; Logik-Test oben.
-    'core.sub_mark_tapped :: Edit tapped message'
-    # Listen im Chat: 'Render list' (derselbe Get-CardRenderJs) escapt jeden Wert, parse_mode=HTML; Logik-Test oben.
-    'agent.tool_show_list :: Send list'
-    # Fertige DB-Texte (KI-Pause): 'Split messages' escapt jeden Text (& < >), parse_mode=HTML, keine eigenen Tags.
-    'core.sub_send_messages :: *'
-)
+$tgEscapeAllowLike = Get-LintAllowNames 'workflow_lint' 'tgEscapeAllowLike'
 # Formatter-Allowlist (bewusst unformatierte Betraege/Daten in einer Nachricht/Summary, je mit Grund; Form +
 # Key-Konvention 'wf :: node' wie $tgEscapeAllow). Leer = jede Geld-/Datums-Anzeige muss Fmt-MoneyJs/Fmt-DateJs nutzen.
-$tgFmtAllow = @()
-$tgFmtAllowLike = @()
+$tgFmtAllow = Get-LintAllowNames 'workflow_lint' 'tgFmtAllow'
+$tgFmtAllowLike = Get-LintAllowNames 'workflow_lint' 'tgFmtAllowLike'
 
 foreach ($wfFile in (Get-AllWfFiles)) {
     $w = [System.IO.File]::ReadAllText($wfFile.FullName, $Utf8NoBom) | ConvertFrom-Json
@@ -663,7 +634,7 @@ Check 'Begruessung: Orchestrator-Knoepfe (Send welcome new) == Knopf-Vertrag von
 # (Sprachmodelle) Chat-Modelle laufen nur ueber Claude. Ein Gemini-Chat-Node (lmChatGoogleGemini) ist
 # ueberall verboten; ein Google-Gemini-Aufruf (googleGemini-Node, googlePalmApi-Credential,
 # generativelanguage-URL) nur im Transkriptions-Tool (Claude versteht kein Audio).
-$geminiAllow = @('agent.tool_transcribe_telegram_voice')
+$geminiAllow = Get-LintAllowNames 'workflow_lint' 'geminiAllow'
 $vGemini = @()
 foreach ($wfFile in (Get-AllWfFiles)) {
     $w = [System.IO.File]::ReadAllText($wfFile.FullName, $Utf8NoBom) | ConvertFrom-Json

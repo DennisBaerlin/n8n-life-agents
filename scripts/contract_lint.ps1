@@ -808,7 +808,8 @@ $codeSeedTables = @('agent.ai_models', 'core.config')
 # Positivliste: einzelne Nutzerdaten-Tabellen im Schema core, die ein backup-Block nennen darf (Kostenverlauf und
 # "schon gezeigt"-Merker, Restore-Regeln in core.fn_backup_restore_filtered). core.backup_key, core.app_secret, core.config und
 # Schema core als Ganzes bleiben verboten.
-$coreBackupAllowed = @('core.llm_usage', 'core.notification_state')
+. (Join-Path $PSScriptRoot 'lib\lint_allowlist.ps1')   # Ausnahmelisten aus scripts/build/<lint>_allowlist.json
+$coreBackupAllowed = Get-LintAllowNames 'contract_lint' 'coreBackupAllowed'
 foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue)) {
     $pkg = $pdir.Name
     $mf  = Read-Manifest $pkg
@@ -1218,20 +1219,7 @@ foreach ($f in (Get-ChildItem $provDir -Recurse -Include '*.sh','*.tpl' -File -E
 }
 
 # (12d) PROMPT-GATE-GUARD: Eingabe-Primitive nur an sanktionierten Stellen + Gate-Assert.
-$promptAllow = @{  # Datei -> erlaubte Primitive (Definition/Delegat/sanktionierte Wrapper)
-    'provisioning/lib/common.sh'         = @('ui_input-def', 'ui_choose-def', 'ui_wait_key-def')
-    'provisioning/lib/release_inputs.sh' = @('ui_input', 'ui_choose')
-    'provisioning/lib/pkg_lifecycle.sh'  = @('ui_input', 'ui_choose', 'rawtty')  # Wizard-reask + _pkg_confirm (--yes-Achse) + Verb-/Missing-Arg-Picker
-    'provisioning/lib/fetch_release.sh'  = @()                       # Download immer anonym: keine Frage (Public-Repo)
-    'provisioning/lib/backup_cli.sh'     = @('rawtty', 'ui_choose', 'ui_input')  # Restore-Confirm 'ja' (--yes-Achse) + Restore-/Verb-Picker + verdeckte Notfallblatt-Eingabe (gatet ueber ui_interactive, sonst --key-stdin)
-    'provisioning/lib/config_cli.sh'     = @('ui_input', 'ui_choose') # config-set-Picker (Key/Modell) + Wert-Prompt
-    'provisioning/lib/household_cli.sh'  = @('ui_choose')            # Personen-/Unblock-/Rollen-/Verb-Picker
-    'provisioning/lib/reconfigure_cli.sh' = @('ui_choose')           # `lifeagents reconfigure`: Ziel-/Aktions-Picker (Werte fragt _prompt_validated)
-    'provisioning/templates/lifeagents.tpl' = @('ui_choose')         # Hauptmenue bei nacktem Aufruf
-    'provisioning/lib/upgrade_guard.sh'  = @('ui_choose')            # `lifeagents rollback`: Bestaetigung (Daten seit der Sicherung gehen verloren)
-    'provisioning/lib/bootstrap_owner.sh' = @()
-    'provisioning/lib/owner_connect.sh' = @('ui_choose', 'ui_wait_key')  # Gefuehrtes Ende: 'Erneut pruefen/Spaeter' + Pairing-Warten
-}
+$promptAllow = Get-LintAllowMap 'contract_lint' 'promptAllow' 'value'  # Datei -> erlaubte Primitive (Definition/Delegat/sanktionierte Wrapper)
 foreach ($f in (Get-ChildItem $provDir -Recurse -Include '*.sh','*.tpl' -File -ErrorAction SilentlyContinue)) {
     $rel = $f.FullName.Substring($RepoRoot.Length + 1) -replace '\\','/'
     $lines = [System.IO.File]::ReadAllLines($f.FullName, $Utf8NoBom)
@@ -2132,8 +2120,7 @@ foreach ($ef in (Get-ChildItem (Join-Path $pkgDir '*\db\migrations\R__fn_next_st
 #     'title', core.fn_ui_tpl('<key>' (ausser dem Seitentitel <…>.title) hat seine Kopfzeile; mindestens eine Kopfzeile.
 #     Ratchet: Ausnahmen stehen je Handler in $appHeadExcept (leer); wer einen Handler umbaut, streicht sie.
 #     Eine Ausnahme fuer einen Handler ohne Verstoss oder ohne app_screens-Eintrag ist ein Fehler („Zeile streichen“).
-$appHeadExcept = @(           # neue Zeile nur mit Owner-Freigabe
-)
+$appHeadExcept = Get-LintAllowNames 'contract_lint' 'appHeadExcept'   # neue Zeile nur mit Owner-Freigabe
 $appHeadLineRe = '(?m)^--\s+Abschnitt\s+([a-z0-9_.]+):\s+Frage:\s+.+\?\s*$'
 # Abschnittstitel = Literal hinter 'title', core.fn_ui_tpl(  oder  jedes App-Key-Literal mit Namensteil section*
 # (faengt auch per CASE gewaehlte Titel); der Seitentitel <…>.title zaehlt nicht.
@@ -2585,26 +2572,26 @@ if (Test-Path $masterDf) {
 }
 $saPin = @{ N8N_VERSION = '2.45.7'; PG_VERSION = '17'; NODE_MAJOR = '24' }
 $saD = '@sha256:' + ('a' * 64)
-$saOk = "x-images:`n  busybox: &img_busybox busybox:1$saD`n  postgres: &img_postgres postgres:17$saD`n  n8n: &img_n8n n8nio/n8n:2.45.7$saD`n  node: &img_node node:24-alpine$saD`n  master: &img_master $MasterPinNeutral`n" +
+$saValid = "x-images:`n  busybox: &img_busybox busybox:1$saD`n  postgres: &img_postgres postgres:17$saD`n  n8n: &img_n8n n8nio/n8n:2.45.7$saD`n  node: &img_node node:24-alpine$saD`n  master: &img_master $MasterPinNeutral`n" +
         "services:`n" + ((@('sa', 'sb', 'sc', 'sd', 'se') | ForEach-Object { "  ${_}:`n    image: *img_busybox`n    container_name: `${LA_PROJECT:-lifeagents}-$_`n    labels: *labels`n    mem_limit: 8m`n" }) -join '') +
         "  master:`n    image: *img_master`n    container_name: `${LA_PROJECT:-lifeagents}-master`n    labels: *labels`n    mem_limit: 8m`n    environment:`n      LA_MASTER_IMAGE: *img_master`n" +
         "  n8n:`n    image: *img_n8n`n    container_name: `${LA_PROJECT:-lifeagents}-n8n`n    labels: *labels`n    mem_limit: 1g`n    volumes:`n      - type: volume`n        source: n8n_patches`n        target: /x/node_modules/@n8n/p`n        read_only: true`n        volume:`n          subpath: fix-a@2.45.7`n" +
         "volumes:`n  pgdata:`n    external: true`n    name: `${LA_PROJECT:-lifeagents}_pgdata`n"
 $saP = @(@{ Id = 'fix-a'; Path = 'pkg/node_modules/@n8n/p/f.js' })
 foreach ($sa in @(
-    @{ n = 'gueltig';          t = $saOk;                                              want = 0 },
-    @{ n = 'ohne Digest';      t = $saOk -replace 'busybox:1@sha256:a+', 'busybox:1';  want = 1 },
-    @{ n = 'n8n-Pin';          t = $saOk -replace 'n8n:2\.45\.7', 'n8n:2.44.4';        want = 1 },
-    @{ n = 'ohne mem_limit';   t = $saOk -replace '    mem_limit: 1g\n', '';           want = 1 },
-    @{ n = 'Bind-Mount';       t = $saOk -replace '      - type: volume', "      - /srv/x:/y`n      - type: volume"; want = 1 },
-    @{ n = 'Volume-Liste';     t = $saOk -replace 'pgdata', 'pgdatax';                 want = 1 },
-    @{ n = 'Patch-Mount fehlt'; t = $saOk -replace 'subpath: fix-a', 'subpath: fix-b';  want = 2 },   # fix-a ohne Mount + fix-b ohne Korrektur
-    @{ n = 'Patch-Mount ohne Version'; t = $saOk -replace 'subpath: fix-a@2\.45\.7', 'subpath: fix-a'; want = 1 },
-    @{ n = 'Patch-Mount alte Version'; t = $saOk -replace 'subpath: fix-a@2\.45\.7', 'subpath: fix-a@2.44.4'; want = 1 },
-    @{ n = 'Patch-Mount ohne Korrektur'; t = $saOk -replace '(subpath: fix-a@2\.45\.7\n)', "`$1      - type: volume`n        source: n8n_patches`n        target: /x/node_modules/@n8n/q`n        read_only: true`n        volume:`n          subpath: fix-z@2.45.7`n"; want = 1 },
-    @{ n = 'master-Pin gesetzt'; t = $saOk.Replace($MasterPinNeutral, '${LA_MASTER_IMAGE:-ghcr.io/o/r/master' + $saD + '}'); want = 0 },
-    @{ n = 'master-Pin mit Tag'; t = $saOk.Replace($MasterPinNeutral, '${LA_MASTER_IMAGE:-ghcr.io/o/r/master:v1}'); want = 1 },
-    @{ n = 'master ohne Anker'; t = $saOk.Replace('      LA_MASTER_IMAGE: *img_master', '      LA_MASTER_IMAGE: x'); want = 1 })) {
+    @{ n = 'gueltig';          t = $saValid;                                              want = 0 },
+    @{ n = 'ohne Digest';      t = $saValid -replace 'busybox:1@sha256:a+', 'busybox:1';  want = 1 },
+    @{ n = 'n8n-Pin';          t = $saValid -replace 'n8n:2\.45\.7', 'n8n:2.44.4';        want = 1 },
+    @{ n = 'ohne mem_limit';   t = $saValid -replace '    mem_limit: 1g\n', '';           want = 1 },
+    @{ n = 'Bind-Mount';       t = $saValid -replace '      - type: volume', "      - /srv/x:/y`n      - type: volume"; want = 1 },
+    @{ n = 'Volume-Liste';     t = $saValid -replace 'pgdata', 'pgdatax';                 want = 1 },
+    @{ n = 'Patch-Mount fehlt'; t = $saValid -replace 'subpath: fix-a', 'subpath: fix-b';  want = 2 },   # fix-a ohne Mount + fix-b ohne Korrektur
+    @{ n = 'Patch-Mount ohne Version'; t = $saValid -replace 'subpath: fix-a@2\.45\.7', 'subpath: fix-a'; want = 1 },
+    @{ n = 'Patch-Mount alte Version'; t = $saValid -replace 'subpath: fix-a@2\.45\.7', 'subpath: fix-a@2.44.4'; want = 1 },
+    @{ n = 'Patch-Mount ohne Korrektur'; t = $saValid -replace '(subpath: fix-a@2\.45\.7\n)', "`$1      - type: volume`n        source: n8n_patches`n        target: /x/node_modules/@n8n/q`n        read_only: true`n        volume:`n          subpath: fix-z@2.45.7`n"; want = 1 },
+    @{ n = 'master-Pin gesetzt'; t = $saValid.Replace($MasterPinNeutral, '${LA_MASTER_IMAGE:-ghcr.io/o/r/master' + $saD + '}'); want = 0 },
+    @{ n = 'master-Pin mit Tag'; t = $saValid.Replace($MasterPinNeutral, '${LA_MASTER_IMAGE:-ghcr.io/o/r/master:v1}'); want = 1 },
+    @{ n = 'master ohne Anker'; t = $saValid.Replace('      LA_MASTER_IMAGE: *img_master', '      LA_MASTER_IMAGE: x'); want = 1 })) {
     $got = (Get-ComposePinIssues $sa.t $saPin @('pgdata') $saP).Count
     if ($got -ne $sa.want) { $errors.Add("COMPOSE-PINS SELBST-ASSERT '$($sa.n)': erwartet $($sa.want), gefunden $got ($((Get-ComposePinIssues $sa.t $saPin @('pgdata') $saP) -join '; ')) -- Check 33 ist defekt.") }
 }
@@ -2648,21 +2635,21 @@ foreach ($fi in (Get-ChildItem -Path $provDir -Recurse -File | Where-Object { $_
     $edgeFiles[$rel] = [System.IO.File]::ReadAllText($fi.FullName, $Utf8NoBom)
 }
 foreach ($m in (Get-EdgePathIssues $edgeFiles)) { $errors.Add("RAND-PFADE: $m") }
-$saOk = @{
+$saValid = @{
     'provisioning/lib/common.sh'            = "LA_PUBLIC_PATHS='/webhook/* /webhook-waiting/*'`n"
     'provisioning/templates/Caddyfile.tpl'  = "x {`n`t@lifeagents path @@PUBLIC_PATHS@@`n}`n"
     'provisioning/compose/compose.yml'      = "    LA_CADDYFILE: |`n        {`n          admin off`n        }`n        :8080 {`n          abort @own_netns`n        }`n        :8081 {`n          abort @own_netns`n        }`n        :8088 {`n          import /tmp/public.caddy`n        }`n"
 }
 function Copy-EdgeSa([hashtable]$Base, [string]$Key, [string]$Val) { $h = @{}; foreach ($k in $Base.Keys) { $h[$k] = $Base[$k] }; $h[$Key] = $Val; return $h }
 foreach ($sa in @(
-    @{ n = 'gueltig';            f = $saOk;                                                                                                       want = 0 },
-    @{ n = 'zweite Liste';       f = (Copy-EdgeSa $saOk 'provisioning/lib/owner_connect.sh' "    /webhook/*   /webhook-waiting/*`n");                 want = 1 },
-    @{ n = 'Liste im Rand';      f = (Copy-EdgeSa $saOk 'provisioning/compose/compose.yml' ($saOk['provisioning/compose/compose.yml'] -replace 'import /tmp/public\.caddy', '@lifeagents path /webhook/* /webhook-waiting/*')); want = 2 },
-    @{ n = 'Test-Pfad offen';    f = (Copy-EdgeSa $saOk 'provisioning/lib/common.sh' "LA_PUBLIC_PATHS='/webhook/* /webhook-test/* /webhook-waiting/*'`n"); want = 1 },
-    @{ n = 'Vorlage fest';       f = (Copy-EdgeSa $saOk 'provisioning/templates/Caddyfile.tpl' "x {`n`t@lifeagents path /webhook/*`n}`n");             want = 1 },
-    @{ n = 'ohne waiting';       f = (Copy-EdgeSa $saOk 'provisioning/lib/common.sh' "LA_PUBLIC_PATHS='/webhook/*'`n");                               want = 1 },
-    @{ n = 'Sperre fehlt';       f = (Copy-EdgeSa $saOk 'provisioning/compose/compose.yml' ($saOk['provisioning/compose/compose.yml'] -replace '(?s)(:8081 \{\n)\s+abort @own_netns\n', '$1')); want = 1 },
-    @{ n = 'admin fehlt';        f = (Copy-EdgeSa $saOk 'provisioning/compose/compose.yml' ($saOk['provisioning/compose/compose.yml'] -replace '\s+admin off\n', "`n")); want = 1 })) {
+    @{ n = 'gueltig';            f = $saValid;                                                                                                       want = 0 },
+    @{ n = 'zweite Liste';       f = (Copy-EdgeSa $saValid 'provisioning/lib/owner_connect.sh' "    /webhook/*   /webhook-waiting/*`n");                 want = 1 },
+    @{ n = 'Liste im Rand';      f = (Copy-EdgeSa $saValid 'provisioning/compose/compose.yml' ($saValid['provisioning/compose/compose.yml'] -replace 'import /tmp/public\.caddy', '@lifeagents path /webhook/* /webhook-waiting/*')); want = 2 },
+    @{ n = 'Test-Pfad offen';    f = (Copy-EdgeSa $saValid 'provisioning/lib/common.sh' "LA_PUBLIC_PATHS='/webhook/* /webhook-test/* /webhook-waiting/*'`n"); want = 1 },
+    @{ n = 'Vorlage fest';       f = (Copy-EdgeSa $saValid 'provisioning/templates/Caddyfile.tpl' "x {`n`t@lifeagents path /webhook/*`n}`n");             want = 1 },
+    @{ n = 'ohne waiting';       f = (Copy-EdgeSa $saValid 'provisioning/lib/common.sh' "LA_PUBLIC_PATHS='/webhook/*'`n");                               want = 1 },
+    @{ n = 'Sperre fehlt';       f = (Copy-EdgeSa $saValid 'provisioning/compose/compose.yml' ($saValid['provisioning/compose/compose.yml'] -replace '(?s)(:8081 \{\n)\s+abort @own_netns\n', '$1')); want = 1 },
+    @{ n = 'admin fehlt';        f = (Copy-EdgeSa $saValid 'provisioning/compose/compose.yml' ($saValid['provisioning/compose/compose.yml'] -replace '\s+admin off\n', "`n")); want = 1 })) {
     $got = (Get-EdgePathIssues $sa.f).Count
     if ($got -ne $sa.want) { $errors.Add("RAND-PFADE SELBST-ASSERT '$($sa.n)': erwartet $($sa.want), gefunden $got ($((Get-EdgePathIssues $sa.f) -join '; ')) -- Check 34 ist defekt.") }
 }
@@ -3195,28 +3182,28 @@ foreach ($wf in (Get-ChildItem (Join-Path $RepoRoot '.github\workflows') -File |
     foreach ($i in (Get-CiSecretIssues ([System.IO.File]::ReadAllLines($wf.FullName, $Utf8NoBom)))) { $errors.Add("CI-Test-Zugaenge: .github/workflows/$($wf.Name): $i") }
 }
 $sha = '0123456789abcdef0123456789abcdef01234567'
-$ciOk = @('name: t', 'on:', '  schedule:', "    - cron: '0 3 * * 1'", '  workflow_dispatch:', 'permissions:', '  contents: read', 'jobs:', '  install:',
+$ciValid = @('name: t', 'on:', '  schedule:', "    - cron: '0 3 * * 1'", '  workflow_dispatch:', 'permissions:', '  contents: read', 'jobs:', '  install:',
     '    runs-on: ubuntu-24.04', '    environment: install-test', '    steps:', "      - uses: actions/checkout@$sha", '        with:', '          persist-credentials: false',
     '      - name: answers', '        env:', '          TEST_TELEGRAM_BOT_TOKEN: ${{ secrets.TEST_TELEGRAM_BOT_TOKEN }}', '        run: bash scripts/ci/install_test_answers.sh x')
 function Set-CiLine([string[]]$a, [int]$i, [string]$v) { $b = @($a); $b[$i] = $v; return $b }
 foreach ($sc in @(
-    @{ n = 'gruen';              l = $ciOk; want = 0 },
+    @{ n = 'gruen';              l = $ciValid; want = 0 },
     @{ n = 'ohne Secrets egal';  l = @('on:', '  pull_request:', 'jobs:', '  a:', '    steps:', '      - run: echo'); want = 0 },
-    @{ n = 'pull_request_target'; l = (Set-CiLine $ciOk 4 '  pull_request_target:'); want = 1 },
-    @{ n = 'push inline';        l = (Set-CiLine $ciOk 1 'on: [push, workflow_dispatch]'); want = 1 },
-    @{ n = 'kein environment';   l = (Set-CiLine $ciOk 10 '    timeout-minutes: 30'); want = 1 },
-    @{ n = 'Secret im run';      l = (Set-CiLine $ciOk 18 '        run: echo ${{ secrets.TEST_TELEGRAM_BOT_TOKEN }}'); want = 1 },
-    @{ n = 'Job-env';            l = @($ciOk[0..9]) + @('    env:', '      TEST_X: ${{ secrets.TEST_X }}') + @($ciOk[10..12]) + @($ciOk[13..14]); want = 1 },
-    @{ n = 'toJSON';             l = $ciOk + @('      - run: echo "${{ toJSON(secrets) }}" > /dev/null'); want = 1 },
-    @{ n = 'inputs im run';      l = $ciOk + @('      - run: echo ${{ inputs.ref }}'); want = 1 },
-    @{ n = 'ungepinnt';          l = (Set-CiLine $ciOk 12 '      - uses: actions/checkout@v4'); want = 1 },
-    @{ n = 'Artefakt';           l = $ciOk + @("      - uses: actions/upload-artifact@$sha"); want = 1 },
-    @{ n = 'Zugangsdaten bleiben'; l = (Set-CiLine $ciOk 14 '          fetch-depth: 1'); want = 1 },
-    @{ n = 'permissions fehlt';  l = @($ciOk[0..4]) + @($ciOk[7..18]); want = 1 },
-    @{ n = 'Schreibrecht oben';  l = @($ciOk[0..6]) + @('  packages: write') + @($ciOk[7..18]); want = 1 },
-    @{ n = 'environment quotiert + pull_request_target'; l = (Set-CiLine (Set-CiLine $ciOk 10 '    environment: "install-test"') 4 '  pull_request_target:'); want = 1 },
-    @{ n = '4 Leerzeichen unter on'; l = @('on:', '    pull_request_target:') + @($ciOk[5..18]); want = 1 },
-    @{ n = 'Kommentar zwischen Jobs'; l = $ciOk + @('# --- zweiter Job ---', '  b:', '    runs-on: ubuntu-24.04', '    steps:', '      - name: x', '        env:',
+    @{ n = 'pull_request_target'; l = (Set-CiLine $ciValid 4 '  pull_request_target:'); want = 1 },
+    @{ n = 'push inline';        l = (Set-CiLine $ciValid 1 'on: [push, workflow_dispatch]'); want = 1 },
+    @{ n = 'kein environment';   l = (Set-CiLine $ciValid 10 '    timeout-minutes: 30'); want = 1 },
+    @{ n = 'Secret im run';      l = (Set-CiLine $ciValid 18 '        run: echo ${{ secrets.TEST_TELEGRAM_BOT_TOKEN }}'); want = 1 },
+    @{ n = 'Job-env';            l = @($ciValid[0..9]) + @('    env:', '      TEST_X: ${{ secrets.TEST_X }}') + @($ciValid[10..12]) + @($ciValid[13..14]); want = 1 },
+    @{ n = 'toJSON';             l = $ciValid + @('      - run: echo "${{ toJSON(secrets) }}" > /dev/null'); want = 1 },
+    @{ n = 'inputs im run';      l = $ciValid + @('      - run: echo ${{ inputs.ref }}'); want = 1 },
+    @{ n = 'ungepinnt';          l = (Set-CiLine $ciValid 12 '      - uses: actions/checkout@v4'); want = 1 },
+    @{ n = 'Artefakt';           l = $ciValid + @("      - uses: actions/upload-artifact@$sha"); want = 1 },
+    @{ n = 'Zugangsdaten bleiben'; l = (Set-CiLine $ciValid 14 '          fetch-depth: 1'); want = 1 },
+    @{ n = 'permissions fehlt';  l = @($ciValid[0..4]) + @($ciValid[7..18]); want = 1 },
+    @{ n = 'Schreibrecht oben';  l = @($ciValid[0..6]) + @('  packages: write') + @($ciValid[7..18]); want = 1 },
+    @{ n = 'environment quotiert + pull_request_target'; l = (Set-CiLine (Set-CiLine $ciValid 10 '    environment: "install-test"') 4 '  pull_request_target:'); want = 1 },
+    @{ n = '4 Leerzeichen unter on'; l = @('on:', '    pull_request_target:') + @($ciValid[5..18]); want = 1 },
+    @{ n = 'Kommentar zwischen Jobs'; l = $ciValid + @('# --- zweiter Job ---', '  b:', '    runs-on: ubuntu-24.04', '    steps:', '      - name: x', '        env:',
         '          TEST_X: ${{ secrets.TEST_X }}', '        run: true'); want = 1 })) {
     $got = @(Get-CiSecretIssues $sc.l).Count
     if ($got -ne $sc.want) { $errors.Add("CI-Test-Zugaenge Selbst-Assert '$($sc.n)': erwartet $($sc.want), gefunden $got ($((Get-CiSecretIssues $sc.l) -join ' | ')) -- Check 42 ist defekt.") }

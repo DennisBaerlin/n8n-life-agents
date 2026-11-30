@@ -269,9 +269,8 @@ Check 'SQL-Text-Verweise: jedes Katalog-Key-Literal in R__-Funktionen existiert 
 #     Eine Ausnahme ohne Verstoss oder fuer einen Key, den es nicht mehr gibt, ist ein Fehler
 #     („Zeile streichen“), so bleibt keine Ausnahme still stehen. Neue Ausnahmen nur mit Owner-Freigabe.
 $AppDeniedWords = @('Kursminus', 'ermittelbar', 'Deckung', 'Verrechnungskonto', 'Projektion', 'Liquide', 'nicht in der Summe', 'II. BV')
-$appWordExcept = @(           # neue Zeile = Owner-Freigabe
-    'finance.app.goals.d_guide_more'   # Rechtsquelle nur hinter dem Info-Zeichen (docs/reference/ui.md Regel 3)
-)
+. (Join-Path $PSScriptRoot 'lib\lint_allowlist.ps1')   # Ausnahmelisten aus scripts/build/<lint>_allowlist.json
+$appWordExcept = Get-LintAllowNames 'locale_lint' 'appWordExcept'   # neue Zeile = Owner-Freigabe
 Check 'Mini-App-Laien-Test: keine Fachwoerter in App-Texten (Ratchet je Key)' {
     $prefixes = @()
     foreach ($f in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\db\migrations\R__fn_app_*.sql'))) {

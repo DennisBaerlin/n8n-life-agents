@@ -1,3 +1,4 @@
+# shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
 # apply_schema.sh — bash-Pendant zu db_apply.ps1 fuer den Auslieferungs-Kern.
 # Gesourct von provision.sh (und der Runtime-CLI); definiert apply_schema().
 #
@@ -66,10 +67,10 @@ schema_baseline_guard() {
   result_set changed false
   if [ "$miss" = '?' ]; then
     log "Datenbank-Grundstand nicht lesbar (Baseline ${LA_SCHEMA_BASELINE})."
-    die_because master_image "Das Update wurde vor dem Einspielen angehalten, deine Daten sind unverändert: der Stand der Datenbank ließ sich nicht prüfen. Diagnose: lifeagents doctor."
+    die_because master_image "Das Update wurde angehalten, deine Daten sind unverändert. Der Datenspeicher hat auf die Prüfung nicht geantwortet. Prüfe mit „lifeagents doctor“, was los ist, und starte das Update danach erneut."
   fi
   log "Datenbank-Grundstand fehlt fuer: ${miss} (Baseline ${LA_SCHEMA_BASELINE})."
-  die_because master_image "Das Update wurde vor dem Einspielen angehalten, deine Daten sind unverändert. Diese Installation ist zu alt für den direkten Sprung. Erst 'lifeagents update --version ${LA_SCHEMA_BASELINE_RELEASE}' ausführen, danach das Update noch einmal starten."
+  die_because master_image "Das Update wurde angehalten, deine Daten sind unverändert, dein Assistent läuft weiter. Deine Installation ist zu alt für diesen Schritt. Führe erst „lifeagents update --version ${LA_SCHEMA_BASELINE_RELEASE}“ aus, danach starte das Update erneut."
 }
 
 # _schema_psql … — psql als postgres-Superuser gegen die n8n-DB. Peer-Auth am Socket,

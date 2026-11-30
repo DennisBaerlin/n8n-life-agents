@@ -2178,7 +2178,7 @@ bl_guard() (   # bl_guard <pg-laeuft 0|1> <abfrage-ausgabe|FAIL> [version-da 0|1
   printf '%s|%s|%s|%s|%s|%s' "$rc" "$(read_env_value "$W/bl.result" status 2>/dev/null)" \
     "$(read_env_value "$W/bl.result" reason_code 2>/dev/null)" "$(read_env_value "$W/bl.result" changed 2>/dev/null)" \
     "$(case "$err" in *'update --version v0.51.0-rc.8'*'core finance'*|*'core finance'*'update --version v0.51.0-rc.8'*) printf satz ;;
-       *'nicht prüfen'*) printf unlesbar ;; esac)" "$([ -e "$W/bl.started" ] && printf ja)"
+       *'nicht geantwortet'*) printf unlesbar ;; esac)" "$([ -e "$W/bl.started" ] && printf ja)"
 )
 eq BL.zu-alt-bricht-ab '1|failed|master_image|false|satz|' "$(bl_guard 1 'core finance')"
 eq BL.aktuell-laeuft-durch '0|||||' "$(bl_guard 1 '')"

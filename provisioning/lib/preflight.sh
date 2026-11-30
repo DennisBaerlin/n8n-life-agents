@@ -47,7 +47,7 @@ preflight() {
 
   # Ausgehendes HTTPS (Stichprobe: die Release-Quelle, aus der Update-Check und Release-Download kommen).
   if ! curl -fsS --max-time 10 -o /dev/null "$PROVISION_GH_API" 2>/dev/null; then
-    warn "Kein HTTPS zu ${PROVISION_GH_API} erreichbar — Update-Check und Release-Download könnten scheitern."
+    warn "${PROVISION_GH_API#*://} ist nicht erreichbar. Prüfe die Internetverbindung oder eine Sperre im Netzwerk; sonst können Update-Prüfung und Download scheitern."
   fi
 
   # UTF-8-Gesetz vor jedem Eingriff: eine bestehende Nicht-UTF8-App-DB bricht hier ab, bevor upgrade_prepare n8n

@@ -93,6 +93,20 @@ try {
     Write-SandboxFile $locale "{`n  `"core.demo.price_up`": `"Dein Fitnessstudio wird ab Maerz teurer.`",`n  `"core.demo.price_more`": `"Du zahlst dann {amount} im Monat mehr.`"`n}`n"
     Invoke-SandboxGit @('commit', '-q', '-am', 'text')
     Assert-Check 'Ohne Laien-Stempel: gesperrt' 'feat/t' $true
+    # Gegenprobe Faelschung: ein von Hand angelegter Stempel, einmal nur mit commit/base, einmal sogar mit richtigem Fingerabdruck,
+    # aber ohne Bericht. Beide decken nichts.
+    . (Join-Path $sandbox 'scripts\lib\ui_text_review.ps1')
+    $headT = [string](& git -C $sandbox rev-parse HEAD); $baseT = [string](& git -C $sandbox rev-parse main)
+    New-Item -ItemType Directory -Force $uiDir | Out-Null
+    $fake = Join-Path $uiDir "$headT.json"
+    [System.IO.File]::WriteAllText($fake, "{`"commit`":`"$headT`",`"base`":`"$baseT`"}", $u8)
+    Assert-Check 'Stempel von Hand (nur commit/base): gesperrt' 'feat/t' $true
+    $fp = Get-UiTextChangesHash (Get-UiTextChanges $sandbox $baseT $headT)
+    [System.IO.File]::WriteAllText($fake, "{`"commit`":`"$headT`",`"base`":`"$baseT`",`"changes_sha256`":`"$fp`",`"report_sha256`":`"$('0' * 64)`"}", $u8)
+    Assert-Check 'Stempel von Hand mit echtem Fingerabdruck, ohne Bericht: gesperrt' 'feat/t' $true
+    [System.IO.File]::WriteAllText($fake, "{`"commit`":`"$headT`",`"base`":`"$baseT`",`"net_unchanged`":true}", $u8)
+    Assert-Check 'Stempel von Hand als "netto gleich" bei echter Aenderung: gesperrt' 'feat/t' $true
+    Remove-Item $fake
 
     Assert-True 'Ohne Vorschau: kein Stempel' ((Invoke-Stamp).code -eq 1)
     Build-Review
@@ -116,6 +130,12 @@ try {
     $s = if ($stampFile) { [System.IO.File]::ReadAllText($stampFile.FullName, $u8) | ConvertFrom-Json }
     Assert-True 'Stempel traegt nur Hashes und Zahlen, keinen Text' ($s -and (@($s.PSObject.Properties.Name | Sort-Object) -join ',') -eq 'base,changes_sha256,commit,files,findings,keys,report_sha256,reviewed_at' -and $s.keys -eq 2)
     Assert-Check 'Mit Laien-Stempel: frei' 'feat/t' $false
+    $reportCopy = Join-Path $uiDir "$headT.report.md"
+    $savedReport = [System.IO.File]::ReadAllText($reportCopy, $u8)
+    [System.IO.File]::WriteAllText($reportCopy, $savedReport + "Regel Erster Satz, Chat, Zeile 2: offen. Sicherheit: hoch`n", $u8)
+    Assert-Check 'Bericht neben dem Stempel nachtraeglich geaendert: gesperrt' 'feat/t' $true
+    [System.IO.File]::WriteAllText($reportCopy, $savedReport, $u8)
+    Assert-Check 'Bericht wiederhergestellt: frei' 'feat/t' $false
 
     Write-Host 'Weiterer Commit nach dem Stempel:'
     Write-SandboxFile 'doc.txt' "eins`nzwei`n"

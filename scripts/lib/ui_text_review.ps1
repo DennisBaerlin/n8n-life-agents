@@ -43,7 +43,7 @@ function Read-UiTextStamps([string]$MainRoot) {
 function Get-UiTextReviewBase([string]$RepoRoot, [string]$MainRoot, [string]$Head) {
     $best = $null
     foreach ($s in @(Read-UiTextStamps $MainRoot)) {
-        if ($s.commit -eq $Head -or -not (Test-UiTextAncestor $RepoRoot $s.commit $Head)) { continue }
+        if ($s.commit -eq $Head -or -not (Test-UiTextAncestor $RepoRoot $s.commit $Head) -or -not (Test-UiTextStampValid $RepoRoot $MainRoot $s)) { continue }
         if (-not $best -or (Test-UiTextAncestor $RepoRoot $best $s.commit)) { $best = $s.commit }
     }
     if ($best) { return $best }
@@ -104,11 +104,39 @@ function Get-UiTextCommits([string]$RepoRoot, [string[]]$Revs) {
     $withText
 }
 
-# Ausgehende Commits mit Nutzer-Texten, die kein Stempel deckt (kurze Hashes). Leer = frei.
+# Grund, warum ein Bericht des Pruef-Agenten (Zeilen) noch keinen Stempel traegt; '' = vollstaendig. Format: .claude/agents/ui-review.md.
+function Get-UiTextReportProblem([string[]]$Lines) {
+    $lines = @($Lines | ForEach-Object { $_.Trim() })
+    if (-not ($lines | Where-Object { $_ -match '^Gepr(ü|ue)ft:' })) { return "ohne Zeile 'Geprueft:' (Ausgabe des Pruef-Agenten)" }
+    $findings = @($lines | Where-Object { $_ -match '^Regel\b' })
+    if ($findings.Count -eq 0 -and -not ($lines -contains 'Keine Meldung.')) { return "ohne Meldungen und ohne 'Keine Meldung.'" }
+    $open = @($findings | Where-Object { $_ -notmatch '(→|->)\s*(behoben|begr(ü|ue)ndet:\s*\S.*)$' })
+    if ($open.Count -gt 0) { return "$($open.Count) Meldung(en) ohne '-> behoben' oder '-> begruendet: <Grund>'" }
+    return ''
+}
+
+function Get-UiTextFileHash([string]$Path) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    -join ($sha.ComputeHash([System.IO.File]::ReadAllBytes($Path)) | ForEach-Object { $_.ToString('x2') })
+}
+
+# Ein Stempel zaehlt nur, wenn er nachrechenbar ist: Der Fingerabdruck passt zur echten Text-Aenderung base..commit, und der
+# mitgespeicherte Bericht <commit>.report.md passt zum Hash und ist vollstaendig. Eine von Hand angelegte Datei deckt so nichts.
+# Schreibschutz des Ordners: dev_cycle_guard (wie bei den Datenschutz-Stempeln).
+function Test-UiTextStampValid([string]$RepoRoot, [string]$MainRoot, $Stamp) {
+    $changes = Get-UiTextChanges $RepoRoot $Stamp.base $Stamp.commit
+    if ($Stamp.PSObject.Properties['net_unchanged'] -and $Stamp.net_unchanged -eq $true) { return $changes.keys.Count -eq 0 -and $changes.files.Count -eq 0 }
+    if ([string]$Stamp.changes_sha256 -ne (Get-UiTextChangesHash $changes)) { return $false }
+    $report = Join-Path (Get-UiTextStampDir $MainRoot) "$($Stamp.commit).report.md"
+    if (-not (Test-Path -LiteralPath $report) -or [string]$Stamp.report_sha256 -ne (Get-UiTextFileHash $report)) { return $false }
+    return (Get-UiTextReportProblem @([System.IO.File]::ReadAllLines($report, (New-Object System.Text.UTF8Encoding($false))))) -eq ''
+}
+
+# Ausgehende Commits mit Nutzer-Texten, die kein gueltiger Stempel deckt (kurze Hashes). Leer = frei.
 function Get-UiTextUncovered([string]$RepoRoot, [string]$MainRoot, [string[]]$Revs, [string]$Tip) {
     $withText = @(Get-UiTextCommits $RepoRoot $Revs)
     if ($withText.Count -eq 0) { return }
-    $stamps = @(Read-UiTextStamps $MainRoot | Where-Object { Test-UiTextAncestor $RepoRoot $_.commit $Tip })
+    $stamps = @(Read-UiTextStamps $MainRoot | Where-Object { (Test-UiTextAncestor $RepoRoot $_.commit $Tip) -and (Test-UiTextStampValid $RepoRoot $MainRoot $_) })
     foreach ($c in $withText) {
         $covered = $false
         foreach ($s in $stamps) {

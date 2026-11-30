@@ -9,7 +9,8 @@
 #     ("Regel ...") endet mit "-> behoben" oder "-> begruendet: <Grund>" (Pfeil auch als Unicode), oder es steht "Keine Meldung.";
 #     bericht.md ist nicht aelter als texte.md.
 # Beruehren Commits Text-Dateien, ohne dass sich unterm Strich ein Text aendert, gibt es den Stempel ohne Bericht.
-# Ob der Agent wirklich lief, sieht das Skript nicht; das schreibt der Skill vor. Der Stempel speichert nur Hashes und Zahlen.
+# Ob der Agent wirklich lief, sieht das Skript nicht; das schreibt der Skill vor. Der Stempel speichert nur Hashes und Zahlen, der
+# Bericht liegt daneben als <commit>.report.md (beides nur in .local/, nie im Repo); die Sperre rechnet beides nach.
 # Nebenbei loescht es Stempel fuer Commits, die origin/main schon enthaelt.
 # Usage:  .\scripts\ui_text_review_stamp.ps1 -Dir .local\ui_review\<name>\nachher [-Ref HEAD] [-Base <vorfahre>]
 # Exit 0 = Stempel gesetzt oder keine Text-Aenderung; 1 = kein Stempel (Grund in der Ausgabe).
@@ -46,7 +47,9 @@ function Write-UiTextStamp($Body) {
     # Aufraeumen: Stempel fuer Commits, die origin/main schon enthaelt, braucht keine Sperre mehr; sonst liest jeder Push alle je
     # geschriebenen Stempel.
     foreach ($s in @(Read-UiTextStamps $MainRoot)) {
-        if ($s.commit -ne $head -and (Test-UiTextAncestor $RepoRoot $s.commit 'origin/main')) { Remove-Item -LiteralPath (Join-Path $stampDir "$($s.commit).json") -ErrorAction SilentlyContinue }
+        if ($s.commit -ne $head -and (Test-UiTextAncestor $RepoRoot $s.commit 'origin/main')) {
+            Remove-Item -LiteralPath (Join-Path $stampDir "$($s.commit).json"), (Join-Path $stampDir "$($s.commit).report.md") -ErrorAction SilentlyContinue
+        }
     }
 }
 
@@ -73,16 +76,17 @@ if ($t -match '<ausfuellen') { Stop-Stamp "texte.md hat offene Felder 'Wann komm
 # Ein Bericht, der aelter ist als die Vorschau (Neubau oder spaeter ausgefuellte Felder), hat sie so nicht gesehen.
 if ((Get-Item -LiteralPath $bericht).LastWriteTimeUtc -lt (Get-Item -LiteralPath $texte).LastWriteTimeUtc) { Stop-Stamp 'bericht.md ist aelter als die Vorschau: Pruef-Agent erneut laufen lassen.' }
 
-$lines = @([System.IO.File]::ReadAllLines($bericht, $u8) | ForEach-Object { $_.Trim() })
-if (-not ($lines | Where-Object { $_ -match '^Gepr(ü|ue)ft:' })) { Stop-Stamp "bericht.md ohne Zeile 'Geprueft:' (Ausgabe des Pruef-Agenten)." }
-$findings = @($lines | Where-Object { $_ -match '^Regel\b' })
-$open = @($findings | Where-Object { $_ -notmatch '(→|->)\s*(behoben|begr(ü|ue)ndet:\s*\S.*)$' })
-if ($findings.Count -eq 0 -and -not ($lines -contains 'Keine Meldung.')) { Stop-Stamp "bericht.md ohne Meldungen und ohne 'Keine Meldung.'." }
-if ($open.Count -gt 0) { Stop-Stamp "$($open.Count) Meldung(en) ohne '-> behoben' oder '-> begruendet: <Grund>'." }
+$lines = @([System.IO.File]::ReadAllLines($bericht, $u8))
+$problem = Get-UiTextReportProblem $lines
+if ($problem) { Stop-Stamp "bericht.md $problem." }
+$findings = @($lines | Where-Object { $_.Trim() -match '^Regel\b' })
 
-$sha = [System.Security.Cryptography.SHA256]::Create()
-$reportHash = -join ($sha.ComputeHash([System.IO.File]::ReadAllBytes($bericht)) | ForEach-Object { $_.ToString('x2') })
+# Der Bericht liegt als <commit>.report.md neben dem Stempel: Die Sperre prueft ihn nach (Test-UiTextStampValid), auch wenn der
+# Ordner der Vorschau laengst geloescht ist.
+$stampDir = Get-UiTextStampDir $MainRoot
+New-Item -ItemType Directory -Force $stampDir | Out-Null
+Copy-Item -LiteralPath $bericht (Join-Path $stampDir "$head.report.md") -Force
 Write-UiTextStamp ([ordered]@{ commit = $head; base = $baseSha; reviewed_at = [datetime]::UtcNow.ToString('o'); changes_sha256 = (Get-UiTextChangesHash $changes)
-        report_sha256 = $reportHash; keys = $changes.keys.Count; files = $changes.files.Count; findings = $findings.Count })
+        report_sha256 = (Get-UiTextFileHash $bericht); keys = $changes.keys.Count; files = $changes.files.Count; findings = $findings.Count })
 Write-Host "Laien-Pruefstempel gesetzt fuer $($head.Substring(0, 8)) (seit $($baseSha.Substring(0, 8)): $($changes.keys.Count) Schluessel, $($changes.files.Count) weitere Dateien, $($findings.Count) Meldungen)." -ForegroundColor Green
 exit 0

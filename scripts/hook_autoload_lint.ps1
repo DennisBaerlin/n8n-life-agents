@@ -11,13 +11,15 @@
 # (2) Dateifilter: Ein Pruef-Haken (Skript *_lint.ps1, config_test, gen_fn_catalog, gen_config_catalog, test_stack_test, build.ps1), der beim Commit nur bei
 #   `files:` laeuft, muss jede Datei treffen, die er liest -- sonst faellt die Regel beim Commit still weg. "Liest" heisst: die Skripte selbst
 #   samt Dot-Sourcing und jeder Repo-Pfad, den sie als Zeichenkette nennen (auch zusammengesetzt aus Join-Path; ein Ordner oder Muster meint
-#   alle getrackten Dateien darunter). Dazu braucht er den Zwilling `<id>-full` (Stufe pre-push, always_run, derselbe Aufruf ohne -Staged): `files:` sieht
-#   reine Loeschungen und Merge-Commits nicht. Ausnahmen stehen als Kommentarzeile im Haken, mit Grund; eine verwaiste Ausnahme ist rot:
+#   alle getrackten Dateien darunter). Reine Loeschungen und Merge-Commits, die `files:` nicht sieht, faengt der CI-Lauf mit --all-files
+#   (scripts/ci_prek_shard.ps1); ein Zwilling `<id>-full` mit demselben Aufruf waere dort doppelt und ist rot. Nur ein Commit-Aufruf mit -Staged
+#   prueft in der CI nichts: er braucht den Zwilling (Stufe manual, always_run, derselbe Aufruf ohne -Staged) oder `no-full` mit Grund.
+#   Ausnahmen stehen als Kommentarzeile im Haken, mit Grund; eine verwaiste Ausnahme ist rot:
 #     # read-ok: <pfad>[, <pfad>] -- <Grund>   genannt, aber nicht (oder nicht vollstaendig) gelesen
 #     # skip-lib: <bibliothek.ps1> -- <Grund>   eingebunden, aber ihre lesenden Funktionen ruft der Haken nicht auf: ihre Pfade und ihr
 #                                              ls-files zaehlen nicht (die Datei selbst muss der Filter treffen)
 #     # ls-files-ok: <Grund>                   Skript listet getrackte Dateien (`ls-files`): wie der Filter das deckt
-#     # no-full: <Grund>                       kein Zwilling noetig
+#     # no-full: <Grund>                       -Staged ohne Zwilling (z. B. ohne Gestagtes prueft das Skript alles)
 # Hook-Umfeld = jedes Skript, das ein Eintrag `entry: pwsh|powershell ... -File <skript>` startet, und alles, was es per Dot-Sourcing
 #   (`. <pfad>.ps1`) laedt. Skripte, die ein Hook per `&` oder `-File` als Kind startet, folgt die Pruefung nicht.
 # Aufruf: .\scripts\hook_autoload_lint.ps1 [-Root <Baum>]   (-Root nur fuer scripts/dev/hook_autoload_lint_test.ps1; ohne .git zaehlen
@@ -246,15 +248,21 @@ foreach ($h in $hooks) {
     if ($listsTree -and -not $lsNote) { Fail "Haken $($h.Id): das Skript listet getrackte Dateien (ls-files), das sieht kein Pfad-Abgleich -- '# ls-files-ok: <wie der Filter die Dateien deckt>' oder always_run" }
     if (-not $listsTree -and $notes.ContainsKey('ls-files-ok')) { Fail "Haken $($h.Id): ls-files-ok ist verwaist (kein ls-files im Skript)" }
 
+    # Den vollen Lauf macht die CI: ci_prek_shard.ps1 faehrt jeden Commit-Haken mit --all-files (sieht auch Loeschungen und Merges).
+    # Nur ein Aufruf mit -Staged prueft dort nichts (nichts gestagt) und braucht den Zwilling in der Stufe manual (laeuft ebenfalls dort).
     $twin = @($hooks | Where-Object { $_.Id -ceq "$($h.Id)-full" })
     $noFull = "$(@($notes['no-full']) -join '')"
-    if ($twin.Count -eq 0) {
-        if (-not $noFull) { Fail "Haken $($h.Id): kein Zwilling $($h.Id)-full (stages: [pre-push], always_run: true) -- Loeschungen und Merge-Commits sieht der files-Filter nicht" }
+    $staged = $h.Block -match '(?m)^\s*entry:[^\r\n]*\s-Staged\b'
+    if (-not $staged) {
+        if ($twin.Count) { Fail "Haken $($h.Id): der Zwilling $($h.Id)-full doppelt den CI-Lauf mit --all-files (derselbe Aufruf) -- Zwilling entfernen" }
+        if ($notes.ContainsKey('no-full')) { Fail "Haken $($h.Id): no-full ist verwaist (kein -Staged, die CI prueft voll) -- Zeile entfernen" }
+    } elseif ($twin.Count -eq 0) {
+        if (-not $noFull) { Fail "Haken $($h.Id): -Staged prueft in der CI nichts -- Zwilling $($h.Id)-full (stages: [manual], always_run: true) oder '# no-full: <Grund>'" }
     } else {
         if ($notes.ContainsKey('no-full')) { Fail "Haken $($h.Id): no-full ist verwaist, der Zwilling existiert" }
         $t = $twin[0]
-        if ($t.Call -cne $h.Call -or -not $t.Always -or $t.Files -or $t.Stages.Count -ne 1 -or $t.Stages[0] -cne 'pre-push') {
-            Fail "Haken $($t.Id): der Zwilling braucht denselben Aufruf (Skript und Argumente, ohne -Staged), always_run: true, stages: [pre-push] und keinen files-Filter"
+        if ($t.Call -cne $h.Call -or -not $t.Always -or $t.Files -or $t.Stages.Count -ne 1 -or $t.Stages[0] -cne 'manual') {
+            Fail "Haken $($t.Id): der Zwilling braucht denselben Aufruf (Skript und Argumente, ohne -Staged), always_run: true, stages: [manual] und keinen files-Filter"
         }
     }
 }

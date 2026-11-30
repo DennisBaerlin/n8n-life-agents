@@ -23,7 +23,7 @@
 # ihre Attribute vergleicht der Test nicht (Rechte auf Objekte schon).
 # Bekannte, gewollte Abweichungen: scripts/build/schema_upgrade_allowlist.json, {"allow":[{"key":"art|objekt","reason":"..."}]};
 # die Datei entsteht erst mit dem ersten Eintrag. Ein Eintrag, der nicht mehr abweicht, ist ein Fehler (die Liste schrumpft nur).
-# Gate: Pre-Push bei Schema-Dateien (.pre-commit-config.yaml schema-upgrade-test); der Release-Push der Leitung laeuft durch denselben Hook.
+# Gate: GitHub ci.yml Job docker-checks (Haken schema-upgrade-test, Stufe manual); main bekommt nur, was dort gruen ist.
 #
 # Aufruf: .\scripts\dev\schema_upgrade_test.ps1 [-FromTag v0.50.0] [-Keep]
 #   Container-Name: <$env:DBUP_PREFIX oder lifeagents>-dbup-<PID>, am Ende per docker rm -fv weg (-Keep laesst ihn stehen).

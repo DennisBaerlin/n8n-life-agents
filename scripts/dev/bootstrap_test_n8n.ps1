@@ -50,8 +50,8 @@
 # provisioning/-Aenderung. Aendert der Branch den Install-Kern
 # (Dateiliste: Show-InstallCoreHint), weist der Schnellpfad auf `-Reset -Cold` vor dem Push hin.
 #
-# Parallel-Limit + Aufraeumen (RAM, 16-GB-Host): ein neues Substrat startet erst, wenn weniger als
-# $env:N8NTEST_MAX_PARALLEL (Default 2) andere laufen (wartet bis $env:N8NTEST_WAIT_MIN = 15 Min). Reservierung: Die Leitung
+# Parallel-Limit + Aufraeumen (RAM): ein neues Substrat startet erst, wenn weniger als
+# Get-SubstrateMaxParallel (scripts/lib/test_capacity.ps1) andere laufen (wartet bis $env:N8NTEST_WAIT_MIN = 15 Min). Reservierung: Die Leitung
 # sagt einen Platz einer wartenden Session mit scripts/reserve_substrate_slot.ps1 zu; bis zum Start (max. 60 Min) zaehlt er wie ein
 # laufendes Substrat fuer alle anderen Container, der reservierte darf starten und loest sie damit ein. Jedes Substrat
 # traegt die Labels lifeagents.substrate/lifeagents.worktree; der SessionEnd-Hook .claude/hooks/stop_own_substrate.ps1

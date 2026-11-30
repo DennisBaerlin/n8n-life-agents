@@ -17,7 +17,7 @@
 # (das eigene + <N8NTEST_CONTAINER>-b auf Port +1; im Verbund bekommt -b die obere Haelfte von N8NTEST_STACK_PORTS, darum dort
 # mindestens vier Ports), je ein Kind-Prozess mit eigenen Mocks und eigener Zustandsdatei
 # (.local/n8ntest_state.<container>.json, Get-TestN8nStateFile); db_test laeuft derweil im Eltern-Prozess. Die Gruppen
-# sind nach Dauer balanciert ($GroupA/$GroupB). Belegt beide Substrat-Plaetze (Limit 2) nur fuer den Lauf: das
+# sind nach Dauer balanciert ($GroupA/$GroupB). Belegt zwei Substrat-Plaetze nur fuer den Lauf: das
 # zweite Substrat baut jeder -Parallel-Lauf frisch auf (auch ohne -Reset) und am Ende wieder ab.
 #
 # Usage (eigene Container, Pflicht — nie die geteilten Defaults):

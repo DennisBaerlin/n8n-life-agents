@@ -1,0 +1,71 @@
+﻿#Requires -Version 5.1
+# Bausteine des parallelen db_test (scripts/lib/db_test_parallel.ps1) an erfundenen Dateien und stderr-Zeilen: Marker mit
+# Zeitstempel, Urteil je Test (PASS, ERROR, Session-Abbruch), Gewichte, Verteilung auf Teile (jede Datei genau einmal, schwere
+# zuerst), Zahl der Worker. Kein Docker, kein psql. Die echte Gegenprobe (seriell gegen parallel) faehrt db_test.ps1 -CrossCheck.
+# Usage: .\scripts\dev\db_test_parallel_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+. (Join-Path $PSScriptRoot '..\lib\db_test_parallel.ps1')
+$fails = 0
+function Check([string]$Name, [bool]$Ok, [string]$Got) {
+    if ($Ok) { Write-Host "  PASS $Name" -ForegroundColor Green } else { Write-Host "  FAIL $Name ($Got)" -ForegroundColor Red; $script:fails++ }
+}
+function T([string]$Key, [int]$Bytes = 100) { [pscustomobject]@{ Key = $Key; Path = "C:\x\$Key.sql"; Bytes = $Bytes } }
+
+# Driver: Marker mit Zeitstempel-Variable, Forward-Slashes, Guard nach jedem Test
+$d = New-DbTestDriverLines -Tests @((T 'core/test_a'))
+Check 'Driver: BEGIN-Marker mit :dbt_t' ($d -contains '\warn === BEGIN core/test_a @:dbt_t ===') ($d -join ' | ')
+Check 'Driver: \i mit Forward-Slashes' ($d -contains '\i C:/x/core/test_a.sql') ($d -join ' | ')
+Check 'Driver: ROLLBACK und RESET ALL vor END' ([array]::IndexOf($d, 'ROLLBACK;') -lt [array]::IndexOf($d, '\warn === END core/test_a @:dbt_t ===') -and $d -contains 'RESET ALL;') ($d -join ' | ')
+
+# Auswertung: Zeiten, ERROR, NOTICE mit "ERROR:" im Text, Abbruch mitten im Test, fehlender Block
+$err = @(
+    '=== BEGIN core/test_a @100.25 ===', 'psql:x.sql:3: NOTICE:  PASS a', '=== END core/test_a @101.75 ==='
+    '=== BEGIN core/test_b @102 ===', 'psql:x.sql:9: ERROR:  FAIL b', 'CONTEXT:  PL/pgSQL', '=== END core/test_b @103 ==='
+    'WARNING:  there is no transaction in progress'
+    '=== BEGIN core/test_n @104 ===', 'NOTICE:  Text mit ERROR: drin', '=== END core/test_n @104.5 ==='
+    '=== BEGIN core/test_c @105 ===', 'NOTICE:  halb'
+)
+$p = ConvertFrom-DbTestStderr -Lines $err
+Check 'Sekunden aus BEGIN/END' ([math]::Abs($p.Seconds['core/test_a'] - 1.5) -lt 1e-9) "$($p.Seconds['core/test_a'])"
+Check 'Zeile zwischen Bloecken gehoert zu keinem Test' (-not (@($p.Blocks.Values | ForEach-Object { $_ }) -contains 'WARNING:  there is no transaction in progress')) ''
+Check 'PASS ohne ERROR' ((Get-DbTestVerdict -Key 'core/test_a' -Parsed $p).Pass) ''
+Check 'FAIL bei ERROR, Detail mit CONTEXT' (-not (Get-DbTestVerdict -Key 'core/test_b' -Parsed $p).Pass -and ((Get-DbTestVerdict -Key 'core/test_b' -Parsed $p).Detail -contains 'CONTEXT:  PL/pgSQL')) ''
+Check 'ERROR: mitten in einer NOTICE ist kein FAIL' ((Get-DbTestVerdict -Key 'core/test_n' -Parsed $p).Pass) ''
+Check 'fehlender END-Marker = FAIL' (-not (Get-DbTestVerdict -Key 'core/test_c' -Parsed $p -ExitCode 2).Pass) ''
+Check 'fehlender Block = FAIL' (-not (Get-DbTestVerdict -Key 'core/test_z' -Parsed $p).Pass) ''
+$old = ConvertFrom-DbTestStderr -Lines @('=== BEGIN core/test_a ===', '=== END core/test_a ===')
+Check 'Marker ohne Zeitstempel: PASS, keine Sekunden' ((Get-DbTestVerdict -Key 'core/test_a' -Parsed $old).Pass -and -not $old.Seconds.ContainsKey('core/test_a')) ''
+
+# Gewichte: gemessen, Median fuer Unbekannte, ohne Messung die Dateigroesse
+$tests = @((T 'a' 10), (T 'b' 20), (T 'c' 30), (T 'neu' 5000))
+$w = Get-DbTestWeights -Tests $tests -Measured @{ a = 1.0; b = 3.0; c = 8.0 }
+Check 'Gewicht gemessen' ($w['c'] -eq 8.0) "$($w['c'])"
+Check 'Unbekannte Datei bekommt den Median' ($w['neu'] -eq 3.0) "$($w['neu'])"
+$w0 = Get-DbTestWeights -Tests $tests
+Check 'Ohne Messung zaehlt die Dateigroesse' ($w0['neu'] -eq 5000 -and $w0['a'] -eq 10) "$($w0['neu']) $($w0['a'])"
+
+# Verteilung: jede Datei genau einmal, die schwerste im ersten Teil, mehr Teile als Worker
+$many = @(1..60 | ForEach-Object { T ('t{0:D2}' -f $_) })
+$mw = @{}; foreach ($t in $many) { $mw[$t.Key] = 1.0 }; $mw['t42'] = 30.0
+$chunks = @(Split-DbTestChunks -Tests $many -Weights $mw -Workers 3)
+$keys = @($chunks | ForEach-Object { $_ } | ForEach-Object { $_.Key })
+Check 'jede Datei genau einmal' ($keys.Count -eq 60 -and @($keys | Sort-Object -Unique).Count -eq 60) "$($keys.Count)"
+Check 'schwerste Datei im ersten Teil, allein' ($chunks[0].Count -eq 1 -and $chunks[0][0].Key -eq 't42') "$($chunks[0] | ForEach-Object { $_.Key })"
+Check 'mehr Teile als Worker (Warteschlange)' ($chunks.Count -gt 3) "$($chunks.Count)"
+$again = @(Split-DbTestChunks -Tests ($many | Sort-Object { Get-Random }) -Weights $mw -Workers 3)
+Check 'gleiche Eingabe in anderer Reihenfolge -> gleiche Teile' ((($chunks | ForEach-Object { ($_ | ForEach-Object { $_.Key }) -join ',' }) -join ';') -eq (($again | ForEach-Object { ($_ | ForEach-Object { $_.Key }) -join ',' }) -join ';')) ''
+$one = @(Split-DbTestChunks -Tests $many -Weights $mw -Workers 1)
+Check 'ein Worker = ein Teil mit allen Dateien' ($one.Count -eq 1 -and $one[0].Count -eq 60) "$($one.Count)"
+
+# Worker-Zahl: Einstellung gewinnt, sonst halbe Kerne, Speicher deckelt, kleine Filter-Laeufe bleiben seriell
+Check 'Einstellung gewinnt' ((Get-DbTestWorkerCount -Setting 3 -Cpu 12 -MemBytes 8GB -Tests 700) -eq 3) ''
+Check 'halbe Kerne' ((Get-DbTestWorkerCount -Cpu 12 -MemBytes 8GB -Tests 700) -eq 6) "$(Get-DbTestWorkerCount -Cpu 12 -MemBytes 8GB -Tests 700)"
+Check 'Speicher deckelt' ((Get-DbTestWorkerCount -Cpu 12 -MemBytes 2GB -Tests 700) -eq 2) "$(Get-DbTestWorkerCount -Cpu 12 -MemBytes 2GB -Tests 700)"
+Check 'Obergrenze ohne Einstellung' ((Get-DbTestWorkerCount -Cpu 64 -MemBytes 64GB -Tests 700) -eq 8) ''
+Check 'Filter-Lauf mit wenigen Dateien = 1 Worker' ((Get-DbTestWorkerCount -Cpu 12 -MemBytes 8GB -Tests 5) -eq 1) ''
+Check 'Docker unbekannt = 1 Worker' ((Get-DbTestWorkerCount -Cpu 0 -Tests 700) -eq 1) ''
+
+Write-Host ''
+if ($fails) { Write-Host "$fails Fall/Faelle rot." -ForegroundColor Red } else { Write-Host 'Alle Faelle gruen.' -ForegroundColor Green }
+exit $fails

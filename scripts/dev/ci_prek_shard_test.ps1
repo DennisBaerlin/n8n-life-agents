@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
-# Selbsttest von scripts/ci_prek_shard.ps1: die Teile 1..n zusammen sind genau die Commit-Haken (jeder einmal), kein Teil leer,
-# ein ungueltiger Teil wirft. Braucht prek im PATH; startet keinen Haken.
+# Selbsttest von scripts/ci_prek_shard.ps1: die Teile 1..n zusammen sind genau die Commit- und Voll-Haken (jeder einmal), kein Teil leer,
+# jeder Haken der Stufe manual laeuft in einem Teil oder in dem Job, den $Elsewhere nennt, ein ungueltiger Teil wirft. Braucht prek im PATH; startet keinen Haken.
 # Usage:  .\scripts\dev\ci_prek_shard_test.ps1   Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -18,7 +18,15 @@ Check 'jeder Haken genau einmal' (@($all | Group-Object | Where-Object { $_.Coun
 Check 'die Teile enthalten die Commit-Haken (Stichproben aus der Konfiguration)' ((@('end-of-file-fixer', 'ps-lint', 'gate-timing-test') | Where-Object { $_ -notin $all }).Count -eq 0) ($all -join ',')
 $heavy = @('workflow-drift-test', 'privacy-review-hook-test', 'hook-autoload-lint-test', 'shellcheck', 'release-pin-guard-test', 'ps-lint')
 Check 'die sechs schwersten Haken stehen in sechs verschiedenen Teilen' (@($parts | Where-Object { @($_ | Where-Object { $_ -in $heavy }).Count -gt 1 }).Count -eq 0) (($parts | ForEach-Object { @($_ | Where-Object { $_ -in $heavy }) -join '+' }) -join ' | ')
-Check 'ein Push-Haken steht in keinem Teil' ('db-test' -notin $all -and $cfg -match 'id: db-test') ''
+$else = (& $script -Elsewhere | Out-String) | ConvertFrom-Json
+foreach ($p in $else.PSObject.Properties) {
+    Check "$($p.Name) steht in keinem Teil" ($p.Name -notin $all -and $cfg -match "id: $([regex]::Escape($p.Name))\b") ''
+    $wf = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\..\.github\workflows\$($p.Value.Workflow)"))
+    Check "$($p.Name) laeuft stattdessen in $($p.Value.Workflow) ($($p.Value.Script))" ($wf.Contains($p.Value.Script.Replace('scripts/', './scripts/')) -or $wf.Contains($p.Value.Script)) ''
+}
+# Jeder Haken, der nicht vor dem Push laeuft, laeuft auf GitHub: Stufe manual heisst Teil oder $Elsewhere.
+$manual = @([regex]::Matches($cfg, '(?m)^\s+- id:\s*(\S+)\s*\r?\n(?:(?!\s+- id:).*\r?\n)*?\s+stages:\s*\[manual\]') | ForEach-Object { $_.Groups[1].Value })
+Check 'jeder manual-Haken laeuft auf GitHub (Teil oder eigener Job)' (@($manual | Where-Object { $_ -notin $all -and -not $else.PSObject.Properties[$_] }).Count -eq 0) (($manual | Where-Object { $_ -notin $all -and -not $else.PSObject.Properties[$_] }) -join ',')
 $threw = $false; try { [void](& $script -Shard '5/4' -List) } catch { $threw = $true }
 Check "Teil '5/4' wirft" $threw ''
 if ($fails) { Write-Host "ci_prek_shard_test: $fails FAIL" -ForegroundColor Red } else { Write-Host 'ci_prek_shard_test: alles gruen' -ForegroundColor Green }

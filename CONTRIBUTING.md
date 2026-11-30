@@ -226,16 +226,19 @@ describes the stages and their hardness.
   **hard**. Deterministic and free: file hygiene, per-language linters, secret scan and the project's own
   lints. The migration linter `squawk` runs on versioned migrations locally and in CI; `dotenv-linter` is
   hard locally and skipped in CI.
-- **pre-push**: **hard**: the `-full` twins of the filtered lints, the privacy checks on everything going
-  out, `db_test` against an ephemeral Docker database, and for site changes `site-verify` (needs the
-  pinned Hugo binary, see Setup). The review stamp and the release-pin check apply on the owner's machine
-  only; contributors and CI need neither. A few advisory checks only warn and never block (**soft**).
+- **pre-push**: **hard**, and only what must hold before anything becomes public: the privacy checks on
+  everything going out, the review stamp and the release-pin check (the last two on the owner's machine only;
+  contributors and CI need neither). A few advisory checks only warn and never block (**soft**). Nothing heavy
+  runs here: every full check runs in CI, and `main` only receives a state that is green there
+  (`scripts/main_push_guard.ps1`).
+- **manual**: heavy full checks that need Docker or Hugo (`db_test`, `schema_upgrade_test`, `apt_repo_test`,
+  `site-verify`). They run in CI (`scripts/ci_prek_shard.ps1 -Elsewhere` names the job of each) and locally only
+  through `scripts/pre_push_check.ps1`.
 - **post-merge / post-commit**: regenerate generated files after a merge; never commit anything.
 
-**Which hooks run on a commit.** A lint that reads only part of the tree carries a `files:` filter: a commit that stages none of its inputs skips it. Each of these hooks has a twin `<id>-full` (stage pre-push, `always_run`, same call), because a `files:` filter sees neither pure deletions nor merge commits; CI runs the commit-stage hooks with `--all-files`, so every filtered lint runs there too. `scripts/hook_autoload_lint.ps1` turns red when a filter misses a file the lint names (its scripts, dot-sourced libraries and path strings), when a hook lacks its twin, or when an exception is stale; exceptions are comment lines inside the hook (`read-ok`, `skip-lib`, `ls-files-ok`, `no-full`, each with a reason; head of the script). Lints that need the whole tree (`doc_lint`, `layout_lint`, `size_lint`, `privacy_lint`, `owner_fact_lint`, `gitleaks`) run on every commit. `scripts/pre_push_check.ps1` runs both stages over all files and skips, in the commit stage, the hooks whose twin runs in the push stage.
+**Which hooks run on a commit.** A lint that reads only part of the tree carries a `files:` filter: a commit that stages none of its inputs skips it. A `files:` filter sees neither pure deletions nor merge commits; CI runs every commit-stage hook with `--all-files` (`scripts/ci_prek_shard.ps1`), which is the full run. Only a hook called with `-Staged` checks nothing there and needs a twin `<id>-full` (stage manual, `always_run`, same call) or a `no-full` reason. `scripts/hook_autoload_lint.ps1` turns red when a filter misses a file the lint names (its scripts, dot-sourced libraries and path strings), when a `-Staged` hook lacks its twin, when a twin duplicates the CI run, or when an exception is stale; exceptions are comment lines inside the hook (`read-ok`, `skip-lib`, `ls-files-ok`, `no-full`, each with a reason; head of the script). Lints that need the whole tree (`doc_lint`, `layout_lint`, `size_lint`, `privacy_lint`, `owner_fact_lint`, `gitleaks`) run on every commit. `scripts/pre_push_check.ps1` runs the commit, manual and push stages over all files (everything CI checks, locally).
 
-The Docker-substrate and slow hooks are pre-push only and are **excluded from `ci.yml`** (no test substrate
-there). The **LLM-cost test suites** (the full list is the header of `.claude/hooks/enforce_owner_window.ps1`)
+The n8n substrate suites are not prek hooks; they run in `free-gates.yml` (below). The **LLM-cost test suites** (the full list is the header of `.claude/hooks/enforce_owner_window.ps1`)
 are **not** wired into the gates — they cost real credits and are owner-triggered;
 `llm_suite_advice` only *recommends* them based on what you touched. For Claude Code sessions the
 PreToolUse hook `.claude/hooks/enforce_owner_window.ps1` denies them (and the dev-instance reset) unless the

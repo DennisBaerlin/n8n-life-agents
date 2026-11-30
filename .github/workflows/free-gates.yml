@@ -409,6 +409,8 @@ jobs:
         shell: pwsh
         env:
           TEMP: ${{ runner.temp }}
+          # Der Runner gehoert dem Job allein: ein Worker je Kern (lokal laesst die Ableitung die halben Kerne den anderen Hooks).
+          DBTEST_WORKERS: '4'
         run: ./scripts/db_test.ps1
 
   # Waechter "Jobs bleiben klein": Grenzen im Kopf von scripts/ci_job_budget.ps1.

@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
-# pre_push_check.ps1 mit einer prek-Attrappe auf dem PATH (protokolliert Argumente und SKIP, prueft nichts): in der Commit-Stufe stehen genau
-# die Haken mit `-full`-Zwilling in SKIP (sie laufen in der Push-Stufe voll), die Push-Stufe laeuft ohne diese Liste (shellcheck-full ruft prek
-# selbst auf und erbte sie), ein vorhandenes SKIP bleibt erhalten, und ein roter Lauf einer Stufe macht das Skript rot.
+# pre_push_check.ps1 mit einer prek-Attrappe auf dem PATH (protokolliert Argumente und SKIP, prueft nichts): Commit-, manual- und Push-Stufe
+# laufen nacheinander, in der Commit-Stufe stehen genau die Haken mit `-full`-Zwilling in SKIP (der Zwilling prueft voll), die anderen Stufen
+# laufen ohne diese Liste, ein vorhandenes SKIP bleibt erhalten, und ein roter Lauf einer Stufe macht das Skript rot.
 # Usage: .\scripts\dev\pre_push_check_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle. Kein Docker, kein Netz.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -31,16 +31,18 @@ try {
     }
 
     $r = Invoke-Check '' 'nie-rot'
-    Check 'zwei Laeufe, Commit-Stufe zuerst' ($r.Calls.Count -eq 2 -and $r.Calls[0] -match '--hook-stage pre-commit' -and $r.Calls[1] -match '--hook-stage pre-push') ($r.Calls -join ' ## ')
+    Check 'drei Laeufe: Commit-, manual-, Push-Stufe' ($r.Calls.Count -eq 3 -and $r.Calls[0] -match '--hook-stage pre-commit' -and $r.Calls[1] -match '--hook-stage manual' -and $r.Calls[2] -match '--hook-stage pre-push') ($r.Calls -join ' ## ')
     $skip1 = @(($r.Calls[0] -split '\|SKIP=')[1] -split ',' | Where-Object { $_ })
-    Check "Commit-Stufe ueberspringt genau die $($twins.Count) Haken mit -full-Zwilling" ($twins.Count -ge 7 -and (@($skip1 | Sort-Object) -join ',') -ceq ($twins -join ',')) "SKIP=$($skip1 -join ',')"
-    Check 'Push-Stufe laeuft ohne SKIP' (($r.Calls[1] -split '\|SKIP=')[1] -eq '') $r.Calls[1]
-    Check 'beide gruen -> Exit 0' ($r.Code -eq 0) "Exit $($r.Code)"
+    Check "Commit-Stufe ueberspringt genau die $($twins.Count) Haken mit -full-Zwilling" ((@($skip1 | Sort-Object) -join ',') -ceq ($twins -join ',')) "SKIP=$($skip1 -join ',')"
+    Check 'manual- und Push-Stufe laufen ohne SKIP' (($r.Calls[1] -split '\|SKIP=')[1] -eq '' -and ($r.Calls[2] -split '\|SKIP=')[1] -eq '') ($r.Calls -join ' ## ')
+    Check 'alle gruen -> Exit 0' ($r.Code -eq 0) "Exit $($r.Code)"
 
     $r = Invoke-Check 'gitleaks' 'nie-rot'
-    Check 'vorhandenes SKIP gilt in beiden Stufen weiter' ((($r.Calls[0] -split '\|SKIP=')[1] -split ',') -ccontains 'gitleaks' -and ($r.Calls[1] -split '\|SKIP=')[1] -ceq 'gitleaks') ($r.Calls -join ' ## ')
+    Check 'vorhandenes SKIP gilt in allen Stufen weiter' ((($r.Calls[0] -split '\|SKIP=')[1] -split ',') -ccontains 'gitleaks' -and ($r.Calls[1] -split '\|SKIP=')[1] -ceq 'gitleaks' -and ($r.Calls[2] -split '\|SKIP=')[1] -ceq 'gitleaks') ($r.Calls -join ' ## ')
     $r = Invoke-Check '' 'pre-commit'
-    Check 'rote Commit-Stufe -> Exit 1, Push-Stufe laeuft trotzdem' ($r.Code -eq 1 -and $r.Calls.Count -eq 2) "Exit $($r.Code)"
+    Check 'rote Commit-Stufe -> Exit 1, die anderen Stufen laufen trotzdem' ($r.Code -eq 1 -and $r.Calls.Count -eq 3) "Exit $($r.Code)"
+    $r = Invoke-Check '' 'manual'
+    Check 'rote manual-Stufe -> Exit 1' ($r.Code -eq 1) "Exit $($r.Code)"
     $r = Invoke-Check '' 'pre-push'
     Check 'rote Push-Stufe -> Exit 1' ($r.Code -eq 1) "Exit $($r.Code)"
 } finally {

@@ -6,7 +6,7 @@
 # (.claude/substrate_reservations.txt).
 #
 # Der Name ist der Container, den die Session setzt ($env:N8NTEST_CONTAINER); ein -Parallel-Lauf von run_free_gates.ps1 braucht
-# zusaetzlich <Name>-b (zweiter Platz, bei Limit 2 sperrt er alles andere). Die Leitung sagt zu, die wartende Session darf mit
+# zusaetzlich <Name>-b (zweiter Platz; bei einer Grenze von 2 sperrt er alles andere). Die Leitung sagt zu, die wartende Session darf mit
 # demselben Kommando selbst reservieren (-By = ihr Name) -- aber erst nach der Zusage. -List zeigt neben den Reservierungen die
 # laufenden Substrate; -List und -DbPort/-FreeDbPort lesen `docker ps` (nur lesend), -Container und -Release fassen Docker nicht an.
 #
@@ -87,6 +87,7 @@ if ($List) {
     Write-Host 'Laufende Substrate:'
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { Write-Host '  Docker nicht verfuegbar'; exit 0 }
     $running = @(Get-RunningSubstrates)
+    Write-Host ('  Grenze: {0} Plaetze (scripts/dev/test_capacity.ps1)' -f (Get-SubstrateMaxParallel))
     if (-not $running.Count) { Write-Host '  keine' }
     foreach ($s in $running) { Write-Host ('  {0}  {1}  {2}' -f $s.Name, $s.Status, $s.Worktree) }
     exit 0

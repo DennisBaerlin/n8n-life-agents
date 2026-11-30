@@ -150,7 +150,7 @@ foreach ($f in (Get-ChildItem (Join-Path $RepoRoot 'tests\agent\*\cron_text_case
 }
 if ($Id) { $cases = @($cases | Where-Object { $_.id -eq $Id }) }
 if ($cases.Count -eq 0) { throw "Keine cron_text-Faelle gefunden (Filter '$Id')." }
-$wfList = Invoke-N8nGet 'workflows?limit=250'
+$wfList = Get-N8nWorkflows
 
 # Schnellweg-Vorbereitung: Crons senden an die Owner-chat_id, die der Deploy beim Einspielen einsetzt
 # (__OWNER_CHAT_ID__ -> DB-Owner nach dem Pairing, sonst die .env). Der Schnellweg spielt je Fall nichts ein

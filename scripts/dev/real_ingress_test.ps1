@@ -134,7 +134,7 @@ function Get-NodeOutputText([object]$Exec, [string]$Node) {
 }
 
 # --- Echten Telegram-Trigger-Webhook des Orchestrators aufloesen (robust gegen Rebuild) -------------
-$wfList = Invoke-N8nGet 'workflows?limit=200'
+$wfList = Get-N8nWorkflows
 $orchWf = $wfList.data | Where-Object { $_.name -eq 'agent.orchestrator.main_route' } | Select-Object -First 1
 if (-not $orchWf) { throw "Workflow 'agent.orchestrator.main_route' nicht gefunden (Substrat deployt?)." }
 $OrchWfId = $orchWf.id

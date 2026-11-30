@@ -76,7 +76,7 @@ function Send-HarnessPost([string]$Path, [hashtable]$Body, [int]$TimeoutSec = 4)
 }
 
 # Gate-Workflow-id (Laufzeit == getrackte id, import:workflow behaelt sie; trotzdem dynamisch via Name).
-$wfList = Invoke-N8nGet 'workflows?limit=200'
+$wfList = Get-N8nWorkflows
 $gateWfId = ($wfList.data | Where-Object { $_.name -eq $GateName } | Select-Object -First 1).id
 if (-not $gateWfId) { throw "Workflow '$GateName' nicht gefunden (Substrat deployt?)." }
 

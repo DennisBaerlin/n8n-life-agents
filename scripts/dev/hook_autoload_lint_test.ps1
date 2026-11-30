@@ -2,7 +2,7 @@
 # Fehl- und Gutfaelle von scripts/hook_autoload_lint.ps1 in einem Wegwerf-Baum (-Root): ein Befehl, den Windows PowerShell 5.1 per Autoload holt
 # (Get-FileHash, Expand-Archive, ...), muss im Hook-Skript und in einem von ihm eingebundenen Skript rot werden; ein Kommentar, eine Zeichenkette,
 # ein Skript ausserhalb des Hook-Umfelds und die Ausnahme gruen. Dazu das Dateifilter-Gesetz: ein zu enger files-Filter eines Pruef-Hakens, eine fehlende
-# Bibliothek, ein ungedeckter Pfad, ls-files ohne Vermerk, ein fehlender -full-Zwilling und verwaiste Ausnahmen sind rot. Kein Docker, kein git.
+# Bibliothek, ein ungedeckter Pfad, ls-files ohne Vermerk, ein fehlender -full-Zwilling bei -Staged, ein doppelter Zwilling ohne -Staged und verwaiste Ausnahmen sind rot. Kein Docker, kein git.
 # Usage: .\scripts\dev\hook_autoload_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle. Die Autoload-Faelle gelten nur in Windows
 # PowerShell 5.1 (wie das Gesetz) und werden unter PowerShell 7 uebersprungen.
 . (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
@@ -45,8 +45,8 @@ Test-Case 'Ausnahme ohne Grund ist rot' @{ $cfg = $hook; $S = "Get-FileHash x   
 # Zusammengesetzt wie oben, auch fuer Eintraege und erwartete Meldungsteile.
 $DocX = 'docs' + '/x.md'; $SqlX = 'packages/core/db' + '/x.sql'; $LibX = "$D/lib/hilfe.ps1"; $Probe = "$D/probe_lint.ps1"
 $L = "$D/probe_lint.ps1"
-$twin = "      - id: probe-lint-full`n        entry: pwsh -NoProfile -File $L`n        always_run: true`n        stages: [pre-push]`n"
-function New-Cfg([string]$Files, [string]$Notes = '', [string]$Twin = $twin) {
+$twin = "      - id: probe-lint-full`n        entry: pwsh -NoProfile -File $L`n        always_run: true`n        stages: [manual]`n"
+function New-Cfg([string]$Files, [string]$Notes = '', [string]$Twin = '') {
     "      - id: probe-lint`n$Notes        entry: pwsh -NoProfile -File $L`n        files: $Files`n`n$Twin"
 }
 $reads = "`$a = Join-Path `$Root 'packages'`n"
@@ -72,13 +72,21 @@ Test-Filter 'read-ok ohne Grund ist rot' (New-Cfg $wide "        # read-ok: docs
 Test-Filter 'verwaistes read-ok ist rot' (New-Cfg $wide "        # read-ok: packages -- alt`n") $true 'verwaist'
 Test-Filter 'ls-files ohne Vermerk ist rot' (New-Cfg $wide) $true 'ls-files-ok' @{ $L = ($reads + "`$t = git ls-files`n") }
 Test-Filter 'ls-files mit Vermerk ist gruen' (New-Cfg $wide "        # ls-files-ok: Filter deckt die Endungen`n") $false '' @{ $L = ($reads + "`$t = git ls-files`n") }
-Test-Filter 'ohne -full-Zwilling rot' (New-Cfg $wide '' '') $true 'probe-lint-full'
-Test-Filter 'no-full mit Grund ersetzt den Zwilling' (New-Cfg $wide "        # no-full: eigener CI-Job`n" '') $false ''
-Test-Filter 'Zwilling mit anderer Stufe ist rot' (New-Cfg $wide '' ($twin -replace 'pre-push', 'manual')) $true 'Zwilling braucht'
+# Zwilling: den vollen Lauf macht die CI (--all-files); nur ein -Staged-Aufruf braucht einen (Stufe manual) oder no-full.
+function New-StagedCfg([string]$Notes = '', [string]$Twin = '') { (New-Cfg $wide $Notes $Twin) -replace '(entry: [^\n]*probe_lint\.ps1)\n        files', "`$1 -Staged`n        files" }
+Test-Filter 'ohne -Staged: Zwilling doppelt den CI-Lauf, rot' (New-Cfg $wide '' $twin) $true 'doppelt den CI-Lauf'
+Test-Filter 'ohne -Staged: no-full ist verwaist' (New-Cfg $wide "        # no-full: eigener CI-Job`n") $true 'verwaist'
+Test-Filter '-Staged ohne Zwilling rot' (New-StagedCfg) $true 'probe-lint-full'
+Test-Filter '-Staged mit Zwilling in der Stufe manual gruen' (New-StagedCfg '' $twin) $false ''
+Test-Filter '-Staged: no-full mit Grund ersetzt den Zwilling' (New-StagedCfg "        # no-full: ohne Gestagtes prueft das Skript alles`n") $false ''
+Test-Filter 'Zwilling mit Stufe pre-push ist rot' (New-StagedCfg '' ($twin -replace 'manual', 'pre-push')) $true 'Zwilling braucht'
+function New-ManualCfg([string]$Files, [string]$Twin = '') { (New-Cfg $Files '' $Twin) -replace '(        files: [^\n]*\n)', "`$1        stages: [manual]`n" }
+Test-Filter 'Stufe manual: Filter deckt alles Gelesene, gruen' (New-ManualCfg $wide) $false ''
+Test-Filter 'Stufe manual: zu enger Filter bleibt rot' (New-ManualCfg '^(packages/core/db/|scripts/probe_lint\.ps1$)') $true "liest 'packages'"
+Test-Filter 'Stufe manual: Zwilling doppelt die CI, rot' (New-ManualCfg $wide $twin) $true 'doppelt sie'
 Test-Filter 'always_run-Haken braucht keinen Zwilling' "      - id: probe-lint`n        entry: pwsh -NoProfile -File $L`n        always_run: true`n" $false ''
 Test-Filter 'Test-Haken (kein Pruef-Skript) bleibt unberuehrt' "      - id: probe-test`n        entry: pwsh -NoProfile -File $S`n        files: ^nichts$`n" $false '' @{ $S = $reads }
-Test-Filter 'Zwilling mit anderen Argumenten ist rot' (New-Cfg $wide '' ($twin -replace 'probe_lint\.ps1', 'probe_lint.ps1 -Nur')) $true 'Zwilling braucht'
-Test-Filter 'Zwilling ohne -Staged ist derselbe Aufruf' ((New-Cfg $wide) -replace '(entry: [^\n]*probe_lint\.ps1)\n        files', "`$1 -Staged`n        files") $false ''
+Test-Filter 'Zwilling mit anderen Argumenten ist rot' (New-StagedCfg '' ($twin -replace 'probe_lint\.ps1', 'probe_lint.ps1 -Nur')) $true 'Zwilling braucht'
 Test-Filter 'Datei in der Wurzel zaehlt' (New-Cfg $wide) $true "liest '.env.example'" @{ $L = ($reads + "`$f = '.env.example'`n"); '.env.example' = 'A=1' }
 Test-Filter '$PSScriptRoot ist der Skriptordner, nicht die Wurzel' (New-Cfg $wide) $true "liest 'scripts/build/x.json'" @{ $L = ($reads + "`$f = Join-Path `$PSScriptRoot 'build\x.json'`n"); "$D/build/x.json" = '{}' }
 Test-Filter 'Filter mit falscher Gross-/Kleinschreibung ist rot' (New-Cfg '^(Packages/|scripts/probe_lint\.ps1$)') $true "liest 'packages'"

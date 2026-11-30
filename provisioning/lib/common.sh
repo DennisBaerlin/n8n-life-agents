@@ -1182,11 +1182,11 @@ _owner_chat_id_db() {
 }
 
 # _wf_live_pages <query> <jq-filter> — GET /workflows?<query> ueber alle Seiten (limit <= 250, nextCursor), jede Seite
-#   durch <jq-filter> (auf das Seiten-Objekt). rc1 bei jedem Fehler.
+#   durch <jq-filter> (auf das Seiten-Objekt). rc1 bei jedem Fehler. _WF_KEY/_WF_URL/_WF_MAXTIME: anderer Schluessel, Adresse, Zeitgrenze.
 _wf_live_pages() {
   local query="$1" filter="$2" cursor='' page
   while :; do
-    page="$(n8n_api_curl "$N8N_API_KEY" "$N8N_URL/api/v1/workflows?${query}&limit=250${cursor:+&cursor=$cursor}" -fsS 2>/dev/null)" || return 1
+    page="$(n8n_api_curl "${_WF_KEY:-$N8N_API_KEY}" "${_WF_URL:-$N8N_URL}/api/v1/workflows?${query}&limit=250${cursor:+&cursor=$cursor}" -fsS ${_WF_MAXTIME:+--max-time "$_WF_MAXTIME"} 2>/dev/null)" || return 1
     printf '%s' "$page" | jq -r "$filter" 2>/dev/null || return 1
     cursor="$(printf '%s' "$page" | jq -r '.nextCursor // empty | @uri' 2>/dev/null)" || return 1
     [ -n "$cursor" ] || return 0
@@ -1665,9 +1665,9 @@ hitl_chat_reachable() {
 }
 
 # n8n_orchestrator_state <api-key> <base-url> -> "<id><TAB><true|false>" des Orchestrator-Workflows
-# (Telegram-Trigger) oder leer (API nicht erreichbar / Workflow fehlt). `.active|tostring` vor `//`:
-# sonst fiele ein rohes JSON-false auf `empty` zurueck.
+# (Telegram-Trigger) oder leer (API nicht erreichbar / Workflow fehlt). Alle Seiten (_wf_live_pages), je Seite hoechstens
+# 5 s; `.active|tostring`, damit ein JSON-false als Text ankommt.
 n8n_orchestrator_state() {
-  n8n_api_curl "$1" "$2/api/v1/workflows?limit=250" -fsS --max-time 5 2>/dev/null \
-    | jq -r 'first(.data[]? | select(.name | test("orchestrator")) | "\(.id)\t\(.active | tostring)") // empty' 2>/dev/null || true
+  _WF_KEY="$1" _WF_URL="$2" _WF_MAXTIME=5 _wf_live_pages 'excludePinnedData=true' \
+    '.data[]? | select(.name | test("orchestrator")) | "\(.id)\t\(.active | tostring)"' 2>/dev/null | head -n 1 || true
 }

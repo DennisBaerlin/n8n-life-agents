@@ -34,7 +34,7 @@ function Invoke-Sql([string]$Sql) { Invoke-SqlViaTempFile -Container $Container 
 function Assert-That([bool]$Cond, [string]$Msg) { if (-not $Cond) { throw $Msg } }
 function Assert-Equal($Actual, $Expected, [string]$Msg) { if ("$Actual" -ne "$Expected") { throw "${Msg}: erwartet '$Expected', ist '$Actual'" } }
 
-$wf = (Invoke-RestMethod -Uri "$N8nUrl/api/v1/workflows?limit=250" -Headers @{ 'X-N8N-API-KEY' = $ApiKey } -Method Get).data |
+$wf = (Get-N8nWorkflowList -Get { param($p) Invoke-RestMethod -Uri "$N8nUrl/api/v1/$p" -Headers @{ 'X-N8N-API-KEY' = $ApiKey } -Method Get }).data |
     Where-Object { $_.name -eq 'agent.monitor.cron_check_triggers' } | Select-Object -First 1
 if (-not $wf) { throw 'Workflow agent.monitor.cron_check_triggers fehlt.' }
 
@@ -208,7 +208,7 @@ $Cases = @(
     Assert-That (-not ($raw -match '(?<!\\)[_*]')) "unescaped Zeichen im Payload: $raw"
  } }
  @{ id='mf14'; name='Anlegen scheitert an der Probe'; run={
-    $target = (Invoke-RestMethod -Uri "$N8nUrl/api/v1/workflows?limit=250" -Headers @{ 'X-N8N-API-KEY' = $ApiKey } -Method Get).data
+    $target = (Get-N8nWorkflowList -Get { param($p) Invoke-RestMethod -Uri "$N8nUrl/api/v1/$p" -Headers @{ 'X-N8N-API-KEY' = $ApiKey } -Method Get }).data
     $mon = $target | Where-Object { $_.name -eq 'agent.monitor' } | Select-Object -First 1
     $tool = $target | Where-Object { $_.name -eq 'agent.tool_create_monitor_trigger' } | Select-Object -First 1
     $base = Get-MaxExecId -WfId $mon.id -BridgeUrl $N8nUrl -ApiKey $ApiKey

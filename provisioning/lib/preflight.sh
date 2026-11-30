@@ -45,9 +45,9 @@ preflight() {
   fi
   if [ "$vol_need" -gt 0 ]; then ok "Freier Speicher für die Sicherung (${UPGRADE_STATE_DIR}): ${vol_mb:-?} MB (nötig: ${vol_need} MB)"; fi
 
-  # Ausgehendes HTTPS (Stichprobe: deb.debian.org).
-  if ! curl -fsS --max-time 10 -o /dev/null https://deb.debian.org 2>/dev/null; then
-    warn "Kein HTTPS zu deb.debian.org erreichbar — apt-Downloads könnten scheitern."
+  # Ausgehendes HTTPS (Stichprobe: die Release-Quelle, aus der Update-Check und Release-Download kommen).
+  if ! curl -fsS --max-time 10 -o /dev/null "$PROVISION_GH_API" 2>/dev/null; then
+    warn "Kein HTTPS zu ${PROVISION_GH_API} erreichbar — Update-Check und Release-Download könnten scheitern."
   fi
 
   # UTF-8-Gesetz vor jedem Eingriff: eine bestehende Nicht-UTF8-App-DB bricht hier ab, bevor upgrade_prepare n8n

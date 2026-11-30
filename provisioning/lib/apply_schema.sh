@@ -31,27 +31,45 @@ LA_SCHEMA_BASELINE='core:V042 finance:V045 career:V008 estate:V004 paperless:V00
 LA_SCHEMA_BASELINE_RELEASE='v0.51.0-rc.8'
 
 # schema_baseline_missing -> installierte Pakete (Leerzeichen-Liste) mit einem Ledger-Eintrag UNTER ihrer Baseline, aber ohne
-#   den Baseline-Eintrag selbst; leer = alles gut. Nur unter der Baseline zaehlt: eine frische Installation traegt nur
-#   Eintraege darueber (z. B. core:V043), die geloeschten Dateien hat sie nie gesehen. Frisch (kein Postgres, keine DB, kein
-#   Ledger) laeuft durch. Nur Pakete aus core.package_registry (Core immer): ein mit --keep-data abgebautes Paket haelt sonst
-#   jedes Update an. Die Abfrage steht in schema_baseline_missing.sql (dort auch ihr Test). Nicht lesbar -> leer (der Lauf
-#   bricht dann ohnehin an der DB ab, nie auf Verdacht).
+#   den Baseline-Eintrag selbst; leer = alles gut, '?' = Stand nicht bestimmbar. Nur unter der Baseline zaehlt: eine frische
+#   Installation traegt nur Eintraege darueber (z. B. core:V043), die geloeschten Dateien hat sie nie gesehen. Frisch (keine
+#   VERSION und kein laufendes Postgres, keine App-DB, kein Ledger) laeuft durch. Eine bestehende Installation mit
+#   angehaltenem Postgres startet ihn fuer die Pruefung (das aendert keine Daten); jeder Lese- oder Abfragefehler ergibt '?',
+#   nie leer. Nur Pakete aus core.package_registry (Core immer): ein mit --keep-data abgebautes Paket haelt sonst jedes Update
+#   an. Die Abfrage steht in schema_baseline_missing.sql (dort auch ihr Test).
 schema_baseline_missing() {
-  svc_is_active postgresql || return 0
-  pg_su_psql -X -tA -d "${N8N_DB_NAME:-n8n}" -v baseline="$LA_SCHEMA_BASELINE" \
-    -f "$(dirname "${BASH_SOURCE[0]}")/schema_baseline_missing.sql" 2>/dev/null | tr -d '\r' | head -n1 || true
+  local db="${N8N_DB_NAME:-n8n}" out
+  if ! svc_is_active postgresql; then
+    [ -e "$(lifeagents_version_marker)" ] || return 0
+    { svc_up postgresql && rt_wait_healthy "$LA_PG_CONTAINER" 180 && pg_wait_ready 30; } >/dev/null 2>&1 || { printf '?'; return 0; }
+  fi
+  out="$(pg_su_psql -X -tA -v ON_ERROR_STOP=1 -d postgres -c "SELECT count(*) FROM pg_database WHERE datname = '${db}'" 2>/dev/null)" \
+    || { printf '?'; return 0; }
+  [ "$(printf '%s' "$out" | tr -d '\r[:space:]')" = 1 ] || return 0
+  out="$(pg_su_psql -X -tA -v ON_ERROR_STOP=1 -d "$db" -v baseline="$LA_SCHEMA_BASELINE" \
+           -f "$(dirname "${BASH_SOURCE[0]}")/schema_baseline_missing.sql" 2>/dev/null)" || { printf '?'; return 0; }
+  # Nur die Marker-Zeile zaehlt (sonst liest ein Hinweis von psql als Paketliste); fehlt sie, ist der Stand unbekannt.
+  case "$out" in *baseline-missing:*) ;; *) printf '?'; return 0 ;; esac
+  printf '%s\n' "$out" | tr -d '\r' | sed -n 's/^baseline-missing: *//p' | tail -n1 | tr -d '\n'
 }
 
-# schema_baseline_guard — vor der ersten Aenderung (provision.sh nach preflight): eine Installation unter der Baseline bricht
-#   ab, statt mit fehlenden Umbauten weiterzulaufen. Grund master_image + changed=false wie classic_install_guard: auch eine
-#   alte DB meldet das als „nichts geaendert, kein Neuversuch“. Test: tests/mock_runtime/cases.sh (BL.*).
+# schema_baseline_guard — vor der ersten Aenderung (provision.sh direkt nach load_install_env, vor jeder Frage und jedem
+#   Schreiben nach core.env): eine Installation unter der Baseline bricht ab, statt mit fehlenden Umbauten weiterzulaufen.
+#   Grund master_image + changed=false wie classic_install_guard: auch eine alte DB meldet das als „kein Neuversuch“. Nach
+#   einem master-Wechsel laeuft schon das neue Abbild; die Daten sind trotzdem unveraendert, und VERSION nennt weiter den
+#   alten Stand, darum nimmt `lifeagents update --version <Pflicht-Zwischenstand>` danach den Zwischenschritt an.
+#   Test: tests/mock_runtime/cases.sh (BL.*).
 schema_baseline_guard() {
   local miss
   miss="$(schema_baseline_missing)"
   [ -n "$miss" ] || return 0
   result_set changed false
+  if [ "$miss" = '?' ]; then
+    log "Datenbank-Grundstand nicht lesbar (Baseline ${LA_SCHEMA_BASELINE})."
+    die_because master_image "Das Update wurde vor dem Einspielen angehalten, deine Daten sind unverändert: der Stand der Datenbank ließ sich nicht prüfen. Diagnose: lifeagents doctor."
+  fi
   log "Datenbank-Grundstand fehlt fuer: ${miss} (Baseline ${LA_SCHEMA_BASELINE})."
-  die_because master_image "Das Update wurde nicht gestartet, es wurde nichts verändert. Diese Installation ist zu alt für den direkten Sprung. Erst 'lifeagents update --version ${LA_SCHEMA_BASELINE_RELEASE}' ausführen, danach das Update noch einmal starten."
+  die_because master_image "Das Update wurde vor dem Einspielen angehalten, deine Daten sind unverändert. Diese Installation ist zu alt für den direkten Sprung. Erst 'lifeagents update --version ${LA_SCHEMA_BASELINE_RELEASE}' ausführen, danach das Update noch einmal starten."
 }
 
 # _schema_psql … — psql als postgres-Superuser gegen die n8n-DB. Peer-Auth am Socket,

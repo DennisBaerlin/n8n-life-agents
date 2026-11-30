@@ -279,15 +279,15 @@ lifeagents_help_url() {
 
 # heartbeat_record <signal> <status> [busy_s] [extra-json] — Lebenszeichen des Hintergrund-Teils (core.fn_heartbeat_record,
 #   Waechter core.cron_heartbeat_watch). Signale: loop (update --run-requested), check (Release-Check), backup (backup auto).
-#   Nie fatal und nie lange: Verbindung 5 s, Sperre 2 s, Anweisung 5 s; ein Fehler steht nur im Log, denn ein Beat darf den
-#   Lauf, den er meldet, weder aufhalten noch abbrechen. Der Hilfe-Link geht mit jedem Beat mit. Immer rc 0.
+#   Nie fatal, nie lange (Verbindung 5 s, Sperre 2 s, Anweisung 5 s; Fehler nur ins Log). runtime nur fuer die DB-Funktion
+#   vor V043 (verlangt ihn; der neue master spricht bis zum Einspielen mit ihr, die heutige ignoriert ihn). Immer rc 0.
 heartbeat_record() {
   local sig="$1" status="$2" busy="${3:-}" extra="${4:-}" p
   [ -n "$extra" ] || extra='{}'
   lifeagents_db_name >/dev/null 2>&1 || return 0
   p="$(jq -nc --arg s "$sig" --arg st "$status" --arg b "$busy" \
          --arg h "$(lifeagents_help_url)" --argjson x "$extra" \
-         '{signal:$s, status:$st, help_url:$h} + (if $b == "" then {} else {busy_s:($b|tonumber)} end) + $x' \
+         '{signal:$s, status:$st, help_url:$h, runtime:"compose"} + (if $b == "" then {} else {busy_s:($b|tonumber)} end) + $x' \
          2>/dev/null)" || { log "Lebenszeichen ${sig}/${status}: Eingabe nicht lesbar."; return 0; }
   # connect_timeout in der Verbindungs-Zeichenkette: PGCONNECT_TIMEOUT erreicht psql im Docker-Verbund nicht (docker exec
   # reicht die Umgebung nicht weiter).

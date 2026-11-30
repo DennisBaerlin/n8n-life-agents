@@ -295,6 +295,7 @@ main() {
   # interaktiv erfragen (nur Release+TTY). Vor derive_network_config — DOMAIN bestimmt die
   # Ingress-/WEBHOOK_URL-Ableitung (Public-HTTPS vs. dev/:80).
   load_install_env
+  schema_baseline_guard   # Bestand unter dem Datenbank-Grundstand: Abbruch vor jeder Frage und Aenderung (apply_schema.sh)
 
   # `lifeagents update` reicht leere Args durch -> ohne Persistenz liefe jedes Prod-Update als PROFILE=dev
   # und die release-gegateten Schritte (collect_release_inputs = Host-Key-Nachprompt neuer Releases,
@@ -401,7 +402,6 @@ main() {
 
   ui_step 'System prüfen' preflight
   preflight
-  schema_baseline_guard   # Bestand unter dem Datenbank-Grundstand: Abbruch vor der ersten Aenderung (apply_schema.sh)
   ui_step_done "$(_preflight_summary)"
   ui_step 'Basis-Pakete installieren' base
   result_set changed true   # ab hier aendert der Lauf das System (Fehler-Hilfe: nicht mehr "nichts geaendert")

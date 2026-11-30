@@ -2161,22 +2161,31 @@ uv_unset() (
 eq UV.keine-ungesetzte-variable '' "$(uv_unset)"
 
 # BL: Datenbank-Grundstand (schema_baseline_guard, lib/apply_schema.sh): eine Installation unter der Baseline bricht vor
-# der ersten Aenderung ab (master_image, changed=false, Satz nennt den Pflicht-Zwischenstand); ohne Postgres, ohne Fund
-# laeuft der Lauf weiter. Die Abfrage selbst (schema_baseline_missing.sql) prueft der DB-Test gegen ein echtes Ledger.
-bl_guard() (   # bl_guard <pg-laeuft 0|1> <psql-ausgabe> -> "<rc>|<status>|<reason_code>|<changed>|<satz?>"
+# der ersten Aenderung ab (master_image, changed=false, Satz nennt den Pflicht-Zwischenstand); ein nicht lesbarer Stand
+# bricht ebenso ab, nie durchwinken; eine bestehende Installation mit angehaltenem Postgres startet ihn fuer die Pruefung;
+# frisch (keine VERSION, kein Postgres) und ohne Fund laeuft der Lauf weiter. Die Abfrage selbst
+# (schema_baseline_missing.sql) prueft der DB-Test gegen ein echtes Ledger.
+bl_guard() (   # bl_guard <pg-laeuft 0|1> <abfrage-ausgabe|FAIL> [version-da 0|1] -> "<rc>|<status>|<reason_code>|<changed>|<satz>|<gestartet>"
   # real-path-test: tests/db/core/test_schema_baseline_missing.sql (dieselbe Abfrage-Datei gegen das echte Ledger der Test-DB)
-  rm -f "$W/bl.result"; export LIFEAGENTS_RESULT_FILE="$W/bl.result" BL_PG="$1" BL_OUT="$2"
+  rm -f "$W/bl.result" "$W/bl.started" "$W/bl.VERSION"; [ "${3:-0}" = 1 ] && : > "$W/bl.VERSION"
+  export LIFEAGENTS_RESULT_FILE="$W/bl.result" BL_PG="$1" BL_OUT="$2" BL_W="$W"
   local rc=0 err
   err="$(bash -c '. "$1/provisioning/lib/common.sh"; . "$1/provisioning/lib/apply_schema.sh"
-    svc_is_active() { [ "$BL_PG" = 1 ]; }; pg_su_psql() { printf "%s\n" "$BL_OUT"; }
+    svc_is_active() { [ "$BL_PG" = 1 ]; }; lifeagents_version_marker() { printf "%s/bl.VERSION" "$BL_W"; }
+    svc_up() { : > "$BL_W/bl.started"; }; rt_wait_healthy() { :; }; pg_wait_ready() { :; }
+    pg_su_psql() { case "$*" in *pg_database*) echo 1 ;; *) [ "$BL_OUT" != FAIL ] || return 3; printf "x\nbaseline-missing: %s\n" "$BL_OUT" ;; esac; }
     schema_baseline_guard' _ "$ROOT" 2>&1)" || rc=$?
-  printf '%s|%s|%s|%s|%s' "$rc" "$(read_env_value "$W/bl.result" status 2>/dev/null)" \
+  printf '%s|%s|%s|%s|%s|%s' "$rc" "$(read_env_value "$W/bl.result" status 2>/dev/null)" \
     "$(read_env_value "$W/bl.result" reason_code 2>/dev/null)" "$(read_env_value "$W/bl.result" changed 2>/dev/null)" \
-    "$(case "$err" in *'update --version v0.51.0-rc.8'*'core finance'*|*'core finance'*'update --version v0.51.0-rc.8'*) printf satz ;; esac)"
+    "$(case "$err" in *'update --version v0.51.0-rc.8'*'core finance'*|*'core finance'*'update --version v0.51.0-rc.8'*) printf satz ;;
+       *'nicht prüfen'*) printf unlesbar ;; esac)" "$([ -e "$W/bl.started" ] && printf ja)"
 )
-eq BL.zu-alt-bricht-ab '1|failed|master_image|false|satz' "$(bl_guard 1 'core finance')"
-eq BL.aktuell-laeuft-durch '0||||' "$(bl_guard 1 '')"
-eq BL.ohne-postgres-frisch '0||||' "$(bl_guard 0 'core')"
+eq BL.zu-alt-bricht-ab '1|failed|master_image|false|satz|' "$(bl_guard 1 'core finance')"
+eq BL.aktuell-laeuft-durch '0|||||' "$(bl_guard 1 '')"
+eq BL.ohne-postgres-frisch '0|||||' "$(bl_guard 0 'core' 0)"
+eq BL.postgres-aus-bestand-startet-und-prueft '1|failed|master_image|false|satz|ja' "$(bl_guard 0 'core finance' 1)"
+eq BL.abfrage-fehler-bricht-ab '1|failed|master_image|false|unlesbar|' "$(bl_guard 1 FAIL)"
+eq BL.ledger-unbekannt-bricht-ab '1|failed|master_image|false|unlesbar|' "$(bl_guard 1 '?')"
 
 # TP: Adressen des eigenen Reverse Proxys (lib/trusted_proxies.sh, Weg proxy aus der Antwort-Datei): gueltig wird
 # normalisiert (/32 weg, Netz auf Netzadresse, Enthaltenes und Doppeltes faellt weg, leer = 127.0.0.1), ungueltig = rc 1.

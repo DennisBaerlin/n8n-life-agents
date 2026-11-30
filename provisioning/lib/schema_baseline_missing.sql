@@ -1,13 +1,19 @@
 -- schema_baseline_missing.sql -- Abfrage von schema_baseline_missing (lib/apply_schema.sh): installierte Pakete mit einem
--- Ledger-Eintrag UNTER ihrer Baseline, aber ohne den Baseline-Eintrag selbst (Spalte missing, Leerzeichen-Liste, leer =
--- alles gut). psql-Variable baseline = LA_SCHEMA_BASELINE ('core:V042 finance:V045 ...').
--- Reines SQL ohne Funktion: eine alte DB kennt keine Funktion dieses Stands. Nur Pakete aus core.package_registry (Core
--- immer). Unpraefixte Alt-Schluessel ('V042' mit package='core') zaehlen mit. Fehlt core.schema_version oder
--- core.package_registry, scheitert schon die Planung: dann bleibt bl_missing leer (frisch, nie auf Verdacht abweisen).
--- Ergebnis per \gset in bl_missing und als eine Zeile per \echo: der Test liest die Variable (psql merkt sich die letzte
--- Abfrage nur innerhalb der eingebundenen Datei), der Installer die Zeile.
+-- Ledger-Eintrag UNTER ihrer Baseline, aber ohne den Baseline-Eintrag selbst (Leerzeichen-Liste, leer = alles gut, '?' =
+-- Stand nicht bestimmbar). psql-Variable baseline = LA_SCHEMA_BASELINE ('core:V042 finance:V045 ...').
+-- Reines SQL ohne Funktion: eine alte DB kennt keine Funktion dieses Stands. Ohne core.schema_version ist die DB frisch
+-- (leer); ein Ledger ohne core.package_registry ist kein bekannter Stand ('?', der Aufrufer bricht ab statt durchzuwinken).
+-- Nur Pakete aus core.package_registry (Core immer). Unpraefixte Alt-Schluessel ('V042' mit package='core') zaehlen mit.
+-- Ergebnis per \gset in bl_missing und als Zeile 'baseline-missing: <liste>' per \echo: der Test liest die Variable
+-- (psql merkt sich die letzte Abfrage nur innerhalb der eingebundenen Datei), der Installer die Zeile. Der Aufrufer setzt ON_ERROR_STOP: ein
+-- Abfragefehler endet mit Exit != 0, nie mit einem leeren Ergebnis.
 -- Test: tests/db/core/test_schema_baseline_missing.sql (bindet diese Datei per \ir ein).
 \set bl_missing ''
+SELECT to_regclass('core.schema_version') IS NOT NULL AS bl_ledger,
+       to_regclass('core.package_registry') IS NOT NULL AS bl_registry
+\gset
+\if :bl_ledger
+\if :bl_registry
 SELECT COALESCE(string_agg(b.pkg, ' ' ORDER BY b.pkg), '') AS missing
   FROM (SELECT split_part(e, ':', 1) AS pkg, split_part(e, ':', 2) AS ver
           FROM regexp_split_to_table(:'baseline', '\s+') AS e
@@ -20,4 +26,8 @@ SELECT COALESCE(string_agg(b.pkg, ' ' ORDER BY b.pkg), '') AS missing
                     WHERE s.kind = 'versioned' AND s.package = b.pkg
                       AND s.version IN (b.pkg || ':' || b.ver, b.ver))
 \gset bl_
-\echo :bl_missing
+\else
+\set bl_missing '?'
+\endif
+\endif
+\echo 'baseline-missing:' :bl_missing

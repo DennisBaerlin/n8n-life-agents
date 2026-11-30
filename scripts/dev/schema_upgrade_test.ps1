@@ -324,7 +324,12 @@ try {
     # Baseline-Schutz am echten Ledger, mit der Abfrage des Arbeitsbaums (schema_baseline_guard): der Grundstand laeuft durch,
     # ein Stand darunter wird abgewiesen. Vor dem Update, denn danach traegt old die Eintraege des Arbeitsbaums.
     $guardFails = @()
-    $missing = { param($db) ((Invoke-Psql $db @('-tA', '-v', "baseline=$baseList", '-f', '/work/new/provisioning/lib/schema_baseline_missing.sql') "Baseline-Abfrage ($db)") -join "`n").Trim() }
+    # Nur die Marker-Zeile zaehlt (wie schema_baseline_missing in apply_schema.sh); fehlt sie, gilt der Stand als unbekannt ('?').
+    $missing = { param($db)
+        $line = @(Invoke-Psql $db @('-tA', '-v', "baseline=$baseList", '-f', '/work/new/provisioning/lib/schema_baseline_missing.sql') "Baseline-Abfrage ($db)") |
+            Where-Object { "$_" -like 'baseline-missing:*' } | Select-Object -Last 1
+        if ($null -eq $line) { return '?' }
+        return "$line".Substring('baseline-missing:'.Length).Trim() }
     if ($baseList) {
         $m = & $missing 'old'
         if ($m) { $guardFails += "Baseline-Schutz weist $FromTag ab: [$m]" } else { Write-Host "  Baseline-Schutz: $FromTag laeuft durch" }

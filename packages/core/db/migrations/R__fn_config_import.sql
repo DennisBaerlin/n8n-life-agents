@@ -15,7 +15,7 @@
 --     Rechner, und ein Paket, das die Sicherung nicht kennt, behaelt seine Werte. Uebersprungene Zeilen bleiben unberuehrt.
 --     applied/reset: [{package, category, key}] (der Aufrufer deployt bei category 'schedule' das Paket neu).
 --     reason (ok:false): rows_required. Kein RAISE fuer einzelne Zeilen.
---     Aufrufer: lifeagents backup restore, move apply, config import (postgres-Superuser). SECURITY INVOKER.
+--     Aufrufer: lifeagents backup restore (postgres-Superuser). SECURITY INVOKER.
 --   Tests: tests/db/core/test_fn_config_export.sql, tests/db/core/test_fn_config_import.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_config_export()

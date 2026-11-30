@@ -7,7 +7,7 @@
 > bleibt die jeweilige SQL-Datei. Nach jeder fn-Aenderung neu generieren + committen;
 > Drift ist hartes Gate (prek-Hook `fn-catalog` -> `gen_fn_catalog.ps1 -Verify`).
 
-Umfang: 664 fn-Dateien.
+Umfang: 666 fn-Dateien.
 
 ## finance.fn_account_confirmed_until (READ, STABLE) -- bis zu welchem Tag der Stand eines Kontos bestaetigt ist
 - `finance.fn_account_confirmed_until(p_account_id int) -> date`
@@ -1112,6 +1112,11 @@ Umfang: 664 fn-Dateien.
 - jsonb-Keys: --
 - core.fn_fmt_money (read-only, Geldbetrag fuer SQL-gerenderte Texte) Zwei Nachkommastellen, Tausender- und Dezimalzeichen nach der Sprache, Waehrung wie Intl im locale der Sprache (core.ui_languages.locale): de-* "1.234,56 €", sonst "€1,234.56"; andere Waehrungen als Code ("1.234,56 USD" bzw. "USD 1,234.56"). Bei uns anders: PostgreSQL hat kein Intl; Workflows formatieren per Intl (Render-Bibliothek), nur Texte, die eine DB-fn fertig baut (Knopf-Handler der Callback-Registry), nutzen diese fn. NULL -> NULL. Tests: tests/db/core/test_fn_fmt_money.sql
 
+## core.fn_fmt_month
+- `core.fn_fmt_month(p_value text, p_lang text, p_long boolean DEFAULT FALSE) -> text`
+- jsonb-Keys: --
+- core.fn_fmt_month (READ, Monat fuer SQL-gerenderte Texte) Formatiert einen Monat 'YYYY-MM' in der Sprache so wie die month-Art der Render-Bibliothek im Workflow (Intl): p_long = false -> Datumsmuster der Sprache ohne den Tag (core.ui_languages.date_pattern: de 02.2027, en-GB 02/2027, ko 2027. 02.); p_long = true -> Monatsname und Jahr aus dem Textkatalog (core.fmt.month_<n>, Reihenfolge core.fmt.month_year: de Februar 2027, en February 2027, ko 2027년 2월). Bei uns anders: PostgreSQL hat kein Intl; Workflows formatieren per Intl, nur Texte, die eine DB-fn fertig baut (core.fn_ui_text mit typisiertem month-Wert), nutzen diese fn. Kein Kurz-Fenster ohne Jahr: der Chat zeigt Monate immer mit Jahr. Eingabe: p_value 'YYYY-MM' (anderes -> unveraendert, NULL -> NULL), p_lang, p_long (Default false). Rueckgabe: text Tests: tests/db/core/test_fn_fmt_month.sql
+
 ## finance.fn_funding_accounts (READ, STABLE) -- die eine Regel, welche Konten eine Spar-Deckungs-Ampel haben
 - `finance.fn_funding_accounts() -> TABLE(account_id int, kind text, beneficiary_person_id text, depot_owner_person_id text)`
 - jsonb-Keys: --
@@ -1785,6 +1790,11 @@ Umfang: 664 fn-Dateien.
 - `finance.fn_loan_period_months(p_rp_id int) -> numeric`
 - jsonb-Keys: --
 - Der Perioden-Faktor fuer den Zins einer Kreditrate: fn_get_loan_payment_split (Karte, Erinnerung, Buchung; eine Quartalsrate traegt drei Monatszinsen) und fn_set_loan (Guard "Rate deckt den Zins"). Kadenz der rp ueber die eine Formel finance.fn_period_months (Init; auch die Restschuld-Vorschau rechnet damit). Eingabe: p_rp_id (Raten-rp des Kredits). Rueckgabe: Monate je Periode; ohne rp (NULL / nicht gefunden) = 1. Test: tests/db/finance/test_fn_loan_period_months.sql
+
+## finance.fn_loan_runoff_message
+- `finance.fn_loan_runoff_message(p jsonb) -> jsonb`
+- jsonb-Keys: currency, end_kind, fields, filled, final_missing_eur, free_eur, free_from, lang, last_amount, last_differs, last_due, lender, loan_id, monthly_freed, name, on, params, remaining, value
+- finance.fn_loan_runoff_message (READ, STABLE) -- die Nachricht „Kredit bald abbezahlt“ als fertiger Text Die eine Adresse fuer den Wortlaut: der Cron agent.finance.cron_remind_loan_end sendet ihn, der Knopf „Als Text zeigen“ der Bildkarte holt ihn spaeter frisch. Zahlen aus fn_loan_runoff, Texte aus dem Katalog (finance.dialog.loan_end_*) ueber core.fn_ui_text in p.lang; das LLM rechnet nichts. Aufbau: Volltilgung = Satz bald abbezahlt, offene Raten mit Datum der letzten (Betrag nur, wenn sie deutlich kleiner ist), Kaestchen-Reihe (nur wenn fn_loan_runoff eine liefert), Rate faellt weg ab Monat; groessere letzte Rate = Satz bald abbezahlt mit Betrag, Geld-Zeile (reicht / fehlt / alles verplant; entfaellt ohne Kurs), Rate faellt weg. Knopf: Wohin mit dem Geld? (Volltilgung, oder das Geld fuer die groessere letzte Rate reicht), sonst Letzte Rate planen. Eingabe p: {loan_id (Pflicht), lang (Pflicht, core.ui_languages-Code), on (Stichtag, Default heute)}. Rueckgabe: {ok:true, text, ask_key, ask_label, ask_data ('plan:ask:finance:loan_end:<id>'), off_label, note_msg (Katalog-Struktur fuer agent.fn_note_proactive_turn; Name/Kreditgeber ueber 80 Zeichen oder mit '://' leer)} | {ok:false, reason:'no_end'} ohne absehbares Ende bzw. unbekannten Kredit. plpgsql: ruft weitere R__-fns (fn_loan_runoff, core.fn_ui_text). Tests: tests/db/finance/test_fn_loan_runoff_message.sql
 
 ## finance.fn_loan_runoff
 - `finance.fn_loan_runoff(p_loan_id int, p_today date DEFAULT core.fn_today()) -> jsonb`
@@ -3263,8 +3273,8 @@ Umfang: 664 fn-Dateien.
 
 ## core.fn_ui_text (READ-ONLY) — ein fester Nutzertext in einer Sprache
 - `core.fn_ui_text(p_key text, p_lang text, p_params jsonb DEFAULT '{}'::jsonb) -> text`
-- jsonb-Keys: currency, en, kind, params, sign, value
-- Eingabe: p_key text, p_lang text, p_params jsonb (Default {}). Lookup + Fallback-Kette (lang -> 'en' -> der Key selbst) ueber core.fn_ui_texts (eine Regel, nicht dupliziert); danach jede {platzhalter}-Stelle aus p_params in einem Durchlauf ersetzen (ein Wert, der selbst wie ein Platzhalter aussieht, wird nicht erneut ersetzt — gleiche Semantik wie der HITL-Renderer im Workflow); ein fehlender Parameter bleibt als {name} stehen. Konsumenten: DB-seitige feste Texte (Toasts, Knopf-Nachrichten der Callback-Registry, Picker-Toast in agent.fn_set_person_language). Typisierte Werte (core.fn_ui_money/_date/_num/_tpl) rendert die fn selbst in p_lang, damit eine DB-fn Kartenzeilen ({kind:'note', value:<key>, params}) fertig als Text bauen kann: money -> core.fn_fmt_money (sign:true setzt '+' vor positive Betraege; digits:0 ignoriert, SQL zeigt immer zwei Stellen), date -> core.fn_fmt_date, number -> Zahl mit den Nachkommastellen des Werts, Tausender- und Dezimalzeichen wie fn_fmt_money, tpl -> verschachtelter Text; NULL-Wert -> '—' (wie der Workflow-Renderer). Andere Arten (month) -> der Rohwert. Strings unveraendert. Rueckgabe: text Tests: tests/db/core/test_ui_texts.sql
+- jsonb-Keys: currency, en, kind, params, sign, style, value
+- Eingabe: p_key text, p_lang text, p_params jsonb (Default {}). Lookup + Fallback-Kette (lang -> 'en' -> der Key selbst) ueber core.fn_ui_texts (eine Regel, nicht dupliziert); danach jede {platzhalter}-Stelle aus p_params in einem Durchlauf ersetzen (ein Wert, der selbst wie ein Platzhalter aussieht, wird nicht erneut ersetzt — gleiche Semantik wie der HITL-Renderer im Workflow); ein fehlender Parameter bleibt als {name} stehen. Konsumenten: DB-seitige feste Texte (Toasts, Knopf-Nachrichten der Callback-Registry, Picker-Toast in agent.fn_set_person_language). Typisierte Werte (core.fn_ui_money/_date/_num/_tpl) rendert die fn selbst in p_lang, damit eine DB-fn Kartenzeilen ({kind:'note', value:<key>, params}) fertig als Text bauen kann: money -> core.fn_fmt_money (sign:true setzt '+' vor positive Betraege; digits:0 ignoriert, SQL zeigt immer zwei Stellen), date -> core.fn_fmt_date, number -> Zahl mit den Nachkommastellen des Werts, Tausender- und Dezimalzeichen wie fn_fmt_money, month -> core.fn_fmt_month (style long: Monatsname + Jahr), tpl -> verschachtelter Text; NULL-Wert -> '—' (wie der Workflow-Renderer). Andere Arten -> der Rohwert. Strings unveraendert. Rueckgabe: text Tests: tests/db/core/test_ui_texts.sql
 
 ## core.fn_ui_tpl (READ-ONLY, IMMUTABLE — Struktur-Baustein fester Texte)
 - `core.fn_ui_tpl(p_key text, p_params jsonb DEFAULT '{}'::jsonb) -> jsonb`

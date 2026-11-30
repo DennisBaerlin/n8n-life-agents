@@ -1217,6 +1217,8 @@
   "finance.dialog.loan_end_free_after": "그 후에는 상환금이 없어져요. 그러면 매월 {amount}을(를) 더 쓸 수 있어요.",
   "finance.dialog.loan_end_btn_full": "이 돈은 어디에 둘까요?",
   "finance.dialog.loan_end_btn_full_done": "돈을 둘 곳 아이디어를 요청했어요",
+  "finance.dialog.loan_end_btn_final_done": "마지막 상환 계획을 시작했어요",
+  "finance.dialog.loan_end_btn_final": "마지막 상환 계획하기",
   "finance.cron.remind_loan_end.label": "대출 알림 (상환 곧 완료)",
   "finance.cron.remind_loan_end.on_toast": "대출 알림 켜짐",
   "finance.cron.remind_loan_end.off_toast": "대출 알림 꺼짐",

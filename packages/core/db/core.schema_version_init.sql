@@ -62,13 +62,6 @@ ALTER TABLE core.schema_version ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFA
 -- und die bestehenden 3-/2-arg-Aufrufer im Treiber bleiben unveraendert.
 ALTER TABLE core.schema_version ADD COLUMN IF NOT EXISTS package text NOT NULL DEFAULT 'core';
 
--- Pruefsummen-Reparatur (Gegenstueck zu Flyways repair): An finance:V019 hat sich nur ein Kommentar geaendert, der ausfuehrbare
--- Teil ist byte-gleich. Bestands-Instanzen uebernehmen die neue Summe, nur wenn exakt die alte gespeichert ist; die Datei wird
--- nicht neu gefahren. Laeuft vor allen V__ (Core-Inits zuerst, Pakete danach). Frische DB: keine Zeile, No-op. Eine angewandte
--- Migration bleibt sonst unveraenderlich. Test: tests/db/core/test_schema_version_checksum_repair.sql.
-UPDATE core.schema_version SET checksum = '8ef1e3d00d824f7e54f8f8418ecb5549'
-WHERE version = 'finance:V019' AND checksum = '792da0100d57be7e1f8bb39c5b278e28';
-
 -- ------------------------------------------------------------
 -- core.migration_should_apply(version, filename, checksum) -> boolean
 --   Reserviert eine neue Migration (INSERT) und liefert TRUE = "jetzt anwenden".

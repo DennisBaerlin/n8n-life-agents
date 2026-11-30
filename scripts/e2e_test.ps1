@@ -36,7 +36,7 @@
 #
 # Exit-Code = Anzahl fehlgeschlagener Tests.
 # Abbruch-Absicherung wie n8n_test (-MaxCostUsd, -ForceAbortId, finally-Aufraeumen; lib/paid_guard.ps1).
-# Voraussetzungen: Docker-Test-Substrat hochgefahren (scripts\dev\bootstrap_test_n8n.ps1 — bringt
+# Voraussetzungen: Docker-Test-Verbund hochgefahren (scripts\dev\bootstrap_test_stack.ps1 — bringt
 #   agent.finance + Harness + agent.fn_clear_e2e_data mit) + scripts\dev\enable_mock_telegram.ps1 (das Gate wird
 #   ueber Mock-Telegram approved; Mock-LLM darf nicht aktiv sein, der Lauf kostet echte LLM-Credits);
 #   .env: TEST_HARNESS_SECRET. N8N-Verbindung + Container-DB-Zugriff (verify/cleanup) kommen aus dem
@@ -60,7 +60,7 @@ $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $RepoRoot  = git -C $PSScriptRoot rev-parse --show-toplevel
 
 # Die echten Writes und die Verifikation/Cleanup treffen dieselbe ephemere Instanz-DB ('n8n'),
-# Zugriff ueber docker exec runuser-psql.
+# Zugriff ueber docker exec psql im Postgres-Container (Invoke-TestN8nPsql).
 . "$PSScriptRoot\lib\dotenv.ps1"
 Import-DotEnvVariables "$RepoRoot\.env"
 . "$PSScriptRoot\dev\test_n8n_state.ps1"
@@ -106,11 +106,11 @@ function Invoke-Verify([string]$Sql) {
 }
 
 Write-Host "Suche Workflows ($TargetWorkflow + $TargetWorkflow.test_harness) ..."
-$wfList   = Invoke-N8nGet 'workflows?limit=200'
+$wfList   = Get-N8nWorkflows
 $financeWf = $wfList.data | Where-Object { $_.name -eq $TargetWorkflow } | Select-Object -First 1
 $harnessWf = $wfList.data | Where-Object { $_.name -eq "$TargetWorkflow.test_harness" } | Select-Object -First 1
 if (-not $financeWf) { throw "Workflow '$TargetWorkflow' nicht gefunden." }
-if (-not $harnessWf) { throw "Workflow '$TargetWorkflow.test_harness' nicht gefunden (build.ps1 -Only '*test_harness*' -> bootstrap_test_n8n.ps1 -Reset)." }
+if (-not $harnessWf) { throw "Workflow '$TargetWorkflow.test_harness' nicht gefunden (build.ps1 -Only '*test_harness*' -> bootstrap_test_stack.ps1 -Reset)." }
 $FinanceWfId = $financeWf.id
 if (-not $harnessWf.active) { Write-Host "  [WARN] Harness INAKTIV -> Webhook nicht registriert (Harness bauen + pushen)." -ForegroundColor Yellow }
 
@@ -277,7 +277,7 @@ finally {
     $tdErr = Complete-TestCaseTeardown -Container $Container
     if ($tdErr) { Write-Host "  [FAIL] $tdErr" -ForegroundColor Red; $failed++ }
 
-    $hWfId = try { ((Invoke-N8nGet 'workflows?limit=200').data | Where-Object { $_.name -eq "$TargetWorkflow.test_harness" } | Select-Object -First 1).id } catch { $null }
+    $hWfId = try { ((Get-N8nWorkflows).data | Where-Object { $_.name -eq "$TargetWorkflow.test_harness" } | Select-Object -First 1).id } catch { $null }
     Invoke-PaidRunCleanup -Container $Container -WorkflowId @($wfDef.id, $hWfId)
     if (-not $completed) { Write-LlmCostReport -Usage (Get-LlmUsage -Container $Container -AfterCursor $llmCursor) -Label 'e2e_test (abgebrochen)' -RepoRoot $RepoRoot }
 }

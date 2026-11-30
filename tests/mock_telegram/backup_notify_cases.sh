@@ -279,15 +279,12 @@ for L in de en ko; do
 done
 if [ -z "$(catalog doc_next de)$(catalog doc_first de)" ]; then pass 'Katalog: alte Texte doc_first/doc_next entfernt'; else fail 'Katalog' 'doc_first/doc_next noch da'; fi
 
-# --- Einstiege: Abgleich zuerst, Kopie nur mit Schalter (Docker auch mit Rechner-Ordner)
+# --- Einstieg: Abgleich zuerst, Kopie nur mit Schalter
 SRC="$ROOT/provisioning/lib/backup_cli.sh"
 body_of() { awk -v f="$1" '$0 ~ "^"f"\\(\\) \\{" {p=1} p {print} p && /^}/ {exit}' "$SRC"; }
-for fn in backup_cmd_auto _bkp_auto_local; do
-  first="$(body_of "$fn" | grep -m1 -E '_bkp_notify_reconcile|_bkp_auto_due|_bkp_auto_local_run|backup_cmd_export|_bkp_host_dir')"
-  has "$fn: Abgleich vor jeder Verzweigung" '_bkp_notify_reconcile' "$first"
-done
+first="$(body_of backup_cmd_auto | grep -m1 -E '_bkp_notify_reconcile|_bkp_auto_due|backup_cmd_export|_bkp_host_dir')"
+has 'backup_cmd_auto: Abgleich vor jeder Verzweigung' '_bkp_notify_reconcile' "$first"
 has 'backup_cmd_auto: Kopie nur mit Schalter' '_bkp_copy_enabled' "$(body_of backup_cmd_auto)"
-has '_bkp_auto_local_run: Kopie nur mit Schalter' '_bkp_copy_enabled' "$(body_of _bkp_auto_local_run)"
 hasnt 'export: Rechner-Ordner sperrt die Kopie nicht mehr' 'keine Kopie in den Telegram-Chat' "$(body_of backup_cmd_export)"
 hasnt 'Skript: "Off-Site" kommt nicht vor' 'Off-Site' "$(cat "$SRC")"
 

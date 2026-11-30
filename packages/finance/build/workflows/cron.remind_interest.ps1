@@ -66,10 +66,10 @@ ORDER BY q.period_end, q.account_name;
     $intPe  = Fmt-DateJs  "$it.period_end" $LOC
     $intVd  = Fmt-DateJs  "$it.value_date" $LOC
     # Die Bestaetigungs-Frage hat genau zwei Knoepfe (sendAndWait) -> statt eines Abschalten-Knopfs
-    # die Fusszeile core.reminders.card_footer ("Erinnerungen verwalten: /reminders"); cron_toggle_lint verlangt eins von beiden.
-    $askInterest = New-TelegramSendAndWaitNode 'Ask interest booked' @(440, 60) `
-        ('={{ ' + (Get-UiTextJs $T 'finance.dialog.interest_ask' @{ amount = $intAmt; account = "$it.account_label"; period_end = $intPe; value_date = $intVd }) +
-         " + '\n\n' + " + (Get-UiTextJs $T 'core.reminders.card_footer') + ' }}') `
+    # die Fusszeile core.reminders.card_footer ("Erinnerungen abschalten oder wieder einschalten: Tippe auf /reminders."); cron_toggle_lint verlangt eins von beiden.
+    $txtInterest = (Get-UiTextJs $T 'finance.dialog.interest_ask' @{ amount = $intAmt; account = "$it.account_label"; period_end = $intPe; value_date = $intVd }) +
+        " + '\n\n' + " + (Get-UiTextJs $T 'core.reminders.card_footer')
+    $askInterest = New-TelegramSendAndWaitNode 'Ask interest booked' @(440, 60) ('={{ ' + $txtInterest + ' }}') `
         -ApproveLabel (Get-UiTextExpr $T 'finance.dialog.btn_book') -DisapproveLabel (Get-UiTextExpr $T 'finance.dialog.btn_other') `
         -UnauthorizedReply $popup
     $ifBooked = Build-If 'Book interest?' @(660, 60) "={{ `$json.data.approved }}" 'true' 'equals' 'boolean'
@@ -92,8 +92,11 @@ ORDER BY q.period_end, q.account_name;
         -ApproveLabel (Get-UiTextExpr $T 'finance.dialog.btn_tomorrow') -DisapproveLabel (Get-UiTextExpr $T 'finance.dialog.btn_skip') `
         -UnauthorizedReply $popup
     $ifTomorrow = Build-If 'Tomorrow?' @(1100, 120) "={{ `$json.data.approved }}" 'true' 'equals' 'boolean'
+    # Knopf-Ausgang je Frage (nur nach frischem Tipp, siehe unten): die Frage zeigt die Wahl, die Ergebnis-Zeile kommt als neue Nachricht.
+    $markInterest = New-MarkWaitCardNode 'Ask interest booked' @(700, 300) $txtInterest (Get-UiTextJs $T 'finance.dialog.btn_book') (Get-UiTextJs $T 'finance.dialog.btn_other')
+    $markDefer = New-MarkWaitCardNode 'Ask defer' @(1140, 340) (Get-UiTextJs $T 'finance.dialog.interest_defer' @{ account = "$it.account_label" }) (Get-UiTextJs $T 'finance.dialog.btn_tomorrow') (Get-UiTextJs $T 'finance.dialog.btn_skip')
 
-    # Ergebnis-Zeilen nach jedem Tipp (removeButtons entfernt nur die Knoepfe); onError continue. Den Fehlgrund
+    # Ergebnis-Zeilen nach jedem Tipp als neue Nachricht (die Frage selbst zeigt die Wahl); onError continue. Den Fehlgrund
     # liefert die fn als code (der englische reason ist Modell-Text und kommt nie in die Nachricht).
     $nBooked = New-TelegramSendNode 'Notify booked' @(1320, -280) `
         ("={{ `$('Book interest').item.json.ok ? " + (Get-UiTextJs $T 'finance.dialog.interest_booked' @{ account = "$it.account_label" }) +
@@ -124,9 +127,9 @@ ORDER BY q.period_end, q.account_name;
     $gDefer    = New-StaleTapGuard -AskName 'Ask defer'           -Next 'Tomorrow?'      -Pos @(940, 300)
     $stickyStale = Build-Sticky 'Doppel-Tipp-Schutz' @(1300, -320) `
         'Tipp auf eine schon beantwortete Frage' `
-        'Bestätigen im Chat: n8n bindet einen Tipp an diese Execution, nicht an die Nachricht. Ohne Schutz könnte ein Doppel-Tipp auf "buchen?" die danach wartende Frage "morgen erneut?" gleich mit beantworten. Hinter jeder Frage merkt sich "(tap check)" die beantworteten Nachrichten ($execution.customData); ein Tipp auf eine schon beantwortete Nachricht stellt die aktuelle Frage neu (New-StaleTapGuard).' 320 280
+        'Bestätigen im Chat: n8n bindet einen Tipp an diese Execution, nicht an die Nachricht. Ohne Schutz könnte ein Doppel-Tipp auf "buchen?" die danach wartende Frage "morgen erneut?" gleich mit beantworten. Hinter jeder Frage merkt sich "(tap check)" die beantworteten Nachrichten ($execution.customData); ein Tipp auf eine schon beantwortete Nachricht stellt die aktuelle Frage neu (New-StaleTapGuard). Nur ein frischer Tipp geht zusaetzlich an Mark tapped (<Frage>): die Frage zeigt die Wahl (Knopf-Ausgang core.sub_mark_tapped), die Ergebnis-Zeile kommt als neue Nachricht.' 320 320
 
-    $nodes = @($trig, $gate, $gateIf, $gateOff, $loadTexts, $getOpen, $loop, $done, $autoIf,
+    $nodes = @($markInterest, $markDefer, $trig, $gate, $gateIf, $gateOff, $loadTexts, $getOpen, $loop, $done, $autoIf,
                $ifAuto, $nBooked, $nSkipped, $nTomorrow,
                $askInterest, $ifBooked, $book, $askDefer, $ifTomorrow, $skip,
                $stickyOverview, $stickyAuto, $stickyGate, $stickyStale) + $gInterest.Nodes + $gDefer.Nodes
@@ -167,5 +170,7 @@ ORDER BY q.period_end, q.account_name;
         'Notify tomorrow'             = @{ main = @( ,@( E 'Loop Over Items' ) ) }
     }
     foreach ($g in @($gInterest, $gDefer)) { foreach ($k in $g.Connections.Keys) { $conns[$k] = $g.Connections[$k] } }
+    # Frischer Tipp -> zusaetzlich Knopf-Ausgang (ein Tipp auf eine schon beantwortete Nachricht stellt nur die Frage neu).
+    foreach ($a in @('Ask interest booked', 'Ask defer')) { $conns["$a (fresh tap?)"].main[0] = @(@($conns["$a (fresh tap?)"].main[0]) + (E "Mark tapped ($a)")) }
     return (Build-Workflow 'agent.finance.cron_remind_interest' $nodes $conns)
 }

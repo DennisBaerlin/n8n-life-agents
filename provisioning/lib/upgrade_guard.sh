@@ -1,31 +1,29 @@
-# upgrade_guard.sh — Schutz fuer Versionswechsel auf Bestands-Instanzen (n8n, Node.js, PostgreSQL-Minor).
+# upgrade_guard.sh — Schutz fuer Versionswechsel auf Bestands-Instanzen (n8n-/PostgreSQL-Image, Release).
 # Gesourct von provision.sh (kein Shebang, kein `set -e` — erbt den Error-Mode des Top-Skripts).
 #
 # Warum: n8n migriert beim ersten Start einer neuen Version seine Tabellen (nicht automatisch umkehrbar, nur
 # `n8n db:revert` je Migration), und n8n + alle lifeagents-Schemas liegen in einer Datenbank (N8N_DB_NAME).
 # Darum „erst sichern, dann aendern" (Muster GitLab Omnibus: Auto-Backup vor jedem Paket-Upgrade):
-#   upgrade_detect   — gibt es etwas zu schuetzen? (Versionswechsel n8n, Node oder PG-Minor auf einer Instanz mit DB,
-#                      oder ein unvollendeter frueherer Tausch = Merkzettel vorhanden)
+#   upgrade_detect   — gibt es etwas zu schuetzen? (Image-Wechsel von n8n oder PostgreSQL oder Release-Wechsel auf einer Instanz
+#                      mit DB, oder ein unvollendeter frueherer Tausch = Merkzettel vorhanden)
 #   upgrade_prepare  — vor install_postgres: Merkzettel -> laufende Ausfuehrungen abwarten -> n8n stoppen ->
 #                      ganze DB per pg_dump -Fc verschluesselt sichern (common.sh gpg_sym_encrypt, core.backup_key).
-#                      Danach tauschen install_postgres/install_n8n bei stehendem n8n (PG-Neustart gefahrlos, kein
-#                      Absturz-Neustart auf halb getauschte Dateien); install_n8n_unit startet + wartet hart auf
-#                      /healthz/readiness (UPGRADE_ACTIVE).
+#                      Danach tauschen install_postgres/install_n8n die Container bei stehendem n8n; install_n8n_unit
+#                      startet + wartet hart auf /healthz/readiness (UPGRADE_ACTIVE).
 #   upgrade_finish   — sobald der Tausch steht (n8n bereit + Gateway neu gestartet): Merkzettel weg, Sicherungen bis
 #                      auf die letzten UPGRADE_KEEP raeumen. Das Workflow-Deploy danach ist ein normaler, wiederholbarer
 #                      Schritt — ein dort gescheiterter Lauf soll beim naechsten Update nicht erneut stoppen/neu starten.
 # Der Merkzettel (upgrade.pending) haelt den Zustand ueber Abbrueche: existiert er, setzt jeder Wiederholungslauf
 # die Sicherung voraus (fehlt sie, wird sie gezogen, solange noch etwas zu tauschen ist) und startet n8n + Gateway neu.
-# Rueckweg bewusst manuell (upgrade_rollback_hint): ein automatisches Zurueckspielen auf eine halb migrierte DB waere
-# riskanter als ein Mensch im Loop.
+# Rueckweg bewusst manuell (upgrade_rollback_hint -> `lifeagents rollback` mit Rueckfrage): ein automatisches Zurueckspielen
+# auf eine halb migrierte DB waere riskanter als ein Mensch im Loop.
 # Ein normales Update ohne Versionswechsel beruehrt nichts davon (kein Stopp, keine Sicherung).
-# Reads globals: N8N_VERSION, NODE_MAJOR, PG_VERSION, N8N_DB_NAME, N8N_PORT, N8N_OWNER_ENV_FILE.
+# Reads globals: PG_VERSION, N8N_DB_NAME, N8N_PORT, N8N_OWNER_ENV_FILE, LA_N8N_IMAGE, LA_PG_IMAGE, LA_MASTER_IMAGE.
 
 UPGRADE_STATE_DIR="${UPGRADE_STATE_DIR:-/var/lib/lifeagents}"
 UPGRADE_MARKER="${UPGRADE_STATE_DIR}/upgrade.pending"
-# Verbund: auf dem Volume var_la — das Container-Dateisystem des master verschwindet mit jedem Image-Wechsel (Rueckweg!).
-if rt_is_compose; then UPGRADE_BACKUP_DIR="${UPGRADE_BACKUP_DIR:-/var/lib/lifeagents/backups}"; fi
-UPGRADE_BACKUP_DIR="${UPGRADE_BACKUP_DIR:-/var/backups/lifeagents}"
+# Auf dem Volume var_la — das Container-Dateisystem des master verschwindet mit jedem Image-Wechsel (Rueckweg!).
+UPGRADE_BACKUP_DIR="${UPGRADE_BACKUP_DIR:-/var/lib/lifeagents/backups}"
 UPGRADE_KEEP=2
 UPGRADE_DRAIN_SECS="${UPGRADE_DRAIN_SECS:-120}"
 UPGRADE_ACTIVE=0      # 1 = dieser Lauf tauscht Versionen (oder setzt einen abgebrochenen Tausch fort)
@@ -36,24 +34,14 @@ RELEASE_HISTORY_START="v0.35.0"   # erstes Release im Repo; aeltere Tags sind do
 #   Vergleich per release_cmp wie _refuse_downgrade: bewusst ohne DB, der Rueckweg muss auch bei einer kaputten DB laufen.
 _release_is_gone() { [ "$(release_cmp "$1" "$RELEASE_HISTORY_START" 2>/dev/null)" = -1 ]; }
 
-# _upg_pg_versions -> "<installiert> <kandidat>" von postgresql-<PG_VERSION> (leer, wenn nicht installiert).
-# Setzt ein vorheriges apt-get update voraus (install_base_packages). Ein apt-Hold aendert den Kandidaten nicht.
-_upg_pg_versions() {
-  dpkg -s "postgresql-${PG_VERSION}" >/dev/null 2>&1 || return 0
-  LC_ALL=C apt-cache policy "postgresql-${PG_VERSION}" 2>/dev/null \
-    | awk '/Installed:/ {i=$2} /Candidate:/ {c=$2} END {print i, c}'
-}
-
-# _upg_n8n_version -> installierte n8n-Version (leer, wenn keins). Gecacht: der n8n-CLI-Start dauert Sekunden, und
-# preflight, upgrade_detect und upgrade_prepare fragen vor dem Tausch mehrfach (danach liest ensure_n8n_package frisch).
+# _upg_n8n_version -> Version des laufenden n8n-Containers (vor dem Tausch = die alte, nicht die des Pins; leer, wenn er
+#   nicht laeuft). Gecacht: der n8n-CLI-Start dauert Sekunden, und preflight, upgrade_detect und upgrade_prepare fragen vor
+#   dem Tausch mehrfach.
 _UPG_N8N_VER=''
 _UPG_N8N_VER_SET=0
 _upg_n8n_version() {
   if [ "$_UPG_N8N_VER_SET" -eq 0 ]; then
-    if rt_is_compose; then
-      # Verbund: die Version des laufenden n8n-Containers (vor dem Tausch = die alte), nicht die des Pins.
-      if svc_is_active n8n; then _UPG_N8N_VER="$(n8n_exec n8n --version 2>/dev/null || true)"; fi
-    elif need_cmd n8n; then _UPG_N8N_VER="$(n8n --version 2>/dev/null || true)"; fi
+    if svc_is_active n8n; then _UPG_N8N_VER="$(n8n_exec n8n --version 2>/dev/null || true)"; fi
     _UPG_N8N_VER_SET=1
   fi
   printf '%s' "$_UPG_N8N_VER"
@@ -61,12 +49,12 @@ _upg_n8n_version() {
 
 # _upg_changes -> eine Zeile je anstehendem Tausch (leer = nichts zu tun).
 _upg_changes() {
-  if rt_is_compose; then _upg_changes_compose; else _upg_changes_systemd; fi
+  _upg_changes_compose
   _upg_release_change
   return 0
 }
 
-# _upg_changes_compose — Verbund: Image des laufenden Containers != Pin der compose.yml im master (n8n, Postgres). Die
+# _upg_changes_compose — Image des laufenden Containers != Pin der compose.yml im master (n8n, Postgres). Die
 #   Node-Version steckt im n8n-Image (ein Tausch kommt als n8n-Image-Wechsel). Ein noch nie angelegter Container ist
 #   kein Tausch (Erstinstallation).
 _upg_changes_compose() {
@@ -78,33 +66,8 @@ _upg_changes_compose() {
   return 0
 }
 
-# _upg_changes_systemd — LXC: installierte Pakete gegen die Pins (npm-n8n, Node, apt-Kandidat von PostgreSQL).
-_upg_changes_systemd() {
-  local cur inst cand
-  if need_cmd n8n; then
-    cur="$(_upg_n8n_version)"
-    if [ -n "$cur" ] && [ "$cur" != "$N8N_VERSION" ]; then printf 'n8n %s -> %s\n' "$cur" "$N8N_VERSION"; fi
-  fi
-  if need_cmd node; then
-    cur="$(node_major)"
-    if [ -n "$cur" ] && [ "$cur" != "$NODE_MAJOR" ]; then printf 'Node.js %s -> %s\n' "$cur" "$NODE_MAJOR"; fi
-    # Gleiche Hauptversion, neuere NodeSource-Unterversion (ensure_node hebt sie an; Sicherheits-Releases).
-    if [ "$cur" = "$NODE_MAJOR" ]; then
-      inst="$(_node_pkg_installed)"; cand="$(_node_pkg_candidate)"
-      if node_minor_newer "$inst" "$cand"; then printf 'Node.js %s -> %s\n' "${inst%%-*}" "${cand%%-*}"; fi
-    fi
-  fi
-  read -r inst cand <<<"$(_upg_pg_versions)"
-  if [ -n "${inst:-}" ] && [ -n "${cand:-}" ] && [ "$cand" != "(none)" ] \
-     && dpkg --compare-versions "$cand" gt "$inst"; then
-    printf 'PostgreSQL %s -> %s\n' "$inst" "$cand"
-  fi
-  return 0
-}
-
-# _upg_release_change — beide Betriebsarten. Release-Wechsel (Update im Chat; GitLab Omnibus sichert vor jedem Paket-
-#   Upgrade): ein neues Release bringt Schema-Migrationen mit, die sich nicht automatisch umkehren -> auch ohne n8n-/Node-/
-#   PG-Wechsel erst sichern. So hat jeder Rueckweg (lifeagents rollback) eine Sicherung von direkt davor. Erneut anwenden
+# _upg_release_change — Release-Wechsel (Update im Chat; GitLab Omnibus sichert vor jedem Paket-Upgrade): ein neues Release
+#   bringt Schema-Migrationen mit, die sich nicht automatisch umkehren -> auch ohne Image-Wechsel erst sichern. So hat jeder Rueckweg (lifeagents rollback) eine Sicherung von direkt davor. Erneut anwenden
 #   (gleiches Tag) sichert nicht.
 _upg_release_change() {
   local cur
@@ -122,18 +85,6 @@ _upg_installed_release() {
   v="$(cat "$(lifeagents_version_marker)" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
   if is_release_tag "$v" || is_prerelease_tag "$v"; then printf '%s' "$v"; fi
   return 0
-}
-
-# upgrade_move_guard --any|<ziel> — bei offenem Umzug (runtime.sh la_move_open) Abbruch mit dem Satz der Update-Sperre, vor jeder Aenderung.
-#   --any immer (rollback: die pre-upgrade-Sicherung ist der Stand vor dem Umzug). <ziel> = was install_cli als VERSION schriebe:
-#   nur bei einem anderen Wert als der installierten VERSION; dieselbe Release erneut anwenden (reconfigure, compose/reach_ctl.sh
-#   activate) bleibt erlaubt. Grund `locked` wie die Sperre im Chat-Runner (Ergebnis-Datei eines Chat-Updates).
-upgrade_move_guard() {
-  la_move_open || return 0
-  if [ "$1" != --any ]; then
-    [ "$1" != "$(head -n1 "$(lifeagents_version_marker)" 2>/dev/null | tr -d '[:space:]')" ] || return 0
-  fi
-  die_because locked "$(la_move_text)"
 }
 
 # _upg_db_exists — 0, wenn PG laeuft und die App-DB existiert (sonst: Erstinstallation, nichts zu schuetzen).
@@ -205,10 +156,10 @@ _upg_snapshot() {
      && [ -s "$part" ]; then
     mv -f "$part" "$out"; chmod 0600 "$out"
     ok "Sicherung geschrieben: ${out} ($(du -h "$out" | cut -f1))"
-    # Verbund: zusaetzlich eine Kopie in den Ordner auf dem Rechner — die Docker-Platte kann samt Volume verschwinden.
+    # Zusaetzlich eine Kopie in den Ordner auf dem Rechner — die Docker-Platte kann samt Volume verschwinden.
     local hd
     hd="$(read_env_value "$(lifeagents_env_file core)" BACKUP_HOST_DIR 2>/dev/null || true)"
-    if rt_is_compose && [ -n "$hd" ]; then
+    if [ -n "$hd" ]; then
       rt_host_put "$hd" "$(basename "$out")" "$out" \
         || warn "Kopie der Update-Sicherung in den Rechner-Ordner '${hd}' fehlgeschlagen — sie liegt nur in ${out}."
     fi
@@ -226,12 +177,11 @@ _upg_stop_n8n() {
   fi
 }
 
-# upgrade_detect — 0, wenn dieser Lauf geschuetzt tauschen muss (fuellt UPGRADE_CHANGES). Nach install_base_packages
-# rufen (apt-Kandidaten aktuell), vor install_postgres.
+# upgrade_detect — 0, wenn dieser Lauf geschuetzt tauschen muss (fuellt UPGRADE_CHANGES). Vor install_postgres rufen.
 upgrade_detect() {
-  # Verbund: das Datenverzeichnis gehoert einer PostgreSQL-Hauptversion; ein Pin auf eine andere (compose.yml, contract_lint 33
-  # haelt ihn = PG_VERSION) liesse den neuen Container auf den alten Daten nicht starten -> Abbruch, bevor etwas getauscht wird.
-  if rt_is_compose && svc_is_active postgresql; then
+  # Das Datenverzeichnis gehoert einer PostgreSQL-Hauptversion; ein Pin auf eine andere (compose.yml, contract_lint 33 haelt
+  # ihn = PG_VERSION) liesse den neuen Container auf den alten Daten nicht starten -> Abbruch, bevor etwas getauscht wird.
+  if svc_is_active postgresql; then
     local major
     major="$(pg_su_exec cat /var/lib/postgresql/data/PG_VERSION 2>/dev/null | tr -d '[:space:]' || true)"
     if [ -n "$major" ] && [ "$major" != "$PG_VERSION" ]; then
@@ -241,8 +191,7 @@ upgrade_detect() {
   [ -f "$UPGRADE_MARKER" ] && return 0
   UPGRADE_CHANGES="$(_upg_changes)"
   [ -n "$UPGRADE_CHANGES" ] || return 1
-  if rt_is_compose; then svc_is_active postgresql || return 1   # Verbund: kein dpkg, der Datenbank-Container zaehlt
-  else dpkg -s "postgresql-${PG_VERSION}" >/dev/null 2>&1 || return 1; fi
+  svc_is_active postgresql || return 1
   _upg_db_exists || return 1
   return 0
 }
@@ -295,12 +244,12 @@ upgrade_prepare() {
   mkdir -p "$UPGRADE_STATE_DIR"; chmod 0700 "$UPGRADE_STATE_DIR"
   # FROM_RELEASE = das noch installierte Release (install_cli schreibt VERSION erst am Ende dieses Laufs neu) ->
   # der Rueckweg kann genau dieses wieder installieren. KEY_TABLE: wo der Rueckweg den Schluessel findet.
-  printf 'FROM_N8N=%s\nFROM_NODE=%s\nFROM_RELEASE=%s\nBACKUP=%s\nKEY_TABLE=%s\nSTARTED=%s\n' \
-    "$from" "$(node_major)" "$(cat "$(lifeagents_version_marker)" 2>/dev/null || true)" "$backup" \
+  printf 'FROM_N8N=%s\nFROM_RELEASE=%s\nBACKUP=%s\nKEY_TABLE=%s\nSTARTED=%s\n' \
+    "$from" "$(cat "$(lifeagents_version_marker)" 2>/dev/null || true)" "$backup" \
     "$_UPG_KEY_TABLE" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | write_file "$UPGRADE_MARKER" 0600
-  # Verbund: der Rueckweg wechselt den master auf das vorherige Image zurueck (lib/master_swap.sh). Laeuft dieser Lauf nach
-  # einem master-Wechsel, stehen Image + compose.yml von vorher noch im Wechsel-Ordner; sonst ist es das laufende.
-  if rt_is_compose; then _upg_record_master_from; fi
+  # Der Rueckweg wechselt den master auf das vorherige Image zurueck (lib/master_swap.sh). Laeuft dieser Lauf nach einem
+  # master-Wechsel, stehen Image + compose.yml von vorher noch im Wechsel-Ordner; sonst ist es das laufende.
+  _upg_record_master_from
 
   _upg_drain
   _upg_stop_n8n
@@ -327,16 +276,7 @@ _upg_backup_recorded() {
   result_set backup "$b"
 }
 
-# upgrade_node_switched — 0, wenn dieser (ggf. fortgesetzte) Tausch die Node-Hauptversion wechselt (native n8n-
-# Bausteine wie isolated-vm muessen dann gegen die neue Node-Version neu gebaut werden).
-upgrade_node_switched() {
-  local from
-  [ -f "$UPGRADE_MARKER" ] || return 1
-  from="$(read_env_value "$UPGRADE_MARKER" FROM_NODE || true)"
-  [ -n "$from" ] && [ "$from" != "$NODE_MAJOR" ]
-}
-
-# _upg_record_master_from — Verbund: Image + compose.yml vor diesem Update in den Merkzettel (FROM_MASTER_IMAGE, FROM_COMPOSE).
+# _upg_record_master_from — Image + compose.yml vor diesem Update in den Merkzettel (FROM_MASTER_IMAGE, FROM_COMPOSE).
 #   Nach einem master-Wechsel (lib/master_swap.sh) stehen sie noch im Wechsel-Ordner, sonst gilt das laufende. Die Datei liegt
 #   neben der Sicherung (<sicherung>.compose.yml), damit der Rueckweg auch nach upgrade_finish weiss, wohin zurueck.
 _upg_record_master_from() {
@@ -368,31 +308,20 @@ upgrade_finish() {
   ok "Update abgeschlossen${backup:+ — Sicherung von vorher: ${backup}}."
 }
 
-# _upg_compose_can_rollback <merkzettel> — kann `lifeagents rollback` im Verbund aus diesem Merkzettel zurueck? Vorheriges
+# _upg_compose_can_rollback <merkzettel> — kann `lifeagents rollback` aus diesem Merkzettel zurueck? Vorheriges
 #   master-Image eingetragen und irgendeine Versionsangabe (auch 'dev'). Die eine Regel fuer Rueckweg und Hinweis.
 _upg_compose_can_rollback() {
   [ -n "$(read_env_value "$1" FROM_MASTER_IMAGE 2>/dev/null || true)" ] \
     && [[ "$(read_env_value "$1" FROM_RELEASE 2>/dev/null || true)" =~ ^[A-Za-z0-9._-]{1,64}$ ]]
 }
 
-# upgrade_rollback_hint — der manuelle Rueckweg (nur wenn n8n nach dem Update nicht bereit wird). Druckt die
-# Kommandos mit eingesetzten Pfaden; Ablauf: n8n stoppen -> DB aus der Sicherung neu anlegen -> alte Version
-# installieren. Die DB wird komplett neu angelegt (dropdb + pg_restore --create), damit keine Tabellen der neuen
-# n8n-Version liegen bleiben, an denen ein spaeteres Update erneut scheitern wuerde. Im Verbund nur der Befehl
-# `lifeagents rollback` ueber docker exec -it (Tests: tests/mock_runtime/cases.sh RH).
+# upgrade_rollback_hint — der manuelle Rueckweg (nur wenn n8n nach dem Update nicht bereit wird): der Befehl
+# `lifeagents rollback` ueber docker exec -it (vorheriges master-Image + compose.yml aus dem Merkzettel), versprochen nur,
+# wenn er laufen kann (Tests: tests/mock_runtime/cases.sh RH).
 upgrade_rollback_hint() {
-  local backup from_n8n from_node from_rel ktab reinstall txt
+  local backup from_rel txt
   backup="$(read_env_value "$UPGRADE_MARKER" BACKUP 2>/dev/null || true)"
-  from_n8n="$(read_env_value "$UPGRADE_MARKER" FROM_N8N 2>/dev/null || true)"
-  from_node="$(read_env_value "$UPGRADE_MARKER" FROM_NODE 2>/dev/null || true)"
   from_rel="$(read_env_value "$UPGRADE_MARKER" FROM_RELEASE 2>/dev/null || true)"
-  ktab="$(read_env_value "$UPGRADE_MARKER" KEY_TABLE 2>/dev/null || true)"
-  # Das Vorgaenger-Release ueber den Bootstrap-Launcher install.sh — nicht ueber `lifeagents update`: scheitert der Tausch,
-  # ist noch die alte CLI installiert (install_cli laeuft erst am Ende) und kennt keine Versionswahl. install.sh ist
-  # self-contained und prueft die SHA256-Summe. Geladen wird das install.sh des neuen Release (Release-Asset, anonym). URL
-  # fest auf github.com (PROVISION_GH_API = nur Test-Override).
-  local boot_rel="latest/download"
-  case "${RELEASE_TAG:-}" in v[0-9]*) boot_rel="download/${RELEASE_TAG}" ;; esac
   # Releases vor RELEASE_HISTORY_START: im Repo gibt es ihr Tag nicht mehr. Dann keine Rueckweg-Kommandos drucken — alte
   # Daten ohne den alten Programmstand liessen n8n erst recht nicht starten (neue n8n-Version, altes Schema).
   if _release_is_gone "$from_rel"; then
@@ -405,15 +334,12 @@ upgrade_rollback_hint() {
     if [ "$(ui_fd)" = 3 ]; then { printf '%s\n' "$txt" >&3; } 2>/dev/null || true; fi
     return 0
   fi
-  # Verbund: kein systemctl/runuser/dropdb/install.sh auf dem Rechner; der Rueckweg ist `lifeagents rollback` im master
-  # (vorheriges master-Image + compose.yml aus dem Merkzettel). Versprochen nur, wenn er dort laufen kann.
-  if rt_is_compose; then
-    if [ -z "$backup" ]; then
-      txt='
+  if [ -z "$backup" ]; then
+    txt='
   Es gibt keine Sicherung von vor dem Update (die Erstinstallation war nie abgeschlossen) — ein Rückweg ist nicht möglich.
 '
-    elif _upg_compose_can_rollback "$UPGRADE_MARKER"; then
-      txt="
+  elif _upg_compose_can_rollback "$UPGRADE_MARKER"; then
+    txt="
   Zurück zur vorigen Version — nur nötig, wenn dein Assistent nach dem Update dauerhaft nicht startet.
   Gib im Terminal (Mac) oder in der PowerShell (Windows) ein:
 
@@ -423,39 +349,10 @@ upgrade_rollback_hint() {
   vorherigen Stand (${from_rel}); alles, was seitdem gespeichert wurde, geht dabei verloren.
   Was los war, zeigt: $(svc_logs_hint n8n)
 "
-    else
-      txt="
-  Ein Rückweg per Befehl geht hier nicht: der Merkzettel nennt kein vorheriges Programm-Paket oder keine Version.
-  Die Daten von vor dem Update liegen unverändert unter ${backup}. Was los war, zeigt: $(svc_logs_hint n8n)
-"
-    fi
-    printf '%s\n' "$txt" >&2
-    if [ "$(ui_fd)" = 3 ]; then { printf '%s\n' "$txt" >&3; } 2>/dev/null || true; fi
-    return 0
-  fi
-  case "$from_rel" in
-    v[0-9]*) reinstall="    curl -fsSL 'https://github.com/${PROVISION_REPO_SLUG}/releases/${boot_rel}/install.sh' -o /root/install.sh \\
-      && bash /root/install.sh --version ${from_rel} --profile ${PROFILE:-release}" ;;
-    *)       reinstall="    # Der vorherige Stand war kein Release ('${from_rel:-unbekannt}') -> den alten Baum erneut mit provision.sh einspielen." ;;
-  esac
-  if [ -z "$backup" ]; then
-    txt='
-  Es gibt keine Sicherung von vor dem Update (die Erstinstallation war nie abgeschlossen) — Installation neu aufsetzen.
-'
   else
     txt="
-  RÜCKWEG — nur nötig, wenn n8n nach dem Update dauerhaft nicht startet (Diagnose zuerst: journalctl -u n8n -n 100).
-  Am einfachsten: lifeagents rollback (führt genau die Schritte unten aus, mit Rückfrage). Von Hand:
-  Als root ausführen; holt die Daten von VOR dem Update zurück und spielt danach wieder den vorherigen Stand ein
-  (${from_rel:-?}, n8n ${from_n8n:-?}; vorher Node.js ${from_node:-?}):
-
-    systemctl stop n8n
-    K=\"\$(runuser -u postgres -- psql -X -tA -d ${N8N_DB_NAME} -c \"SELECT value FROM ${ktab:-core.backup_key} WHERE key='${BACKUP_KEY_NAME}'\")\"
-    runuser -u postgres -- dropdb ${N8N_DB_NAME}
-    gpg --batch --pinentry-mode loopback --passphrase-fd 3 -d ${backup} 3< <(printf '%s' \"\$K\") \\
-      | runuser -u postgres -- pg_restore --create -d postgres
-    rm -f ${UPGRADE_MARKER}
-${reinstall}
+  Ein Rückweg per Befehl geht hier nicht: der Merkzettel nennt kein vorheriges Programm-Paket oder keine Version.
+  Die Daten von vor dem Update liegen unverändert unter ${backup}. Was los war, zeigt: $(svc_logs_hint n8n)
 "
   fi
   # Ins Protokoll (stderr) UND — im ruhigen TUI-Modus — aufs Terminal (fd3): dort sieht der Owner sonst nur die ✗-Zeile.
@@ -491,21 +388,17 @@ _upg_carry_backup_keys() {
 # upgrade_rollback — `lifeagents rollback`: der gefuehrte Rueckweg (fuehrt aus, was upgrade_rollback_hint druckt).
 #   Quelle: der Merkzettel eines unvollendeten Updates, sonst die juengste pre-upgrade-Sicherung samt Begleitdatei .meta
 #   (upgrade_prepare). Zeigt, was passiert, fragt nach (nur mit Terminal: Daten seit der Sicherung gehen verloren -> nie
-#   automatisch, auch nicht aus dem Chat), prueft den Schluessel an der Sicherung, stellt die ganze DB her und spielt den
-#   vorherigen Stand ueber dessen install.sh ein (--version, anonym, SHA256). Sicherheitsnetz: die aktuelle DB wird nur
+#   automatisch, auch nicht aus dem Chat), prueft den Schluessel an der Sicherung, stellt die ganze DB her und wechselt
+#   auf das vorherige master-Image samt compose.yml (_rb_compose_switch). Sicherheitsnetz: die aktuelle DB wird nur
 #   umbenannt (<db>_before_rollback); scheitert das Herstellen, kommt sie unveraendert zurueck. Erst nach einem
 #   erfolgreichen Einspielen wird sie geloescht.
-# _rb_resume — nach einem Abbruch des Rueckwegs n8n und die Update-Timer wieder an (sonst kaeme keine Release-Karte mehr
-#   und Chat-Auftraege blieben liegen, bis zum naechsten vollen Provision).
-_rb_resume() { svc_start n8n lifeagents-update-run.timer lifeagents-update-check.timer 2>/dev/null || true; }
-# _rb_profile_args -> "--profile <p>" mit derselben Aufloesung wie provision.sh (gespeichert, sonst dev): dev wird nie gespeichert,
-#   und install.sh haengt ohne --profile selbst release an (fragte eine dev-Installation beim Rueckweg wie neu).
-_rb_profile_args() { local p; p="$(_install_profile)"; case "$p" in release) ;; *) p=dev ;; esac; printf -- '--profile %s' "$p"; }
+# _rb_resume — nach einem Abbruch des Rueckwegs n8n wieder an.
+_rb_resume() { svc_start n8n 2>/dev/null || true; }
 
-#   Braucht: common.sh, fetch_release.sh (_gh_release_json/_gh_fetch), deploy_workflows.sh (Owner-chat_id fuer die Meldung).
+#   Braucht: common.sh, master_swap.sh, deploy_workflows.sh (Owner-chat_id fuer die Meldung).
 upgrade_rollback() {
-  # --yes nur im Docker-Verbund: fuer einen Aufruf per `docker exec` ohne Terminal (Aufrufer: CI genericity.yml). Das
-  # "rollback" der Start-App ist etwas anderes (nimmt das Journal der Einrichtung zurueck) und ruft dies nicht auf.
+  # --yes fuer einen Aufruf per `docker exec` ohne Terminal (Aufrufer: CI genericity.yml). Das "rollback" der Start-App ist
+  # etwas anderes (nimmt das Journal der Einrichtung zurueck) und ruft dies nicht auf.
   local assume_yes=0
   # Optionen vor allem anderen pruefen: eine vertippte Option darf den Rueckweg nie starten.
   case "${1:-}" in
@@ -514,18 +407,15 @@ upgrade_rollback() {
       printf '%s\n' 'Usage: lifeagents rollback [--yes]' \
         '  Nach einem gescheiterten Update: Daten von vor dem Update herstellen und den vorherigen Stand einspielen.' \
         '  Was seit der Sicherung gespeichert wurde, geht verloren; fragt vorher nach. Braucht root.' \
-        '  --yes  ohne Rückfrage (nur im Docker-Verbund, Aufruf ohne Terminal)' >&2
+        '  --yes  ohne Rückfrage (Aufruf ohne Terminal)' >&2
       return 0 ;;
-    --yes)
-      rt_is_compose || die "--yes gibt es nur im Docker-Verbund — hier bitte im Terminal bestätigen."
-      assume_yes=1 ;;
+    --yes) assume_yes=1 ;;
     *) die "Unbekannte Option für rollback: $1 — es wurde nichts geändert (lifeagents rollback --help)." ;;
   esac
   [ "$#" -le 1 ] || die "Zu viele Angaben für rollback — es wurde nichts geändert (lifeagents rollback --help)."
-  upgrade_move_guard --any
   require_root
   lifeagents_db_name >/dev/null
-  local src backup from_rel ktab key choice when work url kr rc=0 keep="${N8N_DB_NAME}_before_rollback" from_img="" from_compose=""
+  local src backup from_rel ktab key choice when keep="${N8N_DB_NAME}_before_rollback" from_img="" from_compose=""
   if [ -f "$UPGRADE_MARKER" ]; then
     src="$UPGRADE_MARKER"; backup="$(read_env_value "$src" BACKUP || true)"
   else
@@ -540,12 +430,10 @@ upgrade_rollback() {
   if _release_is_gone "$from_rel"; then
     die "Der vorherige Stand ${from_rel} stammt aus der Zeit vor ${RELEASE_HISTORY_START} und ist im öffentlichen Repo nicht ladbar — kein Rückweg. Die Sicherung bleibt unter ${backup}."
   fi
-  # Verbund: der vorherige Stand ist das vorherige master-Image samt compose.yml (Merkzettel), es wird nichts geladen ->
-  # auch ein Stand mit FROM_RELEASE=dev kommt zurueck (die Nummer liefert dann sein Abbild, siehe unten). Klassisch braucht der
-  # Rueckweg das install.sh eines Release.
-  if rt_is_compose && _upg_compose_can_rollback "$src"; then
-    :
-  else
+  # Der vorherige Stand ist das vorherige master-Image samt compose.yml (Merkzettel), es wird nichts geladen -> auch ein
+  # Stand mit FROM_RELEASE=dev kommt zurueck (die Nummer liefert dann sein Abbild, siehe unten). Fehlt das Image oder ist die
+  # Versionsangabe unbrauchbar, gilt die strenge Release-Pruefung (bricht vor jeder Aenderung ab).
+  if ! _upg_compose_can_rollback "$src"; then
     case "$from_rel" in
       v[0-9]*) is_release_tag "$from_rel" || is_prerelease_tag "$from_rel" || die "Vorherige Version '${from_rel}' ist kein Release — kein automatischer Rückweg." ;;
       *) die "Vorherige Version unbekannt ('${from_rel:-?}') — kein automatischer Rückweg (Einzelschritte: docs/reference/provisioning.md *Versionswechsel*)." ;;
@@ -567,37 +455,22 @@ upgrade_rollback() {
     || die "Die Sicherung lässt sich mit keinem gespeicherten Schlüssel öffnen (beschädigt?) — Rückweg abgebrochen, es wurde nichts geändert."
   key="$_BK_HIT_KEY"
 
-  # Vorab das install.sh des Vorgaengers holen und pruefen — Netz- oder Signaturfehler fallen so auf, bevor irgendetwas
-  # geaendert ist. Mit Schluesselbund: Unterschrift + exakte Zeile in SHA256SUMS (gh-download-Block). Ein unsigniertes
-  # Vorgaenger-Release scheitert damit hier (sein install.sh verlangte mit dem installierten Bund dieselbe Unterschrift
-  # erst nach dem Zuruecksetzen der Daten). Ohne Bund: Abbruch (nie ein ungepruefter
-  # install.sh als root; Paritaet fetch_and_run_release).
-  # Docker-Verbund: kein install.sh — der vorherige Stand IST das vorherige master-Image (lief hier schon, per Digest
-  # festgelegt) samt seiner compose.yml aus dem Merkzettel; beides muss vor jeder Aenderung bereitliegen.
-  if rt_is_compose; then
-    from_img="$(read_env_value "$src" FROM_MASTER_IMAGE || true)"; from_compose="$(read_env_value "$src" FROM_COMPOSE || true)"
-    [ -n "$from_img" ] && [ -r "$from_compose" ] \
-      || die "Der Merkzettel nennt kein vorheriges Programm-Paket (FROM_MASTER_IMAGE/FROM_COMPOSE) — kein automatischer Rückweg, es wurde nichts geändert."
-    rt_image_ensure "$from_compose" "$from_img" \
-      || die "Das vorherige Programm-Paket ${from_img} ist nicht ladbar — Rückweg abgebrochen, es wurde nichts geändert."
-    # Gesetz Versionsnummer (common.sh): ein Ziel ohne Nummer (Merkzettel aus einem dev-Stand) nimmt die seines Abbilds; sonst
-    # braeche release_tag_resolve das Einspielen erst ab, nachdem die Daten schon zurueckgesetzt sind.
-    if [ "$(_install_profile)" = release ] && ! version_is_named "$from_rel"; then
-      from_rel="$(rt_image_release_tag "$from_img")" \
-        || die_because no_version "Der vorherige Stand trägt keine Versionsnummer, auch sein Programm-Paket nicht — Rückweg abgebrochen, es wurde nichts geändert."
-    fi
-  else
-  work="$(mktemp -d)"
-  _gh_release_json "${PROVISION_GH_API}/repos/${PROVISION_REPO_SLUG}/releases/tags/${from_rel}" "$work/rel.json"
-  url="$(_asset_url "$work/rel.json" install.sh)"
-  [ -n "$url" ] || die "Release ${from_rel} hat kein install.sh — kein automatischer Rückweg, es wurde nichts geändert."
-  kr="$(_release_keyring)"
-  [ -n "$kr" ] || die "Der Release-Signierschlüssel fehlt (/etc/lifeagents/release-signing.gpg) — der Rückweg lädt nichts Ungeprüftes, es wurde nichts geändert. Abhilfe: install.sh der gewünschten Version erneut ausführen."
-  _release_fetch_verify "$work/rel.json" "$work" install.sh "$from_rel" "$kr"
+  # Der vorherige Stand IST das vorherige master-Image (lief hier schon, per Digest festgelegt) samt seiner compose.yml aus
+  # dem Merkzettel; beides muss vor jeder Aenderung bereitliegen.
+  from_img="$(read_env_value "$src" FROM_MASTER_IMAGE || true)"; from_compose="$(read_env_value "$src" FROM_COMPOSE || true)"
+  [ -n "$from_img" ] && [ -r "$from_compose" ] \
+    || die "Der Merkzettel nennt kein vorheriges Programm-Paket (FROM_MASTER_IMAGE/FROM_COMPOSE) — kein automatischer Rückweg, es wurde nichts geändert."
+  rt_image_ensure "$from_compose" "$from_img" \
+    || die "Das vorherige Programm-Paket ${from_img} ist nicht ladbar — Rückweg abgebrochen, es wurde nichts geändert."
+  # Gesetz Versionsnummer (common.sh): ein Ziel ohne Nummer (Merkzettel aus einem dev-Stand) nimmt die seines Abbilds; sonst
+  # braeche release_tag_resolve das Einspielen erst ab, nachdem die Daten schon zurueckgesetzt sind.
+  if [ "$(_install_profile)" = release ] && ! version_is_named "$from_rel"; then
+    from_rel="$(rt_image_release_tag "$from_img")" \
+      || die_because no_version "Der vorherige Stand trägt keine Versionsnummer, auch sein Programm-Paket nicht — Rückweg abgebrochen, es wurde nichts geändert."
   fi
 
   log "Dienste anhalten und die Datenbank aus der Sicherung herstellen ..."
-  svc_stop lifeagents-update-run.timer lifeagents-update-check.timer n8n 2>/dev/null || true
+  svc_stop n8n 2>/dev/null || true
   pg_su_exec dropdb --if-exists --force "$keep" >/dev/null 2>&1 || true
   pg_su_psql -X -q -v ON_ERROR_STOP=1 -d postgres \
       -c "ALTER DATABASE \"${N8N_DB_NAME}\" RENAME TO \"${keep}\"" \
@@ -606,32 +479,17 @@ upgrade_rollback() {
     pg_su_exec dropdb --if-exists --force "$N8N_DB_NAME" >/dev/null 2>&1 || true
     pg_su_psql -X -q -d postgres -c "ALTER DATABASE \"${keep}\" RENAME TO \"${N8N_DB_NAME}\"" || true
     _rb_resume
-    die "Herstellen der Sicherung fehlgeschlagen — die bisherige Datenbank ist unverändert zurück. Diagnose: journalctl -u postgresql -n 50"
+    die "Herstellen der Sicherung fehlgeschlagen — die bisherige Datenbank ist unverändert zurück. Diagnose: $(svc_logs_hint postgresql 50)"
   fi
   _upg_carry_backup_keys "$keep" \
     || warn "Die Sicherungs-Schlüssel von vor dem Rückweg ließen sich nicht übernehmen (die beiseitegelegte Datenbank ${keep} hat sie noch) — Notfallblatt danach mit 'lifeagents backup key' prüfen."
   rm -f "$UPGRADE_MARKER"
   ok "Daten vom ${when} wiederhergestellt."
 
-  if rt_is_compose; then
-    _rb_compose_switch "$from_rel" "$from_img" "$from_compose" "$keep" "$when"
-    return 0
-  fi
-  log "Vorherigen Stand ${from_rel} einspielen ..."
-  # shellcheck disable=SC2046  # bewusst geteilt: genau "--profile dev|release"
-  LIFEAGENTS_ALLOW_DOWNGRADE=1 bash "$work/install.sh" --version "$from_rel" $(_rb_profile_args) || rc=$?
-  rm -rf -- "$work"
-  if [ "$rc" -ne 0 ]; then
-    _rb_resume
-    warn "Die Daten sind zurückgesetzt, das Einspielen von ${from_rel} ist aber gescheitert (Exit ${rc}). Die vorige Datenbank liegt noch als ${keep}. Nur das Einspielen erneut starten (die Daten NICHT noch einmal zurücksetzen): curl -fsSL '${url}' -o /root/install.sh && bash /root/install.sh --version ${from_rel} $(_rb_profile_args)"
-    return 1
-  fi
-  pg_su_exec dropdb --if-exists --force "$keep" >/dev/null 2>&1 || true
-  notify_owner_telegram "Rückweg fertig: dein System läuft wieder auf ${from_rel}, mit den Daten vom ${when}." || true
-  ok "Rückweg fertig: ${from_rel} mit den Daten vom ${when}."
+  _rb_compose_switch "$from_rel" "$from_img" "$from_compose" "$keep" "$when"
 }
 
-# _rb_compose_switch <from_rel> <image> <compose-datei> <beiseite-db> <wann> — Verbund-Schluss von upgrade_rollback: die Daten
+# _rb_compose_switch <from_rel> <image> <compose-datei> <beiseite-db> <wann> — Schluss von upgrade_rollback: die Daten
 #   sind schon zurueck, jetzt den master auf das vorherige Image wechseln (lib/master_swap.sh, Modus rollback, Downgrade
 #   erlaubt); der vorherige master spielt danach seinen Stand ein, schliesst ab und loescht die beiseitegelegte DB.
 #   Laeuft schon das vorherige Image (kein Image-Wechsel seitdem), spielt dieser master den Stand direkt ein.

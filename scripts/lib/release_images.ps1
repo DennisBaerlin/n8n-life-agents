@@ -210,7 +210,7 @@ function Test-MasterPinOffline([string]$RepoRoot, [string]$Rev) {
 }
 
 # --- Release-Pruefung (sign_release.ps1)--------------------------------------------------------------------------------------
-$ReleaseSumAssets = @('install.sh', 'setup.sh', 'compose.yml', 'lifeagents.dmg', 'lifeagents-setup.exe')   # nach dem Tarball, Reihenfolge = release.yml
+$ReleaseSumAssets = @('setup.sh', 'compose.yml', 'lifeagents.dmg', 'lifeagents-setup.exe')   # nach dem Tarball, Reihenfolge = release.yml
 
 # --- Pin in setup.sh (Linux-Einrichter) --------------------------------------------------------------------------------------
 # provisioning/setup.sh traegt im Baum immer MASTER_IMAGE_PIN='' (es liegt im master-Image, das nur die neutrale Form tragen

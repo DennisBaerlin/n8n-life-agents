@@ -33,7 +33,7 @@ Checkliste — was nicht zutrifft, kurz als „n/a" nennen:
 
 - **TDD Red:** neue oder geänderte `fn_*` → `tests/db/<pkg>/test_fn_*.sql` zuerst; Inner Loop `db_apply` → `db_test.ps1 -Filter '*<subject>*'`.
 - **Nachweis eines Fixes = der echte Weg:** Der rote Test läuft über den Weg, auf dem der Fehler passiert ist (Antwort an den Nutzer → E2E-/Golden-Case mit Bewerter), und ein Gegenlauf auf dem alten Stand muss rot sein. Eine erweiterte Attrappe (`tests/mock_*`) beweist nur die Attrappe; sie zählt allein dort, wo der echte Weg im Test nicht erreichbar ist, und das steht dann im Plan.
-- **Build & Deploy:** `build.ps1` → Stickies gegen den neuen Graphen gegenlesen → Substrat `bootstrap_test_n8n.ps1 -Reset` mit eigenen Container-Namen/Ports. `infra_test.ps1`, wenn Infra berührt ist. LLM-Suiten nur im Owner-Fenster, sonst das exakte Kommando empfehlen.
+- **Build & Deploy:** `build.ps1` → Stickies gegen den neuen Graphen gegenlesen → Substrat `bootstrap_test_stack.ps1` mit eigenen Container-Namen/Ports (kalte Installation, wenn der Install-Kern berührt ist: `-Down`, dann ohne Schalter; `scripts/CLAUDE.md` *Schnappschuss vs. kalt*). `infra_test.ps1`, wenn Infra berührt ist. LLM-Suiten nur im Owner-Fenster, sonst das exakte Kommando empfehlen.
 - **Doku:** CLAUDE.md-Familie nur Deltas (ein Fakt, eine Adresse); nutzer-sichtbare Änderung ⟹ `docs/site` (deutsch) + `README.md` (englisch, OSS-Doku wie `AGENTS.md`/`CONTRIBUTING.md`), dann `build_site.ps1`.
 
 ## 4. Review & Ship
@@ -41,5 +41,5 @@ Checkliste — was nicht zutrifft, kurz als „n/a" nennen:
 - `/code-review high` auf den Diff; Findings einarbeiten (bei fn-Änderung zurück zu TDD).
 - **Kommentar-Prüfer:** Ändert der Diff Code-Kommentare, Skript- oder fn-Köpfe oder Stickies: Agent `comment-reviewer` mit der Liste der geänderten Dateien und dem `git diff` als Datei im Scratchpad. Findings einarbeiten.
 - Neue Paket-Oberfläche (neues Paket, neues `tool_*`-/`fn_*`-Analog, Core-Single-Paket-Naht)? → Agent `parity-check` mit den neuen Dateien und dem Referenz-Analog.
-- Commit (Conventional Commits) → Push; die Lints laufen beim Commit, `db_test` beim Push (rot ⟹ fixen, nie `--no-verify`). Commit- und PR-Texte sind öffentlich: einen Befund nur mit seiner Eigenschaft beschreiben, ohne Person, Bank, Betrag und Haushaltsbezug (`tests/fixtures/README.md`), `privacy_lint` prüft Message und Push.
+- Commit (Conventional Commits) → Push; die schnellen Lints laufen beim Commit, die schweren Prüfungen und `db_test` (Stufe manual) auf GitHub; vor „fertig“ lokal `db_test.ps1 -Filter` für die eigenen Dateien und einmal `scripts/pre_push_check.ps1 -Branch` (die schweren Prüfungen ohne Docker auf den Dateien des Branches); volle Läufe nur über die Leitung auf GitHub (rot ⟹ fixen, nie `--no-verify`). Commit- und PR-Texte sind öffentlich: einen Befund nur mit seiner Eigenschaft beschreiben, ohne Person, Bank, Betrag und Haushaltsbezug (`tests/fixtures/README.md`), `privacy_lint` prüft Message und Push.
 - Phasen-Ende: Plan und privates Backlog aktualisieren, Substrate stoppen (`scripts/dev/stop_test_containers.ps1`), frische Session.

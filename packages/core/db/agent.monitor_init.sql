@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS agent.monitor_triggers (
 
     -- Wert-Beschaffung ("Tool + Prompt")
     acquisition_method text NOT NULL DEFAULT 'none',
-        -- Mitgliedschaft = FK auf core.monitor_acquisition_methods (core:V020; Core-Builtins + Paket-Methoden)
+        -- Mitgliedschaft = FK auf core.monitor_acquisition_methods (Core-Builtins + Paket-Methoden; FK in core.monitor_acquisition_methods_init.sql)
     acquisition_spec   jsonb NOT NULL DEFAULT '{}'::jsonb,
         -- web_search: {"prompt": "<verbatim retrieval prompt, EN>"}
         -- sql:        {"query": "<single SELECT, eine numerische Spalte>"}
@@ -124,11 +124,11 @@ CREATE TABLE IF NOT EXISTS agent.monitor_triggers (
     ),
 
     -- Absturz-Waechter ohne Sprung-Grenze: ein Absturz IST ein grosser Sprung, die Sprung-Sperre in
-    -- fn_validate_observation (Stufe 4) verwirft einen abrupten. Bestands-DBs: core:V041.
+    -- fn_validate_observation (Stufe 4) verwirft einen abrupten.
     CONSTRAINT monitor_triggers_drawdown_no_jump CHECK (trigger_type <> 'drawdown' OR max_jump_pct IS NULL)
 );
 
--- Methoden-Name: Form-CHECK (Mitgliedschaft = FK, core:V020), keine IN-Liste mit Paket-Methoden (Core kennt kein
+-- Methoden-Name: Form-CHECK (Mitgliedschaft = FK), keine IN-Liste mit Paket-Methoden (Core kennt kein
 -- Paket). Gleicher Auto-Name wie die Inline-CHECK auf Bestands-DBs ->
 -- DROP+ADD heilt sie idempotent (Muster origin_chk unten).
 ALTER TABLE agent.monitor_triggers DROP CONSTRAINT IF EXISTS monitor_triggers_acquisition_method_check;
@@ -297,7 +297,7 @@ CREATE TRIGGER trg_monitor_triggers_validate_spec
 -- sql-Acquisition liefert einen numerischen Skalar => Count der Personen-Fakten mit as_of aelter als
 -- 12 Monate (oder ohne as_of) ueber family + die household-Fakten-Kontexte aktiver Pakete. Die Logik
 -- lebt in core.fn_stale_facts_count() (R__) — die gespeicherte Spec ruft nur die fn (der Owner kann die
--- Spec editieren; Logik-Aenderungen brauchen so keine V-Migration). Bestands-Zeilen: core:V019 (geguardet).
+-- Spec editieren; Logik-Aenderungen brauchen so keine V-Migration).
 -- Statische action_note verweist auf den Guide (der enumeriert die Stale-Liste on-demand per SQL).
 -- recurring_info latcht nie; Count-0-Unterdrueckung der Nachricht ist Message-Builder-Sache.
 -- Idempotent via NOT EXISTS (Trigger sind sonst HITL-erzeugte Daten).

@@ -19,8 +19,8 @@ architecture in the [CLAUDE.md](CLAUDE.md) family.
 - You need **no API credits** for the free gates (lints, `db_test`, the mock-based substrate suites). The
   paid LLM suites run against your own Anthropic key (`TEST_ANTHROPIC_API_KEY` for the agent suites,
   `ANTHROPIC_API_KEY` for `judge_eval`); you do not have to run them for a PR.
-- The PR template's **Real behavior proof** comes from your own throwaway Docker substrate
-  (`scripts/dev/bootstrap_test_n8n.ps1 -Reset`), not from a production instance.
+- The PR template's **Real behavior proof** comes from your own throwaway Docker stack
+  (`scripts/dev/bootstrap_test_stack.ps1`), not from a production instance.
 - By contributing you agree that your contribution is licensed under the repository's
   [MIT License](LICENSE).
 
@@ -180,8 +180,8 @@ or Edge (light + dark). Re-run it whenever the net-worth screen changes visibly,
 
 ### Required for the DB / n8n tiers: Docker Desktop
 
-Every test substrate (`bootstrap_test_db.ps1` for the DB tier, `bootstrap_test_n8n.ps1` for the n8n
-tiers) runs as a throwaway Docker container — there is no live prod to test against. So `db_test`,
+Every test substrate (`bootstrap_test_db.ps1` for the DB tier, `bootstrap_test_stack.ps1` for the n8n
+tiers) runs as throwaway Docker containers — there is no live prod to test against. So `db_test`,
 `n8n_test`, `e2e_test` and friends all need a running **Docker Desktop**. `setup_dev_env.ps1` only
 *detects* it (a missing Docker blocks the success marker and keeps the session reminder up); it never
 installs it, because Docker Desktop needs a reboot. Install it from
@@ -226,16 +226,23 @@ describes the stages and their hardness.
   **hard**. Deterministic and free: file hygiene, per-language linters, secret scan and the project's own
   lints. The migration linter `squawk` runs on versioned migrations locally and in CI; `dotenv-linter` is
   hard locally and skipped in CI.
-- **pre-push**: **hard**: the `-full` twins of the filtered lints, the privacy checks on everything going
-  out, `db_test` against an ephemeral Docker database, and for site changes `site-verify` (needs the
-  pinned Hugo binary, see Setup). The review stamp and the release-pin check apply on the owner's machine
-  only; contributors and CI need neither. A few advisory checks only warn and never block (**soft**).
+- **pre-push**: **hard**, and only what must hold before anything becomes public: the privacy checks on
+  everything going out, the review stamp and the release-pin check (the last two on the owner's machine only;
+  contributors and CI need neither). A few advisory checks only warn and never block (**soft**). Nothing heavy
+  runs here: every full check runs in CI, and `main` only receives a state that is green there
+  (`scripts/main_push_guard.ps1`).
+- **manual**: the heavy checks: lints that read the whole tree and took over ~30 s on a commit, and checks that
+  need Docker or Hugo (`db_test`, `schema_upgrade_test`, `apt_repo_test`, `site-verify`). They run in CI (the lints in
+  the prek parts, the others in the job `scripts/ci_prek_shard.ps1 -Elsewhere` names). Locally, run them once per
+  branch on its changed files before calling it done: `scripts/pre_push_check.ps1 -Branch`. Full Docker runs (`db_test` without
+  `-Filter`, the test stack, `schema_upgrade_test`, `apt_repo_test`) do not run on a developer machine: they stop with a pointer
+  to GitHub (`scripts/lib/local_runs.ps1`, an exception needs the owner's word) and `pre_push_check.ps1` skips their hooks; locally
+  run `db_test.ps1 -Filter` for your own files.
 - **post-merge / post-commit**: regenerate generated files after a merge; never commit anything.
 
-**Which hooks run on a commit.** A lint that reads only part of the tree carries a `files:` filter: a commit that stages none of its inputs skips it. Each of these hooks has a twin `<id>-full` (stage pre-push, `always_run`, same call), because a `files:` filter sees neither pure deletions nor merge commits; CI runs the commit-stage hooks with `--all-files`, so every filtered lint runs there too. `scripts/hook_autoload_lint.ps1` turns red when a filter misses a file the lint names (its scripts, dot-sourced libraries and path strings), when a hook lacks its twin, or when an exception is stale; exceptions are comment lines inside the hook (`read-ok`, `skip-lib`, `ls-files-ok`, `no-full`, each with a reason; head of the script). Lints that need the whole tree (`doc_lint`, `layout_lint`, `size_lint`, `privacy_lint`, `owner_fact_lint`, `gitleaks`) run on every commit. `scripts/pre_push_check.ps1` runs both stages over all files and skips, in the commit stage, the hooks whose twin runs in the push stage.
+**Which hooks run on a commit.** A lint that reads only part of the tree carries a `files:` filter: a commit that stages none of its inputs skips it. A `files:` filter sees neither pure deletions nor merge commits; CI runs every commit-stage hook with `--all-files` (`scripts/ci_prek_shard.ps1`), which is the full run. Only a hook called with `-Staged` checks nothing there and needs a twin `<id>-full` (stage manual, `always_run`, same call) or a `no-full` reason. `scripts/hook_autoload_lint.ps1` turns red when a filter misses a file the lint names (its scripts, dot-sourced libraries and path strings), when a `-Staged` hook lacks its twin, when a twin duplicates the CI run, or when an exception is stale; exceptions are comment lines inside the hook (`read-ok`, `skip-lib`, `ls-files-ok`, `no-full`, each with a reason; head of the script). Lints that need the whole tree run on every commit when they are fast (`doc_lint`, `size_lint`, `privacy_lint`, `owner_fact_lint`, `gitleaks`); the slow ones sit in stage manual (see above). `scripts/pre_push_check.ps1` runs the commit, manual and push stages over all files (everything CI checks, locally).
 
-The Docker-substrate and slow hooks are pre-push only and are **excluded from `ci.yml`** (no test substrate
-there). The **LLM-cost test suites** (the full list is the header of `.claude/hooks/enforce_owner_window.ps1`)
+The n8n substrate suites are not prek hooks; they run in `free-gates.yml` (below). The **LLM-cost test suites** (the full list is the header of `.claude/hooks/enforce_owner_window.ps1`)
 are **not** wired into the gates — they cost real credits and are owner-triggered;
 `llm_suite_advice` only *recommends* them based on what you touched. For Claude Code sessions the
 PreToolUse hook `.claude/hooks/enforce_owner_window.ps1` denies them (and the dev-instance reset) unless the
@@ -248,7 +255,7 @@ The **free substrate suites** (`scripts/dev/hitl_gate_test.ps1`, `real_ingress_t
 recipient's language, ~3 min in total) run against the mock Telegram/LLM in your own Docker substrate;
 `release_fetch_test.ps1` tests the anonymous release download against a mock GitHub in a container (no n8n
 needed), `reachability_test.ps1` the installer/doctor reachability check (IPv4/IPv6, FritzBox trap) against mock
-endpoints in a container, `runtime_test.ps1` the installer's runtime seam (systemd vs. Docker stack wrappers, the
+endpoints in a container, `runtime_test.ps1` the installer's runtime seam (Docker stack wrappers, the
 `--unattended` answer reader that never executes, the Telegram webhook check) against stubs in a container,
 `backup_test.ps1` backup and restore with the emergency sheet (key adoption, nothing changed on any failure, no key
 in output or the process list) against the substrate's real PostgreSQL,
@@ -256,7 +263,7 @@ in output or the process list) against the substrate's real PostgreSQL,
 Telegram in a container. They are not
 gates either (they need the substrate); run the one matching the surface you touched, or all of them at once with `scripts/dev/run_free_gates.ps1` (merge/release state; `-Parallel` splits them across two substrates; `-ListSuites` prints the complete list, the suites above are only the most common ones).
 
-[.github/workflows/free-gates.yml](.github/workflows/free-gates.yml) runs the same suites plus `db_test` on GitHub: PowerShell 7 on Linux, on the Docker stack, one runner per slice of the suite groups (short suites share a stack, long ones run in parts; cut by `|` in `run_free_gates.ps1`, listed by `-ListJobs`; a slice stays below a fixed budget of estimated minutes). One job installs the stack once and every slice restores it from a cache (`scripts/dev/test_stack_seed.ps1`); only the `suite-classic` job still runs suites on the classic systemd substrate as well. Invented values instead of secrets. A closing `job-budget` job in `ci`, `free-gates` and `genericity` warns about long jobs and fails a run whose job runs far too long (limits in the head of `scripts/ci_job_budget.ps1`); `scripts/dev/gate_timing_report.ps1` compares the latest runs with their history. It starts on every push to `main` and every pull request, unless the change only touches root `*.md`, `**/CLAUDE.md`, `docs/**` or `.claude/**`; start it by hand with `gh workflow run free-gates.yml --ref <branch>`. It is not a required check. **Only a local run covers** Windows PowerShell 5.1, the real Telegram test bot, the real Anthropic API (case (h) of `llm_gateway_test.ps1`) and the LLM-cost suites.
+[.github/workflows/free-gates.yml](.github/workflows/free-gates.yml) runs the same suites plus `db_test` on GitHub: PowerShell 7 on Linux, on the Docker stack, one runner per slice of the suite groups (short suites share a stack, long ones run in parts; cut by `|` in `run_free_gates.ps1`, listed by `-ListJobs`; a slice stays below a fixed budget of estimated minutes). One job installs the stack once and every slice restores it from a cache (`scripts/dev/test_stack_seed.ps1`). Invented values instead of secrets. A closing `job-budget` job in `ci`, `free-gates` and `genericity` warns about long jobs and fails a run whose job runs far too long (limits in the head of `scripts/ci_job_budget.ps1`); `scripts/dev/gate_timing_report.ps1` compares the latest runs with their history. It starts on every push to `main` and every pull request, unless the change only touches root `*.md`, `**/CLAUDE.md`, `docs/**` or `.claude/**`; start it by hand with `gh workflow run free-gates.yml --ref <branch>`. It is not a required check. **Only a local run covers** Windows PowerShell 5.1, the real Telegram test bot, the real Anthropic API (case (h) of `llm_gateway_test.ps1`) and the LLM-cost suites.
 
 ### `--no-verify`
 
@@ -294,9 +301,9 @@ db functions).
 3. Make surgical changes against the approved plan.
 4. TDD for any `fn_*` / schema change: write `tests/db/<pkg>/test_*.sql` first; iterate with
    `db_test.ps1 -Filter '*<subject>*'`.
-5. Build workflows via `build.ps1`; deploy to the ephemeral Docker substrate via
-   `scripts/dev/bootstrap_test_n8n.ps1 -Reset` (no live prod sync — prod is a deploy-only target via
-   `provisioning/provision.sh`); verify against the substrate's real n8n run.
+5. Build workflows via `build.ps1`; deploy to the ephemeral Docker stack via
+   `scripts/dev/bootstrap_test_stack.ps1` (no live prod sync — prod is a deploy-only target via
+   `lifeagents update`); verify against the substrate's real n8n run.
 6. Before pushing a phase or a blast-radius change, run the built-in `/code-review high` on the diff
    and fold in the findings; a new package surface additionally gets the
    parity checklist from `docs/package-contract.md` §8 against its reference analog.

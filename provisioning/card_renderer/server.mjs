@@ -7,7 +7,7 @@
 //   GET  /health -> {ok:true}
 // Grenzen gegen Fehlbedienung und Ueberlast: Anfrage <= 64 KB, <= 12 Zeilen, jedes Textfeld <= 200 Zeichen, jede Zahl <= 1000,
 // ein Bild zur Zeit, <= 3 wartende Anfragen, Abbruch nach 8 s Malen (der Mal-Prozess wird dann beendet). Protokoll ohne Daten: Vorlage, Dauer, Groesse, Grund.
-// Env: CARDS_PORT (8095), CARDS_HOST (127.0.0.1), CARDS_TEMPLATES (Ordner der Vorlagen), CARDS_IDLE_MS (600000), CARDS_TIMEOUT_MS (8000),
+// Env: CARDS_PORT (8085, die feste Adresse von agent.tool_show_list), CARDS_HOST (127.0.0.1), CARDS_TEMPLATES (Ordner der Vorlagen), CARDS_IDLE_MS (600000), CARDS_TIMEOUT_MS (8000),
 // CARDS_START_MS (30000, Start des Mal-Prozesses).
 import http from 'node:http';
 import path from 'node:path';
@@ -137,7 +137,7 @@ export function createServer(opts = {}) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const port = Number(process.env.CARDS_PORT || 8095);
+  const port = Number(process.env.CARDS_PORT || 8085);
   const host = process.env.CARDS_HOST || '127.0.0.1';
   createServer().listen(port, host, () => console.log(JSON.stringify({ listening: host + ':' + port })));
 }

@@ -17,7 +17,7 @@ Die Leitung hat dich gestartet; ihr Brief nennt Aufgabe, Dateigruppe, Ausgangs-C
 
 - **Dateigruppe:** Nur die Dateien deiner Gruppe. Brauchst du eine andere, zuerst die Leitung fragen. Regel-Dateien (`CLAUDE.md` jeder Ebene, `.claude/rules/**`, Skills) änderst du inhaltlich nur nach Rückfrage, auch innerhalb der Gruppe.
 - **Fragen an den Owner** laufen per `SendMessage` an die Session-ID der Leitung, nie per `AskUserQuestion` (Hook); die Antwort kommt im Wortlaut zurück. Owner-Entscheide meldest du im Wortlaut an die Leitung.
-- **Eigene Container:** `DBTEST_*` und `N8NTEST_*` aus dem Brief in jedem Aufruf setzen; sonst trifft `db_test` den geteilten Container. Ein n8n-Substrat startest du nur nach Reservierung durch die Leitung.
+- **Eigene Container:** `DBTEST_*` und `N8NTEST_*` aus dem Brief in jedem Aufruf setzen; sonst trifft `db_test` den geteilten Container. Lokal läuft `db_test` nur mit `-Filter` für die eigenen Dateien; volle Läufe (db_test ohne Filter, Test-Verbund, Suiten) gehen über die Leitung auf GitHub und brechen lokal ab (`scripts/lib/local_runs.ps1`).
 - **Sperren** (Owner-Fenster, App-Fenster, Push-Sperre, Hook-Ablehnung) meldest du der Leitung mit dem Befehl, der gesperrt wurde; nie umgehen, auch nicht über einen anders geschriebenen Befehl.
 - **Keine interaktiven Befehle im Hintergrund** (Abfragen, Editoren, Passwörter): Eine wartende Eingabe sieht niemand, die Session steht still.
 - **Repo öffentlich:** nur erfundene Werte, auch in Commits, Kommentaren und Testnotizen. Testfälle nie ändern, nur damit sie grün werden; Streichen erst nach Owner-Freigabe.

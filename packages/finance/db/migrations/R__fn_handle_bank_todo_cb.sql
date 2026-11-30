@@ -69,7 +69,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'nothing_open', 'toast', core.fn_ui_text('finance.bank_todo.toast_nothing', v_lang),
             'edit', v_done);
     END IF;
-    RETURN jsonb_build_object('ok', true, 'closed', v_n, 'toast', core.fn_ui_text('finance.bank_todo.toast_done', v_lang), 'edit', v_done);
+    RETURN jsonb_build_object('ok', true, 'closed', v_n, 'edit', v_done);
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'error', 'toast', core.fn_ui_text('finance.bank_todo.toast_nothing', v_lang));
 END;

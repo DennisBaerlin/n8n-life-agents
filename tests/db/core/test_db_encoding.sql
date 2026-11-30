@@ -2,7 +2,7 @@
 -- Paritaet Test-DB <-> Prod-App-DB (UTF-8 ist Gesetz, provisioning/CLAUDE.md): Prod legt install_pg.sh mit
 -- ENCODING UTF8 + LOCALE C.UTF-8 an; die db_test-DB (scripts/bootstrap_test_db.ps1) muss dasselbe sein, sonst sortieren
 -- und vergleichen die Tests anders als Prod (en_US reiht „Ä" vor „Z", C.UTF-8 dahinter). Dieser Test faengt eine
--- Drift der Test-DB; den Installer selbst pruefen contract_lint 20, das Substrat (bootstrap_test_n8n) und doctor.
+-- Drift der Test-DB; den Installer selbst pruefen contract_lint 20, der Test-Verbund (bootstrap_test_stack) und doctor.
 BEGIN;
 
 DO $$

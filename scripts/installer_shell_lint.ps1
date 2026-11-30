@@ -1,12 +1,11 @@
 ﻿#Requires -Version 5.1
-# installer_shell_lint.ps1 -- Textregeln fuer die Shell-Skripte des Installers (hartes Gate): Zeitgeber und die gemeinsame Update-Sperre (A bis C,
+# installer_shell_lint.ps1 -- Textregeln fuer die Shell-Skripte des Installers (hartes Gate): die gemeinsame Update-Sperre (A, B,
 # Regel im Kopf der Sperre, provisioning/lib/common.sh), `exec`-Umleitungen (D) und Locale (E).
-# Der Minuten-Runner (lifeagents-update-run) haelt die Update-Sperre zu jeder vollen Minute kurz. Wer sie zur selben
-# Sekunde ohne Warten probt oder nimmt, faellt still aus. Der Lint haelt fuenf Regeln:
+# Der Minuten-Runner (Tick der master-Schleife) haelt die Update-Sperre zu jeder vollen Minute kurz. Wer sie zur selben
+# Sekunde ohne Warten probt oder nimmt, faellt still aus. Der Lint haelt vier Regeln (C, die Liste der systemd-Zeitgeber, ist mit
+# dem klassischen Weg entfallen; die Buchstaben bleiben, weil Tests und Meldungen sie nennen):
 #   (A) `update_lock_free` ohne Wartezeit steht nur in provisioning/doctor.sh (Anzeige, kein Zeitgeber);
 #   (B) `update_lock_acquire` ohne Wartezeit steht nur in provisioning/lib/update_runner.sh (der Minuten-Runner selbst);
-#   (C) jede provisioning/templates/*.timer.tpl steht in $KnownTimers mit ihrem Umgang mit der Sperre; ein neuer
-#       Zeitgeber wird erst gruen, wenn er dort eingetragen ist.
 #   (D) `exec` ohne Programm (die Sperre haengt an Deskriptor 9: `exec 9>>...`, `exec 9>&-`) leitet nur Deskriptoren ab 3 um.
 #       Steht in derselben Zeile ein 0/1/2 (`exec 9>&- 2>/dev/null`), gilt das fuer den Rest des Skripts: jede spaetere
 #       Fehlermeldung verschwindet. Gewollte Stellen stehen in $ExecStdAllowed.
@@ -24,11 +23,6 @@ $fails = 0
 function Fail($m) { Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fails++ }
 function Rel([string]$p) { return $p.Substring($Root.Length).TrimStart('\', '/').Replace('\', '/') }
 
-$KnownTimers = @{
-    'lifeagents-update-run'   = 'Minuten-Runner: nimmt die Sperre ohne Warten, naechste Minute'
-    'lifeagents-update-check' = 'probt die Sperre mit Wartezeit (update_check), Start Sekunde 30'
-    'lifeagents-backup'       = 'nimmt die Sperre mit Wartezeit (backup_cli.sh)'
-}
 $BareAllowed = @{
     'update_lock_free'    = 'provisioning/doctor.sh'
     'update_lock_acquire' = 'provisioning/lib/update_runner.sh'
@@ -91,16 +85,6 @@ foreach ($f in $files) {
     }
 }
 
-$tplDir = Join-Path $prov 'templates'
-$timers = @()
-if (Test-Path $tplDir) { $timers = @(Get-ChildItem $tplDir -File -Filter '*.timer.tpl') }
-foreach ($t in $timers) {
-    $name = $t.Name -replace '\.timer\.tpl$', ''
-    if (-not $KnownTimers.ContainsKey($name)) {
-        Fail "$(Rel $t.FullName): neuer Zeitgeber '$name' fehlt in `$KnownTimers (scripts/installer_shell_lint.ps1). Eintragen, wie sein Dienst mit der Update-Sperre umgeht (braucht sie nicht / wartet N Sekunden)."
-    }
-}
-
-if ($fails -eq 0) { Write-Host "installer_shell_lint: OK ($calls Sperr-Aufruf(e), $($timers.Count) Zeitgeber)" -ForegroundColor Green }
+if ($fails -eq 0) { Write-Host "installer_shell_lint: OK ($calls Sperr-Aufruf(e))" -ForegroundColor Green }
 else { Write-Host "installer_shell_lint: $fails Fehler" -ForegroundColor Red }
 exit $fails

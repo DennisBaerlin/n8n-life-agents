@@ -57,7 +57,8 @@ Lade zuerst den Skill ``/unter-session``: Er traegt die festen Regeln fuer jede 
 
 - **Ausgangs-Commit:** ``$Head`` (main). Zuerst ``git log -1``; steht der Worktree woanders: ``git merge --ff-only $Head`` oder die Abweichung melden.
 - **Leitung:** ``$leadId`` -- Nachrichten per ``SendMessage`` an diese ID.
-- **Eigene Container:** ``DBTEST_CONTAINER=$db``, ``DBTEST_PG_PORT=$dbPort``, ``N8NTEST_CONTAINER=$n8n``, ``N8NTEST_PORT=$n8nPort``; in jedem Aufruf setzen, auch bei ``git push``. n8n-Substrat nur nach Reservierung durch die Leitung.
+- **Eigene Container:** ``DBTEST_CONTAINER=$db``, ``DBTEST_PG_PORT=$dbPort``, ``N8NTEST_CONTAINER=$n8n``, `N8NTEST_PORT=$n8nPort`; in jedem Aufruf setzen, auch bei `git push`.
+- **Pruefen:** vor fertig lokal `db_test.ps1 -Filter` fuer die eigenen Dateien und `scripts/pre_push_check.ps1 -Branch` (ohne Docker-Teile); volle Laeufe (db_test ohne Filter, Test-Verbund, Suiten, Schema-Upgrade) nur ueber die Leitung auf GitHub (Push + Handstart). Lokal brechen sie ab (`scripts/lib/local_runs.ps1`).
 - **Owner-Entscheide (Wortlaut der Karte):** <Frage -> gewaehlte Antwort, oder "keine">
 - **Leitungs-Vorschlag:** <getrennt vom Owner-Wort; begruendet uebernehmen oder weglassen, oder "keiner">
 - **Nutzer-Texte:** Jeder Text, den Nutzer lesen (Bot-Nachrichten, Karten, Knoepfe, Erinnerungen, Textkatalog), laeuft ueber ``/ui-task``: erster Satz = was passiert und was es fuer den Nutzer heisst (``docs/reference/ui.md`` Regel 22), Laien-Pruefagent ``ui-review``, Laien-Pruefstempel vor dem Push.

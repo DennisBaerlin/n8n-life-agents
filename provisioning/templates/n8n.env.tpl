@@ -1,14 +1,14 @@
 # /etc/n8n/n8n.env — rendered by provisioning (chmod 640 root:n8n). DO NOT hand-edit
 # secrets: the provisioning core generates them ONCE and preserves them on re-run.
-# systemd EnvironmentFile syntax: plain KEY=value, no quoting, no shell expansion.
+# Syntax: plain KEY=value, no quoting, no shell expansion (the n8n container's entrypoint reads each line raw, compose.yml).
 #
 # This file is re-rendered from this template on EVERY run: hand edits are lost. Put your own overrides into
-# /etc/lifeagents/core.env instead (the n8n unit reads it after this file, so its entries win).
+# /etc/lifeagents/core.env instead (the n8n container reads it after this file, so its entries win).
 
 # --- secret (generated once; changing it makes ALL stored credentials undecryptable) ---
 N8N_ENCRYPTION_KEY=@@N8N_ENCRYPTION_KEY@@
 
-# --- database (PostgreSQL on the same host) ---
+# --- database (PostgreSQL container in the same network namespace) ---
 DB_TYPE=postgresdb
 DB_POSTGRESDB_HOST=127.0.0.1
 DB_POSTGRESDB_PORT=5432
@@ -16,9 +16,9 @@ DB_POSTGRESDB_DATABASE=@@N8N_DB_NAME@@
 DB_POSTGRESDB_USER=@@N8N_DB_USER@@
 DB_POSTGRESDB_PASSWORD=@@N8N_DB_PASSWORD@@
 
-# --- listener (your reverse proxy is the public face) ---
-# Derived from TRUSTED_PROXIES (core.env): proxy on this host -> 127.0.0.1; proxy on another host -> 0.0.0.0,
-# but ONLY together with the lifeagents firewall table that admits just that proxy (lib/firewall.sh, fail-closed).
+# --- listener (the edge Caddy is the public face) ---
+# 0.0.0.0 inside the anchor's network namespace: reachable only over the internal network to the edge (compose.yml);
+# only the edge publishes ports.
 N8N_LISTEN_ADDRESS=@@N8N_LISTEN_ADDRESS@@
 N8N_PORT=@@N8N_PORT@@
 # The reverse proxy must forward ONLY /webhook* — the n8n UI/REST is never served over public HTTPS,
@@ -33,8 +33,7 @@ N8N_USER_FOLDER=@@N8N_USER_FOLDER@@
 # --- external URLs (set once a domain exists; WEBHOOK_URL drives Telegram webhook paths) ---
 N8N_EDITOR_BASE_URL=@@N8N_EDITOR_BASE_URL@@
 WEBHOOK_URL=@@WEBHOOK_URL@@
-# Behind ONE reverse proxy (CLI) — trust a single X-Forwarded hop; a bare NAT port-forward adds no hop. The Docker stack
-# has TWO (Tailscale Funnel or the wan Caddy, then the edge Caddy) -> 2 (lib/install_n8n.sh).
+# Two X-Forwarded hops in the Docker stack: Tailscale Funnel or the wan Caddy, then the edge Caddy (lib/install_n8n.sh).
 N8N_PROXY_HOPS=@@N8N_PROXY_HOPS@@
 
 # --- operational ---

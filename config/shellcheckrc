@@ -12,6 +12,6 @@ external-sources=true
 
 # Resolve sourced files relative to each script's OWN directory. The libs are sourced via
 # `. "$SCRIPT_DIR/lib/<x>.sh"` — without this, ShellCheck can't expand $SCRIPT_DIR, so it neither
-# follows the source (SC1091) nor sees that install.sh's config globals are consumed by the libs
+# follows the source (SC1091) nor sees that provision.sh's config globals are consumed by the libs
 # (SC2034). SCRIPTDIR makes both resolve correctly = real cross-file analysis, not blanket suppression.
 source-path=SCRIPTDIR

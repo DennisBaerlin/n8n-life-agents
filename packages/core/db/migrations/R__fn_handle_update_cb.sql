@@ -2,7 +2,7 @@
 -- core.fn_handle_update_cb(p) — Registry-Handler des Callback-Prefix 'upd' (owner-only)
 --   callback_data 'upd:now|retry:<tag>' von der Release-Karte ([Jetzt aktualisieren], core.fn_release_card) bzw.
 --   der Fehler-Hilfe ([Erneut versuchen], core.fn_update_report). Legt einen Auftrag in core.update_requests an;
---   ausgefuehrt wird er vom root-Runner (systemd-Timer, `lifeagents update --run-requested`), der Tag, VERSION und
+--   ausgefuehrt wird er vom root-Runner (Tick-Schleife im master, `lifeagents update --run-requested`), der Tag, VERSION und
 --   releases/latest selbst noch einmal prueft (diese fn ist Komfort, nie die Sicherheitsgrenze fuer root).
 --   Erreicht ueber core.fn_dispatch_callback (Member-Gate: member_permeable=false -> nur der Owner); der Handler
 --   prueft die Owner-Rolle zusaetzlich selbst (direkter Aufruf, Defense-in-Depth).
@@ -49,7 +49,7 @@ BEGIN
     END IF;
     -- Frist: laenger als jeder Runner-Lauf uebernommen = der Runner haengt oder starb ohne Nachfolger (sonst schliesst ihn
     -- fn_update_request_claim unter der Sperre). Grenze = zwei Laeufe zu je 2 h (Docker-Verbund: alter master laedt + uebergibt,
-    -- neuer master spielt ein; Zeitgrenze UPDATE_RUN_TIMEOUT_S in update_runner.sh, klassisch TimeoutStartSec) + Puffer fuer
+    -- neuer master spielt ein; Zeitgrenze UPDATE_RUN_TIMEOUT_S in update_runner.sh) + Puffer fuer
     -- den Wechsel-Helfer. Nie uebernommene bleiben offen: finish_claimed ist Gesetz.
     UPDATE core.update_requests
        SET finished_at = now(), outcome = 'interrupted', report_state = 'due'

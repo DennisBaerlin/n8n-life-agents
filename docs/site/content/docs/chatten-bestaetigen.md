@@ -32,6 +32,10 @@ Das gilt auch für alles, was der Assistent **von sich aus** schickt: Erinnerung
 
 Die Knöpfe einer Erinnerung sagen direkt, was sie tun, z. B. „✅ Ja, so buchen" / „✏️ Nein, anders". Nach deinem Tipp verschwinden sie, und eine kurze Ergebnis-Zeile bestätigt, was passiert ist (z. B. „Zinsgutschrift gebucht: Tagesgeld") — klappt etwas nicht, sagt sie das, und du kannst im Chat nach dem Stand fragen.
 
+## Listen als Bild
+
+Fragst du nach einer ganzen Liste – Konten, Sparziele, Kredite, Versicherungen und Vorsorge oder Daueraufträge –, kommt sie als Bild: oben die Summe, je Eintrag eine Zeile mit Betrag, eine gelbe Marke, wo etwas fehlt. Darunter steht eine Zeile Text und der Knopf **„Als Text zeigen“**; ein Tipp schickt dieselbe Liste als normalen Text, den du kopieren und weiterleiten kannst. Fehlt bei Einträgen etwas, steht statt der Zeile die Nachfrage, ob ihr es ergänzt. Lange Listen kündigt der Bot kurz an (mit dem Knopf **„Alles als Text-Liste“**) und schickt dann je Gruppe ein Bild. Die Bilder lassen sich nicht weiterleiten und nicht speichern, auch nicht von dir. Das Bild malt ein kleines Programm auf deinem Rechner; klappt es einmal nicht, kommt die Liste automatisch als Text.
+
 Eine Ausnahme: Das Befehls-Menü von Telegram (die Liste hinter „/") folgt der Sprache, auf die das Telegram-Programm eingestellt ist — Telegram lässt dieses Menü nur so steuern.
 
 ## Ein Charakter für den Bot
@@ -65,7 +69,7 @@ Geht deine Nachricht an den Assistenten — Text, Sprachnachricht, Foto oder Dok
 Nicht jeder Button ist eine Buchungs-Bestätigung:
 
 - **👍 / 👎** unter einem vorgeschlagenen Job (vom Karriere-Coach, siehe [Karriere-Coach](karriere-coach.html)) — reines Feedback, mit dem der Assistent lernt, welche Stellen zu dir passen.
-- **Cron ein/aus** — ein Knopf zum Abschalten einer wiederkehrenden Erinnerung oder eines automatischen Checks (z. B. „Abschalten" oder „🔕 Solche Erinnerungen abschalten"). Wieder anschalten geht mit `/reminders`: Das Menü zeigt alle Erinnerungen mit Zeitplan und einem An/Aus-Knopf.
+- **Cron ein/aus** — ein Knopf zum Abschalten einer wiederkehrenden Erinnerung oder eines automatischen Checks (z. B. „Plan-Hinweise abschalten" oder „🔕 Solche Erinnerungen abschalten"). Wieder anschalten geht mit `/reminders`: Das Menü zeigt alle Erinnerungen mit Zeitplan und einem An/Aus-Knopf.
 - **Lern-Loop-Einzelbestätigung** — schlägt der optionale tägliche Lern-Check (siehe [Monitor & Guide](monitor-guide.html)) etwas vor, das er sich dauerhaft merken will, bestätigst du das Stück für Stück per Knopf, nie im Block.
 
 ## Anhänge: Foto, PDF und Sprachnachricht

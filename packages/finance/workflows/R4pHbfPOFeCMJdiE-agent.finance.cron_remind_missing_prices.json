@@ -4,6 +4,47 @@
     "nodes":  [
                   {
                       "parameters":  {
+                                         "workflowId":  {
+                                                            "__rl":  true,
+                                                            "value":  "F7rcqa3Dh1h6OJ1N",
+                                                            "mode":  "list",
+                                                            "cachedResultUrl":  "/workflow/F7rcqa3Dh1h6OJ1N",
+                                                            "cachedResultName":  "core.sub_mark_tapped"
+                                                        },
+                                         "workflowInputs":  {
+                                                                "mappingMode":  "defineBelow",
+                                                                "value":  {
+                                                                              "message_json":  "={{ JSON.stringify(((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Ask price symbol\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Ask price symbol\u0027).first().json.data || {}).chatId }, text: String($(\u0027Accept?\u0027).first().json.text_card || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Ask price symbol\u0027).first().json.data || {}).approved === true ? String((($(\u0027Find gaps\u0027).first().json.ui.t) || {})[\u0027finance.dialog.price_gap_btn_apply\u0027] || \u0027finance.dialog.price_gap_btn_apply\u0027) : String((($(\u0027Find gaps\u0027).first().json.ui.t) || {})[\u0027finance.dialog.price_gap_btn_later\u0027] || \u0027finance.dialog.price_gap_btn_later\u0027)) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).message || {}) }}",
+                                                                              "data":  "={{ String(((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Ask price symbol\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Ask price symbol\u0027).first().json.data || {}).chatId }, text: String($(\u0027Accept?\u0027).first().json.text_card || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Ask price symbol\u0027).first().json.data || {}).approved === true ? String((($(\u0027Find gaps\u0027).first().json.ui.t) || {})[\u0027finance.dialog.price_gap_btn_apply\u0027] || \u0027finance.dialog.price_gap_btn_apply\u0027) : String((($(\u0027Find gaps\u0027).first().json.ui.t) || {})[\u0027finance.dialog.price_gap_btn_later\u0027] || \u0027finance.dialog.price_gap_btn_later\u0027)) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).data || \u0027\u0027) }}",
+                                                                              "append":  "={{ String((\u0027\u0027) || \u0027\u0027) }}",
+                                                                              "mode":  "={{ String((\u0027choice\u0027) || \u0027choice\u0027) }}",
+                                                                              "chat_id":  "={{ String((((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Ask price symbol\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Ask price symbol\u0027).first().json.data || {}).chatId }, text: String($(\u0027Accept?\u0027).first().json.text_card || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Ask price symbol\u0027).first().json.data || {}).approved === true ? String((($(\u0027Find gaps\u0027).first().json.ui.t) || {})[\u0027finance.dialog.price_gap_btn_apply\u0027] || \u0027finance.dialog.price_gap_btn_apply\u0027) : String((($(\u0027Find gaps\u0027).first().json.ui.t) || {})[\u0027finance.dialog.price_gap_btn_later\u0027] || \u0027finance.dialog.price_gap_btn_later\u0027)) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).from || {}).id || ((((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Ask price symbol\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Ask price symbol\u0027).first().json.data || {}).chatId }, text: String($(\u0027Accept?\u0027).first().json.text_card || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Ask price symbol\u0027).first().json.data || {}).approved === true ? String((($(\u0027Find gaps\u0027).first().json.ui.t) || {})[\u0027finance.dialog.price_gap_btn_apply\u0027] || \u0027finance.dialog.price_gap_btn_apply\u0027) : String((($(\u0027Find gaps\u0027).first().json.ui.t) || {})[\u0027finance.dialog.price_gap_btn_later\u0027] || \u0027finance.dialog.price_gap_btn_later\u0027)) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).message || {}).chat || {}).id || \u0027\u0027) }}"
+                                                                          },
+                                                                "matchingColumns":  [
+
+                                                                                    ],
+                                                                "schema":  [
+
+                                                                           ],
+                                                                "attemptToConvertTypes":  false,
+                                                                "convertFieldsToString":  true
+                                                            },
+                                         "options":  {
+                                                         "waitForSubWorkflow":  false
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.executeWorkflow",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       1820,
+                                       -360
+                                   ],
+                      "id":  "16f8641b-3776-556c-8038-ea2ec0aa3203",
+                      "name":  "Mark tapped (Ask price symbol)",
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
                                          "rule":  {
                                                       "interval":  [
                                                                        {
@@ -959,9 +1000,9 @@
                   },
                   {
                       "parameters":  {
-                                         "content":  "## DB-Automatik\n**Mehrere Karten in einer Execution**\n\nn8n bindet einen Tipp an die Execution, nicht an die Nachricht. Hinter der Karte merkt sich \"(tap check)\" die beantworteten Nachrichten; ein Tipp auf eine schon beantwortete Karte stellt die aktuelle neu (New-StaleTapGuard, Muster cron_remind_interest).",
+                                         "content":  "## DB-Automatik\n**Mehrere Karten in einer Execution**\n\nn8n bindet einen Tipp an die Execution, nicht an die Nachricht. Hinter der Karte merkt sich \"(tap check)\" die beantworteten Nachrichten; ein Tipp auf eine schon beantwortete Karte stellt die aktuelle neu (New-StaleTapGuard, Muster cron_remind_interest). Nur ein frischer Tipp geht zusaetzlich an Mark tapped (Ask price symbol): die Karte zeigt die Wahl (Knopf-Ausgang core.sub_mark_tapped).",
                                          "height":  300,
-                                         "width":  260,
+                                         "width":  300,
                                          "color":  4
                                      },
                       "type":  "n8n-nodes-base.stickyNote",
@@ -1699,6 +1740,11 @@
                                                                                {
                                                                                    "index":  0,
                                                                                    "node":  "Apply?",
+                                                                                   "type":  "main"
+                                                                               },
+                                                                               {
+                                                                                   "index":  0,
+                                                                                   "node":  "Mark tapped (Ask price symbol)",
                                                                                    "type":  "main"
                                                                                }
                                                                            ],

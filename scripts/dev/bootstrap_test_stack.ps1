@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
-# bootstrap_test_stack.ps1 -- Test-Substrat als Docker-Verbund, derselbe, den ein Nutzer bekommt (Gegenstueck zum klassischen
-# systemd-Container bootstrap_test_n8n.ps1; beide laufen nebeneinander, Treiber lesen den Unterbau aus der Zustandsdatei).
+# bootstrap_test_stack.ps1 -- Test-Substrat als Docker-Verbund, derselbe, den ein Nutzer bekommt; die Treiber finden ihn ueber die
+# Zustandsdatei (scripts/lib/n8ntest_state_file.ps1).
 # Ablauf: master-Abbild aus dem Arbeitsstand bauen -> `stack up` ueber den Kern -> Antwort-Datei mit dem Code des Fragebogens
 # (tests/wizard/render_ci_answers.js --profile dev + TEST_*-Werte aus .env) -> `stack install -- --profile dev --packages …`
 # -> REST-Bruecke -> API-Schluessel -> Zustandsdatei (runtime=compose). Nach einer kalten Installation ein Schnappschuss der
@@ -13,7 +13,8 @@
 #   … .\scripts\dev\bootstrap_test_stack.ps1 -Reset     # Schnappschuss zurueck (passt er nicht: kalt neu + neuer Schnappschuss)
 #   … .\scripts\dev\bootstrap_test_stack.ps1 -Down      # Verbund, Daten, Schnappschuss, Abbild, Zustandsdatei weg
 #     -Down braucht das gebaute Abbild, solange ein Verbund installiert ist (sonst Abbruch: erst ohne -Down bauen).
-#   -HitlChatApproval / -FullDeploy / $env:LLM_GATEWAY_SERIAL_TOOLS wie bootstrap_test_n8n.ps1; -Verbose zeigt die Kern-Ausgabe.
+#   -HitlChatApproval (Chat-Knoepfe statt Link-Knoepfe), -FullDeploy (alle Workflows neu), $env:LLM_GATEWAY_SERIAL_TOOLS (0|1):
+#     Test-Schalter der Installation, Bedeutung in scripts/lib/test_install_env.ps1 Get-TestDevSwitches; -Verbose zeigt die Kern-Ausgabe.
 #   -NoSnapshot: nach einer kalten Installation keinen Schnappschuss (spart Anhalten, Kopie, Start; fuer Wegwerf-Rechner der CI,
 #     run_free_gates.ps1); ein spaeteres -Reset installiert dann kalt neu.
 # Ohne Schalter auf einem vorhandenen Verbund: `stack up` (neues Abbild ersetzt den master) und eine Installation ueber die
@@ -34,13 +35,15 @@ param(
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-# Schreibweise wie git sie liefert (C:/…): dieselbe wie bootstrap_test_n8n.ps1, der Haken und die Platz-Liste im Etikett
-# lifeagents.worktree vergleichen.
+# Schreibweise wie git sie liefert (C:/…): der Haken und die Platz-Liste vergleichen das Etikett lifeagents.worktree in genau dieser Form.
 $RepoRoot = ([string](git -C $PSScriptRoot rev-parse --show-toplevel)).Trim()
 . "$PSScriptRoot\..\lib\test_stack.ps1"
 . "$PSScriptRoot\..\lib\n8ntest_state_file.ps1"
 . "$PSScriptRoot\..\lib\substrate_reservations.ps1"
 . "$PSScriptRoot\..\lib\dotenv.ps1"
+. "$PSScriptRoot\..\lib\local_runs.ps1"
+# Ein Verbund ist ein voller Lauf: lokal gesperrt (scripts/lib/local_runs.ps1), der Abbau (-Down) bleibt frei.
+if (-not $Down) { Assert-LocalFullRunAllowed -What 'Test-Verbund (bootstrap_test_stack)' }
 
 if (-not $env:N8NTEST_CONTAINER -or -not $env:N8NTEST_PORT -or -not $env:N8NTEST_STACK_PORTS) {
     throw 'N8NTEST_CONTAINER, N8NTEST_PORT und N8NTEST_STACK_PORTS setzen (eigener Verbund je Session, kein geteilter Standard).'
@@ -113,7 +116,7 @@ Write-Step "master-Abbild $($Names.Image) aus dem Arbeitsstand ..."
 $img = New-TestStackImage -RepoRoot $RepoRoot -Names $Names -LogDir $LogDir
 Write-Step "Abbild $($img.ImageId.Substring(7, 12)) (Baum $($img.Tree.Substring(0, 12)))"
 
-# Dieselbe Lesart wie der klassische Bootstrap (Read-DotEnvValues: umschliessende Anfuehrungszeichen fallen ab), nur die TEST_*-Schluessel.
+# Lesart Read-DotEnvValues (umschliessende Anfuehrungszeichen fallen ab), nur die TEST_*-Schluessel.
 $envValues = @{}
 $dotEnv = Read-DotEnvValues (Join-Path $RepoRoot '.env')
 foreach ($k in @($dotEnv.Keys | Where-Object { $_ -match '^TEST_[A-Z0-9_]+$' })) { $envValues[$k] = $dotEnv[$k] }

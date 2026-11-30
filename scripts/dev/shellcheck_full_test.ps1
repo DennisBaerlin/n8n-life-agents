@@ -1,9 +1,9 @@
 ﻿#Requires -Version 5.1
-# Der Pre-Push-Hook shellcheck-full prueft alle Shell-Skripte, nicht nur die geaenderten: aendert ein Commit eine Funktion (liest
+# Der CI-Lauf von shellcheck prueft alle Shell-Skripte, nicht nur die geaenderten: aendert ein Commit eine Funktion (liest
 # sie nun $1), meldet shellcheck (SC2119) den unveraenderten Aufrufer, den der Commit-Hook nicht sieht.
-#   1. Verdrahtung: .pre-commit-config.yaml hat shellcheck-full (pre-push, always_run, ganzer Baum).
+#   1. Verdrahtung: shellcheck ist ein Commit-Haken, ci_prek_shard.ps1 faehrt ihn mit --all-files.
 #   2. Nachgestellter Fall im Wegwerf-Repo: lib.sh + caller.sh, zweiter Commit aendert nur lib.sh. Der Lauf ueber die
-#      geaenderte Datei bleibt gruen (die Luecke), der Lauf ueber alle Dateien (was shellcheck-full fuehrt) wird rot.
+#      geaenderte Datei bleibt gruen (die Luecke), der Lauf ueber alle Dateien (wie in der CI) wird rot.
 # Voraussetzung: prek, git, Hook-Umgebung im prek-Cache (kein Docker, kein Netz bei warmem Cache).
 # Usage: .\scripts\dev\shellcheck_full_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'
@@ -19,14 +19,12 @@ function Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
     else { Write-Host "  FAIL $Name $Detail" -ForegroundColor Red; $script:fails++ }
 }
 
-# 1. Verdrahtung
-$blk = [regex]::Match($cfg, '(?ms)^\s*-\s*id:\s*shellcheck-full\b.*?(?=^\s*-\s*id:|\z)')
-Check 'shellcheck-full ist in der Konfiguration' $blk.Success
-if ($blk.Success) {
-    Check 'shellcheck-full laeuft im pre-push' ($blk.Value -match 'stages:\s*\[pre-push\]')
-    Check 'shellcheck-full ist always_run ohne Dateiliste' (($blk.Value -match 'always_run:\s*true') -and ($blk.Value -match 'pass_filenames:\s*false'))
-    Check 'shellcheck-full fuehrt shellcheck ueber alle Dateien' ($blk.Value -match 'prek\s+run\s+shellcheck\s+--all-files')
-}
+# 1. Verdrahtung: der volle Lauf ist die CI (scripts/ci_prek_shard.ps1 faehrt jeden Commit-Haken mit --all-files)
+$blk = [regex]::Match($cfg, '(?ms)^\s*-\s*id:\s*shellcheck\s*$.*?(?=^\s*-\s*id:|\z)')
+Check 'shellcheck ist in der Konfiguration' $blk.Success
+if ($blk.Success) { Check 'shellcheck ist ein Commit-Haken (keine eigene Stufe), also im CI-Lauf mit --all-files' ($blk.Value -notmatch 'stages:') }
+$shard = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\ci_prek_shard.ps1'), $u8)
+Check 'ci_prek_shard faehrt die Commit-Haken mit --all-files' ($shard -match 'run --all-files --hook-stage pre-commit')
 
 # 2. Nachgestellter Fall im Wegwerf-Repo
 $rev = [regex]::Match($cfg, '(?ms)shellcheck-py/shellcheck-py\s*\r?\n\s*rev:\s*(\S+)').Groups[1].Value

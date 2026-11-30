@@ -2,21 +2,18 @@
 # provision.sh — interner Applier des Provisioning-Kerns (PostgreSQL + n8n + Schema + Seeds +
 # Owner-Bootstrap + Workflows/Credentials). Faehrt die Schritte auf einem bereits vorliegenden Baum:
 # kein Fetch, kein --version, kein Endnutzer-Einstieg. Den Weg nach aussen waehlt REACH_MODE (Tunnel,
-# FritzBox, eigener Reverse Proxy: lib/reach.sh, lib/reach_cli.sh); nur beim eigenen Proxy richtet der Lauf keinen Ingress
-# ein und gibt am Ende ein fertiges Caddyfile + die Anforderungen aus.
+# FritzBox, eigener Reverse Proxy: lib/reach.sh); beim eigenen Proxy richtet der Lauf keinen Ingress ein (Pfade und Port:
+# `lifeagents proxy show`).
 #
 # Aufruf: `bash provision.sh [--profile dev|release] [--unattended <env-file>] [--domain <fqdn>] ...`
-# (alle Flags: `--help`). Voraussetzung: root (`require_root`; `--uninstall` prueft root in `uninstall()`). Nimmt
-# die Update-Sperre selbst (wartet 30 s, sonst Abbruch `locked`).
-# Aufgerufen u. a. von (weitere: proxy_cli.sh --apply-network, reset_dev_instance.ps1, CI genericity.yml):
-#   1. install.sh        — der Bootstrap-Launcher exec't uns nach dem verifizierten Entpacken.
-#   2. lifeagents update — die Runtime-CLI laedt frisch (lib/fetch_release.sh) und exec't den neuen
-#                          provision.sh (self-replacing) -> re-spiegelt CLI + Baum.
-#   3. Test-Substrat     — bootstrap_test_n8n.ps1 ruft uns direkt auf dem cp'ten lokalen Baum
-#                          (`--profile dev --unattended`, kein Fetch/Token).
+# (alle Flags: `--help`). Laeuft nur im master des Docker-Verbunds (LIFEAGENTS_RUNTIME=compose); eine klassische
+# Installation bricht als erster Schritt vor jeder Aenderung ab (common.sh classic_install_guard). Voraussetzung: root.
+# Nimmt die Update-Sperre selbst (wartet 30 s, sonst Abbruch `locked`).
+# Aufgerufen vom Kern des Verbunds (lib/stack_core.sh `stack install`: setup.sh, Start-App, Fragebogen), vom Update
+# (lib/update_runner.sh, master-Wechsel), vom Rueckweg (lib/upgrade_guard.sh) und vom Test-Unterbau (bootstrap_test_stack.ps1).
 #
-# Exit: 0 bei Erfolg (auch bei roten doctor-Punkten am Ende, die nur angezeigt werden), bei `--uninstall`/
-# `--apply-network`/`--help` und beim Halt wegen fehlender Pflicht-Eingaben im Bestand (`_hold_update_for_missing_keys`);
+# Exit: 0 bei Erfolg (auch bei roten doctor-Punkten am Ende, die nur angezeigt werden), bei `--help` und beim Halt
+# wegen fehlender Pflicht-Eingaben im Bestand (`_hold_update_for_missing_keys`);
 # 1 bei `die` und bei Abbruch in der Antworten-Uebersicht; 130 bei Strg-C in einer Frage; bei unerwartetem Abbruch der
 # Code des gescheiterten Befehls (der ERR-Trap nennt Zeile und Code). Der Chat-Runner liest das Ergebnis aus der
 # Ergebnis-Datei (`result_set`), nicht aus dem Exit-Code.
@@ -45,8 +42,6 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$LIB_DIR/common.sh"
 # shellcheck source=lib/preflight.sh
 . "$LIB_DIR/preflight.sh"
-# shellcheck source=lib/packages.sh
-. "$LIB_DIR/packages.sh"
 # shellcheck source=lib/install_pg.sh
 . "$LIB_DIR/install_pg.sh"
 # shellcheck source=lib/install_n8n.sh
@@ -55,10 +50,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$LIB_DIR/n8n_patches.sh"   # bekannte n8n-Fehler korrigieren, bis n8n sie selbst liefert (apply_n8n_patches)
 # shellcheck source=lib/install_llm_gateway.sh
 . "$LIB_DIR/install_llm_gateway.sh"   # lokaler LLM-Gateway: Prompt-Caching + Nutzungs-Messung (vor inject_credentials)
-# shellcheck source=lib/install_update_timers.sh
-. "$LIB_DIR/install_update_timers.sh"   # Update im Chat: Release-Check alle 2 Stunden + Runner fuer Update-Auftraege
-# shellcheck source=lib/install_backup_timer.sh
-. "$LIB_DIR/install_backup_timer.sh"   # taegliche Sicherung (klassischer Betrieb) + alte crontab-Zeile abraeumen
+# shellcheck source=lib/install_card_renderer.sh
+. "$LIB_DIR/install_card_renderer.sh"   # Bild-Maler der Bild-Karten (nie fail-closed: ohne ihn kommt die Text-Liste)
 # shellcheck source=lib/upgrade_guard.sh
 . "$LIB_DIR/upgrade_guard.sh"   # Versionswechsel auf Bestands-Instanzen: erst sichern, dann tauschen
 # shellcheck source=lib/master_swap.sh
@@ -79,18 +72,15 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$LIB_DIR/pkg_teardown.sh"
 # shellcheck source=lib/pkg_lifecycle.sh
 . "$LIB_DIR/pkg_lifecycle.sh"   # Bundle = Metapackage: main() installiert jedes Nicht-Core-Paket ueber pkg_install_one
+# shellcheck source=lib/trusted_proxies.sh
+. "$LIB_DIR/trusted_proxies.sh"   # Weg proxy: TRUSTED_PROXIES aus Antwort-Datei/core.env pruefen (normalize_trusted_proxies)
 # shellcheck source=lib/release_inputs.sh
 . "$LIB_DIR/release_inputs.sh"
-# shellcheck source=lib/uninstall.sh
-. "$LIB_DIR/uninstall.sh"
 # shellcheck source=lib/owner_connect.sh
 . "$LIB_DIR/owner_connect.sh"   # gefuehrtes Ende: Erreichbarkeit + Telegram-Pairing (auch `household pair-owner`)
-# shellcheck source=lib/firewall.sh
-. "$LIB_DIR/firewall.sh"        # Proxy auf anderem Rechner: Bind + nft-Freigabe aus TRUSTED_PROXIES
-# fetch_release.sh wird hier bewusst nicht gesourct — der Fetch lebt im Bootstrap-Launcher
-# (install.sh, self-contained) bzw. fuer Updates in `lifeagents update` (sourct die Lib selbst).
+# fetch_release.sh wird hier bewusst nicht gesourct — der Fetch lebt in `lifeagents update` (sourct die Lib selbst).
 
-# psql-Pager hart aus (eine Adresse, erbt in jede runuser/psql-Kindkette): auf einem echten Terminal/pty
+# psql-Pager hart aus (eine Adresse, erbt in jede psql-Kindkette): auf einem echten Terminal/pty
 # schaltet psql sonst seinen Pager an ('--More-- (END)', wartet auf Tastendruck) -> interaktive
 # Install-/Package-Laeufe haengen an apply_schema. Unattended (kein TTY) ist nie betroffen.
 export PSQL_PAGER=cat PAGER=cat
@@ -100,16 +90,12 @@ PROFILE="dev"
 PROFILE_EXPLICIT=0       # --profile gesetzt? Sonst gewinnt das persistierte INSTALL_PROFILE
 UNATTENDED=0
 UNATTENDED_ENV_FILE=""   # --unattended <pfad>: die einzige Eingabe-Quelle (gelesen, nie ausgefuehrt: install_answers_load)
-ASSUME_YES=0             # --yes: ueberspringt die Uninstall-Sicherheits-Rueckfrage (nur Abbau-Pfad)
-UNINSTALL=0
-PURGE_DATA=0
 CORE_ONLY=0              # --core-only: Alias fuer --packages none (Bare-Core-Generizitaets-Beweis der CI)
 PACKAGES_SPEC=""         # --packages none|all|a,b: ZUSAETZLICH zu installierende Pakete (Default none = nur Core);
                          #   bereits installierte Pakete werden bei jedem Lauf aktualisiert
 VERBOSE=0                # --verbose: volle technische Ausgabe im Terminal statt Schritt-Zeilen + Logdatei
-APPLY_NETWORK=0          # --apply-network: NUR Bind + Firewall aus core.env neu anwenden (lifeagents proxy set)
 DOMAIN="${DOMAIN:-}"
-TRUSTED_PROXIES="${TRUSTED_PROXIES:-}"   # --trusted-proxies: Reverse Proxy auf ANDEREM Rechner (IPv4/CIDR-Liste)
+TRUSTED_PROXIES="${TRUSTED_PROXIES:-}"   # Weg proxy: Adresse(n) des eigenen Reverse Proxys (Antwort-Datei/core.env, lib/reach.sh)
 
 # Versions-Pins: die eine Adresse; compose.yml, master.Dockerfile und Doku folgen (contract_lint 33, doc_lint 11b).
 PG_VERSION="${PG_VERSION:-17}"
@@ -118,8 +104,7 @@ NODE_MAJOR="${NODE_MAJOR:-24}"
 
 # Feste Pfade und Namen.
 N8N_USER="n8n"
-N8N_HOME="/var/lib/n8n"
-if rt_is_compose; then N8N_HOME="/home/node"; fi   # Verbund: Home des Image-Nutzers "node" (Volume n8n_home)
+N8N_HOME="/home/node"   # Home des Image-Nutzers "node" (Volume n8n_home)
 N8N_USER_FOLDER="${N8N_HOME}/.n8n"
 N8N_ENV_FILE="/etc/n8n/n8n.env"           # n8ns eigene Config (n8n liest sie), bleibt /etc/n8n
 # Installer-Namespace /etc/lifeagents/: core.env = Host/Core-Secrets (API-Key,
@@ -140,15 +125,15 @@ usage() {
   cat >&2 <<EOF
 Usage: provision.sh [--profile dev|release] [--unattended <env-file>] [--domain <fqdn>]
 
-  Interner Applier — laeuft auf einem bereits vorliegenden Baum (kein Fetch). Endnutzer nutzen
-  den Bootstrap-Launcher install.sh (Erstinstallation) bzw. 'lifeagents update' (Updates).
+  Interner Applier im master des Docker-Verbunds — laeuft auf einem bereits vorliegenden Baum (kein Fetch).
+  Endnutzer nutzen setup.sh bzw. die Start-App (Erstinstallation) und 'lifeagents update' (Updates).
 
   --profile dev          LAN dev/test instance (default). No public ingress.
-  --profile release      public instance; --domain (or DOMAIN env) recommended; without it no public ingress (warning, asked interactively). The HTTPS reverse
-                         proxy is NOT installed — bring your own; the installer emits a Caddyfile.
+  --profile release      public instance; the route out (tunnel, FritzBox, own proxy) comes from the answer file or
+                         the questionnaire; without an address no public ingress (warning).
   --unattended <file>    non-interactive: load ALL inputs from the given env file
                          (KEY='value' lines, read and never executed) instead of prompting. The path is REQUIRED — pick any
-                         directory. Both profiles. (Uninstall confirmation uses --yes, not this.)
+                         directory. Both profiles.
                          Release profile: a FIRST install stops before changing anything if a
                          mandatory input is missing (OWNER_FIRST_NAME, OWNER_LAST_NAME, OWNER_BIRTH_DATE,
                          TELEGRAM_BOT_TOKEN, ANTHROPIC_API_KEY) and lists all of them; an existing
@@ -157,25 +142,12 @@ Usage: provision.sh [--profile dev|release] [--unattended <env-file>] [--domain 
                          A first install also stops if the Telegram bot is already connected elsewhere
                          (webhook or another poller), unless TELEGRAM_WEBHOOK_TAKEOVER=1 is set.
   --domain <fqdn>       external hostname (n8n WEBHOOK_URL + the emitted reverse-proxy config).
-  --trusted-proxies <ip>[,…]   (alias: --trusted-proxy)
-                         your reverse proxy runs on ANOTHER host (e.g. a central Caddy/NPM/Traefik
-                         container): its IPv4 address (or a CIDR). n8n then listens on the LAN, and a
-                         firewall table admits ONLY these addresses to the n8n port. Default 127.0.0.1
-                         (proxy on this host). Stored in /etc/lifeagents/core.env (TRUSTED_PROXIES);
-                         change later with 'lifeagents proxy set <ip>'.
-  --apply-network        internal (used by 'lifeagents proxy set'): re-apply only the n8n listen
-                         address + firewall from core.env, restart n8n, print the proxy config.
-  --uninstall            stop+remove the services and DROP the app schema (agent/core).
-                         PostgreSQL, the n8n database engine and /etc/n8n stay (reversible).
-  --purge-data           with --uninstall: ALSO drop the n8n database + roles + data dirs
-                         (destructive full wipe; the PG engine itself stays installed).
   --packages <list>      which bundled packages to install IN ADDITION to the Core: none (default),
                          all, or a comma list (e.g. finance,career). Packages that are already
                          installed are always updated (status kept: a deactivated package stays
                          off; an uninstalled one stays away). Add packages later with
                          'lifeagents package install <pkg>'.
   --core-only            alias for --packages none (the bare-core genericity proof).
-  --yes, -y              skip the uninstall safety confirmation (for --uninstall only).
   --verbose              show the full technical output in the terminal. Default on a terminal: one
                          line per step, details in /var/log/lifeagents/install.log. (Without a
                          terminal / with --unattended the full output is always shown.)
@@ -194,25 +166,17 @@ parse_args() {
       --profile=*)  PROFILE="${1#*=}"; PROFILE_EXPLICIT=1; shift ;;
       --domain)     DOMAIN="${2:-}"; shift 2 ;;
       --domain=*)   DOMAIN="${1#*=}"; shift ;;
-      --trusted-proxies|--trusted-proxy)
-        case "${2:-}" in ''|-*) die "--trusted-proxies braucht die IPv4-Adresse deines Proxy-Rechners (z. B. --trusted-proxies 192.168.178.10)." ;; esac
-        TRUSTED_PROXIES="$2"; shift 2 ;;
-      --trusted-proxies=*|--trusted-proxy=*) TRUSTED_PROXIES="${1#*=}"; [ -n "$TRUSTED_PROXIES" ] || die "--trusted-proxies= braucht eine Adresse."; shift ;;
-      --apply-network) APPLY_NETWORK=1; shift ;;
       --unattended)
         # Pflicht-Pfad zur Env-Datei. Guard gegen verschluckte Folge-Flags ('' oder -*): so faengt
         # `--unattended --profile dev` den Fehler, statt '--profile' als Pfad zu nehmen.
         case "${2:-}" in
-          ''|-*) die "--unattended braucht einen Pfad zur Env-Datei (z.B. --unattended /srv/install.env). Fuer unbeaufsichtigtes uninstall: --yes." ;;
+          ''|-*) die "--unattended braucht einen Pfad zur Env-Datei (z.B. --unattended /srv/install.env)." ;;
         esac
         UNATTENDED=1; UNATTENDED_ENV_FILE="$2"; shift 2 ;;
       --unattended=*)
         UNATTENDED_ENV_FILE="${1#*=}"
         [ -n "$UNATTENDED_ENV_FILE" ] || die "--unattended= braucht einen Pfad zur Env-Datei."
         UNATTENDED=1; shift ;;
-      --yes|-y)     ASSUME_YES=1; shift ;;
-      --uninstall)  UNINSTALL=1; shift ;;
-      --purge-data) PURGE_DATA=1; shift ;;
       --core-only)  CORE_ONLY=1; shift ;;
       --packages)
         case "${2:-}" in ''|-*) die "--packages braucht eine Angabe: none, all oder eine Liste (z.B. --packages finance,career)." ;; esac
@@ -227,9 +191,6 @@ parse_args() {
     dev|release) : ;;
     *) die "Ungültiges --profile: '$PROFILE' (dev|release)." ;;
   esac
-  if [ "$PURGE_DATA" -eq 1 ] && [ "$UNINSTALL" -ne 1 ]; then
-    die "--purge-data gilt nur zusammen mit --uninstall."
-  fi
   if [ "$CORE_ONLY" -eq 1 ]; then
     [ -z "$PACKAGES_SPEC" ] || die "--core-only und --packages schliessen sich aus (--core-only = --packages none)."
     PACKAGES_SPEC="none"
@@ -247,15 +208,14 @@ parse_args() {
   # if-Form statt &&-Kette: als letzte Zeile gaebe eine &&-Kette bei falschem ersten Test Exit 1 als
   # Rueckgabewert von parse_args zurueck -> set -e beendet main still.
   if [ "$PROFILE" = "release" ] && [ -z "$DOMAIN" ] && [ "$UNATTENDED" -eq 1 ] && [ "${REACH_MODE:-}" != tunnel ]; then
-    warn "--profile release ohne --domain: kein oeffentlicher Ingress (kein Reverse-Proxy-Caddyfile ausgegeben)."
+    warn "--profile release ohne --domain: kein oeffentlicher Ingress."
   fi
 }
 
 # resolve_household_timezone — die eine Haushalts-Zeitzone (Kalendertag "heute" der Datenbank, n8n-Zeitplaene,
 # Zeitstempel in Alarmen). Aufloesung: HOUSEHOLD_TIMEZONE (Env / --unattended-Datei) > persistiert in core.env >
 # Europe/Berlin. Bewusst nicht die Container-Zeitzone (/etc/timezone, TZ): eine LXC-Vorlage steht meist auf UTC,
-# das ist der Rechner, nicht der Haushalt. Persistiert wie INSTALL_PROFILE/TRUSTED_PROXIES -> ein Update oder
-# `lifeagents proxy set` behaelt sie. Setzt TIMEZONE (n8n GENERIC_TIMEZONE + DB-Zeitzone in install_postgres).
+# das ist der Rechner, nicht der Haushalt. Persistiert wie INSTALL_PROFILE/TRUSTED_PROXIES -> ein Update behaelt sie. Setzt TIMEZONE (n8n GENERIC_TIMEZONE + DB-Zeitzone in install_postgres).
 resolve_household_timezone() {
   local persisted
   persisted="$(read_env_value "$INSTALL_ENV_FILE" HOUSEHOLD_TIMEZONE 2>/dev/null || true)"
@@ -274,9 +234,8 @@ resolve_household_timezone() {
   fi
 }
 
-# Leitet die URL-/Host-Variablen aus DOMAIN ab. Mit Domain emittiert n8n https-Webhook-URLs (das ausgegebene
-# Caddyfile nimmt die Domain direkt, owner_connect.emit_ingress_help); ohne Domain (dev) localhost
-# (Long-Polling), kein oeffentlicher Ingress.
+# Leitet die URL-/Host-Variablen aus DOMAIN ab. Mit Domain emittiert n8n https-Webhook-URLs; ohne Domain (dev)
+# localhost (Long-Polling), kein oeffentlicher Ingress.
 derive_network_config() {
   resolve_household_timezone
 
@@ -306,42 +265,11 @@ derive_network_config() {
   fi
 }
 
-# apply_network_only — `--apply-network` (aufgerufen von `lifeagents proxy set`): nur Firewall + n8n-Bind aus
-# core.env neu anwenden, mit demselben Code wie die Installation (firewall_converge -> prepare_n8n_env ->
-# install_n8n_unit). Startet n8n bei geaenderter Env neu und zeigt danach die passende Proxy-Konfiguration
-# (Caddyfile bzw. Einfuege-Baustein).
-apply_network_only() {
-  derive_network_config
-  ensure_lifeagents_dir
-  firewall_converge
-  prepare_n8n_env
-  install_n8n_unit
-  if [ -n "$DOMAIN" ]; then
-    emit_ingress_help "$TEMPLATE_DIR" "$DOMAIN" "$N8N_PORT" "$WEBHOOK_URL"
-    # Neuer Proxy -> der /etc/hosts-Eintrag der eigenen Domain (Bestaetigen im Chat) muss neu belegt werden: sonst
-    # gingen Knopf-Tipps still an den alten Proxy. hitl_chat_reachable raeumt einen veralteten Eintrag ab und pinnt neu.
-    if [ "$(hitl_chat_state)" = true ]; then
-      wait_n8n_health >/dev/null 2>&1 || true
-      N8N_URL="http://127.0.0.1:${N8N_PORT}" hitl_chat_reachable "$WEBHOOK_URL" \
-        || warn "Bestätigungs-Knöpfe erreichen n8n über ${DOMAIN} gerade nicht — Proxy-Route ${HITL_ROUTE_SUFFIX} prüfen, dann 'lifeagents update' (schaltet sonst auf Webseiten-Knöpfe zurück)."
-    fi
-  fi
-  ok "Netzwerk angewendet: n8n lauscht auf ${N8N_LISTEN_ADDRESS_EFF}:${N8N_PORT}."
-}
-
 main() {
+  # Rest-Schutz vor allem anderen (auch vor parse_args, das schon die Paketliste liest): eine klassische
+  # Installation aendert nichts mehr.
+  classic_install_guard
   parse_args "$@"
-
-  # Abbau-Pfad: Dienste/Schema (+ optional Daten) entfernen und beenden. Liest keine Env-Datei (die
-  # Sicherheits-Rueckfrage haengt an --yes/ASSUME_YES) -> vor dem Einlesen unten.
-  if [ "$UNINSTALL" -eq 1 ]; then
-    log "Abbau-Modus (--uninstall${PURGE_DATA:+ --purge-data})."
-    uninstall
-    exit 0
-  fi
-  # Stillgelegt (lib/retire_cli.sh): ein Einrichtungs-Lauf startete n8n und holte den Bot von der neuen Maschine zurueck.
-  # Plain die: der Chat-Weg kommt hier nie an (Timer aus, Tick ausgesetzt), ein Grund-Code braeuchte Chat-Texte.
-  la_is_retired && die "Diese Installation ist stillgelegt (Umzug) — hier wird nichts eingerichtet. Zurück: lifeagents retire --undo"
 
   # --unattended <env-file>: die Datei frueh in die Umgebung laden — sie ist die einzige Eingabe-Quelle
   # (Owner-Identitaet, Domain, LLM-/Telegram-Keys und die First-Init-Secret-Overrides). Muss vor der
@@ -369,6 +297,7 @@ main() {
   # interaktiv erfragen (nur Release+TTY). Vor derive_network_config — DOMAIN bestimmt die
   # Ingress-/WEBHOOK_URL-Ableitung (Public-HTTPS vs. dev/:80).
   load_install_env
+  schema_baseline_guard   # Bestand unter dem Datenbank-Grundstand: Abbruch vor jeder Frage und Aenderung (apply_schema.sh)
 
   # `lifeagents update` reicht leere Args durch -> ohne Persistenz liefe jedes Prod-Update als PROFILE=dev
   # und die release-gegateten Schritte (collect_release_inputs = Host-Key-Nachprompt neuer Releases,
@@ -384,11 +313,7 @@ main() {
     esac
   fi
   # Gesetz Versionsnummer (common.sh): ein Release-Lauf ohne Nummer nimmt die des laufenden Abbilds oder bricht hier ab.
-  # --apply-network schreibt keine VERSION und bleibt so auch fuer einen Stand ohne Nummer moeglich.
-  if [ "$APPLY_NETWORK" -ne 1 ]; then release_tag_resolve "$PROFILE"; fi
-  # Umzug offen: kein Versionswechsel, auch nicht ueber install.sh --version (upgrade_guard.sh). Ziel = genau der Wert, den install_cli
-  # als VERSION schreibt (nach release_tag_resolve); vor dem ersten Schreiben in core.env (DOMAIN, reach_prepare) und vor jedem Schritt.
-  if [ "$APPLY_NETWORK" -ne 1 ]; then upgrade_move_guard "${RELEASE_TAG:-dev}"; fi
+  release_tag_resolve "$PROFILE"
 
   # Internet-Adresse: load_install_env hat DOMAIN normalisiert (eine Regel fuer alle Eingabewege). Steht in core.env
   # dieselbe Adresse nur anders geschrieben (https://name:443/), wird sie einmal korrigiert zurueckgeschrieben (danach
@@ -402,24 +327,19 @@ main() {
       chown "root:${N8N_USER}" "$INSTALL_ENV_FILE" 2>/dev/null || true
     fi
   fi
-  # Docker-Verbund: Weg nach aussen (REACH_MODE) merken; beim Tunnel kommt die Internet-Adresse von Tailscale, sobald der
-  # Knoten angemeldet ist (lib/reach.sh) — darum VOR derive_network_config.
-  if rt_is_compose; then reach_prepare; fi
+  # Weg nach aussen (REACH_MODE) merken; beim Tunnel kommt die Internet-Adresse von Tailscale, sobald der Knoten
+  # angemeldet ist (lib/reach.sh) — darum VOR derive_network_config.
+  reach_prepare
 
-  # TRUSTED_PROXIES (Flag / Env / --unattended-Datei / core.env) validieren und profilunabhaengig sofort
-  # persistieren (Muster INSTALL_PROFILE) — sonst fiele ein Dev-Profil-Update still auf "nur lokal" zurueck
-  # und der Proxy auf dem anderen Rechner bekaeme 502. Nicht-interaktiv nur IPs (keine Namensaufloesung);
-  # die interaktive Frage (mit Hostname-Aufloesung) stellt collect_release_inputs.
+  # TRUSTED_PROXIES (Env / --unattended-Datei / core.env) validieren und profilunabhaengig sofort persistieren (Muster
+  # INSTALL_PROFILE): der Weg proxy pinnt damit die eigene Domain in /etc/hosts auf den Proxy (common.sh
+  # hitl_chat_reachable). Nur IPs, keine Namensaufloesung.
   if [ -n "$TRUSTED_PROXIES" ]; then
     TRUSTED_PROXIES="$(normalize_trusted_proxies "$TRUSTED_PROXIES")" \
-      || die "TRUSTED_PROXIES / --trusted-proxies ungültig (erwartet IPv4 wie 192.168.178.10, mehrere mit Komma)."
+      || die "TRUSTED_PROXIES ungültig (erwartet IPv4 wie 192.168.178.10, mehrere mit Komma)."
     env_upsert "$INSTALL_ENV_FILE" TRUSTED_PROXIES "$TRUSTED_PROXIES"
     chmod 0640 "$INSTALL_ENV_FILE" 2>/dev/null || true
     chown "root:${N8N_USER}" "$INSTALL_ENV_FILE" 2>/dev/null || true
-  fi
-  if [ "$APPLY_NETWORK" -eq 1 ]; then
-    apply_network_only
-    exit 0
   fi
 
   collect_release_inputs
@@ -450,13 +370,6 @@ main() {
       exit 1
     fi
   fi
-  # Weg ins Internet der CLI: der Tunnel steht vor dem langen Teil, seine Adresse braucht prepare_n8n_env (WEBHOOK_URL);
-  # ein Wechsel weg vom Tunnel nimmt nur unsere Funnel-Eintraege zurueck (lib/reach_cli.sh).
-  if [ "$PROFILE" = "release" ] && ! rt_is_compose; then
-    ensure_jq_quiet || true
-    reach_tunnel_connect
-    reach_cli_leave_tunnel
-  fi
   # Erst nach der Uebersicht: DOMAIN kann sich dort noch aendern (die abgeleiteten Werte liest erst prepare_n8n_env).
   derive_network_config
   # Hoert der Bot schon woanders zu? Nach den Fragen, vor der ersten Aenderung (fragt bzw. bricht ab).
@@ -485,9 +398,7 @@ main() {
   # Fehlendes Template vorab abfangen: render_template stirbt in einer Pipeline-Subshell, was die
   # `if … | write_if_changed`-Aufrufer sonst als "unveraendert" lesen.
   local t
-  for t in n8n.env.tpl n8n.service.tpl Caddyfile.tpl lifeagents.tpl lifeagents-firewall.service.tpl n8n-firewall.conf.tpl firewall.nft.tpl lifeagents-llm-gateway.service.tpl \
-           lifeagents-update-check.service.tpl lifeagents-update-check.timer.tpl lifeagents-update-run.service.tpl lifeagents-update-run.timer.tpl \
-           lifeagents-backup.service.tpl lifeagents-backup.timer.tpl; do
+  for t in n8n.env.tpl Caddyfile.tpl lifeagents.tpl; do
     [ -f "$TEMPLATE_DIR/$t" ] || die "Template fehlt: $TEMPLATE_DIR/$t (unvollständiges Paket)."
   done
 
@@ -496,21 +407,16 @@ main() {
   ui_step_done "$(_preflight_summary)"
   ui_step 'Basis-Pakete installieren' base
   result_set changed true   # ab hier aendert der Lauf das System (Fehler-Hilfe: nicht mehr "nichts geaendert")
-  if rt_is_compose; then log "Compose-Betrieb: die Basis-Pakete stecken im master-Image."; else install_base_packages; fi
-  # Reihenfolge (fail-closed): erst die Firewall angleichen, dann den Bind daraus ableiten — n8n lauscht
-  # nur dann im Heimnetz (0.0.0.0), wenn die Freigabe-Tabelle nachweislich geladen ist.
-  firewall_converge      # setzt N8N_LISTEN_ADDRESS_EFF (127.0.0.1 | 0.0.0.0)
+  log "Die Basis-Pakete stecken im master-Image."
   prepare_n8n_env        # mint/preserve secrets + render env (PG needs the DB password)
   ui_step_done
   # Versionswechsel (n8n, Node, PG-Minor) auf einer Bestands-Instanz: n8n anhalten + DB verschluesselt sichern, bevor
   # install_postgres/install_n8n irgendetwas tauschen (upgrade_guard.sh). Ein normales Update ueberspringt das.
   if upgrade_detect; then
     ui_step 'Update absichern (Datenbank-Sicherung)' backup
-    # Verbund: neue Images zuerst laden — scheitert der Pull, bricht das Update ab, bevor n8n angehalten wird.
-    if rt_is_compose; then
-      rt_stack_pull postgres n8n gateway \
-        || die "Die neuen Images ließen sich nicht laden (Netz oder Platz?) — Update abgebrochen, es wurde nichts angehalten oder getauscht."
-    fi
+    # Neue Images zuerst laden — scheitert der Pull, bricht das Update ab, bevor n8n angehalten wird.
+    rt_stack_pull postgres n8n gateway \
+      || die "Die neuen Images ließen sich nicht laden (Netz oder Platz?) — Update abgebrochen, es wurde nichts angehalten oder getauscht."
     upgrade_prepare
     ui_step_done
   fi
@@ -520,12 +426,10 @@ main() {
   ui_step "n8n ${N8N_VERSION} installieren" n8n
   install_n8n
   ui_step_done
-  # LLM-Gateway nach install_n8n (Node da) und vor inject_credentials (fail-closed: antwortet er nicht, bricht
-  # der Lauf hier ab, bevor die Anthropic-Credential auf ihn zeigt) — install_llm_gateway.sh.
-  ui_step 'KI-Gateway (Prompt-Caching) einrichten' gateway
+  ui_step 'KI-Gateway und Bild-Maler einrichten' gateway
   install_llm_gateway
-  # Versionswechsel steht (n8n bereit, Gateway neu gestartet) -> Merkzettel weg, alte Sicherungen raeumen. Das Deploy
-  # danach ist ein normaler, wiederholbarer Schritt; ein Abbruch vor hier laesst den Merkzettel stehen (naechster Lauf setzt fort).
+  install_card_renderer
+  # Versionswechsel steht -> Merkzettel weg, alte Sicherungen raeumen; ein Abbruch vor hier laesst ihn stehen (naechster Lauf setzt fort).
   upgrade_finish
   ui_step_done
 
@@ -607,30 +511,26 @@ main() {
 
   ui_step 'Verwaltungsbefehl lifeagents einrichten' cli
   install_cli            # lifeagents-Admin-CLI nach /usr/local/bin + Provisioning-Baum spiegeln
-  rt_is_compose || install_update_timers  # Verbund: kein systemd-Timer, Ersatz im master. Braucht die CLI (ExecStart=/usr/local/bin/lifeagents update --check|--run-requested)
-  install_backup_timer     # klassisch: taegliche Sicherung per Timer (Verbund: no-op, Tick im master)
-  remove_legacy_backup_cron  # genau die frueher empfohlene root-crontab-Zeile, sonst sicherten Zeile und Timer doppelt
   install_release_keyring  # einmalig: ab jetzt nur noch unterschriebene Updates (nie ueberschrieben)
   ui_step_done
   # Ein altes GH_TOKEN (aus core.env + Alt-Bootstrap-Env) braucht die neue CLI nicht mehr. Erst nach install_cli:
   # scheitert der Lauf vorher, bleibt die alte CLI installiert, die es noch braucht.
   drop_legacy_repo_token "$INSTALL_ENV_FILE" /etc/n8n/install.env
-  # Docker-Verbund: erst jetzt die oeffentlichen Pfade am Rand freigeben; beim FritzBox-Weg wan (80/443, Zertifikat)
-  # starten, nachdem 80/443 als frei geprueft sind (lib/reach.sh).
-  if rt_is_compose; then reach_converge; fi
-  # Docker-Verbund: Sicherungsordner aus dem Fragebogen anlegen + erste Sicherung (braucht die CLI von install_cli).
-  if rt_is_compose && [ -n "${BACKUP_PARENT_DIR:-}" ]; then _setup_backup_folder; fi
+  # Erst jetzt die oeffentlichen Pfade am Rand freigeben; beim FritzBox-Weg wan (80/443, Zertifikat) starten, nachdem
+  # 80/443 als frei geprueft sind (lib/reach.sh).
+  reach_converge
+  # Sicherungsordner aus dem Fragebogen anlegen + erste Sicherung (braucht die CLI von install_cli).
+  if [ -n "${BACKUP_PARENT_DIR:-}" ]; then _setup_backup_folder; fi
 
-  # Gefuehrtes Ende (interaktiv): Erreichbarkeit pruefen (ggf. Caddyfile + "Erneut pruefen/Spaeter"),
+  # Gefuehrtes Ende (interaktiv): Erreichbarkeit pruefen ("Erneut pruefen/Spaeter"),
   # Pairing-Code als Deep-Link, auf /start warten, danach den Bot fertig einstellen. Ohne TTY / ohne
   # Voraussetzungen: nur ein Recap-Eintrag ("spaeter: lifeagents household pair-owner").
-  OC_TEMPLATE_DIR="$TEMPLATE_DIR"
   if [ "$PROFILE" = "release" ]; then
     owner_connect_guided
     # Nicht verbunden + Domain gesetzt -> Proxy-Anleitung mindestens einmal ausgeben (non-TTY wie bisher).
     if [ "$OWNER_CONNECT_RESULT" != "connected" ] && [ "$OWNER_CONNECT_RESULT" != "unfinished" ] && [ "$_INGRESS_HELP_SHOWN" -eq 0 ] && [ -n "$DOMAIN" ]; then
-      if rt_is_compose || [ "$(reach_cli_mode)" = tunnel ]; then ui_section 'Erreichbarkeit'; else ui_section 'Ingress (Reverse Proxy — bring your own)'; fi
-      emit_ingress_help "$TEMPLATE_DIR" "$DOMAIN" "$N8N_PORT" "$WEBHOOK_URL"
+      ui_section 'Erreichbarkeit'
+      emit_ingress_help "$DOMAIN"
     fi
   fi
 
@@ -671,7 +571,7 @@ main() {
     result_set status partial
   else
     # Verbund: alte eigene Abbilder erst nach einem Lauf ohne Ausfall weg (die Behalten-Menge kennt dann den neuen Stand).
-    if rt_is_compose; then images_prune_own >&2 || true; fi
+    images_prune_own >&2 || true
     result_set status ok
   fi
 }
@@ -753,15 +653,6 @@ display_install_recap() {
      ${OWNER_CONNECT_FIX:-danach verbinden mit: lifeagents household pair-owner}
 "; _n=$((_n + 1)) ;;
     *)
-      if [ "$(reach_cli_mode)" = tunnel ] && ! rt_is_compose; then
-        _todo="${_todo}  ${_n}. Tunnel fertig einrichten: lifeagents reconfigure core → 'Unverändert neu anwenden'
-     (zeigt den Tailscale-Link; Stand: lifeagents proxy show).
-"; _n=$((_n + 1))
-      elif [ -n "$DOMAIN" ]; then
-        _todo="${_todo}  ${_n}. Reverse Proxy einrichten (Vorlage oben bzw. ${LIFEAGENTS_DIR:-/etc/lifeagents}/reverse-proxy.caddyfile)
-     und im Router Port 443 auf diesen Server weiterleiten.
-"; _n=$((_n + 1))
-      fi
       _todo="${_todo}  ${_n}. Mit Telegram verbinden:   lifeagents household pair-owner
      (prüft die Erreichbarkeit, zeigt deinen Verbindungs-Link und wartet auf dich)
 "; _n=$((_n + 1)) ;;
@@ -822,7 +713,7 @@ ${_off}}"
   # nur in Scrollback/Screenshots.
   ui_box 'Installation abgeschlossen' <<EOF
 Installiert
-  Weg ins Internet: $(reach_cli_mode_label "$(reach_cli_mode)")
+  Weg ins Internet: $(reach_mode_label "$(reach_mode)")
   Internet-Adresse: ${DOMAIN:-— (nur Heimnetz, kein Zugang von außen)}
   Funktionen      : Grundsystem${INSTALLED_PACKAGES:+, ${INSTALLED_PACKAGES}}
   Telegram        : $( [ "${OWNER_CONNECT_RESULT:-}" = "connected" ] && printf 'verbunden' || printf 'noch nicht verbunden (siehe „Noch zu tun")')
@@ -883,23 +774,23 @@ _recap_backup_kit() {
     return 0
   fi
   local line
-  if rt_is_compose; then line="$(pkg_text core backup.kit.recap_line_app "$lang")"; else line="$(pkg_text core backup.kit.recap_line "$lang")"; fi
+  line="$(pkg_text core backup.kit.recap_line_app "$lang")"
   printf '\n  %s\n\n' "$line"
   if [ "${UI_QUIET:-0}" = 1 ]; then { printf '\n  %s\n\n' "$line" >&3; } 2>/dev/null || true; fi
 }
 
-# install_cli — die `lifeagents`-Admin-CLI nach /usr/local/bin legen (Verbund: <Baum>/bin im Volume rt_tree) + den
-# Runtime-Baum nach lifeagents_runtime_dir (Standard /usr/local/lib/lifeagents) spiegeln, damit
-# `lifeagents update/doctor/uninstall` ohne Netz laufen. Gespiegelt wird der gesamte provisioning/-Baum ohne
-# install.sh und setup.sh (die Bootstrap-Einrichter gehoeren nicht in die Runtime) + packages/ (REPO_ROOT-relativ, damit der
+# install_cli — die `lifeagents`-Admin-CLI nach <Baum>/bin im Volume rt_tree legen + den Runtime-Baum nach
+# lifeagents_runtime_dir (Standard /usr/local/lib/lifeagents) spiegeln, damit `lifeagents update/doctor` ohne Netz
+# laufen. Gespiegelt wird der gesamte provisioning/-Baum ohne setup.sh (der Einrichter gehoert nicht in die Runtime)
+# + packages/ (REPO_ROOT-relativ, damit der
 # gespiegelte provision.sh self-contained bleibt) + der Marker VERSION. Die CLI schreibt write_if_changed nur
 # bei Aenderung; der Baum wird je Lauf frisch gespiegelt (atomarer Swap je Top-Eintrag).
 install_cli() {
-  local libdir bindir="/usr/local/bin"
+  local libdir bindir
   libdir="$(lifeagents_runtime_dir)"   # eine Adresse (common.sh) — auch fuer den Erfolgs-Marker VERSION unten
-  # Docker-Verbund: /usr/local/bin liegt im Container-Dateisystem des master und waere nach seiner Neuanlage (Update =
-  # Image-Wechsel) weg -> die CLI liegt im Baum-Volume rt_tree, das Image verlinkt /usr/local/bin/lifeagents dorthin.
-  if rt_is_compose; then bindir="$libdir/bin"; mkdir -p "$bindir"; fi
+  # /usr/local/bin liegt im Container-Dateisystem des master und waere nach seiner Neuanlage (Update = Image-Wechsel)
+  # weg -> die CLI liegt im Baum-Volume rt_tree, das Image verlinkt /usr/local/bin/lifeagents dorthin.
+  bindir="$libdir/bin"; mkdir -p "$bindir"
   log "lifeagents-Admin-CLI installieren (${bindir}/lifeagents) + Runtime-Baum spiegeln ..."
   mkdir -p "$libdir"
   rm -rf "$libdir"/.staging.* 2>/dev/null || true   # Reste eines abgebrochenen Laufs raeumen
@@ -909,7 +800,7 @@ install_cli() {
   local staging="$libdir/.staging.$$"
   rm -rf "$staging"; mkdir -p "$staging"
   cp -a "$REPO_ROOT/provisioning" "$staging/provisioning"
-  rm -f "$staging/provisioning/install.sh" "$staging/provisioning/setup.sh"   # Bootstrap-Einrichter gehoeren nicht in die Runtime
+  rm -f "$staging/provisioning/setup.sh"   # der Einrichter gehoert nicht in die Runtime
   [ -d "$REPO_ROOT/packages" ] && cp -a "$REPO_ROOT/packages" "$staging/packages"   # Paket-Baum (Core + Pakete)
   # Installierte Version: fetch_release/Bootstrap exportieren RELEASE_TAG vor dem exec des gepinnten Kerns
   # (`--version <tag>`/`latest`); ein direkter dev-Lauf hat keinen Tag -> 'dev' (im Release-Profil ersetzt release_tag_resolve das vorher).
@@ -931,6 +822,23 @@ install_cli() {
   else
     log "lifeagents-CLI unveraendert."
   fi
+}
+
+# install_release_keyring — den oeffentlichen Release-Signierschluessel des Projekts einmal nach /etc/lifeagents legen
+#   (Vertrauen beim ersten Kontakt: Erstinstallation bzw. das erste Update auf eine signierende Version). Danach prueft
+#   jedes Update (lifeagents update, Chat-Runner) die Unterschrift gegen genau dieses Bund (fetch_release.sh
+#   _release_fetch_verify). Ein Update ueberschreibt es nie — sonst koennte ein gekapertes Release seinen eigenen
+#   Schluessel mitbringen. Liefert der Baum (noch) keinen Schluessel, bleibt alles beim SHA256-Sidecar.
+#   Reads globals: SCRIPT_DIR (provisioning/), LIFEAGENTS_DIR.
+install_release_keyring() {
+  local src="$SCRIPT_DIR/keys/release-signing.gpg" dst="${LIFEAGENTS_DIR}/release-signing.gpg"
+  [ -s "$src" ] || { log "Release-Signierschlüssel: das Projekt signiert noch nicht — Prüfung per SHA256."; return 0; }
+  if [ -s "$dst" ]; then
+    cmp -s "$src" "$dst" || warn "Release-Signierschlüssel im neuen Stand weicht vom installierten ab — der installierte bleibt (${dst}). Ein bewusster Schlüsselwechsel: docs/reference/provisioning.md *Release-Signatur*."
+    return 0
+  fi
+  install -m 0644 -o root -g root "$src" "$dst"
+  ok "Release-Signierschlüssel installiert (${dst}) — Updates werden ab jetzt nur mit gültiger Unterschrift eingespielt."
 }
 
 main "$@"

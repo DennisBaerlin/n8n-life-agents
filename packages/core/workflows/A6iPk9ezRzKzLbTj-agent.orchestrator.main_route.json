@@ -988,7 +988,7 @@
                   {
                       "parameters":  {
                                          "operation":  "executeQuery",
-                                         "query":  "SELECT x.s AS sender, y.l-\u003e\u003e\u0027lang\u0027 AS lang, core.fn_ui_texts(y.l-\u003e\u003e\u0027lang\u0027, ARRAY[\u0027core.orch.toast_confirmed\u0027,\u0027core.orch.toast_confirm_failed\u0027,\u0027core.orch.toast_rejected\u0027,\u0027core.orch.toast_already_done\u0027,\u0027core.orch.toast_blocked\u0027,\u0027core.orch.toast_unblocked\u0027,\u0027core.orch.blocked\u0027,\u0027core.orch.unblocked\u0027,\u0027core.orch.btn_block\u0027,\u0027core.orch.btn_unblock\u0027,\u0027core.orch.toast_saved\u0027,\u0027core.orch.toast_discarded\u0027,\u0027core.orch.toast_undone\u0027,\u0027core.orch.learn_undo_offer\u0027,\u0027core.orch.btn_undo\u0027,\u0027core.orch.toast_overview\u0027,\u0027core.orch.toast_onboarding\u0027,\u0027core.orch.toast_area\u0027,\u0027core.orch.toast_plan\u0027,\u0027core.orch.toast_handoff\u0027,\u0027core.orch.agent_unavailable\u0027,\u0027core.plan_share.toast_sent\u0027,\u0027core.plan_share.toast_already\u0027,\u0027core.plan_share.toast_none\u0027,\u0027core.plan_share.toast_failed\u0027,\u0027core.plan_share.toast_working\u0027,\u0027core.toast.plan_not_current\u0027,\u0027core.orch.toast_action_unavailable\u0027,\u0027core.toast.area_unavailable\u0027,\u0027core.toast.save_failed\u0027,\u0027core.toast.owner_only\u0027,\u0027core.cron.off_reminders_hint\u0027,\u0027core.toast.reminder_unavailable\u0027,\u0027core.reminders.card_footer\u0027]::text[]) AS t, clock_timestamp() AS run_at FROM (SELECT agent.fn_resolve_sender((($1::jsonb)-\u003e\u003e\u0027uid\u0027)::bigint) AS s) x CROSS JOIN LATERAL (SELECT agent.fn_person_lang(x.s-\u003e\u003e\u0027person_id\u0027) AS l) y;",
+                                         "query":  "SELECT x.s AS sender, y.l-\u003e\u003e\u0027lang\u0027 AS lang, core.fn_ui_texts(y.l-\u003e\u003e\u0027lang\u0027, ARRAY[\u0027core.orch.toast_confirm_failed\u0027,\u0027core.orch.toast_already_done\u0027,\u0027core.orch.blocked\u0027,\u0027core.orch.unblocked\u0027,\u0027core.orch.btn_block\u0027,\u0027core.orch.btn_unblock\u0027,\u0027core.orch.learn_undo_offer\u0027,\u0027core.orch.btn_undo\u0027,\u0027core.orch.toast_plan\u0027,\u0027core.orch.toast_handoff\u0027,\u0027core.orch.agent_unavailable\u0027,\u0027core.plan_share.toast_sent\u0027,\u0027core.plan_share.toast_already\u0027,\u0027core.plan_share.toast_none\u0027,\u0027core.plan_share.toast_failed\u0027,\u0027core.plan_share.toast_working\u0027,\u0027core.toast.plan_not_current\u0027,\u0027core.orch.toast_action_unavailable\u0027,\u0027core.toast.area_unavailable\u0027,\u0027core.toast.save_failed\u0027,\u0027core.toast.owner_only\u0027,\u0027core.cron.off_reminders_hint\u0027,\u0027core.toast.reminder_unavailable\u0027,\u0027core.reminders.card_footer\u0027,\u0027core.list.text_unavailable\u0027,\u0027core.list.text_empty\u0027,\u0027core.list.text_refused\u0027]::text[]) AS t, clock_timestamp() AS run_at FROM (SELECT agent.fn_resolve_sender((($1::jsonb)-\u003e\u003e\u0027uid\u0027)::bigint) AS s) x CROSS JOIN LATERAL (SELECT agent.fn_person_lang(x.s-\u003e\u003e\u0027person_id\u0027) AS l) y;",
                                          "options":  {
                                                          "queryReplacement":  "={{ JSON.stringify({ uid: (($(\u0027Trigger normalize\u0027).item.json.callback_query.from || {}).id) }) }}"
                                                      }
@@ -1341,6 +1341,47 @@
                   },
                   {
                       "parameters":  {
+                                         "workflowId":  {
+                                                            "__rl":  true,
+                                                            "value":  "F7rcqa3Dh1h6OJ1N",
+                                                            "mode":  "list",
+                                                            "cachedResultUrl":  "/workflow/F7rcqa3Dh1h6OJ1N",
+                                                            "cachedResultName":  "core.sub_mark_tapped"
+                                                        },
+                                         "workflowInputs":  {
+                                                                "mappingMode":  "defineBelow",
+                                                                "value":  {
+                                                                              "message_json":  "={{ JSON.stringify((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).message || {}) }}",
+                                                                              "data":  "={{ String((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).data || \u0027\u0027) }}",
+                                                                              "append":  "={{ String((\u0027\u0027) || \u0027\u0027) }}",
+                                                                              "mode":  "={{ String((($(\u0027Run confirm pairing\u0027).isExecuted ? ($(\u0027Run confirm pairing\u0027).item.json.result || {}).ok === true : $(\u0027Run reject pairing\u0027).isExecuted ? ($(\u0027Run reject pairing\u0027).item.json.result || {}).ok === true : $(\u0027Run cron on\u0027).isExecuted ? ($(\u0027Run cron on\u0027).item.json.result || {}).ok === true : $(\u0027Run cron off\u0027).isExecuted ? ($(\u0027Run cron off\u0027).item.json.result || {}).ok === true : $(\u0027Run approve learn\u0027).isExecuted ? ($(\u0027Run approve learn\u0027).item.json.result || {}).ok === true : $(\u0027Run reject learn\u0027).isExecuted ? ($(\u0027Run reject learn\u0027).item.json.result || {}).ok === true : $(\u0027Run undo learn\u0027).isExecuted ? ($(\u0027Run undo learn\u0027).item.json.result || {}).ok === true : !($(\u0027Answer learn unknown\u0027).isExecuted || $(\u0027Answer stale step\u0027).isExecuted || $(\u0027Answer unknown onboarding cb\u0027).isExecuted)) ? \u0027choice\u0027 : \u0027plain\u0027) || \u0027choice\u0027) }}",
+                                                                              "chat_id":  "={{ String(((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).from || {}).id || (((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).message || {}).chat || {}).id || \u0027\u0027) }}"
+                                                                          },
+                                                                "matchingColumns":  [
+
+                                                                                    ],
+                                                                "schema":  [
+
+                                                                           ],
+                                                                "attemptToConvertTypes":  false,
+                                                                "convertFieldsToString":  true
+                                                            },
+                                         "options":  {
+                                                         "waitForSubWorkflow":  false
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.executeWorkflow",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       -620,
+                                       400
+                                   ],
+                      "id":  "cac7c019-a793-5325-8bc4-1b4ca830e8c0",
+                      "name":  "Mark tapped (fixed arms)",
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
                                          "operation":  "executeQuery",
                                          "query":  "SELECT r.result, core.fn_ui_texts(agent.fn_person_lang(r.result-\u003e\u003e\u0027person_id\u0027)-\u003e\u003e\u0027lang\u0027, ARRAY[\u0027core.orch.member_confirmed\u0027,\u0027core.orch.member_confirmed_unnamed\u0027,\u0027core.onboarding.ready.member_areas\u0027,\u0027core.onboarding.ready.btn_areas\u0027,\u0027core.next_step.example_neutral\u0027]::text[]) AS t_person, core.fn_get_next_step_example(r.result-\u003e\u003e\u0027person_id\u0027, \u0027[\"core:household\",\"finance:accounts\",\"finance:investments\",\"finance:liabilities\",\"finance:protection\",\"finance:emergency_reserve\",\"finance:goals\",\"finance:monthly_check\",\"estate:documents\",\"estate:insurance_check\",\"estate:contracts\",\"estate:digital_accounts\",\"estate:contacts\",\"estate:wishes\",\"estate:system_profile\",\"career:profile_basics\",\"career:skills_overview\",\"career:goals_targets\"]\u0027::jsonb) AS example FROM (SELECT agent.fn_confirm_pairing($1::jsonb) AS result) r;",
                                          "options":  {
@@ -1369,7 +1410,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ (($(\u0027Run confirm pairing\u0027).item.json.result||{}).ok === true) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_confirmed\u0027] || \u0027core.orch.toast_confirmed\u0027) : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_confirm_failed\u0027] || \u0027core.orch.toast_confirm_failed\u0027) }}"
+                                                                  "text":  "={{ (($(\u0027Run confirm pairing\u0027).item.json.result||{}).ok === true) ? \u0027\u0027 : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_confirm_failed\u0027] || \u0027core.orch.toast_confirm_failed\u0027) }}"
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -1631,7 +1672,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ (($(\u0027Run reject pairing\u0027).item.json.result||{}).ok === true) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_rejected\u0027] || \u0027core.orch.toast_rejected\u0027) : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_already_done\u0027] || \u0027core.orch.toast_already_done\u0027) }}"
+                                                                  "text":  "={{ (($(\u0027Run reject pairing\u0027).item.json.result||{}).ok === true) ? \u0027\u0027 : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_already_done\u0027] || \u0027core.orch.toast_already_done\u0027) }}"
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -1742,7 +1783,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_blocked\u0027] || \u0027core.orch.toast_blocked\u0027) }}"
+
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -1836,7 +1877,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_unblocked\u0027] || \u0027core.orch.toast_unblocked\u0027) }}"
+
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -1903,7 +1944,7 @@
                   {
                       "parameters":  {
                                          "operation":  "executeQuery",
-                                         "query":  "SELECT core.fn_set_cron_enable($1::jsonb) AS result, z.t-\u003e\u003e(q.pk || \u0027.on_toast\u0027) AS on_toast, z.t-\u003e\u003e(q.pk || \u0027.off_toast\u0027) AS off_toast, z.t-\u003e\u003e(q.pk || \u0027.on_message\u0027) AS on_message, z.t-\u003e\u003e(q.pk || \u0027.off_message\u0027) AS off_message FROM (SELECT ($1::jsonb)-\u003e\u003e\u0027key\u0027 AS k) p LEFT JOIN core.cron_labels l ON l.cron_key = p.k CROSS JOIN LATERAL (SELECT l.package || \u0027.cron.\u0027 || l.cron_key AS pk) q CROSS JOIN LATERAL (SELECT core.fn_ui_texts(($1::jsonb)-\u003e\u003e\u0027lang\u0027, ARRAY[q.pk || \u0027.on_toast\u0027, q.pk || \u0027.off_toast\u0027, q.pk || \u0027.on_message\u0027, q.pk || \u0027.off_message\u0027]) AS t) z;",
+                                         "query":  "SELECT core.fn_set_cron_enable($1::jsonb) AS result, z.t-\u003e\u003e(q.pk || \u0027.on_message\u0027) AS on_message, z.t-\u003e\u003e(q.pk || \u0027.off_message\u0027) AS off_message FROM (SELECT ($1::jsonb)-\u003e\u003e\u0027key\u0027 AS k) p LEFT JOIN core.cron_labels l ON l.cron_key = p.k CROSS JOIN LATERAL (SELECT l.package || \u0027.cron.\u0027 || l.cron_key AS pk) q CROSS JOIN LATERAL (SELECT core.fn_ui_texts(($1::jsonb)-\u003e\u003e\u0027lang\u0027, ARRAY[q.pk || \u0027.on_message\u0027, q.pk || \u0027.off_message\u0027]) AS t) z;",
                                          "options":  {
                                                          "queryReplacement":  "={{ JSON.stringify({ key: (($(\u0027Trigger normalize\u0027).item.json.callback_query.data || \u0027\u0027).split(\u0027:\u0027)[1] || \u0027\u0027), enabled: true, lang: ($(\u0027Resolve callback sender\u0027).item.json.lang || \u0027\u0027) }) }}"
                                                      }
@@ -1930,7 +1971,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ (($(\u0027Run cron on\u0027).item.json.result || {}).ok === true) ? ($(\u0027Run cron on\u0027).item.json.on_toast || \u0027\u0027) : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.toast.reminder_unavailable\u0027] || \u0027core.toast.reminder_unavailable\u0027) }}"
+                                                                  "text":  "={{ (($(\u0027Run cron on\u0027).item.json.result || {}).ok === true) ? \u0027\u0027 : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.toast.reminder_unavailable\u0027] || \u0027core.toast.reminder_unavailable\u0027) }}"
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -1980,7 +2021,7 @@
                   {
                       "parameters":  {
                                          "operation":  "executeQuery",
-                                         "query":  "SELECT core.fn_set_cron_enable($1::jsonb) AS result, z.t-\u003e\u003e(q.pk || \u0027.on_toast\u0027) AS on_toast, z.t-\u003e\u003e(q.pk || \u0027.off_toast\u0027) AS off_toast, z.t-\u003e\u003e(q.pk || \u0027.on_message\u0027) AS on_message, z.t-\u003e\u003e(q.pk || \u0027.off_message\u0027) AS off_message FROM (SELECT ($1::jsonb)-\u003e\u003e\u0027key\u0027 AS k) p LEFT JOIN core.cron_labels l ON l.cron_key = p.k CROSS JOIN LATERAL (SELECT l.package || \u0027.cron.\u0027 || l.cron_key AS pk) q CROSS JOIN LATERAL (SELECT core.fn_ui_texts(($1::jsonb)-\u003e\u003e\u0027lang\u0027, ARRAY[q.pk || \u0027.on_toast\u0027, q.pk || \u0027.off_toast\u0027, q.pk || \u0027.on_message\u0027, q.pk || \u0027.off_message\u0027]) AS t) z;",
+                                         "query":  "SELECT core.fn_set_cron_enable($1::jsonb) AS result, z.t-\u003e\u003e(q.pk || \u0027.on_message\u0027) AS on_message, z.t-\u003e\u003e(q.pk || \u0027.off_message\u0027) AS off_message FROM (SELECT ($1::jsonb)-\u003e\u003e\u0027key\u0027 AS k) p LEFT JOIN core.cron_labels l ON l.cron_key = p.k CROSS JOIN LATERAL (SELECT l.package || \u0027.cron.\u0027 || l.cron_key AS pk) q CROSS JOIN LATERAL (SELECT core.fn_ui_texts(($1::jsonb)-\u003e\u003e\u0027lang\u0027, ARRAY[q.pk || \u0027.on_message\u0027, q.pk || \u0027.off_message\u0027]) AS t) z;",
                                          "options":  {
                                                          "queryReplacement":  "={{ JSON.stringify({ key: (($(\u0027Trigger normalize\u0027).item.json.callback_query.data || \u0027\u0027).split(\u0027:\u0027)[1] || \u0027\u0027), enabled: false, lang: ($(\u0027Resolve callback sender\u0027).item.json.lang || \u0027\u0027) }) }}"
                                                      }
@@ -2007,7 +2048,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ (($(\u0027Run cron off\u0027).item.json.result || {}).ok === true) ? ($(\u0027Run cron off\u0027).item.json.off_toast || \u0027\u0027) : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.toast.reminder_unavailable\u0027] || \u0027core.toast.reminder_unavailable\u0027) }}"
+                                                                  "text":  "={{ (($(\u0027Run cron off\u0027).item.json.result || {}).ok === true) ? \u0027\u0027 : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.toast.reminder_unavailable\u0027] || \u0027core.toast.reminder_unavailable\u0027) }}"
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -2118,7 +2159,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ (($(\u0027Dispatch callback\u0027).item.json.result || {}).toast) || (String($(\u0027Trigger normalize\u0027).item.json.callback_query.data || \u0027\u0027).startsWith(\u0027q:\u0027) \u0026\u0026 ($(\u0027Dispatch callback\u0027).item.json.result || {}).ok === true ? \u0027\u0027 : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_action_unavailable\u0027] || \u0027core.orch.toast_action_unavailable\u0027)) }}"
+                                                                  "text":  "={{ (($(\u0027Dispatch callback\u0027).item.json.result || {}).toast) || ((($(\u0027Dispatch callback\u0027).item.json.result || {}).ok === true) ? \u0027\u0027 : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_action_unavailable\u0027] || \u0027core.orch.toast_action_unavailable\u0027)) }}"
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -2479,8 +2520,8 @@
                                                                         },
                                                             "conditions":  [
                                                                                {
-                                                                                   "id":  "9c9bd61a-d9ad-5e78-82f7-711c143f81dc",
-                                                                                   "leftValue":  "={{ !!((($(\u0027Dispatch callback\u0027).item.json.result || {})).edit \u0026\u0026 ((($(\u0027Dispatch callback\u0027).item.json.result || {})).edit.text || (($(\u0027Dispatch callback\u0027).item.json.result || {})).edit.keep_text) \u0026\u0026 (($(\u0027Trigger normalize\u0027).item.json.callback_query || {}).message || {}).message_id \u0026\u0026 (($(\u0027Trigger normalize\u0027).item.json.callback_query || {}).message || {}).chat) \u0026\u0026 !String(($(\u0027Trigger normalize\u0027).item.json.callback_query || {}).data || \u0027\u0027).startsWith(\u0027q:\u0027) }}",
+                                                                                   "id":  "1361c768-96c5-5a00-ab82-95de687a9def",
+                                                                                   "leftValue":  "={{ ((($(\u0027Dispatch callback\u0027).item.json.result || {})).ok === true \u0026\u0026 (($(\u0027Dispatch callback\u0027).item.json.result || {})).route !== \u0027onboarding\u0027) || !!((($(\u0027Dispatch callback\u0027).item.json.result || {})).edit) }}",
                                                                                    "rightValue":  true,
                                                                                    "operator":  {
                                                                                                     "type":  "boolean",
@@ -2500,44 +2541,53 @@
                                        -400,
                                        2060
                                    ],
-                      "id":  "aa0fa534-ad7b-5560-bcb3-f146b21bdba8",
-                      "name":  "Edit tapped message?"
+                      "id":  "f727c0f2-a1d0-5ebe-97f4-bef6564a6738",
+                      "name":  "Mark dispatched?"
                   },
                   {
                       "parameters":  {
-                                         "resource":  "message",
-                                         "operation":  "editMessageText",
-                                         "messageType":  "message",
-                                         "chatId":  "={{ String(((($(\u0027Trigger normalize\u0027).item.json.callback_query || {}).message || {}).chat || {}).id || \u0027\u0027) }}",
-                                         "messageId":  "={{ (($(\u0027Trigger normalize\u0027).item.json.callback_query || {}).message || {}).message_id }}",
-                                         "text":  "={{ (String(((($(\u0027Dispatch callback\u0027).item.json.result || {})).edit.keep_text ? (($(\u0027Trigger normalize\u0027).item.json.callback_query || {}).message || {}).text : (($(\u0027Dispatch callback\u0027).item.json.result || {})).edit.text) || \u0027\u0027) + ((($(\u0027Dispatch callback\u0027).item.json.result || {})).edit.append ? \u0027\\n\\n\u0027 + String((($(\u0027Dispatch callback\u0027).item.json.result || {})).edit.append) : \u0027\u0027)).replace(/[_*`[]/g, \u0027\\\\$\u0026\u0027) }}",
-                                         "additionalFields":  {
-                                                                  "appendAttribution":  false,
-                                                                  "parse_mode":  "Markdown"
-                                                              }
+                                         "workflowId":  {
+                                                            "__rl":  true,
+                                                            "value":  "F7rcqa3Dh1h6OJ1N",
+                                                            "mode":  "list",
+                                                            "cachedResultUrl":  "/workflow/F7rcqa3Dh1h6OJ1N",
+                                                            "cachedResultName":  "core.sub_mark_tapped"
+                                                        },
+                                         "workflowInputs":  {
+                                                                "mappingMode":  "defineBelow",
+                                                                "value":  {
+                                                                              "message_json":  "={{ JSON.stringify((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).message || {}) }}",
+                                                                              "data":  "={{ String((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).data || \u0027\u0027) }}",
+                                                                              "append":  "={{ String(((((($(\u0027Dispatch callback\u0027).item.json.result || {})).edit || {}).append || \u0027\u0027)) || \u0027\u0027) }}",
+                                                                              "mode":  "={{ String(((((($(\u0027Dispatch callback\u0027).item.json.result || {})).ok === true) || ((($(\u0027Dispatch callback\u0027).item.json.result || {})).edit || {}).append) ? \u0027choice\u0027 : \u0027plain\u0027) || \u0027choice\u0027) }}",
+                                                                              "chat_id":  "={{ String(((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).from || {}).id || (((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).message || {}).chat || {}).id || \u0027\u0027) }}"
+                                                                          },
+                                                                "matchingColumns":  [
+
+                                                                                    ],
+                                                                "schema":  [
+
+                                                                           ],
+                                                                "attemptToConvertTypes":  false,
+                                                                "convertFieldsToString":  true
+                                                            },
+                                         "options":  {
+                                                         "waitForSubWorkflow":  false
+                                                     }
                                      },
-                      "type":  "n8n-nodes-base.telegram",
+                      "type":  "n8n-nodes-base.executeWorkflow",
                       "typeVersion":  1.2,
                       "position":  [
                                        -180,
                                        2060
                                    ],
-                      "id":  "fd83a5b5-2034-5f3e-894e-011efac39d96",
-                      "name":  "Edit tapped message",
-                      "onError":  "continueRegularOutput",
-                      "retryOnFail":  true,
-                      "maxTries":  2,
-                      "waitBetweenTries":  1000,
-                      "credentials":  {
-                                          "telegramApi":  {
-                                                              "id":  "__CRED_TELEGRAM__",
-                                                              "name":  "Telegram account"
-                                                          }
-                                      }
+                      "id":  "1155e1e9-bc5d-52fd-a3e5-fd10fa79b152",
+                      "name":  "Mark tapped (dispatched)",
+                      "onError":  "continueRegularOutput"
                   },
                   {
                       "parameters":  {
-                                         "content":  "## DB-Automatik\n**Registry-Handler: Owner-Hinweis, Nachricht ändern, Antwort, Routen**\n\nLiefert ein Registry-Handler result.owner_notice, geht der Text an den Owner (nach dem Toast-Ast: ein haengender Send darf die Quittung nicht ueber Telegrams Frist schieben). result.edit ändert die getippte Nachricht: text = neuer Text, keep_text = alter Text bleibt (ohne Formatierung), append = Ausgangs-Zeile darunter; ohne Tastatur verschwinden die Knöpfe. Keine Zeitgrenze (48 h nur bei Business-Nachrichten). result.reply = {text, buttons} geht als neue Nachricht an den Tippenden (core.sub_send_messages). Nur für llm:-Knöpfe: route llm_probe -\u003e Run LLM probe (core.sub_llm_probe, trigger button); route replay + update -\u003e Replay update -\u003e zurück in Trigger normalize: die gemerkten Nachrichten laufen wie eine neue Nachricht durch den Eingang (n8n: .first() liest den letzten Durchlauf eines Knotens, .item folgt der Herkunft; nur die Eingangs-Knoten lesen das Roh-Update). Beide Sends sind nicht fatal. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis (kein answerCallbackQuery vorab). Nutzer: rsug, btodo, est.",
+                                         "content":  "## DB-Automatik\n**Registry-Handler: Owner-Hinweis, Nachricht markieren, Antwort, Routen**\n\nresult.owner_notice geht an den Owner (nach dem Toast-Ast: ein haengender Send darf die Quittung nicht verzögern). Mark dispatched? -\u003e Mark tapped (dispatched) = Knopf-Ausgang core.sub_mark_tapped: ok:true -\u003e Text samt Formatierung bleibt, Knöpfe weg, darunter result.edit.append oder „→ \u003cKnopftext\u003e“; ok:false nur mit edit (veralteter Knopf) -\u003e nur Knöpfe weg; Ablehnung ohne edit (Karte offen, Limit, nur Owner) -\u003e Nachricht bleibt. Alles Weitere kommt als neue Nachricht: result.reply = {text, buttons} an den Tippenden (core.sub_send_messages), result.choice_card, Routen. Nur für llm:-Knöpfe: route llm_probe -\u003e Run LLM probe (core.sub_llm_probe, trigger button); route replay + update -\u003e Replay update -\u003e zurück in Trigger normalize: die gemerkten Nachrichten laufen wie eine neue Nachricht durch den Eingang (n8n: .first() liest den letzten Durchlauf eines Knotens, .item folgt der Herkunft; nur die Eingangs-Knoten lesen das Roh-Update). Sends und Markieren sind nicht fatal. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis (kein answerCallbackQuery vorab).",
                                          "height":  300,
                                          "width":  440,
                                          "color":  4
@@ -2862,7 +2912,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ (($(\u0027Run approve learn\u0027).item.json.result||{}).ok === true) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_saved\u0027] || \u0027core.orch.toast_saved\u0027) : (/^candidate already/.test(String(($(\u0027Run approve learn\u0027).item.json.result||{}).reason || \u0027\u0027)) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_already_done\u0027] || \u0027core.orch.toast_already_done\u0027) : (String(($(\u0027Run approve learn\u0027).item.json.result||{}).reason || \u0027\u0027) === \u0027owner_only\u0027) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.toast.owner_only\u0027] || \u0027core.toast.owner_only\u0027) : (String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.toast.save_failed\u0027] || \u0027core.toast.save_failed\u0027) + \u0027 (\u0027 + String(($(\u0027Run approve learn\u0027).item.json.result||{}).reason || \u0027?\u0027) + \u0027)\u0027).slice(0, 190)) }}"
+                                                                  "text":  "={{ (($(\u0027Run approve learn\u0027).item.json.result||{}).ok === true) ? \u0027\u0027 : (/^candidate already/.test(String(($(\u0027Run approve learn\u0027).item.json.result||{}).reason || \u0027\u0027)) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_already_done\u0027] || \u0027core.orch.toast_already_done\u0027) : (String(($(\u0027Run approve learn\u0027).item.json.result||{}).reason || \u0027\u0027) === \u0027owner_only\u0027) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.toast.owner_only\u0027] || \u0027core.toast.owner_only\u0027) : (String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.toast.save_failed\u0027] || \u0027core.toast.save_failed\u0027) + \u0027 (\u0027 + String(($(\u0027Run approve learn\u0027).item.json.result||{}).reason || \u0027?\u0027) + \u0027)\u0027).slice(0, 190)) }}"
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -2990,7 +3040,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ (($(\u0027Run reject learn\u0027).item.json.result||{}).ok === true) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_discarded\u0027] || \u0027core.orch.toast_discarded\u0027) : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_already_done\u0027] || \u0027core.orch.toast_already_done\u0027) }}"
+                                                                  "text":  "={{ (($(\u0027Run reject learn\u0027).item.json.result||{}).ok === true) ? \u0027\u0027 : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_already_done\u0027] || \u0027core.orch.toast_already_done\u0027) }}"
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -3041,7 +3091,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ (($(\u0027Run undo learn\u0027).item.json.result||{}).ok === true) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_undone\u0027] || \u0027core.orch.toast_undone\u0027) : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_already_done\u0027] || \u0027core.orch.toast_already_done\u0027) }}"
+                                                                  "text":  "={{ (($(\u0027Run undo learn\u0027).item.json.result||{}).ok === true) ? \u0027\u0027 : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_already_done\u0027] || \u0027core.orch.toast_already_done\u0027) }}"
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -3068,7 +3118,34 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_overview\u0027] || \u0027core.orch.toast_overview\u0027) }}"
+                                                                  "text":  "={{ String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_action_unavailable\u0027] || \u0027core.orch.toast_action_unavailable\u0027) }}"
+                                                              }
+                                     },
+                      "type":  "n8n-nodes-base.telegram",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       -620,
+                                       2480
+                                   ],
+                      "id":  "99241a52-7cd7-5ed3-a9d4-1a4a6e32fd39",
+                      "name":  "Answer learn unknown",
+                      "retryOnFail":  true,
+                      "maxTries":  3,
+                      "waitBetweenTries":  2000,
+                      "credentials":  {
+                                          "telegramApi":  {
+                                                              "id":  "__CRED_TELEGRAM__",
+                                                              "name":  "Telegram account"
+                                                          }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "resource":  "callback",
+                                         "operation":  "answerQuery",
+                                         "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
+                                         "additionalFields":  {
+
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -3341,7 +3418,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_onboarding\u0027] || \u0027core.orch.toast_onboarding\u0027) }}"
+
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -6157,7 +6234,7 @@
                   },
                   {
                       "parameters":  {
-                                         "description":  "Watchdog: create, change, list, repair, re-arm, disable or delete reminders and monitoring triggers on ANY topic (erinnere mich..., überwache..., benachrichtige mich wenn..., welche Trigger sind aktiv, repariere Trigger X), and technical questions about why an alert fired. NOT for advice about what to do after an alert - that goes to the domain advisor.",
+                                         "description":  "Watchdog: create, change, list, repair, re-arm, disable or delete reminders and monitoring triggers on ANY topic (erinnere mich..., überwache..., benachrichtige mich wenn..., welche Trigger sind aktiv, repariere Wächter X), and technical questions about why an alert fired. NOT for advice about what to do after an alert - that goes to the domain advisor.",
                                          "workflowId":  {
                                                             "__rl":  true,
                                                             "value":  "QUUjeLfcepLQwpPS",
@@ -6694,7 +6771,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_area\u0027] || \u0027core.orch.toast_area\u0027) }}"
+
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -6854,7 +6931,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_area\u0027] || \u0027core.orch.toast_area\u0027) }}"
+
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -7014,7 +7091,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_area\u0027] || \u0027core.orch.toast_area\u0027) }}"
+
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -7131,7 +7208,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_onboarding\u0027] || \u0027core.orch.toast_onboarding\u0027) }}"
+
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -7232,8 +7309,6 @@
                                                                               "replied":  "={{ String(!$(\u0027Relay final\u0027).isExecuted || $(\u0027Relay final\u0027).first().json.has_text === true || $(\u0027Relay final\u0027).first().json.silent === true) }}",
                                                                               "run_started_at":  "={{ String(($(\u0027Resolve sender\u0027).isExecuted ? $(\u0027Resolve sender\u0027).first().json.run_at : ($(\u0027Resolve callback sender\u0027).isExecuted ? $(\u0027Resolve callback sender\u0027).first().json.run_at : \u0027\u0027)) || \u0027\u0027) }}",
                                                                               "send_next":  "={{ String(!(($(\u0027Relay final\u0027).isExecuted ? $(\u0027Relay final\u0027).first().json : {}).choice)) }}",
-                                                                              "edit_message_id":  "",
-                                                                              "edit_json":  "",
                                                                               "note_text":  "",
                                                                               "choice_json":  "={{ ($(\u0027Relay final\u0027).isExecuted ? $(\u0027Relay final\u0027).first().json : {}).choice ? JSON.stringify(($(\u0027Relay final\u0027).isExecuted ? $(\u0027Relay final\u0027).first().json : {}).choice) : \u0027\u0027 }}",
                                                                               "agent":  "={{ (() =\u003e { const R = $(\u0027Dispatch callback\u0027).isExecuted ? ($(\u0027Dispatch callback\u0027).first().json.result || {}) : {}; if ($(\u0027Relay compose\u0027).isExecuted) return String($(\u0027Relay compose\u0027).first().json.answer_agent || \u0027\u0027); if (R.then === \u0027continue\u0027) return String((R.continue || {}).agent || \u0027\u0027); return R.route === \u0027plan\u0027 ? String(({\"finance\":\"agent.finance_advisor\",\"career\":\"agent.career_advisor\"})[String(R.domain || \u0027\u0027)] || \u0027\u0027) : \u0027\u0027; })() }}"
@@ -7701,8 +7776,6 @@
                                                                               "replied":  "false",
                                                                               "run_started_at":  "",
                                                                               "send_next":  "false",
-                                                                              "edit_message_id":  "",
-                                                                              "edit_json":  "",
                                                                               "note_text":  "",
                                                                               "choice_json":  "={{ JSON.stringify({ prompt_id: (($(\u0027Relay plan finance choice prompt\u0027).first().json.r) || {}).prompt_id, buttons: (($(\u0027Relay plan finance choice prompt\u0027).first().json.r) || {}).buttons, text: $(\u0027Relay plan finance choices\u0027).first().json.text }) }}",
                                                                               "agent":  ""
@@ -8012,8 +8085,6 @@
                                                                               "replied":  "false",
                                                                               "run_started_at":  "",
                                                                               "send_next":  "false",
-                                                                              "edit_message_id":  "",
-                                                                              "edit_json":  "",
                                                                               "note_text":  "",
                                                                               "choice_json":  "={{ JSON.stringify({ prompt_id: (($(\u0027Relay plan career choice prompt\u0027).first().json.r) || {}).prompt_id, buttons: (($(\u0027Relay plan career choice prompt\u0027).first().json.r) || {}).buttons, text: $(\u0027Relay plan career choices\u0027).first().json.text }) }}",
                                                                               "agent":  ""
@@ -8511,8 +8582,6 @@
                                                                               "replied":  "false",
                                                                               "run_started_at":  "",
                                                                               "send_next":  "={{ String((($(\u0027Dispatch callback\u0027).item.json.result || {})).then === \u0027next\u0027) }}",
-                                                                              "edit_message_id":  "={{ String((($(\u0027Trigger normalize\u0027).item.json.callback_query || {}).message || {}).message_id || \u0027\u0027) }}",
-                                                                              "edit_json":  "={{ ((($(\u0027Dispatch callback\u0027).item.json.result || {})).edit \u0026\u0026 (($(\u0027Trigger normalize\u0027).item.json.callback_query || {}).message || {}).message_id) ? JSON.stringify({ text: String((($(\u0027Trigger normalize\u0027).item.json.callback_query || {}).message || {}).text || \u0027\u0027), entities: (($(\u0027Trigger normalize\u0027).item.json.callback_query || {}).message || {}).entities || [], append: String(((($(\u0027Dispatch callback\u0027).item.json.result || {})).edit || {}).append || \u0027\u0027) }) : \u0027\u0027 }}",
                                                                               "note_text":  "={{ String(((($(\u0027Dispatch callback\u0027).item.json.result || {})).force_reply || {}).text || \u0027\u0027) }}",
                                                                               "choice_json":  "",
                                                                               "agent":  ""
@@ -8796,8 +8865,6 @@
                                                                               "replied":  "false",
                                                                               "run_started_at":  "",
                                                                               "send_next":  "false",
-                                                                              "edit_message_id":  "",
-                                                                              "edit_json":  "",
                                                                               "note_text":  "",
                                                                               "choice_json":  "={{ JSON.stringify({ prompt_id: (($(\u0027Relay prompt career choice prompt\u0027).first().json.r) || {}).prompt_id, buttons: (($(\u0027Relay prompt career choice prompt\u0027).first().json.r) || {}).buttons, text: $(\u0027Relay prompt career choices\u0027).first().json.text }) }}",
                                                                               "agent":  ""
@@ -9079,8 +9146,6 @@
                                                                               "replied":  "false",
                                                                               "run_started_at":  "",
                                                                               "send_next":  "false",
-                                                                              "edit_message_id":  "",
-                                                                              "edit_json":  "",
                                                                               "note_text":  "",
                                                                               "choice_json":  "={{ JSON.stringify({ prompt_id: (($(\u0027Relay prompt estate choice prompt\u0027).first().json.r) || {}).prompt_id, buttons: (($(\u0027Relay prompt estate choice prompt\u0027).first().json.r) || {}).buttons, text: $(\u0027Relay prompt estate choices\u0027).first().json.text }) }}",
                                                                               "agent":  ""
@@ -9362,8 +9427,6 @@
                                                                               "replied":  "false",
                                                                               "run_started_at":  "",
                                                                               "send_next":  "false",
-                                                                              "edit_message_id":  "",
-                                                                              "edit_json":  "",
                                                                               "note_text":  "",
                                                                               "choice_json":  "={{ JSON.stringify({ prompt_id: (($(\u0027Relay prompt finance choice prompt\u0027).first().json.r) || {}).prompt_id, buttons: (($(\u0027Relay prompt finance choice prompt\u0027).first().json.r) || {}).buttons, text: $(\u0027Relay prompt finance choices\u0027).first().json.text }) }}",
                                                                               "agent":  ""
@@ -9516,7 +9579,7 @@
                   },
                   {
                       "parameters":  {
-                                         "content":  "## DB-Automatik\n**Offene Frage: Tipp auf q:\u003cid\u003e:\u003ckey\u003e**\n\nKarten der offenen Frage (agent.chat_prompts) tragen Knöpfe q:\u003cid\u003e:\u003ckey\u003e. Der Tipp läuft wie jeder Registry-Knopf über Dispatch callback (core.fn_answer_chat_prompt: Absender, Sperre einer offenen Bestätigungskarte, veraltet, speichern über die answer_fn der Art) und Answer dispatched cb (Toast; ohne Toast der DB keiner). Das allgemeine Edit tapped message lässt q: aus. Prompt route? -\u003e Prompt card (core.sub_send_chat_prompt): getippte Nachricht ändern (Text samt Formatierung aus der Telegram-Nachricht, Zusatz wie „✓ Übernommen“, Knöpfe weg; auch beim veralteten Tipp), bei force_reply die Rückfrage „Was soll anders sein?“ mit Eingabefeld, bei then next die nächste Karte des Stapels ohne Modell-Lauf. Bei then continue danach Prompt agent? -\u003e Run prompt \u003cdomain\u003e (Berater aus continue.agent über agent.sub_dispatch_agent; Text der Option wie eine Nutzer-Nachricht bzw. fester Auftrag) -\u003e Relay prompt \u003cdomain\u003e (CHOICES wie im Hauptweg; lehnt Telegram den Send mit Knöpfen ab, geht der Text ohne Knöpfe über die Relay-Kette) -\u003e Folge-Bindung -\u003e Finish card lock -\u003e Send due prompt. Text statt Tipp: der Router schickt ihn an open_prompt_agent (Router-Flag aus core.fn_advisor_pins), der Agent behandelt ihn als Antwort oder Änderung. Kein Ablauf, keine Sperre: eine liegende Karte ist „später“. Eine schon offene Karte kommt nach jeder Antwort erneut, damit die offene Frage unten steht.",
+                                         "content":  "## DB-Automatik\n**Offene Frage: Tipp auf q:\u003cid\u003e:\u003ckey\u003e**\n\nKarten der offenen Frage (agent.chat_prompts) tragen Knöpfe q:\u003cid\u003e:\u003ckey\u003e. Der Tipp läuft wie jeder Registry-Knopf über Dispatch callback (core.fn_answer_chat_prompt: Absender, Sperre einer offenen Bestätigungskarte, veraltet, speichern über die answer_fn der Art) und Answer dispatched cb (Toast; ohne Toast der DB keiner); die getippte Karte markiert Mark tapped (dispatched) wie jeden Knopf (Text samt Formatierung bleibt, Zusatz wie „✓ Übernommen“, Knöpfe weg; beim veralteten Tipp ohne Zusatz). Prompt route? -\u003e Prompt card (core.sub_send_chat_prompt): bei force_reply die Rückfrage „Was soll anders sein?“ mit Eingabefeld, bei then next die nächste Karte des Stapels ohne Modell-Lauf. Bei then continue danach Prompt agent? -\u003e Run prompt \u003cdomain\u003e (Berater aus continue.agent über agent.sub_dispatch_agent; Text der Option wie eine Nutzer-Nachricht bzw. fester Auftrag) -\u003e Relay prompt \u003cdomain\u003e (CHOICES wie im Hauptweg; lehnt Telegram den Send mit Knöpfen ab, geht der Text ohne Knöpfe über die Relay-Kette) -\u003e Folge-Bindung -\u003e Finish card lock -\u003e Send due prompt. Text statt Tipp: der Router schickt ihn an open_prompt_agent (Router-Flag aus core.fn_advisor_pins), der Agent behandelt ihn als Antwort oder Änderung. Kein Ablauf, keine Sperre: eine liegende Karte ist „später“. Eine schon offene Karte kommt nach jeder Antwort erneut, damit die offene Frage unten steht.",
                                          "height":  360,
                                          "width":  500,
                                          "color":  4
@@ -9900,6 +9963,185 @@
                                                               "name":  "Telegram account"
                                                           }
                                       }
+                  },
+                  {
+                      "parameters":  {
+                                         "content":  "## DB-Automatik\n**Liste als Text (Knopf unter Listen-Bildern)**\n\nlist:\u003cpackage\u003e:\u003clist\u003e vom Knopf Als Text zeigen unter einem Listen-Bild bzw. Alles als Text-Liste an der Ankündigung. core.fn_handle_list_cb (Registry, member_permeable) prüft Privatchat und Registry-Zeile und gibt route=list. List route? ist das letzte Glied der route-Kette vor Answer dispatched cb, damit der Tipp genau einmal quittiert wird: Answer list cb ohne Toast -\u003e Run list as text = agent.tool_show_list mit mode text an den Tippenden, kein Modell-Lauf -\u003e kam nichts an: Notify list text failed mit core.list.text_refused (abgelehnt oder Werkzeug-Fehler), core.list.text_empty (Liste leer) bzw. core.list.text_unavailable (Versand gescheitert).",
+                                         "height":  360,
+                                         "width":  300,
+                                         "color":  4
+                                     },
+                      "type":  "n8n-nodes-base.stickyNote",
+                      "typeVersion":  1,
+                      "position":  [
+                                       260,
+                                       1160
+                                   ],
+                      "id":  "26536c19-a92e-587b-a5a9-98a317889ff1",
+                      "name":  "Doc Liste als Text"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "75a55f82-fd9f-5973-afb8-07aa4b87c8b1",
+                                                                                   "leftValue":  "={{ String($(\u0027Trigger normalize\u0027).item.json.callback_query.data || \u0027\u0027).startsWith(\u0027list:\u0027) \u0026\u0026 ((($(\u0027Dispatch callback\u0027).item.json.result || {})).route) === \u0027list\u0027 }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       260,
+                                       1400
+                                   ],
+                      "id":  "6a60e0ea-850a-5fec-92a7-e62694fd98d1",
+                      "name":  "List route?"
+                  },
+                  {
+                      "parameters":  {
+                                         "resource":  "callback",
+                                         "operation":  "answerQuery",
+                                         "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
+                                         "additionalFields":  {
+
+                                                              }
+                                     },
+                      "type":  "n8n-nodes-base.telegram",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       480,
+                                       1320
+                                   ],
+                      "id":  "2a230a61-045c-51dc-b1e1-06812bed83d1",
+                      "name":  "Answer list cb",
+                      "retryOnFail":  true,
+                      "maxTries":  1,
+                      "waitBetweenTries":  2000,
+                      "credentials":  {
+                                          "telegramApi":  {
+                                                              "id":  "__CRED_TELEGRAM__",
+                                                              "name":  "Telegram account"
+                                                          }
+                                      },
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
+                                         "workflowId":  {
+                                                            "__rl":  true,
+                                                            "value":  "kQ4mR8vLt2XwN6pE",
+                                                            "mode":  "list",
+                                                            "cachedResultUrl":  "/workflow/kQ4mR8vLt2XwN6pE",
+                                                            "cachedResultName":  "agent.tool_show_list"
+                                                        },
+                                         "workflowInputs":  {
+                                                                "mappingMode":  "defineBelow",
+                                                                "value":  {
+                                                                              "list":  "={{ String((($(\u0027Dispatch callback\u0027).item.json.result || {})).list || \u0027\u0027) }}",
+                                                                              "package":  "={{ String((($(\u0027Dispatch callback\u0027).item.json.result || {})).package || \u0027\u0027) }}",
+                                                                              "chat_id":  "={{ String($(\u0027Trigger normalize\u0027).first().json.callback_query.from.id || \u0027\u0027) }}",
+                                                                              "mode":  "text"
+                                                                          },
+                                                                "matchingColumns":  [
+
+                                                                                    ],
+                                                                "schema":  [
+
+                                                                           ],
+                                                                "attemptToConvertTypes":  false,
+                                                                "convertFieldsToString":  true
+                                                            },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.executeWorkflow",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       700,
+                                       1320
+                                   ],
+                      "id":  "612ae145-874a-536d-970f-8ae91633e17e",
+                      "name":  "Run list as text",
+                      "onError":  "continueErrorOutput"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "b825761d-35a7-5c94-8318-f6e651ee87d8",
+                                                                                   "leftValue":  "={{ $json.sent !== true }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       920,
+                                       1320
+                                   ],
+                      "id":  "02d62e3d-fea4-5f48-83a7-6a982ac15585",
+                      "name":  "List text missing?"
+                  },
+                  {
+                      "parameters":  {
+                                         "additionalFields":  {
+                                                                  "appendAttribution":  false
+                                                              },
+                                         "chatId":  "={{ String($(\u0027Trigger normalize\u0027).first().json.callback_query.from.id || \u0027\u0027) }}",
+                                         "text":  "={{ (($json.ok !== true) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.list.text_refused\u0027] || \u0027core.list.text_refused\u0027) : (Number($json.count || 0) === 0 \u0026\u0026 $json.reason !== \u0027send_failed\u0027) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.list.text_empty\u0027] || \u0027core.list.text_empty\u0027) : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.list.text_unavailable\u0027] || \u0027core.list.text_unavailable\u0027)).replace(/[_*`[]/g, \u0027\\\\$\u0026\u0027) }}"
+                                     },
+                      "type":  "n8n-nodes-base.telegram",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       1140,
+                                       1400
+                                   ],
+                      "id":  "a524288c-2179-5a51-b1d5-fdbee1f48333",
+                      "name":  "Notify list text failed",
+                      "retryOnFail":  true,
+                      "maxTries":  1,
+                      "waitBetweenTries":  2000,
+                      "credentials":  {
+                                          "telegramApi":  {
+                                                              "id":  "__CRED_TELEGRAM__",
+                                                              "name":  "Telegram account"
+                                                          }
+                                      },
+                      "onError":  "continueRegularOutput"
                   },
                   {
                       "parameters":  {
@@ -11153,6 +11395,11 @@
                                                                   "index":  0,
                                                                   "node":  "Notify block done",
                                                                   "type":  "main"
+                                                              },
+                                                              {
+                                                                  "index":  0,
+                                                                  "node":  "Mark tapped (fixed arms)",
+                                                                  "type":  "main"
                                                               }
                                                           ]
                                                       ]
@@ -11174,6 +11421,11 @@
                                                                 {
                                                                     "index":  0,
                                                                     "node":  "Notify unblock done",
+                                                                    "type":  "main"
+                                                                },
+                                                                {
+                                                                    "index":  0,
+                                                                    "node":  "Mark tapped (fixed arms)",
                                                                     "type":  "main"
                                                                 }
                                                             ]
@@ -11197,6 +11449,11 @@
                                                                     "index":  0,
                                                                     "node":  "Notify cron on",
                                                                     "type":  "main"
+                                                                },
+                                                                {
+                                                                    "index":  0,
+                                                                    "node":  "Mark tapped (fixed arms)",
+                                                                    "type":  "main"
                                                                 }
                                                             ]
                                                         ]
@@ -11218,6 +11475,11 @@
                                                                  {
                                                                      "index":  0,
                                                                      "node":  "Notify cron off",
+                                                                     "type":  "main"
+                                                                 },
+                                                                 {
+                                                                     "index":  0,
+                                                                     "node":  "Mark tapped (fixed arms)",
                                                                      "type":  "main"
                                                                  }
                                                              ]
@@ -11243,7 +11505,7 @@
                                                                    },
                                                                    {
                                                                        "index":  0,
-                                                                       "node":  "Edit tapped message?",
+                                                                       "node":  "Mark dispatched?",
                                                                        "type":  "main"
                                                                    },
                                                                    {
@@ -11331,20 +11593,20 @@
                                                            ]
                                                        ]
                                           },
-                        "Edit tapped message?":  {
-                                                     "main":  [
-                                                                  [
-                                                                      {
-                                                                          "index":  0,
-                                                                          "node":  "Edit tapped message",
-                                                                          "type":  "main"
-                                                                      }
-                                                                  ],
-                                                                  [
+                        "Mark dispatched?":  {
+                                                 "main":  [
+                                                              [
+                                                                  {
+                                                                      "index":  0,
+                                                                      "node":  "Mark tapped (dispatched)",
+                                                                      "type":  "main"
+                                                                  }
+                                                              ],
+                                                              [
 
-                                                                  ]
                                                               ]
-                                                 },
+                                                          ]
+                                             },
                         "Persona sticker?":  {
                                                  "main":  [
                                                               [
@@ -11469,7 +11731,11 @@
                                                               }
                                                           ],
                                                           [
-
+                                                              {
+                                                                  "index":  0,
+                                                                  "node":  "Answer learn unknown",
+                                                                  "type":  "main"
+                                                              }
                                                           ]
                                                       ]
                                          },
@@ -11490,6 +11756,11 @@
                                                                  {
                                                                      "index":  0,
                                                                      "node":  "Approved note?",
+                                                                     "type":  "main"
+                                                                 },
+                                                                 {
+                                                                     "index":  0,
+                                                                     "node":  "Mark tapped (fixed arms)",
                                                                      "type":  "main"
                                                                  }
                                                              ]
@@ -11538,6 +11809,11 @@
                                                                     "index":  0,
                                                                     "node":  "Load capabilities cb",
                                                                     "type":  "main"
+                                                                },
+                                                                {
+                                                                    "index":  0,
+                                                                    "node":  "Mark tapped (fixed arms)",
+                                                                    "type":  "main"
                                                                 }
                                                             ]
                                                         ]
@@ -11582,6 +11858,11 @@
                                                                           "index":  0,
                                                                           "node":  "Relay onboarding cb split",
                                                                           "type":  "main"
+                                                                      },
+                                                                      {
+                                                                          "index":  0,
+                                                                          "node":  "Mark tapped (fixed arms)",
+                                                                          "type":  "main"
                                                                       }
                                                                   ]
                                                               ]
@@ -11603,6 +11884,11 @@
                                                                 {
                                                                     "index":  0,
                                                                     "node":  "Member confirmed?",
+                                                                    "type":  "main"
+                                                                },
+                                                                {
+                                                                    "index":  0,
+                                                                    "node":  "Mark tapped (fixed arms)",
                                                                     "type":  "main"
                                                                 }
                                                             ]
@@ -11693,6 +11979,11 @@
                                                                {
                                                                    "index":  0,
                                                                    "node":  "Member rejected?",
+                                                                   "type":  "main"
+                                                               },
+                                                               {
+                                                                   "index":  0,
+                                                                   "node":  "Mark tapped (fixed arms)",
                                                                    "type":  "main"
                                                                }
                                                            ]
@@ -12460,6 +12751,11 @@
                                                                        "index":  0,
                                                                        "node":  "Send stale overview",
                                                                        "type":  "main"
+                                                                   },
+                                                                   {
+                                                                       "index":  0,
+                                                                       "node":  "Mark tapped (fixed arms)",
+                                                                       "type":  "main"
                                                                    }
                                                                ]
                                                            ]
@@ -12660,6 +12956,11 @@
                                                                                "index":  0,
                                                                                "node":  "Relay onboarding finance split",
                                                                                "type":  "main"
+                                                                           },
+                                                                           {
+                                                                               "index":  0,
+                                                                               "node":  "Mark tapped (fixed arms)",
+                                                                               "type":  "main"
                                                                            }
                                                                        ]
                                                                    ]
@@ -12739,6 +13040,11 @@
                                                                           {
                                                                               "index":  0,
                                                                               "node":  "Relay onboarding estate split",
+                                                                              "type":  "main"
+                                                                          },
+                                                                          {
+                                                                              "index":  0,
+                                                                              "node":  "Mark tapped (fixed arms)",
                                                                               "type":  "main"
                                                                           }
                                                                       ]
@@ -12820,6 +13126,11 @@
                                                                               "index":  0,
                                                                               "node":  "Relay onboarding career split",
                                                                               "type":  "main"
+                                                                          },
+                                                                          {
+                                                                              "index":  0,
+                                                                              "node":  "Mark tapped (fixed arms)",
+                                                                              "type":  "main"
                                                                           }
                                                                       ]
                                                                   ]
@@ -12888,6 +13199,11 @@
                                                                         {
                                                                             "index":  0,
                                                                             "node":  "Send onboarding area",
+                                                                            "type":  "main"
+                                                                        },
+                                                                        {
+                                                                            "index":  0,
+                                                                            "node":  "Mark tapped (fixed arms)",
                                                                             "type":  "main"
                                                                         }
                                                                     ]
@@ -13507,7 +13823,7 @@
                                                             [
                                                                 {
                                                                     "index":  0,
-                                                                    "node":  "Answer dispatched cb",
+                                                                    "node":  "List route?",
                                                                     "type":  "main"
                                                                 }
                                                             ]
@@ -13531,6 +13847,64 @@
                                                              ]
                                                          ]
                                             },
+                        "List route?":  {
+                                            "main":  [
+                                                         [
+                                                             {
+                                                                 "index":  0,
+                                                                 "node":  "Answer list cb",
+                                                                 "type":  "main"
+                                                             }
+                                                         ],
+                                                         [
+                                                             {
+                                                                 "index":  0,
+                                                                 "node":  "Answer dispatched cb",
+                                                                 "type":  "main"
+                                                             }
+                                                         ]
+                                                     ]
+                                        },
+                        "Answer list cb":  {
+                                               "main":  [
+                                                            [
+                                                                {
+                                                                    "index":  0,
+                                                                    "node":  "Run list as text",
+                                                                    "type":  "main"
+                                                                }
+                                                            ]
+                                                        ]
+                                           },
+                        "Run list as text":  {
+                                                 "main":  [
+                                                              [
+                                                                  {
+                                                                      "index":  0,
+                                                                      "node":  "List text missing?",
+                                                                      "type":  "main"
+                                                                  }
+                                                              ],
+                                                              [
+                                                                  {
+                                                                      "index":  0,
+                                                                      "node":  "Notify list text failed",
+                                                                      "type":  "main"
+                                                                  }
+                                                              ]
+                                                          ]
+                                             },
+                        "List text missing?":  {
+                                                   "main":  [
+                                                                [
+                                                                    {
+                                                                        "index":  0,
+                                                                        "node":  "Notify list text failed",
+                                                                        "type":  "main"
+                                                                    }
+                                                                ]
+                                                            ]
+                                               },
                         "Prompt route?":  {
                                               "main":  [
                                                            [
@@ -14435,7 +14809,51 @@
                                                                      }
                                                                  ]
                                                              ]
-                                                }
+                                                },
+                        "Answer learn unknown":  {
+                                                     "main":  [
+                                                                  [
+                                                                      {
+                                                                          "index":  0,
+                                                                          "node":  "Mark tapped (fixed arms)",
+                                                                          "type":  "main"
+                                                                      }
+                                                                  ]
+                                                              ]
+                                                 },
+                        "Answer learn no":  {
+                                                "main":  [
+                                                             [
+                                                                 {
+                                                                     "index":  0,
+                                                                     "node":  "Mark tapped (fixed arms)",
+                                                                     "type":  "main"
+                                                                 }
+                                                             ]
+                                                         ]
+                                            },
+                        "Answer learn undo":  {
+                                                  "main":  [
+                                                               [
+                                                                   {
+                                                                       "index":  0,
+                                                                       "node":  "Mark tapped (fixed arms)",
+                                                                       "type":  "main"
+                                                                   }
+                                                               ]
+                                                           ]
+                                              },
+                        "Answer unknown onboarding cb":  {
+                                                             "main":  [
+                                                                          [
+                                                                              {
+                                                                                  "index":  0,
+                                                                                  "node":  "Mark tapped (fixed arms)",
+                                                                                  "type":  "main"
+                                                                              }
+                                                                          ]
+                                                                      ]
+                                                         }
                     },
     "settings":  {
                      "executionOrder":  "v1",

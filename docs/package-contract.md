@@ -65,7 +65,7 @@ key='core_version')`, seeded from the `.config` block of `packages/core/manifest
 | `app_screens` | – | Screens this package contributes to the Telegram Mini App (reads, plus one-tap actions from the callback registry; §3.12): `{ "<screen>": { handler_fn, ord, icon } }`. Host (`_seed_app_screens`) seeds them into `core.app_screens`; `core.fn_app_screen` dispatches generically. Own-schema-scoped, `(jsonb)` arity. |
 | `config` | – | Per-package central config block `config.<category>.<key> = { value, description, summary, … }`, seeded into `core.config` (§3.6). |
 | `cron_labels` | – | `{ list[], person?, mandatory[]? }` — the package's reminders: the household ones (`list`) are switched by the owner, the personal ones (`person`) by each person for themselves in `/reminders` or at the card, `mandatory` = legally required reminders shown as info only (§8); the texts are catalog keys `<pkg>.cron.<key>.*` (§3.11, §8). |
-| `callback_handlers` | – | **Nested** `{ "<prefix>": { handler_fn, member_permeable, app_allowed? } }` — package button prefixes dispatched by `core.fn_dispatch_callback` (§8). The handler returns `{ok, toast?, edit?, owner_notice?}`: `edit` = `{text}` or `{keep_text:true}` changes the tapped message and drops its buttons (`append` = an outcome line below, only together with `text` or `keep_text`, rendered by the handler), `owner_notice` = text the orchestrator sends to the owner (e.g. a member created something by button). |
+| `callback_handlers` | – | **Nested** `{ "<prefix>": { handler_fn, member_permeable, app_allowed? } }` — package button prefixes dispatched by `core.fn_dispatch_callback` (§8). The handler returns `{ok, toast?, edit?, reply?, choice_card?, owner_notice?, route?}` and never RAISEs; `toast` only for a refusal or a hint the line does not carry (a wait, whose setting changed), never a repeat of the line. Every tap ends in the one button exit `core.sub_mark_tapped` (`docs/reference/packages.md` *Knopf-Ausgang*): on `ok:true` the tapped message keeps its text and formatting, loses its buttons and shows one line below in the past tense, `edit.append` (rendered by the handler in the tapper's language) or else the button's past form `<key>_done` from the catalog (`core.fn_tap_line`; `Gewählt: <label>` for a label without a catalog key); on `ok:false` with `edit.append` the same happens with that line (e.g. why nothing was created), with an `edit` without `append` (a stale button) only the buttons go; a refusal without `edit` leaves the message as it is (the button may still count later). Everything beyond that line is a new message: `reply` = `{text, buttons}` to the tapper, `choice_card` = a new picker card, `owner_notice` = text the orchestrator sends to the owner (e.g. a member created something by button), `route` = an orchestrator path (`onboarding`, `plan`, `handoff`, `reminders`, `llm_probe`, `replay`). No handler replaces the text of the tapped message (`edit.text`; `contract_lint` (44)). |
 | `protected_contexts` | – | List of the package's instruction contexts that cannot be deleted (§3.4). |
 | `read_surface` | – | Declares the package's read window for the core agents (`preferred_views` feed the SELECT-node descriptions at build time; §4.1). |
 | `migrations` | ✓ | Path to the package's `db/` migration set (own schema only; **no core/agent DDL** — DB4/R11). |
@@ -719,7 +719,7 @@ fixed texts.
   The areas in use are the second key segment of `packages/<pkg>/locales/de.json` (the one list; `locale_lint` checks
   the language files against each other). Areas with a rule of their own: `enum.<type>.<value>`, `package.name|summary`
   (owner-facing name + one-liner, every package), `help.<id>.*` (§3.5), `cmd.<name>` (command menu, ≤ 48 chars),
-  `cron.<key>.on_toast|off_toast|on_message|off_message` (per `cron_labels` key), `onboarding.<section>` (§3.2),
+  `cron.<key>.on_message|off_message` (per `cron_labels` key), `onboarding.<section>` (§3.2),
   `monitor_display.*` (validate_fn confirmation lines, §3.9). German with real
   umlauts; Korean puts names as `{name} 님` (fixed particle); German legal/tax terms stay German in every language
   (with a short explanation in brackets).
@@ -924,7 +924,16 @@ and sends it, the model only picks the key and writes at most one sentence after
   `core.chat_lists(list_key, package, handler_fn, ord, picture)`; own-schema boundary, `(jsonb)` arity warning; keys are
   unique across packages (unlike §3.12 there is no core exception: core has no list, a core handler would need the `core.*`/`agent.*` boundary first); `fn_pkg_purge_data` deletes the package's rows. `description` (English, no apostrophe) is
   build data: the binding agent puts its own package's keys and descriptions into the tool description
-  (`Get-ChatListCatalog`). `picture` = key of an image template (`provides.pictures`), empty = text only. `contract_lint` (43).
+  (`Get-ChatListCatalog`). `picture` = key of an image template (`provides.pictures` of the package or of core; core
+  ships the generic templates `list` and `progress`, `provides.pictures: [{key, file}]`), empty = text only.
+  `list:<package>:<list_key>` must fit Telegram's 64-byte `callback_data` (CHECK `chat_lists_button_fits`). `contract_lint` (43).
+- **Picture cards:** with a `picture` key the tool paints the list on the local card renderer (`127.0.0.1:8085`,
+  `provisioning/card_renderer`) and sends one protected photo (`protect_content`) per image: caption = one line (the
+  head line, or the gaps question instead of it), button "show as text" (`list:<package>:<list>`, registry handler
+  `core.fn_handle_list_cb`, orchestrator `List route?` → `agent.tool_show_list` with `mode = 'text'`, no model run).
+  More than one image: an announcement with the button "whole list as text" first. Any failure (no renderer, budget
+  `cards.paint_budget_ms` used up, `missing_glyph`, Telegram refuses) sends the text list. The model sees the same
+  tool result either way.
 - **Binding:** an agent binds `core:show_list` with the fixed input `package = '<own package>'` (never `$fromAI`); the
   dispatcher only serves lists of that package.
 - **Dispatcher** `core.fn_list_card(p {list, package, chat_id})` (INVOKER under the host credential, never RAISEs):

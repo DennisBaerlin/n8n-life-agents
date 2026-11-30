@@ -115,11 +115,11 @@ $routeAgents = Get-TestRouteAgent
 $target = Resolve-TestTarget -RouteAgents $routeAgents -TargetWorkflow $TargetWorkflow
 if ($null -eq $target) { throw "n8n_test prueft einen Agenten ueber seinen Harness; fuer den Orchestrator: .\scripts\orch_test.ps1" }
 
-$wfList = Invoke-N8nGet 'workflows?limit=200'
+$wfList = Get-N8nWorkflows
 $targetWf  = $wfList.data | Where-Object { $_.name -eq $TargetWorkflow } | Select-Object -First 1
 $harnessWf = $wfList.data | Where-Object { $_.name -eq "$TargetWorkflow.test_harness" } | Select-Object -First 1
 if (-not $targetWf) { throw "Workflow '$TargetWorkflow' nicht gefunden." }
-if (-not $harnessWf) { throw "Workflow '$TargetWorkflow.test_harness' nicht gefunden. Erst Harness bauen (build.ps1 -Only '*test_harness*') -> bootstrap_test_n8n.ps1 -Reset." }
+if (-not $harnessWf) { throw "Workflow '$TargetWorkflow.test_harness' nicht gefunden. Erst Harness bauen (build.ps1 -Only '*test_harness*') -> bootstrap_test_stack.ps1 -Reset." }
 $TargetWfId = $targetWf.id
 if (-not $harnessWf.active) { Write-Host "  [WARN] Harness ist INAKTIV -> Webhook nicht registriert." -ForegroundColor Yellow }
 
@@ -150,7 +150,7 @@ Initialize-AgentTestState -Container $Container -RepoRoot $RepoRoot
 switch ($LASTEXITCODE) {
     0 { Write-Host "Pre-Flight: Routing-Fixtures vollstaendig." -ForegroundColor DarkGreen }
     2 { Write-Host "[WARN] Fixture-Pre-Flight uebersprungen (kein Test-Substrat)." -ForegroundColor Yellow }
-    default { throw "Routing-Fixtures fehlen trotz Seed -- Substrat pruefen: .\scripts\dev\bootstrap_test_n8n.ps1 -Reset" }
+    default { throw "Routing-Fixtures fehlen trotz Seed -- Substrat pruefen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
 }
 # Test-Identitaets-Riegel: bricht vor dem ersten (teuren) LLM-Call ab, falls der Substrat-Owner
 # nicht der fiktive Golden-Owner 'Erika' ist (Mismatch verbrennt sonst die ganze Suite; faengt PII-Leaks).

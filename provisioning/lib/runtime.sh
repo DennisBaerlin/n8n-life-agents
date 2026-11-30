@@ -1,11 +1,10 @@
-# runtime.sh — Betriebsart des Installers: systemd (LXC/Debian, Standard) oder compose (Verbund aus Containern).
-# Gesourct von common.sh (kein Shebang, kein set -e). Diese Datei ist die einzige Stelle, die weiss, wie Postgres, n8n und
-# die Dienste erreicht werden: rohe `runuser`/`systemctl`- und jede `docker`-Zeile stehen nur hier (contract_lint 32). Im
-# systemd-Betrieb sind die Wrapper duenne Huellen um die direkten Aufrufe; keine vorgetaeuschten Programme (kein Fake-systemctl).
+# runtime.sh — wie der Installer den Docker-Verbund erreicht. Gesourct von common.sh (kein Shebang, kein set -e). Diese Datei
+# ist die einzige Stelle, die weiss, wie Postgres, n8n und die Dienste erreicht werden: jede `docker`-Zeile steht nur hier
+# (contract_lint 32).
 #
-# LIFEAGENTS_RUNTIME=compose (gesetzt im master-Container, provisioning/compose/compose.yml): Postgres, n8n und LLM-Gateway
-# laufen als eigene Container in einem Netz-Namensraum (network_mode: service:anchor, Pod-Muster), der Installer im master.
-# Alle 127.0.0.1-Annahmen (5432, 5678, 8090) bleiben wahr.
+# Postgres, n8n und LLM-Gateway laufen als eigene Container in einem Netz-Namensraum (network_mode: service:anchor,
+# Pod-Muster), der Installer im master (LIFEAGENTS_RUNTIME=compose, compose.yml; eine klassische Installation weist
+# common.sh classic_install_guard ab). Alle 127.0.0.1-Annahmen (5432, 5678, 8090) bleiben wahr.
 #
 # Docker-Positivliste (contract_lint 32, gilt auch fuer die Start-App): erlaubt sind nur
 #   docker exec · docker inspect · docker restart · docker logs · docker image inspect · docker version ·
@@ -23,8 +22,6 @@
 # Bind-Mounts nur per `--mount` (der Schalter -v ist wegen `down -v` gesperrt). Alles, was wir anlegen, traegt den
 # Projektnamen als Vorsatz und das Label io.lifeagents.install=<projekt>.
 
-rt_is_compose() { [ "${LIFEAGENTS_RUNTIME:-systemd}" = compose ]; }
-
 # --- Namen im Verbund (eine Adresse; compose.yml bildet dieselben Namen aus LA_PROJECT) ----------------------------------
 LA_PROJECT="${LA_PROJECT:-lifeagents}"
 LA_LABEL="io.lifeagents.install"
@@ -32,14 +29,15 @@ LA_COMPOSE_FILE="${LA_COMPOSE_FILE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/
 LA_PG_CONTAINER="${LA_PG_CONTAINER:-${LA_PROJECT}-postgres}"
 LA_N8N_CONTAINER="${LA_N8N_CONTAINER:-${LA_PROJECT}-n8n}"
 LA_GW_CONTAINER="${LA_GW_CONTAINER:-${LA_PROJECT}-gateway}"
-LA_N8N_EXEC_USER="${LA_N8N_EXEC_USER:-node}"   # Nutzer des n8n-Images (uid 1000); im systemd-Betrieb gilt $N8N_USER
+LA_CARDS_CONTAINER="${LA_CARDS_CONTAINER:-${LA_PROJECT}-cards}"
+LA_N8N_EXEC_USER="${LA_N8N_EXEC_USER:-node}"   # Nutzer des n8n-Images (uid 1000)
 # Zustandsfuehrende Volumes (compose.yml: alle `external`, `compose down` loescht sie nie; nur der Deinstaller nach
 # Rueckfrage). Eine Liste fuer rt_volumes_ensure und den Deinstaller.
 LA_STATE_VOLUMES="pgdata n8n_home etc_n8n etc_la var_la rt_tree gw_state ts_state wizard_state"
 # Abgeleitete Volumes (compose.yml: von Compose verwaltet, jeder Installer-Lauf schreibt sie neu, keine Nutzerdaten):
 # der Deinstaller entfernt sie immer. contract_lint 33 haelt die Liste gleich mit compose.yml.
 # shellcheck disable=SC2034  # gelesen von lib/stack_core.sh
-LA_DERIVED_VOLUMES="shared gw_code n8n_patches reach_conf caddy_data"
+LA_DERIVED_VOLUMES="shared gw_code cards_code n8n_patches reach_conf caddy_data"
 # Variablen, die compose.yml interpoliert: der Kern (lib/stack_core.sh) setzt sie, der Helfer des master-Wechsels
 # (lib/master_swap.sh) schreibt sie in seine Env-Datei. contract_lint 33 haelt die Liste gleich mit compose.yml.
 # shellcheck disable=SC2034  # gelesen von lib/master_swap.sh und lib/stack_core.sh
@@ -49,22 +47,15 @@ LA_STACK_VARS="LA_PROJECT LA_EDGE_PORT LA_WIZARD_PORT LA_PG_SUPERPW LA_MASTER_IM
 _rt_compose() { docker compose -p "$LA_PROJECT" -f "$LA_COMPOSE_FILE" "$@"; }
 
 # --- Postgres als Superuser ---------------------------------------------------------------------------------------------
-# pg_su_exec <programm> [args…] — ein Programm als Postgres-Superuser (systemd: runuser/Peer-Auth, compose: docker exec).
-# compose: ohne -i, stdin wird nicht weitergereicht. `docker exec -i` liest stdin bis EOF — in einer
+# pg_su_exec <programm> [args…] — ein Programm als Postgres-Superuser im Postgres-Container (docker exec).
+# Ohne -i, stdin wird nicht weitergereicht. `docker exec -i` liest stdin bis EOF — in einer
 # `while read … done <<<"$liste"`-Schleife (provision.sh Paket-Loop) frisst es den Rest der Liste.
-pg_su_exec() {
-  if rt_is_compose; then docker exec -u postgres "$LA_PG_CONTAINER" "$@"
-  else runuser -u "${DB_SUPERUSER:-postgres}" -- "$@"; fi
-}
+pg_su_exec() { docker exec -u postgres "$LA_PG_CONTAINER" "$@"; }
 # pg_su_stdin <programm> [args…] — wie pg_su_exec, reicht aber stdin weiter (pg_restore -f -, psql < datei, Pipes).
-pg_su_stdin() {
-  if rt_is_compose; then docker exec -i -u postgres "$LA_PG_CONTAINER" "$@"
-  else runuser -u "${DB_SUPERUSER:-postgres}" -- "$@"; fi
-}
-# pg_su_psql [psql-args…] — psql als Superuser. compose: stdin nur, wenn psql es liest (weder -c noch -f, oder `-f -`);
+pg_su_stdin() { docker exec -i -u postgres "$LA_PG_CONTAINER" "$@"; }
+# pg_su_psql [psql-args…] — psql als Superuser. stdin nur, wenn psql es liest (weder -c noch -f, oder `-f -`);
 # `-f <datei>` wird zu `-f -` + Datei als stdin (die Datei liegt im master, nicht im Postgres-Container).
 pg_su_psql() {
-  if ! rt_is_compose; then pg_su_exec psql "$@"; return; fi
   local a=() f='' has_c=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -79,15 +70,12 @@ pg_su_psql() {
   elif [ "$has_c" -eq 1 ]; then pg_su_exec psql "${a[@]}"
   else pg_su_stdin psql "${a[@]}"; fi
 }
-# need_su_tools / require_su_tools — ist der Superuser-Zugang (runuser+psql bzw. docker) vorhanden?
-need_su_tools()    { if rt_is_compose; then need_cmd docker; else need_cmd psql && need_cmd runuser; fi; }
-require_su_tools() { if rt_is_compose; then require_cmd docker; else require_cmd runuser; fi; }
-# pg_ready — nimmt PostgreSQL Verbindungen an? compose: ueber TCP (-h 127.0.0.1) wie der Healthcheck — der Init-Server
-# eines frischen Volumes lauscht nur am Socket und startet danach neu; der Socket-Test waere dort zu frueh gruen.
-pg_ready() {
-  if rt_is_compose; then pg_su_exec pg_isready -q -h 127.0.0.1
-  else need_cmd pg_isready && pg_isready -q; fi
-}
+# need_su_tools / require_su_tools — ist der Superuser-Zugang (docker) vorhanden?
+need_su_tools()    { need_cmd docker; }
+require_su_tools() { require_cmd docker; }
+# pg_ready — nimmt PostgreSQL Verbindungen an? Ueber TCP (-h 127.0.0.1) wie der Healthcheck — der Init-Server eines
+# frischen Volumes lauscht nur am Socket und startet danach neu; der Socket-Test waere dort zu frueh gruen.
+pg_ready() { pg_su_exec pg_isready -q -h 127.0.0.1; }
 # pg_wait_ready [versuche] — bis zu N Sekunden auf pg_ready warten (Erstinstallation, Neustart). 0 = bereit.
 pg_wait_ready() {
   local n="${1:-30}" _
@@ -96,112 +84,60 @@ pg_wait_ready() {
 }
 
 # --- n8n ----------------------------------------------------------------------------------------------------------------
-# n8n_bin_path — Pfad/Name des n8n-Programms (compose: Name im n8n-Container; im master nie installiert).
-n8n_bin_path() { if rt_is_compose; then printf 'n8n'; else command -v n8n 2>/dev/null || true; fi; }
-# n8n_input_dir -> Ordner fuer Dateien, die `n8n import:*` liest. compose: immer das Volume /shared (der n8n-Container sieht
-#   vom master nur dieses); nicht aus $TMPDIR ableiten, denn Kindprozesse mit schmaler Umgebung (Wizard: childEnv) haben es nicht.
-n8n_input_dir() { if rt_is_compose; then printf '/shared'; else printf '%s' "${TMPDIR:-/tmp}"; fi; }
-# n8n_cli_env <env-datei> <n8n-args…> — n8n-CLI (import:workflow/credentials) mit geladener n8n.env, als n8n-Nutzer.
-# compose: im n8n-Container; Eingabe-Dateien muessen dort unter demselben Pfad liegen (Volume `shared`, n8n_input_dir; TMPDIR des
-# master). Lader wie im Container-Entrypoint: KEY=wert roh (systemd-EnvironmentFile-Semantik), kein Shell-Quoting.
+# n8n_bin_path — Name des n8n-Programms im n8n-Container (im master nie installiert).
+n8n_bin_path() { printf 'n8n'; }
+# n8n_input_dir -> Ordner fuer Dateien, die `n8n import:*` liest: immer das Volume /shared (der n8n-Container sieht vom master
+#   nur dieses); nicht aus $TMPDIR ableiten, denn Kindprozesse mit schmaler Umgebung (Wizard: childEnv) haben es nicht.
+n8n_input_dir() { printf '/shared'; }
+# n8n_cli_env <env-datei> <n8n-args…> — n8n-CLI (import:workflow/credentials) mit geladener n8n.env im n8n-Container;
+# Eingabe-Dateien muessen dort unter demselben Pfad liegen (Volume `shared`, n8n_input_dir). Lader wie im Container-Entrypoint:
+# KEY=wert roh (EnvironmentFile-Semantik), kein Shell-Quoting.
 n8n_cli_env() {
   local envf="$1"; shift
-  if rt_is_compose; then
-    # shellcheck disable=SC2016  # $1/$l werden erst in der Container-Shell ausgewertet
-    docker exec -u "$LA_N8N_EXEC_USER" "$LA_N8N_CONTAINER" sh -c '
-      while IFS= read -r l || [ -n "$l" ]; do case "$l" in ""|"#"*) ;; *=*) export "$l" ;; esac; done < "$1"
-      shift; exec n8n "$@"' _ "$envf" "$@"
-  else
-    # shellcheck disable=SC2016
-    runuser -u "$N8N_USER" -- bash -c 'set -a; . "$1"; set +a; shift; exec "$@"' _ "$envf" "$(n8n_bin_path)" "$@"
-  fi
+  # shellcheck disable=SC2016  # $1/$l werden erst in der Container-Shell ausgewertet
+  docker exec -u "$LA_N8N_EXEC_USER" "$LA_N8N_CONTAINER" sh -c '
+    while IFS= read -r l || [ -n "$l" ]; do case "$l" in ""|"#"*) ;; *=*) export "$l" ;; esac; done < "$1"
+    shift; exec n8n "$@"' _ "$envf" "$@"
 }
-# n8n_exec <cmd…> — ein Programm dort ausfuehren, wo n8n liegt (compose: im n8n-Container; systemd: lokal).
-n8n_exec() { if rt_is_compose; then docker exec -u "$LA_N8N_EXEC_USER" "$LA_N8N_CONTAINER" "$@"; else "$@"; fi; }
-# n8n_present — gibt es ein n8n, das man fragen kann? (compose: der Container laeuft)
-n8n_present() { if rt_is_compose; then svc_is_active n8n; else need_cmd n8n; fi; }
-# n8n_image_tar <verzeichnis> / rt_n8n_mounted_subpaths (nur compose, Korrektur-Ordner in n8n_patches.sh): tar-Strom eines Verzeichnisses
+# n8n_exec <cmd…> — ein Programm im n8n-Container ausfuehren.
+n8n_exec() { docker exec -u "$LA_N8N_EXEC_USER" "$LA_N8N_CONTAINER" "$@"; }
+# n8n_present — gibt es ein n8n, das man fragen kann? (der Container laeuft)
+n8n_present() { svc_is_active n8n; }
+# n8n_image_tar <verzeichnis> / rt_n8n_mounted_subpaths (Korrektur-Ordner in n8n_patches.sh): tar-Strom eines Verzeichnisses
 # aus dem unveraenderten n8n-Image / Volume-Unterpfade des vorhandenen n8n-Containers, je Zeile einer (leer ohne Container).
 n8n_image_tar() { docker run --rm --name "${LA_PROJECT}-patchsrc" --label "${LA_LABEL}=${LA_PROJECT}" --network none --entrypoint tar "${LA_N8N_IMAGE:?LA_N8N_IMAGE nicht gesetzt}" -C "$1" -cf - .; }
 rt_n8n_mounted_subpaths() { docker inspect -f '{{range .HostConfig.Mounts}}{{if .VolumeOptions}}{{if .VolumeOptions.Subpath}}{{println .VolumeOptions.Subpath}}{{end}}{{end}}{{end}}' "$LA_N8N_CONTAINER" 2>/dev/null || true; }
-# n8n_live_cat <pfad> — die Datei, wie n8n sie gerade sieht (compose: im laufenden Container, inkl. Patch-Mount).
-n8n_live_cat() { if rt_is_compose; then docker exec "$LA_N8N_CONTAINER" cat "$1"; else cat "$1"; fi; }
+# n8n_live_cat <pfad> — die Datei, wie n8n sie gerade sieht (im laufenden Container, inkl. Patch-Mount).
+n8n_live_cat() { docker exec "$LA_N8N_CONTAINER" cat "$1"; }
 
-# --- Dienste: systemd-Unit oder Compose-Dienst --------------------------------------------------------------------------
+# --- Dienste des Verbunds (Namen wie die frueheren systemd-Units, svc_service bildet sie ab) -----------------------------
 # svc_service <unit> -> Compose-Dienstname; rc 1 = im Verbund nicht vorhanden (Timer, Firewall …).
 svc_service() {
   case "$1" in
     n8n|n8n.service)                                       printf 'n8n' ;;
     lifeagents-llm-gateway|lifeagents-llm-gateway.service) printf 'gateway' ;;
+    lifeagents-cards)                                      printf 'cards' ;;
     postgresql|postgresql.service)                         printf 'postgres' ;;
     *) return 1 ;;
   esac
 }
-# --- Stilllegung (lib/retire_cli.sh): nie zwei Bots -----------------------------------------------------------------------
-# Solange die Datei liegt, startet nichts n8n: ein gestartetes n8n setzt beim Aktivieren den Telegram-Webhook neu und holt den
-# Bot von der neuen Maschine zurueck. Die Sperre sitzt hier, weil jeder Start (Update, Paket, Einstellung, Kopplung) ueber
-# diese Wrapper laeuft; der Boot-Start im Verbund prueft dieselbe Datei im Volume var_la (stack_core.sh sc_start).
-# Nur `retire --undo` hebt sie fuer seinen Lauf auf (LIFEAGENTS_RETIRE_UNDO=1).
-LA_RETIRED_NAME=retired
-la_retired_file() { printf '%s/%s' "${LIFEAGENTS_STATE_DIR:-/var/lib/lifeagents}" "$LA_RETIRED_NAME"; }
-la_is_retired() { [ -e "$(la_retired_file)" ] && [ "${LIFEAGENTS_RETIRE_UNDO:-0}" != 1 ]; }
-# „Umzug offen“ (lib/move_cli.sh): auf der NEUEN Maschine ab `move apply` bis `move done`. Die Datei sperrt jeden Versionswechsel
-# (update_runner.sh update_cli, upgrade_guard.sh upgrade_move_guard: rollback und provision.sh): der Rueckweg auf die alte Maschine nimmt
-# die Sicherung der neuen und verlangt dieselbe Release.
-LA_MOVE_NAME=move-open
-la_move_file() { printf '%s/%s' "${LIFEAGENTS_STATE_DIR:-/var/lib/lifeagents}" "$LA_MOVE_NAME"; }
-la_move_open() { [ -e "$(la_move_file)" ]; }
-# la_stage_reached <stufen> <stand> <stufe> — 0, wenn <stand> in der Reihenfolge <stufen> bei <stufe> oder dahinter liegt
-#   (Stufen-Merker von retire_cli.sh und move_cli.sh; leerer Stand = nichts erreicht).
-la_stage_reached() {
-  local s seen=0
-  [ -n "$2" ] || return 1
-  for s in $1; do
-    [ "$s" = "$3" ] && seen=1
-    if [ "$s" = "$2" ]; then [ "$seen" = 1 ]; return; fi
-  done
-  return 1
-}
-# la_move_text -> der eine Satz dieser Sperre (alle drei Wege).
-la_move_text() { printf 'Updates sind gesperrt, solange der Umzug nicht abgenommen ist (der Rückweg auf die alte Maschine braucht dieselbe Version). Nach der Abnahme: lifeagents move done'; }
-# _rt_n8n_blocked <unit…> — rc 0 (= blockiert, mit Meldung), wenn eine der Units n8n ist und die Installation stillgelegt.
-_rt_n8n_blocked() {
-  local u
-  la_is_retired || return 1
-  for u in "$@"; do
-    if [ "$(svc_service "$u" 2>/dev/null || true)" = n8n ]; then
-      printf '[x] n8n bleibt aus: diese Installation ist stillgelegt (Umzug). Zurück: lifeagents retire --undo\n' >&2
-      return 0
-    fi
-  done
-  return 1
-}
 _svc_container() {
   case "$(svc_service "$1")" in
-    n8n) printf '%s' "$LA_N8N_CONTAINER" ;; gateway) printf '%s' "$LA_GW_CONTAINER" ;;
+    n8n) printf '%s' "$LA_N8N_CONTAINER" ;; gateway) printf '%s' "$LA_GW_CONTAINER" ;; cards) printf '%s' "$LA_CARDS_CONTAINER" ;;
     postgres) printf '%s' "$LA_PG_CONTAINER" ;; *) return 1 ;;
   esac
 }
-# svc_is_active <unit> — 0 = laeuft (systemd: is-active, compose: Container-Status running).
+# svc_is_active <unit> — 0 = Container-Status running.
 svc_is_active() {
-  if rt_is_compose; then
-    local c; c="$(_svc_container "$1")" || return 1
-    rt_container_running "$c"
-  else systemctl is-active --quiet "$1"; fi
+  local c; c="$(_svc_container "$1")" || return 1
+  rt_container_running "$c"
 }
-# svc_up <unit> — compose: Container anlegen/starten (`up -d --no-deps`; aendert einen laufenden Container mit
-# unveraenderter Definition nicht). systemd: enable --now.
-svc_up() {
-  if _rt_n8n_blocked "$1"; then return 1; fi
-  if rt_is_compose; then _rt_compose up -d --no-deps "$(svc_service "$1")" >&2
-  else systemctl enable --now "$1" >/dev/null 2>&1 || systemctl enable --now "$1"; fi
-}
-# svc_start / svc_stop <unit…> — compose: nur die Units, die ein Dienst des Verbunds sind (Timer gibt es dort nicht).
-svc_start() {
-  if _rt_n8n_blocked "$@"; then return 1; fi
-  if rt_is_compose; then _svc_compose_each start "$@"; else systemctl start "$@"; fi
-}
-svc_stop()  { if rt_is_compose; then _svc_compose_each stop "$@"; else systemctl stop "$@"; fi; }
+# svc_up <unit> — Container anlegen/starten (`up -d --no-deps`; aendert einen laufenden Container mit unveraenderter
+# Definition nicht).
+svc_up() { _rt_compose up -d --no-deps "$(svc_service "$1")" >&2; }
+# svc_start / svc_stop <unit…> — nur die Units, die ein Dienst des Verbunds sind (andere werden uebergangen).
+svc_start() { _svc_compose_each start "$@"; }
+svc_stop()  { _svc_compose_each stop "$@"; }
 _svc_compose_each() {
   local verb="$1" u s svcs=(); shift
   for u in "$@"; do s="$(svc_service "$u")" && svcs+=("$s"); done
@@ -211,54 +147,21 @@ _svc_compose_each() {
     stop)  _rt_compose stop "${svcs[@]}" >&2 ;;
   esac
 }
-# svc_restart <unit> — compose: `docker restart` (Env/Code liest der Container bei jedem Start frisch).
-svc_restart() {
-  if _rt_n8n_blocked "$1"; then return 1; fi
-  if rt_is_compose; then docker restart "$(_svc_container "$1")" >/dev/null
-  else systemctl restart "$1"; fi
-}
-# svc_reload_or_restart <unit> — systemd: reload, sonst restart (Firewall-Unit).
-svc_reload_or_restart() {
-  if rt_is_compose; then svc_restart "$1"; else systemctl reload "$1" || systemctl restart "$1"; fi
-}
-# svc_enable <unit> / svc_disable <unit> / svc_daemon_reload — reine systemd-Verwaltung; compose: no-op (der Verbund
-# kennt keine Units, Container-Start regelt `restart: unless-stopped`).
-svc_enable()        { rt_is_compose && return 0; systemctl enable "$1" >/dev/null 2>&1 || true; }
-svc_disable()       { rt_is_compose && return 0; systemctl disable "$1" >/dev/null 2>&1 || true; }
-svc_daemon_reload() { rt_is_compose && return 0; systemctl daemon-reload; }
+# svc_restart <unit> — `docker restart` (Env/Code liest der Container bei jedem Start frisch).
+svc_restart() { docker restart "$(_svc_container "$1")" >/dev/null; }
 # svc_logs_hint <unit> [zeilen] -> der Diagnose-Befehl fuer Meldungen (Text, wird nicht ausgefuehrt; Standard 100 Zeilen).
-svc_logs_hint() {
-  if rt_is_compose; then printf 'docker logs --tail %s %s' "${2:-100}" "$(_svc_container "$1" || printf '%s' "$1")"
-  else printf 'journalctl -u %s -n %s' "$1" "${2:-100}"; fi
-}
-# svc_journal_since <unit> <seit> — Log-Zeilen eines Dienstes seit <seit> (journalctl-Form '-24h'; doctor:
-# Gateway-Fallback-Zaehler). compose: docker logs mit derselben Dauer ('-24h' -> '24h').
-svc_journal_since() {
-  if rt_is_compose; then docker logs --since "${2#-}" "$(_svc_container "$1")" 2>&1
-  else need_cmd journalctl && journalctl -u "$1" --since "$2" -o cat 2>/dev/null; fi
-}
-# systemd_present — laeuft systemd als PID 1? (Preflight; compose: nie)
-systemd_present() { ! rt_is_compose && need_cmd systemctl && [ -d /run/systemd/system ]; }
+svc_logs_hint() { printf 'docker logs --tail %s %s' "${2:-100}" "$(_svc_container "$1" || printf '%s' "$1")"; }
+# svc_journal_since <unit> <seit> — Log-Zeilen eines Dienstes seit <seit> (Form '-24h'; doctor: Gateway-Fallback-Zaehler):
+# docker logs mit derselben Dauer ('-24h' -> '24h').
+svc_journal_since() { docker logs --since "${2#-}" "$(_svc_container "$1")" 2>&1; }
 
-# enable_start_unit <unit> <changed?> — daemon-reload nur bei geaenderter Unit, dann enable + (re)start.
-# <changed?> ist der Exit-Status des Schreibens (0 = geaendert). compose: Container statt Unit; Timer/Firewall gibt es im
-# Verbund nicht (Aufrufer ueberspringen sie). Env/Code liest der Container bei jedem Start -> bei Aenderung genuegt ein
-# Neustart; fehlt der Container oder steht er, legt `up -d --no-deps` ihn an.
+# enable_start_unit <unit> <changed?> — Dienst nach einer Aenderung (re)starten. <changed?> ist der Exit-Status des Schreibens
+# (0 = geaendert). Env/Code liest der Container bei jedem Start -> bei Aenderung genuegt ein Neustart; fehlt der Container
+# oder steht er, legt `up -d --no-deps` ihn an. Kein Dienst des Verbunds -> nichts zu tun.
 enable_start_unit() {
   local unit="$1" changed="${2:-1}"
-  if _rt_n8n_blocked "$unit"; then return 1; fi
-  if rt_is_compose; then
-    svc_service "$unit" >/dev/null || { log "Compose-Betrieb: ${unit} entfällt."; return 0; }
-    if [ "$changed" -eq 0 ] && svc_is_active "$unit"; then svc_restart "$unit"; else svc_up "$unit"; fi
-    return 0
-  fi
-  if [ "$changed" -eq 0 ]; then
-    systemctl daemon-reload
-  fi
-  systemctl enable "$unit" >/dev/null 2>&1 || true
-  if [ "$changed" -eq 0 ] || ! systemctl is-active --quiet "$unit"; then
-    systemctl restart "$unit"
-  fi
+  svc_service "$unit" >/dev/null || { log "${unit} gibt es im Docker-Verbund nicht — entfällt."; return 0; }
+  if [ "$changed" -eq 0 ] && svc_is_active "$unit"; then svc_restart "$unit"; else svc_up "$unit"; fi
 }
 
 # --- Verbund (nur compose) ----------------------------------------------------------------------------------------------
@@ -593,9 +496,6 @@ rt_master_cli_hint() {
   local f=-i; [ "${1:-}" = tty ] && f=-it
   printf 'docker exec %s %s-master lifeagents' "$f" "${LA_PROJECT:-lifeagents}"
 }
-# rt_cli_hint [tty] -> derselbe Befehlsanfang fuer beide Betriebsarten: Verbund wie oben, klassisch `sudo lifeagents` (die CLI
-#   verlangt root). Die eine Adresse fuer Befehle in Meldungen an den Owner (Chat-Hilfe core.fn_update_report, Halt-Nachricht).
-rt_cli_hint() { if rt_is_compose; then rt_master_cli_hint "${1:-}"; else printf 'sudo lifeagents'; fi; }
 # rt_host_exists <rechner-ordner> — laesst Docker den Ordner einbinden? (fehlt er oder darf Docker nicht hinein, scheitert der
 #   Mount; Docker Desktop unterscheidet beides nicht verlaesslich). rt_host_readable: zusaetzlich auflistbar (macOS-
 #   Datenschutz kann den Mount erlauben und das Lesen verbieten).
@@ -715,13 +615,13 @@ rt_host_gateway() {
 # --- Erneuern der Dienste ausserhalb des Installer-Schritts (Rand, Gateway) --------------------------------------------
 # rt_container_id <container> -> Kennung (leer = es gibt ihn nicht).
 rt_container_id() { docker inspect -f '{{.Id}}' "$1" 2>/dev/null; }
-# rt_stack_refresh — edge, gateway und die laufenden Profil-Dienste (wan, lan, tailscale) auf den Stand dieser compose.yml bringen:
-#   `up -d --no-deps` legt nur neu an, was sich geaendert hat (z. B. ein neuer Pin nach einem Update), sonst no-op. Das Gateway
-#   startet der Installer nur per `docker restart` neu (enable_start_unit), ein neuer Pin kaeme so nie an. anchor nie: seine
+# rt_stack_refresh — edge, gateway, cards und die laufenden Profil-Dienste (wan, lan, tailscale) auf den Stand dieser compose.yml
+#   bringen: `up -d --no-deps` legt nur neu an, was sich geaendert hat (z. B. ein neuer Pin nach einem Update), sonst no-op. Gateway
+#   und Bild-Maler startet der Installer nur per `docker restart` neu (enable_start_unit), ein neuer Pin kaeme so nie an. anchor nie: seine
 #   Neuanlage risse den Pod ab. tailscale haengt im Namensraum von edge; die Compose-Pruefsumme sieht nur `service:edge`, nicht
 #   die Kennung -> nach einer Neuanlage von edge tailscale gezielt neu anlegen. rc 1 = mindestens ein Aufruf scheiterte.
 rt_stack_refresh() {
-  local before after ts=0 rc=0 s svcs=(edge gateway)
+  local before after ts=0 rc=0 s svcs=(edge gateway cards)
   before="$(rt_container_id "${LA_PROJECT}-edge")"
   rt_container_running "${LA_PROJECT}-tailscale" && ts=1
   for s in wan lan; do rt_container_running "${LA_PROJECT}-$s" && svcs+=("$s"); done
@@ -740,7 +640,7 @@ rt_stack_refresh() {
 # rt_app_db_mb -> Groesse der App-DB in MB (0, wenn PG/DB noch fehlen oder nicht erreichbar); Obergrenze einer Update-Sicherung.
 rt_app_db_mb() {
   local mb=''
-  if { rt_is_compose && svc_is_active postgresql; } || { ! rt_is_compose && need_cmd psql && dpkg -s "postgresql-${PG_VERSION:-17}" >/dev/null 2>&1; }; then
+  if svc_is_active postgresql; then
     mb="$(pg_su_psql -X -tAc "SELECT pg_database_size(datname) / 1048576 FROM pg_database WHERE datname = '${N8N_DB_NAME:-n8n}'" 2>/dev/null || true)"
   fi
   case "$mb" in ''|*[!0-9]*) printf '0' ;; *) printf '%s' "$mb" ;; esac
@@ -774,7 +674,6 @@ rt_swap_helper_stop() { docker stop "${LA_PROJECT}-swap" >/dev/null 2>&1; }
 #   Umgebung des Abbilds (ENV ab v0.48.0; die Prozess-Umgebung taugt nicht, Aufrufer ueberschreiben RELEASE_TAG mit 'dev'),
 #   sonst das Etikett org.opencontainers.image.version (Release-Bau, build_master_image.ps1). Nur vX.Y.Z oder ein Vorab-Tag
 #   vX.Y.Z-<suffix> (common.sh is_prerelease_tag), sonst rc 1.
-#   Klassisch rc 1: dort gibt es kein Abbild und keine andere verlaessliche Quelle.
 _RT_REL_FMT='{{range .Config.Env}}{{println .}}{{end}}{{index .Config.Labels "org.opencontainers.image.version"}}'
 _rt_release_tag_pick() {   # stdin = Ausgabe von _RT_REL_FMT
   local out env lab
@@ -785,13 +684,11 @@ _rt_release_tag_pick() {   # stdin = Ausgabe von _RT_REL_FMT
   elif is_release_tag "$lab" || is_prerelease_tag "$lab"; then printf '%s\n' "$lab"; else return 1; fi
 }
 rt_master_release_tag() {
-  rt_is_compose || return 1
   local out
   out="$(docker inspect -f "$_RT_REL_FMT" "$(rt_master_container)" 2>/dev/null)" || return 1
   _rt_release_tag_pick <<<"$out"
 }
 rt_image_release_tag() {
-  rt_is_compose || return 1
   local out
   out="$(docker image inspect -f "$_RT_REL_FMT" "$1" 2>/dev/null)" || return 1
   _rt_release_tag_pick <<<"$out"

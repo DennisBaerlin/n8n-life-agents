@@ -64,6 +64,6 @@ return [{ json: Object.assign({ det_text: L.join('\n'), report: true, what_now_d
         -EvalSql       $evalSql `
         -BuildJs       $buildJs `
         -SendNodeName  'Send drift' `
-        -StickyBody    ($sticky + ' Der Knopf Was kann ich tun? startet den Berater der Domäne des ersten Punkts (plan:drift); Note turn trägt die Meldung ins Gedächtnis ein.') `
+        -StickyBody    ($sticky + ' Der Knopf core.advisor.btn_what_now startet den Berater der Domäne des ersten Punkts (plan:drift); Note turn trägt die Meldung ins Gedächtnis ein.') `
         -WhatNow
 }

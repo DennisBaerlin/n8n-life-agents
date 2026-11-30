@@ -9,7 +9,7 @@ Geteilte Gesetze für alle Pakete; Domänen-Deltas → `packages/<pkg>/CLAUDE.md
 
 Autoren-Regeln für jeden Workflow/Def; Engine-Mechanik → `scripts/build/CLAUDE.md`, Lifecycle-Mechanik → `docs/reference/packages.md`.
 
-- **IDs:** der Autor vergibt die 16-Zeichen-nanoid im Dateinamen `packages/<pkg>/workflows/<id>-<name>.json`; `import:workflow` ist id-erhaltend. Keine hardcodierten Workflow-IDs: jede Cross-Referenz per `Get-RequiredWorkflowId` (name-aufgelöst). Flow: `build.ps1` → Substrat `bootstrap_test_n8n.ps1` (spielt nur Geänderte ein; frisch: `-Reset`).
+- **IDs:** der Autor vergibt die 16-Zeichen-nanoid im Dateinamen `packages/<pkg>/workflows/<id>-<name>.json`; `import:workflow` ist id-erhaltend. Keine hardcodierten Workflow-IDs: jede Cross-Referenz per `Get-RequiredWorkflowId` (name-aufgelöst). Flow: `build.ps1` → Substrat `bootstrap_test_stack.ps1` (spielt nur Geänderte ein; frisch: `-Reset`).
 - **Credentials nur als Platzhalter** `__CRED_*__` (Deploy tauscht sie); `Save-WorkflowFile` bricht bei echter id ab.
 - **Core-Dienste nie über den physischen Namen:** Paket-Defs nutzen `core:<alias>` (`Resolve-CoreServiceAlias`, SSOT `packages/core/manifest.json` `provides.services`); Fremd-Paket-Werkzeuge nie literal binden, immer über `agent.sub_dispatch_tool` + `Add-ServiceTools` (Vertrag `docs/package-contract.md` §5.1). `inputs.*.description` ohne `'`/Backtick.
 - **Neuer Def** gehört ins Paket, dessen Manifest ihn in `provides.{agents,tools,crons,routes}` führt → `packages/<pkg>/build/workflows/{,tools}/`; Discovery per AST, keine Registry.
@@ -38,7 +38,7 @@ Symptom → Fix; Fallgeschichten → `docs/reference/packages.md` *Build-Gotchas
 - **Deploy:** Sub-Workflows vor Aufrufern publishen; `POST /publish` braucht `Content-Type: application/json` + Body `{}` (415 in 1 s ist nicht der keepAlive-Hang); `deploy_workflows.sh` erledigt beides.
 - **Ausdrücke:** bedingten Textteil klammern `Text + ((Bed) ? a : b)`; **nie `}}`** in einem Ausdruck, auch nicht im Text einer `$fromAI`-Beschreibung (JSON-Beispiele mit Leerzeichen `} }`); `workflow_lint` prüft JS-Syntax, die Rangfolge nicht.
 - **Export-JSON:** Single-Quotes stehen als `'`; das Edit-Tool matcht sie nicht → PowerShell-Replace.
-- **Telegram nur über die Helper** (`New-TelegramSendNode`/`New-TelegramSendAndWaitNode`, Alert-Formatter in `core.sub_error_notify.ps1`): sie setzen Attribution, Retry und das Escaping der Legacy-Markdown-Entities (`sendAndWait` ist hart `Markdown`); `workflow_lint` prüft jeden Send.
+- **Telegram nur über die Helper** (`New-TelegramSendNode`/`New-TelegramSendAndWaitNode`, Alert-Formatter in `core.sub_error_notify.ps1`): sie setzen Attribution, Retry und das Escaping der Legacy-Markdown-Entities (`sendAndWait` ist hart `Markdown`); `workflow_lint` prüft jeden Send; Fotos nur `New-TelegramSendPhotoNode`.
 - **LLM-Relay = `New-TelegramRelayChain`** (HTML = echtes Plain, Retry nur je Teil; Details im Helper-Kommentar); `retryOnFail`×`onError=Continue` ist in n8n defekt (GH #10763).
 - **KNOWN ISSUE Telegram-Send hängt 3–5 Min:** Node.js-keepAlive-Socket, Upstream-Problem — nicht im Workflow debuggen.
 - **Free-SQL `postgres_select`:** `onError='continueRegularOutput'` + Description „`SELECT *`, `information_schema`", keine Spaltenliste im Prompt außer `view_hints.ps1`. Nie auf deterministische `tool_*`-Nodes anwenden (dort ist ein DB-Fehler ein echter Defekt).

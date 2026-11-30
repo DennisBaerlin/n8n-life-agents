@@ -308,7 +308,7 @@ if (($tmplFiles -join ',') -ne '.env.example') {
     }
 }
 
-# 7b) Quell-Keys der Test-Installation (Get-TestInstallEnvMap, beide Unterbauten): TEST_-praefixt + dokumentiert. Die Test-Schalter
+# 7b) Quell-Keys der Test-Installation (Get-TestInstallEnvMap): TEST_-praefixt + dokumentiert. Die Test-Schalter
 #     (Get-TestDevSwitches, z. B. TEST_HARNESS_HEADER) sind feste Werte, kein .env-Input, und zaehlen hier nicht.
 $envLib     = Join-Path $RepoRoot 'scripts\lib\test_install_env.ps1'
 $exampleEnv = Join-Path $RepoRoot '.env.example'

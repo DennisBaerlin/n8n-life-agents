@@ -1,0 +1,15 @@
+{
+ "template": "progress",
+ "lang": "de",
+ "data": {
+  "title": "Autokredit ist bald abbezahlt",
+  "headline": "348,27 €",
+  "headline_note": "mehr im Monat ab Februar 2027",
+  "cells": 0,
+  "filled": 0,
+  "bar_note": "Noch 11 Raten, die letzte am 01.01.2027",
+  "rows": [],
+  "stamp": "Stand 30.11.2026"
+ },
+ "theme": "light"
+}

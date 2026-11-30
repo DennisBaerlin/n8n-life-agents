@@ -11,15 +11,19 @@
 --   Deckel 40 Zeilen ueber alle Gruppen (eine Telegram-Nachricht hat 4096 Zeichen und rund 100 Formatierungen): danach
 --   card.more = „und {n} weitere“, Gruppen ohne gezeigte Zeile fallen weg, group.count, count und gaps bleiben voll.
 --   gaps.total > 0 -> card.question = die eine Frage unter der Liste (core.list.gaps_question_*); das Werkzeug sendet sie
---   in derselben Nachricht, das Modell schreibt danach nichts (ohne Luecken kommt nur die Liste).
+--   in derselben Nachricht, das Modell schreibt danach nichts (ohne Luecken kommt nur die Liste). card.picture_question =
+--   dieselbe Frage fuer die eine Zeile unter einem Listen-Bild (core.list.picture_gaps_*: nennt die Liste {title} und die
+--   gelbe Marke, denn im Bild steht kein ⚠️).
 --   ui = agent.fn_ui_texts_for fuer den Absender mit den festen Renderer-Keys (core.list.details/more/sum/joint, core.fmt.*;
---   fuer die Bild-Karte core.list.kid_excluded/picture_of/part_of/all_sum/stamp, packages/core/build/cards/list_picture.js)
+--   fuer die Bild-Karte core.list.kid_excluded/picture_of/part_of/all_sum/stamp/show_text/all_text/pictures_follow/caption,
+--   packages/core/build/cards/list_picture.js)
 --   + allen Keys in der Karte (Sprache des
 --   Empfaengers; Geld/Datum formatiert erst der Renderer im Werkzeug).
 --   INVOKER unter der Host-Credential (Muster core.fn_app_screen); handler_fn ist installer-geschrieben und per CHECK
 --   schema-qualifiziert, nie Caller-Input.
 --   p: {list, package, chat_id} (alle Pflicht)
---   RUECKGABE: Handler-Ergebnis {ok:true, v:1, count, gaps, card (+ card.more, card.question)} + ui | {ok:false, code:'forbidden'} |
+--   RUECKGABE: Handler-Ergebnis {ok:true, v:1, count, gaps, card (+ card.more, card.question, card.picture_question)} + picture (Vorlagen-Schluessel aus
+--              core.chat_lists, '' = nur Text) + ui | {ok:false, code:'forbidden'} |
 --              {ok:false, reason: unknown_list|package_inactive|list_unavailable|list_failed|handler_returned_null}
 --   Tests: tests/db/core/test_fn_list_card.sql
 -- ============================================================
@@ -42,14 +46,16 @@ DECLARE
     v_shown  int := 0;
     v_keys   jsonb := to_jsonb(ARRAY['core.list.details', 'core.list.more', 'core.list.sum', 'core.list.joint',
                                      'core.list.kid_excluded', 'core.list.picture_of', 'core.list.part_of',
-                                     'core.list.all_sum', 'core.list.stamp',
+                                     'core.list.all_sum', 'core.list.stamp', 'core.list.show_text', 'core.list.all_text',
+                                     'core.list.pictures_follow', 'core.list.caption', 'core.list.picture_gaps_one',
+                                     'core.list.picture_gaps_other',
                                      'core.fmt.empty', 'core.fmt.default_suffix', 'core.fmt.yes', 'core.fmt.no',
                                      'core.fmt.removed']);
 BEGIN
     IF core.fn_is_free_sql_session() THEN
         RETURN jsonb_build_object('ok', false, 'code', 'forbidden');
     END IF;
-    SELECT l.package, l.handler_fn INTO v_reg
+    SELECT l.package, l.handler_fn, l.picture INTO v_reg
       FROM core.chat_lists l
      WHERE l.list_key = p->>'list' AND l.package = p->>'package';
     IF NOT FOUND THEN
@@ -113,9 +119,13 @@ BEGIN
     IF COALESCE((v_res->'gaps'->>'total')::int, 0) > 0 THEN
         v_res := jsonb_set(v_res, '{card,question}', core.fn_list_count('core.list.gaps_question_one',
                      'core.list.gaps_question_other', (v_res->'gaps'->>'total')::int));
+        v_res := jsonb_set(v_res, '{card,picture_question}', core.fn_list_count('core.list.picture_gaps_one',
+                     'core.list.picture_gaps_other', (v_res->'gaps'->>'total')::int)
+                     || jsonb_build_object('params', jsonb_build_object('n', core.fn_ui_num((v_res->'gaps'->>'total')::int),
+                                                                        'title', v_res->'card'->'title')));
     END IF;
 
-    RETURN v_res || jsonb_build_object('ui', agent.fn_ui_texts_for(jsonb_build_object(
+    RETURN v_res || jsonb_build_object('picture', v_reg.picture, 'ui', agent.fn_ui_texts_for(jsonb_build_object(
                'chat_id', p->>'chat_id', 'keys', v_keys, 'doc', v_res->'card')));
 END;
 $$;

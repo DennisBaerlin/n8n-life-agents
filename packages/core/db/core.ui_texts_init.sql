@@ -11,7 +11,7 @@
 --
 -- core.ui_languages = die eine explizite Liste der unterstuetzten Sprachen (Django LANGUAGES / pg_i18n-Muster).
 --   SoT ist der Core-Manifest-Block "languages" (_seed_ui_languages upsertet Name/Locale/Reihenfolge/Aliase);
---   core:V027 legt die Basis-Codes vorab an (der Sprach-Backfill und der Validator brauchen sie vor dem Seed).
+--   Die Basis-Codes legt dieses Init vorab an (der Validator braucht sie vor dem Seed und in der ungeseedeten Test-DB).
 --   Der Validator agent.fn_validate_household_facts beschraenkt family.persons[].language auf diese Codes.
 --   name = Eigenname (Endonym, z. B. 한국어) — so steht er im Picker und in HITL-Zeilen kind=language.
 --   locale = BCP-47-Tag fuer Intl (Zahl-/Datumsformat im Workflow), aliases = freie Schreibweisen fuer
@@ -43,15 +43,25 @@ CREATE TABLE IF NOT EXISTS core.ui_languages (
 );
 -- Bestands-Instanzen bekommen die Spalte nachgereicht (CREATE TABLE IF NOT EXISTS legt sie nicht an).
 ALTER TABLE core.ui_languages ADD COLUMN IF NOT EXISTS date_pattern text CHECK (date_pattern ~ '^(YYYY|MM|DD|[./ -])+$');
+-- Basis-Codes (Teilmenge des Manifest-Blocks "languages"; ON CONFLICT laesst Seed-Werte stehen).
+INSERT INTO core.ui_languages (code, name, locale, ord, aliases) VALUES
+    ('de', 'Deutsch', 'de-DE', 1, ARRAY['deutsch', 'german', 'allemand']),
+    ('en', 'English', 'en-GB', 2, ARRAY['english', 'englisch']),
+    ('ko', '한국어',  'ko-KR', 3, ARRAY['korean', 'koreanisch', '한국어', '한국말'])
+ON CONFLICT (code) DO NOTHING;
 
 -- Wertevorrat der Bot-Persona je Person (family.persons[].persona; Validator agent.fn_validate_household_facts).
--- SoT = Core-Manifest-Block "personas.list" (Host seed_data._seed_ui_personas upsertet, nie loeschen); core:V031
+-- SoT = Core-Manifest-Block "personas.list" (Host seed_data._seed_ui_personas upsertet, nie loeschen); dieses Init
 -- legt die Basis-Codes vorab an. 'neutral' steht nur fuer den Picker in der Liste — gespeichert wird es als
 -- fehlender Key. Namen der Knoepfe: Katalog-Keys core.persona.name.<code>, Stil-Text: contexts/persona_styles.md.
 CREATE TABLE IF NOT EXISTS core.ui_personas (
     code     text PRIMARY KEY CHECK (code ~ '^[a-z_]+$'),
     ord      int  NOT NULL                                            -- Reihenfolge im Picker
 );
+-- Basis-Codes (Teilmenge von "personas.list"; ON CONFLICT laesst Seed-Werte stehen).
+INSERT INTO core.ui_personas (code, ord) VALUES
+    ('neutral', 1), ('butler', 2), ('sportscaster', 3), ('sage', 4)
+ON CONFLICT (code) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS core.ui_texts (
     key      text NOT NULL CHECK (key ~ '^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$'),   -- <pkg>.<bereich>.<name>

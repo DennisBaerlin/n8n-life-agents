@@ -509,9 +509,7 @@ END $$;
 
 -- ============================================================
 -- MIGRATION: package + managed_by als typisierte Spalten.
--- Hier nur die Spalten-Anlage fuer Bestands-DBs (idempotent, jeder Apply); der einmalige Daten-
--- Backfill (metadata->>'package'/'managed_by' -> Spalte, finance_profile/-plan_current -> 'finance',
--- danach Strip der jsonb-Keys) laeuft als versioned packages/core/db/migrations/V001__promote_context_provenance_columns.sql.
+-- Hier nur die Spalten-Anlage fuer Bestands-DBs (idempotent, jeder Apply).
 -- Fresh-DB: CREATE TABLE oben traegt schon den Endzustand -> diese ALTERs sind no-op.
 -- (origin als 2. Spalte bewusst nicht: managed_by [Sync-Ownership: wer
 --  ueberschreibt] und monitor_triggers.origin [Authorship: wer erzeugte] sind verschiedene Achsen;

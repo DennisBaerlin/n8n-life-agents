@@ -238,7 +238,7 @@ if ($gatePath -and (Test-Path $gatePath)) {
 # --- core.sub_send_chat_prompt (Karten der offenen Frage) ---
 # Logik-Test des ausgelieferten Renderers ('Build prompt' = Get-CardRenderJs) gegen erfundene Karten in der Form von
 # core.fn_render_prompt (Themen-Karte, Pruefpunkt, Antwort-Knoepfe, Rechnung): HTML-Form, Escaping jedes Werts, Knopf-Form,
-# Laengengrenze 4096, getippte Karte mit Formatierung aus den Telegram-Entities, Rueckfrage, veraltete Knoepfe. Kein Telegram, keine DB.
+# Laengengrenze 4096, Rueckfrage, veraltete Knoepfe. Kein Telegram, keine DB.
 Write-Host ""
 Write-Host "core.sub_send_chat_prompt (Karten-Renderer):"
 $promptPath = Resolve-WfPath 'core.sub_send_chat_prompt'
@@ -270,11 +270,9 @@ const long = run({ chat_id: '42' }, { r: JSON.stringify({ send: true, prompt_id:
 Object.assign(out, { longLen: long.html.length, longHead: long.html.indexOf('<b>Kopf</b>') === 0, longShape: long.shape });
 const ch = run({ chat_id: '42', choice_json: JSON.stringify({ prompt_id: 22, text: 'Welches Ziel? <b>', buttons: [ row(3, 22) ] }), send_next: 'false' }, { r: JSON.stringify({ send: false }) });
 Object.assign(out, { choice: ch.html, choiceShape: ch.shape, choiceId: ch.id });
-const tx = 'Teil 3 · Topf 💰\nStand heute\nTagesgeld';
-const e = run({ chat_id: '42', edit_message_id: '99', note_text: 'Was soll anders sein?',
-  edit_json: JSON.stringify({ text: tx, entities: [ { type: 'bold', offset: 0, length: 16 }, { type: 'blockquote', offset: 17, length: 21 }, { type: 'italic', offset: 17, length: 11 } ], append: '✓ Übernommen' }) },
+const e = run({ chat_id: '42', note_text: 'Was soll anders sein?' },
   { r: JSON.stringify({ send: false, stale: [ { message_id: 5, card: { lines: [ { kind: 'head', text: 'Alt' } ] } } ] }) });
-Object.assign(out, { edit: e.edit_html, note: e.note_html, esend: e.send, stale: e.stale });
+Object.assign(out, { note: e.note_html, esend: e.send, stale: e.stale });
 out.broken = run({ chat_id: '42' }, { r: 'kaputt' }).send;
 process.stdout.write(JSON.stringify(out));
 '@
@@ -283,7 +281,7 @@ process.stdout.write(JSON.stringify(out));
     $raw = ''
     try { $raw = Invoke-LintNode @($tmpF.Rel) } finally { Remove-Item $tmpF.Full -ErrorAction SilentlyContinue }
     $o = $null; try { $o = $raw | ConvertFrom-Json } catch { Write-Host "    node-Ausgabe: $raw" -ForegroundColor DarkGray }
-    if ($Verbose -and $o) { Write-Host "    V1:`n$($o.v1)`n    V3:`n$($o.v3)`n    Edit:`n$($o.edit)" -ForegroundColor DarkGray }
+    if ($Verbose -and $o) { Write-Host "    V1:`n$($o.v1)`n    V3:`n$($o.v3)" -ForegroundColor DarkGray }
     Check 'Renderer: Kopf fett, Zitat-Zeilen in einem Block ohne Leerzeile davor/danach' {
         $o -and $o.v1.StartsWith("<b>Teil 3 von 9 · Notgroschen</b>`n<blockquote>Stand heute, aus deinen Daten`nTagesgeld: 6.200 €</blockquote>`n<b>Das halten wir fest:</b>")
     }
@@ -299,9 +297,6 @@ process.stdout.write(JSON.stringify(out));
     }
     Check 'Renderer: lange Karte <= 4096, Kopf bleibt, ohne Knoepfe' { $o -and $o.longLen -le 4096 -and $o.longLen -gt 3000 -and $o.longHead -and $o.longShape -eq '' }
     Check 'Renderer: Antwort-Knoepfe haengen an der Berater-Antwort (escapt)' { $o -and $o.choice -eq 'Welches Ziel? &lt;b&gt;' -and $o.choiceShape -eq '3' -and $o.choiceId -eq 22 }
-    Check 'Renderer: getippte Karte behaelt Formatierung (Entities, auch nach Emoji) + Zusatzzeile' {
-        $o -and $o.edit -eq "<b>Teil 3 · Topf 💰</b>`n<blockquote><i>Stand heute</i>`nTagesgeld</blockquote>`n`n✓ Übernommen"
-    }
     Check 'Renderer: Rueckfrage escapt, veraltete Karte ohne Knoepfe, nichts Neues gesendet' {
         $o -and $o.note -eq 'Was soll anders sein?' -and $o.esend -eq $false -and @($o.stale).Count -eq 1 -and $o.stale[0].html -eq '<b>Alt</b>'
     }
@@ -310,7 +305,7 @@ process.stdout.write(JSON.stringify(out));
     Check 'Renderer: node lokal oder Docker verfuegbar' { $false }
 }
 
-. (Join-Path $PSScriptRoot 'lib\workflow_lint_show_list.ps1')   # agent.tool_show_list (Listen-Renderer)
+. (Join-Path $PSScriptRoot 'lib\workflow_lint_show_list.ps1')   # Chat-Renderer: agent.tool_show_list + Knopf-Ausgang core.sub_mark_tapped
 
 # --- Querschnitts-Gesetze (alle getrackten Workflows) ---
 Write-Host ""
@@ -353,7 +348,7 @@ function Test-RawMoneyDate([string]$Text) {
 
 $ORCH_ID = 'A6iPk9ezRzKzLbTj'
 $vChatCond = @(); $vChatExpr = @(); $vExprProto = @(); $vCodeShape = @(); $vSrcBind = @(); $vWebhookPath = @()
-$vTgAttr = @(); $vTgRetry = @(); $vTgEscape = @(); $vConnRef = @(); $vConnShape = @(); $vCronTestRun = @(); $vTgFmt = @(); $vNoSticky = @(); $vTgApprover = @(); $vStaleTap = @(); $vHitlStruct = @(); $vUmlaut = @(); $vTgWaitLimit = @(); $vTgEmptyParse = @()
+$vTgAttr = @(); $vTgRetry = @(); $vTgEscape = @(); $vConnRef = @(); $vConnShape = @(); $vCronTestRun = @(); $vTgFmt = @(); $vNoSticky = @(); $vTgApprover = @(); $vStaleTap = @(); $vHitlStruct = @(); $vUmlaut = @(); $vTgWaitLimit = @(); $vTgEmptyParse = @(); $vTgPhotoProtect = @()
 # Ausnahmen vom Stale-Tap-Guard (10), je mit Grund:
 $staleTapExempt = @(
     # HITL-Gate: je Empfaenger genau EIN Warte-Node pro Execution; die Owner-Stufe des Vier-Augen-Pfads hat andere
@@ -391,6 +386,8 @@ $tgEscapeAllowLike = @(
     # Karten der offenen Frage: 'Build prompt' (Get-CardRenderJs) escapt jeden Wert (& < >) und setzt nur eigene Tags,
     # parse_mode=HTML; Logik-Test oben (core.sub_send_chat_prompt).
     'core.sub_send_chat_prompt :: *'
+    # Knopf-Ausgang: 'Build mark' (derselbe Get-CardRenderJs) escapt Text und Auswahl-Zeile, parse_mode=HTML; Logik-Test oben.
+    'core.sub_mark_tapped :: Edit tapped message'
     # Listen im Chat: 'Render list' (derselbe Get-CardRenderJs) escapt jeden Wert, parse_mode=HTML; Logik-Test oben.
     'agent.tool_show_list :: Send list'
     # Fertige DB-Texte (KI-Pause): 'Split messages' escapt jeden Text (& < >), parse_mode=HTML, keine eigenen Tags.
@@ -475,6 +472,8 @@ foreach ($wfFile in (Get-AllWfFiles)) {
             # (New-TelegramSendDocumentNode, Notfallmappe-Egress); sonst prueft der Escape-Check die
             # Caption gar nicht. Attribution/Retry sind node-unabhaengig.
             $isDoc = ("$($n.parameters.operation)" -eq 'sendDocument')
+            # Fotos nur ueber New-TelegramSendPhotoNode (Grund im Kopf des Helfers): ein nativer sendPhoto ist immer ein Verstoss.
+            if ("$($n.parameters.operation)" -eq 'sendPhoto') { $vTgPhotoProtect += $key }
             $attr = if ($isSAW) { $n.parameters.options.appendAttribution } else { $n.parameters.additionalFields.appendAttribution }
             if ($attr -ne $false -and -not $isDraft) { $vTgAttr += $key }
             if ($n.retryOnFail -ne $true -and -not $isDraft) { $vTgRetry += $key }
@@ -587,7 +586,7 @@ foreach ($wfFile in (Get-AllWfFiles)) {
     }
 }
 
-foreach ($v in ($vChatCond + $vChatExpr + $vExprProto + $vCodeShape + $vSrcBind + $vTgAttr + $vTgRetry + $vTgEscape + $vConnRef + $vConnShape + $vTgFmt + $vNoSticky + $vTgApprover + $vStaleTap + $vHitlStruct + $vUmlaut + $vTgWaitLimit + $vTgEmptyParse + $vCronTestRun + $vWebhookPath | Sort-Object -Unique)) {
+foreach ($v in ($vChatCond + $vChatExpr + $vExprProto + $vCodeShape + $vSrcBind + $vTgAttr + $vTgRetry + $vTgEscape + $vConnRef + $vConnShape + $vTgFmt + $vNoSticky + $vTgApprover + $vStaleTap + $vHitlStruct + $vUmlaut + $vTgWaitLimit + $vTgEmptyParse + $vTgPhotoProtect + $vCronTestRun + $vWebhookPath | Sort-Object -Unique)) {
     Write-Host "    OFFENDER: $v" -ForegroundColor Yellow
 }
 Check 'Stickies: jeder Workflow traegt >= 1 Sticky-Note (Workflows sind die Doku)' { $vNoSticky.Count -eq 0 }
@@ -606,6 +605,7 @@ Check 'Sichtbare Telegram-Texte: echte Umlaute statt Ersatzschreibweise' { $vUml
 Check 'Telegram: Bestaetigen im Chat nur mit approverIds (nie leer, kein .item)' { $vTgApprover.Count -eq 0 }
 Check 'Telegram: mehrere Chat-Fragen je Workflow nur mit Doppel-Tipp-Schutz (tap check)' { $vStaleTap.Count -eq 0 }
 Check 'Telegram: sendAndWait-Wartegrenze unter options (top-level limitWaitTime wird ignoriert)' { $vTgWaitLimit.Count -eq 0 }
+Check 'Telegram: kein nativer sendPhoto (verwirft protect_content; Fotos nur ueber New-TelegramSendPhotoNode/Gateway)' { $vTgPhotoProtect.Count -eq 0 }
 Check "Telegram: kein leeres parse_mode (n8n macht daraus 'Markdown'; Plain = HTML + Escape)" { $vTgEmptyParse.Count -eq 0 }
 Check 'Connections: jede Quelle/jedes Ziel referenziert einen Node'     { $vConnRef.Count -eq 0 }
 Check 'Connections: main = Array von Arrays (n8n-Import-Form)'           { $vConnShape.Count -eq 0 }

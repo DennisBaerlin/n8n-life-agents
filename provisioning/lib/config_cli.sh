@@ -236,14 +236,14 @@ config_cmd_set() {
   _cfg_apply_schedule "$category" "$key"
 }
 
-# --- import: geaenderte Einstellungen aus Sicherung oder Umzug einspielen ------------------------------------------------------------
+# --- import: geaenderte Einstellungen aus einer Sicherung einspielen -----------------------------------------------------------------
 # Liste [{package,category,key,value}] (core.fn_config_export). Die Regel lebt in core.fn_config_import (Test
 # tests/db/core/test_fn_config_import.sql): nur bekannte Owner-Zeilen mit gueltigem Wert, alles andere mit Grund in skipped[], nicht
-# genannte Owner-Zeilen zurueck auf den Standard. Gerufen von `config import`, `backup restore` und `move apply`.
+# genannte Owner-Zeilen zurueck auf den Standard. Gerufen von `backup restore`.
 
 # config_import_rows <datei> [<pakete-json>] -> Ergebnis-JSON von core.fn_config_import auf stdout. Der Inhalt geht als base64 im
-#   SQL ueber stdin (nie argv, kein Quoting-Risiko); pg_su_stdin, weil psql im klassischen Betrieb als postgres laeuft und die
-#   root-Datei nicht liest. <pakete-json> = Pakete der Sicherung (nur deren nicht genannte Werte gehen auf den Standard zurueck);
+#   SQL ueber stdin (nie argv, kein Quoting-Risiko); pg_su_stdin, weil psql im Postgres-Container laeuft und die Datei im master
+#   nicht sieht. <pakete-json> = Pakete der Sicherung (nur deren nicht genannte Werte gehen auf den Standard zurueck);
 #   ohne Angabe setzt der Import nichts zurueck.
 config_import_rows() {
   local b64 pk
@@ -276,14 +276,6 @@ config_import_report() {
   [ "$n_skip" = 0 ]
 }
 
-config_cmd_import() {
-  local file="${1:-}" res
-  [ -n "$file" ] && [ -r "$file" ] || die "Usage: lifeagents config import <config.json>"
-  jq -e 'type == "array"' "$file" >/dev/null 2>&1 || die "${file} ist keine Liste von Einstellungen (config.json aus einer Sicherung)."
-  res="$(config_import_rows "$file")" && [ -n "$res" ] || die "Einstellungen ließen sich nicht einspielen (Grund oben)."
-  config_import_report "$res"
-}
-
 # --- Dispatcher: `lifeagents config <verb> [args]` ------------------------------------------------
 config_cli() {
   # Verb-Picker: nacktes `lifeagents config` auf TTY -> Menue statt Hilfetext; ESC/non-TTY ->
@@ -305,7 +297,6 @@ MENU
     list)   config_cmd_list "$@" ;;
     set)    config_cmd_set "$@" ;;
     reset)  config_cmd_reset "$@" ;;
-    import) config_cmd_import "$@" ;;
     help|--help|-h)
       cat >&2 <<'EOF'
 lifeagents config <verb> — zentralen Config-Store (core.config) ansehen/ändern.
@@ -319,9 +310,6 @@ lifeagents config <verb> — zentralen Config-Store (core.config) ansehen/änder
                                 Zeitplan ändern z. B.: lifeagents config set schedule score_jobs '0 11 * * 1-5'
                                 (gilt sofort — die Workflows des Pakets werden neu eingespielt).
   reset <category> <key>        Einen angepassten Wert auf den ausgelieferten Standard zurücksetzen.
-  import <datei.json>           Geänderte Einstellungen einer Liste einspielen (config.json aus einer Sicherung; ein
-                                Restore macht das selbst). Abgelehnte Zeilen werden mit Namen gemeldet, die übrigen
-                                laufen weiter.
 
 Hinweis: neue Keys legt die CLI NICHT an — sie kommen aus den Paket-Manifesten (.config-Block) über
 den Installer-Seeder. Die Datenbank prüft jeden Wert (Modell bekannt, Zeitplan/Zahl/true-false gültig)

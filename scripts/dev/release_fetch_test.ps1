@@ -1,17 +1,17 @@
 ﻿#Requires -Version 5.1
 # release_fetch_test.ps1 — deterministischer, gratis Test des Release-Downloads (immer anonym, oeffentliches Repo).
-# Kopiert den Download-Code dieses Checkouts (provisioning/) + den GitHub-Mock (tests/mock_github/) in den laufenden
-# Substrat-Container und faehrt dort tests/mock_github/cases.sh: provisioning/install.sh (Bootstrap) und
-# lib/fetch_release.sh (`lifeagents update`) gegen den Mock (PROVISION_GH_API-Override, nur Test):
-#   - latest + --version, nie ein Auth-Header (auch mit altem GH_TOKEN in der Env), Asset ueber den Redirect;
+# Kopiert den Download-Code dieses Checkouts (provisioning/) + den GitHub-Mock (tests/mock_github/) in einen Wegwerf-Container
+# aus dem master-Abbild des Arbeitsstands und faehrt dort tests/mock_github/cases.sh: die Download-Funktionen von
+# lib/fetch_release.sh (`lifeagents update` bis vor den master-Wechsel) gegen den Mock (PROVISION_GH_API-Override, nur Test):
+#   - latest + Tag, nie ein Auth-Header (auch mit altem GH_TOKEN in der Env), Asset ueber den Redirect, Redirect nur auf https;
 #   - Repo nicht oeffentlich / kein stabiles Release / falsches Tag: Klartext-Meldung, keine Frage;
 #   - Abfragelimit, Netzfehler, nach den Headern abgebrochener Download (nicht "manipuliert"), manipuliertes Asset
-#     (Abbruch vor dem Entpacken); Arbeitsverzeichnis nach Abbruch weg; drop_legacy_repo_token (Altbestand-Token);
+#     (Abbruch vor dem Entpacken); alte Arbeitsverzeichnisse weg; drop_legacy_repo_token (Altbestand-Token);
 #   - Release-Signatur: die Fake-Releases sind mit einem kurzlebigen Test-Schluessel signiert (LIFEAGENTS_RELEASE_KEYRING);
-#     ohne Bund gilt das SHA256-Sidecar; der echte Projekt-Schluessel lehnt die Test-Unterschrift ab.
-# Braucht kein n8n, kein Netz und keine enable_mock_*: nur den laufenden Container (bash, curl, jq, node, script).
-# N8NTEST_RUNTIME=compose: statt des Substrats ein Wegwerf-Container aus dem master-Abbild des Arbeitsstands (baut das Abbild;
-# $env:N8NTEST_CONTAINER = eigener Projektname ist Pflicht; Container am Ende abgebaut).
+#     ohne Bund Abbruch (nie das SHA256-Sidecar); der echte Projekt-Schluessel lehnt die Test-Unterschrift ab;
+#   - Rueckweg auf nicht mehr ladbare Tags.
+# Braucht kein n8n, kein Netz und keine enable_mock_*: baut das Abbild ($env:N8NTEST_CONTAINER = eigener
+# Projektname ist Pflicht; Container am Ende abgebaut).
 # Usage:  .\scripts\dev\release_fetch_test.ps1 [-Port 8093] [-Verbose]   (belegt Port und Port+1; 8094-8099 + 8102-8104 = llm_gateway_test)
 # Exit-Code = Anzahl Fehler.
 param([int]$Port = 8093, [switch]$Verbose)
@@ -21,12 +21,12 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 . "$PSScriptRoot\test_n8n_state.ps1"
 . "$PSScriptRoot\..\lib\test_common.ps1"
-# classic: das Substrat; N8NTEST_RUNTIME=compose: Wegwerf-Container aus dem master-Abbild (kein laufender Verbund nötig).
+# Wegwerf-Container aus dem master-Abbild (kein laufender Verbund nötig).
 $target = Resolve-TestSuiteContainer -Suite 'release_fetch_test' -RepoRoot $RepoRoot
 $Container = $target.Container
 
 Write-Host ""
-Write-Host "Release-Download (install.sh + lifeagents update) gegen Mock-GitHub — Container $Container"
+Write-Host "Release-Download (lifeagents update) gegen Mock-GitHub — Container $Container"
 Write-Host ("-" * 64)
 
 try {

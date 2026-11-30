@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# update_cases.sh — Fall-Runner von scripts/dev/update_chat_test.ps1 (Update im Chat), laeuft IM Substrat-Container (root).
+# update_cases.sh — Fall-Runner von scripts/dev/update_chat_test.ps1 (Update im Chat), laeuft IM master des Verbunds (root).
 #
 # Faehrt den INSTALLIERTEN Runtime-Stand (/usr/local/lib/lifeagents + /usr/local/bin/lifeagents; der Treiber bringt ihn
 # vorher auf den Stand des Worktrees) gegen den GitHub-Mock (tests/mock_github/server.js) und den Telegram-Mock
@@ -8,7 +8,7 @@
 # jede Fehlerklasse der Fehler-Hilfe gezielt ausloesen, ohne echtes Update.
 #   Karte: faellig/einmal/erst nach erfolgreichem Senden gemerkt, Prerelease ausgefiltert, Signatur-Pflicht.
 #   Runner: succeeded, already_current, superseded, partial, held, failed (mittendrin), Sperre belegt, interrupted.
-#   Signatur (Phase 2): gueltig / fremder Schluessel / fehlend — lifeagents update UND install.sh; Downgrade-Sperre.
+#   Signatur (Phase 2): gueltig / fremder Schluessel / fehlend — lifeagents update; Downgrade-Sperre.
 #
 # Usage: bash update_cases.sh <root> <gh-port> <tg-port>    Ausgabe je Fall "PASS <fall>" / "FAIL <fall>: <grund>".
 set -uo pipefail
@@ -22,13 +22,12 @@ pass() { printf 'PASS %s\n' "$1"; }
 fail() { printf 'FAIL %s: %s\n' "$1" "$2"; fails=$((fails + 1)); }
 
 DB="$(grep -E '^DB_POSTGRESDB_DATABASE=' /etc/n8n/n8n.env | tail -n1 | cut -d= -f2)"; DB="${DB:-n8n}"
-# Datenbank und Betriebsart ueber lib/runtime.sh: klassisch runuser, im Docker-Verbund docker exec auf den Postgres-Container (dieselben
-# Texte laufen auf beiden). Im Verbund pausiert der Treiber die Tick-Schleife des master (die CLI liegt dann unter /usr/local/sbin);
-# die Timer unten gibt es nur klassisch.
+# Datenbank ueber lib/runtime.sh (docker exec auf den Postgres-Container). Der Treiber pausiert die Tick-Schleife des master (die CLI
+# liegt dann unter /usr/local/sbin): der Minuten-Runner uebernaehme sonst einen Test-Auftrag gegen den echten GitHub ("superseded")
+# oder hielte die Update-Sperre und kippte Folgefaelle.
 # shellcheck source=/dev/null
 . "$LIB/provisioning/lib/runtime.sh"
 sql() { pg_su_psql -X -tA -q -v ON_ERROR_STOP=1 -d "$DB" -c "$1"; }
-if rt_is_compose; then RT_NAME=compose; else RT_NAME=systemd; fi
 
 ORIG_VER="$(cat "$VER" 2>/dev/null || printf dev)"
 MOCK_PID=''; TGMOCK_PID=''
@@ -40,16 +39,6 @@ cleanup() {
   sql "DELETE FROM core.update_requests; DELETE FROM core.notification_state WHERE source = 'release_update';" >/dev/null 2>&1
 }
 trap cleanup EXIT
-
-# Ruhe-Waechter: die Zeitgeber des Substrats ruhen waehrend der Faelle (Suspend-TestTimers im Treiber, scripts/lib/test_stack.ps1).
-# Der Minuten-Runner uebernaehme sonst einen Test-Auftrag gegen den echten GitHub ("superseded") oder hielte zur vollen Minute die
-# Update-Sperre; jeder weitere Zeitgeber, der sie nimmt (Liste: scripts/timer_lock_lint.ps1), liesse den Runner den Auftrag
-# unangetastet ("Sperre belegt") und kippte Folgefaelle, die nichts damit zu tun haben: der stuendliche Sicherungs-Timer haelt sie
-# waehrend seiner Sicherung.
-tmr_active() { systemctl list-units --type=timer --state=active --no-legend --plain 'lifeagents-*.timer' 2>/dev/null | awk '{print $1}' | tr '\n' ' '; }
-if ! rt_is_compose; then
-  if [ -z "$(tmr_active)" ]; then pass timers_quiet; else fail timers_quiet "laufende Zeitgeber: $(tmr_active)"; fi
-fi
 
 # --- Fake-Releases ---------------------------------------------------------------------------------------------
 rm -rf "$W"; mkdir -p "$REL" "$BODIES" "$GNUPGHOME"; chmod 700 "$GNUPGHOME"
@@ -74,15 +63,12 @@ case "$sc" in
   fail)    result_set changed true; result_set stage workflows; die "Workflow-Import fehlgeschlagen (Test)" ;;
 esac
 STUB
-  # Docker-Verbund: das Release nennt sein master-Abbild in compose/compose.yml (fetch_release.sh). Dasselbe wie das laufende: der
-  # Applier (Stub) laeuft ohne master-Wechsel, der nicht Gegenstand dieser Faelle ist (er ersetzte den master mitten im Lauf).
-  if rt_is_compose; then
-    mkdir -p "$src/compose"
-    printf 'name: lifeagents\nservices:\n  master:\n    image: %s\n' "$LA_MASTER_IMAGE" > "$src/compose/compose.yml"
-  fi
+  # Das Release nennt sein master-Abbild in compose/compose.yml (fetch_release.sh). Dasselbe wie das laufende: der Applier (Stub)
+  # laeuft ohne master-Wechsel, der nicht Gegenstand dieser Faelle ist (er ersetzte den master mitten im Lauf).
+  mkdir -p "$src/compose"
+  printf 'name: lifeagents\nservices:\n  master:\n    image: %s\n' "$LA_MASTER_IMAGE" > "$src/compose/compose.yml"
   tar -czf "$REL/$tag/n8n-life-agents-$tag.tar.gz" -C "$W/src/$tag" "n8n-life-agents-$tag"
   ( cd "$REL/$tag" && sha256sum "n8n-life-agents-$tag.tar.gz" > "n8n-life-agents-$tag.tar.gz.sha256" )
-  printf 'echo fake-install\n' > "$REL/$tag/install.sh"
   printf '%s\n' "$2" > "$BODIES/$tag.md"
   [ -z "${3:-}" ] || printf '%s' "$3" > "$BODIES/$tag.flags"
 }
@@ -96,7 +82,7 @@ gpg --batch --passphrase '' --quick-generate-key 'update-test project' ed25519 s
 gpg --batch --passphrase '' --quick-generate-key 'update-test evil' ed25519 sign never >/dev/null 2>&1
 gpg --batch --export 'update-test project' > "$W/kr.gpg"
 sign() {
-  ( cd "$REL/$1" && sha256sum "n8n-life-agents-$1.tar.gz" install.sh > SHA256SUMS )
+  ( cd "$REL/$1" && sha256sum "n8n-life-agents-$1.tar.gz" > SHA256SUMS )
   gpg --batch --yes --pinentry-mode loopback --passphrase '' --local-user "$2" --detach-sign -o "$REL/$1/SHA256SUMS.sig" "$REL/$1/SHA256SUMS"
 }
 # Alle stabilen Releases gueltig signiert: seit dem Security-Audit 2026-10 verlangt `lifeagents update` immer einen
@@ -113,19 +99,17 @@ MOCK_GH_PORT="$PORT" MOCK_GH_SLUG="$SLUG" MOCK_GH_RELEASE_DIR="$REL" MOCK_GH_BOD
 MOCK_PID=$!
 for _ in $(seq 1 50); do [ "$(curl -s "$API/__pid" | jq -r '.pid // empty' 2>/dev/null)" = "$MOCK_PID" ] && break; sleep 0.1; done
 [ "$(curl -s "$API/__pid" | jq -r '.pid // empty' 2>/dev/null)" = "$MOCK_PID" ] || { echo "FAIL setup: GitHub-Mock nicht bereit $(cat "$W/mock.log")"; exit 1; }
-# Im Verbund loggt die Attrappe des Pods auf den Rechner, die Faelle lesen das Log aber im master: eigene Attrappe auf TGPORT, Log TGLOG.
-if rt_is_compose; then
-  : > "$TGLOG"
-  N8NTEST_MOCK_TG_PORT="$TGPORT" N8NTEST_MOCK_TG_LOG="$TGLOG" node "$ROOT/mock_telegram/server.js" > "$W/mock_tg.log" 2>&1 &
-  TGMOCK_PID=$!
-  for _ in $(seq 1 50); do curl -fsS "http://127.0.0.1:${TGPORT}/__health" >/dev/null 2>&1 && break; sleep 0.1; done
-  # Ein belegter Port liesse den Health-Check an der fremden Attrappe des Pods gelingen: der eigene Prozess muss leben.
-  kill -0 "$TGMOCK_PID" 2>/dev/null || { echo "FAIL setup: eigene Telegram-Attrappe auf Port ${TGPORT} gestorben: $(tr '\n' ' ' < "$W/mock_tg.log" | cut -c1-200)"; exit 1; }
-fi
-curl -fsS "http://127.0.0.1:${TGPORT}/__health" >/dev/null || { echo "FAIL setup: Telegram-Mock (Port ${TGPORT}) nicht erreichbar — klassisch enable_mock_telegram.ps1, im Verbund ein belegter Port"; exit 1; }
+# Die Attrappe des Pods loggt auf den Rechner, die Faelle lesen das Log aber im master: eigene Attrappe auf TGPORT, Log TGLOG.
+: > "$TGLOG"
+N8NTEST_MOCK_TG_PORT="$TGPORT" N8NTEST_MOCK_TG_LOG="$TGLOG" node "$ROOT/mock_telegram/server.js" > "$W/mock_tg.log" 2>&1 &
+TGMOCK_PID=$!
+for _ in $(seq 1 50); do curl -fsS "http://127.0.0.1:${TGPORT}/__health" >/dev/null 2>&1 && break; sleep 0.1; done
+# Ein belegter Port liesse den Health-Check an der fremden Attrappe des Pods gelingen: der eigene Prozess muss leben.
+kill -0 "$TGMOCK_PID" 2>/dev/null || { echo "FAIL setup: eigene Telegram-Attrappe auf Port ${TGPORT} gestorben: $(tr '\n' ' ' < "$W/mock_tg.log" | cut -c1-200)"; exit 1; }
+curl -fsS "http://127.0.0.1:${TGPORT}/__health" >/dev/null || { echo "FAIL setup: Telegram-Mock (Port ${TGPORT}) nicht erreichbar (Port belegt?)"; exit 1; }
 
 # --- Helfer -------------------------------------------------------------------------------------------------
-# Schluesselbund-Modus immer AUSDRUECKLICH: der Substrat-Baum traegt den echten Projekt-Schluessel (install_release_keyring
+# Schluesselbund-Modus immer AUSDRUECKLICH: der installierte Baum traegt den echten Projekt-Schluessel (install_release_keyring
 # legt ihn nach /etc) — alle Faelle laufen gegen das Bund des Test-Schluessels; EXTRA_ENV ueberschreibt es gezielt
 # (eine spaetere Zuweisung gewinnt bei env), Fall 17 prueft den Abbruch ohne Bund.
 RUNENV=(LIFEAGENTS_RELEASE_KEYRING="$W/kr.gpg"
@@ -167,7 +151,7 @@ reset_db; latch_clear
 # 1-3 Release-Karte: faellig, genau einmal, erst nach erfolgreichem Senden gemerkt
 installed v9.9.8; reset_db; latch_clear; tg_clear; hb_reset; cli --check
 h="$(hb check)"
-if [ "$h" = 'ok||true' ] && [ "$(sql "SELECT runtime || ' ' || help_url FROM core.heartbeat_observer")" = "$RT_NAME https://owner.github.io/repo/docs/update-hilfe.html" ]; then
+if [ "$h" = 'ok||true' ] && [ "$(sql "SELECT help_url FROM core.heartbeat_observer")" = "https://owner.github.io/repo/docs/update-hilfe.html" ]; then
   pass hb_check_ok; else fail hb_check_ok "check=[$h] $(show "$OUT")"; fi
 if [ "$(tg_n)" = 1 ] && tg_has 'upd:now:v9.9.10' && tg_has 'Kurz zehn.' && tg_has 'Kurz neun.' && ! tg_has 'RC-Text' && ! tg_has 'Alt acht' \
    && [ "$(sql "SELECT state FROM core.notification_state WHERE source='release_update' AND key='v9.9.10'")" = fired ]; then
@@ -317,15 +301,6 @@ else fail sig_missing_no_card "sends=$(tg_n) $(show "$(tg_all)")"; fi
 installed v9.9.8; reset_db; tg_clear; id="$(request v9.9.10)"; cli --run-requested
 o="$(outcome "$id")"
 if [ "${o%%|*}" = failed ] && [ "$(echo "$o" | cut -d'|' -f3)" = signature ]; then pass sig_missing_refused; else fail sig_missing_refused "outcome=$o"; fi
-# 16 install.sh (Bootstrap) prueft gegen dasselbe Bund
-sign v9.9.10 'update-test project'
-# hand-injected: Test-Schluesselbund statt des installierten; den Standard-Pfad ohne Bund prueft Fall 17
-OUT="$(env "${RUNENV[@]}" LIFEAGENTS_RELEASE_KEYRING="$W/kr.gpg" bash "$LIB/provisioning/install.sh" --version v9.9.10 --profile dev 2>&1 </dev/null)"; RC=$?
-if [ "$RC" = 0 ] && printf '%s' "$OUT" | grep -q 'Unterschrift + SHA256 verifiziert'; then pass install_sig_valid; else fail install_sig_valid "rc=$RC $(show "$OUT")"; fi
-sign v9.9.10 'update-test evil'
-# hand-injected: Test-Schluesselbund statt des installierten; den Standard-Pfad ohne Bund prueft Fall 17
-OUT="$(env "${RUNENV[@]}" LIFEAGENTS_RELEASE_KEYRING="$W/kr.gpg" bash "$LIB/provisioning/install.sh" --version v9.9.10 --profile dev 2>&1 </dev/null)"; RC=$?
-if [ "$RC" != 0 ] && printf '%s' "$OUT" | grep -q 'Unterschrift von Release v9.9.10 ist ungültig'; then pass install_sig_foreign; else fail install_sig_foreign "rc=$RC $(show "$OUT")"; fi
 # 17 kein installierter Schluesselbund -> Abbruch vor dem Download-Entpacken (Security-Audit 2026-10: kein stiller
 #    Rueckfall auf das SHA256-Sidecar aus demselben Release), nichts installiert
 sign v9.9.10 'update-test project'

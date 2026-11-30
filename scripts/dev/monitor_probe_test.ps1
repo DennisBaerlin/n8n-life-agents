@@ -4,7 +4,7 @@
 # Mock-Telegram, DB und runData. Web-Antworten kommen aus Laufzeit-Szenarien der Mock-LLM (die Repo-scenarios.json bleibt
 # unberuehrt). Faelle laufen nacheinander und nie um Minute 10 oder zum Stundenwechsel (echter Zeitplan, Fenster).
 #
-# Voraussetzung: Substrat (klassisch oder Verbund) + enable_mock_llm.ps1 + enable_mock_telegram.ps1 (eigene N8NTEST_CONTAINER/-PORT), .env mit TEST_HARNESS_SECRET.
+# Voraussetzung: Verbund (bootstrap_test_stack.ps1) + enable_mock_llm.ps1 + enable_mock_telegram.ps1 (eigene N8NTEST_CONTAINER/-PORT), .env mit TEST_HARNESS_SECRET.
 # Seiteneffekte: setzt next_check_at aller Waechter ausserhalb der Sentinel-Domain auf +1 Jahr (bleibt), ueberschreibt core.config
 # reminders_from/reminders_until, leert core.proactive_budget/proactive_deferred; die Laufzeit-Szenarien werden am Ende geloescht.
 # Usage:  .\scripts\dev\monitor_probe_test.ps1 [-Id mf07,mf10] [-ForceAbortId mf01] [-Timeout 150]
@@ -34,7 +34,7 @@ function Invoke-Sql([string]$Sql) { Invoke-SqlViaTempFile -Container $Container 
 function Assert-That([bool]$Cond, [string]$Msg) { if (-not $Cond) { throw $Msg } }
 function Assert-Equal($Actual, $Expected, [string]$Msg) { if ("$Actual" -ne "$Expected") { throw "${Msg}: erwartet '$Expected', ist '$Actual'" } }
 
-$wf = (Invoke-RestMethod -Uri "$N8nUrl/api/v1/workflows?limit=250" -Headers @{ 'X-N8N-API-KEY' = $ApiKey } -Method Get).data |
+$wf = (Get-N8nWorkflowList -Get { param($p) Invoke-RestMethod -Uri "$N8nUrl/api/v1/$p" -Headers @{ 'X-N8N-API-KEY' = $ApiKey } -Method Get }).data |
     Where-Object { $_.name -eq 'agent.monitor.cron_check_triggers' } | Select-Object -First 1
 if (-not $wf) { throw 'Workflow agent.monitor.cron_check_triggers fehlt.' }
 
@@ -208,7 +208,7 @@ $Cases = @(
     Assert-That (-not ($raw -match '(?<!\\)[_*]')) "unescaped Zeichen im Payload: $raw"
  } }
  @{ id='mf14'; name='Anlegen scheitert an der Probe'; run={
-    $target = (Invoke-RestMethod -Uri "$N8nUrl/api/v1/workflows?limit=250" -Headers @{ 'X-N8N-API-KEY' = $ApiKey } -Method Get).data
+    $target = (Get-N8nWorkflowList -Get { param($p) Invoke-RestMethod -Uri "$N8nUrl/api/v1/$p" -Headers @{ 'X-N8N-API-KEY' = $ApiKey } -Method Get }).data
     $mon = $target | Where-Object { $_.name -eq 'agent.monitor' } | Select-Object -First 1
     $tool = $target | Where-Object { $_.name -eq 'agent.tool_create_monitor_trigger' } | Select-Object -First 1
     $base = Get-MaxExecId -WfId $mon.id -BridgeUrl $N8nUrl -ApiKey $ApiKey

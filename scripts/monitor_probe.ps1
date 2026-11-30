@@ -70,7 +70,7 @@ function Invoke-CronCase($Case) {
     $prompt = ([string]$Case.prompt).Replace("'", "''")
     $t = Invoke-Sql "INSERT INTO agent.monitor_triggers (domain,label,trigger_type,acquisition_method,acquisition_spec,comparator,threshold_value,expected_unit,check_interval,next_check_at) VALUES ('__e2e_monitor__','__E2E__ $($Case.id)','threshold','web_search',jsonb_build_object('prompt','$prompt'),'gte',$($Case.threshold),'$($Case.unit)',interval '12 hours',now()) RETURNING id;"
     Clear-MockTelegramRequests -Container $Container
-    $wf = (Invoke-RestMethod -Uri "$N8nUrl/api/v1/workflows?limit=250" -Headers @{ 'X-N8N-API-KEY' = $ApiKey } -Method Get).data | Where-Object { $_.name -eq 'agent.monitor.cron_check_triggers' } | Select-Object -First 1
+    $wf = (Get-N8nWorkflowList -Get { param($p) Invoke-RestMethod -Uri "$N8nUrl/api/v1/$p" -Headers @{ 'X-N8N-API-KEY' = $ApiKey } -Method Get }).data | Where-Object { $_.name -eq 'agent.monitor.cron_check_triggers' } | Select-Object -First 1
     while ((Get-Date).Minute -in @(9, 10, 11)) { Start-Sleep -Seconds 5 }
     $base = Get-MaxExecId -WfId $wf.id -BridgeUrl $N8nUrl -ApiKey $ApiKey
     $cur = Get-LlmUsageCursor -Container $Container

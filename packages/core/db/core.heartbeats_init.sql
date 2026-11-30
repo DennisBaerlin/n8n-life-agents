@@ -3,7 +3,7 @@
 --   Anwenden via: db_apply.ps1 -File packages\core\db\core.heartbeats_init.sql
 --
 -- Zweck: der root-Teil (Update-Pruefung, Auftraege aus dem Chat, Sicherung) laeuft ausserhalb von n8n und kann still
---   stehen bleiben (master-Schleife im Docker-Verbund, systemd-Timer klassisch). Jeder Lauf schreibt sein Lebenszeichen
+--   stehen bleiben (Schleife im master des Docker-Verbunds). Jeder Lauf schreibt sein Lebenszeichen
 --   ueber core.fn_heartbeat_record (root per pg_su_psql, provisioning/lib/common.sh heartbeat_record); der n8n-Zeitgeber
 --   core.cron_heartbeat_watch zaehlt je Lauf die beobachtete Zeit (core.fn_heartbeat_claim) und meldet dem Owner,
 --   wenn ein Signal zu lange schweigt. Eine Uhr: now() der DB; einzige Ausnahme ist notified_at (Zeitpunkt der letzten
@@ -48,7 +48,6 @@ CREATE TABLE IF NOT EXISTS core.heartbeats (
 CREATE TABLE IF NOT EXISTS core.heartbeat_observer (
     id             boolean PRIMARY KEY DEFAULT TRUE CHECK (id),
     seen_at        timestamptz,                     -- letzter Waechter-Lauf (NULL = noch nie)
-    runtime        text NOT NULL CHECK (runtime IN ('compose', 'systemd')),
     help_url       text CHECK (help_url ~ '^https://\S+$'),
     -- Ausnahme (c): offene eigene Luecke des Waechters, bis der Rueckblick gesendet ist
     lookback_from  timestamptz,

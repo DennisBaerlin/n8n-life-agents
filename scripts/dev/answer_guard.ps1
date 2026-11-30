@@ -1,13 +1,15 @@
 ﻿#Requires -Version 5.1
 # answer_guard.ps1 -- Stop-Hook der Leit-Session (Owner-Charta 8): haelt eine Antwort an, die einen Owner-Befehl ohne eigenen
-# einzeiligen ```powershell-Block nennt oder auf eine Vorschau verweist, die der Zug nicht geoeffnet hat (Regeln:
-# scripts/lib/answer_guard.ps1). Liest das Protokoll aus transcript_path (Hook-Eingabe auf stdin). Nur in der Leit-Session
+# einzeiligen ```powershell-Block nennt, auf eine Vorschau verweist, die der Zug nicht geoeffnet hat, oder Warten ankuendigt
+# (bzw. ein GitHub-Lauf auf integ/*, main oder einem Tag laeuft), ohne dass eine Hintergrund-Aufgabe dieser Session lebt
+# (Regeln 1 bis 3: scripts/lib/answer_guard.ps1). Liest das Protokoll aus transcript_path (Hook-Eingabe auf stdin). Nur in der Leit-Session
 # (CLAUDE_CODE_HOST_SESSION_ID = Zeile 1 von .claude/lead_session.txt im Haupt-Checkout); still bei Fehlern. Haelt nur einmal je
 # Zug an (stop_hook_active): Die Meldung sagt, was fehlt, die Korrektur folgt im selben Zug.
 # Usage (Hook):  powershell -NoProfile -File scripts/dev/answer_guard.ps1   (JSON auf stdin)
-#        (Test): -Transcript <datei> -Force   prueft ohne Leitungs-Abgleich
+#        (Test): -Transcript <datei> -Force   prueft ohne Leitungs-Abgleich und ohne GitHub-Abfrage;
+#                -Ci yes|no setzt die GitHub-Abfrage fest (Regel 3 B), sonst fragt nur die Leitung GitHub (8 s Zeitgrenze)
 # Ausgabe beim Anhalten: {"decision":"block","reason":...}. Exit 0. Test: scripts/dev/answer_guard_test.ps1.
-param([string]$Transcript, [switch]$Force)
+param([string]$Transcript, [switch]$Force, [ValidateSet('', 'yes', 'no')][string]$Ci = '')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\answer_guard.ps1')
@@ -25,8 +27,11 @@ try {
         if (-not $lead -or $lead -ne $env:CLAUDE_CODE_HOST_SESSION_ID) { exit 0 }
     }
     if (-not $path -or -not (Test-Path -LiteralPath $path)) { exit 0 }
-    $turn = Get-AnswerTurn ([System.IO.File]::ReadAllLines($path, [System.Text.UTF8Encoding]::new($false)))
-    $bad = @(Test-AnswerRules $turn.Answer $turn.Tools)
+    $lines = [System.IO.File]::ReadAllLines($path, [System.Text.UTF8Encoding]::new($false))
+    $turn = Get-AnswerTurn $lines
+    $live = @(Get-LiveBackgroundTasks $lines)
+    $ciBusy = if ($Ci -eq 'yes') { { $true } } elseif ($Ci -eq 'no' -or $Force) { { $false } } else { { Test-GitHubRunBusy } }
+    $bad = @(Test-AnswerRules $turn.Answer $turn.Tools $live $ciBusy)
     if ($bad.Count) {
         @{ decision = 'block'; reason = ('ANTWORT-SPERRE (Owner-Charta 8): ' + ($bad -join ' ')) } | ConvertTo-Json -Compress
     }

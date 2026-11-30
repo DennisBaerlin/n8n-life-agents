@@ -1,12 +1,22 @@
 ﻿# answer_guard.ps1 -- Antwort-Regeln der Leit-Session an den Owner (Owner-Charta 8): Was der Owner tun soll, bekommt er zum
 # Anklicken. (1) Nennt die Antwort einen Owner-Befehl, steht er in einem eigenen einzeiligen ```powershell-Block (die App setzt
 # dort den Play-Knopf). (2) Verweist sie auf eine Vorschau, hat derselbe Zug sie geoeffnet (Artifact publish/open oder
-# SendUserFile); ein Link allein zeigt nichts.
+# SendUserFile); ein Link allein zeigt nichts. (3) Kuendigt die Antwort Warten an (oder laeuft auf GitHub ein Lauf auf integ/*,
+# main oder einem Tag), muss eine Hintergrund-Aufgabe dieser Session leben, die den Zug wieder weckt; sonst steht die Arbeit,
+# bis der Owner nachfragt. Abweichung nur mit Begruendung im Bericht.
 # Getrennt vom Hook (scripts/dev/answer_guard.ps1), damit scripts/dev/answer_guard_test.ps1 erfundene Protokolle prueft. Dot-sourcen.
+. (Join-Path $PSScriptRoot 'github_runs.ps1')
 
 # Owner-Befehle: Repo-Skripte, die Fenster des Owners, das Aufheben der Push-Sperre, die Verwaltung der Installation.
 $script:AnswerCommandRx = '(?i)(\.\\scripts\\[\w\\.-]+\.ps1|grant_\w+_window(\.ps1)?|set_no_push(\.ps1)?\s+-Off|\blifeagents\s+[a-z][\w-]*)'
 $script:AnswerPreviewRx = '(?i)(claude\.ai/(code/)?artifact|vorher_nachher|vorschau\.html)'
+
+# Warten ankuendigen: "warte auf", "laeuft noch", "sobald ... gruen", "melde mich, wenn". Nicht gemeint ist das Warten des Owners
+# ("Wartet auf dich", "warten auf dich", "sobald du ..."); die Owner-Liste "Wartet auf dich: ..." wird vorher entfernt.
+$script:AnswerWaitRx = '(?i)(\bwart(e|en)\b[^.\n]{0,40}\b(auf(?!\s+(dich|dir|deine?[mnrs]?)\b)|bis|darauf)\b|\bl(ae|ä)uft\s+(gerade|noch|jetzt)\b|\bsobald\b(?!\s+du\b)[^.\n]{0,60}\b(fertig|gr(ue|ü)n|durch|abgeschlossen)\b|\bmelde mich,?\s+(wenn|sobald)\b)'
+$script:AnswerOwnerWaitRx = '(?im)^\W*wartet auf dich\b.*$'
+# Laeufe, auf die die Leitung wartet: Integrationsstand, main, Release-Tags.
+$script:CiBranchRx = '^(integ/.+|main|v\d[\w.+-]*)$'
 
 # Ein Zug aus dem Protokoll (JSONL-Zeilen): ab dem letzten echten Nutzer-Eintrag (Text, kein Tool-Ergebnis, nicht Unter-Agent).
 # Rueckgabe: @{ Answer = Text nach dem letzten Tool-Aufruf; Tools = @( @{ Name; Action } ) }.
@@ -42,8 +52,97 @@ function Get-AnswerTurn([string[]]$Lines) {
     return @{ Answer = ($answer -join "`n"); Tools = $tools }
 }
 
-# Rueckgabe: Liste der Verstoesse (leer = in Ordnung).
-function Test-AnswerRules([string]$Answer, [object[]]$Tools) {
+# Lebende Hintergrund-Aufgaben dieser Session ueber das ganze Protokoll (die Leitung kann sie in einem frueheren Zug gestartet haben).
+# Gestartet: tool_use mit input.run_in_background = true, Monitor oder ScheduleWakeup. Erledigt: <task-notification> mit derselben
+# <tool-use-id> (oder <task-id>) und Status completed/failed/killed, oder TaskStop mit der task_id aus dem Start-Ergebnis.
+# ScheduleWakeup meldet nichts zurueck und gilt darum nur bis Zeitpunkt + delaySeconds (+2 Min); ohne lesbaren Zeitpunkt bleibt er lebend.
+# Rueckgabe: @( @{ Id; Name; TaskIds } ).
+function Get-LiveBackgroundTasks([string[]]$Lines, [datetime]$Now = (Get-Date)) {
+    $tasks = [ordered]@{}; $stopped = @()
+    $ids = @()
+    $rx = 'run_in_background|"name":\s*"(Monitor|ScheduleWakeup|TaskStop)"|task-notification'
+    foreach ($l in $Lines) {
+        if (-not $l) { continue }
+        $hit = $l -match $rx
+        if (-not $hit -and $ids.Count -and $l.Contains('tool_result')) {
+            foreach ($id in $ids) { if ($l.Contains($id)) { $hit = $true; break } }
+        }
+        if (-not $hit) { continue }
+        try { $j = $l | ConvertFrom-Json } catch { continue }
+        if ($j.isSidechain -eq $true) { continue }
+        $c = $j.message.content
+        if ($j.type -eq 'assistant') {
+            foreach ($b in @($c)) {
+                if ($b.type -ne 'tool_use') { continue }
+                $inp = $b.input
+                $bg = $inp -and $inp.PSObject.Properties['run_in_background'] -and ([string]$inp.run_in_background -eq 'True')
+                if ($b.name -eq 'TaskStop') {
+                    if ($inp -and $inp.PSObject.Properties['task_id']) { $stopped += [string]$inp.task_id }
+                } elseif ($bg -or $b.name -eq 'Monitor' -or $b.name -eq 'ScheduleWakeup') {
+                    $until = $null
+                    if ($b.name -eq 'ScheduleWakeup' -and $inp.PSObject.Properties['delaySeconds'] -and $j.timestamp) {
+                        try {
+                            $ts = if ($j.timestamp -is [datetime]) { $j.timestamp } else { [datetime]::Parse([string]$j.timestamp, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind) }
+                            $until = $ts.ToUniversalTime().AddSeconds([double]$inp.delaySeconds + 120)
+                        } catch { }
+                    }
+                    $tasks[[string]$b.id] = @{ Id = [string]$b.id; Name = [string]$b.name; TaskIds = @(); Done = $false; Until = $until }
+                    $ids += [string]$b.id
+                }
+            }
+            continue
+        }
+        # Notifications stehen je nach Eintragsart als Nutzer-Text, als queue-operation (content) oder als queued_command-Anhang (prompt).
+        $cand = @()
+        if ($j.type -eq 'user') {
+            if ($c -is [string]) { $cand += $c } else { $cand += (@($c) | Where-Object { $_.type -eq 'text' } | ForEach-Object { [string]$_.text }) }
+        }
+        if ($j.content -is [string]) { $cand += $j.content }
+        if ($j.attachment -and $j.attachment.PSObject.Properties['prompt']) { $cand += [string]$j.attachment.prompt }
+        foreach ($text in $cand) {
+            if (-not $text -or -not $text.TrimStart().StartsWith('<task-notification>', [StringComparison]::Ordinal)) { continue }
+            foreach ($blk in [regex]::Matches($text, '(?s)<task-notification>(.*?)</task-notification>')) {
+                $body = $blk.Groups[1].Value
+                $st = if ($body -match '<status>\s*(\w+)\s*</status>') { $Matches[1].ToLowerInvariant() } else { '' }
+                if ($st -notin 'completed', 'failed', 'killed') { continue }
+                $tu = if ($body -match '<tool-use-id>\s*([\w-]+)\s*</tool-use-id>') { $Matches[1] } else { '' }
+                $ti = if ($body -match '<task-id>\s*([\w-]+)\s*</task-id>') { $Matches[1] } else { '' }
+                foreach ($t in $tasks.Values) {
+                    if (($tu -and $t.Id -eq $tu) -or ($ti -and $t.TaskIds -contains $ti)) { $t.Done = $true }
+                }
+            }
+        }
+        if ($j.type -eq 'user') {
+            foreach ($b in @($c)) {
+                if ($c -is [string] -or $b.type -ne 'tool_result' -or -not $tasks.Contains([string]$b.tool_use_id)) { continue }
+                $res = if ($b.content -is [string]) { $b.content } else { (@($b.content) | ForEach-Object { [string]$_.text }) -join "`n" }
+                foreach ($m in [regex]::Matches($res, '(?:\bID|agentId|task_?[iI]d):\s*([A-Za-z0-9_-]+)')) { $tasks[[string]$b.tool_use_id].TaskIds += $m.Groups[1].Value }
+                $r = $j.toolUseResult
+                if ($r -and $r -isnot [string]) {
+                    foreach ($p in 'backgroundTaskId', 'agentId', 'taskId') { if ($r.PSObject.Properties[$p]) { $tasks[[string]$b.tool_use_id].TaskIds += [string]$r.$p } }
+                }
+            }
+        }
+    }
+    $nowUtc = $Now.ToUniversalTime()
+    return @($tasks.Values | Where-Object {
+            -not $_.Done -and -not (@($_.TaskIds | Where-Object { $stopped -contains $_ }).Count) -and (-not $_.Until -or $_.Until -gt $nowUtc)
+        })
+}
+
+# Laeuft auf GitHub ein Lauf auf integ/*, main oder einem Tag? Leise $false bei jedem Fehler (kein Netz, kein Token, Zeitgrenze
+# der REST-Abfrage 8 s in github_runs.ps1). Neueste Laeufe zuerst, 50 reichen: wartende Laeufe sind die juengsten.
+function Test-GitHubRunBusy {
+    try {
+        $runs = @(Get-WorkflowRuns 'per_page=50')
+        $busy = @($runs | Where-Object { @('queued', 'in_progress', 'waiting', 'pending', 'requested') -contains [string]$_.status -and ([string]$_.head_branch) -match $script:CiBranchRx })
+        return ($busy.Count -gt 0)
+    } catch { return $false }
+}
+
+# Rueckgabe: Liste der Verstoesse (leer = in Ordnung). $Live = Get-LiveBackgroundTasks; $CiBusy wird nur gerufen, wenn der Text
+# kein Warten ankuendigt und keine Aufgabe lebt (spart den Netzaufruf).
+function Test-AnswerRules([string]$Answer, [object[]]$Tools, [object[]]$Live = @(), [scriptblock]$CiBusy = { $false }) {
     $out = @()
     $blocks = @([regex]::Matches($Answer, '(?ms)^```powershell[ \t]*\r?\n(.*?)\r?\n```') | ForEach-Object {
             $body = @($_.Groups[1].Value -split '\r?\n' | Where-Object { $_.Trim() })
@@ -57,6 +156,13 @@ function Test-AnswerRules([string]$Answer, [object[]]$Tools) {
     if ($Answer -match $script:AnswerPreviewRx) {
         $shown = @($Tools | Where-Object { $_.Name -eq 'SendUserFile' -or ($_.Name -eq 'Artifact' -and @('', 'publish', 'open') -contains $_.Action) })
         if (-not $shown.Count) { $out += "Vorschau '$($Matches[1])' genannt, aber in diesem Zug nicht geoeffnet: Artifact (action open) oder SendUserFile aufrufen, ein Link allein zeigt nichts." }
+    }
+    if (-not @($Live).Count) {
+        $waitText = [regex]::Replace($Answer, $script:AnswerOwnerWaitRx, '')
+        $why = ''
+        if ($waitText -match $script:AnswerWaitRx) { $why = "Die Antwort kuendigt Warten an ('$($Matches[0])')" }
+        elseif (& $CiBusy) { $why = 'Auf GitHub laeuft ein Lauf auf integ/*, main oder einem Tag' }
+        if ($why) { $out += "$why, aber keine Hintergrund-Aufgabe dieser Session lebt, die den Zug wieder weckt. Den Lauf mit .\scripts\check_ci_status.ps1 -Wait <workflow> (bzw. den Befehl mit run_in_background) im Hintergrund starten und den Zug beenden; eine Abweichung nur mit Begruendung im Bericht." }
     }
     return $out
 }

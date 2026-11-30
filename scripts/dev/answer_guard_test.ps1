@@ -1,7 +1,9 @@
 ﻿#Requires -Version 5.1
 # answer_guard_test.ps1 -- Antwort-Regeln der Leit-Session (scripts/lib/answer_guard.ps1, Hook scripts/dev/answer_guard.ps1):
 # Owner-Befehl ohne eigenen einzeiligen powershell-Block und Vorschau ohne Oeffnen im selben Zug halten an; mit Block bzw.
-# Artifact/SendUserFile, ohne Befehl und mit Oeffnen in einem frueheren Zug (Gegenprobe) nicht. Erfundene Protokolle, kein Netz.
+# Artifact/SendUserFile, ohne Befehl und mit Oeffnen in einem frueheren Zug (Gegenprobe) nicht. Regel 3: Warten angekuendigt oder
+# GitHub-Lauf aktiv (Attrappe) ohne lebende Hintergrund-Aufgabe der Session haelt an; mit lebender, auch aus frueherem Zug, nicht;
+# erledigte (Notification, TaskStop, abgelaufener Wecker) zaehlt nicht mehr. Erfundene Protokolle, kein Netz.
 # Usage: .\scripts\dev\answer_guard_test.ps1    Exit-Code = Anzahl Fehlschlaege.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -35,8 +37,96 @@ Assert 'mit SendUserFile: frei' ((Bad 'Datei vorher_nachher.png anbei' @(@{ Name
 Assert 'Artifact list zaehlt nicht' ((Bad $link @(@{ Name = 'Artifact'; Action = 'list' })).Count -eq 1)
 Assert 'vorschau.html ohne Oeffnen: angehalten' ((Bad 'Siehe vorschau.html im Ordner.').Count -eq 1)
 
-Write-Host '(3) Zug aus dem Protokoll'
+Write-Host '(3) Warten ankuendigen (Regel 3 A)'
+$live1 = @(@{ Id = 'toolu_x'; Name = 'Bash'; TaskIds = @('bx1') })
+function Wait3([string]$Text, [object[]]$Live = @()) { return @(Test-AnswerRules $Text @() $Live { $false }) }
+foreach ($w in @('Ich warte auf den GitHub-Lauf.', 'Der Lauf läuft noch.', 'Der Test laeuft gerade im Hintergrund.', 'Das läuft jetzt auf GitHub.',
+        'Sobald der Lauf grün ist, merge ich.', 'Sobald alles durch ist, geht es weiter.', 'Ich melde mich, wenn der Lauf durch ist.',
+        'Ich melde mich sobald es steht.', 'Wir warten bis die Pakete fertig sind.', 'Jetzt warte ich noch auf das Ergebnis.')) {
+    Assert "Warten angekuendigt ohne Wache: angehalten ($w)" ((Wait3 $w).Count -eq 1)
+}
+Assert 'Meldung nennt check_ci_status und run_in_background' (($m3 = [string](Wait3 'Ich warte auf den Lauf.')) -match 'check_ci_status\.ps1 -Wait' -and $m3 -match 'run_in_background')
+foreach ($n in @('Wartet auf dich: nichts', "Alles fertig.`nWartet auf dich: nichts", "Wartet auf dich: Fenster oeffnen, sobald du fertig bist`nDanach alles gruen.",
+        'Beide Pakete warten auf dich.', 'Alles erledigt, die Tests sind grün.', 'Der Hook läuft in der Leitung.', 'Sobald du das Fenster öffnest, starte ich.',
+        'Der Lauf war grün, ich merge jetzt.', 'Wartet auf dich: die Freigabe')) {
+    Assert "kein Warten / Owner-Liste: frei ($n)" ((Wait3 $n).Count -eq 0)
+}
+Assert 'Owner-Liste und eigenes Warten: angehalten' ((Wait3 "Wartet auf dich: nichts`nIch warte auf den Lauf.").Count -eq 1)
+Assert 'Warten mit lebender Wache: frei' ((Wait3 'Ich warte auf den GitHub-Lauf.' $live1).Count -eq 0)
+
+Write-Host '(3b) GitHub-Lauf aktiv (Regel 3 B, Attrappe statt Netz)'
+$script:ciCalls = 0
+$ciYes = { $script:ciCalls++; $true }
+$ciNo = { $script:ciCalls++; $false }
+Assert 'Lauf aktiv, Text ohne Warten, keine Wache: angehalten' (@(Test-AnswerRules 'Alles erledigt.' @() @() $ciYes).Count -eq 1)
+Assert 'Lauf aktiv mit lebender Wache: frei' (@(Test-AnswerRules 'Alles erledigt.' @() $live1 $ciYes).Count -eq 0)
+Assert 'kein Lauf aktiv: frei' (@(Test-AnswerRules 'Alles erledigt.' @() @() $ciNo).Count -eq 0)
+$script:ciCalls = 0
+[void](Test-AnswerRules 'Ich warte auf den Lauf.' @() @() $ciYes)
+[void](Test-AnswerRules 'Alles erledigt.' @() $live1 $ciYes)
+Assert 'GitHub wird nur gefragt, wenn Text und Wache nichts entscheiden' ($script:ciCalls -eq 0)
+Assert 'ohne Attrappe und Wache: frei (Standard fragt nicht)' (@(Test-AnswerRules 'Alles erledigt.' @()).Count -eq 0)
+
+Write-Host '(4) Lebende Hintergrund-Aufgaben aus dem Protokoll'
 function J($o) { return ($o | ConvertTo-Json -Depth 8 -Compress) }
+function ToolUse([string]$Id, [string]$Name, [hashtable]$In, [string]$Ts = '2026-11-30T10:00:00.000Z', [bool]$Side = $false) {
+    return J @{ type = 'assistant'; isSidechain = $Side; timestamp = $Ts; message = @{ content = @(@{ type = 'tool_use'; id = $Id; name = $Name; input = $In }) } }
+}
+function ToolRes([string]$Id, [string]$Text, [hashtable]$Meta = $null) {
+    $e = @{ type = 'user'; message = @{ content = @(@{ type = 'tool_result'; tool_use_id = $Id; content = $Text }) } }
+    if ($Meta) { $e.toolUseResult = $Meta }
+    return J $e
+}
+function Notify([string]$Id, [string]$TaskId, [string]$Status) {
+    return J @{ type = 'user'; message = @{ role = 'user'; content = "<task-notification>`n<task-id>$TaskId</task-id>`n<tool-use-id>$Id</tool-use-id>`n<status>$Status</status>`n<summary>fertig</summary>`n</task-notification>" } }
+}
+function Live([string[]]$L, [datetime]$Now = (Get-Date)) { return ,@(Get-LiveBackgroundTasks $L $Now) }
+$bgPs = ToolUse 'toolu_a' 'PowerShell' @{ command = 'x'; run_in_background = $true }
+$bgRes = ToolRes 'toolu_a' 'Command running in background with ID: bx1. Output is being written to: c:\x.output' @{ backgroundTaskId = 'bx1' }
+$fg = ToolUse 'toolu_f' 'Bash' @{ command = 'x'; run_in_background = $false }
+Assert 'Start mit run_in_background: lebt' ((Live @($bgPs, $bgRes)).Count -eq 1)
+Assert 'run_in_background false: keine Aufgabe' ((Live @($fg)).Count -eq 0)
+Assert 'Start im Unter-Agent zaehlt nicht' ((Live @((ToolUse 'toolu_s' 'Bash' @{ run_in_background = $true } '2026-11-30T10:00:00.000Z' $true))).Count -eq 0)
+Assert 'Notification completed (tool-use-id): erledigt' ((Live @($bgPs, $bgRes, (Notify 'toolu_a' 'bx1' 'completed'))).Count -eq 0)
+Assert 'Notification failed: erledigt' ((Live @($bgPs, $bgRes, (Notify 'toolu_a' 'bx1' 'failed'))).Count -eq 0)
+Assert 'Notification killed: erledigt' ((Live @($bgPs, $bgRes, (Notify 'toolu_a' 'bx1' 'killed'))).Count -eq 0)
+Assert 'Notification nur mit task-id: erledigt' ((Live @($bgPs, $bgRes, (Notify 'toolu_zzz' 'bx1' 'completed'))).Count -eq 0)
+Assert 'Notification running: lebt weiter' ((Live @($bgPs, $bgRes, (Notify 'toolu_a' 'bx1' 'running'))).Count -eq 1)
+Assert 'Notification einer anderen Aufgabe: lebt weiter' ((Live @($bgPs, $bgRes, (Notify 'toolu_other' 'bq9' 'completed'))).Count -eq 1)
+$quoted = J @{ type = 'user'; message = @{ content = 'Bitte lies <task-notification><tool-use-id>toolu_a</tool-use-id><status>completed</status> nach' } }
+Assert 'zitierte Notification mitten im Text zaehlt nicht' ((Live @($bgPs, $bgRes, $quoted)).Count -eq 1)
+$stop = ToolUse 'toolu_t' 'TaskStop' @{ task_id = 'bx1' }
+Assert 'TaskStop mit task_id des Starts: erledigt' ((Live @($bgPs, $bgRes, $stop)).Count -eq 0)
+Assert 'TaskStop einer anderen Aufgabe: lebt weiter' ((Live @($bgPs, $bgRes, (ToolUse 'toolu_t' 'TaskStop' @{ task_id = 'bq9' }))).Count -eq 1)
+$agent = ToolUse 'toolu_g' 'Agent' @{ prompt = 'x'; run_in_background = $true }
+$agentRes = ToolRes 'toolu_g' "Async agent launched successfully.`nagentId: ag77 (internal ID)" @{ isAsync = $true; agentId = 'ag77' }
+Assert 'Agent im Hintergrund: lebt, TaskStop ueber agentId beendet' ((Live @($agent, $agentRes)).Count -eq 1 -and (Live @($agent, $agentRes, (ToolUse 'toolu_t' 'TaskStop' @{ task_id = 'ag77' }))).Count -eq 0)
+Assert 'Monitor ohne Flag: lebt' ((Live @((ToolUse 'toolu_m' 'Monitor' @{ command = 'x' }))).Count -eq 1)
+Assert 'Monitor per Notification erledigt' ((Live @((ToolUse 'toolu_m' 'Monitor' @{ command = 'x' }), (Notify 'toolu_m' 'bm1' 'completed'))).Count -eq 0)
+$nBody = "<task-notification>`n<task-id>bx1</task-id>`n<tool-use-id>toolu_a</tool-use-id>`n<status>completed</status>`n</task-notification>"
+$nQueue = J @{ type = 'queue-operation'; operation = 'enqueue'; content = $nBody }
+$nAttach = J @{ type = 'attachment'; attachment = @{ type = 'queued_command'; prompt = $nBody } }
+Assert 'Notification als queue-operation: erledigt' ((Live @($bgPs, $bgRes, $nQueue)).Count -eq 0)
+Assert 'Notification als queued_command-Anhang: erledigt' ((Live @($bgPs, $bgRes, $nAttach)).Count -eq 0)
+$wake = ToolUse 'toolu_w' 'ScheduleWakeup' @{ delaySeconds = 600; prompt = 'x' } '2026-11-30T10:00:00.000Z'
+$utc = [System.Globalization.DateTimeStyles]::RoundtripKind
+Assert 'ScheduleWakeup vor Ablauf: lebt' ((Live @($wake) ([datetime]::Parse('2026-11-30T10:05:00Z', [cultureinfo]::InvariantCulture, $utc))).Count -eq 1)
+Assert 'ScheduleWakeup nach Ablauf: erledigt' ((Live @($wake) ([datetime]::Parse('2026-11-30T10:20:00Z', [cultureinfo]::InvariantCulture, $utc))).Count -eq 0)
+
+Write-Host '(4b) Wache aus frueherem Zug'
+$u1 = J @{ type = 'user'; message = @{ role = 'user'; content = 'warte auf den Lauf' } }
+$u2 = J @{ type = 'user'; message = @{ role = 'user'; content = 'und?' } }
+$waitAnswer = J @{ type = 'assistant'; message = @{ content = @(@{ type = 'text'; text = 'Ich warte auf den GitHub-Lauf.' }) } }
+$all = @($u1, $bgPs, $bgRes, $u2, $waitAnswer)
+$t = Get-AnswerTurn $all
+Assert 'Start liegt nicht im letzten Zug' (@($t.Tools).Count -eq 0)
+Assert 'Wache aus frueherem Zug gefunden, Antwort frei' ((Live $all).Count -eq 1 -and @(Test-AnswerRules $t.Answer $t.Tools (Live $all) { $false }).Count -eq 0)
+$all = @($u1, $bgPs, $bgRes, (Notify 'toolu_a' 'bx1' 'completed'), $u2, $waitAnswer)
+Assert 'Wache erledigt, Warten angekuendigt: angehalten' (@(Test-AnswerRules $t.Answer $t.Tools (Live $all) { $false }).Count -eq 1)
+$all = @($u1, $waitAnswer)
+Assert 'nie eine Wache gestartet: angehalten' (@(Test-AnswerRules $t.Answer $t.Tools (Live $all) { $false }).Count -eq 1)
+
+Write-Host '(5) Zug aus dem Protokoll'
 $userText = J @{ type = 'user'; message = @{ role = 'user'; content = 'mach die Vorschau' } }
 $open = J @{ type = 'assistant'; message = @{ content = @(@{ type = 'tool_use'; name = 'Artifact'; input = @{ action = 'open' } }) } }
 $result = J @{ type = 'user'; message = @{ content = @(@{ type = 'tool_result'; content = 'ok' }) } }
@@ -50,7 +140,7 @@ Assert 'Oeffnen nur im frueheren Zug: angehalten (Gegenprobe)' (@($t.Tools).Coun
 $t = Get-AnswerTurn @($userText, $side, $answer)
 Assert 'Unter-Agent zaehlt nicht als Oeffnen' (@($t.Tools).Count -eq 0)
 
-Write-Host '(4) Hook-Ausgabe'
+Write-Host '(6) Hook-Ausgabe'
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('ag_' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.jsonl')
 try {
     [System.IO.File]::WriteAllLines($tmp, [string[]]@($userText, $answer), [System.Text.UTF8Encoding]::new($false))
@@ -60,6 +150,24 @@ try {
     [System.IO.File]::WriteAllLines($tmp, [string[]]@($userText, $open, $result, $answer), [System.Text.UTF8Encoding]::new($false))
     $o = & (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $PSScriptRoot 'answer_guard.ps1') -Transcript $tmp -Force | Out-String
     Assert 'Hook still bei richtiger Antwort' (-not $o.Trim())
+    $hook = Join-Path $PSScriptRoot 'answer_guard.ps1'; $ps = (Get-Process -Id $PID).Path
+    [System.IO.File]::WriteAllLines($tmp, [string[]]@($u1, $waitAnswer), [System.Text.UTF8Encoding]::new($false))
+    $o = & $ps -NoProfile -File $hook -Transcript $tmp -Force | Out-String
+    $j = $null; try { $j = $o | ConvertFrom-Json } catch { }
+    Assert 'Hook haelt Warten ohne Wache an (Meldung nennt den Weg)' ($j -and $j.decision -eq 'block' -and $j.reason -match 'check_ci_status')
+    [System.IO.File]::WriteAllLines($tmp, [string[]]@($u1, $bgPs, $bgRes, $u2, $waitAnswer), [System.Text.UTF8Encoding]::new($false))
+    $o = & $ps -NoProfile -File $hook -Transcript $tmp -Force | Out-String
+    Assert 'Hook still bei Warten mit Wache aus frueherem Zug' (-not $o.Trim())
+    [System.IO.File]::WriteAllLines($tmp, [string[]]@($u1, $bgPs, $bgRes, (Notify 'toolu_a' 'bx1' 'completed'), $u2, $waitAnswer), [System.Text.UTF8Encoding]::new($false))
+    $o = & $ps -NoProfile -File $hook -Transcript $tmp -Force | Out-String
+    Assert 'Hook haelt an, wenn die Wache erledigt ist' ($o -match 'ANTWORT-SPERRE')
+    [System.IO.File]::WriteAllLines($tmp, [string[]]@($userText, (J @{ type = 'assistant'; message = @{ content = @(@{ type = 'text'; text = 'Alles erledigt.' }) } })), [System.Text.UTF8Encoding]::new($false))
+    $o = & $ps -NoProfile -File $hook -Transcript $tmp -Force -Ci yes | Out-String
+    Assert 'Hook haelt an bei aktivem GitHub-Lauf ohne Wache (-Ci yes)' ($o -match 'GitHub')
+    $o = & $ps -NoProfile -File $hook -Transcript $tmp -Force -Ci no | Out-String
+    Assert 'Hook still ohne aktiven GitHub-Lauf (-Ci no)' (-not $o.Trim())
+    $o = & $ps -NoProfile -File $hook -Transcript $tmp -Force | Out-String
+    Assert 'Test-Modus -Force fragt GitHub nicht' (-not $o.Trim())
 } finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
 
 Write-Host "answer_guard_test: $($script:passes) bestanden, $($script:fails) fehlgeschlagen."

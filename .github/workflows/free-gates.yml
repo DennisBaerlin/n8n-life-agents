@@ -43,6 +43,7 @@ on:
 
 permissions:
   contents: read
+  packages: read   # Docker-Hub-Spiegel auf ghcr.io (.github/actions/hub-mirror)
 
 concurrency:
   group: free-gates-${{ github.workflow }}-${{ github.ref }}-${{ inputs.suites }}
@@ -66,6 +67,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false   # der Lauf pusht nie
+
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
 
       - name: Job-Liste aus run_free_gates.ps1
         id: suites
@@ -92,6 +96,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
 
       - name: Cache-Schluessel
         id: key
@@ -140,6 +147,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
 
       # Kein fail-on-cache-miss: fehlt das Paket (zwei Laeufe speicherten gleichzeitig), installiert der Bootstrap kalt.
       - name: Paket aus dem Cache
@@ -212,6 +222,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
+
       # Der Verbund vor der Sicherung kommt aus dem Paket von stack-seed (die frische Installation im Roundtrip bleibt kalt);
       # fehlt das Paket, installiert der Bootstrap kalt wie vorher.
       - name: Paket aus dem Cache
@@ -282,6 +295,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
 
       - name: DB-Suite
         shell: pwsh

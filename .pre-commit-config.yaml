@@ -573,6 +573,22 @@ repos:
         pass_filenames: false
         files: ^scripts/(standin_lint|dev/standin_lint_test|lib/test_common)\.ps1$
 
+      - id: ci-hub-lint
+        priority: 10
+        name: ci_hub_lint (no Docker Hub pull in CI - every Linux job using Docker goes through the ghcr.io mirror step, service containers from ghcr.io with credentials, no client tool on a Hub reference)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ci_hub_lint.ps1
+        pass_filenames: false
+        files: ^(\.github/|scripts/|tests/|provisioning/)
+
+      - id: ci-images-test
+        priority: 10
+        name: ci_images_test (mirror list derived from the tree, mirror tags without clash, ci_hub_lint green on the tree and red per rule; no network, no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_images_test.ps1
+        pass_filenames: false
+        files: ^(scripts/(ci_images|ci_hub_lint|lib/ci_images|dev/ci_images_test)\.ps1|scripts/ci/hub_mirror\.sh|\.github/|provisioning/compose/compose\.yml|.*Dockerfile)$
+
       - id: size-lint
         priority: 10
         name: size_lint (ceilings for file sizes, for tools and tool descriptions per agent and for sticky notes; new ones stay below the limits, recorded ceilings only shrink)

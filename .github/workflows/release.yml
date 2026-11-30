@@ -27,11 +27,16 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write   # gh release create/upload braucht Schreibrecht auf Releases
+      packages: read    # Docker-Hub-Spiegel (.github/actions/hub-mirror)
     steps:
       - name: Checkout (Tag-Commit)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false   # git archive needs no git creds; gh uses GH_TOKEN env
+
+      # Die Skripte des Jobs laden Bibliotheken mit Docker-Aufrufen (scripts/lib/release_images.ps1): auch hier kein Docker Hub.
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
 
       # Docker-Verbund: compose.yml muss am Tag den Release-Pin des master tragen (scripts/build_master_image.ps1 vor dem Tag,
       # Form in scripts/lib/release_images.ps1). Ohne Pin startete die App nicht, und ein Update im Verbund braeche ab.

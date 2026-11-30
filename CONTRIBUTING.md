@@ -265,6 +265,16 @@ gates either (they need the substrate); run the one matching the surface you tou
 
 [.github/workflows/free-gates.yml](.github/workflows/free-gates.yml) runs the same suites plus `db_test` on GitHub: PowerShell 7 on Linux, on the Docker stack, one runner per slice of the suite groups (short suites share a stack, long ones run in parts; cut by `|` in `run_free_gates.ps1`, listed by `-ListJobs`; a slice stays below a fixed budget of estimated minutes). One job installs the stack once and every slice restores it from a cache (`scripts/dev/test_stack_seed.ps1`). Invented values instead of secrets. A closing `job-budget` job in `ci`, `free-gates` and `genericity` warns about long jobs and fails a run whose job runs far too long (limits in the head of `scripts/ci_job_budget.ps1`); `scripts/dev/gate_timing_report.ps1` compares the latest runs with their history. It starts on every push to `main` and every pull request, unless the change only touches root `*.md`, `**/CLAUDE.md`, `docs/**` or `.claude/**`; start it by hand with `gh workflow run free-gates.yml --ref <branch>`. It is not a required check. **Only a local run covers** Windows PowerShell 5.1, the real Telegram test bot, the real Anthropic API (case (h) of `llm_gateway_test.ps1`) and the LLM-cost suites.
 
+**No Docker Hub in CI.** Docker Hub limits anonymous pulls per runner address, so CI jobs never pull from it.
+[mirror-images.yml](.github/workflows/mirror-images.yml) is the only place that reaches it. It runs weekly, on a push that touches an
+image source, and by hand (`gh workflow run mirror-images.yml --ref <branch>`). It copies every third-party image the tree names to
+`ghcr.io/<owner>/mirror/<Docker Hub path>` with the same digest (`scripts/ci_images.ps1`; the list is derived by
+`scripts/lib/ci_images.ps1`, never typed). Every Linux job that uses Docker starts with the step `./.github/actions/hub-mirror`:
+Docker pulls Docker Hub images through the mirror, and Docker Hub itself is blocked for the rest of the job
+(`scripts/ci/hub_mirror.sh`). `scripts/ci_hub_lint.ps1` keeps it that way. When a push pins a new image, the same push starts the
+mirror workflow, and the step waits up to 15 minutes for every pinned image to arrive (`scripts/ci_images.ps1 -Preflight`). Local
+machines and the installer are unchanged.
+
 ### `--no-verify`
 
 `git push --no-verify` (or `git commit --no-verify`) bypasses the hooks. **Emergency only.** A red

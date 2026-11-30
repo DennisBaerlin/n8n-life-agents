@@ -28,6 +28,7 @@ on:
 # Least privilege: this job only reads the tree + drives a local container.
 permissions:
   contents: read
+  packages: read   # Docker-Hub-Spiegel auf ghcr.io (.github/actions/hub-mirror)
 
 concurrency:
   group: genericity-${{ github.workflow }}-${{ github.ref }}
@@ -54,13 +55,6 @@ jobs:
           - { reach: tunnel, leg: main }
           - { reach: tunnel, leg: noop }
           - { reach: fritzbox, leg: all }
-    # Wie ein Release: der master kommt per Digest aus einem Register (hier ein lokales registry:2) ueber den Release-Pin in
-    # compose.yml, ohne LA_MASTER_IMAGE in der Umgebung (Form: scripts/lib/release_images.ps1).
-    services:
-      registry:
-        image: registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
-        ports:
-          - 127.0.0.1:5000:5000
     env:
       LA_PROJECT: ci-lifeagents
       LA_EDGE_PORT: '5880'
@@ -70,6 +64,20 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
+        with:
+          images: 'alpine:3.20 busybox:1.37'   # nur in den Schritten genannt (Nachbar, Rueckfall)
+
+      # Wie ein Release: der master kommt per Digest aus einem Register (hier ein lokales registry:2) ueber den Release-Pin in
+      # compose.yml, ohne LA_MASTER_IMAGE in der Umgebung (Form: scripts/lib/release_images.ps1). Ein Schritt statt Dienst-Container:
+      # den startete GitHub vor dem Spiegel-Schritt, also an ihm vorbei.
+      - name: Local registry for the master image
+        run: |
+          docker run -d --name ci-registry --restart always -p 127.0.0.1:5000:5000 registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 >/dev/null
+          for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:5000/v2/ >/dev/null 2>&1 && exit 0; sleep 1; done
+          echo "FAIL Register antwortet nicht"; exit 1
 
       - name: Build the master image from the release tree, push, write the release pin
         run: |
@@ -502,13 +510,6 @@ jobs:
       fail-fast: false
       matrix:
         leg: [ops, rollback, proxy, packages, aborts, watch-loop, watch-sleep, restart]
-    # Das neue master-Image kommt wie im Release aus einem Register (Digest in der compose.yml des Release-Baums); die Auftrags-
-    # Schritte laden es von hier.
-    services:
-      registry:
-        image: registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
-        ports:
-          - 127.0.0.1:5000:5000
     env:
       LA_PROJECT: ci-ops
       LA_EDGE_PORT: '5890'
@@ -521,6 +522,20 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
+        with:
+          images: 'alpine:3.20 busybox:1.37'   # nur in den Schritten genannt (Nachbar, Rueckfall)
+
+      # Das neue master-Image kommt wie im Release aus einem Register (Digest in der compose.yml des Release-Baums); die Auftrags-
+      # Schritte laden es von hier. Ein Schritt statt Dienst-Container:
+      # den startete GitHub vor dem Spiegel-Schritt, also an ihm vorbei.
+      - name: Local registry for the master image
+        run: |
+          docker run -d --name ci-registry --restart always -p 127.0.0.1:5000:5000 registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 >/dev/null
+          for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:5000/v2/ >/dev/null 2>&1 && exit 0; sleep 1; done
+          echo "FAIL Register antwortet nicht"; exit 1
 
       - name: Build master images (a = release tree, b = newer, c = broken, d = setup fails after the backup)
         run: |
@@ -1198,14 +1213,14 @@ jobs:
   linux-setup:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      CRANE_VERSION: v0.22.1
-      CRANE_SHA256: 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
 
       - name: Build the master image from the release tree and serve it from a registry that outlives Docker (crane)
         run: |
@@ -1215,10 +1230,8 @@ jobs:
           crlf="$(docker run --rm --entrypoint sh ci/master:ci -c "grep -rlI \"\$(printf '\r')\" /opt/lifeagents/provisioning || true")"
           [ -z "$crlf" ] || { echo "FAIL CRLF im master-Image:"; echo "$crlf"; exit 1; }
           docker save -o "$RUNNER_TEMP/master.tar" ci/master:ci
-          mkdir -p "$RUNNER_TEMP/crane" "$RUNNER_TEMP/registry"
-          curl -fsSL "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz" -o "$RUNNER_TEMP/crane.tgz"
-          echo "${CRANE_SHA256}  $RUNNER_TEMP/crane.tgz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/crane.tgz" -C "$RUNNER_TEMP/crane" crane
+          mkdir -p "$RUNNER_TEMP/registry"
+          bash scripts/ci/install_crane.sh "$RUNNER_TEMP/crane"
           # Der Service-Container eines Jobs lebt in Docker und ginge mit ihm unter: die Registry ist ein Prozess ohne Docker.
           nohup "$RUNNER_TEMP/crane/crane" registry serve --address 127.0.0.1:5001 --disk "$RUNNER_TEMP/registry" > "$RUNNER_TEMP/crane.log" 2>&1 &
           for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:5001/v2/ >/dev/null 2>&1 && break; sleep 1; done
@@ -1245,6 +1258,11 @@ jobs:
           if command -v dockerd >/dev/null 2>&1; then echo "FAIL dockerd ist noch da"; exit 1; fi
           # Die Registry (ein Prozess ohne Docker) muss das Entfernen und die Schritte danach ueberleben.
           curl -fsS http://127.0.0.1:5001/v2/ >/dev/null || { echo "FAIL die Registry laeuft nicht mehr"; tail -20 "$RUNNER_TEMP/crane.log"; exit 1; }
+
+      # Das Entfernen nahm /etc/docker mit: das frische Docker von setup.sh soll wieder ueber den Spiegel laden (nginx laeuft weiter,
+      # die Hub-Sperre in /etc/hosts bleibt). Kein Docker-Paket, also bleibt der Server kalt.
+      - name: Docker Hub mirror for the Docker that setup.sh installs
+        run: bash scripts/ci/hub_mirror.sh config
 
       - name: setup.sh on the cold server (installs Docker, starts the stack, prints the SSH command, unit enabled)
         run: |

@@ -2138,6 +2138,27 @@ rs_prov() (
 )
 eq RS.provision-bricht-vor-jeder-aenderung-ab '1|master_image|false|0|satz' "$(rs_prov)"
 
+# UV: provision.sh laeuft unter set -u. Eine GROSS geschriebene Variable, die provision.sh oder eine lib ohne Vorgabe liest,
+# aber nirgends setzt, bricht die echte Installation mit „unbound variable“ ab (Fund: entfernter Schalter, Abfrage blieb).
+# Statisch, in Sekunden; der echte Weg ist der kalte Verbund-Lauf (genericity compose-stack-cold).
+uv_unset() (
+  local files=("$ROOT"/provisioning/provision.sh "$ROOT"/provisioning/lib/*.sh) all used v bare
+  # Bewusst von aussen gesetzt (Antwort-Datei, Umgebung des Kerns/der Tests) oder kein Shell-Wert: jq-Namen ($ARGS, $ENV in
+  # jq-Programmen), Deskriptor-Variablen aus `exec {SC_OUT}>` des Kerns.
+  local allow=' ARGS ENV SC_IN SC_OUT OWNER_FIRST_NAME OWNER_LAST_NAME OWNER_BIRTH_DATE BACKUP_PARENT_DIR LA_PG_IMAGE LA_TS_HOSTNAME LIFEAGENTS_TELEGRAM_API TEST_HARNESS_SECRET '
+  local builtin=' HOME PATH PWD UID EUID TERM TMPDIR LANG LC_ALL BASH_SOURCE LINENO RANDOM SECONDS USER BASH_SUBSHELL OSTYPE IFS PPID FUNCNAME PIPESTATUS REPLY BASH_REMATCH OPTARG OPTIND BASHPID HOSTNAME SHELL COLUMNS LINES '
+  all="$(cat "${files[@]}")"
+  used="$(grep -hoE '\$\{?[A-Z][A-Z0-9_]{2,}\}?' "${files[@]}" | grep -v -- '-' | tr -d '${}' | sort -u)"
+  for v in $used; do
+    case "$builtin$allow" in *" $v "*) continue ;; esac
+    bare="$(grep -nE "\\\$$v([^A-Za-z0-9_:+=?-]|\$)|\\\$\\{$v\\}" "${files[@]}" | grep -vE '^\S+:[0-9]+:\s*#' | head -n1)"
+    [ -n "$bare" ] || continue
+    printf '%s\n' "$all" | grep -qE "(^|[^A-Za-z0-9_])$v=|read [^;|]*\\b$v\\b|for $v in|(local|declare|export|readonly)( -[a-zA-Z]+)* [^;]*\\b$v\\b|unset $v" && continue
+    printf '%s ' "$v"
+  done
+)
+eq UV.keine-ungesetzte-variable '' "$(uv_unset)"
+
 # BL: Datenbank-Grundstand (schema_baseline_guard, lib/apply_schema.sh): eine Installation unter der Baseline bricht vor
 # der ersten Aenderung ab (master_image, changed=false, Satz nennt den Pflicht-Zwischenstand); ohne Postgres, ohne Fund
 # laeuft der Lauf weiter. Die Abfrage selbst gegen ein echtes Ledger: Probe im Bericht der Baseline (p6-db).

@@ -311,8 +311,7 @@ main() {
     esac
   fi
   # Gesetz Versionsnummer (common.sh): ein Release-Lauf ohne Nummer nimmt die des laufenden Abbilds oder bricht hier ab.
-  # --apply-network schreibt keine VERSION und bleibt so auch fuer einen Stand ohne Nummer moeglich.
-  if [ "$APPLY_NETWORK" -ne 1 ]; then release_tag_resolve "$PROFILE"; fi
+  release_tag_resolve "$PROFILE"
 
   # Internet-Adresse: load_install_env hat DOMAIN normalisiert (eine Regel fuer alle Eingabewege). Steht in core.env
   # dieselbe Adresse nur anders geschrieben (https://name:443/), wird sie einmal korrigiert zurueckgeschrieben (danach

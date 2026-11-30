@@ -12,15 +12,15 @@
 # Nutzer: Hook-Verteiler (.claude/hooks/lib/guard_dispatch.ps1). Test: scripts/dev/rule_guards_test.ps1.
 
 . (Join-Path $PSScriptRoot 'owner_vermerk.ps1')
+. (Join-Path $PSScriptRoot 'ui_text_review.ps1')
 
 $script:ProtectedMergeTarget = '^(main|master|integ(/.+)?)$'
 
-# Nutzer-Oberflaeche: was der Owner sieht. Textkatalog und Bild-Karten (wie scripts/lib/ui_text_review.ps1), Mini-App,
-# Wizard-Oberflaeche, Desktop-Oberflaeche, Doku-Site.
+# Nutzer-Oberflaeche: was der Owner sieht. Alle Nutzer-Texte (Test-UiTextPath) und dazu Stile und Bilder von Mini-App, Wizard
+# und Desktop, App-Funktionen und die Doku-Site.
 function Test-UiSurfacePath([string]$Path) {
     $p = $Path -replace '\\', '/'
-    if ($p -match '^packages/[^/]+/locales/[^/]+\.json$') { return $true }
-    if ($p -match '^packages/core/build/cards/' -and $p -notmatch '^packages/core/build/cards/(tokens\.mjs$|examples/)') { return $true }
+    if (Test-UiTextPath $p) { return $true }
     if ($p -match '^packages/[^/]+/build/app/') { return $true }
     if ($p -match '^packages/[^/]+/db/migrations/R__fn_app_[^/]+\.sql$') { return $true }
     if ($p -match '^provisioning/wizard/(ui/|flow\.js$)') { return $true }

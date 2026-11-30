@@ -1628,7 +1628,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/rule_guards_test.ps1
         pass_filenames: false
-        files: ^scripts/(lib/(rule_guards|owner_vermerk|git_sandbox)|dev/(rule_guards_test|owner_vermerk))\.ps1$
+        files: ^scripts/(lib/(rule_guards|owner_vermerk|ui_text_review|git_sandbox)|dev/(rule_guards_test|owner_vermerk))\.ps1$
 
       - id: scheduled-task-check-test
         priority: 10

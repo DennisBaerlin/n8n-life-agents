@@ -3,15 +3,23 @@
 # Nutzer laden: scripts/ui_text_review_stamp.ps1 (Stempel), scripts/dev/build_text_review.ps1 (Text-Vorschau),
 # scripts/privacy_outgoing.ps1 -Check (Sperre vor jedem Push). Test: scripts/dev/ui_text_review_stamp_test.ps1.
 #
-# Nutzer-Texte = der Textkatalog (feste Nutzertexte stehen nur dort, ui_literal_lint; auch die Mini-App liest ihn) und die
-# Vorlagen der Bild-Karten (ohne die erzeugten Farben tokens.mjs und die Beispieldaten). Mini-App-, Wizard- und Doku-Dateien haben
-# ihren eigenen Ablauf in /ui-task bzw. /docs-task.
+# Nutzer-Texte = der Textkatalog (feste Nutzertexte stehen nur dort, ui_literal_lint; auch die Mini-App liest ihn), die
+# Vorlagen der Bild-Karten (ohne die erzeugten Farben tokens.mjs und die Beispieldaten) und die Text-Dateien der Oberflaechen von
+# Mini-App, Wizard und Desktop-App (html/js/json/md/txt, ohne Stile und Bilder: die prueft die Owner-Abnahme). Doku-Dateien haben
+# ihren eigenen Ablauf in /docs-task.
 # Stempel: .local/ui_text_review_stamps/<commit>.json im Haupt-Checkout, {commit, base, ...}. Ein Stempel deckt jeden Commit X mit
 # base < X <= commit. Merge-Commits zaehlen nur, wenn ihr kombinierter Diff (--cc, also eine Konflikt-Aufloesung) Nutzer-Texte aendert.
 
 function Test-UiTextPath([string]$Path) {
     if ($Path -match '^packages/[^/]+/locales/[^/]+\.json$') { return $true }
+    if (Test-UiTextSurfaceFile $Path) { return $true }
     return $Path -match '^packages/core/build/cards/' -and $Path -notmatch '^packages/core/build/cards/(tokens\.mjs$|examples/)'
+}
+
+# Text-Dateien der Oberflaechen Mini-App, Wizard, Desktop-App; die Vorschau zeigt ihren Diff (kein Schluessel-Katalog).
+function Test-UiTextSurfaceFile([string]$Path) {
+    if ($Path -notmatch '\.(html|js|mjs|json|md|txt)$') { return $false }
+    return ($Path -match '^packages/[^/]+/build/app/' -or $Path -match '^provisioning/wizard/(ui/|flow\.js$)' -or $Path -match '^provisioning/desktop/ui/')
 }
 
 function Get-UiTextStampDir([string]$MainRoot) { Join-Path $MainRoot '.local\ui_text_review_stamps' }

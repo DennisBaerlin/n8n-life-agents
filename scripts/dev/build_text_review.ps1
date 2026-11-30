@@ -44,9 +44,20 @@ foreach ($k in $changes.keys) {
     $l.Add(''); $l.Add('Vorher:'); $l.Add(''); $l.Add((Format-UiText $k.before))
     $l.Add(''); $l.Add('Nachher:'); $l.Add(''); $l.Add((Format-UiText $k.after))
 }
-if ($changes.files.Count -gt 0) {
+# Oberflaechen-Dateien (Mini-App, Wizard, Desktop) haben keinen Schluessel-Katalog: Der Pruef-Agent liest ihre Text-Aenderung als Diff.
+$surface = @($changes.files | Where-Object { Test-UiTextSurfaceFile $_ })
+foreach ($f in $surface) {
+    $l.Add(''); $l.Add("## Datei: $f"); $l.Add('')
+    $l.Add('- Wann kommt das: <ausfuellen: Ausloeser = Bildschirm oder Schritt, wo der Text steht>')
+    $l.Add('- Wer sieht es: <ausfuellen: Rolle>')
+    $l.Add(''); $l.Add('Aenderung (- vorher, + nachher):'); $l.Add(''); $l.Add('```diff')
+    foreach ($d in @(& git -C $RepoRoot -c core.quotepath=off diff --no-color -U2 $baseSha $head -- $f | Where-Object { $_ -notmatch '^(diff --git|index |--- |\+\+\+ |new file mode|deleted file mode)' })) { $l.Add([string]$d) }
+    $l.Add('```')
+}
+$rest = @($changes.files | Where-Object { $surface -notcontains $_ })
+if ($rest.Count -gt 0) {
     $l.Add(''); $l.Add('## Weitere geaenderte Dateien (Uebersetzungen, Karten-Vorlagen)'); $l.Add('')
-    foreach ($f in $changes.files) { $l.Add("- $f") }
+    foreach ($f in $rest) { $l.Add("- $f") }
 }
 $dir = Join-Path $RepoRoot ".local\ui_review\$Name\nachher"
 New-Item -ItemType Directory -Force $dir | Out-Null

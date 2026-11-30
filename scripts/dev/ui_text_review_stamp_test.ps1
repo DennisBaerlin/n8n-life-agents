@@ -203,6 +203,30 @@ try {
     Write-SandboxFile 'packages\core\build\cards\tokens.mjs' "export const ink = '#000';`n"
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'farben')
     Assert-Check 'Erzeugte Farben der Karten (tokens.mjs): kein Laien-Stempel noetig' 'feat/f' $false
+
+    Write-Host 'Oberflaechen-Texte (Mini-App, Wizard, Desktop):'
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/w', 'main')
+    Write-SandboxFile 'provisioning\wizard\ui\start.html' "<p>Willkommen.</p>`n<p>Neuer Satz WIZ_TEXT</p>`n"
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'wizard-text')
+    Assert-Check 'Wizard-Text ohne Laien-Stempel: gesperrt' 'feat/w' $true
+    Build-Review
+    $texte = [System.IO.File]::ReadAllText((Join-Path $review 'texte.md'), $u8)
+    Assert-True 'Vorschau zeigt den Wizard-Text als Diff' ($texte.Contains('## Datei: provisioning/wizard/ui/start.html') -and $texte.Contains('+<p>Neuer Satz WIZ_TEXT</p>') -and $texte -notmatch 'diff --git')
+    Complete-Review "Keine Meldung.`nGeprüft: 0 Bilder, 1 Texte`n"
+    $r = Invoke-Stamp
+    Assert-True 'Wizard-Text geprueft: Stempel' ($r.code -eq 0) "(Exit $($r.code): $($r.out))"
+    Assert-Check 'Wizard-Text mit Laien-Stempel: frei' 'feat/w' $false
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/a', 'main')
+    Write-SandboxFile 'packages\core\build\app\style.css' "body { color: red; }`n"
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'app-stil')
+    Assert-Check 'Mini-App-Stil (css): kein Laien-Stempel noetig' 'feat/a' $false
+    Write-SandboxFile 'packages\core\build\app\screen.js' "export const t = 'Dein Konto';`n"
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'app-text')
+    Assert-Check 'Mini-App-Text (js): gesperrt' 'feat/a' $true
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/d', 'main')
+    Write-SandboxFile 'provisioning\desktop\ui\index.html' "<h1>Start</h1>`n"
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'desktop-text')
+    Assert-Check 'Desktop-Text: gesperrt' 'feat/d' $true
 } finally {
     if ($Keep) { Write-Host "Sandbox: $sandbox" } else { Remove-Item $sandbox, $bare -Recurse -Force -ErrorAction SilentlyContinue }
 }

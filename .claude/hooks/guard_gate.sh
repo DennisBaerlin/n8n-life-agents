@@ -26,7 +26,7 @@ IFS= read -r -d '' GG_IN
 GG_MODE=${1:-shell}
 GG_DIR=${BASH_SOURCE[0]%[/\\]*}
 [[ $GG_DIR == "${BASH_SOURCE[0]}" ]] && GG_DIR=.
-GG_WORDS='git|gh|push|tag|commit|stamp|curl|wget|invoke|irm|iwr|iex|icm|grant|sh|bash|cmd|com|bat|vbs|wsf|wscript|cscript|exe|ps1|psm1|py|js|powershell|pwsh|wsl|node|perl|ruby|php|docker|npm|npx|pnpm|yarn|make|eval|exec|source|xargs|env|start|alias|function|base64|encod|n8n_test|orch_test|e2e_test|judge_eval|multiturn_test|monitor_probe|llm_pause_probe|reset_dev_instance|conversation_test|build|app|locales|manifest'
+GG_WORDS='git|gh|push|tag|commit|stamp|scp|sftp|ftp|rsync|pscp|plink|curl|wget|invoke|irm|iwr|iex|icm|grant|sh|bash|cmd|com|bat|vbs|wsf|wscript|cscript|exe|ps1|psm1|py|js|powershell|pwsh|wsl|node|perl|ruby|php|docker|npm|npx|pnpm|yarn|make|eval|exec|source|xargs|env|start|alias|function|base64|encod|n8n_test|orch_test|e2e_test|judge_eval|multiturn_test|monitor_probe|llm_pause_probe|reset_dev_instance|conversation_test|build|app|locales|manifest'
 
 # Exit 0 = sicher harmlos (ueberspringen), sonst volle Pruefung.
 gg_skip() {

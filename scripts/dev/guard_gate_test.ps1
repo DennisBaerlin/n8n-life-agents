@@ -129,6 +129,22 @@ try {
         Assert-Shell $c 'full' $c
     }
 
+    Write-Host '(A3b) Kopieren auf andere Rechner: volle Pruefung, Gegenprobe ohne das Wort:'
+    foreach ($c in 'scp root@host:/etc/x .', 'sftp root@host', 'pscp x root@host:/y') { Assert-Shell $c 'full' $c 'Bash' }   # @ allein reicht schon
+    $remote = @('scp host:/etc/x .', 'sftp host', 'rsync -a x host:/y', 'ftp host', 'pscp x host:/y', 'plink host ls')
+    foreach ($c in $remote) { Assert-Shell $c 'full' $c 'Bash' }
+    # Ohne Benutzer@ tragen nur die Kopier-Woerter in GG_WORDS die volle Pruefung: ohne sie fielen diese Befehle durchs Tor.
+    $wordless = Join-Path $tmp 'wordless'
+    New-Item -ItemType Directory -Force (Join-Path $wordless 'lib') | Out-Null
+    $wlText = [System.IO.File]::ReadAllText($gateFile).Replace('scp|sftp|ftp|rsync|pscp|plink|', '')
+    Assert-True 'Gegenprobe-Tor ohne Kopier-Woerter gebaut' ($wlText -ne [System.IO.File]::ReadAllText($gateFile))
+    [System.IO.File]::WriteAllText((Join-Path $wordless 'guard_gate.sh'), $wlText)
+    Copy-Item (Join-Path $stub 'lib\guard_dispatch.ps1') (Join-Path $wordless 'lib')
+    foreach ($c in $remote) {
+        $o = Invoke-Gate $wordless (New-Payload 'Bash' @{ command = $c; description = 'd' })
+        Assert-True "Gegenprobe ohne Wort: $c rutscht durch" ($o -eq '')
+    }
+
     Write-Host '(A4) Unklare Eingabe: volle Pruefung:'
     function Assert-Raw([string]$Name, [string]$Expect, [string]$Raw, [string]$Mode = 'shell') {
         $v = Get-Verdict $Raw $Mode

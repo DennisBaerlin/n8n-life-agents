@@ -247,6 +247,9 @@ try {
     New-Item -ItemType Directory -Force $real | Out-Null
     Initialize-GitSandbox $real
     Copy-Item $realHooks (Join-Path $real '.claude\hooks') -Recurse
+    # enforce_owner_rules laedt die Charta-Sperren aus scripts/lib (Repo-Ordner ueber dem Hook-Ordner).
+    New-Item -ItemType Directory -Force (Join-Path $real 'scripts\lib') | Out-Null
+    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'ui_text_review.ps1') { Copy-Item (Join-Path $repo "scripts\lib\$l") (Join-Path $real 'scripts\lib\') }
     [System.IO.File]::WriteAllText((Join-Path $real '.claude\no_push.txt'), "x`n")
     $rh = Join-Path $real '.claude\hooks'
     # Jeder Fall muss ueber das echte Tor sperren; mit einem Tor, das alles ueberspringt, muss er durchrutschen (Gegenprobe:
@@ -267,7 +270,8 @@ try {
         @('Pruefstempel per Write', 'edit', (New-Payload 'Write' @{ file_path = 'C:\r\.local\privacy_review_stamps\a.json'; content = '{}' })),
         @('Laien-Stempel per Shell', 'shell', (New-Payload 'Bash' @{ command = 'echo {} > .local/ui_text_review_stamps/a.json' })),
         @('Laien-Stempel per Write', 'edit', (New-Payload 'Write' @{ file_path = 'C:\r\.local\ui_text_review_stamps\a.report.md'; content = 'x' })),
-        @('Suite ohne .ps1', 'shell', (New-Payload 'PowerShell' @{ command = '.\scripts\orch_test' }))
+        @('Suite ohne .ps1', 'shell', (New-Payload 'PowerShell' @{ command = '.\scripts\orch_test' })),
+        @('Gate umgehen (--no-verify)', 'shell', (New-Payload 'Bash' @{ command = 'git commit --no-verify -m x' }))
     )
     $narrowDir = Join-Path $tmp 'narrow'
     Copy-Item $rh $narrowDir -Recurse
@@ -313,7 +317,7 @@ try {
     Invoke-SandboxGit @('init', '-q', '--bare', '-b', 'main', $bare)
     Copy-HookSet (Join-Path $sandbox '.claude\hooks') @('.claude\hooks\sub_session_stamp_gate.ps1')
     foreach ($name in 'privacy_lint.ps1', 'owner_fact_lint.ps1', 'privacy_outgoing.ps1', 'privacy_review_stamp.ps1',
-        'lib\owner_machine.ps1', 'lib\hash.ps1', 'lib\ui_text_review.ps1') {
+        'lib\owner_machine.ps1', 'lib\hash.ps1', 'lib\ui_text_review.ps1', 'lib\lint_allowlist.ps1', 'build\privacy_lint_allowlist.json') {
         $dst = Join-Path $sandbox "scripts\$name"
         New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
         Copy-Item (Join-Path $repo "scripts\$name") $dst

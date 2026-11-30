@@ -7,11 +7,12 @@
 # fehlt ein Waechter, wirft er oder endet er mit Exit ungleich 0, gilt deny.
 # $ShellGuards nennt die Dateien mit Endung: hook_path_lint (C) zaehlt einen Waechter dadurch als eingetragen,
 # scripts/lib/hook_runner.ps1 liest die Liste fuer die Hook-Tests.
-# Reihenfolge: enforce_no_push zuerst (billig, sperrt bei liegender Push-Sperre ohne den teuren Stempel-Check), die beiden
+# Reihenfolge: enforce_no_push zuerst (billig, sperrt bei liegender Push-Sperre ohne den teuren Stempel-Check), dann die
+# Charta-Sperren (enforce_owner_rules, reiner Textabgleich bis auf Merge/Push), die beiden
 # Fenster-Waechter zuletzt (ihre Bibliothek loescht beim Laden GIT_* aus der Prozess-Umgebung).
 # Test: scripts/dev/guard_gate_test.ps1. ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
 param([string]$Mode = 'shell')
-$ShellGuards = @('enforce_no_push.ps1', 'dev_cycle_guard.ps1', 'enforce_owner_window.ps1', 'enforce_app_window.ps1')
+$ShellGuards = @('enforce_no_push.ps1', 'enforce_owner_rules.ps1', 'dev_cycle_guard.ps1', 'enforce_owner_window.ps1', 'enforce_app_window.ps1')
 $inp = [Console]::In.ReadToEnd()
 $guards = if ($Mode -eq 'edit') { @('dev_cycle_guard.ps1', 'enforce_app_window.ps1') } else { $ShellGuards }
 $stdout = [Console]::Out

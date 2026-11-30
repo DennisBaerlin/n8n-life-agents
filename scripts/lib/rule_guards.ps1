@@ -14,8 +14,8 @@
 #   R14 Proxmox:  ssh/scp/sftp/rsync auf eine Adresse aus .local/proxmox_hosts.txt nur aus der Session in
 #                 .local/proxmox_operator_session.txt. Ohne Adressliste offen (das Repo kennt keine Adressen).
 # Die Pruef-Funktionen bekommen Git-Abfragen als Scriptblocks (testbar ohne Repo); Invoke-RuleGuards baut die echten.
-# Verdrahtung: Invoke-RuleGuards haengt in den Shell-Waechter-Verteiler (.claude/hooks/lib/guard_dispatch.ps1), sobald dieser auf
-# main ist; bis dahin laeuft nur der Test. Test: scripts/dev/rule_guards_test.ps1.
+# Verdrahtung: .claude/hooks/enforce_owner_rules.ps1 im Shell-Waechter-Verteiler (.claude/hooks/lib/guard_dispatch.ps1).
+# Tests: scripts/dev/rule_guards_test.ps1 (Regeln), scripts/dev/owner_rules_hook_test.ps1 (Weg ueber das Tor).
 
 . (Join-Path $PSScriptRoot 'owner_vermerk.ps1')
 . (Join-Path $PSScriptRoot 'ui_text_review.ps1')
@@ -329,7 +329,9 @@ function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionI
         } catch { return $null } finally { $ErrorActionPreference = $prev }
     }.GetNewClosure()
     $main = $MainRoot
-    $has = { param($art, $ref) Test-OwnerVermerk $main $art $ref }.GetNewClosure()
+    # Funktion als Verweis: Ein GetNewClosure-Block sieht nur globale Funktionen, nicht die des Hook-Skripts, das diese Datei laedt.
+    $tov = ${function:Test-OwnerVermerk}
+    $has = { param($art, $ref) & $tov $main $art $ref }.GetNewClosure()
 
     $r = Test-NoVerifyRule $Command; if ($r) { return $r }
     $lead = $null

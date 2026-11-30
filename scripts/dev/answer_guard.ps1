@@ -11,7 +11,6 @@ param([string]$Transcript, [switch]$Force)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\answer_guard.ps1')
-. (Join-Path $PSScriptRoot '..\lib\owner_vermerk.ps1')
 
 try {
     $path = $Transcript
@@ -19,8 +18,8 @@ try {
         $in = [Console]::In.ReadToEnd() | ConvertFrom-Json
         if ($in.stop_hook_active -eq $true) { exit 0 }
         $path = [string]$in.transcript_path
-        $main = Get-OwnerMainRoot (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
-        $leadFile = Join-Path $main '.claude\lead_session.txt'
+        $gcd = (& git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir 2>$null)
+        $leadFile = Join-Path (Split-Path -Parent ([string]$gcd).Trim()) '.claude\lead_session.txt'
         if (-not (Test-Path -LiteralPath $leadFile)) { exit 0 }
         $lead = @([System.IO.File]::ReadAllLines($leadFile) | ForEach-Object { $_.Trim() } | Where-Object { $_ })[0]
         if (-not $lead -or $lead -ne $env:CLAUDE_CODE_HOST_SESSION_ID) { exit 0 }

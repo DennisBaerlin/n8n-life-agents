@@ -1465,6 +1465,14 @@ repos:
         pass_filenames: false
         files: ^scripts/(inline_allowlist_lint|dev/inline_allowlist_lint_test)\.ps1$
 
+      - id: owner-rules-hook-test
+        priority: 10
+        name: owner_rules_hook_test (charter locks through guard_gate.sh and the dispatcher - no-verify, sub-session push, push folder of the lead, main without owner note, merge without approval are denied, their counter-checks pass, a missing library denies; throwaway repo, no Docker)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/owner_rules_hook_test.ps1
+        pass_filenames: false
+        files: ^(\.claude/hooks/(enforce_owner_rules\.ps1|guard_gate\.sh|lib/guard_dispatch\.ps1)|scripts/(lib/(rule_guards|owner_vermerk|ui_text_review|hook_runner|git_sandbox)|dev/owner_rules_hook_test)\.ps1)$
+
       - id: answer-guard-test
         priority: 10
         name: answer_guard_test (a lead answer naming an owner command without its own one-line powershell block, or pointing to a preview the turn did not open, is held; with block or Artifact/SendUserFile it passes; invented transcripts, no network)

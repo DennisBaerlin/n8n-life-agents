@@ -7,8 +7,8 @@
 # ist nur bei sendRichMessage sichtbar) -> workflow_lint verbietet den nativen sendPhoto. -PhotoJs = PNG als base64, -CaptionJs = Plain-Text (hier escapt, parse_mode HTML im Gateway),
 # -ButtonsJs = Knopf-Reihen [[{text, data}]] (hoechstens 4 zu 2) oder null. Kein Retry (ein zweites Foto waere doppelt). Ausgang [0] = der Gateway
 # hat geantwortet (fullResponse+neverError: {statusCode, body}), [1] = keine Antwort (Gateway weg; das Zeitlimit hier, 17 s, liegt ueber dem Upload-Limit des Gateways, 15 s, damit dessen 504 vorher ankommt).
-# Den Ersatz-Text nur bei sicher nicht zugestelltem Foto senden: [1] oder New-PhotoRejectedIf (4xx). Ein 5xx (Telegram-Zeitlimit 504,
-# Abbruch 502) kann trotzdem angekommen sein -> kein Text, sonst stuende dieselbe Nachricht doppelt im Chat.
+# Den Ersatz-Text nur bei sicher nicht zugestelltem Foto senden: [1] oder New-PhotoRejectedIf. Ein Zeitlimit (504) oder ein 5xx von
+# Telegram kann trotzdem angekommen sein -> kein Text, sonst stuende dieselbe Nachricht doppelt im Chat.
 function New-TelegramSendPhotoNode {
     param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][int[]]$Pos, [Parameter(Mandatory)][string]$ChatIdJs,
           [Parameter(Mandatory)][string]$PhotoJs, [Parameter(Mandatory)][string]$CaptionJs, [string]$ButtonsJs = 'null')
@@ -27,9 +27,11 @@ function New-TelegramSendPhotoNode {
     }
 }
 
-# Hinter Ausgang [0] von New-TelegramSendPhotoNode: true = Gateway oder Telegram haben das Foto abgelehnt (4xx), es ist sicher nicht
-# im Chat -> Ersatz-Text; false = gesendet oder unklar (2xx/5xx).
+# Hinter Ausgang [0] von New-TelegramSendPhotoNode: true = das Foto ist sicher nicht im Chat -> Ersatz-Text; false = gesendet oder
+# unklar. Abgelehnt heisst: der Gateway selbst antwortet 4xx (Pruefung vor dem Senden), oder Telegram hat mit 4xx abgelehnt. Falle:
+# der Gateway reicht Telegrams Status nicht durch, sondern antwortet dann 502 mit body.code = 'upstream_<telegram-status>'
+# (answer in provisioning/llm_gateway/server.js); nur upstream_4xx ist sicher abgelehnt, upstream_5xx und 504 bleiben unklar.
 function New-PhotoRejectedIf {
     param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][int[]]$Pos)
-    Build-If $Name $Pos '={{ Number($json.statusCode) >= 400 && Number($json.statusCode) < 500 }}' 'true' 'equals' 'boolean'
+    Build-If $Name $Pos '={{ (Number($json.statusCode) >= 400 && Number($json.statusCode) < 500) || /^upstream_4\d\d$/.test(String(($json.body || {}).code || "")) }}' 'true' 'equals' 'boolean'
 }

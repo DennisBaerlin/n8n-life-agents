@@ -778,7 +778,7 @@
   "core.orch.unblocked": "This person can connect again.",
   "core.orch.toast_confirm_failed": "Already done or not possible",
   "core.orch.toast_already_done": "Already done",
-  "core.orch.learn_undo_offer": "Delete it again?",
+  "core.orch.learn_undo_offer": "Delete the note again?",
   "core.orch.btn_undo": "Delete the note",
   "core.orch.btn_undo_done": "Note deleted",
   "core.orch.toast_plan": "Opening your plan …",

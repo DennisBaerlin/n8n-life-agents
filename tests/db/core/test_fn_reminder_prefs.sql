@@ -42,15 +42,15 @@ BEGIN
     RAISE EXCEPTION 'FAIL [1d unbekannter Key -> false]'; END IF;
 
   -- ---------- 2) Mitglied schaltet seine Nachfass-Erinnerung per Knopf ab ----------
-  -- Karten-Knopf: die Karte zeigt die Wahl (Knopf-Ausgang), die off_message kommt als neue Nachricht (reply).
+  -- Karten-Knopf: die off_message ist die Zeile unter der Karte (edit.append), keine zweite Nachricht mit derselben Tatsache.
   INSERT INTO core.ui_texts (key, lang, text, package)
   SELECT t.k, l.code, t.v, 'core' FROM core.ui_languages l, (VALUES
     ('core.cron.zz_rp_person_on.off_message', 'RP aus, wieder an mit /reminders.'), ('core.cron.zz_rp_person_on.on_message', 'RP an.'),
     ('core.cron.zz_rb_house.off_message', 'RB Haushalt aus.'), ('core.cron.off_reminders_hint', 'HINT')) AS t(k, v)
   ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
   r := core.fn_handle_reminder_cb('{"data":"rem:off:zz_rp_person_on","chat_id":"7202","chat_type":"private"}');
-  IF (r->>'ok')::boolean IS NOT TRUE OR r ? 'toast' OR r->'reply'->>'text' IS DISTINCT FROM 'RP aus, wieder an mit /reminders.' THEN
-    RAISE EXCEPTION 'FAIL [2 rem:off Mitglied -> ok, kein Toast (Doppelung), off_message als reply]: %', r; END IF;
+  IF (r->>'ok')::boolean IS NOT TRUE OR r ? 'toast' OR r ? 'reply' OR r->'edit'->>'append' IS DISTINCT FROM 'RP aus, wieder an mit /reminders.' THEN
+    RAISE EXCEPTION 'FAIL [2 rem:off Mitglied -> ok, kein Toast, off_message als Zeile unter der Karte]: %', r; END IF;
   IF core.fn_reminder_allowed('zz_rp_person_on', '__rp_partner__') IS NOT FALSE THEN
     RAISE EXCEPTION 'FAIL [2 nach rem:off -> false]'; END IF;
   IF core.fn_reminder_allowed('zz_rp_person_on', '__rp_owner__') IS NOT TRUE THEN
@@ -60,7 +60,7 @@ BEGIN
 
   -- ---------- 3) wieder an (idempotent upsert) ----------
   r := core.fn_handle_reminder_cb('{"data":"rem:on:zz_rp_person_on","chat_id":"7202","chat_type":"private"}');
-  IF (r->>'ok')::boolean IS NOT TRUE OR core.fn_reminder_allowed('zz_rp_person_on', '__rp_partner__') IS NOT TRUE OR r->'reply'->>'text' IS DISTINCT FROM 'RP an.' THEN
+  IF (r->>'ok')::boolean IS NOT TRUE OR core.fn_reminder_allowed('zz_rp_person_on', '__rp_partner__') IS NOT TRUE OR r->'edit'->>'append' IS DISTINCT FROM 'RP an.' THEN
     RAISE EXCEPTION 'FAIL [3 rem:on -> true]: %', r; END IF;
 
   -- ---------- 4) Notschalter aus gewinnt ueber die Person ----------
@@ -127,11 +127,11 @@ BEGIN
     RAISE EXCEPTION 'FAIL [8a Owner rem:off Haushalt -> cron_enable false]: %', r; END IF;
   IF r ? 'route' THEN RAISE EXCEPTION 'FAIL [8a Karten-Knopf ohne :m -> keine route]: %', r; END IF;
   -- Haushalts-Erinnerung per Karte aus: off_message + Hinweis /reminders (wie der feste cron_off-Arm)
-  IF r->'reply'->>'text' IS DISTINCT FROM 'RB Haushalt aus. HINT' THEN RAISE EXCEPTION 'FAIL [8a off_message + Hinweis als reply]: %', r; END IF;
+  IF r->'edit'->>'append' IS DISTINCT FROM 'RB Haushalt aus. HINT' OR r ? 'reply' THEN RAISE EXCEPTION 'FAIL [8a off_message + Hinweis als Zeile]: %', r; END IF;
   r := core.fn_handle_reminder_cb('{"data":"rem:on:zz_rb_house:m","chat_id":"7211","chat_type":"private"}');
   IF (r->>'ok')::boolean IS NOT TRUE OR r->>'route' <> 'reminders' OR core.fn_config_get('core', 'cron_enable', 'zz_rb_house') <> 'true' THEN
     RAISE EXCEPTION 'FAIL [8a Owner rem:on:..:m -> true + route reminders]: %', r; END IF;
-  IF r ? 'reply' THEN RAISE EXCEPTION 'FAIL [8a Menue-Knopf -> neues Menue statt reply]: %', r; END IF;
+  IF r ? 'reply' OR r ? 'edit' THEN RAISE EXCEPTION 'FAIL [8a Menue-Knopf -> neues Menue statt Zeile]: %', r; END IF;
 
   -- 8b) Mitglied darf Haushalts-Reminder nicht schalten
   r := core.fn_handle_reminder_cb('{"data":"rem:off:zz_rb_house:m","chat_id":"7212","chat_type":"private"}');

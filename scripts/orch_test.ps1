@@ -22,11 +22,11 @@
 #   expect_body_empty = true -> der Router antwortet nur mit einer Reaktion (Relay compose.body leer, kein Text);
 #   setup_sql + precondition_sql (+ teardown_sql), package_onboarding -> Vorzustand wie in n8n_test/mock_route_test.
 #
-# Usage:  .\scripts\orch_test.ps1 [-Id oc01] [-CasesFile <gefilterte Kopie von orch_cases.json>] [-Timeout 90] [-Verbose]
+# Usage:  .\scripts\orch_test.ps1 [-Id oc01[,oc02]] [-CasesFile <gefilterte Kopie von orch_cases.json>] [-Timeout 90] [-Verbose]
 # Exit-Code = Anzahl Fehler. Kostet LLM-Credits (owner-gegatet).
 # Abbruch-Absicherung wie n8n_test (-MaxCostUsd, -ForceAbortId, finally-Aufraeumen; lib/paid_guard.ps1).
 param(
-    [string]$Id,
+    [string[]]$Id,
     [int]$Timeout = 90,
     [string]$CasesFile = 'tests\agent\core\orch_cases.json',   # gefilterte Fall-Datei fuer gezielte bezahlte Laeufe (wie n8n_test)
     [double]$MaxCostUsd = 10.0,   # haelt den Lauf vor dem naechsten Fall an (lib/paid_guard.ps1); 0 = aus
@@ -156,10 +156,10 @@ Write-Host "  Orchestrator: id=$OrchWfId   Ingress: $($ingress.Url)"
 $tcFile = if ([System.IO.Path]::IsPathRooted($CasesFile)) { $CasesFile } else { Join-Path $RepoRoot $CasesFile }
 . "$PSScriptRoot\build\lib\agent_cases.ps1"
 $allCases = @(Get-SuiteCases $tcFile)   # samt Teil-Dateien <name>_<teil>.json, doppelte id wirft
-$cases = @(if ($Id) { $allCases | Where-Object { $_.id -eq $Id } } else { $allCases })
+$cases = @(Select-SuiteCases -Cases $allCases -Id $Id)   # wirft vor dem ersten bezahlten Fall, wenn eine Id fehlt
 . "$PSScriptRoot\lib\date_placeholder.ps1"
 $cases = @($cases | ForEach-Object { Resolve-DatePlaceholderDeep -Obj $_ })   # {{date:+30d@2}} in task/Erwartung aufloesen
-if (-not $cases) { throw "Testfall '$Id' nicht gefunden." }
+if (-not $cases) { throw "Fall-Datei '$CasesFile' enthaelt keinen Fall." }
 if ($ForceAbortId -and $ForceAbortId -notin @($cases.id)) { throw "-ForceAbortId $ForceAbortId ist nicht unter den ausgewaehlten Faellen." }
 
 Write-Host ""

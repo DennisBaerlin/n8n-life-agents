@@ -59,3 +59,16 @@ function Get-SuiteCases {
     }
     return $out
 }
+
+# Select-SuiteCases -Cases <Get-SuiteCases> -Id <ids> -> genau die genannten Faelle in der Reihenfolge der Fall-Datei (nicht der -Id-Liste),
+# ohne Id alle. Eine unbekannte Id wirft mit allen fehlenden Namen, damit ein bezahlter Lauf vor dem ersten Fall abbricht. Komma-Strings
+# werden geteilt: powershell.exe -File (z. B. aus Bash) liefert "a,b" als ein Element.
+function Select-SuiteCases {
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Cases, [string[]]$Id)
+    $want = @($Id | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
+    if ($want.Count -eq 0) { return @($Cases) }
+    $have = @($Cases | ForEach-Object { [string]$_.id })
+    $missing = @($want | Where-Object { $_ -notin $have })
+    if ($missing.Count) { throw "Testfall nicht gefunden: $($missing -join ', ')." }
+    return @($Cases | Where-Object { [string]$_.id -in $want })
+}

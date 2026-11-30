@@ -46,6 +46,22 @@ try {
     Put 'x_cases_loan.json' '[{ "id": "b1", "task": "faellig {{date:+1m@1}}" }]'
     $b1 = @(Get-SuiteCases $main | Where-Object { $_.id -eq 'b1' } | ForEach-Object { Resolve-DatePlaceholderDeep -Obj $_ -Today ([datetime]'2026-11-15') })
     Check 'Platzhalter in der Teil-Datei aufgeloest' ($b1.Count -eq 1 -and $b1[0].task -eq 'faellig 2027-01-01') "got '$($b1.task)'"
+
+    # Id-Liste: Reihenfolge der Fall-Datei, ein Komma-String zaehlt als Liste, unbekannte Ids werfen vor dem ersten Fall mit allen Namen
+    $all = @(Get-SuiteCases $main)
+    $sel = @(Select-SuiteCases -Cases $all -Id @('b1', 'a1') | ForEach-Object { $_.id })
+    Check 'Id-Liste: Reihenfolge der Fall-Datei, nicht der Liste' (($sel -join ',') -eq 'a1,b1') "got $($sel -join ',')"
+    $sel = @(Select-SuiteCases -Cases $all -Id 'a2,b1' | ForEach-Object { $_.id })
+    Check 'Id-Liste: Komma-String wird geteilt' (($sel -join ',') -eq 'a2,b1') "got $($sel -join ',')"
+    $sel = @(Select-SuiteCases -Cases $all -Id 'a1' | ForEach-Object { $_.id })
+    Check 'Id-Liste: eine Id wie bisher' (($sel -join ',') -eq 'a1') "got $($sel -join ',')"
+    $sel = @(Select-SuiteCases -Cases $all -Id @('a1', 'a1') | ForEach-Object { $_.id })
+    Check 'Id-Liste: doppelte Id laeuft einmal' (($sel -join ',') -eq 'a1') "got $($sel -join ',')"
+    $sel = @(Select-SuiteCases -Cases $all)
+    Check 'ohne Id: alle Faelle' ($sel.Count -eq 3) "got $($sel.Count)"
+    $msg = ''
+    try { Select-SuiteCases -Cases $all -Id @('a1', 'zz9', 'yy8') | Out-Null } catch { $msg = $_.Exception.Message }
+    Check 'unbekannte Ids werfen mit allen fehlenden Namen' ($msg -like '*zz9*' -and $msg -like '*yy8*' -and $msg -notlike '*a1*') "got '$msg'"
 } finally {
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
 }
@@ -58,6 +74,7 @@ $drivers = @(@('n8n_test.ps1', $true), @('orch_test.ps1', $true), @('e2e_test.ps
 foreach ($d in $drivers) {
     $txt = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\$($d[0])"), $u)
     Check "$($d[0]) laedt ueber Get-SuiteCases" ($txt.Contains('Get-SuiteCases'))
+    if ($d[0] -in @('n8n_test.ps1', 'orch_test.ps1', 'e2e_test.ps1')) { Check "$($d[0]) waehlt Faelle ueber Select-SuiteCases (-Id als Liste)" ($txt.Contains('Select-SuiteCases') -and $txt.Contains('[string[]]$Id')) }
     if ($d[1]) { Check "$($d[0]) loest Datums-Platzhalter auf" ($txt.Contains('Resolve-DatePlaceholderDeep')) }
 }
 Write-Host ("suite_cases_test: {0} Fehler" -f $fails)

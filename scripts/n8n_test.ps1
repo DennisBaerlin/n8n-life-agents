@@ -21,6 +21,7 @@
 # Usage:
 #   .\scripts\n8n_test.ps1                  # alle Testfaelle
 #   .\scripts\n8n_test.ps1 -Id tc03         # nur einen Testfall
+#   .\scripts\n8n_test.ps1 -Id tc03,tc07    # genau diese Faelle (Reihenfolge der Fall-Datei), ein Lauf = ein Judge-Bundle; unbekannte Id bricht vor dem ersten Fall ab
 #   .\scripts\n8n_test.ps1 -TargetWorkflow agent.finance_advisor -WebhookPath advisor-test `
 #       -WriteTools tool_propose_plan_topics,tool_record_check_findings,tool_publish_plan,tool_create_monitor_trigger,tool_search_documents,tool_set_asset_classes,tool_record_plan_wish,tool_send_handoff_overview,tool_sync_plan,tool_create_account,tool_create_recurring_payment -CasesFile tests\agent\finance\advisor_cases.json
 #
@@ -31,7 +32,7 @@
 # Voraussetzung: Docker-Test-Substrat + enable_mock_telegram.ps1 (fuers Gate) + .env TEST_HARNESS_SECRET.
 #   Mock-LLM nicht aktiv (echtes Routing). Test-Memory wird je Case in der Container-DB geleert.
 param(
-    [string]$Id,
+    [string[]]$Id,
     [int]$Timeout = 60,
     [string]$CasesFile = 'tests\agent\finance\finance_cases.json',
     [string]$TargetWorkflow = 'agent.finance',
@@ -136,10 +137,10 @@ $tcFile = if ([System.IO.Path]::IsPathRooted($CasesFile)) { $CasesFile } else { 
 # Fall-Datei samt Teil-Dateien <name>_<teil>.json (Get-SuiteCases: doppelte id wirft)
 . "$PSScriptRoot\build\lib\agent_cases.ps1"
 $allCases = @(Get-SuiteCases $tcFile)
-$cases = @(if ($Id) { $allCases | Where-Object { $_.id -eq $Id } } else { $allCases })
+$cases = @(Select-SuiteCases -Cases $allCases -Id $Id)   # wirft vor dem ersten bezahlten Fall, wenn eine Id fehlt
 . "$PSScriptRoot\lib\date_placeholder.ps1"
 $cases = @($cases | ForEach-Object { Resolve-DatePlaceholderDeep -Obj $_ })   # {{date:+30d@2}} in task/Erwartung aufloesen
-if (-not $cases) { throw "Testfall '$Id' nicht gefunden." }
+if (-not $cases) { throw "Fall-Datei '$CasesFile' enthaelt keinen Fall." }
 if ($ForceAbortId -and $ForceAbortId -notin @($cases.id)) { throw "-ForceAbortId $ForceAbortId ist nicht unter den ausgewaehlten Faellen." }
 
 # Pre-Flight (jedes Ziel, gemeinsam mit mock_route_test: Initialize-AgentTestState): Absender = gepairter

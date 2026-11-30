@@ -31,6 +31,7 @@
 # Usage:
 #   .\scripts\e2e_test.ps1                 # alle E2E-Faelle
 #   .\scripts\e2e_test.ps1 -Id e2e03       # nur einen Fall
+#   .\scripts\e2e_test.ps1 -Id e2e03,e2e05 # genau diese Faelle (Reihenfolge der Fall-Datei), ein Lauf = ein Judge-Bundle
 #   .\scripts\e2e_test.ps1 -Timeout 90     # Polling-Timeout (Default 75 s; Multi-Write dauert laenger)
 #   .\scripts\e2e_test.ps1 -Verbose        # Agent-runData + Cleanup-Counts anzeigen
 #
@@ -42,7 +43,7 @@
 #   .env: TEST_HARNESS_SECRET. N8N-Verbindung + Container-DB-Zugriff (verify/cleanup) kommen aus dem
 #   Substrat-State, nicht aus Prod-.env.
 param(
-    [string]$Id,
+    [string[]]$Id,
     [int]$Timeout = 75,
     # Anderen Agenten testen (gleicher Harness-Mechanismus), z. B. den Advisor:
     #   -TargetWorkflow agent.finance_advisor -WebhookPath advisor-test -CasesFile tests\agent\finance\advisor_e2e_cases.json
@@ -122,10 +123,10 @@ if (-not $AgentNodeName) { throw "Kein AI-Agent-Node (langchain.agent) in '$Targ
 $tcFile   = if ([System.IO.Path]::IsPathRooted($CasesFile)) { $CasesFile } else { Join-Path $RepoRoot $CasesFile }
 . "$PSScriptRoot\build\lib\agent_cases.ps1"
 $allCases = @(Get-SuiteCases $tcFile)   # samt Teil-Dateien <name>_<teil>.json, doppelte id wirft
-$cases    = @(if ($Id) { $allCases | Where-Object { $_.id -eq $Id } } else { $allCases })
+$cases    = @(Select-SuiteCases -Cases $allCases -Id $Id)   # wirft vor dem ersten bezahlten Fall, wenn eine Id fehlt
 . "$PSScriptRoot\lib\date_placeholder.ps1"
 $cases    = @($cases | ForEach-Object { Resolve-DatePlaceholderDeep -Obj $_ })   # {{date:+30d@2}} in task/Erwartung aufloesen
-if (-not $cases) { throw "Testfall '$Id' nicht gefunden." }
+if (-not $cases) { throw "Fall-Datei '$CasesFile' enthaelt keinen Fall." }
 if ($ForceAbortId -and $ForceAbortId -notin @($cases.id)) { throw "-ForceAbortId $ForceAbortId ist nicht unter den ausgewaehlten Faellen." }
 
 Write-Host ""

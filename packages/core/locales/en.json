@@ -1003,6 +1003,7 @@
   "core.toast.pause_off": "Pause ended",
   "core.advisor.btn_what_now": "What can I do?",
   "core.advisor.btn_todo": "What needs doing now?",
+  "core.advisor.btn_todo_done": "Next steps requested",
   "core.reminders.load_failed": "I couldn't load your reminders just now. Please try /reminders again in a moment.",
   "core.update.card.title": "New version {tag} is available (installed: {installed}). What's new:",
   "core.update.card.hint": "I'll back up your data before updating. I'll be unreachable for a few minutes and will get back to you afterwards.",

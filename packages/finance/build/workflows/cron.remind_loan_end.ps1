@@ -80,7 +80,8 @@ return $input.all().map(({ json: row }) => {
     : Object.assign({}, x, { params: Object.assign({}, x.params, { name: '', lender: '' }) }));
   return { json: { chat_id: msg.chat_id, loan_id: msg.loan_id,
     message: lines.join('\n'),
-    btn_ask: U.t(final ? 'core.advisor.btn_todo' : 'finance.dialog.loan_end_btn_full'),
+    // Reicht das Geld fuer die groessere letzte Rate, ist nichts zu tun: dann wie bei der Volltilgung der Knopf fuer das frei werdende Geld
+    btn_ask: U.t(final && !(r.free_eur !== null && r.free_eur !== undefined && Number(r.final_missing_eur) <= 0) ? 'core.advisor.btn_todo' : 'finance.dialog.loan_end_btn_full'),
     btn_off: U.t('core.reminders.btn_off'), note_msg } };
 });
 '@
@@ -111,8 +112,8 @@ return $input.all().map(({ json: row }) => {
         'Abgeschaltet (/reminders oder Knopf) oder Owner ohne Telegram-Kopplung: nichts, kein Merker, kein Budget. Sonst je Kredit: schon gemeldet? -> Tagesbudget (Slot loan_end, einmal je Lauf) -> Merker finance:loan_end/<loan_id>. Der Merker steht VOR dem Senden: Ein Telegram-Fehler verliert diese eine Nachricht (lieber einmal zu wenig als täglich doppelt), Send onError=continue, damit weitere Kredite trotzdem rausgehen. Ein später verschobenes Ende meldet derselbe Kredit nicht noch einmal.' 340 560
 
     $stickyButton = Build-Sticky 'Knopf' @(200, -420) `
-        'Was mache ich damit? / Was ist jetzt zu tun?' `
-        'plan:ask:finance:loan_end:<loan_id> -> core.fn_handle_plan_cb (Verb ask): prüft Schreibrecht, Mindestdaten und offene Karte, holt die Zahlen frisch über core.advisors.ask_data_fn (finance.fn_advisor_ask_data; läuft der Kredit nicht mehr aus: nur ein Hinweis, Tageslimit bleibt), dann Doppeltipp-Sperre und Tageslimit, und startet den Finanzberater mit festem Auftrag. Danach trägt Note turn die Nachricht (nur Katalog-Struktur) in Berater- und Router-Gedächtnis ein, damit eine freie Antwort verstanden wird; läuft unter der Host-Verbindung.' 340 560
+        'Wohin mit dem Geld? / Was ist jetzt zu tun?' `
+        'Knopf-Text: Wohin mit dem Geld? bei Volltilgung und wenn das Geld fuer die groessere letzte Rate reicht, sonst Was ist jetzt zu tun?. plan:ask:finance:loan_end:<loan_id> -> core.fn_handle_plan_cb (Verb ask): prüft Schreibrecht, Mindestdaten und offene Karte, holt die Zahlen frisch über core.advisors.ask_data_fn (finance.fn_advisor_ask_data; läuft der Kredit nicht mehr aus: nur ein Hinweis, Tageslimit bleibt), dann Doppeltipp-Sperre und Tageslimit, und startet den Finanzberater mit festem Auftrag. Danach trägt Note turn die Nachricht (nur Katalog-Struktur) in Berater- und Router-Gedächtnis ein, damit eine freie Antwort verstanden wird; läuft unter der Host-Verbindung.' 340 560
 
     $nodes = @($trig, $gate, $gateIf, $gateOff, $claim, $split, $texts, $build, $send, $note,
         $stickyOverview, $stickyClaim, $stickyButton)

@@ -12,7 +12,8 @@
 --   date -> core.fn_ui_date in der Sprache des Chats), Knoepfe now/later; nennt eine offene Vormerkung das Konto (pending_entry)
 --   enter/later (das Eintragen behebt die Luecke).
 --   Rueckgabe die id der neuen Zeile (status queued; der Aufrufer oeffnet sie) oder NULL.
---   Familie: core.fn_prompt_answer_hint(p) = answer_fn der Art hint: now -> continue mit festem Auftrag an den Berater;
+--   Familie: core.fn_prompt_answer_hint(p {prompt, key, chat_id, lang}) = answer_fn der Art hint, Zeile nach dem Tipp =
+--     Vergangenheitsform des Knopfs (core.prompt.button.<…>_done in lang): now -> continue mit festem Auftrag an den Berater;
 --     enter -> continue mit dem Auftrag, die vereinbarten Eintraege jetzt anzubieten;
 --     later -> Merker (core.fn_advisor_defer_hint_key, 30 Tage), then none.
 --   Familie: agent.fn_advisor_defer_hint(p) — Werkzeug tool_defer_hint (ohne Gate; "bitte nicht mehr danach fragen"):
@@ -118,14 +119,14 @@ DECLARE
 BEGIN
     IF p->>'key' = 'later' THEN
         PERFORM core.fn_advisor_defer_hint_key(v_pay->>'domain', v_pay->>'key');
-        RETURN jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.hint_later', p->>'lang'), 'then', 'none');
+        RETURN jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.button.later_done', p->>'lang'), 'then', 'none');
     ELSIF p->>'key' = 'enter' THEN
-        RETURN jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.hint_enter', p->>'lang'), 'then', 'continue',
+        RETURN jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.button.enter_now_done', p->>'lang'), 'then', 'continue',
             'continue', jsonb_build_object('agent', p->'prompt'->>'agent', 'as', 'task',
                 'text', format('The user wants to enter the agreed items now that concern this account hint (%s): %s. Offer the list '
                                || 'of agreed items to enter now (handoff overview); then continue the plan where it stopped.', v_pay->>'key', v_pay->>'summary')));
     ELSIF p->>'key' = 'now' THEN
-        RETURN jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.hint_now', p->>'lang'), 'then', 'continue',
+        RETURN jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.button.clear_now_done', p->>'lang'), 'then', 'continue',
             'continue', jsonb_build_object('agent', p->'prompt'->>'agent', 'as', 'task',
                 'text', format('The user wants to clear this account hint now (%s): %s. Explain it in at most four short sentences '
                                || 'and propose what to do; then continue the plan where it stopped.', v_pay->>'key', v_pay->>'summary')));

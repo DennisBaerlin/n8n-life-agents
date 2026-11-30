@@ -252,17 +252,15 @@ function Set-MockTelegramFail($Spec, [bool]$On) {
 }
 
 # --- Cases laden ------------------------------------------------------------------------------------
-$tcFile = Join-Path $RepoRoot 'tests\agent\core\real_ingress_cases.json'
-# Erst zuweisen, dann ueber die Variable filtern: `ConvertFrom-Json` emittiert das Array in PS 5.1 als ein Pipeline-Objekt (ein
-# Where-Object dahinter saehe nur ein Item). Das fuehrende _comment-Objekt (ohne id) faellt ueber den Property-Check raus.
-$rawCases = [System.IO.File]::ReadAllText($tcFile, $Utf8NoBom) | ConvertFrom-Json
-$allCases = $rawCases | Where-Object { $_.PSObject.Properties.Name -contains 'id' }
+# real_ingress_cases.json samt Teil-Dateien real_ingress_cases_<teil>.json (Get-SuiteCases: nur Faelle mit id, doppelte id wirft)
+. "$PSScriptRoot\..\build\lib\agent_cases.ps1"
+$allCases = @(Get-SuiteCases (Join-Path $RepoRoot 'tests\agent\core\real_ingress_cases.json'))
 $cases = @(if ($Id) { $allCases | Where-Object { $_.id -in $Id } } else { $allCases })
 $cases = @(Select-TestShard -Items $cases -Shard $Shard -StickToPrevious { param($c) [bool]$c.shard_with_previous })
 # Jede genannte id muss es geben: sonst liefe ein Tippfehler still als kleinerer, gruener Lauf.
 $missing = @(foreach ($one in @($Id)) { if ($one -and $one -notin @($allCases.id)) { $one } })
-if ($missing.Count) { throw "Testfall nicht gefunden in real_ingress_cases.json: $($missing -join ', ')." }
-if (-not $cases) { throw "Keine Testfaelle in real_ingress_cases.json." }
+if ($missing.Count) { throw "Testfall nicht gefunden in real_ingress_cases*.json: $($missing -join ', ')." }
+if (-not $cases) { throw "Keine Testfaelle in real_ingress_cases*.json." }
 if ($ForceAbortId -and $ForceAbortId -notin @($cases.id)) { throw "-ForceAbortId $ForceAbortId ist nicht unter den ausgewaehlten Faellen." }
 
 # Telegram-Update-Form bauen + an den echten Webhook POSTen. Liefert die Fire-Zeit (UTC).
@@ -291,7 +289,7 @@ function Send-TelegramUpdate([long]$ChatId, [long]$FromUid, [string]$Text, [stri
     } catch {
         # Telegram-Trigger antwortet i. d. R. sofort; ein Client-Timeout ist kein Fehler (Execution
         # laeuft serverseitig weiter, wie bei den uebrigen Harnesses).
-        if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) {
+        if (-not (Test-RestTimeout $_)) {
             throw
         }
     }
@@ -311,7 +309,7 @@ function Send-TelegramCallback([long]$FromUid, [long]$OwnerChatId, [string]$Data
                 message_id = [int](Get-Random -Minimum 1000 -Maximum 99999)
                 date = [long][System.DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
                 chat = @{ id = $OwnerChatId; type = $(if ($OwnerChatId -lt 0) { 'group' } else { 'private' }) }   # Telegram: negative chat_id = Gruppe
-                text = 'knock notice'
+                text = 'knock notice'; reply_markup = @{ inline_keyboard = @( ,@( @{ text = 'Tap'; callback_data = $Data } ) ) }
             }
             data = $Data
         }
@@ -322,7 +320,7 @@ function Send-TelegramCallback([long]$FromUid, [long]$OwnerChatId, [string]$Data
             -Headers @{ 'X-Telegram-Bot-Api-Secret-Token' = $IngressSecret } `
             -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) | Out-Null
     } catch {
-        if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) { throw }
+        if (-not (Test-RestTimeout $_)) { throw }
     }
 }
 
@@ -1098,9 +1096,9 @@ foreach ($tc in $cases) {
                 $csVal = "$($cs.Output | ForEach-Object { "$_".Trim() } | Where-Object { $_ } | Select-Object -First 1)"
                 if ($cs.Code -ne 0 -or $csVal -ne 't') { $effectOk = $false; Write-Host "    check_sql lieferte '$csVal' (erwartet t)" -ForegroundColor Red }
             }
-            if ($tc.expect_tg_method -and -not (@(Get-MockTelegramRequests -Container $Container) | Where-Object { $_.method -eq "$($tc.expect_tg_method)" })) {
-                $effectOk = $false; Write-Host "    keine abgefangene Methode $($tc.expect_tg_method)" -ForegroundColor Red
-            }
+            # Der Knopf-Ausgang (core.sub_mark_tapped) wartet nicht -> die Methode kann kurz nach dem Orchestrator-Ende ankommen.
+            for ($tgTry = 0; $tc.expect_tg_method -and $tgTry -lt 15; $tgTry++) { if (@(Get-MockTelegramRequests -Container $Container) | Where-Object { $_.method -eq "$($tc.expect_tg_method)" }) { break }; Start-Sleep -Seconds 1 }
+            if ($tc.expect_tg_method -and $tgTry -ge 15) { $effectOk = $false; Write-Host "    keine abgefangene Methode $($tc.expect_tg_method)" -ForegroundColor Red }
             if ($tc.post_sql) { [void](Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c', "$($tc.post_sql)")) }
             if (-not $orch) { Write-Host "    [FAIL] Keine Orchestrator-Execution gefunden (Timeout)." -ForegroundColor Red; $failed++; continue }
 

@@ -1,9 +1,14 @@
 ---
 name: reset-dev
-description: Macht die Dev-Instanz (realer LXC im LAN) clean und legt den lokalen Repo-Stand inkl. uncommitteter Änderungen als frischen Install-Baum bereit, damit der Owner den Installer durchklickt. Nur auf Owner-Aufforderung („mach wieder clean“, „neu bereitlegen“, /reset-dev).
+description: STILLGELEGT (das Skript bricht sofort ab). Machte die Dev-Instanz (realer LXC im LAN) clean und legte den lokalen Repo-Stand als frischen Install-Baum bereit. Auf Owner-Aufforderung („mach wieder clean“, „neu bereitlegen“, /reset-dev) stattdessen den Install-Test im Test-Verbund anbieten.
 ---
 
 # Dev-Instanz zuruecksetzen (`/reset-dev`)
+
+> **Stillgelegt.** `scripts/reset_dev_instance.ps1` bricht sofort mit `throw` ab: der Ablauf unten setzt den klassischen
+> Installer voraus, den es nicht mehr gibt. Ob die Dev-Instanz als Docker-Verbund wiederkommt, ist offen (Owner-Entscheid).
+> Bis dahin den Install-Test im Test-Verbund fahren: `.\scripts\dev\bootstrap_test_stack.ps1 -Down`, danach ohne Schalter
+> (kalte Installation, eigene Container-Namen/Ports). Der Ablauf unten bleibt als Vorlage stehen, nicht ausfuehren.
 
 Iterations-Schleife fuer den hands-on Install-Test des Owners: Owner meldet eine Auffaelligkeit im
 Installations-/CLI-Ablauf → Code aendern → **`/reset-dev`** → Owner installiert erneut interaktiv.

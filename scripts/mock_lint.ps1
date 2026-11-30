@@ -129,13 +129,13 @@ Write-Host "Mock-Szenario-Lint -- $($cases.Count) Case(s), $($scenarios.Count) S
 Write-Host ("-" * 64)
 $failed = 0
 
-# --- C0: Case-IDs je Datei eindeutig (alle *_cases.json, auch E2E/NULL-Suiten) ---
+# --- C0: Case-IDs je Suite eindeutig (alle *_cases.json samt Teil-Dateien *_cases_<teil>.json, auch E2E/NULL-Suiten) ---
 # Die Tiers melden Ergebnisse je id und das Judge-Bundle ueberschriebe bei Doppelung still einen Case.
-foreach ($cf in (Get-AgentCaseFile $RepoRoot)) {
-    $dups = @($cf.Cases | Where-Object { $_.PSObject.Properties['id'] -and $_.id } | Group-Object { [string]$_.id } |
-              Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+foreach ($suite in (Get-AgentCaseFile $RepoRoot | Group-Object { $_.Rel -replace '_cases_[^/]+\.json$', '_cases.json' })) {
+    $dups = @($suite.Group | ForEach-Object { $_.Cases } | Where-Object { $_.PSObject.Properties['id'] -and $_.id } |
+              Group-Object { [string]$_.id } | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
     foreach ($d in $dups) {
-        Write-Host "  [FAIL] C0 $($cf.Rel): Case-id '$d' kommt mehrfach vor (naechste freie id vergeben)." -ForegroundColor Red
+        Write-Host "  [FAIL] C0 $($suite.Name): Case-id '$d' kommt mehrfach vor (auch ueber Teil-Dateien; naechste freie id vergeben)." -ForegroundColor Red
         $failed++
     }
 }

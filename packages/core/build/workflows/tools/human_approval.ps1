@@ -249,6 +249,14 @@ function Build-HumanApproval {
     $takeSelf     = New-NoteTake 'Return self'        @(1360, 810) (Get-ApprovedJs 'Member self')
     $takeDeclined = New-NoteTake 'Return declined'    @(1470, 350) 'false'
 
+    # Knopf-Ausgang je Karte (docs/reference/packages.md *Knopf-Ausgang*): nach dem Tipp zeigt die Karte die Wahl, die Antwort des
+    # Agenten kommt als neue Nachricht. Haengt an Close pending, wartet nicht; abgelaufene Karte (kein Tipp) bleibt stehen.
+    $cardMarks = @(
+        (New-MarkWaitCardNode 'Owner approval'    @(900, -440) "$T.owner.text"   "$T.owner.approve" "$T.owner.cancel"),
+        (New-MarkWaitCardNode 'Member approval'   @(1360, 20)  "$T.member.text"  "$T.member.approve" "$T.member.cancel"),
+        (New-MarkWaitCardNode 'Owner co-approval' @(1800, -160) "$T.owner.stage2" "$T.owner.approve" "$T.owner.cancel"),
+        (New-MarkWaitCardNode 'Member info'       @(1360, 240) "$T.member.text"  "$T.member.approve" "$T.member.cancel"),
+        (New-MarkWaitCardNode 'Member self'       @(1360, 460) "$T.member.text"  "$T.member.approve" "$T.member.cancel"))
     # Vor-Nachrichten langer Karten je Send (Ziel = dieselbe Variable wie beim Karten-Send).
     $preSends = [ordered]@{
         'Owner approval'    = New-HitlPreSend 'Owner approval'    @(680, -160) "$T.owner.pre"        $OWNER_CHAT_ID
@@ -273,7 +281,7 @@ function Build-HumanApproval {
 
     $stTexts = Build-Sticky 'Doc Texte je Sprache' @(180, -1180) -Header 'Ablauf' `
         'Texte in der Sprache des Empfängers (Textkatalog)' `
-        'Render texts (core_ro, core.fn_hitl_texts) liefert je MÖGLICHEM Empfänger Sprache, Intl-Locale und alle Texte: Owner-Sprache über fn_owner_person_id, Mitglied nur bei numerischer chat_id, die zu einem Nicht-Owner auflöst (dieselbe Quelle wie Is member?). Compose messages (Get-HitlComposeJs) rendert daraus das strukturierte Summary des Tools (New-HitlSummary: Keys + typisierte Rohwerte; Beträge/Daten per Intl im Locale) + Hinweis + Knöpfe; ein String-Summary (Test-Harness) geht unverändert durch (über dem Telegram-Limit an Zeilen in Teile geteilt, Sticky Lange Karten). Mitglied bekommt seine Sprache, der Owner (Stufe 2 / Info) seine. Beide Knoten OHNE onError (Fehler = harter Stop, kein Write). SICHERHEIT: die Texte entscheiden NIE über Empfänger oder Tipp-Berechtigung — chatId/approverIds hängen nur an Resolve sender bzw. $OWNER_CHAT_ID (der Builder bricht sonst ab). Nach dem Tipp: removeButtons (n8n schriebe sonst fest englisch "Approved by ..."); die Bestätigung ist die Antwort des Agenten. EIGENER KNOPF-TEXT: trägt das Summary approve_key (New-HitlSummary -ApproveKeyExpr, aus card_approve_key des Probelaufs, z. B. der Knopf Risiko eingehen eines Pakets), zeigt der Bestätigen-Knopf diesen Text statt core.hitl.approve; sonst bleibt alles wie bisher.' 420 460
+        'Render texts (core_ro, core.fn_hitl_texts) liefert je MÖGLICHEM Empfänger Sprache, Intl-Locale und alle Texte: Owner-Sprache über fn_owner_person_id, Mitglied nur bei numerischer chat_id, die zu einem Nicht-Owner auflöst (dieselbe Quelle wie Is member?). Compose messages (Get-HitlComposeJs) rendert daraus das strukturierte Summary des Tools (New-HitlSummary: Keys + typisierte Rohwerte; Beträge/Daten per Intl im Locale) + Hinweis + Knöpfe; ein String-Summary (Test-Harness) geht unverändert durch (über dem Telegram-Limit an Zeilen in Teile geteilt, Sticky Lange Karten). Mitglied bekommt seine Sprache, der Owner (Stufe 2 / Info) seine. Beide Knoten OHNE onError (Fehler = harter Stop, kein Write). SICHERHEIT: die Texte entscheiden NIE über Empfänger oder Tipp-Berechtigung — chatId/approverIds hängen nur an Resolve sender bzw. $OWNER_CHAT_ID (der Builder bricht sonst ab). Nach dem Tipp: n8n nimmt die Knöpfe weg (removeButtons; showOutcome schriebe fest englisch "Approved by ..."), Mark tapped (<Send>) zeigt darunter die Wahl im Knopf-Text des Empfängers (core.sub_mark_tapped, aus data.chatId/messageId des Tipps); die Bestätigung ist die Antwort des Agenten als neue Nachricht. Abgelaufene Karte (kein Tipp): bleibt stehen. EIGENER KNOPF-TEXT: trägt das Summary approve_key (New-HitlSummary -ApproveKeyExpr, aus card_approve_key des Probelaufs, z. B. der Knopf Risiko eingehen eines Pakets), zeigt der Bestätigen-Knopf diesen Text statt core.hitl.approve; sonst bleibt alles wie bisher.' 420 460
 
     $stParts = Build-Sticky 'Doc Lange Karten' @(-420, 180) -Header 'Ablauf' `
         'Lange Karten in Teilen (Telegram-Limit 4096)' `
@@ -286,7 +294,7 @@ function Build-HumanApproval {
                $memberSendInfo, $memberOkInfo, $ownerInfo, $retInfo, $retDeclined,
                $memberSendSelf, $retSelf,
                $markOwner, $markCo, $markInfo, $markSelf, $markDeclined, $takeOwner, $takeCo, $takeSelf, $takeDeclined,
-               $stOverview, $stStage2, $stPending, $stParts) + @($guards | ForEach-Object { $_.Open; $_.Close }) +
+               $stOverview, $stStage2, $stPending, $stParts) + $cardMarks + @($guards | ForEach-Object { $_.Open; $_.Close }) +
              @($preSends.Values | ForEach-Object { $_.Nodes })
     $conns = [ordered]@{
         'Start'            = @{ main = @( ,@( E 'Repeat check' ) ) }
@@ -348,6 +356,8 @@ function Build-HumanApproval {
         $conns[$g.OpenName] = @{ main = @( ,@( E $preSends[$send].EntryName ) ) }
     }
     foreach ($ps in $preSends.Values) { foreach ($k in $ps.Conns.Keys) { $conns[$k] = $ps.Conns[$k] } }
+    # Close pending -> zusaetzlich der Knopf-Ausgang der Karte.
+    foreach ($g in $guards) { $send = $g.CloseName -replace '^Close pending \((.+)\)$', '$1'; $conns[$g.CloseName].main[0] = @(@($conns[$g.CloseName].main[0]) + (E "Mark tapped ($send)")) }
     return Build-Workflow 'agent.tool_human_approval' $nodes $conns @{ Internal = $true }   # intern (Infra/Agent): keine Nutzer-Capability -> kein Katalog-Eintrag
 }
 

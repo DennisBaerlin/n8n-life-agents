@@ -5,11 +5,11 @@
 # Was passiert:
 #   1. gpg (aus Git for Windows) erzeugt einen Ed25519-Signierschluessel mit Passwort (fragt dieses Skript ab, geht byte-genau
 #      per stdin an gpg — nie ins argv, nie per Pipe; scripts/lib/native_process.ps1). Der private Schluessel bleibt im gpg-Speicher dieses PCs.
-#   2. Der oeffentliche Schluessel landet als Schluesselbund in provisioning/keys/release-signing.gpg und base64-
-#      eingebettet in provisioning/install.sh (RELEASE_KEY_B64; contract_lint 24 haelt beides gleich).
+#   2. Der oeffentliche Schluessel landet als Schluesselbund in provisioning/keys/release-signing.gpg (jede Einrichtung legt
+#      ihn aus dem Baum nach /etc/lifeagents, provision.sh install_release_keyring).
 #   3. Ab dem naechsten Release legt die CI das Release als Entwurf an; veroeffentlicht wird es erst nach
 #      .\scripts\sign_release.ps1 <tag>. Jede Installation spielt dann nur noch unterschriebene Updates ein.
-# Danach: die beiden geaenderten Dateien committen (Leitung/Release-Ablauf) und den privaten Schluessel offline sichern
+# Danach: die neue Datei committen (Leitung/Release-Ablauf) und den privaten Schluessel offline sichern
 # (USB-Stick oder Passwort-Manager, Befehl steht am Ende). Geht er verloren, lassen sich keine Updates mehr ausliefern.
 # Voraussetzung: gpg (PATH oder Git for Windows). Existiert schon ein Schluessel (Datei oder gpg-Speicher), bricht das Skript mit throw ab.
 # Mit dem gpg aus Git for Windows wird vorab 'use-keyboxd' in common.conf des gpg-Home (GNUPGHOME, sonst %USERPROFILE%\.gnupg)
@@ -61,7 +61,6 @@ if ($gpg -like '*\Git\usr\bin\*' -and (Test-Path $commonConf)) {
     }
 }
 $keyFile = Join-Path $RepoRoot 'provisioning\keys\release-signing.gpg'
-$installSh = Join-Path $RepoRoot 'provisioning\install.sh'
 if (Test-Path $keyFile) {
     throw "Es gibt schon einen Release-Schluessel ($keyFile). Ein Schluesselwechsel ist bewusst kein Ein-Befehl-Vorgang (Installationen vertrauen nur dem ersten): docs/reference/provisioning.md *Release-Signatur*."
 }
@@ -88,15 +87,9 @@ New-Item -ItemType Directory -Force (Split-Path $keyFile) | Out-Null
 & $gpg --batch --yes --output $keyFile --export $fpr
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $keyFile)) { throw 'Export des oeffentlichen Schluessels fehlgeschlagen.' }
 
-$b64 = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($keyFile))
-$txt = [System.IO.File]::ReadAllText($installSh, $Utf8NoBom)
-$new = [regex]::Replace($txt, "(?m)^RELEASE_KEY_B64='[^']*'$", "RELEASE_KEY_B64='$b64'")
-if ($new -ceq $txt) { throw "Zeile RELEASE_KEY_B64='...' in provisioning/install.sh nicht gefunden." }
-[System.IO.File]::WriteAllText($installSh, $new, $Utf8NoBom)
-
 Write-Host ''
 Write-Host "Fertig. Fingerabdruck: $fpr" -ForegroundColor Green
-Write-Host '  Geaendert: provisioning/keys/release-signing.gpg + provisioning/install.sh (RELEASE_KEY_B64) — bitte committen.'
+Write-Host '  Neu: provisioning/keys/release-signing.gpg — bitte committen.'
 Write-Host '  JETZT den privaten Schluessel offline sichern (USB-Stick/Passwort-Manager), z. B.:' -ForegroundColor Yellow
 Write-Host "    & '$gpg' --export-secret-keys --armor $fpr > E:\release-signing-private.asc"
 Write-Host '  Ohne diese Sicherung: ein verlorener PC = keine Updates mehr fuer alle Installationen.'

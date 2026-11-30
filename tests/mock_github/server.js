@@ -1,10 +1,10 @@
 // mock_github/server.js — lokaler Mock der GitHub-Release-API fuer scripts/dev/release_fetch_test.ps1.
 //
-// ZWECK: deterministisches, gratis Testen des echten Release-Downloads (provisioning/install.sh und
-//   provisioning/lib/fetch_release.sh = `lifeagents update`) OHNE GitHub: immer anonym, nie ein Auth-Header,
-//   kein Release / falsches Tag / Repo nicht oeffentlich, Abfragelimit, abgebrochener Download, Redirect.
+// ZWECK: deterministisches, gratis Testen des echten Release-Downloads (provisioning/lib/fetch_release.sh =
+//   `lifeagents update`) ohne GitHub: immer anonym, nie ein Auth-Header, kein Release / falsches Tag / Repo nicht
+//   oeffentlich, Abfragelimit, abgebrochener Download, Redirect.
 //
-// LAEUFT IM SUBSTRAT-CONTAINER; umgebogen wird der Download per PROVISION_GH_API=http://127.0.0.1:<port>
+// LAEUFT IM CONTAINER AUS DEM MASTER-ABBILD; umgebogen wird der Download per PROVISION_GH_API=http://127.0.0.1:<port>
 // (Test-Override, analog LIFEAGENTS_TELEGRAM_API). Zwei Ports: API (PORT) und "S3" (PORT+1) — Assets antworten
 // mit 302 auf den zweiten Port wie GitHub auf eine signierte S3-URL. Der Mock zeichnet je Request auf, ob ein
 // Authorization-Header kam (es darf nie einer kommen).

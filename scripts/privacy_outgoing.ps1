@@ -10,7 +10,8 @@
 # Usage:
 #   .\scripts\privacy_outgoing.ps1 [-Ref <ref>] [-Remote <name>] [-DestRef <zielname>] [-AllTags]   gibt den Hash aus, nichts ausgehend = keine Ausgabe
 #   ... -OutFile <datei>   schreibt zusaetzlich den Text fuer die Pruefung, ohne generierte Dateien (ihre Quellen sind im Text)
-#   ... -Check             prueft den Stempel; Exit 0 = frei, 1 = Stempel fehlt, 2 = nicht pruefbar
+#   ... -Check             prueft den Stempel und den Laien-Pruefstempel fuer Nutzer-Texte (scripts/ui_text_review_stamp.ps1,
+#                          Deckung in scripts/lib/ui_text_review.ps1); Exit 0 = frei, 1 = ein Stempel fehlt, 2 = nicht pruefbar
 #   ... -Manifest          statt des Hashs eine JSON-Zeile {hash, commits, header} fuer den Stempel (scripts/privacy_review_stamp.ps1)
 # Ohne -Ref/-Remote/-DestRef gelten PRE_COMMIT_TO_REF, PRE_COMMIT_REMOTE_NAME, PRE_COMMIT_REMOTE_BRANCH (von prek), sonst HEAD und origin.
 # -AllTags nimmt jeden lokalen Tag dazu, den das Remote noch nicht kennt (fuer push --tags).
@@ -137,13 +138,25 @@ if ($OutFile) {
 }
 
 if ($Check) {
-    $stampDir = Join-Path $MainRoot '.local\privacy_review_stamps'
-    if (Test-Path (Join-Path $stampDir "$hash.json")) { Write-Host '  Pruefstempel vorhanden' -ForegroundColor DarkGray; exit 0 }
-    foreach ($f in @(Get-ChildItem -LiteralPath $stampDir -Filter '*.json' -File -ErrorAction SilentlyContinue)) {
-        if (Test-StampCovers $f.FullName) { Write-Host '  Pruefstempel deckt diesen Push (nur schon gepruefte Commits)' -ForegroundColor DarkGray; exit 0 }
+    # Laien-Pruefung (Skill /ui-task, Zeile Bot-Texte): hier statt in eigenem Haken, weil prek pre-push und dev_cycle_guard -Check
+    # schon fuer jeden Push rufen. Test: scripts/dev/ui_text_review_stamp_test.ps1.
+    . (Join-Path $PSScriptRoot 'lib\ui_text_review.ps1')
+    $uncovered = @(Get-UiTextUncovered $RepoRoot $MainRoot $revs $tip)
+    if ($uncovered.Count -gt 0) {
+        Write-Host "  [FAIL] Kein Laien-Pruefstempel fuer Nutzer-Texte in $($uncovered -join ', '). Skill /ui-task (Bot-Texte): build_text_review.ps1, Agent ui-review, ui_text_review_stamp.ps1" -ForegroundColor Red
     }
-    $flags = "-Ref $Ref -Remote $Remote -DestRef $DestRef" + $(if ($AllTags) { ' -AllTags' } else { '' })
-    Write-Host "  [FAIL] Kein Pruefstempel fuer genau diesen Push. Skill /privacy-review, Aufruf des Stempels: privacy_review_stamp.ps1 $flags" -ForegroundColor Red
+    $stampDir = Join-Path $MainRoot '.local\privacy_review_stamps'
+    $privacyOk = Test-Path (Join-Path $stampDir "$hash.json")
+    if ($privacyOk) { Write-Host '  Pruefstempel vorhanden' -ForegroundColor DarkGray }
+    foreach ($f in @(Get-ChildItem -LiteralPath $stampDir -Filter '*.json' -File -ErrorAction SilentlyContinue)) {
+        if ($privacyOk) { break }
+        if (Test-StampCovers $f.FullName) { $privacyOk = $true; Write-Host '  Pruefstempel deckt diesen Push (nur schon gepruefte Commits)' -ForegroundColor DarkGray }
+    }
+    if (-not $privacyOk) {
+        $flags = "-Ref $Ref -Remote $Remote -DestRef $DestRef" + $(if ($AllTags) { ' -AllTags' } else { '' })
+        Write-Host "  [FAIL] Kein Pruefstempel fuer genau diesen Push. Skill /privacy-review, Aufruf des Stempels: privacy_review_stamp.ps1 $flags" -ForegroundColor Red
+    }
+    if ($privacyOk -and $uncovered.Count -eq 0) { exit 0 }
     exit 1
 }
 if ($Manifest) { Write-Output (@{ hash = $hash; commits = $commits; header = $headerHashes } | ConvertTo-Json -Compress); exit 0 }

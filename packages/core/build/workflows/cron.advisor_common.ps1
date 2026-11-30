@@ -66,7 +66,7 @@ function New-AdvisorCron {
         [Parameter(Mandatory)][string]$SendNodeName,    # 'Send drift' | 'Send review'
         [Parameter(Mandatory)][string]$StickyBody,      # Ueberblicks-Sticky-Text (cron-spezifisch)
         [switch]$Silent,                                # Nachricht ohne Ton (Rueckblick)
-        [switch]$WhatNow                                # Knopf [Was jetzt?] + Eintrag ins Gespraechs-Gedaechtnis (Build message liefert what_now_domain, note_msg, btn_what_now)
+        [switch]$WhatNow                                # Knopf core.advisor.btn_what_now + Eintrag ins Gespraechs-Gedaechtnis (Build message liefert what_now_domain, note_msg, btn_what_now)
     )
     $trig = Build-ScheduleTrigger @(-1100, 0) -ScheduleKey $ScheduleKey
 
@@ -101,7 +101,7 @@ function New-AdvisorCron {
 
     # Escape an (Helper-Default): der Phrase-Prompt erzwingt Plain Text, aber Modell-Output ist keine
     # Garantie — ein ungepaartes _/*/[ haette den Send gecrasht ("can't parse entities").
-    # Inline-Button "Abschalten" (callback_data cron_off:<ScheduleKey>) -> der Owner schaltet
+    # Abschalten-Knopf core.advisor.btn_off (callback_data cron_off:<ScheduleKey>) -> der Owner schaltet
     # diesen Waechter-Cron mit einem Tipp ab (Orchestrator-Callback -> core.fn_set_cron_enable). Fusszeile
     # nennt das. Re-Aktivieren per /reminders. Reitet nur auf echten
     # Nudges mit (Send feuert nur bei report=true). ScheduleKey = drift_check|plan_review (whitelisted).

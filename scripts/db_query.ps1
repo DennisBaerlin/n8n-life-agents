@@ -7,7 +7,7 @@
 #   .\scripts\db_query.ps1 -Sql "SELECT * FROM finance.loan_overview;"
 #   .\scripts\db_query.ps1 -Sql "SELECT ..." -Csv
 #
-# Voraussetzung: ein laufendes Substrat (scripts/dev/bootstrap_test_n8n.ps1), sonst wirft Get-TestN8nConnection.
+# Voraussetzung: ein laufendes Substrat (scripts/dev/bootstrap_test_stack.ps1), sonst wirft Get-TestN8nConnection.
 # Exit: 0 = Abfrage lief; ungleich 0 = throw (kein Substrat, psql-Fehler).
 param(
     [Parameter(Mandatory)][string]$Sql,

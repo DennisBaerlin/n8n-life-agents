@@ -42,7 +42,7 @@
 # "da sind gerade 1.200 Euro drauf", "Das Gehalt sind 3000 netto, das kommt am 1." (Mock-Szenarien matchen woertlich, mock_lint C2).
 # s6 (Mock-Treffer): "Wir sind nur zu zweit im Haushalt", "Der Haushalt ist damit fertig", "Mein Girokonto ist das __E2E__ Erlenbank Giro",
 # "Das waren alle Konten", "Buche bitte am 17.03.2000 eine Ausgabe von 37,40 Euro", "Kontoauszug März von der Erlenbank", "Sparziele überspringe ich erst einmal", "Gehalt sind 2.400 netto".
-# Voraussetzung: Substrat (bootstrap_test_n8n.ps1) + enable_mock_telegram.ps1; ohne -Real zusaetzlich enable_mock_llm.ps1,
+# Voraussetzung: Substrat (bootstrap_test_stack.ps1) + enable_mock_telegram.ps1; ohne -Real zusaetzlich enable_mock_llm.ps1,
 # mit -Real das Gegenteil (Assert-LlmGatewayUpstream prueft den tatsaechlichen Upstream); -Real sperrt der Owner-Fenster-Hook.
 # Ausgabe: .local/conversation_runs/<Zeit>-<mock|real>.md (lesbar) + .json (maschinenlesbar), Pfad am Ende.
 # -Shard k/n: nur Block k von n der Faelle (Select-TestShard, scripts/lib/test_common.ps1; je Block ein frisches Substrat in der CI).
@@ -89,9 +89,8 @@ $prices      = Get-LlmPriceTable -RepoRoot $RepoRoot
 $MemberUid   = 880055200   # Fixture-Person Lena; Uid wie real_ingress_test (Fixture-Konstante, kein echter Wert)
 
 if (-not $CasesFile) { $CasesFile = Join-Path $RepoRoot 'tests\agent\cross\conversation_cases.json' }
-$rawCases = [System.IO.File]::ReadAllText($CasesFile, $Utf8NoBom) | ConvertFrom-Json
-# Erst in die Variable, dann filtern: ConvertFrom-Json liefert das Array in PS 5.1 als EIN Pipeline-Objekt.
-$allCases = @($rawCases | Where-Object { $_.PSObject.Properties.Name -contains 'id' })
+. "$PSScriptRoot\build\lib\agent_cases.ps1"
+$allCases = @(Get-SuiteCases $CasesFile)   # samt Teil-Dateien <name>_<teil>.json, nur Faelle mit id, doppelte id wirft
 $cases    = @(if ($Id) { $allCases | Where-Object { $_.id -in $Id } } else { $allCases })
 $cases    = @(Select-TestShard -Items $cases -Shard $Shard)
 $missing  = @(foreach ($one in @($Id)) { if ($one -and $one -notin @($allCases.id)) { $one } })
@@ -223,7 +222,7 @@ function Send-TelegramDocIngress([long]$ChatId, [long]$FromUid, [string]$FileId,
         Invoke-RestMethod -Uri $ingress.Url -Method Post -TimeoutSec 8 -Headers @{ 'X-Telegram-Bot-Api-Secret-Token' = $ingress.Secret } `
             -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) | Out-Null
     } catch {
-        if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) { throw }
+        if (-not (Test-RestTimeout $_)) { throw }
     }
 }
 
@@ -406,7 +405,7 @@ foreach ($tc in $cases) {
         try {
             Reset-ToFreshHousehold
             Initialize-AgentTestState -Container $Container -RepoRoot $RepoRoot
-        } catch { Write-Host "    [FAIL] Fixture-Stand nach fresh_household nicht wiederhergestellt: $($_.Exception.Message) (Abhilfe: bootstrap_test_n8n.ps1 -Reset)" -ForegroundColor Red; $failed++ }
+        } catch { Write-Host "    [FAIL] Fixture-Stand nach fresh_household nicht wiederhergestellt: $($_.Exception.Message) (Abhilfe: bootstrap_test_stack.ps1 -Reset)" -ForegroundColor Red; $failed++ }
     }
 }
 

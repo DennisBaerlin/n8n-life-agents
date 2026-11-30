@@ -23,10 +23,10 @@ Highest-value areas: anything touching credentials, the Telegram ingress (revers
 the HITL approval gate, the PostgreSQL roles and `fn_*` write path, the local LLM gateway, and the
 provisioning / multi-user bootstrap.
 
-**Local LLM gateway** (`provisioning/llm_gateway/server.js`, unit `lifeagents-llm-gateway`): every Claude
+**Local LLM gateway** (`provisioning/llm_gateway/server.js`, container `gateway`): every Claude
 request from n8n passes through it (127.0.0.1:8090 only) so it can add prompt-caching breakpoints. It forwards
 to `api.anthropic.com` unchanged otherwise, adds no key of its own (the caller's `x-api-key` is passed
-through), stores nothing on disk (`DynamicUser`), and logs only token counts plus fixed error codes — never
+through), keeps on disk only `usage.jsonl` (token counts, model, workflow name, time; 62 days), and logs only token counts plus fixed error codes — never
 headers, keys, prompt or response content. A log line containing prompt text or a key is a security bug.
 For the cache keep-alive it holds, **in memory only**, the shared prefix of recent agent requests (tool
 definitions + system prompt, never the conversation) together with the caller's auth headers, for up to

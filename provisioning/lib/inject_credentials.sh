@@ -366,7 +366,7 @@ _inject_manifest_credentials() {
 # inject_package_credentials <pkg>  — alle Paket-Creds: die 2 engen Postgres-Creds <pkg>_rw/<pkg>_ro
 #   (aus den per provision_role_password gesetzten Passwoertern) + die manifest-deklarierten Fremd-
 #   API-Creds (`credentials`-Block, _inject_manifest_credentials). Genutzt von pkg_install_one Stage 4
-#   und pkg_cmd_reconfigure (Standalone-Pfad: _inject_preflight loest n8n_bin/runuser selbst auf,
+#   und pkg_cmd_reconfigure (Standalone-Pfad: _inject_preflight loest n8n_bin selbst auf,
 #   da _pkg_resolve_env sie nicht durchreicht).
 inject_package_credentials() {
   local pkg="$1" up; up="$(printf '%s' "$pkg" | tr '[:lower:]' '[:upper:]')"

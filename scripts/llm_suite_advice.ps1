@@ -60,7 +60,7 @@ if ($changed | Where-Object { $_ -match '^packages/[^/]+/db/.*\.sql$' }) {
     $docTouchpoints += "Paket-SQL beruehrt -> packages/<pkg>/CLAUDE.md-Sync pruefen (Tabellen/Views/Invarianten); neue fn_* -> test_fn_*.sql Pflicht."
 }
 if ($changed | Where-Object { $_ -match '^scripts/build/' -or $_ -match '^packages/[^/]+/build/' }) {
-    $docTouchpoints += "Build-Generator/Engine beruehrt -> Sticky-Notes des Workflows gegen den neuen Graphen gegenlesen (vor dem Substrat-Deploy via bootstrap_test_n8n.ps1 -Reset)."
+    $docTouchpoints += "Build-Generator/Engine beruehrt -> Sticky-Notes des Workflows gegen den neuen Graphen gegenlesen (vor dem Substrat-Deploy via bootstrap_test_stack.ps1 -Reset)."
 }
 # Site-Touchpoint: nutzer-sichtbare Oberflaechen -> Showcase-Site mitziehen.
 # Die Befehls-Tabelle prueft doc_lint Check 10; Prosa/Beispiele bleiben semantisch -> Erinnerung.

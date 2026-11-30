@@ -22,7 +22,6 @@ CREATE TABLE IF NOT EXISTS agent.guide_onboarding_state (
     ord         int  NOT NULL,                       -- Anzeige-/Interview-Reihenfolge
     label       text NOT NULL,                       -- nutzerfreundlicher Sektionsname (DE)
     status      text NOT NULL DEFAULT 'unknown' CHECK (status IN ('unknown', 'completed', 'skipped')),
-    skipped_at  timestamptz,                          -- Altlast, ungenutzt (ableitbar aus status+status_changed_at): bleibt nur, weil core:V003 sie beim frischen Bootstrap liest; core:V032 droppt sie
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
 

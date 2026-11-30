@@ -18,7 +18,7 @@
 #
 # Bestaetigen im Chat: alle Faelle laufen in beiden Knopf-Modi (Link = signierte Resume-URL per GET; Chat =
 # callback_data -> das callback_query-Update per POST an /webhook-waiting-telegram, wie der Orchestrator-Trigger es
-# weiterreicht). Sendet das Substrat Chat-Knoepfe (bootstrap_test_n8n.ps1 -HitlChatApproval), laufen zusaetzlich
+# weiterreicht). Sendet das Substrat Chat-Knoepfe (bootstrap_test_stack.ps1 -HitlChatApproval), laufen zusaetzlich
 # hitlC1-C6: fremder Tipper + gefaelschte Signatur blockiert, Replay des Stufe-1-Tipps beantwortet Stufe 2 nicht,
 # Text mit Markdown-Entity geht durch, Doppel-Tipp im Cron-Dialog beantwortet die Folgefrage nicht, gescheiterte
 # Telegram-Vorpruefung (getWebhookInfo, setWebhook) endet ohne Knopf und ohne Write.
@@ -246,7 +246,7 @@ foreach ($tc in $cases) {
             Invoke-RestMethod -Uri "$N8nUrl/webhook/$HarnessPath" -Method Post -Headers @{ $AuthHeader = $TEST_HARNESS_SECRET } `
                 -TimeoutSec 6 -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) | Out-Null
         } catch {
-            if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) {
+            if (-not (Test-RestTimeout $_)) {
                 Write-Host "    [FAIL] Webhook-POST fehlgeschlagen: $_" -ForegroundColor Red
                 Write-Host "    DIAGNOSE: Harness aktiv? Secret korrekt? URL: $N8nUrl/webhook/$HarnessPath" -ForegroundColor Yellow
                 $failed++; continue
@@ -496,7 +496,7 @@ foreach ($fc in $factCases) {
             Invoke-RestMethod -Uri "$N8nUrl/webhook/facts-test" -Method Post -Headers @{ $AuthHeader = $TEST_HARNESS_SECRET } `
                 -TimeoutSec 6 -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) | Out-Null
         } catch {
-            if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) {
+            if (-not (Test-RestTimeout $_)) {
                 Write-Host "    [FAIL] Webhook-POST fehlgeschlagen: $_" -ForegroundColor Red; $failed++; continue
             }
         }
@@ -630,7 +630,7 @@ try {
     $cases += [pscustomobject]@{ id = 'hitlW1' }
 } catch { Register-Abort $_ 'hitlW1' }
 
-# --- Bestaetigen im Chat (nur wenn das Substrat Chat-Knoepfe sendet: bootstrap_test_n8n.ps1 -HitlChatApproval).
+# --- Bestaetigen im Chat (nur wenn das Substrat Chat-Knoepfe sendet: bootstrap_test_stack.ps1 -HitlChatApproval).
 # Die Faelle oben laufen in beiden Modi (Get-HitlResumeUrl/Invoke-HitlResume sind modus-neutral); hier die
 # Sicherheits-Eigenschaften, die es nur bei callback_data gibt: fremder Tipper, gefaelschte Signatur, Replay des
 # Stufe-1-Tipps im Vier-Augen-Pfad, Markdown-Entities im Text.
@@ -1238,7 +1238,7 @@ try {
 }
 Write-Host ""
 if (-not $chatMode) {
-    Write-Host "  Bestaetigen im Chat: Substrat sendet Link-Knoepfe -> Chat-Faelle uebersprungen (bootstrap_test_n8n.ps1 -HitlChatApproval fuer den Chat-Modus)." -ForegroundColor DarkGray
+    Write-Host "  Bestaetigen im Chat: Substrat sendet Link-Knoepfe -> Chat-Faelle uebersprungen (bootstrap_test_stack.ps1 -HitlChatApproval fuer den Chat-Modus)." -ForegroundColor DarkGray
 } else {
     Write-Host "  Bestaetigen im Chat: Substrat sendet callback_data-Knoepfe -> Sicherheits-Faelle"
     $chatCases = @()
@@ -1303,8 +1303,8 @@ if (-not $chatMode) {
         if ($ok) { $passed++; Write-Host "    [PASS]" -ForegroundColor Green } else { $failed++; Write-Host "    [FAIL] hitlC2" -ForegroundColor Red }
     } catch { Register-Abort $_ 'hitlC2' -NoCase }
 
-    # hitlC3: Markdown-Entities im Text (Unterstrich) — das Bearbeiten der Nachricht nach dem Tipp ist upstream reiner
-    # Text + best-effort; die Freigabe muss trotzdem durchgehen.
+    # hitlC3: Markdown-Entities im Text (Unterstrich): die Freigabe geht durch, und der Knopf-Ausgang (core.sub_mark_tapped, wartet
+    # nicht) zeigt an der Karte die Wahl in der Vergangenheit (editMessageText mit Zeile '✅ Bestätigt').
     $chatCases += 'hitlC3'; Write-Host ""; Write-Host "  [hitlC3] Chat: Text mit Unterstrich -> Freigabe geht durch"
     try {
         Test-ForceAbort 'hitlC3' $ForceAbortId
@@ -1318,7 +1318,7 @@ if (-not $chatMode) {
             $ex = $null; $start = Get-Date
             while (((Get-Date) - $start).TotalSeconds -lt $Timeout) { try { $ex = Get-ExecDetail $eid } catch { }; if ($ex.status -eq 'success') { break }; Start-Sleep -Milliseconds 700 }
             $ap = $null; try { $ap = $ex.data.resultData.runData.'Return owner'[0].data.main[0][0].json.approved } catch { }
-            $edit = Get-MockTelegramRequests -Container $Container | Where-Object { $_.method -like 'editMessage*' } | Select-Object -First 1
+            $edit = $null; for ($i = 0; $i -lt 20 -and -not $edit; $i++) { $edit = Get-MockTelegramRequests -Container $Container | Where-Object { $_.method -eq 'editMessageText' -and "$($_.body.text)" -match 'Bestätigt' } | Select-Object -First 1; if (-not $edit) { Start-Sleep -Milliseconds 500 } }
             if ($Verbose) { Write-Host "    approved=$ap  Nachricht bearbeitet=$([bool]$edit)" -ForegroundColor DarkGray }
             $ok = ($ex.status -eq 'success') -and ($ap -eq $true) -and $edit
         }
@@ -1331,7 +1331,7 @@ if (-not $chatMode) {
     # offene Zins-Vorkommen aus util_seed_test_fixtures (Tagesgeld Plus; die erste Frage zaehlt). Der Cron
     # startet sofort ueber den Test-Eingang (Start-TestCron, wie cron_text_test). Rueckfall auf einem Substrat ohne ihn: der
     # Zeitplan wird kurz auf jede Minute gestellt und danach zurueckgesetzt (die CLI spielt die finance-Workflows dabei neu
-    # ein -> Chat-Knoepfe per Env erzwingen, wie bootstrap_test_n8n -HitlChatApproval).
+    # ein -> Chat-Knoepfe per Env erzwingen, wie bootstrap_test_stack -HitlChatApproval).
     $chatCases += 'hitlC4'; Write-Host ""; Write-Host "  [hitlC4] Chat: Doppel-Tipp im Cron-Dialog beantwortet die Folgefrage nicht"
     try {
         Test-ForceAbort 'hitlC4' $ForceAbortId
@@ -1373,11 +1373,11 @@ if (-not $chatMode) {
                 $ok = ($mine.Count -eq 2) -and ($skips -eq 0) -and ($status -eq 'waiting')
                 if (-not $ok) { $detail = "Fragen=$($mine.Count) Skips=$skips Status=$status" }
                 if ($mine.Count -ge 1) { try { Invoke-HitlResume -Url (Get-HitlResumeUrl -Request $mine[-1] -Approved $true -BridgeUrl $N8nUrl) | Out-Null } catch { } }
-                Start-Sleep -Seconds 2
             }
         } finally {
             if (-not $viaHarness) { Set-CronSchedule 'reset' '' }
-            if ($cronWf) { try { (Invoke-N8nGet "executions?workflowId=$cronWf&status=waiting&limit=20").data | ForEach-Object { Stop-Exec $_.id } } catch { } }
+            # Erst weiter, wenn kein Cron-Lauf mehr laeuft oder wartet: nach dem letzten Tipp stellt er noch die naechste Zins-Frage (Status running) -> die Tastatur fiele sonst in hitlC5/C6.
+            if ($cronWf) { for ($i = 0; $i -lt 30; $i++) { $open = @('running', 'waiting' | ForEach-Object { try { (Invoke-N8nGet "executions?workflowId=$cronWf&status=$_&limit=20").data } catch { } } | Where-Object { $_ }); if (-not $open.Count) { break }; $open | ForEach-Object { Stop-Exec $_.id }; Start-Sleep -Seconds 1 } }
         }
         if ($ok) { $passed++; Write-Host "    [PASS]" -ForegroundColor Green } else { $failed++; Write-Host "    [FAIL] hitlC4 ($detail)" -ForegroundColor Red }
     } catch { Register-Abort $_ 'hitlC4' -NoCase }
@@ -1412,7 +1412,7 @@ if (-not $chatMode) {
             if (-not $gate -or $gate.status -ne 'error') { $probs += "Gate-Lauf nicht rot (Status $($gate.status))" }
             $probs += Get-CancelledMessageProblem $tool 'could not be delivered' 'tapped the cancel button|expired'
             $reqs = @(Get-MockTelegramRequests -Container $Container)
-            if (@($reqs | Where-Object { $_.method -eq 'sendMessage' -and $_.body.reply_markup }).Count) { $probs += 'trotz Fehler Knoepfe gesendet' }
+            $kbs = @($reqs | Where-Object { $_.method -eq 'sendMessage' -and $_.body.reply_markup }); if ($kbs.Count) { $probs += "trotz Fehler Knoepfe gesendet (Chat/Knopf: $(($kbs | ForEach-Object { "$($_.body.chat_id)/$("$(@($_.body.reply_markup.inline_keyboard | ForEach-Object { $_ })[0].callback_data)".Split('|')[0..1] -join '|')" }) -join ', '))" }
             if (@($reqs | Where-Object { $_.method -eq $method }).Count -lt 3) { $probs += "$method nicht wiederholt" }
             Start-Sleep -Seconds 3
             if ($gate) { $open = @(Get-PendingRows ([string]$gate.id) | Where-Object { $_.Split('|')[2] -ne 'true' }); if ($open.Count) { $probs += "Sperre offen: $($open -join ', ')" } }

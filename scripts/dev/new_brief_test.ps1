@@ -1,0 +1,64 @@
+﻿#Requires -Version 5.1
+# new_brief_test.ps1 -- prueft scripts/dev/new_brief.ps1 mit erfundener Leitungs-Datei, Reservierungsliste und belegten
+# Ports. Kein Docker, kein Netz; -Head ersetzt git. Laeuft unter PowerShell 5.1 und 7.
+# Usage: .\scripts\dev\new_brief_test.ps1   Exit-Code = Anzahl roter Faelle.
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$script:failed = 0
+$Script = Join-Path $PSScriptRoot 'new_brief.ps1'
+$Utf8 = New-Object System.Text.UTF8Encoding($false)
+$root = Join-Path ([IO.Path]::GetTempPath()) ('brief_test_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force $root | Out-Null
+
+function Check([string]$name, [bool]$ok, $detail) {
+    if ($ok) { Write-Host "[PASS] $name" }
+    else { Write-Host "[FAIL] $name"; if ($detail) { Write-Host ($detail | Out-String) }; $script:failed++ }
+}
+function Run-Brief([string[]]$argList) {
+    $exe = (Get-Process -Id $PID).Path
+    # PS 5.1 macht Stderr eines Kindprozesses unter 'Stop' zum Abbruch des Tests; der Fehlerfall ist hier erwartet.
+    $ErrorActionPreference = 'Continue'
+    $out = & $exe -NoProfile -ExecutionPolicy Bypass -File $Script @argList 2>&1 | Out-String
+    @{ out = $out; code = $LASTEXITCODE }
+}
+
+try {
+    $lead = Join-Path $root 'lead.txt'
+    [IO.File]::WriteAllText($lead, "local_leit0001`n", $Utf8)
+    $res = Join-Path $root 'res.txt'
+    $now = [datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+    [IO.File]::WriteAllText($res, "dbport-55432|$now|andere-dbtest`n", $Utf8)
+    $base = @('-LeadFile', $lead, '-ReservationsFile', $res, '-Head', 'abc123def456')
+
+    $r = Run-Brief (@('-Kuerzel', 'xy', '-Aufgabe', 'Baue AUFGABE_TEXT', '-InUsePorts', '55433,5681') + $base)
+    Check '01_exit_0' ($r.code -eq 0) $r
+    Check '02_ausgangs_commit' ($r.out -match 'abc123def456' -and $r.out -match 'merge --ff-only abc123def456') $r
+    Check '03_leitung_id' ($r.out -match 'local_leit0001') $r
+    Check '04_container_namen' ($r.out -match 'xy-dbtest' -and $r.out -match 'xy-n8ntest') $r
+    Check '05_db_port_frei' ($r.out -match 'DBTEST_PG_PORT=55434') $r
+    Check '06_n8n_port_frei' ($r.out -match 'N8NTEST_PORT=5682') $r
+    Check '07_skill_verweis' ($r.out -match '/unter-session') $r
+    Check '08_aufgabe' ($r.out -match 'AUFGABE_TEXT') $r
+    Check '08b_laien_pruefung' ($r.out -match '/ui-task' -and $r.out -match 'Laien-Pruefstempel') $r
+    Check '09_reservier_hinweis' ($r.out -match 'reserve_substrate_slot\.ps1 -DbPort 55434 -By xy-dbtest') $r
+    Check '10_reservierung_unveraendert' (([IO.File]::ReadAllText($res)) -notmatch 'dbport-55434') $null
+
+    $r = Run-Brief (@('-Kuerzel', 'X Y!') + $base)
+    Check '11_kuerzel_ungueltig' ($r.code -ne 0) $r
+
+    $r = Run-Brief (@('-Kuerzel', 'zz', '-InUsePorts', '0', '-LeadFile', (Join-Path $root 'fehlt.txt'), '-ReservationsFile', $res, '-Head', 'abc'))
+    Check '12_ohne_leitung_platzhalter' ($r.code -eq 0 -and $r.out -match '<Session-ID der Leitung') $r
+
+    $out = Join-Path $root 'brief.md'
+    $r = Run-Brief (@('-Kuerzel', 'xy', '-InUsePorts', '0', '-Out', $out) + $base)
+    Check '13_datei_geschrieben' ($r.code -eq 0 -and (Test-Path $out) -and ([IO.File]::ReadAllText($out) -match 'xy-dbtest') -and $r.out -match 'reserve_substrate_slot') $r
+
+    $r = Run-Brief (@('-Kuerzel', 'xy', '-InUsePorts', '0', '-Reserve') + $base)
+    Check '14_reserve_traegt_ein' ($r.code -eq 0 -and ([IO.File]::ReadAllText($res)) -match 'dbport-55433\|[^|]+\|xy-dbtest' -and ([IO.File]::ReadAllText($res)) -match 'n8nport-5681\|[^|]+\|xy-n8ntest') $r
+    $r = Run-Brief (@('-Kuerzel', 'ab', '-InUsePorts', '0') + $base)
+    Check '15_zweiter_brief_anderer_n8n_port' ($r.out -match 'N8NTEST_PORT=5682' -and $r.out -match 'DBTEST_PG_PORT=55434') $r
+} finally {
+    Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
+}
+if ($script:failed) { Write-Host "$($script:failed) rot" -ForegroundColor Red } else { Write-Host 'alle gruen' -ForegroundColor Green }
+exit $script:failed

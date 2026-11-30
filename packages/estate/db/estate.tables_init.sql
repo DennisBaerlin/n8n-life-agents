@@ -254,7 +254,7 @@ CREATE TABLE IF NOT EXISTS estate.funeral_preferences (
     wishes                    text,
     created_at                timestamptz NOT NULL DEFAULT now(),
     updated_at                timestamptz NOT NULL DEFAULT now(),
-    -- Ein genannter Anbieter heisst: es gibt einen Vorsorgevertrag (kein zweiter, widerspruechlicher Fakt; Bestand: estate:V002).
+    -- Ein genannter Anbieter heisst: es gibt einen Vorsorgevertrag (kein zweiter, widerspruechlicher Fakt).
     CONSTRAINT funeral_preferences_provider_implies_contract
         CHECK (prepaid_contract_provider IS NULL OR has_prepaid_contract IS TRUE)
 );
@@ -357,15 +357,6 @@ CREATE TABLE IF NOT EXISTS estate.task_templates (
     -- offset_count und offset_unit sind gemeinsam gesetzt oder gemeinsam NULL (NULL/NULL = unverzueglich).
     CONSTRAINT task_templates_offset_pairing CHECK ((offset_count IS NULL) = (offset_unit IS NULL))
 );
-
--- Bestands-DB: die Text-Spalten bleiben bis estate:V003 stehen (Inits laufen vor den Migrationen); ohne NOT NULL nimmt
--- der Seed unten die Zeilen ohne Text an.
-DO $$ BEGIN
-    IF EXISTS (SELECT 1 FROM information_schema.columns
-                WHERE table_schema = 'estate' AND table_name = 'task_templates' AND column_name = 'title') THEN
-        ALTER TABLE estate.task_templates ALTER COLUMN title DROP NOT NULL;
-    END IF;
-END $$;
 
 INSERT INTO estate.task_templates
     (template_key, case_type, phase, ord, deadline_anchor, offset_count, offset_unit, condition_key, fan_out, legal_source, hardness) VALUES
@@ -490,7 +481,7 @@ CREATE TABLE IF NOT EXISTS estate.case_tasks (
     created_at    timestamptz NOT NULL DEFAULT now(),
     updated_at    timestamptz NOT NULL DEFAULT now(),
     UNIQUE (case_id, template_key, subject_ref),
-    -- done_at gehoert genau zu status='done' (Bestand: estate:V002).
+    -- done_at gehoert genau zu status='done'.
     CONSTRAINT case_tasks_done_at_consistency CHECK ((status = 'done') = (done_at IS NOT NULL))
 );
 -- Provenienz des Status (Ausnahme (c) der Regel "keine ableitbaren Spalten"): 'system' = vom Soll-Satz gesetzt

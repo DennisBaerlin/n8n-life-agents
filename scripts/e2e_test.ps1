@@ -36,7 +36,7 @@
 #
 # Exit-Code = Anzahl fehlgeschlagener Tests.
 # Abbruch-Absicherung wie n8n_test (-MaxCostUsd, -ForceAbortId, finally-Aufraeumen; lib/paid_guard.ps1).
-# Voraussetzungen: Docker-Test-Substrat hochgefahren (scripts\dev\bootstrap_test_n8n.ps1 — bringt
+# Voraussetzungen: Docker-Test-Verbund hochgefahren (scripts\dev\bootstrap_test_stack.ps1 — bringt
 #   agent.finance + Harness + agent.fn_clear_e2e_data mit) + scripts\dev\enable_mock_telegram.ps1 (das Gate wird
 #   ueber Mock-Telegram approved; Mock-LLM darf nicht aktiv sein, der Lauf kostet echte LLM-Credits);
 #   .env: TEST_HARNESS_SECRET. N8N-Verbindung + Container-DB-Zugriff (verify/cleanup) kommen aus dem
@@ -60,7 +60,7 @@ $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $RepoRoot  = git -C $PSScriptRoot rev-parse --show-toplevel
 
 # Die echten Writes und die Verifikation/Cleanup treffen dieselbe ephemere Instanz-DB ('n8n'),
-# Zugriff ueber docker exec runuser-psql.
+# Zugriff ueber docker exec psql im Postgres-Container (Invoke-TestN8nPsql).
 . "$PSScriptRoot\lib\dotenv.ps1"
 Import-DotEnvVariables "$RepoRoot\.env"
 . "$PSScriptRoot\dev\test_n8n_state.ps1"
@@ -110,7 +110,7 @@ $wfList   = Invoke-N8nGet 'workflows?limit=200'
 $financeWf = $wfList.data | Where-Object { $_.name -eq $TargetWorkflow } | Select-Object -First 1
 $harnessWf = $wfList.data | Where-Object { $_.name -eq "$TargetWorkflow.test_harness" } | Select-Object -First 1
 if (-not $financeWf) { throw "Workflow '$TargetWorkflow' nicht gefunden." }
-if (-not $harnessWf) { throw "Workflow '$TargetWorkflow.test_harness' nicht gefunden (build.ps1 -Only '*test_harness*' -> bootstrap_test_n8n.ps1 -Reset)." }
+if (-not $harnessWf) { throw "Workflow '$TargetWorkflow.test_harness' nicht gefunden (build.ps1 -Only '*test_harness*' -> bootstrap_test_stack.ps1 -Reset)." }
 $FinanceWfId = $financeWf.id
 if (-not $harnessWf.active) { Write-Host "  [WARN] Harness INAKTIV -> Webhook nicht registriert (Harness bauen + pushen)." -ForegroundColor Yellow }
 
@@ -120,7 +120,8 @@ foreach ($node in $wfDef.nodes) { if ($node.type -match 'langchain.agent') { $Ag
 if (-not $AgentNodeName) { throw "Kein AI-Agent-Node (langchain.agent) in '$TargetWorkflow' gefunden." }
 
 $tcFile   = if ([System.IO.Path]::IsPathRooted($CasesFile)) { $CasesFile } else { Join-Path $RepoRoot $CasesFile }
-$allCases = [System.IO.File]::ReadAllText($tcFile, $Utf8NoBom) | ConvertFrom-Json
+. "$PSScriptRoot\build\lib\agent_cases.ps1"
+$allCases = @(Get-SuiteCases $tcFile)   # samt Teil-Dateien <name>_<teil>.json, doppelte id wirft
 $cases    = @(if ($Id) { $allCases | Where-Object { $_.id -eq $Id } } else { $allCases })
 . "$PSScriptRoot\lib\date_placeholder.ps1"
 $cases    = @($cases | ForEach-Object { Resolve-DatePlaceholderDeep -Obj $_ })   # {{date:+30d@2}} in task/Erwartung aufloesen
@@ -183,7 +184,7 @@ try {
                 -TimeoutSec 8 `
                 -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) | Out-Null
         } catch {
-            if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) {
+            if (-not (Test-RestTimeout $_)) {
                 Write-Host "    [FAIL] Webhook-POST fehlgeschlagen: $_" -ForegroundColor Red
                 $failed++; continue
             }

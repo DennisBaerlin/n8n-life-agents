@@ -1,12 +1,10 @@
 ﻿#Requires -Version 5.1
-# apt_repo_test.ps1 -- Test der frischen Debian-Maschine (Netz noetig, kein Substrat, kein n8n), je Fall-Datei ein eigener
-# debian:12-Wegwerf-Container mit echtem apt:
-#   tests/util/apt_repo/cases.sh             apt-Quellen des Installers (add_apt_key/add_apt_source, Tunnel-Schritt) ohne gnupg: kein
-#                                       Schluessel-Fehler, keine Quelle ohne Schluesselbund (sonst bricht jedes spaetere apt-get update).
-#   tests/util/apt_repo/first_step_cases.sh  der dokumentierte erste Schritt (Einzeiler im Kopf von provisioning/setup.sh) ohne curl.
+# apt_repo_test.ps1 -- Test der frischen Debian-Maschine (Netz noetig, kein Substrat, kein n8n) in einem debian:12-Wegwerf-Container
+# mit echtem apt: tests/util/apt_repo/first_step_cases.sh prueft den dokumentierten ersten Schritt (Einzeiler im Kopf von
+# provisioning/setup.sh) ohne curl.
 # Usage:  $env:APT_TEST_CONTAINER = 'apt-probe'; .\scripts\dev\apt_repo_test.ps1 [-Verbose]
 # Container: Name aus APT_TEST_CONTAINER (Standard apt-repo-test); ein vorhandener Container gleichen Namens wird vorher entfernt, am
-# Ende jeder Datei wieder. Exit-Code = Anzahl Fehler.
+# Ende wieder. Exit-Code = Anzahl Fehler.
 param([switch]$Verbose)
 
 $ErrorActionPreference = 'Stop'
@@ -21,7 +19,7 @@ Write-Host "Frisches $Image -- Container $Container"
 Write-Host ("-" * 64)
 
 $passed = 0; $failed = 0
-foreach ($caseFile in @('cases.sh', 'first_step_cases.sh')) {
+foreach ($caseFile in @('first_step_cases.sh')) {
     $r = $null
     try {
         Invoke-Native docker @('rm', '-fv', $Container) | Out-Null

@@ -1,5 +1,5 @@
 -- tests/db/core/test_fn_config_import.sql
--- core.fn_config_import: Einstellungen aus Sicherung/Umzug einspielen. Gesetzt wird nur eine bekannte Owner-Zeile mit gueltigem
+-- core.fn_config_import: Einstellungen aus einer Sicherung einspielen. Gesetzt wird nur eine bekannte Owner-Zeile mit gueltigem
 --   Wert; alles andere landet mit Grund in skipped[] (kein RAISE, nie der Wert). Owner-Zeilen, die das Bundle nicht nennt,
 --   gehen auf ihren Standard zurueck (Restore = Stand der Sicherung, auch auf demselben Rechner).
 --   Muster: BEGIN…ROLLBACK, eigene Zeilen; RAISE EXCEPTION 'FAIL …' = Test rot.

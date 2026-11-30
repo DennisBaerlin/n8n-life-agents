@@ -16,12 +16,11 @@ function Get-TestN8nStateFile {
     return (Join-Path $script:TestN8nMainCheckout ".local\n8ntest_state.$Container.json")
 }
 
-# Write-TestN8nState -- schreibt die Zustandsdatei (Datei des Containers, UTF-8 ohne BOM) fuer den Verbund; der klassische
-# Bootstrap schreibt dieselben Felder ohne runtime/project selbst. runtime sagt dem Treiber (Get-TestN8nRuntime),
-# welcher Unterbau laeuft: classic = systemd-Container (bootstrap_test_n8n.ps1), compose = Docker-Verbund
-# (bootstrap_test_stack.ps1, dann project = LA_PROJECT und container = <project>-master). Schreibt die Datei neu, also ohne
+# Write-TestN8nState -- schreibt die Zustandsdatei (Datei des Containers, UTF-8 ohne BOM) des Verbunds (bootstrap_test_stack.ps1):
+# runtime = compose, project = LA_PROJECT, container = <project>-master. Das Feld runtime bleibt, damit eine Zustandsdatei ohne
+# Verbund-Kennung (fremder oder alter Stand) beim Lesen auffaellt (Get-TestN8nRuntime). Schreibt die Datei neu, also ohne
 # die mock_*-Felder der enable_mock_*-Skripte: die setzen sich nach einem Neuaufbau wieder (Substrat-Neuaufbau = Mocks neu).
-$script:TestN8nRuntimes = @('classic', 'compose')
+$script:TestN8nRuntimes = @('compose')
 function Write-TestN8nState {
     param(
         [Parameter(Mandatory)][string]$Runtime,
@@ -33,7 +32,7 @@ function Write-TestN8nState {
         [string]$StateContainer = $(if ($env:N8NTEST_CONTAINER) { $env:N8NTEST_CONTAINER } else { 'lifeagents-n8ntest' })
     )
     if ($script:TestN8nRuntimes -notcontains $Runtime) { throw "Unbekannter Unterbau '$Runtime' (erlaubt: $($script:TestN8nRuntimes -join ', '))." }
-    if ($Runtime -eq 'compose' -and -not $Project) { throw 'Unterbau compose braucht -Project (LA_PROJECT).' }
+    if (-not $Project) { throw 'Unterbau compose braucht -Project (LA_PROJECT).' }
     $file = Get-TestN8nStateFile -Container $StateContainer
     New-Item -ItemType Directory -Force -Path (Split-Path $file) | Out-Null
     $state = [ordered]@{
@@ -47,12 +46,11 @@ function Write-TestN8nState {
     }
     [System.IO.File]::WriteAllText($file, ($state | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
 }
-# Get-TestN8nRuntime -State <gelesenes json> -> classic|compose; ein fehlendes Feld ist classic (der klassische Bootstrap
-# schreibt es nicht), ein unbekannter Wert ist ein Fehler statt eines stillen Rueckfalls auf den falschen Unterbau.
+# Get-TestN8nRuntime -State <gelesenes json> -> compose; ein fehlendes oder unbekanntes Feld ist ein Fehler mit Neubau-Hinweis
+# statt eines stillen Laufs gegen einen Unterbau, den die Treiber nicht kennen.
 function Get-TestN8nRuntime {
     param([Parameter(Mandatory)]$State)
     $r = [string]$State.runtime
-    if (-not $r) { return 'classic' }
-    if ($script:TestN8nRuntimes -notcontains $r) { throw "Zustandsdatei nennt unbekannten Unterbau '$r'." }
+    if ($script:TestN8nRuntimes -cnotcontains $r) { throw "Zustandsdatei nennt keinen Verbund-Unterbau (runtime='$r'). Neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
     return $r
 }

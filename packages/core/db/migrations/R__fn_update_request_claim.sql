@@ -9,7 +9,7 @@
 --   report=true markiert erholte Auftraege als faellig (core.fn_update_report_due); ohne den Key meldet der Aufrufer selbst.
 --   p: {installed = Inhalt von VERSION (Tag oder 'dev'; nicht [A-Za-z0-9._-]{1,64} -> NULL), report?}
 --   Rueckgabe: {recovered:[{id, tag, kind, outcome}], claimed:{id, tag, kind, from_version} | null}. Nie RAISE.
---   Atomar (eine fn = eine TX). INVOKER (root ueber runuser postgres).
+--   Atomar (eine fn = eine TX). INVOKER (root ueber pg_su_psql, Postgres-Container).
 --   Tests: tests/db/core/test_fn_update_requests.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_update_request_claim(p jsonb)

@@ -19,8 +19,8 @@ architecture in the [CLAUDE.md](CLAUDE.md) family.
 - You need **no API credits** for the free gates (lints, `db_test`, the mock-based substrate suites). The
   paid LLM suites run against your own Anthropic key (`TEST_ANTHROPIC_API_KEY` for the agent suites,
   `ANTHROPIC_API_KEY` for `judge_eval`); you do not have to run them for a PR.
-- The PR template's **Real behavior proof** comes from your own throwaway Docker substrate
-  (`scripts/dev/bootstrap_test_n8n.ps1 -Reset`), not from a production instance.
+- The PR template's **Real behavior proof** comes from your own throwaway Docker stack
+  (`scripts/dev/bootstrap_test_stack.ps1`), not from a production instance.
 - By contributing you agree that your contribution is licensed under the repository's
   [MIT License](LICENSE).
 
@@ -180,8 +180,8 @@ or Edge (light + dark). Re-run it whenever the net-worth screen changes visibly,
 
 ### Required for the DB / n8n tiers: Docker Desktop
 
-Every test substrate (`bootstrap_test_db.ps1` for the DB tier, `bootstrap_test_n8n.ps1` for the n8n
-tiers) runs as a throwaway Docker container — there is no live prod to test against. So `db_test`,
+Every test substrate (`bootstrap_test_db.ps1` for the DB tier, `bootstrap_test_stack.ps1` for the n8n
+tiers) runs as throwaway Docker containers — there is no live prod to test against. So `db_test`,
 `n8n_test`, `e2e_test` and friends all need a running **Docker Desktop**. `setup_dev_env.ps1` only
 *detects* it (a missing Docker blocks the success marker and keeps the session reminder up); it never
 installs it, because Docker Desktop needs a reboot. Install it from
@@ -252,7 +252,7 @@ The **free substrate suites** (`scripts/dev/hitl_gate_test.ps1`, `real_ingress_t
 recipient's language, ~3 min in total) run against the mock Telegram/LLM in your own Docker substrate;
 `release_fetch_test.ps1` tests the anonymous release download against a mock GitHub in a container (no n8n
 needed), `reachability_test.ps1` the installer/doctor reachability check (IPv4/IPv6, FritzBox trap) against mock
-endpoints in a container, `runtime_test.ps1` the installer's runtime seam (systemd vs. Docker stack wrappers, the
+endpoints in a container, `runtime_test.ps1` the installer's runtime seam (Docker stack wrappers, the
 `--unattended` answer reader that never executes, the Telegram webhook check) against stubs in a container,
 `backup_test.ps1` backup and restore with the emergency sheet (key adoption, nothing changed on any failure, no key
 in output or the process list) against the substrate's real PostgreSQL,
@@ -260,7 +260,7 @@ in output or the process list) against the substrate's real PostgreSQL,
 Telegram in a container. They are not
 gates either (they need the substrate); run the one matching the surface you touched, or all of them at once with `scripts/dev/run_free_gates.ps1` (merge/release state; `-Parallel` splits them across two substrates; `-ListSuites` prints the complete list, the suites above are only the most common ones).
 
-[.github/workflows/free-gates.yml](.github/workflows/free-gates.yml) runs the same suites plus `db_test` on GitHub: PowerShell 7 on Linux, on the Docker stack, one runner per slice of the suite groups (short suites share a stack, long ones run in parts; cut by `|` in `run_free_gates.ps1`, listed by `-ListJobs`; a slice stays below a fixed budget of estimated minutes). One job installs the stack once and every slice restores it from a cache (`scripts/dev/test_stack_seed.ps1`); only the `suite-classic` job still runs suites on the classic systemd substrate as well. Invented values instead of secrets. A closing `job-budget` job in `ci`, `free-gates` and `genericity` warns about long jobs and fails a run whose job runs far too long (limits in the head of `scripts/ci_job_budget.ps1`); `scripts/dev/gate_timing_report.ps1` compares the latest runs with their history. It starts on every push to `main` and every pull request, unless the change only touches root `*.md`, `**/CLAUDE.md`, `docs/**` or `.claude/**`; start it by hand with `gh workflow run free-gates.yml --ref <branch>`. It is not a required check. **Only a local run covers** Windows PowerShell 5.1, the real Telegram test bot, the real Anthropic API (case (h) of `llm_gateway_test.ps1`) and the LLM-cost suites.
+[.github/workflows/free-gates.yml](.github/workflows/free-gates.yml) runs the same suites plus `db_test` on GitHub: PowerShell 7 on Linux, on the Docker stack, one runner per slice of the suite groups (short suites share a stack, long ones run in parts; cut by `|` in `run_free_gates.ps1`, listed by `-ListJobs`; a slice stays below a fixed budget of estimated minutes). One job installs the stack once and every slice restores it from a cache (`scripts/dev/test_stack_seed.ps1`). Invented values instead of secrets. A closing `job-budget` job in `ci`, `free-gates` and `genericity` warns about long jobs and fails a run whose job runs far too long (limits in the head of `scripts/ci_job_budget.ps1`); `scripts/dev/gate_timing_report.ps1` compares the latest runs with their history. It starts on every push to `main` and every pull request, unless the change only touches root `*.md`, `**/CLAUDE.md`, `docs/**` or `.claude/**`; start it by hand with `gh workflow run free-gates.yml --ref <branch>`. It is not a required check. **Only a local run covers** Windows PowerShell 5.1, the real Telegram test bot, the real Anthropic API (case (h) of `llm_gateway_test.ps1`) and the LLM-cost suites.
 
 ### `--no-verify`
 
@@ -298,9 +298,9 @@ db functions).
 3. Make surgical changes against the approved plan.
 4. TDD for any `fn_*` / schema change: write `tests/db/<pkg>/test_*.sql` first; iterate with
    `db_test.ps1 -Filter '*<subject>*'`.
-5. Build workflows via `build.ps1`; deploy to the ephemeral Docker substrate via
-   `scripts/dev/bootstrap_test_n8n.ps1 -Reset` (no live prod sync — prod is a deploy-only target via
-   `provisioning/provision.sh`); verify against the substrate's real n8n run.
+5. Build workflows via `build.ps1`; deploy to the ephemeral Docker stack via
+   `scripts/dev/bootstrap_test_stack.ps1` (no live prod sync — prod is a deploy-only target via
+   `lifeagents update`); verify against the substrate's real n8n run.
 6. Before pushing a phase or a blast-radius change, run the built-in `/code-review high` on the diff
    and fold in the findings; a new package surface additionally gets the
    parity checklist from `docs/package-contract.md` §8 against its reference analog.

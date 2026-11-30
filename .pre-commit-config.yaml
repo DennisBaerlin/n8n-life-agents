@@ -138,8 +138,6 @@ repos:
         priority: 10
         files: '^(packages/[^/]+/db|tests)/.*\.sql$'
         # Per-file excludes, each with a reason (rules stay live everywhere else — no rule exclude):
-        #   - V001 (core) + V011 (finance): applied Flyway migrations are frozen (checksum drift
-        #     guard) → their 6 casing findings are permanently unfixable.
         #   - R__finance_views.sql: exceeds sqlfluff's parse depth (limit 255) → PRS error, 0% rule
         #     coverage possible.
         #   - 5 finance test files: SAVEPOINT sections the pinned sqlfluff postgres dialect cannot
@@ -147,8 +145,6 @@ repos:
         #     the raw templater and is never linted anywhere — a pre-existing, accepted blind spot.
         exclude: |
           (?x)^(
-            packages/core/db/migrations/V001__promote_context_provenance_columns\.sql|
-            packages/finance/db/migrations/V011__reserve_entries_native_currency\.sql|
             packages/finance/db/migrations/R__finance_views\.sql|
             tests/db/finance/test_fn_create_recurring_payment\.sql|
             tests/db/finance/test_fn_set_recurring_payment\.sql|
@@ -357,7 +353,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/privacy_lint_test.ps1
         pass_filenames: false
-        files: ^(scripts/(privacy_lint|owner_fact_lint|dev/privacy_lint_test|lib/privacy_terms|lib/git_sandbox)\.ps1|packages/core/db/core\.schema_version_init\.sql|packages/finance/db/migrations/V019__takeover_unit_price\.sql)$
+        files: ^(scripts/(privacy_lint|owner_fact_lint|dev/privacy_lint_test|lib/privacy_terms|lib/git_sandbox)\.ps1|packages/core/db/core\.schema_version_init\.sql)$
 
       - id: privacy-review-hook-test
         priority: 10
@@ -405,7 +401,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/case_abort_test.ps1
         pass_filenames: false
-        files: ^scripts/dev/(case_abort_test|test_n8n_state|hitl_gate_test|mock_route_test|real_ingress_test)\.ps1$|^scripts/infra_test\.ps1$
+        files: ^scripts/dev/(case_abort_test|test_n8n_state|hitl_gate_test|mock_route_test|real_ingress_test)\.ps1$|^scripts/(infra_test|n8n_test|e2e_test|multiturn_test|conversation_test)\.ps1$
 
       - id: paid-guard-test
         priority: 10
@@ -438,15 +434,6 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/n8ntest_state_file_test.ps1
         pass_filenames: false
         files: ^scripts/(lib/n8ntest_state_file|lib/date_placeholder|lib/git_sandbox|dev/test_n8n_state|dev/n8ntest_state_file_test)\.ps1$
-
-      - id: test-n8n-runtime-test
-        priority: 10
-        name: test_n8n_runtime_test (the test drivers pick their way from the state file - classic container or Docker stack - psql, gateway, mock logs; no Docker)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_n8n_runtime_test.ps1
-        pass_filenames: false
-        # Jedes Skript: der Test prueft auch, dass keines die .env mit einer eigenen Schleife liest.
-        files: ^scripts/.*\.ps1$
 
       - id: precondition-lint-test
         priority: 10
@@ -602,6 +589,14 @@ repos:
         pass_filenames: false
         files: ^scripts/(size_lint|dev/size_lint_test|lib/(test_common|ordinal))\.ps1$
 
+      - id: suite-cases-test
+        priority: 10
+        name: suite_cases_test (a case suite reads its part files x_cases_<part>.json, a foreign suite does not count, a duplicate id across files turns red; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/suite_cases_test.ps1
+        pass_filenames: false
+        files: ^scripts/(build/lib/agent_cases|dev/suite_cases_test|mock_lint|n8n_test|orch_test|e2e_test|multiturn_test|conversation_test|infra_test|monitor_probe|dev/(real_ingress|mock_route|cron_text)_test)\.ps1$
+
       - id: installer-shell-lint
         priority: 10
         # read-ok: provisioning, provisioning/desktop/* -- liest nur *.sh und *.tpl; das Muster nimmt desktop/ bei Regel (E) aus.
@@ -719,11 +714,11 @@ repos:
 
       - id: secret-stdin-test
         priority: 10
-        name: secret_stdin_test (passwords and tokens reach gpg, git and the bootstrap teardown byte-exact; throwaway gpg keys, docker stand-in, no Docker)
+        name: secret_stdin_test (passwords and tokens reach gpg and git byte-exact; throwaway gpg keys, docker stand-in, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/secret_stdin_test.ps1
         pass_filenames: false
-        files: ^scripts/(lib/(native_process|git_sandbox)|new_release_key|sign_release|dev/(secret_stdin_test|bootstrap_test_n8n))\.ps1$
+        files: ^scripts/(lib/(native_process|git_sandbox)|new_release_key|sign_release|dev/secret_stdin_test)\.ps1$
       - id: hook-autoload-lint
         priority: 10
         # read-ok: scripts -- liest dort nur die *.ps1 des Hook-Umfelds.
@@ -761,7 +756,7 @@ repos:
 
       - id: test-stack-test
         priority: 10
-        name: test_stack_test (building blocks of the test stack without Docker - names, ports, answers, invented keys, teardown match)
+        name: test_stack_test (building blocks of the test stack and the driver library without Docker - names, ports, answers, invented keys, teardown match, target per role, psql, mock logs; no script reads .env itself)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_stack_test.ps1
         pass_filenames: false
@@ -827,7 +822,7 @@ repos:
       - id: skill-ref-lint
         priority: 10
         # ls-files-ok: listet nur die getrackten CLAUDE.md-Dateien, der Filter trifft jede.
-        name: skill_ref_lint (every /skillname in CLAUDE.md, rules, skills and hooks names a folder under .claude/skills; name in the head equals the folder)
+        name: skill_ref_lint (every /skillname in CLAUDE.md, rules, skills and hooks names a folder under .claude/skills; name in the head equals the folder; every .claude/agents file has a model, no write tools and a caller)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/skill_ref_lint.ps1
         pass_filenames: false
@@ -835,7 +830,7 @@ repos:
 
       - id: skill-ref-lint-test
         priority: 10
-        name: skill_ref_lint_test (an unknown /name, a wrong skill head and a stale exception turn skill_ref_lint red; paths stay green; no Docker)
+        name: skill_ref_lint_test (an unknown /name, a wrong skill head, a wrong agent head and a stale exception turn skill_ref_lint red; paths stay green; no Docker)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/skill_ref_lint_test.ps1
         pass_filenames: false
@@ -898,7 +893,7 @@ repos:
 
       - id: live-read-test
         priority: 10
-        name: live_read_test (routines read the live target per runtime - classic runuser vs. Docker stack docker exec; read-only session, ssh failure is no verdict; no Docker, no network)
+        name: live_read_test (routines read the live target on the Docker stack via docker exec; read-only session, ssh failure is no verdict; no Docker, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/live_read_test.ps1
         pass_filenames: false
@@ -926,7 +921,7 @@ repos:
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/docker_volume_cleanup_test.ps1
         pass_filenames: false
-        files: ^(scripts/(bootstrap_test_db|dev/bootstrap_test_n8n|dev/docker_volume_cleanup_test|lib/git_sandbox|lib/test_common)|\.claude/hooks/stop_own_substrate)\.ps1$
+        files: ^(scripts/(bootstrap_test_db|dev/docker_volume_cleanup_test|lib/git_sandbox|lib/test_common)|\.claude/hooks/stop_own_substrate)\.ps1$
 
       # Nur der statische Teil, dafuer bei jeder Datei, die er liest (jede Abbau-Stelle in scripts/, .claude/hooks/ und den Workflows).
       # Der Docker-Teil oben nutzt feste Container-Namen und bleibt darum an den wenigen Abbau-Skripten.
@@ -1022,7 +1017,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/apt_repo_test.ps1
         pass_filenames: false
-        files: ^(provisioning/(setup\.sh|install\.sh|lib/common\.sh|lib/reach_cli\.sh)|tests/util/apt_repo/.*|scripts/dev/apt_repo_test\.ps1)$
+        files: ^(provisioning/(setup\.sh|lib/common\.sh)|tests/util/apt_repo/.*|scripts/dev/apt_repo_test\.ps1)$
         stages: [manual]
 
       # Docker und ~2-3 min: Stufe manual, auf GitHub im Linux-Job docker-checks von ci.yml (der Windows-Runner hat kein Linux-Docker).
@@ -1287,6 +1282,30 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_watch_test.ps1
         pass_filenames: false
         files: ^scripts/(dev/session_watch(_test)?|lib/session_watch)\.ps1$
+
+      - id: lage-test
+        priority: 10
+        name: lage_test (situation report injected into /coordinate and /leitung - locks and merge order from the state file, size warning, lead extras; always exit 0; read-only; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lage_test.ps1
+        pass_filenames: false
+        files: ^scripts/dev/lage(_test)?\.ps1$
+
+      - id: new-brief-test
+        priority: 10
+        name: new_brief_test (standard part of a sub-session brief - base commit, lead id, free container names and ports, pointer to /unter-session; read-only; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/new_brief_test.ps1
+        pass_filenames: false
+        files: ^scripts/(dev/new_brief(_test)?|lib/substrate_reservations)\.ps1$
+
+      - id: push-branch-test
+        priority: 10
+        name: push_branch_test (lead push of a branch - refuses dirty folder, running push, push lock, missing stamp, main/tags; own test containers; full log; runs only after success; throwaway repo and remote, no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/push_branch_test.ps1
+        pass_filenames: false
+        files: ^scripts/(dev/push_branch(_test)?|lib/(substrate_reservations|git_sandbox))\.ps1$
 
       - id: scheduled-task-check-test
         priority: 10

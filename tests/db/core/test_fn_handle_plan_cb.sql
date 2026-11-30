@@ -254,4 +254,82 @@ BEGIN
     RAISE EXCEPTION 'FAIL [check busy verbraucht] %', r; END IF;
 END $$;
 
+-- ---------- plan:ask:<domain>:<topic>:<ref> = Berater-Knopf einer proaktiven Nachricht (core.advisors.ask_data_fn) ----------
+-- Daten aus der Registry-fn vor Sperre und Limit (NULL -> plan_ask_gone, Limit unverbraucht); ohne aktiven Plan erlaubt;
+-- ready=false -> plan_ask_not_ready; Sperre je Thema + Bezug (ein zweiter Kredit ist nicht 10 Minuten blockiert).
+DO $$
+DECLARE r JSONB; v_cnt INT; v_t TEXT;
+BEGIN
+  EXECUTE $f$CREATE FUNCTION core.fn_t_ask_data(p_topic text, p_ref text, p_chat text) RETURNS jsonb LANGUAGE sql AS $b$
+    SELECT CASE WHEN p_topic = 'loan_end' AND p_ref IN ('7', '8', '10') THEN jsonb_build_object('kind', 'loan_end', 'last_due', '2027-01-01') END $b$;$f$;
+  EXECUTE $f$CREATE FUNCTION core.fn_t_ask_boom(p_topic text, p_ref text, p_chat text) RETURNS jsonb LANGUAGE plpgsql AS $b$
+    BEGIN RAISE EXCEPTION 'boom'; END $b$;$f$;
+  UPDATE core.advisors SET ask_data_fn = 'core.fn_t_ask_data' WHERE domain = 'finance';
+  INSERT INTO core.ui_texts (key, lang, text, package)
+  SELECT k, l, upper(l) || ':' || k, 'core'
+  FROM unnest(ARRAY['core.toast.plan_ask_gone', 'core.toast.plan_ask_not_ready']) k CROSS JOIN (VALUES ('de'), ('en'), ('ko')) ls(l)
+  ON CONFLICT (key, lang) DO UPDATE SET text = EXCLUDED.text;
+  DELETE FROM core.notification_state WHERE source IN ('plan_verb', 'plan_verb_day');
+  DELETE FROM agent.advisor_plans WHERE domain = 'finance';
+  INSERT INTO core.config (package, category, key, value) VALUES ('core', 'advisor', 'button_starts_per_day', '2') ON CONFLICT (category, key) DO UPDATE SET value = '2';
+
+  -- ohne aktiven Plan: Start mit typisierten Daten, keine Version
+  r := core.fn_handle_plan_cb('{"data":"plan:ask:finance:loan_end:7","chat_id":"111","chat_type":"private"}');
+  IF (r->>'ok')::boolean IS NOT TRUE OR r->>'route' <> 'plan' OR r->>'verb' <> 'ask' OR r->>'domain' <> 'finance'
+     OR r->'data'->>'kind' <> 'loan_end' OR r->'data'->>'last_due' <> '2027-01-01' THEN RAISE EXCEPTION 'FAIL [ask Start] %', r; END IF;
+  -- Doppeltipp gesperrt, anderer Kredit nicht
+  r := core.fn_handle_plan_cb('{"data":"plan:ask:finance:loan_end:7","chat_id":"111","chat_type":"private"}');
+  IF r->>'reason' IS DISTINCT FROM 'busy' THEN RAISE EXCEPTION 'FAIL [ask Doppeltipp] %', r; END IF;
+  r := core.fn_handle_plan_cb('{"data":"plan:ask:finance:loan_end:8","chat_id":"111","chat_type":"private"}');
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [ask zweiter Kredit] %', r; END IF;
+  -- erledigt (keine Daten mehr): Hinweis, Limit unverbraucht; danach Limit (2 Starts verbraucht)
+  SELECT count(*) INTO v_cnt FROM core.notification_state WHERE source = 'plan_verb_day';
+  r := core.fn_handle_plan_cb('{"data":"plan:ask:finance:loan_end:9","chat_id":"111","chat_type":"private"}');
+  IF (r->>'ok')::boolean IS NOT FALSE OR r->>'reason' <> 'gone' OR r->>'toast' IS DISTINCT FROM 'DE:core.toast.plan_ask_gone'
+     OR (SELECT count(*) FROM core.notification_state WHERE source = 'plan_verb_day') <> v_cnt THEN RAISE EXCEPTION 'FAIL [ask erledigt] %', r; END IF;
+  r := core.fn_handle_plan_cb('{"data":"plan:ask:finance:loan_end:10","chat_id":"111","chat_type":"private"}');
+  IF r->>'reason' IS DISTINCT FROM 'limit' THEN RAISE EXCEPTION 'FAIL [ask Limit] %', r; END IF;
+  IF EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'plan_verb' AND key LIKE 'ask:finance:loan_end:10:%' AND state = 'fired') THEN
+    RAISE EXCEPTION 'FAIL [ask Limit gibt die Sperre frei]'; END IF;
+  INSERT INTO core.config (package, category, key, value) VALUES ('core', 'advisor', 'button_starts_per_day', '9') ON CONFLICT (category, key) DO UPDATE SET value = '9';
+  DELETE FROM core.notification_state WHERE source = 'plan_verb';
+  -- Mitglied, Kind, Gruppe, Karte offen
+  r := core.fn_handle_plan_cb('{"data":"plan:ask:finance:loan_end:7","chat_id":"222","chat_type":"private"}');
+  IF r->>'reason' IS DISTINCT FROM 'owner_only' OR r ? 'route' THEN RAISE EXCEPTION 'FAIL [ask Mitglied] %', r; END IF;
+  r := core.fn_handle_plan_cb('{"data":"plan:ask:finance:loan_end:7","chat_id":"333","chat_type":"private"}');
+  IF r->>'reason' IS DISTINCT FROM 'owner_only' THEN RAISE EXCEPTION 'FAIL [ask Kind] %', r; END IF;
+  r := core.fn_handle_plan_cb('{"data":"plan:ask:finance:loan_end:7","chat_id":"111","chat_type":"group"}');
+  IF r->>'reason' IS DISTINCT FROM 'not_private_chat' THEN RAISE EXCEPTION 'FAIL [ask Gruppe] %', r; END IF;
+  INSERT INTO agent.hitl_pending (chat_id, execution_id, expires_at) VALUES (111, 'cb-ask', now() + interval '5 minutes');
+  r := core.fn_handle_plan_cb('{"data":"plan:ask:finance:loan_end:7","chat_id":"111","chat_type":"private"}');
+  IF r->>'reason' IS DISTINCT FROM 'card_open' THEN RAISE EXCEPTION 'FAIL [ask Karte] %', r; END IF;
+  DELETE FROM agent.hitl_pending WHERE execution_id = 'cb-ask';
+  -- kaputte Teile, nacktes plan:ask (ask ist als Domain reserviert)
+  FOREACH v_t IN ARRAY ARRAY['plan:ask', 'plan:ask:finance:loan_end', 'plan:ask:finance:Loan:7', 'plan:ask:finance:loan_end:abc',
+                             'plan:ask:finance:loan_end:7:x', 'plan:ask:estate:loan_end:7', 'plan:ask:finance:loan_end:1234567890'] LOOP
+    r := core.fn_handle_plan_cb(jsonb_build_object('data', v_t, 'chat_id', '111', 'chat_type', 'private'));
+    IF (r->>'ok')::boolean IS NOT FALSE OR r ? 'route' OR r->>'reason' <> 'unknown_plan' THEN RAISE EXCEPTION 'FAIL [ask % abgelehnt]: %', v_t, r; END IF;
+  END LOOP;
+  -- fehlende oder werfende Registry-fn -> neutral wie erledigt
+  UPDATE core.advisors SET ask_data_fn = NULL WHERE domain = 'finance';
+  r := core.fn_handle_plan_cb('{"data":"plan:ask:finance:loan_end:7","chat_id":"111","chat_type":"private"}');
+  IF r->>'reason' IS DISTINCT FROM 'gone' THEN RAISE EXCEPTION 'FAIL [ask ohne fn] %', r; END IF;
+  UPDATE core.advisors SET ask_data_fn = 'core.fn_t_ask_boom' WHERE domain = 'finance';
+  r := core.fn_handle_plan_cb('{"data":"plan:ask:finance:loan_end:7","chat_id":"111","chat_type":"private"}');
+  IF r->>'reason' IS DISTINCT FROM 'gone' THEN RAISE EXCEPTION 'FAIL [ask fn wirft] %', r; END IF;
+  -- Name ohne Schema-Form -> CHECK
+  BEGIN
+    UPDATE core.advisors SET ask_data_fn = 'drop table x' WHERE domain = 'finance';
+    RAISE EXCEPTION 'FAIL [ask_data_fn CHECK]';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  -- Mindestdaten fehlen -> eigener Hinweis
+  UPDATE core.advisors SET ask_data_fn = 'core.fn_t_ask_data' WHERE domain = 'finance';
+  DELETE FROM finance.recurring_payments WHERE name LIKE '__t_plancb_%';
+  r := core.fn_handle_plan_cb('{"data":"plan:ask:finance:loan_end:7","chat_id":"111","chat_type":"private"}');
+  IF r->>'reason' IS DISTINCT FROM 'not_ready' OR r->>'toast' IS DISTINCT FROM 'DE:core.toast.plan_ask_not_ready' THEN
+    RAISE EXCEPTION 'FAIL [ask nicht bereit] %', r; END IF;
+  RAISE NOTICE 'PASS plan:ask (ohne Plan, Sperre je Bezug, erledigt, Limit, Rollen, Gruppe, Karte, Teile, Registry-fn, nicht bereit)';
+END $$;
+
 ROLLBACK;

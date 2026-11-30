@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # Reservierung von n8n-Test-Substrat-Plaetzen: Liste, Frist und Platz-Entscheidung (Bedienung durch die Leitung:
-# scripts/reserve_substrate_slot.ps1); Wait-SubstrateSlot (unten) rufen beide Bootstraps. Ausserdem: laufende Substrate beider
-# Unterbauten zaehlen (Get-RunningSubstrates), Verbund(e) eines Worktrees abbauen (Remove-WorktreeComposeSubstrates) und
+# scripts/reserve_substrate_slot.ps1); Wait-SubstrateSlot (unten) ruft bootstrap_test_stack.ps1. Ausserdem: laufende Verbuende
+# zaehlen (Get-RunningSubstrates), Verbund(e) eines Worktrees abbauen (Remove-WorktreeComposeSubstrates) und
 # DB-Test-Ports als Eintraege dbport-<port> reservieren (Add-DbPortReservation). Dot-sourcen; Nutzer: per Grep nach
 # substrate_reservations.ps1. Test: scripts/dev/substrate_reservation_test.ps1.
 #
@@ -94,14 +94,14 @@ function Remove-SlotReservation {
     return [bool]$hit
 }
 
-# Platz-Entscheidung (rein, ohne Docker; zaehlt klassische Container und Docker-Verbuende gemeinsam, Name = $env:N8NTEST_CONTAINER bzw.
-# Projektname): Running = Namen laufender fremder Substrate (ohne $Own), Reservations = gueltige
+# Platz-Entscheidung (rein, ohne Docker; Name = Projektname = $env:N8NTEST_CONTAINER): Running = Namen laufender fremder Substrate (ohne $Own), Reservations = gueltige
 # Reservierungen. Hat $Own selbst eine Reservierung, darf er starten, solange weniger als $Max fremde laufen (Zusage der
 # Leitung; Reservierungen anderer zaehlen dann nicht). Sonst belegen laufende Fremde + Reservierungen fuer andere (ohne
 # die schon laufenden, sie zaehlen nur einmal) die Plaetze.
 function Get-SlotAvailability {
     param([string[]]$Running = @(), $Reservations = @(), [Parameter(Mandatory)][string]$Own, [int]$Max = 2)
-    $Reservations = @($Reservations | Where-Object { $_.Container -notlike 'dbport-*' })   # DB-Port-Eintraege belegen keinen Substrat-Platz
+    # Port-Eintraege (dbport-*, n8nport-* aus scripts/dev/new_brief.ps1) belegen keinen Substrat-Platz
+    $Reservations = @($Reservations | Where-Object { $_.Container -notlike 'dbport-*' -and $_.Container -notlike 'n8nport-*' })
     $running = @($Running | Where-Object { $_ -and $_ -ne $Own })
     $forOthers = @($Reservations | Where-Object { $_.Container -ne $Own -and $running -notcontains $_.Container })
     $ownReserved = [bool]@($Reservations | Where-Object { $_.Container -eq $Own }).Count
@@ -128,15 +128,8 @@ function Format-SlotBlockedMessage {
             $Availability.Used, $Max, ($parts -join '; '), $Own
 }
 
-# Eine `docker ps --format '{{.Names}}|{{.Status}}|{{.Labels}}'`-Zeile -> Name, Status ("Up 25 minutes"), Worktree-Label.
-# {{.Labels}} statt {{.Label "x"}}: PS 5.1 verstuemmelt eingebettete Anfuehrungszeichen in nativen Argumenten.
-function ConvertFrom-SubstrateLine([string]$Line) {
-    $n, $status, $labels = $Line -split '\|', 3
-    $wt = ((("$labels" -split ',') | Where-Object { $_ -like 'lifeagents.worktree=*' } | Select-Object -First 1) -replace '^lifeagents\.worktree=', '')
-    return [pscustomobject]@{ Name = $n; Status = $status; Worktree = [string]$wt }
-}
-
-# `{{.Labels}}`-Text ("a=b,c=d") -> Hashtable. Ein Label-Wert mit Komma wird zerschnitten (Docker liefert keine Maskierung).
+# `{{.Labels}}`-Text ("a=b,c=d") -> Hashtable ({{.Labels}} statt {{.Label "x"}}: PS 5.1 verstuemmelt eingebettete
+# Anfuehrungszeichen in nativen Argumenten). Ein Label-Wert mit Komma wird zerschnitten (Docker liefert keine Maskierung).
 function ConvertFrom-LabelString([string]$Labels) {
     $h = @{}
     # Komma nur vor `schluessel=` trennt: ein Komma im Wert (Pfad des Checkouts) bleibt drin.
@@ -151,8 +144,8 @@ function ConvertFrom-LabelString([string]$Labels) {
 # (die ausgelieferte compose.yml bekommt kein Test-Etikett); den Substrat-Status traegt ein vom Bootstrap selbst angelegtes
 # Zustands-Volume (lifeagents.substrate=n8n + lifeagents.worktree=<Checkout>). Ein Projekt zaehlt nur, wenn ein solches Volume
 # da ist UND ein Container laeuft: so bleibt eine eigene Installation (gleiches Container-Etikett, kein Volume-Etikett) draussen.
-# Zeilen: Volume `Name|Labels`, Container `Name|Status|Labels` (docker volume ls / docker ps --format). Name im Ergebnis = Projekt,
-# wie $env:N8NTEST_CONTAINER des klassischen Weges.
+# Zeilen: Volume `Name|Labels`, Container `Name|Status|Labels` (docker volume ls / docker ps --format). Name im Ergebnis = Projekt
+# ($env:N8NTEST_CONTAINER).
 function ConvertFrom-ComposeSubstrateRows {
     param([string[]]$VolumeLines = @(), [string[]]$ContainerLines = @())
     $projects = @{}
@@ -190,32 +183,40 @@ function Get-DockerLines([string[]]$DockerArgs) {
     return @($out | Where-Object { $_ } | ForEach-Object { "$_" })
 }
 
-# Laufende n8n-Test-Substrate beider Unterbauten (nur lesend, `docker ps`/`docker volume ls`). Klassisch: Container-Label
-# lifeagents.substrate, vom Basis-Image geerbtes Label lifeagents.substrate-base oder -- mit $Image -- das nackte Image
-# (Alt-Container ohne Label; kein ancestor= auf das Basis-Image: BuildKit setzt dafuer keine verlaesslichen Eltern-Verweise).
-# Verbund: ConvertFrom-ComposeSubstrateRows. Eine Quelle fuer Wait-SubstrateSlot und `reserve_substrate_slot -List`; die Grenze
-# (Max in Get-SlotAvailability) gilt fuer beide zusammen.
-# Nacktes Abbild des klassischen Unterbaus (bootstrap_test_n8n.ps1 nimmt es von hier; dieselbe Referenz wie CI genericity.yml).
-# Vorgabe der Zaehlung, damit jeder Aufrufer Alt-Container ohne Etikett mitzaehlt.
-$ClassicSubstrateImage = 'jrei/systemd-debian:12'
-function Get-RunningSubstrates([string]$Image = $ClassicSubstrateImage) {
-    $filters = @('label=lifeagents.substrate=n8n', 'label=lifeagents.substrate-base=1')
-    if ($Image) { $filters += "ancestor=$Image" }
-    $seen = @{}
-    foreach ($f in $filters) {
-        # PS 5.1 mit ErrorActionPreference=Stop beim Aufrufer: jede stderr-Zeile von docker (Daemon aus, Windows-Runner)
-        # waere trotz 2>$null ein Abbruch -> nur hier auf Continue, ein Fehler heisst „kein Substrat“.
-        $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { $out = & docker ps --filter $f --format '{{.Names}}|{{.Status}}|{{.Labels}}' 2>$null } finally { $ErrorActionPreference = $eap }
-        if ($LASTEXITCODE -ne 0) { continue }
-        foreach ($line in @($out | Where-Object { $_ })) {
-            $s = ConvertFrom-SubstrateLine "$line"
-            if (-not $seen.ContainsKey($s.Name)) { $seen[$s.Name] = $s }
-        }
+# Belegt ein Container mit diesem `docker ps -a`-Status einen Platz? Laufend, pausiert oder neu startend ja; gestoppt nur
+# innerhalb von $StoppedMin Minuten: Ein Bootstrap stoppt und startet sein Substrat, in der Luecke liess die Zaehlung sonst ein
+# drittes zu. Laenger Gestoppte, nur Angelegte (Start gescheitert, z. B. Port belegt) und Tote belegen keinen Speicher und
+# blockieren sonst ewig. Unbekannter Status zaehlt (fail-closed).
+function Test-SubstrateOccupies([string]$Status, [int]$StoppedMin = 30) {
+    if ($Status -match '^(Created|Dead)\b') { return $false }
+    if ($Status -notmatch '^Exited\b') { return $true }
+    if ($Status -match '(\d+|About a|Less than a) (second|minute)s?\s+ago') {
+        $num = $Matches[1]; $unit = $Matches[2]
+        if ($unit -eq 'second') { return $true }
+        $n = if ($num -match '^\d+$') { [int]$num } else { 1 }
+        return ($n -lt $StoppedMin)
     }
+    return $false
+}
+
+# Container-Zeilen `Name|Status|Labels` (docker ps -a) -> nur die, die nach Test-SubstrateOccupies einen Platz belegen.
+function Select-OccupyingContainerLines([string[]]$Lines = @(), [int]$StoppedMin = 30) {
+    return @($Lines | Where-Object { $_ } | Where-Object {
+        $p = "$_" -split '\|', 3
+        $p.Count -eq 3 -and (Test-SubstrateOccupies $p[1] $StoppedMin)
+    })
+}
+
+# Laufende n8n-Test-Verbuende (nur lesend, `docker volume ls`/`docker ps`, Auswahl ConvertFrom-ComposeSubstrateRows). Eine Quelle
+# fuer Wait-SubstrateSlot und `reserve_substrate_slot -List`; die Grenze steht in Get-SlotAvailability (Max). Mit $StoppedMin > 0
+# zaehlen auch vor weniger als $StoppedMin Minuten gestoppte Container (Test-SubstrateOccupies).
+function Get-RunningSubstrates([int]$StoppedMin = 0) {
+    $seen = @{}
     $vols = Get-DockerLines @('volume', 'ls', '--filter', 'label=lifeagents.substrate=n8n', '--format', '{{.Name}}|{{.Labels}}')
     if ($vols.Count) {
-        $cons = Get-DockerLines @('ps', '--filter', 'label=io.lifeagents.install', '--format', '{{.Names}}|{{.Status}}|{{.Labels}}')
+        $all = if ($StoppedMin -gt 0) { @('-a') } else { @() }
+        $cons = Get-DockerLines (@('ps') + $all + @('--filter', 'label=io.lifeagents.install', '--format', '{{.Names}}|{{.Status}}|{{.Labels}}'))
+        if ($StoppedMin -gt 0) { $cons = Select-OccupyingContainerLines $cons $StoppedMin }
         foreach ($s in (ConvertFrom-ComposeSubstrateRows -VolumeLines $vols -ContainerLines $cons)) {
             if (-not $seen.ContainsKey($s.Name)) { $seen[$s.Name] = $s }
         }
@@ -223,9 +224,9 @@ function Get-RunningSubstrates([string]$Image = $ClassicSubstrateImage) {
     return @($seen.Values | Sort-Object Name)
 }
 
-# Wait-SubstrateSlot -Own <name> [-Image <nacktes Abbild>] -- Parallel-Grenze fuer beide Bootstraps (klassisch: Container-Name,
-# Verbund: Projektname). Ein Substrat belegt 1-1,5 GB RAM; ueber der Grenze lagert Windows aus und
-# alle Tests werden langsam. Zaehlt laufende Substrate (Get-RunningSubstrates) ausser genau $Own -- ein <Own>-b von run_free_gates -Parallel
+# Wait-SubstrateSlot -Own <projekt> -- Parallel-Grenze fuer bootstrap_test_stack.ps1. Ein Substrat belegt 1-1,5 GB RAM; ueber der
+# Grenze lagert Windows aus und alle Tests werden langsam. Zaehlt laufende und vor weniger als 30 Min gestoppte
+# Substrate (Get-RunningSubstrates -StoppedMin) ausser genau $Own -- ein <Own>-b von run_free_gates -Parallel
 # belegt seinen eigenen Platz -- und gueltige Reservierungen fuer andere. Ab $Max (Get-SubstrateMaxParallel, scripts/lib/test_capacity.ps1) wird gewartet
 # (Poll 30 s, hoechstens $WaitMin = N8NTEST_WAIT_MIN, Vorgabe 15 Min), dann Abbruch. Kein Deckel je Container: ein harter
 # --memory-Deckel koennte n8n mitten im Test beenden, die Summe begrenzt diese Grenze. -GetRunning/-ReservationFile nur fuer den
@@ -233,15 +234,14 @@ function Get-RunningSubstrates([string]$Image = $ClassicSubstrateImage) {
 function Wait-SubstrateSlot {
     param(
         [Parameter(Mandatory)][string]$Own,
-        [string]$Image = $ClassicSubstrateImage,
         [int]$Max = (Get-SubstrateMaxParallel),
         [int]$WaitMin = $(if ($env:N8NTEST_WAIT_MIN) { [int]$env:N8NTEST_WAIT_MIN } else { 15 }),
         [string]$ReservationFile = (Get-SlotReservationFile),
-        [scriptblock]$GetRunning = { param($img) Get-RunningSubstrates -Image $img }
+        [scriptblock]$GetRunning = { Get-RunningSubstrates -StoppedMin 30 }
     )
     $deadline = (Get-Date).AddMinutes($WaitMin)
     while ($true) {
-        $running = @(& $GetRunning $Image | Where-Object { $_.Name -and $_.Name -ne $Own } | ForEach-Object { $_.Name })
+        $running = @(& $GetRunning | Where-Object { $_.Name -and $_.Name -ne $Own } | ForEach-Object { $_.Name })
         $slot = Get-SlotAvailability -Running $running -Reservations @(Read-SlotReservations -File $ReservationFile) -Own $Own -Max $Max
         if ($slot.Free) { return }
         $msg = Format-SlotBlockedMessage -Availability $slot -Own $Own -Max $Max

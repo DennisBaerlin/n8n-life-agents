@@ -481,7 +481,7 @@ pub fn core_up(host: &dyn Host, j: &mut Journal, d: &Docker, compose_text: &str,
 }
 
 /// Anmeldestart nach der Einrichtung, legt nichts neu an (Plan, Prüfung Nr. 6): `stack start` des Kerns aus dem Abbild des
-/// vorhandenen master (nur er kennt die Stilllegung: n8n bleibt dann aus). Ohne master oder mit unklarem Abbild startet
+/// vorhandenen master. Ohne master oder mit unklarem Abbild startet
 /// nichts; der Aufrufer versucht es bis zu seiner Frist erneut. Nur der Exit zählt (Kern-Vertrag: 0 = ok).
 pub fn start_after_login(host: &dyn Host, d: &Docker) -> Result<(), String> {
     let image = installed_image(host, d)?.ok_or("kein master-Container")?;
@@ -1022,7 +1022,7 @@ mod tests {
         cmd(DockerCall::CoreRun { verb: CoreVerb::Start, image: MASTER_IMG })
     }
 
-    // Der Kern (sc_start) lässt n8n auf einer stillgelegten Installation aus; die App startet nie selbst Container.
+    // Die App startet nie selbst Container, nur den Kern (sc_start).
     #[test]
     fn login_start_runs_the_core_of_the_master_image() {
         let h = FakeHost::mac().on(&cmd(DockerCall::MasterImage), CmdOut::ok(&format!("{MASTER_IMG}\n")));

@@ -9,7 +9,7 @@ Geteilte Gesetze für alle Pakete; Domänen-Deltas → `packages/<pkg>/CLAUDE.md
 
 Autoren-Regeln für jeden Workflow/Def; Engine-Mechanik → `scripts/build/CLAUDE.md`, Lifecycle-Mechanik → `docs/reference/packages.md`.
 
-- **IDs:** der Autor vergibt die 16-Zeichen-nanoid im Dateinamen `packages/<pkg>/workflows/<id>-<name>.json`; `import:workflow` ist id-erhaltend. Keine hardcodierten Workflow-IDs: jede Cross-Referenz per `Get-RequiredWorkflowId` (name-aufgelöst). Flow: `build.ps1` → Substrat `bootstrap_test_n8n.ps1` (spielt nur Geänderte ein; frisch: `-Reset`).
+- **IDs:** der Autor vergibt die 16-Zeichen-nanoid im Dateinamen `packages/<pkg>/workflows/<id>-<name>.json`; `import:workflow` ist id-erhaltend. Keine hardcodierten Workflow-IDs: jede Cross-Referenz per `Get-RequiredWorkflowId` (name-aufgelöst). Flow: `build.ps1` → Substrat `bootstrap_test_stack.ps1` (spielt nur Geänderte ein; frisch: `-Reset`).
 - **Credentials nur als Platzhalter** `__CRED_*__` (Deploy tauscht sie); `Save-WorkflowFile` bricht bei echter id ab.
 - **Core-Dienste nie über den physischen Namen:** Paket-Defs nutzen `core:<alias>` (`Resolve-CoreServiceAlias`, SSOT `packages/core/manifest.json` `provides.services`); Fremd-Paket-Werkzeuge nie literal binden, immer über `agent.sub_dispatch_tool` + `Add-ServiceTools` (Vertrag `docs/package-contract.md` §5.1). `inputs.*.description` ohne `'`/Backtick.
 - **Neuer Def** gehört ins Paket, dessen Manifest ihn in `provides.{agents,tools,crons,routes}` führt → `packages/<pkg>/build/workflows/{,tools}/`; Discovery per AST, keine Registry.

@@ -156,7 +156,7 @@ BEGIN
   r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:o2', v_c2), 'chat_id','111','chat_type','private'));
   IF (r->>'ok')::boolean IS NOT TRUE OR r->>'then' <> 'continue' OR r->'continue'->>'agent' <> 'agent.finance_advisor'
      OR r->'continue'->>'text' <> '6 Monate' OR r->'continue'->>'as' <> 'message'
-     OR (r->'edit'->>'keep_text')::boolean IS NOT TRUE OR r->'edit'->>'append' <> '→ 6 Monate' THEN
+     OR (r->'edit'->>'keep_text')::boolean IS NOT TRUE OR r->'edit'->>'append' IS DISTINCT FROM core.fn_ui_text('core.tap.chosen', agent.fn_person_lang(NULL)->>'lang', '{"label":"6 Monate"}') THEN
     RAISE EXCEPTION 'FAIL [5 choice]: %', r; END IF;
   IF (SELECT status || '/' || answer_key FROM agent.chat_prompts WHERE id = v_c2) <> 'answered/o2'
      OR (SELECT decided_at FROM agent.chat_prompts WHERE id = v_c2) IS NULL THEN RAISE EXCEPTION 'FAIL [5 answered]'; END IF;

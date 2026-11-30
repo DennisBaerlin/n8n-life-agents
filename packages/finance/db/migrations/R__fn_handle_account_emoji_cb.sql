@@ -38,7 +38,7 @@ BEGIN
     END IF;
     IF v_m[2] IS NOT NULL THEN
         v_card := finance.fn_account_emoji_page(v_id, v_m[2]::int, v_lang);
-        RETURN jsonb_build_object('ok', true, 'toast', core.fn_ui_text('finance.toast.emoji_page', v_lang), 'choice_card', v_card);
+        RETURN jsonb_build_object('ok', true, 'choice_card', v_card);
     END IF;
     v_res := finance.fn_set_account(jsonb_build_object('account_id', v_id, 'emoji', v_m[3]));
     IF NOT (v_res->>'ok')::boolean THEN

@@ -51,13 +51,11 @@ _img_pairs() {
 }
 
 # images_keep [--plain] — JSON {"ok":true,"images":[{"ref","sources":[…]}]} (nach ref sortiert, jede ref einmal) bzw. mit
-#   --plain eine ref je Zeile. Klassisch {"ok":false,"reason":"not_compose"}, rc 1 (dort gibt es keine Abbilder);
-#   unbekannte Angabe {"ok":false,"reason":"bad_argument"}, rc 2.
+#   --plain eine ref je Zeile; unbekannte Angabe {"ok":false,"reason":"bad_argument"}, rc 2.
 images_keep() {
   local plain=0
   # Fehler als JSON wie der Erfolg: die Start-App liest nur stdout.
   case "${1:-}" in --plain) plain=1 ;; '') ;; *) printf '{"ok":false,"reason":"bad_argument"}\n'; return 2 ;; esac
-  if ! rt_is_compose; then printf '{"ok":false,"reason":"not_compose"}\n'; return 1; fi
   require_root
   if [ "$plain" = 1 ]; then _img_pairs | cut -f1 | LC_ALL=C sort -u; return 0; fi
   _img_pairs | jq -R -s -c '
@@ -66,19 +64,18 @@ images_keep() {
     | {ok: true, images: .}'
 }
 
-# images_prune_own [--dry-run] — alte eigene Abbilder entfernen (Aufruf: provision.sh nach einem erfolgreichen Einspielen im
-#   Verbund, oder von Hand). Die eigene Merkliste (var_la, LA_OWN_IMAGES_FILE) waechst um jede Ref der Behalten-Menge: die
+# images_prune_own [--dry-run] — alte eigene Abbilder entfernen (Aufruf: provision.sh nach einem erfolgreichen Einspielen,
+#   oder von Hand). Die eigene Merkliste (var_la, LA_OWN_IMAGES_FILE) waechst um jede Ref der Behalten-Menge: die
 #   stammt nur aus eigenen compose-Dateien und Sicherungs-Begleitdateien, also sind es eigene Pins; so kommt jeder Stand
 #   darauf, den ein Update einspielt, auch einer, den eine aeltere Fassung ohne diese Funktion geladen hat (er steht in der
 #   Vor-Update-Sicherung). Entfernt wird eine Ref der Liste, die nicht mehr in der Behalten-Menge steht, kein gebrauchtes
 #   Abbild unter anderem Namen ist (Vergleich der ID) und nicht auf der Merkliste fremder Abbilder steht. Ohne fremde
 #   Merkliste ist unbekannt, was vorher lag: dann nichts (wie der Abbau, stack_core.sh). Bewusst keine Platten-Schwelle: eine
 #   volle Platte merkt ein Laie erst, wenn ein Update am Platz scheitert. stdout: "entfernt <ref>" bzw. "wuerde entfernen
-#   <ref>" je Zeile. rc 0 im Verbund (ein Loeschfehler macht kein Update kaputt), klassisch rc 1, unbekannte Angabe rc 2.
+#   <ref>" je Zeile. rc 0 (ein Loeschfehler macht kein Update kaputt), unbekannte Angabe rc 2.
 images_prune_own() {
   local dry=0 dir own_f foreign_f keep own ref id keep_ids='' next=() said=()
   case "${1:-}" in --dry-run) dry=1 ;; '') ;; *) images_usage; warn "lifeagents images prune: unbekannte Angabe '${1}' — nichts entfernt."; return 2 ;; esac
-  if ! rt_is_compose; then warn "lifeagents images prune gibt es nur im Docker-Verbund."; return 1; fi
   require_root
   dir="${UPGRADE_STATE_DIR:-/var/lib/lifeagents}"
   own_f="$dir/$LA_OWN_IMAGES_FILE"; foreign_f="$dir/$LA_FOREIGN_IMAGES_FILE"

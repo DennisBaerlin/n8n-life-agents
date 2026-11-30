@@ -54,7 +54,7 @@ Wiederkehrende Zahlungen (Gehalt, Miete, Abos, Rente) verwalten; aus einem Konto
 Kontoauszüge/Policen/Renteninformation als Foto oder Bulk-Daten importieren.
 
 ## Beratung & Planung
-Der Finanzberater gibt Empfehlungen, beantwortet „lohnt sich das?/soll ich?“, recherchiert mit datierten Quellen im Web und pflegt deinen Finanzplan (Interview + Quartals-Review).
+Dein Assistent gibt dir Empfehlungen zu deinen Finanzen, beantwortet Fragen wie „lohnt sich das?“ oder „soll ich?“, sucht dafür aktuelle Quellen im Web und pflegt mit dir deinen Finanzplan (erstes Gespräch, danach ein Rückblick alle drei Monate).
 
 ## Fragen & Auswertungen
 Frag direkt nach Zahlen: Kontostand, Vermögensübersicht, monatlicher Cashflow, Restschuld („wie hoch ist mein Kontostand beim Lindenbank Giro?“).
@@ -64,7 +64,7 @@ Passende Stellen finden und bewerten, interessante Treffer vormerken.
 - "Merk dir bitte diese Stelle vor: Data Analyst bei der Beispiel GmbH in Leipzig."
 
 ## Karriere-Beratung & Planung
-Der Karriere-Coach berät zum Jobwechsel, pflegt dein Karriere-Profil (aktuelle Rolle, Fähigkeiten, Erfahrung) und deinen Karriereplan (Zielrollen, Zielbranchen, Wechsel-Zeitplan) und recherchiert mit datierten Quellen im Web.
+Dein Assistent hilft beim Jobwechsel: Er pflegt dein Karriere-Profil (aktuelle Rolle, Fähigkeiten, Erfahrung) und deinen Karriereplan (Zielrollen, Branchen, Zeitplan) und sucht dafür aktuelle Quellen im Web.
 
 ## Nachlass & Vorsorge
 Vorsorge-Dokumente, Verträge, digitale Konten, Schlüssel-Kontakte und Fundorte im Notfall-Register erfassen und pflegen.
@@ -73,7 +73,11 @@ Vorsorge-Dokumente, Verträge, digitale Konten, Schlüssel-Kontakte und Fundorte
 - "Erfasse mein GMX-E-Mail-Konto im digitalen Nachlass, das ist mein Schlüsselkonto, der Zugang liegt im Passwort-Manager Bitwarden mit dem Master-Passwort im Tresor."
 
 ## Nachlass & Vorsorge (Beratung)
-Der Nachlass-Berater verschafft dem Haushalt den Vorsorge-Überblick (Vorsorge-Dokumente, Verträge mit Kundennummern, digitaler Nachlass ohne Passwörter, Schlüssel-Kontakte, Bestattungswünsche, Fundstellen), erfasst und pflegt sie im Notfall-Register. Im Ereignisfall (Todesfall/Vorsorgefall) begleitet er einfühlsam: eine geführte Checkliste mit rechtlichen Fristen, die die Datenbank taggenau berechnet (Standesamt, Versicherungs-Meldefristen, Ausschlagung, Erbschaftsteuer, ...), „eine nächste Aufgabe nach der anderen“, ein täglicher Fristen-Reminder und der Blick ins Register. Die druckbare NOTFALLMAPPE (das ganze Register als ein weiterleitbares Dokument) und der System-Steckbrief (Fundort der Offline-Kopie des Backup-Schlüssels) geben dem Hinterbliebenen alles zur Hand — selbst wenn das System aus ist; das Kommando /notfall ist der feste, LLM-unabhängige Einstieg. Er ersetzt keine Rechtsberatung.
+Dein Assistent hilft dir, für den Ernstfall vorzusorgen.
+• Vorsorge: Er hält fest, welche Vorsorge-Dokumente, Verträge, Online-Konten (nie Passwörter), wichtigen Kontakte und Bestattungswünsche es gibt und wo sie liegen.
+• Im Todesfall oder wenn jemand nicht mehr selbst entscheiden kann: Er führt Schritt für Schritt durch die wichtigsten Aufgaben, mit den wichtigsten gesetzlichen Fristen und einer täglichen Erinnerung.
+• Notfallmappe: Alles, was du erfasst hast, als ein Dokument zum Ausdrucken oder Weitergeben, dazu wo dein Notfallblatt liegt (das Blatt mit dem Notfallschlüssel für deine Datensicherung).
+Im Ernstfall startest du mit /notfall direkt. Eine Rechtsberatung ersetzt das nicht.
 
 ## Dokumente
 Dokumente in deiner Paperless-Instanz finden, lesen und Fragen dazu beantworten lassen (nur lesend, nur für Erwachsene).

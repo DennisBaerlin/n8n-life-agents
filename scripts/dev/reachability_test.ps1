@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # reachability_test.ps1 — deterministischer, gratis Test der Geraete-Erreichbarkeit (Installer + doctor, IPv4/IPv6).
 # Kopiert provisioning/ dieses Checkouts + den Mock (tests/mock_reach/) + scripts/ci/ (Antwort-Datei der Install-Tests) in
-# den laufenden Substrat-Container und faehrt
+# einen Wegwerf-Container aus dem master-Abbild des Arbeitsstands und faehrt
 # dort tests/mock_reach/cases.sh gegen den echten Lib-Code (common.sh, release_inputs.sh, owner_connect.sh):
 #   - Domain-Normalisierung (https://, :443, Pfad, Rand-Leerzeichen, Schluss-Punkt) + Meldung bei anderem Port;
 #   - Box-Namen-Regel <kennung>.myfritz.net (ohne Netz);
@@ -10,12 +10,9 @@
 #   - Hinweis-Text (MyFRITZ!-Freigabe), /etc/hosts-Pin aufraeumen, Check ohne TTY;
 #   - zweiter Runner tests/mock_reach/compose_cases.sh: Weg nach aussen im Docker-Verbund (lib/reach.sh: Tailscale-Status,
 #     Funnel, reach_status_json, Installer-Haken, Rand-Konfiguration) gegen Attrappen;
-#   - dritter Runner tests/mock_reach/cli_cases.sh: Weg nach aussen der CLI-Installation (lib/reach_cli.sh: Wahl des Wegs,
-#     Tailscale im Userspace-Modus, Funnel nur fuer die oeffentlichen Pfade, DS-Lite/MyFRITZ!-Pruefung, Dialoge, doctor);
-#   - vierter Runner tests/mock_reach/answers_cases.sh: Antwort-Datei der Install-Tests (scripts/ci/install_test_answers.sh,
+#   - dritter Runner tests/mock_reach/answers_cases.sh: Antwort-Datei der Install-Tests (scripts/ci/install_test_answers.sh,
 #     Schluessel per OAuth gegen eine Attrappe der Tailscale-API, Geheimnisse nie im argv).
-# Braucht kein n8n, kein Netz und keine enable_mock_*: nur den laufenden Container (bash, curl, node, openssl).
-# N8NTEST_RUNTIME=compose: statt des Substrats ein Wegwerf-Container aus dem master-Abbild des Arbeitsstands (baut das Abbild;
+# Braucht kein n8n, kein Netz und keine enable_mock_*: baut das Abbild (bash, curl, node, openssl;
 # $env:N8NTEST_CONTAINER = eigener Projektname ist Pflicht; Container am Ende abgebaut).
 # Usage:  .\scripts\dev\reachability_test.ps1 [-Port 8084] [-Verbose]   (belegt Port und Port+1; 8086/8087 = update_chat)
 # Exit-Code = Anzahl Fehler.
@@ -26,7 +23,7 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 . "$PSScriptRoot\test_n8n_state.ps1"
 . "$PSScriptRoot\..\lib\test_common.ps1"
-# classic: das Substrat; N8NTEST_RUNTIME=compose: Wegwerf-Container aus dem master-Abbild (kein laufender Verbund nötig).
+# Wegwerf-Container aus dem master-Abbild (kein laufender Verbund nötig).
 $target = Resolve-TestSuiteContainer -Suite 'reachability_test' -RepoRoot $RepoRoot
 $Container = $target.Container
 
@@ -52,13 +49,7 @@ $lines += @($r2.Output)
 if ($r2.Code -ne 0 -and @($r2.Output | Where-Object { $_ -match '^FAIL ' }).Count -eq 0) {
     $lines += "FAIL compose_cases.sh brach ab (exit $($r2.Code)): $($r2.Output -join ' | ')"
 }
-# Dritter Teil: Weg nach aussen der CLI-Installation (lib/reach_cli.sh + Dialoge) gegen eine Attrappe `tailscale`.
-$r3 = Invoke-Native docker @('exec', $Container, 'bash', "$root/mock_reach/cli_cases.sh", $root)
-$lines += @($r3.Output)
-if ($r3.Code -ne 0 -and @($r3.Output | Where-Object { $_ -match '^FAIL ' }).Count -eq 0) {
-    $lines += "FAIL cli_cases.sh brach ab (exit $($r3.Code)): $($r3.Output -join ' | ')"
-}
-# Vierter Teil: Antwort-Datei der Install-Tests (scripts/ci/install_test_answers.sh) gegen eine Attrappe der Tailscale-API.
+# Dritter Teil: Antwort-Datei der Install-Tests (scripts/ci/install_test_answers.sh) gegen eine Attrappe der Tailscale-API.
 $r4 = Invoke-Native docker @('exec', $Container, 'bash', "$root/mock_reach/answers_cases.sh", $root)
 $lines += @($r4.Output)
 if ($r4.Code -ne 0 -and @($r4.Output | Where-Object { $_ -match '^FAIL ' }).Count -eq 0) {

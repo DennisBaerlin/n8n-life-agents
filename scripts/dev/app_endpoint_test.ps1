@@ -13,7 +13,7 @@
 #   (7) Ein-Tipp-Aktion {init_data, action} (Konto-Zeichen, core.fn_app_action): Owner speichert; Partnerin, initData
 #       aelter als app.action_max_age_s, Prefix ohne app_allowed und ein fremdes Formular ohne gueltige initData aendern nichts.
 # Die Adresse kommt aus dem Installer-Code (provisioning/lib/common.sh _app_path) im Container.
-# Voraussetzung: laufendes Substrat (bootstrap_test_n8n.ps1); Mock-Telegram optional (sonst entfaellt der Alert-Check).
+# Voraussetzung: laufendes Substrat (bootstrap_test_stack.ps1); Mock-Telegram optional (sonst entfaellt der Alert-Check).
 # Seiteneffekt: paart den Test-Owner in der Substrat-DB (agent.core_contexts 'family'; nach (7) nur ihn) und leert die
 # Mock-Telegram-Anfragen; das Testkonto aus (7) wird wieder geloescht.
 # Usage:  .\scripts\dev\app_endpoint_test.ps1 [-Verbose]

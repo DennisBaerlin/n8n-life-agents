@@ -55,7 +55,6 @@ CI baut, signiert ad hoc, startet die App kurz und prüft lesend gegen das echte
 7. Dauerbetrieb Ja: `pmset -g custom` vorher/nachher (nur AC-Bereich geändert), Ergebnis-Seite zeigt nur, was gilt; `fdesetup status` unverändert.
 8. Menüleisten-Symbol: Status „Assistent läuft“/„Assistent ist aus: Docker läuft nicht“ nach Docker beenden (bis 60 s), alle Menüpunkte.
 9. Abmelden/Anmelden: LaunchAgent `~/Library/LaunchAgents/io.lifeagents.desktop.autostart.plist` startet die App ohne Fenster, Docker und Verbund kommen hoch. Ad-hoc-signierte App als LaunchAgent ist unbelegt.
-9a. Nach `lifeagents retire` (Umzug) abmelden/anmelden: `docker ps -a --filter name=lifeagents-n8n` zeigt `Exited`, die übrigen Container laufen, der Bot antwortet nur auf der neuen Maschine. Nach `lifeagents retire --undo` abmelden/anmelden: n8n läuft wieder.
 10. Stecker ziehen: Mac startet (`autorestart`), wartet bei FileVault auf das Passwort, danach kommt alles hoch.
 11. Dauerbetrieb zurückstellen und Deinstallieren (je Häkchen einzeln): `pmset -g custom` wie vorher, Plist weg, Paperless laut Vergleich unverändert.
 12. Fehlerbericht: keine Namen, Pfade oder Adressen.

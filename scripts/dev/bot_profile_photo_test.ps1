@@ -5,14 +5,14 @@
 #   - ein vorhandenes Bild bleibt, eine unklare Antwort aendert nichts, ein Fehler ist nur eine Warnung;
 #   - ohne Bild genau ein gueltiger Upload (static, attach://, JPEG), einmal je Bot; ein selbst geloeschtes Bild bleibt weg;
 #   - Aus-Schalter BOT_PROFILE_PHOTO=0, kein Bot-Schluessel in Ausgabe oder Protokoll;
-#   - das committete Bild (JPEG, 640 x 640) und, im Substrat, die mitgelieferte Datei im installierten Baum.
+#   - das committete Bild (JPEG, 640 x 640) und, in einem installierten Container, die mitgelieferte Datei im installierten Baum.
 # Faehrt zusaetzlich tests/mock_telegram/bot_username_cases.sh (_sync_bot_username, Bot-Name aus getMe) und
 # app_intro_cases.sh (_app_intro_announce, einmalige Ankuendigung der Uebersicht).
 # Belegt nicht das Verhalten des echten Telegram (Bot API: setMyProfilePhoto, getUserProfilePhotos mit eigener Kennung).
-# Dazu prueft es, dass das Test-Substrat den Schritt abschaltet: es installiert mit einem echten Test-Bot-Schluessel.
+# Dazu prueft es, dass jede Test-Installation den Schritt abschaltet (Get-TestDevSwitches BOT_PROFILE_PHOTO=0).
 # Braucht kein n8n, kein Netz und keine enable_mock_*: nur einen laufenden Container mit bash, curl, jq und node.
 # Usage:  .\scripts\dev\bot_profile_photo_test.ps1 [-Container <name>] [-Port 8082] [-Verbose]
-#   ohne -Container: das Substrat; mit N8NTEST_RUNTIME=compose ein Wegwerf-Container aus dem master-Abbild (N8NTEST_CONTAINER setzen).
+#   ohne -Container: ein Wegwerf-Container aus dem master-Abbild (N8NTEST_CONTAINER setzen).
 # Exit-Code = Anzahl Fehler.
 param([string]$Container, [int]$Port = 8082, [switch]$Verbose)
 
@@ -21,9 +21,9 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 . "$PSScriptRoot\test_n8n_state.ps1"
 . "$PSScriptRoot\..\lib\test_common.ps1"
-# -Container nennt ausdrücklich einen Container (kein Substrat, kein Wegwerf-Container); sonst classic = das Substrat,
-# N8NTEST_RUNTIME=compose = Wegwerf-Container aus dem master-Abbild (kein laufender Verbund nötig).
-if ($Container) { $target = [pscustomobject]@{ Runtime = 'classic'; Container = $Container; Scratch = $false } }
+# -Container nennt ausdrücklich einen Container (kein Wegwerf-Container); sonst Wegwerf-Container aus dem master-Abbild
+# (kein laufender Verbund nötig).
+if ($Container) { $target = [pscustomobject]@{ Container = $Container; Scratch = $false } }
 else { $target = Resolve-TestSuiteContainer -Suite 'bot_profile_photo_test' -RepoRoot $RepoRoot }
 $Container = $target.Container
 
@@ -32,9 +32,8 @@ Write-Host "Bot-Profilbild (Installer-Schritt) gegen Mock-Telegram — Container
 Write-Host ("-" * 64)
 
 $failed = 0
-# Mit N8NTEST_REAL_TELEGRAM=1 installiert das Substrat mit dem echten Test-Bot -> ohne Schalter bekaeme er bei jedem -Reset ein Bild.
-# Die Schalter stehen in scripts/lib/test_install_env.ps1 (beide Unterbauten); dass beide Bootstraps sie rufen, prueft
-# scripts/dev/test_stack_test.ps1.
+# Eine Test-Installation mit einem echten Bot bekaeme ohne Schalter bei jedem -Reset ein Bild. Die Schalter stehen in
+# scripts/lib/test_install_env.ps1; dass der Bootstrap sie ruft, prueft scripts/dev/test_stack_test.ps1.
 . (Join-Path $RepoRoot 'scripts\lib\test_install_env.ps1')
 if ((Get-TestDevSwitches)['BOT_PROFILE_PHOTO'] -ne '0') {
     $failed++

@@ -3,7 +3,7 @@
 # Prüft: genau eine Rollout-Nachricht nach der Antwort, keine bei offener Karte oder Rückfrage, Antwort kommt auch bei Fehler im Sub,
 # Übergabe-Liste nicht doppelt, Bestandsplan bekommt Schritt 0, Wortlaut der Liste samt Folge-Zeile aus dem Textkatalog, stilles
 # Warten auf offene Einträge (zurückgestellte halten nicht auf). Laufzeit-Szenarien (Repo-scenarios bleibt unberührt).
-# Voraussetzung: Substrat (klassisch oder Verbund) + enable_mock_llm.ps1 + enable_mock_telegram.ps1; liest .env.
+# Voraussetzung: Verbund (bootstrap_test_stack.ps1) + enable_mock_llm.ps1 + enable_mock_telegram.ps1; liest .env.
 # Usage: .\scripts\dev\plan_rollout_test.ps1 [-Id rr1] [-ForceAbortId rr1] [-Timeout 120]. Exit = Anzahl roter Fälle.
 # Seiteneffekte im Substrat: leert finance-Übergaben und -Pläne (agent.handoff_tasks, agent.advisor_plans), agent.hitl_pending und die
 # plan_rollout-Merker, schaltet cron_enable plan_rollout am Ende aus; ersetzt kurz core.advisors.entry_effects_fn und setzt

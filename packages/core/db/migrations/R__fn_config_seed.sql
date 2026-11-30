@@ -30,7 +30,7 @@
 --     `lifeagents config reset`: value := default_value (der aktuell ausgelieferte Default).
 --     reason = category_and_key_required | unknown_key_or_no_default.
 --
---   Aufrufer: postgres-Superuser (Seeder/CLI via runuser). SECURITY INVOKER, kein Grant an Lese-Rollen.
+--   Aufrufer: postgres-Superuser (Seeder/CLI via pg_su_psql). SECURITY INVOKER, kein Grant an Lese-Rollen.
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_config_seed(p jsonb)
 RETURNS jsonb

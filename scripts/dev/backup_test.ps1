@@ -8,8 +8,8 @@
 #   - backup key (Terminal/--file/stdout), Rueckweg nach Update, Leck-Probe (Ausgaben, /proc, tmpfs).
 # Veraendert die Substrat-DB nur voruebergehend: core.backup_key steht danach wie vorher, die Nutzerdaten sind die eigene
 # Sicherung (Restore derselben Daten). Braucht kein n8n-Aufruf, kein LLM, kein Netz.
-# N8NTEST_RUNTIME=compose: im master des Verbunds (bootstrap_test_stack.ps1); statt des Backup-Timers pausiert die Tick-Schleife des master
-# (sie sicherte sonst stuendlich zwischen den Faellen).
+# Laeuft im master des Verbunds (bootstrap_test_stack.ps1); die Tick-Schleife des master pausiert (sie sicherte sonst stuendlich
+# zwischen den Faellen).
 # Usage:  .\scripts\dev\backup_test.ps1 [-Part 1..9] [-Verbose]
 #   -Part: nur dieser Teil von cases.sh (Abschnitt "Teile" dort, der auch unbekannte Teile ablehnt); ohne -Part alle Faelle. Die CI
 #   faehrt die Teile auf je einem Substrat.
@@ -21,7 +21,6 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 . "$PSScriptRoot\test_n8n_state.ps1"
 . "$PSScriptRoot\..\lib\test_stack.ps1"
-$suiteRuntime = Get-TestSuiteRuntime
 $conn = Get-TestN8nConnection
 $Container = $conn.Container
 Assert-TestSuiteStateRuntime -State (Get-TestN8nState)
@@ -41,11 +40,11 @@ foreach ($pair in @(@('provisioning', 'provisioning'), @('packages', 'packages')
 }
 
 try {
-    Suspend-TestTimers -Container $Container -Runtime $suiteRuntime
+    Suspend-TestTimers -Container $Container
     $caseArgs = @('exec', $Container, 'bash', "$root/backup/cases.sh", $root); if ($Part) { $caseArgs += $Part }
     $r = Invoke-Native docker $caseArgs
 } finally {
-    Resume-TestTimers -Container $Container -Runtime $suiteRuntime
+    Resume-TestTimers -Container $Container
 }
 $lines = @($r.Output)
 foreach ($l in $lines) {

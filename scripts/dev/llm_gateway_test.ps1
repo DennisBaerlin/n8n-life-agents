@@ -1,8 +1,10 @@
 ﻿#Requires -Version 5.1
 # llm_gateway_test.ps1 -- Gratis-Tier fuer den lokalen LLM-Gateway (provisioning/llm_gateway/server.js).
 #
-# Prueft die Gateway-Logik deterministisch im laufenden Substrat (bootstrap_test_n8n.ps1), ohne den
-# produktiven Gateway anzufassen: eigene transiente systemd-Units (Muster enable_mock_llm.ps1):
+# Prueft die Gateway-Logik deterministisch im laufenden Verbund (bootstrap_test_stack.ps1), ohne den
+# produktiven Gateway anzufassen: eigene Wegwerf-Container ("Einheiten") im Netz-Namensraum des anchor (127.0.0.1 wie der echte
+# Gateway); die Gateways aus dem Abbild und mit dem Code (/gw/server.js) des echten Gateway-Containers, Stub-LLM und Telegram-Stub
+# im master-Abbild; das Journal einer Einheit ist `docker logs`:
 #   n8ntest-gwt-mock  = tests/mock_llm/server.js auf 127.0.0.1:8096 (Upstream-Stub, zeichnet `markers` auf)
 #   n8ntest-gwt       = der installierte Gateway-Code auf 127.0.0.1:8095, Upstream = der Stub
 #   n8ntest-gwt-dead  = Gateway auf 127.0.0.1:8097, Upstream = toter Port (Ausfallverhalten)
@@ -28,11 +30,8 @@
 # kein Haenger; Wiederverwendung (Unit 8104, LLM_GATEWAY_UPSTREAM_IDLE_MS=4000): Limit greift, lange Antwort bleibt, Abbruch ohne Wiederholung.
 # (p) Anbieter-Fehler (aufgezeichnete Antworten tests/mock_llm/anthropic_errors.json): fester Code + Datum im angereicherten Fehler,
 # x-should-retry:false bei dauerhaften Codes, err in der usage-Zeile, Zustand unter /__llm_status, Stream-Fehler, Netz weg, kein Text im Journal.
-#
-# N8NTEST_RUNTIME=compose (Docker-Verbund, bootstrap_test_stack.ps1): statt der systemd-Einheiten starten eigene Container im
-# Netz-Namensraum des anchor (127.0.0.1 wie der echte Gateway): die Gateways aus dem Abbild und mit dem Code (/gw/server.js) des echten
-# Gateway-Containers, Stub-LLM und Telegram-Stub im master-Abbild; das Journal ist `docker logs`. Der echte Gateway-Container <p>-gateway
-# bleibt unberuehrt und wird am Ende neu gestartet und auf Gesundheit und Privacy-Log geprueft (Fall n).
+# Der echte Gateway-Container <p>-gateway bleibt unberuehrt und wird am Ende neu gestartet und auf Gesundheit und Privacy-Log
+# geprueft (Fall n).
 #
 # Kein LLM-Credit (count_tokens ist laut Anthropic kostenlos). Exit = Anzahl FAIL.
 # Usage:  .\scripts\dev\llm_gateway_test.ps1 [-Verbose]   (-Verbose gibt am Ende das Journal des Test-Gateways aus).
@@ -50,20 +49,16 @@ $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 . "$PSScriptRoot\test_n8n_state.ps1"
 . "$PSScriptRoot\..\lib\dotenv.ps1"
 . "$PSScriptRoot\..\lib\test_stack.ps1"
-$suiteRuntime = Get-TestSuiteRuntime
 $conn = Get-TestN8nConnection
 $Container = $conn.Container
-$IsCompose = ($suiteRuntime -eq 'compose')
-if ($IsCompose) {
-    $target = Get-TestN8nTarget -Container $Container
-    Assert-TestSuiteStateRuntime -State (Get-TestN8nState)
-}
+Assert-TestSuiteStateRuntime -State (Get-TestN8nState)
+$target = Get-TestN8nTarget -Container $Container
 
-# Pfade je Unterbau: klassisch der installierte Gateway im Substrat, im Verbund /gw (Volume gw_code, im master und im Gateway gleich).
-$GwJs      = if ($IsCompose) { '/gw/server.js' } else { '/usr/local/lib/lifeagents-llm-gateway/server.js' }
-$StickerDir = if ($IsCompose) { '/gw/stickers' } else { '/usr/local/lib/lifeagents-llm-gateway/stickers' }
-$MockDir   = if ($IsCompose) { '/tmp' } else { '/opt/gwtest' }
-$TgDir     = if ($IsCompose) { '/tmp' } else { '/opt/gwtest_tg' }
+# Gateway-Code unter /gw (Volume gw_code, im master und im Gateway gleich); Attrappen-Dateien in /tmp ihres eigenen Containers.
+$GwJs      = '/gw/server.js'
+$StickerDir = '/gw/stickers'
+$MockDir   = '/tmp'
+$TgDir     = '/tmp'
 $MockLog  = '/tmp/gwtest_mock.jsonl'
 $UsageDir = '/tmp/gwtest_usage'
 $Units    = @{ mock = 'n8ntest-gwt-mock'; gw = 'n8ntest-gwt'; dead = 'n8ntest-gwt-dead'; real = 'n8ntest-gwt-real'; ka = 'n8ntest-gwt-ka'; tgmock = 'n8ntest-gwt-tgmock'; tg = 'n8ntest-gwt-tg'; par = 'n8ntest-gwt-par'; reuse = 'n8ntest-gwt-reuse' }
@@ -72,10 +67,9 @@ $FakeKey  = 'sk-ant-test-CANARYKEY-0000'
 
 . "$PSScriptRoot\..\lib\test_common.ps1"
 function Invoke-InC([string[]]$CmdArgs) { Invoke-Native docker (@('exec', $Container) + $CmdArgs) }
-# Invoke-InU <einheit> <befehl> -- im Container, der die Einheit traegt: klassisch das Substrat, im Verbund ihr eigener Container
-# (dort liegen Stub-Log, Zaehler und Telegram-Log; das Gateway-Abbild ist Alpine, `cat`/`wc` genuegen).
+# Invoke-InU <einheit> <befehl> -- im eigenen Container der Einheit (dort liegen Stub-Log, Zaehler und Telegram-Log; das
+# Gateway-Abbild ist Alpine, `cat`/`wc` genuegen).
 function Invoke-InU([string]$Unit, [string[]]$CmdArgs) {
-    if (-not $IsCompose) { return (Invoke-InC $CmdArgs) }
     return (Invoke-Native docker (@('exec', (Get-TestStackUnitName -Project $target.Project -Unit $Unit)) + $CmdArgs))
 }
 
@@ -87,63 +81,45 @@ function Skip([string]$m) { $script:skipped++; Write-Host "    [SKIP] $m" -Foreg
 # --- Vorbedingungen ------------------------------------------------------------------------------------------
 $r = Invoke-InC @('test', '-f', $GwJs)
 if ($r.Code -ne 0) {
-    $hint = if ($IsCompose) { 'Verbund bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset' } else { 'Substrat mit Gateway bauen: .\scripts\dev\bootstrap_test_n8n.ps1 -Reset' }
+    $hint = 'Verbund bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset'
     throw "Gateway-Code fehlt im Container ($GwJs) -- $hint"
 }
-if ($IsCompose) {
-    # Abbilder: Gateway-Einheiten aus dem Abbild des echten Gateways, Attrappen aus dem des master (Node darin).
-    $GwImage = ((Invoke-Native docker @('inspect', '-f', '{{.Config.Image}}', $target.Gateway)).Output -join '').Trim()
-    $MasterImage = ((Invoke-Native docker @('inspect', '-f', '{{.Config.Image}}', $target.Master)).Output -join '').Trim()
-    if (-not $GwImage -or -not $MasterImage) { throw "Abbilder von $($target.Gateway) / $($target.Master) nicht lesbar (laeuft der Verbund?)." }
-} else {
-    $nodeBin = ((Invoke-InC @('sh', '-c', 'command -v node')).Output -join '').Trim()
-    if (-not $nodeBin) { throw 'node im Container nicht gefunden.' }
-}
+# Abbilder: Gateway-Einheiten aus dem Abbild des echten Gateways, Attrappen aus dem des master (Node darin).
+$GwImage = ((Invoke-Native docker @('inspect', '-f', '{{.Config.Image}}', $target.Gateway)).Output -join '').Trim()
+$MasterImage = ((Invoke-Native docker @('inspect', '-f', '{{.Config.Image}}', $target.Master)).Output -join '').Trim()
+if (-not $GwImage -or -not $MasterImage) { throw "Abbilder von $($target.Gateway) / $($target.Master) nicht lesbar (laeuft der Verbund?)." }
 
 function Stop-TestUnits {
     foreach ($u in $Units.Values) {
-        if ($IsCompose) { [void](Invoke-Native docker @('rm', '-fv', (Get-TestStackUnitName -Project $target.Project -Unit $u))) }
-        else { Invoke-InC @('systemctl', 'stop', $u) | Out-Null; Invoke-InC @('systemctl', 'reset-failed', $u) | Out-Null }
+        [void](Invoke-Native docker @('rm', '-fv', (Get-TestStackUnitName -Project $target.Project -Unit $u)))
     }
 }
-# Start-TestUnit <einheit> <env> <js> <port> [-Files @{ rechner-pfad = ziel-pfad }] -- klassisch systemd-run im Substrat (Dateien vorher
-# hineinkopiert), im Verbund ein Container: -Js = der Gateway-Code -> Gateway-Einheit, sonst eine Attrappe (create, cp, start).
+# Start-TestUnit <einheit> <env> <js> <port> [-Files @{ rechner-pfad = ziel-pfad }] -- ein Container: -Js = der Gateway-Code
+# -> Gateway-Einheit, sonst eine Attrappe (create, cp, start).
 function Start-TestUnit([string]$Unit, [string[]]$Env, [string]$Js, [int]$Port, [hashtable]$Files = @{}) {
-    if ($IsCompose) {
-        $name = Get-TestStackUnitName -Project $target.Project -Unit $Unit
-        [void](Invoke-Native docker @('rm', '-fv', $name))
-        if ($Js -eq $GwJs) {
-            $r = Invoke-Native docker (Get-TestStackGatewayUnitArgs -Project $target.Project -Unit $Unit -Image $GwImage -Env $Env -RepoRoot $RepoRoot)
-        } else {
-            $r = Invoke-Native docker (Get-TestStackNodeUnitCreateArgs -Project $target.Project -Unit $Unit -Image $MasterImage -Env $Env -ScriptPath $Js -RepoRoot $RepoRoot)
-            foreach ($f in $Files.Keys) {
-                if ($r.Code -ne 0) { break }
-                $r = Invoke-Native docker @('cp', $f, "${name}:$($Files[$f])")
-            }
-            if ($r.Code -eq 0) { $r = Invoke-Native docker @('start', $name) }
-        }
-        if ($r.Code -ne 0) { throw "Container $name fehlgeschlagen: $($r.Output -join ' ')" }
+    $name = Get-TestStackUnitName -Project $target.Project -Unit $Unit
+    [void](Invoke-Native docker @('rm', '-fv', $name))
+    if ($Js -eq $GwJs) {
+        $r = Invoke-Native docker (Get-TestStackGatewayUnitArgs -Project $target.Project -Unit $Unit -Image $GwImage -Env $Env -RepoRoot $RepoRoot)
     } else {
+        $r = Invoke-Native docker (Get-TestStackNodeUnitCreateArgs -Project $target.Project -Unit $Unit -Image $MasterImage -Env $Env -ScriptPath $Js -RepoRoot $RepoRoot)
         foreach ($f in $Files.Keys) {
-            Invoke-InC @('mkdir', '-p', (Split-Path $Files[$f] -Parent).Replace('\', '/')) | Out-Null
-            Invoke-Native docker @('cp', $f, "${Container}:$($Files[$f])") | Out-Null
+            if ($r.Code -ne 0) { break }
+            $r = Invoke-Native docker @('cp', $f, "${name}:$($Files[$f])")
         }
-        $a = @('systemd-run', "--unit=$Unit", '--collect') + ($Env | ForEach-Object { "--setenv=$_" }) + @($nodeBin, $Js)
-        $r = Invoke-InC $a
-        if ($r.Code -ne 0) { throw "systemd-run $Unit fehlgeschlagen: $($r.Output -join ' ')" }
+        if ($r.Code -eq 0) { $r = Invoke-Native docker @('start', $name) }
     }
+    if ($r.Code -ne 0) { throw "Container $name fehlgeschlagen: $($r.Output -join ' ')" }
     for ($i = 0; $i -lt 25; $i++) {
         $p = Invoke-InC @('sh', '-c', "curl -sf http://127.0.0.1:$Port/__health >/dev/null && echo ok || echo no")
         if ((($p.Output -join '').Trim()) -eq 'ok') { return }
         Start-Sleep -Milliseconds 300
     }
-    $where = if ($IsCompose) { 'docker logs ' + (Get-TestStackUnitName -Project $target.Project -Unit $Unit) } else { 'journalctl -u ' + $Unit }
-    throw "$Unit wurde nicht bereit ($where)."
+    throw "$Unit wurde nicht bereit (docker logs $name)."
 }
-# Get-UnitIdentity -- aendert sich, wenn der Prozess neu gestartet wurde oder endete: klassisch MainPID, im Verbund Zustand + Start-Zeit.
+# Get-UnitIdentity -- aendert sich, wenn der Prozess neu gestartet wurde oder endete (Zustand + Start-Zeit des Containers).
 function Get-UnitIdentity([string]$Unit) {
-    if ($IsCompose) { return ((Invoke-Native docker @('inspect', '-f', '{{.State.Running}} {{.State.StartedAt}}', (Get-TestStackUnitName -Project $target.Project -Unit $Unit))).Output -join '').Trim() }
-    return ((Invoke-InC @('systemctl', 'show', $Unit, '-p', 'MainPID', '--value')).Output -join '').Trim()
+    return ((Invoke-Native docker @('inspect', '-f', '{{.State.Running}} {{.State.StartedAt}}', (Get-TestStackUnitName -Project $target.Project -Unit $Unit))).Output -join '').Trim()
 }
 # Sendet einen Body (String, roh) an einen Gateway-Port; liefert @{ Status; Body }.
 $script:reqN = 0
@@ -180,8 +156,7 @@ function Get-LastMockEntry {
     return $e[-1]
 }
 function Get-UnitJournal([string]$Unit) {
-    if ($IsCompose) { return (Invoke-Native docker @('logs', (Get-TestStackUnitName -Project $target.Project -Unit $Unit))).Output }
-    (Invoke-InC @('journalctl', '-u', $Unit, '-o', 'cat', '--no-pager')).Output
+    return (Invoke-Native docker @('logs', (Get-TestStackUnitName -Project $target.Project -Unit $Unit))).Output
 }
 function Get-LastUsage([string]$Unit) {
     $u = @(Get-UnitJournal $Unit | Where-Object { $_ -match '"ev":"usage"' })
@@ -205,8 +180,7 @@ Start-TestUnit $Units.mock @('MOCK_LLM_PORT=8096', "MOCK_LLM_LOG=$MockLog", "MOC
     -Files @{ (Join-Path $RepoRoot 'tests\mock_llm\server.js') = "$MockDir/server.js"; $emptyScenarios = "$MockDir/scenarios.json"
         (Join-Path $RepoRoot 'tests\mock_llm\anthropic_errors.json') = "$MockDir/anthropic_errors.json" }
 Remove-Item $emptyScenarios -ErrorAction SilentlyContinue
-# Zaehler-Ordner: klassisch im Substrat, im Verbund ein tmpfs je Gateway-Einheit (Get-TestStackGatewayUnitArgs).
-if (-not $IsCompose) { Invoke-InC @('sh', '-c', "rm -rf $UsageDir && mkdir -p $UsageDir") | Out-Null }
+# Zaehler-Ordner: ein tmpfs je Gateway-Einheit (Get-TestStackGatewayUnitArgs).
 Start-TestUnit $Units.gw @('LLM_GATEWAY_PORT=8095', 'LLM_GATEWAY_UPSTREAM=http://127.0.0.1:8096', 'LLM_GATEWAY_KEEPALIVE_HOURS=0', "LLM_GATEWAY_USAGE_DIR=$UsageDir") $GwJs 8095
 Start-TestUnit $Units.dead @('LLM_GATEWAY_PORT=8097', 'LLM_GATEWAY_UPSTREAM=http://127.0.0.1:1', 'LLM_GATEWAY_KEEPALIVE_HOURS=0') $GwJs 8097
 # (j2) Schalter LLM_GATEWAY_SERIAL_TOOLS=0 (Probelauf parallele Werkzeug-Aufrufe), sonst identisch.
@@ -542,7 +516,6 @@ try {
     Write-Host '  (m) Telegram-Relay: Allowlist, Token-Form, Reaktion, Sticker Upload -> file_id, kein Leck'
     $TgLog = '/tmp/gwtest_tg.jsonl'
     $TgToken = '12345:test-fake-telegram-bot-token-000000'
-    if (-not $IsCompose) { Invoke-InC @('sh', '-c', ": > $TgLog") | Out-Null }
     Start-TestUnit $Units.tgmock @('N8NTEST_MOCK_TG_PORT=8103', "N8NTEST_MOCK_TG_LOG=$TgLog") "$TgDir/server.js" 8103 `
         -Files @{ (Join-Path $RepoRoot 'tests\mock_telegram\server.js') = "$TgDir/server.js" }
     Start-TestUnit $Units.tg @('LLM_GATEWAY_PORT=8102', 'LLM_GATEWAY_UPSTREAM=http://127.0.0.1:8096', 'LLM_GATEWAY_KEEPALIVE_HOURS=0',
@@ -617,21 +590,19 @@ try {
     $h = Get-LlmGatewayHealth -Container $Container
     if ($h -and $h.ok) { Pass "produktiver Gateway gesund (upstream $($h.upstream), static_ttl $($h.static_ttl))" } else { Fail 'produktiver Gateway /__health nicht ok' }
 
-    # (n) Verbund: der echte Gateway-Container (nicht eine Wegwerf-Einheit): ein kaputter Body mit Pruefinhalt erreicht sein Log nicht
+    # (n) Der echte Gateway-Container (nicht eine Wegwerf-Einheit): ein kaputter Body mit Pruefinhalt erreicht sein Log nicht
     # (nur der feste Code parse_error; der Body geht roh an den Upstream weiter, hier die Attrappe des Verbunds, darum nur bei lokalem
     # Upstream); nach einem Neustart liest er seine Umgebung aus gateway.env neu und ist gesund.
-    if ($IsCompose) {
-        Write-Host '  (n) Verbund: echter Gateway-Container: Pruefinhalt nie im Log, Neustart gesund'
-        if (-not ($h -and "$($h.upstream)" -match '^http://127\.0\.0\.1:')) { Fail "echter Gateway hat keinen lokalen Upstream ($($h.upstream)): kein Pruefinhalt gesendet" }
-        else {
-            $resReal = Send-Gw 8090 '/v1/messages' ('{"model":"x","messages":[{"role":"user","content":"' + $Canary + '"}')
-            Restart-TestLlmGateway -Container $Container
-            $h2 = Get-LlmGatewayHealth -Container $Container
-            $realLog = @((Invoke-Native docker @('logs', $target.Gateway)).Output)
-            $canaryLines = @($realLog | Where-Object { $_ -match 'CANARY' }).Count
-            if ($h2 -and $h2.ok -and $canaryLines -eq 0 -and (@($realLog) -match '"code":"parse_error"')) { Pass "$($target.Gateway): kaputter Body nur als parse_error geloggt, kein Pruefinhalt; nach Neustart gesund" }
-            else { Fail "echter Gateway: Status=$($resReal.Status) health=$($h2 | ConvertTo-Json -Compress) canary-zeilen=$canaryLines" }
-        }
+    Write-Host '  (n) Verbund: echter Gateway-Container: Pruefinhalt nie im Log, Neustart gesund'
+    if (-not ($h -and "$($h.upstream)" -match '^http://127\.0\.0\.1:')) { Fail "echter Gateway hat keinen lokalen Upstream ($($h.upstream)): kein Pruefinhalt gesendet" }
+    else {
+        $resReal = Send-Gw 8090 '/v1/messages' ('{"model":"x","messages":[{"role":"user","content":"' + $Canary + '"}')
+        Restart-TestLlmGateway -Container $Container
+        $h2 = Get-LlmGatewayHealth -Container $Container
+        $realLog = @((Invoke-Native docker @('logs', $target.Gateway)).Output)
+        $canaryLines = @($realLog | Where-Object { $_ -match 'CANARY' }).Count
+        if ($h2 -and $h2.ok -and $canaryLines -eq 0 -and (@($realLog) -match '"code":"parse_error"')) { Pass "$($target.Gateway): kaputter Body nur als parse_error geloggt, kein Pruefinhalt; nach Neustart gesund" }
+        else { Fail "echter Gateway: Status=$($resReal.Status) health=$($h2 | ConvertTo-Json -Compress) canary-zeilen=$canaryLines" }
     }
 } finally {
     if ($Verbose) { Write-Host ((Get-UnitJournal $Units.gw) -join "`n") -ForegroundColor DarkGray }

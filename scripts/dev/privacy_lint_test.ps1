@@ -1,7 +1,6 @@
 ﻿#Requires -Version 5.1
 # privacy_lint_test.ps1 -- Regressionstest fuer scripts/privacy_lint.ps1 und scripts/owner_fact_lint.ps1 in einem Wegwerf-Repo
-# (mit Worktree), dazu die Schreibweisen aus lib/privacy_terms.ps1 und die Pruefsumme der finance:V019-Reparatur in
-# core.schema_version_init.sql (liest beide echten Dateien). Alle Werte sind erfunden. Kein Substrat, kein Netz, kein LLM;
+# (mit Worktree), dazu die Schreibweisen aus lib/privacy_terms.ps1. Alle Werte sind erfunden. Kein Substrat, kein Netz, kein LLM;
 # prek startet ihn, sobald eine dieser Dateien sich aendert.
 # Usage:  .\scripts\dev\privacy_lint_test.ps1
 # Exit-Code = Anzahl Fehler.
@@ -247,16 +246,6 @@ Invoke-TestGit $r @('checkout', '-q', '-b', 'feat/zauberwort-fix')
 Assert-Lint '-Outgoing: aktueller Branch' $true (Invoke-TestLint $r @{} @('-Outgoing'))
 Remove-TestRepo $r
 
-Write-Host 'privacy_lint_test: Pruefsummen-Reparatur'
-# (11) Die Reparatur in core.schema_version_init.sql nennt die tatsaechliche Summe der Migrationsdatei (ein Tippfehler braeche das Update)
-$md5 = [System.Security.Cryptography.MD5]::Create()
-$migration = Join-Path $PSScriptRoot '..\..\packages\finance\db\migrations\V019__takeover_unit_price.sql'
-$actual = -join ($md5.ComputeHash([System.IO.File]::ReadAllBytes($migration)) | ForEach-Object { $_.ToString('x2') })
-$initText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\packages\core\db\core.schema_version_init.sql'), $u8)
-$expected = [regex]::Match($initText, "SET checksum = '([0-9a-f]{32})'\s+WHERE version = 'finance:V019'").Groups[1].Value
-if ($expected -ceq $actual) { $passed++; Write-Host '  [PASS] Reparatur nennt die Summe der Datei' -ForegroundColor Green }
-else { $failed++; Write-Host '  [FAIL] Reparatur nennt nicht die Summe der Datei' -ForegroundColor Red }
-
 Write-Host 'privacy_lint_test: Baum-Modus, gebuendeltes Regex gegen Einzel-Teilstring (gleiche Funde auf einem Korpus)'
 # (7b) Der Baum-Modus sucht per git grep -P mit einem Regex statt je Begriff per -F; Schutz = dieselben Funde. Alle Begriffe erfunden.
 $uml = [char]0xFC; $ae = [char]0xE4; $euro = [char]0x20AC; $dash = [char]0x2013
@@ -337,6 +326,14 @@ Assert-OwnerFact 'V-Migration ist ausgenommen' $false @('packages', 'x', 'db', '
 Assert-OwnerFact 'generierte Datei ist ausgenommen' $false @('packages', 'x', 'workflows', 'a.json') $marker
 Assert-OwnerFact 'Quelle unter build/workflows: Marke zaehlt' $true @('packages', 'x', 'build', 'workflows', 'a.ps1') $marker
 Assert-OwnerFact 'Quelle unter build/workflows: Satz ueber den Betreiber zaehlt' $true @('packages', 'x', 'build', 'workflows', 'tools', 'b.ps1') $sentence
+# (9) Testnotizen nennen die Eigenschaft, nie den Betrieb als Anlass
+Assert-OwnerFact 'Testnotiz mit live' $true @('tests', 'agent', 'x', 'a_cases.json') ('    "notes": "Nachgebaut wie ' + 'live gesehen"')
+Assert-OwnerFact 'Testnotiz mit Live-Wort' $true @('tests', 'agent', 'x', 'b_cases.json') ('    "notes": "Fall aus dem ' + 'Live-System"')
+Assert-OwnerFact 'Testnotiz mit Ersatzwort' $true @('tests', 'agent', 'x', 'f_cases.json') ('    "notes": "zeigt erst der Vergleich ' + 'im Betrieb"')
+Assert-OwnerFact 'Testnotiz mit Fachbegriff Betriebsrente' $false @('tests', 'agent', 'x', 'g_cases.json') '    "notes": "Betriebsrente im Monat"'
+Assert-OwnerFact 'Testnotiz nur mit Eigenschaft' $false @('tests', 'agent', 'x', 'c_cases.json') '    "notes": "Rundungsfall: Rate deliver alive Oliver"'
+Assert-OwnerFact 'live im Feld nach der Notiz zaehlt nicht' $false @('tests', 'agent', 'x', 'e_cases.json') ('  {"notes": "Rundungsfall", "task": "Ist das ' + 'live?"}')
+Assert-OwnerFact 'live ausserhalb einer Notiz zaehlt nicht' $false @('tests', 'agent', 'x', 'd_cases.json') ('    "task": "Was ist ' + 'live?"')
 
 Write-Host ''
 Write-Host "privacy_lint_test: $passed bestanden, $failed fehlgeschlagen."

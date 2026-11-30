@@ -9,7 +9,7 @@
 # Faehrt den ECHTEN Code (common.sh, seed_data.sh) gegen einen kleinen erfundenen Baum; braucht bash 5, jq, openssl.
 # Usage: bash seed_pipe_cases.sh <root>   (<root>/provisioning/lib/ vorhanden)   Ausgabe je Fall PASS/FAIL, Exit = Anzahl FAIL.
 # Eingabe ueber dem Pipe-Puffer erzwingt nur dieser Test; dass der Seed im echten Ablauf durchlaeuft, belegt die kalte Installation
-# (bootstrap_test_n8n.ps1 -Reset -Cold).
+# (bootstrap_test_stack.ps1 -Down, danach ohne Schalter = kalte Installation).
 # real-path-test: none (echter Code auf erfundenem Baum, keine Attrappe; der Pipe-Puffer-Fall tritt in der kalten Installation nur zufaellig auf)
 # shellcheck disable=SC2016,SC2034,SC1091,SC2154  # Fall-Ausdruecke in einfachen Quotes; gesourcte Lib setzt Globals
 set -uo pipefail

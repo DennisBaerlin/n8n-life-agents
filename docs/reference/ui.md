@@ -1,6 +1,6 @@
 # UI und UX: Regeln für alle Oberflächen
 
-Die eine Adresse für Gestaltungsregeln. Gilt für Doku-Seite, Mini-App, Wizard und Mac-App. Der **Ablauf** (wer gibt wann was frei, Vorschau, Markierungen) steht im Skill `/ui-task`, die **Farbwerte** in `config/ui.tokens.json`. Der technische Vertrag der Mini-App bleibt `docs/package-contract.md` §3.12; er konkretisiert diese Regeln für ihre Bildschirme. Sprachregeln gelten auch für Telegram-Karten und feste Chat-Texte (Format: `packages/CLAUDE.md` *HITL-Bestätigungs-Format*).
+Die eine Adresse für Gestaltungsregeln. Gilt für alles, was Nutzer sehen: Doku-Seite, Mini-App, Wizard, Mac-App und jede Bot-Nachricht (Antworten, Karten, Knöpfe, Erinnerungen, Hinweise, Textkatalog `packages/*/locales/*.json`; Karten-Format: `packages/CLAUDE.md` *HITL-Bestätigungs-Format*). Der **Ablauf** (wer gibt wann was frei, Vorschau, Laien-Prüfung, Markierungen) steht im Skill `/ui-task`, die **Farbwerte** in `config/ui.tokens.json`. Der technische Vertrag der Mini-App bleibt `docs/package-contract.md` §3.12; er konkretisiert diese Regeln für ihre Bildschirme.
 
 ## UX-Regeln
 
@@ -25,13 +25,16 @@ Die eine Adresse für Gestaltungsregeln. Gilt für Doku-Seite, Mini-App, Wizard 
 19. **Der erste Blick ist knapp.** Keine Füllwörter und Trennpunkte, wo eine Wortgruppe reicht („20.000 € bis 06.2040“).
 20. **Geld der Kinder zählt in keine Summe des Haushalts**, und der Kopf sagt das. Ihre Zeilen tragen Name und Streifen, nie nur Farbe.
 21. **Listen im Chat haben eine Form** (Vertrag §3.13): Kopfzeile ohne Anrede (wie viele, „zusammen …“); fette Gruppen-Überschrift nur bei mehr als einer Gruppe, Kinder und Pausiertes je in eigener Gruppe; eine Zeile je Eintrag mit Symbol, fettem Namen und der wichtigsten Angabe (Betrag so, wie er abgebucht wird, umgerechnet nur in Summen); Einzelheiten im aufklappbaren Kasten, bei einem Eintrag direkt darunter; was fehlt, steht als Marke in der Zeile; Symbol nur aus Daten; leer = ein Satz und eine Frage. Danach schreibt der Assistent genau einen kurzen Satz, bei Lücken einen Satz und eine Frage. „Betrag rechts“ (Regel 8) kann eine Telegram-Nachricht nicht.
+22. **Der erste Satz trägt die Botschaft.** Jede Nachricht sagt im ersten Satz, was passiert und was es für den Nutzer heißt. Das gilt besonders für ungefragte Nachrichten (Erinnerungen, Hinweise, Wächter), denn dort weiß niemand, worum es geht. Namen, Zahlenreihen, Kästchen und Symbole kommen danach. Eine Liste, nach der jemand gefragt hat, beginnt mit ihrer Kopfzeile (Regel 21).
+    - Schlecht: „🏋️ Beispielfit“, darunter „29,90 € → 34,90 €“. Wer das liest, weiß nicht, ob etwas passiert ist oder ob er etwas tun muss.
+    - Gut: „Dein Fitnessstudio Beispielfit wird laut Anbieter ab März teurer: Du zahlst dann 5 € mehr im Monat. 🏋️ Ab März 34,90 € statt 29,90 €.“
 
 ## Sprache
 
 - **Zielgruppe sind Familien:** Alles, was ein Nutzer sieht (App, Wizard, Bot-Texte und Karten, Mini-App, Nutzer-Seiten der Doku, README-Kopf), spricht Familien ohne Technikwissen an. lifeagents ist die Hilfe, die da ist, wann immer jemand in der Familie Hilfe braucht. Entwickler-Seiten (Selbst betreiben, Pakete, Mitwirken, Referenz) bleiben für Entwickler.
 - **Name und Wer hilft:** In Titeln nur „lifeagents“ (n8n nur als technische Grundlage), in Sätzen „dein Assistent“; „Bot“ nur, wo Telegram gemeint ist.
 - Deutsch, du, kurze Sätze. Fachwörter nur, wenn es sie braucht, und dann einmal erklärt.
-- Knöpfe sagen, was als Nächstes passiert: „Weiter zu Telegram“, nicht „OK“.
+- **Knopf-Text:** Ein Knopf sagt, was man bekommt oder was passiert: „Wohin mit dem Geld?“, „Weiter zu Telegram“, nie allgemein wie „OK“, „Weiter“ oder „Was jetzt?“. Knöpfe einer Nachricht nennen denselben Gegenstand („Ja, merken“ / „Nein, nicht merken“), höchstens etwa 25 Zeichen. Wächter: `contract_lint` (44) mit Sperrliste und begründeten Ausnahmen, dazu der Prüfer `ui-review`.
 - Beispiele nur mit erfundenen Werten, nie mit echten Namen, Beträgen oder Konten.
 
 ## Farben und Formen
@@ -56,7 +59,7 @@ Listen im Chat als fertig gemaltes Bild (Bild-Maler `provisioning/card_renderer`
 
 - **Größe:** 800 Pixel breit (400 Punkte mal zwei), höchstens 1.280 hoch.
 - **Form nach Platz:** 2 bis 10 Einträge in einem Bild, bis 7 mit Unterzeile, 8 bis 10 kompakt. Wird ein Bild zu hoch, folgt die kompakte Form, dann je Gruppe ein Bild, große Gruppen in gleich große Teile („Teil 1 von 2“, Kopf „alle 14 zusammen“). Mehr Bilder als die Grenze, 0 oder 1 Eintrag: Text-Liste.
-- **Kein Fakt nur im Bild:** unter dem Bild steht die Kopfzeile als Text, alles Weitere über „Als Text zeigen“. Name, Zusatz und Unterzeile brechen auf zwei Zeilen um, erst danach kürzt „…“; der Betrag nie.
+- **Kein Fakt nur im Bild:** unter dem Bild steht die Kopfzeile als Text, alles Weitere über „Als Text zeigen“. Bei einer ungefragten Bild-Nachricht ist dieser Text der erste Satz nach Regel 22. Name, Zusatz und Unterzeile brechen auf zwei Zeilen um, erst danach kürzt „…“; der Betrag nie.
 - **Balken** nur mit Zielbetrag und nie in der kompakten Form; beim Fortschritt in Feldern steht unter jedem Feld der Monat, der laufende fett.
 - **Die Vorlage enthält kein Wort und keine Farbe:** Texte kommen fertig formatiert aus dem Katalog, Farben und Projekt-Zeichen aus dem erzeugten Block der Fläche `cards` (`tokens.mjs`).
 - **Fuß:** Projekt-Zeichen und Stand-Datum, damit ein altes Bild im Verlauf als alt erkennbar ist.
@@ -64,7 +67,7 @@ Listen im Chat als fertig gemaltes Bild (Bild-Maler `provisioning/card_renderer`
 
 ## Prüfen
 
-Was mechanisch geht, prüft der Commit (`ui_token_lint`, `locale_lint`, `contract_lint`). Was gelesen werden muss, prüft die feste Liste in `/ui-task` und der Prüf-Agent `.claude/agents/ui-review.md`. Der Agent meldet nur; die Entscheidung bleibt beim Owner.
+Was mechanisch geht, prüft der Commit (`ui_token_lint`, `locale_lint`, `contract_lint`). Was gelesen werden muss, prüft die feste Liste in `/ui-task` und der Prüf-Agent `.claude/agents/ui-review.md`. Der Agent meldet nur; die Entscheidung bleibt beim Owner. Ändert ein Push Nutzer-Texte (Textkatalog, Karten-Vorlagen), sperrt ihn die Prüfung vor dem Push ohne Laien-Prüfstempel (`scripts/ui_text_review_stamp.ps1`).
 
 ## Bei uns anders
 

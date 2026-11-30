@@ -18,8 +18,8 @@
 --   core.context_scopes) tragen die reale person_id (aus chat_id via fn_resolve_sender, nie LLM).
 --   Die DB-Gesetze gelten je (domain, person_id); NULLS NOT DISTINCT haelt sie auch fuer die
 --   household-NULL-Zeilen (sonst kollidieren zwei NULLs nicht -> stiller Verlust des "ein-active").
---   FK person_id -> agent.persons(person_id) ON DELETE RESTRICT haengt core:V014 an (advisor_init
---   laeuft vor persons_init = reihenfolge-tolerante Inits; die V-Phase laeuft nach allen Inits).
+--   FK person_id -> agent.persons(person_id) ON DELETE RESTRICT setzt agent.persons_init.sql (laeuft
+--   alphabetisch nach diesem Init).
 --
 -- Invarianten (DB-Gesetz, nicht Prompt):
 --   * genau ein aktiver Plan pro (Domain, Person)  (Partial-UNIQUE advisor_plans_one_active_per_domain)
@@ -42,7 +42,7 @@ CREATE SCHEMA IF NOT EXISTS agent;
 CREATE TABLE IF NOT EXISTS agent.advisor_plans (
     id              serial PRIMARY KEY,
     domain          text NOT NULL,         -- Pflicht, kein Default (Core kennt kein Paket)
-    person_id       text,                  -- NULL = Haushalt (finance); reale person_id = per_user (career). FK -> agent.persons via core:V014.
+    person_id       text,                  -- NULL = Haushalt (finance); reale person_id = per_user (career). FK -> agent.persons in agent.persons_init.sql.
     plan_name       text NOT NULL,
     status          text NOT NULL DEFAULT 'draft'
                         CHECK (status IN ('draft', 'active', 'superseded')),
@@ -92,8 +92,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS advisor_accepted_alerts_key
 -- Invarianten (siehe Kopf-Kommentar). NULLS NOT DISTINCT (PG15+): zwei household-NULL-Zeilen
 -- kollidieren -> "genau ein active/draft pro (domain, person_id)" haelt auch fuer person_id=NULL
 -- (sonst behandelt der Default NULLS DISTINCT zwei NULLs als verschieden -> stiller Verlust).
--- (Auf einer Bestands-DB sind diese Namen schon mit der (domain)-Form belegt -> IF NOT EXISTS
---  ueberspringt sie hier; core:V014 droppt+recreated sie auf die (domain, person_id)-Form.)
 CREATE UNIQUE INDEX IF NOT EXISTS advisor_plans_one_active_per_domain
     ON agent.advisor_plans (domain, person_id) NULLS NOT DISTINCT WHERE status = 'active';
 CREATE UNIQUE INDEX IF NOT EXISTS advisor_plans_one_draft_per_domain
@@ -146,8 +144,8 @@ END $$;
 
 -- Wuensche erwachsener Mitglieder an den Owner zu einem veroeffentlichten Haushalts-Plan ("Wunsch an den Owner").
 -- Wortlaut in Originalsprache (nie uebersetzt). plan_id = die aktive Version beim Wunsch (Provenienz: "offen" heisst
--- abgeleitet "plan_id ist noch die aktive Version"). Personen-FK in core:V034 (dieses Init laeuft vor persons_init,
--- Muster V014). Schreiber nur agent.fn_record_plan_wish. Frei-SQL (core_ro) gesperrt: Deny-Liste util_create_core_ro.
+-- abgeleitet "plan_id ist noch die aktive Version"). Personen-FK in agent.persons_init.sql (laeuft nach diesem Init).
+-- Schreiber nur agent.fn_record_plan_wish. Frei-SQL (core_ro) gesperrt: Deny-Liste util_create_core_ro.
 CREATE TABLE IF NOT EXISTS agent.advisor_plan_wishes (
     id         serial PRIMARY KEY,
     plan_id    int  NOT NULL REFERENCES agent.advisor_plans(id) ON DELETE CASCADE,
@@ -180,7 +178,7 @@ CREATE TABLE IF NOT EXISTS agent.dispatch_followup (
 -- oder cancelled. Endzustaende sind unveraenderlich; eine Korrektur ist eine neue Aufgabe mit follows_task_id. open verfaellt nie.
 -- package = Lifecycle-/Purge-Owner (fn_pkg_purge_data), domain = fachliche Plan-Domain; das Ziel-Agent loest der Build
 -- aus dem Manifest (advisors.<domain>.handoff_agent), keine Agenten-Spalte. person_id = die Person, die zugestimmt hat
--- (aus der chat_id, nie LLM); Personen-FK in core:V035 (dieses Init laeuft vor persons_init, Muster V034).
+-- (aus der chat_id, nie LLM); Personen-FK in agent.persons_init.sql (laeuft nach diesem Init).
 -- kind = grobe Art fuer den Buchhalter (Validierung der Werte bleibt allein der Probelauf der Ziel-fn), payload = die
 -- rohen Nutzerwerte, text = der Alltags-Satz fuer Karte und Uebersicht (Gespraechssprache, nie uebersetzt).
 -- Schreiber: agent.fn_advisor_save_section (anlegen/ersetzen), core.fn_handle_handoff_cb + core.fn_release_handoff_tasks
@@ -213,7 +211,6 @@ DO $$ BEGIN
     END IF;
 END $$;
 CREATE INDEX IF NOT EXISTS handoff_tasks_open_idx ON agent.handoff_tasks (domain, person_id, status);
--- Den Status-CHECK auf Bestands-DBs (ohne 'deferred') tauscht core:V039; das Inline-CHECK oben gilt nur fuer frische DBs.
 -- why          = ein Satz, warum der Eintrag vereinbart wurde (Kartenzeile); vom Berater beim Vereinbaren.
 -- wanted       = das beim Vereinbaren gepruefte Soll: ein fertiger Aufruf {tool, input} oder eine Liste davon (Vorpruefung
 --                core.advisors.handoff_check_fn); nach dem Anlegen unveraenderlich (Trigger). Provenienz (Ausnahme (c)):

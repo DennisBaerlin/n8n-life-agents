@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Korrekturen hitl-chat-no-link-fallback und memory-revive-ai-message im Docker-Verbund: das Original kommt aus dem unveraenderten n8n-Image, die gepatchte Datei liegt
 # im Volume n8n_patches und ist ueber compose.yml in den n8n-Container eingehaengt (n8n_patches.sh _apply_n8n_patches_compose).
-# Aufruf: bash compose_cases.sh <wurzel mit provisioning/ und mock_n8n_patch/>, im master des laufenden Verbunds (cases.sh ruft es dort
-# selbst). Ausgabe PASS/FAIL je Fall. Das Volume des Verbunds bleibt unberuehrt: die Anwendung laeuft gegen einen Temp-Ordner.
+# Aufruf: bash compose_cases.sh <wurzel mit provisioning/ und mock_n8n_patch/>, im master des laufenden Verbunds (scripts/dev/n8n_patch_test.ps1 ruft es dort
+# auf). Ausgabe PASS/FAIL je Fall. Das Volume des Verbunds bleibt unberuehrt: die Anwendung laeuft gegen einen Temp-Ordner.
 set -uo pipefail
 ROOT="$1"
 ID=hitl-chat-no-link-fallback
@@ -10,8 +10,8 @@ ID=hitl-chat-no-link-fallback
 . "$ROOT/provisioning/lib/common.sh"
 # shellcheck source=/dev/null
 . "$ROOT/provisioning/lib/n8n_patches.sh"
-rt_is_compose || { printf 'FAIL setup: LIFEAGENTS_RUNTIME=compose fehlt (nur im master des Verbunds)\n'; exit 1; }
-# Die echte n8n_live_cat (docker exec in den n8n-Container) bleibt; LIVE_OVERRIDE stellt eine fremde Fassung vor, wie in cases.sh.
+[ "${LIFEAGENTS_RUNTIME:-}" = compose ] || { printf 'FAIL setup: LIFEAGENTS_RUNTIME=compose fehlt (nur im master des Verbunds)\n'; exit 1; }
+# Die echte n8n_live_cat (docker exec in den n8n-Container) bleibt; LIVE_OVERRIDE stellt eine fremde Fassung vor.
 eval "_live_cat_real$(declare -f n8n_live_cat | sed '1s/^n8n_live_cat//')"
 # shellcheck disable=SC2329  # wird indirekt ueber n8n_patch_status gerufen
 n8n_live_cat() { if [ -n "${LIVE_OVERRIDE:-}" ]; then cat "$LIVE_OVERRIDE"; else _live_cat_real "$@"; fi; }

@@ -5,7 +5,8 @@
 -- entfaellt ohne Bank und wenn der Kontoname die Bank schon nennt (erstes Bank-Wort als ganzes Wort). Alle Namen erfunden.
 BEGIN;
 DO $$
-DECLARE v jsonb;
+DECLARE
+  v_id int; v jsonb;
 BEGIN
   v := finance.fn_app_account_value(NULL, 'cash', 'Girokonto', 'Lindenhof Kasse');
   IF v <> jsonb_build_object('kind', 'account', 'symbol', '🏦', 'badge', 'LK', 'name', 'Girokonto') THEN
@@ -46,6 +47,11 @@ BEGIN
   IF (SELECT provolatile FROM pg_proc
        WHERE oid = 'finance.fn_app_account_value(text,finance.account_type,text,text,integer)'::regprocedure) <> 'i' THEN
     RAISE EXCEPTION 'FAIL [IMMUTABLE]'; END IF;
+  INSERT INTO finance.accounts (name, account_type, currency, status, emoji, bank)
+    VALUES ('__ref_konto__', 'cash', 'EUR', 'active', '🚗', 'Oma Muster') RETURNING id INTO v_id;
+  IF finance.fn_app_account_ref(v_id) IS DISTINCT FROM finance.fn_app_account_value('🚗', 'cash', '__ref_konto__', 'Oma Muster')
+     OR finance.fn_app_account_ref(-1) IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL [fn_app_account_ref]: %', finance.fn_app_account_ref(v_id); END IF;
   RAISE NOTICE 'PASS fn_app_account_value';
 END $$;
 ROLLBACK;

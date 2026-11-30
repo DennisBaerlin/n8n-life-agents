@@ -182,8 +182,9 @@ if ($isOrch) {
     Write-Host "  Ingress (Agent-Harness): $WebhookUrl"
 }
 
-$tcFile = Join-Path $RepoRoot $CasesFile
-$allCases = [System.IO.File]::ReadAllText($tcFile, $Utf8NoBom) | ConvertFrom-Json
+# Fall-Datei samt Teil-Dateien <name>_<teil>.json (Get-SuiteCases: doppelte id wirft)
+. "$PSScriptRoot\..\build\lib\agent_cases.ps1"
+$allCases = @(Get-SuiteCases (Join-Path $RepoRoot $CasesFile))
 $cases = @(if ($Id) { $allCases | Where-Object { $_.id -in $Id } } else { $allCases })
 $cases = @(Select-TestShard -Items $cases -Shard $Shard)
 . "$PSScriptRoot\..\lib\date_placeholder.ps1"
@@ -247,7 +248,7 @@ foreach ($tc in $cases) {
                     Invoke-RestMethod -Uri $WebhookUrl -Method Post -Headers @{ $AuthHeader = $TEST_HARNESS_SECRET } `
                         -TimeoutSec 8 -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) | Out-Null
                 } catch {
-                    if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) { throw }
+                    if (-not (Test-RestTimeout $_)) { throw }
                 }
             }
         } catch {
@@ -603,7 +604,7 @@ if (-not $isOrch -and $runExtras -and ($wfDetail.nodes | Where-Object { $_.name 
             Invoke-RestMethod -Uri $WebhookUrl -Method Post -Headers @{ $AuthHeader = $TEST_HARNESS_SECRET } `
                 -TimeoutSec 8 -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) | Out-Null
         } catch {
-            if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) { throw }
+            if (-not (Test-RestTimeout $_)) { throw }
         }
         $ex = Wait-ExecResolvingGates -WfId $TargetWfId -AfterId $base -Approve $false -Container $Container -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY -TimeoutSec $Timeout
         $out = ''

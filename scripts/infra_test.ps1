@@ -5,7 +5,7 @@
 # scripts\dev\hitl_gate_test.ps1 ab (echtes Send-and-Wait ueber Mock-Telegram). Depth-Gates (ic08/11/12) +
 # web_search/expert_panel-Guards gehoeren hierher.
 #
-# Jeder Test laeuft ueber einen dedizierten Harness-Webhook (build.ps1 -Only '*test_harness*' -> bootstrap_test_n8n.ps1 -Reset).
+# Jeder Test laeuft ueber einen dedizierten Harness-Webhook (build.ps1 -Only '*test_harness*' -> bootstrap_test_stack.ps1 -Reset).
 # Das Skript pollt die Ziel-Execution (separater Datensatz, wie bei orch_test.ps1) und
 # prueft den Ausgabewert eines bestimmten Nodes.
 #
@@ -20,7 +20,7 @@
 #
 # Usage:  .\scripts\infra_test.ps1 [-Id ic01] [-Timeout 30] [-Verbose]
 # Exit-Code = Anzahl Fehler; 1 ohne Lauf, wenn ein Mock fehlt, den ein gewaehlter Fall verlangt (`requires`).
-# Voraussetzungen: Harnesses aktiv (build.ps1 -Only '*test_harness*' -> bootstrap_test_n8n.ps1 -Reset);
+# Voraussetzungen: Harnesses aktiv (build.ps1 -Only '*test_harness*' -> bootstrap_test_stack.ps1 -Reset);
 #   .env mit TEST_HARNESS_SECRET; die Mocks, die die gewaehlten Faelle verlangen (Feld requires; scripts\dev\enable_mock_*.ps1),
 #   die Vorabpruefung nennt fehlende samt Befehl.
 #         -Id ic01,ic02 = mehrere Faelle (unbekannte id = Abbruch vor dem Lauf).
@@ -82,7 +82,8 @@ $stateFile = Get-TestN8nStateFile
 $substrateState = if (Test-Path $stateFile) { [System.IO.File]::ReadAllText($stateFile, $Utf8NoBom) | ConvertFrom-Json } else { $null }
 
 $tcFile   = Join-Path $RepoRoot 'tests\agent\core\infra_cases.json'
-$allCases = [System.IO.File]::ReadAllText($tcFile, $Utf8NoBom) | ConvertFrom-Json
+. "$PSScriptRoot\build\lib\agent_cases.ps1"
+$allCases = @(Get-SuiteCases $tcFile)   # samt Teil-Dateien <name>_<teil>.json, doppelte id wirft
 $Id       = @($Id | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })   # ebenso -Id "a,b"
 $cases    = @(if ($Id) { $allCases | Where-Object { $_.id -in $Id } } else { $allCases })
 # Jede genannte id muss es geben: sonst liefe ein Tippfehler still als kleinerer, gruener Lauf.
@@ -140,7 +141,7 @@ foreach ($tc in $cases) {
 
         $targetWfId = $wfMap[$tc.target_name]
         if (-not $targetWfId) {
-            Write-Host "    [FAIL] Workflow '$($tc.target_name)' nicht gefunden (aktiv? build.ps1 -Only '*test_harness*' -> bootstrap_test_n8n.ps1 -Reset laufen lassen)." -ForegroundColor Red
+            Write-Host "    [FAIL] Workflow '$($tc.target_name)' nicht gefunden (aktiv? build.ps1 -Only '*test_harness*' -> bootstrap_test_stack.ps1 -Reset laufen lassen)." -ForegroundColor Red
             $failed++; continue
         }
 
@@ -180,7 +181,7 @@ foreach ($tc in $cases) {
                 -TimeoutSec ($Timeout + 10) `
                 -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) | Out-Null
         } catch {
-            if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) {
+            if (-not (Test-RestTimeout $_)) {
                 Write-Host "    [FAIL] Webhook-POST fehlgeschlagen: $_" -ForegroundColor Red
                 Write-Host "    DIAGNOSE: Harness aktiv? Secret korrekt? URL: $webhookUrl" -ForegroundColor Yellow
                 $failed++; continue
@@ -260,6 +261,6 @@ Write-Host ("-" * 64)
 Write-AbortedCases
 $color = if ($failed -eq 0) { 'Green' } else { 'Red' }
 Write-Host "$passed/$($cases.Count) Tests bestanden, $failed fehlgeschlagen." -ForegroundColor $color
-Write-Host "Tipp: build.ps1 -Only '*test_harness*' -> bootstrap_test_n8n.ps1 -Reset ausfuehren falls Harnesses fehlen."
+Write-Host "Tipp: build.ps1 -Only '*test_harness*' -> bootstrap_test_stack.ps1 -Reset ausfuehren falls Harnesses fehlen."
 Write-Host ""
 exit $failed

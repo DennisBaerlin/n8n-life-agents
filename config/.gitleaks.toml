@@ -27,8 +27,9 @@ regexes = [
 ]
 
 [[allowlists]]
-# The project's public release-signing key (OpenPGP public keyring, base64), embedded in install.sh so a first install
-# can verify signed releases (mirror of provisioning/keys/release-signing.gpg, contract_lint 24). Public by design;
+# The project's public release-signing key (OpenPGP public keyring, base64), embedded in the former bootstrap
+# provisioning/install.sh (removed with the classic install path). Old commits still carry it and the CI gitleaks job
+# scans the full history, so this allowlist must stay. Public by design;
 # generic-api-key only sees a long high-entropy string. condition AND: only this exact variable line in this one file
 # -- a real secret elsewhere in install.sh is still caught. The "line" gitleaks matches against starts with the
 # preceding \n (gitleaks 8.30.1, --staged and git mode), so the anchors are (?:^|\n) / (?:\r?\n|$), not ^ / $.

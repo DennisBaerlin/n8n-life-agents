@@ -2138,6 +2138,24 @@ rs_prov() (
 )
 eq RS.provision-bricht-vor-jeder-aenderung-ab '1|master_image|false|0|satz' "$(rs_prov)"
 
+# BL: Datenbank-Grundstand (schema_baseline_guard, lib/apply_schema.sh): eine Installation unter der Baseline bricht vor
+# der ersten Aenderung ab (master_image, changed=false, Satz nennt den Pflicht-Zwischenstand); ohne Postgres, ohne Fund
+# laeuft der Lauf weiter. Die Abfrage selbst gegen ein echtes Ledger: Probe im Bericht der Baseline (p6-db).
+bl_guard() (   # bl_guard <pg-laeuft 0|1> <psql-ausgabe> -> "<rc>|<status>|<reason_code>|<changed>|<satz?>"
+  # real-path-test: none (Abfrage gegen ein echtes Ledger einmalig beim Baseline-Schnitt geprueft; ein Lauf mit Alt-Installation fehlt)
+  rm -f "$W/bl.result"; export LIFEAGENTS_RESULT_FILE="$W/bl.result" BL_PG="$1" BL_OUT="$2"
+  local rc=0 err
+  err="$(bash -c '. "$1/provisioning/lib/common.sh"; . "$1/provisioning/lib/apply_schema.sh"
+    svc_is_active() { [ "$BL_PG" = 1 ]; }; pg_su_psql() { printf "%s\n" "$BL_OUT"; }
+    schema_baseline_guard' _ "$ROOT" 2>&1)" || rc=$?
+  printf '%s|%s|%s|%s|%s' "$rc" "$(read_env_value "$W/bl.result" status 2>/dev/null)" \
+    "$(read_env_value "$W/bl.result" reason_code 2>/dev/null)" "$(read_env_value "$W/bl.result" changed 2>/dev/null)" \
+    "$(case "$err" in *'update --version v0.51.0-rc.8'*'core finance'*|*'core finance'*'update --version v0.51.0-rc.8'*) printf satz ;; esac)"
+)
+eq BL.zu-alt-bricht-ab '1|failed|master_image|false|satz' "$(bl_guard 1 'core finance')"
+eq BL.aktuell-laeuft-durch '0||||' "$(bl_guard 1 '')"
+eq BL.ohne-postgres-frisch '0||||' "$(bl_guard 0 'core')"
+
 # TP: Adressen des eigenen Reverse Proxys (lib/trusted_proxies.sh, Weg proxy aus der Antwort-Datei): gueltig wird
 # normalisiert (/32 weg, Netz auf Netzadresse, Enthaltenes und Doppeltes faellt weg, leer = 127.0.0.1), ungueltig = rc 1.
 tp_norm() ( . "$ROOT/provisioning/lib/trusted_proxies.sh"; out="$(normalize_trusted_proxies "$1" 2>/dev/null)" || { printf 'rc1'; return 0; }; printf '%s' "$out" )

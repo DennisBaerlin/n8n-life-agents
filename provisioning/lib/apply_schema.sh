@@ -22,6 +22,43 @@
 
 DB_SUPERUSER="postgres"
 
+# --- Baseline (Grundstand) der versionierten Migrationen ---------------------------------------------------------------
+# Die V-Dateien bis zu dieser Grenze je Paket sind geloescht: die Inits tragen ihren Endstand (Flyway-Baseline). Eine
+# Installation, die sie angewendet hat, traegt ihre Ledger-Eintraege weiter; eine aeltere fehlte der Umbau. Feste Liste
+# statt aus dem Dateisystem abgeleitet (eine neue V-Datei darf die Grenze nie verschieben). Pflicht-Zwischenstand =
+# das Release, das alle diese Dateien noch enthielt.
+LA_SCHEMA_BASELINE='core:V042 finance:V045 career:V008 estate:V004 paperless:V001'
+LA_SCHEMA_BASELINE_RELEASE='v0.51.0-rc.8'
+
+# schema_baseline_missing -> Pakete (Leerzeichen-Liste) mit Ledger-Eintraegen, aber ohne ihren Baseline-Eintrag; leer = alles
+#   gut. Frisch (kein Postgres, keine DB, kein Ledger) und Pakete ohne Eintrag (spaeter installiert) zaehlen als frisch.
+#   Unpraefixte Alt-Schluessel ('V042' mit package='core') zaehlen mit (core.schema_version_init.sql hebt sie erst danach
+#   an). Reines SQL ohne neue Funktion: eine alte DB kennt keine Funktion dieses Stands. Nicht lesbar -> leer (der Lauf
+#   bricht dann ohnehin an der DB ab, nie auf Verdacht).
+schema_baseline_missing() {
+  svc_is_active postgresql || return 0
+  local vals='' e sql
+  for e in $LA_SCHEMA_BASELINE; do vals="${vals:+$vals, }('${e%%:*}', '${e#*:}')"; done
+  sql="SELECT CASE WHEN to_regclass('core.schema_version') IS NULL THEN '' ELSE (
+         SELECT COALESCE(string_agg(b.pkg, ' ' ORDER BY b.pkg), '') FROM (VALUES ${vals}) b(pkg, ver)
+          WHERE EXISTS (SELECT 1 FROM core.schema_version s WHERE s.kind = 'versioned' AND s.package = b.pkg)
+            AND NOT EXISTS (SELECT 1 FROM core.schema_version s WHERE s.kind = 'versioned' AND s.package = b.pkg
+                             AND s.version IN (b.pkg || ':' || b.ver, b.ver))) END"
+  pg_su_psql -X -tA -d "${N8N_DB_NAME:-n8n}" -c "$sql" 2>/dev/null | tr -d '\r' | head -n1 || true
+}
+
+# schema_baseline_guard — vor der ersten Aenderung (provision.sh nach preflight): eine Installation unter der Baseline bricht
+#   ab, statt mit fehlenden Umbauten weiterzulaufen. Grund master_image + changed=false wie classic_install_guard: auch eine
+#   alte DB meldet das als „nichts geaendert, kein Neuversuch“. Test: tests/mock_runtime/cases.sh (BL.*).
+schema_baseline_guard() {
+  local miss
+  miss="$(schema_baseline_missing)"
+  [ -n "$miss" ] || return 0
+  result_set changed false
+  log "Datenbank-Grundstand fehlt fuer: ${miss} (Baseline ${LA_SCHEMA_BASELINE})."
+  die_because master_image "Das Update wurde nicht gestartet, es wurde nichts verändert. Diese Installation ist zu alt für den direkten Sprung. Erst 'lifeagents update --version ${LA_SCHEMA_BASELINE_RELEASE}' ausführen, danach das Update noch einmal starten."
+}
+
 # _schema_psql … — psql als postgres-Superuser gegen die n8n-DB. Peer-Auth am Socket,
 # kein Passwort. ON_ERROR_STOP=1 + -X (ignoriert ~/.psqlrc des postgres-Users).
 _schema_psql() {

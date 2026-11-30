@@ -138,7 +138,7 @@ esac
 ARCH="$(dpkg --print-architecture)"
 case "$ARCH" in amd64|arm64) ;; *) die "Unterstützt sind amd64 und arm64, hier ist es $ARCH." ;; esac
 if [ -e "$R/etc/lifeagents/core.env" ] || [ -e "$R/etc/systemd/system/n8n.service" ]; then
-  die "Auf diesem Rechner läuft eine klassische Installation (n8n als Systemdienst). setup.sh richtet sie nicht neu ein und ändert nichts. Neuer Weg: auf einem frischen Rechner einrichten und die Daten über Sicherung und Wiederherstellen übernehmen."
+  die "Auf diesem Rechner läuft schon eine ältere Installation. setup.sh richtet sie nicht neu ein und ändert nichts. Neuer Weg: auf einem frischen Rechner einrichten und die Daten über Sicherung und Wiederherstellen übernehmen."
 fi
 # Fremde Dateien gleichen Namens nie ueberschreiben oder entfernen: erst pruefen, dann arbeiten.
 foreign_check() { [ ! -e "$1" ] || grep -q "$MARK" "$1" || die "$1 gehört nicht zu setup.sh und wird nicht überschrieben."; }

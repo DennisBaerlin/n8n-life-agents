@@ -1,7 +1,6 @@
 ﻿#Requires -Version 5.1
 # privacy_lint_test.ps1 -- Regressionstest fuer scripts/privacy_lint.ps1 und scripts/owner_fact_lint.ps1 in einem Wegwerf-Repo
-# (mit Worktree), dazu die Schreibweisen aus lib/privacy_terms.ps1 und die Pruefsumme der finance:V019-Reparatur in
-# core.schema_version_init.sql (liest beide echten Dateien). Alle Werte sind erfunden. Kein Substrat, kein Netz, kein LLM;
+# (mit Worktree), dazu die Schreibweisen aus lib/privacy_terms.ps1. Alle Werte sind erfunden. Kein Substrat, kein Netz, kein LLM;
 # prek startet ihn, sobald eine dieser Dateien sich aendert.
 # Usage:  .\scripts\dev\privacy_lint_test.ps1
 # Exit-Code = Anzahl Fehler.
@@ -246,16 +245,6 @@ Assert-Lint '-Outgoing: Zielname des Pushs' $true (Invoke-TestLint $r @{ PRE_COM
 Invoke-TestGit $r @('checkout', '-q', '-b', 'feat/zauberwort-fix')
 Assert-Lint '-Outgoing: aktueller Branch' $true (Invoke-TestLint $r @{} @('-Outgoing'))
 Remove-TestRepo $r
-
-Write-Host 'privacy_lint_test: Pruefsummen-Reparatur'
-# (11) Die Reparatur in core.schema_version_init.sql nennt die tatsaechliche Summe der Migrationsdatei (ein Tippfehler braeche das Update)
-$md5 = [System.Security.Cryptography.MD5]::Create()
-$migration = Join-Path $PSScriptRoot '..\..\packages\finance\db\migrations\V019__takeover_unit_price.sql'
-$actual = -join ($md5.ComputeHash([System.IO.File]::ReadAllBytes($migration)) | ForEach-Object { $_.ToString('x2') })
-$initText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\packages\core\db\core.schema_version_init.sql'), $u8)
-$expected = [regex]::Match($initText, "SET checksum = '([0-9a-f]{32})'\s+WHERE version = 'finance:V019'").Groups[1].Value
-if ($expected -ceq $actual) { $passed++; Write-Host '  [PASS] Reparatur nennt die Summe der Datei' -ForegroundColor Green }
-else { $failed++; Write-Host '  [FAIL] Reparatur nennt nicht die Summe der Datei' -ForegroundColor Red }
 
 Write-Host 'privacy_lint_test: Baum-Modus, gebuendeltes Regex gegen Einzel-Teilstring (gleiche Funde auf einem Korpus)'
 # (7b) Der Baum-Modus sucht per git grep -P mit einem Regex statt je Begriff per -F; Schutz = dieselben Funde. Alle Begriffe erfunden.

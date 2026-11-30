@@ -40,7 +40,7 @@ die_because() { [ "${BASH_SUBSHELL:-0}" -eq 0 ] && result_set reason_code "$1"; 
 classic_install_guard() {
   [ "${LIFEAGENTS_RUNTIME:-}" = compose ] && [ ! -e "${1:-/etc/systemd/system/n8n.service}" ] && return 0
   result_set changed false
-  die_because master_image "Diese Installation ist klassisch und bekommt keine Updates mehr. Neuer Weg: setup.sh oder Start-App, Daten über Sicherung und Wiederherstellen."
+  die_because master_image "Diese Installation ist älter und bekommt keine Updates mehr; sie läuft so weiter wie bisher. Neu einrichten: auf einem frischen Rechner mit setup.sh oder der Start-App, deine Daten kommen per Sicherung und Wiederherstellen mit."
 }
 
 # --- Ergebnis-Datei eines Laufs (Update im Chat) -----------------------------------------------------------------

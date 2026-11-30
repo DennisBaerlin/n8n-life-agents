@@ -1066,7 +1066,8 @@ backup_cmd_export() {
   # Defaults als eigene Guards (nicht inline ${x:-{}} — bash matcht dort die erste '}' als Expansions-Ende
   # und haengt bei nicht-leerem Wert ein Streu-'}' an -> ungueltiges JSON fuer jq --argjson).
   # release + migrations (angewandte V__ je Paket): Felder nur dazu, bundle_format bleibt 2 (Leser pruefen nur das Format).
-  #   release waehlt beim Restore den Satz; migrations hat noch keinen Leser: Voraussetzung fuer das Vorwaerts-Wiederherstellen
+  #   release waehlt beim Restore den Satz; migrations hat noch keinen Leser (ein kuenftiger Leser beachtet die Baseline: Eintraege
+  #   unter LA_SCHEMA_BASELINE, apply_schema.sh, gibt es auf frischen Installationen nicht): Voraussetzung fuer das Vorwaerts-Wiederherstellen
   #   (Kopf *Versions-Sperre*), sonst wuesste eine Sicherung nicht, welche Migrationen sie schon hatte.
   local mig_json
   mig_json="$(_bkp_psql_scalar "SELECT COALESCE(jsonb_object_agg(package, vs), '{}'::jsonb) FROM (SELECT package, jsonb_agg(version ORDER BY version) AS vs FROM core.schema_version WHERE kind = 'versioned' GROUP BY package) x")"

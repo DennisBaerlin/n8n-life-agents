@@ -82,17 +82,4 @@ excluded_rules = [
 # every future migration; a deliberate use of a flagged pattern in an applied (frozen) migration gets
 # a conscious entry here instead of a global rule exclusion. Note: an entry skips the file for all
 # rules — acceptable only because applied migrations are frozen anyway.
-excluded_paths = [
-  # ban-char-field: char(3) is the deliberate fixed-length type for ISO-4217 currency codes; the file
-  # is applied/frozen (unfixable). The rule itself stays on to catch accidental char() in future
-  # migrations (it is the one widening finding with real forward value).
-  "packages/finance/db/migrations/V011__reserve_entries_native_currency.sql",
-  # ban-drop-constraint: core V014 replaces the advisor_plans uniqueness constraint
-  # (drop old + add the person-scoped one in the same transaction) — deliberate, applied/frozen. The rule stays
-  # on: silently dropping a guarantee in a future migration is exactly what it should catch.
-  "packages/core/db/migrations/V014__advisor_plans_person_id.sql",
-  # changing-column-type: finance V013 widens depot_holdings.average_purchase_price numeric(12,4) -> (20,8)
-  # (prices below 0.0001 were rounded to 0). Deliberate; the table rewrite under ACCESS EXCLUSIVE is
-  # trivial (one row per security, single-user). The rule stays on for every other migration.
-  "packages/finance/db/migrations/V013__widen_holding_avg_price.sql",
-]
+excluded_paths = []

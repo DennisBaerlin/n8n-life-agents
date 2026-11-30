@@ -44,10 +44,8 @@ $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 # $env:DBTEST_CONTAINER (+ $env:DBTEST_PG_PORT): ein zweiter Git-Worktree faehrt seine eigene Test-DB parallel,
 # statt die geteilte bei abweichendem Schema-Hash neu zu bauen (gegenseitiges Zuruecksetzen).
 $Container = if ($env:DBTEST_CONTAINER) { $env:DBTEST_CONTAINER } else { 'lifeagents-dbtest' }
-# Offizielles postgres:17-Image + pgvector. Kein Paket braucht pgvector; das Image bleibt, damit
-# tests/db/paperless/test_paperless_retire.sql den Extension-Drop von paperless:V001 auf einem nachgebauten
-# Altbestand beweist (ohne Extension liefe der Teil still als No-op).
-$Image     = 'pgvector/pgvector:pg17'
+# Offizielles postgres:17-Image wie im Verbund (provisioning/compose/compose.yml).
+$Image     = 'postgres:17'
 $DbHost = if ($env:DBTEST_PG_HOST)     { $env:DBTEST_PG_HOST }     else { '127.0.0.1' }
 $DbPort = if ($env:DBTEST_PG_PORT)     { $env:DBTEST_PG_PORT }     else { '55432' }
 $DbUser = if ($env:DBTEST_PG_USER)     { $env:DBTEST_PG_USER }     else { 'postgres' }

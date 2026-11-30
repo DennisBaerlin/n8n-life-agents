@@ -7,10 +7,10 @@
 --   "monitor_acquisition_methods", der Host upsertet sie (seed_data.sh _seed_monitor_acquisition_methods,
 --   own-schema-Boundary). Der Core kennt keine Paket-Methode (eine CHECK-IN-Liste mit 'fx_rate'
 --   + direkte finance.*-Reads ohne Guard gaeben ohne finance einen harten Fehler / toten Heartbeat).
---   agent.monitor_triggers.acquisition_method -> FK auf method (NO ACTION; core:V020) = DB-Gesetz.
---   Platzhalter: package NULL + fns NULL = eine Methode, die ein Bestands-Trigger benutzt, deren Paket aber
---   (noch) nicht registriert ist (V020 legt sie generisch an, damit der FK nie Owner-Daten loeschen muss);
---   der Paket-Seed fuellt sie, sonst bleibt ihr Trigger geparkt (fn_monitor_method_status available=false).
+--   agent.monitor_triggers.acquisition_method -> FK auf method (NO ACTION, am Dateiende) = DB-Gesetz.
+--   Platzhalter: package NULL + fns NULL = eine Methode, die ein Trigger benutzt, deren Paket aber (noch) nicht
+--   registriert ist; der Paket-Seed fuellt sie, sonst bleibt ihr Trigger geparkt (fn_monitor_method_status
+--   available=false).
 --   Vertraege: acquire_fn(p jsonb {spec, as_of}) -> {ok, value, unit?, as_of?, source_url?} | {ok:false, reason};
 --              validate_fn(p jsonb {params}) -> {ok:true, spec, display} | {ok:false, reason}.
 --   Boundary: ein Paket darf nur Methoden mit fns im EIGENEN Schema registrieren (Seed-Pruefung in
@@ -44,3 +44,17 @@ CREATE TABLE IF NOT EXISTS core.monitor_acquisition_methods (
 INSERT INTO core.monitor_acquisition_methods (method, package) VALUES
     ('web_search', 'core'), ('sql', 'core'), ('none', 'core')
 ON CONFLICT (method) DO NOTHING;
+
+-- FK der Trigger auf diese Registry (agent.monitor_init.sql laeuft alphabetisch vorher). NO ACTION statt CASCADE:
+-- Trigger sind Owner-Daten; der Paket-Purge loescht seine Methoden-Trigger explizit (fn_pkg_purge_data), ein CASCADE
+-- feuerte trg_monitor_triggers_protect und braeche die Purge-Transaktion ab.
+DO $$ BEGIN
+    IF to_regclass('agent.monitor_triggers') IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint
+                        WHERE conrelid = 'agent.monitor_triggers'::regclass
+                          AND conname  = 'monitor_triggers_acquisition_method_fk') THEN
+        ALTER TABLE agent.monitor_triggers
+            ADD CONSTRAINT monitor_triggers_acquisition_method_fk
+            FOREIGN KEY (acquisition_method) REFERENCES core.monitor_acquisition_methods (method);
+    END IF;
+END $$;

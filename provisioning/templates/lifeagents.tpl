@@ -67,7 +67,7 @@ Usage: lifeagents <befehl> [optionen]
               prune = alte eigene Abbilder entfernen (läuft nach jedem Update von selbst, --dry-run zeigt nur).
               `lifeagents images help` für Details. Braucht root.
   doctor      Diagnose (Dienste/Schema/Routen; read-only). Exit = Anzahl ROT.
-  uninstall   Zeigt, wie man abbaut: auf dem Rechner `setup.sh --uninstall` bzw. in der Start-App „Deinstallieren“.
+  uninstall   Zeigt, wie man deinstalliert (setup.sh --uninstall oder Start-App).
   version     Installierte Release-Version anzeigen.
   help        Diese Hilfe.
 
@@ -269,7 +269,7 @@ case "$cmd" in
     ;;
   uninstall)
     # Der Abbau loescht Container und Volumes von aussen; aus dem master heraus geht das nicht (er waere selbst betroffen).
-    printf 'lifeagents uninstall: abbauen auf dem Rechner mit „bash setup.sh --uninstall“ (Daten bleiben; mit --delete-data auch die Daten) bzw. in der Start-App unter „Deinstallieren“.\n' >&2
+    printf 'lifeagents uninstall entfernt selbst nichts. Deinstallieren: auf dem Rechner „bash setup.sh --uninstall“ (deine Daten bleiben erhalten; mit --delete-data werden sie auch gelöscht) oder in der Start-App unter „Deinstallieren“.\n' >&2
     exit 1
     ;;
   version|--version|-v)   # -V kommt klein an (cmd,, oben)

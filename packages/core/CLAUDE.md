@@ -81,7 +81,7 @@ Callback `upd:` ist owner-only und legt höchstens einen offenen Auftrag an (Uni
 ## Zentral-Config (`core.config`)
 
 - SSOT = `.config`-Block der Manifeste + `packages/core/seed/ai_models.json`; Übersicht `docs/config_catalog.md`; Seed über `core.fn_config_seed` (Owner-Wert bleibt), Lesen über `core.fn_config_require`. Typen und Grenzen prüft ein Trigger.
-- Modell-Werte zeigen per FK auf `agent.ai_models`; die FKs liegen bewusst in `core:V024`, nicht im Init (Inits bleiben reihenfolge-tolerant). Apply/Seed-Reihenfolge: `ai_models` vor `core.config`.
+- Modell-Werte zeigen per FK auf `agent.ai_models`; die FKs legt `core.config_init.sql` nur an, wenn `agent.ai_models` schon steht (Apply/Seed-Reihenfolge: `ai_models` vor `core.config`).
 
 ## Paket-Framework (`core`-Schema)
 

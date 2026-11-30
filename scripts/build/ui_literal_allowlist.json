@@ -440,48 +440,6 @@
                       "reason":  "debt:Meldung nach Rueckweg, fest deutsch statt pkg_text in der Owner-Sprache"
                   },
                   {
-                      "where":  "packages/career/db/migrations/V001__migrate_career_pii_per_user.sql",
-                      "literal":  "V001(career): kein Owner in family -> skip (Bootstrap/fresh DB)",
-                      "count":  1,
-                      "reason":  "admin:Meldung einer eingefrorenen Migration an den Betreiber"
-                  },
-                  {
-                      "where":  "packages/career/db/migrations/V002__migrate_career_planning_per_user.sql",
-                      "literal":  "V002(career): kein Owner in family -> skip (Bootstrap/fresh DB)",
-                      "count":  1,
-                      "reason":  "admin:Meldung einer eingefrorenen Migration an den Betreiber"
-                  },
-                  {
-                      "where":  "packages/career/db/migrations/V003__career_job_matches_person_scoping.sql",
-                      "literal":  "career:V003: career.job_matches hat NULL-person_id-Zeilen, aber kein Owner in family -> Backfill unmoeglich",
-                      "count":  1,
-                      "reason":  "admin:Meldung einer eingefrorenen Migration an den Betreiber"
-                  },
-                  {
-                      "where":  "packages/career/db/migrations/V004__career_onboarding_state_person_scoping.sql",
-                      "literal":  "career:V004: career.onboarding_state hat NULL-person_id-Zeilen, aber kein Owner in family -> Backfill unmoeglich",
-                      "count":  1,
-                      "reason":  "admin:Meldung einer eingefrorenen Migration an den Betreiber"
-                  },
-                  {
-                      "where":  "packages/career/db/migrations/V007__career_facts_raw_dates.sql",
-                      "literal":  "Migriert (nicht umrechenbar, bitte als Startjahr/Zieldatum neu erfassen): ",
-                      "count":  1,
-                      "reason":  "data:von einer eingefrorenen Migration gespeicherter Inhalt, Originalsprache"
-                  },
-                  {
-                      "where":  "packages/career/db/migrations/V007__career_facts_raw_dates.sql",
-                      "literal":  "V007: % auf Roh-Daten umgerechnet (Anker %)",
-                      "count":  1,
-                      "reason":  "admin:Meldung einer eingefrorenen Migration an den Betreiber"
-                  },
-                  {
-                      "where":  "packages/career/db/migrations/V007__career_facts_raw_dates.sql",
-                      "literal":  "V007: Draft-Plan % auf Roh-Daten umgerechnet",
-                      "count":  1,
-                      "reason":  "admin:Meldung einer eingefrorenen Migration an den Betreiber"
-                  },
-                  {
                       "where":  "packages/core/db/agent.guide_init.sql",
                       "literal":  "Haushalt & Personen",
                       "count":  1,
@@ -566,42 +524,6 @@
                       "reason":  "admin:Abbruch beim Anwenden des Datenbank-Stands"
                   },
                   {
-                      "where":  "packages/core/db/migrations/V018__family_placeholder_text.sql",
-                      "literal":  "(Inhaber bei der Installation angelegt; weitere Personen folgen im Onboarding)",
-                      "count":  1,
-                      "reason":  "data:von einer eingefrorenen Migration gespeicherter Inhalt, Originalsprache"
-                  },
-                  {
-                      "where":  "packages/core/db/migrations/V018__family_placeholder_text.sql",
-                      "literal":  "(noch keine Haushaltsdaten erfasst - Onboarding ausstehend)",
-                      "count":  1,
-                      "reason":  "data:von einer eingefrorenen Migration gespeicherter Inhalt, Originalsprache"
-                  },
-                  {
-                      "where":  "packages/core/db/migrations/V019__consolidate_context_facts.sql",
-                      "literal":  "core:V019: facts-Sidecar(s) verletzen die reservierten Core-Form-Keys persons/household: % — bitte vor dem Update bereinigen",
-                      "count":  1,
-                      "reason":  "admin:Meldung einer eingefrorenen Migration an den Betreiber"
-                  },
-                  {
-                      "where":  "packages/core/db/migrations/V024__retire_gemini_chat_models.sql",
-                      "literal":  "core:V024 model/%: eigener Wert \"%\" (Gemini) wird auf Claude umgestellt",
-                      "count":  1,
-                      "reason":  "admin:Meldung einer eingefrorenen Migration an den Betreiber"
-                  },
-                  {
-                      "where":  "packages/core/db/migrations/V026__backfill_pre_default_config.sql",
-                      "literal":  "core:V026 %/%: nie geaendert (\"%\") -> folgt ab jetzt dem ausgelieferten Standard",
-                      "count":  1,
-                      "reason":  "admin:Meldung einer eingefrorenen Migration an den Betreiber"
-                  },
-                  {
-                      "where":  "packages/core/db/migrations/V032__derived_keys_cleanup_onboarding_skipped_at.sql",
-                      "literal":  "Migriert (abgeleiteter Wert entfernt, bitte als Rohfakt neu erfassen): ",
-                      "count":  1,
-                      "reason":  "data:von einer eingefrorenen Migration gespeicherter Inhalt, Originalsprache"
-                  },
-                  {
                       "where":  "packages/estate/db/estate.tables_init.sql",
                       "literal":  "Bestattungsverfügung",
                       "count":  1,
@@ -666,78 +588,6 @@
                       "literal":  "Verkaufserlös ",
                       "count":  1,
                       "reason":  "data:Vergleich mit einer gespeicherten Buchungs-Beschreibung"
-                  },
-                  {
-                      "where":  "packages/finance/db/migrations/V012__schedule_day_of_month_domain.sql",
-                      "literal":  "V012 pre-flight: schedule_day_of_month ausserhalb der Domaene (1-28 | -1 | NULL) in %. Diese Zeilen auf einen gueltigen Tag (1-28) oder -1 (Monatsletzter) korrigieren, dann erneut migrieren.",
-                      "count":  1,
-                      "reason":  "admin:Meldung einer eingefrorenen Migration an den Betreiber"
-                  },
-                  {
-                      "where":  "packages/finance/db/migrations/V018__check_order_fee_and_posting_day.sql",
-                      "literal":  "V018 pre-flight: Werte ausserhalb der Domaene in %. order_fee auf >= 0 bzw. den Gutschrift-Tag auf 1-28 (oder leer = Gutschrift am Periodenende) korrigieren, dann erneut migrieren.",
-                      "count":  1,
-                      "reason":  "admin:Meldung einer eingefrorenen Migration an den Betreiber"
-                  },
-                  {
-                      "where":  "packages/finance/db/migrations/V020__fixed_deposit_maturity_check.sql",
-                      "literal":  "V020 pre-flight: aktive Festgeld-Konten ohne Faelligkeitsdatum: %. Das Datum per set_account nachtragen, dann erneut migrieren.",
-                      "count":  1,
-                      "reason":  "admin:Meldung einer eingefrorenen Migration an den Betreiber"
-                  },
-                  {
-                      "where":  "packages/finance/db/migrations/V021__iban_check_digits.sql",
-                      "literal":  "V021: IBAN mit falscher Pruefziffer geleert (der naechste Kontoauszug lernt sie neu): %",
-                      "count":  1,
-                      "reason":  "admin:Meldung einer eingefrorenen Migration an den Betreiber"
-                  },
-                  {
-                      "where":  "packages/finance/db/migrations/V026__loan_rate_single_source.sql",
-                      "literal":  "per set_loan auf den abgebuchten Betrag setzen (oder die Raten-Zeile korrigieren), dann erneut migrieren.",
-                      "count":  1,
-                      "reason":  "admin:Meldung einer eingefrorenen Migration an den Betreiber"
-                  },
-                  {
-                      "where":  "packages/finance/db/migrations/V026__loan_rate_single_source.sql",
-                      "literal":  "V026 pre-flight: Kreditrate und Raten-Zeile weichen ab bei Kredit-id %. Rate am Kredit ",
-                      "count":  1,
-                      "reason":  "admin:Meldung einer eingefrorenen Migration an den Betreiber"
-                  },
-                  {
-                      "where":  "packages/finance/db/migrations/V027__insurance_premium_single_source.sql",
-                      "literal":  "V027 pre-flight: Versicherung und Beitrags-Zeile weichen ab bei Versicherungs-id %. Beitrag/Rhythmus ",
-                      "count":  1,
-                      "reason":  "admin:Meldung einer eingefrorenen Migration an den Betreiber"
-                  },
-                  {
-                      "where":  "packages/finance/db/migrations/V030__pension_statement_law.sql",
-                      "literal":  "bitte zusammenfuehren oder loeschen.",
-                      "count":  1,
-                      "reason":  "data:von einer eingefrorenen Migration gespeicherter Inhalt, Originalsprache"
-                  },
-                  {
-                      "where":  "packages/finance/db/migrations/V030__pension_statement_law.sql",
-                      "literal":  "Pausiert (V030): eine weitere aktive gesetzliche Rente derselben Person - ",
-                      "count":  1,
-                      "reason":  "data:von einer eingefrorenen Migration gespeicherter Inhalt, Originalsprache"
-                  },
-                  {
-                      "where":  "packages/finance/db/migrations/V030__pension_statement_law.sql",
-                      "literal":  "V030 pre-flight: Renteninformation(en) mit negativem Betrag oder fallenden Szenarien, id %. ",
-                      "count":  1,
-                      "reason":  "admin:Meldung einer eingefrorenen Migration an den Betreiber"
-                  },
-                  {
-                      "where":  "packages/finance/db/migrations/V030__pension_statement_law.sql",
-                      "literal":  "Werte korrigieren (oder die Zeile loeschen), dann erneut migrieren.",
-                      "count":  1,
-                      "reason":  "admin:Meldung einer eingefrorenen Migration an den Betreiber"
-                  },
-                  {
-                      "where":  "packages/finance/db/migrations/V017__seed_monthly_check_section.sql",
-                      "literal":  "Monats-Check (Kontoauszug)",
-                      "count":  1,
-                      "reason":  "data:Bereichs-Bezeichnung einer eingefrorenen Migration, der Seeder zieht das Label nach"
                   }
               ]
 }

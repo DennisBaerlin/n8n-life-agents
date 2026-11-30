@@ -403,6 +403,7 @@ main() {
 
   ui_step 'System prüfen' preflight
   preflight
+  schema_baseline_guard   # Bestand unter dem Datenbank-Grundstand: Abbruch vor der ersten Aenderung (apply_schema.sh)
   ui_step_done "$(_preflight_summary)"
   ui_step 'Basis-Pakete installieren' base
   result_set changed true   # ab hier aendert der Lauf das System (Fehler-Hilfe: nicht mehr "nichts geaendert")

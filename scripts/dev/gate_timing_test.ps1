@@ -91,6 +91,12 @@ foreach ($wf in 'ci', 'free-gates', 'genericity') {
     Check "$wf.yml: job-budget wartet auf alle Jobs" ($needs.Success -and ($got -join ',') -ceq ($want -join ',')) "needs=$($got -join ',') jobs=$($want -join ',')"
 }
 
+# Kurzer Job (unter 2 Min) verdoppelt seine Dauer: Schwankung, kein Trend-Befund
+$shortHist = @(10, 11, 12, 13 | ForEach-Object { Get-GateRunTiming -Run (New-FakeRun $_ 'ci' 0 100) -Jobs @((New-FakeJob 'job-budget' 0 1 13)) })
+$shortNow = Get-GateRunTiming -Run (New-FakeRun 14 'ci' 0 100) -Jobs @((New-FakeJob 'job-budget' 0 1 31))
+$f = @(Get-GateTimingFindings -Timings (@($shortNow) + $shortHist) -LimitMin 20 -Factor 1.5)
+Check 'kurzer Job (unter 2 Min) ohne Trend-Befund' (@($f | Where-Object { $_.Kind -eq 'trend' }).Count -eq 0) ($f | Out-String)
+
 Check 'Median gerader Anzahl = Mittel der beiden mittleren' ((Get-GateMedian @(1, 2, 3, 10)) -eq 2.5) "$(Get-GateMedian @(1, 2, 3, 10))"
 
 if ($fails) { Write-Host "gate_timing_test: $fails FAIL" -ForegroundColor Red } else { Write-Host 'gate_timing_test: alles gruen' -ForegroundColor Green }

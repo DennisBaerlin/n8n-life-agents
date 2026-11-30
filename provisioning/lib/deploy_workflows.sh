@@ -55,8 +55,7 @@ DB_SUPERUSER="${DB_SUPERUSER:-postgres}"
 activate_inactive_workflows() {
   local ids id n=0 progressed
   local -a pending next
-  ids="$(n8n_api_curl "$N8N_API_KEY" "$N8N_URL/api/v1/workflows?active=false&limit=250" -fsS 2>/dev/null \
-           | jq -r '.data[]?.id' 2>/dev/null || true)"
+  ids="$(_wf_live_pages 'active=false' '.data[]?.id' || true)"
   [ -n "$ids" ] || return 0
   # shellcheck disable=SC2206  # bewusstes Wort-Splitting: n8n-ids sind [A-Za-z0-9]
   pending=($ids)

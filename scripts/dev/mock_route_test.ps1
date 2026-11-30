@@ -153,7 +153,7 @@ function Test-NoThinkingLoopRunning([int]$TimeoutSec = 10) {
 
 # --- Ziel-Workflow + Ingress aufloesen --------------------------------------------------------------
 $isOrch = ($TargetWorkflow -eq 'agent.orchestrator.main_route')
-$wfList = Invoke-N8nGet 'workflows?limit=200'
+$wfList = Get-N8nWorkflows
 $targetWf = $wfList.data | Where-Object { $_.name -eq $TargetWorkflow } | Select-Object -First 1
 if (-not $targetWf) { throw "Ziel-Workflow '$TargetWorkflow' nicht gefunden." }
 $TargetWfId = $targetWf.id

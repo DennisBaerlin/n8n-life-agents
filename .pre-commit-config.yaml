@@ -156,8 +156,8 @@ repos:
 
   # --- Project domain gates (no standard equivalent) — same commands as CI --------
   # commit-stage: deterministic, no LAN/live dependency. Exit code = fail count.
-  # Ein Lint, der nur Teile des Baums liest, laeuft beim Commit nur bei passenden Dateien (`files:`) und vor dem Push voll im Zwilling
-  # `<id>-full`. Dass der Filter alles Gelesene trifft, prueft scripts/hook_autoload_lint.ps1; dessen Kopf nennt die Ausnahme-Zeilen.
+  # Ein Lint, der nur Teile des Baums liest, laeuft beim Commit nur bei passenden Dateien (`files:`); voll laeuft er in der CI (alle Commit-Haken mit
+  # --all-files, scripts/ci_prek_shard.ps1). Dass der Filter alles Gelesene trifft, prueft scripts/hook_autoload_lint.ps1; dessen Kopf nennt die Ausnahme-Zeilen.
   - repo: local
     hooks:
       - id: doc-lint
@@ -175,17 +175,7 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/layout_lint.ps1 -Staged
         pass_filenames: false
         always_run: true
-
-      # Voller Baumlauf (L4/L8 ueber alle getrackten Dateien): der Commit-Hook oben prueft sie nur auf den gestagten Dateien. CI faehrt den
-      # Commit-Hook auf sauberem Checkout (nichts gestagt = voller Lauf); vor dem Push laeuft er hier.
-      - id: layout-lint-full
-        priority: 10
-        name: layout_lint (full tree, all rules over all tracked files)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/layout_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
+        stages: [manual]
 
       - id: config-test
         priority: 10
@@ -195,15 +185,6 @@ repos:
         pass_filenames: false
         files: ^(packages/|tests/util/util_cron_cases\.sql$|scripts/(build/|config_test\.ps1$))
 
-      - id: config-test-full
-        priority: 10
-        name: config_test (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/config_test.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
       - id: config-fallback-lint
         priority: 10
         name: config_fallback_lint (a setting has one default, the manifest one - no fallback in SQL or workflows, every manifest key has a reader; reasoned shrink-only allowlist)
@@ -211,15 +192,6 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/config_fallback_lint.ps1
         pass_filenames: false
         files: ^(packages/|provisioning/|scripts/(config_fallback_lint\.ps1|lib/(config_reads|ordinal)\.ps1|build/config_fallback_allowlist\.json)$)
-
-      - id: config-fallback-lint-full
-        priority: 10
-        name: config_fallback_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/config_fallback_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
 
       - id: config-fallback-lint-test
         priority: 10
@@ -238,15 +210,6 @@ repos:
         pass_filenames: false
         files: ^(packages|scripts|tests)/
 
-      - id: mock-lint-full
-        priority: 10
-        name: mock_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/mock_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
       - id: workflow-lint
         priority: 10
         # skip-lib: scripts/lib/version_pins.ps1 -- nur Get-RuntimePins (provision.sh, steht im Filter); der Baum-Abgleich gehoert doc_lint.
@@ -255,15 +218,7 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/workflow_lint.ps1
         pass_filenames: false
         files: ^(packages/|scripts/(build/|workflow_lint\.ps1$|lib/version_pins\.ps1$|lib/workflow_lint_show_list\.ps1$)|provisioning/provision\.sh$)
-
-      - id: workflow-lint-full
-        priority: 10
-        name: workflow_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/workflow_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
+        stages: [manual]
 
       - id: locale-lint
         priority: 10
@@ -271,18 +226,10 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/locale_lint.ps1
         pass_filenames: false
-        # Commit: nur wenn eine Eingabe des Lints gestagt ist (Pakete, Installer-Texte, Umlaut-Helfer, Fixture, Lint selbst); sonst entfaellt er.
-        # Voller Lauf: pre-push (locale-lint-full) und CI (--all-files).
+        # Stufe manual: im Branch-Lauf nur, wenn eine Eingabe des Lints geaendert ist (Pakete, Installer-Texte, Umlaut-Helfer, Fixture, Lint selbst).
+        # Voller Lauf: CI (--all-files).
         files: ^(packages/|provisioning/|scripts/(build/lib/|build/umlaut_allowlist\.json|locale_lint\.ps1|dev/render_app_intro\.ps1)|tests/fixtures/app_view_model_v1\.json)
-
-      - id: locale-lint-full
-        priority: 10
-        name: locale_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/locale_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
+        stages: [manual]
 
       - id: contract-lint
         priority: 10
@@ -293,19 +240,11 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/contract_lint.ps1
         pass_filenames: false
-        # Commit: nur wenn eine Eingabe des Lints gestagt ist (Pakete, Installer, Bau-Engine samt Allowlists, Release-Image-Helfer, View-Test,
-        # Agent-Faelle der Werkzeug-Abdeckung, Workflows der CI-Test-Zugaenge); sonst entfaellt er.
-        # Voller Lauf: pre-push (contract-lint-full) und CI (--all-files).
+        # Stufe manual: im Branch-Lauf nur, wenn eine Eingabe des Lints geaendert ist (Pakete, Installer, Bau-Engine samt Allowlists,
+        # Release-Image-Helfer, View-Test, Agent-Faelle der Werkzeug-Abdeckung, Workflows der CI-Test-Zugaenge).
+        # Voller Lauf: CI (--all-files).
         files: ^(packages/|provisioning/|scripts/(build/|.*\.(sh|sql|tpl|conf|ps1)$)|tests/db/finance/test_view_column_hints\.sql|tests/agent/|\.github/workflows/|\.gitattributes$)
-
-      - id: contract-lint-full
-        priority: 10
-        name: contract_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/contract_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
+        stages: [manual]
 
       - id: approval-lint
         priority: 10
@@ -315,15 +254,6 @@ repos:
         pass_filenames: false
         files: ^(packages/|scripts/(build/|approval_lint\.ps1$))
 
-      - id: approval-lint-full
-        priority: 10
-        name: approval_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/approval_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
       - id: command-lint
         priority: 10
         name: command_lint (manifest commands registry vs Command router + /help catalog, fail-closed)
@@ -331,15 +261,6 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/command_lint.ps1
         pass_filenames: false
         files: ^(packages/|scripts/command_lint\.ps1$)
-
-      - id: command-lint-full
-        priority: 10
-        name: command_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/command_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
 
       - id: cron-toggle-lint
         priority: 10
@@ -349,15 +270,6 @@ repos:
         pass_filenames: false
         files: ^(packages/|provisioning/lib/|scripts/cron_toggle_lint\.ps1$)
 
-      - id: cron-toggle-lint-full
-        priority: 10
-        name: cron_toggle_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/cron_toggle_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
       - id: core-literal-lint
         priority: 10
         # read-ok: packages, scripts, scripts/dev -- liest nur core-Bau/-DB/-Kontexte, Manifeste, *.ps1 unter scripts/, scripts/build/ und scripts/dev/.
@@ -366,17 +278,8 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/core_literal_lint.ps1
         pass_filenames: false
         # Nur wenn eine Datei im Umfang des Lints gestagt ist (Core-Build/-DB/-Kontexte/-Manifest, Manifeste der Pakete = Literal-Quelle,
-        # Bau-Engine samt Allowlist, Test-Treiber); die Aussage des Ratchets bleibt baumweit, CI (--all-files) und pre-push fahren ihn voll.
+        # Bau-Engine samt Allowlist, Test-Treiber); die Aussage des Ratchets bleibt baumweit, die CI (--all-files) faehrt ihn voll.
         files: ^(packages/core/(build|db|contexts)/|packages/core/manifest\.json|packages/[^/]+/manifest\.json|scripts/(build/|dev/[^/]+\.ps1|[^/]+\.ps1))
-
-      - id: core-literal-lint-full
-        priority: 10
-        name: core_literal_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/core_literal_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
 
       - id: ui-literal-lint
         priority: 10
@@ -385,15 +288,7 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ui_literal_lint.ps1
         pass_filenames: false
         files: ^(packages/|provisioning/|scripts/(ui_literal_lint\.ps1|build/ui_literal_allowlist\.json)$)
-
-      - id: ui-literal-lint-full
-        priority: 10
-        name: ui_literal_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ui_literal_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
+        stages: [manual]
 
       - id: ui-token-lint
         priority: 10
@@ -404,15 +299,6 @@ repos:
         pass_filenames: false
         files: (\.(css|html?|vue|svelte|tsx|jsx)$|^(config/ui\.|docs/site/(static|layouts)/|packages/core/(build/(app|stickers|bot_profile)/|locales/)|provisioning/(wizard/ui|desktop/(ui|preview))/|scripts/(ui_token_lint\.ps1|lib/(ui_tokens|ui_art)\.ps1|build/ui_token_allowlist\.json)))
 
-      - id: ui-token-lint-full
-        priority: 10
-        name: ui_token_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ui_token_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
       - id: role-test-lint
         priority: 10
         name: role_test_lint (published DEFINER read-bridge fn with a _ro EXECUTE grant needs a SET-LOCAL-ROLE perspective test; every fn a workflow calls under a narrow role has one or sits on the shrink-only gap list; fail-closed)
@@ -420,15 +306,6 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/role_test_lint.ps1
         pass_filenames: false
         files: ^(packages/|tests/db/|scripts/(role_test_lint\.ps1|lib/role_call_pairs\.ps1|build/role_test_[a-z_]+\.json)$)
-
-      - id: role-test-lint-full
-        priority: 10
-        name: role_test_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/role_test_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
 
       - id: role-gap-lint-test
         priority: 10
@@ -445,15 +322,6 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/prop_test_lint.ps1
         pass_filenames: false
         files: ^(packages/|tests/db/|tests/util/prop_test_allowlist\.json$|scripts/(prop_test_lint|lib/prop_test_coverage)\.ps1$)
-
-      - id: prop-test-lint-full
-        priority: 10
-        name: prop_test_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/prop_test_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
 
       - id: prop-test-lint-test
         priority: 10
@@ -664,15 +532,6 @@ repos:
         pass_filenames: false
         files: ^(tests/|scripts/|provisioning/|packages/|docs/(?!site/public/)|config/|\.github/|\.env\.example$)
 
-      - id: standin-lint-full
-        priority: 10
-        name: standin_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/standin_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
       - id: derived-input-lint
         priority: 10
         name: derived_input_lint (no write tool takes a derived quantity as a model input - peak, alert level, balance, EUR conversion, age - or tells the model to compute one; reasoned allowlist, shrink-only)
@@ -680,15 +539,6 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/derived_input_lint.ps1
         pass_filenames: false
         files: ^(packages/[^/]+/(workflows/.*\.json|manifest\.json)|scripts/(derived_input_lint\.ps1|build/derived_input_allowlist\.json|build/lib/approval_matrix\.ps1))$
-
-      - id: derived-input-lint-full
-        priority: 10
-        name: derived_input_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/derived_input_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
 
       - id: threshold-literal-lint
         priority: 10
@@ -698,15 +548,6 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/threshold_literal_lint.ps1
         pass_filenames: false
         files: ^(packages/[^/]+/db/([^/]+_init\.sql|migrations/R__[^/]+\.sql)|scripts/(threshold_literal_lint\.ps1|build/threshold_literal_allowlist\.json))$
-
-      - id: threshold-literal-lint-full
-        priority: 10
-        name: threshold_literal_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/threshold_literal_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
 
       - id: threshold-literal-lint-test
         priority: 10
@@ -765,15 +606,6 @@ repos:
         pass_filenames: false
         files: ^(provisioning/.*\.(sh|tpl)|scripts/installer_shell_lint\.ps1)$
 
-      - id: installer-shell-lint-full
-        priority: 10
-        name: installer_shell_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/installer_shell_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
       - id: installer-shell-lint-test
         priority: 10
         name: installer_shell_lint_test (lock probe or take without a wait outside the allowed file and an unregistered timer turn installer_shell_lint red; no Docker)
@@ -790,15 +622,6 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/backup_migration_lint.ps1
         pass_filenames: false
         files: ^(packages/[^/]+/(manifest\.json|db.*\.sql)|scripts/backup_migration_lint\.ps1|scripts/build/backup_migration_allowlist\.json)$
-
-      - id: backup-migration-lint-full
-        priority: 10
-        name: backup_migration_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/backup_migration_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
 
       - id: backup-migration-lint-test
         priority: 10
@@ -817,15 +640,6 @@ repos:
         pass_filenames: false
         files: ^(scripts/dev/[^/]+_test\.ps1|scripts/dev/run_free_gates\.ps1|scripts/gate_wiring_lint\.ps1|\.pre-commit-config\.yaml|\.github/workflows/.*\.ya?ml)$
 
-      - id: gate-wiring-lint-full
-        priority: 10
-        name: gate_wiring_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/gate_wiring_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
       - id: gate-wiring-lint-test
         priority: 10
         name: gate_wiring_lint_test (an unwired test, a marker without reason and a marker next to a gate turn gate_wiring_lint red; no Docker)
@@ -841,15 +655,6 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ps_glue_lint.ps1
         files: \.ps1$
-
-      - id: ps-glue-lint-full
-        priority: 10
-        name: ps_glue_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ps_glue_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
 
       - id: ps-glue-lint-test
         priority: 10
@@ -875,15 +680,6 @@ repos:
         pass_filenames: false
         files: ^(provisioning/lib/seed_data\.sh|tests/db/core/test_seed_reconcile_registry_unreferenced\.sql|scripts/seed_reconcile_lint\.ps1)$
 
-      - id: seed-reconcile-lint-full
-        priority: 10
-        name: seed_reconcile_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/seed_reconcile_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
       - id: seed-reconcile-lint-test
         priority: 10
         name: seed_reconcile_lint_test (a table missing on either side turns seed_reconcile_lint red; no Docker)
@@ -905,17 +701,8 @@ repos:
         name: secret_stdin_lint (no password or token goes to a program through a PowerShell pipe - it appends a newline and, in 5.1, a BOM; PowerShell parser)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/secret_stdin_lint.ps1
-        # ls-files-ok: das Skript prueft alle getrackten .ps1; der Filter \.ps1$ loest bei jeder geaenderten .ps1 aus, Loeschungen deckt der Zwilling
+        # ls-files-ok: das Skript prueft alle getrackten .ps1; der Filter \.ps1$ loest bei jeder geaenderten .ps1 aus, Loeschungen deckt der CI-Lauf mit --all-files
         files: \.ps1$
-
-      - id: secret-stdin-lint-full
-        priority: 10
-        name: secret_stdin_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/secret_stdin_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
 
       - id: secret-stdin-lint-test
         priority: 10
@@ -935,21 +722,13 @@ repos:
       - id: hook-autoload-lint
         priority: 10
         # read-ok: scripts -- liest dort nur die *.ps1 des Hook-Umfelds.
-        # ls-files-ok: die Dateiliste dient dem Abgleich mit den Filtern; neu hinzugekommene Dateien anderer Ordner faengt der -full-Zwilling.
-        name: hook_autoload_lint (no module-autoloaded command such as Get-FileHash in a hook script - 5.1 started from pwsh 7 does not find it; a commit lint's files filter covers everything it reads and has a -full twin)
+        # ls-files-ok: die Dateiliste dient dem Abgleich mit den Filtern; neu hinzugekommene Dateien anderer Ordner faengt der CI-Lauf mit --all-files.
+        name: hook_autoload_lint (no module-autoloaded command such as Get-FileHash in a hook script - 5.1 started from pwsh 7 does not find it; a commit lint's files filter covers everything it reads; only a -Staged lint needs a manual-stage -full twin)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/hook_autoload_lint.ps1
         pass_filenames: false
         files: ^(scripts/.*\.ps1|\.pre-commit-config\.yaml)$
-
-      - id: hook-autoload-lint-full
-        priority: 10
-        name: hook_autoload_lint (full run before push)
-        language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/hook_autoload_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
+        stages: [manual]
 
       - id: hook-autoload-lint-test
         priority: 10
@@ -961,7 +740,7 @@ repos:
 
       - id: pre-push-check-test
         priority: 10
-        name: pre_push_check_test (the commit-stage run skips exactly the hooks with a -full twin, the push-stage run skips nothing extra, a red stage fails the script; prek stand-in, no Docker)
+        name: pre_push_check_test (full local run - commit, manual and push stage in turn, the commit stage skips exactly the hooks with a -full twin, a red stage fails the script; prek stand-in, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/pre_push_check_test.ps1
         pass_filenames: false
@@ -982,15 +761,6 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_stack_test.ps1
         pass_filenames: false
         files: ^((packages|provisioning|scripts|tests)/|\.gitattributes$)
-
-      - id: test-stack-test-full
-        priority: 10
-        name: test_stack_test (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_stack_test.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
       - id: desktop-paths-lint
         priority: 10
         name: desktop_paths_lint (every file outside provisioning/desktop that the start app reads or its build reads is in both paths lists of desktop.yml, and both lists are equal)
@@ -998,15 +768,6 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/desktop_paths_lint.ps1
         pass_filenames: false
         files: ^(provisioning/desktop/|\.github/workflows/desktop|scripts/(desktop_paths_lint|lib/main_push)\.ps1$|config/ui\.tokens\.json$)
-
-      - id: desktop-paths-lint-full
-        priority: 10
-        name: desktop_paths_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/desktop_paths_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
 
       - id: desktop-paths-lint-test
         priority: 10
@@ -1023,16 +784,6 @@ repos:
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_path_lint_test.ps1
         pass_filenames: false
         files: ^(\.claude/(settings\.json|hooks/.*)|\.pre-commit-config\.yaml|scripts/(hook_path_lint|dev/[^/]+_test|lib/test_common)\.ps1)$
-
-      # Sieht, was der files-Filter nicht sieht: reine Loeschungen (der einzige Test eines Hooks verschwindet).
-      - id: hook-path-lint-full
-        priority: 10
-        name: hook_path_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/hook_path_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
 
       # Waechter-Block: Begleit-Hooks, Worktree-Pruefung, Skill-Verweise.
       - id: session-hook-test
@@ -1077,15 +828,6 @@ repos:
         pass_filenames: false
         files: ^((.*/)?CLAUDE\.md|AGENTS\.md|docs/reference/(sessions|ui)\.md|\.claude/(agents|rules|skills|hooks)/.*|scripts/skill_ref_lint\.ps1)$
 
-      - id: skill-ref-lint-full
-        priority: 10
-        name: skill_ref_lint (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/skill_ref_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
       - id: skill-ref-lint-test
         priority: 10
         name: skill_ref_lint_test (an unknown /name, a wrong skill head, a wrong agent head and a stale exception turn skill_ref_lint red; paths stay green; no Docker)
@@ -1110,6 +852,35 @@ repos:
         pass_filenames: false
         files: ^(scripts/(ci_prek_shard|dev/ci_prek_shard_test)\.ps1|\.pre-commit-config\.yaml)$
 
+      - id: db-test-parallel-test
+        priority: 10
+        name: db_test_parallel_test (parallel db_test building blocks - driver markers with timestamps, verdict per file, weights, every file in exactly one part, worker count; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/db_test_parallel_test.ps1
+        pass_filenames: false
+        files: ^scripts/(db_test|lib/db_test_parallel|dev/db_test_parallel_test)\.ps1$
+
+      - id: test-capacity-test
+        priority: 10
+        name: test_capacity_test (parallel limits - environment over setting over Docker-derived; substrate slots from memory and cores; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_capacity_test.ps1
+        pass_filenames: false
+        files: ^scripts/(lib/(test_capacity|substrate_reservations)|dev/test_capacity(_test)?|reserve_substrate_slot)\.ps1$
+      - id: local-runs-test
+        priority: 10
+        name: local_runs_test (full Docker runs stop on a developer machine with the way via GitHub - db_test without -Filter, test stack, schema upgrade, apt; every one of them calls the lock; real db_test aborts before Docker; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/local_runs_test.ps1
+        pass_filenames: false
+        files: ^(scripts/(db_test|pre_push_check|lib/local_runs|dev/(local_runs_test|bootstrap_test_stack|schema_upgrade_test|apt_repo_test))\.ps1|\.pre-commit-config\.yaml)$
+      - id: n8n-workflows-test
+        priority: 10
+        name: n8n_workflows_test (the workflow list of an n8n instance is read over all API pages, and no script reads it with a single page - tests and installer; fake API, no network)
+        language: system
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/n8n_workflows_test.ps1
+        pass_filenames: false
+        files: \.(ps1|sh|tpl)$
       - id: gate-timing-test
         priority: 10
         name: gate_timing_test (gate duration watcher and job budget - wall clock, longest job, queue, job over the limit or over 1.5x its median, job-budget waits for every job; no network)
@@ -1117,6 +888,13 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/gate_timing_test.ps1
         pass_filenames: false
         files: ^(scripts/(lib/gate_timing|dev/gate_timing_test|dev/gate_timing_report|ci_job_budget)\.ps1|\.github/workflows/(ci|free-gates|genericity)\.yml)$
+      - id: ui-text-review-stamp-test
+        priority: 10
+        name: ui_text_review_stamp_test (a push that changes user texts needs a lay-review stamp - forged stamps, open findings, stale report, rebuild keeps the old report, same fingerprint under PowerShell 5.1 and 7; throwaway repo, no network)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ui_text_review_stamp_test.ps1
+        pass_filenames: false
+        files: ^(scripts/(privacy_outgoing|ui_text_review_stamp|lib/ui_text_review|lib/owner_machine|lib/git_sandbox|dev/build_text_review|dev/ui_text_review_stamp_test)\.ps1)$
 
       - id: main-push-guard-test
         priority: 10
@@ -1261,9 +1039,9 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/apt_repo_test.ps1
         pass_filenames: false
         files: ^(provisioning/(setup\.sh|lib/common\.sh)|tests/util/apt_repo/.*|scripts/dev/apt_repo_test\.ps1)$
-        stages: [pre-push]
+        stages: [manual]
 
-      # Docker und ~2-3 min, darum nur vor dem Push und nur bei Schema-Dateien (nicht in ci.yml: der Windows-Runner hat kein Linux-Docker).
+      # Docker und ~2-3 min: Stufe manual, auf GitHub im Linux-Job docker-checks von ci.yml (der Windows-Runner hat kein Linux-Docker).
       - id: schema-upgrade-test
         priority: 10
         name: schema_upgrade_test (last stable release schema upgraded to the working tree equals a fresh install, compared via the catalog; self-probe without the newest named-CHECK migration must turn red; needs Docker)
@@ -1271,7 +1049,7 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/schema_upgrade_test.ps1
         pass_filenames: false
         files: ^(packages/[^/]+/db/.*|packages/[^/]+/manifest\.json|provisioning/lib/apply_schema\.sh|scripts/(dev/schema_upgrade_test\.ps1|build/schema_upgrade_allowlist\.json|lib/test_common\.ps1))$
-        stages: [pre-push]
+        stages: [manual]
 
       # Einige Haken laufen in Windows PowerShell 5.1 (`entry: powershell`); welche und warum: scripts/hook_path_lint.ps1, Regel (C).
       - id: capabilities-catalog
@@ -1280,18 +1058,10 @@ repos:
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build.ps1 -VerifyCatalog -VerifyWorkflows
         pass_filenames: false
-        # Commit: nur wenn eine Eingabe des Baus (oder ein generiertes JSON, Routing-Case) gestagt ist. Reine Loeschungen sieht der Filter
-        # nicht; sie faengt der volle Lauf (pre-push bzw. CI mit --all-files), ebenso Merge-Commits ohne Commit-Hooks.
+        # Stufe manual: im Branch-Lauf nur, wenn eine Eingabe des Baus (oder ein generiertes JSON, Routing-Case) geaendert ist. Reine
+        # Loeschungen sieht der Filter nicht; sie faengt der volle Lauf (CI mit --all-files).
         files: ^(packages/|scripts/(build/|lib/(dotenv|next_step_marker|choices_marker|ordinal|ps51_env)\.ps1)|tests/agent/)
-
-      - id: capabilities-catalog-full
-        priority: 10
-        name: build.ps1 -VerifyCatalog -VerifyWorkflows (full run before push)
-        language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build.ps1 -VerifyCatalog -VerifyWorkflows
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
+        stages: [manual]
 
       - id: workflow-drift-test
         priority: 10
@@ -1309,15 +1079,6 @@ repos:
         pass_filenames: false
         files: ^(packages/[^/]+/db/migrations/R__fn_[^/]+\.sql|docs/fn_catalog\.md|scripts/(gen_fn_catalog|lib/ordinal)\.ps1)$
 
-      - id: fn-catalog-full
-        priority: 10
-        name: gen_fn_catalog -Verify (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/gen_fn_catalog.ps1 -Verify
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
       - id: config-catalog
         priority: 10
         # read-ok: packages -- der Scanner liest dort nur Manifeste, Datenbank-SQL, gebaute Workflows und contexts.
@@ -1326,15 +1087,6 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/gen_config_catalog.ps1 -Verify
         pass_filenames: false
         files: ^(packages/[^/]+/manifest\.json|packages/[^/]+/db/.*\.sql|packages/[^/]+/workflows/.*\.json|packages/[^/]+/contexts/.*\.md|provisioning/|docs/config_catalog\.md|scripts/(gen_config_catalog|lib/config_reads|lib/ordinal)\.ps1)
-
-      - id: config-catalog-full
-        priority: 10
-        name: gen_config_catalog -Verify (full run before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/gen_config_catalog.ps1 -Verify
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
 
       - id: gen-config-catalog-test
         priority: 10
@@ -1347,38 +1099,21 @@ repos:
       # PowerShell static analysis (PSScriptAnalyzer) over scripts/**/*.ps1 and packages/*/build/**/*.ps1.
       # language:system because PSScriptAnalyzer is a module, not a binary: preinstalled on windows-latest CI, locally in
       # $HOME/.local/psmodules (see CONTRIBUTING.md / ps_lint.ps1) — so it runs in both points (no CI
-      # SKIP, unlike dotenv-linter). Curated rules in config/PSScriptAnalyzerSettings.psd1. Fires when
-      # any *.ps1 is staged and then scans the whole tree (cross-file dot-source awareness).
+      # SKIP, unlike dotenv-linter). Curated rules in config/PSScriptAnalyzerSettings.psd1. Stage manual (CI and
+      # pre_push_check.ps1 -Branch, ~2 min): with nothing staged it scans the whole tree (cross-file dot-source awareness).
       - id: ps-lint
         priority: 10
         # read-ok: packages, scripts -- liest nur *.ps1.
-        # read-ok: config/PSScriptAnalyzerSettings.psd1 -- -Staged prueft nur gestagte *.ps1; eine geaenderte Regel faengt ps-lint-full (ganzer Baum).
+        # read-ok: config/PSScriptAnalyzerSettings.psd1 -- ohne Gestagtes prueft ps_lint den ganzen Baum mit diesen Regeln.
         name: ps_lint (PSScriptAnalyzer on scripts/ and packages/*/build/)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ps_lint.ps1 -Staged
         files: '(?i)\.ps1$'
         pass_filenames: false
+        stages: [manual]
 
-      - id: ps-lint-full
-        priority: 10
-        name: ps_lint (full tree before push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ps_lint.ps1
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
-      # shellcheck ueber ALLE Shell-Skripte vor dem Push: der Commit-Hook sieht nur die geaenderten Dateien, ein unveraenderter
-      # Aufrufer einer geaenderten Funktion (SC2119/SC2120) faellt sonst erst in CI auf. Geschachteltes prek nutzt die
-      # Hook-Umgebung des Hooks `shellcheck` oben (eine Versions-Quelle). Test: scripts/dev/shellcheck_full_test.ps1.
-      - id: shellcheck-full
-        priority: 10
-        name: shellcheck (all tracked shell scripts before push)
-        language: system
-        entry: prek run shellcheck --all-files
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
+      # shellcheck ueber ALLE Shell-Skripte: der Commit-Hook sieht nur die geaenderten Dateien, einen unveraenderten Aufrufer einer
+      # geaenderten Funktion (SC2119/SC2120) faengt der CI-Lauf mit --all-files. Test: scripts/dev/shellcheck_full_test.ps1.
 
       - id: shellcheck-full-test
         priority: 10
@@ -1479,7 +1214,8 @@ repos:
         always_run: true
         stages: [pre-push]
 
-      # pre-push stage: Docker test DB/substrate + slow (excluded from CI — no test substrate there).
+      # Stufe manual (nur scripts/pre_push_check.ps1 lokal): Docker-Test-DB. Auf GitHub im Job db von free-gates.yml; main bekommt nur,
+      # was dort gruen ist (main_push_guard).
       - id: db-test
         priority: 10
         name: db_test (Tier 1 — deterministic DB/fn_* suite)
@@ -1487,12 +1223,11 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/db_test.ps1
         pass_filenames: false
         always_run: true
-        stages: [pre-push]
+        stages: [manual]
 
       # Showcase-Site: Regenerat-Diff public/ == frischer Hugo-Build (Muster gen_fn_catalog -Verify).
-      # pre-push + files-Filter statt commit-stage/always_run: das gepinnte Hugo-Binary ist nur auf
-      # Content-Maschinen installiert (CONTRIBUTING), nicht in CI (ci.yml faehrt nur pre-commit) —
-      # unbeteiligte Pushes brauchen es so nie.
+      # Stufe manual: das gepinnte Hugo-Binary ist nur auf Content-Maschinen installiert (CONTRIBUTING); auf GitHub im Job
+      # site-verify von ci.yml (scripts/ci_prek_shard.ps1 -Elsewhere).
       - id: site-verify
         priority: 10
         name: build_site.ps1 -Verify (showcase site drift)
@@ -1500,7 +1235,7 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build_site.ps1 -Verify
         pass_filenames: false
         files: '^(docs/site/|scripts/build_site\.ps1$)'
-        stages: [pre-push]
+        stages: [manual]
 
       # Soft pre-push checks (never block, exit 0): reachability-gated infra_test + external
       # contract_test as warnings (a briefly unreachable VM must not block a push).

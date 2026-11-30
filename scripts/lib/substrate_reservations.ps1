@@ -17,6 +17,7 @@
 # Platz unnoetig bei nur zwei Plaetzen. Erneutes Reservieren desselben Containers setzt die Frist neu.
 
 $SlotReservationTtlMin = 60
+. (Join-Path $PSScriptRoot 'test_capacity.ps1')   # Get-SubstrateMaxParallel
 
 function Get-SlotReservationFile {
     $common = git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir
@@ -123,7 +124,7 @@ function Format-SlotBlockedMessage {
     }
     return ('{0} von {1} Plaetzen belegt ({2}). Platz bei der Leitung anfordern, die die Plaetze vergibt; erst nach Zusage der Leitung ' +
             'reservieren mit: .\scripts\reserve_substrate_slot.ps1 -Container {3} -By <dein Name>. ' +
-            'Ein run_free_gates -Parallel braucht zwei Plaetze ({3} und {3}-b) und sperrt bei Limit 2 alles andere.') -f `
+            'Ein run_free_gates -Parallel braucht zwei Plaetze ({3} und {3}-b).') -f `
             $Availability.Used, $Max, ($parts -join '; '), $Own
 }
 
@@ -223,17 +224,17 @@ function Get-RunningSubstrates([int]$StoppedMin = 0) {
     return @($seen.Values | Sort-Object Name)
 }
 
-# Wait-SubstrateSlot -Own <projekt> -- Parallel-Grenze fuer bootstrap_test_stack.ps1. Ein Substrat belegt 1-1,5 GB RAM; bei 16 GB
-# und mehreren Sessions lagert Windows sonst aus und alle Tests werden langsam. Zaehlt laufende und vor weniger als 30 Min gestoppte
+# Wait-SubstrateSlot -Own <projekt> -- Parallel-Grenze fuer bootstrap_test_stack.ps1. Ein Substrat belegt 1-1,5 GB RAM; ueber der
+# Grenze lagert Windows aus und alle Tests werden langsam. Zaehlt laufende und vor weniger als 30 Min gestoppte
 # Substrate (Get-RunningSubstrates -StoppedMin) ausser genau $Own -- ein <Own>-b von run_free_gates -Parallel
-# belegt seinen eigenen Platz -- und gueltige Reservierungen fuer andere. Ab $Max (N8NTEST_MAX_PARALLEL, Vorgabe 2) wird gewartet
+# belegt seinen eigenen Platz -- und gueltige Reservierungen fuer andere. Ab $Max (Get-SubstrateMaxParallel, scripts/lib/test_capacity.ps1) wird gewartet
 # (Poll 30 s, hoechstens $WaitMin = N8NTEST_WAIT_MIN, Vorgabe 15 Min), dann Abbruch. Kein Deckel je Container: ein harter
 # --memory-Deckel koennte n8n mitten im Test beenden, die Summe begrenzt diese Grenze. -GetRunning/-ReservationFile nur fuer den
 # Test (scripts/dev/substrate_reservation_test.ps1).
 function Wait-SubstrateSlot {
     param(
         [Parameter(Mandatory)][string]$Own,
-        [int]$Max = $(if ($env:N8NTEST_MAX_PARALLEL) { [int]$env:N8NTEST_MAX_PARALLEL } else { 2 }),
+        [int]$Max = (Get-SubstrateMaxParallel),
         [int]$WaitMin = $(if ($env:N8NTEST_WAIT_MIN) { [int]$env:N8NTEST_WAIT_MIN } else { 15 }),
         [string]$ReservationFile = (Get-SlotReservationFile),
         [scriptblock]$GetRunning = { Get-RunningSubstrates -StoppedMin 30 }
@@ -246,7 +247,7 @@ function Wait-SubstrateSlot {
         $msg = Format-SlotBlockedMessage -Availability $slot -Own $Own -Max $Max
         if ((Get-Date) -ge $deadline) {
             throw ("Parallel-Limit: $msg`nEin fremdes Substrat nicht abreissen -- warten, bis die besitzende Session es mit -Down " +
-                   "beendet, oder die Grenze bewusst per `$env:N8NTEST_MAX_PARALLEL anheben.")
+                   "beendet, oder die Grenze bewusst anheben (scripts/dev/test_capacity.ps1).")
         }
         Write-Host "Parallel-Limit: $msg -- warte auf einen freien Platz ..." -ForegroundColor Yellow
         Start-Sleep -Seconds 30

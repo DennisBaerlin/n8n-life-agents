@@ -41,6 +41,9 @@ $RepoRoot = ([string](git -C $PSScriptRoot rev-parse --show-toplevel)).Trim()
 . "$PSScriptRoot\..\lib\n8ntest_state_file.ps1"
 . "$PSScriptRoot\..\lib\substrate_reservations.ps1"
 . "$PSScriptRoot\..\lib\dotenv.ps1"
+. "$PSScriptRoot\..\lib\local_runs.ps1"
+# Ein Verbund ist ein voller Lauf: lokal gesperrt (scripts/lib/local_runs.ps1), der Abbau (-Down) bleibt frei.
+if (-not $Down) { Assert-LocalFullRunAllowed -What 'Test-Verbund (bootstrap_test_stack)' }
 
 if (-not $env:N8NTEST_CONTAINER -or -not $env:N8NTEST_PORT -or -not $env:N8NTEST_STACK_PORTS) {
     throw 'N8NTEST_CONTAINER, N8NTEST_PORT und N8NTEST_STACK_PORTS setzen (eigener Verbund je Session, kein geteilter Standard).'

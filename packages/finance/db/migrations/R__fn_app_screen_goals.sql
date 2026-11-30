@@ -7,6 +7,7 @@
 --   Abschnitt finance.app.goals.section_goals: Frage: Wie weit ist jedes Sparziel, und woher kommt seine Rate?
 --   Abschnitt finance.app.goals.section_plans: Frage: Was wird automatisch ins Depot gespart?
 --   Kontostaende, „frei", Dauerauftraege und Konto-Hinweise haben ihre Heimat im Bildschirm Konten (ein Fakt, ein Platz).
+--   Konten stehen als Konto-Wert (fn_app_account_ref); Saetze, Sammelzeile und fremdes Konto bleiben ohne Zeichen.
 --   Quellen: savings_goal_progress (Ziele; Ampel = finance.fn_savings_goal_pace, die EINE Regel, die auch der Berater
 --   nutzt; Rueckstand behind_amount), savings_goal_account_share (wo liegt das Geld), finance.fn_depot_cover_state
 --   (Kurswert eines Depots gegen das Ziel-Geld darin), finance.fn_savings_goal_sources (Quelle der Rate),
@@ -39,17 +40,16 @@
 --     keine Pille, nur gap)
 --     > neutral pausiert / nicht messbar. gap auch bei einem sichtbaren Depot ohne Kurs (unknown) und bei einer
 --     Plan-Rate ohne Kurs. Aufklappen (<= 8 Zeilen): Rate je Quellen-Art (Sparplaene mit Namen — fuer das Kind nur die
---     sichtbaren, der Betrag zaehlt alle; Dauerauftrag „Rate von <Konto>" = Betrag · Rhythmus; sonst „keine laufende
---     Rate", nicht bei erreicht), „liegt auf <Konto>" je Anteil (groesste zuerst; mehr als vier -> „liegt auf n weiteren Konten" mit dem
---     Rest), Zieldatum (nicht bei erreicht).
+--     sichtbaren, der Betrag zaehlt alle; Dauerauftrag „Rate von <Konto>" = Betrag · Rhythmus; sonst „Rate: zurzeit
+--     keine" (Plan-Name ohne fuehrendes „Sparplan"), nicht bei erreicht), „liegt auf <Konto>" je Anteil (groesste zuerst; ueber fuenf: vier + „n weiteren Konten"
+--     mit dem Rest), Zieldatum (nicht bei erreicht).
 --   3 Sparplaene: alert -> warn -> aktiv -> pausiert, je Name. Wert = Monatsbetrag; Untertitel aus dem HEUTE gueltigen
 --     Glied: feste Tage „n× monatlich je x · naechste", eine Ausfuehrung je Monat „naechste", sonst Betrag · Rhythmus.
 --     Summe der aktiven Plaene als section.value (der Renderer setzt „zusammen" davor) nur ab 2 aktiven Plaenen und ohne
 --     gap an einer Zeile. Pille = Spiegel des sichtbaren Abbuchungskontos (fn_funding_accounts kind 'plan'): dasselbe
 --     Urteil wie die Konten-Zeile (fn_account_low_state + fn_app_low_state_pill: knapp / unter dem Puffer / wird knapp /
 --     Luecke; Kurs fehlt -> gap), Monat und Tag nur in der Erklaerzeile; sonst neutral „pausiert".
---     Aufklappen: Wertpapier (Name), Depot,
---     Abbuchung von + Fuer (nur Haushalt), Sparziel, geplante Aenderung (Betrag · Rhythmus · ab).
+--     Aufklappen: Wertpapier (Name), „Liegt in", Abbuchung von + Fuer (Haushalt), Sparziel, Aenderung (Betrag · ab).
 --   ZERO-TRUST-SICHTBARKEIT (Rolle loest der Handler selbst auf, core.fn_app_sees_household): owner/partner sehen den
 --     Haushalt, alle anderen nur Ziel/Ruecklage mit beneficiary_person_id = ich, Sparplaene mit beneficiary = ich UND
 --     eigenem Depot, Konten/Depots mit owner_person_id = ich (IS NOT DISTINCT FROM: ein Haushaltskonto ohne Besitzer ist
@@ -196,7 +196,7 @@ BEGIN
     ), pl AS (
         SELECT src.id,
                jsonb_array_length(src.s -> 'plans') AS n,
-               string_agg(e.pl ->> 'name', ', ' ORDER BY e.o)
+               string_agg(regexp_replace(e.pl ->> 'name', '^\s*sparplan\s+(?=\S)', '', 'i'), ', ' ORDER BY e.o)
                  FILTER (WHERE v_hh OR (e.pl ->> 'beneficiary_person_id' = v_pid AND e.pl ->> 'depot_owner_person_id' = v_pid)) AS names
           FROM src
           CROSS JOIN LATERAL jsonb_array_elements(src.s -> 'plans') WITH ORDINALITY AS e(pl, o)
@@ -222,7 +222,8 @@ BEGIN
                CASE WHEN jsonb_typeof(src.s -> 'transfer') = 'object' THEN jsonb_build_object(
                    'label', core.fn_ui_tpl('finance.app.goals.d_rate_from', jsonb_build_object('account',
                                 CASE WHEN v_hh OR src.s -> 'transfer' ->> 'account_owner_person_id' = v_pid
-                                     THEN to_jsonb(src.s -> 'transfer' ->> 'account_name') ELSE v_hh_acct END)),
+                                     THEN (SELECT finance.fn_app_account_ref(tr.account_id) FROM finance.recurring_payments tr
+                                            WHERE tr.id = (src.s -> 'transfer' ->> 'rp_id')::int) ELSE v_hh_acct END)),
                    'value', finance.fn_app_order_line((src.s -> 'transfer' ->> 'rp_id')::int)) END AS transfer_line
           FROM src
           LEFT JOIN pl ON pl.id = src.id
@@ -320,10 +321,9 @@ BEGIN
                           || CASE WHEN gp.pace = 'reached' AND (v_rates -> gp.id::text ->> 'none')::boolean THEN '[]'::jsonb
                                ELSE COALESCE(v_rates -> gp.id::text -> 'lines', '[]'::jsonb) END
                           || (SELECT COALESCE(jsonb_agg(x.d ORDER BY x.o, x.k), '[]'::jsonb) FROM (
-                   -- wo liegt das Geld: je Konto der Anteil, groesste zuerst; ab fuenf Konten die kleineren in einer Zeile
                    SELECT 1 AS o, s.rn AS k, jsonb_build_object(
                               'label', core.fn_ui_tpl('finance.app.goals.d_on_account', jsonb_build_object(
-                                  'account', CASE WHEN s.vis THEN to_jsonb(s.account_name) ELSE v_hh_acct END)),
+                                  'account', CASE WHEN s.vis THEN finance.fn_app_account_ref(s.account_id) ELSE v_hh_acct END)),
                               'value', CASE WHEN s.share_native IS NOT NULL THEN core.fn_ui_money(s.share_native, s.account_currency)
                                             ELSE core.fn_ui_money(s.share_eur, 'EUR') END) AS d
                      FROM (SELECT sh.*, (v_hh OR sa.owner_person_id IS NOT DISTINCT FROM v_pid) AS vis,
@@ -364,11 +364,11 @@ BEGIN
                         THEN core.fn_ui_tpl('finance.app.goals.emergency_sub_reached', jsonb_build_object(
                                  'target', core.fn_ui_money((v_es->>'target_eur')::numeric, 'EUR')))
                         WHEN v_es->>'target_kind' = 'months' AND v_es->'target_eur' <> 'null'::jsonb
-                        THEN core.fn_ui_tpl('finance.app.goals.emergency_sub_months', jsonb_build_object(
+                        THEN core.fn_ui_tpl((ARRAY['finance.app.goals.emergency_sub_months', 'finance.app.goals.emergency_sub_months_one'])[1 + ((v_es->>'months')::numeric = 1)::int], jsonb_build_object(
                                  'target', core.fn_ui_money((v_es->>'target_eur')::numeric, 'EUR'),
                                  'months', core.fn_ui_num((v_es->>'months')::numeric, 1)))
                         WHEN v_es->>'target_kind' = 'months'
-                        THEN core.fn_ui_tpl('finance.app.goals.emergency_sub_unknown', jsonb_build_object(
+                        THEN core.fn_ui_tpl((ARRAY['finance.app.goals.emergency_sub_unknown', 'finance.app.goals.emergency_sub_unknown_one'])[1 + ((v_es->>'months')::numeric = 1)::int], jsonb_build_object(
                                  'months', core.fn_ui_num((v_es->>'months')::numeric, 1)))
                         ELSE core.fn_ui_tpl('finance.app.goals.emergency_sub_amount', jsonb_build_object(
                                  'target', core.fn_ui_money((v_es->>'target_eur')::numeric, 'EUR'))) END,
@@ -395,17 +395,16 @@ BEGIN
                                                                            THEN 'finance.app.goals.d_emergency_everyday_provisional'
                                                                            ELSE 'finance.app.goals.d_emergency_everyday' END),
                                               'value', core.fn_ui_money((v_es->'basis'->>'everyday_eur')::numeric, 'EUR')),
-                           jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_emergency_monthly',
-                                                  jsonb_build_object('months', core.fn_ui_num((v_es->>'months')::numeric, 1))),
-                                              'value', core.fn_ui_money((v_es->'basis'->>'monthly_eur')::numeric, 'EUR')))
+                           jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_emergency_monthly'), 'value', core.fn_ui_money((v_es->'basis'->>'monthly_eur')::numeric, 'EUR')))
                            ELSE '[]'::jsonb END
                        -- eine volle Notreserve ohne Rate braucht keine Zeile „keine laufende Rate" (wie ein erreichtes Sparziel)
                        || CASE WHEN v_es->>'state' = 'ok' AND (v_rates -> (v_es->>'goal_id') ->> 'none')::boolean THEN '[]'::jsonb
                                ELSE COALESCE(v_rates -> (v_es->>'goal_id') -> 'lines', '[]'::jsonb) END
                        || COALESCE((SELECT jsonb_agg(jsonb_build_object(
-                              'label', core.fn_ui_tpl('finance.app.goals.d_on_account', jsonb_build_object('account', a->>'name')),
-                              'value', core.fn_ui_money((a->>'eur')::numeric, 'EUR')))
-                            FROM jsonb_array_elements(v_es->'accounts') a), '[]'::jsonb));
+                              'label', core.fn_ui_tpl('finance.app.goals.d_on_account',
+                                  jsonb_build_object('account', finance.fn_app_account_ref((a.x->>'account_id')::int))),
+                              'value', core.fn_ui_money((a.x->>'eur')::numeric, 'EUR')) ORDER BY a.o)
+                            FROM jsonb_array_elements(v_es->'accounts') WITH ORDINALITY a(x, o)), '[]'::jsonb));
     END IF;
 
     SELECT COALESCE(jsonb_agg(jsonb_build_object(
@@ -469,6 +468,7 @@ BEGIN
     -- 3 Sparplaene: Untertitel aus dem HEUTE gueltigen Glied (current_rp_id + days_of_month der View)
     WITH sp0 AS (
         SELECT s.*, bp.full_name AS beneficiary_name,
+               finance.fn_app_account_ref(s.depot_id) AS depot_value, finance.fn_app_account_ref(s.settlement_account_id) AS debit_value,
                (v_hh AND bp.role IS NOT DISTINCT FROM 'child') AS kid,
                CASE WHEN s.status = 'paused'
                     THEN jsonb_build_array(jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.i_plan_paused'), 'value', NULL, 'kind', 'info'))
@@ -514,10 +514,10 @@ BEGIN
                               'value', COALESCE(sp.security_name, sp.symbol)) AS d
                     WHERE COALESCE(sp.security_name, sp.symbol) IS NOT NULL
                    UNION ALL
-                   SELECT 2, jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_depot'), 'value', sp.depot_name)
+                   SELECT 2, jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_depot'), 'value', sp.depot_value)
                    UNION ALL
                    SELECT 3, jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_from'),
-                              'value', sp.settlement_account_name)
+                              'value', sp.debit_value)
                     WHERE v_hh
                    UNION ALL
                    SELECT 4, jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_for'), 'value', sp.beneficiary_name)

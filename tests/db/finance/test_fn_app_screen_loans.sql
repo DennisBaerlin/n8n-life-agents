@@ -1,15 +1,14 @@
 -- tests/db/finance/test_fn_app_screen_loans.sql
 -- finance.fn_app_screen_loans(p jsonb) — Mini-App-Bildschirm „Kredite“ (docs/package-contract.md §3.12, View-Modell v1).
 --   1) Haushalt (owner = partner): ausstehende Kredite (active + paused, nie paid_off), Restschuld positiv in
---      Kontowaehrung, „Bank · Zins · Rate“, getilgt-Balken nur mit Kreditbetrag, Hero = Restschuld ohne Kinder-Kredite
+--      Kontowaehrung, Untertitel nur „x im Monat“, getilgt-Balken nur mit Kreditbetrag, Hero = Restschuld ohne Kinder-Kredite
 --      (= Vermoegen „Kredite“) + Note Raten/Zins, Kinder-Kredite im Abschnitt „Kredite der Kinder" (Summe erst ab zwei
 --      Krediten, nicht bei fehlendem Wechselkurs), Details in fester Reihenfolge (hoechstens 8), nirgends eine ok-Pille.
 --      Pillen (warn vor neutral): Bindung endet in [heute, heute + 12 Monate) -> warn, auch pausiert; pausiert sonst neutral;
 --      genau 12 Monate -> keine Warnung; abgelaufen -> warn „endete“ (Detail-Label bleibt „Zinsbindung bis“); sonst
---      „schuldenfrei {Jahr}“ im Untertitel.
---      Schlussrate (B4): Untertitel mit Betrag + Datum, keine Payoff-/Zinsen-/Laufzeitende-Zeile; Bindungsende >=
---      Laufzeitende -> Bindungs-Zeile ohne Restschuld (die stuende doppelt). Annuitaet mit Laufzeitende und Payoff davor:
---      schuldenfrei + Zinsen, kein Laufzeitende.
+--      schuldenfrei nur im Aufklappen.
+--      Schlussrate (B4): Zeile „Laufzeitende · Schlussrate x“ im Aufklappen, keine Payoff-/Zinsen-Zeile. Bindungsende =
+--      Laufzeitende -> nur die Laufzeitende-Zeile. Annuitaet mit Laufzeitende und Payoff davor: schuldenfrei + Zinsen.
 --   2) Kind: nur Kredite mit borrower_person_id = ich; Volltextsuche: kein Haushalts-/Partner-/Geschwister-Kredit, keine
 --      Kontonamen, kein *id.
 --   3) probe -> {ok, empty, banners}: Banner nur fuer die bald endende Bindung (mit Restschuld zum Bindungsende), nicht
@@ -99,14 +98,12 @@ BEGIN
     RAISE EXCEPTION 'FAIL [1c5] hoechstens 8 Detail-Zeilen je Kredit'; END IF;
   SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->0->'items') i WHERE i->'label'->>'name' = '__apl_haus__';
   IF v_it->'value' <> core.fn_ui_money(8000, 'EUR') OR (v_it->'progress'->>'pct')::numeric IS DISTINCT FROM 20.0
-     OR v_it->'sub' <> core.fn_ui_tpl('finance.app.loans.rate_line_payoff', jsonb_build_object(
-          'rate', core.fn_ui_money(300, 'EUR'), 'interest', core.fn_ui_num(3.5, 2),
-          'year', (SELECT to_char(payoff_date_projected, 'YYYY') FROM finance.loan_overview WHERE id = v_l1)))
+     OR v_it->'sub' <> core.fn_ui_tpl('finance.app.loans.rate_line', jsonb_build_object('rate', core.fn_ui_money(300, 'EUR')))
+     OR NOT jsonb_path_exists(v_it, '$.details[*] ? (@.label.value == "finance.app.loans.d_split" && @.label.params.interest.value == 3.5)')
      OR v_it->'pill'->>'state' <> 'warn' OR v_it->'pill'->>'icon' <> 'calendar'
      OR v_it->'pill'->'text' <> core.fn_ui_tpl('finance.app.loans.fixed_ends')
-     OR v_it->'details'->0->'label' <> core.fn_ui_tpl('finance.app.loans.i_ends',
-          jsonb_build_object('date', core.fn_ui_date((t + interval '12 months')::date - 1))) THEN
-    RAISE EXCEPTION 'FAIL [1d] Haus-Kredit (Rest, 20 %% getilgt, Zins/Rate/schuldenfrei im Untertitel, warn 1 Tag vor 12 Monaten): %', v_it; END IF;
+     OR v_it->'details'->0->'label' <> core.fn_ui_tpl('finance.app.loans.i_ends') THEN
+    RAISE EXCEPTION 'FAIL [1d] Haus-Kredit (Rest, 20 %% getilgt, nur die Rate im Untertitel, Zins in der Detail-Zeile, warn 1 Tag vor 12 Monaten): %', v_it; END IF;
   SELECT array_agg(d->'label'->>'value' ORDER BY o) INTO v_keys FROM jsonb_array_elements(v_it->'details') WITH ORDINALITY AS t(d, o);
   IF v_keys IS DISTINCT FROM ARRAY['finance.app.loans.i_ends', 'finance.app.loans.todo_ends', 'finance.app.loans.d_lender', 'finance.app.loans.d_borrower', 'finance.app.loans.d_amount', 'finance.app.loans.d_repaid',
                                    'finance.app.loans.d_split', 'finance.app.loans.d_fixed', 'finance.app.loans.d_payoff',
@@ -122,31 +119,36 @@ BEGIN
   SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->0->'items') i WHERE i->'label'->>'name' = '<img src=x onerror=alert(1)>';
   IF v_it IS NULL OR jsonb_typeof(v_it->'progress') <> 'null'
      OR jsonb_typeof(v_it->'pill') <> 'null'
-     OR v_it->'sub'->'params'->>'year' <> (SELECT to_char(payoff_date_projected, 'YYYY') FROM finance.loan_overview WHERE id = v_l2)
+     OR v_it->'sub'->>'value' <> 'finance.app.loans.rate_line' OR NOT ((v_it->'details')::text LIKE '%finance.app.loans.d_payoff%')
      OR v_it->'details'->1->'value' <> to_jsonb('Partner Beispiel'::text) THEN
-    RAISE EXCEPTION 'FAIL [1e] Partner-Kredit: Rohname, keine Pille, schuldenfrei-Jahr im Untertitel statt Pille „schuldenfrei Jahr" (Bindung in 3 Jahren), kein Balken ohne Kreditbetrag, Kreditnehmer: %', v_it; END IF;
+    RAISE EXCEPTION 'FAIL [1e] Partner-Kredit: Rohname, keine Pille, schuldenfrei nur im Aufklappen statt Pille „schuldenfrei Jahr" (Bindung in 3 Jahren), kein Balken ohne Kreditbetrag, Kreditnehmer: %', v_it; END IF;
   SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->0->'items') i WHERE i->'label'->>'name' = '__apl_pausiert__';
   IF v_it->'pill'->>'state' <> 'warn' THEN RAISE EXCEPTION 'FAIL [1f] pausiert + Bindung bald -> warn: %', v_it; END IF;
   SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->0->'items') i WHERE i->'label'->>'name' = '__apl_pause_frei__';
   IF v_it->'pill'->>'state' <> 'neutral' OR v_it->'pill'->>'icon' <> 'pause' OR v_it->'pill'->'text' <> core.fn_ui_tpl('finance.app.loans.paused') THEN
     RAISE EXCEPTION 'FAIL [1f2] pausiert ohne Bindung -> neutral pause: %', v_it; END IF;
+  -- angehalten ohne laufende Rate: kein Untertitel (die Pille sagt es), die Zins-Zeile nennt „zurzeit keine“
+  IF jsonb_typeof(v_it->'sub') <> 'null'
+     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_it->'details') d
+                     WHERE d->'label'->>'value' = 'finance.app.loans.d_split' AND d->'value'->>'value' = 'finance.app.goals.d_rate_none') THEN
+    RAISE EXCEPTION 'FAIL [1f3] angehalten: kein „0 im Monat“, Zins-Zeile „zurzeit keine“, got %', v_it; END IF;
   SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->0->'items') i WHERE i->'label'->>'name' = '__apl_abgelaufen__';
   IF v_it->'pill'->>'state' <> 'warn' OR v_it->'pill'->'text' <> core.fn_ui_tpl('finance.app.loans.fixed_ended')
-     OR v_it->'details'->0->'label' <> core.fn_ui_tpl('finance.app.loans.i_ended', jsonb_build_object('date', core.fn_ui_date(t - 30))) THEN
+     OR v_it->'details'->0->'label' <> core.fn_ui_tpl('finance.app.loans.i_ended') THEN
     RAISE EXCEPTION 'FAIL [1g] abgelaufene Bindung -> warn „endete“: %', v_it; END IF;
   IF NOT (v_it->'details' @> jsonb_build_array(jsonb_build_object('label', core.fn_ui_tpl('finance.app.loans.d_fixed',
             jsonb_build_object('date', core.fn_ui_date(t - 30))))))
      OR (v_it->'details')::text LIKE '%finance.app.loans.fixed_ended%' THEN
     RAISE EXCEPTION 'FAIL [1g2] abgelaufen: Detail „Zinsbindung bis", nicht die Pillen-Formel doppelt: %', v_it->'details'; END IF;
   SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->0->'items') i WHERE i->'label'->>'name' = '__apl_grenze__';
-  IF jsonb_typeof(v_it->'pill') <> 'null' OR v_it->'sub'->>'value' <> 'finance.app.loans.rate_line_payoff' THEN
-    RAISE EXCEPTION 'FAIL [1h] genau 12 Monate -> keine Bindungs-Warnung (nur schuldenfrei im Untertitel): %', v_it; END IF;
+  IF jsonb_typeof(v_it->'pill') <> 'null' OR v_it->'sub'->>'value' <> 'finance.app.loans.rate_line' THEN
+    RAISE EXCEPTION 'FAIL [1h] genau 12 Monate -> keine Bindungs-Warnung: %', v_it; END IF;
   IF v::text ~ '"[a-z_]*id"\s*:' OR v::text LIKE '%__apl_giro__%' THEN
     RAISE EXCEPTION 'FAIL [1i] Antwort traegt ein *id-Feld oder einen Kontonamen'; END IF;
   IF finance.fn_app_screen_loans(jsonb_build_object('person_id', 'apl_partner', 'params', '{}'::jsonb)) <> v THEN
     RAISE EXCEPTION 'FAIL [1j] Partner = Haushalts-Sicht'; END IF;
-  -- Schlussrate (B4): zum Laufzeitende bleibt Restschuld -> Untertitel „Schlussrate {Betrag} am {Datum}", keine Pille,
-  -- keine Projektion ueber das Laufzeitende hinaus (schuldenfrei / Zinsen bis dahin) und keine Laufzeitende-Zeile
+  -- Schlussrate (B4): zum Laufzeitende bleibt Restschuld -> Zeile „Laufzeitende · Schlussrate {Betrag}" im Aufklappen,
+  -- nie im Untertitel, keine Pille, keine Projektion ueber das Laufzeitende hinaus (schuldenfrei / Zinsen bis dahin)
   DECLARE v_l9 int; v_l10 int; v_l11 int; v_l12 int; v_l13 int; v_l14 int; v_s jsonb; BEGIN
     v_l9 := (finance.fn_create_loan(jsonb_build_object('name', '__apl_schluss__', 'lender', 'Bank', 'current_balance', 10000,
               'interest_rate', 2, 'monthly_annuity', 100, 'first_payment_date', (t + 5)::text, 'debit_account_id', v_giro,
@@ -167,29 +169,41 @@ BEGIN
               'term_end_date', (t + interval '5 years')::date::text))->>'loan_id')::int;
     v_s := finance.fn_app_screen_loans(jsonb_build_object('person_id', 'apl_owner'))->'sections'->0;
     SELECT i INTO v_it FROM jsonb_array_elements(v_s->'items') i WHERE i->'label'->>'name' = '__apl_schluss__';
-    IF v_it->'sub' <> core.fn_ui_tpl('finance.app.loans.rate_line_final', jsonb_build_object(
-         'interest', core.fn_ui_num(2, 2), 'rate', core.fn_ui_money(100, 'EUR'),
-         'final', (SELECT core.fn_ui_money(abs(balance_at_term_end_projected), currency) FROM finance.loan_overview WHERE id = v_l9),
-         'date', (SELECT core.fn_ui_date(term_end_date) FROM finance.loan_overview WHERE id = v_l9)))
+    IF v_it->'sub' <> core.fn_ui_tpl('finance.app.loans.rate_line', jsonb_build_object('rate', core.fn_ui_money(100, 'EUR')))
+       OR v_it->'details'->-1 <> (SELECT jsonb_build_object(
+              'label', core.fn_ui_tpl('finance.app.loans.d_term', jsonb_build_object('date', core.fn_ui_date(term_end_date))),
+              'value', core.fn_ui_tpl('finance.app.loans.d_final_value', jsonb_build_object(
+                           'amount', core.fn_ui_money(abs(balance_at_term_end_projected), currency))))
+            FROM finance.loan_overview WHERE id = v_l9)
        OR jsonb_typeof(v_it->'pill') <> 'null' THEN
-      RAISE EXCEPTION 'FAIL [1k] Schlussrate mit Betrag + Datum im Untertitel, keine Pille: %', v_it; END IF;
+      RAISE EXCEPTION 'FAIL [1k] Schlussrate in der Laufzeitende-Zeile, Untertitel nur Rate, keine Pille: %', v_it; END IF;
     SELECT array_agg(d->'label'->>'value' ORDER BY o) INTO v_keys FROM jsonb_array_elements(v_it->'details') WITH ORDINALITY AS x(d, o);
-    IF v_keys IS DISTINCT FROM ARRAY['finance.app.loans.d_lender', 'finance.app.loans.d_borrower', 'finance.app.loans.d_split'] THEN
-      RAISE EXCEPTION 'FAIL [1k2] Schlussrate: kein schuldenfrei / Zinsen bis dahin / Laufzeitende, got %', v_keys; END IF;
+    IF v_keys IS DISTINCT FROM ARRAY['finance.app.loans.d_lender', 'finance.app.loans.d_borrower', 'finance.app.loans.d_split', 'finance.app.loans.d_term'] THEN
+      RAISE EXCEPTION 'FAIL [1k2] Schlussrate: kein schuldenfrei / Zinsen bis dahin, got %', v_keys; END IF;
     SELECT i INTO v_it FROM jsonb_array_elements(v_s->'items') i WHERE i->'label'->>'name' = '__apl_schluss_bind__';
-    IF v_it->'details'->-1->'label'->>'value' <> 'finance.app.loans.d_fixed' OR jsonb_typeof(v_it->'details'->-1->'value') <> 'null'
-       OR (v_it->'details')::text LIKE '%finance.app.loans.d_term%' THEN
-      RAISE EXCEPTION 'FAIL [1k3] Bindungsende = Laufzeitende: Bindungs-Zeile ohne Restschuld, got %', v_it->'details'; END IF;
+    IF v_it->'details'->-1->'label'->>'value' <> 'finance.app.loans.d_term'
+       OR v_it->'details'->-1->'value'->>'value' IS DISTINCT FROM 'finance.app.loans.d_final_value'
+       OR (v_it->'details')::text LIKE '%finance.app.loans.d_fixed%' THEN
+      RAISE EXCEPTION 'FAIL [1k3] Bindungsende = Laufzeitende: eine Zeile „Laufzeitende · Schlussrate", got %', v_it->'details'; END IF;
     SELECT i INTO v_it FROM jsonb_array_elements(v_s->'items') i WHERE i->'label'->>'name' = '__apl_schluss_frueh__';
-    IF v_it->'details'->-1->'label'->>'value' <> 'finance.app.loans.d_fixed'
-       OR v_it->'details'->-1->'value'->>'value' <> 'finance.app.loans.d_rest' THEN
+    IF v_it->'details'->-2->'label'->>'value' <> 'finance.app.loans.d_fixed'
+       OR v_it->'details'->-2->'value'->>'value' IS DISTINCT FROM 'finance.app.loans.d_rest'
+       OR v_it->'details'->-1->'value'->>'value' IS DISTINCT FROM 'finance.app.loans.d_final_value' THEN
       RAISE EXCEPTION 'FAIL [1k4] Bindungsende vor Laufzeitende: Restschuld dann bleibt, got %', v_it->'details'; END IF;
     SELECT i INTO v_it FROM jsonb_array_elements(v_s->'items') i WHERE i->'label'->>'name' = '__apl_kurz__';
     SELECT array_agg(d->'label'->>'value' ORDER BY o) INTO v_keys FROM jsonb_array_elements(v_it->'details') WITH ORDINALITY AS x(d, o);
-    IF v_it->'sub'->>'value' <> 'finance.app.loans.rate_line_payoff'
+    IF v_it->'sub'->>'value' <> 'finance.app.loans.rate_line'
        OR v_keys IS DISTINCT FROM ARRAY['finance.app.loans.d_lender', 'finance.app.loans.d_borrower', 'finance.app.loans.d_split',
                                         'finance.app.loans.d_payoff', 'finance.app.loans.d_interest_left'] THEN
       RAISE EXCEPTION 'FAIL [1k5] Annuitaet getilgt vor Laufzeitende: schuldenfrei + Zinsen, kein Laufzeitende, got % / %', v_it->'sub', v_keys; END IF;
+    -- getilgt bis zum Laufzeitende UND Bindung = Laufzeit: eine Zeile „Laufzeitende" ohne Betrag
+    UPDATE finance.loans SET interest_rate_fixed_until = term_end_date WHERE id = v_l12;
+    SELECT i INTO v_it FROM jsonb_array_elements(finance.fn_app_screen_loans(jsonb_build_object('person_id', 'apl_owner'))->'sections'->0->'items') i
+     WHERE i->'label'->>'name' = '__apl_kurz__';
+    IF (v_it->'details')::text LIKE '%finance.app.loans.d_fixed%'
+       OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_it->'details') d
+                       WHERE d->'label'->>'value' = 'finance.app.loans.d_term' AND jsonb_typeof(d->'value') = 'null') THEN
+      RAISE EXCEPTION 'FAIL [1k5b] ohne Restbetrag: nur „Laufzeitende" ohne Betrag, got %', v_it->'details'; END IF;
     -- pausiert mit Laufzeitende: die Projektion rechnet ohne Raten (Restschuld = heute) -> keine Schlussrate
     v_l13 := (finance.fn_create_loan(jsonb_build_object('name', '__apl_pause_lz__', 'lender', 'Bank', 'current_balance', 2000,
               'interest_rate', 2, 'monthly_annuity', 100, 'first_payment_date', (t + 5)::text, 'debit_account_id', v_giro,
@@ -202,11 +216,11 @@ BEGIN
     UPDATE finance.loans SET term_end_date = t - 30 WHERE id = v_l14;
     v_s := finance.fn_app_screen_loans(jsonb_build_object('person_id', 'apl_owner'))->'sections'->0;
     SELECT i INTO v_it FROM jsonb_array_elements(v_s->'items') i WHERE i->'label'->>'name' = '__apl_pause_lz__';
-    IF v_it->'sub'->>'value' = 'finance.app.loans.rate_line_final' OR v_it->'pill'->>'state' <> 'neutral'
+    IF (v_it->'details')::text LIKE '%finance.app.loans.d_final_value%' OR v_it->'pill'->>'state' <> 'neutral'
        OR (v_it->'details')::text LIKE '%finance.app.loans.d_payoff%' THEN
       RAISE EXCEPTION 'FAIL [1k6] pausiert mit Laufzeitende: keine Schlussrate, Pille pausiert, got %', v_it; END IF;
     SELECT i INTO v_it FROM jsonb_array_elements(v_s->'items') i WHERE i->'label'->>'name' = '__apl_lz_vorbei__';
-    IF v_it->'sub'->>'value' <> 'finance.app.loans.rate_line_payoff'
+    IF v_it->'sub'->>'value' <> 'finance.app.loans.rate_line'
        OR NOT ((v_it->'details')::text LIKE '%finance.app.loans.d_payoff%') THEN
       RAISE EXCEPTION 'FAIL [1k7] Laufzeitende vorbei: schuldenfrei-Hochrechnung bleibt, keine Schlussrate, got %', v_it; END IF;
     UPDATE finance.loans SET status = 'paid_off' WHERE id IN (v_l9, v_l10, v_l11, v_l12, v_l13, v_l14);   -- nicht mehr ausstehend
@@ -295,9 +309,10 @@ BEGIN
   v := finance.fn_app_screen_loans(jsonb_build_object('person_id', 'fxh_jonas', 'params', '{}'::jsonb));
   SELECT i INTO v_it FROM jsonb_array_elements(v->'sections'->0->'items') i
    WHERE i->'label'->>'name' = (SELECT name FROM finance.loans WHERE id = (SELECT id::int FROM pg_temp.app_fx WHERE key = 'loan_balloon'));
-  IF v_it->'sub'->>'value' <> 'finance.app.loans.rate_line_final' OR (v_it->'details')::text LIKE '%finance.app.loans.d_payoff%'
-     OR (v_it->'details')::text LIKE '%finance.app.loans.d_interest_left%' OR (v_it->'details')::text LIKE '%finance.app.loans.d_term%' THEN
-    RAISE EXCEPTION 'FAIL [5b] Kredit mit Schlussrate (B4): Schlussrate im Untertitel, keine Hochrechnung, got %', v_it; END IF;
+  IF v_it->'sub'->>'value' <> 'finance.app.loans.rate_line' OR (v_it->'details')::text LIKE '%finance.app.loans.d_payoff%'
+     OR (v_it->'details')::text LIKE '%finance.app.loans.d_interest_left%'
+     OR NOT ((v_it->'details')::text LIKE '%finance.app.loans.d_final_value%') THEN
+    RAISE EXCEPTION 'FAIL [5b] Kredit mit Schlussrate (B4): im Aufklappen, keine Hochrechnung, got %', v_it; END IF;
   -- Zeilenname = Konto-Wert: Zeichen des Kreditkontos, Kredit-Name, Kuerzel aus dem Kreditgeber
   IF v_it->'label' IS DISTINCT FROM finance.fn_app_account_value(NULL, 'loan', 'Wohnwagenkredit', 'Eichenbank')
      OR v_it->'label'->>'badge' IS DISTINCT FROM 'EI' THEN

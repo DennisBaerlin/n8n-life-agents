@@ -4,8 +4,8 @@
 --   Betrag = abs(amount) je Ausfuehrung in Waehrung des Quellkontos. Rhythmus (fn_schedule_label ist Modell-Text und
 --   wird nie angezeigt): monatlich am Tag / an festen Tagen / zum Monatsende (-1) / am vorletzten Tag (-2) / ohne festen
 --   Tag nur „monatlich" (kein gerechneter Tag: Laien-Test, Abnahme 2026-10-31); jeder andere Rhythmus nennt die
---   Haeufigkeit (vierteljaehrlich, alle n Monate, jaehrlich, alle n Jahre, woechentlich, alle n Wochen, alle n Tage)
---   + den naechsten Termin (fn_schedule_occurrences).
+--   Haeufigkeit (vierteljaehrlich, alle n Monate, jaehrlich, alle n Jahre, woechentlich, alle n Wochen, taeglich,
+--   alle n Tage) + den naechsten Termin (fn_schedule_occurrences).
 --   „ab <valid_from>", solange das Glied erst kuenftig startet.
 --   Konsument: fn_app_screen_goals (Rate eines Ziels, Sparplan-Rhythmus, geplante Aenderung).
 --   RUECKGABE: tpl finance.app.goals.amount_rhythm[_from] | NULL (unbekannte id)
@@ -59,6 +59,8 @@ BEGIN
                 core.fn_ui_tpl('finance.app.goals.rhythm_weekly', jsonb_build_object('date', core.fn_ui_date(v_next)))
             WHEN r.schedule_unit = 'week' THEN
                 core.fn_ui_tpl('finance.app.goals.rhythm_weeks', jsonb_build_object('n', core.fn_ui_num(v_n), 'date', core.fn_ui_date(v_next)))
+            WHEN v_n = 1 THEN
+                core.fn_ui_tpl('finance.app.goals.rhythm_daily', jsonb_build_object('date', core.fn_ui_date(v_next)))
             ELSE
                 core.fn_ui_tpl('finance.app.goals.rhythm_days', jsonb_build_object('n', core.fn_ui_num(v_n), 'date', core.fn_ui_date(v_next)))
             END;

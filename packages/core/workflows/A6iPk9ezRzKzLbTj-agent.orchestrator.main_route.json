@@ -1810,7 +1810,7 @@
                                                                   "appendAttribution":  false
                                                               },
                                          "chatId":  "__OWNER_CHAT_ID__",
-                                         "text":  "={{ (String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.blocked\u0027] || \u0027core.orch.blocked\u0027).replace(/\\{(\\w+)\\}/g, (m, k) =\u003e { const P = { \u0027uid\u0027: ((($(\u0027Trigger normalize\u0027).item.json.callback_query.data || \u0027\u0027).split(\u0027:\u0027)[1] || \u0027?\u0027)) }; return Object.keys(P).includes(k) ? String(P[k]) : m; })).replace(/[_*`[]/g, \u0027\\\\$\u0026\u0027) }}",
+                                         "text":  "={{ (String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.blocked\u0027] || \u0027core.orch.blocked\u0027)).replace(/[_*`[]/g, \u0027\\\\$\u0026\u0027) }}",
                                          "replyMarkup":  "inlineKeyboard",
                                          "inlineKeyboard":  {
                                                                 "rows":  [
@@ -1904,7 +1904,7 @@
                                                                   "appendAttribution":  false
                                                               },
                                          "chatId":  "__OWNER_CHAT_ID__",
-                                         "text":  "={{ (String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.unblocked\u0027] || \u0027core.orch.unblocked\u0027).replace(/\\{(\\w+)\\}/g, (m, k) =\u003e { const P = { \u0027uid\u0027: ((($(\u0027Trigger normalize\u0027).item.json.callback_query.data || \u0027\u0027).split(\u0027:\u0027)[1] || \u0027?\u0027)) }; return Object.keys(P).includes(k) ? String(P[k]) : m; })).replace(/[_*`[]/g, \u0027\\\\$\u0026\u0027) }}",
+                                         "text":  "={{ (String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.unblocked\u0027] || \u0027core.orch.unblocked\u0027)).replace(/[_*`[]/g, \u0027\\\\$\u0026\u0027) }}",
                                          "replyMarkup":  "inlineKeyboard",
                                          "inlineKeyboard":  {
                                                                 "rows":  [

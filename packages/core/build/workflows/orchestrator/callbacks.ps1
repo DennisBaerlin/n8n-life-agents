@@ -91,17 +91,16 @@ $nNotifyMemberNo = New-TelegramSendNode 'Notify member rejected' @(40, 740) `
     -ChatIdExpr "={{ String((`$('Run reject pairing').item.json.result||{}).member_chat_id || '') }}"
 
 # === BLOCK/UNBLOCK (deterministisch): callback_data block:<uid>/unblock:<uid> -> agent.access_blocks.
-# Owner-gegated (wie confirm/reject) ueber 'Callback owner?'. Antwort: answerCallbackQuery-Toast + eine
-# Owner-Bestaetigung mit dem inversen Toggle-Button (Sperren<->Entsperren), damit das Entsperren auch
-# button-erreichbar ist (zusaetzlich der CLI-Rueckfall `lifeagents household unblock`).
+# Owner-gegated (wie confirm/reject) ueber 'Callback owner?'. Die Zeile unter der Anklopf-Nachricht bestaetigt; die neue
+# Nachricht nennt nur die Folge (wiederholt die Zeile nicht) und traegt den inversen Toggle-Button (Sperren<->Entsperren),
+# damit das Entsperren auch button-erreichbar ist (zusaetzlich der CLI-Rueckfall `lifeagents household unblock`).
 $nBlock = New-OrchPg 'Run block knocker' @(-620, 900) `
     "SELECT agent.fn_block_knocker(`$1::jsonb) AS result;" `
     $CRED_POSTGRES ([ordered]@{ telegram_user_id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '')" })
 $nAnswerBlock = New-TelegramAnswerCallbackNode 'Answer block' @(-400, 900) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
-$cbUid = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '?')"
 $nBlockDone = New-TelegramInlineKeyboardSendNode 'Notify block done' @(-180, 900) `
-    (Get-UiTextExpr $tCb 'core.orch.blocked' @{ uid = $cbUid }) `
+    (Get-UiTextExpr $tCb 'core.orch.blocked') `
     @( @{ Text = (Get-UiTextExpr $tCb 'core.orch.btn_unblock'); Data = "={{ 'unblock:' + ((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '') }}" } )
 $nUnblock = New-OrchPg 'Run unblock knocker' @(-620, 1040) `
     "SELECT agent.fn_unblock_knocker(`$1::jsonb) AS result;" `
@@ -109,7 +108,7 @@ $nUnblock = New-OrchPg 'Run unblock knocker' @(-620, 1040) `
 $nAnswerUnblock = New-TelegramAnswerCallbackNode 'Answer unblock' @(-400, 1040) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
 $nUnblockDone = New-TelegramInlineKeyboardSendNode 'Notify unblock done' @(-180, 1040) `
-    (Get-UiTextExpr $tCb 'core.orch.unblocked' @{ uid = $cbUid }) `
+    (Get-UiTextExpr $tCb 'core.orch.unblocked') `
     @( @{ Text = (Get-UiTextExpr $tCb 'core.orch.btn_block'); Data = "={{ 'block:' + ((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '') }}" } )
 
 # === WAECHTER-CRON AN/AUS (deterministisch): callback_data

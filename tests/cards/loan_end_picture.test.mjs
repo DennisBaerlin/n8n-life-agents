@@ -50,18 +50,18 @@ test('ohne field_dates keine Beschriftung, ohne fields keine Feld-Reihe; eine Ra
   assert.equal(run(Object.assign({}, base, { remaining: 1, filled: 7 })).pic.bar_note, 'Nur noch eine Rate, am 01.01.2027');
 });
 
-test('letzte Rate groesser: Zeile Kredit ... bald abbezahlt (Owner L1/L3), Marke fehlt Geld nur bei fehlendem Geld, ohne Kurs Zusatz groesser (L4)', () => {
+test('letzte Rate groesser: Zeile <Name> bald abbezahlt (Owner L1/L3, ohne Wort Kredit davor), Marke fehlt Geld nur bei fehlendem Geld, ohne Kurs Zusatz groesser (L4)', () => {
   const ok = run(final(9400, 0));
-  assert.equal(ok.caption, 'Kredit Modernisierung bald abbezahlt: letzte Rate 8.200,00 € am 01.01.2027, das Geld reicht.');
+  assert.equal(ok.caption, 'Modernisierung bald abbezahlt: letzte Rate 8.200,00 € am 01.01.2027, das Geld reicht.');
   assert.equal(ok.pic.bar_note, 'Noch 2 Raten');
   assert.deepEqual(ok.pic.rows.map((r) => [r.name, r.detail, r.value, r.flag]), [['Letzte Rate am 01.01.2027', 'das Geld reicht', '8.200,00 €', null]]);
   const miss = run(final(3100, 5100));
-  assert.equal(miss.caption, 'Kredit Modernisierung bald abbezahlt: letzte Rate 8.200,00 € am 01.01.2027, es fehlen noch 5.100,00 €.');
+  assert.equal(miss.caption, 'Modernisierung bald abbezahlt: letzte Rate 8.200,00 € am 01.01.2027, es fehlen noch 5.100,00 €.');
   assert.equal(miss.pic.rows[0].detail, 'es fehlen noch 5.100,00 €');
   assert.deepEqual(miss.pic.rows[0].flag, { text: 'fehlt Geld', tone: 'alert' });
   assert.equal(run(final(0, 8200)).pic.rows[0].flag.text, 'fehlt Geld');
   const unknown = run(final(null, null));
-  assert.equal(unknown.caption, 'Kredit Modernisierung bald abbezahlt: letzte Rate 8.200,00 € am 01.01.2027, größer als die übrigen Raten.');
+  assert.equal(unknown.caption, 'Modernisierung bald abbezahlt: letzte Rate 8.200,00 € am 01.01.2027, größer als die übrigen Raten.');
   assert.equal(unknown.pic.rows[0].detail, '');
   assert.equal(unknown.pic.rows[0].flag, null);
 });

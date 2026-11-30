@@ -27,13 +27,18 @@ try {
         @{ Name = 'cancel-in-progress nicht false'; File = 'genericity.yml'; From = 'cancel-in-progress: false'; To = "cancel-in-progress: `${{ github.event_name == 'pull_request' }}" }
         @{ Name = 'queue: max fehlt';               File = 'ci.yml';         From = '  queue: max'; To = '' }
         @{ Name = 'concurrency-Block fehlt';        File = 'genericity.yml'; From = "`nconcurrency:"; To = "`nconcurrency_off:" }
+        @{ Name = 'Seed-Praefix ohne Release-Pruefung'; File = 'free-gates.yml'; From = 'if (Test-TestStackReleaseRef $env:GITHUB_REF)'; To = 'if ($false)' }
+        @{ Name = 'restore-keys fest';              File = 'free-gates.yml'; From = 'restore-keys: ${{ steps.key.outputs.prefix }}'; To = 'restore-keys: stack-seed-' }
+        @{ Name = '-Incremental in genericity';      File = 'genericity.yml'; From = "`njobs:"; To = "`n# bootstrap_test_stack.ps1 -Reset -Incremental`njobs:" }
+        @{ Name = 'Bootstrap ohne Release-Sperre';  File = 'scripts/dev/bootstrap_test_stack.ps1'; From = 'if ($Incremental -and (Test-TestStackReleaseRef $env:GITHUB_REF)) { throw'; To = 'if ($false) { throw' }
     )
     foreach ($c in $cases) {
         $root = Join-Path $tmp ([guid]::NewGuid().ToString('N'))
         $wfDir = Join-Path $root '.github/workflows'
-        New-Item -ItemType Directory -Force $wfDir | Out-Null
+        New-Item -ItemType Directory -Force $wfDir, (Join-Path $root 'scripts/dev') | Out-Null
         foreach ($f in 'ci.yml', 'free-gates.yml', 'genericity.yml') { Copy-Item (Join-Path $Repo ".github/workflows/$f") $wfDir }
-        $p = Join-Path $wfDir $c.File
+        Copy-Item (Join-Path $Repo 'scripts/dev/bootstrap_test_stack.ps1') (Join-Path $root 'scripts/dev')
+        $p = if ($c.File -like '*/*') { Join-Path $root $c.File } else { Join-Path $wfDir $c.File }
         $text = [System.IO.File]::ReadAllText($p, $u8) -replace "`r`n", "`n"
         if (-not $text.Contains($c.From)) { Check "$($c.Name): Vorlage gefunden" $false; continue }
         [System.IO.File]::WriteAllText($p, $text.Replace($c.From, $c.To), $u8)

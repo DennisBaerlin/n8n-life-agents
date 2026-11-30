@@ -83,7 +83,8 @@ jobs:
           SUITES: ${{ inputs.suites }}   # leer bei push/pull_request; ueber env statt im Skript-Text (keine Einschleusung)
         run: '"list=$(./scripts/dev/run_free_gates.ps1 -ListJobs -Suites $env:SUITES)" >> $env:GITHUB_OUTPUT'
 
-  # Einmal installieren, ueberall einspielen: stack-seed installiert den Verbund kalt mit Schnappschuss und packt ihn
+  # Einmal installieren, ueberall einspielen: stack-seed installiert den Verbund (kalt oder auf feat-Branches als Update eines
+  # aelteren Pakets, Schritt "Cache-Schluessel und Seed-Weg") mit Schnappschuss und packt ihn
   # (scripts/dev/test_stack_seed.ps1: master-Abbild, Schnappschuss-Volumes, .env); jedes Stueck von suite-compose spielt das
   # Paket ein (~1 Min statt ~4 Min Installation je Stueck). Cache ueber Laeufe: Schluessel = alle Eingaben der Installation.
   # Passt ein Paket doch nicht, merkt es der Schnappschuss-Schluessel im Bootstrap und installiert kalt (langsamer, nie falsch).
@@ -105,13 +106,23 @@ jobs:
       - name: Docker Hub mirror (ghcr.io)
         uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
 
-      - name: Cache-Schluessel
+      # Seed-Weg: Treffer (Paket dieses Stands liegt im Cache), inkrementell (feat-Branch: juengstes aelteres Paket als Basis,
+      # darueber `stack install` als Update, bootstrap_test_stack.ps1 -Reset -Incremental) oder kalt. main, integ/* und Tags
+      # bekommen kein aelteres Paket (prefix leer) und pruefen immer vom frischen Stand; der Bootstrap verweigert -Incremental dort
+      # zusaetzlich selbst. Waechter: scripts/ci_tempo_lint.ps1.
+      - name: Cache-Schluessel und Seed-Weg
         id: key
+        shell: pwsh
         env:
           INPUTS_HASH: ${{ hashFiles('provisioning/**', 'packages/**', '.gitattributes', 'tests/wizard/render_ci_answers.js', 'tests/mock_pod/**', 'scripts/lib/test_stack.ps1', 'scripts/lib/test_install_env.ps1', 'scripts/lib/test_common.ps1', 'scripts/dev/bootstrap_test_stack.ps1', 'scripts/dev/test_stack_seed.ps1', 'scripts/dev/new_ci_env.ps1') }}
         # Mit dem Speichertreiber von Docker: dasselbe Abbild hat je Speicher (overlay2, containerd) eine andere ID, ein Paket aus
         # dem anderen Speicher passte nie (test_stack_seed.ps1 -Import vergleicht die ID).
-        run: echo "value=stack-seed-$(docker info -f '{{.Driver}}')-$INPUTS_HASH" >> "$GITHUB_OUTPUT"
+        run: |
+          . ./scripts/lib/test_stack.ps1
+          $driver = (docker info -f '{{.Driver}}').Trim()
+          "value=stack-seed-$driver-$env:INPUTS_HASH" >> $env:GITHUB_OUTPUT
+          $prefix = if (Test-TestStackReleaseRef $env:GITHUB_REF) { '' } else { "stack-seed-$driver-" }
+          "prefix=$prefix" >> $env:GITHUB_OUTPUT
 
       - name: Paket aus dem Cache
         id: cache
@@ -119,21 +130,48 @@ jobs:
         with:
           path: ${{ runner.temp }}/stack-seed
           key: ${{ steps.key.outputs.value }}
+          restore-keys: ${{ steps.key.outputs.prefix }}
 
-      - name: Erfundene .env anlegen
-        if: steps.cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: ./scripts/dev/new_ci_env.ps1
-
+      # Inkrementell nur mit einem aelteren Paket (cache-matched-key gesetzt, kein Treffer). Scheitert das Update auf dem alten
+      # Stand (z. B. Paket zu alt fuer den Arbeitsstand), faellt der Schritt auf kalt zurueck: langsamer, nie falsch.
       - name: Verbund installieren und packen
         if: steps.cache.outputs.cache-hit != 'true'
         shell: pwsh
         env:
           TEMP: ${{ runner.temp }}
+          MATCHED: ${{ steps.cache.outputs.cache-matched-key }}
         run: |
-          ./scripts/dev/bootstrap_test_stack.ps1
-          ./scripts/dev/test_stack_seed.ps1 -Export "$env:RUNNER_TEMP/stack-seed"
+          $pkg = "$env:RUNNER_TEMP/stack-seed"
+          $done = $false
+          if ($env:MATCHED) {
+            try {
+              ./scripts/dev/test_stack_seed.ps1 -Import $pkg
+              ./scripts/dev/bootstrap_test_stack.ps1 -Reset -Incremental
+              $done = $true
+            } catch {
+              Write-Warning "Update auf dem Paket $env:MATCHED gescheitert, kalt: $($_.Exception.Message)"
+              ./scripts/dev/bootstrap_test_stack.ps1 -Down
+              Remove-Item -Force .env -ErrorAction SilentlyContinue
+            }
+          }
+          if (-not $done) {
+            ./scripts/dev/new_ci_env.ps1
+            ./scripts/dev/bootstrap_test_stack.ps1
+          }
+          Remove-Item -Recurse -Force $pkg -ErrorAction SilentlyContinue
+          ./scripts/dev/test_stack_seed.ps1 -Export $pkg
 
+      - name: Seed-Weg ausweisen
+        if: always()
+        shell: pwsh
+        env:
+          HIT: ${{ steps.cache.outputs.cache-hit }}
+        run: |
+          . ./scripts/lib/test_stack.ps1
+          $f = Join-Path (Get-TestStackLogDir $env:N8NTEST_CONTAINER) 'bootstrap-mode.txt'
+          $raw = if (Test-Path $f) { (Get-Content -Raw $f).Trim() } else { '' }
+          $mode = if ($env:HIT -eq 'true') { 'Treffer' } elseif ($raw -eq 'cold') { 'kalt' } elseif ($raw -eq 'incremental') { 'inkrementell' } else { "unbekannt ($raw)" }
+          "seed: $mode" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
   # Die Matrix auf dem Docker-Verbund (bootstrap_test_stack.ps1), sperrend.
   suite-compose:
     needs: [plan, stack-seed]

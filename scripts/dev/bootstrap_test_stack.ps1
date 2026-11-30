@@ -17,6 +17,11 @@
 #     Test-Schalter der Installation, Bedeutung in scripts/lib/test_install_env.ps1 Get-TestDevSwitches; -Verbose zeigt die Kern-Ausgabe.
 #   -NoSnapshot: nach einer kalten Installation keinen Schnappschuss (spart Anhalten, Kopie, Start; fuer Wegwerf-Rechner der CI,
 #     run_free_gates.ps1); ein spaeteres -Reset installiert dann kalt neu.
+#   -Reset -Incremental: passt der Schnappschuss nicht (aelterer Stand, z. B. ein Seed-Paket eines frueheren Commits), wird er
+#     trotzdem zurueckgespielt und der Arbeitsstand als Update darueber installiert (wie ohne Schalter), danach ein neuer
+#     Schnappschuss mit dem neuen Schluessel. Gepruefter Stand = per Update erreicht, nicht kalt: nur fuer feat-Branches der CI
+#     (free-gates.yml stack-seed); unter GITHUB_REF main, integ/* oder Tag bricht der Schalter ab (Waechter scripts/ci_tempo_lint.ps1).
+#     Fehlt ein Schnappschuss ganz, installiert er kalt wie -Reset.
 # Ohne Schalter auf einem vorhandenen Verbund: `stack up` (neues Abbild ersetzt den master) und eine Installation ueber die
 # vorhandenen Daten, kein neuer Schnappschuss (er bliebe sonst nicht der Stand „frisch installiert“).
 # Attrappen: Telegram, KI und Paperless laufen am anchor (tests/mock_pod/start_mocks.sh, nach jedem Start neu); ihre Ziele gehen
@@ -30,6 +35,7 @@ param(
     [switch]$HitlChatApproval,
     [switch]$FullDeploy,
     [switch]$NoSnapshot,
+    [switch]$Incremental,
     [switch]$Verbose
 )
 $ErrorActionPreference = 'Stop'
@@ -44,6 +50,9 @@ $RepoRoot = ([string](git -C $PSScriptRoot rev-parse --show-toplevel)).Trim()
 . "$PSScriptRoot\..\lib\local_runs.ps1"
 # Ein Verbund ist ein voller Lauf: lokal gesperrt (scripts/lib/local_runs.ps1), der Abbau (-Down) bleibt frei.
 if (-not $Down) { Assert-LocalFullRunAllowed -What 'Test-Verbund (bootstrap_test_stack)' }
+if ($Incremental -and -not $Reset) { throw '-Incremental nur mit -Reset (er ersetzt nur den kalten Rueckfall eines unpassenden Schnappschusses).' }
+# Release-Kandidaten werden immer vom frischen Stand geprueft.
+if ($Incremental -and (Test-TestStackReleaseRef $env:GITHUB_REF)) { throw "-Incremental ist auf $($env:GITHUB_REF) verboten: main, integ/* und Tags pruefen kalt." }
 
 if (-not $env:N8NTEST_CONTAINER -or -not $env:N8NTEST_PORT -or -not $env:N8NTEST_STACK_PORTS) {
     throw 'N8NTEST_CONTAINER, N8NTEST_PORT und N8NTEST_STACK_PORTS setzen (eigener Verbund je Session, kein geteilter Standard).'
@@ -163,7 +172,10 @@ if ($mode -eq 'reset') {
     $seedList = Join-Path $LogDir 'seed-services.txt'
     $running = if ($mi.Code -eq 0) { ($mi.Output -join '').Trim() } elseif (Test-Path $seedList) { $img.ImageId } else { '' }
     if ($stored -eq $key -and $running -ne $img.ImageId) { $stored = 'master-image' }
-    if ($stored -ne $key) {
+    if ($stored -ne $key -and $Incremental -and $stored) {
+        Write-Step 'Schnappschuss eines aelteren Stands - zurueckspielen, dann Update auf den Arbeitsstand.'
+        $mode = 'incremental'
+    } elseif ($stored -ne $key) {
         $why = if (-not $stored) { 'fehlt' } elseif ($stored -eq 'master-image') { 'passt, aber der master laeuft aus einem anderen Abbild' } else { 'veraltet (Abbild, Antworten oder compose.yml geaendert)' }
         Write-Step "Schnappschuss $why - kalt neu."
         Remove-OwnStack -WithSnapshot
@@ -212,6 +224,23 @@ if ($mode -eq 'cold') {
     # oder auf einem frischen Rechner fehlt er, und backup_test bricht im Vorlauf ab.
     $hd = ((Invoke-Native docker @('exec', $Names.Master, 'sh', '-c', "sed -n 's/^BACKUP_HOST_DIR=//p' /etc/lifeagents/core.env")).Output -join '').Trim()
     if ($hd -and $hd.StartsWith($BackupDir, [StringComparison]::OrdinalIgnoreCase)) { New-Item -ItemType Directory -Force -Path $hd | Out-Null }
+} elseif ($mode -eq 'incremental') {
+    # Wie der warme Weg (Update ueber vorhandene Daten), nur auf den Daten des alten Schnappschusses; der neue Schnappschuss traegt
+    # danach den Schluessel des Arbeitsstands (ein spaeteres -Reset spielt ihn passend zurueck).
+    Remove-TestStackSideContainers $Names
+    Stop-TestStackContainers $Names
+    Restore-TestStackSnapshot $Names $StateVolumes $RepoRoot
+    New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
+    Write-Step 'stack up + Update ueber den alten Stand ...'
+    Start-Stack
+    Install-Stack
+    if (-not $NoSnapshot) {
+        Write-Step 'Schnappschuss der Daten-Volumes (neuer Schluessel) ...'
+        Stop-TestStackContainers $Names
+        Remove-TestStackSnapshot $Names $StateVolumes
+        New-TestStackSnapshot $Names $StateVolumes $key $RepoRoot
+        Resume-Stack
+    }
 } else {
     Write-Step 'stack up + Installation ueber die vorhandenen Daten ...'
     Start-Stack
@@ -225,6 +254,8 @@ if (-not $apiKey) { Write-Warning "Kein N8N_API_KEY in /etc/lifeagents/core.env 
 $cid = ((Invoke-Native docker @('inspect', '-f', '{{.Id}}', $Names.Master)).Output -join '').Trim()
 Write-TestN8nState -Runtime compose -Project $Names.Project -Url $N8nUrl -ApiKey $apiKey -Container $Names.Master -ContainerId $cid -StateContainer $Names.Project
 Write-Step "bereit ($mode)"
+# Fuer den Seed-Job sichtbar, welcher Weg lief (free-gates.yml stack-seed liest die Datei in die Job-Zusammenfassung).
+[System.IO.File]::WriteAllText((Join-Path $LogDir 'bootstrap-mode.txt'), $mode, $Utf8NoBom)
 
 Write-Host ''
 Write-Host '============================================================'

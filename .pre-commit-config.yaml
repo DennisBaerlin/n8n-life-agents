@@ -591,11 +591,11 @@ repos:
 
       - id: ci-tempo-lint
         priority: 10
-        name: ci_tempo_lint (heavy CI workflows - feat branches share one queue per workflow, main/integ/tags run at once, never cancelled)
+        name: ci_tempo_lint (heavy CI workflows - feat branches share one queue per workflow, main/integ/tags run at once and seed cold, never cancelled)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ci_tempo_lint.ps1
         pass_filenames: false
-        files: ^(\.github/workflows/|scripts/ci_tempo_lint\.ps1$)
+        files: ^(\.github/workflows/|scripts/(ci_tempo_lint|dev/bootstrap_test_stack|lib/test_stack)\.ps1$)
 
       - id: ci-tempo-lint-test
         priority: 10
@@ -603,7 +603,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_tempo_lint_test.ps1
         pass_filenames: false
-        files: ^(\.github/workflows/|scripts/(ci_tempo_lint|dev/ci_tempo_lint_test)\.ps1$)
+        files: ^(\.github/workflows/|scripts/(ci_tempo_lint|dev/ci_tempo_lint_test|dev/bootstrap_test_stack|lib/test_stack)\.ps1$)
 
       - id: size-lint
         priority: 10

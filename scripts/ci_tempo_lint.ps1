@@ -3,6 +3,9 @@
 #   (Q) Warteschlange: concurrency auf Workflow-Ebene mit der gemeinsamen Gruppe heavy-feat-<workflow> fuer feat-Branches und PRs,
 #       eigener Gruppe je Ref fuer main, integ/* und Tags, cancel-in-progress: false und queue: max. Ein voller Satz belegt
 #       ~250 Platz-Minuten, zwei zugleich ueberlaufen die 40 Plaetze; queue haelt die Reihenfolge statt den Wartenden zu ersetzen.
+#   (S) Seed: main, integ/* und Tags pruefen vom kalten Stand. Ein aelteres Seed-Paket als Basis (restore-keys) kommt in
+#       free-gates.yml nur ueber den Praefix, den Test-TestStackReleaseRef fuer diese Refs leer laesst; -Incremental steht in keinem
+#       anderen Workflow; bootstrap_test_stack.ps1 verweigert -Incremental selbst auf diesen Refs.
 # Aufruf: .\scripts\ci_tempo_lint.ps1 [-Root <Baum>]   (-Root nur fuer scripts/dev/ci_tempo_lint_test.ps1)
 # Exit-Code = Anzahl Fehler. Kein Netz, kein Docker.
 param([string]$Root)
@@ -34,6 +37,23 @@ foreach ($wf in $Heavy) {
     if (-not $group.Contains("`${{ $Release && format(")) { Fail "${wf}: group nimmt main, integ/* und Tags nicht woertlich aus ($Release)" }
     if ($block -notcontains 'cancel-in-progress: false') { Fail "${wf}: cancel-in-progress muss false sein (ein Lauf eines anderen Branches beendet sonst den laufenden)" }
     if ($block -notcontains 'queue: max') { Fail "${wf}: queue: max fehlt (ohne ersetzt ein neuer Wartender den alten)" }
+}
+
+# --- (S) Seed kalt auf Release-Refs ---------------------------------------------------------------------------------------
+$fg = Join-Path $Root '.github/workflows/free-gates.yml'
+$fgText = if (Test-Path $fg) { [System.IO.File]::ReadAllText($fg, $u8) } else { '' }
+if (-not $fgText.Contains('$prefix = if (Test-TestStackReleaseRef $env:GITHUB_REF) { '''' } else {')) {
+    Fail 'free-gates.yml: der Seed-Praefix (restore-keys) wird nicht ueber Test-TestStackReleaseRef fuer main/integ/Tags geleert'
+}
+foreach ($m in [regex]::Matches($fgText, '(?m)^\s*restore-keys:\s*(.*)$')) {
+    if ($m.Groups[1].Value.Trim() -ne '${{ steps.key.outputs.prefix }}') { Fail "free-gates.yml: restore-keys '$($m.Groups[1].Value.Trim())' statt `${{ steps.key.outputs.prefix }}" }
+}
+foreach ($wf in @(Get-ChildItem (Join-Path $Root '.github/workflows') -Filter *.yml -ErrorAction SilentlyContinue)) {
+    if ($wf.Name -ne 'free-gates.yml' -and [System.IO.File]::ReadAllText($wf.FullName, $u8).Contains('-Incremental')) { Fail "$($wf.Name): -Incremental nur im Seed-Job von free-gates.yml" }
+}
+$boot = Join-Path $Root 'scripts/dev/bootstrap_test_stack.ps1'
+if (-not (Test-Path $boot) -or -not [System.IO.File]::ReadAllText($boot, $u8).Contains('if ($Incremental -and (Test-TestStackReleaseRef $env:GITHUB_REF)) { throw')) {
+    Fail 'bootstrap_test_stack.ps1: die Sperre gegen -Incremental auf main/integ/Tags fehlt'
 }
 
 if ($fails) { Write-Host "ci_tempo_lint: $fails Fehler" -ForegroundColor Red } else { Write-Host 'ci_tempo_lint: gruen' -ForegroundColor Green }

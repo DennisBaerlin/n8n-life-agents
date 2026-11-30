@@ -86,7 +86,7 @@ der alte Bot an diesen Server angebunden.
 EOF
     exit 1
   fi
-  [ -e "$(lifeagents_version_marker)" ] || die "Keine installierte Instanz gefunden ($(lifeagents_version_marker) fehlt) — erst installieren (install.sh) bzw. nach einem Deinstallieren wiederherstellen ('lifeagents update')."
+  [ -e "$(lifeagents_version_marker)" ] || die "Keine installierte Instanz gefunden ($(lifeagents_version_marker) fehlt) — erst einrichten (setup.sh oder Start-App)."
   _pkg_resolve_env   # N8N_DB_NAME/N8N_API_KEY/… — die Owner-Skelett-Pruefung (_host_editable_keys) braucht die DB
   load_install_env   # die gespeicherten Antworten aus core.env (sonst saehe alles leer aus)
   ensure_gum

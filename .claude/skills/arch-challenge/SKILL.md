@@ -10,7 +10,7 @@ Benennung und Mechanik folgen dem etablierten Standard; eine Abweichung braucht 
 ## Ablauf
 
 1. **Scope:** die Entscheidung (oder Oberfläche), Ist-Stand und Problem in 2–3 Sätzen.
-2. **Research-Pass (ein Sonnet-Subagent mit Web):** „Wie lösen etablierte OSS-Projekte / der State of the Art dieses Problem?" Je Einwand: ein konkreter externer Beleg (Projekt, offizielle Doku, RFC), die benannte Sonderlocke und eine Umbau-Skizze. Ohne Beleg zählt ein Einwand nicht.
+2. **Research-Pass:** Agent `web-research` mit Entscheidung, Ist-Stand und Problem, ohne private Angaben (er sucht im Web).
 3. **Verdikt im Haupt-Loop** je Einwand, gegen unsere dokumentierten Constraints (CLAUDE.md-Familie, n8n-Quirks, DB-Gesetz, Single-User, Kosten/Privacy):
    - **ADOPT** → konkreter Schritt im Plan dieser Phase (nicht ins private Backlog, wenn er hierher gehört).
    - **REJECT-„bei uns anders"** → Ein-Satz-Notiz in die passende CLAUDE.md, damit der Punkt nicht wiederkommt.

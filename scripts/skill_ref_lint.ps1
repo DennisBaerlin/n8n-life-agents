@@ -6,6 +6,10 @@
 # Dazu je Skill-Ordner: SKILL.md vorhanden, `name:` im Kopf = Ordnername. Kein Verweis ist ein /wort in einem Pfad,
 # einer URL oder Aufzaehlung (a/b). Ein /wort ohne Skill steht in $Allow; eine Ausnahme, die nirgends mehr vorkommt
 # oder selbst ein Skill ist, ist rot.
+# Dazu je Agenten-Datei .claude/agents/<name>.md (Kopf-Felder: https://code.claude.com/docs/en/sub-agents): `name:` =
+# Dateiname, `description:` (<= 300 Zeichen, steht in jeder Session im Kontext), explizites `model:`, keine
+# Schreib-Werkzeuge (`tools:` ohne sie oder `disallowedTools:` mit allen), kein `memory:` (laege im oeffentlichen Repo),
+# <= 10 KB, und eine CLAUDE.md oder SKILL.md nennt `<name>` -- sonst faellt eine Umbenennung nicht auf.
 # Aufruf: .\scripts\skill_ref_lint.ps1 [-Root <Baum>] [-Allow a,b]   (-Root/-Allow nur fuer scripts/dev/skill_ref_lint_test.ps1)
 # Exit-Code = Anzahl Fehler. Kein LLM, kein Netz, kein Docker.
 param([string]$Root, [string]$Allow = (@(
@@ -34,10 +38,41 @@ foreach ($s in $skills) {
     elseif ($name.Groups[1].Value -cne $s.Name) { Fail ".claude/skills/$($s.Name)/SKILL.md: name '$($name.Groups[1].Value)' weicht vom Ordnernamen ab" }
 }
 
+$agents = @()
+$agentRoot = Join-Path $Root '.claude/agents'
+if (Test-Path $agentRoot) { $agents = @(Get-ChildItem $agentRoot -Recurse -File -Filter '*.md') }
+$writeTools = 'Edit', 'Write', 'NotebookEdit'
+function Get-HeadValue([string]$Head, [string]$Key) { [regex]::Match($Head, "(?m)^${Key}:[ \t]*([^\r\n]*?)[ \t]*\r?$").Groups[1].Value }
+foreach ($a in $agents) {
+    $rel = Rel $a.FullName
+    $text = [System.IO.File]::ReadAllText($a.FullName, $u8)
+    $head = [regex]::Match($text, '\A---\r?\n(?s)(.*?)\r?\n---').Groups[1].Value
+    $name = Get-HeadValue $head 'name'
+    if ($name -cne $a.BaseName) { Fail "${rel}: name '$name' weicht vom Dateinamen ab" }
+    $desc = Get-HeadValue $head 'description'
+    if (-not $desc -or $desc -match '^[>|]' -or $desc.Length -gt 300) { Fail "${rel}: description fehlt, ist mehrzeilig oder > 300 Zeichen" }
+    if (@('sonnet', 'opus', 'haiku', 'fable') -cnotcontains (Get-HeadValue $head 'model')) { Fail "${rel}: kein model: (sonnet|opus|haiku|fable) im Kopf" }
+    $tools = @((Get-HeadValue $head 'tools') -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $denied = @((Get-HeadValue $head 'disallowedTools') -split ',' | ForEach-Object { $_.Trim() })
+    # Nur die Komma-Schreibweise: Klammern, Anfuehrungszeichen oder '*' liessen ein Schreib-Werkzeug unerkannt durch.
+    $odd = @(@($tools) + @($denied) | Where-Object { $_ -and $_ -notmatch '^\w+$' })
+    if ($odd.Count) { Fail "${rel}: Werkzeug-Liste nur als 'Name, Name' ($($odd -join ' '))" }
+    if ($tools.Count) { $open = @($writeTools | Where-Object { $tools -ccontains $_ }) }
+    else { $open = @($writeTools | Where-Object { $denied -cnotcontains $_ }) }
+    if ($open.Count) { Fail "${rel}: Schreib-Werkzeug offen ($($open -join ', ')) -> tools: ohne sie oder disallowedTools: mit allen" }
+    if ($head -match '(?m)^memory:') { Fail "${rel}: memory: legt ein Agenten-Gedaechtnis ins oeffentliche Repo" }
+    if ($u8.GetByteCount($text.Replace("`r", '')) -gt 10KB) { Fail "${rel}: > 10 KB" }
+}
+
 # CLAUDE.md liegen in jedem Ordner: nur die getrackten (ohne .git, im Wegwerf-Baum, alle).
 $files = @()
 if (Test-Path (Join-Path $Root '.git')) { $files = @(git -C $Root ls-files -- 'CLAUDE.md' '*/CLAUDE.md' | ForEach-Object { Join-Path $Root $_ }) }
 else { $files = @(Get-ChildItem $Root -Recurse -File -Filter 'CLAUDE.md' | ForEach-Object { $_.FullName }) }
+$callerText = (@($files) + @($skills | ForEach-Object { Join-Path $_.FullName 'SKILL.md' }) |
+        Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { [System.IO.File]::ReadAllText($_, $u8) }) -join "`n"
+foreach ($a in $agents) {
+    if (-not $callerText.Contains('`' + $a.BaseName + '`')) { Fail "$(Rel $a.FullName): kein Aufrufer (keine CLAUDE.md und kein Skill nennt ``$($a.BaseName)``)" }
+}
 foreach ($rel in 'AGENTS.md', 'docs/reference/sessions.md', 'docs/reference/ui.md') {
     $p = Join-Path $Root $rel
     if (Test-Path -LiteralPath $p) { $files += $p }
@@ -73,6 +108,6 @@ foreach ($a in $allowed) {
     elseif (-not $used[$a]) { Fail "Ausnahme '$a' kommt nirgends mehr vor -> aus `$Allow streichen" }
 }
 
-if ($fails -eq 0) { Write-Host "skill_ref_lint: OK ($($skills.Count) Skill(s), $refs Verweis(e) in $($files.Count) Datei(en))" -ForegroundColor Green }
+if ($fails -eq 0) { Write-Host "skill_ref_lint: OK ($($skills.Count) Skill(s), $($agents.Count) Agent(en), $refs Verweis(e) in $($files.Count) Datei(en))" -ForegroundColor Green }
 else { Write-Host "skill_ref_lint: $fails Fehler" -ForegroundColor Red }
 exit $fails

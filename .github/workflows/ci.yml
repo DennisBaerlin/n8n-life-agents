@@ -132,6 +132,19 @@ jobs:
         shell: pwsh
         run: ./scripts/dev/card_render_test.ps1
 
+      # Gegenprobe des Filter-Umschlags (scripts/lib/test_filter_hit.ps1) im echten Container: ein Filter ohne Treffer ist rot
+      # (Exit 3) statt null Tests gruen, ein treffender Filter bleibt gruen.
+      - name: Card filter without a match turns red (exit 3)
+        shell: pwsh
+        run: |
+          ./scripts/dev/card_render_test.ps1 -Filter 'gibt_es_nicht_xq7'
+          if ($LASTEXITCODE -ne 3) { Write-Host "::error::Filter ohne Treffer: erwartet Exit 3, bekam $LASTEXITCODE"; exit 1 }
+          exit 0
+
+      - name: Card filter with a real test name stays green
+        shell: pwsh
+        run: ./scripts/dev/card_render_test.ps1 -Filter 'Sparziel-Balken'
+
   # Schwere Pruefungen mit Docker, die vor dem Push nicht mehr laufen (Stufe manual, scripts/ci_prek_shard.ps1 -Elsewhere):
   # schema-upgrade = Schema nach Update gleich Neuinstallation (braucht den letzten stabilen Tag), apt-repo = echte apt-Quelle im
   # debian:12-Container. Der Windows-Runner hat kein Linux-Docker, darum hier.

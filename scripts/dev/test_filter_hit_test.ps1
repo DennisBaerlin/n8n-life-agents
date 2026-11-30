@@ -2,7 +2,7 @@
 # Selbsttest von scripts/lib/test_filter_hit.ps1: der sh-Umschlag um node --test / cargo test laesst einen Lauf ohne Filter
 # unveraendert, macht einen Filter ohne bestandenen Test rot (Exit 3, Filter in der Meldung) und laesst treffende Filter und echte
 # Fehler durch (Gegenprobe). Laeuft die erzeugte Zeile in einer echten POSIX-Shell (Git-Bash bzw. sh auf Linux), kein Docker.
-# Dazu statisch: die drei Container-Treiber nutzen den Umschlag.
+# Dazu statisch: card_render_test nutzt den Umschlag, ci.yml faehrt die Gegenprobe im Container.
 # Usage: .\scripts\dev\test_filter_hit_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\lib\test_filter_hit.ps1')
@@ -59,12 +59,13 @@ Check 'ungueltiger Variablen-Name wirft' $threw ''
 $line = New-FilterHitShell -Command 'node --test "$X"' -FilterVar 'TFH_FILTER' -PassPattern $node
 Check 'Rueckgabe ohne doppelte Anfuehrungszeichen (PS 5.1 an docker.exe)' (-not $line.Contains('"')) $line
 
-# Verdrahtung: jeder Container-Treiber mit Namens-Filter nutzt den Umschlag.
+# Verdrahtung: card_render_test nutzt den Umschlag, und der CI-Job card-render prueft beide Richtungen im echten Container.
 $u8 = New-Object System.Text.UTF8Encoding($false)
-foreach ($f in 'card_render_test.ps1', 'wizard_test.ps1', 'test_desktop_core.ps1') {
-    $src = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot $f), $u8)
-    Check "$f nutzt New-FilterHitShell" ($src -match 'test_filter_hit\.ps1' -and $src -match 'New-FilterHitShell') ''
-}
+$src = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'card_render_test.ps1'), $u8)
+Check 'card_render_test.ps1 nutzt New-FilterHitShell' ($src -match 'test_filter_hit\.ps1' -and $src -match 'New-FilterHitShell') ''
+$ci = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\.github\workflows\ci.yml'), $u8)
+Check 'ci.yml: Filter ohne Treffer erwartet Exit 3' ($ci -match "card_render_test\.ps1 -Filter '[^']+'\s+if \(\`$LASTEXITCODE -ne 3\)") ''
+Check 'ci.yml: Filter mit echtem Testnamen laeuft' ($ci -match "run: \./scripts/dev/card_render_test\.ps1 -Filter '[^']+'") ''
 
 Write-Host ''
 if ($fails) { Write-Host "$fails Fall/Faelle rot." -ForegroundColor Red } else { Write-Host 'Alle Faelle gruen.' -ForegroundColor Green }

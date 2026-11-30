@@ -3,7 +3,8 @@
 # Umgebungsvariable des Filters leer, laeuft der Befehl unveraendert. Sonst muss seine Ausgabe eine Zeile mit mindestens einem
 # bestandenen Test tragen (PassPattern), sonst Exit 3 mit dem Filter in der Meldung. Grund: node --test --test-name-pattern und
 # cargo test <filter> enden mit Exit 0, wenn das Muster nichts trifft; ein Tippfehler lief so null Tests und meldete gruen.
-# Nutzer: scripts/dev/card_render_test.ps1, wizard_test.ps1, test_desktop_core.ps1. Test: scripts/dev/test_filter_hit_test.ps1.
+# Nutzer: scripts/dev/card_render_test.ps1 (Gegenprobe im echten Container: Job card-render in ci.yml). Ein weiterer Treiber nutzt
+# ihn nur mit demselben Schritt-Paar in seinem CI-Job (wizard_test/test_desktop_core: Kopf). Test: scripts/dev/test_filter_hit_test.ps1.
 # Rueckgabe ist `echo <base64> | base64 -d | sh`: Windows PowerShell 5.1 reicht eingebettete doppelte Anfuehrungszeichen nicht
 # korrekt an docker.exe weiter (ein Argument mit Leerzeichen zerfiele), base64 enthaelt keine. POSIX-sh (busybox in node:alpine):
 # kein PIPESTATUS, darum der Exit-Code ueber eine Datei.

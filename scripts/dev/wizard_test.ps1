@@ -11,7 +11,9 @@
 #   -Container wizardtest-xx                           eigener Containername je Session/Worktree (Standard: $env:WIZARDTEST_CONTAINER,
 #                                                      sonst wizardtest-<pid>)
 #   -Verbose                                           zeigt Bild und Container
-# Exit = Exit-Code von node --test (0 = gruen).
+# Exit = Exit-Code von node --test (0 = gruen). Achtung: ein -Filter ohne Treffer endet ebenfalls mit 0 (node meldet "pass 0");
+# die Zahl der bestandenen Tests in der Ausgabe pruefen. Bewusst ohne den Filter-Umschlag scripts/lib/test_filter_hit.ps1: die CI
+# faehrt node direkt (Job wizard in ci.yml), dieser lokale Umschlag haette dort keine Gegenprobe im Container.
 param([string]$Filter = '', [string]$Image = '', [string]$Container = '', [switch]$Verbose)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
@@ -19,13 +21,11 @@ $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not $Container) { $Container = if ($env:WIZARDTEST_CONTAINER) { $env:WIZARDTEST_CONTAINER } else { "wizardtest-$PID" } }
 . (Join-Path $PSScriptRoot 'lib\wizard_preview.ps1')
 if (-not $Image) { $Image = Get-WizardTestImage $RepoRoot }
-# Filter als Umgebungsvariable, nie in den Shell-Text geklebt; ohne Treffer rot (Exit 3) statt null Tests gruen
-# (scripts/lib/test_filter_hit.ps1).
-. (Join-Path $RepoRoot 'scripts\lib\test_filter_hit.ps1')
-$cmd = New-FilterHitShell -FilterVar 'WIZARD_FILTER' -PassPattern $NodeTestPassPattern `
-    -Command 'cd /repo && node --test --test-concurrency=1 ${WIZARD_FILTER:+--test-name-pattern="$WIZARD_FILTER"} tests/wizard/*.test.js'
+$cmd = 'cd /repo && node --test --test-concurrency=1'
+if ($Filter) { $cmd += " --test-name-pattern='$Filter'" }
+$cmd += ' tests/wizard/*.test.js'
 if ($Verbose) { Write-Host "  Image $Image, Container $Container" -ForegroundColor DarkGray }
-Invoke-WizardContainer $Container @('--entrypoint', 'bash', '-e', "WIZARD_FILTER=$Filter", '-v', "${RepoRoot}:/repo:ro", $Image, '-c', $cmd)
+Invoke-WizardContainer $Container @('--entrypoint', 'bash', '-v', "${RepoRoot}:/repo:ro", $Image, '-c', $cmd)
 $code = $LASTEXITCODE
 if ($code -eq 0) { Write-Host '  [PASS] wizard_test' -ForegroundColor Green } else { Write-Host "  [FAIL] wizard_test (Exit $code)" -ForegroundColor Red }
 exit $code

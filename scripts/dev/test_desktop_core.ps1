@@ -8,6 +8,9 @@
 # Container- und Volume-Namen pro Session: $env:DESKTOPTEST_PREFIX (Standard 'di6'); Volumes <prefix>-cargo/-target
 # bleiben fuer schnelle Folgelaeufe stehen, Abbau mit -Down.
 # Voraussetzung: Docker (Image rust:1-slim-bookworm wird bei Bedarf geladen). Exit-Code = der von cargo bzw. clippy; -Down: 0.
+# Achtung: ein -Filter ohne Treffer endet ebenfalls mit 0 (cargo meldet "0 passed ... filtered out"); die Zahl pruefen. Bewusst
+# ohne den Filter-Umschlag scripts/lib/test_filter_hit.ps1: die CI faehrt cargo direkt (desktop-build.yml, Job core), eine
+# Gegenprobe im Container kostete dort einen zweiten Rust-Bau.
 param([string]$Filter = '', [switch]$Lint, [switch]$Down)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
@@ -21,13 +24,11 @@ if ($Down) {
 }
 # Ganzes Repo nur lesend: Die Bibliothek liest den Textkatalog packages/core/locales/*.json beim Bau ein (texts.rs).
 $src = (Resolve-Path $RepoRoot).Path
-# Filter als Umgebungsvariable; ohne Treffer rot (Exit 3) statt "0 passed" gruen (scripts/lib/test_filter_hit.ps1).
-. (Join-Path $RepoRoot 'scripts\lib\test_filter_hit.ps1')
-$cmd = New-FilterHitShell -FilterVar 'DESKTOP_FILTER' -PassPattern $CargoTestPassPattern -Command 'cargo test --quiet ${DESKTOP_FILTER:+"$DESKTOP_FILTER"}'
-if ($Lint) { $cmd = "rustup component add rustfmt clippy >/dev/null 2>&1; { cargo fmt --check && cargo clippy --all-targets --quiet -- -D warnings; } || exit `$?; $cmd" }
+$cmd = "cargo test --quiet $Filter"
+if ($Lint) { $cmd = "rustup component add rustfmt clippy >/dev/null 2>&1; cargo fmt --check && cargo clippy --all-targets --quiet -- -D warnings && $cmd" }
 # Image vorab laden: Laedt erst `docker run` es, schreibt Docker "Unable to find image" auf stderr, und unter
 # ErrorActionPreference Stop bricht PowerShell 5.1 den Lauf ab, sobald die Ausgabe umgeleitet ist.
 if (-not (docker images -q $image)) { docker pull -q $image | Out-Null }
 docker run --rm --name "$prefix-rust" -v "${src}:/repo:ro" -v "${prefix}-cargo:/usr/local/cargo/registry" -v "${prefix}-target:/target" `
-    -e CARGO_TARGET_DIR=/target -e "DESKTOP_FILTER=$Filter" -w /repo/provisioning/desktop/core $image sh -c $cmd
+    -e CARGO_TARGET_DIR=/target -w /repo/provisioning/desktop/core $image sh -c $cmd
 exit $LASTEXITCODE

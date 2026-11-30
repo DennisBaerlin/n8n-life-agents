@@ -883,7 +883,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_filter_hit_test.ps1
         pass_filenames: false
-        files: ^scripts/(lib/test_filter_hit|lib/hook_runner|dev/test_filter_hit_test|dev/card_render_test|dev/wizard_test|dev/test_desktop_core)\.ps1$
+        files: ^(scripts/(lib/test_filter_hit|lib/hook_runner|dev/test_filter_hit_test|dev/card_render_test)\.ps1|\.github/workflows/ci\.yml)$
 
       - id: test-capacity-test
         priority: 10

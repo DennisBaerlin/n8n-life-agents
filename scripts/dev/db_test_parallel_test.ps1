@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # Bausteine des parallelen db_test (scripts/lib/db_test_parallel.ps1) an erfundenen Dateien und stderr-Zeilen: Marker mit
 # Zeitstempel, Urteil je Test (PASS, ERROR, Session-Abbruch), Gewichte, Verteilung auf Teile (jede Datei genau einmal, schwere
-# zuerst), Zahl der Worker. Kein Docker, kein psql. Die echte Gegenprobe (seriell gegen parallel) faehrt db_test.ps1 -CrossCheck.
+# zuerst), Zahl der Worker, Dateiauswahl zum Filter (auch db_test.ps1 selbst mit Filter ohne Treffer). Kein Docker, kein psql. Die echte Gegenprobe (seriell gegen parallel) faehrt db_test.ps1 -CrossCheck.
 # Usage: .\scripts\dev\db_test_parallel_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -65,6 +65,37 @@ Check 'Speicher deckelt' ((Get-DbTestWorkerCount -Cpu 12 -MemBytes 2GB -Tests 70
 Check 'Obergrenze ohne Einstellung' ((Get-DbTestWorkerCount -Cpu 64 -MemBytes 64GB -Tests 700) -eq 8) ''
 Check 'Filter-Lauf mit wenigen Dateien = 1 Worker' ((Get-DbTestWorkerCount -Cpu 12 -MemBytes 8GB -Tests 5) -eq 1) ''
 Check 'Docker unbekannt = 1 Worker' ((Get-DbTestWorkerCount -Cpu 0 -Tests 700) -eq 1) ''
+
+# Dateiauswahl: jedes Muster muss treffen (Tippfehler = rot statt null Tests gruen); Gegenprobe: treffende Muster laufen,
+# ein Paket-Ordner zaehlt nicht als Treffer, doppelte Treffer zaehlen einmal.
+$sel = Join-Path ([System.IO.Path]::GetTempPath()) ('dbtsel_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory (Join-Path $sel 'estate') -Force | Out-Null
+foreach ($f in 'estate\test_estate_a.sql', 'estate\test_loan_b.sql', 'test_cross_c.sql') { Set-Content (Join-Path $sel $f) '-- x' }
+function Get-SelError([string[]]$F) { try { [void](Resolve-DbTestFiles -TestDir $sel -Filter $F); '' } catch { "$($_.Exception.Message)" } }
+$got = @(Resolve-DbTestFiles -TestDir $sel -Filter 'test_*.sql')
+Check 'Auswahl: Standard-Muster trifft alle Dateien' ($got.Count -eq 3) "$($got.Count)"
+$got = @(Resolve-DbTestFiles -TestDir $sel -Filter '*loan*,*estate*')
+Check 'Auswahl: zwei Muster = Vereinigung, Ordner estate kein Treffer' ($got.Count -eq 2 -and -not @($got | Where-Object { $_.PSIsContainer }).Count) "$($got.Name -join ',')"
+$got = @(Resolve-DbTestFiles -TestDir $sel -Filter @('*loan*', 'test_loan*'))
+Check 'Auswahl: doppelter Treffer zaehlt einmal' ($got.Count -eq 1) "$($got.Count)"
+$e = Get-SelError 'test_nope*'
+Check 'Auswahl: Muster ohne Treffer wirft mit dem Muster' ($e -match "Filter 'test_nope\*' trifft keine Test-Datei") $e
+$e = Get-SelError '*loan*,*tippfehler*'
+Check 'Auswahl: ein Muster der Liste ohne Treffer wirft' ($e -match "'\*tippfehler\*'") $e
+$e = Get-SelError ' , '
+Check 'Auswahl: leerer Filter wirft' ($e -match 'leer') $e
+Remove-Item $sel -Recurse -Force
+# Ende zu Ende: db_test endet vor dem Container mit Exit 1 (kein Docker noetig). Eigener Container-Name und Sperr-Ordner: ein
+# paralleler echter Lauf auf der Test-DB des Aufrufers haelt sonst deren Sperre.
+$dbt = Join-Path $PSScriptRoot '..\db_test.ps1'
+$keep = @{ C = $env:DBTEST_CONTAINER; D = $env:TEST_CONTAINER_LOCK_DIR }
+$lockDir = Join-Path ([System.IO.Path]::GetTempPath()) ('dbtsel_lock_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+try {
+    $env:DBTEST_CONTAINER = 'dbtsel-' + $PID; $env:TEST_CONTAINER_LOCK_DIR = $lockDir
+    $out = & pwsh -NoProfile -ExecutionPolicy Bypass -File $dbt -Filter 'test_gibt_es_nicht_*' *>&1 | Out-String
+    $code = $LASTEXITCODE
+} finally { $env:DBTEST_CONTAINER = $keep.C; $env:TEST_CONTAINER_LOCK_DIR = $keep.D; Remove-Item $lockDir -Recurse -Force -ErrorAction SilentlyContinue }
+Check 'db_test: Filter ohne Treffer = Exit 1 mit Meldung' ($code -eq 1 -and $out -match "Filter 'test_gibt_es_nicht_\*' trifft keine Test-Datei") "exit=$code"
 
 Write-Host ''
 if ($fails) { Write-Host "$fails Fall/Faelle rot." -ForegroundColor Red } else { Write-Host 'Alle Faelle gruen.' -ForegroundColor Green }

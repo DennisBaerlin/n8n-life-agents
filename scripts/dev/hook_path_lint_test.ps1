@@ -130,6 +130,31 @@ Test-Case 'Hook ohne Eintrag in settings.json ist rot' @{
     $S = New-Settings 'echo hallo'
     $H = $script; $T = $testBody; $C = $wired
 } $true 'steht in keinem Kommando' -Bare
+$G = '.claude/hooks/gate.sh'
+$V = '.claude/hooks/lib/disp.ps1'
+$gateTest = "$testBody`nCopy-Item '.claude\hooks\gate.sh'`nCopy-Item '.claude\hooks\lib\disp.ps1'"
+Test-Case 'Waechter hinter eingebundenem Verteiler ist gruen' @{
+    $S = New-Settings "source `"`$CLAUDE_PROJECT_DIR/$G`" shell"
+    $G = 'powershell -File "$d/lib/disp.ps1"'; $V = "`$g = @('guard.ps1')"
+    $H = $script; $T = $gateTest; $C = $wired
+} $false '' -Bare
+Test-Case 'Waechter nur im Kommentar des Verteilers ist rot' @{
+    $S = New-Settings "source `"`$CLAUDE_PROJECT_DIR/$G`" shell"
+    $G = 'powershell -File "$d/lib/disp.ps1"'; $V = "# 'guard.ps1'`n`$g = 1"
+    $H = $script; $T = $gateTest; $C = $wired
+} $true 'steht in keinem Kommando' -Bare
+# (H) git init/config in Tests und Hooks erst nach geleerter git-Umgebung.
+$GT = 'scripts/dev/repo_test.ps1'   # lint-ignore: erfundene Datei im Wegwerf-Baum
+$clear = ". (Join-Path `$PSScriptRoot '..\lib\git_sandbox.ps1')`nClear-GitEnvironment"
+Test-Case 'git init ohne Clear-GitEnvironment ist rot'   @{ $S = $ok; $GT = "& git -C `$tmp init -q" } $true 'git init/config ohne' -Bare
+Test-Case 'git -c x config ohne Clear ist rot'           @{ $S = $ok; $GT = "git -c a=b -C `"`$t`" config user.name t" } $true 'repo_test.ps1:1' -Bare
+Test-Case 'git init nach Clear-GitEnvironment ist gruen'  @{ $S = $ok; $GT = "$clear`ngit -C `$tmp init -q" } $false '' -Bare
+Test-Case 'Initialize-GitSandbox vor git config ist gruen' @{ $S = $ok; $GT = "Initialize-GitSandbox `$tmp`ngit -C `$tmp config user.name t" } $false '' -Bare
+Test-Case 'Clear erst nach git init ist rot'             @{ $S = $ok; $GT = "git init -q`n$clear" } $true 'repo_test.ps1:1' -Bare
+Test-Case 'Clear nur im Kommentar ist rot'               @{ $S = $ok; $GT = "# Clear-GitEnvironment`ngit init -q" } $true 'repo_test.ps1:2' -Bare
+Test-Case 'Commit-Message init ist gruen'                @{ $S = $ok; $GT = "git -C `$m -c user.name=t commit -q --allow-empty -m init" } $false '' -Bare
+Test-Case 'Ausnahme-Marke ist gruen'                     @{ $S = $ok; $GT = "git config --get core.worktree   # git-env: ok liest nur" } $false '' -Bare
+Test-Case 'git config im Hook ohne Clear ist rot'        @{ $S = New-Settings "$ps `"`$CLAUDE_PROJECT_DIR/$H`""; $H = "git config core.x y"; $T = $testBody; $C = $wired } $true 'guard.ps1:1' -Bare
 Test-Case 'Hook ohne Test ist rot' @{
     $S = $registered; $H = $script; $C = $wired
 } $true 'kein Test in scripts/dev' -Bare

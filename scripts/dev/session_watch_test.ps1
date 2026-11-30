@@ -280,6 +280,24 @@ try {
     Check '13a_keine_pfade_urls_koeder' ($r.out -notmatch 'KOEDER' -and $r.out -notmatch '://' -and $r.out -notmatch '[A-Za-z]:\\' -and (Line $r 'beta')) $r
     Check '13b_titel_nur_auf_wunsch' ($r.out -notmatch 'Titel beta' -and (Run-Watch $s @{ Titles = $true }).out -match 'Titel beta') $r
 
+    # 15: Berechtigungs-Modus gegen den der Leitung (ihr Zettel unter ihrer cliSessionId)
+    $s = New-Scenario
+    Add-Session $s 'lead'
+    foreach ($n in 'beta', 'gamma', 'delta') { Add-Session $s $n; Add-Note $s $n 'done' 1 1 }
+    foreach ($m in @(@('lead', 'auto'), @('beta', 'acceptEdits'), @('gamma', 'auto'), @('delta', 'x y'))) {
+        $f = Join-Path $s.root "status\cli-$($m[0]).json"
+        $o = if (Test-Path $f) { [IO.File]::ReadAllText($f) | ConvertFrom-Json } else { [pscustomobject]@{ state = 'working'; since = (Iso 1); last_beat = (Iso 1) } }
+        $o | Add-Member -NotePropertyName mode -NotePropertyValue $m[1] -Force
+        SaveJson $f $o
+    }
+    $r = Run-Watch $s
+    Check '15a_abweichender_modus_markiert' ((Line $r 'beta') -match 'Modus acceptEdits \(Leitung auto\)') $r
+    Check '15b_gleicher_modus_ohne_hinweis' ((Line $r 'gamma') -and (Line $r 'gamma') -notmatch 'Modus') $r
+    Check '15c_unerwarteter_modus_nicht_gezeigt' ((Line $r 'delta') -and (Line $r 'delta') -notmatch 'Modus') $r
+    Check '15d_leitung_nicht_beobachtet' ($r.out -notmatch '\slead\s') $r
+    Remove-Item (Join-Path $s.root 'status\cli-lead.json')
+    Check '15e_ohne_leitungs_zettel_kein_hinweis' ((Run-Watch $s).out -notmatch 'Modus') $r
+
     # 14: nur lesend
     $bad = 'Stop-Process', 'taskkill', '\.Kill\(', 'Stop-Service', 'Stop-Job', 'docker\s+(stop|rm|kill)', 'Invoke-CimMethod', '\bkill\s'
     $text = @($Script, $Lib) | Where-Object { Test-Path $_ } | ForEach-Object { [IO.File]::ReadAllText($_) }

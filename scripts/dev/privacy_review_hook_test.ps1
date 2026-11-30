@@ -3,6 +3,8 @@
 # scripts/privacy_review_stamp.ps1, alle als Kopie in einem Wegwerf-Repo mit Wegwerf-Remote. Kein Substrat, keine Kosten, kein Netz.
 # Alle Werte sind erfunden. prek startet ihn, sobald eine der Dateien sich aendert. Mit prek (Resolve-Prek) zusaetzlich der echte
 # Release-Ablauf per git push gegen das Wegwerf-Remote; ohne prek entfaellt dieser Teil (skip).
+# Der Hook laeuft wie in settings.json ueber .claude/hooks/guard_gate.sh und lib/guard_dispatch.ps1 (Pflicht-Nachweis:
+# kein Sperr-Fall faellt am Tor durch; scripts/lib/hook_runner.ps1, braucht Git-Bash). HOOK_VIA_GATE=0: direkt.
 # Usage:  .\scripts\dev\privacy_review_hook_test.ps1
 # Exit-Code = Anzahl Fehler.
 . (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
@@ -10,11 +12,13 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $u8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+. (Join-Path $PSScriptRoot '..\lib\hook_runner.ps1')
 Clear-GitEnvironment
+Set-HookTestContainerEnv
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 $id = [guid]::NewGuid().ToString('N').Substring(0, 12)
-$sandbox = Join-Path $env:TEMP "privacy_review_hook_$id"
-$bare = Join-Path $env:TEMP "privacy_review_remote_$id"
+$sandbox = Join-Path $env:TEMP "privrev_hook_$id"
+$bare = Join-Path $env:TEMP "privrev_remote_$id"
 New-Item -ItemType Directory -Force $sandbox, $bare | Out-Null
 $failed = 0
 
@@ -26,7 +30,7 @@ function New-SandboxCommit([string]$Message, [string]$Line = $Message) {
 Initialize-GitSandbox $sandbox
 Invoke-SandboxGit @('init', '-q', '--bare', '-b', 'main', $bare)
 New-Item -ItemType Directory -Force (Join-Path $sandbox '.claude\hooks'), (Join-Path $sandbox 'scripts') | Out-Null
-Copy-Item (Join-Path $repo '.claude\hooks\dev_cycle_guard.ps1') (Join-Path $sandbox '.claude\hooks\')
+Copy-HookSet (Join-Path $sandbox '.claude\hooks') @('dev_cycle_guard.ps1')
 foreach ($name in 'privacy_lint.ps1', 'owner_fact_lint.ps1', 'privacy_outgoing.ps1', 'privacy_review_stamp.ps1', 'release_pin_guard.ps1', 'main_push_guard.ps1',
     'lib\owner_machine.ps1', 'lib\ui_text_review.ps1', 'lib\release_images.ps1', 'lib\hash.ps1', 'lib\ci_wait.ps1', 'lib\main_push.ps1', 'lib\github_runs.ps1') {
     $dst = Join-Path $sandbox "scripts\$name"
@@ -52,14 +56,7 @@ $stampDir = Join-Path $sandbox '.local\privacy_review_stamps'
 
 function Get-HookOutput([string]$Command) {
     $payload = @{ tool_name = 'Bash'; tool_input = @{ command = $Command }; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 5
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = (Get-Process -Id $PID).Path
-    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$hook`""
-    $psi.WorkingDirectory = $sandbox
-    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
-    $p = [System.Diagnostics.Process]::Start($psi)
-    $p.StandardInput.Write($payload); $p.StandardInput.Close()
-    $out = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
+    $out = Invoke-HookProcess -Hook $hook -Payload $payload -Tool 'Bash' -WorkingDirectory $sandbox
     return $out
 }
 function Test-Denied([string]$Command) {
@@ -201,6 +198,63 @@ Assert-Case 'Lokaler Tag gesperrt'            $true  'gh release create v1.0.0'
 Invoke-SandboxGit @('push', '-q', 'origin', 'v1.0.0')
 Assert-Case 'Tag und Commits oeffentlich: frei' $false 'gh release create v1.0.0'
 Assert-Case 'gh release view frei'            $false 'gh release view v1.0.0'
+
+Write-Host 'Push nur mit eigenen Test-Containern:'
+$noEnv = @{ N8NTEST_CONTAINER = ''; N8NTEST_PORT = ''; DBTEST_CONTAINER = ''; DBTEST_PG_PORT = '' }
+function Get-ContainerVerdict([string]$Command) {
+    $p = @{ tool_name = 'Bash'; tool_input = @{ command = $Command }; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 5
+    $out = Invoke-HookProcess -Hook $hook -Payload $p -Tool 'Bash' -Env $noEnv -WorkingDirectory $sandbox
+    if ($out -match '"permissionDecision":"deny"' -and $out -match 'TEST-CONTAINER') { return 'container' }
+    return 'anders'
+}
+$psVars = "`$env:N8NTEST_CONTAINER = 'a'; `$env:N8NTEST_PORT = '1'; `$env:DBTEST_CONTAINER = 'b'; `$env:DBTEST_PG_PORT = '2'"
+foreach ($c in @(@('ohne Variablen gesperrt', 'container', 'git push origin feat/a'),
+                 @('git -C ohne Variablen gesperrt', 'container', "git -C $sandbox push origin HEAD"),
+                 @('drei von vier gesperrt', 'container', "`$env:N8NTEST_CONTAINER = 'a'; `$env:N8NTEST_PORT = '1'; `$env:DBTEST_CONTAINER = 'b'; git push origin feat/a"),
+                 @('Name nur im Text gesperrt', 'container', 'git push origin feat/a  # N8NTEST_CONTAINER N8NTEST_PORT DBTEST_CONTAINER DBTEST_PG_PORT'),
+                 @('leere Werte gesperrt', 'container', "`$env:N8NTEST_CONTAINER = ''; `$env:N8NTEST_PORT = ''; `$env:DBTEST_CONTAINER = ''; `$env:DBTEST_PG_PORT = ''; git push origin feat/a"),
+                 @('Bash leere Werte gesperrt', 'container', "N8NTEST_CONTAINER='' N8NTEST_PORT='' DBTEST_CONTAINER='' DBTEST_PG_PORT='' git push origin feat/a"),
+                 @('$null gesperrt', 'container', "`$env:N8NTEST_CONTAINER = `$null; `$env:N8NTEST_PORT = '1'; `$env:DBTEST_CONTAINER = 'b'; `$env:DBTEST_PG_PORT = '2'; git push origin feat/a"),
+                 @('Loesch-Push frei', 'anders', 'git push origin --delete feat/alt'),
+                 @('Loesch-Push mit :ziel frei', 'anders', 'git push origin :feat/alt'),
+                 @('PowerShell-Zuweisungen frei', 'anders', "$psVars; git push origin feat/a"),
+                 @('Bash-Praefix frei', 'anders', 'N8NTEST_CONTAINER=a N8NTEST_PORT=1 DBTEST_CONTAINER=b DBTEST_PG_PORT=2 git push origin feat/a'),
+                 @('ohne Push frei', 'anders', 'git status'))) {
+    $v = Get-ContainerVerdict $c[2]
+    Assert-True "Container: $($c[0])" ($v -eq $c[1])
+}
+Assert-True 'Container: geerbte Umgebung genuegt' (-not ((Invoke-HookProcess -Hook $hook -Payload (@{ tool_name = 'Bash'; tool_input = @{ command = 'git push origin feat/a' }; cwd = $sandbox } | ConvertTo-Json -Compress) -Tool 'Bash' -WorkingDirectory $sandbox) -match 'TEST-CONTAINER'))
+
+Write-Host 'Pruefstempel nur ueber sein Skript:'
+Assert-Case 'Stempel per Umleitung'           $true  "echo {} > .local/privacy_review_stamps/$('a' * 64).json"
+Assert-Case 'Stempel per Copy-Item'           $true  'Copy-Item x.json .local\PRIVACY_REVIEW_STAMPS\'
+Assert-Case 'Stempel-Ordner lesen'            $true  'ls .local/privacy_review_stamps'
+Assert-Case 'Laien-Stempel per Umleitung'     $true  'echo {} > .local/ui_text_review_stamps/abc.json'
+Assert-Case 'Stempel per Glob'                $true  'cp /tmp/x.json .local/privacy_review_stamp*/'
+Assert-Case 'Stempel per zusammengesetztem Namen' $true "Copy-Item x.json (Join-Path .local ('privacy_review_' + 'stamps'))"
+Assert-Case 'Schreiben nach .local mit Platzhalter' $true 'cp x.json .local/priv*/a.json'
+Assert-Case 'Schreiben nach .local mit Variable'  $true "Copy-Item x.json `"`$root\.local\`$d\a.json`""
+Assert-Case '.local lesen mit Platzhalter frei'   $false 'ls .local/*.md'
+Assert-Case 'Datenschutz-Hook-Test frei'      $false '.\scripts\dev\privacy_review_hook_test.ps1'
+Assert-Case 'Kurzname per Umleitung'          $true  'echo {} > .local/PRIVAC~1/a.json'
+Assert-Case 'Stempel-Skript in Commit-Message frei' $false 'git commit -m "fix privacy_review_stamp args"'
+Assert-Case '.local schreiben, $ anderswo frei' $false "Add-Content .local\BACKLOG.md `"`$note`""
+Assert-Case 'Umleitung nach .local mit $env frei' $false "`$env:DBTEST_CONTAINER = 'x'; .\scripts\db_test.ps1 > C:\r\.local\dbtest.log"
+Assert-Case 'Join-Path auf .local mit Variable gesperrt' $true "Copy-Item x.json (Join-Path .local `$d)"
+Assert-Case 'Laien-Stempel-Skript frei'       $false '.\scripts\ui_text_review_stamp.ps1 -Ref HEAD'
+Assert-Case 'Stempel-Skript frei'             $false '.\scripts\privacy_review_stamp.ps1 -Ref HEAD'
+Assert-Case 'Stempel-Pruefung frei'           $false '.\scripts\privacy_outgoing.ps1 -Check'
+function Test-RawDenied([string]$Tool, [string]$Payload) {
+    return (Invoke-HookProcess -Hook $hook -Payload $Payload -Tool $Tool -WorkingDirectory $sandbox) -match '"permissionDecision":"deny"'
+}
+function New-FilePayload([string]$Tool, [string]$Path) { @{ tool_name = $Tool; tool_input = @{ file_path = $Path; content = '{}' }; cwd = $sandbox } | ConvertTo-Json -Compress }
+Assert-True 'Stempel per Write gesperrt'      (Test-RawDenied 'Write' (New-FilePayload 'Write' (Join-Path $stampDir 'x.json')))
+Assert-True 'Stempel per Edit gesperrt'       (Test-RawDenied 'Edit' (New-FilePayload 'Edit' (Join-Path $stampDir 'x.json')))
+Assert-True 'Kurzname per Write gesperrt'     (Test-RawDenied 'Write' (New-FilePayload 'Write' (Join-Path $sandbox '.local\PRIVAC~1\x.json')))
+Assert-True 'Laien-Stempel-Bericht per Write gesperrt' (Test-RawDenied 'Write' (New-FilePayload 'Write' (Join-Path $sandbox '.local\ui_text_review_stamps\abc.report.md')))
+Assert-True 'Stempel-Skript per Edit frei'    (-not (Test-RawDenied 'Edit' (New-FilePayload 'Edit' (Join-Path $sandbox 'scripts\privacy_review_stamp.ps1'))))
+Assert-True 'kaputte Eingabe mit Stempel-Ordner gesperrt' (Test-RawDenied '' '{kaputt echo x > .local/privacy_review_stamps/a.json')
+Assert-True 'kaputte Eingabe ohne Bezug frei' (-not (Test-RawDenied '' '{kaputt git status'))
 
 Write-Host 'Wie prek pre-push (nur Umgebungsvariablen):'
 Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/b')

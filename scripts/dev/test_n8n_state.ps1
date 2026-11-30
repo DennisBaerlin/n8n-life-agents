@@ -23,7 +23,7 @@
 . (Join-Path $PSScriptRoot '..\lib\n8ntest_state_file.ps1')
 # Namen, Log-Ordner und Attrappen-Ziele des Verbunds (eine Adresse); bringt Invoke-Native (test_common.ps1) mit.
 . (Join-Path $PSScriptRoot '..\lib\test_stack.ps1')
-. (Join-Path $PSScriptRoot '..\lib\dotenv.ps1')
+. (Join-Path $PSScriptRoot '..\lib\dotenv.ps1'); . (Join-Path $PSScriptRoot '..\lib\container_lock.ps1')
 . (Join-Path $PSScriptRoot '..\lib\n8n_workflows.ps1')   # Get-N8nWorkflowList (alle Seiten)
 
 # Read-TestN8nStateJson <pfad> -- die Zustandsdatei als Objekt, $null wenn sie fehlt; unlesbar = Abbruch mit Hinweis.
@@ -191,6 +191,7 @@ function Invoke-TestN8nPsql {
 $script:ClearHitlPendingSql = "DO `$`$ BEGIN IF to_regclass('agent.hitl_pending') IS NOT NULL THEN DELETE FROM agent.hitl_pending; END IF; IF to_regclass('agent.chat_prompts') IS NOT NULL THEN DELETE FROM agent.chat_prompts; END IF; END `$`$;"
 function Clear-HitlPending {
     param([Parameter(Mandatory)][string]$Container)
+    Enter-TestSubstrateLock
     $res = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAc', $script:ClearHitlPendingSql)
     if ($res.Code -ne 0) { throw "Clear-HitlPending fehlgeschlagen: $($res.Output -join "`n")" }
 }
@@ -292,6 +293,7 @@ function Get-MockTelegramRequests {
 # Clear-ContainerLogFiles — Logdateien der Attrappen direkt auf dem Rechner leeren. Gemeinsamer Kern der Clear-Mock*-Helfer.
 function Clear-ContainerLogFiles {
     param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][string[]]$Paths)
+    Enter-TestSubstrateLock
     $target = Get-TestN8nTarget -Container $Container
     foreach ($p in $Paths) { Clear-TestMockLogFile -Path (Resolve-TestMockLogPath -Target $target -LogFile $p) }
 }
@@ -490,6 +492,7 @@ function Get-TestLlmGatewayRestartArgs {
 # Restart-TestLlmGateway -Container <c> -- Gateway neu starten (liest dabei seine Umgebung neu) und warten, bis /__health antwortet.
 function Restart-TestLlmGateway {
     param([Parameter(Mandatory)][string]$Container, [int]$TimeoutSec = 30)
+    Enter-TestSubstrateLock
     $target = Get-TestN8nTarget -Container $Container
     $r = Invoke-Native docker (Get-TestLlmGatewayRestartArgs -Target $target)
     if ($r.Code -ne 0) {
@@ -701,6 +704,7 @@ function Test-TestCronHarness {
 function Start-TestCron {
     param([Parameter(Mandatory)][string]$BridgeUrl, [Parameter(Mandatory)][string]$Secret, [Parameter(Mandatory)][string]$WorkflowId,
           [int]$TimeoutSec = 60)
+    Enter-TestSubstrateLock
     $r = Invoke-RestMethod -Uri "$BridgeUrl/webhook/cron-run-test" -Method Post -Headers @{ 'X-Test-Auth' = $Secret } `
         -ContentType 'application/json; charset=utf-8' -TimeoutSec $TimeoutSec `
         -Body ([System.Text.Encoding]::UTF8.GetBytes((@{ workflow_id = $WorkflowId } | ConvertTo-Json)))
@@ -742,6 +746,7 @@ function Send-TelegramIngress {
         [Parameter(Mandatory)][string]$IngressUrl, [Parameter(Mandatory)][string]$Secret,
         [Parameter(Mandatory)][long]$ChatId, [Parameter(Mandatory)][long]$FromUid, [Parameter(Mandatory)][string]$Text
     )
+    Enter-TestSubstrateLock
     $update = @{
         update_id = New-TestUpdateId
         message   = @{
@@ -973,6 +978,7 @@ function Set-TestHouseholdOnboarding {
 # (ohne -SessionId uebersprungen) + Clear-HitlPending + Set-TestHouseholdOnboarding; dieselben SQL-Bausteine.
 function Reset-TestCaseState {
     param([Parameter(Mandatory)][string]$Container, [string]$SessionId, [Parameter(Mandatory)][string]$Onboarding)
+    Enter-TestSubstrateLock
     $parts = @()
     if ($SessionId) { $parts += Get-ClearChatSessionMemorySql $SessionId }
     $parts += $script:ClearHitlPendingSql
@@ -1045,6 +1051,7 @@ CREATE FUNCTION pg_temp.restore_plan(p_domain text, p_plan_name text) RETURNS in
 '@
 function Invoke-TestCaseSetup {
     param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][string]$Sql, [string]$Precondition = '')
+    Enter-TestSubstrateLock
     $prelude = $script:CaseSqlPrelude
     $res = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-t', '-A', '-c', ($prelude + $Sql))
     if ($res.Code -ne 0) { throw "setup_sql fehlgeschlagen: $(($res.Output | Where-Object { $_ }) -join ' ')" }
@@ -1306,6 +1313,7 @@ function Test-RestTimeout($ErrorRecord) {
 }
 function Send-HarnessRequest {
     param([Parameter(Mandatory)][string]$Uri, [Parameter(Mandatory)][hashtable]$Headers, [Parameter(Mandatory)][hashtable]$Body, [int]$TimeoutSec = 4)
+    Enter-TestSubstrateLock
     $json = ($Body | ConvertTo-Json -Compress -Depth 10)
     try {
         Invoke-RestMethod -Uri $Uri -Method Post -Headers $Headers -TimeoutSec $TimeoutSec -ContentType 'application/json; charset=utf-8' `

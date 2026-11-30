@@ -8,10 +8,23 @@
 #       Owner im Terminal hebt sie auf). Setzen darf die Leitung selbst.
 # Grenze: wirkt nur auf Claude-Sessions; ein Push des Owners im Terminal ist frei. Kein Match -> kein Output.
 # Test: scripts/dev/lead_guard_hook_test.ps1. ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
-$inp = [Console]::In.ReadToEnd()
+param([string]$HookInput)   # vom Verteiler lib/guard_dispatch.ps1; direkt gestartet: stdin
+$inp = if ($PSBoundParameters.ContainsKey('HookInput')) { $HookInput } else { [Console]::In.ReadToEnd() }
 try { $j = $inp | ConvertFrom-Json } catch { exit 0 }
 $cmd = [string]$j.tool_input.command
 if (-not $cmd) { exit 0 }
+
+$Lifted = 'Die Push-Sperre hebt nur der Owner selbst im Terminal auf: .\scripts\set_no_push.ps1 -Off. Claude tut das nie; den Owner ueber die Leitung fragen.'
+$Pushed = 'PUSH GESPERRT: Bis zum Repo-Neustart geht nichts nach GitHub (Owner-Entscheid), auch kein eigener Branch und kein Workflow-Lauf. Commits bleiben lokal, Tests laufen lokal (scripts/dev/run_free_gates.ps1). Nicht umgehen, keine Freigabe beim Owner anfragen; wer etwas auf GitHub braucht, meldet das der Leitung.'
+$tok = '("[^"]*"|''[^'']*''|\S+)'
+# Erst der Text, dann die Sperr-Datei: die Suche braucht einen git-Aufruf, der sonst jeden Shell-Befehl verlangsamt.
+$reason = ''
+if ($cmd -match 'set_no_push\.ps1[^|;&\n]*\s-Off\b') { $reason = $Lifted }
+elseif ($cmd -match 'no_push\.txt' -and $cmd -match '(?i)(\brm\b|\bmv\b|Remove-Item|Move-Item|Rename-Item|\bdel\b|Delete\()') { $reason = $Lifted }
+elseif ($cmd -match "\bgit(\s+-[cC]\s+$tok)*\s+push\b") { $reason = $Pushed }
+elseif ($cmd -match '\bgh\s+(pr|issue|release|workflow|repo|secret|variable|ruleset|gist|run)\s+(create|edit|delete|comment|close|reopen|merge|ready|review|upload|run|enable|disable|set|rename|archive|sync|rerun|cancel|lock|unlock|transfer|pin|unpin)\b') { $reason = $Pushed }
+elseif ($cmd -match '\bgh\s+api\b' -and $cmd -match '(?i)(\s-X\s*(POST|PATCH|PUT|DELETE)\b|\s--method[ =](POST|PATCH|PUT|DELETE)\b|\s-[fF]\s|\s--(raw-)?field\b|\s--input\b)') { $reason = $Pushed }
+if (-not $reason) { exit 0 }
 
 $dirs = @(Split-Path $PSScriptRoot -Parent)
 try {
@@ -21,19 +34,6 @@ try {
 $locked = @($dirs | Select-Object -Unique | Where-Object { Test-Path (Join-Path $_ 'no_push.txt') }).Count -gt 0
 if (-not $locked) { exit 0 }
 
-function Block-ToolCall([string]$Reason) {
-  $out = @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = 'deny'; permissionDecisionReason = $Reason } } | ConvertTo-Json -Compress -Depth 5
-  [Console]::Out.Write($out)
-  exit 0
-}
-
-$Lifted = 'Die Push-Sperre hebt nur der Owner selbst im Terminal auf: .\scripts\set_no_push.ps1 -Off. Claude tut das nie; den Owner ueber die Leitung fragen.'
-if ($cmd -match 'set_no_push\.ps1[^|;&\n]*\s-Off\b') { Block-ToolCall $Lifted }
-if ($cmd -match 'no_push\.txt' -and $cmd -match '(?i)(\brm\b|\bmv\b|Remove-Item|Move-Item|Rename-Item|\bdel\b|Delete\()') { Block-ToolCall $Lifted }
-
-$Pushed = 'PUSH GESPERRT: Bis zum Repo-Neustart geht nichts nach GitHub (Owner-Entscheid), auch kein eigener Branch und kein Workflow-Lauf. Commits bleiben lokal, Tests laufen lokal (scripts/dev/run_free_gates.ps1). Nicht umgehen, keine Freigabe beim Owner anfragen; wer etwas auf GitHub braucht, meldet das der Leitung.'
-$tok = '("[^"]*"|''[^'']*''|\S+)'
-if ($cmd -match "\bgit(\s+-[cC]\s+$tok)*\s+push\b") { Block-ToolCall $Pushed }
-if ($cmd -match '\bgh\s+(pr|issue|release|workflow|repo|secret|variable|ruleset|gist|run)\s+(create|edit|delete|comment|close|reopen|merge|ready|review|upload|run|enable|disable|set|rename|archive|sync|rerun|cancel|lock|unlock|transfer|pin|unpin)\b') { Block-ToolCall $Pushed }
-if ($cmd -match '\bgh\s+api\b' -and $cmd -match '(?i)(\s-X\s*(POST|PATCH|PUT|DELETE)\b|\s--method[ =](POST|PATCH|PUT|DELETE)\b|\s-[fF]\s|\s--(raw-)?field\b|\s--input\b)') { Block-ToolCall $Pushed }
+$out = @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = 'deny'; permissionDecisionReason = $reason } } | ConvertTo-Json -Compress -Depth 5
+[Console]::Out.Write($out)
 exit 0

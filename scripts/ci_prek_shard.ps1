@@ -42,6 +42,8 @@ $Weight = @{
     'gate-wiring-lint-test' = 9; 'workflow-lint' = 8; 'doc-lint' = 8; 'comment-lint-test' = 8; 'secret-stdin-lint' = 7; 'ps-glue-lint' = 7
     'mock-lint' = 7; 'cron-toggle-lint-test' = 7; 'session-watch-test' = 6; 'role-test-lint' = 6; 'prop-test-lint-test' = 6; 'date-placeholder-test' = 6
     'config-catalog' = 6; 'test-stack-test' = 5; 'layout-lint-test' = 5; 'cron-toggle-lint' = 5
+    # Noch ohne CI-Messung: Schaetzwerte, beim naechsten Nachmessen ersetzen.
+    'guard-gate-test' = 130; 'container-lock-test' = 30
 }
 function Get-StageIds([string]$Stage) {
     $dry = @(& prek run --all-files --hook-stage $Stage --dry-run -v 2>&1 | ForEach-Object { "$_" })

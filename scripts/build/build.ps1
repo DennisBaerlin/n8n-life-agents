@@ -528,6 +528,8 @@ if ($VerifyCatalog -or $CatalogOnly -or $Only -eq '*') {
 }
 
 Write-Host ("-" * 64)
+# Tippfehler in -Only baute sonst still nichts und endete gruen (Gegenstueck zu -VerifyWorkflows oben).
+if ($built -eq 0) { Write-Host "Kein Workflow passt zu '$Only' -- nichts gebaut." -ForegroundColor Red; exit 1 }
 Write-Host "$built Workflow(s) gebaut + gespeichert ($new neu/id-los)."
 Write-Host "Naechster Schritt: .\scripts\dev\bootstrap_test_stack.ps1  (installiert ueber den laufenden Verbund, nur geaenderte Workflows; frisch: -Reset; Prod: provision.sh)."
 Write-Host ""

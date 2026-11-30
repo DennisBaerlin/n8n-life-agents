@@ -57,6 +57,8 @@ if ($Incremental -and (Test-TestStackReleaseRef $env:GITHUB_REF $env:GITHUB_HEAD
 if (-not $env:N8NTEST_CONTAINER -or -not $env:N8NTEST_PORT -or -not $env:N8NTEST_STACK_PORTS) {
     throw 'N8NTEST_CONTAINER, N8NTEST_PORT und N8NTEST_STACK_PORTS setzen (eigener Verbund je Session, kein geteilter Standard).'
 }
+. "$PSScriptRoot\..\lib\container_lock.ps1"
+Enter-TestContainerLock $env:N8NTEST_CONTAINER -Purpose 'bootstrap_test_stack.ps1'   # kein Neubau unter einem laufenden Lauf
 $Names = Get-TestStackNames $env:N8NTEST_CONTAINER
 $Ports = Get-TestStackPorts -Port $env:N8NTEST_PORT -CoreRange $env:N8NTEST_STACK_PORTS
 $N8nUrl = "http://127.0.0.1:$($Ports.Bridge)"

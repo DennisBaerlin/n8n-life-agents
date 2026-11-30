@@ -19,13 +19,14 @@
 #                einem Ausfuehrungs-Operator im Befehl).
 #                owner_grant.txt schreiben (Schreib-Operator im Shell-Befehl; Lesen ist frei). Edit/Write/NotebookEdit
 #                sperrt enforce_app_window.ps1, das auf diesen Tools ohnehin laeuft (kein zweiter Prozess je Dateiaenderung).
-# Die Suite-/Reset-Namen matchen dagegen ueberall im Befehlstext (auch in grep/cat) - bewusst breit, weil
+# Die Suite-/Reset-Namen (mit .ps1, ohne Endung als Pfad-Aufruf) matchen dagegen ueberall im Befehlstext (auch in grep/cat) - bewusst breit, weil
 # jede Aufruf-Form (powershell -Command, Start-Process, Variablen) gefangen sein muss: Suite-Dateien mit
 # den dedizierten Lese-Tools oeffnen. Kein Match -> kein Output -> Aufruf laeuft normal.
 # Grenze: Text-Abgleich und eine Kopie im Worktree; wer den Hook selbst oder die .git-Datei seines Worktrees
 # umschreibt, kommt vorbei. Das faengt kein Hook, die Regel dagegen ist die Maker-Checker-Vorgabe.
 # Test: scripts/dev/owner_window_hook_test.ps1. ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
-$inp = [Console]::In.ReadToEnd()
+param([string]$HookInput)   # vom Verteiler lib/guard_dispatch.ps1; direkt gestartet: stdin
+$inp = if ($PSBoundParameters.ContainsKey('HookInput')) { $HookInput } else { [Console]::In.ReadToEnd() }
 $j = $null
 try { $j = $inp | ConvertFrom-Json } catch { }
 # Kein lesbares JSON: den rohen Text wie einen Befehl pruefen, damit gesperrte Aktionen nicht durchrutschen.
@@ -50,10 +51,13 @@ if ($cmd -match 'grant_owner_window\.ps1') {
     Block-ToolCall 'Das Owner-Fenster oeffnet nur der Owner selbst im Terminal: .\scripts\grant_owner_window.ps1 (Default 30 Min). Claude ruft es nie auf - den Owner darum bitten und danach den eigentlichen Befehl erneut senden.'
   }
 }
-$isReset = $cmd -match 'reset_dev_instance\.ps1'
+# Skriptname mit Endung ueberall, ohne Endung als Pfad-Aufruf (PowerShell startet .\scripts\orch_test als orch_test.ps1):
+# Trenner davor, Befehlsende danach. So bleiben fn_monitor_probe, *monitor_probe*-Filter und der Ordner .local/monitor_probe/ frei.
+function Get-ScriptRx([string]$Names) { return '(?:' + $Names + ')\.ps1|(?<!\.local)[\\/](?:' + $Names + ')(?=$|[\s"'';|&)])' }
+$isReset = $cmd -match (Get-ScriptRx 'reset_dev_instance')
 if ($isReset -and $cmd -match '(?i)-KeepInstance\b') { $isReset = $false }   # Update-Pfad: kein Abbau -> nicht gefenstert
-$isRealConv = $cmd -match '(?is)conversation_test\.ps1.*\s-R(?:e(?:al?)?)?(?![A-Za-z])'   # nur der bezahlte Modus; PowerShell nimmt -R/-Re/-Rea als Kurzform von -Real, der Gratis-Lauf bleibt frei
-if ($isReset -or $isRealConv -or $cmd -match '(n8n_test|orch_test|e2e_test|judge_eval|multiturn_test|monitor_probe|llm_pause_probe)\.ps1') {
+$isRealConv = $cmd -match ('(?is)(?:' + (Get-ScriptRx 'conversation_test') + ').*\s-R(?:e(?:al?)?)?(?![A-Za-z])')   # nur der bezahlte Modus; PowerShell nimmt -R/-Re/-Rea als Kurzform von -Real, der Gratis-Lauf bleibt frei
+if ($isReset -or $isRealConv -or $cmd -match (Get-ScriptRx 'n8n_test|orch_test|e2e_test|judge_eval|multiturn_test|monitor_probe|llm_pause_probe')) {
   if ($libOk -and (Test-GrantWindow 'owner_grant.txt')) { exit 0 }   # Fenster offen -> erlaubt
   $what = if ($isReset) { 'reset_dev_instance.ps1 (zerstoert die Dev-Instanz-Daten, kein Backup) ist' } else { 'Die LLM-Test-Suiten (kosten API-Credits) sind' }
   Block-ToolCall "$what owner-gegatet: der Owner oeffnet im Terminal ein Fenster (.\scripts\grant_owner_window.ps1, Default 30 Min) oder startet den Befehl selbst. Nicht umgehen - den Owner bitten und danach erneut senden."

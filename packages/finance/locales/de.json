@@ -218,6 +218,7 @@
   "finance.app.loans.d_repaid_value": "{pct} % · {amount}",
   "finance.app.loans.d_split": "Rate (Zins {interest} %)",
   "finance.app.loans.d_split_value": "{interest} Zins + {principal} Tilgung",
+  "finance.app.loans.d_rate_none": "zurzeit keine",
   "finance.app.loans.d_fixed": "Zinsbindung bis {date}",
   "finance.app.loans.d_term": "Laufzeitende {date}",
   "finance.app.loans.d_rest": "Restschuld dann ≈ {rest}",

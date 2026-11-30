@@ -218,6 +218,7 @@
   "finance.app.loans.d_repaid_value": "{pct} % · {amount}",
   "finance.app.loans.d_split": "Payment (interest {interest} %)",
   "finance.app.loans.d_split_value": "{interest} interest + {principal} principal",
+  "finance.app.loans.d_rate_none": "none right now",
   "finance.app.loans.d_fixed": "Fixed rate until {date}",
   "finance.app.loans.d_term": "Term ends {date}",
   "finance.app.loans.d_rest": "remaining debt then ≈ {rest}",

@@ -218,6 +218,7 @@
   "finance.app.loans.d_repaid_value": "{pct}% · {amount}",
   "finance.app.loans.d_split": "상환액 (금리 {interest} %)",
   "finance.app.loans.d_split_value": "이자 {interest} + 원금 {principal}",
+  "finance.app.loans.d_rate_none": "지금은 없음",
   "finance.app.loans.d_fixed": "고정금리 {date}까지",
   "finance.app.loans.d_term": "만기 {date}",
   "finance.app.loans.d_rest": "그때 잔여 채무 ≈ {rest}",

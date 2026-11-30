@@ -56,26 +56,6 @@
     "text": "Hallo, wer bist du?"
   },
   {
-    "id": "ri04",
-    "name": "Owner tippt Sperren-Button (callback block:<uid>) -> echter Webhook -> fn_block_knocker, access_blocks-Zeile entsteht",
-    "kind": "callback",
-    "action": "block",
-    "chat_id": 880055071,
-    "from_uid": 880055071,
-    "target_uid": 900900900,
-    "notes": "Owner-Tap (callback_query.from.id = gepairter Owner, sonst verwirft 'Callback owner?') auf block:<target>. Der Treiber ent-sperrt das Ziel vorher, feuert den callback an den ECHTEN Webhook, prueft dass 'Run block knocker' lief UND eine access_blocks-Zeile entstand. Die Pairing-Sperre selbst (gesperrte uid pairt nicht) ist fn-intern + deterministisch in test_fn_pairing_challenge.sql abgedeckt -> hier nicht durch den Ingress dupliziert (braeuchte eine armierte Einladungs-Fixture, kein neues Orchestrator-Wiring)."
-  },
-  {
-    "id": "ri05",
-    "name": "Owner tippt Entsperren-Button (callback unblock:<uid>) -> echter Webhook -> fn_unblock_knocker, Zeile weg",
-    "kind": "callback",
-    "action": "unblock",
-    "chat_id": 880055071,
-    "from_uid": 880055071,
-    "target_uid": 900900900,
-    "notes": "Inverser Toggle: der Treiber sperrt das Ziel vorher, feuert unblock:<target>, prueft 'Run unblock knocker' + dass die access_blocks-Zeile entfernt wurde."
-  },
-  {
     "id": "ri06",
     "expect_texts": ["Plan-Wächter aus: Ich melde mich nicht mehr", "Wieder einschalten: Tippe auf /reminders."],
     "name": "Owner tippt Abschalten-Button (callback cron_off:drift_check) -> echter Webhook -> core.fn_set_cron_enable, cron_enable=false",

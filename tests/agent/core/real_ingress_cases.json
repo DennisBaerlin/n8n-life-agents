@@ -938,7 +938,7 @@
     "callback_data": "rem:off:onboarding_nudge",
     "expect_node": "Dispatch callback",
     "forbid_node": "Run cron off",
-    "expect_texts": ["Okay, I won't remind you again"],
+    "expect_texts": ["Okay, I won't remind you again", "I won't remind you about setup any more."],
     "notes": "rem ist ein member_permeable-Registry-Handler (core.fn_handle_reminder_cb): ein Mitglied schaltet NUR seine eigene Zustellung (agent.reminder_prefs, db_test test_fn_reminder_prefs), nie den Notschalter cron_enable fuer alle. Der Toast kommt aus core.cron.onboarding_nudge.off_toast in Lenas Sprache (en)."
   },
   {

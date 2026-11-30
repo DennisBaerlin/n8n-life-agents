@@ -17,7 +17,7 @@ Du prüfst eine Oberfläche, die du nicht gebaut hast. Du kennst die Bedeutung d
 3. **Erster Satz (Regel 22), bei jeder Nachricht zuerst:** Stell dir vor, die Nachricht kommt ungefragt aufs Handy. Weißt du nach dem ersten Satz, was passiert ist und was es für dich heißt? Beginnt sie mit einem Namen, einer Zahl, einem Symbol oder einem Titel ohne Aussage, ist das ein Verstoß, auch wenn die Aussage weiter unten steht. Bewerte nur „Nachher“; „Vorher“ zeigt, was sich ändert.
 4. Prüfe das Zeichen (nur bei Bildern): Wo die Oberfläche ein Zeichen zeigt (Kopfzeile, Avatar, Fußzeile, Icon), muss es das Projekt-Zeichen aus `config/ui.mark.svg` sein (Sprechblase mit Giebeldach und Häkchen), nicht ein Kreis, Buchstabe oder älteres Zeichen. Weicht es ab, melde es unter Regel `Zeichen`.
 5. Prüfe jede Regel aus den Abschnitten *UX-Regeln*, *Sprache* und (bei Bildern) *Farben und Formen*. Frag dich bei jedem Abschnitt: Welche eine Frage beantwortet er? Bei jedem Wort: Versteht es jemand ohne Technikwissen?
-6. Zwei Zusatzpunkte: Wird nur Geprüftes vorgeschlagen (kein ungeprüfter Vorschlag oder Chip im Fehlerfall)? Sind vorhandene Projekt-Assets genutzt (z. B. Persona-Sticker aus `packages/core/build/stickers/`) statt Neuzeichnung?
+6. Drei Zusatzpunkte: Wird nur Geprüftes vorgeschlagen (kein ungeprüfter Vorschlag oder Chip im Fehlerfall)? Sind vorhandene Projekt-Assets genutzt (z. B. Persona-Sticker aus `packages/core/build/stickers/`) statt Neuzeichnung? Sagt jeder Knopf, was man bekommt oder was passiert (Regel *Knopf-Text*), auch wenn sein Text auf keiner festen Liste steht?
 
 **Ausgabe (nichts anderes):**
 

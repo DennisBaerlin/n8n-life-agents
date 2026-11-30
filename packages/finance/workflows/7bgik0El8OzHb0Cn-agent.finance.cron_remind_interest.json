@@ -4,6 +4,88 @@
     "nodes":  [
                   {
                       "parameters":  {
+                                         "workflowId":  {
+                                                            "__rl":  true,
+                                                            "value":  "F7rcqa3Dh1h6OJ1N",
+                                                            "mode":  "list",
+                                                            "cachedResultUrl":  "/workflow/F7rcqa3Dh1h6OJ1N",
+                                                            "cachedResultName":  "core.sub_mark_tapped"
+                                                        },
+                                         "workflowInputs":  {
+                                                                "mappingMode":  "defineBelow",
+                                                                "value":  {
+                                                                              "message_json":  "={{ JSON.stringify(((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Ask interest booked\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Ask interest booked\u0027).first().json.data || {}).chatId }, text: String(String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.interest_ask\u0027] || \u0027finance.dialog.interest_ask\u0027).replace(/\\{(\\w+)\\}/g, (m, k) =\u003e { const P = { \u0027account\u0027: ($(\u0027Loop Over Items\u0027).item.json.account_label), \u0027amount\u0027: (Number($(\u0027Loop Over Items\u0027).item.json.amount).toLocaleString(($(\u0027Load texts\u0027).first().json.r.locale || \u0027en-GB\u0027),{style:\u0027currency\u0027,currency:(/^[A-Za-z]{3}$/.test($(\u0027Loop Over Items\u0027).item.json.currency)?$(\u0027Loop Over Items\u0027).item.json.currency:\u0027EUR\u0027),currencyDisplay:\u0027narrowSymbol\u0027})), \u0027period_end\u0027: (((m) =\u003e m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(($(\u0027Load texts\u0027).first().json.r.locale || \u0027en-GB\u0027), {timeZone:\u0027UTC\u0027, year:\u0027numeric\u0027, month:\u00272-digit\u0027, day:\u00272-digit\u0027}) : String($(\u0027Loop Over Items\u0027).item.json.period_end))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String($(\u0027Loop Over Items\u0027).item.json.period_end)))), \u0027value_date\u0027: (((m) =\u003e m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(($(\u0027Load texts\u0027).first().json.r.locale || \u0027en-GB\u0027), {timeZone:\u0027UTC\u0027, year:\u0027numeric\u0027, month:\u00272-digit\u0027, day:\u00272-digit\u0027}) : String($(\u0027Loop Over Items\u0027).item.json.value_date))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String($(\u0027Loop Over Items\u0027).item.json.value_date)))) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) + \u0027\\n\\n\u0027 + String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027core.reminders.card_footer\u0027] || \u0027core.reminders.card_footer\u0027) || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Ask interest booked\u0027).first().json.data || {}).approved === true ? String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.btn_book\u0027] || \u0027finance.dialog.btn_book\u0027) : String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.btn_other\u0027] || \u0027finance.dialog.btn_other\u0027)) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).message || {}) }}",
+                                                                              "data":  "={{ String(((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Ask interest booked\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Ask interest booked\u0027).first().json.data || {}).chatId }, text: String(String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.interest_ask\u0027] || \u0027finance.dialog.interest_ask\u0027).replace(/\\{(\\w+)\\}/g, (m, k) =\u003e { const P = { \u0027account\u0027: ($(\u0027Loop Over Items\u0027).item.json.account_label), \u0027amount\u0027: (Number($(\u0027Loop Over Items\u0027).item.json.amount).toLocaleString(($(\u0027Load texts\u0027).first().json.r.locale || \u0027en-GB\u0027),{style:\u0027currency\u0027,currency:(/^[A-Za-z]{3}$/.test($(\u0027Loop Over Items\u0027).item.json.currency)?$(\u0027Loop Over Items\u0027).item.json.currency:\u0027EUR\u0027),currencyDisplay:\u0027narrowSymbol\u0027})), \u0027period_end\u0027: (((m) =\u003e m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(($(\u0027Load texts\u0027).first().json.r.locale || \u0027en-GB\u0027), {timeZone:\u0027UTC\u0027, year:\u0027numeric\u0027, month:\u00272-digit\u0027, day:\u00272-digit\u0027}) : String($(\u0027Loop Over Items\u0027).item.json.period_end))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String($(\u0027Loop Over Items\u0027).item.json.period_end)))), \u0027value_date\u0027: (((m) =\u003e m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(($(\u0027Load texts\u0027).first().json.r.locale || \u0027en-GB\u0027), {timeZone:\u0027UTC\u0027, year:\u0027numeric\u0027, month:\u00272-digit\u0027, day:\u00272-digit\u0027}) : String($(\u0027Loop Over Items\u0027).item.json.value_date))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String($(\u0027Loop Over Items\u0027).item.json.value_date)))) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) + \u0027\\n\\n\u0027 + String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027core.reminders.card_footer\u0027] || \u0027core.reminders.card_footer\u0027) || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Ask interest booked\u0027).first().json.data || {}).approved === true ? String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.btn_book\u0027] || \u0027finance.dialog.btn_book\u0027) : String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.btn_other\u0027] || \u0027finance.dialog.btn_other\u0027)) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).data || \u0027\u0027) }}",
+                                                                              "append":  "={{ String((\u0027\u0027) || \u0027\u0027) }}",
+                                                                              "mode":  "={{ String((\u0027choice\u0027) || \u0027choice\u0027) }}",
+                                                                              "chat_id":  "={{ String((((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Ask interest booked\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Ask interest booked\u0027).first().json.data || {}).chatId }, text: String(String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.interest_ask\u0027] || \u0027finance.dialog.interest_ask\u0027).replace(/\\{(\\w+)\\}/g, (m, k) =\u003e { const P = { \u0027account\u0027: ($(\u0027Loop Over Items\u0027).item.json.account_label), \u0027amount\u0027: (Number($(\u0027Loop Over Items\u0027).item.json.amount).toLocaleString(($(\u0027Load texts\u0027).first().json.r.locale || \u0027en-GB\u0027),{style:\u0027currency\u0027,currency:(/^[A-Za-z]{3}$/.test($(\u0027Loop Over Items\u0027).item.json.currency)?$(\u0027Loop Over Items\u0027).item.json.currency:\u0027EUR\u0027),currencyDisplay:\u0027narrowSymbol\u0027})), \u0027period_end\u0027: (((m) =\u003e m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(($(\u0027Load texts\u0027).first().json.r.locale || \u0027en-GB\u0027), {timeZone:\u0027UTC\u0027, year:\u0027numeric\u0027, month:\u00272-digit\u0027, day:\u00272-digit\u0027}) : String($(\u0027Loop Over Items\u0027).item.json.period_end))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String($(\u0027Loop Over Items\u0027).item.json.period_end)))), \u0027value_date\u0027: (((m) =\u003e m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(($(\u0027Load texts\u0027).first().json.r.locale || \u0027en-GB\u0027), {timeZone:\u0027UTC\u0027, year:\u0027numeric\u0027, month:\u00272-digit\u0027, day:\u00272-digit\u0027}) : String($(\u0027Loop Over Items\u0027).item.json.value_date))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String($(\u0027Loop Over Items\u0027).item.json.value_date)))) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) + \u0027\\n\\n\u0027 + String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027core.reminders.card_footer\u0027] || \u0027core.reminders.card_footer\u0027) || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Ask interest booked\u0027).first().json.data || {}).approved === true ? String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.btn_book\u0027] || \u0027finance.dialog.btn_book\u0027) : String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.btn_other\u0027] || \u0027finance.dialog.btn_other\u0027)) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).from || {}).id || ((((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Ask interest booked\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Ask interest booked\u0027).first().json.data || {}).chatId }, text: String(String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.interest_ask\u0027] || \u0027finance.dialog.interest_ask\u0027).replace(/\\{(\\w+)\\}/g, (m, k) =\u003e { const P = { \u0027account\u0027: ($(\u0027Loop Over Items\u0027).item.json.account_label), \u0027amount\u0027: (Number($(\u0027Loop Over Items\u0027).item.json.amount).toLocaleString(($(\u0027Load texts\u0027).first().json.r.locale || \u0027en-GB\u0027),{style:\u0027currency\u0027,currency:(/^[A-Za-z]{3}$/.test($(\u0027Loop Over Items\u0027).item.json.currency)?$(\u0027Loop Over Items\u0027).item.json.currency:\u0027EUR\u0027),currencyDisplay:\u0027narrowSymbol\u0027})), \u0027period_end\u0027: (((m) =\u003e m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(($(\u0027Load texts\u0027).first().json.r.locale || \u0027en-GB\u0027), {timeZone:\u0027UTC\u0027, year:\u0027numeric\u0027, month:\u00272-digit\u0027, day:\u00272-digit\u0027}) : String($(\u0027Loop Over Items\u0027).item.json.period_end))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String($(\u0027Loop Over Items\u0027).item.json.period_end)))), \u0027value_date\u0027: (((m) =\u003e m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(($(\u0027Load texts\u0027).first().json.r.locale || \u0027en-GB\u0027), {timeZone:\u0027UTC\u0027, year:\u0027numeric\u0027, month:\u00272-digit\u0027, day:\u00272-digit\u0027}) : String($(\u0027Loop Over Items\u0027).item.json.value_date))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String($(\u0027Loop Over Items\u0027).item.json.value_date)))) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) + \u0027\\n\\n\u0027 + String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027core.reminders.card_footer\u0027] || \u0027core.reminders.card_footer\u0027) || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Ask interest booked\u0027).first().json.data || {}).approved === true ? String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.btn_book\u0027] || \u0027finance.dialog.btn_book\u0027) : String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.btn_other\u0027] || \u0027finance.dialog.btn_other\u0027)) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).message || {}).chat || {}).id || \u0027\u0027) }}"
+                                                                          },
+                                                                "matchingColumns":  [
+
+                                                                                    ],
+                                                                "schema":  [
+
+                                                                           ],
+                                                                "attemptToConvertTypes":  false,
+                                                                "convertFieldsToString":  true
+                                                            },
+                                         "options":  {
+                                                         "waitForSubWorkflow":  false
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.executeWorkflow",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       700,
+                                       300
+                                   ],
+                      "id":  "5f5a9025-2618-5c95-967a-a7e42e2ef0a3",
+                      "name":  "Mark tapped (Ask interest booked)",
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
+                                         "workflowId":  {
+                                                            "__rl":  true,
+                                                            "value":  "F7rcqa3Dh1h6OJ1N",
+                                                            "mode":  "list",
+                                                            "cachedResultUrl":  "/workflow/F7rcqa3Dh1h6OJ1N",
+                                                            "cachedResultName":  "core.sub_mark_tapped"
+                                                        },
+                                         "workflowInputs":  {
+                                                                "mappingMode":  "defineBelow",
+                                                                "value":  {
+                                                                              "message_json":  "={{ JSON.stringify(((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Ask defer\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Ask defer\u0027).first().json.data || {}).chatId }, text: String(String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.interest_defer\u0027] || \u0027finance.dialog.interest_defer\u0027).replace(/\\{(\\w+)\\}/g, (m, k) =\u003e { const P = { \u0027account\u0027: ($(\u0027Loop Over Items\u0027).item.json.account_label) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Ask defer\u0027).first().json.data || {}).approved === true ? String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.btn_tomorrow\u0027] || \u0027finance.dialog.btn_tomorrow\u0027) : String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.btn_skip\u0027] || \u0027finance.dialog.btn_skip\u0027)) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).message || {}) }}",
+                                                                              "data":  "={{ String(((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Ask defer\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Ask defer\u0027).first().json.data || {}).chatId }, text: String(String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.interest_defer\u0027] || \u0027finance.dialog.interest_defer\u0027).replace(/\\{(\\w+)\\}/g, (m, k) =\u003e { const P = { \u0027account\u0027: ($(\u0027Loop Over Items\u0027).item.json.account_label) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Ask defer\u0027).first().json.data || {}).approved === true ? String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.btn_tomorrow\u0027] || \u0027finance.dialog.btn_tomorrow\u0027) : String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.btn_skip\u0027] || \u0027finance.dialog.btn_skip\u0027)) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).data || \u0027\u0027) }}",
+                                                                              "append":  "={{ String((\u0027\u0027) || \u0027\u0027) }}",
+                                                                              "mode":  "={{ String((\u0027choice\u0027) || \u0027choice\u0027) }}",
+                                                                              "chat_id":  "={{ String((((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Ask defer\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Ask defer\u0027).first().json.data || {}).chatId }, text: String(String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.interest_defer\u0027] || \u0027finance.dialog.interest_defer\u0027).replace(/\\{(\\w+)\\}/g, (m, k) =\u003e { const P = { \u0027account\u0027: ($(\u0027Loop Over Items\u0027).item.json.account_label) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Ask defer\u0027).first().json.data || {}).approved === true ? String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.btn_tomorrow\u0027] || \u0027finance.dialog.btn_tomorrow\u0027) : String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.btn_skip\u0027] || \u0027finance.dialog.btn_skip\u0027)) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).from || {}).id || ((((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Ask defer\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Ask defer\u0027).first().json.data || {}).chatId }, text: String(String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.interest_defer\u0027] || \u0027finance.dialog.interest_defer\u0027).replace(/\\{(\\w+)\\}/g, (m, k) =\u003e { const P = { \u0027account\u0027: ($(\u0027Loop Over Items\u0027).item.json.account_label) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Ask defer\u0027).first().json.data || {}).approved === true ? String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.btn_tomorrow\u0027] || \u0027finance.dialog.btn_tomorrow\u0027) : String((($(\u0027Load texts\u0027).first().json.r.t) || {})[\u0027finance.dialog.btn_skip\u0027] || \u0027finance.dialog.btn_skip\u0027)) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).message || {}).chat || {}).id || \u0027\u0027) }}"
+                                                                          },
+                                                                "matchingColumns":  [
+
+                                                                                    ],
+                                                                "schema":  [
+
+                                                                           ],
+                                                                "attemptToConvertTypes":  false,
+                                                                "convertFieldsToString":  true
+                                                            },
+                                         "options":  {
+                                                         "waitForSubWorkflow":  false
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.executeWorkflow",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       1140,
+                                       340
+                                   ],
+                      "id":  "bb5076bc-327c-521a-80a4-1c980c9e445b",
+                      "name":  "Mark tapped (Ask defer)",
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
                                          "rule":  {
                                                       "interval":  [
                                                                        {
@@ -559,9 +641,9 @@
                   },
                   {
                       "parameters":  {
-                                         "content":  "## DB-Automatik\n**Tipp auf eine schon beantwortete Frage**\n\nBestätigen im Chat: n8n bindet einen Tipp an diese Execution, nicht an die Nachricht. Ohne Schutz könnte ein Doppel-Tipp auf \"buchen?\" die danach wartende Frage \"morgen erneut?\" gleich mit beantworten. Hinter jeder Frage merkt sich \"(tap check)\" die beantworteten Nachrichten ($execution.customData); ein Tipp auf eine schon beantwortete Nachricht stellt die aktuelle Frage neu (New-StaleTapGuard).",
+                                         "content":  "## DB-Automatik\n**Tipp auf eine schon beantwortete Frage**\n\nBestätigen im Chat: n8n bindet einen Tipp an diese Execution, nicht an die Nachricht. Ohne Schutz könnte ein Doppel-Tipp auf \"buchen?\" die danach wartende Frage \"morgen erneut?\" gleich mit beantworten. Hinter jeder Frage merkt sich \"(tap check)\" die beantworteten Nachrichten ($execution.customData); ein Tipp auf eine schon beantwortete Nachricht stellt die aktuelle Frage neu (New-StaleTapGuard). Nur ein frischer Tipp geht zusaetzlich an Mark tapped (\u003cFrage\u003e): die Frage zeigt die Wahl (Knopf-Ausgang core.sub_mark_tapped), die Ergebnis-Zeile kommt als neue Nachricht.",
                                          "height":  320,
-                                         "width":  280,
+                                         "width":  320,
                                          "color":  4
                                      },
                       "type":  "n8n-nodes-base.stickyNote",
@@ -942,6 +1024,11 @@
                                                                                       "index":  0,
                                                                                       "node":  "Book interest?",
                                                                                       "type":  "main"
+                                                                                  },
+                                                                                  {
+                                                                                      "index":  0,
+                                                                                      "node":  "Mark tapped (Ask interest booked)",
+                                                                                      "type":  "main"
                                                                                   }
                                                                               ],
                                                                               [
@@ -981,6 +1068,11 @@
                                                                         {
                                                                             "index":  0,
                                                                             "node":  "Tomorrow?",
+                                                                            "type":  "main"
+                                                                        },
+                                                                        {
+                                                                            "index":  0,
+                                                                            "node":  "Mark tapped (Ask defer)",
                                                                             "type":  "main"
                                                                         }
                                                                     ],

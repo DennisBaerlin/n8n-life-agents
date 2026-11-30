@@ -75,8 +75,8 @@ Record and maintain provision documents, contracts, digital accounts, key contac
 ## Estate & provision (advice)
 Your assistant helps you prepare for an emergency.
 • Preparation: it records which provision documents, contracts, online accounts (never passwords), important contacts and funeral wishes exist and where they are kept.
-• In case of death or when someone can no longer decide for themselves: it guides you step by step through the most important tasks, with the legal deadlines and a daily reminder.
-• Emergency binder: everything you have recorded as one document to print or pass on, including where to find the code that opens your data backup again.
+• In case of death or when someone can no longer decide for themselves: it guides you step by step through the most important tasks, with the most important legal deadlines and a daily reminder.
+• Emergency binder: everything you have recorded as one document to print or pass on, including where your emergency sheet is kept (the sheet with the emergency key for your data backup).
 In an emergency, start directly with /notfall. It does not replace legal advice.
 
 ## Documents

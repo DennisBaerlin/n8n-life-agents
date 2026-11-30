@@ -94,11 +94,11 @@ function Build-AgentOrchestrator {
         'core.enum.role.owner', 'core.enum.role.partner', 'core.enum.role.child'
     )
     $tapperKeys = @(
-        'core.orch.toast_confirmed', 'core.orch.toast_confirm_failed', 'core.orch.toast_rejected', 'core.orch.toast_already_done',
-        'core.orch.toast_blocked', 'core.orch.toast_unblocked', 'core.orch.blocked', 'core.orch.unblocked',
-        'core.orch.btn_block', 'core.orch.btn_unblock', 'core.orch.toast_saved', 'core.orch.toast_discarded', 'core.orch.toast_undone',
-        'core.orch.learn_undo_offer', 'core.orch.btn_undo', 'core.orch.toast_overview', 'core.orch.toast_onboarding',
-        'core.orch.toast_area', 'core.orch.toast_plan', 'core.orch.toast_handoff', 'core.orch.agent_unavailable', 'core.plan_share.toast_sent', 'core.plan_share.toast_already', 'core.plan_share.toast_none', 'core.plan_share.toast_failed', 'core.plan_share.toast_working', 'core.toast.plan_not_current', 'core.orch.toast_action_unavailable', 'core.toast.area_unavailable', 'core.toast.save_failed',
+        'core.orch.toast_confirm_failed', 'core.orch.toast_already_done',
+        'core.orch.blocked', 'core.orch.unblocked',
+        'core.orch.btn_block', 'core.orch.btn_unblock',
+        'core.orch.learn_undo_offer', 'core.orch.btn_undo',
+        'core.orch.toast_plan', 'core.orch.toast_handoff', 'core.orch.agent_unavailable', 'core.plan_share.toast_sent', 'core.plan_share.toast_already', 'core.plan_share.toast_none', 'core.plan_share.toast_failed', 'core.plan_share.toast_working', 'core.toast.plan_not_current', 'core.orch.toast_action_unavailable', 'core.toast.area_unavailable', 'core.toast.save_failed',
         'core.toast.owner_only', 'core.cron.off_reminders_hint', 'core.toast.reminder_unavailable', 'core.reminders.card_footer'
     )
     # Sender-Aufloesung + t-Maps in einer Abfrage (immer genau eine Zeile).
@@ -338,270 +338,7 @@ function Build-AgentOrchestrator {
         (Get-UiTextExpr $tO 'core.orch.unknown_user' @{ name = "(`$('Trigger normalize').item.json.message.from.first_name || '?')"; uid = "`$('Trigger normalize').item.json.message.from.id" }) `
         @( @{ Text = (Get-UiTextExpr $tO 'core.orch.btn_block'); Data = "={{ 'block:' + `$('Trigger normalize').item.json.message.from.id }}" } )
 
-    # === CALLBACK-HANDLER (deterministisch, kein LLM) =================================================
-    # Zwei-stufige Auth: (1) Transport = n8n-Telegram-secret_token (Trigger erzwingt ihn); (2) App ueber
-    # 'Callback owner?' + 'Callback member?'. Owner (from.id == gepairter Owner) -> 'Callback action' (die 9
-    # hartkodierten Admin-Arme + generischer Dispatch). Nicht-Owner, aber aufgeloestes Haushaltsmitglied ->
-    # direkt in den generischen 'Dispatch callback' (nie 'Callback action' -> die Owner-Admin-Arme bleiben fuer
-    # Mitglieder unerreichbar); core.fn_dispatch_callback enforced member_permeable fail-closed + re-resolvt den
-    # Sender selbst. Unbekannter/ungepairter Sender -> Ack (Spinner stoppen, kein Handler). Korrelation der
-    # pairing-Arme ueber die pairing_state-ZEILEN-id im callback_data (confirm:<id>), bewusst stateful.
-    $nResolveCbSender = New-OrchPg 'Resolve callback sender' @(-1280, 620) `
-        (Get-SenderSql "((`$1::jsonb)->>'uid')::bigint" $tapperKeys -WithRunAt) `
-        $CRED_PG_RO ([ordered]@{ uid = "((`$('Trigger normalize').item.json.callback_query.from || {}).id)" })
-    $nCbOwner = Build-If 'Callback owner?' @(-1060, 620) `
-        "={{ `$('Resolve callback sender').item.json.sender.found === true && `$('Resolve callback sender').item.json.sender.role === 'owner' }}" 'true' 'equals' 'boolean'
-    # Member-Callback-Permeabilitaet: ein Nicht-Owner, der ein aufgeloestes Mitglied ist (found:true), wird
-    # prefix-agnostisch in den generischen Dispatch geroutet; die DB (member_permeable) entscheidet je Prefix.
-    $nCbMember = Build-If 'Callback member?' @(-1060, 780) `
-        "={{ `$('Resolve callback sender').item.json.sender.found === true }}" 'true' 'equals' 'boolean'
-    # Unbekannter/ungepairter Sender -> generisches answerCallbackQuery (Spinner stoppen, kein Handler, kein
-    # Info-Leak); ohne Quittung haengt der Button ~30 s beim Fremd-Tap.
-    $nCbDiscard = New-TelegramAnswerCallbackNode 'Discard non-owner callback' @(-1060, 940) `
-        "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
-    $nCbAction = Build-Switch 'Callback action' @(-840, 620) @(
-        @{ Left = "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').split(':')[0] }}"; Type = 'string'; Op = 'equals'; Right = 'confirm'; OutputKey = 'confirm' }
-        @{ Left = "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').split(':')[0] }}"; Type = 'string'; Op = 'equals'; Right = 'reject';  OutputKey = 'reject' }
-        @{ Left = "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').split(':')[0] }}"; Type = 'string'; Op = 'equals'; Right = 'block';   OutputKey = 'block' }
-        @{ Left = "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').split(':')[0] }}"; Type = 'string'; Op = 'equals'; Right = 'unblock'; OutputKey = 'unblock' }
-        @{ Left = "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').split(':')[0] }}"; Type = 'string'; Op = 'equals'; Right = 'cron_on';  OutputKey = 'cron_on' }
-        @{ Left = "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').split(':')[0] }}"; Type = 'string'; Op = 'equals'; Right = 'cron_off'; OutputKey = 'cron_off' }
-        @{ Left = "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').split(':')[0] }}"; Type = 'string'; Op = 'equals'; Right = 'help';       OutputKey = 'help' }
-        @{ Left = "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').split(':')[0] }}"; Type = 'string'; Op = 'equals'; Right = 'onboarding'; OutputKey = 'onboarding' }
-        @{ Left = "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').split(':')[0] }}"; Type = 'string'; Op = 'equals'; Right = 'learn';      OutputKey = 'learn' }
-    )
-    $nConfirm = New-OrchPg 'Run confirm pairing' @(-620, 560) `
-        (Get-PairingSql "agent.fn_confirm_pairing(`$1::jsonb)" @('core.orch.member_confirmed', 'core.orch.member_confirmed_unnamed', 'core.onboarding.ready.member_areas', 'core.onboarding.ready.btn_areas', 'core.next_step.example_neutral') -Example) `
-        $CRED_POSTGRES ([ordered]@{ id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '')" })
-    $nAnswerConfirm = New-TelegramAnswerCallbackNode 'Answer confirm' @(-400, 560) `
-        "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
-        ("={{ ((`$('Run confirm pairing').item.json.result||{}).ok === true) ? " + (Get-UiTextJs $tCb 'core.orch.toast_confirmed') + ' : ' + (Get-UiTextJs $tCb 'core.orch.toast_confirm_failed') + ' }}')
-    $nMemberConfirmed = Build-If 'Member confirmed?' @(-180, 560) `
-        "={{ (`$('Run confirm pairing').item.json.result||{}).ok === true && String((`$('Run confirm pairing').item.json.result||{}).member_chat_id || '') !== '' }}" 'true' 'equals' 'boolean'
-    # Member-Erstkontakt: kurze, orientierende Begruessung (kein Haushalts-Onboarding -> das gehoert
-    # dem Owner). Verweist auf /help fuer den Ueberblick.
-    $confRes = "(`$('Run confirm pairing').item.json.result||{})"
-    $tConf   = "`$('Run confirm pairing').item.json.t_person"
-    $nNotifyMemberOk = New-TelegramSendNode 'Notify member confirmed' @(40, 560) `
-        ("={{ ($confRes.full_name ? " + (Get-UiTextJs $tConf 'core.orch.member_confirmed' @{ name = "$confRes.full_name"; example = "(`$('Run confirm pairing').item.json.example || (`$('Run confirm pairing').item.json.t_person || {})['core.next_step.example_neutral'] || '')" }) + ' : ' + (Get-UiTextJs $tConf 'core.orch.member_confirmed_unnamed' @{ example = "(`$('Run confirm pairing').item.json.example || (`$('Run confirm pairing').item.json.t_person || {})['core.next_step.example_neutral'] || '')" }) + ') }}') `
-        -ChatIdExpr "={{ String($confRes.member_chat_id || '') }}"
-    # Ist der Haushalt schon eingerichtet und gibt es persoenliche Bereiche (fn_confirm_pairing
-    # members_have_areas), traegt die Bestaetigung den Knopf 'Meine Bereiche' (Muster 'Send member ready (areas)' in
-    # core.sub_onboarding_progress) — 'Es kann losgehen' kommt nur einmal beim ersten Haushalts-Abschluss.
-    $nMemberHasAreas = Build-If 'Member has areas?' @(-180, 400) `
-        "={{ $confRes.members_have_areas === true }}" 'true' 'equals' 'boolean'
-    $nNotifyMemberAreas = New-TelegramInlineKeyboardSendNode 'Notify member confirmed (areas)' @(40, 400) `
-        ("={{ ($confRes.full_name ? " + (Get-UiTextJs $tConf 'core.orch.member_confirmed' @{ name = "$confRes.full_name"; example = "(`$('Run confirm pairing').item.json.example || (`$('Run confirm pairing').item.json.t_person || {})['core.next_step.example_neutral'] || '')" }) + ' : ' + (Get-UiTextJs $tConf 'core.orch.member_confirmed_unnamed' @{ example = "(`$('Run confirm pairing').item.json.example || (`$('Run confirm pairing').item.json.t_person || {})['core.next_step.example_neutral'] || '')" }) + ") + '\n\n' + " + (Get-UiTextJs $tConf 'core.onboarding.ready.member_areas') + ' }}') `
-        @( @{ Text = (Get-UiTextExpr $tConf 'core.onboarding.ready.btn_areas'); Data = 'onboarding:_area:' } ) `
-        -ChatIdExpr "={{ String($confRes.member_chat_id || '') }}"
-    # Hat die frisch verbundene Person noch keine eigene Sprache, bekommt sie den Sprach-Picker
-    # fuer sich selbst; die Telegram-App-Sprache vom Einloesen (language_hint) ist nur als 👉-Vorschlag markiert —
-    # gespeichert wird erst ihr Tipp (lang:-Callback). Hat sie schon eine Sprache (z. B. vom Owner beim Anlegen), nichts.
-    $nMemberNeedsLang = Build-If 'Member needs language?' @(260, 560) `
-        "={{ $confRes.has_language === false }}" 'true' 'equals' 'boolean'
-    $nMemberPicker = Build-CallWorkflow 'Send member language picker' @(480, 560) $idPicker 'core.sub_send_language_picker' ([ordered]@{
-        person_id = "={{ String($confRes.person_id || '') }}"
-        chat_id   = "={{ String($confRes.member_chat_id || '') }}"
-        mode      = 'self'
-        suggest   = "={{ String($confRes.language_hint || '') }}"
-    })
-    $nMemberPicker['onError'] = 'continueRegularOutput'   # der Picker ist Komfort: ein Fehler stoppt die Begruessung nicht
-    $nReject = New-OrchPg 'Run reject pairing' @(-620, 740) `
-        (Get-PairingSql "agent.fn_reject_pairing(`$1::jsonb)" @('core.orch.member_rejected')) `
-        $CRED_POSTGRES ([ordered]@{ id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '')" })
-    $nAnswerReject = New-TelegramAnswerCallbackNode 'Answer reject' @(-400, 740) `
-        "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
-        ("={{ ((`$('Run reject pairing').item.json.result||{}).ok === true) ? " + (Get-UiTextJs $tCb 'core.orch.toast_rejected') + ' : ' + (Get-UiTextJs $tCb 'core.orch.toast_already_done') + ' }}')
-    $nMemberRejected = Build-If 'Member rejected?' @(-180, 740) `
-        "={{ (`$('Run reject pairing').item.json.result||{}).ok === true && String((`$('Run reject pairing').item.json.result||{}).member_chat_id || '') !== '' }}" 'true' 'equals' 'boolean'
-    $nNotifyMemberNo = New-TelegramSendNode 'Notify member rejected' @(40, 740) `
-        (Get-UiTextExpr "`$('Run reject pairing').item.json.t_person" 'core.orch.member_rejected') `
-        -ChatIdExpr "={{ String((`$('Run reject pairing').item.json.result||{}).member_chat_id || '') }}"
-
-    # === BLOCK/UNBLOCK (deterministisch): callback_data block:<uid>/unblock:<uid> -> agent.access_blocks.
-    # Owner-gegated (wie confirm/reject) ueber 'Callback owner?'. Antwort: answerCallbackQuery-Toast + eine
-    # Owner-Bestaetigung mit dem inversen Toggle-Button (Sperren<->Entsperren), damit das Entsperren auch
-    # button-erreichbar ist (zusaetzlich der CLI-Rueckfall `lifeagents household unblock`).
-    $nBlock = New-OrchPg 'Run block knocker' @(-620, 900) `
-        "SELECT agent.fn_block_knocker(`$1::jsonb) AS result;" `
-        $CRED_POSTGRES ([ordered]@{ telegram_user_id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '')" })
-    $nAnswerBlock = New-TelegramAnswerCallbackNode 'Answer block' @(-400, 900) `
-        "={{ `$('Trigger normalize').item.json.callback_query.id }}" (Get-UiTextExpr $tCb 'core.orch.toast_blocked')
-    $cbUid = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '?')"
-    $nBlockDone = New-TelegramInlineKeyboardSendNode 'Notify block done' @(-180, 900) `
-        (Get-UiTextExpr $tCb 'core.orch.blocked' @{ uid = $cbUid }) `
-        @( @{ Text = (Get-UiTextExpr $tCb 'core.orch.btn_unblock'); Data = "={{ 'unblock:' + ((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '') }}" } )
-    $nUnblock = New-OrchPg 'Run unblock knocker' @(-620, 1040) `
-        "SELECT agent.fn_unblock_knocker(`$1::jsonb) AS result;" `
-        $CRED_POSTGRES ([ordered]@{ telegram_user_id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '')" })
-    $nAnswerUnblock = New-TelegramAnswerCallbackNode 'Answer unblock' @(-400, 1040) `
-        "={{ `$('Trigger normalize').item.json.callback_query.id }}" (Get-UiTextExpr $tCb 'core.orch.toast_unblocked')
-    $nUnblockDone = New-TelegramInlineKeyboardSendNode 'Notify unblock done' @(-180, 1040) `
-        (Get-UiTextExpr $tCb 'core.orch.unblocked' @{ uid = $cbUid }) `
-        @( @{ Text = (Get-UiTextExpr $tCb 'core.orch.btn_block'); Data = "={{ 'block:' + ((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '') }}" } )
-
-    # === WAECHTER-CRON AN/AUS (deterministisch): callback_data
-    # cron_on:<key>/cron_off:<key> -> core.fn_set_cron_enable. Generisch: die Togglability-
-    # Sicherung ist die Mitgliedschaft in core.cron_labels —
-    # nur dort gelistete opt-in Crons sind schaltbar, always-on Crons (z. B. die Paket-Crons) stehen nicht drin.
-    # Owner-gegated (wie block/unblock) ueber 'Callback owner?'. Cron-Toggle-Modell (Owner):
-    # Setup = aktivieren per Knopf (cron_on am Publish-Angebot bzw. an der Onboarding-/Lern-Karte; alle Crons
-    # starten aus), Laufzeit = abschalten per Knopf (cron_off an der Nudge-Fusszeile bzw. Lern-Karte),
-    # Re-Aktivieren per /reminders (Hinweis im off-Send) -> kein cron_on am Laufzeit-Nudge.
-    # Lint scripts/cron_toggle_lint.ps1 erzwingt je Cron beide Knoepfe (cron_on + cron_off im gebauten Graph)
-    # + die cron_labels<->cron_enable-Paritaet. Toast + Notify sind key-bewusst aus dem Textkatalog: der
-    # Postgres-Node liest neben dem fn-Call das deklarierende Paket aus core.cron_labels (LEFT JOIN, selber `$1`-Key)
-    # und holt die vier Katalog-Texte <pkg>.cron.<key>.on_toast|off_toast|on_message|off_message in der Sprache des
-    # Tippenden (lang aus 'Resolve callback sender'). Ein neuer opt-in Cron deklariert seinen Key in der Manifest-
-    # cron_labels-Liste + die Texte im Paket-Katalog -> kein Orchestrator-Edit. Presentation bleibt im
-    # Orchestrator (keine fn-Label-Rueckgabe). Struktur: LEFT JOIN auf eine Ein-Zeilen-Ableitung (p)
-    # -> die Query liefert garantiert genau eine Zeile (die fn laeuft immer, der Toggle passiert immer), die Text-
-    # Spalten sind reiner TEXT und NULL, falls der Key nicht in der Registry steht (cron_toggle_lint (f) garantiert
-    # die Existenz; ||''-Guard in den Sends). Der Hinweis im off-Send ist core.cron.off_reminders_hint (Wieder-Einschalten per /reminders).
-    $cronLabelsSql = "SELECT core.fn_set_cron_enable(`$1::jsonb) AS result, z.t->>(q.pk || '.on_toast') AS on_toast, z.t->>(q.pk || '.off_toast') AS off_toast, z.t->>(q.pk || '.on_message') AS on_message, z.t->>(q.pk || '.off_message') AS off_message FROM (SELECT (`$1::jsonb)->>'key' AS k) p LEFT JOIN core.cron_labels l ON l.cron_key = p.k CROSS JOIN LATERAL (SELECT l.package || '.cron.' || l.cron_key AS pk) q CROSS JOIN LATERAL (SELECT core.fn_ui_texts((`$1::jsonb)->>'lang', ARRAY[q.pk || '.on_toast', q.pk || '.off_toast', q.pk || '.on_message', q.pk || '.off_message']) AS t) z;"
-    $cronKeyJs = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '')"
-    $cbLangJs  = "(`$('Resolve callback sender').item.json.lang || '')"
-    $nCronOn = New-OrchPg 'Run cron on' @(-620, 1200) `
-        $cronLabelsSql `
-        $CRED_POSTGRES ([ordered]@{ key = $cronKeyJs; enabled = 'true'; lang = $cbLangJs })
-    # Lehnt die fn ab (z. B. ein alter cron_on/cron_off-Knopf eines inzwischen persoenlichen oder
-    # Pflicht-Reminders), kein Erfolgs-Toast: Toast core.toast.reminder_unavailable + Hinweis auf /reminders.
-    $cronOkOn  = "((`$('Run cron on').item.json.result || {}).ok === true)"
-    $cronOkOff = "((`$('Run cron off').item.json.result || {}).ok === true)"
-    $nAnswerCronOn = New-TelegramAnswerCallbackNode 'Answer cron on' @(-400, 1200) `
-        "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
-        ("={{ $cronOkOn ? (`$('Run cron on').item.json.on_toast || '') : " + (Get-UiTextJs $tCb 'core.toast.reminder_unavailable') + ' }}')
-    $nCronOnDone = New-TelegramSendNode 'Notify cron on' @(-180, 1200) `
-        ("={{ $cronOkOn ? (`$('Run cron on').item.json.on_message || '') : " + (Get-UiTextJs $tCb 'core.reminders.card_footer') + ' }}')
-    $nCronOff = New-OrchPg 'Run cron off' @(-620, 1360) `
-        $cronLabelsSql `
-        $CRED_POSTGRES ([ordered]@{ key = $cronKeyJs; enabled = 'false'; lang = $cbLangJs })
-    $nAnswerCronOff = New-TelegramAnswerCallbackNode 'Answer cron off' @(-400, 1360) `
-        "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
-        ("={{ $cronOkOff ? (`$('Run cron off').item.json.off_toast || '') : " + (Get-UiTextJs $tCb 'core.toast.reminder_unavailable') + ' }}')
-    $nCronOffDone = New-TelegramSendNode 'Notify cron off' @(-180, 1360) `
-        ("={{ $cronOkOff ? ((`$('Run cron off').item.json.off_message || '') + ' ' + " + (Get-UiTextJs $tCb 'core.cron.off_reminders_hint') + ') : ' + (Get-UiTextJs $tCb 'core.reminders.card_footer') + ' }}')
-
-    # === GENERISCHER CALLBACK-DISPATCH (deterministisch): die 'extra'-Ausgabe des 'Callback action'-Switch
-    # (jeder Prefix, den kein hartkodierter Arm faengt) geht durch
-    # core.fn_dispatch_callback -> Registry-Lookup core.callback_handlers (Prefix vor dem ":") -> Paket-Handler-fn
-    # dynamisch (Muster fn_advisor_review_evaluate). Beispiel-Handler: career.fn_handle_job_feedback (Prefix
-    # 'job:', 👍/👎 an Job-Karten); jeder nicht registrierte Prefix bekommt einen Fallback-Toast.
-    # Der Handler liefert den
-    # Toast selbst (Server-Driven-UI: der Core kennt paket-spezifische Wortwahl nicht; anders als der cron-Label-
-    # Store). Antwort = result.toast || generischer Fallback (Spinner stoppen).
-    # Payload: data = das volle callback_data, z. B. 'job:up:12345' (der Dispatcher extrahiert den Prefix
-    # daraus und reicht das Payload an die Handler-fn weiter, die den Rest aus data parst); chat_id =
-    # die Tapper-Identitaet (callback_query.from.id) — person-skopierte Handler brauchen
-    # sie (career.fn_handle_job_feedback loest damit den Sender auf und filtert den Eigentuemer-Check
-    # person_id=sender; ohne chat_id wirkte das 👍/👎-Feedback nie).
-    # callback_id fehlt bewusst: der Answer-Node quittiert mit callback_query.id direkt vom Trigger.
-    # Member-Route: 'Callback member?' [true] verdrahtet diesen Dispatch auch fuer aufgeloeste
-    # Nicht-Owner-Mitglieder (2. Eingangskante). Die Autorisierung liegt fail-closed in core.fn_dispatch_callback
-    # (member_permeable je Prefix + Sender-Re-Resolve) + der Handler-fn (est=adults_only, job=Per-Item-Eigentum).
-    $nDispatchCb = New-OrchPg 'Dispatch callback' @(-620, 1520) `
-        "SELECT core.fn_dispatch_callback(`$1::jsonb) AS result;" `
-        $CRED_POSTGRES ([ordered]@{
-            data      = "((`$('Trigger normalize').item.json.callback_query.data) || '')"
-            chat_id   = "String((`$('Trigger normalize').item.json.callback_query.from.id) || '')"
-            # Chat-Typ (private/group/...): Handler wie core.fn_handle_onboarding_cb pruefen damit, dass die
-            # Agent-Identitaet (message.chat.id) der Tapper ist. message fehlt bei Inline-Nachrichten -> ''.
-            chat_type = "String(((`$('Trigger normalize').item.json.callback_query.message || {}).chat || {}).type || '')"
-        })
-    # Mitglieder-Onboarding: ist der Prefix 'onboarding' UND gibt der Registry-Handler route='onboarding' zurueck
-    # (beides: ein fremder Handler kann den Onboarding-Switch so nie erreichen; core.fn_handle_onboarding_cb hat
-    # Privatchat, Paket, Sektion und "nur persoenliche Bereiche" geprueft), geht der Tap in denselben 'Onboarding
-    # section?'-Switch wie beim Owner (dessen Arme quittieren selbst -> kein doppeltes answerCallbackQuery).
-    $nOnbRoute = Build-If 'Onboarding route?' @(-400, 1400) `
-        "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').startsWith('onboarding:') && ((`$('Dispatch callback').item.json.result || {}).route) === 'onboarding' }}" 'true' 'equals' 'boolean'
-    $nAnswerDispatch = New-TelegramAnswerCallbackNode 'Answer dispatched cb' @(-400, 1520) `
-        "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
-        ("={{ ((`$('Dispatch callback').item.json.result || {}).toast) || (String(`$('Trigger normalize').item.json.callback_query.data || '').startsWith('q:') && (`$('Dispatch callback').item.json.result || {}).ok === true ? '' : " + (Get-UiTextJs $tCb 'core.orch.toast_action_unavailable') + ') }}')
-    # Persona gewaehlt: agent.fn_set_person_persona meldet sticker_event nur bei EIGENER Wahl ->
-    # dieselbe Sticker-Entscheidung (Event persona_chosen = Hallo im neuen Set, umgeht die Bremse) + Relay-Versand in
-    # den Chat des Tippenden (nur Privatchats). Zweiter Ast nach 'Dispatch callback' (laeuft nach dem Toast-Ast).
-    $nPersonaSticker = Build-If 'Persona sticker?' @(-400, 1700) `
-        "={{ ((`$('Dispatch callback').item.json.result || {}).sticker_event) === 'persona_chosen' }}" 'true' 'equals' 'boolean'
-    $nClaimPersonaSticker = New-OrchPg 'Claim persona sticker' @(-180, 1700) `
-        "SELECT agent.fn_claim_persona_sticker(`$1::jsonb) AS r;" `
-        $CRED_POSTGRES ([ordered]@{
-            chat_id = "String((`$('Trigger normalize').item.json.callback_query.from || {}).id || '')"
-            event   = "'persona_chosen'" })
-    $nPersonaStickerDue = Build-If 'Persona sticker due?' @(40, 1700) "={{ !!((`$json.r || {}).sticker) }}" 'true' 'equals' 'boolean'
-    $nSendPersonaSticker = New-TelegramRelayNode 'Send persona sticker' @(260, 1700) -Method 'sendSticker' `
-        -BodyExpr "{ chat_id: String((`$('Trigger normalize').item.json.callback_query.from || {}).id || ''), sticker: `$('Claim persona sticker').item.json.r.sticker }"
-
-    # Generische Registry-Felder (Core kennt kein Paket-Feld; Bedeutung im Sticky 'Doc Registry-Felder'): owner_notice (= owner_info) nach dem
-    # Toast-Ast (ein haengender Send schoebe die Quittung ueber Telegrams Frist); edit ohne Tastatur -> Knoepfe weg; keep_text
-    # liest ohne Formatierung, formatierte Karten nehmen den q:-Weg. Beide nicht fatal.
-    $RD = "((`$('Dispatch callback').item.json.result || {}))"
-    $CQM = "((`$('Trigger normalize').item.json.callback_query || {}).message || {})"
-    $nOwnerNoticeIf = Build-If 'Owner notice?' @(-400, 1880) "={{ !!($RD.owner_notice) }}" 'true' 'equals' 'boolean'
-    $nOwnerNotice = New-TelegramSendNode 'Send owner notice' @(-180, 1880) "={{ String($RD.owner_notice || '') }}" -OnError 'continueRegularOutput'
-    $nEditCbIf = Build-If 'Edit tapped message?' @(-400, 2060) `
-        "={{ !!($RD.edit && ($RD.edit.text || $RD.edit.keep_text) && $CQM.message_id && $CQM.chat) && !String((`$('Trigger normalize').item.json.callback_query || {}).data || '').startsWith('q:') }}" 'true' 'equals' 'boolean'
-    $nEditCb = New-TelegramEditMessageNode 'Edit tapped message' @(-180, 2060) `
-        -ChatIdExpr "={{ String(($CQM.chat || {}).id || '') }}" -MessageIdExpr "={{ $CQM.message_id }}" `
-        -TextExpr "={{ String(($RD.edit.keep_text ? $CQM.text : $RD.edit.text) || '') + ($RD.edit.append ? '\n\n' + String($RD.edit.append) : '') }}"
-    $nEditCbSticky = Build-Sticky 'Doc Registry-Felder' @(-420, 2240) 'Registry-Handler: Owner-Hinweis, Nachricht ändern, Antwort, Routen' `
-        'Liefert ein Registry-Handler result.owner_notice, geht der Text an den Owner (nach dem Toast-Ast: ein haengender Send darf die Quittung nicht ueber Telegrams Frist schieben). result.edit ändert die getippte Nachricht: text = neuer Text, keep_text = alter Text bleibt (ohne Formatierung), append = Ausgangs-Zeile darunter; ohne Tastatur verschwinden die Knöpfe. Keine Zeitgrenze (48 h nur bei Business-Nachrichten). result.reply = {text, buttons} geht als neue Nachricht an den Tippenden (core.sub_send_messages). Nur für llm:-Knöpfe: route llm_probe -> Run LLM probe (core.sub_llm_probe, trigger button); route replay + update -> Replay update -> zurück in Trigger normalize: die gemerkten Nachrichten laufen wie eine neue Nachricht durch den Eingang (n8n: .first() liest den letzten Durchlauf eines Knotens, .item folgt der Herkunft; nur die Eingangs-Knoten lesen das Roh-Update). Beide Sends sind nicht fatal. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis (kein answerCallbackQuery vorab). Nutzer: rsug, btodo, est.' 300 440
-    # KI-Pause-Knoepfe (llm:*, core.fn_handle_llm_cb) und generisch result.reply. Unterhalb der Toast-Aeste (v1-Reihenfolge):
-    # erst quittieren, dann senden. route llm_probe -> core.sub_llm_probe (trigger button); route replay -> die gemerkten
-    # Nachrichten laufen als ein Update zurueck in 'Trigger normalize' und nehmen denselben Weg wie eine neue Nachricht
-    # ($('X').first() = letzter Durchlauf eines Knotens, .item folgt der Herkunftskette; nur die Eingangs-Knoten lesen das Roh-Update).
-    $nCbReplyIf = Build-If 'Registry reply?' @(-400, 2620) "={{ !!($RD.reply && $RD.reply.text) }}" 'true' 'equals' 'boolean'
-    $nCbReply = Build-CallWorkflow 'Send registry reply' @(-180, 2620) (Resolve-Id 'core.sub_send_messages') 'core.sub_send_messages' ([ordered]@{
-        messages = "={{ JSON.stringify([{ chat_id: String((`$('Trigger normalize').item.json.callback_query.from || {}).id || ''), text: $RD.reply.text, buttons: $RD.reply.buttons || [] }]) }}"
-        chat_id  = '' })
-    $nCbProbeIf = Build-If 'LLM probe route?' @(-400, 2780) `
-        "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').startsWith('llm:') && $RD.route === 'llm_probe' }}" 'true' 'equals' 'boolean'
-    $nCbProbe = Build-CallWorkflow 'Run LLM probe' @(-180, 2780) (Resolve-Id 'core.sub_llm_probe') 'core.sub_llm_probe' ([ordered]@{ trigger = 'button'; chat_id = '' })
-    $nCbReplayIf = Build-If 'Replay route?' @(-400, 2940) `
-        "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').startsWith('llm:') && $RD.route === 'replay' && !!$RD.update }}" 'true' 'equals' 'boolean'
-    $nCbReplay = [ordered]@{
-        parameters = [ordered]@{ mode = 'runOnceForEachItem'
-            jsCode = "// Form wie Ingress claim r.update: Trigger normalize nimmt r.update statt des Roh-Updates.`nreturn { json: { r: { update: `$('Dispatch callback').item.json.result.update } } };" }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-180, 2940); id = (New-Id); name = 'Replay update'
-    }
-    # === LERN-LOOP-CALLBACKS (deterministisch, kein LLM): learn:ok:<id> / learn:no:<id> / learn:undo:<id>
-    # Owner-gegated ueber 'Callback owner?'. Learn action parst data.split(":")[1] (ok|no|undo), die candidate_id
-    # ist data.split(":")[2]. ok -> agent.fn_approve_learn_candidate (dispatcht fact->fn_set_context_facts |
-    # note->core.fn_append_context_note, markiert approved nur bei erfolgreichem Write); no ->
-    # agent.fn_reject_learn_candidate (durable); undo -> core.fn_remove_context_note (nur approved notes).
-    # Per-Eintrag-Toast (answerCallbackQuery). Nach einem NOTE-approve eine Folge-Nachricht mit
-    # [Rueckgaengig]=learn:undo:<id> -> der einzige Weg zu undo (die Cron-Karte traegt nur ok/no). Idempotent:
-    # re-tap auf der Original-Karte -> {ok:false} -> "Schon erledigt"-Toast, kein Doppel-Write. Sonstiger Fehler (z. B. ein
-    # vom Validator abgelehnter Fakt) -> "Konnte nicht speichern" + der rohe DB-Grund in Klammern (Owner-Diagnose; der
-    # Lern-Loop ist owner-only, der Grund ist Freitext aus der DB und nicht katalogisierbar).
-    $nLearnAction = Build-Switch 'Learn action' @(-840, 2000) @(
-        @{ Left = "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] }}"; Type = 'string'; Op = 'equals'; Right = 'ok';   OutputKey = 'ok' }
-        @{ Left = "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] }}"; Type = 'string'; Op = 'equals'; Right = 'no';   OutputKey = 'no' }
-        @{ Left = "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] }}"; Type = 'string'; Op = 'equals'; Right = 'undo'; OutputKey = 'undo' }
-    )
-    $nLearnOk = New-OrchPg 'Run approve learn' @(-620, 2000) `
-        "SELECT agent.fn_approve_learn_candidate(`$1::jsonb) AS result;" `
-        $CRED_POSTGRES ([ordered]@{ candidate_id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[2] || '')"; chat_id = "((`$('Trigger normalize').item.json.callback_query.from || {}).id)" })
-    $nAnswerLearnOk = New-TelegramAnswerCallbackNode 'Answer learn ok' @(-400, 2000) `
-        "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
-        ("={{ ((`$('Run approve learn').item.json.result||{}).ok === true) ? " + (Get-UiTextJs $tCb 'core.orch.toast_saved') + " : (/^candidate already/.test(String((`$('Run approve learn').item.json.result||{}).reason || '')) ? " + (Get-UiTextJs $tCb 'core.orch.toast_already_done') + " : (String((`$('Run approve learn').item.json.result||{}).reason || '') === 'owner_only') ? " + (Get-UiTextJs $tCb 'core.toast.owner_only') + ' : (' + (Get-UiTextJs $tCb 'core.toast.save_failed') + " + ' (' + String((`$('Run approve learn').item.json.result||{}).reason || '?') + ')').slice(0, 190)) }}")
-    $nApprovedNote = Build-If 'Approved note?' @(-180, 2000) `
-        "={{ (`$('Run approve learn').item.json.result||{}).ok === true && (`$('Run approve learn').item.json.result||{}).target_kind === 'note' }}" 'true' 'equals' 'boolean'
-    $nOfferUndo = New-TelegramInlineKeyboardSendNode 'Offer undo' @(40, 2000) `
-        (Get-UiTextExpr $tCb 'core.orch.learn_undo_offer') `
-        @( @{ Text = (Get-UiTextExpr $tCb 'core.orch.btn_undo'); Data = "={{ 'learn:undo:' + ((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[2] || '') }}" } )
-    $nLearnNo = New-OrchPg 'Run reject learn' @(-620, 2160) `
-        "SELECT agent.fn_reject_learn_candidate(`$1::jsonb) AS result;" `
-        $CRED_POSTGRES ([ordered]@{ candidate_id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[2] || '')"; chat_id = "((`$('Trigger normalize').item.json.callback_query.from || {}).id)" })
-    $nAnswerLearnNo = New-TelegramAnswerCallbackNode 'Answer learn no' @(-400, 2160) `
-        "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
-        ("={{ ((`$('Run reject learn').item.json.result||{}).ok === true) ? " + (Get-UiTextJs $tCb 'core.orch.toast_discarded') + ' : ' + (Get-UiTextJs $tCb 'core.orch.toast_already_done') + ' }}')
-    $nLearnUndo = New-OrchPg 'Run undo learn' @(-620, 2320) `
-        "SELECT core.fn_remove_context_note(`$1::jsonb) AS result;" `
-        $CRED_POSTGRES ([ordered]@{ candidate_id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[2] || '')"; chat_id = "((`$('Trigger normalize').item.json.callback_query.from || {}).id)" })
-    $nAnswerLearnUndo = New-TelegramAnswerCallbackNode 'Answer learn undo' @(-400, 2320) `
-        "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
-        ("={{ ((`$('Run undo learn').item.json.result||{}).ok === true) ? " + (Get-UiTextJs $tCb 'core.orch.toast_undone') + ' : ' + (Get-UiTextJs $tCb 'core.orch.toast_already_done') + ' }}')
-
+    . (Join-Path $PSScriptRoot 'orchestrator\callbacks.ps1')   # Callback-Teil: Absender, feste Arme, Registry-Ausgang, Lern-Knoepfe
     # === HELP/ONBOARDING-CALLBACKS (die Welcome-Buttons aus bare /start): deterministisch, kein LLM.
     # help:overview -> Faehigkeiten-Katalog senden + Button quittieren. onboarding:household -> agent.guide
     # INLINE starten + relayen (Paket-Sektionen -> synthetischer Task an den provides.onboarding-Agenten
@@ -644,7 +381,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     # Fan-out, sonst feuert answerCallbackQuery pro Chunk -> "query already answered"), dann laden -> splitten ->
     # senden (Send terminal). Reihenfolge: Answer -> Load -> Split -> Send.
     $nAnswerHelpCb = New-TelegramAnswerCallbackNode 'Answer help cb' @(-620, 1520) `
-        "={{ `$('Trigger normalize').item.json.callback_query.id }}" (Get-UiTextExpr $tCb 'core.orch.toast_overview')
+        "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
     $nLoadCapCb = New-OrchPg 'Load capabilities cb' @(-400, 1520) `
         $helpLoadSql $CRED_PG_RO ([ordered]@{ lang = $cbLangJs })
     $nSplitHelpCb = [ordered]@{
@@ -707,7 +444,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     foreach ($kv in (Get-DispatchInputs 'core' $idGuide 'guide' -Thinking).GetEnumerator()) { $cbInputs[$kv.Key] = $kv.Value }
     $nRunOnboardingCb = Build-CallWorkflow 'Run onboarding cb' @(-620, 1680) $idDispatch 'agent.sub_dispatch_agent' $cbInputs
     $nAnswerOnboardingCb = New-TelegramAnswerCallbackNode 'Answer onboarding cb' @(-400, 1680) `
-        "={{ `$('Trigger normalize').item.json.callback_query.id }}" (Get-UiTextExpr $tCb 'core.orch.toast_onboarding')
+        "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
     # Gemeinsamer Relay-Weg (New-TelegramRelayChain: Teile, HTML-Plain, Retry je Teil) wie der KI-Hauptpfad.
     $relayCbChain = New-TelegramRelayChain 'Relay onboarding cb' @(-180, 1680) "`$('Run onboarding cb').first().json.output" `
         -ChatIdExpr "={{ String(`$('Trigger normalize').first().json.callback_query.message.chat.id) }}" -DoneTo (Add-FollowupSet 'Set followup onboarding cb' @(40, 1680) 'agent.guide' 'Run onboarding cb')
@@ -736,7 +473,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
         }
         foreach ($kv in (Get-DispatchInputs $od.Package (Resolve-Id $odWf) $odWf -Thinking).GetEnumerator()) { $odInputs[$kv.Key] = $kv.Value }
         $nOdRun = Build-CallWorkflow $odRun @(-620, $onbY) $idDispatch 'agent.sub_dispatch_agent' $odInputs
-        $nOdAns = New-TelegramAnswerCallbackNode $odAns @(-400, $onbY) "={{ `$('Trigger normalize').item.json.callback_query.id }}" (Get-UiTextExpr $tCb 'core.orch.toast_area')
+        $nOdAns = New-TelegramAnswerCallbackNode $odAns @(-400, $onbY) "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
         $nOdAns['onError'] = 'continueRegularOutput'   # ein abgelaufener Callback (langer Agent-Lauf) darf den Relay nie verhindern
         # Gemeinsamer Relay-Weg auch am Paket-Onboarding (freie Agent-Ausgabe; Teile, HTML-Plain, Retry je Teil).
         $odChain = New-TelegramRelayChain $odRel @(-180, $onbY) "`$('$odRun').first().json.output" `
@@ -751,7 +488,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     # Bereichs-Knopf (onboarding:_area:<package>, leer = Uebersicht): quittieren -> Menue-Sub mit area; der Sub sendet
     # selbst (terminal, kein Relay, kein LLM) — Paritaet zum /onboarding-Command ('Send onboarding menu').
     $nAnswerOnbArea = New-TelegramAnswerCallbackNode 'Answer onboarding area' @(-620, $onbY) `
-        "={{ `$('Trigger normalize').item.json.callback_query.id }}" (Get-UiTextExpr $tCb 'core.orch.toast_onboarding')
+        "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
     $nSendOnbArea = Build-CallWorkflow 'Send onboarding area' @(-400, $onbY) $idMenu 'core.sub_send_onboarding_menu' ([ordered]@{
         chat_id = "={{ String(`$('Trigger normalize').item.json.callback_query.message.chat.id) }}"
         area    = "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').split(':')[2] || '' }}"
@@ -828,8 +565,6 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
             replied         = 'false'
             run_started_at  = ''
             send_next       = 'false'
-            edit_message_id = ''
-            edit_json       = ''
             note_text       = ''
             choice_json     = "={{ JSON.stringify({ prompt_id: ((`$('$Name choice prompt').first().json.r) || {}).prompt_id, buttons: ((`$('$Name choice prompt').first().json.r) || {}).buttons, text: `$('$Name choices').first().json.text }) }}"
             agent           = ''
@@ -873,8 +608,6 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
         replied         = "={{ String(!`$('Relay final').isExecuted || `$('Relay final').first().json.has_text === true || `$('Relay final').first().json.silent === true) }}"
         run_started_at  = "={{ String((`$('Resolve sender').isExecuted ? `$('Resolve sender').first().json.run_at : (`$('Resolve callback sender').isExecuted ? `$('Resolve callback sender').first().json.run_at : '')) || '') }}"
         send_next       = "={{ String(!($RF.choice)) }}"
-        edit_message_id = ''
-        edit_json       = ''
         note_text       = ''
         choice_json     = "={{ $RF.choice ? JSON.stringify($RF.choice) : '' }}"
         # Agent, der diesen Lauf beantwortet hat (core.fn_next_chat_prompt gibt einen pausierten Stapel nur nach einem Lauf desselben Beraters frei).
@@ -1061,10 +794,9 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
 
     # === OFFENE FRAGE: q:<id>:<key> (agent.chat_prompts) ===================================
     # core.fn_answer_chat_prompt (Registry-Handler, member_permeable) hat Absender, Sperre einer echten Karte und Zustand geprueft und
-    # ueber die answer_fn der Art gespeichert; den Toast gab schon 'Answer dispatched cb'. Hier nur noch die Folgen aus result:
-    # Prompt card (core.sub_send_chat_prompt) aendert die getippte Nachricht (edit.keep_text: Text samt Formatierung aus der Telegram-
-    # Nachricht + edit.append, Knoepfe weg; auch bei veraltetem Tipp), sendet force_reply (Anmerkung: Eingabefeld) und bei then 'next'
-    # die naechste Zeile des Stapels ohne Modell-Lauf. then 'continue' startet danach den Agenten aus continue.agent (nur Berater) mit
+    # ueber die answer_fn der Art gespeichert; den Toast gab schon 'Answer dispatched cb', die getippte Karte markiert der gemeinsame
+    # Knopf-Ausgang (Mark tapped (dispatched)). Hier nur noch die Folgen aus result: Prompt card (core.sub_send_chat_prompt) sendet
+    # force_reply (Anmerkung: Eingabefeld) und bei then 'next' die naechste Zeile des Stapels ohne Modell-Lauf. then 'continue' startet danach den Agenten aus continue.agent (nur Berater) mit
     # continue.text: as 'message' = der Optionstext wie eine Nutzer-Nachricht, as 'task' = fester englischer Auftrag der DB.
     $RQ = "((`$('Dispatch callback').item.json.result || {}))"
     $CQ = "(`$('Trigger normalize').item.json.callback_query || {})"
@@ -1077,8 +809,6 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         replied         = 'false'
         run_started_at  = ''
         send_next       = "={{ String($RQ.then === 'next') }}"
-        edit_message_id = "={{ String(($CQ.message || {}).message_id || '') }}"
-        edit_json       = "={{ ($RQ.edit && ($CQ.message || {}).message_id) ? JSON.stringify({ text: String(($CQ.message || {}).text || ''), entities: ($CQ.message || {}).entities || [], append: String(($RQ.edit || {}).append || '') }) : '' }}"
         note_text       = "={{ String(($RQ.force_reply || {}).text || '') }}"
         choice_json     = ''
         agent           = ''
@@ -1126,8 +856,8 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         $nRollout.parameters.workflowInputs.value['skip'] = $nRollout.parameters.workflowInputs.value['skip'].Replace('={{ String(', "={{ String(($sentChoice) || ")
     }
     $promptNodes += Build-Sticky 'Doc Offene Frage' @(-200, 2200) 'Offene Frage: Tipp auf q:<id>:<key>' `
-        ('Karten der offenen Frage (agent.chat_prompts) tragen Knöpfe q:<id>:<key>. Der Tipp läuft wie jeder Registry-Knopf über Dispatch callback (core.fn_answer_chat_prompt: Absender, Sperre einer offenen Bestätigungskarte, veraltet, speichern über die answer_fn der Art) und Answer dispatched cb (Toast; ohne Toast der DB keiner). Das allgemeine Edit tapped message lässt q: aus. ' +
-         'Prompt route? -> Prompt card (core.sub_send_chat_prompt): getippte Nachricht ändern (Text samt Formatierung aus der Telegram-Nachricht, Zusatz wie „✓ Übernommen“, Knöpfe weg; auch beim veralteten Tipp), bei force_reply die Rückfrage „Was soll anders sein?“ mit Eingabefeld, bei then next die nächste Karte des Stapels ohne Modell-Lauf. ' +
+        ('Karten der offenen Frage (agent.chat_prompts) tragen Knöpfe q:<id>:<key>. Der Tipp läuft wie jeder Registry-Knopf über Dispatch callback (core.fn_answer_chat_prompt: Absender, Sperre einer offenen Bestätigungskarte, veraltet, speichern über die answer_fn der Art) und Answer dispatched cb (Toast; ohne Toast der DB keiner); die getippte Karte markiert Mark tapped (dispatched) wie jeden Knopf (Text samt Formatierung bleibt, Zusatz wie „✓ Übernommen“, Knöpfe weg; beim veralteten Tipp ohne Zusatz). ' +
+         'Prompt route? -> Prompt card (core.sub_send_chat_prompt): bei force_reply die Rückfrage „Was soll anders sein?“ mit Eingabefeld, bei then next die nächste Karte des Stapels ohne Modell-Lauf. ' +
          'Bei then continue danach Prompt agent? -> Run prompt <domain> (Berater aus continue.agent über agent.sub_dispatch_agent; Text der Option wie eine Nutzer-Nachricht bzw. fester Auftrag) -> Relay prompt <domain> (CHOICES wie im Hauptweg; lehnt Telegram den Send mit Knöpfen ab, geht der Text ohne Knöpfe über die Relay-Kette) -> Folge-Bindung -> Finish card lock -> Send due prompt. ' +
          'Text statt Tipp: der Router schickt ihn an open_prompt_agent (Router-Flag aus core.fn_advisor_pins), der Agent behandelt ihn als Antwort oder Änderung. Kein Ablauf, keine Sperre: eine liegende Karte ist „später“. Eine schon offene Karte kommt nach jeder Antwort erneut, damit die offene Frage unten steht.') 360 500
 
@@ -1830,15 +1560,15 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
         $nClaim, $nClaimStaged, $nOwnerInvite, $nMemberWaiting,
         $nResolveTarget, $nConsume, $nSendPairing,
         $nKnock, $nNotifyIf, $nNotify,
-        $nResolveCbSender, $nCbOwner, $nCbMember, $nCbDiscard, $nCbAction,
+        $nResolveCbSender, $nCbOwner, $nCbMember, $nCbDiscard, $nCbAction, $nMarkFixed,
         $nConfirm, $nAnswerConfirm, $nMemberConfirmed, $nMemberHasAreas, $nNotifyMemberAreas, $nNotifyMemberOk, $nMemberNeedsLang, $nMemberPicker,
         $nReject, $nAnswerReject, $nMemberRejected, $nNotifyMemberNo,
         $nBlock, $nAnswerBlock, $nBlockDone, $nUnblock, $nAnswerUnblock, $nUnblockDone,
         $nCronOn, $nAnswerCronOn, $nCronOnDone, $nCronOff, $nAnswerCronOff, $nCronOffDone,
         $nDispatchCb, $nOnbRoute, $nAnswerDispatch, $nChoiceCard, $nSendChoiceCard, $nChoiceSticky, $nPersonaSticker, $nClaimPersonaSticker, $nPersonaStickerDue, $nSendPersonaSticker,
-        $nOwnerNoticeIf, $nOwnerNotice, $nEditCbIf, $nEditCb, $nEditCbSticky, $nCbReplyIf, $nCbReply, $nCbProbeIf, $nCbProbe, $nCbReplayIf, $nCbReplay,
+        $nOwnerNoticeIf, $nOwnerNotice, $nMarkCbIf, $nMarkCb, $nEditCbSticky, $nCbReplyIf, $nCbReply, $nCbProbeIf, $nCbProbe, $nCbReplayIf, $nCbReplay,
         $nLearnAction, $nLearnOk, $nAnswerLearnOk, $nApprovedNote, $nOfferUndo,
-        $nLearnNo, $nAnswerLearnNo, $nLearnUndo, $nAnswerLearnUndo,
+        $nLearnNo, $nAnswerLearnNo, $nLearnUndo, $nAnswerLearnUndo, $nAnswerLearnUnknown,
         $nAnswerHelpCb, $nLoadCapCb, $nSplitHelpCb, $nSendHelpCb,
         $nOnbSection, $nRunOnboardingCb, $nAnswerOnboardingCb,
         $nLoadCfg, $nLoadCtx, $nInterviewPin, $nOnboardingPin, $nNextStep, $nTypeSwitch,
@@ -1928,15 +1658,15 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
             @( E 'Discard non-owner callback' )    # [1] false=unbekannter Sender -> Ack (kein Handler)
         ) }
         'Callback action'         = @{ main = @(
-            @( E 'Run confirm pairing' ),   # [0] confirm:<id>
-            @( E 'Run reject pairing' ),    # [1] reject:<id>
-            @( E 'Run block knocker' ),     # [2] block:<uid>
-            @( E 'Run unblock knocker' ),   # [3] unblock:<uid>
-            @( E 'Run cron on' ),           # [4] cron_on:<key>
-            @( E 'Run cron off' ),          # [5] cron_off:<key>
-            @( E 'Answer help cb' ),        # [6] help:overview  (Answer zuerst -> Load -> Split -> Send)
-            @( E 'Next step tap' ),         # [7] onboarding:<key> (':next'-Knopf erst pruefen)
-            @( E 'Learn action' ),          # [8] learn:<ok|no|undo>:<id>
+            @( (E 'Run confirm pairing') ),   # [0] confirm:<id>
+            @( (E 'Run reject pairing') ),    # [1] reject:<id>
+            @( (E 'Run block knocker') ),     # [2] block:<uid>
+            @( (E 'Run unblock knocker') ),   # [3] unblock:<uid>
+            @( (E 'Run cron on') ),           # [4] cron_on:<key>
+            @( (E 'Run cron off') ),          # [5] cron_off:<key>
+            @( (E 'Answer help cb') ),        # [6] help:overview  (Answer zuerst -> Load -> Split -> Send)
+            @( (E 'Next step tap') ),         # [7] onboarding:<key> (':next'-Knopf erst pruefen)
+            @( (E 'Learn action') ),          # [8] learn:<ok|no|undo>:<id>
             @( E 'Dispatch callback' )      # [9] extra -> generischer Registry-Dispatch
         ) }
         # Block/Unblock-Ketten
@@ -1951,14 +1681,14 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
         'Answer cron off'         = @{ main = @( ,@( E 'Notify cron off' ) ) }
         # Generischer Callback-Dispatch (extra-Fallback -> Registry -> Toast)
         # Toast zuerst (Telegram verwirft eine spaete Quittung; ein Send kann haengen), danach Owner-Hinweis und Nachricht aendern (v1-Reihenfolge)
-        'Dispatch callback'       = @{ main = @( ,@( (E 'Onboarding route?'), (E 'Persona sticker?'), (E 'Owner notice?'), (E 'Edit tapped message?'),
+        'Dispatch callback'       = @{ main = @( ,@( (E 'Onboarding route?'), (E 'Persona sticker?'), (E 'Owner notice?'), (E 'Mark dispatched?'),
                                                     (E 'Registry reply?'), (E 'LLM probe route?'), (E 'Replay route?') ) ) }
         'Registry reply?'         = @{ main = @( @( E 'Send registry reply' ), @() ) }
         'LLM probe route?'        = @{ main = @( @( E 'Run LLM probe' ), @() ) }
         'Replay route?'           = @{ main = @( @( E 'Replay update' ), @() ) }
         'Replay update'           = @{ main = @( ,@( E 'Trigger normalize' ) ) }
         'Owner notice?'           = @{ main = @( @( E 'Send owner notice' ), @() ) }
-        'Edit tapped message?'    = @{ main = @( @( E 'Edit tapped message' ), @() ) }
+        'Mark dispatched?'        = @{ main = @( @( E 'Mark tapped (dispatched)' ), @() ) }
         'Persona sticker?'        = @{ main = @( @( E 'Claim persona sticker' ), @() ) }
         'Claim persona sticker'   = @{ main = @( ,@( E 'Persona sticker due?' ) ) }
         'Persona sticker due?'    = @{ main = @( @( E 'Send persona sticker' ), @() ) }
@@ -1975,7 +1705,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
             @( E 'Run approve learn' ),   # [0] ok   -> approve (dispatch fact|note)
             @( E 'Run reject learn' ),    # [1] no   -> reject (durable)
             @( E 'Run undo learn' ),      # [2] undo -> remove note + reject
-            @()                           # [3] extra -> Ende
+            @( E 'Answer learn unknown' ) # [3] extra -> quittieren (sonst dreht der Knopf)
         ) }
         'Run approve learn'       = @{ main = @( ,@( E 'Answer learn ok' ) ) }
         'Answer learn ok'         = @{ main = @( ,@( E 'Approved note?' ) ) }
@@ -2152,6 +1882,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
     foreach ($k in $cmdPkgConns.Keys) { $conns[$k] = $cmdPkgConns[$k] }
     foreach ($rc in @($relayChain, $relayCbChain)) { foreach ($k in $rc.Conns.Keys) { $conns[$k] = $rc.Conns[$k] } }
 
+    Add-MarkTappedFixedArmEdge $nodes $conns
     $wf = Build-Workflow $WF_NAME $nodes $conns
     $wf.settings['binaryMode'] = 'separate'   # Voice/Vision-Binaries
     return $wf

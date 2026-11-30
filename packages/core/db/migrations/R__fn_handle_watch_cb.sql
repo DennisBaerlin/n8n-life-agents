@@ -32,7 +32,7 @@ BEGIN
     END IF;
     PERFORM core.fn_set_cron_enable(jsonb_build_object('key', 'drift_check', 'enabled', true, 'chat_id', v_chat));
     PERFORM core.fn_set_cron_enable(jsonb_build_object('key', 'plan_review', 'enabled', true, 'chat_id', v_chat));
-    RETURN jsonb_build_object('ok', true, 'toast', core.fn_ui_text('core.toast.watch_on', v_lang));
+    RETURN jsonb_build_object('ok', true);
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('ok', false, 'toast', core.fn_ui_text('core.toast.area_unavailable', v_lang));
 END;

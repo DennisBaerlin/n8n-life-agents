@@ -308,12 +308,12 @@ BEGIN
                                    v_pay->>'text', COALESCE(v_r->>'code', 'rejected'), v_r->>'reason')));
         END IF;
         UPDATE agent.chat_prompts SET payload = payload || '{"outcome":"resolved","changed":true}' WHERE id = v_id;
-        v_out := jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.accepted', v_lang));
+        v_out := jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.button.accept_proposal_done', v_lang));
     ELSIF v_key = 'keep' THEN
         UPDATE agent.chat_prompts
            SET payload = payload || jsonb_build_object('outcome', CASE WHEN v_pay->>'category' = 'open_point' THEN 'deferred' ELSE 'accepted' END)
          WHERE id = v_id;
-        v_out := jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.kept', v_lang));
+        v_out := jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.button.keep_done', v_lang));
     ELSE
         RETURN jsonb_build_object('ok', false, 'reason', 'unknown_option');
     END IF;

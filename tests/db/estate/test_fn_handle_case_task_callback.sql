@@ -18,7 +18,7 @@ BEGIN
   INSERT INTO core.ui_texts (key, lang, text, package)
   SELECT k, l, upper(l) || ':' || k, split_part(k, '.', 1)
   FROM unnest(ARRAY['core.toast.unresolved_sender','core.toast.unknown_action','core.toast.save_failed',
-                    'estate.toast.invalid_task','estate.toast.task_done','estate.toast.task_not_applicable',
+                    'estate.toast.invalid_task',
                     'estate.toast.adults_only','estate.toast.case_closed','estate.toast.task_not_found','estate.toast.task_already_set',
                     'estate.dialog.line_done','estate.dialog.line_not_applicable']) k
   CROSS JOIN (VALUES ('de'), ('en'), ('ko')) ls(l)
@@ -48,7 +48,8 @@ BEGIN
 
   -- Happy done (Owner 111) -> Task done.
   v_r := estate.fn_handle_case_task_callback(jsonb_build_object('data','est:done:'||v_task, 'chat_id','111'));
-  IF NOT (v_r->>'ok')::boolean OR v_r->>'toast' <> 'DE:estate.toast.task_done' THEN RAISE EXCEPTION 'FAIL [done happy]: %', v_r; END IF;
+  -- Erfolg ohne Toast: er wiederholte nur die Ausgangs-Zeile (docs/reference/packages.md *Knopf-Ausgang*)
+  IF NOT (v_r->>'ok')::boolean OR v_r ? 'toast' THEN RAISE EXCEPTION 'FAIL [done happy]: %', v_r; END IF;
   IF NOT COALESCE((v_r->'edit'->>'keep_text')::boolean, false) OR v_r->'edit'->>'append' IS DISTINCT FROM 'DE:estate.dialog.line_done' THEN
     RAISE EXCEPTION 'FAIL [done: Ausgangs-Zeile]: %', v_r; END IF;
   IF (SELECT status FROM estate.case_tasks WHERE id=v_task) <> 'done' THEN RAISE EXCEPTION 'FAIL [Task nicht done]'; END IF;
@@ -77,7 +78,7 @@ BEGIN
   -- Happy skip auf einer anderen Task -> not_applicable.
   SELECT id INTO v_task FROM estate.case_tasks WHERE case_id=v_case AND template_key='engage_undertaker';
   v_r := estate.fn_handle_case_task_callback(jsonb_build_object('data','est:skip:'||v_task, 'chat_id','111'));
-  IF NOT (v_r->>'ok')::boolean OR v_r->>'toast' <> 'DE:estate.toast.task_not_applicable' THEN RAISE EXCEPTION 'FAIL [skip happy]: %', v_r; END IF;
+  IF NOT (v_r->>'ok')::boolean OR v_r ? 'toast' THEN RAISE EXCEPTION 'FAIL [skip happy]: %', v_r; END IF;
   IF v_r->'edit'->>'append' IS DISTINCT FROM 'DE:estate.dialog.line_not_applicable' THEN RAISE EXCEPTION 'FAIL [skip: Ausgangs-Zeile]: %', v_r; END IF;
   IF (SELECT status FROM estate.case_tasks WHERE id=v_task) <> 'not_applicable' THEN RAISE EXCEPTION 'FAIL [Task nicht n.a.]'; END IF;
 
@@ -91,7 +92,7 @@ BEGIN
   IF v_case IS NULL THEN RAISE EXCEPTION 'FAIL [Partner-Actor Setup]: fn_create_case gab keinen case_id: %', v_r; END IF;
   SELECT id INTO v_task FROM estate.case_tasks WHERE case_id=v_case ORDER BY id LIMIT 1;
   v_r := estate.fn_handle_case_task_callback(jsonb_build_object('data','est:done:'||v_task, 'chat_id','222'));
-  IF NOT (v_r->>'ok')::boolean OR v_r->>'toast' <> 'EN:estate.toast.task_done' OR v_r->'edit'->>'append' IS DISTINCT FROM 'EN:estate.dialog.line_done' THEN RAISE EXCEPTION 'FAIL [Partner-Actor an subject-fremdem Fall]: %', v_r; END IF;
+  IF NOT (v_r->>'ok')::boolean OR v_r ? 'toast' OR v_r->'edit'->>'append' IS DISTINCT FROM 'EN:estate.dialog.line_done' THEN RAISE EXCEPTION 'FAIL [Partner-Actor an subject-fremdem Fall]: %', v_r; END IF;
   IF (SELECT status FROM estate.case_tasks WHERE id=v_task) <> 'done' THEN RAISE EXCEPTION 'FAIL [Partner-done Task nicht done]'; END IF;
 
   -- Fall geschlossen: Knoepfe weg, Hinweis-Toast, keine Ausgangs-Zeile
@@ -100,6 +101,14 @@ BEGIN
   v_r := estate.fn_handle_case_task_callback(jsonb_build_object('data','est:done:'||v_task, 'chat_id','111'));
   IF (v_r->>'ok')::boolean OR v_r->>'toast' <> 'DE:estate.toast.case_closed'
      OR NOT COALESCE((v_r->'edit'->>'keep_text')::boolean, false) OR v_r->'edit' ? 'append' THEN RAISE EXCEPTION 'FAIL [Fall zu]: %', v_r; END IF;
+
+  -- Die Zeile nennt die Aufgabe (estate.fn_case_task_title in der Sprache des Tippenden).
+  UPDATE core.ui_texts SET text = 'DE:{task}' WHERE key = 'estate.dialog.line_not_applicable' AND lang = 'de';
+  SELECT ct.id INTO v_task FROM estate.case_tasks ct JOIN estate.cases c ON c.id = ct.case_id
+   WHERE c.subject_person_id = 'hans' AND c.status = 'open' AND ct.status = 'open' ORDER BY ct.id LIMIT 1;
+  v_r := estate.fn_handle_case_task_callback(jsonb_build_object('data','est:skip:'||v_task, 'chat_id','111'));
+  IF v_r->'edit'->>'append' IS DISTINCT FROM 'DE:' || estate.fn_case_task_title(v_task, 'de') OR estate.fn_case_task_title(v_task, 'de') IS NULL THEN
+    RAISE EXCEPTION 'FAIL [Zeile nennt die Aufgabe]: %', v_r; END IF;
 
   RAISE NOTICE 'PASS [est:-Callback: unresolved/unknown/Kind/stale/done/skip/Partner-Actor]';
 END $$;

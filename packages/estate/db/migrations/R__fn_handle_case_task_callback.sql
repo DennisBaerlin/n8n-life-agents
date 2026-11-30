@@ -13,10 +13,11 @@
 --   "Fall offen?"-Guard + der Auto-Complete liegen in estate.fn_set_case_task (eine Write-fn, kein
 --   Duplikat). Raised nie (der Dispatcher faengt sonst keinen Owner-Alert ab): jeder Fehler -> {ok:false,
 --   reason, toast}.
---   Rueckgabe: {ok:true, toast, edit, case_completed} | {ok:false, reason, toast, edit?}; reasons: 'unknown est action "<a>"',
+--   Rueckgabe: {ok:true, edit, case_completed} | {ok:false, reason, toast, edit?}; reasons: 'unknown est action "<a>"',
 --   'invalid task id "<x>"', 'unresolved sender', 'already set', 'set failed', sonst der reason aus fn_set_case_task.
 --   edit (Registry-Feld, docs/package-contract.md §2): Text der Erinnerung bleibt, die Knoepfe verschwinden; nach Erfolg
---   append = Ausgangs-Zeile estate.dialog.line_done | line_not_applicable; vom Nutzer schon abgehakt (already set, kein Write) -> Zeile zum
+--   append = Ausgangs-Zeile estate.dialog.line_done | line_not_applicable mit dem Aufgaben-Namen (estate.fn_case_task_title; ein Erfolgs-Toast
+--   wiederholte nur die Zeile -> keiner); vom Nutzer schon abgehakt (already set, kein Write) -> Zeile zum
 --   gespeicherten Status; Aufgabe weg oder Fall zu -> nur Knoepfe weg (wirken nie
 --   mehr). Kein edit bei Rechte-/Eingabefehlern (Nachricht bleibt).
 --   Toasts aus dem Textkatalog (estate.toast.*, core.toast.*) in der Sprache des Tippenden (agent.fn_person_lang:
@@ -79,7 +80,8 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'already set',
             'toast', core.fn_ui_text('estate.toast.task_already_set', v_lang),
             'edit', jsonb_build_object('keep_text', true, 'append', core.fn_ui_text(CASE v_cur WHEN 'done' THEN 'estate.dialog.line_done'
-                                                                                          ELSE 'estate.dialog.line_not_applicable' END, v_lang)));
+                                                                                          ELSE 'estate.dialog.line_not_applicable' END, v_lang,
+                                                                       jsonb_build_object('task', estate.fn_case_task_title(v_id, v_lang)))));
     END IF;
 
     -- Delegiert an die eine Write-fn (adults_only-Backstop + "Fall offen?" + Auto-Complete). Wrap: ein
@@ -94,10 +96,9 @@ BEGIN
 
     IF COALESCE((v_res->>'ok')::boolean, false) THEN
         RETURN jsonb_build_object('ok', true,
-            'toast', core.fn_ui_text(CASE v_action WHEN 'done' THEN 'estate.toast.task_done'
-                                                    ELSE 'estate.toast.task_not_applicable' END, v_lang),
             'edit', jsonb_build_object('keep_text', true, 'append', core.fn_ui_text(CASE v_action WHEN 'done' THEN 'estate.dialog.line_done'
-                                                                                          ELSE 'estate.dialog.line_not_applicable' END, v_lang)),
+                                                                                          ELSE 'estate.dialog.line_not_applicable' END, v_lang,
+                                                                       jsonb_build_object('task', estate.fn_case_task_title(v_id, v_lang)))),
             'case_completed', COALESCE((v_res->>'case_completed')::boolean, false));
     ELSIF v_res->>'reason' LIKE 'Write rejected%' THEN
         RETURN jsonb_build_object('ok', false, 'reason', v_res->>'reason',

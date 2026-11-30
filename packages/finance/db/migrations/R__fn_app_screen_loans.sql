@@ -170,7 +170,7 @@ BEGIN
                    SELECT 4, jsonb_build_object(
                               'label', core.fn_ui_tpl('finance.app.loans.d_split', jsonb_build_object(
                                            'interest', core.fn_ui_num(l.interest_rate, 2))),
-                              'value', CASE WHEN l.status <> 'active' THEN core.fn_ui_tpl('finance.app.goals.d_rate_none')
+                              'value', CASE WHEN l.status <> 'active' THEN core.fn_ui_tpl('finance.app.loans.d_rate_none')
                                             WHEN l.monthly_annuity IS NOT NULL AND l.monthly_interest_current IS NOT NULL
                                             THEN core.fn_ui_tpl('finance.app.loans.d_split_value', jsonb_build_object(
                                                      'interest', core.fn_ui_money(LEAST(l.monthly_interest_current, l.monthly_annuity), l.currency),

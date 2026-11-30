@@ -20,14 +20,14 @@
 --     (private Meldung, Issues sind aus; ohne vorausgefuellten Text, also nie detail/Log im Link).
 --   phase progress_plan: alle Texte der Fortschritts-Nachricht samt Balken, fertig gerendert. Der Runner liest sie einmal vor
 --   dem Update, denn danach ist die DB zeitweise weg. Prozent = Beginn des Schritts, fest geschaetzt; der Helfer rechnet nichts.
---   Befehle im Text: cli/cli_tty liefert der Runner (rt_cli_hint: `docker exec -i|-it <projekt>-master lifeagents`; -it fuer
+--   Befehle im Text: cli/cli_tty liefert der Runner (rt_master_cli_hint: `docker exec -i|-it <projekt>-master lifeagents`; -it fuer
 --   Befehle mit Rueckfrage). Nur dieses Muster gilt, sonst der Standard-Projektname `lifeagents`. Der Rueckweg-Schritt erscheint
 --   nur, wenn `lifeagents rollback` laufen kann (Vorbedingung von upgrade_rollback: irgendeine Versionsangabe als Ausgang).
 --   p: {request_id, phase:'start'|'result'|'progress_plan', bot_up?(Default true), help_url?, repo_slug?, backup?, log?,
 --       missing?, failed?, latest?, cli?, cli_tty?}
 --   Rueckgabe: {text, keyboard:[[...]], class} — unbekannter Auftrag -> {text:'', keyboard:[]}. Nie RAISE.
 --     progress_plan: {start:{pct,text,stopped}, stages:{<code>:{pct,text,stopped}}, done:{pct,text}}
---   INVOKER (root ueber runuser postgres). Tests: tests/db/core/test_fn_update_requests.sql
+--   INVOKER (root ueber pg_su_psql, Postgres-Container). Tests: tests/db/core/test_fn_update_requests.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_update_report(p jsonb)
 RETURNS jsonb

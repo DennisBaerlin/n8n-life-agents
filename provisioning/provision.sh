@@ -127,8 +127,8 @@ Usage: provision.sh [--profile dev|release] [--unattended <env-file>] [--domain 
   Endnutzer nutzen setup.sh bzw. die Start-App (Erstinstallation) und 'lifeagents update' (Updates).
 
   --profile dev          LAN dev/test instance (default). No public ingress.
-  --profile release      public instance; --domain (or DOMAIN env) recommended; without it no public ingress (warning, asked interactively). The HTTPS reverse
-                         proxy is NOT installed — bring your own; the installer emits a Caddyfile.
+  --profile release      public instance; the route out (tunnel, FritzBox, own proxy) comes from the answer file or
+                         the questionnaire; without an address no public ingress (warning).
   --unattended <file>    non-interactive: load ALL inputs from the given env file
                          (KEY='value' lines, read and never executed) instead of prompting. The path is REQUIRED — pick any
                          directory. Both profiles.
@@ -206,7 +206,7 @@ parse_args() {
   # if-Form statt &&-Kette: als letzte Zeile gaebe eine &&-Kette bei falschem ersten Test Exit 1 als
   # Rueckgabewert von parse_args zurueck -> set -e beendet main still.
   if [ "$PROFILE" = "release" ] && [ -z "$DOMAIN" ] && [ "$UNATTENDED" -eq 1 ] && [ "${REACH_MODE:-}" != tunnel ]; then
-    warn "--profile release ohne --domain: kein oeffentlicher Ingress (kein Reverse-Proxy-Caddyfile ausgegeben)."
+    warn "--profile release ohne --domain: kein oeffentlicher Ingress."
   fi
 }
 
@@ -232,9 +232,8 @@ resolve_household_timezone() {
   fi
 }
 
-# Leitet die URL-/Host-Variablen aus DOMAIN ab. Mit Domain emittiert n8n https-Webhook-URLs (das ausgegebene
-# Caddyfile nimmt die Domain direkt, owner_connect.emit_ingress_help); ohne Domain (dev) localhost
-# (Long-Polling), kein oeffentlicher Ingress.
+# Leitet die URL-/Host-Variablen aus DOMAIN ab. Mit Domain emittiert n8n https-Webhook-URLs; ohne Domain (dev)
+# localhost (Long-Polling), kein oeffentlicher Ingress.
 derive_network_config() {
   resolve_household_timezone
 
@@ -523,16 +522,15 @@ main() {
   # Sicherungsordner aus dem Fragebogen anlegen + erste Sicherung (braucht die CLI von install_cli).
   if [ -n "${BACKUP_PARENT_DIR:-}" ]; then _setup_backup_folder; fi
 
-  # Gefuehrtes Ende (interaktiv): Erreichbarkeit pruefen (ggf. Caddyfile + "Erneut pruefen/Spaeter"),
+  # Gefuehrtes Ende (interaktiv): Erreichbarkeit pruefen ("Erneut pruefen/Spaeter"),
   # Pairing-Code als Deep-Link, auf /start warten, danach den Bot fertig einstellen. Ohne TTY / ohne
   # Voraussetzungen: nur ein Recap-Eintrag ("spaeter: lifeagents household pair-owner").
-  OC_TEMPLATE_DIR="$TEMPLATE_DIR"
   if [ "$PROFILE" = "release" ]; then
     owner_connect_guided
     # Nicht verbunden + Domain gesetzt -> Proxy-Anleitung mindestens einmal ausgeben (non-TTY wie bisher).
     if [ "$OWNER_CONNECT_RESULT" != "connected" ] && [ "$OWNER_CONNECT_RESULT" != "unfinished" ] && [ "$_INGRESS_HELP_SHOWN" -eq 0 ] && [ -n "$DOMAIN" ]; then
       ui_section 'Erreichbarkeit'
-      emit_ingress_help "$TEMPLATE_DIR" "$DOMAIN" "$N8N_PORT" "$WEBHOOK_URL"
+      emit_ingress_help "$DOMAIN"
     fi
   fi
 

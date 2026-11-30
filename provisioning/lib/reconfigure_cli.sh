@@ -157,7 +157,7 @@ EOF
       if [ -n "${DOMAIN:-}" ]; then
         log "Neue Internet-Adresse ${DOMAIN}: bitte in deinem Reverse Proxy eintragen — Telegram erreicht den Bot erst danach."
         log "Steht der Proxy erst später: danach 'lifeagents reconfigure' → Grundsystem → „Unverändert neu anwenden“."
-        emit_ingress_help "${LIFEAGENTS_PROV:-$(lifeagents_runtime_dir)/provisioning}/templates" "$DOMAIN" "${N8N_PORT:-5678}" "https://${DOMAIN}/"
+        emit_ingress_help "$DOMAIN"
       fi ;;
   esac
   _host_reconfigure_apply

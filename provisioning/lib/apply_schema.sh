@@ -30,18 +30,23 @@ DB_SUPERUSER="postgres"
 LA_SCHEMA_BASELINE='core:V042 finance:V045 career:V008 estate:V004 paperless:V001'
 LA_SCHEMA_BASELINE_RELEASE='v0.51.0-rc.8'
 
-# schema_baseline_missing -> Pakete (Leerzeichen-Liste) mit Ledger-Eintraegen, aber ohne ihren Baseline-Eintrag; leer = alles
-#   gut. Frisch (kein Postgres, keine DB, kein Ledger) und Pakete ohne Eintrag (spaeter installiert) zaehlen als frisch.
-#   Unpraefixte Alt-Schluessel ('V042' mit package='core') zaehlen mit (core.schema_version_init.sql hebt sie erst danach
-#   an). Reines SQL ohne neue Funktion: eine alte DB kennt keine Funktion dieses Stands. Nicht lesbar -> leer (der Lauf
-#   bricht dann ohnehin an der DB ab, nie auf Verdacht).
+# schema_baseline_missing -> installierte Pakete (Leerzeichen-Liste) mit einem Ledger-Eintrag UNTER ihrer Baseline, aber ohne
+#   den Baseline-Eintrag selbst; leer = alles gut. Nur unter der Baseline zaehlt: eine frische Installation traegt nur
+#   Eintraege darueber (z. B. core:V043), die geloeschten Dateien hat sie nie gesehen. Frisch (kein Postgres, keine DB, kein
+#   Ledger) laeuft durch. Nur Pakete aus core.package_registry (Core immer): ein mit --keep-data abgebautes Paket haelt sonst
+#   jedes Update an. Unpraefixte Alt-Schluessel ('V042' mit package='core') zaehlen mit (core.schema_version_init.sql hebt
+#   sie erst danach an). Reines SQL ohne neue Funktion: eine alte DB kennt keine Funktion dieses Stands. Nicht lesbar ->
+#   leer (der Lauf bricht dann ohnehin an der DB ab, nie auf Verdacht).
 schema_baseline_missing() {
   svc_is_active postgresql || return 0
   local vals='' e sql
   for e in $LA_SCHEMA_BASELINE; do vals="${vals:+$vals, }('${e%%:*}', '${e#*:}')"; done
   sql="SELECT CASE WHEN to_regclass('core.schema_version') IS NULL THEN '' ELSE (
          SELECT COALESCE(string_agg(b.pkg, ' ' ORDER BY b.pkg), '') FROM (VALUES ${vals}) b(pkg, ver)
-          WHERE EXISTS (SELECT 1 FROM core.schema_version s WHERE s.kind = 'versioned' AND s.package = b.pkg)
+          WHERE (b.pkg = 'core' OR to_regclass('core.package_registry') IS NULL
+                 OR EXISTS (SELECT 1 FROM core.package_registry r WHERE r.package = b.pkg))
+            AND EXISTS (SELECT 1 FROM core.schema_version s WHERE s.kind = 'versioned' AND s.package = b.pkg
+                         AND substring(s.version FROM 'V([0-9]+)\$')::int < substring(b.ver FROM '[0-9]+')::int)
             AND NOT EXISTS (SELECT 1 FROM core.schema_version s WHERE s.kind = 'versioned' AND s.package = b.pkg
                              AND s.version IN (b.pkg || ':' || b.ver, b.ver))) END"
   pg_su_psql -X -tA -d "${N8N_DB_NAME:-n8n}" -c "$sql" 2>/dev/null | tr -d '\r' | head -n1 || true

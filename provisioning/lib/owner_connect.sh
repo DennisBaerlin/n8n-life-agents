@@ -30,12 +30,10 @@ _INGRESS_HELP_SHOWN=0
 _OC_PROBLEM=''
 _OC_ACT_ERR=''
 
-# emit_ingress_help <template-dir> <domain> <n8n-port> <webhook-url> — was der Nutzer fuer seinen Weg nach aussen tun
-#   muss (reach_ingress_help). Die Parameter bleiben fuer die Aufrufer (provision.sh, household pair-owner, reconfigure);
-#   gelesen wird nur <domain>.
+# emit_ingress_help <domain> — was der Nutzer fuer seinen Weg nach aussen tun muss (reach_ingress_help); ohne Domain nichts.
 emit_ingress_help() {
-  [ -n "$2" ] || return 0
-  DOMAIN="$2" reach_ingress_help
+  [ -n "${1:-}" ] || return 0
+  DOMAIN="$1" reach_ingress_help
 }
 
 # _oc_owner_person_exists -> 0 wenn das Owner-Person-Skelett existiert (ohne kann fn_consume nichts mergen).
@@ -145,7 +143,7 @@ _oc_wait_reachable() {
     if _oc_reachable; then ui_step_done; return 0; fi
     ui_step_bad "$_OC_PROBLEM"
     if [ "$_INGRESS_HELP_SHOWN" -eq 0 ]; then
-      emit_ingress_help "${OC_TEMPLATE_DIR:-$REPO_ROOT/provisioning/templates}" "$DOMAIN" "$N8N_PORT" "https://${DOMAIN}/"
+      emit_ingress_help "$DOMAIN"
     fi
     choice="$(printf '%s\n' "Erneut prüfen (Reverse Proxy ist eingerichtet)	retry" "Später einrichten	later" \
                 | ui_choose 'Damit Telegram deinen Bot erreicht, muss der Reverse Proxy stehen:' 0)"

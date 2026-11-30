@@ -49,7 +49,7 @@ BEGIN
     END IF;
     -- Frist: laenger als jeder Runner-Lauf uebernommen = der Runner haengt oder starb ohne Nachfolger (sonst schliesst ihn
     -- fn_update_request_claim unter der Sperre). Grenze = zwei Laeufe zu je 2 h (Docker-Verbund: alter master laedt + uebergibt,
-    -- neuer master spielt ein; Zeitgrenze UPDATE_RUN_TIMEOUT_S in update_runner.sh, klassisch TimeoutStartSec) + Puffer fuer
+    -- neuer master spielt ein; Zeitgrenze UPDATE_RUN_TIMEOUT_S in update_runner.sh) + Puffer fuer
     -- den Wechsel-Helfer. Nie uebernommene bleiben offen: finish_claimed ist Gesetz.
     UPDATE core.update_requests
        SET finished_at = now(), outcome = 'interrupted', report_state = 'due'

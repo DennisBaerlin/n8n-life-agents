@@ -7,6 +7,10 @@ paths:
 
 # Agenten, Tools, Schreibzugriffe (lädt beim Arbeiten an Paketen und Agent-Tests)
 
+## Workflow-Benennung
+
+`<scope>.<role>_<action>` (scope `core`/`agent`/`agent.<domain>`, role `main`/`cron`/`sub`/`tool`, Datei `<id>-<name>.json`); `tool` = Einzweck-Fähigkeit mit `{ok,…}`-Ausgang, `sub` = breiterer Job mit Seiteneffekten, beide inline und als Agent-Tool aufrufbar.
+
 ## Schreibzugriffe: HITL & Atomarität
 
 - Persistente Writes bestätigt ein Tipp: Karte über `agent.tool_human_approval` (Maker-Checker: Owner ein Tap, Mitglieder je `approval_matrix`; Decline → `{ok:false, cancelled:true}`; Text erreicht die wartende Karte nicht; Format → `packages/CLAUDE.md` *HITL-Bestätigungs-Format*) oder Knopf einer Vorschlags-Nachricht (Callback-Registry, z. B. `rsug`; Werte aus der DB → `docs/reference/packages.md` *Knopf statt Karte*).

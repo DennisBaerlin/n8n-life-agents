@@ -26,6 +26,7 @@ Messbares sperrt ein Wächter am Ort des Fehlers (`scripts/lib/rule_guards.ps1`,
 12. Die Sperren schützen vor Vergessen, nicht vor Absicht; Abschottung (KI-Konto, Rulesets, verwaltete Einstellungen) hat der Owner abgelehnt.
 13. Eine neue Owner-Regel wird ein Satz hier oder eine Sperre, nie nur eine Memory-Notiz.
 14. Volle Prüfläufe laufen auf GitHub, lokal nur Einzeltests (`db_test -Filter` für eigene Dateien, Commit-Haken); Ausnahme nur mit Owner-Wort.
+15. Den Live-Chat in Telegram Web öffnet die Leitung nur auf Owner-Bitte und nur lesend (keine Nachricht, kein Knopf, keine Einstellung); nach einem Update prüft sie den Server nur per doctor.
 
 ## Projekt
 
@@ -44,8 +45,6 @@ Persönliches Multi-Agent-System auf self-hosted n8n: Telegram-Bot → `agent.or
 - Kommentare im Code: Leser sind KI-Modelle → `.claude/rules/comments.md` (lädt beim Öffnen von Code).
 - Ein Fakt, eine Adresse: ableitbare Repo-Fakten (Listen, Counts, ID-Ranges) nicht in Doku spiegeln (`doc_lint`). Eine neue Regel ersetzt, was ihr widerspricht, statt angehängt zu werden.
 - Oberfläche → `/ui-task`. Die Mini-App nur mit Owner-Zustimmung und eigenem Plan, kein Umbau (Hook `.claude/hooks/enforce_app_window.ps1`).
-
-**Workflow-Naming:** `<scope>.<role>_<action>` (scope `core`/`agent`/`agent.<domain>`, role `main`/`cron`/`sub`/`tool`, Datei `<id>-<name>.json`); `tool` = Einzweck-Fähigkeit mit `{ok,…}`-Ausgang, `sub` = breiterer Job mit Seiteneffekten, beide inline und als Agent-Tool aufrufbar.
 
 ## Sprachpolitik
 
@@ -99,7 +98,7 @@ Neues Tool ⟹ Golden-Case in `tests/agent/<pkg>/*_cases.json` + „Not yet avai
 
 ## Agenten, Tools, Schreibzugriffe
 
-HITL-Karte, Atomarität (`fn_<tool>`), Anti-Loop-DAG, Modell-Politik, Prompt-Design → `.claude/rules/agents.md` (lädt bei `packages/`). Claude-Code-Sessions: Denkstufe laut Plan-Zeile (`/feature`).
+Workflow-Benennung, HITL-Karte, Atomarität (`fn_<tool>`), Anti-Loop-DAG, Modell-Politik, Prompt-Design → `.claude/rules/agents.md` (lädt bei `packages/`). Claude-Code-Sessions: Denkstufe laut Plan-Zeile (`/feature`).
 
 ## Subagenten
 

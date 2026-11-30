@@ -3157,11 +3157,18 @@ RETURNS numeric LANGUAGE sql STABLE AS $$
     SELECT (finance.fn_loan_projection(p_loan_id, p_target, p_today)).balance;
 $$;
 
+-- Rechen-Horizont bis zum Tilgungsende (Endlos-Schutz der Simulation); eine Adresse fuer fn_loan_projected_payoff
+-- und finance.fn_loan_runoff.
+CREATE OR REPLACE FUNCTION finance.fn_loan_payoff_horizon(p_today date)
+RETURNS date LANGUAGE sql IMMUTABLE AS $$
+    SELECT (p_today + interval '100 years')::date;
+$$;
+
 CREATE OR REPLACE FUNCTION finance.fn_loan_projected_payoff(p_loan_id int, p_today date,
     OUT payoff_date date, OUT interest_total numeric)
 LANGUAGE sql STABLE AS $$
     SELECT p.payoff_date, CASE WHEN p.payoff_date IS NOT NULL THEN p.interest_total END
-    FROM finance.fn_loan_projection(p_loan_id, (p_today + interval '100 years')::date, p_today) p;
+    FROM finance.fn_loan_projection(p_loan_id, finance.fn_loan_payoff_horizon(p_today), p_today) p;
 $$;
 
 -- ============================================================

@@ -214,7 +214,7 @@
   {
     "kind": "cron_text",
     "id": "ctf11",
-    "name": "Kredit mit Schlussrate an den Owner (ko): Laufzeitende in gut einem Monat, Rest bleibt, keine Zinsbindung -> Satz Schlussrate faellig mit Betrag, Zeile freies Geld (reicht oder fehlt), danach frei, Knopf Was ist jetzt zu tun? + Abschalt-Knopf",
+    "name": "Kredit mit Schlussrate an den Owner (ko): Laufzeitende in gut einem Monat, Rest bleibt, keine Zinsbindung -> Satz Schlussrate faellig mit Betrag, Zeile freies Geld (im Fixture-Haushalt reicht es), danach frei, Knopf Wohin mit dem Geld? (bei Fehlbetrag Was ist jetzt zu tun?) + Abschalt-Knopf",
     "workflow": "agent.finance.cron_remind_loan_end",
     "schedule_key": "remind_loan_end",
     "recipient": "owner",
@@ -237,7 +237,7 @@
       "finance.dialog.loan_end_free_after"
     ],
     "expect_buttons": [
-      "core.advisor.btn_todo",
+      "finance.dialog.loan_end_btn_full",
       "core.reminders.btn_off"
     ],
     "expect_sql": [

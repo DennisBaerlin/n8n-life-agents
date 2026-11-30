@@ -19,7 +19,7 @@
 #     Branch-Pushes und andere Tags laufen nie hinein. Test: scripts/dev/release_pin_guard_test.ps1.
 # (4) 'git push' mit Ziel main -> scripts/main_push_guard.ps1: der Stand braucht gruene GitHub-Laeufe der Workflows, die der
 #     Push ausloesen wuerde (Weg: zuerst der Integrations-Branch). Rot oder nicht pruefbar = 'deny'. Test: scripts/dev/main_push_guard_test.ps1.
-# (5) Shell-Befehl oder Edit/Write/NotebookEdit, der .local/privacy_review_stamps nennt -> 'deny' (Stempel nur ueber sein Skript);
+# (5) Shell-Befehl oder Edit/Write/NotebookEdit, der einen Stempel-Ordner ($stampDirs) nennt -> 'deny' (nur ueber sein Skript);
 #     laeuft dafuer auch im edit-Modus des Verteilers. Test: scripts/dev/privacy_review_hook_test.ps1.
 # Kein jq -> native ConvertFrom-Json. ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
 param([string]$HookInput)   # vom Verteiler lib/guard_dispatch.ps1; direkt gestartet: stdin
@@ -34,15 +34,20 @@ function Out-Decision($decision, $reason) {
   Write-Output $out
   exit 0
 }
-# (5) Pruefstempel: beide Schichten fragen nur, ob .local/privacy_review_stamps/<hash>.json existiert. Ein Shell-Befehl oder
-# Edit/Write, der den Ordner nennt, koennte ihn ohne Modell-Pruefung anlegen: immer deny, auch Lesen (niemand braucht den Ordner
-# direkt; pruefen: privacy_outgoing.ps1 -Check, schreiben: privacy_review_stamp.ps1, beide nennen ihn nicht im Befehl).
+# (5) Pruefstempel: die Push-Pruefung (privacy_outgoing.ps1 -Check, beide Schichten) vertraut der Stempel-Datei; fuer den
+# Datenschutz-Stempel zaehlt allein, dass .local/privacy_review_stamps/<hash>.json existiert. Ein Shell-Befehl oder Edit/Write,
+# der einen Stempel-Ordner nennt, koennte ihn ohne Pruefung anlegen: immer deny, auch Lesen (niemand braucht die Ordner direkt;
+# Pruefung und Stempel-Skripte nennen sie nicht im Befehl).
 # Ohne lesbares JSON zaehlt der rohe Text.
 $stampProbe = if (-not $j) { [string]$raw }
               elseif ([string]$j.tool_name -in @('Edit', 'Write', 'NotebookEdit')) { [string]$j.tool_input.file_path + ' ' + [string]$j.tool_input.notebook_path }
               else { $cmd }
-if ($stampProbe -match '(?i)privacy_review_stamps') {
-  Out-Decision 'deny' 'PRUEFSTEMPEL NUR UEBER SEIN SKRIPT: .local/privacy_review_stamps schreibt nur scripts/privacy_review_stamp.ps1 nach der Modell-Pruefung (Skill /privacy-review); pruefen mit scripts/privacy_outgoing.ps1 -Check. Den Ordner nicht per Shell oder Datei-Werkzeug anfassen, nicht umgehen.'
+# Stempel-Ordner und das eine Skript, das je Ordner schreibt.
+$stampDirs = [ordered]@{ privacy_review_stamps = 'scripts/privacy_review_stamp.ps1'; ui_text_review_stamps = 'scripts/ui_text_review_stamp.ps1' }
+foreach ($d in $stampDirs.Keys) {
+  if ($stampProbe -match ('(?i)' + $d)) {
+    Out-Decision 'deny' "PRUEFSTEMPEL NUR UEBER SEIN SKRIPT: .local/$d schreibt nur $($stampDirs[$d]) nach der Pruefung; geprueft wird er mit scripts/privacy_outgoing.ps1 -Check. Den Ordner nicht per Shell oder Datei-Werkzeug anfassen, nicht umgehen."
+  }
 }
 if (-not $j) { exit 0 }
 $lint = Join-Path $PSScriptRoot '..\..\scripts\privacy_lint.ps1'

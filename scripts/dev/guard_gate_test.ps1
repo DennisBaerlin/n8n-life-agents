@@ -244,6 +244,8 @@ try {
     Assert-True 'Push-Sperre aufheben: deny'         (& $isDeny (Invoke-Gate $rh (New-Payload 'PowerShell' @{ command = '.\scripts\set_no_push.ps1 -Off' })))
     Assert-True 'Pruefstempel per Shell: deny'       (& $isDeny (Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'echo {} > .local/privacy_review_stamps/a.json' })))
     Assert-True 'Pruefstempel per Write: deny'       (& $isDeny (Invoke-Gate $rh (New-Payload 'Write' @{ file_path = 'C:\r\.local\privacy_review_stamps\a.json'; content = '{}' }) 'edit'))
+    Assert-True 'Laien-Stempel per Shell: deny'      (& $isDeny (Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'echo {} > .local/ui_text_review_stamps/a.json' })))
+    Assert-True 'Laien-Stempel per Write: deny'      (& $isDeny (Invoke-Gate $rh (New-Payload 'Write' @{ file_path = 'C:\r\.local\ui_text_review_stamps\a.report.md'; content = 'x' }) 'edit'))
     Assert-True 'Suite ohne .ps1: deny'              (& $isDeny (Invoke-Gate $rh (New-Payload 'PowerShell' @{ command = '.\scripts\orch_test' })))
     Assert-True 'git status: frei'                   ((Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'git status' })) -eq '')
     Assert-True 'ls: frei'                           ((Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'ls -la' })) -eq '')

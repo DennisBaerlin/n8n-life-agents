@@ -548,7 +548,7 @@ function Assert-LlmGatewayUpstream {
     $h = Get-LlmGatewayHealth -Container $Container
     if (-not $h) { throw "LLM-Gateway antwortet im Verbund nicht ($script:LlmGatewayHealthUrl) — Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
     $isMock = ([string]$h.upstream) -like 'http://127.0.0.1*'
-    if ($Expect -eq 'real' -and $isMock) { throw "LLM-Gateway zeigt auf den Mock ($($h.upstream)) — die Suite bekaeme gescriptete Antworten statt echter. Erst: .\scripts\dev\enable_mock_llm.ps1 -Down" }
+    if ($Expect -eq 'real' -and $isMock) { throw "LLM-Gateway zeigt auf den Mock ($($h.upstream)) — die Suite bekaeme gescriptete Antworten statt echter. Erst (im Owner-Fenster): .\scripts\dev\bootstrap_test_stack.ps1 -RealLlm" }
     if ($Expect -eq 'mock' -and -not $isMock) { throw "LLM-Gateway zeigt auf die ECHTE API ($($h.upstream)) — der Gratis-Tier wuerde Credits kosten. Erst: .\scripts\dev\enable_mock_llm.ps1" }
 }
 

@@ -481,6 +481,24 @@ $script:TestStackMockSwitches = [ordered]@{ LIFEAGENTS_TELEGRAM_API = 'http://12
 $script:TestStackMockAnswers  = [ordered]@{ CONFIG_GENERAL_PAPERLESS_URL = 'http://127.0.0.1:8092'; PAPERLESS_API_TOKEN = 'mock-paperless-token'
     TELEGRAM_BOT_TOKEN = $script:TestInventedBotToken; ANTHROPIC_API_KEY = 'sk-ant-test-fake-key-for-the-mock-llm' }
 
+# Get-TestStackLlmMode -- Weichen und Antwort-Ueberschreibungen der Installation. Ohne -RealLlm: alles auf die Attrappen.
+# Mit -RealLlm (bezahlte Suiten): ohne KI-Weiche (Gateway -> api.anthropic.com) und mit dem echten Schluessel; Telegram und
+# Paperless bleiben Attrappen. Nur bei offenem Owner-Fenster ($WindowOpen aus .claude/hooks/lib/grant_window.ps1), sonst
+# bekaeme ein Verbund ohne Owner-Wort Zugang zur bezahlten API. Fehlermeldungen nennen den Schluessel nie.
+# Test: scripts/dev/test_stack_test.ps1 (Abschnitt Echte KI).
+function Get-TestStackLlmMode {
+    param([switch]$RealLlm, [bool]$WindowOpen, [string]$ApiKey)
+    $switches = [ordered]@{}; foreach ($k in $script:TestStackMockSwitches.Keys) { $switches[$k] = $script:TestStackMockSwitches[$k] }
+    $answers = [ordered]@{}; foreach ($k in $script:TestStackMockAnswers.Keys) { $answers[$k] = $script:TestStackMockAnswers[$k] }
+    if (-not $RealLlm) { return [pscustomobject]@{ Real = $false; Switches = $switches; Answers = $answers } }
+    if (-not $WindowOpen) { throw '-RealLlm nur bei offenem Owner-Fenster (der Owner oeffnet es im Terminal: .\scripts\grant_owner_window.ps1).' }
+    $key = "$ApiKey".Trim()
+    if (-not $key -or $key -eq 'ci-dummy-key' -or $key -match 'test-fake') { throw '-RealLlm braucht TEST_ANTHROPIC_API_KEY in .env (echter Schluessel, kein Platzhalter).' }
+    $switches.Remove('LIFEAGENTS_LLM_UPSTREAM')
+    $answers['ANTHROPIC_API_KEY'] = $key
+    return [pscustomobject]@{ Real = $true; Switches = $switches; Answers = $answers }
+}
+
 # Get-TestStackBash -- bash fuer start_mocks.sh: unter Windows das von Git (Git Bash, cygpath), nie das von WSL
 # (C:\Windows\System32\bash.exe kennt weder docker.exe noch die Windows-Pfade); sonst bash aus PATH.
 function Get-TestStackBash {

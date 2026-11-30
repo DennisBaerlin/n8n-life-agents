@@ -5,7 +5,7 @@
 # Summe bisher + Obergrenze des naechsten Falls > 0,95 $, Modell ohne Preis, Gateway nicht auf real oder Telegram nicht auf Mock -> Abbruch.
 # Rohantworten nur in .local/monitor_probe/<zeit>/ (gitignored), Summe ueber Wiederholungen in .local/monitor_probe/kosten.json.
 #
-# Voraussetzung: Substrat, enable_mock_llm.ps1 -Down, enable_mock_telegram.ps1 aktiv, ANTHROPIC_API_KEY in .env.
+# Voraussetzung: Substrat mit echter KI (bootstrap_test_stack.ps1 -RealLlm), enable_mock_telegram.ps1 aktiv, ANTHROPIC_API_KEY in .env.
 # Usage:  $env:N8NTEST_CONTAINER='..'; .\scripts\monitor_probe.ps1 [-Id mp01] [-Timeout 240]
 #         -Timeout <s> (Default 240): Wartezeit je Fall auf den Cron-Lauf bzw. die API-Antwort.
 # Exit-Code = Anzahl roter Faelle; Abbruch durch die Geldgrenze zaehlt als 1.

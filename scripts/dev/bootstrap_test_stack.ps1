@@ -22,6 +22,9 @@
 #     Schnappschuss mit dem neuen Schluessel. Gepruefter Stand = per Update erreicht, nicht kalt: nur fuer feat-Branches der CI
 #     (free-gates.yml stack-seed); unter GITHUB_REF main, integ/* oder Tag bricht der Schalter ab (Waechter scripts/ci_tempo_lint.ps1).
 #     Fehlt ein Schnappschuss ganz, installiert er kalt wie -Reset.
+#   -RealLlm: fuer die bezahlten Suiten. Installiert ohne KI-Weiche (Gateway -> api.anthropic.com) mit TEST_ANTHROPIC_API_KEY aus
+#     .env; Telegram und Paperless bleiben Attrappen. Nur bei offenem Owner-Fenster (Get-TestStackLlmMode), immer kalt und ohne
+#     Schnappschuss (der echte Schluessel bleibt in keiner Kopie liegen); danach kein enable_mock_llm.ps1. Zurueck zur Attrappe: -Down.
 # Ohne Schalter auf einem vorhandenen Verbund: `stack up` (neues Abbild ersetzt den master) und eine Installation ueber die
 # vorhandenen Daten, kein neuer Schnappschuss (er bliebe sonst nicht der Stand „frisch installiert“).
 # Attrappen: Telegram, KI und Paperless laufen am anchor (tests/mock_pod/start_mocks.sh, nach jedem Start neu); ihre Ziele gehen
@@ -36,6 +39,7 @@ param(
     [switch]$FullDeploy,
     [switch]$NoSnapshot,
     [switch]$Incremental,
+    [switch]$RealLlm,
     [switch]$Verbose
 )
 $ErrorActionPreference = 'Stop'
@@ -51,6 +55,7 @@ $RepoRoot = ([string](git -C $PSScriptRoot rev-parse --show-toplevel)).Trim()
 # Ein Verbund ist ein voller Lauf: lokal gesperrt (scripts/lib/local_runs.ps1), der Abbau (-Down) bleibt frei.
 if (-not $Down) { Assert-LocalFullRunAllowed -What 'Test-Verbund (bootstrap_test_stack)' }
 if ($Incremental -and -not $Reset) { throw '-Incremental nur mit -Reset (er ersetzt nur den kalten Rueckfall eines unpassenden Schnappschusses).' }
+if ($Incremental -and $RealLlm) { throw '-RealLlm installiert immer kalt ohne Schnappschuss; -Incremental passt nicht dazu.' }
 # Release-Kandidaten werden immer vom frischen Stand geprueft.
 if ($Incremental -and (Test-TestStackReleaseRef $env:GITHUB_REF $env:GITHUB_HEAD_REF $env:GITHUB_BASE_REF)) { throw "-Incremental ist auf $($env:GITHUB_REF) ($($env:GITHUB_HEAD_REF) -> $($env:GITHUB_BASE_REF)) verboten: main, integ/*, Tags und PRs nach main pruefen kalt." }
 
@@ -130,13 +135,18 @@ $envValues = @{}
 $dotEnv = Read-DotEnvValues (Join-Path $RepoRoot '.env')
 foreach ($k in @($dotEnv.Keys | Where-Object { $_ -match '^TEST_[A-Z0-9_]+$' })) { $envValues[$k] = $dotEnv[$k] }
 if (-not $envValues['TEST_HARNESS_SECRET']) { Write-Warning 'TEST_HARNESS_SECRET fehlt in .env - Harness-Webhooks antworten dann 403.' }
-$extra = ConvertTo-TestStackExtra -Map (Get-TestInstallEnvMap $RepoRoot) -Values $envValues -HitlChatApproval:$HitlChatApproval -FullDeploy:$FullDeploy -SerialTools ([string]$env:LLM_GATEWAY_SERIAL_TOOLS) -Override $script:TestStackMockAnswers
-Assert-TestStackSwitches -Names @($script:TestStackMockSwitches.Keys) -Allowed (Get-TestStackSwitchNames ([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning\lib\stack_core.sh'), $Utf8NoBom)))
+$windowOpen = $false
+if ($RealLlm) { . (Join-Path $RepoRoot '.claude\hooks\lib\grant_window.ps1'); $windowOpen = Test-GrantWindow 'owner_grant.txt' }
+$llm = Get-TestStackLlmMode -RealLlm:$RealLlm -WindowOpen $windowOpen -ApiKey ([string]$envValues['TEST_ANTHROPIC_API_KEY'])
+if ($llm.Real) { Write-Step 'Echte KI (-RealLlm): Gateway ohne Weiche, Owner-Fenster offen.'; $NoSnapshot = $true }
+$extra = ConvertTo-TestStackExtra -Map (Get-TestInstallEnvMap $RepoRoot) -Values $envValues -HitlChatApproval:$HitlChatApproval -FullDeploy:$FullDeploy -SerialTools ([string]$env:LLM_GATEWAY_SERIAL_TOOLS) -Override $llm.Answers
+Assert-TestStackSwitches -Names @($llm.Switches.Keys) -Allowed (Get-TestStackSwitchNames ([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning\lib\stack_core.sh'), $Utf8NoBom)))
 $answers = Get-TestStackAnswers -RepoRoot $RepoRoot -Names $Names -BackupDir $BackupDir -ExtraText $extra -LogDir $LogDir
 $extra = $null
 $composeText = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning\compose\compose.yml'), $Utf8NoBom)
 # Die Weichen landen im installierten Stand (Gateway-Ziel, Telegram-Adresse des n8n-Zugangs): sie gehoeren in den Schluessel.
-$switchText = (@($script:TestStackMockSwitches.Keys) | ForEach-Object { "$_=$($script:TestStackMockSwitches[$_])" }) -join "`n"
+$switchText = (@($llm.Switches.Keys) | ForEach-Object { "$_=$($llm.Switches[$_])" }) -join "`n"
+$mockWhich = if ($llm.Real) { @('tg', 'pl') } else { @() }
 $key = Get-TestStackSnapshotKey -ImageId $img.ImageId -AnswersText ($answers.Text + $switchText) -ComposeText $composeText
 
 function Install-Stack {
@@ -144,7 +154,7 @@ function Install-Stack {
     try {
         [System.IO.File]::WriteAllText($in, $answers.Text, $Utf8NoBom)
         Write-Step "stack install (Profil dev, Pakete $($answers.Packages)) ..."
-        $r = Invoke-TestStackCore -Names $Names -Ports $Ports -Verb install -Rest @('--', '--profile', 'dev', '--packages', $answers.Packages) -StdinFile $in -LogDir $LogDir -Switches $script:TestStackMockSwitches
+        $r = Invoke-TestStackCore -Names $Names -Ports $Ports -Verb install -Rest @('--', '--profile', 'dev', '--packages', $answers.Packages) -StdinFile $in -LogDir $LogDir -Switches $llm.Switches
     } finally { Remove-Item $in -Force -ErrorAction SilentlyContinue }
     Show-CoreLog $r
     Assert-TestStackCoreOk $r 'install'
@@ -154,16 +164,18 @@ function Start-Stack {
     Show-CoreLog $r
     Assert-TestStackCoreOk $r 'up'
     Write-Step "stack up: edge $($r.ports.edge), wizard $($r.ports.wizard)"
-    Start-TestStackMocks $Names $RepoRoot $LogDir
+    Start-TestStackMocks $Names $RepoRoot $LogDir -Which $mockWhich
 }
 function Resume-Stack {
     $r = Invoke-TestStackCore -Names $Names -Ports $Ports -Verb start -LogDir $LogDir
     Show-CoreLog $r
     Assert-TestStackCoreOk $r 'start'
-    Start-TestStackMocks $Names $RepoRoot $LogDir
+    Start-TestStackMocks $Names $RepoRoot $LogDir -Which $mockWhich
 }
 
 $mode = if (-not (Test-StackInstalled)) { 'cold' } elseif ($Reset) { 'reset' } else { 'warm' }
+# Echte KI immer kalt: eine Installation ueber vorhandene Daten oder ein Schnappschuss bringt das Gateway-Ziel der Attrappe mit.
+if ($llm.Real -and $mode -ne 'cold') { Write-Step 'Echte KI: vorhandenen Verbund abbauen, kalt neu.'; Remove-OwnStack -WithSnapshot; $mode = 'cold' }
 if ($mode -eq 'reset') {
     $stored = Get-TestStackSnapshotKeyStored $Names $StateVolumes
     # Der Schluessel sagt nur, dass der Schnappschuss zum gebauten Abbild passt; laeuft der master (nach einem Lauf ohne

@@ -51,11 +51,13 @@ test('Sparziel-Balken und Marke werden durchgereicht', () => {
   assert.deepEqual(b.flag, { text: T['finance.list.flag.premium_missing'] || 'finance.list.flag.premium_missing', tone: 'warn' });
 });
 
-test('14 in 2 Gruppen -> je Gruppe ein Bild (10 + 4), Bild i von n im Kopf', () => {
-  const r = listPicture(res([group('a', 'finance.list.group.goals', rows(10, 'A')), group('b', 'finance.list.group.goals', rows(4, 'B'))]), U, { maxImages: 4 });
-  assert.deepEqual(r.candidates.map(sizes), [[10, 4], [5, 5, 4]]);
+test('10 in 2 Gruppen -> je Gruppe ein Bild (6 + 4), Bild i von n im Kopf; eine Gruppe ueber 7 in gleiche Teile', () => {
+  const r = listPicture(res([group('a', 'finance.list.group.goals', rows(6, 'A')), group('b', 'finance.list.group.goals', rows(4, 'B'))], { count: 10 }), U, { maxImages: 4 });
+  assert.deepEqual(r.candidates.map(sizes), [[6, 4], [3, 3, 4]]);
+  const r14 = listPicture(res([group('a', 'finance.list.group.goals', rows(10, 'A')), group('b', 'finance.list.group.goals', rows(4, 'B'))]), U, { maxImages: 4 });
+  assert.deepEqual(r14.candidates.map(sizes), [[5, 5, 4]]);
   assert.equal(r.candidates[0][0].data.title, T['finance.list.group.goals']);
-  assert.match(r.candidates[0][0].data.subline, /^14 Daueraufträge · Bild 1 von 2$/);
+  assert.match(r.candidates[0][0].data.subline, /^14 Daueraufträge · Bild 1 von 2$/);   // Zaehl-Satz aus der Karte, nicht gezaehlt
   assert.match(r.candidates[0][1].data.subline, /Bild 2 von 2$/);
 });
 
@@ -76,8 +78,8 @@ test('Teil einer Gruppe nennt den Zeitraum; Kinder-Bild sagt, dass es nicht zaeh
   assert.match(c[2].data.subline, /zählt nicht zur Summe$/);
 });
 
-test('23 in einer Gruppe -> drei Teile (8, 8, 7)', () => {
-  assert.deepEqual(sizes(listPicture(res([group('a', null, rows(23, 'A'))]), U, { maxImages: 4 }).candidates[0]), [8, 8, 7]);
+test('23 in einer Gruppe -> vier Teile (6, 6, 6, 5), hoechstens 7 je Bild', () => {
+  assert.deepEqual(sizes(listPicture(res([group('a', null, rows(23, 'A'))]), U, { maxImages: 4 }).candidates[0]), [6, 6, 6, 5]);
 });
 
 test('45 Eintraege -> Text-Liste; mehr Bilder als erlaubt -> Text-Liste', () => {
@@ -94,12 +96,12 @@ test('ueber den echten Maler: 8 Sparziele mit Balken -> zu hoch als ein Bild, da
   const goals = rows(8, 'Ziel', { note: tpl('finance.list.value.goal_target', { target: money(18000) }), detail: ['Ziel 09.2027'], progress: { pct: 40 } });
   const r = listPicture(res([group('g', null, goals)]), U, { maxImages: 4 });
   const pick = await pickPictures(r.candidates, paint);
-  assert.equal(pick.candidate, 1, 'erster Kandidat muss zu hoch sein');
+  assert.equal(pick.candidate, 0, 'ueber 7 Eintraege gibt es kein Einzelbild, gleich zwei Teile');
   assert.equal(pick.images.length, 2);
-  // 7 Vertraege mit Unterzeile in 3 Gruppen: zu hoch, die kompakte Form passt in ein Bild
+  // 7 Vertraege mit Unterzeile in 3 Gruppen: als ein Bild zu hoch -> je Gruppe ein Bild, nie eine gestauchte Form
   const seven = [1, 2, 3].map((i) => group('g' + i, 'finance.list.group.goals', rows(i === 3 ? 1 : 3, 'V' + i, { detail: ['Lindenversicherung'], note: tpl('finance.list.group.goals') })));
   const c2 = listPicture(res(seven), U, { maxImages: 4 }).candidates;
-  assert.equal(c2[1][0].data.compact, true);
+  assert.ok(c2.every((c) => c.every((img) => !('compact' in img.data))), 'keine kompakte Form');
   const p2 = await pickPictures(c2, paint);
-  assert.ok(p2.images && p2.images.length === 1, '7 Eintraege in 3 Gruppen ergeben ein Bild');
+  assert.ok(p2.images && p2.images.length === 3, '7 Eintraege in 3 Gruppen ergeben je Gruppe ein Bild');
 });

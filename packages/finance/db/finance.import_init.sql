@@ -108,7 +108,7 @@ ALTER TABLE finance.import_staging ADD CONSTRAINT finance_import_staging_status_
     CHECK (status IN ('staged','valid','invalid','committed','declined'));
 
 -- Kein separater (batch_id, row_no)-Index: die UNIQUE (batch_id, row_no) oben legt bereits
--- einen deckenden Index an (packages/finance/db/migrations/V004__drop_redundant_import_staging_index.sql entfernt den alten).
+-- einen deckenden Index an.
 
 -- updated_at via gemeinsamen Touch-Helper (idempotent mit-definiert, standalone-faehig)
 CREATE OR REPLACE FUNCTION finance.touch_updated_at()

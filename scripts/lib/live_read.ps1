@@ -1,13 +1,12 @@
 ﻿#Requires -Version 5.1
 # live_read.ps1 -- der eine lesende Zugang zum Produktiv-System fuer die Routinen (/live-findings, /cost-report,
-# refresh_privacy_denylist.ps1), fuer beide Laufzeiten: klassisch (systemd, `runuser … psql`) und Docker-Verbund
-# (`docker exec <projekt>-postgres|-master`). Dot-sourcen; Befehls-Bausteine sind rein und ohne Netz testbar
+# refresh_privacy_denylist.ps1) im Docker-Verbund (`docker exec <projekt>-postgres|-master`). Dot-sourcen; Befehls-Bausteine sind rein und ohne Netz testbar
 # (scripts/dev/live_read_test.ps1). Aufrufer: scripts/live_read.ps1 und scripts/refresh_privacy_denylist.ps1; laedt dotenv.ps1.
 # Zugang (LIVE_INSTANCE_*) kommt aus der .env des Haupt-Checkouts, nie ein Rueckfall auf DEV_INSTANCE_*.
 # Ziel-Arten ($Target.Kind): ssh (Produktiv-System), local (Test: derselbe Befehl in bash auf diesem Rechner, z. B. gegen einen
-# lokalen Test-Verbund), container (Test: klassisches Substrat, `docker exec <container> bash -c`).
-# Laufzeit-Erkennung: laeuft der Container <projekt>-master, ist es der Verbund, sonst klassisch; ohne Docker auf dem Ziel
-# ebenfalls klassisch. Kein gespeicherter Schalter: das Ziel laeuft klassisch oder als Verbund, das Skript erkennt es bei jedem Lauf selbst.
+# lokalen Test-Verbund).
+# Vorab-Pruefung je Lauf (Get-LiveRuntime): laeuft der Container <projekt>-master nicht, bricht der Lauf mit klarer Meldung ab,
+# statt psql in einen fehlenden Container zu schicken.
 
 . (Join-Path $PSScriptRoot 'dotenv.ps1')
 
@@ -29,20 +28,16 @@ function New-LiveTarget([string]$Kind, [string]$Project = 'lifeagents', $Access 
     [pscustomobject]@{ Kind = $Kind; Project = $Project; Access = $Access; Container = $Container }
 }
 
-# SQL-Befehl je Laufzeit; psql liest das SQL von stdin (kein Dateiweg: das SQL liegt nie auf dem Ziel).
-function Get-LiveSqlCommand([string]$Runtime, [string]$Project) {
-    $psql = 'psql -X -q -v ON_ERROR_STOP=1 -d n8n'
-    if ($Runtime -eq 'compose') { return "docker exec -i -u postgres $Project-postgres $psql" }
-    return "runuser -u postgres -- $psql"
+# SQL-Befehl im Postgres-Container; psql liest das SQL von stdin (kein Dateiweg: das SQL liegt nie auf dem Ziel).
+function Get-LiveSqlCommand([string]$Project) {
+    return "docker exec -i -u postgres $Project-postgres psql -X -q -v ON_ERROR_STOP=1 -d n8n"
 }
 
-# Befehl fuer die Gateway-Mitschrift (GET /__usage, nur lesend); im Verbund teilt der master den Netz-Namensraum des Pods.
-function Get-LiveUsageCommand([string]$Runtime, [string]$Project, [string]$After = '', [int]$Limit = 5000) {
+# Befehl fuer die Gateway-Mitschrift (GET /__usage, nur lesend); der master teilt den Netz-Namensraum des Pods.
+function Get-LiveUsageCommand([string]$Project, [string]$After = '', [int]$Limit = 5000) {
     if ($After -and $After -notmatch '^[A-Za-z0-9_.-]+$') { throw 'after: nur Buchstaben, Ziffern, _ . -' }
     $q = "limit=$Limit"; if ($After) { $q = "after=$After&$q" }
-    $curl = "curl -fsS 'http://127.0.0.1:8090/__usage?$q'"
-    if ($Runtime -eq 'compose') { return "docker exec $Project-master $curl" }
-    return $curl
+    return "docker exec $Project-master curl -fsS 'http://127.0.0.1:8090/__usage?$q'"
 }
 
 # Das SQL beginnt immer lesend; jede Sitzung ueber diesen Weg kann nicht schreiben.
@@ -130,32 +125,28 @@ function Invoke-LiveRemote($Target, [string]$Command, [string]$Stdin = '') {
             return Invoke-NativeStdin 'ssh' @('-i', $a.Key, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', "$($a.User)@$($a.Host)", $Command) $Stdin
         }
         'local' { return Invoke-NativeStdin (Get-LocalBash) @('-c', $Command) $Stdin }
-        'container' { return Invoke-NativeStdin 'docker' @('exec', '-i', $Target.Container, 'bash', '-c', $Command) $Stdin }
         default { throw "Ziel-Art '$($Target.Kind)' unbekannt." }
     }
 }
 
-# 'compose' | 'classic'. ssh-Fehler (Rc 255) ist kein Urteil "klassisch": sonst laese die Routine bei einem Verbindungsfehler still eine falsche Laufzeit.
+# 'compose' oder Abbruch: ssh-Fehler (Rc 255), fehlender oder gestoppter master haben je eine eigene Meldung.
 function Get-LiveRuntime($Target) {
     $r = Invoke-LiveRemote $Target (Get-LiveRuntimeCommand $Target.Project)
     if ($Target.Kind -eq 'ssh' -and $r.Rc -eq 255) { throw 'Ziel nicht erreichbar (ssh).' }
-    if ($r.Rc -eq 0) {
-        # Der Container ist da, laeuft aber nicht: das Ziel ist der Verbund; "klassisch" waere hier die falsche Laufzeit.
-        if (($r.Lines -join '').Trim() -ne 'true') { throw "Container $($Target.Project)-master vorhanden, aber nicht gestartet (Verbund steht)." }
-        return 'compose'
-    }
-    return 'classic'
+    if ($r.Rc -ne 0) { throw "Kein Docker-Verbund auf dem Ziel (Container $($Target.Project)-master fehlt oder kein docker)." }
+    if (($r.Lines -join '').Trim() -ne 'true') { throw "Container $($Target.Project)-master vorhanden, aber nicht gestartet (Verbund steht)." }
+    return 'compose'
 }
 
-# SQL lesend auf dem Ziel (beide Laufzeiten); Zeilen "art<TAB>wert" usw. Liefert @{ Lines; Rc; Runtime; ErrorText } (ErrorText ohne Werte oder $null).
+# SQL lesend auf dem Ziel; Zeilen "art<TAB>wert" usw. Liefert @{ Lines; Rc; Runtime; ErrorText } (ErrorText ohne Werte oder $null).
 function Invoke-LiveSql($Target, [string]$Sql) {
     $rt = Get-LiveRuntime $Target
-    $r = Invoke-LiveRemote $Target (Get-LiveSqlCommand $rt $Target.Project) (Get-LiveReadOnlySql $Sql)
+    $r = Invoke-LiveRemote $Target (Get-LiveSqlCommand $Target.Project) (Get-LiveReadOnlySql $Sql)
     [pscustomobject]@{ Lines = $r.Lines; Rc = $r.Rc; Runtime = $rt; ErrorText = (Get-LiveSqlErrorText $r.Err) }
 }
 
 function Invoke-LiveUsage($Target, [string]$After = '', [int]$Limit = 5000) {
     $rt = Get-LiveRuntime $Target
-    $r = Invoke-LiveRemote $Target (Get-LiveUsageCommand $rt $Target.Project $After $Limit)
+    $r = Invoke-LiveRemote $Target (Get-LiveUsageCommand $Target.Project $After $Limit)
     [pscustomobject]@{ Lines = $r.Lines; Rc = $r.Rc; Runtime = $rt }
 }

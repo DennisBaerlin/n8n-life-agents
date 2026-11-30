@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 # Build-Orchestrator: generiert alle Workflow-JSONs nach packages/<pkg>/workflows/ und den /help-Katalog.
-# Keine API-Calls (Deploy ins Substrat = bootstrap_test_n8n.ps1 -Reset; Prod = provision.sh).
+# Keine API-Calls (Deploy ins Substrat = bootstrap_test_stack.ps1 -Reset; Prod = provision.sh).
 #
 # Lifecycle: jede Build-Funktion liefert ein Workflow-Objekt ohne id; Save-WorkflowFile
 # (lib/workflow_lifecycle.ps1) loest die ID per Name aus dem State (getrackte <id>-name.json) auf und
@@ -18,7 +18,7 @@
 # Usage:
 #   .\scripts\build\build.ps1                       # alle Workflows bauen
 #   .\scripts\build\build.ps1 -Only '*stock_sell*'  # nur passende (Glob auf den Workflow-Namen)
-#   danach: .\scripts\dev\bootstrap_test_n8n.ps1 -Reset   # ins Docker-Substrat deployen (Prod: provision.sh)
+#   danach: .\scripts\dev\bootstrap_test_stack.ps1 -Reset   # ins Docker-Substrat deployen (Prod: provision.sh)
 #   .\scripts\build\build.ps1 -VerifyCatalog          # Drift-Check: getrackter Katalog == frisch generiert
 #                                                       # (kein File-Write; Exit 1 bei Drift/Example-ohne-Case)
 #   .\scripts\build\build.ps1 -CatalogOnly            # nur den /help-Katalog neu schreiben (packages/core/seed/capabilities_catalog/<lang>.md + Paket-Fragmente)
@@ -93,6 +93,7 @@ foreach ($c in $PackageCredentials) {
 # --- Libs dot-sourcen (Helper + Cred-Sichtbarkeit im Script-Scope); die Workflow-Defs erst nach der
 #     Cross-Ref-Aufloesung, weil manche Def Infra-IDs schon im File-Scope liest ---
 . "$PSScriptRoot\lib\build_helpers.ps1"
+. "$PSScriptRoot\lib\telegram_photo.ps1"   # New-TelegramSendPhotoNode (Bild-Karten)
 . "$PSScriptRoot\lib\monitor_helpers.ps1"
 . "$PSScriptRoot\lib\workflow_lifecycle.ps1"
 . "$PSScriptRoot\lib\agent_cases.ps1"   # Test-Case-Dateien per Glob (Katalog-Example-Pool; auch mock_lint)
@@ -528,5 +529,5 @@ if ($VerifyCatalog -or $CatalogOnly -or $Only -eq '*') {
 
 Write-Host ("-" * 64)
 Write-Host "$built Workflow(s) gebaut + gespeichert ($new neu/id-los)."
-Write-Host "Naechster Schritt: .\scripts\dev\bootstrap_test_n8n.ps1  (spielt nur geaenderte Workflows ins laufende Substrat; frisch: -Reset; Prod: provision.sh)."
+Write-Host "Naechster Schritt: .\scripts\dev\bootstrap_test_stack.ps1  (installiert ueber den laufenden Verbund, nur geaenderte Workflows; frisch: -Reset; Prod: provision.sh)."
 Write-Host ""

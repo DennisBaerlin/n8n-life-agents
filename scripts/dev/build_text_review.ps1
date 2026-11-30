@@ -6,6 +6,7 @@
 # Ausgangsstand: der juengste gestempelte Vorfahre, sonst der Abzweig von main (Get-UiTextReviewBase in scripts/lib/ui_text_review.ps1).
 # Die Kopfzeile traegt Ausgang, Stand und Fingerabdruck der Aenderungen; das Stempel-Skript vergleicht sie mit dem Commit.
 # Usage:  .\scripts\dev\build_text_review.ps1 -Name kredit-laeuft-aus [-Ref HEAD] [-Base <ref>]
+# Ein vorhandener bericht.md wandert nach .local/ui_review/<Name>/frueher/ (Meldung in Gelb), die Vorschau braucht einen neuen.
 # Exit 0 = Vorschau geschrieben oder keine Text-Aenderung; 1 = Stand oder -Base nicht aufloesbar, kein Ausgangsstand (weder Stempel noch main).
 param(
     [Parameter(Mandatory)][ValidatePattern('^[a-z0-9-]+$')][string]$Name,
@@ -62,8 +63,17 @@ if ($rest.Count -gt 0) {
 $dir = Join-Path $RepoRoot ".local\ui_review\$Name\nachher"
 New-Item -ItemType Directory -Force $dir | Out-Null
 $out = Join-Path $dir 'texte.md'
+# Ein alter Bericht gehoert zu einer alten Vorschau; in nachher\ stehen gelassen koennte er den Stempel fuer ungelesenen Text tragen.
+# Er wandert sichtbar nach <Name>\frueher\ (ausserhalb des Ordners, den Pruef-Agent und Stempel lesen), weil seine Vermerke fuer
+# den naechsten Bericht noch gebraucht werden; still loeschen verlor sie.
+$bericht = Join-Path $dir 'bericht.md'
+if (Test-Path -LiteralPath $bericht) {
+    $old = Join-Path $RepoRoot ".local\ui_review\$Name\frueher"
+    New-Item -ItemType Directory -Force $old | Out-Null
+    $moved = Join-Path $old "bericht-$((Get-Item -LiteralPath $bericht).LastWriteTime.ToString('yyyyMMdd-HHmmss-fff')).md"
+    Move-Item -LiteralPath $bericht $moved
+    Write-Host "Alter Bericht gehoert zur alten Vorschau, verschoben nach $moved. Pruef-Agent erneut laufen lassen; Vermerke von dort uebernehmen, wo sie noch passen." -ForegroundColor Yellow
+}
 [System.IO.File]::WriteAllText($out, ($l -join "`n") + "`n", $u8)
-# Ein alter Bericht gehoert zu einer alten Vorschau; stehen gelassen koennte er den Stempel fuer ungelesenen Text tragen.
-Remove-Item -LiteralPath (Join-Path $dir 'bericht.md') -ErrorAction SilentlyContinue
 Write-Host "Text-Vorschau: $out ($($changes.keys.Count) Schluessel, $($changes.files.Count) weitere Dateien). Jetzt 'Wann kommt das' und 'Wer sieht es' ausfuellen." -ForegroundColor Green
 exit 0

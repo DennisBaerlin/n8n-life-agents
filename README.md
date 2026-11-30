@@ -37,7 +37,7 @@ When you write, a router (the "orchestrator") reads the message and hands it to 
 
 The system has a fixed core (router, approval logic, memory, onboarding) plus one pluggable **package** per area of life — today finance, career, estate planning and documents. A new area plugs in without touching the core.
 
-**Who it is for:** families who want an AI assistant for everyday life whose data stays at home. Everyone you invite needs nothing but Telegram. The one person who sets it up today needs a small home server and should be comfortable with a terminal and a reverse proxy (a start app for a Mac or Windows PC is in the works, see [Installation](#installation)).
+**Who it is for:** families who want an AI assistant for everyday life whose data stays at home. Everyone you invite needs nothing but Telegram. The one person who sets it up today needs a small Linux server and should be comfortable with a terminal (a start app for a Mac or Windows PC is in the works, see [Installation](#installation)).
 
 **Good to know before you start:** this is built for a household in **Germany**. Several features assume German conditions — German tax and estate-planning terms, deadlines computed with the public holidays of your federal state (*Bundesland*), and the job scan via the German Federal Employment Agency (*Bundesagentur für Arbeit*). The bot talks in any language, but the documentation site is German.
 
@@ -55,8 +55,8 @@ The system has a fixed core (router, approval logic, memory, onboarding) plus on
 
 ## Requirements and running costs
 
-- A fresh **Debian 12** LXC container or VM.
-- **A way in from the internet**, chosen by the installer's first question: a free **Tailscale** account for a Funnel tunnel (recommended, works with any connection, nothing to set up on the router), or a **FritzBox** share, or your **own domain** with port forwarding (443) and an HTTPS **reverse proxy** (NPM, Traefik, nginx, Caddy — on the host or elsewhere in your network). For the last two the installer prints a ready-made configuration.
+- A **Linux server** (Debian 12/13 or Ubuntu 22.04/24.04, amd64 or arm64, 4 GB RAM recommended, 10 GB free), preferably a VM. Docker is installed by the setup script if it is missing.
+- **A way in from the internet**, chosen in the questionnaire: a free **Tailscale** account for a Funnel tunnel (recommended, works with any connection, nothing to set up on the router), or a **FritzBox** share.
 - A **Telegram bot token** from @BotFather.
 - An **Anthropic API key** (required — every agent runs on Claude).
 - Optional: a **Google Gemini API key on the paid tier**, only for voice messages. Without it the bot asks you to type instead.
@@ -65,24 +65,28 @@ The system has a fixed core (router, approval logic, memory, onboarding) plus on
 
 ## Installation
 
-On the fresh Debian machine, as root, this one command downloads and starts the installer:
+On a Linux server (Debian 12/13 or Ubuntu 22.04/24.04), as root, this one command downloads and starts the setup script (the `&&` keeps a failed download from running half a script):
 
 ```bash
-curl -fsSL https://github.com/DennisBaerlin/n8n-life-agents/releases/latest/download/install.sh -o install.sh && bash install.sh
+curl -fsSL https://github.com/DennisBaerlin/n8n-life-agents/releases/latest/download/setup.sh -o setup.sh && bash setup.sh
 ```
 
-The installer then guides you **step by step**, and **all questions come first**: how Telegram reaches your server (tunnel, FritzBox or own reverse proxy, with the internet address where needed), n8n login, details about you (including the language for the bot's fixed messages), Telegram token, Anthropic and (optionally) Google keys, and which packages to install. A short box before each question explains what it is for and where to get it. Keys are checked online right away, every answer is saved immediately (Ctrl+C and a re-run only asks for the rest), and a final **summary** lets you confirm, change a single answer or cancel. After that everything runs without further questions: one line per step, technical details in `/var/log/lifeagents/install.log` (`--verbose` shows everything).
+To verify the file by hand first, fetch the release's `SHA256SUMS` next to it and run `sha256sum -c SHA256SUMS --ignore-missing` (it should print `setup.sh: OK`).
 
-With the tunnel, the installer sets up Tailscale right after the summary and shows the sign-in link plus a QR code in the terminal. At the end it checks whether Telegram can reach your server — if not, you get what is still missing (for a reverse proxy a **ready-made Caddyfile**) and can re-check after setting it up. It also checks whether phones and laptops reach your proxy over IPv4 **and** IPv6 (a FritzBox MyFRITZ! address often points to the router itself over IPv6) and names the one fix if not, without ever blocking the install. It then shows a **pairing link** (`t.me/<your-bot>?start=…`), waits until you open it in Telegram and finishes configuring the bot for you.
+`setup.sh` checks the machine before it changes anything, installs Docker from Docker's official apt repository if it is missing (after asking; `--yes` answers yes), starts the stack through its control container and installs the `lifeagents` command plus a systemd unit (`lifeagents-stack.service`) that brings the stack back after a reboot or a Docker restart. It then prints an SSH command that forwards the **questionnaire** to your laptop and a link to open in the browser (valid for 10 minutes; a new one: `lifeagents wizard-url`).
 
-Step-by-step guide including reverse proxy, router and Telegram bot setup: **[Installation page](https://dennisbaerlin.github.io/n8n-life-agents/docs/installation.html)** (German); FritzBox users: **[FritzBox setup](https://dennisbaerlin.github.io/n8n-life-agents/docs/fritzbox.html)** (German, a MyFRITZ! share for the proxy machine, not a plain port forward).
+The questionnaire asks **everything first**: how Telegram reaches your server (tunnel or FritzBox), details about you (including the language for the bot's fixed messages), Telegram token, Anthropic and (optionally) Google keys, which packages to install and where the nightly backup goes (a folder on another disk is best). Every answer is saved immediately, and a final **summary** lets you confirm, change a single answer or cancel. With the tunnel, the setup sets up Tailscale and shows the sign-in link; it then pairs you with the bot through a link in Telegram.
+
+Remove it again with `bash setup.sh --uninstall` (data and Docker stay) or `--uninstall --delete-data` (asks first). On Proxmox a VM is recommended for Docker; a Debian LXC with `nesting=1,keyctl=1` works at your own risk. The control container holds the Docker socket, which means root on the server — the guide explains what that implies.
+
+Step-by-step guide: **[Linux server page](https://dennisbaerlin.github.io/n8n-life-agents/docs/linux.html)** (German); Telegram bot setup and the way into the internet: **[Installation page](https://dennisbaerlin.github.io/n8n-life-agents/docs/installation.html)** (German); FritzBox users: **[FritzBox setup](https://dennisbaerlin.github.io/n8n-life-agents/docs/fritzbox.html)** (German).
 
 **No server of your own?** A second, equivalent way is in the works: a desktop start app for a Mac or a Windows PC (tests on real machines are still open) that installs Docker if needed and walks you through every question in a window, no terminal. Telegram reaches the computer through a Tailscale Funnel tunnel (recommended) or a FritzBox share. Guide: **[Start app](https://dennisbaerlin.github.io/n8n-life-agents/docs/start-app.html)** (German).
 
 <details>
 <summary><strong>What the run does in detail</strong></summary>
 
-`install.sh` downloads the release, verifies its SHA256 checksum and hands over to the actual installer (`provision.sh`). It installs PostgreSQL 17 and n8n 2.49.8, loads the database schema and seeds, sets up the owner, injects the credentials, deploys the core workflows and installs the operations CLI (packages: `--packages all|a,b`, or later `lifeagents package install`). HTTPS is provided by your own reverse proxy. Pin a specific version with `--version vX.Y.Z`. Schedules and "today" run in the household time zone (default Europe/Berlin, configurable via `HOUSEHOLD_TIMEZONE`), never in the container clock. Flow and release process: [provisioning/CLAUDE.md](provisioning/CLAUDE.md).
+`setup.sh` is a self-contained script (a release asset listed in `SHA256SUMS`) that carries the pinned digest of the control image. It starts the stack through that control container (`stack up`); inside it the actual installer (`provision.sh`) installs PostgreSQL 17 and n8n 2.49.8, loads the database schema and seeds, sets up the owner, injects the credentials, deploys the core workflows and installs the operations CLI (packages: chosen in the questionnaire, or later `lifeagents package install`). Schedules and "today" run in the household time zone (default Europe/Berlin, configurable via `HOUSEHOLD_TIMEZONE`), never in the container clock. For automation, `setup.sh --answers <file>` replaces the questionnaire (little exercised so far). Flow and release process: [provisioning/CLAUDE.md](provisioning/CLAUDE.md).
 
 </details>
 
@@ -95,17 +99,16 @@ lifeagents update                    # self-update: latest release + DB migratio
 lifeagents package catalog|list|install|uninstall …  # install/uninstall packages individually
 lifeagents reconfigure [core|<pkg>]  # change or add settings (address, bot token, keys) and re-apply
 lifeagents config list|set|reset …   # central runtime config
-lifeagents proxy show|set …          # reverse proxy status + configuration
+lifeagents proxy show                # how Telegram reaches the server (tunnel or FritzBox route), read-only
 lifeagents household …               # list/add/remove/pair-owner/block members
 lifeagents backup export|restore|key # encrypted backup of your user data; key = emergency sheet
 lifeagents rollback                  # after a failed update: back to the previous version (asks first)
 lifeagents doctor                    # read-only health check
-lifeagents uninstall [--purge-data]  # clean removal
 lifeagents version                   # installed release version
 lifeagents help                      # THE complete reference (per area: lifeagents <command> help)
 ```
 
-The help output is the **one** command reference (lint-checked against the code — `contract_lint` check 13); this list is only an overview. Installer flags (including `--unattended`): `install.sh --help` or `provision.sh --help`.
+The help output is the **one** command reference (lint-checked against the code — `contract_lint` check 13); this list is only an overview. Setup flags: `setup.sh --help`; the installer inside the stack (including `--unattended`): `provision.sh --help`.
 
 </details>
 
@@ -116,6 +119,8 @@ Just write to the bot the way you would write to a person, in any language. Ther
 A few fixed commands exist for special cases: `/start [code]` (first contact or redeeming an invitation code), `/help`, `/onboarding` (back to the setup steps), `/language`, `/persona` (pick the bot's character: butler, sports commentator or wise sage, or back to the default — it only flavours greetings, small talk and at most one sentence around an answer; numbers, cards and buttons stay neutral; every character, and the default robot, has a drawn sticker set the bot sends now and then before a reply, never in serious moments; a plain "thanks" gets a ❤️ reaction instead of an LLM run; with or without a character the bot reacts 👀 to a photo or document it reads, 👌 to a confirmed booking and, at most a few times a day and never in serious moments, ❤️ 🎉 🙏 😁 when a message carries thanks, good news, relief or a joke), `/reminders` (everything the bot sends on its own, switchable per tap), `/costs` (owner only: what Claude cost in the last 7 and 30 days, per assistant, model and cost type — computed by the database, the command itself is free) and `/notfall` (starts the estate advisor directly in an emergency).
 
 Whenever the bot needs a decision, you get **buttons**: ✅/❌ to confirm or cancel, 👍/👎 for job suggestions, on/off switches. While an approval card is open the bot accepts no new message — tap ❌ first, then write your correction; the assistant still knows the cancelled card. Attachments work too: a bank statement PDF runs the **monthly check** (a bank's transaction export file works too, read by a fixed parser, never by a language model: a Trade Republic, N26 or Bitvavo CSV plus the balance the app shows (Bitvavo staking rewards are booked as units at zero cost), or the Bondora Go&Grow Excel statement, which prints its own balances; it may come without a caption, the bot then picks the account of the bank that made the file and refuses an account of another bank; transfers between your own accounts are recognized whichever statement comes first and listed after booking; a missing IBAN of one of your accounts is learned from a transfer to it, a statement of a new account creates it with the printed balance and suggests the printed holder as owner, each shown on the card for confirmation; a statement or an export can also propose the regular payments it shows that are not recorded yet: one message per suggestion with Add / Don't add buttons, sent without blocking the chat, nothing booked), a photo of a portfolio statement or insurance policy becomes one approval card, a CV goes to the career coach, and voice messages are transcribed and handled like text.
+
+Asked for a whole list (accounts, savings goals, loans, insurance and pensions, standing orders), the bot sends it as a picture drawn on your own machine: one line of text below and a **Show as text** button that sends the same list as plain text. Long lists come as an announcement plus one picture per group. Pictures are protected against forwarding and saving; if drawing fails, the text list arrives instead.
 
 **Account signs:** every account shows a small emoji before its name, chosen from its type. Ask for a different sign and the bot sends six suggestions as buttons; one tap saves it.
 
@@ -149,7 +154,7 @@ Three decisions make the difference: **the model proposes — the database decid
 
 ```mermaid
 flowchart TD
-    TG["Telegram (one central bot)"] -->|Webhook| RP["your reverse proxy (HTTPS – /webhook* routes only)"]
+    TG["Telegram (one central bot)"] -->|Webhook| RP["HTTPS gate (Tailscale tunnel or FritzBox route – /webhook* routes only)"]
     RP --> N8N["n8n 2.49.8 (self-hosted)"]
     N8N --> ORCH["agent.orchestrator – LLM router"]
     ORCH --> FIN["📒 agent.finance"]
@@ -186,7 +191,7 @@ The README stays an overview — details live at exactly one address:
 
 ## Stack and quality
 
-n8n 2.49.8 · PostgreSQL 17 · reverse proxy (recommended: Caddy, bring your own) · Bash provisioning · PowerShell 7 dev tooling · Docker test substrate · Telegram Bot API · Anthropic Claude for all language work, Google Gemini only for voice transcription.
+n8n 2.49.8 · PostgreSQL 17 · Docker Compose stack with its own HTTPS gate (Tailscale Funnel or a FritzBox route) · Bash provisioning · PowerShell dev tooling · Docker test substrate · Telegram Bot API · Anthropic Claude for all language work, Google Gemini only for voice transcription.
 
 Quality is enforced by tools, not discipline: five test tiers (deterministic DB tests up to end-to-end with real writes), local prek hooks identical to CI, secret scans over the full history. The current numbers live in the test and CI files themselves — deliberately none here that would go stale.
 
@@ -199,6 +204,6 @@ This is a personal project, built for and used in one household, and shared so y
 - Code and documentation are licensed under the [MIT License](LICENSE).
 - **Not an official n8n project.** n8n is a trademark of n8n GmbH; this project is not affiliated with or endorsed by n8n.
 - **Image cards** (lists drawn as pictures in the chat) ship third-party files unmodified in `provisioning/card_renderer/vendor/`: [satori](https://github.com/vercel/satori) and [resvg](https://github.com/linebender/resvg) (MPL-2.0), the font [Pretendard](https://github.com/orioncactus/pretendard) (SIL Open Font License 1.1) and emoji graphics from [Twemoji](https://github.com/jdecked/twemoji), © Twitter, Inc and other contributors, licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/). All license texts: `provisioning/card_renderer/vendor/THIRD_PARTY_LICENSES`.
-- **n8n itself is not part of this repository.** It is licensed under n8n's [Sustainable Use License](https://docs.n8n.io/sustainable-use-license/), which is not an OSI open-source license; the installer installs n8n from its official npm package on your machine and does not redistribute it.
+- **n8n itself is not part of this repository.** It is licensed under n8n's [Sustainable Use License](https://docs.n8n.io/sustainable-use-license/), which is not an OSI open-source license; the installer pulls n8n's official Docker image (pinned by digest) on your machine and does not redistribute it.
 - **No financial, tax or legal advice.** The agents give information and suggestions; decisions and their consequences remain yours. The software comes without any warranty (see the license).
 - **Exchange rates:** [Rates By Exchange Rate API](https://www.exchangerate-api.com). The finance package fetches the daily rates once a day from this provider's free service (which requires this credit); the rates stay in your own database and are only used to convert amounts into euros. Past rates (once, the last five years) and a backup when the daily service is down: ECB euro reference rates via [Frankfurter](https://frankfurter.dev). Gold and silver prices per troy ounce (for watchers and the advisor): Frankfurter's blend of several central banks, see its [license page](https://frankfurter.dev/license/) for the terms of the individual banks.

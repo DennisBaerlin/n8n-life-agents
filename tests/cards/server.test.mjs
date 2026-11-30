@@ -10,8 +10,10 @@ const CARDS = path.resolve(import.meta.dirname, '..', '..', 'packages', 'core', 
 const ex = JSON.parse(fs.readFileSync(path.join(CARDS, 'examples', 'konten.json'), 'utf8'));
 const quiet = () => {};
 const servers = [];
+// Zeitlimit grosszuegig: das erste Malen eines Servers ist ein Kaltstart des Mal-Prozesses und kann auf belasteter Maschine laenger
+// als die 8 s der Vorgabe dauern (dann ein anderer Grund als erwartet). Die Zeitgrenze selbst prueft der Fall 'Zeitgrenze'.
 async function start(opts) {
-  const s = createServer(Object.assign({ templatesDir: CARDS, log: quiet }, opts));
+  const s = createServer(Object.assign({ templatesDir: CARDS, log: quiet, timeoutMs: 60000 }, opts));
   servers.push(s);
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
   return 'http://127.0.0.1:' + s.address().port;

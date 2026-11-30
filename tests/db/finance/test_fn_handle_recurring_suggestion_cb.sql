@@ -75,13 +75,13 @@ BEGIN
 
     -- H1 Owner uebernimmt
     v_r := pg_temp.cb('ok', v_a, 1, '7601');
-    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r ? 'owner_notice' OR NULLIF(v_r->>'toast', '') IS NULL
-       OR position('Miete Test' IN v_r->'edit'->>'text') = 0 OR position('850' IN v_r->'edit'->>'text') = 0 THEN
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r ? 'owner_notice' OR v_r ? 'toast' OR v_r->'edit' ? 'text'
+       OR position('Miete Test' IN v_r->'edit'->>'append') = 0 OR position('850' IN v_r->'edit'->>'append') = 0 THEN
         RAISE EXCEPTION 'FAIL [H1 Rueckgabe]: %', v_r;
     END IF;
     -- H13 Event-Fold Cashflow: ohne Einnahme uebersteigt die Miete die Einnahmen -> Hinweis-Zeile mit dem Fehlbetrag
     -- unter dem ✓-Text (der Fold latcht; ohne die Zeile hiesse die Warnung "gesagt", obwohl niemand sie sah)
-    IF split_part(v_r->'edit'->>'text', E'\n', 2) !~ '^cf .*850[.,]00'
+    IF split_part(v_r->'edit'->>'append', E'\n', 2) !~ '^cf .*850[.,]00'
        OR NOT EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'finance' AND key = 'cashflow_coverage') THEN
         RAISE EXCEPTION 'FAIL [H13 Cashflow-Hinweis im ✓-Text]: %', v_r;
     END IF;
@@ -113,7 +113,7 @@ BEGIN
        OR position('Petra' IN v_r->>'owner_notice') = 0 OR position('Kita Test' IN v_r->>'owner_notice') = 0 THEN
         RAISE EXCEPTION 'FAIL [H3 Mitglied + owner_notice]: %', v_r;
     END IF;
-    IF split_part(v_r->'edit'->>'text', E'\n', 2) !~ '^cf ' OR split_part(v_r->>'owner_notice', E'\n', 2) !~ '^cf ' THEN
+    IF split_part(v_r->'edit'->>'append', E'\n', 2) !~ '^cf ' OR split_part(v_r->>'owner_notice', E'\n', 2) !~ '^cf ' THEN
         RAISE EXCEPTION 'FAIL [H3 Cashflow-Hinweis an Mitglied und Owner]: %', v_r;
     END IF;
 
@@ -128,7 +128,7 @@ BEGIN
     -- H7 nein
     v_r := pg_temp.cb('no', v_c, 2, '7601');
     IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (SELECT status FROM finance.import_staging WHERE id = v_c) <> 'declined'
-       OR position('Abo Test' IN v_r->'edit'->>'text') = 0 THEN
+       OR position('Abo Test' IN v_r->'edit'->>'append') = 0 THEN
         RAISE EXCEPTION 'FAIL [H7 nein]: %', v_r;
     END IF;
     IF pg_temp.cb('ok', v_c, 2, '7601')->>'reason' <> 'already_declined' THEN
@@ -147,7 +147,7 @@ BEGIN
     SELECT count(*) INTO v_cnt FROM finance.recurring_payments;
     v_r := pg_temp.cb('ok', v_d, 1, '7601');
     IF (v_r->>'ok')::boolean OR v_r->>'reason' <> 'create_rejected' OR (SELECT status FROM finance.import_staging WHERE id = v_d) <> 'declined'
-       OR NULLIF(v_r->'edit'->>'text', '') IS NULL OR (SELECT count(*) FROM finance.recurring_payments) <> v_cnt THEN
+       OR NULLIF(v_r->'edit'->>'append', '') IS NULL OR (SELECT count(*) FROM finance.recurring_payments) <> v_cnt THEN
         RAISE EXCEPTION 'FAIL [H8 Anlege-fn lehnt ab]: %', v_r;
     END IF;
 
@@ -177,7 +177,7 @@ BEGIN
     -- H11b im Auszug gesehen = laeuft bei der Bank: kein offener Bank-Punkt "bei der Bank einrichten"
     IF (SELECT executed_by FROM finance.recurring_payments WHERE id = (v_r->>'recurring_payment_id')::int) IS DISTINCT FROM 'bank'
        OR EXISTS (SELECT 1 FROM finance.bank_todos b WHERE b.head_id = (v_r->>'recurring_payment_id')::int AND b.status = 'open')
-       OR position('bank_setup' IN v_r->'edit'->>'text') > 0 THEN
+       OR position('bank_setup' IN v_r->'edit'->>'append') > 0 THEN
         RAISE EXCEPTION 'FAIL [H11b Uebertrag ohne Bank-Punkt]: %', v_r;
     END IF;
 
@@ -193,12 +193,12 @@ BEGIN
     VALUES ('rh Plan', v_dep, 'RHX', 'Welt ETF', v_cnt);
     v_g := pg_temp.row('7601', v_sp, 'Zuschuss Test', 500, '{"direction":"income","recurring_kind":"benefit","counterparty_iban":"DE75512108001245126199"}');
     v_r := pg_temp.cb('ok', v_g, 1, '7601');
-    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->'edit'->>'text' !~ E'\nsf __t_rh_sp__ \\S*500[.,]00'
-       OR position('recurring_iban_key' IN v_r->'edit'->>'text') > 0 OR position('{' IN v_r->'edit'->>'text') > 0 THEN
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->'edit'->>'append' !~ E'\nsf __t_rh_sp__ \\S*500[.,]00'
+       OR position('recurring_iban_key' IN v_r->'edit'->>'append') > 0 OR position('{' IN v_r->'edit'->>'append') > 0 THEN
         RAISE EXCEPTION 'FAIL [H15 Spar-Deckungs-Hinweis im ✓-Text]: %', v_r;
     END IF;
     -- H14 Lage bleibt negativ binnen 48 h (Latch) -> kein zweiter Cashflow-Hinweis
-    IF v_r->'edit'->>'text' ~ E'\ncf ' THEN
+    IF v_r->'edit'->>'append' ~ E'\ncf ' THEN
         RAISE EXCEPTION 'FAIL [H14 Cashflow-Hinweis nur einmal]: %', v_r;
     END IF;
     -- H12 Stapel seit mehr als 7 Tagen nicht ergaenzt, aber nicht geloescht -> abgelaufen, nichts angelegt

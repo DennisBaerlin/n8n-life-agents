@@ -95,6 +95,14 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `enabled` | `true` | boolean | Hauptschalter der Übersicht-App im Telegram-Menü (true/false). | packages/core/db/migrations/R__fn_app_screen.sql<br>provisioning/lib/deploy_workflows.sh |
 | `init_data_max_age_s` | `3600` | integer 60..86400 | So viele Sekunden bleibt eine geöffnete Übersicht gültig, danach neu öffnen. | packages/core/db/migrations/R__fn_app_verify_init_data.sql |
 
+### core / cards
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `max_images` | `4` | integer 1..4 | So viele Bilder schickt der Bot für eine Liste höchstens, sonst kommt die Text-Liste. | agent.tool_show_list / Read cards config |
+| `paint_budget_ms` | `20000` | integer 2000..60000 | So lange (Millisekunden) wartet der Bot auf die Bild-Karten, danach kommt die Text-Fassung. | agent.finance.cron_remind_loan_end / Read cards config<br>agent.tool_show_list / Read cards config |
+| `theme` | `light` | text | Farbe der Bild-Karten im Chat (Listen, Erinnerungen): light (hell) oder dark (dunkel). | agent.finance.cron_remind_loan_end / Read cards config<br>agent.tool_show_list / Read cards config |
+
 ### core / cost
 
 | Key | Standard | Typ | Bedeutung | Leser |
@@ -299,6 +307,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `fx_feed_alert_days` | `2` | integer >= 1 | Ab so vielen Tagen ohne neue Wechselkurse meldet der Bot den Ausfall. | packages/finance/db/migrations/R__fn_fx_feed_gap.sql |
 | `fx_stale_days` | `7` | integer >= 1 | Ab so vielen Tagen ohne neuen Wechselkurs gilt er als veraltet; der Finanzberater weist darauf hin. | packages/finance/db/migrations/R__fn_advisor_review.sql<br>packages/finance/db/migrations/R__fn_fx_rate_status.sql |
 | `loan_end_last_differs_pct` | `10` | integer 1..50 | Ab wie viel Prozent weniger die Kredit-Erinnerung die kleinere letzte Rate nennt. | packages/finance/db/migrations/R__fn_loan_runoff.sql |
+| `loan_end_max_fields` | `8` | integer 1..8 | Wie viele Kästchen die Kredit-Erinnerung höchstens zeigt (eine Handy-Zeile). | packages/finance/db/migrations/R__fn_loan_runoff.sql |
 | `loan_end_notice_months` | `2` | integer 1..12 | Wie viele Monate vor der letzten Kreditrate der Bot Bescheid gibt. | packages/finance/db/migrations/R__fn_loan_end_due.sql |
 | `maintenance_rate_from22_eur_m2` | `14.58` | number >= 0 | Instandhaltung je m² und Jahr für Gebäude ab 22 Jahren (II. BV, Stand 2026). | packages/finance/db/finance.tables_init.sql |
 | `maintenance_rate_from32_eur_m2` | `18.62` | number >= 0 | Instandhaltung je m² und Jahr für Gebäude ab 32 Jahren (II. BV, Stand 2026). | packages/finance/db/finance.tables_init.sql |

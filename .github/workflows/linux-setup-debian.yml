@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  packages: read   # Docker-Hub-Spiegel auf ghcr.io (.github/actions/hub-mirror)
 
 # Der Test-Bot hat genau einen Webhook und das Test-Tailnet einen Namen je Lauf: zwei Laeufe gleichzeitig kaemen sich in die Quere.
 concurrency:
@@ -32,6 +33,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Nur der Bau des master am Runner laedt ueber den Spiegel; die VM laedt wie ein Nutzer direkt von Docker Hub.
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
+        with:
+          block-hub: 'false'
 
       - name: KVM (Runner-Ausfall, wenn es fehlt)
         run: bash tests/install/debian_vm.sh kvm
@@ -96,6 +103,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Nur der Bau des master am Runner laedt ueber den Spiegel; die VM laedt wie ein Nutzer direkt von Docker Hub.
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
+        with:
+          block-hub: 'false'
 
       - name: KVM (Runner-Ausfall, wenn es fehlt)
         run: bash tests/install/debian_vm.sh kvm

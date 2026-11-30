@@ -1,3 +1,4 @@
+# shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
 # apply_schema.sh — bash-Pendant zu db_apply.ps1 fuer den Auslieferungs-Kern.
 # Gesourct von provision.sh (und der Runtime-CLI); definiert apply_schema().
 #
@@ -21,6 +22,56 @@
 # Liest Globals (provision.sh setzt Defaults): REPO_ROOT, N8N_DB_NAME, N8N_DB_USER.
 
 DB_SUPERUSER="postgres"
+
+# --- Baseline (Grundstand) der versionierten Migrationen ---------------------------------------------------------------
+# Die V-Dateien bis zu dieser Grenze je Paket sind geloescht: die Inits tragen ihren Endstand (Flyway-Baseline). Eine
+# Installation, die sie angewendet hat, traegt ihre Ledger-Eintraege weiter; eine aeltere fehlte der Umbau. Feste Liste
+# statt aus dem Dateisystem abgeleitet (eine neue V-Datei darf die Grenze nie verschieben). Pflicht-Zwischenstand =
+# das Release, das alle diese Dateien noch enthielt.
+LA_SCHEMA_BASELINE='core:V042 finance:V045 career:V008 estate:V004 paperless:V001'
+LA_SCHEMA_BASELINE_RELEASE='v0.51.0-rc.8'
+
+# schema_baseline_missing -> installierte Pakete (Leerzeichen-Liste) mit einem Ledger-Eintrag UNTER ihrer Baseline, aber ohne
+#   den Baseline-Eintrag selbst; leer = alles gut, '?' = Stand nicht bestimmbar. Nur unter der Baseline zaehlt: eine frische
+#   Installation traegt nur Eintraege darueber (z. B. core:V043), die geloeschten Dateien hat sie nie gesehen. Frisch (keine
+#   VERSION und kein laufendes Postgres, keine App-DB, kein Ledger) laeuft durch. Eine bestehende Installation mit
+#   angehaltenem Postgres startet ihn fuer die Pruefung (das aendert keine Daten); jeder Lese- oder Abfragefehler ergibt '?',
+#   nie leer. Nur Pakete aus core.package_registry (Core immer): ein mit --keep-data abgebautes Paket haelt sonst jedes Update
+#   an. Die Abfrage steht in schema_baseline_missing.sql (dort auch ihr Test).
+schema_baseline_missing() {
+  local db="${N8N_DB_NAME:-n8n}" out
+  if ! svc_is_active postgresql; then
+    [ -e "$(lifeagents_version_marker)" ] || return 0
+    { svc_up postgresql && rt_wait_healthy "$LA_PG_CONTAINER" 180 && pg_wait_ready 30; } >/dev/null 2>&1 || { printf '?'; return 0; }
+  fi
+  out="$(pg_su_psql -X -tA -v ON_ERROR_STOP=1 -d postgres -c "SELECT count(*) FROM pg_database WHERE datname = '${db}'" 2>/dev/null)" \
+    || { printf '?'; return 0; }
+  [ "$(printf '%s' "$out" | tr -d '\r[:space:]')" = 1 ] || return 0
+  out="$(pg_su_psql -X -tA -v ON_ERROR_STOP=1 -d "$db" -v baseline="$LA_SCHEMA_BASELINE" \
+           -f "$(dirname "${BASH_SOURCE[0]}")/schema_baseline_missing.sql" 2>/dev/null)" || { printf '?'; return 0; }
+  # Nur die Marker-Zeile zaehlt (sonst liest ein Hinweis von psql als Paketliste); fehlt sie, ist der Stand unbekannt.
+  case "$out" in *baseline-missing:*) ;; *) printf '?'; return 0 ;; esac
+  printf '%s\n' "$out" | tr -d '\r' | sed -n 's/^baseline-missing: *//p' | tail -n1 | tr -d '\n'
+}
+
+# schema_baseline_guard — vor der ersten Aenderung (provision.sh direkt nach load_install_env, vor jeder Frage und jedem
+#   Schreiben nach core.env): eine Installation unter der Baseline bricht ab, statt mit fehlenden Umbauten weiterzulaufen.
+#   Grund master_image + changed=false wie classic_install_guard: auch eine alte DB meldet das als „kein Neuversuch“. Nach
+#   einem master-Wechsel laeuft schon das neue Abbild; die Daten sind trotzdem unveraendert, und VERSION nennt weiter den
+#   alten Stand, darum nimmt `lifeagents update --version <Pflicht-Zwischenstand>` danach den Zwischenschritt an.
+#   Test: tests/mock_runtime/cases.sh (BL.*).
+schema_baseline_guard() {
+  local miss
+  miss="$(schema_baseline_missing)"
+  [ -n "$miss" ] || return 0
+  result_set changed false
+  if [ "$miss" = '?' ]; then
+    log "Datenbank-Grundstand nicht lesbar (Baseline ${LA_SCHEMA_BASELINE})."
+    die_because master_image "Das Update wurde angehalten, deine Daten sind unverändert. Der Datenspeicher hat auf die Prüfung nicht geantwortet. Prüfe mit „lifeagents doctor“, was los ist, und starte das Update danach erneut."
+  fi
+  log "Datenbank-Grundstand fehlt fuer: ${miss} (Baseline ${LA_SCHEMA_BASELINE})."
+  die_because master_image "Das Update wurde angehalten, deine Daten sind unverändert, dein Assistent läuft weiter. Deine Installation ist zu alt für diesen Schritt. Führe erst „lifeagents update --version ${LA_SCHEMA_BASELINE_RELEASE}“ aus, danach starte das Update erneut."
+}
 
 # _schema_psql … — psql als postgres-Superuser gegen die n8n-DB. Peer-Auth am Socket,
 # kein Passwort. ON_ERROR_STOP=1 + -X (ignoriert ~/.psqlrc des postgres-Users).

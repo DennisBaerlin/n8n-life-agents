@@ -8,13 +8,15 @@
 --     * unbekannt/kaputt  -> Toast core.toast.reminder_unavailable.
 --   'rem:pause:on|off[:m]' = die tippende Person setzt oder beendet ihre Pause (core.fn_set_proactive_pause); falscher Text -> Toast.
 --   Suffix ':m' = Knopf aus dem /reminders-Menue -> Rueckgabe route:'reminders' (der Orchestrator sendet das Menue mit dem
---   neuen Stand neu); ohne Suffix (Karten-Knopf, z. B. [Nicht mehr erinnern]) nur der Toast.
+--   neuen Stand neu); ohne Suffix (Karten-Knopf, z. B. [Nicht mehr erinnern]) ist die Bestaetigung die Zeile unter der Karte
+--   (edit.append, Knopf-Ausgang docs/reference/packages.md): <pkg>.cron.<key>.on_message|off_message, bei einer
+--   Haushalts-Erinnerung aus dazu core.cron.off_reminders_hint (wie der feste cron_off-Arm); keine zweite Nachricht.
 --   Erreicht ueber core.fn_dispatch_callback (Member-Gate re-resolvt den Sender, member_permeable=true); der Owner
 --   kommt ueber denselben generischen Dispatch (rem ist kein hartkodierter Orchestrator-Arm).
 --   Eingabe p: { data, chat_id (from.id) }; chat_type wird nicht gelesen (kein Privatchat-Check).
---   Rueckgabe: {ok:true, key, enabled, toast, route?} | Pause {ok:true, enabled, until_date, toast, route?}
+--   Rueckgabe: {ok:true, key, enabled, route? | edit?:{keep_text, append}} | Pause {ok:true, enabled, until_date, toast, route?}
 --     | {ok:false, reason (invalid_verb|unknown_key|mandatory|owner_only|reason der Schreib-fn), toast}.
---   Toast in der Sprache des Tippenden: <pkg>.cron.<key>.on_toast|off_toast (Paket aus core.cron_labels). Nie RAISE.
+--   Erfolg ohne Toast (die Karte zeigt die Bestaetigung); Ablehnungs-Toasts in der Sprache des Tippenden. Nie RAISE.
 --   SECURITY INVOKER (Host-Cred des Dispatchers, die core.config + agent.* schreibt), search_path gepinnt.
 --   Tests: tests/db/core/test_fn_reminder_prefs.sql
 -- ============================================================
@@ -85,9 +87,11 @@ BEGIN
             'toast', core.fn_ui_text('core.toast.reminder_unavailable', v_lang));
     END IF;
 
-    RETURN jsonb_build_object('ok', true, 'key', v_key, 'enabled', v_verb = 'on',
-        'toast', core.fn_ui_text(format('%s.cron.%s.%s_toast', v_row.package, v_key, v_verb), v_lang))
-        || CASE WHEN v_menu THEN jsonb_build_object('route', 'reminders') ELSE '{}'::jsonb END;
+    RETURN jsonb_build_object('ok', true, 'key', v_key, 'enabled', v_verb = 'on')
+        || CASE WHEN v_menu THEN jsonb_build_object('route', 'reminders')
+                ELSE jsonb_build_object('edit', jsonb_build_object('keep_text', true, 'append',
+                    core.fn_ui_text(format('%s.cron.%s.%s_message', v_row.package, v_key, v_verb), v_lang)
+                    || CASE WHEN v_verb = 'off' AND v_row.scope = 'household' THEN ' ' || core.fn_ui_text('core.cron.off_reminders_hint', v_lang) ELSE '' END)) END;
 END;
 $$;
 

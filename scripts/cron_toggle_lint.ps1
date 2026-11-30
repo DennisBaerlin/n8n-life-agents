@@ -160,8 +160,8 @@ foreach ($key in (@($onKeys.Keys) + @($offKeys.Keys) | Sort-Object -Unique)) {
 # --- (f) cron_labels<->cron_enable-Paritaet: die core.cron_labels-Registry ist die
 # Togglability-Quelle von core.fn_set_cron_enable (Mitgliedschaft = schaltbar). Jeder Opt-in-Key braucht einen
 # Manifest-cron_labels-Block (sonst lehnt die fn den Chat-Toggle ab); ein Always-on-Key darf einen haben (Haushalts-
-# Erinnerung, siehe (c)). Die vier Texte je Key stehen im Textkatalog
-# des Pakets (<pkg>.cron.<key>.on_toast|off_toast|on_message|off_message) und muessen in de.json
+# Erinnerung, siehe (c)). Die zwei Texte je Key stehen im Textkatalog
+# des Pakets (<pkg>.cron.<key>.on_message|off_message, die Zeile unter der Nachricht nach dem Tipp) und muessen in de.json
 # existieren (locale_lint haelt die anderen Sprachen paritaetisch). Quelle = die Manifest-cron_labels.list.
 $labelKeys = @{}   # key -> @{ pkg; complete }
 foreach ($mf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json'))) {
@@ -174,7 +174,7 @@ foreach ($mf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json'))
         $key = [string]$key
         if ([string]::IsNullOrEmpty($key)) { continue }
         $complete = $true
-        foreach ($s in 'on_toast', 'off_toast', 'on_message', 'off_message') { if (-not $de."$pkg.cron.$key.$s") { $complete = $false } }
+        foreach ($s in 'on_message', 'off_message') { if (-not $de."$pkg.cron.$key.$s") { $complete = $false } }
         if ($labelKeys.ContainsKey($key)) { Fail "cron_labels-Key '$key' doppelt deklariert ($($labelKeys[$key].pkg) + $pkg)"; continue }
         $labelKeys[$key] = @{ pkg = $pkg; complete = $complete }
     }
@@ -183,14 +183,14 @@ foreach ($key in ($chatKeys | Sort-Object)) {
     if (-not $labelKeys.ContainsKey($key)) {
         Fail "Opt-in-Cron '$key' ($($declared[$key].pkg)) steht in KEINER Manifest-cron_labels.list -- core.fn_set_cron_enable (Registry-Membership = Togglability) lehnt den Chat-Toggle ab"
     } elseif (-not $labelKeys[$key].complete) {
-        Fail "Opt-in-Cron '$key' ($($labelKeys[$key].pkg)): Katalog-Texte unvollstaendig (<pkg>.cron.$key.on_toast/off_toast/on_message/off_message muessen in locales/de.json stehen)"
+        Fail "Opt-in-Cron '$key' ($($labelKeys[$key].pkg)): Katalog-Texte unvollstaendig (<pkg>.cron.$key.on_message/off_message muessen in locales/de.json stehen)"
     }
 }
 foreach ($key in ($labelKeys.Keys | Sort-Object)) {
     if (-not $declared.ContainsKey($key)) {
         Fail "cron_labels-Eintrag '$key' ($($labelKeys[$key].pkg)) hat keinen .config.cron_enable.$key -- tote Label-Zeile (umbenannter/entfernter Cron?)"
     } elseif (-not $labelKeys[$key].complete) {
-        Fail "Haushalts-Erinnerung '$key' ($($labelKeys[$key].pkg)): Katalog-Texte unvollstaendig (<pkg>.cron.$key.on_toast/off_toast/on_message/off_message muessen in locales/de.json stehen)"
+        Fail "Haushalts-Erinnerung '$key' ($($labelKeys[$key].pkg)): Katalog-Texte unvollstaendig (<pkg>.cron.$key.on_message/off_message muessen in locales/de.json stehen)"
     }
 }
 # Pflicht-Erinnerungen (mandatory): cron_enable existiert, gehoeren in keine andere Ebene, tragen keinen Knopf.
@@ -202,8 +202,8 @@ foreach ($key in ($regMand.Keys | Sort-Object)) {
 
 # --- (g) Person-Reminder (Manifest cron_labels.person): jede Person schaltet ihre Zustellung
 # per rem:on|off:<key> (agent.reminder_prefs); der cron_enable.<key> ist nur der Konsolen-Notschalter fuer alle,
-# er muss existieren und always-on sein (Default 'true'), sonst kaeme der Reminder nie an; die Toast-Texte
-# <pkg>.cron.<key>.on_toast|off_toast muessen in locales/de.json stehen (core.fn_handle_reminder_cb liest sie);
+# er muss existieren und always-on sein (Default 'true'), sonst kaeme der Reminder nie an; die Texte
+# <pkg>.cron.<key>.on_message|off_message muessen in locales/de.json stehen (core.fn_handle_reminder_cb zeigt sie als Zeile nach dem Tipp);
 # kein Key darf zugleich in list (Haushalt) und person stehen; jeder Person-Key hat einen rem:off:<key>-Knopf.
 # --- (h) Erinnerungs-Fenster: der Default-Zeitplan jedes Reminder-Crons (cron_labels.list
 # + .person, sofern das Manifest einen config.schedule.<key> traegt) liegt in [general.reminders_from, reminders_until)
@@ -230,7 +230,7 @@ foreach ($mf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json'))
         if (@($mjson.cron_labels.list) -contains $key) { Fail "Reminder '$key' ($pkg) steht in cron_labels.list UND .person -- genau eine Schalt-Ebene" }
         if (-not $declared.ContainsKey($key)) { Fail "Person-Reminder '$key' ($pkg) hat keinen .config.cron_enable.$key (Konsolen-Notschalter fehlt)" }
         elseif ($declared[$key].default -ne 'true') { Fail "Person-Reminder '$key' ($pkg): cron_enable-Default muss 'true' sein (Notschalter; jede Person schaltet selbst) -- sonst kommt er nie an" }
-        foreach ($s in 'on_toast', 'off_toast') { if (-not $de."$pkg.cron.$key.$s") { Fail "Person-Reminder '$key' ($pkg): Katalog-Text $pkg.cron.$key.$s fehlt in locales/de.json" } }
+        foreach ($s in 'on_message', 'off_message') { if (-not $de."$pkg.cron.$key.$s") { Fail "Person-Reminder '$key' ($pkg): Katalog-Text $pkg.cron.$key.$s fehlt in locales/de.json" } }
         if (-not $remOffKeys.ContainsKey($key)) { Fail "Person-Reminder '$key' ($pkg): kein Abmelde-Knopf rem:off:$key in einem gebauten Workflow (jede Karte muss sich abschalten lassen)" }
     }
     foreach ($key in (@($mjson.cron_labels.list) + $personKeys + @($mjson.cron_labels.mandatory))) {

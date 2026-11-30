@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 # Fehl- und Gutfaelle von scripts/installer_shell_lint.ps1 in einem Wegwerf-Baum (-Root): Sperr-Probe und Sperr-Nahme ohne
-# Wartezeit ausserhalb der erlaubten Datei, ein nicht eingetragener Zeitgeber, ein exec ohne Programm, das stdin, stdout oder
+# Wartezeit ausserhalb der erlaubten Datei, ein exec ohne Programm, das stdin, stdout oder
 # stderr der Shell umleitet, und ein ausfuehrbares Skript ohne LANG/LC_ALL muessen rot werden; die Gegenstuecke gruen. Kein Docker, kein git.
 # Usage: .\scripts\dev\installer_shell_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'
@@ -41,12 +41,6 @@ Test-Case 'Nahme mit Wartezeit ist gruen' @{
 Test-Case 'Kommentarzeile zaehlt nicht' @{
     "$P/lib/common.sh" = $def
     "$P/lib/other.sh"  = "# update_lock_free prueft nur`n"
-} $false ''
-Test-Case 'unbekannter Zeitgeber ist rot' @{
-    "$P/templates/lifeagents-neu.timer.tpl" = "[Timer]`nOnCalendar=*:0/5:00`n"
-} $true 'lifeagents-neu'
-Test-Case 'eingetragener Zeitgeber ist gruen' @{
-    "$P/templates/lifeagents-backup.timer.tpl" = "[Timer]`nOnCalendar=*-*-* 03:30:00`n"
 } $false ''
 
 # (D) `exec` ohne Programm leitet Deskriptoren der Shell selbst um.

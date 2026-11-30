@@ -27,7 +27,7 @@
 # expect_task_contains = Teiltexte, die in der JSON-Ausgabe von expected_node (Sub-Zweig) stehen muessen.
 # Fall-Felder fuer den naechsten Schritt (node_ran): expect_next_button = genau eine Tastatur an chat_id mit dem callback des
 # aktuellen Schritts (core.fn_get_next_step, Reihenfolge Get-NextStepOrder); forbid_keyboard = keine Tastatur an chat_id;
-# as_child = die Fixture-Person lisa (child) traegt nur fuer diesen Fall die Telegram-id 880055201; fail_tg {method, markup}
+# cards = on|off (Bild-Maler), expect_photos (Bild-Karten): scripts/dev/lib/card_case_checks.ps1. as_child = die Fixture-Person lisa (child) traegt nur fuer diesen Fall die Telegram-id 880055201; fail_tg {method, markup}
 # = Mock-Telegram lehnt diese Methode fuer die Dauer des Falls ab (markup = nur Aufrufe mit Knopf); expected_not_ran (Sub-Zweig) = Knoten, die in der Sub-Execution nicht laufen duerfen. Die Vorschlags-Merker werden zu Beginn jedes Laufs geleert.
 # Felder bei offener Karte (kind hitl): probe_card_open = zweite Nachricht in denselben Chat; expect_probe_text = Katalog-Schluessel (core, de)
 # der Antwort darauf; probe_entry_open = die Person hat waehrend des Falls einen frisch beanspruchten vereinbarten Eintrag. Ebenfalls bei kind hitl: pre_sql vor dem Update, check_sql nach dem Lauf (muss genau t liefern), post_sql danach (auch bei Rot); scheitert check_sql, druckt der Treiber diag_sql und die Knoten-Ausgaben des juengsten Laufs von diag_wf (Workflow-Name).
@@ -55,6 +55,7 @@ $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 # .env-Werte (kein TEST_HARNESS_SECRET) — die Webhook-URL + der Secret-Token werden zur Laufzeit aus dem
 # Orchestrator-Workflow abgeleitet; Verbindung kommt aus dem Substrat-State.
 . "$PSScriptRoot\test_n8n_state.ps1"
+. "$PSScriptRoot\lib\card_case_checks.ps1"   # Set-TestCardRenderer, Test-CasePhotos (Bild-Karten-Faelle)
 $conn      = Get-TestN8nConnection
 $N8nUrl    = $conn.Url
 $ApiKey    = $conn.ApiKey
@@ -134,7 +135,7 @@ function Get-NodeOutputText([object]$Exec, [string]$Node) {
 }
 
 # --- Echten Telegram-Trigger-Webhook des Orchestrators aufloesen (robust gegen Rebuild) -------------
-$wfList = Invoke-N8nGet 'workflows?limit=200'
+$wfList = Get-N8nWorkflows
 $orchWf = $wfList.data | Where-Object { $_.name -eq 'agent.orchestrator.main_route' } | Select-Object -First 1
 if (-not $orchWf) { throw "Workflow 'agent.orchestrator.main_route' nicht gefunden (Substrat deployt?)." }
 $OrchWfId = $orchWf.id
@@ -242,10 +243,10 @@ function Get-ExpectedNextButton([string]$Chat) {
     $sql = "SELECT core.fn_get_next_step(jsonb_build_object('chat_id', '$Chat', 'order', to_jsonb(ARRAY[$o]::text[]), 'plan_order', to_jsonb(ARRAY[$po]::text[])))->>'data';"
     return "$((Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tA', '-c', $sql)).Output | Select-Object -First 1)".Trim()
 }
-# Fehlerweg: Mock-Telegram lehnt Aufrufe einer Methode ab (markup = nur solche mit Knopf), fail_tg {method, markup}.
+# Fehlerweg: Mock-Telegram lehnt Aufrufe einer Methode ab, fail_tg {method, markup (nur mit Knopf), skip (die ersten N gehen durch)}.
 function Set-MockTelegramFail($Spec, [bool]$On) {
     $mp = if ($state.mock_telegram.port) { $state.mock_telegram.port } else { 8089 }
-    $q = "method=$($Spec.method)" + $(if ($Spec.markup) { '&markup=1' } else { '' }) + $(if (-not $On) { '&off=1' } else { '' })
+    $q = "method=$($Spec.method)" + $(if ($Spec.markup) { '&markup=1' } else { '' }) + $(if ($Spec.skip) { "&skip=$([int]$Spec.skip)" } else { '' }) + $(if (-not $On) { '&off=1' } else { '' })
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     & docker exec $Container sh -c "curl -s 'http://127.0.0.1:$mp/__fail?$q'" 2>$null | Out-Null
     $ErrorActionPreference = $prev
@@ -309,7 +310,7 @@ function Send-TelegramCallback([long]$FromUid, [long]$OwnerChatId, [string]$Data
                 message_id = [int](Get-Random -Minimum 1000 -Maximum 99999)
                 date = [long][System.DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
                 chat = @{ id = $OwnerChatId; type = $(if ($OwnerChatId -lt 0) { 'group' } else { 'private' }) }   # Telegram: negative chat_id = Gruppe
-                text = 'knock notice'
+                text = 'knock notice'; reply_markup = @{ inline_keyboard = @( ,@( @{ text = 'Tap'; callback_data = $Data } ) ) }
             }
             data = $Data
         }
@@ -432,8 +433,8 @@ function Get-StringLeaves($Obj) {
 }
 function Test-CaseTexts($Tc) {
     if (-not $Tc.expect_texts -and -not $Tc.forbid_texts -and -not $Tc.expect_keyboard -and $null -eq $Tc.expect_answer_callbacks -and
-        -not $Tc.forbid_keyboard -and -not $Tc.expect_next_button) { return $true }
-    $reqs = @(Get-MockTelegramRequests -Container $Container)
+        -not $Tc.forbid_keyboard -and -not $Tc.expect_next_button -and $null -eq $Tc.expect_photos) { return $true }
+    $reqs = @(Get-MockTelegramRequests -Container $Container); if (-not (Test-CasePhotos $Tc $reqs)) { return $false }
     # forbid_keyboard: keine Nachricht mit Inline-Tastatur an den Fall-Chat; expect_next_button: genau eine Tastatur, deren
     # einziger Knopf das callback_data des aktuellen naechsten Schritts traegt (Get-ExpectedNextButton, nach dem Lauf gelesen).
     $kbReqs = @(foreach ($r in $reqs) {
@@ -1071,7 +1072,7 @@ foreach ($tc in $cases) {
             }
             if ($tc.expect_system_tail) { Save-ReplayLost; Clear-MockLlmRequests -Container $Container }
 
-            if ($tc.as_child -and -not (Set-TestChildPairing $true)) { Write-Host "    [FAIL] Kind-Pairing (as_child) fehlgeschlagen" -ForegroundColor Red; $failed++; continue }
+            if ($tc.as_child -and -not (Set-TestChildPairing $true)) { Write-Host "    [FAIL] Kind-Pairing (as_child) fehlgeschlagen" -ForegroundColor Red; $failed++; continue }; if ($tc.cards -and -not (Set-TestCardRenderer -Container $Container -On:("$($tc.cards)" -eq 'on') -Off:("$($tc.cards)" -eq 'off'))) { Write-Host "    [FAIL] Bild-Maler liess sich nicht auf '$($tc.cards)' schalten" -ForegroundColor Red; $failed++; continue }
             if ($tc.fail_tg) { Set-MockTelegramFail $tc.fail_tg $true }
             try {
                 $orchBase = Get-MaxExecId $OrchWfId
@@ -1096,9 +1097,9 @@ foreach ($tc in $cases) {
                 $csVal = "$($cs.Output | ForEach-Object { "$_".Trim() } | Where-Object { $_ } | Select-Object -First 1)"
                 if ($cs.Code -ne 0 -or $csVal -ne 't') { $effectOk = $false; Write-Host "    check_sql lieferte '$csVal' (erwartet t)" -ForegroundColor Red }
             }
-            if ($tc.expect_tg_method -and -not (@(Get-MockTelegramRequests -Container $Container) | Where-Object { $_.method -eq "$($tc.expect_tg_method)" })) {
-                $effectOk = $false; Write-Host "    keine abgefangene Methode $($tc.expect_tg_method)" -ForegroundColor Red
-            }
+            # Der Knopf-Ausgang (core.sub_mark_tapped) wartet nicht -> die Methode kann kurz nach dem Orchestrator-Ende ankommen.
+            for ($tgTry = 0; $tc.expect_tg_method -and $tgTry -lt 15; $tgTry++) { if (@(Get-MockTelegramRequests -Container $Container) | Where-Object { $_.method -eq "$($tc.expect_tg_method)" }) { break }; Start-Sleep -Seconds 1 }
+            if ($tc.expect_tg_method -and $tgTry -ge 15) { $effectOk = $false; Write-Host "    keine abgefangene Methode $($tc.expect_tg_method)" -ForegroundColor Red }
             if ($tc.post_sql) { [void](Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c', "$($tc.post_sql)")) }
             if (-not $orch) { Write-Host "    [FAIL] Keine Orchestrator-Execution gefunden (Timeout)." -ForegroundColor Red; $failed++; continue }
 

@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS agent.persons (
 -- ============================================================
 -- RECONCILE-fn: family.facts.persons[] -> agent.persons (Full-Replace, k8s-Reconcile-Muster).
 -- Idempotent. Callable: vom Trigger (Laufzeit) und
--- vom Backfill (core:V009, bestehende family-Personen). search_path gepinnt (CVE-2018-1058),
+-- direkt (z. B. Tests). search_path gepinnt (CVE-2018-1058),
 -- agent.persons schema-qualifiziert.
 --   * Jeder Slug im Array: INSERT ... ON CONFLICT DO UPDATE (full_name/role/projected_at frischen).
 --   * DELETE der Slugs, die nicht mehr im Array sind (Person entfernt) — der FK ON DELETE RESTRICT
@@ -80,7 +80,7 @@ BEGIN
     -- Defense-in-Depth: NULL-person_id-Eintraege konsistent ueberspringen — sowohl beim
     -- Upsert (sonst PK-NOT-NULL-Crash) als auch im GC-Schluesselsatz (ein NULL in v_keys neutralisiert
     -- `<> ALL` zu NULL -> stiller No-Op-DELETE). Der BEFORE-Validator faengt NULL-Slugs im family-Trigger-
-    -- Pfad ab; diese fn ist aber eigenstaendig aufrufbar (V009 + weitere Caller) -> selbst-verteidigend.
+    -- Pfad ab; diese fn ist aber eigenstaendig aufrufbar -> selbst-verteidigend.
     SELECT array_agg(e->>'person_id') INTO v_keys
     FROM jsonb_array_elements(v_persons) e
     WHERE e->>'person_id' IS NOT NULL;
@@ -134,3 +134,29 @@ CREATE TRIGGER trg_project_persons
     FOR EACH ROW
     WHEN (new.name = 'family' AND new.metadata ? 'facts')
     EXECUTE FUNCTION agent.trg_project_persons_fn();
+
+-- ============================================================
+-- Personen-FKs der Advisor-Tabellen (agent.advisor_init.sql laeuft alphabetisch vor diesem Init und kann
+-- sie darum nicht selbst setzen). advisor_plans RESTRICT: ein Plan ueberlebt seine Person nicht still.
+-- Wuensche und vereinbarte Aufgaben CASCADE (Children-Konvention): eine entfernte Person nimmt sie mit.
+-- ============================================================
+DO $$ BEGIN
+    IF to_regclass('agent.advisor_plans') IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'advisor_plans_person_id_fkey') THEN
+        ALTER TABLE agent.advisor_plans
+            ADD CONSTRAINT advisor_plans_person_id_fkey
+            FOREIGN KEY (person_id) REFERENCES agent.persons(person_id) ON DELETE RESTRICT;
+    END IF;
+    IF to_regclass('agent.advisor_plan_wishes') IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'advisor_plan_wishes_person_fk') THEN
+        ALTER TABLE agent.advisor_plan_wishes
+            ADD CONSTRAINT advisor_plan_wishes_person_fk
+            FOREIGN KEY (person_id) REFERENCES agent.persons(person_id) ON DELETE CASCADE;
+    END IF;
+    IF to_regclass('agent.handoff_tasks') IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'handoff_tasks_person_fk') THEN
+        ALTER TABLE agent.handoff_tasks
+            ADD CONSTRAINT handoff_tasks_person_fk
+            FOREIGN KEY (person_id) REFERENCES agent.persons(person_id) ON DELETE CASCADE;
+    END IF;
+END $$;

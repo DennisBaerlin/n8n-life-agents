@@ -8,7 +8,7 @@
 --   report_state NULL, damit ein Runner ohne Merker, der selbst meldet, nicht zusaetzlich nachgesendet wird.
 --   p: {id, outcome, stage?, reason_code?, changed?, detail?, report?:{log?, backup?, missing?, failed?, latest?}}
 --   Rueckgabe: {ok:true, id, outcome} | {ok:false, reason:'invalid'|'invalid_outcome'|'not_open'}. Nie RAISE.
---   INVOKER (root ueber runuser postgres). Tests: tests/db/core/test_fn_update_requests.sql
+--   INVOKER (root ueber pg_su_psql, Postgres-Container). Tests: tests/db/core/test_fn_update_requests.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_update_request_finish(p jsonb)
 RETURNS jsonb

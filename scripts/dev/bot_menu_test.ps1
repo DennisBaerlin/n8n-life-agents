@@ -20,9 +20,9 @@
 #     `lifeagents telegram release-webhook` (Schnittstelle der Start-App beim Abbau) in allen Zustaenden (release_webhook_cases.sh).
 #     `lifeagents telegram relink` (Bot wieder verbinden, doctor-Abhilfe) gegen Mock-Telegram + n8n-Attrappe (relink_cases.sh, Ports 8096/8097).
 #     Benachrichtigung bei gescheiterter Sicherung (backup_notify_cases.sh, Port 8095).
-# Voraussetzung: laufendes Substrat + enable_mock_telegram.ps1. Kein LLM, kein echtes Telegram.
+# Voraussetzung: laufender Verbund (bootstrap_test_stack.ps1) + enable_mock_telegram.ps1; laeuft im master, dessen Tick-Schleife
+# pausiert. Kein LLM, kein echtes Telegram.
 # Loescht im Substrat core.notification_state app_intro und /etc/lifeagents/app-menu-chats; app.audience und Onboarding stellt es zurueck.
-# N8NTEST_RUNTIME=compose: im master des Verbunds (bootstrap_test_stack.ps1); statt des Minuten-Timers pausiert die Tick-Schleife des master.
 # Usage:  .\scripts\dev\bot_menu_test.ps1 [-Verbose]
 # Exit-Code = Anzahl Fehler.
 param([switch]$Verbose)
@@ -33,7 +33,6 @@ $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 . "$PSScriptRoot\test_n8n_state.ps1"
 . "$PSScriptRoot\..\lib\test_stack.ps1"
-$suiteRuntime = Get-TestSuiteRuntime
 $conn = Get-TestN8nConnection
 $Container = $conn.Container
 $state = Get-TestN8nState
@@ -61,7 +60,7 @@ Write-Host ("-" * 64)
 # Der echte Minuten-Runner wuerde einen Menue-Auftrag mit dem echten Telegram-Endpunkt abarbeiten und mit dem Test
 # um den Auftrag konkurrieren -> fuer die Testdauer anhalten (am Ende wieder starten).
 try {
-Suspend-TestTimers -Container $Container -Runtime $suiteRuntime
+Suspend-TestTimers -Container $Container
 $audienceBefore = Invoke-Sql "SELECT value FROM core.config WHERE category = 'app' AND key = 'audience';"
 [void](Invoke-Sql "UPDATE core.config SET value = 'owner' WHERE category = 'app' AND key = 'audience';")
 Clear-MockTelegramRequests -Container $Container
@@ -245,7 +244,7 @@ $prev4 = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 [void](& docker exec $Container bash -c $sh 2>&1)
 $ErrorActionPreference = $prev4
 } finally {
-    Resume-TestTimers -Container $Container -Runtime $suiteRuntime
+    Resume-TestTimers -Container $Container
 }
 
 Write-Host ("-" * 64)

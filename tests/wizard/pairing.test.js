@@ -10,7 +10,7 @@ const { execFileSync } = require('child_process');
 const { REPO } = require('./helpers');
 
 const LIBS = ['common', 'release_inputs', 'apply_schema', 'seed_data', 'inject_credentials', 'deploy_workflows', 'pkg_teardown',
-  'pkg_lifecycle', 'bootstrap_owner', 'firewall', 'owner_connect', 'household_cli'];
+  'pkg_lifecycle', 'bootstrap_owner', 'owner_connect', 'household_cli'];
 function machine(verb, env, stubs) {
   const P = path.join(REPO, 'provisioning', 'lib');
   const src = LIBS.map((l) => `. '${P}/${l}.sh'`).join('; ');
@@ -35,8 +35,12 @@ test('reach: Adresse antwortet noch nicht = wait:true, Proxy-Fehler ohne wait', 
   const env = { TELEGRAM_BOT_TOKEN: '1:beispiel', DOMAIN: 'beispiel.example', N8N_API_KEY: 'beispiel' };
   const soft = machine('reach', env, `https_code() { echo 000; }`);
   assert.equal(soft.ok, false); assert.equal(soft.wait, true); assert.match(soft.problem, /beispiel\.example antwortet nicht/);
-  const hard = machine('reach', env, `https_code() { case "$1" in */webhook/*) echo 502;; *) echo 200;; esac; }`);
-  assert.equal(hard.ok, false); assert.equal(hard.wait, undefined); assert.match(hard.problem, /Reverse Proxy/);
+  const gw = `https_code() { case "$1" in */webhook/*) echo 502;; *) echo 200;; esac; }`;
+  const hard = machine('reach', env, gw);
+  assert.equal(hard.ok, false); assert.equal(hard.wait, undefined); assert.match(hard.problem, /Weg nach außen antwortet \(Fehler 502\)/);
+  // Eigener Reverse Proxy (Antwort-Datei REACH_MODE=proxy): der Hinweis nennt das Ziel im Heimnetz (Port des Dienstes lan).
+  const proxy = machine('reach', Object.assign({ REACH_MODE: 'proxy' }, env), gw);
+  assert.equal(proxy.wait, undefined); assert.match(proxy.problem, /Reverse Proxy antwortet \(Fehler 502\).*:5678/);
 });
 
 // Die chat_id wird einmal gelesen und gilt für den ganzen Abschluss: ein späterer Lesefehler der DB darf keinen Deploy mit 0 erzeugen.

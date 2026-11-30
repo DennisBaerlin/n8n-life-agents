@@ -6,12 +6,12 @@
 //   listPicture(res, U, opts) -> { text: reason } | { candidates: [ [ {template, data}, ... ], ... ] }
 //     res = Antwort von core.fn_list_card, U = uiRender(res.ui), opts.maxImages = hoechstens so viele Bilder je Antwort
 //     (Wert aus core.config liest der Aufrufer). Text statt Bild: 0 oder 1 Eintrag (Regel der Text-Liste: Einzelheiten
-//     direkt), mehr Eintraege als maxImages x 10, kein Kandidat mit hoechstens maxImages Bildern.
-//   Kandidaten (docs/reference/ui.md *Bild-Karten*): ein Bild bei hoechstens 10 Eintraegen; dasselbe in kompakter Form (nur
-//   ohne Balken und wenn die Vorlage es nicht ohnehin kompakt malt); dann je Gruppe ein Bild, eine Gruppe mit mehr Eintraegen
-//   als die Teil-Groesse (10, 7, 5) in gleich grosse Teile. Liste ohne Gruppen-Namen = eine Gruppe.
-var LIST_PICTURE_MAX_ROWS = 10;
-var LIST_PICTURE_PART_SIZES = [10, 7, 5];
+//     direkt), mehr Eintraege als maxImages x 7, kein Kandidat mit hoechstens maxImages Bildern.
+//   Kandidaten (docs/reference/ui.md *Bild-Karten*): ein Bild bei hoechstens 7 Eintraegen (eine Zeilenform mit Unterzeile,
+//   mehr passen nicht in 1.280 Pixel); dann je Gruppe ein Bild, eine Gruppe mit mehr Eintraegen als die Teil-Groesse (7, 5)
+//   in gleich grosse Teile. Liste ohne Gruppen-Namen = eine Gruppe.
+var LIST_PICTURE_MAX_ROWS = 7;
+var LIST_PICTURE_PART_SIZES = [7, 5];
 
 function listPicture(res, U, opts) {
   var maxImages = Math.max(1, Number((opts && opts.maxImages) || 4));
@@ -51,8 +51,6 @@ function listPicture(res, U, opts) {
       subline: card.sum ? '' : v(card.headline_note),
       groups: groups.map(function (g) { return { label: g.label ? up(v(g.label)) : '', sum: g.label ? bandSum(g) : '', rows: g.rows.map(row) }; }),
       more: v(card.more), stamp: stamp } }]);
-    var hasBar = groups.some(function (g) { return g.rows.some(function (r) { return r.progress && r.progress.pct !== null && r.progress.pct !== undefined; }); });
-    if (!hasBar && shown <= 7) cands.push([{ template: 'list', data: Object.assign({}, cands[0][0].data, { compact: true }) }]);
   }
   // Weitere Kandidaten: je Gruppe ein Bild, grosse Gruppen in gleich grosse Teile
   LIST_PICTURE_PART_SIZES.forEach(function (size) {
@@ -77,7 +75,16 @@ function listPicture(res, U, opts) {
       // „alle {n} zusammen“ samt Zeitraum (ui.md Regeln 4 und 6). Darunter die ganze Liste und die Zaehlung.
       var where = join([label ? title : '', s.parts > 1 ? U.fill(U.t('core.list.part_of'), { i: s.i, n: s.parts }) : '',
                         U.fill(U.t('core.list.picture_of'), { i: k + 1, n: specs.length }), s.g.kid ? U.t('core.list.kid_excluded') : '']);
-      return { template: 'list', data: {
+      // caption = die eine Zeile unter diesem Bild (pictureMessages): Gruppe, Teil, Summe wie im Band („zusammen …“), ohne den
+      // Zaehler „Bild i von n“, der schon im Bild steht.
+      // Eigene Gruppen-Summe: „zusammen {sum}“ + Zeitraum; Summe der Karte (cs): ihre Notiz beginnt schon mit „zusammen“
+      // (card.sum_note), darum Betrag + Notiz. Teile nennen „alle {n} zusammen“, die Karten-Notiz dann nicht noch einmal.
+      var capSum = !sum ? (s.g.kid ? U.t('core.list.kid_excluded') : '')
+        : s.parts > 1 ? U.fill(U.t('core.list.all_sum'), { n: s.g.count || s.g.rows.length }) + ' ' + v(sum) + (s.g.sum && sumNote ? ' ' + v(sumNote) : '')
+        : s.g.sum ? U.fill(U.t('core.list.sum'), { sum: sum }) + (sumNote ? ' ' + v(sumNote) : '')
+        : v(sum) + (sumNote ? ' ' + v(sumNote) : '');
+      var caption = join([label || title, s.parts > 1 ? U.fill(U.t('core.list.part_of'), { i: s.i, n: s.parts }) : '', capSum]);
+      return { template: 'list', caption: caption, data: {
         title: label || title,
         headline: sum ? v(sum) : '',
         headline_note: !sum ? '' : s.parts > 1 ? U.fill(U.t('core.list.all_sum'), { n: s.g.count || s.g.rows.length }) + (s.g.sum && sumNote ? ' ' + v(sumNote) : '')
@@ -109,4 +116,51 @@ async function pickPictures(cands, paint) {
     if (out) return { images: out, candidate: c };
   }
   return { text: 'too_tall' };
+}
+
+// Nachrichten der Bild-Folge fuer agent.tool_show_list (docs/package-contract.md §3.13 *Picture cards*). Malt ueber
+// pickPictures und gibt erst danach Nachrichten zurueck (nie eine halbe Folge). Je Bild genau eine Zeile Unterschrift:
+//   - ein Bild: die Kopfzeile der Text-Liste; Knopf „Als Text zeigen“;
+//   - mehrere Bilder: Ankuendigung mit Knopf „Alles als Text-Liste“, je Bild spec.caption (Gruppe, Teil, Summe); der Knopf
+//     (gleiche Beschriftung wie an der Ankuendigung) nur am letzten Bild;
+//   - fehlt Eintraegen etwas: am (letzten) Bild ersetzt card.picture_question die Zeile.
+// Knopf-Daten list:<pkg>:<list>
+// (core.fn_handle_list_cb). Texte kommen roh; escapt wird im Sende-Knoten (New-TelegramSendPhotoNode, parse_mode HTML).
+//   pictureMessages(res, U, opts, paint, now) -> { text: reason } | { announce: {text, button} | null, photos: [{png, text, button}] }
+//     opts: { maxImages, budgetMs, stepMs, pkg, list }; paint(spec, timeoutMs) -> {ok, png?, reason?}; now() -> Millisekunden.
+//   Mal-Budget: der erste Aufruf darf das ganze Budget nutzen (Kaltstart des Mal-Prozesses), jeder weitere hoechstens stepMs;
+//   aufgebraucht -> { text: 'budget' }.
+async function pictureMessages(res, U, opts, paint, now) {
+  var o = opts || {};
+  var plan = listPicture(res, U, { maxImages: o.maxImages });
+  if (plan.text) return { text: plan.text };
+  var clock = now || function () { return Date.now(); };
+  var start = clock(); var calls = 0;
+  var budgeted = function (spec) {
+    var left = Number(o.budgetMs) - (clock() - start);
+    if (!(left > 0)) return Promise.resolve({ ok: false, reason: 'budget' });
+    var ms = calls++ === 0 ? left : Math.min(Number(o.stepMs) || 8500, left);
+    return paint(spec, ms);
+  };
+  var pick = await pickPictures(plan.candidates, budgeted);
+  if (!pick.images) return { text: pick.text };
+
+  var v = function (x) { return (x === null || x === undefined || x === '') ? '' : U.val(x); };
+  var card = (res && res.card) || {};
+  var head = v(card.headline) || v(card.title);
+  var note = v(card.headline_note);
+  var headLine = note ? U.fill(U.t('core.list.caption'), { head: head, note: note }) : head;
+  var question = v(card.picture_question);
+  var data = 'list:' + o.pkg + ':' + o.list;
+  var specs = plan.candidates[pick.candidate];
+  var n = pick.images.length;
+  var photos = pick.images.map(function (img, k) {
+    var last = k === n - 1;
+    var line = n === 1 ? headLine : specs[k].caption;
+    if (last && question) line = question;
+    return { png: img.png, text: line, button: last ? { text: U.t(n === 1 ? 'core.list.show_text' : 'core.list.all_text'), data: data } : null };
+  });
+  var announce = n > 1 ? { text: U.fill(U.t('core.list.pictures_follow'), { line: headLine, n: n }),
+                           button: { text: U.t('core.list.all_text'), data: data } } : null;
+  return { announce: announce, photos: photos };
 }

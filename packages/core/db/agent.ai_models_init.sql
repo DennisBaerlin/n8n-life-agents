@@ -6,7 +6,7 @@
 --
 -- Rolle im System:
 --   * core.config (category='model') referenziert model_key dieser
---     Tabelle -> Fremdschluessel (core:V024, value + default_value, ON DELETE
+--     Tabelle -> Fremdschluessel (config_model_ref_fkey/_default_ref_fkey, ON DELETE
 --     RESTRICT) + Modell-Trigger in packages/core/db/core.config_init.sql.
 --   * packages/core/seed/ai_models.json ist die Source of Truth der Zeilen
 --     (vom Installer seed_data.sh geseedet) UND zugleich die Build-Quelle der
@@ -29,8 +29,8 @@ CREATE TABLE IF NOT EXISTS agent.ai_models (
     provider       varchar(32)  NOT NULL,              -- 'Anthropic' (Chat) | 'Google' (nur Embeddings)
     n8n_model_id   varchar(128) NOT NULL,              -- gepinnte Version wie im LM-Node verdrahtet (z. B. 'claude-sonnet-5-5')
     selector_index int          UNIQUE                 -- modelIndex am Model Selector (1..numberInputs);
-                       CHECK (selector_index >= 1),    --   NULL = Nicht-Selector-Modell (Embeddings, core:V017)
-    mode           text         NOT NULL,              -- Modell-Art 'chat' | 'embedding' (CHECKs unten, core:V024)
+                       CHECK (selector_index >= 1),    --   NULL = Nicht-Selector-Modell (Embeddings)
+    mode           text         NOT NULL,              -- Modell-Art 'chat' | 'embedding' (CHECKs unten)
     created_at     timestamptz NOT NULL DEFAULT now(),
     updated_at     timestamptz NOT NULL DEFAULT now()
 );
@@ -40,8 +40,7 @@ ALTER TABLE agent.ai_models DROP COLUMN IF EXISTS tier;
 
 -- mode (Muster LiteLLM `mode`): welche Art Modell eine Zeile ist. core.fn_model_value_eligible
 -- (core.config_init.sql) laesst in einen Modell-Eintrag nur Modelle derselben Art wie sein Standard -> ein
--- Embedding-Modell landet nie am Chat-Umschalter. Bestands-DBs bekommen die Spalte hier leer (NULL besteht beide
--- CHECKs); core:V024 fuellt sie aus selector_index nach und setzt NOT NULL. Die CHECKs stehen benannt per
+-- Embedding-Modell landet nie am Chat-Umschalter. Die CHECKs stehen benannt per
 -- DROP/ADD hier (PG kennt kein ADD CONSTRAINT IF NOT EXISTS) — so laufen frische und Bestands-DB gleich.
 ALTER TABLE agent.ai_models ADD COLUMN IF NOT EXISTS mode text;
 ALTER TABLE agent.ai_models DROP CONSTRAINT IF EXISTS ai_models_mode_check;

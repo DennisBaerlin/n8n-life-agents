@@ -16,8 +16,7 @@
     { "id": "scripts", "include": "^scripts/.*\\.ps1$", "lines": 800 }
   ],
   "files": [
-    { "path": "packages/core/build/workflows/agent.orchestrator.ps1", "lines": 2160, "bytes": 229269, "line_chars": 7715, "_reason": "S4r4 selfpin (Human message?) + Liste ohne Folgesatz (NO_REPLY); Teilung U-P4" },
-
+    { "path": "packages/core/build/workflows/agent.orchestrator.ps1", "lines": 1889, "bytes": 198172, "line_chars": 7715, "_reason": "Callback-Teil in orchestrator/callbacks.ps1 ausgelagert; weitere Teilung U-P4" },
     { "path": "packages/core/db/migrations/R__fn_advisor_save_section.sql", "lines": 514 },
 
     { "path": "packages/finance/build/workflows/agent.finance.ps1", "lines": 1087, "bytes": 218719, "line_chars": 6127, "_reason": "Listen im Chat r4-listen (Owner-Freigabe Plan 2026-11-28)" },
@@ -48,19 +47,19 @@
 
     { "path": "packages/finance/db/migrations/R__fn_statement_prepare.sql", "lines": 1496 },
 
-    { "path": "provisioning/lib/backup_cli.sh", "lines": 2269 },
+    { "path": "provisioning/lib/backup_cli.sh", "lines": 2203 },
 
-    { "path": "provisioning/lib/common.sh", "lines": 1757 },
+    { "path": "provisioning/lib/common.sh", "lines": 1673 },
 
     { "path": "provisioning/lib/deploy_workflows.sh", "lines": 1098, "_reason": "R4-n8n: n8n 2.49.8 lehnt Veroeffentlichen mit nicht vorhandenem Zugang ab -> optionale Platzhalter beim Patchen entfernen + Paket C Zweitlauf (Plan r4-verbund); P6a+b kuerzt danach" },
 
     { "path": "provisioning/lib/pkg_lifecycle.sh", "lines": 1266, "_reason": "Paket C Zweitlauf (Plan r4-verbund); P6a+b kuerzt danach" },
 
-    { "path": "provisioning/lib/release_inputs.sh", "lines": 1545 },
+    { "path": "provisioning/lib/release_inputs.sh", "lines": 1231 },
 
     { "path": "provisioning/lib/seed_data.sh", "lines": 1173, "_reason": "Listen im Chat r4-listen (Owner-Freigabe Plan 2026-11-28) + Paket C Zweitlauf (Plan r4-verbund); P6a+b kuerzt danach" },
 
-    { "path": "provisioning/provision.sh", "lines": 936, "_reason": "Paket C Zweitlauf (Plan r4-verbund); P6a+b kuerzt danach" },
+    { "path": "provisioning/provision.sh", "lines": 844 },
 
     { "path": "scripts/build/lib/build_helpers.ps1", "lines": 2598, "_reason": "Listen im Chat r4-listen; S4r4 Relay-Kette leer -> Folge-Schritt (NO_REPLY)" },
 

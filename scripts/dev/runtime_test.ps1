@@ -1,16 +1,16 @@
 ﻿#Requires -Version 5.1
-# runtime_test.ps1 — deterministischer, gratis Test der Betriebsart-Naht des Installers (systemd | Docker-Verbund).
+# runtime_test.ps1 — deterministischer, gratis Test der Docker-Naht des Installers (lib/runtime.sh im Verbund).
 # Kopiert provisioning/ dieses Checkouts, den Fall-Runner (tests/mock_runtime/) und seine Daten (core-Locales, Paket-Manifeste,
-# tests/mock_llm, tests/backup) in den laufenden Substrat-Container und
+# tests/mock_llm, tests/backup) in einen Wegwerf-Container und
 # faehrt dort tests/mock_runtime/cases.sh gegen den echten Lib-Code (common.sh -> runtime.sh, release_inputs.sh):
 #   - Antwort-Datei fuer --unattended wird gelesen, nie ausgefuehrt ('…', $(), Backticks, Zeilenumbruch, gesperrte Schluessel);
-#   - Wrapper: systemd-Zweig = runuser/systemctl-Aufrufe, compose-Zweig = docker exec mit festem Container
-#     (stdin nur, wenn psql liest), Compose-Aufrufe nur mit festem Projekt; Volumes nur mit eigenem Label;
+#   - Wrapper: docker exec mit festem Container (stdin nur, wenn psql liest), Compose-Aufrufe nur mit festem Projekt;
+#     Volumes nur mit eigenem Label;
 #   - Telegram-Pruefung vor der Aktivierung (frei / eigener / fremder Webhook / Long-Polling / nicht pruefbar);
 #   - Daten-Seed (tests/mock_runtime/seed_pipe_cases.sh): keine Pipe mit fruehem Leser, die unter pipefail mit 141 abbricht.
 #   - Daten-Seed (tests/mock_runtime/seed_cron_disable_cases.sh): der Install-Schalter CRON_DISABLE der Test-Installationen.
-# docker, systemctl und runuser sind dort Attrappen (PATH): nichts wird wirklich gestartet. Braucht kein n8n und kein Netz.
-# N8NTEST_RUNTIME=compose: statt des Substrats ein Wegwerf-Container aus dem master-Abbild des Arbeitsstands (baut das Abbild;
+# docker ist dort eine Attrappe (PATH): nichts wird wirklich gestartet. Braucht kein n8n und kein Netz.
+# Der Wegwerf-Container stammt aus dem master-Abbild des Arbeitsstands (baut das Abbild;
 # $env:N8NTEST_CONTAINER = eigener Projektname ist Pflicht; Container am Ende abgebaut).
 # Usage:  .\scripts\dev\runtime_test.ps1 [-Verbose]
 # Exit-Code = Anzahl Fehler.
@@ -21,12 +21,12 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 . "$PSScriptRoot\test_n8n_state.ps1"
 . "$PSScriptRoot\..\lib\test_common.ps1"
-# classic: das Substrat; N8NTEST_RUNTIME=compose: Wegwerf-Container aus dem master-Abbild (kein laufender Verbund nötig).
+# Wegwerf-Container aus dem master-Abbild (kein laufender Verbund nötig).
 $target = Resolve-TestSuiteContainer -Suite 'runtime_test' -RepoRoot $RepoRoot
 $Container = $target.Container
 
 Write-Host ""
-Write-Host "Betriebsart-Naht (Antwort-Datei, Wrapper systemd/compose, Telegram-Prüfung) + Daten-Seed ohne Pipe-Abbruch — Container $Container"
+Write-Host "Docker-Naht (Antwort-Datei, Wrapper, Telegram-Prüfung) + Daten-Seed ohne Pipe-Abbruch — Container $Container"
 Write-Host ("-" * 64)
 
 $passed = 0; $failed = 0

@@ -4,10 +4,23 @@
 #     description}; handler_fn zeigt ins eigene Paket-Schema und hat eine R__fn-Datei; der Schluessel ist
 #     paket-uebergreifend eindeutig (core.chat_lists.list_key ist PK, der Seeder wuerde sonst still umhaengen);
 #     description (englisch, Werkzeug-Beschreibung von agent.tool_show_list) ist nicht leer und ohne Apostroph/Backtick
-#     ($fromAI-Parser); picture ist leer oder ein Schluessel aus provides.pictures desselben Manifests; der Titel
+#     ($fromAI-Parser); picture ist leer oder ein Schluessel aus provides.pictures desselben Manifests oder von core
+#     (Kern-Vorlagen list/progress); list:<pkg>:<key> passt in 64 Bytes (callback_data des Knopfs „Als Text zeigen“,
+#     gleiche Regel als CHECK chat_lists_button_fits); jede gemeldete Vorlage hat ihre Datei; der Titel
 #     <pkg>.list.title.<key> steht im Katalog (de.json; locale_lint haelt en/ko gleich).
 # ---------------------------------------------------------------
 $chatListOwner = @{}
+$corePics = @((Read-Manifest 'core').provides.pictures | ForEach-Object { [string]$_.key })
+foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue)) {
+    $mf = Read-Manifest $pdir.Name
+    if ($null -eq $mf -or -not $mf.provides -or -not $mf.provides.pictures) { continue }
+    foreach ($pic in @($mf.provides.pictures)) {
+        $f = [string]$pic.file
+        if ([string]$pic.key -notmatch '^[a-z][a-z0-9_]*$' -or -not $f -or -not (Test-Path (Join-Path $RepoRoot $f))) {
+            $errors.Add("PICTURES: packages/$($pdir.Name)/manifest.json provides.pictures '$($pic.key)': Schluessel ^[a-z][a-z0-9_]*$ und vorhandene Datei (file, ab Repo-Wurzel) noetig.")
+        }
+    }
+}
 foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue)) {
     $pkg = $pdir.Name
     $mf  = Read-Manifest $pkg
@@ -34,6 +47,7 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
         elseif ($d -match "['``]") { $errors.Add("${ctx}: description ohne Apostroph/Backtick (bricht den `$fromAI-Parser).") }
         if (-not $deL -or [string]::IsNullOrWhiteSpace([string]$deL."$pkg.list.title.$($p.Name)")) { $errors.Add("${ctx}: Titel '$pkg.list.title.$($p.Name)' fehlt in packages/$pkg/locales/de.json.") }
         $pic = [string]$v.picture
-        if ($pic -and $pics -notcontains $pic) { $errors.Add("${ctx}: picture '$pic' steht nicht in provides.pictures.") }
+        if ($pic -and $pics -notcontains $pic -and $corePics -notcontains $pic) { $errors.Add("${ctx}: picture '$pic' steht weder in provides.pictures des Pakets noch von core.") }
+        if ([System.Text.Encoding]::UTF8.GetByteCount("list:${pkg}:$($p.Name)") -gt 64) { $errors.Add("${ctx}: list:${pkg}:$($p.Name) ist laenger als 64 Bytes (callback_data des Knopfs).") }
     }
 }

@@ -41,7 +41,7 @@ $Headers = @{ 'X-N8N-API-KEY' = $N8N_API_KEY }
 
 $wfNames = @{}
 try {
-    $wf = Invoke-RestMethod -Uri "$N8N_URL/api/v1/workflows?limit=200" -Headers $Headers -Method Get
+    $wf = Get-N8nWorkflowList -Get { param($p) Invoke-RestMethod -Uri "$N8N_URL/api/v1/$p" -Headers $Headers -Method Get }
     foreach ($w in $wf.data) { $wfNames[$w.id] = $w.name }
 } catch { }
 

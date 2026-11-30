@@ -1,0 +1,33 @@
+# Docker Hub im Job durch den Spiegel auf ghcr.io ersetzen und sperren (scripts/ci/hub_mirror.sh, dort Mechanik und Grenzen).
+# Pflicht in jedem Linux-Job, der Docker benutzt (scripts/ci_hub_lint.ps1); direkt nach dem Checkout, vor jedem Docker-Aufruf.
+# Der Job braucht permissions: packages: read. Abseits von Linux tut der Schritt nichts.
+name: hub-mirror
+description: Pull Docker Hub images through the ghcr.io mirror and block Docker Hub for the rest of the job
+inputs:
+  images:
+    description: >-
+      Docker Hub images this job names directly in its own steps (e.g. 'alpine:3.20 busybox:1.37'). Only read by
+      scripts/lib/ci_images.ps1 to derive the mirror list; images from compose.yml, Dockerfiles and script constants are found there.
+    required: false
+    default: ''
+  block-hub:
+    description: "'false' keeps Docker Hub reachable (only linux-setup-debian: the VM pulls from Docker Hub like a user)"
+    required: false
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - name: Docker Hub mirror (ghcr.io)
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        GHCR_OWNER: ${{ github.repository_owner }}
+        GHCR_TOKEN: ${{ github.token }}
+        HUB_MIRROR_BLOCK: ${{ inputs.block-hub }}
+      run: bash "$GITHUB_WORKSPACE/scripts/ci/hub_mirror.sh" start
+
+    # Ein neuer Pin und mirror-images.yml starten mit demselben Push: auf den Spiegel warten statt mitten im Lauf zu scheitern.
+    - name: Every pinned image in the mirror (waits for a running mirror-images.yml)
+      if: runner.os == 'Linux'
+      shell: pwsh
+      run: '& "$env:GITHUB_WORKSPACE/scripts/ci_images.ps1" -Preflight'

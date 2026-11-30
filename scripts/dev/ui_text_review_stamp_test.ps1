@@ -4,7 +4,6 @@
 # Kein Substrat, kein Netz, alle Werte erfunden.
 # Gegenprobe: -OutgoingScript <alte privacy_outgoing.ps1> setzt eine andere Sperre ein; mit dem Stand vor der Laien-Pruefung muessen
 # die Faelle "gesperrt" rot werden (der Test sieht die Luecke).
-# gate: manual (noch kein prek-Haken; laeuft auf Zuruf, bis der Haken in .pre-commit-config.yaml steht)
 # Usage:  .\scripts\dev\ui_text_review_stamp_test.ps1 [-OutgoingScript <pfad>] [-Keep]
 # Exit-Code = Anzahl Fehler.
 param([string]$OutgoingScript, [switch]$Keep)
@@ -75,10 +74,10 @@ try {
     function Invoke-Stamp { Invoke-Script (Join-Path $sandbox 'scripts\ui_text_review_stamp.ps1') @('-Dir', $review) }
     # Vorschau und Stempel laufen oft unter verschiedenen PowerShell-Versionen: -OtherEdition prueft, dass der Fingerabdruck gleich bleibt.
     $other = if ($PSVersionTable.PSEdition -eq 'Desktop') { (Get-Command pwsh -ErrorAction SilentlyContinue).Source } else { (Get-Command powershell.exe -ErrorAction SilentlyContinue).Source }
-    function Build-Review([switch]$OtherEdition) {
-        if (Test-Path $review) { Remove-Item $review -Recurse -Force }
+    function Build-Review([switch]$OtherEdition, [switch]$KeepDir) {
+        if (-not $KeepDir -and (Test-Path (Split-Path $review))) { Remove-Item (Split-Path $review) -Recurse -Force }
         $exe = if ($OtherEdition -and $other) { $other } else { (Get-Process -Id $PID).Path }
-        Invoke-Script (Join-Path $sandbox 'scripts\dev\build_text_review.ps1') @('-Name', 'demo') $exe | Out-Null
+        Invoke-Script (Join-Path $sandbox 'scripts\dev\build_text_review.ps1') @('-Name', 'demo') $exe
     }
     function Complete-Review([string]$Report) {
         $p = Join-Path $review 'texte.md'
@@ -109,7 +108,7 @@ try {
     Remove-Item $fake
 
     Assert-True 'Ohne Vorschau: kein Stempel' ((Invoke-Stamp).code -eq 1)
-    Build-Review
+    Build-Review | Out-Null
     $texte = [System.IO.File]::ReadAllText((Join-Path $review 'texte.md'), $u8)
     Assert-True 'Vorschau nennt beide Schluessel mit Vorher/Nachher' ($texte -match '## core\.demo\.price_up' -and $texte -match '## core\.demo\.price_more' -and $texte.Contains('Fitnessstudio Beispielfit') -and $texte.Contains('ab Maerz teurer'))
     [System.IO.File]::WriteAllText((Join-Path $review 'bericht.md'), "Keine Meldung.`nGeprüft: 0 Bilder, 1 Texte`n", $u8)
@@ -149,16 +148,21 @@ try {
     Invoke-SandboxGit @('commit', '-q', '-am', 'text-zwei')
     Assert-Check 'Text-Commit nach dem Bericht: gesperrt' 'feat/t' $true
     Assert-True 'Alter Bericht deckt den neuen Text nicht: kein Stempel' ((Invoke-Stamp).code -eq 1)
-    Build-Review
+    Build-Review | Out-Null
     Complete-Review "Keine Meldung.`nGeprüft: 0 Bilder, 1 Texte`n"
     Start-Sleep -Milliseconds 50
     $p = Join-Path $review 'texte.md'
     [System.IO.File]::WriteAllText($p, [System.IO.File]::ReadAllText($p, $u8) + "`n", $u8)
     Assert-True 'Bericht aelter als die Vorschau: kein Stempel' ((Invoke-Stamp).code -eq 1)
-    Build-Review -OtherEdition
+    $oldReport = [System.IO.File]::ReadAllText((Join-Path $review 'bericht.md'), $u8)
+    $r = Build-Review -OtherEdition -KeepDir
+    $kept = @(Get-ChildItem (Join-Path (Split-Path $review) 'frueher') -Filter 'bericht-*.md' -ErrorAction SilentlyContinue)
+    Assert-True 'Neubau verwirft den alten Bericht nicht still: verschoben nach frueher\ und gemeldet' ($kept.Count -eq 1 -and [System.IO.File]::ReadAllText($kept[0].FullName, $u8) -ceq $oldReport -and $r.out -match 'Alter Bericht') "(Exit $($r.code): $($r.out))"
     $p = Join-Path $review 'texte.md'
     [System.IO.File]::WriteAllText($p, ([System.IO.File]::ReadAllText($p, $u8) -replace '<ausfuellen[^>]*>', 'ausgefuellt'), $u8)
     Assert-True 'Vorschau neu gebaut, Pruef-Agent nicht erneut: kein Stempel' (-not (Test-Path (Join-Path $review 'bericht.md')) -and (Invoke-Stamp).code -eq 1)
+    Build-Review -KeepDir | Out-Null
+    Assert-True 'Neubau ohne Bericht: nichts verschoben' (@(Get-ChildItem (Join-Path (Split-Path $review) 'frueher') -Filter 'bericht-*.md' -ErrorAction SilentlyContinue).Count -eq 1)
     $texte = [System.IO.File]::ReadAllText((Join-Path $review 'texte.md'), $u8)
     Assert-True 'Neue Vorschau ab letztem Stempel: nur der neue Schluessel' ($texte -match '## core\.demo\.extra' -and $texte -notmatch '## core\.demo\.price_up')
     Complete-Review "Keine Meldung.`nGeprüft: 0 Bilder, 1 Texte`n"
@@ -227,6 +231,20 @@ try {
     Write-SandboxFile 'provisioning\desktop\ui\index.html' "<h1>Start</h1>`n"
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'desktop-text')
     Assert-Check 'Desktop-Text: gesperrt' 'feat/d' $true
+
+    # Sort-Object ordnet "a-b"/"ab" und "en-GB"/"en" in 5.1 und 7 verschieden; Vorschau und Stempel muessen trotzdem gleich rechnen.
+    Write-Host 'Dateinamen, die PowerShell 5.1 und 7 verschieden sortieren:'
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/s', 'main')
+    foreach ($f in 'a-b.mjs', 'ab.mjs', 'a_c.mjs') { Write-SandboxFile "packages\core\build\cards\$f" "export const x = 1;`n" }
+    foreach ($f in 'en.json', 'en-GB.json') { Write-SandboxFile "packages\core\locales\$f" "{`n  `"core.demo.price_up`": `"Gym`"`n}`n" }
+    Write-SandboxFile $locale "{`n  `"core.demo.a-b`": `"eins`",`n  `"core.demo.ab`": `"zwei`",`n  `"core.demo.price_up`": `"🏋 Fitnessstudio Beispielfit`"`n}`n"
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'sortierung')
+    if ($other) {
+        Build-Review -OtherEdition | Out-Null
+        Complete-Review "Keine Meldung.`nGeprüft: 0 Bilder, 1 Texte`n"
+        $r = Invoke-Stamp
+        Assert-True 'Vorschau unter der anderen PowerShell, Stempel unter dieser: gleicher Fingerabdruck' ($r.code -eq 0) "(Exit $($r.code): $($r.out))"
+    } else { Write-Host '  [SKIP] zweite PowerShell-Version fehlt' -ForegroundColor Yellow }
 } finally {
     if ($Keep) { Write-Host "Sandbox: $sandbox" } else { Remove-Item $sandbox, $bare -Recurse -Force -ErrorAction SilentlyContinue }
 }

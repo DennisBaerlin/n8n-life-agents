@@ -17,7 +17,7 @@
 --
 -- Integritaet:
 --   category='model' => value (und default_value) muss ein model_key aus agent.ai_models sein
---   (Fremdschluessel ueber die generierten Spalten model_ref/model_default_ref, core:V024) und dieselbe
+--   (Fremdschluessel ueber die generierten Spalten model_ref/model_default_ref) und dieselbe
 --   Modell-Art (mode) wie der Standard haben (Trigger 2, core.fn_model_value_eligible). agent.ai_models muss
 --   also vorhanden/geseedet sein, bevor eine model-Zeile geschrieben wird (seed_data.sh seedet ai_models zuerst).
 --   Jeder neue Wert passt zu value_type/minimum/maximum (Trigger 3, z. B. Zeitplan = gueltiger Cron).
@@ -59,7 +59,7 @@ ALTER TABLE core.config ADD COLUMN IF NOT EXISTS package text NOT NULL DEFAULT '
 -- ueberschreibt value nur, wenn value IS NOT DISTINCT FROM dem alten default_value (= der Owner hat nie
 -- geaendert). So ueberlebt ein per `lifeagents config set`/Wizard/Agent gesetzter Wert jedes Update, ohne dass
 -- ein Schreiber etwas markieren muss. NULL = Bestandszeile von vor dieser Spalte -> gilt als vom Owner gesetzt
--- (fn_config_seed behaelt den Wert) — ausser core:V026 traegt fuer eine nie geaenderte Zeile den v0.2.0-Standard nach.
+-- (fn_config_seed behaelt den Wert).
 ALTER TABLE core.config ADD COLUMN IF NOT EXISTS default_value text;
 
 -- summary: deutscher Owner-Einzeiler je Eintrag (Manifest `.config.<c>.<k>.summary`) fuer `lifeagents config
@@ -98,14 +98,30 @@ ALTER TABLE core.config ADD CONSTRAINT config_bounds_check CHECK (
     AND (minimum IS NULL OR maximum IS NULL OR minimum <= maximum));
 
 -- model_ref / model_default_ref: value bzw. default_value, aber nur bei category='model' (sonst
--- NULL). PG kennt keinen Fremdschluessel mit WHERE — die generierten Spalten machen ihn moeglich: core:V024 legt
--- darauf je einen FK -> agent.ai_models(model_key) ON DELETE RESTRICT (ein genutztes Modell ist nicht loeschbar,
--- ein Wert kann nie auf ein fehlendes Modell zeigen). Der FK selbst liegt bewusst in V024, nicht hier: die
--- Baseline-Inits bleiben reihenfolge-tolerant ohne Abhaengigkeit zwischen Inits (docs/reference/packages.md *Migrations-Modell*).
+-- NULL). PG kennt keinen Fremdschluessel mit WHERE — die generierten Spalten machen ihn moeglich: darauf je ein
+-- FK -> agent.ai_models(model_key) ON DELETE RESTRICT (ein genutztes Modell ist nicht loeschbar, ein Wert kann nie
+-- auf ein fehlendes Modell zeigen). Setzt voraus, dass agent.ai_models_init.sql vorher lief (Apply-Reihenfolge
+-- ai_models vor config, s. Kopf); der to_regclass-Guard laesst einen Einzel-Apply dieser Datei trotzdem durch.
 ALTER TABLE core.config ADD COLUMN IF NOT EXISTS model_ref text
     GENERATED ALWAYS AS (CASE WHEN category = 'model' THEN value END) STORED;
 ALTER TABLE core.config ADD COLUMN IF NOT EXISTS model_default_ref text
     GENERATED ALWAYS AS (CASE WHEN category = 'model' THEN default_value END) STORED;
+DO $$
+BEGIN
+    IF to_regclass('agent.ai_models') IS NULL THEN
+        RETURN;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                    WHERE conrelid = 'core.config'::regclass AND conname = 'config_model_ref_fkey') THEN
+        ALTER TABLE core.config ADD CONSTRAINT config_model_ref_fkey
+            FOREIGN KEY (model_ref) REFERENCES agent.ai_models (model_key) ON DELETE RESTRICT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                    WHERE conrelid = 'core.config'::regclass AND conname = 'config_model_default_ref_fkey') THEN
+        ALTER TABLE core.config ADD CONSTRAINT config_model_default_ref_fkey
+            FOREIGN KEY (model_default_ref) REFERENCES agent.ai_models (model_key) ON DELETE RESTRICT;
+    END IF;
+END $$;
 
 -- ============================================================
 -- Wert-Pruefung (von Trigger 3 und core.fn_config_seed genutzt). IMMUTABLE, ohne Tabellen-Zugriff.
@@ -245,7 +261,7 @@ END;
 $$;
 
 -- ============================================================
--- TRIGGER 2: Modell-Wert pruefen (freundliche Meldung vor dem Fremdschluessel-Backstop aus core:V024)
+-- TRIGGER 2: Modell-Wert pruefen (freundliche Meldung vor dem Fremdschluessel-Backstop config_model_ref_fkey)
 --   category='model' => value (und default_value) muss ein bekannter model_key sein und dieselbe Modell-Art wie der
 --   Standard haben (core.fn_model_value_eligible). Nur bei INSERT oder Aenderung von value/default_value: ein
 --   vorhandener Wert, der zu einer spaeter eingefuehrten Regel nicht passt, darf kein anderes UPDATE abbrechen

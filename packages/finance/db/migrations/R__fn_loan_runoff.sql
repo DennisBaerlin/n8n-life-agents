@@ -5,7 +5,7 @@
 --   nicht loan_overview (die rechnet mit current_date).
 --   Eingabe: p_loan_id, p_today (Stichtag, default heute).
 --   Rueckgabe NULL ohne absehbares Ende (fn_loan_end_kind), bei unbekanntem Kredit oder ohne Raten-Kette, sonst {end_kind 'full'|'final', may_refinance, remaining
---   (offene Raten bis zur letzten), fields|null, filled|null (Kaestchen-Reihe: hoechstens 8 Felder, bei mehr offenen Raten
+--   (offene Raten bis zur letzten), fields|null, filled|null (Kaestchen-Reihe: hoechstens finance.loan_end_max_fields Felder, bei mehr offenen Raten
 --   beide NULL; erledigt = gebuchte Faelligkeiten der Kette, Skips zaehlen nicht, ein spaet eingetragener Kredit hat
 --   eine kuerzere Reihe), field_dates|null (je Feld der Faelligkeitstag 'YYYY-MM-DD', aufsteigend: die juengsten `filled`
 --   gebuchten Faelligkeiten, dann die offenen Termine laut Ratenplan (fn_recurring_due_open, derselbe Raster-Kern wie die
@@ -32,6 +32,7 @@ DECLARE
     v_open   int;
     v_done   int;
     v_fields int;
+    v_max    int;
     rc       finance.recurring_payments%ROWTYPE;
     v_pct    numeric;
     v_snap   jsonb;
@@ -47,8 +48,7 @@ BEGIN
     IF NOT FOUND OR l.recurring_payment_id IS NULL THEN
         RETURN NULL;
     END IF;
-    -- Horizont wie fn_loan_projected_payoff
-    SELECT * INTO v_pay FROM finance.fn_loan_projection(p_loan_id, (p_today + interval '100 years')::date, p_today);
+    SELECT * INTO v_pay FROM finance.fn_loan_projection(p_loan_id, finance.fn_loan_payoff_horizon(p_today), p_today);
     v_bal_te := finance.fn_loan_projected_balance(p_loan_id, l.term_end_date, p_today);
     SELECT * INTO v_kind FROM finance.fn_loan_end_kind(l.status, l.term_end_date, v_pay.payoff_date, v_bal_te,
                                                        l.interest_rate_fixed_until, p_today);
@@ -69,9 +69,10 @@ BEGIN
       FROM finance.transactions t
      WHERE t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(l.recurring_payment_id))
        AND t.recurring_due_date IS NOT NULL;
-    -- Kaestchen-Reihe: eine Handy-Zeile traegt hoechstens 8 Felder
-    IF v_open IS NOT NULL AND v_open <= 8 THEN
-        v_fields := LEAST(8, v_done + v_open);
+    -- Kaestchen-Reihe: hoechstens finance.loan_end_max_fields Felder (eine Handy-Zeile)
+    v_max := core.fn_config_require('finance', 'finance', 'loan_end_max_fields')::int;
+    IF v_open IS NOT NULL AND v_open <= v_max THEN
+        v_fields := LEAST(v_max, v_done + v_open);
         SELECT array_agg(d ORDER BY d) INTO v_dates FROM (
             (SELECT DISTINCT t.recurring_due_date AS d FROM finance.transactions t
               WHERE t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(l.recurring_payment_id))

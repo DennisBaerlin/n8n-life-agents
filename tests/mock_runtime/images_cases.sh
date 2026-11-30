@@ -60,5 +60,3 @@ case "$ip_imgs" in *'sha256:zzzz '*) pass IP.probelauf-loescht-nichts ;; *) fail
 IFS='|' read -r ip_rc ip_said ip_imgs ip_own <<<"$(ip_case '' ohne-merkliste)"
 eq IP.ohne-merkliste-nichts '0|' "$ip_rc|$ip_said"
 eq IP.unbekannte-angabe-loescht-nichts '2' "$( ( LIFEAGENTS_RUNTIME=compose; rc=0; images_cli prune --dryrun >/dev/null 2>&1 || rc=$?; printf '%s' "$rc" ) )"
-eq IP.klassisch-abgelehnt 'not_compose|1' \
-  "$( ( LIFEAGENTS_RUNTIME=systemd; rc=0; out="$(images_cli prune 2>&1 >/dev/null)" || rc=$?; case "$out" in *Docker-Verbund*) printf 'not_compose|%s' "$rc" ;; *) printf '%s|%s' "$out" "$rc" ;; esac ) )"

@@ -1,8 +1,8 @@
-# CI — the unavoidable second enforcement point (the local prek gate is the first). Runs the
-# same commit-stage hooks as the developer's machine via the same runner OS (Windows; our domain
-# linters are PowerShell and run in `pwsh`). Live/LAN hooks (db_test/infra_test) are pre-push
-# stage and excluded here — no VM is reachable from CI. Pinned prek + SHA-pinned actions (zizmor).
-# Further jobs: gitleaks (full history), wizard (provisioning/wizard tests), comment-lint (new comment lines of the PR).
+# CI — the full enforcement point (the local commit hooks only see staged files). Runs every commit-stage hook over all files
+# plus the manual-stage hooks (heavy full checks that no longer run before a push) via the same runner OS as the developer's
+# machine (Windows; our domain linters are PowerShell and run in `pwsh`). main only gets what is green here (main_push_guard).
+# Push-stage hooks (privacy stamp, release pin, LAN soft checks) stay local. Pinned prek + SHA-pinned actions (zizmor).
+# Further jobs: gitleaks (full history), wizard, card-render, comment-lint (new comment lines), docker-checks, site-verify.
 name: ci
 
 on:
@@ -14,13 +14,14 @@ on:
 # Least privilege: linting only needs to read the tree.
 permissions:
   contents: read
+  packages: read   # Docker-Hub-Spiegel auf ghcr.io (.github/actions/hub-mirror)
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Die Commit-Haken in sechs Teilen auf sechs Windows-Runnern (scripts/ci_prek_shard.ps1: jeder Haken in genau einem Teil); der
+  # Commit- und manual-Haken in sechs Teilen auf sechs Windows-Runnern (scripts/ci_prek_shard.ps1: jeder Haken in genau einem Teil); der
   # Sammel-Job prek traegt den Namen des Pflicht-Checks im Ruleset und ist nur gruen, wenn jeder Teil gruen ist.
   prek-part:
     runs-on: windows-latest
@@ -60,7 +61,7 @@ jobs:
         run: |
           "OWNER_CHAT_ID=0`nTEST_HARNESS_CRED_ID=ci-stub`n" | Out-File -FilePath .env -Encoding utf8 -NoNewline
 
-      - name: prek run (commit-stage hooks, one part)
+      - name: prek run (commit- and manual-stage hooks, one part)
         shell: pwsh
         env:
           # Two hooks are skipped here, each with a dedicated alternative:
@@ -128,9 +129,71 @@ jobs:
         with:
           persist-credentials: false   # tests only read the tree
 
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
+
       - name: Card renderer tests
         shell: pwsh
         run: ./scripts/dev/card_render_test.ps1
+
+  # Schwere Pruefungen mit Docker, die vor dem Push nicht mehr laufen (Stufe manual, scripts/ci_prek_shard.ps1 -Elsewhere):
+  # schema-upgrade = Schema nach Update gleich Neuinstallation (braucht den letzten stabilen Tag), apt-repo = echte apt-Quelle im
+  # debian:12-Container. Der Windows-Runner hat kein Linux-Docker, darum hier.
+  docker-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [schema-upgrade, apt-repo]
+    steps:
+      - name: Checkout (Tags fuer den letzten stabilen Stand)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
+
+      - name: schema_upgrade_test
+        if: matrix.check == 'schema-upgrade'
+        shell: pwsh
+        env:
+          TEMP: ${{ runner.temp }}
+        run: ./scripts/dev/schema_upgrade_test.ps1
+
+      - name: apt_repo_test
+        if: matrix.check == 'apt-repo'
+        shell: pwsh
+        env:
+          TEMP: ${{ runner.temp }}
+        run: ./scripts/dev/apt_repo_test.ps1
+
+  # Showcase-Site: Regenerat-Diff (Stufe manual, lokal nur auf Content-Maschinen mit Hugo). Windows wie lokal, damit der Build
+  # dieselben Bytes schreibt; die Hugo-Version kommt aus build_site.ps1 ($PinnedHugoVersion, eine Adresse).
+  site-verify:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Hugo (pinned in build_site.ps1)
+        shell: pwsh
+        run: |
+          $ver = [regex]::Match((Get-Content -Raw scripts/build_site.ps1), "PinnedHugoVersion = '([0-9.]+)'").Groups[1].Value
+          if (-not $ver) { throw 'PinnedHugoVersion in scripts/build_site.ps1 nicht gefunden.' }
+          $url = "https://github.com/gohugoio/hugo/releases/download/v$ver/hugo_${ver}_windows-amd64.zip"
+          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\hugo.zip"
+          Expand-Archive "$env:RUNNER_TEMP\hugo.zip" -DestinationPath "$env:RUNNER_TEMP\hugo" -Force
+          "HUGO_EXE=$env:RUNNER_TEMP\hugo\hugo.exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: build_site.ps1 -Verify
+        shell: pwsh
+        run: ./scripts/build_site.ps1 -Verify
 
   # Kommentar-Waechter auf den neuen Zeilen des PR bzw. Pushes (der prek-Hook prueft lokal den gestagten Diff, im prek-Job
   # oben ist nichts gestagt). Volle Historie, damit die Basis erreichbar ist; ohne Basis (Handstart) gilt merge-base mit main.
@@ -153,7 +216,7 @@ jobs:
 
   # Waechter "Jobs bleiben klein": Grenzen im Kopf von scripts/ci_job_budget.ps1.
   job-budget:
-    needs: [prek-part, prek, gitleaks, wizard, card-render, comment-lint]
+    needs: [prek-part, prek, gitleaks, wizard, card-render, comment-lint, docker-checks, site-verify]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -6,7 +6,7 @@
 # (.claude/substrate_reservations.txt).
 #
 # Der Name ist der Container, den die Session setzt ($env:N8NTEST_CONTAINER); ein -Parallel-Lauf von run_free_gates.ps1 braucht
-# zusaetzlich <Name>-b (zweiter Platz, bei Limit 2 sperrt er alles andere). Die Leitung sagt zu, die wartende Session darf mit
+# zusaetzlich <Name>-b (zweiter Platz; bei einer Grenze von 2 sperrt er alles andere). Die Leitung sagt zu, die wartende Session darf mit
 # demselben Kommando selbst reservieren (-By = ihr Name) -- aber erst nach der Zusage. -List zeigt neben den Reservierungen die
 # laufenden Substrate; -List und -DbPort/-FreeDbPort lesen `docker ps` (nur lesend), -Container und -Release fassen Docker nicht an.
 #
@@ -19,7 +19,7 @@
 # DB-Ports (DBTEST_PG_PORT) laufen ueber dieselbe Liste; bootstrap_test_db.ps1 prueft und traegt den Port beim Start selbst ein.
 # Exit-Code 0 = ok; jeder Fehler bricht per throw bzw. ErrorActionPreference Stop mit Exit 1 ab. Fehlbedienung bricht ab, ohne etwas
 # einzutragen: unbekannter Parameter, mehr als ein Modus, -By bei -Release/-List, Wert mit fuehrendem `-` (Test: substrate_reservation_test.ps1).
-# -List zaehlt die laufenden Substrate beider Unterbauten (klassischer Container und Docker-Verbund).
+# -List zaehlt die laufenden Docker-Verbuende (Get-RunningSubstrates).
 param(
     [string]$Container,
     [string]$Release,
@@ -87,6 +87,7 @@ if ($List) {
     Write-Host 'Laufende Substrate:'
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { Write-Host '  Docker nicht verfuegbar'; exit 0 }
     $running = @(Get-RunningSubstrates)
+    Write-Host ('  Grenze: {0} Plaetze (scripts/dev/test_capacity.ps1)' -f (Get-SubstrateMaxParallel))
     if (-not $running.Count) { Write-Host '  keine' }
     foreach ($s in $running) { Write-Host ('  {0}  {1}  {2}' -f $s.Name, $s.Status, $s.Worktree) }
     exit 0

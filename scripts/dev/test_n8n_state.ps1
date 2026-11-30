@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # test_n8n_state.ps1 — gemeinsamer Verbindungs-Resolver fuer die n8n-Integrations-Tiers.
 #
-# Die ephemere Test-n8n-Instanz (scripts/dev/bootstrap_test_n8n.ps1) schreibt ihre Verbindungsdaten
+# Der ephemere Test-Verbund (scripts/dev/bootstrap_test_stack.ps1) schreibt seine Verbindungsdaten
 # (URL der socat-Bruecke + frisch geminteter N8N_API_KEY) nach .local/n8ntest_state.<container>.json. Die Tier-
 # Skripte (infra_test/n8n_test/orch_test/e2e_test/multiturn_test) lesen sie hierueber, statt die
 # (abgeschaltete) Prod-Instanz aus .env zu nehmen — strukturell sauber raus aus Prod.
@@ -13,7 +13,7 @@
 # Throw (kein Silent-Fallback): laeuft kein Test-Substrat, soll der Tier-Lauf mit klarer Anweisung
 # abbrechen statt versehentlich gegen eine fremde Instanz zu feuern.
 # Bibliothek, nur dot-sourcen. Funktionsgruppen: Verbindung und Ziel (Get-TestN8nConnection [-AllowMissing -> $null statt Throw],
-#   Get-TestN8nState, Get-TestN8nTarget classic|compose, Invoke-TestN8nPsql/-PsqlFile); Attrappen-Logs (Get-/Clear-MockTelegramRequests,
+#   Get-TestN8nState, Get-TestN8nTarget, Invoke-TestN8nPsql/-PsqlFile); Attrappen-Logs (Get-/Clear-MockTelegramRequests,
 #   Get-/Clear-MockLlmRequests); HITL (Get-HitlResumeUrl, Invoke-HitlResume, Get-HitlTelegramSecret); LLM-Gateway und Kosten
 #   (Assert-LlmGatewayUpstream, Get-LlmUsage, Write-LlmCostReport); Fall-Vorbereitung (Initialize-AgentTestState, Reset-TestCaseState,
 #   Invoke-TestCaseSetup/-Teardown, Set-TestSenderPairing, Set-TestPackageOnboarding); Lauf (Send-TelegramIngress,
@@ -24,12 +24,13 @@
 # Namen, Log-Ordner und Attrappen-Ziele des Verbunds (eine Adresse); bringt Invoke-Native (test_common.ps1) mit.
 . (Join-Path $PSScriptRoot '..\lib\test_stack.ps1')
 . (Join-Path $PSScriptRoot '..\lib\dotenv.ps1')
+. (Join-Path $PSScriptRoot '..\lib\n8n_workflows.ps1')   # Get-N8nWorkflowList (alle Seiten)
 
 # Read-TestN8nStateJson <pfad> -- die Zustandsdatei als Objekt, $null wenn sie fehlt; unlesbar = Abbruch mit Hinweis.
 function Read-TestN8nStateJson([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return $null }
     try { return ([System.IO.File]::ReadAllText($Path, (New-Object System.Text.UTF8Encoding($false))) | ConvertFrom-Json) }
-    catch { throw "Test-Substrat-State unlesbar ($Path): $_. Neu bauen: .\scripts\dev\bootstrap_test_n8n.ps1 -Reset (Verbund: bootstrap_test_stack.ps1 -Reset)" }
+    catch { throw "Test-Substrat-State unlesbar ($Path): $_. Neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
 }
 
 # Get-TestN8nState — der rohe Zustand (url, api_key, container, mock_*) des aktuellen Substrats; Throw mit Hinweis, wenn keins.
@@ -37,7 +38,7 @@ function Get-TestN8nState {
     $f = Get-TestN8nStateFile
     $s = Read-TestN8nStateJson $f
     if ($null -eq $s) {
-        throw "Kein Test-Substrat fuer Container '$(if ($env:N8NTEST_CONTAINER) { $env:N8NTEST_CONTAINER } else { 'lifeagents-n8ntest' })' ($f fehlt). Zuerst hochfahren: .\scripts\dev\bootstrap_test_n8n.ps1"
+        throw "Kein Test-Substrat fuer Container '$(if ($env:N8NTEST_CONTAINER) { $env:N8NTEST_CONTAINER } else { 'lifeagents-n8ntest' })' ($f fehlt). Zuerst hochfahren: .\scripts\dev\bootstrap_test_stack.ps1"
     }
     return $s
 }
@@ -48,15 +49,15 @@ function Get-TestN8nConnection {
     $s = Read-TestN8nStateJson $stateFile
     if ($null -eq $s) {
         if ($AllowMissing) { return $null }
-        throw "Kein Test-Substrat gefunden ($stateFile fehlt). Zuerst hochfahren: .\scripts\dev\bootstrap_test_n8n.ps1"
+        throw "Kein Test-Substrat gefunden ($stateFile fehlt). Zuerst hochfahren: .\scripts\dev\bootstrap_test_stack.ps1"
     }
     if ([string]::IsNullOrWhiteSpace($s.url)) {
-        throw "Test-Substrat-State ohne 'url' ($stateFile). Neu bauen: .\scripts\dev\bootstrap_test_n8n.ps1 -Reset"
+        throw "Test-Substrat-State ohne 'url' ($stateFile). Neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset"
     }
     if ([string]::IsNullOrWhiteSpace($s.container)) {
         # ohne Container-Name kann der DB-Zugriff (docker exec) nicht binden -> klar abbrechen statt
         # spaeter ein kryptisches `docker exec "" ...` zu werfen.
-        throw "Test-Substrat-State ohne 'container' ($stateFile). Neu bauen: .\scripts\dev\bootstrap_test_n8n.ps1 -Reset"
+        throw "Test-Substrat-State ohne 'container' ($stateFile). Neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset"
     }
     return [pscustomobject]@{
         Url       = $s.url.TrimEnd('/')
@@ -65,35 +66,29 @@ function Get-TestN8nConnection {
     }
 }
 
-# --- Unterbau-Weiche (runtime in der Zustandsdatei, scripts/lib/n8ntest_state_file.ps1) ----------------------------------
-# Alle Helfer nehmen weiter -Container (= container der Zustandsdatei) und loesen daraus das Ziel je Rolle auf: classic = alles im
-# einen systemd-Container, compose = Docker-Verbund (Namen aus Get-TestStackNames, Attrappen-Logs als Datei auf dem Rechner).
-# Ziel: Runtime, Master (docker exec fuer curl/Dateien), Postgres, Gateway, MockLogDir (nur compose).
+# --- Ziel je Rolle (Zustandsdatei, scripts/lib/n8ntest_state_file.ps1) ---------------------------------------------------
+# Alle Helfer nehmen -Container (= container der Zustandsdatei = <projekt>-master) und loesen daraus die Container des Verbunds auf
+# (Namen aus Get-TestStackNames, Attrappen-Logs als Datei auf dem Rechner).
+# Ziel: Runtime, Master (docker exec fuer curl/Dateien), Postgres, Gateway, Project, MockLogDir.
 function ConvertTo-TestN8nTarget {
     param([Parameter(Mandatory)]$State)
     $rt = Get-TestN8nRuntime -State $State
     $c = [string]$State.container
-    if ($rt -eq 'classic') {
-        return [pscustomobject]@{ Runtime = 'classic'; Container = $c; Master = $c; Postgres = $c; Gateway = $c; Project = ''; MockLogDir = '' }
-    }
     if (-not [string]$State.project) { throw "Zustandsdatei mit runtime=compose ohne 'project' - neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
     $n = Get-TestStackNames ([string]$State.project)
-    return [pscustomobject]@{ Runtime = 'compose'; Container = $c; Master = $n.Master; Postgres = $n.Postgres; Gateway = "$($n.Project)-gateway"
+    return [pscustomobject]@{ Runtime = $rt; Container = $c; Master = $n.Master; Postgres = $n.Postgres; Gateway = "$($n.Project)-gateway"
         Project = $n.Project; MockLogDir = (Join-Path (Get-TestStackLogDir $n.Project) 'mocks') }
 }
-# Get-TestN8nTarget -Container <c> [-State <obj>] -- Ziel fuer genau diesen Container. Ohne Zustandsdatei oder bei einem klassischen
-# Zustand mit anderem Container gilt classic auf dem genannten Container (ein klassisches Substrat ist ein einziger Container). Im
-# Verbund ist nur der master des Zustands ein gueltiges -Container; ein anderer Name bricht ab, statt runuser/journalctl in einem
-# Verbund-Container zu versuchen. Gelesen wird die Datei je Aufruf (enable_mock_* schreiben sie waehrend des Laufs); Helfer in
-# Warteschleifen loesen das Ziel einmal vorab auf (-Target).
+# Get-TestN8nTarget -Container <c> [-State <obj>] -- Ziel fuer genau diesen Container. Nur der master des Zustands ist ein gueltiges
+# -Container; ein anderer Name oder eine fehlende Zustandsdatei bricht ab, statt docker exec in einen fremden Container zu schicken.
+# Gelesen wird die Datei je Aufruf (enable_mock_* schreiben sie waehrend des Laufs); Helfer in Warteschleifen loesen das Ziel
+# einmal vorab auf (-Target).
 function Get-TestN8nTarget {
     param([Parameter(Mandatory)][string]$Container, $State)
     if ($null -eq $State) { $State = Read-TestN8nStateJson (Get-TestN8nStateFile) }
-    if ($null -ne $State -and [string]$State.container -eq $Container) { return ConvertTo-TestN8nTarget -State $State }
-    if ($null -ne $State -and (Get-TestN8nRuntime -State $State) -eq 'compose') {
-        throw "Container '$Container' ist nicht der master des Test-Verbunds '$($State.project)' ($($State.container)) - Get-TestN8nConnection liefert den richtigen."
-    }
-    return ConvertTo-TestN8nTarget -State ([pscustomobject]@{ container = $Container })
+    if ($null -eq $State) { throw "Kein Test-Verbund fuer Container '$Container' (Zustandsdatei fehlt). Zuerst hochfahren: .\scripts\dev\bootstrap_test_stack.ps1" }
+    if ([string]$State.container -eq $Container) { return ConvertTo-TestN8nTarget -State $State }
+    throw "Container '$Container' ist nicht der master des Test-Verbunds '$($State.project)' ($($State.container)) - Get-TestN8nConnection liefert den richtigen."
 }
 
 # Set-TestN8nStateBlock -Name mock_<x> -Block <obj|$null> -- einen Block der Zustandsdatei setzen oder (mit $null) entfernen, die
@@ -118,16 +113,14 @@ function Get-TestEnvValue([string]$Name) {
     return $v
 }
 
-# Get-TestBotToken -Target <ziel> -- das Bot-Token, mit dem das Substrat installiert wurde: im Verbund das erfundene Token der
-# Installation (TestStackMockAnswers), klassisch TEST_TELEGRAM_BOT_TOKEN aus .env. Die HITL-Signatur haengt daran.
+# Get-TestBotToken -- das Bot-Token, mit dem der Verbund installiert wurde: das erfundene Token der Installation
+# (TestStackMockAnswers). Die HITL-Signatur haengt daran.
 function Get-TestBotToken {
-    param([Parameter(Mandatory)]$Target)
-    if ($Target.Runtime -eq 'compose') { return $script:TestStackMockAnswers.TELEGRAM_BOT_TOKEN }
-    return (Resolve-TestTelegramToken (Get-TestEnvValue 'TEST_TELEGRAM_BOT_TOKEN'))
+    return $script:TestStackMockAnswers.TELEGRAM_BOT_TOKEN
 }
 
-# Wait-TestN8nReady -Url <bruecke> -- n8n nimmt Arbeit an (/healthz/readiness; /healthz meldet schon vor den Migrationen ok).
-# Gleich fuer beide Unterbauten, z. B. nach einem n8n-Neustart in einer Suite.
+# Wait-TestN8nReady -Url <bruecke> -- n8n nimmt Arbeit an (/healthz/readiness; /healthz meldet schon vor den Migrationen ok),
+# z. B. nach einem n8n-Neustart in einer Suite.
 function Wait-TestN8nReady {
     param([Parameter(Mandatory)][string]$Url, [int]$TimeoutSec = 180)
     Wait-TestStackReady -Url $Url.TrimEnd('/') -TimeoutSec $TimeoutSec
@@ -146,6 +139,8 @@ function Invoke-N8nGet([string]$Path) {
     $api = Get-N8nApi
     Invoke-RestMethod -Uri "$($api.Url)/api/v1/$Path" -Headers $api.Headers -Method Get
 }
+# Alle Workflows des Substrats (alle Seiten; eine einzelne Seite schnitte ab).
+function Get-N8nWorkflows { Get-N8nWorkflowList -Get { param($p) Invoke-N8nGet $p } }
 function Get-ExecDetail([string]$ExecId) { Invoke-N8nGet "executions/$ExecId`?includeData=true" }
 # Stoppen darf scheitern (Execution schon beendet): Aufraeumen, kein Testergebnis.
 function Stop-Exec([string]$ExecId) {
@@ -161,13 +156,12 @@ function Stop-Exec([string]$ExecId) {
 # Suchpfad der Rolle postgres = pg_catalog, agent, core: n8n-Tabellen (public) im SQL immer schema-qualifiziert.
 $script:TestN8nDbName = 'n8n'
 
-# Get-TestN8nPsqlDockerArgs -- die docker-Argumente fuer psql als Superuser: classic Peer-Auth per runuser im einen Container,
-# compose wie der Kern (provisioning/lib/runtime.sh pg_su_exec) im Postgres-Container.
+# Get-TestN8nPsqlDockerArgs -- die docker-Argumente fuer psql als Superuser wie der Kern (provisioning/lib/runtime.sh pg_su_exec)
+# im Postgres-Container.
 function Get-TestN8nPsqlDockerArgs {
     param([Parameter(Mandatory)]$Target, [Parameter(Mandatory)][string]$Database, [string[]]$PsqlArgs = @())
     $psql = @('psql', '--no-psqlrc', '-X', '-v', 'ON_ERROR_STOP=1', '-d', $Database) + $PsqlArgs
-    if ($Target.Runtime -eq 'compose') { return @('exec', '-u', 'postgres', $Target.Postgres) + $psql }
-    return @('exec', $Target.Postgres, 'runuser', '-u', 'postgres', '--') + $psql
+    return @('exec', '-u', 'postgres', $Target.Postgres) + $psql
 }
 
 # Invoke-TestN8nPsql — psql gegen die n8n-DB des Substrats. $PsqlArgs sind die Argumente nach dem festen Praefix
@@ -235,7 +229,7 @@ function Assert-GoldenHousehold {
                "nutzen aber 'Erika Mustermann' -> jeder Account-Fall scheitert ('Erika nicht im Haushalt') und die " +
                "LLM-Suite verbrennt nur Klaerungs-Fehlschlaege. FIX: in .env TEST_OWNER_FIRST_NAME=Erika / " +
                "_LAST_NAME=Mustermann / _BIRTH_DATE=1980-05-20 setzen (KEINE echten Daten!), dann " +
-               ".\scripts\dev\bootstrap_test_n8n.ps1 -Reset. Abbruch VOR dem ersten LLM-Call (kein Credit-Spend).")
+               ".\scripts\dev\bootstrap_test_stack.ps1 -Reset. Abbruch VOR dem ersten LLM-Call (kein Credit-Spend).")
     }
     Write-Host "Test-Identitaets-Riegel: Haushalts-Owner = fiktive 'Erika' (kein PII-Leak, Goldens ausgerichtet)." -ForegroundColor DarkGreen
 }
@@ -247,12 +241,11 @@ function Assert-GoldenHousehold {
 # signierte Resume-URL aus. Aktiviert wird der Mock mit scripts/dev/enable_mock_telegram.ps1.
 $script:MockTelegramLog = '/tmp/mock_telegram.jsonl'
 
-# Im Verbund schreiben die Attrappen (tests/mock_pod/start_mocks.sh) in eingehaengte Dateien auf dem Rechner: gelesen und geleert
-# wird dort, ohne docker exec. Der Log-Pfad der Helfer bleibt der Container-Pfad; Resolve-TestMockLogPath nimmt im Verbund nur
+# Die Attrappen (tests/mock_pod/start_mocks.sh) schreiben in eingehaengte Dateien auf dem Rechner: gelesen und geleert
+# wird dort, ohne docker exec. Der Log-Pfad der Helfer bleibt der Container-Pfad; Resolve-TestMockLogPath nimmt nur
 # seinen Dateinamen.
 function Resolve-TestMockLogPath {
     param([Parameter(Mandatory)]$Target, [Parameter(Mandatory)][string]$LogFile)
-    if ($Target.Runtime -ne 'compose') { return $LogFile }
     return (Join-Path $Target.MockLogDir ([System.IO.Path]::GetFileName($LogFile)))
 }
 # Read-TestMockLogFile -- JSON-Zeilen einer Datei auf dem Rechner (fehlt = @()). FileShare.ReadWrite: die Attrappe haelt die
@@ -280,15 +273,11 @@ function ConvertFrom-JsonLines([object[]]$Lines) {
     }
     return $reqs
 }
-# Get-MockLogEntries -- Aufzeichnung einer Attrappe als Objekte (aelteste zuerst), je Unterbau. Leer = @().
+# Get-MockLogEntries -- Aufzeichnung einer Attrappe als Objekte (aelteste zuerst). Leer = @().
 function Get-MockLogEntries {
     param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][string]$LogFile)
     $target = Get-TestN8nTarget -Container $Container
-    if ($target.Runtime -eq 'compose') { return (Read-TestMockLogFile -Path (Resolve-TestMockLogPath -Target $target -LogFile $LogFile)) }
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    $out = & docker exec $Container sh -c "cat '$LogFile' 2>/dev/null" 2>$null
-    $ErrorActionPreference = $prev
-    return (ConvertFrom-JsonLines @($out))
+    return (Read-TestMockLogFile -Path (Resolve-TestMockLogPath -Target $target -LogFile $LogFile))
 }
 
 # Get-MockTelegramRequests — alle aufgezeichneten Calls als Objekte (aelteste zuerst). Leer = @().
@@ -300,18 +289,11 @@ function Get-MockTelegramRequests {
     return (Get-MockLogEntries -Container $Container -LogFile $LogFile)
 }
 
-# Clear-ContainerLogFiles — Logdateien der Attrappen leeren: classic alle in einem docker exec (jedes kostet auf Docker
-# Desktop/Windows ~0,2 s Anlauf), im Verbund direkt auf dem Rechner. Gemeinsamer Kern der Clear-Mock*-Helfer.
+# Clear-ContainerLogFiles — Logdateien der Attrappen direkt auf dem Rechner leeren. Gemeinsamer Kern der Clear-Mock*-Helfer.
 function Clear-ContainerLogFiles {
     param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][string[]]$Paths)
     $target = Get-TestN8nTarget -Container $Container
-    if ($target.Runtime -eq 'compose') {
-        foreach ($p in $Paths) { Clear-TestMockLogFile -Path (Resolve-TestMockLogPath -Target $target -LogFile $p) }
-        return
-    }
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    & docker exec $Container sh -c (($Paths | ForEach-Object { ": > '$_'" }) -join '; ') 2>$null | Out-Null
-    $ErrorActionPreference = $prev
+    foreach ($p in $Paths) { Clear-TestMockLogFile -Path (Resolve-TestMockLogPath -Target $target -LogFile $p) }
 }
 
 # Clear-MockTelegramRequests — Logdatei truncaten (Test-Isolation vor dem naechsten Fall).
@@ -380,22 +362,14 @@ function Get-HitlExecId {
 # Get-HitlTelegramSecret — der Secret-Header, den der Orchestrator-Trigger beim Weiterreichen eines Tipps setzt
 # (n8n Telegram hitl/tokens.js deriveHitlSecretToken; nur aus dem Bot-Token, weil Registrierung und Pruefung unter Engine v2
 # in verschiedenen Prozessen laufen): HMAC-SHA256(Schluessel = Bot-Token, 'n8n-telegram-hitl-secret:<Bot-id>') als
-# base64url, 43 Zeichen; Bot-id = Teil vor dem ersten ':'. Den Wert von n8n haelt test_n8n_runtime_test.ps1 fest. Bot-Token =
-# die Telegram-Credential des Substrats: classic -BotToken, sonst TEST_TELEGRAM_BOT_TOKEN (Skript-Variable des Aufrufers oder
-# .env); im Verbund das Token der Installation (Get-TestBotToken), ein abweichendes -BotToken ist dort ein Fehler.
-# Resolve-TestHitlBotToken -Target -BotToken -ScriptToken -- das Token fuer die Signatur (Regeln oben); ohne Docker pruefbar.
+# base64url, 43 Zeichen; Bot-id = Teil vor dem ersten ':'. Bot-Token = das Token der Verbund-Installation (Get-TestBotToken);
+# ein abweichendes -BotToken ist ein Fehler.
+# Resolve-TestHitlBotToken -BotToken -- das Token fuer die Signatur (Regeln oben); ohne Docker pruefbar.
 function Resolve-TestHitlBotToken {
-    param([Parameter(Mandatory)]$Target, [string]$BotToken, [string]$ScriptToken)
-    if ($Target.Runtime -eq 'compose') {
-        $installed = Get-TestBotToken -Target $Target
-        if ($BotToken -and $BotToken -ne $installed) { throw "Get-HitlTelegramSecret: -BotToken weicht vom Token der Verbund-Installation ab (erfundenes Token aus TestStackMockAnswers)." }
-        return $installed
-    }
-    if ($BotToken) { return $BotToken }
-    if ($ScriptToken) { return (Resolve-TestTelegramToken $ScriptToken) }
-    $t = Get-TestBotToken -Target $Target   # Aufrufer ohne .env-Import (real_ingress_test, Wait-ExecResolvingGates)
-    if (-not $t) { throw "Get-HitlTelegramSecret: Bot-Token unbekannt (TEST_TELEGRAM_BOT_TOKEN aus .env oder -BotToken)." }
-    return $t
+    param([string]$BotToken)
+    $installed = Get-TestBotToken
+    if ($BotToken -and $BotToken -ne $installed) { throw "Get-HitlTelegramSecret: -BotToken weicht vom Token der Verbund-Installation ab (erfundenes Token aus TestStackMockAnswers)." }
+    return $installed
 }
 function ConvertTo-HitlTelegramSecret {
     param([Parameter(Mandatory)][string]$BotToken)
@@ -408,8 +382,8 @@ function ConvertTo-HitlTelegramSecret {
 }
 function Get-HitlTelegramSecret {
     param([Parameter(Mandatory)][string]$Container, [string]$BotToken)
-    $target = Get-TestN8nTarget -Container $Container
-    $BotToken = Resolve-TestHitlBotToken -Target $target -BotToken $BotToken -ScriptToken (Resolve-TestTelegramToken $script:TEST_TELEGRAM_BOT_TOKEN)
+    [void](Get-TestN8nTarget -Container $Container)
+    $BotToken = Resolve-TestHitlBotToken -BotToken $BotToken
     return (ConvertTo-HitlTelegramSecret -BotToken $BotToken)
 }
 
@@ -489,11 +463,10 @@ function Clear-MockRequestLogs {
 }
 
 # --- LLM-Gateway (provisioning/llm_gateway): Upstream-Waechter + Kosten-Report ---------------------
-# Alle Claude-Aufrufe des Substrats laufen ueber den Gateway im Container (127.0.0.1:8090). Er schreibt je
-# Anfrage eine JSON-Zeile {"ev":"usage",...} (nur Token-Zahlen) ins systemd-Journal seiner Unit. Die Suiten
-# merken sich am Start den Journal-CURSOR (nicht die Uhrzeit — die Docker-VM-Uhr kann von Windows abweichen)
-# und lesen am Ende nur die neuen Zeilen -> Kostenuebersicht je Lauf.
-$script:LlmGatewayUnit = 'lifeagents-llm-gateway'
+# Alle Claude-Aufrufe des Substrats laufen ueber den Gateway-Container (127.0.0.1:8090 im Netz-Namensraum des anchor). Er schreibt
+# je Anfrage eine JSON-Zeile {"ev":"usage",...} (nur Token-Zahlen) in sein Container-Log. Die Suiten merken sich am Start einen
+# Cursor (Docker-Zeitstempel der letzten Zeile, Get-LlmUsageCursorFromLogLines) und lesen am Ende nur die neueren Zeilen
+# -> Kostenuebersicht je Lauf.
 $script:LlmGatewayHealthUrl = 'http://127.0.0.1:8090/__health'
 $script:LlmCostLog = '.local\llm_cost_log.jsonl'
 
@@ -509,12 +482,10 @@ function Get-LlmGatewayHealth {
     try { return (($out -join '') | ConvertFrom-Json) } catch { return $null }
 }
 
-# Get-TestLlmGatewayRestartArgs -Target <t> -- docker-Argumente fuer den Gateway-Neustart je Unterbau (classic: systemctl restart im
-# Container, compose: docker restart des Gateway-Containers).
+# Get-TestLlmGatewayRestartArgs -Target <t> -- docker-Argumente fuer den Gateway-Neustart (docker restart des Gateway-Containers).
 function Get-TestLlmGatewayRestartArgs {
     param([Parameter(Mandatory)]$Target)
-    if ($Target.Runtime -eq 'compose') { return @('restart', $Target.Gateway) }
-    return @('exec', $Target.Gateway, 'systemctl', 'restart', $script:LlmGatewayUnit)
+    return @('restart', $Target.Gateway)
 }
 # Restart-TestLlmGateway -Container <c> -- Gateway neu starten (liest dabei seine Umgebung neu) und warten, bis /__health antwortet.
 function Restart-TestLlmGateway {
@@ -522,7 +493,7 @@ function Restart-TestLlmGateway {
     $target = Get-TestN8nTarget -Container $Container
     $r = Invoke-Native docker (Get-TestLlmGatewayRestartArgs -Target $target)
     if ($r.Code -ne 0) {
-        $hint = if ($target.Runtime -eq 'compose') { 'Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset' } else { 'Substrat mit Gateway gebaut? sonst .\scripts\dev\bootstrap_test_n8n.ps1 -Reset' }
+        $hint = 'Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset'
         throw "Neustart des LLM-Gateways fehlgeschlagen ($hint): $($r.Output -join "`n")"
     }
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
@@ -572,43 +543,24 @@ function Get-TestGatewayLogLines {
 function Assert-LlmGatewayUpstream {
     param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][ValidateSet('mock', 'real')][string]$Expect)
     $h = Get-LlmGatewayHealth -Container $Container
-    if (-not $h) { throw "LLM-Gateway antwortet im Container nicht ($script:LlmGatewayHealthUrl) — Substrat neu bauen: .\scripts\dev\bootstrap_test_n8n.ps1 -Reset" }
+    if (-not $h) { throw "LLM-Gateway antwortet im Verbund nicht ($script:LlmGatewayHealthUrl) — Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
     $isMock = ([string]$h.upstream) -like 'http://127.0.0.1*'
     if ($Expect -eq 'real' -and $isMock) { throw "LLM-Gateway zeigt auf den Mock ($($h.upstream)) — die Suite bekaeme gescriptete Antworten statt echter. Erst: .\scripts\dev\enable_mock_llm.ps1 -Down" }
     if ($Expect -eq 'mock' -and -not $isMock) { throw "LLM-Gateway zeigt auf die ECHTE API ($($h.upstream)) — der Gratis-Tier wuerde Credits kosten. Erst: .\scripts\dev\enable_mock_llm.ps1" }
 }
 
-# Get-LlmUsageCursor — aktueller Journal-Cursor der Gateway-Unit (Start-Marke eines Laufs) oder $null.
+# Get-LlmUsageCursor — aktueller Cursor im Log des Gateway-Containers (Start-Marke eines Laufs) oder $null.
 function Get-LlmUsageCursor {
     param([Parameter(Mandatory)][string]$Container)
     $target = Get-TestN8nTarget -Container $Container
-    if ($target.Runtime -eq 'compose') { return (Get-LlmUsageCursorFromLogLines -Lines (Get-TestGatewayLogLines -Target $target -Tail 50)) }
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    $out = & docker exec $Container journalctl -u $script:LlmGatewayUnit -n 1 --show-cursor -o cat --no-pager 2>$null
-    $ErrorActionPreference = $prev
-    foreach ($line in @($out)) { if ([string]$line -match '^-- cursor: (.+)$') { return $Matches[1].Trim() } }
-    return $null
+    return (Get-LlmUsageCursorFromLogLines -Lines (Get-TestGatewayLogLines -Target $target -Tail 50))
 }
 
 # Get-LlmUsage — die usage-Zeilen nach dem Cursor (ohne Cursor: alle) als Objekte, aelteste zuerst.
 function Get-LlmUsage {
     param([Parameter(Mandatory)][string]$Container, [string]$AfterCursor)
     $target = Get-TestN8nTarget -Container $Container
-    if ($target.Runtime -eq 'compose') {
-        return (Select-LlmUsageFromLogLines -Lines (Get-TestGatewayLogLines -Target $target -Since $AfterCursor) -AfterCursor $AfterCursor)
-    }
-    $jArgs = @('exec', $Container, 'journalctl', '-u', $script:LlmGatewayUnit, '-o', 'cat', '--no-pager')
-    if ($AfterCursor) { $jArgs += "--after-cursor=$AfterCursor" }
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    $out = & docker @jArgs 2>$null
-    $ErrorActionPreference = $prev
-    $rows = @()
-    foreach ($line in @($out)) {
-        $s = [string]$line
-        if ($s -notmatch '"ev":"usage"') { continue }
-        try { $rows += ($s | ConvertFrom-Json) } catch { }
-    }
-    return $rows
+    return (Select-LlmUsageFromLogLines -Lines (Get-TestGatewayLogLines -Target $target -Since $AfterCursor) -AfterCursor $AfterCursor)
 }
 
 # Get-LlmPriceTable — n8n_model_id -> pricing_usd_per_mtok aus dem Modell-Register (SSOT packages/core/seed/ai_models.json).
@@ -671,7 +623,7 @@ function Write-LlmCostReport {
         $tot.req, $tot.cost, $tot.nocache, $save, $hit) -ForegroundColor Green
     Write-Host ("  Erste Anfrage des Laufs: Cache gelesen {0:N0} / geschrieben {1:N0} Token ({2})" -f `
         [double]$first.cache_read_input_tokens, [double]$first.cache_creation_input_tokens, $first.model) -ForegroundColor DarkGray
-    if ($tot.fallback -gt 0) { Write-Host "  WARNUNG: $($tot.fallback) Anfrage(n) liefen OHNE Caching (Anthropic lehnte die Haltepunkte ab) — journalctl -u $script:LlmGatewayUnit" -ForegroundColor Yellow }
+    if ($tot.fallback -gt 0) { Write-Host "  WARNUNG: $($tot.fallback) Anfrage(n) liefen OHNE Caching (Anthropic lehnte die Haltepunkte ab) — docker logs <projekt>-gateway" -ForegroundColor Yellow }
     if ($tot.unpriced -gt 0) { Write-Host "  HINWEIS: $($tot.unpriced) Anfrage(n) ohne Preis — Summe unvollstaendig." -ForegroundColor Yellow }
     $line = [ordered]@{ t = (Get-Date).ToUniversalTime().ToString('o'); label = $Label; requests = $tot.req
         cost_usd = [Math]::Round($tot.cost, 4); nocache_usd = [Math]::Round($tot.nocache, 4); savings_pct = [Math]::Round($save, 1)
@@ -743,7 +695,7 @@ function Get-MaxExecId {
 # Test-TestCronHarness: $true, wenn das Substrat den Eingang hat (aelteres Substrat -> Zeitplan-Weg des Aufrufers).
 function Test-TestCronHarness {
     param([Parameter(Mandatory)][string]$BridgeUrl, [Parameter(Mandatory)][string]$ApiKey)
-    $wf = (Invoke-RestMethod -Uri "$BridgeUrl/api/v1/workflows?limit=250" -Headers @{ 'X-N8N-API-KEY' = $ApiKey } -Method Get).data
+    $wf = (Get-N8nWorkflowList -Get { param($p) Invoke-RestMethod -Uri "$BridgeUrl/api/v1/$p" -Headers @{ 'X-N8N-API-KEY' = $ApiKey } -Method Get }).data
     return $null -ne ($wf | Where-Object { $_.name -eq 'core.cron_run.test_harness' -and $_.active })
 }
 function Start-TestCron {
@@ -763,7 +715,7 @@ function Start-TestCron {
 function Resolve-OrchestratorIngress {
     param([Parameter(Mandatory)][string]$BridgeUrl, [Parameter(Mandatory)][string]$ApiKey)
     $headers = @{ 'X-N8N-API-KEY' = $ApiKey }
-    $wfList = Invoke-RestMethod -Uri "$BridgeUrl/api/v1/workflows?limit=200" -Headers $headers -Method Get
+    $wfList = Get-N8nWorkflowList -Get { param($p) Invoke-RestMethod -Uri "$BridgeUrl/api/v1/$p" -Headers $headers -Method Get }
     $orchWf = $wfList.data | Where-Object { $_.name -eq 'agent.orchestrator.main_route' } | Select-Object -First 1
     if (-not $orchWf) { throw "Workflow 'agent.orchestrator.main_route' nicht gefunden (Substrat deployt?)." }
     $orchDetail = Invoke-RestMethod -Uri "$BridgeUrl/api/v1/workflows/$($orchWf.id)" -Headers $headers -Method Get
@@ -1136,7 +1088,7 @@ function Complete-TestCaseTeardown {
 # Chat-Memory je Case. Dazu fuer jedes Ziel die Fixtures + abgeschlossenes Onboarding (idempotent; die Agenten-
 # Eingangs-Gates leiten sonst auf /onboarding um, der Monitor braucht die FX-Kurse); ein Case kann den
 # Haushalts-Onboarding-Zustand per "onboarding" ueberschreiben (Set-TestHouseholdOnboarding).
-# Das Substrat traegt immer alle Pakete (bootstrap_test_n8n.ps1 --packages all) — der Seed setzt sie voraus.
+# Der Verbund traegt immer alle Pakete (Antwort-Datei --profile dev, bootstrap_test_stack.ps1) — der Seed setzt sie voraus.
 function Initialize-AgentTestState {
     param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][string]$RepoRoot)
     Clear-HitlPending -Container $Container

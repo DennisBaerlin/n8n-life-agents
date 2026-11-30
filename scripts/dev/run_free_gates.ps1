@@ -4,29 +4,26 @@
 #
 # Die eine Adresse fuer "freie Gates auf dem Gesamtstand" (/coordinate): richtige Reihenfolge ([Substrat] -> Mocks llm, telegram, paperless -> Suiten aus $Gates; db_test im Eltern-Prozess), alle Mocks,
 # jede Suite einzeln geloggt, Zusammenfassung am Ende. Bezahlte Suiten laufen hier nie (Owner-Fenster).
-# retire/move halten n8n im Substrat voruebergehend an (seriell innerhalb ihrer Gruppe, nie gleichzeitig mit anderen Suiten desselben Substrats).
-# Unterbau: -Runtime classic|compose (ohne Angabe N8NTEST_RUNTIME, ohne Wert classic; Get-TestSuiteRuntime). classic = systemd-Substrat
-# (bootstrap_test_n8n.ps1), compose = Docker-Verbund (bootstrap_test_stack.ps1, braucht N8NTEST_STACK_PORTS; -Reset = Schnappschuss,
-# als CI-Kind mit GITHUB_ACTIONS=true kalt ohne Schnappschuss (-NoSnapshot); -Cold = vorher -Down). Der Wert geht als N8NTEST_RUNTIME
-# an jede Suite (nur um den Aufruf) und als -Runtime an Kind-Prozesse.
+# Unterbau: Docker-Verbund (bootstrap_test_stack.ps1, braucht N8NTEST_STACK_PORTS; -Reset = Schnappschuss, als CI-Kind mit
+# GITHUB_ACTIONS=true kalt ohne Schnappschuss (-NoSnapshot); -Cold = vorher -Down).
 # Voraussetzung: .env im Checkout (TEST_HARNESS_SECRET u. a.; ein frischer Worktree hat keine, CI legt sie mit new_ci_env.ps1 an).
 # Fallen bei Handarbeit: fehlende Mock-Vorbedingung (infra_test braucht mock_paperless), ein aus Bash
 # uebergebenes -WriteTools kommt als ein String an, und eine psql-NOTICE bricht unter *>-Umleitung ab.
 #
 # Parallel: -Parallel verteilt die Substrat-Suiten auf zwei Substrate
-# (das eigene + <N8NTEST_CONTAINER>-b auf Port +1; im Verbund bekommt -b die obere Haelfte von N8NTEST_STACK_PORTS, darum dort
+# (das eigene + <N8NTEST_CONTAINER>-b auf Port +1; -b bekommt die obere Haelfte von N8NTEST_STACK_PORTS, darum dort
 # mindestens vier Ports), je ein Kind-Prozess mit eigenen Mocks und eigener Zustandsdatei
 # (.local/n8ntest_state.<container>.json, Get-TestN8nStateFile); db_test laeuft derweil im Eltern-Prozess. Die Gruppen
-# sind nach Dauer balanciert ($GroupA/$GroupB). Belegt beide Substrat-Plaetze (Limit 2) nur fuer den Lauf: das
+# sind nach Dauer balanciert ($GroupA/$GroupB). Belegt zwei Substrat-Plaetze nur fuer den Lauf: das
 # zweite Substrat baut jeder -Parallel-Lauf frisch auf (auch ohne -Reset) und am Ende wieder ab.
 #
 # Usage (eigene Container, Pflicht — nie die geteilten Defaults):
-#   $env:N8NTEST_CONTAINER='n8ntest-xx'; $env:N8NTEST_PORT='57xx'; $env:DBTEST_CONTAINER='dbtest-xx'; $env:DBTEST_PG_PORT='554xx'
-#   .\scripts\dev\run_free_gates.ps1                    # gegen das laufende Substrat
-#   .\scripts\dev\run_free_gates.ps1 -Reset             # Substrat vorher frisch (Basis-Image)
-#   .\scripts\dev\run_free_gates.ps1 -Reset -Parallel   # zwei Substrate parallel (schnellster Komplettlauf)
-#   .\scripts\dev\run_free_gates.ps1 -Reset -Cold       # vorher kalt (nur wenn der Install-Kern geaendert wurde)
-#   $env:N8NTEST_STACK_PORTS='57xx0-57xx9'; .\scripts\dev\run_free_gates.ps1 -Runtime compose -Reset   # auf dem Docker-Verbund
+#   $env:N8NTEST_CONTAINER='stackxx'; $env:N8NTEST_PORT='57xx'; $env:N8NTEST_STACK_PORTS='57xx0-57xx9'
+#   $env:DBTEST_CONTAINER='dbtest-xx'; $env:DBTEST_PG_PORT='554xx'
+#   .\scripts\dev\run_free_gates.ps1                    # gegen den laufenden Verbund
+#   .\scripts\dev\run_free_gates.ps1 -Reset             # Verbund vorher frisch (Schnappschuss, sonst kalt)
+#   .\scripts\dev\run_free_gates.ps1 -Reset -Parallel   # zwei Verbuende parallel (schnellster Komplettlauf)
+#   .\scripts\dev\run_free_gates.ps1 -Reset -Cold       # vorher abbauen, dann kalt installieren (Install-Kern geaendert)
 # Exit-Code = Anzahl roter Suiten (0 = alles gruen). Logs: $env:TEMP\free_gate_<N8NTEST_CONTAINER>_<suite>.log
 # (je Container benannt: den TEMP-Ordner teilen alle Sessions desselben Windows-Nutzers).
 # Sperre: .local/run_free_gates.lock (PID, Container); ein zweiter Lauf bricht ab, solange der erste lebt (db_test.ps1 prueft dieselbe Datei).
@@ -45,7 +42,6 @@ param(
     [switch]$Cold,
     [switch]$Parallel,
     [switch]$Child,
-    [ValidateSet('classic', 'compose')][string]$Runtime,
     [string[]]$Suites,
     [string]$ResultFile,
     [switch]$ListSuites,
@@ -63,15 +59,10 @@ $Suites = @($Suites | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Tri
 
 . (Join-Path $RepoRoot 'scripts\lib\test_stack.ps1')
 . (Join-Path $RepoRoot 'scripts\lib\substrate_reservations.ps1')
-# Kleingeschrieben: ValidateSet nimmt 'Compose' an, Get-TestSuiteRuntime in den Suiten vergleicht case-sensitiv. Gesetzt wird
-# N8NTEST_RUNTIME nur um jeden Suiten-Aufruf (Invoke-Gate) und als -Runtime an Kind-Prozesse, nie dauerhaft in der Shell des Aufrufers.
-$Runtime = if ($Runtime) { $Runtime.ToLowerInvariant() } else { Get-TestSuiteRuntime }
-
-# Eigene Container sind Pflicht (Root-CLAUDE.md *Scripts*): ohne die vier Variablen liefe alles gegen die geteilten
+# Eigene Container sind Pflicht (Root-CLAUDE.md *Scripts*): ohne die Variablen liefe alles gegen die geteilten
 # Defaults und risse fremde Substrate ab.
-$missing = @('N8NTEST_CONTAINER', 'N8NTEST_PORT', 'DBTEST_CONTAINER', 'DBTEST_PG_PORT') |
+$missing = @('N8NTEST_CONTAINER', 'N8NTEST_PORT', 'N8NTEST_STACK_PORTS', 'DBTEST_CONTAINER', 'DBTEST_PG_PORT') |
     Where-Object { [string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($_)) }
-if ($Runtime -eq 'compose' -and -not $env:N8NTEST_STACK_PORTS) { $missing = @($missing) + 'N8NTEST_STACK_PORTS' }
 if ($missing -and -not ($ListSuites -or $ListJobs)) { throw "Eigene Test-Container setzen, fehlt: $($missing -join ', ') (siehe Usage im Skript-Kopf)." }
 
 # --- Die Substrat-Suiten (Reihenfolge = Laufreihenfolge je Gruppe) ------------------------------------------------
@@ -80,7 +71,7 @@ $Gates = [ordered]@{
     # Nur fuer den Schnitt der CI-Stuecke unten; die echte Dauer misst der Schluss-Job job-budget (scripts/ci_job_budget.ps1).
     release_fetch = @{ Min = 0.1; Script = 'scripts\dev\release_fetch_test.ps1' }   # Release-Download gegen Mock-GitHub (nur Container)
     reachability  = @{ Min = 0.6; Script = 'scripts\dev\reachability_test.ps1' }   # Geraete-Erreichbarkeit IPv4/IPv6 gegen Mock (nur Container)
-    runtime       = @{ Min = 2.7; Script = 'scripts\dev\runtime_test.ps1' }   # Betriebsart-Naht systemd/compose, Antwort-Datei, Telegram-Pruefung (nur Container)
+    runtime       = @{ Min = 2.7; Script = 'scripts\dev\runtime_test.ps1' }   # Docker-Naht des Installers, Antwort-Datei, Telegram-Pruefung (nur Container)
     # Suiten mit Endung _<n> sind Teile einer Suite (je ein CI-Job auf eigenem Substrat, lokal nacheinander); zusammen jeder Fall
     # eines Laufs ohne Teil (Faelle, die die Ausgaben pruefen, je Teil). -Suites <name> faehrt alle Teile.
     # backup: Abschnitte von tests/backup/cases.sh (1 E, 2 R, 3 P, 4 + 9 V, 5 S B, 6 N, 7 K U, 8 F; Abhaengigkeiten dort).
@@ -94,8 +85,6 @@ $Gates = [ordered]@{
     backup_7      = @{ Min = 2.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '7' } }
     backup_8      = @{ Min = 1.5; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '8' } }
     n8n_patch     = @{ Min = 0.1; Script = 'scripts\dev\n8n_patch_test.ps1' }   # n8n-Korrektur Bestaetigungs-Karten gegen das installierte n8n (nur Container)
-    retire        = @{ Min = 1.3; Script = 'scripts\dev\retire_test.ps1' }   # Umzug: `lifeagents retire` (haelt n8n voruebergehend an; Mock-Telegram)
-    move          = @{ Min = 3.3; Script = 'scripts\dev\move_test.ps1' }   # Umzug: `lifeagents move`/`config import` (wie retire)
     infra        = @{ Min = 0.6; Script = 'scripts\infra_test.ps1' }
     hitl_gate     = @{ Min = 5.2; Script = 'scripts\dev\hitl_gate_test.ps1' }
     cron_text     = @{ Min = 3.9; Script = 'scripts\dev\cron_text_test.ps1' }
@@ -135,7 +124,7 @@ $GroupA = @('infra', 'cron_text', '|', 'bot_menu', 'update_chat', '|', 'llm_gate
 $GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'backup_9', '|', 'runtime', '|',
             'backup_5', '|', 'backup_6', '|', 'backup_7', 'backup_8', 'n8n_patch', 'bot_profile_photo', '|', 'hitl_gate', '|', 'mr_estate',
             'mr_orch_1', '|', 'mr_orch_2', '|', 'mr_orch_3', '|', 'real_ingress_1', '|', 'real_ingress_2', '|', 'real_ingress_3', '|',
-            'app_endpoint', 'monitor_probe', 'plan_rollout', '|', 'conversation_1', '|', 'conversation_2', '|', 'retire', 'move')
+            'app_endpoint', 'monitor_probe', 'plan_rollout', '|', 'conversation_1', '|', 'conversation_2')
 # Obergrenze je Stueck in Minuten reiner Pruefzeit (Summe Min): mit ~2 Min Ruestzeit bleibt jeder Job unter der Sperr-Grenze von
 # job-budget (10 Min). Ein Stueck darueber bricht -ListJobs und jeden Lauf ab: dann teilen. -ChunkBudgetMin nur fuer den Selbsttest.
 if (-not $ChunkBudgetMin) { $ChunkBudgetMin = 5.5 }
@@ -190,7 +179,7 @@ $Filtered = ($Suites.Count -gt 0 -and -not $Child)
 $Planned = if ($Filtered) { @($Suites) } else { @($Gates.Keys) }
 if ($ListPlan) { ConvertTo-Json -InputObject @($Planned) -Compress; exit 0 }
 # Vor der Sperre: ein Abbruch hier liesse sonst die Sperrdatei liegen.
-$ranges = if ($Parallel -and -not $Child -and $Runtime -eq 'compose') { Split-StackPortRange $env:N8NTEST_STACK_PORTS ([int]$env:N8NTEST_PORT) } else { @($null, $null) }
+$ranges = if ($Parallel -and -not $Child) { Split-StackPortRange $env:N8NTEST_STACK_PORTS ([int]$env:N8NTEST_PORT) } else { @($null, $null) }
 
 # Vorab-Pruefung: ein frischer Worktree hat keine .env (gitignored). Ohne sie wuerden Substrat-Aufbau und fast jede Suite
 # einzeln rot (TEST_HARNESS_SECRET fehlt) -- eine klare Meldung vorn ersetzt die vielen roten Suiten. In CI legt new_ci_env.ps1 sie an.
@@ -221,11 +210,10 @@ function Invoke-Gate {
     Write-Host ("==> {0,-12} {1}" -f $Name, $Script) -ForegroundColor Cyan
     $start = Get-Date
     $prevEAP = $ErrorActionPreference; $ErrorActionPreference = 'Continue'   # native stderr der Suiten nicht als Abbruch werten
-    $prevRt = $env:N8NTEST_RUNTIME; $env:N8NTEST_RUNTIME = $Runtime
     try { & (Join-Path $RepoRoot $Script) @Params *> $log; $code = $LASTEXITCODE }
     # Ohne -Encoding: der Anhang nimmt dieselbe Standard-Kodierung wie `*>` (5.1 UTF-16, pwsh UTF-8); gemischt waere der Grund unlesbar.
     catch { $_ | Out-File -FilePath $log -Append; $code = 99 }
-    finally { $ErrorActionPreference = $prevEAP; $env:N8NTEST_RUNTIME = $prevRt }
+    finally { $ErrorActionPreference = $prevEAP }
     if ($null -eq $code) { $code = 0 }
     $summary = (Select-String -Path $log -Pattern 'bestanden|FAIL' -ErrorAction SilentlyContinue | Select-Object -Last 1).Line
     $results.Add([pscustomobject]@{ Suite = $Name; Substrat = $env:N8NTEST_CONTAINER; Ok = ($code -eq 0); Exit = $code
@@ -234,15 +222,14 @@ function Invoke-Gate {
     Write-Host ("    exit={0}  {1}" -f $code, "$summary".Trim()) -ForegroundColor $color
 }
 
-# Substrat frisch aufbauen (Gate 'substrat'); $false = rot. Im Verbund heisst -Cold: vorher abbauen (der Bootstrap installiert
+# Substrat frisch aufbauen (Gate 'substrat'); $false = rot. -Cold heisst: vorher abbauen (der Bootstrap installiert
 # dann kalt und legt einen neuen Schnappschuss an), -Reset allein spielt den Schnappschuss zurueck.
-$BootScript = if ($Runtime -eq 'compose') { 'scripts\dev\bootstrap_test_stack.ps1' } else { 'scripts\dev\bootstrap_test_n8n.ps1' }
+$BootScript = 'scripts\dev\bootstrap_test_stack.ps1'
 function Invoke-SubstrateBoot {
     $boot = @{ Reset = $true }
     # Ein CI-Runner ist ein Wegwerf-Rechner: einen Schnappschuss spielte dort niemand zurueck (keine Suite setzt selbst zurueck).
-    if ($Runtime -eq 'compose' -and $Child -and $env:GITHUB_ACTIONS -eq 'true') { $boot['NoSnapshot'] = $true }
-    if ($Cold -and $Runtime -eq 'compose') { Invoke-Gate 'abbau' $BootScript @{ Down = $true }; if (-not $results[-1].Ok) { return $false } }
-    elseif ($Cold) { $boot['Cold'] = $true }
+    if ($Child -and $env:GITHUB_ACTIONS -eq 'true') { $boot['NoSnapshot'] = $true }
+    if ($Cold) { Invoke-Gate 'abbau' $BootScript @{ Down = $true }; if (-not $results[-1].Ok) { return $false } }
     Invoke-Gate 'substrat' $BootScript $boot
     if ($results[-1].Ok) { return $true }
     Write-Host "Substrat-Aufbau rot -> Abbruch (Log: $env:TEMP\free_gate_$($env:N8NTEST_CONTAINER)_substrat.log)" -ForegroundColor Red
@@ -268,9 +255,9 @@ function Invoke-SubstrateSuites([string[]]$Names) {
 if ($Child) {
     [void](Invoke-SubstrateSuites $Suites)
     [System.IO.File]::WriteAllText($ResultFile, ($results | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding($false)))
-    # Vergleich klassisch/Verbund (kein SKIP nur wegen des Unterbaus): SKIP-Zeilen je Suite, case-sensitiv nur die Marken der Suiten
+    # SKIP-Zeilen je Suite (ein SKIP faellt in der Job-Zusammenfassung auf), case-sensitiv nur die Marken der Suiten
     # ('SKIP', 'uebersprungen'), nicht 'skipping' aus npm/docker; Aufbau und Attrappen zaehlen nicht.
-    $md = @("### $Runtime`: $($Suites -join ',')", '', '| Schritt | Minuten | ok | SKIP-Zeilen |', '|---|---|---|---|') + @($results | ForEach-Object {
+    $md = @("### $($Suites -join ',')", '', '| Schritt | Minuten | ok | SKIP-Zeilen |', '|---|---|---|---|') + @($results | ForEach-Object {
         $log = Join-Path $env:TEMP "free_gate_$($env:N8NTEST_CONTAINER)_$($_.Suite).log"
         $skip = if ($_.Suite -match '^(substrat|abbau|mock_)' -or -not (Test-Path $log)) { '-' } else { @(Select-String -Path $log -Pattern 'SKIP|uebersprungen' -CaseSensitive).Count }
         "| $($_.Suite) | $($_.Minuten) | $($_.Ok) | $skip |" })
@@ -280,10 +267,10 @@ if ($Child) {
 }
 
 if ($Parallel) {
-    # Zweites Substrat: eigenes Container-Paar aus dem Namen/Port des ersten (nie geteilte Defaults); im Verbund dazu die Spanne
+    # Zweites Substrat: eigenes Projekt aus dem Namen/Port des ersten (nie geteilte Defaults), dazu die Spanne
     # des Kerns geteilt (Split-StackPortRange), damit die zwei Verbuende nie um einen Port konkurrieren.
     $b = "$($env:N8NTEST_CONTAINER)-b"; $bPort = [string]([int]$env:N8NTEST_PORT + 1)
-    # Belegte Plaetze beider Unterbauten (Container und Verbund-Volumes), nicht nur die klassischen Container.
+    # Belegte Plaetze aller laufenden Verbuende (Get-RunningSubstrates).
     $others = @(Get-RunningSubstrates | ForEach-Object { $_.Name } | Where-Object { $_ -and $_ -ne $env:N8NTEST_CONTAINER -and $_ -ne $b })
     if ($others.Count -gt 0) {
         Remove-Item $lock -Force -ErrorAction SilentlyContinue
@@ -297,16 +284,16 @@ if ($Parallel) {
         $res = Join-Path $env:TEMP "free_gates_$($spec.C)_results.json"; Remove-Item $res -Force -ErrorAction SilentlyContinue
         $out = Join-Path $env:TEMP "free_gates_$($spec.C)_child.log"
         # PS 5.1 Start-Process verbindet -ArgumentList ungequotet mit Leerzeichen -> Pfade selbst quoten (TEMP/Repo mit Leerzeichen).
-        $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"", '-Child', '-Runtime', $Runtime, '-Suites', ($spec.S -join ','), '-ResultFile', "`"$res`"")
+        $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"", '-Child', '-Suites', ($spec.S -join ','), '-ResultFile', "`"$res`"")
         if ($spec.R) { $argv += '-Reset' }; if ($Cold) { $argv += '-Cold' }
         $prevC = $env:N8NTEST_CONTAINER; $prevP = $env:N8NTEST_PORT; $prevK = $env:N8NTEST_STACK_PORTS
         $env:N8NTEST_CONTAINER = $spec.C; $env:N8NTEST_PORT = $spec.P   # vom Kind-Prozess geerbt
-        if ($spec.K) { $env:N8NTEST_STACK_PORTS = $spec.K }
+        $env:N8NTEST_STACK_PORTS = $spec.K
         $proc = Start-Process -FilePath $ps -ArgumentList ($argv -join ' ') -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError "$out.err"
         $env:N8NTEST_CONTAINER = $prevC; $env:N8NTEST_PORT = $prevP; $env:N8NTEST_STACK_PORTS = $prevK
         $children += @{ Proc = $proc; Result = $res; Container = $spec.C; Log = $out }
         Write-Host ("==> Kind {0} (Port {1}): {2}" -f $spec.C, $spec.P, ($spec.S -join ', ')) -ForegroundColor Cyan
-        Start-Sleep -Seconds 5   # versetzt starten: zwei gleichzeitige docker run/Basis-Image-Pruefungen kollidieren sonst
+        Start-Sleep -Seconds 5   # versetzt starten: zwei gleichzeitige Abbild-Bauten und docker run kollidieren sonst
     }
     Invoke-Gate 'db' 'scripts\db_test.ps1'   # derweil im Eltern-Prozess (eigener DB-Container)
     foreach ($c in $children) {
@@ -323,7 +310,7 @@ if ($Parallel) {
     # Zweites Substrat abbauen: sonst hielte es bis Session-Ende einen der zwei globalen Plaetze (Wait-SubstrateSlot anderer
     # Sessions liefe ins Parallel-Limit). Das eigene bleibt stehen (wie im seriellen Lauf, fuer Nachtests).
     $prevC = $env:N8NTEST_CONTAINER; $prevP = $env:N8NTEST_PORT; $prevK = $env:N8NTEST_STACK_PORTS
-    $env:N8NTEST_CONTAINER = $b; $env:N8NTEST_PORT = $bPort; if ($ranges[1]) { $env:N8NTEST_STACK_PORTS = $ranges[1] }
+    $env:N8NTEST_CONTAINER = $b; $env:N8NTEST_PORT = $bPort; $env:N8NTEST_STACK_PORTS = $ranges[1]
     try { & (Join-Path $RepoRoot $BootScript) -Down | Out-Null }
     catch { Write-Host "Abbau $b fehlgeschlagen: $_ -- von Hand: $(Split-Path -Leaf $BootScript) -Down (N8NTEST_CONTAINER=$b)" -ForegroundColor Yellow }
     finally { $env:N8NTEST_CONTAINER = $prevC; $env:N8NTEST_PORT = $prevP; $env:N8NTEST_STACK_PORTS = $prevK }

@@ -8,9 +8,7 @@
 #   relink            Bot wieder mit DIESER Installation verbinden: Orchestrator abmelden + neu veroeffentlichen (n8n ruft dann
 #                     setWebhook; ein Neustart von n8n tut das nicht), danach getWebhookInfo gegen die eigene Domain pruefen.
 #                     Nur auf Zuruf, nie im Hintergrund: zwei Systeme mit demselben Bot nahmen ihn sich sonst gegenseitig weg.
-#                     Umzug: retire gibt den Webhook frei, erst die neue Maschine verbindet; eine stillgelegte Installation
-#                     lehnt relink ab (lifeagents.tpl _retired_allows). Schon verbunden = nichts tun (ein Re-Publish verwirft
-#                     bei Telegram wartende Nachrichten).
+#                     Schon verbunden = nichts tun (ein Re-Publish verwirft bei Telegram wartende Nachrichten).
 # Exit: 0 = Webhook gelost oder nichts zu loesen (kein Bot-Schluessel); 1 = Telegram nicht erreichbar/abgelehnt
 #   (Grund auf stderr, nie der Schluessel); 2 = unbekanntes Verb. Die App wertet nur 0 gegen != 0 aus.
 #   relink: 0 = verbunden oder schon verbunden; 1 = Voraussetzung fehlt, n8n oder Telegram lehnt ab.

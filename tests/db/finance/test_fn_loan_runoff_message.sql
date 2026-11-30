@@ -21,7 +21,7 @@ DECLARE
 BEGIN
   INSERT INTO core.ui_texts (key, lang, text, package) VALUES
     ('finance.dialog.loan_end_title_full', 'de', '🎉 Dein Kredit „{name}“{lender} ist bald abbezahlt.', 'finance'),
-    ('finance.dialog.loan_end_title_final', 'de', '📅 Dein Kredit „{name}“{lender} ist bald abbezahlt. Die letzte Rate am {date} ist größer: {amount}.', 'finance'),
+    ('finance.dialog.loan_end_title_final', 'de', '📅 Dein Kredit „{name}“{lender} ist bald abbezahlt. Die letzte Rate am {date} ist größer als die übrigen Raten: {amount}.', 'finance'),
     ('finance.dialog.loan_end_lender', 'de', ' bei {lender}', 'finance'),
     ('finance.dialog.loan_end_rates', 'de', 'Noch {count} Raten, die letzte am {date}{last}.', 'finance'),
     ('finance.dialog.loan_end_rate_one', 'de', 'Nur noch eine Rate, am {date}{last}.', 'finance'),
@@ -29,8 +29,8 @@ BEGIN
     ('finance.dialog.loan_end_free', 'de', 'Ab {month} fällt die Rate weg: Du hast dann jeden Monat {amount} mehr zur Verfügung.', 'finance'),
     ('finance.dialog.loan_end_free_after', 'de', 'Danach fällt die Rate weg: Du hast dann jeden Monat {amount} mehr zur Verfügung.', 'finance'),
     ('finance.dialog.loan_end_final_covered', 'de', 'Stand heute liegen auf deinen Konten {free}, die nicht für Sparziele oder den Notgroschen verplant sind – das reicht für die letzte Rate.', 'finance'),
-    ('finance.dialog.loan_end_final_missing', 'de', 'Stand heute liegen auf deinen Konten {free}, die nicht für Sparziele oder den Notgroschen verplant sind. Für die letzte Rate fehlen noch {missing}. Ich zeige dir, was möglich ist.', 'finance'),
-    ('finance.dialog.loan_end_final_none', 'de', 'Stand heute ist das Geld auf deinen Konten schon für Sparziele oder den Notgroschen verplant. Für die letzte Rate fehlen noch {missing}. Ich zeige dir, was möglich ist.', 'finance'),
+    ('finance.dialog.loan_end_final_missing', 'de', 'Stand heute liegen auf deinen Konten {free}, die nicht für Sparziele oder den Notgroschen verplant sind. Für die letzte Rate fehlen noch {missing}. Tippe auf „Letzte Rate planen“, dann zeige ich dir, was möglich ist.', 'finance'),
+    ('finance.dialog.loan_end_final_none', 'de', 'Stand heute ist das Geld auf deinen Konten schon für Sparziele oder den Notgroschen verplant. Für die letzte Rate fehlen noch {missing}. Tippe auf „Letzte Rate planen“, dann zeige ich dir, was möglich ist.', 'finance'),
     ('finance.dialog.loan_end_btn_full', 'de', 'Wohin mit dem Geld?', 'finance'),
     ('finance.dialog.loan_end_btn_final', 'de', 'Letzte Rate planen', 'finance'),
     ('core.reminders.btn_off', 'de', '🔕 Solche Erinnerungen ausschalten', 'core'),
@@ -56,8 +56,8 @@ BEGIN
     ('finance.dialog.loan_end_free', 'ko', '{month}부터 상환금이 없어져요. 그러면 매월 {amount}을(를) 더 쓸 수 있어요.', 'finance'),
     ('finance.dialog.loan_end_free_after', 'ko', '그 후에는 상환금이 없어져요. 그러면 매월 {amount}을(를) 더 쓸 수 있어요.', 'finance'),
     ('finance.dialog.loan_end_final_covered', 'ko', '오늘 기준으로 계좌에 저축 목표나 비상금으로 정해 두지 않은 돈이 {free} 있어요. 마지막 상환금을 내기에 충분해요.', 'finance'),
-    ('finance.dialog.loan_end_final_missing', 'ko', '오늘 기준으로 계좌에 저축 목표나 비상금으로 정해 두지 않은 돈이 {free} 있어요. 마지막 상환금을 내려면 {missing}이(가) 더 필요해요. 가능한 방법을 보여 드릴게요.', 'finance'),
-    ('finance.dialog.loan_end_final_none', 'ko', '오늘 기준으로 계좌의 돈은 이미 저축 목표나 비상금으로 정해져 있어요. 마지막 상환금을 내려면 {missing}이(가) 더 필요해요. 가능한 방법을 보여 드릴게요.', 'finance'),
+    ('finance.dialog.loan_end_final_missing', 'ko', '오늘 기준으로 계좌에 저축 목표나 비상금으로 정해 두지 않은 돈이 {free} 있어요. 마지막 상환금을 내려면 {missing}이(가) 더 필요해요. „마지막 상환 계획하기“를 누르면 가능한 방법을 보여 드릴게요.', 'finance'),
+    ('finance.dialog.loan_end_final_none', 'ko', '오늘 기준으로 계좌의 돈은 이미 저축 목표나 비상금으로 정해져 있어요. 마지막 상환금을 내려면 {missing}이(가) 더 필요해요. „마지막 상환 계획하기“를 누르면 가능한 방법을 보여 드릴게요.', 'finance'),
     ('finance.dialog.loan_end_btn_full', 'ko', '이 돈은 어디에 둘까요?', 'finance'),
     ('finance.dialog.loan_end_btn_final', 'ko', '마지막 상환 계획하기', 'finance'),
     ('core.reminders.btn_off', 'ko', '🔕 이런 알림 끄기', 'core'),
@@ -129,16 +129,16 @@ BEGIN
   r := finance.fn_loan_runoff(v_id, t);
   m := finance.fn_loan_runoff_message(jsonb_build_object('loan_id', v_id, 'lang', 'de', 'on', t));
   v_exp := '📅 Dein Kredit „__lrm_schluss__“ bei Musterbank ist bald abbezahlt. Die letzte Rate am ' || to_char(t + 10, 'DD.MM.YYYY')
-        || ' ist größer: ' || core.fn_fmt_money((r->>'last_amount')::numeric, 'EUR', 'de') || '.' || E'\n'
+        || ' ist größer als die übrigen Raten: ' || core.fn_fmt_money((r->>'last_amount')::numeric, 'EUR', 'de') || '.' || E'\n'
         || CASE WHEN (r->>'final_missing_eur')::numeric <= 0
                 THEN 'Stand heute liegen auf deinen Konten ' || core.fn_fmt_money((r->>'free_eur')::numeric, 'EUR', 'de')
                      || ', die nicht für Sparziele oder den Notgroschen verplant sind – das reicht für die letzte Rate.'
                 WHEN (r->>'free_eur')::numeric > 0
                 THEN 'Stand heute liegen auf deinen Konten ' || core.fn_fmt_money((r->>'free_eur')::numeric, 'EUR', 'de')
                      || ', die nicht für Sparziele oder den Notgroschen verplant sind. Für die letzte Rate fehlen noch '
-                     || core.fn_fmt_money((r->>'final_missing_eur')::numeric, 'EUR', 'de') || '. Ich zeige dir, was möglich ist.'
+                     || core.fn_fmt_money((r->>'final_missing_eur')::numeric, 'EUR', 'de') || '. Tippe auf „Letzte Rate planen“, dann zeige ich dir, was möglich ist.'
                 ELSE 'Stand heute ist das Geld auf deinen Konten schon für Sparziele oder den Notgroschen verplant. Für die letzte Rate fehlen noch '
-                     || core.fn_fmt_money((r->>'final_missing_eur')::numeric, 'EUR', 'de') || '. Ich zeige dir, was möglich ist.' END || E'\n'
+                     || core.fn_fmt_money((r->>'final_missing_eur')::numeric, 'EUR', 'de') || '. Tippe auf „Letzte Rate planen“, dann zeige ich dir, was möglich ist.' END || E'\n'
         || 'Danach fällt die Rate weg: Du hast dann jeden Monat 100,00 € mehr zur Verfügung.';
   IF m->>'text' IS DISTINCT FROM v_exp
      OR m->>'ask_key' IS DISTINCT FROM (CASE WHEN (r->>'final_missing_eur')::numeric <= 0 THEN 'finance.dialog.loan_end_btn_full' ELSE 'finance.dialog.loan_end_btn_final' END) THEN
@@ -156,6 +156,13 @@ BEGIN
   IF m->>'text' LIKE '%Stand heute%' OR array_length(string_to_array(m->>'text', E'\n'), 1) <> 2
      OR m->>'ask_key' <> 'finance.dialog.loan_end_btn_final' OR m->>'ask_label' <> 'Letzte Rate planen' THEN
     RAISE EXCEPTION 'FAIL [4c] ohne Kurs: %', m; END IF;
+  -- Kredit selbst in fremder Waehrung ohne Kurs (Owner-Entscheid): keine Geld-Zeile, Knopf Letzte Rate planen
+  UPDATE finance.accounts SET currency = 'CHF' WHERE id = (SELECT loan_account_id FROM finance.loans WHERE id = v_id);
+  UPDATE finance.accounts SET currency = 'EUR' WHERE name = '__lrm_chf__';   -- Luecke nur noch am Kredit selbst
+  m := finance.fn_loan_runoff_message(jsonb_build_object('loan_id', v_id, 'lang', 'de', 'on', t));
+  IF m->>'text' LIKE '%Stand heute%' OR m->>'ask_key' <> 'finance.dialog.loan_end_btn_final'
+     OR m->'buttons'->0->0->>'text' <> 'Letzte Rate planen' THEN
+    RAISE EXCEPTION 'FAIL [4d] Kredit in fremder Waehrung: %', m; END IF;
   RAISE NOTICE 'PASS [4] groessere letzte Rate';
 
   -- [5] Gedaechtnis-Struktur und unbekannter Kredit
@@ -174,6 +181,8 @@ BEGIN
   IF m IS DISTINCT FROM '{"ok": false, "reason": "not_ending"}'::jsonb THEN RAISE EXCEPTION 'FAIL [5c] pausiert: %', m; END IF;
   m := finance.fn_loan_runoff_message('{"loan_id": 999999, "lang": "de"}');
   IF m IS DISTINCT FROM '{"ok": false, "reason": "not_found"}'::jsonb THEN RAISE EXCEPTION 'FAIL [5d] unbekannt: %', m; END IF;
-  RAISE NOTICE 'PASS [5] Gedaechtnis, Knopf-Reihen, pausiert, unbekannt';
+  m := finance.fn_loan_runoff_message('{"loan_id": 999999, "lang": "de", "on": "kein Datum"}');
+  IF m->>'ok' <> 'false' OR m->>'code' IS DISTINCT FROM 'invalid_date' THEN RAISE EXCEPTION 'FAIL [5e] Stichtag unlesbar: %', m; END IF;
+  RAISE NOTICE 'PASS [5] Gedaechtnis, Knopf-Reihen, pausiert, unbekannt, Stichtag unlesbar';
 END $$;
 ROLLBACK;

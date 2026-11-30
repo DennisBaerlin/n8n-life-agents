@@ -3,17 +3,17 @@
 #
 # Aufruf: `bash doctor.sh` bzw. `lifeagents doctor`; am Ende von provision.sh laeuft es automatisch.
 # Standalone (eigenes `set -euo pipefail`); als Quelle gesourct (BASH_SOURCE != $0) startet main nicht.
-# Voraussetzungen: laeuft auch ohne root; Pruefungen, die root brauchen (Peer-Auth als postgres, 640-Env-Dateien,
-# nft-Tabelle), melden dann SKIP statt Fehl-ROT. Die Doktor-Pruefungen aendern nichts (Ausnahme: der
-# FritzBox-Weg `wan` im Docker-Verbund wird bei ausbleibender Antwort einmal neu gestartet).
+# Voraussetzungen: laeuft im master des Docker-Verbunds, auch ohne root; Pruefungen, die root brauchen (Datenbank als
+# Superuser, 640-Env-Dateien, Tick-Zustand), melden dann SKIP statt Fehl-ROT. Die Doktor-Pruefungen aendern nichts
+# (Ausnahme: der FritzBox-Weg `wan` wird bei ausbleibender Antwort einmal neu gestartet).
 # Ausgabe je Pruefung: [ OK ], [FAIL] (ROT), [WARN] und [SKIP] zaehlen nicht als Fehler.
 # Exit-Code = Anzahl ROT (0 = alles gruen, CI-/Gate-tauglich).
 #
 # Pruefungen (Gliederung = die `# ---`-Abschnitte in main): Platz, PostgreSQL + UTF-8, n8n + n8n-Korrekturen, Update im Chat
-# (Zeitgeber bzw. Tick-Schleife, Sicherung, Versionsnummer), LLM-Gateway, Bind + Firewall, Credential-Dubletten, Paket-Secrets,
-# Grund-Zugaenge, Env-Datei, Ingress (Orchestrator-Trigger, HTTPS, Telegram-Webhook, Bestaetigen im Chat, Mini-App), im Verbund
-# Pod und Tunnel; stillgelegt nur der Ruhezustand (_doctor_retired). Beim Ingress zaehlt das Ergebnis (Trigger aktiv +
-# oeffentliches HTTPS erreichbar), nicht welcher Proxy laeuft.
+# (Tick-Schleife, Release-Check, Sicherung, Versionsnummer), LLM-Gateway, Pod + Netz-Grenze (FritzBox-Weg), Credential-Dubletten,
+# Paket-Secrets, Grund-Zugaenge, Env-Datei, Ingress (Tunnel, Owner-chat_id, Orchestrator-Trigger, HTTPS, Telegram-Webhook,
+# Bestaetigen im Chat, Mini-App). Beim Ingress zaehlt das Ergebnis (Trigger aktiv + oeffentliches HTTPS erreichbar), nicht
+# welcher Proxy laeuft.
 # Test-Naehte: DOCTOR_PROC_ROOT (ersetzt /proc), DOCTOR_TS_TRIES, UPDATE_TICK_STATE, N8N_ENV_FILE.
 set -euo pipefail
 # UTF-8 unabhaengig von der System-Locale, auch bei direktem Aufruf auf einem LANG="C"-System.
@@ -22,8 +22,6 @@ export LANG=C.UTF-8 LC_ALL=C.UTF-8
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 . "$SCRIPT_DIR/lib/common.sh"
-# shellcheck source=lib/firewall.sh
-. "$SCRIPT_DIR/lib/firewall.sh"   # TRUSTED_PROXIES-Normalisierung + Set-Vergleich
 # shellcheck source=lib/n8n_patches.sh
 . "$SCRIPT_DIR/lib/n8n_patches.sh"   # n8n_patch_status (read-only): sind die n8n-Korrekturen aktiv?
 
@@ -113,7 +111,7 @@ _doctor_tick_step() {
   return 0
 }
 
-# _doctor_compose_tick — Docker-Verbund: lebt die Tick-Schleife des master (Ersatz der Update-Timer)? Ein offener
+# _doctor_compose_tick — lebt die Tick-Schleife des master (Update, Release-Check, Sicherung)? Ein offener
 #   master-Wechsel ohne laufenden Helfer, der aelter als 30 Minuten ist, haengt (lib/master_swap.sh).
 _doctor_compose_tick() {
   local st="${UPDATE_TICK_STATE:-/var/lib/lifeagents/update-tick.state}" last age swap=/var/lib/lifeagents/master-swap/state
@@ -183,10 +181,9 @@ _doctor_compose_backup_tick() {
   esac
 }
 
-# _doctor_compose_tunnel — Docker-Verbund, Weg Tunnel: laeuft tailscale, ist es angemeldet, laeuft die Anmeldung bald ab?
-#   Gleiche Einordnung (reach_ts_eval) und gleiche Zustandssaetze wie der klassische Weg (reach_cli_doctor), nur ueber den
-#   Container; im Verbund steht der Befehl mit dem master-Aufruf (rt_master_cli_hint) davor. Kurz nach einem Update legt der
-#   Installer tailscale neu an: war der Tunnel schon in Betrieb (DOMAIN = sein Name), wartet doctor bis DOCTOR_TS_TRIES x 2 s
+# _doctor_compose_tunnel — Weg Tunnel: laeuft tailscale, ist es angemeldet, laeuft die Anmeldung bald ab? Einordnung
+#   reach_ts_eval, Zustandssaetze reach_cli_state_text; vor jedem Befehl steht der master-Aufruf (rt_master_cli_hint).
+#   Kurz nach einem Update legt der Installer tailscale neu an: war der Tunnel schon in Betrieb (DOMAIN = sein Name), wartet doctor bis DOCTOR_TS_TRIES x 2 s
 #   auf "startet", bevor das ein Ausfall ist. Ohne Adresse (nie eingerichtet) ist "angemeldet fehlt noch" nur ein Hinweis:
 #   der Installer laeuft so regulaer durch (unattended, Anmeldung aufgeschoben); danach ist es ein Ausfall.
 _doctor_compose_tunnel() {
@@ -218,32 +215,7 @@ _doctor_compose_tunnel() {
   fi
 }
 
-# _doctor_node_stale — LXC, root: laeuft n8n oder der LLM-Gateway noch mit einem Node, dessen Datei apt ersetzt hat? Der
-#   Prozess haelt dann die alte Binary ("…/node (deleted)" in /proc/<pid>/exe); der Neustart nach dem Tausch blieb aus.
-#   Nur WARN (Betrieb laeuft). DOCTOR_PROC_ROOT ersetzt /proc im Test.
-_doctor_node_stale() {
-  local root="${DOCTOR_PROC_ROOT:-/proc}" p exe cmd names='' units='' n u
-  rt_is_compose && return 0
-  [ "$(id -u)" -eq 0 ] || return 0
-  for p in "$root"/[0-9]*; do
-    exe="$(readlink "$p/exe" 2>/dev/null || true)"
-    case "$exe" in */node' (deleted)') ;; *) continue ;; esac
-    [ -r "$p/cmdline" ] || continue
-    cmd="$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null || true)"
-    case "$cmd" in
-      *n8n*)    n=n8n; u=n8n ;;
-      *gateway*) n=LLM-Gateway; u=lifeagents-llm-gateway ;;
-      *) continue ;;
-    esac
-    case ", $names," in *", $n,"*) continue ;; esac
-    names="${names:+$names, }$n"; units="${units:+$units }$u"
-  done
-  [ -n "$names" ] || return 0
-  local verb=läuft; case "$names" in *,*) verb=laufen ;; esac
-  _warn "Node.js: ${names} ${verb} noch mit der alten Version — ein Neustart steht aus (Abhilfe: 'lifeagents update' oder 'systemctl restart ${units}')"
-}
-
-# _doctor_release_version — Release-Profil (beide Betriebsarten): ohne Versionsnummer (Gesetz und Begriff: common.sh
+# _doctor_release_version — Release-Profil: ohne Versionsnummer (Gesetz und Begriff: common.sh
 #   lifeagents_version_heal) schickt der Release-Check nie eine Karte und der Rueckweg kennt sein Ziel nicht -> ROT. Nur lesen:
 #   nachgetragen wird im naechsten Durchlauf von `lifeagents update` (Tick jede Minute), sofern das Abbild die Nummer traegt.
 _doctor_release_version() {
@@ -260,7 +232,7 @@ _doctor_release_version() {
     fix="Wird mit dem Abschluss des offenen Updates eingetragen (siehe die Zeile zum unvollendeten Update)."
   elif tag="$(rt_master_release_tag)"; then
     fix="Behebt sich selbst: der nächste Durchlauf (höchstens 1 min) trägt ${tag} aus dem laufenden Programm-Paket ein."
-  else fix="Abhilfe: einmal '$(rt_cli_hint) update'"; fi
+  else fix="Abhilfe: einmal '$(rt_master_cli_hint) update'"; fi
   _red "Keine Versionsnummer eingetragen (VERSION: ${shown}) — Update-Hinweise im Chat kommen so nicht an. ${fix}"
 }
 
@@ -272,9 +244,8 @@ _doctor_backup_size() {
   _warn "Sicherung ist $((sz / 1024 / 1024)) MB groß — ab 50 MB kommt keine Kopie mehr in den Telegram-Chat (die Sicherung im Ordner bleibt)."
 }
 
-# _doctor_backup — Alter der letzten gelungenen Sicherung (backup.state). Verbund: ROT ab BACKUP_STALE_S (dort gibt es nur
-#   die taegliche Sicherung in den Rechner-Ordner, fehlt sie, merkt es sonst niemand); LXC: ebenso ROT (Timer lifeagents-backup).
-#   Eine frische Installation (VERSION juenger als die Frist) ist noch nicht veraltet.
+# _doctor_backup — Alter der letzten gelungenen Sicherung (backup.state). ROT ab BACKUP_STALE_S (es gibt nur die taegliche
+#   Sicherung in den Rechner-Ordner, fehlt sie, merkt es sonst niemand). Eine frische Installation (VERSION juenger als die Frist) ist noch nicht veraltet.
 _doctor_backup() {
   local ok_at age days reason folder fix
   if [ "$(id -u)" -ne 0 ]; then _skip "Letzte Sicherung (braucht root)"; return 0; fi
@@ -287,28 +258,23 @@ _doctor_backup() {
     _doctor_backup_size
     return 0
   fi
-  # Frische Installation (VERSION juenger als die Frist): noch nicht veraltet. Im Verbund ohne Ordner (nur ueber eine
+  # Frische Installation (VERSION juenger als die Frist): noch nicht veraltet. Ohne Ordner (nur ueber eine
   # unbeaufsichtigte Installation ohne Fragebogen erreichbar, z. B. CI) nur WARN — ROT erst nach der Frist.
   if [ "$ok_at" -eq 0 ] && [ -n "$(find "$(lifeagents_version_marker)" -mmin -"$(( BACKUP_STALE_S / 60 ))" 2>/dev/null)" ]; then
-    if rt_is_compose && [ -z "$folder" ]; then _warn "Letzte Sicherung: noch keine — kein Sicherungsordner gewählt: Start-App › Sicherungsordner ändern … (oder lifeagents backup host-dir <ordner> --create)"
+    if [ -z "$folder" ]; then _warn "Letzte Sicherung: noch keine — kein Sicherungsordner gewählt: Start-App › Sicherungsordner ändern … (oder lifeagents backup host-dir <ordner> --create)"
     else _pass "Letzte Sicherung: noch keine erfasst (Installation oder Update ist frisch)"; fi
     return 0
   fi
   local when; if [ "$ok_at" -gt 0 ]; then when="vor ${days} Tagen"; else when="noch keine"; fi
-  if rt_is_compose; then
-    case "$reason" in
-      nofolder|'') [ -n "$folder" ] || { _red "Letzte Sicherung: ${when} — kein Sicherungsordner gewählt: Start-App › Sicherungsordner ändern … (oder lifeagents backup host-dir <ordner> --create; Anleitung: ${BACKUP_GUIDE_URL})"; return 0; } ;;
-    esac
-    case "$reason" in
-      folder) fix="der Ordner ist nicht erreichbar — prüfen oder neu wählen: Start-App › Sicherungsordner ändern …" ;;
-      write)  fix="in den Ordner lässt sich nicht schreiben (voll oder schreibgeschützt)" ;;
-      *)      fix="Verlauf: docker logs ${LA_PROJECT}-master" ;;
-    esac
-    _red "Letzte Sicherung: ${when} — ${fix}"
-  else
-    # Ein volles Ziel meldet je nach Schritt write, dump oder encrypt -> der Platz-Hinweis steht immer dabei.
-    _red "Letzte Sicherung: ${when} — Verlauf: journalctl -u lifeagents-backup -n 50; Platz prüfen: df -h ${BACKUP_LOCAL_DIR} (Anleitung: ${BACKUP_GUIDE_URL})"
-  fi
+  case "$reason" in
+    nofolder|'') [ -n "$folder" ] || { _red "Letzte Sicherung: ${when} — kein Sicherungsordner gewählt: Start-App › Sicherungsordner ändern … (oder lifeagents backup host-dir <ordner> --create; Anleitung: ${BACKUP_GUIDE_URL})"; return 0; } ;;
+  esac
+  case "$reason" in
+    folder) fix="der Ordner ist nicht erreichbar — prüfen oder neu wählen: Start-App › Sicherungsordner ändern …" ;;
+    write)  fix="in den Ordner lässt sich nicht schreiben (voll oder schreibgeschützt)" ;;
+    *)      fix="Verlauf: docker logs ${LA_PROJECT}-master" ;;
+  esac
+  _red "Letzte Sicherung: ${when} — ${fix}"
 }
 
 # _doctor_compose_pod <bind> — Docker-Verbund: (1) alle Pod-Container im Netz-Namensraum des anchor (nach einem
@@ -319,7 +285,7 @@ _doctor_compose_pod() {
   if [ -z "$anchor" ]; then
     _red "anchor-Container läuft nicht — der ganze Verbund ist ohne Netz (Start-App: Neu starten)"
   else
-    for c in postgres n8n gateway master; do
+    for c in postgres n8n gateway cards master; do
       rt_container_running "${LA_PROJECT}-${c}" || continue   # laeuft nicht: melden die Dienst-Pruefungen
       ns="$(rt_netns "${LA_PROJECT}-${c}" || true)"
       [ "$ns" = "$anchor" ] || bad="${bad:+${bad}, }${c}"
@@ -327,7 +293,7 @@ _doctor_compose_pod() {
     if [ -n "$bad" ]; then
       _red "Netz-Namensraum getrennt (${bad}) — der anchor wurde einzeln neu gestartet. Abhilfe: in der Start-App Neu starten (docker compose -p ${LA_PROJECT} restart anchor — startet die Pod-Container danach mit)"
     else
-      _pass "Pod teilt einen Netz-Namensraum (anchor, postgres, n8n, gateway, master)"
+      _pass "Pod teilt einen Netz-Namensraum (anchor, postgres, n8n, gateway, cards, master)"
     fi
   fi
   # Rand: tailscale haengt per network_mode am Namensraum von edge — wird edge neu angelegt (z. B. anderer Port), bleibt
@@ -351,13 +317,13 @@ _doctor_compose_pod() {
   if rt_probe_internal "$N8N_PORT"; then _pass "Rand erreicht n8n (gemessen aus dem internen Netz, n8n bindet $1 im Verbund)"
   else _red "Rand erreicht n8n nicht — Telegram und Mini-App kommen nicht an (gemessen aus dem internen Netz)"; fi
   local open=0
-  for p in 5432 8090; do
+  for p in 5432 8090 8085; do
     if rt_probe_internal "$p"; then
-      open=1; n="PostgreSQL"; [ "$p" = 8090 ] && n="LLM-Gateway"
+      open=1; n="PostgreSQL"; [ "$p" = 8090 ] && n="LLM-Gateway"; [ "$p" = 8085 ] && n="Bild-Maler"
       _red "${n} (Port ${p}) ist aus dem internen Netz erreichbar — muss nur im Verbund lauschen (127.0.0.1)"
     fi
   done
-  [ "$open" -eq 1 ] || _pass "PostgreSQL und LLM-Gateway von außen nicht erreichbar (gemessen)"
+  [ "$open" -eq 1 ] || _pass "PostgreSQL, LLM-Gateway und Bild-Maler von außen nicht erreichbar (gemessen)"
   # FritzBox-Weg: Antwort über die Adresse des Rechners; bei Ausbleiben startet reach_lan_doctor wan einmal neu.
   local lvl txt
   while IFS=$'\t' read -r lvl txt; do
@@ -365,34 +331,8 @@ _doctor_compose_pod() {
   done <<<"$(reach_lan_doctor)"
 }
 
-# _doctor_retired — stillgelegte Installation (lib/retire_cli.sh): geprueft wird der Ruhezustand,
-#   nicht der Betrieb — n8n und Zeitgeber aus ist hier gruen, die Datenbank muss fuer den Rueckweg laufen.
-_doctor_retired() {
-  local st u
-  st="$(read_env_value "$(la_retired_file)" STAGE 2>/dev/null || true)"
-  if [ "$st" = 'done' ]; then _pass "Stillgelegt für den Umzug (seit $(read_env_value "$(la_retired_file)" AT 2>/dev/null || printf '?')) — Zurück: lifeagents retire --undo"
-  else _red "Stilllegung nicht abgeschlossen (Stand ${st:-?}) — weiter: lifeagents retire, zurück: lifeagents retire --undo"; fi
-  svc_active postgresql "PostgreSQL (für den Rückweg)"
-  if svc_is_active n8n; then _red "n8n läuft auf einer stillgelegten Installation — zwei Bots möglich. Sofort: lifeagents retire"
-  else _pass "n8n angehalten"; fi
-  if ! rt_is_compose; then
-    for u in lifeagents-update-check.timer lifeagents-update-run.timer lifeagents-backup.timer; do
-      if svc_is_active "$u"; then _red "Zeitgeber ${u} läuft noch — lifeagents retire"; else _pass "Zeitgeber ${u} angehalten"; fi
-    done
-  fi
-  echo
-  if [ "$_fail" -eq 0 ]; then ok "Diagnose: stillgelegt, alles im erwarteten Zustand."; else err "Diagnose: ${_fail} Check(s) ROT."; fi
-  return "$_fail"
-}
-
 main() {
   printf 'Diagnose — n8n-life-agents Provisioning\n'
-  if la_is_retired; then _doctor_retired; return; fi
-  # Umzug offen (lib/move_cli.sh): nur ein Hinweis, nie ROT (die Sperre ist gewollt).
-  if la_move_open; then
-    _warn "Umzug offen seit $(read_env_value "$(la_move_file)" AT 2>/dev/null || printf '?') (Stand $(read_env_value "$(la_move_file)" STAGE 2>/dev/null || printf '?')): Updates sind gesperrt — nach der Probezeit lifeagents move done"
-  fi
-
   # --- disk ---
   local avail_mb
   avail_mb="$(df -Pm / 2>/dev/null | awk 'NR==2 {print $4}')"
@@ -403,17 +343,8 @@ main() {
   svc_active postgresql "PostgreSQL"
   if pg_ready 2>/dev/null; then _pass "PostgreSQL nimmt Verbindungen an"
   else _red "PostgreSQL pg_isready negativ"; fi
-  # Laufende Minor != installierte Minor: der alte Server haelt noch die alte Bibliothek, das Paket brachte die neue
-  # (Neustart blieb aus, install_pg.sh pg_restart_if_stale). Nur LXC + root (Peer-Auth); sonst still.
-  if [ "$(id -u)" -eq 0 ]; then
-    local _pgv _pgrun="" _pginst=""; _pgv="$(pg_server_versions)"; read -r _pgrun _pginst <<<"$_pgv"
-    if pg_minor_stale "$_pgrun" "$_pginst"; then
-      _warn "PostgreSQL läuft noch in Version ${_pgrun}, installiert ist ${_pginst} — ein Neustart steht aus (Abhilfe: 'lifeagents update' oder 'systemctl restart postgresql')"
-    fi
-  fi
-  _doctor_node_stale
-  # UTF-8 ist Gesetz (provisioning/CLAUDE.md): in einer SQL_ASCII-DB sind Umlaute nur Bytes (Proxmox-Vorlage
-  # LANG="C"). Lesen braucht root (Peer-Auth als postgres) -> sonst SKIP statt Fehl-ROT.
+  # UTF-8 ist Gesetz (provisioning/CLAUDE.md): in einer SQL_ASCII-DB sind Umlaute nur Bytes. Lesen braucht root
+  # (Superuser-Zugang ueber docker) -> sonst SKIP statt Fehl-ROT.
   if [ "$(id -u)" -eq 0 ]; then
     local _enc
     _enc="$(pg_db_encoding "$N8N_DB_NAME")"
@@ -459,22 +390,14 @@ main() {
     _red "Ein Update wurde nicht abgeschlossen — 'lifeagents update' erneut starten (setzt mit der vorhandenen Sicherung fort)"
   fi
 
-  # --- Update im Chat (lib/install_update_timers.sh + lib/update_runner.sh) ---
-  if rt_is_compose; then
-    # Verbund: statt der Timer laeuft die Tick-Schleife im master (compose.yml, update_runner.sh update_tick).
-    _doctor_compose_tick
-    _doctor_compose_check
-    _doctor_compose_backup_tick
-  else
-    svc_active lifeagents-update-check.timer "Release-Check alle 2 Stunden"
-    svc_active lifeagents-update-run.timer "Update-Aufträge aus dem Chat"
-    svc_active lifeagents-backup.timer "Tägliche Sicherung"
-  fi
+  # --- Update im Chat: Tick-Schleife im master (compose.yml, lib/update_runner.sh update_tick) ---
+  _doctor_compose_tick
+  _doctor_compose_check
+  _doctor_compose_backup_tick
   _doctor_release_version
   _doctor_backup
   if [ "$(id -u)" -eq 0 ] && need_su_tools; then
-    local _stuck _lastfail _help _runner_log="journalctl -u lifeagents-update-run -n 50"
-    if rt_is_compose; then _runner_log="docker logs ${LA_PROJECT}-master"; fi
+    local _stuck _lastfail _help _runner_log="docker logs ${LA_PROJECT}-master"
     # Haengender Auftrag: offen seit > 60 min und die Update-Sperre ist frei (sonst laeuft er gerade wirklich).
     _stuck="$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c \
       "SELECT id FROM core.update_requests WHERE finished_at IS NULL AND requested_at < now() - interval '60 minutes' LIMIT 1" 2>/dev/null || true)"
@@ -488,9 +411,9 @@ main() {
                         ORDER BY finished_at DESC, id DESC LIMIT 1) l
         WHERE outcome IN ('partial','held','failed','interrupted')" 2>/dev/null || true)"
     if [ -n "$_lastfail" ]; then
-      # Befehle wie im Chat (rt_cli_hint); sie stehen im SQL-Text, darum nur mit unverdaechtigen Zeichen, sonst Rueckfall der fn.
+      # Befehle wie im Chat (rt_master_cli_hint); sie stehen im SQL-Text, darum nur mit unverdaechtigen Zeichen, sonst Rueckfall der fn.
       local _cli _clit
-      _cli="$(rt_cli_hint)"; _clit="$(rt_cli_hint tty)"
+      _cli="$(rt_master_cli_hint)"; _clit="$(rt_master_cli_hint tty)"
       case "${_cli}${_clit}" in *[!A-Za-z0-9\ _.-]*) _cli=''; _clit='' ;; esac
       _help="$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c \
         "SELECT core.fn_update_report(jsonb_build_object('request_id', ${_lastfail}::bigint, 'phase', 'result', 'bot_up', true,
@@ -517,41 +440,21 @@ main() {
     local _fb
     _fb="$(svc_journal_since lifeagents-llm-gateway '-24h' | grep -c '"fallback":true' || true)"
     if [ "${_fb:-0}" -gt 0 ]; then
-      _warn "LLM-Gateway: ${_fb} Anfrage(n) in 24 h ohne Caching wiederholt (Anthropic lehnte die Haltepunkte ab) — journalctl -u lifeagents-llm-gateway"
+      _warn "LLM-Gateway: ${_fb} Anfrage(n) in 24 h ohne Caching wiederholt (Anthropic lehnte die Haltepunkte ab) — $(svc_logs_hint lifeagents-llm-gateway 50)"
     fi
   fi
 
-  # --- Netzwerk: Bind + Firewall passen zu TRUSTED_PROXIES ---
-  # Gefaehrlich ist nur ein Zustand: n8n lauscht im Heimnetz (0.0.0.0) ohne die Freigabe-Tabelle (z. B. nach
-  # einem manuellen `nft -f` mit flush ruleset) -> ROT. Proxy auf anderem Rechner eingetragen, aber n8n nur lokal
-  # -> ROT (der Proxy bekommt 502). Ohne root ist die Tabelle nicht lesbar -> SKIP.
-  local _tp _tp_list _tp_nonloop _bind _tp_show
-  _tp="${TRUSTED_PROXIES:-$(read_env_value /etc/lifeagents/core.env TRUSTED_PROXIES 2>/dev/null || true)}"
+  # --- Bild-Maler (lib/install_card_renderer.sh): Ausfall = Listen kommen als Text, darum nur WARN ---
+  if curl -fsS --max-time 3 -o /dev/null "http://127.0.0.1:8085/health" 2>/dev/null; then   # Port fest (install_card_renderer.sh)
+    _pass "Bild-Maler Health OK (Listen kommen als Bild)"
+  else _warn "Bild-Maler antwortet nicht — Listen kommen im Chat als Text. Diagnose: $(svc_logs_hint lifeagents-cards 50)"; fi
+
+  # --- Netzwerk: Pod + Netz-Grenze ---
+  # Ein Netz-Namensraum fuer den ganzen Pod, und die Grenze von aussen gemessen — ein Kurzlauf-Container im internen
+  # Netz sieht, was der Rand sieht: n8n ja, Postgres, Gateway und Bild-Maler nein.
+  local _bind
   _bind="$(read_env_value "$N8N_ENV_FILE" N8N_LISTEN_ADDRESS 2>/dev/null || true)"
-  if rt_is_compose; then
-    # Verbund: ein Netz-Namensraum fuer den ganzen Pod, und die Grenze von aussen gemessen — ein
-    # Kurzlauf-Container im internen Netz sieht, was der Rand sieht: n8n ja, Postgres und Gateway nein.
-    _doctor_compose_pod "${_bind:-0.0.0.0}"
-  elif ! _tp_list="$(normalize_trusted_proxies "$_tp" 2>/dev/null)"; then
-    _red "TRUSTED_PROXIES ungültig ('${_tp}') — korrigieren: lifeagents proxy set <IP des Proxy-Rechners>"
-  else
-    _tp_nonloop="$(_proxy_nonloop "$_tp_list")"
-    _tp_show="$(printf '%s' "$_tp_nonloop" | paste -sd, - | sed 's/,/, /g')"
-    if [ -z "$_tp_nonloop" ]; then
-      if [ "${_bind:-127.0.0.1}" = "127.0.0.1" ]; then _pass "n8n nur lokal erreichbar (Reverse Proxy auf diesem Rechner)"
-      else _red "n8n lauscht auf ${_bind}, obwohl kein Proxy auf einem anderen Rechner eingetragen ist — lifeagents proxy set 127.0.0.1"; fi
-    else
-      if [ "$_bind" != "0.0.0.0" ]; then
-        _red "Proxy auf anderem Rechner (${_tp_show}) eingetragen, aber n8n lauscht nur lokal — der Proxy bekommt 502 (Firewall ließ sich nicht einrichten?). Erneut: lifeagents proxy set ${_tp_list}"
-      elif [ "$(id -u)" -ne 0 ]; then
-        _skip "Firewall-Prüfung (braucht root: sudo lifeagents doctor)"
-      elif svc_is_active "$LA_FW_UNIT_NAME" && firewall_set_matches "$_tp_list"; then
-        _pass "Firewall aktiv: n8n (Port ${N8N_PORT}) nur für ${_tp_show}"
-      else
-        _red "Firewall fehlt oder weicht ab — n8n lauscht im Heimnetz ohne passende Freigabe. Sofort: lifeagents proxy set ${_tp_list}"
-      fi
-    fi
-  fi
+  _doctor_compose_pod "${_bind:-0.0.0.0}"
 
   # --- Credential-Dubletten (read-only; id-Churn-Symptom / Versions-Pin-Backstop) ---
   # Je (name,type) genau eine Credential erwartet. >1 = ein n8n-Bump, der den import:credentials-Upsert
@@ -632,7 +535,7 @@ main() {
   # scheitert schon `-e` auf die Datei (die SKIP-Zeile fiele sonst still weg).
   local _ce=/etc/lifeagents/core.env _gmiss=''
   if [ -d /etc/lifeagents ] && [ "$(id -u)" -ne 0 ] && [ ! -r "$_ce" ]; then
-    _skip "Grund-Zugänge (braucht root: sudo lifeagents doctor)"
+    _skip "Grund-Zugänge (braucht root)"
   elif [ -r "$_ce" ] && [ "$(read_env_value "$_ce" INSTALL_PROFILE 2>/dev/null || true)" = "release" ]; then
     [ -n "$(read_env_value "$_ce" TELEGRAM_BOT_TOKEN 2>/dev/null || true)" ] || _gmiss="Telegram-Bot-Token"
     [ -n "$(read_env_value "$_ce" ANTHROPIC_API_KEY 2>/dev/null || true)" ] || _gmiss="${_gmiss:+$_gmiss, }Anthropic-API-Schlüssel"
@@ -656,15 +559,8 @@ main() {
   # Outcome. Beide Checks nur bei gesetzter Domain (= Public-Ingress erwartet, Release): ohne Domain gibt es
   # keinen oeffentlichen Eingang (dev/Substrat — die Tiers feuern ueber die Harness-Webhooks, nicht ueber
   # Telegram), ein inaktiver Orchestrator ist dort der Normalfall -> SKIP statt Fehl-ROT.
-  # CLI-Tunnel (lib/reach_cli.sh): steht der Tailscale-Weg selbst? Auch ohne Domain (die kommt erst mit der Anmeldung).
-  if rt_is_compose; then
-    _doctor_compose_tunnel
-  elif [ "$(reach_cli_mode)" = tunnel ]; then
-    local _lvl _txt
-    while IFS=$'\t' read -r _lvl _txt; do
-      case "$_lvl" in pass) _pass "$_txt" ;; warn) _warn "$_txt" ;; red) _red "$_txt" ;; esac
-    done <<<"$(reach_cli_doctor "$N8N_PORT")"
-  fi
+  # Tunnel: steht der Tailscale-Weg selbst? Auch ohne Domain (die kommt erst mit der Anmeldung).
+  _doctor_compose_tunnel
   # Gleiche Pruefung wie der Pairing-Abschluss: ein verbundener Owner, dessen Workflows noch chat_id 0 tragen, bekommt keine Karten.
   if [ -n "$_apikey" ] && need_cmd jq; then
     local _owner_chat _ph_left
@@ -750,7 +646,7 @@ main() {
     _app="$(_app_path)"
     if [ -z "$_whurl" ] || [ -z "$_app" ]; then _skip "Übersicht-Check (keine WEBHOOK_URL bzw. kein INGRESS_ID_KEY)"
     else _doctor_app_check "${_whurl%/}" "$_app" "$_tg_ok"; fi
-  elif [ "$(reach_cli_mode)" = tunnel ]; then
+  elif [ "$(reach_mode)" = tunnel ]; then
     _skip "Noch keine Internet-Adresse — sie kommt mit der Tailscale-Anmeldung (Orchestrator-/HTTPS-Checks übersprungen)"
   else
     _skip "Kein Public-Ingress (keine Domain) — Orchestrator-/HTTPS-Checks übersprungen (dev/Substrat)"

@@ -5,7 +5,7 @@
 # scripts\dev\hitl_gate_test.ps1 ab (echtes Send-and-Wait ueber Mock-Telegram). Depth-Gates (ic08/11/12) +
 # web_search/expert_panel-Guards gehoeren hierher.
 #
-# Jeder Test laeuft ueber einen dedizierten Harness-Webhook (build.ps1 -Only '*test_harness*' -> bootstrap_test_n8n.ps1 -Reset).
+# Jeder Test laeuft ueber einen dedizierten Harness-Webhook (build.ps1 -Only '*test_harness*' -> bootstrap_test_stack.ps1 -Reset).
 # Das Skript pollt die Ziel-Execution (separater Datensatz, wie bei orch_test.ps1) und
 # prueft den Ausgabewert eines bestimmten Nodes.
 #
@@ -20,7 +20,7 @@
 #
 # Usage:  .\scripts\infra_test.ps1 [-Id ic01] [-Timeout 30] [-Verbose]
 # Exit-Code = Anzahl Fehler; 1 ohne Lauf, wenn ein Mock fehlt, den ein gewaehlter Fall verlangt (`requires`).
-# Voraussetzungen: Harnesses aktiv (build.ps1 -Only '*test_harness*' -> bootstrap_test_n8n.ps1 -Reset);
+# Voraussetzungen: Harnesses aktiv (build.ps1 -Only '*test_harness*' -> bootstrap_test_stack.ps1 -Reset);
 #   .env mit TEST_HARNESS_SECRET; die Mocks, die die gewaehlten Faelle verlangen (Feld requires; scripts\dev\enable_mock_*.ps1),
 #   die Vorabpruefung nennt fehlende samt Befehl.
 #         -Id ic01,ic02 = mehrere Faelle (unbekannte id = Abbruch vor dem Lauf).
@@ -73,7 +73,7 @@ function Get-FieldValue([object]$RunData, [string]$NodeName, [string]$FieldPath)
 }
 
 Write-Host "Suche Workflows ..."
-$wfList = Invoke-N8nGet 'workflows?limit=200'
+$wfList = Get-N8nWorkflows
 $wfMap  = @{}
 foreach ($wf in $wfList.data) { $wfMap[$wf.name] = $wf.id }
 
@@ -141,7 +141,7 @@ foreach ($tc in $cases) {
 
         $targetWfId = $wfMap[$tc.target_name]
         if (-not $targetWfId) {
-            Write-Host "    [FAIL] Workflow '$($tc.target_name)' nicht gefunden (aktiv? build.ps1 -Only '*test_harness*' -> bootstrap_test_n8n.ps1 -Reset laufen lassen)." -ForegroundColor Red
+            Write-Host "    [FAIL] Workflow '$($tc.target_name)' nicht gefunden (aktiv? build.ps1 -Only '*test_harness*' -> bootstrap_test_stack.ps1 -Reset laufen lassen)." -ForegroundColor Red
             $failed++; continue
         }
 
@@ -261,6 +261,6 @@ Write-Host ("-" * 64)
 Write-AbortedCases
 $color = if ($failed -eq 0) { 'Green' } else { 'Red' }
 Write-Host "$passed/$($cases.Count) Tests bestanden, $failed fehlgeschlagen." -ForegroundColor $color
-Write-Host "Tipp: build.ps1 -Only '*test_harness*' -> bootstrap_test_n8n.ps1 -Reset ausfuehren falls Harnesses fehlen."
+Write-Host "Tipp: build.ps1 -Only '*test_harness*' -> bootstrap_test_stack.ps1 -Reset ausfuehren falls Harnesses fehlen."
 Write-Host ""
 exit $failed

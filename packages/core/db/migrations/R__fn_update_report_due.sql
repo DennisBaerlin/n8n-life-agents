@@ -4,7 +4,7 @@
 --   Erfolg und teilweiser Erfolg warten auf den Bot, die Meldung soll erst kommen, wenn er wieder antwortet; nach 15 Minuten
 --   ohne Bot gehen sie trotzdem hinaus (core.fn_update_report waehlt dann die ehrliche Klasse).
 --   p: {bot_up?} — ohne Key zaehlt alles Offene (billige Leerlauf-Probe, die n8n nicht fragt).
---   Rueckgabe: [{id, params}]. Nie RAISE. INVOKER (root ueber runuser postgres).
+--   Rueckgabe: [{id, params}]. Nie RAISE. INVOKER (root ueber pg_su_psql, Postgres-Container).
 --   Tests: tests/db/core/test_fn_update_requests.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_update_report_due(p jsonb)

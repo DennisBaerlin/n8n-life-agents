@@ -70,16 +70,27 @@ function Get-UiTextJsonMap([string]$RepoRoot, [string]$Rev, [string]$Path) {
     return $map
 }
 
+# Ordinal sortiert und ohne Doppel. Sort-Object vergleicht kulturabhaengig, 5.1 (NLS) und 7 (ICU) ordnen "a-b"/"ab"/"aB" und
+# "en-GB"/"en" verschieden, der Fingerabdruck haengt aber an der Reihenfolge.
+function Get-UiTextOrdinalSorted([string[]]$Items) {
+    $set = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    foreach ($i in $Items) { if ($null -ne $i) { [void]$set.Add($i) } }
+    $arr = [string[]]@($set)
+    [Array]::Sort($arr, [System.StringComparer]::Ordinal)
+    $arr
+}
+
 # Aenderungen an Nutzer-Texten zwischen $Base und $Head: je deutscher Katalog-Schluessel {file, key, before, after}, jede andere
-# Datei (andere Sprachen, Karten-Vorlagen) nur als Pfad in files. Reihenfolge stabil (Datei, Schluessel), damit der Hash vergleichbar ist.
+# Datei (andere Sprachen, Karten-Vorlagen) nur als Pfad in files. Reihenfolge ordinal (Datei, Schluessel): Vorschau und Stempel laufen
+# oft unter verschiedenen PowerShell-Versionen und muessen denselben Fingerabdruck rechnen.
 function Get-UiTextChanges([string]$RepoRoot, [string]$Base, [string]$Head) {
-    $files = @(Invoke-UiTextGit $RepoRoot @('diff', '--name-only', '--no-renames', $Base, $Head) | Where-Object { Test-UiTextPath $_ } | Sort-Object)
+    $files = @(Get-UiTextOrdinalSorted @(Invoke-UiTextGit $RepoRoot @('diff', '--name-only', '--no-renames', $Base, $Head) | Where-Object { Test-UiTextPath $_ }))
     $keys = @(); $other = @()
     foreach ($f in $files) {
         if ($f -notmatch '/locales/de\.json$') { $other += $f; continue }
         $a = Get-UiTextJsonMap $RepoRoot $Base $f
         $b = Get-UiTextJsonMap $RepoRoot $Head $f
-        foreach ($k in @(@($a.Keys) + @($b.Keys) | Sort-Object -Unique)) {
+        foreach ($k in @(Get-UiTextOrdinalSorted (@($a.Keys) + @($b.Keys)))) {
             $before = if ($a.Contains($k)) { $a[$k] } else { $null }
             $after = if ($b.Contains($k)) { $b[$k] } else { $null }
             if ($before -cne $after) { $keys += [pscustomobject]@{ file = $f; key = $k; before = $before; after = $after } }

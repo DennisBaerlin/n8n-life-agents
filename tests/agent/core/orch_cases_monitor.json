@@ -1,0 +1,10 @@
+[
+  {
+    "id": "oc75",
+    "name": "Reparatur-Befehl mit dem Laienwort 'Waechter' -> agent.monitor",
+    "task": "repariere Wächter Ölpreis",
+    "chat_id": "test_orc75",
+    "expected_route": "monitor",
+    "notes": "Die Wächter-Meldung nennt den Reparatur-Befehl mit 'Wächter' (core.monitor.repair), die router_description des Monitors nennt dasselbe Beispiel; der Router muss ihn zum Monitor schicken, nicht zum Finanz-Berater."
+  }
+]

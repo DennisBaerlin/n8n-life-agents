@@ -1,24 +1,24 @@
-# install_llm_gateway.sh — den lokalen LLM-Gateway (Prompt-Caching + Nutzungs-Messung) als systemd-Dienst
-# einrichten. Gesourct von provision.sh (uninstall.sh liest die Namen). Definiert install_llm_gateway.
+# install_llm_gateway.sh — den lokalen LLM-Gateway (Prompt-Caching + Nutzungs-Messung) im Docker-Verbund einrichten.
+# Gesourct von provision.sh. Definiert install_llm_gateway.
 #
-# Was: llm_gateway/server.js (dependency-frei, Node aus ensure_node) lauscht auf 127.0.0.1:LLM_GATEWAY_PORT;
-# inject_credentials.sh zeigt die Anthropic-Credential (url) darauf. Mechanik/Begruendung → Kopf von server.js
-# und provisioning/CLAUDE.md *LLM-Gateway*.
+# Was: llm_gateway/server.js (dependency-frei) laeuft im Gateway-Container (node:24-alpine) und lauscht auf
+# 127.0.0.1:LLM_GATEWAY_PORT im Netz-Namensraum des Verbunds; inject_credentials.sh zeigt die Anthropic-Credential (url)
+# darauf. Mechanik/Begruendung → Kopf von server.js und provisioning/CLAUDE.md *LLM-Gateway*.
 #
-# Reihenfolge (fail-closed): laeuft nach install_n8n (Node da) und vor inject_credentials. Antwortet der Dienst
+# Reihenfolge (fail-closed): laeuft nach install_n8n und vor inject_credentials. Antwortet der Dienst
 # nicht, bricht der Lauf hier ab (die) — die Credential wird nie auf einen toten Gateway umgebogen (sonst
 # scheiterten alle Agenten; die direkten HTTP-Knoten sogar still via onError=continueRegularOutput).
 #
-# Code-Ort: der Code wird selbst nach $LLM_GATEWAY_DIR kopiert (write_if_changed), nicht aus dem
-# install_cli-Spiegel gestartet — der entsteht erst am Lauf-Ende, und bei `lifeagents update` ist REPO_ROOT
-# ein temporaerer Entpack-Ordner. Neustart, wenn Unit oder Code sich geaendert haben.
+# Code-Ort: der Code wird selbst nach $LLM_GATEWAY_DIR (Volume gw_code, im Container /gw) kopiert (write_if_changed), nicht
+# aus dem install_cli-Spiegel gestartet — der entsteht erst am Lauf-Ende, und bei `lifeagents update` ist REPO_ROOT
+# ein temporaerer Entpack-Ordner. Neustart, wenn Env-Datei, Code oder Sticker sich geaendert haben.
 
+# Dienstname wie in svc_service (runtime.sh); daraus auch der Standard-Ordner des Zustands-Volumes.
 LLM_GATEWAY_UNIT_NAME="lifeagents-llm-gateway"
 # Port fest (kein Env-Override): die direkten HTTP-Knoten tragen http://127.0.0.1:8090 build-time eingebacken
 # (New-AnthropicMessagesNode) — ein abweichender Port liesse sie still ins Leere laufen.
 LLM_GATEWAY_PORT=8090
 LLM_GATEWAY_DIR="${LLM_GATEWAY_DIR:-/usr/local/lib/lifeagents-llm-gateway}"
-LLM_GATEWAY_UNIT="/etc/systemd/system/${LLM_GATEWAY_UNIT_NAME}.service"
 LLM_GATEWAY_URL="http://127.0.0.1:${LLM_GATEWAY_PORT}"
 
 # _llm_gateway_port_foreign — 0, wenn der Port von einem fremden Prozess belegt ist (unser Dienst laeuft nicht).
@@ -41,9 +41,7 @@ _wait_llm_gateway_health() {
 }
 
 install_llm_gateway() {
-  local node_bin src="${LLM_GATEWAY_SRC:-$SCRIPT_DIR/llm_gateway/server.js}"
-  node_bin="$(command -v node || true)"
-  [ -n "$node_bin" ] || die "Node.js nicht im PATH — der LLM-Gateway braucht es (kommt mit n8n)."
+  local src="${LLM_GATEWAY_SRC:-$SCRIPT_DIR/llm_gateway/server.js}"
   [ -f "$src" ] || die "LLM-Gateway-Code fehlt: $src (unvollständiges Paket)."
   if _llm_gateway_port_foreign; then
     die "Port ${LLM_GATEWAY_PORT} ist von einem anderen Programm belegt — der LLM-Gateway kann nicht starten (ss -ltnp zeigt, welches)."
@@ -51,10 +49,9 @@ install_llm_gateway() {
 
   # Test-Weiche LIFEAGENTS_LLM_UPSTREAM (nur Umgebung, in _ANSWER_DENY_EXACT gesperrt): biegt das Ziel auf die KI-Attrappe im
   # Netz-Namensraum des Verbunds. Inhalte gehen nur an api.anthropic.com (Privacy-Regel) → nur http://127.0.0.1:<port>, jeder
-  # andere Wert bricht ab, bevor etwas geschrieben wird (die Meldung nennt den Wert nie). systemd: keine Unit-Aenderung.
+  # andere Wert bricht ab, bevor etwas geschrieben wird (die Meldung nennt den Wert nie).
   local upstream="${LIFEAGENTS_LLM_UPSTREAM:-}"
   if [ -n "$upstream" ]; then
-    rt_is_compose || die "LIFEAGENTS_LLM_UPSTREAM gibt es nur im Docker-Verbund (Test-Weiche)."
     local up_port=0
     [[ "$upstream" =~ ^http://127\.0\.0\.1:([0-9]{1,5})$ ]] && up_port=$((10#${BASH_REMATCH[1]}))
     if [ "$up_port" -lt 1 ] || [ "$up_port" -gt 65535 ]; then
@@ -109,41 +106,19 @@ install_llm_gateway() {
   else
     warn "Sticker-Ordner fehlt ($sticker_src) — der Bot schickt keine Sticker (Antworten laufen normal)."
   fi
-  if rt_is_compose; then
-    # Verbund: statt Unit eine Env-Datei im Code-Volume (gw_code, im Gateway-Container /gw); der node:24-alpine-Container
-    # laedt sie bei jedem Start (compose.yml). StateDirectory-Ersatz: Volume gw_state, dem Container-Nutzer (uid 1000).
-    install -d -m 0700 -o 1000 -g 1000 "${STATE_DIRECTORY:-/var/lib/${LLM_GATEWAY_UNIT_NAME}}"
-    if printf '%s\n' "LLM_GATEWAY_PORT=${LLM_GATEWAY_PORT}" "LLM_GATEWAY_KEEPALIVE_HOURS=${ka_hours}" \
-         "LLM_GATEWAY_SERIAL_TOOLS=${serial_tools}" "LLM_GATEWAY_UPSTREAM_IDLE_MS=${up_idle}" "LLM_GATEWAY_STICKER_DIR=${sticker_dir}" ${LIFEAGENTS_TELEGRAM_API:+"LLM_GATEWAY_TELEGRAM_API=${LIFEAGENTS_TELEGRAM_API}"} \
-         ${upstream:+"LLM_GATEWAY_UPSTREAM=${upstream}"} \
-       | write_if_changed "$LLM_GATEWAY_DIR/gateway.env" 0644; then
-      changed=0
-    fi
-  elif render_template "$TEMPLATE_DIR/lifeagents-llm-gateway.service.tpl" \
-        GATEWAY_PORT="$LLM_GATEWAY_PORT" \
-        KEEPALIVE_HOURS="$ka_hours" \
-        SERIAL_TOOLS="$serial_tools" \
-        UPSTREAM_IDLE_MS="$up_idle" \
-        NODE_BIN="$node_bin" \
-        GATEWAY_JS="$LLM_GATEWAY_DIR/server.js" \
-        STICKER_DIR="$sticker_dir" \
-      | write_if_changed "$LLM_GATEWAY_UNIT" 0644; then
+  # Env-Datei im Code-Volume (gw_code, im Gateway-Container /gw); der node:24-alpine-Container laedt sie bei jedem Start
+  # (compose.yml). Zustands-Ordner (usage.jsonl): Volume gw_state, dem Container-Nutzer (uid 1000).
+  install -d -m 0700 -o 1000 -g 1000 "${STATE_DIRECTORY:-/var/lib/${LLM_GATEWAY_UNIT_NAME}}"
+  if printf '%s\n' "LLM_GATEWAY_PORT=${LLM_GATEWAY_PORT}" "LLM_GATEWAY_KEEPALIVE_HOURS=${ka_hours}" \
+       "LLM_GATEWAY_SERIAL_TOOLS=${serial_tools}" "LLM_GATEWAY_UPSTREAM_IDLE_MS=${up_idle}" "LLM_GATEWAY_STICKER_DIR=${sticker_dir}" ${LIFEAGENTS_TELEGRAM_API:+"LLM_GATEWAY_TELEGRAM_API=${LIFEAGENTS_TELEGRAM_API}"} \
+       ${upstream:+"LLM_GATEWAY_UPSTREAM=${upstream}"} \
+     | write_if_changed "$LLM_GATEWAY_DIR/gateway.env" 0644; then
     changed=0
   fi
-  # Versionswechsel (upgrade_guard.sh, auch ein fortgesetzter): nach einem Node-Tausch liefe sonst der alte
-  # Node-Prozess weiter (Unit + Pfad /usr/bin/node bleiben gleich).
+  # Versionswechsel (upgrade_guard.sh, auch ein fortgesetzter): immer neu starten, damit der Gateway nach dem Tausch frisch
+  # startet (docker restart; das Image wechselt dabei nicht).
   [ "${UPGRADE_ACTIVE:-0}" -eq 1 ] && changed=0
-  # Node-Unterversion angehoben (ensure_node): derselbe Grund, auch ohne Versionswechsel-Merkzettel.
-  [ "${NODE_MINOR_CHANGED:-0}" -eq 1 ] && changed=0
   enable_start_unit "$LLM_GATEWAY_UNIT_NAME" "$changed"
   _wait_llm_gateway_health \
     || die "LLM-Gateway antwortet nicht (${LLM_GATEWAY_URL}/__health) — Abbruch, bevor die Anthropic-Credential umgestellt wird. Diagnose: $(svc_logs_hint "$LLM_GATEWAY_UNIT_NAME" 50)"
-}
-
-# uninstall_llm_gateway — Dienst stoppen + Unit + Code + Mitschrift (StateDirectory, usage.jsonl) entfernen
-# (idempotent; von uninstall.sh gerufen). Mit DynamicUser liegt der Ordner unter /var/lib/private, /var/lib traegt
-# nur den Link.
-uninstall_llm_gateway() {
-  _u_stop_unit "${LLM_GATEWAY_UNIT_NAME}.service" 1
-  rm -rf "$LLM_GATEWAY_DIR" "/var/lib/${LLM_GATEWAY_UNIT_NAME}" "/var/lib/private/${LLM_GATEWAY_UNIT_NAME}" 2>/dev/null || true
 }

@@ -12,9 +12,9 @@
 #   .\scripts\test_fixtures.ps1 -Verify    # (Default) prueft Existenz in der DB
 #   .\scripts\test_fixtures.ps1 -List      # druckt die Manifest-Namen
 #
-# Voraussetzung (-Verify): Test-Substrat (bootstrap_test_n8n.ps1); die Fixtures liegen in der Container-DB.
+# Voraussetzung (-Verify): Test-Substrat (bootstrap_test_stack.ps1); die Fixtures liegen in der Container-DB.
 # Exit-Code (-Verify):  0 = alle vorhanden  ·  1 = welche fehlen (Liste + Seed-Hinweis)
-#                       2 = nicht pruefbar (kein Test-Substrat — bootstrap_test_n8n.ps1 zuerst — oder psql-Fehler)
+#                       2 = nicht pruefbar (kein Test-Substrat — bootstrap_test_stack.ps1 zuerst — oder psql-Fehler)
 param([switch]$List, [switch]$Verify)
 
 $ErrorActionPreference = 'Stop'
@@ -54,11 +54,11 @@ foreach ($f in $manifest.fixtures) {
 $sql = "SELECT string_agg(m.name, ', ') FROM (`n" + ($clauses -join "`n  UNION ALL ") + "`n) m"
 
 # Die Fixtures liegen in der Container-DB (von n8n_test, mock_route_test und e2e_test ueber Initialize-AgentTestState -> util_seed_test_fixtures.sql geseedet);
-# der Zugriff laeuft ueber docker exec runuser-psql (Invoke-TestN8nPsql).
+# der Zugriff laeuft ueber docker exec psql im Postgres-Container (Invoke-TestN8nPsql).
 . "$PSScriptRoot\dev\test_n8n_state.ps1"
 $conn = Get-TestN8nConnection -AllowMissing
 if (-not $conn) {
-    Write-Host "[WARN] Fixture-Verify nicht pruefbar (kein Test-Substrat — bootstrap_test_n8n.ps1 zuerst)." -ForegroundColor Yellow
+    Write-Host "[WARN] Fixture-Verify nicht pruefbar (kein Test-Substrat — bootstrap_test_stack.ps1 zuerst)." -ForegroundColor Yellow
     exit 2
 }
 $res = Invoke-TestN8nPsql -Container $conn.Container -PsqlArgs @('-q', '-t', '-A', '-c', $sql)
@@ -69,7 +69,7 @@ if ($res.Code -ne 0) {
 }
 if (-not [string]::IsNullOrWhiteSpace("$missing")) {
     Write-Host "Routing-Fixtures fehlen: $missing" -ForegroundColor Red
-    Write-Host "  -> Substrat neu bauen (seedet automatisch): .\scripts\dev\bootstrap_test_n8n.ps1 -Reset" -ForegroundColor Yellow
+    Write-Host "  -> Substrat neu bauen (seedet automatisch): .\scripts\dev\bootstrap_test_stack.ps1 -Reset" -ForegroundColor Yellow
     exit 1
 }
 Write-Host "Fixture-Verify: alle $($manifest.fixtures.Count) Routing-Fixtures vorhanden." -ForegroundColor Green

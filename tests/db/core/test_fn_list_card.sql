@@ -66,6 +66,15 @@ BEGIN
   IF r->'ui'->>'lang' IS DISTINCT FROM 'de' OR NOT (r->'ui'->'t') ? 'core.list.more' OR NOT (r->'ui'->'t') ? 'core.list.details' THEN
     RAISE EXCEPTION 'FAIL [1] ui ohne Sprache/Keys: %', r->'ui';
   END IF;
+  -- Bild-Karte: Vorlagen-Schluessel aus der Registry ('' = nur Text) und die Texte von Unterschrift, Knoepfen, Ankuendigung
+  IF r->>'picture' IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [1] picture leer erwartet: %', r->>'picture'; END IF;
+  IF NOT (r->'ui'->'t') ?& ARRAY['core.list.show_text', 'core.list.all_text', 'core.list.pictures_follow', 'core.list.caption'] THEN
+    RAISE EXCEPTION 'FAIL [1] ui ohne Bild-Texte: %', r->'ui'->'t';
+  END IF;
+  UPDATE core.chat_lists SET picture = 'list' WHERE list_key = 'tl_echo';
+  r := core.fn_list_card(jsonb_build_object('list', 'tl_echo', 'package', 'core', 'chat_id', 111));
+  IF r->>'picture' IS DISTINCT FROM 'list' THEN RAISE EXCEPTION 'FAIL [1] picture list erwartet: %', r->>'picture'; END IF;
+  UPDATE core.chat_lists SET picture = '' WHERE list_key = 'tl_echo';
   r := core.fn_list_card(jsonb_build_object('list', 'tl_echo', 'package', 'core', 'chat_id', '222'));
   IF r->>'got' IS DISTINCT FROM 'partner' OR r->'ui'->>'lang' IS DISTINCT FROM 'en' THEN RAISE EXCEPTION 'FAIL [1] Partner: %', r; END IF;
   -- Test-Sentinel der Agent-Harnesses (core.fn_sender_sees_household): Liste des Owners
@@ -118,7 +127,10 @@ BEGIN
   -- 6) Frage unter der Liste
   IF r->'card'->'question'->>'value' IS DISTINCT FROM 'core.list.gaps_question_other'
      OR (r->'card'->'question'->'params'->'n'->>'value')::int <> 2
-     OR NOT (r->'ui'->'t') ? 'core.list.gaps_question_other' THEN
+     OR NOT (r->'ui'->'t') ? 'core.list.gaps_question_other'
+     OR r->'card'->'picture_question'->>'value' IS DISTINCT FROM 'core.list.picture_gaps_other'
+     OR r->'card'->'picture_question'->'params'->'title' IS DISTINCT FROM COALESCE(r->'card'->'title', 'null'::jsonb)
+     OR NOT (r->'ui'->'t') ? 'core.list.picture_gaps_other' THEN
     RAISE EXCEPTION 'FAIL [6] Frage bei Luecken: %', r->'card'->'question';
   END IF;
   r := core.fn_list_card(jsonb_build_object('list', 'tl_echo', 'package', 'core', 'chat_id', 111));

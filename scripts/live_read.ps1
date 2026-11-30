@@ -1,13 +1,13 @@
 ﻿#Requires -Version 5.1
-# live_read.ps1 -- lesender Zugang der Routinen zum Produktiv-System, gleich fuer klassisch (systemd) und Docker-Verbund.
-# Der Skill ruft dieses Skript statt eines eigenen ssh-Rezepts; die Laufzeit des Ziels erkennt es selbst (laeuft der Container
-# <projekt>-master -> Verbund). Zugang: LIVE_INSTANCE_HOST/_USER/_SSH_KEY aus der .env des Haupt-Checkouts, nie DEV_INSTANCE_*.
+# live_read.ps1 -- lesender Zugang der Routinen zum Produktiv-System (Docker-Verbund).
+# Der Skill ruft dieses Skript statt eines eigenen ssh-Rezepts; vor jedem Lauf prueft es, dass der Container <projekt>-master
+# laeuft. Zugang: LIVE_INSTANCE_HOST/_USER/_SSH_KEY aus der .env des Haupt-Checkouts, nie DEV_INSTANCE_*.
 # Nur lesend: das SQL laeuft in einer Sitzung mit default_transaction_read_only = on, die Mitschrift per GET.
 # Usage:
-#   .\scripts\live_read.ps1 -Runtime                      # gibt 'compose' oder 'classic' aus
+#   .\scripts\live_read.ps1 -Runtime                      # gibt 'compose' aus, sonst Exit 1 mit Grund
 #   .\scripts\live_read.ps1 -SqlFile <datei.sql>          # SQL lesend; unausgerichtete Zeilen, Spalten per Tab
 #   .\scripts\live_read.ps1 -Usage [-After <id>] [-Limit n]   # Gateway-Mitschrift (/__usage), rohes JSON
-#   Test statt Produktiv-System: -Local [-Project <name>] (lokaler Test-Verbund), -Container <name> (klassisches Substrat)
+#   Test statt Produktiv-System: -Local [-Project <name>] (lokaler Test-Verbund)
 # Exit-Code: 0 = ok; 1 = Zugang fehlt, Quelle nicht lesbar oder nicht genau eines von -Runtime/-SqlFile/-Usage angegeben.
 param(
     [switch]$Runtime,
@@ -16,7 +16,6 @@ param(
     [string]$After = '',
     [int]$Limit = 5000,
     [switch]$Local,
-    [string]$Container,
     [string]$Project = 'lifeagents'
 )
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -25,8 +24,7 @@ $ErrorActionPreference = 'Stop'
 $u8 = New-Object System.Text.UTF8Encoding($false)
 
 if ((@([bool]$Runtime, [bool]$SqlFile, [bool]$Usage) | Where-Object { $_ }).Count -ne 1) { Write-Host 'Genau eines von -Runtime, -SqlFile, -Usage angeben.' -ForegroundColor Red; exit 1 }
-if ($Container) { $t = New-LiveTarget 'container' $Project $null $Container }
-elseif ($Local) { $t = New-LiveTarget 'local' $Project }
+if ($Local) { $t = New-LiveTarget 'local' $Project }
 else {
     $main = Split-Path ([string](& git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir)) -Parent
     $acc = Get-LiveAccess $main

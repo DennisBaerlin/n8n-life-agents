@@ -1103,6 +1103,14 @@
     "final": "Der Waechter passt die Schwelle an."
   },
   {
+    "_comment": "oc75: Reparatur-Befehl mit 'Wächter' -> Call_agent_monitor_.",
+    "match": "repariere Wächter Ölpreis",
+    "calls": [
+      { "tool": "Call_agent_monitor_", "args": { "task": "repariere Wächter Ölpreis" } }
+    ],
+    "final": "Der Waechter wird repariert."
+  },
+  {
     "_comment": "oc46: echter Mischfall Buchen oder Rat -> Default Call_agent_finance_advisor_ (vor oc23: gleicher Satzanfang).",
     "match": "erst verbuchen oder gleich anlegen",
     "calls": [

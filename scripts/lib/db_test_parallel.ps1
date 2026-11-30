@@ -1,0 +1,120 @@
+﻿#Requires -Version 5.1
+# Reine Bausteine fuer db_test.ps1 (ohne Docker/psql; Test: scripts/dev/db_test_parallel_test.ps1): Driver-Zeilen, Auswertung
+# der stderr-Marker, Gewichte und Verteilung der Dateien auf Teile, Zahl der Worker.
+#
+# Parallel-Modell: jeder Worker hat eine eigene Datenbank im selben Postgres-Container (Kopie der gebauten Test-DB per
+# CREATE DATABASE ... TEMPLATE). Daten einer Datenbank sieht keine andere Session einer anderen Datenbank; gemeinsam sind nur
+# die Objekte des ganzen Clusters (Rollen, pg_database). Ein Test, der Rollen anlegt, wartet darum hoechstens auf einen
+# anderen (Sperre bis zu dessen ROLLBACK), sieht aber nie dessen Daten.
+
+# Driver einer psql-Session: je Test Zeitstempel + BEGIN-Marker, \i, Guard, Zeitstempel + END-Marker. Marker via \warn (stderr):
+# nur im selben Stream wie ERROR ist die Reihenfolge garantiert (db_test.ps1 Kopf). Der Zeitstempel kommt per \gset aus dem
+# Server; scheitert die Abfrage, fehlt er nur (die Zeile liegt ausserhalb jedes Blocks und zaehlt nicht als FAIL).
+function New-DbTestDriverLines {
+    param([Parameter(Mandatory)]$Tests)   # Objekte mit Key, Path
+    $now = 'SELECT extract(epoch FROM clock_timestamp()) AS dbt_t \gset'
+    $lines = New-Object System.Collections.Generic.List[string]
+    foreach ($t in @($Tests)) {
+        $lines.Add($now)
+        $lines.Add("\warn === BEGIN $($t.Key) @:dbt_t ===")
+        $lines.Add("\i $($t.Path.Replace('\', '/'))")   # psql \i will Forward-Slashes
+        $lines.Add('ROLLBACK;')                         # Guard: aborted/vergessene Transaktion raeumen
+        $lines.Add('RESET ALL;')                        # Guard: Session-GUC-Leakage zwischen Tests
+        $lines.Add($now)
+        $lines.Add("\warn === END $($t.Key) @:dbt_t ===")
+    }
+    return , $lines.ToArray()
+}
+
+# stderr einer Session -> je Test-Key Zeilen, END gesehen, Sekunden (aus den Zeitstempeln, sonst $null).
+function ConvertFrom-DbTestStderr {
+    param([string[]]$Lines = @())
+    $blocks = @{}; $ended = @{}; $seconds = @{}; $start = @{}
+    $current = $null
+    foreach ($line in $Lines) {
+        if ($line -match '^=== BEGIN (\S+)(?: @([0-9.]+))?.*===$') {
+            $current = $Matches[1]
+            $blocks[$current] = New-Object System.Collections.Generic.List[string]
+            if ($Matches[2]) { $start[$current] = [double]::Parse($Matches[2], [Globalization.CultureInfo]::InvariantCulture) }
+        } elseif ($line -match '^=== END (\S+)(?: @([0-9.]+))?.*===$') {
+            $k = $Matches[1]
+            $ended[$k] = $true
+            if ($Matches[2] -and $start.ContainsKey($k)) {
+                $seconds[$k] = [double]::Parse($Matches[2], [Globalization.CultureInfo]::InvariantCulture) - $start[$k]
+            }
+            $current = $null
+        } elseif ($null -ne $current) {
+            $blocks[$current].Add($line)
+        }
+    }
+    return [pscustomobject]@{ Blocks = $blocks; Ended = $ended; Seconds = $seconds }
+}
+
+# Urteil je Test aus dem Block: PASS / FAIL mit Grund. ERROR als Severity-Token ankern: Zeilenstart oder nach
+# "psql:<datei>:<zeile>: " (\i-Praefix); ein "ERROR:" mitten in einer NOTICE-Message zaehlt nicht als FAIL.
+function Get-DbTestVerdict {
+    param([Parameter(Mandatory)][string]$Key, [Parameter(Mandatory)]$Parsed, [int]$ExitCode = 0)
+    $lines = $Parsed.Blocks[$Key]
+    if ($null -eq $lines) {
+        return [pscustomobject]@{ Key = $Key; Pass = $false; Detail = @("(kein Marker-Block - psql-Session endete vorzeitig, Exit $ExitCode)") }
+    }
+    if (-not $Parsed.Ended[$Key]) {
+        return [pscustomobject]@{ Key = $Key; Pass = $false
+            Detail = @("(END-Marker fehlt - psql-Session starb in diesem Test, Exit $ExitCode)") + @($lines | Select-Object -Last 3) }
+    }
+    $errorHits = @($lines | Where-Object { $_ -match '^(?:psql:.*:\d+: +)?ERROR:' })
+    if ($errorHits.Count -eq 0) {
+        return [pscustomobject]@{ Key = $Key; Pass = $true; Detail = @($lines | Where-Object { $_ -match 'PASS' }) }
+    }
+    return [pscustomobject]@{ Key = $Key; Pass = $false; Detail = @($lines | Where-Object { $_ -match 'ERROR:|DETAIL:|CONTEXT:|HINT:|FAIL' }) }
+}
+
+# Gewicht je Test: gemessene Sekunden aus dem letzten vollen Lauf; unbekannte Dateien bekommen den Median der bekannten. Ohne
+# Messung (frischer Clone, CI) zaehlt die Dateigroesse - nur das Verhaeltnis zaehlt fuer die Verteilung.
+function Get-DbTestWeights {
+    param([Parameter(Mandatory)]$Tests, [hashtable]$Measured = @{})   # Tests: Key, Bytes
+    $known = @($Tests | Where-Object { $Measured.ContainsKey($_.Key) } | ForEach-Object { [double]$Measured[$_.Key] } | Sort-Object)
+    $w = @{}
+    if ($known.Count -eq 0) {
+        foreach ($t in @($Tests)) { $w[$t.Key] = [double][math]::Max(1, $t.Bytes) }
+        return $w
+    }
+    $median = $known[[int][math]::Floor(($known.Count - 1) / 2)]
+    foreach ($t in @($Tests)) { $w[$t.Key] = if ($Measured.ContainsKey($t.Key)) { [double]$Measured[$t.Key] } else { $median } }
+    return $w
+}
+
+# Teile fuer die Warteschlange: schwerste Dateien zuerst, jeder Teil bis etwa Gesamt/(Worker*PerWorker). Die Worker holen sich den
+# naechsten Teil, sobald einer frei wird; die schweren Einzel-Dateien laufen so am Anfang, die kleinen fuellen am Ende die Luecken.
+function Split-DbTestChunks {
+    param([Parameter(Mandatory)]$Tests, [Parameter(Mandatory)][hashtable]$Weights, [int]$Workers = 1, [int]$PerWorker = 4)
+    $all = @($Tests)
+    if ($Workers -le 1 -or $all.Count -le 1) { $one = New-Object object[] 1; $one[0] = $all; return $one }
+    $total = 0.0; foreach ($t in $all) { $total += $Weights[$t.Key] }
+    $target = $total / ($Workers * $PerWorker)
+    # Gleiche Gewichte: nach Key, damit die Verteilung bei gleichem Stand gleich ausfaellt.
+    $sorted = @($all | Sort-Object @{ Expression = { $Weights[$_.Key] }; Descending = $true }, @{ Expression = { $_.Key } })
+    $chunks = New-Object System.Collections.Generic.List[object]
+    $cur = New-Object System.Collections.Generic.List[object]; $sum = 0.0
+    foreach ($t in $sorted) {
+        $cur.Add($t); $sum += $Weights[$t.Key]
+        if ($sum -ge $target) { $chunks.Add($cur.ToArray()); $cur = New-Object System.Collections.Generic.List[object]; $sum = 0.0 }
+    }
+    if ($cur.Count) { $chunks.Add($cur.ToArray()) }
+    return $chunks.ToArray()   # Aufrufer sammelt mit @(): ein Element je Teil
+}
+
+# Zahl der Worker: Einstellung (Parameter > $env:DBTEST_WORKERS) gewinnt; sonst aus den Kernen und dem Speicher, den Docker sieht.
+# Je Worker eine Kopie der Test-DB plus ein Backend (~$PerWorkerMb); die Haelfte der Kerne bleibt fuer die uebrigen Hooks des Pushes.
+# Nie mehr Worker als Teile mit je mindestens $MinTestsPerWorker Dateien (das Anlegen der Kopien kostet mehr als es spart).
+function Get-DbTestWorkerCount {
+    param([int]$Setting = 0, [int]$Cpu = 1, [long]$MemBytes = 0, [int]$Tests = 0, [int]$PerWorkerMb = 256, [int]$MaxAuto = 8, [int]$MinTestsPerWorker = 20)
+    if ($Setting -gt 0) { $n = $Setting }
+    else {
+        $n = [math]::Max(1, [math]::Floor($Cpu / 2))
+        if ($MemBytes -gt 0) { $n = [math]::Min($n, [math]::Max(1, [math]::Floor(($MemBytes / 1MB) / 4 / $PerWorkerMb))) }
+        $n = [math]::Min($n, $MaxAuto)
+    }
+    if ($Tests -gt 0) { $n = [math]::Min($n, [math]::Max(1, [math]::Floor($Tests / $MinTestsPerWorker))) }
+    return [int]$n
+}

@@ -1,7 +1,9 @@
-// Vorlage progress: Fortschritt in Feldern (Kredit laeuft aus). Daten fertig formatiert: {symbol, title, detail, cells (<= 12; mehr kappt die Vorlage),
-// filled, cell_labels?[] (Monat je Feld; fehlen sie, ohne Beschriftung), bar_note, extra?, result{label, value, note}, more?,
-// stamp}. Der laufende Monat (letztes gefuelltes Feld) steht fett in Textfarbe; offene Felder gestrichelt.
-import { h, txt, frame, foot } from './parts.mjs';
+// Vorlage progress: Fortschritt in Feldern (Kredit bald abbezahlt). Aufbau wie die Listen-Bilder: Kopf-Band (head) mit der
+// grossen Zahl, darunter die Feld-Reihe, darunter hoechstens ein paar Zeilen in der Listen-Zeilenform (row, z. B. Schlussrate).
+// Daten fertig formatiert: {title, headline, headline_note?, cells (<= 12; mehr kappt die Vorlage; 0 = ohne Feld-Reihe), filled, cell_labels?[]
+// (Monat je Feld aus der DB; fehlen sie, ohne Beschriftung), bar_note, rows?[{symbol, name, detail?, value?, flag?}], more?, stamp}.
+// Der laufende Monat (letztes gefuelltes Feld) steht fett in Textfarbe; offene Felder gestrichelt.
+import { h, txt, frame, head, row, pill, foot } from './parts.mjs';
 
 export const template = {
   key: 'progress',
@@ -18,17 +20,17 @@ export const template = {
         labels.push(txt(d.cell_labels[i] || '', { flexGrow: 1, flexBasis: 0, justifyContent: 'center', marginRight: last ? 0 : 5, fontSize: 12, color: now ? T.ink : T.gray, fontWeight: now ? 600 : 400 }));
       }
     }
+    const rows = Array.isArray(d.rows) ? d.rows : [];
     return frame(T, env.lang,
-      h('div', { alignItems: 'center', padding: '18px 20px 12px 20px' },
-        h('div', { width: 44, height: 44, borderRadius: 12, backgroundColor: T['bg-soft'], alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: 24 }, txt(d.symbol, {})),
-        h('div', { flexDirection: 'column', marginLeft: 12, flexShrink: 1, minWidth: 0 }, txt(d.title, { fontSize: 17, fontWeight: 600 }), txt(d.detail, { fontSize: 13, color: T.gray }))),
-      h('div', { padding: '0 20px' }, cells),
-      d.cell_labels ? h('div', { padding: '4px 20px 0 20px' }, labels) : null,
-      h('div', { justifyContent: 'flex-end', padding: '6px 20px 0 20px' }, txt(d.bar_note, { fontSize: 12.5, color: T.ink, fontWeight: 600 })),
-      d.extra ? txt(d.extra, { fontSize: 13.5, padding: '8px 20px 0 20px' }) : null,
-      h('div', { flexDirection: 'column', margin: '14px 20px 16px 20px', padding: '12px 14px', borderRadius: 16, backgroundColor: T['accent-pale'] },
-        txt(d.result.label, { fontSize: 13, color: T.ink }),
-        h('div', { alignItems: 'baseline' }, txt(d.result.value, { fontSize: 26, fontWeight: 600 }), txt(d.result.note, { fontSize: 13, marginLeft: 7 }))),
+      head(T, d),
+      h('div', { flexDirection: 'column', padding: '14px 0 12px 0' },
+        n ? h('div', { padding: '0 20px' }, cells) : null,
+        n && d.cell_labels ? h('div', { padding: '4px 20px 0 20px' }, labels) : null,
+        h('div', { justifyContent: 'flex-end', padding: (n ? '6px' : '0') + ' 20px 0 20px' }, txt(d.bar_note, { fontSize: 12.5, color: T.ink, fontWeight: 600 }))),
+      // Marke links unter der Zeile, eingerueckt wie der Name (nicht rechts wie in den Listen: freigegebene Kredit-Form)
+      rows.map((r) => h('div', { flexDirection: 'column', borderTop: '1px solid ' + T.hairline },
+        row(T, Object.assign({}, r, { flag: null }), true),
+        r.flag ? h('div', { padding: '0 20px 10px 70px' }, pill(T, r.flag)) : null)),
       foot(T, d));
   },
 };

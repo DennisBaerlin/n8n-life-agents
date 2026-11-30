@@ -18,7 +18,7 @@
 --   Rueckgabe: {due:false, reason:'disabled'|'not_release'|'invalid'|'up_to_date'}
 --            | {due:false, reason:'notified'|'outside_window', tag}
 --            | {due:true, tag, text, keyboard:[[{text,callback_data}],[{text,url}]]}
---   Nie RAISE. INVOKER (Aufrufer = root ueber runuser postgres; db_test als Superuser).
+--   Nie RAISE. INVOKER (Aufrufer = root ueber pg_su_psql, Postgres-Container; db_test als Superuser).
 --   Tests: tests/db/core/test_fn_release_card.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_release_card(p jsonb)

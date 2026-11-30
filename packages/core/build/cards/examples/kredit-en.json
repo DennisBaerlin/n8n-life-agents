@@ -2,28 +2,24 @@
  "template": "progress",
  "lang": "en",
  "data": {
-  "symbol": "🚗",
-  "title": "Car loan",
-  "detail": "Beispielbank · last instalment on 15/01/2027",
+  "title": "Autokredit with Beispielbank is almost paid off",
+  "headline": "€348.27",
+  "headline_note": "more each month from February 2027",
   "cells": 8,
   "filled": 6,
   "cell_labels": [
    "Jun",
    "Jul",
    "Aug",
-   "Sep",
+   "Sept",
    "Oct",
    "Nov",
    "Dec",
    "Jan"
   ],
-  "bar_note": "2 instalments left",
-  "result": {
-   "label": "Free from February",
-   "value": "€348.27",
-   "note": "a month"
-  },
-  "stamp": "As of 28/11/2026"
+  "bar_note": "2 payments left, the last on 01/01/2027",
+  "rows": [],
+  "stamp": "as of 30/11/2026"
  },
  "theme": "light"
 }

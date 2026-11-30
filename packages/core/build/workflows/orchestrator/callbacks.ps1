@@ -41,7 +41,7 @@ $nConfirm = New-OrchPg 'Run confirm pairing' @(-620, 560) `
     $CRED_POSTGRES ([ordered]@{ id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '')" })
 $nAnswerConfirm = New-TelegramAnswerCallbackNode 'Answer confirm' @(-400, 560) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
-    ("={{ ((`$('Run confirm pairing').item.json.result||{}).ok === true) ? " + (Get-UiTextJs $tCb 'core.orch.toast_confirmed') + ' : ' + (Get-UiTextJs $tCb 'core.orch.toast_confirm_failed') + ' }}')
+    ("={{ ((`$('Run confirm pairing').item.json.result||{}).ok === true) ? " + "''" + ' : ' + (Get-UiTextJs $tCb 'core.orch.toast_confirm_failed') + ' }}')
 $nMemberConfirmed = Build-If 'Member confirmed?' @(-180, 560) `
     "={{ (`$('Run confirm pairing').item.json.result||{}).ok === true && String((`$('Run confirm pairing').item.json.result||{}).member_chat_id || '') !== '' }}" 'true' 'equals' 'boolean'
 # Member-Erstkontakt: kurze, orientierende Begruessung (kein Haushalts-Onboarding -> das gehoert
@@ -77,7 +77,7 @@ $nReject = New-OrchPg 'Run reject pairing' @(-620, 740) `
     $CRED_POSTGRES ([ordered]@{ id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '')" })
 $nAnswerReject = New-TelegramAnswerCallbackNode 'Answer reject' @(-400, 740) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
-    ("={{ ((`$('Run reject pairing').item.json.result||{}).ok === true) ? " + (Get-UiTextJs $tCb 'core.orch.toast_rejected') + ' : ' + (Get-UiTextJs $tCb 'core.orch.toast_already_done') + ' }}')
+    ("={{ ((`$('Run reject pairing').item.json.result||{}).ok === true) ? " + "''" + ' : ' + (Get-UiTextJs $tCb 'core.orch.toast_already_done') + ' }}')
 $nMemberRejected = Build-If 'Member rejected?' @(-180, 740) `
     "={{ (`$('Run reject pairing').item.json.result||{}).ok === true && String((`$('Run reject pairing').item.json.result||{}).member_chat_id || '') !== '' }}" 'true' 'equals' 'boolean'
 $nNotifyMemberNo = New-TelegramSendNode 'Notify member rejected' @(40, 740) `
@@ -92,7 +92,7 @@ $nBlock = New-OrchPg 'Run block knocker' @(-620, 900) `
     "SELECT agent.fn_block_knocker(`$1::jsonb) AS result;" `
     $CRED_POSTGRES ([ordered]@{ telegram_user_id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '')" })
 $nAnswerBlock = New-TelegramAnswerCallbackNode 'Answer block' @(-400, 900) `
-    "={{ `$('Trigger normalize').item.json.callback_query.id }}" (Get-UiTextExpr $tCb 'core.orch.toast_blocked')
+    "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
 $cbUid = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '?')"
 $nBlockDone = New-TelegramInlineKeyboardSendNode 'Notify block done' @(-180, 900) `
     (Get-UiTextExpr $tCb 'core.orch.blocked' @{ uid = $cbUid }) `
@@ -101,7 +101,7 @@ $nUnblock = New-OrchPg 'Run unblock knocker' @(-620, 1040) `
     "SELECT agent.fn_unblock_knocker(`$1::jsonb) AS result;" `
     $CRED_POSTGRES ([ordered]@{ telegram_user_id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '')" })
 $nAnswerUnblock = New-TelegramAnswerCallbackNode 'Answer unblock' @(-400, 1040) `
-    "={{ `$('Trigger normalize').item.json.callback_query.id }}" (Get-UiTextExpr $tCb 'core.orch.toast_unblocked')
+    "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
 $nUnblockDone = New-TelegramInlineKeyboardSendNode 'Notify unblock done' @(-180, 1040) `
     (Get-UiTextExpr $tCb 'core.orch.unblocked' @{ uid = $cbUid }) `
     @( @{ Text = (Get-UiTextExpr $tCb 'core.orch.btn_block'); Data = "={{ 'block:' + ((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '') }}" } )
@@ -117,14 +117,14 @@ $nUnblockDone = New-TelegramInlineKeyboardSendNode 'Notify unblock done' @(-180,
 # Lint scripts/cron_toggle_lint.ps1 erzwingt je Cron beide Knoepfe (cron_on + cron_off im gebauten Graph)
 # + die cron_labels<->cron_enable-Paritaet. Toast + Notify sind key-bewusst aus dem Textkatalog: der
 # Postgres-Node liest neben dem fn-Call das deklarierende Paket aus core.cron_labels (LEFT JOIN, selber `$1`-Key)
-# und holt die vier Katalog-Texte <pkg>.cron.<key>.on_toast|off_toast|on_message|off_message in der Sprache des
+# und holt die zwei Katalog-Texte <pkg>.cron.<key>.on_message|off_message in der Sprache des
 # Tippenden (lang aus 'Resolve callback sender'). Ein neuer opt-in Cron deklariert seinen Key in der Manifest-
 # cron_labels-Liste + die Texte im Paket-Katalog -> kein Orchestrator-Edit. Presentation bleibt im
 # Orchestrator (keine fn-Label-Rueckgabe). Struktur: LEFT JOIN auf eine Ein-Zeilen-Ableitung (p)
 # -> die Query liefert garantiert genau eine Zeile (die fn laeuft immer, der Toggle passiert immer), die Text-
 # Spalten sind reiner TEXT und NULL, falls der Key nicht in der Registry steht (cron_toggle_lint (f) garantiert
 # die Existenz; ||''-Guard in den Sends). Der Hinweis im off-Send ist core.cron.off_reminders_hint (Wieder-Einschalten per /reminders).
-$cronLabelsSql = "SELECT core.fn_set_cron_enable(`$1::jsonb) AS result, z.t->>(q.pk || '.on_toast') AS on_toast, z.t->>(q.pk || '.off_toast') AS off_toast, z.t->>(q.pk || '.on_message') AS on_message, z.t->>(q.pk || '.off_message') AS off_message FROM (SELECT (`$1::jsonb)->>'key' AS k) p LEFT JOIN core.cron_labels l ON l.cron_key = p.k CROSS JOIN LATERAL (SELECT l.package || '.cron.' || l.cron_key AS pk) q CROSS JOIN LATERAL (SELECT core.fn_ui_texts((`$1::jsonb)->>'lang', ARRAY[q.pk || '.on_toast', q.pk || '.off_toast', q.pk || '.on_message', q.pk || '.off_message']) AS t) z;"
+$cronLabelsSql = "SELECT core.fn_set_cron_enable(`$1::jsonb) AS result, z.t->>(q.pk || '.on_message') AS on_message, z.t->>(q.pk || '.off_message') AS off_message FROM (SELECT (`$1::jsonb)->>'key' AS k) p LEFT JOIN core.cron_labels l ON l.cron_key = p.k CROSS JOIN LATERAL (SELECT l.package || '.cron.' || l.cron_key AS pk) q CROSS JOIN LATERAL (SELECT core.fn_ui_texts((`$1::jsonb)->>'lang', ARRAY[q.pk || '.on_message', q.pk || '.off_message']) AS t) z;"
 $cronKeyJs = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '')"
 $cbLangJs  = "(`$('Resolve callback sender').item.json.lang || '')"
 $nCronOn = New-OrchPg 'Run cron on' @(-620, 1200) `
@@ -136,7 +136,7 @@ $cronOkOn  = "((`$('Run cron on').item.json.result || {}).ok === true)"
 $cronOkOff = "((`$('Run cron off').item.json.result || {}).ok === true)"
 $nAnswerCronOn = New-TelegramAnswerCallbackNode 'Answer cron on' @(-400, 1200) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
-    ("={{ $cronOkOn ? (`$('Run cron on').item.json.on_toast || '') : " + (Get-UiTextJs $tCb 'core.toast.reminder_unavailable') + ' }}')
+    ("={{ $cronOkOn ? '' : " + (Get-UiTextJs $tCb 'core.toast.reminder_unavailable') + ' }}')
 $nCronOnDone = New-TelegramSendNode 'Notify cron on' @(-180, 1200) `
     ("={{ $cronOkOn ? (`$('Run cron on').item.json.on_message || '') : " + (Get-UiTextJs $tCb 'core.reminders.card_footer') + ' }}')
 $nCronOff = New-OrchPg 'Run cron off' @(-620, 1360) `
@@ -144,7 +144,7 @@ $nCronOff = New-OrchPg 'Run cron off' @(-620, 1360) `
     $CRED_POSTGRES ([ordered]@{ key = $cronKeyJs; enabled = 'false'; lang = $cbLangJs })
 $nAnswerCronOff = New-TelegramAnswerCallbackNode 'Answer cron off' @(-400, 1360) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
-    ("={{ $cronOkOff ? (`$('Run cron off').item.json.off_toast || '') : " + (Get-UiTextJs $tCb 'core.toast.reminder_unavailable') + ' }}')
+    ("={{ $cronOkOff ? '' : " + (Get-UiTextJs $tCb 'core.toast.reminder_unavailable') + ' }}')
 $nCronOffDone = New-TelegramSendNode 'Notify cron off' @(-180, 1360) `
     ("={{ $cronOkOff ? ((`$('Run cron off').item.json.off_message || '') + ' ' + " + (Get-UiTextJs $tCb 'core.cron.off_reminders_hint') + ') : ' + (Get-UiTextJs $tCb 'core.reminders.card_footer') + ' }}')
 
@@ -180,9 +180,10 @@ $nDispatchCb = New-OrchPg 'Dispatch callback' @(-620, 1520) `
 # section?'-Switch wie beim Owner (dessen Arme quittieren selbst -> kein doppeltes answerCallbackQuery).
 $nOnbRoute = Build-If 'Onboarding route?' @(-400, 1400) `
     "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').startsWith('onboarding:') && ((`$('Dispatch callback').item.json.result || {}).route) === 'onboarding' }}" 'true' 'equals' 'boolean'
+# Toast nur, wenn der Handler einen liefert (Ablehnung oder ein Hinweis, den die Zeile nicht traegt); Erfolg ohne Toast -> leer.
 $nAnswerDispatch = New-TelegramAnswerCallbackNode 'Answer dispatched cb' @(-400, 1520) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
-    ("={{ ((`$('Dispatch callback').item.json.result || {}).toast) || (String(`$('Trigger normalize').item.json.callback_query.data || '').startsWith('q:') && (`$('Dispatch callback').item.json.result || {}).ok === true ? '' : " + (Get-UiTextJs $tCb 'core.orch.toast_action_unavailable') + ') }}')
+    ("={{ ((`$('Dispatch callback').item.json.result || {}).toast) || (((`$('Dispatch callback').item.json.result || {}).ok === true) ? '' : " + (Get-UiTextJs $tCb 'core.orch.toast_action_unavailable') + ') }}')
 # Persona gewaehlt: agent.fn_set_person_persona meldet sticker_event nur bei EIGENER Wahl ->
 # dieselbe Sticker-Entscheidung (Event persona_chosen = Hallo im neuen Set, umgeht die Bremse) + Relay-Versand in
 # den Chat des Tippenden (nur Privatchats). Zweiter Ast nach 'Dispatch callback' (laeuft nach dem Toast-Ast).
@@ -246,7 +247,7 @@ $nLearnOk = New-OrchPg 'Run approve learn' @(-620, 2000) `
     $CRED_POSTGRES ([ordered]@{ candidate_id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[2] || '')"; chat_id = "((`$('Trigger normalize').item.json.callback_query.from || {}).id)" })
 $nAnswerLearnOk = New-TelegramAnswerCallbackNode 'Answer learn ok' @(-400, 2000) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
-    ("={{ ((`$('Run approve learn').item.json.result||{}).ok === true) ? " + (Get-UiTextJs $tCb 'core.orch.toast_saved') + " : (/^candidate already/.test(String((`$('Run approve learn').item.json.result||{}).reason || '')) ? " + (Get-UiTextJs $tCb 'core.orch.toast_already_done') + " : (String((`$('Run approve learn').item.json.result||{}).reason || '') === 'owner_only') ? " + (Get-UiTextJs $tCb 'core.toast.owner_only') + ' : (' + (Get-UiTextJs $tCb 'core.toast.save_failed') + " + ' (' + String((`$('Run approve learn').item.json.result||{}).reason || '?') + ')').slice(0, 190)) }}")
+    ("={{ ((`$('Run approve learn').item.json.result||{}).ok === true) ? " + "''" + " : (/^candidate already/.test(String((`$('Run approve learn').item.json.result||{}).reason || '')) ? " + (Get-UiTextJs $tCb 'core.orch.toast_already_done') + " : (String((`$('Run approve learn').item.json.result||{}).reason || '') === 'owner_only') ? " + (Get-UiTextJs $tCb 'core.toast.owner_only') + ' : (' + (Get-UiTextJs $tCb 'core.toast.save_failed') + " + ' (' + String((`$('Run approve learn').item.json.result||{}).reason || '?') + ')').slice(0, 190)) }}")
 $nApprovedNote = Build-If 'Approved note?' @(-180, 2000) `
     "={{ (`$('Run approve learn').item.json.result||{}).ok === true && (`$('Run approve learn').item.json.result||{}).target_kind === 'note' }}" 'true' 'equals' 'boolean'
 $nOfferUndo = New-TelegramInlineKeyboardSendNode 'Offer undo' @(40, 2000) `
@@ -257,13 +258,13 @@ $nLearnNo = New-OrchPg 'Run reject learn' @(-620, 2160) `
     $CRED_POSTGRES ([ordered]@{ candidate_id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[2] || '')"; chat_id = "((`$('Trigger normalize').item.json.callback_query.from || {}).id)" })
 $nAnswerLearnNo = New-TelegramAnswerCallbackNode 'Answer learn no' @(-400, 2160) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
-    ("={{ ((`$('Run reject learn').item.json.result||{}).ok === true) ? " + (Get-UiTextJs $tCb 'core.orch.toast_discarded') + ' : ' + (Get-UiTextJs $tCb 'core.orch.toast_already_done') + ' }}')
+    ("={{ ((`$('Run reject learn').item.json.result||{}).ok === true) ? " + "''" + ' : ' + (Get-UiTextJs $tCb 'core.orch.toast_already_done') + ' }}')
 $nLearnUndo = New-OrchPg 'Run undo learn' @(-620, 2320) `
     "SELECT core.fn_remove_context_note(`$1::jsonb) AS result;" `
     $CRED_POSTGRES ([ordered]@{ candidate_id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[2] || '')"; chat_id = "((`$('Trigger normalize').item.json.callback_query.from || {}).id)" })
 $nAnswerLearnUndo = New-TelegramAnswerCallbackNode 'Answer learn undo' @(-400, 2320) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
-    ("={{ ((`$('Run undo learn').item.json.result||{}).ok === true) ? " + (Get-UiTextJs $tCb 'core.orch.toast_undone') + ' : ' + (Get-UiTextJs $tCb 'core.orch.toast_already_done') + ' }}')
+    ("={{ ((`$('Run undo learn').item.json.result||{}).ok === true) ? " + "''" + ' : ' + (Get-UiTextJs $tCb 'core.orch.toast_already_done') + ' }}')
 # Unbekannte learn-Aktion: ohne Quittung dreht der Knopf, bis Telegram aufgibt.
 $nAnswerLearnUnknown = New-TelegramAnswerCallbackNode 'Answer learn unknown' @(-620, 2480) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" ('={{ ' + (Get-UiTextJs $tCb 'core.orch.toast_action_unavailable') + ' }}')

@@ -35,7 +35,7 @@ BEGIN
   r := core.fn_handle_llm_cb(jsonb_build_object('data', 'llm:guide:' || inc, 'chat_id', '7901', 'chat_type', 'private'));
   -- Quittung nie leer: der Orchestrator ersetzt einen leeren Toast durch „Aktion nicht verfuegbar“
   IF (r->>'ok')::boolean IS NOT TRUE OR r->'reply'->'buttons'->0->0->>'data' <> 'llm:check:' || inc
-     OR COALESCE(r->>'toast', '') = '' OR (r->'edit'->>'keep_text')::boolean IS NOT TRUE
+     OR r ? 'toast' OR (r->'edit'->>'keep_text')::boolean IS NOT TRUE
      OR (SELECT owner_choice FROM core.llm_incidents WHERE id = inc) <> 'raise'
      OR (SELECT next_probe_at FROM core.llm_incidents WHERE id = inc) > now() + interval '10 minutes' THEN
     RAISE EXCEPTION 'FAIL [1 Owner guide]: %', r; END IF;
@@ -44,7 +44,7 @@ BEGIN
   r := core.fn_handle_llm_cb(jsonb_build_object('data', 'llm:wait:' || inc, 'chat_id', '7901', 'chat_type', 'private'));
   IF (r->>'ok')::boolean IS NOT TRUE OR (SELECT owner_choice FROM core.llm_incidents WHERE id = inc) <> 'wait'
      OR (SELECT next_probe_at FROM core.llm_incidents WHERE id = inc) <> timestamptz '2026-12-01T00:01:00Z'
-     OR r->'reply'->'buttons'->0->0->>'data' <> 'llm:guide:' || inc OR COALESCE(r->>'toast', '') = '' THEN RAISE EXCEPTION 'FAIL [2 wait]: %', r; END IF;
+     OR r->'reply'->'buttons'->0->0->>'data' <> 'llm:guide:' || inc OR r ? 'toast' THEN RAISE EXCEPTION 'FAIL [2 wait]: %', r; END IF;
 
   -- (3) check: route llm_probe, Nachschau sofort faellig
   r := core.fn_handle_llm_cb(jsonb_build_object('data', 'llm:check:' || inc, 'chat_id', '7901', 'chat_type', 'private'));

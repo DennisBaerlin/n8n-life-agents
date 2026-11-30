@@ -36,7 +36,7 @@ BEGIN
   -- Blaettern: Karte + Toast, kein Write; ungueltige Seite
   UPDATE finance.accounts SET emoji = NULL WHERE id = v_id;
   r := pg_temp.cb('acem:' || v_id || ':more:1', '7701');
-  IF NOT (r->>'ok')::boolean OR NULLIF(r->>'toast','') IS NULL OR jsonb_array_length(r->'choice_card'->'options') <> 6 OR r->'choice_card'->'more'->>'data' <> 'acem:' || v_id || ':more:2' THEN RAISE EXCEPTION 'FAIL [Blaettern]: %', r; END IF;
+  IF NOT (r->>'ok')::boolean OR r ? 'toast' OR jsonb_array_length(r->'choice_card'->'options') <> 6 OR r->'choice_card'->'more'->>'data' <> 'acem:' || v_id || ':more:2' THEN RAISE EXCEPTION 'FAIL [Blaettern]: %', r; END IF;
   IF (SELECT emoji FROM finance.accounts WHERE id = v_id) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [Blaettern schreibt nicht]'; END IF;
   r := pg_temp.cb('acem:' || v_id || ':more:4', '7701');
   IF (r->>'ok')::boolean OR r ? 'choice_card' THEN RAISE EXCEPTION 'FAIL [Seite 4]: %', r; END IF;

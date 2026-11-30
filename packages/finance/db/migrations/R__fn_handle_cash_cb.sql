@@ -3,12 +3,12 @@
 --   Knoepfe unter der Bargeld-Frage (fn_cash_route). Erwachsene (owner/partner) duerfen tippen, auch in der Gruppe
 --   (der Tippende ist p.chat_id); Kind oder unbekannter Absender -> not_allowed. Der Tipp ist die Antwort, keine Karte: er aendert kein Geld und ist
 --   bei der naechsten Bargeld-Frage umkehrbar (docs/reference/packages.md *Knopf statt Karte*).
---   cash:no  -> fn_set_cash_tracking(declined true), Ergebnis-Zeile done_no (edit.append); Partner -> owner_notice in Owner-Sprache.
---   cash:yes -> Bargeld-Konto fuer den Tippenden schon da: Toast mit Namen. Sonst declined false (das Nein gilt
+--   cash:no  -> fn_set_cash_tracking(declined true), Erklaerung done_no als neue Nachricht (reply); Partner -> owner_notice in Owner-Sprache.
+--   cash:yes -> Bargeld-Konto fuer den Tippenden schon da: Hinweis mit Namen als neue Nachricht. Sonst declined false (das Nein gilt
 --               nicht mehr) und eine neue Nachricht (reply) bittet um den Bestand nach dem Einkauf; angelegt wird erst ueber
 --               tool_create_account (Karte). Der Bar-Einkauf selbst wird nicht nachgebucht (Bestand ist der Stand danach).
 --   Die Frage selbst zeigt danach nur die Auswahl (Knopf-Ausgang core.sub_mark_tapped). Doppel-Tipp ist harmlos (gleiches Ergebnis).
---   p: {data, chat_id, chat_type}. Rueckgabe {ok:true, toast, edit?:{append}, reply?:{text}, owner_notice?} |
+--   p: {data, chat_id, chat_type}. Rueckgabe {ok:true, toast?, reply?:{text}, owner_notice?} |
 --   {ok:false, reason (not_allowed|unknown|error), toast}. Nie RAISE (EXCEPTION WHEN OTHERS).
 --   Tests: tests/db/finance/test_fn_handle_cash_cb.sql
 -- ============================================================
@@ -40,8 +40,8 @@ BEGIN
         IF NOT (v_res->>'ok')::boolean THEN
             RETURN jsonb_build_object('ok', false, 'reason', 'error', 'toast', core.fn_ui_text('finance.cash.toast_expired', v_lang));
         END IF;
-        v_res := jsonb_build_object('ok', true, 'toast', core.fn_ui_text('finance.cash.toast_saved', v_lang),
-                                    'edit', jsonb_build_object('append', core.fn_ui_text('finance.cash.done_no', v_lang)));
+        v_res := jsonb_build_object('ok', true,
+                                    'reply', jsonb_build_object('text', core.fn_ui_text('finance.cash.done_no', v_lang)));
         IF v_s->>'role' <> 'owner' THEN
             v_owner := agent.fn_person_lang(agent.fn_owner_person_id())->>'lang';
             v_res := v_res || jsonb_build_object('owner_notice',
@@ -53,13 +53,13 @@ BEGIN
     v_state := finance.fn_cash_tracking_state(v_chat);
     IF v_state->>'state' = 'tracked' THEN
         RETURN jsonb_build_object('ok', true,
-            'toast', core.fn_ui_text('finance.cash.exists', v_lang, jsonb_build_object('name', v_state->'wallet_account'->>'name')));
+            'reply', jsonb_build_object('text', core.fn_ui_text('finance.cash.exists', v_lang, jsonb_build_object('name', v_state->'wallet_account'->>'name'))));
     END IF;
     v_res := finance.fn_set_cash_tracking(jsonb_build_object('declined', false));
     IF NOT (v_res->>'ok')::boolean THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'error', 'toast', core.fn_ui_text('finance.cash.toast_expired', v_lang));
     END IF;
-    RETURN jsonb_build_object('ok', true, 'toast', core.fn_ui_text('finance.cash.toast_saved', v_lang),
+    RETURN jsonb_build_object('ok', true,
                               'reply', jsonb_build_object('text', core.fn_ui_text('finance.cash.ask_amount', v_lang)));
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'error', 'toast', core.fn_ui_text('finance.cash.toast_expired', v_lang));

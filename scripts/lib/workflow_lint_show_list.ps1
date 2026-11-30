@@ -72,8 +72,8 @@ if ($markPath -and (Test-Path $markPath) -and $LintNode) {
     $mw = [System.IO.File]::ReadAllText($markPath, $Utf8NoBom) | ConvertFrom-Json
     $mjs = "$(($mw.nodes | Where-Object { $_.name -eq 'Build mark' } | Select-Object -First 1).parameters.jsCode)"
     $markFixture = @'
-const run = (start) => (new Function('$', __CODE__))(() => ({ first: () => ({ json: start }) })).json;
-const kb = { inline_keyboard: [ [ { text: 'Übernehmen', callback_data: 'x:ok:1' }, { text: 'Nein <danke>', callback_data: 'x:no:1' } ] ] };
+const run = (start, tap) => (new Function('$', __CODE__))((n) => ({ first: () => ({ json: n === 'Tap line' ? { r: (tap === undefined ? { line: 'Abgebrochen <x>' } : tap) } : start }) })).json;
+const kb = { inline_keyboard: [ [ { text: 'Übernehmen', callback_data: 'x:ok:1' }, { text: 'Nein', callback_data: 'x:no:1' } ] ] };
 const msg = (extra) => JSON.stringify(Object.assign({ message_id: 77, chat: { id: 42 }, text: 'Teil 3 · Topf 💰\nStand heute',
   entities: [ { type: 'bold', offset: 0, length: 16 }, { type: 'italic', offset: 17, length: 11 } ], reply_markup: kb }, extra || {}));
 const out = {};
@@ -81,13 +81,13 @@ const a = run({ message_json: msg(), data: 'x:no:1', append: '', mode: 'choice' 
 Object.assign(out, { a: a.html, adue: a.due, aid: a.message_id, achat: a.chat_id });
 out.own = run({ message_json: msg(), data: 'x:ok:1', append: '✅ Bei Bank erledigt', mode: 'choice' }).html;
 out.plain = run({ message_json: msg(), data: 'x:ok:1', append: '', mode: 'plain' }).html;
-out.unknownBtn = run({ message_json: msg(), data: 'y:1', append: '', mode: 'choice' }).html;
+out.noTap = run({ message_json: msg(), data: 'x:ok:1', append: '', mode: 'choice' }, {}).html;
+out.tapStr = run({ message_json: msg(), data: 'x:ok:1', append: '', mode: 'choice' }, JSON.stringify({ line: 'Übernommen' })).html;
 out.noKb = run({ message_json: msg({ reply_markup: undefined }), data: 'x:ok:1', append: '', mode: 'choice' }).due;
 out.photo = run({ message_json: JSON.stringify({ message_id: 5, chat: { id: 42 }, caption: 'Bild', reply_markup: kb }), data: 'x:ok:1', append: '', mode: 'choice' }).due;
-const long = run({ message_json: msg({ text: 'Wort '.repeat(1000), entities: [] }), data: 'x:ok:1', append: '', mode: 'choice' });
-Object.assign(out, { longLen: long.html.length, longEnd: long.html.endsWith('…\n\n→ Übernehmen'), longDue: long.due });
-out.broken = run({ message_json: 'kaputt', data: '', append: '', mode: '' }).due;
-process.stdout.write(JSON.stringify(out));
+const long = run({ message_json: msg({ text: 'Wort '.repeat(1000), entities: [] }), data: 'x:ok:1', append: '', mode: 'choice' }, { line: 'Übernommen' });
+Object.assign(out, { longLen: long.html.length, longEnd: long.html.endsWith('…\n\nÜbernommen'), longDue: long.due });
+out.broken = run({ message_json: 'kaputt', data: '', append: '', mode: '' }).due;process.stdout.write(JSON.stringify(out));
 '@
     $tmpM = New-LintTmpFile '.js'
     [System.IO.File]::WriteAllText($tmpM.Full, $markFixture.Replace('__CODE__', ($mjs | ConvertTo-Json -Compress)), $Utf8NoBom)
@@ -95,12 +95,12 @@ process.stdout.write(JSON.stringify(out));
     try { $raw = Invoke-LintNode @($tmpM.Rel) } finally { Remove-Item $tmpM.Full -ErrorAction SilentlyContinue }
     $mo = $null; try { $mo = $raw | ConvertFrom-Json } catch { Write-Host "    node-Ausgabe: $raw" -ForegroundColor DarkGray }
     if ($Verbose -and $mo) { Write-Host "    Markiert:`n$($mo.a)" -ForegroundColor DarkGray }
-    Check 'Markieren: Text samt Formatierung bleibt, darunter „→ <Knopftext>“ (escapt)' {
-        $mo -and $mo.a -eq "<b>Teil 3 · Topf 💰</b>`n<i>Stand heute</i>`n`n→ Nein &lt;danke&gt;" -and $mo.adue -eq $true -and $mo.aid -eq '77' -and $mo.achat -eq '42'
+    Check 'Markieren: Text samt Formatierung bleibt, darunter die Vergangenheitsform aus Tap line (escapt)' {
+        $mo -and $mo.a -eq "<b>Teil 3 · Topf 💰</b>`n<i>Stand heute</i>`n`nAbgebrochen &lt;x&gt;" -and $mo.adue -eq $true -and $mo.aid -eq '77' -and $mo.achat -eq '42'
     }
-    Check 'Markieren: eigene Zeile des Handlers ersetzt „→ <Knopftext>“' { $mo -and $mo.own.EndsWith("`n`n✅ Bei Bank erledigt") -and -not $mo.own.Contains('→') }
-    Check 'Markieren: plain und unbekannter Knopf -> nur Knoepfe weg, keine Zeile' {
-        $mo -and $mo.plain -eq "<b>Teil 3 · Topf 💰</b>`n<i>Stand heute</i>" -and $mo.unknownBtn -eq $mo.plain
+    Check 'Markieren: eigene Zeile des Handlers geht vor, Tap line auch als JSON-Text lesbar' { $mo -and $mo.own.EndsWith("`n`n✅ Bei Bank erledigt") -and -not $mo.own.Contains('Abgebrochen') -and $mo.tapStr.EndsWith("`n`nÜbernommen") }
+    Check 'Markieren: plain und fehlende Vergangenheitsform -> nur Knoepfe weg, keine Zeile' {
+        $mo -and $mo.plain -eq "<b>Teil 3 · Topf 💰</b>`n<i>Stand heute</i>" -and $mo.noTap -eq $mo.plain
     }
     Check 'Markieren: ohne Knoepfe (Doppeltipp), Foto oder kaputte Nachricht -> kein Edit' { $mo -and $mo.noKb -eq $false -and $mo.photo -eq $false -and $mo.broken -eq $false }
     Check 'Markieren: zu langer Text <= 4096, gekuerzt, Auswahl bleibt' { $mo -and $mo.longLen -le 4096 -and $mo.longEnd -and $mo.longDue -eq $true }

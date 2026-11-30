@@ -1304,7 +1304,7 @@ if (-not $chatMode) {
     } catch { Register-Abort $_ 'hitlC2' -NoCase }
 
     # hitlC3: Markdown-Entities im Text (Unterstrich): die Freigabe geht durch, und der Knopf-Ausgang (core.sub_mark_tapped, wartet
-    # nicht) zeigt an der Karte die Wahl (editMessageText mit Zeile '→ <Knopftext>').
+    # nicht) zeigt an der Karte die Wahl in der Vergangenheit (editMessageText mit Zeile '✅ Bestätigt').
     $chatCases += 'hitlC3'; Write-Host ""; Write-Host "  [hitlC3] Chat: Text mit Unterstrich -> Freigabe geht durch"
     try {
         Test-ForceAbort 'hitlC3' $ForceAbortId
@@ -1318,7 +1318,7 @@ if (-not $chatMode) {
             $ex = $null; $start = Get-Date
             while (((Get-Date) - $start).TotalSeconds -lt $Timeout) { try { $ex = Get-ExecDetail $eid } catch { }; if ($ex.status -eq 'success') { break }; Start-Sleep -Milliseconds 700 }
             $ap = $null; try { $ap = $ex.data.resultData.runData.'Return owner'[0].data.main[0][0].json.approved } catch { }
-            $edit = $null; for ($i = 0; $i -lt 20 -and -not $edit; $i++) { $edit = Get-MockTelegramRequests -Container $Container | Where-Object { $_.method -eq 'editMessageText' -and "$($_.body.text)" -match '→ ' } | Select-Object -First 1; if (-not $edit) { Start-Sleep -Milliseconds 500 } }
+            $edit = $null; for ($i = 0; $i -lt 20 -and -not $edit; $i++) { $edit = Get-MockTelegramRequests -Container $Container | Where-Object { $_.method -eq 'editMessageText' -and "$($_.body.text)" -match 'Bestätigt' } | Select-Object -First 1; if (-not $edit) { Start-Sleep -Milliseconds 500 } }
             if ($Verbose) { Write-Host "    approved=$ap  Nachricht bearbeitet=$([bool]$edit)" -ForegroundColor DarkGray }
             $ok = ($ex.status -eq 'success') -and ($ap -eq $true) -and $edit
         }

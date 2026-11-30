@@ -16,7 +16,7 @@
 --   unknown_prompt, not_yours, outdated, unknown_option, answer_fn_missing, save_failed, error. Nie RAISE (Dispatcher-Vertrag).
 --   Feine Autorisierung (Schreibrecht am Plan) machen die answer_fns ueber die Write-fns, die sie rufen.
 --   Familie: core.fn_prompt_answer_choice(p) = answer_fn der Art choice: der Optionstext laeuft weiter wie eine Nachricht
---   ({then:'continue', continue:{agent, text, as:'message'}, append '→ <Option>'}).
+--   ({then:'continue', continue:{agent, text, as:'message'}, append 'Gewählt: <Option>' (core.tap.chosen)}).
 --   VOLATILE, INVOKER unter der Host-Cred des Dispatchers, search_path gepinnt.
 --   Tests: tests/db/core/test_chat_prompts.sql
 -- ============================================================
@@ -108,12 +108,15 @@ REVOKE ALL ON FUNCTION core.fn_answer_chat_prompt(jsonb) FROM public;
 
 CREATE OR REPLACE FUNCTION core.fn_prompt_answer_choice(p jsonb)
 RETURNS jsonb
-LANGUAGE sql STABLE
+LANGUAGE plpgsql STABLE
 SET search_path = pg_catalog, pg_temp
 AS $$
-    SELECT jsonb_build_object('ok', true, 'append', '→ ' || (o->>'label'), 'then', 'continue',
-               'continue', jsonb_build_object('agent', p->'prompt'->>'agent', 'text', o->>'label', 'as', 'message'))
-      FROM jsonb_array_elements(p->'prompt'->'options') o
-     WHERE o->>'key' = p->>'key';
+BEGIN
+    -- plpgsql statt sql: core.fn_ui_text liegt alphabetisch spaeter (R__fn_ui_text), ein sql-Rumpf scheiterte beim frischen Apply.
+    RETURN (SELECT jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.tap.chosen', p->>'lang', jsonb_build_object('label', o->>'label')),
+               'then', 'continue', 'continue', jsonb_build_object('agent', p->'prompt'->>'agent', 'text', o->>'label', 'as', 'message'))
+              FROM jsonb_array_elements(p->'prompt'->'options') o
+             WHERE o->>'key' = p->>'key');
+END;
 $$;
 REVOKE ALL ON FUNCTION core.fn_prompt_answer_choice(jsonb) FROM public;

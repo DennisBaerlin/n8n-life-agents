@@ -4,10 +4,10 @@
 # --- core.sub_mark_tapped (getippte Nachricht markieren: Auswahl zeigen, Knoepfe weg) ---------------------------------
 # Der eine Knopf-Ausgang des Bots (docs/reference/packages.md *Knopf-Ausgang*): nach jedem Tipp
 # bleibt der Text der alten Nachricht samt Formatierung stehen, die Knoepfe verschwinden, darunter steht die Auswahl
-# ("→ <Knopftext>" oder die Ergebnis-Zeile des Handlers); was darueber hinaus kommt, sendet der Aufrufer als neue Nachricht.
+# (Vergangenheitsform des Knopfs aus dem Katalog oder die Ergebnis-Zeile des Handlers); was darueber hinaus kommt, sendet der Aufrufer als neue Nachricht.
 # Gerufen ueber New-MarkTappedCallNode (feuert und wartet nicht: ein haengender Telegram-Send darf weder die Quittung noch
 # die Antwort aufhalten). Eingang: message_json = callback_query.message als JSON-Text, data = callback_data,
-# append = Ergebnis-Zeile des Handlers (leer = "→ <Knopftext>"), mode = choice (Zeile) | plain (nur Knoepfe weg, z. B. veralteter Knopf).
+# append = Ergebnis-Zeile des Handlers (leer = Vergangenheitsform, core.fn_tap_line), mode = choice (Zeile) | plain (nur Knoepfe weg, z. B. veralteter Knopf).
 # Knopf-Ausgang der festen Orchestrator-Arme (Callback action: confirm/reject/block/unblock/cron/help/onboarding/learn).
 # Abgelehnt (DB-Ergebnis ok:false, unbekannte learn-Aktion, veralteter bzw. unbekannter Onboarding-Knopf) heisst veralteter Knopf ->
 # plain (nur Knoepfe weg); block/unblock/help/Onboarding-Abschnitt haben kein Ablehnungs-Ergebnis -> Auswahl-Zeile.
@@ -52,6 +52,12 @@ function New-MarkWaitCardNode {
 function Build-CoreSubMarkTapped {
     $trig = Build-Trigger @('message_json', 'data', 'append', 'mode') @(-880, 0)
 
+    # Vergangenheitsform des getippten Knopfs (core.fn_tap_line); der Knopftext kommt aus der Tastatur der Nachricht. Faellt die
+    # Abfrage aus, bleibt nur die Zeile des Handlers (oder keine).
+    $labelJs = "(() => { try { const m = JSON.parse(String(`$('Start').first().json.message_json || '{}')) || {}; const d = String(`$('Start').first().json.data || ''); " +
+        "for (const r of ((m.reply_markup || {}).inline_keyboard || [])) for (const b of (r || [])) if (b && b.callback_data === d) return String(b.text || ''); } catch (e) { } return ''; })()"
+    $tap = Build-Pg 'Tap line' @(-770, 160) '=SELECT core.fn_tap_line($1::jsonb) AS r;' ([ordered]@{ label = $labelJs; chat_id = "String(`$('Start').first().json.chat_id || '')" }) -ContinueOnError
+
     $buildJs = (Get-CardRenderJs) + @'
 
 const S = $('Start').first().json;
@@ -60,12 +66,12 @@ try { m = JSON.parse(String(S.message_json || '{}')) || {}; } catch (e) { m = {}
 const C = cardRender();
 const isText = typeof m.text === 'string';
 const kb = Array.isArray((m.reply_markup || {}).inline_keyboard) ? m.reply_markup.inline_keyboard : [];
-const data = String(S.data || '');
-let label = '';
-for (const row of kb) for (const b of (Array.isArray(row) ? row : [])) if (!label && b && b.callback_data === data) label = String(b.text || '').trim();
+
+let tl = {};
+try { tl = ($('Tap line').first().json || {}).r || {}; if (typeof tl === 'string') tl = JSON.parse(tl); } catch (e) { tl = {}; }
 const mode = String(S.mode || 'choice') === 'plain' ? 'plain' : 'choice';
 const own = String(S.append || '').trim();
-const line = (mode === 'plain' ? '' : (own || (label ? '→ ' + label : ''))).slice(0, 1000);
+const line = (mode === 'plain' ? '' : (own || String((tl && tl.line) || '').trim())).slice(0, 1000);
 const tail = line ? '\n\n' + C.esc(line) : '';
 let html = isText ? C.fromEntities(m.text, m.entities) + tail : '';
 // Telegram-Grenze 4096: zu lang -> ohne Formatierung, erst dann am Ende gekuerzt; die Auswahl bleibt.
@@ -89,13 +95,14 @@ return { json: { due, chat_id: chat, message_id: String(m.message_id || ''), htm
     $sticky = Build-Sticky 'Überblick' @(-900, -520) -Header 'Ablauf' `
         'core.sub_mark_tapped — getippte Nachricht markieren (der eine Knopf-Ausgang)' `
         ('Owner-Standard: nach jedem Tipp zeigt die alte Nachricht die Auswahl, die Antwort kommt als neue Nachricht darunter. Diese Stelle macht den ersten Teil für jeden Knopf: Orchestrator (feste Äste, Registry-Knöpfe, offene Frage). ' +
-         'Start (message_json = die getippte Nachricht aus callback_query.message, data = callback_data, append = Ergebnis-Zeile des Handlers, mode) -> Build mark: Text samt Formatierung aus den Telegram-Entities (gemeinsamer Renderer Get-CardRenderJs), darunter die Zeile; ohne eigene Zeile „→ <Knopftext>“ (der Text des getippten Knopfs aus reply_markup, schon in der Sprache des Empfängers); mode plain = keine Zeile (veralteter Knopf). Zu lang für Telegram (4096) -> ohne Formatierung, am Ende gekürzt. ' +
+         'Start (message_json = die getippte Nachricht aus callback_query.message, data = callback_data, append = Ergebnis-Zeile des Handlers, mode) -> Build mark: Text samt Formatierung aus den Telegram-Entities (gemeinsamer Renderer Get-CardRenderJs), darunter die Zeile; ohne eigene Zeile die Vergangenheitsform des getippten Knopfs aus Tap line (core.fn_tap_line: Katalog-Text <key>_done zum Knopftext aus reply_markup, sonst „Gewählt: <Knopftext>“); mode plain = keine Zeile (veralteter Knopf). Zu lang für Telegram (4096) -> ohne Formatierung, am Ende gekürzt. ' +
          'Mark due? nur bei einer Text-Nachricht, die noch Knöpfe hat (ohne Knöpfe ist sie schon markiert: Doppeltipp) -> Edit tapped message (editMessageText ohne Tastatur: Telegram nimmt die Knöpfe weg). ' +
          'Nicht fatal: ein gescheiterter Edit kostet nur die Anzeige. Der Aufrufer wartet nicht (New-MarkTappedCallNode), damit ein hängender Send weder Quittung noch Antwort aufhält. Fotos mit Bildunterschrift: eigener Weg, noch offen.') 460 520
 
-    $nodes = @($trig, $build, $ifDue, $edit, $sticky)
+    $nodes = @($trig, $tap, $build, $ifDue, $edit, $sticky)
     $conns = [ordered]@{
-        'Start'      = @{ main = @( ,@( E 'Build mark' ) ) }
+        'Start'      = @{ main = @( ,@( E 'Tap line' ) ) }
+        'Tap line'   = @{ main = @( ,@( E 'Build mark' ) ) }
         'Build mark' = @{ main = @( ,@( E 'Mark due?' ) ) }
         'Mark due?'  = @{ main = @( @( E 'Edit tapped message' ), @() ) }
     }

@@ -80,7 +80,6 @@ BEGIN
     IF v_verb = 'no' THEN
         UPDATE finance.import_staging SET status = 'declined' WHERE id = v_row.id;
         RETURN jsonb_build_object('ok', true, 'declined', true,
-            'toast', core.fn_ui_text('finance.recurring_suggest.toast_declined', v_lang),
             'edit', jsonb_build_object('append', finance.fn_recurring_suggestion_text('declined', v_info, v_lang)));
     END IF;
 
@@ -153,14 +152,12 @@ BEGIN
     IF v_s->>'role' <> 'owner' THEN
         -- die Cashflow-Warnung betrifft den ganzen Haushalt: der Owner bekommt sie mit der Info (der Latch zaehlt nur einmal)
         RETURN jsonb_build_object('ok', true, 'recurring_payment_id', v_rpid,
-            'toast', core.fn_ui_text('finance.recurring_suggest.toast_accepted', v_lang),
             'edit', jsonb_build_object('append', v_text),
             'owner_notice', concat_ws(E'\n', finance.fn_recurring_suggestion_text('owner_notice',
                                 v_info || jsonb_build_object('member', v_s->>'first_name'), v_owner),
                             CASE WHEN v_cf IS NOT NULL THEN core.fn_ui_text('finance.recurring_suggest.note_cashflow', v_owner, v_cf) END));
     END IF;
     RETURN jsonb_build_object('ok', true, 'recurring_payment_id', v_rpid,
-        'toast', core.fn_ui_text('finance.recurring_suggest.toast_accepted', v_lang),
         'edit', jsonb_build_object('append', v_text));
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'error',

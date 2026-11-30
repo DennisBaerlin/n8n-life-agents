@@ -94,11 +94,11 @@ function Build-AgentOrchestrator {
         'core.enum.role.owner', 'core.enum.role.partner', 'core.enum.role.child'
     )
     $tapperKeys = @(
-        'core.orch.toast_confirmed', 'core.orch.toast_confirm_failed', 'core.orch.toast_rejected', 'core.orch.toast_already_done',
-        'core.orch.toast_blocked', 'core.orch.toast_unblocked', 'core.orch.blocked', 'core.orch.unblocked',
-        'core.orch.btn_block', 'core.orch.btn_unblock', 'core.orch.toast_saved', 'core.orch.toast_discarded', 'core.orch.toast_undone',
-        'core.orch.learn_undo_offer', 'core.orch.btn_undo', 'core.orch.toast_overview', 'core.orch.toast_onboarding',
-        'core.orch.toast_area', 'core.orch.toast_plan', 'core.orch.toast_handoff', 'core.orch.agent_unavailable', 'core.plan_share.toast_sent', 'core.plan_share.toast_already', 'core.plan_share.toast_none', 'core.plan_share.toast_failed', 'core.plan_share.toast_working', 'core.toast.plan_not_current', 'core.orch.toast_action_unavailable', 'core.toast.area_unavailable', 'core.toast.save_failed',
+        'core.orch.toast_confirm_failed', 'core.orch.toast_already_done',
+        'core.orch.blocked', 'core.orch.unblocked',
+        'core.orch.btn_block', 'core.orch.btn_unblock',
+        'core.orch.learn_undo_offer', 'core.orch.btn_undo',
+        'core.orch.toast_plan', 'core.orch.toast_handoff', 'core.orch.agent_unavailable', 'core.plan_share.toast_sent', 'core.plan_share.toast_already', 'core.plan_share.toast_none', 'core.plan_share.toast_failed', 'core.plan_share.toast_working', 'core.toast.plan_not_current', 'core.orch.toast_action_unavailable', 'core.toast.area_unavailable', 'core.toast.save_failed',
         'core.toast.owner_only', 'core.cron.off_reminders_hint', 'core.toast.reminder_unavailable', 'core.reminders.card_footer'
     )
     # Sender-Aufloesung + t-Maps in einer Abfrage (immer genau eine Zeile).
@@ -381,7 +381,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     # Fan-out, sonst feuert answerCallbackQuery pro Chunk -> "query already answered"), dann laden -> splitten ->
     # senden (Send terminal). Reihenfolge: Answer -> Load -> Split -> Send.
     $nAnswerHelpCb = New-TelegramAnswerCallbackNode 'Answer help cb' @(-620, 1520) `
-        "={{ `$('Trigger normalize').item.json.callback_query.id }}" (Get-UiTextExpr $tCb 'core.orch.toast_overview')
+        "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
     $nLoadCapCb = New-OrchPg 'Load capabilities cb' @(-400, 1520) `
         $helpLoadSql $CRED_PG_RO ([ordered]@{ lang = $cbLangJs })
     $nSplitHelpCb = [ordered]@{
@@ -444,7 +444,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     foreach ($kv in (Get-DispatchInputs 'core' $idGuide 'guide' -Thinking).GetEnumerator()) { $cbInputs[$kv.Key] = $kv.Value }
     $nRunOnboardingCb = Build-CallWorkflow 'Run onboarding cb' @(-620, 1680) $idDispatch 'agent.sub_dispatch_agent' $cbInputs
     $nAnswerOnboardingCb = New-TelegramAnswerCallbackNode 'Answer onboarding cb' @(-400, 1680) `
-        "={{ `$('Trigger normalize').item.json.callback_query.id }}" (Get-UiTextExpr $tCb 'core.orch.toast_onboarding')
+        "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
     # Gemeinsamer Relay-Weg (New-TelegramRelayChain: Teile, HTML-Plain, Retry je Teil) wie der KI-Hauptpfad.
     $relayCbChain = New-TelegramRelayChain 'Relay onboarding cb' @(-180, 1680) "`$('Run onboarding cb').first().json.output" `
         -ChatIdExpr "={{ String(`$('Trigger normalize').first().json.callback_query.message.chat.id) }}" -DoneTo (Add-FollowupSet 'Set followup onboarding cb' @(40, 1680) 'agent.guide' 'Run onboarding cb')
@@ -473,7 +473,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
         }
         foreach ($kv in (Get-DispatchInputs $od.Package (Resolve-Id $odWf) $odWf -Thinking).GetEnumerator()) { $odInputs[$kv.Key] = $kv.Value }
         $nOdRun = Build-CallWorkflow $odRun @(-620, $onbY) $idDispatch 'agent.sub_dispatch_agent' $odInputs
-        $nOdAns = New-TelegramAnswerCallbackNode $odAns @(-400, $onbY) "={{ `$('Trigger normalize').item.json.callback_query.id }}" (Get-UiTextExpr $tCb 'core.orch.toast_area')
+        $nOdAns = New-TelegramAnswerCallbackNode $odAns @(-400, $onbY) "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
         $nOdAns['onError'] = 'continueRegularOutput'   # ein abgelaufener Callback (langer Agent-Lauf) darf den Relay nie verhindern
         # Gemeinsamer Relay-Weg auch am Paket-Onboarding (freie Agent-Ausgabe; Teile, HTML-Plain, Retry je Teil).
         $odChain = New-TelegramRelayChain $odRel @(-180, $onbY) "`$('$odRun').first().json.output" `
@@ -488,7 +488,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     # Bereichs-Knopf (onboarding:_area:<package>, leer = Uebersicht): quittieren -> Menue-Sub mit area; der Sub sendet
     # selbst (terminal, kein Relay, kein LLM) — Paritaet zum /onboarding-Command ('Send onboarding menu').
     $nAnswerOnbArea = New-TelegramAnswerCallbackNode 'Answer onboarding area' @(-620, $onbY) `
-        "={{ `$('Trigger normalize').item.json.callback_query.id }}" (Get-UiTextExpr $tCb 'core.orch.toast_onboarding')
+        "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
     $nSendOnbArea = Build-CallWorkflow 'Send onboarding area' @(-400, $onbY) $idMenu 'core.sub_send_onboarding_menu' ([ordered]@{
         chat_id = "={{ String(`$('Trigger normalize').item.json.callback_query.message.chat.id) }}"
         area    = "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').split(':')[2] || '' }}"

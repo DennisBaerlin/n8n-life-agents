@@ -988,7 +988,7 @@
                   {
                       "parameters":  {
                                          "operation":  "executeQuery",
-                                         "query":  "SELECT x.s AS sender, y.l-\u003e\u003e\u0027lang\u0027 AS lang, core.fn_ui_texts(y.l-\u003e\u003e\u0027lang\u0027, ARRAY[\u0027core.orch.toast_confirmed\u0027,\u0027core.orch.toast_confirm_failed\u0027,\u0027core.orch.toast_rejected\u0027,\u0027core.orch.toast_already_done\u0027,\u0027core.orch.toast_blocked\u0027,\u0027core.orch.toast_unblocked\u0027,\u0027core.orch.blocked\u0027,\u0027core.orch.unblocked\u0027,\u0027core.orch.btn_block\u0027,\u0027core.orch.btn_unblock\u0027,\u0027core.orch.toast_saved\u0027,\u0027core.orch.toast_discarded\u0027,\u0027core.orch.toast_undone\u0027,\u0027core.orch.learn_undo_offer\u0027,\u0027core.orch.btn_undo\u0027,\u0027core.orch.toast_overview\u0027,\u0027core.orch.toast_onboarding\u0027,\u0027core.orch.toast_area\u0027,\u0027core.orch.toast_plan\u0027,\u0027core.orch.toast_handoff\u0027,\u0027core.orch.agent_unavailable\u0027,\u0027core.plan_share.toast_sent\u0027,\u0027core.plan_share.toast_already\u0027,\u0027core.plan_share.toast_none\u0027,\u0027core.plan_share.toast_failed\u0027,\u0027core.plan_share.toast_working\u0027,\u0027core.toast.plan_not_current\u0027,\u0027core.orch.toast_action_unavailable\u0027,\u0027core.toast.area_unavailable\u0027,\u0027core.toast.save_failed\u0027,\u0027core.toast.owner_only\u0027,\u0027core.cron.off_reminders_hint\u0027,\u0027core.toast.reminder_unavailable\u0027,\u0027core.reminders.card_footer\u0027]::text[]) AS t, clock_timestamp() AS run_at FROM (SELECT agent.fn_resolve_sender((($1::jsonb)-\u003e\u003e\u0027uid\u0027)::bigint) AS s) x CROSS JOIN LATERAL (SELECT agent.fn_person_lang(x.s-\u003e\u003e\u0027person_id\u0027) AS l) y;",
+                                         "query":  "SELECT x.s AS sender, y.l-\u003e\u003e\u0027lang\u0027 AS lang, core.fn_ui_texts(y.l-\u003e\u003e\u0027lang\u0027, ARRAY[\u0027core.orch.toast_confirm_failed\u0027,\u0027core.orch.toast_already_done\u0027,\u0027core.orch.blocked\u0027,\u0027core.orch.unblocked\u0027,\u0027core.orch.btn_block\u0027,\u0027core.orch.btn_unblock\u0027,\u0027core.orch.learn_undo_offer\u0027,\u0027core.orch.btn_undo\u0027,\u0027core.orch.toast_plan\u0027,\u0027core.orch.toast_handoff\u0027,\u0027core.orch.agent_unavailable\u0027,\u0027core.plan_share.toast_sent\u0027,\u0027core.plan_share.toast_already\u0027,\u0027core.plan_share.toast_none\u0027,\u0027core.plan_share.toast_failed\u0027,\u0027core.plan_share.toast_working\u0027,\u0027core.toast.plan_not_current\u0027,\u0027core.orch.toast_action_unavailable\u0027,\u0027core.toast.area_unavailable\u0027,\u0027core.toast.save_failed\u0027,\u0027core.toast.owner_only\u0027,\u0027core.cron.off_reminders_hint\u0027,\u0027core.toast.reminder_unavailable\u0027,\u0027core.reminders.card_footer\u0027]::text[]) AS t, clock_timestamp() AS run_at FROM (SELECT agent.fn_resolve_sender((($1::jsonb)-\u003e\u003e\u0027uid\u0027)::bigint) AS s) x CROSS JOIN LATERAL (SELECT agent.fn_person_lang(x.s-\u003e\u003e\u0027person_id\u0027) AS l) y;",
                                          "options":  {
                                                          "queryReplacement":  "={{ JSON.stringify({ uid: (($(\u0027Trigger normalize\u0027).item.json.callback_query.from || {}).id) }) }}"
                                                      }
@@ -1355,7 +1355,7 @@
                                                                               "data":  "={{ String((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).data || \u0027\u0027) }}",
                                                                               "append":  "={{ String((\u0027\u0027) || \u0027\u0027) }}",
                                                                               "mode":  "={{ String((($(\u0027Run confirm pairing\u0027).isExecuted ? ($(\u0027Run confirm pairing\u0027).item.json.result || {}).ok === true : $(\u0027Run reject pairing\u0027).isExecuted ? ($(\u0027Run reject pairing\u0027).item.json.result || {}).ok === true : $(\u0027Run cron on\u0027).isExecuted ? ($(\u0027Run cron on\u0027).item.json.result || {}).ok === true : $(\u0027Run cron off\u0027).isExecuted ? ($(\u0027Run cron off\u0027).item.json.result || {}).ok === true : $(\u0027Run approve learn\u0027).isExecuted ? ($(\u0027Run approve learn\u0027).item.json.result || {}).ok === true : $(\u0027Run reject learn\u0027).isExecuted ? ($(\u0027Run reject learn\u0027).item.json.result || {}).ok === true : $(\u0027Run undo learn\u0027).isExecuted ? ($(\u0027Run undo learn\u0027).item.json.result || {}).ok === true : !($(\u0027Answer learn unknown\u0027).isExecuted || $(\u0027Answer stale step\u0027).isExecuted || $(\u0027Answer unknown onboarding cb\u0027).isExecuted)) ? \u0027choice\u0027 : \u0027plain\u0027) || \u0027choice\u0027) }}",
-                                                                              "chat_id":  "={{ String((((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).message || {}).chat || {}).id || \u0027\u0027) }}"
+                                                                              "chat_id":  "={{ String(((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).from || {}).id || (((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).message || {}).chat || {}).id || \u0027\u0027) }}"
                                                                           },
                                                                 "matchingColumns":  [
 
@@ -1410,7 +1410,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ (($(\u0027Run confirm pairing\u0027).item.json.result||{}).ok === true) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_confirmed\u0027] || \u0027core.orch.toast_confirmed\u0027) : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_confirm_failed\u0027] || \u0027core.orch.toast_confirm_failed\u0027) }}"
+                                                                  "text":  "={{ (($(\u0027Run confirm pairing\u0027).item.json.result||{}).ok === true) ? \u0027\u0027 : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_confirm_failed\u0027] || \u0027core.orch.toast_confirm_failed\u0027) }}"
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -1672,7 +1672,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ (($(\u0027Run reject pairing\u0027).item.json.result||{}).ok === true) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_rejected\u0027] || \u0027core.orch.toast_rejected\u0027) : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_already_done\u0027] || \u0027core.orch.toast_already_done\u0027) }}"
+                                                                  "text":  "={{ (($(\u0027Run reject pairing\u0027).item.json.result||{}).ok === true) ? \u0027\u0027 : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_already_done\u0027] || \u0027core.orch.toast_already_done\u0027) }}"
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -1783,7 +1783,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_blocked\u0027] || \u0027core.orch.toast_blocked\u0027) }}"
+
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -1877,7 +1877,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_unblocked\u0027] || \u0027core.orch.toast_unblocked\u0027) }}"
+
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -1944,7 +1944,7 @@
                   {
                       "parameters":  {
                                          "operation":  "executeQuery",
-                                         "query":  "SELECT core.fn_set_cron_enable($1::jsonb) AS result, z.t-\u003e\u003e(q.pk || \u0027.on_toast\u0027) AS on_toast, z.t-\u003e\u003e(q.pk || \u0027.off_toast\u0027) AS off_toast, z.t-\u003e\u003e(q.pk || \u0027.on_message\u0027) AS on_message, z.t-\u003e\u003e(q.pk || \u0027.off_message\u0027) AS off_message FROM (SELECT ($1::jsonb)-\u003e\u003e\u0027key\u0027 AS k) p LEFT JOIN core.cron_labels l ON l.cron_key = p.k CROSS JOIN LATERAL (SELECT l.package || \u0027.cron.\u0027 || l.cron_key AS pk) q CROSS JOIN LATERAL (SELECT core.fn_ui_texts(($1::jsonb)-\u003e\u003e\u0027lang\u0027, ARRAY[q.pk || \u0027.on_toast\u0027, q.pk || \u0027.off_toast\u0027, q.pk || \u0027.on_message\u0027, q.pk || \u0027.off_message\u0027]) AS t) z;",
+                                         "query":  "SELECT core.fn_set_cron_enable($1::jsonb) AS result, z.t-\u003e\u003e(q.pk || \u0027.on_message\u0027) AS on_message, z.t-\u003e\u003e(q.pk || \u0027.off_message\u0027) AS off_message FROM (SELECT ($1::jsonb)-\u003e\u003e\u0027key\u0027 AS k) p LEFT JOIN core.cron_labels l ON l.cron_key = p.k CROSS JOIN LATERAL (SELECT l.package || \u0027.cron.\u0027 || l.cron_key AS pk) q CROSS JOIN LATERAL (SELECT core.fn_ui_texts(($1::jsonb)-\u003e\u003e\u0027lang\u0027, ARRAY[q.pk || \u0027.on_message\u0027, q.pk || \u0027.off_message\u0027]) AS t) z;",
                                          "options":  {
                                                          "queryReplacement":  "={{ JSON.stringify({ key: (($(\u0027Trigger normalize\u0027).item.json.callback_query.data || \u0027\u0027).split(\u0027:\u0027)[1] || \u0027\u0027), enabled: true, lang: ($(\u0027Resolve callback sender\u0027).item.json.lang || \u0027\u0027) }) }}"
                                                      }
@@ -1971,7 +1971,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ (($(\u0027Run cron on\u0027).item.json.result || {}).ok === true) ? ($(\u0027Run cron on\u0027).item.json.on_toast || \u0027\u0027) : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.toast.reminder_unavailable\u0027] || \u0027core.toast.reminder_unavailable\u0027) }}"
+                                                                  "text":  "={{ (($(\u0027Run cron on\u0027).item.json.result || {}).ok === true) ? \u0027\u0027 : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.toast.reminder_unavailable\u0027] || \u0027core.toast.reminder_unavailable\u0027) }}"
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -2021,7 +2021,7 @@
                   {
                       "parameters":  {
                                          "operation":  "executeQuery",
-                                         "query":  "SELECT core.fn_set_cron_enable($1::jsonb) AS result, z.t-\u003e\u003e(q.pk || \u0027.on_toast\u0027) AS on_toast, z.t-\u003e\u003e(q.pk || \u0027.off_toast\u0027) AS off_toast, z.t-\u003e\u003e(q.pk || \u0027.on_message\u0027) AS on_message, z.t-\u003e\u003e(q.pk || \u0027.off_message\u0027) AS off_message FROM (SELECT ($1::jsonb)-\u003e\u003e\u0027key\u0027 AS k) p LEFT JOIN core.cron_labels l ON l.cron_key = p.k CROSS JOIN LATERAL (SELECT l.package || \u0027.cron.\u0027 || l.cron_key AS pk) q CROSS JOIN LATERAL (SELECT core.fn_ui_texts(($1::jsonb)-\u003e\u003e\u0027lang\u0027, ARRAY[q.pk || \u0027.on_toast\u0027, q.pk || \u0027.off_toast\u0027, q.pk || \u0027.on_message\u0027, q.pk || \u0027.off_message\u0027]) AS t) z;",
+                                         "query":  "SELECT core.fn_set_cron_enable($1::jsonb) AS result, z.t-\u003e\u003e(q.pk || \u0027.on_message\u0027) AS on_message, z.t-\u003e\u003e(q.pk || \u0027.off_message\u0027) AS off_message FROM (SELECT ($1::jsonb)-\u003e\u003e\u0027key\u0027 AS k) p LEFT JOIN core.cron_labels l ON l.cron_key = p.k CROSS JOIN LATERAL (SELECT l.package || \u0027.cron.\u0027 || l.cron_key AS pk) q CROSS JOIN LATERAL (SELECT core.fn_ui_texts(($1::jsonb)-\u003e\u003e\u0027lang\u0027, ARRAY[q.pk || \u0027.on_message\u0027, q.pk || \u0027.off_message\u0027]) AS t) z;",
                                          "options":  {
                                                          "queryReplacement":  "={{ JSON.stringify({ key: (($(\u0027Trigger normalize\u0027).item.json.callback_query.data || \u0027\u0027).split(\u0027:\u0027)[1] || \u0027\u0027), enabled: false, lang: ($(\u0027Resolve callback sender\u0027).item.json.lang || \u0027\u0027) }) }}"
                                                      }
@@ -2048,7 +2048,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ (($(\u0027Run cron off\u0027).item.json.result || {}).ok === true) ? ($(\u0027Run cron off\u0027).item.json.off_toast || \u0027\u0027) : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.toast.reminder_unavailable\u0027] || \u0027core.toast.reminder_unavailable\u0027) }}"
+                                                                  "text":  "={{ (($(\u0027Run cron off\u0027).item.json.result || {}).ok === true) ? \u0027\u0027 : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.toast.reminder_unavailable\u0027] || \u0027core.toast.reminder_unavailable\u0027) }}"
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -2159,7 +2159,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ (($(\u0027Dispatch callback\u0027).item.json.result || {}).toast) || (String($(\u0027Trigger normalize\u0027).item.json.callback_query.data || \u0027\u0027).startsWith(\u0027q:\u0027) \u0026\u0026 ($(\u0027Dispatch callback\u0027).item.json.result || {}).ok === true ? \u0027\u0027 : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_action_unavailable\u0027] || \u0027core.orch.toast_action_unavailable\u0027)) }}"
+                                                                  "text":  "={{ (($(\u0027Dispatch callback\u0027).item.json.result || {}).toast) || ((($(\u0027Dispatch callback\u0027).item.json.result || {}).ok === true) ? \u0027\u0027 : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_action_unavailable\u0027] || \u0027core.orch.toast_action_unavailable\u0027)) }}"
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -2560,7 +2560,7 @@
                                                                               "data":  "={{ String((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).data || \u0027\u0027) }}",
                                                                               "append":  "={{ String(((((($(\u0027Dispatch callback\u0027).item.json.result || {})).edit || {}).append || \u0027\u0027)) || \u0027\u0027) }}",
                                                                               "mode":  "={{ String(((((($(\u0027Dispatch callback\u0027).item.json.result || {})).ok === true) || ((($(\u0027Dispatch callback\u0027).item.json.result || {})).edit || {}).append) ? \u0027choice\u0027 : \u0027plain\u0027) || \u0027choice\u0027) }}",
-                                                                              "chat_id":  "={{ String((((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).message || {}).chat || {}).id || \u0027\u0027) }}"
+                                                                              "chat_id":  "={{ String(((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).from || {}).id || (((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).message || {}).chat || {}).id || \u0027\u0027) }}"
                                                                           },
                                                                 "matchingColumns":  [
 
@@ -2912,7 +2912,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ (($(\u0027Run approve learn\u0027).item.json.result||{}).ok === true) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_saved\u0027] || \u0027core.orch.toast_saved\u0027) : (/^candidate already/.test(String(($(\u0027Run approve learn\u0027).item.json.result||{}).reason || \u0027\u0027)) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_already_done\u0027] || \u0027core.orch.toast_already_done\u0027) : (String(($(\u0027Run approve learn\u0027).item.json.result||{}).reason || \u0027\u0027) === \u0027owner_only\u0027) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.toast.owner_only\u0027] || \u0027core.toast.owner_only\u0027) : (String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.toast.save_failed\u0027] || \u0027core.toast.save_failed\u0027) + \u0027 (\u0027 + String(($(\u0027Run approve learn\u0027).item.json.result||{}).reason || \u0027?\u0027) + \u0027)\u0027).slice(0, 190)) }}"
+                                                                  "text":  "={{ (($(\u0027Run approve learn\u0027).item.json.result||{}).ok === true) ? \u0027\u0027 : (/^candidate already/.test(String(($(\u0027Run approve learn\u0027).item.json.result||{}).reason || \u0027\u0027)) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_already_done\u0027] || \u0027core.orch.toast_already_done\u0027) : (String(($(\u0027Run approve learn\u0027).item.json.result||{}).reason || \u0027\u0027) === \u0027owner_only\u0027) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.toast.owner_only\u0027] || \u0027core.toast.owner_only\u0027) : (String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.toast.save_failed\u0027] || \u0027core.toast.save_failed\u0027) + \u0027 (\u0027 + String(($(\u0027Run approve learn\u0027).item.json.result||{}).reason || \u0027?\u0027) + \u0027)\u0027).slice(0, 190)) }}"
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -3040,7 +3040,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ (($(\u0027Run reject learn\u0027).item.json.result||{}).ok === true) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_discarded\u0027] || \u0027core.orch.toast_discarded\u0027) : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_already_done\u0027] || \u0027core.orch.toast_already_done\u0027) }}"
+                                                                  "text":  "={{ (($(\u0027Run reject learn\u0027).item.json.result||{}).ok === true) ? \u0027\u0027 : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_already_done\u0027] || \u0027core.orch.toast_already_done\u0027) }}"
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -3091,7 +3091,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ (($(\u0027Run undo learn\u0027).item.json.result||{}).ok === true) ? String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_undone\u0027] || \u0027core.orch.toast_undone\u0027) : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_already_done\u0027] || \u0027core.orch.toast_already_done\u0027) }}"
+                                                                  "text":  "={{ (($(\u0027Run undo learn\u0027).item.json.result||{}).ok === true) ? \u0027\u0027 : String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_already_done\u0027] || \u0027core.orch.toast_already_done\u0027) }}"
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -3145,7 +3145,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_overview\u0027] || \u0027core.orch.toast_overview\u0027) }}"
+
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -3418,7 +3418,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_onboarding\u0027] || \u0027core.orch.toast_onboarding\u0027) }}"
+
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -6771,7 +6771,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_area\u0027] || \u0027core.orch.toast_area\u0027) }}"
+
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -6931,7 +6931,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_area\u0027] || \u0027core.orch.toast_area\u0027) }}"
+
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -7091,7 +7091,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_area\u0027] || \u0027core.orch.toast_area\u0027) }}"
+
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",
@@ -7208,7 +7208,7 @@
                                          "operation":  "answerQuery",
                                          "queryId":  "={{ $(\u0027Trigger normalize\u0027).item.json.callback_query.id }}",
                                          "additionalFields":  {
-                                                                  "text":  "={{ String((($(\u0027Resolve callback sender\u0027).item.json.t) || {})[\u0027core.orch.toast_onboarding\u0027] || \u0027core.orch.toast_onboarding\u0027) }}"
+
                                                               }
                                      },
                       "type":  "n8n-nodes-base.telegram",

@@ -49,8 +49,8 @@ BEGIN
     ('core.cron.zz_rb_house.off_message', 'RB Haushalt aus.'), ('core.cron.off_reminders_hint', 'HINT')) AS t(k, v)
   ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
   r := core.fn_handle_reminder_cb('{"data":"rem:off:zz_rp_person_on","chat_id":"7202","chat_type":"private"}');
-  IF (r->>'ok')::boolean IS NOT TRUE OR r->>'toast' IS NULL OR r->'reply'->>'text' IS DISTINCT FROM 'RP aus, wieder an mit /reminders.' THEN
-    RAISE EXCEPTION 'FAIL [2 rem:off Mitglied -> ok + toast + off_message als reply]: %', r; END IF;
+  IF (r->>'ok')::boolean IS NOT TRUE OR r ? 'toast' OR r->'reply'->>'text' IS DISTINCT FROM 'RP aus, wieder an mit /reminders.' THEN
+    RAISE EXCEPTION 'FAIL [2 rem:off Mitglied -> ok, kein Toast (Doppelung), off_message als reply]: %', r; END IF;
   IF core.fn_reminder_allowed('zz_rp_person_on', '__rp_partner__') IS NOT FALSE THEN
     RAISE EXCEPTION 'FAIL [2 nach rem:off -> false]'; END IF;
   IF core.fn_reminder_allowed('zz_rp_person_on', '__rp_owner__') IS NOT TRUE THEN

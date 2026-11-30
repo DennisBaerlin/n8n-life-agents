@@ -75,7 +75,7 @@ BEGIN
 
     -- H1 Owner uebernimmt
     v_r := pg_temp.cb('ok', v_a, 1, '7601');
-    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r ? 'owner_notice' OR NULLIF(v_r->>'toast', '') IS NULL OR v_r->'edit' ? 'text'
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r ? 'owner_notice' OR v_r ? 'toast' OR v_r->'edit' ? 'text'
        OR position('Miete Test' IN v_r->'edit'->>'append') = 0 OR position('850' IN v_r->'edit'->>'append') = 0 THEN
         RAISE EXCEPTION 'FAIL [H1 Rueckgabe]: %', v_r;
     END IF;

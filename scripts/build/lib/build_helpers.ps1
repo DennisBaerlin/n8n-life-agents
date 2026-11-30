@@ -1984,13 +1984,13 @@ function New-ShowThinkingCallNode {
 }
 
 # Der eine Knopf-Ausgang (docs/reference/packages.md *Knopf-Ausgang*, Waechter workflow_lint): core.sub_mark_tapped, wartet nicht.
-# $CallbackExpr = JS des callback_query-Objekts, $AppendExpr = Ergebnis-Zeile ('' = "→ <Knopftext>"), $ModeExpr = choice|plain.
+# $CallbackExpr = JS des callback_query-Objekts, $AppendExpr = Ergebnis-Zeile ('' = Vergangenheitsform des Knopfs), $ModeExpr = choice|plain.
 function New-MarkTappedCallNode {
     param([Parameter(Mandatory)][string]$Name, [int[]]$Pos, [string]$CallbackExpr, [string]$AppendExpr = "''", [string]$ModeExpr = "'choice'")
     if (-not $Name.StartsWith('Mark tapped')) { throw "New-MarkTappedCallNode: Name '$Name' muss mit 'Mark tapped' beginnen (workflow_lint)." }
     $c = "(($CallbackExpr) || {})"; $id = Get-RequiredWorkflowId 'core.sub_mark_tapped' -Caller "New-MarkTappedCallNode '$Name'"
     $n = Build-CallWorkflow $Name $Pos $id 'core.sub_mark_tapped' ([ordered]@{ message_json = "={{ JSON.stringify($c.message || {}) }}"; data = "={{ String($c.data || '') }}"
-        append = "={{ String(($AppendExpr) || '') }}"; mode = "={{ String(($ModeExpr) || 'choice') }}"; chat_id = "={{ String((($c.message || {}).chat || {}).id || '') }}" })
+        append = "={{ String(($AppendExpr) || '') }}"; mode = "={{ String(($ModeExpr) || 'choice') }}"; chat_id = "={{ String(($c.from || {}).id || (($c.message || {}).chat || {}).id || '') }}" })
     $n.parameters.options = [ordered]@{ waitForSubWorkflow = $false }; $n['onError'] = 'continueRegularOutput'; $n
 }
 

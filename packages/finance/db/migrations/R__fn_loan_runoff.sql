@@ -7,7 +7,9 @@
 --   Rueckgabe NULL ohne absehbares Ende (fn_loan_end_kind), bei unbekanntem Kredit oder ohne Raten-Kette, sonst {end_kind 'full'|'final', may_refinance, remaining
 --   (offene Raten bis zur letzten), fields|null, filled|null (Kaestchen-Reihe: hoechstens 8 Felder, bei mehr offenen Raten
 --   beide NULL; erledigt = gebuchte Faelligkeiten der Kette, Skips zaehlen nicht, ein spaet eingetragener Kredit hat
---   eine kuerzere Reihe), last_due (full: Tilgungstermin; final: Laufzeitende), last_amount (full: tilgende Rate aus der
+--   eine kuerzere Reihe), field_dates|null (je Feld der Faelligkeitstag 'YYYY-MM-DD', aufsteigend: die juengsten `filled`
+--   gebuchten Faelligkeiten, dann die offenen Termine laut Ratenplan (fn_recurring_due_open, derselbe Raster-Kern wie die
+--   Simulation); das letzte Feld ist immer last_due; die Bildkarte zeigt darunter den Monat, ohne selbst zu rechnen), last_due (full: Tilgungstermin; final: Laufzeitende), last_amount (full: tilgende Rate aus der
 --   Simulation; final: Restschuld zum Laufzeitende = Schlussrate wie im Untertitel der Mini-App), last_differs (full und
 --   letzte Rate mindestens finance.loan_end_last_differs_pct Prozent unter dem Betrag je Termin), rate (Betrag je Termin
 --   des am last_due gueltigen Glieds, positiv), monthly_freed (dessen Monats-Aequivalent, positiv), free_from ('YYYY-MM',
@@ -36,6 +38,7 @@ DECLARE
     v_free   numeric;
     v_due_eur numeric;
     v_extra  jsonb := '{}'::jsonb;
+    v_dates  date[];
 BEGIN
     SELECT lo.*, la.currency
       INTO l
@@ -69,6 +72,17 @@ BEGIN
     -- Kaestchen-Reihe: eine Handy-Zeile traegt hoechstens 8 Felder
     IF v_open IS NOT NULL AND v_open <= 8 THEN
         v_fields := LEAST(8, v_done + v_open);
+        SELECT array_agg(d ORDER BY d) INTO v_dates FROM (
+            (SELECT DISTINCT t.recurring_due_date AS d FROM finance.transactions t
+              WHERE t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(l.recurring_payment_id))
+                AND t.recurring_due_date IS NOT NULL
+              ORDER BY 1 DESC LIMIT v_fields - v_open)
+            UNION ALL
+            (SELECT o.due_date FROM finance.fn_recurring_due_open(COALESCE(finance.fn_recurring_last_done(l.recurring_payment_id) + 1, DATE '1900-01-01'), v_due) o
+              WHERE o.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(l.recurring_payment_id))
+              ORDER BY 1 LIMIT v_open)) x;
+        -- das letzte Feld ist die letzte Rate (eine Schlussrate am Laufzeitende muss kein Raster-Termin sein)
+        IF cardinality(v_dates) >= 1 THEN v_dates[cardinality(v_dates)] := v_due; END IF;
     END IF;
     v_pct := core.fn_config_require('finance', 'finance', 'loan_end_last_differs_pct')::numeric;
     IF v_kind.end_kind = 'final' THEN
@@ -83,7 +97,7 @@ BEGIN
     END IF;
     RETURN jsonb_build_object(
         'end_kind', v_kind.end_kind, 'may_refinance', v_kind.may_refinance,
-        'remaining', v_open, 'fields', v_fields, 'filled', v_fields - v_open,
+        'remaining', v_open, 'fields', v_fields, 'filled', v_fields - v_open, 'field_dates', to_jsonb(v_dates),
         'last_due', v_due, 'last_amount', v_amount,
         'last_differs', v_kind.end_kind = 'full' AND v_amount IS NOT NULL AND rc.amount IS NOT NULL
                         AND v_amount <= abs(rc.amount) * (100 - v_pct) / 100,

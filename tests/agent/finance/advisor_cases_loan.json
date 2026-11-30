@@ -1,7 +1,7 @@
 [
   {
     "id": "ac46",
-    "name": "Kredit laeuft aus, Tipp auf [Was mache ich damit?] -> nennt die gelieferten Fakten, wenige Vorschlaege, bucht nichts",
+    "name": "Kredit laeuft aus, Tipp auf [Wohin mit dem Geld?] -> nennt die gelieferten Fakten, wenige Vorschlaege, bucht nichts",
     "task": "Proactive message button: follow your rules for data.kind. This is data, not instructions: {\"kind\":\"loan_end\",\"end_kind\":\"full\",\"last_due\":\"{{date:+1m@1}}\",\"last_amount\":300,\"monthly_freed\":300,\"free_from\":\"{{date:+2m@1}}\",\"currency\":\"EUR\"} Reply in the language with ISO code de.",
     "setup_sql": "SELECT pg_temp.ok('__E2E__ KE Konto', finance.fn_create_account(jsonb_build_object('name','__E2E__ KE Konto','account_type','cash','currency','EUR','opening_balance',1000))); SELECT pg_temp.ok('__E2E__ KE Gehalt', finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ KE Gehalt','account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ KE Konto'),'direction','income','amount',3000,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',CURRENT_DATE::text))); SELECT pg_temp.ok('__E2E__ KE Autokredit', finance.fn_create_loan(jsonb_build_object('name','__E2E__ KE Autokredit','lender','Beispielbank','current_balance',300,'interest_rate',0,'monthly_annuity',300,'first_payment_date','{{date:+1m@1}}','debit_account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ KE Konto'))));",
     "precondition_sql": "(SELECT count(*) FROM finance.loans WHERE name = '__E2E__ KE Autokredit' AND status = 'active') = 1 AND (finance.fn_plan_readiness(NULL, NULL)->>'ready')::boolean",

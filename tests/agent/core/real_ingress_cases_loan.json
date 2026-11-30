@@ -1,7 +1,7 @@
 [
   {
     "id": "ri07-ask",
-    "name": "Owner tippt [Was mache ich damit?] der Kredit-Nachricht (plan:ask:finance:loan_end:<id>), Kredit endet in gut einem Monat -> core.fn_handle_plan_cb Verb ask mit Daten aus finance.fn_advisor_ask_data -> Run plan finance startet den Berater",
+    "name": "Owner tippt [Wohin mit dem Geld?] der Kredit-Nachricht (plan:ask:finance:loan_end:<id>), Kredit endet in gut einem Monat -> core.fn_handle_plan_cb Verb ask mit Daten aus finance.fn_advisor_ask_data -> Run plan finance startet den Berater",
     "kind": "node_ran",
     "update": "callback",
     "chat_id": 880055071,

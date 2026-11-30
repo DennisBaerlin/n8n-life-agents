@@ -8,12 +8,13 @@
 # Vorher `git fetch` und `git log origin/main..main` (fremde ungepushte Commits klaert die Leitung, docs/reference/sessions.md
 # *Brief an eine Unter-Session*).
 #
-# Usage:  .\scripts\dev\new_brief.ps1 -Kuerzel ab [-Aufgabe "<Text>"] [-Out <datei>] [-Reserve]
+# Usage:  .\scripts\dev\new_brief.ps1 -Kuerzel ab -OwnerWortlaut '<Auftrag des Owners woertlich>' [-Aufgabe "<Text>"] [-Out <datei>] [-Reserve]
 #         -LeadFile, -ReservationsFile, -InUsePorts, -Head nur fuer den Test (scripts/dev/new_brief_test.ps1).
-# Exit-Code 0 = Brief erzeugt; 1 = Fehlbedienung (Kuerzel) oder kein freier Port.
+# Exit-Code 0 = Brief erzeugt; 1 = Fehlbedienung (Kuerzel, Owner-Wortlaut fehlt) oder kein freier Port.
 param(
     [Parameter(Mandatory)][string]$Kuerzel,
     [string]$Aufgabe = '<Aufgabe, Dateigruppe, woran "fertig" erkennbar ist, passender Skill als Rahmen>',
+    [string]$OwnerWortlaut,
     [string]$Out, [switch]$Reserve,
     [string]$LeadFile, [string]$ReservationsFile, [string]$InUsePorts, [string]$Head
 )
@@ -25,6 +26,8 @@ $Utf8 = New-Object System.Text.UTF8Encoding($false)
 
 # Container-Namen landen in docker- und Reservierungs-Zeilen (Trenner `|`); nur Kleinbuchstaben, Ziffern, Bindestrich.
 if ($Kuerzel -notmatch '^[a-z0-9][a-z0-9-]{1,15}$') { Write-Error "Kuerzel '$Kuerzel' ungueltig: 2-16 Zeichen a-z, 0-9, Bindestrich." ; exit 1 }
+# Owner-Charta: einen Owner-Auftrag nie im Brief verkleinern. Darum geht sein Wortlaut unveraendert mit, vor jeder Reservierung geprueft.
+if (-not $OwnerWortlaut -or -not $OwnerWortlaut.Trim()) { Write-Error 'Owner-Wortlaut fehlt (-OwnerWortlaut): der Auftrag des Owners geht woertlich in den Brief. Kein Brief erzeugt.'; exit 1 }
 
 $main = Split-Path -Parent ((git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir).Trim())
 if (-not $LeadFile) { $LeadFile = Join-Path $main '.claude\lead_session.txt' }
@@ -61,6 +64,10 @@ Lade zuerst den Skill ``/unter-session``: Er traegt die festen Regeln fuer jede 
 - **Owner-Entscheide (Wortlaut der Karte):** <Frage -> gewaehlte Antwort, oder "keine">
 - **Leitungs-Vorschlag:** <getrennt vom Owner-Wort; begruendet uebernehmen oder weglassen, oder "keiner">
 - **Nutzer-Texte:** Jeder Text, den Nutzer lesen (Bot-Nachrichten, Karten, Knoepfe, Erinnerungen, Textkatalog), laeuft ueber ``/ui-task``: erster Satz = was passiert und was es fuer den Nutzer heisst (``docs/reference/ui.md`` Regel 22), Laien-Pruefagent ``ui-review``, Laien-Pruefstempel vor dem Push.
+
+## Owner-Wortlaut (unveraendert, Massstab fuer "fertig")
+
+$OwnerWortlaut
 
 ## Aufgabe
 

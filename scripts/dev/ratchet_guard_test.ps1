@@ -1,0 +1,88 @@
+﻿#Requires -Version 5.1
+# ratchet_guard_test.ps1 -- scripts/ratchet_guard.ps1 + scripts/lib/ratchet.ps1: Anheben einer Decke, neuer Ausnahme-Eintrag,
+# hoeherer Zaehler und neue Ausnahmeliste sperren ohne Owner-Vermerk; Senken, Umsortieren und geaenderte Begruendungen nicht;
+# ein Vermerk gilt nur fuer genau seinen Eintrag. Reine Vergleiche plus ein Wegwerf-Repo. Kein Docker, kein Netz.
+# Usage: .\scripts\dev\ratchet_guard_test.ps1    Exit-Code = Anzahl Fehlschlaege.
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+. (Join-Path $PSScriptRoot '..\lib\ratchet.ps1')
+. (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+
+$script:fails = 0; $script:passes = 0
+function Assert([string]$Name, [bool]$Ok) {
+    if ($Ok) { $script:passes++; Write-Host "  [PASS] $Name" -ForegroundColor Green }
+    else { $script:fails++; Write-Host "  [FAIL] $Name" -ForegroundColor Red }
+}
+function Growth([string]$Old, [string]$New) { return @(Compare-RatchetJson $Old $New) }
+
+Write-Host '(1) Vergleich'
+$budget = '{"_comment":"x","headroom_pct":10,"files":[{"path":"a.ps1","lines":900,"_reason":"r"},{"path":"b.ps1","lines":500}]}'
+Assert 'gleich = nichts' ((Growth $budget $budget).Count -eq 0)
+Assert 'Decke gesenkt = nichts' ((Growth $budget ($budget -replace '"lines":900', '"lines":850')).Count -eq 0)
+$g = Growth $budget ($budget -replace '"lines":900', '"lines":950')
+Assert 'Decke angehoben' ($g.Count -eq 1 -and $g[0].Key -eq 'files[path=a.ps1].lines' -and $g[0].Old -eq 900 -and $g[0].New -eq 950)
+Assert 'headroom angehoben' ((Growth $budget ($budget -replace '"headroom_pct":10', '"headroom_pct":20')).Count -eq 1)
+$g = Growth $budget ($budget -replace '\]\}$', ',{"path":"c.ps1","lines":700}]}')
+Assert 'neuer Decken-Eintrag als ein Fund' ($g.Count -eq 1 -and $g[0].Key -eq 'files[path=c.ps1]' -and $null -eq $g[0].Old)
+Assert 'Eintrag entfernt = nichts' ((Growth $budget '{"_comment":"x","headroom_pct":10,"files":[{"path":"b.ps1","lines":500}]}').Count -eq 0)
+Assert 'umsortiert = nichts' ((Growth $budget '{"headroom_pct":10,"files":[{"path":"b.ps1","lines":500},{"path":"a.ps1","lines":900}]}').Count -eq 0)
+Assert 'Begruendung geaendert = nichts' ((Growth $budget ($budget -replace '"_reason":"r"', '"_reason":"anders"')).Count -eq 0)
+$allow = '{"_comment":"c","allow":[{"file":"x.sql","literal":"cmp 4","count":1,"reason":"law"}]}'
+Assert 'Zaehler steigt' ((Growth $allow ($allow -replace '"count":1', '"count":2')).Count -eq 1)
+Assert 'Grund geaendert = nichts' ((Growth $allow ($allow -replace '"reason":"law"', '"reason":"law: neu"')).Count -eq 0)
+$g = Growth $allow ($allow -replace '\]\}$', ',{"file":"y.sql","literal":"cmp 5","count":1,"reason":"x"}]}')
+Assert 'neuer Ausnahme-Eintrag' ($g.Count -eq 1 -and $g[0].Key -like 'allow*y.sql*')
+Assert 'Wurzel-Liste: neuer Eintrag' ((Growth '[{"fn":"a","reason":"r"}]' '[{"fn":"a","reason":"r"},{"fn":"b","reason":"r"}]').Count -eq 1)
+Assert 'Woerterbuch: neuer Schluessel' ((Growth '{"entries":{}}' '{"entries":{"f.json|c1":"grund"}}').Count -eq 1)
+Assert 'Text-Liste: neues Wort' ((Growth '{"patterns":["a"]}' '{"patterns":["a","b"]}').Count -eq 1)
+Assert 'Kennung stabil und kurz' ((Get-RatchetKeyId 'files[path=a.ps1].lines') -match '^k[0-9a-f]{12}$' -and (Get-RatchetKeyId 'x') -eq (Get-RatchetKeyId 'x'))
+
+Write-Host '(2) Wegwerf-Repo: Sperre und Owner-Vermerk'
+$guard = Join-Path $PSScriptRoot '..\ratchet_guard.ps1'
+$writer = Join-Path $PSScriptRoot 'owner_vermerk.ps1'
+$prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+Clear-GitEnvironment
+$sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ("ratchet_guard_" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+function Invoke-Guard { & powershell.exe -NoProfile -File $guard -RepoDir $sandbox -MainRoot $sandbox *>&1 | Out-String }
+try {
+    New-Item -ItemType Directory -Force -Path $sandbox | Out-Null
+    Initialize-GitSandbox $sandbox
+    Invoke-SandboxGit @('config', 'user.email', 'test@example.test'); Invoke-SandboxGit @('config', 'user.name', 'Test')
+    Write-SandboxFile 'scripts/build/size_budget.json' $budget
+    Write-SandboxFile 'scripts/build/demo_allowlist.json' $allow  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Write-SandboxFile 'scripts/build/other.json' '{"n":1}'  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'base')
+
+    $out = Invoke-Guard
+    Assert 'unveraendert gruen' ($LASTEXITCODE -eq 0)
+    Write-SandboxFile 'scripts/build/size_budget.json' ($budget -replace '"lines":900', '"lines":950')
+    Write-SandboxFile 'scripts/build/other.json' '{"n":2}'  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard
+    Assert 'angehobene Decke rot' ($LASTEXITCODE -eq 1 -and $out -match 'steigt 900 -> 950')
+    Assert 'Meldung nennt Aufruf fuer die Leitung' ($out -match "owner_vermerk\.ps1 -Art decke -Ref 'scripts/build/size_budget\.json#k[0-9a-f]{12}'")
+    Assert 'fremde JSON-Datei zaehlt nicht' ($out -notmatch 'other\.json')
+    $ref = [regex]::Match($out, "scripts/build/size_budget\.json#k[0-9a-f]{12}").Value
+    & powershell.exe -NoProfile -File $writer -Art decke -Ref $ref -MainRoot $sandbox -Wortlaut 'ja, anheben' | Out-Null
+    $out = Invoke-Guard
+    Assert 'mit Owner-Vermerk gruen' ($LASTEXITCODE -eq 0 -and $out -match '1 mit Owner-Vermerk')
+    Write-SandboxFile 'scripts/build/size_budget.json' ($budget -replace '"lines":900', '"lines":950' -replace '"lines":500', '"lines":600')
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard
+    Assert 'Vermerk deckt nur seinen Eintrag' ($LASTEXITCODE -eq 1 -and $out -match 'steigt 500 -> 600')
+    Write-SandboxFile 'scripts/build/size_budget.json' $budget
+    Write-SandboxFile 'tests/util/new_allowlist.json' '{"entries":{}}'  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard
+    Assert 'neue Ausnahmeliste rot' ($LASTEXITCODE -eq 1 -and $out -match 'new_allowlist\.json')
+    Invoke-SandboxGit @('commit', '-q', '-m', 'liste')
+    $out = & powershell.exe -NoProfile -File $guard -RepoDir $sandbox -MainRoot $sandbox -Base 'HEAD~1' -Head 'HEAD' *>&1 | Out-String
+    Assert 'Commit-Vergleich -Base/-Head' ($LASTEXITCODE -eq 1 -and $out -match 'new_allowlist\.json')
+} finally {
+    $ErrorActionPreference = $prevEap
+    if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
+}
+
+Write-Host ''
+Write-Host "ratchet_guard_test: $($script:passes) bestanden, $($script:fails) fehlgeschlagen."
+exit $script:fails

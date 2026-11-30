@@ -1606,6 +1606,30 @@ repos:
         pass_filenames: false
         files: ^scripts/(dev/push_branch(_test)?|lib/(substrate_reservations|git_sandbox))\.ps1$
 
+      - id: ratchet-guard
+        priority: 10
+        name: ratchet_guard (size ceilings and allowlists only shrink; a raise or new entry needs an owner note written by the lead after the owner's word)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ratchet_guard.ps1
+        pass_filenames: false
+        files: ^(scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json|tests/util/[^/]*allowlist[^/]*\.json)$
+
+      - id: ratchet-guard-test
+        priority: 10
+        name: ratchet_guard_test (raised ceiling, new entry, higher count and new allowlist turn red without owner note; shrink, reorder and new reasons stay green; throwaway repo, no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ratchet_guard_test.ps1
+        pass_filenames: false
+        files: ^scripts/(ratchet_guard|lib/(ratchet|owner_vermerk|git_sandbox)|dev/(ratchet_guard_test|owner_vermerk))\.ps1$
+
+      - id: rule-guards-test
+        priority: 10
+        name: rule_guards_test (owner charter locks - merge with UI change needs approval note, --no-verify, sub-session push, main/tag push needs owner note, Proxmox only from the operator session; owner notes need the wording; throwaway repo, no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/rule_guards_test.ps1
+        pass_filenames: false
+        files: ^scripts/(lib/(rule_guards|owner_vermerk|git_sandbox)|dev/(rule_guards_test|owner_vermerk))\.ps1$
+
       - id: scheduled-task-check-test
         priority: 10
         name: scheduled_task_check_test (a repo task without the shared final-step reference or with an old notification block is reported; foreign tasks are skipped; no Docker)

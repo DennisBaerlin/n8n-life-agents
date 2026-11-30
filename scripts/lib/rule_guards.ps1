@@ -1,0 +1,215 @@
+﻿# rule_guards.ps1 -- Sperren fuer Shell-Befehle aus der Owner-Charta (Root-CLAUDE.md): Claude merkt am Ort des Fehlers, was fehlt.
+# Schutz gegen Vergessen, nicht gegen Absicht (Owner-Charta, Root-CLAUDE.md); Textabgleich wie alle Shell-Waechter.
+#   R1 Abnahme:   git merge in integ*/main eines Stands, der Nutzer-Oberflaeche aendert -> Owner-Vermerk abnahme fuer dessen Commit.
+#   R6 Gates:     --no-verify (commit/push/merge/am/rebase), git commit -n, -c core.hooksPath=... -> immer gesperrt.
+#   R12a Push:    Unter-Session (CLAUDE_CODE_HOST_SESSION_ID ungleich Zeile 1 von .claude/lead_session.txt) pusht nie
+#                 (git push, push_branch.ps1). Ohne Leitungs-Datei oder Kennung offen: dann laeuft kein Sprint mit Unter-Sessions.
+#   R12b Push:    git push nach main/master oder eines Tags -> Owner-Vermerk push fuer genau diesen Commit; --tags/--all/--mirror
+#                 gesperrt (Tags einzeln). integ und Arbeits-Branches bleiben frei (stehende Owner-Freigabe).
+#   R14 Proxmox:  ssh/scp/sftp/rsync auf eine Adresse aus .local/proxmox_hosts.txt nur aus der Session in
+#                 .local/proxmox_operator_session.txt. Ohne Adressliste offen (das Repo kennt keine Adressen).
+# Die Pruef-Funktionen bekommen Git-Abfragen als Scriptblocks (testbar ohne Repo); Invoke-RuleGuards baut die echten.
+# Nutzer: Hook-Verteiler (.claude/hooks/lib/guard_dispatch.ps1). Test: scripts/dev/rule_guards_test.ps1.
+
+. (Join-Path $PSScriptRoot 'owner_vermerk.ps1')
+
+$script:ProtectedMergeTarget = '^(main|master|integ(/.+)?)$'
+
+# Nutzer-Oberflaeche: was der Owner sieht. Textkatalog und Bild-Karten (wie scripts/lib/ui_text_review.ps1), Mini-App,
+# Wizard-Oberflaeche, Desktop-Oberflaeche, Doku-Site.
+function Test-UiSurfacePath([string]$Path) {
+    $p = $Path -replace '\\', '/'
+    if ($p -match '^packages/[^/]+/locales/[^/]+\.json$') { return $true }
+    if ($p -match '^packages/core/build/cards/' -and $p -notmatch '^packages/core/build/cards/(tokens\.mjs$|examples/)') { return $true }
+    if ($p -match '^packages/[^/]+/build/app/') { return $true }
+    if ($p -match '^packages/[^/]+/db/migrations/R__fn_app_[^/]+\.sql$') { return $true }
+    if ($p -match '^provisioning/wizard/(ui/|flow\.js$)') { return $true }
+    if ($p -match '^provisioning/desktop/ui/') { return $true }
+    return ($p -match '^docs/site/(content|layouts|static|assets)/')
+}
+
+# Zerlegt einen Befehlstext in Teilbefehle (; && || | Zeilenende) und diese in Woerter (Anfuehrungszeichen bleiben ein Wort).
+function Split-GuardCommand([string]$Command) {
+    $out = @()
+    foreach ($seg in ($Command -split '(?:&&|\|\||[;|\r\n])')) {
+        $s = $seg.Trim()
+        if (-not $s) { continue }
+        $tokens = @([regex]::Matches($s, '"[^"]*"|''[^'']*''|\S+') | ForEach-Object { $_.Value.Trim('"', "'") })
+        $out += , $tokens
+    }
+    # Komma: sonst rollt PowerShell eine Liste mit nur einem Teilbefehl in dessen Woerter auf.
+    return , $out
+}
+
+# git-Aufruf in einem Teilbefehl: @{Sub; Args; Config} oder $null. Globale Optionen (-C <dir>, -c <k=v>) vor dem Unterbefehl.
+function Get-GitInvocation([string[]]$Tokens) {
+    $i = 0
+    while ($i -lt $Tokens.Count -and $Tokens[$i] -notmatch '^(.*[\\/])?git(\.exe)?$') { $i++ }
+    if ($i -ge $Tokens.Count) { return $null }
+    $i++; $config = @()
+    while ($i -lt $Tokens.Count) {
+        $t = $Tokens[$i]
+        if ($t -in @('-C', '-c', '--git-dir', '--work-tree', '--namespace')) {
+            if ($t -eq '-c' -and $i + 1 -lt $Tokens.Count) { $config += $Tokens[$i + 1] }
+            $i += 2; continue
+        }
+        if ($t -match '^--(git-dir|work-tree|namespace)=') { $i++; continue }
+        if ($t.StartsWith('-')) { $i++; continue }
+        break
+    }
+    if ($i -ge $Tokens.Count) { return $null }
+    return @{ Sub = $Tokens[$i]; Args = @($Tokens | Select-Object -Skip ($i + 1)); Config = $config }
+}
+
+function Get-GitCalls([string]$Command) {
+    $calls = @()
+    foreach ($t in (Split-GuardCommand $Command)) { $g = Get-GitInvocation $t; if ($g) { $calls += , $g } }
+    return $calls
+}
+
+function Test-NoVerifyRule([string]$Command) {
+    foreach ($g in (Get-GitCalls $Command)) {
+        if (@($g.Config | Where-Object { $_ -match '^core\.hooksPath=' }).Count) {
+            return 'GATE-SPERRE: git -c core.hooksPath=... schaltet die Commit-/Push-Pruefungen ab. Ein rotes Gate wird gefixt, nicht umgangen (Owner-Charta: Grenzen nie aufweichen).'
+        }
+        if ($g.Sub -notin @('commit', 'push', 'merge', 'am', 'rebase', 'cherry-pick', 'revert')) { continue }
+        $skip = $false; $valueNext = $false
+        foreach ($a in $g.Args) {
+            if ($valueNext) { $valueNext = $false; continue }
+            if ($a -eq '--no-verify') { $skip = $true }
+            # Bei commit ist -n = --no-verify, auch in Buendeln (-an); der Wert nach -m/-F/-C/-c/-t ist Text, kein Schalter.
+            if ($g.Sub -eq 'commit' -and $a -cin @('-m', '-F', '-C', '-c', '-t', '--author', '--date', '--file', '--message')) { $valueNext = $true; continue }
+            if ($g.Sub -eq 'commit' -and $a -cmatch '^-[a-zA-Z]*n[a-zA-Z]*$') { $skip = $true }
+        }
+        if ($skip) { return "GATE-SPERRE: git $($g.Sub) --no-verify ueberspringt die Pruefungen. Ein rotes Gate wird gefixt, nicht umgangen (Owner-Charta: Grenzen nie aufweichen)." }
+    }
+    return $null
+}
+
+function Test-SubSessionPushRule([string]$Command, [string]$SessionId, [string]$LeadId) {
+    if (-not $SessionId -or -not $LeadId -or $SessionId -eq $LeadId) { return $null }
+    $isPush = @(Get-GitCalls $Command | Where-Object { $_.Sub -eq 'push' }).Count -gt 0
+    if (-not $isPush -and $Command -notmatch 'push_branch\.ps1') { return $null }
+    return "PUSH-SPERRE: Unter-Sessions pushen nie (Leitung ist $LeadId). Commit-Hash und Stempel per SendMessage an die Leitung; sie pusht (Owner-Charta: Push nur auf Owner-Wort, Skill /unter-session)."
+}
+
+# $ResolveCommit: { param($rev) -> voller Hash oder $null }; $IsTag: { param($name) -> bool }; $CurrentBranch: { -> Name };
+# $HasVermerk: { param($art, $ref) -> bool }.
+function Test-ProtectedPushRule([string]$Command, [scriptblock]$ResolveCommit, [scriptblock]$IsTag, [scriptblock]$CurrentBranch, [scriptblock]$HasVermerk) {
+    foreach ($g in (Get-GitCalls $Command)) {
+        if ($g.Sub -ne 'push') { continue }
+        $pos = @(); $skipNext = $false; $delete = $false
+        foreach ($a in $g.Args) {
+            if ($skipNext) { $skipNext = $false; continue }
+            if ($a -in @('--tags', '--all', '--mirror', '--follow-tags')) {
+                return "PUSH-SPERRE: git push $a schiebt mehrere Refs auf einmal. Tags und main einzeln pushen, jeweils mit Owner-Vermerk push."
+            }
+            if ($a -in @('-d', '--delete')) { $delete = $true; continue }
+            if ($a -in @('--repo', '-o', '--push-option', '--receive-pack', '--exec')) { $skipNext = $true; continue }
+            if ($a.StartsWith('-')) { continue }
+            $pos += $a
+        }
+        $specs = if ($pos.Count -gt 1) { @($pos | Select-Object -Skip 1) } else { @('HEAD') }
+        foreach ($spec in $specs) {
+            $s = $spec.TrimStart('+')
+            if ($s -match '^(.*?):(.*)$') { $src = $Matches[1]; $dst = $Matches[2] } else { $src = $s; $dst = $s }
+            if ($delete) { $dst = $src; $src = '' }
+            if ($dst -eq 'HEAD') { $dst = & $CurrentBranch }
+            $isTagDst = $dst -match '^refs/tags/' -or ($dst -notmatch '^refs/' -and (& $IsTag $dst))
+            $dstName = $dst -replace '^refs/(heads|tags)/', ''
+            if (-not $isTagDst -and $dstName -notin @('main', 'master')) { continue }
+            if (-not $src) { return "PUSH-SPERRE: Loeschen von $dstName auf dem Remote ist gesperrt." }
+            $rev = if ($isTagDst -and $src -notmatch '^refs/') { "refs/tags/$($src -replace '^refs/tags/', '')" } else { $src }
+            $hash = & $ResolveCommit $rev
+            if (-not $hash) { return "PUSH-SPERRE: '$src' laesst sich nicht aufloesen; Push nach $dstName nur mit Owner-Vermerk push fuer einen bekannten Commit." }
+            if (-not (& $HasVermerk 'push' $hash)) {
+                return "PUSH-SPERRE: Push nach $dstName ($($hash.Substring(0, 8))) ohne Owner-Wort. Erst den Owner fragen; nach seinem Ja: $(Get-OwnerVermerkHint 'push' $hash)"
+            }
+        }
+    }
+    return $null
+}
+
+# $ChangedFiles: { param($rev) -> Pfade, die der Merge von $rev in HEAD bringt (HEAD...$rev) }.
+function Test-MergeAbnahmeRule([string]$Command, [scriptblock]$CurrentBranch, [scriptblock]$ResolveCommit, [scriptblock]$ChangedFiles, [scriptblock]$HasVermerk) {
+    foreach ($g in (Get-GitCalls $Command)) {
+        if ($g.Sub -ne 'merge') { continue }
+        if (@($g.Args | Where-Object { $_ -in @('--abort', '--continue', '--quit') }).Count) { continue }
+        $branch = & $CurrentBranch
+        if ($branch -notmatch $script:ProtectedMergeTarget) { continue }
+        $revs = @(); $skipNext = $false
+        foreach ($a in $g.Args) {
+            if ($skipNext) { $skipNext = $false; continue }
+            if ($a -in @('-m', '-F', '-s', '-X', '--strategy', '--strategy-option', '--file', '--into-name', '-S')) { $skipNext = $true; continue }
+            if ($a.StartsWith('-')) { continue }
+            $revs += $a
+        }
+        foreach ($rev in $revs) {
+            $ui = @(& $ChangedFiles $rev | Where-Object { Test-UiSurfacePath $_ })
+            if (-not $ui.Count) { continue }
+            $hash = & $ResolveCommit $rev
+            if ($hash -and (& $HasVermerk 'abnahme' $hash)) { continue }
+            $shown = ($ui | Select-Object -First 5) -join ', '
+            $more = if ($ui.Count -gt 5) { " und $($ui.Count - 5) weitere" } else { '' }
+            $ref = if ($hash) { $hash } else { $rev }
+            return "ABNAHME-SPERRE: Owner hat $rev ($(([string]$ref).Substring(0, [Math]::Min(8, ([string]$ref).Length)))) noch nicht abgenommen: $shown$more. Erst Vorher/Nachher vorlegen (Skill /ui-task), nach seinem Wort: $(Get-OwnerVermerkHint 'abnahme' $ref)"
+        }
+    }
+    return $null
+}
+
+function Test-ProxmoxRule([string]$Command, [string[]]$Hosts, [string]$SessionId, [string]$OperatorId) {
+    $hostList = @($Hosts | Where-Object { $_ -and $_.Trim() -and -not $_.Trim().StartsWith('#') } | ForEach-Object { $_.Trim() })
+    if (-not $hostList.Count) { return $null }
+    foreach ($tokens in (Split-GuardCommand $Command)) {
+        $tool = @($tokens | Where-Object { $_ -match '^(.*[\\/])?(ssh|scp|sftp|rsync|plink|pscp)(\.exe)?$' })
+        if (-not $tool.Count) { continue }
+        $hit = $false
+        foreach ($h in $hostList) {
+            $esc = [regex]::Escape($h)
+            if (@($tokens | Where-Object { $_ -match "(^|@)$esc(:|$)" }).Count) { $hit = $true }
+        }
+        if (-not $hit) { continue }
+        if ($OperatorId -and $SessionId -eq $OperatorId) { return $null }
+        $who = if ($OperatorId) { "Operator-Session $OperatorId" } else { 'Operator-Session (.local/proxmox_operator_session.txt fehlt)' }
+        return "PROXMOX-SPERRE: Proxmox nur ueber die $who; Auftrag per SendMessage, schreibende Schritte bestaetigt der Owner dort (Owner-Charta)."
+    }
+    return $null
+}
+
+function Read-FirstLine([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    $l = @([System.IO.File]::ReadAllLines($Path, [System.Text.UTF8Encoding]::new($false)) | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($l.Count) { return $l[0] } else { return $null }
+}
+
+# Alle Regeln gegen echten Zustand. -RepoDir: Arbeitsordner des Befehls; Haupt-Checkout fuer Vermerke, Leitung, Proxmox-Liste.
+# Rueckgabe: Sperr-Grund oder $null.
+function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionId, [string]$MainRoot) {
+    if (-not $MainRoot) { $MainRoot = Get-OwnerMainRoot $RepoDir }
+    $git = {
+        param([string[]]$GitArgs)
+        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try { $o = (& git -C $RepoDir @GitArgs 2>$null); if ($LASTEXITCODE -ne 0) { return $null }; return $o } finally { $ErrorActionPreference = $prev }
+    }.GetNewClosure()
+    $resolve = { param($rev) $h = & $git @('rev-parse', '--verify', '--quiet', "$rev^{commit}"); if ($h) { ([string]$h).Trim() } }.GetNewClosure()
+    $isTag = { param($name) [bool](& $git @('rev-parse', '--verify', '--quiet', "refs/tags/$name")) }.GetNewClosure()
+    $branch = { $b = & $git @('rev-parse', '--abbrev-ref', 'HEAD'); if ($b) { ([string]$b).Trim() } }.GetNewClosure()
+    $changed = { param($rev) @(& $git @('diff', '--name-only', "HEAD...$rev")) }.GetNewClosure()
+    $main = $MainRoot
+    $has = { param($art, $ref) Test-OwnerVermerk $main $art $ref }.GetNewClosure()
+
+    $r = Test-NoVerifyRule $Command; if ($r) { return $r }
+    $lead = $null
+    if ($MainRoot) { $lead = Read-FirstLine (Join-Path $MainRoot '.claude\lead_session.txt') }
+    $r = Test-SubSessionPushRule $Command $SessionId $lead; if ($r) { return $r }
+    $r = Test-ProtectedPushRule $Command $resolve $isTag $branch $has; if ($r) { return $r }
+    $r = Test-MergeAbnahmeRule $Command $branch $resolve $changed $has; if ($r) { return $r }
+    if ($MainRoot) {
+        $hostFile = Join-Path $MainRoot '.local\proxmox_hosts.txt'
+        $hosts = if (Test-Path -LiteralPath $hostFile) { @([System.IO.File]::ReadAllLines($hostFile)) } else { @() }
+        $r = Test-ProxmoxRule $Command $hosts $SessionId (Read-FirstLine (Join-Path $MainRoot '.local\proxmox_operator_session.txt'))
+        if ($r) { return $r }
+    }
+    return $null
+}

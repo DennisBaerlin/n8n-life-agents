@@ -28,7 +28,7 @@ try {
     $res = Join-Path $root 'res.txt'
     $now = [datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
     [IO.File]::WriteAllText($res, "dbport-55432|$now|andere-dbtest`n", $Utf8)
-    $base = @('-LeadFile', $lead, '-ReservationsFile', $res, '-Head', 'abc123def456')
+    $base = @('-LeadFile', $lead, '-ReservationsFile', $res, '-Head', 'abc123def456', '-OwnerWortlaut', 'alle Engpaesse beseitigen OWNER_WORT')
 
     $r = Run-Brief (@('-Kuerzel', 'xy', '-Aufgabe', 'Baue AUFGABE_TEXT', '-InUsePorts', '55433,5681') + $base)
     Check '01_exit_0' ($r.code -eq 0) $r
@@ -46,7 +46,7 @@ try {
     $r = Run-Brief (@('-Kuerzel', 'X Y!') + $base)
     Check '11_kuerzel_ungueltig' ($r.code -ne 0) $r
 
-    $r = Run-Brief (@('-Kuerzel', 'zz', '-InUsePorts', '0', '-LeadFile', (Join-Path $root 'fehlt.txt'), '-ReservationsFile', $res, '-Head', 'abc'))
+    $r = Run-Brief (@('-Kuerzel', 'zz', '-InUsePorts', '0', '-LeadFile', (Join-Path $root 'fehlt.txt'), '-ReservationsFile', $res, '-Head', 'abc', '-OwnerWortlaut', 'x'))
     Check '12_ohne_leitung_platzhalter' ($r.code -eq 0 -and $r.out -match '<Session-ID der Leitung') $r
 
     $out = Join-Path $root 'brief.md'
@@ -57,6 +57,14 @@ try {
     Check '14_reserve_traegt_ein' ($r.code -eq 0 -and ([IO.File]::ReadAllText($res)) -match 'dbport-55433\|[^|]+\|xy-dbtest' -and ([IO.File]::ReadAllText($res)) -match 'n8nport-5681\|[^|]+\|xy-n8ntest') $r
     $r = Run-Brief (@('-Kuerzel', 'ab', '-InUsePorts', '0') + $base)
     Check '15_zweiter_brief_anderer_n8n_port' ($r.out -match 'N8NTEST_PORT=5682' -and $r.out -match 'DBTEST_PG_PORT=55434') $r
+    Check '16_owner_wortlaut_woertlich' ($r.out -match '## Owner-Wortlaut' -and $r.out -match 'alle Engpaesse beseitigen OWNER_WORT') $r
+
+    $before = [IO.File]::ReadAllText($res)
+    $r = Run-Brief (@('-Kuerzel', 'cd', '-InUsePorts', '0', '-Reserve', '-LeadFile', $lead, '-ReservationsFile', $res, '-Head', 'abc'))
+    Check '17_ohne_wortlaut_kein_brief' ($r.code -ne 0 -and $r.out -notmatch '# Brief' -and $r.out -match 'Owner-Wortlaut') $r
+    Check '18_ohne_wortlaut_keine_reservierung' (([IO.File]::ReadAllText($res)) -eq $before) $null
+    $r = Run-Brief (@('-Kuerzel', 'cd', '-InUsePorts', '0', '-LeadFile', $lead, '-ReservationsFile', $res, '-Head', 'abc', '-OwnerWortlaut', '   '))
+    Check '19_leerer_wortlaut_kein_brief' ($r.code -ne 0) $r
 } finally {
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
 }

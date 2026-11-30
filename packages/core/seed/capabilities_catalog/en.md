@@ -54,7 +54,7 @@ Manage recurring payments (salary, rent, subscriptions, pension); from a bank st
 Import bank statements/policies/pension statements as a photo or as bulk data.
 
 ## Advice & planning
-The financial adviser gives recommendations, answers “is it worth it?/should I?”, researches with dated sources on the web and maintains your financial plan (interview + quarterly review).
+Your assistant gives you recommendations on your finances, answers questions like “is it worth it?” or “should I?”, looks up current sources on the web and keeps your financial plan with you (a first conversation, then a review every three months).
 
 ## Questions & reports
 Ask directly for figures: account balance, net worth overview, monthly cash flow, remaining debt (“what is my balance on the Lindenbank Giro?”).
@@ -64,7 +64,7 @@ Find and rate suitable jobs, bookmark interesting matches.
 - "Please bookmark this job: Data Analyst at Beispiel GmbH in Leipzig."
 
 ## Career advice & planning
-The career coach advises on changing jobs, maintains your career profile (current role, skills, experience) and your career plan (target roles, target industries, timeline for the change) and researches with dated sources on the web.
+Your assistant helps with changing jobs: it keeps your career profile (current role, skills, experience) and your career plan (target roles, industries, timeline) and looks up current sources on the web.
 
 ## Estate & provision
 Record and maintain provision documents, contracts, digital accounts, key contacts and locations in the emergency register.
@@ -73,7 +73,11 @@ Record and maintain provision documents, contracts, digital accounts, key contac
 - "Add my GMX email account to the digital estate, it is my key account, the access is in the Bitwarden password manager with the master password in the safe."
 
 ## Estate & provision (advice)
-Your assistant gives the household an overview of its provisions (provision documents, contracts with customer numbers, digital estate without passwords, key contacts, funeral wishes, where things are kept) and records and maintains them in the emergency register. In an emergency case (death/incapacity) it guides you with care: a step-by-step checklist with legal deadlines that the database calculates to the day (registry office, insurance notification deadlines, disclaimer of inheritance, inheritance tax, ...), 'one next task after another', a daily deadline reminder and a look into the register. The printable EMERGENCY BINDER (the whole register as one forwardable document) and the system profile (where the offline copy of the backup key is kept) give the bereaved everything they need — even when the system is off; the command /notfall is the fixed entry point that does not depend on the AI. It does not replace legal advice.
+Your assistant helps you prepare for an emergency.
+• Preparation: it records which provision documents, contracts, online accounts (never passwords), important contacts and funeral wishes exist and where they are kept.
+• In case of death or when someone can no longer decide for themselves: it guides you step by step through the most important tasks, with the legal deadlines and a daily reminder.
+• Emergency binder: everything you have recorded as one document to print or pass on, including where to find the code that opens your data backup again.
+In an emergency, start directly with /notfall. It does not replace legal advice.
 
 ## Documents
 Find and read documents in your Paperless instance and get questions about them answered (read-only, adults only).

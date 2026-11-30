@@ -186,3 +186,33 @@ foreach ($wfF in (Get-AllWfFiles)) {
 }
 foreach ($b in $editBad + $answerBad) { Write-Host "    $b" -ForegroundColor DarkGray }
 Check 'Knopf-Ausgang: editMessageText nur im Ausgang (bzw. veraltete Karten), Quittungen nur im Orchestrator' { $editBad.Count -eq 0 -and $answerBad.Count -eq 0 }
+
+# Warte-Karten (sendAndWait): jede erreicht nach dem Tipp ihren Knopf-Ausgang 'Mark tapped (<Send>)' (New-MarkWaitCardNode).
+function Get-WaitCardViolation($Wf) {
+    $v = @(); $byName = @{}; foreach ($n in $Wf.nodes) { $byName[$n.name] = $n }
+    foreach ($n in $Wf.nodes) {
+        if ("$($n.parameters.operation)" -ne 'sendAndWait') { continue }
+        $want = "Mark tapped ($($n.name))"; $seen = @{}; $q = [System.Collections.Queue]::new(); $q.Enqueue($n.name); $hit = $false
+        while ($q.Count -and -not $hit) {
+            $cur = $q.Dequeue(); if ($seen[$cur]) { continue }; $seen[$cur] = $true
+            $c = $Wf.connections.PSObject.Properties[$cur]; if (-not $c) { continue }
+            foreach ($o in @($c.Value.main)) { foreach ($t in @($o)) { if (-not $t) { continue }
+                if ($t.node -eq $want -and "$($byName[$want].parameters.workflowId.cachedResultName)" -eq 'core.sub_mark_tapped') { $hit = $true } else { $q.Enqueue($t.node) } } }
+        }
+        if (-not $hit) { $v += "$($Wf.name): Warte-Karte '$($n.name)' ohne '$want'" }
+    }
+    return ,$v
+}
+$waitBad = @(); $gateWf = $null
+foreach ($wfF in (Get-AllWfFiles)) {
+    $w = $null; try { $w = [System.IO.File]::ReadAllText($wfF.FullName, $Utf8NoBom) | ConvertFrom-Json } catch { continue }
+    $waitBad += Get-WaitCardViolation $w
+    if ("$($w.name)" -eq 'agent.tool_human_approval') { $gateWf = $w }
+}
+foreach ($b in $waitBad) { Write-Host "    $b" -ForegroundColor DarkGray }
+Check 'Knopf-Ausgang: jede Warte-Karte (sendAndWait) erreicht nach dem Tipp core.sub_mark_tapped' { $waitBad.Count -eq 0 }
+if ($gateWf) {
+    $g5 = $gateWf | ConvertTo-Json -Depth 60 | ConvertFrom-Json
+    foreach ($p in $g5.connections.PSObject.Properties) { foreach ($o in @($p.Value.main)) { foreach ($t in @($o)) { if ($t -and "$($t.node)" -eq 'Mark tapped (Owner approval)') { $t.node = 'Return owner' } } } }
+    Check 'Knopf-Ausgang Gegenprobe: Bestaetigungskarte ohne Ausgang -> rot' { (Get-WaitCardViolation $g5) -match "'Owner approval' ohne" }
+}

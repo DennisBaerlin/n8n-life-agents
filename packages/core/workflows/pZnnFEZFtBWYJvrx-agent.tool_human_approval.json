@@ -155,7 +155,7 @@
                   },
                   {
                       "parameters":  {
-                                         "content":  "## Ablauf\n**Texte in der Sprache des Empfängers (Textkatalog)**\n\nRender texts (core_ro, core.fn_hitl_texts) liefert je MÖGLICHEM Empfänger Sprache, Intl-Locale und alle Texte: Owner-Sprache über fn_owner_person_id, Mitglied nur bei numerischer chat_id, die zu einem Nicht-Owner auflöst (dieselbe Quelle wie Is member?). Compose messages (Get-HitlComposeJs) rendert daraus das strukturierte Summary des Tools (New-HitlSummary: Keys + typisierte Rohwerte; Beträge/Daten per Intl im Locale) + Hinweis + Knöpfe; ein String-Summary (Test-Harness) geht unverändert durch (über dem Telegram-Limit an Zeilen in Teile geteilt, Sticky Lange Karten). Mitglied bekommt seine Sprache, der Owner (Stufe 2 / Info) seine. Beide Knoten OHNE onError (Fehler = harter Stop, kein Write). SICHERHEIT: die Texte entscheiden NIE über Empfänger oder Tipp-Berechtigung — chatId/approverIds hängen nur an Resolve sender bzw. $OWNER_CHAT_ID (der Builder bricht sonst ab). Nach dem Tipp: removeButtons (n8n schriebe sonst fest englisch \"Approved by ...\"); die Bestätigung ist die Antwort des Agenten. EIGENER KNOPF-TEXT: trägt das Summary approve_key (New-HitlSummary -ApproveKeyExpr, aus card_approve_key des Probelaufs, z. B. der Knopf Risiko eingehen eines Pakets), zeigt der Bestätigen-Knopf diesen Text statt core.hitl.approve; sonst bleibt alles wie bisher.",
+                                         "content":  "## Ablauf\n**Texte in der Sprache des Empfängers (Textkatalog)**\n\nRender texts (core_ro, core.fn_hitl_texts) liefert je MÖGLICHEM Empfänger Sprache, Intl-Locale und alle Texte: Owner-Sprache über fn_owner_person_id, Mitglied nur bei numerischer chat_id, die zu einem Nicht-Owner auflöst (dieselbe Quelle wie Is member?). Compose messages (Get-HitlComposeJs) rendert daraus das strukturierte Summary des Tools (New-HitlSummary: Keys + typisierte Rohwerte; Beträge/Daten per Intl im Locale) + Hinweis + Knöpfe; ein String-Summary (Test-Harness) geht unverändert durch (über dem Telegram-Limit an Zeilen in Teile geteilt, Sticky Lange Karten). Mitglied bekommt seine Sprache, der Owner (Stufe 2 / Info) seine. Beide Knoten OHNE onError (Fehler = harter Stop, kein Write). SICHERHEIT: die Texte entscheiden NIE über Empfänger oder Tipp-Berechtigung — chatId/approverIds hängen nur an Resolve sender bzw. $OWNER_CHAT_ID (der Builder bricht sonst ab). Nach dem Tipp: n8n nimmt die Knöpfe weg (removeButtons; showOutcome schriebe fest englisch \"Approved by ...\"), Mark tapped (\u003cSend\u003e) zeigt darunter die Wahl im Knopf-Text des Empfängers (core.sub_mark_tapped, aus data.chatId/messageId des Tipps); die Bestätigung ist die Antwort des Agenten als neue Nachricht. Abgelaufene Karte (kein Tipp): bleibt stehen. EIGENER KNOPF-TEXT: trägt das Summary approve_key (New-HitlSummary -ApproveKeyExpr, aus card_approve_key des Probelaufs, z. B. der Knopf Risiko eingehen eines Pakets), zeigt der Bestätigen-Knopf diesen Text statt core.hitl.approve; sonst bleibt alles wie bisher.",
                                          "height":  420,
                                          "width":  460,
                                          "color":  4
@@ -1196,6 +1196,211 @@
                   },
                   {
                       "parameters":  {
+                                         "workflowId":  {
+                                                            "__rl":  true,
+                                                            "value":  "F7rcqa3Dh1h6OJ1N",
+                                                            "mode":  "list",
+                                                            "cachedResultUrl":  "/workflow/F7rcqa3Dh1h6OJ1N",
+                                                            "cachedResultName":  "core.sub_mark_tapped"
+                                                        },
+                                         "workflowInputs":  {
+                                                                "mappingMode":  "defineBelow",
+                                                                "value":  {
+                                                                              "message_json":  "={{ JSON.stringify(((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Owner approval\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Owner approval\u0027).first().json.data || {}).chatId }, text: String($(\u0027Compose messages\u0027).first().json.owner.text || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Owner approval\u0027).first().json.data || {}).approved === true ? $(\u0027Compose messages\u0027).first().json.owner.approve : $(\u0027Compose messages\u0027).first().json.owner.cancel) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).message || {}) }}",
+                                                                              "data":  "={{ String(((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Owner approval\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Owner approval\u0027).first().json.data || {}).chatId }, text: String($(\u0027Compose messages\u0027).first().json.owner.text || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Owner approval\u0027).first().json.data || {}).approved === true ? $(\u0027Compose messages\u0027).first().json.owner.approve : $(\u0027Compose messages\u0027).first().json.owner.cancel) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).data || \u0027\u0027) }}",
+                                                                              "append":  "={{ String((\u0027\u0027) || \u0027\u0027) }}",
+                                                                              "mode":  "={{ String((\u0027choice\u0027) || \u0027choice\u0027) }}",
+                                                                              "chat_id":  "={{ String(((((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Owner approval\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Owner approval\u0027).first().json.data || {}).chatId }, text: String($(\u0027Compose messages\u0027).first().json.owner.text || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Owner approval\u0027).first().json.data || {}).approved === true ? $(\u0027Compose messages\u0027).first().json.owner.approve : $(\u0027Compose messages\u0027).first().json.owner.cancel) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).message || {}).chat || {}).id || \u0027\u0027) }}"
+                                                                          },
+                                                                "matchingColumns":  [
+
+                                                                                    ],
+                                                                "schema":  [
+
+                                                                           ],
+                                                                "attemptToConvertTypes":  false,
+                                                                "convertFieldsToString":  true
+                                                            },
+                                         "options":  {
+                                                         "waitForSubWorkflow":  false
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.executeWorkflow",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       900,
+                                       -440
+                                   ],
+                      "id":  "54226893-77d3-557b-95e5-a3a270b92940",
+                      "name":  "Mark tapped (Owner approval)",
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
+                                         "workflowId":  {
+                                                            "__rl":  true,
+                                                            "value":  "F7rcqa3Dh1h6OJ1N",
+                                                            "mode":  "list",
+                                                            "cachedResultUrl":  "/workflow/F7rcqa3Dh1h6OJ1N",
+                                                            "cachedResultName":  "core.sub_mark_tapped"
+                                                        },
+                                         "workflowInputs":  {
+                                                                "mappingMode":  "defineBelow",
+                                                                "value":  {
+                                                                              "message_json":  "={{ JSON.stringify(((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Member approval\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Member approval\u0027).first().json.data || {}).chatId }, text: String($(\u0027Compose messages\u0027).first().json.member.text || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Member approval\u0027).first().json.data || {}).approved === true ? $(\u0027Compose messages\u0027).first().json.member.approve : $(\u0027Compose messages\u0027).first().json.member.cancel) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).message || {}) }}",
+                                                                              "data":  "={{ String(((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Member approval\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Member approval\u0027).first().json.data || {}).chatId }, text: String($(\u0027Compose messages\u0027).first().json.member.text || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Member approval\u0027).first().json.data || {}).approved === true ? $(\u0027Compose messages\u0027).first().json.member.approve : $(\u0027Compose messages\u0027).first().json.member.cancel) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).data || \u0027\u0027) }}",
+                                                                              "append":  "={{ String((\u0027\u0027) || \u0027\u0027) }}",
+                                                                              "mode":  "={{ String((\u0027choice\u0027) || \u0027choice\u0027) }}",
+                                                                              "chat_id":  "={{ String(((((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Member approval\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Member approval\u0027).first().json.data || {}).chatId }, text: String($(\u0027Compose messages\u0027).first().json.member.text || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Member approval\u0027).first().json.data || {}).approved === true ? $(\u0027Compose messages\u0027).first().json.member.approve : $(\u0027Compose messages\u0027).first().json.member.cancel) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).message || {}).chat || {}).id || \u0027\u0027) }}"
+                                                                          },
+                                                                "matchingColumns":  [
+
+                                                                                    ],
+                                                                "schema":  [
+
+                                                                           ],
+                                                                "attemptToConvertTypes":  false,
+                                                                "convertFieldsToString":  true
+                                                            },
+                                         "options":  {
+                                                         "waitForSubWorkflow":  false
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.executeWorkflow",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       1360,
+                                       20
+                                   ],
+                      "id":  "9761d6fe-6130-5b7b-8914-b323ede3b3bf",
+                      "name":  "Mark tapped (Member approval)",
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
+                                         "workflowId":  {
+                                                            "__rl":  true,
+                                                            "value":  "F7rcqa3Dh1h6OJ1N",
+                                                            "mode":  "list",
+                                                            "cachedResultUrl":  "/workflow/F7rcqa3Dh1h6OJ1N",
+                                                            "cachedResultName":  "core.sub_mark_tapped"
+                                                        },
+                                         "workflowInputs":  {
+                                                                "mappingMode":  "defineBelow",
+                                                                "value":  {
+                                                                              "message_json":  "={{ JSON.stringify(((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Owner co-approval\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Owner co-approval\u0027).first().json.data || {}).chatId }, text: String($(\u0027Compose messages\u0027).first().json.owner.stage2 || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Owner co-approval\u0027).first().json.data || {}).approved === true ? $(\u0027Compose messages\u0027).first().json.owner.approve : $(\u0027Compose messages\u0027).first().json.owner.cancel) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).message || {}) }}",
+                                                                              "data":  "={{ String(((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Owner co-approval\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Owner co-approval\u0027).first().json.data || {}).chatId }, text: String($(\u0027Compose messages\u0027).first().json.owner.stage2 || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Owner co-approval\u0027).first().json.data || {}).approved === true ? $(\u0027Compose messages\u0027).first().json.owner.approve : $(\u0027Compose messages\u0027).first().json.owner.cancel) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).data || \u0027\u0027) }}",
+                                                                              "append":  "={{ String((\u0027\u0027) || \u0027\u0027) }}",
+                                                                              "mode":  "={{ String((\u0027choice\u0027) || \u0027choice\u0027) }}",
+                                                                              "chat_id":  "={{ String(((((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Owner co-approval\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Owner co-approval\u0027).first().json.data || {}).chatId }, text: String($(\u0027Compose messages\u0027).first().json.owner.stage2 || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Owner co-approval\u0027).first().json.data || {}).approved === true ? $(\u0027Compose messages\u0027).first().json.owner.approve : $(\u0027Compose messages\u0027).first().json.owner.cancel) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).message || {}).chat || {}).id || \u0027\u0027) }}"
+                                                                          },
+                                                                "matchingColumns":  [
+
+                                                                                    ],
+                                                                "schema":  [
+
+                                                                           ],
+                                                                "attemptToConvertTypes":  false,
+                                                                "convertFieldsToString":  true
+                                                            },
+                                         "options":  {
+                                                         "waitForSubWorkflow":  false
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.executeWorkflow",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       1800,
+                                       -160
+                                   ],
+                      "id":  "6a8de9e6-8cce-58db-88d5-c13dd3ede181",
+                      "name":  "Mark tapped (Owner co-approval)",
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
+                                         "workflowId":  {
+                                                            "__rl":  true,
+                                                            "value":  "F7rcqa3Dh1h6OJ1N",
+                                                            "mode":  "list",
+                                                            "cachedResultUrl":  "/workflow/F7rcqa3Dh1h6OJ1N",
+                                                            "cachedResultName":  "core.sub_mark_tapped"
+                                                        },
+                                         "workflowInputs":  {
+                                                                "mappingMode":  "defineBelow",
+                                                                "value":  {
+                                                                              "message_json":  "={{ JSON.stringify(((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Member info\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Member info\u0027).first().json.data || {}).chatId }, text: String($(\u0027Compose messages\u0027).first().json.member.text || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Member info\u0027).first().json.data || {}).approved === true ? $(\u0027Compose messages\u0027).first().json.member.approve : $(\u0027Compose messages\u0027).first().json.member.cancel) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).message || {}) }}",
+                                                                              "data":  "={{ String(((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Member info\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Member info\u0027).first().json.data || {}).chatId }, text: String($(\u0027Compose messages\u0027).first().json.member.text || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Member info\u0027).first().json.data || {}).approved === true ? $(\u0027Compose messages\u0027).first().json.member.approve : $(\u0027Compose messages\u0027).first().json.member.cancel) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).data || \u0027\u0027) }}",
+                                                                              "append":  "={{ String((\u0027\u0027) || \u0027\u0027) }}",
+                                                                              "mode":  "={{ String((\u0027choice\u0027) || \u0027choice\u0027) }}",
+                                                                              "chat_id":  "={{ String(((((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Member info\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Member info\u0027).first().json.data || {}).chatId }, text: String($(\u0027Compose messages\u0027).first().json.member.text || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Member info\u0027).first().json.data || {}).approved === true ? $(\u0027Compose messages\u0027).first().json.member.approve : $(\u0027Compose messages\u0027).first().json.member.cancel) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).message || {}).chat || {}).id || \u0027\u0027) }}"
+                                                                          },
+                                                                "matchingColumns":  [
+
+                                                                                    ],
+                                                                "schema":  [
+
+                                                                           ],
+                                                                "attemptToConvertTypes":  false,
+                                                                "convertFieldsToString":  true
+                                                            },
+                                         "options":  {
+                                                         "waitForSubWorkflow":  false
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.executeWorkflow",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       1360,
+                                       240
+                                   ],
+                      "id":  "9af1c8b3-53fe-5845-9a12-e59dd26a27c7",
+                      "name":  "Mark tapped (Member info)",
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
+                                         "workflowId":  {
+                                                            "__rl":  true,
+                                                            "value":  "F7rcqa3Dh1h6OJ1N",
+                                                            "mode":  "list",
+                                                            "cachedResultUrl":  "/workflow/F7rcqa3Dh1h6OJ1N",
+                                                            "cachedResultName":  "core.sub_mark_tapped"
+                                                        },
+                                         "workflowInputs":  {
+                                                                "mappingMode":  "defineBelow",
+                                                                "value":  {
+                                                                              "message_json":  "={{ JSON.stringify(((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Member self\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Member self\u0027).first().json.data || {}).chatId }, text: String($(\u0027Compose messages\u0027).first().json.member.text || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Member self\u0027).first().json.data || {}).approved === true ? $(\u0027Compose messages\u0027).first().json.member.approve : $(\u0027Compose messages\u0027).first().json.member.cancel) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).message || {}) }}",
+                                                                              "data":  "={{ String(((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Member self\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Member self\u0027).first().json.data || {}).chatId }, text: String($(\u0027Compose messages\u0027).first().json.member.text || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Member self\u0027).first().json.data || {}).approved === true ? $(\u0027Compose messages\u0027).first().json.member.approve : $(\u0027Compose messages\u0027).first().json.member.cancel) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).data || \u0027\u0027) }}",
+                                                                              "append":  "={{ String((\u0027\u0027) || \u0027\u0027) }}",
+                                                                              "mode":  "={{ String((\u0027choice\u0027) || \u0027choice\u0027) }}",
+                                                                              "chat_id":  "={{ String(((((({ data: \u0027card\u0027, message: { message_id: ($(\u0027Member self\u0027).first().json.data || {}).messageId, chat: { id: ($(\u0027Member self\u0027).first().json.data || {}).chatId }, text: String($(\u0027Compose messages\u0027).first().json.member.text || \u0027\u0027), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($(\u0027Member self\u0027).first().json.data || {}).approved === true ? $(\u0027Compose messages\u0027).first().json.member.approve : $(\u0027Compose messages\u0027).first().json.member.cancel) || \u0027\u0027), callback_data: \u0027card\u0027 } ] ] } } })) || {}).message || {}).chat || {}).id || \u0027\u0027) }}"
+                                                                          },
+                                                                "matchingColumns":  [
+
+                                                                                    ],
+                                                                "schema":  [
+
+                                                                           ],
+                                                                "attemptToConvertTypes":  false,
+                                                                "convertFieldsToString":  true
+                                                            },
+                                         "options":  {
+                                                         "waitForSubWorkflow":  false
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.executeWorkflow",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       1360,
+                                       460
+                                   ],
+                      "id":  "817e803d-c109-53df-af3c-100cdac4f181",
+                      "name":  "Mark tapped (Member self)",
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
                                          "operation":  "executeQuery",
                                          "query":  "=SELECT agent.fn_create_hitl_pending($1::jsonb) AS r;",
                                          "options":  {
@@ -2085,6 +2290,11 @@
                                                                                     "index":  0,
                                                                                     "node":  "Mark result (Return owner)",
                                                                                     "type":  "main"
+                                                                                },
+                                                                                {
+                                                                                    "index":  0,
+                                                                                    "node":  "Mark tapped (Owner approval)",
+                                                                                    "type":  "main"
                                                                                 }
                                                                             ]
                                                                         ]
@@ -2168,6 +2378,11 @@
                                                                                  "index":  0,
                                                                                  "node":  "Mark result (Return self)",
                                                                                  "type":  "main"
+                                                                             },
+                                                                             {
+                                                                                 "index":  0,
+                                                                                 "node":  "Mark tapped (Member self)",
+                                                                                 "type":  "main"
                                                                              }
                                                                          ]
                                                                      ]
@@ -2211,6 +2426,11 @@
                                                                                  {
                                                                                      "index":  0,
                                                                                      "node":  "Member approved?",
+                                                                                     "type":  "main"
+                                                                                 },
+                                                                                 {
+                                                                                     "index":  0,
+                                                                                     "node":  "Mark tapped (Member approval)",
                                                                                      "type":  "main"
                                                                                  }
                                                                              ]
@@ -2274,6 +2494,11 @@
                                                                                        "index":  0,
                                                                                        "node":  "Mark result (Return co-approval)",
                                                                                        "type":  "main"
+                                                                                   },
+                                                                                   {
+                                                                                       "index":  0,
+                                                                                       "node":  "Mark tapped (Owner co-approval)",
+                                                                                       "type":  "main"
                                                                                    }
                                                                                ]
                                                                            ]
@@ -2317,6 +2542,11 @@
                                                                              {
                                                                                  "index":  0,
                                                                                  "node":  "Member approved (info)?",
+                                                                                 "type":  "main"
+                                                                             },
+                                                                             {
+                                                                                 "index":  0,
+                                                                                 "node":  "Mark tapped (Member info)",
                                                                                  "type":  "main"
                                                                              }
                                                                          ]

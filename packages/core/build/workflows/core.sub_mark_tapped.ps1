@@ -24,7 +24,7 @@ function New-MarkTappedFixedArmsNode {
 function Add-MarkTappedFixedArmEdge($Nodes, $Conns) {
     $resource = @{}; foreach ($n in $Nodes) { $resource[$n.name] = "$($n.parameters.resource)" }
     $seen = @{}; $todo = [System.Collections.Queue]::new()
-    foreach ($o in @($Conns['Callback action'].main)[0..8]) { foreach ($t in @($o)) { $todo.Enqueue($t.node) } }
+    foreach ($o in @($Conns['Callback action'].main)) { if (-not (@($o) | Where-Object { $_.node -eq 'Dispatch callback' })) { foreach ($t in @($o)) { $todo.Enqueue($t.node) } } }
     while ($todo.Count) {
         $nm = $todo.Dequeue(); if ($seen[$nm] -or $nm -eq 'Dispatch callback') { continue }; $seen[$nm] = $true
         if ($resource[$nm] -eq 'callback') {
@@ -33,6 +33,20 @@ function Add-MarkTappedFixedArmEdge($Nodes, $Conns) {
         }
         if ($Conns.Contains($nm)) { foreach ($o in @($Conns[$nm].main)) { foreach ($t in @($o)) { if ($t) { $todo.Enqueue($t.node) } } } }
     }
+}
+
+# Knopf-Ausgang einer Warte-Karte (n8n sendAndWait, Bestaetigen im Chat): n8n liefert nach dem Tipp data.chatId/messageId/
+# approved (hitl/webhook.ts; dieselbe messageId nutzt New-StaleTapGuard), aber weder Text noch Tastatur der Karte -> beides kommt
+# vom Aufrufer: $TextJs = der gesendete Text (ohne Markdown-Escape), $YesJs/$NoJs = die Knopf-Texte in der Sprache des Empfaengers.
+# Ohne Tipp (Ablauf) oder mit Link-Knoepfen fehlt messageId -> der Baustein tut nichts. postDecisionBehavior removeButtons bleibt
+# als Netz, falls der Edit scheitert. Hinter den Sende-Knoten haengen (der Aufrufer verdrahtet), wartet nicht.
+function New-MarkWaitCardNode {
+    param([Parameter(Mandatory)][string]$SendName, [Parameter(Mandatory)][int[]]$Pos, [Parameter(Mandatory)][string]$TextJs,
+          [Parameter(Mandatory)][string]$YesJs, [Parameter(Mandatory)][string]$NoJs)
+    $d = "(`$('$SendName').first().json.data || {})"
+    $cb = "({ data: 'card', message: { message_id: $d.messageId, chat: { id: $d.chatId }, text: String($TextJs || ''), entities: [], " +
+          "reply_markup: { inline_keyboard: [ [ { text: String(($d.approved === true ? $YesJs : $NoJs) || ''), callback_data: 'card' } ] ] } } })"
+    New-MarkTappedCallNode "Mark tapped ($SendName)" $Pos $cb
 }
 
 function Build-CoreSubMarkTapped {

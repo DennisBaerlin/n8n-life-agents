@@ -2558,8 +2558,8 @@
                                                                 "value":  {
                                                                               "message_json":  "={{ JSON.stringify((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).message || {}) }}",
                                                                               "data":  "={{ String((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).data || \u0027\u0027) }}",
-                                                                              "append":  "={{ String(((((($(\u0027Dispatch callback\u0027).item.json.result || {})).edit || {}).append || ((($(\u0027Dispatch callback\u0027).item.json.result || {})).edit || {}).text || \u0027\u0027)) || \u0027\u0027) }}",
-                                                                              "mode":  "={{ String(((((($(\u0027Dispatch callback\u0027).item.json.result || {})).ok === true) || ((($(\u0027Dispatch callback\u0027).item.json.result || {})).edit || {}).append || ((($(\u0027Dispatch callback\u0027).item.json.result || {})).edit || {}).text) ? \u0027choice\u0027 : \u0027plain\u0027) || \u0027choice\u0027) }}",
+                                                                              "append":  "={{ String(((((($(\u0027Dispatch callback\u0027).item.json.result || {})).edit || {}).append || \u0027\u0027)) || \u0027\u0027) }}",
+                                                                              "mode":  "={{ String(((((($(\u0027Dispatch callback\u0027).item.json.result || {})).ok === true) || ((($(\u0027Dispatch callback\u0027).item.json.result || {})).edit || {}).append) ? \u0027choice\u0027 : \u0027plain\u0027) || \u0027choice\u0027) }}",
                                                                               "chat_id":  "={{ String((((($(\u0027Trigger normalize\u0027).item.json.callback_query) || {}).message || {}).chat || {}).id || \u0027\u0027) }}"
                                                                           },
                                                                 "matchingColumns":  [

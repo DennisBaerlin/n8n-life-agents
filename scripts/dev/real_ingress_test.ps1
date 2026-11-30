@@ -998,8 +998,9 @@ foreach ($tc in $cases) {
             $cnt = if ($q.Code -eq 0 -and $cntLine) { [int]$cntLine } else { -1 }
             $dbOk = if ($action -eq 'block') { $cnt -eq 1 } else { $cnt -eq 0 }
 
-            Write-Host "    Orchestrator: id=$($orch.id) status=$($orch.status) ranNode($expectNode)=$ranNode access_blocks_count=$cnt"
-            if ($orch.status -eq 'success' -and $ranNode -and $dbOk) {
+            $txtOk = Test-CaseTexts $tc
+            Write-Host "    Orchestrator: id=$($orch.id) status=$($orch.status) ranNode($expectNode)=$ranNode access_blocks_count=$cnt texts=$txtOk"
+            if ($orch.status -eq 'success' -and $ranNode -and $dbOk -and $txtOk) {
                 $passed++; Write-Host "    [PASS]" -ForegroundColor Green
             } else {
                 $failed++; Write-Host "    [FAIL] callback-Wiring/DB stimmt nicht (status=$($orch.status), ranNode=$ranNode, dbOk=$dbOk, cnt=$cnt)" -ForegroundColor Red

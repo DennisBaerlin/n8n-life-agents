@@ -1,7 +1,7 @@
 # shell_trap_cases.sh — Faelle SH*: Fallen der Shell im Lib-Code, die kein Wrapper-Fall sieht (Geheimnis im argv eines
 # Hilfsprogramms, dauerhaft umgeleitetes stderr, offene Update-Sperre, stiller Abbruch unter pipefail); eingebunden von
 # cases.sh (dieselben Attrappen, $W, $STUB_LOG, pass/fail/eq).
-# real-path-test: scripts/dev/update_chat_test.ps1 (Runner und Sperre im echten Substrat); das Rendern von n8n.env faehrt jede Installation (scripts/dev/bootstrap_test_n8n.ps1)
+# real-path-test: scripts/dev/update_chat_test.ps1 (Runner und Sperre im echten Substrat); das Rendern von n8n.env faehrt jede Installation (scripts/dev/bootstrap_test_stack.ps1)
 # shellcheck shell=bash disable=SC2016,SC2030,SC2031,SC2034,SC2154,SC2329  # Attrappen-Funktionen ruft der Lib-Code; Pruef-Ausdruecke in einfachen Quotes; fails/W/ROOT setzt cases.sh
 
 # ---------------------------------------------------------------------------- SH-A: render_template ohne Hilfsprogramm

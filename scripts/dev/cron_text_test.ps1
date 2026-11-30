@@ -20,7 +20,7 @@
 # So laufen nie zwei Crons gleichzeitig (die Berater-Crons teilen Latches) und kein Netz-Cron wird angefasst.
 # Zusaetzlich (einmal, nur ohne -Id): Datums-Paritaet core.fn_fmt_date (SQL-Dokumente) == Intl (Workflows) je Katalogsprache.
 #
-# Voraussetzung: Substrat (bootstrap_test_n8n.ps1 -Reset -HitlChatApproval, Verbund: bootstrap_test_stack.ps1) + enable_mock_llm.ps1
+# Voraussetzung: Verbund (bootstrap_test_stack.ps1 -Reset -HitlChatApproval) + enable_mock_llm.ps1
 # + enable_mock_telegram.ps1.
 # Dazu .env mit TEST_HARNESS_SECRET. Aendert im Substrat: Fixtures und Pairing von Owner und Lena (bleiben), leert je Fall
 # core.proactive_budget/proactive_deferred; die Owner-Sprache stellt es am Ende zurueck.
@@ -45,7 +45,6 @@ $N8nUrl    = $conn.Url
 $ApiKey    = $conn.ApiKey
 $Container = $conn.Container
 $Headers   = @{ 'X-N8N-API-KEY' = $ApiKey }
-$Runtime   = (Get-TestN8nTarget -Container $Container).Runtime
 
 $state = Get-TestN8nState
 if (-not $state.mock_llm)      { throw "Mock-LLM nicht aktiv. Zuerst: .\scripts\dev\enable_mock_llm.ps1" }
@@ -198,7 +197,7 @@ try {
         $mockPort = if ($state.mock_telegram.port) { $state.mock_telegram.port } else { 8089 }
         $llmPort = if ($state.mock_llm.port) { $state.mock_llm.port } else { 8088 }
         try {
-            if ($c.pause_timers) { Suspend-TestTimers -Container $Container -Runtime $Runtime }
+            if ($c.pause_timers) { Suspend-TestTimers -Container $Container }
             if ($c.tg_fail) { Invoke-ContainerQuiet "curl -s 'http://127.0.0.1:$mockPort/__fail?method=$($c.tg_fail)'" }
             Set-OwnerLanguage -Container $Container -Code $lang
             Invoke-Sql 'DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;' | Out-Null   # jeder Fall mit freiem Tagesbudget
@@ -283,7 +282,7 @@ try {
             if ($scnSet) { try { Set-TestMockLlmScenarios -Container $Container -Port $llmPort } catch { Write-Host "    [WARN] Zusatz-Szenario nicht geloescht: $($_.Exception.Message)" -ForegroundColor Yellow } }
             foreach ($s in (Resolve-Sql $c.reset_sql)) { try { Invoke-Sql $s | Out-Null } catch { } }
             if ($c.tg_fail) { Invoke-ContainerQuiet "curl -s 'http://127.0.0.1:$mockPort/__fail?method=$($c.tg_fail)&off=1'" }
-            if ($c.pause_timers) { Resume-TestTimers -Container $Container -Runtime $Runtime }
+            if ($c.pause_timers) { Resume-TestTimers -Container $Container }
         }
         if ($Verbose) { Get-Sends $chat | ForEach-Object { Write-Host "    > $((Get-RequestText $_) -replace "`n", ' / ')" -ForegroundColor DarkGray } }
         if ($errs.Count -eq 0) { $passed++; Write-Host '    [PASS]' -ForegroundColor Green }

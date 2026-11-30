@@ -3,18 +3,17 @@
 # Eine Pipe (`$wert | & programm`) haengt ein Zeilenende an, und Windows PowerShell 5.1 stellt bei UTF-8-Konsole ein BOM davor: ein so
 # erzeugter gpg-Schluessel bekommt ein Passwort, das niemand tippen kann. Der Lauf erzwingt die UTF-8-Konsole mit BOM und prueft:
 #   (A) Bytes, Exit-Code, Ausgabe, Argumente des Helfers; Gegenprobe, dass die Pipe die Bytes veraendert (sonst prueft der Test nichts),
-#   (B) bootstrap_test_n8n.ps1 -Down (Wegwerf-Repo, erfundener Token, docker.cmd als Attrappe) gibt dem Container genau den Token,
-#   (C) gpg mit Wegwerf-GNUPGHOME: Schluessel mit und ohne Passwort erzeugen und unterschreiben (die Aufrufe von new_release_key.ps1
+#   (B) gpg mit Wegwerf-GNUPGHOME: Schluessel mit und ohne Passwort erzeugen und unterschreiben (die Aufrufe von new_release_key.ps1
 #       und sign_release.ps1),
-#   (D) `git credential fill` liest die Eingabe (ein BOM vorn macht daraus "missing protocol field").
-# Nur Windows (docker.cmd, Konsolen-Kodierung). Kein Docker, kein Netz; gpg und git aus Git for Windows.
+#   (C) `git credential fill` liest die Eingabe (ein BOM vorn macht daraus "missing protocol field").
+# Nur Windows (Konsolen-Kodierung). Kein Docker, kein Netz; gpg und git aus Git for Windows.
 # Usage: .\scripts\dev\secret_stdin_test.ps1   Exit-Code = Anzahl fehlgeschlagener Pruefungen.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 . (Join-Path $PSScriptRoot '..\lib\native_process.ps1')
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
-Clear-GitEnvironment   # sonst liest das Wegwerf-Repo in (B) die .env des echten Repos
+Clear-GitEnvironment   # GIT_*-Variablen eines Hook-Aufrufs lenkten git credential in (C) um
 $fails = 0
 function Check([bool]$Ok, [string]$Name) {
     if ($Ok) { Write-Host "  PASS $Name" -ForegroundColor Green } else { Write-Host "  FAIL $Name" -ForegroundColor Red; $script:fails++ }
@@ -23,7 +22,7 @@ $u8 = New-Object System.Text.UTF8Encoding($false)
 function ConvertTo-Hex([byte[]]$Bytes) { if (-not $Bytes) { return '' }; return [System.BitConverter]::ToString($Bytes) }
 function Read-Hex([string]$Path) { if (-not (Test-Path -LiteralPath $Path)) { return '<keine Datei>' }; return ConvertTo-Hex ([System.IO.File]::ReadAllBytes($Path)) }
 
-# Kurzer Ordnername: lange Pfade sprengen den Socket des gpg-agent in (C).
+# Kurzer Ordnername: lange Pfade sprengen den Socket des gpg-agent in (B).
 $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('ss_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
@@ -67,33 +66,7 @@ try {
     Check ((Split-Path $r.Output[0] -Leaf) -eq (Split-Path $dir -Leaf)) "das Programm laeuft im Ordner der Sitzung (ist $($r.Output[0]))"
     Check ($r.Output.Count -eq 2 -and $r.Output[1] -eq 'warnung') "stdout ohne Zeilenende klebt nicht an stderr ($($r.Output -join ' / '))"
 
-    Write-Host '(B) bootstrap_test_n8n.ps1 -Down mit erfundenem Token' -ForegroundColor Cyan
-    $repo = Join-Path $dir 'repo'
-    New-Item -ItemType Directory -Path (Join-Path $repo 'scripts\dev') -Force | Out-Null
-    Copy-Item (Join-Path $RepoRoot 'scripts\lib') (Join-Path $repo 'scripts\lib') -Recurse
-    foreach ($f in 'bootstrap_test_n8n.ps1', 'test_n8n_state.ps1') { Copy-Item (Join-Path $RepoRoot "scripts\dev\$f") (Join-Path $repo "scripts\dev\$f") }
-    Initialize-GitSandbox $repo
-    $token = '123456:Erfunden-Test-Token'
-    [System.IO.File]::WriteAllText((Join-Path $repo '.env'), "TEST_TELEGRAM_BOT_TOKEN=$token`n", $u8)
-    $bin = Join-Path $dir 'bin'
-    New-Item -ItemType Directory -Path $bin -Force | Out-Null
-    $tokenFile = Join-Path $dir 'token.bin'
-    $env:SS_TEST_TOKEN_FILE = $tokenFile
-    [System.IO.File]::WriteAllText((Join-Path $bin 'docker.cmd'), "@`"$shell`" -NoProfile -ExecutionPolicy Bypass -File `"%~dp0docker_stub.ps1`" %*`r`n", $u8)
-    [System.IO.File]::WriteAllText((Join-Path $bin 'docker_stub.ps1'), @'
-if ($args[0] -eq 'ps') { 'abc123' }
-if ($args[0] -eq 'exec' -and $args[1] -eq '-i') { $o = [System.IO.File]::Create($env:SS_TEST_TOKEN_FILE); [Console]::OpenStandardInput().CopyTo($o); $o.Dispose() }
-exit 0
-'@, $u8)
-    $env:PATH = "$bin;$env:PATH"
-    $prevContainer = $env:N8NTEST_CONTAINER
-    $env:N8NTEST_CONTAINER = 'ss-attrappe'
-    try { $out = (& $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\dev\bootstrap_test_n8n.ps1') -Down *>&1 | Out-String) }
-    finally { $env:N8NTEST_CONTAINER = $prevContainer; $env:PATH = $prevPath }
-    Check ((Read-Hex $tokenFile) -ceq (ConvertTo-Hex $u8.GetBytes($token))) "der Container bekommt genau den Token (angekommen $(Read-Hex $tokenFile))"
-    Check ($out -match 'freigegeben' -and $out -match 'ss-attrappe entfernt') "-Down meldet Freigabe und Abbau ($($out.Trim()))"
-
-    Write-Host '(C) gpg mit Wegwerf-Schluesseln' -ForegroundColor Cyan
+    Write-Host '(B) gpg mit Wegwerf-Schluesseln' -ForegroundColor Cyan
     # Vom git.exe aufwaerts (cmd\, bin\ oder mingw64\bin\): auch eine Git-Installation ausserhalb von Program Files.
     $up = Split-Path @(Get-Command git -CommandType Application)[0].Source
     while ($up -and -not (Test-Path (Join-Path $up 'usr\bin\gpg.exe'))) { $up = Split-Path $up }
@@ -128,14 +101,14 @@ exit 0
         Check (Invoke-Sign 'ohne-passwort@example.com' '') 'ohne Passwort unterschrieben (0 Bytes, Weg von -NoPassphrase)'
     } finally { Stop-Agent }
 
-    Write-Host '(D) git credential fill' -ForegroundColor Cyan
+    Write-Host '(C) git credential fill' -ForegroundColor Cyan
     $env:GIT_TERMINAL_PROMPT = '0'
     $r = Invoke-NativeStdinBytes -FilePath git -ArgumentList @('-c', 'credential.helper=', '-c', 'core.askPass=', 'credential', 'fill') -InputText "protocol=https`nhost=example.invalid`n`n" -CaptureOutput
     $text = $r.Output -join ' | '
     Check ($text -notmatch 'missing protocol field' -and $text -match 'terminal prompts disabled') "git liest protocol/host und will erst dann nach Zugangsdaten fragen ($text)"
 } finally {
     $env:PATH = $prevPath
-    $env:SS_TEST_ECHO_FILE = $null; $env:SS_TEST_TOKEN_FILE = $null; $env:GIT_TERMINAL_PROMPT = $null
+    $env:SS_TEST_ECHO_FILE = $null; $env:GIT_TERMINAL_PROMPT = $null
     [Console]::InputEncoding = $prevIn
     Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
 }

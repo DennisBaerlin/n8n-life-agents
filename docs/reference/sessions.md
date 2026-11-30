@@ -43,7 +43,7 @@ Für Sessions, die die Leitung selbst gestartet hat, meldet die App jedes Zug-En
 
 ## Substrat-Plätze
 
-Das Parallel-Limit steht in `scripts/dev/bootstrap_test_n8n.ps1`. Die Leitung verteilt die Plätze: eine zugesagte, noch nicht gestartete Zuteilung trägt sie mit `scripts/reserve_substrate_slot.ps1` ein (DB-Ports mit `-By <Container-Name aus dem Brief>`, nie Freitext wie „Leitung X“: Der Bootstrap erkennt den eigenen Platz nur am Container-Namen und lehnt sonst den Port als belegt ab), sonst nimmt ihn eine andere Session in der Lücke weg. Einen Platz, den sie selbst nicht braucht, gibt sie frei. Kalte Läufe laufen standardmäßig auf GitHub-Runnern; Compose- und Probe-Container kurz halten. Git je Worktree nur nacheinander: Merge, Checkout und Regenerieren (post-merge-Hook) laufen in einem Worktree nie gleichzeitig.
+Das Parallel-Limit steht in `scripts/lib/substrate_reservations.ps1` (`Wait-SubstrateSlot`). Die Leitung verteilt die Plätze: eine zugesagte, noch nicht gestartete Zuteilung trägt sie mit `scripts/reserve_substrate_slot.ps1` ein (DB-Ports mit `-By <Container-Name aus dem Brief>`, nie Freitext wie „Leitung X“: Der Bootstrap erkennt den eigenen Platz nur am Container-Namen und lehnt sonst den Port als belegt ab), sonst nimmt ihn eine andere Session in der Lücke weg. Einen Platz, den sie selbst nicht braucht, gibt sie frei. Kalte Läufe laufen standardmäßig auf GitHub-Runnern; Compose- und Probe-Container kurz halten. Git je Worktree nur nacheinander: Merge, Checkout und Regenerieren (post-merge-Hook) laufen in einem Worktree nie gleichzeitig.
 
 ## Release-Ablauf
 

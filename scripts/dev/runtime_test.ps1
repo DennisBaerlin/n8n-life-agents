@@ -10,7 +10,7 @@
 #   - Daten-Seed (tests/mock_runtime/seed_pipe_cases.sh): keine Pipe mit fruehem Leser, die unter pipefail mit 141 abbricht.
 #   - Daten-Seed (tests/mock_runtime/seed_cron_disable_cases.sh): der Install-Schalter CRON_DISABLE der Test-Installationen.
 # docker ist dort eine Attrappe (PATH): nichts wird wirklich gestartet. Braucht kein n8n und kein Netz.
-# Der Wegwerf-Container stammt aus dem master-Abbild des Arbeitsstands (N8NTEST_RUNTIME=compose; baut das Abbild;
+# Der Wegwerf-Container stammt aus dem master-Abbild des Arbeitsstands (baut das Abbild;
 # $env:N8NTEST_CONTAINER = eigener Projektname ist Pflicht; Container am Ende abgebaut).
 # Usage:  .\scripts\dev\runtime_test.ps1 [-Verbose]
 # Exit-Code = Anzahl Fehler.

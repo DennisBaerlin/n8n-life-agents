@@ -18,7 +18,7 @@
 #
 # Bestaetigen im Chat: alle Faelle laufen in beiden Knopf-Modi (Link = signierte Resume-URL per GET; Chat =
 # callback_data -> das callback_query-Update per POST an /webhook-waiting-telegram, wie der Orchestrator-Trigger es
-# weiterreicht). Sendet das Substrat Chat-Knoepfe (bootstrap_test_n8n.ps1 -HitlChatApproval), laufen zusaetzlich
+# weiterreicht). Sendet das Substrat Chat-Knoepfe (bootstrap_test_stack.ps1 -HitlChatApproval), laufen zusaetzlich
 # hitlC1-C6: fremder Tipper + gefaelschte Signatur blockiert, Replay des Stufe-1-Tipps beantwortet Stufe 2 nicht,
 # Text mit Markdown-Entity geht durch, Doppel-Tipp im Cron-Dialog beantwortet die Folgefrage nicht, gescheiterte
 # Telegram-Vorpruefung (getWebhookInfo, setWebhook) endet ohne Knopf und ohne Write.
@@ -630,7 +630,7 @@ try {
     $cases += [pscustomobject]@{ id = 'hitlW1' }
 } catch { Register-Abort $_ 'hitlW1' }
 
-# --- Bestaetigen im Chat (nur wenn das Substrat Chat-Knoepfe sendet: bootstrap_test_n8n.ps1 -HitlChatApproval).
+# --- Bestaetigen im Chat (nur wenn das Substrat Chat-Knoepfe sendet: bootstrap_test_stack.ps1 -HitlChatApproval).
 # Die Faelle oben laufen in beiden Modi (Get-HitlResumeUrl/Invoke-HitlResume sind modus-neutral); hier die
 # Sicherheits-Eigenschaften, die es nur bei callback_data gibt: fremder Tipper, gefaelschte Signatur, Replay des
 # Stufe-1-Tipps im Vier-Augen-Pfad, Markdown-Entities im Text.
@@ -1238,7 +1238,7 @@ try {
 }
 Write-Host ""
 if (-not $chatMode) {
-    Write-Host "  Bestaetigen im Chat: Substrat sendet Link-Knoepfe -> Chat-Faelle uebersprungen (bootstrap_test_n8n.ps1 -HitlChatApproval fuer den Chat-Modus)." -ForegroundColor DarkGray
+    Write-Host "  Bestaetigen im Chat: Substrat sendet Link-Knoepfe -> Chat-Faelle uebersprungen (bootstrap_test_stack.ps1 -HitlChatApproval fuer den Chat-Modus)." -ForegroundColor DarkGray
 } else {
     Write-Host "  Bestaetigen im Chat: Substrat sendet callback_data-Knoepfe -> Sicherheits-Faelle"
     $chatCases = @()
@@ -1331,7 +1331,7 @@ if (-not $chatMode) {
     # offene Zins-Vorkommen aus util_seed_test_fixtures (Tagesgeld Plus; die erste Frage zaehlt). Der Cron
     # startet sofort ueber den Test-Eingang (Start-TestCron, wie cron_text_test). Rueckfall auf einem Substrat ohne ihn: der
     # Zeitplan wird kurz auf jede Minute gestellt und danach zurueckgesetzt (die CLI spielt die finance-Workflows dabei neu
-    # ein -> Chat-Knoepfe per Env erzwingen, wie bootstrap_test_n8n -HitlChatApproval).
+    # ein -> Chat-Knoepfe per Env erzwingen, wie bootstrap_test_stack -HitlChatApproval).
     $chatCases += 'hitlC4'; Write-Host ""; Write-Host "  [hitlC4] Chat: Doppel-Tipp im Cron-Dialog beantwortet die Folgefrage nicht"
     try {
         Test-ForceAbort 'hitlC4' $ForceAbortId

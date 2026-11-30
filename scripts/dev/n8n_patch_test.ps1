@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # n8n_patch_test.ps1 — gratis Test der n8n-Korrekturen (hitl-chat-no-link-fallback, memory-revive-ai-message) gegen das installierte n8n
 # (tests/mock_n8n_patch/): Fingerabdruck und Status bei fremder Fassung, Wiederholung, Stopp statt Link-Knopf, chatApproval=false.
-# Ein n8n-Pin-Wechsel ohne angepassten Patch wird hier rot. Laeuft im master des Verbunds (bootstrap_test_stack.ps1, N8NTEST_RUNTIME=compose)
+# Ein n8n-Pin-Wechsel ohne angepassten Patch wird hier rot. Laeuft im master des Verbunds (bootstrap_test_stack.ps1)
 # mit tests/mock_n8n_patch/compose_cases.sh (Original aus dem n8n-Image, Anwendung gegen einen Temp-Ordner, Status im laufenden n8n-Container).
 # Usage:  .\scripts\dev\n8n_patch_test.ps1 [-Verbose]
 # Exit-Code = Anzahl Fehler.
@@ -12,11 +12,10 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 . "$PSScriptRoot\test_n8n_state.ps1"
 . "$PSScriptRoot\..\lib\test_stack.ps1"
-$suiteRuntime = Get-TestSuiteRuntime
 $conn = Get-TestN8nConnection
 $Container = $conn.Container
 Assert-TestSuiteStateRuntime -State (Get-TestN8nState)
-Write-Host "n8n-Korrekturen (Unterbau $suiteRuntime) - Container $Container"
+Write-Host "n8n-Korrekturen - Container $Container"
 
 . "$PSScriptRoot\..\lib\test_common.ps1"
 

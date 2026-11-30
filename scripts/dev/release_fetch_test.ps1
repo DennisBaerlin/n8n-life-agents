@@ -10,7 +10,7 @@
 #   - Release-Signatur: die Fake-Releases sind mit einem kurzlebigen Test-Schluessel signiert (LIFEAGENTS_RELEASE_KEYRING);
 #     ohne Bund Abbruch (nie das SHA256-Sidecar); der echte Projekt-Schluessel lehnt die Test-Unterschrift ab;
 #   - Rueckweg auf nicht mehr ladbare Tags.
-# Braucht kein n8n, kein Netz und keine enable_mock_*: baut das Abbild (N8NTEST_RUNTIME=compose; $env:N8NTEST_CONTAINER = eigener
+# Braucht kein n8n, kein Netz und keine enable_mock_*: baut das Abbild ($env:N8NTEST_CONTAINER = eigener
 # Projektname ist Pflicht; Container am Ende abgebaut).
 # Usage:  .\scripts\dev\release_fetch_test.ps1 [-Port 8093] [-Verbose]   (belegt Port und Port+1; 8094-8099 + 8102-8104 = llm_gateway_test)
 # Exit-Code = Anzahl Fehler.
@@ -21,7 +21,7 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 . "$PSScriptRoot\test_n8n_state.ps1"
 . "$PSScriptRoot\..\lib\test_common.ps1"
-# classic: das Substrat; N8NTEST_RUNTIME=compose: Wegwerf-Container aus dem master-Abbild (kein laufender Verbund nötig).
+# Wegwerf-Container aus dem master-Abbild (kein laufender Verbund nötig).
 $target = Resolve-TestSuiteContainer -Suite 'release_fetch_test' -RepoRoot $RepoRoot
 $Container = $target.Container
 

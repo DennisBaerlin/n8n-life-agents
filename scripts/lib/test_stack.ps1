@@ -11,11 +11,11 @@
 # Abgebaut werden geteilte Abbilder (n8n, postgres, caddy …) nie: `stack uninstall` laeuft ohne --delete-data (das loeschte die
 # Abbilder, die dieser Verbund als erster geladen hat, auch wenn ein Nachbar-Verbund sie braucht); die Daten-Volumes entfernt
 # Remove-TestStackStateVolumes selbst, nur mit dem eigenen Install-Etikett.
-# Dazu fuer die Suiten: Wegwerf-Container aus dem master-Abbild (Resolve-TestSuiteContainer), Pause von Tick-Schleife bzw.
-# systemd-Timern (Suspend-/Resume-TestTimers), eigene Container statt transienter systemd-Einheiten
+# Dazu fuer die Suiten: Wegwerf-Container aus dem master-Abbild (Resolve-TestSuiteContainer), Pause der Tick-Schleife
+# (Suspend-/Resume-TestTimers), eigene Container fuer Wegwerf-Gateway und Attrappen
 # (Get-TestStackGatewayUnitArgs, Get-TestStackNodeUnitCreateArgs) und die Attrappen im Pod (Start-TestStackMocks).
-# Dot-sourcen; laedt test_install_env.ps1, test_common.ps1 und native_process.ps1. Resolve-TestSuiteContainer (classic) und
-# Assert-TestSuiteStateRuntime brauchen Funktionen aus scripts/dev/test_n8n_state.ps1, das der Aufrufer vorher dot-sourct.
+# Dot-sourcen; laedt test_install_env.ps1, test_common.ps1 und native_process.ps1. Assert-TestSuiteStateRuntime braucht
+# Get-TestN8nRuntime aus scripts/lib/n8ntest_state_file.ps1 (laedt scripts/dev/test_n8n_state.ps1, das der Aufrufer dot-sourct).
 # Reine Bausteine testet scripts/dev/test_stack_test.ps1 ohne Docker.
 
 $script:TestStackUtf8 = New-Object System.Text.UTF8Encoding($false)
@@ -303,8 +303,8 @@ function Get-TestStackAnswers {
     return [pscustomobject]@{ Text = $answers; Packages = ($r.Output -join '').Trim() }
 }
 
-# Bruecke 127.0.0.1:<port> -> anchor:5678 (n8n): der Rand gibt /api/v1 nicht frei, die Tests brauchen REST + Webhooks wie die
-# socat-Bruecke des klassischen Unterbaus. Am Netz <p>_egress: am Netz internal (internal: true) laesst Docker keine Ports zu.
+# Bruecke 127.0.0.1:<port> -> anchor:5678 (n8n): der Rand gibt /api/v1 nicht frei, die Tests brauchen REST + Webhooks
+# ueber eine feste Adresse auf dem Rechner. Am Netz <p>_egress: am Netz internal (internal: true) laesst Docker keine Ports zu.
 # Node aus dem eigenen Abbild (kein socat darin, kein weiteres Abbild aus dem Netz).
 $script:TestStackBridgeJs = "const n=require('net');n.createServer(c=>{const u=n.connect(5678,'anchor');c.pipe(u);u.pipe(c);u.on('error',()=>c.destroy());c.on('error',()=>u.destroy());}).listen(5680,'0.0.0.0');"
 function Remove-TestStackBridge($Names) {
@@ -506,21 +506,13 @@ function Remove-TestStackSideContainers($Names) {
 }
 
 # --- Suiten ohne laufenden Verbund (scripts/dev/*_test.ps1 mit cases.sh-Attrappen-Ketten) ---------------------------------------
-# Eine Suite, die nur bash und Werkzeuge braucht, laeuft im Verbund-Weg in einem Wegwerf-Container aus dem master-Abbild des
-# Arbeitsstands (<projekt>-master:wt), nicht im Substrat. Dieselben docker cp/docker exec wie klassisch, weil die Runner eine Wurzel
+# Eine Suite, die nur bash und Werkzeuge braucht, laeuft in einem Wegwerf-Container aus dem master-Abbild des
+# Arbeitsstands (<projekt>-master:wt), nicht im laufenden Verbund. docker cp/docker exec statt Einhaengen, weil die Runner eine Wurzel
 # mit provisioning/ UND den Fall-Ordnern daneben erwarten (ein Einhaengen braucht einen Docker-Dienst, der Rechner-Pfade sieht;
 # ein Tar ueber stdin belegt das stdin der Faelle). Der Container hat ein eigenes Netz: die Mock-Ports der Suiten (8082, 8084,
 # 8093 ...) kollidieren nie mit einem Nachbarn.
 # Suiten, die den laufenden Verbund brauchen (Datenbank, Timer, Gateway, n8n-Patches), laufen im master-Container des Verbunds (Abschnitt unten).
 
-# Get-TestSuiteRuntime -- N8NTEST_RUNTIME = classic|compose; ohne Wert classic. Ein
-# unbekannter Wert bricht ab: der stille Rueckfall liesse die Suite auf dem falschen Unterbau laufen.
-function Get-TestSuiteRuntime {
-    $r = [string]$env:N8NTEST_RUNTIME
-    if (-not $r) { return 'classic' }
-    if ($r -cnotin @('classic', 'compose')) { throw "N8NTEST_RUNTIME '$r' ungueltig (classic oder compose)." }
-    return $r
-}
 
 function Get-TestSuiteScratchName([string]$Project, [string]$Suite) {
     Assert-TestStackProject $Project
@@ -532,9 +524,8 @@ function Get-TestSuiteScratchName([string]$Project, [string]$Suite) {
 # zum Verbund (Select-TestStackSideContainers, Platz-Zaehler). Substrat-Etikett n8n-suite + Worktree-Etikett: der Session-Ende-
 # Haken raeumt ihn mit ab (Get-WorktreeComposeTargets, lifeagents.substrate like 'n8n*'). sleep 1800: raeumt sich auch bei einem
 # toten Skript selbst ab (--rm). --init: PID 1 ist sonst `sleep` und raeumt verwaiste Prozesse nicht ab; ein beendeter Waise bliebe
-# als Zombie stehen, und `kill -0` auf ihn meldet „lebt“ (mock_runtime KZ.*: ein Schritt nach der Zeitgrenze). Im klassischen Substrat
-# raeumt systemd als PID 1 auf (Waise nach kill = Zombie).
-# Das Abbild setzt LIFEAGENTS_RUNTIME=compose (Dockerfile ENV); ein Runner, der den klassischen Weg prueft, setzt die Variable selbst.
+# als Zombie stehen, und `kill -0` auf ihn meldet „lebt“ (mock_runtime KZ.*: ein Schritt nach der Zeitgrenze).
+# Das Abbild setzt LIFEAGENTS_RUNTIME=compose (Dockerfile ENV).
 function Get-TestSuiteScratchRunArgs {
     param([Parameter(Mandatory)]$Names, [Parameter(Mandatory)][string]$Suite, [Parameter(Mandatory)][string]$RepoRoot)
     return @('run', '-d', '--rm', '--init', '--name', (Get-TestSuiteScratchName $Names.Project $Suite),
@@ -542,18 +533,14 @@ function Get-TestSuiteScratchRunArgs {
         $Names.Image, 'sleep', '1800')
 }
 
-# Resolve-TestSuiteContainer -- der Container, in dem die Suite ihre Dateien ablegt und die Fall-Runner faehrt.
-# classic: das Substrat (Zustandsdatei, Get-TestN8nConnection aus test_n8n_state.ps1 -- der Aufrufer hat es dot-gesourct).
-# compose: master-Abbild aus dem Arbeitsstand (Bau-Cache: gleicher Stand = gleiches Abbild) + Wegwerf-Container. Der Projektname
+# Resolve-TestSuiteContainer -- der Container, in dem die Suite ihre Dateien ablegt und die Fall-Runner faehrt: master-Abbild aus
+# dem Arbeitsstand (Bau-Cache: gleicher Stand = gleiches Abbild) + Wegwerf-Container. Der Projektname
 # kommt ausdruecklich aus N8NTEST_CONTAINER (wie bootstrap_test_stack.ps1, kein geteilter Standard). Das Abbild traegt denselben
 # Tag wie das des Verbunds gleichen Namens: ein Lauf nach einer Aenderung setzt ihn um, der naechste -Reset dieses Verbunds
 # installiert dann kalt (Schnappschuss-Schluessel haengt an der Abbild-ID); wer das nicht will, nimmt einen eigenen Namen.
 function Resolve-TestSuiteContainer {
     param([Parameter(Mandatory)][string]$Suite, [Parameter(Mandatory)][string]$RepoRoot)
-    if ((Get-TestSuiteRuntime) -eq 'classic') {
-        return [pscustomobject]@{ Runtime = 'classic'; Container = (Get-TestN8nConnection).Container; Scratch = $false }
-    }
-    if (-not $env:N8NTEST_CONTAINER) { throw 'N8NTEST_RUNTIME=compose braucht einen eigenen Projektnamen in $env:N8NTEST_CONTAINER (z. B. stack1, kein geteilter Standard).' }
+    if (-not $env:N8NTEST_CONTAINER) { throw 'Der Wegwerf-Container braucht einen eigenen Projektnamen in $env:N8NTEST_CONTAINER (z. B. stack1, kein geteilter Standard).' }
     $names = Get-TestStackNames $env:N8NTEST_CONTAINER
     $logDir = Get-TestStackLogDir $names.Project
     New-Item -ItemType Directory -Force -Path $logDir | Out-Null
@@ -565,23 +552,21 @@ function Resolve-TestSuiteContainer {
     return [pscustomobject]@{ Runtime = 'compose'; Container = $c; Scratch = $true }
 }
 
-# Remove-TestSuiteScratch -- raeumt den Wegwerf-Container ab; fuer das klassische Substrat ein No-op.
+# Remove-TestSuiteScratch -- raeumt den Wegwerf-Container ab; ohne Wegwerf-Container (Scratch=$false, Suite mit -Container) ein No-op.
 function Remove-TestSuiteScratch($Target) {
     if ($null -ne $Target -and $Target.Scratch) { [void](Invoke-Native docker @('rm', '-fv', $Target.Container)) }
 }
 
 # --- Suiten im laufenden Verbund (update_chat_test, bot_menu_test, llm_gateway_test, backup_test) ------------------------------
 # Sie laufen im master des Verbunds (Netz-Namensraum des anchor: 127.0.0.1 gilt dort wie fuer n8n und den echten Gateway), nicht in
-# einem Wegwerf-Container: sie brauchen die echte Datenbank, die Volumes und die Dienste. Zwei Dinge gibt es dort anders als
-# klassisch: statt der systemd-Timer die Tick-Schleife des master, statt der transienten systemd-Einheiten eigene Container.
+# einem Wegwerf-Container: sie brauchen die echte Datenbank, die Volumes und die Dienste. Zeitgeber ist die Tick-Schleife des
+# master, Wegwerf-Dienste (Gateway, Attrappen) sind eigene Container im Netz-Namensraum des anchor.
 
-# Assert-TestSuiteStateRuntime -State <Zustandsdatei-Objekt> -- N8NTEST_RUNTIME und der laufende Unterbau muessen uebereinstimmen.
+# Assert-TestSuiteStateRuntime -State <Zustandsdatei-Objekt> -- der laufende Unterbau muss der Verbund sein (Get-TestN8nRuntime
+# bricht sonst mit Neubau-Hinweis ab), bevor eine Suite docker exec in den master schickt.
 function Assert-TestSuiteStateRuntime {
     param([Parameter(Mandatory)]$State)
-    $want = Get-TestSuiteRuntime; $have = Get-TestN8nRuntime -State $State
-    if ($want -ne $have) {
-        throw "N8NTEST_RUNTIME=$want, aber das laufende Substrat ist '$have' (Zustandsdatei). Passenden Unterbau starten (bootstrap_test_stack.ps1 fuer compose, bootstrap_test_n8n.ps1 fuer classic) oder N8NTEST_RUNTIME angleichen."
-    }
+    [void](Get-TestN8nRuntime -State $State)
 }
 
 # Get-TestStackTickScript -Action pause|resume -- sh-Text. Die Schleife im master (compose.yml) ruft `lifeagents update --tick` nur,
@@ -603,8 +588,7 @@ function Get-TestStackTickArgs {
     if (-not $Master) { throw 'Tick: master-Container fehlt.' }
     return @('exec', $Master, 'sh', '-c', (Get-TestStackTickScript -Action $Action))
 }
-# Suspend-/Resume-TestStackTick -Master <p>-master -- nur im Verbund (klassisch pausieren die Suiten ihre Timer selbst). Resume
-# gehoert in ein finally; ein vergessenes Resume heilt der naechste -Reset (die CLI liegt im Volume rt_tree). Die Pause ist ein einziger
+# Suspend-/Resume-TestStackTick -Master <p>-master -- Resume gehoert in ein finally; ein vergessenes Resume heilt der naechste -Reset (die CLI liegt im Volume rt_tree). Die Pause ist ein einziger
 # Schalter je master, ohne Besitzer und Zaehler: zwei Suiten gleichzeitig auf demselben Verbund stuenden sich im Weg (die zweite
 # setzt die erste fort). Je Verbund eine Suite zur Zeit, parallele Suiten bekommen je einen eigenen Verbund.
 function Suspend-TestStackTick([Parameter(Mandatory)][string]$Master) {
@@ -618,60 +602,13 @@ function Resume-TestStackTick([Parameter(Mandatory)][string]$Master) {
     if ($r.Code -ne 0) { Write-Host "    [WARN] Tick-Schleife von $Master liess sich nicht fortsetzen (Exit $($r.Code)): $($r.Output -join ' | ') -- bootstrap_test_stack.ps1 -Reset stellt sie her." -ForegroundColor Yellow }
 }
 
-# Get-TestSubstrateTimerScript -Action pause|resume -- sh-Text fuer das klassische Substrat (systemd). Dort laufen die echten
-# lifeagents-Zeitgeber (update-run jede Minute, update-check, backup stuendlich) neben den Suiten; jeder nimmt oder probt die
-# Update-Sperre und liesse einen Runner-Fall mit "Sperre belegt" ins Leere laufen (die Sicherung haelt sie waehrend ihres Laufs).
-# Pausieren legt alle aktiven lifeagents-*.timer still, keine feste Liste: ein neuer Zeitgeber ist sofort mit dabei. Danach wartet es
-# auf einen schon laufenden Dienst gleichen Namens (nicht per `is-active --quiet`: ein laufender oneshot steht auf `activating`,
-# Exit 3, und gaelte als fertig). Die Liste steht in /run: ein Fortsetzen nach einem abgebrochenen Lauf findet dieselben
-# Zeitgeber, ein zweites Pausieren vergisst keinen.
-function Get-TestSubstrateTimerScript {
-    param([Parameter(Mandatory)][string]$Action)
-    $list = '/run/lifeagents-test-timers-stopped'
-    switch ($Action) {
-        'pause' { return @"
-L=$list; touch `$L
-for t in `$(systemctl list-units --type=timer --state=active --no-legend --plain 'lifeagents-*.timer' | awk '{print `$1}'); do
-  systemctl stop "`$t" || exit 1
-  grep -qxF "`$t" `$L || echo "`$t" >> `$L
-done
-i=0; busy=1
-while [ `$i -lt 300 ]; do
-  busy=0
-  for t in `$(cat `$L); do
-    u="`${t%.timer}.service"; s=`$(systemctl is-active "`$u")
-    case "`$s" in inactive|failed|unknown) ;; *) busy=1 ;; esac
-  done
-  [ `$busy = 0 ] && break
-  sleep 0.2; i=`$((i+1))
-done
-[ `$busy = 0 ]
-"@ }
-        'resume' { return @"
-L=$list; [ -s `$L ] || exit 0
-rc=0; while read -r t; do systemctl start "`$t" || rc=1; done < `$L
-rm -f `$L; exit `$rc
-"@ }
-        default { throw "Zeitgeber-Aktion '$Action' unbekannt (pause oder resume)." }
-    }
-}
-# Suspend-/Resume-TestTimers -Container <c> -Runtime classic|compose -- die eine Adresse, mit der eine Suite ihre Umgebung ruhig
-# stellt: im Verbund die Tick-Schleife des master (Suspend-TestStackTick), klassisch die Zeitgeber des Substrats. Resume gehoert in
-# ein finally. Je Substrat eine Suite zur Zeit (wie beim Tick: ein Schalter ohne Zaehler).
-function Suspend-TestTimers([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][string]$Runtime) {
-    if ($Runtime -eq 'compose') { Suspend-TestStackTick -Master $Container; return }
-    $r = Invoke-Native docker @('exec', $Container, 'sh', '-c', (Get-TestSubstrateTimerScript -Action pause))
-    if ($r.Code -ne 0) { throw "Zeitgeber von $Container liessen sich nicht stilllegen (ein Stopp scheiterte oder ein Dienst lief nach 60 s noch): $($r.Output -join ' | ')" }
-}
-function Resume-TestTimers([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][string]$Runtime) {
-    if ($Runtime -eq 'compose') { Resume-TestStackTick -Master $Container; return }
-    $r = Invoke-Native docker @('exec', $Container, 'sh', '-c', (Get-TestSubstrateTimerScript -Action resume))
-    # Kein throw: Resume laeuft im finally und darf einen Fehler der Suite nicht ueberdecken.
-    if ($r.Code -ne 0) { Write-Host "    [WARN] Zeitgeber von $Container liessen sich nicht fortsetzen (Exit $($r.Code)): $($r.Output -join ' | ')" -ForegroundColor Yellow }
-}
+# Suspend-/Resume-TestTimers -Container <p>-master -- die eine Adresse, mit der eine Suite ihre Umgebung ruhig stellt (Tick-Schleife
+# des master, Suspend-TestStackTick). Resume gehoert in ein finally. Je Verbund eine Suite zur Zeit (ein Schalter ohne Zaehler).
+function Suspend-TestTimers([Parameter(Mandatory)][string]$Container) { Suspend-TestStackTick -Master $Container }
+function Resume-TestTimers([Parameter(Mandatory)][string]$Container) { Resume-TestStackTick -Master $Container }
 
-# Get-TestStackUnitName -Project <p> -Unit <n8ntest-gwt…> -- Name des Container, der die gleichnamige systemd-Einheit der klassischen
-# Gateway-Suite ersetzt. Nie im Standard-Projekt (Assert-TestStackProject).
+# Get-TestStackUnitName -Project <p> -Unit <n8ntest-gwt…> -- Name des Wegwerf-Containers einer Gateway-Suite (Wegwerf-Gateway,
+# Attrappe). Nie im Standard-Projekt (Assert-TestStackProject).
 function Get-TestStackUnitName {
     param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Unit)
     Assert-TestStackProject $Project
@@ -694,7 +631,7 @@ function Get-TestStackGatewayUnitArgs {
     $a = @('run', '-d') + (Get-TestStackUnitCommon $Project $Unit $RepoRoot) + @('--user', '1000:1000', '-v', "${Project}_gw_code:/gw:ro",
         '-e', 'NODE_OPTIONS=--dns-result-order=ipv4first')
     foreach ($e in $Env) { $a += @('-e', $e) }
-    # Der Zaehler-Ordner ist im Verbund je Einheit ein eigener tmpfs (klassisch teilen sich Einheiten einen Ordner im Substrat).
+    # Der Zaehler-Ordner ist je Einheit ein eigener tmpfs.
     if (@($Env | Where-Object { $_ -like 'LLM_GATEWAY_USAGE_DIR=*' }).Count -gt 0) { $a += @('--tmpfs', '/tmp/gwtest_usage:rw,mode=1777') }
     return $a + @('--entrypoint', 'node', $Image, '/gw/server.js')
 }
@@ -708,10 +645,10 @@ function Get-TestStackNodeUnitCreateArgs {
     return $a + @('--entrypoint', 'node', $Image, $ScriptPath)
 }
 
-# --- Laufzeit-Szenarien des Mock-LLM (beide Unterbauten) ----------------------------------------------------------------------
+# --- Laufzeit-Szenarien des Mock-LLM -----------------------------------------------------------------------------------------
 # Set-TestMockLlmScenarios -Container <c> [-Scenarios <objekte>] [-Port <p>] -- ersetzt, was die KI-Attrappe zusaetzlich zu
 # scenarios.json kennt (POST /__scenarios); ohne -Scenarios wird die Zusatzliste geloescht (gehoert in ein finally).
-# <c> = Substrat bzw. master: beide teilen 127.0.0.1 mit der Attrappe. Der Inhalt geht byte-genau ueber stdin (Umlaute).
+# <c> = master: teilt 127.0.0.1 mit der Attrappe. Der Inhalt geht byte-genau ueber stdin (Umlaute).
 function Set-TestMockLlmScenarios {
     param([Parameter(Mandatory)][string]$Container, [object[]]$Scenarios = @(), [int]$Port = 8088)
     $json = ConvertTo-Json -InputObject @($Scenarios) -Depth 12 -Compress

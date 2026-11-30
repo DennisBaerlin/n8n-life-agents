@@ -118,7 +118,7 @@ _schedule_placeholder_map() {
 #   /webhook-waiting/* (kein Update verschlechtert eine laufende Installation). Entschieden wird nur beim
 #   Core-Deploy (Installation/update/reconfigure) und in core.env HITL_CHAT_APPROVAL festgehalten; Paket-Deploys
 #   (package install, config set schedule) uebernehmen diesen Wert -> alle Workflows im selben Modus, doctor liest ihn.
-#   LIFEAGENTS_HITL_CHAT_APPROVAL=true|false erzwingt den Wert (nur Test-Substrat, bootstrap_test_n8n -HitlChatApproval;
+#   LIFEAGENTS_HITL_CHAT_APPROVAL=true|false erzwingt den Wert (nur Test-Substrat, bootstrap_test_stack -HitlChatApproval;
 #   dort gibt es keinen /etc/hosts-Pin, darum raeumt dieser Zweig bewusst nichts auf).
 _hitl_chat_approval() {
   local scope="${1:-core}" envf; envf="$(lifeagents_env_file core)"

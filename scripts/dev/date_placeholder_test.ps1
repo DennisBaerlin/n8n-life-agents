@@ -67,7 +67,9 @@ try {
 } finally { Remove-Item -LiteralPath $tmpState -ErrorAction SilentlyContinue }
 Assert-That ((Get-DatePlaceholderReferenceDay -StateFile (Join-Path ([System.IO.Path]::GetTempPath()) 'dpt_gibtes_nicht.json')) -eq [datetime]::UtcNow.Date) 'ohne State-Datei: UTC-Datum'
 $src = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\dev\enable_mock_llm.ps1'), $Utf8NoBom)
-Assert-That ($src -match 'MOCK_LLM_TODAY=\$MockToday' -and $src -match 'today = \$MockToday') 'enable_mock_llm setzt MOCK_LLM_TODAY am Mock und mock_llm.today im State'
+# Weg zum Mock: enable_mock_llm gibt MOCK_LLM_TODAY an start_mocks.sh (-Env), das reicht ihn per docker run -e an die Attrappe.
+$pod = [System.IO.File]::ReadAllText((Join-Path $repo 'tests\mock_pod\start_mocks.sh'), $Utf8NoBom)
+Assert-That ($src -match 'MOCK_LLM_TODAY\s*=\s*\$MockToday' -and $src -match 'today\s*=\s*\$MockToday' -and $pod -match '-e "MOCK_LLM_TODAY=\$MOCK_LLM_TODAY"') 'enable_mock_llm setzt MOCK_LLM_TODAY am Mock und mock_llm.today im State'
 # Jede Attrappe laeuft als einzelne Datei: viele Stellen kopieren oder mounten nur server.js (enable_mock_*, llm_gateway_test,
 # tests/mock_telegram/*_cases.sh, start_in_pod.sh in der CI). Ein require einer Nachbardatei faellt dort erst zur Laufzeit
 # auf (MODULE_NOT_FOUND). Platzhalter in Test-Dateien loest enable_mock_telegram.ps1 beim Kopieren auf.

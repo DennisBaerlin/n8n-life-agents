@@ -4,7 +4,7 @@
 # Mock-Telegram, DB und runData. Web-Antworten kommen aus Laufzeit-Szenarien der Mock-LLM (die Repo-scenarios.json bleibt
 # unberuehrt). Faelle laufen nacheinander und nie um Minute 10 oder zum Stundenwechsel (echter Zeitplan, Fenster).
 #
-# Voraussetzung: Substrat (klassisch oder Verbund) + enable_mock_llm.ps1 + enable_mock_telegram.ps1 (eigene N8NTEST_CONTAINER/-PORT), .env mit TEST_HARNESS_SECRET.
+# Voraussetzung: Verbund (bootstrap_test_stack.ps1) + enable_mock_llm.ps1 + enable_mock_telegram.ps1 (eigene N8NTEST_CONTAINER/-PORT), .env mit TEST_HARNESS_SECRET.
 # Seiteneffekte: setzt next_check_at aller Waechter ausserhalb der Sentinel-Domain auf +1 Jahr (bleibt), ueberschreibt core.config
 # reminders_from/reminders_until, leert core.proactive_budget/proactive_deferred; die Laufzeit-Szenarien werden am Ende geloescht.
 # Usage:  .\scripts\dev\monitor_probe_test.ps1 [-Id mf07,mf10] [-ForceAbortId mf01] [-Timeout 150]

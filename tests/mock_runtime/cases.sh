@@ -1575,7 +1575,7 @@ mkdir -p "$W/gxb/bin"; printf '#!/bin/sh\n' > "$W/gxb/bin/n8n"; chmod +x "$W/gxb
 eq G.verbund-ignoriert-ein-lokales-n8n-binary 'n8n=2.45.7' "$( PATH="$W/gxb/bin:$PATH"; gx - "$gx_img" | cut -d'|' -f1 )"
 # Arbeitsordner der Einspielung: die je Installation geheimen Eingangs-ids und der App-Pfad stehen in den Dateien, also root:n8n
 # 0750/0640, und nie in einer Befehlszeile (jq-Attrappe protokolliert argv). Der Import (Attrappe) liest die Rechte und scheitert.
-# real-path-test: none (Rechte im echten Lauf: bootstrap_test_n8n.ps1 -Reset -Cold faehrt denselben Weg bis zum Import)
+# real-path-test: none (Rechte im echten Lauf: die kalte Installation des Test-Verbunds (bootstrap_test_stack.ps1 -Down, danach ohne Schalter = kalte Installation) faehrt denselben Weg bis zum Import)
 gs_case() (   # -> "<ordner>|<import-ordner>|<datei>|<geheimnis-in-argv?>"
   local _gs="$W/gs" realjq; realjq="$(command -v jq)"; rm -rf "$_gs"; mkdir -p "$_gs/bin" "$_gs/in" "$_gs/repo/packages/core/workflows"
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> %q\nexec %q "$@"\n' "$_gs/argv" "$realjq" > "$_gs/bin/jq"; chmod +x "$_gs/bin/jq"
@@ -2161,9 +2161,9 @@ eq UV.keine-ungesetzte-variable '' "$(uv_unset)"
 
 # BL: Datenbank-Grundstand (schema_baseline_guard, lib/apply_schema.sh): eine Installation unter der Baseline bricht vor
 # der ersten Aenderung ab (master_image, changed=false, Satz nennt den Pflicht-Zwischenstand); ohne Postgres, ohne Fund
-# laeuft der Lauf weiter. Die Abfrage selbst gegen ein echtes Ledger: Probe im Bericht der Baseline (p6-db).
+# laeuft der Lauf weiter. Die Abfrage selbst (schema_baseline_missing.sql) prueft der DB-Test gegen ein echtes Ledger.
 bl_guard() (   # bl_guard <pg-laeuft 0|1> <psql-ausgabe> -> "<rc>|<status>|<reason_code>|<changed>|<satz?>"
-  # real-path-test: none (Abfrage gegen ein echtes Ledger einmalig beim Baseline-Schnitt geprueft; ein Lauf mit Alt-Installation fehlt)
+  # real-path-test: tests/db/core/test_schema_baseline_missing.sql (dieselbe Abfrage-Datei gegen das echte Ledger der Test-DB)
   rm -f "$W/bl.result"; export LIFEAGENTS_RESULT_FILE="$W/bl.result" BL_PG="$1" BL_OUT="$2"
   local rc=0 err
   err="$(bash -c '. "$1/provisioning/lib/common.sh"; . "$1/provisioning/lib/apply_schema.sh"

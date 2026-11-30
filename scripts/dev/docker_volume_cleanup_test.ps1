@@ -8,7 +8,7 @@
 #   1) statisch (immer): kein `docker rm` ohne -v in scripts/, .claude/hooks/ und .github/workflows/ (faengt auch -Reset und neue Abbau-Stellen).
 #   2) dynamisch (braucht Docker + das Image pgvector/pgvector:pg17 lokal, sonst uebersprungen): je Abbau-Pfad ein Wegwerf-Container nur
 #      mit `docker create` (nie gestartet, dauert Sekunden), eigener Name `ta-voltest-*`; Volumes vor dem Abbau merken, danach pruefen.
-#      Pfade: bootstrap_test_db.ps1 -Down, bootstrap_test_n8n.ps1 -Down, Hook stop_own_substrate.ps1 (in einem Wegwerf-Worktree, damit
+#      Pfade: bootstrap_test_db.ps1 -Down, Hook stop_own_substrate.ps1 (in einem Wegwerf-Worktree, damit
 #      er kein echtes Substrat trifft). Ein benanntes Volume am Container muss den Abbau ueberleben.
 # Fremde Container und fremde Volumes bleiben unangetastet; aufgeraeumt wird nur, was dieser Test selbst angelegt hat.
 # Usage:  .\scripts\dev\docker_volume_cleanup_test.ps1 [-StaticOnly]
@@ -112,11 +112,6 @@ try {
     Invoke-Script (Join-Path $repo 'scripts\bootstrap_test_db.ps1') @{ Down = $true } @{ DBTEST_CONTAINER = 'ta-voltest-db' }
     Test-Gone 'ta-voltest-db' $anon
 
-    Write-Host "  bootstrap_test_n8n.ps1 -Down"
-    $anon = New-Throwaway 'ta-voltest-n8n'
-    Assert-That "ta-voltest-n8n : Wegwerf-Container hat ein anonymes Volume" ($anon.Count -ge 1)
-    Invoke-Script (Join-Path $repo 'scripts\dev\bootstrap_test_n8n.ps1') @{ Down = $true } @{ N8NTEST_CONTAINER = 'ta-voltest-n8n'; N8NTEST_PORT = '5699' }
-    Test-Gone 'ta-voltest-n8n' $anon
 
     Write-Host "  SessionEnd-Hook stop_own_substrate.ps1 (Wegwerf-Worktree)"
     $sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ("vol_hook_" + [guid]::NewGuid().ToString('N'))

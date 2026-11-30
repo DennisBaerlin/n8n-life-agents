@@ -37,6 +37,8 @@ param(
     [switch]$KeepInstance,
     [switch]$Verbose
 )
+# Stillgelegt: der Container-Teil faehrt den systemd-Installer (provision.sh auf dem nackten LXC), den es nicht mehr gibt.
+throw 'reset_dev_instance.ps1 ist stillgelegt: der Ablauf setzt den klassischen Installer voraus, den es nicht mehr gibt. Install-Test im Docker-Verbund: .\scripts\dev\bootstrap_test_stack.ps1 -Down, danach ohne Schalter (kalte Installation).'
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8

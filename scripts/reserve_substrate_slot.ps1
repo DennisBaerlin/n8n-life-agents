@@ -19,7 +19,7 @@
 # DB-Ports (DBTEST_PG_PORT) laufen ueber dieselbe Liste; bootstrap_test_db.ps1 prueft und traegt den Port beim Start selbst ein.
 # Exit-Code 0 = ok; jeder Fehler bricht per throw bzw. ErrorActionPreference Stop mit Exit 1 ab. Fehlbedienung bricht ab, ohne etwas
 # einzutragen: unbekannter Parameter, mehr als ein Modus, -By bei -Release/-List, Wert mit fuehrendem `-` (Test: substrate_reservation_test.ps1).
-# -List zaehlt die laufenden Substrate beider Unterbauten (klassischer Container und Docker-Verbund).
+# -List zaehlt die laufenden Docker-Verbuende (Get-RunningSubstrates).
 param(
     [string]$Container,
     [string]$Release,

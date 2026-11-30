@@ -128,6 +128,20 @@ $side = @(Select-TestStackSideContainers -Rows $rows -Project 's4t0')
 Assert-That (($side -join ',') -eq 's4t0-testbridge,s4t0-tgmock') 'Neben-Container: Install- und Worktree-Etikett, ohne Compose-Projekt; nie Kurzlaeufe des Kerns, nie Fremdes'
 Assert-That ($script:TestStackMockAnswers['ANTHROPIC_API_KEY'] -and $script:TestStackMockAnswers['ANTHROPIC_API_KEY'] -match 'test-fake' -and $script:TestStackMockAnswers['TELEGRAM_BOT_TOKEN'] -match 'invented') 'Verbund: Bot-Token und KI-Schluessel erfunden (kein echter Zugang in der Installation)'
 
+# --- Echte KI (-RealLlm): nur mit Owner-Fenster und echtem Schluessel; ohne Schalter alles wie die Attrappen ----------------
+$key = 'la-standin-real-key-0001'
+$m = Get-TestStackLlmMode -WindowOpen $true -ApiKey $key
+Assert-That (-not $m.Real -and $m.Switches['LIFEAGENTS_LLM_UPSTREAM'] -eq $script:TestStackMockSwitches['LIFEAGENTS_LLM_UPSTREAM'] -and $m.Answers['ANTHROPIC_API_KEY'] -match 'test-fake') 'ohne -RealLlm: KI-Weiche und erfundener Schluessel, auch bei offenem Fenster'
+$m = Get-TestStackLlmMode -RealLlm -WindowOpen $true -ApiKey " $key "
+Assert-That ($m.Real -and -not $m.Switches.Contains('LIFEAGENTS_LLM_UPSTREAM') -and $m.Switches['LIFEAGENTS_TELEGRAM_API'] -eq $script:TestStackMockSwitches['LIFEAGENTS_TELEGRAM_API'] -and $m.Answers['ANTHROPIC_API_KEY'] -eq $key -and $m.Answers['TELEGRAM_BOT_TOKEN'] -eq $script:TestStackMockAnswers['TELEGRAM_BOT_TOKEN']) '-RealLlm: keine KI-Weiche, echter Schluessel; Telegram bleibt Attrappe'
+Assert-That ($script:TestStackMockSwitches.Contains('LIFEAGENTS_LLM_UPSTREAM') -and $script:TestStackMockAnswers['ANTHROPIC_API_KEY'] -match 'test-fake') '-RealLlm aendert die Attrappen-Vorgaben nicht (Kopie)'
+foreach ($c in @(@{ W = $false; K = $key; N = 'Fenster zu' }, @{ W = $true; K = ''; N = 'Schluessel fehlt' }, @{ W = $true; K = 'ci-dummy-key'; N = 'CI-Platzhalter' }, @{ W = $true; K = $script:TestStackMockAnswers['ANTHROPIC_API_KEY']; N = 'erfundener Schluessel' })) {
+    $msg = ''; try { [void](Get-TestStackLlmMode -RealLlm -WindowOpen $c.W -ApiKey $c.K) } catch { $msg = $_.Exception.Message }
+    Assert-That ($msg -and ($c.K -eq '' -or $msg -notmatch [regex]::Escape($c.K))) "-RealLlm abgelehnt ($($c.N)), Meldung ohne Schluessel"
+}
+$bootText = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\dev\bootstrap_test_stack.ps1'), (New-Object System.Text.UTF8Encoding($false)))
+Assert-That ($bootText -notmatch 'TestStackMockSwitches|TestStackMockAnswers' -and $bootText -match "Test-GrantWindow 'owner_grant\.txt'" -and $bootText -match '\$llm\.Switches' -and $bootText -match '-Override \$llm\.Answers') 'bootstrap: Weichen und Antworten nur aus Get-TestStackLlmMode, Fenster aus grant_window.ps1'
+
 # --- Etikett lesen: fehlendes Volume ist $null, ein gestoertes Docker ist ein Fehler (nie „gibt es nicht“) ------------------
 Assert-That ((ConvertFrom-TestStackLabelResult -Code 0 -Output @('{"io.lifeagents.install":"s4t0"}') -Label 'io.lifeagents.install') -eq 's4t0') 'Etikett gelesen'
 Assert-That ((ConvertFrom-TestStackLabelResult -Code 0 -Output @('null') -Label 'x') -eq '') 'Volume ohne Etiketten = leer'

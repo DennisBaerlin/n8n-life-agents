@@ -34,22 +34,12 @@ LA_SCHEMA_BASELINE_RELEASE='v0.51.0-rc.8'
 #   den Baseline-Eintrag selbst; leer = alles gut. Nur unter der Baseline zaehlt: eine frische Installation traegt nur
 #   Eintraege darueber (z. B. core:V043), die geloeschten Dateien hat sie nie gesehen. Frisch (kein Postgres, keine DB, kein
 #   Ledger) laeuft durch. Nur Pakete aus core.package_registry (Core immer): ein mit --keep-data abgebautes Paket haelt sonst
-#   jedes Update an. Unpraefixte Alt-Schluessel ('V042' mit package='core') zaehlen mit (core.schema_version_init.sql hebt
-#   sie erst danach an). Reines SQL ohne neue Funktion: eine alte DB kennt keine Funktion dieses Stands. Nicht lesbar ->
-#   leer (der Lauf bricht dann ohnehin an der DB ab, nie auf Verdacht).
+#   jedes Update an. Die Abfrage steht in schema_baseline_missing.sql (dort auch ihr Test). Nicht lesbar -> leer (der Lauf
+#   bricht dann ohnehin an der DB ab, nie auf Verdacht).
 schema_baseline_missing() {
   svc_is_active postgresql || return 0
-  local vals='' e sql
-  for e in $LA_SCHEMA_BASELINE; do vals="${vals:+$vals, }('${e%%:*}', '${e#*:}')"; done
-  sql="SELECT CASE WHEN to_regclass('core.schema_version') IS NULL THEN '' ELSE (
-         SELECT COALESCE(string_agg(b.pkg, ' ' ORDER BY b.pkg), '') FROM (VALUES ${vals}) b(pkg, ver)
-          WHERE (b.pkg = 'core' OR to_regclass('core.package_registry') IS NULL
-                 OR EXISTS (SELECT 1 FROM core.package_registry r WHERE r.package = b.pkg))
-            AND EXISTS (SELECT 1 FROM core.schema_version s WHERE s.kind = 'versioned' AND s.package = b.pkg
-                         AND substring(s.version FROM 'V([0-9]+)\$')::int < substring(b.ver FROM '[0-9]+')::int)
-            AND NOT EXISTS (SELECT 1 FROM core.schema_version s WHERE s.kind = 'versioned' AND s.package = b.pkg
-                             AND s.version IN (b.pkg || ':' || b.ver, b.ver))) END"
-  pg_su_psql -X -tA -d "${N8N_DB_NAME:-n8n}" -c "$sql" 2>/dev/null | tr -d '\r' | head -n1 || true
+  pg_su_psql -X -tA -d "${N8N_DB_NAME:-n8n}" -v baseline="$LA_SCHEMA_BASELINE" \
+    -f "$(dirname "${BASH_SOURCE[0]}")/schema_baseline_missing.sql" 2>/dev/null | tr -d '\r' | head -n1 || true
 }
 
 # schema_baseline_guard — vor der ersten Aenderung (provision.sh nach preflight): eine Installation unter der Baseline bricht

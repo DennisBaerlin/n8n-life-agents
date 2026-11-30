@@ -10,6 +10,7 @@
 #                 (git push, push_branch.ps1). Ohne Leitungs-Datei oder Kennung offen: dann laeuft kein Sprint mit Unter-Sessions.
 #   R12b Push:    git push nach main/master oder eines Tags -> Owner-Vermerk push fuer genau diesen Commit; --tags/--all/--mirror
 #                 gesperrt (Tags einzeln). integ und Arbeits-Branches bleiben frei (stehende Owner-Freigabe).
+#   R12c Push-Ort: Die Leitung pusht nur aus .claude/worktrees/lead-push (git -C, cd/Set-Location oder Session-Ordner).
 #   R14 Proxmox:  ssh/scp/sftp/rsync auf eine Adresse aus .local/proxmox_hosts.txt nur aus der Session in
 #                 .local/proxmox_operator_session.txt. Ohne Adressliste offen (das Repo kennt keine Adressen).
 # Die Pruef-Funktionen bekommen Git-Abfragen als Scriptblocks (testbar ohne Repo); Invoke-RuleGuards baut die echten.
@@ -57,11 +58,13 @@ function Get-GitInvocation([string[]]$Tokens) {
     $i = 0
     while ($i -lt $Tokens.Count -and $Tokens[$i] -notmatch '^(.*[\\/])?git(\.exe)?$') { $i++ }
     if ($i -ge $Tokens.Count) { return $null }
-    $i++; $config = @()
+    $i++; $config = @(); $dir = $null
     while ($i -lt $Tokens.Count) {
         $t = $Tokens[$i]
-        if ($t -in @('-C', '-c', '--git-dir', '--work-tree', '--namespace')) {
-            if ($t -eq '-c' -and $i + 1 -lt $Tokens.Count) { $config += $Tokens[$i + 1] }
+        # -c (Einstellung) und -C (Ordner) unterscheiden sich nur in der Schreibweise: Vergleiche mit -cin/-ceq.
+        if ($t -cin @('-C', '-c', '--git-dir', '--work-tree', '--namespace')) {
+            if ($t -ceq '-c' -and $i + 1 -lt $Tokens.Count) { $config += $Tokens[$i + 1] }
+            if ($t -ceq '-C' -and $i + 1 -lt $Tokens.Count) { $dir = $Tokens[$i + 1] }
             $i += 2; continue
         }
         if ($t -match '^--(git-dir|work-tree|namespace)=') { $i++; continue }
@@ -69,7 +72,7 @@ function Get-GitInvocation([string[]]$Tokens) {
         break
     }
     if ($i -ge $Tokens.Count) { return $null }
-    return @{ Sub = $Tokens[$i]; Args = @($Tokens | Select-Object -Skip ($i + 1)); Config = $config }
+    return @{ Sub = $Tokens[$i]; Args = @($Tokens | Select-Object -Skip ($i + 1)); Config = $config; Dir = $dir }
 }
 
 function Get-GitCalls([string]$Command) {
@@ -107,6 +110,41 @@ function Test-SubSessionPushRule([string]$Command, [string]$SessionId, [string]$
     $isPush = @(Get-GitCalls $Command | Where-Object { $_.Sub -eq 'push' }).Count -gt 0
     if (-not $isPush -and $Command -notmatch 'push_branch\.ps1') { return $null }
     return "PUSH-SPERRE: Unter-Sessions pushen nie (Leitung ist $LeadId). Commit-Hash und Stempel per SendMessage an die Leitung; sie pusht (Owner-Charta: Push nur auf Owner-Wort, Skill /unter-session)."
+}
+
+# Ordner, in dem jeder git push des Befehls laeuft: git -C <pfad>, sonst der zuletzt per cd/Set-Location/Push-Location gesetzte
+# Ordner, sonst $Cwd (Arbeitsordner der Session). Relative Pfade gegen den jeweils aktuellen Ordner.
+function Get-PushDirs([string]$Command, [string]$Cwd) {
+    $cur = $Cwd; $dirs = @()
+    foreach ($tokens in (Split-GuardCommand $Command)) {
+        if ($tokens.Count -ge 2 -and $tokens[0] -in @('cd', 'Set-Location', 'sl', 'Push-Location', 'pushd', 'chdir')) {
+            $arg = @($tokens | Select-Object -Skip 1 | Where-Object { $_ -notin @('-Path', '-LiteralPath') } | Select-Object -First 1)
+            if ($arg.Count) { $cur = Resolve-GuardPath $arg[0] $cur }
+            continue
+        }
+        $g = Get-GitInvocation $tokens
+        if ($g -and $g.Sub -eq 'push') { $dirs += $(if ($g.Dir) { Resolve-GuardPath $g.Dir $cur } else { $cur }) }
+    }
+    return , $dirs
+}
+
+function Resolve-GuardPath([string]$Path, [string]$Base) {
+    if (-not $Path) { return $Base }
+    $p = if ([System.IO.Path]::IsPathRooted($Path) -or -not $Base) { $Path } else { Join-Path $Base $Path }
+    try { $p = [System.IO.Path]::GetFullPath($p) } catch { }
+    return $p.TrimEnd('\', '/')
+}
+
+# Push-Ort (R12c): aus dem Ordner einer Session legt der Pre-Push-Lauf deren ungestagte Arbeit weg. lead-push liegt im
+# Haupt-Checkout und steht detached auf dem Push-Stand.
+function Test-PushLocationRule([string]$Command, [string]$Cwd, [string]$MainRoot, [string]$SessionId, [string]$LeadId) {
+    if (-not $MainRoot -or -not $SessionId -or -not $LeadId -or $SessionId -ne $LeadId) { return $null }
+    $lead = Resolve-GuardPath (Join-Path $MainRoot '.claude\worktrees\lead-push') $null
+    foreach ($d in (Get-PushDirs $Command $Cwd)) {
+        if ($d -and ($d -ieq $lead -or $d.StartsWith("$lead\", [System.StringComparison]::OrdinalIgnoreCase))) { continue }
+        return "PUSH-SPERRE: Push nur aus .claude/worktrees/lead-push: dort ``git checkout --detach <hash>``, dann pushen. Hier ($d) wuerde der Pre-Push-Lauf ungestagte Arbeit einer Session weglegen."
+    }
+    return $null
 }
 
 # $ResolveCommit: { param($rev) -> voller Hash oder $null }; $IsTag: { param($name) -> bool }; $CurrentBranch: { -> Name };
@@ -297,6 +335,7 @@ function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionI
     $lead = $null
     if ($MainRoot) { $lead = Read-FirstLine (Join-Path $MainRoot '.claude\lead_session.txt') }
     $r = Test-SubSessionPushRule $Command $SessionId $lead; if ($r) { return $r }
+    $r = Test-PushLocationRule $Command $RepoDir $MainRoot $SessionId $lead; if ($r) { return $r }
     $r = Test-ProtectedPushRule $Command $resolve $isTag $branch $has; if ($r) { return $r }
     $r = Test-MergeAbnahmeRule $Command $branch $resolve $changed $has $commitFiles $prInfo; if ($r) { return $r }
     if ($MainRoot) {

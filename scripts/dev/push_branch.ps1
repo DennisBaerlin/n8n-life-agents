@@ -1,7 +1,8 @@
 ﻿#Requires -Version 5.1
 # push_branch.ps1 -- Push eines Arbeits- oder Integrations-Branches durch die Leitung (Skill /coordinate Abschnitt 3 *Push-Regeln*).
-# Verweigert (Exit 2), wenn der Ordner des Branches uncommittete Aenderungen hat, dort schon ein Push laeuft (Sperrdatei
-# <git-dir>/push_branch.lock mit PID), die Push-Sperre liegt (.claude/no_push.txt im Ordner oder im Haupt-Checkout), der Stempel
+# Pusht nur aus <Haupt-Checkout>\.claude\worktrees\lead-push (legt den Ordner an, stellt ihn losgeloest auf den Branch-Kopf).
+# Verweigert (Exit 2), wenn lead-push uncommittete Aenderungen hat, dort schon ein Push laeuft (Sperrdatei
+# <git-dir>/push_branch.lock mit PID), die Push-Sperre liegt (.claude/no_push.txt in lead-push oder im Haupt-Checkout), der Stempel
 # der Modell-Pruefung oder der Laien-Pruefstempel fuer Nutzer-Texte fehlt (scripts/privacy_outgoing.ps1 -Check) oder das Ziel main bzw. ein Tag ist. Grund: Die Wachter in
 # .claude/hooks/ sehen nur den Befehlstext `git push`; dieses Skript pusht selbst und muss deren Pruefungen fuer Branches selbst
 # tragen. main und Tags laufen weiter ueber den Hook-Weg (main_push_guard, Release-Tag-Sperre).
@@ -43,29 +44,42 @@ $Branch = $Branch -replace '^refs/heads/', ''
 if (-not $RepoDir) { $RepoDir = $PSScriptRoot }
 if (-not $StampScript) { $StampScript = Join-Path $PSScriptRoot '..\privacy_outgoing.ps1' }
 
-# Ordner, in dem der Branch ausgecheckt ist: Dort laufen die Pre-Push-Hooks gegen den Arbeitsbaum.
-$wt = $null; $cur = $null
-foreach ($l in (Invoke-Native 'git' @('-C', $RepoDir, 'worktree', 'list', '--porcelain')).out) {
-    if ($l -match '^worktree (.+)$') { $cur = $Matches[1] }
-    elseif ($l -eq "branch refs/heads/$Branch") { $wt = $cur }
-}
-if (-not $wt) { Stop-Refused "Branch '$Branch' ist in keinem Ordner ausgecheckt; im Ordner des Branches pushen." }
-$wt = [IO.Path]::GetFullPath($wt)
-$main = Split-Path -Parent ([IO.Path]::GetFullPath(((Invoke-Native 'git' @('-C', $wt, 'rev-parse', '--path-format=absolute', '--git-common-dir')).out | Select-Object -First 1).Trim()))
+# Ein Push-Weg, ein Ort: gepusht wird nur aus <Haupt-Checkout>\.claude\worktrees\lead-push, losgeloest auf dem Branch-Kopf; dort
+# laufen die Pre-Push-Hooks. Aus dem Ordner einer Session wuerde der Pre-Push-Lauf deren ungestagte Arbeit beiseitelegen (dieselbe
+# Regel fuer git push: R12c in scripts/lib/rule_guards.ps1). Fehlt der Ordner, legt das Skript ihn an.
+$common = (Invoke-Native 'git' @('-C', $RepoDir, 'rev-parse', '--path-format=absolute', '--git-common-dir')).out | Select-Object -First 1
+if (-not $common) { Stop-Refused "$RepoDir ist kein git-Ordner." }
+$main = Split-Path -Parent ([IO.Path]::GetFullPath("$common".Trim()))
+$head = (Invoke-Native 'git' @('-C', $main, 'rev-parse', '--verify', '--quiet', "refs/heads/$Branch^{commit}")).out | Select-Object -First 1
+if (-not $head) { Stop-Refused "Branch '$Branch' gibt es lokal nicht." }
+$head = "$head".Trim()
+$wt = [IO.Path]::GetFullPath((Join-Path $main '.claude\worktrees\lead-push'))
 
-foreach ($d in @($wt, $main) | Select-Object -Unique) {
+foreach ($d in @($main, $wt)) {
     if (Test-Path -LiteralPath (Join-Path $d '.claude\no_push.txt')) { Stop-Refused 'Push-Sperre liegt (.claude/no_push.txt); aufheben kann nur der Owner im Terminal.' }
 }
 
-$dirty = @((Invoke-Native 'git' @('-C', $wt, 'status', '--porcelain', '--untracked-files=no')).out | Where-Object { $_.Trim() })
-if ($dirty.Count) { Stop-Refused "Ordner des Branches hat $($dirty.Count) uncommittete Aenderung(en); erst committen lassen, dann pushen (prek kann Ungestagtes beim Push nicht sicher zurueckspielen)." }
+$known = $false
+foreach ($l in (Invoke-Native 'git' @('-C', $main, 'worktree', 'list', '--porcelain')).out) {
+    if ($l -match '^worktree (.+)$' -and [IO.Path]::GetFullPath($Matches[1]) -eq $wt) { $known = $true }
+}
+if (-not $known) {
+    if (Test-Path -LiteralPath $wt) { Stop-Refused "$wt ist kein git-Worktree; Ordner pruefen und entfernen, dann neu aufrufen." }
+    $add = Invoke-Native 'git' @('-C', $main, 'worktree', 'add', '--detach', $wt, $head)
+    if ($add.code -ne 0) { Stop-Refused "Push-Ordner lead-push nicht angelegt: $($add.out -join ' ')" }
+}
 
 $gitDir = ((Invoke-Native 'git' @('-C', $wt, 'rev-parse', '--absolute-git-dir')).out | Select-Object -First 1).Trim()
 $lock = Join-Path $gitDir 'push_branch.lock'
 if (Test-Path -LiteralPath $lock) {
     $old = 0; [void][int]::TryParse(([IO.File]::ReadAllText($lock, $Utf8)).Trim(), [ref]$old)
-    if ($old -and (Get-Process -Id $old -ErrorAction SilentlyContinue)) { Stop-Refused "In diesem Ordner laeuft schon ein Push (PID $old); erst dessen Ende abwarten." }
+    if ($old -and (Get-Process -Id $old -ErrorAction SilentlyContinue)) { Stop-Refused "In lead-push laeuft schon ein Push (PID $old); erst dessen Ende abwarten." }
 }
+
+$dirty = @((Invoke-Native 'git' @('-C', $wt, 'status', '--porcelain', '--untracked-files=no')).out | Where-Object { $_.Trim() })
+if ($dirty.Count) { Stop-Refused "Push-Ordner lead-push hat $($dirty.Count) uncommittete Aenderung(en); dort wird nie gearbeitet: pruefen, dann git -C $wt checkout -- ." }
+$co = Invoke-Native 'git' @('-C', $wt, 'checkout', '--detach', '--quiet', $head)
+if ($co.code -ne 0) { Stop-Refused "lead-push nicht auf $Branch gestellt: $($co.out -join ' ')" }
 
 Push-Location $wt
 try { $stamp = Invoke-Native (Get-Process -Id $PID).Path @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $StampScript, '-Check', '-Ref', $Branch, '-Remote', $Remote, '-DestRef', $Branch) }
@@ -95,7 +109,6 @@ $logFile = Join-Path $LogDir ('{0}-{1}.log' -f $slug, (Get-Date -Format 'yyyyMMd
 
 [IO.File]::WriteAllText($lock, "$PID", $Utf8)
 try {
-    $head = ((Invoke-Native 'git' @('-C', $wt, 'rev-parse', 'HEAD')).out | Select-Object -First 1).Trim()
     Write-Output "Push $Branch ($($head.Substring(0, 12))) aus $wt nach $Remote; $envLine"
     $push = Invoke-Native 'git' @('-C', $wt, 'push', $Remote, "refs/heads/${Branch}:refs/heads/$Branch")
     [IO.File]::WriteAllLines($logFile, [string[]](@("# git push $Remote $Branch", "# $envLine", "# Exit $($push.code)") + $push.out), $Utf8)

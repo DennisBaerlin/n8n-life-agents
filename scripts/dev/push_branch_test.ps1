@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 # push_branch_test.ps1 -- prueft scripts/dev/push_branch.ps1 in einem Wegwerf-Repo mit Wegwerf-Remote (bare): Push nur aus
-# sauberem Ordner ohne laufenden Push, nie main/Tags, nie bei Push-Sperre oder fehlendem Stempel, eigene Test-Container,
+# dem Ordner lead-push (angelegt, losgeloest auf dem Branch-Kopf, sauber, ohne laufenden Push), nie main/Tags, nie bei Push-Sperre oder fehlendem Stempel, eigene Test-Container,
 # volle Ausgabe im Log, GitHub-Laeufe nur nach Erfolg. Stempel und gh sind Ersatz-Skripte; kein Netz, kein Docker.
 # Usage: .\scripts\dev\push_branch_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
@@ -82,16 +82,31 @@ try {
     Check '05_wait_befehl' ($r.out -match 'check_ci_status\.ps1 -Wait free-gates -Sha [0-9a-f]{7,}') $r
     Check '06b_eigene_test_db_abgebaut' ($r.down -match 'push-feat-probe-dbtest -Down') $r
     Check '06c_db_port_wieder_frei' (-not ((Test-Path $res) -and ([IO.File]::ReadAllText($res)) -match 'push-feat-probe-dbtest')) $null
-    $lock = Join-Path $repo '.git\push_branch.lock'
+    $lp = Join-Path $repo '.claude\worktrees\lead-push'
+    $lpHead = "$(& git -C $lp rev-parse HEAD)".Trim()
+    Check '06a_lead_push_angelegt_losgeloest_auf_branch' ((Test-Path $lp) -and $lpHead -eq "$(& git -C $repo rev-parse feat/probe)".Trim() -and "$(& git -C $lp rev-parse --abbrev-ref HEAD)".Trim() -eq 'HEAD' -and $r.out -match [regex]::Escape($lp)) $r
+    $lock = Join-Path "$(& git -C $lp rev-parse --absolute-git-dir)".Trim() 'push_branch.lock'
     Check '06_sperrdatei_weg' (-not (Test-Path $lock)) $null
 
-    # 7: uncommittete Aenderung -> verweigert, nichts gepusht
+    # 7: uncommittete Arbeit im Ordner des Branches stoert nicht (gepusht wird aus lead-push, der neue Kopf zaehlt)
     Write-SandboxFile 'b.txt' "geaendert`n"
     Invoke-SandboxGit @('commit', '-qam', 'zwei') $repo
     Write-SandboxFile 'a.txt' "ungespeichert`n"
     $r = Run-Push $repo @('-Branch', 'feat/probe')
-    Check '07_unsauber_verweigert' ($r.code -eq 2 -and $r.out -match 'uncommittet' -and -not $r.gh) $r
+    Check '07_arbeit_im_branch_ordner_bleibt_unberuehrt' ($r.code -eq 0 -and ([IO.File]::ReadAllText((Join-Path $repo 'a.txt'))) -match 'ungespeichert' -and "$(& git -C $remote rev-parse feat/probe)".Trim() -eq "$(& git -C $repo rev-parse feat/probe)".Trim()) $r
     Invoke-SandboxGit @('checkout', '--', 'a.txt') $repo
+    # 7b: uncommittete Aenderung in lead-push -> verweigert, nichts gepusht
+    [IO.File]::WriteAllText((Join-Path $lp 'a.txt'), "verirrt`n", $Utf8)
+    $r = Run-Push $repo @('-Branch', 'feat/probe')
+    Check '07b_lead_push_unsauber_verweigert' ($r.code -eq 2 -and $r.out -match 'lead-push hat 1 uncommittete' -and -not $r.gh) $r
+    & git -C $lp checkout -- . *> $null
+    # 7c: Ordner lead-push da, aber kein Worktree -> verweigert
+    $repo2 = New-Repo 'repo2'
+    Invoke-SandboxGit @('remote', 'add', 'origin', $remote) $repo2
+    New-Item -ItemType Directory -Force (Join-Path $repo2 '.claude\worktrees\lead-push') | Out-Null
+    $r = Run-Push $repo2 @('-Branch', 'feat/probe', '-NoRuns')
+    Check '07c_fremder_ordner_verweigert' ($r.code -eq 2 -and $r.out -match 'kein git-Worktree') $r
+    $script:sandbox = $repo
 
     # 8: laufender Push (lebende PID in der Sperrdatei) -> verweigert; tote PID -> geht durch
     [IO.File]::WriteAllText($lock, "$PID", $Utf8)
@@ -117,9 +132,12 @@ try {
     $r2 = Run-Push $repo @('-Branch', 'v1.2.3')
     Check '12_main_und_tag_verweigert' ($r.code -eq 2 -and $r2.code -eq 2 -and -not (Remote-Has 'main')) @($r, $r2)
 
-    # 13: Branch nicht ausgecheckt -> verweigert
+    # 13: Branch gibt es nicht -> verweigert; ein Branch ohne eigenen Ordner geht aus lead-push
     $r = Run-Push $repo @('-Branch', 'feat/gibtsnicht')
-    Check '13_nicht_ausgecheckt_verweigert' ($r.code -eq 2) $r
+    Check '13_unbekannter_branch_verweigert' ($r.code -eq 2 -and $r.out -match 'gibt es lokal nicht') $r
+    Invoke-SandboxGit @('branch', 'feat/ohne-ordner', 'feat/probe') $repo
+    $r = Run-Push $repo @('-Branch', 'feat/ohne-ordner', '-NoRuns')
+    Check '13b_branch_ohne_ordner_geht' ($r.code -eq 0 -and (Remote-Has 'feat/ohne-ordner')) $r
 
     # 14: Push scheitert (Remote weiter, kein Fast-Forward) -> Exit 1, keine Laeufe
     $other = Join-Path $root 'other'

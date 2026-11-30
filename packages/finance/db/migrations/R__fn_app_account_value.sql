@@ -32,3 +32,11 @@ BEGIN
         || CASE WHEN p_tap_id IS NULL OR v_rest IS NOT NULL THEN '{}'::jsonb ELSE jsonb_build_object('tap', 'acem:' || p_tap_id) END;
 END;
 $$;
+
+-- fn_app_account_ref: Konto-Wert eines Kontos ueber seine ID (Name, Zeichen, Bank vom Konto selbst); unbekannt -> NULL.
+CREATE OR REPLACE FUNCTION finance.fn_app_account_ref(p_account_id int)
+RETURNS jsonb LANGUAGE sql STABLE
+SET search_path = pg_catalog, finance, pg_temp
+AS $$
+    SELECT finance.fn_app_account_value(a.emoji, a.account_type, a.name, a.bank) FROM finance.accounts a WHERE a.id = p_account_id;
+$$;

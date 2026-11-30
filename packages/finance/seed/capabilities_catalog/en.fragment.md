@@ -52,7 +52,7 @@ Manage recurring payments (salary, rent, subscriptions, pension); from a bank st
 Import bank statements/policies/pension statements as a photo or as bulk data.
 
 ## Advice & planning
-The financial adviser gives recommendations, answers “is it worth it?/should I?”, researches with dated sources on the web and maintains your financial plan (interview + quarterly review).
+Your assistant gives you recommendations on your finances, answers questions like “is it worth it?” or “should I?”, looks up current sources on the web and keeps your financial plan with you (a first conversation, then a review every three months).
 
 ## Questions & reports
 Ask directly for figures: account balance, net worth overview, monthly cash flow, remaining debt (“what is my balance on the Lindenbank Giro?”).

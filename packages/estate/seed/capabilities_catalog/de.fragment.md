@@ -7,4 +7,8 @@ Vorsorge-Dokumente, Verträge, digitale Konten, Schlüssel-Kontakte und Fundorte
 - "Erfasse mein GMX-E-Mail-Konto im digitalen Nachlass, das ist mein Schlüsselkonto, der Zugang liegt im Passwort-Manager Bitwarden mit dem Master-Passwort im Tresor."
 
 ## Nachlass & Vorsorge (Beratung)
-Der Nachlass-Berater verschafft dem Haushalt den Vorsorge-Überblick (Vorsorge-Dokumente, Verträge mit Kundennummern, digitaler Nachlass ohne Passwörter, Schlüssel-Kontakte, Bestattungswünsche, Fundstellen), erfasst und pflegt sie im Notfall-Register. Im Ereignisfall (Todesfall/Vorsorgefall) begleitet er einfühlsam: eine geführte Checkliste mit rechtlichen Fristen, die die Datenbank taggenau berechnet (Standesamt, Versicherungs-Meldefristen, Ausschlagung, Erbschaftsteuer, ...), „eine nächste Aufgabe nach der anderen“, ein täglicher Fristen-Reminder und der Blick ins Register. Die druckbare NOTFALLMAPPE (das ganze Register als ein weiterleitbares Dokument) und der System-Steckbrief (Fundort der Offline-Kopie des Backup-Schlüssels) geben dem Hinterbliebenen alles zur Hand — selbst wenn das System aus ist; das Kommando /notfall ist der feste, LLM-unabhängige Einstieg. Er ersetzt keine Rechtsberatung.
+Dein Assistent hilft dir, für den Ernstfall vorzusorgen.
+• Vorsorge: Er hält fest, welche Vorsorge-Dokumente, Verträge, Online-Konten (nie Passwörter), wichtigen Kontakte und Bestattungswünsche es gibt und wo sie liegen.
+• Im Todesfall oder wenn jemand nicht mehr selbst entscheiden kann: Er führt Schritt für Schritt durch die wichtigsten Aufgaben, mit den gesetzlichen Fristen und einer täglichen Erinnerung.
+• Notfallmappe: Alles, was du erfasst hast, als ein Dokument zum Ausdrucken oder Weitergeben, dazu wo du den Code findest, mit dem sich deine Datensicherung wieder öffnen lässt.
+Im Ernstfall startest du mit /notfall direkt. Eine Rechtsberatung ersetzt das nicht.

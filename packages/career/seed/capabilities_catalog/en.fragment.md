@@ -5,4 +5,4 @@ Find and rate suitable jobs, bookmark interesting matches.
 - "Please bookmark this job: Data Analyst at Beispiel GmbH in Leipzig."
 
 ## Career advice & planning
-The career coach advises on changing jobs, maintains your career profile (current role, skills, experience) and your career plan (target roles, target industries, timeline for the change) and researches with dated sources on the web.
+Your assistant helps with changing jobs: it keeps your career profile (current role, skills, experience) and your career plan (target roles, industries, timeline) and looks up current sources on the web.

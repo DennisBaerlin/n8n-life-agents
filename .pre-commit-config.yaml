@@ -533,7 +533,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/case_abort_test.ps1
         pass_filenames: false
-        files: ^scripts/dev/(case_abort_test|test_n8n_state|hitl_gate_test|mock_route_test|real_ingress_test)\.ps1$|^scripts/infra_test\.ps1$
+        files: ^scripts/dev/(case_abort_test|test_n8n_state|hitl_gate_test|mock_route_test|real_ingress_test)\.ps1$|^scripts/(infra_test|n8n_test|e2e_test|multiturn_test|conversation_test)\.ps1$
 
       - id: paid-guard-test
         priority: 10
@@ -747,6 +747,14 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/size_lint_test.ps1
         pass_filenames: false
         files: ^scripts/(size_lint|dev/size_lint_test|lib/(test_common|ordinal))\.ps1$
+
+      - id: suite-cases-test
+        priority: 10
+        name: suite_cases_test (a case suite reads its part files x_cases_<part>.json, a foreign suite does not count, a duplicate id across files turns red; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/suite_cases_test.ps1
+        pass_filenames: false
+        files: ^scripts/(build/lib/agent_cases|dev/suite_cases_test|mock_lint|n8n_test|orch_test|e2e_test|multiturn_test|conversation_test|infra_test|monitor_probe|dev/(real_ingress|mock_route|cron_text)_test)\.ps1$
 
       - id: installer-shell-lint
         priority: 10
@@ -1063,7 +1071,7 @@ repos:
       - id: skill-ref-lint
         priority: 10
         # ls-files-ok: listet nur die getrackten CLAUDE.md-Dateien, der Filter trifft jede.
-        name: skill_ref_lint (every /skillname in CLAUDE.md, rules, skills and hooks names a folder under .claude/skills; name in the head equals the folder)
+        name: skill_ref_lint (every /skillname in CLAUDE.md, rules, skills and hooks names a folder under .claude/skills; name in the head equals the folder; every .claude/agents file has a model, no write tools and a caller)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/skill_ref_lint.ps1
         pass_filenames: false
@@ -1080,7 +1088,7 @@ repos:
 
       - id: skill-ref-lint-test
         priority: 10
-        name: skill_ref_lint_test (an unknown /name, a wrong skill head and a stale exception turn skill_ref_lint red; paths stay green; no Docker)
+        name: skill_ref_lint_test (an unknown /name, a wrong skill head, a wrong agent head and a stale exception turn skill_ref_lint red; paths stay green; no Docker)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/skill_ref_lint_test.ps1
         pass_filenames: false
@@ -1560,6 +1568,30 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_watch_test.ps1
         pass_filenames: false
         files: ^scripts/(dev/session_watch(_test)?|lib/session_watch)\.ps1$
+
+      - id: lage-test
+        priority: 10
+        name: lage_test (situation report injected into /coordinate and /leitung - locks and merge order from the state file, size warning, lead extras; always exit 0; read-only; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lage_test.ps1
+        pass_filenames: false
+        files: ^scripts/dev/lage(_test)?\.ps1$
+
+      - id: new-brief-test
+        priority: 10
+        name: new_brief_test (standard part of a sub-session brief - base commit, lead id, free container names and ports, pointer to /unter-session; read-only; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/new_brief_test.ps1
+        pass_filenames: false
+        files: ^scripts/(dev/new_brief(_test)?|lib/substrate_reservations)\.ps1$
+
+      - id: push-branch-test
+        priority: 10
+        name: push_branch_test (lead push of a branch - refuses dirty folder, running push, push lock, missing stamp, main/tags; own test containers; full log; runs only after success; throwaway repo and remote, no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/push_branch_test.ps1
+        pass_filenames: false
+        files: ^scripts/(dev/push_branch(_test)?|lib/(substrate_reservations|git_sandbox))\.ps1$
 
       - id: scheduled-task-check-test
         priority: 10

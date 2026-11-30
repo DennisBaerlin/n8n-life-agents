@@ -246,7 +246,7 @@ foreach ($tc in $cases) {
             Invoke-RestMethod -Uri "$N8nUrl/webhook/$HarnessPath" -Method Post -Headers @{ $AuthHeader = $TEST_HARNESS_SECRET } `
                 -TimeoutSec 6 -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) | Out-Null
         } catch {
-            if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) {
+            if (-not (Test-RestTimeout $_)) {
                 Write-Host "    [FAIL] Webhook-POST fehlgeschlagen: $_" -ForegroundColor Red
                 Write-Host "    DIAGNOSE: Harness aktiv? Secret korrekt? URL: $N8nUrl/webhook/$HarnessPath" -ForegroundColor Yellow
                 $failed++; continue
@@ -496,7 +496,7 @@ foreach ($fc in $factCases) {
             Invoke-RestMethod -Uri "$N8nUrl/webhook/facts-test" -Method Post -Headers @{ $AuthHeader = $TEST_HARNESS_SECRET } `
                 -TimeoutSec 6 -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) | Out-Null
         } catch {
-            if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) {
+            if (-not (Test-RestTimeout $_)) {
                 Write-Host "    [FAIL] Webhook-POST fehlgeschlagen: $_" -ForegroundColor Red; $failed++; continue
             }
         }

@@ -252,17 +252,15 @@ function Set-MockTelegramFail($Spec, [bool]$On) {
 }
 
 # --- Cases laden ------------------------------------------------------------------------------------
-$tcFile = Join-Path $RepoRoot 'tests\agent\core\real_ingress_cases.json'
-# Erst zuweisen, dann ueber die Variable filtern: `ConvertFrom-Json` emittiert das Array in PS 5.1 als ein Pipeline-Objekt (ein
-# Where-Object dahinter saehe nur ein Item). Das fuehrende _comment-Objekt (ohne id) faellt ueber den Property-Check raus.
-$rawCases = [System.IO.File]::ReadAllText($tcFile, $Utf8NoBom) | ConvertFrom-Json
-$allCases = $rawCases | Where-Object { $_.PSObject.Properties.Name -contains 'id' }
+# real_ingress_cases.json samt Teil-Dateien real_ingress_cases_<teil>.json (Get-SuiteCases: nur Faelle mit id, doppelte id wirft)
+. "$PSScriptRoot\..\build\lib\agent_cases.ps1"
+$allCases = @(Get-SuiteCases (Join-Path $RepoRoot 'tests\agent\core\real_ingress_cases.json'))
 $cases = @(if ($Id) { $allCases | Where-Object { $_.id -in $Id } } else { $allCases })
 $cases = @(Select-TestShard -Items $cases -Shard $Shard -StickToPrevious { param($c) [bool]$c.shard_with_previous })
 # Jede genannte id muss es geben: sonst liefe ein Tippfehler still als kleinerer, gruener Lauf.
 $missing = @(foreach ($one in @($Id)) { if ($one -and $one -notin @($allCases.id)) { $one } })
-if ($missing.Count) { throw "Testfall nicht gefunden in real_ingress_cases.json: $($missing -join ', ')." }
-if (-not $cases) { throw "Keine Testfaelle in real_ingress_cases.json." }
+if ($missing.Count) { throw "Testfall nicht gefunden in real_ingress_cases*.json: $($missing -join ', ')." }
+if (-not $cases) { throw "Keine Testfaelle in real_ingress_cases*.json." }
 if ($ForceAbortId -and $ForceAbortId -notin @($cases.id)) { throw "-ForceAbortId $ForceAbortId ist nicht unter den ausgewaehlten Faellen." }
 
 # Telegram-Update-Form bauen + an den echten Webhook POSTen. Liefert die Fire-Zeit (UTC).
@@ -291,7 +289,7 @@ function Send-TelegramUpdate([long]$ChatId, [long]$FromUid, [string]$Text, [stri
     } catch {
         # Telegram-Trigger antwortet i. d. R. sofort; ein Client-Timeout ist kein Fehler (Execution
         # laeuft serverseitig weiter, wie bei den uebrigen Harnesses).
-        if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) {
+        if (-not (Test-RestTimeout $_)) {
             throw
         }
     }
@@ -322,7 +320,7 @@ function Send-TelegramCallback([long]$FromUid, [long]$OwnerChatId, [string]$Data
             -Headers @{ 'X-Telegram-Bot-Api-Secret-Token' = $IngressSecret } `
             -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) | Out-Null
     } catch {
-        if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) { throw }
+        if (-not (Test-RestTimeout $_)) { throw }
     }
 }
 

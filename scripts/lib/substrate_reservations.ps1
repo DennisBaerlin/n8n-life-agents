@@ -99,7 +99,8 @@ function Remove-SlotReservation {
 # die schon laufenden, sie zaehlen nur einmal) die Plaetze.
 function Get-SlotAvailability {
     param([string[]]$Running = @(), $Reservations = @(), [Parameter(Mandatory)][string]$Own, [int]$Max = 2)
-    $Reservations = @($Reservations | Where-Object { $_.Container -notlike 'dbport-*' })   # DB-Port-Eintraege belegen keinen Substrat-Platz
+    # Port-Eintraege (dbport-*, n8nport-* aus scripts/dev/new_brief.ps1) belegen keinen Substrat-Platz
+    $Reservations = @($Reservations | Where-Object { $_.Container -notlike 'dbport-*' -and $_.Container -notlike 'n8nport-*' })
     $running = @($Running | Where-Object { $_ -and $_ -ne $Own })
     $forOthers = @($Reservations | Where-Object { $_.Container -ne $Own -and $running -notcontains $_.Container })
     $ownReserved = [bool]@($Reservations | Where-Object { $_.Container -eq $Own }).Count
@@ -181,13 +182,40 @@ function Get-DockerLines([string[]]$DockerArgs) {
     return @($out | Where-Object { $_ } | ForEach-Object { "$_" })
 }
 
+# Belegt ein Container mit diesem `docker ps -a`-Status einen Platz? Laufend, pausiert oder neu startend ja; gestoppt nur
+# innerhalb von $StoppedMin Minuten: Ein Bootstrap stoppt und startet sein Substrat, in der Luecke liess die Zaehlung sonst ein
+# drittes zu. Laenger Gestoppte, nur Angelegte (Start gescheitert, z. B. Port belegt) und Tote belegen keinen Speicher und
+# blockieren sonst ewig. Unbekannter Status zaehlt (fail-closed).
+function Test-SubstrateOccupies([string]$Status, [int]$StoppedMin = 30) {
+    if ($Status -match '^(Created|Dead)\b') { return $false }
+    if ($Status -notmatch '^Exited\b') { return $true }
+    if ($Status -match '(\d+|About a|Less than a) (second|minute)s?\s+ago') {
+        $num = $Matches[1]; $unit = $Matches[2]
+        if ($unit -eq 'second') { return $true }
+        $n = if ($num -match '^\d+$') { [int]$num } else { 1 }
+        return ($n -lt $StoppedMin)
+    }
+    return $false
+}
+
+# Container-Zeilen `Name|Status|Labels` (docker ps -a) -> nur die, die nach Test-SubstrateOccupies einen Platz belegen.
+function Select-OccupyingContainerLines([string[]]$Lines = @(), [int]$StoppedMin = 30) {
+    return @($Lines | Where-Object { $_ } | Where-Object {
+        $p = "$_" -split '\|', 3
+        $p.Count -eq 3 -and (Test-SubstrateOccupies $p[1] $StoppedMin)
+    })
+}
+
 # Laufende n8n-Test-Verbuende (nur lesend, `docker volume ls`/`docker ps`, Auswahl ConvertFrom-ComposeSubstrateRows). Eine Quelle
-# fuer Wait-SubstrateSlot und `reserve_substrate_slot -List`; die Grenze steht in Get-SlotAvailability (Max).
-function Get-RunningSubstrates {
+# fuer Wait-SubstrateSlot und `reserve_substrate_slot -List`; die Grenze steht in Get-SlotAvailability (Max). Mit $StoppedMin > 0
+# zaehlen auch vor weniger als $StoppedMin Minuten gestoppte Container (Test-SubstrateOccupies).
+function Get-RunningSubstrates([int]$StoppedMin = 0) {
     $seen = @{}
     $vols = Get-DockerLines @('volume', 'ls', '--filter', 'label=lifeagents.substrate=n8n', '--format', '{{.Name}}|{{.Labels}}')
     if ($vols.Count) {
-        $cons = Get-DockerLines @('ps', '--filter', 'label=io.lifeagents.install', '--format', '{{.Names}}|{{.Status}}|{{.Labels}}')
+        $all = if ($StoppedMin -gt 0) { @('-a') } else { @() }
+        $cons = Get-DockerLines (@('ps') + $all + @('--filter', 'label=io.lifeagents.install', '--format', '{{.Names}}|{{.Status}}|{{.Labels}}'))
+        if ($StoppedMin -gt 0) { $cons = Select-OccupyingContainerLines $cons $StoppedMin }
         foreach ($s in (ConvertFrom-ComposeSubstrateRows -VolumeLines $vols -ContainerLines $cons)) {
             if (-not $seen.ContainsKey($s.Name)) { $seen[$s.Name] = $s }
         }
@@ -196,7 +224,8 @@ function Get-RunningSubstrates {
 }
 
 # Wait-SubstrateSlot -Own <projekt> -- Parallel-Grenze fuer bootstrap_test_stack.ps1. Ein Substrat belegt 1-1,5 GB RAM; bei 16 GB
-# und mehreren Sessions lagert Windows sonst aus und alle Tests werden langsam. Zaehlt laufende Substrate (Get-RunningSubstrates) ausser genau $Own -- ein <Own>-b von run_free_gates -Parallel
+# und mehreren Sessions lagert Windows sonst aus und alle Tests werden langsam. Zaehlt laufende und vor weniger als 30 Min gestoppte
+# Substrate (Get-RunningSubstrates -StoppedMin) ausser genau $Own -- ein <Own>-b von run_free_gates -Parallel
 # belegt seinen eigenen Platz -- und gueltige Reservierungen fuer andere. Ab $Max (N8NTEST_MAX_PARALLEL, Vorgabe 2) wird gewartet
 # (Poll 30 s, hoechstens $WaitMin = N8NTEST_WAIT_MIN, Vorgabe 15 Min), dann Abbruch. Kein Deckel je Container: ein harter
 # --memory-Deckel koennte n8n mitten im Test beenden, die Summe begrenzt diese Grenze. -GetRunning/-ReservationFile nur fuer den
@@ -207,7 +236,7 @@ function Wait-SubstrateSlot {
         [int]$Max = $(if ($env:N8NTEST_MAX_PARALLEL) { [int]$env:N8NTEST_MAX_PARALLEL } else { 2 }),
         [int]$WaitMin = $(if ($env:N8NTEST_WAIT_MIN) { [int]$env:N8NTEST_WAIT_MIN } else { 15 }),
         [string]$ReservationFile = (Get-SlotReservationFile),
-        [scriptblock]$GetRunning = { Get-RunningSubstrates }
+        [scriptblock]$GetRunning = { Get-RunningSubstrates -StoppedMin 30 }
     )
     $deadline = (Get-Date).AddMinutes($WaitMin)
     while ($true) {

@@ -2,7 +2,9 @@
 # =====================================================================================================
 # agent_cases.ps1 — findet die Agent-Test-Case-Dateien aller Pakete (keine Datei-Liste je Paket)
 #
-# Quelle: tests/agent/<pkg|cross>/*_cases.json (Layout erzwingt layout_lint L3). Jede Datei ist ein JSON-Array
+# Quelle: tests/agent/<pkg|cross>/*_cases.json und ihre Teil-Dateien *_cases_<teil>.json (Layout erzwingt layout_lint L3).
+# Eine Suite = <name>_cases.json + <name>_cases_<teil>.json (Teile halten jede Datei unter ihrer size_lint-Decke).
+# Jede Datei ist ein JSON-Array
 # von Cases (eine Objekt-Wurzel wird als EIN Case gelesen). Die Konsumenten filtern selbst nach der Case-Form:
 #   - lib/catalog.ps1 Get-CaseUtterance: Routing-Cases (Schluessel expected_tool ODER expected_route vorhanden)
 #     als Pool fuer den Example-Drift-Check;
@@ -16,7 +18,8 @@ function Get-AgentCaseFile {
     $u8   = New-Object System.Text.UTF8Encoding($false)
     $root = $RepoRoot.TrimEnd('\', '/')
     $out  = @()
-    foreach ($f in (Get-ChildItem (Join-Path $root 'tests\agent\*\*_cases.json') | Sort-Object FullName)) {
+    $files = @(Get-ChildItem (Join-Path $root 'tests\agent\*\*_cases.json')) + @(Get-ChildItem (Join-Path $root 'tests\agent\*\*_cases_*.json'))
+    foreach ($f in ($files | Sort-Object FullName -Unique)) {
         $json = [System.IO.File]::ReadAllText($f.FullName, $u8) | ConvertFrom-Json
         $out += [pscustomobject]@{
             Path  = $f.FullName
@@ -31,4 +34,28 @@ function Get-AgentCaseFile {
 # Hat der Case den Schluessel (auch mit null/[] — ein "kein Tool"-Case ist trotzdem ein Routing-Case)?
 function Test-CaseHasKey([object]$Case, [string]$Key) {
     return ($null -ne $Case) -and ($Case.PSObject.Properties.Name -contains $Key)
+}
+
+# Get-SuiteCases -Path <...\x_cases.json> -> alle Faelle einer Suite (Objekte mit id): die Datei selbst plus ihre Teil-Dateien
+# x_cases_<teil>.json im selben Ordner (Haupt-Datei zuerst, Teile nach Namen). Eine id in zwei Dateien wirft: die Treiber
+# melden je id, das Judge-Bundle ueberschriebe sonst still einen Fall. Erst zuweisen, dann filtern: ConvertFrom-Json emittiert
+# das Array in PS 5.1 als ein Pipeline-Objekt (ein Where-Object dahinter saehe nur ein Item).
+function Get-SuiteCases {
+    param([Parameter(Mandatory)][string]$Path)
+    $u8 = New-Object System.Text.UTF8Encoding($false)
+    $stem = [System.IO.Path]::GetFileNameWithoutExtension($Path)
+    $parts = @(Get-ChildItem (Join-Path (Split-Path $Path -Parent) "$($stem)_*.json") -ErrorAction SilentlyContinue | Sort-Object Name)
+    $seen = @{}
+    $out = @()
+    foreach ($f in (@(Get-Item $Path) + $parts)) {
+        $json = [System.IO.File]::ReadAllText($f.FullName, $u8) | ConvertFrom-Json
+        foreach ($c in @($json)) {
+            if (-not ($c.PSObject.Properties.Name -contains 'id') -or -not $c.id) { continue }
+            $id = [string]$c.id
+            if ($seen.ContainsKey($id)) { throw "Fall-id '$id' doppelt: $($seen[$id]) und $($f.Name)." }
+            $seen[$id] = $f.Name
+            $out += $c
+        }
+    }
+    return $out
 }

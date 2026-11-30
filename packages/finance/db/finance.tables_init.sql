@@ -457,9 +457,24 @@ $$;
 --                    getilgt, Deckel oder Guard);
 --   interest_total = Summe der Zinsanteile aller simulierten Raten bis p_target bzw. bis zur Tilgung (inkl. der
 --                    letzten Teil-Rate); NULL bei Guard/Deckel, 0 wenn schon getilgt.
+--   remaining_count = Zahl der simulierten Raten bis zur Tilgung bzw. bis p_target; NULL bei Guard/Deckel, 0 wenn
+--                    schon getilgt.
+--   last_payment   = Betrag der tilgenden Rate (Restschuld davor + ihr Zins), nur mit payoff_date.
+-- Drop-Guard: CREATE OR REPLACE kann die OUT-Liste nicht aendern -> Drop nur, solange die Form ohne remaining_count
+-- existiert. Keine View haengt direkt an fn_loan_simulate/fn_loan_projection (die sql-Wrapper
+-- ohne BEGIN ATOMIC werden nicht als Abhaengigkeit gefuehrt); Grants stellt die Grant-Phase wieder her.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                WHERE n.nspname = 'finance' AND p.proname = 'fn_loan_simulate'
+                  AND NOT ('remaining_count' = ANY (COALESCE(p.proargnames, '{}')))) THEN
+        DROP FUNCTION finance.fn_loan_simulate(numeric, numeric, jsonb, date, date, date);
+    END IF;
+END $$;
 CREATE OR REPLACE FUNCTION finance.fn_loan_simulate(
     p_balance numeric, p_rate_pct numeric, p_segments jsonb, p_after date, p_target date, p_today date,
-    OUT balance numeric, OUT payoff_date date, OUT interest_total numeric
+    OUT balance numeric, OUT payoff_date date, OUT interest_total numeric,
+    OUT remaining_count int, OUT last_payment numeric
 ) LANGUAGE plpgsql IMMUTABLE AS $$
 DECLARE
     v_bal NUMERIC := p_balance;
@@ -475,6 +490,7 @@ BEGIN
     IF v_bal <= 0 THEN
         balance := 0;
         interest_total := 0;
+        remaining_count := 0;
         RETURN;
     END IF;
     FOR r IN
@@ -497,16 +513,19 @@ BEGIN
         END IF;
         v_i   := finance.fn_loan_monthly_interest(v_bal, p_rate_pct, r.months);
         v_int := v_int + v_i;
-        v_bal := v_bal - (r.amt - v_i);
-        IF v_bal <= 0 THEN
+        IF v_bal + v_i <= r.amt THEN
             balance := 0;
             payoff_date := r.d;
             interest_total := v_int;
+            remaining_count := v_n;
+            last_payment := ROUND(v_bal + v_i, 2);
             RETURN;
         END IF;
+        v_bal := v_bal - (r.amt - v_i);
     END LOOP;
     balance := ROUND(v_bal, 2);
     interest_total := v_int;
+    remaining_count := v_n;
 END;
 $$;
 
@@ -3174,11 +3193,21 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
 $$;
 
 -- fn_loan_projection: die EINE Eingabe-Aufbereitung (Restschuld, Glieder, letzter erledigter Termin) fuer
--- fn_loan_simulate; projected_balance und projected_payoff lesen beide hier (keine zweite Stelle zum Pflegen).
+-- fn_loan_simulate; projected_balance, projected_payoff und fn_loan_runoff lesen hier (keine zweite Stelle zum Pflegen).
+-- Drop-Guard wie bei fn_loan_simulate (OUT remaining_count, last_payment fuer fn_loan_runoff).
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                WHERE n.nspname = 'finance' AND p.proname = 'fn_loan_projection'
+                  AND NOT ('remaining_count' = ANY (COALESCE(p.proargnames, '{}')))) THEN
+        DROP FUNCTION finance.fn_loan_projection(int, date, date);
+    END IF;
+END $$;
 CREATE OR REPLACE FUNCTION finance.fn_loan_projection(p_loan_id int, p_target date, p_today date,
-    OUT balance numeric, OUT payoff_date date, OUT interest_total numeric)
+    OUT balance numeric, OUT payoff_date date, OUT interest_total numeric,
+    OUT remaining_count int, OUT last_payment numeric)
 LANGUAGE sql STABLE AS $$
-    SELECT s.balance, s.payoff_date, s.interest_total
+    SELECT s.balance, s.payoff_date, s.interest_total, s.remaining_count, s.last_payment
     FROM finance.loans l
     LEFT JOIN finance.account_balances b ON b.account_id = l.loan_account_id
     CROSS JOIN LATERAL finance.fn_loan_simulate(
@@ -3193,11 +3222,18 @@ RETURNS numeric LANGUAGE sql STABLE AS $$
     SELECT (finance.fn_loan_projection(p_loan_id, p_target, p_today)).balance;
 $$;
 
+-- Rechen-Horizont bis zum Tilgungsende (Endlos-Schutz der Simulation); eine Adresse fuer fn_loan_projected_payoff
+-- und finance.fn_loan_runoff.
+CREATE OR REPLACE FUNCTION finance.fn_loan_payoff_horizon(p_today date)
+RETURNS date LANGUAGE sql IMMUTABLE AS $$
+    SELECT (p_today + interval '100 years')::date;
+$$;
+
 CREATE OR REPLACE FUNCTION finance.fn_loan_projected_payoff(p_loan_id int, p_today date,
     OUT payoff_date date, OUT interest_total numeric)
 LANGUAGE sql STABLE AS $$
     SELECT p.payoff_date, CASE WHEN p.payoff_date IS NOT NULL THEN p.interest_total END
-    FROM finance.fn_loan_projection(p_loan_id, (p_today + interval '100 years')::date, p_today) p;
+    FROM finance.fn_loan_projection(p_loan_id, finance.fn_loan_payoff_horizon(p_today), p_today) p;
 $$;
 
 -- ============================================================

@@ -7,4 +7,8 @@ Record and maintain provision documents, contracts, digital accounts, key contac
 - "Add my GMX email account to the digital estate, it is my key account, the access is in the Bitwarden password manager with the master password in the safe."
 
 ## Estate & provision (advice)
-The estate adviser gives the household an overview of its provisions (provision documents, contracts with customer numbers, digital estate without passwords, key contacts, funeral wishes, where things are kept) and records and maintains them in the emergency register. In an emergency case (death/incapacity) it guides you with care: a step-by-step checklist with legal deadlines that the database calculates to the day (registry office, insurance notification deadlines, disclaimer of inheritance, inheritance tax, ...), 'one next task after another', a daily deadline reminder and a look into the register. The printable EMERGENCY BINDER (the whole register as one forwardable document) and the system profile (where the offline copy of the backup key is kept) give the bereaved everything they need — even when the system is off; the command /notfall is the fixed entry point that does not depend on the AI. It does not replace legal advice.
+Your assistant helps you prepare for an emergency.
+• Preparation: it records which provision documents, contracts, online accounts (never passwords), important contacts and funeral wishes exist and where they are kept.
+• In case of death or when someone can no longer decide for themselves: it guides you step by step through the most important tasks, with the legal deadlines and a daily reminder.
+• Emergency binder: everything you have recorded as one document to print or pass on, including where to find the code that opens your data backup again.
+In an emergency, start directly with /notfall. It does not replace legal advice.

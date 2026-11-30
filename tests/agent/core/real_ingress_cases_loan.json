@@ -1,0 +1,31 @@
+[
+  {
+    "id": "ri07-ask",
+    "name": "Owner tippt [Wohin mit dem Geld?] der Kredit-Nachricht (plan:ask:finance:loan_end:<id>), Kredit endet in gut einem Monat -> core.fn_handle_plan_cb Verb ask mit Daten aus finance.fn_advisor_ask_data -> Run plan finance startet den Berater",
+    "kind": "node_ran",
+    "update": "callback",
+    "chat_id": 880055071,
+    "from_uid": 880055071,
+    "callback_data": "plan:ask:finance:loan_end:990001",
+    "pre_sql": "SELECT agent.fn_clear_e2e_data(); DELETE FROM core.notification_state WHERE source IN ('plan_verb', 'plan_verb_day'); SELECT setval('finance.loans_id_seq', 990001, false); SELECT finance.fn_create_account(jsonb_build_object('name','__E2E__ KE Konto','account_type','cash','currency','EUR','opening_balance',1000)); SELECT finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ KE Gehalt','account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ KE Konto'),'direction','income','amount',3000,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',CURRENT_DATE::text)); SELECT finance.fn_create_loan(jsonb_build_object('name','__E2E__ KE Autokredit','lender','Beispielbank','current_balance',500,'interest_rate',0,'monthly_annuity',300,'first_payment_date',(CURRENT_DATE + 5)::text,'debit_account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ KE Konto')));",
+    "post_sql": "SELECT agent.fn_clear_e2e_data();",
+    "expected_node": "Run plan finance",
+    "notes": "S5 P2: der Knopf traegt die Kredit-ID; pre_sql legt den Kredit unter der festen ID 990001 an (Sequenz vorgestellt), damit callback_data statisch bleibt. Ohne aktiven Plan erlaubt. Mock-LLM: der Berater antwortet mit Standard-Text; die Antwort selbst prueft der bezahlte Fall ac46. pre_sql leert Doppeltipp-Sperre und Tageslimit der Berater-Knoepfe (sonst waere ein Wiederholungslauf binnen 10 Minuten busy)."
+  },
+  {
+    "id": "ri07-ask-gone",
+    "expect_texts": [
+      "Das ist schon erledigt"
+    ],
+    "name": "Owner tippt einen alten Kredit-Knopf (plan:ask:finance:loan_end:999999), der Kredit laeuft nicht (mehr) aus -> Hinweis statt Berater-Lauf",
+    "kind": "node_ran",
+    "update": "callback",
+    "chat_id": 880055071,
+    "from_uid": 880055071,
+    "callback_data": "plan:ask:finance:loan_end:999999",
+    "pre_sql": "SELECT agent.fn_clear_e2e_data(); DELETE FROM core.notification_state WHERE source IN ('plan_verb', 'plan_verb_day'); SELECT finance.fn_create_account(jsonb_build_object('name','__E2E__ KE Konto','account_type','cash','currency','EUR','opening_balance',1000)); SELECT finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ KE Gehalt','account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ KE Konto'),'direction','income','amount',3000,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',CURRENT_DATE::text));",
+    "post_sql": "SELECT agent.fn_clear_e2e_data();",
+    "expected_node": "Answer dispatched cb",
+    "notes": "S5 P2: finance.fn_advisor_ask_data liefert NULL -> Toast core.toast.plan_ask_gone, Tageslimit unverbraucht (test_fn_handle_plan_cb.sql). pre_sql macht den Haushalt bereit (Konto + Einkommen), sonst kaeme zuerst der Hinweis plan_ask_not_ready."
+  }
+]

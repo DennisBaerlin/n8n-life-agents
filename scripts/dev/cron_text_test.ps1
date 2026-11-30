@@ -138,8 +138,9 @@ WHERE name = 'family';
 $ownerLangBefore = (Invoke-Sql "SELECT COALESCE((SELECT pp->>'language' FROM agent.core_contexts c, jsonb_array_elements(c.metadata->'facts'->'persons') pp WHERE c.name = 'family' AND pp->>'role' = 'owner' LIMIT 1), 'de');" | Select-Object -First 1)
 
 $cases = @()
+. "$PSScriptRoot\..\build\lib\agent_cases.ps1"
 foreach ($f in (Get-ChildItem (Join-Path $RepoRoot 'tests\agent\*\cron_text_cases.json') | Sort-Object FullName)) {
-    $cases += @(([System.IO.File]::ReadAllText($f.FullName, $Utf8NoBom) | ConvertFrom-Json) | Where-Object { $_.kind -eq 'cron_text' })
+    $cases += @(Get-SuiteCases $f.FullName | Where-Object { $_.kind -eq 'cron_text' })   # samt Teil-Dateien, doppelte id wirft
 }
 if ($Id) { $cases = @($cases | Where-Object { $_.id -eq $Id }) }
 if ($cases.Count -eq 0) { throw "Keine cron_text-Faelle gefunden (Filter '$Id')." }

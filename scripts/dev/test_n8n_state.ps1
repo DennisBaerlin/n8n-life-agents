@@ -756,7 +756,7 @@ function Send-TelegramIngress {
             -Headers @{ 'X-Telegram-Bot-Api-Secret-Token' = $Secret } `
             -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) | Out-Null
     } catch {
-        if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) { throw }
+        if (-not (Test-RestTimeout $_)) { throw }
     }
     return $fire
 }
@@ -788,7 +788,7 @@ function Send-TelegramCallbackIngress {
             -Headers @{ 'X-Telegram-Bot-Api-Secret-Token' = $Secret } `
             -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) | Out-Null
     } catch {
-        if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) { throw }
+        if (-not (Test-RestTimeout $_)) { throw }
     }
 }
 

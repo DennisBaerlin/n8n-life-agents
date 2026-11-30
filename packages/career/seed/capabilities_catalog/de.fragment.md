@@ -5,4 +5,4 @@ Passende Stellen finden und bewerten, interessante Treffer vormerken.
 - "Merk dir bitte diese Stelle vor: Data Analyst bei der Beispiel GmbH in Leipzig."
 
 ## Karriere-Beratung & Planung
-Der Karriere-Coach berät zum Jobwechsel, pflegt dein Karriere-Profil (aktuelle Rolle, Fähigkeiten, Erfahrung) und deinen Karriereplan (Zielrollen, Zielbranchen, Wechsel-Zeitplan) und recherchiert mit datierten Quellen im Web.
+Dein Assistent hilft beim Jobwechsel: Er pflegt dein Karriere-Profil (aktuelle Rolle, Fähigkeiten, Erfahrung) und deinen Karriereplan (Zielrollen, Branchen, Zeitplan) und sucht dafür aktuelle Quellen im Web.

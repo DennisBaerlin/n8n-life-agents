@@ -1574,6 +1574,27 @@ repos:
         pass_filenames: false
         files: ^scripts/(dev/session_watch(_test)?|lib/session_watch)\.ps1$
 
+      - id: lage-test
+        name: lage_test (situation report injected into /coordinate and /leitung - locks and merge order from the state file, size warning, lead extras; always exit 0; read-only; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lage_test.ps1
+        pass_filenames: false
+        files: ^scripts/dev/lage(_test)?\.ps1$
+
+      - id: new-brief-test
+        name: new_brief_test (standard part of a sub-session brief - base commit, lead id, free container names and ports, pointer to /unter-session; read-only; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/new_brief_test.ps1
+        pass_filenames: false
+        files: ^scripts/(dev/new_brief(_test)?|lib/substrate_reservations)\.ps1$
+
+      - id: push-branch-test
+        name: push_branch_test (lead push of a branch - refuses dirty folder, running push, push lock, missing stamp, main/tags; own test containers; full log; runs only after success; throwaway repo and remote, no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/push_branch_test.ps1
+        pass_filenames: false
+        files: ^scripts/(dev/push_branch(_test)?|lib/(substrate_reservations|git_sandbox))\.ps1$
+
       - id: scheduled-task-check-test
         priority: 10
         name: scheduled_task_check_test (a repo task without the shared final-step reference or with an old notification block is reported; foreign tasks are skipped; no Docker)

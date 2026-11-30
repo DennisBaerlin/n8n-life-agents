@@ -1,0 +1,153 @@
+﻿# ui_text_review.ps1 -- Laien-Pruefung von Nutzer-Texten (Skill /ui-task, Zeile Bot-Texte): welche Dateien Nutzer-Texte sind,
+# was sich zwischen zwei Staenden daran aendert, und ob ein Push von Laien-Pruefstempeln gedeckt ist.
+# Nutzer laden: scripts/ui_text_review_stamp.ps1 (Stempel), scripts/dev/build_text_review.ps1 (Text-Vorschau),
+# scripts/privacy_outgoing.ps1 -Check (Sperre vor jedem Push). Test: scripts/dev/ui_text_review_stamp_test.ps1.
+#
+# Nutzer-Texte = der Textkatalog (feste Nutzertexte stehen nur dort, ui_literal_lint; auch die Mini-App liest ihn) und die
+# Vorlagen der Bild-Karten (ohne die erzeugten Farben tokens.mjs und die Beispieldaten). Mini-App-, Wizard- und Doku-Dateien haben
+# ihren eigenen Ablauf in /ui-task bzw. /docs-task.
+# Stempel: .local/ui_text_review_stamps/<commit>.json im Haupt-Checkout, {commit, base, ...}. Ein Stempel deckt jeden Commit X mit
+# base < X <= commit. Merge-Commits zaehlen nur, wenn ihr kombinierter Diff (--cc, also eine Konflikt-Aufloesung) Nutzer-Texte aendert.
+
+function Test-UiTextPath([string]$Path) {
+    if ($Path -match '^packages/[^/]+/locales/[^/]+\.json$') { return $true }
+    return $Path -match '^packages/core/build/cards/' -and $Path -notmatch '^packages/core/build/cards/(tokens\.mjs$|examples/)'
+}
+
+function Get-UiTextStampDir([string]$MainRoot) { Join-Path $MainRoot '.local\ui_text_review_stamps' }
+
+function Invoke-UiTextGit([string]$RepoRoot, [string[]]$GitArgs) {
+    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $out = @(& git -C $RepoRoot -c core.quotepath=off @GitArgs 2> $null) } finally { $ErrorActionPreference = $prev }
+    $out
+}
+
+# $true, wenn $A Vorfahre von $B ist oder gleich.
+function Test-UiTextAncestor([string]$RepoRoot, [string]$A, [string]$B) {
+    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { & git -C $RepoRoot merge-base --is-ancestor $A $B 2> $null } finally { $ErrorActionPreference = $prev }
+    return $LASTEXITCODE -eq 0
+}
+
+function Read-UiTextStamps([string]$MainRoot) {
+    $u8 = New-Object System.Text.UTF8Encoding($false)
+    foreach ($f in @(Get-ChildItem -LiteralPath (Get-UiTextStampDir $MainRoot) -Filter '*.json' -File -ErrorAction SilentlyContinue)) {
+        try { $s = [System.IO.File]::ReadAllText($f.FullName, $u8) | ConvertFrom-Json } catch { continue }
+        if ($s.commit -match '^[0-9a-f]{40}$' -and $s.base -match '^[0-9a-f]{40}$') { $s }
+    }
+}
+
+# Ausgangsstand der Pruefung fuer $Head: der juengste gestempelte Vorfahre (die Pruefung setzt dort fort), sonst der Abzweig vom
+# veroeffentlichten main (origin/main zuerst: ein lokal schon vorgespultes main enthielte die ungepruefften Commits selbst).
+# So muss ein Bericht genau die Text-Aenderungen seit dem letzten Stempel abdecken, nie weniger.
+function Get-UiTextReviewBase([string]$RepoRoot, [string]$MainRoot, [string]$Head) {
+    $best = $null
+    foreach ($s in @(Read-UiTextStamps $MainRoot)) {
+        if ($s.commit -eq $Head -or -not (Test-UiTextAncestor $RepoRoot $s.commit $Head) -or -not (Test-UiTextStampValid $RepoRoot $MainRoot $s)) { continue }
+        if (-not $best -or (Test-UiTextAncestor $RepoRoot $best $s.commit)) { $best = $s.commit }
+    }
+    if ($best) { return $best }
+    foreach ($ref in 'origin/main', 'main') {
+        $mb = [string](@(Invoke-UiTextGit $RepoRoot @('merge-base', $Head, $ref)) | Select-Object -First 1)
+        if ($mb) { return $mb.Trim() }
+    }
+    throw "Kein Ausgangsstand fuer $Head (weder Stempel noch main)."
+}
+
+function Get-UiTextJsonMap([string]$RepoRoot, [string]$Rev, [string]$Path) {
+    $map = [ordered]@{}
+    $raw = (Invoke-UiTextGit $RepoRoot @('show', "${Rev}:$Path")) -join "`n"
+    if (-not $raw.Trim()) { return $map }
+    foreach ($p in ($raw | ConvertFrom-Json).PSObject.Properties) { $map[$p.Name] = [string]$p.Value }
+    return $map
+}
+
+# Aenderungen an Nutzer-Texten zwischen $Base und $Head: je deutscher Katalog-Schluessel {file, key, before, after}, jede andere
+# Datei (andere Sprachen, Karten-Vorlagen) nur als Pfad in files. Reihenfolge stabil (Datei, Schluessel), damit der Hash vergleichbar ist.
+function Get-UiTextChanges([string]$RepoRoot, [string]$Base, [string]$Head) {
+    $files = @(Invoke-UiTextGit $RepoRoot @('diff', '--name-only', '--no-renames', $Base, $Head) | Where-Object { Test-UiTextPath $_ } | Sort-Object)
+    $keys = @(); $other = @()
+    foreach ($f in $files) {
+        if ($f -notmatch '/locales/de\.json$') { $other += $f; continue }
+        $a = Get-UiTextJsonMap $RepoRoot $Base $f
+        $b = Get-UiTextJsonMap $RepoRoot $Head $f
+        foreach ($k in @(@($a.Keys) + @($b.Keys) | Sort-Object -Unique)) {
+            $before = if ($a.Contains($k)) { $a[$k] } else { $null }
+            $after = if ($b.Contains($k)) { $b[$k] } else { $null }
+            if ($before -cne $after) { $keys += [pscustomobject]@{ file = $f; key = $k; before = $before; after = $after } }
+        }
+    }
+    [pscustomobject]@{ keys = $keys; files = $other }
+}
+
+# Fingerabdruck einer Aenderungsmenge; Text-Vorschau und Stempel muessen denselben haben.
+function Get-UiTextChangesHash($Changes) {
+    # Eigene Form statt ConvertTo-Json: 5.1 und 7 maskieren Zeichen verschieden, und Hashtables ordnet pwsh je Prozess zufaellig;
+    # Vorschau und Stempel liefen dann unter verschiedenen Fingerabdruecken. Steuerzeichen trennen, [char]0 steht fuer "fehlt".
+    $rec = @($Changes.keys | ForEach-Object {
+            (@($_.file, $_.key, $_.before, $_.after) | ForEach-Object { if ($null -eq $_) { [string][char]0 } else { $_ } }) -join [char]0x1f
+        }) + @($Changes.files | ForEach-Object { "file$([char]0x1f)$_" })
+    $canon = $rec -join [char]0x1e
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    -join ($sha.ComputeHash((New-Object System.Text.UTF8Encoding($false)).GetBytes($canon)) | ForEach-Object { $_.ToString('x2') })
+}
+
+# Commits eines Bereichs ($Revs wie fuer git rev-list, z. B. "<tip> --not --remotes=origin" oder "base..head"), die Nutzer-Texte
+# aendern (volle Hashes). Bereich statt Hash-Liste: Sammel-Pushes tragen Hunderte Commits, als Argumente stiesse das an die
+# Windows-Grenze von 32K Zeichen, und ueber stdin haengt PowerShell 5.1 ein CR an jeden Hash. --cc: bei Merges nur Konflikt-Aufloesungen.
+function Get-UiTextCommits([string]$RepoRoot, [string[]]$Revs) {
+    $withText = @(); $cur = $null
+    foreach ($line in @(Invoke-UiTextGit $RepoRoot (@('log', '--cc', '--format=@%H', '--name-only') + $Revs))) {
+        if ($line -match '^@([0-9a-f]{40})$') { $cur = $Matches[1] }
+        elseif ($cur -and (Test-UiTextPath $line) -and $withText -notcontains $cur) { $withText += $cur }
+    }
+    $withText
+}
+
+# Meldungszeilen eines Berichts des Pruef-Agenten. Erkennungszeichen ist das feste Ende "Sicherheit: hoch|mittel|niedrig"
+# (Format: .claude/agents/ui-review.md), nicht der Zeilenanfang: Der Agent beginnt Meldungen nicht immer mit "Regel".
+function Get-UiTextReportFindings([string[]]$Lines) {
+    @($Lines | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^Regel\b' -or $_ -match 'Sicherheit:\s*(hoch|mittel|niedrig)\b' })
+}
+
+# Grund, warum ein Bericht des Pruef-Agenten (Zeilen) noch keinen Stempel traegt; '' = vollstaendig. Format: .claude/agents/ui-review.md.
+function Get-UiTextReportProblem([string[]]$Lines) {
+    $lines = @($Lines | ForEach-Object { $_.Trim() })
+    if (-not ($lines | Where-Object { $_ -match '^Gepr(ü|ue)ft:' })) { return "ohne Zeile 'Geprueft:' (Ausgabe des Pruef-Agenten)" }
+    $findings = @(Get-UiTextReportFindings $lines)
+    if ($findings.Count -eq 0 -and -not ($lines -contains 'Keine Meldung.')) { return "ohne Meldungen und ohne 'Keine Meldung.'" }
+    $open = @($findings | Where-Object { $_ -notmatch '(→|->)\s*(behoben|begr(ü|ue)ndet:\s*\S.*)$' })
+    if ($open.Count -gt 0) { return "$($open.Count) Meldung(en) ohne '-> behoben' oder '-> begruendet: <Grund>'" }
+    return ''
+}
+
+function Get-UiTextFileHash([string]$Path) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    -join ($sha.ComputeHash([System.IO.File]::ReadAllBytes($Path)) | ForEach-Object { $_.ToString('x2') })
+}
+
+# Ein Stempel zaehlt nur, wenn er nachrechenbar ist: Der Fingerabdruck passt zur echten Text-Aenderung base..commit, und der
+# mitgespeicherte Bericht <commit>.report.md passt zum Hash und ist vollstaendig. Eine von Hand angelegte Datei deckt so nichts.
+# Schreibschutz des Ordners: dev_cycle_guard (wie bei den Datenschutz-Stempeln).
+function Test-UiTextStampValid([string]$RepoRoot, [string]$MainRoot, $Stamp) {
+    $changes = Get-UiTextChanges $RepoRoot $Stamp.base $Stamp.commit
+    if ($Stamp.PSObject.Properties['net_unchanged'] -and $Stamp.net_unchanged -eq $true) { return $changes.keys.Count -eq 0 -and $changes.files.Count -eq 0 }
+    if ([string]$Stamp.changes_sha256 -ne (Get-UiTextChangesHash $changes)) { return $false }
+    $report = Join-Path (Get-UiTextStampDir $MainRoot) "$($Stamp.commit).report.md"
+    if (-not (Test-Path -LiteralPath $report) -or [string]$Stamp.report_sha256 -ne (Get-UiTextFileHash $report)) { return $false }
+    return (Get-UiTextReportProblem @([System.IO.File]::ReadAllLines($report, (New-Object System.Text.UTF8Encoding($false))))) -eq ''
+}
+
+# Ausgehende Commits mit Nutzer-Texten, die kein gueltiger Stempel deckt (kurze Hashes). Leer = frei.
+function Get-UiTextUncovered([string]$RepoRoot, [string]$MainRoot, [string[]]$Revs, [string]$Tip) {
+    $withText = @(Get-UiTextCommits $RepoRoot $Revs)
+    if ($withText.Count -eq 0) { return }
+    $stamps = @(Read-UiTextStamps $MainRoot | Where-Object { (Test-UiTextAncestor $RepoRoot $_.commit $Tip) -and (Test-UiTextStampValid $RepoRoot $MainRoot $_) })
+    foreach ($c in $withText) {
+        $covered = $false
+        foreach ($s in $stamps) {
+            if ((Test-UiTextAncestor $RepoRoot $c $s.commit) -and -not (Test-UiTextAncestor $RepoRoot $c $s.base)) { $covered = $true; break }
+        }
+        if (-not $covered) { $c.Substring(0, 8) }
+    }
+}

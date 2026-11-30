@@ -1,11 +1,11 @@
 ---
 name: ui-task
-description: Gemeinsamer Ablauf für jede sichtbare Änderung an einer Oberfläche (Mini-App, Doku-Seite, Wizard, Mac-App) – Vorher/Nachher, Freigabe, Vorschau hell und dunkel, Prüf-Agent, Markierungen des Owners, Okay vor dem Merge; /mini-app-task und /docs-task ergänzen. Args = die Aufgabe.
+description: Ablauf für jede sichtbare Änderung (Mini-App, Doku-Seite, Wizard, Mac-App) und jeden Nutzer-Text – Vorher/Nachher, Freigabe, Vorschau, Laien-Prüfung, Markierungen, Okay vor dem Merge; /mini-app-task und /docs-task ergänzen. Args = die Aufgabe.
 ---
 
 # Oberflächen-Aufgabe (`/ui-task`)
 
-Ein Ablauf für alles mit Oberfläche. Regeln stehen in `docs/reference/ui.md`, Farben in `config/ui.tokens.json`. Das Repo ist öffentlich: Vorschau und Beispiele nur mit erfundenen Werten. Lies zusätzlich den Skill deiner Oberfläche (`/mini-app-task`, `/docs-task`).
+Ein Ablauf für alles mit Oberfläche und für jeden Text, den Nutzer lesen. Regeln stehen in `docs/reference/ui.md`, Farben in `config/ui.tokens.json`. Das Repo ist öffentlich: Vorschau und Beispiele nur mit erfundenen Werten. Lies zusätzlich den Skill deiner Oberfläche (`/mini-app-task`, `/docs-task`).
 
 ## 1. Was gilt für diese Änderung
 
@@ -15,6 +15,7 @@ Ein Ablauf für alles mit Oberfläche. Regeln stehen in `docs/reference/ui.md`, 
 | Wizard / Mac-App | Pflicht | Pflicht | ja | Pflicht | keine |
 | Doku-Seite: Aussehen, Layout, Farben | nein | Pflicht | nein | Pflicht | keine |
 | Doku-Seite: nur Text | nein (`/docs-task`) | nein | nein | nein | keine |
+| Bot-Texte (Nachrichten, Karten, Knöpfe, Erinnerungen) | Pflicht | Text-Vorschau | ja | Pflicht | Laien-Stempel (§5) |
 
 Eine neue Oberfläche lässt `ui_token_lint` erst durch, wenn sie in `scripts/lib/ui_tokens.ps1` eingetragen ist.
 
@@ -29,6 +30,7 @@ Einfache Worte, je Bildschirm, konkrete erfundene Werte:
 
 - Die kleinste Änderung, die das Ziel trifft; verworfene Alternativen in einem Satz. Kein Umbau.
 - Frühere Beschlüsse nicht still kippen. Stelle vorher fest, ob `docs/reference/ui.md` eine Regel dazu hat.
+- **Bot-Texte:** je Nachricht „wann kommt das“ (ungefragt?), „wer sieht es“, Text vorher/nachher; erster Satz nach Regel 22 in `docs/reference/ui.md`.
 - Tabelle und Text reichen dem Owner nicht zur Entscheidung: Lege jede sichtbare Änderung als Vergleich vor, links die bisherige Darstellung, rechts die neue, jede Abweichung markiert, nie in Farben der Oberfläche. Mini-App: `.\scripts\dev\build_ui_compare.ps1 -Name <kurzname> -Patch .local\ui_review\<kurzname>\patch.js` (der Patch simuliert den Vorschlag auf erfundenen Daten, ohne die App-Fläche zu ändern), dann `preview_start` mit `ui-compare`. Wizard, Mac-App und Doku-Seite: bis es dort ein Werkzeug gibt, dieselbe Form von Hand. Frag erst danach nach dem Ja.
 - **Zustands-Matrix vor jeder Vorlage** von Texten, Knöpfen, Vorschlägen oder Beispielsätzen: jede Zeile gegen jeden Zustand prüfen, in dem ein Nutzer sie sehen kann, nicht nur den Glücksfall. Achsen: Rolle (Owner, Erwachsener, Kind, unbekannt), Einrichtungsstand (Haushalt offen, Bereiche offen oder übersprungen), leere Daten, Paket nicht installiert oder inaktiv, Privat- oder Gruppenchat, Wiederholung (derselbe Vorschlag jeden Tag, alter Knopf später angetippt). Die Matrix steht in der Vorlage, Stolpersteine mit Lösung. **Belegen, nicht annehmen:** Ein Zustand zählt erst, wenn er im Code belegt ist (der Bot läuft zum Beispiel nur im Privatchat: `Private chat?` am Orchestrator-Eingang); eine erfundene Achse streichen. Danach prüft ein frischer Opus-Prüfer genau diesen Maßstab (nur Vorlage und Achsenliste, nicht die Herleitung). Abnahme-Fälle decken auch die Nicht-Glücksfälle ab.
 - Warte auf ein klares Ja. Fragen laufen über die Leitung (`/coordinate` §5), außer der Owner schreibt in dieser Session.
@@ -43,6 +45,8 @@ Vor der Änderung den Stand festhalten, danach erneut:
 ```
 
 Doku-Seite: erst `.\scripts\build_site.ps1`, dann zusätzlich `-Surface site -Pages index.html,docs/<seite>.html`. Andere Oberflächen sind dort noch nicht eingebaut (Wizard: mit seinem Bau).
+
+Bot-Texte: nach dem Commit `.\scripts\dev\build_text_review.ps1 -Name <kurzname>`, dann je Nachricht „Wann“ und „Wer“ ausfüllen.
 
 Erfundene Werte kommen aus dem Datenmodell der Oberfläche; ein neuer Zustand kommt dort zuerst hinein. Live-Daten kommen nie auf eine Vorschau: Echte Formen nur lesend, Zahlen und Namen neu erfinden, die Eigenschaft behalten (`tests/fixtures/README.md`).
 
@@ -59,11 +63,15 @@ Ist der Owner am Rechner, prüfst du im Browser-Bereich (`preview_start`, Handyb
 - [ ] Texte gegengelesen (`get_page_text`), Aussagen gegen die Quelle.
 - [ ] `.\scripts\ui_token_lint.ps1` grün. Die Liste darf nur schrumpfen.
 
-## 5. Prüf-Agent (Mini-App, Wizard)
+## 5. Prüf-Agent (Mini-App, Wizard, Bot-Texte)
 
 Vor der ersten Vorschau einmal, danach nur, wenn sich die Struktur ändert: Agent `ui-review` mit dem Ordner `.local/ui_review/<kurzname>/nachher/` und einem Satz, was sich geändert hat.
 
-Der Agent liest mit frischem Blick und meldet nur. Jede Meldung beheben oder in einem Satz begründen, warum nicht; das Ergebnis mit in die Vorschau-Nachricht. Bewusste Ausnahme von „keine Subagenten zum Gegenprüfen“: Den Laientest besteht niemand, der die Wörter aus dem Bau kennt. Modelle finden dabei nicht alles und melden auch Falsches. Er ersetzt den Owner also nicht.
+Der Agent liest mit frischem Blick und meldet nur. Jede Meldung beheben oder in einem Satz begründen, warum nicht; das Ergebnis mit in die Vorschau-Nachricht. Gilt auch für Beispiel-Texte (Regeln, Vorlagen).
+
+**Laien-Stempel (Pflicht bei Änderung an `locales/*.json` oder Karten-Vorlagen):** Ausgabe nach `bericht.md`, je Meldung `→ behoben` oder `→ begründet: <Grund>`. Nach Korrekturen Commit, Vorschau neu, Agent erneut, dann `.\scripts\ui_text_review_stamp.ps1 -Dir .local\ui_review\<kurzname>\nachher` (eigener Aufruf vor dem Push, Regeln im Kopf).
+
+Bewusste Ausnahme von „keine Subagenten zum Gegenprüfen“: Den Laientest besteht niemand, der die Wörter aus dem Bau kennt. Modelle finden dabei nicht alles und melden auch Falsches. Er ersetzt den Owner also nicht.
 
 ## 6. Vorschau zeigen
 
@@ -98,7 +106,7 @@ Auf einer Vorschau-Seite (Reserve) liest du nach „fertig“ mit `read_comments
 ## 8. Okay und Abschluss
 
 - Das Okay gilt für genau einen Commit. Ändert sich danach etwas Sichtbares, gibt es eine neue Vorschau.
-- Bericht an die Leitung: Branch, Commit, Okay des Owners mit Datum, Runden, Meldungen des Prüf-Agenten, was ungeprüft blieb.
+- Bericht an die Leitung: Branch, Commit, Okay des Owners mit Datum, Runden, Meldungen des Prüf-Agenten, Laien-Stempel, was ungeprüft blieb.
 - Gab es eine Vorschau-Seite, sie zum Löschen vorschlagen: Der Owner bestätigt jedes `delete_artifact` selbst. `.local/ui_review/<kurzname>/` entfernen, Vorschau-Server stoppen.
 - Kein Push auf `main`, kein Tag. Die Leitung merged erst nach dem Okay.
 - Haben sich Farben geändert: Abgleich der privaten Design-Vorlage laut Memory `design-vorlage`.

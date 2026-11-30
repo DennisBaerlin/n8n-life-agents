@@ -11,9 +11,8 @@
 --   (C) finance-Nachlass-Feld-Gaps guarded (aus estate.fn_gap_report -> doppel-guardet): finance aktiv +
 --       Police/Konto mit offenen Nachlass-Feldern -> ein Singleton-Alert finance_gaps;
 --       finance absent -> kein Alert, kein Crash (graceful degradation).
---   (D) Digest-Paritaet zum finance-Advisor: der digest traegt seinen vollen Satz strukturierter Felder (estate-
---       spezifisch) + das paket-gerenderte 'text'-Feld (Generik-Vertrag) — voller
---       Regressionsnetz-Assert wie der finance-Digest-Test. RAISE-frei (der ganze DO-Block laeuft durch).
+--   (D) Kein digest (own_review_cron: der Quartals-Cron sendet estate nicht, die Register-Luecken zeigt
+--       estate_overview); RAISE-frei (der ganze DO-Block laeuft durch).
 --   (E) Empirischer Scope-Fan-out: estate_overview hat keine core.context_scopes-Zeile ->
 --       agent.fn_context_persons('estate_overview') ist leer -> die Eval-Faecherung laeuft household
 --       (person_id NULL), nie per_user-suffigiert. Dazu Kern-Engine-Latch: core.fn_advisor_review_evaluate
@@ -25,9 +24,7 @@ DO $$
 DECLARE
   r          jsonb;
   w          jsonb;
-  v_dig      jsonb;
   v_n        int;
-  v_key      text;
 BEGIN
   -- ---------- Fixture: 2 Erwachsene + 1 Kind (family projiziert -> agent.persons) ----------
   INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
@@ -55,9 +52,8 @@ BEGIN
   r := estate.fn_advisor_review('estate');
   IF jsonb_array_length(r->'alerts') <> 0 THEN
     RAISE EXCEPTION 'FAIL [0 nicht begonnen -> 0 Alerts]: %', r->'alerts'; END IF;
-  IF r->'digest' IS NULL THEN RAISE EXCEPTION 'FAIL [0 Digest bleibt]'; END IF;
   UPDATE estate.onboarding_state SET status = 'completed' WHERE section_key = 'documents';
-  RAISE NOTICE 'PASS [0] nicht begonnen -> keine Mahnung; Digest bleibt';
+  RAISE NOTICE 'PASS [0] nicht begonnen -> keine Mahnung';
 
   -- ============================================================
   -- (A) Staleness je Erwachsenem
@@ -73,12 +69,11 @@ BEGIN
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') a
              WHERE a->>'metric_key' = 'review_staleness:lena') THEN
     RAISE EXCEPTION 'FAIL [A frischer Review von lena darf NICHT feuern]'; END IF;
-  -- Zahlen im Return: 1 ueberfaellig; bestaetigte Reviews zaehlen nur Erwachsene (ein Kinder-Datensatz zaehlt nicht)
-  INSERT INTO estate.person_records (person_id, last_reviewed_at) VALUES ('kid', now());
+  -- Ein ueberfaelliger Kinder-Datensatz mahnt nicht: Staleness gilt nur fuer Erwachsene.
+  INSERT INTO estate.person_records (person_id, last_reviewed_at) VALUES ('kid', now() - interval '400 days');
   r := estate.fn_advisor_review('estate');
-  IF (r->'digest'->>'stale_review_count')::int IS DISTINCT FROM 1 OR (r->'digest'->>'reviews_recorded')::int IS DISTINCT FROM 2
-     OR (r->'digest'->>'adults_total')::int IS DISTINCT FROM 2 THEN
-    RAISE EXCEPTION 'FAIL [A Zahlen]: %', r->'digest'; END IF;
+  SELECT count(*) INTO v_n FROM jsonb_array_elements(r->'alerts') a WHERE a->>'kind' = 'staleness';
+  IF v_n <> 1 THEN RAISE EXCEPTION 'FAIL [A Kind]: % Staleness-Alert(s) statt 1 (alerts=%)', v_n, r->'alerts'; END IF;
   DELETE FROM estate.person_records WHERE person_id = 'kid';
   RAISE NOTICE 'PASS [A] Staleness feuert per ueberfaelligem Erwachsenen, nicht bei frischem Review';
 
@@ -124,9 +119,7 @@ BEGIN
   r := estate.fn_advisor_review('estate');
   SELECT count(*) INTO v_n FROM jsonb_array_elements(r->'alerts') a WHERE a->>'kind' = 'finance_gap';
   IF v_n <> 0 THEN RAISE EXCEPTION 'FAIL [C graceful ohne finance]: finance_gap-Alert trotz absentem finance (%)', v_n; END IF;
-  IF (r->'digest'->>'finance_status') <> 'absent' THEN
-    RAISE EXCEPTION 'FAIL [C finance_status]: % statt absent', r->'digest'->>'finance_status'; END IF;
-  RAISE NOTICE 'PASS [C] finance absent -> kein finance-Alert, digest finance_status=absent (graceful)';
+  RAISE NOTICE 'PASS [C] finance absent -> kein finance-Alert (graceful)';
 
   -- finance aktiv + Police/Konto mit offenen Nachlass-Feldern -> Singleton finance_gaps.
   INSERT INTO core.package_registry (package, status) VALUES ('finance', 'active')
@@ -144,24 +137,14 @@ BEGIN
   RAISE NOTICE 'PASS [C] finance aktiv + offene Nachlass-Felder -> Singleton finance_gaps (guarded)';
 
   -- ============================================================
-  -- (D) Digest-Paritaet + RAISE-frei
+  -- (D) Kein digest
   -- ============================================================
-  v_dig := r->'digest';
-  IF jsonb_typeof(v_dig) <> 'object' THEN RAISE EXCEPTION 'FAIL [D digest kein Objekt]: %', v_dig; END IF;
-  IF COALESCE((v_dig->'lines')::text,'') = '' THEN RAISE EXCEPTION 'FAIL [D digest.text leer]: %', v_dig; END IF;
-  -- Voller strukturierter Feld-Satz (Regressionsnetz wie der finance-Digest-Assert; estate-spezifisch):
-  FOR v_key IN SELECT unnest(ARRAY['adults_total','reviews_recorded','stale_review_count',
-                                   'directive_gap_count','register_gap_count','finance_gap_count',
-                                   'finance_status','lines'])
-  LOOP
-    IF NOT (v_dig ? v_key) THEN RAISE EXCEPTION 'FAIL [D digest-Feld % fehlt]: %', v_key, v_dig; END IF;
-  END LOOP;
-  IF (v_dig->>'adults_total')::int <> 2 THEN RAISE EXCEPTION 'FAIL [D adults_total]: % statt 2', v_dig->>'adults_total'; END IF;
-  -- finance_gap_count zaehlt die betroffenen finance-Eintraege (Police + Konto = 2), nicht die Alerts
-  -- (der finance_gaps-Alert ist ein Singleton mit value=2 — Abschnitt (C) oben).
-  IF (v_dig->>'finance_gap_count')::int <> 2 THEN RAISE EXCEPTION 'FAIL [D finance_gap_count]: % statt 2 (Police+Konto)', v_dig->>'finance_gap_count'; END IF;
-  IF (v_dig->>'finance_status') <> 'ok' THEN RAISE EXCEPTION 'FAIL [D finance_status ok]: %', v_dig->>'finance_status'; END IF;
-  RAISE NOTICE 'PASS [D] Digest traegt vollen strukturierten Feld-Satz + gerenderten text';
+  IF r ? 'digest' THEN RAISE EXCEPTION 'FAIL [D kein digest]: %', r->'digest'; END IF;
+  -- Der finance_gaps-Singleton zaehlt die betroffenen finance-Eintraege (Police + Konto = 2) im value.
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') a
+                 WHERE a->>'metric_key' = 'finance_gaps' AND (a->>'value')::int = 2) THEN
+    RAISE EXCEPTION 'FAIL [D finance_gaps value 2]: %', r->'alerts'; END IF;
+  RAISE NOTICE 'PASS [D] kein digest, finance_gaps zaehlt Police + Konto';
 
   -- ============================================================
   -- (E) Empirischer Scope-Fan-out (household) + Kern-Engine-Latch
@@ -180,26 +163,6 @@ BEGIN
   w := core.fn_advisor_review_evaluate('estate', NULL, '{}'::jsonb);
   IF (w->>'send')::boolean THEN RAISE EXCEPTION 'FAIL [E gelatcht: 2. Lauf send=false erwartet]: %', w; END IF;
   RAISE NOTICE 'PASS [E] household-Fan-out (person_id NULL) + Engine-Latch send-once (Opus-M5)';
-
-  -- ============================================================
-  -- (F) Digest-Vollstaendigkeit ehrt auch register_gaps
-  -- ============================================================
-  -- Nur Register-Luecken offen (Bestattungswuensche fehlen beiden Erwachsenen): staleness=0 (erika NULL,
-  -- lena frisch), directive=0 (Haushalts-Urkunden decken beide), finance inaktiv -> finance_gap=0. register_gaps
-  -- emittieren keinen Alert (nur Digest-Zaehler) -> der Schluss-Satz darf dann nicht "vollstaendig/nichts zu tun"
-  -- behaupten, obwohl er "Offene Register-Luecken: N" listet.
-  UPDATE core.package_registry SET status = 'inactive' WHERE package = 'finance';
-  r := estate.fn_advisor_review('estate');
-  IF (r->'digest'->>'register_gap_count')::int = 0 THEN
-    RAISE EXCEPTION 'FAIL [F Fixture]: register_gap_count 0 -> Szenario nicht register-only'; END IF;
-  SELECT count(*) INTO v_n FROM jsonb_array_elements(r->'alerts') a
-    WHERE a->>'kind' IN ('staleness', 'directive_gap', 'finance_gap');
-  IF v_n <> 0 THEN RAISE EXCEPTION 'FAIL [F Fixture]: unerwartete Alerts (%) -> nicht register-only', r->'alerts'; END IF;
-  IF (r->'digest'->'lines')::text LIKE '%estate.advisor.digest_all_done%' THEN
-    RAISE EXCEPTION 'FAIL [F]: Digest behauptet "vollstaendig/nichts zu tun" trotz offener Register-Luecken: %', (r->'digest'->'lines')::text; END IF;
-  IF (r->'digest'->'lines')::text NOT LIKE '%estate.advisor.digest_next%' THEN
-    RAISE EXCEPTION 'FAIL [F]: Digest-Nudge "arbeiten sollen" fehlt trotz offener Luecken: %', (r->'digest'->'lines')::text; END IF;
-  RAISE NOTICE 'PASS [F] Digest-Vollstaendigkeit ehrt register_gaps (kein Widerspruch)';
 END $$;
 
 ROLLBACK;

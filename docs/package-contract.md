@@ -268,7 +268,7 @@ own-schema-scoped (`review_fn` must be `<pkg>.*`; core may bind `core.*`/`agent.
 `core.fn_advisor_review_evaluate(domain[, person_id])` dispatches over the registry (`domain → review_fn`, dynamic EXECUTE,
 `search_path=pg_catalog`, `to_regprocedure` guard) and applies the generic latch (the shared
 `core.notification_state` via `core.fn_should_notify`, `source='advisor:'||domain||COALESCE(':'||person_id,'')` — P2a person-suffix, NULL=household byte-equal) plus reconcile-GC; the two core crons (`agent.advisor.cron_drift_check`/`cron_review`) iterate the registry. The
-`review_fn` signature is **`fn(text,text,jsonb)→jsonb`** (domain, person_id, observations; P2a uniform 3-arg — finance ignores person_id=household, career uses it) returning `{alerts, digest}` where each alert and the digest
+`review_fn` signature is **`fn(text,text,jsonb)→jsonb`** (domain, person_id, observations; P2a uniform 3-arg — finance ignores person_id=household, career uses it) returning `{alerts, digest}` (`digest` optional: a domain with `own_review_cron` is not fanned out by the quarterly cron and returns none) where each alert and the digest
 carry a package-rendered `text` field (the generic crons know no package fields — they only join `text`).
 An alert may carry `acceptable: true` (a recommendation the household may keep deliberately: stored with a reason via
 `core.fn_plan_sync` `accepted` in `agent.advisor_accepted_alerts`, then left out by evaluate and read while its

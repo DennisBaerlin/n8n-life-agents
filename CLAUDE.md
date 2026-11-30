@@ -25,6 +25,7 @@ Messbares sperrt ein Wächter am Ort des Fehlers (`scripts/lib/rule_guards.ps1`,
 11. Proxmox nur über die Operator-Session; schreibende Schritte bestätigt der Owner dort.
 12. Die Sperren schützen vor Vergessen, nicht vor Absicht; Abschottung (KI-Konto, Rulesets, verwaltete Einstellungen) hat der Owner abgelehnt.
 13. Eine neue Owner-Regel wird ein Satz hier oder eine Sperre, nie nur eine Memory-Notiz.
+14. Volle Prüfläufe laufen auf GitHub, lokal nur Einzeltests (`db_test -Filter` für eigene Dateien, Commit-Haken); Ausnahme nur mit Owner-Wort.
 
 ## Projekt
 
@@ -33,10 +34,10 @@ Persönliches Multi-Agent-System auf self-hosted n8n: Telegram-Bot → `agent.or
 ## Arbeitsweise (Gotchas, die der Code nicht zeigt)
 
 - Neue Oberfläche = bestehendes Analog übernehmen (meist `finance`; Katalog `docs/package-contract.md` §8). Abweichung nur mit belegtem Grund (n8n-Quirk, DB-Gesetz, Single-User), nicht „YAGNI". Zweiter Konsument eines Sonderwegs → sofort vereinheitlichen; Core-Single-Paket-Naht → jetzt generisch.
-- Bugs, stille Falschrechnung, toter Code, Drift, wiederkehrende Werkzeug-Fehler: sofort an der Wurzel fixen. Privates Backlog `.local/BACKLOG.md` (Haupt-Checkout, nie ins Repo) nur für bewusst vertagte Features und getriggerte Entscheidungen.
+- Bugs, stille Falschrechnung, toter Code, Drift, wiederkehrende Werkzeug-Fehler: sofort an der Wurzel fixen. Privates Backlog `.local/BACKLOG.md` (Haupt-Checkout) nur für bewusst vertagte Features und getriggerte Entscheidungen.
 - Recherche vor dem Design bei unklarem Scope, Quellen verlinken. n8n-Doku vor jedem Node-Bau: n8n akzeptiert ungültige Parameter beim Publish und failt zur Laufzeit still. Fallen → `packages/CLAUDE.md` *Build-Gotchas*.
 - Daten-Integrität: DB-Constraint/Trigger ist Gesetz → `fn_*` ist atomare Durchsetzung → Tool/Prompt sind Komfort und driften. Invariante zuerst als Constraint (`.claude/rules/sql.md` *Integritäts-Konventionen*).
-- Das LLM rechnet nicht: Tool-Inputs sind minimale Roh-Werte; jede abgeleitete Größe (Rate, Zins/Tilgung, Vorzeichen, Monats-Normalisierung) berechnet eine `fn_*`/GENERATED-Spalte, kein `$fromAI`-Feld. HITL-Preview-Werte read-only aus derselben `fn` (`packages/CLAUDE.md` *Post-State-Vertrag*).
+- Das LLM rechnet nicht (Charta 5): Tool-Inputs sind Roh-Werte, Abgeleitetes (Rate, Zins/Tilgung, Vorzeichen, Monats-Normalisierung) nie als `$fromAI`-Feld. HITL-Preview-Werte read-only aus derselben `fn` (`packages/CLAUDE.md` *Post-State-Vertrag*).
 - Benennung folgt dem etablierten Standard (z. B. Flyway `V__`/`R__`); unklar → recherchieren. Surgical Changes, KISS; YAGNI begrenzt nur den Ausbaugrad, nicht Standards oder Bestands-Muster.
 - Generiertes nur per Generator: `packages/<pkg>/workflows/` via `build.ps1`, `docs/site/public/` via `build_site.ps1`, `docs/fn_catalog.md` via `gen_fn_catalog.ps1`.
 - Jeder Workflow erklärt sich über Sticky-Notes (deutsch, `Build-Sticky`: Überblick + nicht offensichtliche Stellen); bei jeder Graph-Änderung gegenlesen (`workflow_lint` prüft das Minimum).
@@ -74,12 +75,12 @@ n8n 2.49.8 · PostgreSQL 17. Der getrackte Baum ist die Source of Truth, keine I
 - Scripts-Only: n8n-API- und DB-Operationen nur über `scripts/`, nicht `Invoke-RestMethod`/`psql`/`curl` ad hoc. Routine-Skripte fährt Claude selbst; frisches System → `scripts/setup_dev_env.ps1`.
 - `.ps1` nur über das PowerShell-Tool (Bash matcht falsche Hook-Namespaces), ohne `2>&1`. Mehrzeilige Commit-Messages: Datei → `git commit -F`.
 - Eigene Test-Container je Session/Worktree: `$env:N8NTEST_CONTAINER`/`N8NTEST_PORT` und `$env:DBTEST_CONTAINER`/`DBTEST_PG_PORT` in jedem Aufruf setzen (auch `git push`); geteilte Defaults und fremde Container nicht abreißen.
-- Bezahlte LLM-Suiten und `reset_dev_instance.ps1` laufen nur im Owner-Fenster, das der Owner im Terminal öffnet (`.\scripts\grant_owner_window.ps1`, Hook `.claude/hooks/enforce_owner_window.ps1`); Claude bittet darum und empfiehlt sonst das exakte Kommando.
+- Bezahlte LLM-Suiten nur im Owner-Fenster, das der Owner im Terminal öffnet (`.\scripts\grant_owner_window.ps1`); Claude bittet darum.
 - `.claude/settings.local.json`: keine engen allow/ask/deny-Regeln (Resolver-Bug GH#27139). Hook-„ask" winkt VS Code still durch; harte Sperren = `deny`.
 
 ## Entwicklungszyklus
 
-Ein Diff, der in einen Satz passt, braucht keinen Plan. Blast-Radius-Arbeit (Liste im Skill) → `/feature`; neue Architektur/Mechanik → vorher `/arch-challenge`; parallele Sessions → `/coordinate`, „du bist die Leitung“ → `/leitung`, neue geplante Aufgabe → `docs/reference/sessions.md` *Geplante Aufgaben*. Neues Thema nach fertiger Arbeit → `/clear` oder neue Session vorschlagen (Offenes ins Memory), nicht mitten im Sprint.
+Ein Diff, der in einen Satz passt, braucht keinen Plan. Blast-Radius-Arbeit (Liste im Skill) → `/feature`; neue Architektur/Mechanik → vorher `/arch-challenge`; parallele Sessions → `/coordinate`, „du bist die Leitung“ → `/leitung`, neue geplante Aufgabe → `docs/reference/sessions.md` *Geplante Aufgaben*. Neues Thema nach fertiger Arbeit → `/clear` oder neue Session vorschlagen, nicht mitten im Sprint.
 
 ## Compact Instructions
 
@@ -89,7 +90,7 @@ Zusammenfassungen behalten: eigene Container + Ports, Übergabe-Plandatei, offen
 
 | Berührte Oberfläche | Suite | Gate |
 |---|---|---|
-| Daten-Korrektheit (`fn_*`, Schema/Trigger/View/CHECK, Migration) | `db_test.ps1` | hart, immer |
+| Daten-Korrektheit (`fn_*`, Schema/Trigger/View/CHECK, Migration) | `db_test.ps1` | hart; lokal `-Filter`, voll auf GitHub |
 | Verhalten/Routing (Modellwechsel, Prompt, Tool-Description, Orchestrator, neuer Agent) | `n8n_test` + `orch_test` + `judge_eval` | weich, Owner-Fenster |
 | Schema-Fidelity (neues Write-Tool, geändertes Payload) | `e2e_test` | gezielt, Owner-Fenster |
 | Keine (Stickies, Doku, Refactor mit identischem Output) | — | kein Test-Theater |

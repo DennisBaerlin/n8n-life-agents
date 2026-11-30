@@ -7,11 +7,12 @@
 --   ist), Kaestchen-Reihe (nur wenn fn_loan_runoff eine liefert), Rate faellt weg ab Monat; groessere letzte Rate =
 --   Satz bald abbezahlt mit Betrag, Geld-Zeile (reicht / fehlt / alles verplant; entfaellt ohne Kurs), Rate faellt weg.
 --   Knopf: Wohin mit dem Geld? (Volltilgung, oder das Geld fuer die groessere letzte Rate reicht), sonst Letzte Rate planen.
---   Eingabe p: {loan_id (Pflicht), lang (Pflicht, core.ui_languages-Code), on (Stichtag, Default heute)}.
+--   Eingabe p: {loan_id (Pflicht), lang (Pflicht, core.ui_languages-Code), on (Stichtag, Default heute; auch relativ,
+--   aufgeloest ueber core.fn_resolve_input_dates, unlesbar -> {ok:false, code:'invalid_date'})}.
 --   Rueckgabe: {ok:true, text, ask_key, ask_label, ask_data ('plan:ask:finance:loan_end:<id>'), off_label,
 --   buttons (zwei Reihen [{text, data}]: Berater-Knopf, Abschalt-Knopf 'cron_off:remind_loan_end'; fuer Antworten, die
 --   die Knoepfe als Struktur senden), note_msg (Katalog-Struktur fuer agent.fn_note_proactive_turn; Name/Kreditgeber
---   ueber 80 Zeichen oder mit '://' leer)} | {ok:false, reason:'not_found'} (Kredit unbekannt) | {ok:false,
+--   leer, wenn agent.fn_note_text_ok sie ablehnt)} | {ok:false, reason:'not_found'} (Kredit unbekannt) | {ok:false,
 --   reason:'not_ending'} (kein absehbares Ende mehr, z. B. abbezahlt oder pausiert).
 --   plpgsql: ruft weitere R__-fns (fn_loan_runoff, core.fn_ui_text).
 --   Tests: tests/db/finance/test_fn_loan_runoff_message.sql
@@ -34,7 +35,11 @@ DECLARE
     v_miss  numeric;
     v_key   text;
     v_note  jsonb;
+    v_dates jsonb;
 BEGIN
+    v_dates := core.fn_resolve_input_dates(p, ARRAY['on']);
+    IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
+    p := v_dates->'p';
     r := finance.fn_loan_runoff(v_id, COALESCE((p->>'on')::date, core.fn_today()));
     IF r IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason',
@@ -86,9 +91,8 @@ BEGIN
     END IF;
     v_key := CASE WHEN v_final AND NOT (r->>'free_eur' IS NOT NULL AND (r->>'final_missing_eur')::numeric <= 0)
                   THEN 'finance.dialog.loan_end_btn_final' ELSE 'finance.dialog.loan_end_btn_full' END;
-    -- Gedaechtnis: agent.fn_note_proactive_turn verwirft den ganzen Eintrag bei einem String ueber 80 Zeichen oder mit '://'
-    IF length(COALESCE(r->>'name', '')) > 80 OR position('://' IN COALESCE(r->>'name', '')) > 0
-       OR length(COALESCE(r->>'lender', '')) > 80 OR position('://' IN COALESCE(r->>'lender', '')) > 0 THEN
+    -- Gedaechtnis: agent.fn_note_proactive_turn verwirft den ganzen Eintrag, wenn ein String die Merker-Regel verletzt
+    IF NOT agent.fn_note_text_ok(COALESCE(r->>'name', '')) OR NOT agent.fn_note_text_ok(COALESCE(r->>'lender', '')) THEN
         SELECT jsonb_agg(CASE WHEN e->'params' ? 'name'
                               THEN jsonb_set(jsonb_set(e, '{params,name}', to_jsonb(''::text)), '{params,lender}', to_jsonb(''::text))
                               ELSE e END)

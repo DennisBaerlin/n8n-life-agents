@@ -174,6 +174,8 @@ BEGIN
   IF m IS DISTINCT FROM '{"ok": false, "reason": "not_ending"}'::jsonb THEN RAISE EXCEPTION 'FAIL [5c] pausiert: %', m; END IF;
   m := finance.fn_loan_runoff_message('{"loan_id": 999999, "lang": "de"}');
   IF m IS DISTINCT FROM '{"ok": false, "reason": "not_found"}'::jsonb THEN RAISE EXCEPTION 'FAIL [5d] unbekannt: %', m; END IF;
-  RAISE NOTICE 'PASS [5] Gedaechtnis, Knopf-Reihen, pausiert, unbekannt';
+  m := finance.fn_loan_runoff_message('{"loan_id": 999999, "lang": "de", "on": "kein Datum"}');
+  IF m->>'ok' <> 'false' OR m->>'code' IS DISTINCT FROM 'invalid_date' THEN RAISE EXCEPTION 'FAIL [5e] Stichtag unlesbar: %', m; END IF;
+  RAISE NOTICE 'PASS [5] Gedaechtnis, Knopf-Reihen, pausiert, unbekannt, Stichtag unlesbar';
 END $$;
 ROLLBACK;

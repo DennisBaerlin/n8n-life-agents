@@ -6,6 +6,13 @@
 --   p: {chat_id, agent ('agent.<x>' oder 'orchestrator'), via ('agent.<x>', nur Router: der Agent, dem die Nachricht gehoert), msg:[{kind:'tpl', value, params}]}. Ungueltig oder Tabelle fehlt: no-op, nie RAISE.
 --   RUECKGABE {ok:true, recorded}. Tests: tests/db/core/test_fn_note_proactive_turn.sql
 -- ============================================================
+-- agent.fn_note_text_ok: darf ein String-Wert in den Merker (die eine Regel; Nachrichten-fns, die ihre Struktur selbst
+-- bauen, fragen hier, statt die Grenze zu kopieren).
+CREATE OR REPLACE FUNCTION agent.fn_note_text_ok(p_text text)
+RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+    SELECT length(p_text) <= 80 AND position('://' in p_text) = 0;
+$$;
+
 CREATE OR REPLACE FUNCTION agent.fn_note_proactive_turn(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
@@ -27,7 +34,7 @@ BEGIN
             OR COALESCE(m->>'value', '') !~ '^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$'
             OR EXISTS (SELECT 1 FROM jsonb_each(COALESCE(m->'params', '{}'::jsonb)) e
                         WHERE NOT (jsonb_typeof(e.value) IN ('number', 'boolean')
-                                   OR (jsonb_typeof(e.value) = 'string' AND length(e.value #>> '{}') <= 80 AND position('://' in (e.value #>> '{}')) = 0)
+                                   OR (jsonb_typeof(e.value) = 'string' AND agent.fn_note_text_ok(e.value #>> '{}'))
                                    OR (jsonb_typeof(e.value) = 'object' AND e.value ? 'kind')))) THEN
         RETURN v_no;
     END IF;

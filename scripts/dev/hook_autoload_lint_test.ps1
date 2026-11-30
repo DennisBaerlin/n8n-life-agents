@@ -89,5 +89,10 @@ Test-Filter 'skip-lib ohne Grund ist rot' (New-Cfg $wide "        # skip-lib: sc
 Test-Filter 'verwaistes skip-lib ist rot' (New-Cfg $wide "        # skip-lib: scripts/lib/weg.ps1 -- alt`n") $true 'verwaist'
 Test-Filter 'skip-lib deckt die Bibliotheksdatei selbst nicht' (New-Cfg '^(packages/|scripts/probe_lint\.ps1$)' "        # skip-lib: scripts/lib/hilfe.ps1 -- nur eine andere Funktion genutzt`n") $true "$LibX nicht" $lib
 
+# --- (3) Parallel-Lauf: hat ein Haken eine priority, braucht jeder eine ---
+$pA = "      - id: a`n        priority: 0`n        entry: x`n"; $pB = "      - id: b`n        priority: 10`n        entry: x`n"; $pC = "      - id: c`n        entry: x`n"
+Test-Case 'jeder Haken mit priority ist gruen' @{ $cfg = $pA + $pB } $false ''
+Test-Case 'ein Haken ohne priority neben anderen mit priority ist rot' @{ $cfg = $pA + $pC } $true 'Haken c: keine priority'
+
 if ($fails -eq 0) { Write-Host 'PASS hook_autoload_lint_test' -ForegroundColor Green } else { Write-Host "FAIL hook_autoload_lint_test ($fails)" -ForegroundColor Red }
 exit $fails

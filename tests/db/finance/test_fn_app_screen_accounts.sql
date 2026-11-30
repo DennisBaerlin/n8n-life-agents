@@ -66,7 +66,12 @@ BEGIN
   -- Girokonto: Bruecke <= 8 Zeilen, Gehen ab / Kommen rein
   SELECT x INTO s FROM jsonb_array_elements(v->'sections') x WHERE x->'title'->'params'->'account'->>'name' = 'Girokonto Jonas';
   SELECT i INTO it FROM jsonb_array_elements(s->'items') i WHERE i->'label' = core.fn_ui_tpl('finance.app.accounts.low');
-  IF it IS NULL OR jsonb_array_length(it->'details') > 8 OR jsonb_array_length(it->'details') < 3 THEN
+  -- Gezaehlt werden die Zeilen der Bruecke (b_* und das Ergebnis), nicht das ganze Aufklappen: am Gehaltstag (Gehalt zum
+  -- Monatsletzten, heute faellig) reicht der Horizont bis zum naechsten Gehalt, der Stand kann warn werden, und davor stehen
+  -- Erklaerung und Aufgabe (fn_app_low_state_explain).
+  IF it IS NULL OR (SELECT count(*) FROM jsonb_array_elements(it->'details') d
+                     WHERE d->'label'->>'value' LIKE 'finance.app.accounts.b\_%' OR d->'label'->>'value' = 'finance.app.accounts.low_result')
+                   NOT BETWEEN 3 AND 8 THEN
     RAISE EXCEPTION 'FAIL [2c] Girokonto: Tiefster Stand mit Bruecke (3..8 Zeilen), got %', it; END IF;
   -- die Pille kommt allein aus fn_app_low_state_pill (dieselbe wie am Sparplan; „x unter dem Puffer" = short_by)
   IF it->'pill' IS DISTINCT FROM finance.fn_app_low_state_pill(finance.fn_account_low_state(

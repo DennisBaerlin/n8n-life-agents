@@ -39,11 +39,15 @@
 # wartende Gate-Executions des Ziels werden gestoppt.
 # Exit-Code = Anzahl Fehler.
 #   ... -Id oc01,oc02                                      # mehrere Faelle (unbekannte id = Abbruch vor dem Lauf)
+#   ... -Shard 2/3                                         # nur Block 2 von 3 der Faelle (Select-TestShard, scripts/lib/test_common.ps1);
+#                                                          # die festen Zusatzfaelle laufen nur ohne -Shard oder im Teil 1,
+#                                                          # die Abschluss-Pruefung thinking-loop-end in jedem Teil
 #   ... -ForceAbortId oc01                                 # Testschalter: wirft am Anfang dieses Falls (oder von draft-fail) eine
 #                                                          # Ausnahme und zeigt so den Abbruch-Pfad ohne echte Last
 # Eine Ausnahme im Fall (z. B. HTTP 500 vom Eingang unter Last) macht nur diesen Fall rot, der Lauf geht weiter.
 param(
     [string[]]$Id,
+    [string]$Shard,
     [string]$ForceAbortId,
     [int]$Timeout = 90,
     [string]$TargetWorkflow = 'agent.orchestrator.main_route',
@@ -181,6 +185,7 @@ if ($isOrch) {
 $tcFile = Join-Path $RepoRoot $CasesFile
 $allCases = [System.IO.File]::ReadAllText($tcFile, $Utf8NoBom) | ConvertFrom-Json
 $cases = @(if ($Id) { $allCases | Where-Object { $_.id -in $Id } } else { $allCases })
+$cases = @(Select-TestShard -Items $cases -Shard $Shard)
 . "$PSScriptRoot\..\lib\date_placeholder.ps1"
 $cases = @($cases | ForEach-Object { Resolve-DatePlaceholderDeep -Obj $_ })   # {{date:+30d@2}} in task/Erwartung aufloesen (Szenarien: server.js)
 # Jede genannte id muss es geben: sonst liefe ein Tippfehler still als kleinerer, gruener Lauf.
@@ -378,6 +383,8 @@ foreach ($tc in $cases) {
 
 # Die Zusatzfaelle unten setzen keinen Onboarding-Vorzustand: ohne Ruecksetzen erbten sie den des letzten Falls (z. B.
 # "onboarding": "unknown" -> der Agent antwortet nur mit "erst Haushalt").
+# Die festen Zusatzfaelle laufen je Lauf einmal: bei Teilen (-Shard) nur im Teil 1.
+$runExtras = @($cases).Count -gt 0 -and -not $Discover -and (-not $Shard -or $Shard.StartsWith('1/'))
 if (@($cases).Count -gt 0 -and -not $Discover) {
     Set-TestHouseholdOnboarding -Container $Container -Status 'completed'
     Set-TestPackageOnboarding -Container $Container -Sections $null
@@ -387,7 +394,7 @@ if (@($cases).Count -gt 0 -and -not $Discover) {
 # kommen, die Execution ist success (kein Fehler-Alarm). Einmal je Orchestrator-Lauf; Mock-Szenario mit 3 s Verzoegerung
 # (__mock_slow_answer_short__), damit die Schleife sicher mindestens einen Draft versucht.
 $extra = 0
-if ($isOrch -and -not $Discover -and @($cases).Count -gt 0) {
+if ($isOrch -and $runExtras) {
     $extra = 1
     $tc = [pscustomobject]@{ task = '__mock_slow_answer_short__' }
     Write-Host ""
@@ -422,7 +429,7 @@ if ($isOrch -and -not $Discover -and @($cases).Count -gt 0) {
 }
 
 # --- Chat-Speicher ohne Denkbloecke: mehr Tool-Runden als das Memory-Fenster, der Mock prueft die Signaturen wie die API ---
-if ($isOrch -and -not $Discover -and @($cases).Count -gt 0) {
+if ($isOrch -and $runExtras) {
     $extra++
     Write-Host ""
     Write-Host "  [memory-thinking] 7 Nachrichten mit Tool-Runde ueber das Fenster hinaus -> jede beantwortet, kein Denkblock gespeichert"
@@ -458,7 +465,7 @@ if ($isOrch -and -not $Discover -and @($cases).Count -gt 0) {
 # Mock-Szenario __mock_two_tool_rounds__: der Router ruft agent.finance zweimal nacheinander, dann das Signal. Rot, wenn n8n nur die
 # letzte Runde speichert. Den Abbruch "message.toDict is not a function" (serialisiert zurueckgespielte Runden) loest der
 # Attrappen-Weg nicht aus, auch nicht mit Karte (docs/reference/provisioning.md *n8n-Patches*).
-if ($isOrch -and -not $Discover -and @($cases).Count -gt 0) {
+if ($isOrch -and $runExtras) {
     $extra++
     Write-Host ""
     Write-Host "  [memory-all-rounds] zwei Werkzeug-Runden in einer Nachricht -> beide im Gedaechtnis, Folge-Nachricht liest sie"
@@ -495,7 +502,7 @@ if ($isOrch -and -not $Discover -and @($cases).Count -gt 0) {
 # wirft "Max iterations (6) reached"; ihr Fehler-Ausgang fuehrt in die normale Zustell-Kette (Hinweis core.orch.step_limit)
 # und danach in "Agent error alert" (Stop and Error -> Owner-Alarm). Erwartet: Hinweis im Chat (Sprache des Absenders),
 # kein Sticker/keine Reaktion, "Denkt nach"-Schalter weg, Execution status=error mit der Limit-Meldung.
-if ($isOrch -and -not $Discover -and @($cases).Count -gt 0) {
+if ($isOrch -and $runExtras) {
     $extra++
     Write-Host ""
     Write-Host "  [step-limit] Schrittlimit erreicht -> fester Hinweis an den Nutzer, Owner-Alarm bleibt"
@@ -531,7 +538,7 @@ if ($isOrch -and -not $Discover -and @($cases).Count -gt 0) {
 # bei ~7 s eine offene Karte fuer den Chat (agent.hitl_pending) -> Pause; bei ~16 s Karte weg -> wieder Anzeige.
 # Erwartet: Draft vor der Karte, keiner waehrend der Karte (1 s Toleranz fuer einen schon unterwegs befindlichen),
 # wieder einer danach, keiner nach der Antwort (7 s nachbeobachtet), Schalter weg, Execution success.
-if ($isOrch -and -not $Discover -and @($cases).Count -gt 0) {
+if ($isOrch -and $runExtras) {
     $extra++
     Write-Host ""
     Write-Host "  [thinking-keepalive] Anzeige bis zur Antwort, Pause bei offener Karte (~40 s)"
@@ -580,7 +587,7 @@ if ($isOrch -and -not $Discover -and @($cases).Count -gt 0) {
 # Paket-neutral: jedes Agent-Ziel mit postgres_select. Szenario __mock_select_no_query__ ruft postgres_select mit {}.
 # Erwartet: Execution success und das Tool-Ergebnis ist die Guard-Zeile {ok:false, error} (New-PostgresSelectToolNode),
 # kein n8n-interner Fehler ("Cannot read properties of undefined (reading 'match')").
-if (-not $isOrch -and -not $Discover -and @($cases).Count -gt 0 -and ($wfDetail.nodes | Where-Object { $_.name -eq 'postgres_select' })) {
+if (-not $isOrch -and $runExtras -and ($wfDetail.nodes | Where-Object { $_.name -eq 'postgres_select' })) {
     $extra++
     Write-Host ""
     Write-Host "  [sql-guard] postgres_select ohne query -> {ok:false, error} statt Absturz"
@@ -611,7 +618,7 @@ if (-not $isOrch -and -not $Discover -and @($cases).Count -gt 0 -and ($wfDetail.
 
 # "Denkt nach"-Schleifen enden nach dem Loeschen des Schalters: nach allen Faellen laeuft keine mehr (ein einziger
 # Sammel-Check statt bis zu 10 s je Fall).
-if ($isOrch -and -not $Discover -and @($cases).Count -gt 0) {
+if ($isOrch -and @($cases).Count -gt 0 -and -not $Discover) {   # Abschluss-Pruefung: in jedem Teil (ueber dessen Faelle)
     $extra++
     Write-Host ""
     Write-Host "  [thinking-loop-end] keine 'Denkt nach'-Schleife laeuft nach den Antworten weiter"

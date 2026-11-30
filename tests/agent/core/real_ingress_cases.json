@@ -1185,7 +1185,7 @@
     "notes": "Claim expression (agent.fn_claim_persona_sticker): Gruss ohne Werkzeug, Persona neutral = Roboter-Set; Bremse vorher geleert. Der Mock loggt den Upload als sticker_file bzw. die file_id mock_fid_<datei>."
   },
   {
-    "id": "ri72",
+    "id": "ri72", "shard_with_previous": true,
     "name": "Bot mit Gesicht: zweiter Gruss in der Bremse -> kein Sticker, Antwort normal",
     "kind": "node_ran",
     "update": "message",
@@ -1194,7 +1194,7 @@
     "text": "Hallo",
     "expected_node": "Relay compose",
     "expected_not_node": "Send sticker",
-    "notes": "Bremse je Person (core.config persona.sticker_cooldown_hours, Default 4 h) aus ri71."
+    "notes": "Sticker-Bremse je Person (persona.sticker_cooldown_hours) aus ri71."
   },
   {
     "id": "ri73",
@@ -1398,7 +1398,7 @@
     "notes": "Owner-Entscheid 2026-11-11: die DB bestimmt den Schritt (core.fn_get_next_step), das Modell formuliert nur. Relay compose entfernt NEXT_STEP vor dem Parsen, next_marker=true; 'Next step at send' liest den Schritt neu und zaehlt den Vorschlag (core.fn_claim_next_step_offer, Gruss = Tagesgrenze). Knopf = onboarding:core:household:next. Router memory signal ersetzt die Router-Zeile durch den bereinigten Text. Der Treiber leert die Vorschlags-Merker zu Beginn des Laufs; ri97 baut auf diesem Fall auf."
   },
   {
-    "id": "ri97",
+    "id": "ri97", "shard_with_previous": true,
     "name": "Naechster Schritt: zweiter Gruss am selben Tag -> Satz ohne Knopf (1x/Tag)",
     "kind": "node_ran",
     "update": "message",
@@ -1411,7 +1411,7 @@
     "forbid_keyboard": true,
     "forbid_texts": ["NEXT_STEP"],
     "post_sql": "UPDATE agent.guide_onboarding_state SET status = 'completed' WHERE section_key = 'household';",
-    "notes": "Laeuft direkt nach ri92 (Merker next_step_day gesetzt). Der Claim lehnt ab, die normale Relay-Kette sendet den Satz ohne Knopf. Hinterlaesst den Haushalt wieder completed."
+    "notes": "Merker next_step_day aus ri92. Claim lehnt ab, die Relay-Kette sendet den Satz ohne Knopf; Haushalt danach completed."
   },
   {
     "id": "ri93",

@@ -8,8 +8,10 @@ BEGIN;
 
 DO $$
 DECLARE
-  ps DATE := date_trunc('month', CURRENT_DATE - 60)::date;
-  pe DATE := (date_trunc('month', CURRENT_DATE - 60) + interval '1 month - 1 day')::date;
+  -- Erster Auszug = der Monat direkt vor dem zweiten. Aus CURRENT_DATE - 60 abgeleitet fielen beide am 30. eines Monats nach
+  -- einem 31-Tage-Monat in denselben Monat (der zweite Auszug galt dann als schon abgedeckt).
+  ps DATE := (date_trunc('month', CURRENT_DATE - 30) - interval '1 month')::date;
+  pe DATE := (date_trunc('month', CURRENT_DATE - 30) - interval '1 day')::date;
   ps2 DATE := date_trunc('month', CURRENT_DATE - 30)::date;
   pe2 DATE := (date_trunc('month', CURRENT_DATE - 30) + interval '1 month - 1 day')::date;
   v_giro INT; v_tg INT; v_tg2 INT; r_new INT; r_old INT; r_handy INT;

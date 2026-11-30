@@ -35,11 +35,12 @@
 # Voraussetzung: laufendes Substrat + enable_mock_llm.ps1 + enable_mock_telegram.ps1 liefen. Faelle: tests/agent/core/real_ingress_cases.json.
 # Seiteneffekte in der Substrat-DB: Fixture-Seed (tests/fixtures/util_seed_test_fixtures.sql), Telegram-id und Sprache der family-Personen,
 # Fall-Vorbereitungen (core.config cron_enable, agent.access_blocks, KI-Pause-Tabellen); leert Karten-Sperre, Thinking-Lease und Vorschlags-Merker.
-# Usage:  .\scripts\dev\real_ingress_test.ps1 [-Id ri01,ri02] [-Timeout 90] [-Verbose]
+# Usage:  .\scripts\dev\real_ingress_test.ps1 [-Id ri01,ri02] [-Shard 2/3] [-Timeout 90] [-Verbose]   (-Shard: Select-TestShard, test_common.ps1)
 #         -ForceAbortId ri01 = wirft am Anfang dieses Falls eine Ausnahme (zeigt den Abbruch-Pfad, ohne auf echte Last zu warten).
 # Exit-Code = Anzahl Fehler.
 param(
     [string[]]$Id,
+    [string]$Shard,
     [int]$Timeout = 90,
     [string]$ForceAbortId,
     [switch]$Verbose
@@ -252,13 +253,12 @@ function Set-MockTelegramFail($Spec, [bool]$On) {
 
 # --- Cases laden ------------------------------------------------------------------------------------
 $tcFile = Join-Path $RepoRoot 'tests\agent\core\real_ingress_cases.json'
-# Erst zuweisen, dann ueber die Variable filtern: `ConvertFrom-Json` emittiert das Array in PS 5.1 als ein
-# Pipeline-Objekt -> `| Where-Object` in derselben Pipeline filtert das ganze Array als ein Item; ueber die
-# Variable enumeriert PowerShell hingegen elementweise (wie die Geschwister-Skripte). Das fuehrende
-# _comment-Objekt (ohne id-Property) faellt ueber den expliziten Property-Check raus.
+# Erst zuweisen, dann ueber die Variable filtern: `ConvertFrom-Json` emittiert das Array in PS 5.1 als ein Pipeline-Objekt (ein
+# Where-Object dahinter saehe nur ein Item). Das fuehrende _comment-Objekt (ohne id) faellt ueber den Property-Check raus.
 $rawCases = [System.IO.File]::ReadAllText($tcFile, $Utf8NoBom) | ConvertFrom-Json
 $allCases = $rawCases | Where-Object { $_.PSObject.Properties.Name -contains 'id' }
 $cases = @(if ($Id) { $allCases | Where-Object { $_.id -in $Id } } else { $allCases })
+$cases = @(Select-TestShard -Items $cases -Shard $Shard -StickToPrevious { param($c) [bool]$c.shard_with_previous })
 # Jede genannte id muss es geben: sonst liefe ein Tippfehler still als kleinerer, gruener Lauf.
 $missing = @(foreach ($one in @($Id)) { if ($one -and $one -notin @($allCases.id)) { $one } })
 if ($missing.Count) { throw "Testfall nicht gefunden in real_ingress_cases.json: $($missing -join ', ')." }

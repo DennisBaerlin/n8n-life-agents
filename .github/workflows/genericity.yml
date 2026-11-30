@@ -666,16 +666,20 @@ jobs:
   # CLI ueberlebt jede Neuanlage des master, Sicherung in einen Ordner auf dem Rechner + Restore, doctor misst Namensraum und
   # Netz-Grenze, Deinstallation ohne und mit Daten neben einem Nachbarn (Vorher-Nachher gleich). Kern-Installation
   # (--packages none) haelt den Lauf kurz; alle Pakete prueft compose-stack-cold.
+  # Fuenf Teile auf fuenf Runnern zugleich, je mit eigener Installation (Schritte mit `if: matrix.leg`); am Stueck dauerte der
+  # Job ~28 Min. ops = Sicherung, Update-Kette, Proxy, Abbau (die Schritte bauen aufeinander auf); packages = Paket-Weg (Kern
+  # allein, career dazu, Update, Deinstallation), Sperren, Abbruch 1 und 2 (haengen an keinem anderen Schritt); watch-loop und
+  # watch-sleep = die zwei unabhaengigen Haelften des Waechters (heartbeat_e2e.sh Phase loop/sleep, fast nur Warten auf den
+  # Minuten-Zeitgeber); restart = Schlaf und Neustart des Rechners. Ein Tausch vorher bringt nichts: er legt den master ueber
+  # denselben Compose-Aufruf an wie `stack up` (lib/runtime.sh rt_master_recreate), also mit derselben Neustart-Regel.
+  # compose-stack-cold laedt die Fremd-Abbilder bewusst nicht vor: es prueft den ersten Lauf auf einem leeren Docker.
   compose-stack-ops:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    # Das neue master-Image kommt wie im Release aus einem Register (Digest in der compose.yml des Release-Baums); die Auftrags-
-    # Schritte laden es von hier.
-    services:
-      registry:
-        image: registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
-        ports:
-          - 127.0.0.1:5000:5000
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [ops, packages, watch-loop, watch-sleep, restart]
     env:
       LA_PROJECT: ci-ops
       LA_EDGE_PORT: '5890'
@@ -688,6 +692,24 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Docker Hub laesst ohne Anmeldung nur wenige Downloads je Stunde zu; die Fremd-Abbilder kommen darum aus dem Cache
+      # (scripts/ci_image_cache.ps1, Schluessel = die Pins in compose.yml).
+      - name: Fremd-Abbilder aus dem Cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/images
+          key: images-containerd-ops-${{ hashFiles('provisioning/compose/compose.yml') }}
+
+      - name: Fremd-Abbilder laden
+        shell: pwsh
+        run: ./scripts/ci_image_cache.ps1 -Dir "$env:RUNNER_TEMP/images" -Extra registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+
+      # Das neue master-Image kommt wie im Release aus einem Register (Digest in der compose.yml des Release-Baums); die Auftrags-
+      # Schritte laden es von hier. Eigener Container statt `services:`: der Abbild-Cache startet Docker neu (containerd-Speicher),
+      # ein vorher gestarteter Dienst-Container waere danach nicht mehr da.
+      - name: Register starten
+        run: docker run -d --name ci-registry -p 127.0.0.1:5000:5000 registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
 
       - name: Build master images (a = release tree, b = newer, c = broken, d = setup fails after the backup)
         run: |
@@ -812,6 +834,7 @@ jobs:
           echo "LA_PG_SUPERPW=$APP_PW" >> "$GITHUB_ENV"
 
       - name: stack install hands the answers to provision.sh in the master and reports its exit (broken file -> nothing changes)
+        if: matrix.leg == 'packages'
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/core.sh"
@@ -847,6 +870,7 @@ jobs:
       # jedem Paket-Stand (nur Kern, +career, Update mit abgeschaltetem career, nach Deinstallation) kein Workflow auf einen
       # fehlenden zeigt. Die Installation oben lief mit --packages none.
       - name: Bare core is package-neutral (no package schema, base search_path, no dangling workflow refs)
+        if: matrix.leg == 'packages'
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/core.sh"
@@ -862,6 +886,7 @@ jobs:
           test "$(pq "SELECT core.fn_package_status('{\"package\":\"estate\"}'::jsonb)->>'reason'")" = not_installed
 
       - name: Add the career package on top (the generic per-package path; finance still absent, career in both role paths)
+        if: matrix.leg == 'packages'
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/core.sh"
@@ -879,6 +904,7 @@ jobs:
           assert_no_dangling 'Kern + career'
 
       - name: Update keeps the installed set (career switched off stays off; no other package appears)
+        if: matrix.leg == 'packages'
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/core.sh"
@@ -896,6 +922,7 @@ jobs:
           assert_no_dangling 'nach dem Update'
 
       - name: Uninstall career — the core stays runnable (registry clean, no dangling workflow refs)
+        if: matrix.leg == 'packages'
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/core.sh"
@@ -909,14 +936,19 @@ jobs:
           docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
 
       - name: Pair the owner (real ingress, Telegram mock) — the update card and its tap need a paired owner
+        if: matrix.leg == 'ops' || startsWith(matrix.leg, 'watch-')
         timeout-minutes: 15
         run: bash tests/mock_telegram/pair_and_finalize.sh "$LA_PROJECT" "$RUNNER_TEMP/tgmock"
 
       - name: Watcher — a stopped master loop reaches the owner, the all-clear follows, a paused stack stays silent
+        if: startsWith(matrix.leg, 'watch-')
         timeout-minutes: 20
-        run: bash tests/mock_telegram/heartbeat_e2e.sh compose "$LA_PROJECT" "$RUNNER_TEMP/tgmock/mock_telegram.jsonl"
+        env:
+          LEG: ${{ matrix.leg }}
+        run: bash tests/mock_telegram/heartbeat_e2e.sh compose "$LA_PROJECT" "$RUNNER_TEMP/tgmock/mock_telegram.jsonl" "${LEG#watch-}"
 
       - name: Backup to a folder on the host + restore (Fund 7)
+        if: matrix.leg == 'ops'
         run: |
           set -euo pipefail
           q() { docker exec "$LA_PROJECT-postgres" psql -U postgres -d n8n -tAc "$1" | tr -d '[:space:]'; }
@@ -934,6 +966,7 @@ jobs:
           test "$(q "SELECT content FROM agent.core_contexts WHERE name = 'ci_restore_probe'")" = vorher
 
       - name: Locks — a running core blocks a second core and the start of an update
+        if: matrix.leg == 'packages'
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/core.sh"
@@ -952,6 +985,7 @@ jobs:
           test "$(docker inspect -f '{{.Config.Image}}' "$LA_PROJECT-master")" = ci-ops-master:a
 
       - name: Version jump, abort 1 — the new master image cannot be loaded (nothing changes)
+        if: matrix.leg == 'packages'
         run: |
           set -euo pipefail
           if docker exec "$LA_PROJECT-master" bash -c '. /opt/lifeagents/provisioning/lib/common.sh; . /opt/lifeagents/provisioning/lib/master_swap.sh; master_swap_begin v9.1.0 "$LA_COMPOSE_FILE" ci-ops-master:gibt-es-nicht'; then
@@ -961,6 +995,7 @@ jobs:
           test "$(docker inspect -f '{{.Config.Image}}' "$LA_PROJECT-master")" = ci-ops-master:a
 
       - name: Version jump, abort 2 — the new master image is broken (helper rolls back)
+        if: matrix.leg == 'packages'
         run: |
           set -euo pipefail
           docker exec "$LA_PROJECT-master" bash -c '. /opt/lifeagents/provisioning/lib/common.sh; . /opt/lifeagents/provisioning/lib/master_swap.sh; master_swap_begin v9.1.0 "$LA_COMPOSE_FILE" ci-ops-master:c'
@@ -975,6 +1010,7 @@ jobs:
           docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
 
       - name: Release v9.1.0 on a GitHub mock (signed; its compose.yml pins the digest of image b, as a release does)
+        if: matrix.leg == 'ops'
         run: |
           set -euo pipefail
           tag=v9.1.0; w="$RUNNER_TEMP/gh"; rel="$w/releases/$tag"
@@ -1003,6 +1039,7 @@ jobs:
           docker exec "$m" curl -sf http://127.0.0.1:8093/repos/owner/repo/releases/latest | jq -e '.tag_name == "v9.1.0"'
 
       - name: Update from an install without a version number (dev) — the number is restored, then the release is offered
+        if: matrix.leg == 'ops'
         # Gesetz Versionsnummer (provisioning/lib/common.sh lifeagents_version_heal): der Release-Check traegt die Nummer des
         # laufenden master-Abbilds nach, bevor er vergleicht. Der naechste Schritt faehrt das Update ueber den echten Auftrag
         # von genau diesem Stand aus.
@@ -1024,6 +1061,7 @@ jobs:
           grep -q 'upd%3Anow%3Av9.1.0' "$log" || { echo "FAIL aus 'dev' kommt keine Update-Karte fuer v9.1.0"; tail -n 5 "$log"; exit 1; }
 
       - name: Update by a real order (card -> tap -> order -> tick -> swap -> version + report), not by calling the helper
+        if: matrix.leg == 'ops'
         run: |
           set -euo pipefail
           m="$LA_PROJECT-master"; log="$RUNNER_TEMP/tgmock/mock_telegram.jsonl"
@@ -1086,6 +1124,7 @@ jobs:
           docker exec "$m" bash /opt/lifeagents/provisioning/doctor.sh
 
       - name: Version jump, abort 3 — setup fails after the backup, then lifeagents rollback --yes (data + master back)
+        if: matrix.leg == 'ops'
         run: |
           set -euo pipefail
           q() { docker exec "$LA_PROJECT-postgres" psql -U postgres -d postgres -tAc "$1" | tr -d '[:space:]'; }
@@ -1114,6 +1153,7 @@ jobs:
           docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
 
       - name: Sleep and restart of the host — frozen containers (docker pause), then every container stopped and started at once
+        if: matrix.leg == 'restart'
         timeout-minutes: 20
         run: |
           set -euo pipefail
@@ -1123,6 +1163,7 @@ jobs:
           tick() { docker exec "$m" sh -c "sed -n 's/^LAST_TICK=//p' /var/lib/lifeagents/update-tick.state" 2>/dev/null || true; }
           ready() { for _ in $(seq 1 120); do curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:${LA_EDGE_PORT}/healthz/readiness" && return 0; sleep 3; done; return 1; }
           # Schlaf: der Rechner friert alle Prozesse ein, die Uhr springt danach um die Schlafzeit weiter (hier: docker pause).
+          v0="$(docker exec "$m" lifeagents version)"
           before="$(tick)"; [[ "$before" =~ ^[0-9]+$ ]]
           # Je Container: einer, der im Schlaf endet (sein cgroup ist dann weg, resume scheitert), kommt ueber die
           # Neustart-Regel zurueck; rot ist nur ein Container, der eingefroren bleibt. Die Zeile nennt ihn fuer die Diagnose.
@@ -1151,10 +1192,11 @@ jobs:
           before="$(tick)"; woke=""
           for _ in $(seq 1 60); do now="$(tick)"; if [[ "$now" =~ ^[0-9]+$ ]] && [ "$now" -gt "$before" ]; then woke=1; break; fi; sleep 3; done
           [ -n "$woke" ] || { echo "FAIL die Tick-Schleife tickt nach dem Neustart nicht wieder"; exit 1; }
-          test "$(docker exec "$m" lifeagents version)" = v9.1.0
+          test "$(docker exec "$m" lifeagents version)" = "$v0"
           docker exec "$m" bash /opt/lifeagents/provisioning/doctor.sh
 
       - name: doctor sees a separated namespace after a lone anchor restart (Einwand 17)
+        if: matrix.leg == 'restart'
         run: |
           set -euo pipefail
           # Der Mock haengt am Namensraum des anchor und wird vor dessen Neustart entfernt.
@@ -1172,11 +1214,12 @@ jobs:
       # Werte erfunden (example.test, TEST-NET-2 nach RFC 5737). Steht hinter den Tunnel-Schritten, weil der Weg in core.env
       # bleibt; der Abbau danach beweist mit, dass lan (Profil proxy) mit entfernt wird.
       - name: Proxy path from an answer file (REACH_MODE=proxy) — lan answers on 5678 with the public path list only
+        if: matrix.leg == 'ops'
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/core.sh"
           m="$LA_PROJECT-master"
-          # Der Schritt davor hat die Attrappe vor dem Neustart des anchor entfernt.
+          # Frische Attrappe (start_in_pod.sh ersetzt eine laufende).
           bash tests/mock_telegram/start_in_pod.sh "$LA_PROJECT" "$RUNNER_TEMP/tgmock"
           # Die Attrappe merkt sich setWebhook: n8n meldet den Bot beim Aktivieren auf DOMAIN an, doctor fragt das per getWebhookInfo ab.
           docker exec "$m" curl -sf 'http://127.0.0.1:8089/__webhook?track=1' >/dev/null
@@ -1229,6 +1272,7 @@ jobs:
           docker rm -fv "$LA_PROJECT-tgmock" >/dev/null 2>&1 || true
 
       - name: Uninstall keeping data (older core hands over), data is found again; uninstall with data; neighbour unchanged
+        if: matrix.leg == 'ops'
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/core.sh"
@@ -1267,6 +1311,7 @@ jobs:
           diff "$RUNNER_TEMP/neighbour.before" "$RUNNER_TEMP/neighbour.after"
 
       - name: Installation from before the core (master image without the core label) — up refused, status and uninstall work
+        if: matrix.leg == 'ops'
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/core.sh"
@@ -1513,3 +1558,24 @@ jobs:
           sudo journalctl -u docker.service --no-pager | tail -40 || true
           tail -20 "$RUNNER_TEMP/crane.log" || true
           tail -30 "$RUNNER_TEMP"/setup*.err || true
+
+  # Waechter "Jobs bleiben klein": Grenzen im Kopf von scripts/ci_job_budget.ps1.
+  job-budget:
+    needs: [bare-core-then-career, compose-stack-cold, compose-stack-ops, linux-setup]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read   # Job-Dauern des eigenen Laufs
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Dauer je Job pruefen
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./scripts/ci_job_budget.ps1 -Self job-budget

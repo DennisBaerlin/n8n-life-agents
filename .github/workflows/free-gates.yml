@@ -1,10 +1,10 @@
-# Freie Gates auf GitHub: faehrt die Suiten aus scripts/dev/run_free_gates.ps1 unter PowerShell 7 auf Linux-Runnern, mit
-# demselben Substrat wie genericity.yml (privilegierter systemd-Container, gleiches Image). Ein Runner je Stueck
-# (kurze Suiten nacheinander auf einem Substrat, lange in Teilen; Schnitt in run_free_gates.ps1), das Basis-Image wird einmal
-# gebaut und per Cache verteilt; die Matrix kommt aus dem Skript (-ListJobs). Kein Required Check.
-# suite-compose faehrt dieselbe Matrix auf dem Docker-Verbund (nicht sperrend bis zur Umschaltung), Installation je Job. Kein
-# Archiv des eingerichteten Verbunds aus einem Vorab-Job: der Vorab-Job kostet vor allen Jobs mehr Zeit, als jeder Job danach spart.
-# Daneben eigene Jobs: backup-roundtrip (Docker-Verbund) und db (scripts/db_test.ps1).
+# Freie Gates auf GitHub: faehrt die Suiten aus scripts/dev/run_free_gates.ps1 unter PowerShell 7 auf Linux-Runnern, auf dem
+# Docker-Verbund (suite-compose, N8NTEST_RUNTIME=compose). Ein Runner je Stueck (kurze Suiten nacheinander auf einem Verbund,
+# lange in Teilen; Schnitt in run_free_gates.ps1); die Matrix kommt aus dem Skript (-ListJobs). Kein Required Check.
+# Das klassische systemd-Substrat (gleiches Image wie genericity.yml) faehrt nur noch suite-classic mit retire und move: nur dort
+# laeuft der Umzug einer klassischen Installation ganz (im Verbund prueft move nur die Versions-Sperre). Owner-Entscheid: die
+# klassische Matrix ist abgeschaltet, dieser Rest-Job bleibt, solange es klassische Installationen gibt.
+# Daneben eigene Jobs: backup-roundtrip (Docker-Verbund), db (scripts/db_test.ps1) und job-budget.
 #
 # Sicherheit: Der Workflow laeuft bei PRs, auch von Forks, und startet privilegierte Container mit fremdem Code.
 #  - Nur `pull_request`, nie `pull_request_target`: Fork-Laeufe bekommen ein Nur-Lese-Token und keine Secrets.
@@ -141,14 +141,11 @@ jobs:
           docker save "$img" | zstd -T0 -3 -o "$RUNNER_TEMP/substrate-base.tar.zst"
           ls -lh "$RUNNER_TEMP/substrate-base.tar.zst"
 
-  suite:
-    needs: [plan, setup]
+  suite-classic:
+    needs: setup
+    if: inputs.suites == '' || contains(inputs.suites, 'retire') || contains(inputs.suites, 'move')
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: ${{ fromJSON(needs.plan.outputs.suites) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -176,8 +173,7 @@ jobs:
         shell: pwsh
         env:
           TEMP: ${{ runner.temp }}
-          SUITE: ${{ matrix.suite }}
-        run: ./scripts/dev/run_free_gates.ps1 -Child -Reset -Suites $env:SUITE -ResultFile "$env:TEMP/free_gates_result.json"
+        run: ./scripts/dev/run_free_gates.ps1 -Child -Reset -Suites retire,move -ResultFile "$env:TEMP/free_gates_result.json"
 
       - name: Suite-Logs bei Fehler
         if: failure()
@@ -187,19 +183,77 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: free-gate-logs-${{ matrix.suite }}
+          name: free-gate-logs-classic
           path: ${{ runner.temp }}/free_gate*.log
           if-no-files-found: warn
           retention-days: 7
 
-  # Dieselbe Matrix auf dem Docker-Verbund (N8NTEST_RUNTIME=compose, bootstrap_test_stack.ps1): Installation je Job, kein
-  # Basis-Image. Nicht sperrend, bis die Umschaltung den Verbund zum Standard macht (continue-on-error: ein rotes Stueck faerbt
-  # den Lauf nicht rot, steht aber im Job und in der Zusammenfassung).
+  # Einmal installieren, ueberall einspielen: stack-seed installiert den Verbund kalt mit Schnappschuss und packt ihn
+  # (scripts/dev/test_stack_seed.ps1: master-Abbild, Schnappschuss-Volumes, .env); jedes Stueck von suite-compose spielt das
+  # Paket ein (~1 Min statt ~4 Min Installation je Stueck). Cache ueber Laeufe: Schluessel = alle Eingaben der Installation.
+  # Passt ein Paket doch nicht, merkt es der Schnappschuss-Schluessel im Bootstrap und installiert kalt (langsamer, nie falsch).
+  stack-seed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      key: ${{ steps.key.outputs.value }}
+    env:
+      N8NTEST_RUNTIME: compose
+      N8NTEST_CONTAINER: lastack
+      N8NTEST_PORT: '5850'
+      N8NTEST_STACK_PORTS: '5860-5869'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache-Schluessel
+        id: key
+        env:
+          INPUTS_HASH: ${{ hashFiles('provisioning/**', 'packages/**', '.gitattributes', 'tests/wizard/render_ci_answers.js', 'tests/mock_pod/**', 'scripts/lib/test_stack.ps1', 'scripts/lib/test_install_env.ps1', 'scripts/lib/test_common.ps1', 'scripts/dev/bootstrap_test_stack.ps1', 'scripts/dev/test_stack_seed.ps1', 'scripts/dev/new_ci_env.ps1') }}
+        run: echo "value=stack-seed-containerd-$INPUTS_HASH" >> "$GITHUB_OUTPUT"
+
+      - name: Paket aus dem Cache
+        id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/stack-seed
+          key: ${{ steps.key.outputs.value }}
+
+      # Docker Hub laesst ohne Anmeldung nur wenige Downloads je Stunde zu; die Fremd-Abbilder kommen darum aus dem Cache
+      # (scripts/ci_image_cache.ps1, Schluessel = die Pins in compose.yml).
+      - name: Fremd-Abbilder aus dem Cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/images
+          key: images-containerd-${{ hashFiles('provisioning/compose/compose.yml') }}
+
+      - name: Fremd-Abbilder laden
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./scripts/ci_image_cache.ps1 -Dir "$env:RUNNER_TEMP/images"
+
+      - name: Erfundene .env anlegen
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./scripts/dev/new_ci_env.ps1
+
+      - name: Verbund installieren und packen
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        env:
+          TEMP: ${{ runner.temp }}
+        run: |
+          ./scripts/dev/bootstrap_test_stack.ps1
+          ./scripts/dev/test_stack_seed.ps1 -Export "$env:RUNNER_TEMP/stack-seed"
+
+  # Die Matrix auf dem Docker-Verbund (N8NTEST_RUNTIME=compose, bootstrap_test_stack.ps1), sperrend.
   suite-compose:
-    needs: plan
+    needs: [plan, stack-seed]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -215,7 +269,33 @@ jobs:
         with:
           persist-credentials: false
 
+      # Docker Hub laesst ohne Anmeldung nur wenige Downloads je Stunde zu; die Fremd-Abbilder kommen darum aus dem Cache
+      # (scripts/ci_image_cache.ps1, Schluessel = die Pins in compose.yml).
+      - name: Fremd-Abbilder aus dem Cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/images
+          key: images-containerd-${{ hashFiles('provisioning/compose/compose.yml') }}
+
+      - name: Fremd-Abbilder laden
+        shell: pwsh
+        run: ./scripts/ci_image_cache.ps1 -Dir "$env:RUNNER_TEMP/images"
+
+      # Kein fail-on-cache-miss: fehlt das Paket (zwei Laeufe speicherten gleichzeitig), installiert der Bootstrap kalt.
+      - name: Paket aus dem Cache
+        id: restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/stack-seed
+          key: ${{ needs.stack-seed.outputs.key }}
+
+      - name: Paket einspielen
+        if: steps.restore.outputs.cache-hit == 'true'
+        shell: pwsh
+        run: ./scripts/dev/test_stack_seed.ps1 -Import "$env:RUNNER_TEMP/stack-seed"
+
       - name: Erfundene .env anlegen
+        if: steps.restore.outputs.cache-hit != 'true'
         shell: pwsh
         run: ./scripts/dev/new_ci_env.ps1
 
@@ -272,6 +352,18 @@ jobs:
         with:
           persist-credentials: false
 
+      # Docker Hub laesst ohne Anmeldung nur wenige Downloads je Stunde zu; die Fremd-Abbilder kommen darum aus dem Cache
+      # (scripts/ci_image_cache.ps1, Schluessel = die Pins in compose.yml).
+      - name: Fremd-Abbilder aus dem Cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/images
+          key: images-containerd-${{ hashFiles('provisioning/compose/compose.yml') }}
+
+      - name: Fremd-Abbilder laden
+        shell: pwsh
+        run: ./scripts/ci_image_cache.ps1 -Dir "$env:RUNNER_TEMP/images"
+
       - name: Erfundene .env anlegen
         shell: pwsh
         run: ./scripts/dev/new_ci_env.ps1
@@ -292,15 +384,7 @@ jobs:
           TEMP: ${{ runner.temp }}   # die Skripte erwarten die Windows-Variable $env:TEMP
         run: ./scripts/dev/backup_roundtrip_test.ps1
 
-      # Die Faelle der Matrix-Suiten backup_<n> auch im Verbund (dort liegt das Sicherungs-Ziel in einem Ordner auf dem Rechner);
-      # -Reset davor, weil der Roundtrip einen wiederhergestellten Stand hinterlaesst.
-      - name: Sicherungs-Faelle im Verbund
-        shell: pwsh
-        env:
-          TEMP: ${{ runner.temp }}   # die Skripte erwarten die Windows-Variable $env:TEMP
-        run: |
-          ./scripts/dev/bootstrap_test_stack.ps1 -Reset
-          ./scripts/dev/backup_test.ps1 -Verbose
+      # Die Faelle der Suiten backup_<n> im Verbund laufen in suite-compose (dort sperrend), nicht noch einmal hier.
 
       # Die Container des Verbunds schreiben Dateien in den Log-Ordner (Sicherungen, Attrappen-Protokolle) mit ihrem Nutzer und 0600:
       # der Runner darf sie nicht lesen (upload-artifact: EACCES), und die verschluesselte Sicherung gehoert ohnehin nicht ins
@@ -341,3 +425,24 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
         run: ./scripts/db_test.ps1
+
+  # Waechter "Jobs bleiben klein": Grenzen im Kopf von scripts/ci_job_budget.ps1.
+  job-budget:
+    needs: [plan, setup, suite-classic, stack-seed, suite-compose, backup-roundtrip, db]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read   # Job-Dauern des eigenen Laufs
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Dauer je Job pruefen
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./scripts/ci_job_budget.ps1 -Self job-budget

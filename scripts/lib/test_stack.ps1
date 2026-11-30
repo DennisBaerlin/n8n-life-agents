@@ -230,13 +230,24 @@ function New-TestStackImage {
         & git -C $RepoRoot add -A -- @spec; if ($LASTEXITCODE -ne 0) { throw 'git add -A (temporaerer Index) fehlgeschlagen.' }
         $tree = ([string](& git -C $RepoRoot write-tree)).Trim(); if ($LASTEXITCODE -ne 0) { throw 'git write-tree fehlgeschlagen.' }
     } finally { $env:GIT_INDEX_FILE = $prevIndex; Remove-Item $idx -Force -ErrorAction SilentlyContinue }
+    # $tree ist der Baum des ganzen Repos; ins Abbild gehen nur die Pfade aus $spec. Ihre Kennungen bestimmen den Inhalt.
+    $content = Get-TestStackSha256 ((& git -C $RepoRoot rev-parse @($spec | ForEach-Object { "${tree}:$_" })) -join "`n")
+    if ($LASTEXITCODE -ne 0) { throw 'git rev-parse der Abbild-Pfade fehlgeschlagen.' }
+    # Gleicher Inhalt = gleiches Abbild: ein vorhandenes (auch per test_stack_seed.ps1 -Import geladenes) bleibt. Der Bau selbst ist
+    # nicht reproduzierbar (apt-get), ein Neubau gaebe eine neue ID und damit einen fremden Schnappschuss-Schluessel.
+    $have = Invoke-Native docker @('image', 'inspect', '-f', '{{.Id}} {{json .Config.Labels}}', $Names.Image)
+    if ($have.Code -eq 0) {
+        $line = ($have.Output -join '').Trim(); $id = ($line -split ' ', 2)[0]
+        $labels = try { ($line -split ' ', 2)[1] | ConvertFrom-Json } catch { $null }
+        if ($labels -and "$($labels.'lifeagents.content')" -ceq $content -and $id -match '^sha256:[0-9a-f]{64}$') { return [pscustomobject]@{ ImageId = $id; Tree = $tree } }
+    }
     & git -C $RepoRoot archive --format=tar '--mtime=@0' -o $ctx $tree @spec
     if ($LASTEXITCODE -ne 0) { throw 'git archive des Arbeitsstands fehlgeschlagen.' }
     # --provenance/--sbom aus: mit dem containerd-Speicher (Docker Desktop) ist die Abbild-ID der Digest des Index, und der
     # Nachweis-Eintrag traegt den Bau-Zeitpunkt -> sonst je Bau eine neue ID trotz vollem Cache.
     $r = Invoke-TestStackProcess -DockerArgs @('build', '-q', '--provenance=false', '--sbom=false', '-f', 'provisioning/compose/master.Dockerfile',
-        '--build-arg', "RELEASE_TAG=dev-$($tree.Substring(0, 12))",
-        '--label', 'lifeagents.substrate=n8n-image', '--label', "lifeagents.worktree=$RepoRoot",
+        '--build-arg', "RELEASE_TAG=dev-$($content.Substring(0, 12))",
+        '--label', 'lifeagents.substrate=n8n-image', '--label', "lifeagents.worktree=$RepoRoot", '--label', "lifeagents.content=$content",
         '-t', $Names.Image, '-') -StdinFile $ctx -LogBase (Join-Path $LogDir 'image-build')
     Remove-Item $ctx -Force -ErrorAction SilentlyContinue
     if ($r.Code -ne 0) { throw "docker build des master-Abbilds fehlgeschlagen:`n$(Get-TestStackErrTail $r.ErrFile)" }

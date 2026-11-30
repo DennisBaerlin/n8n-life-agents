@@ -77,6 +77,12 @@ $many = [ordered]@{ postgres_select = @(1..10 | ForEach-Object { @{ startTime = 
 $cap = (Get-ReadToolOutput ($many | ConvertTo-Json -Depth 10 | ConvertFrom-Json) -PerCall 1000 -Total 1500)
 Check ($cap.Length -lt 1500 + 100 -and $cap -match 'weitere Aufrufe gekuerzt') 'Gesamtdeckel: Rest wird als gekuerzt gemeldet'
 Check ((Get-ReadToolOutput ('{ "Guide Agent": [ { "startTime": 1 } ] }' | ConvertFrom-Json)) -eq '') 'ohne Lese-Aufruf leer'
+# Das Berater-Gesamtbild (finance.fn_advisor_snapshot) ist mit den Routing-Fixtures rund 15 000 Zeichen lang, emergency_reserve steht
+# am Ende; abgeschnitten hielt der Bewerter dessen fertige Betraege (month_options) fuer selbst gerechnet.
+$snap = [ordered]@{ load_context = @(@{ startTime = 1; data = @{ ai_tool = @(,@(@{ json = @{ ctx = ('c' * 2500) } })) } })
+                    postgres_select = @(@{ startTime = 2; data = @{ ai_tool = @(,@(@{ json = [ordered]@{ fn_advisor_snapshot = [ordered]@{
+                        accounts = ('d' * 15000); emergency_reserve = @{ month_options = @(@{ months = 3; eur = 4321.09 }) } } } })) } }) }
+Check ((Get-ReadToolOutput ($snap | ConvertTo-Json -Depth 12 | ConvertFrom-Json)) -match '4321\.09') 'Standard-Grenzen: das ganze Berater-Gesamtbild samt Notreserve erreicht den Bewerter'
 $nt = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\n8n_test.ps1'), (New-Object System.Text.UTF8Encoding($false)))
 Check ($nt -match 'read_tool_outputs = \(Get-ReadToolOutput \$runData\)') 'n8n_test schreibt read_tool_outputs ins Buendel'
 

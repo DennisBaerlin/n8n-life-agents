@@ -1387,9 +1387,11 @@ function Test-IsWriteTool([string]$Name) {
 }
 # Rueckgaben der Lese-Aufrufe (Werkzeuge, die nicht Schreib-Werkzeug sind) aus dem runData des Agenten, aeltester zuerst, fuer den Bewerter:
 # "<tool>: <Rueckgabe>" je Zeile. Je Aufruf auf $PerCall Zeichen gekuerzt, insgesamt auf $Total (Rest als "... (N weitere Aufrufe gekuerzt)"),
-# damit das Bewerter-Buendel klein bleibt. -Write: stattdessen die Schreib-Werkzeuge (e2e_test: nach einer zugestimmten Karte steht dort
-# das Ergebnis des Writes, z. B. der Ausgang des Monats-Checks; groessere Grenzen, die Felder stehen am Ende).
-function Get-ReadToolOutput([object]$RunData, [int]$PerCall = 1200, [int]$Total = 6000, [switch]$Write) {
+# damit das Bewerter-Buendel begrenzt bleibt. Die Grenzen fassen das ganze Berater-Gesamtbild (finance.fn_advisor_snapshot, mit den
+# Routing-Fixtures rund 15 000 Zeichen): Was abgeschnitten ist, wertet der Bewerter als erfunden (Test judge_prompt_test.ps1).
+# -Write: stattdessen die Schreib-Werkzeuge (e2e_test: nach einer zugestimmten Karte steht dort das Ergebnis des Writes, z. B. der
+# Ausgang des Monats-Checks).
+function Get-ReadToolOutput([object]$RunData, [int]$PerCall = 40000, [int]$Total = 60000, [switch]$Write) {
     $runs = @()
     foreach ($p in $RunData.PSObject.Properties) {
         if ((Test-IsWriteTool $p.Name) -ne [bool]$Write) { continue }

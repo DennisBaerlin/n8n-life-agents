@@ -210,7 +210,13 @@ function Invoke-Gate {
     Write-Host ("==> {0,-12} {1}" -f $Name, $Script) -ForegroundColor Cyan
     $start = Get-Date
     $prevEAP = $ErrorActionPreference; $ErrorActionPreference = 'Continue'   # native stderr der Suiten nicht als Abbruch werten
-    try { & (Join-Path $RepoRoot $Script) @Params *> $log; $code = $LASTEXITCODE }
+    # In der CI zusaetzlich ins Job-Protokoll: GitHub stempelt jede Zeile mit der Uhrzeit, daraus kommt die Dauer je Fall
+    # (Grundlage fuer die Fall-Teile <suite>_<n>). Lokal nur die Datei, die Konsole bleibt die Zusammenfassung.
+    try {
+        if ($env:GITHUB_ACTIONS -eq 'true') { & (Join-Path $RepoRoot $Script) @Params *>&1 | Tee-Object -FilePath $log | Out-Host }
+        else { & (Join-Path $RepoRoot $Script) @Params *> $log }
+        $code = $LASTEXITCODE
+    }
     # Ohne -Encoding: der Anhang nimmt dieselbe Standard-Kodierung wie `*>` (5.1 UTF-16, pwsh UTF-8); gemischt waere der Grund unlesbar.
     catch { $_ | Out-File -FilePath $log -Append; $code = 99 }
     finally { $ErrorActionPreference = $prevEAP }

@@ -13,6 +13,14 @@ $copyTests = @{
 }
 $all = @(Get-ChildItem (Join-Path $root 'scripts\build') -Filter '*_lint_allowlist.json' | ForEach-Object { $_.Name -replace '_allowlist\.json$', '' } |
         Where-Object { Test-Path (Join-Path $root "scripts\$_.ps1") })
+# Alle Listen samt Leser auf einmal = Lauf ueber alle Dateien (CI, prek --all-files): Dort laeuft jeder Lint und jeder Kopier-Test
+# als eigener Haken; hier noch einmal kostete rund 8 Minuten in einem Teil und risse das Job-Budget.
+$given = @($args | ForEach-Object { ([string]$_) -replace '\\', '/' })
+$allFiles = @($all | ForEach-Object { "scripts/build/${_}_allowlist.json" }) + 'scripts/lib/lint_allowlist.ps1'
+if (-not @($allFiles | Where-Object { $given -notcontains $_ }).Count) {
+    Write-Host 'lint_allowlist_check: Lauf ueber alle Dateien, die Lints laufen als eigene Haken'
+    exit 0
+}
 $lints = @()
 foreach ($f in $args) {
     $p = ([string]$f) -replace '\\', '/'

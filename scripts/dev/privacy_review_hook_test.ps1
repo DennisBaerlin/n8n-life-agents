@@ -236,6 +236,11 @@ Assert-Case 'Schreiben nach .local mit Platzhalter' $true 'cp x.json .local/priv
 Assert-Case 'Schreiben nach .local mit Variable'  $true "Copy-Item x.json `"`$root\.local\`$d\a.json`""
 Assert-Case '.local lesen mit Platzhalter frei'   $false 'ls .local/*.md'
 Assert-Case 'Datenschutz-Hook-Test frei'      $false '.\scripts\dev\privacy_review_hook_test.ps1'
+Assert-Case 'Kurzname per Umleitung'          $true  'echo {} > .local/PRIVAC~1/a.json'
+Assert-Case 'Stempel-Skript in Commit-Message frei' $false 'git commit -m "fix privacy_review_stamp args"'
+Assert-Case '.local schreiben, $ anderswo frei' $false "Add-Content .local\BACKLOG.md `"`$note`""
+Assert-Case 'Umleitung nach .local mit $env frei' $false "`$env:DBTEST_CONTAINER = 'x'; .\scripts\db_test.ps1 > C:\r\.local\dbtest.log"
+Assert-Case 'Join-Path auf .local mit Variable gesperrt' $true "Copy-Item x.json (Join-Path .local `$d)"
 Assert-Case 'Laien-Stempel-Skript frei'       $false '.\scripts\ui_text_review_stamp.ps1 -Ref HEAD'
 Assert-Case 'Stempel-Skript frei'             $false '.\scripts\privacy_review_stamp.ps1 -Ref HEAD'
 Assert-Case 'Stempel-Pruefung frei'           $false '.\scripts\privacy_outgoing.ps1 -Check'
@@ -245,6 +250,7 @@ function Test-RawDenied([string]$Tool, [string]$Payload) {
 function New-FilePayload([string]$Tool, [string]$Path) { @{ tool_name = $Tool; tool_input = @{ file_path = $Path; content = '{}' }; cwd = $sandbox } | ConvertTo-Json -Compress }
 Assert-True 'Stempel per Write gesperrt'      (Test-RawDenied 'Write' (New-FilePayload 'Write' (Join-Path $stampDir 'x.json')))
 Assert-True 'Stempel per Edit gesperrt'       (Test-RawDenied 'Edit' (New-FilePayload 'Edit' (Join-Path $stampDir 'x.json')))
+Assert-True 'Kurzname per Write gesperrt'     (Test-RawDenied 'Write' (New-FilePayload 'Write' (Join-Path $sandbox '.local\PRIVAC~1\x.json')))
 Assert-True 'Laien-Stempel-Bericht per Write gesperrt' (Test-RawDenied 'Write' (New-FilePayload 'Write' (Join-Path $sandbox '.local\ui_text_review_stamps\abc.report.md')))
 Assert-True 'Stempel-Skript per Edit frei'    (-not (Test-RawDenied 'Edit' (New-FilePayload 'Edit' (Join-Path $sandbox 'scripts\privacy_review_stamp.ps1'))))
 Assert-True 'kaputte Eingabe mit Stempel-Ordner gesperrt' (Test-RawDenied '' '{kaputt echo x > .local/privacy_review_stamps/a.json')

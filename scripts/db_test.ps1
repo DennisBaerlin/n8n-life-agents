@@ -25,7 +25,7 @@
 #
 # Vorbedingung: Docker (Desktop) laeuft (die Test-DB ist ein Wegwerf-Container), psql im PATH oder unter
 # C:\Program Files\PostgreSQL\17\bin. Eigener Container/Port je Worktree: $env:DBTEST_CONTAINER / $env:DBTEST_PG_PORT.
-# Bricht mit throw ab, solange scripts/dev/run_free_gates.ps1 (Sperrdatei .local/run_free_gates.lock) dieselbe Test-DB haelt.
+# Bricht mit throw ab, solange ein anderer Lauf dieselbe Test-DB haelt (Sperre je Container, scripts/lib/container_lock.ps1).
 # Exit-Code = Anzahl fehlgeschlagener Tests (0 = alle gruen, >0 = CI-Fehler).
 param(
     [string[]]$Filter = @('test_*.sql'),
@@ -41,16 +41,10 @@ $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 
 # Die Test-DB kommt aus bootstrap_test_db.ps1 (hash-gegated, -Reset erzwingt Neubau); db_test liest
 # keine Prod-PG_*-Keys (struktureller Schutz gegen Prod-Kontamination).
-# Kollisionsschutz: laeuft scripts/dev/run_free_gates.ps1 in einem anderen Prozess auf derselben Test-DB
-# (z. B. ein git push mit Pre-Push-db_test), wuerden sich beide die DB gegenseitig neu bauen.
-$freeGatesLock = Join-Path $RepoRoot '.local\run_free_gates.lock'
-if (Test-Path $freeGatesLock) {
-    $held = [System.IO.File]::ReadAllText($freeGatesLock, (New-Object System.Text.UTF8Encoding($false))) | ConvertFrom-Json
-    $myDb = if ($env:DBTEST_CONTAINER) { $env:DBTEST_CONTAINER } else { 'lifeagents-dbtest' }
-    if ($held.pid -ne $PID -and $held.db -eq $myDb -and (Get-Process -Id $held.pid -ErrorAction SilentlyContinue)) {
-        throw "run_free_gates.ps1 (PID $($held.pid)) nutzt gerade die Test-DB $myDb -- erst abwarten (oder eigene DBTEST_CONTAINER/DBTEST_PG_PORT)."
-    }
-}
+# Kollisionsschutz: ein zweiter Lauf auf derselben Test-DB (paralleler git push mit Pre-Push-db_test, run_free_gates) baute die
+# DB unter dem ersten neu. Die Sperre gilt bis zum Ende dieses Prozesses; Kind-Laeufe derselben Kette nutzen sie mit.
+. (Join-Path $PSScriptRoot 'lib\container_lock.ps1')
+Enter-TestContainerLock $(if ($env:DBTEST_CONTAINER) { $env:DBTEST_CONTAINER } else { 'lifeagents-dbtest' }) -Purpose 'db_test.ps1'
 
 $bootstrapArgs = @{}
 if ($Reset) { $bootstrapArgs['Reset'] = $true }

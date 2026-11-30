@@ -29,7 +29,7 @@
 #   $env:N8NTEST_STACK_PORTS='57xx0-57xx9'; .\scripts\dev\run_free_gates.ps1 -Runtime compose -Reset   # auf dem Docker-Verbund
 # Exit-Code = Anzahl roter Suiten (0 = alles gruen). Logs: $env:TEMP\free_gate_<N8NTEST_CONTAINER>_<suite>.log
 # (je Container benannt: den TEMP-Ordner teilen alle Sessions desselben Windows-Nutzers).
-# Sperre: .local/run_free_gates.lock (PID, Container); ein zweiter Lauf bricht ab, solange der erste lebt (db_test.ps1 prueft dieselbe Datei).
+# Sperre je Container (scripts/lib/container_lock.ps1): ein zweiter Lauf auf denselben Containern bricht ab, Kind-Laeufe nutzen sie mit.
 #   .\scripts\dev\run_free_gates.ps1 -Suites mr_estate,hitl_gate   # nur diese Substrat-Suiten, ohne db_test (mit -Reset frisches Substrat)
 #   .\scripts\dev\run_free_gates.ps1 -Suites backup              # ein Name ohne _<n> faehrt alle Teile backup_<n>
 # -Child / -ResultFile sind intern (Kind-Prozess eines -Parallel-Laufs, je Stueck ein Job in .github/workflows/free-gates.yml).
@@ -198,21 +198,14 @@ if (-not $Child -and -not (Test-Path (Join-Path $RepoRoot '.env'))) {
     throw ".env fehlt in $RepoRoot (frischer Worktree?). Aus dem Haupt-Checkout kopieren (Copy-Item <Haupt-Checkout>\.env $RepoRoot\.env) oder scripts\dev\new_ci_env.ps1 nutzen; Keys siehe .env.example."
 }
 
-# Sperre gegen parallele Laeufe auf denselben Containern (ein git push waehrend des Skripts:
-# Pre-Push-db_test und infra-softcheck kollidieren mit den Suiten). db_test.ps1 prueft dieselbe Datei. Ein Kind-Prozess
-# laeuft unter der Sperre seines Eltern-Laufs.
-$lock = Join-Path $RepoRoot '.local\run_free_gates.lock'
-if (-not $Child) {
-    if (Test-Path $lock) {
-        $held = [System.IO.File]::ReadAllText($lock, (New-Object System.Text.UTF8Encoding($false))) | ConvertFrom-Json
-        if (Get-Process -Id $held.pid -ErrorAction SilentlyContinue) {
-            throw "run_free_gates laeuft bereits (PID $($held.pid), Container $($held.n8n)/$($held.db)) -- abwarten statt parallel starten."
-        }
-    }
-    New-Item -ItemType Directory -Force (Split-Path $lock) | Out-Null
-    $lockJson = @{ pid = $PID; n8n = $env:N8NTEST_CONTAINER; db = $env:DBTEST_CONTAINER } | ConvertTo-Json -Compress
-    [System.IO.File]::WriteAllText($lock, $lockJson, (New-Object System.Text.UTF8Encoding($false)))
-}
+# Sperre je Container gegen parallele Laeufe (ein git push waehrend des Skripts: Pre-Push-db_test und infra-softcheck
+# kollidierten mit den Suiten). Suiten per & laufen im selben Prozess, Kind-Prozesse (-Parallel) erben die Sperre; ein -Child als
+# eigener CI-Job nimmt sie selbst. Mit -Parallel haelt der Eltern-Lauf auch das zweite Substrat.
+. (Join-Path $RepoRoot 'scripts\lib\container_lock.ps1')
+$lockN8n = if ($env:N8NTEST_CONTAINER) { $env:N8NTEST_CONTAINER } else { 'lifeagents-n8ntest' }
+$lockNames = @($lockN8n, $(if ($env:DBTEST_CONTAINER) { $env:DBTEST_CONTAINER } else { 'lifeagents-dbtest' }))
+if ($Parallel -and -not $Child) { $lockNames += "$lockN8n-b" }
+foreach ($n in $lockNames) { Enter-TestContainerLock $n -Purpose 'run_free_gates.ps1' }
 
 $results = New-Object System.Collections.Generic.List[object]
 function Invoke-Gate {
@@ -286,7 +279,7 @@ if ($Parallel) {
     # Belegte Plaetze beider Unterbauten (Container und Verbund-Volumes), nicht nur die klassischen Container.
     $others = @(Get-RunningSubstrates | ForEach-Object { $_.Name } | Where-Object { $_ -and $_ -ne $env:N8NTEST_CONTAINER -and $_ -ne $b })
     if ($others.Count -gt 0) {
-        Remove-Item $lock -Force -ErrorAction SilentlyContinue
+        Exit-TestContainerLock $lockNames
         throw "-Parallel braucht beide Substrat-Plaetze, belegt: $($others -join ', ') -- seriell laufen lassen (ohne -Parallel) oder abwarten."
     }
     $ps = (Get-Process -Id $PID).Path
@@ -328,13 +321,13 @@ if ($Parallel) {
     catch { Write-Host "Abbau $b fehlgeschlagen: $_ -- von Hand: $(Split-Path -Leaf $BootScript) -Down (N8NTEST_CONTAINER=$b)" -ForegroundColor Yellow }
     finally { $env:N8NTEST_CONTAINER = $prevC; $env:N8NTEST_PORT = $prevP; $env:N8NTEST_STACK_PORTS = $prevK }
 } else {
-    if ($Reset -and -not (Invoke-SubstrateBoot)) { Remove-Item $lock -Force -ErrorAction SilentlyContinue; exit 1 }
+    if ($Reset -and -not (Invoke-SubstrateBoot)) { Exit-TestContainerLock $lockNames; exit 1 }
     if (-not $Filtered) { Invoke-Gate 'db' 'scripts\db_test.ps1' }
     $Reset = $false   # Substrat steht -> Invoke-SubstrateSuites baut nicht erneut
     [void](Invoke-SubstrateSuites $Planned)
 }
 
-Remove-Item $lock -Force -ErrorAction SilentlyContinue
+Exit-TestContainerLock $lockNames
 
 # Vollstaendigkeit: jede Suite hat genau ein Ergebnis (ein fehlendes Kind-Ergebnis oder ein verschlucktes rotes darf nie
 # als "alles gruen" durchgehen).

@@ -163,6 +163,7 @@ try {
     Assert-Edit 'owner_grant'                 'full' 'Write' @{ file_path = 'C:\r\.claude\owner_grant.txt'; content = 'x' }
     Assert-Edit 'app_grant'                   'full' 'Write' @{ file_path = 'C:\r\.claude\app_grant.txt'; content = 'x' }
     Assert-Edit 'Pruefstempel'                'full' 'Write' @{ file_path = 'C:\r\.local\privacy_review_stamps\a.json'; content = '{}' }
+    Assert-Edit 'Kurzname'                    'full' 'Write' @{ file_path = 'C:\r\.local\PRIVAC~1\a.json'; content = '{}' }
     Assert-Edit 'Notebook'                    'full' 'NotebookEdit' @{ notebook_path = 'C:\r\packages\core\build\app\x.ipynb'; new_source = 'x' }
     Assert-Raw  'edit ohne JSON wie shell'    'full' '{kaputt git commit' 'edit'
     Assert-Raw  'edit, anderes Werkzeug'      'full' (New-Payload 'Bash' @{ command = 'git commit -m x' }) 'edit'

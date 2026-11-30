@@ -66,8 +66,13 @@ try {
     $threw = $false; try { [void](& $gates -ListPlan -Runtime Compose) } catch { $threw = "$_" -match 'N8NTEST_STACK_PORTS' }
     Assert-That $threw '-Runtime Compose (gross) gilt als compose'
     $env:N8NTEST_STACK_PORTS = '5860-5862'
+    $prevLockDir = $env:TEST_CONTAINER_LOCK_DIR
+    $env:TEST_CONTAINER_LOCK_DIR = Join-Path ([System.IO.Path]::GetTempPath()) ('rfg_lock_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     $threw = $false; try { [void](& $gates -Runtime compose -Parallel) } catch { $threw = "$_" -match 'vier Ports' }
-    Assert-That ($threw -and -not (Test-Path (Join-Path $repo '.local\run_free_gates.lock'))) '-Parallel mit zu kurzer Spanne wirft vor der Sperre (keine Sperrdatei)'
+    $noLock = -not (Test-Path $env:TEST_CONTAINER_LOCK_DIR) -or @(Get-ChildItem $env:TEST_CONTAINER_LOCK_DIR -Filter '*.lock').Count -eq 0
+    Remove-Item $env:TEST_CONTAINER_LOCK_DIR -Recurse -Force -ErrorAction SilentlyContinue
+    $env:TEST_CONTAINER_LOCK_DIR = $prevLockDir
+    Assert-That ($threw -and $noLock) '-Parallel mit zu kurzer Spanne wirft vor der Sperre (keine Sperrdatei)'
 } finally { $env:N8NTEST_RUNTIME = $prevRt; $env:N8NTEST_STACK_PORTS = $prevSp }
 
 # Bricht eine Suite mit throw ab, muss der Grund lesbar im Suite-Log stehen (Windows PowerShell 5.1 ohne Profil schreibt `*>` als

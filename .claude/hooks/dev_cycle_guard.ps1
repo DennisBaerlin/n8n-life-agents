@@ -47,16 +47,20 @@ $stampProbe = if (-not $j) { [string]$raw }
 # Stempel-Ordner und das eine Skript, das je Ordner schreibt. Gesucht wird der Wortstamm (<name>_review_), damit auch ein Glob
 # (privacy_review_stamp*) oder ein zusammengesetzter Name ('privacy_review_' + ...) faellt; frei sind nur die Skripte selbst.
 $stampDirs = [ordered]@{ privacy_review_stamps = 'scripts/privacy_review_stamp.ps1'; ui_text_review_stamps = 'scripts/ui_text_review_stamp.ps1' }
-$stampFree = '(?:stamp\.ps1|stamp_test\.ps1|hook_test\.ps1)'
+# Frei: die Skriptnamen (auch ohne Endung, etwa in einer Commit-Message), nicht aber stamps oder stamp mit Platzhalter.
+$stampFree = '(?:stamp(?:\.ps1|_test\.ps1|\b(?![s*?\[]))|hook_test\.ps1)'
 $stampDeny = { param($d) Out-Decision 'deny' "PRUEFSTEMPEL NUR UEBER SEIN SKRIPT: .local/$d schreibt nur $($stampDirs[$d]) nach der Pruefung; geprueft wird er mit scripts/privacy_outgoing.ps1 -Check. Den Ordner nicht per Shell oder Datei-Werkzeug anfassen, nicht umgehen." }
 foreach ($d in $stampDirs.Keys) {
   $stem = ($d -split '_review_')[0] + '_review_'
   if ($stampProbe -match ('(?i)' + [regex]::Escape($stem) + '(?!' + $stampFree + ')')) { & $stampDeny $d }
 }
-# Schreiben nach .local mit Platzhalter oder zusammengesetztem Ziel (* ? [ $ + `): welcher Ordner gemeint ist, zeigt der Text nicht.
-if ($stampProbe -match '(?i)\.local[\\/]' -and $stampProbe -match '[*?\[$+`]') {
+# Schreiben nach .local mit einem Ziel, das der Text nicht ausschreibt: Platzhalter, zusammengesetzt ($ + ( `) oder Windows-
+# Kurzname (PRIVAC~1). Geprueft wird das Ziel-Wort selbst bzw. ein Join-Path auf .local, nicht der ganze Befehl (fast jeder
+# PowerShell-Befehl traegt irgendwo ein $). Datei-Werkzeuge schreiben immer.
+$isFileTool = $j -and ([string]$j.tool_name -in @('Edit', 'Write', 'NotebookEdit'))
+if ($stampProbe -match '(?i)(\S*[*?\[$+`]\S*\.local[\\/]|\.local[\\/]\S*[*?\[$+`~])' -or $stampProbe -match '(?i)Join-Path[^;|\n]*\.local[^;|\n]*[$(+]') {
   $writes = $true
-  try { . (Join-Path $PSScriptRoot 'lib\grant_window.ps1'); $writes = (Test-ShellWrite $stampProbe) -or ($stampProbe -match '>') } catch { }
+  if (-not $isFileTool) { try { . (Join-Path $PSScriptRoot 'lib\grant_window.ps1'); $writes = (Test-ShellWrite $stampProbe) -or ($stampProbe -match '>') } catch { } }
   if ($writes) { & $stampDeny 'privacy_review_stamps' }
 }
 if (-not $j) { exit 0 }

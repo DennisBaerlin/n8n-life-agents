@@ -17,8 +17,8 @@
 #   (3) ohne Escapes, Quotes und Backslashes (das loest gi''t, g\it, Zeilenfortsetzung auf) kein Wort aus GG_WORDS,
 #       ohne Gross-/Kleinschreibung, auch mitten im Wort. Lieber zu oft voll pruefen als einmal zu wenig.
 # Ein edit-Aufruf wird uebersprungen, wenn tool_name Edit/Write/NotebookEdit ist und ausserhalb von transcript_path und cwd
-#   weder "app" noch "grant" noch "stamp" vorkommt: jede Sperre von enforce_app_window und dev_cycle_guard (Pruefstempel) fuer
-#   diese Werkzeuge braucht eins der Woerter.
+#   weder "app" noch "grant" noch "stamp" noch ein Kurzname (~1) vorkommt: jede Sperre von enforce_app_window und
+#   dev_cycle_guard (Pruefstempel) fuer diese Werkzeuge braucht eins davon.
 #   Andere Eingaben laufen wie shell.
 # Startet der Verteiler nicht oder endet er mit Fehler: deny (fail-closed). Test: scripts/dev/guard_gate_test.ps1.
 
@@ -44,7 +44,7 @@ gg_skip() {
   shopt -s nocasematch
   if [[ $GG_MODE == edit && $raw =~ $edit_tool ]]; then
     while [[ $raw =~ $paths ]]; do raw=${raw/"${BASH_REMATCH[0]}"/,}; done
-    [[ $raw =~ app|grant|stamp ]] && return 1
+    [[ $raw =~ app|grant|stamp|~[0-9] ]] && return 1
     return 0
   fi
   rest=$raw

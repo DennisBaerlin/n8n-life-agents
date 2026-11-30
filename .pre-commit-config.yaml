@@ -538,6 +538,13 @@ repos:
         pass_filenames: false
         files: ^(\.claude/(settings\.json|hooks/(guard_gate\.sh|sub_session_stamp_gate\.ps1|lib/guard_dispatch\.ps1|lib/grant_window\.ps1|enforce_no_push\.ps1|dev_cycle_guard\.ps1|enforce_owner_window\.ps1|enforce_app_window\.ps1))|scripts/(lib/hook_runner|dev/guard_gate_test|privacy_outgoing|lib/git_sandbox|dev/owner_window_hook_test|dev/app_window_hook_test|dev/lead_guard_hook_test|dev/privacy_review_hook_test|dev/release_pin_guard_test)\.ps1)$
 
+      - id: container-lock-test
+        name: container_lock_test (a second run on the same test DB or substrate aborts, a child of the holding chain runs; every entry that changes a container takes the lock; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/container_lock_test.ps1
+        pass_filenames: false
+        files: ^scripts/(lib/container_lock|dev/container_lock_test|db_test|bootstrap_test_db|dev/test_n8n_state|dev/bootstrap_test_stack|dev/enable_mock_[a-z]+|dev/run_free_gates)\.ps1$
+
       - id: case-abort-test
         priority: 10
         name: case_abort_test (a case that throws turns red and the run continues; helpers in test_n8n_state.ps1)

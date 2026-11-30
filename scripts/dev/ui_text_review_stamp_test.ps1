@@ -116,11 +116,15 @@ try {
     Assert-True 'Offene Felder Wann/Wer: kein Stempel' ((Invoke-Stamp).code -eq 1)
     Complete-Review "Änderung`n$finding`nGeprüft: 0 Bilder, 1 Texte`n"
     Assert-True 'Meldung ohne Erledigt-Vermerk: kein Stempel' ((Invoke-Stamp).code -eq 1)
+    # Der Agent beginnt Meldungen nicht immer mit "Regel"; erkannt wird am festen Ende "Sicherheit: ...".
+    $otherPrefix = 'Sprache, Chat, Zeile 2: Fachwort. Vorschlag: Alltagswort. Sicherheit: mittel'
+    Complete-Review "Änderung`n$finding → behoben`n$otherPrefix`nGeprüft: 0 Bilder, 1 Texte`n"
+    Assert-True 'Meldung ohne Regel-Vorsatz und ohne Vermerk: kein Stempel' ((Invoke-Stamp).code -eq 1)
     Complete-Review "Änderung`n$finding → begründet:`nGeprüft: 0 Bilder, 1 Texte`n"
     Assert-True 'Begruendet ohne Grund: kein Stempel' ((Invoke-Stamp).code -eq 1)
     Complete-Review "Änderung`n$finding`n"
     Assert-True 'Bericht ohne Geprueft-Zeile: kein Stempel' ((Invoke-Stamp).code -eq 1)
-    Complete-Review "Änderung`n$finding → behoben`nGeprüft: 0 Bilder, 1 Texte`n"
+    Complete-Review "Änderung`n$finding → behoben`n$otherPrefix → begründet: eingeführtes Wort`nGeprüft: 0 Bilder, 1 Texte`n"
     Write-SandboxFile 'doc.txt' "eins`nungespeichert`n"
     Assert-True 'Arbeitsbaum nicht sauber: kein Stempel' ((Invoke-Stamp).code -eq 1)
     Invoke-SandboxGit @('checkout', '-q', '--', 'doc.txt')
@@ -128,7 +132,7 @@ try {
     Assert-True 'Alles erledigt: Stempel' ($r.code -eq 0) "(Exit $($r.code): $($r.out))"
     $stampFile = @(Get-ChildItem $uiDir -Filter '*.json' -ErrorAction SilentlyContinue)[0]
     $s = if ($stampFile) { [System.IO.File]::ReadAllText($stampFile.FullName, $u8) | ConvertFrom-Json }
-    Assert-True 'Stempel traegt nur Hashes und Zahlen, keinen Text' ($s -and (@($s.PSObject.Properties.Name | Sort-Object) -join ',') -eq 'base,changes_sha256,commit,files,findings,keys,report_sha256,reviewed_at' -and $s.keys -eq 2)
+    Assert-True 'Stempel traegt nur Hashes und Zahlen, keinen Text' ($s -and (@($s.PSObject.Properties.Name | Sort-Object) -join ',') -eq 'base,changes_sha256,commit,files,findings,keys,report_sha256,reviewed_at' -and $s.keys -eq 2 -and $s.findings -eq 2)
     Assert-Check 'Mit Laien-Stempel: frei' 'feat/t' $false
     $reportCopy = Join-Path $uiDir "$headT.report.md"
     $savedReport = [System.IO.File]::ReadAllText($reportCopy, $u8)

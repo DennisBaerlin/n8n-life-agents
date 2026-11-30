@@ -6,7 +6,7 @@
 #   - texte.md (scripts/dev/build_text_review.ps1) nennt in der Kopfzeile genau diesen Ausgang, diesen Commit und den Fingerabdruck
 #     der Aenderungen, die das Skript selbst neu ausrechnet; kein Feld "<ausfuellen...>" ist offen.
 #   - bericht.md enthaelt die Ausgabe des Pruef-Agenten mit der Zeile "Geprueft:" (Umlaut erlaubt), und jede Meldungszeile
-#     ("Regel ...") endet mit "-> behoben" oder "-> begruendet: <Grund>" (Pfeil auch als Unicode), oder es steht "Keine Meldung.";
+#     (erkannt am festen Ende "Sicherheit: ...", Get-UiTextReportFindings) endet mit "-> behoben" oder "-> begruendet: <Grund>" (Pfeil auch als Unicode), oder es steht "Keine Meldung.";
 #     bericht.md ist nicht aelter als texte.md.
 # Beruehren Commits Text-Dateien, ohne dass sich unterm Strich ein Text aendert, gibt es den Stempel ohne Bericht.
 # Ob der Agent wirklich lief, sieht das Skript nicht; das schreibt der Skill vor. Der Stempel speichert nur Hashes und Zahlen, der
@@ -79,7 +79,7 @@ if ((Get-Item -LiteralPath $bericht).LastWriteTimeUtc -lt (Get-Item -LiteralPath
 $lines = @([System.IO.File]::ReadAllLines($bericht, $u8))
 $problem = Get-UiTextReportProblem $lines
 if ($problem) { Stop-Stamp "bericht.md $problem." }
-$findings = @($lines | Where-Object { $_.Trim() -match '^Regel\b' })
+$findings = @(Get-UiTextReportFindings $lines)
 
 # Der Bericht liegt als <commit>.report.md neben dem Stempel: Die Sperre prueft ihn nach (Test-UiTextStampValid), auch wenn der
 # Ordner der Vorschau laengst geloescht ist.

@@ -104,11 +104,17 @@ function Get-UiTextCommits([string]$RepoRoot, [string[]]$Revs) {
     $withText
 }
 
+# Meldungszeilen eines Berichts des Pruef-Agenten. Erkennungszeichen ist das feste Ende "Sicherheit: hoch|mittel|niedrig"
+# (Format: .claude/agents/ui-review.md), nicht der Zeilenanfang: Der Agent beginnt Meldungen nicht immer mit "Regel".
+function Get-UiTextReportFindings([string[]]$Lines) {
+    @($Lines | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^Regel\b' -or $_ -match 'Sicherheit:\s*(hoch|mittel|niedrig)\b' })
+}
+
 # Grund, warum ein Bericht des Pruef-Agenten (Zeilen) noch keinen Stempel traegt; '' = vollstaendig. Format: .claude/agents/ui-review.md.
 function Get-UiTextReportProblem([string[]]$Lines) {
     $lines = @($Lines | ForEach-Object { $_.Trim() })
     if (-not ($lines | Where-Object { $_ -match '^Gepr(ü|ue)ft:' })) { return "ohne Zeile 'Geprueft:' (Ausgabe des Pruef-Agenten)" }
-    $findings = @($lines | Where-Object { $_ -match '^Regel\b' })
+    $findings = @(Get-UiTextReportFindings $lines)
     if ($findings.Count -eq 0 -and -not ($lines -contains 'Keine Meldung.')) { return "ohne Meldungen und ohne 'Keine Meldung.'" }
     $open = @($findings | Where-Object { $_ -notmatch '(→|->)\s*(behoben|begr(ü|ue)ndet:\s*\S.*)$' })
     if ($open.Count -gt 0) { return "$($open.Count) Meldung(en) ohne '-> behoben' oder '-> begruendet: <Grund>'" }

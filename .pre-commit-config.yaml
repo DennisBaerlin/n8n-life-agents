@@ -605,6 +605,22 @@ repos:
         pass_filenames: false
         files: ^(\.github/workflows/|scripts/(ci_tempo_lint|dev/ci_tempo_lint_test|dev/bootstrap_test_stack|lib/test_stack)\.ps1$)
 
+      - id: ci-suite-paths-lint
+        priority: 10
+        name: ci_suite_paths_lint (every tracked file maps to a free-gates suite, to all or to none; every file a suite driver loads belongs to that suite or to all)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ci_suite_paths_lint.ps1
+        pass_filenames: false
+        always_run: true
+
+      - id: ci-suite-paths-lint-test
+        priority: 10
+        name: ci_suite_paths_lint_test (glob translation, suite selection for feat branches, ci_suite_paths_lint green on the tree and red per rule; no network, no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_suite_paths_lint_test.ps1
+        pass_filenames: false
+        files: ^(config/ci_suite_paths\.json|scripts/(ci_suite_paths_lint|ci_affected_suites|lib/ci_suite_paths|dev/ci_suite_paths_lint_test|dev/run_free_gates)\.ps1)$
+
       - id: size-lint
         priority: 10
         name: size_lint (ceilings for file sizes, for tools and tool descriptions per agent and for sticky notes; new ones stay below the limits, recorded ceilings only shrink)

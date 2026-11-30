@@ -61,17 +61,23 @@ env:
   DBTEST_PG_PORT: '5640'
 
 jobs:
-  # Job-Liste der Matrix: eigener Job, damit suite-compose sie neben stack-seed bekommt.
+  # Job-Liste der Matrix: eigener Job, damit suite-compose sie neben stack-seed bekommt. Auf feat-Branches und PRs nur die Suiten,
+  # die der Branch seit dem Abzweig vom juengsten integ/* (sonst main) betrifft (scripts/ci_affected_suites.ps1, Zuordnung
+  # config/ci_suite_paths.json, Waechter scripts/ci_suite_paths_lint.ps1); main, integ/* und Tags immer alle; ein Handstart mit
+  # suites faehrt genau die Auswahl. Scheitert die Auswahl, faehrt der Lauf alles.
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       suites: ${{ steps.suites.outputs.list }}
+      any: ${{ steps.suites.outputs.any }}
+      roundtrip: ${{ steps.suites.outputs.roundtrip }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false   # der Lauf pusht nie
+          fetch-depth: 0               # Abzweig vom integ-Branch (merge-base)
 
       - name: Docker Hub mirror (ghcr.io)
         uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
@@ -81,8 +87,24 @@ jobs:
         shell: pwsh
         env:
           SUITES: ${{ inputs.suites }}   # leer bei push/pull_request; ueber env statt im Skript-Text (keine Einschleusung)
-        run: '"list=$(./scripts/dev/run_free_gates.ps1 -ListJobs -Suites $env:SUITES)" >> $env:GITHUB_OUTPUT'
-
+        run: |
+          . ./scripts/lib/test_stack.ps1
+          $pick = $env:SUITES
+          $why = if ($pick) { "Handstart: $pick" } else { "alle ($env:GITHUB_REF)" }
+          if (-not $pick -and -not (Test-TestStackReleaseRef $env:GITHUB_REF)) {
+            $base = @(git for-each-ref --sort=-committerdate --format='%(refname:short)' refs/remotes/origin/integ/)[0]
+            if (-not $base) { $base = 'origin/main' }
+            $r = try { ./scripts/ci_affected_suites.ps1 -Base $base } catch { Write-Warning "Auswahl gescheitert, alles: $($_.Exception.Message)"; 'ALL' }
+            $why = "seit $base`: $r"
+            if ($r -ne 'ALL') { $pick = $r }
+          }
+          "Suiten: $why" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          if ($pick -eq 'NONE') { 'list=[]', 'any=false', 'roundtrip=false' | Add-Content $env:GITHUB_OUTPUT; exit 0 }
+          "list=$(./scripts/dev/run_free_gates.ps1 -ListJobs -Suites $pick)" | Add-Content $env:GITHUB_OUTPUT
+          'any=true' | Add-Content $env:GITHUB_OUTPUT
+          # Der Roundtrip sichert und spielt den ganzen Verbund ein: mit allen Suiten oder wenn backup betroffen ist.
+          $rt = (-not $pick) -or (@($pick -split ',' | ForEach-Object { $_.Trim() -replace '_[0-9]+$', '' }) -contains 'backup')
+          "roundtrip=$($rt.ToString().ToLower())" | Add-Content $env:GITHUB_OUTPUT
   # Einmal installieren, ueberall einspielen: stack-seed installiert den Verbund (kalt oder auf feat-Branches als Update eines
   # aelteren Pakets, Schritt "Cache-Schluessel und Seed-Weg") mit Schnappschuss und packt ihn
   # (scripts/dev/test_stack_seed.ps1: master-Abbild, Schnappschuss-Volumes, .env); jedes Stueck von suite-compose spielt das
@@ -175,6 +197,7 @@ jobs:
   # Die Matrix auf dem Docker-Verbund (bootstrap_test_stack.ps1), sperrend.
   suite-compose:
     needs: [plan, stack-seed]
+    if: needs.plan.outputs.any == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -252,7 +275,8 @@ jobs:
   # Job statt Matrix-Eintrag: nach der Sicherung baut er den Verbund ein zweites Mal kalt auf und braucht mehr Zeit als ein
   # Stueck (timeout 75 statt 45 Min).
   backup-roundtrip:
-    needs: stack-seed
+    needs: [plan, stack-seed]
+    if: needs.plan.outputs.roundtrip == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:

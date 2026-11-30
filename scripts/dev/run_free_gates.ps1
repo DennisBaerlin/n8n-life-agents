@@ -33,6 +33,7 @@
 #   Ein Kind schreibt Minuten und SKIP-Zeilen je Suite ins Log und, in GitHub Actions, in die Job-Zusammenfassung.
 # -ListPlan gibt die Suiten aus, die dieser Aufruf fahren wuerde (Selbsttest: scripts/dev/run_free_gates_filter_test.ps1).
 # -ListSuites gibt die Substrat-Suiten als JSON aus: jede Suite einmal (Selbsttest-Grundlage).
+# -ListScripts gibt je Suite ihr Treiber-Skript aus ([{Suite, Script}], fuer scripts/lib/ci_suite_paths.ps1).
 # -ListJobs gibt die CI-Jobs als JSON aus (Stuecke der Gruppen, Trennmarke `|`): daraus baut free-gates.yml seine Matrix; eine neue
 #   Suite muss in einer Gruppe stehen und fehlt dort darum nie still.
 #   Mit -Suites nur die Jobs, die eine dieser Suiten tragen, gekuerzt auf sie (Handstart mit Auswahl).
@@ -47,6 +48,7 @@ param(
     [switch]$ListSuites,
     [switch]$ListJobs,
     [switch]$ListPlan,
+    [switch]$ListScripts,
     [double]$ChunkBudgetMin
 )
 
@@ -63,7 +65,7 @@ $Suites = @($Suites | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Tri
 # Defaults und risse fremde Substrate ab.
 $missing = @('N8NTEST_CONTAINER', 'N8NTEST_PORT', 'N8NTEST_STACK_PORTS', 'DBTEST_CONTAINER', 'DBTEST_PG_PORT') |
     Where-Object { [string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($_)) }
-if ($missing -and -not ($ListSuites -or $ListJobs)) { throw "Eigene Test-Container setzen, fehlt: $($missing -join ', ') (siehe Usage im Skript-Kopf)." }
+if ($missing -and -not ($ListSuites -or $ListJobs -or $ListScripts)) { throw "Eigene Test-Container setzen, fehlt: $($missing -join ', ') (siehe Usage im Skript-Kopf)." }
 
 # --- Die Substrat-Suiten (Reihenfolge = Laufreihenfolge je Gruppe) ------------------------------------------------
 $Gates = [ordered]@{
@@ -179,6 +181,7 @@ if ($Parallel -and $Suites.Count -gt 0 -and -not $Child) { throw '-Suites und -P
 $Filtered = ($Suites.Count -gt 0 -and -not $Child)
 $Planned = if ($Filtered) { @($Suites) } else { @($Gates.Keys) }
 if ($ListPlan) { ConvertTo-Json -InputObject @($Planned) -Compress; exit 0 }
+if ($ListScripts) { ConvertTo-Json -InputObject @($Gates.Keys | ForEach-Object { [ordered]@{ Suite = $_; Script = $Gates[$_].Script } }) -Compress; exit 0 }
 # Vor der Sperre: ein Abbruch hier liesse sonst die Sperrdatei liegen.
 $ranges = if ($Parallel -and -not $Child) { Split-StackPortRange $env:N8NTEST_STACK_PORTS ([int]$env:N8NTEST_PORT) } else { @($null, $null) }
 

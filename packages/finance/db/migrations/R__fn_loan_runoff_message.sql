@@ -9,8 +9,10 @@
 --   Knopf: Wohin mit dem Geld? (Volltilgung, oder das Geld fuer die groessere letzte Rate reicht), sonst Letzte Rate planen.
 --   Eingabe p: {loan_id (Pflicht), lang (Pflicht, core.ui_languages-Code), on (Stichtag, Default heute)}.
 --   Rueckgabe: {ok:true, text, ask_key, ask_label, ask_data ('plan:ask:finance:loan_end:<id>'), off_label,
---   note_msg (Katalog-Struktur fuer agent.fn_note_proactive_turn; Name/Kreditgeber ueber 80 Zeichen oder mit '://' leer)}
---   | {ok:false, reason:'no_end'} ohne absehbares Ende bzw. unbekannten Kredit.
+--   buttons (zwei Reihen [{text, data}]: Berater-Knopf, Abschalt-Knopf 'cron_off:remind_loan_end'; fuer Antworten, die
+--   die Knoepfe als Struktur senden), note_msg (Katalog-Struktur fuer agent.fn_note_proactive_turn; Name/Kreditgeber
+--   ueber 80 Zeichen oder mit '://' leer)} | {ok:false, reason:'not_found'} (Kredit unbekannt) | {ok:false,
+--   reason:'not_ending'} (kein absehbares Ende mehr, z. B. abbezahlt oder pausiert).
 --   plpgsql: ruft weitere R__-fns (fn_loan_runoff, core.fn_ui_text).
 --   Tests: tests/db/finance/test_fn_loan_runoff_message.sql
 -- ============================================================
@@ -35,7 +37,8 @@ DECLARE
 BEGIN
     r := finance.fn_loan_runoff(v_id, COALESCE((p->>'on')::date, core.fn_today()));
     IF r IS NULL THEN
-        RETURN jsonb_build_object('ok', false, 'reason', 'no_end');
+        RETURN jsonb_build_object('ok', false, 'reason',
+            CASE WHEN EXISTS (SELECT 1 FROM finance.loans WHERE id = v_id) THEN 'not_ending' ELSE 'not_found' END);
     END IF;
     v_final := r->>'end_kind' = 'final';
     v_cur   := r->>'currency';
@@ -95,5 +98,9 @@ BEGIN
     END IF;
     RETURN jsonb_build_object('ok', true, 'text', array_to_string(v_lines, E'\n'),
         'ask_key', v_key, 'ask_label', core.fn_ui_text(v_key, v_lang), 'ask_data', 'plan:ask:finance:loan_end:' || v_id,
-        'off_label', core.fn_ui_text('core.reminders.btn_off', v_lang), 'note_msg', v_note);
+        'off_label', core.fn_ui_text('core.reminders.btn_off', v_lang),
+        'buttons', jsonb_build_array(
+            jsonb_build_array(jsonb_build_object('text', core.fn_ui_text(v_key, v_lang), 'data', 'plan:ask:finance:loan_end:' || v_id)),
+            jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.reminders.btn_off', v_lang), 'data', 'cron_off:remind_loan_end'))),
+        'note_msg', v_note);
 END $$;

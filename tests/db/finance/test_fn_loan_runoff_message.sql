@@ -6,7 +6,8 @@
 --   [3] eine offene Rate ohne Kreditgeber, letzte nicht kleiner; mehr als 8 offen -> ohne Kaestchen.
 --   [4] groessere letzte Rate: Geld reicht (Knopf Wohin mit dem Geld?) / fehlt / alles verplant (Knopf Letzte Rate planen) /
 --       fehlender Kurs -> ohne Geld-Zeile.
---   [5] Gedaechtnis-Struktur: Name ueber 80 Zeichen -> leer; unbekannter Kredit -> {ok:false, reason:'no_end'}.
+--   [5] Gedaechtnis-Struktur: Name ueber 80 Zeichen -> leer; unbekannter Kredit -> not_found, pausierter -> not_ending;
+--       Knopf-Reihen (buttons) gleich ask_label/ask_data und Abschalt-Knopf.
 -- Texte aus den Katalogen self-seeded (db_test hat kein seed_data). Werte erfunden. Self-contained (BEGIN..ROLLBACK).
 BEGIN;
 CREATE FUNCTION pg_temp.de_month(d date) RETURNS text LANGUAGE sql AS $$
@@ -164,8 +165,15 @@ BEGIN
   IF m->'note_msg'->0->'params'->>'name' <> '' OR m->>'text' NOT LIKE '%' || repeat('x', 90) || '%'
      OR jsonb_array_length(m->'note_msg') <> 3 THEN
     RAISE EXCEPTION 'FAIL [5a] Gedaechtnis: %', m->'note_msg'; END IF;
+  IF m->'buttons' IS DISTINCT FROM jsonb_build_array(
+       jsonb_build_array(jsonb_build_object('text', 'Wohin mit dem Geld?', 'data', 'plan:ask:finance:loan_end:' || v_id)),
+       jsonb_build_array(jsonb_build_object('text', '🔕 Solche Erinnerungen ausschalten', 'data', 'cron_off:remind_loan_end'))) THEN
+    RAISE EXCEPTION 'FAIL [5b] Knopf-Reihen: %', m->'buttons'; END IF;
+  UPDATE finance.loans SET status = 'paused' WHERE id = v_id;
+  m := finance.fn_loan_runoff_message(jsonb_build_object('loan_id', v_id, 'lang', 'de', 'on', t));
+  IF m IS DISTINCT FROM '{"ok": false, "reason": "not_ending"}'::jsonb THEN RAISE EXCEPTION 'FAIL [5c] pausiert: %', m; END IF;
   m := finance.fn_loan_runoff_message('{"loan_id": 999999, "lang": "de"}');
-  IF m IS DISTINCT FROM '{"ok": false, "reason": "no_end"}'::jsonb THEN RAISE EXCEPTION 'FAIL [5b] unbekannt: %', m; END IF;
-  RAISE NOTICE 'PASS [5] Gedaechtnis, unbekannt';
+  IF m IS DISTINCT FROM '{"ok": false, "reason": "not_found"}'::jsonb THEN RAISE EXCEPTION 'FAIL [5d] unbekannt: %', m; END IF;
+  RAISE NOTICE 'PASS [5] Gedaechtnis, Knopf-Reihen, pausiert, unbekannt';
 END $$;
 ROLLBACK;

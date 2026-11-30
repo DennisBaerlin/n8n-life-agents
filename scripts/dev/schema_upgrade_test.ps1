@@ -5,7 +5,9 @@
 # db_test (baut immer frisch) sieht das nie.
 #
 # Ablauf, alles in einem Wegwerf-Postgres-Container ohne Host-Port (nur docker exec, keine Port-Reservierung noetig):
-#   old    = Baum des letzten stabilen Tags (ohne -rc), angewandt mit dessen eigenem provisioning/lib/apply_schema.sh
+#   old    = Baum des letzten stabilen Tags (ohne -rc), angewandt mit dessen eigenem provisioning/lib/apply_schema.sh; liegt er
+#            unter dem Datenbank-Grundstand, der Baum von LA_SCHEMA_BASELINE_RELEASE (erst ab dort ist das Update offen)
+#   below  = nur dann: der stabile Tag selbst; der Baseline-Schutz (schema_baseline_missing.sql) muss ihn abweisen, old nicht
 #   up     = Kopie von old (CREATE DATABASE ... TEMPLATE), darauf der heutige Arbeitsbaum = der Update-Weg
 #   fresh  = leere DB, heutiger Arbeitsbaum = der Neuinstallations-Weg
 #   omit   = wie up, aber ohne die Selbstprobe-Migration: die neueste V__ seit dem Tag, die eine benannte CHECK anlegt
@@ -51,11 +53,22 @@ function Invoke-Docker([string[]]$a, [string]$what) {
     return $r.Output
 }
 
+$asText = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning\lib\apply_schema.sh'))
+$baseRel = if ($asText -match "(?m)^LA_SCHEMA_BASELINE_RELEASE='([^']+)'") { $Matches[1] } else { '' }
+$baseList = if ($asText -match "(?m)^LA_SCHEMA_BASELINE='([^']+)'") { $Matches[1] } else { '' }
+$BelowTag = ''
 if (-not $FromTag) {
     # Invoke-Native statt 2>$null: PS 5.1 macht unter EAP Stop aus git-stderr einen Abbruch, die Erklaerung kaeme nie an.
     $r = Invoke-Native git @('-C', $RepoRoot, 'describe', '--tags', '--abbrev=0', '--match', 'v*.*.*', '--exclude', '*-rc*')
     if ($r.Code -ne 0) { Write-Host "schema_upgrade_test: kein stabiler Tag (git describe --exclude '*-rc*'). Im flachen Klon: git fetch --tags." -ForegroundColor Red; exit 1 }
-    $FromTag = ($r.Output -join '')
+    $FromTag = ($r.Output -join '').Trim()
+    # Liegt der letzte stabile Tag unter dem Datenbank-Grundstand (LA_SCHEMA_BASELINE_RELEASE, lib/apply_schema.sh), ist der
+    # Update-Weg erst ab dem Grundstand-Release offen: dann zieht der Test von dort hoch, und der stabile Tag dient als
+    # Gegenprobe (der Baseline-Schutz muss ihn abweisen).
+    if ($baseRel -and $FromTag -ne $baseRel -and
+        (Invoke-Native git @('-C', $RepoRoot, 'merge-base', '--is-ancestor', $FromTag, $baseRel)).Code -eq 0) {
+        $BelowTag = $FromTag; $FromTag = $baseRel
+    }
 }
 $FromTag = "$FromTag".Trim()
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Docker nicht im PATH: der Test braucht einen Postgres-Container.' }
@@ -245,14 +258,17 @@ $exitCode = 1
 try {
     # --- Baeume bereitstellen: old aus dem Tag (git archive = Release-Inhalt), new aus dem Arbeitsbaum (auch Uncommittetes) ---
     $oldDir = Join-Path $stage 'old'; $newDir = Join-Path $stage 'new'; $omitDir = Join-Path $stage 'omit'
-    $tar = Join-Path $stage 'old.tar'
-    $r = Invoke-Native git @('-C', $RepoRoot, 'archive', '-o', $tar, $FromTag, 'packages', 'provisioning/lib/apply_schema.sh')
-    if ($r.Code -ne 0) { throw "git archive $FromTag fehlgeschlagen: $($r.Output -join "`n")" }
-    New-Item -ItemType Directory -Path $oldDir | Out-Null
+    $belowDir = Join-Path $stage 'below'
     # System32-tar (bsdtar): im Pre-Push-Hook aus Git Bash steht GNU tar vorn im PATH und liest C:\... als Remote-Host "C".
     $tarExe = if ($env:SystemRoot -and (Test-Path (Join-Path $env:SystemRoot 'System32\tar.exe'))) { Join-Path $env:SystemRoot 'System32\tar.exe' } else { 'tar' }
-    $r = Invoke-Native $tarExe @('-xf', $tar, '-C', $oldDir)
-    if ($r.Code -ne 0) { throw "tar -xf fehlgeschlagen: $($r.Output -join "`n")" }
+    foreach ($src in @(@{ Tag = $FromTag; Dir = $oldDir }) + @(if ($BelowTag) { @{ Tag = $BelowTag; Dir = $belowDir } })) {
+        $tar = Join-Path $stage "$(Split-Path $src.Dir -Leaf).tar"
+        $r = Invoke-Native git @('-C', $RepoRoot, 'archive', '-o', $tar, $src.Tag, 'packages', 'provisioning/lib/apply_schema.sh')
+        if ($r.Code -ne 0) { throw "git archive $($src.Tag) fehlgeschlagen: $($r.Output -join "`n")" }
+        New-Item -ItemType Directory -Path $src.Dir | Out-Null
+        $r = Invoke-Native $tarExe @('-xf', $tar, '-C', $src.Dir)
+        if ($r.Code -ne 0) { throw "tar -xf fehlgeschlagen: $($r.Output -join "`n")" }
+    }
     foreach ($d in @($newDir, $omitDir)) {
         foreach ($pkg in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory)) {
             if (-not (Test-Path (Join-Path $pkg.FullName 'db'))) { continue }
@@ -264,6 +280,7 @@ try {
         }
         New-Item -ItemType Directory -Path (Join-Path $d 'provisioning\lib') -Force | Out-Null
         Copy-Item (Join-Path $RepoRoot 'provisioning\lib\apply_schema.sh') (Join-Path $d 'provisioning\lib')
+        Copy-Item (Join-Path $RepoRoot 'provisioning\lib\schema_baseline_missing.sql') (Join-Path $d 'provisioning\lib')
     }
     # Selbstprobe: die hoechste V-Nummer zuletzt, damit keine spaetere Migration desselben Pakets auf ihr aufbaut.
     $probe = Get-ChildItem (Join-Path $newDir 'packages') -Recurse -File -Filter 'V*.sql' | ForEach-Object {
@@ -277,6 +294,7 @@ try {
     $order = @{}
     $trees = @(@{ n = 'old'; d = $oldDir }, @{ n = 'new'; d = $newDir })
     if ($probe) { $trees += @{ n = 'omit'; d = $omitDir } }
+    if ($BelowTag) { $trees += @{ n = 'below'; d = $belowDir } }
     foreach ($t in $trees) {
         $order[$t.n] = Get-PackageOrder $t.d
         foreach ($pkg in $order[$t.n]) { Write-PackageSql $t.d $pkg }
@@ -297,12 +315,25 @@ try {
     if (-not $ready) { throw "Postgres in $Container wurde nicht bereit." }
     Invoke-Docker @('cp', $stage, "${Container}:/work") 'docker cp' | Out-Null
     Invoke-Psql 'postgres' @('-c', "CREATE ROLE $OwnerRole LOGIN") 'Owner-Rolle' | Out-Null
-    foreach ($db in 'old', 'fresh') {
+    foreach ($db in @('old', 'fresh') + @(if ($BelowTag) { 'below' })) {
         Invoke-Psql 'postgres' @('-c', "CREATE DATABASE $db ENCODING 'UTF8' LOCALE 'C.UTF-8' TEMPLATE template0") "CREATE DATABASE $db" | Out-Null
     }
 
     $t0 = $sw.Elapsed.TotalSeconds
     Invoke-Docker (@('exec', $Container, 'bash', '/work/run_update.sh', '/work/old', 'old') + $order['old']) "Schema $FromTag (old)" | Out-Null
+    # Baseline-Schutz am echten Ledger, mit der Abfrage des Arbeitsbaums (schema_baseline_guard): der Grundstand laeuft durch,
+    # ein Stand darunter wird abgewiesen. Vor dem Update, denn danach traegt old die Eintraege des Arbeitsbaums.
+    $guardFails = @()
+    $missing = { param($db) ((Invoke-Psql $db @('-tA', '-v', "baseline=$baseList", '-f', '/work/new/provisioning/lib/schema_baseline_missing.sql') "Baseline-Abfrage ($db)") -join "`n").Trim() }
+    if ($baseList) {
+        $m = & $missing 'old'
+        if ($m) { $guardFails += "Baseline-Schutz weist $FromTag ab: [$m]" } else { Write-Host "  Baseline-Schutz: $FromTag laeuft durch" }
+    }
+    if ($BelowTag) {
+        Invoke-Docker (@('exec', $Container, 'bash', '/work/run_update.sh', '/work/below', 'below') + $order['below']) "Schema $BelowTag (below)" | Out-Null
+        $m = & $missing 'below'
+        if (-not $m) { $guardFails += "Baseline-Schutz laesst $BelowTag (unter dem Grundstand $FromTag) durch" } else { Write-Host "  Baseline-Schutz: $BelowTag abgewiesen [$m]" }
+    }
     foreach ($db in @('up') + @(if ($probe) { 'omit' })) {
         Invoke-Psql 'postgres' @('-c', "CREATE DATABASE $db ENCODING 'UTF8' LOCALE 'C.UTF-8' TEMPLATE old") "CREATE DATABASE $db" | Out-Null
     }
@@ -319,6 +350,7 @@ try {
     $allow = @()
     if (Test-Path $allowPath) { $allow = @(([System.IO.File]::ReadAllText($allowPath, $Utf8NoBom) | ConvertFrom-Json).allow | Where-Object { $_ }) }
     $fails = 0
+    foreach ($g in $guardFails) { Write-Host "  [FAIL] $g" -ForegroundColor Red; $fails++ }
     foreach ($a in $allow) {
         if (-not $a.reason) { Write-Host "  [FAIL] Ausnahme ohne Grund: $($a.key)" -ForegroundColor Red; $fails++ }
         if (-not $diff.Contains($a.key)) { Write-Host "  [FAIL] Ausnahme weicht nicht mehr ab, aus scripts/build/schema_upgrade_allowlist.json streichen: $($a.key)" -ForegroundColor Red; $fails++ }

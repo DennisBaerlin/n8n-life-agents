@@ -50,13 +50,17 @@ foreach ($c in @(@{ t = "RETURN jsonb_build_object('ok', true, 'edit', jsonb_bui
 
 # Vergangenheitsform je Knopf-Text (Owner-Entscheid, Lesen zur Laufzeit core.fn_tap_line): jeder Katalog-Key, der als Knopf-Text
 # dient, hat in derselben Paket-Datei ein Geschwister <key>_done (locale_lint (4) haelt en/ko gleich). Knopf-Text ist jeder Key
-# mit Namensteil btn/button (ohne die Start-App core.desktop.*), jeder Key in einer Tastatur der gebauten Workflows und die
-# Bestaetigungs-Knoepfe ohne diesen Namensteil ($beBtnExtra, nur mit Grund ergaenzen).
+# mit Namensteil btn/button, auch als Wortteil (loan_end_btn_full, pause_btn), jeder Key in einer Tastatur der gebauten Workflows
+# und die Bestaetigungs-Knoepfe ohne diesen Namensteil ($beBtnExtra, nur mit Grund ergaenzen). Ausgenommen: die Start-App
+# core.desktop.* und der Menue-Knopf der Mini-App core.app.menu_button (oeffnet die App, kein Tipp mit callback_data).
 $beBtnExtra = @('core.hitl.approve', 'core.hitl.cancel', 'finance.hitl.accept_depot_risk', 'finance.dialog.emoji_more')
-function Get-MissingDoneKey([hashtable]$Cat, [string[]]$Used) {
+function Get-ButtonKey([hashtable]$Cat, [string[]]$Used) {
     # Ein Key ist selbst eine Vergangenheitsform, wenn es ihn ohne '_done' als Knopf gibt (estate.dialog.btn_done ist ein Knopf).
-    $want = @($Cat.Keys | Where-Object { $_ -match '\.(btn|button)([._]|$)' -and $_ -notmatch '^core\.desktop\.' -and -not ($_ -match '^(.+)_done$' -and $Cat.ContainsKey($Matches[1])) }) + @($Used)
-    @($want | Sort-Object -Unique | Where-Object { $Cat.ContainsKey($_) -and -not $Cat.ContainsKey("${_}_done") })
+    $own = @($Cat.Keys | Where-Object { $_ -match '[._](btn|button)([._]|$)' -and $_ -notmatch '^core\.desktop\.|^core\.app\.menu_button$' -and -not ($_ -match '^(.+)_done$' -and $Cat.ContainsKey($Matches[1])) })
+    @(@($own) + @($Used) | Sort-Object -Unique | Where-Object { $Cat.ContainsKey($_) })
+}
+function Get-MissingDoneKey([hashtable]$Cat, [string[]]$Used) {
+    @(Get-ButtonKey $Cat $Used | Where-Object { -not $Cat.ContainsKey("${_}_done") })
 }
 $beCat = @{}
 foreach ($lf in (Get-ChildItem (Join-Path $pkgDir '*\locales\de.json') -ErrorAction SilentlyContinue)) {
@@ -74,8 +78,8 @@ foreach ($wf in (Get-ChildItem (Join-Path $pkgDir '*\workflows\*.json') -ErrorAc
 }
 foreach ($k in (Get-MissingDoneKey $beCat $beUsed)) { $errors.Add("KNOPF-AUSGANG: Knopf-Text '$k' ohne Vergangenheitsform '${k}_done' im Katalog (de/en/ko) -- die getippte Nachricht zeigte sonst nur 'Gewählt: <Knopftext>'.") }
 # Gegenprobe: ein Knopf ohne _done wird gemeldet, mit _done nicht, Start-App-Knoepfe und benutzte Keys werden mitgezaehlt.
-$g = Get-MissingDoneKey @{ 'x.a.btn_go' = 1; 'x.a.btn_ok' = 1; 'x.a.btn_ok_done' = 1; 'core.desktop.kit.button' = 1; 'x.hitl.yes' = 1 } @('x.hitl.yes')
-if ((@($g) -join ',') -ne 'x.a.btn_go,x.hitl.yes') { $errors.Add("KNOPF-AUSGANG: Selbst-Assert der Vergangenheits-Pruefung verfehlt: $(@($g) -join ',')") }
+$g = Get-MissingDoneKey @{ 'x.a.btn_go' = 1; 'x.a.btn_ok' = 1; 'x.a.btn_ok_done' = 1; 'core.desktop.kit.button' = 1; 'x.hitl.yes' = 1; 'x.a.pause_btn' = 1; 'core.app.menu_button' = 1 } @('x.hitl.yes')
+if ((@($g) -join ',') -ne 'x.a.btn_go,x.a.pause_btn,x.hitl.yes') { $errors.Add("KNOPF-AUSGANG: Selbst-Assert der Vergangenheits-Pruefung verfehlt: $(@($g) -join ',')") }
 # Eindeutigkeit (core.fn_tap_line sucht ueber den Knopftext): ein Knopftext darf nicht zu zwei verschiedenen Vergangenheitsformen
 # fuehren, und ein Knopftext mit Platzhaltern braucht festen Text daneben (sonst passte '{label}' auf jeden Knopf).
 function Get-AmbiguousTapText([hashtable]$Txt) {
@@ -99,3 +103,43 @@ foreach ($lang in 'de', 'en', 'ko') {
 }
 $ga = Get-AmbiguousTapText @{ 'a.btn_x' = 'Aus'; 'a.btn_x_done' = 'Aus A'; 'b.btn_y' = 'Aus'; 'b.btn_y_done' = 'Aus B'; 'c.btn_z' = '{label}'; 'c.btn_z_done' = 'Z' }
 if (@($ga).Count -ne 2) { $errors.Add("KNOPF-AUSGANG: Selbst-Assert der Eindeutigkeits-Pruefung verfehlt: $(@($ga) -join '; ')") }
+
+# Spezifische Knopf-Texte (Owner-Entscheid, Regel docs/reference/ui.md *Knopf-Text*): ein Knopf sagt, was man bekommt oder was
+# passiert, nie nur "Weiter", "OK" oder "Was jetzt?". Deterministisch geprueft wird eine Sperrliste allgemeiner Texte (de/en,
+# ohne Emoji/Satzzeichen, Gross-/Kleinschreibung egal); ko und neue allgemeine Formulierungen liest der ui-review-Pruefer.
+# Ausnahmen nur mit Grund je Key (der Text um den Knopf nennt die Handlung).
+$beGeneric = @{
+    de = @('was jetzt', 'was nun', 'was kann ich tun', 'was mache ich damit', 'was ist jetzt zu tun', 'mehr', 'details', 'ok', 'okay',
+           'weiter', 'los', 'start', 'starten', 'ja', 'nein', 'später', 'nicht jetzt', 'pause', 'übernehmen', 'bestätigen', 'ablehnen',
+           'abbrechen', 'speichern', 'verwerfen', 'einschalten', 'ausschalten', 'abschalten', 'wieder an', 'erledigt', 'fertig', 'hilfe',
+           'rückgängig', 'anders', 'nein anders', 'so lassen', 'jetzt prüfen', 'öffnen', 'zurück', 'sperren', 'entsperren', 'nicht zutreffend')
+    en = @('what now', 'what can i do', 'what should i do with it', 'what needs doing now', 'more', 'details', 'ok', 'okay', 'next',
+           'continue', 'go', 'start', 'yes', 'no', 'later', 'not now', 'pause', 'resume', 'accept', 'add', 'use it', 'confirm', 'approve',
+           'decline', 'reject', 'cancel', 'save', 'discard', 'switch on', 'turn on', 'turn off', 'done', 'help', 'undo', 'no different',
+           'leave as is', 'check now', 'open', 'back', 'block', 'unblock', 'not applicable')
+}
+$beGenericOk = @{
+    'core.hitl.approve' = 'Bestaetigungskarte: der Titel nennt die Handlung (... anlegen - bitte pruefen), ein Paar fuer alle Karten'
+    'core.hitl.cancel'  = 'Bestaetigungskarte: Gegenstueck zu core.hitl.approve'
+}
+function Get-GenericButtonText([hashtable]$Txt, [string[]]$Keys, [string[]]$Bad, [hashtable]$Ok) {
+    @(foreach ($k in $Keys) {
+        if ($Ok.ContainsKey($k) -or -not $Txt.ContainsKey($k)) { continue }
+        $n = ([string]$Txt[$k]).ToLowerInvariant() -replace '[^\p{L}\p{N} ]', ' ' -replace '\s+', ' '
+        if ($Bad -contains $n.Trim()) { "$k ('$($Txt[$k])')" }
+    })
+}
+foreach ($lang in 'de', 'en') {
+    $txt = @{}
+    foreach ($lf in (Get-ChildItem (Join-Path $pkgDir "*\locales\$lang.json") -ErrorAction SilentlyContinue)) {
+        $j = [System.IO.File]::ReadAllText($lf.FullName) | ConvertFrom-Json
+        foreach ($q in $j.PSObject.Properties) { if (-not $q.Name.StartsWith('_')) { $txt[$q.Name] = $q.Value } }
+    }
+    foreach ($x in (Get-GenericButtonText $txt (Get-ButtonKey $beCat $beUsed) $beGeneric[$lang] $beGenericOk)) {
+        $errors.Add("KNOPF-AUSGANG ($lang): allgemeiner Knopf-Text $x -- sagen, was man bekommt oder was passiert (docs/reference/ui.md *Knopf-Text*).")
+    }
+}
+# Gegenprobe: allgemein (auch mit Emoji/Satzzeichen) wird gemeldet; spezifisch, Ausnahme und Nicht-Knopf nicht.
+$gg = Get-GenericButtonText @{ 'a.btn_x' = 'Was jetzt?'; 'b.btn_y' = '✅ Weiter'; 'c.btn_z' = 'Weiter einrichten'; 'd.btn_w' = 'OK'; 'e.note' = 'Weiter' } `
+    @('a.btn_x', 'b.btn_y', 'c.btn_z', 'd.btn_w') $beGeneric.de @{ 'd.btn_w' = 'Grund' }
+if ((@($gg) -join ',') -ne "a.btn_x ('Was jetzt?'),b.btn_y ('✅ Weiter')") { $errors.Add("KNOPF-AUSGANG: Selbst-Assert der Allgemein-Pruefung verfehlt: $(@($gg) -join ',')") }

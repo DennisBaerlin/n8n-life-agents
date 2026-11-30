@@ -30,10 +30,11 @@ return (Array.isArray(list) ? list : []).map(m => ({ json: m }));
         id = (New-Id); name = 'Split messages'
     }
 
-    $keys = Get-UiKeysSql (@('finance.dialog.loan_end_title_full', 'finance.dialog.loan_end_title_final', 'finance.dialog.loan_end_lender',
+    $keys = Get-UiKeysSql (@('finance.dialog.loan_end_title_full', 'finance.dialog.loan_end_title_final', 'finance.dialog.loan_end_final_covered', 'finance.dialog.loan_end_final_missing',
+        'finance.dialog.loan_end_final_none', 'finance.dialog.loan_end_lender',
         'finance.dialog.loan_end_rates', 'finance.dialog.loan_end_rate_one', 'finance.dialog.loan_end_last_amount',
         'finance.dialog.loan_end_free', 'finance.dialog.loan_end_free_after', 'finance.dialog.loan_end_btn_full',
-        'core.advisor.btn_what_now', 'core.reminders.btn_off') + $script:UiRenderKeys)
+        'core.advisor.btn_todo', 'core.reminders.btn_off') + $script:UiRenderKeys)
     # chat_id = Owner (aus dem Claim) -> Owner-Sprache. Der Eintrag reist in der Zeile mit (keine Item-Paarung noetig).
     $texts = Build-Pg 'Load texts' @(0, 0) `
         ("=SELECT core.fn_ui_texts_for(jsonb_build_object('chat_id', (`$1::jsonb)->>'chat_id', 'keys', to_jsonb($keys))) AS ui, " +
@@ -53,6 +54,13 @@ return $input.all().map(({ json: row }) => {
   const tpls = [];
   if (final) {
     tpls.push({ kind: 'tpl', value: 'finance.dialog.loan_end_title_final', params: { name: r.name, lender, date, amount: money(r.last_amount) } });
+    // Ob Geld fuer die grosse Zahlung bereitliegt (DB: fn_loan_runoff free_eur/final_missing_eur); ohne Kurs entfaellt die Zeile
+    if (r.free_eur !== null && r.free_eur !== undefined) {
+      const eur = (v) => ({ kind: 'money', value: v, currency: 'EUR' });
+      const free = Number(r.free_eur), missing = Number(r.final_missing_eur);
+      const key = missing <= 0 ? 'finance.dialog.loan_end_final_covered' : (free > 0 ? 'finance.dialog.loan_end_final_missing' : 'finance.dialog.loan_end_final_none');
+      tpls.push({ kind: 'tpl', value: key, params: { free: eur(free), missing: eur(missing) } });
+    }
     tpls.push({ kind: 'tpl', value: 'finance.dialog.loan_end_free_after', params: { amount: money(r.monthly_freed) } });
   } else {
     const n = Number(r.remaining);
@@ -72,7 +80,7 @@ return $input.all().map(({ json: row }) => {
     : Object.assign({}, x, { params: Object.assign({}, x.params, { name: '', lender: '' }) }));
   return { json: { chat_id: msg.chat_id, loan_id: msg.loan_id,
     message: lines.join('\n'),
-    btn_ask: U.t(final ? 'core.advisor.btn_what_now' : 'finance.dialog.loan_end_btn_full'),
+    btn_ask: U.t(final ? 'core.advisor.btn_todo' : 'finance.dialog.loan_end_btn_full'),
     btn_off: U.t('core.reminders.btn_off'), note_msg } };
 });
 '@
@@ -103,7 +111,7 @@ return $input.all().map(({ json: row }) => {
         'Abgeschaltet (/reminders oder Knopf) oder Owner ohne Telegram-Kopplung: nichts, kein Merker, kein Budget. Sonst je Kredit: schon gemeldet? -> Tagesbudget (Slot loan_end, einmal je Lauf) -> Merker finance:loan_end/<loan_id>. Der Merker steht VOR dem Senden: Ein Telegram-Fehler verliert diese eine Nachricht (lieber einmal zu wenig als täglich doppelt), Send onError=continue, damit weitere Kredite trotzdem rausgehen. Ein später verschobenes Ende meldet derselbe Kredit nicht noch einmal.' 340 560
 
     $stickyButton = Build-Sticky 'Knopf' @(200, -420) `
-        'Was mache ich damit? / Was kann ich tun?' `
+        'Was mache ich damit? / Was ist jetzt zu tun?' `
         'plan:ask:finance:loan_end:<loan_id> -> core.fn_handle_plan_cb (Verb ask): prüft Schreibrecht, Mindestdaten und offene Karte, holt die Zahlen frisch über core.advisors.ask_data_fn (finance.fn_advisor_ask_data; läuft der Kredit nicht mehr aus: nur ein Hinweis, Tageslimit bleibt), dann Doppeltipp-Sperre und Tageslimit, und startet den Finanzberater mit festem Auftrag. Danach trägt Note turn die Nachricht (nur Katalog-Struktur) in Berater- und Router-Gedächtnis ein, damit eine freie Antwort verstanden wird; läuft unter der Host-Verbindung.' 340 560
 
     $nodes = @($trig, $gate, $gateIf, $gateOff, $claim, $split, $texts, $build, $send, $note,

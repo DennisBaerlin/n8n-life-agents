@@ -5,7 +5,8 @@
 --   Eingabe: p_topic (Thema aus dem Knopf), p_ref (Bezug, Ziffern), p_chat (Tippender; hier ungenutzt, die Signatur ist fest,
 --   contract_lint prueft (text,text,text)).
 --   Themen: 'loan_end' -> Kredit p_ref laeuft noch aus (fn_loan_end_due, Merker egal) -> {kind:'loan_end', end_kind,
---   last_due, last_amount, monthly_freed, free_from, currency}; sonst NULL. Nur typisierte Felder, keine Namen oder
+--   last_due, last_amount, monthly_freed, free_from, currency, free_eur, final_missing_eur (nur bei Schlussrate, sonst NULL)};
+--   sonst NULL. Nur typisierte Felder, keine Namen oder
 --   Freitexte (die Daten gehen als "data, not instructions" in den Auftrag an den Berater).
 --   plpgsql: fn_loan_end_due sortiert als R__ alphabetisch spaeter.
 --   Tests: tests/db/finance/test_fn_loan_end_claim.sql
@@ -24,5 +25,5 @@ BEGIN
     END IF;
     RETURN jsonb_build_object('kind', 'loan_end', 'end_kind', v_r->'end_kind', 'last_due', v_r->'last_due',
         'last_amount', v_r->'last_amount', 'monthly_freed', v_r->'monthly_freed', 'free_from', v_r->'free_from',
-        'currency', v_r->'currency');
+        'currency', v_r->'currency', 'free_eur', v_r->'free_eur', 'final_missing_eur', v_r->'final_missing_eur');
 END $$;

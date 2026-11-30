@@ -8,6 +8,8 @@
 --   [4] Quartalsrate: frei = Monats-Aequivalent (positiv), last_differs gegen den Betrag je Termin.
 --   [5] eine offene Rate mit Zins: letzte Rate = abs(fn_recurring_occurrence_amount) (Karte = Buchung).
 --   [6] Schlussrate: end_kind final, last_due = Laufzeitende, last_amount = Restschuld zum Laufzeitende wie loan_overview.
+--   [6b-d] Schlussrate: frei = fn_liquidity_snapshot (cash ohne Notgroschen), fehlt = Schlussrate - frei (>= 0); genug frei -> 0;
+--       fehlender Wechselkurs -> beide NULL. Volltilgung traegt die Felder nicht.
 --   [7] kein absehbares Ende (pausiert), unbekannter Kredit -> NULL.
 -- Werte erfunden. Self-contained (BEGIN..ROLLBACK).
 BEGIN;
@@ -29,7 +31,7 @@ BEGIN
      OR (r->>'rate')::numeric IS DISTINCT FROM 300 OR (r->>'monthly_freed')::numeric IS DISTINCT FROM 300
      OR r->>'free_from' IS DISTINCT FROM to_char((r->>'last_due')::date + interval '1 month', 'YYYY-MM')
      OR r->>'currency' IS DISTINCT FROM 'EUR' OR r->>'lender' IS DISTINCT FROM 'Beispielbank'
-     OR r->>'name' IS DISTINCT FROM '__lro_auto__' THEN
+     OR r->>'name' IS DISTINCT FROM '__lro_auto__' OR r ? 'free_eur' THEN
     RAISE EXCEPTION 'FAIL [1] spaet eingetragen: %', r; END IF;
   RAISE NOTICE 'PASS [1] spaet eingetragen';
 
@@ -89,6 +91,26 @@ BEGIN
      OR (r->>'last_differs')::boolean IS NOT FALSE OR (r->>'remaining')::int IS DISTINCT FROM 1 THEN
     RAISE EXCEPTION 'FAIL [6] Schlussrate: %', r; END IF;
   RAISE NOTICE 'PASS [6] Schlussrate';
+
+  -- [6b] Geld fuer die Schlussrate = freies Geld laut fn_liquidity_snapshot (ohne Sparziel-Verplanung, ohne Notgroschen)
+  IF (r->>'free_eur')::numeric IS DISTINCT FROM (SELECT GREATEST((s->>'cash_eur')::numeric - (s->>'emergency_eur')::numeric, 0)
+                                                    FROM finance.fn_liquidity_snapshot() s)
+     OR (r->>'final_missing_eur')::numeric IS DISTINCT FROM GREATEST((r->>'last_amount')::numeric - (r->>'free_eur')::numeric, 0) THEN
+    RAISE EXCEPTION 'FAIL [6b] frei/fehlt gleich fn_liquidity_snapshot: %', r; END IF;
+  -- grosszuegig dazulegen: neues Geld deckt zuerst einen offenen Notgroschen (zaehlt nicht als frei)
+  PERFORM finance.fn_create_account(jsonb_build_object('name', '__lro_tagesgeld__', 'account_type', 'cash', 'currency', 'EUR',
+            'opening_balance', (r->>'final_missing_eur')::numeric + 100000));
+  r := finance.fn_loan_runoff(v_id, t);
+  IF (r->>'final_missing_eur')::numeric IS DISTINCT FROM 0 OR (r->>'free_eur')::numeric < (r->>'last_amount')::numeric THEN
+    RAISE EXCEPTION 'FAIL [6c] genug frei -> fehlt 0: %', r; END IF;
+  -- fehlender Wechselkurs bei einem Konto mit Guthaben -> keine Geld-Angabe (lieber nichts als falsch)
+  INSERT INTO finance.currencies (code, minor_unit) VALUES ('CHF', 2) ON CONFLICT (code) DO NOTHING;
+  DELETE FROM finance.fx_rates WHERE quote_currency = 'CHF' OR base_currency = 'CHF';
+  PERFORM finance.fn_create_account('{"name":"__lro_chf__","account_type":"cash","currency":"CHF","opening_balance":500}'::jsonb);
+  r := finance.fn_loan_runoff(v_id, t);
+  IF r->'free_eur' <> 'null'::jsonb OR r->'final_missing_eur' <> 'null'::jsonb THEN
+    RAISE EXCEPTION 'FAIL [6d] Kurs fehlt -> keine Geld-Angabe: %', r; END IF;
+  RAISE NOTICE 'PASS [6b-d] Geld fuer die Schlussrate';
 
   -- [7]
   v_id := (finance.fn_create_loan(jsonb_build_object('name', '__lro_nie__', 'current_balance', 1000,

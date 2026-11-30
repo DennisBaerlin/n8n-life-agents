@@ -1002,6 +1002,7 @@
   "core.toast.pause_on": "쉬는 중이에요. 급한 일이 아니면 그 뒤에 다시 연락할게요.",
   "core.toast.pause_off": "쉬기를 끝냈어요",
   "core.advisor.btn_what_now": "무엇을 할 수 있을까요?",
+  "core.advisor.btn_todo": "지금 무엇을 해야 할까요?",
   "core.reminders.load_failed": "지금은 알림을 불러오지 못했어요. 잠시 후 /reminders 를 다시 보내 주세요.",
   "core.update.card.title": "새 버전 {tag} 이(가) 나왔어요 (설치된 버전: {installed}). 새로운 점:",
   "core.update.card.hint": "업데이트 전에 데이터를 백업해요. 몇 분 동안 연락이 안 되고, 끝나면 알려 드릴게요.",

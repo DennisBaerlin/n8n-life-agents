@@ -11,8 +11,11 @@
 --   Simulation; final: Restschuld zum Laufzeitende = Schlussrate wie im Untertitel der Mini-App), last_differs (full und
 --   letzte Rate mindestens finance.loan_end_last_differs_pct Prozent unter dem Betrag je Termin), rate (Betrag je Termin
 --   des am last_due gueltigen Glieds, positiv), monthly_freed (dessen Monats-Aequivalent, positiv), free_from ('YYYY-MM',
---   Monat nach last_due), currency, name (Kreditname), lender|null, borrower_person_id|null}.
---   plpgsql: fn_loan_end_kind sortiert als R__ alphabetisch frueher, fn_config_require/Core-fns liegen im Core.
+--   Monat nach last_due), currency, name (Kreditname), lender|null, borrower_person_id|null; nur bei final zusaetzlich
+--   free_eur (freies Geld heute laut fn_liquidity_snapshot: Cash ohne Sparziel-Verplanung und ohne Notgroschen, >= 0) und
+--   final_missing_eur (Schlussrate in EUR minus free_eur, >= 0), beide NULL bei fehlendem Wechselkurs: die Nachricht sagt,
+--   ob Geld fuer die grosse Zahlung bereitliegt}.
+--   plpgsql: ruft weitere R__-fns (fn_loan_end_kind, fn_liquidity_snapshot); late-bound unabhaengig von der Reihenfolge.
 --   Tests: tests/db/finance/test_fn_loan_runoff.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_loan_runoff(p_loan_id int, p_today date DEFAULT core.fn_today())
@@ -29,6 +32,10 @@ DECLARE
     v_fields int;
     rc       finance.recurring_payments%ROWTYPE;
     v_pct    numeric;
+    v_snap   jsonb;
+    v_free   numeric;
+    v_due_eur numeric;
+    v_extra  jsonb := '{}'::jsonb;
 BEGIN
     SELECT lo.*, la.currency
       INTO l
@@ -64,6 +71,16 @@ BEGIN
         v_fields := LEAST(8, v_done + v_open);
     END IF;
     v_pct := core.fn_config_require('finance', 'finance', 'loan_end_last_differs_pct')::numeric;
+    IF v_kind.end_kind = 'final' THEN
+        v_snap := finance.fn_liquidity_snapshot();
+        v_due_eur := finance.fn_to_eur(v_amount, l.currency);
+        IF NOT COALESCE((v_snap->>'has_fx_gap')::boolean, false) AND v_due_eur IS NOT NULL THEN
+            v_free := GREATEST((v_snap->>'cash_eur')::numeric - (v_snap->>'emergency_eur')::numeric, 0);
+            v_extra := jsonb_build_object('free_eur', v_free, 'final_missing_eur', GREATEST(v_due_eur - v_free, 0));
+        ELSE
+            v_extra := jsonb_build_object('free_eur', NULL, 'final_missing_eur', NULL);
+        END IF;
+    END IF;
     RETURN jsonb_build_object(
         'end_kind', v_kind.end_kind, 'may_refinance', v_kind.may_refinance,
         'remaining', v_open, 'fields', v_fields, 'filled', v_fields - v_open,
@@ -73,5 +90,5 @@ BEGIN
         'rate', abs(rc.amount), 'monthly_freed', abs(rc.monthly_equivalent),
         'free_from', to_char(date_trunc('month', v_due) + interval '1 month', 'YYYY-MM'),
         'currency', l.currency, 'name', l.name, 'lender', NULLIF(btrim(l.lender), ''),
-        'borrower_person_id', l.borrower_person_id);
+        'borrower_person_id', l.borrower_person_id) || v_extra;
 END $$;

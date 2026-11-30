@@ -117,7 +117,7 @@ BEGIN
   v_r := finance.fn_advisor_ask_data('loan_end', e::text, '7501');
   IF v_r->>'kind' IS DISTINCT FROM 'loan_end' OR v_r->>'end_kind' IS DISTINCT FROM 'full'
      OR (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(v_r) k)
-        IS DISTINCT FROM ARRAY['currency', 'end_kind', 'free_from', 'kind', 'last_amount', 'last_due', 'monthly_freed']
+        IS DISTINCT FROM ARRAY['currency', 'end_kind', 'final_missing_eur', 'free_eur', 'free_from', 'kind', 'last_amount', 'last_due', 'monthly_freed']
      OR (v_r->>'monthly_freed')::numeric IS DISTINCT FROM 300 THEN
     RAISE EXCEPTION 'FAIL [6a] Knopf-Daten: %', v_r; END IF;
   IF finance.fn_advisor_ask_data('loan_end', b::text, '7501') IS NOT NULL OR finance.fn_advisor_ask_data('other', e::text, '7501') IS NOT NULL

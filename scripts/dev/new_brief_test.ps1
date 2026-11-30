@@ -39,6 +39,7 @@ try {
     Check '06_n8n_port_frei' ($r.out -match 'N8NTEST_PORT=5682') $r
     Check '07_skill_verweis' ($r.out -match '/unter-session') $r
     Check '08_aufgabe' ($r.out -match 'AUFGABE_TEXT') $r
+    Check '08b_laien_pruefung' ($r.out -match '/ui-task' -and $r.out -match 'Laien-Pruefstempel') $r
     Check '09_reservier_hinweis' ($r.out -match 'reserve_substrate_slot\.ps1 -DbPort 55434 -By xy-dbtest') $r
     Check '10_reservierung_unveraendert' (([IO.File]::ReadAllText($res)) -notmatch 'dbport-55434') $null
 

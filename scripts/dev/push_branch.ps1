@@ -2,7 +2,7 @@
 # push_branch.ps1 -- Push eines Arbeits- oder Integrations-Branches durch die Leitung (Skill /coordinate Abschnitt 3 *Push-Regeln*).
 # Verweigert (Exit 2), wenn der Ordner des Branches uncommittete Aenderungen hat, dort schon ein Push laeuft (Sperrdatei
 # <git-dir>/push_branch.lock mit PID), die Push-Sperre liegt (.claude/no_push.txt im Ordner oder im Haupt-Checkout), der Stempel
-# der Modell-Pruefung fehlt (scripts/privacy_outgoing.ps1 -Check) oder das Ziel main bzw. ein Tag ist. Grund: Die Wachter in
+# der Modell-Pruefung oder der Laien-Pruefstempel fuer Nutzer-Texte fehlt (scripts/privacy_outgoing.ps1 -Check) oder das Ziel main bzw. ein Tag ist. Grund: Die Wachter in
 # .claude/hooks/ sehen nur den Befehlstext `git push`; dieses Skript pusht selbst und muss deren Pruefungen fuer Branches selbst
 # tragen. main und Tags laufen weiter ueber den Hook-Weg (main_push_guard, Release-Tag-Sperre).
 # Setzt eigene DBTEST_*/N8NTEST_* fuer den Pre-Push-db_test (gesetzte Werte bleiben; DB-Port ueber die Reservierung),
@@ -70,7 +70,7 @@ if (Test-Path -LiteralPath $lock) {
 Push-Location $wt
 try { $stamp = Invoke-Native (Get-Process -Id $PID).Path @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $StampScript, '-Check', '-Ref', $Branch, '-Remote', $Remote, '-DestRef', $Branch) }
 finally { Pop-Location }
-if ($stamp.code -ne 0) { Stop-Refused "Stempel der Modell-Pruefung fehlt oder ist nicht pruefbar (Exit $($stamp.code)); zuerst /privacy-review fuer genau diesen Stand. $($stamp.out -join ' ')" }
+if ($stamp.code -ne 0) { Stop-Refused "Pruefstempel fehlt oder ist nicht pruefbar (Exit $($stamp.code)): $($stamp.out -join ' ') Datenschutz: /privacy-review; Nutzer-Texte: /ui-task (Laien-Pruefstempel)." }
 
 $slug = (($Branch.ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-'))
 if ($slug.Length -gt 24) { $slug = $slug.Substring(0, 24).Trim('-') }

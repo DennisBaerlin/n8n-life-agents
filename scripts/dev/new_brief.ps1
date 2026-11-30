@@ -60,6 +60,7 @@ Lade zuerst den Skill ``/unter-session``: Er traegt die festen Regeln fuer jede 
 - **Eigene Container:** ``DBTEST_CONTAINER=$db``, ``DBTEST_PG_PORT=$dbPort``, ``N8NTEST_CONTAINER=$n8n``, ``N8NTEST_PORT=$n8nPort``; in jedem Aufruf setzen, auch bei ``git push``. n8n-Substrat nur nach Reservierung durch die Leitung.
 - **Owner-Entscheide (Wortlaut der Karte):** <Frage -> gewaehlte Antwort, oder "keine">
 - **Leitungs-Vorschlag:** <getrennt vom Owner-Wort; begruendet uebernehmen oder weglassen, oder "keiner">
+- **Nutzer-Texte:** Jeder Text, den Nutzer lesen (Bot-Nachrichten, Karten, Knoepfe, Erinnerungen, Textkatalog), laeuft ueber ``/ui-task``: erster Satz = was passiert und was es fuer den Nutzer heisst (``docs/reference/ui.md`` Regel 22), Laien-Pruefagent ``ui-review``, Laien-Pruefstempel vor dem Push.
 
 ## Aufgabe
 

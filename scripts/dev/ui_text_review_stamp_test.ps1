@@ -1,0 +1,186 @@
+﻿#Requires -Version 5.1
+# Test der Laien-Pruefung von Nutzer-Texten: scripts/privacy_outgoing.ps1 -Check (Sperre vor jedem Push), scripts/ui_text_review_stamp.ps1,
+# scripts/dev/build_text_review.ps1 und scripts/lib/ui_text_review.ps1, als Kopie in einem Wegwerf-Repo mit Wegwerf-Remote.
+# Kein Substrat, kein Netz, alle Werte erfunden.
+# Gegenprobe: -OutgoingScript <alte privacy_outgoing.ps1> setzt eine andere Sperre ein; mit dem Stand vor der Laien-Pruefung muessen
+# die Faelle "gesperrt" rot werden (der Test sieht die Luecke).
+# gate: manual (noch kein prek-Haken; laeuft auf Zuruf, bis der Haken in .pre-commit-config.yaml steht)
+# Usage:  .\scripts\dev\ui_text_review_stamp_test.ps1 [-OutgoingScript <pfad>] [-Keep]
+# Exit-Code = Anzahl Fehler.
+param([string]$OutgoingScript, [switch]$Keep)
+. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$u8 = New-Object System.Text.UTF8Encoding($false)
+. (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+Clear-GitEnvironment
+$repo = git -C $PSScriptRoot rev-parse --show-toplevel
+$id = [guid]::NewGuid().ToString('N').Substring(0, 12)
+$sandbox = Join-Path $env:TEMP "ui_text_review_$id"
+$bare = Join-Path $env:TEMP "ui_text_review_remote_$id"
+New-Item -ItemType Directory -Force $sandbox, $bare | Out-Null
+$failed = 0
+
+try {
+    Initialize-GitSandbox $sandbox
+    Invoke-SandboxGit @('init', '-q', '--bare', '-b', 'main', $bare)
+    foreach ($name in 'privacy_outgoing.ps1', 'ui_text_review_stamp.ps1', 'lib\owner_machine.ps1', 'lib\ui_text_review.ps1', 'dev\build_text_review.ps1') {
+        $dst = Join-Path $sandbox "scripts\$name"
+        New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+        Copy-Item (Join-Path $repo "scripts\$name") $dst
+    }
+    if ($OutgoingScript) { Copy-Item $OutgoingScript (Join-Path $sandbox 'scripts\privacy_outgoing.ps1') -Force }
+    $locale = 'packages\core\locales\de.json'
+    Write-SandboxFile '.gitignore' ".local/`n.env`n"
+    Write-SandboxFile '.env' "OWNER_CHAT_ID=12345678`n"
+    Write-SandboxFile $locale "{`n  `"core.demo.price_up`": `"🏋 Fitnessstudio Beispielfit`"`n}`n"
+    Write-SandboxFile 'doc.txt' "eins`n"
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'eins')
+    Invoke-SandboxGit @('remote', 'add', 'origin', $bare)
+    Invoke-SandboxGit @('push', '-q', 'origin', 'main')
+
+    $outgoing = Join-Path $sandbox 'scripts\privacy_outgoing.ps1'
+    $privacyDir = Join-Path $sandbox '.local\privacy_review_stamps'
+    $uiDir = Join-Path $sandbox '.local\ui_text_review_stamps'
+    $review = Join-Path $sandbox '.local\ui_review\demo\nachher'
+
+    function Invoke-Script([string]$Path, [string[]]$ScriptArgs = @(), [string]$Exe = (Get-Process -Id $PID).Path) {
+        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try { $out = @(& $Exe -NoProfile -ExecutionPolicy Bypass -File $Path @ScriptArgs 2>&1 | ForEach-Object { "$_" }); $code = $LASTEXITCODE }
+        finally { $ErrorActionPreference = $prev }
+        @{ code = $code; out = ($out -join "`n") }
+    }
+    # Datenschutz-Stempel direkt aus -Manifest (dessen eigene Pruefungen testet privacy_review_hook_test.ps1): hier geht es nur um
+    # die Laien-Pruefung, also muss der Datenschutz-Teil frei sein.
+    function Add-PrivacyStamp([string]$Branch) {
+        $r = Invoke-Script $outgoing @('-Ref', $Branch, '-Remote', 'origin', '-DestRef', $Branch, '-Manifest')
+        $line = @($r.out -split "`n" | Where-Object { $_ -match '^\{' } | Select-Object -Last 1)[0]
+        if (-not $line) { return }
+        $m = $line | ConvertFrom-Json
+        New-Item -ItemType Directory -Force $privacyDir | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $privacyDir "$($m.hash).json"), (@{ hash = $m.hash; commits = @($m.commits); header = @($m.header) } | ConvertTo-Json -Compress), $u8)
+    }
+    function Invoke-Check([string]$Branch) {
+        Add-PrivacyStamp $Branch
+        Invoke-Script $outgoing @('-Check', '-Ref', $Branch, '-Remote', 'origin', '-DestRef', $Branch)
+    }
+    function Assert-True([string]$Name, [bool]$Ok, [string]$Detail = '') {
+        if ($Ok) { Write-Host "  [PASS] $Name" } else { Write-Host "  [FAIL] $Name $Detail" -ForegroundColor Red; $script:failed++ }
+    }
+    function Assert-Check([string]$Name, [string]$Branch, [bool]$ExpectBlocked) {
+        $r = Invoke-Check $Branch
+        $blocked = $r.code -ne 0 -and $r.out -match 'Laien-Pruefstempel'
+        Assert-True $Name ($blocked -eq $ExpectBlocked -and ($ExpectBlocked -or $r.code -eq 0)) "(Exit $($r.code): $(@($r.out -split "`n" | Where-Object { $_ -match 'FAIL' }) -join '; '))"
+    }
+    function Invoke-Stamp { Invoke-Script (Join-Path $sandbox 'scripts\ui_text_review_stamp.ps1') @('-Dir', $review) }
+    # Vorschau und Stempel laufen oft unter verschiedenen PowerShell-Versionen: -OtherEdition prueft, dass der Fingerabdruck gleich bleibt.
+    $other = if ($PSVersionTable.PSEdition -eq 'Desktop') { (Get-Command pwsh -ErrorAction SilentlyContinue).Source } else { (Get-Command powershell.exe -ErrorAction SilentlyContinue).Source }
+    function Build-Review([switch]$OtherEdition) {
+        if (Test-Path $review) { Remove-Item $review -Recurse -Force }
+        $exe = if ($OtherEdition -and $other) { $other } else { (Get-Process -Id $PID).Path }
+        Invoke-Script (Join-Path $sandbox 'scripts\dev\build_text_review.ps1') @('-Name', 'demo') $exe | Out-Null
+    }
+    function Complete-Review([string]$Report) {
+        $p = Join-Path $review 'texte.md'
+        $t = [System.IO.File]::ReadAllText($p, $u8) -replace '<ausfuellen: Ausloeser[^>]*>', 'einen Monat vor der Preiserhoehung, ungefragt' -replace '<ausfuellen: Rolle>', 'Owner'
+        [System.IO.File]::WriteAllText($p, $t, $u8)
+        [System.IO.File]::WriteAllText((Join-Path $review 'bericht.md'), $Report, $u8)
+    }
+    $finding = 'Regel Erster Satz, Chat, Zeile 1: Nur der Name des Studios. Vorschlag: Kernbotschaft vorn. Sicherheit: hoch'
+
+    Write-Host 'Text-Aenderung auf einem Branch:'
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/t')
+    Write-SandboxFile $locale "{`n  `"core.demo.price_up`": `"Dein Fitnessstudio wird ab Maerz teurer.`",`n  `"core.demo.price_more`": `"Du zahlst dann {amount} im Monat mehr.`"`n}`n"
+    Invoke-SandboxGit @('commit', '-q', '-am', 'text')
+    Assert-Check 'Ohne Laien-Stempel: gesperrt' 'feat/t' $true
+
+    Assert-True 'Ohne Vorschau: kein Stempel' ((Invoke-Stamp).code -eq 1)
+    Build-Review
+    $texte = [System.IO.File]::ReadAllText((Join-Path $review 'texte.md'), $u8)
+    Assert-True 'Vorschau nennt beide Schluessel mit Vorher/Nachher' ($texte -match '## core\.demo\.price_up' -and $texte -match '## core\.demo\.price_more' -and $texte.Contains('Fitnessstudio Beispielfit') -and $texte.Contains('ab Maerz teurer'))
+    [System.IO.File]::WriteAllText((Join-Path $review 'bericht.md'), "Keine Meldung.`nGeprüft: 0 Bilder, 1 Texte`n", $u8)
+    Assert-True 'Offene Felder Wann/Wer: kein Stempel' ((Invoke-Stamp).code -eq 1)
+    Complete-Review "Änderung`n$finding`nGeprüft: 0 Bilder, 1 Texte`n"
+    Assert-True 'Meldung ohne Erledigt-Vermerk: kein Stempel' ((Invoke-Stamp).code -eq 1)
+    Complete-Review "Änderung`n$finding → begründet:`nGeprüft: 0 Bilder, 1 Texte`n"
+    Assert-True 'Begruendet ohne Grund: kein Stempel' ((Invoke-Stamp).code -eq 1)
+    Complete-Review "Änderung`n$finding`n"
+    Assert-True 'Bericht ohne Geprueft-Zeile: kein Stempel' ((Invoke-Stamp).code -eq 1)
+    Complete-Review "Änderung`n$finding → behoben`nGeprüft: 0 Bilder, 1 Texte`n"
+    Write-SandboxFile 'doc.txt' "eins`nungespeichert`n"
+    Assert-True 'Arbeitsbaum nicht sauber: kein Stempel' ((Invoke-Stamp).code -eq 1)
+    Invoke-SandboxGit @('checkout', '-q', '--', 'doc.txt')
+    $r = Invoke-Stamp
+    Assert-True 'Alles erledigt: Stempel' ($r.code -eq 0) "(Exit $($r.code): $($r.out))"
+    $stampFile = @(Get-ChildItem $uiDir -Filter '*.json' -ErrorAction SilentlyContinue)[0]
+    $s = if ($stampFile) { [System.IO.File]::ReadAllText($stampFile.FullName, $u8) | ConvertFrom-Json }
+    Assert-True 'Stempel traegt nur Hashes und Zahlen, keinen Text' ($s -and (@($s.PSObject.Properties.Name | Sort-Object) -join ',') -eq 'base,changes_sha256,commit,files,findings,keys,report_sha256,reviewed_at' -and $s.keys -eq 2)
+    Assert-Check 'Mit Laien-Stempel: frei' 'feat/t' $false
+
+    Write-Host 'Weiterer Commit nach dem Stempel:'
+    Write-SandboxFile 'doc.txt' "eins`nzwei`n"
+    Invoke-SandboxGit @('commit', '-q', '-am', 'doku')
+    Assert-Check 'Commit ohne Nutzer-Text: frei' 'feat/t' $false
+    Write-SandboxFile $locale "{`n  `"core.demo.price_up`": `"Dein Fitnessstudio wird ab Maerz teurer.`",`n  `"core.demo.price_more`": `"Du zahlst dann {amount} im Monat mehr.`",`n  `"core.demo.extra`": `"Neu dazu.`"`n}`n"
+    Invoke-SandboxGit @('commit', '-q', '-am', 'text-zwei')
+    Assert-Check 'Text-Commit nach dem Bericht: gesperrt' 'feat/t' $true
+    Assert-True 'Alter Bericht deckt den neuen Text nicht: kein Stempel' ((Invoke-Stamp).code -eq 1)
+    Build-Review
+    Complete-Review "Keine Meldung.`nGeprüft: 0 Bilder, 1 Texte`n"
+    Start-Sleep -Milliseconds 50
+    $p = Join-Path $review 'texte.md'
+    [System.IO.File]::WriteAllText($p, [System.IO.File]::ReadAllText($p, $u8) + "`n", $u8)
+    Assert-True 'Bericht aelter als die Vorschau: kein Stempel' ((Invoke-Stamp).code -eq 1)
+    Build-Review -OtherEdition
+    $p = Join-Path $review 'texte.md'
+    [System.IO.File]::WriteAllText($p, ([System.IO.File]::ReadAllText($p, $u8) -replace '<ausfuellen[^>]*>', 'ausgefuellt'), $u8)
+    Assert-True 'Vorschau neu gebaut, Pruef-Agent nicht erneut: kein Stempel' (-not (Test-Path (Join-Path $review 'bericht.md')) -and (Invoke-Stamp).code -eq 1)
+    $texte = [System.IO.File]::ReadAllText((Join-Path $review 'texte.md'), $u8)
+    Assert-True 'Neue Vorschau ab letztem Stempel: nur der neue Schluessel' ($texte -match '## core\.demo\.extra' -and $texte -notmatch '## core\.demo\.price_up')
+    Complete-Review "Keine Meldung.`nGeprüft: 0 Bilder, 1 Texte`n"
+    Assert-True 'Neuer Bericht: Stempel' ((Invoke-Stamp).code -eq 0)
+    Assert-Check 'Beide Stempel decken den Branch' 'feat/t' $false
+
+    Write-Host 'Sammel-Branch:'
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'integ', 'main')
+    Invoke-SandboxGit @('merge', '-q', '--no-ff', '-m', 'merge feat/t', 'feat/t')
+    Assert-Check 'Merge eines gestempelten Branches: frei' 'integ' $false
+    Write-SandboxFile $locale "{`n  `"core.demo.price_up`": `"Dein Fitnessstudio wird ab Maerz teurer.`"`n}`n"
+    Invoke-SandboxGit @('commit', '-q', '-am', 'text-direkt')
+    Assert-Check 'Text-Commit direkt auf dem Sammel-Branch: gesperrt' 'integ' $true
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'integ2', 'main')
+    Invoke-SandboxGit @('merge', '-q', '--no-ff', '--no-commit', 'feat/t')
+    Write-SandboxFile $locale "{`n  `"core.demo.price_up`": `"Eigene Fassung beim Zusammenfuehren.`"`n}`n"
+    Invoke-SandboxGit @('commit', '-q', '-am', 'merge mit eigener Fassung')
+    Assert-Check 'Text in der Konflikt-Aufloesung eines Merges: gesperrt' 'integ2' $true
+
+    Write-Host 'Aenderung und Ruecknahme:'
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/r', 'main')
+    $orig = [System.IO.File]::ReadAllText((Join-Path $sandbox $locale), $u8)
+    Write-SandboxFile $locale "{`n  `"core.demo.price_up`": `"Zwischenstand`"`n}`n"
+    Invoke-SandboxGit @('commit', '-q', '-am', 'aendern')
+    Write-SandboxFile $locale $orig
+    Invoke-SandboxGit @('commit', '-q', '-am', 'zuruecknehmen')
+    Assert-Check 'Netto gleich, ohne Stempel: gesperrt' 'feat/r' $true
+    $r = Invoke-Stamp
+    Assert-True 'Netto gleich: Stempel ohne Bericht' ($r.code -eq 0 -and (Test-Path (Join-Path $uiDir "$([string](& git -C $sandbox rev-parse HEAD)).json"))) "(Exit $($r.code): $($r.out))"
+    Assert-Check 'Netto gleich, mit Stempel: frei' 'feat/r' $false
+
+    Write-Host 'Branch ohne Nutzer-Texte:'
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/n', 'main')
+    Write-SandboxFile 'doc.txt' "eins`nanders`n"
+    Invoke-SandboxGit @('commit', '-q', '-am', 'nur-doku')
+    Assert-Check 'Ohne Text-Aenderung kein Laien-Stempel noetig' 'feat/n' $false
+    Write-SandboxFile 'packages\core\build\cards\list.mjs' "export const x = 1;`n"
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'karte')
+    Assert-Check 'Karten-Vorlage geaendert: gesperrt' 'feat/n' $true
+    Assert-True 'Ausgang kein Vorfahre: kein Stempel' ((Invoke-Script (Join-Path $sandbox 'scripts\ui_text_review_stamp.ps1') @('-Dir', $review, '-Base', 'feat/t')).code -eq 1)
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/f', 'main')
+    Write-SandboxFile 'packages\core\build\cards\tokens.mjs' "export const ink = '#000';`n"
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'farben')
+    Assert-Check 'Erzeugte Farben der Karten (tokens.mjs): kein Laien-Stempel noetig' 'feat/f' $false
+} finally {
+    if ($Keep) { Write-Host "Sandbox: $sandbox" } else { Remove-Item $sandbox, $bare -Recurse -Force -ErrorAction SilentlyContinue }
+}
+if ($failed -eq 0) { Write-Host 'ui_text_review_stamp_test: alle Faelle gruen' -ForegroundColor Green } else { Write-Host "ui_text_review_stamp_test: $failed Fehler" -ForegroundColor Red }
+exit $failed

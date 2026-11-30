@@ -1475,11 +1475,11 @@ repos:
 
       - id: answer-guard-test
         priority: 10
-        name: answer_guard_test (a lead answer naming an owner command without its own one-line powershell block, or pointing to a preview the turn did not open, is held; with block or Artifact/SendUserFile it passes; invented transcripts, no network)
+        name: answer_guard_test (a lead answer naming an owner command without its own one-line powershell block, pointing to a preview the turn did not open, or announcing a wait / seeing a busy GitHub run without a live background task is held; with block, Artifact/SendUserFile or a live task it passes; invented transcripts, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/answer_guard_test.ps1
         pass_filenames: false
-        files: ^scripts/(lib/answer_guard|dev/answer_guard(_test)?)\.ps1$
+        files: ^scripts/(lib/(answer_guard|github_runs)|dev/answer_guard(_test)?)\.ps1$
 
       - id: release-ready-test
         priority: 10

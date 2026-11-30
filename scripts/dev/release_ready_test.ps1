@@ -49,6 +49,18 @@ $wiz = New-Item2 'eeeeeeee55' 'feat/wizard' @('provisioning/wizard/ui/start.html
 $r = Get-ReleaseReadiness @($site, $wiz) $green $all 'v1.0.0'
 Assert 'Doku-Site und Wizard zaehlen als Nutzer-Sichtbares' ($r.Ready -and $r.Line.Contains('2 nutzer-sichtbare'))
 
+Write-Host '(1b) Push-bereit'
+$br = @(
+    @{ Name = 'feat/fertig'; Head = '1111111111111111' }, @{ Name = 'feat/ohne-stempel'; Head = '2222222222222222' },
+    @{ Name = 'feat/schon-oben'; Head = '3333333333333333' }, @{ Name = 'main'; Head = '4444444444444444' }
+)
+$unknown = { param($h) $h -ne '3333333333333333' }
+$stamped = { param($n) $n -ne 'feat/ohne-stempel' }
+$pl = @(Get-PushReadyLines $br $unknown $stamped)
+Assert 'Gestempelt und nicht auf origin: Zeile mit Branch und Hash' ($pl.Count -eq 1 -and $pl[0] -eq 'Push-bereit, noch nicht auf origin: feat/fertig @ 111111111111')
+Assert 'Ohne Stempel, schon auf origin oder main: keine Zeile (Gegenprobe)' (-not ($pl -match 'ohne-stempel|schon-oben|main'))
+Assert 'Nichts offen: keine Zeile' (@(Get-PushReadyLines @() $unknown $stamped).Count -eq 0)
+
 Write-Host '(2) Eintraege aus der Historie (Wegwerf-Repo)'
 $sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ("rr-test-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 try {

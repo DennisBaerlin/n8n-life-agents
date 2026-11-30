@@ -1,16 +1,21 @@
 ﻿#Requires -Version 5.1
-# release_ready.ps1 -- Release-bereit-Waechter: Ist seit dem letzten Tag Nutzer-Sichtbares auf dem Integrations-Branch, alles davon
-# vom Owner abgenommen (Vermerk abnahme) und sind ci, free-gates und genericity auf dessen Kopf gruen, sagt er
-# "Release bereit: <Umfang> - dem Owner rc vorschlagen", bis ein neuer Tag existiert. Unterbau-Aenderungen loesen ihn nie aus und
-# halten ihn nie auf (Urteil: scripts/lib/release_ready.ps1, Pfadliste Test-UiSurfacePath wie die Abnahme-Sperre).
-# -Hook: Einblendung in der Leit-Session bei jedem Zug (UserPromptSubmit), still in jeder anderen Session, bei "nicht bereit" und
-# bei Fehlern; das Ergebnis haelt -MaxAgeMin Minuten in .local/release_ready_cache.json (Haupt-Checkout), danach neu mit git fetch.
+# release_ready.ps1 -- Waechter der Leitung gegen Zurueckhalten (eingeblendet bei jedem Zug der Leit-Session):
+#   Release bereit: Ist seit dem letzten Tag Nutzer-Sichtbares auf dem Integrations-Branch, alles davon vom Owner abgenommen
+#     (Vermerk abnahme) und sind ci, free-gates und genericity auf dessen Kopf gruen, sagt er "Release bereit: <Umfang> - dem
+#     Owner rc vorschlagen", bis ein neuer Tag existiert. Unterbau-Aenderungen loesen ihn nie aus und halten ihn nie auf
+#     (Urteil: scripts/lib/release_ready.ps1, Pfadliste Test-UiSurfacePath wie die Abnahme-Sperre).
+#   Push-bereit: je lokalem Branch, dessen Kopf origin nicht kennt und dessen Datenschutz-Stempel fuer sein eigenes Ziel gilt
+#     (scripts/privacy_outgoing.ps1 -Check), eine Zeile "Push-bereit, noch nicht auf origin: <branch> @ <hash>".
+# -Hook: Einblendung (UserPromptSubmit) nur in der Leit-Session, still in jeder anderen und bei Fehlern. Zeigt den Stand aus
+#   .local/release_ready_cache.json (Haupt-Checkout); ist er aelter als -MaxAgeMin, startet der Hook -Refresh im Hintergrund
+#   (Stempel-Pruefung und GitHub-Abruf dauern Sekunden, der Zug wartet nicht darauf).
+# -Refresh: rechnet neu (mit git fetch) und schreibt den Zwischenspeicher.
 #
 # Usage:  .\scripts\dev\release_ready.ps1 [-Integ origin/integ/<name>] [-NoFetch]
 #         .\scripts\dev\release_ready.ps1 -Hook [-MaxAgeMin 10]
-# Exit (ohne -Hook): 0 bereit, 1 nicht bereit (Gruende in der Ausgabe), 2 nicht entschieden (kein Integrations-Branch, kein Tag,
-# GitHub nicht abrufbar). Test: scripts/dev/release_ready_test.ps1.
-param([switch]$Hook, [string]$Integ, [switch]$NoFetch, [int]$MaxAgeMin = 10)
+# Exit (ohne -Hook/-Refresh): 0 release-bereit, 1 nicht (Gruende in der Ausgabe), 2 nicht entschieden (kein Integrations-Branch,
+# kein Tag, GitHub nicht abrufbar). Push-bereit-Zeilen stehen in jedem Fall in der Ausgabe. Test: scripts/dev/release_ready_test.ps1.
+param([switch]$Hook, [switch]$Refresh, [string]$Integ, [switch]$NoFetch, [int]$MaxAgeMin = 10)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -22,6 +27,8 @@ $u8 = [System.Text.UTF8Encoding]::new($false)
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $mainRoot = Get-OwnerMainRoot $repo
 if (-not $mainRoot) { $mainRoot = $repo }
+$cache = Join-Path $mainRoot '.local\release_ready_cache.json'
+$refreshLock = Join-Path $mainRoot '.local\release_ready_refresh.lock'
 
 function Invoke-Git([string[]]$GitArgs) {
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
@@ -30,7 +37,6 @@ function Invoke-Git([string[]]$GitArgs) {
 
 # Rueckgabe: @{ Decided; Ready; Line; Reasons }.
 function Get-CurrentReadiness {
-    if (-not $NoFetch) { Invoke-Git @('fetch', '--quiet', '--tags', 'origin') | Out-Null }
     $ref = $Integ
     if (-not $ref) {
         $ref = Invoke-Git @('for-each-ref', '--sort=-committerdate', '--count=1', '--format=%(refname:short)', 'refs/remotes/origin/integ/')
@@ -60,29 +66,60 @@ function Get-CurrentReadiness {
     return @{ Decided = $true; Ready = $res.Ready; Line = $res.Line; Reasons = @($res.Reasons) }
 }
 
+function Get-CurrentPushReady {
+    $branches = @(Invoke-Git @('for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads/') | ForEach-Object {
+            $p = ([string]$_).Trim() -split ' '
+            if ($p.Count -eq 2) { @{ Name = $p[0]; Head = $p[1] } }
+        })
+    $unknown = { param($h) [bool](Invoke-Git @('rev-list', '-1', $h, '--not', '--remotes=origin')) }
+    $outgoing = Join-Path $PSScriptRoot '..\privacy_outgoing.ps1'
+    $exe = (Get-Process -Id $PID).Path
+    $stamped = {
+        param($name)
+        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try { & $exe -NoProfile -ExecutionPolicy Bypass -File $outgoing -Check -Ref $name -Remote origin -DestRef $name *> $null; return ($LASTEXITCODE -eq 0) }
+        finally { $ErrorActionPreference = $prev }
+    }.GetNewClosure()
+    return @(Get-PushReadyLines $branches $unknown $stamped)
+}
+
+if ($Refresh) {
+    try {
+        $null = New-Item -ItemType Directory -Force (Split-Path -Parent $cache)
+        [System.IO.File]::WriteAllText($refreshLock, "$PID", $u8)
+        if (-not $NoFetch) { Invoke-Git @('fetch', '--quiet', '--tags', 'origin') | Out-Null }
+        $r = Get-CurrentReadiness
+        $lines = @()
+        if ($r.Decided -and $r.Ready) { $lines += $r.Line }
+        $lines += @(Get-CurrentPushReady)
+        [System.IO.File]::WriteAllText($cache, (@{ at = [datetime]::UtcNow.ToString('o'); lines = @($lines) } | ConvertTo-Json -Compress), $u8)
+    } finally { Remove-Item -LiteralPath $refreshLock -Force -ErrorAction SilentlyContinue }
+    exit 0
+}
+
 if ($Hook) {
     try {
         $lead = Read-FirstLine (Join-Path $mainRoot '.claude\lead_session.txt')
         if (-not $lead -or -not $env:CLAUDE_CODE_HOST_SESSION_ID -or $lead -ne $env:CLAUDE_CODE_HOST_SESSION_ID) { exit 0 }
-        $cache = Join-Path $mainRoot '.local\release_ready_cache.json'
-        $line = $null; $fresh = $false
+        $lines = @(); $fresh = $false
         if (Test-Path -LiteralPath $cache) {
             $c = [System.IO.File]::ReadAllText($cache, $u8) | ConvertFrom-Json
-            if (([datetime]::UtcNow - [datetime]::Parse([string]$c.at).ToUniversalTime()).TotalMinutes -lt $MaxAgeMin) { $fresh = $true; $line = [string]$c.line }
+            $lines = @($c.lines | Where-Object { $_ })
+            $fresh = ([datetime]::UtcNow - [datetime]::Parse([string]$c.at).ToUniversalTime()).TotalMinutes -lt $MaxAgeMin
         }
-        if (-not $fresh) {
-            $r = Get-CurrentReadiness
-            $line = if ($r.Decided -and $r.Ready) { $r.Line } else { '' }
-            $null = New-Item -ItemType Directory -Force (Split-Path -Parent $cache)
-            [System.IO.File]::WriteAllText($cache, (@{ at = [datetime]::UtcNow.ToString('o'); line = $line } | ConvertTo-Json -Compress), $u8)
+        $running = (Test-Path -LiteralPath $refreshLock) -and (([datetime]::UtcNow - (Get-Item -LiteralPath $refreshLock).LastWriteTimeUtc).TotalMinutes -lt 5)
+        if (-not $fresh -and -not $running) {
+            Start-Process -FilePath (Get-Process -Id $PID).Path -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Refresh') | Out-Null
         }
-        if ($line) {
-            @{ hookSpecificOutput = @{ hookEventName = 'UserPromptSubmit'; additionalContext = $line } } | ConvertTo-Json -Compress -Depth 4
+        if ($lines.Count) {
+            @{ hookSpecificOutput = @{ hookEventName = 'UserPromptSubmit'; additionalContext = ($lines -join "`n") } } | ConvertTo-Json -Compress -Depth 4
         }
     } catch { }
     exit 0
 }
 
+if (-not $NoFetch) { Invoke-Git @('fetch', '--quiet', '--tags', 'origin') | Out-Null }
+foreach ($l in @(Get-CurrentPushReady)) { Write-Host $l -ForegroundColor Cyan }
 $r = Get-CurrentReadiness
 if (-not $r.Decided) { Write-Host "NICHT ENTSCHIEDEN: $($r.Reasons -join '; ')" -ForegroundColor Yellow; exit 2 }
 if ($r.Ready) { Write-Host $r.Line -ForegroundColor Green; exit 0 }

@@ -691,7 +691,7 @@
   "finance.cash.btn_no_again_done": "Weiter ohne Bargeld",
   "finance.cash.done_no": "Bar-Einkäufe trage ich nicht ein: Das Geld zählt schon beim Abheben.",
   "finance.cash.ask_amount": "Gut. Wie viel Bargeld hast du gerade, nach dem Einkauf? Schreib zum Beispiel „Ich habe 60 € Bargeld“.",
-  "finance.cash.exists": "Ein Bargeld-Konto gibt es schon: {name}.",
+  "finance.cash.exists": "Mitschreiben ist schon an: Dein Bargeld-Konto heißt {name}.",
   "finance.cash.owner_notice": "{person} hat eingestellt: Bargeld wird nicht mitgeschrieben. Mit „Ja, mitschreiben“ beim nächsten Bar-Einkauf lässt es sich ändern.",
   "finance.cash.toast_not_allowed": "Das entscheidet ein Erwachsener im Haushalt.",
   "finance.cash.toast_expired": "Dieser Knopf gilt nicht mehr.",

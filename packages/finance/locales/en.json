@@ -691,7 +691,7 @@
   "finance.cash.btn_no_again_done": "Still without cash",
   "finance.cash.done_no": "I won't record cash purchases: the money counts when you withdraw it.",
   "finance.cash.ask_amount": "Good. How much cash do you have right now, after the purchase? Write for example \"I have €60 in cash\".",
-  "finance.cash.exists": "A cash account already exists: {name}.",
+  "finance.cash.exists": "Cash tracking is already on: your cash account is called {name}.",
   "finance.cash.owner_notice": "{person} set: cash is not tracked. Tapping \"Yes, keep track\" on the next cash purchase changes it.",
   "finance.cash.toast_not_allowed": "An adult of the household decides this.",
   "finance.cash.toast_expired": "This button is no longer valid.",

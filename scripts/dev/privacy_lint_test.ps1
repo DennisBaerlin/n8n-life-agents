@@ -340,6 +340,8 @@ Assert-OwnerFact 'Quelle unter build/workflows: Satz ueber den Betreiber zaehlt'
 # (9) Testnotizen nennen die Eigenschaft, nie den Betrieb als Anlass
 Assert-OwnerFact 'Testnotiz mit live' $true @('tests', 'agent', 'x', 'a_cases.json') ('    "notes": "Nachgebaut wie ' + 'live gesehen"')
 Assert-OwnerFact 'Testnotiz mit Live-Wort' $true @('tests', 'agent', 'x', 'b_cases.json') ('    "notes": "Fall aus dem ' + 'Live-System"')
+Assert-OwnerFact 'Testnotiz mit Ersatzwort' $true @('tests', 'agent', 'x', 'f_cases.json') ('    "notes": "zeigt erst der Vergleich ' + 'im Betrieb"')
+Assert-OwnerFact 'Testnotiz mit Fachbegriff Betriebsrente' $false @('tests', 'agent', 'x', 'g_cases.json') '    "notes": "Betriebsrente im Monat"'
 Assert-OwnerFact 'Testnotiz nur mit Eigenschaft' $false @('tests', 'agent', 'x', 'c_cases.json') '    "notes": "Rundungsfall: Rate deliver alive Oliver"'
 Assert-OwnerFact 'live im Feld nach der Notiz zaehlt nicht' $false @('tests', 'agent', 'x', 'e_cases.json') ('  {"notes": "Rundungsfall", "task": "Ist das ' + 'live?"}')
 Assert-OwnerFact 'live ausserhalb einer Notiz zaehlt nicht' $false @('tests', 'agent', 'x', 'd_cases.json') ('    "task": "Was ist ' + 'live?"')

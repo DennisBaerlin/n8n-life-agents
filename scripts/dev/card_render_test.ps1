@@ -36,7 +36,7 @@ try {
     # Filter als Umgebungsvariable, nie in den Shell-Text geklebt (Anfuehrungszeichen im Muster braechen sonst den Befehl)
     # Ein Filter ohne Treffer endet rot (Exit 3) statt mit null Tests gruen (scripts/lib/test_filter_hit.ps1).
     . (Join-Path $RepoRoot 'scripts/lib/test_filter_hit.ps1')
-    $cmd = New-FilterHitShell -FilterVar 'CARDS_FILTER' -PassPattern $NodeTestPassPattern `
+    $cmd = New-FilterHitShell -FilterVar 'CARDS_FILTER' -PassPattern $NodeTestPassPattern -IgnorePattern $NodeTestIgnorePattern `
         -Command 'cd /repo && node --test --test-concurrency=1 ${CARDS_FILTER:+--test-name-pattern="$CARDS_FILTER"} tests/cards/*.test.mjs'
     $env:MSYS_NO_PATHCONV = '1'
     $dockerArgs = @('run', '--rm', '--name', $Container, '--network', 'none', '-v', "${RepoRoot}:/repo:ro", '-v', "${gen}:/gen",

@@ -17,52 +17,63 @@ $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('tfh_' + [guid]::NewGuid().T
 
 # Fuehrt den Umschlag um <Command> mit TFH_FILTER=<Filter> aus -> @{ Code; Out }. Ueber eine Datei, nicht per -c: PS 5.1 reicht
 # eingebettete doppelte Anfuehrungszeichen nicht korrekt an native Programme weiter.
-function Invoke-Wrapped([string]$Command, [string]$Filter, [string]$Pattern, [string]$Lc = 'C') {
-    $sh = New-FilterHitShell -Command $Command -FilterVar 'TFH_FILTER' -PassPattern $Pattern
+function Invoke-Wrapped([string]$Command, [string]$Filter, [string]$Pattern, [string]$Lc = 'C', [string]$Ignore = '') {
+    $sh = New-FilterHitShell -Command $Command -FilterVar 'TFH_FILTER' -PassPattern $Pattern -IgnorePattern $Ignore
     [System.IO.File]::WriteAllText($tmp, $sh + "`n", (New-Object System.Text.UTF8Encoding($false)))
     $env:TFH_FILTER = $Filter; $prevLc = $env:LC_ALL; $env:LC_ALL = $Lc
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try { $out = & $shell $tmp 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $prev; $env:TFH_FILTER = $null; $env:LC_ALL = $prevLc }
     return @{ Code = $LASTEXITCODE; Out = ($out -join "`n") }
 }
-$node = $NodeTestPassPattern; $cargo = $CargoTestPassPattern
+$node = $NodeTestPassPattern; $nodeIgn = $NodeTestIgnorePattern; $cargo = $CargoTestPassPattern
+# Echte Ausgabe von node 24 (spec und TAP), nachgestellt mit zwei Dateien a/b: Filter ohne Treffer meldet jede Datei als
+# bestandenen Test mit ihrem Pfad ("pass 2"), ein treffender Filter den Test selbst plus die Datei ohne Treffer.
+$H = '\342\234\224'; $I = '\342\204\271'
+$specMiss = "printf `"$H t/a.test.mjs (72.4ms)\n$H t/b.test.mjs (67.7ms)\n$I tests 2\n$I pass 2\n$I fail 0\n`"; exit 0"
+$specHit  = "printf `"$H Sparziel-Balken x (0.9ms)\n$H t/b.test.mjs (65.5ms)\n$I tests 2\n$I pass 2\n`"; exit 0"
+$tapMiss  = 'printf "ok 1 - t/a.test.mjs\nok 2 - t/b.test.mjs\n# pass 2\n"; exit 0'
+$tapHit   = 'printf "ok 1 - Sparziel-Balken x\nok 2 - t/b.test.mjs\n# pass 2\n"; exit 0'
 
 try {
-    $r = Invoke-Wrapped 'echo "# pass 0"; exit 0' '' $node
-    Check 'ohne Filter: Befehl unveraendert (Exit 0 trotz pass 0)' ($r.Code -eq 0) "$($r.Code)"
-    $r = Invoke-Wrapped 'exit 5' '' $node
+    $r = Invoke-Wrapped 'echo "# pass 0"; exit 0' '' $node 'C' $nodeIgn
+    Check 'ohne Filter: Befehl unveraendert (Exit 0 ohne Testzeile)' ($r.Code -eq 0) "$($r.Code)"
+    $r = Invoke-Wrapped 'exit 5' '' $node 'C' $nodeIgn
     Check 'ohne Filter: Exit-Code des Befehls bleibt' ($r.Code -eq 5) "$($r.Code)"
-    $r = Invoke-Wrapped 'echo "# tests 0"; echo "# pass 0"; exit 0' 'tippfehler' $node
-    Check 'node TAP, Filter ohne Treffer: Exit 3 mit Filter' ($r.Code -eq 3 -and $r.Out -match "Filter 'tippfehler' trifft keinen Test") "$($r.Code) $($r.Out)"
-    $r = Invoke-Wrapped 'echo "# pass 2"; exit 0' 'karte' $node
-    Check 'Gegenprobe node TAP: Filter mit Treffer gruen' ($r.Code -eq 0) "$($r.Code)"
-    $r = Invoke-Wrapped 'printf "\342\204\271 pass 4\n"; exit 0' 'karte' $node
-    Check 'Gegenprobe node spec (Info-Symbol): Filter mit Treffer gruen' ($r.Code -eq 0) "$($r.Code)"
-    $r = Invoke-Wrapped 'echo "ok 1 - should pass 1"; printf "\342\234\224 pass 1 (2.1ms)\n"; echo "# pass 0"; exit 0' 'pass' $node
-    Check 'Testname mit "pass 1" zaehlt nicht als Treffer (TAP und spec)' ($r.Code -eq 3) "$($r.Code)"
-    $r = Invoke-Wrapped 'printf "\342\204\271 pass 4\n"; exit 0' 'karte' $node 'C.UTF-8'
-    Check 'Gegenprobe node spec unter LC_ALL=C.UTF-8 (Info-Symbol gilt dort als Buchstabe)' ($r.Code -eq 0) "$($r.Code)"
-    $r = Invoke-Wrapped 'printf "\342\234\224 pass 1 (2.1ms)\n"; echo "# pass 0"; exit 0' 'pass' $node 'C.UTF-8'
-    Check 'Testname "pass 1" unter LC_ALL=C.UTF-8 zaehlt nicht' ($r.Code -eq 3) "$($r.Code)"
-    $r = Invoke-Wrapped 'echo "# pass 2"; exit 1' 'karte' $node
+    $r = Invoke-Wrapped $specMiss 'tippfehler' $node 'C' $nodeIgn
+    Check 'node spec, nur Datei-Eintraege (pass 2): Exit 3 mit Filter' ($r.Code -eq 3 -and $r.Out -match "Filter 'tippfehler' trifft keinen Test") "$($r.Code) $($r.Out)"
+    $r = Invoke-Wrapped $specMiss 'tippfehler' $node 'C.UTF-8' $nodeIgn
+    Check 'node spec, nur Datei-Eintraege, LC_ALL=C.UTF-8: Exit 3' ($r.Code -eq 3) "$($r.Code)"
+    $r = Invoke-Wrapped $tapMiss 'tippfehler' $node 'C' $nodeIgn
+    Check 'node TAP, nur Datei-Eintraege: Exit 3' ($r.Code -eq 3) "$($r.Code)"
+    $r = Invoke-Wrapped $specHit 'Sparziel' $node 'C' $nodeIgn
+    Check 'Gegenprobe node spec: echter Test neben Datei-Eintrag gruen' ($r.Code -eq 0) "$($r.Code)"
+    $r = Invoke-Wrapped $specHit 'Sparziel' $node 'C.UTF-8' $nodeIgn
+    Check 'Gegenprobe node spec unter LC_ALL=C.UTF-8 gruen' ($r.Code -eq 0) "$($r.Code)"
+    $r = Invoke-Wrapped $tapHit 'Sparziel' $node 'C' $nodeIgn
+    Check 'Gegenprobe node TAP: echter Test gruen' ($r.Code -eq 0) "$($r.Code)"
+    $r = Invoke-Wrapped "printf `"  $H unter (1ms)\n$H t/b.test.mjs (5ms)\n`"; exit 0" 'unter' $node 'C' $nodeIgn
+    Check 'Gegenprobe: eingerueckter Unter-Test zaehlt' ($r.Code -eq 0) "$($r.Code)"
+    $r = Invoke-Wrapped 'printf "ok 1 - weg # SKIP\nok 2 - t/b.test.mjs\n"; exit 0' 'weg' $node 'C' $nodeIgn
+    Check 'uebersprungener Test zaehlt nicht' ($r.Code -eq 3) "$($r.Code)"
+    $r = Invoke-Wrapped "printf `"$H Sparziel x (1ms)\n`"; exit 1" 'Sparziel' $node 'C' $nodeIgn
     Check 'Filter mit Treffer, Test rot: Exit des Befehls bleibt' ($r.Code -eq 1) "$($r.Code)"
     $r = Invoke-Wrapped 'echo "test result: ok. 0 passed; 0 failed; 7 filtered out"; exit 0' 'detect' $cargo
     Check 'cargo, Filter ohne Treffer: Exit 3' ($r.Code -eq 3) "$($r.Code)"
     $r = Invoke-Wrapped 'echo "test result: ok. 0 passed; 0 failed"; echo "test result: ok. 3 passed; 0 failed; 4 filtered out"; exit 0' 'detect' $cargo
     Check 'Gegenprobe cargo: ein Binary mit Treffer genuegt' ($r.Code -eq 0) "$($r.Code)"
-    $r = Invoke-Wrapped 'echo "# pass 0"; exit 0' "a 'b" $node
+    $r = Invoke-Wrapped $specMiss "a 'b" $node 'C' $nodeIgn
     Check 'Filter mit Leerzeichen und Anfuehrungszeichen steht woertlich in der Meldung' ($r.Code -eq 3 -and $r.Out.Contains("Filter 'a 'b' trifft")) $r.Out
 } finally { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
 
 $threw = $false; try { [void](New-FilterHitShell -Command 'x' -FilterVar 'a;b' -PassPattern 'p') } catch { $threw = $true }
 Check 'ungueltiger Variablen-Name wirft' $threw ''
-$line = New-FilterHitShell -Command 'node --test "$X"' -FilterVar 'TFH_FILTER' -PassPattern $node
+$line = New-FilterHitShell -Command 'node --test "$X"' -FilterVar 'TFH_FILTER' -PassPattern $node -IgnorePattern $nodeIgn
 Check 'Rueckgabe ohne doppelte Anfuehrungszeichen (PS 5.1 an docker.exe)' (-not $line.Contains('"')) $line
 
 # Verdrahtung: card_render_test nutzt den Umschlag, und der CI-Job card-render prueft beide Richtungen im echten Container.
 $u8 = New-Object System.Text.UTF8Encoding($false)
 $src = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'card_render_test.ps1'), $u8)
-Check 'card_render_test.ps1 nutzt New-FilterHitShell' ($src -match 'test_filter_hit\.ps1' -and $src -match 'New-FilterHitShell') ''
+Check 'card_render_test.ps1 nutzt New-FilterHitShell mit Ignorier-Muster' ($src -match 'test_filter_hit\.ps1' -and $src -match 'New-FilterHitShell[^\r\n]*-IgnorePattern \$NodeTestIgnorePattern') ''
 $ci = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\.github\workflows\ci.yml'), $u8)
 Check 'ci.yml: Filter ohne Treffer erwartet Exit 3' ($ci -match "card_render_test\.ps1 -Filter '[^']+'\s+if \(\`$LASTEXITCODE -ne 3\)") ''
 Check 'ci.yml: Filter mit echtem Testnamen laeuft' ($ci -match "run: \./scripts/dev/card_render_test\.ps1 -Filter '[^']+'") ''

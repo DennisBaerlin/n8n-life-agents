@@ -877,6 +877,14 @@ repos:
         pass_filenames: false
         files: ^scripts/(db_test|lib/db_test_parallel|dev/db_test_parallel_test)\.ps1$
 
+      - id: test-filter-hit-test
+        priority: 10
+        name: test_filter_hit_test (a name filter that matches no test turns the container test drivers red instead of a green run with zero tests; real POSIX shell, no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_filter_hit_test.ps1
+        pass_filenames: false
+        files: ^scripts/(lib/test_filter_hit|lib/hook_runner|dev/test_filter_hit_test|dev/card_render_test|dev/wizard_test|dev/test_desktop_core)\.ps1$
+
       - id: test-capacity-test
         priority: 10
         name: test_capacity_test (parallel limits - environment over setting over Docker-derived; substrate slots from memory and cores; no Docker)

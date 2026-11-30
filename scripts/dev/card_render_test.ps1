@@ -34,7 +34,10 @@ New-Item -ItemType Directory -Path (Join-Path $gen 'out') | Out-Null
 try {
     [System.IO.File]::WriteAllText((Join-Path $gen 'ui_render.js'), (Get-UiRenderLibJs), $Utf8NoBom)
     # Filter als Umgebungsvariable, nie in den Shell-Text geklebt (Anfuehrungszeichen im Muster braechen sonst den Befehl)
-    $cmd = 'cd /repo && node --test --test-concurrency=1 ${CARDS_FILTER:+--test-name-pattern="$CARDS_FILTER"} tests/cards/*.test.mjs'
+    # Ein Filter ohne Treffer endet rot (Exit 3) statt mit null Tests gruen (scripts/lib/test_filter_hit.ps1).
+    . (Join-Path $RepoRoot 'scripts/lib/test_filter_hit.ps1')
+    $cmd = New-FilterHitShell -FilterVar 'CARDS_FILTER' -PassPattern $NodeTestPassPattern `
+        -Command 'cd /repo && node --test --test-concurrency=1 ${CARDS_FILTER:+--test-name-pattern="$CARDS_FILTER"} tests/cards/*.test.mjs'
     $env:MSYS_NO_PATHCONV = '1'
     $dockerArgs = @('run', '--rm', '--name', $Container, '--network', 'none', '-v', "${RepoRoot}:/repo:ro", '-v', "${gen}:/gen",
                     '-e', 'UI_RENDER_JS=/gen/ui_render.js', '-e', 'CARDS_OUT=/gen/out', '-e', "CARDS_FILTER=$Filter")

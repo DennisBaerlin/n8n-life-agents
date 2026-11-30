@@ -19,11 +19,13 @@ $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not $Container) { $Container = if ($env:WIZARDTEST_CONTAINER) { $env:WIZARDTEST_CONTAINER } else { "wizardtest-$PID" } }
 . (Join-Path $PSScriptRoot 'lib\wizard_preview.ps1')
 if (-not $Image) { $Image = Get-WizardTestImage $RepoRoot }
-$cmd = 'cd /repo && node --test --test-concurrency=1'
-if ($Filter) { $cmd += " --test-name-pattern='$Filter'" }
-$cmd += ' tests/wizard/*.test.js'
+# Filter als Umgebungsvariable, nie in den Shell-Text geklebt; ohne Treffer rot (Exit 3) statt null Tests gruen
+# (scripts/lib/test_filter_hit.ps1).
+. (Join-Path $RepoRoot 'scripts\lib\test_filter_hit.ps1')
+$cmd = New-FilterHitShell -FilterVar 'WIZARD_FILTER' -PassPattern $NodeTestPassPattern `
+    -Command 'cd /repo && node --test --test-concurrency=1 ${WIZARD_FILTER:+--test-name-pattern="$WIZARD_FILTER"} tests/wizard/*.test.js'
 if ($Verbose) { Write-Host "  Image $Image, Container $Container" -ForegroundColor DarkGray }
-Invoke-WizardContainer $Container @('--entrypoint', 'bash', '-v', "${RepoRoot}:/repo:ro", $Image, '-c', $cmd)
+Invoke-WizardContainer $Container @('--entrypoint', 'bash', '-e', "WIZARD_FILTER=$Filter", '-v', "${RepoRoot}:/repo:ro", $Image, '-c', $cmd)
 $code = $LASTEXITCODE
 if ($code -eq 0) { Write-Host '  [PASS] wizard_test' -ForegroundColor Green } else { Write-Host "  [FAIL] wizard_test (Exit $code)" -ForegroundColor Red }
 exit $code

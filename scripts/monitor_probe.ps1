@@ -34,7 +34,12 @@ $Ledger = if (Test-Path $CostFile) { [IO.File]::ReadAllText($CostFile, $Utf8NoBo
 $Prices = Get-LlmPriceTable -RepoRoot $RepoRoot
 . "$PSScriptRoot\build\lib\agent_cases.ps1"
 $AllCases = @(Get-SuiteCases (Join-Path $RepoRoot 'tests\agent\core\monitor_probe_cases.json'))   # samt Teil-Dateien, doppelte id wirft
-$Cases = @($AllCases | Where-Object { -not $Id -or (@($Id | ForEach-Object { $_ -split ',' }) -contains $_.id) })
+$Id = @($Id | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$Cases = @(if ($Id) { $AllCases | Where-Object { $_.id -in $Id } } else { $AllCases })
+# Jede genannte id muss es geben: sonst liefe ein Tippfehler still als kleinerer, gruener Lauf.
+$missing = @(foreach ($one in $Id) { if ($one -notin @($AllCases.id)) { $one } })
+if ($missing.Count) { throw "Testfall nicht gefunden in monitor_probe_cases.json: $($missing -join ', ')." }
+if (-not $Cases) { throw 'Keine Testfaelle in monitor_probe_cases.json.' }
 
 function Save-Ledger { [IO.File]::WriteAllText($CostFile, ($Ledger | ConvertTo-Json -Depth 6), $Utf8NoBom) }
 function Add-Cost([string]$CaseId, [double]$Usd, $Detail) {

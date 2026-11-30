@@ -60,6 +60,13 @@ if ((@($Filter) -join ',') -eq 'test_*.sql' -or $CrossCheck) { Assert-LocalFullR
 . (Join-Path $PSScriptRoot 'lib\container_lock.ps1')
 Enter-TestContainerLock $(if ($env:DBTEST_CONTAINER) { $env:DBTEST_CONTAINER } else { 'lifeagents-dbtest' }) -Purpose 'db_test.ps1'
 
+# Dateiauswahl nach der Sperre (container_lock_test prueft sie mit einem Filter ohne Treffer), vor dem Container: ein Filter
+# ohne Treffer endet mit Exit 1.
+$testDir = Join-Path $RepoRoot 'tests\db'
+if (-not (Test-Path $testDir)) { throw "Test-Verzeichnis nicht gefunden: $testDir" }
+try { $tests = @(Resolve-DbTestFiles -TestDir $testDir -Filter $Filter) }
+catch { Write-Host "db_test: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
+
 $bootstrapArgs = @{}
 if ($Reset) { $bootstrapArgs['Reset'] = $true }
 & "$PSScriptRoot\bootstrap_test_db.ps1" @bootstrapArgs
@@ -83,20 +90,6 @@ $env:PGPASSWORD       = $PG_PASSWORD
 $env:PGDATABASE       = $PG_DATABASE
 $env:PGCLIENTENCODING = 'UTF8'
 
-$testDir = Join-Path $RepoRoot 'tests\db'
-if (-not (Test-Path $testDir)) {
-    throw "Test-Verzeichnis nicht gefunden: $testDir"
-}
-# -File: der Filter darf nie ein Verzeichnis treffen (tests/db/<pkg> matcht sonst z. B. '*estate*'
-# und crasht Get-TestKey mit DirectoryInfo).
-# Mehrere Muster komma-getrennt ("*transfer*,*reconcile*" oder als PS-Liste) -> Vereinigung.
-$filters = @($Filter | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-$tests = @($filters | ForEach-Object { Get-ChildItem -Path $testDir -Filter $_ -Recurse -File }) |
-    Sort-Object FullName -Unique
-if ($tests.Count -eq 0) {
-    Write-Host "Keine Test-Dateien gefunden (Filter: $Filter in $testDir)"
-    exit 0
-}
 
 # Report-Key = Relativpfad zu tests\db (Forward-Slash, ohne .sql), nicht BaseName: gleichnamige Dateien in
 # verschiedenen Paket-Ordnern wuerden ihre Marker-Bloecke lautlos ineinander maskieren.

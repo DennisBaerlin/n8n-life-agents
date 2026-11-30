@@ -49,11 +49,11 @@ try {
 
     Remove-Item -LiteralPath (Join-Path $fake 'calls.log') -ErrorAction SilentlyContinue
     $env:SKIP = ''; $env:FAKE_PREK_RED = 'nie-rot'
-    $null = & $shell -NoProfile -ExecutionPolicy Bypass -File $check -Branch
+    $null = & $shell -NoProfile -ExecutionPolicy Bypass -File $check -Branch -Base HEAD~1
     $calls = @(Get-Content -LiteralPath (Join-Path $fake 'calls.log'))
-    Check '-Branch: ein Lauf, Stufe manual ab der Abzweigung bis HEAD' ($LASTEXITCODE -eq 0 -and $calls.Count -eq 1 -and $calls[0] -match '--hook-stage manual --from-ref [0-9a-f]{40} --to-ref HEAD') ($calls -join ' ## ')
+    Check '-Branch: ein Lauf, Stufe manual ab der Basis bis HEAD' ($LASTEXITCODE -eq 0 -and $calls.Count -eq 1 -and $calls[0] -match '--hook-stage manual --from-ref HEAD~1 --to-ref HEAD') ($calls -join ' ## ')
     $env:FAKE_PREK_RED = 'manual'
-    $null = & $shell -NoProfile -ExecutionPolicy Bypass -File $check -Branch
+    $null = & $shell -NoProfile -ExecutionPolicy Bypass -File $check -Branch -Base HEAD~1
     Check '-Branch: rote manual-Stufe -> Exit 1' ($LASTEXITCODE -eq 1) "Exit $LASTEXITCODE"
 } finally {
     $env:PATH = $savedPath; $env:SKIP = $savedSkip; $env:FAKE_PREK_RED = $savedRed

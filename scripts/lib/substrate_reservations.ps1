@@ -124,7 +124,7 @@ function Format-SlotBlockedMessage {
     }
     return ('{0} von {1} Plaetzen belegt ({2}). Platz bei der Leitung anfordern, die die Plaetze vergibt; erst nach Zusage der Leitung ' +
             'reservieren mit: .\scripts\reserve_substrate_slot.ps1 -Container {3} -By <dein Name>. ' +
-            'Ein run_free_gates -Parallel braucht zwei Plaetze ({3} und {3}-b) und sperrt bei Limit 2 alles andere.') -f `
+            'Ein run_free_gates -Parallel braucht zwei Plaetze ({3} und {3}-b).') -f `
             $Availability.Used, $Max, ($parts -join '; '), $Own
 }
 

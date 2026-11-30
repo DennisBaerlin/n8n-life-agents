@@ -6,9 +6,10 @@
 # Usage:  .\scripts\pre_push_check.ps1            # alle Stufen ueber alle Dateien
 #         .\scripts\pre_push_check.ps1 -Branch    # nur Stufe manual (die schweren Pruefungen, die beim Commit nicht laufen) auf den
 #                                                 # Dateien seit der Abzweigung von origin/main: einmal je Branch vor "fertig"
+#         -Base <ref>   statt der Abzweigung von origin/main (Test; flacher Checkout ohne origin/main)
 # Voraussetzung: prek (winget install --id j178.Prek). Exit 0 = alle Stufen gruen, 1 = mindestens eine rot.
 
-param([switch]$Branch)
+param([switch]$Branch, [string]$Base)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -34,14 +35,15 @@ $ids = @([regex]::Matches([System.IO.File]::ReadAllText((Join-Path $RepoRoot '.p
 $twins = @($ids | Where-Object { $ids -ccontains "$_-full" } | Sort-Object -Unique)
 
 if ($Branch) {
-    $base = ((git -C $RepoRoot merge-base origin/main HEAD) | Out-String).Trim()
+    $base = if ($Base) { $Base } else { ((git -C $RepoRoot merge-base origin/main HEAD) | Out-String).Trim() }
     if (-not $base) { throw 'Keine Abzweigung von origin/main gefunden (git fetch origin?).' }
     Push-Location $RepoRoot
     try { & $prek run --hook-stage manual --from-ref $base --to-ref HEAD; $code = $LASTEXITCODE } finally { Pop-Location }
+    $short = $base.Substring(0, [math]::Min(8, $base.Length))
     if ($code -ne 0) { Write-Host "
-Branch-Pruefung ROT (Stufe manual seit $($base.Substring(0, 8))) -- erst fixen." -ForegroundColor Red; exit 1 }
+Branch-Pruefung ROT (Stufe manual seit $short) -- erst fixen." -ForegroundColor Red; exit 1 }
     Write-Host "
-Branch-Pruefung OK (Stufe manual seit $($base.Substring(0, 8)))." -ForegroundColor Green
+Branch-Pruefung OK (Stufe manual seit $short)." -ForegroundColor Green
     exit 0
 }
 

@@ -181,8 +181,10 @@ if (-not $Sequential) {
                     # Kein ON_ERROR_STOP (s. Kopf). Redirect ueber die Shell: stdout/stderr je eigene Datei -> garantierte Zeilen-Ordnung
                     # im stderr-Stream, kein PS-5.1-NativeCommandError-Quirk. $IsLinux gibt es in PS 5.1 nicht ($null).
                     $psqlCmd = "psql --no-psqlrc -P pager=off --no-align -t -q -d $($dbs[$w]) -f `"$driverPath`" >`"$outPath`" 2>`"$errPath`""
-                    $psi = if ($IsLinux) { New-Object System.Diagnostics.ProcessStartInfo('sh', "-c '$psqlCmd'") }
-                           else { New-Object System.Diagnostics.ProcessStartInfo('cmd.exe', "/c `"$psqlCmd`"") }
+                    # Linux: Argumente einzeln (ArgumentList, nur pwsh 7) -- .NET zerlegt den Arguments-Text nach Windows-Regeln, ein
+                    # '...' um den Befehl kaeme bei sh zerstueckelt an.
+                    if ($IsLinux) { $psi = New-Object System.Diagnostics.ProcessStartInfo('sh'); $psi.ArgumentList.Add('-c'); $psi.ArgumentList.Add($psqlCmd) }
+                    else { $psi = New-Object System.Diagnostics.ProcessStartInfo('cmd.exe', "/c `"$psqlCmd`"") }
                     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
                     $running[$w] = @{ Proc = [System.Diagnostics.Process]::Start($psi); Err = $errPath; Keys = @($chunks[$i] | ForEach-Object { $_.Key }) }
                 }

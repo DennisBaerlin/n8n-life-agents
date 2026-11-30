@@ -12,6 +12,7 @@
 param([int]$Substrates = -1, [int]$DbWorkers = -1)
 
 $ErrorActionPreference = 'Stop'
+if ($Substrates -lt -1 -or $DbWorkers -lt -1) { throw 'Werte ab 0 (0 = Einstellung entfernen).' }
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\test_capacity.ps1')
 . (Join-Path $PSScriptRoot '..\lib\db_test_parallel.ps1')

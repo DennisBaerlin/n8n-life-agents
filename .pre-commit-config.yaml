@@ -706,7 +706,7 @@ repos:
         name: secret_stdin_lint (no password or token goes to a program through a PowerShell pipe - it appends a newline and, in 5.1, a BOM; PowerShell parser)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/secret_stdin_lint.ps1
-        # ls-files-ok: das Skript prueft alle getrackten .ps1; der Filter \.ps1$ loest bei jeder geaenderten .ps1 aus, Loeschungen deckt der Zwilling
+        # ls-files-ok: das Skript prueft alle getrackten .ps1; der Filter \.ps1$ loest bei jeder geaenderten .ps1 aus, Loeschungen deckt der CI-Lauf mit --all-files
         files: \.ps1$
 
       - id: secret-stdin-lint-test

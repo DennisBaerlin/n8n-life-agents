@@ -48,6 +48,8 @@ Das Parallel-Limit kommt aus `scripts/lib/test_capacity.ps1` (anzeigen und setze
 
 ## Release-Ablauf
 
+**Release-Umfang = Nutzer-Sichtbares, Unterbau folgt getrennt:** Sind alle nutzer-sichtbaren Pakete seit dem letzten Tag abgenommen und auf GitHub grün, schlägt die Leitung dem Owner sofort ein rc vor; reine Unterbau-Pakete halten es nicht auf. Wächter: `scripts/dev/release_ready.ps1` (in der Leit-Session bei jedem Zug eingeblendet, bis ein neuer Tag existiert).
+
 1. **Pflichten und Sperren gegenprüfen:** Jede Release-Pflicht und Sperre der Stand-Datei gegen git prüfen (`git tag --contains <fix-commit>`); erledigte streicht die Leitung, bevor sie etwas blockieren.
 2. **Vor jedem Merge `git fetch origin`:** `main` hinter `origin/main` → erst nachziehen; Branch-Inhalt gegen `origin/main` zählen, sonst wirken veröffentlichte Commits fremd.
 3. **Merge-Kette** auf den einen Integrations-Branch; `build.ps1` ohne Diff. Ein neuer Integrations-Worktree bekommt beim Anlegen die `.env` aus dem Haupt-Checkout (gitignored, fehlt sonst jeder Suite). Vor jedem Merge `git diff --name-only <basis>...<branch>` gegen die Dateigruppe der Session aus der Stand-Datei; eine Datei außerhalb klärt die Leitung, bevor sie merged. Ebenso vor jedem Merge `.\scripts\privacy_outgoing.ps1 -Check -Ref <branch> -Remote origin -DestRef <branch>`: Exit 0 heißt, die Session hat die Modell-Prüfung über genau diesen Branch-Stand gestempelt (*Brief an eine Unter-Session*); sonst geht der Branch zurück an die Session. Ein Fund trifft so einen kleinen Branch statt der ganzen Merge-Kette.

@@ -17,7 +17,8 @@ default_stages: [pre-commit]
 # without `priority` would get an implicit one by position and run alone. Only the two mutating hooks (end-of-file-fixer 0,
 # trailing-whitespace 1) run alone before the rest; every other hook only reads the tree and gets 10. A new hook gets 10
 # unless it writes into the tree, shares a fixed container name, temp file or port with another hook, or needs to run
-# alone: then a number of its own (`hook_autoload_lint` checks that every hook has one). Integers, not `priorities:`
+# alone (a timing check such as session-status-hook-test: 20, after the group): then a number of its own (`hook_autoload_lint`
+# checks that every hook has one). Integers, not `priorities:`
 # aliases: the aliases need prek 0.4.11.
 
 repos:
@@ -1056,7 +1057,8 @@ repos:
         files: ^scripts/(worktree_audit|dev/worktree_audit_test|lib/git_sandbox)\.ps1$
 
       - id: session-status-hook-test
-        priority: 10
+        # misst die Eigenzeit des Hooks gegen eine feste Grenze: allein, nicht neben den rechenlastigen Haken
+        priority: 20
         name: session_status_hook_test (each hook event writes the status note without command text or paths, never blocks; throwaway repo, no Docker)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_status_hook_test.ps1

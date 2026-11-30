@@ -98,8 +98,15 @@ fi
 q "UPDATE core.heartbeats SET last_clear_at = NULL" >/dev/null
 q "DELETE FROM core.notification_state WHERE source = 'heartbeat'" >/dev/null
 n2="$(log_n)"; sleep_on; sleep 200; sleep_off
-sleep 150
-if [ "$(q "SELECT alert_stage FROM core.heartbeats WHERE signal = 'loop'")" = 0 ] && ! sent_since "$n2" | grep -qF -- "$(frag "$key")"; then
+# Statt einer festen Wartezeit zwei Waechter-Laeufe nach dem Aufwachen (core.heartbeat_observer.seen_at, Zeitplan jede
+# Minute): erst dann ist geprueft, dass keiner die Schlaf-Luecke als Stillstand meldet. Laeuft er nicht, ist das ein FAIL.
+seen() { q "SELECT seen_at FROM core.heartbeat_observer"; }
+s0="$(q "SELECT now()")"; woke=1
+wait_for 150 "SELECT seen_at > '$s0'::timestamptz FROM core.heartbeat_observer" t || { woke=0; fail "b_sleep_$RT" "kein Waechter-Lauf binnen 150 s nach dem Aufwachen"; }
+s1="$(seen)"
+wait_for 150 "SELECT seen_at > '$s1'::timestamptz FROM core.heartbeat_observer" t || { woke=0; fail "b_sleep_$RT" "kein zweiter Waechter-Lauf binnen 150 s"; }
+if [ "$woke" = 0 ]; then :
+elif [ "$(q "SELECT alert_stage FROM core.heartbeats WHERE signal = 'loop'")" = 0 ] && ! sent_since "$n2" | grep -qF -- "$(frag "$key")"; then
   pass "b_sleep_$RT"; else fail "b_sleep_$RT" "Meldung nach Schlaf ($(sent_since "$n2" | tail -n 2 | tr '\n' ' '))"; fi
 
 exit "$fails"

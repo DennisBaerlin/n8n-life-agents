@@ -208,23 +208,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # Docker Hub laesst ohne Anmeldung nur wenige Downloads je Stunde zu; die Fremd-Abbilder kommen darum aus dem Cache
-      # (scripts/ci_image_cache.ps1, Schluessel = die Pins in compose.yml).
-      - name: Fremd-Abbilder aus dem Cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/images
-          key: images-${{ hashFiles('provisioning/compose/compose.yml') }}
-
-      - name: Fremd-Abbilder laden
-        shell: pwsh
-        run: ./scripts/ci_image_cache.ps1 -Dir "$env:RUNNER_TEMP/images"
-
       - name: Cache-Schluessel
         id: key
         env:
           INPUTS_HASH: ${{ hashFiles('provisioning/**', 'packages/**', '.gitattributes', 'tests/wizard/render_ci_answers.js', 'tests/mock_pod/**', 'scripts/lib/test_stack.ps1', 'scripts/lib/test_install_env.ps1', 'scripts/lib/test_common.ps1', 'scripts/dev/bootstrap_test_stack.ps1', 'scripts/dev/test_stack_seed.ps1', 'scripts/dev/new_ci_env.ps1') }}
-        run: echo "value=stack-seed-$INPUTS_HASH" >> "$GITHUB_OUTPUT"
+        run: echo "value=stack-seed-containerd-$INPUTS_HASH" >> "$GITHUB_OUTPUT"
 
       - name: Paket aus dem Cache
         id: cache
@@ -232,6 +220,20 @@ jobs:
         with:
           path: ${{ runner.temp }}/stack-seed
           key: ${{ steps.key.outputs.value }}
+
+      # Docker Hub laesst ohne Anmeldung nur wenige Downloads je Stunde zu; die Fremd-Abbilder kommen darum aus dem Cache
+      # (scripts/ci_image_cache.ps1, Schluessel = die Pins in compose.yml).
+      - name: Fremd-Abbilder aus dem Cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/images
+          key: images-containerd-${{ hashFiles('provisioning/compose/compose.yml') }}
+
+      - name: Fremd-Abbilder laden
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./scripts/ci_image_cache.ps1 -Dir "$env:RUNNER_TEMP/images"
 
       - name: Erfundene .env anlegen
         if: steps.cache.outputs.cache-hit != 'true'
@@ -273,7 +275,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/images
-          key: images-${{ hashFiles('provisioning/compose/compose.yml') }}
+          key: images-containerd-${{ hashFiles('provisioning/compose/compose.yml') }}
 
       - name: Fremd-Abbilder laden
         shell: pwsh
@@ -356,7 +358,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/images
-          key: images-${{ hashFiles('provisioning/compose/compose.yml') }}
+          key: images-containerd-${{ hashFiles('provisioning/compose/compose.yml') }}
 
       - name: Fremd-Abbilder laden
         shell: pwsh

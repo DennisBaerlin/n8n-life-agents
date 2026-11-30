@@ -680,13 +680,6 @@ jobs:
       fail-fast: false
       matrix:
         leg: [ops, packages, watch-loop, watch-sleep, restart]
-    # Das neue master-Image kommt wie im Release aus einem Register (Digest in der compose.yml des Release-Baums); die Auftrags-
-    # Schritte laden es von hier.
-    services:
-      registry:
-        image: registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
-        ports:
-          - 127.0.0.1:5000:5000
     env:
       LA_PROJECT: ci-ops
       LA_EDGE_PORT: '5890'
@@ -706,11 +699,17 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/images
-          key: images-${{ hashFiles('provisioning/compose/compose.yml') }}
+          key: images-containerd-ops-${{ hashFiles('provisioning/compose/compose.yml') }}
 
       - name: Fremd-Abbilder laden
         shell: pwsh
-        run: ./scripts/ci_image_cache.ps1 -Dir "$env:RUNNER_TEMP/images"
+        run: ./scripts/ci_image_cache.ps1 -Dir "$env:RUNNER_TEMP/images" -Extra registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+
+      # Das neue master-Image kommt wie im Release aus einem Register (Digest in der compose.yml des Release-Baums); die Auftrags-
+      # Schritte laden es von hier. Eigener Container statt `services:`: der Abbild-Cache startet Docker neu (containerd-Speicher),
+      # ein vorher gestarteter Dienst-Container waere danach nicht mehr da.
+      - name: Register starten
+        run: docker run -d --name ci-registry -p 127.0.0.1:5000:5000 registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
 
       - name: Build master images (a = release tree, b = newer, c = broken, d = setup fails after the backup)
         run: |

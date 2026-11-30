@@ -2,8 +2,8 @@
 # Test des Hooks .claude/hooks/enforce_app_window.ps1 (Mini-App nur mit Zustimmung des Owners): fuettert ihn mit Tool-Aufrufen
 # wie Claude Code (JSON auf stdin) und prueft deny/allow. Kein Substrat, keine Kosten, braucht git. Legt unter $env:TEMP eine
 # Sandbox an (Hook-Kopie, app_grant.txt, Wegwerf-Repos und -Worktree mit Testdateien) und loescht sie am Ende; nie ins echte .claude/.
-# Mit HOOK_VIA_GATE=1 laeuft der Hook ueber .claude/hooks/guard_gate.sh und lib/guard_dispatch.ps1 (scripts/lib/hook_runner.ps1,
-# braucht dann Git-Bash); so startet ihn scripts/dev/guard_gate_test.ps1 als Pflicht-Nachweis.
+# Der Hook laeuft wie in settings.json ueber .claude/hooks/guard_gate.sh und lib/guard_dispatch.ps1 (Pflicht-Nachweis:
+# kein Sperr-Fall faellt am Tor durch; scripts/lib/hook_runner.ps1, braucht Git-Bash). HOOK_VIA_GATE=0: direkt.
 # Usage:  .\scripts\dev\app_window_hook_test.ps1
 # Exit-Code = Anzahl Fehler.
 . (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')

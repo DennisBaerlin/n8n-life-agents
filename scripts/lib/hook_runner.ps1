@@ -1,16 +1,23 @@
 ﻿#Requires -Version 5.1
 # hook_runner.ps1 -- startet einen Hook der Hook-Tests wie Claude Code (JSON auf stdin) und legt dafuer die Hook-Kopie an.
 # Laden per Dot-Sourcing. Zwei Wege:
-#   direkt (Standard): powershell -File <hook>.
-#   HOOK_VIA_GATE=1: die Waechter, die lib/guard_dispatch.ps1 in $ShellGuards nennt, laufen ueber den Weg aus
+#   ueber das Tor (Standard, der echte Weg): die Waechter, die lib/guard_dispatch.ps1 in $ShellGuards nennt, laufen wie in
 #     .claude/settings.json: Git-Bash -> source guard_gate.sh <shell|edit> -> Verteiler -> Waechter. Copy-HookSet legt dafuer
 #     Tor und Verteiler neben die Kopie und fuer jeden anderen Hook eine stumme Attrappe: so entscheidet nur der Waechter unter
-#     Test, und jeder Fall prueft Tor + Verteiler + diesen Waechter. HOOK_GATE_SOURCE ersetzt das Tor (Gegenprobe im Test).
-# Pflicht-Nachweis, der die Hook-Tests so startet: scripts/dev/guard_gate_test.ps1.
+#     Test, und jeder Fall prueft Tor + Verteiler + diesen Waechter (Pflicht-Nachweis: kein Sperr-Fall faellt am Tor durch).
+#   HOOK_VIA_GATE=0: direkt powershell -File <hook>, zur Eingrenzung eines Fehlers.
+# HOOK_GATE_SOURCE ersetzt das Tor (Gegenprobe in scripts/dev/guard_gate_test.ps1).
 $script:HookSourceDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..\.claude\hooks')).Path
 $script:HookGateAnnounced = $false
 
-function Test-HookViaGate { return $env:HOOK_VIA_GATE -eq '1' }
+function Test-HookViaGate { return $env:HOOK_VIA_GATE -ne '0' }
+
+# dev_cycle_guard (6) sperrt jeden git push ohne eigene Test-Container. Tests, die andere Push-Regeln pruefen, setzen erfundene
+# Werte in ihre Prozess-Umgebung (die Hook-Kopie erbt sie); die Regel selbst pruefen sie mit -Env und leeren Werten.
+$script:HookTestContainerVars = @('N8NTEST_CONTAINER', 'N8NTEST_PORT', 'DBTEST_CONTAINER', 'DBTEST_PG_PORT')
+function Set-HookTestContainerEnv {
+    foreach ($n in $script:HookTestContainerVars) { Set-Item "Env:$n" 'hooktest' }
+}
 
 # Git-Bash wie die App: CLAUDE_CODE_GIT_BASH_PATH, sonst bin\bash.exe im ersten Ordner ueber git.exe, der eins hat (git liegt je
 # nach Installation in cmd\ oder mingw64\bin\). Nie das bash.exe aus System32, das ist WSL.

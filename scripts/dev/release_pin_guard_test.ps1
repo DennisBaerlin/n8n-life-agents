@@ -5,8 +5,8 @@
 # master-Images geaendert hat. Kein Substrat, kein Netz, keine Kosten; alle Werte erfunden. prek startet ihn bei Aenderungen.
 # Prueft auch den prek-pre-push-Weg (nur PRE_COMMIT_*-Variablen, Exit 0/1/2) und: ohne Owner-Maschine (keine Liste, keine echte
 # Chat-ID) sperrt nichts.
-# Mit HOOK_VIA_GATE=1 laeuft der Hook ueber .claude/hooks/guard_gate.sh und lib/guard_dispatch.ps1 (scripts/lib/hook_runner.ps1,
-# braucht dann Git-Bash); so startet ihn scripts/dev/guard_gate_test.ps1 als Pflicht-Nachweis.
+# Der Hook laeuft wie in settings.json ueber .claude/hooks/guard_gate.sh und lib/guard_dispatch.ps1 (Pflicht-Nachweis:
+# kein Sperr-Fall faellt am Tor durch; scripts/lib/hook_runner.ps1, braucht Git-Bash). HOOK_VIA_GATE=0: direkt.
 # Usage:  .\scripts\dev\release_pin_guard_test.ps1
 # Exit-Code = Anzahl Fehler.
 . (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
@@ -15,6 +15,7 @@ $u8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
 . (Join-Path $PSScriptRoot '..\lib\hook_runner.ps1')
 Clear-GitEnvironment
+Set-HookTestContainerEnv
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 $id = [guid]::NewGuid().ToString('N').Substring(0, 12)
 $sandbox = Join-Path $env:TEMP "release_pin_guard_$id"

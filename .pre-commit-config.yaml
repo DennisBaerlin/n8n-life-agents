@@ -532,7 +532,7 @@ repos:
         files: ^(\.claude/hooks/(enforce_sub_session_questions|enforce_lead_start_first|enforce_no_push)|scripts/register_sub_session|scripts/dev/lead_guard_hook_test)\.ps1$
 
       - id: guard-gate-test
-        name: guard_gate_test (pre-filter in front of the shell/file guards skips only provably harmless calls; all guard tests re-run through gate + dispatcher)
+        name: guard_gate_test (pre-filter in front of the shell/file guards skips only provably harmless calls; fail-closed dispatcher; every deny class through the real gate, with a counter-check)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/guard_gate_test.ps1
         pass_filenames: false

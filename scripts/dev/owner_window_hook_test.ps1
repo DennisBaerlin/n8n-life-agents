@@ -4,8 +4,8 @@
 # Grant-Dateien liegen nur dort, das echte .claude/ bleibt unberuehrt. Kein Substrat, kein Netz, keine Kosten.
 # Prueft: Suche im Haupt-Checkout, geschlossen/abgelaufen, fail-closed und die Umgehungswege (Umgebungsvariablen, Pfade im Aufruf);
 # dazu das immer gesperrte Oeffnen des Fensters selbst (Grant-Skript, Schreiben der Grant-Datei).
-# Mit HOOK_VIA_GATE=1 laeuft der Hook ueber .claude/hooks/guard_gate.sh und lib/guard_dispatch.ps1 (scripts/lib/hook_runner.ps1,
-# braucht dann Git-Bash); so startet ihn scripts/dev/guard_gate_test.ps1 als Pflicht-Nachweis.
+# Der Hook laeuft wie in settings.json ueber .claude/hooks/guard_gate.sh und lib/guard_dispatch.ps1 (Pflicht-Nachweis:
+# kein Sperr-Fall faellt am Tor durch; scripts/lib/hook_runner.ps1, braucht Git-Bash). HOOK_VIA_GATE=0: direkt.
 # Usage:  .\scripts\dev\owner_window_hook_test.ps1
 # Exit-Code = Anzahl Fehler.
 . (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')

@@ -3,6 +3,8 @@
 # Workflow-Texten und Lauf-Listen, scripts/main_push_guard.ps1 und sein Einsatz in .claude/hooks/dev_cycle_guard.ps1 als
 # Kopie in einem Wegwerf-Repo. Das Remote traegt eine GitHub-Adresse, die git per insteadOf auf ein Wegwerf-Remote umlenkt;
 # die Lauf-Liste kommt aus einer Datei. Kein Netz, kein Token, kein Substrat; alle Werte erfunden.
+# Der Hook laeuft wie in settings.json ueber .claude/hooks/guard_gate.sh und lib/guard_dispatch.ps1 (Pflicht-Nachweis:
+# kein Sperr-Fall faellt am Tor durch; scripts/lib/hook_runner.ps1, braucht Git-Bash). HOOK_VIA_GATE=0: direkt.
 # Usage:  .\scripts\dev\main_push_guard_test.ps1
 # Exit-Code = Anzahl Fehler.
 . (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
@@ -12,7 +14,9 @@ $u8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
 . (Join-Path $PSScriptRoot '..\lib\ci_wait.ps1')
 . (Join-Path $PSScriptRoot '..\lib\main_push.ps1')
+. (Join-Path $PSScriptRoot '..\lib\hook_runner.ps1')
 Clear-GitEnvironment
+Set-HookTestContainerEnv
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 $failed = 0
 function Assert-True([string]$Name, [bool]$Ok, [string]$Got = '') {
@@ -112,15 +116,7 @@ function Assert-Exit([string]$Name, [int]$Expect, [int]$Got) { Assert-True $Name
 # Rohe Ausgabe des Hooks (Entscheidung als JSON, leer = keine).
 function Get-HookOutput([string]$Command) {
     $payload = @{ tool_name = 'Bash'; tool_input = @{ command = $Command }; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 5
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = (Get-Process -Id $PID).Path
-    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$hook`""
-    $psi.WorkingDirectory = $sandbox
-    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
-    $p = [System.Diagnostics.Process]::Start($psi)
-    $p.StandardInput.Write($payload); $p.StandardInput.Close()
-    $out = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
-    return $out
+    return Invoke-HookProcess -Hook $hook -Payload $payload -Tool 'Bash' -WorkingDirectory $sandbox
 }
 # Hook-Entscheidung: 'main' (main-Push-Sperre), 'deny' (andere Sperre, z. B. Pruefstempel), 'free'.
 function Get-HookVerdict([string]$Command) {
@@ -139,7 +135,7 @@ try {
     Initialize-GitSandbox $sandbox
     Invoke-SandboxGit @('init', '-q', '--bare', '-b', 'main', $bare)
     New-Item -ItemType Directory -Force (Join-Path $sandbox '.claude\hooks') | Out-Null
-    Copy-Item (Join-Path $repo '.claude\hooks\dev_cycle_guard.ps1') (Join-Path $sandbox '.claude\hooks\')
+    Copy-HookSet (Join-Path $sandbox '.claude\hooks') @('.claude\hooks\dev_cycle_guard.ps1')
     foreach ($name in 'privacy_lint.ps1', 'owner_fact_lint.ps1', 'privacy_outgoing.ps1', 'privacy_review_stamp.ps1', 'release_pin_guard.ps1', 'main_push_guard.ps1',
         'lib\owner_machine.ps1', 'lib\ui_text_review.ps1', 'lib\release_images.ps1', 'lib\hash.ps1', 'lib\ci_wait.ps1', 'lib\main_push.ps1', 'lib\github_runs.ps1') {
         $dst = Join-Path $sandbox "scripts\$name"

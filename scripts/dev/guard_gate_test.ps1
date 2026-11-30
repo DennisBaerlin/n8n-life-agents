@@ -6,14 +6,14 @@
 #       Nicht-ASCII, JSON-Escapes) und jede unklare Eingabe geht in die volle Pruefung.
 #   (B) fail-closed: fehlender Verteiler/Waechter, Absturz, Exit ungleich 0, PowerShell nicht startbar -> deny.
 #   (C) Verteiler: Eingabe kommt unveraendert an, erstes deny gewinnt, ohne deny keine Entscheidung.
-#   (D) Pflicht-Nachweis: die Hook-Tests der Waechter aus $ShellGuards laufen mit HOOK_VIA_GATE=1 komplett ueber Tor + Verteiler
-#       (scripts/lib/hook_runner.ps1); jeder durchgerutschte Sperr-Fall macht sie rot. Gegenprobe: mit einem Tor, das alles
-#       ueberspringt, muss owner_window_hook_test rot werden.
-#   (E) settings.json: die Shell-Waechter haengen nur am Tor, der Status-Hook nach PostToolUse laeuft async.
+#   (D) echter Waechter-Satz im Wegwerf-Repo: je Sperr-Klasse ein Fall muss ueber das Tor sperren und mit einem Tor, das alles
+#       ueberspringt, durchrutschen (Gegenprobe). Alle uebrigen Sperr-Faelle laufen in den Hook-Tests der Waechter, die
+#       scripts/lib/hook_runner.ps1 standardmaessig ueber Tor + Verteiler startet (geprueft unter (E)).
+#   (E) settings.json: die Shell-Waechter haengen nur am Tor, der Status-Hook nach PostToolUse laeuft async; die Hook-Tests
+#       nehmen ohne HOOK_VIA_GATE den Tor-Weg.
 # Kein Docker, kein Netz, keine Kosten; Wegwerf-Ordner unter $env:TEMP. Braucht Git-Bash.
-# Usage:  .\scripts\dev\guard_gate_test.ps1 [-SkipSuites]   (-SkipSuites laesst (D) aus, fuer schnelle Runden)
+# Usage:  .\scripts\dev\guard_gate_test.ps1
 # Exit-Code = Anzahl Fehler.
-param([switch]$SkipSuites)
 . (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -25,7 +25,6 @@ $realHooks = Join-Path $repo '.claude\hooks'
 $gateFile = Join-Path $repo '.claude\hooks\guard_gate.sh'
 $dispatchFile = Join-Path $repo '.claude\hooks\lib\guard_dispatch.ps1'
 $bash = Get-GitBash
-$psExe = (Get-Process -Id $PID).Path
 $failed = 0
 $tmp = Join-Path $env:TEMP ('guard_gate_' + [guid]::NewGuid().ToString('N').Substring(0, 12))
 $u8 = New-Object System.Text.UTF8Encoding($false)
@@ -231,22 +230,36 @@ try {
     Copy-Item $realHooks (Join-Path $real '.claude\hooks') -Recurse
     [System.IO.File]::WriteAllText((Join-Path $real '.claude\no_push.txt'), "x`n")
     $rh = Join-Path $real '.claude\hooks'
-    Assert-True 'git push bei Push-Sperre: deny'     (& $isDeny (Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'git push origin x' })))
-    Assert-True 'bezahlte Suite ohne Fenster: deny'  (& $isDeny (Invoke-Gate $rh (New-Payload 'PowerShell' @{ command = '.\scripts\orch_test.ps1' })))
-    Assert-True 'Grant-Skript: deny'                 (& $isDeny (Invoke-Gate $rh (New-Payload 'PowerShell' @{ command = '.\scripts\grant_app_window.ps1' })))
-    Assert-True 'App-Datei schreiben: deny'          (& $isDeny (Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'cp x packages/core/build/app/a.html' })))
-    Assert-True 'App-Datei per Edit: deny'           (& $isDeny (Invoke-Gate $rh (New-Payload 'Edit' @{ file_path = 'C:\r\packages\core\build\app\a.html'; old_string = 'a'; new_string = 'b' }) 'edit'))
-    Assert-True 'Umleitung in owner_grant: deny'     (& $isDeny (Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'echo x > .claude/owner_grant.txt' })))
-    Assert-True 'Umleitung in app_grant: deny'       (& $isDeny (Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'echo x >> .claude/app_grant.txt' })))
-    Assert-True 'Umleitung in App-Datei: deny'       (& $isDeny (Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'echo x > packages/core/build/app/a.js' })))
-    Assert-True 'App-Text in locales: deny'          (& $isDeny (Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'echo finance.app.x > packages/finance/locales/de.json' })))
-    Assert-True 'Push-Sperre loeschen: deny'         (& $isDeny (Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'rm .claude/no_push.txt' })))
-    Assert-True 'Push-Sperre aufheben: deny'         (& $isDeny (Invoke-Gate $rh (New-Payload 'PowerShell' @{ command = '.\scripts\set_no_push.ps1 -Off' })))
-    Assert-True 'Pruefstempel per Shell: deny'       (& $isDeny (Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'echo {} > .local/privacy_review_stamps/a.json' })))
-    Assert-True 'Pruefstempel per Write: deny'       (& $isDeny (Invoke-Gate $rh (New-Payload 'Write' @{ file_path = 'C:\r\.local\privacy_review_stamps\a.json'; content = '{}' }) 'edit'))
-    Assert-True 'Laien-Stempel per Shell: deny'      (& $isDeny (Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'echo {} > .local/ui_text_review_stamps/a.json' })))
-    Assert-True 'Laien-Stempel per Write: deny'      (& $isDeny (Invoke-Gate $rh (New-Payload 'Write' @{ file_path = 'C:\r\.local\ui_text_review_stamps\a.report.md'; content = 'x' }) 'edit'))
-    Assert-True 'Suite ohne .ps1: deny'              (& $isDeny (Invoke-Gate $rh (New-Payload 'PowerShell' @{ command = '.\scripts\orch_test' })))
+    # Jeder Fall muss ueber das echte Tor sperren; mit einem Tor, das alles ueberspringt, muss er durchrutschen (Gegenprobe:
+    # die Faelle haengen wirklich am Tor, ein zu enger Vorfilter wuerde hier und in den Hook-Tests rot).
+    $realCases = @(
+        @('git push bei Push-Sperre', 'shell', (New-Payload 'Bash' @{ command = 'git push origin x' })),
+        @('bezahlte Suite ohne Fenster', 'shell', (New-Payload 'PowerShell' @{ command = '.\scripts\orch_test.ps1' })),
+        @('Grant-Skript', 'shell', (New-Payload 'PowerShell' @{ command = '.\scripts\grant_app_window.ps1' })),
+        @('App-Datei schreiben', 'shell', (New-Payload 'Bash' @{ command = 'cp x packages/core/build/app/a.html' })),
+        @('App-Datei per Edit', 'edit', (New-Payload 'Edit' @{ file_path = 'C:\r\packages\core\build\app\a.html'; old_string = 'a'; new_string = 'b' })),
+        @('Umleitung in owner_grant', 'shell', (New-Payload 'Bash' @{ command = 'echo x > .claude/owner_grant.txt' })),
+        @('Umleitung in app_grant', 'shell', (New-Payload 'Bash' @{ command = 'echo x >> .claude/app_grant.txt' })),
+        @('Umleitung in App-Datei', 'shell', (New-Payload 'Bash' @{ command = 'echo x > packages/core/build/app/a.js' })),
+        @('App-Text in locales', 'shell', (New-Payload 'Bash' @{ command = 'echo finance.app.x > packages/finance/locales/de.json' })),
+        @('Push-Sperre loeschen', 'shell', (New-Payload 'Bash' @{ command = 'rm .claude/no_push.txt' })),
+        @('Push-Sperre aufheben', 'shell', (New-Payload 'PowerShell' @{ command = '.\scripts\set_no_push.ps1 -Off' })),
+        @('Pruefstempel per Shell', 'shell', (New-Payload 'Bash' @{ command = 'echo {} > .local/privacy_review_stamps/a.json' })),
+        @('Pruefstempel per Write', 'edit', (New-Payload 'Write' @{ file_path = 'C:\r\.local\privacy_review_stamps\a.json'; content = '{}' })),
+        @('Laien-Stempel per Shell', 'shell', (New-Payload 'Bash' @{ command = 'echo {} > .local/ui_text_review_stamps/a.json' })),
+        @('Laien-Stempel per Write', 'edit', (New-Payload 'Write' @{ file_path = 'C:\r\.local\ui_text_review_stamps\a.report.md'; content = 'x' })),
+        @('Suite ohne .ps1', 'shell', (New-Payload 'PowerShell' @{ command = '.\scripts\orch_test' }))
+    )
+    $narrowDir = Join-Path $tmp 'narrow'
+    Copy-Item $rh $narrowDir -Recurse
+    $gateText = [System.IO.File]::ReadAllText($gateFile)
+    $narrowText = [regex]::Replace($gateText, '(?m)^if gg_skip .*$', 'exit 0')
+    Assert-True 'Gegenprobe-Tor gebaut' ($narrowText -ne $gateText)
+    [System.IO.File]::WriteAllText((Join-Path $narrowDir 'guard_gate.sh'), $narrowText)
+    foreach ($c in $realCases) {
+        Assert-True "$($c[0]): deny" (& $isDeny (Invoke-Gate $rh $c[2] $c[1]))
+        Assert-True "$($c[0]): Gegenprobe rutscht durch" (-not (& $isDeny (Invoke-Gate $narrowDir $c[2] $c[1])))
+    }
     Assert-True 'git status: frei'                   ((Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'git status' })) -eq '')
     Assert-True 'ls: frei'                           ((Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'ls -la' })) -eq '')
 
@@ -261,39 +274,11 @@ try {
     Assert-True 'kein Shell-Waechter zusaetzlich direkt eingetragen' ($direct.Count -eq 0) "($($direct -join ' | '))"
     $post = @($cfg.hooks.PostToolUse | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'session_status\.ps1' })
     Assert-True 'Status-Hook nach PostToolUse: async' ($post.Count -eq 1 -and $post[0].async -eq $true)
-
-    if ($SkipSuites) { Write-Host '(D) Hook-Tests ueber das Tor: uebersprungen (-SkipSuites)' }
-    else {
-        Write-Host '(D) Pflicht-Nachweis: Hook-Tests der Waechter ueber Tor + Verteiler (parallel):'
-        function Start-Suite([string]$Name, [hashtable]$Env) {
-            $psi = New-Object System.Diagnostics.ProcessStartInfo
-            $psi.FileName = $psExe
-            $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot "$Name.ps1")`""
-            $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false
-            foreach ($k in $Env.Keys) { $psi.EnvironmentVariables[$k] = $Env[$k] }
-            $p = [System.Diagnostics.Process]::Start($psi)
-            return [pscustomobject]@{ Name = $Name; P = $p; Out = $p.StandardOutput.ReadToEndAsync(); Err = $p.StandardError.ReadToEndAsync() }
-        }
-        $narrow = Join-Path $tmp 'narrow_gate.sh'
-        $gateText = [System.IO.File]::ReadAllText($gateFile)
-        $narrowText = [regex]::Replace($gateText, "(?m)^if gg_skip .*$", 'exit 0')
-        Assert-True 'Gegenprobe-Tor gebaut' ($narrowText -ne $gateText)
-        [System.IO.File]::WriteAllText($narrow, $narrowText)
-        $runs = @(foreach ($s in 'owner_window_hook_test', 'app_window_hook_test', 'lead_guard_hook_test', 'privacy_review_hook_test', 'release_pin_guard_test') {
-            Start-Suite $s @{ HOOK_VIA_GATE = '1' }
-        })
-        $control = Start-Suite 'owner_window_hook_test' @{ HOOK_VIA_GATE = '1'; HOOK_GATE_SOURCE = $narrow }
-        foreach ($r in $runs + $control) { $r.P.WaitForExit(); [void]$r.Out.Wait(10000); [void]$r.Err.Wait(10000) }
-        foreach ($r in $runs) {
-            $out = $r.Out.Result
-            $viaGate = $out -match 'Hook-Weg: guard_gate\.sh'
-            $passes = ([regex]::Matches($out, '\[PASS\]')).Count
-            $fails = @(($out -split "`r?`n") | Where-Object { $_ -match '\[FAIL\]' })
-            Assert-True "$($r.Name) ueber das Tor gruen ($passes Faelle)" ($r.P.ExitCode -eq 0 -and $viaGate -and $passes -gt 0) "(Exit $($r.P.ExitCode), Tor-Weg $viaGate; $($fails -join ' / ') $($r.Err.Result))"
-        }
-        $cOut = $control.Out.Result
-        Assert-True 'Gegenprobe: Tor, das alles ueberspringt, macht owner_window_hook_test rot' ($control.P.ExitCode -gt 0 -and $cOut -match 'Hook-Weg: guard_gate\.sh') "(Exit $($control.P.ExitCode))"
-    }
+    $prevVia = $env:HOOK_VIA_GATE
+    $env:HOOK_VIA_GATE = $null; $viaDefault = Test-HookViaGate
+    $env:HOOK_VIA_GATE = '0'; $viaOff = Test-HookViaGate
+    $env:HOOK_VIA_GATE = $prevVia
+    Assert-True 'Hook-Tests nehmen ohne Schalter den Tor-Weg' ($viaDefault -and -not $viaOff)
 }
 finally {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue

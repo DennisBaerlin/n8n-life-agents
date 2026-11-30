@@ -21,6 +21,8 @@
 #     Push ausloesen wuerde (Weg: zuerst der Integrations-Branch). Rot oder nicht pruefbar = 'deny'. Test: scripts/dev/main_push_guard_test.ps1.
 # (5) Shell-Befehl oder Edit/Write/NotebookEdit, der einen Stempel-Ordner ($stampDirs) nennt -> 'deny' (nur ueber sein Skript);
 #     laeuft dafuer auch im edit-Modus des Verteilers. Test: scripts/dev/privacy_review_hook_test.ps1.
+# (6) echter 'git push' ohne N8NTEST_CONTAINER, N8NTEST_PORT, DBTEST_CONTAINER, DBTEST_PG_PORT (im Befehl gesetzt oder geerbt)
+#     -> 'deny'. Test: scripts/dev/privacy_review_hook_test.ps1.
 # Kein jq -> native ConvertFrom-Json. ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
 param([string]$HookInput)   # vom Verteiler lib/guard_dispatch.ps1; direkt gestartet: stdin
 $ErrorActionPreference = 'Stop'
@@ -168,6 +170,15 @@ foreach ($tc in $tagCalls) {
 # Vor 'push' beliebig viele globale Optionen (-C/-c <arg>, --opt[=wert]) und Bash-Env-Praefixe (X=1 git ...): sonst
 # liefe ein `git -c credential.helper= push` ungeprueft durch (fail-open).
 $pushes = [regex]::Matches($cmd, '(?:^|[;&|(]|\r?\n)\s*(?:[A-Za-z_]\w*=\S*\s+)*git(?:\.exe)?((?:\s+(?:-[Cc]\s+(?:"[^"]+"|''[^'']+''|\S+)|--[\w-]+(?:=\S*)?))*)\s+push\b([^;&|\r\n]*)')
+# (6) Der pre-push-Lauf startet Test-Container: ohne eigene Namen und Ports traefe er die geteilten Standard-Container anderer
+# Sessions. Jede Variable steht im Befehl (PowerShell $env:X = .., Bash X=..) oder schon in der Umgebung, die der Befehl erbt.
+if ($pushes.Count -gt 0) {
+  $missing = @('N8NTEST_CONTAINER', 'N8NTEST_PORT', 'DBTEST_CONTAINER', 'DBTEST_PG_PORT' | Where-Object {
+    -not [Environment]::GetEnvironmentVariable($_) -and $cmd -notmatch ('(?i)\$env:' + $_ + '\s*=|(?<![\w:$])' + $_ + '=\S') })
+  if ($missing.Count -gt 0) {
+    Out-Decision 'deny' "PUSH OHNE EIGENE TEST-CONTAINER: im selben Befehl fehlt $($missing -join ', '). Der pre-push-Lauf traefe sonst die geteilten Standard-Container anderer Sessions. Eigene Werte setzen (PowerShell: `$env:N8NTEST_CONTAINER = '...'; ...; git push ...) und erneut senden (CLAUDE.md *Scripts*)."
+  }
+}
 $fails = @()
 $stampFails = @()
 $pinFails = @()

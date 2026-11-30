@@ -17,7 +17,6 @@
   ],
   "files": [
     { "path": "packages/core/build/workflows/agent.orchestrator.ps1", "lines": 2160, "bytes": 229269, "line_chars": 7715, "_reason": "S4r4 selfpin (Human message?) + Liste ohne Folgesatz (NO_REPLY); Teilung U-P4" },
-
     { "path": "packages/core/db/migrations/R__fn_advisor_save_section.sql", "lines": 514 },
 
     { "path": "packages/finance/build/workflows/agent.finance.ps1", "lines": 1087, "bytes": 218719, "line_chars": 6127, "_reason": "Listen im Chat r4-listen (Owner-Freigabe Plan 2026-11-28)" },

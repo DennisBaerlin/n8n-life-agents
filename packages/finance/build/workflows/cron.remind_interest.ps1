@@ -66,7 +66,7 @@ ORDER BY q.period_end, q.account_name;
     $intPe  = Fmt-DateJs  "$it.period_end" $LOC
     $intVd  = Fmt-DateJs  "$it.value_date" $LOC
     # Die Bestaetigungs-Frage hat genau zwei Knoepfe (sendAndWait) -> statt eines Abschalten-Knopfs
-    # die Fusszeile core.reminders.card_footer ("Erinnerungen verwalten: /reminders"); cron_toggle_lint verlangt eins von beiden.
+    # die Fusszeile core.reminders.card_footer ("Erinnerungen abschalten oder wieder einschalten: Tippe auf /reminders."); cron_toggle_lint verlangt eins von beiden.
     $txtInterest = (Get-UiTextJs $T 'finance.dialog.interest_ask' @{ amount = $intAmt; account = "$it.account_label"; period_end = $intPe; value_date = $intVd }) +
         " + '\n\n' + " + (Get-UiTextJs $T 'core.reminders.card_footer')
     $askInterest = New-TelegramSendAndWaitNode 'Ask interest booked' @(440, 60) ('={{ ' + $txtInterest + ' }}') `

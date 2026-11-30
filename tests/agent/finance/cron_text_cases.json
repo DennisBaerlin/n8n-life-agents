@@ -184,5 +184,31 @@
     "expect_sql": [
       {"sql": "SELECT state FROM core.notification_state WHERE source = 'finance:fx' AND key = 'feed_down'", "expect": "fired"}
     ]
+  },
+  {
+    "kind": "cron_text",
+    "id": "ctf10",
+    "name": "Kredit laeuft aus an den Owner (ko): Restschuld 500, Rate 300, erste Rate in 5 Tagen -> Satz bald abbezahlt mit Kreditgeber, zwei offene Raten mit kleinerer letzter Rate, Kaestchen, frei ab Folgemonat, Berater-Knopf + Abschalt-Knopf, Merker finance:loan_end gesetzt",
+    "workflow": "agent.finance.cron_remind_loan_end",
+    "schedule_key": "remind_loan_end",
+    "recipient": "owner",
+    "reset_sql": [
+      "DELETE FROM core.notification_state WHERE source = 'finance:loan_end';",
+      "DELETE FROM core.proactive_budget WHERE slot = 'loan_end';",
+      "DELETE FROM finance.transactions WHERE loan_id IN (SELECT id FROM finance.loans WHERE name = '__ctf10 Autokredit') OR account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf10%');",
+      "DELETE FROM finance.loans WHERE name = '__ctf10 Autokredit';",
+      "DELETE FROM finance.recurring_payments WHERE name LIKE '%__ctf10%' OR account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf10%') OR target_account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf10%');",
+      "DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf10%');",
+      "DELETE FROM finance.accounts WHERE name LIKE '__ctf10%';"
+    ],
+    "seed_sql": [
+      "INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('__ctf10 Giro', 'cash', 'EUR', 'active', 'Musterbank');",
+      "SELECT finance.fn_create_loan(jsonb_build_object('name', '__ctf10 Autokredit', 'lender', 'Beispielbank', 'current_balance', 500, 'interest_rate', 0, 'monthly_annuity', 300, 'first_payment_date', (current_date + 5)::text, 'debit_account_id', (SELECT id FROM finance.accounts WHERE name = '__ctf10 Giro')));"
+    ],
+    "expect_keys": ["finance.dialog.loan_end_title_full", "finance.dialog.loan_end_lender", "finance.dialog.loan_end_rates", "finance.dialog.loan_end_last_amount", "finance.dialog.loan_end_free"],
+    "expect_buttons": ["finance.dialog.loan_end_btn_full", "core.reminders.btn_off"],
+    "expect_sql": [
+      {"sql": "SELECT state FROM core.notification_state WHERE source = 'finance:loan_end' AND key = (SELECT id::text FROM finance.loans WHERE name = '__ctf10 Autokredit')", "expect": "fired"}
+    ]
   }
 ]

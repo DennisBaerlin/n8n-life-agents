@@ -1,0 +1,64 @@
+﻿#Requires -Version 5.1
+# Fehl- und Gutfaelle von Get-SuiteCases und Get-AgentCaseFile (scripts/build/lib/agent_cases.ps1) in einem Wegwerf-Baum: eine Suite
+# liest ihre Teil-Datei x_cases_<teil>.json mit (Gegenprobe: ohne Teil fehlt der Fall), eine id in zwei Dateien wirft, eine fremde
+# Suite mit gleichem Anfang (x_e2e_cases.json) zaehlt nicht dazu, Objekte ohne id fallen weg, Get-AgentCaseFile findet die
+# Teil-Datei fuer die Lints, Datums-Platzhalter einer Teil-Datei werden aufgeloest, und jeder Treiber mit Fall-Datei laedt ueber
+# Get-SuiteCases (Liste $drivers unten; wer Platzhalter aufloest, muss es weiter tun). Kein Docker, kein git.
+# Usage: .\scripts\dev\suite_cases_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+. (Join-Path $PSScriptRoot '..\build\lib\agent_cases.ps1')
+$u8 = New-Object System.Text.UTF8Encoding($false)
+$fails = 0
+function Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
+    if ($Ok) { Write-Host "  [PASS] $Name" -ForegroundColor Green }
+    else { Write-Host "  [FAIL] $Name $Detail" -ForegroundColor Red; $script:fails++ }
+}
+
+$root = Join-Path ([System.IO.Path]::GetTempPath()) ('suite_cases_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$dir = Join-Path $root 'tests\agent\x'
+New-Item -ItemType Directory -Force $dir | Out-Null
+function Put([string]$Name, [string]$Json) { [System.IO.File]::WriteAllText((Join-Path $dir $Name), $Json, $u8) }
+$main = Join-Path $dir 'x_cases.json'
+Write-Host 'suite_cases_test'
+try {
+    Put 'x_cases.json' '[{ "_comment": "kein Fall" }, { "id": "a1" }, { "id": "a2" }]'
+    Put 'x_e2e_cases.json' '[{ "id": "e1" }]'
+    $ids = @(Get-SuiteCases $main | ForEach-Object { $_.id })
+    Check 'ohne Teil-Datei: nur die Haupt-Datei, ohne _comment, ohne fremde Suite' (($ids -join ',') -eq 'a1,a2') "got $($ids -join ',')"
+
+    Put 'x_cases_loan.json' '[{ "id": "b1" }]'
+    $ids = @(Get-SuiteCases $main | ForEach-Object { $_.id })
+    Check 'Teil-Datei wird mitgelesen (Haupt-Datei zuerst)' (($ids -join ',') -eq 'a1,a2,b1') "got $($ids -join ',')"
+
+    $rel = @(Get-AgentCaseFile $root | ForEach-Object { $_.Rel })
+    # Pfad zusammengesetzt: doc_lint liest ausgeschriebene Repo-Pfade als Verweise auf echte Dateien.
+    Check 'Get-AgentCaseFile findet die Teil-Datei' ($rel -contains (@('tests', 'agent', 'x', 'x_cases_loan.json') -join '/')) "got $($rel -join ',')"
+
+    Put 'x_cases_dup.json' '[{ "id": "a2" }]'
+    $msg = ''
+    try { Get-SuiteCases $main | Out-Null } catch { $msg = $_.Exception.Message }
+    Check 'doppelte id ueber zwei Dateien wirft' ($msg -like "*'a2' doppelt*") "got '$msg'"
+    Remove-Item (Join-Path $dir 'x_cases_dup.json')
+
+    # Datums-Platzhalter einer Teil-Datei loest derselbe Baustein auf wie in der Haupt-Datei (Treiber: Resolve-DatePlaceholderDeep)
+    . (Join-Path $PSScriptRoot '..\lib\date_placeholder.ps1')
+    Put 'x_cases_loan.json' '[{ "id": "b1", "task": "faellig {{date:+1m@1}}" }]'
+    $b1 = @(Get-SuiteCases $main | Where-Object { $_.id -eq 'b1' } | ForEach-Object { Resolve-DatePlaceholderDeep -Obj $_ -Today ([datetime]'2026-11-15') })
+    Check 'Platzhalter in der Teil-Datei aufgeloest' ($b1.Count -eq 1 -and $b1[0].task -eq 'faellig 2027-01-01') "got '$($b1.task)'"
+} finally {
+    Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
+}
+
+# Die Treiber laden ihre Faelle ueber den Baustein (sonst fehlen Teil-Dateien dort still); n8n_test loest dazu die Platzhalter auf.
+$u = New-Object System.Text.UTF8Encoding($false)
+$drivers = @(@('n8n_test.ps1', $true), @('orch_test.ps1', $true), @('e2e_test.ps1', $true), @('multiturn_test.ps1', $true),
+    @('conversation_test.ps1', $false), @('infra_test.ps1', $false), @('monitor_probe.ps1', $false),
+    @('dev\real_ingress_test.ps1', $false), @('dev\mock_route_test.ps1', $true), @('dev\cron_text_test.ps1', $false))
+foreach ($d in $drivers) {
+    $txt = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\$($d[0])"), $u)
+    Check "$($d[0]) laedt ueber Get-SuiteCases" ($txt.Contains('Get-SuiteCases'))
+    if ($d[1]) { Check "$($d[0]) loest Datums-Platzhalter auf" ($txt.Contains('Resolve-DatePlaceholderDeep')) }
+}
+Write-Host ("suite_cases_test: {0} Fehler" -f $fails)
+exit $fails

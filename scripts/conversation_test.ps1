@@ -87,9 +87,8 @@ $prices      = Get-LlmPriceTable -RepoRoot $RepoRoot
 $MemberUid   = 880055200   # Fixture-Person Lena; Uid wie real_ingress_test (Fixture-Konstante, kein echter Wert)
 
 if (-not $CasesFile) { $CasesFile = Join-Path $RepoRoot 'tests\agent\cross\conversation_cases.json' }
-$rawCases = [System.IO.File]::ReadAllText($CasesFile, $Utf8NoBom) | ConvertFrom-Json
-# Erst in die Variable, dann filtern: ConvertFrom-Json liefert das Array in PS 5.1 als EIN Pipeline-Objekt.
-$allCases = @($rawCases | Where-Object { $_.PSObject.Properties.Name -contains 'id' })
+. "$PSScriptRoot\build\lib\agent_cases.ps1"
+$allCases = @(Get-SuiteCases $CasesFile)   # samt Teil-Dateien <name>_<teil>.json, nur Faelle mit id, doppelte id wirft
 $cases    = @(if ($Id) { $allCases | Where-Object { $_.id -in $Id } } else { $allCases })
 $missing  = @(foreach ($one in @($Id)) { if ($one -and $one -notin @($allCases.id)) { $one } })
 if ($missing.Count) { throw "Fall nicht gefunden: $($missing -join ', ')." }

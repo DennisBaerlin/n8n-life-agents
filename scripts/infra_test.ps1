@@ -82,7 +82,8 @@ $stateFile = Get-TestN8nStateFile
 $substrateState = if (Test-Path $stateFile) { [System.IO.File]::ReadAllText($stateFile, $Utf8NoBom) | ConvertFrom-Json } else { $null }
 
 $tcFile   = Join-Path $RepoRoot 'tests\agent\core\infra_cases.json'
-$allCases = [System.IO.File]::ReadAllText($tcFile, $Utf8NoBom) | ConvertFrom-Json
+. "$PSScriptRoot\build\lib\agent_cases.ps1"
+$allCases = @(Get-SuiteCases $tcFile)   # samt Teil-Dateien <name>_<teil>.json, doppelte id wirft
 $Id       = @($Id | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })   # ebenso -Id "a,b"
 $cases    = @(if ($Id) { $allCases | Where-Object { $_.id -in $Id } } else { $allCases })
 # Jede genannte id muss es geben: sonst liefe ein Tippfehler still als kleinerer, gruener Lauf.

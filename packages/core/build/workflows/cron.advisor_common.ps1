@@ -66,7 +66,7 @@ function New-AdvisorCron {
         [Parameter(Mandatory)][string]$SendNodeName,    # 'Send drift' | 'Send review'
         [Parameter(Mandatory)][string]$StickyBody,      # Ueberblicks-Sticky-Text (cron-spezifisch)
         [switch]$Silent,                                # Nachricht ohne Ton (Rueckblick)
-        [switch]$WhatNow                                # Knopf [Was jetzt?] + Eintrag ins Gespraechs-Gedaechtnis (Build message liefert what_now_domain, note_msg, btn_what_now)
+        [switch]$WhatNow                                # Knopf [Was kann ich tun?] + Eintrag ins Gespraechs-Gedaechtnis (Build message liefert what_now_domain, note_msg, btn_what_now)
     )
     $trig = Build-ScheduleTrigger @(-1100, 0) -ScheduleKey $ScheduleKey
 

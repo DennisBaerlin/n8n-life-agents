@@ -251,18 +251,14 @@ function Set-MockTelegramFail($Spec, [bool]$On) {
 }
 
 # --- Cases laden ------------------------------------------------------------------------------------
-$tcFile = Join-Path $RepoRoot 'tests\agent\core\real_ingress_cases.json'
-# Erst zuweisen, dann ueber die Variable filtern: `ConvertFrom-Json` emittiert das Array in PS 5.1 als ein
-# Pipeline-Objekt -> `| Where-Object` in derselben Pipeline filtert das ganze Array als ein Item; ueber die
-# Variable enumeriert PowerShell hingegen elementweise (wie die Geschwister-Skripte). Das fuehrende
-# _comment-Objekt (ohne id-Property) faellt ueber den expliziten Property-Check raus.
-$rawCases = [System.IO.File]::ReadAllText($tcFile, $Utf8NoBom) | ConvertFrom-Json
-$allCases = $rawCases | Where-Object { $_.PSObject.Properties.Name -contains 'id' }
+# real_ingress_cases.json samt Teil-Dateien real_ingress_cases_<teil>.json (Get-SuiteCases: nur Faelle mit id, doppelte id wirft)
+. "$PSScriptRoot\..\build\lib\agent_cases.ps1"
+$allCases = @(Get-SuiteCases (Join-Path $RepoRoot 'tests\agent\core\real_ingress_cases.json'))
 $cases = @(if ($Id) { $allCases | Where-Object { $_.id -in $Id } } else { $allCases })
 # Jede genannte id muss es geben: sonst liefe ein Tippfehler still als kleinerer, gruener Lauf.
 $missing = @(foreach ($one in @($Id)) { if ($one -and $one -notin @($allCases.id)) { $one } })
-if ($missing.Count) { throw "Testfall nicht gefunden in real_ingress_cases.json: $($missing -join ', ')." }
-if (-not $cases) { throw "Keine Testfaelle in real_ingress_cases.json." }
+if ($missing.Count) { throw "Testfall nicht gefunden in real_ingress_cases*.json: $($missing -join ', ')." }
+if (-not $cases) { throw "Keine Testfaelle in real_ingress_cases*.json." }
 if ($ForceAbortId -and $ForceAbortId -notin @($cases.id)) { throw "-ForceAbortId $ForceAbortId ist nicht unter den ausgewaehlten Faellen." }
 
 # Telegram-Update-Form bauen + an den echten Webhook POSTen. Liefert die Fire-Zeit (UTC).

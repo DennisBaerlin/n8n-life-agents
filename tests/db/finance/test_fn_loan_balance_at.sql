@@ -98,4 +98,28 @@ BEGIN
   RAISE NOTICE 'PASS fn_loan_simulate (Tilgungsende + Zinsen, Rate <= Zins, Deckel/Guard, getilgt, IMMUTABLE, Wrapper)';
 END $$;
 
+-- fn_loan_simulate: offene Raten + Betrag der tilgenden Rate (Kredit-Ende-Nachricht).
+--  (12) wie (8): 4 Raten bis zur Tilgung; die 4. traegt Rest 121,27 + Zins 1,21 = 122,48.
+--  (13) Ziel vor der Tilgung: gezaehlt nur bis zum Ziel, letzte Rate NULL.
+--  (14) schon getilgt: 0 Raten, letzte Rate NULL; Guard: alles NULL.
+DO $$
+DECLARE
+  v_seg jsonb := '[{"anchor":"2026-02-01","interval":1,"unit":"month","dom":1,"days":null,"valid_from":"2026-02-01","valid_to":null,"amount":300}]';
+  r record;
+BEGIN
+  r := finance.fn_loan_simulate(1000, 12, v_seg, NULL, '2030-01-01', '2026-01-15');
+  IF r.remaining_count IS DISTINCT FROM 4 OR r.last_payment IS DISTINCT FROM 122.48 THEN
+    RAISE EXCEPTION 'FAIL [12] offene Raten/letzte Rate: %', r; END IF;
+  r := finance.fn_loan_simulate(1000, 12, v_seg, NULL, '2026-03-15', '2026-01-15');
+  IF r.remaining_count IS DISTINCT FROM 2 OR r.last_payment IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL [13] Ziel vor Tilgung: %', r; END IF;
+  r := finance.fn_loan_simulate(0, 12, v_seg, NULL, '2027-01-01', '2026-01-15');
+  IF r.remaining_count IS DISTINCT FROM 0 OR r.last_payment IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL [14 paid] %', r; END IF;
+  r := finance.fn_loan_simulate(1000, 12, '[]', NULL, '2027-01-01', '2026-01-15');
+  IF r.remaining_count IS NOT NULL OR r.last_payment IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL [14 guard] %', r; END IF;
+  RAISE NOTICE 'PASS fn_loan_simulate (offene Raten, letzte Rate, Ziel vor Tilgung, getilgt, Guard)';
+END $$;
+
 ROLLBACK;

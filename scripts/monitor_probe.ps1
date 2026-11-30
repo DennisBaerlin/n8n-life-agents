@@ -32,7 +32,8 @@ $RunDir = Join-Path $Dir (Get-Date -Format 'yyyyMMdd-HHmmss'); [void][IO.Directo
 $CostFile = Join-Path $Dir 'kosten.json'
 $Ledger = if (Test-Path $CostFile) { [IO.File]::ReadAllText($CostFile, $Utf8NoBom) | ConvertFrom-Json } else { [pscustomobject]@{ total_usd = 0.0; runs = @() } }
 $Prices = Get-LlmPriceTable -RepoRoot $RepoRoot
-$AllCases = [IO.File]::ReadAllText((Join-Path $RepoRoot 'tests\agent\core\monitor_probe_cases.json'), $Utf8NoBom) | ConvertFrom-Json
+. "$PSScriptRoot\build\lib\agent_cases.ps1"
+$AllCases = @(Get-SuiteCases (Join-Path $RepoRoot 'tests\agent\core\monitor_probe_cases.json'))   # samt Teil-Dateien, doppelte id wirft
 $Cases = @($AllCases | Where-Object { -not $Id -or (@($Id | ForEach-Object { $_ -split ',' }) -contains $_.id) })
 
 function Save-Ledger { [IO.File]::WriteAllText($CostFile, ($Ledger | ConvertTo-Json -Depth 6), $Utf8NoBom) }

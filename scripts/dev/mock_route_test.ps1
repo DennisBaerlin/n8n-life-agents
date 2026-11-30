@@ -178,8 +178,9 @@ if ($isOrch) {
     Write-Host "  Ingress (Agent-Harness): $WebhookUrl"
 }
 
-$tcFile = Join-Path $RepoRoot $CasesFile
-$allCases = [System.IO.File]::ReadAllText($tcFile, $Utf8NoBom) | ConvertFrom-Json
+# Fall-Datei samt Teil-Dateien <name>_<teil>.json (Get-SuiteCases: doppelte id wirft)
+. "$PSScriptRoot\..\build\lib\agent_cases.ps1"
+$allCases = @(Get-SuiteCases (Join-Path $RepoRoot $CasesFile))
 $cases = @(if ($Id) { $allCases | Where-Object { $_.id -in $Id } } else { $allCases })
 . "$PSScriptRoot\..\lib\date_placeholder.ps1"
 $cases = @($cases | ForEach-Object { Resolve-DatePlaceholderDeep -Obj $_ })   # {{date:+30d@2}} in task/Erwartung aufloesen (Szenarien: server.js)

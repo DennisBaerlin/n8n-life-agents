@@ -12,7 +12,7 @@
 --     * can_write=false (Mitglied am Haushalts-Plan, write_permission owner_only) -> Toast "pflegt der Haushalts-Owner";
 --     * ready=false (Mindestdaten fehlen, readiness_fn) -> Toast "fehlen noch Daten" (Schutz fuer alte Karten; das Menue
 --       zeigt dann statt des Plan-Knopfs "Zuerst: <Abschnitt>").
---   Verben (share/explain/wish/resume und scan/event/alert/watch/drift/check sind als Domain-Name reserviert):
+--   Verben (share/explain/wish/resume und scan/event/alert/watch/drift/check/ask sind als Domain-Name reserviert):
 --     plan:resume:<domain>[:<plan_id>] -> [Weiter] der Beratungs-Erinnerung (core.fn_advisor_resume_due): laeuft durch den
 --       Start (Domain, can_write, ready) plus offene Karte -> Toast plan_card_open; liegt ein Entwurf vor -> verb start (derselbe
 --       Auftrag wie der Plan-Knopf, auch wenn die plan_id inzwischen eine andere ist: gewollt ist weitermachen, nicht eine
@@ -20,10 +20,15 @@
 --     plan:share:<domain>:<version> -> nur Owner, Version = aktive Version des Haushalts-Plans (sonst 'nicht aktuell')
 --     plan:explain:<domain> | plan:wish:<domain> -> nur Rolle partner (Owner: Hinweis, Kind: nur Erwachsene), aktiver
 --       Haushalts-Plan (core.fn_household_plan_active); persoenliche Plaene (career) -> nicht verfuegbar.
---     Rueckgabe {ok:true, route:'plan', verb: start|share|explain|wish, domain, version?, summary? (explain/wish)}.
+--     Rueckgabe {ok:true, route:'plan', verb: start|share|explain|wish|<Berater-Verb>, domain, version?, summary? (explain/wish), data? (Berater-Verben)}.
 --   Berater-Verben: plan:scan|event|alert|watch|drift|check:<domain>[:<version>] -> nur can_write (alert auf general: Owner); offene Karte, Doppeltipp
 --     (Sperre 10 Minuten), Tageslimit advisor.button_starts_per_day (je Haushalt) und leere Daten -> Toast. Eine alte Version bekommt den Stale-Toast, ohne das Limit zu verbrauchen.
 --     data nur aus festen Feldlisten (Art, Wert, Einheit, Datum, Domain), nie reason, action_note oder URL; event/alert/drift lesen nur, wenn die fn existiert.
+--     ask = Berater-Knopf einer proaktiven Paket-Nachricht: plan:ask:<domain>:<topic>:<ref> (topic [a-z_]+, ref Ziffern);
+--     ohne aktiven Plan erlaubt, zusaetzlich ready (Toast plan_ask_not_ready); data = core.advisors.ask_data_fn(topic, ref,
+--     chat_id) (to_regprocedure-Guard, Fehler = NULL + WARNING), NULL -> Toast plan_ask_gone (reason gone), vor Sperre und Limit;
+--     fuer typisierte Felder haftet die Paket-fn (der Handler reicht ihr Objekt durch, contract_lint prueft nur die Signatur);
+--     Sperre je Thema und Bezug (ask:<domain>:<topic>:<ref>:<chat>), sonst sperrte der erste Kredit den zweiten.
 --     check = [Jetzt pruefen] des Pruef-Schritts (ohne Version): data.entries = erledigter Altbestand ohne Provenienz aus
 --     core.fn_handoff_register (row_kind legacy, status done), den der Pruef-Schritt angeboten hat (Merker <domain>:<who>:check:<id>)
 --     und der noch nicht beim Berater war (Merker ...:checked:<id>, nach bestandener Sperre gesetzt: einmal je Aufgabe; sein
@@ -60,6 +65,10 @@ DECLARE
     v_own_pid text;
     v_active agent.advisor_plans%ROWTYPE;
     v_resume boolean := false;
+    v_topic  text;
+    v_ref    text;
+    v_fn     text;
+    v_lock   text;
 BEGIN
     IF v_chat ~ '^[0-9]{1,18}$' THEN
         v_sender := agent.fn_resolve_sender(v_chat::bigint);
@@ -85,11 +94,23 @@ BEGIN
         v_data   := 'plan:' || v_domain;
     END IF;
 
-    IF v_verb IN ('scan', 'event', 'alert', 'watch', 'drift', 'check') THEN
+    IF v_verb IN ('scan', 'event', 'alert', 'watch', 'drift', 'check', 'ask') THEN
         v_domain := split_part(v_data, ':', 3);
-        v_ver    := split_part(v_data, ':', 4);
-        IF v_chat !~ '^[0-9]{1,18}$' OR v_domain = '' OR split_part(v_data, ':', 5) <> '' OR (v_ver <> '' AND v_ver !~ '^[0-9]{1,9}$') THEN
-            RETURN jsonb_build_object('ok', false, 'reason', 'unknown_plan', 'toast', core.fn_ui_text('core.toast.area_unavailable', v_lang));
+        IF v_verb = 'ask' THEN
+            v_ver   := '';
+            v_topic := split_part(v_data, ':', 4);
+            v_ref   := split_part(v_data, ':', 5);
+            IF v_chat !~ '^[0-9]{1,18}$' OR v_domain !~ '^[a-z][a-z0-9_]*$' OR v_topic !~ '^[a-z_]+$' OR v_ref !~ '^[0-9]{1,9}$'
+               OR split_part(v_data, ':', 6) <> '' THEN
+                RETURN jsonb_build_object('ok', false, 'reason', 'unknown_plan', 'toast', core.fn_ui_text('core.toast.area_unavailable', v_lang));
+            END IF;
+            v_lock := 'ask:' || v_domain || ':' || v_topic || ':' || v_ref || ':' || v_chat;
+        ELSE
+            v_ver := split_part(v_data, ':', 4);
+            IF v_chat !~ '^[0-9]{1,18}$' OR v_domain = '' OR split_part(v_data, ':', 5) <> '' OR (v_ver <> '' AND v_ver !~ '^[0-9]{1,9}$') THEN
+                RETURN jsonb_build_object('ok', false, 'reason', 'unknown_plan', 'toast', core.fn_ui_text('core.toast.area_unavailable', v_lang));
+            END IF;
+            v_lock := v_verb || ':' || v_domain || ':' || v_chat;
         END IF;
         IF v_domain = 'general' AND v_verb = 'alert' THEN
             IF v_role IS DISTINCT FROM 'owner' THEN
@@ -102,6 +123,10 @@ BEGIN
             END IF;
             IF (v_row->>'can_write')::boolean IS NOT TRUE THEN
                 RETURN jsonb_build_object('ok', false, 'reason', 'owner_only', 'toast', core.fn_ui_text('core.toast.plan_owner_only', v_lang));
+            END IF;
+            -- ask braucht keinen aktiven Plan; die anderen Verben setzen ihn voraus und pruefen ready nicht
+            IF v_verb = 'ask' AND (v_row->>'ready')::boolean IS NOT TRUE THEN
+                RETURN jsonb_build_object('ok', false, 'reason', 'not_ready', 'toast', core.fn_ui_text('core.toast.plan_ask_not_ready', v_lang));
             END IF;
         END IF;
         IF agent.fn_get_hitl_pending_state(v_chat::bigint) IS NOT NULL THEN
@@ -149,6 +174,20 @@ BEGIN
                                    FROM (SELECT CASE WHEN jsonb_typeof(v_active.interview_state->(q.e->>'section_key')) = 'object'
                                                      THEN v_active.interview_state->(q.e->>'section_key') ELSE '{}'::jsonb END AS o) z) sec;
             IF v_cand IS NOT NULL THEN v_out := jsonb_build_object('entries', v_cand); END IF;
+        ELSIF v_verb = 'ask' THEN
+            SELECT a.ask_data_fn INTO v_fn FROM core.advisors a WHERE a.domain = v_domain;
+            IF v_fn IS NOT NULL AND to_regprocedure(v_fn || '(text,text,text)') IS NOT NULL THEN
+                BEGIN
+                    EXECUTE format('SELECT %s($1, $2, $3)', v_fn) INTO v_out USING v_topic, v_ref, v_chat;
+                EXCEPTION WHEN OTHERS THEN
+                    -- fuer den Nutzer wie "nichts mehr zu tun", im DB-Log sichtbar (ein Defekt soll nicht still wie Erledigt aussehen)
+                    RAISE WARNING 'plan:ask %: % failed: %', v_domain, v_fn, SQLERRM;
+                    v_out := NULL;
+                END;
+            END IF;
+            IF v_out IS NULL OR jsonb_typeof(v_out) <> 'object' THEN
+                RETURN jsonb_build_object('ok', false, 'reason', 'gone', 'toast', core.fn_ui_text('core.toast.plan_ask_gone', v_lang));
+            END IF;
         ELSIF v_verb = 'drift' AND to_regprocedure('core.fn_advisor_review_read(text,text,jsonb,boolean)') IS NOT NULL THEN
             EXECUTE 'SELECT COALESCE(jsonb_agg(jsonb_build_object(''metric_key'', a->''metric_key'', ''kind'', a->''kind'', ''label'', a->''label'', ''value'', a->''value'', ''target'', a->''target'', ''drift'', a->''drift'')), ''[]''::jsonb) FROM (SELECT a FROM jsonb_array_elements(core.fn_advisor_review_read($1, $2)->''alerts'') a LIMIT 20) q'
               INTO v_cand USING v_domain, v_sender->>'person_id';
@@ -158,7 +197,7 @@ BEGIN
             RETURN jsonb_build_object('ok', false, 'reason', 'nothing_new', 'toast', core.fn_ui_text('core.toast.plan_nothing_new', v_lang));
         END IF;
 
-        IF NOT core.fn_should_notify('plan_verb', v_verb || ':' || v_domain || ':' || v_chat, interval '10 minutes') THEN
+        IF NOT core.fn_should_notify('plan_verb', v_lock, interval '10 minutes') THEN
             RETURN jsonb_build_object('ok', false, 'reason', 'busy', 'toast', core.fn_ui_text('core.toast.plan_verb_busy', v_lang));
         END IF;
         v_limit := core.fn_config_require('core', 'advisor', 'button_starts_per_day')::int;
@@ -167,7 +206,7 @@ BEGIN
             IF core.fn_should_notify('plan_verb_day', v_n || ':' || v_day, interval '36 hours') THEN v_slot := true; EXIT; END IF;
         END LOOP;
         IF NOT v_slot THEN
-            PERFORM core.fn_notify_resolve('plan_verb', v_verb || ':' || v_domain || ':' || v_chat);
+            PERFORM core.fn_notify_resolve('plan_verb', v_lock);
             RETURN jsonb_build_object('ok', false, 'reason', 'limit', 'toast', core.fn_ui_text('core.toast.plan_verb_limit', v_lang));
         END IF;
         -- check: jede uebergebene Aufgabe geht genau einmal an den Berater (Merker erst nach Sperre und Tageslimit)

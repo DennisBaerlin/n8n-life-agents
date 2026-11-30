@@ -63,7 +63,8 @@ $wfDef = Invoke-N8nGet "workflows/$FinanceWfId"
 foreach ($node in $wfDef.nodes) { if ($node.type -match 'langchain.agent') { $AgentNodeName = $node.name; break } }
 
 $tcFile   = Join-Path $RepoRoot 'tests\agent\cross\multiturn_cases.json'
-$allCases = [System.IO.File]::ReadAllText($tcFile, $Utf8NoBom) | ConvertFrom-Json
+. "$PSScriptRoot\build\lib\agent_cases.ps1"
+$allCases = @(Get-SuiteCases $tcFile)   # samt Teil-Dateien <name>_<teil>.json, doppelte id wirft
 $cases    = @(if ($Id) { $allCases | Where-Object { $_.id -eq $Id } } else { $allCases })
 . "$PSScriptRoot\lib\date_placeholder.ps1"
 $cases    = @($cases | ForEach-Object { Resolve-DatePlaceholderDeep -Obj $_ })   # {{date:+30d@2}} in task/Erwartung aufloesen

@@ -668,6 +668,14 @@ repos:
         pass_filenames: false
         files: ^scripts/(size_lint|dev/size_lint_test|lib/(test_common|ordinal))\.ps1$
 
+      - id: suite-cases-test
+        priority: 10
+        name: suite_cases_test (a case suite reads its part files x_cases_<part>.json, a foreign suite does not count, a duplicate id across files turns red; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/suite_cases_test.ps1
+        pass_filenames: false
+        files: ^scripts/(build/lib/agent_cases|dev/suite_cases_test|mock_lint|n8n_test|orch_test|e2e_test|multiturn_test|conversation_test|infra_test|monitor_probe|dev/(real_ingress|mock_route|cron_text)_test)\.ps1$
+
       - id: installer-shell-lint
         # read-ok: provisioning, provisioning/desktop/* -- liest nur *.sh und *.tpl; das Muster nimmt desktop/ bei Regel (E) aus.
         name: installer_shell_lint (only the minute runner takes or probes the update lock without waiting; every timer template is registered; exec without a program redirects only descriptors from 3 up; every executable installer script exports LANG and LC_ALL)

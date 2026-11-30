@@ -27,7 +27,7 @@ $shard = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\ci_prek_shard.p
 Check 'ci_prek_shard faehrt die Commit-Haken mit --all-files' ($shard -match 'run --all-files --hook-stage pre-commit')
 
 # 2. Nachgestellter Fall im Wegwerf-Repo
-$rev = [regex]::Match($cfg, '(?ms)shellcheck-py/shellcheck-py\s*\r?\n\s*rev:\s*(\S+)').Groups[1].Value
+$rev = [regex]::Match($cfg, "shellcheck-py==([0-9][\w.]*)").Groups[1].Value
 Check 'shellcheck-py-Version gefunden' ($rev -ne '')
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('scf_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp | Out-Null
@@ -37,7 +37,7 @@ try {
     foreach ($n in @('GIT_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_PREFIX','GIT_COMMON_DIR','SKIP')) { Set-Item "Env:$n" $null }
     New-Item -ItemType Directory -Path (Join-Path $tmp 'config') | Out-Null
     Copy-Item (Join-Path $repo 'config\shellcheckrc') (Join-Path $tmp 'config\shellcheckrc')
-    $wcfg = "repos:`n  - repo: https://github.com/shellcheck-py/shellcheck-py`n    rev: $rev`n    hooks:`n      - id: shellcheck`n        args: ['--rcfile=config/shellcheckrc']`n"
+    $wcfg = "repos:`n  - repo: local`n    hooks:`n      - id: shellcheck`n        name: shellcheck`n        language: python`n        additional_dependencies: ['shellcheck-py==$rev']`n        entry: shellcheck`n        require_serial: true`n        types: [shell]`n        args: ['--rcfile=config/shellcheckrc']`n"
     [System.IO.File]::WriteAllText((Join-Path $tmp '.pre-commit-config.yaml'), $wcfg, $u8)
     [System.IO.File]::WriteAllText((Join-Path $tmp 'lib.sh'), "#!/usr/bin/env bash`nf() { echo hi; }`n", $u8)
     [System.IO.File]::WriteAllText((Join-Path $tmp 'caller.sh'), "#!/usr/bin/env bash`n# shellcheck source=lib.sh`n. ./lib.sh`nf`n", $u8)

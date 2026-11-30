@@ -92,20 +92,32 @@ repos:
   # rewrite the provisioning scripts' deliberate compact style (and keep_padding, which would
   # preserve column-aligned comments, is deprecated → removed in shfmt v4). The reference repo
   # (OpenClaw) likewise runs shellcheck only, no shfmt.
-  - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.11.0.1-1
+  # shellcheck as the prebuilt PyPI wheel (binary inside) instead of the shellcheck-py git repo: built from the repo, the
+  # package downloads the binary from GitHub releases on every fresh environment (each CI part), and that download
+  # fails intermittently ("HTTP Error 618: jwt:expired").
+  - repo: local
     hooks:
       # Static analysis of all shell scripts. Config (dialect + source-path + suppressions w/ reasons)
       # lives in config/shellcheckrc. types:[shell] limits it to *.sh (the provisioning/templates/*.tpl
       # are Caddyfile/systemd/env config files, not shell — correctly skipped).
       - id: shellcheck
         priority: 10
+        name: shellcheck
+        language: python
+        additional_dependencies: ['shellcheck-py==0.11.0.1']
+        entry: shellcheck
+        require_serial: true
+        types: [shell]
         args: ['--rcfile=config/shellcheckrc']
       # The one template that is shell: the `lifeagents` CLI (bash without a .sh suffix, so types:[shell] does not see it).
       - id: shellcheck
         priority: 10
         alias: shellcheck-cli
         name: shellcheck (provisioning/templates/lifeagents.tpl, the lifeagents CLI)
+        language: python
+        additional_dependencies: ['shellcheck-py==0.11.0.1']
+        entry: shellcheck
+        require_serial: true
         args: ['--rcfile=config/shellcheckrc', '--shell=bash']
         types: [text]
         files: ^provisioning/templates/lifeagents\.tpl$

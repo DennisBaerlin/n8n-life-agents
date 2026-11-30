@@ -4,6 +4,10 @@
 #                 aendert -> Owner-Vermerk abnahme fuer dessen Commit. Nicht pruefbar (pull ohne bekannten Stand, PR nicht lesbar)
 #                 -> gesperrt. Nicht erkannt: git am, git apply, Datei-Kopien; deren Commit faengt scripts/app_window_commit_guard.ps1
 #                 nur fuer die Mini-App ab.
+#   R13 Gruen:    dieselben Befehle nach integ/*: der eingehende Commit (Merge-Kopf, bei cherry-pick der gepickte) braucht auf GitHub
+#                 je einen abgeschlossenen Lauf von ci, free-gates und genericity mit success (Handstart mit Auswahl zaehlt nicht),
+#                 sonst Owner-Vermerk merge-ungeprueft fuer genau diesen Commit. GitHub nicht erreichbar -> gesperrt. Schon in
+#                 HEAD enthaltene Staende und Ziele ausser integ/* (main: main_push_guard) bleiben frei.
 #   R6 Gates:     --no-verify (commit/push/merge/am/rebase), git commit -n, -c core.hooksPath=..., SKIP=<hook> vor commit/push
 #                 -> immer gesperrt.
 #   R12a Push:    Unter-Session (CLAUDE_CODE_HOST_SESSION_ID ungleich Zeile 1 von .claude/lead_session.txt) pusht nie
@@ -19,8 +23,12 @@
 
 . (Join-Path $PSScriptRoot 'owner_vermerk.ps1')
 . (Join-Path $PSScriptRoot 'ui_text_review.ps1')
+. (Join-Path $PSScriptRoot 'ci_wait.ps1')
+. (Join-Path $PSScriptRoot 'github_runs.ps1')
 
 $script:ProtectedMergeTarget = '^(main|master|integ(/.+)?)$'
+$script:IntegMergeTarget = '^integ(/.+)?$'
+$script:GreenWorkflows = @('ci', 'free-gates', 'genericity')
 
 # Nutzer-Oberflaeche: was der Owner sieht. Alle Nutzer-Texte (Test-UiTextPath) und dazu Stile und Bilder von Mini-App, Wizard
 # und Desktop, App-Funktionen und die Doku-Site.
@@ -293,6 +301,43 @@ function Test-MergeAbnahmeRule([string]$Command, [scriptblock]$CurrentBranch, [s
     return $null
 }
 
+# Gruen vor integ (R13). $GetRuns: { param($sha) -> Laeufe dieses vollen Hashs (wirft, wenn GitHub nicht antwortet) };
+# $IsContained: { param($hash) -> bool, ob HEAD den Commit schon enthaelt }. Die Dateien der Eingehenden braucht nur R1.
+function Test-IntegGreenRule([string]$Command, [scriptblock]$CurrentBranch, [scriptblock]$ResolveCommit, [scriptblock]$HasVermerk,
+    [scriptblock]$GetRuns, [scriptblock]$CommitFiles = { param($r) @() }, [scriptblock]$PrInfo = { param($s) $null },
+    [scriptblock]$IsContained = { param($h) $false }) {
+    $items = Get-IncomingChanges $Command $CurrentBranch $ResolveCommit { param($base, $rev) @() } $CommitFiles $PrInfo
+    if ($items -is [string]) { return $items }
+    $cur = $null
+    foreach ($it in $items) {
+        if ($it.Target -notmatch $script:IntegMergeTarget) { continue }
+        $isPr = "$($it.Rev)" -like 'PR *'
+        $hash = if ($it.Tip -match '^[0-9a-f]{40}$') { $it.Tip } else { & $ResolveCommit $it.Tip }
+        if (-not $hash) { return "GRUEN-SPERRE: $($it.Rev) laesst sich nicht zu einem Commit aufloesen; ohne Hash keine Pruefung der GitHub-Laeufe fuer $($it.Target). Erst git fetch." }
+        if (-not $isPr) {
+            if ($null -eq $cur) { $cur = [string](& $CurrentBranch) }
+            if ($it.Target -eq $cur -and (& $IsContained $hash)) { continue }
+        }
+        if (& $HasVermerk 'merge-ungeprueft' $hash) { continue }
+        $short = ([string]$hash).Substring(0, 8)
+        try { $runs = @(& $GetRuns $hash) }
+        catch {
+            return "GRUEN-SPERRE: GitHub-Laeufe fuer $($it.Rev) ($short) nicht abrufbar ($($_.Exception.Message)); ohne Antwort kein Merge nach $($it.Target). Netz oder Token pruefen, erneut versuchen. Nur mit Owner-Wort: $(Get-OwnerVermerkHint 'merge-ungeprueft' $hash)"
+        }
+        $missing = @()
+        foreach ($wf in $script:GreenWorkflows) {
+            $v = Get-CiWaitVerdict -Runs $runs -Workflow $wf -Sha $hash -IncludeBranchRuns
+            if ($v.verdict -eq 'green') { continue }
+            $state = switch ($v.verdict) { 'red' { 'nicht gruen' } 'pending' { 'laeuft noch' } default { 'kein Lauf' } }
+            $missing += "$wf ($state)"
+        }
+        if (-not $missing.Count) { continue }
+        $branch = if ($isPr -or "$($it.Rev)" -match '^[0-9a-f]{7,40}$') { '<branch>' } else { "$($it.Rev)" -replace '^origin/', '' }
+        return "GRUEN-SPERRE: $($it.Rev) ($short) hat auf GitHub nicht alle drei Laeufe gruen: $($missing -join ', '). Nach $($it.Target) kommt nur Gruenes. Weg: Branch pushen lassen (Leitung), fehlende Laeufe per ``gh workflow run <wf>.yml --ref $branch`` starten, abwarten mit ``scripts\check_ci_status.ps1 -Wait <wf> -Sha $hash`` im Hintergrund. Nur mit Owner-Wort: $(Get-OwnerVermerkHint 'merge-ungeprueft' $hash)"
+    }
+    return $null
+}
+
 function Test-ProxmoxRule([string]$Command, [string[]]$Hosts, [string]$SessionId, [string]$OperatorId) {
     $hostList = @($Hosts | Where-Object { $_ -and $_.Trim() -and -not $_.Trim().StartsWith('#') } | ForEach-Object { $_.Trim() })
     if (-not $hostList.Count) { return $null }
@@ -346,6 +391,17 @@ function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionI
             return @{ Base = [string]$j.baseRefName; HeadOid = [string]$j.headRefOid; Files = @($j.files | ForEach-Object { [string]$_.path }) }
         } catch { return $null } finally { $ErrorActionPreference = $prev }
     }.GetNewClosure()
+    # R1 und R13 fragen dieselbe PR-Info: einmal je Auswahl, nicht zweimal gh.
+    $prMemo = @{}; $prInfoRaw = $prInfo
+    $prInfo = { param($sel) $k = [string]$sel; if (-not $prMemo.ContainsKey($k)) { $prMemo[$k] = & $prInfoRaw $sel }; return $prMemo[$k] }.GetNewClosure()
+    $contained = {
+        param($hash)
+        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try { & git -C $RepoDir merge-base --is-ancestor $hash HEAD 2>$null | Out-Null; return ($LASTEXITCODE -eq 0) } finally { $ErrorActionPreference = $prev }
+    }.GetNewClosure()
+    # Funktion als Verweis (wie Test-OwnerVermerk unten): im Closure sind die Funktionen dieser Datei nicht sichtbar.
+    $gwr = ${function:Get-WorkflowRuns}
+    $runsOf = { param($sha) @(& $gwr "head_sha=$sha&per_page=100") }.GetNewClosure()
     $main = $MainRoot
     # Funktion als Verweis: Ein GetNewClosure-Block sieht nur globale Funktionen, nicht die des Hook-Skripts, das diese Datei laedt.
     $tov = ${function:Test-OwnerVermerk}
@@ -358,6 +414,7 @@ function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionI
     $r = Test-PushLocationRule $Command $RepoDir $MainRoot $SessionId $lead; if ($r) { return $r }
     $r = Test-ProtectedPushRule $Command $resolve $isTag $branch $has; if ($r) { return $r }
     $r = Test-MergeAbnahmeRule $Command $branch $resolve $changed $has $commitFiles $prInfo; if ($r) { return $r }
+    $r = Test-IntegGreenRule $Command $branch $resolve $has $runsOf $commitFiles $prInfo $contained; if ($r) { return $r }
     if ($MainRoot) {
         $hostFile = Join-Path $MainRoot '.local\proxmox_hosts.txt'
         $hosts = if (Test-Path -LiteralPath $hostFile) { @([System.IO.File]::ReadAllLines($hostFile)) } else { @() }

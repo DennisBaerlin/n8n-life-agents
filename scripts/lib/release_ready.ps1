@@ -5,8 +5,8 @@
 
 . (Join-Path $PSScriptRoot 'rule_guards.ps1')
 
-# GitHub-Workflows, die auf dem Integrations-Stand gruen sein muessen (Name wie in Get-CiWaitVerdict).
-$script:ReleaseReadyWorkflows = @('ci', 'free-gates', 'genericity')
+# GitHub-Workflows, die auf dem Integrations-Stand gruen sein muessen (Liste und Namen wie in Sperre R13, rule_guards.ps1).
+$script:ReleaseReadyWorkflows = $script:GreenWorkflows
 
 # Ein Eintrag je Commit der ersten Eltern-Linie seit dem Tag: ein Merge bringt den Stand seines zweiten Elters (die Abnahme gilt
 # dessen Commit, wie bei Test-MergeAbnahmeRule), ein direkter Commit sich selbst.

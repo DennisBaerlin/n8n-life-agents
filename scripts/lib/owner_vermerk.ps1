@@ -1,11 +1,11 @@
-﻿# owner_vermerk.ps1 -- Owner-Vermerke: Die Leitung haelt ein Owner-Wort (Abnahme, Decke anheben, Push auf main/Tag) mit Wortlaut
+﻿# owner_vermerk.ps1 -- Owner-Vermerke: Die Leitung haelt ein Owner-Wort (Abnahme, Decke anheben, Push auf main/Tag, Merge nach integ ohne gruene Pruefungen) mit Wortlaut
 # und Datum fest; Sperren (scripts/lib/rule_guards.ps1, scripts/ratchet_guard.ps1) pruefen nur, ob der passende Vermerk da ist.
 # Schutz gegen Vergessen, nicht gegen Absicht (Owner-Charta, Root-CLAUDE.md): Wer den Vermerk ohne Owner-Wort schreibt, bricht die Regel.
 # Ablage: .local/owner_vermerke/<art>-<12 hex von sha1(ref)>.md im Haupt-Checkout (gitignored, gilt fuer alle Worktrees).
-# Ref: bei abnahme und push der volle Commit-Hash, bei decke "<datei>#<eintrag>" (genau wie ratchet_guard ihn meldet).
+# Ref: bei abnahme, push und merge-ungeprueft der volle Commit-Hash, bei decke "<datei>#<eintrag>" (genau wie ratchet_guard ihn meldet).
 # Schreiber: scripts/dev/owner_vermerk.ps1. Tests: scripts/dev/rule_guards_test.ps1 (Abschnitt 7), scripts/dev/ratchet_guard_test.ps1.
 
-$script:OwnerVermerkArten = @('abnahme', 'decke', 'push')
+$script:OwnerVermerkArten = @('abnahme', 'decke', 'push', 'merge-ungeprueft')
 
 function Get-OwnerMainRoot([string]$From) {
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'

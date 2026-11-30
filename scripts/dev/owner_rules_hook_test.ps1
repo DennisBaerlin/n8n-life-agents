@@ -2,7 +2,8 @@
 # owner_rules_hook_test.ps1 -- Hook .claude/hooks/enforce_owner_rules.ps1 wie in settings.json ueber guard_gate.sh und
 # lib/guard_dispatch.ps1 (scripts/lib/hook_runner.ps1; die anderen Waechter sind stumme Attrappen, es entscheidet nur dieser):
 # jede Charta-Sperre fuer Shell-Befehle sperrt ihren Fall und laesst die Gegenprobe durch. Die Regeln selbst prueft
-# scripts/dev/rule_guards_test.ps1 ausfuehrlich; hier zaehlt der Weg vom Tool-Aufruf bis zum deny. Wegwerf-Repo, kein Netz.
+# scripts/dev/rule_guards_test.ps1 ausfuehrlich; hier zaehlt der Weg vom Tool-Aufruf bis zum deny. Wegwerf-Repo, kein Netz (die GitHub-Laeufe
+# der Sperre R13 liefert eine Attrappe von github_runs.ps1 aus fake_runs.json).
 # Usage:  .\scripts\dev\owner_rules_hook_test.ps1    Exit-Code = Anzahl Fehler.
 . (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
@@ -30,7 +31,22 @@ try {
     Copy-HookSet $hookDir @('.claude\hooks\enforce_owner_rules.ps1')
     $script:hook = Join-Path $hookDir 'enforce_owner_rules.ps1'
     New-Item -ItemType Directory -Force (Join-Path $sandbox 'scripts\lib') | Out-Null
-    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'ui_text_review.ps1') { Copy-Item (Join-Path $PSScriptRoot "..\lib\$l") (Join-Path $sandbox 'scripts\lib\') }
+    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'ui_text_review.ps1', 'ci_wait.ps1') { Copy-Item (Join-Path $PSScriptRoot "..\lib\$l") (Join-Path $sandbox 'scripts\lib\') }
+    # Attrappe statt github_runs.ps1: liest die Laeufe aus fake_runs.json neben sich; ohne Datei antwortet GitHub "nicht".
+    Write-SandboxFile 'scripts\lib\github_runs.ps1' @'
+function Get-WorkflowRuns([string]$Query, [string]$Workflow) {
+    $f = Join-Path $PSScriptRoot 'fake_runs.json'
+    if (-not (Test-Path -LiteralPath $f)) { throw 'offline' }
+    return (ConvertFrom-Json ([System.IO.File]::ReadAllText($f))).workflow_runs
+}
+'@
+    $fakeRuns = Join-Path $sandbox 'scripts\lib\fake_runs.json'
+    function Set-FakeRuns([string[]]$Workflows, [string]$Sha) {
+        $runs = @($Workflows | ForEach-Object {
+                @{ name = $_; path = ".github/workflows/$_.yml"; head_sha = $Sha; status = 'completed'; conclusion = 'success'; event = 'pull_request'
+                    display_title = 'x'; created_at = '2026-01-01T10:00:00Z'; head_branch = 'feat/ui'; pull_requests = @() } })
+        [System.IO.File]::WriteAllText($fakeRuns, (@{ workflow_runs = $runs } | ConvertTo-Json -Depth 6))
+    }
     Write-SandboxFile '.gitignore' ".claude/`n.local/`nscripts/`n"
     Write-SandboxFile 'readme.txt' "eins`n"
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'start')
@@ -60,7 +76,18 @@ try {
     $vp = Get-OwnerVermerkPath $sandbox 'abnahme' $uiHead
     New-Item -ItemType Directory -Force (Split-Path $vp) | Out-Null
     [System.IO.File]::WriteAllText($vp, "Art: abnahme`nRef: $uiHead`nWortlaut: ja, passt`n")
-    Test-Case 'Merge mit Abnahme-Vermerk: frei (Gegenprobe)' $false 'git merge feat/ui'
+    Test-Case 'Merge mit Abnahme, GitHub nicht erreichbar: gesperrt' $true 'git merge feat/ui' -Contains 'nicht abrufbar'
+    Set-FakeRuns @('ci', 'free-gates') $uiHead
+    Test-Case 'Merge mit Abnahme, genericity fehlt: gesperrt' $true 'git merge feat/ui' -Contains 'genericity (kein Lauf)'
+    Set-FakeRuns @('ci', 'free-gates', 'genericity') $uiHead
+    Test-Case 'Merge mit Abnahme und drei gruenen Laeufen: frei (Gegenprobe)' $false 'git merge feat/ui'
+
+    Write-Host '(3b) Gruen vor Merge nach integ'
+    Set-FakeRuns @() $uiHead
+    Test-Case 'cherry-pick ohne gruene Laeufe: gesperrt' $true 'git cherry-pick feat/ui' -Contains 'GRUEN-SPERRE'
+    $vg = Get-OwnerVermerkPath $sandbox 'merge-ungeprueft' $uiHead
+    [System.IO.File]::WriteAllText($vg, "Art: merge-ungeprueft`nRef: $uiHead`nWortlaut: ja, ohne Pruefung`n")
+    Test-Case 'cherry-pick mit Vermerk merge-ungeprueft: frei' $false 'git cherry-pick feat/ui'
 
     Write-Host '(4) Fail-closed'
     Remove-Item (Join-Path $sandbox 'scripts\lib\rule_guards.ps1')

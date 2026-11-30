@@ -4,13 +4,14 @@
 #
 # Usage:  .\scripts\dev\owner_vermerk.ps1 -Art abnahme -Ref feat/s5-x -Wortlaut 'ja, so mergen'
 #         .\scripts\dev\owner_vermerk.ps1 -Art push -Ref main -Wortlaut 'main pushen'
+#         .\scripts\dev\owner_vermerk.ps1 -Art merge-ungeprueft -Ref feat/s5-x -Wortlaut 'ja, ohne gruene Pruefung mergen'
 #         .\scripts\dev\owner_vermerk.ps1 -Art decke -Ref 'scripts/build/size_budget.json#k0123456789ab' -Wortlaut 'ja, anheben'
 #         .\scripts\dev\owner_vermerk.ps1 -List
-# abnahme/push: -Ref ist Branch, Tag oder Commit und wird zum vollen Commit-Hash aufgeloest (der Vermerk gilt nur fuer genau
+# abnahme/push/merge-ungeprueft: -Ref ist Branch, Tag oder Commit und wird zum vollen Commit-Hash aufgeloest (der Vermerk gilt nur fuer genau
 # diesen Stand). decke: -Ref woertlich aus der Meldung von scripts/ratchet_guard.ps1. -MainRoot/-Datum/-Session nur fuer den Test.
 # Exit-Code 0 = geschrieben bzw. gelistet; 1 = Fehlbedienung.
 param(
-    [ValidateSet('abnahme', 'decke', 'push')][string]$Art,
+    [ValidateSet('abnahme', 'decke', 'push', 'merge-ungeprueft')][string]$Art,
     [string]$Ref, [string]$Wortlaut, [switch]$List,
     [string]$MainRoot, [string]$Datum, [string]$Session
 )

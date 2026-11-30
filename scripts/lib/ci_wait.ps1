@@ -13,18 +13,24 @@ function Test-CiReleaseRun($Run) {
     return ($hb -eq 'main' -or $hb.StartsWith('integ/', [StringComparison]::Ordinal) -or $hb -match '^v[0-9]' -or
         @($Run.pull_requests | Where-Object { $_ -and "$($_.base.ref)" -eq 'main' }).Count -gt 0)
 }
+function Test-CiSelectionRun($Run) {
+    return ("$($Run.event)" -eq 'workflow_dispatch' -and "$($Run.display_title)".StartsWith('free-gates [Auswahl]', [StringComparison]::Ordinal))
+}
 function Test-CiPartialRun($Run) {
-    if ("$($Run.event)" -eq 'workflow_dispatch' -and "$($Run.display_title)".StartsWith('free-gates [Auswahl]', [StringComparison]::Ordinal)) { return $true }
+    if (Test-CiSelectionRun $Run) { return $true }
     $isFree = "$($Run.path)" -like '*/free-gates.yml' -or "$($Run.name)" -eq 'free-gates'
     return ($isFree -and -not (Test-CiReleaseRun $Run))
 }
 
 # Juengster Lauf des Workflows auf dem Stand entscheidet: ein neuer Anlauf nach Rot gilt, der alte rote Lauf nicht.
 # verdict: green | red | pending | none (kein Lauf dieses Workflows auf diesem Stand).
+# -IncludeBranchRuns: auch der free-gates-Lauf eines Arbeits-Branch (nur die betroffenen Suiten) zaehlt, nur der Handstart mit
+# Auswahl nicht; fuer die Frage "ist dieser Branch-Stand gruen" (Sperre R13 in rule_guards.ps1, check_ci_status.ps1 -Wait).
 function Get-CiWaitVerdict {
-    param([object[]]$Runs, [Parameter(Mandatory)][string]$Workflow, [Parameter(Mandatory)][string]$Sha)
+    param([object[]]$Runs, [Parameter(Mandatory)][string]$Workflow, [Parameter(Mandatory)][string]$Sha, [switch]$IncludeBranchRuns)
     $mine = @($Runs | Where-Object {
-            $_ -and ("$($_.name)" -eq $Workflow -or "$($_.path)" -like "*/$Workflow.yml") -and "$($_.head_sha)".StartsWith($Sha, [StringComparison]::OrdinalIgnoreCase) -and -not (Test-CiPartialRun $_)
+            $_ -and ("$($_.name)" -eq $Workflow -or "$($_.path)" -like "*/$Workflow.yml") -and "$($_.head_sha)".StartsWith($Sha, [StringComparison]::OrdinalIgnoreCase) -and
+            -not $(if ($IncludeBranchRuns) { Test-CiSelectionRun $_ } else { Test-CiPartialRun $_ })
         } | Sort-Object { [datetime]$_.created_at } -Descending)
     if ($mine.Count -eq 0) { return [pscustomobject]@{ verdict = 'none'; run = $null } }
     $run = $mine[0]

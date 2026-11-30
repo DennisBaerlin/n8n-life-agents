@@ -56,6 +56,8 @@ Check 'Merker im Titel eines PR-Laufs: voller Lauf' ($v.verdict -eq 'green') $v.
 # free-gates auf einem feat-Branch faehrt nur betroffene Suiten auf fortgeschriebenem Seed: zaehlt nie; ci dort zaehlt.
 $feat = Run 'free-gates' $sha 'completed' 'success' '2026-01-01T12:00:00Z' 9; $feat.head_branch = 'feat/x'
 Check 'free-gates auf feat-Branch = none' ((Get-CiWaitVerdict -Runs @($feat) -Workflow 'free-gates' -Sha $sha).verdict -eq 'none') ''
+Check '-IncludeBranchRuns: free-gates auf feat-Branch zaehlt' ((Get-CiWaitVerdict -Runs @($feat) -Workflow 'free-gates' -Sha $sha -IncludeBranchRuns).verdict -eq 'green') ''
+Check '-IncludeBranchRuns: Auswahl-Lauf zaehlt weiter nie' ((Get-CiWaitVerdict -Runs @($part) -Workflow 'free-gates' -Sha $sha -IncludeBranchRuns).verdict -eq 'none') ''
 $featPr = Run 'free-gates' $sha 'completed' 'success' '2026-01-01T12:00:00Z' 10; $featPr.head_branch = 'feat/x'
 $featPr | Add-Member pull_requests @([pscustomobject]@{ base = [pscustomobject]@{ ref = 'main' } })
 Check 'free-gates im PR nach main zaehlt' ((Get-CiWaitVerdict -Runs @($featPr) -Workflow 'free-gates' -Sha $sha).verdict -eq 'green') ''

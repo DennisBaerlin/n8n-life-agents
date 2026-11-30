@@ -4,7 +4,8 @@
 # SessionStart-Hook .claude/hooks/check_ci_status.ps1 (-Hook: knapper Kontext-Text, still bei gruen/Fehler) und manuell. Read-only gegen die GitHub-API; Token aus dem Git-Credential-Store (GCM,
 # derselbe Weg wie git push), nie interaktiv. Exit-Code ohne -Wait = Anzahl roter Workflows (Fehler beim Abfragen -> 0 + Hinweis).
 #
-# -Wait <workflow> wartet auf den Lauf dieses Workflows auf einem Stand (-Sha, sonst HEAD) und endet laut: Exit 0 gruen,
+# -Wait <workflow> wartet auf den Lauf dieses Workflows auf einem Stand (-Sha, sonst HEAD; der free-gates-Lauf eines Arbeits-Branch
+# zaehlt hier mit, nur der Handstart mit Auswahl nicht) und endet laut: Exit 0 gruen,
 # 1 rot, 2 nicht entschieden (Zeitgrenze -TimeoutMin, kein Lauf nach 10 Minuten, GitHub mehrfach nicht abrufbar, -Sha im
 # Checkout unbekannt). Als
 # Hintergrund-Befehl gedacht: das Ende weckt die wartende Session, auch bei Gruen.
@@ -28,7 +29,7 @@ if ($Wait) {
     Write-Host "Warte auf '$Wait' fuer $($Sha.Substring(0, [Math]::Min(7, $Sha.Length))) (hoechstens $TimeoutMin min)"
     while ($true) {
         $v = $null
-        try { $v = Get-CiWaitVerdict -Runs @(Get-WorkflowRuns "per_page=100&head_sha=$Sha") -Workflow $Wait -Sha $Sha; $errors = 0 }
+        try { $v = Get-CiWaitVerdict -Runs @(Get-WorkflowRuns "per_page=100&head_sha=$Sha") -Workflow $Wait -Sha $Sha -IncludeBranchRuns; $errors = 0 }
         catch {
             $errors++
             if ($errors -ge 5) { Write-Host "NICHT ENTSCHIEDEN: GitHub fuenfmal nicht abrufbar ($($_.Exception.Message))" -ForegroundColor Yellow; exit 2 }

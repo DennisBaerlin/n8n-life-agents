@@ -1,12 +1,25 @@
 ﻿#Requires -Version 5.1
 # rule_guards_test.ps1 -- Sperren aus scripts/lib/rule_guards.ps1 und Vermerke aus scripts/lib/owner_vermerk.ps1: jede Regel
 # sperrt ihren Fall und laesst die Gegenprobe durch. Pruef-Funktionen mit Attrappen-Abfragen, Invoke-RuleGuards und
-# scripts/dev/owner_vermerk.ps1 gegen ein Wegwerf-Repo. Kein Docker, kein Netz.
+# scripts/dev/owner_vermerk.ps1 gegen ein Wegwerf-Repo; GitHub-Laeufe (R13) kommen aus einer Attrappe. Kein Docker, kein Netz.
 # Usage: .\scripts\dev\rule_guards_test.ps1    Exit-Code = Anzahl Fehlschlaege.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\rule_guards.ps1')
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+
+# Attrappe statt GitHub (ueberdeckt Get-WorkflowRuns aus github_runs.ps1): Invoke-RuleGuards fragt sonst das echte Repo.
+$script:fakeRuns = @(); $script:fakeFail = $false
+function Get-WorkflowRuns([string]$Query, [string]$Workflow) {
+    if ($script:fakeFail) { throw 'offline' }
+    return $script:fakeRuns
+}
+function New-FakeRun([string]$Wf, [string]$Sha, [string]$Status = 'completed', [string]$Conclusion = 'success', [string]$Event = 'pull_request',
+    [string]$Title = 'x', [string]$Created = '2026-01-01T10:00:00Z') {
+    [pscustomobject]@{ name = $Wf; path = ".github/workflows/$Wf.yml"; head_sha = $Sha; status = $Status; conclusion = $Conclusion; event = $Event
+        display_title = $Title; created_at = $Created; head_branch = 'feat/ui'; pull_requests = @() }
+}
+function New-GreenRuns([string]$Sha) { @((New-FakeRun 'ci' $Sha), (New-FakeRun 'free-gates' $Sha), (New-FakeRun 'genericity' $Sha)) }
 
 $script:fails = 0; $script:passes = 0
 function Assert([string]$Name, [bool]$Ok) {
@@ -135,6 +148,70 @@ Passes 'merge --abort' (Test-MergeAbnahmeRule 'git merge --abort' $onInteg $reso
 $approved["abnahme|$('e' * 40)"] = $true
 Passes 'Merge mit Abnahme' (Test-MergeAbnahmeRule 'git merge feat/ui' $onInteg $resolve $changed $has)
 
+Write-Host '(5b) Merge nach integ nur mit gruenen GitHub-Laeufen'
+$gDb = 'f' * 40; $gUi = 'e' * 40; $gPr = '2' * 40
+$vermerk = @{}
+$hasG = { param($art, $ref) $vermerk.ContainsKey("$art|$ref") }.GetNewClosure()
+$ctx = @{ Runs = @(); Fail = $false; Contained = $false }
+$getRuns = { param($sha) if ($ctx.Fail) { throw 'offline' }; @($ctx.Runs) }.GetNewClosure()
+$isContained = { param($h) $ctx.Contained }.GetNewClosure()
+function Green([string]$Cmd, [scriptblock]$Branch = $onInteg) {
+    Test-IntegGreenRule $Cmd $Branch $resolve $hasG $getRuns $cfiles $pr $isContained
+}
+$ctx.Runs = New-GreenRuns $gDb
+Passes 'alle drei gruen' (Green 'git merge feat/db')
+$ctx.Runs = @((New-FakeRun 'free-gates' $gDb), (New-FakeRun 'genericity' $gDb))
+Blocks 'ci fehlt: Name und Zustand' (Green 'git merge feat/db') 'ci (kein Lauf)'
+$ctx.Runs = @((New-FakeRun 'ci' $gDb), (New-FakeRun 'free-gates' $gDb 'completed' 'failure'), (New-FakeRun 'genericity' $gDb))
+Blocks 'free-gates rot' (Green 'git merge feat/db') 'free-gates (nicht gruen)'
+$ctx.Runs = @((New-FakeRun 'ci' $gDb), (New-FakeRun 'free-gates' $gDb), (New-FakeRun 'genericity' $gDb 'in_progress' ''))
+Blocks 'genericity laeuft noch' (Green 'git merge feat/db') 'genericity (laeuft noch)'
+$ctx.Runs = @((New-FakeRun 'ci' $gDb 'completed' 'skipped'), (New-FakeRun 'free-gates' $gDb), (New-FakeRun 'genericity' $gDb))
+Blocks 'uebersprungen ist nicht gruen' (Green 'git merge feat/db') 'ci (nicht gruen)'
+$ctx.Runs = @((New-FakeRun 'ci' $gDb), (New-FakeRun 'free-gates' $gDb 'completed' 'success' 'workflow_dispatch' 'free-gates [Auswahl] backup'), (New-FakeRun 'genericity' $gDb))
+Blocks 'Handstart mit Auswahl zaehlt nicht' (Green 'git merge feat/db') 'free-gates (kein Lauf)'
+$ctx.Runs = @((New-FakeRun 'ci' $gDb), (New-FakeRun 'free-gates' $gDb 'completed' 'success' 'workflow_dispatch' 'free-gates'), (New-FakeRun 'genericity' $gDb))
+Passes 'Handstart ohne Auswahl (Branch-Lauf) zaehlt' (Green 'git merge feat/db')
+$ctx.Runs = New-GreenRuns $gUi
+$r = Green 'git merge feat/db'
+Blocks 'Laeufe nur auf anderem Stand: alle drei genannt' $r 'ci (kein Lauf), free-gates (kein Lauf), genericity (kein Lauf)'
+Blocks 'Meldung: Handstart und Warten' $r 'gh workflow run <wf>.yml --ref feat/db'
+Blocks 'Meldung: voller Hash im Warte-Aufruf' $r "check_ci_status.ps1 -Wait <wf> -Sha $gDb"
+Blocks 'Meldung: Vermerk-Aufruf' $r "-Art merge-ungeprueft -Ref '$gDb'"
+$ctx.Runs = @((New-FakeRun 'ci' $gDb 'completed' 'failure' 'pull_request' 'x' '2026-01-01T10:00:00Z'), (New-FakeRun 'ci' $gDb 'completed' 'success' 'pull_request' 'x' '2026-01-01T11:00:00Z'),
+    (New-FakeRun 'free-gates' $gDb), (New-FakeRun 'genericity' $gDb))
+Passes 'neuer gruener Anlauf nach Rot gilt' (Green 'git merge feat/db')
+$ctx.Fail = $true
+Blocks 'GitHub nicht erreichbar: gesperrt' (Green 'git merge feat/db') 'nicht abrufbar'
+Passes 'Ziel feat-Branch: kein Netz noetig' (Green 'git merge feat/db' $onFeat)
+Passes 'Ziel main: main_push_guard zustaendig' (Green 'git merge feat/db' $onMain)
+Passes 'merge --abort' (Green 'git merge --abort')
+$ctx.Fail = $false; $ctx.Runs = @()
+Passes 'Ziel feat-Branch ohne Laeufe' (Green 'git pull origin feat/ui' $onFeat)
+Passes 'Ziel main ohne Laeufe' (Green 'git cherry-pick feat/db' $onMain)
+Passes 'normaler Befehl' (Green 'git commit -F msg.txt')
+Blocks 'pull in integ' (Green 'git pull origin feat/ui') 'GRUEN-SPERRE'
+Blocks 'cherry-pick in integ' (Green 'git cherry-pick feat/db') 'GRUEN-SPERRE'
+Blocks 'cherry-pick-Bereich: Kopf zaehlt' (Green 'git cherry-pick main..feat/db') "-Sha $gDb"
+Blocks 'rebase auf Stand' (Green 'git rebase feat/db') 'GRUEN-SPERRE'
+Blocks 'gh pr merge nach integ' (Green 'gh pr merge 12 --squash' $onFeat) 'GRUEN-SPERRE'
+Blocks 'gh pr merge: Hash des PR-Kopfs' (Green 'gh pr merge 12' $onFeat) "-Sha $gPr"
+Passes 'gh pr merge in Arbeits-Branch' (Green 'gh pr merge 13' $onFeat)
+Blocks 'gh pr merge nicht lesbar' (Green 'gh pr merge 99' $onFeat) 'nicht pruefbar'
+Blocks 'Stand nicht aufloesbar' (Green 'git merge gibts-nicht') 'aufloesen'
+$ctx.Runs = New-GreenRuns $gPr
+Passes 'gh pr merge mit gruenen Laeufen' (Green 'gh pr merge 12' $onFeat)
+$ctx.Runs = @(); $ctx.Contained = $true
+Passes 'schon enthaltener Stand' (Green 'git merge feat/db')
+Blocks 'PR-Merge zaehlt nie als enthalten' (Green 'gh pr merge 12' $onFeat) 'GRUEN-SPERRE'
+$ctx.Contained = $false
+Blocks 'ohne Vermerk gesperrt' (Green 'git merge feat/db') 'GRUEN-SPERRE'
+$vermerk["merge-ungeprueft|$gDb"] = $true
+Passes 'Vermerk fuer genau diesen Commit' (Green 'git merge feat/db')
+Blocks 'Vermerk fuer anderen Commit zaehlt nicht' (Green 'git merge feat/ui') 'GRUEN-SPERRE'
+$vermerk.Clear(); $vermerk["abnahme|$gDb"] = $true
+Blocks 'Abnahme ersetzt die Gruen-Pruefung nicht' (Green 'git merge feat/db') 'GRUEN-SPERRE'
+
 Write-Host '(6) Proxmox nur ueber die Operator-Session'
 $hosts = @('# Kommentar', 'pve.example.test', '192.0.2.10')
 Blocks 'ssh aus fremder Session' (Test-ProxmoxRule 'ssh root@pve.example.test pct list' $hosts 'local_b' 'local_op') 'PROXMOX-SPERRE'
@@ -170,7 +247,19 @@ try {
     Assert 'unbekannter Branch abgelehnt' ($LASTEXITCODE -eq 1)
     & powershell.exe -NoProfile -File $writer -Art abnahme -Ref feat/ui -MainRoot $sandbox -Wortlaut 'ja, so mergen' -Datum '2026-12-01 10:00' | Out-Null
     Assert 'Vermerk geschrieben' ($LASTEXITCODE -eq 0 -and (Test-OwnerVermerk $sandbox 'abnahme' $tip))
-    Passes 'echter Merge mit Vermerk' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox)
+    $script:fakeRuns = @()
+    Blocks 'echter Merge mit Abnahme, aber ohne gruene Laeufe' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox) 'GRUEN-SPERRE'
+    Passes 'echter Merge: schon enthaltener Stand (main) braucht keine Laeufe' (Invoke-RuleGuards 'git merge main' $sandbox 'local_a' $sandbox)
+    $script:fakeRuns = New-GreenRuns $tip
+    Passes 'echter Merge mit Abnahme und gruenen Laeufen' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox)
+    $script:fakeFail = $true
+    Blocks 'echter Merge, GitHub nicht erreichbar' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox) 'nicht abrufbar'
+    $script:fakeFail = $false; $script:fakeRuns = @()
+    & powershell.exe -NoProfile -File $writer -Art merge-ungeprueft -Ref feat/ui -MainRoot $sandbox -Wortlaut '  ' | Out-Null
+    Assert 'merge-ungeprueft ohne Wortlaut abgelehnt' ($LASTEXITCODE -eq 1)
+    & powershell.exe -NoProfile -File $writer -Art merge-ungeprueft -Ref feat/ui -MainRoot $sandbox -Wortlaut 'ja, ohne gruene Pruefung' -Datum '2026-12-01 10:00' | Out-Null
+    Assert 'merge-ungeprueft geschrieben' ($LASTEXITCODE -eq 0 -and (Test-OwnerVermerk $sandbox 'merge-ungeprueft' $tip))
+    Passes 'echter Merge mit Vermerk merge-ungeprueft' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox)
     Invoke-SandboxGit @('checkout', '-q', 'feat/ui')
     Write-SandboxFile 'packages/demo/locales/de.json' "{`"a`":1}`n"; Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'mehr text')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
     Invoke-SandboxGit @('checkout', '-q', 'integ/s5')

@@ -1,5 +1,5 @@
 # Verteiler hinter .claude/hooks/guard_gate.sh: ein PowerShell-Prozess fragt die Waechter nacheinander statt je Waechter einer.
-# Modus shell: $ShellGuards, Modus edit: nur enforce_app_window. Jeder Waechter bekommt den einmal gelesenen stdin-Text als
+# Modus shell: $ShellGuards, Modus edit: dev_cycle_guard (Pruefstempel) und enforce_app_window. Jeder Waechter bekommt den einmal gelesenen stdin-Text als
 # -HookInput und laeuft per & in eigenem Script-Scope (seine Funktionen und Variablen bleiben dort; $env:-Aenderungen sieht
 # der naechste). Seine Ausgabe faengt [Console]::SetOut ab. Das erste deny geht unveraendert hinaus, sonst die erste
 # andere Ausgabe, sonst '{}': das Tor wertet eine leere Ausgabe als "nicht gelaufen" (deny).
@@ -13,7 +13,7 @@
 param([string]$Mode = 'shell')
 $ShellGuards = @('enforce_no_push.ps1', 'dev_cycle_guard.ps1', 'enforce_owner_window.ps1', 'enforce_app_window.ps1')
 $inp = [Console]::In.ReadToEnd()
-$guards = if ($Mode -eq 'edit') { @('enforce_app_window.ps1') } else { $ShellGuards }
+$guards = if ($Mode -eq 'edit') { @('dev_cycle_guard.ps1', 'enforce_app_window.ps1') } else { $ShellGuards }
 $stdout = [Console]::Out
 function Write-Deny([string]$Reason) {
   $out = @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = 'deny'; permissionDecisionReason = $Reason } } | ConvertTo-Json -Compress -Depth 5

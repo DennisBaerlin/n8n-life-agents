@@ -123,7 +123,8 @@ try {
                      'pwsh -enc ZwBpAHQA', 'echo x > .claude/owner_grant.txt', 'echo x >> .claude\app_grant.txt',
                      'type nul > .claude\no_push.txt', 'echo x > packages/finance/locales/de.json', 'echo x > packages/core/build/app/a.js',
                      'cat datei | sh', 'cat datei | bash', 'type nul > .claude\NO_PUS~1.TXT', 'echo x > .claude\OWNER_~1.TXT',
-                     'ls ~', 'cat x > .local/y | iex', 'ls {x}', 'ls [x]', 'ls !x', 'ls @x', 'ls x+y')) {
+                     'ls ~', 'cat x > .local/y | iex', 'echo x > .local/privacy_review_stamps/a.json',
+                     'cp a.json .local\PRIVACY_REVIEW_STAMPS\b.json', 'ls {x}', 'ls [x]', 'ls !x', 'ls @x', 'ls x+y')) {
         Assert-Shell $c 'full' $c
     }
 
@@ -160,6 +161,7 @@ try {
     Assert-Edit 'Manifest app_screens'        'full' 'Edit'  @{ file_path = 'C:\r\packages\finance\manifest.json'; old_string = 'a'; new_string = 'app_screens' }
     Assert-Edit 'owner_grant'                 'full' 'Write' @{ file_path = 'C:\r\.claude\owner_grant.txt'; content = 'x' }
     Assert-Edit 'app_grant'                   'full' 'Write' @{ file_path = 'C:\r\.claude\app_grant.txt'; content = 'x' }
+    Assert-Edit 'Pruefstempel'                'full' 'Write' @{ file_path = 'C:\r\.local\privacy_review_stamps\a.json'; content = '{}' }
     Assert-Edit 'Notebook'                    'full' 'NotebookEdit' @{ notebook_path = 'C:\r\packages\core\build\app\x.ipynb'; new_source = 'x' }
     Assert-Raw  'edit ohne JSON wie shell'    'full' '{kaputt git commit' 'edit'
     Assert-Raw  'edit, anderes Werkzeug'      'full' (New-Payload 'Bash' @{ command = 'git commit -m x' }) 'edit'
@@ -215,9 +217,12 @@ try {
     Reset-Fc @{ enforce_app_window = $alwaysDeny }
     $o = Invoke-Gate $fc (New-Payload 'Edit' @{ file_path = 'C:\r\packages\x\build\app\a.html'; old_string = 'a'; new_string = 'b' }) 'edit'
     Assert-True 'Modus edit fragt enforce_app_window' ((& $isDeny $o) -and $o -match 'X3')
-    Reset-Fc @{ enforce_no_push = $alwaysDeny; dev_cycle_guard = $alwaysDeny; enforce_owner_window = $alwaysDeny }
+    Reset-Fc @{ dev_cycle_guard = $alwaysDeny }
     $o = Invoke-Gate $fc (New-Payload 'Edit' @{ file_path = 'C:\r\packages\x\build\app\a.html'; old_string = 'a'; new_string = 'b' }) 'edit'
-    Assert-True 'Modus edit fragt keinen Shell-Waechter' ($o -eq '')
+    Assert-True 'Modus edit fragt dev_cycle_guard (Pruefstempel)' ((& $isDeny $o) -and $o -match 'X3')
+    Reset-Fc @{ enforce_no_push = $alwaysDeny; enforce_owner_window = $alwaysDeny }
+    $o = Invoke-Gate $fc (New-Payload 'Edit' @{ file_path = 'C:\r\packages\x\build\app\a.html'; old_string = 'a'; new_string = 'b' }) 'edit'
+    Assert-True 'Modus edit fragt weder Push- noch Owner-Waechter' ($o -eq '')
 
     Write-Host '(D) Echter Waechter-Satz in einem Wegwerf-Repo:'
     $real = Join-Path $tmp 'real'
@@ -237,6 +242,9 @@ try {
     Assert-True 'App-Text in locales: deny'          (& $isDeny (Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'echo finance.app.x > packages/finance/locales/de.json' })))
     Assert-True 'Push-Sperre loeschen: deny'         (& $isDeny (Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'rm .claude/no_push.txt' })))
     Assert-True 'Push-Sperre aufheben: deny'         (& $isDeny (Invoke-Gate $rh (New-Payload 'PowerShell' @{ command = '.\scripts\set_no_push.ps1 -Off' })))
+    Assert-True 'Pruefstempel per Shell: deny'       (& $isDeny (Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'echo {} > .local/privacy_review_stamps/a.json' })))
+    Assert-True 'Pruefstempel per Write: deny'       (& $isDeny (Invoke-Gate $rh (New-Payload 'Write' @{ file_path = 'C:\r\.local\privacy_review_stamps\a.json'; content = '{}' }) 'edit'))
+    Assert-True 'Suite ohne .ps1: deny'              (& $isDeny (Invoke-Gate $rh (New-Payload 'PowerShell' @{ command = '.\scripts\orch_test' })))
     Assert-True 'git status: frei'                   ((Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'git status' })) -eq '')
     Assert-True 'ls: frei'                           ((Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'ls -la' })) -eq '')
 

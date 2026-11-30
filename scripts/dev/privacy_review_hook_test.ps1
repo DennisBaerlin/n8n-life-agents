@@ -198,6 +198,22 @@ Invoke-SandboxGit @('push', '-q', 'origin', 'v1.0.0')
 Assert-Case 'Tag und Commits oeffentlich: frei' $false 'gh release create v1.0.0'
 Assert-Case 'gh release view frei'            $false 'gh release view v1.0.0'
 
+Write-Host 'Pruefstempel nur ueber sein Skript:'
+Assert-Case 'Stempel per Umleitung'           $true  "echo {} > .local/privacy_review_stamps/$('a' * 64).json"
+Assert-Case 'Stempel per Copy-Item'           $true  'Copy-Item x.json .local\PRIVACY_REVIEW_STAMPS\'
+Assert-Case 'Stempel-Ordner lesen'            $true  'ls .local/privacy_review_stamps'
+Assert-Case 'Stempel-Skript frei'             $false '.\scripts\privacy_review_stamp.ps1 -Ref HEAD'
+Assert-Case 'Stempel-Pruefung frei'           $false '.\scripts\privacy_outgoing.ps1 -Check'
+function Test-RawDenied([string]$Tool, [string]$Payload) {
+    return (Invoke-HookProcess -Hook $hook -Payload $Payload -Tool $Tool -WorkingDirectory $sandbox) -match '"permissionDecision":"deny"'
+}
+function New-FilePayload([string]$Tool, [string]$Path) { @{ tool_name = $Tool; tool_input = @{ file_path = $Path; content = '{}' }; cwd = $sandbox } | ConvertTo-Json -Compress }
+Assert-True 'Stempel per Write gesperrt'      (Test-RawDenied 'Write' (New-FilePayload 'Write' (Join-Path $stampDir 'x.json')))
+Assert-True 'Stempel per Edit gesperrt'       (Test-RawDenied 'Edit' (New-FilePayload 'Edit' (Join-Path $stampDir 'x.json')))
+Assert-True 'Stempel-Skript per Edit frei'    (-not (Test-RawDenied 'Edit' (New-FilePayload 'Edit' (Join-Path $sandbox 'scripts\privacy_review_stamp.ps1'))))
+Assert-True 'kaputte Eingabe mit Stempel-Ordner gesperrt' (Test-RawDenied '' '{kaputt echo x > .local/privacy_review_stamps/a.json')
+Assert-True 'kaputte Eingabe ohne Bezug frei' (-not (Test-RawDenied '' '{kaputt git status'))
+
 Write-Host 'Wie prek pre-push (nur Umgebungsvariablen):'
 Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/b')
 New-SandboxCommit 'bee'

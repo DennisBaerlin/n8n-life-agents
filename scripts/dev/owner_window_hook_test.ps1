@@ -85,6 +85,18 @@ try {
     Assert-Case 'Suite im Haupt-Checkout gesperrt'    $true  $main 'PowerShell' $suite
     Assert-Case 'Dev-Reset gesperrt'                  $true  $wt   'PowerShell' @{ command = '.\scripts\reset_dev_instance.ps1' }
     Assert-Case 'Dev-Reset -KeepInstance frei'        $false $wt   'PowerShell' @{ command = '.\scripts\reset_dev_instance.ps1 -KeepInstance' }
+    # Ohne Endung startet PowerShell dasselbe Skript.
+    Assert-Case 'Suite ohne .ps1 gesperrt'            $true  $wt   'PowerShell' @{ command = '.\scripts\orch_test' }
+    Assert-Case 'Suite ohne .ps1 mit Parametern'      $true  $wt   'PowerShell' @{ command = '& .\scripts\judge_eval -CasesFile x' }
+    Assert-Case 'Suite ohne .ps1, Schraegstrich'      $true  $wt   'Bash'       @{ command = 'pwsh -c scripts/n8n_test' }
+    Assert-Case 'Suite ohne .ps1 in Quotes'           $true  $wt   'PowerShell' @{ command = "& '.\scripts\e2e_test'" }
+    Assert-Case 'Dev-Reset ohne .ps1 gesperrt'        $true  $wt   'PowerShell' @{ command = '.\scripts\reset_dev_instance' }
+    Assert-Case 'Dev-Reset ohne .ps1 -KeepInstance'   $false $wt   'PowerShell' @{ command = '.\scripts\reset_dev_instance -KeepInstance' }
+    Assert-Case 'Durchspiel ohne .ps1 -Real'          $true  $wt   'PowerShell' @{ command = '.\scripts\conversation_test -Real' }
+    Assert-Case 'Durchspiel ohne .ps1 gratis'         $false $wt   'PowerShell' @{ command = '.\scripts\conversation_test -Id s2' }
+    Assert-Case 'fn_monitor_probe-Test frei'          $false $wt   'PowerShell' @{ command = ".\scripts\db_test.ps1 -Filter '*monitor_probe*'" }
+    Assert-Case 'Ausgabe-Ordner monitor_probe frei'   $false $wt   'Bash'       @{ command = 'ls .local/monitor_probe/' }
+    Assert-Case 'Fall-Datei monitor_probe frei'       $false $wt   'Bash'       @{ command = 'cat tests/agent/core/monitor_probe_cases.json' }
     Assert-Case 'anderer Befehl frei'                 $false $wt   'PowerShell' @{ command = 'git status' }
 
     Write-Host 'Offen im Haupt-Checkout:'

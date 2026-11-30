@@ -123,9 +123,11 @@ BEGIN
         'schedule_unit','month','schedule_day_of_month',r.dom,'first_payment_date',v_first));
       IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL V setup plan %: %', r, v_res; END IF;
       v_plan := (v_res->>'savings_plan_id')::int; v_rp := (v_res->>'recurring_payment_id')::int;
-      -- ueberfaellige Ausfuehrungen erledigen (fn_set_savings_plan verlangt das vor einem Stichtag)
+      -- faellige Ausfuehrungen erledigen, heute eingeschlossen: fn_set_savings_plan verlangt vor einem Stichtag genau, was
+      -- fn_recurring_due_open(CURRENT_DATE) anbietet. Mit v_t - 1 war der Fall an jedem Tag rot, an dem ein Termin auf heute
+      -- faellt (Monatsletzter bei dom -1, der 1., der 15.).
       PERFORM finance.fn_skip_recurring_occurrence(jsonb_build_object('recurring_payment_id', o.recurring_payment_id, 'due_date', o.due_date))
-        FROM finance.fn_recurring_due_open(v_t - 1) o WHERE o.recurring_payment_id = v_rp;
+        FROM finance.fn_recurring_due_open(v_t) o WHERE o.recurring_payment_id = v_rp;
       SELECT * INTO v_so FROM finance.savings_plan_overview WHERE id = v_plan;
       SELECT * INTO v_cf FROM finance.monthly_cashflow_overview WHERE id = v_rp;
       SELECT f.monthly INTO v_flow FROM finance.fn_account_flows(v_giro) f WHERE f.rp_id = v_rp;

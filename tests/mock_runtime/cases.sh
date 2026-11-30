@@ -1827,7 +1827,7 @@ eq KZ.unterbrochen-update-n8n-wieder-an n8n "$(kz_intr update)"
 eq KZ.unterbrochen-rueckweg-n8n-wieder-an n8n "$(kz_intr rollback)"
 
 # ---------------------------------------------------------------------------- KR: Hilfs-Container mit jedem Lauf erneuern
-# Rand, Gateway und laufende Profil-Dienste kommen auf den Stand der compose.yml dieses Laufs (neuer Pin = Neuanlage durch
+# Rand, Gateway, Bild-Maler und laufende Profil-Dienste kommen auf den Stand der compose.yml dieses Laufs (neuer Pin = Neuanlage durch
 # Compose); anchor nie. Wird edge neu angelegt, muss tailscale (in seinem Namensraum) mit. Attrappe: docker (STUB_LOG).
 # real-path-test: none (Neuanlage im echten Verbund: Runde 8 im Bericht ob)
 kr_case() (   # kr_case <laufend> <edge-id-vorher> <edge-id-nachher> -> Compose-up-Aufrufe
@@ -1838,11 +1838,11 @@ kr_case() (   # kr_case <laufend> <edge-id-vorher> <edge-id-nachher> -> Compose-
   KR_AFTER="$3"; rm -f "$W/kr.calls"
   rt_stack_refresh >/dev/null 2>&1; tr '\n' ';' < "$W/kr.calls"
 )
-eq KR.rand-und-gateway 'up -d --no-deps edge gateway;' "$(kr_case '' e1 e1)"
-eq KR.wan-laeuft-mit 'up -d --no-deps edge gateway wan;' "$(kr_case 'lifeagents-wan' e1 e1)"
-eq KR.tailscale-neuer-pin 'up -d --no-deps edge gateway;up -d --no-deps tailscale;' "$(kr_case 'lifeagents-tailscale' e1 e1)"
-eq KR.edge-neu-tailscale-neu 'up -d --no-deps edge gateway;up -d --no-deps --force-recreate tailscale;' "$(kr_case 'lifeagents-tailscale' e1 e2)"
-eq KR.ohne-tailscale-kein-tailscale 'up -d --no-deps edge gateway;' "$(kr_case '' e1 e2)"
+eq KR.rand-und-gateway 'up -d --no-deps edge gateway cards;' "$(kr_case '' e1 e1)"
+eq KR.wan-laeuft-mit 'up -d --no-deps edge gateway cards wan;' "$(kr_case 'lifeagents-wan' e1 e1)"
+eq KR.tailscale-neuer-pin 'up -d --no-deps edge gateway cards;up -d --no-deps tailscale;' "$(kr_case 'lifeagents-tailscale' e1 e1)"
+eq KR.edge-neu-tailscale-neu 'up -d --no-deps edge gateway cards;up -d --no-deps --force-recreate tailscale;' "$(kr_case 'lifeagents-tailscale' e1 e2)"
+eq KR.ohne-tailscale-kein-tailscale 'up -d --no-deps edge gateway cards;' "$(kr_case '' e1 e2)"
 # Der spaete Installer-Haken ruft die Erneuerung bei jedem Weg nach aussen (auch ohne FritzBox).
 kr_conv() ( rt_stack_refresh() { echo refresh; }; reach_edge_public_write() { return 1; }; reach_mode() { printf tunnel; }; reach_converge 2>/dev/null )
 eq KR.converge-erneuert refresh "$(kr_conv)"

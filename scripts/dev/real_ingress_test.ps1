@@ -55,6 +55,7 @@ $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 # .env-Werte (kein TEST_HARNESS_SECRET) — die Webhook-URL + der Secret-Token werden zur Laufzeit aus dem
 # Orchestrator-Workflow abgeleitet; Verbindung kommt aus dem Substrat-State.
 . "$PSScriptRoot\test_n8n_state.ps1"
+. "$PSScriptRoot\lib\card_case_checks.ps1"   # Set-TestCardRenderer, Test-CasePhotos (Bild-Karten-Faelle)
 $conn      = Get-TestN8nConnection
 $N8nUrl    = $conn.Url
 $ApiKey    = $conn.ApiKey

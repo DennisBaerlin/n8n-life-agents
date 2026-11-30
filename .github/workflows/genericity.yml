@@ -247,9 +247,9 @@ jobs:
           core_run up2 up
           core_res up2 | jq -e '.ok and (.changed | not) and .pulled == []'
           docker ps --filter "label=io.lifeagents.install=$LA_PROJECT" --format '{{.Names}} {{.ID}}' | sort > "$RUNNER_TEMP/ids.2"
-          # n8n, gateway und der Tunnel-Knoten entstehen erst im Erstlauf; wan startet erst im Rand-Schritt.
-          grep -v -e '-n8n ' -e '-gateway ' -e '-tailscale ' "$RUNNER_TEMP/ids.1" > "$RUNNER_TEMP/ids.1.base"
-          grep -v -e '-n8n ' -e '-gateway ' -e '-tailscale ' "$RUNNER_TEMP/ids.2" > "$RUNNER_TEMP/ids.2.base"
+          # n8n, gateway, der Bild-Maler (cards) und der Tunnel-Knoten entstehen erst im Erstlauf; wan startet erst im Rand-Schritt.
+          grep -v -e '-n8n ' -e '-gateway ' -e '-cards ' -e '-tailscale ' "$RUNNER_TEMP/ids.1" > "$RUNNER_TEMP/ids.1.base"
+          grep -v -e '-n8n ' -e '-gateway ' -e '-cards ' -e '-tailscale ' "$RUNNER_TEMP/ids.2" > "$RUNNER_TEMP/ids.2.base"
           diff "$RUNNER_TEMP/ids.1.base" "$RUNNER_TEMP/ids.2.base"
           # Die Anthropic-Pruefung der Credential-Einspielung (erfundener Schluessel) steht als AxiosError 401 im n8n-Log; die
           # Grenze fuer die Pruefung unten ist darum der Neustart, nicht "die letzten 5 Minuten".

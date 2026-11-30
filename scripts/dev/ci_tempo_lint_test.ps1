@@ -1,0 +1,45 @@
+﻿#Requires -Version 5.1
+# ci_tempo_lint_test.ps1 -- Selbsttest von scripts/ci_tempo_lint.ps1: gruen am echten Baum, rot je Regel an einer Kopie der
+# schweren Workflows mit genau einer Verletzung.
+# Aufruf: .\scripts\dev\ci_tempo_lint_test.ps1     Exit-Code = Anzahl fehlgeschlagener Pruefungen. Kein Netz, kein Docker.
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$ErrorActionPreference = 'Stop'
+$Repo = git -C $PSScriptRoot rev-parse --show-toplevel
+$Lint = Join-Path $Repo 'scripts/ci_tempo_lint.ps1'
+$u8 = New-Object System.Text.UTF8Encoding($false)
+$failed = 0
+function Check([string]$Name, [bool]$Ok) {
+    if ($Ok) { Write-Host "  PASS $Name" } else { Write-Host "  FAIL $Name" -ForegroundColor Red; $script:failed++ }
+}
+function Invoke-Lint([string]$Root) {
+    $null = & pwsh -NoProfile -File $Lint -Root $Root *>&1
+    return $LASTEXITCODE
+}
+
+Check 'gruen am echten Baum' ((Invoke-Lint $Repo) -eq 0)
+
+$tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("ci_tempo_lint_test_" + [guid]::NewGuid().ToString('N'))
+try {
+    # Je Fall: frische Kopie, eine Ersetzung in einer Datei, Lint muss rot werden.
+    $cases = @(
+        @{ Name = 'gemeinsame Gruppe fehlt';        File = 'free-gates.yml'; From = "format('heavy-feat-{0}', github.workflow)"; To = "format('{0}-{1}', github.workflow, github.ref)" }
+        @{ Name = 'integ nicht ausgenommen';        File = 'ci.yml';         From = " || startsWith(github.ref, 'refs/heads/integ/')"; To = '' }
+        @{ Name = 'cancel-in-progress nicht false'; File = 'genericity.yml'; From = 'cancel-in-progress: false'; To = "cancel-in-progress: `${{ github.event_name == 'pull_request' }}" }
+        @{ Name = 'queue: max fehlt';               File = 'ci.yml';         From = '  queue: max'; To = '' }
+        @{ Name = 'concurrency-Block fehlt';        File = 'genericity.yml'; From = "`nconcurrency:"; To = "`nconcurrency_off:" }
+    )
+    foreach ($c in $cases) {
+        $root = Join-Path $tmp ([guid]::NewGuid().ToString('N'))
+        $wfDir = Join-Path $root '.github/workflows'
+        New-Item -ItemType Directory -Force $wfDir | Out-Null
+        foreach ($f in 'ci.yml', 'free-gates.yml', 'genericity.yml') { Copy-Item (Join-Path $Repo ".github/workflows/$f") $wfDir }
+        $p = Join-Path $wfDir $c.File
+        $text = [System.IO.File]::ReadAllText($p, $u8) -replace "`r`n", "`n"
+        if (-not $text.Contains($c.From)) { Check "$($c.Name): Vorlage gefunden" $false; continue }
+        [System.IO.File]::WriteAllText($p, $text.Replace($c.From, $c.To), $u8)
+        Check "rot: $($c.Name)" ((Invoke-Lint $root) -gt 0)
+    }
+} finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
+
+if ($failed) { Write-Host "ci_tempo_lint_test: $failed rot" -ForegroundColor Red } else { Write-Host 'ci_tempo_lint_test: alles gruen' }
+exit $failed

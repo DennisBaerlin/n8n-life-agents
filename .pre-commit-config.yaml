@@ -589,6 +589,22 @@ repos:
         pass_filenames: false
         files: ^(scripts/(ci_images|ci_hub_lint|lib/ci_images|dev/ci_images_test)\.ps1|scripts/ci/hub_mirror\.sh|\.github/|provisioning/compose/compose\.yml|.*Dockerfile)$
 
+      - id: ci-tempo-lint
+        priority: 10
+        name: ci_tempo_lint (heavy CI workflows - feat branches share one queue per workflow, main/integ/tags run at once, never cancelled)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ci_tempo_lint.ps1
+        pass_filenames: false
+        files: ^(\.github/workflows/|scripts/ci_tempo_lint\.ps1$)
+
+      - id: ci-tempo-lint-test
+        priority: 10
+        name: ci_tempo_lint_test (ci_tempo_lint green on the tree and red per rule; no network, no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_tempo_lint_test.ps1
+        pass_filenames: false
+        files: ^(\.github/workflows/|scripts/(ci_tempo_lint|dev/ci_tempo_lint_test)\.ps1$)
+
       - id: size-lint
         priority: 10
         name: size_lint (ceilings for file sizes, for tools and tool descriptions per agent and for sticky notes; new ones stay below the limits, recorded ceilings only shrink)

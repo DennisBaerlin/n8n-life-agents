@@ -46,8 +46,13 @@ permissions:
   packages: read   # Docker-Hub-Spiegel auf ghcr.io (.github/actions/hub-mirror)
 
 concurrency:
-  group: free-gates-${{ github.workflow }}-${{ github.ref }}-${{ inputs.suites }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Schwere Saetze: auf feat-Branches und PRs teilen sich alle Laeufe eines Workflows eine Gruppe und warten der Reihe nach
+  # (queue: max, FIFO). Zwei Saetze zugleich (je ~250 Platz-Minuten) ueberlaufen die 40 Plaetze. integ/*, main und Tags
+  # behalten ihre eigene Gruppe je Ref und laufen sofort. Nie abbrechen: queue verbietet cancel-in-progress, und ein neuer
+  # Lauf eines anderen Branches darf den laufenden nicht beenden. Waechter: scripts/ci_tempo_lint.ps1.
+  group: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/integ/') || startsWith(github.ref, 'refs/tags/')) && format('{0}-{1}-{2}', github.workflow, github.ref, inputs.suites) || format('heavy-feat-{0}', github.workflow) }}
+  cancel-in-progress: false
+  queue: max
 
 env:
   N8NTEST_CONTAINER: la-n8n

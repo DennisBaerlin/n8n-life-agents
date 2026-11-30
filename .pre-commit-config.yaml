@@ -536,7 +536,7 @@ repos:
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/guard_gate_test.ps1
         pass_filenames: false
-        files: ^(\.claude/(settings\.json|hooks/(guard_gate\.sh|lib/guard_dispatch\.ps1|lib/grant_window\.ps1|enforce_no_push\.ps1|dev_cycle_guard\.ps1|enforce_owner_window\.ps1|enforce_app_window\.ps1))|scripts/(lib/hook_runner|dev/guard_gate_test|dev/owner_window_hook_test|dev/app_window_hook_test|dev/lead_guard_hook_test|dev/privacy_review_hook_test|dev/release_pin_guard_test)\.ps1)$
+        files: ^(\.claude/(settings\.json|hooks/(guard_gate\.sh|sub_session_stamp_gate\.ps1|lib/guard_dispatch\.ps1|lib/grant_window\.ps1|enforce_no_push\.ps1|dev_cycle_guard\.ps1|enforce_owner_window\.ps1|enforce_app_window\.ps1))|scripts/(lib/hook_runner|dev/guard_gate_test|privacy_outgoing|lib/git_sandbox|dev/owner_window_hook_test|dev/app_window_hook_test|dev/lead_guard_hook_test|dev/privacy_review_hook_test|dev/release_pin_guard_test)\.ps1)$
 
       - id: case-abort-test
         priority: 10

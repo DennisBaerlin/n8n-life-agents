@@ -10,7 +10,9 @@
 #       ueberspringt, durchrutschen (Gegenprobe). Alle uebrigen Sperr-Faelle laufen in den Hook-Tests der Waechter, die
 #       scripts/lib/hook_runner.ps1 standardmaessig ueber Tor + Verteiler startet (geprueft unter (E)).
 #   (E) settings.json: die Shell-Waechter haengen nur am Tor, der Status-Hook nach PostToolUse laeuft async; die Hook-Tests
-#       nehmen ohne HOOK_VIA_GATE den Tor-Weg.
+#       nehmen ohne HOOK_VIA_GATE den Tor-Weg; der Stop-Hook .claude/hooks/sub_session_stamp_gate.ps1 ist eingetragen.
+#   (F) Stop-Hook fuer Unter-Sessions im Wegwerf-Repo mit Remote und echten Stempeln: greift nur bei sauberem Baum, Commits
+#       ueber dem Remote und fehlendem Stempel, einmal je Zug, nie fuer nicht registrierte Sessions.
 # Kein Docker, kein Netz, keine Kosten; Wegwerf-Ordner unter $env:TEMP. Braucht Git-Bash.
 # Usage:  .\scripts\dev\guard_gate_test.ps1
 # Exit-Code = Anzahl Fehler.
@@ -279,6 +281,78 @@ try {
     $env:HOOK_VIA_GATE = '0'; $viaOff = Test-HookViaGate
     $env:HOOK_VIA_GATE = $prevVia
     Assert-True 'Hook-Tests nehmen ohne Schalter den Tor-Weg' ($viaDefault -and -not $viaOff)
+
+    # Stop-Hook fuer Unter-Sessions (committet, aber nicht gestempelt): eingetragen und sein Test gruen. Er haengt an diesem
+    # Commit-Haken, weil er dieselbe Stempel-Pruefung nutzt wie die Push-Waechter.
+    $stopCmds = @($cfg.hooks.Stop | ForEach-Object { $_.hooks } | ForEach-Object { $_.command })
+    $stopHook = '.claude/hooks/sub_session_stamp_gate.ps1'
+    Assert-True 'Stop-Hook sub_session_stamp_gate eingetragen' (@($stopCmds | Where-Object { $_.Contains($stopHook) }).Count -eq 1)
+
+    # (F) Stop-Hook .claude/hooks/sub_session_stamp_gate.ps1 in einem Wegwerf-Repo mit Wegwerf-Remote, echte Stempel.
+    $sandbox = Join-Path $tmp 'stop'
+    $bare = Join-Path $tmp 'stop_remote'
+    New-Item -ItemType Directory -Force $sandbox, $bare | Out-Null
+    Initialize-GitSandbox $sandbox
+    Invoke-SandboxGit @('init', '-q', '--bare', '-b', 'main', $bare)
+    Copy-HookSet (Join-Path $sandbox '.claude\hooks') @('.claude\hooks\sub_session_stamp_gate.ps1')
+    foreach ($name in 'privacy_lint.ps1', 'owner_fact_lint.ps1', 'privacy_outgoing.ps1', 'privacy_review_stamp.ps1',
+        'lib\owner_machine.ps1', 'lib\hash.ps1') {
+        $dst = Join-Path $sandbox "scripts\$name"
+        New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+        Copy-Item (Join-Path $repo "scripts\$name") $dst
+    }
+    Write-SandboxFile '.gitignore' ".local/`n.env`n.claude/sub_sessions.txt`n"
+    Write-SandboxFile '.env' "OWNER_CHAT_ID=12345678`n"
+    Write-SandboxFile '.local\privacy_denylist.txt' "Zauberwort`n"
+    Write-SandboxFile 'doc.txt' "eins`n"
+    Invoke-SandboxGit @('add', '-A')
+    Invoke-SandboxGit @('commit', '-q', '-m', 'eins')
+    Invoke-SandboxGit @('remote', 'add', 'origin', $bare)
+    Invoke-SandboxGit @('push', '-q', 'origin', 'main')
+    Write-SandboxFile '.claude\sub_sessions.txt' "local_kind`n"
+    $hook = Join-Path $sandbox '.claude\hooks\sub_session_stamp_gate.ps1'
+
+    # 'block' (zurueck an die Arbeit), 'still' (keine Ausgabe) oder die rohe Ausgabe.
+    function Get-StopVerdict([string]$Session = 'local_kind', [bool]$Active = $false, [string]$Cwd = $sandbox) {
+        $p = @{ session_id = 'c1'; hook_event_name = 'Stop'; stop_hook_active = $Active; cwd = $Cwd } | ConvertTo-Json -Compress
+        $out = Invoke-HookProcess -Hook $hook -Payload $p -Tool '' -Env @{ CLAUDE_CODE_HOST_SESSION_ID = $Session } -RemoveGitEnv
+        if ($out -match '^\{"decision":"block","reason":".+"\}$' -or $out -match '^\{"reason":".+","decision":"block"\}$') { return 'block' }
+        if (-not $out) { return 'still' }
+        return $out
+    }
+
+    Write-Host '(F) Nichts ueber dem Remote:'
+    Assert-True 'main wie origin/main: still' ((Get-StopVerdict) -eq 'still')
+
+    Write-Host '(F) Neuer Branch mit Commit, ohne Stempel:'
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/a')
+    Add-Content -LiteralPath (Join-Path $sandbox 'doc.txt') -Value 'zwei' -Encoding UTF8
+    Invoke-SandboxGit @('commit', '-q', '-am', 'zwei')
+    Assert-True 'registriert, sauber, ungestempelt: block' ((Get-StopVerdict) -eq 'block') (Get-StopVerdict)
+    Assert-True 'aus einem Unterordner: block' ((Get-StopVerdict -Cwd (Join-Path $sandbox 'scripts')) -eq 'block')
+    Assert-True 'zweiter Stop im selben Zug: still' ((Get-StopVerdict -Active $true) -eq 'still')
+    Assert-True 'nicht registrierte Session: still' ((Get-StopVerdict -Session 'local_fremd') -eq 'still')
+    Assert-True 'ohne Session-Kennung: still' ((Get-StopVerdict -Session '') -eq 'still')
+    Write-SandboxFile 'neu.txt' "x`n"
+    Assert-True 'uncommittete Datei (laeuft noch): still' ((Get-StopVerdict) -eq 'still')
+    Remove-Item (Join-Path $sandbox 'neu.txt')
+    Add-Content -LiteralPath (Join-Path $sandbox 'doc.txt') -Value 'drei' -Encoding UTF8
+    Assert-True 'geaenderte Datei (laeuft noch): still' ((Get-StopVerdict) -eq 'still')
+    Invoke-SandboxGit @('checkout', '-q', '--', 'doc.txt')
+
+    Write-Host '(F) Mit Stempel:'
+    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $sandbox 'scripts\privacy_review_stamp.ps1') -Ref HEAD -Remote origin -DestRef feat/a *> $null
+    $ErrorActionPreference = $prev
+    Assert-True 'Stempel gesetzt' ($LASTEXITCODE -eq 0)
+    Assert-True 'gestempelt: still' ((Get-StopVerdict) -eq 'still')
+    Add-Content -LiteralPath (Join-Path $sandbox 'doc.txt') -Value 'vier' -Encoding UTF8
+    Invoke-SandboxGit @('commit', '-q', '-am', 'vier')
+    Assert-True 'neuer Commit nach dem Stempel: block' ((Get-StopVerdict) -eq 'block')
+
+    Write-Host '(F) Branch auf dem Remote:'
+    Invoke-SandboxGit @('push', '-q', 'origin', 'feat/a')
+    Assert-True 'alles schon auf origin/feat/a: still' ((Get-StopVerdict) -eq 'still')
 }
 finally {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue

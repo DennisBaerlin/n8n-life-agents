@@ -54,16 +54,29 @@ function Get-RatchetLeaves([string]$Json) {
     return $leaves
 }
 
-# Rueckgabe: Liste @{Key; Old; New} (Old $null = neu). Unterblaetter eines neuen Elements werden nicht einzeln gemeldet.
-function Compare-RatchetJson([string]$OldJson, [string]$NewJson) {
+# Rueckgabe: Liste @{Key; Old; New} (Old $null = neu, New $null = entfernt). Unterblaetter eines neuen bzw. entfernten Elements
+# werden nicht einzeln gemeldet. $LimitPattern: Pfade, die selbst Grenzen sind (size_budget: rules, sticky_chars, headroom_pct);
+# dort lockert Entfernen, ein neuer Eintrag verschaerft nur. Sonst gilt umgekehrt: neu = Ausnahme dazu, entfernt = abgebaut.
+function Compare-RatchetJson([string]$OldJson, [string]$NewJson, [string]$LimitPattern) {
     $old = Get-RatchetLeaves $OldJson
     $new = Get-RatchetLeaves $NewJson
-    $growth = @()
-    $newParents = @()
+    $isLimit = { param($k) $LimitPattern -and $k -match $LimitPattern }
+    $growth = @(); $seen = @()
+    $under = { param($k, $list) @($list | Where-Object { $k.StartsWith("$_.") -or $k.StartsWith("$_[") }).Count -gt 0 }
     foreach ($k in ($new.Keys | Sort-Object)) {
-        if (@($newParents | Where-Object { $k.StartsWith("$_.") -or $k.StartsWith("$_[") }).Count) { continue }
-        if (-not $old.ContainsKey($k)) { $growth += @{ Key = $k; Old = $null; New = $new[$k] }; $newParents += $k; continue }
+        if (& $under $k $seen) { continue }
+        if (-not $old.ContainsKey($k)) {
+            $seen += $k
+            if (-not (& $isLimit $k)) { $growth += @{ Key = $k; Old = $null; New = $new[$k] } }
+            continue
+        }
         if ($new[$k] -gt $old[$k]) { $growth += @{ Key = $k; Old = $old[$k]; New = $new[$k] } }
+    }
+    $gone = @()
+    foreach ($k in ($old.Keys | Sort-Object)) {
+        if ($new.ContainsKey($k) -or (& $under $k $gone)) { continue }
+        $gone += $k
+        if (& $isLimit $k) { $growth += @{ Key = $k; Old = $old[$k]; New = $null } }
     }
     return , $growth
 }

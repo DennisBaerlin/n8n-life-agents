@@ -9,7 +9,7 @@
 # Usage:  .\scripts\ratchet_guard.ps1                     # vorgemerkter Stand gegen HEAD
 #         .\scripts\ratchet_guard.ps1 -Base main -Head HEAD
 #         -RepoDir/-MainRoot nur fuer den Test (scripts/dev/ratchet_guard_test.ps1).
-# Exit-Code = Anzahl Anhebungen ohne Vermerk.
+# Exit-Code 1 = mindestens eine Anhebung ohne Vermerk (Zahl in der Ausgabe), sonst 0.
 param([string]$Base = 'HEAD', [string]$Head, [string]$RepoDir, [string]$MainRoot)
 
 $ErrorActionPreference = 'Stop'
@@ -40,18 +40,23 @@ foreach ($f in $files) {
     if ($baseFiles -notcontains $f) {
         $items = @(@{ Key = 'neue-datei'; Old = $null; New = 1 })
     } else {
-        $items = Compare-RatchetJson (Invoke-Git @('show', "${Base}:$f")) $newJson
+        # In size_budget.json sind rules und die Einzelwerte selbst Grenzen: Entfernen lockert, Hinzufuegen verschaerft.
+        $limit = if ($f -eq 'scripts/build/size_budget.json') { '^(rules\[|sticky_chars$|headroom_pct$)' } else { $null }
+        $items = Compare-RatchetJson (Invoke-Git @('show', "${Base}:$f")) $newJson $limit
     }
     foreach ($it in $items) {
         # Kurz-Kennung statt Klartext: Eintraege enthalten Anfuehrungszeichen, die einen kopierten PowerShell-Aufruf brechen.
+        # Der neue Wert gehoert zur Kennung: Ein Vermerk deckt genau eine Anhebung, nicht jede spaetere desselben Eintrags.
         $ref = "$f#$(Get-RatchetKeyId $it.Key)"
+        if ($null -eq $it.New) { $ref += '-entfernt' } elseif ($null -ne $it.Old) { $ref += "=$($it.New)" }
         if (Test-OwnerVermerk $MainRoot 'decke' $ref) { $approved++; continue }
         $open++
-        $what = if ($null -eq $it.Old) { 'neuer Eintrag' } else { "steigt $($it.Old) -> $($it.New)" }
+        $what = if ($null -eq $it.Old) { 'neuer Eintrag' } elseif ($null -eq $it.New) { 'Grenze entfernt' } else { "steigt $($it.Old) -> $($it.New)" }
         Write-Host "  [FAIL] Grenze/Ausnahme ${what}: $f -> $($it.Key)" -ForegroundColor Red
         Write-Host "         Erst die Ursache loesen (Datei teilen, Fund beheben). Nur auf Owner-Wort: $(Get-OwnerVermerkHint 'decke' $ref)"
     }
 }
 if ($open) { Write-Host "ratchet_guard: $open Anhebung(en) ohne Owner-Wort (Owner-Charta: Grenzen nie anheben)." -ForegroundColor Red }
 else { Write-Host "ratchet_guard: OK ($approved mit Owner-Vermerk)" }
-exit $open
+# Exit-Codes zaehlen modulo 256: 256 Funde ergaeben sonst 0 = gruen.
+exit ([int]($open -gt 0))

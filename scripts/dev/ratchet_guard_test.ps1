@@ -35,6 +35,14 @@ Assert 'neuer Ausnahme-Eintrag' ($g.Count -eq 1 -and $g[0].Key -like 'allow*y.sq
 Assert 'Wurzel-Liste: neuer Eintrag' ((Growth '[{"fn":"a","reason":"r"}]' '[{"fn":"a","reason":"r"},{"fn":"b","reason":"r"}]').Count -eq 1)
 Assert 'Woerterbuch: neuer Schluessel' ((Growth '{"entries":{}}' '{"entries":{"f.json|c1":"grund"}}').Count -eq 1)
 Assert 'Text-Liste: neues Wort' ((Growth '{"patterns":["a"]}' '{"patterns":["a","b"]}').Count -eq 1)
+$withRules = '{"sticky_chars":4000,"rules":[{"id":"scripts","include":"^scripts/","lines":800}],"files":[]}'
+$limit = '^(rules\[|sticky_chars$|headroom_pct$)'
+$g = Compare-RatchetJson $withRules '{"sticky_chars":4000,"rules":[],"files":[]}' $limit
+Assert 'Grenz-Regel entfernt = gelockert' ($g.Count -eq 1 -and $null -eq $g[0].New -and $g[0].Key -like 'rules*scripts*')
+Assert 'Einzelgrenze entfernt = gelockert' ((Compare-RatchetJson $withRules '{"rules":[{"id":"scripts","include":"^scripts/","lines":800}],"files":[]}' $limit).Count -eq 1)
+Assert 'neue Grenz-Regel = verschaerft, kein Fund' ((Compare-RatchetJson $withRules ($withRules -replace '\],"files"', ',{"id":"docs","include":"^docs/","lines":300}],"files"') $limit).Count -eq 0)
+Assert 'neue Byte-Grenze in Regel = verschaerft' ((Compare-RatchetJson $withRules ($withRules -replace '"lines":800', '"lines":800,"bytes":9000') $limit).Count -eq 0)
+Assert 'Grenz-Regel angehoben = Fund' ((Compare-RatchetJson $withRules ($withRules -replace '"lines":800', '"lines":900') $limit).Count -eq 1)
 Assert 'Kennung stabil und kurz' ((Get-RatchetKeyId 'files[path=a.ps1].lines') -match '^k[0-9a-f]{12}$' -and (Get-RatchetKeyId 'x') -eq (Get-RatchetKeyId 'x'))
 
 Write-Host '(2) Wegwerf-Repo: Sperre und Owner-Vermerk'
@@ -60,9 +68,9 @@ try {
     Invoke-SandboxGit @('add', '.')
     $out = Invoke-Guard
     Assert 'angehobene Decke rot' ($LASTEXITCODE -eq 1 -and $out -match 'steigt 900 -> 950')
-    Assert 'Meldung nennt Aufruf fuer die Leitung' ($out -match "owner_vermerk\.ps1 -Art decke -Ref 'scripts/build/size_budget\.json#k[0-9a-f]{12}'")
+    Assert 'Meldung nennt Aufruf mit neuem Wert' ($out -match "owner_vermerk\.ps1 -Art decke -Ref 'scripts/build/size_budget\.json#k[0-9a-f]{12}=950'")
     Assert 'fremde JSON-Datei zaehlt nicht' ($out -notmatch 'other\.json')
-    $ref = [regex]::Match($out, "scripts/build/size_budget\.json#k[0-9a-f]{12}").Value
+    $ref = [regex]::Match($out, "scripts/build/size_budget\.json#k[0-9a-f]{12}=950").Value
     & powershell.exe -NoProfile -File $writer -Art decke -Ref $ref -MainRoot $sandbox -Wortlaut 'ja, anheben' | Out-Null
     $out = Invoke-Guard
     Assert 'mit Owner-Vermerk gruen' ($LASTEXITCODE -eq 0 -and $out -match '1 mit Owner-Vermerk')
@@ -70,6 +78,10 @@ try {
     Invoke-SandboxGit @('add', '.')
     $out = Invoke-Guard
     Assert 'Vermerk deckt nur seinen Eintrag' ($LASTEXITCODE -eq 1 -and $out -match 'steigt 500 -> 600')
+    Write-SandboxFile 'scripts/build/size_budget.json' ($budget -replace '"lines":900', '"lines":2000')
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard
+    Assert 'Vermerk deckt keine spaetere hoehere Anhebung' ($LASTEXITCODE -eq 1 -and $out -match 'steigt 900 -> 2000')
     Write-SandboxFile 'scripts/build/size_budget.json' $budget
     Write-SandboxFile 'tests/util/new_allowlist.json' '{"entries":{}}'  # lint-ignore: erfundener Pfad im Wegwerf-Repo
     Invoke-SandboxGit @('add', '.')

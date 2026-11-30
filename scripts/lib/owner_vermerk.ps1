@@ -3,7 +3,7 @@
 # Schutz gegen Vergessen, nicht gegen Absicht (Owner-Charta, Root-CLAUDE.md): Wer den Vermerk ohne Owner-Wort schreibt, bricht die Regel.
 # Ablage: .local/owner_vermerke/<art>-<12 hex von sha1(ref)>.md im Haupt-Checkout (gitignored, gilt fuer alle Worktrees).
 # Ref: bei abnahme und push der volle Commit-Hash, bei decke "<datei>#<eintrag>" (genau wie ratchet_guard ihn meldet).
-# Schreiber: scripts/dev/owner_vermerk.ps1. Test: scripts/dev/owner_vermerk_test.ps1.
+# Schreiber: scripts/dev/owner_vermerk.ps1. Tests: scripts/dev/rule_guards_test.ps1 (Abschnitt 7), scripts/dev/ratchet_guard_test.ps1.
 
 $script:OwnerVermerkArten = @('abnahme', 'decke', 'push')
 

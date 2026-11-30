@@ -1,7 +1,9 @@
 ﻿# rule_guards.ps1 -- Sperren fuer Shell-Befehle aus der Owner-Charta (Root-CLAUDE.md): Claude merkt am Ort des Fehlers, was fehlt.
 # Schutz gegen Vergessen, nicht gegen Absicht (Owner-Charta, Root-CLAUDE.md); Textabgleich wie alle Shell-Waechter.
 #   R1 Abnahme:   git merge in integ*/main eines Stands, der Nutzer-Oberflaeche aendert -> Owner-Vermerk abnahme fuer dessen Commit.
-#   R6 Gates:     --no-verify (commit/push/merge/am/rebase), git commit -n, -c core.hooksPath=... -> immer gesperrt.
+#                 Nicht erkannt: git pull, cherry-pick, rebase und gh pr merge in integ/main (die Leitung fuehrt per git merge zusammen).
+#   R6 Gates:     --no-verify (commit/push/merge/am/rebase), git commit -n, -c core.hooksPath=..., SKIP=<hook> vor commit/push
+#                 -> immer gesperrt.
 #   R12a Push:    Unter-Session (CLAUDE_CODE_HOST_SESSION_ID ungleich Zeile 1 von .claude/lead_session.txt) pusht nie
 #                 (git push, push_branch.ps1). Ohne Leitungs-Datei oder Kennung offen: dann laeuft kein Sprint mit Unter-Sessions.
 #   R12b Push:    git push nach main/master oder eines Tags -> Owner-Vermerk push fuer genau diesen Commit; --tags/--all/--mirror
@@ -9,7 +11,8 @@
 #   R14 Proxmox:  ssh/scp/sftp/rsync auf eine Adresse aus .local/proxmox_hosts.txt nur aus der Session in
 #                 .local/proxmox_operator_session.txt. Ohne Adressliste offen (das Repo kennt keine Adressen).
 # Die Pruef-Funktionen bekommen Git-Abfragen als Scriptblocks (testbar ohne Repo); Invoke-RuleGuards baut die echten.
-# Nutzer: Hook-Verteiler (.claude/hooks/lib/guard_dispatch.ps1). Test: scripts/dev/rule_guards_test.ps1.
+# Verdrahtung: Invoke-RuleGuards haengt in den Shell-Waechter-Verteiler (.claude/hooks/lib/guard_dispatch.ps1), sobald dieser auf
+# main ist; bis dahin laeuft nur der Test. Test: scripts/dev/rule_guards_test.ps1.
 
 . (Join-Path $PSScriptRoot 'owner_vermerk.ps1')
 . (Join-Path $PSScriptRoot 'ui_text_review.ps1')
@@ -28,15 +31,21 @@ function Test-UiSurfacePath([string]$Path) {
     return ($p -match '^docs/site/(content|layouts|static|assets)/')
 }
 
-# Zerlegt einen Befehlstext in Teilbefehle (; && || | Zeilenende) und diese in Woerter (Anfuehrungszeichen bleiben ein Wort).
-function Split-GuardCommand([string]$Command) {
-    $out = @()
-    foreach ($seg in ($Command -split '(?:&&|\|\||[;|\r\n])')) {
-        $s = $seg.Trim()
-        if (-not $s) { continue }
-        $tokens = @([regex]::Matches($s, '"[^"]*"|''[^'']*''|\S+') | ForEach-Object { $_.Value.Trim('"', "'") })
-        $out += , $tokens
+# Zerlegt einen Befehlstext in Teilbefehle (; && || | Zeilenende ausserhalb von Anfuehrungszeichen) und diese in Woerter.
+# Ein Befehl als Text fuer eine weitere Shell (pwsh -c "...", bash -c '...', cmd /c "...") wird mit zerlegt.
+function Split-GuardCommand([string]$Command, [int]$Depth = 0) {
+    $out = @(); $cur = @(); $prev = $null
+    foreach ($m in [regex]::Matches($Command, '"[^"]*"|''[^'']*''|&&|\|\||[;|\n]|[^\s;|"'']+')) {
+        $v = $m.Value
+        if ($v -in @('&&', '||', ';', '|', "`n")) { if ($cur.Count) { $out += , $cur }; $cur = @(); $prev = $null; continue }
+        $quoted = $v.Length -ge 2 -and (($v[0] -eq '"' -and $v[-1] -eq '"') -or ($v[0] -eq "'" -and $v[-1] -eq "'"))
+        if ($quoted) { $v = $v.Substring(1, $v.Length - 2) }
+        if ($quoted -and $Depth -lt 2 -and $prev -in @('-c', '-Command', '-command', '/c', '/C')) {
+            foreach ($inner in (Split-GuardCommand $v ($Depth + 1))) { $out += , $inner }
+        }
+        $cur += $v; $prev = $v
     }
+    if ($cur.Count) { $out += , $cur }
     # Komma: sonst rollt PowerShell eine Liste mit nur einem Teilbefehl in dessen Woerter auf.
     return , $out
 }
@@ -68,7 +77,12 @@ function Get-GitCalls([string]$Command) {
 }
 
 function Test-NoVerifyRule([string]$Command) {
-    foreach ($g in (Get-GitCalls $Command)) {
+    $calls = @(Get-GitCalls $Command)
+    # prek/pre-commit lassen per SKIP=<hook-id> einzelne Pruefungen aus (bash-Praefix oder $env:SKIP vor dem git-Aufruf).
+    if (@($calls | Where-Object { $_.Sub -in @('commit', 'push') }).Count -and $Command -match '(^|[\s;&|(])(SKIP=|\$env:SKIP\s*=)') {
+        return 'GATE-SPERRE: SKIP=<hook> laesst Commit-/Push-Pruefungen aus. Ein rotes Gate wird gefixt, nicht umgangen (Owner-Charta: Grenzen nie aufweichen).'
+    }
+    foreach ($g in $calls) {
         if (@($g.Config | Where-Object { $_ -match '^core\.hooksPath=' }).Count) {
             return 'GATE-SPERRE: git -c core.hooksPath=... schaltet die Commit-/Push-Pruefungen ab. Ein rotes Gate wird gefixt, nicht umgangen (Owner-Charta: Grenzen nie aufweichen).'
         }
@@ -140,7 +154,7 @@ function Test-MergeAbnahmeRule([string]$Command, [scriptblock]$CurrentBranch, [s
         $revs = @(); $skipNext = $false
         foreach ($a in $g.Args) {
             if ($skipNext) { $skipNext = $false; continue }
-            if ($a -in @('-m', '-F', '-s', '-X', '--strategy', '--strategy-option', '--file', '--into-name', '-S')) { $skipNext = $true; continue }
+            if ($a -cin @('-m', '-F', '-s', '-X', '--strategy', '--strategy-option', '--file', '--into-name')) { $skipNext = $true; continue }
             if ($a.StartsWith('-')) { continue }
             $revs += $a
         }

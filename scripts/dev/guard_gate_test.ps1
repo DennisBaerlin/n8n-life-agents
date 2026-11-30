@@ -313,7 +313,7 @@ try {
     Invoke-SandboxGit @('init', '-q', '--bare', '-b', 'main', $bare)
     Copy-HookSet (Join-Path $sandbox '.claude\hooks') @('.claude\hooks\sub_session_stamp_gate.ps1')
     foreach ($name in 'privacy_lint.ps1', 'owner_fact_lint.ps1', 'privacy_outgoing.ps1', 'privacy_review_stamp.ps1',
-        'lib\owner_machine.ps1', 'lib\hash.ps1') {
+        'lib\owner_machine.ps1', 'lib\hash.ps1', 'lib\ui_text_review.ps1') {
         $dst = Join-Path $sandbox "scripts\$name"
         New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
         Copy-Item (Join-Path $repo "scripts\$name") $dst

@@ -532,13 +532,16 @@ repos:
         files: ^(\.claude/hooks/(enforce_sub_session_questions|enforce_lead_start_first|enforce_no_push)|scripts/register_sub_session|scripts/dev/lead_guard_hook_test)\.ps1$
 
       - id: guard-gate-test
+        # startet viele Git-Bash- und PowerShell-Prozesse: allein nach allen anderen, stoert so keine Zeitmessung
+        priority: 30
         name: guard_gate_test (pre-filter in front of the shell/file guards skips only provably harmless calls; fail-closed dispatcher; every deny class through the real gate, with a counter-check)
         language: system
         entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/guard_gate_test.ps1
         pass_filenames: false
-        files: ^(\.claude/(settings\.json|hooks/(guard_gate\.sh|sub_session_stamp_gate\.ps1|lib/guard_dispatch\.ps1|lib/grant_window\.ps1|enforce_no_push\.ps1|dev_cycle_guard\.ps1|enforce_owner_window\.ps1|enforce_app_window\.ps1))|scripts/(lib/hook_runner|dev/guard_gate_test|privacy_outgoing|lib/git_sandbox|dev/owner_window_hook_test|dev/app_window_hook_test|dev/lead_guard_hook_test|dev/privacy_review_hook_test|dev/release_pin_guard_test)\.ps1)$
+        files: ^(\.claude/(settings\.json|hooks/(guard_gate\.sh|sub_session_stamp_gate\.ps1|lib/guard_dispatch\.ps1|lib/grant_window\.ps1|enforce_no_push\.ps1|dev_cycle_guard\.ps1|enforce_owner_window\.ps1|enforce_app_window\.ps1))|scripts/(lib/hook_runner|dev/guard_gate_test|privacy_outgoing|lib/git_sandbox|lib/ui_text_review|dev/owner_window_hook_test|dev/app_window_hook_test|dev/lead_guard_hook_test|dev/privacy_review_hook_test|dev/release_pin_guard_test)\.ps1)$
 
       - id: container-lock-test
+        priority: 10
         name: container_lock_test (a second run on the same test DB or substrate aborts, a child of the holding chain runs; every entry that changes a container takes the lock; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/container_lock_test.ps1

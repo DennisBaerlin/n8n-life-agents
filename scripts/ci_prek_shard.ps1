@@ -15,7 +15,7 @@ $k = [int]$Matches[1]; $n = [int]$Matches[2]
 # Richtwert Sekunden je Haken auf dem Windows-Runner (prek -v im ci-Lauf 46321563275); nur die schweren, alle anderen zaehlen 10.
 # Nur fuer die Verteilung: eine falsche Zahl macht die Teile ungleich, nie unvollstaendig. Die echte Dauer meldet job-budget.
 $Weight = @{
-    'workflow-drift-test' = 300; 'privacy-review-hook-test' = 245; 'hook-autoload-lint-test' = 176; 'shellcheck' = 161
+    'workflow-drift-test' = 300; 'privacy-review-hook-test' = 245; 'guard-gate-test' = 130; 'container-lock-test' = 30; 'hook-autoload-lint-test' = 176; 'shellcheck' = 161
     'release-pin-guard-test' = 151; 'ps-lint' = 133; 'privacy-lint-test' = 115; 'sqlfluff-lint' = 79; 'capabilities-catalog' = 65
     'main-push-guard-test' = 63; 'owner-window-hook-test' = 61; 'hook-autoload-lint' = 61; 'size-lint-test' = 54; 'app-window-hook-test' = 51
 }

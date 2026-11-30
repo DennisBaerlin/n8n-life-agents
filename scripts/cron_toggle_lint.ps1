@@ -161,7 +161,7 @@ foreach ($key in (@($onKeys.Keys) + @($offKeys.Keys) | Sort-Object -Unique)) {
 # Togglability-Quelle von core.fn_set_cron_enable (Mitgliedschaft = schaltbar). Jeder Opt-in-Key braucht einen
 # Manifest-cron_labels-Block (sonst lehnt die fn den Chat-Toggle ab); ein Always-on-Key darf einen haben (Haushalts-
 # Erinnerung, siehe (c)). Die zwei Texte je Key stehen im Textkatalog
-# des Pakets (<pkg>.cron.<key>.on_message|off_message, die Nachricht nach dem Tipp) und muessen in de.json
+# des Pakets (<pkg>.cron.<key>.on_message|off_message, die Zeile unter der Nachricht nach dem Tipp) und muessen in de.json
 # existieren (locale_lint haelt die anderen Sprachen paritaetisch). Quelle = die Manifest-cron_labels.list.
 $labelKeys = @{}   # key -> @{ pkg; complete }
 foreach ($mf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json'))) {
@@ -203,7 +203,7 @@ foreach ($key in ($regMand.Keys | Sort-Object)) {
 # --- (g) Person-Reminder (Manifest cron_labels.person): jede Person schaltet ihre Zustellung
 # per rem:on|off:<key> (agent.reminder_prefs); der cron_enable.<key> ist nur der Konsolen-Notschalter fuer alle,
 # er muss existieren und always-on sein (Default 'true'), sonst kaeme der Reminder nie an; die Texte
-# <pkg>.cron.<key>.on_message|off_message muessen in locales/de.json stehen (core.fn_handle_reminder_cb sendet sie);
+# <pkg>.cron.<key>.on_message|off_message muessen in locales/de.json stehen (core.fn_handle_reminder_cb zeigt sie als Zeile nach dem Tipp);
 # kein Key darf zugleich in list (Haushalt) und person stehen; jeder Person-Key hat einen rem:off:<key>-Knopf.
 # --- (h) Erinnerungs-Fenster: der Default-Zeitplan jedes Reminder-Crons (cron_labels.list
 # + .person, sofern das Manifest einen config.schedule.<key> traegt) liegt in [general.reminders_from, reminders_until)

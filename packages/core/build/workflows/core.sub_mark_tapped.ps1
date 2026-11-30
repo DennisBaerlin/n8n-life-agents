@@ -11,11 +11,13 @@
 # Knopf-Ausgang der festen Orchestrator-Arme (Callback action: confirm/reject/block/unblock/cron/help/onboarding/learn).
 # Abgelehnt (DB-Ergebnis ok:false, unbekannte learn-Aktion, veralteter bzw. unbekannter Onboarding-Knopf) heisst veralteter Knopf ->
 # plain (nur Knoepfe weg); block/unblock/help/Onboarding-Abschnitt haben kein Ablehnungs-Ergebnis -> Auswahl-Zeile.
-function New-MarkTappedFixedArmsNode {
+# $AppendExpr = Ergebnis-Zeile eines Arms (cron_on/cron_off: die Katalog-Bestaetigung statt einer zweiten Nachricht).
+function New-MarkTappedFixedArmsNode([string]$AppendExpr = "''") {
     $ok = (@('Run confirm pairing', 'Run reject pairing', 'Run cron on', 'Run cron off', 'Run approve learn', 'Run reject learn', 'Run undo learn') |
         ForEach-Object { "`$('$_').isExecuted ? (`$('$_').item.json.result || {}).ok === true : " }) -join ''
     $stale = (@('Answer learn unknown', 'Answer stale step', 'Answer unknown onboarding cb') | ForEach-Object { "`$('$_').isExecuted" }) -join ' || '
-    New-MarkTappedCallNode 'Mark tapped (fixed arms)' @(-620, 400) "`$('Trigger normalize').item.json.callback_query" -ModeExpr "($ok!($stale)) ? 'choice' : 'plain'"
+    New-MarkTappedCallNode 'Mark tapped (fixed arms)' @(-620, 400) "`$('Trigger normalize').item.json.callback_query" -AppendExpr $AppendExpr `
+        -ModeExpr "($ok!($stale)) ? 'choice' : 'plain'"
 }
 
 # Haengt Mark tapped (fixed arms) an jede Quittung hinter den festen Armen, auch an die der Mitglieder-Onboarding-Route (die

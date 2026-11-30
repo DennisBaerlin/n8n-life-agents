@@ -35,7 +35,13 @@ $nCbAction = Build-Switch 'Callback action' @(-840, 620) @(
     @{ Left = "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').split(':')[0] }}"; Type = 'string'; Op = 'equals'; Right = 'onboarding'; OutputKey = 'onboarding' }
     @{ Left = "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').split(':')[0] }}"; Type = 'string'; Op = 'equals'; Right = 'learn';      OutputKey = 'learn' }
 )
-$nMarkFixed = New-MarkTappedFixedArmsNode   # Knopf-Ausgang der festen Arme (core.sub_mark_tapped.ps1)
+# Knopf-Ausgang der festen Arme (core.sub_mark_tapped.ps1). cron_on/cron_off: die Bestaetigung <pkg>.cron.<key>.on|off_message
+# (aus: + Hinweis /reminders) ist die Zeile unter der getippten Nachricht, keine zweite Nachricht mit derselben Tatsache;
+# ohne Katalog-Text bleibt die Vergangenheitsform des Knopfs.
+$cronLineJs = "(`$('Run cron on').isExecuted ? (((`$('Run cron on').item.json.result || {}).ok === true) ? (`$('Run cron on').item.json.on_message || '') : '') : " +
+    "`$('Run cron off').isExecuted ? ((((`$('Run cron off').item.json.result || {}).ok === true) && `$('Run cron off').item.json.off_message) ? " +
+    "(`$('Run cron off').item.json.off_message + ' ' + " + (Get-UiTextJs $tCb 'core.cron.off_reminders_hint') + ") : '') : '')"
+$nMarkFixed = New-MarkTappedFixedArmsNode $cronLineJs
 $nConfirm = New-OrchPg 'Run confirm pairing' @(-620, 560) `
     (Get-PairingSql "agent.fn_confirm_pairing(`$1::jsonb)" @('core.orch.member_confirmed', 'core.orch.member_confirmed_unnamed', 'core.onboarding.ready.member_areas', 'core.onboarding.ready.btn_areas', 'core.next_step.example_neutral') -Example) `
     $CRED_POSTGRES ([ordered]@{ id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '')" })
@@ -85,17 +91,16 @@ $nNotifyMemberNo = New-TelegramSendNode 'Notify member rejected' @(40, 740) `
     -ChatIdExpr "={{ String((`$('Run reject pairing').item.json.result||{}).member_chat_id || '') }}"
 
 # === BLOCK/UNBLOCK (deterministisch): callback_data block:<uid>/unblock:<uid> -> agent.access_blocks.
-# Owner-gegated (wie confirm/reject) ueber 'Callback owner?'. Antwort: answerCallbackQuery-Toast + eine
-# Owner-Bestaetigung mit dem inversen Toggle-Button (Sperren<->Entsperren), damit das Entsperren auch
-# button-erreichbar ist (zusaetzlich der CLI-Rueckfall `lifeagents household unblock`).
+# Owner-gegated (wie confirm/reject) ueber 'Callback owner?'. Die Zeile unter der Anklopf-Nachricht bestaetigt; die neue
+# Nachricht nennt nur die Folge (wiederholt die Zeile nicht) und traegt den inversen Toggle-Button (Sperren<->Entsperren),
+# damit das Entsperren auch button-erreichbar ist (zusaetzlich der CLI-Rueckfall `lifeagents household unblock`).
 $nBlock = New-OrchPg 'Run block knocker' @(-620, 900) `
     "SELECT agent.fn_block_knocker(`$1::jsonb) AS result;" `
     $CRED_POSTGRES ([ordered]@{ telegram_user_id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '')" })
 $nAnswerBlock = New-TelegramAnswerCallbackNode 'Answer block' @(-400, 900) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
-$cbUid = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '?')"
 $nBlockDone = New-TelegramInlineKeyboardSendNode 'Notify block done' @(-180, 900) `
-    (Get-UiTextExpr $tCb 'core.orch.blocked' @{ uid = $cbUid }) `
+    (Get-UiTextExpr $tCb 'core.orch.blocked') `
     @( @{ Text = (Get-UiTextExpr $tCb 'core.orch.btn_unblock'); Data = "={{ 'unblock:' + ((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '') }}" } )
 $nUnblock = New-OrchPg 'Run unblock knocker' @(-620, 1040) `
     "SELECT agent.fn_unblock_knocker(`$1::jsonb) AS result;" `
@@ -103,7 +108,7 @@ $nUnblock = New-OrchPg 'Run unblock knocker' @(-620, 1040) `
 $nAnswerUnblock = New-TelegramAnswerCallbackNode 'Answer unblock' @(-400, 1040) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
 $nUnblockDone = New-TelegramInlineKeyboardSendNode 'Notify unblock done' @(-180, 1040) `
-    (Get-UiTextExpr $tCb 'core.orch.unblocked' @{ uid = $cbUid }) `
+    (Get-UiTextExpr $tCb 'core.orch.unblocked') `
     @( @{ Text = (Get-UiTextExpr $tCb 'core.orch.btn_block'); Data = "={{ 'block:' + ((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '') }}" } )
 
 # === WAECHTER-CRON AN/AUS (deterministisch): callback_data
@@ -131,22 +136,23 @@ $nCronOn = New-OrchPg 'Run cron on' @(-620, 1200) `
     $cronLabelsSql `
     $CRED_POSTGRES ([ordered]@{ key = $cronKeyJs; enabled = 'true'; lang = $cbLangJs })
 # Lehnt die fn ab (z. B. ein alter cron_on/cron_off-Knopf eines inzwischen persoenlichen oder
-# Pflicht-Reminders), kein Erfolgs-Toast: Toast core.toast.reminder_unavailable + Hinweis auf /reminders.
+# Pflicht-Reminders), kein Erfolgs-Toast: Toast core.toast.reminder_unavailable + Hinweis auf /reminders (eigene Nachricht,
+# nur dann; den Erfolg zeigt die Zeile unter der getippten Nachricht, $cronLineJs).
 $cronOkOn  = "((`$('Run cron on').item.json.result || {}).ok === true)"
 $cronOkOff = "((`$('Run cron off').item.json.result || {}).ok === true)"
 $nAnswerCronOn = New-TelegramAnswerCallbackNode 'Answer cron on' @(-400, 1200) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
     ("={{ $cronOkOn ? '' : " + (Get-UiTextJs $tCb 'core.toast.reminder_unavailable') + ' }}')
-$nCronOnDone = New-TelegramSendNode 'Notify cron on' @(-180, 1200) `
-    ("={{ $cronOkOn ? (`$('Run cron on').item.json.on_message || '') : " + (Get-UiTextJs $tCb 'core.reminders.card_footer') + ' }}')
+$nCronOnFailed = Build-If 'Cron on failed?' @(-180, 1200) "={{ !$cronOkOn }}" 'true' 'equals' 'boolean'
+$nCronOnDone = New-TelegramSendNode 'Notify cron on' @(40, 1200) ('={{ ' + (Get-UiTextJs $tCb 'core.reminders.card_footer') + ' }}')
 $nCronOff = New-OrchPg 'Run cron off' @(-620, 1360) `
     $cronLabelsSql `
     $CRED_POSTGRES ([ordered]@{ key = $cronKeyJs; enabled = 'false'; lang = $cbLangJs })
 $nAnswerCronOff = New-TelegramAnswerCallbackNode 'Answer cron off' @(-400, 1360) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
     ("={{ $cronOkOff ? '' : " + (Get-UiTextJs $tCb 'core.toast.reminder_unavailable') + ' }}')
-$nCronOffDone = New-TelegramSendNode 'Notify cron off' @(-180, 1360) `
-    ("={{ $cronOkOff ? ((`$('Run cron off').item.json.off_message || '') + ' ' + " + (Get-UiTextJs $tCb 'core.cron.off_reminders_hint') + ') : ' + (Get-UiTextJs $tCb 'core.reminders.card_footer') + ' }}')
+$nCronOffFailed = Build-If 'Cron off failed?' @(-180, 1360) "={{ !$cronOkOff }}" 'true' 'equals' 'boolean'
+$nCronOffDone = New-TelegramSendNode 'Notify cron off' @(40, 1360) ('={{ ' + (Get-UiTextJs $tCb 'core.reminders.card_footer') + ' }}')
 
 # === GENERISCHER CALLBACK-DISPATCH (deterministisch): die 'extra'-Ausgabe des 'Callback action'-Switch
 # (jeder Prefix, den kein hartkodierter Arm faengt) geht durch
@@ -208,7 +214,7 @@ $nMarkCb = New-MarkTappedCallNode 'Mark tapped (dispatched)' @(-180, 2060) "`$('
     -AppendExpr "(($RD.edit || {}).append || '')" `
     -ModeExpr "(($RD.ok === true) || ($RD.edit || {}).append) ? 'choice' : 'plain'"
 $nEditCbSticky = Build-Sticky 'Doc Registry-Felder' @(-420, 2240) 'Registry-Handler: Owner-Hinweis, Nachricht markieren, Antwort, Routen' `
-    'result.owner_notice geht an den Owner (nach dem Toast-Ast: ein haengender Send darf die Quittung nicht verzögern). Mark dispatched? -> Mark tapped (dispatched) = Knopf-Ausgang core.sub_mark_tapped: ok:true -> Text samt Formatierung bleibt, Knöpfe weg, darunter result.edit.append oder „→ <Knopftext>“; ok:false nur mit edit (veralteter Knopf) -> nur Knöpfe weg; Ablehnung ohne edit (Karte offen, Limit, nur Owner) -> Nachricht bleibt. Alles Weitere kommt als neue Nachricht: result.reply = {text, buttons} an den Tippenden (core.sub_send_messages), result.choice_card, Routen. Nur für llm:-Knöpfe: route llm_probe -> Run LLM probe (core.sub_llm_probe, trigger button); route replay + update -> Replay update -> zurück in Trigger normalize: die gemerkten Nachrichten laufen wie eine neue Nachricht durch den Eingang (n8n: .first() liest den letzten Durchlauf eines Knotens, .item folgt der Herkunft; nur die Eingangs-Knoten lesen das Roh-Update). Sends und Markieren sind nicht fatal. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis (kein answerCallbackQuery vorab).' 300 440
+    'result.owner_notice geht an den Owner (nach dem Toast-Ast: ein haengender Send darf die Quittung nicht verzögern). Mark dispatched? -> Mark tapped (dispatched) = Knopf-Ausgang core.sub_mark_tapped: ok:true -> Text samt Formatierung bleibt, Knöpfe weg, darunter result.edit.append oder die Vergangenheitsform des Knopfs; ok:false nur mit edit (veralteter Knopf) -> nur Knöpfe weg; Ablehnung ohne edit (Karte offen, Limit, nur Owner) -> Nachricht bleibt. Die Bestaetigung des Tipps gehoert in edit.append, nie zusaetzlich in eine neue Nachricht (Waechter contract_lint 44). Neues kommt als neue Nachricht: result.reply = {text, buttons} an den Tippenden (core.sub_send_messages; eine Frage oder Knoepfe), result.choice_card, Routen. Nur für llm:-Knöpfe: route llm_probe -> Run LLM probe (core.sub_llm_probe, trigger button); route replay + update -> Replay update -> zurück in Trigger normalize: die gemerkten Nachrichten laufen wie eine neue Nachricht durch den Eingang (n8n: .first() liest den letzten Durchlauf eines Knotens, .item folgt der Herkunft; nur die Eingangs-Knoten lesen das Roh-Update). Sends und Markieren sind nicht fatal. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis (kein answerCallbackQuery vorab).' 300 440
 # KI-Pause-Knoepfe (llm:*, core.fn_handle_llm_cb) und generisch result.reply. Unterhalb der Toast-Aeste (v1-Reihenfolge):
 # erst quittieren, dann senden. route llm_probe -> core.sub_llm_probe (trigger button); route replay -> die gemerkten
 # Nachrichten laufen als ein Update zurueck in 'Trigger normalize' und nehmen denselben Weg wie eine neue Nachricht

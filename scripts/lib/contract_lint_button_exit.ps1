@@ -5,7 +5,8 @@
 #     (edit.append) oder eine neue Nachricht (reply), nie einen Ersatz-Text (edit.text). Geprueft wird der Rumpf jeder
 #     handler_fn aus den callback_handlers-Bloecken und jeder answer_fn aus core.prompt_kinds (Core-Arten im Seed von
 #     agent.chat_prompts_init.sql, Paket-Arten im Manifest-Block prompt_kinds). Nicht erkannt: ein edit-Objekt, das erst in einer Variable entsteht (dafuer der DB-Test des Handlers).
-#     Dazu: jeder Knopf-Text hat seine Vergangenheitsform <key>_done (unten). Die Gegenproben (Selbst-Asserts) laufen bei jedem Lauf.
+#     Dazu: jeder Knopf-Text hat seine Vergangenheitsform <key>_done, kein Knopf-Text ist allgemein, und nach einem Tipp steht nichts
+#     doppelt (unten). Die Gegenproben (Selbst-Asserts) laufen bei jedem Lauf.
 # ---------------------------------------------------------------
 $beBad = "'edit'\s*,\s*jsonb_build_object\((?:[^()]|\([^()]*\))*?'text'\s*,|'edit'\s*,\s*'\{[^}]*`"text`""
 function Get-FnBody([string]$Fn) {
@@ -143,3 +144,60 @@ foreach ($lang in 'de', 'en') {
 $gg = Get-GenericButtonText @{ 'a.btn_x' = 'Was jetzt?'; 'b.btn_y' = '✅ Weiter'; 'c.btn_z' = 'Weiter einrichten'; 'd.btn_w' = 'OK'; 'e.note' = 'Weiter' } `
     @('a.btn_x', 'b.btn_y', 'c.btn_z', 'd.btn_w') $beGeneric.de @{ 'd.btn_w' = 'Grund' }
 if ((@($gg) -join ',') -ne "a.btn_x ('Was jetzt?'),b.btn_y ('✅ Weiter')") { $errors.Add("KNOPF-AUSGANG: Selbst-Assert der Allgemein-Pruefung verfehlt: $(@($gg) -join ',')") }
+
+# Nichts doppelt nach einem Tipp (Owner-Grundsatz, docs/reference/packages.md *Knopf-Ausgang*): die Bestaetigung des Tipps steht
+# als Zeile unter der getippten Nachricht (edit.append bzw. Vergangenheitsform); eine neue Nachricht danach bringt nur Neues.
+# Eine neue Nachricht mit Knopf beginnt mit dem Neuen und wiederholt die Zeile nicht (liest der ui-review).
+# Deterministisch: jede reply eines Handlers ($beFns) traegt Knoepfe ('buttons') oder ihr Text-Key steht mit Grund in $beReplyOk;
+# jeder Telegram-Send der festen Orchestrator-Arme (orchestrator/callbacks.ps1) steht mit Grund in $beFixedSendOk. Nicht erkannt:
+# eine reply, die erst in einer Variable entsteht (dafuer der DB-Test des Handlers), und ob ein Knopf-Text die Tatsache wiederholt.
+$beReplyOk = @{
+    'finance.cash.ask_amount' = 'Frage nach dem Bargeld-Bestand: die Antwort kommt als Nachricht des Nutzers'
+}
+$beFixedSendOk = @{
+    'Notify member confirmed'         = 'geht an das neue Mitglied, nicht an den Tippenden'
+    'Notify member confirmed (areas)' = 'geht an das neue Mitglied, nicht an den Tippenden'
+    'Notify member rejected'          = 'geht an die abgelehnte Person, nicht an den Tippenden'
+    'Notify block done'               = 'traegt den Gegen-Knopf (entsperren); Text nur die Folge, nicht die Zeile'
+    'Notify unblock done'             = 'traegt den Gegen-Knopf (sperren); Text nur die Folge, nicht die Zeile'
+    'Notify cron on'                  = 'nur bei Ablehnung (Cron on failed?): Hinweis auf /reminders; Erfolg = Zeile'
+    'Notify cron off'                 = 'nur bei Ablehnung (Cron off failed?): Hinweis auf /reminders; Erfolg = Zeile'
+    'Send owner notice'               = 'geht an den Owner, wenn ein Mitglied getippt hat'
+    'Offer undo'                      = 'traegt den Knopf Notiz wieder loeschen; Text nur die Frage, nicht die Zeile'
+}
+function Get-ReplyWithoutButton([string]$Body, [hashtable]$Ok) {
+    # Je 'reply', jsonb_build_object(...) das ausbalancierte Objekt (SQL-Strings uebersprungen); ohne 'buttons' -> erster Text-Key.
+    @(foreach ($m in [regex]::Matches($Body, "'reply'\s*,\s*jsonb_build_object\(")) {
+        $i = $m.Index + $m.Length; $d = 1; $q = $false
+        while ($i -lt $Body.Length -and $d -gt 0) {
+            $ch = $Body[$i]
+            if ($ch -eq "'") { $q = -not $q } elseif (-not $q -and $ch -eq '(') { $d++ } elseif (-not $q -and $ch -eq ')') { $d-- }
+            $i++
+        }
+        $obj = $Body.Substring($m.Index, $i - $m.Index)
+        if ($obj -match "'buttons'") { continue }
+        $k = if ($obj -match "fn_ui_text\(\s*'([^']+)'") { $Matches[1] } else { '<Ausdruck>' }
+        if (-not $Ok.ContainsKey($k)) { $k }
+    })
+}
+foreach ($fn in $beFns.Keys) {
+    $b = Get-FnBody $fn
+    if (-not $b) { continue }
+    foreach ($k in (Get-ReplyWithoutButton $b.Body $beReplyOk)) {
+        $errors.Add("KNOPF-AUSGANG: $fn ($($b.File)) schickt nach dem Tipp eine neue Nachricht ohne Knopf ($k) -- die Bestaetigung gehoert als Zeile in edit.append (nichts doppelt); nur eine Frage mit Grund in `$beReplyOk.")
+    }
+}
+$beCbFile = Join-Path $pkgDir 'core\build\workflows\orchestrator\callbacks.ps1'
+if (Test-Path $beCbFile) {
+    foreach ($m in [regex]::Matches([System.IO.File]::ReadAllText($beCbFile), "New-Telegram\w*Send\w*Node\s+'([^']+)'")) {
+        if (-not $beFixedSendOk.ContainsKey($m.Groups[1].Value)) {
+            $errors.Add("KNOPF-AUSGANG: fester Orchestrator-Arm sendet nach dem Tipp eine neue Nachricht ('$($m.Groups[1].Value)', orchestrator/callbacks.ps1) -- die Bestaetigung gehoert als Zeile unter die getippte Nachricht (New-MarkTappedFixedArmsNode -AppendExpr); Ausnahme nur mit Grund in `$beFixedSendOk.")
+        }
+    }
+} else { $errors.Add("KNOPF-AUSGANG: orchestrator/callbacks.ps1 fehlt -- Pruefung der festen Arme liefe leer.") }
+# Gegenprobe: reply ohne Knopf wird gemeldet (auch mit Klammern im Text), mit Knopf, erlaubter Frage oder edit.append nicht.
+$gr = Get-ReplyWithoutButton ("RETURN jsonb_build_object('ok', true, 'reply', jsonb_build_object('text', core.fn_ui_text('x.done', l, jsonb_build_object('a', '(b'))));" +
+    " RETURN jsonb_build_object('ok', true, 'reply', jsonb_build_object('text', core.fn_ui_text('x.guide', l), 'buttons', jsonb_build_array()));" +
+    " RETURN jsonb_build_object('ok', true, 'reply', jsonb_build_object('text', core.fn_ui_text('x.ask', l)));" +
+    " RETURN jsonb_build_object('ok', true, 'edit', jsonb_build_object('keep_text', true, 'append', core.fn_ui_text('x.line', l)));") @{ 'x.ask' = 'Frage' }
+if ((@($gr) -join ',') -ne 'x.done') { $errors.Add("KNOPF-AUSGANG: Selbst-Assert der Doppel-Pruefung verfehlt: $(@($gr) -join ',')") }

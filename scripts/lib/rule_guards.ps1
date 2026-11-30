@@ -135,12 +135,30 @@ function Resolve-GuardPath([string]$Path, [string]$Base) {
     return $p.TrimEnd('\', '/')
 }
 
+# Kurznamen (8.3, z. B. RUNNER~1 im TEMP des CI-Runners) in die Langform: GetFullPath laesst sie stehen, git liefert die Langform,
+# ein Vergleich beider hielte denselben Ordner fuer fremd. Get-Item liefert die Langform (5.1 und 7; DirectoryInfo-Suche mit dem
+# Kurznamen findet unter 7 nichts). Der laengste existierende Anfang wird aufgeloest, der Rest bleibt wie er ist.
+function Get-GuardLongPath([string]$Path) {
+    if (-not $Path -or $Path.IndexOf('~') -lt 0) { return $Path }
+    try {
+        $head = $Path; $tail = ''
+        while ($head -and -not (Test-Path -LiteralPath $head)) {
+            $tail = (Split-Path -Leaf $head) + $(if ($tail) { "\$tail" } else { '' })
+            $head = Split-Path -Parent $head
+        }
+        if (-not $head) { return $Path }
+        $long = (Get-Item -LiteralPath $head -Force).FullName.TrimEnd('\', '/')
+        return $(if ($tail) { "$long\$tail" } else { $long })
+    } catch { return $Path }
+}
+
 # Push-Ort (R12c): aus dem Ordner einer Session legt der Pre-Push-Lauf deren ungestagte Arbeit weg. lead-push liegt im
 # Haupt-Checkout und steht detached auf dem Push-Stand.
 function Test-PushLocationRule([string]$Command, [string]$Cwd, [string]$MainRoot, [string]$SessionId, [string]$LeadId) {
     if (-not $MainRoot -or -not $SessionId -or -not $LeadId -or $SessionId -ne $LeadId) { return $null }
-    $lead = Resolve-GuardPath (Join-Path $MainRoot '.claude\worktrees\lead-push') $null
-    foreach ($d in (Get-PushDirs $Command $Cwd)) {
+    $lead = Get-GuardLongPath (Resolve-GuardPath (Join-Path $MainRoot '.claude\worktrees\lead-push') $null)
+    foreach ($raw in (Get-PushDirs $Command $Cwd)) {
+        $d = Get-GuardLongPath $raw
         if ($d -and ($d -ieq $lead -or $d.StartsWith("$lead\", [System.StringComparison]::OrdinalIgnoreCase))) { continue }
         return "PUSH-SPERRE: Push nur aus .claude/worktrees/lead-push: dort ``git checkout --detach <hash>``, dann pushen. Hier ($d) wuerde der Pre-Push-Lauf ungestagte Arbeit einer Session weglegen."
     }

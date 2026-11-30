@@ -69,6 +69,17 @@ Passes 'kein Push' (Test-PushLocationRule 'git -C C:\repo\.claude\worktrees\p2 s
 Passes 'git -c ist kein Ordner' (Test-PushLocationRule 'git -c core.x=1 push origin feat/x' $lp $main 'local_a' 'local_a')
 Passes 'nicht die Leitung (R12a zustaendig)' (Test-PushLocationRule 'git push origin feat/x' $main $main 'local_b' 'local_a')
 Passes 'ohne Leitungs-Datei offen' (Test-PushLocationRule 'git push origin feat/x' $main $main 'local_a' $null)
+# Kurzname (8.3) im Arbeitsordner, Langform im Haupt-Checkout (TEMP des CI-Runners): derselbe Ordner. Nur wo das Laufwerk Kurznamen fuehrt.
+$snRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('rule_guards_langer_name_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$snLead = Join-Path $snRoot '.claude\worktrees\lead-push'
+New-Item -ItemType Directory -Force $snLead | Out-Null
+try {
+    $snShort = ([string](cmd /c "for %I in (`"$snLead`") do @echo %~sI")).Trim()
+    if ($snShort -and $snShort.IndexOf('~') -ge 0) {
+        Passes 'Kurzname des lead-push-Ordners zaehlt als lead-push' (Test-PushLocationRule 'git push origin feat/x' $snShort $snRoot 'local_a' 'local_a')
+        Blocks 'Kurzname eines anderen Ordners bleibt gesperrt' (Test-PushLocationRule 'git push origin feat/x' (Split-Path -Parent $snShort) $snRoot 'local_a' 'local_a') 'PUSH-SPERRE'
+    } else { Write-Host '  [SKIP] Laufwerk ohne Kurznamen (8.3)' }
+} finally { Remove-Item -Recurse -Force $snRoot -ErrorAction SilentlyContinue }
 
 Write-Host '(4) Push auf main/Tag nur mit Owner-Vermerk'
 $hashOf = @{ 'HEAD' = 'a' * 40; 'main' = 'b' * 40; 'refs/tags/v1.0.0' = 'c' * 40; 'feat/x' = 'd' * 40 }

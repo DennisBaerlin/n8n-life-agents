@@ -217,7 +217,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/workflow_lint.ps1
         pass_filenames: false
-        files: ^(packages/|scripts/(build/|workflow_lint\.ps1$|lib/version_pins\.ps1$|lib/workflow_lint_show_list\.ps1$)|provisioning/provision\.sh$)
+        files: ^(packages/|scripts/(build/|workflow_lint\.ps1$|lib/version_pins\.ps1$|lib/workflow_lint_show_list\.ps1$|lib/lint_allowlist\.ps1$)|provisioning/provision\.sh$)
         stages: [manual]
 
       - id: locale-lint
@@ -228,7 +228,8 @@ repos:
         pass_filenames: false
         # Stufe manual: im Branch-Lauf nur, wenn eine Eingabe des Lints geaendert ist (Pakete, Installer-Texte, Umlaut-Helfer, Fixture, Lint selbst).
         # Voller Lauf: CI (--all-files).
-        files: ^(packages/|provisioning/|scripts/(build/lib/|build/umlaut_allowlist\.json|locale_lint\.ps1|dev/render_app_intro\.ps1)|tests/fixtures/app_view_model_v1\.json)
+        # read-ok: scripts/build -- lint_allowlist.ps1 liest dort nur scripts/build/locale_lint_allowlist.json (im Filter).
+        files: ^(packages/|provisioning/|scripts/(build/lib/|build/umlaut_allowlist\.json|build/locale_lint_allowlist\.json|lib/lint_allowlist\.ps1|locale_lint\.ps1|dev/render_app_intro\.ps1)|tests/fixtures/app_view_model_v1\.json)
         stages: [manual]
 
       - id: contract-lint
@@ -268,7 +269,8 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/cron_toggle_lint.ps1
         pass_filenames: false
-        files: ^(packages/|provisioning/lib/|scripts/cron_toggle_lint\.ps1$)
+        # read-ok: scripts/build -- lint_allowlist.ps1 liest dort nur scripts/build/cron_toggle_lint_allowlist.json (im Filter).
+        files: ^(packages/|provisioning/lib/|scripts/(cron_toggle_lint\.ps1|lib/lint_allowlist\.ps1|build/cron_toggle_lint_allowlist\.json)$)
 
       - id: core-literal-lint
         priority: 10
@@ -665,11 +667,12 @@ repos:
       - id: installer-shell-lint
         priority: 10
         # read-ok: provisioning, provisioning/desktop/* -- liest nur *.sh und *.tpl; das Muster nimmt desktop/ bei Regel (E) aus.
+        # read-ok: scripts/build -- lint_allowlist.ps1 liest dort nur scripts/build/installer_shell_lint_allowlist.json (im Filter).
         name: installer_shell_lint (only the minute runner takes or probes the update lock without waiting; every timer template is registered; exec without a program redirects only descriptors from 3 up; every executable installer script exports LANG and LC_ALL)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/installer_shell_lint.ps1
         pass_filenames: false
-        files: ^(provisioning/.*\.(sh|tpl)|scripts/installer_shell_lint\.ps1)$
+        files: ^(provisioning/.*\.(sh|tpl)|scripts/(installer_shell_lint\.ps1|lib/lint_allowlist\.ps1|build/installer_shell_lint_allowlist\.json))$
 
       - id: installer-shell-lint-test
         priority: 10
@@ -1447,6 +1450,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/inline_allowlist_lint.ps1
         pass_filenames: false
+        # read-ok: scripts, scripts/build, scripts/lib -- liest dort nur Lint-Skripte (*lint*.ps1), die der Filter trifft.
         files: ^scripts/(build/|lib/)?[^/]*lint[^/]*\.ps1$
 
       - id: lint-allowlist-check

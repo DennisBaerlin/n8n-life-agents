@@ -1701,7 +1701,7 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
                     $errors.Add("PLAN-VALIDATE: packages/$pkg/manifest.json advisors '$($p.Name)'.plan_validate_fn '$($p.Value.plan_validate_fn)' muss eine fn im eigenen Schema sein ($pkg.<fn>, lowercase) -- der Seeder ueberspringt die Zeile sonst (Boundary).")
                 }
             }
-            foreach ($fk in @('gaps_fn', 'readiness_fn', 'rollout_fn')) {
+            foreach ($fk in @('gaps_fn', 'readiness_fn', 'rollout_fn', 'ask_data_fn')) {
                 if ($p.Value.PSObject.Properties.Name -notcontains $fk) { continue }
                 $fv = [string]$p.Value.$fk
                 if ($fv -cnotmatch "^$([regex]::Escape($pkg))\.[a-z][a-z0-9_]*$") {   # -c: der DB-CHECK ist case-sensitiv
@@ -1709,6 +1709,16 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
                 }
                 if ($p.Value.plan_step -ne $true) {
                     $errors.Add("PLAN-STEP: packages/$pkg/manifest.json advisors '$($p.Name)'.$fk ohne plan_step=true -- wird nie gelesen (core.fn_advisor_plan_status kennt nur plan_step-Domains).")
+                }
+            }
+            # ask_data_fn: core.fn_handle_plan_cb ruft sie als (text topic, text ref, text chat_id) -> jsonb; eine andere Signatur
+            # faende to_regprocedure nicht, jeder Knopf bekaeme still "nichts mehr zu tun".
+            if ($p.Value.PSObject.Properties.Name -contains 'ask_data_fn') {
+                $askFn = [string]$p.Value.ask_data_fn
+                $askSql = (Get-ChildItem (Join-Path $pdir.FullName 'db') -Recurse -Filter '*.sql' -ErrorAction SilentlyContinue | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom) }) -join "`n"
+                $askCode = [regex]::Replace([regex]::Replace($askSql, '(?s)/\*.*?\*/', ' '), '(?m)--.*$', '')
+                if ($askCode -notmatch "(?is)CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+$([regex]::Escape($askFn))\s*\(\s*\w+\s+text\s*,\s*\w+\s+text\s*,\s*\w+\s+text\s*\)\s*RETURNS\s+jsonb\b") {
+                    $errors.Add("PLAN-STEP: packages/$pkg/manifest.json advisors '$($p.Name)'.ask_data_fn '$askFn' ist nicht als $askFn(text,text,text) RETURNS jsonb im Paket definiert -- der Berater-Knopf bekaeme nie Daten.")
                 }
             }
             foreach ($fk in @($script:HandoffFnArgs.Keys | Sort-Object)) {

@@ -73,6 +73,12 @@ ALTER TABLE core.advisors ADD COLUMN IF NOT EXISTS plan_step boolean NOT NULL DE
 ALTER TABLE core.advisors ADD COLUMN IF NOT EXISTS rollout_fn text;
 ALTER TABLE core.advisors DROP CONSTRAINT IF EXISTS advisors_rollout_fn_chk;
 ALTER TABLE core.advisors ADD CONSTRAINT advisors_rollout_fn_chk CHECK (rollout_fn IS NULL OR rollout_fn ~ '^[a-z][a-z0-9_]*\.fn_[a-z0-9_]+$');
+-- ask_data_fn = optionale Paket-fn(text topic, text ref, text chat_id) -> jsonb|NULL: Daten fuer den Berater-Knopf
+-- plan:ask:<domain>:<topic>:<ref> einer proaktiven Nachricht (core.fn_handle_plan_cb; to_regprocedure-Guard, dyn. EXECUTE,
+-- Fehler = NULL = "nichts mehr zu tun"); installer-geschrieben.
+ALTER TABLE core.advisors ADD COLUMN IF NOT EXISTS ask_data_fn text;
+ALTER TABLE core.advisors DROP CONSTRAINT IF EXISTS advisors_ask_data_fn_chk;
+ALTER TABLE core.advisors ADD CONSTRAINT advisors_ask_data_fn_chk CHECK (ask_data_fn IS NULL OR ask_data_fn ~ '^[a-z][a-z0-9_]*\.fn_[a-z0-9_]+$');
 ALTER TABLE core.advisors ADD COLUMN IF NOT EXISTS gaps_fn text;
 ALTER TABLE core.advisors ADD COLUMN IF NOT EXISTS readiness_fn text;
 DO $$ BEGIN

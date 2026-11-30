@@ -537,7 +537,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/case_abort_test.ps1
         pass_filenames: false
-        files: ^scripts/dev/(case_abort_test|test_n8n_state|hitl_gate_test|mock_route_test|real_ingress_test)\.ps1$|^scripts/infra_test\.ps1$
+        files: ^scripts/dev/(case_abort_test|test_n8n_state|hitl_gate_test|mock_route_test|real_ingress_test)\.ps1$|^scripts/(infra_test|n8n_test|e2e_test|multiturn_test|conversation_test)\.ps1$
 
       - id: paid-guard-test
         priority: 10
@@ -760,6 +760,14 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/size_lint_test.ps1
         pass_filenames: false
         files: ^scripts/(size_lint|dev/size_lint_test|lib/(test_common|ordinal))\.ps1$
+
+      - id: suite-cases-test
+        priority: 10
+        name: suite_cases_test (a case suite reads its part files x_cases_<part>.json, a foreign suite does not count, a duplicate id across files turns red; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/suite_cases_test.ps1
+        pass_filenames: false
+        files: ^scripts/(build/lib/agent_cases|dev/suite_cases_test|mock_lint|n8n_test|orch_test|e2e_test|multiturn_test|conversation_test|infra_test|monitor_probe|dev/(real_ingress|mock_route|cron_text)_test)\.ps1$
 
       - id: installer-shell-lint
         priority: 10

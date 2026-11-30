@@ -133,7 +133,9 @@ $script:AgentToolNames = @($wfDef.nodes | Where-Object { $_.name -like 'tool_*' 
 $script:WfNameById = @{}; foreach ($w in $wfList.data) { $script:WfNameById[[string]$w.id] = $w.name }
 
 $tcFile = if ([System.IO.Path]::IsPathRooted($CasesFile)) { $CasesFile } else { Join-Path $RepoRoot $CasesFile }
-$allCases = [System.IO.File]::ReadAllText($tcFile, $Utf8NoBom) | ConvertFrom-Json
+# Fall-Datei samt Teil-Dateien <name>_<teil>.json (Get-SuiteCases: doppelte id wirft)
+. "$PSScriptRoot\build\lib\agent_cases.ps1"
+$allCases = @(Get-SuiteCases $tcFile)
 $cases = @(if ($Id) { $allCases | Where-Object { $_.id -eq $Id } } else { $allCases })
 . "$PSScriptRoot\lib\date_placeholder.ps1"
 $cases = @($cases | ForEach-Object { Resolve-DatePlaceholderDeep -Obj $_ })   # {{date:+30d@2}} in task/Erwartung aufloesen
@@ -211,7 +213,7 @@ foreach ($tc in $cases) {
         Invoke-RestMethod -Uri $WebhookUrl -Method Post -Headers @{ $AuthHeader = $TEST_HARNESS_SECRET } `
             -TimeoutSec 8 -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) | Out-Null
     } catch {
-        if (-not ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) {
+        if (-not (Test-RestTimeout $_)) {
             Write-Host "    [FAIL] Webhook-POST fehlgeschlagen: $_" -ForegroundColor Red
             Write-Host "    DIAGNOSE: Harness aktiv? Header-Auth-Secret korrekt (X-Test-Auth)? URL: $WebhookUrl" -ForegroundColor Yellow
             $failed++; continue

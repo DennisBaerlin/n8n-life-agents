@@ -179,6 +179,8 @@
     { "file": "packages/finance/db/migrations/R__fn_import_stage_recurring.sql", "literal": "interval 2 months", "count": 1, "reason": "tech: Zielmonate des Import-Stagings = letzte 3 Monate (Maximum -2 Monate)" },
     { "file": "packages/finance/db/migrations/R__fn_insurance_fields.sql", "literal": "cmp 0.01", "count": 1, "reason": "tech: Rundungs-Toleranz Betragsvergleich 0,01 EUR" },
     { "file": "packages/finance/db/migrations/R__fn_interest_terms_reason.sql", "literal": "cmp 28", "count": 1, "reason": "law: Monatstag 1-28 (Schema-CHECK schedule_dom und posting_dom)" },
+    { "file": "packages/finance/db/migrations/R__fn_loan_runoff.sql", "literal": "cmp 8", "count": 1, "reason": "tech: Kaestchen-Reihe der Kredit-Nachricht hoechstens 8 Felder (eine Handy-Zeile)" },
+    { "file": "packages/finance/db/migrations/R__fn_loan_runoff.sql", "literal": "interval 100 years", "count": 1, "reason": "tech: Projektions-Horizont Tilgungsende 100 Jahre wie fn_loan_projected_payoff (Endlos-Schutz)" },
     { "file": "packages/finance/db/migrations/R__fn_match_household_holder.sql", "literal": "cmp 2", "count": 2, "reason": "tech: Token-Mindestlaenge 2 Zeichen bzw. gemeinsam = mind. 2 Personen" },
     { "file": "packages/finance/db/migrations/R__fn_pension_outlook.sql", "literal": "interval 13 months", "count": 1, "reason": "debt: Renteninformation gilt nach 13 Monaten als veraltet (DRV jaehrlich + Puffer); pruefen, kein Key" },
     { "file": "packages/finance/db/migrations/R__fn_plan_section_facts.sql", "literal": "cmp 6", "count": 1, "reason": "tech: Anzeige-Deckel 6 Fakten-Zeilen je Plan-Abschnitt" },

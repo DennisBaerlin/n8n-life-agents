@@ -279,7 +279,7 @@ foreach ($file in (Get-ChildItem $wfDirs -Filter '*.json')) {
 $budgetWays = @{
     drift_check = 'fn_advisor_review_evaluate'; review_register = 'fn_advisor_review_evaluate'
     reconcile_accounts = 'fn_proactive_claim'; remind_pension_statement = 'fn_proactive_claim'
-    remind_bank_end = 'fn_bank_end_claim'; remind_bank_todo = 'fn_bank_todo_claim'
+    remind_bank_end = 'fn_bank_end_claim'; remind_bank_todo = 'fn_bank_todo_claim'; remind_loan_end = 'fn_loan_end_claim'
     remind_missing_prices = 'fn_price_gap_claim'; onboarding_nudge = 'fn_onboarding_nudges_due'
     monitor_triggers = 'fn_monitor_evaluate'; plan_rollout = '"budget"'; advisor_resume = 'fn_advisor_resume_due'
 }

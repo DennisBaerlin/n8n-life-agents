@@ -51,6 +51,11 @@ $mk = @($lv.Keys | Where-Object { $_ -match '^m\[[^\]]*\]$' })[0]
 Assert 'Umzug: Eintrag mit zwei Texten, beide im entfernten Code' (Test-RatchetMoved $mk $lv "-    'upd_free' = 'p/doctor.sh'")
 Assert 'Umzug: nur einer der Texte entfernt = kein Umzug' (-not (Test-RatchetMoved $mk $lv "-    'upd_free' = 'x'"))
 Assert 'Umzug: nichts entfernt = kein Umzug' (-not (Test-RatchetMoved $mk $lv ''))
+Assert 'Umzug: Text nur als Teilwort (upd_free2) = kein Umzug' (-not (Test-RatchetMoved $mk $lv "    'upd_free2' = 'p/doctor.sh.bak'"))
+Assert 'Umzug: nackter Tabellen-Schluessel zaehlt' (Test-RatchetMoved $mk $lv "    upd_free = 'p/doctor.sh'")
+$rc = Get-RatchetRemovedCode @('--- a/x', "-    'a' = 'b'", "+    'a' = 'b'", "-    'c'")
+Assert 'Entfernt und wieder eingefuegt zaehlt nicht' ($rc -eq "    'c'")
+Assert 'Quellen einer Liste: nur ihr Lint' ((@(Get-RatchetLintSources 'scripts/build/privacy_lint_allowlist.json') -join ',') -eq 'scripts/privacy_lint.ps1,scripts/lib/privacy_lint_*.ps1' -and @(Get-RatchetLintSources 'tests/util/x_allowlist.json').Count -eq 0)  # lint-ignore: erfundener Pfad
 
 Write-Host '(2) Wegwerf-Repo: Sperre und Owner-Vermerk'
 $guard = Join-Path $PSScriptRoot '..\ratchet_guard.ps1'
@@ -127,6 +132,14 @@ try {
     Invoke-SandboxGit @('add', '.')
     $out = Invoke-Guard
     Assert 'Bestehende Datei, Eintrag ohne Code-Gegenstueck: rot' ($LASTEXITCODE -eq 1 -and $out -match 'neuer Eintrag: scripts/build/demo_lint_allowlist\.json -> leer\[name=e\.z\]')
+    Invoke-SandboxGit @('reset', '-q', '--hard')
+    Write-SandboxFile 'scripts/other_lint.ps1' "`$x = @('e.z')`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'fremd')
+    Write-SandboxFile 'scripts/other_lint.ps1' "`$x = @()`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Write-SandboxFile 'scripts/build/demo_lint_allowlist.json' ($moveJson -replace '"leer":\[\]', '"leer":[{"name":"e.z","reason":"r"}]')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard
+    Assert 'Aus einem fremden Skript entfernt: kein Umzug, rot' ($LASTEXITCODE -eq 1 -and $out -match 'leer\[name=e\.z\]')
 } finally {
     $ErrorActionPreference = $prevEap
     if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }

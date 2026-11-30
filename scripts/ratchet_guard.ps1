@@ -4,8 +4,9 @@
 # Eintrag braucht einen Owner-Vermerk decke fuer "<datei>#<eintrag>" (scripts/lib/owner_vermerk.ps1); die Meldung nennt den
 # fertigen Aufruf fuer die Leitung. Erst die Ursache loesen (Datei teilen, Fund beheben), anheben nur auf Owner-Wort.
 # Vergleich (scripts/lib/ratchet.ps1): Standard Index gegen HEAD (Commit-Hook); -Base/-Head vergleicht zwei Commits.
-# Umzug ist keine Anhebung: Ein Eintrag, dessen Texte derselbe Stand aus .ps1-Code entfernt (Inline-Liste -> JSON,
-# scripts/lib/lint_allowlist.ps1), zaehlt nicht; eine neue Datei nur, wenn jeder ihrer Eintraege so umzieht.
+# Umzug ist keine Anhebung: Ein Eintrag in scripts/build/<lint>_allowlist.json, dessen Texte derselbe Stand als Literale aus
+# dem Code des Lints entfernt (scripts/<lint>.ps1, scripts/lib/<lint>_*.ps1; nicht wieder eingefuegte Zeilen), zaehlt nicht;
+# eine neue Datei nur, wenn jeder ihrer Eintraege so umzieht (Leser: scripts/lib/lint_allowlist.ps1).
 # Ohne Haupt-Checkout-Vermerke (CI) zaehlt jedes Wachstum.
 #
 # Usage:  .\scripts\ratchet_guard.ps1                     # vorgemerkter Stand gegen HEAD
@@ -36,13 +37,16 @@ $listArgs = if ($Head) { @('ls-tree', '-r', '--name-only', $Head) } else { @('ls
 $files = @((Invoke-Git $listArgs) -split "`n" | Where-Object { $_ -match $pattern })
 $baseFiles = @((Invoke-Git @('ls-tree', '-r', '--name-only', $Base)) -split "`n" | Where-Object { $_ -match $pattern })
 
-# Zeilen, die derselbe Stand aus Skript-Code entfernt: Quelle umgezogener Inline-Ausnahmen (Test-RatchetMoved).
-$diffArgs = if ($Head) { @('diff', '-U0', $Base, $Head, '--', '*.ps1') } else { @('diff', '--cached', '-U0', $Base, '--', '*.ps1') }
-$removed = (@((Invoke-Git $diffArgs) -split "`n" | Where-Object { $_.StartsWith('-') -and -not $_.StartsWith('---') }) -join "`n")
-
 $open = 0; $approved = 0; $moved = 0
 foreach ($f in $files) {
     $newJson = if ($Head) { Invoke-Git @('show', "${Head}:$f") } else { Invoke-Git @('show', ":$f") }
+    # Code, den derselbe Stand aus dem Lint dieser Liste entfernt: Quelle umgezogener Inline-Ausnahmen (Test-RatchetMoved).
+    $removed = ''
+    $src = @(Get-RatchetLintSources $f)
+    if ($src.Count) {
+        $diffArgs = if ($Head) { @('diff', '-U0', $Base, $Head, '--') + $src } else { @('diff', '--cached', '-U0', $Base, '--') + $src }
+        $removed = Get-RatchetRemovedCode @((Invoke-Git $diffArgs) -split "`n")
+    }
     if ($baseFiles -notcontains $f) {
         # Neue Datei: frei nur, wenn sie Eintraege hat und jeder aus dem Skript-Code umzieht; sonst braucht sie den Vermerk.
         $nf = Get-RatchetNewFileElements $newJson

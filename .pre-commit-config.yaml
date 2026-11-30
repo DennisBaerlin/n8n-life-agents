@@ -1392,6 +1392,14 @@ repos:
         pass_filenames: false
         files: ^scripts/(build/|lib/)?[^/]*lint[^/]*\.ps1$
 
+      - id: lint-allowlist-check
+        priority: 10
+        name: lint_allowlist_check (a changed scripts/build/<lint>_allowlist.json runs its lint, a changed reader runs every lint with a list, plus the tests that copy such a lint into a throwaway repo)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lint_allowlist_check.ps1
+        pass_filenames: true
+        files: ^scripts/(build/[^/]+_lint_allowlist\.json|lib/lint_allowlist\.ps1)$
+
       - id: inline-allowlist-lint-test
         priority: 10
         name: inline_allowlist_lint_test (fixed-value exception list in a lint turns the lint red; empty collectors, lists read from JSON, other names, tests and non-lint scripts stay green; no Docker)

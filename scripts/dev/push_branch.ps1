@@ -28,7 +28,12 @@ $ErrorActionPreference = 'Stop'
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot '..\lib\substrate_reservations.ps1')
 
-function Stop-Refused([string]$why) { Write-Output "VERWEIGERT: $why"; exit 2 }
+# Haelt das Skript die Sperrdatei schon, gibt eine Verweigerung sie wieder frei.
+$script:heldLock = $null
+function Stop-Refused([string]$why) {
+    if ($script:heldLock) { Remove-Item -LiteralPath $script:heldLock -Force -ErrorAction SilentlyContinue }
+    Write-Output "VERWEIGERT: $why"; exit 2
+}
 
 # Native Aufrufe unter 'Continue': PS 5.1 macht Stderr sonst zum Abbruch, git schreibt Fortschritt nach Stderr.
 function Invoke-Native([string]$exe, [string[]]$argList) {
@@ -47,21 +52,31 @@ if (-not $StampScript) { $StampScript = Join-Path $PSScriptRoot '..\privacy_outg
 # Ein Push-Weg, ein Ort: gepusht wird nur aus <Haupt-Checkout>\.claude\worktrees\lead-push, losgeloest auf dem Branch-Kopf; dort
 # laufen die Pre-Push-Hooks. Aus dem Ordner einer Session wuerde der Pre-Push-Lauf deren ungestagte Arbeit beiseitelegen (dieselbe
 # Regel fuer git push: R12c in scripts/lib/rule_guards.ps1). Fehlt der Ordner, legt das Skript ihn an.
-$common = (Invoke-Native 'git' @('-C', $RepoDir, 'rev-parse', '--path-format=absolute', '--git-common-dir')).out | Select-Object -First 1
-if (-not $common) { Stop-Refused "$RepoDir ist kein git-Ordner." }
-$main = Split-Path -Parent ([IO.Path]::GetFullPath("$common".Trim()))
-$head = (Invoke-Native 'git' @('-C', $main, 'rev-parse', '--verify', '--quiet', "refs/heads/$Branch^{commit}")).out | Select-Object -First 1
-if (-not $head) { Stop-Refused "Branch '$Branch' gibt es lokal nicht." }
-$head = "$head".Trim()
+$gc = Invoke-Native 'git' @('-C', $RepoDir, 'rev-parse', '--path-format=absolute', '--git-common-dir')
+if ($gc.code -ne 0 -or -not $gc.out) { Stop-Refused "$RepoDir ist kein git-Ordner." }
+$main = Split-Path -Parent ([IO.Path]::GetFullPath("$($gc.out[0])".Trim()))
+$hv = Invoke-Native 'git' @('-C', $main, 'rev-parse', '--verify', '--quiet', "refs/heads/$Branch^{commit}")
+if ($hv.code -ne 0 -or -not $hv.out) { Stop-Refused "Branch '$Branch' gibt es lokal nicht." }
+$head = "$($hv.out[0])".Trim()
 $wt = [IO.Path]::GetFullPath((Join-Path $main '.claude\worktrees\lead-push'))
 
-foreach ($d in @($main, $wt)) {
-    if (Test-Path -LiteralPath (Join-Path $d '.claude\no_push.txt')) { Stop-Refused 'Push-Sperre liegt (.claude/no_push.txt); aufheben kann nur der Owner im Terminal.' }
+# Push-Sperre: im Haupt-Checkout, in lead-push, im Ordner des Aufrufers und in jedem Ordner, der den Branch ausgecheckt hat.
+$lockDirs = @($main, $wt, $RepoDir); $known = $false
+$wl = Invoke-Native 'git' @('-C', $main, 'worktree', 'list', '--porcelain')
+if ($wl.code -ne 0) { Stop-Refused "Worktree-Liste nicht lesbar: $($wl.out -join ' ')" }
+$cur = $null
+foreach ($l in $wl.out) {
+    if ($l -match '^worktree (.+)$') { $cur = [IO.Path]::GetFullPath($Matches[1]); if ($cur -eq $wt) { $known = $true } }
+    elseif ($l -eq "branch refs/heads/$Branch" -and $cur) { $lockDirs += $cur }
+}
+foreach ($d in $lockDirs) {
+    if ($d -and (Test-Path -LiteralPath (Join-Path $d '.claude\no_push.txt'))) { Stop-Refused "Push-Sperre liegt ($d\.claude\no_push.txt); aufheben kann nur der Owner im Terminal." }
 }
 
-$known = $false
-foreach ($l in (Invoke-Native 'git' @('-C', $main, 'worktree', 'list', '--porcelain')).out) {
-    if ($l -match '^worktree (.+)$' -and [IO.Path]::GetFullPath($Matches[1]) -eq $wt) { $known = $true }
+if ($known -and -not (Test-Path -LiteralPath $wt)) {
+    # Eingetragen, aber der Ordner fehlt (von Hand geloescht): Eintrag aufraeumen und neu anlegen.
+    [void](Invoke-Native 'git' @('-C', $main, 'worktree', 'prune'))
+    $known = $false
 }
 if (-not $known) {
     if (Test-Path -LiteralPath $wt) { Stop-Refused "$wt ist kein git-Worktree; Ordner pruefen und entfernen, dann neu aufrufen." }
@@ -69,18 +84,29 @@ if (-not $known) {
     if ($add.code -ne 0) { Stop-Refused "Push-Ordner lead-push nicht angelegt: $($add.out -join ' ')" }
 }
 
-$gitDir = ((Invoke-Native 'git' @('-C', $wt, 'rev-parse', '--absolute-git-dir')).out | Select-Object -First 1).Trim()
-$lock = Join-Path $gitDir 'push_branch.lock'
-if (Test-Path -LiteralPath $lock) {
-    $old = 0; [void][int]::TryParse(([IO.File]::ReadAllText($lock, $Utf8)).Trim(), [ref]$old)
-    if ($old -and (Get-Process -Id $old -ErrorAction SilentlyContinue)) { Stop-Refused "In lead-push laeuft schon ein Push (PID $old); erst dessen Ende abwarten." }
+$gd = Invoke-Native 'git' @('-C', $wt, 'rev-parse', '--absolute-git-dir')
+if ($gd.code -ne 0 -or -not $gd.out) { Stop-Refused "lead-push nicht lesbar: $($gd.out -join ' ')" }
+$lock = Join-Path "$($gd.out[0])".Trim() 'push_branch.lock'
+# Sperre atomar vor jedem Schritt in lead-push: Ein zweiter Aufruf darf den Ordner nicht unter einem laufenden Push umstellen.
+for ($try = 0; $try -lt 2 -and -not $script:heldLock; $try++) {
+    try {
+        $fs = [IO.File]::Open($lock, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+        try { $b = $Utf8.GetBytes("$PID"); $fs.Write($b, 0, $b.Length) } finally { $fs.Dispose() }
+        $script:heldLock = $lock
+    } catch [System.IO.IOException] {
+        $old = 0; [void][int]::TryParse(([IO.File]::ReadAllText($lock, $Utf8)).Trim(), [ref]$old)
+        if ($old -and (Get-Process -Id $old -ErrorAction SilentlyContinue)) { Stop-Refused "In lead-push laeuft schon ein Push (PID $old); erst dessen Ende abwarten." }
+        Remove-Item -LiteralPath $lock -Force -ErrorAction SilentlyContinue
+    }
 }
+if (-not $script:heldLock) { Stop-Refused 'Sperrdatei in lead-push nicht anlegbar.' }
 
-$dirty = @((Invoke-Native 'git' @('-C', $wt, 'status', '--porcelain', '--untracked-files=no')).out | Where-Object { $_.Trim() })
+$st = Invoke-Native 'git' @('-C', $wt, 'status', '--porcelain', '--untracked-files=no')
+if ($st.code -ne 0) { Stop-Refused "lead-push nicht lesbar: $($st.out -join ' ')" }
+$dirty = @($st.out | Where-Object { $_.Trim() })
 if ($dirty.Count) { Stop-Refused "Push-Ordner lead-push hat $($dirty.Count) uncommittete Aenderung(en); dort wird nie gearbeitet: pruefen, dann git -C $wt checkout -- ." }
 $co = Invoke-Native 'git' @('-C', $wt, 'checkout', '--detach', '--quiet', $head)
 if ($co.code -ne 0) { Stop-Refused "lead-push nicht auf $Branch gestellt: $($co.out -join ' ')" }
-
 Push-Location $wt
 try { $stamp = Invoke-Native (Get-Process -Id $PID).Path @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $StampScript, '-Check', '-Ref', $Branch, '-Remote', $Remote, '-DestRef', $Branch) }
 finally { Pop-Location }
@@ -107,13 +133,13 @@ if (-not $LogDir) { $LogDir = Join-Path ([IO.Path]::GetTempPath()) 'push_branch'
 New-Item -ItemType Directory -Force $LogDir | Out-Null
 $logFile = Join-Path $LogDir ('{0}-{1}.log' -f $slug, (Get-Date -Format 'yyyyMMdd-HHmmss'))
 
-[IO.File]::WriteAllText($lock, "$PID", $Utf8)
 try {
     Write-Output "Push $Branch ($($head.Substring(0, 12))) aus $wt nach $Remote; $envLine"
-    $push = Invoke-Native 'git' @('-C', $wt, 'push', $Remote, "refs/heads/${Branch}:refs/heads/$Branch")
+    # Genau den geprueften Stand: Der Branch kann waehrend der minutenlangen Pre-Push-Laeufe weiterwachsen.
+    $push = Invoke-Native 'git' @('-C', $wt, 'push', $Remote, "${head}:refs/heads/$Branch")
     [IO.File]::WriteAllLines($logFile, [string[]](@("# git push $Remote $Branch", "# $envLine", "# Exit $($push.code)") + $push.out), $Utf8)
 } finally {
-    Remove-Item -LiteralPath $lock -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $lock -Force -ErrorAction SilentlyContinue; $script:heldLock = $null
     if ($ownDb -and -not $KeepDb) {
         if (-not $DbDownScript) { $DbDownScript = Join-Path $PSScriptRoot '..\bootstrap_test_db.ps1' }
         $down = Invoke-Native (Get-Process -Id $PID).Path @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $DbDownScript, '-Down')

@@ -120,6 +120,26 @@ try {
     $r = Run-Push $repo @('-Branch', 'feat/probe', '-StampScript', $stampBad)
     Check '10_stempel_fehlt_verweigert' ($r.code -eq 2 -and $r.out -match 'Stempel' -and -not $r.gh) $r
 
+    Check '10b_sperre_nach_verweigerung_frei' (-not (Test-Path $lock)) $null
+
+    # 10c: lead-push eingetragen, Ordner von Hand geloescht -> neu angelegt, Push geht
+    Remove-Item -Recurse -Force $lp
+    $r = Run-Push $repo @('-Branch', 'feat/probe', '-NoRuns')
+    Check '10c_geloeschter_lead_push_neu_angelegt' ($r.code -eq 0 -and (Test-Path $lp)) $r
+
+    # 10d: Push-Sperre im Ordner, der den Branch ausgecheckt hat -> verweigert
+    $wtB = Join-Path $root 'wt-b'
+    Invoke-SandboxGit @('worktree', 'add', '-q', '-b', 'feat/b', $wtB) $repo
+    New-Item -ItemType Directory -Force (Join-Path $wtB '.claude') | Out-Null
+    $npB = Save (Join-Path $wtB '.claude\no_push.txt') 'gesperrt'
+    $r = Run-Push $repo @('-Branch', 'feat/b', '-NoRuns')
+    Check '10d_sperre_im_branch_ordner_verweigert' ($r.code -eq 2 -and $r.out -match 'Push-Sperre' -and -not (Remote-Has 'feat/b')) $r
+    Remove-Item $npB
+
+    # 10e: Aufruf ausserhalb von git -> verweigert mit Grund, kein Absturz
+    $r = Run-Push $root @('-Branch', 'feat/probe', '-NoRuns')
+    Check '10e_kein_git_ordner_verweigert' ($r.code -eq 2 -and $r.out -match 'kein git-Ordner') $r
+
     # 11: Push-Sperre -> verweigert
     New-Item -ItemType Directory -Force (Join-Path $repo '.claude') | Out-Null
     $np = Save (Join-Path $repo '.claude\no_push.txt') 'gesperrt'

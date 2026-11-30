@@ -74,8 +74,32 @@ function Test-RatchetMoved([string]$Key, [hashtable]$Leaves, [string]$Removed) {
     $tokens = @(Get-RatchetTokens $Key)
     foreach ($k in $Leaves.Keys) { if ($k.StartsWith("$Key.") -or $k.StartsWith("$Key[")) { $tokens += @(Get-RatchetTokens $k.Substring($Key.Length)) } }
     if (-not $tokens.Count) { return $false }
-    foreach ($t in $tokens) { if (-not $Removed.Contains($t)) { return $false } }
+    # Als Literal: in Anfuehrungszeichen oder als nackter Tabellen-Schluessel am Zeilenanfang, nicht irgendwo als Teilwort.
+    foreach ($t in $tokens) {
+        $lit = $Removed.Contains("'$t'") -or $Removed.Contains("`"$t`"") -or ($Removed -match ('(?m)^\s*' + [regex]::Escape($t) + '\s*='))
+        if (-not $lit) { return $false }
+    }
     return $true
+}
+
+# Entfernter Code, der einen Umzug in scripts/build/<lint>_allowlist.json belegen darf: nur aus dem Lint selbst
+# (scripts/<lint>.ps1, scripts/lib/<lint>_*.ps1), ohne das '-' davor, und ohne Zeilen, die derselbe Stand wieder einfuegt.
+# $DiffLines: Ausgabe von git diff -U0 ueber diese Dateien.
+function Get-RatchetRemovedCode([string[]]$DiffLines) {
+    $added = @{}
+    foreach ($l in $DiffLines) { if ($l.StartsWith('+') -and -not $l.StartsWith('+++')) { $k = $l.Substring(1); $added[$k] = 1 + [int]$added[$k] } }
+    $out = @()
+    foreach ($l in $DiffLines) {
+        if (-not $l.StartsWith('-') -or $l.StartsWith('---')) { continue }
+        $k = $l.Substring(1)
+        if ([int]$added[$k] -gt 0) { $added[$k]--; continue }
+        $out += $k
+    }
+    return ($out -join "`n")
+}
+function Get-RatchetLintSources([string]$JsonPath) {
+    if ($JsonPath -notmatch '^scripts/build/(.+)_allowlist\.json$') { return @() }
+    return @("scripts/$($Matches[1]).ps1", "scripts/lib/$($Matches[1])_*.ps1")
 }
 
 # Elemente einer neuen Datei: je Liste auf oberster Ebene ihre Elemente. Opaque = eine Eigenschaft mit Inhalt, die keine Liste von

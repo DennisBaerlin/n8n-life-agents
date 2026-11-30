@@ -18,6 +18,7 @@ on:
       - '**/*.Dockerfile'
       - 'scripts/ci_images.ps1'
       - 'scripts/lib/ci_images.ps1'
+      - 'scripts/ci/install_crane.sh'
       - '.github/workflows/**'
 
 permissions:
@@ -40,10 +41,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Login to ghcr.io (skopeo)
+      - name: crane (pinned) and login to ghcr.io
         env:
           GHCR_TOKEN: ${{ github.token }}
-        run: printf '%s' "$GHCR_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        run: |
+          bash scripts/ci/install_crane.sh "$RUNNER_TEMP/crane"
+          echo "$RUNNER_TEMP/crane" >> "$GITHUB_PATH"
+          printf '%s' "$GHCR_TOKEN" | "$RUNNER_TEMP/crane/crane" auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Derived image list
         shell: pwsh

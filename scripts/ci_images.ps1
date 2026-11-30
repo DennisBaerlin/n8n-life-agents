@@ -8,9 +8,9 @@
 #   ./scripts/ci_images.ps1 -Mirror -Owner <o>     # nur Workflow mirror-images.yml: kopiert, was fehlt oder veraltet ist
 #   ./scripts/ci_images.ps1 -Check -Owner <o>      # jeder Tag im Spiegel da, gepinnte mit genau dem Digest des Pins
 #   ./scripts/ci_images.ps1 -Preflight             # im Job nach hub_mirror.sh start: jedes gepinnte Abbild ueber den Spiegel da?
-# -Mirror/-Check brauchen skopeo und bash (auf den ubuntu-Runnern vorhanden) und eine Anmeldung an ghcr.io (skopeo login).
-# Kopie mit skopeo copy --all --preserve-digests: alle Plattformen, Index unveraendert, also gleicher Digest wie das Original
-# (docker buildx imagetools create baut den Index neu und darf den Digest aendern). Ungepinnte Abbilder werden ueber den Digest
+# -Mirror/-Check brauchen crane im PATH (scripts/ci/install_crane.sh) und eine Anmeldung an ghcr.io (crane auth login).
+# Kopie mit crane copy: alle Plattformen, Manifeste byte-genau, also gleicher Digest wie das Original. Nicht skopeo (1.20 will
+# manche OCI-Indizes umschreiben und scheitert an --preserve-digests) und nicht docker buildx imagetools create (baut den Index neu). Ungepinnte Abbilder werden ueber den Digest
 # kopiert, den Docker Hub fuer den Tag gerade nennt, und danach dagegen geprueft.
 # -Preflight fragt den Spiegel ueber den lokalen Umleiter (-MirrorUrl) nach jedem Pin. Fehlt einer, laeuft meist gerade
 # mirror-images.yml (Push mit neuem Pin startet ihn zugleich mit den Gates): warten bis -WaitSeconds, dann mit Namen abbrechen.
@@ -61,51 +61,42 @@ if ($Preflight) {
 if (-not $Owner) { throw '-Owner fehlt (oder GITHUB_REPOSITORY_OWNER).' }
 $prefix = Get-CiMirrorPrefix -Owner $Owner
 $fails = 0
-$tmp = Join-Path ([System.IO.Path]::GetTempPath()) "ci-images-$PID"
-New-Item -ItemType Directory -Force $tmp | Out-Null
 
-# Digest des Manifests (bei Mehr-Plattform-Abbildern des Index) an einer Adresse; $null, wenn es sie nicht gibt. Die Rohbytes
-# schreibt bash: eine PowerShell-Umleitung kodiert je nach Version um und aendert damit den Hash.
+# Digest des Manifests (bei Mehr-Plattform-Abbildern des Index) an einer Adresse; $null, wenn es sie nicht gibt. crane digest
+# fragt per HEAD (zaehlt bei Docker Hub nicht als Pull).
 function Get-RemoteDigest([string]$Ref) {
-    $raw = Join-Path $tmp 'raw.json'
-    & bash -c 'skopeo inspect --raw --retry-times 3 "docker://$1" > "$2" 2>/dev/null' _ $Ref $raw
-    if ($LASTEXITCODE -ne 0) { return $null }
-    $d = & skopeo manifest-digest $raw
-    if ($LASTEXITCODE -ne 0 -or -not $d) { throw "skopeo manifest-digest fuer $Ref fehlgeschlagen" }
+    $d = & crane digest $Ref 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $d) { return $null }
     return "$d".Trim()
 }
 
-try {
-    foreach ($i in $images) {
-        $tags = Get-CiMirrorTags -Image $i -All $images
-        $want = $i.Digest
-        if ($Mirror -and -not $want) {
-            $want = Get-RemoteDigest "docker.io/$($i.Repo):$($i.Tag)"
-            if (-not $want) { Write-Host "  [FAIL] $($i.Ref): Docker Hub kennt den Tag nicht" -ForegroundColor Red; $fails++; continue }
-        }
-        $source = "docker.io/$($i.Repo)@$want"
-        foreach ($t in $tags) {
-            $dest = "$prefix/$($i.Repo):$t"
-            $have = Get-RemoteDigest $dest
-            if ($Check) {
-                if (-not $have) { Write-Host "  [FAIL] $dest fehlt (Workflow mirror-images.yml starten)" -ForegroundColor Red; $fails++ }
-                elseif ($want -and $have -ne $want) { Write-Host "  [FAIL] $dest hat $have, gepinnt ist $want" -ForegroundColor Red; $fails++ }
-                else { Write-Host "  [ok] $dest $have" -ForegroundColor Green }
-                continue
-            }
-            if ($have -eq $want) { Write-Host "  [aktuell] $dest" -ForegroundColor DarkGray; $source = "$prefix/$($i.Repo)@$want"; continue }
-            Write-Host "  [kopiere] $source -> $dest" -ForegroundColor Cyan
-            & skopeo copy --all --preserve-digests --retry-times 3 --quiet "docker://$source" "docker://$dest"
-            if ($LASTEXITCODE -ne 0) { Write-Host "  [FAIL] Kopie nach $dest" -ForegroundColor Red; $fails++; continue }
-            $have = Get-RemoteDigest $dest
-            if ($have -ne $want) { Write-Host "  [FAIL] $dest hat nach der Kopie $have statt $want" -ForegroundColor Red; $fails++; continue }
-            Write-Host "  [ok] $dest $have" -ForegroundColor Green
-            # Weitere Tags desselben Digests aus dem Spiegel statt noch einmal von Docker Hub.
-            $source = "$prefix/$($i.Repo)@$want"
-        }
+foreach ($i in $images) {
+    $tags = Get-CiMirrorTags -Image $i -All $images
+    $want = $i.Digest
+    if ($Mirror -and -not $want) {
+        $want = Get-RemoteDigest "docker.io/$($i.Repo):$($i.Tag)"
+        if (-not $want) { Write-Host "  [FAIL] $($i.Ref): Docker Hub kennt den Tag nicht" -ForegroundColor Red; $fails++; continue }
     }
-} finally {
-    Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    $source = "docker.io/$($i.Repo)@$want"
+    foreach ($t in $tags) {
+        $dest = "$prefix/$($i.Repo):$t"
+        $have = Get-RemoteDigest $dest
+        if ($Check) {
+            if (-not $have) { Write-Host "  [FAIL] $dest fehlt (Workflow mirror-images.yml starten)" -ForegroundColor Red; $fails++ }
+            elseif ($want -and $have -ne $want) { Write-Host "  [FAIL] $dest hat $have, gepinnt ist $want" -ForegroundColor Red; $fails++ }
+            else { Write-Host "  [ok] $dest $have" -ForegroundColor Green }
+            continue
+        }
+        if ($have -eq $want) { Write-Host "  [aktuell] $dest" -ForegroundColor DarkGray; $source = "$prefix/$($i.Repo)@$want"; continue }
+        Write-Host "  [kopiere] $source -> $dest" -ForegroundColor Cyan
+        & crane copy $source $dest
+        if ($LASTEXITCODE -ne 0) { Write-Host "  [FAIL] Kopie nach $dest" -ForegroundColor Red; $fails++; continue }
+        $have = Get-RemoteDigest $dest
+        if ($have -ne $want) { Write-Host "  [FAIL] $dest hat nach der Kopie $have statt $want" -ForegroundColor Red; $fails++; continue }
+        Write-Host "  [ok] $dest $have" -ForegroundColor Green
+        # Weitere Tags desselben Digests aus dem Spiegel statt noch einmal von Docker Hub.
+        $source = "$prefix/$($i.Repo)@$want"
+    }
 }
 Write-Host ''
 if ($fails) { Write-Host "$fails Fehler." -ForegroundColor Red } else { Write-Host "Spiegel $prefix vollstaendig ($($images.Count) Abbilder)." -ForegroundColor Green }

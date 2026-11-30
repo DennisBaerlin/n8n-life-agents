@@ -26,8 +26,6 @@ set -euo pipefail
 : "${RUNNER_TEMP:?nur im Runner}"
 W="$RUNNER_TEMP/vm"
 mkdir -p "$W"
-CRANE_VERSION="${CRANE_VERSION:-v0.22.1}"
-CRANE_SHA256="${CRANE_SHA256:-0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0}"
 VM_DISK_GB="${VM_DISK_GB:-30}"
 VM_MEM="${VM_MEM:-10G}"
 VM_CPUS="${VM_CPUS:-4}"
@@ -81,10 +79,8 @@ step_registry() {
   git archive --format=tar HEAD provisioning packages .gitattributes \
     | docker build -q -f provisioning/compose/master.Dockerfile --build-arg RELEASE_TAG=v9.0.0 -t ci/master:ci -
   docker save -o "$RUNNER_TEMP/master.tar" ci/master:ci
-  mkdir -p "$RUNNER_TEMP/crane" "$RUNNER_TEMP/registry"
-  curl -fsSL "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz" -o "$RUNNER_TEMP/crane.tgz"
-  echo "${CRANE_SHA256}  $RUNNER_TEMP/crane.tgz" | sha256sum -c -
-  tar -xzf "$RUNNER_TEMP/crane.tgz" -C "$RUNNER_TEMP/crane" crane
+  mkdir -p "$RUNNER_TEMP/registry"
+  bash scripts/ci/install_crane.sh "$RUNNER_TEMP/crane"
   nohup "$RUNNER_TEMP/crane/crane" registry serve --address 127.0.0.1:5001 --disk "$RUNNER_TEMP/registry" > "$RUNNER_TEMP/crane.log" 2>&1 &
   local _
   for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:5001/v2/ >/dev/null 2>&1 && break; sleep 1; done

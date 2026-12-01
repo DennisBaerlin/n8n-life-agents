@@ -62,6 +62,51 @@
   },
   {
     "kind": "cron_text",
+    "id": "ctk22",
+    "name": "Konto knapp aus dem Waechter (ko) als Bild-Frage: Konto mit Kontoauszug faellt durch eine geplante Abbuchung unter den Puffer -> ein geschuetztes Foto (Vorlage progress) mit Was kann ich tun? (plan:ask), Plan-Hinweise abschalten, Als Text zeigen; keine Sammel-Meldung, weil der Punkt abgetrennt ist. Abtrennen, busy und Erstlauf: tests/db/core/test_fn_advisor_alert_prompts.sql",
+    "workflow": "agent.advisor.cron_drift_check",
+    "schedule_key": "drift_check",
+    "cron_enable": "drift_check",
+    "card_renderer": "on",
+    "recipient": "owner",
+    "reset_sql": [
+      "DELETE FROM core.notification_state WHERE source LIKE 'advisor:%';",
+      "DELETE FROM agent.chat_prompts WHERE status IN ('open', 'queued') OR kind = 'account_short';",
+      "DELETE FROM finance.recurring_payments WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctkac%');",
+      "DELETE FROM finance.bank_statements WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctkac%');",
+      "DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctkac%');",
+      "DELETE FROM finance.accounts WHERE name LIKE '__ctkac%';"
+    ],
+    "seed_sql": [
+      "INSERT INTO core.notification_state (source, key, state, last_fired_at) VALUES ('advisor:finance', '__first_run__', 'fired', now());",
+      "INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('__ctkac Giro', 'cash', 'EUR', 'active', 'Musterbank');",
+      "INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count, unmatched_out, unmatched_in) SELECT id, current_date - 35, current_date - 5, 0, 0, 'EUR', 0, 0, 0, 0 FROM finance.accounts WHERE name = '__ctkac Giro';",
+      "INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, first_payment_date, valid_from) SELECT '__ctkac Miete', id, -250, 'month', current_date + 3, current_date + 3 FROM finance.accounts WHERE name = '__ctkac Giro';"
+    ],
+    "expect_keys": [],
+    "expect_buttons": [
+      "finance.account_short.btn_what",
+      "core.advisor.btn_off",
+      "core.list.show_text"
+    ],
+    "expect_photos": {
+      "count": 1,
+      "texts": 0,
+      "data": [
+        "plan:ask:finance:account_short:",
+        "cron_off:drift_check",
+        "q:"
+      ]
+    },
+    "expect_sql": [
+      {
+        "sql": "SELECT count(*) FROM agent.chat_prompts WHERE kind = 'account_short' AND message_id IS NOT NULL",
+        "expect": "1"
+      }
+    ]
+  },
+  {
+    "kind": "cron_text",
     "id": "ctk02",
     "name": "Quartals-Bericht an den Owner (ko): Fußzeile + Knopf; Digest-Zeilen + Sprache ans Modell",
     "workflow": "agent.advisor.cron_review",

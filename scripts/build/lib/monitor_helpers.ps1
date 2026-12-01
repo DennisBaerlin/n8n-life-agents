@@ -73,3 +73,25 @@ if (typeof o.value !== 'number' || !isFinite(o.value)) return fail('value is not
 return mk({ ok: true, value: o.value, unit: String(o.unit || ''), as_of: String(o.as_of || ''), source_url: String(o.source_url || '') });
 "@
 }
+
+# JS-Funktion every(interval) fuer die Karten-Zeile "Pruefrhythmus": zerlegt "1 month" / "2 weeks" in Zahl + Einheit und waehlt
+# den Katalog-Text (jeden Monat / alle 2 Wochen). Alles, was nicht so aussieht, bleibt beim Rohtext (core.tpl.monitor_every),
+# damit eine unerwartete Eingabe nie eine leere Zeile ergibt. Die Keys stehen als Literale, damit der Build sie gegen den Katalog prueft.
+function Get-MonitorEveryJs {
+    @'
+const every = (iv) => {
+  const KEYS = {
+    hour:  ['core.tpl.monitor_every_hour_one', 'core.tpl.monitor_every_hour_many'],
+    day:   ['core.tpl.monitor_every_day_one', 'core.tpl.monitor_every_day_many'],
+    week:  ['core.tpl.monitor_every_week_one', 'core.tpl.monitor_every_week_many'],
+    month: ['core.tpl.monitor_every_month_one', 'core.tpl.monitor_every_month_many'],
+    year:  ['core.tpl.monitor_every_year_one', 'core.tpl.monitor_every_year_many'],
+  };
+  const m = /^\s*(\d{1,4})\s*(hour|day|week|month|year)s?\s*$/i.exec(String(iv || ''));
+  if (!m) return { kind: 'tpl', value: 'core.tpl.monitor_every', params: { interval: iv } };
+  const n = Number(m[1]);
+  const k = KEYS[m[2].toLowerCase()];
+  return n === 1 ? { kind: 'tpl', value: k[0], params: {} } : { kind: 'tpl', value: k[1], params: { n: n } };
+};
+'@
+}

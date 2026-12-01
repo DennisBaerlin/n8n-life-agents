@@ -95,6 +95,7 @@ function Build-SetMonitorTrigger {
   try { p = $('Probe (validate)').item.json; } catch (e) { p = null; }
   const cut = (x) => { const v = String(x || ''); return v.slice(0, 200) + (v.length > 200 ? '…' : ''); };
   const unit = (u) => (u ? ' ' + u : '');
+  __EVERY_FN__
   const L = [];
   L.push({ label: 'core.label.trigger', kind: 'tpl', value: 'core.tpl.monitor_trigger_ref',
     params: { label: s.label, domain: $('Resolve domain').item.json.domain,
@@ -106,7 +107,7 @@ function Build-SetMonitorTrigger {
   add(s.drawdown_pct, { label: 'core.label.new_drawdown', kind: 'tpl', value: 'core.tpl.percent', params: { pct: s.drawdown_pct } });
   add(s.due_date, { label: 'core.label.new_due', kind: 'date', value: $('Resolve trigger').item.json.due_resolved || s.due_date });
   add(s.warn_days_before, { label: 'core.label.warn_before', kind: 'tpl', value: 'core.tpl.days', params: { days: s.warn_days_before } });
-  add(s.check_interval, { label: 'core.label.new_check_interval', kind: 'tpl', value: 'core.tpl.monitor_every', params: { interval: s.check_interval } });
+  add(s.check_interval, Object.assign({ label: 'core.label.new_check_interval' }, every(s.check_interval)));
   add(s.expected_unit, { label: 'core.label.unit', kind: 'text', value: s.expected_unit });
   add(s.min_plausible || s.max_plausible, { label: 'core.label.plausible', kind: 'tpl', value: 'core.tpl.range',
     params: { min: s.min_plausible || '-', max: s.max_plausible || '-' } });
@@ -130,7 +131,7 @@ function Build-SetMonitorTrigger {
   return L;
 })()
 '@
-    $summary = New-HitlSummary -Pos @(2300, 0) -Title 'core.hitl.set_monitor_trigger' -LinesExpr $linesExpr.Trim()
+    $summary = New-HitlSummary -Pos @(2300, 0) -Title 'core.hitl.set_monitor_trigger' -LinesExpr $linesExpr.Replace('__EVERY_FN__', (Get-MonitorEveryJs)).Trim()
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(2480, 0) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })

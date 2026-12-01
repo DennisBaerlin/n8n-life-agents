@@ -20,7 +20,7 @@ function Build-CreateMonitorTrigger {
         'comparator', 'threshold_value', 'drawdown_pct',
         'due_date', 'warn_days_before',
         'expected_unit', 'min_plausible', 'max_plausible', 'max_jump_pct',
-        'check_interval', 'action_note', 'first_check'
+        'check_interval', 'action_note', 'first_check', 'proposal_reason'
     )
 
     # E2E-Sentinel-Switch (ein Switch fuer alle Binder; fn_clear_e2e_data raeumt die Domain)
@@ -87,9 +87,10 @@ function Build-CreateMonitorTrigger {
   const methodKey = (['web_search', 'sql', 'none'].includes(m) ? 'core' : (PKG[m] || 'core')) + '.monitor_method.' + m;
   const cut = (x) => { const v = String(x || ''); return v.slice(0, 200) + (v.length > 200 ? '…' : ''); };
   const unit = (u) => (u ? ' ' + u : '');
+  __EVERY_FN__
   const L = [];
   L.push({ label: 'core.label.label', kind: 'text', value: s.label });
-  L.push({ label: 'core.label.domain', kind: 'text', value: $('Resolve domain').item.json.domain });
+  if ($('Resolve domain').item.json.domain !== 'general') L.push({ label: 'core.label.domain', kind: 'text', value: $('Resolve domain').item.json.domain });
   L.push({ label: 'core.label.type', kind: 'enum', enum: 'core.enum.trigger_type', value: s.trigger_type });
   if (s.trigger_type === 'threshold') L.push({ label: 'core.label.condition', kind: 'tpl', value: 'core.tpl.monitor_threshold',
     params: { op: (s.comparator === 'lte' ? '<=' : '>='), value: s.threshold_value, unit: unit(s.expected_unit) } });
@@ -100,7 +101,7 @@ function Build-CreateMonitorTrigger {
     ? { label: 'core.label.due', kind: 'tpl', value: 'core.tpl.monitor_due_warn',
         params: { date: { kind: 'date', value: p.due_resolved }, days: s.warn_days_before } }
     : { label: 'core.label.due', kind: 'date', value: p.due_resolved });
-  L.push({ label: 'core.label.check_interval', kind: 'tpl', value: 'core.tpl.monitor_every', params: { interval: s.check_interval } });
+  L.push(Object.assign({ label: 'core.label.check_interval' }, every(s.check_interval)));
   if (p.first_resolved) L.push({ label: 'core.label.first_check', kind: 'date', value: p.first_resolved });
   L.push({ label: 'core.label.source', kind: 'key', value: methodKey, fallback: m });
   if (m === 'web_search') L.push({ label: 'core.label.prompt_start', kind: 'text', value: '"' + cut(s.acquisition_prompt) + '"' });
@@ -117,13 +118,18 @@ function Build-CreateMonitorTrigger {
             params: { value: p.probe_value, unit: unit(p.probe_unit), source: p.probe_source, asof: p.probe_as_of || '' } }
         : { label: 'core.label.probe', kind: 'text', value: String(p.probe_value) + unit(p.probe_unit) }));
   }
+  if (s.proposal_reason) L.push({ label: 'core.label.reason', kind: 'text', value: cut(s.proposal_reason) });
   L.push({ label: 'core.label.action_on_fire', kind: 'text', value: s.action_note });
-  L.push({ kind: 'note', value: 'core.note.monitor_full_text' });
+  L.push({ kind: 'note', value: (s.proposal_reason ? 'core.note.monitor_proposal' : 'core.note.monitor_full_text') });
   return L;
 })()
 '@
-    $linesExpr = $linesExpr.Replace('__PKG_METHODS__', $MonitorMethodPkgJson).Trim()
-    $summary = New-HitlSummary -Pos @(2060, 0) -Title 'core.hitl.create_monitor_trigger' -LinesExpr $linesExpr
+    $linesExpr = $linesExpr.Replace('__PKG_METHODS__', $MonitorMethodPkgJson).Replace('__EVERY_FN__', (Get-MonitorEveryJs)).Trim()
+    # Vorschlags-Karte (proposal_reason gesetzt): eigener Titel; Wiederhol-Sperre aus festen Feldern, nie aus dem Text, den das
+    # Modell je Aufruf neu formuliert (sonst greift die Sperre nach "Abbrechen" nicht). Ohne Vorschlag gilt der Hash der Karte.
+    $titleExpr = "`$('Start').item.json.proposal_reason ? 'core.hitl.create_monitor_proposal' : 'core.hitl.create_monitor_trigger'"
+    $repeatExpr = "`$('Start').item.json.proposal_reason ? [`$('Start').item.json.label, `$('Start').item.json.trigger_type, `$('Start').item.json.check_interval, `$('Probe (validate)').item.json.first_resolved || '', `$('Probe (validate)').item.json.due_resolved || ''].join('|') : ''"
+    $summary = New-HitlSummary -Pos @(2060, 0) -Title 'core.hitl.create_monitor_trigger' -TitleKeyExpr $titleExpr -RepeatKey $repeatExpr -LinesExpr $linesExpr
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(2240, 0) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })

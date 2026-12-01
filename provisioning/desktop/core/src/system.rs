@@ -109,26 +109,17 @@ pub fn parse_df_free_gb(df: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// Eine PowerShell-Abfrage, Antwort als JSON. Nur lesen.
-pub const WIN_QUERY: &str = "$o=Get-CimInstance Win32_OperatingSystem; $c=Get-CimInstance Win32_ComputerSystem; \
-$d=Get-CimInstance Win32_LogicalDisk -Filter \"DeviceID='$env:SystemDrive'\"; $p=Get-CimInstance Win32_Processor | Select-Object -First 1; \
-$b=@(Get-CimInstance Win32_Battery); $s=Get-Service LanmanServer -ErrorAction SilentlyContinue; \
-[pscustomobject]@{build=[int]$o.BuildNumber; caption=[string]$o.Caption; ram=[int64]$c.TotalPhysicalMemory; free=[int64]$d.FreeSpace; \
-virt=[bool]$p.VirtualizationFirmwareEnabled; hypervisor=[bool]$c.HypervisorPresent; battery=($b.Count -gt 0); \
-on_battery=(@($b | Where-Object { $_.BatteryStatus -eq 1 }).Count -gt 0); lanman=[string]$s.Status} | ConvertTo-Json -Compress";
-
+/// WMI-Werte (`win::system`), nur lesen. Ohne Antwort bleiben alle Werte 0 bzw. aus: die Prüfung stoppt dann, statt
+/// still grün zu sein.
 fn check_windows(host: &dyn Host) -> SystemReport {
-    let raw = out(host, "powershell.exe", &["-NoProfile", "-NonInteractive", "-Command", WIN_QUERY]).unwrap_or_default();
-    let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
-    let num = |k: &str| v.get(k).and_then(|x| x.as_i64()).unwrap_or(0).max(0) as u64;
-    let flag = |k: &str| v.get(k).and_then(|x| x.as_bool()).unwrap_or(false);
-    let build = num("build") as u32;
-    let ram_gb = (num("ram") + (1 << 29)) / (1 << 30); // gerundet: 7,9 GB Anzeige = 8 GB verbaut
-    let free_gb = num("free") / (1 << 30);
+    let s = host.win_system().unwrap_or_default();
+    let build = s.build;
+    let ram_gb = (s.ram + (1 << 29)) / (1 << 30); // gerundet: 7,9 GB Anzeige = 8 GB verbaut
+    let free_gb = s.free / (1 << 30);
     // Läuft Hyper-V schon, meldet die Firmware-Abfrage „aus“; dann ist Virtualisierung trotzdem da.
-    let virt = flag("virt") || flag("hypervisor");
+    let virt = s.virt || s.hypervisor;
     let wsl = host.run("wsl.exe", &args(&["--status"])).map(|o| o.success()).unwrap_or(false);
-    let lanman = v.get("lanman").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let lanman = s.lanman;
     let checks = vec![
         check("os-version", build >= MIN_WIN_BUILD, true, build, MIN_WIN_BUILD),
         check("ram", ram_gb >= MIN_RAM_GB_WIN, true, ram_gb, MIN_RAM_GB_WIN),
@@ -137,16 +128,15 @@ fn check_windows(host: &dyn Host) -> SystemReport {
         // Fehlt WSL, richtet der Docker-Installer es ein; danach braucht Windows einen Neustart.
         check("wsl", wsl, false, wsl, true),
         check("lanman-server", lanman.is_empty() || lanman == "Running", false, &lanman, "Running"),
-        check("power-source", !flag("on_battery"), false, if flag("on_battery") { "battery" } else { "ac" }, "ac"),
+        check("power-source", !s.on_battery, false, if s.on_battery { "battery" } else { "ac" }, "ac"),
     ];
-    let caption = v.get("caption").and_then(|x| x.as_str()).unwrap_or("").to_string();
     SystemReport {
         os: Os::Windows,
         arch: host.arch(),
-        os_version: format!("{caption} ({build})"),
+        os_version: format!("{} ({build})", s.caption),
         ram_gb,
         free_gb,
-        laptop: flag("battery"),
+        laptop: s.battery,
         checks,
     }
 }
@@ -177,7 +167,7 @@ pub fn install_location(os: Os, exe_path: &str) -> Location {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::host::{CmdOut, FakeHost};
+    use crate::host::{CmdOut, FakeHost, WinSystem};
 
     const DF: &str = "Filesystem     1024-blocks      Used Available Capacity iused ifree %iused  Mounted on\n/dev/disk3s5    482797652 210000000 251658240    46% 1 2 0%   /System/Volumes/Data\n";
 
@@ -247,24 +237,45 @@ mod tests {
         assert_eq!(parse_df_free_gb(""), 0);
     }
 
-    fn win(json: &str, wsl_ok: bool) -> FakeHost {
-        FakeHost::windows()
-            .on(&format!("powershell.exe -NoProfile -NonInteractive -Command {WIN_QUERY}"), CmdOut::ok(json))
-            .on("wsl.exe --status", if wsl_ok { CmdOut::ok("") } else { CmdOut::fail(1, "") })
+    fn win(s: WinSystem, wsl_ok: bool) -> FakeHost {
+        let mut h = FakeHost::windows().on("wsl.exe --status", if wsl_ok { CmdOut::ok("") } else { CmdOut::fail(1, "") });
+        h.win_sys = Some(s);
+        h
+    }
+    fn home_pc() -> WinSystem {
+        WinSystem {
+            build: 26100,
+            caption: "Microsoft Windows 11 Home".into(),
+            ram: 17_079_074_816,
+            free: 107_374_182_400,
+            virt: false,
+            hypervisor: true,
+            battery: false,
+            on_battery: false,
+            lanman: "Running".into(),
+        }
     }
 
     #[test]
     fn windows_home_pc_passes_with_hyperv_running() {
-        let j = r#"{"build":26100,"caption":"Microsoft Windows 11 Home","ram":17079074816,"free":107374182400,"virt":false,"hypervisor":true,"battery":false,"on_battery":false,"lanman":"Running"}"#;
-        let r = check_system(&win(j, true));
+        let r = check_system(&win(home_pc(), true));
         assert!(!r.blocked(), "{:?}", r.checks);
-        assert_eq!(r.ram_gb, 16);
+        assert_eq!((r.ram_gb, r.free_gb, r.os_version.as_str()), (16, 100, "Microsoft Windows 11 Home (26100)"));
     }
 
     #[test]
     fn windows_8gb_shown_as_7_9_still_counts_as_8() {
-        let j = r#"{"build":19045,"caption":"Microsoft Windows 10 Pro","ram":8480000000,"free":53687091200,"virt":true,"hypervisor":false,"battery":true,"on_battery":false,"lanman":"Running"}"#;
-        let r = check_system(&win(j, false));
+        let s = WinSystem {
+            build: 19045,
+            caption: "Microsoft Windows 10 Pro".into(),
+            ram: 8_480_000_000,
+            free: 53_687_091_200,
+            virt: true,
+            hypervisor: false,
+            battery: true,
+            ..home_pc()
+        };
+        let r = check_system(&win(s, false));
         assert_eq!(r.ram_gb, 8);
         assert_eq!(level(&r, "ram"), Level::Ok);
         assert_eq!(level(&r, "wsl"), Level::Hint);
@@ -273,13 +284,26 @@ mod tests {
 
     #[test]
     fn windows_old_build_and_no_virtualization_stop() {
-        let j = r#"{"build":19044,"caption":"Microsoft Windows 10 Home","ram":17079074816,"free":107374182400,"virt":false,"hypervisor":false,"battery":false,"on_battery":false,"lanman":"Stopped"}"#;
-        let r = check_system(&win(j, true));
+        let s = WinSystem { build: 19044, hypervisor: false, lanman: "Stopped".into(), ..home_pc() };
+        let r = check_system(&win(s, true));
         assert_eq!(level(&r, "os-version"), Level::Stop);
         assert_eq!(level(&r, "virtualization"), Level::Stop);
         assert_eq!(level(&r, "lanman-server"), Level::Hint);
     }
 
+    #[test]
+    fn windows_on_battery_and_missing_server_service() {
+        let s = WinSystem { battery: true, on_battery: true, lanman: String::new(), ..home_pc() };
+        let r = check_system(&win(s, true));
+        assert_eq!(level(&r, "power-source"), Level::Hint);
+        assert_eq!(level(&r, "lanman-server"), Level::Ok, "ohne den Dienst kein Hinweis");
+    }
+
+    #[test]
+    fn windows_unreadable_values_never_pass_silently() {
+        let r = check_system(&FakeHost::windows());
+        assert!(r.blocked(), "Ohne WMI darf die Prüfung nicht grün sein");
+    }
     #[test]
     fn location_of_the_app() {
         assert_eq!(install_location(Os::Mac, "/Volumes/lifeagents/lifeagents.app/Contents/MacOS/lifeagents"), Location::FromDiskImage);

@@ -1,5 +1,6 @@
 //! Kern der Start-App: Prüfungen und kleine, einzeln testbare Änderungs-Schritte. Kennt kein Tauri und
-//! kein Fenster; jede Berührung des Systems läuft über `host::Host` (Tests: `host::FakeHost`).
+//! kein Fenster; jede Berührung des Systems läuft über `host::Host` (Tests: `host::FakeHost`). Die
+//! Windows-Funktionen hinter `Host` stehen in `win`, dem einzigen Modul mit `unsafe`-Code.
 //!
 //! Prüfliste des Plans → Modul: Nr. 1/3 `system`, Nr. 2/18 `journal`, Nr. 4/5 `detect`, Nr. 6/7/16
 //! `inventory`, Nr. 8 `changes`, Nr. 15 `power`, Nr. 17 `uninstall`. Docker-Aufrufe nur über `docker`.
@@ -27,6 +28,8 @@ pub mod suggest;
 pub mod system;
 pub mod texts;
 pub mod uninstall;
+#[cfg(windows)]
+mod win;
 
 /// Alle Quellen der Bibliothek, für Tests, die über den ganzen Code wachen (z. B. keine Sicherheits-Einstellung).
 #[cfg(test)]
@@ -56,6 +59,7 @@ pub(crate) fn all_sources() -> Vec<(&'static str, &'static str)> {
         ("system.rs", include_str!("system.rs")),
         ("texts.rs", include_str!("texts.rs")),
         ("uninstall.rs", include_str!("uninstall.rs")),
+        ("win.rs", include_str!("win.rs")),
     ]
 }
 

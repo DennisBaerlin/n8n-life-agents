@@ -51,6 +51,43 @@ impl CmdOut {
 pub const TOO_BIG: &str = "too-big";
 pub const UNREADABLE_FILE: &str = "unreadable";
 
+/// Ende eines Programms, das mit Benutzerkontensteuerung lief (`win_run_elevated`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Elevated {
+    /// Exit-Code des Programms.
+    Exited(u32),
+    /// Der Nutzer hat den UAC-Dialog abgebrochen (ERROR_CANCELLED, unabhängig von der Sprache von Windows).
+    Cancelled,
+}
+
+/// Authenticode-Prüfung einer Datei (`win_signature`). `trust` ist die Antwort von `WinVerifyTrust` (0 = gültig,
+/// Kette vertrauenswürdig, nichts gesperrt); `org` das Feld O= im Zertifikat des Unterzeichners, nur bei `trust == 0`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WinSignature {
+    pub trust: i32,
+    pub org: Option<String>,
+}
+
+/// Rohwerte der Rechner-Prüfung unter Windows (WMI, Namen wie die Felder dort); gerechnet wird in `system.rs`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WinSystem {
+    /// `Win32_OperatingSystem.BuildNumber`, `.Caption`
+    pub build: u32,
+    pub caption: String,
+    /// `Win32_ComputerSystem.TotalPhysicalMemory` in Bytes
+    pub ram: u64,
+    /// `Win32_LogicalDisk.FreeSpace` des System-Laufwerks in Bytes
+    pub free: u64,
+    /// `Win32_Processor.VirtualizationFirmwareEnabled`, `Win32_ComputerSystem.HypervisorPresent`
+    pub virt: bool,
+    pub hypervisor: bool,
+    /// Ein `Win32_Battery` vorhanden; einer davon mit `BatteryStatus` 1 (entlädt)
+    pub battery: bool,
+    pub on_battery: bool,
+    /// `Win32_Service.State` von LanmanServer, leer ohne den Dienst
+    pub lanman: String,
+}
+
 pub trait Host {
     fn os(&self) -> Os;
     fn arch(&self) -> Arch;
@@ -93,6 +130,27 @@ pub trait Host {
     fn peer_cert_der(&self, host: &str, port: u16, timeout: std::time::Duration) -> Option<Vec<u8>>;
     /// Rückwärts-Namensauflösung (PTR) von `ip` direkt bei `server` (dem Router), eine UDP-Anfrage (`dns.rs`).
     fn dns_ptr(&self, server: std::net::SocketAddr, ip: std::net::Ipv4Addr, timeout: std::time::Duration) -> Option<String>;
+
+    // Windows-Funktionen direkt, ohne PowerShell (Familien haben kein pwsh, Windows PowerShell 5.1 nutzt das Projekt
+    // entfernt). Echte Umsetzung in `win.rs`; auf anderen Systemen `Err`/`None`.
+
+    /// `program` mit Benutzerkontensteuerung starten und auf das Ende warten. `params` ist die fertige, gequotete
+    /// Argument-Zeile (`admin::win_admin_params`).
+    fn win_run_elevated(&self, program: &str, params: &str) -> Result<Elevated, String>;
+    /// Text in die Zwischenablage, markiert gegen Zwischenablage-Verlauf und Abgleich mit anderen Geräten.
+    fn win_clipboard_set_secret(&self, text: &str) -> Result<(), String>;
+    /// Zwischenablage leeren, wenn dort noch genau `text` steht (sonst nichts ändern).
+    fn win_clipboard_clear_if(&self, text: &str) -> Result<(), String>;
+    /// Authenticode-Unterschrift einer Datei mit Sperrprüfung und Herausgeber.
+    fn win_signature(&self, path: &str) -> Result<WinSignature, String>;
+    /// Eigene IPv4-Adresse und Router des ersten aktiven Adapters mit Standard-Gateway.
+    fn win_default_route(&self) -> Option<(std::net::Ipv4Addr, std::net::Ipv4Addr)>;
+    /// Voller Name des angemeldeten lokalen Kontos.
+    fn win_user_fullname(&self) -> Option<String>;
+    /// Sprache der Windows-Oberfläche als Locale-Name, z. B. `de-DE`.
+    fn win_ui_language(&self) -> Option<String>;
+    /// Rohwerte für die Rechner-Prüfung (`None`: WMI nicht erreichbar).
+    fn win_system(&self) -> Option<WinSystem>;
 }
 
 /// TLS nur zum Lesen des Zertifikats. Bewusst ohne Prüfung: Die FritzBox zeigt im Heimnetz ein selbst signiertes
@@ -360,7 +418,64 @@ impl Host for RealHost {
     fn dns_ptr(&self, server: std::net::SocketAddr, ip: std::net::Ipv4Addr, timeout: std::time::Duration) -> Option<String> {
         crate::dns::ptr_lookup(server, ip, timeout)
     }
+    fn win_run_elevated(&self, program: &str, params: &str) -> Result<Elevated, String> {
+        #[cfg(windows)]
+        return crate::win::run_elevated(program, params);
+        #[cfg(not(windows))]
+        return Err(format!("{program} {params}: {NOT_WINDOWS}"));
+    }
+    fn win_clipboard_set_secret(&self, text: &str) -> Result<(), String> {
+        #[cfg(windows)]
+        return crate::win::clipboard_set_secret(text);
+        #[cfg(not(windows))]
+        return {
+            let _ = text;
+            Err(NOT_WINDOWS.into())
+        };
+    }
+    fn win_clipboard_clear_if(&self, text: &str) -> Result<(), String> {
+        #[cfg(windows)]
+        return crate::win::clipboard_clear_if(text);
+        #[cfg(not(windows))]
+        return {
+            let _ = text;
+            Err(NOT_WINDOWS.into())
+        };
+    }
+    fn win_signature(&self, path: &str) -> Result<WinSignature, String> {
+        #[cfg(windows)]
+        return crate::win::signature(path);
+        #[cfg(not(windows))]
+        return Err(format!("{path}: {NOT_WINDOWS}"));
+    }
+    fn win_default_route(&self) -> Option<(std::net::Ipv4Addr, std::net::Ipv4Addr)> {
+        #[cfg(windows)]
+        return crate::win::default_route();
+        #[cfg(not(windows))]
+        return None;
+    }
+    fn win_user_fullname(&self) -> Option<String> {
+        #[cfg(windows)]
+        return crate::win::user_fullname();
+        #[cfg(not(windows))]
+        return None;
+    }
+    fn win_ui_language(&self) -> Option<String> {
+        #[cfg(windows)]
+        return crate::win::ui_language();
+        #[cfg(not(windows))]
+        return None;
+    }
+    fn win_system(&self) -> Option<WinSystem> {
+        #[cfg(windows)]
+        return crate::win::system();
+        #[cfg(not(windows))]
+        return None;
+    }
 }
+
+#[cfg(not(windows))]
+const NOT_WINDOWS: &str = "nur unter Windows";
 
 /// Windows-Werkzeuge wie `wsl.exe -l` schreiben UTF-16; alles andere ist UTF-8.
 pub fn decode(bytes: &[u8]) -> String {
@@ -429,6 +544,17 @@ pub struct FakeHost {
     pub ptr_asked: RefCell<Vec<String>>,
     pub busy_ports: BTreeSet<u16>,
     pub clock: u64,
+    /// Antwort je UAC-Start, Schlüssel „Programm Argument-Zeile“; jeder Start steht als `runas <Schlüssel>` in `calls`.
+    pub elevated: RefCell<BTreeMap<String, Elevated>>,
+    /// Inhalt der Windows-Zwischenablage; `clipboard_locked`: jeder Zugriff scheitert (anderes Programm hält sie).
+    pub clipboard: RefCell<Option<String>>,
+    pub clipboard_locked: bool,
+    /// Authenticode-Ergebnis je Datei.
+    pub signatures: BTreeMap<String, WinSignature>,
+    pub route: Option<(std::net::Ipv4Addr, std::net::Ipv4Addr)>,
+    pub fullname: Option<String>,
+    pub ui_language: Option<String>,
+    pub win_sys: Option<WinSystem>,
 }
 
 impl FakeHost {
@@ -458,7 +584,20 @@ impl FakeHost {
             ptr_asked: RefCell::new(Vec::new()),
             busy_ports: BTreeSet::new(),
             clock: 1_800_000_000,
+            elevated: RefCell::new(BTreeMap::new()),
+            clipboard: RefCell::new(None),
+            clipboard_locked: false,
+            signatures: BTreeMap::new(),
+            route: None,
+            fullname: None,
+            ui_language: None,
+            win_sys: None,
         }
+    }
+    /// Antwort auf einen UAC-Start von `program` mit der Argument-Zeile `params`.
+    pub fn on_elevated(self, program: &str, params: &str, out: Elevated) -> Self {
+        self.elevated.borrow_mut().insert(format!("{program} {params}"), out);
+        self
     }
     pub fn with_path(self, p: &str) -> Self {
         self.paths.borrow_mut().insert(p.to_string());
@@ -595,6 +734,43 @@ impl Host for FakeHost {
     fn dns_ptr(&self, server: std::net::SocketAddr, ip: std::net::Ipv4Addr, _timeout: std::time::Duration) -> Option<String> {
         self.ptr_asked.borrow_mut().push(format!("{server} {ip}"));
         self.ptr.borrow().clone()
+    }
+    fn win_run_elevated(&self, program: &str, params: &str) -> Result<Elevated, String> {
+        let key = format!("{program} {params}");
+        self.calls.borrow_mut().push(format!("runas {key}"));
+        self.elevated.borrow().get(&key).copied().ok_or_else(|| format!("{program}: nicht vorhanden"))
+    }
+    fn win_clipboard_set_secret(&self, text: &str) -> Result<(), String> {
+        if self.clipboard_locked {
+            return Err("gesperrt".into());
+        }
+        *self.clipboard.borrow_mut() = Some(text.to_string());
+        Ok(())
+    }
+    fn win_clipboard_clear_if(&self, text: &str) -> Result<(), String> {
+        if self.clipboard_locked {
+            return Err("gesperrt".into());
+        }
+        let mut c = self.clipboard.borrow_mut();
+        if c.as_deref() == Some(text) {
+            *c = None;
+        }
+        Ok(())
+    }
+    fn win_signature(&self, path: &str) -> Result<WinSignature, String> {
+        self.signatures.get(path).cloned().ok_or_else(|| format!("{path}: nicht lesbar"))
+    }
+    fn win_default_route(&self) -> Option<(std::net::Ipv4Addr, std::net::Ipv4Addr)> {
+        self.route
+    }
+    fn win_user_fullname(&self) -> Option<String> {
+        self.fullname.clone()
+    }
+    fn win_ui_language(&self) -> Option<String> {
+        self.ui_language.clone()
+    }
+    fn win_system(&self) -> Option<WinSystem> {
+        self.win_sys.clone()
     }
 }
 

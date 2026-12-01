@@ -166,7 +166,6 @@ if ($Update) {
         if ($Entry -and $Entry.PSObject.Properties[$Dim]) { $cap = [int]$Entry.$Dim; if ($Value -le $cap -and $cap -le $MaxCap) { return $cap } }
         return $Value
     }
-    # Leerzeile zwischen den Eintraegen: git meldet Aenderungen an benachbarten Zeilen zweier Zweige als Konflikt.
     # Eigener Schreiber statt ConvertTo-Json: der maskiert in Windows PowerShell 5.1 auch < > & ' und in pwsh 7 nicht; die Datei
     # soll unter beiden gleich aussehen.
     function ConvertTo-JsonValue($Value) {
@@ -219,6 +218,7 @@ if ($Update) {
         $rows = @($sections[$names[$i]]); $tail = if ($i -lt $names.Count - 1) { ',' } else { '' }
         if ($rows.Count -eq 0) { $out.Add('  "' + $names[$i] + '": []' + $tail); continue }
         $out.Add('  "' + $names[$i] + '": [')
+        # Leerzeile zwischen den Eintraegen: git meldet Aenderungen an benachbarten Zeilen zweier Zweige als Konflikt.
         $out.Add($rows -join ",`n`n")
         $out.Add('  ]' + $tail)
     }

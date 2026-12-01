@@ -227,6 +227,22 @@ try {
     Write-SandboxFile 'provisioning\desktop\ui\index.html' "<h1>Start</h1>`n"
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'desktop-text')
     Assert-Check 'Desktop-Text: gesperrt' 'feat/d' $true
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/sh', 'main')
+    Write-SandboxFile 'provisioning\lib\backup_snapshot.sh' "_BKP_MSG='Die Sicherung ist fehlgeschlagen.'`n"
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'terminal-meldung')
+    Assert-Check 'Terminal-Meldung in provisioning/lib/*.sh: gesperrt' 'feat/sh' $true
+    Build-Review | Out-Null
+    $texte = [System.IO.File]::ReadAllText((Join-Path $review 'texte.md'), $u8)
+    Assert-True 'Vorschau zeigt die Terminal-Meldung als Diff' ($texte.Contains('## Datei: provisioning/lib/backup_snapshot.sh') -and $texte.Contains("+_BKP_MSG='Die Sicherung ist fehlgeschlagen.'"))
+    Complete-Review "Keine Meldung.`nGeprüft: 0 Bilder, 1 Texte`n"
+    $r = Invoke-Stamp
+    Assert-True 'Terminal-Meldung geprueft: Stempel' ($r.code -eq 0) "(Exit $($r.code): $($r.out))"
+    Assert-Check 'Terminal-Meldung mit Laien-Stempel: frei' 'feat/sh' $false
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/sh2', 'main')
+    Write-SandboxFile 'scripts\helper.sh' "echo 'nur Entwickler'`n"
+    Write-SandboxFile 'provisioning\lib\notes.txt' "kein Skript`n"
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'andere-sh')
+    Assert-Check 'Skript ausserhalb von provisioning/lib und Nicht-Skript dort: kein Laien-Stempel noetig' 'feat/sh2' $false
 
     # Sort-Object ordnet "a-b"/"ab" und "en-GB"/"en" in 5.1 und 7 verschieden; Vorschau und Stempel muessen trotzdem gleich rechnen.
     Write-Host 'Dateinamen, die PowerShell 5.1 und 7 verschieden sortieren:'

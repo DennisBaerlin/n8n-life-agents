@@ -19,6 +19,7 @@ Checkliste — was nicht zutrifft, kurz als „n/a" nennen:
 - **Scope** als EARS-Kriterien; Annahmen explizit; Unklares fragen, nie raten.
 - **Recherche** bei unklarem Scope, Edge-Cases oder Best Practices; n8n-Doku für jeden berührten Node (n8n failt still). Quellen verlinken.
 - **Berührte Oberflächen** (DB/fn, Tool, Prompt, Routing, Build, Provisioning) → die Blast-Radius-Matrix fixiert die Gates dieser Phase.
+- **Neue Sperre** (Hook, Wächter, Gate): Der Plan nennt jeden bestehenden Freigabe-Weg, den sie berührt (Owner-Fenster, App-Fenster, Prüfstempel, Owner-Vermerk, Karten-Ja), und je Weg einen Testfall, dass die Sperre ihn durchlässt; sonst „n/a".
 - **Analog benannt?** Neue Oberfläche → das bestehende Referenz-Analog (meist `finance`; Katalog `docs/package-contract.md` §8), Abweichung nur mit belegtem Grund. Neue Architektur/Mechanik → `/arch-challenge`.
 - **Plan-Reviewer:** bei `fn_*`/Schema/Trigger/Auth/neuem Agent oder Tool Agent `plan-reviewer` mit dem Pfad der Plan-Datei (Findings einarbeiten), sonst `Plan-Reviewer: nicht nötig – <Grund>`.
 - **Denkstufe:** `Denkstufe: medium` (Standard) oder `Denkstufe: high – <Grund>`. high nur mit einem Grund, den der Plan belegt: neue Mechanik mit `/arch-challenge`, Migration mit Daten-Umbau, Auth- oder Sicherheits-Änderung, Fehlersuche ohne Reproduktion. Beide Zeilen verlangt der ExitPlanMode-Hook (`.claude/hooks/dev_cycle_plan_gate.ps1`).

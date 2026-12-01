@@ -114,6 +114,24 @@ BEGIN
         'account_name', 'Haushaltskonto'), NULL)->'card'->'lines'->0->'params'))) = 0
      OR (SELECT payload->>'label' FROM agent.chat_prompts WHERE chat_id = '7601' AND kind = 'price_up' ORDER BY id DESC LIMIT 1) IS NULL THEN
     RAISE EXCEPTION 'FAIL [7 Karte]'; END IF;
-  RAISE NOTICE 'PASS fn_price_up_due [busy, aus, eine je Tag, groesste zuerst, ohne Chat, zweiter Lauf, Folgetag, Nachfrage, Karte]';
+  -- (8) Bild aus denselben Werten wie der Text (das LLM rechnet nicht): Mehrbetrag, neuer/alter Betrag, Takt, Konto; Abschalt-Knopf
+  DECLARE
+    c  jsonb := finance.fn_price_up_card(jsonb_build_object('per', 'month', 'name', 'x', 'currency', 'EUR', 'amount_new', 34.90,
+                  'amount_old', 29.90, 'diff', 5, 'annual', 60, 'account_name', 'Mein Konto', 'head_id', 0), NULL)->'card';
+    tp jsonb;
+  BEGIN
+    tp := c->'lines'->0->'params';
+    IF c->'picture'->>'template' <> 'progress' OR c->'picture'->>'off_key' <> 'remind_price_up'
+       OR (c->'picture'->'data'->'headline'->>'value')::numeric <> 5 OR (c->'picture'->'data'->'headline'->>'sign')::boolean IS NOT TRUE
+       OR c->'picture'->'data'->'rows'->0->'value' IS DISTINCT FROM tp->'new'
+       OR c->'picture'->'data'->'rows'->0->'detail'->'params'->'old' IS DISTINCT FROM tp->'old'
+       OR c->'picture'->'data'->'headline_note'->'params'->'per' IS DISTINCT FROM tp->'per'
+       OR c->'picture'->'data'->'title'->'params'->>'account' <> 'Mein Konto'
+       OR c->'picture'->'data'->'rows'->0->>'symbol' <> finance.fn_list_symbol('recurring', 'expense')
+       OR c->'picture'->'caption'->'params'->'diff' IS DISTINCT FROM tp->'diff'
+       OR c->'picture'->'caption'->'params'->'new' IS DISTINCT FROM tp->'new' THEN
+      RAISE EXCEPTION 'FAIL [8 Bild = Text-Werte]: %', c->'picture'; END IF;
+  END;
+  RAISE NOTICE 'PASS fn_price_up_due [busy, aus, eine je Tag, groesste zuerst, ohne Chat, zweiter Lauf, Folgetag, Nachfrage, Karte, Bild = Text-Werte]';
 END $$;
 ROLLBACK;

@@ -100,8 +100,8 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
 | `max_images` | `4` | integer 1..4 | So viele Bilder schickt der Bot für eine Liste höchstens, sonst kommt die Text-Liste. | agent.tool_show_list / Read cards config |
-| `paint_budget_ms` | `20000` | integer 2000..60000 | So lange (Millisekunden) wartet der Bot auf die Bild-Karten, danach kommt die Text-Fassung. | agent.finance.cron_remind_loan_end / Read cards config<br>agent.tool_show_list / Read cards config |
-| `theme` | `light` | text | Farbe der Bild-Karten im Chat (Listen, Erinnerungen): light (hell) oder dark (dunkel). | agent.finance.cron_remind_loan_end / Read cards config<br>agent.tool_show_list / Read cards config |
+| `paint_budget_ms` | `20000` | integer 2000..60000 | So lange (Millisekunden) wartet der Bot auf die Bild-Karten, danach kommt die Text-Fassung. | agent.finance.cron_remind_loan_end / Read cards config<br>agent.tool_show_list / Read cards config<br>core.sub_send_chat_prompt / Read cards config |
+| `theme` | `light` | text | Farbe der Bild-Karten im Chat (Listen, Erinnerungen): light (hell) oder dark (dunkel). | agent.finance.cron_remind_loan_end / Read cards config<br>agent.tool_show_list / Read cards config<br>core.sub_send_chat_prompt / Read cards config |
 
 ### core / cost
 

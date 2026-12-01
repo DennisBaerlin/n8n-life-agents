@@ -1537,6 +1537,7 @@
   "core.prompt.button.keep": "이 항목 그대로 두기",
   "core.prompt.button.keep_done": "이 항목 그대로 둠",
   "core.prompt.paused": "⏸ 마무리를 나중으로 미뤘어요. ‘계속’이라고 적어 주세요.",
+  "core.prompt.text_shown": "텍스트로 보여 줌",
   "core.prompt.button.clear_now": "지금 해결하기",
   "core.prompt.button.clear_now_done": "해결 시작함",
   "core.prompt.button.later": "마지막에 해결하기",

@@ -1537,6 +1537,7 @@
   "core.prompt.button.keep": "Punkt so lassen",
   "core.prompt.button.keep_done": "Punkt so gelassen",
   "core.prompt.paused": "⏸ Abschluss auf später verschoben. Schreib einfach „weiter“.",
+  "core.prompt.text_shown": "Als Text gezeigt",
   "core.prompt.button.clear_now": "Jetzt klären",
   "core.prompt.button.clear_now_done": "Klärung gestartet",
   "core.prompt.button.later": "Zum Schluss klären",

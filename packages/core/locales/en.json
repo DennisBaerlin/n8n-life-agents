@@ -1537,6 +1537,7 @@
   "core.prompt.button.keep": "Leave this point as is",
   "core.prompt.button.keep_done": "Point left as is",
   "core.prompt.paused": "⏸ Finishing moved to later. Just write “continue”.",
+  "core.prompt.text_shown": "Shown as text",
   "core.prompt.button.clear_now": "Clear it now",
   "core.prompt.button.clear_now_done": "Started clearing it",
   "core.prompt.button.later": "Clear it at the end",

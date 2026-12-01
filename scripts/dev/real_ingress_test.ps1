@@ -300,7 +300,7 @@ function Send-TelegramUpdate([long]$ChatId, [long]$FromUid, [string]$Text, [stri
 # Send-TelegramUpdate traegt es kein top-level message -> der Orchestrator-Pre-Router 'Update type' routet
 # es in den deterministischen Callback-Handler. from.id muss der gepairte Owner sein (sonst verwirft der
 # 'Callback owner?'-Gate).
-function Send-TelegramCallback([long]$FromUid, [long]$OwnerChatId, [string]$Data) {
+function Send-TelegramCallback([long]$FromUid, [long]$OwnerChatId, [string]$Data, [string]$Caption = '') {   # -Caption: Foto mit Unterschrift statt Text
     $update = @{
         update_id = New-TestUpdateId
         callback_query = @{
@@ -315,7 +315,7 @@ function Send-TelegramCallback([long]$FromUid, [long]$OwnerChatId, [string]$Data
             data = $Data
         }
     }
-    $body = $update | ConvertTo-Json -Depth 8 -Compress
+    if ($Caption) { $update.callback_query.message.Remove('text'); $update.callback_query.message['caption'] = $Caption }; $body = $update | ConvertTo-Json -Depth 8 -Compress
     try {
         Invoke-RestMethod -Uri $IngressUrl -Method Post -TimeoutSec 8 `
             -Headers @{ 'X-Telegram-Bot-Api-Secret-Token' = $IngressSecret } `
@@ -675,7 +675,7 @@ foreach ($tc in $cases) {
                 $pe = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c', "INSERT INTO agent.handoff_tasks (id, domain, package, person_id, section_key, kind, text, status, claimed_at) SELECT 990092, a.domain, a.package, core.fn_handoff_person('$chatId'), 'wealth_building', 'other', '__E2E__ $($tc.id) Probe in Arbeit', 'working', now() FROM core.advisors a JOIN core.package_registry r ON r.package = a.package WHERE r.status = 'active' AND a.handoff_check_fn IS NOT NULL ORDER BY a.domain LIMIT 1;")
                 if ($pe.Code -ne 0) { Write-Host "    [FAIL] Eintrag in Arbeit nicht angelegt: $($pe.Output -join ' ')" -ForegroundColor Red; $failed++; continue }
             }
-            if ("$($tc.update)" -eq 'callback') { Send-TelegramCallback $fromUid $chatId "$($tc.callback_data)" }
+            if ("$($tc.update)" -eq 'callback') { Send-TelegramCallback $fromUid $chatId "$($tc.callback_data)" "$($tc.callback_caption)" }
             else { Send-TelegramUpdate $chatId $fromUid $tc.text | Out-Null }
 
             # Auf die abgefangene Gate-Nachricht (sendMessage mit inline_keyboard) warten.

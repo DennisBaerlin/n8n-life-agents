@@ -296,4 +296,60 @@ BEGIN
   RAISE NOTICE 'PASS [10 Paket-Art: anlegen, busy bei wartender Frage, hinter offener Frage, unbekannt, ohne Person, supersede nach Antwort]';
 END $$;
 
+-- ---------- 11) Frage mit Bild: reservierter Schluessel text, Bild gerendert, Als Text zeigen, Foto-Merker, veraltetes Foto ----------
+DO $$
+DECLARE
+  r jsonb; r2 jsonb; v_id bigint;
+BEGIN
+  DELETE FROM agent.chat_prompts WHERE chat_id = '222';
+  r := core.fn_queue_package_prompt(jsonb_build_object('kind', 't_pkgkind', 'chat_id', '222', 'agent', 'agent.finance',
+         'options', '[{"key":"text","label":"x"}]'::jsonb));
+  IF r->>'reason' <> 'invalid_input' THEN RAISE EXCEPTION 'FAIL [11 reservierter Schluessel text]: %', r; END IF;
+  r := core.fn_queue_package_prompt(jsonb_build_object('kind', 't_pkgkind', 'chat_id', '222', 'agent', 'agent.finance',
+         'card', jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('kind', 'text', 'text', 'Ersatz-Text')),
+             'picture', jsonb_build_object('template', 'progress', 'off_key', 'remind_x',
+                 'data', jsonb_build_object('headline', jsonb_build_object('kind', 'money', 'value', 5, 'currency', 'EUR', 'sign', true),
+                                            'rows', jsonb_build_array(jsonb_build_object('name', 'Beispiel', 'value', core.fn_ui_money(34.9, 'EUR'))),
+                                            'cells', 0),
+                 'caption', jsonb_build_object('key', 'core.prompt.button.note'))),
+         'options', '[{"key":"ok","label":"Ok"}]'::jsonb));
+  v_id := (r->>'prompt_id')::bigint;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '222'));
+  IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_id OR r->'picture'->>'template' <> 'progress'
+     OR left(r->'picture'->'data'->>'headline', 1) <> '+' OR (r->'picture'->'data'->'rows'->0->>'value') !~ '34'
+     OR (r->'picture'->'data'->>'cells')::int <> 0 OR r->'picture'->>'caption' <> 'EN:core.prompt.button.note'
+     OR r->'picture'->'buttons_extra'->0->0->>'data' <> format('q:%s:text', v_id)
+     OR r->'picture'->'buttons_extra'->1->0->>'data' <> 'cron_off:remind_x' OR r->'card'->'lines'->0->>'text' <> 'Ersatz-Text' THEN
+    RAISE EXCEPTION 'FAIL [11 Bild gerendert]: %', r; END IF;
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 800, 'photo', true));
+  IF (SELECT payload->>'photo' FROM agent.chat_prompts WHERE id = v_id) <> 'true' THEN RAISE EXCEPTION 'FAIL [11 Foto-Merker]'; END IF;
+  -- Als Text zeigen: einmal -> then text, Zeile bleibt offen; zweiter Tipp -> veraltet
+  r := core.fn_answer_chat_prompt(jsonb_build_object('data', format('q:%s:text', v_id), 'chat_id', '222', 'chat_type', 'private'));
+  r2 := core.fn_answer_chat_prompt(jsonb_build_object('data', format('q:%s:text', v_id), 'chat_id', '222', 'chat_type', 'private'));
+  IF (r->>'ok')::boolean IS NOT TRUE OR r->>'then' <> 'text' OR r->'edit'->>'append' IS NULL
+     OR (SELECT status FROM agent.chat_prompts WHERE id = v_id) <> 'open' OR r2->>'reason' <> 'outdated' THEN
+    RAISE EXCEPTION 'FAIL [11 Als Text zeigen]: % / %', r, r2; END IF;
+  -- text_only: dieselbe offene Zeile ohne Bild, das Foto nicht als veraltet gemeldet; danach als Text gemerkt
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '222', 'text_only', true));
+  IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_id OR r ? 'picture' OR jsonb_array_length(r->'stale') <> 0 THEN
+    RAISE EXCEPTION 'FAIL [11 text_only]: %', r; END IF;
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 801));
+  IF (SELECT payload->>'photo' FROM agent.chat_prompts WHERE id = v_id) <> 'false' THEN RAISE EXCEPTION 'FAIL [11 als Text gemerkt]'; END IF;
+  -- Foto, das der Bot mit einer anderen Antwort ueberholt (supersede): stale nennt photo + gerenderte Bildunterschrift
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 802, 'photo', true));
+  UPDATE agent.chat_prompts SET sent_at = now() - interval '1 minute' WHERE id = v_id;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '222', 'replied', true, 'run_started_at', now()::text));
+  IF (SELECT status FROM agent.chat_prompts WHERE id = v_id) <> 'superseded' OR (r->'stale'->0->>'photo')::boolean IS NOT TRUE
+     OR r->'stale'->0->>'caption' <> 'EN:core.prompt.button.note' OR (r->'stale'->0->>'message_id')::bigint <> 802 THEN
+    RAISE EXCEPTION 'FAIL [11 veraltetes Foto]: %', r; END IF;
+  -- text auf einer Frage ohne Foto -> veraltet
+  r := core.fn_queue_package_prompt(jsonb_build_object('kind', 't_pkgkind', 'chat_id', '222', 'agent', 'agent.finance', 'options', '[{"key":"ok","label":"Ok"}]'::jsonb));
+  v_id := (r->>'prompt_id')::bigint;
+  PERFORM core.fn_next_chat_prompt(jsonb_build_object('chat_id', '222'));
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 803));
+  r := core.fn_answer_chat_prompt(jsonb_build_object('data', format('q:%s:text', v_id), 'chat_id', '222', 'chat_type', 'private'));
+  IF r->>'reason' <> 'outdated' THEN RAISE EXCEPTION 'FAIL [11 text ohne Foto]: %', r; END IF;
+  RAISE NOTICE 'PASS [11 Frage mit Bild: Schluessel text reserviert, Bild gerendert, Als Text zeigen 1x/2x, text_only, Foto-Merker, veraltetes Foto]';
+END $$;
+
 ROLLBACK;

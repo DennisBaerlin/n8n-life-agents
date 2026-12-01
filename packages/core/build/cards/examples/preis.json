@@ -1,0 +1,22 @@
+{
+  "template": "progress",
+  "lang": "de",
+  "data": {
+    "title": "Eine regelmäßige Zahlung vom Konto Girokonto ist teurer geworden",
+    "headline": "+5,00 €",
+    "headline_note": "mehr im Monat",
+    "cells": 0,
+    "filled": 0,
+    "rows": [
+      {
+        "symbol": "💸",
+        "name": "Beispiel-Fitness",
+        "value": "34,90 €",
+        "note": "laut Kontoauszug",
+        "detail": "vorher 29,90 € im Monat"
+      }
+    ],
+    "stamp": "Stand 01.12.2026"
+  },
+  "theme": "light"
+}

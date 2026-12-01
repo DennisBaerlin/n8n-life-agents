@@ -1,0 +1,22 @@
+{
+  "template": "progress",
+  "lang": "ko",
+  "data": {
+    "title": "Girokonto 계좌의 정기 결제 하나가 비싸졌어요",
+    "headline": "+€5.00",
+    "headline_note": "매월 더",
+    "cells": 0,
+    "filled": 0,
+    "rows": [
+      {
+        "symbol": "💸",
+        "name": "Beispiel-Fitness",
+        "value": "€34.90",
+        "note": "계좌 내역 기준",
+        "detail": "이전 매월 €29.90"
+      }
+    ],
+    "stamp": "2026. 12. 01. 기준"
+  },
+  "theme": "light"
+}

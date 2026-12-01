@@ -8649,7 +8649,7 @@
                                                                               "chat_id":  "={{ String((($(\u0027Trigger normalize\u0027).item.json.callback_query || {}).message || {}).chat.id) }}",
                                                                               "replied":  "false",
                                                                               "run_started_at":  "",
-                                                                              "send_next":  "={{ String((($(\u0027Dispatch callback\u0027).item.json.result || {})).then === \u0027next\u0027) }}",
+                                                                              "send_next":  "={{ (($(\u0027Dispatch callback\u0027).item.json.result || {})).then === \u0027text\u0027 ? \u0027text\u0027 : String((($(\u0027Dispatch callback\u0027).item.json.result || {})).then === \u0027next\u0027) }}",
                                                                               "note_text":  "={{ String(((($(\u0027Dispatch callback\u0027).item.json.result || {})).force_reply || {}).text || \u0027\u0027) }}",
                                                                               "choice_json":  "",
                                                                               "agent":  ""

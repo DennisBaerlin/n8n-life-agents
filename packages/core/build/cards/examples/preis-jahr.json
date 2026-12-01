@@ -1,0 +1,22 @@
+{
+  "template": "progress",
+  "lang": "de",
+  "data": {
+    "title": "Eine regelmäßige Zahlung vom Konto Girokonto ist teurer geworden",
+    "headline": "+12,00 €",
+    "headline_note": "mehr im Jahr",
+    "cells": 0,
+    "filled": 0,
+    "rows": [
+      {
+        "symbol": "🛡️",
+        "name": "Beispiel-Haftpflicht",
+        "value": "72,00 €",
+        "note": "laut Kontoauszug",
+        "detail": "vorher 60,00 € im Jahr"
+      }
+    ],
+    "stamp": "Stand 01.12.2026"
+  },
+  "theme": "light"
+}

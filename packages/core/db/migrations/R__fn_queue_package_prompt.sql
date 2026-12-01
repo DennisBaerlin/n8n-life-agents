@@ -5,7 +5,7 @@
 --   Regeln (vor dem Write, nie RAISE), reasons in Klammern:
 --     * Art aus core.prompt_kinds (unknown_kind), deren package = Paket der aufrufenden Rolle <pkg>_rw (foreign_kind;
 --       Owner/Superuser: jedes Paket);
---     * chat_id gueltig (core.fn_chat_id_ok), agent im Format agent.<x>, options ein Array (invalid_input); der Chat gehoert
+--     * chat_id gueltig (core.fn_chat_id_ok), agent im Format agent.<x>, options ein Array ohne den reservierten Schluessel text (invalid_input); der Chat gehoert
 --       einer Person (invalid_chat);
 --     * busy: der Chat hat schon eine wartende Frage (sie gehoert zu einem Stapel, die neue Zeile kaeme nach der Stapel-Regel von
 --       core.fn_next_chat_prompt mitten hinein), einen laufenden Denk-Schalter (agent.thinking_lease) oder die Person ein
@@ -46,6 +46,10 @@ BEGIN
     END IF;
     IF NOT core.fn_chat_id_ok(v_chat) OR v_agent !~ '^agent\.[a-z][a-z0-9_]*$'
        OR jsonb_typeof(COALESCE(p->'options', 'null')) <> 'array' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'invalid_input');
+    END IF;
+    -- text ist der reservierte Knopf "Als Text zeigen" einer Frage mit Bild (core.fn_answer_chat_prompt)
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(p->'options') o WHERE o->>'key' = 'text') THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'invalid_input');
     END IF;
     v_pid := core.fn_chat_person(v_chat)->>'person_id';

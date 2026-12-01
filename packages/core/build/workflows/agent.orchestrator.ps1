@@ -807,7 +807,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         chat_id         = "={{ String(($CQ.message || {}).chat.id) }}"
         replied         = 'false'
         run_started_at  = ''
-        send_next       = "={{ String($RQ.then === 'next') }}"
+        send_next       = "={{ $RQ.then === 'text' ? 'text' : String($RQ.then === 'next') }}"
         note_text       = "={{ String(($RQ.force_reply || {}).text || '') }}"
         choice_json     = ''
         agent           = ''

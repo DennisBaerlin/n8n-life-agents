@@ -14,6 +14,8 @@
 --   Familie: fn_price_up_card(p_item jsonb, p_footer text) = Karten-Spezifikation + zwei Knoepfe [Ja, Betrag aendern]
 --   [Nein, Betrag lassen] (Satz finance.price_up.ask, beim Jahres-Takt ask_year ohne Jahreswert; Name immer mit
 --   Konto, Baustein finance.price_up.name_on_account); Werte typisiert (core.fn_ui_money), gerendert beim Senden in der Sprache des Empfaengers.
+--   Dazu card.picture (Bild-Karte, core.fn_render_prompt): Vorlage progress, Kopf mit Konto, Mehrbetrag je Takt, eine Zeile mit
+--   Symbol, Name, neuem und altem Betrag; Zeile unter dem Bild finance.price_up.pic_caption; Abschalt-Knopf remind_price_up.
 --   Familie: fn_price_up_per_key(per) = Katalog-Key des Takt-Bausteins (finance.price_up.per_*), auch fuer die Antwort-Zeilen.
 --   Tests: tests/db/finance/test_fn_price_up_due.sql
 -- ============================================================
@@ -32,6 +34,12 @@ RETURNS jsonb
 LANGUAGE sql STABLE
 SET search_path = pg_catalog, pg_temp
 AS $$
+    WITH v AS (
+        SELECT core.fn_ui_money((p_item->>'amount_new')::numeric, p_item->>'currency') AS new,
+               core.fn_ui_money((p_item->>'amount_old')::numeric, p_item->>'currency') AS old,
+               core.fn_ui_money((p_item->>'diff')::numeric, p_item->>'currency') AS diff,
+               core.fn_ui_tpl(finance.fn_price_up_per_key(p_item->>'per'), '{}'::jsonb) AS per
+    )
     SELECT jsonb_build_object(
         'card', jsonb_build_object('lines',
             -- Jahres-Takt: Mehrbetrag und Jahreswert sind dieselbe Zahl -> eigener Satz ohne Jahreswert
@@ -40,15 +48,33 @@ AS $$
                 'params', jsonb_build_object(
                     'name', core.fn_ui_tpl('finance.price_up.name_on_account',
                                 jsonb_build_object('name', p_item->>'name', 'account', p_item->>'account_name')),
-                    'new', core.fn_ui_money((p_item->>'amount_new')::numeric, p_item->>'currency'),
-                    'old', core.fn_ui_money((p_item->>'amount_old')::numeric, p_item->>'currency'),
-                    'diff', core.fn_ui_money((p_item->>'diff')::numeric, p_item->>'currency'),
+                    'new', v.new, 'old', v.old, 'diff', v.diff,
                     'annual', core.fn_ui_money((p_item->>'annual')::numeric, p_item->>'currency'),
-                    'per', core.fn_ui_tpl(finance.fn_price_up_per_key(p_item->>'per'), '{}'::jsonb))))
+                    'per', v.per)))
             || CASE WHEN NULLIF(p_footer, '') IS NOT NULL
-                    THEN jsonb_build_array(jsonb_build_object('kind', 'hint', 'key', p_footer)) ELSE '[]'::jsonb END),
+                    THEN jsonb_build_array(jsonb_build_object('kind', 'hint', 'key', p_footer)) ELSE '[]'::jsonb END,
+            -- Bild-Karte (Vorlage progress wie die Erinnerung „Kredit bald abbezahlt“, ohne Feld-Reihe): dieselben Werte, eine Zahl
+            -- je Zeitraum (der Jahreswert steht nur im Text); Symbol wie in der Liste der festen Ausgaben.
+            'picture', jsonb_build_object('template', 'progress', 'off_key', 'remind_price_up',
+                'data', jsonb_build_object(
+                    'title', core.fn_ui_tpl('finance.price_up.pic_title', jsonb_build_object('account', p_item->>'account_name')),
+                    'headline', jsonb_build_object('kind', 'money', 'value', (p_item->>'diff')::numeric, 'currency', p_item->>'currency', 'sign', true),
+                    'headline_note', core.fn_ui_tpl('finance.price_up.pic_more', jsonb_build_object('per', v.per)),
+                    'cells', 0, 'filled', 0,
+                    'rows', jsonb_build_array(jsonb_build_object(
+                        'symbol', finance.fn_list_symbol('recurring',
+                                      CASE WHEN EXISTS (SELECT 1 FROM finance.insurances i
+                                                         WHERE i.recurring_payment_id = (p_item->>'head_id')::int) THEN 'insurance' ELSE 'expense' END),
+                        'name', p_item->>'name', 'value', v.new,
+                        'note', core.fn_ui_tpl('finance.price_up.pic_source', '{}'::jsonb),
+                        'detail', core.fn_ui_tpl('finance.price_up.pic_before', jsonb_build_object('old', v.old, 'per', v.per)))),
+                    'stamp', core.fn_ui_tpl('core.list.stamp', jsonb_build_object('date', core.fn_ui_date(current_date)))),
+                'caption', jsonb_build_object('key', 'finance.price_up.pic_caption',
+                    'params', jsonb_build_object('name', p_item->>'name', 'account', p_item->>'account_name',
+                                                 'diff', v.diff, 'per', v.per, 'new', v.new)))),
         'options', jsonb_build_array(jsonb_build_object('key', 'take', 'label_key', 'finance.price_up.btn_take'),
-                                     jsonb_build_object('key', 'wrong', 'label_key', 'finance.price_up.btn_wrong')));
+                                     jsonb_build_object('key', 'wrong', 'label_key', 'finance.price_up.btn_wrong')))
+      FROM v;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_price_up_card(jsonb, text) FROM public;
 

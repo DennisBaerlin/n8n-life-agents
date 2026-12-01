@@ -62,7 +62,7 @@ process.stdout.write(JSON.stringify(out));
 
 # --- Knopf-Ausgang (core.sub_mark_tapped) ---
 # (a) Logik-Test von 'Build mark' (Text samt Formatierung, Auswahl-Zeile aus dem getippten Knopf, eigene Zeile, plain,
-#     Doppeltipp ohne Knoepfe, Foto, zu lang). (b) Waechter: jeder Tipp-Ast erreicht den einen Ausgang
+#     Doppeltipp ohne Knoepfe, Foto ohne q:-Knopf unveraendert, Foto einer offenen Frage ueber die Bildunterschrift, zu lang). (b) Waechter: jeder Tipp-Ast erreicht den einen Ausgang
 #     (docs/reference/packages.md *Knopf-Ausgang*); die Gegenprobe beschaedigt eine Kopie des Orchestrators und muss rot werden.
 Write-Host ""
 Write-Host "core.sub_mark_tapped (Knopf-Ausgang):"
@@ -87,7 +87,19 @@ out.noKb = run({ message_json: msg({ reply_markup: undefined }), data: 'x:ok:1',
 out.photo = run({ message_json: JSON.stringify({ message_id: 5, chat: { id: 42 }, caption: 'Bild', reply_markup: kb }), data: 'x:ok:1', append: '', mode: 'choice' }).due;
 const long = run({ message_json: msg({ text: 'Wort '.repeat(1000), entities: [] }), data: 'x:ok:1', append: '', mode: 'choice' }, { line: 'Übernommen' });
 Object.assign(out, { longLen: long.html.length, longEnd: long.html.endsWith('…\n\nÜbernommen'), longDue: long.due });
-out.broken = run({ message_json: 'kaputt', data: '', append: '', mode: '' }).due;process.stdout.write(JSON.stringify(out));
+out.broken = run({ message_json: 'kaputt', data: '', append: '', mode: '' }).due;
+const qkb = { inline_keyboard: [ [ { text: 'Ja', callback_data: 'q:7:take' }, { text: 'Nein', callback_data: 'q:7:wrong' } ] ] };
+const qmsg = (extra) => JSON.stringify(Object.assign({ message_id: 9, chat: { id: 42 }, caption: 'Bild-Frage <1>',
+  caption_entities: [ { type: 'bold', offset: 0, length: 4 } ], reply_markup: qkb }, extra || {}));
+const qp = run({ message_json: qmsg(), data: 'q:7:take', append: '✓ Betrag geändert', mode: 'choice' });
+Object.assign(out, { qp: qp.html, qpKind: qp.kind, qpDue: qp.due, qpId: qp.message_id });
+const qpl = run({ message_json: qmsg(), data: 'q:7:take', append: '', mode: 'plain' });
+Object.assign(out, { qpPlain: qpl.html, qpPlainDue: qpl.due });
+out.qpNoKb = run({ message_json: qmsg({ reply_markup: undefined }), data: 'q:7:take', append: 'x', mode: 'choice' }).due;
+out.textKind = run({ message_json: msg(), data: 'x:ok:1', append: '', mode: 'choice' }).kind;
+const ql = run({ message_json: qmsg({ caption: 'Wort '.repeat(400), caption_entities: [] }), data: 'q:7:take', append: '', mode: 'choice' }, { line: 'Übernommen' });
+Object.assign(out, { qlVis: ql.html.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot);/g, 'x').length, qlEnd: ql.html.endsWith('…\n\nÜbernommen'), qlDue: ql.due });
+process.stdout.write(JSON.stringify(out));
 '@
     $tmpM = New-LintTmpFile '.js'
     [System.IO.File]::WriteAllText($tmpM.Full, $markFixture.Replace('__CODE__', ($mjs | ConvertTo-Json -Compress)), $Utf8NoBom)
@@ -102,8 +114,13 @@ out.broken = run({ message_json: 'kaputt', data: '', append: '', mode: '' }).due
     Check 'Markieren: plain und fehlende Vergangenheitsform -> nur Knoepfe weg, keine Zeile' {
         $mo -and $mo.plain -eq "<b>Teil 3 · Topf 💰</b>`n<i>Stand heute</i>" -and $mo.noTap -eq $mo.plain
     }
-    Check 'Markieren: ohne Knoepfe (Doppeltipp), Foto oder kaputte Nachricht -> kein Edit' { $mo -and $mo.noKb -eq $false -and $mo.photo -eq $false -and $mo.broken -eq $false }
+    Check 'Markieren: ohne Knoepfe (Doppeltipp), Foto ohne q:-Knopf (Listen-, Kredit-Bild) oder kaputte Nachricht -> kein Edit' { $mo -and $mo.noKb -eq $false -and $mo.photo -eq $false -and $mo.broken -eq $false }
     Check 'Markieren: zu langer Text <= 4096, gekuerzt, Auswahl bleibt' { $mo -and $mo.longLen -le 4096 -and $mo.longEnd -and $mo.longDue -eq $true }
+    Check 'Markieren: Foto einer offenen Frage (q:-Knopf) -> Bildunterschrift samt Formatierung + Zeile, escapt' {
+        $mo -and $mo.qp -eq "<b>Bild</b>-Frage &lt;1&gt;`n`n✓ Betrag geändert" -and $mo.qpKind -eq 'caption' -and $mo.qpDue -eq $true -and $mo.qpId -eq '9' -and $mo.textKind -eq 'text'
+    }
+    Check 'Markieren: q:-Foto plain -> nur Knoepfe weg; ohne Knoepfe (Doppeltipp) -> kein Edit' { $mo -and $mo.qpPlain -eq '<b>Bild</b>-Frage &lt;1&gt;' -and $mo.qpPlainDue -eq $true -and $mo.qpNoKb -eq $false }
+    Check 'Markieren: zu lange Bildunterschrift <= 1024 sichtbare Zeichen, gekuerzt, Auswahl bleibt' { $mo -and $mo.qlVis -le 1024 -and $mo.qlEnd -and $mo.qlDue -eq $true }
 } elseif ($markPath -and -not $LintNode) {
     Check 'Markieren: node lokal oder Docker verfuegbar' { $false }
 }

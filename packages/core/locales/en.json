@@ -1571,7 +1571,7 @@
   "core.list.show_text": "Show as text",
   "core.list.all_text": "Whole list as text",
   "core.list.show_text_done": "Shown as text",
-  "core.list.all_text_done": "Shown as text list",
+  "core.list.all_text_done": "Shown as a text list",
   "core.list.pictures_follow": "{line}. The {n} pictures follow one after another.",
   "core.list.caption": "{head}, {note}",
   "core.list.picture_gaps_other": "{title}: {n} entries are still missing something (marked in the picture). Shall we fill them in together?",

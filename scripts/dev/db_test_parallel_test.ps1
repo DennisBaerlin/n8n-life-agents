@@ -85,6 +85,51 @@ Check 'Auswahl: ein Muster der Liste ohne Treffer wirft' ($e -match "'\*tippfehl
 $e = Get-SelError ' , '
 Check 'Auswahl: leerer Filter wirft' ($e -match 'leer') $e
 Remove-Item $sel -Recurse -Force
+
+# Verstelltes Datum (db_test -Date): die Schluesselwoerter meinen den naechsten Tag nach heute, ueber Monats- und Jahreswechsel.
+function Get-Day([string]$Name, [string]$Today) {
+    $t = [datetime]::ParseExact($Today, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+    try { (Resolve-DbTestDate -Name $Name -Today $t).ToString('yyyy-MM-dd') } catch { "Fehler: $($_.Exception.Message)" }
+}
+foreach ($c in @(
+        @('first', '2026-12-01', '2027-01-01'), @('first', '2026-06-30', '2026-07-01'), @('first', '2027-01-31', '2027-02-01')
+        @('mid', '2026-06-14', '2026-06-15'), @('mid', '2026-06-15', '2026-07-15'), @('mid', '2026-12-16', '2027-01-15')
+        @('month_end', '2026-06-29', '2026-06-30'), @('month_end', '2026-06-30', '2026-07-31'), @('month_end', '2027-01-31', '2027-02-28')
+        @('month_end', '2028-02-01', '2028-02-29'), @('month_end', '2026-11-29', '2026-11-30')
+        # Der 31.12. gehoert year_end: month_end nimmt den naechsten anderen Monatsletzten.
+        @('month_end', '2026-11-30', '2027-01-31'), @('month_end', '2026-12-01', '2027-01-31'), @('month_end', '2026-12-31', '2027-01-31')
+        @('year_end', '2026-01-01', '2026-12-31'), @('year_end', '2026-12-30', '2026-12-31'), @('year_end', '2026-12-31', '2027-12-31')
+        @('2027-03-28', '2026-06-01', '2027-03-28'), @('2025-02-28', '2026-06-01', '2025-02-28'))) {
+    $got = Get-Day $c[0] $c[1]
+    Check "Datum $($c[0]) am $($c[1]) = $($c[2])" ($got -eq $c[2]) $got
+}
+foreach ($bad in 'morgen', '2027-13-01', '2027-02-30', '31.12.2027') {
+    $got = Get-Day $bad '2026-06-01'
+    Check "Datum '$bad' wird abgelehnt und nennt die erlaubten Werte" ($got -match '^Fehler: .*month_end') $got
+}
+# Versatz fuer libfaketime: Sekunden bis 12:00 UTC des Zieltags, mit Vorzeichen (ohne waere es eine feste Uhrzeit).
+$now = [DateTimeOffset]::new(2026, 6, 1, 11, 0, 0, [TimeSpan]::Zero)
+Check 'Versatz in die Zukunft' ((Get-DbTestFakeOffset -Date ([datetime]'2026-06-02') -Now $now) -eq '+90000') (Get-DbTestFakeOffset -Date ([datetime]'2026-06-02') -Now $now)
+Check 'Versatz in die Vergangenheit' ((Get-DbTestFakeOffset -Date ([datetime]'2026-05-31') -Now $now) -eq '-82800') (Get-DbTestFakeOffset -Date ([datetime]'2026-05-31') -Now $now)
+# Name des Test-Abbilds aus seinem Inhalt: gleich bei CRLF/LF, neu bei geaenderter Datei oder neuem Basis-Pin.
+$img = Join-Path ([System.IO.Path]::GetTempPath()) ('dbtimg_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory (Join-Path $img 'tests\util'), (Join-Path $img 'provisioning\compose') -Force | Out-Null
+$pin = 'postgres:17@sha256:' + ('a' * 64)
+function Get-Img([string]$Docker, [string]$Pin) {
+    [System.IO.File]::WriteAllText((Join-Path $img 'tests\util\faketime.Dockerfile'), $Docker)
+    [System.IO.File]::WriteAllText((Join-Path $img 'provisioning\compose\compose.yml'), "x-images:`n  postgres: &img_postgres $Pin`n")
+    Get-DbTestFaketimeImage -RepoRoot $img
+}
+$a = Get-Img "FROM x`nRUN y`n" $pin
+Check 'Abbild: Basis ist der postgres-Pin des Verbunds' ($a.Base -eq $pin) "$($a.Base)"
+Check 'Abbild: Tag aus dem Inhalt' ($a.Tag -match '^src-[0-9a-f]{12}$') "$($a.Tag)"
+Check 'Abbild: CRLF = LF' ((Get-Img "FROM x`r`nRUN y`r`n" $pin).Tag -eq $a.Tag) ''
+Check 'Abbild: geaenderte Datei = neuer Tag' ((Get-Img "FROM x`nRUN z`n" $pin).Tag -ne $a.Tag) ''
+Check 'Abbild: neuer Basis-Pin = neuer Tag' ((Get-Img "FROM x`nRUN y`n" ('postgres:17@sha256:' + ('b' * 64))).Tag -ne $a.Tag) ''
+Remove-Item $img -Recurse -Force
+$real = try { Get-DbTestFaketimeImage -RepoRoot (Join-Path $PSScriptRoot '..\..') } catch { $null }
+Check 'Abbild: im echten Baum aufloesbar' ($real -and $real.Base -match '^postgres:17@sha256:[0-9a-f]{64}$') "$($real.Base)"
+
 # Ende zu Ende: db_test endet vor dem Container mit Exit 1 (kein Docker noetig). Eigener Container-Name und Sperr-Ordner: ein
 # paralleler echter Lauf auf der Test-DB des Aufrufers haelt sonst deren Sperre.
 $dbt = Join-Path $PSScriptRoot '..\db_test.ps1'

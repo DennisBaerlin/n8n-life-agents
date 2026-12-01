@@ -19,10 +19,16 @@
 # einer Datei des Checkouts: mehrere Worktrees koennen denselben Container nutzen, und eine Datei je Worktree hielte eine DB fuer
 # aktuell, die inzwischen ein anderer Baum neu gebaut hat. Test: scripts/dev/dbtest_reuse_test.ps1.
 #
+# Verstellte Uhr (-FakeDate yyyy-MM-dd, kommt von db_test.ps1 -Date): der Container laeuft mit dem libfaketime-Abbild
+# (tests/util/faketime.Dockerfile; lokal hier gebaut, auf GitHub aus dem Spiegel gezogen), der Server meldet diesen Tag ab 12:00 UTC
+# mit weiterlaufender Uhr, und auch das Schema entsteht unter ihr. Der Versatz haengt am Startzeitpunkt, darum immer ein neuer
+# Container; ein Lauf ohne -FakeDate verwirft einen verstellten.
+#
 # Usage:
 #   .\scripts\bootstrap_test_db.ps1            # Container hoch + Schema (hash-gegated; Reuse wenn aktuell)
 #   .\scripts\bootstrap_test_db.ps1 -Reset     # Container + DB verwerfen und frisch bauen
 #   .\scripts\bootstrap_test_db.ps1 -Down      # Container samt Test-DB entfernen, DB-Port-Reservierung freigeben
+#   .\scripts\bootstrap_test_db.ps1 -FakeDate 2027-01-01   # Container mit verstellter Server-Uhr
 #
 # Vorbedingung: Docker (Desktop) installiert + Daemon laeuft, psql-Client im PATH oder unter C:\Program Files\PostgreSQL\17\bin.
 # db_test.ps1 ruft dieses Skript selbst.
@@ -31,7 +37,8 @@
 
 param(
     [switch]$Reset,
-    [switch]$Down
+    [switch]$Down,
+    [string]$FakeDate = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -51,6 +58,7 @@ $DbPort = if ($env:DBTEST_PG_PORT)     { $env:DBTEST_PG_PORT }     else { '55432
 $DbUser = if ($env:DBTEST_PG_USER)     { $env:DBTEST_PG_USER }     else { 'postgres' }
 $DbName = if ($env:DBTEST_PG_DATABASE) { $env:DBTEST_PG_DATABASE } else { 'lifeagents_dbtest' }
 $BuildMarker = 'lifeagents-dbtest-build:'   # + Hash des Quell-Sets, als COMMENT ON DATABASE
+$FakeLabel = 'io.lifeagents.dbtest.date'    # Docker-Label: dieser Container laeuft mit verstellter Uhr
 
 if (-not (Get-Command psql -ErrorAction SilentlyContinue)) {
     $pgBin = 'C:\Program Files\PostgreSQL\17\bin'
@@ -72,11 +80,40 @@ function Assert-Docker {
 }
 
 function Get-ContainerId {
-    param([switch]$RunningOnly)
+    param([switch]$RunningOnly, [switch]$Faked)
     $a = @('ps'); if (-not $RunningOnly) { $a += '-a' }
     $a += @('--filter', "name=^/$Container$", '--format', '{{.ID}}')
+    if ($Faked) { $a += @('--filter', "label=$FakeLabel") }
     $r = Invoke-Native docker $a
     return (($r.Output -join "`n").Trim())
+}
+
+# Abbild mit libfaketime: auf GitHub aus dem Spiegel (ueber den Umleiter von hub_mirror.sh, der sich bei ghcr anmeldet), nie dort
+# gebaut; lokal einmal je Stand gebaut. mirror-images.yml startet mit demselben Push wie die Gates: darum warten.
+function Get-FaketimeImageRef {
+    . (Join-Path $PSScriptRoot 'lib\db_test_parallel.ps1')
+    $fake = Get-DbTestFaketimeImage -RepoRoot $RepoRoot
+    if ($env:GITHUB_ACTIONS -eq 'true') {
+        $port = if ($env:HUB_MIRROR_PORT) { $env:HUB_MIRROR_PORT } else { '5555' }
+        $ref = "127.0.0.1:$port/$($fake.MirrorRepo):$($fake.Tag)"
+        $deadline = (Get-Date).AddMinutes(15)
+        while ($true) {
+            $r = Invoke-Native docker @('pull','-q',$ref)
+            if ($r.Code -eq 0) { return $ref }
+            if ((Get-Date) -gt $deadline) {
+                throw "Test-Abbild fehlt im Spiegel: $($fake.MirrorRepo):$($fake.Tag) (Weg: gh workflow run mirror-images.yml --ref <branch>). $($r.Output -join ' ')"
+            }
+            Write-Host "Warte auf das Test-Abbild im Spiegel ($($fake.Tag), mirror-images.yml) ..."
+            Start-Sleep -Seconds 30
+        }
+    }
+    if ((Invoke-Native docker @('image','inspect',$fake.LocalRef)).Code -ne 0) {
+        Write-Host "Baue $($fake.LocalRef) (postgres + libfaketime) ..."
+        $r = Invoke-Native docker @('build','-q','-f',$fake.Dockerfile,'--build-arg',"BASE=$($fake.Base)",'-t',$fake.LocalRef,
+            (Split-Path $fake.Dockerfile))
+        if ($r.Code -ne 0) { throw "Bau des Test-Abbilds fehlgeschlagen: $($r.Output -join "`n")" }
+    }
+    return $fake.LocalRef
 }
 
 # --- Teardown ---
@@ -98,21 +135,32 @@ if ($Down) {
 # --- Container sicherstellen ---
 Assert-Docker
 
-if ($Reset -and (Get-ContainerId)) {
-    Write-Host "Verwerfe Container $Container (-Reset) ..."
+$why = if ($Reset) { '-Reset' } elseif ($FakeDate) { "-FakeDate $FakeDate" } elseif (Get-ContainerId -Faked) { 'lief mit verstellter Uhr' } else { '' }
+if ($why -and (Get-ContainerId)) {
+    Write-Host "Verwerfe Container $Container ($why) ..."
     Invoke-Native docker @('rm','-fv',$Container) | Out-Null
 }
 
 if (-not (Get-ContainerId)) {
+    $runImage = $Image
+    $clock = @()
+    if ($FakeDate) {
+        $runImage = Get-FaketimeImageRef
+        . (Join-Path $PSScriptRoot 'lib\db_test_parallel.ps1')
+        $day = [datetime]::ParseExact($FakeDate, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+        # Monotone Uhr echt (sonst haengen Waits), kein Shared Memory (sonst startet der Server mancherorts nicht), echte Datei-Zeiten.
+        $clock = @('--label', "$FakeLabel=$FakeDate", '-e', "FAKETIME=$(Get-DbTestFakeOffset -Date $day)",
+            '-e', 'FAKETIME_DONT_FAKE_MONOTONIC=1', '-e', 'FAKETIME_DISABLE_SHM=1', '-e', 'NO_FAKE_STAT=1')
+    }
     # Port-Reservierung (scripts/lib/substrate_reservations.ps1): ein anderer Halter mit demselben Port scheitert sonst erst im docker run
     . (Join-Path $PSScriptRoot 'lib\substrate_reservations.ps1')
     if (-not (Add-DbPortReservation -By $Container -Port ([int]$DbPort) -InUse @(Get-DockerHostPorts))) {
         throw "DB-Port $DbPort ist belegt oder reserviert -> freien Port holen: .\scripts\reserve_substrate_slot.ps1 -FreeDbPort -By $Container (setzt danach `$env:DBTEST_PG_PORT)."
     }
-    Write-Host "Starte $Image als $Container (127.0.0.1:$DbPort, trust-Auth) ..."
-    $r = Invoke-Native docker @('run','-d','--name',$Container,
-        '-e','POSTGRES_HOST_AUTH_METHOD=trust',
-        '-p',"127.0.0.1:${DbPort}:5432",$Image)
+    Write-Host "Starte $runImage als $Container (127.0.0.1:$DbPort, trust-Auth) ..."
+    $r = Invoke-Native docker (@('run','-d','--name',$Container,
+        '-e','POSTGRES_HOST_AUTH_METHOD=trust') + $clock +
+        @('-p',"127.0.0.1:${DbPort}:5432",$runImage))
     if ($r.Code -ne 0) { throw "docker run fehlgeschlagen: $($r.Output -join "`n")" }
 } elseif (-not (Get-ContainerId -RunningOnly)) {
     $r = Invoke-Native docker @('start',$Container)
@@ -121,7 +169,8 @@ if (-not (Get-ContainerId)) {
 
 $ready = $false
 for ($i = 0; $i -lt 60; $i++) {
-    $r = Invoke-Native docker @('exec',$Container,'pg_isready','-U',$DbUser,'-d','postgres','-q')
+    # -h: der Zwischen-Server von initdb hoert nur am Socket (und liefe bei -FakeDate noch auf echter Uhr).
+    $r = Invoke-Native docker @('exec',$Container,'pg_isready','-h','127.0.0.1','-U',$DbUser,'-d','postgres','-q')
     if ($r.Code -eq 0) { $ready = $true; break }
     Start-Sleep -Milliseconds 500
 }
@@ -169,6 +218,13 @@ $currentHash = Get-BuildHash
 
 $env:PGHOST = $DbHost; $env:PGPORT = $DbPort; $env:PGUSER = $DbUser
 $env:PGPASSWORD = ''; $env:PGDATABASE = 'postgres'; $env:PGCLIENTENCODING = 'UTF8'
+# Selbstpruefung: laedt libfaketime nicht, laeuft der Server auf echter Uhr weiter und der ganze Lauf waere gruen am falschen Tag.
+if ($FakeDate) {
+    $r = Invoke-Native psql @('--no-psqlrc','-tAc','SELECT current_date')
+    $seen = ($r.Output -join '').Trim()
+    if ($r.Code -ne 0 -or $seen -ne $FakeDate) { throw "Test-DB meldet '$seen' statt $FakeDate - die verstellte Uhr greift nicht." }
+    Write-Host "Server-Uhr verstellt: die Test-DB meldet $seen."
+}
 $r = Invoke-Native psql @('--no-psqlrc','-tAc',"SELECT 1 FROM pg_database WHERE datname='$DbName'")
 $dbExists = ($r.Code -eq 0 -and (($r.Output -join '').Trim() -eq '1'))
 

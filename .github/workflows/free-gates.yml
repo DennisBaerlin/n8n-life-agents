@@ -1,7 +1,7 @@
 # Freie Gates auf GitHub: faehrt die Suiten aus scripts/dev/run_free_gates.ps1 unter PowerShell 7 auf Linux-Runnern, auf dem
 # Docker-Verbund (suite-compose). Ein Runner je Stueck (kurze Suiten nacheinander auf einem Verbund,
 # lange in Teilen; Schnitt in run_free_gates.ps1); die Matrix kommt aus dem Skript (-ListJobs). Kein Required Check.
-# Daneben eigene Jobs: backup-roundtrip (Docker-Verbund), db (scripts/db_test.ps1) und job-budget.
+# Daneben eigene Jobs: backup-roundtrip (Docker-Verbund), db (scripts/db_test.ps1, auch mit verstelltem Datum) und job-budget.
 #
 # Sicherheit: Der Workflow laeuft bei PRs, auch von Forks, und startet privilegierte Container mit fremdem Code.
 #  - Nur `pull_request`, nie `pull_request_target`: Fork-Laeufe bekommen ein Nur-Lese-Token und keine Secrets.
@@ -370,9 +370,16 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  # Die DB-Suite am heutigen Tag (Job db) und mit verstellter Server-Uhr an vier Kalendertagen (db-<tag>, db_test.ps1 -Date):
+  # ein Test oder eine fn, die an einem 1. oder zum Jahreswechsel kippt, faellt so vor dem Datum auf.
   db:
+    name: ${{ matrix.date == 'real' && 'db' || format('db-{0}', matrix.date) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        date: [real, first, mid, month_end, year_end]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -388,7 +395,11 @@ jobs:
           TEMP: ${{ runner.temp }}
           # Der Runner gehoert dem Job allein: ein Worker je Kern (lokal laesst die Ableitung die halben Kerne den anderen Hooks).
           DBTEST_WORKERS: '4'
-        run: ./scripts/db_test.ps1
+          DB_DATE: ${{ matrix.date }}
+        run: |
+          $p = @{}
+          if ($env:DB_DATE -ne 'real') { $p.Date = $env:DB_DATE }
+          ./scripts/db_test.ps1 @p
 
   # Waechter "Jobs bleiben klein": Grenzen im Kopf von scripts/ci_job_budget.ps1.
   job-budget:

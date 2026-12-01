@@ -8,7 +8,7 @@ BEGIN;
 DO $$
 DECLARE
   v_res JSONB; v_debit INT; v_loan INT; v_rp INT; v_new INT;
-  v_irate NUMERIC; v_eff DATE; v_expect DATE;
+  v_irate NUMERIC; v_eff DATE; v_expect DATE; v_stichtag DATE;
   v_lstatus TEXT;
   v_loan2 INT; v_run INT; v_run_acc INT;
 BEGIN
@@ -65,17 +65,19 @@ BEGIN
     RAISE EXCEPTION 'FAIL set_loan [dom -2 split]: got %', v_res; END IF;
   RAISE NOTICE 'PASS set_loan [Abbuchungstag -2 -> neues Glied ab naechstem Termin, alte Termine bleiben am 1.]';
 
-  -- TEST 3: Rate 1200 -> 1000 ab 2027-01-01 (expliziter Stichtag) -> neues Glied; heute gilt noch 1.200
-  SELECT finance.fn_set_loan(jsonb_build_object('loan_id', v_loan, 'monthly_annuity', 1000, 'effective_from', '2027-01-01')) INTO v_res;
-  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'effective_from')::date IS DISTINCT FROM '2027-01-01'
+  -- TEST 3: Rate 1200 -> 1000 ab einem expliziten Stichtag -> neues Glied; heute gilt noch 1.200. Der Stichtag liegt relativ
+  --   hinter dem Split aus TEST 2: in der Zukunft und nie auf demselben Tag (sonst Korrektur in place statt neuem Glied).
+  v_stichtag := (date_trunc('month', v_eff) + interval '2 months')::date;
+  SELECT finance.fn_set_loan(jsonb_build_object('loan_id', v_loan, 'monthly_annuity', 1000, 'effective_from', v_stichtag::text)) INTO v_res;
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'effective_from')::date IS DISTINCT FROM v_stichtag
      OR (SELECT amount::text || '|' || valid_from FROM finance.recurring_payments
-         WHERE id = (SELECT recurring_payment_id FROM finance.loans WHERE id = v_loan)) IS DISTINCT FROM '-1000.00|2027-01-01'
+         WHERE id = (SELECT recurring_payment_id FROM finance.loans WHERE id = v_loan)) IS DISTINCT FROM '-1000.00|' || v_stichtag
      OR (SELECT monthly_annuity FROM finance.loan_overview WHERE id = v_loan) IS DISTINCT FROM 1200.00
      OR (SELECT count(*) FROM finance.recurring_payments
          WHERE id IN (SELECT finance.fn_recurring_lineage(v_rp))) <> 3 THEN
     RAISE EXCEPTION 'FAIL set_loan [rate split]: got % / overview %', v_res,
       (SELECT monthly_annuity FROM finance.loan_overview WHERE id = v_loan); END IF;
-  RAISE NOTICE 'PASS set_loan [Rate 1000 ab 2027-01-01 -> Historie, Uebersicht zeigt heute 1.200]';
+  RAISE NOTICE 'PASS set_loan [Rate 1000 ab % -> Historie, Uebersicht zeigt heute 1.200]', v_stichtag;
 
   -- TEST 4: Status paused -> Kredit paused + alle noch laufenden Glieder paused (Kaskade ueber die Kette)
   SELECT finance.fn_set_loan(jsonb_build_object('loan_id', v_loan, 'status', 'paused')) INTO v_res;

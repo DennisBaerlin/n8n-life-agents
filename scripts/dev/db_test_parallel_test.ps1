@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # Bausteine des parallelen db_test (scripts/lib/db_test_parallel.ps1) an erfundenen Dateien und stderr-Zeilen: Marker mit
 # Zeitstempel, Urteil je Test (PASS, ERROR, Session-Abbruch), Gewichte, Verteilung auf Teile (jede Datei genau einmal, schwere
-# zuerst), Zahl der Worker, Dateiauswahl zum Filter (auch db_test.ps1 selbst mit Filter ohne Treffer). Kein Docker, kein psql. Die echte Gegenprobe (seriell gegen parallel) faehrt db_test.ps1 -CrossCheck.
+# zuerst), Zahl der Worker, Dateiauswahl zum Filter (auch db_test.ps1 selbst mit Filter ohne Treffer), verstelltes Datum (Tag und Versatz). Kein Docker, kein psql. Die echte Gegenprobe (seriell gegen parallel) faehrt db_test.ps1 -CrossCheck.
 # Usage: .\scripts\dev\db_test_parallel_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -85,6 +85,33 @@ Check 'Auswahl: ein Muster der Liste ohne Treffer wirft' ($e -match "'\*tippfehl
 $e = Get-SelError ' , '
 Check 'Auswahl: leerer Filter wirft' ($e -match 'leer') $e
 Remove-Item $sel -Recurse -Force
+
+# Verstelltes Datum (db_test -Date): die Schluesselwoerter meinen den naechsten Tag nach heute, ueber Monats- und Jahreswechsel.
+function Get-Day([string]$Name, [string]$Today) {
+    $t = [datetime]::ParseExact($Today, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+    try { (Resolve-DbTestDate -Name $Name -Today $t).ToString('yyyy-MM-dd') } catch { "Fehler: $($_.Exception.Message)" }
+}
+foreach ($c in @(
+        @('first', '2026-12-01', '2027-01-01'), @('first', '2026-06-30', '2026-07-01'), @('first', '2027-01-31', '2027-02-01')
+        @('mid', '2026-06-14', '2026-06-15'), @('mid', '2026-06-15', '2026-07-15'), @('mid', '2026-12-16', '2027-01-15')
+        @('month_end', '2026-06-29', '2026-06-30'), @('month_end', '2026-06-30', '2026-07-31'), @('month_end', '2027-01-31', '2027-02-28')
+        @('month_end', '2028-02-01', '2028-02-29'), @('month_end', '2026-11-29', '2026-11-30')
+        # Der 31.12. gehoert year_end: month_end nimmt den naechsten anderen Monatsletzten.
+        @('month_end', '2026-11-30', '2027-01-31'), @('month_end', '2026-12-01', '2027-01-31'), @('month_end', '2026-12-31', '2027-01-31')
+        @('year_end', '2026-01-01', '2026-12-31'), @('year_end', '2026-12-30', '2026-12-31'), @('year_end', '2026-12-31', '2027-12-31')
+        @('2027-03-28', '2026-06-01', '2027-03-28'), @('2025-02-28', '2026-06-01', '2025-02-28'))) {
+    $got = Get-Day $c[0] $c[1]
+    Check "Datum $($c[0]) am $($c[1]) = $($c[2])" ($got -eq $c[2]) $got
+}
+foreach ($bad in 'morgen', '2027-13-01', '2027-02-30', '31.12.2027') {
+    $got = Get-Day $bad '2026-06-01'
+    Check "Datum '$bad' wird abgelehnt und nennt die erlaubten Werte" ($got -match '^Fehler: .*month_end') $got
+}
+# Versatz fuer libfaketime: Sekunden bis 12:00 UTC des Zieltags, mit Vorzeichen (ohne waere es eine feste Uhrzeit).
+$now = [DateTimeOffset]::new(2026, 6, 1, 11, 0, 0, [TimeSpan]::Zero)
+Check 'Versatz in die Zukunft' ((Get-DbTestFakeOffset -Date ([datetime]'2026-06-02') -Now $now) -eq '+90000') (Get-DbTestFakeOffset -Date ([datetime]'2026-06-02') -Now $now)
+Check 'Versatz in die Vergangenheit' ((Get-DbTestFakeOffset -Date ([datetime]'2026-05-31') -Now $now) -eq '-82800') (Get-DbTestFakeOffset -Date ([datetime]'2026-05-31') -Now $now)
+
 # Ende zu Ende: db_test endet vor dem Container mit Exit 1 (kein Docker noetig). Eigener Container-Name und Sperr-Ordner: ein
 # paralleler echter Lauf auf der Test-DB des Aufrufers haelt sonst deren Sperre.
 $dbt = Join-Path $PSScriptRoot '..\db_test.ps1'

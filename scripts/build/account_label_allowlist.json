@@ -32,26 +32,6 @@
   "workflow": [],
   "followup": [
     {
-      "name": "packages/finance/build/workflows/statement_chain.ps1|account_name|-TitleParams @{ account = \"$P.account_name\" } -LinesExpr \"($P.card_lines || [])\"",
-      "reason": "Monats-Check-Kette: Welle 2 (Unter-Session s6-ktz2, Brief brief-ktz-welle2.md) stellt auf Labels um; Eintrag faellt mit deren Merge."
-    },
-    {
-      "name": "packages/finance/build/workflows/tools/import_bank_export.ps1|account_name|-TitleParams @{ account = \"$L.account_name\" } -LinesExpr \"($L.card_lines || [])\"",
-      "reason": "Monats-Check-Kette: Welle 2 (Unter-Session s6-ktz2, Brief brief-ktz-welle2.md) stellt auf Labels um; Eintrag faellt mit deren Merge."
-    },
-    {
-      "name": "packages/finance/build/workflows/tools/import_setup.ps1|account_name|$summary = New-HitlSummary -Pos @(1980, 100) -Title 'finance.hitl.setup_reanchor' -TitleParams @{ account = \"$P.account_name\" } -LinesExpr $wg.CardLinesExpr",
-      "reason": "Monats-Check-Kette: Welle 2 (Unter-Session s6-ktz2, Brief brief-ktz-welle2.md) stellt auf Labels um; Eintrag faellt mit deren Merge."
-    },
-    {
-      "name": "packages/finance/build/workflows/tools/void_bank_statement.ps1|account_name|(New-HitlLine 'finance.label.account' \"$R.account_name\")",
-      "reason": "Monats-Check-Kette: Welle 2 (Unter-Session s6-ktz2, Brief brief-ktz-welle2.md) stellt auf Labels um; Eintrag faellt mit deren Merge."
-    },
-    {
-      "name": "packages/finance/build/workflows/tools/void_bank_statement.ps1||a.name",
-      "reason": "Monats-Check-Kette: Welle 2 (Unter-Session s6-ktz2, Brief brief-ktz-welle2.md) stellt auf Labels um; Eintrag faellt mit deren Merge."
-    },
-    {
       "name": "packages/finance/db/migrations/R__fn_app_screen_accounts.sql|finance.fn_app_screen_accounts|a.name",
       "reason": "Mini-App: Owner 01.12. \"Ja, eigener Plan danach\"; Aenderung nur im App-Fenster mit eigenem Plan."
     },
@@ -62,50 +42,6 @@
     {
       "name": "packages/finance/db/migrations/R__fn_app_screen_goals.sql|finance.fn_app_screen_goals|a.name",
       "reason": "Mini-App: Owner 01.12. \"Ja, eigener Plan danach\"; Aenderung nur im App-Fenster mit eigenem Plan."
-    },
-    {
-      "name": "packages/finance/db/migrations/R__fn_apply_bank_statement.sql|finance.fn_apply_bank_statement|a.name",
-      "reason": "Monats-Check-Kette: Welle 2 (Unter-Session s6-ktz2, Brief brief-ktz-welle2.md) stellt auf Labels um; Eintrag faellt mit deren Merge."
-    },
-    {
-      "name": "packages/finance/db/migrations/R__fn_bank_export_resolve_account.sql|finance.fn_bank_export_resolve_account|a.name",
-      "reason": "Monats-Check-Kette: Welle 2 (Unter-Session s6-ktz2, Brief brief-ktz-welle2.md) stellt auf Labels um; Eintrag faellt mit deren Merge."
-    },
-    {
-      "name": "packages/finance/db/migrations/R__fn_bank_export_resolve_account.sql|finance.fn_bank_export_resolve_account|v_acct.name",
-      "reason": "Monats-Check-Kette: Welle 2 (Unter-Session s6-ktz2, Brief brief-ktz-welle2.md) stellt auf Labels um; Eintrag faellt mit deren Merge."
-    },
-    {
-      "name": "packages/finance/db/migrations/R__fn_replace_takeover_with_lots.sql|finance.fn_replace_takeover_with_lots|v_acct.name",
-      "reason": "Monats-Check-Kette: Welle 2 (Unter-Session s6-ktz2, Brief brief-ktz-welle2.md) stellt auf Labels um; Eintrag faellt mit deren Merge."
-    },
-    {
-      "name": "packages/finance/db/migrations/R__fn_setup_next.sql|finance.fn_setup_next|v_acct.name",
-      "reason": "Monats-Check-Kette: Welle 2 (Unter-Session s6-ktz2, Brief brief-ktz-welle2.md) stellt auf Labels um; Eintrag faellt mit deren Merge."
-    },
-    {
-      "name": "packages/finance/db/migrations/R__fn_setup_reanchor_plan.sql|finance.fn_setup_reanchor_plan|v_a.name",
-      "reason": "Monats-Check-Kette: Welle 2 (Unter-Session s6-ktz2, Brief brief-ktz-welle2.md) stellt auf Labels um; Eintrag faellt mit deren Merge."
-    },
-    {
-      "name": "packages/finance/db/migrations/R__fn_statement_diff_candidates.sql|finance.fn_statement_diff_candidates|a.name",
-      "reason": "Monats-Check-Kette: Welle 2 (Unter-Session s6-ktz2, Brief brief-ktz-welle2.md) stellt auf Labels um; Eintrag faellt mit deren Merge."
-    },
-    {
-      "name": "packages/finance/db/migrations/R__fn_statement_diff_candidates.sql|finance.fn_statement_diff_candidates|c.account_name",
-      "reason": "Monats-Check-Kette: Welle 2 (Unter-Session s6-ktz2, Brief brief-ktz-welle2.md) stellt auf Labels um; Eintrag faellt mit deren Merge."
-    },
-    {
-      "name": "packages/finance/db/migrations/R__fn_statement_prepare.sql|finance.fn_statement_prepare|a.name",
-      "reason": "Monats-Check-Kette: Welle 2 (Unter-Session s6-ktz2, Brief brief-ktz-welle2.md) stellt auf Labels um; Eintrag faellt mit deren Merge."
-    },
-    {
-      "name": "packages/finance/db/migrations/R__fn_statement_prepare.sql|finance.fn_statement_prepare|v_acct.name",
-      "reason": "Monats-Check-Kette: Welle 2 (Unter-Session s6-ktz2, Brief brief-ktz-welle2.md) stellt auf Labels um; Eintrag faellt mit deren Merge."
-    },
-    {
-      "name": "packages/finance/db/migrations/R__fn_void_bank_statement.sql|finance.fn_void_bank_statement|v_partner",
-      "reason": "Monats-Check-Kette: Welle 2 (Unter-Session s6-ktz2, Brief brief-ktz-welle2.md) stellt auf Labels um; Eintrag faellt mit deren Merge."
     }
   ]
 }

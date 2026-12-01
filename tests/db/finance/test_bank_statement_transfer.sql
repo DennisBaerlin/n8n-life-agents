@@ -239,10 +239,17 @@ BEGIN
         RAISE EXCEPTION 'FAIL [OB1a Treffer mit other_in_opening, Rest 0]: %', v_prep;
     END IF;
     v_note := pg_temp.ob_note(v_prep, 'finance.note.statement_transfer_in_opening');
-    IF v_note IS NULL OR v_note->'params'->>'account' IS DISTINCT FROM '__t_ob1_z__'
+    IF v_prep->'matched'->0->>'label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_z)
+       OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c
+                      WHERE c->'value'->>'value' = 'finance.tpl.statement_matched_row'
+                        AND c->'value'->'params'->>'name' = (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_z)) THEN
+        RAISE EXCEPTION 'FAIL [OB1a2 Gegenkonto-Zeile mit Zeichen]: %', v_prep;
+    END IF;
+    IF v_note IS NULL OR v_note->'params'->>'account' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_z)
        OR (v_note->'params'->'amount'->>'value')::numeric IS DISTINCT FROM 100 THEN
         RAISE EXCEPTION 'FAIL [OB1b Karte nennt Konto und Betrag]: %', v_prep->'card_lines';
     END IF;
+    UPDATE finance.accounts SET emoji = '🎯' WHERE id = v_z;   -- neues Zeichen: gleicher fingerprint, kein stale_preview
     v_app := finance.fn_apply_bank_statement(v_s || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
     IF (v_app->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [OB1c apply]: %', v_app; END IF;
     IF pg_temp.ob_bal(v_g) <> 4900 OR pg_temp.ob_bal(v_z) <> 300
@@ -252,6 +259,7 @@ BEGIN
         RAISE EXCEPTION 'FAIL [OB1d Quelle belastet, Ziel unveraendert]: g % z %', pg_temp.ob_bal(v_g), pg_temp.ob_bal(v_z);
     END IF;
     IF jsonb_array_length(v_app->'transfers') <> 1 OR v_app->'transfers'->0->>'account_name' IS DISTINCT FROM '__t_ob1_z__'
+       OR v_app->'transfers'->0->>'account_label' IS DISTINCT FROM '🎯 __t_ob1_z__'
        OR (v_app->'transfers'->0->>'amount')::numeric IS DISTINCT FROM -100
        OR (v_app->'transfers'->0->>'fee')::numeric IS DISTINCT FROM 0
        OR (v_app->'transfers'->0->>'other_in_opening')::boolean IS DISTINCT FROM true
@@ -536,7 +544,11 @@ BEGIN
         RAISE EXCEPTION 'FAIL [OB10a blocked partner_in_opening]: %', v_prep;
     END IF;
     v_note := pg_temp.ob_note(v_prep, 'finance.note.statement_partner_in_opening');
-    IF v_note IS NULL OR v_note->'params'->>'account' IS DISTINCT FROM '__t_ob10_z__'
+    IF v_prep->'blocked'->0->>'other_account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_z)
+       OR v_prep->'blocked'->0->>'other_account_name' IS DISTINCT FROM '__t_ob10_z__' THEN
+        RAISE EXCEPTION 'FAIL [OB10a2 Gegenkonto mit Zeichen]: %', v_prep->'blocked';
+    END IF;
+    IF v_note IS NULL OR v_note->'params'->>'account' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_z)
        OR (v_note->'params'->'amount'->>'value')::numeric IS DISTINCT FROM 100 THEN
         RAISE EXCEPTION 'FAIL [OB10b Karte nennt den Grund]: %', v_prep->'card_lines';
     END IF;

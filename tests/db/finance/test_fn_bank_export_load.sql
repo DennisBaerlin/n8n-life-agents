@@ -50,6 +50,7 @@ BEGIN
                  jsonb_build_array(v_hdr, pg_temp.n26(T - 3, 'Test GmbH', '', '-10.00')))));
     IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'account_id')::int IS DISTINCT FROM v_n26
        OR v_res->>'account_name' IS DISTINCT FROM '__t_bl_n26__' OR v_res->>'profile' IS DISTINCT FROM 'n26_v1'
+       OR v_res->>'account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_n26)
        OR jsonb_array_length(v_res->'rows') <> 1 THEN
         RAISE EXCEPTION 'FAIL [L4 ok + Konto]: %', v_res;
     END IF;

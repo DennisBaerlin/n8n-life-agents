@@ -34,7 +34,7 @@
 --   (blocked[], savings_plan_pending[]) zaehlen dort nie, stecken aber im Rest. oneoff_out = Teil von
 --   unmatched_out aus Einzelzeilen mit |Betrag| >= oneoff_threshold (core.config finance.everyday_oneoff_eur, Wert in
 --   manifest.json, in Kontowaehrung zum period_end; ohne Kurs NULL und oneoff_out 0).
---   RUECKGABE: {ok:true, account_id, account_name, currency, period_start, period_end, opening_balance, closing_balance,
+--   RUECKGABE (je Kontoname ein Anzeigename *label, Kandidaten {id, name, label}; Karte/reason nur er, nie im fingerprint): {ok:true, account_id, account_name, account_label, currency, period_start, period_end, opening_balance, closing_balance,
 --   cut, stmt_at_cut, drift, gap, matched[], already_booked[], blocked[], savings_plan_pending[], missing[],
 --   unknown_mandates[], plan_adjustments[], learn[], learned_account_number, line_count, matched_count, unmatched_out,
 --   unmatched_in, oneoff_out, oneoff_threshold, lump, pending_settled, export_gap, card_lines[], fingerprint}
@@ -94,7 +94,7 @@
 --   Startbetrag des Gegenkontos (fn_opening_balance_reason): Stufe T/P/L mit Zeile im Startbetrag des Gegenkontos ->
 --   matched.other_in_opening (kein partner_lump, kein partner_fee, im fingerprint), apply bucht nur das Bein dieses Kontos, Gebuehr
 --   auf diesem Konto bleibt in der Gruppe; Karte statement_transfer_in_opening. Dauerauftrag -> blocked.reason partner_in_opening
---   (+ other_account_id, other_account_name), Karte statement_partner_in_opening. pending_pair auch fuer ein Einzelbein auf dem
+--   (+ other_account_id, other_account_name, other_account_label), Karte statement_partner_in_opening. pending_pair auch fuer ein Einzelbein auf dem
 --   Gegenkonto (gleiches Bein +-5 Tage, kein weiteres Transfer-Bein der Gruppe): Abgang am Stichtag, Ankunft danach zaehlt je Konto einmal.
 --   Sammelbetrag des Gegenkontos (fn_statement_partner_lump): vor jedem Transfer die Rest-Aggregate des
 --   Gegenkontos pruefen. exact -> matched.partner_lump (+ leg, book_date), Karte statement_lump_offset, apply verrechnet.
@@ -111,15 +111,15 @@
 --   nur buchbar und am Zeilendatum nicht abgeglichen (Eingang: Verrechnungskonto bzw. gleicher Inhaber ohne anderes
 --   Verrechnungskonto, Gebuehr-Bein partner_fee beim Profil-Konto; Ausgang: Referenz = Kontonummer als ganzes Wort im
 --   Verwendungszweck). Genau eine Zeile mit zwei Kandidaten: Eingabe transfer_account (Kontoname laut Nutzer, 'none' =
---   keins); fehlt sie oder passt sie zu keinem -> {ok:false, code:'transfer_choice_required', candidates[2] (Namen, nach
---   id), amount, date} ohne Karte (der Agent fragt, Muster account_ambiguous; die Karte zeigt danach die Zuordnung).
+--   keins); fehlt sie oder passt sie zu keinem -> {ok:false, code:'transfer_choice_required', candidates[2] ({id, name,
+--   label}, nach id; die Wahl nimmt Name oder Anzeigename), amount, date} ohne Karte (der Agent fragt, Muster account_ambiguous; die Karte zeigt danach die Zuordnung).
 --   Sonst (mehrere solche Zeilen, 0 oder 3+ Kandidaten, 'none') Rest + Hinweis (pool_unassigned = Anzahl).
 --   IBAN-Lernen (Abschnitt 3a2): eine lernbare Gegen-IBAN (fn_iban_strict, keinem Konto gehoerend, kein
 --   Dauerauftrags-Schluessel, nicht die eigene) wird genau einem eigenen cash-Konto ohne Nummer zugeordnet - ueber einen
 --   getroffenen Dauerauftrags-Transfer an dieses Konto (Regel 2) oder ueber den Gegenpart-Namen (fn_match_household_holder,
 --   Regel 1: eine Person -> nur ihre Konten, mehrere -> nur Haushaltskonten). Offene Zeilen dieser IBAN -> matched kind
---   transfer stage L. RUECKGABE learned_accounts[{account_id, account_name, account_number}] (Apply speichert per
---   fn_set_account, Karten-Notiz iban_learned_other) und iban_ambiguous[{account_number, candidates[]}] (2+ Kandidaten oder
+--   transfer stage L. RUECKGABE learned_accounts[{account_id, account_name, account_label, account_number}] (Apply speichert per
+--   fn_set_account, Karten-Notiz iban_learned_other) und iban_ambiguous[{account_number, conflict, candidates[{id, name, label}]}] (2+ Kandidaten oder
 --   Konflikt mit conflict=true, Karten-Hinweis iban_learn_ambiguous bzw. iban_learn_conflict, nichts angenommen). Gedruckter Auszug eines unbekannten Kontos:
 --   Eingabe account_holder -> account_unknown traegt owner_person (Name) bzw. owner_joint (Vorschlag fuer fn_create_account).
 -- ============================================================
@@ -131,7 +131,7 @@ DECLARE
     v_pe       DATE;
     v_open     NUMERIC;
     v_close    NUMERIC;
-    v_acct     finance.accounts%ROWTYPE;
+    v_acct     finance.accounts%ROWTYPE;   v_label TEXT;   -- v_label: Anzeigename von v_acct
     v_res      RECORD;
     v_learn_no TEXT;
     v_reason   TEXT;
@@ -213,8 +213,8 @@ DECLARE
     v_pool_pick JSONB;                 -- gewaehlte Kandidaten einer Zeile
     v_pool     JSONB := '[]'::jsonb;   -- Pool-Treffer (kind transfer, Stufe P)
     v_pool_amb JSONB := '[]'::jsonb;   -- Pool-Zeilen ohne Zuordnung (bleiben im Rest)
-    v_learn_accts JSONB := '[]'::jsonb; -- IBAN-Lernen: [{account_id, account_name, account_number}] (Apply speichert)
-    v_learn_amb JSONB := '[]'::jsonb;   -- IBAN-Lernen ohne Annahme: [{account_number, candidates[Namen]}] (Karten-Hinweis)
+    v_learn_accts JSONB := '[]'::jsonb; -- IBAN-Lernen: [{account_id, account_name, account_label, account_number}] (Apply speichert)
+    v_learn_amb JSONB := '[]'::jsonb;   -- IBAN-Lernen ohne Annahme: [{account_number, conflict, candidates[{id, name, label}]}] (Karten-Hinweis)
     v_learn_hits JSONB := '[]'::jsonb;  -- Zeilen, die ueber eine gelernte IBAN als Transfer gebucht werden (Stufe L)
     v_holder   JSONB;                   -- Kontoinhaber des Auszugs (account_unknown) laut fn_match_household_holder
     v_tfee     NUMERIC;                 -- Gebuehr einer Auszahlungs-Zeile (Profil)
@@ -244,7 +244,7 @@ BEGIN
         IF (v_norm->>'ok')::boolean IS DISTINCT FROM true THEN
             RETURN v_norm;
         END IF;
-        SELECT * INTO v_acct FROM finance.accounts WHERE id = (v_norm->>'account_id')::int;
+        SELECT * INTO v_acct FROM finance.accounts WHERE id = (v_norm->>'account_id')::int; v_label := finance.fn_account_label(v_acct.emoji, v_acct.account_type, v_acct.name);
         IF (v_norm->>'printed_balance')::boolean THEN
         -- Profil mit gedrucktem Endstand (Bondora): Zeitraum + Anfangs-/Endstand aus der Datei = gedruckter Auszug
         -- (balance_source printed, kein Owner-Saldo). Zinszeilen (interest_line) und Kleinbetraege (legacy_return)
@@ -268,25 +268,25 @@ BEGIN
         ELSE
         IF finance.fn_account_confirmed_until(v_acct.id) IS NULL
            AND round(finance.fn_parse_numeric_or_null(p->>'closing_balance', true), 2) IS NOT NULL THEN
-            RETURN jsonb_build_object('ok', false, 'code', 'no_starting_point', 'account_name', v_acct.name,
-                'reason','The account "' || v_acct.name || '" has no confirmed balance date yet - confirm its balance once '
+            RETURN jsonb_build_object('ok', false, 'code', 'no_starting_point', 'account_name', v_acct.name, 'account_label', v_label,
+                'reason','The account "' || v_label || '" has no confirmed balance date yet - confirm its balance once '
                        || '(tool_reconcile_account), then send the export again.');
         END IF;
         v_pe  := core.fn_today() - 1;
         v_cut := finance.fn_account_confirmed_until(v_acct.id);
         -- vor der Saldo-Pflicht: eine Datei, die nichts Neues bringen kann, fragt nie nach dem Kontostand
         IF v_cut >= v_pe THEN
-            RETURN jsonb_build_object('ok', false, 'code', 'already_covered', 'account_name', v_acct.name,
+            RETURN jsonb_build_object('ok', false, 'code', 'already_covered', 'account_name', v_acct.name, 'account_label', v_label,
                 'account_id', v_acct.id, 'balance_verified', false,
                 'covered_until', v_cut, 'useful_from', v_cut + 1,
-                'reason', 'The balance of "' || v_acct.name || '" is already confirmed up to ' || v_cut
+                'reason', 'The balance of "' || v_label || '" is already confirmed up to ' || v_cut
                        || '; only a statement reaching ' || (v_cut + 1) || ' or later helps.');
         END IF;
         -- so, wie der Nutzer ihn nennt ("1.234,56", "1234.56 EUR"): die eine Adresse fuer freie Geld-Eingaben
         v_owner := round(finance.fn_parse_numeric_or_null(p->>'closing_balance', true), 2);
         IF v_owner IS NULL THEN
-            RETURN jsonb_build_object('ok', false, 'code', 'closing_balance_required', 'account_name', v_acct.name,
-                'reason','The export has no balance - ask the user for the current balance of "' || v_acct.name
+            RETURN jsonb_build_object('ok', false, 'code', 'closing_balance_required', 'account_name', v_acct.name, 'account_label', v_label,
+                'reason','The export has no balance - ask the user for the current balance of "' || v_label
                        || '" exactly as the bank app shows it right now, then call again.');
         END IF;
         v_ps  := LEAST(v_cut + 1, v_pe);
@@ -341,7 +341,7 @@ BEGIN
            OR (NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_norm->'rows') r WHERE r->>'currency' IS NOT NULL)
                AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(v_norm->'currencies') c WHERE c <> v_acct.currency)) THEN
             RETURN jsonb_build_object('ok', false, 'code', 'currency_mismatch',
-                'reason', 'The export contains amounts in another currency than the account "' || v_acct.name
+                'reason', 'The export contains amounts in another currency than the account "' || v_label
                        || '" (' || v_acct.currency || ')' || COALESCE(', first on ' || v_cur_date, '') || '.');
         END IF;
     ELSE
@@ -381,7 +381,7 @@ BEGIN
                 'reason', 'No unique active account named "' || trim(p->>'account_name') || '".',
                 'candidates', v_res.candidates);
         END IF;
-        SELECT * INTO v_acct FROM finance.accounts WHERE id = v_res.id;
+        SELECT * INTO v_acct FROM finance.accounts WHERE id = v_res.id; v_label := finance.fn_account_label(v_acct.emoji, v_acct.account_type, v_acct.name);
         v_learn_no := finance.fn_normalize_account_number(p->>'account_number');
         IF v_learn_no IS NOT NULL AND (v_acct.account_number IS NOT NULL OR EXISTS (
                SELECT 1 FROM finance.accounts a WHERE a.account_number = v_learn_no AND a.status = 'active')) THEN
@@ -414,7 +414,7 @@ BEGIN
                                  (SELECT hp.full_name FROM core.fn_household_persons() hp
                                   WHERE hp.person_id = v_holder->>'owner_person_id')) END;
         END IF;
-        SELECT * INTO v_acct FROM finance.accounts WHERE id = v_res.id;
+        SELECT * INTO v_acct FROM finance.accounts WHERE id = v_res.id; v_label := finance.fn_account_label(v_acct.emoji, v_acct.account_type, v_acct.name);
     END IF;
     END IF;   -- Ende gedruckter Auszug (1.)
 
@@ -424,7 +424,7 @@ BEGIN
     END IF;
     IF NOT v_file AND NULLIF(p->>'currency', '') IS NOT NULL AND upper(p->>'currency') <> v_acct.currency THEN
         RETURN jsonb_build_object('ok', false, 'code', 'currency_mismatch',
-            'reason', 'The statement is in ' || upper(p->>'currency') || ' but the account "' || v_acct.name
+            'reason', 'The statement is in ' || upper(p->>'currency') || ' but the account "' || v_label
                    || '" is kept in ' || v_acct.currency || '.');
     END IF;
     IF v_pe > core.fn_today() THEN
@@ -432,17 +432,17 @@ BEGIN
             'reason', 'The statement period ends in the future (' || v_pe || ').');
     END IF;
     IF v_acct.last_reconciled_at IS NOT NULL AND v_acct.last_reconciled_at >= v_pe THEN
-        RETURN jsonb_build_object('ok', false, 'code', 'already_covered', 'account_name', v_acct.name,
+        RETURN jsonb_build_object('ok', false, 'code', 'already_covered', 'account_name', v_acct.name, 'account_label', v_label,
             'account_id', v_acct.id, 'balance_verified', v_balance_ok,
             'covered_until', v_acct.last_reconciled_at, 'useful_from', v_acct.last_reconciled_at + 1,
-            'reason', 'The balance of "' || v_acct.name || '" is already confirmed up to ' || v_acct.last_reconciled_at
+            'reason', 'The balance of "' || v_label || '" is already confirmed up to ' || v_acct.last_reconciled_at
                    || ' - this statement adds nothing new; only a statement reaching ' || (v_acct.last_reconciled_at + 1)
                    || ' or later helps.');
     END IF;
     IF EXISTS (SELECT 1 FROM finance.bank_statements WHERE account_id = v_acct.id AND period_end = v_pe) THEN
         RETURN jsonb_build_object('ok', false, 'code', 'already_imported', 'account_id', v_acct.id, 'account_name', v_acct.name,
-            'balance_verified', v_balance_ok,
-            'reason', 'A statement for "' || v_acct.name || '" ending ' || v_pe || ' was already imported.');
+            'account_label', v_label, 'balance_verified', v_balance_ok,
+            'reason', 'A statement for "' || v_label || '" ending ' || v_pe || ' was already imported.');
     END IF;
 
     IF NOT v_balance_ok THEN
@@ -455,10 +455,10 @@ BEGIN
     -- ---------- 2. Schnitt + Abweichung vor dem Zeitraum ----------
     v_cut := GREATEST(v_ps - 1, finance.fn_account_confirmed_until(v_acct.id));
     IF v_cut >= v_pe THEN
-        RETURN jsonb_build_object('ok', false, 'code', 'already_covered', 'account_name', v_acct.name,
+        RETURN jsonb_build_object('ok', false, 'code', 'already_covered', 'account_name', v_acct.name, 'account_label', v_label,
             'account_id', v_acct.id, 'balance_verified', v_balance_ok,
             'covered_until', v_cut, 'useful_from', v_cut + 1,
-            'reason', 'The balance of "' || v_acct.name || '" is already confirmed up to ' || v_cut
+            'reason', 'The balance of "' || v_label || '" is already confirmed up to ' || v_cut
                    || '; only a statement reaching ' || (v_cut + 1) || ' or later helps.');
     END IF;
     SELECT v_open + COALESCE(sum(round((l->>'amount')::numeric, 2)), 0) INTO v_stmt_cut
@@ -489,7 +489,7 @@ BEGIN
         SELECT pr INTO v_pool_pr FROM jsonb_array_elements(finance.fn_bank_export_profiles()) pr
         WHERE pr ? 'counterparty_pattern' AND COALESCE(v_line->>'counterparty', '') ~* (pr->>'counterparty_pattern') LIMIT 1;
         CONTINUE WHEN v_pool_pr IS NULL;
-        SELECT COALESCE(jsonb_agg(jsonb_build_object('account_id', a.id, 'name', a.name, 'number', a.account_number,
+        SELECT COALESCE(jsonb_agg(jsonb_build_object('account_id', a.id, 'name', a.name, 'label', finance.fn_account_label(a.emoji, a.account_type, a.name), 'number', a.account_number,
                    'settles_here', a.settlement_account_id = v_acct.id,
                    'same_owner_free', a.owner_person_id = v_acct.owner_person_id AND a.settlement_account_id IS NULL,
                    'usable', finance.fn_bookable_account_reason(a.id) IS NULL
@@ -532,16 +532,16 @@ BEGIN
         IF lower(btrim(COALESCE(p->>'transfer_account', ''))) <> 'none' THEN
             SELECT c INTO v_pool_pr FROM jsonb_array_elements(v_m->'candidates') c
             WHERE NULLIF(btrim(p->>'transfer_account'), '') IS NOT NULL
-              AND finance.fn_name_matches(c->>'name', btrim(p->>'transfer_account'), false)
+              AND (finance.fn_name_matches(c->>'name', btrim(p->>'transfer_account'), false) OR finance.fn_name_matches(c->>'name', finance.fn_account_name_without_emoji(p->>'transfer_account'), false))   -- Name oder Anzeigename
             ORDER BY (c->>'account_id')::int LIMIT 1;
             IF v_pool_pr IS NULL THEN
                 RETURN jsonb_build_object('ok', false, 'code', 'transfer_choice_required',
-                    'candidates', (SELECT jsonb_agg(c->>'name' ORDER BY (c->>'account_id')::int) FROM jsonb_array_elements(v_m->'candidates') c),
+                    'candidates', (SELECT jsonb_agg(jsonb_build_object('id', c->'account_id', 'name', c->>'name', 'label', c->>'label') ORDER BY (c->>'account_id')::int) FROM jsonb_array_elements(v_m->'candidates') c),
                     'amount', v_m->'amount', 'date', v_m->'date',
                     'reason', 'A payment of ' || (v_m->>'amount') || ' on ' || (v_m->>'date') || ' '
                            || CASE WHEN (v_m->>'amount')::numeric < 0 THEN 'to' ELSE 'from' END
                            || ' a provider''s shared account fits two accounts ('
-                           || (SELECT string_agg(c->>'name', ' / ' ORDER BY (c->>'account_id')::int) FROM jsonb_array_elements(v_m->'candidates') c)
+                           || (SELECT string_agg(c->>'label', ' / ' ORDER BY (c->>'account_id')::int) FROM jsonb_array_elements(v_m->'candidates') c)
                            || ') - ask the user which one it belongs to (or none), then call again with transfer_account'
                            || CASE WHEN NULLIF(btrim(p->>'transfer_account'), '') IS NOT NULL
                                    THEN ' (the given "' || btrim(p->>'transfer_account') || '" is neither of them)' ELSE '' END || '.');
@@ -553,7 +553,7 @@ BEGIN
     END IF;
     -- zugeordnete Pool-Zeilen -> Treffer (kind transfer, Stufe P)
     SELECT COALESCE(jsonb_agg(jsonb_build_object('line_idx', (x->'line'->>'line_idx')::int, 'stage', 'P', 'kind', 'transfer',
-               'other_account_id', (x->'pick'->>'account_id')::int, 'name', x->'pick'->>'name',
+               'other_account_id', (x->'pick'->>'account_id')::int, 'name', x->'pick'->>'name', 'label', x->'pick'->>'label',
                'line_date', x->'line'->>'date', 'amount', round((x->'line'->>'amount')::numeric, 2),
                'expected', round((x->'line'->>'amount')::numeric, 2),
                'side', CASE WHEN (x->'line'->>'amount')::numeric < 0 THEN 'source' ELSE 'target' END)
@@ -602,7 +602,7 @@ BEGIN
         SELECT DISTINCT ON (cp) cp, finance.fn_match_household_holder(cp) AS h FROM ll ORDER BY cp
     ),
     cand AS (
-        SELECT a.id, a.name, a.owner_person_id FROM finance.accounts a
+        SELECT a.id, a.name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS label, a.owner_person_id FROM finance.accounts a
         WHERE a.status = 'active' AND a.account_type::text = 'cash' AND a.id <> v_acct.id AND a.account_number IS NULL
           AND a.currency = v_acct.currency AND finance.fn_bookable_account_reason(a.id) IS NULL
     ),
@@ -625,7 +625,7 @@ BEGIN
     c1 AS (
         -- eine Person -> nur ihre Konten (nie ein Haushaltskonto: ihr eigenes, nicht erfasstes Konto bekaeme sonst dessen
         -- Platz); mehrere Namen -> nur Haushaltskonten
-        SELECT g.iban, jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name) ORDER BY c.id) AS cands
+        SELECT g.iban, jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'label', c.label) ORDER BY c.id) AS cands
         FROM g1 g JOIN cand c
           ON (jsonb_array_length(g.pids) = 1 AND c.owner_person_id = g.pids->>0)
           OR (jsonb_array_length(g.pids) >= 2 AND c.owner_person_id IS NULL)
@@ -641,19 +641,19 @@ BEGIN
                count(*) OVER (PARTITION BY p.iban) = 1 AND count(*) OVER (PARTITION BY p.acct) = 1 AS good
         FROM pairs p
     )
-    SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('account_id', j.acct, 'account_name', a.name, 'account_number', j.iban)
+    SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('account_id', j.acct, 'account_name', a.name, 'account_label', finance.fn_account_label(a.emoji, a.account_type, a.name), 'account_number', j.iban)
                                       ORDER BY j.acct)
                      FROM judged j JOIN finance.accounts a ON a.id = j.acct WHERE j.good), '[]'::jsonb),
            COALESCE((SELECT jsonb_agg(x.e ORDER BY x.e->>'account_number') FROM (
                SELECT jsonb_build_object('account_number', c1.iban, 'conflict', false,
-                          'candidates', (SELECT jsonb_agg(e->>'name' ORDER BY e->>'name') FROM jsonb_array_elements(c1.cands) e)) AS e
+                          'candidates', (SELECT jsonb_agg(e ORDER BY e->>'name') FROM jsonb_array_elements(c1.cands) e)) AS e
                FROM c1 WHERE jsonb_array_length(c1.cands) >= 2
                UNION ALL
                -- Konflikt: diese IBAN und eine andere wollen dasselbe Konto (bzw. sie wuerde zwei Konten zugeordnet)
-               SELECT jsonb_build_object('account_number', j.iban, 'conflict', true, 'candidates', jsonb_agg(a.name ORDER BY a.name))
+               SELECT jsonb_build_object('account_number', j.iban, 'conflict', true, 'candidates', jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'label', finance.fn_account_label(a.emoji, a.account_type, a.name)) ORDER BY a.name))
                FROM judged j JOIN finance.accounts a ON a.id = j.acct WHERE NOT j.good GROUP BY j.iban) x), '[]'::jsonb),
            COALESCE((SELECT jsonb_agg(jsonb_build_object('line_idx', ll.idx, 'stage', 'L', 'kind', 'transfer',
-                                          'other_account_id', j.acct, 'name', a.name, 'line_date', ll.d,
+                                          'other_account_id', j.acct, 'name', a.name, 'label', finance.fn_account_label(a.emoji, a.account_type, a.name), 'line_date', ll.d,
                                           'amount', round(ll.amt, 2), 'expected', round(ll.amt, 2),
                                           'side', CASE WHEN ll.amt < 0 THEN 'source' ELSE 'target' END) ORDER BY ll.idx)
                      FROM ll JOIN judged j ON j.iban = ll.iban AND j.good JOIN finance.accounts a ON a.id = j.acct
@@ -799,8 +799,8 @@ BEGIN
                 FROM finance.recurring_payments r WHERE r.id = (v_m->>'recurring_payment_id')::int;
                 -- Transfer im Startbetrag des Gegenkontos: nie doppelt dort, kein Einzelbein zu einem Dauerauftrag -> Rest + Grund
                 IF v_other IS NOT NULL AND finance.fn_opening_balance_reason(v_other, v_real_date) IS NOT NULL THEN
-                    v_blocked := v_blocked || (v_m || jsonb_build_object('reason', 'partner_in_opening', 'other_account_id', v_other,
-                                     'other_account_name', (SELECT a.name FROM finance.accounts a WHERE a.id = v_other)));
+                    v_blocked := v_blocked || (v_m || jsonb_build_object('reason', 'partner_in_opening', 'other_account_id', v_other)
+                    || (SELECT jsonb_build_object('other_account_name', a.name, 'other_account_label', finance.fn_account_label(a.emoji, a.account_type, a.name)) FROM finance.accounts a WHERE a.id = v_other));
                     CONTINUE;
                 END IF;
                 IF v_other IS NOT NULL AND finance.fn_reconciled_reason(v_other, (v_m->>'line_date')::date) IS NOT NULL THEN
@@ -1172,12 +1172,12 @@ BEGIN
                                   'shares', jsonb_build_object('kind', 'number', 'value', (m->>'shares')::numeric, 'digits', 2, 'sign', false),
                                   'date', core.fn_ui_date((m->>'line_date')::date)))
                          WHEN m ? 'partner_fee'   -- Pool-Eingang: die Gebuehr bucht das Gegenkonto (Karte = Buchung)
-                         THEN core.fn_ui_tpl('finance.tpl.statement_partner_fee_row', jsonb_build_object('name', m->>'name',
+                         THEN core.fn_ui_tpl('finance.tpl.statement_partner_fee_row', jsonb_build_object('name', COALESCE(m->>'label', m->>'name'),
                                   'amount', core.fn_ui_money((m->>'amount')::numeric, v_acct.currency),
                                   'fee', core.fn_ui_money((m->>'partner_fee')::numeric, v_acct.currency),
                                   'date', core.fn_ui_date((m->>'line_date')::date)))
                          WHEN m ? 'fee'   -- Auszahlung mit Gebuehr: Transfer und Gebuehr getrennt (Karte = Buchung)
-                         THEN core.fn_ui_tpl('finance.tpl.statement_transfer_fee_row', jsonb_build_object('name', m->>'name',
+                         THEN core.fn_ui_tpl('finance.tpl.statement_transfer_fee_row', jsonb_build_object('name', COALESCE(m->>'label', m->>'name'),
                                   'amount', core.fn_ui_money((m->>'amount')::numeric + (m->>'fee')::numeric, v_acct.currency),
                                   'fee', core.fn_ui_money((m->>'fee')::numeric, v_acct.currency),
                                   'date', core.fn_ui_date((m->>'line_date')::date)))
@@ -1185,7 +1185,7 @@ BEGIN
                          THEN core.fn_ui_tpl('finance.tpl.statement_matched_row_new', jsonb_build_object('name', m->>'name',
                                   'amount', core.fn_ui_money((m->>'amount')::numeric, v_acct.currency),
                                   'date', core.fn_ui_date((m->>'line_date')::date)))
-                         ELSE core.fn_ui_tpl('finance.tpl.statement_matched_row', jsonb_build_object('name', m->>'name',
+                         ELSE core.fn_ui_tpl('finance.tpl.statement_matched_row', jsonb_build_object('name', COALESCE(m->>'label', m->>'name'),
                                   'amount', core.fn_ui_money((m->>'amount')::numeric, v_acct.currency),
                                   'date', core.fn_ui_date((m->>'line_date')::date))) END)
                   ORDER BY (m->>'line_date')::date, m->>'name') FROM jsonb_array_elements(v_to_book) m);
@@ -1232,7 +1232,7 @@ BEGIN
                         'date', core.fn_ui_date(v_pe + 1)))) ORDER BY (x->>'transaction_id')::int)
                 FROM jsonb_array_elements(v_moved) x), '[]'::jsonb)
             || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'raw', 'value',
-                    core.fn_ui_tpl('finance.tpl.statement_in_transit_row', jsonb_build_object('name', m->>'name',
+                    core.fn_ui_tpl('finance.tpl.statement_in_transit_row', jsonb_build_object('name', COALESCE(m->>'label', m->>'name'),
                         'amount', core.fn_ui_money(-(m->>'amount')::numeric, v_acct.currency),
                         'date', core.fn_ui_date((m->>'partner_date')::date)))) ORDER BY (m->>'line_idx')::int)
                 FROM jsonb_array_elements(v_to_book) m WHERE m ? 'partner_date'), '[]'::jsonb);
@@ -1256,7 +1256,7 @@ BEGIN
     IF jsonb_array_length(v_blocked || v_pending) > 0 THEN
         v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'heading', 'label', 'finance.label.statement_not_booked'))
             || (SELECT jsonb_agg(jsonb_build_object('kind', 'raw', 'value',
-                    core.fn_ui_tpl('finance.tpl.statement_matched_row', jsonb_build_object('name', m->>'name',
+                    core.fn_ui_tpl('finance.tpl.statement_matched_row', jsonb_build_object('name', COALESCE(m->>'label', m->>'name'),
                         'amount', core.fn_ui_money((m->>'amount')::numeric, v_acct.currency),
                         'date', core.fn_ui_date((m->>'line_date')::date)))) ORDER BY (m->>'line_date')::date)
                 FROM jsonb_array_elements(v_blocked || v_pending) m);
@@ -1265,20 +1265,20 @@ BEGIN
     v_card := v_card
         || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_lump_offset',
                          'params', jsonb_build_object('amount', core.fn_ui_money(abs((m->>'leg')::numeric), v_acct.currency),
-                                                      'account', m->>'name')) ORDER BY (m->>'line_idx')::int)
+                                                      'account', m->>'label')) ORDER BY (m->>'line_idx')::int)
                      FROM jsonb_array_elements(v_to_book) m WHERE m ? 'partner_lump'), '[]'::jsonb)
         || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_partner_lump_possible',
                          'params', jsonb_build_object('amount', core.fn_ui_money(abs((m->>'amount')::numeric), v_acct.currency),
-                                                      'account', m->>'name')) ORDER BY (m->>'line_idx')::int)
+                                                      'account', m->>'label')) ORDER BY (m->>'line_idx')::int)
                      FROM jsonb_array_elements(v_blocked) m WHERE m->>'reason' = 'partner_lump_possible'), '[]'::jsonb)
         -- Startbetrag des Gegenkontos: nur das Bein dieses Kontos gebucht bzw. Dauerauftrag nicht gebucht (Daten statt Vermutung)
         || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_transfer_in_opening',
                          'params', jsonb_build_object('amount', core.fn_ui_money(abs((m->>'amount')::numeric) - COALESCE((m->>'fee')::numeric, 0), v_acct.currency),
-                                                      'account', m->>'name')) ORDER BY (m->>'line_idx')::int)
+                                                      'account', m->>'label')) ORDER BY (m->>'line_idx')::int)
                      FROM jsonb_array_elements(v_to_book) m WHERE m ? 'other_in_opening'), '[]'::jsonb)
         || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_partner_in_opening',
                          'params', jsonb_build_object('amount', core.fn_ui_money(abs((m->>'amount')::numeric), v_acct.currency),
-                                                      'account', m->>'other_account_name')) ORDER BY (m->>'line_idx')::int)
+                                                      'account', m->>'other_account_label')) ORDER BY (m->>'line_idx')::int)
                      FROM jsonb_array_elements(v_blocked) m WHERE m->>'reason' = 'partner_in_opening'), '[]'::jsonb);
     IF jsonb_array_length(v_unknown) > 0 THEN
         v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'heading', 'label', 'finance.label.statement_unknown'))
@@ -1424,16 +1424,16 @@ BEGIN
     -- IBAN-Lernen: je gelerntem Konto eine Notiz (Kontrolle durch den Nutzer), je unklarer IBAN ein Hinweis
     v_card := v_card
         || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.iban_learned_other',
-                         'params', jsonb_build_object('iban', x->>'account_number', 'account', x->>'account_name'))
+                         'params', jsonb_build_object('iban', x->>'account_number', 'account', x->>'account_label'))
                          ORDER BY (x->>'account_id')::int)
                      FROM jsonb_array_elements(v_learn_accts) x), '[]'::jsonb)
         || COALESCE((SELECT jsonb_agg(CASE WHEN (x->>'conflict')::boolean
                          THEN jsonb_build_object('kind', 'note', 'value', 'finance.note.iban_learn_conflict',
                                   'params', jsonb_build_object('iban', x->>'account_number',
-                                                'account', (SELECT string_agg(c, ', ' ORDER BY c) FROM jsonb_array_elements_text(x->'candidates') c)))
+                                                'account', (SELECT string_agg(c->>'label', ', ' ORDER BY c->>'name') FROM jsonb_array_elements(x->'candidates') c)))
                          ELSE jsonb_build_object('kind', 'note', 'value', 'finance.note.iban_learn_ambiguous',
                                   'params', jsonb_build_object('iban', x->>'account_number',
-                                                'accounts', (SELECT string_agg(c, ', ' ORDER BY c) FROM jsonb_array_elements_text(x->'candidates') c))) END
+                                                'accounts', (SELECT string_agg(c->>'label', ', ' ORDER BY c->>'name') FROM jsonb_array_elements(x->'candidates') c))) END
                          ORDER BY x->>'account_number')
                      FROM jsonb_array_elements(v_learn_amb) x), '[]'::jsonb);
     -- Versicherungen ohne Beitrag (haushaltsweit, unabhaengig vom Konto): der Auszug zeigt den Beitrag oft. Nur Hinweis,
@@ -1445,7 +1445,7 @@ BEGIN
                      FROM finance.active_insurances i WHERE i.recurring_payment_id IS NULL
                      HAVING count(*) > 0), '[]'::jsonb);
 
-    v_fp := md5(jsonb_build_object('a', v_acct.id, 'c', v_cut, 'd', v_drift, 's', v_s_end, 'l', v_lump,
+    v_fp := md5(regexp_replace(jsonb_build_object('a', v_acct.id, 'c', v_cut, 'd', v_drift, 's', v_s_end, 'l', v_lump,   -- *label faellt vor dem Hash weg: neues Zeichen = gleiche Lage
                   'b', (SELECT jsonb_agg(jsonb_build_array(m->>'kind', m->>'recurring_payment_id', m->>'due_date',
                                m->>'interest_period_end', m->>'line_idx', m->>'amount', m->>'other_account_id', m->>'partner_date',
                                m->'partner_lump', m->'other_in_opening'))
@@ -1458,10 +1458,10 @@ BEGIN
                   'p', v_adjust, 'k', v_learn, 'n', v_learn_no, 'n2', v_learn_accts, 'n3', v_learn_amb,
                   'm', v_missing, 't', v_trades, 'x', v_tblocked,
                   'r', (SELECT jsonb_agg(jsonb_build_array(b->>'transaction_id', b->>'line_date')) FROM jsonb_array_elements(v_booked) b
-                        WHERE (b->>'tx_date')::date > v_pe))::text);
+                        WHERE (b->>'tx_date')::date > v_pe))::text, '"[a-z_]*label": "(\\.|[^"\\])*"', '', 'g'));
 
     RETURN jsonb_build_object('ok', true,
-        'account_id', v_acct.id, 'account_name', v_acct.name, 'currency', v_acct.currency,
+        'account_id', v_acct.id, 'account_name', v_acct.name, 'account_label', v_label, 'currency', v_acct.currency,
         'period_start', v_ps, 'period_end', v_pe, 'opening_balance', v_open, 'closing_balance', v_close,
         'cut', v_cut, 'stmt_at_cut', v_stmt_cut, 'drift', v_drift, 'gap', v_gap,
         'matched', v_to_book, 'already_booked', v_booked, 'blocked', v_blocked, 'savings_plan_pending', v_pending,

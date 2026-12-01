@@ -344,3 +344,26 @@ BEGIN
   RAISE NOTICE 'PASS [Stufe C: Split-Kette zaehlt ueber ihr aktives Glied, nur mit Gegen-IBAN]';
 END $$;
 ROLLBACK;
+
+-- Stufe T: der Treffer ist ein eigenes Konto -> neben dem Namen der Anzeigename; ein Dauerauftrag ist kein Konto.
+BEGIN;
+DO $$
+DECLARE
+  t date := CURRENT_DATE; v_acc int; v_z int; v_m jsonb; v_hit jsonb;
+BEGIN
+  v_acc := (finance.fn_create_account('{"name":"__sml_giro__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  v_z := (finance.fn_create_account('{"name":"__sml_ziel__","account_type":"cash","currency":"EUR","account_number":"SML-ZIEL"}'::jsonb)->>'account_id')::int;
+  UPDATE finance.accounts SET emoji = '🐷' WHERE id = v_z;
+  PERFORM finance.fn_add_recurring_payment(v_acc, -100, '__sml Stromabschlag__', 1::smallint, 'month'::finance.schedule_unit,
+            NULL::smallint, t - 25, t - 25, NULL, NULL, NULL);
+  v_m := finance.fn_statement_match(v_acc, t - 30, t, jsonb_build_array(
+           jsonb_build_object('date', (t - 25)::text, 'amount', -100, 'counterparty', 'Stromabschlag'),
+           jsonb_build_object('date', (t - 20)::text, 'amount', -40, 'counterparty', 'Ich', 'counterparty_iban', 'SML-ZIEL')));
+  SELECT x INTO v_hit FROM jsonb_array_elements(v_m->'matched') x WHERE x->>'stage' = 'T';
+  IF v_hit->>'name' IS DISTINCT FROM '__sml_ziel__' OR v_hit->>'label' IS DISTINCT FROM '🐷 __sml_ziel__' THEN
+    RAISE EXCEPTION 'FAIL [T Zeichen]: %', v_m; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_m->'matched') x WHERE x->>'kind' = 'recurring' AND x ? 'label') THEN
+    RAISE EXCEPTION 'FAIL [kein Label an Nicht-Konten]: %', v_m; END IF;
+  RAISE NOTICE 'PASS [Stufe T traegt den Anzeigenamen]';
+END $$;
+ROLLBACK;

@@ -37,6 +37,9 @@ BEGIN
                 'reconciliation_date', (p_ps - 1)::text));
     RETURN v_id;
 END $$;
+CREATE FUNCTION pg_temp.lbl(p_id int) RETURNS text LANGUAGE sql STABLE AS $$
+    SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = p_id;
+$$;
 
 -- ---------- S1: Regel 1 lernt, Apply speichert, Folgeauszug trifft per Stufe T, Storno laesst die IBAN stehen ----------
 DO $$
@@ -47,6 +50,7 @@ DECLARE
 BEGIN
     v_a := pg_temp.acct('__t_il_a__', '__t_il_max__', 'DE93500105174400000001', ps);
     v_n := pg_temp.acct('__t_il_n26__', '__t_il_max__', NULL, ps);
+    UPDATE finance.accounts SET emoji = '🐷' WHERE id = v_n;
     v_s := pg_temp.stmt('__t_il_a__', ps, pe, 1000, jsonb_build_array(
         pg_temp.ln(ps + 3, -200, 'ZWEISTEIN, MAXIMILIAN', 'DE66 5001 0517 4400 0000 02'),
         pg_temp.ln(ps + 8, -50, 'Maximilian Zweistein', 'DE66500105174400000002'),
@@ -63,20 +67,30 @@ BEGIN
        OR jsonb_array_length(v_prep->'iban_ambiguous') <> 0 THEN
         RAISE EXCEPTION 'FAIL [L1b learned_accounts]: %', v_prep->'learned_accounts';
     END IF;
+    IF v_prep->'learned_accounts'->0->>'account_label' IS DISTINCT FROM pg_temp.lbl(v_n)
+       OR pg_temp.lbl(v_n) IS DISTINCT FROM '🐷 __t_il_n26__'
+       OR v_prep->>'account_label' IS DISTINCT FROM pg_temp.lbl(v_a)
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'matched') m
+                  WHERE m->>'stage' = 'L' AND m->>'label' IS DISTINCT FROM pg_temp.lbl(v_n)) THEN
+        RAISE EXCEPTION 'FAIL [L1b2 Zeichen in learned_accounts/matched]: %', v_prep;
+    END IF;
     IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c
                    WHERE c->>'value' = 'finance.note.iban_learned_other'
-                     AND c->'params'->>'iban' = 'DE66500105174400000002' AND c->'params'->>'account' = '__t_il_n26__') THEN
+                     AND c->'params'->>'iban' = 'DE66500105174400000002' AND c->'params'->>'account' = pg_temp.lbl(v_n)) THEN
         RAISE EXCEPTION 'FAIL [L1c Karten-Notiz]: %', v_prep->'card_lines';
     END IF;
     IF (v_prep->>'lump')::numeric <> -30 THEN RAISE EXCEPTION 'FAIL [L1d Rest nur REWE]: %', v_prep->>'lump'; END IF;
 
+    -- nur ein Anzeige-Feld aendert sich zwischen Karte und Tipp: das ist keine neue Lage, kein stale_preview
+    UPDATE finance.accounts SET emoji = '🎯' WHERE id = v_n;
     v_app := finance.fn_apply_bank_statement(v_s || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
     IF (v_app->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [L1e apply]: %', v_app; END IF;
     IF (SELECT account_number FROM finance.accounts WHERE id = v_n) IS DISTINCT FROM 'DE66500105174400000002'
        OR (SELECT balance FROM finance.account_balances WHERE account_id = v_n) <> 1250
        OR (SELECT balance FROM finance.account_balances WHERE account_id = v_a) <> 720
        OR jsonb_array_length(v_app->'learned_accounts') <> 1
-       OR (v_app->'learned_accounts'->0->>'account_id')::int <> v_n THEN
+       OR (v_app->'learned_accounts'->0->>'account_id')::int <> v_n
+       OR v_app->'learned_accounts'->0->>'account_label' IS DISTINCT FROM '🎯 __t_il_n26__' THEN
         RAISE EXCEPTION 'FAIL [L1f IBAN gespeichert, Salden A 720 / N26 1250]: % / %', v_app,
             (SELECT balance FROM finance.account_balances WHERE account_id = v_n);
     END IF;
@@ -122,12 +136,14 @@ BEGIN
     END IF;
     IF jsonb_array_length(v_prep->'iban_ambiguous') <> 1
        OR v_prep->'iban_ambiguous'->0->>'account_number' <> 'DE66500105174400000002'
-       OR (SELECT string_agg(x, ',' ORDER BY x) FROM jsonb_array_elements_text(v_prep->'iban_ambiguous'->0->'candidates') x)
-          <> '__t_il_n26__,__t_il_tg__' OR (v_prep->'iban_ambiguous'->0->>'conflict')::boolean THEN
+       OR (SELECT string_agg(x->>'name', ',' ORDER BY x->>'name') FROM jsonb_array_elements(v_prep->'iban_ambiguous'->0->'candidates') x)
+          IS DISTINCT FROM '__t_il_n26__,__t_il_tg__' OR (v_prep->'iban_ambiguous'->0->>'conflict')::boolean
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'iban_ambiguous'->0->'candidates') x
+                  WHERE x->>'label' IS DISTINCT FROM pg_temp.lbl((x->>'id')::int)) THEN
         RAISE EXCEPTION 'FAIL [L2b eine Person mit zwei Konten ohne IBAN = mehrdeutig]: %', v_prep->'iban_ambiguous';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c WHERE c->>'value' = 'finance.note.iban_learn_ambiguous'
-                   AND c->'params'->>'accounts' = '__t_il_n26__, __t_il_tg__') THEN
+                   AND c->'params'->>'accounts' = pg_temp.lbl(v_n) || ', ' || pg_temp.lbl(v_n2)) THEN
         RAISE EXCEPTION 'FAIL [L2c Hinweis auf der Karte]: %', v_prep->'card_lines';
     END IF;
     IF (v_prep->>'lump')::numeric <> -200 THEN RAISE EXCEPTION 'FAIL [L2d mehrdeutige Zeile bleibt im Rest]: %', v_prep->>'lump'; END IF;
@@ -235,12 +251,14 @@ BEGIN
         pg_temp.ln(ps + 4, -20, 'Maximilian Zweistein', 'DE39500105174400000003'))));
     IF (v_prep->>'ok')::boolean IS DISTINCT FROM true OR jsonb_array_length(v_prep->'learned_accounts') <> 0
        OR jsonb_array_length(v_prep->'iban_ambiguous') <> 2
-       OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'iban_ambiguous') x WHERE NOT (x->>'conflict')::boolean) THEN
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'iban_ambiguous') x WHERE NOT (x->>'conflict')::boolean)
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'iban_ambiguous') x, jsonb_array_elements(x->'candidates') c
+                  WHERE c->>'label' IS DISTINCT FROM pg_temp.lbl(v_n) OR (c->>'id')::int <> v_n) THEN
         RAISE EXCEPTION 'FAIL [L5a zwei IBANs -> ein Konto]: %', v_prep;
     END IF;
     -- Konflikt-Hinweis ist ein eigener Text (nicht "passt zu mehreren Konten")
     IF (SELECT count(*) FROM jsonb_array_elements(v_prep->'card_lines') c
-        WHERE c->>'value' = 'finance.note.iban_learn_conflict' AND c->'params'->>'account' = '__t_il_n26__') <> 2
+        WHERE c->>'value' = 'finance.note.iban_learn_conflict' AND c->'params'->>'account' = pg_temp.lbl(v_n)) <> 2
        OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c WHERE c->>'value' = 'finance.note.iban_learn_ambiguous') THEN
         RAISE EXCEPTION 'FAIL [L5a Konflikt-Hinweis]: %', v_prep->'card_lines';
     END IF;
@@ -257,6 +275,7 @@ BEGIN
        OR (SELECT count(*) FROM jsonb_array_elements(v_prep->'matched') m WHERE m->>'kind' = 'recurring') <> 1 THEN
         RAISE EXCEPTION 'FAIL [L5b Regel 2 gegen Regel 1]: %', v_prep;
     END IF;
+    UPDATE finance.accounts SET emoji = '🎯' WHERE id = v_n;   -- Zeichen der Kandidaten gehoert nicht in den fingerprint
     v_app := finance.fn_apply_bank_statement(v_s || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
     IF (v_app->>'ok')::boolean IS DISTINCT FROM true OR (SELECT account_number FROM finance.accounts WHERE id = v_n) IS NOT NULL THEN
         RAISE EXCEPTION 'FAIL [L5c apply ohne Lernen]: %', v_app;

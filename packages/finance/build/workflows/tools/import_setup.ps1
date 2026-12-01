@@ -36,7 +36,7 @@ function Build-ImportSetup {
     $wg = New-FnWriteGate -Fn 'finance.fn_setup_reanchor' -DryPos @(1540, 100) -WritePos @(2420, 100) `
         -WriteName 'Reanchor (atomic)' -WriteSelect "r AS r" `
         -Params ([ordered]@{ chat_id = "String($S.chat_id || '')"; table = $tableExpr })
-    $summary = New-HitlSummary -Pos @(1980, 100) -Title 'finance.hitl.setup_reanchor' -TitleParams @{ account = "$P.account_name" } -LinesExpr $wg.CardLinesExpr
+    $summary = New-HitlSummary -Pos @(1980, 100) -Title 'finance.hitl.setup_reanchor' -TitleParams @{ account = "$P.account_label" } -LinesExpr $wg.CardLinesExpr
     $approve = Build-CallWorkflow 'Request Approval' @(2200, 100) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ $S.chat_id }}" })
     $ifApproved = Build-If 'Approved?' @(2420, 300) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
@@ -67,6 +67,7 @@ function Build-ImportSetup {
         ,@('done', "={{ ($R).done === true }}", 'boolean')
         ,@('batch_id', "={{ ($R).batch_id || '' }}", 'string')
         ,@('file_id', "={{ ($R).file_id || '' }}", 'string')
+        ,@('account_label', "={{ ($R).account_label || '' }}", 'string')
         ,@('account_name', "={{ ($R).account_name || '' }}", 'string')
         ,@('interest_source', "={{ ($R).interest_source || '' }}", 'string')
         ,@('open_count', "={{ ($R).open_count || 0 }}", 'number')
@@ -76,7 +77,7 @@ function Build-ImportSetup {
 
     $sticky = Build-Sticky 'Überblick' @(-200, -520) `
         'Ersteinrichtung: eine Datei, nur noch Karten' `
-        'Start (action continue|cancel|reanchor, question_key, answer, amount) -> Sitzung aus finance.setup_session laden (Datei-Referenz bleibt nur dort, fällt nie aus dem Gesprächsfenster) -> Datei neu holen und lesen -> Peek next = finance.fn_setup_next (STABLE): der Schritt wird aus Fakten abgeleitet, nie gespeichert -> offener Punkt mit ISIN: historischer Kurs (Vorschlag) -> Advance = finance.fn_setup_advance: Antwort speichern, Konto binden, Positionen per fn_import_positions_from_export einstellen. Karten kommen aus tool_create_account und tool_commit_import, der Agent ruft sie mit card.params. reanchor: unberührtes Konto auf den Anfang einer Datei mit gedrucktem Stand umstellen (Gate, fn_setup_reanchor). Die Datei geht nie ans Sprachmodell. Kein HITL für Antworten und Staging: das sind keine Domänen-Daten.' 460 400
+        'Start (action continue|cancel|reanchor, question_key, answer, amount) -> Sitzung aus finance.setup_session laden (Datei-Referenz bleibt nur dort, fällt nie aus dem Gesprächsfenster) -> Datei neu holen und lesen -> Peek next = finance.fn_setup_next (STABLE): der Schritt wird aus Fakten abgeleitet, nie gespeichert -> offener Punkt mit ISIN: historischer Kurs (Vorschlag) -> Advance = finance.fn_setup_advance: Antwort speichern, Konto binden, Positionen per fn_import_positions_from_export einstellen. Karten kommen aus tool_create_account und tool_commit_import, der Agent ruft sie mit card.params. Der Titel der Startpunkt-Karte und die Rückgabe tragen den Anzeigenamen des Kontos (account_label). reanchor: unberührtes Konto auf den Anfang einer Datei mit gedrucktem Stand umstellen (Gate, fn_setup_reanchor). Die Datei geht nie ans Sprachmodell. Kein HITL für Antworten und Staging: das sind keine Domänen-Daten.' 460 400
 
     $nodes = @($trig, $ifCancel, $cancel, $load, $ifOpen, $none) + $reader.Nodes + @($peek, $ifReanchor) + $wg.Nodes +
              @($summary, $approve, $ifApproved, $cancelled, $ifHist, $hist, $adv, $ret, $sticky)

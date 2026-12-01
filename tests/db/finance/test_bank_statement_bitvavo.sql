@@ -139,7 +139,10 @@ BEGIN
     -- Teil 1 laeuft in derselben Transaktion: sein Bitvavo-Konto ist ein zweiter Kandidat -> der Agent fragt nach
     v_res := finance.fn_statement_prepare(v_s);
     IF v_res->>'code' IS DISTINCT FROM 'transfer_choice_required'
-       OR v_res->'candidates' <> '["__t_bvs_bv__", "__t_bvg_bv__"]'::jsonb THEN
+       OR (SELECT string_agg(c->>'name', ',' ORDER BY o) FROM jsonb_array_elements(v_res->'candidates') WITH ORDINALITY x(c, o))
+          IS DISTINCT FROM '__t_bvs_bv__,__t_bvg_bv__'
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_res->'candidates') c
+                  WHERE c->>'label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = (c->>'id')::int)) THEN
         RAISE EXCEPTION 'FAIL [G0 zwei Bitvavo-Konten -> Rueckfrage]: %', v_res; END IF;
     v_s := v_s || jsonb_build_object('transfer_account', '__t_bvg_bv__');
     v_res := finance.fn_statement_prepare(v_s);
@@ -249,8 +252,11 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_app->'statements_due') e
                    WHERE e->>'name' = '__t_bvd_offen__' AND (e->>'covered_until')::date = T - 70) THEN
         RAISE EXCEPTION 'FAIL [D3 anderes faelliges Konto steht darin, gedeckt bis zum Startdatum]: %', v_app->'statements_due'; END IF;
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_app->'statements_due') e
+               WHERE e->>'name' = '__t_bvd_offen__' AND e->>'label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_open)) THEN
+        RAISE EXCEPTION 'FAIL [D3b faelliges Konto mit Zeichen]: %', v_app->'statements_due'; END IF;
     IF v_app->'statements_due' IS DISTINCT FROM (SELECT COALESCE(jsonb_agg(jsonb_build_object('name', e->>'name',
-               'covered_until', e->'covered_until') ORDER BY o), '[]'::jsonb)
+               'label', e->>'label', 'covered_until', e->'covered_until') ORDER BY o), '[]'::jsonb)
              FROM jsonb_array_elements(finance.fn_statements_due()->'accounts') WITH ORDINALITY x(e, o)) THEN
         RAISE EXCEPTION 'FAIL [D4 dieselbe Liste wie fn_statements_due]: % / %', v_app->'statements_due', finance.fn_statements_due(); END IF;
     RAISE NOTICE 'PASS [D1-D4 statements_due]';

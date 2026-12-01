@@ -107,6 +107,12 @@ BEGIN
        OR v_res->'replaced'->1->>'name' <> 'One ETF' THEN
         RAISE EXCEPTION 'FAIL [L3 ok]: %', v_res;
     END IF;
+    IF v_res->>'account_name' IS DISTINCT FROM '__t_lots_tr__'
+       OR v_res->>'account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE name = '__t_lots_tr__')
+       OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res->'card_lines') c WHERE c->>'value' = 'finance.note.lots_cash_after_cut'
+                      AND c->'params'->>'account' = (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE name = '__t_lots_tr__')) THEN
+        RAISE EXCEPTION 'FAIL [L3b Verrechnungskonto mit Zeichen]: %', v_res;
+    END IF;
     IF (v_res->'replaced'->0->>'lots_count')::int <> 4 OR (v_res->'replaced'->0->>'cash_lots_count')::int <> 1
        OR (v_res->'replaced'->0->>'shares')::numeric <> 10 OR (v_res->'replaced'->0->>'avg_purchase_price')::numeric <> 24.65
        OR (v_res->'replaced'->0->>'avg_before')::numeric <> 25 THEN

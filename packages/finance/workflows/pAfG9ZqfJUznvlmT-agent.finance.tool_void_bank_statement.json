@@ -27,7 +27,7 @@
                   {
                       "parameters":  {
                                          "operation":  "executeQuery",
-                                         "query":  "=SELECT a.id AS account_id, a.name AS account_name, a.currency, r.hit_count, b.period_start::text AS period_start, b.period_end::text AS period_end, (SELECT count(*) FROM finance.transactions t WHERE t.bank_statement_id = b.id)::int AS bookings FROM finance.fn_resolve_account(($1::jsonb)-\u003e\u003e\u0027account_name\u0027, NULL, TRUE) r LEFT JOIN finance.accounts a ON a.id = r.id LEFT JOIN LATERAL (SELECT * FROM finance.bank_statements s WHERE s.account_id = r.id ORDER BY s.period_end DESC LIMIT 1) b ON true;",
+                                         "query":  "=SELECT a.id AS account_id, r.label AS account_label, a.name AS account_name, a.currency, r.hit_count, b.period_start::text AS period_start, b.period_end::text AS period_end, (SELECT count(*) FROM finance.transactions t WHERE t.bank_statement_id = b.id)::int AS bookings FROM finance.fn_resolve_account(($1::jsonb)-\u003e\u003e\u0027account_name\u0027, NULL, TRUE) r LEFT JOIN finance.accounts a ON a.id = r.id LEFT JOIN LATERAL (SELECT * FROM finance.bank_statements s WHERE s.account_id = r.id ORDER BY s.period_end DESC LIMIT 1) b ON true;",
                                          "options":  {
                                                          "queryReplacement":  "={{ JSON.stringify({ account_name: $(\u0027Start\u0027).item.json.account_name }) }}"
                                                      }
@@ -248,7 +248,7 @@
                                                                                  {
                                                                                      "id":  "dc3898b2-625f-54a4-b86c-995460453c21",
                                                                                      "name":  "summary",
-                                                                                     "value":  "={{ ({ title: \u0027finance.hitl.void_bank_statement\u0027, lines: [ { label: \u0027finance.label.account\u0027, kind: \u0027text\u0027, value: ($(\u0027Read statement\u0027).item.json.account_name) }, { label: \u0027finance.label.statement_period\u0027, kind: \u0027tpl\u0027, value: (\u0027finance.tpl.statement_period\u0027), params: { from: ({ kind: \u0027date\u0027, value: ($(\u0027Read statement\u0027).item.json.period_start) }), to: ({ kind: \u0027date\u0027, value: ($(\u0027Read statement\u0027).item.json.period_end) }) } }, { label: \u0027finance.label.statement_bookings_removed\u0027, kind: \u0027number\u0027, value: ($(\u0027Read statement\u0027).item.json.bookings), digits: 0 }, { kind: \u0027note\u0027, value: \u0027finance.note.statement_void\u0027 } ].concat(($(\u0027Dry run\u0027).item.json.r.card_lines || [])).filter(Boolean) }) }}",
+                                                                                     "value":  "={{ ({ title: \u0027finance.hitl.void_bank_statement\u0027, lines: [ { label: \u0027finance.label.account\u0027, kind: \u0027text\u0027, value: ($(\u0027Read statement\u0027).item.json.account_label) }, { label: \u0027finance.label.statement_period\u0027, kind: \u0027tpl\u0027, value: (\u0027finance.tpl.statement_period\u0027), params: { from: ({ kind: \u0027date\u0027, value: ($(\u0027Read statement\u0027).item.json.period_start) }), to: ({ kind: \u0027date\u0027, value: ($(\u0027Read statement\u0027).item.json.period_end) }) } }, { label: \u0027finance.label.statement_bookings_removed\u0027, kind: \u0027number\u0027, value: ($(\u0027Read statement\u0027).item.json.bookings), digits: 0 }, { kind: \u0027note\u0027, value: \u0027finance.note.statement_void\u0027 } ].concat(($(\u0027Dry run\u0027).item.json.r.card_lines || [])).filter(Boolean) }) }}",
                                                                                      "type":  "object"
                                                                                  }
                                                                              ]
@@ -453,24 +453,30 @@
                                                                                  },
                                                                                  {
                                                                                      "id":  "9fdd01c1-4a9f-5d4b-803e-3cbdf91834d5",
+                                                                                     "name":  "account_label",
+                                                                                     "value":  "={{ $(\u0027Read statement\u0027).item.json.account_label }}",
+                                                                                     "type":  "string"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "89667282-2083-555c-8f32-d16514e80327",
                                                                                      "name":  "account_name",
                                                                                      "value":  "={{ $(\u0027Read statement\u0027).item.json.account_name }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "89667282-2083-555c-8f32-d16514e80327",
+                                                                                     "id":  "39b6a773-5693-5d37-91e0-7fbd9ff59c02",
                                                                                      "name":  "period_start",
                                                                                      "value":  "={{ $(\u0027Void statement\u0027).item.json.r.period_start }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "39b6a773-5693-5d37-91e0-7fbd9ff59c02",
+                                                                                     "id":  "3a558bb2-a7b6-539e-b542-66770eb5acfb",
                                                                                      "name":  "period_end",
                                                                                      "value":  "={{ $(\u0027Void statement\u0027).item.json.r.period_end }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "3a558bb2-a7b6-539e-b542-66770eb5acfb",
+                                                                                     "id":  "b064dd64-7fd6-5cf0-8c42-78b3c9bb933d",
                                                                                      "name":  "removed_bookings",
                                                                                      "value":  "={{ $(\u0027Void statement\u0027).item.json.r.voided_tx_count }}",
                                                                                      "type":  "number"
@@ -492,7 +498,7 @@
                   },
                   {
                       "parameters":  {
-                                         "content":  "## DB-Automatik\n**Letzten Kontoauszug zurücknehmen (nur der jüngste, LIFO)**\n\nRead statement löst das Konto per Name auf und liest den jüngsten Auszug (Zeitraum, Anzahl seiner Buchungen) für die Karte. Dry run = dieselbe fn als Probelauf VOR der Karte (immer zurückgerollt): spätere Ablehnung -\u003e Dry run rejected, KEINE Karte. Nach dem Tipp nimmt finance.fn_void_bank_statement in EINER Transaktion zurück: alle Buchungen mit bank_statement_id (je Gruppe über fn_void_transaction), die beim Abgleich gesetzten Skips, gelernte Kennungen, den Abgleichsstand davor und das Aggregat. Nicht zurück: gelernte Kontonummer und Plan-Anpassungen (eigene Stammdaten). Ein späterer Abgleich blockiert (ok:false).",
+                                         "content":  "## DB-Automatik\n**Letzten Kontoauszug zurücknehmen (nur der jüngste, LIFO)**\n\nRead statement löst das Konto per Name auf und liest den jüngsten Auszug (Zeitraum, Anzahl seiner Buchungen) für die Karte; Karte und Rückgabe nennen den Anzeigenamen (account_label). Dry run = dieselbe fn als Probelauf VOR der Karte (immer zurückgerollt): spätere Ablehnung -\u003e Dry run rejected, KEINE Karte. Nach dem Tipp nimmt finance.fn_void_bank_statement in EINER Transaktion zurück: alle Buchungen mit bank_statement_id (je Gruppe über fn_void_transaction), die beim Abgleich gesetzten Skips, gelernte Kennungen, den Abgleichsstand davor und das Aggregat. Nicht zurück: gelernte Kontonummer und Plan-Anpassungen (eigene Stammdaten). Ein späterer Abgleich blockiert (ok:false).",
                                          "height":  320,
                                          "width":  360,
                                          "color":  4

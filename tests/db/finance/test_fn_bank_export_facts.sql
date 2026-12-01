@@ -44,6 +44,7 @@ BEGIN
                  'bank', 'N26', 'opening_balance', 100, 'opening_balance_date', (T - 30)::text))->>'account_id')::int;
     v_res := finance.fn_bank_export_facts(jsonb_build_object('table', v_tab));
     IF v_res->>'account_name' IS DISTINCT FROM '__t_bi_n26__' OR v_res->>'account_code' IS NOT NULL
+       OR v_res->>'account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_acc)
        OR (v_res->>'covered_until')::date IS DISTINCT FROM T - 30
        OR (v_res->>'date_from')::date IS DISTINCT FROM T - 12 OR (v_res->>'date_to')::date IS DISTINCT FROM T - 4
        OR (v_res->>'row_count')::int IS DISTINCT FROM 2 THEN
@@ -55,8 +56,10 @@ BEGIN
                  'bank', 'N26', 'opening_balance', 50, 'opening_balance_date', (T - 30)::text));
     v_res := finance.fn_bank_export_facts(jsonb_build_object('table', v_tab));
     IF v_res->>'account_code' IS DISTINCT FROM 'account_ambiguous' OR v_res->>'account_name' IS NOT NULL
-       OR (SELECT string_agg(c, ',' ORDER BY c) FROM jsonb_array_elements_text(v_res->'candidates') c)
-          IS DISTINCT FROM '__t_bi_n26__,__t_bi_n26_b__' THEN
+       OR (SELECT string_agg(c->>'name', ',' ORDER BY c->>'name') FROM jsonb_array_elements(v_res->'candidates') c)
+          IS DISTINCT FROM '__t_bi_n26__,__t_bi_n26_b__'
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_res->'candidates') c
+                  WHERE c->>'label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = (c->>'id')::int)) THEN
         RAISE EXCEPTION 'FAIL [I3 Kandidaten]: %', v_res;
     END IF;
 

@@ -4,7 +4,7 @@
 --   keine Buchung ausser dem Eroeffnungssaldo.
 --   Eingabe: p_account_id, p_norm (Ergebnis von fn_bank_export_normalize).
 --   RUECKGABE: {ok:true, opening_balance, opening_balance_date (Tag vor Zeitraumbeginn), opening_tx_id (null ohne
---   Eroeffnungsbuchung), previous_balance, previous_date, account_name, currency} | {ok:false, reason}.
+--   Eroeffnungsbuchung), previous_balance, previous_date, account_name, account_label, currency} | {ok:false, reason}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_setup_reanchor_plan(p_account_id int, p_norm jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
@@ -34,6 +34,7 @@ BEGIN
         'opening_balance', (p_norm->'statement'->>'opening_balance')::numeric,
         'opening_balance_date', (p_norm->'statement'->>'period_start')::date - 1,
         'previous_balance', finance.fn_get_balance(p_account_id), 'previous_date', v_a.opening_balance_date,
-        'account_name', v_a.name, 'currency', v_a.currency);
+        'account_name', v_a.name, 'account_label', finance.fn_account_label(v_a.emoji, v_a.account_type, v_a.name),
+        'currency', v_a.currency);
 END;
 $$;

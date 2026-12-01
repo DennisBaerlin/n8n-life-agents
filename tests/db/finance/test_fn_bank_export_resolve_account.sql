@@ -38,7 +38,9 @@ BEGIN
     -- (e) Konto ohne Bank-Feld, kein TR-Konto vorhanden -> genanntes Konto gilt (kommt bis zur Startpunkt-Pruefung)
     v_nob := (finance.fn_create_account('{"name":"__t_ag_nobank__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
     v_res := finance.fn_statement_prepare(v_p || '{"account_name":"__t_ag_nobank__"}'::jsonb);
-    IF v_res->>'code' IS DISTINCT FROM 'no_starting_point' OR v_res->>'account_name' IS DISTINCT FROM '__t_ag_nobank__' THEN
+    IF v_res->>'code' IS DISTINCT FROM 'no_starting_point' OR v_res->>'account_name' IS DISTINCT FROM '__t_ag_nobank__'
+       OR v_res->>'account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_nob)
+       OR position((SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_nob) IN v_res->>'reason') = 0 THEN
         RAISE EXCEPTION 'FAIL [G2 Konto ohne Bank ohne TR-Konto -> akzeptiert]: %', v_res;
     END IF;
     RAISE NOTICE 'PASS [G1-G2 ohne TR-Konto]';
@@ -58,7 +60,10 @@ BEGIN
     v_res := finance.fn_statement_prepare(v_p || '{"account_name":"__t_ag_gg__"}'::jsonb);
     IF v_res->>'code' IS DISTINCT FROM 'export_account_mismatch' OR v_res ? 'card_lines'
        OR v_res->>'bank' IS DISTINCT FROM 'Trade Republic' OR v_res->>'account_name' IS DISTINCT FROM '__t_ag_gg__'
-       OR jsonb_array_length(v_res->'candidates') <> 1 OR (v_res->'candidates'->0->>'id')::int IS DISTINCT FROM v_tr THEN
+       OR jsonb_array_length(v_res->'candidates') <> 1 OR (v_res->'candidates'->0->>'id')::int IS DISTINCT FROM v_tr
+       OR v_res->>'account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_gg)
+       OR v_res->'candidates'->0->>'label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_tr)
+       OR position((SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_gg) IN v_res->>'reason') = 0 OR position((SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_tr) IN v_res->>'reason') = 0 THEN
         RAISE EXCEPTION 'FAIL [G3 TR-Datei auf Bondora -> mismatch]: %', v_res;
     END IF;
     v_res := core.fn_dry_run('finance.fn_replace_takeover_with_lots(jsonb)'::regprocedure, v_p || '{"account_name":"__t_ag_gg__"}'::jsonb);
@@ -85,7 +90,9 @@ BEGIN
 
     -- ---------- (b) ohne account_name: genau ein TR-Konto (Depot zaehlt nicht) ----------
     v_res := finance.fn_statement_prepare(v_p - 'closing_balance');
-    IF v_res->>'code' IS DISTINCT FROM 'closing_balance_required' OR v_res->>'account_name' IS DISTINCT FROM '__t_ag_tr__' THEN
+    IF v_res->>'code' IS DISTINCT FROM 'closing_balance_required' OR v_res->>'account_name' IS DISTINCT FROM '__t_ag_tr__'
+       OR v_res->>'account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_tr)
+       OR position((SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_tr) IN v_res->>'reason') = 0 THEN
         RAISE EXCEPTION 'FAIL [G8 Vorauswahl -> Kontostand-Frage fuer das TR-Konto]: %', v_res;
     END IF;
     v_res := finance.fn_statement_prepare(v_p);
@@ -93,7 +100,8 @@ BEGIN
         RAISE EXCEPTION 'FAIL [G9 Vorauswahl ok]: %', v_res;
     END IF;
     v_res := core.fn_dry_run('finance.fn_replace_takeover_with_lots(jsonb)'::regprocedure, v_p);
-    IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->>'account_name' IS DISTINCT FROM '__t_ag_tr__' THEN
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->>'account_name' IS DISTINCT FROM '__t_ag_tr__'
+       OR v_res->>'account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_tr) THEN
         RAISE EXCEPTION 'FAIL [G10 Lots-Probelauf: Vorauswahl + Kontoname]: %', v_res;
     END IF;
     RAISE NOTICE 'PASS [G8-G10 Vorauswahl]';
@@ -103,7 +111,9 @@ BEGIN
                  'bank', 'Trade Republic'))->>'account_id')::int;
     v_res := finance.fn_statement_prepare(v_p);
     IF v_res->>'code' IS DISTINCT FROM 'account_ambiguous' OR jsonb_array_length(v_res->'candidates') <> 2
-       OR (v_res->'candidates'->1->>'id')::int IS DISTINCT FROM v_tr2 THEN
+       OR (v_res->'candidates'->1->>'id')::int IS DISTINCT FROM v_tr2
+       OR v_res->'candidates'->1->>'label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_tr2)
+       OR position((SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_tr2) IN v_res->>'reason') = 0 THEN
         RAISE EXCEPTION 'FAIL [G11 zwei TR-Konten -> account_ambiguous]: %', v_res;
     END IF;
     -- mit Namen eines der beiden -> eindeutig
@@ -121,7 +131,9 @@ BEGIN
         RAISE EXCEPTION 'FAIL [G13 USD-Konto kein Kandidat]: %', v_res;
     END IF;
     v_res := core.fn_dry_run('finance.fn_replace_takeover_with_lots(jsonb)'::regprocedure, v_p || '{"account_name":"__t_ag_trusd__"}'::jsonb);
-    IF v_res->>'code' IS DISTINCT FROM 'currency_mismatch' OR jsonb_array_length(v_res->'candidates') <> 2 THEN
+    IF v_res->>'code' IS DISTINCT FROM 'currency_mismatch' OR jsonb_array_length(v_res->'candidates') <> 2
+       OR v_res->>'account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE name = '__t_ag_trusd__')
+       OR position((SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE name = '__t_ag_trusd__') IN v_res->>'reason') = 0 THEN
         RAISE EXCEPTION 'FAIL [G14 genanntes USD-Konto -> currency_mismatch schon im Lots-Probelauf]: %', v_res;
     END IF;
     RAISE NOTICE 'PASS [G13-G14 Waehrung]';

@@ -563,7 +563,7 @@
                                                                                  {
                                                                                      "id":  "aaa805af-8c9c-50f7-8617-535b94507421",
                                                                                      "name":  "summary",
-                                                                                     "value":  "={{ ({ title: \u0027finance.hitl.setup_reanchor\u0027, title_params: { account: ($(\u0027Peek next\u0027).first().json.r.account_name) }, lines: [  ].concat(($(\u0027Dry run\u0027).item.json.r.card_lines || [])).filter(Boolean) }) }}",
+                                                                                     "value":  "={{ ({ title: \u0027finance.hitl.setup_reanchor\u0027, title_params: { account: ($(\u0027Peek next\u0027).first().json.r.account_label) }, lines: [  ].concat(($(\u0027Dry run\u0027).item.json.r.card_lines || [])).filter(Boolean) }) }}",
                                                                                      "type":  "object"
                                                                                  }
                                                                              ]
@@ -841,30 +841,36 @@
                                                                                  },
                                                                                  {
                                                                                      "id":  "85bc5cdf-6930-5a49-a2bc-fb4e833c23ca",
+                                                                                     "name":  "account_label",
+                                                                                     "value":  "={{ ($(\u0027Advance\u0027).isExecuted ? $(\u0027Advance\u0027).first().json.r : ($(\u0027Reanchor (atomic)\u0027).isExecuted ? $(\u0027Reanchor (atomic)\u0027).first().json.r : $(\u0027Cancel setup\u0027).first().json.r)).account_label || \u0027\u0027 }}",
+                                                                                     "type":  "string"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "2216e55c-4af8-52fa-b2ea-e5ae08139346",
                                                                                      "name":  "account_name",
                                                                                      "value":  "={{ ($(\u0027Advance\u0027).isExecuted ? $(\u0027Advance\u0027).first().json.r : ($(\u0027Reanchor (atomic)\u0027).isExecuted ? $(\u0027Reanchor (atomic)\u0027).first().json.r : $(\u0027Cancel setup\u0027).first().json.r)).account_name || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "2216e55c-4af8-52fa-b2ea-e5ae08139346",
+                                                                                     "id":  "2fad81eb-7870-5bda-aa96-1b4604ce4b03",
                                                                                      "name":  "interest_source",
                                                                                      "value":  "={{ ($(\u0027Advance\u0027).isExecuted ? $(\u0027Advance\u0027).first().json.r : ($(\u0027Reanchor (atomic)\u0027).isExecuted ? $(\u0027Reanchor (atomic)\u0027).first().json.r : $(\u0027Cancel setup\u0027).first().json.r)).interest_source || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "2fad81eb-7870-5bda-aa96-1b4604ce4b03",
+                                                                                     "id":  "ee293a18-3b94-5707-b2e2-898f0fcf3943",
                                                                                      "name":  "open_count",
                                                                                      "value":  "={{ ($(\u0027Advance\u0027).isExecuted ? $(\u0027Advance\u0027).first().json.r : ($(\u0027Reanchor (atomic)\u0027).isExecuted ? $(\u0027Reanchor (atomic)\u0027).first().json.r : $(\u0027Cancel setup\u0027).first().json.r)).open_count || 0 }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "ee293a18-3b94-5707-b2e2-898f0fcf3943",
+                                                                                     "id":  "feea920c-2a39-527c-9a71-5c31f1eaba77",
                                                                                      "name":  "notes",
                                                                                      "value":  "={{ ($(\u0027Advance\u0027).isExecuted ? $(\u0027Advance\u0027).first().json.r : ($(\u0027Reanchor (atomic)\u0027).isExecuted ? $(\u0027Reanchor (atomic)\u0027).first().json.r : $(\u0027Cancel setup\u0027).first().json.r)).notes || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "feea920c-2a39-527c-9a71-5c31f1eaba77",
+                                                                                     "id":  "62e62683-ae1a-5415-ac82-76f25be66481",
                                                                                      "name":  "held",
                                                                                      "value":  "={{ ($(\u0027Advance\u0027).isExecuted ? $(\u0027Advance\u0027).first().json.r : ($(\u0027Reanchor (atomic)\u0027).isExecuted ? $(\u0027Reanchor (atomic)\u0027).first().json.r : $(\u0027Cancel setup\u0027).first().json.r)).held || [] }}",
                                                                                      "type":  "array"
@@ -886,7 +892,7 @@
                   },
                   {
                       "parameters":  {
-                                         "content":  "## DB-Automatik\n**Ersteinrichtung: eine Datei, nur noch Karten**\n\nStart (action continue|cancel|reanchor, question_key, answer, amount) -\u003e Sitzung aus finance.setup_session laden (Datei-Referenz bleibt nur dort, fällt nie aus dem Gesprächsfenster) -\u003e Datei neu holen und lesen -\u003e Peek next = finance.fn_setup_next (STABLE): der Schritt wird aus Fakten abgeleitet, nie gespeichert -\u003e offener Punkt mit ISIN: historischer Kurs (Vorschlag) -\u003e Advance = finance.fn_setup_advance: Antwort speichern, Konto binden, Positionen per fn_import_positions_from_export einstellen. Karten kommen aus tool_create_account und tool_commit_import, der Agent ruft sie mit card.params. reanchor: unberührtes Konto auf den Anfang einer Datei mit gedrucktem Stand umstellen (Gate, fn_setup_reanchor). Die Datei geht nie ans Sprachmodell. Kein HITL für Antworten und Staging: das sind keine Domänen-Daten.",
+                                         "content":  "## DB-Automatik\n**Ersteinrichtung: eine Datei, nur noch Karten**\n\nStart (action continue|cancel|reanchor, question_key, answer, amount) -\u003e Sitzung aus finance.setup_session laden (Datei-Referenz bleibt nur dort, fällt nie aus dem Gesprächsfenster) -\u003e Datei neu holen und lesen -\u003e Peek next = finance.fn_setup_next (STABLE): der Schritt wird aus Fakten abgeleitet, nie gespeichert -\u003e offener Punkt mit ISIN: historischer Kurs (Vorschlag) -\u003e Advance = finance.fn_setup_advance: Antwort speichern, Konto binden, Positionen per fn_import_positions_from_export einstellen. Karten kommen aus tool_create_account und tool_commit_import, der Agent ruft sie mit card.params. Der Titel der Startpunkt-Karte und die Rückgabe tragen den Anzeigenamen des Kontos (account_label). reanchor: unberührtes Konto auf den Anfang einer Datei mit gedrucktem Stand umstellen (Gate, fn_setup_reanchor). Die Datei geht nie ans Sprachmodell. Kein HITL für Antworten und Staging: das sind keine Domänen-Daten.",
                                          "height":  460,
                                          "width":  400,
                                          "color":  4

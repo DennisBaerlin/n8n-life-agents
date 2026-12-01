@@ -67,6 +67,10 @@ BEGIN
     -- ---------- Depot ----------
     v_r := finance.fn_setup_advance(jsonb_build_object('chat_id', v_chat, 'table', v_tbl));
     IF v_r->>'phase' <> 'depot' OR v_r->'card'->'params'->>'settlement_account_name' IS NULL THEN RAISE EXCEPTION 'FAIL [S5 Depot]: %', v_r; END IF;
+    IF v_r->>'account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_acct)
+       OR v_r->'card'->'params'->>'settlement_account_name' IS DISTINCT FROM v_r->>'account_name'
+       OR v_r->'card'->'params'->>'settlement_account_label' IS DISTINCT FROM v_r->>'account_label' THEN
+        RAISE EXCEPTION 'FAIL [S5a Konto mit Zeichen, Tool-Eingabe bleibt der Name]: %', v_r; END IF;
     IF (SELECT cash_account_id FROM finance.setup_session WHERE chat_id = v_chat) <> v_acct THEN RAISE EXCEPTION 'FAIL [S5b Bindung]'; END IF;
     v_dep := (finance.fn_create_account(jsonb_build_object('name', '__t_su_dep__', 'account_type', 'stocks_depot', 'currency', 'EUR', 'settlement_id', v_acct))->>'account_id')::int;
 

@@ -30,7 +30,7 @@
 --   Eine Zeile der Position bis zum Uebernahme-Datum in anderer Waehrung als das Verrechnungskonto -> mismatched code
 --   currency_mismatch (ihr Kurswert waere ein falscher Einstand).
 --   Rundungs-Staub (Zeilen-Summe weicht um <= 1e-8 je Lot ab) geht auf das letzte cash-neutrale Lot (fn_takeover_dust_lot).
---   Rueckgabe: {ok:true, account_id, account_name, replaced:[{holding_id, name, lots_count, shares, avg_purchase_price, avg_before,
+--   Rueckgabe: {ok:true, account_id, account_name, account_label (Anzeigename, auch in der Karten-Notiz), replaced:[{holding_id, name, lots_count, shares, avg_purchase_price, avg_before,
 --   cash_lots_count, same_day_shares (0 = keiner), take_date}], mismatched:[{holding_id, name, code:'lots_mismatch'|'lots_not_bookable'|'currency_mismatch', takeover_shares, export_shares, difference, reason?}],
 --   settlement_balance, settlement_change (Saldo nachher - vorher, DB-Delta), card_lines, fingerprint}
 --   | {ok:false, code (export_profile_unknown|export_invalid|account_unknown|account_ambiguous|not_bookable|
@@ -231,7 +231,7 @@ BEGIN
             core.fn_ui_money(v_after - v_before, v_acct.currency, true) || jsonb_build_object('label', 'finance.label.lots_settlement_change'));
         IF v_after <> v_before THEN
             v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.lots_cash_after_cut',
-                'params', jsonb_build_object('date', core.fn_ui_date(v_cut), 'account', v_acct.name)));
+                'params', jsonb_build_object('date', core.fn_ui_date(v_cut), 'account', finance.fn_account_label(v_acct.emoji, v_acct.account_type, v_acct.name))));
         END IF;
     END IF;
     IF jsonb_array_length(v_mism) > 0 THEN
@@ -247,7 +247,7 @@ BEGIN
                   FROM jsonb_array_elements(v_mism) m);
     END IF;
 
-    RETURN jsonb_build_object('ok', true, 'account_id', v_acct.id, 'account_name', v_acct.name,
+    RETURN jsonb_build_object('ok', true, 'account_id', v_acct.id, 'account_name', v_acct.name, 'account_label', finance.fn_account_label(v_acct.emoji, v_acct.account_type, v_acct.name),
         'replaced', v_replaced, 'mismatched', v_mism,
         'settlement_balance', v_after, 'settlement_change', v_after - v_before, 'card_lines', v_card,
         'fingerprint', v_fp);

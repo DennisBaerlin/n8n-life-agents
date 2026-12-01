@@ -14,19 +14,20 @@ Tauri-2-App für Freunde ohne eigenen Server (Plan *Docker-Installer für Freund
 ## Harte Regeln
 
 - **Jeder Systembefehl über `host::Host`**, nie direkt `std::process`/`std::fs`; Tests ersetzen ihn durch `FakeHost`. Programme mit festem Pfad (eine Mac-App sieht den PATH der Kommandozeile nicht).
+- **Windows ohne PowerShell** (Familien haben kein pwsh): Windows-Funktionen nur in `core/src/win.rs` (einziger `unsafe`-Code, je Block `SAFETY` und Quelle), nur über `Host::win_*` mit `FakeHost`-Antwort.
 - **Docker nur über die Positivliste `docker::DockerCall`**, immer mit festem Kontext. Ändern: Container, Volumes und Werte nur über den Kern (`CoreRun`, Test `only_the_core_creates_or_removes_containers_and_volumes`), sonst einzelne Abbilder laden und löschen. Test `no_broad_commands` verbietet Aufräumen über alles, Alle-Schalter, ID-Listen für Massen-Löschung und Neustarts.
 - **Installieren nur hinter `docker_desktop::guard_install`** (frische Erkennung „fehlt“). Installiert-aber-aus ist nie „fehlt“; Fälle und Tests in `core/src/detect.rs`.
 - **Journal vor der Änderung** (`Journal::begin`, danach `done`/`abandon`); jede Änderung hat eine Umkehrung in `journal::undo_of`. Docker Desktop wird nie still entfernt. Ausnahme Wiederherstellen (`restore.rs`): ersetzt Daten im Verbund, nicht am Rechner; die Umkehrung ist die Vorab-Sicherung des `master`, kein Journal-Schritt.
 - **Notfallblatt-Text nur in `restore::Sheet`** (zeroize, kein `Debug`/`Serialize`), hinein nur über stdin von `DockerCall::MasterIn`; Datei-Dialog nur aus Rust (`tauri-plugin-dialog`), das Fenster hat kein `dialog:`/`fs:`-Recht (`acl_tests`).
-- **Notfallschlüssel in die Zwischenablage nur über `backup::copy_key`** (Wert über stdin, Markierung gegen Verlauf und Abgleich, nach `KEY_CLEAR_SECS` leeren, wenn er noch dort steht); nie ins Fenster.
+- **Notfallschlüssel in die Zwischenablage nur über `backup::copy_key`** (Wert nie in einer Befehlszeile: Mac über stdin, Windows über `Host::win_clipboard_set_secret`; Markierung gegen Verlauf und Abgleich, nach `KEY_CLEAR_SECS` leeren, wenn er noch dort steht); nie ins Fenster.
 - **Keine Sicherheits-Einstellung:** FileVault nur lesen (`fdesetup status`), keine Gatekeeper-, Quarantäne- oder Anmelde-Schalter; Test `never_touches_security_settings` liest alle Quellen.
-- **Passwort nur über die System-Mechanik** (`admin.rs`: `osascript … with administrator privileges`, Windows `-Verb RunAs`); Werte in Admin-Zeilen sind geprüft (nur Ziffern, Kurzname) und gequotet.
+- **Passwort nur über die System-Mechanik** (`admin.rs`: `osascript … with administrator privileges`, Windows `ShellExecuteExW` mit `runas`); Werte in Admin-Zeilen sind geprüft (Mac nur Ziffern und Kurzname, Windows nur feste Schalter, Test `foreign_text_in_an_argument_never_reaches_uac`) und gequotet (Windows nach `CommandLineToArgvW`).
 - **Fehlerbericht nur aus festen Feldern** (`report.rs`), Fehler als feste Codes (`report::ERROR_CODES`), nie Meldungs- oder Log-Text.
 - Neue Quelldatei in `core/src` → in `all_sources()` eintragen (Test `every_source_file_is_watched`).
 
 ## Prüfen
 
-- Logik: `.\scripts\dev\test_desktop_core.ps1` (Wegwerf-Container `rust:1-slim`, kein Rust auf dem Rechner nötig), `-Lint` mit fmt + clippy.
+- Logik: `.\scripts\dev\test_desktop_core.ps1` (Wegwerf-Container `rust:1-slim`, kein Rust auf dem Rechner nötig), `-Lint` mit fmt + clippy. `win.rs` übersetzt nur für Windows: CI-Job `core` auf `windows-latest`; lokal im Container `--target x86_64-pc-windows-gnu` (mit mingw auch das Test-Programm, das hier unter Windows läuft).
 - Oberfläche: Vorschau `desktop-app` (`.claude/launch.json`), Fälle per `?state=` (Kopf von `preview/mock.js`), `?theme=dark`, `?os=win`, `?lang=en|ko`.
 - Echter Durchlauf ohne Fenster: `lifeagents --smoke <ergebnis.json>` richtet einmal ein und entfernt alles wieder (Schritte im Kopf von `commands::smoke`), je Schritt Code und Dauer; nur auf einem Rechner ohne Installation, sonst ändert er nichts. GitHubs Mac-Rechner haben kein Docker: der Lauf gehört auf echte Hardware.
 - App-Bau: nur CI (`.github/workflows/desktop.yml` → `desktop-build.yml`), Artefakte `desktop-dmg`/`desktop-nsis`; danach `--self-test` (alle lesenden Prüfungen gegen das echte macOS bzw. Windows des Runners) und ein kurzer Start der fertigen App; `desktop-vendor-ids.yml` liest Team-ID und Windows-Herausgeber von Docker am Original ab (bei Änderung der Konstanten, wöchentlich, von Hand).

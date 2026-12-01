@@ -1,6 +1,7 @@
 # Start-App bauen. Wiederverwendbar: desktop.yml (Branch/PR, Artefakte zum
 # Herunterladen) und release.yml (Tag, Assets am Release-Entwurf) rufen ihn auf.
-#   core  -> Pruef-Logik (provisioning/desktop/core): fmt, clippy, alle Tests gegen die Befehls-Attrappe
+#   core  -> Pruef-Logik (provisioning/desktop/core) auf Ubuntu und Windows: fmt, clippy, alle Tests gegen die
+#            Befehls-Attrappe, auf Windows dazu die Tests gegen die echten Windows-Funktionen
 #   app   -> Tauri 2 (provisioning/desktop/app): macOS arm64 als DMG mit Ad-hoc-Signatur ("-", kein Apple-Konto, keine
 #            Geheimnisse) und Windows x64 als NSIS-Setup (unsigniert, bis SignPath zusagt). Symbole entstehen hier aus dem
 #            einen Zeichen (docs/site/layouts/partials/mark.html) und der Farbdatei, sie liegen nicht im Repo.
@@ -15,8 +16,17 @@ permissions:
   contents: read
 
 jobs:
+  # Auch auf Windows: Erst dort wird der Windows-Code (src/win.rs, #[cfg(windows)]) uebersetzt, geprueft und gegen das
+  # echte System getestet (Signatur, Zwischenablage, WMI); auf Ubuntu bleibt er unsichtbar.
   core:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

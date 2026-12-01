@@ -20,9 +20,6 @@ pub struct Route {
     pub gateway: Option<Ipv4Addr>,
 }
 
-/// Windows: Adapter mit Standard-Gateway, je eine Zeile `ip=…` und `gw=…`.
-const WIN_ROUTE: &str = "$c = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -ne $null -and $_.NetAdapter.Status -eq 'Up' } | Select-Object -First 1; 'ip=' + ($c.IPv4Address | Select-Object -First 1).IPAddress; 'gw=' + ($c.IPv4DefaultGateway | Select-Object -First 1).NextHop";
-
 pub fn default_route(host: &dyn Host) -> Option<Route> {
     let gw = |s: &str| private_ipv4(s).and_then(|g| g.parse().ok());
     match host.os() {
@@ -37,13 +34,10 @@ pub fn default_route(host: &dyn Host) -> Option<Route> {
             let addr = host.run("/usr/sbin/ipconfig", &args(&["getifaddr", &iface])).ok().filter(|o| o.success())?;
             Some(Route { ip: private_ipv4(&addr.stdout)?, gateway: field("gateway:").as_deref().and_then(gw) })
         }
+        // Erster aktiver Adapter mit Standard-Gateway (`win::default_route`).
         Os::Windows => {
-            let out = host
-                .run("powershell.exe", &args(&["-NoProfile", "-NonInteractive", "-Command", WIN_ROUTE]))
-                .ok()
-                .filter(|o| o.success())?;
-            let field = |name: &str| out.stdout.lines().find_map(|l| l.trim().strip_prefix(name)).map(String::from);
-            Some(Route { ip: private_ipv4(&field("ip=")?)?, gateway: field("gw=").as_deref().and_then(gw) })
+            let (ip, router) = host.win_default_route()?;
+            Some(Route { ip: private_ipv4(&ip.to_string())?, gateway: gw(&router.to_string()) })
         }
     }
 }
@@ -94,10 +88,13 @@ mod tests {
 
     #[test]
     fn windows_takes_the_adapter_with_gateway() {
-        let line = format!("powershell.exe -NoProfile -NonInteractive -Command {WIN_ROUTE}");
-        let h = FakeHost::windows().on(&line, CmdOut::ok("ip=192.168.1.50\r\ngw=192.168.178.10\r\n"));
+        let mut h = FakeHost::windows();
+        h.route = Some((Ipv4Addr::new(192, 168, 1, 50), Ipv4Addr::new(192, 168, 178, 10)));
         assert_eq!(default_route(&h), Some(Route { ip: "192.168.1.50".into(), gateway: Some(Ipv4Addr::new(192, 168, 178, 10)) }));
-        let h = FakeHost::windows().on(&line, CmdOut::ok("ip=\r\ngw=\r\n"));
-        assert_eq!(default_route(&h), None, "kein Adapter mit Router");
+        assert_eq!(default_route(&FakeHost::windows()), None, "kein Adapter mit Router");
+        h.route = Some((Ipv4Addr::new(203, 0, 113, 5), Ipv4Addr::new(203, 0, 113, 1)));
+        assert_eq!(default_route(&h), None, "öffentliche Adresse");
+        h.route = Some((Ipv4Addr::new(192, 168, 1, 50), Ipv4Addr::new(203, 0, 113, 1)));
+        assert_eq!(default_route(&h).unwrap().gateway, None, "Router nur, wenn privat");
     }
 }

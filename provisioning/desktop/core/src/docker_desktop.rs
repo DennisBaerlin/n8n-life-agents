@@ -5,7 +5,7 @@
 //! Hersteller → Unterschrift prüfen (Mac: Team-ID + Gatekeeper-Bewertung, Windows: Authenticode-Herausgeber)
 //! → `install_*` mit Passwort über die System-Mechanik → Download löschen → `start`.
 
-use crate::admin::{ps_quote, run_mac_admin, run_win_admin, sh_quote, AdminError};
+use crate::admin::{run_mac_admin, run_win_admin, sh_quote, AdminError};
 use crate::detect::{Finding, Verdict};
 use crate::host::{args, join, Arch, Host, Os};
 use crate::journal;
@@ -13,7 +13,7 @@ use crate::journal;
 /// Team-ID von Docker Inc. in der Mac-Unterschrift. **Am Original abgelesen** im CI-Job `vendor-ids`
 /// (`.github/workflows/desktop-vendor-ids.yml`), der bei Abweichung rot wird.
 pub const MAC_TEAM_ID: &str = "9BNSXJN65R";
-/// Organisation im Zertifikat des Windows-Installers, ebenfalls im CI-Job `vendor-ids` am Original geprüft.
+/// Organisation (Feld O=) im Zertifikat des Windows-Installers, ebenfalls im CI-Job `vendor-ids` am Original geprüft.
 pub const WIN_PUBLISHER_ORG: &str = "Docker Inc";
 
 pub const URL_MAC_ARM64: &str = "https://desktop.docker.com/mac/main/arm64/Docker.dmg";
@@ -167,29 +167,18 @@ pub fn install_mac(host: &dyn Host, app_in_dmg: &str) -> Result<(), FetchError> 
     result
 }
 
+/// Authenticode über `WinVerifyTrust` (Sperrprüfung über die Kette, `win::signature`), danach der Herausgeber: das Feld
+/// O= im Zertifikat des Unterzeichners muss als Ganzes `Docker Inc` sein (nicht „Docker Inc Fake“).
 pub fn verify_windows(host: &dyn Host, exe: &str) -> Result<(), FetchError> {
-    let script = format!(
-        "$s = Get-AuthenticodeSignature -LiteralPath {}; [pscustomobject]@{{status=$s.Status.ToString(); subject=[string]$s.SignerCertificate.Subject}} | ConvertTo-Json -Compress",
-        ps_quote(exe)
-    );
-    let out = ok(host, "powershell.exe", &["-NoProfile", "-NonInteractive", "-Command", &script]).map_err(FetchError::Signature)?;
-    let v: serde_json::Value = serde_json::from_str(out.stdout.trim()).map_err(|e| FetchError::Signature(e.to_string()))?;
-    let status = v.get("status").and_then(|s| s.as_str()).unwrap_or("");
-    let subject = v.get("subject").and_then(|s| s.as_str()).unwrap_or("");
-    if status != "Valid" {
-        return Err(FetchError::Signature(format!("Status {status}")));
+    let s = host.win_signature(exe).map_err(FetchError::Signature)?;
+    if s.trust != 0 {
+        return Err(FetchError::Signature(format!("WinVerifyTrust 0x{:08x}", s.trust as u32)));
     }
-    if !subject_has_org(subject, WIN_PUBLISHER_ORG) {
+    if s.org.as_deref() != Some(WIN_PUBLISHER_ORG) {
         return Err(FetchError::Signature("anderer Herausgeber".into()));
     }
     Ok(())
 }
-
-/// `O=Docker Inc` als ganzes Feld im Zertifikats-Namen (nicht „O=Docker Inc Fake“).
-pub fn subject_has_org(subject: &str, org: &str) -> bool {
-    subject.split(',').map(str::trim).any(|f| f == format!("O={org}") || f == format!("O=\"{org}\""))
-}
-
 pub fn install_windows(host: &dyn Host, exe: &str) -> Result<(), FetchError> {
     run_win_admin(host, exe, &["install", "--quiet", "--accept-license"])?;
     Ok(())
@@ -283,10 +272,10 @@ pub fn uninstall(host: &dyn Host) -> Result<(), FetchError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::admin::{mac_admin_args, win_admin_args};
+    use crate::admin::mac_admin_args;
     use crate::detect::{Engine, Finding};
     use crate::docker::Docker;
-    use crate::host::{CmdOut, FakeHost};
+    use crate::host::{CmdOut, Elevated, FakeHost, WinSignature};
 
     fn finding(v: Verdict, installed: Vec<Engine>) -> Finding {
         Finding { installed, docker: None, endpoint: None, running: None, verdict: v }
@@ -424,39 +413,38 @@ mod tests {
         assert_eq!(mac_user(&FakeHost::mac().with_env("USER", "x'; rm")), None);
     }
 
-    fn win_sig(json: &str) -> FakeHost {
-        let exe = "D:\\Profiles\\erika\\AppData\\Local\\io.lifeagents.desktop\\Docker Desktop Installer.exe";
-        let script = format!(
-            "$s = Get-AuthenticodeSignature -LiteralPath {}; [pscustomobject]@{{status=$s.Status.ToString(); subject=[string]$s.SignerCertificate.Subject}} | ConvertTo-Json -Compress",
-            ps_quote(exe)
-        );
-        FakeHost::windows().on(&format!("powershell.exe -NoProfile -NonInteractive -Command {script}"), CmdOut::ok(json))
-    }
     const WIN_EXE: &str = "D:\\Profiles\\erika\\AppData\\Local\\io.lifeagents.desktop\\Docker Desktop Installer.exe";
+    fn win_sig(trust: i32, org: Option<&str>) -> FakeHost {
+        let mut h = FakeHost::windows();
+        h.signatures.insert(WIN_EXE.into(), WinSignature { trust, org: org.map(String::from) });
+        h
+    }
 
     #[test]
     fn windows_signature_checks_status_and_publisher() {
-        assert_eq!(
-            verify_windows(
-                &win_sig(r#"{"status":"Valid","subject":"CN=Docker Inc, O=Docker Inc, L=San Francisco, S=California, C=US"}"#),
-                WIN_EXE
-            ),
-            Ok(())
-        );
-        assert!(verify_windows(&win_sig(r#"{"status":"HashMismatch","subject":"CN=Docker Inc, O=Docker Inc"}"#), WIN_EXE).is_err());
-        assert!(verify_windows(&win_sig(r#"{"status":"Valid","subject":"CN=Docker Inc, O=Docker Inc Fake, C=US"}"#), WIN_EXE).is_err());
-        assert!(verify_windows(&win_sig(r#"{"status":"NotSigned","subject":""}"#), WIN_EXE).is_err());
+        assert_eq!(verify_windows(&win_sig(0, Some("Docker Inc")), WIN_EXE), Ok(()));
+        // TRUST_E_BAD_DIGEST (Datei verändert), TRUST_E_NOSIGNATURE, CERT_E_REVOKED: nie weiter, auch mit passendem Namen.
+        for bad in [0x8009_6010_u32, 0x800B_0100, 0x800B_010C] {
+            assert!(verify_windows(&win_sig(bad as i32, Some("Docker Inc")), WIN_EXE).is_err(), "{bad:#x}");
+        }
+        assert!(verify_windows(&FakeHost::windows(), WIN_EXE).is_err(), "Prüfung nicht möglich");
+    }
+
+    /// Rot-Test: gültige Unterschrift, aber ein anderer Herausgeber (auch einer, der mit „Docker Inc“ beginnt).
+    #[test]
+    fn valid_signature_from_another_publisher_fails() {
+        for org in [Some("Docker Inc Fake"), Some("Example Ltd"), Some("docker inc"), Some(" Docker Inc"), None] {
+            assert_eq!(verify_windows(&win_sig(0, org), WIN_EXE), Err(FetchError::Signature("anderer Herausgeber".into())), "{org:?}");
+        }
     }
 
     #[test]
     fn windows_install_via_uac() {
-        let h = FakeHost::windows().on(
-            &format!("powershell.exe {}", win_admin_args(WIN_EXE, &["install", "--quiet", "--accept-license"]).join(" ")),
-            CmdOut::ok(""),
-        );
+        let h = FakeHost::windows().on_elevated(WIN_EXE, "install --quiet --accept-license", Elevated::Exited(0));
         assert_eq!(install_windows(&h, WIN_EXE), Ok(()));
+        let h = FakeHost::windows().on_elevated(WIN_EXE, "install --quiet --accept-license", Elevated::Cancelled);
+        assert_eq!(install_windows(&h, WIN_EXE), Err(FetchError::Cancelled));
     }
-
     const PGREP: &str = "/usr/bin/pgrep -x Docker Desktop";
     const TASKLIST: &str = "C:\\Windows\\System32\\tasklist.exe /FI IMAGENAME eq Docker Desktop.exe /NH /FO CSV";
 

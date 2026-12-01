@@ -97,6 +97,13 @@ function Get-RatchetRemovedCode([string[]]$DiffLines) {
     }
     return ($out -join "`n")
 }
+# Entfernte Regel-Zeilen der Root-CLAUDE.md aus git diff -U0: entfernt und nicht wieder eingefuegt, ohne Leerzeilen. Ein Umstellen
+# innerhalb der Datei ist so keine Entfernung; ein geaenderter Satz schon (die alte Fassung fehlt).
+function Get-RatchetRuleRemovals([string[]]$DiffLines) {
+    $gone = Get-RatchetRemovedCode $DiffLines
+    if (-not $gone) { return @() }
+    return @(($gone -split "`n") | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_.Trim() })
+}
 function Get-RatchetLintSources([string]$JsonPath) {
     if ($JsonPath -notmatch '^scripts/build/(.+)_allowlist\.json$') { return @() }
     return @("scripts/$($Matches[1]).ps1", "scripts/lib/$($Matches[1])_*.ps1")

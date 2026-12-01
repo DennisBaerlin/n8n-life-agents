@@ -1418,11 +1418,11 @@ repos:
 
       - id: ratchet-guard
         priority: 10
-        name: ratchet_guard (size ceilings and allowlists only shrink; a raise or new entry needs an owner note written by the lead after the owner's word)
+        name: ratchet_guard (size ceilings and allowlists only shrink, rules in the root CLAUDE.md are not removed or changed; a raise, new entry or removed rule line needs an owner note written by the lead after the owner's word)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ratchet_guard.ps1
         pass_filenames: false
-        files: ^(scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json|tests/util/[^/]*allowlist[^/]*\.json)$
+        files: ^(scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json|tests/util/[^/]*allowlist[^/]*\.json|CLAUDE\.md)$
 
       - id: ratchet-guard-test
         priority: 10

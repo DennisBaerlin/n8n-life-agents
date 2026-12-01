@@ -2,7 +2,8 @@
 # ratchet_guard_test.ps1 -- scripts/ratchet_guard.ps1 + scripts/lib/ratchet.ps1: Anheben einer Decke, neuer Ausnahme-Eintrag,
 # hoeherer Zaehler und neue Ausnahmeliste sperren ohne Owner-Vermerk; Senken, Umsortieren und geaenderte Begruendungen nicht;
 # ein Vermerk gilt nur fuer genau seinen Eintrag. Ein Eintrag, der 1:1 aus entferntem Skript-Code umzieht, ist keine Anhebung;
-# ein versteckter neuer Eintrag beim Umzug schon. Reine Vergleiche plus ein Wegwerf-Repo. Kein Docker, kein Netz.
+# ein versteckter neuer Eintrag beim Umzug schon. Eine geloeschte oder gekuerzte Zeile der Root-CLAUDE.md sperrt ohne Vermerk; neue
+# Saetze, Umstellen und Unter-CLAUDE.md nicht. Reine Vergleiche plus ein Wegwerf-Repo. Kein Docker, kein Netz.
 # Usage: .\scripts\dev\ratchet_guard_test.ps1    Exit-Code = Anzahl Fehlschlaege.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -102,6 +103,39 @@ try {
     Invoke-SandboxGit @('commit', '-q', '-m', 'liste')
     $out = & powershell.exe -NoProfile -File $guard -RepoDir $sandbox -MainRoot $sandbox -Base 'HEAD~1' -Head 'HEAD' *>&1 | Out-String
     Assert 'Commit-Vergleich -Base/-Head' ($LASTEXITCODE -eq 1 -and $out -match 'new_allowlist\.json')
+
+    Write-Host '(2b) Regeln der Root-CLAUDE.md'
+    $rules = "# Regeln`n`n1. Erste Regel.`n2. Zweite Regel, z. B. Flyway.`n3. Dritte Regel.`n"
+    Write-SandboxFile 'CLAUDE.md' $rules
+    Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'regeln')
+    Write-SandboxFile 'CLAUDE.md' ($rules + "4. Neue Regel.`n")
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard
+    Assert 'neuer Satz gruen' ($LASTEXITCODE -eq 0)
+    Write-SandboxFile 'CLAUDE.md' "# Regeln`n`n3. Dritte Regel.`n1. Erste Regel.`n2. Zweite Regel, z. B. Flyway.`n`n"
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard
+    Assert 'umgestellt und Leerzeile dazu gruen' ($LASTEXITCODE -eq 0)
+    Write-SandboxFile 'CLAUDE.md' ($rules -replace ', z\. B\. Flyway', '')
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard
+    Assert 'gekuerzter Satz rot, nennt ihn und den Aufruf' ($LASTEXITCODE -eq 1 -and $out -match 'Regel entfernt oder geaendert' -and $out -match 'Zweite Regel, z\. B\. Flyway' -and $out -match "-Art decke -Ref 'CLAUDE\.md#k[0-9a-f]{12}-entfernt'")
+    $ref = [regex]::Match($out, "CLAUDE\.md#k[0-9a-f]{12}-entfernt").Value
+    & powershell.exe -NoProfile -File $writer -Art decke -Ref $ref -MainRoot $sandbox -Wortlaut 'ja, kuerzen' | Out-Null
+    $out = Invoke-Guard
+    Assert 'mit Owner-Vermerk gruen' ($LASTEXITCODE -eq 0)
+    Write-SandboxFile 'CLAUDE.md' ($rules -replace '3\. Dritte Regel\.\n', '')
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard
+    Assert 'Vermerk deckt keine andere Entfernung' ($LASTEXITCODE -eq 1 -and $out -match 'Dritte Regel')
+    Invoke-SandboxGit @('reset', '-q', '--hard')
+    Write-SandboxFile 'docs/CLAUDE.md' 'Unter-Regel.'  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'sub')
+    Write-SandboxFile 'docs/CLAUDE.md' 'Anders.'  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard
+    Assert 'Unter-CLAUDE.md zaehlt nicht' ($LASTEXITCODE -eq 0)
+    Invoke-SandboxGit @('reset', '-q', '--hard')
 
     Write-Host '(3) Umzug einer Inline-Liste in eine JSON-Datei'
     Write-SandboxFile 'scripts/demo_lint.ps1' "`$demoAllow = @('a.x', 'exec >`"`$f`" 2>&1')`n`$keep = 1`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo

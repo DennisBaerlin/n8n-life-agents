@@ -7,6 +7,9 @@
 # Umzug ist keine Anhebung: Ein Eintrag in scripts/build/<lint>_allowlist.json, dessen Texte derselbe Stand als Literale aus
 # dem Code des Lints entfernt (scripts/<lint>.ps1, scripts/lib/<lint>_*.ps1; nicht wieder eingefuegte Zeilen), zaehlt nicht;
 # eine neue Datei nur, wenn jeder ihrer Eintraege so umzieht (Leser: scripts/lib/lint_allowlist.ps1).
+# Regeln der Root-CLAUDE.md sind ebenfalls Grenzen: Eine geloeschte oder geaenderte Zeile (nicht leer, nicht an anderer Stelle derselben
+# Datei wieder eingefuegt) braucht einen Vermerk decke fuer "CLAUDE.md#<kennung der entfernten Zeilen>-entfernt". Anlass: Platz unter
+# der Byte-Grenze (doc_lint) wurde durch stilles Kuerzen fremder Regeln geschaffen. Neue Saetze bleiben frei.
 # Ohne Haupt-Checkout-Vermerke (CI) zaehlt jedes Wachstum.
 #
 # Usage:  .\scripts\ratchet_guard.ps1                     # vorgemerkter Stand gegen HEAD
@@ -79,6 +82,19 @@ foreach ($f in $files) {
         $what = if ($null -eq $it.Old) { 'neuer Eintrag' } elseif ($null -eq $it.New) { 'Grenze entfernt' } else { "steigt $($it.Old) -> $($it.New)" }
         Write-Host "  [FAIL] Grenze/Ausnahme ${what}: $f -> $($it.Key)" -ForegroundColor Red
         Write-Host "         Erst die Ursache loesen (Datei teilen, Fund beheben). Nur auf Owner-Wort: $(Get-OwnerVermerkHint 'decke' $ref)"
+    }
+}
+$ruleArgs = if ($Head) { @('diff', '-U0', $Base, $Head, '--', 'CLAUDE.md') } else { @('diff', '--cached', '-U0', $Base, '--', 'CLAUDE.md') }
+$ruleGone = @(Get-RatchetRuleRemovals @((Invoke-Git $ruleArgs) -split "`n"))
+if ($ruleGone.Count) {
+    # Eine Kennung fuer genau diese Entfernung: Ein Vermerk deckt nicht die naechste, andere Kuerzung.
+    $ref = "CLAUDE.md#$(Get-RatchetKeyId ($ruleGone -join "`n"))-entfernt"
+    if (Test-OwnerVermerk $MainRoot 'decke' $ref) { $approved++ }
+    else {
+        $open++
+        Write-Host "  [FAIL] Regel entfernt oder geaendert: CLAUDE.md ($($ruleGone.Count) Zeile(n))" -ForegroundColor Red
+        foreach ($l in $ruleGone) { $s = $l.Trim(); if ($s.Length -gt 90) { $s = $s.Substring(0, 90) + '...' }; Write-Host "         - $s" }
+        Write-Host "         Platz nie durch Kuerzen fremder Regeln schaffen, sondern melden. Nur auf Owner-Wort: $(Get-OwnerVermerkHint 'decke' $ref)"
     }
 }
 if ($open) { Write-Host "ratchet_guard: $open Anhebung(en) ohne Owner-Wort (Owner-Charta: Grenzen nie anheben)." -ForegroundColor Red }

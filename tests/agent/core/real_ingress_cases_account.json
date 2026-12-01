@@ -1,0 +1,15 @@
+[
+  {
+    "id": "ri-ask-short",
+    "name": "Owner tippt [Was kann ich tun?] an der Bild-Frage Konto knapp (plan:ask:finance:account_short:<konto>), Konto faellt durch eine geplante Abbuchung unter den Puffer -> core.fn_handle_plan_cb Verb ask mit Daten aus finance.fn_advisor_ask_data -> Run plan finance startet den Berater",
+    "kind": "node_ran",
+    "update": "callback",
+    "chat_id": 880055071,
+    "from_uid": 880055071,
+    "callback_data": "plan:ask:finance:account_short:990101",
+    "pre_sql": "SELECT agent.fn_clear_e2e_data(); DELETE FROM core.notification_state WHERE source IN ('plan_verb', 'plan_verb_day'); SELECT setval('finance.accounts_id_seq', 990101, false); SELECT finance.fn_create_account(jsonb_build_object('name','__E2E__ KK Konto','account_type','cash','currency','EUR','opening_balance',0)); INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count, unmatched_out, unmatched_in) VALUES (990101, current_date - 35, current_date - 5, 0, 0, 'EUR', 0, 0, 0, 0); SELECT finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ KK Miete','account_id',990101,'direction','expense','amount',250,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',(CURRENT_DATE + 3)::text));",
+    "post_sql": "DELETE FROM finance.bank_statements WHERE account_id = 990101; SELECT agent.fn_clear_e2e_data();",
+    "expected_node": "Run plan finance",
+    "notes": "Der Knopf traegt die Konto-ID; pre_sql legt das Konto unter der festen ID 990101 an (Sequenz vorgestellt), damit callback_data statisch bleibt. Mock-LLM: der Berater antwortet mit Standard-Text; die Antwort selbst prueft der bezahlte Fall ac48. pre_sql leert Doppeltipp-Sperre und Tageslimit der Berater-Knoepfe."
+  }
+]

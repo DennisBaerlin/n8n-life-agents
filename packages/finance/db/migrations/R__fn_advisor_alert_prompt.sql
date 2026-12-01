@@ -65,7 +65,8 @@ BEGIN
         v_title := core.fn_ui_tpl('finance.account_short.pic_title_funding',
                        jsonb_build_object('account', v_acct, 'date', core.fn_ui_date((p_v->>'runs_out_on')::date)));
         v_rows := jsonb_build_array(jsonb_build_object('symbol', '🐷', 'name', v_acct,
-            'value', core.fn_ui_date((p_v->>'runs_out_on')::date),
+            -- Owner 01.12.: das Datum steht nur im Titel, rechts der niedrigste Kontostand
+            'value', core.fn_ui_money(v_min, v_cur),
             'note', core.fn_ui_tpl('finance.account_short.row_funding_note', '{}'::jsonb),
             'detail', core.fn_ui_tpl('finance.account_short.row_funding_detail', '{}'::jsonb), 'flag', v_flag));
         v_cap := jsonb_build_object('key', 'finance.hint.funding_runs_out',

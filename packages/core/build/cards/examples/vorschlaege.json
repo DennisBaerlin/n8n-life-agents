@@ -1,0 +1,9 @@
+{ "template": "list", "lang": "de", "data": {
+  "title": "Neu in deinem Kontoauszug",
+  "headline": "3", "headline_note": "regelmäßige Buchungen zum Eintragen",
+  "groups": [ { "rows": [
+    { "symbol": "💸", "name": "Beispiel-Streaming", "detail": "ab 15.12.2026 · 🏦 Girokonto", "value": "12,99 €", "note": "im Monat" },
+    { "symbol": "💸", "name": "Haftpflicht Lindenversicherung", "detail": "ab 01.03.2027 · 🏦 Girokonto", "value": "64,80 €", "note": "im Jahr" },
+    { "symbol": "🐷", "name": "Sparen Urlaub", "detail": "ab 01.01.2027 · 🏦 Girokonto → 🐷 Tagesgeld", "value": "50,00 €", "note": "im Monat", "flag": { "text": "Rhythmus unsicher", "tone": "warn" } }
+  ] } ],
+  "stamp": "Stand 01.12.2026" }, "theme": "light" }

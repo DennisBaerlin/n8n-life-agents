@@ -3,6 +3,6 @@
   "headline": "40,00 €", "headline_note": "niedrigster Kontostand am 15.12.2026",
   "cells": 0, "filled": 0,
   "rows": [
-    { "symbol": "🛟", "name": "Dein Puffer", "value": "300,00 €", "note": "soll immer bleiben", "detail": "am 15.12.2026 nicht mehr da", "flag": { "text": "unter dem Puffer", "tone": "warn" } }
+    { "symbol": "🛟", "name": "Dein Puffer", "value": "300,00 €", "note": "soll immer bleiben", "detail": "am 15.12.2026 nicht mehr da", "flag": { "text": "unter Puffer", "tone": "warn" } }
   ],
   "stamp": "Stand 01.12.2026" }, "theme": "light" }

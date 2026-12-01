@@ -3,6 +3,6 @@
   "headline": "−40,00 €", "headline_note": "niedrigster Kontostand am 01.04.2027",
   "cells": 0, "filled": 0,
   "rows": [
-    { "symbol": "🐷", "name": "Sparkonto Urlaub", "value": "15.03.2027", "note": "Geld reicht bis", "detail": "danach reicht es nicht für die geplanten Abbuchungen", "flag": { "text": "ins Minus", "tone": "alert" } }
+    { "symbol": "🐷", "name": "Sparkonto Urlaub", "value": "−40,00 €", "note": "niedrigster Kontostand", "detail": "danach reicht es nicht für die geplanten Abbuchungen", "flag": { "text": "ins Minus", "tone": "alert" } }
   ],
   "stamp": "Stand 01.12.2026" }, "theme": "light" }

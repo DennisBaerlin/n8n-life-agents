@@ -6,7 +6,7 @@
 --     facts = "Stand heute" der Paket-fn core.advisors.section_facts_fn(section_key, chat_id) als hoechstens 6 Zitat-
 --     Zeilen mit Kopfzeile core.prompt.facts_head; fehlt die fn, wirft sie oder liefert sie nichts -> keine Zeilen
 --     (die Karte bleibt).
---   Knoepfe aus options [{key, label | label_key}] mit data (= callback_data) q:<id>:<key>; alle in einer Reihe, wenn es
+--   Knoepfe aus options [{key, label | label_key, label_params?}] mit data (= callback_data) q:<id>:<key>; alle in einer Reihe, wenn es
 --   hoechstens drei sind und ihre Beschriftungen zusammen hoechstens 36 Zeichen haben, sonst einer je Reihe.
 --   Zusatz-Knoepfe (optional, card.extra_buttons [{label_key, data}]) haengen hinter den Antwort-Knoepfen, im Text- und im
 --   Bild-Weg; erlaubt nur data plan:ask:<domain>:<topic>:<ref> und cron_off:<key> (nur fuer den Owner), andere fallen weg;
@@ -95,7 +95,7 @@ BEGIN
         END IF;
     END LOOP;
 
-    SELECT jsonb_agg(jsonb_build_object('text', COALESCE(o->>'label', core.fn_ui_text(o->>'label_key', v_lang)),
+    SELECT jsonb_agg(jsonb_build_object('text', COALESCE(o->>'label', core.fn_ui_text(o->>'label_key', v_lang, COALESCE(o->'label_params', '{}'::jsonb))),
                                         'data', format('q:%s:%s', v_row.id, o->>'key')) ORDER BY i)
       INTO v_btns FROM jsonb_array_elements(v_row.options) WITH ORDINALITY AS x(o, i);
     v_btns := COALESCE(v_btns, '[]'::jsonb);

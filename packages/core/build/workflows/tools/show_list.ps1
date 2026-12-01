@@ -84,7 +84,7 @@ return { json: { html, count: Number(res.count || 0), gaps: res.gaps || { total:
     # Bild-Einstellungen getrennt von der Liste: fehlt ein Wert, scheitert nur dieser Knoten (-ContinueOnError) und Paint pictures
     # schickt die Text-Liste; eine Text-Liste haengt so nie an den Bild-Werten.
     $cfg = Build-Pg 'Read cards config' @(1100, -300) `
-        ("=SELECT core.fn_config_require('core', 'cards', 'theme') AS theme, core.fn_config_require('core', 'cards', 'max_images') AS max_images, " +
+        ("=SELECT core.fn_config_require('core', 'cards', 'theme') AS theme, core.fn_config_require('core', 'cards', 'max_images') AS max_images, core.fn_config_require('core', 'cards', 'list_min_rows') AS min_rows, " +
          "core.fn_config_require('core', 'cards', 'paint_budget_ms') AS budget_ms;") ([ordered]@{}) -ContinueOnError
     # Bild-Folge: erst alles malen (pictureMessages), dann senden; nie eine halbe Folge, jeder Fehlschlag -> Text-Liste.
     $listPictureJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\cards\list_picture.js'), [System.Text.UTF8Encoding]::new($false))
@@ -94,7 +94,7 @@ const res = JSON.parse($('Read list').first().json.r || '{}');
 const R = $('Read cards config').first().json;
 const S = $('Start').first().json;
 if (String(S.mode || '') === 'text' || !res.picture) return [{ json: { form: 'text' } }];
-if (R.error || !R.max_images || !R.budget_ms) return [{ json: { form: 'text', why: 'config_missing' } }];
+if (R.error || !R.max_images || !R.min_rows || !R.budget_ms) return [{ json: { form: 'text', why: 'config_missing' } }];
 const U = uiRender(res.ui || {});
 const helpers = this.helpers;
 // Der Bild-Maler (provisioning/card_renderer, Standard-Port 8085) lauscht im Pod auf 127.0.0.1; ohne Dienst lehnt der Port sofort ab.
@@ -111,7 +111,7 @@ const paint = async (spec, ms) => {
     return { ok: false, reason };
   } catch (e) { return { ok: false, reason: 'unreachable' }; }
 };
-const m = await pictureMessages(res, U, { maxImages: Number(R.max_images), budgetMs: Number(R.budget_ms), stepMs: 8500,
+const m = await pictureMessages(res, U, { maxImages: Number(R.max_images), minRows: Number(R.min_rows), budgetMs: Number(R.budget_ms), stepMs: 8500,
                                           pkg: String(S.package || ''), list: String(S.list || '').trim().toLowerCase() }, paint);
 if (m.text) return [{ json: { form: 'text', why: m.text } }];
 return [{ json: { form: 'pictures', announce: m.announce, photos: m.photos } }];

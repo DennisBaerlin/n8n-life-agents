@@ -1,14 +1,15 @@
 ﻿#Requires -Version 5.1
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope).
 # agent.finance.tool_send_recurring_suggestions: schickt je offenem, noch nicht gesendetem Dauerauftrags-Vorschlag des Chats
-# eine Nachricht mit [Uebernehmen] [Nicht uebernehmen] (Analog tool_send_bank_todos). Schreibt keine Domaenen-Daten, kein Gate:
+# eine Nachricht mit [Uebernehmen] [Nicht uebernehmen] (Analog tool_send_bank_todos); ab 2 Vorschlaegen stattdessen eine offene Frage
+# mit Listen-Bild (finance.fn_queue_recurring_group). Schreibt keine Domaenen-Daten, kein Gate:
 # angelegt wird erst per Knopf (finance.fn_handle_recurring_suggestion_cb). Haupt-Credential wie das Analog (die Queue loest den
 # Empfaenger ueber agent.fn_resolve_sender auf).
 function Build-SendRecurringSuggestions {
     $trig = Build-Trigger @()
 
     $read = Build-Pg 'Read queue' @(220, 0) `
-        "=WITH q AS MATERIALIZED (SELECT finance.fn_get_recurring_suggestion_queue(jsonb_build_object('chat_id', (`$1::jsonb)->>'chat_id')) AS r) SELECT q.r::text AS r FROM q;" `
+        "=WITH g AS MATERIALIZED (SELECT finance.fn_queue_recurring_group(jsonb_build_object('chat_id', (`$1::jsonb)->>'chat_id')) AS g) SELECT (CASE WHEN (g.g->>'queued')::boolean THEN jsonb_build_object('items', '[]'::jsonb, 'rejected', '[]'::jsonb, 'more', g.g->'more', 'open_count', g.g->'open_count', 'group', g.g->'count') ELSE g.g->'queue' END)::text AS r FROM g;" `
         ([ordered]@{ chat_id = "String(`$('Start').item.json.chat_id || '')" })
 
     $splitJs = @'
@@ -45,7 +46,7 @@ if ($('Send suggestion').isExecuted) {
     if (m && m.json && m.json.id) sent.push({ id: m.json.id, version: m.json.version });
   }
 }
-return [{ json: { sent, rejected: Array.isArray(q.rejected) ? q.rejected : [], more: q.more || 0,
+return [{ json: { sent, rejected: Array.isArray(q.rejected) ? q.rejected : [], more: q.more || 0, group: Number(q.group) || 0,
   open_count: q.open_count || 0, tried: msgs.filter((m) => !m.json.nothing).length } }];
 '@
     $collect = [ordered]@{
@@ -61,16 +62,16 @@ return [{ json: { sent, rejected: Array.isArray(q.rejected) ? q.rejected : [], m
     $C = "`$('Collect results').first().json"
     $ret = Build-Return @(1540, 0) @(
         ,@('ok', 'true', 'boolean')
-        ,@('sent', "={{ $C.sent.length }}", 'number')
+        ,@('sent', "={{ $C.sent.length + $C.group }}", 'number')
         ,@('failed', "={{ $C.tried - $C.sent.length }}", 'number')
         ,@('open_count', "={{ $C.open_count - $C.rejected.length }}", 'number')
         ,@('more', "={{ $C.more }}", 'number')
-        ,@('note', "={{ $C.sent.length > 0 ? 'The suggestions were already sent as separate messages with the buttons add / do not add. Do not repeat or list them; reply with at most one short sentence, no offer and no question' + ($C.more > 0 ? ' and say that ' + $C.more + ' more follow when the user asks for the open suggestions.' : '.') + ($C.tried > $C.sent.length ? ' Some could not be sent right now; they go out on the next call.' : '') : ($C.open_count - $C.rejected.length > 0 ? 'All open suggestions are already above in the chat with their buttons. Reply with exactly one short sentence saying so, no offer and no question.' : 'There are no open suggestions. Reply with exactly one short sentence saying so, no offer and no question.') }}", 'string')
+        ,@('note', "={{ $C.group > 0 ? 'The ' + $C.group + ' suggestions go out as one picture with the buttons add all / decide one by one / add none right after your reply. Do not repeat or list them; reply with at most one short sentence, no offer and no question' + ($C.more > 0 ? ' and say that ' + $C.more + ' more follow when the user asks for the open suggestions.' : '.') : $C.sent.length > 0 ? 'The suggestions were already sent as separate messages with the buttons add / do not add. Do not repeat or list them; reply with at most one short sentence, no offer and no question' + ($C.more > 0 ? ' and say that ' + $C.more + ' more follow when the user asks for the open suggestions.' : '.') + ($C.tried > $C.sent.length ? ' Some could not be sent right now; they go out on the next call.' : '') : ($C.open_count - $C.rejected.length > 0 ? 'All open suggestions are already above in the chat with their buttons. Reply with exactly one short sentence saying so, no offer and no question.' : 'There are no open suggestions. Reply with exactly one short sentence saying so, no offer and no question.') }}", 'string')
     )
 
     $sticky = Build-Sticky 'Doc Vorschlags-Nachrichten' @(120, -380) `
         'Dauerauftrags-Vorschläge als Knopf-Nachrichten (schreibt keine Domänen-Daten)' `
-        'Read queue = finance.fn_get_recurring_suggestion_queue: offene, noch nicht gesendete Vorschläge des Chats, sichere zuerst, dann nach Betrag, höchstens 10 je Aufruf (more = Rest); Kinder bekommen nichts. Je Zeile prüft ein Probelauf der Anlege-fn (core.fn_dry_run); lehnt er ab, geht die Zeile nicht raus (rejected -> declined). Der Text kommt fertig aus der DB in der Sprache des Empfängers, die Knöpfe tragen nur rsug:ok|no:<id>:<version>. Collect results ordnet die Sende-Ergebnisse per pairedItem zu; Record sent stempelt einmal (sent_version), ein Sende-Fehler bleibt offen und geht beim nächsten Aufruf. Angelegt wird erst per Knopf (finance.fn_handle_recurring_suggestion_cb): Werte aus der DB, nie vom Modell.' 300 560
+        'Read queue = finance.fn_queue_recurring_group: ab 2 offenen Vorschlägen eine offene Frage mit Listen-Bild (Art recurring_group, Knöpfe Alle / Einzeln / Keine / Als Text zeigen; der Orchestrator sendet sie am Laufende per send_next, gestempelt beim Anlegen), sonst oder bei offener/wartender Frage im Chat die Einzel-Nachrichten wie folgt. Queue finance.fn_get_recurring_suggestion_queue: offene, noch nicht gesendete Vorschläge des Chats, sichere zuerst, dann nach Betrag, höchstens 10 je Aufruf (more = Rest); Kinder bekommen nichts. Je Zeile prüft ein Probelauf der Anlege-fn (core.fn_dry_run); lehnt er ab, geht die Zeile nicht raus (rejected -> declined). Der Text kommt fertig aus der DB in der Sprache des Empfängers, die Knöpfe tragen nur rsug:ok|no:<id>:<version>. Collect results ordnet die Sende-Ergebnisse per pairedItem zu; Record sent stempelt einmal (sent_version), ein Sende-Fehler bleibt offen und geht beim nächsten Aufruf. Angelegt wird erst per Knopf (finance.fn_handle_recurring_suggestion_cb): Werte aus der DB, nie vom Modell.' 300 560
 
     $nodes = @($trig, $read, $split, $ifNothing, $send, $collect, $record, $ret, $sticky)
     $conns = [ordered]@{

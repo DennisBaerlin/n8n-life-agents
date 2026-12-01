@@ -1,0 +1,8 @@
+{ "template": "list", "lang": "de", "data": {
+  "title": "Neu in deinem Kontoauszug",
+  "headline": "2", "headline_note": "regelmäßige Buchungen zum Eintragen",
+  "groups": [ { "rows": [
+    { "symbol": "💶", "name": "Gehalt Beispiel GmbH", "detail": "ab 28.12.2026 · 🏦 Girokonto", "value": "2.450,00 €", "note": "im Monat" },
+    { "symbol": "💸", "name": "Fitnessstudio", "detail": "ab 01.01.2027 · 🏦 Girokonto", "value": "29,90 €", "note": "im Monat", "flag": { "text": "erst 1 Buchung gesehen", "tone": "warn" } }
+  ] } ],
+  "stamp": "Stand 01.12.2026" }, "theme": "light" }

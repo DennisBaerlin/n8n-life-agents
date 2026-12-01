@@ -8,7 +8,7 @@
 --   (core.fn_dry_run ueber fn_create_recurring_payment bzw. _transfer, gespeicherter Payload + chat_id): lehnt er ab,
 --   geht die Zeile mit Grund in rejected und nicht in die Nachrichten. Der Probelauf rollt jeden Write zurueck, deshalb
 --   VOLATILE; je Zeile ein Probelauf samt Event-Folds, deshalb die Obergrenze. Der Nachrichtentext entsteht in der Sprache
---   des Empfaengers (fn_recurring_suggestion_text), die Knopf-Daten tragen nur Zeile und Fassung (rsug:ok|no:<id>:<version>,
+--   des Empfaengers (Nachricht je Zeile: finance.fn_recurring_suggestion_offer), die Knopf-Daten tragen nur Zeile und Fassung (rsug:ok|no:<id>:<version>,
 --   unter 64 Bytes). Schreibt nichts; gestempelt wird nach dem Senden (fn_record_recurring_suggestions_sent).
 --   Eingabe p: {chat_id (Pflicht)}.
 --   Rueckgabe: {ok:true, items:[{id, version, message, btn_accept, btn_decline, data_ok, data_no, confidence, amount}],
@@ -26,7 +26,6 @@ DECLARE
     v_rej    JSONB := '[]'::jsonb;
     v_dry    JSONB;
     v_args   JSONB;
-    v_cur    TEXT;
     v_left   INT := 0;
     v_cnt    JSONB;
     v_empty  JSONB := jsonb_build_object('ok', true, 'items', '[]'::jsonb, 'rejected', '[]'::jsonb, 'more', 0,
@@ -66,22 +65,7 @@ BEGIN
             v_rej := v_rej || jsonb_build_array(jsonb_build_object('id', v_row.id, 'reason', left(COALESCE(v_dry->>'reason', 'rejected'), 300)));
             CONTINUE;
         END IF;
-        SELECT a.currency INTO v_cur FROM finance.accounts a
-        WHERE a.id = COALESCE((v_row.payload->>'from_account_id')::int, (v_row.payload->>'account_id')::int);
-        v_items := v_items || jsonb_build_array(jsonb_build_object(
-            'id', v_row.id, 'version', v_row.version, 'confidence', v_row.m->>'confidence', 'amount', v_row.payload->'amount',
-            'message', finance.fn_recurring_suggestion_text('offer', jsonb_build_object(
-                'name', v_row.payload->>'name', 'entity_type', v_row.entity_type, 'direction', v_row.payload->>'direction',
-                'amount', v_row.payload->'amount', 'currency', v_cur, 'unit', v_row.payload->>'schedule_unit',
-                'interval', v_row.payload->'schedule_interval', 'dom', v_row.payload->'schedule_day_of_month',
-                'start', v_row.payload->>'first_payment_date',
-                'account', COALESCE(v_row.payload->>'from_account', v_row.payload->>'account'), 'to_account', v_row.payload->>'to_account',
-                'recurring_kind', v_row.payload->>'recurring_kind', 'origin_kind', v_row.payload->>'origin_kind',
-                'confidence', v_row.m->>'confidence', 'rhythm_assumed', v_row.m->'rhythm_assumed'), v_lang),
-            'btn_accept', core.fn_ui_text('finance.recurring_suggest.btn_accept', v_lang),
-            'btn_decline', core.fn_ui_text('finance.recurring_suggest.btn_decline', v_lang),
-            'data_ok', 'rsug:ok:' || v_row.id || ':' || v_row.version,
-            'data_no', 'rsug:no:' || v_row.id || ':' || v_row.version));
+        v_items := v_items || jsonb_build_array(finance.fn_recurring_suggestion_offer(v_row.id, v_row.m, v_lang));
     END LOOP;
 
     v_cnt := finance.fn_recurring_suggestion_counts(v_chat);

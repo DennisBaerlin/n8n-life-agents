@@ -29,6 +29,9 @@ const sizes = (cand) => cand.map((img) => img.data.groups.reduce((n, g) => n + g
 test('0 und 1 Eintrag -> Text-Liste', () => {
   assert.deepEqual(listPicture(res([]), U, { maxImages: 4 }), { text: 'empty' });
   assert.deepEqual(listPicture(res([group('a', null, rows(1, 'A'))]), U, { maxImages: 4 }), { text: 'single' });
+  // Schwelle aus core.config cards.list_min_rows: mit 3 bleiben zwei Eintraege Text, drei werden ein Bild
+  assert.deepEqual(listPicture(res([group('a', null, rows(2, 'A'))]), U, { maxImages: 4, minRows: 3 }), { text: 'few' });
+  assert.equal(listPicture(res([group('a', null, rows(3, 'A'))]), U, { maxImages: 4, minRows: 3 }).candidates[0].length, 1);
 });
 
 test('Kopf-Band: Zaehl-Satz, grosse Zahl, Notiz, Stand; Band mit Grossbuchstaben und zusammen', () => {

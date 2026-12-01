@@ -1,0 +1,70 @@
+-- ============================================================
+-- core.fn_queue_package_prompt(p) — eine offene Frage (agent.chat_prompts) aus einem Paket-Cron anlegen (WRITE, DEFINER)
+--   Paket-Crons laufen unter <pkg>_rw und sehen das Schema agent nicht; dieses Fenster legt genau eine Zeile 'queued' an,
+--   die der Cron danach ueber core.sub_send_chat_prompt (send_next) sendet, dieselbe Stelle wie der Orchestrator.
+--   Regeln (vor dem Write, nie RAISE), reasons in Klammern:
+--     * Art aus core.prompt_kinds (unknown_kind), deren package = Paket der aufrufenden Rolle <pkg>_rw (foreign_kind;
+--       Owner/Superuser: jedes Paket);
+--     * chat_id gueltig (core.fn_chat_id_ok), agent im Format agent.<x>, options ein Array (invalid_input); der Chat gehoert
+--       einer Person (invalid_chat);
+--     * busy: der Chat hat schon eine wartende Frage (sie gehoert zu einem Stapel, die neue Zeile kaeme nach der Stapel-Regel von
+--       core.fn_next_chat_prompt mitten hinein), einen laufenden Denk-Schalter (agent.thinking_lease) oder die Person ein
+--       laufendes Berater-Gespraech (Entwurf frisch laut core.fn_advisor_hot_since: die offene Frage zoege ihre kurzen Antworten
+--       an sich, open_prompt_agent in core.fn_advisor_pins). Eine einzelne offene Frage ist kein busy: die neue Zeile wartet
+--       dahinter und kommt nach deren Antwort (then 'next' bzw. am Ende des naechsten Laufs).
+--   Eingabe p: {kind, chat_id, agent, card (Karten-Spezifikation wie core.fn_render_prompt), options [{key, label_key}],
+--   payload (Objekt)}. Rueckgabe {ok:true, prompt_id} | {ok:false, reason}.
+--   VOLATILE, SECURITY DEFINER, search_path gepinnt; Grant an jede <pkg>_rw in core.fn_provision_package_roles.
+--   Tests: tests/db/core/test_chat_prompts.sql, tests/db/cross/test_role_permissions.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION core.fn_queue_package_prompt(p jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql VOLATILE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_kind  text := COALESCE(p->>'kind', '');
+    v_chat  text := COALESCE(p->>'chat_id', '');
+    v_agent text := COALESCE(p->>'agent', '');
+    v_pkg   text;
+    v_role  text := session_user;
+    v_pid   text;
+    v_id    bigint;
+BEGIN
+    SELECT k.package INTO v_pkg FROM core.prompt_kinds k WHERE k.kind = v_kind;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'unknown_kind');
+    END IF;
+    -- current_user ist im DEFINER-Koerper der Eigentuemer; die aufrufende Rolle steht in session_user bzw. nach
+    -- SET ROLE im Test in current_setting('role').
+    IF current_setting('role', true) IS NOT NULL AND current_setting('role', true) <> 'none' THEN
+        v_role := current_setting('role', true);
+    END IF;
+    IF v_role ~ '_rw$' AND v_role <> v_pkg || '_rw' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'foreign_kind');
+    END IF;
+    IF NOT core.fn_chat_id_ok(v_chat) OR v_agent !~ '^agent\.[a-z][a-z0-9_]*$'
+       OR jsonb_typeof(COALESCE(p->'options', 'null')) <> 'array' THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'invalid_input');
+    END IF;
+    v_pid := core.fn_chat_person(v_chat)->>'person_id';
+    IF v_pid IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'invalid_chat');
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtext('chat_prompt:' || v_chat));
+    IF EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status = 'queued')
+       OR EXISTS (SELECT 1 FROM agent.thinking_lease t WHERE t.chat_id::text = v_chat AND t.expires_at > now())
+       OR EXISTS (SELECT 1 FROM agent.advisor_plans ap
+                   WHERE ap.status = 'draft' AND ap.updated_at > core.fn_advisor_hot_since()
+                     AND (ap.person_id = v_pid
+                          OR (ap.person_id IS NULL AND core.fn_chat_person(v_chat)->>'role' = 'owner'))) THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'busy');
+    END IF;
+    INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, card, options, payload)
+    VALUES (v_chat, v_pid, v_agent, v_kind, COALESCE(p->'card', '{}'::jsonb), p->'options', COALESCE(p->'payload', '{}'::jsonb))
+    RETURNING id INTO v_id;
+    RETURN jsonb_build_object('ok', true, 'prompt_id', v_id);
+END;
+$$;
+REVOKE ALL ON FUNCTION core.fn_queue_package_prompt(jsonb) FROM public;

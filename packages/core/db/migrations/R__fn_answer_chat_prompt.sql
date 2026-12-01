@@ -12,7 +12,7 @@
 --       Speichern beim Tipp abgelehnt); ok:true -> answered (answer_key, decided_at), es sei denn keep_open. Wirft die
 --       answer_fn, gilt das als save_failed (nichts geschrieben, Zeile bleibt offen).
 --   Rueckgabe {ok, toast?, edit?:{keep_text:true, append?}, force_reply?, then:'none'|'next'|'continue', continue?:{agent,
---   text, as:'message'|'task'}} | {ok:false, reason, toast[, edit][, then, continue]}; reasons not_private_chat, card_open,
+--   text, as:'message'|'task'}, owner_notice? (Text der answer_fn an den Owner, Registry-Feld wie bei rsug)} | {ok:false, reason, toast[, edit][, then, continue]}; reasons not_private_chat, card_open,
 --   unknown_prompt, not_yours, outdated, unknown_option, answer_fn_missing, save_failed, error. Nie RAISE (Dispatcher-Vertrag).
 --   Feine Autorisierung (Schreibrecht am Plan) machen die answer_fns ueber die Write-fns, die sie rufen.
 --   Familie: core.fn_prompt_answer_choice(p) = answer_fn der Art choice: der Optionstext laeuft weiter wie eine Nachricht
@@ -98,7 +98,7 @@ BEGIN
     END IF;
     RETURN jsonb_strip_nulls(jsonb_build_object('ok', true, 'toast', v_res->>'toast',
         'edit', jsonb_strip_nulls(jsonb_build_object('keep_text', true, 'append', v_res->>'append')),
-        'then', COALESCE(v_res->>'then', 'next'), 'continue', v_res->'continue'));
+        'then', COALESCE(v_res->>'then', 'next'), 'continue', v_res->'continue', 'owner_notice', v_res->>'owner_notice'));
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'error',
         'toast', core.fn_ui_text('core.toast.prompt_save_failed', v_lang));

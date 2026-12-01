@@ -4,10 +4,11 @@
 --   steht immer unten im Chat; Senden haengt am Orchestrator). Unter Advisory-Lock je Chat:
 --     1. Sweep: erledigte Zeilen (answered/superseded) des Chats, die aelter als 30 Tage sind, werden geloescht.
 --     2. Offene Zeile, die vor run_started_at gesendet wurde, und replied=true (der Lauf hat geantwortet):
---          Art choice -> superseded (der Text war die Antwort; die Knoepfe der alten Nachricht sind veraltet);
---          andere Art -> neu senden (resend:true), die alte Nachricht verliert ihre Knoepfe.
---        Eine offene Zeile (nicht choice), deren Senden nie bestaetigt wurde (sent_at NULL), wird erneut geliefert;
---        eine choice ohne bestaetigtes Senden, die mehr als 10 Minuten vor run_started_at angelegt wurde -> superseded
+--          Art mit on_reply supersede (core.prompt_kinds, z. B. choice) -> superseded (der Text war die Antwort; die Knoepfe
+--          der alten Nachricht sind veraltet); Art mit on_reply resend -> neu senden (resend:true), die alte Nachricht
+--          verliert ihre Knoepfe.
+--        Eine offene resend-Zeile, deren Senden nie bestaetigt wurde (sent_at NULL), wird erneut geliefert;
+--        eine supersede-Zeile ohne bestaetigtes Senden, die mehr als 10 Minuten vor run_started_at angelegt wurde -> superseded
 --        (ihre Knoepfe hat niemand gesehen, die Schlange laeuft weiter). Sonst bleibt sie stehen: nichts zu senden.
 --     3. Keine offene Zeile -> die erste wartende Zeile des juengsten Stapels (nach ord) wird open und gesendet: ein neuer
 --        Vorschlag mitten in einem Stapel (Anmerkung zu einem Prüfpunkt) kommt zuerst, danach geht der alte Stapel weiter.
@@ -44,6 +45,7 @@ DECLARE
     v_staleo jsonb;
     v_r      jsonb;
     v_agent  text := NULLIF(btrim(COALESCE(p->>'agent', '')), '');
+    v_supersede boolean;
 BEGIN
     IF NOT core.fn_chat_id_ok(v_chat) THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'invalid_chat_id');
@@ -69,17 +71,18 @@ BEGIN
 
     SELECT * INTO v_open FROM agent.chat_prompts WHERE chat_id = v_chat AND status = 'open' FOR UPDATE;
     IF FOUND THEN
+        v_supersede := COALESCE((SELECT k.on_reply = 'supersede' FROM core.prompt_kinds k WHERE k.kind = v_open.kind), false);
         IF v_reply AND v_open.sent_at IS NOT NULL AND v_open.sent_at < v_since THEN
-            IF v_open.kind = 'choice' THEN
+            IF v_supersede THEN
                 UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp() WHERE id = v_open.id;
             ELSE
                 v_id := v_open.id;
                 v_resend := true;
             END IF;
-        ELSIF v_open.sent_at IS NULL AND v_open.kind <> 'choice' THEN
+        ELSIF v_open.sent_at IS NULL AND NOT v_supersede THEN
             v_id := v_open.id;   -- geoeffnet, aber das Senden ist nie bestaetigt worden
         ELSIF v_open.sent_at IS NULL AND v_open.created_at < v_since - interval '10 minutes' THEN
-            -- choice, deren Antwort nie ankam: ohne diesen Zweig bliebe sie fuer immer offen und hielte die Schlange an.
+            -- supersede-Art (choice), deren Senden nie ankam: ohne diesen Zweig bliebe sie fuer immer offen und hielte die Schlange an.
             -- 10 Minuten Abstand: ein haengender Telegram-Send (bis ~5 Min) eines noch laufenden Laufs gilt nicht als verloren.
             UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp() WHERE id = v_open.id;
         END IF;

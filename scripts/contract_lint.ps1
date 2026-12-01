@@ -102,8 +102,8 @@
 #       Label + Namens-Vorsatz je Dienst, externe Volumes = LA_STATE_VOLUMES, genau ein Patch-Mount je n8n-Korrektur (subpath <id>@<N8N_VERSION>), keiner ohne. Selbst-Asserts.
 #   (34) RAND-PFADE: eine Liste oeffentlicher Pfade (common.sh LA_PUBLIC_PATHS) fuer CLI und Rand, keine zweite; Editor/Wizard aus
 #       dem eigenen Namensraum gesperrt, `admin off` in jeder Caddy-Konfiguration. Selbst-Asserts.
-#   (35) KNOPF-STUFE: ein Registry-Prefix, der per Knopf ohne HITL-Gate anlegt (rsug), bleibt an die Freigabe-Stufe
-#       (approval_matrix) der gekoppelten Einzel-Werkzeuge gebunden. Selbst-Asserts.
+#   (35) KNOPF-STUFE: ein Registry-Prefix bzw. eine Prompt-Art, die per Knopf ohne HITL-Gate schreibt (rsug, price_up), bleibt
+#       an die Freigabe-Stufe (approval_matrix) der gekoppelten Einzel-Werkzeuge gebunden. Selbst-Asserts.
 #   (36) WERKZEUG BRAUCHT TESTFALL: jedes Schreib-Werkzeug (approval_matrix oder fn mit WRITE-Tag) hat einen expected_tool-Fall in tests/agent; Ausnahmeliste scripts/build/tool_case_allowlist.json (Ratchet). Selbst-Asserts.
 #   (37) APP-BEFEHLE EXISTIEREN: jeder `lifeagents <verb> <sub>` der Start-App (provisioning/desktop/**/*.rs) existiert im CLI-Dispatcher (lifeagents.tpl + *_cli.sh). Selbst-Asserts.
 #   (38) WERKZEUG-EINGABEN STIMMEN: die Input-Zeile einer Tool-Description nennt genau die $fromAI-Felder. Selbst-Asserts.
@@ -2659,15 +2659,20 @@ foreach ($sa in @(
 #     spaetere Verschaerfung der Stufe der Einzel-Werkzeuge nicht still umgehen. Solange ein Paket den Prefix traegt, muessen
 #     die gekoppelten Werkzeuge im approval_matrix-Block die Stufe haben, die der Knopf-Weg nachbildet (owner_info = der
 #     Owner bekommt bei Mitgliedern einen Hinweis, result.owner_notice). Wird die Stufe verschaerft, muss der Handler mit.
+#     price_up (Prompt-Art der offenen Frage): ein Mitglied uebernimmt per Knopf nur den neuen Betrag einer Zahlung am eigenen
+#     Konto, der Owner bekommt owner_notice; gekoppelt an die heutige Stufe owner_approval von
+#     tool_set_recurring_payment: aendert sich die Stufe, muss die answer_fn mit (docs/reference/packages.md *Knopf statt Karte*).
 #     Selbst-Asserts.
 # ---------------------------------------------------------------
-$knopfKopplung = @{ 'rsug' = @{ tier = 'owner_info'; tools = @('tool_create_recurring_payment', 'tool_create_recurring_transfer') } }
+$knopfKopplung = @{ 'rsug' = @{ tier = 'owner_info'; tools = @('tool_create_recurring_payment', 'tool_create_recurring_transfer') }
+                   'price_up' = @{ tier = 'owner_approval'; tools = @('tool_set_recurring_payment') } }
 function Get-ButtonTierIssues($Manifest, [string]$Pkg, [hashtable]$Coupling) {
     $iss = New-Object System.Collections.Generic.List[string]
     $cb = $Manifest.callback_handlers
-    if ($null -eq $cb) { return , $iss }
+    $pk = $Manifest.prompt_kinds
     foreach ($prefix in $Coupling.Keys) {
-        if (-not $cb.PSObject.Properties[$prefix]) { continue }
+        $has = ($null -ne $cb -and $cb.PSObject.Properties[$prefix]) -or ($null -ne $pk -and $pk.PSObject.Properties[$prefix])
+        if (-not $has) { continue }
         foreach ($tool in $Coupling[$prefix].tools) {
             $wf = "agent.$Pkg.$tool"
             $e = if ($Manifest.approval_matrix) { $Manifest.approval_matrix.PSObject.Properties[$wf] } else { $null }
@@ -2688,7 +2693,9 @@ foreach ($sa in @(
     @{ n = 'gueltig'; m = $saMf; want = 0 },
     @{ n = 'verschaerft'; m = ($saMf | ConvertTo-Json -Depth 5).Replace('"owner_info"', '"owner_approval"') | ConvertFrom-Json; want = 2 },
     @{ n = 'ohne Prefix'; m = ('{"callback_handlers":{},"approval_matrix":{}}' | ConvertFrom-Json); want = 0 },
-    @{ n = 'Stufe fehlt'; m = ('{"callback_handlers":{"rsug":{}},"approval_matrix":{}}' | ConvertFrom-Json); want = 2 })) {
+    @{ n = 'Stufe fehlt'; m = ('{"callback_handlers":{"rsug":{}},"approval_matrix":{}}' | ConvertFrom-Json); want = 2 },
+    @{ n = 'Prompt-Art gueltig'; m = ('{"prompt_kinds":{"price_up":{}},"approval_matrix":{"agent.x.tool_set_recurring_payment":{"tier":"owner_approval"}}}' | ConvertFrom-Json); want = 0 },
+    @{ n = 'Prompt-Art Stufe geaendert'; m = ('{"prompt_kinds":{"price_up":{}},"approval_matrix":{"agent.x.tool_set_recurring_payment":{"tier":"owner_only"}}}' | ConvertFrom-Json); want = 1 })) {
     $got = (Get-ButtonTierIssues $sa.m 'x' $knopfKopplung).Count
     if ($got -ne $sa.want) { $errors.Add("KNOPF-STUFE SELBST-ASSERT '$($sa.n)': erwartet $($sa.want), gefunden $got -- Check 35 ist defekt.") }
 }

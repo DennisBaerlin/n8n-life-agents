@@ -258,4 +258,42 @@ BEGIN
   RAISE NOTICE 'PASS [9 Pause haelt bis zum naechsten Lauf des Beraters]';
 END $$;
 
+-- (10) Paket-Arten: core.fn_queue_package_prompt legt eine wartende Zeile an (busy bei offener/wartender Frage, unbekannte
+--      Art, ungueltiger Chat), on_reply supersede: nach einer Antwort des Bots verliert die gesendete Frage ihre Knoepfe statt
+--      erneut gesendet zu werden; owner_notice der answer_fn reicht fn_answer_chat_prompt durch.
+DO $$
+DECLARE r jsonb; v_id bigint;
+BEGIN
+  DELETE FROM agent.chat_prompts WHERE chat_id = '222';
+  INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply)
+  VALUES ('t_pkgkind', 'core.fn_prompt_answer_hint', 'core', 'supersede') ON CONFLICT (kind) DO NOTHING;
+  r := core.fn_queue_package_prompt(jsonb_build_object('kind', 'nope', 'chat_id', '222', 'agent', 'agent.finance', 'options', '[]'::jsonb));
+  IF r->>'reason' <> 'unknown_kind' THEN RAISE EXCEPTION 'FAIL [10 unbekannte Art]: %', r; END IF;
+  r := core.fn_queue_package_prompt(jsonb_build_object('kind', 't_pkgkind', 'chat_id', '999999', 'agent', 'agent.finance', 'options', '[]'::jsonb));
+  IF r->>'reason' <> 'invalid_chat' THEN RAISE EXCEPTION 'FAIL [10 Chat ohne Person]: %', r; END IF;
+  r := core.fn_queue_package_prompt(jsonb_build_object('kind', 't_pkgkind', 'chat_id', '222', 'agent', 'agent.finance',
+         'card', jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('kind', 'text', 'text', 'x'))),
+         'options', '[{"key":"ok","label":"Ok"}]'::jsonb, 'payload', '{"a":1}'::jsonb));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [10 anlegen]: %', r; END IF;
+  v_id := (r->>'prompt_id')::bigint;
+  IF (SELECT status FROM agent.chat_prompts WHERE id = v_id) <> 'queued' OR (SELECT person_id FROM agent.chat_prompts WHERE id = v_id) <> 'lena' THEN
+    RAISE EXCEPTION 'FAIL [10 Zeile]'; END IF;
+  r := core.fn_queue_package_prompt(jsonb_build_object('kind', 't_pkgkind', 'chat_id', '222', 'agent', 'agent.finance', 'options', '[]'::jsonb));
+  IF r->>'reason' <> 'busy' THEN RAISE EXCEPTION 'FAIL [10 busy wartend]: %', r; END IF;
+  -- senden (wie der Cron ueber core.sub_send_chat_prompt), dann antwortet der Bot auf etwas anderes -> superseded
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '222'));
+  IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_id THEN RAISE EXCEPTION 'FAIL [10 senden]: %', r; END IF;
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 4711));
+  UPDATE agent.chat_prompts SET sent_at = now() - interval '1 minute' WHERE id = v_id;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '222', 'replied', true, 'run_started_at', now()::text));
+  IF (SELECT status FROM agent.chat_prompts WHERE id = v_id) <> 'superseded' OR (r->>'send')::boolean
+     OR NOT (r->'stale_message_ids') @> '[4711]'::jsonb THEN
+    RAISE EXCEPTION 'FAIL [10 supersede]: % / %', r, (SELECT status FROM agent.chat_prompts WHERE id = v_id); END IF;
+  -- eine einzelne offene Frage ist kein busy: die neue Zeile wartet dahinter
+  UPDATE agent.chat_prompts SET status = 'open', decided_at = NULL WHERE id = v_id;
+  r := core.fn_queue_package_prompt(jsonb_build_object('kind', 't_pkgkind', 'chat_id', '222', 'agent', 'agent.finance', 'options', '[]'::jsonb));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [10 hinter offener Frage]: %', r; END IF;
+  RAISE NOTICE 'PASS [10 Paket-Art: anlegen, busy bei wartender Frage, hinter offener Frage, unbekannt, ohne Person, supersede nach Antwort]';
+END $$;
+
 ROLLBACK;

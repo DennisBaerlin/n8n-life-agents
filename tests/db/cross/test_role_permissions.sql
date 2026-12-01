@@ -1828,7 +1828,8 @@ DECLARE
   v_published_rw text[] := ARRAY['fn_menu_refresh_request', 'fn_set_onboarding_section', 'fn_check_write_permission', 'fn_person_chat_id',
                                  'fn_should_notify', 'fn_notify_resolve', 'fn_notify_told', 'fn_proactive_claim', 'fn_package_installed_at', 'fn_mark_told', 'fn_handoff_done_stamps', 'fn_handoff_done_ids', 'fn_dry_run', 'fn_reminder_allowed', 'fn_notify_forget_before',
                                  'fn_handoff_task_check', 'fn_complete_handoff_task', 'fn_cancel_handoff_task',
-                                 'fn_defer_handoff_task', 'fn_handoff_position', 'fn_reopen_handoff_task'];
+                                 'fn_defer_handoff_task', 'fn_handoff_position', 'fn_reopen_handoff_task',
+                                 'fn_proactive_has_room', 'fn_queue_package_prompt'];
   v_n int := 0;
 BEGIN
   FOR v_pkg IN
@@ -2189,5 +2190,55 @@ EXCEPTION WHEN OTHERS THEN
   RAISE EXCEPTION 'FAIL [Wechselkurs-Rollenpfad]: %', SQLERRM;
 END $$;
 
+
+-- Preis gestiegen laeuft unter finance_rw: Auswahl (fn_price_up_due) mit Budget-Vorab-Pruefung und Anlege-Fenster der
+-- offenen Frage (core.fn_queue_package_prompt); fremde Prompt-Art wird abgewiesen, agent.chat_prompts bleibt gesperrt.
+DO $$
+DECLARE v_res jsonb; v_acc int; v_rp int; v_stmt int; t date := CURRENT_DATE;
+BEGIN
+  INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply)
+  VALUES ('price_up', 'finance.fn_prompt_answer_price_up', 'finance', 'supersede') ON CONFLICT (kind) DO NOTHING;
+  INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled) VALUES ('remind_price_up', 'finance', 'household', TRUE)
+  ON CONFLICT (cron_key) DO NOTHING;
+  INSERT INTO core.config (package, category, key, value) VALUES ('finance', 'cron_enable', 'remind_price_up', 'true')
+  ON CONFLICT (category, key) DO UPDATE SET value = 'true';
+  INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
+  VALUES ('family', 'rp', NULL, 'lazy', 'x', jsonb_build_object('managed_by', 'agent', 'facts', jsonb_build_object('persons', jsonb_build_array(
+      jsonb_build_object('person_id','__rp_pu_o__','first_name','Olli','last_name','Muster','role','partner','birth_date','1980-01-01','telegram_user_id',7801,'as_of','2026-10-23')))))
+  ON CONFLICT (name) DO UPDATE SET metadata = jsonb_set(agent.core_contexts.metadata, '{facts,persons}',
+      COALESCE(agent.core_contexts.metadata->'facts'->'persons', '[]'::jsonb) || (excluded.metadata->'facts'->'persons'));
+  INSERT INTO agent.persons (person_id, full_name, role) VALUES ('__rp_pu_o__', 'Olli Muster', 'partner') ON CONFLICT (person_id) DO NOTHING;
+  DELETE FROM agent.chat_prompts WHERE chat_id = '7801';
+  v_acc := (finance.fn_create_account(jsonb_build_object('name', '__rp_pu_giro__', 'account_type', 'cash', 'currency', 'EUR',
+              'owner_person_id', '__rp_pu_o__', 'opening_balance', '500', 'opening_balance_date', to_char(t - 200, 'YYYY-MM-DD')))->>'account_id')::int;
+  INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
+                                       line_count, matched_count, unmatched_out, unmatched_in)
+  VALUES (v_acc, t - 40, t - 5, 0, 0, 'EUR', 0, 0, 0, 0) RETURNING id INTO v_stmt;
+  INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, first_payment_date, valid_from)
+    VALUES ('__rp_pu_abo__', v_acc, -29.90, 'month', t - 150, t - 150) RETURNING id INTO v_rp;
+  PERFORM finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', t - 60));
+  PERFORM finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', t - 30, 'amount', 34.90));
+  UPDATE finance.transactions SET bank_statement_id = v_stmt WHERE recurring_payment_id = v_rp;
+  DELETE FROM core.proactive_budget;
+  SET LOCAL ROLE finance_rw;
+  v_res := finance.fn_price_up_due(jsonb_build_object('footer_key', 'core.reminders.card_footer'));
+  IF (v_res->>'ok')::boolean IS NOT TRUE OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res->'items') i WHERE i->>'chat_id' = '7801')
+     OR NOT EXISTS (SELECT 1 FROM finance.price_up_notices WHERE root_id = v_rp AND amount_cents = 3490) THEN
+    RAISE EXCEPTION 'fn_price_up_due: %', v_res; END IF;
+  PERFORM core.fn_proactive_has_room(NULL, 'price_up');
+  v_res := core.fn_queue_package_prompt(jsonb_build_object('kind', 'choice', 'chat_id', '1', 'agent', 'agent.finance', 'options', '[]'::jsonb));
+  IF v_res->>'reason' <> 'foreign_kind' THEN RAISE EXCEPTION 'fremde Art nicht abgewiesen: %', v_res; END IF;
+  BEGIN
+    PERFORM count(*) FROM agent.chat_prompts;
+    RESET ROLE;
+    RAISE EXCEPTION 'FAIL [finance_rw NEGATIV]: agent.chat_prompts direkt lesbar';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  RESET ROLE;
+  RAISE NOTICE 'PASS [finance_rw -> Preis gestiegen: Auswahl, Budget, Anlege-Fenster, fremde Art]';
+EXCEPTION WHEN OTHERS THEN
+  RESET ROLE;
+  RAISE EXCEPTION 'FAIL [finance_rw -> Preis gestiegen]: %', SQLERRM;
+END $$;
 
 ROLLBACK;

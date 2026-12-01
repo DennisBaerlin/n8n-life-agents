@@ -106,6 +106,17 @@ Ebenso still ignoriert `start_session` ein Modell über dem der Leitung (zwei Pl
 
 Planende Unter-Sessions melden die Plan-Datei statt einer Plan-Karte (`/feature` §2); die weitergeleitete Karte stellt die Session unzuverlässig von Auto auf manuell und erscheint nicht in der Handy-App. Die Leitung prüft die Zeilen `Plan-Reviewer:` und `Denkstufe:` (sonst Aufgabe des ExitPlanMode-Hooks `.claude/hooks/dev_cycle_plan_gate.ps1`), kopiert die Datei ins Haupt-Checkout und legt den Plan selbst vor: „Kurz gesagt“, Datei per `SendUserFile`, Karte. Auf das Ja trägt sie die Antworten in die Plan-Datei ein und startet die Bauer frisch (`permission_mode` „auto“, danach die Denkstufe laut Plan-Zeile setzen und prüfen, *Denkstufe setzen*).
 
+## Gewohnheiten der Leitung
+
+Jede Regel folgt aus einem Fehler in Sprint S6; `/leitung` §2 verweist hierher.
+
+- **Karten-Optionen:** Eine Option trägt nur eine Beschreibung, die die Leitung selbst am Code oder an einem Lauf geprüft hat. Eine falsche Beschreibung führt den Owner zu einem Klick, den die Leitung sofort weitergibt.
+- **Wächter-Treffer:** Der Owner bekommt nur die zwei regelkonformen Wege vorgelegt, Config oder begründete Ausnahme mit seinem Wort. Ein Umformulieren, das den Wächter nur nicht mehr auslöst (etwa `v_n < 2` als `v_n > 1`), schlägt die Leitung nie vor.
+- **Worktrees vor Starts:** Vor jedem `start_session` `git worktree list` lesen und die Ordner fertiger Sessions entfernen (Status prüfen, dann `git worktree remove`). Die App legt sonst einen verwaisten Ordner wieder an und wechselt dort den Branch; Commits und ignorierte Vorschauen der alten Session sind dann kaum noch auffindbar.
+- **Regel-Sätze:** Nimmt eine Unter-Session die weitergeleitete Owner-Freigabe für einen Satz in `CLAUDE.md`, `.claude/rules/**` oder einem Skill nicht an, trägt die Leitung ihn selbst ein; der Owner klickt nicht zweimal.
+- **Branch-Namen** (`branch_name` im `start_session`) wählt die Leitung neutral nach Inhalt (Wächter, Feature), nie nach dem Anlass: Namen sind öffentlich wie Commit-Texte.
+- **Vor dem Archivieren** der Leitung oder einer Sammelgruppe jede weiterlaufende Session mit `detach_session` lösen, sonst archiviert die App sie mit.
+
 ## Sprint-Ende
 
 Reihenfolge nach dem Tag, erst danach startet die nächste Leitung:

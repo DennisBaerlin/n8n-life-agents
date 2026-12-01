@@ -370,7 +370,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # Die DB-Suite am heutigen Tag (Job db) und mit verstellter Server-Uhr an den vier Kalender-Grenzen (db-<tag>, db_test.ps1 -Date):
+  # Die DB-Suite am heutigen Tag (Job db) und mit verstellter Server-Uhr an vier Kalendertagen (db-<tag>, db_test.ps1 -Date):
   # ein Test oder eine fn, die an einem 1. oder zum Jahreswechsel kippt, faellt so vor dem Datum auf.
   db:
     name: ${{ matrix.date == 'real' && 'db' || format('db-{0}', matrix.date) }}

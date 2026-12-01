@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # Bausteine des parallelen db_test (scripts/lib/db_test_parallel.ps1) an erfundenen Dateien und stderr-Zeilen: Marker mit
 # Zeitstempel, Urteil je Test (PASS, ERROR, Session-Abbruch), Gewichte, Verteilung auf Teile (jede Datei genau einmal, schwere
-# zuerst), Zahl der Worker, Dateiauswahl zum Filter (auch db_test.ps1 selbst mit Filter ohne Treffer). Kein Docker, kein psql. Die echte Gegenprobe (seriell gegen parallel) faehrt db_test.ps1 -CrossCheck.
+# zuerst), Zahl der Worker, Dateiauswahl zum Filter (auch db_test.ps1 selbst mit Filter ohne Treffer), verstelltes Datum (Tag und Versatz). Kein Docker, kein psql. Die echte Gegenprobe (seriell gegen parallel) faehrt db_test.ps1 -CrossCheck.
 # Usage: .\scripts\dev\db_test_parallel_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8

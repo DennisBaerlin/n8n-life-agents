@@ -8,7 +8,8 @@
 #   ./scripts/ci_images.ps1 -Mirror -Owner <o>     # nur Workflow mirror-images.yml: kopiert, was fehlt oder veraltet ist
 #   ./scripts/ci_images.ps1 -Check -Owner <o>      # jeder Tag im Spiegel da, gepinnte mit genau dem Digest des Pins
 #   ./scripts/ci_images.ps1 -Preflight             # im Job nach hub_mirror.sh start: jedes gepinnte Abbild ueber den Spiegel da?
-# -Mirror/-Check brauchen crane im PATH (scripts/ci/install_crane.sh) und eine Anmeldung an ghcr.io (crane auth login).
+# -Mirror/-Check brauchen crane im PATH (scripts/ci/install_crane.sh) und eine Anmeldung an ghcr.io (crane auth login);
+# -Mirror zusaetzlich Docker (selbst gebautes Abbild).
 # Kopie mit crane copy: alle Plattformen, Manifeste byte-genau, also gleicher Digest wie das Original. Nicht skopeo (1.20 will
 # manche OCI-Indizes umschreiben und scheitert an --preserve-digests) und nicht docker buildx imagetools create (baut den Index neu). Ungepinnte Abbilder werden ueber den Digest
 # kopiert, den Docker Hub fuer den Tag gerade nennt, und danach dagegen geprueft.

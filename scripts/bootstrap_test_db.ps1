@@ -33,7 +33,7 @@
 # Vorbedingung: Docker (Desktop) installiert + Daemon laeuft, psql-Client im PATH oder unter C:\Program Files\PostgreSQL\17\bin.
 # db_test.ps1 ruft dieses Skript selbst.
 # Eigener Container/Port je Worktree: $env:DBTEST_CONTAINER / $env:DBTEST_PG_PORT.
-# Exit: 0 = Test-DB bereit (bzw. -Down fertig); ungleich 0 = throw (Docker, Port belegt, psql, Schema, Seed).
+# Exit: 0 = Test-DB bereit (bzw. -Down fertig); ungleich 0 = throw (Docker, Port belegt, psql, Schema, Seed, Test-Abbild, verstellte Uhr).
 
 param(
     [switch]$Reset,
@@ -96,7 +96,9 @@ function Get-FaketimeImageRef {
     if ($env:GITHUB_ACTIONS -eq 'true') {
         $port = if ($env:HUB_MIRROR_PORT) { $env:HUB_MIRROR_PORT } else { '5555' }
         $ref = "127.0.0.1:$port/$($fake.MirrorRepo):$($fake.Tag)"
-        $deadline = (Get-Date).AddMinutes(15)
+        # Kuerzer als beim Spiegel-Schritt: Job db hat timeout 20 und job-budget wird ab 10 Min rot; neue Pins wartet der Schritt
+        # davor schon ab, hier fehlt nur noch der Bau.
+        $deadline = (Get-Date).AddMinutes(6)
         while ($true) {
             $r = Invoke-Native docker @('pull','-q',$ref)
             if ($r.Code -eq 0) { return $ref }
@@ -148,7 +150,7 @@ if (-not (Get-ContainerId)) {
         $runImage = Get-FaketimeImageRef
         . (Join-Path $PSScriptRoot 'lib\db_test_parallel.ps1')
         $day = [datetime]::ParseExact($FakeDate, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
-        # Monotone Uhr echt (sonst haengen Waits), kein Shared Memory (sonst startet der Server mancherorts nicht), echte Datei-Zeiten.
+        # Monotone Uhr echt (sonst haengen Waits), libfaketime ohne eigenes Shared Memory (sonst startet der Server mancherorts nicht), echte Datei-Zeiten.
         $clock = @('--label', "$FakeLabel=$FakeDate", '-e', "FAKETIME=$(Get-DbTestFakeOffset -Date $day)",
             '-e', 'FAKETIME_DONT_FAKE_MONOTONIC=1', '-e', 'FAKETIME_DISABLE_SHM=1', '-e', 'NO_FAKE_STAT=1')
     }

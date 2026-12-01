@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # Docker-Hub-Spiegel der CI ohne Netz und ohne Docker: Zerlegen der Referenzen, abgeleitete Liste (Fixture-Baum und echter Baum),
 # Spiegel-Tags ohne Kollision (zwei Abbilder auf demselben Spiegel-Tag ueberschrieben sich), ci_hub_lint gruen am echten Baum und
-# rot je Regel an einem Fixture-Baum. Ob der Spiegel online den gepinnten Digest traegt, prueft scripts/ci_images.ps1 -Check im
+# rot je Regel an einem Fixture-Baum, selbst gebautes Test-Abbild (Name; -Mirror/-Check gegen Attrappen). Ob der Spiegel online den gepinnten Digest traegt, prueft scripts/ci_images.ps1 -Check im
 # Workflow mirror-images.yml.
 # Usage: .\scripts\dev\ci_images_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'

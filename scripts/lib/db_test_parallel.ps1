@@ -1,5 +1,5 @@
 ﻿#Requires -Version 5.1
-# Reine Bausteine fuer db_test.ps1 (ohne Docker/psql; Test: scripts/dev/db_test_parallel_test.ps1): Driver-Zeilen, Auswertung
+# Reine Bausteine fuer db_test.ps1 und bootstrap_test_db.ps1 -FakeDate (ohne Docker/psql; Test: scripts/dev/db_test_parallel_test.ps1): Driver-Zeilen, Auswertung
 # der stderr-Marker, Gewichte und Verteilung der Dateien auf Teile, Zahl der Worker, Auswahl der Dateien zum Filter, verstelltes
 # Datum (Tag und Versatz).
 #

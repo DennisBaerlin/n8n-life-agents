@@ -7,7 +7,8 @@ On-demand lesen; **keine Regeln** (die stehen in `tests/CLAUDE.md`). Die Suite-Z
 `db_test.ps1 -Date first|mid|month_end|year_end|yyyy-MM-dd` fährt die DB-Dateien unverändert, während der Postgres-Server den Tag ab 12:00 UTC meldet (Mechanik im Kopf von `db_test.ps1` und `bootstrap_test_db.ps1`). Der Job `db` in `free-gates.yml` fährt die vier Schlüsselwörter zusätzlich zum heutigen Tag (`db-first` usw.).
 
 - Rot nur in `db-<tag>`: am genannten Tag kippt etwas. Nachstellen mit dem Datum aus der Kopfzeile des Laufs (`db_test.ps1 -Date <datum> -Filter …`), dann klären, ob die Testdaten am Tag vorbeirechnen oder die `fn_*` selbst falsch ist.
-- Testdaten darum relativ zu `current_date` so bauen, dass sie an jedem Tag im geprüften Fenster liegen; feste Jahreszahlen nur, wo das Alter egal ist.
+- Typische Ursache auf der Test-Seite: aus `current_date` gebaute Testdaten („nächster Monatserster“) liegen an manchen Tagen außerhalb des geprüften Fensters, oder eine feste Jahreszahl wird von der verstellten Uhr überholt.
+- Die Datums-Jobs laufen auf dem Postgres-Pin des Verbunds (`compose.yml`), `db` auf `postgres:17`: Bei Rot ohne Datumsbezug zuerst die Versionen vergleichen.
 - Nicht abgedeckt: Mitternacht und Zeitzonen (Lauf ab Mittag); Schalttag oder Zeitumstellung nur von Hand per `-Date`.
 
 ## Dateien

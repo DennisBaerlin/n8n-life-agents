@@ -32,6 +32,8 @@
 # month_end = naechster Monatsletzter ausser dem 31.12., year_end = naechster 31.12.). Der GitHub-Job db faehrt alle vier zusaetzlich
 # zum heutigen Tag, damit Kalender-Fehler vor dem Datum auffallen. Verstellt wird nur die Server-Uhr (libfaketime,
 # bootstrap_test_db.ps1 -FakeDate): now() ueberschreiben oder eine Zeit-Funktion im Produktcode liesse CURRENT_DATE und DEFAULTs echt.
+# Nach einem regulaer beendeten Lauf wird der verstellte Container entfernt; nach einem Abbruch bleibt er bis zum naechsten
+# bootstrap ohne -FakeDate. Zum Nachsehen in der Datenbank: bootstrap_test_db.ps1 -FakeDate.
 #
 # Vorbedingung: Docker (Desktop) laeuft (die Test-DB ist ein Wegwerf-Container), psql im PATH oder unter
 # C:\Program Files\PostgreSQL\17\bin. Eigener Container/Port je Worktree: $env:DBTEST_CONTAINER / $env:DBTEST_PG_PORT.
@@ -307,5 +309,8 @@ $color = if ($failed -eq 0) { 'Green' } else { 'Red' }
 $secs = [math]::Round($sw.Elapsed.TotalSeconds, 1)
 Write-Host "$passed/$($tests.Count) Tests bestanden, $failed fehlgeschlagen ($($tests.Count) Tests, ${secs}s)$dayNote." -ForegroundColor $color
 Write-Host ""
+
+# Nach regulaerem Ende weg mit der verstellten Uhr: db_apply und Vorschau-Skripte verbinden sich direkt mit diesem Container.
+if ($fakeDay) { & "$PSScriptRoot\bootstrap_test_db.ps1" -Down }
 
 exit $failed

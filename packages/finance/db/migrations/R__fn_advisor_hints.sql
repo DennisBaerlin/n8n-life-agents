@@ -44,7 +44,7 @@ BEGIN
                    'due_soon', finance.fn_warning_due_soon(s.day),
                    'text_key', 'finance.hint.account_short',
                    'params', jsonb_build_object('account', finance.fn_account_label(a.emoji, a.account_type, a.name),
-                       'amount', greatest(-s.bal, (j.o->>'buffer')::numeric - s.bal),
+                       'amount', COALESCE(greatest(-s.bal, (j.o->>'buffer')::numeric - s.bal), (j.o->>'shortfall')::numeric),
                        'currency', a.currency, 'date', s.day)) AS e
               FROM o AS a CROSS JOIN LATERAL (SELECT a.o) AS j(o)
               -- erster Fehltag: dieselbe Reihe wie die Vorschau, Schwelle wie die Auswahl unten. Ohne Tag in der Reihe (Auszug

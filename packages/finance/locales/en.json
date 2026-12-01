@@ -1351,7 +1351,7 @@
   "finance.enum.recurring_kind.cash": "Cash",
   "finance.enum.recurring_kind.fee_interest": "Fees and interest",
   "finance.enum.recurring_kind.other": "Other",
-  "finance.hint.account_short": "⚠️ Money in {account} will probably get tight from {date}. Up to {amount} will be missing.",
+  "finance.hint.account_short": "⚠️ Money in {account} will probably get tight from {date}. You could be up to {amount} short.",
   "finance.hint.funding_runs_out": "⚠️ The money in {account} will probably only last until {date}.",
   "finance.hint.statement_stale": "A recent bank statement for {account} is missing.",
   "finance.facts.persons": "Household",

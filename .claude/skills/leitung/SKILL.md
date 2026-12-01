@@ -69,7 +69,7 @@ Abhaken in dieser Reihenfolge; Befehle und Grenzen → sessions.md *Sprint-Ende*
 6. **Prozess-Session** (eigene Session, „fresh“): Brief mit den `Verbesserung`-Zeilen des Sprints, den Feedback-Memorys seit dem letzten Sprint-Ende und den Leitfragen aus §3.1; sie legt höchstens drei Vorschläge (§3.3) über die Leitung vor und baut die freigegebenen ein.
 7. **Stand und Tagebuch archivieren**, neu beginnen.
 8. **Memory** so, dass eine neue Session ohne dieses Gespräch weitermacht.
-9. **Übergabe:** erst jetzt die neue Leitung bzw. neue Session oder `/clear`.
+9. **Übergabe:** erst jetzt; die neue Leitung startet der Owner (sessions.md).
 ## 5. Vorlagen: Stand (nur das Jetzt) und Tagebuch
 
 Der Stand bleibt unter 15 KB (die Lage warnt darüber); er sagt, was jetzt gilt, nicht wie es dazu kam.

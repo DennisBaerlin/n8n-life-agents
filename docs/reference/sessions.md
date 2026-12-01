@@ -108,7 +108,7 @@ Planende Unter-Sessions melden die Plan-Datei statt einer Plan-Karte (`/feature`
 
 ## Sprint-Ende
 
-Reihenfolge nach dem Tag, erst danach startet die nächste Leitung:
+Reihenfolge nach dem Tag, erst danach kommt die nächste Leitung:
 
 1. `archive_session` je Unter-Session auf das Ja des Owners (stoppt sie, wiederherstellbar; den Worktree löst sie nur, Ordner und Branch bleiben → Schritt 2); vorher muss alles aus ihr gemerged und ihr Nachlauf erledigt sein. Im Auto-Modus braucht es zwei Aufrufe: Der erste wird um das Feld `session` ergänzt und abgelehnt, der zweite mit genau diesem Feld geht durch. Meldet die App „still has live work“, bleiben Session, Worktree und Branch stehen, bis der Owner sie in der Seitenleiste archiviert. `delete_session` nur auf ausdrücklichen Wunsch des Owners.
 2. Stehen gebliebene Worktrees und gemergte Branches entfernen. Je Branch zuerst `git cherry main <branch>`: Jede Zeile mit `-` steckt inhaltsgleich in `main` (auch nach neu geschriebener Historie), eine Zeile mit `+` klärt die Leitung vor dem Löschen. Dann `git -C <pfad> status` (Uncommittetes klärt die Leitung vor dem Entfernen), `git worktree remove <pfad>`, `git branch -D <branch>`, zuletzt `git worktree prune`. Branches auf GitHub nur auf Owner-Wort.
@@ -118,7 +118,7 @@ Reihenfolge nach dem Tag, erst danach startet die nächste Leitung:
 6. Prozess-Session zur Arbeitsweise vorschlagen (`/leitung` §4); sie liest die `Verbesserung`-Zeilen des Sprints im Tagebuch.
 7. Stand und Tagebuch archivieren: nach `.local/leitung-stand-archiv/<Datum ISO>.md` bzw. `<Datum ISO>-journal.md` im Haupt-Checkout verschieben, den Stand aus der Vorlage (`/leitung` §5) neu anlegen, das Tagebuch leer beginnen. In den neuen Stand wandert nur Offenes (fällige Nachschau, Sperren, offene Owner-Fragen), ins neue Tagebuch die nicht erledigten `Verbesserung`-Zeilen.
 8. Memory aktualisieren.
-9. Übergabe: erst jetzt startet die nächste Leitung. Eine Übergabe vor den Schritten 1–8 ließ Sessions, Worktrees und Zweige liegen; die neue Leitung kennt deren Stand nicht.
+9. Übergabe: erst jetzt, und nur als Übergabe (Stand, Tagebuch, Memory). Die neue Leitung startet der Owner selbst mit „du bist die Leitung“; die alte Leitung startet sie nie (Sperre `scripts/dev/lead_handover_guard.ps1`). Eine Übergabe vor den Schritten 1–8 ließ Sessions, Worktrees und Zweige liegen; die neue Leitung kennt deren Stand nicht.
 
 Weitere Routinen übernehmen den Rest: `/retro-bundle` (Freitag) bündelt die `Verbesserung`-Zeilen des Tagebuchs, `/session-hygiene` (Sonntag) räumt idle Sessions, Branches, Worktrees und Docker, `/paid-run` (monatlich) bereitet den bezahlten Sammel-Lauf vor.
 

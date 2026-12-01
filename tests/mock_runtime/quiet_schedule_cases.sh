@@ -19,9 +19,13 @@ qs_nodes() {
 }
 qs_deploy() { rm -f "$ZL/psql.log"; ZL_EXTRA="$QS_WF" ZL_SCHED_MAP="$QS_MAP" ZL_QUIET='["__CFG_SCHEDULE_A__"]' zl_deploy 1 >/dev/null; }
 
+# Schalter fehlt = unveraendert: so laeuft jede echte Installation und jedes Update. Soll ist die Datei, wie sie ohne diese Mechanik
+# entsteht (nur Zeitplaene eingesetzt, jq-Standardform), byte-genau; dazu keine DB-Abfrage und kein neuer Eintrag in core.env.
 qs_deploy
-eq QS.ohne-schalter-alle-zeitgeber-an 'quiet=an,armed=an,testrun=an,started=an' "$(qs_nodes)"
-eq QS.ohne-schalter-keine-db-abfrage 'nein' "$([ -f "$ZL/psql.log" ] && echo ja || echo nein)"
+qs_want="$(printf '%s' "$QS_WF" | sed 's/__CFG_SCHEDULE_A__/10 10 * * */; s/__CFG_SCHEDULE_B__/* * * * */' | "$ZL_REALJQ" .)"
+eq QS.schalter-fehlt-datei-unveraendert "$qs_want" "$(cat "$ZL/out/wfT-core.main_t.json")"
+eq QS.schalter-fehlt-keine-db-abfrage 'nein' "$([ -f "$ZL/psql.log" ] && echo ja || echo nein)"
+eq QS.schalter-fehlt-core-env-unveraendert 'INGRESS_ID_KEY=test-fake-ingress-key' "$(grep -v '^$' "$ZL/dep/core.env")"
 
 SCHEDULE_QUIET_DEFAULTS=1 qs_deploy
 eq QS.schalter-nur-standard-zeitplan-aus 'quiet=aus,armed=an,testrun=an,started=an' "$(qs_nodes)"

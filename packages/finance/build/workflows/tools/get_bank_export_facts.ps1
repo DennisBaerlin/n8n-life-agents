@@ -22,7 +22,7 @@ function Build-GetBankExportFacts {
 
     $sticky = Build-Sticky 'Überblick' @(220, -460) `
         'Tabellen-Datei vor dem Modell erkennen (nur lesen, kein LLM)' `
-        'Aufrufer: agent.finance (Knoten Read bank export facts), nur wenn der Auftrag einen Marker mit ext=csv, xlsx oder xls trägt; nur die erste solche Datei. Fetch telegram file + Read table = der geteilte Leser (bank_export_table.ps1). Read facts (finance_ro) = finance.fn_bank_export_facts: Profil, Bank, das Konto der Datei bzw. die Kandidaten (Namen), bestätigt bis, Zeitraum und Zeilenzahl. Nie Zeilen-Inhalte: das Ergebnis landet im System-Prompt. Unbekannte oder kaputte Datei -> recognised false bzw. ok false; der Agent läuft dann ohne Abschnitt weiter.' 460 400
+        'Aufrufer: agent.finance (Knoten Read bank export facts), nur wenn der Auftrag einen Marker mit ext=csv, xlsx oder xls trägt; nur die erste solche Datei. Fetch telegram file + Read table = der geteilte Leser (bank_export_table.ps1). Read facts (finance_ro) = finance.fn_bank_export_facts: Profil, Bank, das Konto der Datei bzw. die Kandidaten (id, name, label), je mit Anzeigename (account_label bzw. label), bestätigt bis, Zeitraum und Zeilenzahl. Nie Zeilen-Inhalte: das Ergebnis landet im System-Prompt. Unbekannte oder kaputte Datei -> recognised false bzw. ok false; der Agent läuft dann ohne Abschnitt weiter.' 460 400
 
     $nodes = @($trig) + $reader.Nodes + @($facts, $ret, $sticky)
     $conns = [ordered]@{ 'Start' = @{ main = @( ,@( E $reader.Entry ) ) } }

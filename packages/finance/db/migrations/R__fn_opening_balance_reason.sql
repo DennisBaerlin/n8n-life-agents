@@ -17,7 +17,7 @@ BEGIN
     IF finance.fn_recurring_valid_from(p_account_id, p_date) <= p_date THEN
         RETURN NULL;
     END IF;
-    SELECT 'The starting balance of account "' || a.name || '" dated ' || a.opening_balance_date
+    SELECT 'The starting balance of account "' || finance.fn_account_label(a.emoji, a.account_type, a.name) || '" dated ' || a.opening_balance_date
            || ' already contains every movement up to that day, so a booking dated ' || p_date || ' would count twice.'
     INTO v_text
     FROM finance.accounts a WHERE a.id = p_account_id;

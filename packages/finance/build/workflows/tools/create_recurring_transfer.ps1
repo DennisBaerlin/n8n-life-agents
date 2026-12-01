@@ -14,7 +14,7 @@ function Build-CreateRecurringTransfer {
                            'until_free_money','executed_by','handoff_task_id')
 
     $resFrom = Build-Pg 'Resolve From' @(220, 0) `
-        "=SELECT id, hit_count, candidates, currency FROM finance.fn_resolve_account((`$1::jsonb)->>'from_account_name');" `
+        "=SELECT id, hit_count, candidates, currency, label FROM finance.fn_resolve_account((`$1::jsonb)->>'from_account_name');" `
         ([ordered]@{ from_account_name = '$(''Start'').item.json.from_account_name' })
 
     $ifFrom = Build-If 'From unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
@@ -23,7 +23,7 @@ function Build-CreateRecurringTransfer {
         "=Source account '{{ `$('Start').item.json.from_account_name }}' resolves to {{ `$('Resolve From').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve From').item.json.candidates) }}. Ask the user which exact account."
 
     $resTo = Build-Pg 'Resolve To' @(660, 0) `
-        "=SELECT id, hit_count, candidates, currency FROM finance.fn_resolve_account((`$1::jsonb)->>'to_account_name');" `
+        "=SELECT id, hit_count, candidates, currency, label FROM finance.fn_resolve_account((`$1::jsonb)->>'to_account_name');" `
         ([ordered]@{ to_account_name = '$(''Start'').item.json.to_account_name' })
 
     $ifTo = Build-If 'To unique?' @(880, 0) "={{ `$json.hit_count }}" '1'
@@ -64,8 +64,8 @@ function Build-CreateRecurringTransfer {
     $dom = Get-FinanceDomTpl "$S.schedule_day_of_month" -Empty "'finance.value.relative_to_start'"
     $summary = New-HitlSummary -Pos @(1760, 0) -Title 'finance.hitl.create_recurring_transfer' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'core.label.name'            "$S.name")
-        (New-HitlLine 'finance.label.from'         "$S.from_account_name")
-        (New-HitlLine 'finance.label.to'           "$S.to_account_name")
+        (New-HitlLine 'finance.label.from'         "`$('Resolve From').item.json.label")
+        (New-HitlLine 'finance.label.to'           "`$('Resolve To').item.json.label")
         (New-HitlLine 'core.label.amount'          "$S.amount" -Kind money -Currency "`$('Resolve From').item.json.currency")
         (Get-FinanceRhythmLine -Label 'finance.label.cycle' -Interval "$S.schedule_interval" -Unit "$S.schedule_unit")
         (New-HitlLine 'finance.label.debit_day'    $dom -Kind tpl -Params @{ day = "$S.schedule_day_of_month" })
@@ -76,7 +76,7 @@ function Build-CreateRecurringTransfer {
         (New-HitlLine 'finance.label.last_transfer' (Get-DryEffectiveExpr 'last_execution') -Kind date -If $free)
         (New-HitlLine 'core.label.note'            "$S.notes" -If "$S.notes")
         (New-HitlNote -Key 'finance.note.until_free_money' -If $free -Params @{
-            account = "$S.from_account_name"
+            account = "`$('Resolve From').item.json.label"
             free    = (New-HitlValue -Kind money -Value "`$('Dry run').item.json.r.effective.free_after" -Currency "`$('Resolve From').item.json.currency") })   # 0 ist ein Wert: ohne || aus Get-DryEffectiveExpr
         # Schlusssatz je Ausfuehrung (genau einer): Bank-Dauerauftrag / ueberweist selbst / nicht bekannt (Geld-Konto ohne Angabe)
         (New-HitlNote -Key 'finance.note.until_free_money_bank'   -If "$free && $exec === 'bank'"   -Params @{ date = $lastDate })

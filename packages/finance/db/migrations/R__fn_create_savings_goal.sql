@@ -419,7 +419,7 @@ BEGIN
                          'reserve_currency', CASE WHEN v_depot THEN 'EUR' ELSE v_rccy END,
                          -- fortgefuehrter Dauerauftrag: Abbuchungskonto + Tag fuer die Karte ('' statt NULL, damit kein
                          -- genannter Tag aus Start durchscheint; die fn leitet beide im Write erneut gleich ab)
-                         'account_name', CASE WHEN v_old IS NOT NULL THEN (SELECT a.name FROM finance.accounts a WHERE a.id = v_acct) END,
+                         'account_name', CASE WHEN v_old IS NOT NULL THEN (SELECT a.name FROM finance.accounts a WHERE a.id = v_acct) END, 'account_label', CASE WHEN v_old IS NOT NULL THEN finance.fn_account_label_of(v_acct) END,
                          'schedule_day_of_month', CASE WHEN v_old IS NOT NULL THEN COALESCE(v_dom::text, '') END,
                          -- Instandhaltungsruecklage: Name (Default) + wirksame Rate (genannt / Dauerauftrag / Empfehlung)
                          -- fest in den Write; goal_name fuer die Karte (Feldname des Einzel-Tools)

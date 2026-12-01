@@ -85,7 +85,7 @@ BEGIN
             'interest_rate', 0, 'monthly_annuity', 300, 'first_payment_date', (t + 5)::text, 'debit_account_id', v_giro))->>'loan_id')::int;
   r := finance.fn_loan_runoff(v_id, t);
   m := finance.fn_loan_runoff_message(jsonb_build_object('loan_id', v_id, 'lang', 'de', 'on', t));
-  v_exp := '🎉 Dein Kredit „__lrm_auto__“ bei Beispielbank ist bald abbezahlt.' || E'\n'
+  v_exp := '🎉 Dein Kredit „🧾 __lrm_auto__“ bei Beispielbank ist bald abbezahlt.' || E'\n'
         || 'Noch 2 Raten, die letzte am ' || to_char((r->>'last_due')::date, 'DD.MM.YYYY') || ' (voraussichtlich 200,00 €).' || E'\n'
         || '⬜⬜' || E'\n'
         || 'Ab ' || pg_temp.de_month((date_trunc('month', (r->>'last_due')::date) + interval '1 month')::date) || ' fällt die Rate weg: Du hast dann jeden Monat 300,00 € mehr zur Verfügung.';
@@ -96,7 +96,7 @@ BEGIN
 
   -- [2] Gegenprobe ko (Form der bisherigen Workflow-Ausgabe)
   m := finance.fn_loan_runoff_message(jsonb_build_object('loan_id', v_id, 'lang', 'ko', 'on', t));
-  v_exp := '🎉 대출 „__lrm_auto__“ (Beispielbank) 상환이 곧 끝나요.' || E'\n'
+  v_exp := '🎉 대출 „🧾 __lrm_auto__“ (Beispielbank) 상환이 곧 끝나요.' || E'\n'
         || '남은 상환 2회, 마지막 상환은 ' || to_char((r->>'last_due')::date, 'YYYY. MM. DD.') || ' (예상 €200.00).' || E'\n'
         || '⬜⬜' || E'\n'
         || to_char((date_trunc('month', (r->>'last_due')::date) + interval '1 month')::date, 'YYYY') || '년 ' || extract(month FROM (date_trunc('month', (r->>'last_due')::date) + interval '1 month')::date)::int
@@ -109,7 +109,7 @@ BEGIN
   v_id := (finance.fn_create_loan(jsonb_build_object('name', '__lrm_eins__', 'current_balance', 300,
             'interest_rate', 0, 'monthly_annuity', 300, 'first_payment_date', (t + 5)::text, 'debit_account_id', v_giro))->>'loan_id')::int;
   m := finance.fn_loan_runoff_message(jsonb_build_object('loan_id', v_id, 'lang', 'de', 'on', t));
-  v_exp := '🎉 Dein Kredit „__lrm_eins__“ ist bald abbezahlt.' || E'\n'
+  v_exp := '🎉 Dein Kredit „🧾 __lrm_eins__“ ist bald abbezahlt.' || E'\n'
         || 'Nur noch eine Rate, am ' || to_char(t + 5, 'DD.MM.YYYY') || '.' || E'\n'
         || '⬜' || E'\n'
         || 'Ab ' || pg_temp.de_month((date_trunc('month', t + 5) + interval '1 month')::date) || ' fällt die Rate weg: Du hast dann jeden Monat 300,00 € mehr zur Verfügung.';
@@ -128,7 +128,7 @@ BEGIN
             'debit_account_id', v_giro))->>'loan_id')::int;
   r := finance.fn_loan_runoff(v_id, t);
   m := finance.fn_loan_runoff_message(jsonb_build_object('loan_id', v_id, 'lang', 'de', 'on', t));
-  v_exp := '📅 Dein Kredit „__lrm_schluss__“ bei Musterbank ist bald abbezahlt. Die letzte Rate am ' || to_char(t + 10, 'DD.MM.YYYY')
+  v_exp := '📅 Dein Kredit „🧾 __lrm_schluss__“ bei Musterbank ist bald abbezahlt. Die letzte Rate am ' || to_char(t + 10, 'DD.MM.YYYY')
         || ' ist größer als die übrigen Raten: ' || core.fn_fmt_money((r->>'last_amount')::numeric, 'EUR', 'de') || '.' || E'\n'
         || CASE WHEN (r->>'final_missing_eur')::numeric <= 0
                 THEN 'Stand heute liegen auf deinen Konten ' || core.fn_fmt_money((r->>'free_eur')::numeric, 'EUR', 'de')

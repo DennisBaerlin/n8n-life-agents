@@ -44,6 +44,7 @@ DECLARE
     v_short  NUMERIC;
     v_r      JSONB;
     v_pot    TEXT;
+    v_pot_label TEXT;
     v_out    JSONB;
     v_n      INT;
     v_cands  JSONB;
@@ -80,7 +81,7 @@ BEGIN
     -- Quelle offen: das eine Konto mit Geld des Ziels (ausser dem Ziel-Konto); bei mehreren nachfragen.
     IF v_from IS NULL THEN
         SELECT count(*), min(s.account_id),
-               COALESCE(jsonb_agg(jsonb_build_object('account_id', s.account_id, 'name', s.account_name, 'share_eur', round(s.share_eur, 2))
+               COALESCE(jsonb_agg(jsonb_build_object('account_id', s.account_id, 'name', s.account_name, 'label', s.account_label, 'share_eur', round(s.share_eur, 2))
                                   ORDER BY s.share_eur DESC), '[]'::jsonb)
           INTO v_n, v_from, v_cands
           FROM finance.savings_goal_account_share s
@@ -113,19 +114,19 @@ BEGIN
       FROM finance.savings_goal_account_share s WHERE s.goal_id = v_goal AND s.account_id = v_from;
     IF COALESCE(v_fshare, 0) <= 0 THEN
         RETURN jsonb_build_object('ok', false, 'code', 'not_reserve',
-            'reason', 'No money of savings goal "' || v_gname || '" is assigned to "' || v_fname || '".');
+            'reason', 'No money of savings goal "' || v_gname || '" is assigned to "' || finance.fn_account_label_of(v_from) || '".');
     END IF;
     v_amount := COALESCE(v_amount, v_fshare);
     IF v_amount > v_fshare THEN
         RETURN jsonb_build_object('ok', false, 'code', 'insufficient_share', 'available', round(v_fshare, 2),
-            'reason', 'Only ' || round(v_fshare, 2) || ' of savings goal "' || v_gname || '" are assigned to "' || v_fname || '".');
+            'reason', 'Only ' || round(v_fshare, 2) || ' of savings goal "' || v_gname || '" are assigned to "' || finance.fn_account_label_of(v_from) || '".');
     END IF;
 
     IF v_tdepot THEN
         SELECT market_value INTO v_mv FROM finance.depot_reserve_status WHERE account_id = v_to;
         IF v_mv IS NULL THEN
             RETURN jsonb_build_object('ok', false, 'code', 'no_price',
-                'reason', 'The market value of "' || v_tname || '" is unknown (a position has no price) - fix the price first, then move the goal.');
+                'reason', 'The market value of "' || finance.fn_account_label_of(v_to) || '" is unknown (a position has no price) - fix the price first, then move the goal.');
         END IF;
     END IF;
 
@@ -173,7 +174,7 @@ BEGIN
     END IF;
 
     -- Post-State: freie Salden saldo-basierter Konten, Ziel-Stand.
-    SELECT a.name INTO v_pot
+    SELECT a.name, finance.fn_account_label(a.emoji, a.account_type, a.name) INTO v_pot, v_pot_label
       FROM finance.savings_goals g
       JOIN finance.recurring_payments rp ON rp.id = finance.fn_recurring_lineage_head(g.recurring_payment_id)
       JOIN finance.accounts a ON a.id = rp.target_account_id
@@ -183,8 +184,10 @@ BEGIN
         'current_amount', (SELECT round(current_amount, 2) FROM finance.savings_goal_progress WHERE id = v_goal),
         'effective', jsonb_build_object(
             'from_account_id', v_from, 'from_account_name', v_fname, 'from_currency', CASE WHEN v_fdepot THEN 'EUR' ELSE v_fccy END,
+            'from_account_label', finance.fn_account_label_of(v_from),
             'to_account_id', v_to, 'to_account_name', v_tname, 'to_currency', CASE WHEN v_tdepot THEN 'EUR' ELSE v_tccy END,
-            'rate_pot_name', v_pot) || COALESCE(v_fold->'effective', '{}'::jsonb),
+            'to_account_label', finance.fn_account_label_of(v_to),
+            'rate_pot_name', v_pot, 'rate_pot_label', v_pot_label) || COALESCE(v_fold->'effective', '{}'::jsonb),
         'card_lines', COALESCE(v_fold->'card_lines', '[]'::jsonb))
         || (v_fold - 'card_lines' - 'effective')
         || CASE WHEN v_fdepot THEN '{}'::jsonb

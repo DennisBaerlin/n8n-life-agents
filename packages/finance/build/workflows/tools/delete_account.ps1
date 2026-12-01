@@ -8,7 +8,7 @@ function Build-DeleteAccount {
     $trig = Build-Trigger @('account_name')
 
     $readAcc = Build-Pg 'Read Account' @(220, 0) `
-        "=SELECT CASE WHEN r.hit_count > 0 THEN r.hit_count END AS hits, a.account_type::text AS account_type, a.bank, a.currency, a.status::text AS acc_status, COALESCE(bal.balance,0) AS balance FROM finance.fn_resolve_account((`$1::jsonb)->>'account_name', NULL, FALSE) r LEFT JOIN finance.accounts a ON a.id = r.id LEFT JOIN finance.account_balances bal ON bal.account_id = a.id;" `
+        "=SELECT CASE WHEN r.hit_count > 0 THEN r.hit_count END AS hits, finance.fn_account_label(a.emoji, a.account_type, a.name) AS label, a.account_type::text AS account_type, a.bank, a.currency, a.status::text AS acc_status, COALESCE(bal.balance,0) AS balance FROM finance.fn_resolve_account((`$1::jsonb)->>'account_name', NULL, FALSE) r LEFT JOIN finance.accounts a ON a.id = r.id LEFT JOIN finance.account_balances bal ON bal.account_id = a.id;" `
         ([ordered]@{ account_name = '$(''Start'').item.json.account_name' })
     # Derselbe Auflöser wie fn_delete_account (auch geschlossene Konten): sonst zeigte die Karte ein anderes Konto als das, das
     # gelöscht wird. Unbekannter Name -> Tool-Fehler (New-RequiredRowGate); mehrdeutig meldet der Probelauf mit Kandidaten.
@@ -26,7 +26,7 @@ function Build-DeleteAccount {
     $S = "`$('Start').item.json"
     $A = "`$('Read Account').item.json"
     $summary = New-HitlSummary -Pos @(1100, 0) -Title 'finance.hitl.delete_account' -LinesExpr $wg.CardLinesExpr -Lines @(
-        (New-HitlLine 'finance.label.account' "$S.account_name")
+        (New-HitlLine 'finance.label.account' "$A.label")
         (New-HitlLine 'core.label.type'       "$A.account_type" -Kind enum -Enum 'finance.enum.account_type')
         (New-HitlLine 'finance.label.bank'    "$A.bank")
         (New-HitlLine 'finance.label.balance' "$A.balance" -Kind money -Currency "$A.currency")

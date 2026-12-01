@@ -139,8 +139,10 @@ BEGIN
                                 WHEN v_s->>'schedule_unit' = 'month' THEN 'monthly' END,
             'direction', CASE WHEN v_entity = 'recurring_payment' THEN v_s->>'direction' END,
             'account', CASE WHEN v_entity = 'recurring_payment' THEN v_acct.name END,
+            'account_label', CASE WHEN v_entity = 'recurring_payment' THEN finance.fn_account_label(v_acct.emoji, v_acct.account_type, v_acct.name) END,
             'from_account_id', v_s->'from_account_id', 'to_account_id', v_s->'to_account_id',
-            'from_account', v_s->>'from_account', 'to_account', v_s->>'to_account'))
+            'from_account', v_s->>'from_account', 'to_account', v_s->>'to_account',
+            'from_account_label', v_s->>'from_account_label', 'to_account_label', v_s->>'to_account_label'))
             || jsonb_build_object('occurrences', v_new);
 
         SELECT s.* INTO v_row FROM finance.import_staging s
@@ -219,7 +221,7 @@ BEGIN
                              date_trunc('month', (SELECT max(to_date(x, 'YYYY-MM')) FROM unnest(v_seen) x)), interval '1 month') m;
     END IF;
 
-    RETURN jsonb_strip_nulls(jsonb_build_object('ok', true, 'account_name', v_acct.name, 'hint', v_hint))
+    RETURN jsonb_strip_nulls(jsonb_build_object('ok', true, 'account_name', v_acct.name, 'account_label', finance.fn_account_label(v_acct.emoji, v_acct.account_type, v_acct.name), 'hint', v_hint))
         || jsonb_build_object(
             'staged', v_staged, 'updated', v_updated,
             'open_count', (SELECT count(*) FROM finance.import_staging s WHERE s.batch_id = v_batch AND s.status = 'staged'),

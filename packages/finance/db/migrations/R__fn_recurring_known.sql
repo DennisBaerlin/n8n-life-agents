@@ -71,7 +71,7 @@ BEGIN
         RETURN jsonb_build_object('known', true);
     END IF;
 
-    SELECT a.name INTO v_else
+    SELECT finance.fn_account_label(a.emoji, a.account_type, a.name) INTO v_else
     FROM finance.recurring_payments r
     JOIN finance.accounts a ON a.id = r.account_id
     WHERE (r.id IN (SELECT ar.id FROM finance.active_recurring_payments ar)

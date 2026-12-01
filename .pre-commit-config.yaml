@@ -588,6 +588,24 @@ repos:
         pass_filenames: false
         files: ^scripts/(threshold_literal_lint|dev/threshold_literal_lint_test|lib/test_common)\.ps1$
 
+      - id: account-label-lint
+        priority: 10
+        # read-ok: packages -- liest nur packages/*/db/**/*.sql und packages/*/build/**/*.ps1, beide im files-Filter.
+        # read-ok: scripts/build -- lint_allowlist.ps1 liest dort nur scripts/build/account_label_allowlist.json (im Filter).
+        name: account_label_lint (an account reaches users or the model only with its sign - fn_account_label or a *_label/symbol sibling; reasoned shrink-only allowlist)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/account_label_lint.ps1
+        pass_filenames: false
+        files: ^(packages/[^/]+/(db/.*\.sql|build/.*\.ps1)|scripts/(account_label_lint\.ps1|build/account_label_allowlist\.json|lib/lint_allowlist\.ps1))$
+
+      - id: account-label-lint-test
+        priority: 10
+        name: account_label_lint_test (raw account name in a jsonb value, text, view column, variable or card line turns account_label_lint red; label, sibling and stale or unexplained allowlist entry checked; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/account_label_lint_test.ps1
+        pass_filenames: false
+        files: ^scripts/(account_label_lint|dev/account_label_lint_test|lib/test_common)\.ps1$
+
       - id: derived-input-lint-test
         priority: 10
         name: derived_input_lint_test (derived field, compute instruction and stale or unexplained allowlist entry turn derived_input_lint red; no Docker)

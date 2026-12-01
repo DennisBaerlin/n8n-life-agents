@@ -73,7 +73,8 @@ BEGIN
     END IF;
 
     -- Konto-Zeile sperren: serialisiert parallele Zuordnungen auf dasselbe Konto (Freier-Saldo-Guard).
-    SELECT account_type, name, currency INTO v_atype, v_aname, v_ccy FROM finance.accounts WHERE id = v_acct FOR UPDATE;
+    -- v_aname nur fuer Texte: Konto mit Zeichen
+    SELECT account_type, finance.fn_account_label(emoji, account_type, name), currency INTO v_atype, v_aname, v_ccy FROM finance.accounts WHERE id = v_acct FOR UPDATE;
     IF v_atype IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'Account ' || COALESCE(v_acct::text, 'null') || ' not found.');
     END IF;

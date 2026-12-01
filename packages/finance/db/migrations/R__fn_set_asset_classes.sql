@@ -8,7 +8,7 @@
 --   Eingabe jsonb: { assignments: [ {depot_name, position (Symbol oder ISIN), asset_class}, ... ] } (1..50)
 --   Atomar: alle Zeilen werden zuerst aufgeloest/geprueft (Position unbekannt/mehrdeutig, Format, doppelte Position)
 --   -> eine Ablehnung = kein Write, {ok:false, reason, errors:[{index, reason, candidates?}], candidates (alle, fuer das Gate)}.
---   RUECKGABE {ok:true, updated:[{holding_id, name, depot_name, asset_class_before, asset_class}], card_lines}
+--   RUECKGABE {ok:true, updated:[{holding_id, name, depot_name, depot_label, asset_class_before, asset_class}], card_lines}
 --   card_lines = je Position eine Kartenzeile (Name, Depot, alt -> neu) fuer das Gate (core.fn_dry_run-Probelauf).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_set_asset_classes(p jsonb)
@@ -57,7 +57,7 @@ BEGIN
         v_ids := v_ids || (v_find->>'holding_id')::int;
         SELECT asset_class INTO v_before FROM finance.depot_holdings WHERE id = (v_find->>'holding_id')::int;
         v_plan := v_plan || jsonb_build_array(jsonb_build_object('holding_id', (v_find->>'holding_id')::int,
-            'name', v_find->>'name', 'depot_name', v_find->>'depot_name', 'asset_class_before', v_before, 'asset_class', v_cls));
+            'name', v_find->>'name', 'depot_name', v_find->>'depot_name', 'depot_label', v_find->>'depot_label', 'asset_class_before', v_before, 'asset_class', v_cls));
     END LOOP;
 
     IF jsonb_array_length(v_errors) > 0 THEN
@@ -78,7 +78,7 @@ BEGIN
             core.fn_ui_tpl(CASE WHEN v_x->>'asset_class' = 'outside_plan' THEN 'finance.tpl.asset_class_outside'
                                 WHEN v_x->>'asset_class_before' IS NULL THEN 'finance.tpl.asset_class_set'
                                 ELSE 'finance.tpl.asset_class_change' END,
-                           jsonb_build_object('name', v_x->>'name', 'depot', v_x->>'depot_name',
+                           jsonb_build_object('name', v_x->>'name', 'depot', v_x->>'depot_label',
                                               'from', COALESCE(v_x->>'asset_class_before', ''), 'to', v_x->>'asset_class'))));
     END LOOP;
 

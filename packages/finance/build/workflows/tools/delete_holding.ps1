@@ -21,7 +21,7 @@ function Build-DeleteHolding {
     )
 
     $readH = Build-Pg 'Read Holding' @(220, 0) `
-        "=SELECT h.symbol, h.name AS sec_name, h.shares, a.name AS depot_name, (SELECT COUNT(*)::int FROM finance.transactions t WHERE t.holding_id = h.id) AS tx_count FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE h.id = ((`$1::jsonb)->>'holding_id')::int;" `
+        "=SELECT h.symbol, h.name AS sec_name, h.shares, a.name AS depot_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS depot_label, (SELECT COUNT(*)::int FROM finance.transactions t WHERE t.holding_id = h.id) AS tx_count FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE h.id = ((`$1::jsonb)->>'holding_id')::int;" `
         ([ordered]@{ holding_id = '$(''Find Holding'').item.json.r.holding_id' })
 
     $wg = New-FnWriteGate -Fn 'finance.fn_delete_holding' -DryPos @(440, 0) -WritePos @(1760, 0) `
@@ -33,7 +33,7 @@ function Build-DeleteHolding {
     $H = "`$('Read Holding').item.json"
     $summary = New-HitlSummary -Pos @(1100, 0) -Title 'finance.hitl.delete_holding' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.security'      "($H.sec_name ? 'finance.tpl.symbol_name' : 'finance.tpl.plain')" -Kind tpl -Params @{ symbol = "$H.symbol"; name = "$H.sec_name"; value = "$H.symbol" })
-        (New-HitlLine 'finance.label.depot'         "$H.depot_name")
+        (New-HitlLine 'finance.label.depot'         "$H.depot_label")
         (New-HitlLine 'finance.label.shares'        "$H.shares" -Kind number -Digits -1)
         (New-HitlLine 'finance.label.booked_trades' "$H.tx_count")
         (New-HitlNote -KeyExpr "($H.tx_count > 0 ? 'finance.note.delete_holding_rejected' : 'finance.note.delete_holding_hard')")

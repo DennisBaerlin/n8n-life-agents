@@ -23,7 +23,7 @@ function Build-BookSavingsReservation {
     # Zuordenbare Konten: eine Adresse in der DB (fn_goal_earmark_account_types; Kredit nie). Typ + Waehrung fuer die Karte
     # (Depot-Betrag = EUR, Saldo-Konto = Kontowaehrung) kommen aus derselben Zeile.
     $resAcct = Build-Pg 'Resolve Account' @(660, 0) `
-        "=SELECT r.id, r.hit_count, r.candidates, a.currency, (a.account_type IN ('stocks_depot','crypto_depot')) AS is_depot FROM finance.fn_resolve_account((`$1::jsonb)->>'account_name', finance.fn_goal_earmark_account_types()::text[]) r LEFT JOIN finance.accounts a ON a.id = r.id;" `
+        "=SELECT r.id, r.hit_count, r.candidates, r.label, a.currency, (a.account_type IN ('stocks_depot','crypto_depot')) AS is_depot FROM finance.fn_resolve_account((`$1::jsonb)->>'account_name', finance.fn_goal_earmark_account_types()::text[]) r LEFT JOIN finance.accounts a ON a.id = r.id;" `
         ([ordered]@{ account_name = '$(''Start'').item.json.account_name' })
 
     $ifAcct = Build-If 'Account unique?' @(880, 0) "={{ `$json.hit_count }}" '1'
@@ -46,7 +46,7 @@ function Build-BookSavingsReservation {
     $A = "`$('Resolve Account').item.json"
     $summary = New-HitlSummary -Pos @(1760, 0) -Title 'finance.hitl.book_savings_reservation' -LinesExpr $wg.CardLinesExpr -ApproveKeyExpr $wg.ApproveKeyExpr -Lines @(
         (New-HitlLine 'finance.label.savings_goal'    "$S.savings_goal_name")
-        (New-HitlLine 'finance.label.account'         "$S.account_name")
+        (New-HitlLine 'finance.label.account'         "`$('Resolve Account').item.json.label")
         (New-HitlLine 'finance.label.reserved_amount' "$S.amount" -Kind money -Currency "($A.is_depot ? 'EUR' : $A.currency)" -EurByModel)  # Depot-Zuordnung ist EUR (fn_goal_earmark_account_types), Saldo-Konto Kontowaehrung
         (New-HitlNote -KeyExpr "($A.is_depot ? 'finance.note.reserve_fixed' : 'finance.note.earmark_balance')")
     )

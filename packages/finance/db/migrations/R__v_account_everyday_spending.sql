@@ -21,7 +21,8 @@ SELECT a.id                                     AS account_id,
        e.has_history,
        CASE WHEN e.has_history THEN e.per_day END AS everyday_per_day,
        CASE WHEN e.has_history THEN round(e.per_day_raw * finance.fn_days_per_month(), 2) END AS everyday_per_month,
-       e.provisional
+       e.provisional,
+       finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label
 FROM finance.accounts a
 CROSS JOIN LATERAL finance.fn_account_everyday_per_day(a.id) e
 WHERE a.status = 'active' AND a.account_type = 'cash';

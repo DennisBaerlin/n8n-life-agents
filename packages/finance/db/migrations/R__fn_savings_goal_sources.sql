@@ -14,7 +14,7 @@
 --   transfer: Raten-Kette savings_goals.recurring_payment_id -> Glied fn_recurring_current(rp, heute), wenn status active
 --     und valid_to offen oder kuenftig. Bewusst nicht exakt active_recurring_payments: ein erst kuenftig startendes Glied
 --     zaehlt mit (wie fn_savings_goal_pace Regel 5, „nicht pausiert"; fn_app_order_line nennt dann „ab <Datum>").
---     {rp_id, account_name, account_owner_person_id} | null.
+--     {rp_id, account_name, account_label, account_owner_person_id} | null.
 --   monthly_eur = was je Monat hineinfliesst: plans_monthly_eur + Monatsbetrag des Raten-Glieds (abs(monthly_equivalent)
 --     in EUR) — dieselben Quellen wie die Zeilen „Rate …“, also auch ein erst kuenftig startendes Glied (ein
 --     Sparplan-Wechsel „ab morgen“ liesse die Summe sonst fuer einen Tag verschwinden);
@@ -59,7 +59,9 @@ BEGIN
      WHERE sp.savings_goal_id = p_goal_id AND sp.status = 'active';
 
     IF v_rp IS NOT NULL THEN
-        SELECT jsonb_build_object('rp_id', c.id, 'account_name', a.name, 'account_owner_person_id', a.owner_person_id),
+        SELECT jsonb_build_object('rp_id', c.id, 'account_name', a.name,
+                                  'account_label', finance.fn_account_label(a.emoji, a.account_type, a.name),
+                                  'account_owner_person_id', a.owner_person_id),
                finance.fn_to_eur(abs(c.monthly_equivalent), a.currency)
           INTO v_transfer, v_rate
           FROM finance.recurring_payments c

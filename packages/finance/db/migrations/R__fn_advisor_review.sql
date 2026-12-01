@@ -247,7 +247,7 @@ BEGIN
                COALESCE(p.current_amount, 0) AS saved,
                p.target_amount               AS target,
                p.has_fx_gap,
-               (SELECT string_agg(DISTINCT a.name, ', ' ORDER BY a.name)
+               (SELECT string_agg(DISTINCT finance.fn_account_label(a.emoji, a.account_type, a.name), ', ' ORDER BY finance.fn_account_label(a.emoji, a.account_type, a.name))
                   FROM finance.savings_goal_account_share s
                   JOIN finance.accounts a ON a.id = s.account_id
                  WHERE s.goal_id = p.id AND s.has_fx_gap) AS gap_accounts
@@ -308,7 +308,7 @@ BEGIN
     -- nicht unterdruecken -> die EUR-Zahl ist best-effort (COALESCE), der Count ist das Gate.
     SELECT count(*)::int,
            COALESCE(sum(finance.fn_to_eur(s.shortfall, s.currency)), 0),
-           string_agg(s.account_name, ', ' ORDER BY s.account_name),
+           string_agg(s.account_label, ', ' ORDER BY s.account_name),
            COALESCE(jsonb_agg(s.account_id::text ORDER BY s.account_id), '[]'::jsonb),
            COALESCE(jsonb_agg(jsonb_build_object('source', 'finance:told_owner', 'key', 'reserve_breach:' || s.account_id,
                                                  'latch_key', s.account_id::text) ORDER BY s.account_id), '[]'::jsonb)
@@ -341,7 +341,7 @@ BEGIN
     -- (sonst waeren beide Disjunkte identisch). Ist ein Ziel on-pace, ist die Markt-Delle ein Transient -> still.
     FOR r IN
         WITH per_goal AS (
-            SELECT d.account_id, d.account_name, d.market_value, d.reserved, d.shortfall, d.fx_missing,
+            SELECT d.account_id, d.account_name, d.account_label, d.market_value, d.reserved, d.shortfall, d.fx_missing,
                    g.name AS goal_name, g.required_catchup_rate AS catchup, g.progress_measurable AS measurable,
                    g.projected_completion_date AS projected, g.target_date AS target_date,
                    -- die heute laufenden Glieder der Ketten (Ziel-Rate + Sparplaene) — eine in die
@@ -380,12 +380,12 @@ BEGIN
                     OR (projected IS NOT NULL AND projected <= target_date))) AS on_pace
             FROM per_goal
         )
-        SELECT account_id, account_name,
+        SELECT account_id, account_name, account_label,
                max(market_value) AS market_value, max(reserved) AS reserved, max(shortfall) AS shortfall,
                string_agg(DISTINCT goal_name, ', ' ORDER BY goal_name) FILTER (WHERE NOT on_pace) AS behind_goals,
                bool_or(fx_flag) AS has_fx, bool_or(fx_missing) AS any_fx_missing
         FROM marked
-        GROUP BY account_id, account_name
+        GROUP BY account_id, account_name, account_label
         HAVING bool_or(NOT on_pace)
     LOOP
         v_alerts := v_alerts || jsonb_build_object(
@@ -397,7 +397,7 @@ BEGIN
             'drift',      round(r.shortfall, 2),
             'msg',        jsonb_build_array(
                               core.fn_ui_tpl('finance.advisor.depot_reserve', jsonb_build_object(
-                                  'goals', r.behind_goals, 'account', r.account_name,
+                                  'goals', r.behind_goals, 'account', r.account_label,
                                   'reserved', core.fn_ui_money(r.reserved),
                                   'market', core.fn_ui_money(COALESCE(r.market_value, 0)),
                                   'gap', core.fn_ui_money(r.shortfall))),
@@ -457,7 +457,7 @@ BEGIN
                 'statement_stale:' || (r.o->>'account_id'), 'statement_stale',
                 (r.o->>'statement_age_days')::numeric, v_stmt_stale,
                 jsonb_build_array(core.fn_ui_tpl('finance.advisor.statement_stale', jsonb_build_object(
-                    'account', r.o->>'account_name',
+                    'account', COALESCE(r.o->>'account_label', finance.fn_account_label_of((r.o->>'account_id')::int, r.o->>'account_name')),
                     'date',    core.fn_ui_date((r.o->>'confirmed_as_of')::date),
                     'days',    core.fn_ui_num((r.o->>'statement_age_days')::numeric)))));
             CONTINUE;
@@ -471,7 +471,7 @@ BEGIN
             'drift',      (r.o->>'shortfall')::numeric,
             'msg',        jsonb_build_array(
                               core.fn_ui_tpl('finance.advisor.account_coverage', jsonb_build_object(
-                                  'account', r.o->>'account_name',
+                                  'account', COALESCE(r.o->>'account_label', finance.fn_account_label_of((r.o->>'account_id')::int, r.o->>'account_name')),
                                   'min',     core.fn_ui_money((r.o->>'min_projected')::numeric, r.o->>'currency'),
                                   'date',    core.fn_ui_date((r.o->>'min_date')::date),
                                   'buffer',  core.fn_ui_money((r.o->>'buffer')::numeric, r.o->>'currency'),
@@ -484,7 +484,7 @@ BEGIN
                               CASE WHEN jsonb_typeof(r.o->'suggestion') = 'object' THEN
                                   core.fn_ui_tpl('finance.advisor.account_coverage_suggest', jsonb_build_object(
                                       'amount', core.fn_ui_money((r.o->'suggestion'->>'amount')::numeric, r.o->>'currency'),
-                                      'from',   r.o->'suggestion'->>'from_account',
+                                      'from',   COALESCE(r.o->'suggestion'->>'from_account_label', finance.fn_account_label_by_name(r.o->'suggestion'->>'from_account')),
                                       'date',   core.fn_ui_date((r.o->'suggestion'->>'by_date')::date))) END));
     END LOOP;
 
@@ -598,8 +598,8 @@ BEGIN
     -- freies Geld (fn_account_funding.min_free der Quelle), langfristige Ziele auf der Quelle (ausserhalb des Derisk-
     -- Fensters). Key = Ketten-Kopf, latch_keys = letzter Termin (ein verschobenes Ende meldet erneut).
     FOR r IN
-        SELECT so.head_id AS head, h.name, abs(h.amount) AS amount, sa.currency, h.account_id AS src, sa.name AS src_name,
-               ta.name AS to_name, ld.d AS last_due, finance.fn_transfer_executed_by(so.head_id) AS execution,
+        SELECT so.head_id AS head, h.name, abs(h.amount) AS amount, sa.currency, h.account_id AS src, finance.fn_account_label(sa.emoji, sa.account_type, sa.name) AS src_name,
+               finance.fn_account_label(ta.emoji, ta.account_type, ta.name) AS to_name, ld.d AS last_due, finance.fn_transfer_executed_by(so.head_id) AS execution,
                (SELECT string_agg(DISTINCT sp.name, ', ')
                   FROM finance.savings_plans sp
                   JOIN finance.recurring_payments c ON c.id = finance.fn_recurring_current(sp.recurring_payment_id, current_date)
@@ -879,7 +879,7 @@ BEGIN
     -- latch_keys = die ids -> eine neu hinzukommende ungetaggte Position meldet erneut)
     SELECT count(*)::int,
            COALESCE(jsonb_agg(jsonb_build_object('holding_id', h.id, 'symbol', h.symbol, 'name', h.name,
-                                                 'depot_name', a.name) ORDER BY h.id), '[]'::jsonb)
+                                                 'depot_name', a.name, 'depot_label', finance.fn_account_label(a.emoji, a.account_type, a.name)) ORDER BY h.id), '[]'::jsonb)
     INTO v_null_tag_cnt, v_null_tag
     FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id
     WHERE h.shares > 0 AND h.asset_class IS NULL;
@@ -910,7 +910,7 @@ BEGIN
     -- hat; dazu jedes Konto (auch geschlossen), auf dem ein aktives Sparziel einen Anteil ohne Kurs traegt
     -- (savings_goal_account_share.has_fx_gap), damit jedes „mindestens“/unknown seinen Grund im Hinweis hat. Ein
     -- geschlossenes Konto ohne Ziel-Anteil zaehlt nicht mehr. v_null_rate (Codes) bleibt das Rohfeld.
-    SELECT COALESCE(array_agg(a.name ORDER BY a.name), '{}'),
+    SELECT COALESCE(array_agg(finance.fn_account_label(a.emoji, a.account_type, a.name) ORDER BY a.name), '{}'),
            COALESCE(jsonb_agg('null_rate:' || a.id ORDER BY a.id), '[]'::jsonb)
       INTO v_null_rate_accts, v_null_rate_latch
       FROM finance.accounts a
@@ -1116,7 +1116,7 @@ BEGIN
     -- Reserve-Aufschluesselung Cash/Depot je Konto ("wo liegt mein Ziel-Geld?") aus der
     -- savings_goal_reserve_breakdown-View, nur aktive Ziele (reserved_amount in EUR).
     SELECT jsonb_agg(core.fn_ui_tpl('finance.advisor.digest_reserve_line', jsonb_build_object(
-               'goal', g.name, 'account', b.account_name, 'amount', core.fn_ui_money(b.reserved_amount),
+               'goal', g.name, 'account', b.account_label, 'amount', core.fn_ui_money(b.reserved_amount),
                'source', jsonb_build_object('kind', 'enum', 'enum', 'finance.advisor.reserve_source', 'value', b.source)))
              ORDER BY g.name, b.source, b.account_name)
       INTO v_reserve_bd

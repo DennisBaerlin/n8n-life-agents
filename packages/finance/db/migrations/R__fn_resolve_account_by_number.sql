@@ -32,7 +32,7 @@ BEGIN
           AND right(a.account_number, 4) = v_last4;
         IF cardinality(v_ids) > 1 THEN
             RETURN QUERY SELECT NULL::int, cardinality(v_ids),
-                (SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'bank', a.bank,
+                (SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'label', finance.fn_account_label(a.emoji, a.account_type, a.name), 'bank', a.bank,
                                                      'account_type', a.account_type) ORDER BY a.id)
                  FROM finance.accounts a WHERE a.id = ANY(v_ids));
             RETURN;
@@ -41,7 +41,7 @@ BEGIN
 
     IF v_ids IS NULL THEN
         RETURN QUERY SELECT NULL::int, 0,
-            COALESCE((SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'bank', a.bank,
+            COALESCE((SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'label', finance.fn_account_label(a.emoji, a.account_type, a.name), 'bank', a.bank,
                                                           'account_type', a.account_type) ORDER BY a.id)
                       FROM finance.accounts a
                       WHERE a.status = 'active' AND a.account_type = 'cash' AND a.account_number IS NULL), '[]'::jsonb);
@@ -49,7 +49,7 @@ BEGIN
     END IF;
 
     RETURN QUERY SELECT CASE WHEN cardinality(v_ids) = 1 THEN v_ids[1] END, cardinality(v_ids),
-        (SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'bank', a.bank,
+        (SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'label', finance.fn_account_label(a.emoji, a.account_type, a.name), 'bank', a.bank,
                                              'account_type', a.account_type) ORDER BY a.id)
          FROM finance.accounts a WHERE a.id = ANY(v_ids));
 END;

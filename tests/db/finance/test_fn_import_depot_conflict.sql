@@ -30,7 +30,7 @@ BEGIN
   v_t := finance.fn_import_depot_conflict(NULL, '{"depot":"__t_dc_own__","depot_number":"9000000044"}');
   IF v_t IS NULL OR v_t NOT LIKE '%has account number 9000000011%' THEN RAISE EXCEPTION 'FAIL gespeicherte Nummer: %', v_t; END IF;
   v_t := finance.fn_import_depot_conflict(NULL, '{"depot":"__t_dc_kid__","depot_number":"9000 000011"}');
-  IF v_t IS NULL OR v_t NOT LIKE '%belongs to "__t_dc_own__"%' THEN RAISE EXCEPTION 'FAIL fremde Nummer: %', v_t; END IF;
+  IF v_t IS NULL OR v_t NOT LIKE '%belongs to "' || finance.fn_account_label_by_name('__t_dc_own__') || '"%' THEN RAISE EXCEPTION 'FAIL fremde Nummer: %', v_t; END IF;
   v_t := finance.fn_import_depot_conflict(NULL, '{"depot":"__t_dc_own__","depot_holder":"Dckid Testfall"}');
   IF v_t IS NULL OR v_t NOT LIKE '%another household member%' OR v_t NOT LIKE '%Dckid Testfall%' THEN
     RAISE EXCEPTION 'FAIL fremde Person: %', v_t; END IF;

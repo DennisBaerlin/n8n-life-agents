@@ -47,7 +47,7 @@ function Build-BookStockSell {
     $E = "`$('Dry run').item.json.r"
     $summary = New-HitlSummary -Pos @(1320, 0) -Title 'finance.hitl.book_stock_sell' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.symbol'        "$G.symbol")
-        (New-HitlLine 'finance.label.depot'         "$G.depot_name")
+        (New-HitlLine 'finance.label.depot'         "$G.depot_label")
         (New-HitlLine 'finance.label.available'     "'finance.tpl.pieces'" -Kind tpl -Params @{ count = (New-HitlValue -Kind number -Value "$G.available_shares" -Digits -1) })
         (New-HitlLine 'finance.label.sell'          "'finance.tpl.pieces'" -Kind tpl -Params @{ count = (New-HitlValue -Kind number -Value "$S.shares" -Digits -1) })
         (New-HitlLine 'finance.label.price'         "($E.effective.price_per_share || $S.price_per_share)" -Kind money -Currency "$G.currency")

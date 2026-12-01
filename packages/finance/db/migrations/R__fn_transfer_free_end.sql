@@ -41,7 +41,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'code', 'not_running',
             'reason', 'This standing transfer is paused or already ended - it cannot run until the free money is used up. Set up a new one instead.');
     END IF;
-    SELECT name INTO v_name FROM finance.accounts WHERE id = v_head.account_id;
+    SELECT finance.fn_account_label(emoji, account_type, name) INTO v_name FROM finance.accounts WHERE id = v_head.account_id;
 
     -- Basis: Quelle ohne diesen Auftrag
     UPDATE finance.recurring_payments SET status = 'paused' WHERE id = v_head.id;

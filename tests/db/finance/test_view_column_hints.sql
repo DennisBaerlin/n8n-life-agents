@@ -31,7 +31,7 @@ BEGIN
         'savings_goal_reserve_breakdown|goal_id, source, account_id, account_name, reserved_amount',
         'depot_performance|depot_name, is_total, return_pa_pct, return_since_start_pct, takeover_start_date, price_stale, missing_reason',
         'account_everyday_spending|account_id, account_name, has_history, everyday_per_day, everyday_per_month',
-        'loan_overview|id, name, lender, borrower, current_remaining_debt, monthly_annuity, status',
+        'loan_overview|id, name, lender, borrower, current_remaining_debt, monthly_annuity, status, label',
         'active_insurances|id, name, insurance_company, policyholder, annual_premium, account_name, last_valid_day',
         'real_estate_overview|id, name, owner, current_value, associated_debt, net_equity'
         -- view-hints:end

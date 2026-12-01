@@ -12,7 +12,7 @@ function Build-CreateRecurringPayment {
                            'schedule_day_of_month','first_payment_date','valid_from','valid_to','notes','counterparty_iban','handoff_task_id')
 
     $resAcct = Build-Pg 'Resolve Account' @(220, 0) `
-        "=SELECT id, hit_count, candidates, currency FROM finance.fn_resolve_account((`$1::jsonb)->>'account_name');" `
+        "=SELECT id, hit_count, candidates, currency, label FROM finance.fn_resolve_account((`$1::jsonb)->>'account_name');" `
         ([ordered]@{ account_name = '$(''Start'').item.json.account_name' })
 
     $ifAcct = Build-If 'Account unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
@@ -44,7 +44,7 @@ function Build-CreateRecurringPayment {
     # Rate in der Konto-Waehrung (Resolve Account liest accounts.currency mit).
     # Zeilen aus der geteilten Felddefinition (../hitl_lines.ps1, dieselbe wie die Import-Karte).
     $summary = New-HitlSummary -Pos @(1320, 0) -Title 'finance.hitl.create_recurring_payment' -LinesExpr $wg.CardLinesExpr -Lines (Get-FinanceHitlLines -Entity recurring_payment -S (Get-WritePayloadExpr) -D @{
-        Ccy = "`$('Resolve Account').item.json.currency" })
+        Ccy = "`$('Resolve Account').item.json.currency"; AccountLabel = "`$('Resolve Account').item.json.label" })
 
     $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $gateId 'agent.tool_human_approval' `

@@ -75,7 +75,7 @@ BEGIN
 
     -- 1b. Partner-Schutz: ein Bein der Gruppe, das der Auszug eines anderen Kontos gestempelt hat und das auf seinem Konto
     --     schon bestaetigt ist, steckt in dessen bestaetigtem Stand (Muster fn_void_bank_statement).
-    SELECT a.name INTO v_partner
+    SELECT finance.fn_account_label(a.emoji, a.account_type, a.name) INTO v_partner
     FROM finance.transactions t
     JOIN finance.bank_statements s ON s.id = t.bank_statement_id AND s.account_id <> t.account_id
     JOIN finance.accounts a ON a.id = t.account_id
@@ -235,16 +235,17 @@ BEGIN
     INTO v_loans FROM l;
 
     -- 5. Post-State nach den Triggern (gleiche Transaktion): Saldo + Netto-Aenderung je Konto, Bestand je Position.
-    SELECT COALESCE(jsonb_agg(jsonb_build_object('account_id', x.account_id, 'name', x.name, 'balance', x.balance, 'change', x.change)
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('account_id', x.account_id, 'name', x.name, 'label', x.label, 'balance', x.balance, 'change', x.change)
                               ORDER BY x.account_id), '[]'::jsonb),
            COALESCE(jsonb_agg(jsonb_build_object('label', 'finance.label.void_balance_effect', 'kind', 'tpl',
                               'value', 'finance.tpl.void_balance_effect',
-                              'params', jsonb_build_object('account', x.name,
+                              'params', jsonb_build_object('account', x.label,
                                   'change', core.fn_ui_money(x.change, x.currency, true),
                                   'balance', core.fn_ui_money(x.balance, x.currency)))
                               ORDER BY x.account_id), '[]'::jsonb)
     INTO v_accts, v_card
-    FROM (SELECT a.id AS account_id, a.name, a.currency, COALESCE(b.balance, 0) AS balance,
+    FROM (SELECT a.id AS account_id, a.name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS label,
+                 a.currency, COALESCE(b.balance, 0) AS balance,
                  COALESCE(b.balance, 0) - (v_before->>a.id::text)::numeric AS change
           FROM finance.accounts a
           LEFT JOIN finance.account_balances b ON b.account_id = a.id

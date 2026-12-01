@@ -8,7 +8,7 @@ function Build-SellRealEstate {
     $trig = Build-Trigger @('real_estate_name','proceeds_account_name','sale_date','sale_price')
 
     $resAcc = Build-Pg 'Resolve Proceeds Account' @(220, 0) `
-        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_account((`$1::jsonb)->>'proceeds_account_name', ARRAY['cash']);" `
+        "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account((`$1::jsonb)->>'proceeds_account_name', ARRAY['cash']);" `
         ([ordered]@{ proceeds_account_name = '$(''Start'').item.json.proceeds_account_name' })
 
     $ifAcc = Build-If 'Proceeds unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
@@ -44,7 +44,7 @@ function Build-SellRealEstate {
         (New-HitlLine 'finance.label.owner'         "($R.owner ? 'finance.tpl.plain' : 'finance.value.household')" -Kind tpl -Params @{ value = "$R.owner" })
         (New-HitlLine 'finance.label.previous_value' "($R.current_value || null)" -Kind money -EurByModel)
         (New-HitlLine 'finance.label.sale_price'    "$S.sale_price" -Kind money -EurByModel)
-        (New-HitlLine 'finance.label.credited_to'   "$S.proceeds_account_name")
+        (New-HitlLine 'finance.label.credited_to'   "`$('Resolve Proceeds Account').item.json.label")
         (New-HitlLine 'core.label.date'             "`$('Dry run').item.json.r.effective.sale_date" -Kind date)   # DB-Default heute (Probelauf)
         (New-HitlNote -Key 'finance.note.sell_re_action')
         (New-HitlNote -Key 'finance.note.sell_re_loans' -If "Number(`$('Dry run').item.json.r.linked_loan_count || 0) > 0" -Params @{ count = "`$('Dry run').item.json.r.linked_loan_count" })   # Zahl der offenen Kredite aus dem Probelauf (fn_sell_real_estate), kein eigener Zaehler

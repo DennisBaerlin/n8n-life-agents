@@ -12,7 +12,7 @@
 --   (sonst Doppelbuchung, fn_get_balance_as_of zum Druckdatum waere 0). Pflicht: balance + balance_date
 --   (nie "heute" raten: ein alter Stand ueberschriebe einen neueren). Zweite Zeile fuer dasselbe Konto = Fehler.
 --   Blocker wie die Buchung (fn_reconcile_blocker: Depot-/Kreditkonto, Zukunft, vor dem letzten Abgleich).
---   Rueckgabe jsonb-Array, je Zeile {ok:true, account_name, currency, balance_date, balance_before, balance,
+--   Rueckgabe jsonb-Array, je Zeile {ok:true, account_name, account_label, currency, balance_date, balance_before, balance,
 --   difference, skip_count} | {ok:false, error, row}. balance_before = fn_get_balance_as_of(Konto, Druckdatum);
 --   skip_count = fn_reconcile_open_due (was der Abgleich als erledigt markiert).
 -- ============================================================
@@ -28,6 +28,7 @@ DECLARE
     v_depot_id INT;
     v_acct    INT;
     v_name    TEXT;
+    v_label  TEXT;
     v_ccy     TEXT;
     v_minor   SMALLINT;
     v_bal     NUMERIC;
@@ -89,12 +90,13 @@ BEGIN
         END IF;
 
         v_seen := v_seen || v_acct;
-        SELECT a.name, a.currency, c.minor_unit INTO v_name, v_ccy, v_minor
+        SELECT a.name, finance.fn_account_label(a.emoji, a.account_type, a.name), a.currency, c.minor_unit
+          INTO v_name, v_label, v_ccy, v_minor
         FROM finance.accounts a JOIN finance.currencies c ON c.code = a.currency WHERE a.id = v_acct;
         v_bal    := round(v_bal, COALESCE(v_minor, 2));   -- wie fn_reconcile_account
         v_before := finance.fn_get_balance_as_of(v_acct, v_date);
         v_out := v_out || jsonb_build_array(jsonb_build_object(
-            'ok', true, 'account_name', v_name, 'currency', v_ccy, 'balance_date', v_date,
+            'ok', true, 'account_name', v_name, 'account_label', v_label, 'currency', v_ccy, 'balance_date', v_date,
             'balance_before', v_before, 'balance', v_bal, 'difference', v_bal - v_before,
             'skip_count', (SELECT count(*) FROM finance.fn_reconcile_open_due(v_acct, v_date))::int));
     END LOOP;

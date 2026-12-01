@@ -97,7 +97,7 @@ BEGIN
     SELECT g.recurring_payment_id, rp.target_account_id, rp.account_id INTO v_rp, v_pot, v_funding
       FROM finance.savings_goals g LEFT JOIN finance.recurring_payments rp ON rp.id = g.recurring_payment_id
      WHERE g.id = v_goal;
-    SELECT COALESCE(jsonb_agg(jsonb_build_object('account_id', r.account_id, 'name', a.name, 'share', r.share, 'is_pot', r.is_pot)
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('account_id', r.account_id, 'name', a.name, 'label', finance.fn_account_label(a.emoji, a.account_type, a.name), 'share', r.share, 'is_pot', r.is_pot)
                               ORDER BY r.is_pot DESC, r.share DESC), '[]'::jsonb)
       INTO v_rs
       FROM finance.fn_goal_reserve_accounts(v_goal) r JOIN finance.accounts a ON a.id = r.account_id;
@@ -115,13 +115,13 @@ BEGIN
         IF jsonb_array_length(v_rs) > 0 AND NOT v_rs @> jsonb_build_array(jsonb_build_object('account_id', v_to)) THEN
             RETURN jsonb_build_object('ok', false, 'code', 'not_reserve',
                 'reason', 'A deposit for "' || v_gname || '" goes to its savings account ('
-                       || (SELECT string_agg('"' || (e->>'name') || '"', ', ') FROM jsonb_array_elements(v_rs) e)
+                       || (SELECT string_agg('"' || (e->>'label') || '"', ', ') FROM jsonb_array_elements(v_rs) e)
                        || ') - leave the target account empty, or use direction relocate to move the money of the goal.',
                 'candidates', v_rs);
         END IF;
         IF v_cands @> jsonb_build_array(jsonb_build_object('account_id', v_from)) THEN
             RETURN jsonb_build_object('ok', false, 'code', 'use_relocate',
-                'reason', 'The money on "' || (SELECT name FROM finance.accounts WHERE id = v_from) || '" already belongs to savings goal "'
+                'reason', 'The money on "' || finance.fn_account_label_of(v_from) || '" already belongs to savings goal "'
                        || v_gname || '" - moving it between the goal''s accounts is direction relocate.');
         END IF;
         v_from := COALESCE(v_from, v_funding);
@@ -139,7 +139,7 @@ BEGIN
         IF v_share < v_amount THEN
             RETURN jsonb_build_object('ok', false, 'code', 'insufficient_share', 'available', v_share,
                 'reason', 'Only ' || v_share || ' of savings goal "' || v_gname || '" are on "'
-                       || (SELECT name FROM finance.accounts WHERE id = v_from) || '".');
+                       || finance.fn_account_label_of(v_from) || '".');
         END IF;
         IF v_to IS NULL THEN
             RETURN jsonb_build_object('ok', false, 'code', 'missing_to', 'reason', 'Ask the user to which account the money goes.');
@@ -147,7 +147,7 @@ BEGIN
         IF v_dir = 'withdrawal' AND v_rs @> jsonb_build_array(jsonb_build_object('account_id', v_to)) THEN
             -- Ziel-Konto gehoert selbst zur Reserve: das Geld bliebe im Ziel -> Umschichten, keine Entnahme.
             RETURN jsonb_build_object('ok', false, 'code', 'use_relocate',
-                'reason', '"' || (SELECT name FROM finance.accounts WHERE id = v_to) || '" is also a savings account of goal "'
+                'reason', '"' || finance.fn_account_label_of(v_to) || '" is also a savings account of goal "'
                        || v_gname || '" - moving money between the goal''s accounts is direction relocate.');
         END IF;
         IF v_dir = 'relocate' THEN
@@ -175,6 +175,8 @@ BEGIN
         'transaction_date', p->>'transaction_date',
         'from_account_name', v_fname,
         'to_account_name',   v_tname,
+        'from_account_label', finance.fn_account_label_of(v_from),
+        'to_account_label',   finance.fn_account_label_of(v_to),
         'purpose', COALESCE(NULLIF(p->>'purpose', ''), 'Sparziel ' || v_gname || ' (' || v_dir || ')'),
         -- Getaggte Sparziel-Bewegung = gewolltes Eingreifen -> weder reserve_breach falten noch den geteilten
         -- Latch beruehren (sonst verbrennt der interne Call die Flanke fuer einen spaeteren echten un-getaggten
@@ -229,7 +231,9 @@ BEGIN
                         || COALESCE(v_bank, '[]'::jsonb),
         'effective',    COALESCE(v_r->'effective', '{}'::jsonb) || jsonb_build_object(
                             'from_account_id', v_from, 'from_account_name', v_fname, 'from_currency', v_fccy,
-                            'to_account_id', v_to, 'to_account_name', v_tname, 'to_currency', v_tccy))
+                            'from_account_label', finance.fn_account_label_of(v_from),
+                            'to_account_id', v_to, 'to_account_name', v_tname, 'to_currency', v_tccy,
+                            'to_account_label', finance.fn_account_label_of(v_to)))
         || CASE WHEN v_dir = 'deposit' AND v_target IS NOT NULL AND v_target > 0
                      AND v_cur IS NOT NULL AND v_cur >= v_target
                 THEN jsonb_build_object('savings_goal_reached', jsonb_build_object(

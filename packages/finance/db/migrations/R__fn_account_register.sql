@@ -14,7 +14,7 @@
 --   account_type='loan' bewusst ausgeschlossen (Verbindlichkeit, nicht zugriffs-relevantes Guthaben-Konto).
 --
 --   Rueckgabe jsonb-Array je aktivem Nicht-Loan-Konto: { id, name, account_type, bank, account_number,
---   owner_person_id, ownership, has_transmortal_poa, currency, status }.
+--   owner_person_id, ownership, has_transmortal_poa, currency, status, label = Anzeige mit Konto-Zeichen }.
 --   Tests: tests/db/finance/test_fn_account_register.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_account_register()
@@ -22,6 +22,7 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
     SELECT COALESCE(jsonb_agg(jsonb_build_object(
         'id',                  id,
         'name',                name,
+        'label',               finance.fn_account_label(emoji, account_type, name),
         'account_type',        account_type::text,
         'bank',                bank,
         'account_number',      account_number,

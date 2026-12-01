@@ -55,7 +55,7 @@ BEGIN
     IF v_state->>'state' = 'tracked' THEN
         RETURN jsonb_build_object('ok', true,
             'edit', jsonb_build_object('keep_text', true, 'append',
-                core.fn_ui_text('finance.cash.exists', v_lang, jsonb_build_object('name', v_state->'wallet_account'->>'name'))));
+                core.fn_ui_text('finance.cash.exists', v_lang, jsonb_build_object('name', COALESCE(v_state->'wallet_account'->>'label', v_state->'wallet_account'->>'name')))));
     END IF;
     v_res := finance.fn_set_cash_tracking(jsonb_build_object('declined', false));
     IF NOT (v_res->>'ok')::boolean THEN

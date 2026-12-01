@@ -130,7 +130,7 @@ BEGIN
             RETURN jsonb_build_object('ok', false,
                 'reason', 'A cash wallet has no account number, no settlement account and no fixed-deposit terms - leave them empty.');
         END IF;
-        SELECT name INTO v_taken FROM finance.accounts
+        SELECT finance.fn_account_label(emoji, account_type, name) INTO v_taken FROM finance.accounts
          WHERE account_type = 'wallet' AND status = 'active'
            AND owner_person_id IS NOT DISTINCT FROM NULLIF(p->>'owner_person_id', '');
         IF v_taken IS NOT NULL THEN
@@ -158,7 +158,8 @@ BEGIN
     -- Kontoname unter aktiven Konten eindeutig, ohne Gross-/Kleinschreibung und typuebergreifend (wie
     -- fn_import_validate_row): Referenzen (Verrechnungs-/Abbuchungskonto, Depot) loesen nur ueber den Namen auf.
     -- Kein UNIQUE-Index (sql.md: Bestandspaare sind legitim); dieser Backstop sitzt in der create-fn.
-    SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'account_type', a.account_type, 'bank', a.bank,
+    SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'label', finance.fn_account_label(a.emoji, a.account_type, a.name),
+                                        'account_type', a.account_type, 'bank', a.bank,
                                         'owner_person_id', a.owner_person_id) ORDER BY a.id)
     INTO v_dup_cand
     FROM finance.accounts a
@@ -166,9 +167,10 @@ BEGIN
     v_names := finance.fn_entity_name_report('account', p->>'name', p->>'owner_person_id');
     IF v_dup_cand IS NOT NULL THEN
         RETURN jsonb_build_object('ok', false, 'code', 'duplicate_name',
-            'reason', 'An active account named "' || (v_dup_cand->0->>'name') || '" already exists. Use that account, or '
-                   || 'choose a distinct name - for a household member''s own account add their first name (e.g. "'
-                   || COALESCE(v_names->>'suggested_name', (p->>'name') || ' <first name>') || '"). Names already used for accounts: '
+            'reason', 'An active account "' || (v_dup_cand->0->>'label') || '" already exists. Use that account, or '
+                   || 'choose a distinct name - for a household member''s own account add their first name'
+                   || CASE WHEN v_names->>'suggested_name' IS NOT NULL THEN ' (proposal in suggested_name)' ELSE '' END
+                   || '. Accounts already there: '
                    || (SELECT string_agg('"' || n || '"', ', ') FROM jsonb_array_elements_text(v_names->'existing_names') n) || '.',
             'candidates', v_dup_cand,
             'existing_names', v_names->'existing_names', 'suggested_name', v_names->'suggested_name');
@@ -176,7 +178,7 @@ BEGIN
     -- Weicher Hinweis (Karte, kein Block, hohe Schwelle): gleicher Typ + gleiche Bank + gleicher Inhaber und
     -- keine zwei verschiedenen bekannten Kontonummern -> "aehnliches Konto vorhanden".
     SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.similar_account',
-                                        'params', jsonb_build_object('name', a.name)) ORDER BY a.id)
+                                        'params', jsonb_build_object('name', finance.fn_account_label(a.emoji, a.account_type, a.name))) ORDER BY a.id)
     INTO v_similar
     FROM finance.accounts a
     WHERE a.status = 'active'
@@ -237,7 +239,7 @@ BEGIN
             'reason', 'The IBAN ' || v_number || ' has wrong check digits - a digit is probably mistyped; ask the user to check it.');
     END IF;
     -- Kontonummer/IBAN identifiziert das Konto (Kontoauszug-Zuordnung) -> nie zweimal unter aktiven Konten.
-    SELECT name INTO v_taken FROM finance.accounts WHERE account_number = v_number AND status = 'active';
+    SELECT finance.fn_account_label(emoji, account_type, name) INTO v_taken FROM finance.accounts WHERE account_number = v_number AND status = 'active';
     IF v_taken IS NOT NULL THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'The account number ' || v_number || ' already belongs to the account "' || v_taken

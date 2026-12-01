@@ -11,7 +11,7 @@ function Build-BookStockBuy {
     $trig = Build-Trigger @('isin','symbol','name','shares','price_per_share','order_fee','depot_name','transaction_date','asset_class','provider_symbol','quote_currency','existing_position','cost_basis_total')
 
     $resDepot = Build-Pg 'Resolve Depot' @(220, 0) `
-        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_account((`$1::jsonb)->>'depot_name', ARRAY['stocks_depot','crypto_depot']);" `
+        "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account((`$1::jsonb)->>'depot_name', ARRAY['stocks_depot','crypto_depot']);" `
         ([ordered]@{ depot_name = '$(''Start'').item.json.depot_name' })
 
     $ifDepot = Build-If 'Depot unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
@@ -20,7 +20,7 @@ function Build-BookStockBuy {
         "=Depot '{{ `$('Start').item.json.depot_name }}' resolves to {{ `$('Resolve Depot').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Depot').item.json.candidates) }}. Ask the user which exact depot."
 
     $getSettle = Build-Pg 'Get Settlement Account' @(660, 0) `
-        "=SELECT d.settlement_account_id, d.currency, s.name AS settlement_name, finance.fn_unit_price_from_total(finance.fn_parse_numeric_or_null((`$1::jsonb)->>'cost_basis_total', true) - CASE WHEN NULLIF((`$1::jsonb)->>'existing_position', '')::boolean IS TRUE THEN 0 ELSE COALESCE(finance.fn_parse_numeric_or_null((`$1::jsonb)->>'order_fee', false), 0) END, finance.fn_parse_numeric_or_null((`$1::jsonb)->>'shares', false)) AS derived_price FROM finance.accounts d LEFT JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.id = ((`$1::jsonb)->>'depot_id')::int;" `
+        "=SELECT d.settlement_account_id, d.currency, s.name AS settlement_name, finance.fn_account_label(s.emoji, s.account_type, s.name) AS settlement_label, finance.fn_unit_price_from_total(finance.fn_parse_numeric_or_null((`$1::jsonb)->>'cost_basis_total', true) - CASE WHEN NULLIF((`$1::jsonb)->>'existing_position', '')::boolean IS TRUE THEN 0 ELSE COALESCE(finance.fn_parse_numeric_or_null((`$1::jsonb)->>'order_fee', false), 0) END, finance.fn_parse_numeric_or_null((`$1::jsonb)->>'shares', false)) AS derived_price FROM finance.accounts d LEFT JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.id = ((`$1::jsonb)->>'depot_id')::int;" `
         ([ordered]@{ depot_id = '$(''Resolve Depot'').item.json.id'; cost_basis_total = '$(''Start'').item.json.cost_basis_total'; shares = '$(''Start'').item.json.shares'; order_fee = '$(''Start'').item.json.order_fee'; existing_position = '$(''Start'').item.json.existing_position' })
 
     # Kauf-Zeit-Symbol-Validierung: Yahoo-Symbol fuer die ISIN ermitteln, gegen die genannte Preis-
@@ -75,7 +75,7 @@ function Build-BookStockBuy {
     $G = "`$('Get Settlement Account').item.json"
     # Zeilen aus der geteilten Felddefinition (../hitl_lines.ps1, dieselbe wie die Import-Karte).
     $summary = New-HitlSummary -Pos @(1540, 0) -Title 'finance.hitl.book_stock_buy' -LinesExpr $wg.CardLinesExpr -Lines (Get-FinanceHitlLines -Entity stock_buy -S (Get-WritePayloadExpr) -D @{
-        Ccy = "(($S.cost_basis_total && String($S.existing_position) !== 'true') ? $G.currency : ($S.quote_currency || $G.currency))"; Settlement = "$G.settlement_name"; Quote = $Y; Date = "`$('Dry run').item.json.r.effective.transaction_date" })
+        Ccy = "(($S.cost_basis_total && String($S.existing_position) !== 'true') ? $G.currency : ($S.quote_currency || $G.currency))"; SettlementLabel = "$G.settlement_label"; DepotLabel = "`$('Resolve Depot').item.json.label"; Quote = $Y; Date = "`$('Dry run').item.json.r.effective.transaction_date" })
 
     $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1760, 0) $gateId 'agent.tool_human_approval' `

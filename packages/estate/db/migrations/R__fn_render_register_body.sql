@@ -292,7 +292,8 @@ BEGIN
             EXECUTE 'SELECT finance.fn_account_register()' INTO v_j;
             v_lines := '{}';
             FOR v_e IN SELECT * FROM jsonb_array_elements(COALESCE(v_j, '[]'::jsonb)) LOOP
-                v_lines := v_lines || ((v_e->>'name')
+                -- Konto mit Zeichen (label); name nur fuer einen finance-Stand ohne label
+                v_lines := v_lines || (COALESCE(v_e->>'label', v_e->>'name')
                     || ' (' || COALESCE(v_e->>'account_type', '?')
                     || CASE WHEN v_e->>'bank' IS NOT NULL THEN ', ' || (v_e->>'bank') ELSE '' END || ')'
                     || CASE WHEN v_e->>'account_number' IS NOT NULL THEN ' · ' || (t->>'estate.register.number') || ' ' || (v_e->>'account_number') ELSE '' END

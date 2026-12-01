@@ -1460,6 +1460,25 @@ eq R.up-zweiter-versuch 0/2 "$(rt_try 1)"
 eq R.up-dritter-versuch 0/3 "$(rt_try 2)"
 eq R.up-gibt-nach-drei-versuchen-auf 1/3 "$(rt_try 9)"
 
+# R  dieselbe Wiederholung (_rt_retry) beim Vorab-Laden der Abbilder (rt_stack_pull), beim Starten eines Dienstes (svc_up) und beim
+#    Laden des master-Abbilds (rt_image_ensure): ein kurzer Pull-Fehler kippt die Erstinstallation nicht. Die Warnung nennt die letzte
+#    Fehlerzeile des gescheiterten Versuchs; wiederholt wird nur der Compose-Aufruf selbst (nie ein anderer Weg, nie Docker Hub).
+# hand-injected: Zahl der Fehlversuche und die Fehlerzeile sind die Eingaben des Falls; docker/jq sind Attrappen (kein Abbild lokal)
+rt_try_fn() {   # rt_try_fn <funktion> <fehlschlaege-vor-erfolg> [args…] -> "<rc>/<compose-aufrufe>"; Warnungen in $W/rt.warn
+  ( : > "$W/rt.n"; : > "$W/rt.warn"; RT_UP_RETRY_DELAY=0; _fails="$2"; _fn="$1"; shift 2
+    docker() { return 1; }; jq() { echo img; }; sleep() { :; }; warn() { printf '%s\n' "$*" >> "$W/rt.warn"; }
+    _rt_compose() { case "$1" in config) echo '{}'; return 0 ;; esac
+      echo x >> "$W/rt.n"
+      if [ "$(wc -l < "$W/rt.n" | tr -d ' ')" -le "$_fails" ]; then printf 'Get "https://registry.test/v2/": toomanyrequests: rate limit\n' >&2; return 1; fi; }
+    rt_image_present() { return 1; }
+    "$_fn" "$@" >/dev/null 2>&1; printf '%s/%s' "$?" "$(wc -l < "$W/rt.n" | tr -d ' ')" )
+}
+eq R.pull-zweiter-versuch 0/2 "$(rt_try_fn rt_stack_pull 1 n8n)"
+eq R.pull-gibt-nach-drei-auf 1/3 "$(rt_try_fn rt_stack_pull 9 n8n)"
+eq R.pull-warnung-je-fehlversuch-mit-meldung 2 "$(grep -c 'letzte Meldung: .*toomanyrequests' "$W/rt.warn")"
+eq R.dienst-zweiter-versuch 0/2 "$(rt_try_fn svc_up 1 n8n)"
+eq R.master-abbild-zweiter-versuch 0/2 "$(rt_try_fn rt_image_ensure 1 f img)"
+
 # D  doctor im Docker-Verbund: Alter von Release-Check und Sicherungs-Versuch (Tick-Zustand), Tunnel (Tailscale).
 #    Echter Code von doctor.sh in einer Teilschale; nur Docker-Wrapper und Zeit-Dateien sind Attrappen.
 dd_state() {   # dd_state <check-alter-s|-> <backup-datum|-> <VERSION-Alter-Min> -> Zustands-Datei + VERSION-Marker

@@ -96,6 +96,7 @@ Object.assign(out, { qp: qp.html, qpKind: qp.kind, qpDue: qp.due, qpId: qp.messa
 const qpl = run({ message_json: qmsg(), data: 'q:7:take', append: '', mode: 'plain' });
 Object.assign(out, { qpPlain: qpl.html, qpPlainDue: qpl.due });
 out.qpNoKb = run({ message_json: qmsg({ reply_markup: undefined }), data: 'q:7:take', append: 'x', mode: 'choice' }).due;
+out.qpOff = run({ message_json: qmsg(), data: 'cron_off:remind_x', append: 'x', mode: 'choice' }).due;
 out.textKind = run({ message_json: msg(), data: 'x:ok:1', append: '', mode: 'choice' }).kind;
 const ql = run({ message_json: qmsg({ caption: 'Wort '.repeat(400), caption_entities: [] }), data: 'q:7:take', append: '', mode: 'choice' }, { line: 'Übernommen' });
 Object.assign(out, { qlVis: ql.html.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot);/g, 'x').length, qlEnd: ql.html.endsWith('…\n\nÜbernommen'), qlDue: ql.due });
@@ -119,7 +120,7 @@ process.stdout.write(JSON.stringify(out));
     Check 'Markieren: Foto einer offenen Frage (q:-Knopf) -> Bildunterschrift samt Formatierung + Zeile, escapt' {
         $mo -and $mo.qp -eq "<b>Bild</b>-Frage &lt;1&gt;`n`n✓ Betrag geändert" -and $mo.qpKind -eq 'caption' -and $mo.qpDue -eq $true -and $mo.qpId -eq '9' -and $mo.textKind -eq 'text'
     }
-    Check 'Markieren: q:-Foto plain -> nur Knoepfe weg; ohne Knoepfe (Doppeltipp) -> kein Edit' { $mo -and $mo.qpPlain -eq '<b>Bild</b>-Frage &lt;1&gt;' -and $mo.qpPlainDue -eq $true -and $mo.qpNoKb -eq $false }
+    Check 'Markieren: q:-Foto plain -> nur Knoepfe weg; ohne Knoepfe (Doppeltipp) oder anderer Knopf am Frage-Foto (Abschalten) -> kein Edit' { $mo -and $mo.qpPlain -eq '<b>Bild</b>-Frage &lt;1&gt;' -and $mo.qpPlainDue -eq $true -and $mo.qpNoKb -eq $false -and $mo.qpOff -eq $false }
     Check 'Markieren: zu lange Bildunterschrift <= 1024 sichtbare Zeichen, gekuerzt, Auswahl bleibt' { $mo -and $mo.qlVis -le 1024 -and $mo.qlEnd -and $mo.qlDue -eq $true }
 } elseif ($markPath -and -not $LintNode) {
     Check 'Markieren: node lokal oder Docker verfuegbar' { $false }

@@ -58,7 +58,7 @@ AS $$
             'picture', jsonb_build_object('template', 'progress', 'off_key', 'remind_price_up',
                 'data', jsonb_build_object(
                     'title', core.fn_ui_tpl('finance.price_up.pic_title', jsonb_build_object('account', p_item->>'account_name')),
-                    'headline', jsonb_build_object('kind', 'money', 'value', (p_item->>'diff')::numeric, 'currency', p_item->>'currency', 'sign', true),
+                    'headline', core.fn_ui_money((p_item->>'diff')::numeric, p_item->>'currency', true),
                     'headline_note', core.fn_ui_tpl('finance.price_up.pic_more', jsonb_build_object('per', v.per)),
                     'cells', 0, 'filled', 0,
                     'rows', jsonb_build_array(jsonb_build_object(

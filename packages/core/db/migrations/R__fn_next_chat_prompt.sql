@@ -137,7 +137,10 @@ BEGIN
     RETURN jsonb_build_object('ok', true, 'send', true, 'prompt_id', v_id,
         'kind', (SELECT kind FROM agent.chat_prompts WHERE id = v_id), 'resend', v_resend,
         'card', v_r->'card', 'buttons', v_r->'buttons', 'stale_message_ids', v_stale, 'stale', v_staleo)
-        || CASE WHEN v_r ? 'picture' AND NOT v_text THEN jsonb_build_object('picture', v_r->'picture') ELSE '{}'::jsonb END;
+        -- einmal als Text gezeigt (payload.text_shown_at) -> bleibt Text, auch bei einem spaeteren Neusenden (resend)
+        || CASE WHEN v_r ? 'picture' AND NOT v_text
+                     AND NOT COALESCE((SELECT c.payload ? 'text_shown_at' FROM agent.chat_prompts c WHERE c.id = v_id), false)
+                THEN jsonb_build_object('picture', v_r->'picture') ELSE '{}'::jsonb END;
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'error', 'send', false);
 END;

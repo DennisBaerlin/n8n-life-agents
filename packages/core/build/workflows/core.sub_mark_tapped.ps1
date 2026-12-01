@@ -82,10 +82,10 @@ if (html.length > 4096) {
   while (plain.length > 0 && (C.esc(plain) + cut + tail).length > 4096) { plain = plain.slice(0, Math.max(0, plain.length - 200)).replace(/\s+\S*$/, ''); cut = ' …'; }
   html = C.esc(plain) + cut + tail;
 }
-// Foto einer offenen Frage (mindestens ein q:-Knopf, core.sub_send_chat_prompt): Bildunterschrift samt Formatierung + Zeile,
-// Telegram-Grenze 1024 sichtbare Zeichen. Andere Fotos (Listen-, Kredit-Bilder) bleiben nach einem Tipp bewusst unveraendert
-// (Owner-Entscheid: nur die Fotos offener Fragen).
-const qPhoto = !isText && typeof m.caption === 'string' && kb.some((r) => (r || []).some((b) => b && /^q:/.test(String(b.callback_data || ''))));
+// Foto einer offenen Frage, getippt auf einen q:-Knopf (core.sub_send_chat_prompt): Bildunterschrift samt Formatierung + Zeile,
+// Telegram-Grenze 1024 sichtbare Zeichen. Andere Fotos (Listen-, Kredit-Bilder) und andere Knoepfe am Frage-Foto (Abschalten:
+// die Frage bleibt offen und beantwortbar) bleiben bewusst unveraendert (Owner-Entscheid: nur die Fotos offener Fragen).
+const qPhoto = !isText && typeof m.caption === 'string' && /^q:/.test(String(S.data || ''));
 const vis = (s) => s.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot);/g, 'x').length;
 let cap = qPhoto ? C.fromEntities(m.caption, m.caption_entities) + tail : '';
 if (qPhoto && vis(cap) > 1024) {

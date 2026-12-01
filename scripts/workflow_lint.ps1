@@ -588,7 +588,8 @@ Check 'Telegram: kein nativer sendPhoto (verwirft protect_content; Fotos nur ueb
 # Gegenprobe: ein Caption-Edit ausserhalb der erlaubten Workflows muss auffallen, innerhalb nicht
 $capNode = [pscustomobject]@{ type = 'n8n-nodes-base.httpRequest'; parameters = [pscustomobject]@{ url = 'http://127.0.0.1:8090/__telegram/editMessageCaption' } }
 if (-not (Test-CaptionEditViolation 'agent.tool_show_list' $capNode) -or (Test-CaptionEditViolation 'core.sub_mark_tapped' $capNode)) { $vTgCaptionEdit += 'SELBST-ASSERT: Pruefung editMessageCaption ist defekt' }
-Check 'Telegram: Bildunterschrift nur in der offenen Frage mit Bild bearbeiten (editMessageCaption nur core.sub_mark_tapped/core.sub_send_chat_prompt)' { $vTgCaptionEdit.Count -eq 0 }Check "Telegram: kein leeres parse_mode (n8n macht daraus 'Markdown'; Plain = HTML + Escape)" { $vTgEmptyParse.Count -eq 0 }
+Check 'Telegram: Bildunterschrift nur in der offenen Frage mit Bild bearbeiten (editMessageCaption nur core.sub_mark_tapped/core.sub_send_chat_prompt)' { $vTgCaptionEdit.Count -eq 0 }
+Check "Telegram: kein leeres parse_mode (n8n macht daraus 'Markdown'; Plain = HTML + Escape)" { $vTgEmptyParse.Count -eq 0 }
 Check 'Connections: jede Quelle/jedes Ziel referenziert einen Node'     { $vConnRef.Count -eq 0 }
 Check 'Connections: main = Array von Arrays (n8n-Import-Form)'           { $vConnShape.Count -eq 0 }
 Check 'Crons: Test-Startpunkt Test run (Build-Trigger, Kanten wie der Zeitplan)' { $vCronTestRun.Count -eq 0 }

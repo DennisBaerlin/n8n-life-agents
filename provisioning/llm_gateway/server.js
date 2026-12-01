@@ -679,8 +679,9 @@ function handleTelegram(req, res) {
     const rowsOk = (rows) => rows === undefined || rows === null || (Array.isArray(rows) && rows.length >= 1 && rows.length <= 4 &&
       rows.every((r) => Array.isArray(r) && r.length >= 1 && r.length <= 2 && r.every(oneBtn)));
     const keyboard = (rows) => ({ inline_keyboard: rows.map((r) => r.map((b) => ({ text: b.text, callback_data: b.data }))) });
-    // Telegram zaehlt die Unterschrift nach dem Aufloesen der Entities (n8n schickt &amp; &lt; &gt; escapt, Tags zaehlen nicht)
-    const visibleLen = (s) => s.replace(/<\/?(b|i|u|s|code|pre|a)( [^>]*)?>/g, '').replace(/&(amp|lt|gt|quot);/g, 'x').length;
+    // Telegram zaehlt die Unterschrift nach dem Aufloesen der Entities (n8n schickt &amp; &lt; &gt; escapt, Tags zaehlen nicht);
+    // dieselbe Regel kuerzt der Knopf-Ausgang (core.sub_mark_tapped, vis).
+    const visibleLen = (s) => s.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot);/g, 'x').length;
 
     if (method === 'setMessageReaction') {
       const emoji = p.emoji === undefined ? '❤' : String(p.emoji);

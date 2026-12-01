@@ -11,7 +11,8 @@
 --   Bild (optional, Karten-Spezifikation card.picture {template, data, caption:{key, params}, off_key?}): data mit typisierten
 --   Werten (core.fn_ui_money/_date/_tpl …) wird in derselben Sprache und Darstellung gerendert wie die Textzeilen
 --   (core.fn_ui_render_values); caption = die eine Zeile unter dem Bild; dazu die Knopf-Texte „Als Text zeigen“ (q:<id>:text,
---   core.fn_answer_chat_prompt) und, mit off_key, „Solche Erinnerungen abschalten“ (cron_off:<off_key>). Die Textzeilen bleiben
+--   core.fn_answer_chat_prompt) und, mit off_key und nur fuer den Owner, „Solche Erinnerungen abschalten“ (cron_off:<off_key>).
+--   Ohne caption.key kein Bild (die Knoepfe am Foto liessen sich sonst nie entfernen). Die Textzeilen bleiben
 --   die Ersatz-Fassung (kein Bild, „Als Text zeigen“).
 --   Rueckgabe {card:{lines:[{kind, text[, title]}]}, buttons:[[{text, data}]], picture?:{template, data, caption, buttons_extra:[[{text, data}]]}}
 --   | NULL (unbekannte id). Klartext: Escaping
@@ -101,7 +102,8 @@ BEGIN
     ELSE
         v_btns := (SELECT jsonb_agg(jsonb_build_array(b) ORDER BY i) FROM jsonb_array_elements(v_btns) WITH ORDINALITY AS x(b, i));
     END IF;
-    IF jsonb_typeof(v_row.card->'picture') = 'object' THEN
+    -- Bild nur mit Unterschrift: ohne sie koennte kein Tipp und keine veraltete Frage die Knoepfe am Foto wieder entfernen.
+    IF jsonb_typeof(v_row.card->'picture') = 'object' AND NULLIF(v_row.card->'picture'->'caption'->>'key', '') IS NOT NULL THEN
         v_pic := jsonb_build_object(
             'template', v_row.card->'picture'->>'template', 'lang', v_lang,
             'data', core.fn_ui_render_values(COALESCE(v_row.card->'picture'->'data', '{}'::jsonb), v_lang),
@@ -109,7 +111,9 @@ BEGIN
                                        COALESCE(v_row.card->'picture'->'caption'->'params', '{}'::jsonb)),
             'buttons_extra', jsonb_build_array(jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.list.show_text', v_lang),
                                                                                     'data', format('q:%s:text', v_row.id))))
+                -- Abschalten ist ein Owner-Knopf (fester Orchestrator-Arm cron_off): ein Mitglied bekaeme nur eine Ablehnung
                 || CASE WHEN NULLIF(v_row.card->'picture'->>'off_key', '') IS NOT NULL
+                             AND core.fn_chat_person(v_row.chat_id)->>'role' = 'owner'
                         THEN jsonb_build_array(jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.reminders.btn_off', v_lang),
                                                                                     'data', 'cron_off:' || (v_row.card->'picture'->>'off_key'))))
                         ELSE '[]'::jsonb END);

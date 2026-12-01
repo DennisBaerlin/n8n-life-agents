@@ -39,7 +39,7 @@ Hast du den Tunnel gewählt, richtet die Installation Tailscale ein und zeigt di
 Ein einziger Durchlauf richtet alles ein:
 
 - **PostgreSQL 17** (die Datenbank) — die Hauptversion bleibt fest.
-- **n8n 2.49.8** (die Workflow-Engine, auf der Orchestrator und alle Agenten laufen).
+- **n8n 2.49.9** (die Workflow-Engine, auf der Orchestrator und alle Agenten laufen).
 - Beim **Tunnel**: **Tailscale**. Es lässt nach außen ausschließlich den Telegram-Nachrichtenweg durch.
 - Beim **FritzBox-Weg** bringt der Verbund seinen eigenen Türsteher (HTTPS-Zugang) mit; er lässt nach außen ausschließlich den Telegram-Nachrichtenweg durch und sperrt alles andere.
 - Das komplette **Datenbank-Schema** samt Grunddaten (Modell-Liste, zentrale Einstellungen, die englischen Verhaltens-Anweisungen der Agenten — keine persönlichen Daten).

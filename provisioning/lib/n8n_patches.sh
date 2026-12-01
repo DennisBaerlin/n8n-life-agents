@@ -21,7 +21,7 @@ N8N_PATCHES=(
 # _n8n_patch_pairs <id> -> JSON-Array der Ersatz-Paare
 _n8n_patch_pairs() {
   case "$1" in
-    # hitl-chat-no-link-fallback (n8n 2.49.8 / nodes-base 2.49.8), getestet in tests/mock_n8n_patch/:
+    # hitl-chat-no-link-fallback (n8n 2.49.9 / nodes-base 2.49.9), getestet in tests/mock_n8n_patch/:
     #   beide Telegram-Aufrufe der Vorpruefung (idempotent) je 3 Versuche; danach und bei nicht oeffentlicher Adresse Stopp
     #   statt Link-Knoepfen. chatApproval=false endet schon vorher in n8ns eigenem `return false`, bleibt also beim Link.
     hitl-chat-no-link-fallback) cat <<'JSON'
@@ -41,7 +41,7 @@ _n8n_patch_pairs() {
 ]
 JSON
       ;;
-    # memory-revive-ai-message (n8n 2.49.8 / nodes-langchain 2.49.8), getestet in tests/mock_n8n_patch/memory_revive_cases.js:
+    # memory-revive-ai-message (n8n 2.49.9 / nodes-langchain 2.49.9), getestet in tests/mock_n8n_patch/memory_revive_cases.js:
     #   buildMessagesFromSteps uebernimmt step.action.messageLog[0] ungeprueft; eine aus den Ausfuehrungs-Metadaten zurueckgespielte
     #   Runde ist dort ein serialisiertes {lc, kwargs} -> wieder zur AIMessage machen (der Gratis-Weg loest den Fall nicht aus).
     memory-revive-ai-message) cat <<'JSON'

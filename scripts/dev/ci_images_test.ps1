@@ -18,8 +18,8 @@ $D = 'sha256:' + ('a' * 64); $E = 'sha256:' + ('b' * 64)
 Write-Host 'Referenzen zerlegen:'
 $i = ConvertTo-HubImage 'busybox'
 Check 'kurzer Name -> library/, Tag latest' ($i.Repo -eq 'library/busybox' -and $i.Tag -eq 'latest' -and $i.Ref -eq 'busybox:latest') "$($i.Repo) $($i.Tag)"
-$i = ConvertTo-HubImage "n8nio/n8n:2.49.8@$D"
-Check 'Tag und Digest' ($i.Repo -eq 'n8nio/n8n' -and $i.Tag -eq '2.49.8' -and $i.Digest -eq $D -and $i.Name -eq 'n8nio/n8n') "$($i.Ref)"
+$i = ConvertTo-HubImage "n8nio/n8n:2.49.9@$D"
+Check 'Tag und Digest' ($i.Repo -eq 'n8nio/n8n' -and $i.Tag -eq '2.49.9' -and $i.Digest -eq $D -and $i.Name -eq 'n8nio/n8n') "$($i.Ref)"
 $i = ConvertTo-HubImage "docker.io/library/alpine:3.20"
 Check 'docker.io/ wird zur kurzen Form' ($i.Ref -eq 'alpine:3.20' -and $i.Repo -eq 'library/alpine') "$($i.Ref)"
 $i = ConvertTo-HubImage "busybox@$D"
@@ -44,7 +44,7 @@ function Write-Fx([string]$Rel, [string]$Text) {
 }
 function New-Fixture {
     if (Test-Path $fx) { Remove-Item -Recurse -Force $fx }
-    Write-Fx 'provisioning/compose/compose.yml' ("name: x`nx-images:`n  busybox: &img_busybox busybox:1.37@$D`n  n8n: &img_n8n n8nio/n8n:2.49.8@$E`n" +
+    Write-Fx 'provisioning/compose/compose.yml' ("name: x`nx-images:`n  busybox: &img_busybox busybox:1.37@$D`n  n8n: &img_n8n n8nio/n8n:2.49.9@$E`n" +
         "  master: &img_master `${LA_MASTER_IMAGE:-ghcr.io/o/r/master@$D}`nservices:`n  a:`n    image: *img_busybox`n    other: nginx:1`n")
     Write-Fx 'provisioning/compose/master.Dockerfile' "FROM node:24-bookworm-slim@$D AS node`nFROM docker:cli@$E AS cli`nFROM debian:12-slim@$D`nCOPY --from=node /x /x`nFROM node AS again`n"
     Write-Fx 'tests/wizard/Dockerfile' "FROM scratch`n"
@@ -99,7 +99,7 @@ jobs:
 Write-Host 'Abgeleitete Liste (Fixture):'
 New-Fixture
 $refs = @(Get-CiForeignImages -Root $fx | ForEach-Object { $_.Ref })
-$want = @("busybox:1.37@$D", "n8nio/n8n:2.49.8@$E", "node:24-bookworm-slim@$D", "docker:cli@$E", "debian:12-slim@$D", 'debian:12',
+$want = @("busybox:1.37@$D", "n8nio/n8n:2.49.9@$E", "node:24-bookworm-slim@$D", "docker:cli@$E", "debian:12-slim@$D", 'debian:12',
           "registry:2@$D", 'alpine:3.20', 'busybox:1.37')
 foreach ($w in $want) { Check "enthaelt $w" ($refs -contains $w) ($refs -join ' ') }
 foreach ($n in @('nginx:1', 'redis:7', 'golang:1', 'node:latest', 'scratch:latest')) { Check "ohne $n" ($refs -notcontains $n) ($refs -join ' ') }

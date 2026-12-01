@@ -99,7 +99,7 @@ TRUSTED_PROXIES="${TRUSTED_PROXIES:-}"   # Weg proxy: Adresse(n) des eigenen Rev
 
 # Versions-Pins: die eine Adresse; compose.yml, master.Dockerfile und Doku folgen (contract_lint 33, doc_lint 11b).
 PG_VERSION="${PG_VERSION:-17}"
-N8N_VERSION="${N8N_VERSION:-2.49.8}"
+N8N_VERSION="${N8N_VERSION:-2.49.9}"
 NODE_MAJOR="${NODE_MAJOR:-24}"
 
 # Feste Pfade und Namen.

@@ -86,7 +86,7 @@ Step-by-step guide: **[Linux server page](https://dennisbaerlin.github.io/n8n-li
 <details>
 <summary><strong>What the run does in detail</strong></summary>
 
-`setup.sh` is a self-contained script (a release asset listed in `SHA256SUMS`) that carries the pinned digest of the control image. It starts the stack through that control container (`stack up`); inside it the actual installer (`provision.sh`) installs PostgreSQL 17 and n8n 2.49.8, loads the database schema and seeds, sets up the owner, injects the credentials, deploys the core workflows and installs the operations CLI (packages: chosen in the questionnaire, or later `lifeagents package install`). Schedules and "today" run in the household time zone (default Europe/Berlin, configurable via `HOUSEHOLD_TIMEZONE`), never in the container clock. For automation, `setup.sh --answers <file>` replaces the questionnaire (little exercised so far). Flow and release process: [provisioning/CLAUDE.md](provisioning/CLAUDE.md).
+`setup.sh` is a self-contained script (a release asset listed in `SHA256SUMS`) that carries the pinned digest of the control image. It starts the stack through that control container (`stack up`); inside it the actual installer (`provision.sh`) installs PostgreSQL 17 and n8n 2.49.9, loads the database schema and seeds, sets up the owner, injects the credentials, deploys the core workflows and installs the operations CLI (packages: chosen in the questionnaire, or later `lifeagents package install`). Schedules and "today" run in the household time zone (default Europe/Berlin, configurable via `HOUSEHOLD_TIMEZONE`), never in the container clock. For automation, `setup.sh --answers <file>` replaces the questionnaire (little exercised so far). Flow and release process: [provisioning/CLAUDE.md](provisioning/CLAUDE.md).
 
 </details>
 
@@ -155,7 +155,7 @@ Three decisions make the difference: **the model proposes — the database decid
 ```mermaid
 flowchart TD
     TG["Telegram (one central bot)"] -->|Webhook| RP["HTTPS gate (Tailscale tunnel or FritzBox route – /webhook* routes only)"]
-    RP --> N8N["n8n 2.49.8 (self-hosted)"]
+    RP --> N8N["n8n 2.49.9 (self-hosted)"]
     N8N --> ORCH["agent.orchestrator – LLM router"]
     ORCH --> FIN["📒 agent.finance"]
     ORCH --> ADV["🧭 agent.finance_advisor"]
@@ -191,7 +191,7 @@ The README stays an overview — details live at exactly one address:
 
 ## Stack and quality
 
-n8n 2.49.8 · PostgreSQL 17 · Docker Compose stack with its own HTTPS gate (Tailscale Funnel or a FritzBox route) · Bash provisioning · PowerShell dev tooling · Docker test substrate · Telegram Bot API · Anthropic Claude for all language work, Google Gemini only for voice transcription.
+n8n 2.49.9 · PostgreSQL 17 · Docker Compose stack with its own HTTPS gate (Tailscale Funnel or a FritzBox route) · Bash provisioning · PowerShell dev tooling · Docker test substrate · Telegram Bot API · Anthropic Claude for all language work, Google Gemini only for voice transcription.
 
 Quality is enforced by tools, not discipline: five test tiers (deterministic DB tests up to end-to-end with real writes), local prek hooks identical to CI, secret scans over the full history. The current numbers live in the test and CI files themselves — deliberately none here that would go stale.
 

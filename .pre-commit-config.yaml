@@ -596,7 +596,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/account_label_lint.ps1
         pass_filenames: false
-        files: ^(packages/[^/]+/(db/.*\.sql|build/.*\.ps1)|scripts/(account_label_lint\.ps1|build/account_label_allowlist\.json|lib/lint_allowlist\.ps1))$
+        files: ^(packages/[^/]+/db/.*\.sql|packages/[^/]+/build/.*\.ps1|tests/db/finance/test_account_label_canary\.sql|scripts/(account_label_lint\.ps1|build/account_label_allowlist\.json|lib/lint_allowlist\.ps1))$
 
       - id: account-label-lint-test
         priority: 10

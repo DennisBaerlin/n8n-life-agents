@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # Urteile von scripts/dev/gate_timing_report.ps1 an erfundenen Laeufen und Jobs (scripts/lib/gate_timing.ps1): Wanduhr,
 # laengster Job, Wartezeit auf Maschinen, Ausreisser ueber der Grenze oder ueber Faktor x Median der eigenen Vorgeschichte,
-# Matrix-Jobs je Name, laufende Jobs zaehlen nicht. Kein Netz, kein Token.
+# Matrix-Jobs je Name, laufende Jobs zaehlen nicht. Dazu die Setup-Zeit je Job und ihr Urteil. Kein Netz, kein Token.
 # Usage: .\scripts\dev\gate_timing_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -79,6 +79,26 @@ $v = Get-GateBudgetVerdict -Timing $b -WarnMin 5 -FailMin 15 -ExcludeJob 'lang'
 Check 'Budget: ausgenommener Job zaehlt nicht' (@($v.Warn | Where-Object { $_.Name -eq 'lang' }).Count -eq 0) ($v.Warn | Out-String)
 $v = Get-GateBudgetVerdict -Timing $b -WarnMin 5 -FailMin 10
 Check 'Budget: ueber der Sperr-Grenze rot (und nicht doppelt als Warnung)' (@($v.Fail).Count -eq 1 -and $v.Fail[0].Name -eq 'lang' -and @($v.Warn | Where-Object { $_.Name -eq 'lang' }).Count -eq 0) ($v | Out-String)
+
+# Setup-Zeit: nur die Schritte, die besorgen oder aufbauen (auch ihr Nachlauf "Post ..."), nicht die Pruefung selbst
+function New-FakeStep([string]$Name, [int]$Start, [int]$End) { [pscustomobject]@{ name = $Name; started_at = (T $Start); completed_at = (T $End) } }
+$withSteps = New-FakeJob 'prek-part (1/6)' 0 1 600
+$withSteps | Add-Member -NotePropertyName steps -NotePropertyValue @(
+    (New-FakeStep 'Set up job' 1 3), (New-FakeStep 'Checkout' 3 13), (New-FakeStep 'Cache pinned programs (prek, squawk)' 13 15), (New-FakeStep 'Install prek (pinned)' 15 18),
+    (New-FakeStep 'Restore hook environments' 18 28), (New-FakeStep 'Prepare hook environments (this part)' 28 58), (New-FakeStep 'prek run (commit- and manual-stage hooks, one part)' 58 590),
+    (New-FakeStep 'Install like the setup wizard (a test step, not setup)' 60 200),
+    (New-FakeStep 'Post Cache pinned programs (prek, squawk)' 590 593), (New-FakeStep 'Complete job' 593 600))
+$plain = New-FakeJob 'ohne-schritte' 0 1 50
+$t = Get-GateRunTiming -Run (New-FakeRun 50 'ci' 0 700) -Jobs @($withSteps, $plain)
+$one = @($t.Jobs | Where-Object { $_.Name -like 'prek-part*' })[0]
+Check 'Setup-Zeit = Summe der Besorge-Schritte samt Post, ohne die Pruefung' ($one.SetupSec -eq 60) "$($one.SetupSec)"
+Check 'Job ohne Schritt-Liste hat Setup 0' (@($t.Jobs | Where-Object { $_.Name -eq 'ohne-schritte' })[0].SetupSec -eq 0) ''
+$sv = Get-GateSetupVerdict -Timing $t -WarnSec 30 -FailSec 100
+Check 'Setup ueber der Warn-Grenze warnt, nicht rot' (@($sv.Warn).Count -eq 1 -and @($sv.Fail).Count -eq 0 -and $sv.Total -eq 60) ($sv | Out-String)
+$sv = Get-GateSetupVerdict -Timing $t -WarnSec 20 -FailSec 50
+Check 'Setup ueber der Sperr-Grenze rot (und nicht doppelt als Warnung)' (@($sv.Fail).Count -eq 1 -and @($sv.Warn).Count -eq 0) ($sv | Out-String)
+$sv = Get-GateSetupVerdict -Timing $t -WarnSec 20 -FailSec 50 -ExcludeJob 'prek-part'
+Check 'Setup: ausgenommener Job zaehlt nicht' (@($sv.Fail).Count -eq 0 -and $sv.Total -eq 0) ($sv | Out-String)
 
 # Echte Workflows: der Schluss-Job job-budget wartet auf jeden anderen Job (sonst liefe er vor einem neuen Job und saehe ihn nie).
 $wfDir = Join-Path $PSScriptRoot '..\..\.github\workflows'

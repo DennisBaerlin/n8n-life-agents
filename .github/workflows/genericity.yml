@@ -1227,6 +1227,15 @@ jobs:
       - name: Docker Hub mirror (ghcr.io)
         uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
 
+      - name: Cache pinned programs (crane)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/crane/crane.tgz
+          key: ci-tools-${{ runner.os }}-crane-${{ hashFiles('scripts/ci/install_crane.sh') }}
+
+      - name: Install crane (pinned)
+        run: bash scripts/ci/install_crane.sh "$RUNNER_TEMP/crane"
+
       - name: Build the master image from the release tree and serve it from a registry that outlives Docker (crane)
         run: |
           set -euo pipefail
@@ -1236,7 +1245,6 @@ jobs:
           [ -z "$crlf" ] || { echo "FAIL CRLF im master-Image:"; echo "$crlf"; exit 1; }
           docker save -o "$RUNNER_TEMP/master.tar" ci/master:ci
           mkdir -p "$RUNNER_TEMP/registry"
-          bash scripts/ci/install_crane.sh "$RUNNER_TEMP/crane"
           # Der Service-Container eines Jobs lebt in Docker und ginge mit ihm unter: die Registry ist ein Prozess ohne Docker.
           nohup "$RUNNER_TEMP/crane/crane" registry serve --address 127.0.0.1:5001 --disk "$RUNNER_TEMP/registry" > "$RUNNER_TEMP/crane.log" 2>&1 &
           for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:5001/v2/ >/dev/null 2>&1 && break; sleep 1; done

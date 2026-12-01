@@ -174,7 +174,10 @@ jobs:
           ls -l desktop
           TARBALL="n8n-life-agents-${TAG}.tar.gz"
           mkdir -p sums
-          gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" -D sums -p "${TARBALL}" -p setup.sh -p compose.yml
+          n=0
+          until gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" -D sums --clobber -p "${TARBALL}" -p setup.sh -p compose.yml; do
+            n=$((n+1)); [ "$n" -lt 5 ] || exit 1; sleep $((n * 5))
+          done
           cp desktop/lifeagents.dmg desktop/lifeagents-setup.exe sums/
           # Reihenfolge = Erwartung in scripts/sign_release.ps1
           ( cd sums && sha256sum "${TARBALL}" setup.sh compose.yml lifeagents.dmg lifeagents-setup.exe ) > SHA256SUMS

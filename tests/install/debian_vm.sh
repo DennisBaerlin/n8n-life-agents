@@ -107,10 +107,10 @@ step_image() {
   if [ "${free_mnt:-0}" -gt "$free_root" ]; then sudo mkdir -p /mnt/vm && sudo chown "$USER" /mnt/vm; V=/mnt/vm; else V="$RUNNER_TEMP/vmdisk"; mkdir -p "$V"; fi
   echo "VM_DIR=$V" >> "$GITHUB_ENV"
   local base=debian-12-generic-amd64.qcow2 url=https://cloud.debian.org/images/cloud/bookworm/latest
-  curl -fsSL "$url/$base" -o "$V/base.qcow2"
-  curl -fsSL "$url/SHA512SUMS" -o "$V/SHA512SUMS"
+  curl -fsSL --retry 5 --retry-all-errors "$url/$base" -o "$V/base.qcow2"
+  curl -fsSL --retry 5 --retry-all-errors "$url/SHA512SUMS" -o "$V/SHA512SUMS"
   (cd "$V" && grep " $base\$" SHA512SUMS | sed "s| $base\$| base.qcow2|" | sha512sum -c -)
-  echo "Debian-Build: $(curl -fsSL "$url/" | grep -o 'debian-12-generic-amd64-[0-9-]*\.qcow2' | head -1)"
+  echo "Debian-Build: $(curl -fsSL --retry 5 --retry-all-errors "$url/" | grep -o 'debian-12-generic-amd64-[0-9-]*\.qcow2' | head -1)"
   mark image_downloaded
   # Overlay auf dem unveraenderten Abbild; cloud-init (growpart) vergroessert in der VM das Dateisystem.
   qemu-img create -q -f qcow2 -b base.qcow2 -F qcow2 "$V/disk.qcow2" "${VM_DISK_GB}G"

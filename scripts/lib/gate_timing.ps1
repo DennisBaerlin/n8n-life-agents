@@ -1,5 +1,5 @@
 ﻿# gate_timing.ps1 -- Dauer-Urteile ueber GitHub-Laeufe, getrennt vom Netz-Abruf (Test: scripts/dev/gate_timing_test.ps1,
-# Nutzer: scripts/dev/gate_timing_report.ps1). Dot-sourcen.
+# Nutzer: scripts/dev/gate_timing_report.ps1, scripts/ci_job_budget.ps1, scripts/ci_download_lint.ps1). Dot-sourcen.
 
 # Zeitpunkt -> UTC. pwsh 7 liefert die Zeiten der GitHub-API schon als DateTime (Invoke-RestMethod), 5.1 als ISO-Text; ein
 # DateTime als Text waere kulturabhaengig ("11/29/2026 ...") und liesse sich unter deutscher Einstellung nicht zurueckparsen.
@@ -9,6 +9,22 @@ function ConvertTo-GateUtc($Value) {
 }
 function Get-GateSeconds($From, $To) { [int]((ConvertTo-GateUtc $To) - (ConvertTo-GateUtc $From)).TotalSeconds }
 
+# Schritte, die vor der eigentlichen Pruefung nur besorgen oder aufbauen, an ihrem Namen (GitHub nennt Nachlauf-Schritte
+# "Post <Name>"). In den Workflows aus (N) heisst jeder Download-, Cache- und Spiegel-Schritt so, sonst saehe ihn die Setup-Zeit nicht
+# (scripts/ci_download_lint.ps1 (N)).
+# "Install" nur mit "(pinned" danach: Pruefschritte heissen auch "Install ..." (die Installation ist dort der Gegenstand).
+$script:GateSetupStepPattern = '^(Post )?(Set up job$|Checkout|Install [\w-]+ \(pinned|Prepare |Restore |Save |Cache[ -]|Cargo-|Paket |Docker Hub mirror)'
+function Test-GateSetupStep([string]$Name) { return $Name -cmatch $script:GateSetupStepPattern }
+
+# Sekunden der Setup-Schritte eines Jobs der Jobs-API (steps[] mit started_at/completed_at).
+function Get-GateSetupSeconds($Job) {
+    $sum = 0
+    foreach ($s in @($Job.steps)) {
+        if ($s -and $s.started_at -and $s.completed_at -and (Test-GateSetupStep "$($s.name)")) { $sum += Get-GateSeconds $s.started_at $s.completed_at }
+    }
+    return $sum
+}
+
 function Get-GateMedian([double[]]$Values) {
     $v = @($Values | Sort-Object)
     if ($v.Count -eq 0) { return $null }
@@ -17,13 +33,13 @@ function Get-GateMedian([double[]]$Values) {
     return ($v[$m - 1] + $v[$m]) / 2
 }
 
-# Get-GateRunTiming -Run <Lauf aus actions/runs> -Jobs <jobs des Laufs> -> Wanduhr, laengster Job, Wartezeit.
+# Get-GateRunTiming -Run <Lauf aus actions/runs> -Jobs <jobs des Laufs> -> Wanduhr, laengster Job, Wartezeit, Setup-Zeit je Job.
 # Workflow aus path: mit run-name traegt name den Titel des Laufs. Wartezeit = laengstes Warten eines Jobs zwischen Anlage und
 # Start; bei vollem Kontingent (20 Jobs gleichzeitig) waechst sie, auch wenn kein Job selbst langsamer wird.
 function Get-GateRunTiming {
     param([Parameter(Mandatory)]$Run, [object[]]$Jobs)
     $done = @($Jobs | Where-Object { $_ -and "$($_.status)" -eq 'completed' -and $_.started_at -and $_.completed_at } | ForEach-Object {
-            [pscustomobject]@{ Name = "$($_.name)"; Sec = (Get-GateSeconds $_.started_at $_.completed_at); QueueSec = (Get-GateSeconds $_.created_at $_.started_at) }
+            [pscustomobject]@{ Name = "$($_.name)"; Sec = (Get-GateSeconds $_.started_at $_.completed_at); QueueSec = (Get-GateSeconds $_.created_at $_.started_at); SetupSec = (Get-GateSetupSeconds $_) }
         })
     $longest = $done | Sort-Object Sec -Descending | Select-Object -First 1
     $start = if ($Run.run_started_at) { $Run.run_started_at } else { $Run.created_at }
@@ -44,10 +60,25 @@ function Get-GateRunTiming {
 # Urteil des Schluss-Jobs je Workflow (scripts/ci_job_budget.ps1); -ExcludeJob nimmt Jobs per Namensanfang aus (der Schluss-Job selbst).
 function Get-GateBudgetVerdict {
     param([Parameter(Mandatory)]$Timing, [double]$WarnMin = 5, [double]$FailMin = 15, [string[]]$ExcludeJob = @())
-    $jobs = @($Timing.Jobs | Where-Object { $n = $_.Name; -not @($ExcludeJob | Where-Object { $_ -and $n.StartsWith($_, [StringComparison]::Ordinal) }).Count })
+    $jobs = @(Select-GateJobs $Timing $ExcludeJob)
     [pscustomobject]@{
         Fail = @($jobs | Where-Object { $_.Sec / 60 -gt $FailMin } | Sort-Object Sec -Descending)
         Warn = @($jobs | Where-Object { $_.Sec / 60 -gt $WarnMin -and $_.Sec / 60 -le $FailMin } | Sort-Object Sec -Descending)
+    }
+}
+function Select-GateJobs($Timing, [string[]]$ExcludeJob) {
+    return @($Timing.Jobs | Where-Object { $n = $_.Name; -not @($ExcludeJob | Where-Object { $_ -and $n.StartsWith($_, [StringComparison]::Ordinal) }).Count })
+}
+
+# Wie Get-GateBudgetVerdict fuer die Setup-Zeit (Sekunden der Setup-Schritte je Job); zusaetzlich Jobs (alle) und Total (Summe s).
+function Get-GateSetupVerdict {
+    param([Parameter(Mandatory)]$Timing, [int]$WarnSec = 120, [int]$FailSec = 300, [string[]]$ExcludeJob = @())
+    $jobs = @(Select-GateJobs $Timing $ExcludeJob)
+    [pscustomobject]@{
+        Jobs  = @($jobs | Sort-Object SetupSec -Descending)
+        Total = [int](($jobs | Measure-Object SetupSec -Sum).Sum)
+        Fail  = @($jobs | Where-Object { $_.SetupSec -gt $FailSec } | Sort-Object SetupSec -Descending)
+        Warn  = @($jobs | Where-Object { $_.SetupSec -gt $WarnSec -and $_.SetupSec -le $FailSec } | Sort-Object SetupSec -Descending)
     }
 }
 

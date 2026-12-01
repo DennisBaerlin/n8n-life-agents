@@ -618,7 +618,23 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_images_test.ps1
         pass_filenames: false
-        files: ^(scripts/(ci_images|ci_hub_lint|lib/ci_images|dev/ci_images_test)\.ps1|scripts/ci/hub_mirror\.sh|\.github/|provisioning/compose/compose\.yml|.*Dockerfile)$
+        files: ^(scripts/(ci_images|ci_hub_lint|lib/ci_images|lib/ci_workflow|dev/ci_images_test)\.ps1|scripts/ci/hub_mirror\.sh|\.github/|provisioning/compose/compose\.yml|.*Dockerfile)$
+
+      - id: ci-download-lint
+        priority: 10
+        name: ci_download_lint (every CI download retries, versioned downloads and package managers come from actions/cache, prek parts cache PREK_HOME, no prek --dry-run, setup steps visible to the job budget)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ci_download_lint.ps1
+        pass_filenames: false
+        files: ^(\.github/|scripts/|tests/install/)
+
+      - id: ci-download-lint-test
+        priority: 10
+        name: ci_download_lint_test (ci_download_lint green on the tree and red per rule; no network, no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_download_lint_test.ps1
+        pass_filenames: false
+        files: ^(\.github/|scripts/ci/|scripts/ci_[^/]*\.ps1$|tests/install/|scripts/lib/(ci_workflow|gate_timing)\.ps1$|scripts/dev/ci_download_lint_test\.ps1$)
 
       - id: ci-tempo-lint
         priority: 10
@@ -930,7 +946,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_prek_shard_test.ps1
         pass_filenames: false
-        files: ^(scripts/(ci_prek_shard|dev/ci_prek_shard_test)\.ps1|\.pre-commit-config\.yaml)$
+        files: ^(scripts/(ci_prek_shard|lib/ci_retry|dev/ci_prek_shard_test)\.ps1|\.pre-commit-config\.yaml)$
 
       - id: db-test-parallel-test
         priority: 10
@@ -976,6 +992,13 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/gate_timing_test.ps1
         pass_filenames: false
         files: ^(scripts/(lib/gate_timing|dev/gate_timing_test|dev/gate_timing_report|ci_job_budget)\.ps1|\.github/workflows/(ci|free-gates|genericity)\.yml)$
+      - id: ci-download-test
+        priority: 10
+        name: ci_download_test (a program download retries HTTP 618 and gives up without a file, a cached file is not fetched again; local server only)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_download_test.ps1
+        pass_filenames: false
+        files: ^scripts/(ci_download|lib/ci_retry|dev/ci_download_test)\.ps1$
       - id: ui-text-review-stamp-test
         priority: 10
         name: ui_text_review_stamp_test (a push that changes user texts needs a lay-review stamp - forged stamps, open findings, stale report, rebuild keeps the old report, same fingerprint under PowerShell 5.1 and 7; throwaway repo, no network)

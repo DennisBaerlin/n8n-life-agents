@@ -40,7 +40,7 @@ jobs:
           if ($IsMacOS) {
             $url = & $const 'URL_MAC_ARM64'
             $team = & $const 'MAC_TEAM_ID'
-            curl --fail --location --proto '=https' --silent --show-error --output "$env:RUNNER_TEMP/Docker.dmg" $url
+            curl --fail --location --proto '=https' --silent --show-error --retry 5 --retry-all-errors --output "$env:RUNNER_TEMP/Docker.dmg" $url
             if ($LASTEXITCODE -ne 0) { throw 'Download scheiterte' }
             $mnt = "$env:RUNNER_TEMP/dmg"
             hdiutil attach -nobrowse -readonly -noautoopen -mountpoint $mnt "$env:RUNNER_TEMP/Docker.dmg" | Out-Null
@@ -56,7 +56,7 @@ jobs:
           } else {
             $url = & $const 'URL_WIN_AMD64'
             $org = & $const 'WIN_PUBLISHER_ORG'
-            Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\docker-setup.exe"
+            ./scripts/ci_download.ps1 -Url $url -OutFile "$env:RUNNER_TEMP\docker-setup.exe"
             $s = Get-AuthenticodeSignature -LiteralPath "$env:RUNNER_TEMP\docker-setup.exe"
             Write-Host "Status: $($s.Status)"; Write-Host "Subject: $($s.SignerCertificate.Subject)"
             if ($s.Status -ne 'Valid') { throw "Signatur des Originals: $($s.Status)" }

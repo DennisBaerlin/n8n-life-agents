@@ -1,6 +1,7 @@
 ﻿#Requires -Version 5.1
 # Selbsttest von scripts/ci_prek_shard.ps1: die Teile 1..n zusammen sind genau die Commit- und Voll-Haken (jeder einmal), kein Teil leer,
-# jeder Haken der Stufe manual laeuft in einem Teil oder in dem Job, den $Elsewhere nennt, ein ungueltiger Teil wirft. Braucht prek im PATH; startet keinen Haken.
+# jeder Haken der Stufe manual laeuft in einem Teil oder in dem Job, den $Elsewhere nennt, ein ungueltiger Teil wirft. Dazu: Haken mit eigener Umgebung in Teil 1,
+# kein --dry-run, -Fingerprint folgt dem Inhalt von PREK_HOME. Braucht prek im PATH; startet keinen Haken.
 # Usage:  .\scripts\dev\ci_prek_shard_test.ps1   Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -18,6 +19,31 @@ Check 'jeder Haken genau einmal' (@($all | Group-Object | Where-Object { $_.Coun
 Check 'die Teile enthalten die Commit-Haken (Stichproben aus der Konfiguration)' ((@('end-of-file-fixer', 'ps-lint', 'gate-timing-test') | Where-Object { $_ -notin $all }).Count -eq 0) ($all -join ',')
 $heavy = @('workflow-drift-test', 'privacy-review-hook-test', 'hook-autoload-lint-test', 'shellcheck', 'release-pin-guard-test', 'ps-lint')
 Check 'die sechs schwersten Haken stehen in sechs verschiedenen Teilen' (@($parts | Where-Object { @($_ | Where-Object { $_ -in $heavy }).Count -gt 1 }).Count -eq 0) (($parts | ForEach-Object { @($_ | Where-Object { $_ -in $heavy }) -join '+' }) -join ' | ')
+# Nur ein Teil installiert Umgebungen: jeder Haken mit eigener Sprache (und der Wegwerf-Repo-Test, der eine braucht) liegt in Teil 1.
+$noEnv = @('system', 'script', 'pygrep', 'fail', 'docker', 'docker_image', 'docker-image')
+$listed = @(foreach ($stage in 'pre-commit', 'manual') {
+        $hooks = (@(& prek list --hook-stage $stage --output-format json) -join "`n") | ConvertFrom-Json
+        $hooks
+    })
+$envIds = @($listed | Where-Object { $noEnv -notcontains $_.language } | ForEach-Object { $_.id }) + @('shellcheck-full-test') | Select-Object -Unique
+Check 'es gibt Haken mit eigener Umgebung (sonst prueft der naechste Fall nichts)' (@($envIds).Count -ge 5) "$(@($envIds).Count)"
+$outside = @($envIds | Where-Object { $_ -notin $parts[0] })
+Check 'alle Haken mit eigener Umgebung liegen in Teil 1' (-not $outside) ($outside -join ',')
+$src = [System.IO.File]::ReadAllText($script)
+Check 'Teile ohne --dry-run (der installiert alle Umgebungen)' ($src -notmatch '(?m)^[^#]*&\s*prek\s[^\r\n]*--dry-run') ''
+
+# Kennung des Zwischenspeichers: gleich bei gleichem Inhalt, anders, sobald eine Umgebung dazukommt.
+$prevHome = $env:PREK_HOME
+$tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('ci_prek_shard_test_' + [guid]::NewGuid().ToString('N'))
+try {
+    New-Item -ItemType Directory -Force -Path (Join-Path $tmp 'repos\a'), (Join-Path $tmp 'hooks\python-x') | Out-Null
+    $env:PREK_HOME = $tmp
+    $f1 = "$(& $script -Fingerprint)"; $f2 = "$(& $script -Fingerprint)"
+    New-Item -ItemType Directory -Force -Path (Join-Path $tmp 'hooks\node-y') | Out-Null
+    $f3 = "$(& $script -Fingerprint)"
+    Check 'Kennung stabil bei gleichem Inhalt' ($f1 -match '^[0-9a-f]{16}$' -and $f1 -eq $f2) "$f1 $f2"
+    Check 'Kennung aendert sich mit neuer Umgebung' ($f1 -ne $f3) "$f1 $f3"
+} finally { $env:PREK_HOME = $prevHome; Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 $else = (& $script -Elsewhere | Out-String) | ConvertFrom-Json
 foreach ($p in $else.PSObject.Properties) {
     Check "$($p.Name) steht in keinem Teil" ($p.Name -notin $all -and $cfg -match "id: $([regex]::Escape($p.Name))\b") ''

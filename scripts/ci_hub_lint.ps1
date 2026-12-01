@@ -23,6 +23,7 @@ function Fail($m) { Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fails
 
 $MirrorWorkflow = 'mirror-images.yml'
 . (Join-Path $PSScriptRoot 'lib\lint_allowlist.ps1')   # Ausnahmelisten aus scripts/build/<lint>_allowlist.json
+. (Join-Path $PSScriptRoot 'lib\ci_workflow.ps1')
 $OpenHubAllowed = Get-LintAllowNames 'ci_hub_lint' 'OpenHubAllowed'
 $GuardUse = './.github/actions/hub-mirror'
 # docker als Befehl, nicht docker.io, docker://, docker-ce, docker:cli.
@@ -71,20 +72,13 @@ function Test-TextUsesDocker([string]$Text) {
     return $false
 }
 
-# Block ab Zeile $i bis zur naechsten Zeile mit Einrueckung <= der von Zeile $i.
-function Get-Block([string[]]$Lines, [int]$Start) {
-    $ind = ($Lines[$Start] -replace '^(\s*).*$', '$1').Length
-    $end = $Start + 1
-    while ($end -lt $Lines.Count -and ($Lines[$end] -match '^\s*$' -or ($Lines[$end] -replace '^(\s*).*$', '$1').Length -gt $ind)) { $end++ }
-    return @($Lines[$Start..($end - 1)])
-}
 function Test-GrantsPackages([string[]]$Block) {
     for ($i = 0; $i -lt $Block.Count; $i++) {
         if ($Block[$i] -notmatch '^(\s*)permissions:\s*(\S.*)?$') { continue }
         $inline = $Matches[2]
         if ($inline -match 'write-all|read-all') { return $true }
         if ($inline) { return $false }
-        foreach ($l in (Get-Block $Block $i)) { if ($l -match '^\s+packages:\s*(read|write)\b') { return $true } }
+        foreach ($l in (Get-YamlBlock $Block $i)) { if ($l -match '^\s+packages:\s*(read|write)\b') { return $true } }
         return $false
     }
     return $null   # kein Block
@@ -107,7 +101,7 @@ foreach ($f in $ymls) {
             if ($img -notmatch '^ghcr\.io/') { Fail "${at}: Container-Abbild $img nicht von ghcr.io (GitHub startet es vor dem Spiegel-Schritt: lieber per Schritt docker run danach)" }
             $svc = $i - 1
             while ($svc -ge 0 -and ($lines[$svc] -replace '^(\s*).*$', '$1').Length -ge ($l -replace '^(\s*).*$', '$1').Length) { $svc-- }
-            if ($svc -ge 0 -and -not ((Get-Block $lines $svc) -match '^\s+credentials:')) { Fail "${at}: Container-Abbild ohne credentials: (privates Paket, GitHub laedt vor dem ersten Schritt)" }
+            if ($svc -ge 0 -and -not ((Get-YamlBlock $lines $svc) -match '^\s+credentials:')) { Fail "${at}: Container-Abbild ohne credentials: (privates Paket, GitHub laedt vor dem ersten Schritt)" }
         }
         # (C)
         if ($l -match 'uses:\s*[''"]?docker://(\S+)' -and $Matches[1] -notmatch '^ghcr\.io/') { Fail "${at}: uses: docker:// laedt von Docker Hub" }
@@ -129,36 +123,15 @@ foreach ($f in $ymls) {
     if ($rel -notlike '.github/workflows/*') { continue }
     $wfGrants = $null
     for ($i = 0; $i -lt $lines.Count; $i++) {
-        if ($lines[$i] -match '^permissions:') { $wfGrants = Test-GrantsPackages @(Get-Block $lines $i) }
+        if ($lines[$i] -match '^permissions:') { $wfGrants = Test-GrantsPackages @(Get-YamlBlock $lines $i) }
     }
-    $jobsAt = -1
-    for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^jobs:\s*(#.*)?$') { $jobsAt = $i; break } }
-    if ($jobsAt -lt 0) { continue }
-    # Einrueckung aus der Datei statt fester Zahlen: Job-Kopf = Einrueckung der ersten Zeile unter jobs:.
-    $ji = $jobsAt + 1
-    while ($ji -lt $lines.Count -and $lines[$ji] -match '^\s*(#.*)?$') { $ji++ }
-    if ($ji -ge $lines.Count) { continue }
-    $jobIndent = ($lines[$ji] -replace '^(\s*).*$', '$1').Length
-    for ($i = $jobsAt + 1; $i -lt $lines.Count; $i++) {
-        if ($lines[$i] -notmatch "^ {$jobIndent}([\w-]+):\s*(#.*)?$") { continue }
-        $job = $Matches[1]; $block = @(Get-Block $lines $i)
+    foreach ($j in @(Get-WorkflowJobBlocks $lines)) {
+        $job = $j.Name; $block = $j.Block; $steps = $j.Steps
         $text = $block -join "`n"
         $runsOn = ($block | Where-Object { $_ -match '^\s+runs-on:' } | Select-Object -First 1)
         if (-not $runsOn) { continue }   # wiederverwendeter Workflow (uses:), dort selbst geprueft
         $linux = $runsOn -match 'ubuntu' -or ($runsOn -match '\$\{\{' -and $text -match 'ubuntu')
         if (-not $linux) { continue }
-        $steps = New-Object System.Collections.Generic.List[string]
-        $stepsAt = -1
-        for ($k = 0; $k -lt $block.Count; $k++) { if ($block[$k] -match '^\s+steps:\s*(#.*)?$') { $stepsAt = $k; break } }
-        if ($stepsAt -ge 0) {
-            $item = $null; $cur = $null
-            foreach ($l in $block[($stepsAt + 1)..($block.Count - 1)]) {
-                if ($null -eq $item -and $l -match '^(\s*)- ') { $item = $Matches[1].Length }
-                if ($null -ne $item -and $l -match "^ {$item}- ") { if ($null -ne $cur) { $steps.Add($cur) }; $cur = $l }
-                elseif ($null -ne $cur) { $cur += "`n$l" }
-            }
-            if ($null -ne $cur) { $steps.Add($cur) }
-        }
         if ($steps.Count -eq 0) {
             if (Test-TextUsesDocker $text) { Fail "${rel}: Job ${job}: benutzt Docker, aber seine Schritte sind nicht lesbar (steps: mit Listen-Eintraegen erwartet)" }
             continue

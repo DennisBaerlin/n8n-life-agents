@@ -286,6 +286,7 @@
     "schedule_key": "remind_price_up",
     "cron_enable": "remind_price_up",
     "card_renderer": "on",
+    "recipient": "owner",
     "reset_sql": [
       "DELETE FROM agent.chat_prompts WHERE kind = 'price_up';",
       "DELETE FROM core.proactive_budget WHERE slot = 'price_up';",
@@ -326,6 +327,7 @@
     "schedule_key": "remind_price_up",
     "cron_enable": "remind_price_up",
     "card_renderer": "off",
+    "recipient": "owner",
     "reset_sql": [
       "DELETE FROM agent.chat_prompts WHERE kind = 'price_up';",
       "DELETE FROM core.proactive_budget WHERE slot = 'price_up';",

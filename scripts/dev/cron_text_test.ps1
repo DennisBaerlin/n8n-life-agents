@@ -202,12 +202,13 @@ try {
         Write-Host "  [$($c.id)] $($c.name)"
         $lang = if ($c.owner_lang) { [string]$c.owner_lang } else { 'ko' }
         $chat = $Recipient[[string]$c.recipient]
-        if (-not $chat) { throw "$($c.id): unbekannter recipient '$($c.recipient)'" }
         $recLang = if ([string]$c.recipient -eq 'owner') { $lang } else { 'en' }
         $errs = @(); $wfId = $null; $scnSet = $false
         $mockPort = if ($state.mock_telegram.port) { $state.mock_telegram.port } else { 8089 }
         $llmPort = if ($state.mock_llm.port) { $state.mock_llm.port } else { 8088 }
         try {
+            # im Fall-Schutz: ein Fall ohne gueltigen Empfaenger wird als dieser Fall rot, statt die Suite still abzubrechen
+            if (-not $chat) { throw "$($c.id): unbekannter recipient '$($c.recipient)'" }
             if ($c.pause_timers) { Suspend-TestTimers -Container $Container }
             if ($c.tg_fail) { Invoke-ContainerQuiet "curl -s 'http://127.0.0.1:$mockPort/__fail?method=$($c.tg_fail)'" }
             Set-OwnerLanguage -Container $Container -Code $lang

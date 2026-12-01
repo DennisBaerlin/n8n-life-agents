@@ -1080,7 +1080,7 @@ foreach ($tc in $cases) {
                 if ("$($tc.update)" -eq 'callback') {
                     # callback_query.from.id muss der gepairte Owner sein (sonst verwirft 'Callback owner?'); chat_id
                     # = callback_query.message.chat.id (die Welcome-Buttons sitzen in der Owner-Nachricht).
-                    Send-TelegramCallback $fromUid $chatId "$($tc.callback_data)"
+                    Send-TelegramCallback $fromUid $chatId "$($tc.callback_data)" "$($tc.callback_caption)"
                 } else {
                     Send-TelegramUpdate $chatId $fromUid $tc.text "$($tc.voice_file_id)" '' $tc.message_extra ($tc.from_is_bot -eq $true) | Out-Null
                 }

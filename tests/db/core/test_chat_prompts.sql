@@ -397,4 +397,26 @@ BEGIN
   RAISE NOTICE 'PASS [12 Zusatz-Knoepfe: Text- und Bild-Weg, nur plan:ask/cron_off, cron_off nur Owner, Antworten vorn]';
 END $$;
 
+-- ---------- 13) in_run: ein Tool legt im eigenen Lauf eine wartende Frage an; wartende oder offene Frage bleibt busy ----------
+DO $$
+DECLARE
+  r jsonb;
+BEGIN
+  DELETE FROM agent.chat_prompts WHERE chat_id = '111';
+  INSERT INTO agent.thinking_lease (execution_id, chat_id, expires_at) VALUES ('t_inrun', 111, now() + interval '1 minute');
+  r := core.fn_queue_package_prompt(jsonb_build_object('kind', 't_pkgkind', 'chat_id', '111', 'agent', 'agent.finance', 'options', '[]'::jsonb));
+  IF r->>'reason' IS DISTINCT FROM 'busy' THEN RAISE EXCEPTION 'FAIL [13 ohne in_run busy im Lauf]: %', r; END IF;
+  r := core.fn_queue_package_prompt(jsonb_build_object('kind', 't_pkgkind', 'chat_id', '111', 'agent', 'agent.finance', 'options', '[]'::jsonb, 'in_run', true));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [13 in_run im eigenen Lauf]: %', r; END IF;
+  -- wartende Frage -> busy, auch mit in_run
+  r := core.fn_queue_package_prompt(jsonb_build_object('kind', 't_pkgkind', 'chat_id', '111', 'agent', 'agent.finance', 'options', '[]'::jsonb, 'in_run', true));
+  IF r->>'reason' IS DISTINCT FROM 'busy' THEN RAISE EXCEPTION 'FAIL [13 in_run hinter wartender Frage]: %', r; END IF;
+  -- offene Frage -> mit in_run busy (ohne in_run wartet die neue dahinter)
+  UPDATE agent.chat_prompts SET status = 'open' WHERE chat_id = '111';
+  r := core.fn_queue_package_prompt(jsonb_build_object('kind', 't_pkgkind', 'chat_id', '111', 'agent', 'agent.finance', 'options', '[]'::jsonb, 'in_run', true));
+  IF r->>'reason' IS DISTINCT FROM 'busy' THEN RAISE EXCEPTION 'FAIL [13 in_run hinter offener Frage]: %', r; END IF;
+  DELETE FROM agent.thinking_lease WHERE execution_id = 't_inrun';
+  RAISE NOTICE 'PASS [13 in_run: eigener Lauf kein busy, wartende/offene Frage busy]';
+END $$;
+
 ROLLBACK;

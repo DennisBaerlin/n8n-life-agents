@@ -13,7 +13,7 @@
 --       an sich, open_prompt_agent in core.fn_advisor_pins). Eine einzelne offene Frage ist kein busy: die neue Zeile wartet
 --       dahinter und kommt nach deren Antwort (then 'next' bzw. am Ende des naechsten Laufs).
 --   Eingabe p: {kind, chat_id, agent, card (Karten-Spezifikation wie core.fn_render_prompt), options [{key, label_key}],
---   payload (Objekt)}. Rueckgabe {ok:true, prompt_id} | {ok:false, reason}.
+--   payload (Objekt), in_run? (true = Tool im laufenden Lauf dieses Chats: der Denk-Schalter ist kein busy, eine offene Frage schon)}. Rueckgabe {ok:true, prompt_id} | {ok:false, reason}.
 --   VOLATILE, SECURITY DEFINER, search_path gepinnt; Grant an jede <pkg>_rw in core.fn_provision_package_roles.
 --   Tests: tests/db/core/test_chat_prompts.sql, tests/db/cross/test_role_permissions.sql
 -- ============================================================
@@ -57,8 +57,12 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'invalid_chat');
     END IF;
     PERFORM pg_advisory_xact_lock(hashtext('chat_prompt:' || v_chat));
-    IF EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status = 'queued')
-       OR EXISTS (SELECT 1 FROM agent.thinking_lease t WHERE t.chat_id::text = v_chat AND t.expires_at > now())
+    -- in_run: ein Tool im laufenden Lauf dieses Chats (der Orchestrator sendet die Frage am Laufende per send_next); der eigene
+    -- Denk-Schalter zaehlt dann nicht, dafuer jede offene Frage (die neue Zeile kaeme sonst erst nach deren Antwort).
+    IF EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat
+                AND c.status IN ('queued', CASE WHEN (p->>'in_run')::boolean THEN 'open' END))
+       OR (NOT COALESCE((p->>'in_run')::boolean, false)
+           AND EXISTS (SELECT 1 FROM agent.thinking_lease t WHERE t.chat_id::text = v_chat AND t.expires_at > now()))
        OR EXISTS (SELECT 1 FROM agent.advisor_plans ap
                    WHERE ap.status = 'draft' AND ap.updated_at > core.fn_advisor_hot_since()
                      AND (ap.person_id = v_pid

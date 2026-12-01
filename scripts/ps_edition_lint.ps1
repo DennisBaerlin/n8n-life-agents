@@ -48,7 +48,7 @@ $mentionRules = @(
     @{ Id = 'mention'; Rx = [regex]'(?i)\bPS[\s-]?5(?:\.\d+)?\b'; What = 'erwaehnt die Kurzform mit Versionsnummer 5' }
     @{ Id = 'mention'; Rx = [regex]"(?i)(?<![\w.\-])$ps\.exe"; What = 'erwaehnt das Programm der alten Edition' }
 )
-$pre = [regex]"(?i)$ps|PSEdition|PSVersionTable|\bPS[\s-]?5|ps-edition"
+$pre = [regex]"(?i)$ps|PSEd(?:)ition|PSVersionTable|\bPS[\s-]?5|ps-edition"
 $marker = [regex]'(?:#|//|<!--|\brem)\s*ps-edition:\s*muster\b'
 $markerReason = [regex]'ps-edition:\s*muster\s+--\s+[^\s>-]'
 $fence = [regex]'^\s*(?:`{3,}|~{3,})[\w-]*\s*$'

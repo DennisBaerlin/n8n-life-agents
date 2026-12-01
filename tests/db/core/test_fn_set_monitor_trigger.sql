@@ -266,3 +266,37 @@ BEGIN
 END $$;
 
 ROLLBACK;
+
+-- Rhythmus-Wechsel auf Monate: next_check_at wird auf jetzt gesetzt; an einem 29.-31. wuerde der Tag auf den 28. rutschen.
+BEGIN;
+
+DO $$
+DECLARE
+  v jsonb;
+BEGIN
+  v := agent.fn_create_monitor_trigger(jsonb_build_object('domain', '__t_mon__', 'label', '__t_mon_set_m__',
+         'trigger_type', 'recurring_info', 'acquisition_method', 'none', 'check_interval', '7 days', 'action_note', 'x'));
+  IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [set-m Fixture]: %', v; END IF;
+
+  -- auf 2 Wochen wechseln: immer ok
+  v := agent.fn_set_monitor_trigger(jsonb_build_object('domain', '__t_mon__', 'label', '__t_mon_set_m__', 'check_interval', '14 days'));
+  IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [set 14 days]: %', v; END IF;
+
+  -- auf 1 Monat wechseln: an einem 29.-31. abgelehnt (Grund, Zeile unveraendert), sonst ok
+  v := agent.fn_set_monitor_trigger(jsonb_build_object('domain', '__t_mon__', 'label', '__t_mon_set_m__', 'check_interval', '1 month'));
+  IF extract(day FROM core.fn_today()) > 28 THEN
+    IF (v->>'ok')::boolean IS DISTINCT FROM false OR v->>'reason' NOT ILIKE '%monthly%1st and 28th%' THEN
+      RAISE EXCEPTION 'FAIL [set 1 month am %: erwartet abgelehnt]: %', core.fn_today(), v; END IF;
+    IF (SELECT check_interval FROM agent.monitor_triggers WHERE label = '__t_mon_set_m__') IS DISTINCT FROM interval '14 days' THEN
+      RAISE EXCEPTION 'FAIL [set 1 month: abgelehnte Aenderung hat den Rhythmus veraendert]'; END IF;
+  ELSE
+    IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [set 1 month am %: erwartet ok]: %', core.fn_today(), v; END IF;
+  END IF;
+
+  -- ohne Rhythmus-Wechsel bleibt jede andere Aenderung frei (auch an einem 29.-31.)
+  v := agent.fn_set_monitor_trigger(jsonb_build_object('domain', '__t_mon__', 'label', '__t_mon_set_m__', 'action_note', 'neu'));
+  IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [set ohne Rhythmus]: %', v; END IF;
+  RAISE NOTICE 'PASS set [Rhythmus auf Monate: nur mit Start 1.-28.]';
+END $$;
+
+ROLLBACK;

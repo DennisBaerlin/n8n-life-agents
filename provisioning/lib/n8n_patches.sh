@@ -166,8 +166,24 @@ _n8n_patch_stage_put() {
 #   Verzeichnis statt Einzeldatei: ein Unterpfad auf eine Datei lehnen Docker-Engines unter Linux ab ("readdirent … not a
 #   directory"), Docker Desktop nicht. Passt die Korrektur nicht zur Image-Fassung, liegt dort die unveraenderte Kopie des Images:
 #   der Unterpfad muss existieren (sonst startet n8n nicht), und ein dort liegender frueherer Stand wird ersetzt.
+# _n8n_patch_image_read <image-verzeichnis> <name> <stage> <fehlerdatei> — holt das Verzeichnis per n8n_image_tar nach <stage>; rc 0 =
+#   <name> liegt dort. Der erste Aufruf ist oft der erste Zugriff auf das n8n-Image ueberhaupt (`docker run` laedt es dann selbst
+#   nach); ein kurzer Fehler dabei (Registry/Spiegel, Entpacken im Docker-Daemon) liesse sonst den Korrektur-Ordner fehlen, und
+#   `up` scheiterte spaeter mit "cannot access path". Daher N8N_IMAGE_READ_TRIES Versuche mit N8N_IMAGE_READ_PAUSE s Pause;
+#   die letzte Fehlerausgabe steht in <fehlerdatei> (die Warnung nennt sie). Test: tests/mock_runtime/patch_dir_cases.sh PD-g.
+_n8n_patch_image_read() {
+  local i tries="${N8N_IMAGE_READ_TRIES:-3}" pause="${N8N_IMAGE_READ_PAUSE:-5}"
+  for ((i = 1; i <= tries; i++)); do
+    find "$3" -mindepth 1 -delete 2>/dev/null || true
+    n8n_image_tar "$1" 2>"$4" | tar -xf - -C "$3" 2>/dev/null || true
+    [ -f "$3/$2" ] && return 0
+    [ "$i" -lt "$tries" ] && sleep "$pause"
+  done
+  return 1
+}
+
 _apply_n8n_patches_compose() {
-  local id f name stage out="${N8N_PATCH_DIR:-/opt/n8n-patches}" sha dir
+  local id f name stage out="${N8N_PATCH_DIR:-/opt/n8n-patches}" sha dir errf
   install -d -m 0755 "$out"
   while IFS= read -r id; do
     [ -n "$id" ] || continue
@@ -176,11 +192,12 @@ _apply_n8n_patches_compose() {
       continue
     fi
     f="$(n8n_patch_file "$id")"; name="$(basename "$f")"
-    stage="$(mktemp -d)"
-    if ! n8n_image_tar "$(dirname "$f")" 2>/dev/null | tar -xf - -C "$stage" 2>/dev/null || [ ! -f "$stage/$name" ]; then
-      warn "n8n-Korrektur '${id}': Datei im Image nicht gefunden ($f) — n8n-Aufbau geändert? Patch prüfen ($(_n8n_patch_field "$id" 5))."
-      rm -rf "$stage"; continue
+    stage="$(mktemp -d)"; errf="$(mktemp)"
+    if ! _n8n_patch_image_read "$(dirname "$f")" "$name" "$stage" "$errf"; then
+      warn "n8n-Korrektur '${id}': Datei im Image nicht gefunden ($f; letzte Meldung: $(tail -n1 "$errf" | cut -c1-200)) — Abbild nicht lesbar oder n8n-Aufbau geändert? Patch prüfen ($(_n8n_patch_field "$id" 5))."
+      rm -rf "$stage" "$errf"; continue
     fi
+    rm -f "$errf"
     sha="$(sha256sum "$stage/$name" | cut -d' ' -f1)"
     if [ "$sha" != "$(_n8n_patch_field "$id" 3)" ]; then
       warn "n8n-Korrektur '${id}': Image-Fassung ist nicht die erwartete Original-Datei — NICHT gepatcht, n8n läuft mit dem Original ($(_n8n_patch_field "$id" 5))."

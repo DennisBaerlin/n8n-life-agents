@@ -12,8 +12,6 @@
 --     account_label, currency, min, min_date, short_date, single, buffer, has_history?, suggestion?) oder savings_funding
 --     (account_label, currency, min, min_date, runs_out_on). Marke „ins Minus“ (alert, Tiefstand < 0) bzw. „unter dem
 --     Puffer“ (warn); Umbuchen-Zeile nur mit suggestion; ohne Kontoauszug (has_history = false) ohne Puffer-Zeile.
---   Familie: finance.fn_prompt_answer_account_short(p) — answer_fn der Art account_short: die Frage hat keine Antwort-Optionen
---     (Als Text zeigen uebernimmt core.fn_answer_chat_prompt) -> {ok:false, reason:'unknown_option'}.
 --   STABLE, INVOKER, search_path gepinnt. plpgsql (late-bound).
 --   Tests: tests/db/finance/test_fn_advisor_alert_prompt.sql
 -- ============================================================
@@ -147,12 +145,3 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_advisor_alert_prompt(jsonb, text) FROM public;
-
-CREATE OR REPLACE FUNCTION finance.fn_prompt_answer_account_short(p jsonb)
-RETURNS jsonb
-LANGUAGE sql STABLE
-SET search_path = pg_catalog, pg_temp
-AS $$
-    SELECT jsonb_build_object('ok', false, 'reason', 'unknown_option');
-$$;
-REVOKE ALL ON FUNCTION finance.fn_prompt_answer_account_short(jsonb) FROM public;

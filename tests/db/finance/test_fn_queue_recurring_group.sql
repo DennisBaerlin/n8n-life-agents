@@ -86,6 +86,11 @@ BEGIN
     -- kein zweites Mal, solange die Frage wartet oder offen ist (nicht gestempelt, sondern zurueckgehalten)
     IF jsonb_array_length(finance.fn_get_recurring_suggestion_queue('{"chat_id":"7901"}')->'items') <> 0 THEN
         RAISE EXCEPTION 'FAIL [G2 zurueckgehalten]'; END IF;
+    -- G2b eine geaenderte Fassung (neuer Auszug) steht nicht mehr in der Frage -> sie kommt neu
+    UPDATE finance.import_staging SET version = version + 1 WHERE id = v_ids[2];
+    IF (SELECT array_agg((i->>'id')::int) FROM jsonb_array_elements(finance.fn_get_recurring_suggestion_queue('{"chat_id":"7901"}')->'items') i) IS DISTINCT FROM ARRAY[v_ids[2]] THEN
+        RAISE EXCEPTION 'FAIL [G2b geaenderte Fassung]'; END IF;
+    UPDATE finance.import_staging SET version = version - 1 WHERE id = v_ids[2];
     -- G9 ueberholt ohne Tipp -> die Vorschlaege kommen beim naechsten Aufruf wieder
     UPDATE agent.chat_prompts SET status = 'superseded', decided_at = now() WHERE id = v_pid;
     IF jsonb_array_length(finance.fn_get_recurring_suggestion_queue('{"chat_id":"7901"}')->'items') <> 3 THEN

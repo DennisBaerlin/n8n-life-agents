@@ -63,7 +63,7 @@
   {
     "kind": "cron_text",
     "id": "ctk22",
-    "name": "Konto knapp aus dem Waechter (ko) als Bild-Frage: Konto mit Kontoauszug faellt durch eine geplante Abbuchung unter den Puffer -> ein geschuetztes Foto (Vorlage progress) mit Was kann ich tun? (plan:ask), Plan-Hinweise abschalten, Als Text zeigen; keine Sammel-Meldung, weil der Punkt abgetrennt ist. Abtrennen, busy und Erstlauf: tests/db/core/test_fn_advisor_alert_prompts.sql",
+    "name": "Konto knapp aus dem Waechter (ko) als Bild-Frage: Konto mit Kontoauszug faellt durch eine geplante Abbuchung unter den Puffer -> ein geschuetztes Foto (Vorlage progress) mit Was kann ich tun? (plan:ask), Plan-Hinweise abschalten, Als Text zeigen; keine Sammel-Meldung, weil der Punkt abgetrennt ist. Vor dem Anlegen des Kontos merkt ein Evaluate-Lauf alle schon bestehenden Punkte des Test-Haushalts als gemeldet (sonst kaemen sie als Sammel-Meldung dazu); der Tages-Platz wird danach freigeraeumt. Abtrennen, busy und Erstlauf: tests/db/core/test_fn_advisor_alert_prompts.sql",
     "workflow": "agent.advisor.cron_drift_check",
     "schedule_key": "drift_check",
     "cron_enable": "drift_check",
@@ -79,6 +79,9 @@
     ],
     "seed_sql": [
       "INSERT INTO core.notification_state (source, key, state, last_fired_at) VALUES ('advisor:finance', '__first_run__', 'fired', now());",
+      "DELETE FROM core.proactive_budget;",
+      "SELECT core.fn_advisor_review_evaluate('finance', NULL, '{}'::jsonb);",
+      "DELETE FROM core.proactive_budget;",
       "INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('__ctkac Giro', 'cash', 'EUR', 'active', 'Musterbank');",
       "INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count, unmatched_out, unmatched_in) SELECT id, current_date - 35, current_date - 5, 0, 0, 'EUR', 0, 0, 0, 0 FROM finance.accounts WHERE name = '__ctkac Giro';",
       "INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, first_payment_date, valid_from) SELECT '__ctkac Miete', id, -250, 'month', current_date + 3, current_date + 3 FROM finance.accounts WHERE name = '__ctkac Giro';"

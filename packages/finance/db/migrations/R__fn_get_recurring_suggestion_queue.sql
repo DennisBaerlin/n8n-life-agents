@@ -47,9 +47,10 @@ BEGIN
             WHERE s.origin = 'recurring_suggestion' AND s.chat_id = v_chat AND s.status = 'staged'
               AND NOT finance.fn_recurring_suggestion_expired(s.batch_id)
               AND s.sent_version IS DISTINCT FROM s.version
-              -- steht schon in einer noch beantwortbaren Listen-Frage (finance.fn_queue_recurring_group): nicht doppelt schicken
+              -- dieselbe Fassung steht schon in einer noch beantwortbaren Listen-Frage (finance.fn_queue_recurring_group): nicht doppelt
+              -- schicken; eine geaenderte Fassung kommt neu (der alte Knopf meldet dann ueberholt)
               AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(core.fn_chat_prompt_items(v_chat, 'recurring_group')) h
-                               WHERE (h->>'id')::int = s.id)) q
+                               WHERE (h->>'id')::int = s.id AND (h->>'version')::int = s.version)) q
         ORDER BY (q.m->>'confidence' = 'sure') DESC NULLS LAST, (q.payload->>'amount')::numeric DESC, q.id
     LOOP
         IF jsonb_array_length(v_items) >= 10 THEN

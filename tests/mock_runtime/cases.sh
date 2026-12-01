@@ -2421,4 +2421,7 @@ rh_has RH.verbund-alt-kein-rueckweg "$RHG" 'KEIN RÜCKWEG'
 # ---------------------------------------------------------------------------- QS: stille Zeitgeber der Test-Installation
 . "$(dirname "${BASH_SOURCE[0]}")/quiet_schedule_cases.sh"
 
+# ---------------------------------------------------------------------------- PO: Veroeffentlichen in Aufruf-Reihenfolge (kein abgelehnter Versuch)
+. "$(dirname "${BASH_SOURCE[0]}")/publish_order_cases.sh"
+
 exit "$fails"

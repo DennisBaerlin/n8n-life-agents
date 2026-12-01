@@ -500,7 +500,7 @@ main() {
     if [ -n "${INSTALL_ENV_FILE:-}" ] && env_has_key "$INSTALL_ENV_FILE" PACKAGES_SELECTED; then
       env_remove_key "$INSTALL_ENV_FILE" PACKAGES_SELECTED
     fi
-    # Workflows, die im Core-Pass auf noch fehlende Paket-Sub-Workflows trafen (Orchestrator), jetzt aktivieren.
+    # Workflows, die ein Deploy-Pass nicht veroeffentlichen konnte (Telegram-Trigger ohne Adresse), jetzt nachholen.
     activate_inactive_workflows
   else
     _DEPLOY_SKIPPED=1

@@ -2,7 +2,7 @@
   "template": "progress",
   "lang": "ko",
   "data": {
-    "title": "Girokonto 계좌의 정기 결제 하나가 비싸졌어요",
+    "title": "🏦 Girokonto 계좌의 정기 결제 하나가 비싸졌어요",
     "headline": "+€5.00",
     "headline_note": "매월 더",
     "cells": 0,

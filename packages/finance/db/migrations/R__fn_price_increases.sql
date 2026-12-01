@@ -19,7 +19,7 @@
 --   (Textbaustein "im Monat" usw.; term = anderer Takt, "je Abbuchung").
 --   Eingabe p: {} (reserviert; Stichtag ist heute).
 --   Rueckgabe {ok:true, items:[{root_id, head_id, account_id, currency, name, amount_old, amount_new, diff, annual, per,
---   due_date, account_name, recipient_person_id}]} nach Jahreswert in EUR absteigend.
+--   due_date, account_name (Anzeigename mit Konto-Zeichen, fn_account_label), recipient_person_id}]} nach Jahreswert in EUR absteigend.
 --   Tests: tests/db/finance/test_fn_price_increases.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_price_increases(p jsonb DEFAULT '{}'::jsonb)
@@ -71,7 +71,9 @@ BEGIN
          GROUP BY c.head, c.a1, c.k
     ), cand AS (
         SELECT pr.*, rp.name, rp.account_id, rp.schedule_unit, rp.schedule_interval, rp.schedule_days_of_month,
-               a.currency, a.owner_person_id, a.name AS account_name,
+               a.currency, a.owner_person_id,
+               -- Konto immer mit seinem Zeichen (Owner-Regel): Anzeigename aus finance.fn_account_label
+               finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_name,
                (SELECT r2.id FROM finance.recurring_payments r2
                  WHERE r2.id IN (SELECT mb.member FROM members mb WHERE mb.head = pr.head) AND r2.predecessor_id IS NULL
                  ORDER BY r2.id LIMIT 1) AS root

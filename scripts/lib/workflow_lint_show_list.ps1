@@ -62,7 +62,7 @@ process.stdout.write(JSON.stringify(out));
 
 # --- Knopf-Ausgang (core.sub_mark_tapped) ---
 # (a) Logik-Test von 'Build mark' (Text samt Formatierung, Auswahl-Zeile aus dem getippten Knopf, eigene Zeile, plain,
-#     Doppeltipp ohne Knoepfe, Foto ohne q:-Knopf unveraendert, Foto einer offenen Frage ueber die Bildunterschrift, zu lang). (b) Waechter: jeder Tipp-Ast erreicht den einen Ausgang
+#     Doppeltipp ohne Knoepfe, Fotos (Bild-Karten, Frage mit Bild) ueber die Bildunterschrift, zu lang). (b) Waechter: jeder Tipp-Ast erreicht den einen Ausgang
 #     (docs/reference/packages.md *Knopf-Ausgang*); die Gegenprobe beschaedigt eine Kopie des Orchestrators und muss rot werden.
 Write-Host ""
 Write-Host "core.sub_mark_tapped (Knopf-Ausgang):"
@@ -84,7 +84,8 @@ out.plain = run({ message_json: msg(), data: 'x:ok:1', append: '', mode: 'plain'
 out.noTap = run({ message_json: msg(), data: 'x:ok:1', append: '', mode: 'choice' }, {}).html;
 out.tapStr = run({ message_json: msg(), data: 'x:ok:1', append: '', mode: 'choice' }, JSON.stringify({ line: 'Übernommen' })).html;
 out.noKb = run({ message_json: msg({ reply_markup: undefined }), data: 'x:ok:1', append: '', mode: 'choice' }).due;
-out.photo = run({ message_json: JSON.stringify({ message_id: 5, chat: { id: 42 }, caption: 'Bild', reply_markup: kb }), data: 'x:ok:1', append: '', mode: 'choice' }).due;
+const ph = run({ message_json: JSON.stringify({ message_id: 5, chat: { id: 42 }, caption: 'Bild', reply_markup: kb }), data: 'x:ok:1', append: '', mode: 'choice' });
+Object.assign(out, { photo: ph.due, photoHtml: ph.html, photoKind: ph.kind });
 const long = run({ message_json: msg({ text: 'Wort '.repeat(1000), entities: [] }), data: 'x:ok:1', append: '', mode: 'choice' }, { line: 'Übernommen' });
 Object.assign(out, { longLen: long.html.length, longEnd: long.html.endsWith('…\n\nÜbernommen'), longDue: long.due });
 out.broken = run({ message_json: 'kaputt', data: '', append: '', mode: '' }).due;
@@ -115,12 +116,13 @@ process.stdout.write(JSON.stringify(out));
     Check 'Markieren: plain und fehlende Vergangenheitsform -> nur Knoepfe weg, keine Zeile' {
         $mo -and $mo.plain -eq "<b>Teil 3 · Topf 💰</b>`n<i>Stand heute</i>" -and $mo.noTap -eq $mo.plain
     }
-    Check 'Markieren: ohne Knoepfe (Doppeltipp), Foto ohne q:-Knopf (Listen-, Kredit-Bild) oder kaputte Nachricht -> kein Edit' { $mo -and $mo.noKb -eq $false -and $mo.photo -eq $false -and $mo.broken -eq $false }
+    Check 'Markieren: ohne Knoepfe (Doppeltipp) oder kaputte Nachricht -> kein Edit' { $mo -and $mo.noKb -eq $false -and $mo.broken -eq $false }
+    Check 'Markieren: Bild-Karte (Liste, Kredit) -> Bildunterschrift + Vergangenheitsform, Knoepfe weg' { $mo -and $mo.photo -eq $true -and $mo.photoKind -eq 'caption' -and $mo.photoHtml -eq "Bild`n`nAbgebrochen &lt;x&gt;" }
     Check 'Markieren: zu langer Text <= 4096, gekuerzt, Auswahl bleibt' { $mo -and $mo.longLen -le 4096 -and $mo.longEnd -and $mo.longDue -eq $true }
     Check 'Markieren: Foto einer offenen Frage (q:-Knopf) -> Bildunterschrift samt Formatierung + Zeile, escapt' {
         $mo -and $mo.qp -eq "<b>Bild</b>-Frage &lt;1&gt;`n`n✓ Betrag geändert" -and $mo.qpKind -eq 'caption' -and $mo.qpDue -eq $true -and $mo.qpId -eq '9' -and $mo.textKind -eq 'text'
     }
-    Check 'Markieren: q:-Foto plain -> nur Knoepfe weg; ohne Knoepfe (Doppeltipp) oder anderer Knopf am Frage-Foto (Abschalten) -> kein Edit' { $mo -and $mo.qpPlain -eq '<b>Bild</b>-Frage &lt;1&gt;' -and $mo.qpPlainDue -eq $true -and $mo.qpNoKb -eq $false -and $mo.qpOff -eq $false }
+    Check 'Markieren: q:-Foto plain -> nur Knoepfe weg; ohne Knoepfe (Doppeltipp) -> kein Edit; Abschalten am Frage-Foto -> markiert' { $mo -and $mo.qpPlain -eq '<b>Bild</b>-Frage &lt;1&gt;' -and $mo.qpPlainDue -eq $true -and $mo.qpNoKb -eq $false -and $mo.qpOff -eq $true }
     Check 'Markieren: zu lange Bildunterschrift <= 1024 sichtbare Zeichen, gekuerzt, Auswahl bleibt' { $mo -and $mo.qlVis -le 1024 -and $mo.qlEnd -and $mo.qlDue -eq $true }
 } elseif ($markPath -and -not $LintNode) {
     Check 'Markieren: node lokal oder Docker verfuegbar' { $false }

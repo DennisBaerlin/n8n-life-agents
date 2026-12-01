@@ -73,6 +73,8 @@ if (!ui || !r) return { json: { pic: null } };
   // nicht als Stil in uiRender: dieselbe Bibliothek steckt in der Auslieferung der Mini-App (nur mit App-Fenster aenderbar).
   const abbr = (d) => { try { return new Date(Date.UTC(+String(d).slice(0, 4), +String(d).slice(5, 7) - 1, 1)).toLocaleDateString(ui.locale || 'en-GB', { timeZone: 'UTC', month: 'short' }).replace(/\.$/, ''); } catch (e) { return ''; } };
   const final = r.end_kind === 'final';
+  // Kreditkonto immer mit seinem Zeichen (finance.fn_account_label ueber fn_loan_runoff.account_label)
+  const name = r.account_label || r.name;
   const money = (v) => ({ kind: 'money', value: v, currency: r.currency });
   const date = { kind: 'date', value: r.last_due };
   const lender = r.lender ? { kind: 'tpl', value: 'finance.dialog.loan_end_lender', params: { lender: r.lender } } : '';
@@ -85,7 +87,7 @@ if (!ui || !r) return { json: { pic: null } };
   const eurMissing = { kind: 'money', value: missing, currency: 'EUR' };
   const month = { kind: 'month', value: r.free_from, style: 'long' };
   const pic = {
-    title: L('loan_end_pic_title', { name: r.name, lender }),
+    title: L('loan_end_pic_title', { name, lender }),
     headline: U.val(money(r.monthly_freed)),
     headline_note: L('loan_end_pic_more', { month }),
     cells: hasFields ? fields : 0, filled: hasFields ? filled : 0,
@@ -98,7 +100,7 @@ if (!ui || !r) return { json: { pic: null } };
     stamp: U.val({ kind: 'tpl', value: 'core.list.stamp', params: { date: { kind: 'date', value: $now.toFormat('yyyy-MM-dd') } } }),
   };
   const capKey = !final ? 'loan_end_cap_full' : (!freeKnown ? 'loan_end_cap_final' : (missing > 0 ? 'loan_end_cap_final_missing' : 'loan_end_cap_final_covered'));
-  const caption = L(capKey, { name: r.name, month, date, amount: money(final ? r.last_amount : r.monthly_freed), missing: eurMissing });
+  const caption = L(capKey, { name, month, date, amount: money(final ? r.last_amount : r.monthly_freed), missing: eurMissing });
   return { json: { pic, caption, lang: ui.lang || 'en', btn_text: U.t('core.list.show_text') } };
 }
 '@

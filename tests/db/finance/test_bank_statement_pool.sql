@@ -61,6 +61,13 @@ BEGIN
     IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'lump')::numeric <> 0 THEN
         RAISE EXCEPTION 'FAIL [P1c Wahl mit Anzeigename]: %', v_res;
     END IF;
+    -- Bestandsname, der selbst mit einem Zeichen beginnt: die Wahl mit genau diesem Namen gilt
+    UPDATE finance.accounts SET name = '🐷 __t_pl_ggb__' WHERE id = v_gb;
+    v_res := finance.fn_statement_prepare(v_s || '{"transfer_account": "🐷 __t_pl_ggb__"}'::jsonb);
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'lump')::numeric <> 0 THEN
+        RAISE EXCEPTION 'FAIL [P1d Wahl bei Zeichen im Namen]: %', v_res;
+    END IF;
+    UPDATE finance.accounts SET name = '__t_pl_ggb__' WHERE id = v_gb;
     -- "keins von beiden": Rest + Hinweis
     v_res := finance.fn_statement_prepare(v_s || '{"transfer_account": "none"}'::jsonb);
     IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'lump')::numeric <> -50 OR (v_res->>'pool_unassigned')::int <> 1

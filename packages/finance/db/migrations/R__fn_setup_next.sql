@@ -4,7 +4,7 @@
 --   zurueck auf den Konto-Schritt. Eingabe: chat_id, table:{rows}, historic_price (opt, Schlusskurs fuer den offenen Punkt).
 --   phase: confirm_account | cash_account | reanchor | depot | crypto_depot | positions | open_items | statement | done.
 --   RUECKGABE (einheitlich): {ok, phase, say (Anweisung an den Agenten, Englisch), ask?:{key, type, ...}, card?:{tool, params}, done?,
---   account_id, account_name, account_label (Anzeigename; auch in ask), file_id, profile, currency, bank, interest_source, notes[]/held[] (nur Broker-Profil),
+--   account_id, account_name, account_label (Anzeigename; auch im ask von confirm_account), file_id, profile, currency, bank, interest_source, notes[]/held[] (nur Broker-Profil),
 --   positions[] (phase positions), open_count (phase open_items)} | {ok:false, code:'no_open_setup', reason} | ok:false
 --   von fn_bank_export_normalize unveraendert.
 --   ask.suggested_amount = Stueck x historic_price (estimated:true, ref_price = historic_price), die fn rechnet.

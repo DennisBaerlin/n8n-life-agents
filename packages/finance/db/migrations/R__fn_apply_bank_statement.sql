@@ -92,7 +92,7 @@ DECLARE
     v_leg      NUMERIC;   -- Bein auf dem Gegenkonto einer Verrechnung mit dessen Rest (signiert)
     v_rest_after NUMERIC; -- dessen Rest danach
     v_void     JSONB;
-    v_offsets  JSONB := '[]'::jsonb;   -- Verrechnungen {account_id, account_name, account_label, amount, date, rest_after}
+    v_offsets  JSONB := '[]'::jsonb;   -- Verrechnungen {account_id, lump_tx_id, account_name, account_label, amount, date, rest_after}
 BEGIN
     v_prep := finance.fn_statement_prepare(p - 'fingerprint');
     IF (v_prep->>'ok')::boolean IS DISTINCT FROM true THEN

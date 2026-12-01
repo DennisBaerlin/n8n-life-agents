@@ -94,7 +94,7 @@
 --   Startbetrag des Gegenkontos (fn_opening_balance_reason): Stufe T/P/L mit Zeile im Startbetrag des Gegenkontos ->
 --   matched.other_in_opening (kein partner_lump, kein partner_fee, im fingerprint), apply bucht nur das Bein dieses Kontos, Gebuehr
 --   auf diesem Konto bleibt in der Gruppe; Karte statement_transfer_in_opening. Dauerauftrag -> blocked.reason partner_in_opening
---   (+ other_account_id, other_account_name), Karte statement_partner_in_opening. pending_pair auch fuer ein Einzelbein auf dem
+--   (+ other_account_id, other_account_name, other_account_label), Karte statement_partner_in_opening. pending_pair auch fuer ein Einzelbein auf dem
 --   Gegenkonto (gleiches Bein +-5 Tage, kein weiteres Transfer-Bein der Gruppe): Abgang am Stichtag, Ankunft danach zaehlt je Konto einmal.
 --   Sammelbetrag des Gegenkontos (fn_statement_partner_lump): vor jedem Transfer die Rest-Aggregate des
 --   Gegenkontos pruefen. exact -> matched.partner_lump (+ leg, book_date), Karte statement_lump_offset, apply verrechnet.
@@ -213,8 +213,8 @@ DECLARE
     v_pool_pick JSONB;                 -- gewaehlte Kandidaten einer Zeile
     v_pool     JSONB := '[]'::jsonb;   -- Pool-Treffer (kind transfer, Stufe P)
     v_pool_amb JSONB := '[]'::jsonb;   -- Pool-Zeilen ohne Zuordnung (bleiben im Rest)
-    v_learn_accts JSONB := '[]'::jsonb; -- IBAN-Lernen: [{account_id, account_name, account_number}] (Apply speichert)
-    v_learn_amb JSONB := '[]'::jsonb;   -- IBAN-Lernen ohne Annahme: [{account_number, candidates[Namen]}] (Karten-Hinweis)
+    v_learn_accts JSONB := '[]'::jsonb; -- IBAN-Lernen: [{account_id, account_name, account_label, account_number}] (Apply speichert)
+    v_learn_amb JSONB := '[]'::jsonb;   -- IBAN-Lernen ohne Annahme: [{account_number, conflict, candidates[{id, name, label}]}] (Karten-Hinweis)
     v_learn_hits JSONB := '[]'::jsonb;  -- Zeilen, die ueber eine gelernte IBAN als Transfer gebucht werden (Stufe L)
     v_holder   JSONB;                   -- Kontoinhaber des Auszugs (account_unknown) laut fn_match_household_holder
     v_tfee     NUMERIC;                 -- Gebuehr einer Auszahlungs-Zeile (Profil)
@@ -532,7 +532,7 @@ BEGIN
         IF lower(btrim(COALESCE(p->>'transfer_account', ''))) <> 'none' THEN
             SELECT c INTO v_pool_pr FROM jsonb_array_elements(v_m->'candidates') c
             WHERE NULLIF(btrim(p->>'transfer_account'), '') IS NOT NULL
-              AND finance.fn_name_matches(c->>'name', COALESCE(finance.fn_account_name_without_emoji(p->>'transfer_account'), btrim(p->>'transfer_account')), false)   -- auch als Anzeigename
+              AND (finance.fn_name_matches(c->>'name', btrim(p->>'transfer_account'), false) OR finance.fn_name_matches(c->>'name', finance.fn_account_name_without_emoji(p->>'transfer_account'), false))   -- Name oder Anzeigename
             ORDER BY (c->>'account_id')::int LIMIT 1;
             IF v_pool_pr IS NULL THEN
                 RETURN jsonb_build_object('ok', false, 'code', 'transfer_choice_required',

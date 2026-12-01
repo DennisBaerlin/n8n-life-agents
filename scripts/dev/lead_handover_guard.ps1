@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 # lead_handover_guard.ps1 -- PreToolUse-Hook fuer mcp__ccd_session__start_session: Die alte Leitung startet nie die neue (Owner-Regel
 # 01.12.2026). Sie macht nur die Uebergabe (Stand, Tagebuch, Memory); die neue Leitung startet der Owner selbst mit "du bist die
 # Leitung". Abgelehnt wird jeder Start, dessen Auftrag (prompt, background, title, name) die neue Session zur Leitung macht:

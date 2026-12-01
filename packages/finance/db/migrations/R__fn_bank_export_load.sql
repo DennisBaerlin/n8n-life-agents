@@ -7,7 +7,7 @@
 --   plpgsql (late-bound): fn_bank_export_normalize/_resolve_account liegen alphabetisch spaeter.
 --   Eingabe jsonb: {account_name (optional), table:{rows}}.
 --   Rueckgabe: Leser-Rueckgabe (rows, unknown_rows, account_types, currencies, profile, printed_balance, statement?)
---   || {account_id, account_name} | {ok:false, code, reason, ...} (Codes des Lesers bzw. des Konto-Waechters,
+--   || {account_id, account_name, account_label} | {ok:false, code, reason, ...} (Codes des Lesers bzw. des Konto-Waechters,
 --   multiple_sub_accounts + account_types). account_unknown bei printed_balance traegt opening_anchor
 --   {opening_balance, opening_balance_date, balance_verified}.
 -- ============================================================
@@ -39,6 +39,7 @@ BEGIN
             'reason', 'The export mixes several sub-accounts (' || (SELECT string_agg(x, ', ') FROM jsonb_array_elements_text(v_norm->'account_types') x)
                    || ') - ask the user to export each account on its own.');
     END IF;
-    RETURN v_norm || jsonb_build_object('account_id', (v_m->>'account_id')::int, 'account_name', v_m->>'account_name');
+    RETURN v_norm || jsonb_build_object('account_id', (v_m->>'account_id')::int, 'account_name', v_m->>'account_name',
+                                        'account_label', v_m->>'account_label');
 END;
 $$;

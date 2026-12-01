@@ -27,10 +27,10 @@ BEGIN
     r := finance.fn_statement_diff_candidates(a, jsonb_build_array(jsonb_build_object('for', 'rest', 'amount', 300)), ps, pe);
     IF jsonb_array_length(r) <> 3
        OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) x WHERE x->>'description' = 'Eroeffnungssaldo' AND (x->>'amount')::numeric = 300
-                      AND x->>'for' = 'rest' AND (x->>'same_account')::boolean AND x->>'account_name' = '__t_dc_a__'
+                      AND x->>'for' = 'rest' AND (x->>'same_account')::boolean AND x->>'account_name' = '__t_dc_a__' AND x->>'account_label' = (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = a)
                       AND (x->>'date')::date = ps + 2 AND x->>'category' = 'other' AND (x->>'transaction_id')::int IS NOT NULL)
        OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) x WHERE x->>'description' = 'am Rand')
-       OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) x WHERE x->>'description' = 'Gegenkonto am Rand' AND NOT (x->>'same_account')::boolean AND x->>'account_name' = '__t_dc_b__')
+       OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) x WHERE x->>'description' = 'Gegenkonto am Rand' AND NOT (x->>'same_account')::boolean AND x->>'account_name' = '__t_dc_b__' AND x->>'account_label' = (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = b))
        OR EXISTS (SELECT 1 FROM jsonb_array_elements(r) x WHERE x->>'description' IN ('zu spaet', 'anderer Betrag', 'gleiches Vorzeichen', 'Gegenkonto zu alt')) THEN
         RAISE EXCEPTION 'FAIL [D1 Auswahl]: %', r;
     END IF;

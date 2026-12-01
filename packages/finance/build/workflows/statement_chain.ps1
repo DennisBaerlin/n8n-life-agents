@@ -3,7 +3,7 @@
 # (finance.fn_statement_prepare) -> Karte -> Gate -> Apply statement (finance.fn_apply_bank_statement, fingerprint aus der
 # Karte) -> Return. Konsumenten: tool_reconcile_bank_statement (gedruckter Auszug per Vision) und tool_import_bank_export
 # (Bank-Export-Datei per festem Leser). Die Rohwerte ($StmtParams) liefert der Konsument; alles Rechnen + die Kartenzeilen
-# kommen aus der DB (eine Adresse). Helper-Datei ohne Build-* (Builder-Discovery liefert 0 Builder); gelesen nur in
+# kommen aus der DB (eine Adresse). Konten zeigt die Kette nur mit Anzeigename (account_label); account_name ist Tool-Eingabe. Helper-Datei ohne Build-* (Builder-Discovery liefert 0 Builder); gelesen nur in
 # Funktionskoerpern -> Ladereihenfolge egal.
 #
 # New-StatementGateChain -X <Start-x> -StmtParams <[ordered] Rohwerte fuer Build-Pg> -Title <finance.hitl.*>
@@ -29,6 +29,7 @@ function New-StatementGateChain {
         ,@('candidates', "={{ $P.candidates || [] }}", 'array')
         # Konto-Waechter (Bank-Export-Datei): erkannte Bank der Datei + das Konto, um das es geht (aus der DB, nie geraten)
         ,@('bank', "={{ $P.bank || '' }}", 'string')
+        ,@('account_label', "={{ $P.account_label || '' }}", 'string')
         ,@('account_name', "={{ $P.account_name || '' }}", 'string')
         ,@('account_number', "={{ $P.account_number || '' }}", 'string')
         ,@('difference', "={{ $P.difference === undefined || $P.difference === null ? '' : String($P.difference) }}", 'string')
@@ -49,7 +50,7 @@ function New-StatementGateChain {
     $errPrep = Build-Set 'Statement not ready' @(($X + 440), 200) $notReadyFields
 
     $summary = New-HitlSummary -Pos @(($X + 440), 0) -Title $Title `
-        -TitleParams @{ account = "$P.account_name" } -LinesExpr "($P.card_lines || [])"
+        -TitleParams @{ account = "$P.account_label" } -LinesExpr "($P.card_lines || [])"
     $reqApproval = Build-CallWorkflow 'Request Approval' @(($X + 660), 0) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').first().json.chat_id }}" })
     $ifApproved = Build-If 'Approved?' @(($X + 880), 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
@@ -68,6 +69,7 @@ function New-StatementGateChain {
     )
     $retList = @(
         ,@('ok', 'true', 'boolean')
+        ,@('account_label', "={{ $P.account_label }}", 'string')
         ,@('account_name', "={{ $P.account_name }}", 'string')
         ,@('period_start', "={{ $P.period_start }}", 'string')
         ,@('period_end', "={{ $P.period_end }}", 'string')

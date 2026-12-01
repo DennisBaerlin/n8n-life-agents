@@ -54,7 +54,7 @@
 --   nicht hat (learn_mandate / learn_iban; gespeichert erst beim Buchen).
 --   RUECKGABE: {matched:[{line_idx, stage, kind (recurring|interest|booked|transfer), recurring_payment_id, due_date,
 --   interest_period_end, transaction_id, group_id ('g:'-Treffer), other_account_id (Stufe T), tx_date, line_date, amount,
---   expected, name, side, learn_mandate, learn_iban}],
+--   expected, name, side, learn_mandate, learn_iban, label (nur Stufe T: Anzeigename des Gegenkontos)}],
 --   unmatched:[line_idx], unmatched_out, unmatched_in}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_match(p_account_id int, p_cut date, p_period_end date, p_lines jsonb)
@@ -265,6 +265,10 @@ BEGIN
                'transaction_id', p.tx_id, 'group_id', p.group_id, 'other_account_id', p.other_id,
                'tx_date', p.tx_date, 'line_date', p.d, 'amount', p.amt, 'expected', round(p.expected, 2),
                'name', p.name, 'side', p.side, 'learn_mandate', p.learn_mandate, 'learn_iban', p.learn_iban)
+               || CASE WHEN p.stage = 'T'
+                       THEN jsonb_build_object('label', (SELECT finance.fn_account_label(a.emoji, a.account_type, a.name)
+                                                         FROM finance.accounts a WHERE a.id = p.other_id))
+                       ELSE '{}'::jsonb END
              ORDER BY p.stage::text, abs(p.amt - p.expected), p.ddiff, p.idx, p.ckey), '[]'::jsonb)
     INTO v_pairs
     FROM (SELECT idx, stage::text AS stage, kind, ckey, rp_id, due, ipe, tx_id, d, amt, expected, name, side, ddiff,

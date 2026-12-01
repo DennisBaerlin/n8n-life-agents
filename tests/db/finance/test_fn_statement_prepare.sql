@@ -23,6 +23,12 @@ BEGIN
        OR (v_r->>'balance_verified')::boolean IS DISTINCT FROM true THEN
         RAISE EXCEPTION 'FAIL [already_covered + account_id + balance_verified true]: %', v_r;
     END IF;
+    UPDATE finance.accounts SET emoji = '🐷' WHERE id = v_acct;
+    v_r := finance.fn_statement_prepare(v_stmt);
+    IF v_r->>'account_name' IS DISTINCT FROM '__t_sp_giro__' OR v_r->>'account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_acct)
+       OR position('"🐷 __t_sp_giro__"' IN v_r->>'reason') = 0 THEN
+        RAISE EXCEPTION 'FAIL [already_covered nennt das Konto mit Zeichen]: %', v_r;
+    END IF;
     -- bestaetigt bis period_end (last_reconciled_at)
     UPDATE finance.accounts SET last_reconciled_at = T - 41 WHERE id = v_acct;
     v_r := finance.fn_statement_prepare(v_stmt);

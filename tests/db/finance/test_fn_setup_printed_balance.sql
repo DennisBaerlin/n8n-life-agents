@@ -69,6 +69,9 @@ BEGIN
     v_acct := (finance.fn_create_account(jsonb_build_object('name','__t_pb__','account_type','p2p','bank','Bondora','currency','EUR','opening_balance',105))->>'account_id')::int;
     v_r := finance.fn_setup_begin(jsonb_build_object('chat_id', 'pb2', 'file_id', 'f2', 'table', v_tbl));
     IF v_r->>'phase' <> 'reanchor' THEN RAISE EXCEPTION 'FAIL [B1 reanchor]: %', v_r; END IF;
+    IF v_r->>'account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_acct)
+       OR finance.fn_setup_reanchor_plan(v_acct, v_norm)->>'account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_acct) THEN
+        RAISE EXCEPTION 'FAIL [B1b Konto mit Zeichen]: %', v_r; END IF;
     v_r := finance.fn_setup_reanchor(jsonb_build_object('chat_id', 'pb2', 'table', v_tbl));
     IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (v_r->>'balance')::numeric <> 100 OR (v_r->>'opening_balance_date')::date <> ps - 1
        THEN RAISE EXCEPTION 'FAIL [B2 umgestellt]: %', v_r; END IF;
@@ -83,5 +86,20 @@ BEGIN
     IF (finance.fn_setup_reanchor_plan(v_acct, v_norm)->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL [C2 frueher]'; END IF;
     UPDATE finance.accounts SET opening_balance_date = core.fn_today() WHERE id = v_acct;
     IF (finance.fn_setup_reanchor_plan(v_acct, v_norm || '{"printed_balance":false}')->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL [C3 ohne Druck]'; END IF;
+
+    -- Konto eines anderen Mitglieds: die Rueckfrage nennt es mit Zeichen
+    INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
+    VALUES ('family', 'setup test', NULL, 'lazy', 'x', jsonb_build_object('managed_by', 'agent', 'facts', jsonb_build_object('persons', jsonb_build_array(
+        jsonb_build_object('person_id','__t_pb_a__','first_name','Alex','last_name','Muster','role','owner','birth_date','1980-01-01','telegram_user_id',7911,'language','de','as_of','2026-11-29'),
+        jsonb_build_object('person_id','__t_pb_b__','first_name','Kim','last_name','Muster','role','partner','birth_date','1982-01-01','telegram_user_id',7912,'language','de','as_of','2026-11-29')))))
+    ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata, content = excluded.content;
+    INSERT INTO agent.persons (person_id, full_name, role) VALUES ('__t_pb_b__', 'Kim Muster', 'partner') ON CONFLICT (person_id) DO NOTHING;
+    UPDATE finance.accounts SET owner_person_id = '__t_pb_b__', emoji = '🐷' WHERE id = v_acct;
+    DELETE FROM finance.setup_session WHERE cash_account_id = v_acct;
+    DELETE FROM finance.transactions WHERE account_id = v_acct;   -- sonst gilt das Konto als beruehrt, kein Setup
+    v_r := finance.fn_setup_begin(jsonb_build_object('chat_id', '7911', 'file_id', 'f9', 'table', v_tbl));
+    IF v_r->>'phase' IS DISTINCT FROM 'confirm_account' OR v_r->'ask'->>'account_label' IS DISTINCT FROM '🐷 __t_pb__'
+       OR v_r->'ask'->>'account_name' IS DISTINCT FROM '__t_pb__' THEN
+        RAISE EXCEPTION 'FAIL [D4 Rueckfrage mit Zeichen]: %', v_r; END IF;
 END $$;
 ROLLBACK;

@@ -447,78 +447,84 @@
                                                                                  },
                                                                                  {
                                                                                      "id":  "66ea053c-758e-5b57-985d-2d7b858d9dc3",
+                                                                                     "name":  "account_label",
+                                                                                     "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.account_label || \u0027\u0027 }}",
+                                                                                     "type":  "string"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "d9a804c7-80f1-5355-b773-cf699ae4f723",
                                                                                      "name":  "account_name",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.account_name || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "d9a804c7-80f1-5355-b773-cf699ae4f723",
+                                                                                     "id":  "da54bd2c-56a7-5fb1-85e3-5a4266c90210",
                                                                                      "name":  "account_number",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.account_number || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "da54bd2c-56a7-5fb1-85e3-5a4266c90210",
+                                                                                     "id":  "21738918-f49b-5972-adc6-b31459f94734",
                                                                                      "name":  "difference",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.difference === undefined || $(\u0027Prepare statement\u0027).item.json.r.difference === null ? \u0027\u0027 : String($(\u0027Prepare statement\u0027).item.json.r.difference) }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "21738918-f49b-5972-adc6-b31459f94734",
+                                                                                     "id":  "7045b497-1cbc-5aff-ae08-e64272c19292",
                                                                                      "name":  "balance_verified",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.balance_verified === true }}",
                                                                                      "type":  "boolean"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "7045b497-1cbc-5aff-ae08-e64272c19292",
+                                                                                     "id":  "2470ba7b-1f0a-5cab-97c5-cd47c530d2b2",
                                                                                      "name":  "closing_balance",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.closing_balance === undefined || $(\u0027Prepare statement\u0027).item.json.r.closing_balance === null ? \u0027\u0027 : String($(\u0027Prepare statement\u0027).item.json.r.closing_balance) }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "2470ba7b-1f0a-5cab-97c5-cd47c530d2b2",
+                                                                                     "id":  "aaedf5ef-fee1-5a90-ba3f-03280245ebe2",
                                                                                      "name":  "balance_date",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.balance_date || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "aaedf5ef-fee1-5a90-ba3f-03280245ebe2",
+                                                                                     "id":  "4365a2c7-67eb-5935-a12c-ed9c672e2542",
                                                                                      "name":  "currency",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.currency || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "4365a2c7-67eb-5935-a12c-ed9c672e2542",
+                                                                                     "id":  "9fb304f6-673e-570b-9743-cff5dbbb4e1d",
                                                                                      "name":  "owner_person",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.owner_person || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "9fb304f6-673e-570b-9743-cff5dbbb4e1d",
+                                                                                     "id":  "3bc2c979-7d7a-5d02-9f40-71f1e5122ef6",
                                                                                      "name":  "owner_joint",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.owner_joint === true }}",
                                                                                      "type":  "boolean"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "3bc2c979-7d7a-5d02-9f40-71f1e5122ef6",
+                                                                                     "id":  "16e0b411-7edc-5d01-a602-68fc1c9f287b",
                                                                                      "name":  "payment_amount",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.amount === undefined || $(\u0027Prepare statement\u0027).item.json.r.amount === null ? \u0027\u0027 : String($(\u0027Prepare statement\u0027).item.json.r.amount) }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "16e0b411-7edc-5d01-a602-68fc1c9f287b",
+                                                                                     "id":  "68a53b30-cdb0-517c-a150-37a88bfa61e7",
                                                                                      "name":  "payment_date",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.date || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "68a53b30-cdb0-517c-a150-37a88bfa61e7",
+                                                                                     "id":  "fa0ea72a-34b5-50d5-89bc-3d30cd135084",
                                                                                      "name":  "covered_until",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.covered_until || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "fa0ea72a-34b5-50d5-89bc-3d30cd135084",
+                                                                                     "id":  "912a6eed-1fa0-5dc7-b588-c53652d8d9bf",
                                                                                      "name":  "useful_from",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.useful_from || \u0027\u0027 }}",
                                                                                      "type":  "string"
@@ -545,7 +551,7 @@
                                                                                  {
                                                                                      "id":  "aa2492c9-990e-550d-8ba7-f2dad5999002",
                                                                                      "name":  "summary",
-                                                                                     "value":  "={{ ({ title: \u0027finance.hitl.reconcile_bank_statement\u0027, title_params: { account: ($(\u0027Prepare statement\u0027).item.json.r.account_name) }, lines: [  ].concat(($(\u0027Prepare statement\u0027).item.json.r.card_lines || [])).filter(Boolean) }) }}",
+                                                                                     "value":  "={{ ({ title: \u0027finance.hitl.reconcile_bank_statement\u0027, title_params: { account: ($(\u0027Prepare statement\u0027).item.json.r.account_label) }, lines: [  ].concat(($(\u0027Prepare statement\u0027).item.json.r.card_lines || [])).filter(Boolean) }) }}",
                                                                                      "type":  "object"
                                                                                  }
                                                                              ]
@@ -779,180 +785,186 @@
                                                                                  },
                                                                                  {
                                                                                      "id":  "93e76a3f-d04c-5171-9c6f-b63255127560",
+                                                                                     "name":  "account_label",
+                                                                                     "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.account_label }}",
+                                                                                     "type":  "string"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "1efe5a4f-33b0-5edb-8395-162bdbf6492c",
                                                                                      "name":  "account_name",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.account_name }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "1efe5a4f-33b0-5edb-8395-162bdbf6492c",
+                                                                                     "id":  "67207827-4bcb-5ac2-940f-4993d739a961",
                                                                                      "name":  "period_start",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.period_start }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "67207827-4bcb-5ac2-940f-4993d739a961",
+                                                                                     "id":  "8166fd8f-7723-59b9-8886-03a608fae21f",
                                                                                      "name":  "period_end",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.period_end }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "8166fd8f-7723-59b9-8886-03a608fae21f",
+                                                                                     "id":  "eb9f8acd-3db2-5e27-8058-0d23a941ea00",
                                                                                      "name":  "currency",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.currency }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "eb9f8acd-3db2-5e27-8058-0d23a941ea00",
+                                                                                     "id":  "222ad9ca-9506-5880-abd1-8e9d1a36740d",
                                                                                      "name":  "booked_count",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.booked_count }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "222ad9ca-9506-5880-abd1-8e9d1a36740d",
+                                                                                     "id":  "4320c1bc-c580-5e7c-893b-a92b9a6bfe93",
                                                                                      "name":  "transfers",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.transfers || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "4320c1bc-c580-5e7c-893b-a92b9a6bfe93",
+                                                                                     "id":  "ef11c482-675e-53df-8782-56c67c2a6532",
                                                                                      "name":  "rest_outflow",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.rest_outflow }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "ef11c482-675e-53df-8782-56c67c2a6532",
+                                                                                     "id":  "5ab15c1c-f666-5548-9035-5cbe3d945097",
                                                                                      "name":  "rest_inflow",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.rest_inflow }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "5ab15c1c-f666-5548-9035-5cbe3d945097",
+                                                                                     "id":  "56bfb20a-96aa-5960-9efe-791a82f930de",
                                                                                      "name":  "unmatched_in",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.unmatched_in }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "56bfb20a-96aa-5960-9efe-791a82f930de",
+                                                                                     "id":  "89a290be-9ff7-534a-924f-299c80fd1802",
                                                                                      "name":  "unmatched_out",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.unmatched_out }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "89a290be-9ff7-534a-924f-299c80fd1802",
+                                                                                     "id":  "f6c44134-96c1-5e70-abf1-b36493c375c8",
                                                                                      "name":  "rest_other",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.rest_other }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "f6c44134-96c1-5e70-abf1-b36493c375c8",
+                                                                                     "id":  "d30a20a8-1960-5ab3-9b79-782b0724e9db",
                                                                                      "name":  "rest_unexplained",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.rest_unexplained }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "d30a20a8-1960-5ab3-9b79-782b0724e9db",
+                                                                                     "id":  "84212c6f-e937-50c1-9461-31780cf890c0",
                                                                                      "name":  "rest_kind",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.rest_kind }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "84212c6f-e937-50c1-9461-31780cf890c0",
+                                                                                     "id":  "ed3b4d75-d9b2-52d5-b279-312dc6e11062",
                                                                                      "name":  "export_gap",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.export_gap || 0 }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "ed3b4d75-d9b2-52d5-b279-312dc6e11062",
+                                                                                     "id":  "e91034f9-d4a1-5e0f-9c85-ae925f8d6ee8",
                                                                                      "name":  "difference_candidates",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.difference_candidates || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "e91034f9-d4a1-5e0f-9c85-ae925f8d6ee8",
+                                                                                     "id":  "04ad26ff-93d9-5540-af8f-75288a247325",
                                                                                      "name":  "lump_offsets",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.lump_offsets || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "04ad26ff-93d9-5540-af8f-75288a247325",
+                                                                                     "id":  "88310e8c-93e2-5bc2-8eb2-00359174ea14",
                                                                                      "name":  "transfers_unclear",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.transfers_unclear || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "88310e8c-93e2-5bc2-8eb2-00359174ea14",
+                                                                                     "id":  "b6325b4c-1380-5a5d-9ce7-d0b5ef8baca3",
                                                                                      "name":  "pending_settled",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.pending_settled || 0 }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "b6325b4c-1380-5a5d-9ce7-d0b5ef8baca3",
+                                                                                     "id":  "2e8e66c8-1b82-5a73-93e1-816ed8a51818",
                                                                                      "name":  "iban_learned",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.learned_accounts || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "2e8e66c8-1b82-5a73-93e1-816ed8a51818",
+                                                                                     "id":  "60b98503-375c-5eb5-963a-c9ee38248024",
                                                                                      "name":  "iban_ambiguous",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.iban_ambiguous || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "60b98503-375c-5eb5-963a-c9ee38248024",
+                                                                                     "id":  "c64cc5c3-4ec3-5aa2-8706-78c6267b9a11",
                                                                                      "name":  "difference_before_period",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.drift_amount }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "c64cc5c3-4ec3-5aa2-8706-78c6267b9a11",
+                                                                                     "id":  "4ec43417-2f93-5ad7-be56-b942692b30ad",
                                                                                      "name":  "skipped_payments",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.skipped_occurrences }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "4ec43417-2f93-5ad7-be56-b942692b30ad",
+                                                                                     "id":  "f19a53ca-380b-5fa0-971e-b3c1ae704170",
                                                                                      "name":  "plan_adjusted",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.plan_adjusted || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "f19a53ca-380b-5fa0-971e-b3c1ae704170",
+                                                                                     "id":  "e64b4c70-2d95-5e27-935e-dc70ddbc0c37",
                                                                                      "name":  "savings_plan_estimated",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.savings_plan_estimated || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "e64b4c70-2d95-5e27-935e-dc70ddbc0c37",
+                                                                                     "id":  "3f7f1560-c21f-5ccd-b6d1-f785494594a9",
                                                                                      "name":  "unknown_direct_debits",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.unknown_mandates || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "3f7f1560-c21f-5ccd-b6d1-f785494594a9",
+                                                                                     "id":  "64b9c7c2-696f-5b35-9885-b18d1c1aa04e",
                                                                                      "name":  "balance_after",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.balance_after }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "64b9c7c2-696f-5b35-9885-b18d1c1aa04e",
+                                                                                     "id":  "096c564d-a769-5d33-ac43-7adf52e6069a",
                                                                                      "name":  "balance_at_period_end",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.balance_at_period_end }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "096c564d-a769-5d33-ac43-7adf52e6069a",
+                                                                                     "id":  "ceda563b-1115-5fa4-b117-1b868cf2ae33",
                                                                                      "name":  "after_period",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.after_period || 0 }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "ceda563b-1115-5fa4-b117-1b868cf2ae33",
+                                                                                     "id":  "c81f949a-524d-56bf-8d58-4b2d67a7c6b9",
                                                                                      "name":  "outlook",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.outlook || {} }}",
                                                                                      "type":  "object"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "c81f949a-524d-56bf-8d58-4b2d67a7c6b9",
+                                                                                     "id":  "71d4cfb4-b2c1-5a03-8b9c-21f5dbc02fa1",
                                                                                      "name":  "statements_due",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.statements_due || [] }}",
                                                                                      "type":  "array"
@@ -1072,84 +1084,90 @@
                                                                                  },
                                                                                  {
                                                                                      "id":  "9f1dd15a-9daf-5f9c-8b03-480a104002c9",
+                                                                                     "name":  "account_label",
+                                                                                     "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.account_label || \u0027\u0027 }}",
+                                                                                     "type":  "string"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "de4a63df-085e-562f-894a-f80d916a15e1",
                                                                                      "name":  "account_name",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.account_name || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "de4a63df-085e-562f-894a-f80d916a15e1",
+                                                                                     "id":  "594700be-a6c5-527f-8c29-c88eb5252bd8",
                                                                                      "name":  "account_number",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.account_number || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "594700be-a6c5-527f-8c29-c88eb5252bd8",
+                                                                                     "id":  "8238930d-543e-59fb-982b-75acdaeadb3c",
                                                                                      "name":  "difference",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.difference === undefined || $(\u0027Prepare statement\u0027).item.json.r.difference === null ? \u0027\u0027 : String($(\u0027Prepare statement\u0027).item.json.r.difference) }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "8238930d-543e-59fb-982b-75acdaeadb3c",
+                                                                                     "id":  "199b8a3a-f5f1-53ba-8854-ccb93c2b9733",
                                                                                      "name":  "balance_verified",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.balance_verified === true }}",
                                                                                      "type":  "boolean"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "199b8a3a-f5f1-53ba-8854-ccb93c2b9733",
+                                                                                     "id":  "95c520bf-b119-5a05-8a5d-5343d47d5088",
                                                                                      "name":  "closing_balance",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.closing_balance === undefined || $(\u0027Prepare statement\u0027).item.json.r.closing_balance === null ? \u0027\u0027 : String($(\u0027Prepare statement\u0027).item.json.r.closing_balance) }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "95c520bf-b119-5a05-8a5d-5343d47d5088",
+                                                                                     "id":  "16839a27-c38b-5ae5-a4a3-305d370f7f95",
                                                                                      "name":  "balance_date",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.balance_date || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "16839a27-c38b-5ae5-a4a3-305d370f7f95",
+                                                                                     "id":  "b7962e96-17bd-51cc-8026-7de719f49dc4",
                                                                                      "name":  "currency",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.currency || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "b7962e96-17bd-51cc-8026-7de719f49dc4",
+                                                                                     "id":  "fa4db2b3-6e0c-5647-8e56-63159a5b5983",
                                                                                      "name":  "owner_person",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.owner_person || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "fa4db2b3-6e0c-5647-8e56-63159a5b5983",
+                                                                                     "id":  "94c9675a-1475-599c-b9c8-71063956a4a8",
                                                                                      "name":  "owner_joint",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.owner_joint === true }}",
                                                                                      "type":  "boolean"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "94c9675a-1475-599c-b9c8-71063956a4a8",
+                                                                                     "id":  "8230383e-caaf-57e5-bb43-2c923702590e",
                                                                                      "name":  "payment_amount",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.amount === undefined || $(\u0027Prepare statement\u0027).item.json.r.amount === null ? \u0027\u0027 : String($(\u0027Prepare statement\u0027).item.json.r.amount) }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "8230383e-caaf-57e5-bb43-2c923702590e",
+                                                                                     "id":  "03af2b58-be82-5566-b1a8-6785010877ce",
                                                                                      "name":  "payment_date",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.date || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "03af2b58-be82-5566-b1a8-6785010877ce",
+                                                                                     "id":  "58b273c3-2f66-523a-b104-c847c1a18fd0",
                                                                                      "name":  "covered_until",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.covered_until || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "58b273c3-2f66-523a-b104-c847c1a18fd0",
+                                                                                     "id":  "7db5c9cd-b1e8-57ed-900a-bf2b4c5306b0",
                                                                                      "name":  "useful_from",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.useful_from || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "7db5c9cd-b1e8-57ed-900a-bf2b4c5306b0",
+                                                                                     "id":  "77cae146-a797-5ef3-95ec-48ec9323b53d",
                                                                                      "name":  "recurring",
                                                                                      "value":  "={{ $(\u0027Stage recurring\u0027).item.json.r || {} }}",
                                                                                      "type":  "object"
@@ -1239,186 +1257,192 @@
                                                                                  },
                                                                                  {
                                                                                      "id":  "349f9838-4baa-506f-8fdc-a1cf4ce317c3",
+                                                                                     "name":  "account_label",
+                                                                                     "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.account_label }}",
+                                                                                     "type":  "string"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "090466b4-2226-52c9-a2de-32c3d2a00718",
                                                                                      "name":  "account_name",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.account_name }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "090466b4-2226-52c9-a2de-32c3d2a00718",
+                                                                                     "id":  "8683e09b-3ce8-54f7-9a3d-844db6cbbda2",
                                                                                      "name":  "period_start",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.period_start }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "8683e09b-3ce8-54f7-9a3d-844db6cbbda2",
+                                                                                     "id":  "45299784-93f0-56ca-be23-b3094a277fc6",
                                                                                      "name":  "period_end",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.period_end }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "45299784-93f0-56ca-be23-b3094a277fc6",
+                                                                                     "id":  "c74c262a-81ec-58ef-a01e-3f76658fc334",
                                                                                      "name":  "currency",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.currency }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "c74c262a-81ec-58ef-a01e-3f76658fc334",
+                                                                                     "id":  "310a3fa8-2fe5-57aa-90aa-2e165db4a580",
                                                                                      "name":  "booked_count",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.booked_count }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "310a3fa8-2fe5-57aa-90aa-2e165db4a580",
+                                                                                     "id":  "cb452132-56f2-5959-8402-4b4ba883c778",
                                                                                      "name":  "transfers",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.transfers || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "cb452132-56f2-5959-8402-4b4ba883c778",
+                                                                                     "id":  "48e53ce5-9c7b-55f8-a9fd-9439e8acf252",
                                                                                      "name":  "rest_outflow",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.rest_outflow }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "48e53ce5-9c7b-55f8-a9fd-9439e8acf252",
+                                                                                     "id":  "272d66fa-ccd5-56c3-91c3-46d79e1ad6e5",
                                                                                      "name":  "rest_inflow",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.rest_inflow }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "272d66fa-ccd5-56c3-91c3-46d79e1ad6e5",
+                                                                                     "id":  "86588711-418e-5819-9736-e4c59125b721",
                                                                                      "name":  "unmatched_in",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.unmatched_in }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "86588711-418e-5819-9736-e4c59125b721",
+                                                                                     "id":  "109a6030-793c-54de-b271-cc8f45ce3e62",
                                                                                      "name":  "unmatched_out",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.unmatched_out }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "109a6030-793c-54de-b271-cc8f45ce3e62",
+                                                                                     "id":  "2b7a2118-5a6f-5cb1-a92e-02e70eb3c1f5",
                                                                                      "name":  "rest_other",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.rest_other }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "2b7a2118-5a6f-5cb1-a92e-02e70eb3c1f5",
+                                                                                     "id":  "92e17405-b15b-5534-9c88-23a16d1ca58c",
                                                                                      "name":  "rest_unexplained",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.rest_unexplained }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "92e17405-b15b-5534-9c88-23a16d1ca58c",
+                                                                                     "id":  "3ee723c7-fe01-591a-9154-8703fd14a69f",
                                                                                      "name":  "rest_kind",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.rest_kind }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "3ee723c7-fe01-591a-9154-8703fd14a69f",
+                                                                                     "id":  "8e629ad7-64d3-53bb-a3d4-a05279376a30",
                                                                                      "name":  "export_gap",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.export_gap || 0 }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "8e629ad7-64d3-53bb-a3d4-a05279376a30",
+                                                                                     "id":  "1b1b6fe7-992a-560b-8ebe-b1f5e8b0343a",
                                                                                      "name":  "difference_candidates",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.difference_candidates || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "1b1b6fe7-992a-560b-8ebe-b1f5e8b0343a",
+                                                                                     "id":  "7a5bf128-2708-5810-b52c-f7d34a604543",
                                                                                      "name":  "lump_offsets",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.lump_offsets || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "7a5bf128-2708-5810-b52c-f7d34a604543",
+                                                                                     "id":  "7c95bbb5-5b0f-5560-9a04-b7e84333c12e",
                                                                                      "name":  "transfers_unclear",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.transfers_unclear || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "7c95bbb5-5b0f-5560-9a04-b7e84333c12e",
+                                                                                     "id":  "69ff43eb-6633-5152-9f6b-49023d6b5173",
                                                                                      "name":  "pending_settled",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.pending_settled || 0 }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "69ff43eb-6633-5152-9f6b-49023d6b5173",
+                                                                                     "id":  "085536c8-8b8e-55bc-884e-a38c3ada6083",
                                                                                      "name":  "iban_learned",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.learned_accounts || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "085536c8-8b8e-55bc-884e-a38c3ada6083",
+                                                                                     "id":  "134c6410-31bd-56ad-871a-20cc5c28c38f",
                                                                                      "name":  "iban_ambiguous",
                                                                                      "value":  "={{ $(\u0027Prepare statement\u0027).item.json.r.iban_ambiguous || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "134c6410-31bd-56ad-871a-20cc5c28c38f",
+                                                                                     "id":  "339fbf80-739c-516f-be65-2ebdbcff476e",
                                                                                      "name":  "difference_before_period",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.drift_amount }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "339fbf80-739c-516f-be65-2ebdbcff476e",
+                                                                                     "id":  "e7543fe8-8116-5b98-baca-59d5261e88e6",
                                                                                      "name":  "skipped_payments",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.skipped_occurrences }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "e7543fe8-8116-5b98-baca-59d5261e88e6",
+                                                                                     "id":  "13a97114-8c58-5b1d-b6d9-1899c5360314",
                                                                                      "name":  "plan_adjusted",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.plan_adjusted || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "13a97114-8c58-5b1d-b6d9-1899c5360314",
+                                                                                     "id":  "997109b8-6ee2-5128-9986-e97a0c243d57",
                                                                                      "name":  "savings_plan_estimated",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.savings_plan_estimated || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "997109b8-6ee2-5128-9986-e97a0c243d57",
+                                                                                     "id":  "b247c293-db2d-556b-bd84-c18f097e8d88",
                                                                                      "name":  "unknown_direct_debits",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.unknown_mandates || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "b247c293-db2d-556b-bd84-c18f097e8d88",
+                                                                                     "id":  "e0147948-1851-57fc-882a-a3223cf58b00",
                                                                                      "name":  "balance_after",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.balance_after }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "e0147948-1851-57fc-882a-a3223cf58b00",
+                                                                                     "id":  "53923630-3d37-54a9-99c7-ef83b278535f",
                                                                                      "name":  "balance_at_period_end",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.balance_at_period_end }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "53923630-3d37-54a9-99c7-ef83b278535f",
+                                                                                     "id":  "bb3f8935-35db-54e5-b240-f8ff139adfa4",
                                                                                      "name":  "after_period",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.after_period || 0 }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "bb3f8935-35db-54e5-b240-f8ff139adfa4",
+                                                                                     "id":  "324f772d-dd71-5548-abc3-16cfbb79917f",
                                                                                      "name":  "outlook",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.outlook || {} }}",
                                                                                      "type":  "object"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "324f772d-dd71-5548-abc3-16cfbb79917f",
+                                                                                     "id":  "64aacbe5-4fdb-514d-b2cb-e64aaaab2b79",
                                                                                      "name":  "statements_due",
                                                                                      "value":  "={{ $(\u0027Apply statement\u0027).item.json.r.statements_due || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "64aacbe5-4fdb-514d-b2cb-e64aaaab2b79",
+                                                                                     "id":  "e9ea18ad-4624-537d-8293-b9fcd9dbeadc",
                                                                                      "name":  "recurring",
                                                                                      "value":  "={{ $(\u0027Stage after check\u0027).item.json.r || {} }}",
                                                                                      "type":  "object"
@@ -1440,7 +1464,7 @@
                   },
                   {
                       "parameters":  {
-                                         "content":  "## DB-Automatik\n**Monats-Check: Kontoauszug -\u003e eine Karte -\u003e Buchung (Einzelumsätze werden nicht gespeichert)**\n\nList files -\u003e Fetch telegram file je Datei (Core-Baustein) -\u003e Collect files -\u003e Claude-Vision (model.vision_extract, Denk-Tiefe mittel, JSON-Schema) liest alle Dateien gemeinsam, NUR gedruckte Rohwerte: Konto-IBAN, Kontoinhaber, Zeitraum, Anfangs-/Endstand, alle Zeilen. Mehrere Dateien, die nicht EIN Auszug sind (Feld groups): several_documents mit den Gruppen, keine Karte, der Agent ruft je Gruppe neu auf. Doppelt fotografierte Buchungen fängt die Saldo-Probe. Shape statement prüft is_statement (Depotauszug/Police -\u003e tool_extract_finance_document; ein Bank-Export (CSV/Excel) geht an tool_import_bank_export). Ab Prepare statement die geteilte Monats-Check-Kette (statement_chain.ps1, gleich in tool_import_bank_export) = finance.fn_statement_prepare: Konto per IBAN (unbekannt -\u003e account_unknown + Kandidaten + gedruckte IBAN, bei stimmender Saldo-Probe auch Endsaldo + Stichtag, bei passendem Kontoinhaber der Inhaber-Vorschlag owner_person/owner_joint; bestehendes Konto -\u003e der Agent ruft mit account_name erneut; neues Konto -\u003e tool_create_account mit dieser IBAN und dem Endsaldo zum Stichtag, der Auszug wird danach nicht mehr eingespielt), Saldo-Probe Anfang + Zeilen = Ende (sonst balance_check_failed, nichts wird geschrieben), Zuordnung zu den erwarteten Zahlungen (Stufe 0/A/B), Rest, Kartenzeilen, fingerprint. Ein Transfer, der schon im Rest des Gegenkontos steckt, wird dort verrechnet; ist das unklar, wird keiner gebucht (fn_statement_partner_lump, kein Raten). Karte (Zeilen kommen fertig strukturiert aus der DB) -\u003e Gate -\u003e Apply statement = finance.fn_apply_bank_statement. Rückgabe: Rest als Saldo plus getrennte offene Ein- und Ausgänge, Buchungen mit gleichem Betrag wie eine Abweichung (difference_candidates), bei already_covered das Datum, ab dem ein Auszug weiterhilft. PRIVACY: Kontoauszüge nur über die bezahlte Anthropic-API.",
+                                         "content":  "## DB-Automatik\n**Monats-Check: Kontoauszug -\u003e eine Karte -\u003e Buchung (Einzelumsätze werden nicht gespeichert)**\n\nList files -\u003e Fetch telegram file je Datei (Core-Baustein) -\u003e Collect files -\u003e Claude-Vision (model.vision_extract, Denk-Tiefe mittel, JSON-Schema) liest alle Dateien gemeinsam, NUR gedruckte Rohwerte: Konto-IBAN, Kontoinhaber, Zeitraum, Anfangs-/Endstand, alle Zeilen. Mehrere Dateien, die nicht EIN Auszug sind (Feld groups): several_documents mit den Gruppen, keine Karte, der Agent ruft je Gruppe neu auf. Doppelt fotografierte Buchungen fängt die Saldo-Probe. Shape statement prüft is_statement (Depotauszug/Police -\u003e tool_extract_finance_document; ein Bank-Export (CSV/Excel) geht an tool_import_bank_export). Ab Prepare statement die geteilte Monats-Check-Kette (statement_chain.ps1, gleich in tool_import_bank_export) = finance.fn_statement_prepare: Konto per IBAN (unbekannt -\u003e account_unknown + Kandidaten + gedruckte IBAN, bei stimmender Saldo-Probe auch Endsaldo + Stichtag, bei passendem Kontoinhaber der Inhaber-Vorschlag owner_person/owner_joint; bestehendes Konto -\u003e der Agent ruft mit account_name erneut; neues Konto -\u003e tool_create_account mit dieser IBAN und dem Endsaldo zum Stichtag, der Auszug wird danach nicht mehr eingespielt), Saldo-Probe Anfang + Zeilen = Ende (sonst balance_check_failed, nichts wird geschrieben), Zuordnung zu den erwarteten Zahlungen (Stufe 0/A/B), Rest, Kartenzeilen, fingerprint. Kartentitel, Zeilen, Notizen und Rückgabe nennen jedes Konto mit seinem Anzeigenamen (account_label bzw. label, Zeichen + Name); der Name bleibt Tool-Eingabe, das Zeichen geht nicht in den fingerprint ein. Ein Transfer, der schon im Rest des Gegenkontos steckt, wird dort verrechnet; ist das unklar, wird keiner gebucht (fn_statement_partner_lump, kein Raten). Karte (Zeilen kommen fertig strukturiert aus der DB) -\u003e Gate -\u003e Apply statement = finance.fn_apply_bank_statement. Rückgabe: Rest als Saldo plus getrennte offene Ein- und Ausgänge, Buchungen mit gleichem Betrag wie eine Abweichung (difference_candidates), bei already_covered das Datum, ab dem ein Auszug weiterhilft. PRIVACY: Kontoauszüge nur über die bezahlte Anthropic-API.",
                                          "height":  360,
                                          "width":  560,
                                          "color":  4

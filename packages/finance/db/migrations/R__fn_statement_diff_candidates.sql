@@ -6,7 +6,8 @@
 --   p_from/p_to = Zeitraum des Auszugs, p_exclude = Buchungen, die der Auszug schon belegt. Gleiches Konto: |amount| = |Ziel|,
 --   Datum bis p_to+5. Andere eigene Konten: umgekehrtes Vorzeichen, Datum im Zeitraum +-5 Tage. Je Ziel hoechstens 3, gleiches
 --   Konto zuerst, juengste zuerst.
---   RUECKGABE: [{for, transaction_id, date, amount, category, description, account_name, same_account}] (nie NULL).
+--   RUECKGABE: [{for, transaction_id, date, amount, category, description, account_name, account_label (Anzeigename),
+--   same_account}] (nie NULL).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_diff_candidates(p_account int, p_targets jsonb, p_from date, p_to date, p_exclude int[] DEFAULT '{}')
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
@@ -20,11 +21,13 @@ BEGIN
         ORDER BY abs(z.amt), z.o
     )
     SELECT COALESCE(jsonb_agg(jsonb_build_object('for', c.f, 'transaction_id', c.id, 'date', c.transaction_date, 'amount', c.amount,
-               'category', c.category, 'description', c.description, 'account_name', c.account_name, 'same_account', c.same)
+               'category', c.category, 'description', c.description, 'account_name', c.account_name,
+               'account_label', c.account_label, 'same_account', c.same)
                ORDER BY c.f, c.rn), '[]'::jsonb)
     INTO v_res
     FROM (
         SELECT tg.f, t.id, t.transaction_date, t.amount, t.category::text AS category, t.description, a.name AS account_name,
+               finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label,
                t.account_id = p_account AS same,
                row_number() OVER (PARTITION BY tg.f ORDER BY (t.account_id = p_account) DESC, t.transaction_date DESC, t.id DESC) AS rn
         FROM tg

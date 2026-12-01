@@ -7,13 +7,14 @@
 --   fuer ein erneutes Einspielen frei). Bewusst nicht: eine gelernte Kontonummer und Plan-Anpassungen (eigene
 --   Stammdaten-Aenderungen; Korrektur ueber set_account / set_recurring_payment).
 --   Void-Schutz: liegt ein Transfer-Bein dieses Auszugs auf einem anderen Konto, das an dessen Datum schon abgeglichen
---   ist (dessen Auszug kam danach), -> {ok:false, code:'partner_reconciled', account} ohne Write (erst dort zuruecknehmen).
+--   ist (dessen Auszug kam danach), -> {ok:false, code:'partner_reconciled', account, account_label} ohne Write (erst dort
+--   zuruecknehmen).
 --   Eine Bein-Verschiebung an der Monatsgrenze (moved_legs) bleibt bestehen (Datum innerhalb der eigenen Gruppe).
 --   Eine Verrechnung mit dem Rest eines Gegenkontos (apply, partner_lump): das Gegenbein liegt in dessen bestaetigtem Zeitraum,
 --   der Schutz greift also, bis dessen Auszug zurueck ist; dabei faellt der geminderte Rest weg, nichts ist wiederherzustellen.
 --   Eingabe jsonb: account_id.
 --   RUECKGABE: {ok:true, voided_tx_count, period_start, period_end, restored_last_reconciled_at}
---   | {ok:false, code?, account?, reason}: kein importierter Auszug; Saldo danach erneut bestaetigt
+--   | {ok:false, code?, account?, account_label?, reason}: kein importierter Auszug; Saldo danach erneut bestaetigt
 --   (last_reconciled_at <> period_end); code partner_reconciled; Ablehnung von fn_void_transaction.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_void_bank_statement(p jsonb)
@@ -26,6 +27,7 @@ DECLARE
     v_r     JSONB;
     v_n     INT := 0;
     v_partner TEXT;
+    v_partner_label TEXT;
 BEGIN
     PERFORM 1 FROM finance.account_balances WHERE account_id = v_acct FOR UPDATE;
     SELECT * INTO v_s FROM finance.bank_statements WHERE account_id = v_acct ORDER BY period_end DESC LIMIT 1;
@@ -40,16 +42,16 @@ BEGIN
     END IF;
     -- Void-Schutz (Bank-Import-Modul): ein Transfer-Bein dieses Auszugs auf einem anderen Konto, das an dessen Datum
     -- schon abgeglichen ist, steckt in dessen bestaetigtem Stand -> Loeschen wuerde ihn still falsch machen.
-    SELECT a.name INTO v_partner
+    SELECT a.name, finance.fn_account_label(a.emoji, a.account_type, a.name) INTO v_partner, v_partner_label
     FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id
     WHERE t.account_id <> v_acct
       AND t.bank_statement_id = v_s.id   -- apply stempelt jedes Bein seiner Gruppen
       AND finance.fn_reconciled_reason(t.account_id, t.transaction_date) IS NOT NULL
     ORDER BY a.name LIMIT 1;
     IF v_partner IS NOT NULL THEN
-        RETURN jsonb_build_object('ok', false, 'code', 'partner_reconciled', 'account', v_partner,
-            'reason', 'This statement booked a transfer with "' || v_partner || '", whose balance was confirmed afterwards - '
-                   || 'take back the latest statement of "' || v_partner || '" first.');
+        RETURN jsonb_build_object('ok', false, 'code', 'partner_reconciled', 'account', v_partner, 'account_label', v_partner_label,
+            'reason', 'This statement booked a transfer with "' || v_partner_label || '", whose balance was confirmed afterwards - '
+                   || 'take back the latest statement of "' || v_partner_label || '" first.');
     END IF;
 
     BEGIN

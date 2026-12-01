@@ -190,7 +190,8 @@ BEGIN
        OR jsonb_array_length(v_prep->'blocked') <> 0 THEN
         RAISE EXCEPTION 'FAIL [S1b Vorschau: Treffer statt Unterwegs]: %', v_prep->'matched';
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c WHERE c->>'value' = 'finance.note.statement_lump_offset')
+    IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c WHERE c->>'value' = 'finance.note.statement_lump_offset'
+                   AND c->'params'->>'account' = (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = b))
        OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c WHERE c->>'label' = 'finance.label.statement_in_transit') THEN
         RAISE EXCEPTION 'FAIL [S1c Karte]: %', v_prep->'card_lines';
     END IF;
@@ -211,6 +212,8 @@ BEGIN
     END IF;
     -- Rueckgabe: je Verrechnung Konto, Betrag, Datum, Rest und Saldo danach; transfers[] markiert sie
     IF jsonb_array_length(v_app->'lump_offsets') <> 1 OR v_app->'lump_offsets'->0->>'account_name' <> nb
+       OR v_app->'lump_offsets'->0->>'account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = b)
+       OR v_app->'transfers'->0->>'account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = b)
        OR (v_app->'lump_offsets'->0->>'amount')::numeric <> 100 OR (v_app->'lump_offsets'->0->>'date')::date <> pe
        OR (v_app->'lump_offsets'->0->>'rest_after')::numeric <> 0 OR (v_app->'lump_offsets'->0->>'balance_after')::numeric <> 1100
        OR (v_app->'transfers'->0->>'from_lump')::boolean IS DISTINCT FROM true
@@ -256,13 +259,15 @@ BEGIN
     v_sa := pg_temp.stmt(na, ps, pe, 1000, jsonb_build_array(pg_temp.line(ps + 3, -100, ib)));
     v_prep := finance.fn_statement_prepare(v_sa);
     IF v_prep->'blocked'->0->>'reason' IS DISTINCT FROM 'partner_lump_possible' OR jsonb_array_length(v_prep->'matched') <> 0
-       OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c WHERE c->>'value' = 'finance.note.statement_partner_lump_possible') THEN
+       OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c WHERE c->>'value' = 'finance.note.statement_partner_lump_possible'
+                      AND c->'params'->>'account' = (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = b)) THEN
         RAISE EXCEPTION 'FAIL [S4a Vorschau]: %', v_prep;
     END IF;
     v_app := finance.fn_apply_bank_statement(v_sa || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
     IF pg_temp.bal(a) <> 900 OR pg_temp.bal(b) <> 1100
        OR EXISTS (SELECT 1 FROM finance.transactions WHERE account_id IN (a, b) AND category = 'transfer')
        OR jsonb_array_length(v_app->'transfers_unclear') <> 1 OR v_app->'transfers_unclear'->0->>'account_name' <> nb
+       OR v_app->'transfers_unclear'->0->>'account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = b)
        OR (v_app->'transfers_unclear'->0->>'amount')::numeric <> -100 OR (v_app->'transfers_unclear'->0->>'date')::date <> ps + 3
        OR jsonb_array_length(v_app->'lump_offsets') <> 0 THEN
         RAISE EXCEPTION 'FAIL [S4b nichts gebucht, Fall gemeldet]: %', v_app;
@@ -364,6 +369,11 @@ BEGIN
     END IF;
     v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', a));
     IF v_res->>'code' IS DISTINCT FROM 'partner_reconciled' THEN RAISE EXCEPTION 'FAIL [S11b A gesperrt]: %', v_res; END IF;
+    IF v_res->>'account' IS DISTINCT FROM nb
+       OR v_res->>'account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = b)
+       OR position((v_res->>'account_label') IN v_res->>'reason') = 0 THEN
+        RAISE EXCEPTION 'FAIL [S11b2 Gegenkonto mit Zeichen]: %', v_res;
+    END IF;
     v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', b));
     IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.bal(b) <> 1100 THEN RAISE EXCEPTION 'FAIL [S11c B zurueck]: %', v_res; END IF;
     -- B erneut: trifft die Gruppe ueber Stufe 0, kein Rest

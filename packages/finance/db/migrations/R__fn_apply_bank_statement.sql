@@ -29,7 +29,7 @@
 --   Rueckgabe-Vertrag: booked_count = neue Buchungs-Vorgaenge dieses Abgleichs, je einer:
 --   jeder matched-Treffer (Dauerauftrag, Sparplan, Zins, Transfer inkl. seines Gebuehr-Beins), jede nachgebuchte Gebuehr
 --   (fee_add), Zinskorrektur, Altkredit-Rueckfluesse; nicht: Trades (trades_by_kind), Drift, Rest, Trade-Steuern,
---   Umdatierungen. transfers[] = jede neu oder schon gebuchte Transfer-Gruppe dieses Auszugs {account_name (Gegenkonto),
+--   Umdatierungen. transfers[] = jede neu oder schon gebuchte Transfer-Gruppe dieses Auszugs {account_name (Gegenkonto), account_label,
 --   amount (Transfer-Bein dieses Kontos, signiert), fee (Gebuehr-Beine der Gruppe + fee_add, 0 = keine), fee_account
 --   (this|partner|null), date (Zeilendatum), already_booked}. rest_outflow/rest_inflow = der Rest (lump) ohne
 --   pending_settled nach Richtung, Netto-Differenz (eines ist 0) - ein positiver Rest ist ein ungeklaerter Eingang, nie
@@ -42,13 +42,13 @@
 --   Sammelbetrag des Gegenkontos (Prepare, fn_statement_partner_lump): matched.partner_lump -> Transfer ueber book_date, Bein dieses
 --   Kontos aufs Zeilendatum, Gegenbein auf offset_date (im bestaetigten Zeitraum), Rest dort um das Bein gemindert (am Ende 0 ->
 --   ueber fn_void_transaction weg), bei source open auch unmatched_in/_out + oneoff_out dieses Auszugs. lump_offsets[{account_name,
---   amount, date, rest_after, balance_after}], transfers[].from_lump; transfers_unclear[{account_name, amount, date}] =
+--   account_label, amount, date, rest_after, balance_after}], transfers[].from_lump; transfers_unclear[{account_name, account_label, amount, date}] =
 --   blocked.partner_lump_possible (kein Transfer, beide Staende wie auf ihren Auszuegen).
 --   Startbetrag des Gegenkontos (Prepare, matched.other_in_opening): fn_book_transfer mit skip_opening_leg bucht nur das Bein dieses
 --   Kontos, die Gruppe haengt daran (auch die Gebuehr), transfers[].account_name kommt dann aus der Zuordnung, transfers[].other_in_opening = true. export_gap = Luecke
 --   App-Stand/Export (nur Datei mit App-Stand, sonst NULL).
 --   Rueckgabe: {ok:true, statement_id, booked_count, transfers[], rest_outflow, rest_inflow, unmatched_in, unmatched_out, rest_other, rest_unexplained, rest_kind, export_gap, difference_candidates[], lump_offsets[], transfers_unclear[], pending_settled, trades_blocked[], export_unknown[], booked_tx_ids[], drift_amount, lump_amount, skipped_occurrences, redated_count,
---   learned_keys, learned_accounts[{account_id, account_name, account_number}] (IBAN-Lernen der Prepare, per fn_set_account
+--   learned_keys, learned_accounts[{account_id, account_name, account_label, account_number}] (IBAN-Lernen der Prepare, per fn_set_account
 --   gespeichert; gesperrt wie die Transfer-Gegenkonten), plan_adjusted[], savings_plan_estimated[], unknown_mandates[], balance_after,
 --   nur Datei-Import (source file, beim gedruckten Auszug NULL: dort waere es die eingegebene Endzahl): balance_at_period_end
 --   (= closing_balance der Prepare, Stand am period_end), after_period (Summe der Datei-Zeilen nach period_end,
@@ -57,7 +57,7 @@
 --   trades_by_kind {buy|sell|dividend: {count, amount (Betrag laut Export inkl. Gebuehr, signiert; einbehaltene Steuer ist
 --   eine eigene Buchung und fehlt darin)}, reward: {count, names[] (Muenzen, ohne Geld)}}
 --   (die gebuchten Trades je Art),
---   statements_due [{name, covered_until|null}] (= finance.fn_statements_due nach diesem Abgleich, Reihenfolge wie dort;
+--   statements_due [{name, label, covered_until|null}] (= finance.fn_statements_due nach diesem Abgleich, Reihenfolge wie dort;
 --   null = nie abgeglichen)} | {ok:false, code?, reason}
 --   (code stale_preview | booking_failed, sonst ok:false der Prepare unveraendert)
 --   Tests: tests/db/finance/test_bank_statement.sql
@@ -92,7 +92,7 @@ DECLARE
     v_leg      NUMERIC;   -- Bein auf dem Gegenkonto einer Verrechnung mit dessen Rest (signiert)
     v_rest_after NUMERIC; -- dessen Rest danach
     v_void     JSONB;
-    v_offsets  JSONB := '[]'::jsonb;   -- Verrechnungen {account_id, account_name, amount, date, rest_after}
+    v_offsets  JSONB := '[]'::jsonb;   -- Verrechnungen {account_id, account_name, account_label, amount, date, rest_after}
 BEGIN
     v_prep := finance.fn_statement_prepare(p - 'fingerprint');
     IF (v_prep->>'ok')::boolean IS DISTINCT FROM true THEN
@@ -197,7 +197,7 @@ BEGIN
                     END IF;
                     v_offsets := v_offsets || jsonb_build_object('account_id', (v_m->>'other_account_id')::int,
                                      'lump_tx_id', (v_m->'partner_lump'->>'lump_tx_id')::int,
-                                     'account_name', v_m->>'name', 'amount', abs(v_leg),
+                                     'account_name', v_m->>'name', 'account_label', v_m->>'label', 'amount', abs(v_leg),
                                      'date', v_m->'partner_lump'->>'offset_date', 'rest_after', v_rest_after);
                 END IF;
                 -- Gebuehr der Auszahlung (Profil) in derselben Gruppe (ein Write = ein Void): fee = Bein auf DIESEM Konto
@@ -231,7 +231,7 @@ BEGIN
             END IF;
             IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN
                 RAISE EXCEPTION USING ERRCODE = 'FN001',
-                    MESSAGE = COALESCE(v_m->>'name', 'payment') || ': ' || COALESCE(v_r->>'reason', 'booking refused');
+                    MESSAGE = COALESCE(v_m->>'label', v_m->>'name', 'payment') || ': ' || COALESCE(v_r->>'reason', 'booking refused');
             END IF;
             v_ids := v_ids || ARRAY_REMOVE(ARRAY[NULLIF(v_r->>'transaction_id', '')::int, NULLIF(v_r->>'debit_tx_id', '')::int,
                                                  NULLIF(v_r->>'credit_tx_id', '')::int, NULLIF(v_r->>'buy_tx_id', '')::int], NULL);
@@ -240,7 +240,7 @@ BEGIN
                 v_tg := v_tg || jsonb_build_object('g', (SELECT group_id FROM finance.transactions
                                                          WHERE id = COALESCE((v_r->>'debit_tx_id')::int, (v_r->>'credit_tx_id')::int)),
                                                    'd', v_m->>'line_date', 'b', false, 'fa', 0, 'l', v_m ? 'partner_lump',
-                                                   'n', CASE WHEN v_m ? 'other_in_opening' THEN v_m->>'name' END, 'o', v_m ? 'other_in_opening');
+                                                   'n', CASE WHEN v_m ? 'other_in_opening' THEN v_m->>'name' END, 'nl', CASE WHEN v_m ? 'other_in_opening' THEN v_m->>'label' END, 'o', v_m ? 'other_in_opening');
             END IF;
             IF v_m->>'kind' = 'savings_plan' AND COALESCE((v_m->>'shares_estimated')::boolean, true) THEN
                 UPDATE finance.transactions SET shares_estimated = true WHERE id = (v_r->>'buy_tx_id')::int;
@@ -441,9 +441,7 @@ BEGIN
                'd', e->>'line_date', 'b', true, 'fa', COALESCE((e->>'fee_add')::numeric, 0))), '[]'::jsonb)
     INTO v_tg FROM jsonb_array_elements(v_prep->'already_booked') e;
     SELECT COALESCE(jsonb_agg(jsonb_build_object(
-               'account_name', COALESCE((SELECT a.name FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id
-                                WHERE t.group_id = (g->>'g')::uuid AND t.account_id <> v_acct AND t.category::text = 'transfer'
-                                ORDER BY t.id LIMIT 1), g->>'n'),
+               'account_name', COALESCE(pa.name, g->>'n'), 'account_label', COALESCE(pa.label, g->>'nl'),
                'amount', s.amt,
                'fee', s.fee + (g->>'fa')::numeric,
                'fee_account', CASE WHEN (g->>'fa')::numeric > 0 OR s.fee_here THEN 'this' WHEN s.fee > 0 THEN 'partner' END,
@@ -459,6 +457,8 @@ BEGIN
                                COALESCE(-sum(t.amount) FILTER (WHERE t.category::text = 'fee'), 0) AS fee,
                                COALESCE(bool_or(t.account_id = v_acct AND t.category::text = 'fee'), false) AS fee_here
                         FROM finance.transactions t WHERE t.group_id = (g->>'g')::uuid) s
+    LEFT JOIN LATERAL (SELECT a.name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS label FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id
+                       WHERE t.group_id = (g->>'g')::uuid AND t.account_id <> v_acct AND t.category::text = 'transfer' ORDER BY t.id LIMIT 1) pa ON true
     WHERE g->>'g' IS NOT NULL AND s.amt IS NOT NULL;
     v_lump := COALESCE((v_final->>'difference')::numeric, 0);
     v_settled := COALESCE((v_prep->>'pending_settled')::numeric, 0);
@@ -482,7 +482,7 @@ BEGIN
         'lump_offsets', (SELECT COALESCE(jsonb_agg((o - 'account_id' - 'lump_tx_id') || jsonb_build_object('balance_after',
                              (SELECT balance FROM finance.account_balances b WHERE b.account_id = (o->>'account_id')::int))), '[]'::jsonb)
                          FROM jsonb_array_elements(v_offsets) o),
-        'transfers_unclear', (SELECT COALESCE(jsonb_agg(jsonb_build_object('account_name', m->>'name',
+        'transfers_unclear', (SELECT COALESCE(jsonb_agg(jsonb_build_object('account_name', m->>'name', 'account_label', m->>'label',
                                   'amount', (m->>'amount')::numeric, 'date', (m->>'line_date')::date)
                                   ORDER BY (m->>'line_idx')::int), '[]'::jsonb)
                               FROM jsonb_array_elements(v_prep->'blocked') m WHERE m->>'reason' = 'partner_lump_possible'),
@@ -517,7 +517,7 @@ BEGIN
             FROM (SELECT x->>'kind' AS k, (x->>'amount')::numeric AS amt, COALESCE(x->>'name', x->>'symbol') AS nm
                   FROM jsonb_array_elements(COALESCE(v_prep->'trades', '[]'::jsonb)) x) t),
         -- nach dem Buchen gelesen: last_reconciled_at dieses Kontos ist schon neu
-        'statements_due', (SELECT COALESCE(jsonb_agg(jsonb_build_object('name', e->>'name', 'covered_until', e->'covered_until')
+        'statements_due', (SELECT COALESCE(jsonb_agg(jsonb_build_object('name', e->>'name', 'label', e->>'label', 'covered_until', e->'covered_until')
                                                      ORDER BY o), '[]'::jsonb)
                            FROM jsonb_array_elements(finance.fn_statements_due()->'accounts') WITH ORDINALITY d(e, o)));
 END;

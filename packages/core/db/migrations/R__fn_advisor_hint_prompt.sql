@@ -11,6 +11,7 @@
 --   Hinweis kommt in einem Gespraech nur einmal). Karte: Warnzeile text_key mit params (amount -> core.fn_fmt_money,
 --   date -> core.fn_ui_date in der Sprache des Chats), Knoepfe now/later; nennt eine offene Vormerkung das Konto (pending_entry)
 --   enter/later (das Eintragen behebt die Luecke).
+--   Liefert der Hinweis ein Feld picture (Bild-Spezifikation des Pakets), traegt die Karte es; Unterschrift = die Warnzeile.
 --   Rueckgabe die id der neuen Zeile (status queued; der Aufrufer oeffnet sie) oder NULL.
 --   Familie: core.fn_prompt_answer_hint(p {prompt, key, chat_id, lang}) = answer_fn der Art hint, Zeile nach dem Tipp =
 --     Vergangenheitsform des Knopfs (core.prompt.button.<…>_done in lang): now -> continue mit festem Auftrag an den Berater;
@@ -94,7 +95,9 @@ BEGIN
         END IF;
         INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, plan_id, ord, status, card, options, payload)
         VALUES (p_chat_id, v_pid, r.advisor_agent, 'hint', v_plan, 1, 'queued',
-                jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('kind', 'warning', 'key', v_h->>'text_key', 'params', v_par))),
+                jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('kind', 'warning', 'key', v_h->>'text_key', 'params', v_par)))
+                || CASE WHEN jsonb_typeof(v_h->'picture') = 'object' THEN jsonb_build_object('picture', (v_h->'picture')
+                       || jsonb_build_object('caption', jsonb_build_object('key', v_h->>'text_key', 'params', v_par))) ELSE '{}'::jsonb END,
                 CASE WHEN COALESCE((v_h->>'pending_entry')::boolean, false)
                      THEN '[{"key":"enter","label_key":"core.prompt.button.enter_now"},{"key":"later","label_key":"core.prompt.button.later"}]'::jsonb
                      ELSE '[{"key":"now","label_key":"core.prompt.button.clear_now"},{"key":"later","label_key":"core.prompt.button.later"}]'::jsonb END,

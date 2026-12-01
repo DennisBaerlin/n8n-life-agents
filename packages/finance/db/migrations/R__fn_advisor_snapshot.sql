@@ -22,7 +22,7 @@
 --   everyday_provisional nur an Geld-Konten), networth, savings_plans, standing_orders, loans, insurances, pensions,
 --   pension_outlook, real_estate, goals (+ goal_status), depot_risk (fn_savings_goal_derisk_status je Ziel im Fenster:
 --   Rat, Entscheidung accepted/acceptance_expired, letzter Check), depot_holdings, depot_performance, warnings (Eintraege von
---   finance.fn_advisor_hints mit key + class, ohne Kartenfelder text_key/params; ohne monthly_check und ohne die mit Merker
+--   finance.fn_advisor_hints mit key + class, ohne Kartenfelder text_key/params/picture; ohne monthly_check und ohne die mit Merker
 --   "spaeter" (core.fn_advisor_hint_state); bei offenem Finanz-Entwurf nur class urgent und zusaetzlich das Objekt hints_held
 --   {entry, after_plan, monthly_check} mit den Zaehlwerten des Rests),
 --   open_handoffs (im Plan-Gespraech vereinbart, noch nicht eingetragen: {kind, text, topic, section_key, status, open_since} aus core.fn_advisor_open_handoffs; eine Warnung kann genau daher kommen);
@@ -101,7 +101,7 @@ BEGIN
         'depot_performance', (SELECT COALESCE(jsonb_agg(to_jsonb(v) - v_drop ORDER BY v.is_total, v.account_id), '[]'::jsonb)
                                 FROM finance.depot_performance v),
         -- Was das Modell nicht sieht, kann es nicht ansprechen: darum filtert die DB, nicht der Prompt.
-        'warnings', (SELECT COALESCE(jsonb_agg(h.e - 'text_key' - 'params' ORDER BY h.n), '[]'::jsonb)
+        'warnings', (SELECT COALESCE(jsonb_agg(h.e - 'text_key' - 'params' - 'picture' ORDER BY h.n), '[]'::jsonb)
                        FROM jsonb_array_elements(v_hints) WITH ORDINALITY AS h(e, n)
                       WHERE NOT (v_state->'deferred' ? (h.e->>'key')) AND h.e->>'class' <> 'monthly_check'
                         AND (NOT v_draft OR h.e->>'class' = 'urgent')))

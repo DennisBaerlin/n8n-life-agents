@@ -66,6 +66,11 @@ BEGIN
      OR NOT (v @> jsonb_build_array(jsonb_build_object('key', v_kfund, 'class', 'after_plan')))
      OR NOT (v @> jsonb_build_array(jsonb_build_object('key', 'statement_stale:' || v_hist, 'class', 'monthly_check'))) THEN
     RAISE EXCEPTION 'FAIL [1 Klassen]: %', v; END IF;
+  -- Bild fuer Konto knapp und Sparkonto-Deckung, keins fuer den veralteten Auszug
+  IF (SELECT e->'picture'->>'template' FROM jsonb_array_elements(v) e WHERE e->>'key' = v_klow) IS DISTINCT FROM 'progress'
+     OR (SELECT e->'picture'->'data'->'title'->>'value' FROM jsonb_array_elements(v) e WHERE e->>'key' = v_kfund) IS DISTINCT FROM 'finance.account_short.pic_title_funding'
+     OR EXISTS (SELECT 1 FROM jsonb_array_elements(v) e WHERE e->>'kind' = 'statement_stale' AND e ? 'picture') THEN
+    RAISE EXCEPTION 'FAIL [1 Bild]: %', v; END IF;
   -- eine offene Vormerkung nennt das Konto -> der Hinweis gehoert zum Eintragen
   INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, payload, text)
   VALUES ('finance', 'finance', 'erika', 'wealth_building', 'savings_plan', '{"plan":"__hint_fund_plan__","account":"__hint_fund__"}', 'Sparplan anpassen');
@@ -77,7 +82,8 @@ BEGIN
   v := finance.fn_advisor_snapshot();
   IF NOT (v->'warnings' @> jsonb_build_array(jsonb_build_object('key', v_klow, 'class', 'urgent', 'kind', 'account_coverage')))
      OR NOT (v->'warnings' @> jsonb_build_array(jsonb_build_object('key', v_kfund, 'class', 'entry')))
-     OR v->'warnings' @? '$[*] ? (@.class == "monthly_check")' OR v ? 'hints_held' THEN
+     OR v->'warnings' @? '$[*] ? (@.class == "monthly_check")' OR v ? 'hints_held'
+     OR v->'warnings' @? '$[*] ? (exists (@.picture))' THEN
     RAISE EXCEPTION 'FAIL [2 ohne Entwurf]: %', v->'warnings'; END IF;
   r := agent.fn_advisor_save_section(jsonb_build_object('domain','finance','chat_id','111','section_key','household_basics',
          'topic','Haushalt','section_content','Haushalt laut Daten bestätigt.'));
@@ -103,6 +109,10 @@ BEGIN
     RAISE EXCEPTION 'FAIL [3 Hinweis-Karte]: %', r; END IF;
   v_id := (r->>'prompt_id')::bigint;
   IF (SELECT payload->>'key' FROM agent.chat_prompts WHERE id = v_id) <> v_klow THEN RAISE EXCEPTION 'FAIL [3 key]'; END IF;
+  -- die Hinweis-Karte traegt das Bild; Unterschrift = die Warnzeile; dieselben Antwort-Knoepfe, kein Abschalt-Knopf
+  IF r->'picture'->>'template' IS DISTINCT FROM 'progress' OR r->'picture'->>'caption' IS DISTINCT FROM r->'card'->'lines'->0->>'text'
+     OR (r->'picture'->'buttons_extra')::text LIKE '%cron_off%' OR (SELECT count(*) FROM jsonb_array_elements(r->'buttons') x, jsonb_array_elements(x) b) <> 2 THEN
+    RAISE EXCEPTION 'FAIL [3 Hinweis mit Bild]: %', r; END IF;
   r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:later', v_id), 'chat_id','111','chat_type','private'));
   IF (r->>'ok')::boolean IS NOT TRUE OR r->>'then' <> 'none' THEN RAISE EXCEPTION 'FAIL [3 spaeter]: %', r; END IF;
   IF finance.fn_advisor_snapshot()->'warnings' @? '$[*] ? (@.class == "urgent")' THEN

@@ -18,7 +18,8 @@
 --     aus account_funding_overview (Deckungs-Konten jeder Art); statement_stale {account, account_label, statement_age_days}
 --     (aktive Geld-Konten). Jeder Eintrag zusaetzlich kind (account_coverage|savings_funding|statement_stale),
 --     key ('<kind>:<account_id>', fest fuer den Merker "spaeter"), class, pending_entry (eine offene Vormerkung nennt das Konto),
---     text_key + params fuer die Hinweis-Karte ({account, amount, currency, date}; bei statement_stale nur {account}) (Betrag = groesste Luecke bzw. tiefster Stand, Datum = Problem-Datum).
+--     text_key + params fuer die Hinweis-Karte ({account, amount, currency, date}; bei statement_stale nur {account}) (Betrag = groesste Luecke bzw. tiefster Stand, Datum = Problem-Datum);
+--     picture (account_coverage, savings_funding) = Bild-Spezifikation aus finance.fn_account_short_picture (typisierte Werte).
 --   Eingabe p_domain (Domaene der Vormerkungen, Default finance). Rueckgabe jsonb-Array (Reihenfolge: coverage, funding,
 --   stale; je Konto-id). INVOKER (finance_ro liest alle Quellen, core nur ueber Fenster), plpgsql (late-bound).
 --   Tests: tests/db/finance/test_fn_advisor_hints.sql, tests/db/finance/test_fn_advisor_snapshot.sql
@@ -42,7 +43,7 @@ BEGIN
                    'lowest_balance', (j.o->>'min_projected')::numeric, 'lowest_on', (j.o->>'min_date')::date,
                    'has_history', (j.o->>'has_history')::boolean,
                    'due_soon', finance.fn_warning_due_soon(s.day),
-                   'text_key', 'finance.hint.account_short',
+                   'text_key', 'finance.hint.account_short', 'picture', finance.fn_account_short_picture('account_coverage', finance.fn_account_short_values(j.o)),
                    'params', jsonb_build_object('account', finance.fn_account_label(a.emoji, a.account_type, a.name),
                        'amount', greatest(-(j.o->>'min_projected')::numeric, COALESCE((j.o->>'shortfall')::numeric, 0)),
                        'currency', a.currency, 'date', s.day)) AS e
@@ -61,7 +62,7 @@ BEGIN
                    'currency', f.currency, 'state', f.state,
                    'runs_out_on', f.runs_out_on, 'lowest_balance', f.min_projected, 'lowest_on', f.min_date,
                    'due_soon', finance.fn_warning_due_soon(LEAST(f.runs_out_on, f.min_date)),
-                   'text_key', 'finance.hint.funding_runs_out',
+                   'text_key', 'finance.hint.funding_runs_out', 'picture', finance.fn_account_short_picture('savings_funding', jsonb_build_object('account_label', (SELECT finance.fn_account_label(x.emoji, x.account_type, x.name) FROM finance.accounts x WHERE x.id = f.account_id), 'currency', f.currency, 'min', f.min_projected, 'min_date', f.min_date, 'runs_out_on', f.runs_out_on)),
                    'params', jsonb_build_object('account', (SELECT finance.fn_account_label(x.emoji, x.account_type, x.name) FROM finance.accounts x WHERE x.id = f.account_id),
                        'amount', greatest(-f.min_projected, 0), 'currency', f.currency, 'date', LEAST(f.runs_out_on, f.min_date)))
               FROM finance.account_funding_overview f

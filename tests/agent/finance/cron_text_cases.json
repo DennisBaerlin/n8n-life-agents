@@ -314,7 +314,7 @@
       "core.list.show_text",
       "core.reminders.btn_off"
     ],
-    "expect_photos": {"count": 1, "texts": 0, "data": ["q:"]},
+    "expect_photos": {"count": 1, "texts": 0, "data": ["q:", "q:", "q:", "cron_off:remind_price_up"]},
     "expect_sql": [
       {"sql": "SELECT n.status FROM finance.price_up_notices n JOIN finance.recurring_payments r ON r.id = n.root_id WHERE r.name = '__ctfpu Beispiel-Fitness'", "expect": "asked"}
     ]

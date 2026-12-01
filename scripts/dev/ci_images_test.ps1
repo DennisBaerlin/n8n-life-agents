@@ -138,8 +138,62 @@ foreach ($c in $cases) {
 }
 Remove-Item -Recurse -Force $fx
 
+# Selbst gebautes Test-Abbild (db_test -Date): Name aus dem Inhalt, gebaut nur wenn er im Spiegel fehlt. -Mirror/-Check laufen
+# gegen Funktions-Attrappen von crane und docker (real-path-test: Workflow mirror-images.yml, danach die Jobs db-<tag>).
+Write-Host 'Selbst gebautes Abbild:'
+$pin = "postgres:17@$D"
+function Get-Img([string]$Docker, [string]$Pin) {
+    Write-Fx 'tests/util/faketime.Dockerfile' $Docker
+    Write-Fx 'provisioning/compose/compose.yml' "x-images:`n  postgres: &img_postgres $Pin`n"
+    Get-DbTestFaketimeImage -RepoRoot $fx
+}
+if (Test-Path $fx) { Remove-Item -Recurse -Force $fx }
+$df = 'ARG BASE=postgres:17' + "`nFROM `${BASE}`n"
+$a = Get-Img "${df}RUN y`n" $pin
+Check 'Basis ist der postgres-Pin des Verbunds' ($a.Base -eq $pin) "$($a.Base)"
+Check 'Tag aus dem Inhalt' ($a.Tag -match '^src-[0-9a-f]{12}$') "$($a.Tag)"
+Check 'CRLF = LF' ((Get-Img "${df}RUN y`n".Replace("`n", "`r`n") $pin).Tag -eq $a.Tag) ''
+Check 'geaenderte Datei = neuer Tag' ((Get-Img "${df}RUN z`n" $pin).Tag -ne $a.Tag) ''
+Check 'neuer Basis-Pin = neuer Tag' ((Get-Img "${df}RUN y`n" "postgres:17@$E").Tag -ne $a.Tag) ''
+$a = Get-Img "${df}RUN y`n" $pin
+
+$script = Join-Path $repo 'scripts\ci_images.ps1'
+$log = Join-Path $fx 'calls.log'
+$stubs = Join-Path $fx 'stubs.ps1'
+$dest = "ghcr.io/o/mirror/$($a.MirrorRepo):$($a.Tag)"
+Write-Fx 'stubs.ps1' @'
+param($Script, $Mode, $Root, $Log, $Present)
+$global:have = @{}
+foreach ($t in '17', ('17-pin-' + ('a' * 12))) { $global:have["ghcr.io/o/mirror/library/postgres:$t"] = 'sha256:' + ('a' * 64) }
+if ($Present) { $global:have[$Present] = 'sha256:' + ('c' * 64) }
+function global:crane { $global:LASTEXITCODE = 1; if ($args[0] -eq 'digest' -and $global:have.ContainsKey($args[1])) { $global:LASTEXITCODE = 0; $global:have[$args[1]] } }
+function global:docker { Add-Content $Log ($args -join ' '); if ($args[0] -eq 'push') { $global:have[$args[1]] = 'sha256:' + ('c' * 64) }; $global:LASTEXITCODE = 0 }
+$p = @{ Owner = 'o'; Root = $Root }; $p[$Mode] = $true
+& $Script @p
+exit $LASTEXITCODE
+'@
+function Invoke-Mirror([string]$Mode, [string]$Present = '') {
+    if (Test-Path $log) { Remove-Item $log }
+    $ErrorActionPreference = 'Continue'
+    $out = (& $shell -NoProfile -ExecutionPolicy Bypass -File $stubs $script $Mode $fx $log $Present 2>&1 | Out-String); $code = $LASTEXITCODE
+    $calls = if (Test-Path $log) { [System.IO.File]::ReadAllText($log) } else { '' }
+    return [pscustomobject]@{ Code = $code; Out = $out; Calls = $calls }
+}
+$r = Invoke-Mirror 'Mirror'
+Check 'Mirror, Tag fehlt: baut mit der Basis aus dem Spiegel und pusht' ($r.Code -eq 0 -and $r.Calls -match [regex]::Escape("BASE=ghcr.io/o/mirror/library/postgres@$D") -and
+    $r.Calls -match [regex]::Escape("push $dest")) "$($r.Out.Trim()) | $($r.Calls)"
+$r = Invoke-Mirror 'Mirror' $dest
+Check 'Mirror, Tag da: kein Bau' ($r.Code -eq 0 -and $r.Calls -eq '') "$($r.Out.Trim()) | $($r.Calls)"
+$r = Invoke-Mirror 'Check'
+Check 'Check, Tag fehlt: rot, ohne zu bauen' ($r.Code -eq 1 -and $r.Calls -eq '' -and $r.Out -match [regex]::Escape($dest)) "$($r.Code) $($r.Out.Trim())"
+$r = Invoke-Mirror 'Check' $dest
+Check 'Check, Tag da: gruen' ($r.Code -eq 0) $r.Out.Trim()
+Remove-Item -Recurse -Force $fx
+
 Write-Host 'Echter Baum:'
-$all = @(Get-CiForeignImages -Root $repo)
+$real = try { Get-DbTestFaketimeImage -RepoRoot $repo } catch { $null }
+Check 'Test-Abbild aufloesbar, Basis mit Digest' ($real -and $real.Base -match '^postgres:17@sha256:[0-9a-f]{64}$') "$($real.Base)"
+$all =@(Get-CiForeignImages -Root $repo)
 $compose = [System.IO.File]::ReadAllText((Join-Path $repo 'provisioning/compose/compose.yml'), $u8)
 $xi = @([regex]::Matches($compose, '(?m)^  \w+: &img_\w+ ([a-z][^\s$]+@sha256:[0-9a-f]{64})\s*$') | ForEach-Object { $_.Groups[1].Value })
 Check 'compose.yml hat Hub-Abbilder' ($xi.Count -ge 5) "$($xi.Count)"

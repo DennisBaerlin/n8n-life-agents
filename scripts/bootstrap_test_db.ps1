@@ -91,7 +91,7 @@ function Get-ContainerId {
 # Abbild mit libfaketime: auf GitHub aus dem Spiegel (ueber den Umleiter von hub_mirror.sh, der sich bei ghcr anmeldet), nie dort
 # gebaut; lokal einmal je Stand gebaut. mirror-images.yml startet mit demselben Push wie die Gates: darum warten.
 function Get-FaketimeImageRef {
-    . (Join-Path $PSScriptRoot 'lib\db_test_parallel.ps1')
+    . (Join-Path $PSScriptRoot 'lib\ci_images.ps1')
     $fake = Get-DbTestFaketimeImage -RepoRoot $RepoRoot
     if ($env:GITHUB_ACTIONS -eq 'true') {
         $port = if ($env:HUB_MIRROR_PORT) { $env:HUB_MIRROR_PORT } else { '5555' }

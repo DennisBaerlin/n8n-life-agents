@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # Reine Bausteine fuer db_test.ps1 (ohne Docker/psql; Test: scripts/dev/db_test_parallel_test.ps1): Driver-Zeilen, Auswertung
 # der stderr-Marker, Gewichte und Verteilung der Dateien auf Teile, Zahl der Worker, Auswahl der Dateien zum Filter, verstelltes
-# Datum (Tag, Versatz, Name des Test-Abbilds).
+# Datum (Tag und Versatz).
 #
 # Parallel-Modell: jeder Worker hat eine eigene Datenbank im selben Postgres-Container (Kopie der gebauten Test-DB per
 # CREATE DATABASE ... TEMPLATE). Daten einer Datenbank sieht keine andere Session einer anderen Datenbank; gemeinsam sind nur
@@ -149,23 +149,6 @@ function Get-DbTestFakeOffset {
     $noon = New-Object DateTimeOffset($Date.Year, $Date.Month, $Date.Day, 12, 0, 0, [TimeSpan]::Zero)
     $sec = [long][math]::Round(($noon - $Now).TotalSeconds)
     return $(if ($sec -ge 0) { "+$sec" } else { "$sec" })
-}
-
-# Test-Abbild mit libfaketime. Basis = postgres-Pin des Verbunds, Tag = Hash aus Dockerfile und Pin: ein neuer Stand bekommt einen
-# neuen Namen, ein vorhandener Name wird nie neu gebaut. MirrorRepo = Pfad unter ghcr.io/<owner>/mirror/ (scripts/ci_images.ps1).
-function Get-DbTestFaketimeImage {
-    param([Parameter(Mandatory)][string]$RepoRoot)
-    $u8 = New-Object System.Text.UTF8Encoding($false)
-    $dockerfile = Join-Path $RepoRoot 'tests/util/faketime.Dockerfile'
-    $compose = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning/compose/compose.yml'), $u8)
-    if ($compose -notmatch '(?m)^\s+postgres:\s*&img_postgres\s+"?([^\s"#]+)') { throw 'compose.yml: Pin &img_postgres nicht gefunden.' }
-    $base = $Matches[1]
-    $text = [System.IO.File]::ReadAllText($dockerfile, $u8).Replace("`r`n", "`n")
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    $hex = [System.BitConverter]::ToString($sha.ComputeHash($u8.GetBytes("$text`n$base"))).Replace('-', '').ToLowerInvariant()
-    $tag = "src-$($hex.Substring(0, 12))"
-    return [pscustomobject]@{ Base = $base; Tag = $tag; Dockerfile = $dockerfile
-        LocalRef = "lifeagents-dbtest-faketime:$tag"; MirrorRepo = 'self/dbtest-faketime' }
 }
 
 # Test-Dateien zum Filter (komma-getrennt oder Liste -> Vereinigung). Jedes Muster muss mindestens eine Datei treffen, sonst wirft

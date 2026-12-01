@@ -14,6 +14,8 @@
 # kopiert, den Docker Hub fuer den Tag gerade nennt, und danach dagegen geprueft.
 # -Preflight fragt den Spiegel ueber den lokalen Umleiter (-MirrorUrl) nach jedem Pin. Fehlt einer, laeuft meist gerade
 # mirror-images.yml (Push mit neuem Pin startet ihn zugleich mit den Gates): warten bis -WaitSeconds, dann mit Namen abbrechen.
+# Selbst gebaut (kein Hub-Original, Get-DbTestFaketimeImage): -Mirror baut und pusht es nur, wenn sein Tag fehlt, -Check verlangt
+# den Tag. -Preflight kennt es nicht: allein bootstrap_test_db.ps1 -FakeDate braucht es und wartet selbst darauf.
 # Exit-Code = Anzahl Fehler.
 param(
     [switch]$List,
@@ -32,11 +34,13 @@ if (-not $Root) { $Root = (git -C $PSScriptRoot rev-parse --show-toplevel) }
 if (@($List, $Mirror, $Check, $Preflight | Where-Object { $_ }).Count -ne 1) { throw 'Genau einer von -List, -Mirror, -Check, -Preflight.' }
 
 $images = @(Get-CiForeignImages -Root $Root)
+$built = @(if (Test-Path (Join-Path $Root 'tests/util/faketime.Dockerfile')) { Get-DbTestFaketimeImage -RepoRoot $Root })
 if ($List) {
     foreach ($i in $images) {
         Write-Host ('{0,-100} {1}' -f $i.Ref, ($i.Sources -join ', '))
         Write-Host ('    Spiegel-Tags: {0}' -f ((Get-CiMirrorTags -Image $i -All $images) -join ', ')) -ForegroundColor DarkGray
     }
+    foreach ($b in $built) { Write-Host ('{0,-100} selbst gebaut, Basis {1}' -f "$($b.MirrorRepo):$($b.Tag)", $b.Base) }
     exit 0
 }
 
@@ -97,6 +101,25 @@ foreach ($i in $images) {
         # Weitere Tags desselben Digests aus dem Spiegel statt noch einmal von Docker Hub.
         $source = "$prefix/$($i.Repo)@$want"
     }
+}
+foreach ($b in $built) {
+    $dest = "$prefix/$($b.MirrorRepo):$($b.Tag)"
+    $have = Get-RemoteDigest $dest
+    if ($have) { Write-Host "  [ok] $dest $have" -ForegroundColor Green; continue }
+    if ($Check) { Write-Host "  [FAIL] $dest fehlt (Workflow mirror-images.yml starten)" -ForegroundColor Red; $fails++; continue }
+    # Basis aus dem eben gefuellten Spiegel statt noch einmal von Docker Hub.
+    $base = ConvertTo-HubImage $b.Base
+    $from = "$prefix/$($base.Repo)@$($base.Digest)"
+    Write-Host "  [baue] $dest (BASE=$from)" -ForegroundColor Cyan
+    $ok = $false
+    for ($try = 1; $try -le 3 -and -not $ok; $try++) {
+        if ($try -gt 1) { Start-Sleep -Seconds (15 * $try) }
+        & docker build -f $b.Dockerfile --build-arg "BASE=$from" -t $dest (Split-Path $b.Dockerfile)
+        if ($LASTEXITCODE -ne 0) { continue }
+        & docker push $dest   # Anmeldung: dieselbe Docker-Konfiguration, in die crane auth login schreibt
+        $ok = ($LASTEXITCODE -eq 0)
+    }
+    if (-not $ok) { Write-Host "  [FAIL] Bau oder Push von $dest" -ForegroundColor Red; $fails++ }
 }
 Write-Host ''
 if ($fails) { Write-Host "$fails Fehler." -ForegroundColor Red } else { Write-Host "Spiegel $prefix vollstaendig ($($images.Count) Abbilder)." -ForegroundColor Green }

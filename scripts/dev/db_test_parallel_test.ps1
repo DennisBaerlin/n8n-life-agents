@@ -111,24 +111,6 @@ foreach ($bad in 'morgen', '2027-13-01', '2027-02-30', '31.12.2027') {
 $now = [DateTimeOffset]::new(2026, 6, 1, 11, 0, 0, [TimeSpan]::Zero)
 Check 'Versatz in die Zukunft' ((Get-DbTestFakeOffset -Date ([datetime]'2026-06-02') -Now $now) -eq '+90000') (Get-DbTestFakeOffset -Date ([datetime]'2026-06-02') -Now $now)
 Check 'Versatz in die Vergangenheit' ((Get-DbTestFakeOffset -Date ([datetime]'2026-05-31') -Now $now) -eq '-82800') (Get-DbTestFakeOffset -Date ([datetime]'2026-05-31') -Now $now)
-# Name des Test-Abbilds aus seinem Inhalt: gleich bei CRLF/LF, neu bei geaenderter Datei oder neuem Basis-Pin.
-$img = Join-Path ([System.IO.Path]::GetTempPath()) ('dbtimg_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
-New-Item -ItemType Directory (Join-Path $img 'tests\util'), (Join-Path $img 'provisioning\compose') -Force | Out-Null
-$pin = 'postgres:17@sha256:' + ('a' * 64)
-function Get-Img([string]$Docker, [string]$Pin) {
-    [System.IO.File]::WriteAllText((Join-Path $img 'tests\util\faketime.Dockerfile'), $Docker)
-    [System.IO.File]::WriteAllText((Join-Path $img 'provisioning\compose\compose.yml'), "x-images:`n  postgres: &img_postgres $Pin`n")
-    Get-DbTestFaketimeImage -RepoRoot $img
-}
-$a = Get-Img "FROM x`nRUN y`n" $pin
-Check 'Abbild: Basis ist der postgres-Pin des Verbunds' ($a.Base -eq $pin) "$($a.Base)"
-Check 'Abbild: Tag aus dem Inhalt' ($a.Tag -match '^src-[0-9a-f]{12}$') "$($a.Tag)"
-Check 'Abbild: CRLF = LF' ((Get-Img "FROM x`r`nRUN y`r`n" $pin).Tag -eq $a.Tag) ''
-Check 'Abbild: geaenderte Datei = neuer Tag' ((Get-Img "FROM x`nRUN z`n" $pin).Tag -ne $a.Tag) ''
-Check 'Abbild: neuer Basis-Pin = neuer Tag' ((Get-Img "FROM x`nRUN y`n" ('postgres:17@sha256:' + ('b' * 64))).Tag -ne $a.Tag) ''
-Remove-Item $img -Recurse -Force
-$real = try { Get-DbTestFaketimeImage -RepoRoot (Join-Path $PSScriptRoot '..\..') } catch { $null }
-Check 'Abbild: im echten Baum aufloesbar' ($real -and $real.Base -match '^postgres:17@sha256:[0-9a-f]{64}$') "$($real.Base)"
 
 # Ende zu Ende: db_test endet vor dem Container mit Exit 1 (kein Docker noetig). Eigener Container-Name und Sperr-Ordner: ein
 # paralleler echter Lauf auf der Test-DB des Aufrufers haelt sonst deren Sperre.

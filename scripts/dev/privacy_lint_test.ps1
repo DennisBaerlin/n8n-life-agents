@@ -47,7 +47,8 @@ function Add-TestWorktree([string]$Repo) {
 # Startet das Lint als eigenen Prozess; liefert den Exit-Code.
 function Invoke-TestLint([string]$Dir, [hashtable]$Environment = @{}, [string[]]$LintArgs = @()) {
     $saved = @{}
-    foreach ($k in @('CI', 'GITHUB_ACTIONS') + @($Environment.Keys)) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); Set-Item "Env:$k" $null }
+    # Auch die Bereichs-Variablen eines `prek run --from-ref/--to-ref`: -Outgoing laese sonst Refs des echten Repos im Wegwerf-Repo.
+    foreach ($k in @('CI', 'GITHUB_ACTIONS', 'PRE_COMMIT_FROM_REF', 'PRE_COMMIT_TO_REF') + @($Environment.Keys)) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); Set-Item "Env:$k" $null }
     foreach ($k in $Environment.Keys) { Set-Item "Env:$k" $Environment[$k] }
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try { & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Dir 'scripts\privacy_lint.ps1') @LintArgs *> $null; $code = $LASTEXITCODE }

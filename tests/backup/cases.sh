@@ -320,7 +320,7 @@ pg_su_exec() {
 EOF
 sw_cli "$W/sw_drift.sh"
 mkdir -p "$W/swd"; "$W/cli_sw" backup export "$W/swd/sw.nla.enc" > "$W/out.swd" 2>&1 < /dev/null; rc=$?
-ok_if E.export-waechter-zaehlt-nach '[ -s "$W/cli_sw" ] && [ "$rc" -ne 0 ] && [ -z "$(ls -A "$W/swd")" ] && grep -q "nicht in sich stimmig" "$W/out.swd" && grep -q "^LAST_FAIL_REASON=dump$" "$BACKUP_STATE_FILE"' \
+ok_if E.export-waechter-zaehlt-nach '[ -s "$W/cli_sw" ] && [ "$rc" -ne 0 ] && [ -z "$(ls -A "$W/swd")" ] && grep -q "während des Sicherns etwas geändert" "$W/out.swd" && grep -q "^LAST_FAIL_REASON=dump$" "$BACKUP_STATE_FILE"' \
   "rc=$rc Dateien: $(ls -A "$W/swd" | tr '\n' ' ') / $(tail -n2 "$W/out.swd" | tr '\n' ' ' | cut -c1-200)"
 sw_clean
 fi

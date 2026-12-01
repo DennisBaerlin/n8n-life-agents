@@ -6,6 +6,11 @@
 # SET TRANSACTION SNAPSHOT. Muster aus der PostgreSQL-Doku (Snapshot Synchronization Functions; pg_dump --snapshot).
 # _bkp_bundle_check zaehlt das fertige Buendel nach, bevor es verschluesselt wird.
 # Tests: tests/backup/cases.sh (E.schreiber-*, E.export-waechter-zaehlt-nach)
+# shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
+
+# Schluss-Saetze der Abbruch-Meldungen von backup_cmd_export (Laien-Pruefung): was tun, wenn es wieder passiert, und der Befehl.
+_BKP_MSG_AGAIN=' Kommt das wieder, zeigt „lifeagents doctor“, was nicht läuft. Du kannst die Sicherung sofort noch einmal starten: lifeagents backup export'
+_BKP_MSG_DOCTOR_FIRST=' Prüfe mit „lifeagents doctor“, ob alles läuft. Danach kannst du die Sicherung noch einmal starten: lifeagents backup export'
 
 # _bkp_snap_open -> haelt die exportierende Sitzung als Co-Prozess offen, _BKP_SNAP = Schnappschuss-ID. rc 1 ohne ID.
 #   Die Sitzung lebt, bis _bkp_snap_close ihre Eingabe schliesst (psql endet, die Transaktion rollt zurueck); nur solange gilt

@@ -1012,7 +1012,7 @@ backup_cmd_export() {
   trap "_bkp_snap_close; rm -rf -- '$tmp'" EXIT
   # Rechner-Ordner: das Chiffrat entsteht im tmpfs und geht danach in genau einem Kurzlauf-Container hinaus.
   if [ "$want_host" -eq 1 ]; then out="$tmp/${name}"; fi
-  _bkp_snap_open || _bkp_fail dump "Die Datenbank ließ sich nicht für die Sicherung festhalten (Schnappschuss)."
+  _bkp_snap_open || _bkp_fail dump "Die Sicherung wurde nicht gespeichert, weil die Datenbank nicht geantwortet hat; deinen Daten ist nichts passiert.${_BKP_MSG_DOCTOR_FIRST}"
 
   # --- (1) data.dump: pg_dump -a --disable-triggers -Fc mit -t je bulk-Tabelle (qualifiziert/validiert) ---
   local dump_args=() t
@@ -1061,14 +1061,14 @@ backup_cmd_export() {
   local verify_json; verify_json="$(_bkp_snap_scalar "SELECT $(_bkp_jsonb_obj "${vsel[@]}")")" || _bkp_fail dump "verify_counts-Berechnung fehlgeschlagen."
 
   # --- (4) manifest.json (Header) ---
-  local core_ver pkgs_json; core_ver="$(_bkp_snap_scalar "SELECT value FROM core.config WHERE category='api' AND key='core_version'")" || _bkp_fail dump "Kopf der Sicherung (Version) ließ sich nicht lesen."
-  pkgs_json="$(_bkp_snap_scalar "SELECT COALESCE(jsonb_agg(jsonb_build_object('name',package,'version',version) ORDER BY package), '[]'::jsonb) FROM core.package_registry WHERE status='active'")" || _bkp_fail dump "Kopf der Sicherung (Pakete) ließ sich nicht lesen."
+  local core_ver pkgs_json; core_ver="$(_bkp_snap_scalar "SELECT value FROM core.config WHERE category='api' AND key='core_version'")" || _bkp_fail dump "Die Sicherung wurde nicht gespeichert, weil sich nicht lesen ließ, welchen Stand deine Installation hat; deinen Daten ist nichts passiert.${_BKP_MSG_AGAIN}"
+  pkgs_json="$(_bkp_snap_scalar "SELECT COALESCE(jsonb_agg(jsonb_build_object('name',package,'version',version) ORDER BY package), '[]'::jsonb) FROM core.package_registry WHERE status='active'")" || _bkp_fail dump "Die Sicherung wurde nicht gespeichert, weil sich nicht lesen ließ, welchen Stand deine Installation hat; deinen Daten ist nichts passiert.${_BKP_MSG_AGAIN}"
   # Defaults als eigene Guards: in ${x:-{}} endet die Expansion an der ersten '}', ein Streu-'}' machte das JSON ungueltig.
   # release + migrations (angewandte V__ je Paket): Felder nur dazu, bundle_format bleibt 2 (Leser pruefen nur das Format). release
   #   waehlt beim Restore den Satz; migrations hat noch keinen Leser (ein kuenftiger Leser beachtet die Baseline: Eintraege unter
   #   LA_SCHEMA_BASELINE, apply_schema.sh, gibt es auf frischen Installationen nicht): Voraussetzung fuer das Vorwaerts-Wiederherstellen
   #   (Kopf *Versions-Sperre*), sonst wuesste eine Sicherung nicht, welche Migrationen sie schon hatte.
-  local mig_json; mig_json="$(_bkp_snap_scalar "SELECT COALESCE(jsonb_object_agg(package, vs), '{}'::jsonb) FROM (SELECT package, jsonb_agg(version ORDER BY version) AS vs FROM core.schema_version WHERE kind = 'versioned' GROUP BY package) x")" || _bkp_fail dump "Kopf der Sicherung (Migrationen) ließ sich nicht lesen."
+  local mig_json; mig_json="$(_bkp_snap_scalar "SELECT COALESCE(jsonb_object_agg(package, vs), '{}'::jsonb) FROM (SELECT package, jsonb_agg(version ORDER BY version) AS vs FROM core.schema_version WHERE kind = 'versioned' GROUP BY package) x")" || _bkp_fail dump "Die Sicherung wurde nicht gespeichert, weil sich nicht lesen ließ, welchen Stand deine Installation hat; deinen Daten ist nichts passiert.${_BKP_MSG_AGAIN}"
   [ -n "$pkgs_json" ]   || pkgs_json='[]'
   [ -n "$verify_json" ] || verify_json='{}'
   [ -n "$mig_json" ]    || mig_json='{}'
@@ -1076,8 +1076,8 @@ backup_cmd_export() {
         --argjson pkgs "$pkgs_json" --argjson vc "$verify_json" --argjson mig "$mig_json" --argjson parts "$(_bkp_parts_json "$tmp")" \
         '{bundle_format:2, created_at:$ts, core_version:$cv, release:$rel, packages:$pkgs, migrations:$mig, verify_counts:$vc, parts:$parts}' \
         > "$tmp/manifest.json" || _bkp_fail dump "manifest.json-Bau fehlgeschlagen."
-  _bkp_snap_close; local drift; drift="$(_bkp_bundle_check "$tmp")" || _bkp_fail dump "Die Sicherung ließ sich vor dem Verschlüsseln nicht nachzählen."
-  [ -z "$drift" ] || _bkp_fail dump "Die Sicherung ist nicht in sich stimmig (Zeilen weichen ab: ${drift}) — es wurde nichts geschrieben."
+  _bkp_snap_close; local drift; drift="$(_bkp_bundle_check "$tmp")" || _bkp_fail dump "Die Sicherung wurde nicht gespeichert, weil sich nicht prüfen ließ, ob sie vollständig ist; deinen Daten ist nichts passiert.${_BKP_MSG_AGAIN}"
+  [ -z "$drift" ] || _bkp_fail dump "Die Sicherung wurde nicht gespeichert, weil sich während des Sicherns etwas geändert hat; deinen Daten ist nichts passiert. Eine so entstandene Sicherung ließe sich später nicht wiederherstellen.${_BKP_MSG_AGAIN}"$'\n'"    Betroffene Tabellen (für die Fehlersuche): ${drift}"
 
   # --- (5) Tarball -> gpg (Passphrase via fd, nie argv) ---
   local tarf="$tmp/bundle.tar.gz"

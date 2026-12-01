@@ -1,8 +1,9 @@
 ﻿# probe_window.ps1 -- Zeitfenster der Waechter-Probe (scripts/dev/monitor_probe_test.ps1), getrennt von Substrat und Uhr, damit
 # scripts/dev/probe_window_test.ps1 den Stundenwechsel mit eingespeister Uhr pruefen kann. Dot-sourcen.
 
-# Minute 10 (echter Zeitplan des Cron) und der Stundenwechsel (Fenster-Grenze) sind fuer einen Lauf unsicher.
-function Test-UnsafeMinute([int]$Minute) { return $Minute -in @(9, 10, 11, 59, 0) }
+# Der Stundenwechsel (Fenster-Grenze) ist fuer einen Lauf unsicher. Der echte Zeitplan des Cron feuert im Verbund nicht
+# (SCHEDULE_QUIET_DEFAULTS, scripts/lib/test_install_env.ps1).
+function Test-UnsafeMinute([int]$Minute) { return $Minute -in @(59, 0) }
 
 function Wait-SafeMinute([scriptblock]$Now = { Get-Date }, [scriptblock]$Sleep = { Start-Sleep -Seconds 5 }) {
     while (Test-UnsafeMinute ([int](& $Now).Minute)) { & $Sleep }

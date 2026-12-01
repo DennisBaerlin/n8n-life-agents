@@ -5,6 +5,7 @@
 #   gh workflow run mirror-images.yml --ref <branch>
 # Ein neuer Pin startet diesen Workflow mit demselben Push; die Gate-Jobs warten im Spiegel-Schritt auf ihn (ci_images.ps1 -Preflight).
 # Ungepinnte Neuzugaenge (Skript-Konstante, images:) brauchen einen Handstart auf dem Branch vor den Gates.
+# -Mirror baut ausserdem das Test-Abbild mit libfaketime (tests/util/faketime.Dockerfile), wenn sein Stand im Spiegel fehlt.
 name: mirror-images
 
 on:

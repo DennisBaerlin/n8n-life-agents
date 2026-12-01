@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # cases.sh — Fall-Runner von scripts/dev/backup_test.ps1, laeuft IM Substrat-Container (root, echtes PostgreSQL, die CLI
 # DIESES Baums unter <root>/lifeagents). Prueft Notfallblatt und Schluessel-Uebernahme Ende zu Ende:
-#   E  Export: Dateiname mit Schluessel-ID + Version, Ziel-Ordner, backup.state.
+#   E  Export: Dateiname mit Schluessel-ID + Version, Ziel-Ordner, backup.state; ein Schreiber waehrend des Exports aendert
+#      die Zaehlung nicht (ein Stand), ein abweichender Abzug bricht ab.
 #   R  Restore auf "neuem Rechner" (anderer aktiver Schluessel): ohne Eingabe Abbruch, falscher Schluessel, Tippfehler,
 #      beschaedigte Datei, gescheiterte TX -> jeweils nichts geaendert; mit Notfallblatt -> Daten da, Blatt-Schluessel aktiv,
 #      bisheriger als prev; prev-Sicherung ohne Eingabe; zweimal hintereinander.
@@ -92,7 +93,10 @@ new_backups() { bk_list | grep -vxF -f "$W/bk_before"; return 0; }
 neu_seit() { new_backups | grep '^lifeagents-backup-' | grep -qvxF -e "${1:-.}"; }
 # hd_back -- gemerkten Sicherungs-Ordner wiederherstellen, Wegwerf-Ordner der F-Faelle entfernen.
 hd_back() { HD_SRC="$(hd_form "$HD0")"; hd_set "$HD0"; bkh 'rm -rf -- bk-faelle'; }
-cleanup() { restore_orig; hd_back; new_backups | while IFS= read -r f; do bkh "rm -f -- '$f'"; done
+# Zeilen des Falls E.schreiber-* (Gedaechtnis-Tabelle wie der Chat-Memory-Knoten sie anlegt, erfundene Konto- und Merker-Zeilen).
+SW_MEM=agent.bkzz_chat_memory
+sw_clean() { pg_su_psql -X -q -d "$N8N_DB_NAME" -c "DROP TABLE IF EXISTS ${SW_MEM}; DELETE FROM finance.accounts WHERE name = 'bk Schreiber'; DELETE FROM core.notification_state WHERE source = 'plan_news' AND key LIKE 'bk-sw-%'" >/dev/null 2>&1; }
+cleanup() { restore_orig; hd_back; sw_clean; new_backups | while IFS= read -r f; do bkh "rm -f -- '$f'"; done
   pg_su_psql -X -q -d "$N8N_DB_NAME" -c "DROP TABLE IF EXISTS public.bk_leer, public.bk_voll" >/dev/null 2>&1; pg_su_psql -X -q -d "$N8N_DB_NAME" -c "ALTER TABLE agent.core_contexts DROP CONSTRAINT IF EXISTS bk_test_fail" >/dev/null 2>&1; pg_su_exec dropdb --if-exists bk_carry >/dev/null 2>&1
   pg_su_psql -X -q -d "$N8N_DB_NAME" -c "DROP TABLE IF EXISTS finance.bk_neu, finance.bk_ziel; ALTER TABLE finance.accounts DROP COLUMN IF EXISTS bk_neu, DROP COLUMN IF EXISTS bk_ziel, DROP COLUMN IF EXISTS bk_pflicht, DROP COLUMN IF EXISTS bk_alt, DROP COLUMN IF EXISTS bk_dev, DROP COLUMN IF EXISTS bk_ber; ALTER TABLE agent.monitor_triggers DROP COLUMN IF EXISTS bk_neu, DROP COLUMN IF EXISTS bk_std; DELETE FROM agent.monitor_triggers WHERE origin = 'user' AND label = 'bk Testfrist'; DELETE FROM finance.accounts WHERE name = 'bk Testkonto'" >/dev/null 2>&1
   [ -z "${VER0:-}" ] || printf '%s\n' "$VER0" > "$ROOT/VERSION"
@@ -262,6 +266,63 @@ set_active "$KB"
 mkdir -p "$W/b"; exp_to "$W/b" "$W/out.eb"
 B="$(ls -1 "$W"/b/lifeagents-backup-*.nla.enc 2>/dev/null | head -n1)"
 ok_if E.export-mit-zweitem-schluessel '[ -s "$B" ]'
+
+# Schreiber waehrend des Exports: Zeitplaene und Chat schreiben, waehrend `backup export` laeuft. Deterministisch nachgestellt:
+# eine Kopie der CLI laedt nach den Bibliotheken sw_writer.sh, das vor und nach jedem pg_dump je eine erfundene Zeile in eine
+# Bulk-Tabelle (finance.accounts), eine gefilterte (core.notification_state) und eine Gedaechtnis-Tabelle schreibt. Soll: Zaehlung
+# (verify_counts, memory.counts) = Zeilen im Buendel, gezaehlt hier unabhaengig vom Produkt-Code; das Buendel laesst sich einspielen.
+sw_owner="$(read_env_value "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" DB_POSTGRESDB_USER 2>/dev/null || true)"
+q "DROP TABLE IF EXISTS ${SW_MEM}; SET ROLE ${sw_owner}; CREATE TABLE ${SW_MEM} (id SERIAL PRIMARY KEY, session_id VARCHAR(255) NOT NULL, message JSONB NOT NULL); RESET ROLE;
+   INSERT INTO ${SW_MEM} (session_id, message) VALUES ('bk-sw', '{\"type\": \"human\", \"data\": {\"content\": \"Erfundene Frage\"}}')"; qa=$?
+cat > "$W/sw_writer.sh" <<EOF
+eval "_bk_echt_\$(declare -f pg_su_exec)"
+_bk_schreib() {
+  _bk_echt_pg_su_exec psql -X -q -v ON_ERROR_STOP=1 -d "\$N8N_DB_NAME" -c "INSERT INTO finance.accounts (name, account_type) VALUES ('bk Schreiber', 'cash');
+    INSERT INTO core.notification_state (source, key, state) VALUES ('plan_news', 'bk-sw-' || gen_random_uuid(), 'fired');
+    INSERT INTO ${SW_MEM} (session_id, message) VALUES ('bk-sw', '{\"type\": \"human\", \"data\": {\"content\": \"Erfundene Frage\"}}')" >/dev/null 2>> "$W/q.err" || true
+}
+pg_su_exec() {
+  local rc=0
+  if [ "\${1:-}" = pg_dump ]; then _bk_schreib; _bk_echt_pg_su_exec "\$@" || rc=\$?; _bk_schreib; return "\$rc"; fi
+  _bk_echt_pg_su_exec "\$@"
+}
+EOF
+# sw_cli <writer> -> Kopie der CLI, die <writer> nach den Bibliotheken laedt (ohne Einfuegestelle: leere Datei, der Fall wird rot).
+sw_cli() { sed "s|^    backup_cli \"\\\$@\"\$|    . \"$1\"; backup_cli \"\$@\"|" "$CLI" > "$W/cli_sw"; chmod 0700 "$W/cli_sw"; grep -qF ". \"$1\"" "$W/cli_sw" || : > "$W/cli_sw"; }
+sw_cli "$W/sw_writer.sh"
+"$W/cli_sw" backup export "$W/sw.nla.enc" > "$W/out.sw" 2>&1 < /dev/null; rc=$?
+SW="$W/sw"; mkdir -p "$SW"
+{ gpg_sym_decrypt_any "$W/sw.nla.enc" "$SW/bundle.tar.gz" && tar -xzf "$SW/bundle.tar.gz" -C "$SW"; } >/dev/null 2>&1
+# Zeilen je Tabelle im Abzug: COPY-Bloecke aus pg_restore, eine Zeile je Datensatz (Zeilenumbrueche sind im COPY-Text maskiert).
+sw_rows() { pg_su_stdin pg_restore -a -f - < "$1" 2>/dev/null | awk '/^COPY / && !t { t = $2; c = 0; next } t && $0 == "\\." { print t "\t" c; t = ""; next } t { c++ }' | LC_ALL=C sort; }
+sw_have="$( { sw_rows "$SW/data.dump"; jq -r 'to_entries[] | "\(.key)\t\(.value | length)"' "$SW/shared.json" 2>/dev/null; } | LC_ALL=C sort)"
+sw_want="$(jq -r '.verify_counts | to_entries[] | "\(.key)\t\(.value)"' "$SW/manifest.json" 2>/dev/null | LC_ALL=C sort)"
+sw_mhave="$(sw_rows "$SW/memory.dump")"; sw_mwant="$(cut -f1,2 "$SW/memory.counts" 2>/dev/null | LC_ALL=C sort)"
+ok_if E.schreiber-zaehlung-stimmt '[ "$qa" -eq 0 ] && [ -s "$W/cli_sw" ] && [ "$rc" -eq 0 ] && [ -n "$sw_want" ] && [ "$sw_have" = "$sw_want" ] && [ -n "$(printf "%s\n" "$sw_mwant" | awk -F"\t" -v t="$SW_MEM" "\$1 == t")" ] && [ "$sw_mhave" = "$sw_mwant" ]' \
+  "Aufbau=$qa rc=$rc / Abweichung: $(diff <(printf '%s\n' "$sw_want") <(printf '%s\n' "$sw_have") | grep '^[<>]' | tr '\n' ' ' | cut -c1-300) / Gedaechtnis: $(printf '%s' "$sw_mwant" | grep "$SW_MEM" | tr '\t\n' '= ') vs $(printf '%s' "$sw_mhave" | grep "$SW_MEM" | tr '\t\n' '= ') / $(tail -n2 "$W/out.sw" "$W/q.err" 2>/dev/null | tr '\n' ' ' | cut -c1-200)"
+n=$((n + 1)); "$CLI" backup restore "$W/sw.nla.enc" --yes --json > "$W/out.$n" 2>"$W/err.$n" < /dev/null; rc=$?
+sw_mem_now="$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c "SELECT count(*) FROM ${SW_MEM}" 2>/dev/null)"
+ok_if E.schreiber-sicherung-einspielbar '[ "$rc" -eq 0 ] && ! grep -q "verify failed\|weichen ab" "$W/out.$n" "$W/err.$n" && [ "$sw_mem_now" = "$(printf "%s\n" "$sw_mwant" | awk -F"\t" -v t="$SW_MEM" "\$1 == t { print \$2 }")" ]' \
+  "rc=$rc $(js .code) Gedaechtnis jetzt=$sw_mem_now / $(grep -h -m2 'verify failed\|weichen ab\|nicht übernommen' "$W/out.$n" "$W/err.$n" 2>/dev/null | tr '\n' ' ' | cut -c1-200)"
+
+# Waechter am Ort des Fehlers: liest der Abzug doch einen anderen Stand (hier: pg_dump ohne --snapshot, Zeile davor), schreibt der
+# Export keine Datei und bricht ab, statt still eine nicht einspielbare Sicherung abzulegen.
+cat > "$W/sw_drift.sh" <<EOF
+. "$W/sw_writer.sh"
+pg_su_exec() {
+  local a=() x
+  if [ "\${1:-}" = pg_dump ]; then
+    for x in "\$@"; do case "\$x" in --snapshot=*) ;; *) a+=("\$x") ;; esac; done
+    _bk_schreib; _bk_echt_pg_su_exec "\${a[@]}"; return
+  fi
+  _bk_echt_pg_su_exec "\$@"
+}
+EOF
+sw_cli "$W/sw_drift.sh"
+mkdir -p "$W/swd"; "$W/cli_sw" backup export "$W/swd/sw.nla.enc" > "$W/out.swd" 2>&1 < /dev/null; rc=$?
+ok_if E.export-waechter-zaehlt-nach '[ -s "$W/cli_sw" ] && [ "$rc" -ne 0 ] && [ -z "$(ls -A "$W/swd")" ] && grep -q "während des Sicherns etwas geändert" "$W/out.swd" && grep -q "^LAST_FAIL_REASON=dump$" "$BACKUP_STATE_FILE"' \
+  "rc=$rc Dateien: $(ls -A "$W/swd" | tr '\n' ' ') / $(tail -n2 "$W/out.swd" | tr '\n' ' ' | cut -c1-200)"
+sw_clean
 fi
 
 if in_part 2; then

@@ -52,14 +52,6 @@
       "reason": "Monats-Check-Kette: Welle 2 (Unter-Session s6-ktz2, Brief brief-ktz-welle2.md) stellt auf Labels um; Eintrag faellt mit deren Merge."
     },
     {
-      "name": "packages/finance/db/migrations/R__fn_account_outlook.sql|finance.fn_account_outlook|s.account_name",
-      "reason": "Datei von s6-kal (Leitung 01.12.): s6-kal stellt :145/:158 auf fn_account_label um; Eintrag faellt mit deren Merge."
-    },
-    {
-      "name": "packages/finance/db/migrations/R__fn_account_outlook.sql|finance.fn_account_outlook|v_acct.name",
-      "reason": "Datei von s6-kal (Leitung 01.12.): s6-kal stellt :145/:158 auf fn_account_label um; Eintrag faellt mit deren Merge."
-    },
-    {
       "name": "packages/finance/db/migrations/R__fn_app_screen_accounts.sql|finance.fn_app_screen_accounts|a.name",
       "reason": "Mini-App: Owner 01.12. \"Ja, eigener Plan danach\"; Aenderung nur im App-Fenster mit eigenem Plan."
     },

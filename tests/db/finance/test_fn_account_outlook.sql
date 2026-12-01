@@ -2,7 +2,8 @@
 -- Deckungs-Vorschau je Konto + Berater-Warnungen.
 --   fn_account_outlook: Start = bestaetigter Stand, geplante Zahlungen ab dem Tag danach, Alltagsausgaben je Tag aus den
 --     letzten Auszuegen (unmatched_out / Tage), Horizont = naechster Geldeingang auf dieses Konto; tiefster Stand + Tag,
---     Puffer, Fehlbetrag und Vorschlag (Umbuchung von einem anderen Konto, auf 50 aufgerundet, 2 Tage vor dem Tief).
+--     Puffer, Fehlbetrag, erster Tag unter Puffer bzw. im Minus und Vorschlag (Umbuchung von einem anderen Konto, auf 50
+--     aufgerundet, 2 Tage vor dem ersten Tag unter dem Puffer).
 --   fn_advisor_review: account_coverage:<konto> bei Unterschreitung; recurring_missing:<kette> nach zwei uebersprungenen
 --     Terminen in Folge.
 BEGIN;
@@ -30,12 +31,13 @@ BEGIN
   IF (v_res->>'next_income_date')::date IS DISTINCT FROM t + 10 OR (v_res->>'everyday_per_day')::numeric IS DISTINCT FROM -10
      OR (v_res->>'estimated_today')::numeric IS DISTINCT FROM 950
      OR (v_res->>'min_projected')::numeric IS DISTINCT FROM 60 OR (v_res->>'min_date')::date IS DISTINCT FROM t + 9
-     OR (v_res->>'buffer')::numeric IS DISTINCT FROM 250 OR (v_res->>'shortfall')::numeric IS DISTINCT FROM 190 THEN
+     OR (v_res->>'buffer')::numeric IS DISTINCT FROM 250 OR (v_res->>'shortfall')::numeric IS DISTINCT FROM 190
+     OR (v_res->>'short_date')::date IS DISTINCT FROM t + 3 OR v_res->>'negative_date' IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL outlook Werte: %', v_res; END IF;
-  IF (v_res->'suggestion'->>'amount')::numeric IS DISTINCT FROM 200 OR (v_res->'suggestion'->>'by_date')::date IS DISTINCT FROM t + 7
+  IF (v_res->'suggestion'->>'amount')::numeric IS DISTINCT FROM 200 OR (v_res->'suggestion'->>'by_date')::date IS DISTINCT FROM t + 1
      OR v_res->'suggestion'->>'from_account' IS DISTINCT FROM '__t_ol_tg__' THEN
     RAISE EXCEPTION 'FAIL outlook Vorschlag: %', v_res->'suggestion'; END IF;
-  RAISE NOTICE 'PASS outlook: heute ~950, Tief 60 am Tag vor dem Gehalt, 190 unter Puffer -> 200 vom Tagesgeld bis t+7';
+  RAISE NOTICE 'PASS outlook: heute ~950, Tief 60 am Tag vor dem Gehalt, ab t+3 unter Puffer -> 200 vom Tagesgeld bis t+1';
 
   -- zwei Termine in Folge uebersprungen (nach einer Buchung) -> recurring_missing
   v_handy := finance.fn_add_recurring_payment(v_giro, -25, 'Handyvertrag', 1::smallint, 'month'::finance.schedule_unit, NULL,
@@ -58,6 +60,12 @@ BEGIN
   v_alerts := finance.fn_advisor_review('finance')->'alerts';
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_alerts) a WHERE a->>'metric_key' = 'account_coverage:' || v_giro) THEN
     RAISE EXCEPTION 'FAIL advisor account_coverage fehlt: %', v_alerts; END IF;
+  -- die Warnung nennt den ersten Tag unter dem Puffer (t+3, die Miete) neben dem Tag des Tiefs (t+9), beides aus der fn
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_alerts) a WHERE a->>'metric_key' = 'account_coverage:' || v_giro
+                   AND a->'msg'->0->>'value' = 'finance.advisor.account_coverage'
+                   AND a->'msg'->0->'params'->'short_date' = core.fn_ui_date(t + 3)
+                   AND a->'msg'->0->'params'->'date' = core.fn_ui_date(t + 9)) THEN
+    RAISE EXCEPTION 'FAIL advisor account_coverage nennt den ersten Tag unter dem Puffer: %', v_alerts; END IF;
   -- die Warnung nennt die Alltags-Schaetzung je Tag und dass der Puffer der Standard ist
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_alerts) a WHERE a->>'metric_key' = 'account_coverage:' || v_giro
                    AND a->'msg'->0->'params'->'per_day' = core.fn_ui_money(10, 'EUR')
@@ -370,6 +378,7 @@ DECLARE
   t DATE := CURRENT_DATE;
   v_plan INT; v_own INT; v_neg INT; v_res JSONB;
 BEGIN
+  -- erster Termin in 5 Tagen: so faellt auch im Februar nur einer in den Horizont heute + 31 (mit 3 Tagen waeren es zwei)
   v_plan := (finance.fn_create_account('{"name":"__t_ol_k0_plan__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
   v_own  := (finance.fn_create_account('{"name":"__t_ol_k0_own__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
   v_neg  := (finance.fn_create_account('{"name":"__t_ol_k0_neg__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
@@ -378,9 +387,9 @@ BEGIN
   UPDATE finance.accounts SET min_balance = 80 WHERE id = v_own;
   INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_interval, schedule_unit,
                                           first_payment_date, valid_from)
-  VALUES ('K0 Sparplan',     v_plan, NULL, -50, 1, 'month', t + 3, t + 3),
-         ('K0 Sparplan own', v_own,  NULL, -50, 1, 'month', t + 3, t + 3),
-         ('K0 Sparplan neg', v_neg,  NULL, -50, 1, 'month', t + 3, t + 3);
+  VALUES ('K0 Sparplan',     v_plan, NULL, -50, 1, 'month', t + 5, t + 5),
+         ('K0 Sparplan own', v_own,  NULL, -50, 1, 'month', t + 5, t + 5),
+         ('K0 Sparplan neg', v_neg,  NULL, -50, 1, 'month', t + 5, t + 5);
   PERFORM finance.fn_reconcile_account(jsonb_build_object('account_id', a, 'confirmed_balance', b, 'reconciliation_date', (t - 5)::text))
   FROM (VALUES (v_plan, 100), (v_own, 100), (v_neg, 30)) x(a, b);
   INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
@@ -417,6 +426,52 @@ BEGIN
   IF (v_res->>'has_history')::boolean IS DISTINCT FROM true OR v_res->>'buffer_source' IS DISTINCT FROM 'default' THEN
     RAISE EXCEPTION 'FAIL [K4] Auszug ohne gezaehlten Tag -> Alltag unbekannt, Standard-Puffer: %', v_res; END IF;
   RAISE NOTICE 'PASS outlook Alltag bekannt 0: Puffer 0 trotz Sparplan, eigener Puffer gilt, Minus meldet';
+END $$;
+
+-- Wiederkehrende Abgaenge: der Vorschlag richtet sich nach dem ersten Fehltag, nicht nach dem tiefsten Stand
+DO $$
+DECLARE
+  t DATE := CURRENT_DATE;
+  v_acc INT; v_src INT; r JSONB;
+BEGIN
+  v_acc := (finance.fn_create_account('{"name":"__t_ol_first__","account_type":"cash","currency":"EUR","opening_balance":100}'::jsonb)->>'account_id')::int;
+  v_src := (finance.fn_create_account('{"name":"__t_ol_first_src__","account_type":"cash","currency":"EUR","opening_balance":100000}'::jsonb)->>'account_id')::int;
+  UPDATE finance.accounts SET min_balance = 80 WHERE id = v_acc;
+  PERFORM finance.fn_add_recurring_payment(v_acc, -50, '__t_ol_first_rate__', 1::smallint, 'week'::finance.schedule_unit, NULL::smallint, t + 5, t + 5, NULL, NULL, NULL);
+  r := finance.fn_account_outlook(v_acc);
+  -- Stand 100, ab t+5 woechentlich -50: unter 80 am t+5, im Minus erst am t+19, Tief am t+26
+  IF (r->>'short_date')::date IS DISTINCT FROM t + 5 OR (r->>'negative_date')::date IS DISTINCT FROM t + 19
+     OR (r->>'min_date')::date IS DISTINCT FROM t + 26 OR (r->'suggestion'->>'by_date')::date IS DISTINCT FROM t + 3
+     OR (r->'suggestion'->>'amount')::numeric IS DISTINCT FROM 200 THEN
+    RAISE EXCEPTION 'FAIL outlook erster Fehltag: %', r; END IF;
+  -- Konto immer mit Zeichen: Anzeige-Werte neben den Maschinen-Namen
+  IF r->>'account_name' IS DISTINCT FROM '__t_ol_first__' OR r->>'account_label' IS DISTINCT FROM '🏦 __t_ol_first__'
+     OR r->'suggestion'->>'from_account' IS DISTINCT FROM '__t_ol_first_src__'
+     OR r->'suggestion'->>'from_account_label' IS DISTINCT FROM '🏦 __t_ol_first_src__' THEN
+    RAISE EXCEPTION 'FAIL outlook Konto mit Zeichen: %', r; END IF;
+  RAISE NOTICE 'PASS outlook: Vorschlag vor dem ersten Fehltag, Konten mit Zeichen';
+END $$;
+
+-- Erster Fehltag = tiefster Tag (eine Abbuchung): eigene Fassung, sonst stuende dasselbe Datum zweimal in der Warnung
+DO $$
+DECLARE
+  t DATE := CURRENT_DATE;
+  v_acc INT; v_msg JSONB;
+BEGIN
+  v_acc := (finance.fn_create_account('{"name":"__t_ol_one__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_acc, 100, t - 40, 'other');
+  UPDATE finance.accounts SET min_balance = 80 WHERE id = v_acc;
+  PERFORM finance.fn_add_recurring_payment(v_acc, -500, '__t_ol_one_rate__', 1::smallint, 'month'::finance.schedule_unit, NULL::smallint, t + 5, t + 5, NULL, NULL, NULL);
+  PERFORM finance.fn_reconcile_account(jsonb_build_object('account_id', v_acc, 'confirmed_balance', 100, 'reconciliation_date', (t - 5)::text));
+  INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
+                                       line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at)
+  VALUES (v_acc, t - 34, t - 5, 100, 100, 'EUR', 1, 1, 0, 0, NULL);
+  SELECT a->'msg'->0 INTO v_msg FROM jsonb_array_elements(finance.fn_advisor_review('finance')->'alerts') a
+   WHERE a->>'metric_key' = 'account_coverage:' || v_acc;
+  IF v_msg->>'value' IS DISTINCT FROM 'finance.advisor.account_coverage_single'
+     OR v_msg->'params'->'date' IS DISTINCT FROM core.fn_ui_date(t + 5) THEN
+    RAISE EXCEPTION 'FAIL advisor account_coverage ein Datum: %', v_msg; END IF;
+  RAISE NOTICE 'PASS advisor: erster Fehltag = tiefster Tag -> Fassung mit einem Datum';
 END $$;
 
 ROLLBACK;

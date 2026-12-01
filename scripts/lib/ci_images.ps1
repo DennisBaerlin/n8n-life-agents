@@ -4,7 +4,27 @@
 # und tests/, Abbild-Konstanten der Skripte (`$Image = '<ref>'` am Zeilenanfang), in den Workflows gepinnte Referenzen
 # (<ref>@sha256:..., auch Spiegel-Referenzen) und `images:` des Spiegel-Schritts (.github/actions/hub-mirror). Wer ein Abbild an
 # anderer Stelle einfuehrt, merkt es am gesperrten Docker Hub im CI-Lauf (scripts/ci/hub_mirror.sh).
-# Benutzer: scripts/ci_images.ps1 (Spiegeln, Pruefen, Vorab-Pruefung im Job); Test: scripts/dev/ci_images_test.ps1.
+# Dazu das eine selbst gebaute Abbild im Spiegel (Get-DbTestFaketimeImage).
+# Benutzer: scripts/ci_images.ps1 (Spiegeln, Pruefen, Vorab-Pruefung im Job), scripts/bootstrap_test_db.ps1 -FakeDate;
+# Test: scripts/dev/ci_images_test.ps1.
+
+# Test-Abbild mit libfaketime (tests/util/faketime.Dockerfile). Basis = postgres-Pin des Verbunds, Tag = Hash aus Dockerfile und
+# Pin: ein neuer Stand bekommt einen neuen Namen, ein vorhandener Name wird nie neu gebaut (darum Tag statt Digest-Pin, der je
+# Aenderung einen zweiten Commit braeuchte). MirrorRepo = Pfad unter ghcr.io/<owner>/mirror/.
+function Get-DbTestFaketimeImage {
+    param([Parameter(Mandatory)][string]$RepoRoot)
+    $u8 = New-Object System.Text.UTF8Encoding($false)
+    $dockerfile = Join-Path $RepoRoot 'tests/util/faketime.Dockerfile'
+    $compose = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning/compose/compose.yml'), $u8)
+    if ($compose -notmatch '(?m)^\s+postgres:\s*&img_postgres\s+"?([^\s"#]+)') { throw 'compose.yml: Pin &img_postgres nicht gefunden.' }
+    $base = $Matches[1]
+    $text = [System.IO.File]::ReadAllText($dockerfile, $u8).Replace("`r`n", "`n")
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $hex = [System.BitConverter]::ToString($sha.ComputeHash($u8.GetBytes("$text`n$base"))).Replace('-', '').ToLowerInvariant()
+    $tag = "src-$($hex.Substring(0, 12))"
+    return [pscustomobject]@{ Base = $base; Tag = $tag; Dockerfile = $dockerfile
+        LocalRef = "lifeagents-dbtest-faketime:$tag"; MirrorRepo = 'self/dbtest-faketime' }
+}
 
 # Hub-Referenz zerlegen; $null fuer fremde Register (ghcr.io, localhost:5000) und Referenzen mit Variablen.
 # Name = kurze Schreibweise (busybox, n8nio/n8n), Repo = Pfad im Register (library/busybox), Tag leer bei reinem Digest.

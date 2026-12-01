@@ -1,6 +1,7 @@
 ﻿#Requires -Version 5.1
-# Reine Bausteine fuer db_test.ps1 (ohne Docker/psql; Test: scripts/dev/db_test_parallel_test.ps1): Driver-Zeilen, Auswertung
-# der stderr-Marker, Gewichte und Verteilung der Dateien auf Teile, Zahl der Worker, Auswahl der Dateien zum Filter.
+# Reine Bausteine fuer db_test.ps1 und bootstrap_test_db.ps1 -FakeDate (ohne Docker/psql; Test: scripts/dev/db_test_parallel_test.ps1): Driver-Zeilen, Auswertung
+# der stderr-Marker, Gewichte und Verteilung der Dateien auf Teile, Zahl der Worker, Auswahl der Dateien zum Filter, verstelltes
+# Datum (Tag und Versatz).
 #
 # Parallel-Modell: jeder Worker hat eine eigene Datenbank im selben Postgres-Container (Kopie der gebauten Test-DB per
 # CREATE DATABASE ... TEMPLATE). Daten einer Datenbank sieht keine andere Session einer anderen Datenbank; gemeinsam sind nur
@@ -117,6 +118,37 @@ function Get-DbTestWorkerCount {
     }
     if ($Tests -gt 0) { $n = [math]::Min($n, [math]::Max(1, [math]::Floor($Tests / $MinTestsPerWorker))) }
     return [int]$n
+}
+
+# db_test -Date: Schluesselwort oder yyyy-MM-dd -> Tag, den die Test-DB meldet. Die Schluesselwoerter meinen den naechsten solchen
+# Tag nach -Today (heute selbst deckt der Lauf ohne -Date): relativ statt fest, weil feste Tage veralten und die Tests dann an
+# ihren eigenen Jahreszahlen scheiterten. month_end laesst den 31.12. aus, den year_end abdeckt.
+function Resolve-DbTestDate {
+    param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][datetime]$Today)
+    $t = $Today.Date
+    $monthStart = New-Object datetime($t.Year, $t.Month, 1)
+    switch ($Name) {
+        'first' { return $monthStart.AddMonths(1) }
+        'mid' { $d = $monthStart.AddDays(14); if ($d -le $t) { $d = $d.AddMonths(1) }; return $d }
+        'month_end' {
+            $i = 1
+            do { $d = $monthStart.AddMonths($i).AddDays(-1); $i++ } while ($d -le $t -or $d.Month -eq 12)
+            return $d
+        }
+        'year_end' { $d = New-Object datetime($t.Year, 12, 31); if ($d -le $t) { $d = $d.AddYears(1) }; return $d }
+    }
+    $d = [datetime]::MinValue
+    if ([datetime]::TryParseExact($Name, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$d)) { return $d }
+    throw "Datum '$Name' unbekannt: first, mid, month_end, year_end oder yyyy-MM-dd."
+}
+
+# Wert fuer FAKETIME: Sekunden von -Now bis 12:00 UTC des Tages (Mittag: der Lauf kippt nicht ueber Mitternacht). Das Vorzeichen
+# macht daraus einen Versatz mit weiterlaufender Uhr; ohne waere es fuer libfaketime eine stehende Uhrzeit.
+function Get-DbTestFakeOffset {
+    param([Parameter(Mandatory)][datetime]$Date, [DateTimeOffset]$Now = [DateTimeOffset]::UtcNow)
+    $noon = New-Object DateTimeOffset($Date.Year, $Date.Month, $Date.Day, 12, 0, 0, [TimeSpan]::Zero)
+    $sec = [long][math]::Round(($noon - $Now).TotalSeconds)
+    return $(if ($sec -ge 0) { "+$sec" } else { "$sec" })
 }
 
 # Test-Dateien zum Filter (komma-getrennt oder Liste -> Vereinigung). Jedes Muster muss mindestens eine Datei treffen, sonst wirft

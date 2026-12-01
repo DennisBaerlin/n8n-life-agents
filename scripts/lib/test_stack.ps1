@@ -106,6 +106,20 @@ function Read-TestStackCoreResult([string[]]$Lines) {
     return $res[0]
 }
 
+# Get-TestStackScheduleLeaks -- Zeitgeber, die im Verbund von selbst feuern wuerden: in einem aktiven Workflow, nicht abgeschaltet
+# und ihr Ausdruck ist keiner der per `config set schedule` gezielt scharf gestellten (-Armed). Je Fund "<workflow> :: <knoten>
+# (<ausdruck>)". -Workflows = Eintraege der n8n-Liste (name, active, nodes).
+function Get-TestStackScheduleLeaks {
+    param($Workflows, [string[]]$Armed = @())
+    foreach ($w in @($Workflows | Where-Object { $_.active })) {
+        foreach ($n in @($w.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.scheduleTrigger' -and -not $_.disabled })) {
+            $exprs = @($n.parameters.rule.interval | ForEach-Object { [string]$_.expression })
+            if ($exprs.Count -and -not @($exprs | Where-Object { $Armed -cnotcontains $_ }).Count) { continue }
+            "$($w.name) :: $($n.name) ($($exprs -join ', '))"
+        }
+    }
+}
+
 # TEST_*-Zuordnung und Test-Schalter: eine Adresse fuer beide Unterbauten.
 . (Join-Path $PSScriptRoot 'test_install_env.ps1')
 

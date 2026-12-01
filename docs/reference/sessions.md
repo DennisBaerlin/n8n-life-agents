@@ -25,6 +25,10 @@ Pflege: Neues kommt sofort in den Stand, nicht am Ende. Was erledigt, verbraucht
 
 Eine Session mit „Bypass permissions“ kann sich mit den übrigen nicht austauschen: Nachrichten an sie bleiben zur Freigabe hängen, bis sie verfallen. Claude kann den Modus nicht selbst umstellen; `.claude/hooks/coordination_mode_guard.ps1` sperrt `ListAgents` und `SendMessage` im Bypass-Modus. Der Owner wechselt auf „Auto“ (Shift+Tab bzw. Modus-Auswahl), danach die Anmeldung wiederholen. Nach einer Plan-Freigabe prüft die Leitung bei der nächsten Notiz der Session den `permissionMode` (schlichtes „Akzeptieren“ hält Auto; andere Knöpfe stellen still auf `acceptEdits`).
 
+## Berechtigungs-Regeln
+
+`.claude/settings.local.json` bekommt keine engen allow/ask/deny-Regeln (Resolver-Bug GH#27139). Ein Hook-„ask“ winkt VS Code still durch; harte Sperren sind darum `deny`.
+
 ## Sessions ansprechen
 
 - **Eigene ID ermitteln:** `mcp__ccd_session_mgmt__get_session` mit `self`. Die Transkript-ID aus der Oberfläche ist eine andere Kennung; ein Brief mit ihr ließ die Unter-Session ins Leere schreiben.

@@ -27,6 +27,7 @@ Messbares sperrt ein Wächter am Ort des Fehlers (`scripts/lib/rule_guards.ps1`,
 13. Eine neue Owner-Regel wird ein Satz hier oder eine Sperre, nie nur eine Memory-Notiz.
 14. Volle Prüfläufe laufen auf GitHub, lokal nur Einzeltests (`db_test -Filter` für eigene Dateien, Commit-Haken); Ausnahme nur mit Owner-Wort.
 15. Den Live-Chat in Telegram Web öffnet die Leitung nur auf Owner-Bitte und nur lesend (keine Nachricht, kein Knopf, keine Einstellung); nach einem Update prüft sie den Server nur per doctor.
+16. Am Rechner bedient der Owner nur zwei Fenster: App-Fenster (`grant_app_window.ps1`) und Owner-Fenster für bezahlte Tests (`grant_owner_window.ps1`), Claude bittet darum; jede andere Freigabe ist ein Chat-Wort, keine Sperre holt ihn an den Rechner.
 
 ## Projekt
 
@@ -74,8 +75,7 @@ n8n 2.49.8 · PostgreSQL 17. Der getrackte Baum ist die Source of Truth, keine I
 - Scripts-Only: n8n-API- und DB-Operationen nur über `scripts/`, nicht `Invoke-RestMethod`/`psql`/`curl` ad hoc. Routine-Skripte fährt Claude selbst; frisches System → `scripts/setup_dev_env.ps1`.
 - `.ps1` nur über das PowerShell-Tool (Bash matcht falsche Hook-Namespaces), ohne `2>&1`. Mehrzeilige Commit-Messages: Datei → `git commit -F`.
 - Eigene Test-Container je Session/Worktree: `$env:N8NTEST_CONTAINER`/`N8NTEST_PORT` und `$env:DBTEST_CONTAINER`/`DBTEST_PG_PORT` in jedem Aufruf setzen (auch `git push`); geteilte Defaults und fremde Container nicht abreißen.
-- Bezahlte LLM-Suiten nur im Owner-Fenster, das der Owner im Terminal öffnet (`.\scripts\grant_owner_window.ps1`); Claude bittet darum.
-- `.claude/settings.local.json`: keine engen allow/ask/deny-Regeln (Resolver-Bug GH#27139). Hook-„ask" winkt VS Code still durch; harte Sperren = `deny`.
+- `.claude/settings.local.json` → `docs/reference/sessions.md` *Berechtigungs-Regeln*.
 
 ## Entwicklungszyklus
 
@@ -102,4 +102,4 @@ Workflow-Benennung, HITL-Karte, Atomarität (`fn_<tool>`), Anti-Loop-DAG, Modell
 
 ## Subagenten
 
-Delegieren lohnt nur für breites, paralleles Lesen oder lange Rohausgaben. Ein frischer Prüfer hilft, gerade ohne Herleitung (Plan-Reviewer, `/code-review`, `ui-review`, `/privacy-review`): ihm Artefakt und Maßstab geben, nicht die Begründung. Code-Suche → `Explore` (Sonnet); Agenten-Typen ohne Modell im Frontmatter bekommen ein explizites `model`.
+Delegieren lohnt nur für breites, paralleles Lesen, lange Rohausgaben. Ein frischer Prüfer (Plan-Reviewer, `/code-review`, `ui-review`, `/privacy-review`) bekommt Artefakt und Maßstab, nicht die Herleitung. Code-Suche → `Explore` (Sonnet); Agenten-Typen ohne Modell im Frontmatter bekommen ein explizites `model`.

@@ -20,6 +20,7 @@ function Test-Case([string]$Name, [hashtable]$Files, [bool]$ExpectRed, [string]$
 # Die Namen sind zusammengesetzt, damit dieser Test sich nicht selbst trifft.
 $old = 'power' + 'shell'
 $Ed = 'PSEd' + 'ition'
+$Maj = 'Maj' + 'or'
 $req = "#Requires -Version 7.6`n"
 $dd = 'do' + 'cs'
 $mk = '# ps-edition: ' + 'muster'
@@ -32,7 +33,7 @@ Test-Case 'ps1: .exe mit Schalter ist rot' @{ 'a.ps1' = "$req$old.exe -File x.ps
 Test-Case 'ps1: .exe in Anfuehrungszeichen ist rot' @{ 'a.ps1' = "${req}`$p = 'C:\Windows\System32\$old.exe'`n" } $true
 Test-Case 'ps1: Name in Anfuehrungszeichen ist rot' @{ 'a.ps1' = "${req}Start-Process '$old'`n" } $true
 Test-Case 'ps1: Name am Zeilenende ist rot' @{ 'a.ps1' = "${req}Start-Process $old`n" } $true
-Test-Case 'ps1: Ordner der Windows-PowerShell ist rot' @{ 'a.ps1' = "${req}`$p = 'C:\Windows\System32\Windows$old\v1.0\x'`n" } $true
+Test-Case 'ps1: Ordner der alten Edition ist rot' @{ 'a.ps1' = "${req}`$p = 'C:\Windows\System32\Windows$old\v1.0\x'`n" } $true
 Test-Case 'ps1: pwsh ist gruen' @{ 'a.ps1' = "$req& pwsh -NoProfile -File x.ps1`n" } $false
 Test-Case 'ps1: Werkzeugname gross ist gruen' @{ 'a.ps1' = "${req}`$t = 'PowerShell'; if (`$t -eq 'PowerShell') { 1 }`n" } $false
 Test-Case 'ps1: PowerShell mit -match im Satz ist gruen' @{ 'a.ps1' = "$req# gilt fuer PowerShell -match und grep`n" } $false
@@ -82,10 +83,33 @@ Test-Case 'requires: mit BOM ist gruen' @{ 'a.ps1' = [string][char]0xFEFF + "${r
 # --- edition ---
 Test-Case 'edition: Weiche auf die Edition ist rot' @{ 'a.ps1' = "${req}if (`$PSVersionTable.$Ed -eq 'Desktop') { 1 }`n" } $true '[edition]'
 Test-Case 'edition: Edition als Variable ist rot' @{ 'a.ps1' = "${req}`$e = `$$Ed`n" } $true
-Test-Case 'edition: Teil Major der Version ist rot' @{ 'a.ps1' = "${req}if (`$PSVersionTable.PSVersion.Major -lt 6) { 1 }`n" } $true
+Test-Case 'edition: Teil Major der Version ist rot' @{ 'a.ps1' = "${req}if (`$PSVersionTable.PSVersion.$Maj -lt 6) { 1 }`n" } $true
 Test-Case 'edition: in .sh ebenso rot' @{ 'x.sh' = "pwsh -Command `"`$PSVersionTable.$Ed`"`n" } $true
 Test-Case 'edition: Vergleich mit der Mindest-Version ist gruen' @{ 'a.ps1' = "${req}if (`$PSVersionTable.PSVersion -lt [version]'7.6') { exit 1 }`n" } $false
 Test-Case 'edition: Version ausgeben ist gruen' @{ 'a.ps1' = "${req}`$v = `$PSVersionTable.PSVersion`n" } $false
+
+# --- mention: Erwaehnung der alten Edition in Kommentaren und Doku ---
+$short = 'P' + 'S 5.1'
+$why = ' -- Nutzer-Doku erklaert, warum pwsh noetig ist'
+Test-Case 'mention: Windows vor dem Namen im Kommentar ist rot' @{ 'a.ps1' = "$req# gilt nur unter Windows $old nicht`n" } $true '[mention]'
+Test-Case 'mention: Name mit Versionsnummer 5.1 im Kommentar ist rot' @{ 'a.ps1' = "$req# $old 5.1 reicht das Array nicht durch`n" } $true '[mention]'
+Test-Case 'mention: Kurzform mit Versionsnummer ist rot' @{ 'a.ps1' = "$req# $short stellt ein BOM davor`n" } $true '[mention]'
+Test-Case 'mention: Kurzform ohne Leerzeichen und ohne Punkt ist rot' @{ 'a.ps1' = "$req# unter $($short -replace '[ .1]', '') anders`n" } $true '[mention]'
+Test-Case 'mention: Programmname mit .exe in einer Doku ist rot' @{ "$dd/x.md" = "Der Aufruf ueber $old.exe -File ist weg.`n" } $true '[mention]'
+Test-Case 'mention: Doku-Satz mit Windows und Name ist rot' @{ "$dd/x.md" = "Das mit Windows $old ausgelieferte Programm wird nicht genutzt.`n" } $true '[mention]'
+Test-Case 'mention: SQL-Kommentar ist rot' @{ "$dd/../x.sql" = "-- $old 5.1 sieht das anders`nselect 1;`n" } $true '[mention]'
+Test-Case 'mention: .editorconfig ist rot' @{ '.editorconfig' = "# $short faellt auf Windows-1252 zurueck`n" } $true '[mention]'
+Test-Case 'mention: .psd1 ist rot' @{ 'config/a.psd1' = "@{ # Windows $old kennt das Verb nicht`n}`n" } $true '[mention]'
+Test-Case 'mention: Satz ueber pwsh 7 ist gruen' @{ 'a.ps1' = "$req# $old 7 und pwsh 7.6 sind dasselbe Programm, PS 7 ebenso`n" } $false
+Test-Case 'mention: Windows allein und PowerShell allein sind gruen' @{ 'a.ps1' = "$req# unter Windows und in $old-Skripten`n" } $false
+Test-Case 'mention: Markierung mit Grund in derselben Zeile ist gruen' @{ 'a.ps1' = "$req# gilt nicht fuer Windows $old   $mk$why`n" } $false
+Test-Case 'mention: Markierung mit Grund in der Zeile davor ist gruen' @{ 'a.ps1' = "$req$mk$why`n# Windows $old nicht`n" } $false
+Test-Case 'mention: Markdown-Markierung mit Grund ist gruen' @{ "$dd/x.md" = "<!-- ps-edition: " + "muster$why -->`nWindows $old wird nicht genutzt.`n" } $false
+Test-Case 'mention: Markierung ohne Grund ist rot' @{ 'a.ps1' = "$req$mk`n# Windows $old nicht`n" } $true 'ohne Grund'
+Test-Case 'mention: Markierung nur mit Bindestrichen am Ende ist ohne Grund' @{ "$dd/x.md" = "$mkMd`nWindows $old wird nicht genutzt.`n" } $true 'ohne Grund'
+Test-Case 'mention: erzeugte Site wird nicht gelesen' @{ "$dd/site/public/x.md" = "Windows $old 5.1`n" } $false
+Test-Case 'mention: Skill-Kopf bleibt auch mit Erwaehnungsregel gruen' @{ '.claude/skills/x/SKILL.md' = "$skillHead# Titel`n" } $false
+Test-Case 'mention: Skill-Text mit Versionsnummer ist rot' @{ '.claude/skills/x/SKILL.md' = "# Titel`nunter $old 5.1 ging das nicht`n" } $true '[mention]'
 
 # --- muster ---
 Test-Case 'muster: Markierung in derselben Zeile ist gruen' @{ 'a.ps1' = "${req}`$c = '$old -File x'   $mk`n" } $false

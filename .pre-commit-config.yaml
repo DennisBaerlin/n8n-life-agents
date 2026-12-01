@@ -780,7 +780,7 @@ repos:
 
       - id: ps-edition-lint-test
         priority: 10
-        name: ps_edition_lint_test (an old Windows PowerShell start, a missing #Requires 7.6 and an edition switch turn ps_edition_lint red; pwsh, tool names and marked patterns stay green; no Docker)
+        name: ps_edition_lint_test (an old-edition start, a missing #Requires 7.6 and an edition switch turn ps_edition_lint red; pwsh, tool names and marked patterns stay green; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ps_edition_lint_test.ps1
         pass_filenames: false

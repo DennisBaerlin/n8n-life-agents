@@ -22,8 +22,9 @@
 # Bundle = verschluesseltes Tarball {manifest.json (Header: bundle_format/release/packages/versions/migrations/verify_counts/parts),
 #   data.dump (pg_dump -Fc), shared.json (gefilterte Zeilen), memory.dump + memory.counts (agent.*_chat_memory), config.json (geaenderte
 #   Einstellungen, core.fn_config_export), access.json (Paket-Zugaenge, nie Instanz-Geheimnisse, Bot-Token oder
-#   Anthropic-Schluessel)}; parts[] nennt die Teile, ein unbekannter Teil bricht vor jeder Aenderung ab. gpg --symmetric AES256, Passphrase = aktiver Schluessel
-#   aus core.backup_key (Lebenszyklus: common.sh *Sicherungs-Verschluesselung*). Klartext nur transient in /dev/shm.
+#   Anthropic-Schluessel)}; parts[] nennt die Teile, ein unbekannter Teil bricht vor jeder Aenderung ab. Teile und Zaehlung aus einem
+#   Stand, vor dem Verschluesseln nachgezaehlt (backup_snapshot.sh). gpg --symmetric AES256, Passphrase = aktiver Schluessel aus
+#   core.backup_key (Lebenszyklus: common.sh *Sicherungs-Verschluesselung*). Klartext nur transient in /dev/shm.
 #   Dateiname lifeagents-backup-<ts>-k<schluessel-id>-v<release>.nla.enc: die ID trennt "falscher Schluessel" von
 #   "beschaedigt" und begrenzt das Aufraeumen auf eigene Sicherungen; die Release waehlt nur den Hinweis-Satz bei einem Aufbau-Unterschied.
 # Notfallblatt: `backup key` zeigt den Schluessel (common.sh backup_kit_text); ein Restore, den kein gespeicherter
@@ -39,7 +40,8 @@
 
 DB_SUPERUSER="${DB_SUPERUSER:-postgres}"
 # BACKUP_KEY_NAME, Schluessel-Lesen und gpg-Ver-/Entschluesselung leben in common.sh (geteilt mit der Upgrade-Sicherung).
-
+# shellcheck source=backup_snapshot.sh
+. "$(dirname "${BASH_SOURCE[0]}")/backup_snapshot.sh"
 # N8N_DB_NAME aus der n8n.env ableiten — eine Adresse: common.sh.
 _bkp_resolve_db() { lifeagents_db_name >/dev/null; }
 
@@ -653,12 +655,12 @@ backup_fingerprint() {
 # bringt den Teil mit (auch leer = keine Gespraeche); aeltere Sicherungen ohne die Datei lassen das Gedaechtnis des Ziels stehen.
 # Tests: tests/backup/cases.sh (G.*)
 
-# _bkp_memory_tables -> die Gedaechtnis-Tabellen dieser Datenbank, eine je Zeile (agent.<agent>_chat_memory).
+# _bkp_memory_tables [abfrage-fn] -> die Gedaechtnis-Tabellen dieser Datenbank, eine je Zeile (agent.<agent>_chat_memory).
 _bkp_memory_tables() {
-  _bkp_psql_scalar "SELECT schemaname || '.' || tablename FROM pg_tables WHERE schemaname = 'agent' AND tablename LIKE '%\_chat\_memory' ORDER BY 1"
+  "${1:-_bkp_psql_scalar}" "SELECT schemaname || '.' || tablename FROM pg_tables WHERE schemaname = 'agent' AND tablename LIKE '%\_chat\_memory' ORDER BY 1"
 }
 
-# _bkp_memory_write <ordner> -> memory.counts (immer) und memory.dump (wenn es Tabellen gibt). rc 1 bei Fehler.
+# _bkp_memory_write <ordner> -> memory.counts (immer) und memory.dump (wenn es Tabellen gibt), im Stand von _BKP_SNAP. rc 1 bei Fehler.
 _bkp_memory_write() {
   local d="$1" t v args=() rc=0
   : > "$d/memory.counts"
@@ -666,12 +668,12 @@ _bkp_memory_write() {
     [ -n "$t" ] || continue
     _bkp_qual_ok "$t" || continue
     args+=(-t "$t")
-    v="$(_bkp_psql_scalar "SELECT count(*) || E'\t' || COALESCE(max(id), 0) FROM ${t}")" || return 1
+    v="$(_bkp_snap_scalar "SELECT count(*) || E'\t' || COALESCE(max(id), 0) FROM ${t}")" || return 1
     [[ $v =~ ^[0-9]+$'\t'[0-9]+$ ]] || return 1
     printf '%s\t%s\n' "$t" "$v" >> "$d/memory.counts"
-  done < <(_bkp_memory_tables)
+  done < <(_bkp_memory_tables _bkp_snap_scalar)
   [ "${#args[@]}" -gt 0 ] || return 0
-  pg_su_exec pg_dump -d "$N8N_DB_NAME" -Fc "${args[@]}" > "$d/memory.dump" 2> "$d/memory.err" || rc=$?
+  pg_su_exec pg_dump -d "$N8N_DB_NAME" --snapshot="$_BKP_SNAP" -Fc "${args[@]}" > "$d/memory.dump" 2> "$d/memory.err" || rc=$?
   rm -f "$d/memory.err"
   return "$rc"
 }
@@ -957,7 +959,6 @@ backup_cmd_auto() {
   return 0
 }
 
-
 # ============================================================
 # export
 # ============================================================
@@ -965,8 +966,8 @@ backup_cmd_export() {
   require_cmd jq; _bkp_require_pg pg_dump; require_cmd gpg
   _bkp_resolve_db
   # Arg-Parse wie backup_cmd_restore: optionaler Positional-Pfad (mehrfach = letzter gewinnt) + --notify-telegram.
-  # --to-host <ordner> (Docker-Verbund): das fertige Chiffrat in einen Ordner auf dem Rechner; ohne Pfad und
-  # ohne --to-host nimmt der Verbund den gemerkten Ordner (BACKUP_HOST_DIR), nie die Docker-Platte.
+  # --to-host <ordner> (Docker-Verbund): Chiffrat in einen Ordner auf dem Rechner; ohne Pfad und ohne --to-host nimmt der Verbund
+  # den gemerkten Ordner (BACKUP_HOST_DIR), nie die Docker-Platte.
   local out="" notify=0 a host="" want_host=0 prev=""
   for a in "$@"; do
     # --to-host [<ordner>]: ein folgender absoluter Pfad ist der Ordner; sonst gilt der gemerkte (backup auto).
@@ -1006,11 +1007,12 @@ backup_cmd_export() {
   [ -n "$bulk" ] || _bkp_fail dump "Keine zu sichernden Tabellen gefunden (aktive Pakete + backup-Block pruefen)."
 
   local tmp; tmp="$(_bkp_tmpdir)" || die "Konnte Arbeitsverzeichnis nicht anlegen."
-  # Klartext-Reste immer aufraeumen: die CLI endet direkt nach backup_cli, EXIT deckt Rueckkehr und `die` (RETURN feuert bei exit nicht).
+  # Klartext-Reste aufraeumen, Schnappschuss-Sitzung schliessen: EXIT deckt Rueckkehr und `die` (RETURN feuert bei exit nicht).
   # shellcheck disable=SC2064  # bewusst JETZT expandieren: $tmp ist local -> bei der global feuernden EXIT-Trap unter `set -u` unbound
-  trap "rm -rf -- '$tmp'" EXIT
+  trap "_bkp_snap_close; rm -rf -- '$tmp'" EXIT
   # Rechner-Ordner: das Chiffrat entsteht im tmpfs und geht danach in genau einem Kurzlauf-Container hinaus.
   if [ "$want_host" -eq 1 ]; then out="$tmp/${name}"; fi
+  _bkp_snap_open || _bkp_fail dump "Die Datenbank ließ sich nicht für die Sicherung festhalten (Schnappschuss)."
 
   # --- (1) data.dump: pg_dump -a --disable-triggers -Fc mit -t je bulk-Tabelle (qualifiziert/validiert) ---
   local dump_args=() t
@@ -1019,11 +1021,10 @@ backup_cmd_export() {
     _bkp_qual_ok "$t" || { warn "Ueberspringe ungueltigen Tabellennamen: $t"; continue; }
     dump_args+=( -t "$t" )
   done <<< "$bulk"
-  # pg_dump laeuft im Datenbank-Container und sieht das tmpfs des master nicht -> Ausgabe auf stdout, die Shell im master
-  # leitet in die Datei um.
-  # stderr erst nach dem Lauf gefiltert ausgeben (_bkp_pgdump_stderr), der Exit-Code bleibt der von pg_dump.
+  # pg_dump laeuft im Datenbank-Container und sieht das tmpfs des master nicht -> Ausgabe auf stdout, die Shell im master leitet
+  # in die Datei um. stderr erst nach dem Lauf gefiltert ausgeben (_bkp_pgdump_stderr), der Exit-Code bleibt der von pg_dump.
   local dump_rc=0
-  pg_su_exec pg_dump -d "$N8N_DB_NAME" -a --disable-triggers -Fc "${dump_args[@]}" > "$tmp/data.dump" 2> "$tmp/dump.err" || dump_rc=$?
+  pg_su_exec pg_dump -d "$N8N_DB_NAME" --snapshot="$_BKP_SNAP" -a --disable-triggers -Fc "${dump_args[@]}" > "$tmp/data.dump" 2> "$tmp/dump.err" || dump_rc=$?
   _bkp_pgdump_stderr < "$tmp/dump.err" >&2 || true
   if [ "$dump_rc" -ne 0 ]; then
     _bkp_fail dump "pg_dump fehlgeschlagen."
@@ -1037,14 +1038,14 @@ backup_cmd_export() {
     sel+=("$(printf "'%s', COALESCE((SELECT jsonb_agg(x) FROM %s x WHERE %s), '[]'::jsonb)" "$qual" "$qual" "$cond")")
   done < <(_bkp_filtered)
   if [ "${#sel[@]}" -gt 0 ]; then
-    _bkp_psql_scalar "SELECT $(_bkp_jsonb_obj "${sel[@]}")" > "$tmp/shared.json" || _bkp_fail dump "shared.json-Export fehlgeschlagen."
+    _bkp_snap_scalar "SELECT $(_bkp_jsonb_obj "${sel[@]}")" > "$tmp/shared.json" || _bkp_fail dump "shared.json-Export fehlgeschlagen."
   else
     printf '{}' > "$tmp/shared.json"
   fi
 
   # --- (2b) weitere Teile (Kopf-Feld parts[]): Gespraeche (memory.*), geaenderte Einstellungen (config.json), Zugaenge ---
   _bkp_memory_write "$tmp" || _bkp_fail dump "Gesprächs-Gedächtnis ließ sich nicht sichern (pg_dump)."
-  _bkp_psql_scalar "SELECT core.fn_config_export()" > "$tmp/config.json" || _bkp_fail dump "Einstellungen ließen sich nicht lesen."
+  _bkp_snap_scalar "SELECT core.fn_config_export()" > "$tmp/config.json" || _bkp_fail dump "Einstellungen ließen sich nicht lesen."
   _bkp_access_write_bundle "$tmp" || _bkp_fail dump "Zugänge ließen sich nicht lesen."
 
   # --- (3) verify_counts: count(*) je bulk- + filtered-Tabelle (Korruptions-Pruefung) ---
@@ -1057,20 +1058,17 @@ backup_cmd_export() {
     [ -n "$qual" ] || continue; _bkp_qual_ok "$qual" || continue
     vsel+=("$(printf "'%s', (SELECT count(*) FROM %s WHERE %s)" "$qual" "$qual" "$cond")")
   done < <(_bkp_filtered)
-  local verify_json; verify_json="$(_bkp_psql_scalar "SELECT $(_bkp_jsonb_obj "${vsel[@]}")")" || _bkp_fail dump "verify_counts-Berechnung fehlgeschlagen."
+  local verify_json; verify_json="$(_bkp_snap_scalar "SELECT $(_bkp_jsonb_obj "${vsel[@]}")")" || _bkp_fail dump "verify_counts-Berechnung fehlgeschlagen."
 
   # --- (4) manifest.json (Header) ---
-  local core_ver pkgs_json
-  core_ver="$(_bkp_psql_scalar "SELECT value FROM core.config WHERE category='api' AND key='core_version'")"
-  pkgs_json="$(_bkp_psql_scalar "SELECT COALESCE(jsonb_agg(jsonb_build_object('name',package,'version',version) ORDER BY package), '[]'::jsonb) FROM core.package_registry WHERE status='active'")"
-  # Defaults als eigene Guards (nicht inline ${x:-{}} — bash matcht dort die erste '}' als Expansions-Ende
-  # und haengt bei nicht-leerem Wert ein Streu-'}' an -> ungueltiges JSON fuer jq --argjson).
-  # release + migrations (angewandte V__ je Paket): Felder nur dazu, bundle_format bleibt 2 (Leser pruefen nur das Format).
-  #   release waehlt beim Restore den Satz; migrations hat noch keinen Leser (ein kuenftiger Leser beachtet die Baseline: Eintraege
-  #   unter LA_SCHEMA_BASELINE, apply_schema.sh, gibt es auf frischen Installationen nicht): Voraussetzung fuer das Vorwaerts-Wiederherstellen
+  local core_ver pkgs_json; core_ver="$(_bkp_snap_scalar "SELECT value FROM core.config WHERE category='api' AND key='core_version'")"
+  pkgs_json="$(_bkp_snap_scalar "SELECT COALESCE(jsonb_agg(jsonb_build_object('name',package,'version',version) ORDER BY package), '[]'::jsonb) FROM core.package_registry WHERE status='active'")"
+  # Defaults als eigene Guards: in ${x:-{}} endet die Expansion an der ersten '}', ein Streu-'}' machte das JSON ungueltig.
+  # release + migrations (angewandte V__ je Paket): Felder nur dazu, bundle_format bleibt 2 (Leser pruefen nur das Format). release
+  #   waehlt beim Restore den Satz; migrations hat noch keinen Leser (ein kuenftiger Leser beachtet die Baseline: Eintraege unter
+  #   LA_SCHEMA_BASELINE, apply_schema.sh, gibt es auf frischen Installationen nicht): Voraussetzung fuer das Vorwaerts-Wiederherstellen
   #   (Kopf *Versions-Sperre*), sonst wuesste eine Sicherung nicht, welche Migrationen sie schon hatte.
-  local mig_json
-  mig_json="$(_bkp_psql_scalar "SELECT COALESCE(jsonb_object_agg(package, vs), '{}'::jsonb) FROM (SELECT package, jsonb_agg(version ORDER BY version) AS vs FROM core.schema_version WHERE kind = 'versioned' GROUP BY package) x")"
+  local mig_json; mig_json="$(_bkp_snap_scalar "SELECT COALESCE(jsonb_object_agg(package, vs), '{}'::jsonb) FROM (SELECT package, jsonb_agg(version ORDER BY version) AS vs FROM core.schema_version WHERE kind = 'versioned' GROUP BY package) x")"
   [ -n "$pkgs_json" ]   || pkgs_json='[]'
   [ -n "$verify_json" ] || verify_json='{}'
   [ -n "$mig_json" ]    || mig_json='{}'
@@ -1078,6 +1076,8 @@ backup_cmd_export() {
         --argjson pkgs "$pkgs_json" --argjson vc "$verify_json" --argjson mig "$mig_json" --argjson parts "$(_bkp_parts_json "$tmp")" \
         '{bundle_format:2, created_at:$ts, core_version:$cv, release:$rel, packages:$pkgs, migrations:$mig, verify_counts:$vc, parts:$parts}' \
         > "$tmp/manifest.json" || _bkp_fail dump "manifest.json-Bau fehlgeschlagen."
+  _bkp_snap_close; local drift; drift="$(_bkp_bundle_check "$tmp")" || _bkp_fail dump "Die Sicherung ließ sich vor dem Verschlüsseln nicht nachzählen."
+  [ -z "$drift" ] || _bkp_fail dump "Die Sicherung ist nicht in sich stimmig (Zeilen weichen ab: ${drift}) — es wurde nichts geschrieben."
 
   # --- (5) Tarball -> gpg (Passphrase via fd, nie argv) ---
   local tarf="$tmp/bundle.tar.gz"

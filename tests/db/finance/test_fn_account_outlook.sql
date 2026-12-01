@@ -78,7 +78,7 @@ BEGIN
                    AND (a->'picture_values'->>'default_buffer')::boolean
                    AND a->'picture_values'->>'account_label' = finance.fn_account_label_of(v_giro)) THEN
     RAISE EXCEPTION 'FAIL advisor account_coverage picture_values = Werte des Satzes: %', v_alerts; END IF;
-  -- Berater-Knopf „Was kann ich tun?“: typisierte Daten, solange das Konto knapp ist; unbekanntes Konto -> NULL
+  -- Berater-Knopf „Lösungen zeigen“: typisierte Daten, solange das Konto knapp ist; unbekanntes Konto -> NULL
   IF finance.fn_advisor_ask_data('account_short', v_giro::text, '111')->>'kind' IS DISTINCT FROM 'account_short'
      OR (finance.fn_advisor_ask_data('account_short', v_giro::text, '111')->>'short_date')::date <> t + 3
      OR finance.fn_advisor_ask_data('account_short', '999999', '111') IS NOT NULL

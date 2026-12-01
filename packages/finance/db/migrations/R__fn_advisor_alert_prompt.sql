@@ -4,7 +4,7 @@
 --   core.fn_advisor_alert_prompts. Nur Punkte kind = account_coverage mit picture_values (finance.fn_advisor_review, roh und
 --   typisiert aus demselben fn_account_outlook wie der Satz); sonst NULL (der Punkt bleibt Zeile der Sammel-Meldung).
 --   Rueckgabe {kind:'account_short', card:{lines (Text-Fassung = die Saetze des Punkts, msg), picture
---   (finance.fn_account_short_picture), extra_buttons [Was kann ich tun? plan:ask:finance:account_short:<konto>,
+--   (finance.fn_account_short_picture), extra_buttons [Lösungen zeigen plan:ask:finance:account_short:<konto>,
 --   Plan-Hinweise abschalten cron_off:drift_check]}, options:[], payload:{metric_key, account_id, label}}.
 --   Familie: finance.fn_account_short_values(p_o) — picture_values aus einem fn_account_outlook-Ergebnis (Aufrufer fn_advisor_review).
 --   Familie: finance.fn_account_short_picture(p_kind, p_v) — Bild-Spezifikation {template progress, data, caption} mit

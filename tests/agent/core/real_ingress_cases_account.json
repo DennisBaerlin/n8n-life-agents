@@ -1,7 +1,7 @@
 [
   {
     "id": "ri-ask-short",
-    "name": "Owner tippt [Was kann ich tun?] an der Bild-Frage Konto knapp (plan:ask:finance:account_short:<konto>), Konto faellt durch eine geplante Abbuchung unter den Puffer -> core.fn_handle_plan_cb Verb ask mit Daten aus finance.fn_advisor_ask_data -> Run plan finance startet den Berater",
+    "name": "Owner tippt [Lösungen zeigen] an der Bild-Frage Konto knapp (plan:ask:finance:account_short:<konto>), Konto faellt durch eine geplante Abbuchung unter den Puffer -> core.fn_handle_plan_cb Verb ask mit Daten aus finance.fn_advisor_ask_data -> Run plan finance startet den Berater",
     "kind": "node_ran",
     "update": "callback",
     "chat_id": 880055071,

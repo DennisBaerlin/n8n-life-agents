@@ -1,7 +1,7 @@
 -- tests/db/finance/test_fn_advisor_alert_prompt.sql
 -- finance.fn_advisor_alert_prompt + finance.fn_account_short_picture + finance.fn_prompt_answer_account_short:
 --   * nur account_coverage mit picture_values -> Frage account_short, sonst NULL;
---   * Text-Fassung = die Saetze des Punkts; Zusatz-Knoepfe Was kann ich tun? (plan:ask) + Abschalten (cron_off:drift_check);
+--   * Text-Fassung = die Saetze des Punkts; Zusatz-Knoepfe Lösungen zeigen (plan:ask) + Abschalten (cron_off:drift_check);
 --   * Bild: Marke ins Minus (alert) bzw. unter dem Puffer (warn), Umbuchen-Zeile nur mit Vorschlag, Caption-Key je Fall;
 --     ohne Kontoauszug ohne Puffer-Zeile; savings_funding mit eigenem Titel;
 --   * answer_fn kennt keine Option.

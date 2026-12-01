@@ -470,7 +470,7 @@ BEGIN
             'target',     (r.o->>'buffer')::numeric,
             'drift',      (r.o->>'shortfall')::numeric,
             'msg',        jsonb_build_array(
-                              core.fn_ui_tpl('finance.advisor.account_coverage', jsonb_build_object(
+                              core.fn_ui_tpl(CASE WHEN COALESCE(r.o->>'short_date', r.o->>'min_date') IS DISTINCT FROM r.o->>'min_date' THEN 'finance.advisor.account_coverage' ELSE 'finance.advisor.account_coverage_single' END, jsonb_build_object(
                                   'account', r.o->>'account_name',
                                   'min',     core.fn_ui_money((r.o->>'min_projected')::numeric, r.o->>'currency'),
                                   'date',    core.fn_ui_date((r.o->>'min_date')::date),

@@ -23,6 +23,15 @@
         ]
       },
       {
+        "matcher": "AskUserQuestion|PushNotification",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"$CLAUDE_PROJECT_DIR/scripts/dev/notify_command_guard.ps1\""
+          }
+        ]
+      },
+      {
         "matcher": "Edit|Write|NotebookEdit",
         "hooks": [
           {

@@ -12,7 +12,10 @@
 . (Join-Path $PSScriptRoot 'github_runs.ps1')
 
 # Owner-Befehle: Repo-Skripte, die Fenster des Owners, das Aufheben der Push-Sperre, die Verwaltung der Installation.
-$script:AnswerCommandRx = '(?i)(\.\\scripts\\[\w\\.-]+\.ps1|grant_\w+_window(\.ps1)?|set_no_push(\.ps1)?\s+-Off|\blifeagents\s+[a-z][\w-]*)'
+$script:AnswerCommandRx = '(?i)((?:[A-Za-z]:\\[^''"\s`]*?|\.)\\scripts\\[\w\\.-]+\.ps1|grant_\w+_window(\.ps1)?|set_no_push(\.ps1)?\s+-Off|\blifeagents\s+[a-z][\w-]*)'
+# Regel 1: Der Play-Knopf tippt den Block in ein Terminal, dessen Ordner offen ist; ein relativer Pfad (.\scripts\...) scheitert dort
+# oder braucht einen zweiten Block zum Ordnerwechsel. Owner-Bloecke tragen darum den vollen Pfad: & 'C:\...\scripts\x.ps1'.
+$script:AnswerRelativeScriptRx = '(?i)(^|[\s;&(])\.\\scripts\\'
 $script:AnswerPreviewRx = '(?i)(claude\.ai/(code/)?artifact|vorher_nachher|vorschau\.html)'
 
 # Warten ankuendigen: "warte auf", "laeuft noch", "sobald ... gruen", "melde mich, wenn". Nicht gemeint ist das Warten des Owners
@@ -25,6 +28,13 @@ $script:AnswerOwnerNoneRx = '^\W*(nichts|nix|keine?[ns]?)\b|^\W*$'
 $script:AnswerNotifyTools = @('AskUserQuestion', 'PushNotification')
 # Regel 5: Schritte, die die Leitung selbst macht und nie dem Owner zum Selbermachen gibt.
 $script:AnswerSelfStepRx = '(?i)(sign_release(\.ps1)?|\blifeagents\s+update\b)'
+# Karten und Handy-Nachrichten (AskUserQuestion, PushNotification) zeigen keinen Play-Knopf: Ein Befehl darin ist nur Text zum
+# Abtippen. Rueckgabe: Liste der Verstoesse (leer = in Ordnung). Hook: scripts/dev/notify_command_guard.ps1.
+function Test-NotifyText([string]$Text) {
+    $hits = @([regex]::Matches([string]$Text, $script:AnswerCommandRx) | ForEach-Object { $_.Value } | Select-Object -Unique)
+    return @($hits | ForEach-Object { "Befehl '$_' steht als Text in einer Karte oder Handy-Nachricht; dort gibt es keinen Play-Knopf. In die Karte nur 'Befehl im Chat zum Anklicken', den Befehl im selben Zug als eigenen einzeiligen ``````powershell-Block mit vollem Pfad in die Antwort." })
+}
+
 # Laeufe, auf die die Leitung wartet: Integrationsstand, main, Release-Tags.
 $script:CiBranchRx = '^(integ/.+|main|v\d[\w.+-]*)$'
 
@@ -163,7 +173,10 @@ function Test-AnswerRules([string]$Answer, [object[]]$Tools, [object[]]$Live = @
     $cmds = @([regex]::Matches($Answer, $script:AnswerCommandRx) | ForEach-Object { $_.Value } | Select-Object -Unique)
     foreach ($c in $cmds) {
         $hit = @($blocks | Where-Object { $_.IndexOf($c, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
-        if (-not $hit.Count) { $out += "Owner-Befehl '$c' ohne eigenen einzeiligen ``````powershell-Block zum Anklicken (fertiger Befehl mit Pflicht-Argumenten, je Befehl ein Block)." }
+        if (-not $hit.Count) { $out += "Owner-Befehl '$c' ohne eigenen einzeiligen ``````powershell-Block zum Anklicken (fertiger Befehl mit Pflicht-Argumenten, je Befehl ein Block, voller Pfad: & 'C:\...\scripts\x.ps1')." }
+    }
+    foreach ($b in @($blocks | Where-Object { $_ -match $script:AnswerRelativeScriptRx })) {
+        $out += "Owner-Block '$b' mit relativem Pfad: Der Play-Knopf laeuft im offenen Ordner des Terminals. Ein Block, ein Klick, voller Pfad: & 'C:\...\scripts\x.ps1' (kein Set-Location-Block davor)."
     }
     if ($Answer -match $script:AnswerPreviewRx) {
         $shown = @($Tools | Where-Object { $_.Name -eq 'SendUserFile' -or ($_.Name -eq 'Artifact' -and @('', 'publish', 'open') -contains $_.Action) })

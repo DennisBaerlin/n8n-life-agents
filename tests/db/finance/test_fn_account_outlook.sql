@@ -286,7 +286,7 @@ BEGIN
                  WHERE a->>'metric_key' = 'statement_stale:' || v_old AND a->>'kind' = 'staleness'
                    AND (a->>'value')::numeric = 60 AND (a->>'target')::numeric = 45
                    AND a->'msg'->0->>'value' = 'finance.advisor.statement_stale'
-                   AND a->'msg'->0->'params'->>'account' = '__t_ol_alt__') THEN
+                   AND a->'msg'->0->'params'->>'account' = finance.fn_account_label_by_name('__t_ol_alt__')) THEN
     RAISE EXCEPTION 'FAIL advisor statement_stale fehlt: %', v_alerts; END IF;
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_alerts) a WHERE a->>'metric_key' = 'account_coverage:' || v_new)
      OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_alerts) a WHERE a->>'metric_key' = 'statement_stale:' || v_new) THEN

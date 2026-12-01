@@ -30,12 +30,14 @@
 --   Vorschlag bei Unterschreitung: Umbuchung (auf 50 aufgerundet) bis 2 Tage vor short_date von dem cash-Konto gleicher
 --   Waehrung mit dem groessten freien Saldo (account_reserve_status: Saldo - Ruecklage), wenn es den Betrag hat; nie von
 --   einem Kinderkonto (Eigentuemer role child, core.fn_household_persons): der Vorschlag geht ohne LLM in Karte/Alert.
---   Rueckgabe: {ok, account_id, account_name, currency, confirmed_balance, confirmed_as_of, statement_age_days, estimated_today,
+--   Konto immer mit Zeichen: account_label / suggestion.from_account_label (finance.fn_account_label) sind die Anzeige-Werte,
+--   account_name / from_account die reinen Namen fuer Maschinen.
+--   Rueckgabe: {ok, account_id, account_name, account_label, currency, confirmed_balance, confirmed_as_of, statement_age_days, estimated_today,
 --   next_income_date, next_income_name, next_income_amount, next_income_rp_id, horizon_end, planned_out, planned_in, everyday_per_day,
 --   has_history, provisional, min_projected, min_date, short_date, negative_date, buffer, buffer_source (account|none|default),
 --   outflow_expected, shortfall,
 --   bridge:{from, base, confirmed, booked, out, in, everyday, days},
---   suggestion:{amount, by_date, from_account} | null} | {ok:false, reason} (kein cash-Konto)
+--   suggestion:{amount, by_date, from_account, from_account_label} | null} | {ok:false, reason} (kein cash-Konto)
 --   Tests: tests/db/finance/test_fn_account_outlook.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_account_outlook(p_account_id int)
@@ -156,7 +158,8 @@ BEGIN
 
     IF v_short > 0 THEN
         SELECT jsonb_build_object('amount', ceil(v_short / 50) * 50, 'by_date', GREATEST(COALESCE(v_short_on, v_min_date) - 2, v_today),
-                                  'from_account', s.account_name)
+                                  'from_account', s.account_name,
+                                  'from_account_label', finance.fn_account_label(a.emoji, a.account_type, a.name))
         INTO v_sugg
         FROM finance.account_reserve_status s
         JOIN finance.accounts a ON a.id = s.account_id
@@ -169,7 +172,8 @@ BEGIN
     END IF;
 
     RETURN jsonb_build_object('ok', true,
-        'account_id', p_account_id, 'account_name', v_acct.name, 'currency', v_acct.currency,
+        'account_id', p_account_id, 'account_name', v_acct.name,
+        'account_label', finance.fn_account_label(v_acct.emoji, v_acct.account_type, v_acct.name), 'currency', v_acct.currency,
         'confirmed_balance', v_acct.last_reconciled_balance, 'confirmed_as_of', v_acct.last_reconciled_at,
         'statement_age_days', v_today - v_acct.last_reconciled_at,
         'estimated_today', round(v_est, 2),

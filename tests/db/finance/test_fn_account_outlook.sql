@@ -438,7 +438,12 @@ BEGIN
      OR (r->>'min_date')::date IS DISTINCT FROM t + 26 OR (r->'suggestion'->>'by_date')::date IS DISTINCT FROM t + 3
      OR (r->'suggestion'->>'amount')::numeric IS DISTINCT FROM 200 THEN
     RAISE EXCEPTION 'FAIL outlook erster Fehltag: %', r; END IF;
-  RAISE NOTICE 'PASS outlook: Vorschlag vor dem ersten Fehltag';
+  -- Konto immer mit Zeichen: Anzeige-Werte neben den Maschinen-Namen
+  IF r->>'account_name' IS DISTINCT FROM '__t_ol_first__' OR r->>'account_label' IS DISTINCT FROM '🏦 __t_ol_first__'
+     OR r->'suggestion'->>'from_account' IS DISTINCT FROM '__t_ol_first_src__'
+     OR r->'suggestion'->>'from_account_label' IS DISTINCT FROM '🏦 __t_ol_first_src__' THEN
+    RAISE EXCEPTION 'FAIL outlook Konto mit Zeichen: %', r; END IF;
+  RAISE NOTICE 'PASS outlook: Vorschlag vor dem ersten Fehltag, Konten mit Zeichen';
 END $$;
 
 ROLLBACK;

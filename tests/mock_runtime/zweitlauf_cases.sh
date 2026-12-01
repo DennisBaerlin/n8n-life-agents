@@ -102,14 +102,15 @@ zl_deploy() (   # zl_deploy <anzahl-dateien> -> Anzahl jq-Starts; gepatchte Date
       > "$r/repo/packages/core/workflows/wf$i-core.cron_$i.json"
   done
   [ -z "${ZL_EXTRA:-}" ] || printf '%s' "$ZL_EXTRA" > "$r/repo/packages/core/workflows/wfT-core.main_t.json"
-  printf 'INGRESS_ID_KEY=test-fake-ingress-key\n' > "$r/core.env"
+  printf 'INGRESS_ID_KEY=test-fake-ingress-key\n%s\n' "${ZL_ENV_LINE:-}" > "$r/core.env"
   : > "$ZL/jq.log"
   # hand-injected: die Umgebung des Deploy-Schritts ist die Eingabe des Falls; geprueft werden Zahl der jq-Starts und die Dateien
   export PATH="$ZL/bin:$PATH" ZL_JQ_LOG="$ZL/jq.log" N8N_API_KEY=x REPO_ROOT="$r/repo" N8N_OWNER_ENV_FILE="$r/core.env" N8N_USER=n8n \
-    N8N_ENV_FILE=/dev/null WF_DEPLOY_STATE_FILE="$ZL/state"
+    N8N_ENV_FILE=/dev/null WF_DEPLOY_STATE_FILE="$ZL/state" LIFEAGENTS_DIR="$r" N8N_DB_NAME=n8n
   require_cmd() { :; }; require_su_tools() { :; }; n8n_bin_path() { printf /bin/true; }; _wf_noncore_agents() { :; }
   _list_existing_creds() { printf '[]'; }; _build_cred_remap() { printf '{}'; }; _resolve_owner_chat_id() { printf 4242; }
-  _schedule_placeholder_map() { printf '{}'; }; _hitl_chat_approval() { _HITL_CHAT_APPROVAL_VAL=false; }
+  _schedule_placeholder_map() { local none='{}'; printf '%s' "${ZL_SCHED_MAP:-$none}"; }; _hitl_chat_approval() { _HITL_CHAT_APPROVAL_VAL=false; }
+  pg_su_psql() { echo x >> "$ZL/psql.log"; [ -z "${ZL_QUIET_FAIL:-}" ] || return 1; printf '%s\n' "${ZL_QUIET:-[]}"; }   # nur die Liste der stillen Zeitgeber (quiet_schedule_cases.sh)
   _app_path() { printf 'test-fake-app-path-77'; }; _deactivate_live_triggers() { _DEPLOY_DEACTIVATED=(); }
   _wf_deploy_context() { printf 'ctx-test'; }; n8n_input_dir() { printf '%s' "$r/in"; }
   n8n_set_published() { return 0; }; retire_stale() { :; }

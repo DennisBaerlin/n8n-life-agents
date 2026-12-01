@@ -4,6 +4,8 @@
 # Das HITL-Gate (agent.tool_human_approval) prueft diese Suite nicht: Approve/Decline deckt
 # scripts\dev\hitl_gate_test.ps1 ab (echtes Send-and-Wait ueber Mock-Telegram). Depth-Gates (ic08/11/12) +
 # web_search/expert_panel-Guards gehoeren hierher.
+# Dazu der Fall Zeitgeber (nur im Voll-Lauf ohne -Id, nicht in infra_cases.json, ohne Harness): kein Cron des Verbunds feuert von
+# selbst (DB-Abfrage + n8n-Liste).
 #
 # Jeder Test laeuft ueber einen dedizierten Harness-Webhook (build.ps1 -Only '*test_harness*' -> bootstrap_test_stack.ps1 -Reset).
 # Das Skript pollt die Ziel-Execution (separater Datensatz, wie bei orch_test.ps1) und
@@ -42,7 +44,8 @@ $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 Import-DotEnvVariables "$RepoRoot\.env"
 # N8N_URL/N8N_API_KEY kommen aus dem Docker-Test-Substrat, nicht aus .env.
 . "$PSScriptRoot\dev\test_n8n_state.ps1"
-$conn        = Get-TestN8nConnection
+. "$PSScriptRoot\lib\test_stack.ps1"   # Get-TestStackScheduleLeaks, Invoke-SqlViaTempFile (test_common.ps1)
+$conn       = Get-TestN8nConnection
 $N8N_URL     = $conn.Url
 $N8N_API_KEY = $conn.ApiKey
 if ([string]::IsNullOrEmpty($TEST_HARNESS_SECRET)) { throw "TEST_HARNESS_SECRET ist nicht gesetzt in .env" }
@@ -131,6 +134,23 @@ Write-Host ""
 Write-Host "Infra Sub-Workflow Tests -- $($cases.Count) Testfall(e)"
 Write-Host ("-" * 64)
 $passed = 0; $failed = 0
+$extraCases = 0
+
+# Zeitgeber (nur im Voll-Lauf): kein Cron des Verbunds feuert von selbst, ausser eine Suite hat seinen Zeitplan per
+# `config set` geaendert (Schalter SCHEDULE_QUIET_DEFAULTS, scripts/lib/test_install_env.ps1). Echter Weg: DB-Liste + n8n.
+if (-not $Id) {
+    $extraCases = 1
+    Write-Host ""
+    Write-Host "  [Zeitgeber] kein Zeitplan mit Standardwert feuert von selbst"
+    try {
+        $armed = @(Invoke-SqlViaTempFile -Container $conn.Container -Sql "SELECT value FROM core.config WHERE category = 'schedule' AND value IS DISTINCT FROM default_value;" -AsLines | Where-Object { $_ })
+        $timers = @($wfList.data | Where-Object { $_.active } | ForEach-Object { $_.nodes } | Where-Object { $_.type -eq 'n8n-nodes-base.scheduleTrigger' })
+        $leaks = @(Get-TestStackScheduleLeaks -Workflows $wfList.data -Armed $armed)
+        if (-not $timers.Count) { $failed++; Write-Host "    [FAIL] kein Zeitgeber in den aktiven Workflows gefunden - der Fall pruefte nichts" -ForegroundColor Red }
+        elseif ($leaks.Count) { $failed++; Write-Host "    [FAIL] feuert von selbst:`n      $($leaks -join "`n      ")" -ForegroundColor Red }
+        else { $passed++; Write-Host "    [PASS] ($($timers.Count) Zeitgeber abgeschaltet oder gezielt scharf)" -ForegroundColor Green }
+    } catch { $failed++; Write-CaseAbort -ErrorRecord $_ -CaseId 'Zeitgeber' -NoIdParam }
+}
 
 foreach ($tc in $cases) {
     try {
@@ -260,7 +280,7 @@ Write-Host ""
 Write-Host ("-" * 64)
 Write-AbortedCases
 $color = if ($failed -eq 0) { 'Green' } else { 'Red' }
-Write-Host "$passed/$($cases.Count) Tests bestanden, $failed fehlgeschlagen." -ForegroundColor $color
+Write-Host "$passed/$($cases.Count + $extraCases) Tests bestanden, $failed fehlgeschlagen." -ForegroundColor $color
 Write-Host "Tipp: build.ps1 -Only '*test_harness*' -> bootstrap_test_stack.ps1 -Reset ausfuehren falls Harnesses fehlen."
 Write-Host ""
 exit $failed

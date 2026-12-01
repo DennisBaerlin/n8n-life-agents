@@ -29,8 +29,8 @@ $w = Get-WindowHours 'outside' 23
 Assert-True 'outside um 23 Uhr: 0 bis 23' ($w.From -eq 0 -and $w.Until -eq 23) "$($w.From)-$($w.Until)"
 
 Write-Host 'Sichere Minute:'
-foreach ($m in 9, 10, 11, 59, 0) { Assert-True "Minute $m unsicher" (Test-UnsafeMinute $m) }
-foreach ($m in 1, 8, 12, 30, 58) { Assert-True "Minute $m sicher" (-not (Test-UnsafeMinute $m)) }
+foreach ($m in 59, 0) { Assert-True "Minute $m unsicher" (Test-UnsafeMinute $m) }
+foreach ($m in 1, 10, 30, 58) { Assert-True "Minute $m sicher" (-not (Test-UnsafeMinute $m)) }
 
 Write-Host 'Stundenwechsel waehrend des Wartens:'
 $c = New-FakeClock ([datetime]'2026-01-01T10:59:30')

@@ -41,6 +41,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Cache pinned programs (crane)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/crane/crane.tgz
+          key: ci-tools-${{ runner.os }}-crane-${{ hashFiles('scripts/ci/install_crane.sh') }}
+
       - name: crane (pinned) and login to ghcr.io
         env:
           GHCR_TOKEN: ${{ github.token }}

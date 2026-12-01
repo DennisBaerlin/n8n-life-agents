@@ -2,6 +2,7 @@
 # plus the manual-stage hooks (heavy full checks that no longer run before a push) via the same runner OS as the developer's
 # machine (Windows; our domain linters are PowerShell and run in `pwsh`). main only gets what is green here (main_push_guard).
 # Push-stage hooks (privacy stamp, release pin, LAN soft checks) stay local. Pinned prek + SHA-pinned actions (zizmor).
+# Downloads retry and are cached (scripts/ci_download.ps1, guard scripts/ci_download_lint.ps1).
 # Further jobs: gitleaks (full history), wizard, card-render, comment-lint (new comment lines), docker-checks, site-verify.
 name: ci
 
@@ -34,19 +35,44 @@ jobs:
       fail-fast: false
       matrix:
         shard: ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']
+    env:
+      # Two hooks are skipped here, each with a dedicated alternative:
+      #  - dotenv-linter: local-only style hook (prebuilt binary on the dev PATH; prek can't pull
+      #    a prebuilt Rust binary — issue j178/prek#681). Substantive .env invariants live in
+      #    doc_lint, which runs in the prek run step below.
+      #  - gitleaks: the prek hook scans the staged diff (`--staged`), which is empty on a fresh
+      #    CI checkout. The dedicated `gitleaks` job below scans the full history + tree instead.
+      SKIP: dotenv-linter,gitleaks
+      SHARD: ${{ matrix.shard }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false   # linting only reads the tree
 
+      # Fester Ort fuer die Hook-Umgebungen (sie sind pfadgebunden). Der Schluessel nennt das Runner-Abbild: Python- und
+      # Node-Umgebungen zeigen auf dessen Programme und taugen auf einem anderen Abbild nicht.
+      - name: Prepare tool paths
+        id: paths
+        shell: pwsh
+        run: |
+          "PREK_HOME=$env:RUNNER_TEMP\prek-home" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "prefix=prek-$env:ImageOS-$env:ImageVersion-$($env:SHARD.Split('/')[0])-" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Cache pinned programs (prek, squawk)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}\ci-tools
+          key: ci-tools-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml') }}
+
       - name: Install prek (pinned)
         shell: pwsh
         run: |
           $ver = 'v0.5.6'
           $url = "https://github.com/j178/prek/releases/download/$ver/prek-x86_64-pc-windows-msvc.zip"
-          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\prek.zip"
-          Expand-Archive "$env:RUNNER_TEMP\prek.zip" -DestinationPath "$env:RUNNER_TEMP\prek" -Force
+          $zip = "$env:RUNNER_TEMP\ci-tools\prek-$ver.zip"
+          ./scripts/ci_download.ps1 -Url $url -OutFile $zip
+          Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\prek" -Force
           "$env:RUNNER_TEMP\prek" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       # The `squawk` hook is language: system on a prebuilt binary (prek can't fetch a Rust binary —
@@ -57,26 +83,54 @@ jobs:
         run: |
           $ver = 'v2.70.0'
           $url = "https://github.com/sbdchd/squawk/releases/download/$ver/squawk-windows-x64.exe"
-          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\squawk" | Out-Null
-          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\squawk\squawk.exe"
-          "$env:RUNNER_TEMP\squawk" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          $dir = "$env:RUNNER_TEMP\ci-tools\squawk-$ver"
+          ./scripts/ci_download.ps1 -Url $url -OutFile "$dir\squawk.exe"
+          $dir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: Stub .env (build.ps1 -VerifyCatalog guard; gitignored, never committed)
         shell: pwsh
         run: |
           "OWNER_CHAT_ID=0`nTEST_HARNESS_CRED_ID=ci-stub`n" | Out-File -FilePath .env -Encoding utf8 -NoNewline
 
-      - name: prek run (commit- and manual-stage hooks, one part)
+      # Hook-Umgebungen aus dem Zwischenspeicher (juengster Eintrag zum Praefix); fehlt etwas, installiert der naechste Schritt es.
+      # PREK_HOME/cache bleibt draussen: Download-Reste von uv, Go und npm, die die fertigen Umgebungen nicht brauchen.
+      - name: Restore hook environments
+        id: envs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.PREK_HOME }}/repos
+            ${{ env.PREK_HOME }}/hooks
+            ${{ env.PREK_HOME }}/tools
+            ${{ env.PREK_HOME }}/config-tracking.json
+          key: ${{ steps.paths.outputs.prefix }}${{ github.run_id }}
+          restore-keys: ${{ steps.paths.outputs.prefix }}
+
+      - name: Prepare hook environments (this part)
+        id: prep
         shell: pwsh
         env:
-          # Two hooks are skipped here, each with a dedicated alternative:
-          #  - dotenv-linter: local-only style hook (prebuilt binary on the dev PATH; prek can't pull
-          #    a prebuilt Rust binary — issue j178/prek#681). Substantive .env invariants live in
-          #    doc_lint, which does run above.
-          #  - gitleaks: the prek hook scans the staged diff (`--staged`), which is empty on a fresh
-          #    CI checkout. The dedicated `gitleaks` job below scans the full history + tree instead.
-          SKIP: dotenv-linter,gitleaks
-          SHARD: ${{ matrix.shard }}
+          CACHE_PREFIX: ${{ steps.paths.outputs.prefix }}
+        run: |
+          ./scripts/ci_prek_shard.ps1 -Shard $env:SHARD -Prepare
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "key=$env:CACHE_PREFIX$(./scripts/ci_prek_shard.ps1 -Fingerprint)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      # Vor den Haken speichern (ein roter Haken verhindert es nicht), nur wenn sich der Inhalt geaendert hat, und nur auf main und
+      # integ/*: der Zwischenspeicher des Repos ist knapp, andere Branches lesen den Stand von main.
+      - name: Save hook environments
+        if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/integ/')) && steps.envs.outputs.cache-matched-key != steps.prep.outputs.key
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.PREK_HOME }}/repos
+            ${{ env.PREK_HOME }}/hooks
+            ${{ env.PREK_HOME }}/tools
+            ${{ env.PREK_HOME }}/config-tracking.json
+          key: ${{ steps.prep.outputs.key }}
+
+      - name: prek run (commit- and manual-stage hooks, one part)
+        shell: pwsh
         run: ./scripts/ci_prek_shard.ps1 -Shard $env:SHARD
 
   prek:
@@ -102,13 +156,27 @@ jobs:
           fetch-depth: 0
           persist-credentials: false   # read-only scan
 
-      - name: Run gitleaks (pinned binary, full history)
+      - name: Cache pinned programs (gitleaks)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/ci-tools
+          key: ci-tools-${{ runner.os }}-gitleaks-${{ hashFiles('.github/workflows/ci.yml') }}
+
+      - name: Install gitleaks (pinned)
         run: |
+          set -euo pipefail
           ver=8.30.1
           url="https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz"
-          curl -fsSL "$url" -o /tmp/gitleaks.tar.gz
-          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
-          /tmp/gitleaks git . --redact --no-banner --config config/.gitleaks.toml
+          tgz="$HOME/ci-tools/gitleaks_${ver}.tar.gz"
+          if [ ! -f "$tgz" ]; then
+            mkdir -p "$HOME/ci-tools"
+            curl -fsSL --retry 5 --retry-all-errors "$url" -o "$tgz.part"
+            mv "$tgz.part" "$tgz"
+          fi
+          tar -xzf "$tgz" -C /tmp gitleaks
+
+      - name: Run gitleaks (full history)
+        run: /tmp/gitleaks git . --redact --no-banner --config config/.gitleaks.toml
 
   # Gratis-Tests des Einrichtungs-Wizards (provisioning/wizard): Sicherheit des Servers, Antwort-Datei, Durchlauf gegen
   # Attrappen, Bruecke zur CLI-Quelle. Nur Node-Core + bash/jq/curl des Runners, kein Netz-Dienst, kein Substrat.
@@ -199,14 +267,21 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Cache pinned programs (Hugo)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}\ci-tools
+          key: ci-tools-${{ runner.os }}-hugo-${{ hashFiles('scripts/build_site.ps1') }}
+
       - name: Install Hugo (pinned in build_site.ps1)
         shell: pwsh
         run: |
           $ver = [regex]::Match((Get-Content -Raw scripts/build_site.ps1), "PinnedHugoVersion = '([0-9.]+)'").Groups[1].Value
           if (-not $ver) { throw 'PinnedHugoVersion in scripts/build_site.ps1 nicht gefunden.' }
           $url = "https://github.com/gohugoio/hugo/releases/download/v$ver/hugo_${ver}_windows-amd64.zip"
-          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\hugo.zip"
-          Expand-Archive "$env:RUNNER_TEMP\hugo.zip" -DestinationPath "$env:RUNNER_TEMP\hugo" -Force
+          $zip = "$env:RUNNER_TEMP\ci-tools\hugo-$ver.zip"
+          ./scripts/ci_download.ps1 -Url $url -OutFile $zip
+          Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\hugo" -Force
           "HUGO_EXE=$env:RUNNER_TEMP\hugo\hugo.exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: build_site.ps1 -Verify

@@ -1440,7 +1440,7 @@
   "finance.price_up.per_year": "im Jahr",
   "finance.price_up.per_week": "in der Woche",
   "finance.price_up.per_term": "je Abbuchung",
-  "finance.price_up.toast_gone": "Diese Zahlung gibt es so nicht mehr.",
+  "finance.price_up.toast_gone": "Diese Zahlung wurde inzwischen geändert oder beendet. Hier ist nichts mehr zu tun.",
   "finance.cron.remind_price_up.label": "Preis-Meldung (regelmäßige Zahlung teurer)",
   "finance.cron.remind_price_up.on_message": "Preis-Meldungen an: Wird eine regelmäßige Zahlung teurer abgebucht, sage ich Bescheid.",
   "finance.cron.remind_price_up.off_message": "Preis-Meldungen aus: Ich sage nicht mehr Bescheid, wenn eine regelmäßige Zahlung teurer wird.",
@@ -1451,5 +1451,5 @@
   "finance.price_up.append_taken": "✓ Betrag geändert: Ich rechne ab jetzt mit {new} {per} für {name}. Beim Anbieter ändert sich dadurch nichts.",
   "finance.price_up.append_already": "Das hatte ich schon so gespeichert: {name} kostet {new} {per}. Es hat sich nichts geändert.",
   "finance.price_up.append_wrong": "Betrag nicht geändert. Ich frage zu dieser Erhöhung nicht noch einmal. Bucht {name} weiter zu viel ab, frag am besten beim Anbieter nach.",
-  "finance.price_up.owner_notice_taken": "Du musst nichts tun: {member} hat bei {name} den gespeicherten Betrag auf {new} {per} geändert. Beim Anbieter ändert sich dadurch nichts."
+  "finance.price_up.owner_notice_taken": "{member} hat bei {name} den gespeicherten Betrag auf {new} {per} geändert. Du musst nichts tun, beim Anbieter ändert sich dadurch nichts."
 }

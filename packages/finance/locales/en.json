@@ -1440,7 +1440,7 @@
   "finance.price_up.per_year": "per year",
   "finance.price_up.per_week": "per week",
   "finance.price_up.per_term": "per payment",
-  "finance.price_up.toast_gone": "This payment no longer exists like this.",
+  "finance.price_up.toast_gone": "This payment has changed or ended in the meantime. Nothing left to do here.",
   "finance.cron.remind_price_up.label": "Price notice (regular payment more expensive)",
   "finance.cron.remind_price_up.on_message": "Price notices on: when a regular payment is debited at a higher price, I let you know.",
   "finance.cron.remind_price_up.off_message": "Price notices off: I no longer tell you when a regular payment gets more expensive.",
@@ -1451,5 +1451,5 @@
   "finance.price_up.append_taken": "✓ Amount changed: from now on I count {new} {per} for {name}. Nothing changes at the provider.",
   "finance.price_up.append_already": "I had already saved that: {name} costs {new} {per}. Nothing changed.",
   "finance.price_up.append_wrong": "Amount not changed. I won't ask about this increase again. If {name} keeps charging too much, best ask the provider.",
-  "finance.price_up.owner_notice_taken": "Nothing for you to do: {member} changed the saved amount for {name} to {new} {per}. Nothing changes at the provider."
+  "finance.price_up.owner_notice_taken": "{member} changed the saved amount for {name} to {new} {per}. Nothing for you to do, nothing changes at the provider."
 }

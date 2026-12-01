@@ -60,6 +60,11 @@ BEGIN
   v_alerts := finance.fn_advisor_review('finance')->'alerts';
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_alerts) a WHERE a->>'metric_key' = 'account_coverage:' || v_giro) THEN
     RAISE EXCEPTION 'FAIL advisor account_coverage fehlt: %', v_alerts; END IF;
+  -- die Warnung nennt den ersten Tag unter dem Puffer (t+3, die Miete) neben dem Tag des Tiefs (t+9), beides aus der fn
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_alerts) a WHERE a->>'metric_key' = 'account_coverage:' || v_giro
+                   AND a->'msg'->0->'params'->'short_date' = core.fn_ui_date(t + 3)
+                   AND a->'msg'->0->'params'->'date' = core.fn_ui_date(t + 9)) THEN
+    RAISE EXCEPTION 'FAIL advisor account_coverage nennt den ersten Tag unter dem Puffer: %', v_alerts; END IF;
   -- die Warnung nennt die Alltags-Schaetzung je Tag und dass der Puffer der Standard ist
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_alerts) a WHERE a->>'metric_key' = 'account_coverage:' || v_giro
                    AND a->'msg'->0->'params'->'per_day' = core.fn_ui_money(10, 'EUR')

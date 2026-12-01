@@ -474,9 +474,9 @@ BEGIN
                                   'account', r.o->>'account_name',
                                   'min',     core.fn_ui_money((r.o->>'min_projected')::numeric, r.o->>'currency'),
                                   'date',    core.fn_ui_date((r.o->>'min_date')::date),
+                                  'short_date', core.fn_ui_date(COALESCE((r.o->>'short_date')::date, (r.o->>'min_date')::date)),
                                   'buffer',  core.fn_ui_money((r.o->>'buffer')::numeric, r.o->>'currency'),
                                   'per_day', core.fn_ui_money(abs((r.o->>'everyday_per_day')::numeric), r.o->>'currency'))),
-                              -- Schaetzung aus nur einem Auszug + Standard-Puffer benennen
                               CASE WHEN (r.o->>'provisional')::boolean
                                    THEN core.fn_ui_tpl('finance.advisor.account_coverage_provisional') END,
                               CASE WHEN r.o->>'buffer_source' = 'default'

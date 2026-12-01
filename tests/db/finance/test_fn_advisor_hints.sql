@@ -152,4 +152,47 @@ BEGIN
   RAISE NOTICE 'PASS [5 brennt trotz Vormerkung]';
 END $$;
 
+-- ---------- 6) Dringlichkeit und Karte zaehlen ab dem ersten Tag, an dem Geld fehlt, nicht ab dem tiefsten Stand ----------
+DO $$
+DECLARE
+  t       date := core.fn_today();
+  v       jsonb;
+  e       jsonb;
+  v_week  int;
+  v_buf   int;
+BEGIN
+  -- woechentliche Abbuchung: in 3 Tagen im Minus, jede weitere Woche tiefer (der tiefste Stand liegt weit hinten)
+  v_week := (finance.fn_create_account('{"name":"__hint_week__","account_type":"cash","currency":"EUR","opening_balance":100}'::jsonb)->>'account_id')::int;
+  PERFORM finance.fn_add_recurring_payment(v_week, -500, '__hint_week_rate__', 1::smallint, 'week'::finance.schedule_unit, NULL::smallint, t + 3, t + 3, NULL, NULL, NULL);
+  -- mit Auszug und eigenem Puffer 80: nach der ersten Abbuchung (Stand 50) fehlen 30, nach der zweiten steht das Konto bei 0
+  v_buf := (finance.fn_create_account('{"name":"__hint_buf__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_buf, 100, t - 40, 'other');
+  UPDATE finance.accounts SET min_balance = 80 WHERE id = v_buf;
+  PERFORM finance.fn_add_recurring_payment(v_buf, -50, '__hint_buf_rate__', 1::smallint, 'week'::finance.schedule_unit, NULL::smallint, t + 5, t + 5, NULL, NULL, NULL);
+  PERFORM finance.fn_reconcile_account(jsonb_build_object('account_id', v_buf, 'confirmed_balance', 100, 'reconciliation_date', (t - 5)::text));
+  INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
+                                       line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at)
+  VALUES (v_buf, t - 34, t - 5, 100, 100, 'EUR', 1, 1, 0, 0, NULL);
+
+  v := finance.fn_advisor_hints('finance');
+  SELECT x INTO e FROM jsonb_array_elements(v) x WHERE x->>'key' = 'account_coverage:' || v_week;
+  IF e->>'class' IS DISTINCT FROM 'urgent' OR (e->>'due_soon')::boolean IS DISTINCT FROM true
+     OR (e->>'runs_out_on')::date IS DISTINCT FROM t + 3 OR (e->>'lowest_on')::date <= t + 3
+     OR (e->'params'->>'date')::date IS DISTINCT FROM t + 3
+     -- Betrag am ersten Fehltag: 400 im Minus plus der Standard-Puffer, den die Vorschau ohne Auszug verlangt
+     OR (e->'params'->>'amount')::numeric IS DISTINCT FROM 400 + (finance.fn_account_outlook(v_week)->>'buffer')::numeric THEN
+    RAISE EXCEPTION 'FAIL [6a woechentlich: ab dem ersten Fehltag dringend, Karte mit dessen Datum und Betrag]: %', e; END IF;
+  SELECT x INTO e FROM jsonb_array_elements(v) x WHERE x->>'key' = 'account_coverage:' || v_buf;
+  IF e->>'class' IS DISTINCT FROM 'urgent' OR (e->>'runs_out_on')::date IS DISTINCT FROM t + 5 OR (e->>'lowest_on')::date <= t + 5
+     OR (e->'params'->>'date')::date IS DISTINCT FROM t + 5 OR (e->'params'->>'amount')::numeric IS DISTINCT FROM 30 THEN
+    RAISE EXCEPTION 'FAIL [6b mit Auszug: erster Tag unter dem Puffer]: %', e; END IF;
+
+  -- die Grenze misst am ersten Fehltag: mit 2 Tagen ist ein Fehlbetrag in 3 Tagen nicht mehr bald
+  UPDATE core.config SET value = '2' WHERE category = 'advisor' AND key = 'handoff_urgent_days';
+  SELECT x INTO e FROM jsonb_array_elements(finance.fn_advisor_hints('finance')) x WHERE x->>'key' = 'account_coverage:' || v_week;
+  IF (e->>'due_soon')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL [6c Grenze 2 Tage]: %', e; END IF;
+  RAISE NOTICE 'PASS [6 erster Fehltag]';
+END $$;
+
 ROLLBACK;

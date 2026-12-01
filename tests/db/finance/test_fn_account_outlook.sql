@@ -2,7 +2,8 @@
 -- Deckungs-Vorschau je Konto + Berater-Warnungen.
 --   fn_account_outlook: Start = bestaetigter Stand, geplante Zahlungen ab dem Tag danach, Alltagsausgaben je Tag aus den
 --     letzten Auszuegen (unmatched_out / Tage), Horizont = naechster Geldeingang auf dieses Konto; tiefster Stand + Tag,
---     Puffer, Fehlbetrag und Vorschlag (Umbuchung von einem anderen Konto, auf 50 aufgerundet, 2 Tage vor dem Tief).
+--     Puffer, Fehlbetrag, erster Tag unter Puffer bzw. im Minus und Vorschlag (Umbuchung von einem anderen Konto, auf 50
+--     aufgerundet, 2 Tage vor dem ersten Tag unter dem Puffer).
 --   fn_advisor_review: account_coverage:<konto> bei Unterschreitung; recurring_missing:<kette> nach zwei uebersprungenen
 --     Terminen in Folge.
 BEGIN;
@@ -30,12 +31,13 @@ BEGIN
   IF (v_res->>'next_income_date')::date IS DISTINCT FROM t + 10 OR (v_res->>'everyday_per_day')::numeric IS DISTINCT FROM -10
      OR (v_res->>'estimated_today')::numeric IS DISTINCT FROM 950
      OR (v_res->>'min_projected')::numeric IS DISTINCT FROM 60 OR (v_res->>'min_date')::date IS DISTINCT FROM t + 9
-     OR (v_res->>'buffer')::numeric IS DISTINCT FROM 250 OR (v_res->>'shortfall')::numeric IS DISTINCT FROM 190 THEN
+     OR (v_res->>'buffer')::numeric IS DISTINCT FROM 250 OR (v_res->>'shortfall')::numeric IS DISTINCT FROM 190
+     OR (v_res->>'short_date')::date IS DISTINCT FROM t + 3 OR v_res->>'negative_date' IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL outlook Werte: %', v_res; END IF;
-  IF (v_res->'suggestion'->>'amount')::numeric IS DISTINCT FROM 200 OR (v_res->'suggestion'->>'by_date')::date IS DISTINCT FROM t + 7
+  IF (v_res->'suggestion'->>'amount')::numeric IS DISTINCT FROM 200 OR (v_res->'suggestion'->>'by_date')::date IS DISTINCT FROM t + 1
      OR v_res->'suggestion'->>'from_account' IS DISTINCT FROM '__t_ol_tg__' THEN
     RAISE EXCEPTION 'FAIL outlook Vorschlag: %', v_res->'suggestion'; END IF;
-  RAISE NOTICE 'PASS outlook: heute ~950, Tief 60 am Tag vor dem Gehalt, 190 unter Puffer -> 200 vom Tagesgeld bis t+7';
+  RAISE NOTICE 'PASS outlook: heute ~950, Tief 60 am Tag vor dem Gehalt, ab t+3 unter Puffer -> 200 vom Tagesgeld bis t+1';
 
   -- zwei Termine in Folge uebersprungen (nach einer Buchung) -> recurring_missing
   v_handy := finance.fn_add_recurring_payment(v_giro, -25, 'Handyvertrag', 1::smallint, 'month'::finance.schedule_unit, NULL,
@@ -418,6 +420,25 @@ BEGIN
   IF (v_res->>'has_history')::boolean IS DISTINCT FROM true OR v_res->>'buffer_source' IS DISTINCT FROM 'default' THEN
     RAISE EXCEPTION 'FAIL [K4] Auszug ohne gezaehlten Tag -> Alltag unbekannt, Standard-Puffer: %', v_res; END IF;
   RAISE NOTICE 'PASS outlook Alltag bekannt 0: Puffer 0 trotz Sparplan, eigener Puffer gilt, Minus meldet';
+END $$;
+
+-- Wiederkehrende Abgaenge: der Vorschlag richtet sich nach dem ersten Fehltag, nicht nach dem tiefsten Stand
+DO $$
+DECLARE
+  t DATE := CURRENT_DATE;
+  v_acc INT; v_src INT; r JSONB;
+BEGIN
+  v_acc := (finance.fn_create_account('{"name":"__t_ol_first__","account_type":"cash","currency":"EUR","opening_balance":100}'::jsonb)->>'account_id')::int;
+  v_src := (finance.fn_create_account('{"name":"__t_ol_first_src__","account_type":"cash","currency":"EUR","opening_balance":100000}'::jsonb)->>'account_id')::int;
+  UPDATE finance.accounts SET min_balance = 80 WHERE id = v_acc;
+  PERFORM finance.fn_add_recurring_payment(v_acc, -50, '__t_ol_first_rate__', 1::smallint, 'week'::finance.schedule_unit, NULL::smallint, t + 5, t + 5, NULL, NULL, NULL);
+  r := finance.fn_account_outlook(v_acc);
+  -- Stand 100, ab t+5 woechentlich -50: unter 80 am t+5, im Minus erst am t+19, Tief am t+26
+  IF (r->>'short_date')::date IS DISTINCT FROM t + 5 OR (r->>'negative_date')::date IS DISTINCT FROM t + 19
+     OR (r->>'min_date')::date IS DISTINCT FROM t + 26 OR (r->'suggestion'->>'by_date')::date IS DISTINCT FROM t + 3
+     OR (r->'suggestion'->>'amount')::numeric IS DISTINCT FROM 200 THEN
+    RAISE EXCEPTION 'FAIL outlook erster Fehltag: %', r; END IF;
+  RAISE NOTICE 'PASS outlook: Vorschlag vor dem ersten Fehltag';
 END $$;
 
 ROLLBACK;

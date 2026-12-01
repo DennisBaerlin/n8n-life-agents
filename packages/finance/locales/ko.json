@@ -1351,7 +1351,7 @@
   "finance.enum.recurring_kind.cash": "현금",
   "finance.enum.recurring_kind.fee_interest": "수수료·이자",
   "finance.enum.recurring_kind.other": "기타",
-  "finance.hint.account_short": "⚠️ {date}에 {account}에서 약 {amount}이(가) 부족할 것 같아요.",
+  "finance.hint.account_short": "⚠️ {date}부터 {account}의 돈이 부족해질 것 같아요. 최대 {amount}이(가) 모자랄 수 있어요.",
   "finance.hint.funding_runs_out": "⚠️ {account}의 돈은 {date}까지만 버틸 것 같아요.",
   "finance.hint.statement_stale": "{account}의 최근 계좌 내역서가 없어요.",
   "finance.facts.persons": "가구",

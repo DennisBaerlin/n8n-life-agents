@@ -1351,7 +1351,7 @@
   "finance.enum.recurring_kind.cash": "Bargeld",
   "finance.enum.recurring_kind.fee_interest": "Gebühren und Zinsen",
   "finance.enum.recurring_kind.other": "Sonstiges",
-  "finance.hint.account_short": "⚠️ Auf {account} fehlen am {date} voraussichtlich {amount}.",
+  "finance.hint.account_short": "⚠️ Auf {account} wird das Geld ab dem {date} voraussichtlich knapp. Bis zu {amount} fehlen.",
   "finance.hint.funding_runs_out": "⚠️ Das Geld auf {account} reicht voraussichtlich nur bis {date}.",
   "finance.hint.statement_stale": "Für {account} fehlt ein aktueller Kontoauszug.",
   "finance.facts.persons": "Haushalt",

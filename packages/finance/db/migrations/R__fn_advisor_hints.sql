@@ -12,13 +12,13 @@
 --   Eintraege: account_coverage (aktive Geld-Konten) {account, account_label, currency, runs_out_on, lowest_balance,
 --     lowest_on, has_history, due_soon} aus fn_account_outlook (lowest_balance/lowest_on = dessen min_projected/min_date;
 --     mit Auszug: Unterschreitung des Puffers; ohne Auszug nur ein Minus). runs_out_on = erster Tag ab heute, an dem das
---     so ist (Reihe fn_account_projection mit den Werten der Vorschau); due_soon, Karten-Datum und Karten-Betrag zaehlen
---     ab diesem Tag, nicht ab dem tiefsten Stand (der liegt bei wiederkehrenden Abgaengen weit hinten);
+--     so ist (short_date bzw. negative_date der Vorschau); due_soon und Karten-Datum zaehlen ab diesem Tag, nicht ab dem
+--     tiefsten Stand (der liegt bei wiederkehrenden Abgaengen weit hinten); der Karten-Betrag ist die groesste Luecke;
 --     savings_funding {account, account_label, currency, state warn|alert, runs_out_on, lowest_balance, lowest_on, due_soon}
 --     aus account_funding_overview (Deckungs-Konten jeder Art); statement_stale {account, account_label, statement_age_days}
 --     (aktive Geld-Konten). Jeder Eintrag zusaetzlich kind (account_coverage|savings_funding|statement_stale),
 --     key ('<kind>:<account_id>', fest fuer den Merker "spaeter"), class, pending_entry (eine offene Vormerkung nennt das Konto),
---     text_key + params fuer die Hinweis-Karte ({account, amount, currency, date}; bei statement_stale nur {account}) (Betrag = am Problem-Datum fehlender Betrag, bei savings_funding tiefster Stand; Datum = Problem-Datum).
+--     text_key + params fuer die Hinweis-Karte ({account, amount, currency, date}; bei statement_stale nur {account}) (Betrag = groesste Luecke bzw. tiefster Stand, Datum = Problem-Datum).
 --   Eingabe p_domain (Domaene der Vormerkungen, Default finance). Rueckgabe jsonb-Array (Reihenfolge: coverage, funding,
 --   stale; je Konto-id). INVOKER (finance_ro liest alle Quellen, core nur ueber Fenster), plpgsql (late-bound).
 --   Tests: tests/db/finance/test_fn_advisor_hints.sql, tests/db/finance/test_fn_advisor_snapshot.sql
@@ -44,20 +44,12 @@ BEGIN
                    'due_soon', finance.fn_warning_due_soon(s.day),
                    'text_key', 'finance.hint.account_short',
                    'params', jsonb_build_object('account', finance.fn_account_label(a.emoji, a.account_type, a.name),
-                       'amount', COALESCE(greatest(-s.bal, (j.o->>'buffer')::numeric - s.bal), (j.o->>'shortfall')::numeric),
+                       'amount', greatest(-(j.o->>'min_projected')::numeric, COALESCE((j.o->>'shortfall')::numeric, 0)),
                        'currency', a.currency, 'date', s.day)) AS e
               FROM o AS a CROSS JOIN LATERAL (SELECT a.o) AS j(o)
-              -- erster Fehltag: dieselbe Reihe wie die Vorschau, Schwelle wie die Auswahl unten. Ohne Tag in der Reihe (Auszug
-              -- reicht ueber den Horizont) bleibt das Tief der Vorschau.
-              LEFT JOIN LATERAL (
-                   SELECT p.day, round(p.bal, 2) AS bal
-                     FROM finance.fn_account_projection(a.id, (j.o->'bridge'->>'from')::date, (j.o->>'horizon_end')::date,
-                                                        (j.o->>'everyday_per_day')::numeric) p
-                    WHERE p.day >= CURRENT_DATE
-                      AND round(p.bal, 2) < CASE WHEN (j.o->>'has_history')::boolean THEN (j.o->>'buffer')::numeric ELSE 0 END
-                    ORDER BY p.day LIMIT 1) AS first_short ON true
-              CROSS JOIN LATERAL (SELECT COALESCE(first_short.day, (j.o->>'min_date')::date) AS day,
-                                         COALESCE(first_short.bal, (j.o->>'min_projected')::numeric) AS bal) AS s
+              -- erster Fehltag nach derselben Schwelle wie die Auswahl unten; ohne Tag in der Reihe der Tag des Tiefs
+              CROSS JOIN LATERAL (SELECT COALESCE((j.o->>CASE WHEN (j.o->>'has_history')::boolean THEN 'short_date'
+                                                              ELSE 'negative_date' END)::date, (j.o->>'min_date')::date) AS day) AS s
              WHERE CASE WHEN (j.o->>'has_history')::boolean
                         THEN (j.o->>'shortfall')::numeric > 0
                              AND COALESCE((j.o->>'statement_age_days')::numeric, 0) <= v_stale

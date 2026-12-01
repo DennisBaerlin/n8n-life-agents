@@ -702,7 +702,7 @@
     "body": { "task": "Kannst du das bitte einlesen? [attachment file_id=mock_photo_083 type=document ext=csv]", "chat_id": "__OWNER_CHAT_ID__", "call_depth": 0 },
     "check_node": "Build Agent Input", "check_field": "system_prompt",
     "must_be_nonempty": null, "must_contain": "\"bank\":\"Trade Republic\"", "must_not_contain": null, "must_equal": null,
-    "notes": "Befund 2026-11-17 (Eigenschaft: Tabellen-Datei ohne Werkzeug beantwortet, Bank geraten). agent.finance liest die erste Datei mit ext=csv/xlsx/xls vor dem Modell (tool_get_bank_export_facts -> fn_bank_export_facts) und haengt das Ergebnis als Abschnitt ## Bank export file in this message (JSON) ans Ende des System-Prompts: Bank, Konto bzw. Kandidaten kommen aus der DB, nicht aus dem Chat-Gedaechtnis. Fixture mock_photo_083.csv (Trade Republic). Routing danach: finance_cases tc164."
+    "notes": "Befund (Eigenschaft: Tabellen-Datei ohne Werkzeug beantwortet, Bank geraten). agent.finance liest die erste Datei mit ext=csv/xlsx/xls vor dem Modell (tool_get_bank_export_facts -> fn_bank_export_facts) und haengt das Ergebnis als Abschnitt ## Bank export file in this message (JSON) ans Ende des System-Prompts: Bank, Konto bzw. Kandidaten kommen aus der DB, nicht aus dem Chat-Gedaechtnis. Fixture mock_photo_083.csv (Trade Republic). Routing danach: finance_cases tc164."
   },
   {
     "id": "ic46b", "name": "Tabellen-Datei vor dem Modell: unbrauchbare Datei -> Auftrag unveraendert, kein Abbruch", "requires": ["mock_telegram", "mock_llm"],

@@ -13,7 +13,7 @@
 #   mock_photo_056.pdf  Kontoauszug Testbroker Cash Lisa Jan. 2000  = Szenario "Testbroker Cash Konto meiner Tochter Lisa" (tc61):
 #                       IBAN gehoert KEINEM Fixture-Konto (account_unknown); Saldo-Probe 100 + 100 - 50 = 150.
 #   mock_photo_063.pdf  Vermoegensuebersicht TR (tc63)      = Szenario "Vermoegensuebersicht Testbroker Depot": je
-#                       Position nur ISIN + Stueck + aktueller Kurs, KEIN Ticker, KEIN Einstand (Befund 2026-10-23).
+#                       Position nur ISIN + Stueck + aktueller Kurs, ohne Ticker und ohne Einstand.
 #   mock_photo_070.pdf  Renteninformation DRV (tc75, Werte erfunden) = Szenario "Renteninformation der Testrentenkasse":
 #                       erreichter Anspruch, Hochrechnung, 1-%/2-%-Szenario, EM-Rente, Entgeltpunkte, Regelaltersrente.
 #   mock_photo_132.pdf  Kontoauszug Erlenbank Maerz 2000, Layout 1 (tc132-tc135) = Szenario "Kontoauszug Maerz Mock-Erlenbank":

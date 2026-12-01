@@ -8,6 +8,9 @@
 #   (B) Ueberall: kein "Live-Befund" zusammen mit einem Geldbetrag auf derselben Zeile oder, bei Kommentaren, auf der Folgezeile.
 #   (N) Testnotizen ("notes" in tests/**/*.json): kein "live" in jeder Form, auch nicht als Ersatzwort "im Betrieb". Eine Notiz nennt die gepruefte Eigenschaft; der Betrieb
 #       als Anlass verband Testfaelle mit Ereignissen beim Betreiber (Regel tests/CLAUDE.md *Testdaten nur erfunden*).
+#   (D) Ueberall: kein Live-Wort ("live", "Live-...", "Befund", "echtes Gespraech") bis 40 Zeichen vor oder nach einem Datum
+#       (2026-01-31, 31.01.2026, 31.01.). Das Datum macht aus der Eigenschaft ein Ereignis beim Betreiber; den Zeitpunkt kennt git.
+#       Ausgenommen zusaetzlich comment_lint.ps1 und sein Test: ihre Proben sind genau solche Zeilen.
 # Die Muster bleiben grob: Sie finden typische Formulierungen, keine Umschreibungen; die pruefen /privacy-review und der Owner.
 # Ausgenommen: generierte Dateien (ihre Quellen werden geprueft), angewandte V__-Migrationen (Pruefsummen-Schutz), diese Datei
 # und scripts/dev/privacy_lint_test.ps1. Selbst-Asserts vorab: jede Regel trifft ihre Probe und keinen Fachbegriff, keine
@@ -30,6 +33,11 @@ $commentRegex = '^\s*(--|#|//)'
 $notesRegex = '"notes"\s*:\s*"([^"\\]|\\.)*\b(live|im Betrieb\b)'
 # Folgezeile: auch ganze Euro ("um 700"); ein Datum wie 31.12.-31.03. ist kein Betrag
 $nextAmountRegex = '([0-9],[0-9]{2}\b|[0-9]\.[0-9]{2} ?(EUR|€)|-[0-9]+\.[0-9]{2}\b(?!\.)|\bum [0-9]{2,}\b|\b[0-9]{2,} ?(EUR|€|Euro)\b)'
+# Gross-/Kleinschreibung zaehlt: "Live @(" (Funktionsname) und "OFFENER_BEFUND" sind keine Live-Woerter.
+$liveWordRegex = '(\blive\b|\bLive-|\bBefund\b|\becht(e|es|en) Gespr(ä|ae)ch)'
+# Datum mit Jahr, oder Tag.Monat. ohne folgende Ziffer (sonst waere jede Version 2.44.4 ein Datum)
+$dateRegex = '(\b20[0-9]{2}-[01][0-9]-[0-3][0-9]\b|\b[0-3]?[0-9]\.[01]?[0-9]\.((20)?[0-9]{2}\b|[^0-9]|$))'
+$datedRegex = "$liveWordRegex.{0,40}$dateRegex|$dateRegex.{0,40}$liveWordRegex"
 $promptPaths = @('packages/*/contexts/*', 'packages/*/manifest.json', 'packages/*/build/*', 'packages/*/seed/*')
 # glob: ohne dieses Merkmal passt * auch ueber / und nimmt die Quellen unter packages/*/build/workflows/ mit heraus
 $generated = @(':(exclude,glob)packages/*/workflows/**', ':(exclude)docs/site/public/*', ':(exclude)docs/fn_catalog.md',
@@ -49,6 +57,13 @@ if ('"notes": "Betriebsrente als Text"' -match $notesRegex) { Fail 'Selbst-Asser
 if ('"notes": "deliver alive Oliver"' -match $notesRegex) { Fail 'Selbst-Assert: Notiz-Regel trifft ein Wortinneres' }
 if (('{"notes": "Rundungsfall", "task": "Ist das ' + 'live?"}') -match $notesRegex) { Fail 'Selbst-Assert: Notiz-Regel liest ueber die Notiz hinaus' }
 if (('"notes": "sagt \"wie ' + 'live\" dazu"') -notmatch $notesRegex) { Fail 'Selbst-Assert: Notiz-Regel endet an maskiertem Anfuehrungszeichen' }
+if (('Be' + 'fund 2026-01-02: Rate fehlte') -cnotmatch $datedRegex) { Fail 'Selbst-Assert: Datums-Regel defekt (ISO)' }
+if (('am 02.01. ' + 'live gesehen') -cnotmatch $datedRegex) { Fail 'Selbst-Assert: Datums-Regel defekt (Tag.Monat.)' }
+if (('echtes ' + 'Gespräch vom 02.01.2026') -cnotmatch $datedRegex) { Fail 'Selbst-Assert: Datums-Regel defekt (Gespraech)' }
+if (('Live-' + 'Befund, n8n 2.44.4') -cmatch $datedRegex) { Fail 'Selbst-Assert: Datums-Regel trifft eine Version' }
+if (('Be' + 'fund (Eigenschaft): Stichtag 2026-01-02') -cnotmatch $datedRegex) { Fail 'Selbst-Assert: Datums-Regel uebersieht ein Datum mit Abstand' }
+if ('Live @(ToolUse 2026-01-02T10:00:00Z)' -cmatch $datedRegex) { Fail 'Selbst-Assert: Datums-Regel trifft einen Funktionsnamen' }
+if (('alive ' + '2026-01-02') -cmatch $datedRegex) { Fail 'Selbst-Assert: Datums-Regel trifft ein Wortinneres' }
 
 function Invoke-Rule([string]$Label, [string[]]$GrepArgs) {
     $out = & git -C $RepoRoot (@('grep', '-n', '-I', '-E') + $GrepArgs)
@@ -61,11 +76,13 @@ Invoke-Rule 'Satz ueber den Betreiber in einem Prompt' (@('-i', $promptRegex, '-
 Invoke-Rule 'Herkunftsmarke' (@($markerRegex, '--', '.') + $generated)
 Invoke-Rule 'Live-Befund mit Betrag' (@($amountRegex, '--', '.') + $generated)
 # Muster als Datei (-f): PS 5.1 reicht Argumente mit Anfuehrungszeichen verstuemmelt an git weiter, die Regel waere dort stumm.
-$notesPatternFile = [System.IO.Path]::GetTempFileName()
+$patternFile = [System.IO.Path]::GetTempFileName()
 try {
-    [System.IO.File]::WriteAllText($notesPatternFile, $notesRegex + "`n", [System.Text.UTF8Encoding]::new($false))
-    Invoke-Rule 'Testnotiz nennt den Betrieb (live)' (@('-i', '-f', $notesPatternFile, '--', ':(glob)tests/**/*.json'))
-} finally { Remove-Item -LiteralPath $notesPatternFile -Force -ErrorAction SilentlyContinue }
+    [System.IO.File]::WriteAllText($patternFile, $notesRegex + "`n", [System.Text.UTF8Encoding]::new($false))
+    Invoke-Rule 'Testnotiz nennt den Betrieb (live)' (@('-i', '-f', $patternFile, '--', ':(glob)tests/**/*.json'))
+    [System.IO.File]::WriteAllText($patternFile, $datedRegex + "`n", [System.Text.UTF8Encoding]::new($false))
+    Invoke-Rule 'Live-Wort mit Datum' (@('-f', $patternFile, '--', '.') + $generated + @(':(exclude)scripts/comment_lint.ps1', ':(exclude)scripts/dev/comment_lint_test.ps1'))
+} finally { Remove-Item -LiteralPath $patternFile -Force -ErrorAction SilentlyContinue }
 # Regel (B), Folgezeile: Betrag steht eine Zeile unter dem Befund-Kommentar. git grep -A1 trennt Kontextzeilen mit "-".
 $ctx = & git -C $RepoRoot (@('grep', '-n', '-I', '-E', '-A1', $foundRegex, '--', '.') + $generated)
 if ($LASTEXITCODE -gt 1) { Fail "git grep fehlgeschlagen (Exit $LASTEXITCODE): Live-Befund mit Betrag (Folgezeile)" }

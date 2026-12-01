@@ -188,7 +188,7 @@ Anbieter sperrt (Monatslimit, Guthaben, Schlüssel) oder ist gestört. Den Code 
 - **Schlüssel** (`agent.fn_hitl_repeat_key`): `repeat_key` des Summary (`New-HitlSummary -RepeatKey`, nur wo das Modell den Text je Aufruf neu formuliert: die beiden Plan-Tools), sonst Hash des ganzen Summary. Bewusst nur Gleiches: Eine andere Karte im selben Lauf bleibt möglich.
 - **Lebensdauer = die der Zeile:** `Finish card lock` löscht sie nach der Antwort (neue Nachricht = neue Karte), sonst verfällt sie mit `expires_at` (Gnadenfrist nach Tipp/Ablauf). Wiederholt das Modell erst danach, kommt die Karte noch einmal.
 - **Fail-open:** Scheitert die Abfrage, geht die Karte normal raus (sie verlangt ohnehin einen Tipp). Test-Sentinel ohne Zeile sperrt nie.
-- **Bei uns anders** (arch-challenge 2026-11-04): Wächter statt Prompt-Satz (Befund: das Modell wiederholte trotz Verbot im Tool-Ergebnis), aber Zustand in der DB statt im Graph, weil der n8n-Agent-Knoten keinen Zustand und keine Tool-Middleware bietet. Spalte statt eigener Tabelle: Zeile, Löschen, Test-Sentinel, Backup-Ausschluss und Test-Aufräumen bleiben gleich.
+- **Bei uns anders** (arch-challenge): Wächter statt Prompt-Satz (Befund: das Modell wiederholte trotz Verbot im Tool-Ergebnis), aber Zustand in der DB statt im Graph, weil der n8n-Agent-Knoten keinen Zustand und keine Tool-Middleware bietet. Spalte statt eigener Tabelle: Zeile, Löschen, Test-Sentinel, Backup-Ausschluss und Test-Aufräumen bleiben gleich.
 - Tests: `test_fn_hitl_pending.sql`, Gate-Rolle `test_role_permissions.sql`; frei `hitl_gate_test.ps1` (hitlR*, hitlO*, hitlT*, hitlP6/P7), `real_ingress_test.ps1` (ri78).
 
 ## Eingangs-Bündelung: mehrere Dateien

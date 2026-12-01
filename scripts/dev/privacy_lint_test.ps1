@@ -320,11 +320,11 @@ Assert-OwnerFact 'Doku: derselbe Satz ist kein Prompt' $false @('docs', 'a.md') 
 Assert-OwnerFact 'Marke in einem Testfall' $true @('tests', 'a.json') $marker
 Assert-OwnerFact 'Fachbegriff bleibt erlaubt' $false @('tests', 'a.sql') ('-- ' + 'Owner-' + 'Fallback greift')
 Assert-OwnerFact 'Live-Befund mit Betrag' $true @('tests', 'b.sql') ('-- Live-' + 'Befund: -1.23 geht raus')
-Assert-OwnerFact 'Live-Befund ohne Betrag' $false @('tests', 'c.sql') ('-- Live-' + 'Befund 2026-01-01, n8n 2.44.4')
-Assert-OwnerFact 'Live-Befund, Betrag im Kommentar darunter' $true @('packages', 'x', 'db', 'd.sql') ("-- Live-" + "Befund 2026-01-01: ein Fall`n-- blaehte die Summe um 123 auf")
-Assert-OwnerFact 'Live-Befund, Betrag im Kommentar mit Doppelpunkt darunter' $true @('tests', 'g.sql') ("-- Live-" + "Befund 2026-01-01`n-- Stand:12: 1,23 fehlen")
-Assert-OwnerFact 'Live-Befund, Datum im Kommentar darunter' $false @('tests', 'e.sql') ("-- Live-" + "Befund 2026-01-01`n-- erste Periode 24.10.-31.12., dann 31.12.-31.03.")
-Assert-OwnerFact 'Live-Befund, Betrag darunter ist kein Kommentar' $false @('tests', 'f.sql') ("-- Live-" + "Befund 2026-01-01`nSELECT 1,23;")
+Assert-OwnerFact 'Live-Befund ohne Betrag' $false @('tests', 'c.sql') ('-- Live-' + 'Befund, n8n 2.44.4')
+Assert-OwnerFact 'Live-Befund, Betrag im Kommentar darunter' $true @('packages', 'x', 'db', 'd.sql') ("-- Live-" + "Befund: ein Fall`n-- blaehte die Summe um 123 auf")
+Assert-OwnerFact 'Live-Befund, Betrag im Kommentar mit Doppelpunkt darunter' $true @('tests', 'g.sql') ("-- Live-" + "Befund`n-- Stand:12: 1,23 fehlen")
+Assert-OwnerFact 'Live-Befund, Datum im Kommentar darunter' $false @('tests', 'e.sql') ("-- Live-" + "Befund`n-- erste Periode 24.10.-31.12., dann 31.12.-31.03.")
+Assert-OwnerFact 'Live-Befund, Betrag darunter ist kein Kommentar' $false @('tests', 'f.sql') ("-- Live-" + "Befund`nSELECT 1,23;")
 Assert-OwnerFact 'V-Migration ist ausgenommen' $false @('packages', 'x', 'db', 'migrations', 'V001__a.sql') $marker
 Assert-OwnerFact 'generierte Datei ist ausgenommen' $false @('packages', 'x', 'workflows', 'a.json') $marker
 Assert-OwnerFact 'Quelle unter build/workflows: Marke zaehlt' $true @('packages', 'x', 'build', 'workflows', 'a.ps1') $marker
@@ -337,6 +337,15 @@ Assert-OwnerFact 'Testnotiz mit Fachbegriff Betriebsrente' $false @('tests', 'ag
 Assert-OwnerFact 'Testnotiz nur mit Eigenschaft' $false @('tests', 'agent', 'x', 'c_cases.json') '    "notes": "Rundungsfall: Rate deliver alive Oliver"'
 Assert-OwnerFact 'live im Feld nach der Notiz zaehlt nicht' $false @('tests', 'agent', 'x', 'e_cases.json') ('  {"notes": "Rundungsfall", "task": "Ist das ' + 'live?"}')
 Assert-OwnerFact 'live ausserhalb einer Notiz zaehlt nicht' $false @('tests', 'agent', 'x', 'd_cases.json') ('    "task": "Was ist ' + 'live?"')
+# (10) Live-Wort mit Datum: Notiz, Kommentar und Doku gleichermassen
+Assert-OwnerFact 'Notiz: Befund mit ISO-Datum' $true @('tests', 'agent', 'x', 'h_cases.json') ('    "notes": "Be' + 'fund 2026-01-02: Rate fehlte"')
+Assert-OwnerFact 'Kommentar: live mit Tag.Monat.' $true @('scripts', 'a.ps1') ('# am 02.01. ' + 'live gesehen')
+Assert-OwnerFact 'Doku: echtes Gespraech mit Datum' $true @('docs', 'b.md') ('Anlass war ein echtes ' + 'Gespräch am 02.01.2026.')
+Assert-OwnerFact 'Doku: Live-Fund mit Datum davor' $true @('docs', 'c.md') ('Seit 2026-01-02 gilt das, ' + 'Live-Fund.')
+Assert-OwnerFact 'Befund ohne Datum bleibt erlaubt' $false @('tests', 'agent', 'x', 'i_cases.json') ('    "notes": "Be' + 'fund (Eigenschaft): Rate fehlte"')
+Assert-OwnerFact 'Live-Wort mit Version bleibt erlaubt' $false @('docs', 'd.md') ('Live-' + 'Kurs seit n8n 2.44.4')
+Assert-OwnerFact 'Funktionsname Live mit Zeitstempel bleibt erlaubt' $false @('scripts', 'dev', 'b_test.ps1') 'Assert x ((Live @(ToolUse 2026-01-02T10:00:00Z)).Count -eq 0)'
+Assert-OwnerFact 'Datum weit weg vom Live-Wort bleibt erlaubt' $false @('docs', 'e.md') ('Live-' + 'Kurse kommen aus der Kursquelle; die Tabelle haelt jeden Kurs mit seinem Stichtag 2026-01-02 fest.')
 
 Write-Host ''
 Write-Host "privacy_lint_test: $passed bestanden, $failed fehlgeschlagen."

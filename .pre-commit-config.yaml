@@ -778,6 +778,14 @@ repos:
         pass_filenames: false
         files: ^scripts/(ps_glue_lint|dev/ps_glue_lint_test|lib/test_common)\.ps1$
 
+      - id: ps-edition-lint-test
+        priority: 10
+        name: ps_edition_lint_test (an old Windows PowerShell start, a missing #Requires 7.6 and an edition switch turn ps_edition_lint red; pwsh, tool names and marked patterns stay green; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ps_edition_lint_test.ps1
+        pass_filenames: false
+        files: ^scripts/(ps_edition_lint|dev/ps_edition_lint_test|lib/test_common)\.ps1$
+
       - id: seed-reconcile-lint
         priority: 10
         name: seed_reconcile_lint (tables the seed reconciles = tables the DB test for blocking FKs/triggers lists)

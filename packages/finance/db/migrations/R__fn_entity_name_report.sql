@@ -5,7 +5,8 @@
 --   nur ueber den Namen auf). Pausierte/geschlossene Eintraege sperren keinen Namen.
 --   Eingabe: p_kind (account|pension|insurance|loan|real_estate|savings_goal|savings_plan), p_name, p_person_id (Slug
 --   der Person des neuen Eintrags oder NULL = Haushalt).
---   Rueckgabe: das jsonb von core.fn_name_report ({existing_names, taken, similar, suggested_name, needs_person}).
+--   Rueckgabe: das jsonb von core.fn_name_report ({existing_names, taken, similar, suggested_name, needs_person}); bei
+--   Konten stehen existing_names/taken/similar/sibling als Label mit Konto-Zeichen (fn_account_labels_of).
 --   Unbekannte Art -> RAISE (Build-Konstante der aufrufenden fn, kein Nutzer-Input).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_entity_name_report(p_kind text, p_name text, p_person_id text DEFAULT NULL)
@@ -15,6 +16,7 @@ STABLE
 AS $$
 DECLARE
     v_rows JSONB;
+    v_rep  JSONB;
 BEGIN
     WITH hp AS (SELECT h.person_id, h.full_name FROM core.fn_household_persons() h),
     e AS (
@@ -46,8 +48,18 @@ BEGIN
         RAISE EXCEPTION 'fn_entity_name_report: unknown kind %', p_kind;
     END IF;
 
-    RETURN core.fn_name_report(p_name, v_rows,
+    v_rep := core.fn_name_report(p_name, v_rows,
         (SELECT h.full_name FROM core.fn_household_persons() h WHERE h.person_id = NULLIF(btrim(COALESCE(p_person_id, '')), '')));
+    -- Konten werden in Texten nur mit Zeichen genannt: vergebene/aehnliche Namen als Label (Abgleich lief oben ueber den
+    -- Namen; suggested_name bleibt ein Name, er ist ein Vorschlag fuer ein neues Konto).
+    IF p_kind = 'account' THEN
+        v_rep := v_rep || jsonb_build_object(
+            'existing_names', finance.fn_account_labels_of(v_rep->'existing_names'),
+            'taken', finance.fn_account_labels_of(v_rep->'taken'),
+            'similar', finance.fn_account_labels_of(v_rep->'similar'),
+            'sibling', finance.fn_account_labels_of(jsonb_build_array(v_rep->'sibling'))->0);
+    END IF;
+    RETURN v_rep;
 END;
 $$;
 
@@ -113,4 +125,17 @@ BEGIN
         || (SELECT string_agg('"' || n || '"', ', ') FROM jsonb_array_elements_text(v_rep->'existing_names') n)
         || COALESCE('; suggestion: "' || (v_rep->>'suggested_name') || '"', '');
 END;
+$$;
+
+-- Namen aktiver Konten -> ihre Labels (fn_account_label), Reihenfolge bleibt; ein Name ohne aktives Konto bleibt stehen.
+CREATE OR REPLACE FUNCTION finance.fn_account_labels_of(p_names jsonb)
+RETURNS jsonb LANGUAGE sql STABLE AS $$
+    SELECT COALESCE(jsonb_agg(
+               CASE WHEN jsonb_typeof(n.v) = 'string'
+                    THEN to_jsonb(COALESCE((SELECT finance.fn_account_label(a.emoji, a.account_type, a.name)
+                                              FROM finance.accounts a
+                                             WHERE a.status = 'active' AND a.name = n.v #>> '{}'
+                                             ORDER BY a.id LIMIT 1), n.v #>> '{}'))
+                    ELSE n.v END ORDER BY n.o), '[]'::jsonb)
+      FROM jsonb_array_elements(COALESCE(p_names, '[]'::jsonb)) WITH ORDINALITY n(v, o);
 $$;

@@ -57,7 +57,7 @@ BEGIN
                'detail', core.fn_list_parts(
                    to_jsonb(NULLIF(ai.insurance_company, '')),
                    CASE WHEN ai.policyholder_person_id IS NULL THEN core.fn_ui_tpl('core.list.joint') ELSE to_jsonb(hp.full_name) END,
-                   to_jsonb(ai.account_name),
+                   to_jsonb(ai.account_label),
                    CASE WHEN ai.last_valid_day IS NOT NULL
                         THEN core.fn_ui_tpl('core.list.until', jsonb_build_object('date', core.fn_ui_date(ai.last_valid_day))) END),
                'flag', CASE WHEN ai.premium_amount IS NULL

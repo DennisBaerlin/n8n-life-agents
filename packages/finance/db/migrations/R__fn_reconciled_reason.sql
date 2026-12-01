@@ -11,7 +11,7 @@
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_reconciled_reason(p_account_id int, p_date date)
 RETURNS text LANGUAGE sql STABLE AS $$
-    SELECT 'Account "' || a.name || '" was already reconciled on ' || a.last_reconciled_at
+    SELECT 'Account "' || finance.fn_account_label(a.emoji, a.account_type, a.name) || '" was already reconciled on ' || a.last_reconciled_at
            || '; that balance already contains every movement up to that day, so a booking dated ' || p_date
            || ' would count twice.'
     FROM finance.accounts a

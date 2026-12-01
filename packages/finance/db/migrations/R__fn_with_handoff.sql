@@ -149,8 +149,9 @@ BEGIN
             CONTINUE WHEN v_fld = 'status' OR (v_before->v_fld) IS NOT DISTINCT FROM (v_after->v_fld);
             v_lines := v_lines || jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'core.hitl.value_before_after',
                 'params', jsonb_build_object('field', jsonb_build_object('kind', 'key', 'value', finance.fn_handoff_field_key(v_fld)),
-                                             'before', finance.fn_handoff_ui_value(v_fld, v_before->v_fld, v_cur),
-                                             'after', finance.fn_handoff_ui_value(v_fld, v_after->v_fld, v_cur))));
+                                             -- ein Konto zeigt sein Label (<feld>_label), verglichen wird oben der Name
+                                             'before', finance.fn_handoff_ui_value(v_fld, COALESCE(v_before->(v_fld || '_label'), v_before->v_fld), v_cur),
+                                             'after', finance.fn_handoff_ui_value(v_fld, COALESCE(v_after->(v_fld || '_label'), v_after->v_fld), v_cur))));
         END LOOP;
     END IF;
     IF NULLIF(v_task->>'rest', '') IS NOT NULL THEN

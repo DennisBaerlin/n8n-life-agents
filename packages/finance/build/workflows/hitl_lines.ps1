@@ -95,12 +95,14 @@ function Get-FinanceHitlLines {
     # Verrechnungskonto: im Import mit Herkunft (-D.SettlementRef = X.settlement_ref aus fn_import_ref_account:
     # 'db' besteht schon, 'batch' wird mit angelegt) -- ein nackter Name wuerde als Neuanlage gelesen.
     # Einzel-Tools loesen es immer gegen den Bestand auf -> dort nur der Name.
-    $settle = { param($nameExpr, $if)
+    # Konten stehen auf der Karte nur mit Zeichen: jede Konto-Zeile liest ein Label aus -D (Einzel-Tool: Resolve-/Probelauf-
+    # Knoten, Import: X.<feld>_label aus fn_import_card_rows); fehlt es, bricht der Build ($need). Waechter account_label_lint.
+    $settle = { param($labelExpr, $if)
         if ($D.ContainsKey('SettlementRef')) {
             $r = $D['SettlementRef']
-            New-HitlLine 'finance.label.settlement_account' "(!$nameExpr ? null : ($r === 'db' ? 'finance.tpl.account_existing' : ($r === 'batch' ? 'finance.tpl.account_created_with' : 'finance.tpl.plain')))" -Kind tpl -Params @{ value = $nameExpr } -If $if
+            New-HitlLine 'finance.label.settlement_account' "(!$labelExpr ? null : ($r === 'db' ? 'finance.tpl.account_existing' : ($r === 'batch' ? 'finance.tpl.account_created_with' : 'finance.tpl.plain')))" -Kind tpl -Params @{ value = $labelExpr } -If $if
         } else {
-            New-HitlLine 'finance.label.settlement_account' $nameExpr -If $if
+            New-HitlLine 'finance.label.settlement_account' $labelExpr -If $if
         }
     }
 
@@ -112,7 +114,7 @@ function Get-FinanceHitlLines {
             $hasInt  = Get-FinanceNumSetJs "$S.interest_rate"
             $isFixed = "($S.account_type === 'fixed_deposit' || !!$S.fixed_deposit_maturity_date || ($S.fixed_deposit_auto_renew !== undefined && $S.fixed_deposit_auto_renew !== null && $S.fixed_deposit_auto_renew !== ''))"
             @(
-                (New-HitlLine 'core.label.name'                  "$S.name")
+                (New-HitlLine 'core.label.name'                  (& $need 'NewLabel'))
                 (New-HitlLine 'core.label.type'                  "$S.account_type" -Kind enum -Enum 'finance.enum.account_type')
                 # Nur im Einzel-Tool: dem Import fehlt das Feld, dort wirkt das Zeichen der Kontoart ohne Kartenzeile
                 if ($D.ContainsKey('Emoji')) { New-HitlLine 'finance.label.emoji' $D['Emoji']; New-HitlNote -Key 'finance.note.emoji_change_hint' }
@@ -122,7 +124,7 @@ function Get-FinanceHitlLines {
                 (New-HitlLine 'finance.label.balance'            "($S.opening_balance || 0)" -Kind money -Currency (& $need 'Ccy') -If "!$isDepot")
                 # Stichtag des Saldos (Konto aus Kontoauszug): Wert aus dem Probelauf der fn, nur im Einzel-Tool (-D.BalanceDate)
                 if ($D.ContainsKey('BalanceDate')) { New-HitlLine 'finance.label.statement_date' $D['BalanceDate'] -Kind date -If "!!$S.opening_balance_date" }
-                (& $settle "$S.settlement_account_name" "($isDepot || !!$S.settlement_account_name)")
+                (& $settle (& $need 'SettlementLabel') "($isDepot || !!$S.settlement_account_name)")
                 (New-HitlLine 'finance.label.interest'           "($hasInt ? 'finance.tpl.percent_pa' : 'finance.value.none')" -Kind tpl -Params @{ value = "$S.interest_rate" } -If "((!$isDepot && $S.account_type !== 'wallet') || $hasInt)")
                 (Get-FinanceInterestScheduleLines -If $hasInt -Unit "$S.interest_credit_unit" -Interval "$S.interest_credit_interval" `
                     -Dom "$S.interest_credit_day_of_month" -Pdom "$S.interest_posting_day_of_month" `
@@ -145,8 +147,8 @@ function Get-FinanceHitlLines {
                 (New-HitlLine 'finance.label.security'           "($S.isin && $sym !== $S.isin ? 'finance.tpl.symbol_isin' : 'finance.tpl.plain')" -Kind tpl -Params @{ symbol = $sym; isin = "$S.isin"; value = $sym })
                 # Bezeichnung: derselbe Fallback wie fn_book_stock_buy (ohne Namen = Kennung)
                 (New-HitlLine 'finance.label.designation'        "($S.name || $sym)")
-                (New-HitlLine 'finance.label.depot'              "$S.depot_name")
-                (& $settle (& $need 'Settlement') $null)
+                (New-HitlLine 'finance.label.depot'              (& $need 'DepotLabel'))
+                (& $settle (& $need 'SettlementLabel') $null)
                 (New-HitlLine 'finance.label.pieces'             "$S.shares" -Kind number -Digits -1)
                 (New-HitlLine 'finance.label.price'              "$S.price_per_share" -Kind money -Currency $ccy)
                 (New-HitlLine 'finance.label.order_fee'          "($S.order_fee || 0)" -Kind money -Currency $ccy)
@@ -165,7 +167,7 @@ function Get-FinanceHitlLines {
                 # der Commit sie mit (fn_import_depot_number_to_store) -> eigene Hinweiszeile mit Depot UND Nummer
                 $lines += (New-HitlLine 'finance.label.depot_number' "$S.depot_number" -If "$S.depot_number")
                 $lines += (New-HitlNote -Key 'finance.note.depot_number_stored' -If "!!$(& $need 'DepotNumberToStore')" -Params @{
-                    number = (& $need 'DepotNumberToStore'); depot = "$S.depot_name" })
+                    number = (& $need 'DepotNumberToStore'); depot = (& $need 'DepotLabel') })
                 $lines += (New-HitlLine 'finance.label.setup_lots_count' "(X.lots_count)" -If "X.lots_count")
                 $lines += (New-HitlNote -Key 'finance.note.setup_merger' -If "($S.setup_hints || []).includes('merger')")
                 $lines += (New-HitlNote -Key 'finance.note.setup_buy_without_amount' -If "($S.setup_hints || []).includes('buy_without_amount')")
@@ -201,7 +203,7 @@ function Get-FinanceHitlLines {
             @(
                 (New-HitlLine 'finance.label.security'           $sym)
                 (New-HitlLine 'finance.label.designation'        "($S.name || $sym)")
-                (New-HitlLine 'finance.label.depot'              "$S.depot_name")
+                (New-HitlLine 'finance.label.depot'              (& $need 'DepotLabel'))
                 (New-HitlLine 'finance.label.pieces'             "$S.shares" -Kind number -Digits -1)
                 (New-HitlLine 'finance.label.setup_rewards'      "'finance.tpl.setup_rewards_period'" -Kind tpl -Params @{
                     count = (New-HitlValue -Kind number -Value (& $need 'Count'))
@@ -227,7 +229,7 @@ function Get-FinanceHitlLines {
                 (Get-FinanceRhythmLine -Label 'finance.label.payment_mode' -Interval "$S.schedule_interval" -Unit "($S.schedule_unit || 'year')" -If $hasP)
                 (New-HitlLine 'finance.label.annual_contribution'  (& $need 'Annual') -Kind money -EurByModel -If $hasP)
                 (New-HitlLine 'finance.label.debit_day'            $dom -Kind tpl -Params @{ day = "$S.schedule_day_of_month" } -If $hasP)
-                (New-HitlLine 'finance.label.debit_account'        "$S.debit_account_name" -If $hasP)
+                (New-HitlLine 'finance.label.debit_account'        (& $need 'DebitLabel') -If $hasP)
                 # Vertragsbeginn wie gespeichert (ohne Beitrag und ohne Angabe: heute) -- Einzel-Tool aus dem Probelauf, Import aus
                 # fn_import_card_rows
                 (New-HitlLine 'finance.label.valid_from_contract'  (& $need 'ValidFrom') -Kind date)
@@ -258,7 +260,7 @@ function Get-FinanceHitlLines {
                 (New-HitlLine 'finance.label.rate_per_debit'            "($hasC ? 'finance.tpl.plain' : 'finance.value.none_parens')" -Kind tpl -Params @{
                     value = (New-HitlValue -Kind money -Value "$S.contribution_amount" -EurByModel) })
                 (Get-FinanceRhythmLine -Label 'finance.label.payment_mode' -Interval "$S.schedule_interval" -Unit "($S.schedule_unit || 'month')" -If $hasC)
-                (New-HitlLine 'finance.label.debit_account'              "$S.debit_account_name" -If $hasC)
+                (New-HitlLine 'finance.label.debit_account'              (& $need 'DebitLabel') -If $hasC)
                 (New-HitlLine 'finance.label.first_debit'                "$S.first_payment_date" -Kind date -If $hasC)
                 (New-HitlLine 'finance.label.debit_day'                  $dom -Kind tpl -Params @{ day = "$S.schedule_day_of_month" } -If $hasC)
                 (New-HitlLine 'finance.label.notes'                      "$S.notes" -OmitEmpty)
@@ -281,7 +283,7 @@ function Get-FinanceHitlLines {
         'recurring_payment' {
             @(
                 (New-HitlLine 'core.label.name'             "$S.name")
-                (New-HitlLine 'finance.label.account'       "$S.account_name")
+                (New-HitlLine 'finance.label.account'       (& $need 'AccountLabel'))
                 (New-HitlLine 'finance.label.direction'     "($S.direction === 'expense' ? 'outflow' : 'inflow')" -Kind enum -Enum 'finance.enum.direction')
                 (New-HitlLine 'core.label.amount'           "$S.amount" -Kind money -Currency (& $need 'Ccy'))
                 (Get-FinanceRhythmLine -Label 'finance.label.cycle' -Interval "$S.schedule_interval" -Unit "$S.schedule_unit")
@@ -337,9 +339,9 @@ function Get-FinanceHitlLines {
                 (New-HitlLine 'finance.label.link_savings_plan'    "$S.savings_plan_name" -OmitEmpty)
                 # Antwort auf existing_transfer (fortfuehren oder zusaetzlich); Konto/Tag kommen dann aus r.effective
                 (New-HitlLine 'finance.label.standing_transfer'    "(String($S.replace_transfer) === 'true' ? 'finance.value.transfer_continued' : (String($S.replace_transfer) === 'false' ? 'finance.value.transfer_additional' : null))" -Kind key -OmitEmpty)
-                (New-HitlLine 'finance.label.debit_account'        "$S.account_name" -If $hasRate)
-                (New-HitlLine 'finance.label.reserve_pot'          "'finance.tpl.reserve_pot'" -Kind tpl -If $hasRate -Params @{ name = "$S.reserve_account_name" })
-                (New-HitlLine 'finance.label.reserve_pot'          "$S.reserve_account_name" -If "!($hasRate)")
+                (New-HitlLine 'finance.label.debit_account'        (& $need 'AccountLabel') -If $hasRate)
+                (New-HitlLine 'finance.label.reserve_pot'          "'finance.tpl.reserve_pot'" -Kind tpl -If $hasRate -Params @{ name = (& $need 'ReservePotLabel') })
+                (New-HitlLine 'finance.label.reserve_pot'          (& $need 'ReservePotLabel') -If "!($hasRate)")
                 (New-HitlLine 'finance.label.debit_day'            (Get-FinanceDomTpl "$S.schedule_day_of_month" -DayTpl 'finance.tpl.day_ordinal' -Empty "'finance.value.relative_to_start'") -Kind tpl -If $hasRate -Params @{ day = "$S.schedule_day_of_month" })
                 # Ohne genanntes Datum die erste Rate aus fn_savings_rate_schedule (naechster Termin ab heute); das
                 # Einzel-Tool pinnt sie ueber r.effective und meldet first_payment_defaulted (Vorgabe-Markierung bleibt)
@@ -383,8 +385,8 @@ function Get-FinanceHitlLines {
                     principal = (New-HitlValue -Kind money -Value $ratePri -EurByModel) })
                 (New-HitlLine 'finance.label.first_instalment'       "$S.first_payment_date" -Kind date -If $hasRate)
                 (New-HitlLine 'finance.label.debit_day'              $ldom -Kind tpl -Params @{ day = "$S.schedule_day_of_month" } -If $hasRate)
-                (New-HitlLine 'finance.label.debit_account_instalment' "$S.debit_account_name")
-                (New-HitlLine 'finance.label.disbursed_to_own'       "($S.disbursement_account_name ? 'finance.tpl.disbursed_to_account' : 'finance.value.disbursed_no')" -Kind tpl -Params @{ account = "$S.disbursement_account_name" })
+                (New-HitlLine 'finance.label.debit_account_instalment' (& $need 'DebitLabel'))
+                (New-HitlLine 'finance.label.disbursed_to_own'       "($S.disbursement_account_name ? 'finance.tpl.disbursed_to_account' : 'finance.value.disbursed_no')" -Kind tpl -Params @{ account = (& $need 'DisbursementLabel') })
                 (New-HitlLine 'finance.label.real_estate'            (& $need 'RealEstate') -OmitEmpty)
                 (New-HitlLine 'core.label.note'                      "$S.notes" -OmitEmpty)
             )
@@ -392,42 +394,44 @@ function Get-FinanceHitlLines {
     }
 }
 
+# Konto-Labels der Import-Zeile: X.<feld>_label (fn_import_card_rows); der Rueckfall S.<feld> haelt die Feld-Abdeckung
+# (Test-FinanceImportKeysCovered) und greift nur ohne Label, das fuer einen unbekannten Verweis ohnehin der Name ist.
 # Import-Karte: Feldnamen-Mapping Staging -> Einzel-Tool (Alias), Ueberschrift je Art (Heading) und die abgeleiteten
 # Werte X.* aus finance.fn_import_card_rows (D). Covered = erlaubte Import-Felder, die die Karte ueber einen
 # abgeleiteten Wert statt ueber S.<feld> zeigt (Test-FinanceImportKeysCovered).
 $script:FIN_IMPORT_CARD = [ordered]@{
     account           = @{ Heading = 'finance.label.account'; Alias = @{ settlement_account = 'settlement_account_name' }
-                           D = @{ Person = 'X.person'; Ccy = 'X.ccy'; SettlementRef = 'X.settlement_ref'; Conv = 'X.interest.conv'; ConvReason = 'X.interest.conv_reason'; AutoPost = 'X.interest.auto_post'; ValidFrom = 'X.interest.valid_from'; FirstCredit = 'X.interest.first_credit_date' }
+                           D = @{ Person = 'X.person'; Ccy = 'X.ccy'; SettlementRef = 'X.settlement_ref'; SettlementLabel = '(X.settlement_account_label || S.settlement_account_name)'; NewLabel = '(X.label || S.name)'; Conv = 'X.interest.conv'; ConvReason = 'X.interest.conv_reason'; AutoPost = 'X.interest.auto_post'; ValidFrom = 'X.interest.valid_from'; FirstCredit = 'X.interest.first_credit_date' }
                            Covered = @('interest_day_count_convention', 'interest_auto_post') }
     stock_buy         = @{ Heading = 'finance.label.holding_position'; Alias = @{ depot = 'depot_name' }
-                           D = @{ Ccy = 'X.ccy'; Settlement = 'X.settlement'; SettlementRef = 'X.settlement_ref'; Date = 'X.transaction_date'; Symbol = 'X.symbol'; DepotNumberToStore = 'X.depot_number_to_store' }
+                           D = @{ Ccy = 'X.ccy'; SettlementLabel = 'X.settlement_label'; DepotLabel = '(X.depot_label || S.depot_name)'; SettlementRef = 'X.settlement_ref'; Date = 'X.transaction_date'; Symbol = 'X.symbol'; DepotNumberToStore = 'X.depot_number_to_store' }
                            # symbol: die Karte zeigt die Kennung X.symbol (fn_holding_symbol: genannter Ticker, sonst ISIN);
                            # depot_holder: nur Hinweis fuer die Depot-Zuordnung (fn_import_resolve_depot), wird nicht
                            # gespeichert -- die Karte zeigt das gewaehlte Depot
                            Covered = @('quote_currency', 'transaction_date', 'symbol', 'depot_holder') }
     # Staking-Ertraege der Ersteinrichtung: Kennung und Zeitraum aus den Summen von fn_import_card_rows (X.*)
     reward            = @{ Heading = 'finance.label.staking_rewards'; Alias = @{ depot = 'depot_name' }
-                           D = @{ Symbol = 'X.symbol'; Count = 'X.rewards_count'; Date = 'X.date_from'; DateTo = 'X.date_to' }
+                           D = @{ Symbol = 'X.symbol'; DepotLabel = '(X.depot_label || S.depot_name)'; Count = 'X.rewards_count'; Date = 'X.date_from'; DateTo = 'X.date_to' }
                            Covered = @('symbol', 'isin', 'transaction_date') }
     insurance        = @{ Heading = 'finance.label.insurance'; Alias = @{ debit_account = 'debit_account_name' }
-                           D = @{ Person = 'X.person'; PeriodAmount = 'X.period_amount'; Annual = 'X.annual_premium'; ValidFrom = 'X.valid_from' }
+                           D = @{ Person = 'X.person'; DebitLabel = '(X.debit_account_label || S.debit_account_name)'; PeriodAmount = 'X.period_amount'; Annual = 'X.annual_premium'; ValidFrom = 'X.valid_from' }
                            # Beitrag und Vertragsbeginn: die Karte zeigt sie als abgeleitete Werte (X.*), wie gespeichert
                            Covered = @('premium_amount', 'annual_premium', 'valid_from') }
     pension           = @{ Heading = 'finance.label.pension'; Alias = @{ debit_account = 'debit_account_name' }
-                           D = @{ Person = 'X.person' }; Covered = @() }
+                           D = @{ Person = 'X.person'; DebitLabel = '(X.debit_account_label || S.debit_account_name)' }; Covered = @() }
     # pension_id = interner Griff von fn_import_stage (Folgebescheid an die vorhandene gesetzliche Rente); die Karte
     # zeigt dieselbe Rente ueber die Zeile finance.label.pension (S.pension).
     pension_statement = @{ Heading = 'finance.label.pension_statement'; Alias = @{}
                            D = @{}; Covered = @('pension_id') }
     recurring_payment = @{ Heading = 'finance.label.recurring_payment'; Alias = @{ account = 'account_name' }
-                           D = @{ Ccy = 'X.ccy' }; Covered = @() }
+                           D = @{ Ccy = 'X.ccy'; AccountLabel = '(X.account_label || S.account_name)' }; Covered = @() }
     real_estate       = @{ Heading = 'finance.label.real_estate'; Alias = @{}
                            D = @{ Person = 'X.person' }; Covered = @() }
     savings_goal      = @{ Heading = 'finance.label.savings_goal'; Alias = @{ name = 'goal_name'; account = 'account_name'; reserve_account = 'reserve_account_name'; savings_plan = 'savings_plan_name' }
-                           D = @{ Person = 'X.person'; TargetDate = '(X.schedule || {}).target_date'; MonthlyRate = '(X.schedule || {}).monthly_rate'; Months = '(X.schedule || {}).months'; FirstPayment = '(X.schedule || {}).first_payment_date' }
+                           D = @{ Person = 'X.person'; AccountLabel = '(X.account_label || S.account_name)'; ReservePotLabel = '(X.reserve_account_label || S.reserve_account_name)'; TargetDate = '(X.schedule || {}).target_date'; MonthlyRate = '(X.schedule || {}).monthly_rate'; Months = '(X.schedule || {}).months'; FirstPayment = '(X.schedule || {}).first_payment_date' }
                            Covered = @('target_date', 'monthly_savings_rate') }
     loan              = @{ Heading = 'finance.label.loan'; Alias = @{ debit_account = 'debit_account_name'; disbursement_account = 'disbursement_account_name' }
-                           D = @{ Person = 'X.person'; RealEstate = 'S.real_estate'; RateInterest = '(X.rate_split || {}).interest'; RatePrincipal = '(X.rate_split || {}).principal'; Running = 'X.running' }; Covered = @() }
+                           D = @{ Person = 'X.person'; DebitLabel = '(X.debit_account_label || S.debit_account_name)'; DisbursementLabel = '(X.disbursement_account_label || S.disbursement_account_name)'; RealEstate = 'S.real_estate'; RateInterest = '(X.rate_split || {}).interest'; RatePrincipal = '(X.rate_split || {}).principal'; Running = 'X.running' }; Covered = @() }
 }
 
 # Die erlaubten Import-Felder je Art aus der einen SQL-Adresse (R__fn_import_allowed_keys.sql, Zeilenformat

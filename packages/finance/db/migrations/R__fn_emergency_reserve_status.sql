@@ -15,7 +15,7 @@
 --   freiem Betrag liefert finance.fn_emergency_reserve_candidates (eigene fn: braucht je Konto die Vorschau).
 --   Rueckgabe jsonb: {exists:false, basis, month_options} | {exists:true, goal_id, name,
 --   target_kind ('amount'|'months'), months, target_eur, basis:{monthly_eur, fixed_eur, everyday_eur, everyday_accounts,
---   everyday_provisional}, month_options, covered_eur, accounts:[{account_id, name, eur}], gap_eur, state, has_fx_gap}
+--   everyday_provisional}, month_options, covered_eur, accounts:[{account_id, name, label, eur}], gap_eur, state, has_fx_gap}
 --   Tests: tests/db/finance/test_fn_emergency_reserve_status.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_emergency_reserve_status()
@@ -53,7 +53,7 @@ BEGIN
                      WHEN v_month > 0 THEN round(v_g.target_months * v_month, 2) END;
 
     SELECT COALESCE(sum(c.covered_eur), 0),
-           COALESCE(jsonb_agg(jsonb_build_object('account_id', c.account_id, 'name', c.account_name, 'eur', c.covered_eur)
+           COALESCE(jsonb_agg(jsonb_build_object('account_id', c.account_id, 'name', c.account_name, 'label', c.account_label, 'eur', c.covered_eur)
                               ORDER BY c.covered_eur DESC, c.account_name) FILTER (WHERE c.covered_eur > 0), '[]'::jsonb),
            COALESCE(bool_or(c.fx_gap), false)
       INTO v_cov, v_accts, v_gap

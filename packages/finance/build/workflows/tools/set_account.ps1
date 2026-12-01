@@ -33,7 +33,7 @@ function Build-SetAccount {
     # Optionales Verrechnungskonto (Name -> id; leer = unveraendert). Muster tool_create_account
     # (Resolve Settlement); ob die Kontoart eins haben darf, prueft die DB (fn_settlement_account_reason) im Probelauf.
     $resSettle = Build-Pg 'Resolve Settlement' @(1100, 360) `
-        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'settlement_account', ''), NULL, TRUE);" `
+        "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'settlement_account', ''), NULL, TRUE);" `
         ([ordered]@{ settlement_account = '$(''Start'').item.json.settlement_account' })
     $ifSettleBad = Build-If 'Settlement invalid?' @(1320, 360) `
         "={{ !!`$('Start').item.json.settlement_account && `$('Resolve Settlement').item.json.hit_count !== 1 }}" 'true' 'equals' 'boolean'
@@ -76,7 +76,7 @@ function Build-SetAccount {
         (New-HitlLine 'finance.label.iban_number' "$S.account_number" -If "$S.account_number")
         (New-HitlNote -Key 'finance.note.iban_removed' -If "(['true','t','yes','y','on','1'].indexOf(String($S.remove_account_number || '').toLowerCase().trim()) >= 0)")
         (New-HitlLine 'finance.label.owner_person'       "($P.full_name || $S.owner_person)" -If "$S.owner_person")
-        (New-HitlLine 'finance.label.settlement_account' "$S.settlement_account" -If "$S.settlement_account")
+        (New-HitlLine 'finance.label.settlement_account' "($S.settlement_account ? `$('Resolve Settlement').item.json.label : null)" -If "$S.settlement_account")
         (New-HitlLine 'finance.label.maturity'           (Get-DryEffectiveExpr 'fixed_deposit_maturity_date') -Kind date -If "$S.fixed_deposit_maturity_date")
         (New-HitlLine 'finance.label.auto_renew'       "$S.fixed_deposit_auto_renew" -Kind bool -If "$S.fixed_deposit_auto_renew")
         (New-HitlLine 'finance.label.ownership'          "$S.ownership" -Kind enum -Enum 'finance.enum.ownership' -If "$S.ownership")

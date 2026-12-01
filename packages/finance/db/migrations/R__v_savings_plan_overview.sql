@@ -74,7 +74,8 @@ SELECT sp.id,
        c.schedule_days_of_month                 AS days_of_month,
        finance.fn_account_label(s.emoji, s.account_type, s.name) AS settlement_account_label,
        finance.fn_recurring_last_due(h.id)       AS last_execution,
-       finance.fn_recurring_last_valid_day(h.id) AS last_valid_day
+       finance.fn_recurring_last_valid_day(h.id) AS last_valid_day,
+       finance.fn_account_label(d.emoji, d.account_type, d.name) AS depot_label
 FROM finance.savings_plans AS sp
 INNER JOIN chain AS ch                    ON ch.plan_id = sp.id
 INNER JOIN finance.recurring_payments AS h ON h.id = ch.head_id

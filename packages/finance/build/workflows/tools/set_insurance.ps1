@@ -47,7 +47,7 @@ function Build-SetInsurance {
     # Abbuchungskonto nur zum Nachtragen eines Beitrags an einer Police ohne Beitrag (leer = kein Konto; ob es gebraucht
     # wird, entscheidet der Probelauf).
     $resAcc = Build-Pg 'Resolve Debit Account' @(1320, 600) `
-        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_account((`$1::jsonb)->>'debit_account_name');" `
+        "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account((`$1::jsonb)->>'debit_account_name');" `
         ([ordered]@{ debit_account_name = '$(''Start'').item.json.debit_account_name' })
     $ifAcc = Build-If 'Debit ok?' @(1540, 600) "={{ `$json.hit_count === 1 || !`$('Start').item.json.debit_account_name }}" 'true' 'equals' 'boolean'
     $errAcc = Build-ToolError 'Debit ambiguous' @(1760, 720) `
@@ -98,7 +98,7 @@ function Build-SetInsurance {
             from = (New-HitlValue -Kind money -Value "$R.annual_premium" -EurByModel)
             to   = (New-HitlValue -Kind money -Value "$D.annual_premium" -EurByModel) })
         (New-HitlLine 'finance.label.effective_from'      "$D.effective_from" -Kind date -If "($hasPrem || $S.schedule_day_of_month)" -OmitEmpty)
-        (New-HitlLine 'finance.label.debit_account'       "$S.debit_account_name" -If "$S.debit_account_name")
+        (New-HitlLine 'finance.label.debit_account'       "($S.debit_account_name ? `$('Resolve Debit Account').item.json.label : null)" -If "$S.debit_account_name")
         (New-HitlLine 'finance.label.policyholder_person' "($P.full_name || $S.policyholder_person)" -If "$S.policyholder_person")
         (New-HitlLine 'finance.label.company'             "$S.insurance_company" -If "$S.insurance_company")
         (New-HitlLine 'finance.label.policy_number'       "$S.policy_number" -If "$S.policy_number")

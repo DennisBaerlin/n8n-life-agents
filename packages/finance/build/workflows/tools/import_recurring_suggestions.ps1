@@ -29,10 +29,12 @@ function Build-ImportRecurringSuggestions {
         ,@('candidates', "={{ $R.candidates || [] }}", 'array')
         ,@('bank', "={{ $R.bank || '' }}", 'string')
         ,@('account_name', "={{ $R.account_name || '' }}", 'string')
+        ,@('account_label', "={{ $R.account_label || '' }}", 'string')
     )
     $ret = Build-Return @(1540, 0) @(
         ,@('ok', 'true', 'boolean')
         ,@('account_name', "={{ $R.account_name || '' }}", 'string')
+        ,@('account_label', "={{ $R.account_label || '' }}", 'string')
         ,@('hint', "={{ $R.hint || '' }}", 'string')
         ,@('reason', "={{ $R.reason || '' }}", 'string')
         ,@('staged', "={{ $R.staged || 0 }}", 'number')

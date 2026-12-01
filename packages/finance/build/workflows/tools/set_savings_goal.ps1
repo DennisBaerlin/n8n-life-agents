@@ -34,7 +34,7 @@ function Build-SetSavingsGoal {
     # Leer -> id NULL -> fn laesst den Topf unveraendert. Gesetzt -> rate.target_account_id zieht mit (Rate wird Umbuchung);
     # alte getaggte Buchungen bleiben dem Ziel zugeordnet (nur kuenftiges Routing aendert sich).
     $resReserve = Build-Pg 'Resolve Reserve' @(880, 600) `
-        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'reserve_account_name', ''), finance.fn_goal_pot_account_types()::text[]);" `
+        "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'reserve_account_name', ''), finance.fn_goal_pot_account_types()::text[]);" `
         ([ordered]@{ reserve_account_name = '$(''Start'').item.json.reserve_account_name' })
 
     $ifReserveBad = Build-If 'Reserve invalid?' @(1100, 600) `
@@ -46,7 +46,7 @@ function Build-SetSavingsGoal {
     # Optionales Abbuchungskonto, um fuer ein Ziel ohne laufende Rate eine Rate auf dem
     # Rest anzulegen (fn_set_savings_goal entscheidet; leer = keine neue Rate).
     $resFund = Build-Pg 'Resolve Funding' @(1320, 0) `
-        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'account_name', ''), ARRAY['cash','p2p']);" `
+        "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'account_name', ''), ARRAY['cash','p2p']);" `
         ([ordered]@{ account_name = '$(''Start'').item.json.account_name' })
 
     $ifFundBad = Build-If 'Funding invalid?' @(1540, 0) `
@@ -107,11 +107,11 @@ function Build-SetSavingsGoal {
         (New-HitlLine 'finance.label.priority'           "'finance.tpl.priority_hint'" -Kind tpl -Params @{ value = "$S.priority" } -If "$S.priority")
         (New-HitlLine 'finance.label.link_savings_plan'  "'finance.tpl.link_savings_plan'" -Kind tpl -Params @{ name = "$S.link_savings_plan_name" } -If "$S.link_savings_plan_name")
         (New-HitlLine 'finance.label.unlink_savings_plan' "$S.unlink_savings_plan_name" -If "$S.unlink_savings_plan_name")
-        (New-HitlLine 'finance.label.reserve_pot'        "'finance.tpl.reserve_pot_set'" -Kind tpl -Params @{ name = "$S.reserve_account_name" } -If "$RS.id")
+        (New-HitlLine 'finance.label.reserve_pot'        "'finance.tpl.reserve_pot_set'" -Kind tpl -Params @{ name = "$RS.label" } -If "$RS.id")
         (New-HitlLine 'finance.label.stop_funding'       "'finance.value.stop_funders'" -Kind key -If "$S.stop_funders")
         # neue bzw. neu gerechnete Rate aus dem Probelauf (Karte = Write); eine neue Rate kommt vom genannten Konto
         (New-HitlLine 'finance.label.monthly_savings_rate' "$Y.new_monthly_rate" -Kind money -EurByModel -If "$Y.new_monthly_rate")
-        (New-HitlLine 'finance.label.debit_account'      "$S.account_name" -If "$S.account_name && $Y.new_monthly_rate")
+        (New-HitlLine 'finance.label.debit_account'      "`$('Resolve Funding').item.json.label" -If "$S.account_name && $Y.new_monthly_rate")
         (New-HitlNote -Key 'finance.note.goal_covered' -If "$Y.covered")
         (New-HitlNote -Key 'finance.note.set_goal_recalc' -If "($S.target_amount || $S.target_date) && !$Y.covered")
     )

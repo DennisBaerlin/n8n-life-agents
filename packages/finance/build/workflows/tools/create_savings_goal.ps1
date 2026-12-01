@@ -25,7 +25,7 @@ function Build-CreateSavingsGoal {
     # deckt oder ein Sparplan es finanziert — ob eine Rate noetig ist, entscheidet die fn (Probelauf). Genannt, aber nicht
     # eindeutig -> Rueckfrage.
     $resAcct = Build-Pg 'Resolve Account' @(220, 0) `
-        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'account_name', ''), ARRAY['cash','p2p']);" `
+        "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'account_name', ''), ARRAY['cash','p2p']);" `
         ([ordered]@{ account_name = '$(''Start'').item.json.account_name' })
 
     $ifAcct = Build-If 'Account invalid?' @(440, 0) `
@@ -54,7 +54,7 @@ function Build-CreateSavingsGoal {
     # ablehnt (Muster close_account). Zuordenbare Typen (fn_goal_earmark_account_types): saldo-basiert oder ein Depot
     # (nur mit Startbestand/Sparplan, die fn prueft das).
     $resReserve = Build-Pg 'Resolve Reserve' @(880, 600) `
-        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'reserve_account_name', ''), finance.fn_goal_earmark_account_types()::text[]);" `
+        "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'reserve_account_name', ''), finance.fn_goal_earmark_account_types()::text[]);" `
         ([ordered]@{ reserve_account_name = '$(''Start'').item.json.reserve_account_name' })
 
     $ifReserveBad = Build-If 'Reserve invalid?' @(1100, 600) `
@@ -94,7 +94,10 @@ function Build-CreateSavingsGoal {
     $Y  = "`$('Dry run').item.json.r"
     # Zeilen aus der geteilten Felddefinition (../hitl_lines.ps1, dieselbe wie die Import-Karte).
     $summary = New-HitlSummary -Pos @(1760, 0) -Title 'finance.hitl.create_savings_goal' -LinesExpr $wg.CardLinesExpr -ApproveKeyExpr $wg.ApproveKeyExpr -Lines (Get-FinanceHitlLines -Entity savings_goal -S (Get-WritePayloadExpr) -D @{
-        Person = "$Y.beneficiary_name"; TargetDate = "$Y.target_date"; MonthlyRate = "$Y.monthly_rate"; Months = "$Y.months"; FirstPayment = "$Y.first_payment_date" })
+        Person = "$Y.beneficiary_name"; TargetDate = "$Y.target_date"; MonthlyRate = "$Y.monthly_rate"; Months = "$Y.months"; FirstPayment = "$Y.first_payment_date"
+        # fortgefuehrter Dauerauftrag: Abbuchungskonto aus dem Probelauf (effective.account_label), sonst das genannte
+        AccountLabel = "((`$('Dry run').item.json.r.effective || {}).account_label || `$('Resolve Account').item.json.label)"
+        ReservePotLabel = "`$('Resolve Reserve').item.json.label" })
 
     $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `

@@ -90,7 +90,7 @@ BEGIN
             'reason', 'The IBAN ' || v_number || ' has wrong check digits - a digit is probably mistyped; ask the user to check it.');
     END IF;
 
-    SELECT name INTO v_taken FROM finance.accounts
+    SELECT finance.fn_account_label(emoji, account_type, name) INTO v_taken FROM finance.accounts
     WHERE account_number = v_number AND status = 'active' AND id <> v_id;
     IF v_taken IS NOT NULL THEN
         RETURN jsonb_build_object('ok', false,
@@ -114,7 +114,7 @@ BEGIN
             RETURN jsonb_build_object('ok', false,
                 'reason', 'A cash wallet has no account number and no fixed-deposit terms - leave them empty.');
         END IF;
-        SELECT o.name INTO v_taken FROM finance.accounts o, finance.accounts a
+        SELECT finance.fn_account_label(o.emoji, o.account_type, o.name) INTO v_taken FROM finance.accounts o, finance.accounts a
          WHERE a.id = v_id AND o.id <> v_id AND o.account_type = 'wallet' AND o.status = 'active' AND a.status = 'active'
            AND o.owner_person_id IS NOT DISTINCT FROM COALESCE(NULLIF(p->>'owner_person_id', ''), a.owner_person_id);
         IF v_taken IS NOT NULL THEN

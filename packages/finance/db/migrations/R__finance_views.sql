@@ -138,7 +138,9 @@ SELECT
     -- nicht mit (Write-fns, loan_summary, Agent-SQL lesen loan_overview ohne diese Spalten).
     (finance.fn_loan_projected_payoff(l.id, current_date)).payoff_date    AS payoff_date_projected,
     (finance.fn_loan_projected_payoff(l.id, current_date)).interest_total AS interest_remaining_projected,
-    finance.fn_account_label(la.emoji, la.account_type, la.name) AS loan_account_label
+    finance.fn_account_label(la.emoji, la.account_type, la.name) AS loan_account_label,
+    -- Anzeige des Kredits: Zeichen seines Kreditkontos + Kreditname (wie die Mini-App, fn_app_account_value)
+    finance.fn_account_label(la.emoji, la.account_type, l.name) AS label
 FROM finance.loans l
 LEFT JOIN finance.recurring_payments rc ON rc.id = finance.fn_recurring_current(l.recurring_payment_id, current_date)
 LEFT JOIN LATERAL (
@@ -526,6 +528,7 @@ FROM base b;
 CREATE VIEW finance.account_reserve_status AS
 SELECT a.id                                             AS account_id,
        a.name                                           AS account_name,
+       finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label,
        a.currency,
        COALESCE(b.balance, 0)                           AS balance,
        COALESCE(r.reserved, 0)                          AS reserved,
@@ -695,6 +698,7 @@ SELECT
     hd.valid_to,
     rc.account_id,
     a.name  AS account_name,
+    finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label,
     i.notes,
     abs(rc.amount)                      AS premium_amount,      -- Beitrag je Abbuchung
     i.recurring_payment_id,
@@ -728,6 +732,7 @@ SELECT
     h.id,
     h.account_id,
     a.name                                              AS account_name,
+    finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label,
     a.account_type,
     h.isin,
     h.symbol,
@@ -796,6 +801,7 @@ SELECT
     c.monthly_equivalent,
     c.account_id,
     c.account_name,
+    c.account_label,
     c.status,
     c.valid_from,
     c.valid_to,
@@ -931,7 +937,7 @@ WHERE finance.fn_loan_is_outstanding(status);
 --   aus) · T3 Pro-Kind (WHERE owner_person_id = Kind-Slug). owner_person_id ist roher Slug (kein Window-Join in
 --   der View -> finance_ro liest sie unveraendert); die Rollen-Aufloesung macht der Konsument.
 -- Zwei Ebenen einer Rechnung: finance.networth_items = je Objekt (Konto/Depot-Position/Immobilie/Vorsorge; item_kind,
---   item_id, item_name, value_eur unrund, value_native) — die Mini-App klappt eine Anlageart damit in ihre Konten,
+--   item_id, item_name, item_label = Anzeige mit Konto-Zeichen, value_eur unrund, value_native) — die Mini-App klappt eine Anlageart damit in ihre Konten,
 --   Depots und Objekte auf, die Teile ergeben die Zeile. networth_by_asset_class
 --   aggregiert daraus (Ausgabe unveraendert).
 -- ============================================================
@@ -957,7 +963,8 @@ parts AS (
            END AS value_eur,
            -- Nativwert (fuer has_fx_gap): Kurs-Wert, sonst Buchwert; ohne beides keine FX-Luecke (fehlende Daten).
            COALESCE(h.shares * lp.price, h.shares * h.average_purchase_price) AS value_native,
-           'account'::text AS item_kind, da.id AS item_id, da.name::text AS item_name
+           'account'::text AS item_kind, da.id AS item_id, da.name::text AS item_name,
+           finance.fn_account_label(da.emoji, da.account_type, da.name) AS item_label
     FROM finance.depot_holdings h
     JOIN finance.accounts da ON da.id = h.account_id
     LEFT JOIN latest_price lp ON lp.symbol = h.symbol
@@ -974,7 +981,7 @@ parts AS (
            COALESCE(a.owner_person_id, ln.borrower_person_id) AS owner_person_id,
            finance.fn_to_eur(b.balance, a.currency) AS value_eur,  -- cash/fixed_deposit brutto, p2p (Nennwert), loan (negativ)
            b.balance AS value_native,
-           'account'::text, a.id, a.name::text
+           'account'::text, a.id, a.name::text, finance.fn_account_label(a.emoji, a.account_type, a.name)
     FROM finance.accounts a
     JOIN finance.account_balances b ON b.account_id = a.id
     LEFT JOIN LATERAL (
@@ -988,18 +995,18 @@ parts AS (
     UNION ALL
     -- Immobilie (Brutto-Wert; gilt als EUR)
     SELECT 'real_estate', 'real_estate', re.owner_person_id, re.current_value, re.current_value,
-           'real_estate', re.id, re.name::text
+           'real_estate', re.id, re.name::text, re.name::text
     FROM finance.real_estate re
     WHERE re.status = 'active' AND re.current_value IS NOT NULL
 
     UNION ALL
     -- Altersvorsorge (akkumulierter Wert; NULL bei unbekannt -> raus)
     SELECT 'pension', 'pension', p.owner_person_id, p.current_value, p.current_value,
-           'pension', p.id, p.name::text
+           'pension', p.id, p.name::text, p.name::text
     FROM finance.pension p
     WHERE p.status = 'active' AND p.current_value IS NOT NULL
 )
-SELECT bucket, asset_class, owner_person_id, value_eur, value_native, item_kind, item_id, item_name
+SELECT bucket, asset_class, owner_person_id, value_eur, value_native, item_kind, item_id, item_name, item_label
 FROM parts;
 
 CREATE VIEW finance.networth_by_asset_class AS
@@ -1035,6 +1042,7 @@ GROUP BY bucket, asset_class, owner_person_id;
 CREATE VIEW finance.depot_reserve_status AS
 SELECT a.id                                             AS account_id,
        a.name                                           AS account_name,
+       finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label,
        mv.market_value                                  AS market_value,   -- EUR; NULL = kein Live-Kurs
        COALESCE(res.reserved, 0)                        AS reserved,
        GREATEST(COALESCE(res.reserved, 0) - COALESCE(mv.market_value, 0), 0) AS shortfall,
@@ -1067,5 +1075,6 @@ SELECT s.goal_id,
        CASE WHEN s.account_type IN ('stocks_depot', 'crypto_depot') THEN 'depot' ELSE 'cash' END AS source,
        s.account_id,
        s.account_name,
+       s.account_label,
        s.share_eur                AS reserved_amount
 FROM finance.savings_goal_account_share s;

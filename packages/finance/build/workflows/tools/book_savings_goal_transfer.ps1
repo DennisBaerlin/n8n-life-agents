@@ -49,13 +49,13 @@ function Build-BookSavingsGoalTransfer {
         (New-HitlLine 'finance.label.kind'                  "$S.direction" -Kind enum -Enum 'finance.enum.savings_move')
         (New-HitlLine 'core.label.amount'                   "($D.amount || $S.amount)" -Kind money -Currency "$E.from_currency")
         (New-HitlLine 'finance.label.target_amount_after'   "$S.to_amount" -Kind money -Currency "$E.to_currency" -If "$S.to_amount && !$re")
-        (New-HitlLine 'finance.label.from'                  "$E.from_account_name")
-        (New-HitlLine 'finance.label.to'                    "$E.to_account_name")
+        (New-HitlLine 'finance.label.from'                  "$E.from_account_label")
+        (New-HitlLine 'finance.label.to'                    "$E.to_account_label")
         (New-HitlLine 'core.label.date'                     "$E.transaction_date" -Kind date -If "!$re")   # DB-Default heute (Probelauf); reassign ohne Buchung
         (New-HitlLine 'finance.label.purpose'               "$S.purpose" -If "$S.purpose")
         (New-HitlLine 'finance.label.depot_shortfall'       "$D.shortfall" -Kind money -EurByModel -If "($D.shortfall > 0)")   # Depot-Deckung = EUR-Marktwert
         (New-HitlNote -Key 'finance.note.reassign_no_money' -If $re)
-        (New-HitlNote -Key 'finance.note.rate_continues' -If "$E.rate_pot_name" -Params @{ pot = "$E.rate_pot_name" })
+        (New-HitlNote -Key 'finance.note.rate_continues' -If "$E.rate_pot_name" -Params @{ pot = "$E.rate_pot_label" })
     )
 
     $gateId = $GateId

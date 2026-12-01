@@ -71,7 +71,7 @@ BEGIN
   INSERT INTO finance.savings_goals (name, target_amount, target_date, recurring_payment_id)
     VALUES ('__sgs_goal_rate__', 5000, v_td, v_rp2) RETURNING id INTO v_g2;
   v := finance.fn_savings_goal_sources(v_g2);
-  IF v->'transfer' <> jsonb_build_object('rp_id', v_rp2, 'account_name', '__sgs_giro__', 'account_owner_person_id', NULL)
+  IF v->'transfer' <> jsonb_build_object('rp_id', v_rp2, 'account_name', '__sgs_giro__', 'account_label', finance.fn_account_label_by_name('__sgs_giro__'), 'account_owner_person_id', NULL)
      OR v->'plans' <> '[]'::jsonb OR jsonb_typeof(v->'plans_monthly_eur') <> 'null' THEN
     RAISE EXCEPTION 'FAIL [2a] laufende Rate -> transfer, keine Plaene, got %', v; END IF;
   IF (v->>'monthly_eur')::numeric IS DISTINCT FROM 120 THEN RAISE EXCEPTION 'FAIL [2a2] monthly_eur = laufende Rate 120, got %', v; END IF;

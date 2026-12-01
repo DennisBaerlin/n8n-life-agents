@@ -14,10 +14,10 @@ CREATE OR REPLACE FUNCTION finance.fn_bookable_account_reason(p_account_id int)
 RETURNS text LANGUAGE sql STABLE AS $$
     SELECT CASE
         WHEN a.account_type IN ('stocks_depot', 'crypto_depot') THEN
-            'Account "' || a.name || '" is a depot account: it holds positions, not cash. Book cash movements on its '
+            'Account "' || finance.fn_account_label(a.emoji, a.account_type, a.name) || '" is a depot account: it holds positions, not cash. Book cash movements on its '
             || 'settlement account and trades with book_stock_buy / book_stock_sell.'
         WHEN a.account_type = 'loan' THEN
-            'Account "' || a.name || '" is a loan account: its remaining debt only changes through the loan tools '
+            'Account "' || finance.fn_account_label(a.emoji, a.account_type, a.name) || '" is a loan account: its remaining debt only changes through the loan tools '
             || '(book_loan_payment, settle_loan, set_loan).'
     END
     FROM finance.accounts a

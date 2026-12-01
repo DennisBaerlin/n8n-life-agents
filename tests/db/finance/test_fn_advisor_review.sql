@@ -1092,14 +1092,15 @@ BEGIN
     RAISE EXCEPTION 'FAIL [G3 pace]: Ziel mit Kurs-Luecke darf nicht "hinter Plan" melden (alerts=%)', r->'alerts'; END IF;
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') a
                  WHERE a->>'metric_key' = 'data_quality'
-                   AND jsonb_path_exists(a->'msg', '$[*] ? (@.value == "finance.advisor.dq_null_rate" && @.params.account == "__fx_chf__")')) THEN
+                   AND jsonb_path_exists(a->'msg', '$[*] ? (@.value == "finance.advisor.dq_null_rate" && @.params.account == $acc)',
+                                         jsonb_build_object('acc', finance.fn_account_label_by_name('__fx_chf__')))) THEN   -- Konto mit Zeichen
     RAISE EXCEPTION 'FAIL [G3 dq one]: Daten-Hinweis nennt das Konto __fx_chf__ nicht (Einzahl) (alerts=%)', r->'alerts'; END IF;
   IF NOT jsonb_path_exists(r->'digest'->'lines',
          '$.** ? (@.value == "finance.advisor.digest_goal_line_fx_gap" && @.params.name == "__fx_reise__")') THEN
     RAISE EXCEPTION 'FAIL [G3 digest]: Digest-Zeile „mindestens“ fuer __fx_reise__ fehlt (lines=%)', r->'digest'->'lines'; END IF;
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') a
                  WHERE a->>'metric_key' = 'savings_goal_reached:__fx_voll__'
-                   AND jsonb_path_exists(a->'msg', '$[*] ? (@.value == "finance.advisor.goal_reached_fx_gap" && @.params.accounts == "__fx_chf__")')) THEN
+                   AND jsonb_path_exists(a->'msg', '$[*] ? (@.value == "finance.advisor.goal_reached_fx_gap" && @.params.accounts == "🏦 __fx_chf__")')) THEN
     RAISE EXCEPTION 'FAIL [G3 reached]: erreichtes Ziel mit Luecke ohne „mindestens“ + Kontoname (alerts=%)', r->'alerts'; END IF;
   RAISE NOTICE 'PASS [G3: Luecke -> kein savings_pace, Hinweis nennt das Konto, Digest „mindestens“, erreicht mit Kontoname]';
 
@@ -1108,7 +1109,7 @@ BEGIN
   r := finance.fn_advisor_review('finance');
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') a
                  WHERE a->>'metric_key' = 'data_quality'
-                   AND jsonb_path_exists(a->'msg', '$[*] ? (@.value == "finance.advisor.dq_null_rate_many" && @.params.accounts == "__fx_chf__, __fx_zweit__")')) THEN
+                   AND jsonb_path_exists(a->'msg', '$[*] ? (@.value == "finance.advisor.dq_null_rate_many" && @.params.accounts == "🏦 __fx_chf__, 🏦 __fx_zweit__")')) THEN
     RAISE EXCEPTION 'FAIL [G3 dq many]: Mehrzahl-Hinweis mit beiden Konten fehlt (alerts=%)', r->'alerts'; END IF;
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') a
                  WHERE a->>'metric_key' = 'data_quality'
@@ -1125,7 +1126,7 @@ BEGIN
   r := finance.fn_advisor_review('finance');
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') a
                  WHERE a->>'metric_key' = 'data_quality'
-                   AND jsonb_path_exists(a->'msg', '$[*] ? (@.value == "finance.advisor.dq_null_rate_many" && @.params.accounts == "__fx_alt__, __fx_chf__, __fx_zweit__")')) THEN
+                   AND jsonb_path_exists(a->'msg', '$[*] ? (@.value == "finance.advisor.dq_null_rate_many" && @.params.accounts == "🏦 __fx_alt__, 🏦 __fx_chf__, 🏦 __fx_zweit__")')) THEN
     RAISE EXCEPTION 'FAIL [G3 closed share]: geschlossenes Konto mit Ziel-Anteil ohne Kurs fehlt im Hinweis (alerts=%)', r->'alerts'; END IF;
   RAISE NOTICE 'PASS [G3: geschlossenes Konto mit Ziel-Anteil ohne Kurs wird genannt]';
 

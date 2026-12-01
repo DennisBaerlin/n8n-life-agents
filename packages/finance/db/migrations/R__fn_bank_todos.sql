@@ -139,7 +139,8 @@ BEGIN
             CASE WHEN t.event <> 'stop' AND finance.fn_recurring_last_due(t.head_id) IS NOT NULL
                  THEN core.fn_ui_tpl('finance.bank_todo.last', jsonb_build_object('date', core.fn_ui_date(finance.fn_recurring_last_due(t.head_id)))) END,
             CASE WHEN k.kind = 'standing_order' THEN core.fn_ui_tpl('finance.bank_todo.route', jsonb_build_object(
-                     'from', src.name, 'to', tgt.name,
+                     'from', finance.fn_account_label(src.emoji, src.account_type, src.name),
+                     'to', finance.fn_account_label(tgt.emoji, tgt.account_type, tgt.name),
                      'iban', COALESCE(' (' || NULLIF(btrim(tgt.account_number), '') || ')', ''))) END,
             CASE WHEN t.source = 'backfill' THEN core.fn_ui_tpl('finance.bank_todo.if_not_yet') END))
       INTO v

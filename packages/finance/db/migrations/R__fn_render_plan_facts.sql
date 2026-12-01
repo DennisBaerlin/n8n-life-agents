@@ -218,7 +218,7 @@ BEGIN
                          || (v_er->'basis'->>'everyday_eur') || ' EUR)'
                     ELSE ' (fixed amount)' END
             || CASE WHEN jsonb_array_length(v_er->'accounts') > 0
-                    THEN '; lies on ' || (SELECT string_agg((a->>'name') || ' ' || (a->>'eur') || ' EUR', ', ')
+                    THEN '; lies on ' || (SELECT string_agg(COALESCE(a->>'label', a->>'name') || ' ' || (a->>'eur') || ' EUR', ', ')
                                            FROM jsonb_array_elements(v_er->'accounts') a)
                     ELSE '' END);
     END IF;   -- keine Notreserve: meldet die Luecken-Zeile (fn_plan_gaps), nicht doppelt

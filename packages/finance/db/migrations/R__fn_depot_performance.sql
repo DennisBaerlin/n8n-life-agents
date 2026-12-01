@@ -8,7 +8,7 @@
 --   Depot-Auswahl = finance.fn_visible_depots (dieselbe wie der Depot-Hero).
 --   Rueckgabe {ok, as_of, rows:[…]}: eine Zeile je aktivem Depot (stocks_depot/crypto_depot) + eine Gesamt-Zeile
 --   (is_total, account_id/depot_name NULL), sortiert: Haushalt nach Wert, Kinder-Depots, gesamt zuletzt. Felder:
---   account_id, depot_name, owner_person_id, is_child, is_total, value_eur (Wert am Stichtag), start_date (erster
+--   account_id, depot_name, depot_label (mit Konto-Zeichen; NULL bei gesamt), owner_person_id, is_child, is_total, value_eur (Wert am Stichtag), start_date (erster
 --   Fluss), period_days (erster..letzter Fluss), return_pa_pct (ab 365 Tagen, sonst NULL), return_since_start_pct
 --   (unter 365 Tagen, nicht annualisiert — GIPS; alles an einem Tag: Auszahlung / Einzahlung - 1), takeover_start_date,
 --   price_stale (eine Position steht auf einem veralteten Kurs, Regel fn_price_status relativ zum Stichtag: die Zahl
@@ -180,6 +180,8 @@ BEGIN
     SELECT COALESCE(jsonb_agg(jsonb_build_object(
                'account_id', res.account_id,
                'depot_name', res.name,
+               'depot_label', (SELECT finance.fn_account_label(a.emoji, a.account_type, a.name)
+                                 FROM finance.accounts a WHERE a.id = res.account_id),
                'owner_person_id', res.owner_person_id,
                'is_child', res.kid,
                'is_total', res.total,

@@ -9,6 +9,9 @@
 --                     (fn_normalize_currency, wie fn_book_stock_buy) sonst die des Depots, Rest EUR nach Modell
 --     interest        Konto: fn_account_interest_defaults (= was fn_create_account schreibt)
 --     settlement      Depot-Position: Verrechnungskonto (Batch-Depot-Zeile oder Bestandsdepot)
+--     <feld>_label    je Konto-Verweis der Zeile (account, depot, settlement_account, debit_account, disbursement_account,
+--                     reserve_account, proceeds_account, from_account, to_account) und settlement: Anzeige mit Zeichen
+--                     (fn_import_ref_label); label = das neue Konto einer Konto-Zeile mit dem Zeichen seiner Art
 --     settlement_ref  Konto mit Verrechnungskonto / Depot-Position: dessen Herkunft (fn_import_ref_account):
 --                     'db' = besteht schon, 'batch' = wird in diesem Import mit angelegt, NULL = keins
 --     transaction_date Depot-Position: genannt, sonst heute (Default von fn_import_bundle)
@@ -138,6 +141,18 @@ BEGIN
             END IF;
         END IF;
 
+        -- Konten auf der Karte nur mit Zeichen: je Konto-Verweis der Zeile <feld>_label, ein neues Konto label
+        v_x := v_x || COALESCE((SELECT jsonb_object_agg(k || '_label', finance.fn_import_ref_label(p_batch_id, v_p->>k))
+                                  FROM unnest(ARRAY['account', 'depot', 'settlement_account', 'debit_account', 'disbursement_account',
+                                                    'reserve_account', 'proceeds_account', 'from_account', 'to_account']) k
+                                 WHERE NULLIF(btrim(COALESCE(v_p->>k, '')), '') IS NOT NULL), '{}'::jsonb)
+             || CASE WHEN v_x->>'settlement' IS NOT NULL
+                     THEN jsonb_build_object('settlement_label', finance.fn_import_ref_label(p_batch_id, v_x->>'settlement'))
+                     ELSE '{}'::jsonb END
+             || CASE WHEN v_row.entity_type = 'account'
+                     THEN jsonb_build_object('label', finance.fn_account_label(NULL,
+                              NULLIF(v_p->>'account_type', '')::finance.account_type, v_p->>'name'))
+                     ELSE '{}'::jsonb END;
         v_out := v_out || jsonb_build_array(jsonb_build_object(
             'row_no', v_row.row_no, 'entity_type', v_row.entity_type,
             'name', COALESCE(v_p->>'name', finance.fn_holding_symbol(v_p->>'symbol', v_p->>'isin'), v_p->>'pension', '?'),
@@ -173,4 +188,19 @@ BEGIN
             GROUP BY x->'p'->>'depot', COALESCE(x->'p'->>'isin', x->'p'->>'symbol')) g) z;
     RETURN v_out;
 END;
+$$;
+
+-- Anzeige eines Konto-Verweises im Import: Bestandskonto (aktiv, Name ohne Gross-/Kleinschreibung wie
+-- fn_import_ref_account_type) -> fn_account_label; im Batch mit angelegtes Konto -> Zeichen seiner Art; sonst der Name.
+CREATE OR REPLACE FUNCTION finance.fn_import_ref_label(p_batch_id uuid, p_name text)
+RETURNS text LANGUAGE sql STABLE AS $$
+    SELECT COALESCE(
+        (SELECT finance.fn_account_label(a.emoji, a.account_type, a.name) FROM finance.accounts a
+          WHERE a.status = 'active' AND lower(a.name) = lower(btrim(p_name)) ORDER BY a.id LIMIT 1),
+        (SELECT finance.fn_account_label(NULL, (s.payload->>'account_type')::finance.account_type, s.payload->>'name')
+           FROM finance.import_staging s
+          WHERE s.batch_id = p_batch_id AND s.entity_type = 'account' AND s.status <> 'committed'
+            AND lower(s.payload->>'name') = lower(btrim(p_name)) AND s.payload->>'account_type' IS NOT NULL
+          ORDER BY s.row_no LIMIT 1),
+        p_name);
 $$;

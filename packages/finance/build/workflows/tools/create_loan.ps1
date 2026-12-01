@@ -23,7 +23,7 @@ function Build-CreateLoan {
         "=An active loan named '{{ `$('Start').item.json.name }}' already exists. I will NOT create a duplicate. To change it use the appropriate update tool; or choose a different name."
 
     $resAcc = Build-Pg 'Resolve Debit Account' @(220, 0) `
-        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_account((`$1::jsonb)->>'debit_account_name', ARRAY['cash']);" `
+        "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account((`$1::jsonb)->>'debit_account_name', ARRAY['cash']);" `
         ([ordered]@{ debit_account_name = '$(''Start'').item.json.debit_account_name' })
 
     $ifAcc = Build-If 'Debit unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
@@ -38,7 +38,8 @@ function Build-CreateLoan {
 =SELECT
   CASE WHEN NULLIF((`$1::jsonb)->>'disbursement_account_name','') IS NULL THEN NULL ELSE r.id END       AS disbursement_id,
   CASE WHEN NULLIF((`$1::jsonb)->>'disbursement_account_name','') IS NULL THEN 1   ELSE r.hit_count END AS disbursement_hits,
-  r.candidates AS disbursement_candidates
+  r.candidates AS disbursement_candidates,
+  r.label AS disbursement_label
 FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'disbursement_account_name',''), ARRAY['cash']) r;
 "@ ([ordered]@{ disbursement_account_name = '$(''Start'').item.json.disbursement_account_name' })
 
@@ -88,7 +89,8 @@ FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'disbursement_account_name
         Person = "$P.full_name"; RealEstate = "`$('Check duplicate name').item.json.real_estate_name"
         RateInterest = "`$('Dry run').item.json.r.first_rate_interest"; RatePrincipal = "`$('Dry run').item.json.r.first_rate_principal"
         Running = "!!`$('Dry run').item.json.r.opening_balance_date"
-        BalFixed = "`$('Dry run').item.json.r.balance_at_fixed_until"; BalTermEnd = "`$('Dry run').item.json.r.balance_at_term_end" })
+        BalFixed = "`$('Dry run').item.json.r.balance_at_fixed_until"; BalTermEnd = "`$('Dry run').item.json.r.balance_at_term_end"
+        DebitLabel = "`$('Resolve Debit Account').item.json.label"; DisbursementLabel = "`$('Resolve Disbursement Account').item.json.disbursement_label" })
 
     $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `

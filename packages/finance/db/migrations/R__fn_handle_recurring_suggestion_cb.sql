@@ -118,7 +118,9 @@ BEGIN
     v_rpid := (v_res->>'recurring_payment_id')::int;
     -- die Anlege-fn gibt keine Eingaben zurueck (Post-State-Vertrag) -> die angelegte Zeile selbst lesen
     SELECT r.name, abs(r.amount) AS amount, r.schedule_unit::text AS unit, r.schedule_interval AS iv, r.schedule_day_of_month AS dom,
-           GREATEST(r.first_payment_date, r.valid_from) AS start, a.name AS account, a.currency, t.name AS to_account
+           GREATEST(r.first_payment_date, r.valid_from) AS start,
+           finance.fn_account_label(a.emoji, a.account_type, a.name) AS account, a.currency,
+           finance.fn_account_label(t.emoji, t.account_type, t.name) AS to_account
     INTO v_rp
     FROM finance.recurring_payments r
     JOIN finance.accounts a ON a.id = r.account_id

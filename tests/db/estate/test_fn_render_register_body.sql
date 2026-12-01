@@ -43,4 +43,28 @@ BEGIN
   RAISE NOTICE 'PASS [3] System-Steckbrief-Sektion im geteilten Body (Overview + Binder)';
 END $$;
 
+-- ---------- Konten im Register: Konto mit Zeichen, Kontoart in der Sprache der lesenden Person (kein Rohwert) ----------
+DO $$
+DECLARE v_de TEXT; v_en TEXT;
+BEGIN
+  INSERT INTO core.package_registry (package, status) VALUES ('finance', 'active')
+    ON CONFLICT (package) DO UPDATE SET status = 'active';
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES
+    ('finance.enum.account_type.cash', 'de', 'Konto-Art-DE', 'finance'), ('finance.enum.account_type.cash', 'en', 'account-kind-EN', 'finance')
+  ON CONFLICT DO NOTHING;
+  INSERT INTO finance.accounts (name, account_type, currency, status, emoji) VALUES ('__rb Giro__', 'cash', 'EUR', 'active', '🐷');
+  v_de := estate.fn_render_register_body(false, 'de');
+  v_en := estate.fn_render_register_body(false, 'en');
+  IF position('🐷 __rb Giro__ (' || core.fn_ui_text('finance.enum.account_type.cash', 'de') IN v_de) = 0 THEN
+    RAISE EXCEPTION 'FAIL [Konto de]: Zeile ohne Zeichen oder ohne deutsche Kontoart: %', replace(COALESCE(substring(v_de from position('__rb' in v_de) - 6 for 90), 'Konto fehlt im Register'), E'
+', ' | '); END IF;
+  IF position('🐷 __rb Giro__ (' || core.fn_ui_text('finance.enum.account_type.cash', 'en') IN v_en) = 0 THEN
+    RAISE EXCEPTION 'FAIL [Konto en]: Zeile ohne Zeichen oder ohne englische Kontoart: %', replace(COALESCE(substring(v_en from position('__rb' in v_en) - 6 for 90), 'Konto fehlt im Register'), E'
+', ' | '); END IF;
+  IF core.fn_ui_text('finance.enum.account_type.cash', 'de') = core.fn_ui_text('finance.enum.account_type.cash', 'en') THEN
+    RAISE EXCEPTION 'SETUP Katalog: de und en gleich'; END IF;
+  IF v_de LIKE '%__rb Giro__ (cash%' THEN RAISE EXCEPTION 'FAIL [Rohwert]: Kontoart als Rohwert cash'; END IF;
+  RAISE NOTICE 'PASS [Konten: Zeichen + Kontoart je Sprache]';
+END $$;
+
 ROLLBACK;

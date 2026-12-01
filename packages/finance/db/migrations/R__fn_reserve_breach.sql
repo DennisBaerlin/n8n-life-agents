@@ -7,7 +7,7 @@
 --   Ergebnis als Kategorie-3-Post-State-Wert (`reserve_breach`) in ihren {ok:true,...}-Rueckgabevertrag. Der
 --   Finance-Agent spricht den Owner dann proaktiv an + bietet auffuellen/Rate-erhoehen.
 --   Advisory: kein Block, kein RAISE — der Spend ist legitim. Etablierter Standard YNAB „turn yellow".
---   Rueckgabe bei Breach: {account_id, account_name, balance, reserved, shortfall, note} — alle Zahlen
+--   Rueckgabe bei Breach: {account_id, account_name, account_label, balance, reserved, shortfall, note} — alle Zahlen
 --     DB-berechnet; `note` ist ein englischer Warntext (Modell-Instruktions-Schicht, Betraege in der nativen
 --     Waehrung des Kontos). Kein Breach -> keine Zeile -> NULL.
 --   Nur Cash-Konten: die Aufrufer fn_book_transaction/fn_book_transfer uebergeben immer ein Cash-Quellkonto
@@ -22,10 +22,11 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
     SELECT jsonb_build_object(
                'account_id',   s.account_id,
                'account_name', s.account_name,
+               'account_label', s.account_label,
                'balance',      s.balance,
                'reserved',     s.reserved,
                'shortfall',    s.shortfall,
-               'note', 'Warning: "' || s.account_name || '" has '
+               'note', 'Warning: "' || s.account_label || '" has '
                        || round(s.reserved, 2) || ' ' || s.currency
                        || ' reserved for savings goals, but the balance is only '
                        || round(s.balance, 2) || ' ' || s.currency

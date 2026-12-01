@@ -12,10 +12,10 @@ RETURNS text LANGUAGE sql STABLE AS $$
     SELECT COALESCE(
         finance.fn_bookable_account_reason(a.id),
         CASE WHEN p_date > core.fn_today() THEN
-            'The reconciliation date ' || p_date || ' for account "' || a.name || '" is in the future; use today or an earlier date.'
+            'The reconciliation date ' || p_date || ' for account "' || finance.fn_account_label(a.emoji, a.account_type, a.name) || '" is in the future; use today or an earlier date.'
         END,
         CASE WHEN a.last_reconciled_at IS NOT NULL AND p_date < a.last_reconciled_at THEN
-            'Account "' || a.name || '" was already reconciled on ' || a.last_reconciled_at || '. A correction dated '
+            'Account "' || finance.fn_account_label(a.emoji, a.account_type, a.name) || '" was already reconciled on ' || a.last_reconciled_at || '. A correction dated '
             || p_date || ' would change that confirmed balance; use a date on or after ' || a.last_reconciled_at || '.'
         END)
     FROM finance.accounts a

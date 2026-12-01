@@ -6,6 +6,7 @@
 --   Namen kommen bereinigt aus dem Stapel (fn_recurring_clean_name).
 --   p_mode: offer | accepted | declined | failed | owner_notice.
 --   p_v: {name, entity_type, direction, amount, currency, unit, interval, dom, start (date), account, to_account,
+--   account_label/from_account_label/to_account_label (Anzeige; fehlt es, das Label des aktiven Kontos dieses Namens),
 --   recurring_kind, origin_kind (statement|export), confidence, rhythm_assumed, reason_key (failed), member (owner_notice)}.
 --   RUECKGABE: text.
 -- ============================================================
@@ -18,8 +19,9 @@ DECLARE
     v_start  TEXT := core.fn_fmt_date(NULLIF(p_v->>'start', '')::date, p_lang);
     v_acct   TEXT := CASE WHEN p_v->>'entity_type' = 'recurring_transfer'
                           THEN core.fn_ui_text('finance.recurring_suggest.route', p_lang,
-                                   jsonb_build_object('from', p_v->>'account', 'to', p_v->>'to_account'))
-                          ELSE COALESCE(p_v->>'account', '') END;
+                                   jsonb_build_object('from', COALESCE(p_v->>'from_account_label', finance.fn_account_label_by_name(p_v->>'account')),
+                                                      'to', COALESCE(p_v->>'to_account_label', finance.fn_account_label_by_name(p_v->>'to_account'))))
+                          ELSE COALESCE(p_v->>'account_label', finance.fn_account_label_by_name(p_v->>'account'), '') END;
     v_params JSONB;
     v_l      TEXT[];
 BEGIN

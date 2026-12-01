@@ -993,7 +993,7 @@ repos:
         priority: 10
         name: local_runs_test (full Docker runs stop on a developer machine with the way via GitHub - db_test without -Filter, test stack, schema upgrade, apt; every one of them calls the lock; real db_test aborts before Docker; no Docker)
         language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/local_runs_test.ps1
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/local_runs_test.ps1
         pass_filenames: false
         files: ^(scripts/(db_test|pre_push_check|lib/local_runs|dev/(local_runs_test|bootstrap_test_stack|schema_upgrade_test|apt_repo_test))\.ps1|\.pre-commit-config\.yaml)$
       - id: n8n-workflows-test

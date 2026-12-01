@@ -53,7 +53,7 @@ $RepoRoot = ([string](git -C $PSScriptRoot rev-parse --show-toplevel)).Trim()
 . "$PSScriptRoot\..\lib\dotenv.ps1"
 . "$PSScriptRoot\..\lib\local_runs.ps1"
 # Ein Verbund ist ein voller Lauf: lokal gesperrt (scripts/lib/local_runs.ps1), der Abbau (-Down) bleibt frei.
-if (-not $Down) { Assert-LocalFullRunAllowed -What 'Test-Verbund (bootstrap_test_stack)' }
+if (-not $Down) { Assert-LocalFullRunAllowed -What 'Test-Verbund (bootstrap_test_stack)' -PaidRun:$RealLlm }
 if ($Incremental -and -not $Reset) { throw '-Incremental nur mit -Reset (er ersetzt nur den kalten Rueckfall eines unpassenden Schnappschusses).' }
 if ($Incremental -and $RealLlm) { throw '-RealLlm installiert immer kalt ohne Schnappschuss; -Incremental passt nicht dazu.' }
 # Release-Kandidaten werden immer vom frischen Stand geprueft.

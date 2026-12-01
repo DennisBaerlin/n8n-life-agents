@@ -25,7 +25,7 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
         'name',                name,
         'label',               finance.fn_account_label(emoji, account_type, name),
         'account_type',        account_type::text,
-        'account_type_key',    'finance.enum.account_type.' || account_type::text,
+        'account_type_key',    'finance.enum.account_type' || '.' || account_type::text,
         'bank',                bank,
         'account_number',      account_number,
         'owner_person_id',     owner_person_id,

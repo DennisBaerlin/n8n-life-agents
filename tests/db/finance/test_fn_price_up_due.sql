@@ -104,20 +104,20 @@ BEGIN
      OR (finance.fn_price_up_card(jsonb_build_object('per', 'month', 'name', 'x', 'currency', 'EUR', 'amount_new', 2, 'amount_old', 1,
         'diff', 1, 'annual', 12), NULL)->'card'->'lines'->0->>'key') <> 'finance.price_up.ask'
      OR (finance.fn_price_up_card(jsonb_build_object('per', 'month', 'name', 'x', 'currency', 'EUR', 'amount_new', 2, 'amount_old', 1,
-        'diff', 1, 'annual', 12, 'account_name', 'Haushaltskonto'), NULL)->'card'->'lines'->0->'params'->'name')
+        'diff', 1, 'annual', 12, 'account_label', 'Haushaltskonto'), NULL)->'card'->'lines'->0->'params'->'name')
         IS DISTINCT FROM core.fn_ui_tpl('finance.price_up.name_on_account', jsonb_build_object('name', 'x', 'account', 'Haushaltskonto'))
      OR (finance.fn_price_up_card(jsonb_build_object('per', 'month', 'name', 'x', 'currency', 'EUR', 'amount_new', 2, 'amount_old', 1,
-        'diff', 1, 'annual', 12, 'account_name', 'Mein Konto'), NULL)->'card'->'lines'->0->'params'->'name')
+        'diff', 1, 'annual', 12, 'account_label', 'Mein Konto'), NULL)->'card'->'lines'->0->'params'->'name')
         IS DISTINCT FROM core.fn_ui_tpl('finance.price_up.name_on_account', jsonb_build_object('name', 'x', 'account', 'Mein Konto'))
      OR position('Haushaltskonto' IN core.fn_ui_text('finance.price_up.ask', 'de', (finance.fn_price_up_card(jsonb_build_object('per', 'month',
         'name', 'x', 'currency', 'EUR', 'amount_new', 2, 'amount_old', 1, 'diff', 1, 'annual', 12,
-        'account_name', 'Haushaltskonto'), NULL)->'card'->'lines'->0->'params'))) = 0
+        'account_label', 'Haushaltskonto'), NULL)->'card'->'lines'->0->'params'))) = 0
      OR (SELECT payload->>'label' FROM agent.chat_prompts WHERE chat_id = '7601' AND kind = 'price_up' ORDER BY id DESC LIMIT 1) IS NULL THEN
     RAISE EXCEPTION 'FAIL [7 Karte]'; END IF;
   -- (8) Bild aus denselben Werten wie der Text (das LLM rechnet nicht): Mehrbetrag, neuer/alter Betrag, Takt, Konto; Abschalt-Knopf
   DECLARE
     c  jsonb := finance.fn_price_up_card(jsonb_build_object('per', 'month', 'name', 'x', 'currency', 'EUR', 'amount_new', 34.90,
-                  'amount_old', 29.90, 'diff', 5, 'annual', 60, 'account_name', 'Mein Konto', 'head_id', 0), NULL)->'card';
+                  'amount_old', 29.90, 'diff', 5, 'annual', 60, 'account_label', 'Mein Konto', 'head_id', 0), NULL)->'card';
     tp jsonb;
   BEGIN
     tp := c->'lines'->0->'params';

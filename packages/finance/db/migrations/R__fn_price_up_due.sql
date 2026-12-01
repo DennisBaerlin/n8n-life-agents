@@ -47,7 +47,7 @@ AS $$
                 'key', CASE WHEN p_item->>'per' = 'year' THEN 'finance.price_up.ask_year' ELSE 'finance.price_up.ask' END,
                 'params', jsonb_build_object(
                     'name', core.fn_ui_tpl('finance.price_up.name_on_account',
-                                jsonb_build_object('name', p_item->>'name', 'account', p_item->>'account_name')),
+                                jsonb_build_object('name', p_item->>'name', 'account', p_item->>'account_label')),
                     'new', v.new, 'old', v.old, 'diff', v.diff,
                     'annual', core.fn_ui_money((p_item->>'annual')::numeric, p_item->>'currency'),
                     'per', v.per)))
@@ -57,7 +57,7 @@ AS $$
             -- je Zeitraum (der Jahreswert steht nur im Text); Symbol wie in der Liste der festen Ausgaben.
             'picture', jsonb_build_object('template', 'progress', 'off_key', 'remind_price_up',
                 'data', jsonb_build_object(
-                    'title', core.fn_ui_tpl('finance.price_up.pic_title', jsonb_build_object('account', p_item->>'account_name')),
+                    'title', core.fn_ui_tpl('finance.price_up.pic_title', jsonb_build_object('account', p_item->>'account_label')),
                     'headline', core.fn_ui_money((p_item->>'diff')::numeric, p_item->>'currency', true),
                     'headline_note', core.fn_ui_tpl('finance.price_up.pic_more', jsonb_build_object('per', v.per)),
                     'cells', 0, 'filled', 0,
@@ -70,7 +70,7 @@ AS $$
                         'detail', core.fn_ui_tpl('finance.price_up.pic_before', jsonb_build_object('old', v.old, 'per', v.per)))),
                     'stamp', core.fn_ui_tpl('core.list.stamp', jsonb_build_object('date', core.fn_ui_date(current_date)))),
                 'caption', jsonb_build_object('key', 'finance.price_up.pic_caption',
-                    'params', jsonb_build_object('name', p_item->>'name', 'account', p_item->>'account_name',
+                    'params', jsonb_build_object('name', p_item->>'name', 'account', p_item->>'account_label',
                                                  'diff', v.diff, 'per', v.per, 'new', v.new)))),
         'options', jsonb_build_array(jsonb_build_object('key', 'take', 'label_key', 'finance.price_up.btn_take'),
                                      jsonb_build_object('key', 'wrong', 'label_key', 'finance.price_up.btn_wrong')))

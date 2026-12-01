@@ -111,7 +111,7 @@ BEGIN
      OR (v_it->>'diff')::numeric <> 5.00 OR (v_it->>'annual')::numeric <> 60.00 OR v_it->>'per' <> 'month'
      OR (v_it->>'due_date')::date <> t - 60 OR v_it->>'recipient_person_id' IS DISTINCT FROM v_owner
      OR v_it->>'currency' <> 'EUR' OR (v_it->>'account_id')::int <> v_acc
-     OR v_it->>'account_name' <> finance.fn_account_label(NULL, 'cash', '__t_pu_giro__') OR v_it->>'account_name' NOT LIKE '🏦 %' THEN
+     OR v_it->>'account_label' <> finance.fn_account_label(NULL, 'cash', '__t_pu_giro__') OR v_it->>'account_label' NOT LIKE '🏦 %' THEN
     RAISE EXCEPTION 'FAIL [Fitness]: %', v_it; END IF;
   SELECT i INTO v_it FROM jsonb_array_elements(v_res->'items') i WHERE (i->>'root_id')::int = r_year;
   IF v_it IS NULL OR (v_it->>'annual')::numeric <> 12.00 OR v_it->>'per' <> 'year' THEN

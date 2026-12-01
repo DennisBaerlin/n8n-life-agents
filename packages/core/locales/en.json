@@ -643,7 +643,7 @@
   "core.label.wish": "Wish",
   "core.note.plan_wish_owner_decides": "The wish does not change the plan – the owner decides.",
   "core.note.monitor_full_text": "The full version you just confirmed in the chat is saved.",
-  "core.note.monitor_proposal": "This is my suggestion. “Confirm” saves it, “Cancel” drops it – then tell me what should be different.",
+  "core.note.monitor_proposal": "“Confirm” saves the reminder. “Cancel” drops the suggestion – then tell me what should be different.",
   "core.note.unchanged_fields": "Everything else stays as it is.",
   "core.note.monitor_delete_final": "⚠️ This is deleted permanently. To pause instead, cancel and write “pause”.",
   "core.tpl.plan_version_replaces": "v{draft} (replaces v{active})",

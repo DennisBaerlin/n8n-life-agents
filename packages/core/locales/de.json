@@ -643,7 +643,7 @@
   "core.label.wish": "Wunsch",
   "core.note.plan_wish_owner_decides": "Der Wunsch ändert den Plan nicht – der Owner entscheidet.",
   "core.note.monitor_full_text": "Gespeichert wird die volle Fassung, die du eben im Chat bestätigt hast.",
-  "core.note.monitor_proposal": "Das ist mein Vorschlag. Mit „Bestätigen“ speichere ich ihn, mit „Abbrechen“ verwirfst du ihn – schreib mir dann, was anders sein soll.",
+  "core.note.monitor_proposal": "Mit „Bestätigen“ speichere ich die Erinnerung. Mit „Abbrechen“ verwirfst du den Vorschlag – schreib mir dann, was anders sein soll.",
   "core.note.unchanged_fields": "Alles andere bleibt, wie es ist.",
   "core.note.monitor_delete_final": "⚠️ Wird endgültig gelöscht. Zum Pausieren abbrechen und „pausieren“ schreiben.",
   "core.tpl.plan_version_replaces": "v{draft} (ersetzt v{active})",

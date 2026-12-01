@@ -643,7 +643,7 @@
   "core.label.wish": "바람",
   "core.note.plan_wish_owner_decides": "이 바람으로 계획이 바뀌지는 않아요 – 가구주가 결정해요.",
   "core.note.monitor_full_text": "방금 채팅에서 확인한 전체 버전이 저장돼요.",
-  "core.note.monitor_proposal": "제 제안이에요. “확인”을 누르면 저장하고, “취소”를 누르면 버려요. 그다음 무엇을 바꿀지 알려 주세요.",
+  "core.note.monitor_proposal": "“확인”을 누르면 알림을 저장해요. “취소”를 누르면 제안을 버려요. 그다음 무엇을 바꿀지 알려 주세요.",
   "core.note.unchanged_fields": "나머지는 그대로 유지돼요.",
   "core.note.monitor_delete_final": "⚠️ 완전히 삭제돼요. 잠시 멈추려면 취소하고 „멈춤“이라고 보내 주세요.",
   "core.tpl.plan_version_replaces": "v{draft} (v{active} 대체)",

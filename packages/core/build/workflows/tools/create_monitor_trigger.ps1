@@ -103,7 +103,9 @@ function Build-CreateMonitorTrigger {
     : { label: 'core.label.due', kind: 'date', value: p.due_resolved });
   L.push(Object.assign({ label: 'core.label.check_interval' }, every(s.check_interval)));
   if (p.first_resolved) L.push({ label: 'core.label.first_check', kind: 'date', value: p.first_resolved });
-  L.push({ label: 'core.label.source', kind: 'key', value: methodKey, fallback: m });
+  // Vorschlags-Karte: der Grund steht bei Tag und Start; Quelle "Keine" und ein Aktions-Text, der das Label nur wiederholt, entfallen
+  if (s.proposal_reason) L.push({ label: 'core.label.reason', kind: 'text', value: cut(s.proposal_reason) });
+  if (!(s.proposal_reason && m === 'none')) L.push({ label: 'core.label.source', kind: 'key', value: methodKey, fallback: m });
   if (m === 'web_search') L.push({ label: 'core.label.prompt_start', kind: 'text', value: '"' + cut(s.acquisition_prompt) + '"' });
   if (m === 'sql') L.push({ label: 'core.label.sql_start', kind: 'text', value: cut(s.acquisition_sql) });
   if (p.probe_display) L.push({ kind: 'raw', value: p.probe_display });
@@ -118,8 +120,8 @@ function Build-CreateMonitorTrigger {
             params: { value: p.probe_value, unit: unit(p.probe_unit), source: p.probe_source, asof: p.probe_as_of || '' } }
         : { label: 'core.label.probe', kind: 'text', value: String(p.probe_value) + unit(p.probe_unit) }));
   }
-  if (s.proposal_reason) L.push({ label: 'core.label.reason', kind: 'text', value: cut(s.proposal_reason) });
-  L.push({ label: 'core.label.action_on_fire', kind: 'text', value: s.action_note });
+  const same = String(s.action_note || '').trim().toLowerCase() === String(s.label || '').trim().toLowerCase();
+  if (!(s.proposal_reason && same)) L.push({ label: 'core.label.action_on_fire', kind: 'text', value: s.action_note });
   L.push({ kind: 'note', value: (s.proposal_reason ? 'core.note.monitor_proposal' : 'core.note.monitor_full_text') });
   return L;
 })()

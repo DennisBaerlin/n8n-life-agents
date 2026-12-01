@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Die Feldzeilen der finance-Bestaetigungskarten je Art (alle fuer die Art relevanten Felder, ein
 # Feld pro Zeile, einheitlich). Eine Definition fuer die Einzel-Karte (tool_create_* / tool_book_stock_buy) und die
 # Import-Karte (tool_commit_import, je Staging-Zeile ein Block). Helper-Datei ohne Build-* (die Builder-Discovery

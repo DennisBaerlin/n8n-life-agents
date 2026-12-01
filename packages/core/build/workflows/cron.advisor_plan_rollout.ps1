@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.advisor.cron_plan_rollout -> Build-CronAdvisorPlanRollout. Dot-gesourct von build.ps1.
 # Taeglicher Nachzuegler der gefuehrten Abfolge; deterministisch, kein LLM.
 function Build-CronAdvisorPlanRollout {

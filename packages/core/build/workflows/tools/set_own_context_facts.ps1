@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds/$FactsDisplayJson im Parent-Scope).
 
 # --- agent.tool_set_own_context_facts (Mitglieder-Selbstpflege, HITL-Stufe self) ----

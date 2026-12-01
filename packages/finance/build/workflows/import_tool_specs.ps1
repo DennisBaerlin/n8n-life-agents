@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Shared InputSpecs der 4 Bulk-Import-Tools des finance-Pakets. Helper-Datei ohne Build-*
 # (die Builder-Discovery liefert hier 0 Builder); gelesen nur in Funktionskoerpern -> Ladereihenfolge egal.
 #

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # umlaut.ps1 — die eine Ersatz-Umlaut-Erkennung fuer nutzer-sichtbare deutsche Texte.
 # Dot-gesourct von locale_lint.ps1 (de-Katalog), workflow_lint.ps1 (sichtbare Telegram-Felder) und contract_lint.ps1
 # (sichtbare Manifest-Felder + SQL-Literale der R__-fns). Sichtbare Texte tragen echte Umlaute

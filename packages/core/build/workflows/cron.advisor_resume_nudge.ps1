@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.advisor.cron_resume_nudge -> Build-CronAdvisorResumeNudge. Dot-gesourct von build.ps1.
 # Erinnerung an eine angefangene Beratung: Stufe 1 nach 4, Stufe 2 nach 14 Tagen Pause, dann Ruhe; nie an offene
 # Uebergabe-Punkte nach dem Veroeffentlichen (die Liste kommt einmal, danach still im Menue). Entscheidung, Merker

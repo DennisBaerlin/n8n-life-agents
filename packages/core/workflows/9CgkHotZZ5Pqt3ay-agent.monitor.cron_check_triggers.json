@@ -1,690 +1,674 @@
 {
-    "id":  "9CgkHotZZ5Pqt3ay",
-    "name":  "agent.monitor.cron_check_triggers",
-    "nodes":  [
-                  {
-                      "parameters":  {
-                                         "rule":  {
-                                                      "interval":  [
-                                                                       {
-                                                                           "field":  "cronExpression",
-                                                                           "expression":  "__CFG_SCHEDULE_MONITOR_TRIGGERS__"
-                                                                       }
-                                                                   ]
-                                                  }
-                                     },
-                      "type":  "n8n-nodes-base.scheduleTrigger",
-                      "typeVersion":  1.3,
-                      "position":  [
-                                       -1100,
-                                       0
-                                   ],
-                      "id":  "47b2ab33-9b04-570a-8c10-68e37d43c8d1",
-                      "name":  "Schedule (cron from config)"
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "=SELECT core.fn_config_require(\u0027core\u0027, \u0027feature\u0027, \u0027monitor_triggers\u0027) AS flag;",
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       -880,
-                                       0
-                                   ],
-                      "id":  "18611234-7bf1-5ab6-b3f1-4f45930bc03c",
-                      "name":  "Read feature flag",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_WRITE__",
-                                                           "name":  "Postgres account"
-                                                       }
-                                      }
-                  },
-                  {
-                      "parameters":  {
-                                         "conditions":  {
-                                                            "options":  {
-                                                                            "caseSensitive":  true,
-                                                                            "typeValidation":  "strict",
-                                                                            "version":  2
-                                                                        },
-                                                            "conditions":  [
-                                                                               {
-                                                                                   "id":  "b19caed5-2dd7-5d70-8771-662d94b1ab1a",
-                                                                                   "leftValue":  "={{ String(($json.flag) || \u0027\u0027) }}",
-                                                                                   "rightValue":  "true",
-                                                                                   "operator":  {
-                                                                                                    "type":  "string",
-                                                                                                    "operation":  "equals"
-                                                                                                }
-                                                                               }
-                                                                           ],
-                                                            "combinator":  "and"
-                                                        },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.if",
-                      "typeVersion":  2.2,
-                      "position":  [
-                                       -660,
-                                       0
-                                   ],
-                      "id":  "aafff27c-b861-5818-bf6a-aa193ee8db47",
-                      "name":  "Enabled?"
-                  },
-                  {
-                      "parameters":  {
-
-                                     },
-                      "type":  "n8n-nodes-base.noOp",
-                      "typeVersion":  1,
-                      "position":  [
-                                       -440,
-                                       200
-                                   ],
-                      "id":  "2e07d28c-cf7c-5a01-b15c-efd1897c720b",
-                      "name":  "Disabled"
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "=SELECT json_object_agg(e-\u003e\u003e\u0027key\u0027, core.fn_config_get(e-\u003e\u003e\u0027pkg\u0027, \u0027model\u0027, e-\u003e\u003e\u0027key\u0027)) AS model FROM jsonb_array_elements(($1::jsonb)-\u003e\u0027items\u0027) AS e",
-                                         "options":  {
-                                                         "queryReplacement":  "={{ JSON.stringify({ items: [{\"pkg\":\"core\",\"key\":\"monitor_acquisition\"}] }) }}"
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       -550,
-                                       -180
-                                   ],
-                      "id":  "d7f38b94-8694-5820-9a5f-25f82377cc96",
-                      "name":  "Load model config",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_WRITE__",
-                                                           "name":  "Postgres account"
-                                                       }
-                                      }
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "=SELECT run_ts::text AS run_ts, id, label, acquisition_spec-\u003e\u003e\u0027prompt\u0027 AS prompt FROM agent.fn_monitor_due(NOW()) WHERE acquisition_method = \u0027web_search\u0027;",
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       -440,
-                                       0
-                                   ],
-                      "id":  "b9f276d4-b251-5a84-a962-f98c22213ad2",
-                      "name":  "Load due web triggers",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_WRITE__",
-                                                           "name":  "Postgres account"
-                                                       }
-                                      },
-                      "alwaysOutputData":  true
-                  },
-                  {
-                      "parameters":  {
-                                         "conditions":  {
-                                                            "options":  {
-                                                                            "caseSensitive":  true,
-                                                                            "typeValidation":  "strict",
-                                                                            "version":  2
-                                                                        },
-                                                            "conditions":  [
-                                                                               {
-                                                                                   "id":  "97457c6a-cad9-5951-b09d-b35371465a88",
-                                                                                   "leftValue":  "={{ $json.id || 0 }}",
-                                                                                   "rightValue":  0,
-                                                                                   "operator":  {
-                                                                                                    "type":  "number",
-                                                                                                    "operation":  "gt"
-                                                                                                }
-                                                                               }
-                                                                           ],
-                                                            "combinator":  "and"
-                                                        },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.if",
-                      "typeVersion":  2.2,
-                      "position":  [
-                                       -220,
-                                       0
-                                   ],
-                      "id":  "08f51c8b-0bd5-5c2b-92d0-55bf98d9fe9c",
-                      "name":  "Web items?"
-                  },
-                  {
-                      "parameters":  {
-                                         "method":  "POST",
-                                         "url":  "http://127.0.0.1:8090/v1/messages",
-                                         "authentication":  "predefinedCredentialType",
-                                         "nodeCredentialType":  "anthropicApi",
-                                         "sendHeaders":  true,
-                                         "headerParameters":  {
-                                                                  "parameters":  [
-                                                                                     {
-                                                                                         "name":  "anthropic-version",
-                                                                                         "value":  "2023-06-01"
-                                                                                     },
-                                                                                     {
-                                                                                         "name":  "x-lifeagents-workflow",
-                                                                                         "value":  "={{ $workflow.name }}"
-                                                                                     }
-                                                                                 ]
-                                                              },
-                                         "sendBody":  true,
-                                         "specifyBody":  "json",
-                                         "jsonBody":  "={{ JSON.stringify({ model: ({\"claude-haiku-latest\":\"claude-haiku-5-5\",\"claude-sonnet-latest\":\"claude-sonnet-5-5\",\"claude-opus-latest\":\"claude-opus-5-5\"}[$(\u0027Load model config\u0027).first().json.model.monitor_acquisition] || null), max_tokens: 16000, system: \"You retrieve exactly ONE metric value via web search. Respond with ONLY a single JSON object, no prose, no markdown fences: {\\\"ok\\\": true|false, \\\"value\\\": number|null, \\\"unit\\\": \\\"unit exactly as requested in the query\\\", \\\"as_of\\\": \\\"date the value refers to (YYYY-MM-DD)\\\", \\\"source_url\\\": \\\"best source url\\\", \\\"reason\\\": \\\"only when ok=false\\\"}. Rules: (1) Find the primary source first (central bank, agency, exchange, issuer itself, statute, official calendar) and read value and date from its page content, not from a snippet. If sources conflict, the primary one wins. If the page shows no date, set ok=false and say so in reason instead of inventing one. (2) as_of contains ONLY a date in the form YYYY-MM-DD, nothing else: the date the value refers to in the source, not today; for a time series read the newest row; if the source gives only a month, use the best day-level date it states (publication or announcement date); put every caveat into reason. as_of is never after today. (3) The value must be the one in force or observed as of today. A decision that is announced but takes effect after today is not the current value: report the value still in force, as_of = the date it took effect. (4) Prices: use the newest dated value you can read (a quote that shows its own timestamp, or the latest dated close), never an older close when a newer dated value is available; market values must be at most about a week old. (5) Never guess or compute. If no current value can be read from a source, or the instrument or series is discontinued, or the date is not yet published, set ok=false with a concrete reason. Check year and scope (tax year vs filing year, single vs joint, announced vs effective date). value is a plain number with dot decimal, no thousands separators, no units inside value.\", messages: [{ role: \u0027user\u0027, content: (\u0027Today is \u0027 + $now.toISODate() + \u0027. \u0027 + String($json.prompt || \u0027\u0027)) }], output_config: { effort: \u0027medium\u0027 }, tools: [{ type: \u0027web_search_20260209\u0027, name: \u0027web_search\u0027, max_uses: 3 }] }) }}",
-                                         "options":  {
-                                                         "timeout":  120000
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.httpRequest",
-                      "typeVersion":  4.4,
-                      "position":  [
-                                       0,
-                                       -140
-                                   ],
-                      "id":  "149ecbbf-67c4-5eb5-858a-3ea06e426f52",
-                      "name":  "Acquire web value",
-                      "retryOnFail":  true,
-                      "maxTries":  2,
-                      "waitBetweenTries":  3000,
-                      "onError":  "continueRegularOutput",
-                      "credentials":  {
-                                          "anthropicApi":  {
-                                                               "id":  "__CRED_ANTHROPIC__",
-                                                               "name":  "Anthropic account"
-                                                           }
-                                      }
-                  },
-                  {
-                      "parameters":  {
-                                         "mode":  "runOnceForEachItem",
-                                         "jsCode":  "\nconst anthropicText = (r) =\u003e {\n  if (!r || !Array.isArray(r.content)) {\n    const m = (r \u0026\u0026 r.error \u0026\u0026 (r.error.message || r.error.type || r.error.description)) || \u0027no response\u0027;\n    return { ok: false, error: String(m).slice(0, 200) };\n  }\n  if (r.stop_reason === \u0027max_tokens\u0027) return { ok: false, error: \u0027answer truncated (max_tokens)\u0027 };\n  if (r.stop_reason === \u0027refusal\u0027) return { ok: false, error: \u0027model declined the request\u0027 };\n  if (r.stop_reason === \u0027pause_turn\u0027) return { ok: false, error: \u0027web search did not finish (pause_turn)\u0027 };\n  const text = r.content.filter(b =\u003e b \u0026\u0026 b.type === \u0027text\u0027 \u0026\u0026 b.text).map(b =\u003e b.text).join(\u0027\u0027).trim();\n  if (!text) return { ok: false, error: \u0027empty answer\u0027 };\n  return { ok: true, text };\n};\nconst stripFences = (t) =\u003e String(t).replace(/^\\s*```[a-z]*\\s*/i, \u0027\u0027).replace(/\\s*```\\s*$/, \u0027\u0027);\nconst r = $input.item.json;\nconst mk = (o) =\u003e { const obs = o; return { json: { observation: Object.assign({ trigger_id: $(\u0027Load due web triggers\u0027).item.json.id }, obs) } }; };\nconst fail = (m) =\u003e mk({ ok: false, reason: String(m).slice(0, 300) });\nconst res = anthropicText(r);\nif (!res.ok) return fail(res.error);\nconst text = stripFences(res.text);\nconst start = text.indexOf(\u0027{\u0027);\nif (start \u003c 0) return fail(\u0027no JSON object in model output\u0027);\nlet depth = 0, end = -1;\nfor (let i = start; i \u003c text.length; i++) {\n  if (text[i] === \u0027{\u0027) depth++;\n  else if (text[i] === \u0027}\u0027) { depth--; if (depth === 0) { end = i; break; } }\n}\nif (end \u003c 0) return fail(\u0027unbalanced JSON in model output\u0027);\nlet o;\ntry { o = JSON.parse(text.slice(start, end + 1)); } catch (e) { return fail(\u0027unparseable model output\u0027); }\nif (o.ok !== true) return mk({ ok: false, reason: String(o.reason || \u0027model reported cannot_determine\u0027).slice(0, 300) });\nif (typeof o.value !== \u0027number\u0027 || !isFinite(o.value)) return fail(\u0027value is not a finite number\u0027);\nreturn mk({ ok: true, value: o.value, unit: String(o.unit || \u0027\u0027), as_of: String(o.as_of || \u0027\u0027), source_url: String(o.source_url || \u0027\u0027) });"
-                                     },
-                      "type":  "n8n-nodes-base.code",
-                      "typeVersion":  2,
-                      "position":  [
-                                       180,
-                                       -140
-                                   ],
-                      "id":  "cad0a2b7-1c7f-5e18-b6ab-4c41756951ef",
-                      "name":  "Shape web observations"
-                  },
-                  {
-                      "parameters":  {
-                                         "jsCode":  "const items = $input.all();\nreturn [{ json: {\n  run_ts: $(\u0027Load due web triggers\u0027).first().json.run_ts,\n  observations: items.map(i =\u003e i.json.observation)\n} }];"
-                                     },
-                      "type":  "n8n-nodes-base.code",
-                      "typeVersion":  2,
-                      "position":  [
-                                       360,
-                                       -140
-                                   ],
-                      "id":  "7226f20b-c7cb-5313-aa5a-92689d64354c",
-                      "name":  "Collect observations"
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "=SELECT (r-\u003e\u003e\u0027ok\u0027)::boolean AS ok, (r-\u003e\u003e\u0027in_window\u0027)::boolean AS in_window, (r-\u003e\u003e\u0027checked\u0027)::int AS checked, jsonb_array_length(r-\u003e\u0027fired\u0027)::int AS fired_count, jsonb_array_length(r-\u003e\u0027info\u0027)::int AS info_count, jsonb_array_length(r-\u003e\u0027problems\u0027)::int AS problem_count, (r-\u003e\u0027fired\u0027)::text AS fired, (r-\u003e\u0027info\u0027)::text AS info, (r-\u003e\u0027problems\u0027)::text AS problems, core.fn_ui_texts_for(jsonb_build_object(\u0027keys\u0027, to_jsonb(ARRAY[\u0027core.monitor.title\u0027,\u0027core.monitor.fired\u0027,\u0027core.monitor.date_reached\u0027,\u0027core.monitor.drawdown\u0027,\u0027core.monitor.threshold\u0027,\u0027core.monitor.threshold_previous\u0027,\u0027core.monitor.source\u0027,\u0027core.monitor.source_as_of\u0027,\u0027core.monitor.action\u0027,\u0027core.monitor.advisor_hint\u0027,\u0027core.monitor.info\u0027,\u0027core.monitor.date_warning\u0027,\u0027core.monitor.value_as_of\u0027,\u0027core.monitor.problems\u0027,\u0027core.monitor.problem\u0027,\u0027core.monitor.repair\u0027,\u0027core.monitor.fired_note\u0027,\u0027core.fmt.empty\u0027,\u0027core.fmt.default_suffix\u0027,\u0027core.fmt.yes\u0027,\u0027core.fmt.no\u0027,\u0027core.fmt.removed\u0027,\u0027career.package.name\u0027,\u0027estate.package.name\u0027,\u0027finance.package.name\u0027]::text[])))::text AS ui FROM agent.fn_monitor_evaluate($1::jsonb) AS r;",
-                                         "options":  {
-                                                         "queryReplacement":  "={{ JSON.stringify({ now: ($json.run_ts || null), observations: ($json.observations || []) }) }}"
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       540,
-                                       0
-                                   ],
-                      "id":  "aa6893c4-88bf-5dd8-b32a-80076fee9bb4",
-                      "name":  "Evaluate (atomic)",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_WRITE__",
-                                                           "name":  "Postgres account"
-                                                       }
-                                      }
-                  },
-                  {
-                      "parameters":  {
-                                         "conditions":  {
-                                                            "options":  {
-                                                                            "caseSensitive":  true,
-                                                                            "typeValidation":  "strict",
-                                                                            "version":  2
-                                                                        },
-                                                            "conditions":  [
-                                                                               {
-                                                                                   "id":  "bd489f8b-bd90-599a-8e6f-7007808fdcce",
-                                                                                   "leftValue":  "={{ ($json.fired_count || 0) + ($json.info_count || 0) + ($json.problem_count || 0) }}",
-                                                                                   "rightValue":  0,
-                                                                                   "operator":  {
-                                                                                                    "type":  "number",
-                                                                                                    "operation":  "gt"
-                                                                                                }
-                                                                               }
-                                                                           ],
-                                                            "combinator":  "and"
-                                                        },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.if",
-                      "typeVersion":  2.2,
-                      "position":  [
-                                       720,
-                                       0
-                                   ],
-                      "id":  "fad9c928-7cc4-55fe-94b1-9c69b6ca8ee0",
-                      "name":  "Anything to report?"
-                  },
-                  {
-                      "parameters":  {
-
-                                     },
-                      "type":  "n8n-nodes-base.noOp",
-                      "typeVersion":  1,
-                      "position":  [
-                                       900,
-                                       200
-                                   ],
-                      "id":  "9d0d5963-29ee-5d6a-b594-4b70e7d2c170",
-                      "name":  "Quiet run"
-                  },
-                  {
-                      "parameters":  {
-                                         "jsCode":  "function uiRender(B, LANGS) {\n  B = B || {};\n  LANGS = LANGS || {};\n  const T = B.t || {};\n  const loc = B.locale || \u0027en-GB\u0027;\n  // fn_ui_texts liefert fuer einen fehlenden Key den Key selbst -\u003e das zaehlt hier als \"nicht vorhanden\".\n  const has = (k) =\u003e Object.prototype.hasOwnProperty.call(T, k) \u0026\u0026 T[k] !== k;\n  const t = (k) =\u003e (has(k) ? T[k] : String(k));\n  const empty = has(\u0027core.fmt.empty\u0027) ? T[\u0027core.fmt.empty\u0027] : \u0027—\u0027;\n  const isEmpty = (v) =\u003e v === null || v === undefined || v === \u0027\u0027;\n  // Platzhalter in EINEM Durchlauf: einfache Werte unveraendert (auch \u0027\u0027 fuer optionale Zusaetze wie die Einheit),\n  // nur typisierte Werte ({kind: money|date|enum|...}) laufen durch val(); null/undefined -\u003e \u0027\u0027. Ein FEHLENDER\n  // Parameter zaehlt wie undefined: n8n verwirft undefined-Felder beim Speichern des Summary-Objekts, sonst stuende\n  // Rohtext wie \"{isin}\" auf der Karte (Owner 2026-10-22). Vertippte Parameter-Namen faengt der Build\n  // (Assert-HitlTplParams in New-HitlLine/New-HitlNote/New-HitlSummary).\n  function fill(txt, params) {\n    return String(txt).replace(/\\{(\\w+)\\}/g, (m, n) =\u003e {\n      if (!params || !Object.prototype.hasOwnProperty.call(params, n)) return \u0027\u0027;\n      const p = params[n];\n      if (p === null || p === undefined) return \u0027\u0027;\n      return (typeof p === \u0027object\u0027) ? val(p) : String(p);\n    });\n  }\n  // sign = true (core.fn_ui_money p_sign): \u0027+\u0027 vor positive Betraege (Gewinn seit Kauf); negative tragen ihr Minus ohnehin.\n  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier).\n  function money(v, c, sign, digits) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const plus = (sign === true \u0026\u0026 n \u003e 0) ? \u0027+\u0027 : \u0027\u0027;\n    // Ohne gueltigen Waehrungscode KEIN stilles EUR (ein USD-Betrag sahe sonst wie Euro aus): Zahl + Rohcode.\n    const whole = (digits === 0);\n    if (!(typeof c === \u0027string\u0027 \u0026\u0026 /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : 2) + (isEmpty(c) ? \u0027\u0027 : \u0027 \u0027 + String(c));\n    const cur = c.toUpperCase();\n    try { return plus + (whole ? Number(n).toLocaleString(loc,{style:\u0027currency\u0027,currency:(/^[A-Za-z]{3}$/.test(cur)?cur:\u0027EUR\u0027),currencyDisplay:\u0027narrowSymbol\u0027,minimumFractionDigits:0,maximumFractionDigits:0}) : Number(n).toLocaleString(loc,{style:\u0027currency\u0027,currency:(/^[A-Za-z]{3}$/.test(cur)?cur:\u0027EUR\u0027),currencyDisplay:\u0027narrowSymbol\u0027})); } catch (e) { return plus + String(v) + \u0027 \u0027 + cur; }\n  }\n  // B.date_short = {from, to} (nur die Mini-App, core.fn_app_screen): ein ISO-Datum im Fenster [from, to) ohne Jahr\n  // (String-Vergleich, die App rechnet kein Datum); Chat/HITL/Cron setzen es nie -\u003e dort immer mit Jahr.\n  const DS = (B.date_short \u0026\u0026 typeof B.date_short.from === \u0027string\u0027 \u0026\u0026 typeof B.date_short.to === \u0027string\u0027) ? B.date_short : null;\n  function date(v) {\n    if (isEmpty(v)) return empty;\n    const m = DS ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(v)) : null;\n    if (m \u0026\u0026 String(v) \u003e= DS.from \u0026\u0026 String(v) \u003c DS.to) {\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, { timeZone: \u0027UTC\u0027, month: \u00272-digit\u0027, day: \u00272-digit\u0027 }); }\n      catch (e) { /* weiter mit Jahr */ }\n    }\n    try { return ((m) =\u003e m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, {timeZone:\u0027UTC\u0027, year:\u0027numeric\u0027, month:\u00272-digit\u0027, day:\u00272-digit\u0027}) : String(v))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(v))); } catch (e) { return String(v); }\n  }\n  // {kind:\u0027month\u0027, value:\u0027YYYY-MM\u0027} (core.fn_ui_month): 2-stelliger Monat + Jahr im Locale (de „04.2027“), immer mit Jahr.\n  // Aus dem vollen Datum des Locales ohne den Tag gebaut: Intl liefert fuer {month, year} allein in de „04/2027“\n  // (Abnahme 2026-10-31); so folgt der Trenner dem gewohnten Datum (de „04.2027“, en-GB „04/2027“, ko „2027. 04.“).\n  // style \u0027long\u0027 (core.fn_ui_month(d, true)): Monatsname, das Jahr nur ausserhalb des Kurz-Fensters wie bei date()\n  // („Gehen ab im November“ / „… im November 2027“).\n  function month(v, style) {\n    if (isEmpty(v)) return empty;\n    const m = /^(\\d{4})-(\\d{2})$/.exec(String(v));\n    if (!m) return String(v);\n    if (style === \u0027long\u0027) {\n      const short = DS \u0026\u0026 String(v) \u003e= DS.from.slice(0, 7) \u0026\u0026 String(v) \u003c DS.to.slice(0, 7);\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(loc, short ? { timeZone: \u0027UTC\u0027, month: \u0027long\u0027 } : { timeZone: \u0027UTC\u0027, month: \u0027long\u0027, year: \u0027numeric\u0027 }); }\n      catch (e) { return String(v); }\n    }\n    try {\n      const parts = new Intl.DateTimeFormat(loc, { timeZone: \u0027UTC\u0027, day: \u00272-digit\u0027, month: \u00272-digit\u0027, year: \u0027numeric\u0027 })\n        .formatToParts(new Date(Date.UTC(+m[1], +m[2] - 1, 1)));\n      const d = parts.findIndex((p) =\u003e p.type === \u0027day\u0027);\n      if (d \u003c 0) return String(v);\n      if (d === 0) parts.splice(0, 2); else parts.splice(d - 1, 2);\n      return parts.map((p) =\u003e p.value).join(\u0027\u0027);\n    } catch (e) { return String(v); }\n  }\n  // Nachkommastellen, die der Wert selbst traegt (ohne Null-Schwanz der DB, z. B. numeric(18,8) \"10.00000000\" -\u003e 0).\n  function decimals(v) {\n    const s = String(v).trim();\n    const e = s.match(/^-?\\d+(?:\\.(\\d+))?e-(\\d+)$/i);\n    if (e) return Math.min(20, (e[1] || \u0027\u0027).length + Number(e[2]));\n    const m = s.match(/\\.(\\d+)$/);\n    return m ? Math.min(20, m[1].replace(/0+$/, \u0027\u0027).length) : 0;\n  }\n  // digits \u003c 0 = so viele Stellen wie der Wert hat (Stueckzahlen: Krypto bis 8 Stellen, nie gerundet).\n  function num(v, digits, sign) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const d = (Number(digits) \u003c 0) ? decimals(v) : Math.max(0, Math.min(6, Number(digits) || 0));\n    try { return n.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d, signDisplay: sign ? \u0027exceptZero\u0027 : \u0027auto\u0027 }); }\n    catch (e) { return String(v); }\n  }\n  function val(x) {\n    if (isEmpty(x)) return empty;\n    if (typeof x !== \u0027object\u0027) return String(x);\n    if (Array.isArray(x)) return x.length ? x.map(val).join(\u0027, \u0027) : empty;\n    const v = x.value;\n    switch (x.kind) {\n      case \u0027money\u0027: return money(v, x.currency, x.sign, x.digits);\n      case \u0027date\u0027: return date(v);\n      case \u0027month\u0027: return month(v, x.style);\n      case \u0027number\u0027: return num(v, x.digits, x.sign);\n      case \u0027enum\u0027: {\n        if (isEmpty(v)) return empty;\n        const k = String(x.enum) + \u0027.\u0027 + String(v).toLowerCase().replace(/[^a-z0-9_]+/g, \u0027_\u0027);\n        return has(k) ? T[k] : String(v);\n      }\n      case \u0027bool\u0027: return (v === true || v === \u0027true\u0027) ? t(\u0027core.fmt.yes\u0027) : ((v === false || v === \u0027false\u0027) ? t(\u0027core.fmt.no\u0027) : empty);\n      case \u0027language\u0027: return isEmpty(v) ? empty : (LANGS[v] || String(v));\n      case \u0027key\u0027: return isEmpty(v) ? empty : (has(v) ? T[v] : (x.fallback || String(v)));\n      case \u0027tpl\u0027: return isEmpty(v) ? empty : fill(t(v), x.params);\n      case \u0027removed\u0027: return t(\u0027core.fmt.removed\u0027);\n      case \u0027list\u0027: return (Array.isArray(v) \u0026\u0026 v.length) ? v.map(val).join(\u0027, \u0027) : empty;\n      case \u0027account\u0027: return isEmpty(x.name) ? empty : (isEmpty(x.symbol) ? String(x.name) : String(x.symbol) + \u0027 \u0027 + String(x.name));\n      default: return isEmpty(v) ? empty : (Array.isArray(v) ? v.join(\u0027, \u0027) : String(v));\n    }\n  }\n  function msg(parts) {\n    return (Array.isArray(parts) ? parts : [parts]).filter((p) =\u003e !isEmpty(p)).map(val).join(\u0027 \u0027);\n  }\n  function lines(ls) {\n    return (Array.isArray(ls) ? ls : []).map((l) =\u003e (l === null || l === undefined) ? \u0027\u0027\n      : (Array.isArray(l) ? msg(l) : val(l))).join(\u0027\\n\u0027);\n  }\n  return { T, loc, has, t, empty, isEmpty, fill, money, date, num, val, msg, lines };\n}const m = $input.first().json;\nconst fired = JSON.parse(m.fired || \u0027[]\u0027);\nconst info = JSON.parse(m.info || \u0027[]\u0027);\nconst problems = JSON.parse(m.problems || \u0027[]\u0027);\nconst U = uiRender(JSON.parse(m.ui || \u0027{}\u0027));\nconst domainPackage = {\"career\":\"career\",\"estate\":\"estate\",\"finance\":\"finance\"};\n// Werte exakt (bis 6 Nachkommastellen, keine erzwungenen Nullen) im Owner-Locale; Nicht-Zahlen roh\nconst nv = (v) =\u003e U.isEmpty(v) ? \u0027-\u0027 : (isFinite(Number(v)) ? Number(v).toLocaleString(U.loc, { maximumFractionDigits: 6 }) : String(v));\nconst withUnit = (v, unit) =\u003e nv(v) + (unit ? \u0027 \u0027 + unit : \u0027\u0027);\nconst d = (iso) =\u003e U.date(iso);\nconst L = [U.t(\u0027core.monitor.title\u0027)];\nif (fired.length) {\n  L.push(\u0027\u0027); L.push(U.t(\u0027core.monitor.fired\u0027));\n  for (const f of fired) {\n    let detail;\n    if (f.trigger_type === \u0027date\u0027) detail = U.fill(U.t(\u0027core.monitor.date_reached\u0027), { date: d(f.due_date) });\n    else if (f.trigger_type === \u0027drawdown\u0027) detail = U.fill(U.t(\u0027core.monitor.drawdown\u0027), { pct: nv(f.drawdown_observed),\n      reference: withUnit(f.reference_value, f.unit), value: withUnit(f.value, f.unit) });\n    else detail = U.fill(U.t((f.previous_value !== undefined \u0026\u0026 f.previous_value !== null) ? \u0027core.monitor.threshold_previous\u0027 : \u0027core.monitor.threshold\u0027),\n      { value: withUnit(f.value, f.unit), comparator: (f.comparator === \u0027lte\u0027 ? \u0027\u003c=\u0027 : \u0027\u003e=\u0027), threshold: nv(f.threshold_value), previous: nv(f.previous_value) });\n    L.push(\u0027• \u0027 + f.label + \u0027: \u0027 + detail);\n    if (f.source_url) L.push(\u0027  \u0027 + U.fill(U.t(f.as_of ? \u0027core.monitor.source_as_of\u0027 : \u0027core.monitor.source\u0027), { url: f.source_url, date: d(f.as_of) }));\n    if (f.action_note) L.push(\u0027  \u0027 + U.fill(U.t(\u0027core.monitor.action\u0027), { note: f.action_note }));\n    const pkg = domainPackage[f.domain];\n    if (pkg) L.push(\u0027  -\u003e \u0027 + U.fill(U.t(\u0027core.monitor.advisor_hint\u0027), { package: U.t(pkg + \u0027.package.name\u0027) }));\n  }\n}\nif (info.length) {\n  L.push(\u0027\u0027); L.push(U.t(\u0027core.monitor.info\u0027));\n  for (const i of info) {\n    if (i.kind === \u0027date_warning\u0027) L.push(\u0027• \u0027 + i.label + \u0027: \u0027 + U.fill(U.t(\u0027core.monitor.date_warning\u0027), { days: nv(i.days_left), date: d(i.due_date) }) + (i.action_note ? \u0027 - \u0027 + i.action_note : \u0027\u0027));\n    else L.push(\u0027• \u0027 + i.label + \u0027: \u0027 + ((i.value !== undefined \u0026\u0026 i.value !== null) ? withUnit(i.value, i.unit) : \u0027-\u0027)\n      + (i.as_of ? \u0027 \u0027 + U.fill(U.t(\u0027core.monitor.value_as_of\u0027), { date: d(i.as_of) }) : \u0027\u0027) + (i.action_note ? \u0027 - \u0027 + i.action_note : \u0027\u0027));\n  }\n}\nif (problems.length) {\n  L.push(\u0027\u0027); L.push(U.t(\u0027core.monitor.problems\u0027));\n  for (const p of problems) {\n    L.push(\u0027• \u0027 + p.label + \u0027: \u0027 + U.fill(U.t(\u0027core.monitor.problem\u0027), { since: p.first_fail ? d(p.first_fail) : \u0027?\u0027, streak: nv(p.fail_streak), reason: p.reason || \u0027\u0027 }));\n    L.push(\u0027  \u0027 + U.fill(U.t(\u0027core.monitor.repair\u0027), { label: p.label }));\n  }\n}\nif (fired.length) { L.push(\u0027\u0027); L.push(U.t(\u0027core.monitor.fired_note\u0027)); }\nreturn [{ json: { message: L.join(\u0027\\n\u0027) } }];"
-                                     },
-                      "type":  "n8n-nodes-base.code",
-                      "typeVersion":  2,
-                      "position":  [
-                                       900,
-                                       0
-                                   ],
-                      "id":  "dd9d2f39-8ee8-53e2-acdf-1c558045029e",
-                      "name":  "Build message"
-                  },
-                  {
-                      "parameters":  {
-                                         "additionalFields":  {
-                                                                  "appendAttribution":  false,
-                                                                  "disable_notification":  "={{ $(\u0027Evaluate (atomic)\u0027).first().json.in_window !== true }}"
-                                                              },
-                                         "chatId":  "__OWNER_CHAT_ID__",
-                                         "text":  "={{ ($json.message).replace(/[_*`[]/g, \u0027\\\\$\u0026\u0027) }}"
-                                     },
-                      "type":  "n8n-nodes-base.telegram",
-                      "typeVersion":  1.2,
-                      "position":  [
-                                       1080,
-                                       0
-                                   ],
-                      "id":  "a37fda20-003a-5b32-838f-3127c06eb84a",
-                      "name":  "Send alerts",
-                      "retryOnFail":  true,
-                      "maxTries":  1,
-                      "waitBetweenTries":  2000,
-                      "credentials":  {
-                                          "telegramApi":  {
-                                                              "id":  "__CRED_TELEGRAM__",
-                                                              "name":  "Telegram account"
-                                                          }
-                                      },
-                      "onError":  "continueErrorOutput"
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "=SELECT agent.fn_monitor_reset_unsent($1::jsonb) AS r;",
-                                         "options":  {
-                                                         "queryReplacement":  "={{ JSON.stringify({ trigger_ids: JSON.parse($(\u0027Evaluate (atomic)\u0027).first().json.fired || \u0027[]\u0027).map(f =\u003e f.id), problem_ids: JSON.parse($(\u0027Evaluate (atomic)\u0027).first().json.problems || \u0027[]\u0027).map(f =\u003e f.id) }) }}"
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       1300,
-                                       180
-                                   ],
-                      "id":  "2e2c7bc4-827f-5b2f-be2f-30e17c4c09d9",
-                      "name":  "Reset unsent",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_WRITE__",
-                                                           "name":  "Postgres account"
-                                                       }
-                                      }
-                  },
-                  {
-                      "parameters":  {
-                                         "errorMessage":  "={{ \u0027Monitor alert could not be delivered; fired triggers were re-armed.\u0027 + ((($json.r.gave_up || []).length) ? \u0027 Gave up (date too old): \u0027 + $json.r.gave_up.map(g =\u003e g.label).join(\u0027, \u0027) : \u0027\u0027) }}"
-                                     },
-                      "type":  "n8n-nodes-base.stopAndError",
-                      "typeVersion":  1,
-                      "position":  [
-                                       1520,
-                                       180
-                                   ],
-                      "id":  "db4db9c8-e266-5ba4-9492-285525a890d0",
-                      "name":  "Send failed"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## DB-Automatik\n**Heartbeat des generischen Trigger-Monitorings (deterministisch)**\n\nStündlicher Heartbeat (schedule.monitor_triggers aus core.config) = nur AUFLÖSUNGSBODEN — die Frequenz JEDES Triggers lebt als check_interval/next_check_at an der Zeile (agent.monitor_triggers); fn_monitor_due selektiert Fällige. Kill-Switch feature.monitor_triggers zur LAUFZEIT (default true; ohne Trigger natürlicherweise stumm). Leerer Lauf = 1 SELECT, kein LLM, keine Message. Trigger anlegen/ändern/reparieren NUR über die HITL-Tools des Monitor-Agenten (Fach-Advisor: nur create, domain = sein Paket).",
-                                         "height":  300,
-                                         "width":  600,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       -1140,
-                                       -420
-                                   ],
-                      "id":  "ca018023-24e8-5c1c-8597-7df30d5ba2d3",
-                      "name":  "Überblick"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## DB-Automatik\n**Wert-Beschaffung: nur WEB im Canvas, Rest in der fn**\n\nLoad due web triggers liefert NUR fällige web_search-Trigger; je Item ein Claude-web_search-HTTP-Call (model.monitor_acquisition, bei JEDEM Lauf von Load model config aus core.config gelesen, strikter JSON-Vertrag im System-Prompt, gespeicherter Prompt WÖRTLICH als User-Content, max 2 Calls/Tag/Trigger via DB-CHECK \u003e= 12h). Shape: deterministischer Parse (Fences strippen, erster balancierter JSON-Block, value finite number; trigger_id via pairedItem-Kette, NIE durchs Modell). sql (SET LOCAL ROLE core_ro) / Paket-Methoden (Registry core.monitor_acquisition_methods -\u003e acquire_fn des Pakets; Paket fehlt/inaktiv -\u003e Trigger GEPARKT, kein Fehlerpfad) / none beschafft fn_monitor_evaluate SELBST. Exklusive IF-Branches statt Merge: entweder echte Web-Items ODER das eine alwaysOutputData-Leeritem -\u003e Evaluate läuft exakt 1x.",
-                                         "height":  320,
-                                         "width":  560,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       -20,
-                                       -420
-                                   ],
-                      "id":  "30aedc85-8fb7-5179-b4e0-925dc9456ead",
-                      "name":  "Doc Beschaffung"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## DB-Automatik\n**fn_monitor_evaluate (atomar, off-canvas) — die Schritte**\n\n1. Due-Set unter FOR UPDATE NEU berechnen (TOCTOU: disabled/editiert zählt Row-Wahrheit; nicht verfügbare Paket-Methode -\u003e geparkt). 2. Beschaffung sql/none/Paket-Methoden in der fn. 3. Validierungs-Kaskade fn_validate_observation: numerisch -\u003e Unit-Echo (expected_unit, nur web) -\u003e Bounds (min/max_plausible) -\u003e Jump-Guard (max_jump_pct vs. letzter sauberer Wert). 4. Observation-Log IMMER (agent.monitor_observations, Audit). 5. dirty: fail_streak++, Problem-Alarm bei monitor.fail_alert_streak + Vielfachen; last_value/Ratchet UNBERÜHRT. 6. clean: threshold gte/lte-Latch; drawdown Ratchet GREATEST + dd%-Latch; date Warn-Info (kein Latch) + Latch am due_date; recurring_info latcht NIE. 7. next_check_at IMMER advancen (fn_next_check, anker-erhaltend). Tagesbudget: Slot monitor des Owners je Sammelnachricht; fällige Daten (deadline) immer, Vorwarnung und Info nur mit Platz und höchstens ein Lauf am Tag, sonst bleiben sie unverändert fällig. Datum = core.fn_today (Haushalts-Zeitzone der DB-Sitzung). Message deterministisch (kein LLM) in Owner-Sprache: Texte aus derselben Evaluate-Anweisung (core.fn_ui_texts_for), Zahlen/Daten per Intl; Domain-\u003ePaket-Map build-time aus den Manifest-advisors-Blöcken, der Paketname zur Laufzeit aus dem Katalog: fired in einer Advisor-Domain -\u003e Berater dieses Pakets, Probleme -\u003e Monitor-Agent.",
-                                         "height":  360,
-                                         "width":  640,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       480,
-                                       -420
-                                   ],
-                      "id":  "8ab0e1da-cb24-55e8-82b5-b74288735d7b",
-                      "name":  "Doc Evaluate"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## DB-Automatik\n**Sendefehler: Meldung geht nicht verloren**\n\nScheitert Send alerts, stellt Reset unsent (agent.fn_monitor_reset_unsent) alle in diesem Lauf ausgelösten Wächter wieder scharf und merkt Problem-Zeilen vor. Termine prüfen sofort wieder, Werte zum nächsten Prüftermin. Ein Termin länger als monitor.unsent_retry_days nach Fälligkeit bleibt ausgelöst (gave_up). Danach endet der Lauf als Fehler (Send failed), damit der Owner-Alarm wie gewohnt kommt. Die Meldung kommt mindestens einmal: Meldet Telegram einen Fehler trotz Zustellung, kann sie doppelt kommen. Außerhalb des Erinnerungs-Fensters geht sie ohne Ton raus (nur Wert-Wächter senden dann).",
-                                         "height":  320,
-                                         "width":  300,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       1040,
-                                       -420
-                                   ],
-                      "id":  "43ed02e7-d4f3-527c-b28a-fa9ef770e01b",
-                      "name":  "Doc Sendefehler"
-                  },
-                  {
-                      "parameters":  {
-                                         "workflowInputs":  {
-                                                                "values":  [
-                                                                               {
-                                                                                   "name":  "chat_id"
-                                                                               }
-                                                                           ]
-                                                            }
-                                     },
-                      "type":  "n8n-nodes-base.executeWorkflowTrigger",
-                      "typeVersion":  1.1,
-                      "position":  [
-                                       -1100,
-                                       180
-                                   ],
-                      "id":  "0e5e7a97-5f3b-5f63-ba3a-59b1d6ff2453",
-                      "name":  "Test run"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## Test\n**Test-Startpunkt (nur Tests)**\n\nZweiter Einstieg mit denselben Kanten wie der Zeitplan: der Test-Eingang core.cron_run.test_harness (nur auf Test-Instanzen) startet diesen Cron damit sofort (cron_text_test). Im Betrieb ungenutzt; nur aus n8n selbst erreichbar. Gebaut von Build-Workflow (build_helpers.ps1).",
-                                         "height":  220,
-                                         "width":  300,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       -1140,
-                                       300
-                                   ],
-                      "id":  "ac32eb58-4e18-5604-b9db-ef6610894a93",
-                      "name":  "Test run (Doc)"
-                  }
-              ],
-    "connections":  {
-                        "Schedule (cron from config)":  {
-                                                            "main":  [
-                                                                         [
-                                                                             {
-                                                                                 "index":  0,
-                                                                                 "node":  "Read feature flag",
-                                                                                 "type":  "main"
-                                                                             }
-                                                                         ]
-                                                                     ]
-                                                        },
-                        "Read feature flag":  {
-                                                  "main":  [
-                                                               [
-                                                                   {
-                                                                       "index":  0,
-                                                                       "node":  "Enabled?",
-                                                                       "type":  "main"
-                                                                   }
-                                                               ]
-                                                           ]
-                                              },
-                        "Enabled?":  {
-                                         "main":  [
-                                                      [
-                                                          {
-                                                              "index":  0,
-                                                              "node":  "Load model config",
-                                                              "type":  "main"
-                                                          }
-                                                      ],
-                                                      [
-                                                          {
-                                                              "index":  0,
-                                                              "node":  "Disabled",
-                                                              "type":  "main"
-                                                          }
-                                                      ]
-                                                  ]
-                                     },
-                        "Load model config":  {
-                                                  "main":  [
-                                                               [
-                                                                   {
-                                                                       "index":  0,
-                                                                       "node":  "Load due web triggers",
-                                                                       "type":  "main"
-                                                                   }
-                                                               ]
-                                                           ]
-                                              },
-                        "Load due web triggers":  {
-                                                      "main":  [
-                                                                   [
-                                                                       {
-                                                                           "index":  0,
-                                                                           "node":  "Web items?",
-                                                                           "type":  "main"
-                                                                       }
-                                                                   ]
-                                                               ]
-                                                  },
-                        "Web items?":  {
-                                           "main":  [
-                                                        [
-                                                            {
-                                                                "index":  0,
-                                                                "node":  "Acquire web value",
-                                                                "type":  "main"
-                                                            }
-                                                        ],
-                                                        [
-                                                            {
-                                                                "index":  0,
-                                                                "node":  "Evaluate (atomic)",
-                                                                "type":  "main"
-                                                            }
-                                                        ]
-                                                    ]
-                                       },
-                        "Acquire web value":  {
-                                                  "main":  [
-                                                               [
-                                                                   {
-                                                                       "index":  0,
-                                                                       "node":  "Shape web observations",
-                                                                       "type":  "main"
-                                                                   }
-                                                               ]
-                                                           ]
-                                              },
-                        "Shape web observations":  {
-                                                       "main":  [
-                                                                    [
-                                                                        {
-                                                                            "index":  0,
-                                                                            "node":  "Collect observations",
-                                                                            "type":  "main"
-                                                                        }
-                                                                    ]
-                                                                ]
-                                                   },
-                        "Collect observations":  {
-                                                     "main":  [
-                                                                  [
-                                                                      {
-                                                                          "index":  0,
-                                                                          "node":  "Evaluate (atomic)",
-                                                                          "type":  "main"
-                                                                      }
-                                                                  ]
-                                                              ]
-                                                 },
-                        "Evaluate (atomic)":  {
-                                                  "main":  [
-                                                               [
-                                                                   {
-                                                                       "index":  0,
-                                                                       "node":  "Anything to report?",
-                                                                       "type":  "main"
-                                                                   }
-                                                               ]
-                                                           ]
-                                              },
-                        "Anything to report?":  {
-                                                    "main":  [
-                                                                 [
-                                                                     {
-                                                                         "index":  0,
-                                                                         "node":  "Build message",
-                                                                         "type":  "main"
-                                                                     }
-                                                                 ],
-                                                                 [
-                                                                     {
-                                                                         "index":  0,
-                                                                         "node":  "Quiet run",
-                                                                         "type":  "main"
-                                                                     }
-                                                                 ]
-                                                             ]
-                                                },
-                        "Build message":  {
-                                              "main":  [
-                                                           [
-                                                               {
-                                                                   "index":  0,
-                                                                   "node":  "Send alerts",
-                                                                   "type":  "main"
-                                                               }
-                                                           ]
-                                                       ]
-                                          },
-                        "Send alerts":  {
-                                            "main":  [
-                                                         [
-
-                                                         ],
-                                                         [
-                                                             {
-                                                                 "index":  0,
-                                                                 "node":  "Reset unsent",
-                                                                 "type":  "main"
-                                                             }
-                                                         ]
-                                                     ]
-                                        },
-                        "Reset unsent":  {
-                                             "main":  [
-                                                          [
-                                                              {
-                                                                  "index":  0,
-                                                                  "node":  "Send failed",
-                                                                  "type":  "main"
-                                                              }
-                                                          ]
-                                                      ]
-                                         },
-                        "Test run":  {
-                                         "main":  [
-                                                      [
-                                                          {
-                                                              "index":  0,
-                                                              "node":  "Read feature flag",
-                                                              "type":  "main"
-                                                          }
-                                                      ]
-                                                  ]
-                                     }
-                    },
-    "settings":  {
-                     "executionOrder":  "v1",
-                     "errorWorkflow":  "Nd3UVmUTzTLOBeba"
-                 }
+  "id": "9CgkHotZZ5Pqt3ay",
+  "name": "agent.monitor.cron_check_triggers",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "__CFG_SCHEDULE_MONITOR_TRIGGERS__"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -1100,
+        0
+      ],
+      "id": "47b2ab33-9b04-570a-8c10-68e37d43c8d1",
+      "name": "Schedule (cron from config)"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT core.fn_config_require('core', 'feature', 'monitor_triggers') AS flag;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -880,
+        0
+      ],
+      "id": "18611234-7bf1-5ab6-b3f1-4f45930bc03c",
+      "name": "Read feature flag",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b19caed5-2dd7-5d70-8771-662d94b1ab1a",
+              "leftValue": "={{ String(($json.flag) || '') }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -660,
+        0
+      ],
+      "id": "aafff27c-b861-5818-bf6a-aa193ee8db47",
+      "name": "Enabled?"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        -440,
+        200
+      ],
+      "id": "2e07d28c-cf7c-5a01-b15c-efd1897c720b",
+      "name": "Disabled"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT json_object_agg(e->>'key', core.fn_config_get(e->>'pkg', 'model', e->>'key')) AS model FROM jsonb_array_elements(($1::jsonb)->'items') AS e",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ items: [{\"pkg\":\"core\",\"key\":\"monitor_acquisition\"}] }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -550,
+        -180
+      ],
+      "id": "d7f38b94-8694-5820-9a5f-25f82377cc96",
+      "name": "Load model config",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT run_ts::text AS run_ts, id, label, acquisition_spec->>'prompt' AS prompt FROM agent.fn_monitor_due(NOW()) WHERE acquisition_method = 'web_search';",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -440,
+        0
+      ],
+      "id": "b9f276d4-b251-5a84-a962-f98c22213ad2",
+      "name": "Load due web triggers",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "97457c6a-cad9-5951-b09d-b35371465a88",
+              "leftValue": "={{ $json.id || 0 }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -220,
+        0
+      ],
+      "id": "08f51c8b-0bd5-5c2b-92d0-55bf98d9fe9c",
+      "name": "Web items?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8090/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "x-lifeagents-workflow",
+              "value": "={{ $workflow.name }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: ({\"claude-haiku-latest\":\"claude-haiku-5-5\",\"claude-sonnet-latest\":\"claude-sonnet-5-5\",\"claude-opus-latest\":\"claude-opus-5-5\"}[$('Load model config').first().json.model.monitor_acquisition] || null), max_tokens: 16000, system: \"You retrieve exactly ONE metric value via web search. Respond with ONLY a single JSON object, no prose, no markdown fences: {\\\"ok\\\": true|false, \\\"value\\\": number|null, \\\"unit\\\": \\\"unit exactly as requested in the query\\\", \\\"as_of\\\": \\\"date the value refers to (YYYY-MM-DD)\\\", \\\"source_url\\\": \\\"best source url\\\", \\\"reason\\\": \\\"only when ok=false\\\"}. Rules: (1) Find the primary source first (central bank, agency, exchange, issuer itself, statute, official calendar) and read value and date from its page content, not from a snippet. If sources conflict, the primary one wins. If the page shows no date, set ok=false and say so in reason instead of inventing one. (2) as_of contains ONLY a date in the form YYYY-MM-DD, nothing else: the date the value refers to in the source, not today; for a time series read the newest row; if the source gives only a month, use the best day-level date it states (publication or announcement date); put every caveat into reason. as_of is never after today. (3) The value must be the one in force or observed as of today. A decision that is announced but takes effect after today is not the current value: report the value still in force, as_of = the date it took effect. (4) Prices: use the newest dated value you can read (a quote that shows its own timestamp, or the latest dated close), never an older close when a newer dated value is available; market values must be at most about a week old. (5) Never guess or compute. If no current value can be read from a source, or the instrument or series is discontinued, or the date is not yet published, set ok=false with a concrete reason. Check year and scope (tax year vs filing year, single vs joint, announced vs effective date). value is a plain number with dot decimal, no thousands separators, no units inside value.\", messages: [{ role: 'user', content: ('Today is ' + $now.toISODate() + '. ' + String($json.prompt || '')) }], output_config: { effort: 'medium' }, tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 3 }] }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        0,
+        -140
+      ],
+      "id": "149ecbbf-67c4-5eb5-858a-3ea06e426f52",
+      "name": "Acquire web value",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "anthropicApi": {
+          "id": "__CRED_ANTHROPIC__",
+          "name": "Anthropic account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "\nconst anthropicText = (r) => {\n  if (!r || !Array.isArray(r.content)) {\n    const m = (r && r.error && (r.error.message || r.error.type || r.error.description)) || 'no response';\n    return { ok: false, error: String(m).slice(0, 200) };\n  }\n  if (r.stop_reason === 'max_tokens') return { ok: false, error: 'answer truncated (max_tokens)' };\n  if (r.stop_reason === 'refusal') return { ok: false, error: 'model declined the request' };\n  if (r.stop_reason === 'pause_turn') return { ok: false, error: 'web search did not finish (pause_turn)' };\n  const text = r.content.filter(b => b && b.type === 'text' && b.text).map(b => b.text).join('').trim();\n  if (!text) return { ok: false, error: 'empty answer' };\n  return { ok: true, text };\n};\nconst stripFences = (t) => String(t).replace(/^\\s*```[a-z]*\\s*/i, '').replace(/\\s*```\\s*$/, '');\nconst r = $input.item.json;\nconst mk = (o) => { const obs = o; return { json: { observation: Object.assign({ trigger_id: $('Load due web triggers').item.json.id }, obs) } }; };\nconst fail = (m) => mk({ ok: false, reason: String(m).slice(0, 300) });\nconst res = anthropicText(r);\nif (!res.ok) return fail(res.error);\nconst text = stripFences(res.text);\nconst start = text.indexOf('{');\nif (start < 0) return fail('no JSON object in model output');\nlet depth = 0, end = -1;\nfor (let i = start; i < text.length; i++) {\n  if (text[i] === '{') depth++;\n  else if (text[i] === '}') { depth--; if (depth === 0) { end = i; break; } }\n}\nif (end < 0) return fail('unbalanced JSON in model output');\nlet o;\ntry { o = JSON.parse(text.slice(start, end + 1)); } catch (e) { return fail('unparseable model output'); }\nif (o.ok !== true) return mk({ ok: false, reason: String(o.reason || 'model reported cannot_determine').slice(0, 300) });\nif (typeof o.value !== 'number' || !isFinite(o.value)) return fail('value is not a finite number');\nreturn mk({ ok: true, value: o.value, unit: String(o.unit || ''), as_of: String(o.as_of || ''), source_url: String(o.source_url || '') });"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        180,
+        -140
+      ],
+      "id": "cad0a2b7-1c7f-5e18-b6ab-4c41756951ef",
+      "name": "Shape web observations"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nreturn [{ json: {\n  run_ts: $('Load due web triggers').first().json.run_ts,\n  observations: items.map(i => i.json.observation)\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        360,
+        -140
+      ],
+      "id": "7226f20b-c7cb-5313-aa5a-92689d64354c",
+      "name": "Collect observations"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT (r->>'ok')::boolean AS ok, (r->>'in_window')::boolean AS in_window, (r->>'checked')::int AS checked, jsonb_array_length(r->'fired')::int AS fired_count, jsonb_array_length(r->'info')::int AS info_count, jsonb_array_length(r->'problems')::int AS problem_count, (r->'fired')::text AS fired, (r->'info')::text AS info, (r->'problems')::text AS problems, core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb(ARRAY['core.monitor.title','core.monitor.fired','core.monitor.date_reached','core.monitor.drawdown','core.monitor.threshold','core.monitor.threshold_previous','core.monitor.source','core.monitor.source_as_of','core.monitor.action','core.monitor.advisor_hint','core.monitor.info','core.monitor.date_warning','core.monitor.value_as_of','core.monitor.problems','core.monitor.problem','core.monitor.repair','core.monitor.fired_note','core.fmt.empty','core.fmt.default_suffix','core.fmt.yes','core.fmt.no','core.fmt.removed','career.package.name','estate.package.name','finance.package.name']::text[])))::text AS ui FROM agent.fn_monitor_evaluate($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ now: ($json.run_ts || null), observations: ($json.observations || []) }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        540,
+        0
+      ],
+      "id": "aa6893c4-88bf-5dd8-b32a-80076fee9bb4",
+      "name": "Evaluate (atomic)",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "bd489f8b-bd90-599a-8e6f-7007808fdcce",
+              "leftValue": "={{ ($json.fired_count || 0) + ($json.info_count || 0) + ($json.problem_count || 0) }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        0
+      ],
+      "id": "fad9c928-7cc4-55fe-94b1-9c69b6ca8ee0",
+      "name": "Anything to report?"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        900,
+        200
+      ],
+      "id": "9d0d5963-29ee-5d6a-b594-4b70e7d2c170",
+      "name": "Quiet run"
+    },
+    {
+      "parameters": {
+        "jsCode": "function uiRender(B, LANGS) {\n  B = B || {};\n  LANGS = LANGS || {};\n  const T = B.t || {};\n  const loc = B.locale || 'en-GB';\n  // fn_ui_texts liefert fuer einen fehlenden Key den Key selbst -> das zaehlt hier als \"nicht vorhanden\".\n  const has = (k) => Object.prototype.hasOwnProperty.call(T, k) && T[k] !== k;\n  const t = (k) => (has(k) ? T[k] : String(k));\n  const empty = has('core.fmt.empty') ? T['core.fmt.empty'] : '—';\n  const isEmpty = (v) => v === null || v === undefined || v === '';\n  // Platzhalter in EINEM Durchlauf: einfache Werte unveraendert (auch '' fuer optionale Zusaetze wie die Einheit),\n  // nur typisierte Werte ({kind: money|date|enum|...}) laufen durch val(); null/undefined -> ''. Ein FEHLENDER\n  // Parameter zaehlt wie undefined: n8n verwirft undefined-Felder beim Speichern des Summary-Objekts, sonst stuende\n  // Rohtext wie \"{isin}\" auf der Karte (Owner 2026-10-22). Vertippte Parameter-Namen faengt der Build\n  // (Assert-HitlTplParams in New-HitlLine/New-HitlNote/New-HitlSummary).\n  function fill(txt, params) {\n    return String(txt).replace(/\\{(\\w+)\\}/g, (m, n) => {\n      if (!params || !Object.prototype.hasOwnProperty.call(params, n)) return '';\n      const p = params[n];\n      if (p === null || p === undefined) return '';\n      return (typeof p === 'object') ? val(p) : String(p);\n    });\n  }\n  // sign = true (core.fn_ui_money p_sign): '+' vor positive Betraege (Gewinn seit Kauf); negative tragen ihr Minus ohnehin.\n  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier).\n  function money(v, c, sign, digits) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const plus = (sign === true && n > 0) ? '+' : '';\n    // Ohne gueltigen Waehrungscode KEIN stilles EUR (ein USD-Betrag sahe sonst wie Euro aus): Zahl + Rohcode.\n    const whole = (digits === 0);\n    if (!(typeof c === 'string' && /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : 2) + (isEmpty(c) ? '' : ' ' + String(c));\n    const cur = c.toUpperCase();\n    try { return plus + (whole ? Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol',minimumFractionDigits:0,maximumFractionDigits:0}) : Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol'})); } catch (e) { return plus + String(v) + ' ' + cur; }\n  }\n  // B.date_short = {from, to} (nur die Mini-App, core.fn_app_screen): ein ISO-Datum im Fenster [from, to) ohne Jahr\n  // (String-Vergleich, die App rechnet kein Datum); Chat/HITL/Cron setzen es nie -> dort immer mit Jahr.\n  const DS = (B.date_short && typeof B.date_short.from === 'string' && typeof B.date_short.to === 'string') ? B.date_short : null;\n  function date(v) {\n    if (isEmpty(v)) return empty;\n    const m = DS ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(v)) : null;\n    if (m && String(v) >= DS.from && String(v) < DS.to) {\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, { timeZone: 'UTC', month: '2-digit', day: '2-digit' }); }\n      catch (e) { /* weiter mit Jahr */ }\n    }\n    try { return ((m) => m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, {timeZone:'UTC', year:'numeric', month:'2-digit', day:'2-digit'}) : String(v))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(v))); } catch (e) { return String(v); }\n  }\n  // {kind:'month', value:'YYYY-MM'} (core.fn_ui_month): 2-stelliger Monat + Jahr im Locale (de „04.2027“), immer mit Jahr.\n  // Aus dem vollen Datum des Locales ohne den Tag gebaut: Intl liefert fuer {month, year} allein in de „04/2027“\n  // (Abnahme 2026-10-31); so folgt der Trenner dem gewohnten Datum (de „04.2027“, en-GB „04/2027“, ko „2027. 04.“).\n  // style 'long' (core.fn_ui_month(d, true)): Monatsname, das Jahr nur ausserhalb des Kurz-Fensters wie bei date()\n  // („Gehen ab im November“ / „… im November 2027“).\n  function month(v, style) {\n    if (isEmpty(v)) return empty;\n    const m = /^(\\d{4})-(\\d{2})$/.exec(String(v));\n    if (!m) return String(v);\n    if (style === 'long') {\n      const short = DS && String(v) >= DS.from.slice(0, 7) && String(v) < DS.to.slice(0, 7);\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(loc, short ? { timeZone: 'UTC', month: 'long' } : { timeZone: 'UTC', month: 'long', year: 'numeric' }); }\n      catch (e) { return String(v); }\n    }\n    try {\n      const parts = new Intl.DateTimeFormat(loc, { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' })\n        .formatToParts(new Date(Date.UTC(+m[1], +m[2] - 1, 1)));\n      const d = parts.findIndex((p) => p.type === 'day');\n      if (d < 0) return String(v);\n      if (d === 0) parts.splice(0, 2); else parts.splice(d - 1, 2);\n      return parts.map((p) => p.value).join('');\n    } catch (e) { return String(v); }\n  }\n  // Nachkommastellen, die der Wert selbst traegt (ohne Null-Schwanz der DB, z. B. numeric(18,8) \"10.00000000\" -> 0).\n  function decimals(v) {\n    const s = String(v).trim();\n    const e = s.match(/^-?\\d+(?:\\.(\\d+))?e-(\\d+)$/i);\n    if (e) return Math.min(20, (e[1] || '').length + Number(e[2]));\n    const m = s.match(/\\.(\\d+)$/);\n    return m ? Math.min(20, m[1].replace(/0+$/, '').length) : 0;\n  }\n  // digits < 0 = so viele Stellen wie der Wert hat (Stueckzahlen: Krypto bis 8 Stellen, nie gerundet).\n  function num(v, digits, sign) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const d = (Number(digits) < 0) ? decimals(v) : Math.max(0, Math.min(6, Number(digits) || 0));\n    try { return n.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d, signDisplay: sign ? 'exceptZero' : 'auto' }); }\n    catch (e) { return String(v); }\n  }\n  function val(x) {\n    if (isEmpty(x)) return empty;\n    if (typeof x !== 'object') return String(x);\n    if (Array.isArray(x)) return x.length ? x.map(val).join(', ') : empty;\n    const v = x.value;\n    switch (x.kind) {\n      case 'money': return money(v, x.currency, x.sign, x.digits);\n      case 'date': return date(v);\n      case 'month': return month(v, x.style);\n      case 'number': return num(v, x.digits, x.sign);\n      case 'enum': {\n        if (isEmpty(v)) return empty;\n        const k = String(x.enum) + '.' + String(v).toLowerCase().replace(/[^a-z0-9_]+/g, '_');\n        return has(k) ? T[k] : String(v);\n      }\n      case 'bool': return (v === true || v === 'true') ? t('core.fmt.yes') : ((v === false || v === 'false') ? t('core.fmt.no') : empty);\n      case 'language': return isEmpty(v) ? empty : (LANGS[v] || String(v));\n      case 'key': return isEmpty(v) ? empty : (has(v) ? T[v] : (x.fallback || String(v)));\n      case 'tpl': return isEmpty(v) ? empty : fill(t(v), x.params);\n      case 'removed': return t('core.fmt.removed');\n      case 'list': return (Array.isArray(v) && v.length) ? v.map(val).join(', ') : empty;\n      case 'account': return isEmpty(x.name) ? empty : (isEmpty(x.symbol) ? String(x.name) : String(x.symbol) + ' ' + String(x.name));\n      default: return isEmpty(v) ? empty : (Array.isArray(v) ? v.join(', ') : String(v));\n    }\n  }\n  function msg(parts) {\n    return (Array.isArray(parts) ? parts : [parts]).filter((p) => !isEmpty(p)).map(val).join(' ');\n  }\n  function lines(ls) {\n    return (Array.isArray(ls) ? ls : []).map((l) => (l === null || l === undefined) ? ''\n      : (Array.isArray(l) ? msg(l) : val(l))).join('\\n');\n  }\n  return { T, loc, has, t, empty, isEmpty, fill, money, date, num, val, msg, lines };\n}const m = $input.first().json;\nconst fired = JSON.parse(m.fired || '[]');\nconst info = JSON.parse(m.info || '[]');\nconst problems = JSON.parse(m.problems || '[]');\nconst U = uiRender(JSON.parse(m.ui || '{}'));\nconst domainPackage = {\"career\":\"career\",\"estate\":\"estate\",\"finance\":\"finance\"};\n// Werte exakt (bis 6 Nachkommastellen, keine erzwungenen Nullen) im Owner-Locale; Nicht-Zahlen roh\nconst nv = (v) => U.isEmpty(v) ? '-' : (isFinite(Number(v)) ? Number(v).toLocaleString(U.loc, { maximumFractionDigits: 6 }) : String(v));\nconst withUnit = (v, unit) => nv(v) + (unit ? ' ' + unit : '');\nconst d = (iso) => U.date(iso);\nconst L = [U.t('core.monitor.title')];\nif (fired.length) {\n  L.push(''); L.push(U.t('core.monitor.fired'));\n  for (const f of fired) {\n    let detail;\n    if (f.trigger_type === 'date') detail = U.fill(U.t('core.monitor.date_reached'), { date: d(f.due_date) });\n    else if (f.trigger_type === 'drawdown') detail = U.fill(U.t('core.monitor.drawdown'), { pct: nv(f.drawdown_observed),\n      reference: withUnit(f.reference_value, f.unit), value: withUnit(f.value, f.unit) });\n    else detail = U.fill(U.t((f.previous_value !== undefined && f.previous_value !== null) ? 'core.monitor.threshold_previous' : 'core.monitor.threshold'),\n      { value: withUnit(f.value, f.unit), comparator: (f.comparator === 'lte' ? '<=' : '>='), threshold: nv(f.threshold_value), previous: nv(f.previous_value) });\n    L.push('• ' + f.label + ': ' + detail);\n    if (f.source_url) L.push('  ' + U.fill(U.t(f.as_of ? 'core.monitor.source_as_of' : 'core.monitor.source'), { url: f.source_url, date: d(f.as_of) }));\n    if (f.action_note) L.push('  ' + U.fill(U.t('core.monitor.action'), { note: f.action_note }));\n    const pkg = domainPackage[f.domain];\n    if (pkg) L.push('  -> ' + U.fill(U.t('core.monitor.advisor_hint'), { package: U.t(pkg + '.package.name') }));\n  }\n}\nif (info.length) {\n  L.push(''); L.push(U.t('core.monitor.info'));\n  for (const i of info) {\n    if (i.kind === 'date_warning') L.push('• ' + i.label + ': ' + U.fill(U.t('core.monitor.date_warning'), { days: nv(i.days_left), date: d(i.due_date) }) + (i.action_note ? ' - ' + i.action_note : ''));\n    else L.push('• ' + i.label + ': ' + ((i.value !== undefined && i.value !== null) ? withUnit(i.value, i.unit) : '-')\n      + (i.as_of ? ' ' + U.fill(U.t('core.monitor.value_as_of'), { date: d(i.as_of) }) : '') + (i.action_note ? ' - ' + i.action_note : ''));\n  }\n}\nif (problems.length) {\n  L.push(''); L.push(U.t('core.monitor.problems'));\n  for (const p of problems) {\n    L.push('• ' + p.label + ': ' + U.fill(U.t('core.monitor.problem'), { since: p.first_fail ? d(p.first_fail) : '?', streak: nv(p.fail_streak), reason: p.reason || '' }));\n    L.push('  ' + U.fill(U.t('core.monitor.repair'), { label: p.label }));\n  }\n}\nif (fired.length) { L.push(''); L.push(U.t('core.monitor.fired_note')); }\nreturn [{ json: { message: L.join('\\n') } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        0
+      ],
+      "id": "dd9d2f39-8ee8-53e2-acdf-1c558045029e",
+      "name": "Build message"
+    },
+    {
+      "parameters": {
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_notification": "={{ $('Evaluate (atomic)').first().json.in_window !== true }}"
+        },
+        "chatId": "__OWNER_CHAT_ID__",
+        "text": "={{ ($json.message).replace(/[_*`[]/g, '\\\\$&') }}"
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1080,
+        0
+      ],
+      "id": "a37fda20-003a-5b32-838f-3127c06eb84a",
+      "name": "Send alerts",
+      "retryOnFail": true,
+      "maxTries": 1,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_monitor_reset_unsent($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ trigger_ids: JSON.parse($('Evaluate (atomic)').first().json.fired || '[]').map(f => f.id), problem_ids: JSON.parse($('Evaluate (atomic)').first().json.problems || '[]').map(f => f.id) }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1300,
+        180
+      ],
+      "id": "2e2c7bc4-827f-5b2f-be2f-30e17c4c09d9",
+      "name": "Reset unsent",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'Monitor alert could not be delivered; fired triggers were re-armed.' + ((($json.r.gave_up || []).length) ? ' Gave up (date too old): ' + $json.r.gave_up.map(g => g.label).join(', ') : '') }}"
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1520,
+        180
+      ],
+      "id": "db4db9c8-e266-5ba4-9492-285525a890d0",
+      "name": "Send failed"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Heartbeat des generischen Trigger-Monitorings (deterministisch)**\n\nStündlicher Heartbeat (schedule.monitor_triggers aus core.config) = nur AUFLÖSUNGSBODEN — die Frequenz JEDES Triggers lebt als check_interval/next_check_at an der Zeile (agent.monitor_triggers); fn_monitor_due selektiert Fällige. Kill-Switch feature.monitor_triggers zur LAUFZEIT (default true; ohne Trigger natürlicherweise stumm). Leerer Lauf = 1 SELECT, kein LLM, keine Message. Trigger anlegen/ändern/reparieren NUR über die HITL-Tools des Monitor-Agenten (Fach-Advisor: nur create, domain = sein Paket).",
+        "height": 300,
+        "width": 600,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1140,
+        -420
+      ],
+      "id": "ca018023-24e8-5c1c-8597-7df30d5ba2d3",
+      "name": "Überblick"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Wert-Beschaffung: nur WEB im Canvas, Rest in der fn**\n\nLoad due web triggers liefert NUR fällige web_search-Trigger; je Item ein Claude-web_search-HTTP-Call (model.monitor_acquisition, bei JEDEM Lauf von Load model config aus core.config gelesen, strikter JSON-Vertrag im System-Prompt, gespeicherter Prompt WÖRTLICH als User-Content, max 2 Calls/Tag/Trigger via DB-CHECK >= 12h). Shape: deterministischer Parse (Fences strippen, erster balancierter JSON-Block, value finite number; trigger_id via pairedItem-Kette, NIE durchs Modell). sql (SET LOCAL ROLE core_ro) / Paket-Methoden (Registry core.monitor_acquisition_methods -> acquire_fn des Pakets; Paket fehlt/inaktiv -> Trigger GEPARKT, kein Fehlerpfad) / none beschafft fn_monitor_evaluate SELBST. Exklusive IF-Branches statt Merge: entweder echte Web-Items ODER das eine alwaysOutputData-Leeritem -> Evaluate läuft exakt 1x.",
+        "height": 320,
+        "width": 560,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -20,
+        -420
+      ],
+      "id": "30aedc85-8fb7-5179-b4e0-925dc9456ead",
+      "name": "Doc Beschaffung"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**fn_monitor_evaluate (atomar, off-canvas) — die Schritte**\n\n1. Due-Set unter FOR UPDATE NEU berechnen (TOCTOU: disabled/editiert zählt Row-Wahrheit; nicht verfügbare Paket-Methode -> geparkt). 2. Beschaffung sql/none/Paket-Methoden in der fn. 3. Validierungs-Kaskade fn_validate_observation: numerisch -> Unit-Echo (expected_unit, nur web) -> Bounds (min/max_plausible) -> Jump-Guard (max_jump_pct vs. letzter sauberer Wert). 4. Observation-Log IMMER (agent.monitor_observations, Audit). 5. dirty: fail_streak++, Problem-Alarm bei monitor.fail_alert_streak + Vielfachen; last_value/Ratchet UNBERÜHRT. 6. clean: threshold gte/lte-Latch; drawdown Ratchet GREATEST + dd%-Latch; date Warn-Info (kein Latch) + Latch am due_date; recurring_info latcht NIE. 7. next_check_at IMMER advancen (fn_next_check, anker-erhaltend). Tagesbudget: Slot monitor des Owners je Sammelnachricht; fällige Daten (deadline) immer, Vorwarnung und Info nur mit Platz und höchstens ein Lauf am Tag, sonst bleiben sie unverändert fällig. Datum = core.fn_today (Haushalts-Zeitzone der DB-Sitzung). Message deterministisch (kein LLM) in Owner-Sprache: Texte aus derselben Evaluate-Anweisung (core.fn_ui_texts_for), Zahlen/Daten per Intl; Domain->Paket-Map build-time aus den Manifest-advisors-Blöcken, der Paketname zur Laufzeit aus dem Katalog: fired in einer Advisor-Domain -> Berater dieses Pakets, Probleme -> Monitor-Agent.",
+        "height": 360,
+        "width": 640,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        480,
+        -420
+      ],
+      "id": "8ab0e1da-cb24-55e8-82b5-b74288735d7b",
+      "name": "Doc Evaluate"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Sendefehler: Meldung geht nicht verloren**\n\nScheitert Send alerts, stellt Reset unsent (agent.fn_monitor_reset_unsent) alle in diesem Lauf ausgelösten Wächter wieder scharf und merkt Problem-Zeilen vor. Termine prüfen sofort wieder, Werte zum nächsten Prüftermin. Ein Termin länger als monitor.unsent_retry_days nach Fälligkeit bleibt ausgelöst (gave_up). Danach endet der Lauf als Fehler (Send failed), damit der Owner-Alarm wie gewohnt kommt. Die Meldung kommt mindestens einmal: Meldet Telegram einen Fehler trotz Zustellung, kann sie doppelt kommen. Außerhalb des Erinnerungs-Fensters geht sie ohne Ton raus (nur Wert-Wächter senden dann).",
+        "height": 320,
+        "width": 300,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        -420
+      ],
+      "id": "43ed02e7-d4f3-527c-b28a-fa9ef770e01b",
+      "name": "Doc Sendefehler"
+    },
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "chat_id"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -1100,
+        180
+      ],
+      "id": "0e5e7a97-5f3b-5f63-ba3a-59b1d6ff2453",
+      "name": "Test run"
+    },
+    {
+      "parameters": {
+        "content": "## Test\n**Test-Startpunkt (nur Tests)**\n\nZweiter Einstieg mit denselben Kanten wie der Zeitplan: der Test-Eingang core.cron_run.test_harness (nur auf Test-Instanzen) startet diesen Cron damit sofort (cron_text_test). Im Betrieb ungenutzt; nur aus n8n selbst erreichbar. Gebaut von Build-Workflow (build_helpers.ps1).",
+        "height": 220,
+        "width": 300,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1140,
+        300
+      ],
+      "id": "ac32eb58-4e18-5604-b9db-ef6610894a93",
+      "name": "Test run (Doc)"
+    }
+  ],
+  "connections": {
+    "Schedule (cron from config)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read feature flag",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Read feature flag": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Enabled?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Enabled?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Load model config",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Disabled",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Load model config": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Load due web triggers",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Load due web triggers": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Web items?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Web items?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Acquire web value",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Evaluate (atomic)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Acquire web value": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Shape web observations",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Shape web observations": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Collect observations",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Collect observations": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Evaluate (atomic)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Evaluate (atomic)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Anything to report?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Anything to report?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Build message",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Quiet run",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Build message": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send alerts",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send alerts": {
+      "main": [
+        [],
+        [
+          {
+            "index": 0,
+            "node": "Reset unsent",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Reset unsent": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send failed",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Test run": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read feature flag",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "Nd3UVmUTzTLOBeba"
+  }
 }

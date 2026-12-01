@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Capabilities-Katalog — baut die nutzerseitige /help-Uebersicht je Sprache. Dot-gesourct von build.ps1
 # (Generierung + -VerifyCatalog).
 #

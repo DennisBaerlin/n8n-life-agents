@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Gemeinsame Builder-Helper fuer das Trigger-Monitoring (agent.monitor_*):
 # Web-Beschaffung per Claude web_search (geteilter Baustein New-AnthropicMessagesNode) mit striktem
 # JSON-Vertrag + deterministischem Parse.

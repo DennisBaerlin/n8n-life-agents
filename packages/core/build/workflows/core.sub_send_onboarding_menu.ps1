@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope).
 #
 # --- core.sub_send_onboarding_menu -------
@@ -325,8 +325,6 @@ for (const P of PLANS) {
 const back_text = tx('core.onboarding.menu.btn_overview');
 return { json: { text: lines.join(NL), btn, abtn, next_text, next_cb, pbtn, pcb, back_text, area, chat_id: $('Start').item.json.chat_id } };
 '@
-    # PS-5.1 ConvertTo-Json kollabiert ein 1-Element-Array zum Objekt -> immer manuell klammern.
-    function ConvertTo-JsArray($objs) { $objs = @($objs); if ($objs.Count -eq 0) { return '[]' }; if ($objs.Count -eq 1) { return '[' + ($objs | ConvertTo-Json -Compress) + ']' }; return ($objs | ConvertTo-Json -Compress) }
     $secObjs  = @($SECTIONS | ForEach-Object { [ordered]@{ package = $_.package; key = $_.key; labelKey = $_.labelKey; groupKey = $_.groupKey; gates = [bool]$_.gates } })
     $areaObjs = @($OnboardingPackageOrder | ForEach-Object { [ordered]@{ package = $_.Package; groupKey = "$($_.Package).package.name" } })
     $buildJs = $buildJs.Replace('__SECTIONS_JSON__', (ConvertTo-JsArray $secObjs)).Replace('__AREAS_JSON__', (ConvertTo-JsArray $areaObjs)).Replace('__PLANS_JSON__', (ConvertTo-JsArray $PLANS))

@@ -55,7 +55,7 @@ $Weight = @{
     'release-images-test' = 16; 'ci-prek-shard-test' = 16; 'worktree-audit-test' = 15; 'session-status-hook-test' = 15; 'privacy-lint' = 15
     'post-merge-regenerate-test' = 15; 'docker-cleanup-test' = 15; 'contract-lint' = 15; 'ps-glue-lint-test' = 14; 'pre-push-check-test' = 14
     'derived-input-lint-test' = 14; 'config-fallback-lint' = 14; 'version-pin-lint-test' = 13; 'reset-dev-guard-test' = 13; 'release-notes-check-test' = 13
-    'ps51-env-test' = 13; 'lage-test' = 12; 'secret-stdin-test' = 11; 'locale-lint' = 10; 'dbtest-reuse-test' = 10; 'git-sandbox-test' = 9
+    'lage-test' = 12; 'secret-stdin-test' = 11; 'locale-lint' = 10; 'dbtest-reuse-test' = 10; 'git-sandbox-test' = 9
     'gate-wiring-lint-test' = 9; 'workflow-lint' = 8; 'doc-lint' = 8; 'comment-lint-test' = 8; 'secret-stdin-lint' = 7; 'ps-glue-lint' = 7
     'mock-lint' = 7; 'cron-toggle-lint-test' = 7; 'session-watch-test' = 6; 'role-test-lint' = 6; 'prop-test-lint-test' = 6; 'date-placeholder-test' = 6
     'config-catalog' = 6; 'test-stack-test' = 5; 'layout-lint-test' = 5; 'cron-toggle-lint' = 5

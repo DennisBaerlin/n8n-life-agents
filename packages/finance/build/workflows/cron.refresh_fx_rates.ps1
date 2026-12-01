@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.finance.cron_refresh_fx_rates -> Build-CronRefreshFxRates. Dot-gesourct von build.ps1.
 # Deterministisch, kein LLM. Drei Eingaenge: (a) Schedule (taeglich; Platzhalter, den der Installer beim Einspielen aus
 # core.config schedule.refresh_fx_rates einsetzt — scheduleTrigger liest seinen Plan nur beim Aktivieren), (b) n8nTrigger

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.career.sub_send_job_card -> Build-CareerSubSendJobCard. Dot-gesourct von build.ps1.
 #
 # --- agent.career.sub_send_job_card (Treffer-Karte des Job-Scans) -------

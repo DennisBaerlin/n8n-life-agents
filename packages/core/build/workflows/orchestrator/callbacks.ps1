@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Teil von Build-AgentOrchestrator (agent.orchestrator.ps1), dort per Dot-Sourcing im Funktions-Scope geladen: teilt dessen
 # Variablen ($tCb, $tO, New-OrchPg, Resolve-Id ...) und legt die Knoten des Callback-Teils an (Absender-Pruefung, feste Arme,
 # Registry-Ausgang, Lern-Knoepfe). Kein eigener Bauplan: liegt bewusst ausserhalb von build/workflows/*.ps1 (Discovery).

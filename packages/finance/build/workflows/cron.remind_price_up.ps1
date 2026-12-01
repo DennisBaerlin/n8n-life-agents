@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.finance.cron_remind_price_up -> Build-CronRemindPriceUp. Dot-gesourct von build.ps1.
 # Deterministisch, kein LLM. Was gemeldet wird, an wen, und das Merken entscheidet allein finance.fn_price_up_due; die Meldung
 # ist eine offene Frage (agent.chat_prompts, Art price_up), gesendet ueber denselben Baustein wie im Orchestrator.

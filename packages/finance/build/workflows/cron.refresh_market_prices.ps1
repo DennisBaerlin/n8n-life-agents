@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.finance.cron_refresh_market_prices -> Build-CronRefreshMarketPrices. Dot-gesourct von build.ps1.
 # Deterministisch, kein LLM. Vier Eingaenge (Nachholen wie cron_refresh_fx_rates): (a) Schedule (taeglich, Cron
 # aus core.config schedule.refresh_market_prices, beim Einspielen eingesetzt),

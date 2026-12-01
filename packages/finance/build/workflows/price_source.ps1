@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Kurs-Quelle einer Depot-Position: geteilte Bausteine fuer Kauf, Korrektur, Sparplan-
 # Ausfuehrung, Kurs-Symbol-Pruefung und die Kurs-Luecken-Erinnerung. Helper-Datei ohne Build-* (die Builder-Discovery
 # liefert hier 0 Builder); gelesen nur in Funktionskoerpern -> Ladereihenfolge egal.

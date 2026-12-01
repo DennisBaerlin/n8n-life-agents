@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.finance.cron_reconcile_accounts -> Build-CronReconcileAccounts. Dot-gesourct von build.ps1.
 # Deterministisch, kein LLM, kein Write: Monats-Check-Erinnerung. Schedule -> Konten mit Kontoauszug, deren
 # bestaetigter Stand den letzten Monat noch nicht abdeckt -> IF count>0 -> eine Telegram-Nachricht mit Anleitung.

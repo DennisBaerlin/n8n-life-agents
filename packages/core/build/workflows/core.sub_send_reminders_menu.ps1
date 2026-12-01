@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope).
 #
 # --- core.sub_send_reminders_menu -------
@@ -136,7 +136,6 @@ lines.push('', tx('core.reminders.window', { from: TX.win_from, until: TX.win_un
 if (owner) { lines.push(tx('core.reminders.monitor_note')); }
 return { json: { text: lines.join(NL), btn, cb, owner, pause_btn, pause_cb, chat_id: $('Start').item.json.chat_id } };
 '@
-    function ConvertTo-JsArray($objs) { $objs = @($objs); if ($objs.Count -eq 0) { return '[]' }; if ($objs.Count -eq 1) { return '[' + ($objs | ConvertTo-Json -Compress) + ']' }; return ($objs | ConvertTo-Json -Compress) }
     $buildJs = $buildJs.Replace('__ITEMS_JSON__', (ConvertTo-JsArray $ITEMS))
     $build = [ordered]@{
         parameters  = [ordered]@{ jsCode = $buildJs; mode = 'runOnceForEachItem' }

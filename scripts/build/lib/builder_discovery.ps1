@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # =====================================================================================================
 # builder_discovery.ps1 — findet die Workflow-Builder aller Pakete (keine zentrale Registry)
 #

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # =====================================================================================================
 # agent_cases.ps1 — findet die Agent-Test-Case-Dateien aller Pakete (keine Datei-Liste je Paket)
 #

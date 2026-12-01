@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (keine Build-*-Funktion; Muster cron.advisor_common.ps1). Teil des Orchestrators
 # (agent.orchestrator.ps1), ausgelagert, damit dessen Datei unter ihrer Groessen-Decke bleibt.
 # New-OrchListRoute -- Knopf „Als Text zeigen“ / „Alles als Text-Liste“ (list:<package>:<list>) unter Listen-Bildern.

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope).
 # agent.finance.tool_send_recurring_suggestions: schickt je offenem, noch nicht gesendetem Dauerauftrags-Vorschlag des Chats
 # eine Nachricht mit [Uebernehmen] [Nicht uebernehmen] (Analog tool_send_bank_todos); ab 2 Vorschlaegen stattdessen eine offene Frage

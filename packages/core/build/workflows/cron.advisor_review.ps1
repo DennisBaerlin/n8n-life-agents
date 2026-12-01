@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.advisor.cron_review -> Build-CronAdvisorReview. Dot-gesourct von build.ps1.
 # Quartalsweiser Voll-Review der generischen Core-Advisor-Engine (schedule.plan_review, beim Einspielen aus core.config eingesetzt).
 # Iteriert core.advisors und schickt je Advisor den unbedingten Voll-Digest (kein Latch, periodischer

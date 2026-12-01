@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.guide -> Build-AgentGuide. Dot-gesourct von build.ps1.
 # Clone-and-Trim des Advisor-Templates, bewusst keine Factory.
 # Der Guide ist Help + Core-Onboarding: er erfasst die Haushalts-Fakten und zeigt auf die naechsten

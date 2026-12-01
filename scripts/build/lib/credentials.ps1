@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # =====================================================================================================
 # credentials.ps1 — Paket-Credential-Deskriptoren aus den Manifesten (die Engine kennt kein Paket)
 #

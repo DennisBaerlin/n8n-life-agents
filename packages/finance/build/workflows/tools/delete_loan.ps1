@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope).
 
 # --- tool_delete_loan (Kredit-Fehlanlage loeschen: Hard-DELETE, Inverse von create_loan) ---

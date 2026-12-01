@@ -131,8 +131,8 @@ pub trait Host {
     /// Rückwärts-Namensauflösung (PTR) von `ip` direkt bei `server` (dem Router), eine UDP-Anfrage (`dns.rs`).
     fn dns_ptr(&self, server: std::net::SocketAddr, ip: std::net::Ipv4Addr, timeout: std::time::Duration) -> Option<String>;
 
-    // Windows-Funktionen direkt, ohne PowerShell (Familien haben kein pwsh, Windows PowerShell 5.1 nutzt das Projekt
-    // entfernt). Echte Umsetzung in `win.rs`; auf anderen Systemen `Err`/`None`.
+    // Windows-Funktionen direkt, ohne PowerShell (Familien haben kein pwsh). Echte Umsetzung in `win.rs`; auf anderen
+    // Systemen `Err`/`None`.
 
     /// `program` mit Benutzerkontensteuerung starten und auf das Ende warten. `params` ist die fertige, gequotete
     /// Argument-Zeile (`admin::win_admin_params`).

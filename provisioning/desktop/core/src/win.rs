@@ -222,11 +222,17 @@ pub fn clipboard_set_secret(text: &str) -> Result<(), String> {
     // SAFETY: Zwischenablage ist von diesem Faden mit eigenem Besitzer-Fenster geöffnet
     // (https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-emptyclipboard).
     unsafe { EmptyClipboard() }.map_err(|e| format!("EmptyClipboard: {e}"))?;
-    put(&open, u32::from(CF_UNICODETEXT.0), &bytes)?;
-    for id in formats {
-        put(&open, id, &0u32.to_le_bytes())?;
+    // Markierungen vor dem Text, und bei jedem Fehler wieder leeren: Nie bleibt der Schlüssel ohne Markierung stehen
+    // (sichtbar für Verlauf und Abgleich), auch nicht, wenn erst ein späteres Format scheitert.
+    let filled = formats
+        .iter()
+        .try_for_each(|id| put(&open, *id, &0u32.to_le_bytes()))
+        .and_then(|()| put(&open, u32::from(CF_UNICODETEXT.0), &bytes));
+    if filled.is_err() {
+        // SAFETY: wie oben, Zwischenablage noch offen.
+        let _ = unsafe { EmptyClipboard() };
     }
-    Ok(())
+    filled
 }
 
 /// Zwischenablage leeren, wenn dort noch genau `text` steht. Fremder Inhalt bleibt unberührt; die gelesene Kopie wird
@@ -363,7 +369,8 @@ unsafe fn ipv4_of(sa: &windows::Win32::Networking::WinSock::SOCKET_ADDRESS) -> O
 }
 
 /// Erster aktiver Adapter mit IPv4-Standard-Gateway: eigene Adresse und Router.
-/// 15-KB-Puffer, bei ERROR_BUFFER_OVERFLOW mit der gemeldeten Größe noch einmal
+/// 15-KB-Puffer, bei ERROR_BUFFER_OVERFLOW mit der gemeldeten Größe erneut, höchstens dreimal (die Liste kann zwischen den
+/// Aufrufen wachsen)
 /// (https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getadaptersaddresses).
 pub fn default_route() -> Option<(Ipv4Addr, Ipv4Addr)> {
     use windows::Win32::NetworkManagement::IpHelper::{
@@ -552,7 +559,7 @@ fn system_query(drive: &str) -> Option<WinSystem> {
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// Tests gegen das echte Windows (laufen nur dort: CI-Zweig windows-latest)
+// Tests gegen das echte Windows (nur dort übersetzt; die Zwischenablage nur mit `CI`)
 // ---------------------------------------------------------------------------------------------------------
 
 #[cfg(test)]
@@ -650,7 +657,7 @@ mod tests {
         assert!(s.build >= 10_000 && s.ram > 0 && !s.caption.is_empty(), "build {} ram {}", s.build, s.ram);
         let lang = ui_language().expect("Sprache");
         assert!(lang.len() >= 2 && lang.chars().take(2).all(|c| c.is_ascii_lowercase()), "Form der Sprache");
+        assert!(default_route().is_some(), "aktiver Adapter mit IPv4-Router");
         let _ = user_fullname();
-        let _ = default_route();
     }
 }

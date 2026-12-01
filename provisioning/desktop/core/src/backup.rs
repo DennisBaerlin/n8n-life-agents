@@ -30,12 +30,6 @@ pub fn token_ok(s: &str) -> bool {
         && s[6..].bytes().all(|b| b.is_ascii_digit() || (b.is_ascii_lowercase() && !matches!(b, b'i' | b'l' | b'o' | b'u')))
 }
 
-// Zwischenablage mit Schutz-Markierung. Der Wert geht nie in eine Befehlszeile (die Prozessliste ist für andere Programme
-// lesbar): auf dem Mac über stdin an osascript, unter Windows direkt über die Windows-Funktionen (`host::Host`).
-// macOS: prepareForNewContentsWithOptions(1) = NSPasteboardContentsCurrentHostOnly, nur dieser Mac, kein Abgleich per
-// Handoff/Universal Clipboard (https://developer.apple.com/documentation/appkit/nspasteboard/contentsoptions/currenthostonly);
-// dazu der Typ org.nspasteboard.ConcealedType (https://nspasteboard.org/), an den sich Verlaufs-Werkzeuge und
-// Passwort-Manager halten (eine Absprache unter Programmen, keine Sperre des Systems).
 // Windows: die drei Formate gegen Verlauf und Abgleich auf andere Geräte, je 10 Versuche im Abstand von 100 ms, weil ein
 // anderes Programm die Zwischenablage kurz sperren kann (`win::clipboard_set_secret`). Ohne Desktop-Sitzung (Dienst,
 // Fernzugriff ohne Fenster) scheitert jeder Zugriff → KIT_CLIPBOARD.
@@ -43,6 +37,13 @@ pub const WIN_PROTECT_FORMATS: [&str; 3] =
     ["ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"];
 pub const WIN_CLIP_TRIES: u32 = 10;
 pub const WIN_CLIP_WAIT_MS: u64 = 100;
+
+// Zwischenablage mit Schutz-Markierung. Der Wert geht nie in eine Befehlszeile (die Prozessliste ist für andere Programme
+// lesbar): auf dem Mac über stdin an osascript, unter Windows direkt über die Windows-Funktionen (`host::Host`).
+// macOS: prepareForNewContentsWithOptions(1) = NSPasteboardContentsCurrentHostOnly, nur dieser Mac, kein Abgleich per
+// Handoff/Universal Clipboard (https://developer.apple.com/documentation/appkit/nspasteboard/contentsoptions/currenthostonly);
+// dazu der Typ org.nspasteboard.ConcealedType (https://nspasteboard.org/), an den sich Verlaufs-Werkzeuge und
+// Passwort-Manager halten (eine Absprache unter Programmen, keine Sperre des Systems).
 const MAC_SET: &str = "ObjC.import('AppKit');\
 var d=$.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;\
 var s=$.NSString.alloc.initWithDataEncoding(d,$.NSUTF8StringEncoding).js.trim();\

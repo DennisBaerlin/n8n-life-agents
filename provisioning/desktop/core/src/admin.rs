@@ -134,8 +134,10 @@ mod tests {
         assert_eq!(run_mac_admin(&h, shell), Err(AdminError::Cancelled));
     }
 
+    /// Abbruch im UAC-Dialog ist kein Fehler. Erkannt wird er in `win::run_elevated` am Code ERROR_CANCELLED; den echten
+    /// Dialog löst kein Test aus (Handliste).
     #[test]
-    fn windows_cancel_is_detected_by_code_not_language() {
+    fn windows_cancel_is_not_an_error() {
         let exe = "D:\\x.exe";
         let h = FakeHost::windows().on_elevated(exe, "", Elevated::Cancelled);
         assert_eq!(run_win_admin(&h, exe, &[]), Err(AdminError::Cancelled));

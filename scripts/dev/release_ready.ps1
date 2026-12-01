@@ -2,7 +2,7 @@
 # release_ready.ps1 -- Waechter der Leitung gegen Zurueckhalten (eingeblendet bei jedem Zug der Leit-Session):
 #   Release bereit: Ist seit dem letzten Tag Nutzer-Sichtbares auf dem Integrations-Branch, alles davon vom Owner abgenommen
 #     (Vermerk abnahme) und sind ci, free-gates und genericity auf dessen Kopf gruen, sagt er "Release bereit: <Umfang> - dem
-#     Owner rc vorschlagen", bis ein neuer Tag existiert. Unterbau-Aenderungen loesen ihn nie aus und halten ihn nie auf
+#     Owner das Release vorschlagen", bis ein neuer Tag existiert. Unterbau-Aenderungen loesen ihn nie aus und halten ihn nie auf
 #     (Urteil: scripts/lib/release_ready.ps1, Pfadliste Test-UiSurfacePath wie die Abnahme-Sperre).
 #   Push-bereit: je lokalem Branch, dessen Kopf origin nicht kennt und dessen Datenschutz-Stempel fuer sein eigenes Ziel gilt
 #     (scripts/privacy_outgoing.ps1 -Check), eine Zeile "Push-bereit, noch nicht auf origin: <branch> @ <hash>".

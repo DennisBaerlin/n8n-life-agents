@@ -8,6 +8,7 @@
 --   (1) Jede View, die Kontonamen weitergibt (Spalten-Abhaengigkeit auf finance.accounts.name, auch ueber andere Views),
 --       liefert mindestens eine Kanarien-Zeile (Abdeckungs-Riegel: neue View ohne Fixture = rot) und besteht Regel R.
 --   (2) Die Anzeige-fns (Listen-Karten, Berater, Hinweise, Ablehnungstexte) bestehen Regel R.
+--   (3) Monats-Check-Kette, Bank-Datei und Ersteinrichtung bestehen Regel R (eigene Konten mit Bank-Profil).
 -- Mini-App-Bildschirme (fn_app_screen_*) folgen mit eigenem Plan und stehen hier noch nicht.
 BEGIN;
 \ir ../../util/util_app_household.sql
@@ -15,6 +16,18 @@ BEGIN;
 CREATE TEMP TABLE canary (name text, label text, emoji text) ON COMMIT DROP;
 
 -- Anzahl nicht ueberlappender Vorkommen von p_sub in p_s
+CREATE FUNCTION pg_temp.n26(p_d date, p_partner text, p_amt text)
+RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+    SELECT jsonb_build_array(p_d::text, p_d::text, p_partner, '', 'Presentment', '', 'Hauptkonto', p_amt, '', '', '');
+$$;
+CREATE FUNCTION pg_temp.tr_buy(p_d date, p_sh text, p_amt text, p_id text) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+    SELECT jsonb_build_array(p_d::text || 'T10:00:00Z', p_d::text, 'DEFAULT', 'TRADING', 'BUY', 'FUND', 'Muster ETF', 'IE00KANARIE2',
+                             p_sh, '', p_amt, '', '', 'EUR', '', '', '', '', p_id, '', '', '', '');
+$$;
+CREATE FUNCTION pg_temp.bd(p_d date, p_in text, p_bal text) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+    SELECT jsonb_build_array(to_char(p_d, 'FMMM/FMDD/YYYY'), 'Go & Grow returns', p_in, '', p_bal);
+$$;
+
 CREATE FUNCTION pg_temp.cnt(p_s text, p_sub text) RETURNS int LANGUAGE sql IMMUTABLE AS $$
     SELECT CASE WHEN p_s IS NULL OR p_sub = '' THEN 0
                 ELSE (length(p_s) - length(replace(p_s, p_sub, ''))) / length(p_sub) END;
@@ -200,12 +213,98 @@ BEGIN
   PERFORM pg_temp.check('fn_advisor_review', to_jsonb(finance.fn_advisor_review('finance')));
 END $$;
 
+-- (3) Monats-Check-Kette, Bank-Datei, Ersteinrichtung
+DO $$
+DECLARE
+  t       date := core.fn_today();
+  ps      date := date_trunc('month', core.fn_today() - 45)::date;
+  pe      date := (date_trunc('month', core.fn_today() - 45) + interval '1 month - 1 day')::date;
+  v_iban  text := 'DE66500105174400000002';
+  v_n26h  jsonb := '["Booking Date","Value Date","Partner Name","Partner Iban","Type","Payment Reference","Account Name","Amount (EUR)","Original Amount","Original Currency","Exchange Rate"]';
+  v_trh   jsonb := '["datetime","date","account_type","category","type","asset_class","name","symbol","shares","price","amount","fee","tax","currency","original_amount","original_currency","fx_rate","description","transaction_id","counterparty_name","counterparty_iban","payment_reference","mcc_code"]';
+  v_n1 int; v_n2 int; v_kasse int; v_hdepot int; v_zins int;
+  v_n26 jsonb; v_tr jsonb; v_bd jsonb; v_p jsonb; r jsonb;
+BEGIN
+  -- nur die Konten dieses Blocks tragen ein Export-Profil
+  UPDATE finance.accounts SET status = 'closed' WHERE finance.fn_bank_export_account_profile(id) IS NOT NULL;
+  v_n1 := (finance.fn_create_account(jsonb_build_object('name', 'Kanarie Nordkonto', 'account_type', 'cash', 'currency', 'EUR',
+             'bank', 'N26', 'opening_balance', 1000, 'opening_balance_date', (t - 30)::text))->>'account_id')::int;
+  v_n2 := (finance.fn_create_account(jsonb_build_object('name', 'Kanarie Nebenkonto', 'account_type', 'cash', 'currency', 'EUR',
+             'bank', 'N26', 'account_number', v_iban, 'opening_balance', 50, 'opening_balance_date', (t - 30)::text))->>'account_id')::int;
+  v_kasse := (finance.fn_create_account(jsonb_build_object('name', 'Kanarie Handelskasse', 'account_type', 'cash', 'currency', 'EUR',
+             'bank', 'Trade Republic', 'opening_balance', 1000, 'opening_balance_date', (t - 20)::text))->>'account_id')::int;
+  v_hdepot := (finance.fn_create_account(jsonb_build_object('name', 'Kanarie Handelsdepot', 'account_type', 'stocks_depot',
+             'currency', 'EUR', 'settlement_id', v_kasse))->>'account_id')::int;
+  v_zins := (finance.fn_create_account(jsonb_build_object('name', 'Kanarie Zinstopf', 'account_type', 'p2p', 'bank', 'Bondora',
+             'currency', 'EUR', 'opening_balance', 105))->>'account_id')::int;
+  UPDATE finance.accounts a SET emoji = e.emoji
+    FROM (VALUES (v_n1, '💎'), (v_n2, '🌴'), (v_kasse, '🎯'), (v_hdepot, '🚗'), (v_zins, '🎁')) e(id, emoji) WHERE a.id = e.id;
+  INSERT INTO canary
+    SELECT a.name, finance.fn_account_label(a.emoji, a.account_type, a.name), finance.fn_account_emoji(a.emoji, a.account_type)
+      FROM finance.accounts a WHERE a.id IN (v_n1, v_n2, v_kasse, v_hdepot, v_zins);
+
+  -- Auszug mit Uebertrag auf das zweite eigene Konto
+  v_p := jsonb_build_object('account_name', 'Kanarie Nordkonto', 'currency', 'EUR', 'period_start', (t - 20)::text,
+           'period_end', (t - 5)::text, 'opening_balance', 1000, 'closing_balance', 900, 'lines', jsonb_build_array(
+             jsonb_build_object('date', (t - 10)::text, 'amount', -100, 'counterparty', 'Eigener Name', 'counterparty_iban', v_iban)));
+  PERFORM pg_temp.check('fn_statement_match', finance.fn_statement_match(v_n1, t - 21, t - 5, v_p->'lines'));
+  r := finance.fn_statement_prepare(v_p);
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Vorschau: %', r; END IF;
+  PERFORM pg_temp.check('fn_statement_prepare', r);
+  r := finance.fn_apply_bank_statement(v_p || jsonb_build_object('fingerprint', r->>'fingerprint'));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Buchen: %', r; END IF;
+  PERFORM pg_temp.check('fn_apply_bank_statement', r);
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_n2, 77, t - 8, 'other');
+  PERFORM pg_temp.check('fn_statement_diff_candidates', finance.fn_statement_diff_candidates(v_n1,
+            '[{"for": "difference", "amount": -77}]'::jsonb, t - 20, t - 5));
+  -- Gegenkonto spaeter abgeglichen -> der Void lehnt ab und nennt es
+  UPDATE finance.accounts SET last_reconciled_at = t - 5 WHERE id = v_n2;
+  r := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_n1));
+  IF r->>'code' IS DISTINCT FROM 'partner_reconciled' THEN RAISE EXCEPTION 'SETUP Void: %', r; END IF;
+  PERFORM pg_temp.check('fn_void_bank_statement', r);
+
+  -- Bank-Datei: zwei Konten derselben Bank -> Kandidaten, mit Name -> das Konto
+  v_n26 := jsonb_build_object('rows', jsonb_build_array(v_n26h, pg_temp.n26(t - 4, 'Kiosk Test', '-3.50')));
+  PERFORM pg_temp.check('fn_bank_export_facts Auswahl', finance.fn_bank_export_facts(jsonb_build_object('table', v_n26)));
+  PERFORM pg_temp.check('fn_bank_export_resolve_account Auswahl', finance.fn_bank_export_resolve_account(NULL, 'n26_v1', '["EUR"]'));
+  PERFORM pg_temp.check('fn_bank_export_resolve_account falsche Bank',
+            finance.fn_bank_export_resolve_account('Kanarie Zinstopf', 'n26_v1', '["EUR"]'));
+  PERFORM pg_temp.check('fn_bank_export_load',
+            finance.fn_bank_export_load(jsonb_build_object('account_name', 'Kanarie Nordkonto', 'table', v_n26)));
+
+  -- Bestandsuebernahme -> Einzelkaeufe, einer davon nach dem Kontostart
+  r := finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed', true, 'depot_id', v_hdepot, 'settlement_id', v_kasse,
+         'isin', 'IE00KANARIE2', 'symbol', 'MUS', 'name', 'Muster ETF', 'shares', 10, 'price_per_share', 25, 'order_fee', 0,
+         'transaction_date', (t - 5)::text, 'existing_position', true));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Uebernahme: %', r; END IF;
+  v_tr := jsonb_build_object('rows', jsonb_build_array(v_trh, pg_temp.tr_buy(t - 40, '7.0000000000', '-175.00', 'k-01'),
+            pg_temp.tr_buy(t - 8, '3.0000000000', '-75.00', 'k-02')));
+  r := finance.fn_replace_takeover_with_lots(jsonb_build_object('account_name', 'Kanarie Handelskasse', 'table', v_tr));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Einzelkaeufe: %', r; END IF;
+  PERFORM pg_temp.check('fn_replace_takeover_with_lots', r);
+
+  -- Datei mit gedrucktem Stand, Konto zu spaet angelegt -> Kontostart verschieben
+  v_bd := jsonb_build_object('rows', jsonb_build_array(
+        jsonb_build_array('Test Person', '', '', 'Summary', ''),
+        jsonb_build_array(to_char(ps, 'FMMM/FMDD/YYYY') || '-' || to_char(pe, 'FMMM/FMDD/YYYY'), '', '', 'Opening', '100'),
+        jsonb_build_array('', '', '', 'Payments in', '5'),
+        jsonb_build_array('', '', '', 'Payments out', '0'),
+        jsonb_build_array('', '', '', 'Closing', '105'),
+        jsonb_build_array(), jsonb_build_array('All Goals'),
+        jsonb_build_array('Date', 'Payment type', 'In', 'Out', 'Balance'),
+        pg_temp.bd(ps, '2', '102'), pg_temp.bd(ps + 3, '3', '105')));
+  PERFORM pg_temp.check('fn_setup_reanchor_plan', finance.fn_setup_reanchor_plan(v_zins, finance.fn_bank_export_normalize(v_bd)));
+  r := finance.fn_setup_begin(jsonb_build_object('chat_id', 'canary', 'file_id', 'f1', 'table', v_bd));
+  IF r->>'phase' IS DISTINCT FROM 'reanchor' THEN RAISE EXCEPTION 'SETUP Ersteinrichtung: %', r; END IF;
+  PERFORM pg_temp.check('fn_setup_next', finance.fn_setup_next(jsonb_build_object('chat_id', 'canary', 'table', v_bd)));
+END $$;
+
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM canary_fail) THEN
     RAISE EXCEPTION 'FAIL [Konto ohne Zeichen] %', (SELECT string_agg(what, ' || ' ORDER BY what) FROM canary_fail);
   END IF;
-  RAISE NOTICE 'PASS [2] Views und Anzeige-fns nennen Konten mit Zeichen';
+  RAISE NOTICE 'PASS [2][3] Views und Anzeige-fns nennen Konten mit Zeichen';
 END $$;
 
 ROLLBACK;

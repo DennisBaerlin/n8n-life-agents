@@ -626,7 +626,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ci_download_lint.ps1
         pass_filenames: false
-        files: ^(\.github/|scripts/ci/|scripts/ci_[^/]*\.ps1$|tests/install/|scripts/lib/(ci_workflow|gate_timing)\.ps1$)
+        files: ^(\.github/|scripts/|tests/install/)
 
       - id: ci-download-lint-test
         priority: 10

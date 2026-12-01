@@ -129,7 +129,10 @@ return [{ json: { png } }];
     $clearStale = New-TelegramEditMessageNode 'Clear stale buttons' @(1980, -40) -ChatIdExpr $chat -MessageIdExpr '={{ $json.message_id }}' `
         -TextExpr '={{ $json.html }}'
     # sent = Telegram hat die Nachricht angenommen (message_id da), nicht nur geplant: sonst sendet der Orchestrator den festen Hinweis.
-    $result = Build-Set 'Result' @(2200, 0) @( ,@('sent', "={{ `$('Record message').isExecuted && !!((`$('Record message').first().json || {}).message_id) }}", 'boolean') )
+    # prompt_id = die gesendete Frage (ein Aufrufer, der eine bestimmte Frage angelegt hat, prueft damit, ob genau sie hinausging).
+    $result = Build-Set 'Result' @(2200, 0) @(
+        ,@('sent', "={{ `$('Record message').isExecuted && !!((`$('Record message').first().json || {}).message_id) }}", 'boolean')
+        ,@('prompt_id', "={{ `$('Record message').isExecuted && `$('Build prompt').first().json.id ? String(`$('Build prompt').first().json.id) : '' }}", 'string') )
     $result['executeOnce'] = $true
 
     $sticky = Build-Sticky 'Überblick' @(-1140, -500) -Header 'Ablauf' 'Offene Frage: Karte senden' `

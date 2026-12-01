@@ -118,7 +118,7 @@
                   {
                       "parameters":  {
                                          "operation":  "executeQuery",
-                                         "query":  "=WITH adv AS (\n  SELECT a.domain, a.plan_context, COALESCE(cs.scope, \u0027household\u0027) AS scope\n  FROM core.advisors a\n  LEFT JOIN core.context_scopes cs ON cs.context_name = a.plan_context\n  WHERE NOT a.own_review_cron\n),\npids AS (\n  SELECT a.domain, p.person_id,\n         (SELECT split_part(ap.full_name, \u0027 \u0027, 1) FROM agent.persons ap WHERE ap.person_id = p.person_id) AS person_name\n  FROM adv a\n  CROSS JOIN LATERAL (\n    SELECT person_id FROM agent.fn_context_persons(a.plan_context) WHERE a.scope = \u0027per_user\u0027\n    UNION ALL\n    SELECT NULL::text WHERE a.scope \u003c\u003e \u0027per_user\u0027\n  ) p\n),\nev AS MATERIALIZED (\n  SELECT domain, person_name, core.fn_advisor_review_evaluate(domain, person_id, \u0027{}\u0027::jsonb) AS r FROM pids\n),\nagg AS (\n  SELECT COALESCE(jsonb_agg(al || jsonb_build_object(\u0027person_name\u0027, ev.person_name, \u0027domain\u0027, ev.domain)), \u0027[]\u0027::jsonb) AS alerts,\n         COALESCE(bool_or((ev.r-\u003e\u003e\u0027first_run\u0027)::boolean), false) AS first_run\n  FROM ev CROSS JOIN LATERAL jsonb_array_elements(ev.r-\u003e\u0027alerts\u0027) al\n),\ncap AS MATERIALIZED (\n  SELECT core.fn_advisor_alerts_cap(agg.alerts, agg.first_run) AS c, agg.first_run FROM agg\n)\nSELECT (cap.c-\u003e\u0027alerts\u0027)::text AS alerts, cap.first_run, (cap.c-\u003e\u0027more_line\u0027)::text AS more_line,\n       core.fn_ui_texts_for(jsonb_build_object(\u0027keys\u0027, to_jsonb(ARRAY[\u0027core.advisor.drift_title\u0027,\u0027core.advisor.first_run_intro\u0027,\u0027core.advisor.drift_cta\u0027,\u0027core.advisor.btn_what_now\u0027,\u0027core.advisor.footer_off\u0027,\u0027core.advisor.btn_off\u0027,\u0027core.fmt.empty\u0027,\u0027core.fmt.default_suffix\u0027,\u0027core.fmt.yes\u0027,\u0027core.fmt.no\u0027,\u0027core.fmt.removed\u0027]::text[]), \u0027doc\u0027, cap.c))::text AS ui\nFROM cap;",
+                                         "query":  "=WITH adv AS (\n  SELECT a.domain, a.plan_context, COALESCE(cs.scope, \u0027household\u0027) AS scope\n  FROM core.advisors a\n  LEFT JOIN core.context_scopes cs ON cs.context_name = a.plan_context\n  WHERE NOT a.own_review_cron\n),\npids AS (\n  SELECT a.domain, p.person_id,\n         (SELECT split_part(ap.full_name, \u0027 \u0027, 1) FROM agent.persons ap WHERE ap.person_id = p.person_id) AS person_name\n  FROM adv a\n  CROSS JOIN LATERAL (\n    SELECT person_id FROM agent.fn_context_persons(a.plan_context) WHERE a.scope = \u0027per_user\u0027\n    UNION ALL\n    SELECT NULL::text WHERE a.scope \u003c\u003e \u0027per_user\u0027\n  ) p\n),\nev AS MATERIALIZED (\n  SELECT domain, person_name, core.fn_advisor_review_evaluate(domain, person_id, \u0027{}\u0027::jsonb) AS r FROM pids\n),\nagg AS (\n  SELECT COALESCE(jsonb_agg(al || jsonb_build_object(\u0027person_name\u0027, ev.person_name, \u0027domain\u0027, ev.domain)), \u0027[]\u0027::jsonb) AS alerts,\n         COALESCE(bool_or((ev.r-\u003e\u003e\u0027first_run\u0027)::boolean), false) AS first_run\n  FROM ev CROSS JOIN LATERAL jsonb_array_elements(ev.r-\u003e\u0027alerts\u0027) al\n),\nsp AS MATERIALIZED (\n  SELECT core.fn_advisor_alert_prompts(agg.alerts, agg.first_run) AS s, agg.first_run FROM agg\n),\ncap AS MATERIALIZED (\n  SELECT core.fn_advisor_alerts_cap(sp.s-\u003e\u0027alerts\u0027, sp.first_run) AS c, sp.first_run, sp.s-\u003e\u0027prompts\u0027 AS prompts FROM sp\n)\nSELECT (cap.c-\u003e\u0027alerts\u0027)::text AS alerts, cap.first_run, (cap.c-\u003e\u0027more_line\u0027)::text AS more_line, cap.prompts::text AS prompts,\n       core.fn_ui_texts_for(jsonb_build_object(\u0027keys\u0027, to_jsonb(ARRAY[\u0027core.advisor.drift_title\u0027,\u0027core.advisor.first_run_intro\u0027,\u0027core.advisor.drift_cta\u0027,\u0027core.advisor.btn_what_now\u0027,\u0027core.advisor.footer_off\u0027,\u0027core.advisor.btn_off\u0027,\u0027core.fmt.empty\u0027,\u0027core.fmt.default_suffix\u0027,\u0027core.fmt.yes\u0027,\u0027core.fmt.no\u0027,\u0027core.fmt.removed\u0027]::text[]), \u0027doc\u0027, cap.c))::text AS ui\nFROM cap;",
                                          "options":  {
 
                                                      }
@@ -197,6 +197,120 @@
                                    ],
                       "id":  "42c3ee32-a886-504d-bedd-12e24b019de9",
                       "name":  "Quiet run"
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "let list = [];\ntry { list = JSON.parse($(\u0027Evaluate advisors\u0027).first().json.prompts || \u0027[]\u0027); } catch (e) { list = []; }\nreturn (Array.isArray(list) ? list : []).filter((p) =\u003e p \u0026\u0026 p.chat_id \u0026\u0026 p.prompt_id)\n  .map((p) =\u003e ({ json: { chat_id: String(p.chat_id), prompt_id: String(p.prompt_id), note_msg: Array.isArray(p.note_msg) ? p.note_msg : [] } }));"
+                                     },
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       -220,
+                                       -260
+                                   ],
+                      "id":  "b95f04cd-6176-56c4-b1a2-3e9f9200926d",
+                      "name":  "Split alert prompts"
+                  },
+                  {
+                      "parameters":  {
+                                         "workflowId":  {
+                                                            "__rl":  true,
+                                                            "value":  "valhVZaTzkBASO2J",
+                                                            "mode":  "list",
+                                                            "cachedResultUrl":  "/workflow/valhVZaTzkBASO2J",
+                                                            "cachedResultName":  "core.sub_send_chat_prompt"
+                                                        },
+                                         "workflowInputs":  {
+                                                                "mappingMode":  "defineBelow",
+                                                                "value":  {
+                                                                              "chat_id":  "={{ $json.chat_id }}",
+                                                                              "replied":  "false",
+                                                                              "run_started_at":  "",
+                                                                              "send_next":  "true",
+                                                                              "note_text":  "",
+                                                                              "choice_json":  "",
+                                                                              "agent":  ""
+                                                                          },
+                                                                "matchingColumns":  [
+
+                                                                                    ],
+                                                                "schema":  [
+
+                                                                           ],
+                                                                "attemptToConvertTypes":  false,
+                                                                "convertFieldsToString":  true
+                                                            },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.executeWorkflow",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       0,
+                                       -260
+                                   ],
+                      "id":  "12e038b5-e583-5a53-a9fd-e9221034d40d",
+                      "name":  "Send alert prompt",
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "2b3b0bf1-9b18-53ec-9daf-567671a07209",
+                                                                                   "leftValue":  "={{ $json.sent === true \u0026\u0026 String($json.prompt_id || \u0027\u0027) === String($(\u0027Split alert prompts\u0027).item.json.prompt_id) }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       220,
+                                       -260
+                                   ],
+                      "id":  "d6898771-38a7-52df-8cf5-3d2089e6ad99",
+                      "name":  "Alert prompt sent?"
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "executeQuery",
+                                         "query":  "=WITH t AS (SELECT ($1::jsonb)-\u003e\u003e\u0027chat_id\u0027 AS chat_id, c.agent FROM agent.chat_prompts c WHERE c.id = (($1::jsonb)-\u003e\u003e\u0027prompt_id\u0027)::bigint) SELECT agent.fn_note_proactive_turn(jsonb_build_object(\u0027chat_id\u0027, t.chat_id, \u0027agent\u0027, t.agent, \u0027msg\u0027, ($1::jsonb)-\u003e\u0027msg\u0027)) AS a, agent.fn_note_proactive_turn(jsonb_build_object(\u0027chat_id\u0027, t.chat_id, \u0027agent\u0027, \u0027orchestrator\u0027, \u0027via\u0027, t.agent, \u0027msg\u0027, ($1::jsonb)-\u003e\u0027msg\u0027)) AS b FROM t;",
+                                         "options":  {
+                                                         "queryReplacement":  "={{ JSON.stringify({ chat_id: $(\u0027Split alert prompts\u0027).item.json.chat_id, prompt_id: $(\u0027Split alert prompts\u0027).item.json.prompt_id, msg: $(\u0027Split alert prompts\u0027).item.json.note_msg }) }}"
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.postgres",
+                      "typeVersion":  2.6,
+                      "position":  [
+                                       440,
+                                       -260
+                                   ],
+                      "id":  "a47f2833-6e8c-532f-8f51-81f5dbb65a75",
+                      "name":  "Note alert prompt",
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "postgres":  {
+                                                           "id":  "__CRED_POSTGRES_WRITE__",
+                                                           "name":  "Postgres account"
+                                                       }
+                                      }
                   },
                   {
                       "parameters":  {
@@ -464,7 +578,7 @@
                   },
                   {
                       "parameters":  {
-                                         "content":  "## DB-Automatik\n**Generische Core-Advisor-Engine (Latch entscheidet DB, LLM nur Phrasing)**\n\nTäglicher Drift-Wächter (schedule.drift_check 10:00, aus core.config, änderbar per lifeagents config set). Iteriert core.advisors, rechnet Soll-Ist-Drift + Staleness, LATCHT (geteilte core.notification_state, source=advisor:domain): nur eine NEU gebreachte Metrik schickt -\u003e stiller Lauf = keine Message (kein Tages-Spam), Re-Arm wenn wieder im Band. F9-Gate (Cron on?): core.fn_package_active(core) AND core.fn_config_get(core,cron_enable,drift_check)=true (DB entscheidet, fail-closed; default false = opt-in bis ein Plan publiziert ist). Grenze je Nachricht über core.fn_advisor_alerts_cap: höchstens 5 Punkte, beim ersten Lauf 3 mit eigenem Titel; Gekürztes verliert seinen Merker und kommt an den Folgetagen, das Wichtigste zuerst. Was der Owner beim Eintragen schon gehört hat (told_keys), meldet der Wächter nicht. Build message rendert die paket-gelieferte alert.msg-Struktur in Owner-Sprache (geteilter Renderer, Zahlen per Intl; Texte aus derselben Anweisung wie der Latch); Phrase formuliert in dieser Sprache um (model.advisor_review, jede Zahl wörtlich), onError continue -\u003e deterministischer Fallback. Der Knopf core.advisor.btn_what_now startet den Berater der Domäne des ersten Punkts (plan:drift); Note turn trägt die Meldung ins Gedächtnis ein. WS-3 Phase A: der Send trägt einen Abschalten-Inline-Button (callback_data cron_off:drift_check) -\u003e der Owner schaltet diesen Wächter-Cron per Tipp ab (Orchestrator-Callback -\u003e core.fn_set_cron_enable, core.config cron_enable); Re-Aktivieren per /reminders (Roter Faden Paket B). Tagesbudget: Die Evaluate-fn belegt den Slot des Owners, bevor sie Merker setzt; ohne Platz bleibt der Lauf still (deferred) und meldet an einem späteren Tag.",
+                                         "content":  "## DB-Automatik\n**Generische Core-Advisor-Engine (Latch entscheidet DB, LLM nur Phrasing)**\n\nTäglicher Drift-Wächter (schedule.drift_check 10:00, aus core.config, änderbar per lifeagents config set). Iteriert core.advisors, rechnet Soll-Ist-Drift + Staleness, LATCHT (geteilte core.notification_state, source=advisor:domain): nur eine NEU gebreachte Metrik schickt -\u003e stiller Lauf = keine Message (kein Tages-Spam), Re-Arm wenn wieder im Band. F9-Gate (Cron on?): core.fn_package_active(core) AND core.fn_config_get(core,cron_enable,drift_check)=true (DB entscheidet, fail-closed; default false = opt-in bis ein Plan publiziert ist). Grenze je Nachricht über core.fn_advisor_alerts_cap: höchstens 5 Punkte, beim ersten Lauf 3 mit eigenem Titel; Gekürztes verliert seinen Merker und kommt an den Folgetagen, das Wichtigste zuerst. Was der Owner beim Eintragen schon gehört hat (told_keys), meldet der Wächter nicht. Build message rendert die paket-gelieferte alert.msg-Struktur in Owner-Sprache (geteilter Renderer, Zahlen per Intl; Texte aus derselben Anweisung wie der Latch); Phrase formuliert in dieser Sprache um (model.advisor_review, jede Zahl wörtlich), onError continue -\u003e deterministischer Fallback. Der Knopf core.advisor.btn_what_now startet den Berater der Domäne des ersten Punkts (plan:drift); Note turn trägt die Meldung ins Gedächtnis ein. Eigene Frage: Evaluate trennt vor der Kappung höchstens einen Punkt ab (core.fn_advisor_alert_prompts, Paket-fn core.advisors.alert_prompt_fn, z. B. Konto knapp als Bild-Frage); Split alert prompts -\u003e Send alert prompt (core.sub_send_chat_prompt) läuft vor der Sammel-Meldung und unabhängig von ihr; Note alert prompt nur, wenn genau diese Frage hinausging. Erstlauf, offene oder wartende Frage im Chat oder Ablehnung: der Punkt bleibt Zeile der Sammel-Meldung. WS-3 Phase A: der Send trägt einen Abschalten-Inline-Button (callback_data cron_off:drift_check) -\u003e der Owner schaltet diesen Wächter-Cron per Tipp ab (Orchestrator-Callback -\u003e core.fn_set_cron_enable, core.config cron_enable); Re-Aktivieren per /reminders (Roter Faden Paket B). Tagesbudget: Die Evaluate-fn belegt den Slot des Owners, bevor sie Merker setzt; ohne Platz bleibt der Lauf still (deferred) und meldet an einem späteren Tag.",
                                          "height":  340,
                                          "width":  760,
                                          "color":  4
@@ -611,6 +725,11 @@
                                                                [
                                                                    {
                                                                        "index":  0,
+                                                                       "node":  "Split alert prompts",
+                                                                       "type":  "main"
+                                                                   },
+                                                                   {
+                                                                       "index":  0,
                                                                        "node":  "Build message",
                                                                        "type":  "main"
                                                                    }
@@ -712,6 +831,42 @@
                                                                         ]
                                                                     ]
                                            },
+                        "Split alert prompts":  {
+                                                    "main":  [
+                                                                 [
+                                                                     {
+                                                                         "index":  0,
+                                                                         "node":  "Send alert prompt",
+                                                                         "type":  "main"
+                                                                     }
+                                                                 ]
+                                                             ]
+                                                },
+                        "Send alert prompt":  {
+                                                  "main":  [
+                                                               [
+                                                                   {
+                                                                       "index":  0,
+                                                                       "node":  "Alert prompt sent?",
+                                                                       "type":  "main"
+                                                                   }
+                                                               ]
+                                                           ]
+                                              },
+                        "Alert prompt sent?":  {
+                                                   "main":  [
+                                                                [
+                                                                    {
+                                                                        "index":  0,
+                                                                        "node":  "Note alert prompt",
+                                                                        "type":  "main"
+                                                                    }
+                                                                ],
+                                                                [
+
+                                                                ]
+                                                            ]
+                                               },
                         "Send drift":  {
                                            "main":  [
                                                         [

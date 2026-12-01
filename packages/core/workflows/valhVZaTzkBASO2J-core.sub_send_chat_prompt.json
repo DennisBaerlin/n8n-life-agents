@@ -983,6 +983,12 @@
                                                                                      "name":  "sent",
                                                                                      "value":  "={{ $(\u0027Record message\u0027).isExecuted \u0026\u0026 !!(($(\u0027Record message\u0027).first().json || {}).message_id) }}",
                                                                                      "type":  "boolean"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "43a17c38-675c-582d-9243-a8481dfbb833",
+                                                                                     "name":  "prompt_id",
+                                                                                     "value":  "={{ $(\u0027Record message\u0027).isExecuted \u0026\u0026 $(\u0027Build prompt\u0027).first().json.id ? String($(\u0027Build prompt\u0027).first().json.id) : \u0027\u0027 }}",
+                                                                                     "type":  "string"
                                                                                  }
                                                                              ]
                                                          },

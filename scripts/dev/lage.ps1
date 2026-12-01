@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # lage.ps1 -- Lage beim Laden von /coordinate und /leitung, eingespielt per !`...` im Skill (laeuft vor dem Modell, ohne
 # PreToolUse-Hooks, deshalb nur lesend). Ohne -Lead: Groesse der Stand-Datei (Warnung ueber -WarnKb) plus die Abschnitte
 # `## Sperren` und `## Merge-Reihenfolge`. Mit -Lead dazu Lagebild der Unter-Sessions (session_watch), git status des

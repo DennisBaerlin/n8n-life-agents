@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # seed_reconcile_lint.ps1 -- die Tabellen, die der Seed per _seed_reconcile bzw. _seed_reconcile_unowned aufraeumt, sind genau die
 # Tabellen, die der DB-Test test_seed_reconcile_registry_unreferenced prueft (hartes Gate). Eine Tabelle, die der Seeder neu
 # aufraeumt und der Test nicht kennt, bekaeme einen Fremdschluessel oder DELETE-Trigger unbemerkt und kippte den ganzen Seed.

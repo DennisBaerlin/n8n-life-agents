@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # privacy_lint_test.ps1 -- Regressionstest fuer scripts/privacy_lint.ps1 und scripts/owner_fact_lint.ps1 in einem Wegwerf-Repo
 # (mit Worktree), dazu die Schreibweisen aus lib/privacy_terms.ps1. Alle Werte sind erfunden. Kein Substrat, kein Netz, kein LLM;
 # prek startet ihn, sobald eine dieser Dateien sich aendert.

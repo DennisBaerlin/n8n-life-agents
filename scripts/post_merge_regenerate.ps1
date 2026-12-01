@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # post_merge_regenerate.ps1 -- git-Hook (prek, Stage post-merge und post-commit): erzeugt nach einem Merge/Pull die generierten Dateien neu, wenn
 # deren Quellen im Merge geaendert wurden (sonst steht der erzeugte Block veraltet da und ui_token_lint bzw. gen_fn_catalog -Verify wird rot).
 #   Quellen Tokens  config/ui.*, scripts/lib/ui_tokens.ps1, scripts/lib/ui_art.ps1, scripts/build_ui_tokens.ps1 -> build_ui_tokens.ps1

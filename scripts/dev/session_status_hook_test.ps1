@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # session_status_hook_test.ps1 -- prueft .claude/hooks/session_status.ps1 mit erfundenen Hook-Eingaben in einem Wegwerf-Repo
 # samt Worktree: je Ereignis der erwartete Status-Zettel (Vertrag mit scripts/lib/session_watch.ps1), kein Befehlstext und
 # keine Pfade im Zettel, bei kaputter Eingabe Exit 0 ohne Zettel, Eigenzeit ueber dem Shell-Start im Rahmen.

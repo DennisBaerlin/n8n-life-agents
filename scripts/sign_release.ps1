@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # sign_release.ps1 — nach jedem Release im Terminal des Owners: den Release-Entwurf pruefen, unterschreiben und
 # veroeffentlichen (Schluessel aus scripts/new_release_key.ps1).
 #

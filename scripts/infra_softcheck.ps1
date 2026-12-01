@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Weicher Pre-Push-Check, blockt nie (Exit immer 0):
 #   - infra_test laeuft gegen das ephemere Docker-Test-Substrat -> nur wenn es laeuft + erreichbar ist,
 #     Fehler = Warnung (kein laufendes Substrat darf einen Push verhindern).

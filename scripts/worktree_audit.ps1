@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # worktree_audit.ps1 -- sagt je Worktree (ohne den Haupt-Checkout), ob sein Ordner ohne Verlust weg koennte. Nur
 # lesend: loescht, entsperrt und aendert nichts; das tut der Owner (Skill /session-hygiene ruft es auf).
 #   sicher       = jede Tatsache bekannt: nicht gesperrt, nichts uncommittet, keine ignorierte Datei, die nicht gleich

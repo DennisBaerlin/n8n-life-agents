@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # ci_job_budget.ps1 -- Waechter "Jobs bleiben klein": Schluss-Job jedes GitHub-Workflows (needs: alle, if: always()). Liest die
 # Dauer jedes abgeschlossenen Jobs des eigenen Laufs und meldet Jobs ueber -WarnMin als Warnung (Annotation + Zusammenfassung),
 # ueber -FailMin rot. Ein Job, der allein lange laeuft, bestimmt die Wanduhr des ganzen Laufs: dann teilen (Matrix-Stuecke,

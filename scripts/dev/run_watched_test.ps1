@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # run_watched_test.ps1 -- prueft scripts/dev/run_watched.ps1 mit erfundenen Befehlen in einem Wegwerf-Temp-Ordner:
 # gestreamtes Log und Herzschlag vor dem Befehlsende, Ausgangs-Datei und durchgereichter Exit-Code, alive-Schlag ohne
 # Ausgabe, keine Pfade in last_line_kurz, Ordner je Session. Laeuft mit der Shell, die den Test startet (5.1 oder 7).

@@ -1,4 +1,5 @@
-﻿# ratchet.ps1 -- Vergleich zweier Staende einer Ratchet-Datei (Groessen-Decken, Ausnahmelisten): was waechst?
+﻿#Requires -Version 7.6
+# ratchet.ps1 -- Vergleich zweier Staende einer Ratchet-Datei (Groessen-Decken, Ausnahmelisten): was waechst?
 # Muster wie PHPStan-Baseline / ESLint-Suppressions: Eintraege und Zaehler duerfen nur sinken. Nutzer: scripts/ratchet_guard.ps1.
 # Blaetter: jede Eigenschaft eines Objekts (Anwesenheit = 1, Zahl = Wert) unter ihrem Pfad. Ein Listen-Element wird ueber seine
 # Text-Felder benannt (ohne Begruendungen), damit Umsortieren kein Wachstum ist. Begruendungs- und Kommentar-Felder zaehlen nie:

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Wendet .sql-Dateien (Schema-Init, V__-Migrationen, R__-Repeatables) auf das Docker-Test-Postgres an.
 # Alle Dateien laufen mit ON_ERROR_STOP=1, der erste Fehler bricht ab.
 # Mehrere Dateien laufen in einer psql-Session (\i-Driver); die Fehlerdatei steht in der

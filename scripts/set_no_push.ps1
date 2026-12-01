@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Schaltet die Push-Sperre fuer Claude-Sessions (Hook .claude/hooks/enforce_no_push.ps1). Setzen (-On) darf die Leitung, aufheben
 # (-Off) nur der Owner selbst im Terminal; der Hook verweigert es Claude. Die Datei liegt gitignored im Haupt-Checkout.
 # Ein Push des Owners im Terminal ist von der Sperre nie betroffen.

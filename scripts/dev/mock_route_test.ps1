@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # mock_route_test.ps1 — deterministischer, kostenloser Routing-/Tool-Path-Test ueber den Mock-LLM.
 # Kein echtes LLM, keine API-Credits -> eigener Tier (anders als die owner-gegateten n8n_test/orch_test) und vom
 # PreToolUse-deny-Hook nicht erfasst (anderer Name).

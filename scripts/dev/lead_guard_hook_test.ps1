@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Test der Hooks .claude/hooks/enforce_sub_session_questions.ps1, enforce_lead_start_first.ps1 und enforce_no_push.ps1: fuettert sie mit Tool-Aufrufen wie Claude
 # Code (JSON auf stdin) und prueft deny/allow. Kein Substrat, keine Kosten, schreibt nur in einen eigenen Temp-Klon des Hook-Ordners.
 # enforce_no_push laeuft wie in settings.json ueber .claude/hooks/guard_gate.sh und lib/guard_dispatch.ps1 (Pflicht-Nachweis:

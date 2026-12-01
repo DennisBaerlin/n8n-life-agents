@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # session_status.ps1 -- Gemeinsames der Arbeiter-Seite (Hook .claude/hooks/session_status.ps1, scripts/dev/run_watched.ps1):
 # Repo-Ort eines Ordners, Zeitformat, Kurztext ohne Pfade, atomares Schreiben. Dot-Sourcing, kein git-Aufruf (der Hook
 # laeuft nach jedem Werkzeug). Tests: scripts/dev/session_status_hook_test.ps1, scripts/dev/run_watched_test.ps1.

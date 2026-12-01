@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fehl- und Gutfaelle von scripts/size_lint.ps1 in einem Wegwerf-Baum (-Root): Datei ueber einer Grenze ohne Decke, gewachsene Datei,
 # Decke ohne Anlass oder zu weit ueber dem Wert, Agent ohne Eintrag, Agent mit einem Werkzeug mehr, zu lange Sticky-Note muessen rot
 # werden; die passenden Gegenstuecke gruen. Dazu -Update nach dem Zusammenfuehren von Zweigen. Kein Docker; git nur fuer

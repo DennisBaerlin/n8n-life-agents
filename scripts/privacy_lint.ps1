@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # privacy_lint.ps1 -- keine echten Owner-/Familiendaten in allem, was das (oeffentliche) Repo verlaesst (hartes Gate).
 # Zwei Regel-Klassen:
 #   (A) Generisch, laeuft ueberall (auch CI): private IPv4 (10/8, 172.16/12, 192.168/16) ausserhalb der Beispiel-

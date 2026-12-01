@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Test von scripts/worktree_audit.ps1 an einem Wegwerf-Repo mit je einem Worktree pro Urteilsgrund: "sicher" nur ohne
 # uncommittete Aenderungen, ohne ignorierte Datei, die es sonst nirgends gibt, ohne Commit nur im Reflog oder vor dem
 # Basisstand, nicht gesperrt und mit vorhandenem Ordner; fehlt eine Tatsache, "unklar". Dazu: der Lauf aendert nichts.

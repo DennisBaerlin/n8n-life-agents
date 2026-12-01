@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Doku-Drift-Lint -- hartes Gate als prek-Hook doc-lint (commit-stage).
 #
 # Constraint statt Appell: das Lint macht Drift deterministisch sichtbar. Extraktionsbasiert, keine

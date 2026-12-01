@@ -1,4 +1,5 @@
-﻿# role_call_pairs.ps1 -- Bausteine der Rollen-Luecken-Pruefung (Zweig D von scripts/role_test_lint.ps1, Test:
+﻿#Requires -Version 7.6
+# role_call_pairs.ps1 -- Bausteine der Rollen-Luecken-Pruefung (Zweig D von scripts/role_test_lint.ps1, Test:
 # scripts/dev/role_gap_lint_test.ps1). Per Dot-Sourcing laden.
 #   Get-RoleCallPairs   (Rolle, schema.fn)-Paare: Postgres-Knoten gebauter Workflows unter __CRED_POSTGRES_<ROLLE>_(RO|RW)__
 #                       (WRITE = Owner-Rolle, ausgenommen), jedes schema.fn_x( der Query ohne SQL-Kommentare.

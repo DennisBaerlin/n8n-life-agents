@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # new_release_key.ps1 — einmalig im Terminal des Owners: den Release-Signierschluessel des Projekts erzeugen
 # (Offline-Schluessel + gpgv, Muster Debian SecureApt).
 #

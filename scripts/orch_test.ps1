@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Orchestrator Routing Tests. Prueft, ob agent.orchestrator.main_route eine Anfrage korrekt an den
 # richtigen Spezialisten routet (Tool "Call 'agent.<x>'") oder selbst beantwortet (Non-Finance).
 #

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # push_branch_test.ps1 -- prueft scripts/dev/push_branch.ps1 in einem Wegwerf-Repo mit Wegwerf-Remote (bare): Push nur aus
 # dem Ordner lead-push (angelegt, losgeloest auf dem Branch-Kopf, sauber, ohne laufenden Push), nie main/Tags, nie bei Push-Sperre oder fehlendem Stempel, eigene Test-Container,
 # volle Ausgabe im Log, GitHub-Laeufe nur nach Erfolg. Stempel und gh sind Ersatz-Skripte; kein Netz, kein Docker.

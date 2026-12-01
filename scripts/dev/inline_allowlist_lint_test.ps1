@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # inline_allowlist_lint_test.ps1 -- scripts/inline_allowlist_lint.ps1: Eine Ausnahmeliste aus festen Werten im Code eines Lints
 # ist rot (Liste, Tabelle mit Schluesseln ohne Anfuehrungszeichen, Endung Ok, verschachtelt); leere Sammler, eingelesene Listen,
 # Listen aus Variablen, andere Namen, Tests und Nicht-Lint-Skripte bleiben gruen. Wegwerf-Baum, kein Docker, kein Netz.

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Test der Substrat-Platz-Reservierung: scripts/lib/substrate_reservations.ps1 (Logik, wie Wait-SubstrateSlot sie nutzt) und
 # scripts/reserve_substrate_slot.ps1 (Bedienung), dazu DB-Ports und Wait-SubstrateSlot. Kein Substrat, keine Kosten; Dateien nur in
 # einem Temp-Ordner.

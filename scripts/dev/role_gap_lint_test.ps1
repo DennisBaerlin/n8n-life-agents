@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fall-Tests der Rollen-Luecken-Pruefung (scripts/lib/role_call_pairs.ps1, Zweig D von role_test_lint.ps1) in einem
 # Wegwerf-Baum: Aufruf-Paare aus Workflows, Rollen-Segmente der Tests, Abgleich mit der schrumpfenden Liste, Katalog-Block.
 # Kein Docker, kein git. Usage: .\scripts\dev\role_gap_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.

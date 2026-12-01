@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Dirty-Surface-Analyse -- weiche Empfehlung, blockt nie.
 # Laeuft als pre-push-Hook (.pre-commit-config.yaml, id llm-suite-advice). Nennt die LLM-kostenden
 # Suiten, die laut Blast-Radius-Matrix fuer den zu pushenden Diff

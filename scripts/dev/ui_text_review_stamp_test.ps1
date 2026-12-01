@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Test der Laien-Pruefung von Nutzer-Texten: scripts/privacy_outgoing.ps1 -Check (Sperre vor jedem Push), scripts/ui_text_review_stamp.ps1,
 # scripts/dev/build_text_review.ps1 und scripts/lib/ui_text_review.ps1, als Kopie in einem Wegwerf-Repo mit Wegwerf-Remote.
 # Kein Substrat, kein Netz, alle Werte erfunden.

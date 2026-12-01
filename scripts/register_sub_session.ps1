@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Traegt Sessions fuer die Leitungs-Hooks ein. Beide Dateien liegen gitignored im Haupt-Checkout; -Clear loescht beide am Sprint-Ende.
 # Die Eintraege wirken ab dem naechsten Tool-Aufruf der betroffenen Session; wo die Hooks liegen muessen:
 # docs/reference/sessions.md, "Sessions ansprechen".

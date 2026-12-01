@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # command_lint.ps1 -- Command-Registry-Coverage-Lint (hartes Gate).
 # Prueft die `commands`-Bloecke der Manifeste (packages/*/manifest.json) gegen (a) die deterministischen
 # Zweige des Orchestrator-Switch `Command router` in den gebauten Workflow-JSONs (getrackt, kein dist/)

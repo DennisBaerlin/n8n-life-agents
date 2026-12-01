@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Urteile von scripts/dev/gate_timing_report.ps1 an erfundenen Laeufen und Jobs (scripts/lib/gate_timing.ps1): Wanduhr,
 # laengster Job, Wartezeit auf Maschinen, Ausreisser ueber der Grenze oder ueber Faktor x Median der eigenen Vorgeschichte,
 # Matrix-Jobs je Name, laufende Jobs zaehlen nicht. Dazu die Setup-Zeit je Job und ihr Urteil. Kein Netz, kein Token.

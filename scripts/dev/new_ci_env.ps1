@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # new_ci_env.ps1 - legt fuer .github/workflows/free-gates.yml eine .env aus erfundenen Werten an (Repo ist oeffentlich,
 # der Workflow bekommt keine Secrets). Nur in CI: verweigert sich ohne $env:CI und ueberschreibt nie eine vorhandene .env,
 # damit ein versehentlicher lokaler Aufruf die echte Datei nicht zerstoert.

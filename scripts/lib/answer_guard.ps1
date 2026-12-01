@@ -1,4 +1,5 @@
-﻿# answer_guard.ps1 -- Antwort-Regeln der Leit-Session an den Owner (Owner-Charta 8): Was der Owner tun soll, bekommt er zum
+﻿#Requires -Version 7.6
+# answer_guard.ps1 -- Antwort-Regeln der Leit-Session an den Owner (Owner-Charta 8): Was der Owner tun soll, bekommt er zum
 # Anklicken. (1) Nennt die Antwort einen Owner-Befehl, steht er in einem eigenen einzeiligen ```powershell-Block (die App setzt
 # dort den Play-Knopf). (2) Verweist sie auf eine Vorschau, hat derselbe Zug sie geoeffnet (Artifact publish/open oder
 # SendUserFile); ein Link allein zeigt nichts. (3) Kuendigt die Antwort Warten an (oder laeuft auf GitHub ein Lauf auf integ/*,

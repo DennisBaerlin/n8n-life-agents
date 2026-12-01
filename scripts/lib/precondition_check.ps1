@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # =====================================================================================================
 # precondition_check.ps1 — Regel "Fall mit setup_sql braucht precondition_sql" (mock_lint C7)
 #

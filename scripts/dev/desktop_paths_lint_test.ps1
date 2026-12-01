@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fehl- und Gutfaelle von scripts/desktop_paths_lint.ps1 in einem Wegwerf-Baum (-Root): Eine Datei ausserhalb von
 # provisioning/desktop, die die Start-App einliest, muss in beiden paths:-Listen von desktop.yml stehen; sonst wird
 # der Lint rot. Kein Docker, kein git.

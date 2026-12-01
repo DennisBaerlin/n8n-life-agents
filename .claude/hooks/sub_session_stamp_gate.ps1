@@ -1,3 +1,4 @@
+#Requires -Version 7.6
 # Stop-Hook: Eine registrierte Unter-Session beendet keinen Zug mit committeter, aber nicht gestempelter Arbeit.
 # Greift nur, wenn alles gilt (sonst schweigt er, Exit 0 ohne Ausgabe):
 #   - CLAUDE_CODE_HOST_SESSION_ID steht in .claude/sub_sessions.txt (eigener oder Haupt-Checkout, Muster

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # owner_fact_lint.ps1 -- Regeln fuer typische Fundorte von Lebensumstaenden des Betreibers im Repo (hartes Gate,
 # Ergaenzung zu privacy_lint.ps1, das nur feste Werte kennt):
 #   (P) Prompt-Dateien (Contexts, Manifeste, Build-Defs, Seeds): keine Saetze ueber die Lage des Betreibers. Fakten ueber Personen

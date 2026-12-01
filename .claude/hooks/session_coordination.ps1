@@ -1,3 +1,4 @@
+#Requires -Version 7.6
 # SessionStart-Hook: Erinnerung an die Session-Koordination (Skill /coordinate).
 # Jede startende Session prueft, ob parallele Sessions laufen, und stimmt Leitung + Merge-Hoheit ab.
 # Kein Lauf-Check hier (die Session-Liste kennt nur Claude via ListAgents) -> immer derselbe kurze Kontext.

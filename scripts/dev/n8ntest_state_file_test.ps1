@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # n8ntest_state_file_test.ps1 -- die Zustandsdatei des Test-Substrats (URL + API-Schluessel) gehoert zum Container, nicht zum Worktree:
 # Aus jedem Worktree desselben Repos zeigt Get-TestN8nStateFile auf .local/n8ntest_state.<container>.json im Haupt-Checkout, und der
 # Datums-Bezugstag (scripts/lib/date_placeholder.ps1) liest dieselbe Datei. Sonst liest ein zweiter Worktree einen alten Schluessel

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # ci_tempo_lint.ps1 -- Waechter fuer die Tempo-Regeln der schweren CI-Workflows (ci.yml, free-gates.yml, genericity.yml):
 #   (Q) Warteschlange: concurrency auf Workflow-Ebene mit der gemeinsamen Gruppe heavy-feat-<workflow> fuer feat-Branches und PRs,
 #       eigener Gruppe je Ref fuer main, integ/* und Tags, cancel-in-progress: false und queue: max. Ein voller Satz belegt

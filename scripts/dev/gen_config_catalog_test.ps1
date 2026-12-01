@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Test von scripts/gen_config_catalog.ps1: Wegwerf-Baum mit einem Manifest (drei Keys) und einer Lese-Stelle je Key.
 # Gruen: die erzeugte Uebersicht enthaelt je Key Standard, Typ samt Grenzen, Kurztext und Leser; -Verify auf dem frischen Stand
 # ist 0, nach einer Manifest-Aenderung ohne Neuerzeugen 1; zweimal erzeugt ist byte-gleich.

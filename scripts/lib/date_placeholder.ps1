@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Datums-Platzhalter der Testfaelle: {{date:<offset>[@<tag>]}}, aufgeloest vor dem Senden bzw. Vergleichen. Dot-sourcen:
 #   . "$PSScriptRoot\lib\date_placeholder.ps1"     (aus scripts/dev: "..\lib")
 # Grammatik (eine Syntax fuer task-Text, expected_tool_args, expected_behavior und Mock-Szenarien; JS-Zwilling in

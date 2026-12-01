@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # new_brief_test.ps1 -- prueft scripts/dev/new_brief.ps1 mit erfundener Leitungs-Datei, Reservierungsliste und belegten
 # Ports. Kein Docker, kein Netz; -Head ersetzt git. Laeuft unter PowerShell 5.1 und 7.
 # Usage: .\scripts\dev\new_brief_test.ps1   Exit-Code = Anzahl roter Faelle.

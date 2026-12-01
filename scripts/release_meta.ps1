@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # release_meta.ps1 -- Kommandozeilen-Eingang von scripts/lib/release_tag.ps1 fuer .github/workflows/release.yml (bash ruft pwsh).
 # Usage:
 #   pwsh -NoProfile -File scripts/release_meta.ps1 -Tag v0.51.0-rc.1 -What create-flags            Schalter fuer gh release create, je Zeile einer (stabil: keine Ausgabe)

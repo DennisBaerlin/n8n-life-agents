@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # hook_runner.ps1 -- startet einen Hook der Hook-Tests wie Claude Code (JSON auf stdin) und legt dafuer die Hook-Kopie an.
 # Laden per Dot-Sourcing. Zwei Wege:
 #   ueber das Tor (Standard, der echte Weg): die Waechter, die lib/guard_dispatch.ps1 in $ShellGuards nennt, laufen wie in

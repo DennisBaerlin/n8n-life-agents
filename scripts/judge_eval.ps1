@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Auto-Judge -- automatisierte Bewertung der Verhaltens-Rubrics (Layer 2, Judge-Schritt).
 # Liest tests\agent\judge_bundle.json (von n8n_test.ps1 erzeugt) und bewertet jede Rubric
 # per LLM. Das finale Verdikt ist kombiniert:

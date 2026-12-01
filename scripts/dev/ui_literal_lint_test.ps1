@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Test von Scan (c) und (d) in scripts/ui_literal_lint.ps1: je Fall eine Wegwerf-Datei, Aufruf mit -ShellFile bzw. -SqlFile,
 # erwartete Trefferzahl. (c) Rot muessen feste Woerter in text=/caption= und in Helfer-Argumenten werden (auch englisch,
 # auch ueber Variable, printf oder ${x:-Text}); gruen bleiben Katalog-Lookups, Protokoll-Zeilen, Kommentare, Here-Docs.

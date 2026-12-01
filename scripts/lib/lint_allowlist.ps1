@@ -1,4 +1,5 @@
-﻿# lint_allowlist.ps1 -- Ausnahmelisten der Lints stehen in scripts/build/<lint>_allowlist.json, nie inline im Skript
+﻿#Requires -Version 7.6
+# lint_allowlist.ps1 -- Ausnahmelisten der Lints stehen in scripts/build/<lint>_allowlist.json, nie inline im Skript
 # (Waechter: scripts/inline_allowlist_lint.ps1). Dort zaehlt scripts/ratchet_guard.ps1 jeden neuen Eintrag als Anhebung, die
 # ein Owner-Vermerk decken muss; im Skript-Code saehe er keine Sperre.
 # Form je Liste: [{ "name": <Eintrag>, ["value": <Wert>,] "reason": <Grund> }]. Fehlt Datei oder Liste, bricht der Lint laut ab.

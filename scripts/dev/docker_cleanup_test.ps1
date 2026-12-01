@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Test von scripts/dev/docker_cleanup.ps1: Auswahl-Logik mit erfundenen Listen und Laeufe gegen ein Protokoll-docker im PATH:
 # WhatIf ruft kein rm, rmi oder volume rm, -Apply ruft alle drei (Gegenprobe). Kein Docker, nichts wird geloescht.
 # Usage:  .\scripts\dev\docker_cleanup_test.ps1

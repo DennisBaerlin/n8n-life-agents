@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Parallel-Grenzen aus scripts/lib/test_capacity.ps1 an erfundenen Docker-Werten: Umgebung > Einstellung > abgeleitet, Ableitung
 # aus Speicher und Kernen (8 GB wie heute = 2 Plaetze, mehr Speicher = mehr Plaetze ohne Code-Aenderung), Einstellungsdatei
 # lesen/kaputt. Kein Docker.

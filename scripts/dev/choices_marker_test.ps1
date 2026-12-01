@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Selbsttest der Berater-Markerzeile CHOICES im Direkt-Test (scripts/lib/choices_marker.ps1). Kein Substrat, keine Kosten.
 # Haelt fest: Der Direkt-Test nimmt die Zeile wie der Relay aus dem Agententext und gibt die Optionen als Knoepfe an den Bewerter;
 # ungueltige Zeilen verschwinden ohne Knoepfe (nie roh beim Nutzer).

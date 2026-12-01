@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Bot-Ausgaben einer Durchspiel-Runde: aus den abgefangenen Telegram-Anfragen (Mock-Telegram-Log) bis zum Text fuer Pruefungen und
 # Bewerter-Buendel (scripts/conversation_test.ps1). Die Bestaetigungs-Karte baut das Werkzeug aus seinem Probelauf, nicht der Agent;
 # im Buendel steht sie darum getrennt (card_text -> Abschnitt CONFIRMATION_CARD, scripts/lib/judge_prompt.ps1). Sonst liest der

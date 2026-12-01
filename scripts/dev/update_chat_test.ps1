@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # update_chat_test.ps1 — deterministischer, gratis Test des Updates im Chat (Release-Karte, root-Runner, Fehler-Hilfe,
 # Release-Signatur, Downgrade-Sperre) im laufenden Substrat — ohne GitHub, ohne echtes Telegram, ohne LLM.
 #

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # notify_command_guard.ps1 -- PreToolUse-Hook fuer AskUserQuestion und PushNotification (Owner-Charta 8): Karten und Handy-Nachrichten
 # zeigen keinen Play-Knopf, ein Befehl darin waere nur Text zum Abtippen. Steht ein Owner-Befehl im Text (Regel und Muster:
 # Test-NotifyText in scripts/lib/answer_guard.ps1), lehnt der Hook den Aufruf ab; der Befehl gehoert als einzeiliger ```powershell-

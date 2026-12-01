@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # check_ci_status.ps1 — CI-Ampel: ist der letzte Lauf jedes GitHub-Workflows auf main (Release: der letzte Tag-Lauf)
 # gruen? Ein Handstart mit Suiten-Auswahl zaehlt nicht (Test-CiPartialRun, scripts/lib/ci_wait.ps1). Genutzt vom
 # SessionStart-Hook .claude/hooks/check_ci_status.ps1 (-Hook: knapper Kontext-Text, still bei gruen/Fehler) und manuell. Read-only gegen die GitHub-API; Token aus dem Git-Credential-Store (GCM,

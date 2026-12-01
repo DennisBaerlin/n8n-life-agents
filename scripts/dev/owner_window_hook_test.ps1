@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Test des Hooks .claude/hooks/enforce_owner_window.ps1 (bezahlte Suiten + Dev-Reset nur im Owner-Fenster): fuettert ihn mit
 # Tool-Aufrufen wie Claude Code (JSON auf stdin) und prueft deny/allow. Laeuft in einem Wegwerf-Repo mit zwei Worktrees: die
 # Grant-Dateien liegen nur dort, das echte .claude/ bleibt unberuehrt. Kein Substrat, kein Netz, keine Kosten.

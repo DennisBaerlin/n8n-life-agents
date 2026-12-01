@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Dot-gesourct von scripts/dev/real_ingress_test.ps1 und cron_text_test.ps1 (nach test_n8n_state.ps1): Helfer der Bild-Karten-Faelle
 # (ribk* in tests/agent/core/real_ingress_cases_cards.json, card_renderer in den cron_text-Faellen). Braucht Get-TestN8nTarget aus test_n8n_state.ps1 und $Container des Treibers.
 

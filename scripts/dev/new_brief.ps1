@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # new_brief.ps1 -- erzeugt den Standard-Teil eines Briefs an eine Unter-Session: Ausgangs-Commit (lokales main des
 # Haupt-Checkouts), Session-ID der Leitung (.claude/lead_session.txt), eigene Container-Namen mit freien Ports und den
 # Verweis auf den Skill /unter-session, der die festen Regeln traegt. Die Leitung ergaenzt Owner-Entscheide und Aufgabe.

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # plan_rollout_test.ps1 — gratis: geführte Abfolge am Laufende echter Orchestrator-Läufe (Mock-LLM, Mock-Telegram).
 # Prüft: genau eine Rollout-Nachricht nach der Antwort, keine bei offener Karte oder Rückfrage, Antwort kommt auch bei Fehler im Sub,
 # Übergabe-Liste nicht doppelt, Bestandsplan bekommt Schritt 0, Wortlaut der Liste samt Folge-Zeile aus dem Textkatalog, stilles

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fixture-Verifikation der Routing-Suite (Tier 2) aus der Single-Source tests/fixtures/fixtures.json.
 #
 # Die Routing-Cases (finance_cases.json) referenzieren benannte Entitaeten (Lindenbank Giro, VWCE,

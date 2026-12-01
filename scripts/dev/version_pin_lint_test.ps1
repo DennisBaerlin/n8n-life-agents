@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Test von scripts/lib/version_pins.ps1 (doc_lint 11b): je Fall ein Wegwerf-Baum mit provision.sh (Quelle) und einer Datei.
 # Rot: abweichende Version in Doku-Prosa, in einem Abbild-Namen im Code, in Workflow-YAML, Dockerfile und Installations-Pfad;
 # veraltete oder unbegruendete Ausnahme; unlesbare Quelle. Gruen: gleiche Version, Kommentarzeile im Code, begruendete Ausnahme,

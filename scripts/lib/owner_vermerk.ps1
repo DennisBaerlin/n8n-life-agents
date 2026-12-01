@@ -1,4 +1,5 @@
-﻿# owner_vermerk.ps1 -- Owner-Vermerke: Die Leitung haelt ein Owner-Wort (Abnahme, Decke anheben, Push auf main/Tag, Merge nach integ ohne gruene Pruefungen) mit Wortlaut
+﻿#Requires -Version 7.6
+# owner_vermerk.ps1 -- Owner-Vermerke: Die Leitung haelt ein Owner-Wort (Abnahme, Decke anheben, Push auf main/Tag, Merge nach integ ohne gruene Pruefungen) mit Wortlaut
 # und Datum fest; Sperren (scripts/lib/rule_guards.ps1, scripts/ratchet_guard.ps1) pruefen nur, ob der passende Vermerk da ist.
 # Schutz gegen Vergessen, nicht gegen Absicht (Owner-Charta, Root-CLAUDE.md): Wer den Vermerk ohne Owner-Wort schreibt, bricht die Regel.
 # Ablage: .local/owner_vermerke/<art>-<12 hex von sha1(ref)>.md im Haupt-Checkout (gitignored, gilt fuer alle Worktrees).

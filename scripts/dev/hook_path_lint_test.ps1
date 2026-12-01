@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fehl- und Gutfaelle von scripts/hook_path_lint.ps1 in einem Wegwerf-Baum (-Root): ein relatives, ein nicht
 # verankertes oder ein auf eine fehlende Datei zeigendes Hook-Kommando muss rot werden; verankerte Pfade und
 # Kommandos ohne Skriptdatei gruen; ein Hook ohne Eintrag, Test oder Commit-Haken rot; ein Hook-Kommando oder eine

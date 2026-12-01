@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fehl- und Gutfaelle von scripts/gate_wiring_lint.ps1 in einem Wegwerf-Baum (-Root): ein Test ohne Gate und ohne Marker, ein
 # Marker ohne Grund und ein Marker neben einem Gate muessen rot werden; Gate (Commit-Hook, freie Suiten, Workflow) und Marker mit
 # Grund gruen. Kein Docker, kein git.

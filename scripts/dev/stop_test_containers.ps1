@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # stop_test_containers.ps1 -- faehrt die ephemeren Docker-Test-Substrate herunter, um RAM
 # freizugeben, wenn die Test-Arbeit der Session erledigt ist:
 #   * scripts/bootstrap_test_db.ps1 -Down       (db_test-Substrat: lifeagents-dbtest-Container, idempotent)

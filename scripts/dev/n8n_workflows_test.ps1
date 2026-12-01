@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Get-N8nWorkflowList (scripts/lib/n8n_workflows.ps1) mit einer API-Attrappe: alle Seiten ueber nextCursor, Cursor maskiert,
 # Filter bleibt erhalten, endloser Cursor bricht ab. Dazu der Waechter ueber den Baum: kein Skript (scripts/, provisioning/,
 # .claude/hooks/) holt die Workflow-Liste mit nur einer Seite. Erlaubt sind der Helfer selbst, eine Zeile, die den Cursor fuehrt

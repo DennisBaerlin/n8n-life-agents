@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Test der Regel L8 in scripts/layout_lint.ps1 (kein Mojibake): Wegwerf-Dateien mit typischen Folgen von UTF-8, das als
 # Windows-1252 gelesen und wieder gespeichert wurde, muessen rot werden; echte Umlaute, Euro, Koreanisch und Ã/Â vor normalen
 # Zeichen bleiben gruen. Die Proben entstehen ueber die echte Fehlkette (UTF-8-Bytes als 1252 dekodiert), diese Datei bleibt so sauber.

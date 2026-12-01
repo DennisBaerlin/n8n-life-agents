@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fehl- und Gutfaelle von scripts/account_label_lint.ps1 in einem Wegwerf-Baum (-Root): ein Kontoname ohne Zeichen in
 # einer Ausgabe (jsonb-Wert, Text, View-Spalte, Variable aus dem Namen, Karten-Zeile, mehrzeiliger Karten-Parameter)
 # muss rot werden; Label, Abgleich, Label-Geschwister, Vorhanden-Pruefung und neu zugewiesene Variable gruen; eine

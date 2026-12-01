@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # native_process_test.ps1 -- Invoke-NativeStdinFile (scripts/lib/native_process.ps1) reicht eine Datei byte-genau an stdin. Der Bau-Kontext
 # des master-Abbilds ist ein Tar; Start-Process -RedirectStandardInput liest die Datei unter Linux als Text, das Tar kam dort als
 # "invalid tar" an. Der Test schickt 8 MB Binaerdaten (alle Byte-Werte, ungueltiges UTF-8, ein BOM, Zeilenenden) an ein Kind, das stdin

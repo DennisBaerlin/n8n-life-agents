@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # config_fallback_lint.ps1 -- Einstellungen haben genau einen Standard: den im Manifest (hartes Gate). Ein Code-Standard an der
 # Lese-Stelle (Rueckfall) rechnete still weiter, wenn die Zeile in core.config fehlt; Pflicht-Leser nehmen core.fn_config_require
 # (fehlend -> laut). Scanner und Lese-Formen: scripts/lib/config_reads.ps1.

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fehl- und Gutfaelle von Get-SuiteCases und Get-AgentCaseFile (scripts/build/lib/agent_cases.ps1) in einem Wegwerf-Baum: eine Suite
 # liest ihre Teil-Datei x_cases_<teil>.json mit (Gegenprobe: ohne Teil fehlt der Fall), eine id in zwei Dateien wirft, eine fremde
 # Suite mit gleichem Anfang (x_e2e_cases.json) zaehlt nicht dazu, Objekte ohne id fallen weg, Get-AgentCaseFile findet die

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # run_watched.ps1 -- Huelle fuer lange Laeufe: Ausgabe Zeile fuer Zeile nach stdout und in ein Log, daneben ein Herzschlag
 # und am Ende der Ausgang. Der Leser (scripts/lib/session_watch.ps1) erkennt daran "arbeitet", "still", "rot", "fertig".
 # Ablage %TEMP%\run_watched\<Session>\ (nie im Repo):

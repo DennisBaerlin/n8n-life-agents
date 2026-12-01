@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # answer_guard_test.ps1 -- Antwort-Regeln der Leit-Session (scripts/lib/answer_guard.ps1, Hook scripts/dev/answer_guard.ps1):
 # Owner-Befehl ohne eigenen einzeiligen powershell-Block und Vorschau ohne Oeffnen im selben Zug halten an; mit Block bzw.
 # Artifact/SendUserFile, ohne Befehl und mit Oeffnen in einem frueheren Zug (Gegenprobe) nicht. Regel 3: Warten angekuendigt oder

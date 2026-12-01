@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # app_window_commit_guard_test.ps1 -- scripts/app_window_commit_guard.ps1 im Wegwerf-Repo: App-Datei, App-Text und app_screens
 # sperren ohne offenes Fenster, auch wenn "git add" und "git commit" in einem Befehl standen (die Luecke des PreToolUse-Backstops);
 # offenes Fenster, fremde Dateien, Commit ausserhalb einer Claude-Session und unveraendert gemergte App-Dateien bleiben frei.

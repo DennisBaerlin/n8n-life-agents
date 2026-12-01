@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Sperre fuer volle Docker-Laeufe auf dem Entwickler-Rechner (scripts/lib/local_runs.ps1): ohne Ausnahme gesperrt mit dem Weg ueber
 # GitHub, auf einem GitHub-Runner frei, Ausnahme mit Begruendung ausreichender Laenge; bezahlte Laeufe (-PaidRun) frei im offenen Owner-Fenster. Waechter: jeder volle Docker-Start
 # (db_test ohne -Filter, Test-Verbund, schema_upgrade_test, apt_repo_test) ruft die Sperre, und die Haken-Liste fuer

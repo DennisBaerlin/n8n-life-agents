@@ -1,3 +1,4 @@
+#Requires -Version 7.6
 # SessionStart-Hook: deterministische Frisch-System-Erkennung. Liest nur den Marker
 # .local/devenv_state.json + die geteilte Anforderungs-Liste (scripts/lib/devenv.ps1), keine
 # Tool-Probes (kein winget/docker/--version), daher ohne spuerbare Wartezeit. Fehlt der Marker oder ist er stale

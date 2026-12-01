@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # release_tag_test.ps1 -- Regressionstest der Vorab-Erkennung beim Release: scripts/lib/release_tag.ps1 (eine Stelle fuer
 # "Vorab ja/nein"; dazu der Installations-Hinweis im Release-Text, Get-ReleaseInstallNote), ihr Kommandozeilen-Eingang
 # scripts/release_meta.ps1 (Aufruf in .github/workflows/release.yml) und die

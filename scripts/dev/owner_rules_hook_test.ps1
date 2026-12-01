@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # owner_rules_hook_test.ps1 -- Hook .claude/hooks/enforce_owner_rules.ps1 wie in settings.json ueber guard_gate.sh und
 # lib/guard_dispatch.ps1 (scripts/lib/hook_runner.ps1; die anderen Waechter sind stumme Attrappen, es entscheidet nur dieser):
 # jede Charta-Sperre fuer Shell-Befehle sperrt ihren Fall und laesst die Gegenprobe durch. Die Regeln selbst prueft

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # enable_mock_telegram.ps1 — die Telegram-Attrappe im laufenden Test-Verbund scharf schalten
 # (Aufruf: .\scripts\dev\enable_mock_telegram.ps1 [-Down]). Operiert auf einem bereits hochgefahrenen
 # Verbund (scripts/dev/bootstrap_test_stack.ps1) — bewusst getrennt, damit Install-Pfad und Bootstrap-Treiber unberuehrt bleiben.

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # ui_token_lint.ps1 -- eine Farbquelle fuer alle Oberflaechen (hartes Gate).
 # Regeln und Ablauf: docs/reference/ui.md, Skill /ui-task. Mechanik der Bloecke: scripts/lib/ui_tokens.ps1.
 # Prueft in dieser Reihenfolge:

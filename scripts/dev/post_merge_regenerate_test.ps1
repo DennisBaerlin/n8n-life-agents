@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Test der Auswahl in scripts/post_merge_regenerate.ps1: welche Quellen-Dateien welchen Generator anstossen (Tokens, Site, fn-Katalog,
 # Einstellungs-Uebersicht) und dass .gitattributes die erzeugten Kataloge ohne Konflikt zusammenfuehrt;
 # dazu -Commit/-Plan gegen echte Merges in einem Wegwerf-Repo (braucht git) und die Warnung statt Erfolgsmeldung, wenn ein Generator

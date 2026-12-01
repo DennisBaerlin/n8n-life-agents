@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # scheduled_task_check.ps1 -- prueft, ob jede geplante Aufgabe dieses Repos auf den gemeinsamen Schlussschritt
 # verweist (docs/reference/sessions.md *Geplante Aufgaben*). Eine Aufgabe ist ein Ordner <TasksRoot>\<taskId> mit
 # SKILL.md (Wrapper der Desktop-App); zum Repo gehoert sie, wenn ihr Text einen Pfad mit dem Ordnernamen des

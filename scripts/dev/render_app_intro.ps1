@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # render_app_intro.ps1 -- erzeugt die Erklaer-Animation der Ankuendigung „Uebersicht ist bereit“ je Katalogsprache:
 # packages/core/build/stickers/app_intro_<sprache>.mp4 aus packages/core/build/stickers/app_intro.html
 # (Headless-Chrome, sonst Edge; Muster render_stickers.ps1). Die MP4-Dateien (H.264, ohne Ton, 720 x 1120) sind committet; Telegram sendAnimation nimmt sie an.

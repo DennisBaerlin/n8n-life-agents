@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # session_watch_test.ps1 -- prueft scripts/dev/session_watch.ps1 und scripts/lib/session_watch.ps1 gegen erfundene
 # App-Session-Dateien, Zettel, Herzschlag-Dateien, Transkripte und Prozess-Schnappschuesse in Wegwerf-Ordnern.
 # Kein echter Prozess, kein Netz, kein Docker. Laeuft unter Windows PowerShell 5.1 und PowerShell 7.

@@ -1,4 +1,5 @@
-﻿# release_ready.ps1 -- Urteil "Release bereit": Nutzer-Sichtbares seit dem letzten Tag ist da, abgenommen und auf GitHub gruen.
+﻿#Requires -Version 7.6
+# release_ready.ps1 -- Urteil "Release bereit": Nutzer-Sichtbares seit dem letzten Tag ist da, abgenommen und auf GitHub gruen.
 # Release-Umfang = Nutzer-Sichtbares; Unterbau (keine Datei nach Test-UiSurfacePath) loest das Urteil nie aus und haelt es nie auf.
 # Getrennt vom Abruf (git, GitHub), damit scripts/dev/release_ready_test.ps1 es an erfundenen Staenden prueft.
 # Aufruf und Einblendung: scripts/dev/release_ready.ps1. Dot-sourcen.

@@ -1,4 +1,5 @@
-﻿# rule_guards.ps1 -- Sperren fuer Shell-Befehle aus der Owner-Charta (Root-CLAUDE.md): Claude merkt am Ort des Fehlers, was fehlt.
+﻿#Requires -Version 7.6
+# rule_guards.ps1 -- Sperren fuer Shell-Befehle aus der Owner-Charta (Root-CLAUDE.md): Claude merkt am Ort des Fehlers, was fehlt.
 # Schutz gegen Vergessen, nicht gegen Absicht (Owner-Charta, Root-CLAUDE.md); Textabgleich wie alle Shell-Waechter.
 #   R1 Abnahme:   git merge, pull, cherry-pick, rebase und gh pr merge nach integ*/main eines Stands, der Nutzer-Oberflaeche
 #                 aendert -> Owner-Vermerk abnahme fuer dessen Commit. Nicht pruefbar (pull ohne bekannten Stand, PR nicht lesbar)

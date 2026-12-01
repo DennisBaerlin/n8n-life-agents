@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # rule_guards_test.ps1 -- Sperren aus scripts/lib/rule_guards.ps1 und Vermerke aus scripts/lib/owner_vermerk.ps1: jede Regel
 # sperrt ihren Fall und laesst die Gegenprobe durch. Pruef-Funktionen mit Attrappen-Abfragen, Invoke-RuleGuards und
 # scripts/dev/owner_vermerk.ps1 gegen ein Wegwerf-Repo; GitHub-Laeufe (R13) kommen aus einer Attrappe. Kein Docker, kein Netz.

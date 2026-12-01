@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fehl- und Gutfaelle von scripts/skill_ref_lint.ps1 in einem Wegwerf-Baum (-Root): ein Verweis auf einen Skill ohne
 # Ordner (in CLAUDE.md, Regel, Skill oder Hook), ein abweichender Name im Skill-Kopf, ein Ordner ohne SKILL.md, eine
 # unbenutzte Ausnahme und ein fehlerhafter Agenten-Kopf (Modell, Werkzeuge, Aufrufer) werden rot; Pfade, URLs und Schraegstrich-Aufzaehlungen bleiben gruen. Dazu der echte Baum.

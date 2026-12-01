@@ -1,4 +1,5 @@
-﻿# build_site.ps1 — Treiber der Showcase-Site (docs/site): Hugo-Build + -Verify-Regenerat-Diff.
+﻿#Requires -Version 7.6
+# build_site.ps1 — Treiber der Showcase-Site (docs/site): Hugo-Build + -Verify-Regenerat-Diff.
 #
 # Quelle docs/site/{content,layouts,static,data,hugo.toml} -> Hugo -> getrackter Output docs/site/public/ (nie von Hand
 # editieren; Eingeladene brauchen kein Binary, nur den Output).

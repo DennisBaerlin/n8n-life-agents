@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Agent Routing Tests (Verhalten/Routing). Feuert tests\agent\finance\finance_cases.json gegen den Finance-Agenten. Hybrid:
 #   (1) deterministisch -> wurde das erwartete tool_* aufgerufen? (expected_tool [+ expected_tool_args])
 #   (2) optional Verhaltens-Rubric (expected_behavior) -> Judge-Bundle fuer einen AI-Judge.

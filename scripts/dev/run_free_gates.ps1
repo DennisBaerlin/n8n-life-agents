@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # =====================================================================================================
 # run_free_gates.ps1 — alle kostenlosen Gates auf dem laufenden (oder frisch gebauten) Substrat in einem Lauf
 #

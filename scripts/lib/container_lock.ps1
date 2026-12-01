@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # container_lock.ps1 -- Sperre je Test-Container (Test-DB, n8n-Substrat): ein Lauf haelt seinen Container, ein zweiter bricht
 # mit klarer Meldung ab. Zwei Laeufe auf demselben Container zerstoeren sich gegenseitig (db_test baut die DB neu, eine Suite
 # leert den Telegram-Mitschnitt der anderen). Laden per Dot-Sourcing.

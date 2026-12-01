@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # dev_target.ps1 -- Hilfen der Ziel-Sperre im Reset-Skript der Entwickler-Instanz (Dot-sourcen). Test: scripts/dev/reset_dev_guard_test.ps1.
 
 # Name oder Adresse -> Adressen (Text); nicht aufloesbar -> leer.

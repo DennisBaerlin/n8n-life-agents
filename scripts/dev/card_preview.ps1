@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # card_preview.ps1 -- Vorher/Nachher der Bild-Karten mit erfundenen Werten: links die Text-Liste aus dem jsCode des Knotens
 # 'Render list' im gebauten Workflow agent.tool_show_list, rechts dieselbe Liste so, wie sie im Chat ankommt (pictureMessages aus
 # list_picture.js + Bild-Maler: Ankuendigung, Bilder, die eine Zeile darunter, Knoepfe), hell und dunkel; am Ende die Hinweise

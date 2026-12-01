@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # pwsh_traps_test.ps1 -- die Fallen, die es nur unter pwsh gibt: je Falle ein Nachstellen (wird es gruen statt rot, hat pwsh
 # sein Verhalten geaendert und der Umweg darf weg) und der Nachweis, dass der Helfer des Repos sie abfaengt.
 #   (1) ConvertFrom-Json macht aus ISO-Zeiten DateTime; als Text ist das kulturabhaengig -> ConvertTo-GateUtc, ConvertTo-WatchTime.

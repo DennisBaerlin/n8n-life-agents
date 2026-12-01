@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # refresh_privacy_denylist.ps1 -- haelt die Privacy-Liste selbst aktuell: liest Namen, Geburtsdaten, Nummern, Bestaende und
 # Stueckzahlen nur lesend aus einer Instanz (scripts/lib/privacy_terms.sql) und schreibt sie allein nach
 # .local/privacy_denylist.generated.txt im Haupt-Checkout (gitignored). privacy_lint.ps1 liest die Datei zusaetzlich zur

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # E2E-Write-Tests (Schema-Fidelity mit echten Writes, kein Mock).
 # Feuert die Faelle aus tests\agent\finance\e2e_cases.json gegen den Finance-Agenten. Im Unterschied
 # zu n8n_test.ps1 (Routing-Tier: das echte Gate wird ueber Mock-Telegram declined -> kein Write)

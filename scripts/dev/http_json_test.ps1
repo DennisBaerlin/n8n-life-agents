@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Selbsttest von scripts/lib/http_json.ps1: ein lokaler HTTP-Listener antwortet wie die Anthropic-API mit
 # "application/json" ohne charset und einem Text mit Umlaut und Euro-Zeichen; Invoke-JsonPostUtf8 muss ihn unverfaelscht liefern.
 # Dazu die Verdrahtung: judge_eval und monitor_probe rufen die API nur ueber den Helfer. Kein Substrat, kein API-Aufruf, keine Kosten.

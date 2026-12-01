@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # make_doc_fixtures.ps1 — erzeugt die ECHTEN Test-Dokumente, die der Mock-Telegram fuer bestimmte file_ids ausliefert
 # (tests/mock_telegram/docs/<file_id>.<png|pdf>). Ohne Dokument liefert der Mock weiter das 1x1-PNG.
 #

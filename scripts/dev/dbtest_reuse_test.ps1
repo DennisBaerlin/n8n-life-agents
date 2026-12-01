@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # dbtest_reuse_test.ps1 -- die Test-DB wird nur wiederverwendet, wenn sie aus genau diesem Baum gebaut ist. Mehrere Worktrees koennen
 # denselben Container nutzen (ein Pre-Push-Lauf eines anderen Zweigs): der Bau-Stand muss darum an der Datenbank haengen, nicht an
 # einer Datei des Checkouts. Faelle gegen scripts/bootstrap_test_db.ps1 in einem eigenen Wegwerf-Container:

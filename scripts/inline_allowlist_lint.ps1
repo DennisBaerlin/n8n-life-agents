@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # inline_allowlist_lint.ps1 -- Keine Ausnahmeliste im Code eines Lints: Ausnahmen stehen in scripts/build/<lint>_allowlist.json
 # (Leser scripts/lib/lint_allowlist.ps1), wo scripts/ratchet_guard.ps1 jeden neuen Eintrag als Anhebung sperrt, die nur ein
 # Owner-Wort freigibt. Im Skript-Code saehe keine Sperre einen neuen Eintrag.

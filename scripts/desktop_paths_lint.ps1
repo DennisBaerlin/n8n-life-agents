@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # desktop_paths_lint.ps1 -- paths: von desktop.yml gegen die Dateien, die die Start-App einliest (hartes Gate).
 # Der Workflow laeuft nur bei Aenderungen unter paths:. Liest die App oder ihr Bau eine Datei ausserhalb von
 # provisioning/desktop, startet deren Aenderung ihn nur, wenn sie dort steht; sonst faellt ein Bruch erst beim naechsten

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # ci_download.ps1 -- Programm-Download der CI mit Wiederholung (Waechter: scripts/ci_download_lint.ps1).
 # Liegt -OutFile schon (Zwischenspeicher), passiert nichts; der Pfad traegt darum die Version. Geladen wird nach
 # <OutFile>.part, erst die vollstaendige Datei bekommt den Namen. Invoke-WebRequest -MaximumRetryCount reicht nicht: GitHub

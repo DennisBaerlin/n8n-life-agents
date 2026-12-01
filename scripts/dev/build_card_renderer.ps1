@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # build_card_renderer.ps1 -- erzeugt die mitgelieferten Fremd-Dateien des Bild-Malers provisioning/card_renderer/vendor/
 # (satori + resvg-Glue als ein Buendel libs.mjs, resvg.wasm, Schrift Pretendard Regular/SemiBold, Twemoji-Teilmenge,
 # Lizenztexte, vendor.lock.json mit Versionen und sha256 je Datei) und den Emoji-Waechter

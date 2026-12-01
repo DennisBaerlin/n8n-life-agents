@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # secret_stdin_lint.ps1 -- kein Geheimnis per Pipe an ein Programm (hartes Gate). Eine PowerShell-Pipe haengt an den String ein
 # Zeilenende, und Windows PowerShell 5.1 stellt bei UTF-8-Konsole ein BOM davor: das Programm bekommt ein anderes Passwort oder Token.
 # Der Weg ist Invoke-NativeStdinBytes / Invoke-GpgPassphrase (scripts/lib/native_process.ps1).

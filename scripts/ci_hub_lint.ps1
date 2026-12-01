@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # ci_hub_lint.ps1 -- In der CI laedt nichts mehr direkt von Docker Hub (hartes Gate). Docker Hub begrenzt Pulls je Runner-Adresse;
 # die Jobs ziehen ueber den Spiegel auf ghcr.io (scripts/ci/hub_mirror.sh, gefuellt von .github/workflows/mirror-images.yml,
 # der einzigen Ausnahme). Geprueft in .github/workflows/*.yml und .github/actions/**:

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Laien-Messung ohne Modell: misst die Form dessen, was die Person liest, nicht die Verstaendlichkeit. Eingabe = Ausgaben einer
 # Runde in der Form von ConvertTo-BotOutputs (lib/judge_card_text.ps1: method, text, buttons, card). Jeder Befund ist
 # @{ rule; detail; excerpt }. Verbraucher: conversation_test (jede Runde), mock_lint (Antwort-Texte der Mock-Szenarien).

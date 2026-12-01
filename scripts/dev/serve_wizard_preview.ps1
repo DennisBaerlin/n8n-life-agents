@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # serve_wizard_preview.ps1 -- Vorschau des Einrichtungs-Wizards fuer den Browser der Claude-Desktop-App (Eintrag "wizard" in
 # .claude/launch.json). Liefert die echte Seite (provisioning/wizard/ui) mit den festgehaltenen Seiten-Modellen des echten
 # Servers (scripts/dev/lib/wizard_preview.ps1, erfundene Werte) -- kein Container noetig, solange die Sammlung existiert.

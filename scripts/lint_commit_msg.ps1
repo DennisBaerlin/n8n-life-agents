@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Conventional-Commits-Lint (commit-msg-Hook, .pre-commit-config.yaml id conventional-commit).
 # Eigene Mini-Regex statt Node-commitlint (kein Node/Python im Stack). prek uebergibt den Pfad zur
 # Commit-Message-Datei als einziges Argument:  .\scripts\lint_commit_msg.ps1 <message-datei>

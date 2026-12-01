@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # backup_test.ps1 — GRATIS Ende-zu-Ende-Test von Notfallblatt und Schluessel-Uebernahme (lifeagents backup) gegen das
 # echte PostgreSQL des laufenden Substrats. Kopiert provisioning/ + packages/ dieses Checkouts und den Fall-Runner
 # (tests/backup/) in den Container und faehrt dort tests/backup/cases.sh mit der CLI dieses Baums:

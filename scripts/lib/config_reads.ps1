@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # config_reads.ps1 -- die eine Adresse fuer "wer liest welche Einstellung": Scanner fuer Lese-Stellen von core.config.
 # Dot-Sourcing: . (Join-Path $PSScriptRoot 'lib\config_reads.ps1'). Verbraucher: scripts/config_fallback_lint.ps1 (Waechter) und
 # scripts/gen_config_catalog.ps1 (Spalte Leser in docs/config_catalog.md).

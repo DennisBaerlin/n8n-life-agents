@@ -1,4 +1,5 @@
-﻿# ci_wait.ps1 -- Urteile ueber GitHub-Laeufe, getrennt vom Netz-Abruf, damit scripts/dev/ci_wait_test.ps1 sie an erfundenen
+﻿#Requires -Version 7.6
+# ci_wait.ps1 -- Urteile ueber GitHub-Laeufe, getrennt vom Netz-Abruf, damit scripts/dev/ci_wait_test.ps1 sie an erfundenen
 # Lauf-Listen pruefen kann: Warte-Modus (-Wait) und Ampel (Get-CiLatestMainRuns) von scripts/check_ci_status.ps1, dazu
 # Get-CiWaitVerdict und Test-CiPartialRun fuer die main-Push-Sperre (scripts/lib/main_push.ps1). Dot-sourcen.
 

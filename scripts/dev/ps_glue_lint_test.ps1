@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fehl- und Gutfaelle von scripts/ps_glue_lint.ps1 in einem Wegwerf-Baum (-Root): ein Befehl, der hinter dem Kommentar der vorigen
 # Zeile klebt, muss rot werden (eingebauter und im Baum definierter Befehl); ein zusammengesetztes Wort, ein `#` im String, ein
 # getrennter Befehl und die Ausnahme mit Grund gruen (ohne Grund rot); dazu der Aufruf wie pre-commit mit mehreren Dateien als

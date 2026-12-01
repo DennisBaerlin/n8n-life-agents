@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # app_endpoint_test.ps1 — deterministischer, kostenloser Test des Mini-App-Eingangs (docs/package-contract.md §3.12).
 # Feuert echte HTTP-Anfragen an den produktiven Webhook von core.main_app_serve im laufenden Substrat:
 #   (1) GET  -> 200, text/html, n8n-CSP-Sandkasten-Header, Renderer eingesetzt (Platzhalter /*__UI_RENDER_LIB__*/ ersetzt);

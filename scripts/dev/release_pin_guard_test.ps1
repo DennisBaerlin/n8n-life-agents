@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # release_pin_guard_test.ps1 -- Regressionstest der Release-Tag-Sperre: scripts/release_pin_guard.ps1 (Test-MasterPinOffline aus
 # scripts/lib/release_images.ps1) und ihr Einsatz in .claude/hooks/dev_cycle_guard.ps1 (git tag v.., git push mit Tag), alle als
 # Kopie in einem Wegwerf-Repo mit Wegwerf-Remote. Ausgangsfall: Tag auf einem Stand, dessen Release-Baum sich seit dem Bau des

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Bausteine von scripts/prop_test_lint.ps1 (dot-sourced, auch vom Selbsttest scripts/dev/prop_test_lint_test.ps1):
 # welche fn aendert eine Tabelle, aus der Termine, Fristen oder Betraege abgeleitet werden, und welche davon ruft ein
 # Eigenschafts-Test (tests/db/**/test_prop_*.sql) auf; dazu Get-FnDefinitionDuplicates (derselbe fn-Name in mehreren

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fehl- und Gutfaelle von scripts/secret_stdin_lint.ps1 in einem Wegwerf-Baum (-Root): jedes Kennzeichen per Pipe oder -StdIn an ein
 # Programm ist rot; eine Pipe ohne Kennzeichen, eine Suche nach dem Kennzeichen (PowerShell-Befehl), der Helfer, ein Kennzeichen im
 # String und die Ausnahme mit Grund sind gruen (ohne Grund rot); dazu der Aufruf wie pre-commit mit mehreren Dateien. Kein Docker.

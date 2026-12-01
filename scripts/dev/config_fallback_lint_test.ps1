@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Test von scripts/config_fallback_lint.ps1: je Fall ein Wegwerf-Baum (Manifest, eine SQL-Datei, ein Workflow, ein Shell-Skript,
 # Allowlist). Gruen: jede Einstellung ueber fn_config_require bzw. Ausdruck ohne Rueckfall gelesen, jeder Manifest-Key hat einen Leser.
 # Rot: Rueckfall im Code (auch gleich dem Manifest), fn_config_get ohne begruendeten Eintrag, Key ohne Manifest-Zeile, falsches

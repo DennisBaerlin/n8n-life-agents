@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # hook_timing.ps1 -- misst die Wartezeit, die die Hooks aus .claude/settings.json einem Werkzeug-Aufruf hinzufuegen.
 # Startet je Lauf alle Hook-Kommandos, deren Matcher auf das Werkzeug passt, gleichzeitig ueber Git-Bash (wie die App auf Windows)
 # mit demselben JSON auf stdin und wartet auf das letzte; "async": true zaehlt nicht zur Wartezeit (die App wartet darauf nicht).

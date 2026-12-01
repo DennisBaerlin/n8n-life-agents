@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # card_render_test.ps1 -- gratis Tests des Bild-Malers (provisioning/card_renderer) mit den Vorlagen packages/core/build/cards:
 # Maler (jede Vorlage mit Beispiel-Daten hell/dunkel, Aussehen per golden.json, Gruende missing_glyph/too_tall/bad_*), Huelle
 # (Grenzen, busy, Ruhezustand, Zeitgrenze), Zuordnung Listen-Karte -> Bild (list_picture.js, Teilung langer Listen).

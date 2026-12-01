@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # wizard_preview.ps1 -- Vorschau des Einrichtungs-Wizards (provisioning/wizard) ohne echten Server im Browser: Verbraucher
 # build_ui_review.ps1 (-Surface wizard, Bilder fuer die Freigabe), serve_wizard_preview.ps1 (Browser-Bereich der App) und
 # wizard_test.ps1 (Get-WizardTestImage, Invoke-WizardContainer).

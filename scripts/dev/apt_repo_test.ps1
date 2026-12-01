@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # apt_repo_test.ps1 -- Test der frischen Debian-Maschine (Netz noetig, kein Substrat, kein n8n) in einem debian:12-Wegwerf-Container
 # mit echtem apt: tests/util/apt_repo/first_step_cases.sh prueft den dokumentierten ersten Schritt (Einzeiler im Kopf von
 # provisioning/setup.sh) ohne curl.

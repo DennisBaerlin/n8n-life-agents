@@ -1,3 +1,4 @@
+#Requires -Version 7.6
 # Hook PostToolUse, Stop, Notification, StopFailure, SessionEnd: haelt den Status-Zettel dieser Session unter
 # <Haupt-Checkout>/.claude/session-status/<session_id>.json (gitignored). Vertrag mit dem Leser der Leitung
 # (scripts/lib/session_watch.ps1): state, since, last_beat, worktree, bg[{name,type}], waiting_for, hook, mode (permission_mode,

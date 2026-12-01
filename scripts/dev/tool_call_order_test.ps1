@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Selbsttest von Get-ToolCall / Get-CalledTool in scripts/dev/test_n8n_state.ps1. Kein Substrat, keine Kosten.
 # Nachgebautes runData eines Agent-Laufs mit zwei Werkzeug-Aufrufen nacheinander: der n8n-Aktions-Log des Agent-Knotens
 # (metadata.subNodeExecutionData.actions) nennt nur den letzten Aufruf; die Werkzeug-Knoten selbst tragen startTime und

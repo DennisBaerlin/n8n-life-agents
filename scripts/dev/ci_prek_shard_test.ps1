@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Selbsttest von scripts/ci_prek_shard.ps1: die Teile 1..n zusammen sind genau die Commit- und Voll-Haken (jeder einmal), kein Teil leer,
 # jeder Haken der Stufe manual laeuft in einem Teil oder in dem Job, den $Elsewhere nennt, ein ungueltiger Teil wirft. Dazu: Haken mit eigener Umgebung in Teil 1,
 # kein --dry-run, -Fingerprint folgt dem Inhalt von PREK_HOME. Braucht prek im PATH; startet keinen Haken.

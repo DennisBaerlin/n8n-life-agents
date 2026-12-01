@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Installiert die Git-Hooks via prek (Rust-Binary, kein Python). Einmal nach dem Clone:
 #   winget install --id j178.Prek      # Runner einmalig installieren
 #   .\scripts\install_git_hooks.ps1     # Hooks in .git/hooks verdrahten

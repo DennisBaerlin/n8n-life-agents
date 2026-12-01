@@ -1,4 +1,5 @@
-﻿# github_runs.ps1 -- Lauf-Liste der GitHub-Workflows dieses Repos, read-only. Token aus dem Git-Credential-Store (GCM,
+﻿#Requires -Version 7.6
+# github_runs.ps1 -- Lauf-Liste der GitHub-Workflows dieses Repos, read-only. Token aus dem Git-Credential-Store (GCM,
 # derselbe Weg wie git push), nie interaktiv. Dot-sourcen. Nutzer: scripts/check_ci_status.ps1, scripts/main_push_guard.ps1,
 # scripts/dev/gate_timing_report.ps1.
 

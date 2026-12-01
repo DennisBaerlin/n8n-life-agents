@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fehl- und Gutfaelle von scripts/hook_filter_lint.ps1 in einem Wegwerf-Baum (-Root): ein zu enger files-Filter eines Pruef-Hakens, eine fehlende
 # Bibliothek (auch in Anfuehrungszeichen und eine Stufe tiefer eingebunden), ein ungedeckter Pfad, ls-files ohne Vermerk, ein fehlender -full-Zwilling
 # bei -Staged, ein doppelter Zwilling ohne -Staged, verwaiste Ausnahmen und ein Haken ohne priority neben anderen mit priority sind rot. Kein Docker, kein git.

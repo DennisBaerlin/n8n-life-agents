@@ -1,3 +1,4 @@
+#Requires -Version 7.6
 # PreToolUse-Hook (Agent|Task): Die Leitung startet keinen Unteragenten, solange sie noch keine Unter-Session gestartet hat.
 # Grund: Nach jeder Unteragenten-Meldung verweigert die App start_session bis zur naechsten getippten Owner-Nachricht
 # (docs/reference/sessions.md *Start verweigert*). Hart per 'deny', weil

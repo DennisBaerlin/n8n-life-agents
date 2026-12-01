@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Selbsttest der Fall-Abbruch-Helfer in scripts/dev/test_n8n_state.ps1 (Write-CaseAbort, Test-ForceAbort, ...). Kein Substrat, keine Kosten.
 # Schwarzkasten: ein Wegwerf-Treiber mit erfundenen Faellen laedt die Bibliothek per Dot-Sourcing wie ein echtes Testskript und laeuft als
 # Kindprozess; geprueft werden Exit-Code und Ausgabe. So ist belegt statt vermutet, dass der Zaehler nicht in einer Kopie verloren geht

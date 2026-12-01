@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Test der Hooks, die den Sitzungsablauf begleiten: .claude/hooks/session_coordination.ps1, check_dev_env.ps1,
 # check_ci_status.ps1 (SessionStart), coordination_mode_guard.ps1 und dev_cycle_plan_gate.ps1 (PreToolUse). Jeder laeuft
 # wie unter Claude Code (JSON auf stdin, eigener Prozess); geprueft wird deny, Kontext-Text oder Stille. Die Hooks, die

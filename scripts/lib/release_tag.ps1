@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # release_tag.ps1 -- die eine Stelle fuer "stabiles Release oder Vorab-Release" beim Release-Bau (release.yml ueber
 # scripts/release_meta.ps1, scripts/sign_release.ps1, scripts/build_master_image.ps1). Ein Vorab-Tag (vX.Y.Z-<suffix>, z. B.
 # v0.51.0-rc.1) wird auf GitHub als

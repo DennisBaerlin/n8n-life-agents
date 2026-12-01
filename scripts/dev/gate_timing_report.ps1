@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # gate_timing_report.ps1 -- Waechter fuer die Dauer der GitHub-Prueflaeufe: je Workflow der juengste abgeschlossene Lauf
 # (Wanduhr, laengster Job, Warten auf Maschinen) und Befunde gegen die letzten -Runs Laeufe (Urteile und Schwellen:
 # scripts/lib/gate_timing.ps1). Gedacht fuer die Leitung nach einem Push und fuer die Routine prozess-check; nur lesend

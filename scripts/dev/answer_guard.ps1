@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # answer_guard.ps1 -- Stop-Hook der Leit-Session (Owner-Charta 8): haelt eine Antwort an, die einen Owner-Befehl ohne eigenen
 # einzeiligen ```powershell-Block nennt, auf eine Vorschau verweist, die der Zug nicht geoeffnet hat, oder Warten ankuendigt
 # (bzw. ein GitHub-Lauf auf integ/*, main oder einem Tag laeuft), ohne dass eine Hintergrund-Aufgabe dieser Session lebt

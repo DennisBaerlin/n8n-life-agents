@@ -1,4 +1,5 @@
-﻿# gate_timing.ps1 -- Dauer-Urteile ueber GitHub-Laeufe, getrennt vom Netz-Abruf (Test: scripts/dev/gate_timing_test.ps1,
+﻿#Requires -Version 7.6
+# gate_timing.ps1 -- Dauer-Urteile ueber GitHub-Laeufe, getrennt vom Netz-Abruf (Test: scripts/dev/gate_timing_test.ps1,
 # Nutzer: scripts/dev/gate_timing_report.ps1, scripts/ci_job_budget.ps1, scripts/ci_download_lint.ps1). Dot-sourcen.
 
 # Zeitpunkt -> UTC. pwsh 7 liefert die Zeiten der GitHub-API schon als DateTime (Invoke-RestMethod), 5.1 als ISO-Text; ein

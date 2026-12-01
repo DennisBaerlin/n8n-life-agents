@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fehl- und Gutfaelle von scripts/installer_shell_lint.ps1 in einem Wegwerf-Baum (-Root): Sperr-Probe und Sperr-Nahme ohne
 # Wartezeit ausserhalb der erlaubten Datei, ein exec ohne Programm, das stdin, stdout oder
 # stderr der Shell umleitet, und ein ausfuehrbares Skript ohne LANG/LC_ALL muessen rot werden; die Gegenstuecke gruen. Kein Docker, kein git.

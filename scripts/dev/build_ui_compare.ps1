@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # build_ui_compare.ps1 -- Vorlage einer Mini-App-Aenderung fuer den Owner (Skill /ui-task): bisherige Darstellung und neue
 # Darstellung nebeneinander, jede Abweichung automatisch markiert (scripts/dev/lib/ui_compare.js vergleicht das gerenderte DOM).
 # Beide Seiten sind die echte Seite mit dem echten Renderer und erfundenen Werten; die App-Flaeche wird nicht angefasst.

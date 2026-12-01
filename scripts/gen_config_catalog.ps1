@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # gen_config_catalog.ps1 -- Generator der Einstellungs-Uebersicht docs/config_catalog.md (nur Entwicklung, Nutzer sehen sie nicht).
 # Je Paket und Kategorie eine Tabelle: Key, Standard, Typ samt Grenzen, managed_by (nur wenn nicht owner), Kurztext (summary, der
 # deutsche Einzeiler von `lifeagents config list`) und Leser. Quelle: packages/*/manifest.json (.config); die Leser kommen aus

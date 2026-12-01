@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Cross-Layer-Kontrakt-Lint: hartes Pre-Push-Gate.
 #
 # Der Feld-Kontrakt eines Write-Tools lebt in mehreren Schichten (fn-SQL, Tool-Trigger,

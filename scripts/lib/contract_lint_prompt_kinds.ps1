@@ -1,4 +1,5 @@
-﻿# Dot-gesourct von scripts/contract_lint.ps1 (nutzt dessen $pkgDir, Read-Manifest, $errors): Pruefung (45).
+﻿#Requires -Version 7.6
+# Dot-gesourct von scripts/contract_lint.ps1 (nutzt dessen $pkgDir, Read-Manifest, $errors): Pruefung (45).
 # ---------------------------------------------------------------
 # (45) PROMPT-ARTEN (docs/package-contract.md §2 prompt_kinds): jeder Eintrag ist ein Objekt {answer_fn, on_reply}; answer_fn
 #     zeigt ins eigene Paket-Schema und hat eine R__fn-Datei (sonst ueberspringt der Seeder still mit Warnung); on_reply ist

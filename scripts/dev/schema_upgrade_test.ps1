@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # schema_upgrade_test.ps1 -- ein hochgezogenes Schema ist dasselbe wie ein frisch angelegtes.
 # Ein Init-Block wirkt nur auf frischen DBs (CREATE TABLE IF NOT EXISTS aendert eine Bestands-Tabelle nicht); fehlt die
 # passende V__-Migration, hat jede Bestands-Installation nach dem Update ein anderes Schema als eine Neuinstallation, und

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # release_images_test.ps1 -- Regressionstest fuer scripts/lib/release_images.ps1 (Pin-Zeile, Herkunft im Git, Blick ins Register).
 # Teil A (immer, ohne Netz/Docker): Get-/Set-MasterPin, Get-/Set-SetupPin (setup.sh), Test-MasterRevision, Test-HeadIsRemoteMain und
 #   Test-ReleaseSetup in einem Wegwerf-Repo, Test-ReleaseSums (SHA256SUMS) in einem Temp-Ordner; liest die echte compose.yml und setup.sh.

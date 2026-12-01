@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # reachability_test.ps1 — deterministischer, gratis Test der Geraete-Erreichbarkeit (Installer + doctor, IPv4/IPv6).
 # Kopiert provisioning/ dieses Checkouts + den Mock (tests/mock_reach/) + scripts/ci/ (Antwort-Datei der Install-Tests) in
 # einen Wegwerf-Container aus dem master-Abbild des Arbeitsstands und faehrt

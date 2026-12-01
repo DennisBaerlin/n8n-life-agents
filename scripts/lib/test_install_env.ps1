@@ -1,4 +1,5 @@
-﻿# test_install_env.ps1 -- die eine Adresse fuer die Eingaben einer Test-Installation: welche .env-Schluessel TEST_<x> als welcher
+﻿#Requires -Version 7.6
+# test_install_env.ps1 -- die eine Adresse fuer die Eingaben einer Test-Installation: welche .env-Schluessel TEST_<x> als welcher
 # Kern-Schluessel in die Installation gehen, und die festen Test-Schalter. Verwender: scripts/lib/test_stack.ps1 (Zusatz-Zeilen der
 # Antwort-Datei ueber tests/wizard/render_ci_answers.js --extra-stdin, ConvertTo-TestStackExtra); doc_lint 7b (Get-TestInstallEnvMap).
 # Test: scripts/dev/test_stack_test.ps1.

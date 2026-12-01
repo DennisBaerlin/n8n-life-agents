@@ -1,3 +1,4 @@
+#Requires -Version 7.6
 # PreToolUse-Hook (ListAgents|SendMessage): keine Session-Koordination im Bypass-Modus (Owner-Regel,
 # Skill /coordinate Schritt 1). Laeuft eine Session mit bypassPermissions, die anderen aber mit "prompting"/auto,
 # halten die Empfaenger Nachrichten zur Freigabe fest, bis sie ablaufen - die Koordination steht still, ohne dass

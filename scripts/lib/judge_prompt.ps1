@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Judge-Prompt-Bausteine fuer scripts/judge_eval.ps1 (System- und User-Text). Eigene Datei, damit
 # scripts/dev/judge_prompt_test.ps1 sie ohne API-Aufruf pruefen kann. Per Dot-Sourcing laden.
 #

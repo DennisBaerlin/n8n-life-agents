@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # live_read_test.ps1 -- Gratis-Test des gemeinsamen Lese-Zugangs scripts/lib/live_read.ps1: Befehle im Verbund, lesende
 # SQL-Sitzung, Vorab-Pruefung des master (fehlt/gestoppt/ssh-Fehler = Abbruch), stdin-Weg, Zugang nur aus LIVE_INSTANCE_* der
 # .env (nie DEV_INSTANCE_*). Kein Docker, kein Netz; der

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # lint_allowlist_check.ps1 -- Commit-Haken fuer die Ausnahmelisten der Lints (scripts/build/<lint>_allowlist.json, Leser
 # scripts/lib/lint_allowlist.ps1): Aendert sich eine Liste, laeuft ihr Lint; aendert sich der Leser, laufen alle Lints mit
 # Liste. Dazu die Tests, die einen dieser Lints in ein Wegwerf-Repo kopieren ($copyTests): Sie brauchen Leser und Liste dort.

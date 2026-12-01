@@ -1,4 +1,5 @@
-﻿# ci_suite_paths.ps1 -- Zuordnung Datei -> free-gates-Suite (Daten: config/ci_suite_paths.json). Genutzt von
+﻿#Requires -Version 7.6
+# ci_suite_paths.ps1 -- Zuordnung Datei -> free-gates-Suite (Daten: config/ci_suite_paths.json). Genutzt von
 # scripts/ci_affected_suites.ps1 (Plan-Job von free-gates.yml) und dem Waechter scripts/ci_suite_paths_lint.ps1.
 # Suite-Name = Grundname ohne Teil-Endung _<n> (backup_2 -> backup); das Treiber-Skript einer Suite gehoert immer zu ihr.
 

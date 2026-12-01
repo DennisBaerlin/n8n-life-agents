@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Inspect AND stop n8n executions via the REST API (debugging helper).
 #
 # Usage:

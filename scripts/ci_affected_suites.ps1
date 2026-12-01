@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # ci_affected_suites.ps1 -- Welche free-gates-Suiten betrifft ein feat-Branch? Geaenderte Dateien seit dem Abzweig von -Base
 # (git merge-base), Zuordnung config/ci_suite_paths.json (scripts/lib/ci_suite_paths.ps1). Plan-Job von free-gates.yml; main, integ/*
 # und Tags fragen nicht, sie fahren immer alle.

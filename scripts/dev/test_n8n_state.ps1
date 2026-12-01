@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # test_n8n_state.ps1 — gemeinsamer Verbindungs-Resolver fuer die n8n-Integrations-Tiers.
 #
 # Der ephemere Test-Verbund (scripts/dev/bootstrap_test_stack.ps1) schreibt seine Verbindungsdaten

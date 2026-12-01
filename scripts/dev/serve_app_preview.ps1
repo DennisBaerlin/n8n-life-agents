@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # serve_app_preview.ps1 -- Live-Vorschau der Mini-App fuer den Browser der Claude-Desktop-App (Vorschau-Eintrag "mini-app"
 # in .claude/launch.json). Liefert die echte Seite packages/core/build/app/index.html mit dem echten Renderer und einem
 # festen, erfundenen View-Modell (Bildschirm Vermoegen) ueber den fetch-Stub aus scripts/dev/lib/app_preview.ps1 --

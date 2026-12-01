@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # release_fetch_test.ps1 — deterministischer, gratis Test des Release-Downloads (immer anonym, oeffentliches Repo).
 # Kopiert den Download-Code dieses Checkouts (provisioning/) + den GitHub-Mock (tests/mock_github/) in einen Wegwerf-Container
 # aus dem master-Abbild des Arbeitsstands und faehrt dort tests/mock_github/cases.sh: die Download-Funktionen von

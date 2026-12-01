@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # llm_gateway_test.ps1 -- Gratis-Tier fuer den lokalen LLM-Gateway (provisioning/llm_gateway/server.js).
 #
 # Prueft die Gateway-Logik deterministisch im laufenden Verbund (bootstrap_test_stack.ps1), ohne den

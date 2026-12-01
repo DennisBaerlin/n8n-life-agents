@@ -1,3 +1,4 @@
+#Requires -Version 7.6
 # Gemeinsame Fenster-Mechanik der Hooks enforce_owner_window.ps1 und enforce_app_window.ps1. Laden per Dot-Sourcing.
 # Fehlt diese Datei, bricht sie oder ist sie leer, behandeln beide Hooks das Fenster als zu und jeden Befehl als schreibend (fail-closed).
 # ASCII-only, kein BOM (Hook-Regel).

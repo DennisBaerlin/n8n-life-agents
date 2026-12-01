@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # n8n_patch_test.ps1 — gratis Test der n8n-Korrekturen (hitl-chat-no-link-fallback, memory-revive-ai-message) gegen das installierte n8n
 # (tests/mock_n8n_patch/): Fingerabdruck und Status bei fremder Fassung, Wiederholung, Stopp statt Link-Knopf, chatApproval=false.
 # Ein n8n-Pin-Wechsel ohne angepassten Patch wird hier rot. Laeuft im master des Verbunds (bootstrap_test_stack.ps1)

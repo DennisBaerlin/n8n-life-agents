@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # skill_ref_lint.ps1 -- jeder Verweis /name auf einen Skill fuehrt zu .claude/skills/<name>/ (hartes Gate). Wird ein
 # Skill umbenannt oder geloescht, zeigen Anleitungen und Hook-Meldungen sonst still ins Leere.
 # Geprueft: alle CLAUDE.md, AGENTS.md, die Ablauf-Dokumente sessions.md und ui.md, .claude/{agents,rules,hooks} und

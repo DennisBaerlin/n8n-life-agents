@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Selbsttest von scripts/lib/test_filter_hit.ps1: der sh-Umschlag um node --test / cargo test laesst einen Lauf ohne Filter
 # unveraendert, macht einen Filter ohne bestandenen Test rot (Exit 3, Filter in der Meldung) und laesst treffende Filter und echte
 # Fehler durch (Gegenprobe). Laeuft die erzeugte Zeile in einer echten POSIX-Shell (Git-Bash bzw. sh auf Linux), kein Docker.

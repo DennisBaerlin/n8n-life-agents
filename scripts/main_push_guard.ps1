@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # main_push_guard.ps1 -- Sperre fuer den Push auf main: Der Stand braucht einen gruenen GitHub-Lauf jedes Workflows
 # (ci, free-gates, genericity), den dieser Push auf main ausloesen wuerde (Pfad-Filter aus .github/workflows/<name>.yml).
 # Gruen wird ein Stand ueber den Integrations-Branch: pushen, 'gh workflow run <name>.yml --ref <branch>' (ohne -f suites: ein

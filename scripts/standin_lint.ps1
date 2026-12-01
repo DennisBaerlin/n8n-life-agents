@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # standin_lint.ps1 -- Ersatz-Tests brauchen ein benanntes echtes Gegenstueck (hartes Gate, Regel -> tests/CLAUDE.md).
 # Ein Test, der gegen eine Attrappe laeuft oder dem geprueften Programm einen Wert von Hand mitgibt, beweist den echten
 # Weg nicht. Der Lint macht die Luecke beim Schreiben sichtbar:

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # PowerShell-Lint-Gate (prek-Hook `ps-lint` + CI). Faehrt PSScriptAnalyzer ueber scripts/**/*.ps1 und
 # packages/*/build/**/*.ps1 mit der kuratierten config/PSScriptAnalyzerSettings.psd1.
 # Aufruf: .\scripts\ps_lint.ps1

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Selbsttest der Abbruch-Absicherung der bezahlten Suiten (scripts/lib/paid_guard.ps1). Kein Substrat, keine Kosten, keine Suite wird gestartet.
 #  1. Kostenrechnung und Grenze (Get-UsageCostUsd, Test-CostLimitExceeded, Test-RunCostExceeded) gegen erfundene usage-Zeilen.
 #  2. Invoke-PaidRunCleanup: stoppt wartende und laufende Executions je Workflow, loest die Karten-Sperre, schluckt Fehler.

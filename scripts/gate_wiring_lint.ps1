@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # gate_wiring_lint.ps1 -- jeder Test in scripts/dev (*_test.ps1) haengt an einem Gate oder sagt im Kopf, warum nicht (hartes Gate).
 # Ein Test, den nichts ausfuehrt, bleibt gruen und beweist nichts: er driftet unbemerkt, bis ihn jemand von Hand startet.
 #   Gate   = der Dateiname steht in .pre-commit-config.yaml (Commit/Push), in scripts/dev/run_free_gates.ps1 (freie Suiten,

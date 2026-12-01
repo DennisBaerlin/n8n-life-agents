@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # release_ready_test.ps1 -- Release-bereit-Waechter (scripts/lib/release_ready.ps1): meldet nur, wenn Nutzer-Sichtbares da,
 # abgenommen und auf GitHub gruen ist; Unterbau loest nie aus und haelt nie auf. Urteil mit Attrappen, Eintraege aus einem
 # Wegwerf-Repo (Merge bringt den zweiten Elter, direkter Commit sich selbst). Kein Docker, kein Netz.

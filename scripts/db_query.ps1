@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Read-only ad-hoc SELECT gegen die DB des Docker-Test-Substrats (Verifikation/Debug).
 # Die Session ist read-only (SET default_transaction_read_only=on) -> versehentliche Writes brechen ab.
 # Verbindung container-intern per Peer-Auth (docker exec ... psql -d n8n), der apply_schema.sh-Pfad.

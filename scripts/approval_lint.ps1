@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # approval_lint.ps1 -- Auth-Matrix-Lint (hartes Gate). Prueft die gebauten Workflow-JSONs
 # (packages/*/workflows/*.json) gegen die `approval_matrix`-Bloecke der Paket-Manifeste
 # (gelesen ueber scripts/build/lib/approval_matrix.ps1, dieselbe lib wie build.ps1), fail-closed:

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # core_literal_lint.ps1 -- "kein neues Core-Paket-Literal" (hartes Gate).
 # Der Core haelt keine paket-spezifischen Hardcodes (Routing/Domaenen-Branch auf 'finance'/'career'/...); ein
 # weiteres Paket muss generisch andocken, nicht per Hand-Edit am Core. Mechanik = Ratchet (Baseline-Allowlist):

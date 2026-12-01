@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fehl- und Gutfaelle von scripts/backup_migration_lint.ps1 in einem Wegwerf-Baum (-Root): eine Migration, die in einer
 # gesicherten Tabelle eine Spalte oder Tabelle entfernt oder umbenennt, muss ohne Manifest-Eintrag rot werden; mit Eintrag,
 # in einer ausgeschlossenen oder ungesicherten Tabelle und auf der Altbestands-Liste gruen; ein verwaister Listen-Eintrag rot.

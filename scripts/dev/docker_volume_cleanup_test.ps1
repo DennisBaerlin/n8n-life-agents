@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Selbsttest: der Abbau der Test-Container (-Down, -Reset, SessionEnd-Hook) laesst kein anonymes Docker-Volume zurueck.
 # Hintergrund: Die Images der Test-Substrate deklarieren VOLUME (Postgres: /var/lib/postgresql/data); Docker legt dafuer beim Anlegen des
 # Containers ein namenloses Volume (64-Hex-Name) an. `docker rm -f` entfernt nur den Container, das Volume bleibt verwaist liegen

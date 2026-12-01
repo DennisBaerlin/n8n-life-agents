@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Auswahl-Logik fuer scripts/dev/docker_cleanup.ps1 (rein, ohne Docker; Test: scripts/dev/docker_cleanup_test.ps1).
 # "Eigen" heisst: Label lifeagents.substrate* / lifeagents.worktree (Etiketten-Vertrag, scripts/lib/test_stack.ps1) oder ein bekannter
 # Test-Container-Name. io.lifeagents.install allein ist nie eigen: das Etikett tragen auch die Container einer echten Start-App-Installation.

@@ -1,3 +1,4 @@
+#Requires -Version 7.6
 # PreToolUse-Hook (ExitPlanMode): zwei deterministische Marker, bevor der Owner einen Plan sieht.
 # Ein substanzieller Plan (ab 400 Zeichen) traegt eine Zeile "Plan-Reviewer: <Verdikt>" - entweder das
 # Verdikt eines unabhaengigen Plan-Reviews (ab Blast-Radius fn_*/Schema/Trigger/Auth/neuer Agent,

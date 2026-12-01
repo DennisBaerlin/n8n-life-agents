@@ -1,4 +1,5 @@
-﻿# n8ntest_state_file.ps1 -- die eine Adresse der Zustandsdatei des Test-Substrats (URL der socat-Bruecke, API-Schluessel, mock_*):
+﻿#Requires -Version 7.6
+# n8ntest_state_file.ps1 -- die eine Adresse der Zustandsdatei des Test-Substrats (URL der socat-Bruecke, API-Schluessel, mock_*):
 # .local/n8ntest_state.<container>.json im Haupt-Checkout, je Container eine Datei (Container = $env:N8NTEST_CONTAINER, sonst der
 # Bootstrap-Default). Die Datei gehoert zum Container, nicht zum Worktree: Laege sie im Worktree, laese ein zweiter Worktree
 # gegen denselben Container einen alten Schluessel (401 Unauthorized); eine gemeinsame Datei fuer alle Container liesse ein zweites

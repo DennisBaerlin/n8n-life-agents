@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # app_window_commit_guard.ps1 -- Commit-Haken: Ein Commit aus einer Claude-Session, der die Mini-App beruehrt, braucht das offene
 # App-Fenster (Owner-Charta 1, Root-CLAUDE.md). Ergaenzt den PreToolUse-Backstop (3) in .claude/hooks/enforce_app_window.ps1: Der
 # laeuft vor dem Befehl und sieht bei "git add -A; git commit" noch nichts Vorgemerktes; dieser Haken laeuft nach dem Vormerken

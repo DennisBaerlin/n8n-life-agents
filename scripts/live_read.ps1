@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # live_read.ps1 -- lesender Zugang der Routinen zum Produktiv-System (Docker-Verbund).
 # Der Skill ruft dieses Skript statt eines eigenen ssh-Rezepts; vor jedem Lauf prueft es, dass der Container <projekt>-master
 # laeuft. Zugang: LIVE_INSTANCE_HOST/_USER/_SSH_KEY aus der .env des Haupt-Checkouts, nie DEV_INSTANCE_*.

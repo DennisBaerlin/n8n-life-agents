@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Wie viel der Rechner parallel pruefen darf: Plaetze fuer n8n-Test-Substrate (Wait-SubstrateSlot) und Worker von db_test.ps1.
 # Reihenfolge je Wert: Umgebungsvariable (N8NTEST_MAX_PARALLEL / DBTEST_WORKERS, fuer einen einzelnen Lauf) > Einstellung in
 # .local/test_capacity.json im Haupt-Checkout (gilt fuer alle Worktrees und Hooks; setzen mit scripts/dev/test_capacity.ps1) >

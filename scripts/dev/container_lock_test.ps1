@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Test der Sperre je Test-Container (scripts/lib/container_lock.ps1): ein zweiter Lauf auf demselben Container bricht ab, ein
 # Kind-Prozess der haltenden Kette laeuft durch, eine verwaiste Sperre (Prozess tot, PID wiederverwendet) ist frei. Dazu der echte
 # Weg von db_test.ps1 (bricht vor jedem Docker-Schritt ab, wenn seine Test-DB gehalten wird) und die Verdrahtung: jeder Einstieg,

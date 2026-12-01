@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # pre_push_check.ps1 mit einer prek-Attrappe auf dem PATH (protokolliert Argumente und SKIP, prueft nichts): Commit-, manual- und Push-Stufe
 # laufen nacheinander, in der Commit-Stufe stehen genau die Haken mit `-full`-Zwilling in SKIP (der Zwilling prueft voll), die anderen Stufen
 # laufen ohne diese Liste, ein vorhandenes SKIP bleibt erhalten, und ein roter Lauf einer Stufe macht das Skript rot. -Branch faehrt nur

@@ -1,4 +1,5 @@
-﻿# Dot-gesourct von scripts/workflow_lint.ps1 (nutzt dessen Check, Resolve-WfPath, Get-AllWfFiles, New-LintTmpFile, Invoke-LintNode,
+﻿#Requires -Version 7.6
+# Dot-gesourct von scripts/workflow_lint.ps1 (nutzt dessen Check, Resolve-WfPath, Get-AllWfFiles, New-LintTmpFile, Invoke-LintNode,
 # $LintNode, $Utf8NoBom, $Verbose): Logik-Tests der Chat-Renderer, Listen (agent.tool_show_list) und Knopf-Ausgang (core.sub_mark_tapped).
 # --- agent.tool_show_list (Listen im Chat) ---
 # Logik-Test von 'Render list' (Get-UiRenderLibJs + Get-CardRenderJs, Zeilenart item) gegen erfundene Listen-Karten v1 in

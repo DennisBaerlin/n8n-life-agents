@@ -1,4 +1,5 @@
-﻿# ui_text_review.ps1 -- Laien-Pruefung von Nutzer-Texten (Skill /ui-task, Zeile Bot-Texte): welche Dateien Nutzer-Texte sind,
+﻿#Requires -Version 7.6
+# ui_text_review.ps1 -- Laien-Pruefung von Nutzer-Texten (Skill /ui-task, Zeile Bot-Texte): welche Dateien Nutzer-Texte sind,
 # was sich zwischen zwei Staenden daran aendert, und ob ein Push von Laien-Pruefstempeln gedeckt ist.
 # Nutzer laden: scripts/ui_text_review_stamp.ps1 (Stempel), scripts/dev/build_text_review.ps1 (Text-Vorschau),
 # scripts/privacy_outgoing.ps1 -Check (Sperre vor jedem Push). Test: scripts/dev/ui_text_review_stamp_test.ps1.

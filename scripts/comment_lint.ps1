@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # comment_lint.ps1 -- Waechter fuer .claude/rules/comments.md (hartes Gate, nur neue und geaenderte Zeilen).
 # Der Bestand wird nicht angefasst: geprueft werden nur Kommentarzeilen, die der Diff hinzufuegt. Was als Kommentar zaehlt,
 # entscheidet je Sprache ein Scanner (PowerShell = echter Tokenizer; SQL, bash, JS = Zustandsautomat mit String-, Here-Doc-,

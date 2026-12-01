@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # New-FilterHitShell -Command <sh> -FilterVar <ENV-Name> -PassPattern <ERE> [-IgnorePattern <ERE>] -> sh-Einzeiler fuer einen
 # Test-Container: Ist die Umgebungsvariable des Filters leer, laeuft der Befehl unveraendert. Sonst muss seine Ausgabe nach dem
 # Streichen der IgnorePattern-Zeilen eine Zeile mit einem bestandenen Test tragen (PassPattern), sonst Exit 3 mit dem Filter in

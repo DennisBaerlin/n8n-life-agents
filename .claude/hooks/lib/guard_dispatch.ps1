@@ -1,3 +1,4 @@
+#Requires -Version 7.6
 # Verteiler hinter .claude/hooks/guard_gate.sh: ein PowerShell-Prozess fragt die Waechter nacheinander statt je Waechter einer.
 # Modus shell: $ShellGuards, Modus edit: dev_cycle_guard (Pruefstempel) und enforce_app_window. Jeder Waechter bekommt den einmal gelesenen stdin-Text als
 # -HookInput und laeuft per & in eigenem Script-Scope (seine Funktionen und Variablen bleiben dort; $env:-Aenderungen sieht

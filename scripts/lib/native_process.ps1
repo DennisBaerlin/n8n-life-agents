@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # native_process.ps1 -- ein nativer Aufruf mit stdin aus einer Datei, byte-genau unter Windows und Linux. Dot-Sourcing: . "$PSScriptRoot\lib\native_process.ps1"
 #
 # Warum nicht ueberall Start-Process -RedirectStandardInput: Unter Windows reicht es die Datei als Handle durch (byte-genau, bewaehrt),

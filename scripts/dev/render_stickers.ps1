@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # render_stickers.ps1 -- erzeugt die Persona-Sticker packages/core/build/stickers/<code>_<ausdruck>.webp (512 x 512 px)
 # aus der Quelle packages/core/build/stickers/stickers.js. Die WebP-Dateien sind
 # committet: der Release-Tarball bringt sie nach /usr/local/lib/lifeagents/packages/core/build/stickers/, der lokale

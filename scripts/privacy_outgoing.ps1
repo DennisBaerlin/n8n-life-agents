@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # privacy_outgoing.ps1 -- was ein Push oeffentlich machen wuerde, als Text und als Hash. Grundlage der Modell-Pruefung vor jedem Push
 # (Skill /privacy-review, Stempel scripts/privacy_review_stamp.ps1, Sperre .claude/hooks/dev_cycle_guard.ps1 und prek pre-push).
 # Ausgehend ist jeder Commit, den das Remote noch nicht kennt, einzeln mit Text, Identitaeten und Aenderung: Der Gesamtunterschied

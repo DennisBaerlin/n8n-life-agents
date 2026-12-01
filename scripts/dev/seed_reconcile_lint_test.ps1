@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fehl- und Gutfaelle von scripts/seed_reconcile_lint.ps1 in einem Wegwerf-Baum (-Root): eine Tabelle, die der Seeder aufraeumt und
 # der DB-Test nicht listet (und umgekehrt), muss rot werden; gleiche Mengen gruen; Definition und Kommentarzeile des Seeders zaehlen
 # nicht als Aufruf. Kein Docker, kein git.

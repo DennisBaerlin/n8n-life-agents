@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Dauerhafte Ablage der Bewerter-Urteile (judge_eval): eine JSONL-Datei je Lauf unter .local/judge_runs/<yyyyMMdd-HHmmss>-<suite>.jsonl.
 # Dot-sourcen:  . "$PSScriptRoot\lib\judge_record.ps1"
 # Warum: tests/agent/judge_bundle.json ist nach dem Lauf leer (der naechste Lauf ueberschreibt es), Urteil und Begruendung staenden sonst

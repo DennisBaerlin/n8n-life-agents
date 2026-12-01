@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # session_watch.ps1 -- Lagebild der Leitung: Lebt jede Unter-Session, und macht sie Fortschritt?
 # Beobachtet unarchivierte Sessions aus .claude/sub_sessions.txt oder mit spawnedFrom = Leitung (.claude/lead_session.txt).
 # Quellen in Rangfolge: Status-Zettel <Haupt-Checkout>/.claude/session-status/<cliSessionId>.json -> Herzschlag

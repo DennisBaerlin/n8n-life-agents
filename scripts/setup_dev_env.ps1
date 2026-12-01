@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # setup_dev_env.ps1 -- Frisches-System-Erkennung + Ein-Befehl-Dev-Setup (idempotenter Installer + Pruefer).
 #
 # Erkennt deterministisch, was auf einem frisch aufgesetzten Windows an Dev-Voraussetzungen fehlt, und installiert es

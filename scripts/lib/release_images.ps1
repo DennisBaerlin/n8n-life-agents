@@ -1,4 +1,5 @@
-﻿# release_images.ps1 — eine Adresse fuer die Auslieferung des master-Images (Docker-Verbund): Release-Pathspec, die zwei Formen
+﻿#Requires -Version 7.6
+# release_images.ps1 — eine Adresse fuer die Auslieferung des master-Images (Docker-Verbund): Release-Pathspec, die zwei Formen
 # der Pin-Zeile in provisioning/compose/compose.yml und der Blick ins Container-Register per HTTP (ohne Docker, ohne Anmeldung);
 # dazu die Herkunfts-Pruefungen im Git (Test-MasterRevision, Test-HeadIsRemoteMain, Test-MasterPinOffline), die Pruefung der
 # Release-Assets fuer sign_release (Test-ReleaseSums/-Compose/-Setup) und der Pin in provisioning/setup.sh (Get-/Set-SetupPin).

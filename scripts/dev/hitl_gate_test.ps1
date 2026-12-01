@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # hitl_gate_test.ps1 — deterministischer HITL-Gate-Test ueber den echten Telegram-Pfad.
 # Kein LLM, kostet keine Credits: feuert das Gate mit einer numerischen chat_id (kein test_-
 # Prefix -> echtes Send-and-Wait), faengt die ausgehende Nachricht im Mock-Telegram ab, loest das

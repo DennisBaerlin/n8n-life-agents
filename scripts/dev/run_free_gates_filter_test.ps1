@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Selbsttest von run_free_gates.ps1: ein -Suites-Filter faehrt nur die genannten Suiten, die CI-Matrix (-ListJobs) traegt jede Suite genau einmal, und der Grund einer abgebrochenen Suite steht lesbar im Log.
 # Kein Substrat, keine Kosten: -ListPlan gibt den Plan aus, ohne etwas zu starten.
 # Usage:  .\scripts\dev\run_free_gates_filter_test.ps1

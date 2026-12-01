@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # runtime_test.ps1 — deterministischer, gratis Test der Docker-Naht des Installers (lib/runtime.sh im Verbund).
 # Kopiert provisioning/ dieses Checkouts, den Fall-Runner (tests/mock_runtime/) und seine Daten (core-Locales, Paket-Manifeste,
 # tests/mock_llm, tests/backup) in einen Wegwerf-Container und

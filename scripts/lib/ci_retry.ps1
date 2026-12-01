@@ -1,4 +1,5 @@
-﻿# ci_retry.ps1 -- Wiederholung fuer die Netz-Schritte der CI (scripts/ci_download.ps1, scripts/ci_prek_shard.ps1). Dot-sourcen.
+﻿#Requires -Version 7.6
+# ci_retry.ps1 -- Wiederholung fuer die Netz-Schritte der CI (scripts/ci_download.ps1, scripts/ci_prek_shard.ps1). Dot-sourcen.
 # Invoke-CiRetry -What <Text> [-Attempts 5] [-DelaySec 5] { Befehl } -> Ausgabe des erfolgreichen Versuchs. Wirft der Block in
 # jedem Versuch, wirft die letzte Meldung weiter; die Pause verdoppelt sich je Versuch. Ein natives Programm wirft nicht selbst:
 # der Block prueft den Exit-Code.

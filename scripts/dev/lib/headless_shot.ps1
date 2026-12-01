@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # headless_shot.ps1 -- Bildschirmfoto (Invoke-HeadlessShot) und sichtbarer Text (Get-HeadlessText) einer lokalen Seite per
 # Headless-Chrome (sonst Edge). Verbraucher:
 # render_app_screenshots.ps1 (Doku-Bilder) und build_ui_review.ps1 (Vorschau-Seite fuer den Owner). Kein Netz, keine DB.

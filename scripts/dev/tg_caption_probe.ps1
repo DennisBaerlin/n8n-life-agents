@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # tg_caption_probe.ps1 -- Einmal-Probe gegen den ECHTEN Test-Bot (gratis, Telegram): nimmt editMessageCaption ohne
 # reply_markup die Knoepfe eines geschuetzten Fotos weg, und bleibt der Schutz (has_protected_content)? Telegram dokumentiert
 # beides nicht ausdruecklich; das Gateway-Relay (provisioning/llm_gateway/server.js, editMessageCaption) und der Knopf-Ausgang

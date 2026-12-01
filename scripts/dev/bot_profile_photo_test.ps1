@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # bot_profile_photo_test.ps1 — deterministischer, kostenloser Test des Bot-Profilbilds beim Installieren und Aktualisieren.
 # Kopiert provisioning/ dieses Checkouts + den Mock (tests/mock_telegram/) in den Container und faehrt dort
 # tests/mock_telegram/profile_photo_cases.sh gegen den echten Lib-Code (bootstrap_owner.sh _ensure_bot_profile_photo):

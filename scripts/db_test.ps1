@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # DB Smoke Tests (Daten-Korrektheit: fn_*-Writes, Resolve/Verify, Hard-Guarantee-CHECKs/Trigger, View-Smoke).
 # Fuehrt alle tests\db\**\test_*.sql (rekursiv, ein Unterordner je Paket + cross) gegen eine ephemere,
 # hermetische Docker-Test-DB aus: bootstrap_test_db.ps1 faehrt den Wegwerf-Container hoch und baut das

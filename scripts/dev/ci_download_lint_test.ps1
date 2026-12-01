@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # ci_download_lint_test.ps1 -- Selbsttest von scripts/ci_download_lint.ps1: gruen am echten Baum, rot je Regel an einer Kopie mit
 # einer Art von Verletzung, Aufrufe auf 127.0.0.1 und Proben mit -w '%{http_code}' bleiben unbeanstandet.
 # Aufruf: .\scripts\dev\ci_download_lint_test.ps1     Exit-Code = Anzahl fehlgeschlagener Pruefungen. Kein Netz, kein Docker.

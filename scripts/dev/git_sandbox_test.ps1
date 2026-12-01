@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # git_sandbox_test.ps1 -- Test fuer scripts/lib/git_sandbox.ps1: Initialize-GitSandbox darf das "echte" Repo nie anfassen, auch nicht
 # dessen gemeinsame .git/config. Unter prek zeigt GIT_DIR auf .git/worktrees/<name> und GIT_WORK_TREE auf den Worktree; ein
 # `git init` fuer ein Wegwerf-Repo schriebe dann core.worktree in die gemeinsame Config und lenkte alle Worktrees auf einen Ordner.

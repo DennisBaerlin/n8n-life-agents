@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # docker_cleanup.ps1 -- raeumt nur eigene Docker-Altlasten dieses Projekts auf (Test-Substrate, Test-DBs, Installer-Probe-Container).
 # Standard ist eine Liste ohne Loeschen; erst -Apply loescht. Nie `prune`, nie `--all`, nie fremde Objekte.
 #

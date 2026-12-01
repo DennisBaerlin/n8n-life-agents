@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # layout_lint.ps1 -- Repo-Layout-/Struktur-Lint (hartes Commit-Gate). Haelt die Repo-Struktur als
 # Invariante. git-ls-files-basiert, also unabhaengig vom Platten-Zustand (transiente Agent-Worktrees
 # unter .claude/** und gitignorte .local/** sind nicht getrackt und damit ausgeschlossen).

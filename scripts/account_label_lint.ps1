@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # account_label_lint.ps1 -- Waechter fuer "ein Konto wird nie ohne sein Zeichen genannt".
 # Anzeige eines Kontos = finance.fn_account_label(emoji, account_type, name); Bild-Daten tragen symbol + name.
 # Muster-Lint mit einer Datenfluss-Stufe innerhalb einer fn (kein Taint ueber mehrere Variablen, kein dynamisches SQL:

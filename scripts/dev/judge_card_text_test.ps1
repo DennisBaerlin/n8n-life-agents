@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Selbsttest: Im Bewerter-Buendel des Durchspiels stehen Bestaetigungs-Karte und Agenten-Antwort getrennt
 # (scripts/lib/judge_card_text.ps1, Abschnitt CONFIRMATION_CARD in scripts/lib/judge_prompt.ps1). Ohne Trennung las der
 # Bewerter den Karten-Text als Antwort: Karten-Knoepfe wurden zur erneuten Rueckfrage, ein von der Datenbank aufgeloester

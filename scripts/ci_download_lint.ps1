@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # ci_download_lint.ps1 -- In der CI wiederholt sich jeder Download, und was eine feste Version hat, kommt aus dem Zwischenspeicher
 # (hartes Gate). Ein CI-Runner startet leer: ohne Speicher laedt jeder Lauf neu, und ein einzelner Aussetzer (HTTP 618
 # "jwt:expired") macht ihn rot. Gelesen: .github/workflows/*.yml, .github/actions/**/*.yml, scripts/ci/*.sh, scripts/ci_*.ps1,

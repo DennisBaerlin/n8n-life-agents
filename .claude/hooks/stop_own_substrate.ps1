@@ -1,3 +1,4 @@
+#Requires -Version 7.6
 # SessionEnd-Hook: raeumt das n8n-Test-Substrat dieses Worktrees ab (nie im Haupt-Checkout), wenn die Session endet
 # (liegengebliebene Substrate fressen RAM). Trifft nur Container mit den Labels
 # lifeagents.substrate=n8n und lifeagents.worktree=<dieser Checkout> (gesetzt von bootstrap_test_n8n.ps1) ->

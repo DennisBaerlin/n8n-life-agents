@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Duenner Wrapper: die Gates selbst stehen in .pre-commit-config.yaml (prek; welche Pruefung in welcher Stufe laeuft,
 # steht nur dort: `stages:` je Hook). Der echte .git/hooks/pre-push
 # ist prek-eigen (Installer: scripts/install_git_hooks.ps1). Dieses Skript ist der manuelle Befehl

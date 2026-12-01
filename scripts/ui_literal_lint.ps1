@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # ui_literal_lint.ps1 -- "kein neuer fest deutscher Nutzertext" (hartes Gate).
 # Feste Nutzertexte kommen aus dem Textkatalog (packages/<pkg>/locales/<lang>.json,
 # docs/package-contract.md §3.11) in der Sprache des Empfaengers; ein deutsches Literal in einem Telegram-Send, Code-/

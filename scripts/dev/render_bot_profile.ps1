@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # render_bot_profile.ps1 -- erzeugt das Telegram-Profilbild des Bots packages/core/build/bot_profile/bot_profile.jpg (640 x 640 px)
 # aus dem einen Zeichen des Projekts (config/ui.mark.svg) und der Farbdatei (config/ui.tokens.json).
 # Das JPG ist committet: der Release-Tarball enthaelt nur provisioning/ und packages/, das Zielsystem hat keinen Browser.

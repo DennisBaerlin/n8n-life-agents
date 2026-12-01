@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Selbsttest der Regel C7 (mock_lint, scripts/lib/precondition_check.ps1): ein Fall mit setup_sql ohne precondition_sql wird rot,
 # eine Vorbedingung ohne DB-Lesezugriff (true, 1 = 1) belegt nichts, ein Allowlist-Eintrag befreit, ein ueberholter Eintrag wird rot.
 # Aufruf: .\scripts\dev\precondition_lint_test.ps1     Exit-Code = Anzahl roter Pruefungen. Kein Docker, kein Netz.

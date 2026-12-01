@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Contract-Smoke fuer externe APIs. Kein LLM, kein DB-Write -- prueft nur, dass die
 # Antwort-Schemata externer Integrationen dem entsprechen, was unsere Workflows erwarten.
 # Grund: cron_refresh_fx_rates -> finance.fn_upsert_fx_rates liest p->'rates'->>CCY als

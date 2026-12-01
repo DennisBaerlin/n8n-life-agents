@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # release_pin_guard.ps1 -- Sperre fuer Release-Tags (v*.*.*): der Pin des master-Images in provisioning/compose/compose.yml muss
 # zum Release-Baum des Tags passen, sonst ist der Tag veroeffentlicht und nicht mehr verschiebbar (neue Patch-Version noetig).
 # Pruefung ohne Register und ohne Docker: Test-MasterPinOffline (scripts/lib/release_images.ps1, dieselbe Herkunfts-Pruefung wie

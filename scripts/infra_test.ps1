@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Infra Sub-Workflow Tests (Tier 4).
 # Prueft Sub-Workflows und Werkzeuge direkt und isoliert (Faelle und ihre Ziele: tests/agent/core/infra_cases.json, Feld target_name).
 # Das HITL-Gate (agent.tool_human_approval) prueft diese Suite nicht: Approve/Decline deckt

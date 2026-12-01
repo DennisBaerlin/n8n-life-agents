@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # cron_toggle_lint.ps1 -- Cron-Toggle-UX-Paritaet-Lint (hartes Gate).
 # Erzwingt das Cron-Modell strukturell. Zwei Muster, unterschieden durch den Default-Wert des cron_enable-Flags im Manifest:
 #   * Opt-in (value=false): startet AUS; Setup = aktivieren per Knopf (callback_data cron_on:<key>, am Publish-/

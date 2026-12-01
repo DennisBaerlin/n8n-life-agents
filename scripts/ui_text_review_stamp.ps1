@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # ui_text_review_stamp.ps1 -- schreibt den Laien-Pruefstempel (Skill /ui-task, Zeile Bot-Texte) fuer einen Commit nach
 # .local/ui_text_review_stamps/<commit>.json im Haupt-Checkout. Die Sperre vor jedem Push (scripts/privacy_outgoing.ps1 -Check)
 # verlangt ihn fuer jeden ausgehenden Commit, der Nutzer-Texte aendert (Liste und Deckung: scripts/lib/ui_text_review.ps1).

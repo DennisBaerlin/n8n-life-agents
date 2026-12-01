@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # owner_vermerk.ps1 -- die Leitung haelt ein Owner-Wort als Vermerk fest (Mechanik und Ablage: scripts/lib/owner_vermerk.ps1).
 # Nur nach einem Owner-Wort im Chat aufrufen; der Wortlaut wird woertlich uebernommen, ohne ihn gibt es keinen Vermerk.
 #

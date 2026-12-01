@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Laufzeit-Versionen (n8n, PostgreSQL, Node.js): eine Quelle = die Standardwerte in provisioning/provision.sh.
 # Get-RuntimePins <Root>      -> @{N8n; Pg; Node}; wirft, wenn ein Wert nicht lesbar ist. Aufrufer u. a. workflow_lint (Node-Abbild).
 # Get-VersionPinIssues <Root> -> Meldungen (leer = alles gleich). Aufrufer: doc_lint 11b. Dot-sourcen.

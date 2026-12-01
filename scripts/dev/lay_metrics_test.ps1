@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Selbsttest der Laien-Messung (scripts/lib/lay_metrics.ps1): je Regel ein verletzender Fall, der gemeldet werden muss, und ein
 # erlaubter Fall, der still bleiben muss. Aufgezeichnete Runden in der Form von ConvertTo-BotOutputs, alle Texte erfunden.
 # Kein Docker, kein Netz. Exit-Code = Anzahl Fehler.

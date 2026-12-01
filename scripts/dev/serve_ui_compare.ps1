@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # serve_ui_compare.ps1 -- liefert die zuletzt gebaute Vergleichsseite (.local/ui_review/*/vergleich.html, build_ui_compare.ps1)
 # fuer den Browser der Desktop-App (Vorschau-Eintrag "ui-compare" in .claude/launch.json), der lokale Dateien nicht oeffnet.
 #   .\scripts\dev\serve_ui_compare.ps1 [-Port 8768]

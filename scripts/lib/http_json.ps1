@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # JSON-POST mit UTF-8-Antwort: Invoke-JsonPostUtf8 -Uri <url> -Headers @{...} -Body <json-string> [-TimeoutSec 120] -> geparstes Objekt.
 # Dot-sourcen:  . "$PSScriptRoot\lib\http_json.ps1"
 # Falle PowerShell 5.1: Invoke-RestMethod dekodiert eine Antwort ohne charset im Content-Type als ISO-8859-1. Die Anthropic-API

@@ -1,3 +1,4 @@
+#Requires -Version 7.6
 # PreToolUse-Hook (Bash|PowerShell): Solange .claude/no_push.txt im eigenen oder im Haupt-Checkout liegt, geht nichts aus einer Claude-Session
 # nach GitHub (Owner-Entscheid). Hart per 'deny', damit gar keine Freigabe-Karte beim Owner ankommt.
 #

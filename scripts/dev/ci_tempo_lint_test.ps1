@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # ci_tempo_lint_test.ps1 -- Selbsttest von scripts/ci_tempo_lint.ps1: gruen am echten Baum, rot je Regel an einer Kopie der
 # schweren Workflows mit genau einer Verletzung.
 # Aufruf: .\scripts\dev\ci_tempo_lint_test.ps1     Exit-Code = Anzahl fehlgeschlagener Pruefungen. Kein Netz, kein Docker.

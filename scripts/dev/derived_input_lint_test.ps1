@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fehl- und Gutfaelle von scripts/derived_input_lint.ps1 in einem Wegwerf-Baum (-Root): ein Schreib-Werkzeug mit einem
 # abgeleiteten Feld (Hoechststand) oder einer Rechen-Anweisung in der Feld-Beschreibung muss rot werden; Verneinung
 # ("never convert"), Lese-Werkzeug, begruendete Ausnahme gruen; eine Ausnahme ohne Treffer oder ohne Grund rot.

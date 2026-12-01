@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Alle Workflows einer n8n-Instanz ueber alle Seiten der API (limit hoechstens 250, weiter per nextCursor). Eine einzelne Seite
 # schneidet still ab, sobald es mehr Workflows gibt: ein Workflow hinter der Seitengrenze fehlt dann (Symptom "<name> nicht im
 # Substrat", obwohl er deployt ist). Dieselbe Mechanik wie provisioning/lib/common.sh _wf_live_pages. Dot-sourcen.

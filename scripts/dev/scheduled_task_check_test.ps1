@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # scheduled_task_check_test.ps1 -- prueft scripts/dev/scheduled_task_check.ps1 gegen erfundene Wrapper in einem
 # Wegwerf-Ordner: einer verweist auf den Schlussschritt (Backslash), einer mit Schraegstrich, einer ohne Verweis,
 # einer mit Verweis plus altem Meldeblock, einer erklaert den Verzicht auf Remote Control in Worten (kein Befund),

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # test_stack_seed.ps1 -- ein installierter Test-Verbund als Paket fuer einen anderen Rechner (free-gates.yml: der Job stack-seed
 # installiert einmal, jedes Matrix-Stueck spielt den Stand ein statt ~4 Min selbst zu installieren). Paket = master-Abbild
 # (docker save), die Schnappschuss-Volumes <p>snap_<vol> und die uebrigen Volumes des Projekts (vom Installer aus dem Abbild

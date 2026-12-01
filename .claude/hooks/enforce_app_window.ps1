@@ -1,3 +1,4 @@
+#Requires -Version 7.6
 # PreToolUse-Hook (Edit|Write|NotebookEdit|Bash|PowerShell): die Mini-App aendert sich nur mit Zustimmung des Owners.
 # Hart per 'deny' (Hook-'ask' wird in der
 # VS-Code-Erweiterung still durchgewinkt, siehe enforce_owner_window.ps1).

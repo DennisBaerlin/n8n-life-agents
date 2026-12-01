@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Reservierung von n8n-Test-Substrat-Plaetzen: Liste, Frist und Platz-Entscheidung (Bedienung durch die Leitung:
 # scripts/reserve_substrate_slot.ps1); Wait-SubstrateSlot (unten) ruft bootstrap_test_stack.ps1. Ausserdem: laufende Verbuende
 # zaehlen (Get-RunningSubstrates), Verbund(e) eines Worktrees abbauen (Remove-WorktreeComposeSubstrates) und

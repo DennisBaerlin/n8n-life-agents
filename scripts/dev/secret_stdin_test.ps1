@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # secret_stdin_test.ps1 -- ein Geheimnis erreicht das Programm mit genau seinen Bytes (Invoke-NativeStdinBytes, scripts/lib/native_process.ps1).
 # Eine Pipe (`$wert | & programm`) haengt ein Zeilenende an, und Windows PowerShell 5.1 stellt bei UTF-8-Konsole ein BOM davor: ein so
 # erzeugter gpg-Schluessel bekommt ein Passwort, das niemand tippen kann. Der Lauf erzwingt die UTF-8-Konsole mit BOM und prueft:

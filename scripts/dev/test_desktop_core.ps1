@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # test_desktop_core.ps1 -- fuehrt die Tests der Start-App-Bibliothek (provisioning/desktop/core) in einem Wegwerf-Container
 # aus. Grund: Auf dem Entwickler-Rechner ist kein Rust installiert, und die Bibliothek braucht weder Tauri noch ein
 # Fenster (jeder Systembefehl laeuft ueber die Attrappe FakeHost). Die eigentliche App baut nur CI (desktop.yml).

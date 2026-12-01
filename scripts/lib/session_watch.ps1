@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # session_watch.ps1 -- reine Entscheidungslogik des Lagebilds (scripts/dev/session_watch.ps1 liest die Quellen und ruft sie).
 # Keine Datei-, Prozess- oder Netzzugriffe; der Test scripts/dev/session_watch_test.ps1 fuettert erfundene Werte.
 # Quellen in Rangfolge: Status-Zettel -> Herzschlag-/Ausgangs-Dateien -> Rueckfall (Prozessbaum, Transkript, tasks-Ausgabe).

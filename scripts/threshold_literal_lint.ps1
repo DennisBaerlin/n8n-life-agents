@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # threshold_literal_lint.ps1 -- keine neue feste Schwelle in der Datenbank-Logik (hartes Gate, Ratchet).
 # Eine Schwelle, die eine Entscheidung traegt (Tage, Monate, Prozent, Betraege), liest die fn aus core.config (Standard im
 # Manifest, .claude/rules/sql.md *Integritaets-Konventionen*); feste Zahlen nur fuer Gesetz, Tatsache oder Technik, begruendet

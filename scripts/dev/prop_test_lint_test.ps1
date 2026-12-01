@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fall-Tests von scripts/prop_test_lint.ps1 (Bausteine scripts/lib/prop_test_coverage.ps1) in einem Wegwerf-Baum:
 # welche fn gilt als aendernd, was zaehlt als Aufruf in einem Eigenschafts-Test, Abgleich mit der schrumpfenden
 # Ausnahmeliste, die Doppel-Definition einer fn (Init + R__ = Fehler, zwei Init-Dateien erlaubt) und der Lint selbst gegen den

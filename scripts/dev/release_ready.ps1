@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # release_ready.ps1 -- Waechter der Leitung gegen Zurueckhalten (eingeblendet bei jedem Zug der Leit-Session):
 #   Release bereit: Ist seit dem letzten Tag Nutzer-Sichtbares auf dem Integrations-Branch, alles davon vom Owner abgenommen
 #     (Vermerk abnahme) und sind ci, free-gates und genericity auf dessen Kopf gruen, sagt er "Release bereit: <Umfang> - dem

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Gemeinsame Abbruch-Absicherung der bezahlten Suiten (n8n_test, orch_test, e2e_test, multiturn_test, conversation_test; Teile
 # nutzen auch judge_eval (Kostengrenze) und monitor_probe (Kostengrenze, Invoke-PaidRunCleanup)):
 # Kostengrenze je Lauf + sauberes Ende (laufende/wartende Executions stoppen, Karten-Sperre loesen, Kostenbericht auch beim Abbruch).

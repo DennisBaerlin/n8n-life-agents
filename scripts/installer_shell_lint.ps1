@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # installer_shell_lint.ps1 -- Textregeln fuer die Shell-Skripte des Installers (hartes Gate): die gemeinsame Update-Sperre (A, B,
 # Regel im Kopf der Sperre, provisioning/lib/common.sh), `exec`-Umleitungen (D) und Locale (E).
 # Der Minuten-Runner (Tick der master-Schleife) haelt die Update-Sperre zu jeder vollen Minute kurz. Wer sie zur selben

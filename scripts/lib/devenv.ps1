@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Geteilte Helfer der Dev-Umgebungs-Einrichtung (dot-source-only, keine Seiteneffekte beim Laden).
 #
 # Inhalt: gepinnte Toolchain-Versionen ($DevEnvPins; doc_lint Check 11 liest sie textuell), Aufloesung von prek (Resolve-Prek),

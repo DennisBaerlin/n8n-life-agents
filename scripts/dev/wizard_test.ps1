@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # wizard_test.ps1 -- gratis Tests des Einrichtungs-Wizards (provisioning/wizard): Sicherheit des Servers, Antwort-Datei,
 # Durchlauf gegen Attrappen von provision.sh/lifeagents, Bruecke zur CLI-Quelle (bridge.sh), QR-Code. Netz nur einmalig fuer den
 # Bau des Test-Bilds (apt), kein LLM,

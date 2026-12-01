@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # release_setup_asset.ps1 -- schreibt das Release-Asset setup.sh: provisioning/setup.sh dieses Baums mit dem Abbild-Pin der
 # compose.yml desselben Baums (x-images.master). Aufruf in .github/workflows/release.yml auf dem Tag-Checkout; sign_release.ps1
 # prueft das Asset danach mit Test-ReleaseSetup (scripts/lib/release_images.ps1), also kein zweiter Weg, den Pin zu setzen.

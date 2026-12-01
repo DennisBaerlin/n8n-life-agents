@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # main_push_guard_test.ps1 -- Regressionstest der main-Push-Sperre: Urteil (scripts/lib/main_push.ps1) an erfundenen
 # Workflow-Texten und Lauf-Listen, scripts/main_push_guard.ps1 und sein Einsatz in .claude/hooks/dev_cycle_guard.ps1 als
 # Kopie in einem Wegwerf-Repo. Das Remote traegt eine GitHub-Adresse, die git per insteadOf auf ein Wegwerf-Remote umlenkt;

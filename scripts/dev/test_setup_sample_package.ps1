@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Prueft die Positionsrechnung der Ersteinrichtung gegen ein lokales Test-Paket mit Beispieldaten (kein Gate).
 # Rechnet fn_setup_positions auf export.csv mit den Einstand-Antworten aus user_inputs.json und vergleicht Stueck, Einstand und Euro-Wert
 # (Mocks price_feed_mock.json, fx_mock.json) mit expected_positions.json und expected_valuation.json. Ausgabe nur Anzahlen und Muster-ISIN, keine Werte.

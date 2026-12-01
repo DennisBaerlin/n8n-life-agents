@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # ingress_stall_probe.ps1 — Belegt, ob CPU-Stillstand den echten Telegram-Eingang mit
 # "Regular expression execution timed out" (HTTP 500) abbrechen laesst, ohne Fremdtext und ohne Lauf.
 #

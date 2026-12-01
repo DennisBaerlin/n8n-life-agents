@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Der CI-Lauf von shellcheck prueft alle Shell-Skripte, nicht nur die geaenderten: aendert ein Commit eine Funktion (liest
 # sie nun $1), meldet shellcheck (SC2119) den unveraenderten Aufrufer, den der Commit-Hook nicht sieht.
 #   1. Verdrahtung: shellcheck ist ein Commit-Haken, ci_prek_shard.ps1 faehrt ihn mit --all-files.

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # llm_pause_probe.ps1 -- bezahlte Mini-Probe der KI-Pause (nur im Owner-Fenster): eine echte Anfrage an Anthropic durch den
 # installierten Gateway-Code im Test-Verbund (Modell claude-haiku-5-5, max_tokens 1; Kosten weit unter 1 Cent).
 # Prueft den Erfolgsweg der Nachschau gegen die echte API: Status 200 mit content, /__llm_status.last_ok_at gesetzt, usage-Zeile

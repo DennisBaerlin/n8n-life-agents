@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # ci_download_test.ps1 -- scripts/ci_download.ps1 am echten Weg gegen einen Server auf 127.0.0.1: ein HTTP 618 (GitHubs
 # "jwt:expired") wird wiederholt, nach dem letzten Versuch wirft das Skript ohne Datei, eine vorhandene Datei wird nicht neu
 # geladen. Kein Netz nach aussen, kein Docker.

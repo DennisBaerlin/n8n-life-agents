@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # hook_filter_lint.ps1 -- zwei Gesetze fuer die Haken der .pre-commit-config.yaml (hartes Gate).
 # (1) Dateifilter: Ein Pruef-Haken (Skript *_lint.ps1, config_test, gen_fn_catalog, gen_config_catalog, test_stack_test, build.ps1), der beim Commit nur bei
 #   `files:` laeuft, muss jede Datei treffen, die er liest -- sonst faellt die Regel beim Commit still weg. "Liest" heisst: die Skripte selbst

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # ci_suite_paths_lint.ps1 -- Waechter der Zuordnung Datei -> free-gates-Suite (config/ci_suite_paths.json), nach der feat-Branches
 # nur betroffene Suiten fahren (scripts/ci_affected_suites.ps1):
 #   (1) Jede getrackte Datei trifft all, none, eine Suite oder ein Treiber-Skript (keine Datei faellt durch).

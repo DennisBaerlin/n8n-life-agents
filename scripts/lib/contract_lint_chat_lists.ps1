@@ -1,4 +1,5 @@
-﻿# Dot-gesourct von scripts/contract_lint.ps1 (nutzt dessen $pkgDir, Read-Manifest, $errors): Pruefung (43).
+﻿#Requires -Version 7.6
+# Dot-gesourct von scripts/contract_lint.ps1 (nutzt dessen $pkgDir, Read-Manifest, $errors): Pruefung (43).
 # ---------------------------------------------------------------
 # (43) LISTEN IM CHAT (docs/package-contract.md §3.13): jeder chat_lists-Eintrag ist ein Objekt {handler_fn, ord, picture,
 #     description}; handler_fn zeigt ins eigene Paket-Schema und hat eine R__fn-Datei; der Schluessel ist

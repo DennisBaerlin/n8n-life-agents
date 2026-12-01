@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # serve_art_preview.ps1 -- Vorschau der Erklär-Bilder (Quellen config/ui.art.*.svg, Generator scripts/lib/ui_art.ps1) im Browser
 # der Claude-Desktop-App (Vorschau-Eintrag "explain-art" in .claude/launch.json). Erzeugt bei jeder Anfrage neu aus den Quellen,
 # in allen Sprachen und hell/dunkel (auch Kombinationen, die kein Verbraucher bekommt), schmale Wizard-Fassungen als *.compact.svg;

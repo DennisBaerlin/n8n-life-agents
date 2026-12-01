@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # derived_input_lint.ps1 -- Wächter für „Das LLM rechnet nicht“ (Root-CLAUDE.md *Arbeitsweise*, .claude/rules/sql.md
 # *Keine ableitbaren Spalten*): kein Schreib-Werkzeug nimmt eine abgeleitete Größe als Modell-Eingang ($fromAI).
 # Geprüft werden die GEBAUTEN Agent-Workflows packages/*/workflows/*.json (dort steht jedes gebundene Feld jedes Binders,

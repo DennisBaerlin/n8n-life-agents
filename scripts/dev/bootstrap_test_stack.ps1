@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # bootstrap_test_stack.ps1 -- Test-Substrat als Docker-Verbund, derselbe, den ein Nutzer bekommt; die Treiber finden ihn ueber die
 # Zustandsdatei (scripts/lib/n8ntest_state_file.ps1).
 # Ablauf: master-Abbild aus dem Arbeitsstand bauen -> `stack up` ueber den Kern -> Antwort-Datei mit dem Code des Fragebogens

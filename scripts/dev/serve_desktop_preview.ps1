@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # serve_desktop_preview.ps1 -- Live-Vorschau der Start-App (provisioning/desktop/ui) im Browser der Claude-Desktop-App
 # (Vorschau-Eintrag "desktop-app" in .claude/launch.json). Liefert die echten Dateien index.html, app.css, app.js und fuegt
 # davor provisioning/desktop/preview/mock.js ein, der die App-Befehle mit erfundenen Antworten ersetzt -- kein Tauri,

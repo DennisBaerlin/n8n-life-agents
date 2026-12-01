@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # ps_glue_lint.ps1 -- stille Fallen in PowerShell-Dateien (hartes Gate): zusammengeklebte Zeilen und Prozess-Variablen ueber
 # [Environment]::SetEnvironmentVariable (Grund an der Pruefung unten). Ging beim Merge ein Zeilenumbruch verloren,
 # steckt der Befehl der naechsten Zeile hinter dem Kommentar der vorigen: er laeuft nie, und weder der Parser noch PSScriptAnalyzer

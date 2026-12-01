@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # build_master_image.ps1 — das master-Image des Docker-Verbunds fuer linux/amd64 + linux/arm64 bauen, ins Register legen und
 # seinen Digest als Release-Pin in provisioning/compose/compose.yml eintragen. Release-Ablauf (docs/reference/provisioning.md
 # *Docker-Verbund*): bauen + pushen -> Pin-Commit -> Tag -> CI -> sign_release.ps1 prueft den Pin im Register.

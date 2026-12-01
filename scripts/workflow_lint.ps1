@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Workflow-Struktur-/Logik-Lint. Kein LLM, kein Live-Trigger: prueft kritische Workflows,
 # die nicht bequem live testbar sind, gegen ihre getrackte Definition.
 #

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # enable_mock_paperless.ps1 — die Paperless-Attrappe im laufenden Test-Verbund scharf schalten
 # (Aufruf: .\scripts\dev\enable_mock_paperless.ps1 [-Down]). Operiert auf einem bereits hochgefahrenen
 # Verbund (scripts/dev/bootstrap_test_stack.ps1) — der Install-Pfad bleibt unberuehrt.

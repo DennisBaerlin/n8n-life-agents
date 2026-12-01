@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # ui_tokens.ps1 -- geteilte Mechanik der einen Farbquelle config/ui.tokens.json (DTCG-Format, Gruppen light/dark/shape) und der
 # uebrigen erzeugten UI-Bausteine: markierte Bloecke (Farben, ui-copy aus config/ui.steps.*/ui.nudge.*, ui-locale aus
 # packages/core/locales), Projekt-Zeichen config/ui.mark.svg samt Site-Partial, Bot-Profilbild, WCAG-Kontrast, Scan-Wurzeln des Lints.

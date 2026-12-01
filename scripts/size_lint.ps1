@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # size_lint.ps1 -- Obergrenzen fuer das, was ein Modell am Stueck lesen muss: Dateigroessen, Werkzeug-Last je Agent und Laenge der
 # Sticky-Notes (hartes Gate).
 # Den Code lesen KI-Modelle: eine Datei mit 2000 Zeilen kostet bei jedem Oeffnen Kontext, ein Agent mit 60 Werkzeugen bei jedem

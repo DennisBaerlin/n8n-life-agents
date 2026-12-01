@@ -1,3 +1,4 @@
+#Requires -Version 7.6
 # PreToolUse-Hook (Bash|PowerShell): harte Sperre ('deny') fuer Aktionen mit Geld- oder Zerstoerungs-
 # Wirkung, die Claude nie ohne den Owner ausloest. 'deny' statt 'ask': ein Hook-'ask' wird in der
 # VS-Code-Erweiterung unter bypassPermissions still durchgewinkt (GH #77212);

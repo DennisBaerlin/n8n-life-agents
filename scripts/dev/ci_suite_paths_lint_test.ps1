@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # ci_suite_paths_lint_test.ps1 -- Selbsttest der Suiten-Auswahl fuer feat-Branches: Muster-Uebersetzung, Auswahl
 # (scripts/lib/ci_suite_paths.ps1 Get-CiAffectedSuites ueber scripts/ci_affected_suites.ps1) und der Waechter
 # scripts/ci_suite_paths_lint.ps1 gruen am Baum, rot je Regel an einer veraenderten Kopie von config/ci_suite_paths.json.

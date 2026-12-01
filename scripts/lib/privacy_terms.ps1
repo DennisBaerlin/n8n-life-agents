@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # privacy_terms.ps1 -- macht aus einem (art, wert) der Instanz die Schreibweisen fuer die Denylist.
 # Reine Funktion ohne Ein-/Ausgabe, damit der Test sie ohne Instanz pruefen kann. Dot-sourcen; Nutzer: scripts/refresh_privacy_denylist.ps1
 # (die (art, wert)-Paare liefert dort scripts/lib/privacy_terms.sql).

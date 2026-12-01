@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # backup_migration_lint.ps1 -- Schema-Aenderungen an gesicherten Tabellen brechen aeltere Sicherungen nicht still (hartes Gate).
 # Eine Sicherung ist ein reiner Daten-Abzug (pg_dump -a) im Aufbau ihrer Version. Entfernt oder benennt eine spaetere Version
 # eine Spalte oder Tabelle um, lehnt der Restore (provisioning/lib/backup_cli.sh, _bkp_schema_check) die aeltere Sicherung ab,

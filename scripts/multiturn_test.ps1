@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Multi-Turn-Agent-Tests. Feuert tests\agent\cross\multiturn_cases.json:
 # je Case mehrere Turns sequenziell ueber dieselbe (numerische) chat_id (kein Memory-Clear zwischen den
 # Turns) -> prueft Kontext-Erhalt (Pronomen-Aufloesung) und den HITL-Korrektur-Loop (ablehnen ->

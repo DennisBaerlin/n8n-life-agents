@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # bootstrap_test_db.ps1 — ephemere, hermetische Test-DB fuer db_test.ps1 (raus aus Prod).
 #
 # Faehrt ein Wegwerf-Postgres als Docker-Container (s. $Image) und baut darin das Schema

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # monitor_probe.ps1 - bezahlte Einmal-Probe des Monitors (Owner-Fenster): echter Web-Wert bis Mock-Telegram (mp01), Nachrichten-Spike
 # mit allowed_callers direct (mp04/mp02/mp03, direkter API-Weg ohne Produktionsknoten) und me04 (Agent legt Web-Waechter an) als
 # Kindprozess. Misst Suchen, Tokens und Dollar je Fall. Die Grenze steht hier, weil der Hook nur Aufrufe durch Claude abfaengt:

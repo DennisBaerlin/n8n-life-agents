@@ -1,4 +1,5 @@
-﻿# probe_window.ps1 -- Zeitfenster der Waechter-Probe (scripts/dev/monitor_probe_test.ps1), getrennt von Substrat und Uhr, damit
+﻿#Requires -Version 7.6
+# probe_window.ps1 -- Zeitfenster der Waechter-Probe (scripts/dev/monitor_probe_test.ps1), getrennt von Substrat und Uhr, damit
 # scripts/dev/probe_window_test.ps1 den Stundenwechsel mit eingespeister Uhr pruefen kann. Dot-sourcen.
 
 # Der Stundenwechsel (Fenster-Grenze) ist fuer einen Lauf unsicher. Der echte Zeitplan des Cron feuert im Verbund nicht

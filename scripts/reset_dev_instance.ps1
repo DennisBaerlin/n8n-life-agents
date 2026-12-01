@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # reset_dev_instance.ps1 — die Dev-Instanz (Proxmox-LXC im LAN) clean machen und den lokalen Repo-Stand
 # (inkl. nicht committeter Aenderungen) als frischen Install-Baum bereitlegen. Die Installation selbst
 # faehrt der Owner danach interaktiv im Container (Look-and-feel-Test des Nutzer-Installationsprozesses):

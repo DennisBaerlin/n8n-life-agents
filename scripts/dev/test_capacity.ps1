@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Zeigt und setzt, wie viel dieser Rechner parallel prueft: Plaetze fuer n8n-Test-Substrate und Worker von db_test.ps1
 # (Mechanik und Reihenfolge Umgebung > Einstellung > abgeleitet: scripts/lib/test_capacity.ps1). Die Einstellung liegt in
 # .local/test_capacity.json im Haupt-Checkout und gilt fuer alle Worktrees und Hooks.

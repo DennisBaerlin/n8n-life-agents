@@ -1,3 +1,4 @@
+#Requires -Version 7.6
 # PreToolUse-Hook (AskUserQuestion|mcp__ccd_turn__wrap_up): Eine von der Leitung gestartete Session fragt den Owner nicht
 # selbst (Skill /coordinate Abschnitt 5). Die Regel allein reicht nicht: sonst kommt eine
 # Frage direkt beim Owner an. Hart per 'deny', weil Hook-'ask' still durchgewinkt wird (siehe enforce_owner_window.ps1).

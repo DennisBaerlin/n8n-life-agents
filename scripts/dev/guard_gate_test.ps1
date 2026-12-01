@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Test des Tors .claude/hooks/guard_gate.sh und des Verteilers .claude/hooks/lib/guard_dispatch.ps1 (Weg aller Shell- und
 # Datei-Waechter, Eintrag in .claude/settings.json). Prueft:
 #   (A) Vorfilter mit einem Attrappen-Verteiler: sicher Harmloses wird uebersprungen; jeder Befehl mit Auslose-Wort, jede

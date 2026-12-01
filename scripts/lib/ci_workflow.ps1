@@ -1,4 +1,5 @@
-﻿# ci_workflow.ps1 -- Zeilen-Leser fuer GitHub-Workflows (kein YAML-Modul auf den Runnern): Bloecke, Jobs und ihre Schritte.
+﻿#Requires -Version 7.6
+# ci_workflow.ps1 -- Zeilen-Leser fuer GitHub-Workflows (kein YAML-Modul auf den Runnern): Bloecke, Jobs und ihre Schritte.
 # Nutzer: scripts/ci_hub_lint.ps1, scripts/ci_download_lint.ps1. Dot-sourcen.
 
 # Block ab Zeile $Start bis zur naechsten Zeile mit Einrueckung <= der von Zeile $Start.

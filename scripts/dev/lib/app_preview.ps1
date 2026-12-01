@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # app_preview.ps1 -- baut die Mini-App-Seite (packages/core/build/app/index.html) ohne Server als eigenstaendige HTML-Seite:
 # echter Renderer (Get-UiRenderLibJs), Texte aus dem Katalog (packages/core und packages/finance, locales/de.json), fetch-Stub, der wie
 # core.fn_app_screen antwortet (Navigation + Startseite, dann jeder Bildschirm einzeln; eine Aktion acem:<id>:<zeichen>

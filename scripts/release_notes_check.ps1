@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # release_notes_check.ps1 - prueft die Tag-Nachricht eines Releases, bevor das Tag gesetzt wird (ein von CI abgelehntes
 # Tag verbraucht die Versionsnummer: Tags sind per Ruleset unverrueckbar). release.yml ruft dasselbe Skript auf, es ist
 # die einzige Fassung der Regel.

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # build_ui_review.ps1 -- Aufnahme einer Oberflaechen-Aenderung fuer die Freigabe des Owners (Skill /ui-task): Bilder in
 # Handybreite, hell und dunkel, vorher und nachher (fuer Chat und Pruef-Agent). Mit -Page zusaetzlich eine Seite ohne Server,
 # die eine Session als privates Artefakt veroeffentlicht, wenn der Owner am Handy ist und localhost nicht sieht (Reserve; das

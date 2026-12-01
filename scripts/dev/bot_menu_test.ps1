@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # bot_menu_test.ps1 — deterministischer, kostenloser Test des Telegram-Befehlsmenues je Sprache.
 # Faehrt im laufenden Substrat-Container den echten Installer-Code (provisioning/lib/deploy_workflows.sh
 # _set_bot_command_menus aus dem installierten Baum) gegen den Mock-Telegram (Basis-URL-Override

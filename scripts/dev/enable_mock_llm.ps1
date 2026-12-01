@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # enable_mock_llm.ps1 — die KI-Attrappe im laufenden Test-Verbund scharf schalten
 # (Aufruf: .\scripts\dev\enable_mock_llm.ps1 [-Down] [-UpdateScenarios]). Operiert auf einem bereits
 # hochgefahrenen Verbund (scripts/dev/bootstrap_test_stack.ps1) — kein Provisioning-Eingriff, kleiner Blast-Radius.

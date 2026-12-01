@@ -1,3 +1,4 @@
+#Requires -Version 7.6
 # PreToolUse-Hook (Bash|PowerShell), Ausgangs-Waechter fuer das oeffentliche Repo:
 # (1) schreibende 'gh'-Befehle (pr/issue/release/gist/repo/label/discussion, gh api mit Feldern): der veroeffentlichte
 #     Text = Befehlstext (inkl. Heredoc/Inline-Body) + per --body-file/--notes-file/--input/-F bzw. api '=@datei'

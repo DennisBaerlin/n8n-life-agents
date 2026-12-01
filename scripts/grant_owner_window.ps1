@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Oeffnet das Owner-Fenster (Default 30 Min) fuer die Aktionen, die der PreToolUse-Hook
 # .claude/hooks/enforce_owner_window.ps1 sonst hart blockt: die LLM-kostenden Test-Suiten und reset_dev_instance.ps1
 # (zerstoert die Dev-Instanz-Daten, kein Backup). Welche Aufrufe genau, steht nur im Kopf des Hooks.

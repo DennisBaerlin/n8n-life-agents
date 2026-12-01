@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fehl- und Gutfaelle von scripts/standin_lint.ps1 in einem Wegwerf-Baum (-Root): Attrappe ohne Marker, Marker auf
 # fehlende Datei, Ausnahme ohne Grund, von Hand mitgegebener Wert ohne Begruendung muessen rot werden; die markierten
 # Gegenstuecke gruen. Dazu PATH-Attrappen, Dateien in tests/mock_runtime und tests/mock_reach, export NAME=Wert, die Ausnahmeliste

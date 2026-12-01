@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Selbsttest der Absender-Aufloesung von n8n_test (Resolve-TestCaseChatId, Get-TestSenderPairingSql in dev/test_n8n_state.ps1). Kein Substrat, keine Kosten.
 # Haelt fest: n8n_test loest die chat_id je Fall auf (numerisch = diese uid, sonst Owner); ein Mitglieds-Fall darf nicht still als Owner laufen.
 # Prueft ausserdem die Wahl des Agent-Knotens, der lief (Resolve-AgentNodeName, Get-AgentOutput), und die Verdrahtung in n8n_test und mock_route_test.

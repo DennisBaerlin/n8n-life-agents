@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fehl- und Gutfaelle von scripts/threshold_literal_lint.ps1 in einem Wegwerf-Baum (-Root): eine neue feste Schwelle in einem
 # Vergleich oder Intervall einer R__-fn muss rot werden; triviale Werte (0, 1, -1), Zahlen in Kommentaren, Texten und CHECK-
 # Klauseln, JSON-Index (->, ->>) und benannte Argumente (=>) gruen; begruendeter Eintrag gruen; Eintrag ohne Fund, mit falscher

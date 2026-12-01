@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # locale_lint.ps1 — Textkatalog fester Nutzertexte (packages/<pkg>/locales/<lang>.json, docs/package-contract.md §3.11).
 # Ein Katalog je Sprache; das Lint haelt sie vollstaendig und konsistent.
 # Gepruefte Gesetze (hart, Exit-Code = Anzahl fehlgeschlagener Checks):

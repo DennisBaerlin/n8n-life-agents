@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Test fuer scripts/comment_lint.ps1: je Regel und Sprache (PowerShell, SQL, bash, JS) ein Treffer und ein Nicht-Treffer,
 # dazu Here-Strings, String-Literale, Here-Docs und Dollar-Quotes, die nie treffen duerfen; Pflicht-Koepfe neuer Dateien;
 # der Diff-Modus in einem Wegwerf-Repo (nur neue Zeilen zaehlen, alte Funde bleiben stumm).

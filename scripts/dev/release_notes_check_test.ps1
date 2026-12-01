@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # release_notes_check_test.ps1 - gratis Test von scripts\release_notes_check.ps1 (kein Docker, kein n8n).
 # Liest die gemeinsamen Faelle aus tests\fixtures\release_notes\ (<fall>.md + <fall>.<lang>.expected.txt = erwartete
 # Kurzfassung) und prueft Exit-Code und Meldung; Grenzfaelle der Laenge (Umlaute, Emoji = ein Codepoint) entstehen

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Config-Smoke. Kein LLM, kein DB-Write -- prueft die paket-besessenen Config-Bloecke
 # (packages/*/manifest.json .config) deterministisch, bevor ein kaputter Standardwert ausgeliefert wird.
 #   (1) Selbsttest: der Cron-Pruefer hier und core.fn_config_cron_valid (DB) pruefen DIESELBE Fallliste

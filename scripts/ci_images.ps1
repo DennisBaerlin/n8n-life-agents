@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # ci_images.ps1 -- Fremd-Abbilder der CI auf ghcr.io spiegeln und den Spiegel pruefen. Die Liste leitet scripts/lib/ci_images.ps1
 # aus dem Baum ab. Die Gate-Jobs laden nur noch ueber den Spiegel (scripts/ci/hub_mirror.sh), Docker Hub ist dort gesperrt;
 # lokal und beim Nutzer-Installer aendert sich nichts.

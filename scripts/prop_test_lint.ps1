@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # prop_test_lint.ps1 -- hartes Commit-Gate: jede fn, die per UPDATE eine Tabelle aendert, aus der Termine, Fristen oder
 # Betraege abgeleitet werden (Liste in scripts/lib/prop_test_coverage.ps1), wird in mindestens einem Eigenschafts-Test
 # tests/db/**/test_prop_*.sql aufgerufen. Grund: ein Test, der nach dem Schreiben nur die geschriebene Spalte prueft,

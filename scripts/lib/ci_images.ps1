@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Fremd-Abbilder (Docker Hub) der CI und ihr Spiegel auf ghcr.io/<owner>/mirror/<Hub-Pfad>. Die Liste wird aus dem Baum
 # abgeleitet, nie abgeschrieben: x-images in provisioning/compose/compose.yml, FROM-Zeilen der Dockerfiles unter provisioning/
 # und tests/, Abbild-Konstanten der Skripte (`$Image = '<ref>'` am Zeilenanfang), in den Workflows gepinnte Referenzen

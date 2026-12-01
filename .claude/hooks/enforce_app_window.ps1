@@ -29,7 +29,7 @@
 #       auf owner_grant.txt sperrt dieser Hook mit, weil er auf diesen Tools ohnehin laeuft (Rest: enforce_owner_window.ps1).
 # Kein lesbares JSON: der rohe Text wird wie ein Shell-Befehl geprueft.
 # Grenze: wirkt nur auf Claude-Sessions; Commits des Owners im Terminal sind frei. Kein Match -> kein Output.
-# Test: scripts/dev/app_window_hook_test.ps1. ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
+# Test: scripts/dev/app_window_hook_test.ps1. ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
 param([string]$HookInput)   # vom Verteiler lib/guard_dispatch.ps1; direkt gestartet: stdin
 $inp = if ($PSBoundParameters.ContainsKey('HookInput')) { $HookInput } else { [Console]::In.ReadToEnd() }
 $j = $null

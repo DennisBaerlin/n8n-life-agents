@@ -64,7 +64,7 @@ $writer = Join-Path $PSScriptRoot 'owner_vermerk.ps1'
 $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 Clear-GitEnvironment
 $sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ("ratchet_guard_" + [guid]::NewGuid().ToString('N').Substring(0, 8))
-function Invoke-Guard { & powershell.exe -NoProfile -File $guard -RepoDir $sandbox -MainRoot $sandbox *>&1 | Out-String }
+function Invoke-Guard { & pwsh -NoProfile -File $guard -RepoDir $sandbox -MainRoot $sandbox *>&1 | Out-String }
 try {
     New-Item -ItemType Directory -Force -Path $sandbox | Out-Null
     Initialize-GitSandbox $sandbox
@@ -84,7 +84,7 @@ try {
     Assert 'Meldung nennt Aufruf mit neuem Wert' ($out -match "owner_vermerk\.ps1 -Art decke -Ref 'scripts/build/size_budget\.json#k[0-9a-f]{12}=950'")
     Assert 'fremde JSON-Datei zaehlt nicht' ($out -notmatch 'other\.json')
     $ref = [regex]::Match($out, "scripts/build/size_budget\.json#k[0-9a-f]{12}=950").Value
-    & powershell.exe -NoProfile -File $writer -Art decke -Ref $ref -MainRoot $sandbox -Wortlaut 'ja, anheben' | Out-Null
+    & pwsh -NoProfile -File $writer -Art decke -Ref $ref -MainRoot $sandbox -Wortlaut 'ja, anheben' | Out-Null
     $out = Invoke-Guard
     Assert 'mit Owner-Vermerk gruen' ($LASTEXITCODE -eq 0 -and $out -match '1 mit Owner-Vermerk')
     Write-SandboxFile 'scripts/build/size_budget.json' ($budget -replace '"lines":900', '"lines":950' -replace '"lines":500', '"lines":600')
@@ -101,7 +101,7 @@ try {
     $out = Invoke-Guard
     Assert 'neue Ausnahmeliste rot' ($LASTEXITCODE -eq 1 -and $out -match 'new_allowlist\.json')
     Invoke-SandboxGit @('commit', '-q', '-m', 'liste')
-    $out = & powershell.exe -NoProfile -File $guard -RepoDir $sandbox -MainRoot $sandbox -Base 'HEAD~1' -Head 'HEAD' *>&1 | Out-String
+    $out = & pwsh -NoProfile -File $guard -RepoDir $sandbox -MainRoot $sandbox -Base 'HEAD~1' -Head 'HEAD' *>&1 | Out-String
     Assert 'Commit-Vergleich -Base/-Head' ($LASTEXITCODE -eq 1 -and $out -match 'new_allowlist\.json')
 
     Write-Host '(2b) Regeln der Root-CLAUDE.md'
@@ -121,7 +121,7 @@ try {
     $out = Invoke-Guard
     Assert 'gekuerzter Satz rot, nennt ihn und den Aufruf' ($LASTEXITCODE -eq 1 -and $out -match 'Regel entfernt oder geaendert' -and $out -match 'Zweite Regel, z\. B\. Flyway' -and $out -match "-Art decke -Ref 'CLAUDE\.md#k[0-9a-f]{12}-entfernt'")
     $ref = [regex]::Match($out, "CLAUDE\.md#k[0-9a-f]{12}-entfernt").Value
-    & powershell.exe -NoProfile -File $writer -Art decke -Ref $ref -MainRoot $sandbox -Wortlaut 'ja, kuerzen' | Out-Null
+    & pwsh -NoProfile -File $writer -Art decke -Ref $ref -MainRoot $sandbox -Wortlaut 'ja, kuerzen' | Out-Null
     $out = Invoke-Guard
     Assert 'mit Owner-Vermerk gruen' ($LASTEXITCODE -eq 0)
     Write-SandboxFile 'CLAUDE.md' ($rules -replace '3\. Dritte Regel\.\n', '')

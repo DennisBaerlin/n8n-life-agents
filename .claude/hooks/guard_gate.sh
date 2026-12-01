@@ -62,10 +62,10 @@ gg_skip() {
 }
 
 if gg_skip "$GG_IN"; then exit 0; fi
-# Der Verteiler schreibt immer etwas ('{}' = keine Entscheidung). Leer heisst: er lief nicht zu Ende. Der Exit-Code allein
-# reicht nicht: powershell -File mit fehlender Datei endet mit -196608, Bash sieht davon nur das untere Byte, also 0.
+# Der Verteiler schreibt immer etwas ('{}' = keine Entscheidung). Leer heisst: er lief nicht zu Ende (ein exit 0 vor der
+# Ausgabe). Die Ausgabe allein reicht nicht: pwsh -File mit fehlender Datei schreibt seine Hilfe auf stdout und endet mit 64.
 GG_OUT=''
-[[ -f $GG_DIR/lib/guard_dispatch.ps1 ]] && GG_OUT=$(powershell -NoProfile -ExecutionPolicy Bypass -File "$GG_DIR/lib/guard_dispatch.ps1" "$GG_MODE" <<<"$GG_IN")
+[[ -f $GG_DIR/lib/guard_dispatch.ps1 ]] && GG_OUT=$(pwsh -NoProfile -ExecutionPolicy Bypass -File "$GG_DIR/lib/guard_dispatch.ps1" "$GG_MODE" <<<"$GG_IN")
 GG_RC=$?
 if (( GG_RC != 0 )) || [[ -z $GG_OUT ]]; then
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Die Sperr-Pruefung (.claude/hooks/lib/guard_dispatch.ps1) ist nicht gelaufen (Exit %s). Ohne Pruefung keine Freigabe: der Leitung melden, nicht umgehen."}}' "$GG_RC"

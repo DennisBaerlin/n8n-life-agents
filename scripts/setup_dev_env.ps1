@@ -11,7 +11,8 @@
 #   .\scripts\setup_dev_env.ps1 -Full      # Abschluss-Smoke: prek run --all-files --hook-stage pre-commit
 #   -Verbose zeigt zusaetzliche Detailzeilen.
 # Exit-Code = Anzahl fehlender Pflicht-Voraussetzungen (0 = vollstaendig); Exit 1 = winget fehlt (Schritt 1).
-# Voraussetzung: winget (App Installer), Netz zu github.com; Docker Desktop wird nur erkannt.
+# Voraussetzung: PowerShell 7 (pwsh; auf einem frischen Rechner holt setup.cmd im Repo-Ordner es und startet dann dieses Skript),
+# winget (App Installer), Netz zu github.com; Docker Desktop wird nur erkannt.
 #
 # Nicht-Ziele (bewusst): Docker nicht silent installieren (nur erkennen + Anleitung); Windows-Entwicklermodus
 # nicht setzen (nur warnen); keine Secrets ausfuellen (nur OWNER_CHAT_ID=0-Platzhalter); kein System-Python --
@@ -286,34 +287,28 @@ $policyHint = Get-ExecutionPolicyHint
 if ($policyHint) { Write-SoftWarn $policyHint } else { Write-Ok "PowerShell-Skripte im Terminal erlaubt" }
 
 # ---------------------------------------------------------------------------
-# 5b) PowerShell 7 (Host der Git-Hooks). MSI statt MSIX: fester Pfad unter Programme, fragt einmal per UAC,
-#     darum ohne --silent (eine stille MSI-Installation ohne Admin-Rechte scheitert statt zu fragen).
+# 5b) PowerShell 7 (pwsh): laeuft dieses Skript, laeuft es schon darin. Installiert wird pwsh nur ueber setup.cmd (vor
+#     jeder PowerShell); hier zaehlt, dass Hooks und Commit-Haken `pwsh` ueber den PATH finden.
 # ---------------------------------------------------------------------------
 Write-Step "5b) PowerShell 7 (pwsh)"
-$pwshMin = $script:DevEnvPins.pwsh_min
-$pwshArgs = @('install', '--id', 'Microsoft.PowerShell', '-e', '--version', "$($script:DevEnvPins.pwsh_install).0",
-    '--installer-type', 'wix', '--source', 'winget')
-$pwsh = Resolve-Pwsh
-$pwshVer = if ($pwsh) { Get-ToolVersion $pwsh @('--version') } else { $null }
-if (-not ($pwshVer -and [version]$pwshVer -ge [version]$pwshMin) -and -not $Verify) {
-    Write-Info "winget $($pwshArgs -join ' ')"
-    $r = Invoke-Native winget ($pwshArgs + @('--accept-source-agreements', '--accept-package-agreements'))
-    if ($r.Code -ne 0) { Write-SoftWarn "winget endete mit Exit $($r.Code)." }
-    $pwsh = Resolve-Pwsh
-    $pwshVer = if ($pwsh) { Get-ToolVersion $pwsh @('--version') } else { $null }
-}
-$pwshOk = [bool]($pwshVer -and [version]$pwshVer -ge [version]$pwshMin)
-if ($pwshOk) {
+$pwshVer = $PSVersionTable.PSVersion
+$pwshOnPath = Get-Command pwsh -ErrorAction SilentlyContinue
+if ($pwshVer -lt [version]$script:DevEnvPins.pwsh_min) {
+    $script:versions['pwsh'] = "v$pwshVer zu alt"
+    Write-Miss 'pwsh' "PowerShell $pwshVer ist aelter als v$($script:DevEnvPins.pwsh_min) -> setup.cmd im Repo-Ordner starten (holt v$($script:DevEnvPins.pwsh_install))."
+} elseif ($pwshOnPath) {
     $script:versions['pwsh'] = "v$pwshVer"
-    Write-Ok "PowerShell $pwshVer ($pwsh)"
-    if (-not (Get-Command pwsh -ErrorAction SilentlyContinue)) {
-        # Frisch installiert: -Full startet die Hooks noch aus diesem Prozess.
-        if (-not $Verify) { Set-Item -Path 'Env:PATH' -Value "$(Split-Path $pwsh);$env:PATH" }
-        else { Write-SoftWarn "pwsh ist in diesem Terminal noch nicht im PATH -- Terminal und Editor neu starten, sonst scheitern Commits." }
-    }
+    Write-Ok "PowerShell $pwshVer ($($pwshOnPath.Source))"
+} elseif (@("$([Environment]::GetEnvironmentVariable('Path', 'Machine'));$([Environment]::GetEnvironmentVariable('Path', 'User'))" -split ';' |
+        Where-Object { $_ -and $_.TrimEnd('\') -ieq $PSHOME.TrimEnd('\') }).Count) {
+    # Frisch von setup.cmd installiert: der gespeicherte PATH kennt pwsh schon, dieser Prozess noch nicht (-Full startet Hooks).
+    Set-Item -Path 'Env:PATH' -Value "$PSHOME;$env:PATH"
+    $script:versions['pwsh'] = "v$pwshVer"
+    Write-Ok "PowerShell $pwshVer ($PSHOME)"
+    Write-SoftWarn "pwsh ist neu im PATH -- Terminal und Editor neu starten, sonst finden Hooks und Commits es nicht."
 } else {
-    $script:versions['pwsh'] = if ($pwshVer) { "v$pwshVer zu alt" } else { 'fehlt' }
-    Write-Miss 'pwsh' "PowerShell 7 $(if ($pwshVer) { "v$pwshVer ($pwsh) ist aelter als v$pwshMin" } else { "fehlt (mindestens v$pwshMin)" }) -> winget $($pwshArgs -join ' ')"
+    $script:versions['pwsh'] = "v$pwshVer, nicht im PATH"
+    Write-Miss 'pwsh' "$PSHOME steht nicht im PATH -- Hooks und Commits starten pwsh ueber den PATH; setup.cmd erneut starten."
 }
 
 # ---------------------------------------------------------------------------
@@ -373,35 +368,27 @@ if ($prek) {
 Write-Step "8) PSScriptAnalyzer (ps-lint)"
 $psmodulesFallback = Join-Path $HOME '.local\psmodules'
 
-# pwsh ohne geerbten PSModulePath starten: sonst sieht das Kind die Module des 5.1-Hosts und meldet vorhanden,
-# was ein frisch gestarteter Hook nicht findet.
-function Invoke-PwshClean([string]$Command) {
-    $prevPath = $env:PSModulePath
-    Remove-Item Env:PSModulePath -ErrorAction SilentlyContinue
-    try { return Invoke-Native $pwsh @('-NoProfile', '-Command', $Command) }
-    finally { $env:PSModulePath = $prevPath }
+# PSScriptAnalyzer im eigenen Prozess (pwsh, wie die Hooks); Install-/Save-Module mit Exit-Code wie ein natives Tool.
+function Invoke-ModuleStep([scriptblock]$Step) {
+    try { & $Step; return [pscustomobject]@{ Code = 0; Output = @() } }
+    catch { return [pscustomobject]@{ Code = 1; Output = @($_.Exception.Message) } }
 }
 
-if (-not $pwshOk) {
-    $script:versions['PSScriptAnalyzer'] = 'wartet auf pwsh'
-    Write-SoftWarn "PSScriptAnalyzer erst nach PowerShell 7 pruefbar (Schritt 5b)."
-} elseif ((Test-Path (Join-Path $psmodulesFallback 'PSScriptAnalyzer')) -or
-          (Invoke-PwshClean 'if (Get-Module -ListAvailable -Name PSScriptAnalyzer) { exit 0 }; exit 1').Code -eq 0) {
+if ((Test-Path (Join-Path $psmodulesFallback 'PSScriptAnalyzer')) -or (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
     $script:versions['PSScriptAnalyzer'] = 'vorhanden'
     Write-Ok "PSScriptAnalyzer vorhanden"
 } elseif ($Verify) {
     $script:versions['PSScriptAnalyzer'] = 'fehlt'
     Write-Miss 'psscriptanalyzer' "PSScriptAnalyzer fehlt fuer pwsh (pwsh -c 'Install-Module PSScriptAnalyzer -Scope CurrentUser')."
 } else {
-    $r = Invoke-PwshClean "`$ErrorActionPreference = 'Stop'; Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -AllowClobber"
+    $r = Invoke-ModuleStep { Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -AllowClobber -ErrorAction Stop }
     if ($r.Code -eq 0) {
         $script:versions['PSScriptAnalyzer'] = 'installiert'
         Write-Ok "PSScriptAnalyzer via Install-Module installiert"
     } else {
         # KFM/OneDrive-Umleitung von Documents laesst Install-Module scheitern -> Save-Module-Fallback.
         Write-Info "Install-Module fehlgeschlagen ($($r.Output -join ' ')) -> Save-Module-Fallback nach $psmodulesFallback"
-        $quoted = $psmodulesFallback.Replace("'", "''")   # Benutzername mit Apostroph
-        $r = Invoke-PwshClean "`$ErrorActionPreference = 'Stop'; New-Item -ItemType Directory -Force -Path '$quoted' | Out-Null; Save-Module PSScriptAnalyzer -Path '$quoted' -Force"
+        $r = Invoke-ModuleStep { New-Item -ItemType Directory -Force -Path $psmodulesFallback | Out-Null; Save-Module PSScriptAnalyzer -Path $psmodulesFallback -Force -ErrorAction Stop }
         if ($r.Code -eq 0) {
             $script:versions['PSScriptAnalyzer'] = 'installiert (Fallback)'
             Write-Ok "PSScriptAnalyzer via Save-Module -> $psmodulesFallback (ps_lint.ps1 prueft diesen Pfad)"

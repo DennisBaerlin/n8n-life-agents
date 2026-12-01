@@ -240,12 +240,12 @@ try {
 
     $r = Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox
     Blocks 'echter Merge ohne Vermerk' $r 'ABNAHME-SPERRE'
-    & powershell.exe -NoProfile -File $writer -Art abnahme -Ref feat/ui -MainRoot $sandbox -Wortlaut '  ' | Out-Null
+    & pwsh -NoProfile -File $writer -Art abnahme -Ref feat/ui -MainRoot $sandbox -Wortlaut '  ' | Out-Null
     Assert 'Vermerk ohne Wortlaut abgelehnt' ($LASTEXITCODE -eq 1)
     Assert 'kein Vermerk geschrieben' (-not (Test-OwnerVermerk $sandbox 'abnahme' $tip))
-    & powershell.exe -NoProfile -File $writer -Art abnahme -Ref feat/x-gibts-nicht -MainRoot $sandbox -Wortlaut 'ja' | Out-Null
+    & pwsh -NoProfile -File $writer -Art abnahme -Ref feat/x-gibts-nicht -MainRoot $sandbox -Wortlaut 'ja' | Out-Null
     Assert 'unbekannter Branch abgelehnt' ($LASTEXITCODE -eq 1)
-    & powershell.exe -NoProfile -File $writer -Art abnahme -Ref feat/ui -MainRoot $sandbox -Wortlaut 'ja, so mergen' -Datum '2026-12-01 10:00' | Out-Null
+    & pwsh -NoProfile -File $writer -Art abnahme -Ref feat/ui -MainRoot $sandbox -Wortlaut 'ja, so mergen' -Datum '2026-12-01 10:00' | Out-Null
     Assert 'Vermerk geschrieben' ($LASTEXITCODE -eq 0 -and (Test-OwnerVermerk $sandbox 'abnahme' $tip))
     $script:fakeRuns = @()
     Blocks 'echter Merge mit Abnahme, aber ohne gruene Laeufe' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox) 'GRUEN-SPERRE'
@@ -255,9 +255,9 @@ try {
     $script:fakeFail = $true
     Blocks 'echter Merge, GitHub nicht erreichbar' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox) 'nicht abrufbar'
     $script:fakeFail = $false; $script:fakeRuns = @()
-    & powershell.exe -NoProfile -File $writer -Art merge-ungeprueft -Ref feat/ui -MainRoot $sandbox -Wortlaut '  ' | Out-Null
+    & pwsh -NoProfile -File $writer -Art merge-ungeprueft -Ref feat/ui -MainRoot $sandbox -Wortlaut '  ' | Out-Null
     Assert 'merge-ungeprueft ohne Wortlaut abgelehnt' ($LASTEXITCODE -eq 1)
-    & powershell.exe -NoProfile -File $writer -Art merge-ungeprueft -Ref feat/ui -MainRoot $sandbox -Wortlaut 'ja, ohne gruene Pruefung' -Datum '2026-12-01 10:00' | Out-Null
+    & pwsh -NoProfile -File $writer -Art merge-ungeprueft -Ref feat/ui -MainRoot $sandbox -Wortlaut 'ja, ohne gruene Pruefung' -Datum '2026-12-01 10:00' | Out-Null
     Assert 'merge-ungeprueft geschrieben' ($LASTEXITCODE -eq 0 -and (Test-OwnerVermerk $sandbox 'merge-ungeprueft' $tip))
     Passes 'echter Merge mit Vermerk merge-ungeprueft' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox)
     Invoke-SandboxGit @('checkout', '-q', 'feat/ui')
@@ -265,7 +265,7 @@ try {
     Invoke-SandboxGit @('checkout', '-q', 'integ/s5')
     Blocks 'neuer Stand braucht neue Abnahme' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox) 'ABNAHME-SPERRE'
     Blocks 'echter cherry-pick ohne Abnahme' (Invoke-RuleGuards 'git cherry-pick feat/ui' $sandbox 'local_a' $sandbox) 'ABNAHME-SPERRE'
-    & powershell.exe -NoProfile -File $writer -Art decke -Ref 'ohne-raute' -MainRoot $sandbox -Wortlaut 'ja' | Out-Null
+    & pwsh -NoProfile -File $writer -Art decke -Ref 'ohne-raute' -MainRoot $sandbox -Wortlaut 'ja' | Out-Null
     Assert 'decke ohne Datei#Eintrag abgelehnt' ($LASTEXITCODE -eq 1)
     Blocks 'echter Push main' (Invoke-RuleGuards 'git push origin main' $sandbox 'local_a' $sandbox) 'PUSH-SPERRE'
 

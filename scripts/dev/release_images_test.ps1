@@ -111,9 +111,17 @@ New-Item -ItemType Directory -Force $sd | Out-Null
 try {
     $tb = 'n8n-life-agents-v9.9.9.tar.gz'
     foreach ($n in @($tb) + $ReleaseSumAssets) { [System.IO.File]::WriteAllText((Join-Path $sd $n), "inhalt $n`n", $u8) }
-    $lines = foreach ($n in @($tb) + $ReleaseSumAssets) { "$(Get-FileSha256 (Join-Path $sd $n))  $n" }
+    $lines = foreach ($n in @($tb) + $ReleaseSumAssets) { "$((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $sd $n)).Hash.ToLowerInvariant())  $n" }
     [System.IO.File]::WriteAllText((Join-Path $sd 'SHA256SUMS'), ($lines -join "`n") + "`n", $u8)
     Check 'passende Liste = gruen' ((Test-ReleaseSums $sd $tb).Count -eq 0)
+    # Fester Wert aus sha256sum: Get-FileHash liefert Grossbuchstaben, die Liste muss klein bleiben.
+    [System.IO.File]::WriteAllBytes((Join-Path $sd $tb), [byte[]](0x61, 0x62, 0x63))
+    $abc = @("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  $tb") + @($lines | Select-Object -Skip 1)
+    [System.IO.File]::WriteAllText((Join-Path $sd 'SHA256SUMS'), ($abc -join "`n") + "`n", $u8)
+    Check 'sha256sum-Zeile (Hex klein) = gruen' ((Test-ReleaseSums $sd $tb).Count -eq 0)
+    [System.IO.File]::WriteAllText((Join-Path $sd 'SHA256SUMS'), (($abc | ForEach-Object { $_.Substring(0, 64).ToUpperInvariant() + $_.Substring(64) }) -join "`n") + "`n", $u8)
+    Check 'dieselbe Zeile in Grossbuchstaben = rot' ((Test-ReleaseSums $sd $tb).Count -eq 1)
+    [System.IO.File]::WriteAllText((Join-Path $sd $tb), "inhalt $tb`n", $u8)
     [System.IO.File]::WriteAllText((Join-Path $sd 'SHA256SUMS'), (($lines | Select-Object -First 2) -join "`n") + "`n", $u8)
     Check 'DMG/EXE fehlen in der Liste = rot' ((Test-ReleaseSums $sd $tb).Count -eq 1)
     [System.IO.File]::WriteAllText((Join-Path $sd 'SHA256SUMS'), ($lines -join "`n") + "`n", $u8)

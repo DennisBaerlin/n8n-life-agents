@@ -9,7 +9,6 @@
 # kein Sperr-Fall faellt am Tor durch; scripts/lib/hook_runner.ps1, braucht Git-Bash). HOOK_VIA_GATE=0: direkt.
 # Usage:  .\scripts\dev\release_pin_guard_test.ps1
 # Exit-Code = Anzahl Fehler.
-. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 $u8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
@@ -40,7 +39,7 @@ Invoke-SandboxGit @('init', '-q', '--bare', '-b', 'main', $bare)
 New-Item -ItemType Directory -Force (Join-Path $sandbox '.claude\hooks') | Out-Null
 Copy-HookSet (Join-Path $sandbox '.claude\hooks') @('dev_cycle_guard.ps1')
 foreach ($name in 'privacy_lint.ps1', 'owner_fact_lint.ps1', 'privacy_outgoing.ps1', 'privacy_review_stamp.ps1', 'release_pin_guard.ps1', 'main_push_guard.ps1',
-    'lib\owner_machine.ps1', 'lib\ui_text_review.ps1', 'lib\release_images.ps1', 'lib\hash.ps1', 'lib\ci_wait.ps1', 'lib\main_push.ps1', 'lib\github_runs.ps1', 'lib\lint_allowlist.ps1', 'build\privacy_lint_allowlist.json') {
+    'lib\owner_machine.ps1', 'lib\ui_text_review.ps1', 'lib\release_images.ps1', 'lib\ci_wait.ps1', 'lib\main_push.ps1', 'lib\github_runs.ps1', 'lib\lint_allowlist.ps1', 'build\privacy_lint_allowlist.json') {
     $dst = Join-Path $sandbox "scripts\$name"
     New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
     Copy-Item (Join-Path $repo "scripts\$name") $dst

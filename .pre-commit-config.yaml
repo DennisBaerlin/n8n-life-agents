@@ -17,7 +17,7 @@ default_stages: [pre-commit]
 # without `priority` would get an implicit one by position and run alone. Only the two mutating hooks (end-of-file-fixer 0,
 # trailing-whitespace 1) run alone before the rest; every other hook only reads the tree and gets 10. A new hook gets 10
 # unless it writes into the tree, shares a fixed container name, temp file or port with another hook, or needs to run
-# alone (a timing check such as session-status-hook-test: 20, after the group): then a number of its own (`hook_autoload_lint`
+# alone (a timing check such as session-status-hook-test: 20, after the group): then a number of its own (`hook_filter_lint`
 # checks that every hook has one). Integers, not `priorities:`
 # aliases: the aliases need prek 0.4.11.
 
@@ -169,7 +169,7 @@ repos:
   # --- Project domain gates (no standard equivalent) — same commands as CI --------
   # commit-stage: deterministic, no LAN/live dependency. Exit code = fail count.
   # Ein Lint, der nur Teile des Baums liest, laeuft beim Commit nur bei passenden Dateien (`files:`); voll laeuft er in der CI (alle Commit-Haken mit
-  # --all-files, scripts/ci_prek_shard.ps1). Dass der Filter alles Gelesene trifft, prueft scripts/hook_autoload_lint.ps1; dessen Kopf nennt die Ausnahme-Zeilen.
+  # --all-files, scripts/ci_prek_shard.ps1). Dass der Filter alles Gelesene trifft, prueft scripts/hook_filter_lint.ps1; dessen Kopf nennt die Ausnahme-Zeilen.
   - repo: local
     hooks:
       - id: doc-lint
@@ -373,7 +373,7 @@ repos:
         priority: 10
         name: privacy_review_hook_test (every push needs the review stamp; tested in a throwaway repo with a throwaway remote)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/privacy_review_hook_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/privacy_review_hook_test.ps1
         pass_filenames: false
         files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/privacy_review_hook_test|scripts/privacy_review_stamp|scripts/privacy_outgoing|scripts/lib/(git_sandbox|owner_machine))\.ps1$
 
@@ -381,7 +381,7 @@ repos:
         priority: 10
         name: release_pin_guard_test (release tag blocked without a fresh master image pin; throwaway repo + remote)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_pin_guard_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_pin_guard_test.ps1
         pass_filenames: false
         files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/release_pin_guard_test|scripts/release_pin_guard|scripts/lib/(release_images|owner_machine|git_sandbox))\.ps1$
 
@@ -389,7 +389,7 @@ repos:
         priority: 10
         name: owner_window_hook_test (paid suites only inside the owner window; tested in a throwaway repo with worktrees)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/owner_window_hook_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/owner_window_hook_test.ps1
         pass_filenames: false
         files: ^(\.claude/hooks/(enforce_owner_window|lib/grant_window)|scripts/grant_owner_window|scripts/dev/owner_window_hook_test|scripts/lib/git_sandbox)\.ps1$
 
@@ -397,7 +397,7 @@ repos:
         priority: 10
         name: app_window_hook_test (Mini App changes only inside the app window; shares the window search with the owner hook)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/app_window_hook_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/app_window_hook_test.ps1
         pass_filenames: false
         files: ^(\.claude/hooks/(enforce_app_window|lib/grant_window)|scripts/dev/app_window_hook_test|scripts/lib/git_sandbox)\.ps1$
 
@@ -405,7 +405,7 @@ repos:
         priority: 10
         name: lead_guard_hook_test (sub-sessions ask via the lead, lead starts sessions before subagents, push lock)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lead_guard_hook_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lead_guard_hook_test.ps1
         pass_filenames: false
         files: ^(\.claude/hooks/(enforce_sub_session_questions|enforce_lead_start_first|enforce_no_push)|scripts/register_sub_session|scripts/dev/lead_guard_hook_test)\.ps1$
 
@@ -414,7 +414,7 @@ repos:
         priority: 30
         name: guard_gate_test (pre-filter in front of the shell/file guards skips only provably harmless calls; fail-closed dispatcher; every deny class through the real gate, with a counter-check)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/guard_gate_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/guard_gate_test.ps1
         pass_filenames: false
         files: ^(\.claude/(settings\.json|hooks/(guard_gate\.sh|sub_session_stamp_gate\.ps1|lib/guard_dispatch\.ps1|lib/grant_window\.ps1|enforce_no_push\.ps1|dev_cycle_guard\.ps1|enforce_owner_window\.ps1|enforce_app_window\.ps1))|scripts/(lib/hook_runner|dev/guard_gate_test|privacy_outgoing|lib/git_sandbox|lib/ui_text_review|dev/owner_window_hook_test|dev/app_window_hook_test|dev/lead_guard_hook_test|dev/privacy_review_hook_test|dev/release_pin_guard_test)\.ps1)$
 
@@ -833,24 +833,24 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/secret_stdin_test.ps1
         pass_filenames: false
         files: ^scripts/(lib/(native_process|git_sandbox)|new_release_key|sign_release|dev/secret_stdin_test)\.ps1$
-      - id: hook-autoload-lint
+      - id: hook-filter-lint
         priority: 10
         # read-ok: scripts -- liest dort nur die *.ps1 des Hook-Umfelds.
         # ls-files-ok: die Dateiliste dient dem Abgleich mit den Filtern; neu hinzugekommene Dateien anderer Ordner faengt der CI-Lauf mit --all-files.
-        name: hook_autoload_lint (no module-autoloaded command such as Get-FileHash in a hook script - 5.1 started from pwsh 7 does not find it; a commit lint's files filter covers everything it reads; only a -Staged lint needs a manual-stage -full twin)
+        name: hook_filter_lint (a commit lint's files filter covers everything it reads; only a -Staged lint needs a manual-stage -full twin; with priority on one hook every hook has one)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/hook_autoload_lint.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/hook_filter_lint.ps1
         pass_filenames: false
         files: ^(scripts/.*\.ps1|\.pre-commit-config\.yaml)$
         stages: [manual]
 
-      - id: hook-autoload-lint-test
+      - id: hook-filter-lint-test
         priority: 10
-        name: hook_autoload_lint_test (an autoloaded command in a hook script or a script it loads turns hook_autoload_lint red; no Docker)
+        name: hook_filter_lint_test (a files filter that misses a script, library or path the lint reads, a missing or doubled -full twin and a hook without priority turn hook_filter_lint red; no Docker)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_autoload_lint_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_filter_lint_test.ps1
         pass_filenames: false
-        files: ^scripts/(hook_autoload_lint|dev/hook_autoload_lint_test|lib/test_common)\.ps1$
+        files: ^scripts/(hook_filter_lint|dev/hook_filter_lint_test|lib/test_common)\.ps1$
 
       - id: pre-push-check-test
         priority: 10
@@ -895,7 +895,7 @@ repos:
         priority: 10
         name: hook_path_lint (every hook command in .claude/settings.json is anchored and names an existing file; every file in .claude/hooks is registered, has a test and a commit hook running it; every commit check starts pwsh unless the lint names a reason; no Docker)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_path_lint_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_path_lint_test.ps1
         pass_filenames: false
         files: ^(\.claude/(settings\.json|hooks/.*)|\.pre-commit-config\.yaml|scripts/(hook_path_lint|dev/[^/]+_test|lib/test_common)\.ps1)$
 
@@ -904,7 +904,7 @@ repos:
         priority: 10
         name: session_hook_test (the SessionStart hooks, the bypass-mode guard and the plan gate; throwaway repo, stubbed CI lookup, no network)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_hook_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_hook_test.ps1
         pass_filenames: false
         files: ^(\.claude/hooks/(session_coordination|check_dev_env|check_ci_status|coordination_mode_guard|dev_cycle_plan_gate)|scripts/(check_ci_status|lib/(ci_wait|devenv|git_sandbox)|dev/session_hook_test))\.ps1$
 
@@ -921,7 +921,7 @@ repos:
         priority: 20
         name: session_status_hook_test (each hook event writes the status note without command text or paths, never blocks; throwaway repo, no Docker)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_status_hook_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_status_hook_test.ps1
         pass_filenames: false
         files: ^(\.claude/hooks/session_status|scripts/(lib/(session_status|git_sandbox|native_process)|dev/session_status_hook_test))\.ps1$
 
@@ -946,7 +946,7 @@ repos:
         priority: 10
         name: skill_ref_lint_test (an unknown /name, a wrong skill head, a wrong agent head and a stale exception turn skill_ref_lint red; paths stay green; no Docker)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/skill_ref_lint_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/skill_ref_lint_test.ps1
         pass_filenames: false
         files: ^scripts/(skill_ref_lint|dev/skill_ref_lint_test|lib/test_common)\.ps1$
 
@@ -993,14 +993,14 @@ repos:
         priority: 10
         name: local_runs_test (full Docker runs stop on a developer machine with the way via GitHub - db_test without -Filter, test stack, schema upgrade, apt; every one of them calls the lock; real db_test aborts before Docker; no Docker)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/local_runs_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/local_runs_test.ps1
         pass_filenames: false
         files: ^(scripts/(db_test|pre_push_check|lib/local_runs|dev/(local_runs_test|bootstrap_test_stack|schema_upgrade_test|apt_repo_test))\.ps1|\.pre-commit-config\.yaml)$
       - id: n8n-workflows-test
         priority: 10
         name: n8n_workflows_test (the workflow list of an n8n instance is read over all API pages, and no script reads it with a single page - tests and installer; fake API, no network)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/n8n_workflows_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/n8n_workflows_test.ps1
         pass_filenames: false
         files: \.(ps1|sh|tpl)$
       - id: gate-timing-test
@@ -1029,7 +1029,7 @@ repos:
         priority: 10
         name: main_push_guard_test (push to main blocked without green GitHub runs of the workflows it would trigger; throwaway repo, no network)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/main_push_guard_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/main_push_guard_test.ps1
         pass_filenames: false
         files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/main_push_guard_test|scripts/main_push_guard|scripts/lib/(main_push|ci_wait|github_runs|owner_machine|git_sandbox))\.ps1$
 
@@ -1069,7 +1069,7 @@ repos:
         priority: 10
         name: docker_volume_cleanup_test (teardown of test containers leaves no anonymous Docker volume; every docker rm carries -v)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/docker_volume_cleanup_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/docker_volume_cleanup_test.ps1
         pass_filenames: false
         files: ^(scripts/(bootstrap_test_db|dev/docker_volume_cleanup_test|lib/git_sandbox|lib/test_common)|\.claude/hooks/stop_own_substrate)\.ps1$
 
@@ -1079,7 +1079,7 @@ repos:
         priority: 10
         name: docker_volume_cleanup_test -StaticOnly (every docker rm in scripts, hooks and workflows carries -v)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/docker_volume_cleanup_test.ps1 -StaticOnly
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/docker_volume_cleanup_test.ps1 -StaticOnly
         pass_filenames: false
         files: ^(scripts/.*\.ps1|\.claude/hooks/.*\.ps1|\.github/workflows/.*\.ya?ml)$
 
@@ -1087,7 +1087,7 @@ repos:
         priority: 10
         name: substrate_reservation_test (substrate slot reservation, stack count + cleanup, SessionEnd hook, CLI; Docker part skips without Docker/busybox)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/substrate_reservation_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/substrate_reservation_test.ps1
         pass_filenames: false
         files: ^(scripts/(lib/substrate_reservations|reserve_substrate_slot|bootstrap_test_db|dev/(substrate_reservation_test|stop_test_containers))\.ps1|\.claude/hooks/stop_own_substrate\.ps1)$
 
@@ -1107,6 +1107,13 @@ repos:
         pass_filenames: false
         files: ^scripts/(lib/git_sandbox\.ps1|dev/[a-z0-9_]+_test\.ps1)$
 
+      - id: pwsh-traps-test
+        priority: 10
+        name: pwsh_traps_test (pwsh-only traps - ISO times from JSON become DateTime, SetEnvironmentVariable with null leaves an empty variable, native arguments to .exe vs .cmd - each reproduced and caught by the repo helper; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/pwsh_traps_test.ps1
+        pass_filenames: false
+        files: ^scripts/(dev/pwsh_traps_test|lib/(gate_timing|session_watch|git_sandbox|native_process))\.ps1$
       - id: docker-cleanup-test
         priority: 10
         name: docker_cleanup_test (docker_cleanup selects only own stopped containers, anonymous volumes, own dangling images; WhatIf deletes nothing)
@@ -1180,7 +1187,7 @@ repos:
         files: ^(packages/[^/]+/db/.*|packages/[^/]+/manifest\.json|provisioning/lib/apply_schema\.sh|scripts/(dev/schema_upgrade_test\.ps1|build/schema_upgrade_allowlist\.json|lib/test_common\.ps1))$
         stages: [manual]
 
-      # Einige Haken laufen in Windows PowerShell 5.1 (`entry: powershell`); welche und warum: scripts/hook_path_lint.ps1, Regel (C).
+      # Der Workflow-Bau laeuft noch in Windows PowerShell 5.1 (`entry: powershell`); Grund: scripts/hook_path_lint.ps1, Regel (F).
       - id: capabilities-catalog
         priority: 10
         name: build.ps1 -VerifyCatalog -VerifyWorkflows (capabilities catalog drift; a generated workflow JSON that differs from a fresh build)
@@ -1485,7 +1492,7 @@ repos:
         priority: 10
         name: app_window_commit_guard_test (app file, app text and app_screens blocked without window, also after add+commit in one command; window open, other files, owner terminal and unchanged merged files stay free; same patterns as the hook; throwaway repo, no Docker)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/app_window_commit_guard_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/app_window_commit_guard_test.ps1
         pass_filenames: false
         files: ^(scripts/(app_window_commit_guard|dev/app_window_commit_guard_test|lib/git_sandbox)\.ps1|\.claude/hooks/enforce_app_window\.ps1)$
 
@@ -1526,7 +1533,7 @@ repos:
         priority: 10
         name: owner_rules_hook_test (charter locks through guard_gate.sh and the dispatcher - no-verify, sub-session push, push folder of the lead, main without owner note, merge without approval are denied, their counter-checks pass, a missing library denies; throwaway repo, no Docker)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/owner_rules_hook_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/owner_rules_hook_test.ps1
         pass_filenames: false
         files: ^(\.claude/hooks/(enforce_owner_rules\.ps1|guard_gate\.sh|lib/guard_dispatch\.ps1)|scripts/(lib/(rule_guards|owner_vermerk|ui_text_review|ci_wait|github_runs|hook_runner|git_sandbox)|dev/owner_rules_hook_test)\.ps1)$
 
@@ -1542,7 +1549,7 @@ repos:
         priority: 10
         name: release_ready_test (release-ready notice only when user-visible changes since the last tag are approved and ci, free-gates and genericity are green; infrastructure never triggers or blocks it; throwaway repo, no Docker, no network)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_ready_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_ready_test.ps1
         pass_filenames: false
         files: ^scripts/(lib/(release_ready|rule_guards|owner_vermerk|ui_text_review|git_sandbox|ci_wait)|dev/release_ready(_test)?)\.ps1$
 

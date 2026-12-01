@@ -13,11 +13,11 @@ live in PostgreSQL (`agent.core_contexts`); workflows are build-generated into
 
 ## Quick start
 
-The dev tooling is **Windows-only** (PowerShell 7.6 or newer + Docker Desktop); the deploy target is Debian. The
-git hooks run in `pwsh`; the Windows PowerShell 5.1 that ships with Windows is not enough (install command:
+The dev tooling is **Windows-only** (PowerShell 7.6 or newer + Docker Desktop); the deploy target is Debian. Every
+script and git hook runs in `pwsh`; the Windows PowerShell 5.1 that ships with Windows is not used (install command:
 [CONTRIBUTING.md](CONTRIBUTING.md) *Setup*). From a fresh clone:
 
-1. `scripts/setup_dev_env.ps1` — installs and wires the whole toolchain (details and the two manual steps:
+1. `setup.cmd` — fetches PowerShell 7 if missing, then installs and wires the whole toolchain (details and the two manual steps:
    [CONTRIBUTING.md](CONTRIBUTING.md) *Setup*).
 2. `prek run --all-files --hook-stage pre-commit` — the deterministic, free lint gates (CI runs the same,
    minus the local-only hooks listed in [CONTRIBUTING.md](CONTRIBUTING.md) *The enforcement gates*).

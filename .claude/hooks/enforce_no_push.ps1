@@ -7,7 +7,7 @@
 #   (3) immer deny, wenn die Sperre liegt: set_no_push.ps1 -Off ausfuehren oder no_push.txt entfernen (Maker-Checker: nur der
 #       Owner im Terminal hebt sie auf). Setzen darf die Leitung selbst.
 # Grenze: wirkt nur auf Claude-Sessions; ein Push des Owners im Terminal ist frei. Kein Match -> kein Output.
-# Test: scripts/dev/lead_guard_hook_test.ps1. ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
+# Test: scripts/dev/lead_guard_hook_test.ps1. ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
 param([string]$HookInput)   # vom Verteiler lib/guard_dispatch.ps1; direkt gestartet: stdin
 $inp = if ($PSBoundParameters.ContainsKey('HookInput')) { $HookInput } else { [Console]::In.ReadToEnd() }
 try { $j = $inp | ConvertFrom-Json } catch { exit 0 }

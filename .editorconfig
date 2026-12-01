@@ -17,6 +17,10 @@ indent_size = 2
 charset = utf-8-bom
 indent_size = 4
 
+# cmd.exe: CRLF (labels in LF files are unreliable), as .gitattributes enforces.
+[*.cmd]
+end_of_line = crlf
+
 # Markdown: keep trailing whitespace — two trailing spaces are a meaningful hard line break.
 [*.md]
 trim_trailing_whitespace = false

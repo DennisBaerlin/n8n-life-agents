@@ -5,7 +5,7 @@
 #     .claude/settings.json: Git-Bash -> source guard_gate.sh <shell|edit> -> Verteiler -> Waechter. Copy-HookSet legt dafuer
 #     Tor und Verteiler neben die Kopie und fuer jeden anderen Hook eine stumme Attrappe: so entscheidet nur der Waechter unter
 #     Test, und jeder Fall prueft Tor + Verteiler + diesen Waechter (Pflicht-Nachweis: kein Sperr-Fall faellt am Tor durch).
-#   HOOK_VIA_GATE=0: direkt powershell -File <hook>, zur Eingrenzung eines Fehlers.
+#   HOOK_VIA_GATE=0: direkt pwsh -File <hook>, zur Eingrenzung eines Fehlers.
 # HOOK_GATE_SOURCE ersetzt das Tor (Gegenprobe in scripts/dev/guard_gate_test.ps1).
 $script:HookSourceDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..\.claude\hooks')).Path
 $script:HookGateAnnounced = $false

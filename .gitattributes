@@ -2,6 +2,8 @@
 # shebang and `set` parsing). The repo's core.autocrlf=true would otherwise rewrite them.
 provisioning/** text eol=lf
 *.sh text eol=lf
+# cmd.exe liest Sprungmarken (goto) in LF-Dateien unzuverlaessig: setup.cmd bleibt CRLF.
+*.cmd text eol=crlf
 # The repo standardizes on LF everywhere (the index is already all-LF; idiomatic for OSS, and
 # PowerShell 5.1 + the n8n tooling all read LF fine). Explicit per-type rules so the convention
 # survives a fresh clone regardless of core.autocrlf. Encoding (UTF-8 / BOM for *.ps1) is governed

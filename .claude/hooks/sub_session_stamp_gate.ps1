@@ -9,7 +9,7 @@
 #     Pruefung wie vor dem Push; sie verlangt alle Stempel, die der Stand braucht.
 # Dann: {"decision":"block"} mit dem Weg (/privacy-review). Fehlt ein Baustein (git, Skript, Liste), schweigt er: Er erinnert,
 # die harte Sperre vor dem Push bleibt dev_cycle_guard.ps1 und prek pre-push.
-# Test: scripts/dev/guard_gate_test.ps1 Abschnitt (F). ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
+# Test: scripts/dev/guard_gate_test.ps1 Abschnitt (F). ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
 $raw = [Console]::In.ReadToEnd()
 try { $j = $raw | ConvertFrom-Json } catch { exit 0 }
 if ($j.stop_hook_active -eq $true) { exit 0 }
@@ -45,7 +45,7 @@ try {
   if ($LASTEXITCODE -ne 0 -or $ahead -lt 1) { exit 0 }
   $check = Join-Path $top 'scripts\privacy_outgoing.ps1'
   if (-not (Test-Path -LiteralPath $check)) { exit 0 }
-  $null = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $check -Ref HEAD -Remote origin -DestRef $branch -Check 2>$null)
+  $null = @(& pwsh -NoProfile -ExecutionPolicy Bypass -File $check -Ref HEAD -Remote origin -DestRef $branch -Check 2>$null)
   $rc = $LASTEXITCODE
 } catch { exit 0 }
 # Nur "Stempel fehlt" (Exit 1) schickt zurueck; "nicht pruefbar" (Exit 2: offline, Remote weg) behebt /privacy-review nicht.

@@ -6,7 +6,7 @@
 # (Regeln 1 bis 4: scripts/lib/answer_guard.ps1). Liest das Protokoll aus transcript_path (Hook-Eingabe auf stdin). Nur in der Leit-Session
 # (CLAUDE_CODE_HOST_SESSION_ID = Zeile 1 von .claude/lead_session.txt im Haupt-Checkout); still bei Fehlern. Haelt nur einmal je
 # Zug an (stop_hook_active): Die Meldung sagt, was fehlt, die Korrektur folgt im selben Zug.
-# Usage (Hook):  powershell -NoProfile -File scripts/dev/answer_guard.ps1   (JSON auf stdin)
+# Usage (Hook):  pwsh -NoProfile -File scripts/dev/answer_guard.ps1   (JSON auf stdin)
 #        (Test): -Transcript <datei> -Force   prueft ohne Leitungs-Abgleich und ohne GitHub-Abfrage;
 #                -Ci yes|no setzt die GitHub-Abfrage fest (Regel 3 B), sonst fragt nur die Leitung GitHub (8 s Zeitgrenze)
 # Ausgabe beim Anhalten: {"decision":"block","reason":...}. Exit 0. Test: scripts/dev/answer_guard_test.ps1.

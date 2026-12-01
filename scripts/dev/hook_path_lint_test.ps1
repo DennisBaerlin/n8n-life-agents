@@ -1,10 +1,9 @@
 ﻿#Requires -Version 5.1
 # Fehl- und Gutfaelle von scripts/hook_path_lint.ps1 in einem Wegwerf-Baum (-Root): ein relatives, ein nicht
 # verankertes oder ein auf eine fehlende Datei zeigendes Hook-Kommando muss rot werden; verankerte Pfade und
-# Kommandos ohne Skriptdatei gruen; ein Hook ohne Eintrag, Test oder Commit-Haken rot. Dazu der echte Baum: er
-# muss gruen sein. Kein Docker, kein git.
+# Kommandos ohne Skriptdatei gruen; ein Hook ohne Eintrag, Test oder Commit-Haken rot; ein Hook-Kommando oder eine
+# Commit-Pruefung in powershell statt pwsh rot. Dazu der echte Baum: er muss gruen sein. Kein Docker, kein git.
 # Usage: .\scripts\dev\hook_path_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
-. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $lint = Join-Path $PSScriptRoot '..\hook_path_lint.ps1'
@@ -106,12 +105,12 @@ Test-Case '5.1-Haken ohne ps51_env ist rot' @{ $S = $ok; $C = $entry51; $drift =
 Test-Case 'ps51_env nur im Kommentar ist rot' @{ $S = $ok; $C = $entry51; $drift = "# $dot`n`$a = 1" } $true 'ps51_env'
 Test-Case '5.1-Haken mit ps51_env ist gruen' @{ $S = $ok; $C = $entry51; $drift = "$dot`n`$a = 1" } $false ''
 
-# Ein Hook-Test laeuft in der PowerShell, mit der settings.json den Hook startet.
-$cmdFor = { param($shell) New-Settings "$shell -NoProfile -File `"`$CLAUDE_PROJECT_DIR/$H`"" }
-$entry = { param($shell) "      - id: g`n        entry: $shell -NoProfile -File $D/dev/owner_window_hook_test.ps1`n        always_run: true`n" }
-foreach ($row in @(@('powershell', 'powershell', $false), @('powershell', 'pwsh', $true), @('pwsh', 'pwsh', $false), @('pwsh', 'powershell', $true))) {
-    Test-Case "Hooks in $($row[0]), ihr Test in $($row[1])" @{ $S = (& $cmdFor $row[0]); $H = $script; "$D/dev/owner_window_hook_test.ps1" = "$dot`n$testBody"; $C = (& $entry $row[1]) } $row[2] $(if ($row[2]) { 'owner_window_hook_test' } else { '' }) -Bare
+# Hooks in settings.json starten pwsh, auch ihr Test laeuft dort.
+$hookTest = { param($shell) "      - id: g`n        entry: $shell -NoProfile -File $D/dev/owner_window_hook_test.ps1`n        always_run: true`n" }
+foreach ($row in @(@('powershell', $true), @('powershell.exe', $true), @('pwsh', $false))) {
+    Test-Case "Hook-Kommando mit $($row[0])" @{ $S = New-Settings "$($row[0]) -NoProfile -File `"`$CLAUDE_PROJECT_DIR/$H`""; $H = $script; "$D/dev/owner_window_hook_test.ps1" = $testBody; $C = (& $hookTest 'pwsh') } $row[1] $(if ($row[1]) { 'Hook-Kommando startet powershell' } else { '' }) -Bare
 }
+Test-Case 'Hook-Test in powershell ist rot' @{ $S = New-Settings "pwsh -NoProfile -File `"`$CLAUDE_PROJECT_DIR/$H`""; $H = $script; "$D/dev/owner_window_hook_test.ps1" = $testBody; $C = (& $hookTest 'powershell') } $true 'owner_window_hook_test' -Bare
 
 # Absoluter Pfad: der Baum-Pfad steht erst nach dem Anlegen fest, darum ein eigener Fall.
 $root = New-TestTree @{ $H = $script; $T = $testBody; $C = (New-Config '^\.claude/hooks/') }
@@ -135,12 +134,12 @@ $V = '.claude/hooks/lib/disp.ps1'
 $gateTest = "$testBody`nCopy-Item '.claude\hooks\gate.sh'`nCopy-Item '.claude\hooks\lib\disp.ps1'"
 Test-Case 'Waechter hinter eingebundenem Verteiler ist gruen' @{
     $S = New-Settings "source `"`$CLAUDE_PROJECT_DIR/$G`" shell"
-    $G = 'powershell -File "$d/lib/disp.ps1"'; $V = "`$g = @('guard.ps1')"
+    $G = 'pwsh -File "$d/lib/disp.ps1"'; $V = "`$g = @('guard.ps1')"
     $H = $script; $T = $gateTest; $C = $wired
 } $false '' -Bare
 Test-Case 'Waechter nur im Kommentar des Verteilers ist rot' @{
     $S = New-Settings "source `"`$CLAUDE_PROJECT_DIR/$G`" shell"
-    $G = 'powershell -File "$d/lib/disp.ps1"'; $V = "# 'guard.ps1'`n`$g = 1"
+    $G = 'pwsh -File "$d/lib/disp.ps1"'; $V = "# 'guard.ps1'`n`$g = 1"
     $H = $script; $T = $gateTest; $C = $wired
 } $true 'steht in keinem Kommando' -Bare
 # (H) git init/config in Tests und Hooks erst nach geleerter git-Umgebung.

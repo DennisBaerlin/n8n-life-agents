@@ -7,7 +7,6 @@
 # Usage:  .\scripts\dev\ui_text_review_stamp_test.ps1 [-OutgoingScript <pfad>] [-Keep]
 # Exit-Code = Anzahl Fehler.
 param([string]$OutgoingScript, [switch]$Keep)
-. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $u8 = New-Object System.Text.UTF8Encoding($false)
@@ -72,12 +71,9 @@ try {
         Assert-True $Name ($blocked -eq $ExpectBlocked -and ($ExpectBlocked -or $r.code -eq 0)) "(Exit $($r.code): $(@($r.out -split "`n" | Where-Object { $_ -match 'FAIL' }) -join '; '))"
     }
     function Invoke-Stamp { Invoke-Script (Join-Path $sandbox 'scripts\ui_text_review_stamp.ps1') @('-Dir', $review) }
-    # Vorschau und Stempel laufen oft unter verschiedenen PowerShell-Versionen: -OtherEdition prueft, dass der Fingerabdruck gleich bleibt.
-    $other = if ($PSVersionTable.PSEdition -eq 'Desktop') { (Get-Command pwsh -ErrorAction SilentlyContinue).Source } else { (Get-Command powershell.exe -ErrorAction SilentlyContinue).Source }
-    function Build-Review([switch]$OtherEdition, [switch]$KeepDir) {
+    function Build-Review([switch]$KeepDir) {
         if (-not $KeepDir -and (Test-Path (Split-Path $review))) { Remove-Item (Split-Path $review) -Recurse -Force }
-        $exe = if ($OtherEdition -and $other) { $other } else { (Get-Process -Id $PID).Path }
-        Invoke-Script (Join-Path $sandbox 'scripts\dev\build_text_review.ps1') @('-Name', 'demo') $exe
+        Invoke-Script (Join-Path $sandbox 'scripts\dev\build_text_review.ps1') @('-Name', 'demo') (Get-Process -Id $PID).Path
     }
     function Complete-Review([string]$Report) {
         $p = Join-Path $review 'texte.md'
@@ -155,7 +151,7 @@ try {
     [System.IO.File]::WriteAllText($p, [System.IO.File]::ReadAllText($p, $u8) + "`n", $u8)
     Assert-True 'Bericht aelter als die Vorschau: kein Stempel' ((Invoke-Stamp).code -eq 1)
     $oldReport = [System.IO.File]::ReadAllText((Join-Path $review 'bericht.md'), $u8)
-    $r = Build-Review -OtherEdition -KeepDir
+    $r = Build-Review -KeepDir
     $kept = @(Get-ChildItem (Join-Path (Split-Path $review) 'frueher') -Filter 'bericht-*.md' -ErrorAction SilentlyContinue)
     Assert-True 'Neubau verwirft den alten Bericht nicht still: verschoben nach frueher\ und gemeldet' ($kept.Count -eq 1 -and [System.IO.File]::ReadAllText($kept[0].FullName, $u8) -ceq $oldReport -and $r.out -match 'Alter Bericht') "(Exit $($r.code): $($r.out))"
     $p = Join-Path $review 'texte.md'
@@ -239,12 +235,10 @@ try {
     foreach ($f in 'en.json', 'en-GB.json') { Write-SandboxFile "packages\core\locales\$f" "{`n  `"core.demo.price_up`": `"Gym`"`n}`n" }
     Write-SandboxFile $locale "{`n  `"core.demo.a-b`": `"eins`",`n  `"core.demo.ab`": `"zwei`",`n  `"core.demo.price_up`": `"🏋 Fitnessstudio Beispielfit`"`n}`n"
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'sortierung')
-    if ($other) {
-        Build-Review -OtherEdition | Out-Null
-        Complete-Review "Keine Meldung.`nGeprüft: 0 Bilder, 1 Texte`n"
-        $r = Invoke-Stamp
-        Assert-True 'Vorschau unter der anderen PowerShell, Stempel unter dieser: gleicher Fingerabdruck' ($r.code -eq 0) "(Exit $($r.code): $($r.out))"
-    } else { Write-Host '  [SKIP] zweite PowerShell-Version fehlt' -ForegroundColor Yellow }
+    Build-Review | Out-Null
+    Complete-Review "Keine Meldung.`nGeprüft: 0 Bilder, 1 Texte`n"
+    $r = Invoke-Stamp
+    Assert-True 'Schluessel mit Bindestrich, Unterstrich und Emoji: Vorschau und Stempel haben denselben Fingerabdruck' ($r.code -eq 0) "(Exit $($r.code): $($r.out))"
 } finally {
     if ($Keep) { Write-Host "Sandbox: $sandbox" } else { Remove-Item $sandbox, $bare -Recurse -Force -ErrorAction SilentlyContinue }
 }

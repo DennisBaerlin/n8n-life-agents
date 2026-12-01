@@ -76,7 +76,7 @@ function Fail($m) { Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fails
 # --- Konfig-Sets (In-Skript = bewusster Review-Diff bei Erweiterung; docs/reference/packages.md *Struktur-Invariante*) ---
 $L1Dirs  = @('.claude', '.github', 'config', 'docs', 'packages', 'provisioning', 'scripts', 'tests')
 $L1Files = @('.editorconfig', '.env.example', '.gitattributes', '.gitignore', '.pre-commit-config.yaml', '.worktreeinclude',
-             'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'LICENSE', 'README.md', 'SECURITY.md')
+             'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'LICENSE', 'README.md', 'SECURITY.md', 'setup.cmd')
 $L2Subdirs     = @('db', 'build', 'contexts', 'seed', 'workflows', 'onboarding', 'locales')
 $L2Required    = @('manifest.json', 'CLAUDE.md', 'build', 'workflows')   # je Paket Pflicht
 $L2DirectFiles = @('manifest.json', 'CLAUDE.md')                         # einzige direkt-im-Paket erlaubten Dateien

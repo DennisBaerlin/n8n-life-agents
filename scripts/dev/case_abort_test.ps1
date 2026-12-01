@@ -4,8 +4,7 @@
 # Kindprozess; geprueft werden Exit-Code und Ausgabe. So ist belegt statt vermutet, dass der Zaehler nicht in einer Kopie verloren geht
 # und dass $script: aus der Bibliothek im Treiber ankommt (ein verlorenes $failed++ waere ein stiller Falsch-Gruen-Lauf).
 # Prueft ausserdem Send-HarnessRequest (Eingang zu, 500, 200, langsamer als das Timeout) gegen einen kurzlebigen Loopback-HTTP-Server;
-# den Timeout-Fall unter pwsh 7 und PowerShell 5.1 (beide werfen ihn verschieden, Test-RestTimeout kennt beide), und dass kein
-# Skript den Client-Timeout selbst prueft statt ueber Test-RestTimeout (die 5.1-Form allein machte unter pwsh 7 jeden Fall rot).
+# und dass kein Skript den Client-Timeout selbst prueft statt ueber Test-RestTimeout.
 # Usage:  .\scripts\dev\case_abort_test.ps1
 # Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
@@ -180,11 +179,6 @@ exit $failed
         Assert-That 'Eingang antwortet HTTP 500: Fall rot, Grund aus dem Antwort-Text' ($err.Exit -eq 1 -and $err.Out -notmatch 'WEITER' -and $err.Out -match 'Eingang kaputt') $err
         $slow = Invoke-HarnessDriver "http://127.0.0.1:$port/slow"
         Assert-That 'Eingang antwortet nicht in der Frist (Karte offen): kein Fehler, Lauf geht weiter' ($slow.Exit -eq 0 -and $slow.Out -match 'WEITER') $slow
-        $other = if ($PSVersionTable.PSEdition -eq 'Core') { (Get-Command powershell.exe -ErrorAction SilentlyContinue).Source } else { (Get-Command pwsh -ErrorAction SilentlyContinue).Source }
-        if ($other) {
-            $slow2 = Invoke-HarnessDriver "http://127.0.0.1:$port/slow" $other
-            Assert-That "Frist-Fall auch unter $([System.IO.Path]::GetFileName($other)): kein Fehler" ($slow2.Exit -eq 0 -and $slow2.Out -match 'WEITER') $slow2
-        }
     } finally {
         if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
     }

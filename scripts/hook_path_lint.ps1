@@ -4,15 +4,15 @@
 # mit Exit 127 und laeuft nicht (der Fehlstart bricht nichts ab, die Sperre fehlt still). Der Lint haelt je Kommando:
 #   (A) jede Skriptdatei (.ps1 .sh .cmd .bat .js .mjs .py) und jeder Pfad mit ./ ../ oder .claude/ im Kommando ist
 #       verankert: `$CLAUDE_PROJECT_DIR/...` (auch `${...}` und `%...%`) oder ein absoluter Pfad;
-#   (B) die genannte Datei existiert (`$CLAUDE_PROJECT_DIR` = der Repo-Wurzel dieses Laufs).
+#   (B) die genannte Datei existiert (`$CLAUDE_PROJECT_DIR` = der Repo-Wurzel dieses Laufs);
+#   (F) startet es eine PowerShell, dann pwsh, nie powershell.
 # Dazu je Datei unter .claude/hooks:
 #   (C) sie ist eingetragen (settings.json; eine Bibliothek in lib/ ist in einem Hook eingebunden; ein Waechter hinter einem
 #       Verteiler zaehlt, wenn eine Bibliothek ihn als '<name>.ps1' nennt);
 #   (D) ein Test scripts/dev/*_test.ps1 nennt ihren Pfad ausserhalb von Kommentaren;
 #   (E) ein Haken der .pre-commit-config.yaml startet einen dieser Tests, wenn sich die Datei aendert.
 # Und fuer die .pre-commit-config.yaml:
-#   (F) jeder `entry:` startet pwsh; Ausnahmen (Grund unten): Workflow-Bau, hook_autoload_lint und, solange settings.json die Hooks in
-#       powershell startet, die Tests, die eine Datei unter .claude/hooks nennen;
+#   (F) jeder `entry:` startet pwsh, nie powershell; Ausnahme (Grund unten): der Workflow-Bau;
 #   (G) ein Skript, das ein Eintrag in powershell startet, bindet scripts/lib/ps51_env.ps1 ein.
 # Und fuer Tests (scripts/dev/*_test.ps1) und Dateien unter .claude/hooks, die unter einem Commit-Haken laufen:
 #   (H) ein Aufruf `git [-C x|-c x|--opt] init|config` steht erst nach Clear-GitEnvironment oder Initialize-GitSandbox
@@ -73,6 +73,7 @@ foreach ($rel in $files) {
     try { $json = [System.IO.File]::ReadAllText($path, $u8) | ConvertFrom-Json } catch { Fail "${rel} ist kein gueltiges JSON: $($_.Exception.Message)"; continue }
     foreach ($cmd in @(Get-Commands $json)) {
         $checked++
+        if ($cmd -match '^\s*powershell(\.exe)?(\s|$)') { Fail "${rel}: Hook-Kommando startet powershell (Windows PowerShell 5.1) -> 'pwsh $($cmd -replace '^\s*powershell(\.exe)?\s*', '')'" }
         foreach ($tok in @(Get-Tokens $cmd)) {
             $anchored = $anchorRx.IsMatch($tok) -or $absRx.IsMatch($tok)
             if (-not ($scriptRx.IsMatch($tok) -or $relRx.IsMatch($tok))) { continue }
@@ -165,17 +166,9 @@ foreach ($f in $gitEnvFiles) {
     }
 }
 
-# (F) Commit-Pruefungen starten mit pwsh. In 5.1 bleiben: der Workflow-Bau (die getrackten JSONs sind in der Schreibweise von
-# ConvertTo-Json 5.1 erzeugt; unter pwsh weicht jede Datei ab, Inhalt gleich) und hook_autoload_lint (sein Autoload-Gesetz prueft
-# nur in 5.1). Ein Test, der eine Hook-Datei nennt, laeuft in der PowerShell, mit der settings.json die Hooks startet.
-$stay51 = @('scripts/build/build.ps1', 'scripts/dev/workflow_drift_test.ps1', 'scripts/hook_autoload_lint.ps1', 'scripts/dev/hook_autoload_lint_test.ps1')
-$settingsFile = Join-Path $Root '.claude/settings.json'
-$hooksIn51 = (Test-Path $settingsFile) -and ([System.IO.File]::ReadAllText($settingsFile, $u8) -match '"command"\s*:\s*"powershell(\.exe)?\s')
-$devDir = Join-Path $Root 'scripts/dev'
-$hookTests = @()
-if (Test-Path $devDir) {
-    $hookTests = @(Get-ChildItem $devDir -File -Filter '*_test.ps1' | Where-Object { (Get-Code $_.FullName) -match '\.claude[\\/]+hooks[\\/]|''\.claude'' ''hooks''|hooks[\\/]+[\w-]+\.ps1' } | ForEach-Object { "scripts/dev/$($_.Name)" })
-}
+# (F) Commit-Pruefungen starten mit pwsh. In 5.1 bleibt nur der Workflow-Bau: die getrackten JSONs sind in der Schreibweise von
+# ConvertTo-Json 5.1 erzeugt; unter pwsh weicht jede Datei ab, Inhalt gleich.
+$stay51 = @('scripts/build/build.ps1', 'scripts/dev/workflow_drift_test.ps1')
 $precommit = Join-Path $Root '.pre-commit-config.yaml'
 if (Test-Path $precommit) {
     $n = 0
@@ -191,12 +184,10 @@ if (Test-Path $precommit) {
             if ($seen51.Add($script)) { Fail "${script}: laeuft als Commit-Haken in 5.1 ohne ps51_env.ps1 -> als Erstes '. (Join-Path `$PSScriptRoot <Pfad>\lib\ps51_env.ps1)'" }
         }
         if ($stay51 -ccontains $script) { continue }
-        $want = if ($hooksIn51 -and $hookTests -ccontains $script) { 'powershell' } else { 'pwsh' }
         $have = $m.Groups[1].Value -replace '\.exe$', ''
-        if ($have -ne $want) { Fail ".pre-commit-config.yaml:${n}: Commit-Pruefung '$script' startet $have -> 'entry: $want ...'" }
+        if ($have -ne 'pwsh') { Fail ".pre-commit-config.yaml:${n}: Commit-Pruefung '$script' startet $have -> 'entry: pwsh ...'" }
     }
 }
-
 if ($fails -eq 0) { Write-Host "hook_path_lint: OK ($($hookFiles.Count) Hook-Datei(en) eingetragen und getestet, $checked Hook-Kommando(s) in $($files.Count) Datei(en))" -ForegroundColor Green }
 else { Write-Host "hook_path_lint: $fails Fehler" -ForegroundColor Red }
 exit $fails

@@ -35,10 +35,8 @@ foreach ($l in ($lints | Select-Object -Unique)) {
 $exe = (Get-Process -Id $PID).Path
 $red = 0
 foreach ($r in $runs) {
-    # Tests mit Wegwerf-Repo laufen unter PowerShell 5.1 (hook_path_lint); die Lints unter der aufrufenden Version.
-    $runner = if ($r -like 'scripts/dev/*') { 'powershell' } else { $exe }
     Write-Host "== $r"
-    & $runner -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root $r) | Select-Object -Last 3 | ForEach-Object { Write-Host "   $_" }
+    & $exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root $r) | Select-Object -Last 3 | ForEach-Object { Write-Host "   $_" }
     if ($LASTEXITCODE -ne 0) { $red++; Write-Host "   [FAIL] $r (Exit $LASTEXITCODE)" -ForegroundColor Red }
 }
 if (-not $runs.Count) { Write-Host 'lint_allowlist_check: keine Liste betroffen' }

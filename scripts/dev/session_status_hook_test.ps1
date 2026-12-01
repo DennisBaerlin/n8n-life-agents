@@ -4,7 +4,6 @@
 # keine Pfade im Zettel, bei kaputter Eingabe Exit 0 ohne Zettel, Eigenzeit ueber dem Shell-Start im Rahmen.
 # Laeuft mit der Shell, die den Test startet (powershell 5.1 oder pwsh 7). Kein Docker, kein Netz.
 # Usage: .\scripts\dev\session_status_hook_test.ps1   Exit-Code = Anzahl roter Faelle.
-. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')

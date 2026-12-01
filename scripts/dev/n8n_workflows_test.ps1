@@ -4,7 +4,6 @@
 # .claude/hooks/) holt die Workflow-Liste mit nur einer Seite. Erlaubt sind der Helfer selbst, eine Zeile, die den Cursor fuehrt
 # (Blaetter-Schleife in bash), und limit=1 (Erreichbarkeits-Probe). Kein Netz, kein Docker.
 # Usage: .\scripts\dev\n8n_workflows_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
-. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\n8n_workflows.ps1')

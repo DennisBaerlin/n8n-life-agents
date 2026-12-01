@@ -3,7 +3,7 @@
 # zeigen keinen Play-Knopf, ein Befehl darin waere nur Text zum Abtippen. Steht ein Owner-Befehl im Text (Regel und Muster:
 # Test-NotifyText in scripts/lib/answer_guard.ps1), lehnt der Hook den Aufruf ab; der Befehl gehoert als einzeiliger ```powershell-
 # Block mit vollem Pfad in die Antwort. Gilt fuer jede Session; still bei Fehlern.
-# Usage (Hook):  powershell -NoProfile -File scripts/dev/notify_command_guard.ps1   (JSON auf stdin)
+# Usage (Hook):  pwsh -NoProfile -File scripts/dev/notify_command_guard.ps1   (JSON auf stdin)
 #        (Test): -Json '<Hook-Eingabe>'
 # Ausgabe beim Ablehnen: hookSpecificOutput mit permissionDecision deny. Exit 0. Test: scripts/dev/answer_guard_test.ps1.
 param([string]$Json)

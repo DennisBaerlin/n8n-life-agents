@@ -4,7 +4,6 @@
 # Wegwerf-Repo (Merge bringt den zweiten Elter, direkter Commit sich selbst). Kein Docker, kein Netz.
 # Usage: .\scripts\dev\release_ready_test.ps1    Exit-Code = Anzahl Fehlschlaege.
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\release_ready.ps1')
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')

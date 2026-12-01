@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # Geteilte Helfer der Dev-Umgebungs-Einrichtung (dot-source-only, keine Seiteneffekte beim Laden).
 #
-# Inhalt: gepinnte Toolchain-Versionen ($DevEnvPins; doc_lint Check 11 liest sie textuell), Aufloesung von prek (Resolve-Prek) und pwsh (Resolve-Pwsh),
+# Inhalt: gepinnte Toolchain-Versionen ($DevEnvPins; doc_lint Check 11 liest sie textuell), Aufloesung von prek (Resolve-Prek),
 # Hinweis auf die Windows-Skriptsperre (Get-ExecutionPolicyHint) und Fingerprint der Anforderungs-Liste fuer den
 # Frisch-System-Marker (Get-DevEnvRequirementHash). Nutzer: per Grep nach devenv.ps1 (Skripte und .claude/hooks).
 #
@@ -15,16 +15,7 @@ $script:DevEnvPins = [ordered]@{
     dotenv_linter = '4.0.0'    # local-only (CI: SKIP=dotenv-linter) -> keine externe Zweitquelle
     hugo          = '0.168.0'  # == scripts/build_site.ps1 $PinnedHugoVersion (nur -Site)
     pwsh_min      = '7.6.0'    # PowerShell 7 LTS: aeltere gelten als fehlend
-    pwsh_install  = '7.6.10'   # installierte Version; ab 7.7 liefert winget kein MSI mehr, nur MSIX
-}
-
-# PATH -> MSI-Zielordner (direkt nach der Installation kennt der laufende Prozess den neuen PATH noch nicht).
-function Resolve-Pwsh {
-    $p = (Get-Command pwsh -ErrorAction SilentlyContinue).Source
-    if ($p) { return $p }
-    $cand = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
-    if (Test-Path $cand) { return $cand }
-    return $null
+    pwsh_install  = '7.6.10'   # installierte Version (== setup.cmd); ab 7.7 liefert winget kein MSI mehr, nur MSIX
 }
 
 # 3-stufige prek-Aufloesung: PATH -> winget-Links-Shim
@@ -42,7 +33,8 @@ function Resolve-Prek {
 
 # Windows sperrt PowerShell-Skripte im Terminal des Owners, solange keine passende Richtlinie gesetzt ist (Symptom:
 # Abbruch beim Signieren). Die Prozess-Ebene zaehlt nicht: Hooks und Tools laufen mit -ExecutionPolicy Bypass, das Terminal
-# nicht. Gibt den Hinweis zurueck oder $null. Setzt nie etwas: die Sicherheitseinstellung bleibt beim Owner.
+# nicht. Gelesen wird die Richtlinie von pwsh: in pwsh laufen Aufrufer und das Terminal der Desktop-App. Gibt den Hinweis
+# zurueck oder $null. Setzt nie etwas: die Sicherheitseinstellung bleibt beim Owner.
 function Get-ExecutionPolicyHint {
     foreach ($scope in 'MachinePolicy', 'UserPolicy', 'CurrentUser', 'LocalMachine') {
         $policy = "$(Get-ExecutionPolicy -Scope $scope)"

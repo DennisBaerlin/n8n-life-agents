@@ -10,7 +10,7 @@
 # Reihenfolge: enforce_no_push zuerst (billig, sperrt bei liegender Push-Sperre ohne den teuren Stempel-Check), dann die
 # Charta-Sperren (enforce_owner_rules, reiner Textabgleich bis auf Merge/Push), die beiden
 # Fenster-Waechter zuletzt (ihre Bibliothek loescht beim Laden GIT_* aus der Prozess-Umgebung).
-# Test: scripts/dev/guard_gate_test.ps1. ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
+# Test: scripts/dev/guard_gate_test.ps1. ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
 param([string]$Mode = 'shell')
 $ShellGuards = @('enforce_no_push.ps1', 'enforce_owner_rules.ps1', 'dev_cycle_guard.ps1', 'enforce_owner_window.ps1', 'enforce_app_window.ps1')
 $inp = [Console]::In.ReadToEnd()

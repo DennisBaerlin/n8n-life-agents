@@ -3,7 +3,7 @@
 # Tool-Probes (kein winget/docker/--version), daher ohne spuerbare Wartezeit. Fehlt der Marker oder ist er stale
 # (Marker complete=false oder Tool-Pins geaendert) -> Reminder, scripts/setup_dev_env.ps1 zu fahren.
 # Dazu der Hinweis auf die Windows-Skriptsperre (Get-ExecutionPolicyHint), gesetzt wird nichts.
-# ASCII-only + Compact-JSON, damit kein BOM die stdout-JSON bricht.
+# ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
 $ErrorActionPreference = 'Stop'
 try {
     $repo = (git rev-parse --show-toplevel 2>$null)

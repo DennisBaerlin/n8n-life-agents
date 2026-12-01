@@ -18,7 +18,6 @@ param(
     [string]$ProjectDir,
     [string]$Commands = 'ls -la|Get-Content CLAUDE.md -TotalCount 5|git status --short|git log --oneline -5|git commit -m test'   # durch | getrennt
 )
-. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $root = (git -C $PSScriptRoot rev-parse --show-toplevel)

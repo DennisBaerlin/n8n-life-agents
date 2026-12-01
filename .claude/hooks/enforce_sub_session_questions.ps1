@@ -8,7 +8,7 @@
 # Geprueft wird: AskUserQuestion immer; wrap_up nur mit Frage oder Knoepfen (ask, actions), der Bericht allein laeuft durch.
 # Nicht betroffen: Sessions, die der Owner selbst startet; Freigabe-Karten der App (Plan, Berechtigung), die kein Tool-Aufruf sind.
 # Fehlt die Kennung oder die Liste -> fail-open (kein Block). Test: scripts/dev/lead_guard_hook_test.ps1.
-# ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
+# ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
 $inp = [Console]::In.ReadToEnd()
 try { $j = $inp | ConvertFrom-Json } catch { exit 0 }
 

@@ -41,8 +41,8 @@ Assert 'Karte ohne Befehl: frei' (@(Test-NotifyText 'Fenster offen? Befehl im Ch
 $hook = Join-Path $PSScriptRoot 'notify_command_guard.ps1'
 $jsonBad = (@{ tool_name = 'PushNotification'; tool_input = @{ message = "Bitte $cmd starten" } } | ConvertTo-Json -Compress -Depth 5)
 $jsonOk = (@{ tool_name = 'AskUserQuestion'; tool_input = @{ questions = @(@{ question = 'Fenster offen?'; options = @(@{ label = 'Ja'; description = 'Befehl im Chat zum Anklicken' }) }) } } | ConvertTo-Json -Compress -Depth 6)
-$outBad = & powershell -NoProfile -ExecutionPolicy Bypass -File $hook -Json $jsonBad
-$outOk = & powershell -NoProfile -ExecutionPolicy Bypass -File $hook -Json $jsonOk
+$outBad = & pwsh -NoProfile -ExecutionPolicy Bypass -File $hook -Json $jsonBad
+$outOk = & pwsh -NoProfile -ExecutionPolicy Bypass -File $hook -Json $jsonOk
 Assert 'Hook lehnt Push mit Befehl ab' ([string]$outBad -match '"permissionDecision":"deny"')
 Assert 'Hook still bei Karte ohne Befehl' (-not [string]$outOk)
 

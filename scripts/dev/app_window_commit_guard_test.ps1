@@ -4,7 +4,6 @@
 # offenes Fenster, fremde Dateien, Commit ausserhalb einer Claude-Session und unveraendert gemergte App-Dateien bleiben frei.
 # Prueft ausserdem, dass Haken und Hook .claude/hooks/enforce_app_window.ps1 dieselben Muster tragen. Kein Docker, kein Netz.
 # Usage: .\scripts\dev\app_window_commit_guard_test.ps1    Exit-Code = Anzahl Fehlschlaege.
-. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
@@ -34,7 +33,7 @@ function Invoke-Guard([switch]$NoForce) {
     # Ohne -Force zaehlt die Claude-Kennung; der Test laeuft selbst oft in einer Claude-Session, darum fuer den Fall entfernen.
     $saved = $env:CLAUDECODE
     if ($NoForce) { Remove-Item Env:CLAUDECODE -ErrorAction SilentlyContinue }
-    try { & powershell.exe @a *>&1 | Out-String } finally { if ($null -ne $saved) { $env:CLAUDECODE = $saved } }
+    try { & pwsh @a *>&1 | Out-String } finally { if ($null -ne $saved) { $env:CLAUDECODE = $saved } }
 }
 function Set-Window([int]$Minutes) {
     New-Item -ItemType Directory -Force (Join-Path $sandbox '.claude') | Out-Null

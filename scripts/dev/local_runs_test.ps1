@@ -5,7 +5,6 @@
 # pre_push_check.ps1 nennt genau die Haken dieser Skripte. Gegenprobe am echten db_test.ps1: ohne -Filter Abbruch vor dem ersten
 # Container, Docker wird nicht angefasst.
 # Usage: .\scripts\dev\local_runs_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
-. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\local_runs.ps1')

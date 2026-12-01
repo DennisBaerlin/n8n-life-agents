@@ -689,11 +689,11 @@ if ((Test-Path $devenvLib) -and (Test-Path $ciYml) -and (Test-Path $siteDrv)) {
     if (-not (Test-Path $contribPath)) { Fail 'CONTRIBUTING.md' 'CONTRIBUTING.md fehlt -- Check-11-Copy-paste-Pin-Abgleich nicht moeglich.' }
     else {
         $contribText = [System.IO.File]::ReadAllText($contribPath)
-        function Assert-DocPins([string]$Text, [string]$Rx, [string]$Pin, [string]$What) {
+        function Assert-DocPins([string]$Text, [string]$Rx, [string]$Pin, [string]$What, [string]$File = 'CONTRIBUTING.md') {
             if (-not $Pin) { return }   # SoT-Extraktion oben schon gefailt
             $ms = [regex]::Matches($Text, $Rx)
-            if ($ms.Count -eq 0) { Fail 'CONTRIBUTING.md' "Check 11: $What (Regex '$Rx') traf nichts -- Download-Befehl umgeschrieben?"; return }
-            foreach ($mm in $ms) { if ($mm.Groups[1].Value -ne $Pin) { Fail 'CONTRIBUTING.md' "$What '$($mm.Groups[1].Value)' != Pin '$Pin' (scripts/lib/devenv.ps1) -- Download-Befehl nachziehen." } }
+            if ($ms.Count -eq 0) { Fail $File "Check 11: $What (Regex '$Rx') traf nichts -- Download-Befehl umgeschrieben?"; return }
+            foreach ($mm in $ms) { if ($mm.Groups[1].Value -ne $Pin) { Fail $File "$What '$($mm.Groups[1].Value)' != Pin '$Pin' (scripts/lib/devenv.ps1) -- Download-Befehl nachziehen." } }
         }
         Assert-DocPins $contribText 'gitleaks_([0-9][0-9.]+)_windows'          $pinGitleaks 'CONTRIBUTING gitleaks-Download'
         Assert-DocPins $contribText 'squawk/releases/download/v([0-9][0-9.]+)' $pinSquawk   'CONTRIBUTING squawk-Download'
@@ -701,6 +701,11 @@ if ((Test-Path $devenvLib) -and (Test-Path $ciYml) -and (Test-Path $siteDrv)) {
         $pinPwshMin = Get-Pin $libText "pwsh_min\s*=\s*'([0-9]+\.[0-9]+)\."       'devenv.ps1 pwsh_min-Pin'
         $pinPwsh    = Get-Pin $libText "pwsh_install\s*=\s*'([0-9][0-9.]+)'"      'devenv.ps1 pwsh_install-Pin'
         Assert-DocPins $contribText 'Microsoft\.PowerShell -e --version ([0-9]+\.[0-9]+\.[0-9]+)\.0 --installer-type wix' $pinPwsh 'CONTRIBUTING PowerShell-Installationsbefehl'
+        # setup.cmd laeuft vor jeder PowerShell und traegt beide Werte selbst.
+        $setupCmd = Join-Path $RepoRoot 'setup.cmd'
+        $setupText = if (Test-Path $setupCmd) { [System.IO.File]::ReadAllText($setupCmd) } else { '' }
+        Assert-DocPins $setupText 'Microsoft\.PowerShell -e --version ([0-9]+\.[0-9]+\.[0-9]+)\.0 --installer-type wix' $pinPwsh 'setup.cmd PowerShell-Installationsbefehl' 'setup.cmd'
+        Assert-DocPins $setupText "-lt \[version\]'([0-9]+\.[0-9]+)'" $pinPwshMin 'setup.cmd PowerShell-Mindestversion' 'setup.cmd'
         # Dieselbe Mindest-Version in beiden Einstiegs-Dokus (AGENTS.md verweist fuer den Befehl auf CONTRIBUTING).
         $agentsPath = Join-Path $RepoRoot 'AGENTS.md'
         $entryText = $contribText + $(if (Test-Path $agentsPath) { [System.IO.File]::ReadAllText($agentsPath) } else { '' })

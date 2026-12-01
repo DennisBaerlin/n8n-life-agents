@@ -29,7 +29,7 @@ $ErrorActionPreference = 'Stop'
 $Out = Join-Path $PSScriptRoot 'docs'
 New-Item -ItemType Directory -Force $Out | Out-Null
 
-# --- mock_photo_001.png: Foto-artige Kontenuebersicht (System.Drawing, nur Windows-PowerShell) ---------------------
+# --- mock_photo_001.png: Foto-artige Kontenuebersicht (System.Drawing, nur unter Windows) ------------------------------
 Add-Type -AssemblyName System.Drawing
 $bmp = New-Object System.Drawing.Bitmap 1000, 520
 $g = [System.Drawing.Graphics]::FromImage($bmp)

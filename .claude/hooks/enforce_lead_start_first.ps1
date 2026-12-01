@@ -8,7 +8,7 @@
 # Gesperrt nur, solange .claude/sub_sessions.txt keinen Eintrag hat und lead_session.txt keine Zeile 'no-starts' traegt
 # (register_sub_session.ps1 -NoStarts fuer Sprints ohne Unter-Sessions). -Clear am Sprint-Ende loescht beide Dateien.
 # Fehlt die Kennung oder die Leitungs-Datei -> fail-open (kein Block). Test: scripts/dev/lead_guard_hook_test.ps1.
-# ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
+# ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
 $null = [Console]::In.ReadToEnd()
 
 $id = $env:CLAUDE_CODE_HOST_SESSION_ID

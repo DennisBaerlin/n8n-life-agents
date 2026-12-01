@@ -4,7 +4,7 @@
 # Operator-Session. Die Regeln und ihre Meldungen stehen in der Bibliothek; hier nur Eingabe lesen und deny schreiben.
 # Arbeitsordner des Befehls: cwd der Hook-Eingabe (Ordner der Session), sonst der Repo-Ordner dieses Hooks.
 # Fehlt die Bibliothek, wirft der Dot-Source und der Verteiler sperrt (fail-closed). Kein Match -> kein Output.
-# Test: scripts/dev/owner_rules_hook_test.ps1. ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
+# Test: scripts/dev/owner_rules_hook_test.ps1. ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
 param([string]$HookInput)   # vom Verteiler lib/guard_dispatch.ps1; direkt gestartet: stdin
 $inp = if ($PSBoundParameters.ContainsKey('HookInput')) { $HookInput } else { [Console]::In.ReadToEnd() }
 try { $j = $inp | ConvertFrom-Json } catch { exit 0 }

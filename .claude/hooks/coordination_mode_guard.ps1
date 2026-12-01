@@ -5,7 +5,7 @@
 # Claude kann den eigenen Modus nicht umstellen (kein Tool; ein SessionStart-Hook bekommt permission_mode nicht
 # und kann ihn nicht setzen, Doku code.claude.com/docs/en/hooks) -> deny mit Anweisung: anhalten, Owner bitten.
 # deny statt ask: 'ask' wird unter bypassPermissions in der VS-Code-Erweiterung still durchgewinkt (GH #77212).
-# Fehlt permission_mode in der Eingabe -> fail-open (kein Block). ASCII-only + Compact-JSON (kein BOM in stdout).
+# Fehlt permission_mode in der Eingabe -> fail-open (kein Block). ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
 $ErrorActionPreference = 'Stop'
 $raw = [Console]::In.ReadToEnd()
 try { $j = $raw | ConvertFrom-Json } catch { exit 0 }

@@ -26,23 +26,24 @@ architecture in the [CLAUDE.md](CLAUDE.md) family.
 
 ## Setup
 
-**Prerequisite: PowerShell 7.6 or newer.** The git hooks run in `pwsh`; the Windows PowerShell 5.1 that
-ships with Windows is not enough. The setup command below installs it (it asks for admin rights once), or
-install it by hand and then restart your terminal and editor so `pwsh` is on PATH:
+**Prerequisite: PowerShell 7.6 or newer.** Every script, git hook and preview runs in `pwsh`; the Windows
+PowerShell 5.1 that ships with Windows is not used anywhere. On a fresh machine `setup.cmd` (below) installs it
+(it asks for admin rights once), or install it by hand and then restart your terminal and editor so `pwsh` is on PATH:
 
 ```powershell
 winget install --id Microsoft.PowerShell -e --version 7.6.10.0 --installer-type wix --source winget
 ```
 
-**Fresh Windows machine? One command detects and installs the whole dev toolchain** (it also starts from
-Windows PowerShell 5.1):
+**Fresh Windows machine? One command detects and installs the whole dev toolchain.** `setup.cmd` in the repo
+root needs no PowerShell: it fetches PowerShell 7 if missing, then runs `scripts/setup_dev_env.ps1` in it.
 
 ```powershell
-scripts/setup_dev_env.ps1          # detect + install everything missing (idempotent)
-scripts/setup_dev_env.ps1 -Verify  # only check, change nothing (exit code = number missing)
+.\setup.cmd                         # detect + install everything missing (idempotent)
+.\setup.cmd -Verify                 # only check, change nothing (exit code = number missing)
 ```
 
-It installs the winget packages (PowerShell 7 LTS, which asks for admin rights once; PostgreSQL 17;
+Once `pwsh` is there, `scripts/setup_dev_env.ps1` (same switches) does the same directly.
+It installs the winget packages (PostgreSQL 17;
 `prek`), `PSScriptAnalyzer`, and the three pinned
 binaries (`gitleaks`, `squawk`, `dotenv-linter`) into `$HOME\.local\bin` — **and adds that directory
 to your user PATH** — wires the git hooks, and creates `.env` from `.env.example` with an
@@ -240,7 +241,7 @@ describes the stages and their hardness.
   run `db_test.ps1 -Filter` for your own files.
 - **post-merge / post-commit**: regenerate generated files after a merge; never commit anything.
 
-**Which hooks run on a commit.** A lint that reads only part of the tree carries a `files:` filter: a commit that stages none of its inputs skips it. A `files:` filter sees neither pure deletions nor merge commits; CI runs every commit-stage hook with `--all-files` (`scripts/ci_prek_shard.ps1`), which is the full run. Only a hook called with `-Staged` checks nothing there and needs a twin `<id>-full` (stage manual, `always_run`, same call) or a `no-full` reason. `scripts/hook_autoload_lint.ps1` turns red when a filter misses a file the lint names (its scripts, dot-sourced libraries and path strings), when a `-Staged` hook lacks its twin, when a twin duplicates the CI run, or when an exception is stale; exceptions are comment lines inside the hook (`read-ok`, `skip-lib`, `ls-files-ok`, `no-full`, each with a reason; head of the script). Lints that need the whole tree run on every commit when they are fast (`doc_lint`, `size_lint`, `privacy_lint`, `owner_fact_lint`, `gitleaks`); the slow ones sit in stage manual (see above). `scripts/pre_push_check.ps1` runs the commit, manual and push stages over all files (everything CI checks, locally).
+**Which hooks run on a commit.** A lint that reads only part of the tree carries a `files:` filter: a commit that stages none of its inputs skips it. A `files:` filter sees neither pure deletions nor merge commits; CI runs every commit-stage hook with `--all-files` (`scripts/ci_prek_shard.ps1`), which is the full run. Only a hook called with `-Staged` checks nothing there and needs a twin `<id>-full` (stage manual, `always_run`, same call) or a `no-full` reason. `scripts/hook_filter_lint.ps1` turns red when a filter misses a file the lint names (its scripts, dot-sourced libraries and path strings), when a `-Staged` hook lacks its twin, when a twin duplicates the CI run, or when an exception is stale; exceptions are comment lines inside the hook (`read-ok`, `skip-lib`, `ls-files-ok`, `no-full`, each with a reason; head of the script). Lints that need the whole tree run on every commit when they are fast (`doc_lint`, `size_lint`, `privacy_lint`, `owner_fact_lint`, `gitleaks`); the slow ones sit in stage manual (see above). `scripts/pre_push_check.ps1` runs the commit, manual and push stages over all files (everything CI checks, locally).
 
 The n8n substrate suites are not prek hooks; they run in `free-gates.yml` (below). The **LLM-cost test suites** (the full list is the header of `.claude/hooks/enforce_owner_window.ps1`)
 are **not** wired into the gates — they cost real credits and are owner-triggered;

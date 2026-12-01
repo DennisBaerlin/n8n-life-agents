@@ -39,6 +39,7 @@
     ".gitignore",
     ".editorconfig",
     ".worktreeinclude",
+    "setup.cmd",
     ".pre-commit-config.yaml",
     "config/*",
     "scripts/*.ps1",

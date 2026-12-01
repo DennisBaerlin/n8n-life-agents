@@ -23,7 +23,7 @@
 #     laeuft dafuer auch im edit-Modus des Verteilers. Test: scripts/dev/privacy_review_hook_test.ps1.
 # (6) echter 'git push' ohne N8NTEST_CONTAINER, N8NTEST_PORT, DBTEST_CONTAINER, DBTEST_PG_PORT (im Befehl gesetzt oder geerbt)
 #     -> 'deny'. Test: scripts/dev/privacy_review_hook_test.ps1.
-# Kein jq -> native ConvertFrom-Json. ASCII-only + Compact-JSON (kein BOM in stdout-JSON).
+# Kein jq -> native ConvertFrom-Json. ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
 param([string]$HookInput)   # vom Verteiler lib/guard_dispatch.ps1; direkt gestartet: stdin
 $ErrorActionPreference = 'Stop'
 $raw = if ($PSBoundParameters.ContainsKey('HookInput')) { $HookInput } else { [Console]::In.ReadToEnd() }
@@ -70,7 +70,7 @@ $pinGuard = Join-Path $PSScriptRoot '..\..\scripts\release_pin_guard.ps1'
 # Release-Pin pruefen; '' = frei, sonst der Grund. Jeder andere Ausgang sperrt (fail-closed).
 function Get-PinProblem([string[]]$ExtraArgs = @()) {
   if (-not (Test-Path -LiteralPath $pinGuard)) { return '[FAIL] scripts/release_pin_guard.ps1 fehlt' }
-  $res = @(& powershell (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $pinGuard) + $ExtraArgs))
+  $res = @(& pwsh (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $pinGuard) + $ExtraArgs))
   if ($LASTEXITCODE -eq 0) { return '' }
   $why = (@($res | Where-Object { $_ -match '\[FAIL\]' } | ForEach-Object { $_.Trim() }) -join '; ')
   if ($why) { return $why }
@@ -80,7 +80,7 @@ $mainGuard = Join-Path $PSScriptRoot '..\..\scripts\main_push_guard.ps1'
 # GitHub-Laeufe fuer einen main-Push laut PRE_COMMIT_*-Umgebung; '' = frei oder kein main-Push. Jeder andere Ausgang sperrt.
 function Get-MainPushProblem {
   if (-not (Test-Path -LiteralPath $mainGuard)) { return '[FAIL] scripts/main_push_guard.ps1 fehlt' }
-  $res = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $mainGuard)
+  $res = @(& pwsh -NoProfile -ExecutionPolicy Bypass -File $mainGuard)
   if ($LASTEXITCODE -eq 0) { return '' }
   $why = Get-FailLines $res
   if ($why) { return $why }
@@ -91,7 +91,7 @@ function Get-FailLines($res) { (@($res | Where-Object { $_ -match '\[FAIL\]' } |
 # Pruefstempel fuer das Ausgehende laut PRE_COMMIT_*-Umgebung. Liefert '' = frei, sonst den Grund. Jeder andere Ausgang sperrt.
 function Get-StampProblem([string[]]$ExtraArgs = @()) {
   if (-not (Test-Path -LiteralPath $outgoing)) { return '[FAIL] scripts/privacy_outgoing.ps1 fehlt' }
-  $res = @(& powershell (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $outgoing, '-Check') + $ExtraArgs))
+  $res = @(& pwsh (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $outgoing, '-Check') + $ExtraArgs))
   if ($LASTEXITCODE -eq 0) { return '' }
   $why = Get-FailLines $res
   if ($why) { return $why }
@@ -134,7 +134,7 @@ if ($isGh -and -not $ghRead) {
     $tmp = [System.IO.Path]::GetTempFileName()
     try {
       [System.IO.File]::WriteAllText($tmp, $text, $u8)
-      $res = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $lint -TextFile $tmp)
+      $res = @(& pwsh -NoProfile -ExecutionPolicy Bypass -File $lint -TextFile $tmp)
       $code = $LASTEXITCODE
     } finally { Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue }
   } catch {
@@ -243,7 +243,7 @@ foreach ($push in $pushes) {
       $why = Get-PinProblem $(if ($allTags) { @('-AllTags') } else { @() })
       if ($why) { $pinFails += $why }
       $lintArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $lint, '-Outgoing') + $(if ($allTags) { @('-AllTags') } else { @() })
-      $res = @(& powershell $lintArgs)
+      $res = @(& pwsh $lintArgs)
       if ($LASTEXITCODE -ne 0) { $fails += @($res | Where-Object { $_ -match '\[FAIL\]' } | ForEach-Object { $_.Trim() }); continue }
       $why = Get-MainPushProblem
       if ($why) { $mainFails += $why }

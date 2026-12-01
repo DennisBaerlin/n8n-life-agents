@@ -45,11 +45,11 @@ $k = [int]$Matches[1]; $n = [int]$Matches[2]
 # Haken unter 5 s zaehlen 2. Nur fuer die Verteilung: eine falsche Zahl macht die Teile ungleich, nie unvollstaendig. Die echte
 # Dauer meldet job-budget; zum Nachmessen die `- duration:`-Zeilen der prek-part-Protokolle eines gruenen Laufs uebernehmen.
 $Weight = @{
-    'privacy-review-hook-test' = 272; 'hook-autoload-lint-test' = 216; 'workflow-drift-test' = 168; 'ps-lint' = 112; 'privacy-lint-test' = 104
+    'privacy-review-hook-test' = 272; 'workflow-drift-test' = 168; 'ps-lint' = 112; 'privacy-lint-test' = 104
     'release-pin-guard-test' = 84; 'main-push-guard-test' = 83; 'ui-text-review-stamp-test' = 80; 'sqlfluff-lint' = 80; 'shellcheck' = 80
     'standin-lint-test' = 60; 'owner-window-hook-test' = 59; 'app-window-hook-test' = 45; 'size-lint-test' = 42; 'hook-path-lint' = 42
     'backup-migration-lint-test' = 40; 'core-literal-lint' = 38; 'lead-guard-hook-test' = 37; 'layout-lint' = 37; 'threshold-literal-lint-test' = 31
-    'hook-autoload-lint' = 30; 'push-branch-test' = 29; 'case-abort-test' = 29; 'substrate-reservation-test' = 28; 'config-fallback-lint-test' = 26
+    'hook-filter-lint' = 30; 'push-branch-test' = 29; 'case-abort-test' = 29; 'substrate-reservation-test' = 28; 'config-fallback-lint-test' = 26
     'capabilities-catalog' = 25; 'run-watched-test' = 24; 'skill-ref-lint-test' = 23; 'ui-literal-lint-test' = 22; 'session-hook-test' = 22
     'ui-literal-lint' = 20; 'installer-shell-lint-test' = 20; 'secret-stdin-lint-test' = 19; 'desktop-paths-lint-test' = 18; 'docker-volume-cleanup-test' = 17
     'release-images-test' = 16; 'ci-prek-shard-test' = 16; 'worktree-audit-test' = 15; 'session-status-hook-test' = 15; 'privacy-lint' = 15
@@ -60,7 +60,7 @@ $Weight = @{
     'mock-lint' = 7; 'cron-toggle-lint-test' = 7; 'session-watch-test' = 6; 'role-test-lint' = 6; 'prop-test-lint-test' = 6; 'date-placeholder-test' = 6
     'config-catalog' = 6; 'test-stack-test' = 5; 'layout-lint-test' = 5; 'cron-toggle-lint' = 5
     # Noch ohne CI-Messung: Schaetzwerte, beim naechsten Nachmessen ersetzen.
-    'guard-gate-test' = 130; 'container-lock-test' = 30; 'ci-download-lint-test' = 20; 'ci-download-test' = 5
+    'guard-gate-test' = 130; 'container-lock-test' = 30; 'ci-download-lint-test' = 20; 'ci-download-test' = 5; 'hook-filter-lint-test' = 45
 }
 # Sprachen, fuer die prek keine Umgebung baut.
 $NoEnvLanguages = @('system', 'script', 'pygrep', 'fail', 'docker', 'docker_image', 'docker-image')

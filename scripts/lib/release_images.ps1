@@ -2,7 +2,7 @@
 # der Pin-Zeile in provisioning/compose/compose.yml und der Blick ins Container-Register per HTTP (ohne Docker, ohne Anmeldung);
 # dazu die Herkunfts-Pruefungen im Git (Test-MasterRevision, Test-HeadIsRemoteMain, Test-MasterPinOffline), die Pruefung der
 # Release-Assets fuer sign_release (Test-ReleaseSums/-Compose/-Setup) und der Pin in provisioning/setup.sh (Get-/Set-SetupPin).
-# Laedt hash.ps1. Nutzer (Dot-Sourcing): per Grep nach release_images.ps1; layout_lint L6 liest nur $ReleasePathspec als Text.
+# Nutzer (Dot-Sourcing): per Grep nach release_images.ps1; layout_lint L6 liest nur $ReleasePathspec als Text.
 #
 # Pin-Zeile (x-images.master, Anker &img_master):
 #   neutral  ${LA_MASTER_IMAGE:?LA_MASTER_IMAGE fehlt (kein Release-Pin)}   Branches + jeder Bau-Kontext des Images
@@ -11,7 +11,6 @@
 # ist LA_MASTER_IMAGE ohnehin gesetzt (compose.yml environment). Pruefbar bleibt die Herkunft ueber das Label
 # org.opencontainers.image.revision: zwischen diesem Commit und dem Tag darf sich im Release-Baum nur die Pin-Zeile aendern.
 
-. (Join-Path $PSScriptRoot 'hash.ps1')   # Get-FileSha256 (kein Get-FileHash, Grund dort)
 
 $ReleasePathspec = @('provisioning', 'packages', '.gitattributes')   # = git-archive-Pathspec in .github/workflows/release.yml (layout_lint L6)
 $MasterPinNeutral = '${LA_MASTER_IMAGE:?LA_MASTER_IMAGE fehlt (kein Release-Pin)}'
@@ -260,7 +259,7 @@ function Test-ReleaseSums([string]$Dir, [string]$Tarball) {
     $want = foreach ($n in $names) {
         $p = Join-Path $Dir $n
         if (-not (Test-Path -LiteralPath $p)) { $iss.Add("Asset $n fehlt."); continue }
-        "$(Get-FileSha256 $p)  $n"
+        "$((Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash.ToLowerInvariant())  $n"   # sha256sum-Form: Hex klein
     }
     if ($iss.Count) { return , $iss }
     $have = @([System.IO.File]::ReadAllLines((Join-Path $Dir 'SHA256SUMS')) | Where-Object { $_ })

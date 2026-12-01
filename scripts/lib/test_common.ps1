@@ -77,8 +77,7 @@ function New-TestTree([hashtable]$Files, [string]$Prefix = 'tt') {
 # Test-LintCase -Lint <skript> -Name <fall> -Files <baum> -ExpectRed <bool> [-ExpectText <teil der meldung>] [-LintArgs <weitere>]
 # Ein Fall eines Lint-Selbsttests: der Lint laeuft mit -Root auf einem Wegwerf-Baum (New-TestTree) in einem eigenen Prozess (er endet
 # mit exit); verglichen wird rot/gruen und, falls genannt, ein Teil der Ausgabe. Schreibt PASS/FAIL und zaehlt bei FAIL $fails des
-# aufrufenden Skripts hoch. Der Prozess ist die PowerShell des Aufrufers (5.1 im Commit-Hook, pwsh auf dem Linux-Runner), per .NET
-# ermittelt: Get-Process kaeme aus einem Modul, das unter einem fremden PSModulePath fehlt (scripts/hook_autoload_lint.ps1).
+# aufrufenden Skripts hoch. Der Prozess ist die PowerShell des Aufrufers.
 function Test-LintCase {
     param([Parameter(Mandatory)][string]$Lint, [Parameter(Mandatory)][string]$Name, [hashtable]$Files = @{}, [bool]$ExpectRed,
         [string]$ExpectText = '', [string[]]$LintArgs = @())

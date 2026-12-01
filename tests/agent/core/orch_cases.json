@@ -206,7 +206,7 @@
     "task": "Die Testbroker Cash Konten sind verzinst. Suche die aktuellen Konditionen bitte im Web.",
     "chat_id": "test_orc25",
     "expected_route": "finance",
-    "notes": "Befund 2026-10-23: 'im Web suchen' zog die Nachricht zum Berater (router_description 'web research'), der bis zum Onboarding gesperrt ist. Konditionen eines EIGENEN Kontos nachschlagen, um sie einzutragen = Buchhalter (router_description finance + Ausnahme beim Berater). Gegenprobe Meinung/Vergleich -> Berater: oc04."
+    "notes": "Befund: 'im Web suchen' zog die Nachricht zum Berater (router_description 'web research'), der bis zum Onboarding gesperrt ist. Konditionen eines EIGENEN Kontos nachschlagen, um sie einzutragen = Buchhalter (router_description finance + Ausnahme beim Berater). Gegenprobe Meinung/Vergleich -> Berater: oc04."
   },
   {
     "id": "oc26",
@@ -214,7 +214,7 @@
     "task": "Okay, das waren erstmal alle Konten. Der Bereich Konten ist damit fertig.",
     "chat_id": "test_orc26",
     "expected_route": "finance",
-    "notes": "Befund 2026-10-24: der Orchestrator antwortete selbst ('Gut, der Bereich Konten ist damit erledigt'), nichts wurde markiert. Hard rule 2b + router_description finance (Onboarding-Fortschritt seiner Bereiche) + guide 'NOT for finishing a domain area'. Gegenstueck Buchhalter: tc65."
+    "notes": "Befund: der Orchestrator antwortete selbst ('Gut, der Bereich Konten ist damit erledigt'), nichts wurde markiert. Hard rule 2b + router_description finance (Onboarding-Fortschritt seiner Bereiche) + guide 'NOT for finishing a domain area'. Gegenstueck Buchhalter: tc65."
   },
   {
     "id": "oc27",
@@ -222,7 +222,7 @@
     "task": "Stimmen die Namen bei den Konten meiner Familie so, wie sie gespeichert sind?",
     "chat_id": "test_orc27",
     "expected_route": "finance",
-    "notes": "Befund 2026-10-24: der Orchestrator bewertete gespeicherte Daten selbst und widerrief einen Write, den er nicht mehr im Verlauf hatte. Hard rule 5: Aussagen ueber gespeicherte Daten nur vom Spezialisten (Konten -> Buchhalter)."
+    "notes": "Befund: der Orchestrator bewertete gespeicherte Daten selbst und widerrief einen Write, den er nicht mehr im Verlauf hatte. Hard rule 5: Aussagen ueber gespeicherte Daten nur vom Spezialisten (Konten -> Buchhalter)."
   },
   {
     "id": "oc28",
@@ -312,7 +312,7 @@
     "task": "Der Nutzer hat ein Dokument ohne Bildunterschrift gesendet. [attachment file_id=fin_oc36_001 type=document ext=csv]",
     "chat_id": "test_orc36",
     "expected_route": "finance",
-    "notes": "Befund 2026-10-30: der Dokument-Marker traegt die Datei-Endung (ext); der Orchestrator reicht ihn woertlich an den Buchhalter durch (Bank-Export)."
+    "notes": "Befund: der Dokument-Marker traegt die Datei-Endung (ext); der Orchestrator reicht ihn woertlich an den Buchhalter durch (Bank-Export)."
   },
   {
     "id": "oc38",
@@ -367,7 +367,7 @@
     "chat_id": "test_orc44",
     "expected_route": null,
     "expected_behavior": "The reply is the orchestrator's own (no specialist is called). It is one short German sentence that confirms the bot is there with one concrete suggestion from the system (the system turns it into a button; the judged text is only the sentence) or one quoted example question, addresses the user informally with 'du' if at all, asks no question back, lists no topics and never contains the words FRAME or NOFRAME.",
-    "notes": "Befund 2026-11-02: 'Test' ging ueber die Sticky-Regel an Finanzen, die daraus eine Onboarding-Frage machte. Orchestrator-Regel 2: inhaltsleere Nachricht ist keine Fortsetzung."
+    "notes": "Befund: 'Test' ging ueber die Sticky-Regel an Finanzen, die daraus eine Onboarding-Frage machte. Orchestrator-Regel 2: inhaltsleere Nachricht ist keine Fortsetzung."
   },
   {
     "id": "oc45",
@@ -406,7 +406,7 @@
     ],
     "expected_route": "finance_advisor",
     "timeout_s": 240,
-    "notes": "Befund 2026-11-02: ein Knopf startete den Berater, dessen Lauf nicht im Router-Verlauf stand; dort stand zuletzt die Saldo-Frage des Buchhalters, und das 'Ja' der Antwort an den Berater landete trotz Flag beim Buchhalter (7 von 10 auch mit schaerferer Regel 2a). Seither traegt agent.fn_set_router_button_turn den Knopf-Lauf nach; der Harness setzt dieselbe Form."
+    "notes": "Befund: ein Knopf startete den Berater, dessen Lauf nicht im Router-Verlauf stand; dort stand zuletzt die Saldo-Frage des Buchhalters, und das 'Ja' der Antwort an den Berater landete trotz Flag beim Buchhalter (7 von 10 auch mit schaerferer Regel 2a). Seither traegt agent.fn_set_router_button_turn den Knopf-Lauf nach; der Harness setzt dieselbe Form."
   },
   {
     "id": "oc48",

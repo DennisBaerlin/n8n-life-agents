@@ -1011,7 +1011,7 @@ before saving it as a trigger). The narrow package role `<pkg>_ro` cannot serve 
 
 - **`core_ro`** — a Core-host read-only login role (**not** a package isolation role, distinct from the
   "Core gets no core_rw/_ro" rule in §2 which is about isolation roles). In `agent` + `core` it reads **only an
-  allowlist** (Owner decision 2026-11-07): the list and the reason per entry live in
+  allowlist** (Owner decision 2026-11-07): the list and the reason per entry are in
   `packages/core/db/util/util_create_core_ro.sql`; a new table stays invisible until it is listed there
   (`tests/db/core/test_core_ro_allowlist.sql`); `core.backup_key` is REVOKEd from it (backup key). The core-agent n8n
   read credentials (`__CRED_POSTGRES_CORE_RO__`) connect as `core_ro`. Write-safety for LLM-authored SQL is

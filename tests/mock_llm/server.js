@@ -276,7 +276,7 @@ function anthropicToolUse(calls, k, signature) {
     content: blocks, stop_reason: 'tool_use', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } };
 }
 // Zurueckgespielte Aufrufe ohne ihre Angaben: das j-te assistant-tool_use der Historie gegen die Angaben, die der Mock
-// selbst emittiert hat (eligible[j].args). Treffer = n8n hat sie verloren (Befund 2026-10-26: das Modell
+// selbst emittiert hat (eligible[j].args). Treffer = n8n hat sie verloren (Befund: das Modell
 // wiederholte den "leeren" Aufruf mit neuer Karte) -> mock_route_test schlaegt fehl.
 // parallel: die Bloecke EINES Turns gehoeren der Reihe nach zu eligible[0..n-1] (sonst ein Turn = ein Aufruf).
 function replayLostInputs(messages, eligible, parallel) {

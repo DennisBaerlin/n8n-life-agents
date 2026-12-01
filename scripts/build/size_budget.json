@@ -79,7 +79,7 @@
 
     { "path": "tests/agent/finance/advisor_cases.json", "bytes": 215100, "line_chars": 14295, "_reason": "S4r4 ac43/ac44 bewusst so entschieden (Plan v2 r4-advisor-hinweis)" },
 
-    { "path": "tests/agent/finance/e2e_cases.json", "lines": 775, "bytes": 137658 },
+    { "path": "tests/agent/finance/e2e_cases.json", "lines": 775, "bytes": 125122 },
 
     { "path": "tests/agent/finance/finance_cases.json", "lines": 1579, "bytes": 223919 },
 

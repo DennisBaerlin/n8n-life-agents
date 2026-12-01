@@ -40,7 +40,7 @@
   },
   {
     "id": "ae04",
-    "name": "Plan-Knopf: Interview-Start endet ohne Abbruch (Befund maxIterations 2026-11-01)",
+    "name": "Plan-Knopf: Interview-Start endet ohne Abbruch (Befund maxIterations)",
     "task": "The user tapped the plan button in the onboarding menu. Start right away without offering first: if a draft exists, resume it; otherwise, if the published plan lists plan gaps, work on them now; if there is no plan yet, start the plan interview with its first section; if the plan is complete, run a plan review.",
     "chat_id": "test_e2e_ae04",
     "sentinel_accounts": 1,

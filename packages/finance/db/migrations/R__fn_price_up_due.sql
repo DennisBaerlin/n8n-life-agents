@@ -12,9 +12,20 @@
 --   Eingabe p: {footer_key (Katalog-Key der Fusszeile, aus dem Cron-Workflow)}.
 --   Rueckgabe {ok:true, items:[{chat_id, prompt_id, person_id, notice_id}]}.
 --   Familie: fn_price_up_card(p_item jsonb, p_footer text) = Karten-Spezifikation + zwei Knoepfe [neuen Preis uebernehmen]
---   [ist ein Fehler]; Werte typisiert (core.fn_ui_money), gerendert beim Senden in der Sprache des Empfaengers.
+--   [ist ein Fehler] (Satz finance.price_up.ask, beim Jahres-Takt ask_year ohne Jahreswert); Werte typisiert (core.fn_ui_money), gerendert beim Senden in der Sprache des Empfaengers.
+--   Familie: fn_price_up_per_key(per) = Katalog-Key des Takt-Bausteins (finance.price_up.per_*), auch fuer die Antwort-Zeilen.
 --   Tests: tests/db/finance/test_fn_price_up_due.sql
 -- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_price_up_per_key(p_per text)
+RETURNS text
+LANGUAGE sql IMMUTABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT CASE p_per WHEN 'month' THEN 'finance.price_up.per_month' WHEN 'quarter' THEN 'finance.price_up.per_quarter'
+                      WHEN 'year' THEN 'finance.price_up.per_year' WHEN 'week' THEN 'finance.price_up.per_week'
+                      ELSE 'finance.price_up.per_term' END;
+$$;
+REVOKE ALL ON FUNCTION finance.fn_price_up_per_key(text) FROM public;
 CREATE OR REPLACE FUNCTION finance.fn_price_up_card(p_item jsonb, p_footer text)
 RETURNS jsonb
 LANGUAGE sql STABLE
@@ -22,18 +33,16 @@ SET search_path = pg_catalog, pg_temp
 AS $$
     SELECT jsonb_build_object(
         'card', jsonb_build_object('lines',
-            jsonb_build_array(jsonb_build_object('kind', 'text', 'key', 'finance.price_up.ask',
+            -- Jahres-Takt: Mehrbetrag und Jahreswert sind dieselbe Zahl -> eigener Satz ohne Jahreswert
+            jsonb_build_array(jsonb_build_object('kind', 'text',
+                'key', CASE WHEN p_item->>'per' = 'year' THEN 'finance.price_up.ask_year' ELSE 'finance.price_up.ask' END,
                 'params', jsonb_build_object(
                     'name', p_item->>'name',
                     'new', core.fn_ui_money((p_item->>'amount_new')::numeric, p_item->>'currency'),
                     'old', core.fn_ui_money((p_item->>'amount_old')::numeric, p_item->>'currency'),
                     'diff', core.fn_ui_money((p_item->>'diff')::numeric, p_item->>'currency'),
                     'annual', core.fn_ui_money((p_item->>'annual')::numeric, p_item->>'currency'),
-                    'per', core.fn_ui_tpl(CASE p_item->>'per' WHEN 'month' THEN 'finance.price_up.per_month'
-                                                                WHEN 'quarter' THEN 'finance.price_up.per_quarter'
-                                                                WHEN 'year' THEN 'finance.price_up.per_year'
-                                                                WHEN 'week' THEN 'finance.price_up.per_week'
-                                                                ELSE 'finance.price_up.per_term' END, '{}'::jsonb))))
+                    'per', core.fn_ui_tpl(finance.fn_price_up_per_key(p_item->>'per'), '{}'::jsonb))))
             || CASE WHEN NULLIF(p_footer, '') IS NOT NULL
                     THEN jsonb_build_array(jsonb_build_object('kind', 'hint', 'key', p_footer)) ELSE '[]'::jsonb END),
         'options', jsonb_build_array(jsonb_build_object('key', 'take', 'label_key', 'finance.price_up.btn_take'),
@@ -78,7 +87,8 @@ BEGIN
             v_card := finance.fn_price_up_card(it, v_footer);
             v_q := core.fn_queue_package_prompt(jsonb_build_object('kind', 'price_up', 'chat_id', v_chat,
                        'agent', 'agent.finance', 'card', v_card->'card', 'options', v_card->'options',
-                       'payload', jsonb_build_object('notice_id', v_nid, 'step', 'ask', 'item', it)));
+                       'payload', jsonb_build_object('notice_id', v_nid, 'item', it,
+                           'label', format('price increase notice: %s', it->>'name'))));
             IF (v_q->>'ok')::boolean IS NOT TRUE THEN
                 RAISE EXCEPTION USING ERRCODE = 'LA003', MESSAGE = 'queue: ' || COALESCE(v_q->>'reason', '?');
             END IF;

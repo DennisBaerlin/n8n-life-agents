@@ -16,6 +16,10 @@
 --     fn_recurring_day_shift); effective_from ist der gespeicherte Start der Zeile mit den neuen Bedingungen.
 --   Rueckgabe: {ok:true, recurring_payment_id (Kopf danach), split, previous_id (nur Split), effective_from}
 --   | {ok:false, reason, ...} aus den Split-Guards bzw. ohne kommenden Termin. RAISE bei unbekannter rp-id.
+--   Familie: fn_adjust_recurring_amount(p_rp_id, p_eff_from, p_amount) = neuer Betrag ab Stichtag fuer jede Kette (Konsumenten
+--   fn_apply_bank_statement Plan-Anpassung, fn_prompt_answer_price_up): Kette einer Versicherung/Vorsorge -> fn_change_owned_recurring,
+--   sonst fn_split_recurring_payment; p_amount signed; Rueckgabe der gerufenen fn.
+--   Tests: tests/db/finance/test_fn_adjust_recurring_amount.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_change_owned_recurring(
     p_rp_id    int,
@@ -76,5 +80,19 @@ BEGIN
                               -- der echte Stichtag: ein neuer Tag kann ihn verschieben (fn_recurring_day_shift im Split)
                               'effective_from', (SELECT r.valid_from FROM finance.recurring_payments r
                                                   WHERE r.id = (v_res->>'recurring_payment_id')::int));
+END;
+$$;
+
+-- Versicherung/Vorsorge ueber den Besitzer-Weg, damit dessen Korrektur in place gilt (ein Split am Kopf-Start waere unmoeglich).
+CREATE OR REPLACE FUNCTION finance.fn_adjust_recurring_amount(p_rp_id int, p_eff_from date, p_amount numeric)
+RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE
+    v_head int := COALESCE(finance.fn_recurring_lineage_head(p_rp_id), p_rp_id);
+BEGIN
+    IF EXISTS (SELECT 1 FROM finance.insurances i WHERE i.recurring_payment_id = v_head)
+       OR EXISTS (SELECT 1 FROM finance.pension pe WHERE pe.recurring_payment_id = v_head) THEN
+        RETURN finance.fn_change_owned_recurring(p_rp_id, p_eff_from, p_amount, NULL, NULL, NULL);
+    END IF;
+    RETURN finance.fn_split_recurring_payment(p_rp_id, p_eff_from, p_amount, NULL, NULL, NULL, NULL, NULL, NULL);
 END;
 $$;

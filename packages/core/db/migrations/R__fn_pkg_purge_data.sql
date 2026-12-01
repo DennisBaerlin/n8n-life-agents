@@ -44,7 +44,7 @@
 --   SECURITY INVOKER: laeuft mit den Rechten des aufrufenden Superuser-CLI, kein DEFINER-Eskalations-
 --     Fenster (es loescht in core und agent, beide gehoeren dem Host). search_path=pg_catalog gepinnt.
 --   Rueckgabe: {ok:true, package, protected, contexts, validators, scopes, renderers, advisors, cron_labels,
---     callback_handlers, app_screens, chat_lists, monitor_triggers, advisor_plans, method_triggers, acquisition_methods, services, config,
+--     callback_handlers, app_screens, chat_lists, prompt_kinds (Arten; ihre offenen Fragen gehen mit), monitor_triggers, advisor_plans, method_triggers, acquisition_methods, services, config,
 --     schema_version} (Loesch-Counts).
 --   Atomar: RAISE -> Rollback (Trigger laufen in derselben Transaktion).
 -- ============================================================
@@ -66,6 +66,7 @@ DECLARE
     v_cbhandlers INT;
     v_appscreens INT;
     v_chatlists  INT;
+    v_promptkinds INT;
     v_triggers   INT;
     v_mtriggers  INT;
     v_methods    INT;
@@ -130,6 +131,7 @@ BEGIN
     -- CASCADE auf die Art), dann die Arten; sonst zeigte answer_fn auf eine gedroppte Paket-fn.
     DELETE FROM agent.chat_prompts c USING core.prompt_kinds k WHERE k.kind = c.kind AND k.package = v_pkg;
     DELETE FROM core.prompt_kinds WHERE package = v_pkg;
+    GET DIAGNOSTICS v_promptkinds = ROW_COUNT;
 
     -- 3b. Paket-besessene Monitor-Trigger (Host-Tabelle agent.monitor_triggers, von DROP SCHEMA <pkg>
     --     nicht erreicht). `AND origin='user'` ist Pflicht: ein origin='core'-Trigger loest den
@@ -182,6 +184,7 @@ BEGIN
         'callback_handlers', v_cbhandlers,
         'app_screens',      v_appscreens,
         'chat_lists',       v_chatlists,
+        'prompt_kinds',     v_promptkinds,
         'monitor_triggers', v_triggers,
         'advisor_plans',    v_plans,
         'method_triggers',  v_mtriggers,

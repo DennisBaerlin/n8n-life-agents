@@ -42,6 +42,8 @@ BEGIN
   VALUES ('zz_screen', 'zz', 'zz.fn_app_screen_zz');
   INSERT INTO core.chat_lists (list_key, package, handler_fn)
   VALUES ('zz_list', 'zz', 'zz.fn_list_card_zz');
+  INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply) VALUES ('zz_kind', 'zz.fn_prompt_answer_zz', 'zz', 'supersede');
+  INSERT INTO agent.chat_prompts (chat_id, agent, kind, status) VALUES ('test_zz_purge', 'agent.zz', 'zz_kind', 'open');
   -- Textkatalog: Abbild der gebuendelten Dateien, unabhaengig vom Installationsstand (Menue/Vermittler nennen auch
   -- nicht installierte Pakete beim Namen) -> muss die Purge ueberleben (der Seed raeumt Pakete, die das Release verlassen).
   INSERT INTO core.ui_texts (key, lang, text, package)
@@ -98,6 +100,7 @@ BEGIN
   IF (v_res->>'callback_handlers')::int <> 1 THEN RAISE EXCEPTION 'FAIL purge: callback_handlers-Count != 1 (%)', v_res; END IF;
   IF (v_res->>'app_screens')::int <> 1 THEN RAISE EXCEPTION 'FAIL purge: app_screens-Count != 1 (%)', v_res; END IF;
   IF (v_res->>'chat_lists')::int <> 1 THEN RAISE EXCEPTION 'FAIL purge: chat_lists-Count != 1 (%)', v_res; END IF;
+  IF (v_res->>'prompt_kinds')::int <> 1 THEN RAISE EXCEPTION 'FAIL purge: prompt_kinds-Count != 1 (%)', v_res; END IF;
   IF v_res ? 'ui_texts' THEN RAISE EXCEPTION 'FAIL purge: ui_texts gehoert nicht mehr zur Purge (%)', v_res; END IF;
   IF (v_res->>'services')::int   <> 1 THEN RAISE EXCEPTION 'FAIL purge: services-Count != 1 (%)', v_res; END IF;
   IF (v_res->>'config')::int     <> 1 THEN RAISE EXCEPTION 'FAIL purge: config-Count != 1 (%)', v_res; END IF;
@@ -118,6 +121,8 @@ BEGIN
   OR EXISTS (SELECT 1 FROM core.callback_handlers   WHERE package='zz')
   OR EXISTS (SELECT 1 FROM core.app_screens         WHERE package='zz')
   OR EXISTS (SELECT 1 FROM core.chat_lists          WHERE package='zz')
+  OR EXISTS (SELECT 1 FROM core.prompt_kinds        WHERE package='zz')
+  OR EXISTS (SELECT 1 FROM agent.chat_prompts       WHERE kind='zz_kind')
   OR EXISTS (SELECT 1 FROM core.services            WHERE package='zz')
   OR EXISTS (SELECT 1 FROM core.config              WHERE package='zz')
   OR EXISTS (SELECT 1 FROM core.schema_version      WHERE package='zz')
@@ -146,7 +151,7 @@ BEGIN
   IF NOT (v_res->>'ok')::bool THEN RAISE EXCEPTION 'FAIL purge [idempotent]: ok=false (%)', v_res; END IF;
   IF (v_res->>'protected')::int + (v_res->>'contexts')::int + (v_res->>'validators')::int
    + (v_res->>'scopes')::int + (v_res->>'renderers')::int + (v_res->>'advisors')::int + (v_res->>'cron_labels')::int
-   + (v_res->>'callback_handlers')::int + (v_res->>'app_screens')::int + (v_res->>'chat_lists')::int + (v_res->>'monitor_triggers')::int
+   + (v_res->>'callback_handlers')::int + (v_res->>'app_screens')::int + (v_res->>'chat_lists')::int + (v_res->>'prompt_kinds')::int + (v_res->>'monitor_triggers')::int
    + (v_res->>'services')::int + (v_res->>'config')::int + (v_res->>'schema_version')::int <> 0
      THEN RAISE EXCEPTION 'FAIL purge [idempotent]: 2. Lauf loeschte noch Zeilen (%)', v_res; END IF;
 

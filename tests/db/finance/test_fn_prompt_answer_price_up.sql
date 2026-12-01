@@ -3,7 +3,7 @@
 -- wrong (nichts geschrieben, Merker wrong, Ergebnis-Zeile), zweiter Tipp -> outdated; take (Split ab Tag nach dem letzten erledigten
 -- Termin, neuer Betrag mit Vorzeichen der Kette, Merker taken); take bei schon angepasster Kette -> kein Write; Versicherungs-
 -- Kette -> Beitrag ueber fn_change_owned_recurring; Mitglied am eigenen Konto -> Write + owner_notice; Mitglied am fremden
--- Konto -> not_allowed ohne Write. Erfundene Werte, self-contained.
+-- Konto -> not_allowed ohne Write; schon beantwortet / Zahlung beendet -> Frage superseded. Erfundene Werte, self-contained.
 BEGIN;
 INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
 VALUES ('family', 'pu', NULL, 'lazy', 'x', jsonb_build_object('managed_by', 'agent', 'facts', jsonb_build_object('persons', jsonb_build_array(
@@ -16,7 +16,7 @@ ON CONFLICT (kind) DO NOTHING;
 CREATE FUNCTION pg_temp.ask(p_chat text, p_person text, p_notice int, p_item jsonb) RETURNS bigint LANGUAGE sql AS $f$
     INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, sent_at, options, payload)
     VALUES (p_chat, p_person, 'agent.finance', 'price_up', 'open', now(), (finance.fn_price_up_card(p_item, NULL))->'options',
-            jsonb_build_object('notice_id', p_notice, 'step', 'ask', 'item', p_item))
+            jsonb_build_object('notice_id', p_notice, 'item', p_item))
     RETURNING id;
 $f$;
 CREATE FUNCTION pg_temp.tap(p_id bigint, p_key text, p_chat text) RETURNS jsonb LANGUAGE sql AS $f$
@@ -108,6 +108,22 @@ BEGIN
      OR (SELECT r.amount FROM finance.insurances i JOIN finance.recurring_payments r ON r.id = i.recurring_payment_id
           WHERE i.id = (v_ins->>'insurance_id')::int) <> -7 THEN
     RAISE EXCEPTION 'FAIL [6 Versicherung]: %', v_res; END IF;
-  RAISE NOTICE 'PASS fn_prompt_answer_price_up [wrong, zweiter Tipp, take, schon angepasst, Mitglied eigen/fremd, Versicherung]';
+
+  -- (7) Meldung schon beantwortet (andere Frage derselben Erhoehung) -> answered, die offene Frage schliesst selbst
+  UPDATE finance.price_up_notices SET status = 'wrong' WHERE id = v_nid;
+  v_pid := pg_temp.ask('7701', '__pa_o__', v_nid, v_item);
+  v_res := pg_temp.tap(v_pid, 'take', '7701');
+  IF v_res->>'reason' <> 'answered' OR (SELECT status FROM agent.chat_prompts WHERE id = v_pid) <> 'superseded' THEN
+    RAISE EXCEPTION 'FAIL [7 schon beantwortet]: % / %', v_res, (SELECT status FROM agent.chat_prompts WHERE id = v_pid); END IF;
+
+  -- (8) Zahlung beendet -> gone, die offene Frage schliesst selbst
+  UPDATE agent.chat_prompts SET status = 'superseded', decided_at = now() WHERE chat_id = '7702' AND status = 'open';
+  UPDATE finance.recurring_payments SET valid_to = t WHERE id = r_c;
+  UPDATE finance.price_up_notices SET person_id = '__pa_o__' WHERE root_id = r_c;
+  v_pid := pg_temp.ask('7701', '__pa_o__', (SELECT id FROM finance.price_up_notices WHERE root_id = r_c), v_item || jsonb_build_object('root_id', r_c));
+  v_res := pg_temp.tap(v_pid, 'take', '7701');
+  IF v_res->>'reason' <> 'gone' OR (SELECT status FROM agent.chat_prompts WHERE id = v_pid) <> 'superseded' THEN
+    RAISE EXCEPTION 'FAIL [8 beendet]: % / %', v_res, (SELECT status FROM agent.chat_prompts WHERE id = v_pid); END IF;
+  RAISE NOTICE 'PASS fn_prompt_answer_price_up [wrong, zweiter Tipp, take, schon angepasst, Mitglied eigen/fremd, Versicherung, beantwortet, beendet]';
 END $$;
 ROLLBACK;

@@ -94,6 +94,13 @@ BEGIN
   IF jsonb_array_length(v_res->'items') <> 1
      OR (SELECT ask_count FROM finance.price_up_notices WHERE root_id = r_a) <> 2 THEN
     RAISE EXCEPTION 'FAIL [6 Nachfrage]: % / %', v_res, (SELECT jsonb_agg(to_jsonb(n)) FROM finance.price_up_notices n); END IF;
-  RAISE NOTICE 'PASS fn_price_up_due [busy, aus, eine je Tag, groesste zuerst, ohne Chat, zweiter Lauf, Folgetag, Nachfrage]';
+  -- (7) Karte: Jahres-Takt nimmt den Satz ohne Jahreswert (Mehrbetrag = Jahreswert), andere Takte den mit; Payload traegt label
+  IF (finance.fn_price_up_card(jsonb_build_object('per', 'year', 'name', 'x', 'currency', 'EUR', 'amount_new', 2, 'amount_old', 1,
+        'diff', 1, 'annual', 1), NULL)->'card'->'lines'->0->>'key') <> 'finance.price_up.ask_year'
+     OR (finance.fn_price_up_card(jsonb_build_object('per', 'month', 'name', 'x', 'currency', 'EUR', 'amount_new', 2, 'amount_old', 1,
+        'diff', 1, 'annual', 12), NULL)->'card'->'lines'->0->>'key') <> 'finance.price_up.ask'
+     OR (SELECT payload->>'label' FROM agent.chat_prompts WHERE chat_id = '7601' AND kind = 'price_up' ORDER BY id DESC LIMIT 1) IS NULL THEN
+    RAISE EXCEPTION 'FAIL [7 Karte]'; END IF;
+  RAISE NOTICE 'PASS fn_price_up_due [busy, aus, eine je Tag, groesste zuerst, ohne Chat, zweiter Lauf, Folgetag, Nachfrage, Karte]';
 END $$;
 ROLLBACK;

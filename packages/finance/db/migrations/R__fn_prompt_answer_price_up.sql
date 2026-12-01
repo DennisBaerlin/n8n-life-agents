@@ -3,8 +3,7 @@
 --   Gerufen von core.fn_answer_chat_prompt (Prefix q, Vertrag der answer_fns); Chat und Stand der Frage sind dort geprueft.
 --   Zwei Knoepfe:
 --     take  -> neuen Betrag in die regelmaessige Zahlung uebernehmen, derselbe Weg wie die Plan-Anpassung des Monats-Checks
---              (fn_apply_bank_statement): Kette einer Versicherung/Vorsorge ueber fn_change_owned_recurring, sonst
---              fn_split_recurring_payment; Stichtag = Tag nach dem letzten erledigten Termin (fn_recurring_last_done + 1; ohne
+--              (fn_adjust_recurring_amount); Stichtag = Tag nach dem letzten erledigten Termin (fn_recurring_last_done + 1; ohne
 --              erledigten Termin heute), mindestens Tag nach valid_from, Vorzeichen aus der Kette. Steht der neue Betrag schon in der Kette (der
 --              Monats-Check hat beim zweiten gleichen Betrag angepasst) -> kein Write, nur die Zeile "steht schon so drin".
 --              price_up_notices taken.
@@ -14,10 +13,22 @@
 --   Ablehnung ohne Write. Kein KI-Aufruf, alle Werte aus der DB.
 --   Eingabe p: {prompt (Zeile agent.chat_prompts), key, chat_id, lang}.
 --   Rueckgabe {ok:true, append, then:'none', owner_notice?} | {ok:false, reason, toast}; reasons gone, answered, not_allowed,
---   set_failed, unknown_option. Schreibfehler faengt ein eigener Block (Status bleibt asked).
+--   set_failed, unknown_option. Schreibfehler faengt ein eigener Block (Status bleibt asked). Bei gone und answered schliesst die
+--   Frage selbst (agent.chat_prompts superseded, fn_price_up_close_prompt).
 --   VOLATILE, INVOKER unter der Host-Cred des Dispatchers.
 --   Tests: tests/db/finance/test_fn_prompt_answer_price_up.sql
 -- ============================================================
+-- Endgueltige Ablehnung (gone, answered): die Frage schliesst selbst, sonst bliebe sie offen und finge weiter Freitext
+-- (core.fn_advisor_pins); core.fn_answer_chat_prompt schliesst nur bei ok:true. Analog fn_advisor_propose_topics (superseded).
+CREATE OR REPLACE FUNCTION finance.fn_price_up_close_prompt(p jsonb)
+RETURNS void
+LANGUAGE sql VOLATILE
+SET search_path = pg_catalog, pg_temp
+AS $$
+    UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp()
+     WHERE id = (p->'prompt'->>'id')::bigint AND status = 'open';
+$$;
+REVOKE ALL ON FUNCTION finance.fn_price_up_close_prompt(jsonb) FROM public;
 CREATE OR REPLACE FUNCTION finance.fn_prompt_answer_price_up(p jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql VOLATILE
@@ -41,14 +52,15 @@ DECLARE
 BEGIN
     SELECT * INTO v_n FROM finance.price_up_notices WHERE id = (v_pl->>'notice_id')::int FOR UPDATE;
     IF NOT FOUND THEN
+        PERFORM finance.fn_price_up_close_prompt(p);
         RETURN jsonb_build_object('ok', false, 'reason', 'gone', 'toast', core.fn_ui_text('finance.price_up.toast_gone', v_lang));
     END IF;
     IF v_n.status <> 'asked' THEN
+        PERFORM finance.fn_price_up_close_prompt(p);
         RETURN jsonb_build_object('ok', false, 'reason', 'answered', 'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang));
     END IF;
-    v_per := CASE v_item->>'per' WHEN 'month' THEN 'finance.price_up.per_month' WHEN 'quarter' THEN 'finance.price_up.per_quarter'
-                                 WHEN 'year' THEN 'finance.price_up.per_year' WHEN 'week' THEN 'finance.price_up.per_week'
-                                 ELSE 'finance.price_up.per_term' END;
+    v_per := finance.fn_price_up_per_key(v_item->>'per');
+
     v_new := v_n.amount_cents / 100.0;
 
     IF v_key = 'wrong' THEN
@@ -65,6 +77,7 @@ BEGIN
     v_head := COALESCE(finance.fn_recurring_lineage_head(v_n.root_id), v_n.root_id);
     SELECT * INTO v_rp FROM finance.recurring_payments WHERE id = v_head;
     IF NOT FOUND OR v_rp.status <> 'active' OR (v_rp.valid_to IS NOT NULL AND v_rp.valid_to <= current_date) THEN
+        PERFORM finance.fn_price_up_close_prompt(p);
         RETURN jsonb_build_object('ok', false, 'reason', 'gone', 'toast', core.fn_ui_text('finance.price_up.toast_gone', v_lang));
     END IF;
     IF v_who->>'role' IS DISTINCT FROM 'owner'
@@ -83,12 +96,7 @@ BEGIN
 
     v_eff := GREATEST(COALESCE(finance.fn_recurring_last_done(v_rp.id) + 1, current_date), v_rp.valid_from + 1);
     BEGIN
-        IF EXISTS (SELECT 1 FROM finance.insurances i WHERE i.recurring_payment_id = v_rp.id)
-           OR EXISTS (SELECT 1 FROM finance.pension pe WHERE pe.recurring_payment_id = v_rp.id) THEN
-            v_res := finance.fn_change_owned_recurring(v_rp.id, v_eff, sign(v_rp.amount) * v_new, NULL, NULL, NULL);
-        ELSE
-            v_res := finance.fn_split_recurring_payment(v_rp.id, v_eff, sign(v_rp.amount) * v_new, NULL, NULL, NULL, NULL, NULL, NULL);
-        END IF;
+        v_res := finance.fn_adjust_recurring_amount(v_rp.id, v_eff, sign(v_rp.amount) * v_new);
     EXCEPTION WHEN OTHERS THEN
         v_res := jsonb_build_object('ok', false);
     END;

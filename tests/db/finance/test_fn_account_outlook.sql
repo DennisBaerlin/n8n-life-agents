@@ -370,6 +370,7 @@ DECLARE
   t DATE := CURRENT_DATE;
   v_plan INT; v_own INT; v_neg INT; v_res JSONB;
 BEGIN
+  -- erster Termin in 5 Tagen: so faellt auch im Februar nur einer in den Horizont heute + 31 (mit 3 Tagen waeren es zwei)
   v_plan := (finance.fn_create_account('{"name":"__t_ol_k0_plan__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
   v_own  := (finance.fn_create_account('{"name":"__t_ol_k0_own__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
   v_neg  := (finance.fn_create_account('{"name":"__t_ol_k0_neg__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
@@ -378,9 +379,9 @@ BEGIN
   UPDATE finance.accounts SET min_balance = 80 WHERE id = v_own;
   INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_interval, schedule_unit,
                                           first_payment_date, valid_from)
-  VALUES ('K0 Sparplan',     v_plan, NULL, -50, 1, 'month', t + 3, t + 3),
-         ('K0 Sparplan own', v_own,  NULL, -50, 1, 'month', t + 3, t + 3),
-         ('K0 Sparplan neg', v_neg,  NULL, -50, 1, 'month', t + 3, t + 3);
+  VALUES ('K0 Sparplan',     v_plan, NULL, -50, 1, 'month', t + 5, t + 5),
+         ('K0 Sparplan own', v_own,  NULL, -50, 1, 'month', t + 5, t + 5),
+         ('K0 Sparplan neg', v_neg,  NULL, -50, 1, 'month', t + 5, t + 5);
   PERFORM finance.fn_reconcile_account(jsonb_build_object('account_id', a, 'confirmed_balance', b, 'reconciliation_date', (t - 5)::text))
   FROM (VALUES (v_plan, 100), (v_own, 100), (v_neg, 30)) x(a, b);
   INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,

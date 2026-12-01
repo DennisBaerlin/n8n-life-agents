@@ -368,6 +368,9 @@ END $$;
 DO $$
 DECLARE
   v_result JSONB; v_settle INT; v_tr INT; v_r finance.recurring_payments%ROWTYPE;
+  -- Daten relativ ab dem Ersten des naechsten Monats (m0): feste Tage liegen irgendwann zurueck und hinterlassen offene Termine.
+  m0 DATE := (date_trunc('month', CURRENT_DATE) + interval '1 month')::date;
+  m2 DATE := (date_trunc('month', CURRENT_DATE) + interval '3 months')::date;
 BEGIN
   INSERT INTO finance.accounts (name, account_type, currency, status)
     VALUES ('__test_ssp_days_settle__', 'cash', 'EUR', 'active') RETURNING id INTO v_settle;
@@ -375,18 +378,18 @@ BEGIN
     VALUES ('__test_ssp_days_tr__', 'stocks_depot', 'Trade Republic', 'EUR', 'active', v_settle) RETURNING id INTO v_tr;
   SELECT finance.fn_create_savings_plan(jsonb_build_object('name','__test_ssp_days__','depot_name','__test_ssp_days_tr__',
     'isin','IE00B5BMR087','symbol','CSPX','security_name','Beispiel','amount',100,'schedule_unit','week',
-    'first_payment_date','2027-01-02')) INTO v_result;
+    'first_payment_date',(m0 + 1)::text)) INTO v_result;
   IF (v_result->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL days plan: %', v_result; END IF;
 
   -- Stichtag ausserhalb des Kalenders -> ok:false + naechster moeglicher Tag, kein Split
   SELECT finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name','__test_ssp_days__',
-    'schedule_unit','week','schedule_interval',2,'valid_from','2027-03-05')) INTO v_result;
-  IF (v_result->>'ok')::boolean IS DISTINCT FROM false OR v_result->>'next_possible_date' IS DISTINCT FROM '2027-03-09' THEN
+    'schedule_unit','week','schedule_interval',2,'valid_from',(m2 + 4)::text)) INTO v_result;
+  IF (v_result->>'ok')::boolean IS DISTINCT FROM false OR v_result->>'next_possible_date' IS DISTINCT FROM (m2 + 8)::text THEN
     RAISE EXCEPTION 'FAIL fn_set_savings_plan [days off-calendar]: %', v_result; END IF;
 
   -- woechentlich -> zweimal monatlich ab dem 9.: Split auf {9,23}
   SELECT finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name','__test_ssp_days__',
-    'schedule_unit','week','schedule_interval',2,'valid_from','2027-03-09')) INTO v_result;
+    'schedule_unit','week','schedule_interval',2,'valid_from',(m2 + 8)::text)) INTO v_result;
   IF (v_result->>'ok')::boolean IS DISTINCT FROM true OR (v_result->>'split')::boolean IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'FAIL fn_set_savings_plan [days week/2]: %', v_result; END IF;
   SELECT * INTO v_r FROM finance.recurring_payments WHERE id = (v_result->>'recurring_payment_id')::int;
@@ -397,14 +400,14 @@ BEGIN
   -- nur schedule_interval genannt ("jetzt jede Woche" = interval 1): Basis-Einheit ist der Nutzer-Rhythmus der
   -- Tage-Zeile (week), nicht das gespeicherte 'month' -> 4 Tage, nie "jeden Monat einmal"
   SELECT finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name','__test_ssp_days__',
-    'schedule_interval',1,'valid_from','2027-03-16')) INTO v_result;
+    'schedule_interval',1,'valid_from',(m2 + 15)::text)) INTO v_result;
   SELECT * INTO v_r FROM finance.recurring_payments WHERE id = (v_result->>'recurring_payment_id')::int;
   IF (v_result->>'ok')::boolean IS DISTINCT FROM true OR v_r.schedule_days_of_month IS DISTINCT FROM '{2,9,16,23}'::smallint[]
      OR v_result->>'schedule_unit' IS DISTINCT FROM 'month' OR v_result->>'schedule_days' IS DISTINCT FROM '2, 9, 16, 23' THEN
     RAISE EXCEPTION 'FAIL fn_set_savings_plan [interval only]: % days=%', v_result, v_r.schedule_days_of_month; END IF;
   -- und zurueck auf "alle zwei Wochen" nur per Intervall, Stichtag am 23. -> jeder zweite Tag ab dem 23. = {9,23}
   SELECT finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name','__test_ssp_days__',
-    'schedule_interval',2,'valid_from','2027-03-23')) INTO v_result;
+    'schedule_interval',2,'valid_from',(m2 + 22)::text)) INTO v_result;
   SELECT * INTO v_r FROM finance.recurring_payments WHERE id = (v_result->>'recurring_payment_id')::int;
   IF v_r.schedule_days_of_month IS DISTINCT FROM '{9,23}'::smallint[] THEN
     RAISE EXCEPTION 'FAIL fn_set_savings_plan [interval 2 only]: % days=%', v_result, v_r.schedule_days_of_month; END IF;
@@ -412,7 +415,7 @@ BEGIN
 
   -- reiner Betrag: Tage bleiben
   SELECT finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name','__test_ssp_days__',
-    'new_amount',150,'valid_from','2027-04-01')) INTO v_result;
+    'new_amount',150,'valid_from',(m2 + interval '1 month')::date::text)) INTO v_result;
   SELECT * INTO v_r FROM finance.recurring_payments WHERE id = (v_result->>'recurring_payment_id')::int;
   IF v_r.schedule_days_of_month IS DISTINCT FROM '{9,23}'::smallint[] OR v_r.monthly_equivalent <> -300.00 THEN
     RAISE EXCEPTION 'FAIL fn_set_savings_plan [days amount]: days=% me=%', v_r.schedule_days_of_month, v_r.monthly_equivalent; END IF;
@@ -420,13 +423,13 @@ BEGIN
 
   -- Kalender-Korrektur durch den Nutzer ({5,20}) + woechentlich -> ok:false (nur 2 Termine/Monat), kein Write
   SELECT finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name','__test_ssp_days__',
-    'schedule_unit','week','schedule_interval',1,'valid_from','2027-05-05','depot_execution_days','5,20')) INTO v_result;
+    'schedule_unit','week','schedule_interval',1,'valid_from',((m2 + interval '2 months')::date + 4)::text,'depot_execution_days','5,20')) INTO v_result;
   IF (v_result->>'ok')::boolean IS DISTINCT FROM false
      OR (SELECT plan_execution_days FROM finance.accounts WHERE id = v_tr) IS DISTINCT FROM '{2,9,16,23}'::smallint[] THEN
     RAISE EXCEPTION 'FAIL fn_set_savings_plan [calendar fix + weekly]: %', v_result; END IF;
   -- zweimal monatlich mit dem korrigierten Kalender -> {5,20}, Kalender am Depot gespeichert
   SELECT finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name','__test_ssp_days__',
-    'schedule_unit','week','schedule_interval',2,'valid_from','2027-05-05','depot_execution_days','5,20')) INTO v_result;
+    'schedule_unit','week','schedule_interval',2,'valid_from',((m2 + interval '2 months')::date + 4)::text,'depot_execution_days','5,20')) INTO v_result;
   SELECT * INTO v_r FROM finance.recurring_payments WHERE id = (v_result->>'recurring_payment_id')::int;
   IF (v_result->>'ok')::boolean IS DISTINCT FROM true OR v_r.schedule_days_of_month IS DISTINCT FROM '{5,20}'::smallint[]
      OR (SELECT plan_execution_days FROM finance.accounts WHERE id = v_tr) IS DISTINCT FROM '{5,20}'::smallint[] THEN
@@ -440,6 +443,10 @@ END $$;
 DO $$
 DECLARE
   v_result JSONB; v_settle INT; v_tr INT; v_plain INT; v_rp INT; v_cnt INT;
+  -- Daten relativ ab dem Ersten des naechsten Monats (m0): feste Tage liegen irgendwann zurueck und hinterlassen offene Termine.
+  m0 DATE := (date_trunc('month', CURRENT_DATE) + interval '1 month')::date;
+  m1 DATE := (date_trunc('month', CURRENT_DATE) + interval '2 months')::date;
+  m2 DATE := (date_trunc('month', CURRENT_DATE) + interval '3 months')::date;
 BEGIN
   INSERT INTO finance.accounts (name, account_type, currency, status)
     VALUES ('__test_ssp_nc_settle__', 'cash', 'EUR', 'active') RETURNING id INTO v_settle;
@@ -449,7 +456,7 @@ BEGIN
     VALUES ('__test_ssp_nc_plain__', 'stocks_depot', 'EUR', 'active', v_settle) RETURNING id INTO v_plain;
   SELECT finance.fn_create_savings_plan(jsonb_build_object('name','__test_ssp_nc_weekly__','depot_name','__test_ssp_nc_tr__',
     'isin','IE00B5BMR087','symbol','CSPX','security_name','Beispiel','amount',100,'schedule_unit','week',
-    'first_payment_date','2027-01-02')) INTO v_result;
+    'first_payment_date',(m0 + 1)::text)) INTO v_result;
   IF (v_result->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL nc weekly: %', v_result; END IF;
   v_rp := (v_result->>'recurring_payment_id')::int;
   SELECT count(*) INTO v_cnt FROM finance.recurring_payments;
@@ -463,7 +470,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL fn_set_savings_plan [no_change weekly]: %', v_result; END IF;
   -- mit Stichtag und identischem Betrag ebenso
   SELECT finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name','__test_ssp_nc_weekly__',
-    'schedule_unit','week','new_amount',100,'valid_from','2027-03-09')) INTO v_result;
+    'schedule_unit','week','new_amount',100,'valid_from',(m2 + 8)::text)) INTO v_result;
   IF v_result->>'code' IS DISTINCT FROM 'no_change' THEN
     RAISE EXCEPTION 'FAIL fn_set_savings_plan [no_change weekly + amount]: %', v_result; END IF;
   -- nur identischer Betrag
@@ -488,23 +495,23 @@ BEGIN
   -- monatlich (Einzeltag) auf monatlich -> no_change
   SELECT finance.fn_create_savings_plan(jsonb_build_object('name','__test_ssp_nc_monthly__','depot_name','__test_ssp_nc_plain__',
     'isin','IE00B4L5Y983','symbol','IWDA','security_name','Beispiel World','amount',75,'schedule_unit','month',
-    'first_payment_date','2027-01-15')) INTO v_result;
+    'first_payment_date',(m0 + 14)::text)) INTO v_result;
   IF (v_result->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL nc monthly: %', v_result; END IF;
   SELECT finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name','__test_ssp_nc_monthly__',
-    'schedule_unit','month','schedule_interval',1,'valid_from','2027-02-15')) INTO v_result;
+    'schedule_unit','month','schedule_interval',1,'valid_from',(m1 + 14)::text)) INTO v_result;
   IF v_result->>'code' IS DISTINCT FROM 'no_change' OR (v_result->>'monthly_amount')::numeric IS DISTINCT FROM 75.00 THEN
     RAISE EXCEPTION 'FAIL fn_set_savings_plan [no_change monthly]: %', v_result; END IF;
   -- ein anderer Betrag ist eine echte Aenderung (Split)
   SELECT finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name','__test_ssp_nc_monthly__',
-    'new_amount',80,'valid_from','2027-02-15')) INTO v_result;
+    'new_amount',80,'valid_from',(m1 + 14)::text)) INTO v_result;
   IF (v_result->>'ok')::boolean IS DISTINCT FROM true OR (v_result->>'split')::boolean IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'FAIL fn_set_savings_plan [echter Betrag]: %', v_result; END IF;
   RAISE NOTICE 'PASS fn_set_savings_plan [monatlich: gleicher Rhythmus no_change, anderer Betrag splittet]';
 
-  -- geplante Aenderung (80 ab 15.02.) noch nicht gueltig am Stichtag 20.01. -> "80" ist dort eine echte Aenderung,
+  -- geplante Aenderung (80 ab dem 15. des Folgemonats) noch nicht gueltig am Stichtag davor (20.) -> "80" ist dort eine echte Aenderung,
   -- kein no_change (Vergleich gegen das am Stichtag gueltige Glied)
   SELECT finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name','__test_ssp_nc_monthly__',
-    'new_amount',80,'valid_from','2027-01-20')) INTO v_result;
+    'new_amount',80,'valid_from',(m0 + 19)::text)) INTO v_result;
   IF v_result->>'code' IS NOT DISTINCT FROM 'no_change' THEN
     RAISE EXCEPTION 'FAIL fn_set_savings_plan [geplante Aenderung]: no_change gegen den kuenftigen Kopf: %', v_result; END IF;
   RAISE NOTICE 'PASS fn_set_savings_plan [geplante Aenderung am Stichtag noch nicht gueltig -> kein no_change]';

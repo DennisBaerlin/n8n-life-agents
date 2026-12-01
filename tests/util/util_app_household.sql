@@ -118,7 +118,9 @@ BEGIN
   VALUES ('Haushaltsgeld', v_giro, v_joint, -2000, 'month', 1, (date_trunc('month', t) + interval '1 month')::date, t - 30),
          ('Taschengeld Lea', v_giro, v_lea, -200, 'month', 1, (date_trunc('month', t) + interval '1 month')::date, t - 30),
          ('Taschengeld Tom', v_giro, v_tom, -30, 'month', 1, (date_trunc('month', t) + interval '1 month')::date, t - 30);
-  -- Gemeinschaftskonto (ohne Auszug): Abos, Strom, Kita, Erstattung, ein Vertrag ab naechstem Monat
+  -- Gemeinschaftskonto (ohne Auszug): Abos, Strom, Kita, Erstattung, ein Vertrag ab naechstem Monat. Der Vertrag startet am
+  -- Monatsersten: so liegt er an jedem Tag im Zaehl-Fenster von fn_recurring_starts_within_cycle (heute + 1 Monat + 3 Tage);
+  -- ein spaeterer Starttag fiel an den ersten Monatstagen heraus und wechselte von „zaehlt“ zu „startet spaeter“.
   INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
   SELECT n, v_joint, a, 'month', d,
          CASE WHEN extract(day FROM t) <= d THEN date_trunc('month', t)::date + d - 1 ELSE (date_trunc('month', t) + interval '1 month')::date + d - 1 END,
@@ -126,8 +128,8 @@ BEGIN
     FROM (VALUES ('Strom', -95::numeric, 15), ('Internet', -40, 3), ('Hausratversicherung', -18, 1), ('Streaming', -13, 20),
                  ('Kita', -230, 5), ('Gas', -110, 15), ('Musikschule', -60, 10), ('Erstattung Krankenkasse', 30, 25)) x(n, a, d);
   INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
-  VALUES ('Zeitschrift (neu)', v_joint, -9, 'month', 8, (date_trunc('month', t) + interval '1 month')::date + 7,
-          (date_trunc('month', t) + interval '1 month')::date + 7);
+  VALUES ('Zeitschrift (neu)', v_joint, -9, 'month', 1, (date_trunc('month', t) + interval '1 month')::date,
+          (date_trunc('month', t) + interval '1 month')::date);
   -- Kinder: externer Eingang
   INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
   VALUES ('Nebenjob Lea', v_lea, 20, 'month', 5,

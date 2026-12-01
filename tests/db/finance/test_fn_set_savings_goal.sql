@@ -427,12 +427,14 @@ BEGIN
     IF (v_res->>'new_monthly_rate')::numeric IS DISTINCT FROM 1200 THEN RAISE EXCEPTION 'FAIL set_savings_goal [Start in der Zukunft]: %', v_res; END IF;
   END;
 
-  -- Ziel genau am naechsten Abbuchungstag: Rate zaehlt mit, keine Ablehnung
-  DECLARE v_next date := (date_trunc('month', core.fn_today() - 1) + interval '1 month')::date; v_g int; v_cnt int; BEGIN
+  -- Ziel genau am naechsten Abbuchungstag: Rate zaehlt mit, keine Ablehnung. Das Ziel muss nach heute liegen; am
+  -- Monatsersten ist heute selbst ein offener Termin, dann teilen sich zwei Raten den Betrag.
+  DECLARE v_next date := (date_trunc('month', core.fn_today()) + interval '1 month')::date; v_g int;
+          v_cnt int := CASE WHEN extract(day FROM core.fn_today()) = 1 THEN 2 ELSE 1 END; BEGIN
     v_g := (finance.fn_create_savings_goal(jsonb_build_object('name','__ssg3_next__','target_amount',500,'target_date',(core.fn_today() + 200)::text,
               'monthly_savings_rate',50,'account_id',v_acct,'reserve_account_id',v_pot,'schedule_day_of_month',1,'first_payment_date','2026-07-01'))->>'goal_id')::int;
     v_res := finance.fn_set_savings_goal(jsonb_build_object('goal_id', v_g, 'target_date', v_next::text));
-    IF (v_res->>'ok')::boolean IS NOT TRUE OR (v_res->>'new_monthly_rate')::numeric IS DISTINCT FROM 500 THEN
+    IF (v_res->>'ok')::boolean IS NOT TRUE OR (v_res->>'new_monthly_rate')::numeric IS DISTINCT FROM CEIL(500.0 / v_cnt * 100) / 100 THEN
       RAISE EXCEPTION 'FAIL set_savings_goal [Ziel am naechsten Termin]: %', v_res; END IF;
   END;
 

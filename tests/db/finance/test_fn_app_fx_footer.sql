@@ -85,11 +85,14 @@ BEGIN
   RAISE NOTICE 'PASS [3] Dollar-Konto: mit Kurs Konten + Vermoegen, ohne Kurs keine Zeile';
 
   -- [3b] Dauerauftrag vom Dollar-Konto an Leas Euro-Konto: Lea sieht das Dollar-Konto nicht, ihr Eingang ist aber
-  --      umgerechnet -> Fusszeile auf ihrem Konten-Reiter
+  --      umgerechnet -> Fusszeile auf ihrem Konten-Reiter. Der naechste Termin liegt an jedem Tag im Fenster „Kommen rein“
+  --      von fn_app_screen_accounts (bis zum 15. Rest des Monats, danach der naechste Monat); ein fester Monatserster lag
+  --      bis zum 15. ausserhalb, der Reiter zeigte dann keinen Eingang.
   INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, schedule_day_of_month,
                                           first_payment_date, valid_from)
-  VALUES ('Dollar-Taschengeld Lea', v_usd, (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_cash_lea'), -20, 'month', 1,
-          (date_trunc('month', core.fn_today()) + interval '1 month')::date, core.fn_today() - 30);
+  VALUES ('Dollar-Taschengeld Lea', v_usd, (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_cash_lea'), -20, 'month', NULL,
+          CASE WHEN extract(day FROM core.fn_today()) <= 15 THEN core.fn_today() + 1
+               ELSE (date_trunc('month', core.fn_today()) + interval '1 month')::date + 1 END, core.fn_today() - 30);
   v := finance.fn_app_screen_accounts(jsonb_build_object('person_id', 'fxh_lea', 'params', '{}'::jsonb));
   IF v->'footer' IS DISTINCT FROM v_footer THEN
     RAISE EXCEPTION 'FAIL [3b] umgerechneter Eingang aus fremder Waehrung -> Fusszeile, got %', v->'footer'; END IF;

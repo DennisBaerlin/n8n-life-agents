@@ -4,7 +4,8 @@
 --   (list, drei Zeilen, Marke beim unsicheren), Optionen all/each/none (Alle mit Anzahl), payload.items, alle gestempelt;
 --   G3 offene Frage im Chat -> busy, keine Frage; G4 each -> reply = Einzel-Nachrichten der offenen Zeilen mit rsug-Knoepfen;
 --   G5 all -> alle angelegt ueber den Einzel-Weg, kurze Zeile, Hinweis-Zeilen ohne Doppel nur im reply; G6 none -> abgelehnt;
---   G7 Queue-Nachricht = fn_recurring_suggestion_offer (eine Adresse); G8 Schwelle aus core.config cards.list_min_rows.
+--   G7 Queue-Nachricht = fn_recurring_suggestion_offer (eine Adresse); G8 Schwelle aus core.config cards.list_min_rows;
+--   G9 ueberholt ohne Tipp -> wieder angeboten; G10 hoechstens cards.list_max_rows Zeilen, Rest als more; G6b nichts mehr offen.
 -- ============================================================
 BEGIN;
 INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
@@ -80,11 +81,25 @@ BEGIN
        OR NOT (v_pr->'card'->'picture'->'data'->'groups'->0->'rows') @? '$[*] ? (@.flag.tone == "warn")'
        OR jsonb_array_length(v_pr->'options') <> 3 OR v_pr->'options'->0->>'key' <> 'all' OR v_pr->'options'->0->'label_params' IS NULL
        OR jsonb_array_length(v_pr->'payload'->'items') <> 3 OR jsonb_array_length(v_pr->'card'->'lines') <> 4
-       OR EXISTS (SELECT 1 FROM finance.import_staging s WHERE s.id = ANY (v_ids) AND s.sent_version IS DISTINCT FROM s.version) THEN
+       OR EXISTS (SELECT 1 FROM finance.import_staging s WHERE s.id = ANY (v_ids) AND s.sent_version IS NOT DISTINCT FROM s.version) THEN
         RAISE EXCEPTION 'FAIL [G2 Frage]: % / %', r, v_pr; END IF;
-    -- kein zweites Mal: alles gestempelt
+    -- kein zweites Mal, solange die Frage wartet oder offen ist (nicht gestempelt, sondern zurueckgehalten)
     IF jsonb_array_length(finance.fn_get_recurring_suggestion_queue('{"chat_id":"7901"}')->'items') <> 0 THEN
-        RAISE EXCEPTION 'FAIL [G2 gestempelt]'; END IF;
+        RAISE EXCEPTION 'FAIL [G2 zurueckgehalten]'; END IF;
+    -- G9 ueberholt ohne Tipp -> die Vorschlaege kommen beim naechsten Aufruf wieder
+    UPDATE agent.chat_prompts SET status = 'superseded', decided_at = now() WHERE id = v_pid;
+    IF jsonb_array_length(finance.fn_get_recurring_suggestion_queue('{"chat_id":"7901"}')->'items') <> 3 THEN
+        RAISE EXCEPTION 'FAIL [G9 wieder angeboten]'; END IF;
+    -- G10 hoechstens cards.list_max_rows Zeilen, der Rest als more
+    UPDATE core.config SET value = '2' WHERE category = 'cards' AND key = 'list_max_rows';
+    UPDATE core.config SET value = '2' WHERE category = 'cards' AND key = 'list_min_rows';
+    r := finance.fn_queue_recurring_group('{"chat_id":"7901"}');
+    IF (r->>'count')::int <> 2 OR (r->>'more')::int <> 1
+       OR jsonb_array_length((SELECT payload->'items' FROM agent.chat_prompts WHERE id = (r->>'prompt_id')::bigint)) <> 2 THEN
+        RAISE EXCEPTION 'FAIL [G10 Kappung]: %', r; END IF;
+    DELETE FROM agent.chat_prompts WHERE id = (r->>'prompt_id')::bigint;
+    UPDATE core.config SET value = '7' WHERE category = 'cards' AND key = 'list_max_rows';
+    UPDATE agent.chat_prompts SET status = 'queued', decided_at = NULL WHERE id = v_pid;
 
     -- G4 each -> Einzel-Nachrichten mit rsug-Knoepfen, nichts angelegt
     r := finance.fn_prompt_answer_recurring_group(jsonb_build_object('key', 'each', 'chat_id', '7901', 'lang', 'de',
@@ -122,7 +137,14 @@ BEGIN
         RAISE EXCEPTION 'FAIL [G6 none]: %', r; END IF;
     IF finance.fn_prompt_answer_recurring_group('{"key":"x"}')->>'reason' <> 'unknown_option' THEN RAISE EXCEPTION 'FAIL [G6 unbekannt]'; END IF;
 
+    -- G6b Einzeln entscheiden, wenn nichts mehr offen ist -> already_decided, kein reply
+    r := finance.fn_prompt_answer_recurring_group(jsonb_build_object('key', 'each', 'chat_id', '7901', 'lang', 'de',
+             'prompt', jsonb_build_object('payload', v_pr->'payload')));
+    IF r ? 'reply' OR r->>'append' <> core.fn_ui_text('finance.recurring_group.already_decided', 'de') THEN
+        RAISE EXCEPTION 'FAIL [G6b nichts offen]: %', r; END IF;
+
     -- G7 eine Adresse fuer die Einzel-Nachricht
+    DELETE FROM agent.chat_prompts;
     UPDATE finance.import_staging SET status = 'staged', sent_version = NULL WHERE id = v_ids[1];
     IF finance.fn_get_recurring_suggestion_queue('{"chat_id":"7901"}')->'items'->0->>'message'
        IS DISTINCT FROM finance.fn_recurring_suggestion_offer(v_ids[1],

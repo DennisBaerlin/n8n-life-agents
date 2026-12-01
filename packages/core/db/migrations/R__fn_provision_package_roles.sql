@@ -335,6 +335,9 @@ BEGIN
     IF to_regprocedure('core.fn_queue_package_prompt(jsonb)') IS NOT NULL THEN
         EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_queue_package_prompt(jsonb) TO %I', v_rw);
     END IF;
+    IF to_regprocedure('core.fn_chat_prompt_items(text,text)') IS NOT NULL THEN
+        EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_chat_prompt_items(text, text) TO %I', v_rw);
+    END IF;
     -- Installations-Anker (Paket-Cron unter _rw: "seit der Installation noch nie ..."), Muster fn_package_active.
     IF to_regprocedure('core.fn_package_installed_at(text)') IS NOT NULL THEN
         EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_package_installed_at(text) TO %I', v_rw);

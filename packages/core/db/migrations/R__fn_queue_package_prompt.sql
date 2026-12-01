@@ -15,6 +15,9 @@
 --   Eingabe p: {kind, chat_id, agent, card (Karten-Spezifikation wie core.fn_render_prompt), options [{key, label_key}],
 --   payload (Objekt), in_run? (true = Tool im laufenden Lauf dieses Chats: der Denk-Schalter ist kein busy, eine offene Frage schon)}. Rueckgabe {ok:true, prompt_id} | {ok:false, reason}.
 --   VOLATILE, SECURITY DEFINER, search_path gepinnt; Grant an jede <pkg>_rw in core.fn_provision_package_roles.
+--   Familie: core.fn_chat_prompt_items(p_chat, p_kind) (READ, DEFINER) — die payload.items aller wartenden oder offenen Fragen
+--     einer Paket-Art im Chat (jsonb-Array; leer bei fremder Art wie oben foreign_kind): ein Paket schickt so nichts doppelt,
+--     was in einer noch beantwortbaren Frage steht, und bietet es wieder an, sobald sie beantwortet oder ueberholt ist.
 --   Tests: tests/db/core/test_chat_prompts.sql, tests/db/cross/test_role_permissions.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_queue_package_prompt(p jsonb)
@@ -76,3 +79,28 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION core.fn_queue_package_prompt(jsonb) FROM public;
+
+CREATE OR REPLACE FUNCTION core.fn_chat_prompt_items(p_chat text, p_kind text)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_role text := session_user;
+    v_pkg  text;
+BEGIN
+    SELECT k.package INTO v_pkg FROM core.prompt_kinds k WHERE k.kind = p_kind;
+    IF current_setting('role', true) IS NOT NULL AND current_setting('role', true) <> 'none' THEN
+        v_role := current_setting('role', true);
+    END IF;
+    IF v_pkg IS NULL OR (v_role ~ '_rw$' AND v_role <> v_pkg || '_rw') THEN
+        RETURN '[]'::jsonb;
+    END IF;
+    RETURN COALESCE((SELECT jsonb_agg(i) FROM agent.chat_prompts c
+                       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(c.payload->'items') = 'array'
+                                                                    THEN c.payload->'items' ELSE '[]'::jsonb END) AS x(i)
+                      WHERE c.chat_id = p_chat AND c.kind = p_kind AND c.status IN ('queued', 'open')), '[]'::jsonb);
+END;
+$$;
+REVOKE ALL ON FUNCTION core.fn_chat_prompt_items(text, text) FROM public;

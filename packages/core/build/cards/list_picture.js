@@ -6,7 +6,7 @@
 //   listPicture(res, U, opts) -> { text: reason } | { candidates: [ [ {template, data}, ... ], ... ] }
 //     res = Antwort von core.fn_list_card, U = uiRender(res.ui), opts.maxImages = hoechstens so viele Bilder je Antwort
 //     (Wert aus core.config liest der Aufrufer), opts.minRows = Bild erst ab so vielen Eintraegen (core.config cards.list_min_rows,
-//     Owner-Regel 2). Text statt Bild: weniger Eintraege (0 oder 1 Eintrag nach der Regel der Text-Liste: Einzelheiten
+//     Owner-Regel 2), opts.maxRows = hoechstens so viele Zeilen je Bild (cards.list_max_rows, 7). Text statt Bild: weniger Eintraege (0 oder 1 Eintrag nach der Regel der Text-Liste: Einzelheiten
 //     direkt), mehr Eintraege als maxImages x 7, kein Kandidat mit hoechstens maxImages Bildern.
 //   Kandidaten (docs/reference/ui.md *Bild-Karten*): ein Bild bei hoechstens 7 Eintraegen (eine Zeilenform mit Unterzeile,
 //   mehr passen nicht in 1.280 Pixel); dann je Gruppe ein Bild, eine Gruppe mit mehr Eintraegen als die Teil-Groesse (7, 5)
@@ -17,12 +17,14 @@ var LIST_PICTURE_PART_SIZES = [7, 5];
 function listPicture(res, U, opts) {
   var maxImages = Math.max(1, Number((opts && opts.maxImages) || 4));
   var minRows = Math.max(2, Number((opts && opts.minRows) || 2));
+  // hoechstens so viele Zeilen je Bild (core.config cards.list_max_rows); mehr als 7 passen nie in 1.280 Pixel
+  var maxRows = Math.min(LIST_PICTURE_MAX_ROWS, Number((opts && opts.maxRows) || LIST_PICTURE_MAX_ROWS));
   var card = (res && res.card) || {};
   var groups = (Array.isArray(card.groups) ? card.groups : []).filter(function (g) { return Array.isArray(g.rows) && g.rows.length; });
   var shown = groups.reduce(function (n, g) { return n + g.rows.length; }, 0);
   var total = Number(res && res.count) || shown;
   if (shown < minRows) return { text: shown === 0 ? 'empty' : (shown === 1 ? 'single' : 'few') };
-  if (total > maxImages * LIST_PICTURE_MAX_ROWS) return { text: 'too_long' };
+  if (total > maxImages * maxRows) return { text: 'too_long' };
 
   var v = function (x) { return (x === null || x === undefined || x === '') ? '' : U.val(x); };
   var up = function (s) { try { return String(s).toLocaleUpperCase(U.loc); } catch (e) { return String(s).toUpperCase(); } };
@@ -45,7 +47,7 @@ function listPicture(res, U, opts) {
 
   // Kandidat 1: alles in einem Bild
   var cands = [];
-  if (shown <= LIST_PICTURE_MAX_ROWS) {
+  if (shown <= maxRows) {
     cands.push([{ template: 'list', data: {
       title: title,
       headline: card.sum ? v(card.sum) : '',
@@ -55,7 +57,7 @@ function listPicture(res, U, opts) {
       more: v(card.more), stamp: stamp } }]);
   }
   // Weitere Kandidaten: je Gruppe ein Bild, grosse Gruppen in gleich grosse Teile
-  LIST_PICTURE_PART_SIZES.forEach(function (size) {
+  [maxRows].concat(LIST_PICTURE_PART_SIZES.filter(function (s) { return s < maxRows; })).forEach(function (size) {
     var specs = [];
     groups.forEach(function (g) {
       var parts = Math.ceil(g.rows.length / size);
@@ -129,12 +131,12 @@ async function pickPictures(cands, paint) {
 // Knopf-Daten list:<pkg>:<list>
 // (core.fn_handle_list_cb). Texte kommen roh; escapt wird im Sende-Knoten (New-TelegramSendPhotoNode, parse_mode HTML).
 //   pictureMessages(res, U, opts, paint, now) -> { text: reason } | { announce: {text, button} | null, photos: [{png, text, button}] }
-//     opts: { maxImages, minRows, budgetMs, stepMs, pkg, list }; paint(spec, timeoutMs) -> {ok, png?, reason?}; now() -> Millisekunden.
+//     opts: { maxImages, minRows, maxRows, budgetMs, stepMs, pkg, list }; paint(spec, timeoutMs) -> {ok, png?, reason?}; now() -> Millisekunden.
 //   Mal-Budget: der erste Aufruf darf das ganze Budget nutzen (Kaltstart des Mal-Prozesses), jeder weitere hoechstens stepMs;
 //   aufgebraucht -> { text: 'budget' }.
 async function pictureMessages(res, U, opts, paint, now) {
   var o = opts || {};
-  var plan = listPicture(res, U, { maxImages: o.maxImages, minRows: o.minRows });
+  var plan = listPicture(res, U, { maxImages: o.maxImages, minRows: o.minRows, maxRows: o.maxRows });
   if (plan.text) return { text: plan.text };
   var clock = now || function () { return Date.now(); };
   var start = clock(); var calls = 0;

@@ -51,9 +51,14 @@ BEGIN
             v_q := NULL;
         END;
         CONTINUE WHEN jsonb_typeof(v_q) IS DISTINCT FROM 'object';
-        v_res := core.fn_queue_package_prompt(jsonb_build_object('kind', v_q->>'kind', 'chat_id', v_chat, 'agent', r.advisor_agent,
-                     'card', COALESCE(v_q->'card', '{}'::jsonb), 'options', COALESCE(v_q->'options', '[]'::jsonb),
-                     'payload', COALESCE(v_q->'payload', '{}'::jsonb)));
+        -- eigener Block: ein verletzter CHECK der Paket-Karte rollte sonst den ganzen Waechter-Lauf samt Merkern zurueck
+        BEGIN
+            v_res := core.fn_queue_package_prompt(jsonb_build_object('kind', v_q->>'kind', 'chat_id', v_chat, 'agent', r.advisor_agent,
+                         'card', COALESCE(v_q->'card', '{}'::jsonb), 'options', COALESCE(v_q->'options', '[]'::jsonb),
+                         'payload', COALESCE(v_q->'payload', '{}'::jsonb)));
+        EXCEPTION WHEN OTHERS THEN
+            v_res := jsonb_build_object('ok', false, 'reason', 'error');
+        END;
         -- ein abgelehntes Anlegen (busy) gilt fuer jeden weiteren Punkt desselben Chats genauso
         EXIT WHEN (v_res->>'ok')::boolean IS NOT TRUE;
         RETURN jsonb_build_object(

@@ -419,4 +419,27 @@ BEGIN
   RAISE NOTICE 'PASS [13 in_run: eigener Lauf kein busy, wartende/offene Frage busy]';
 END $$;
 
+-- ---------- 14) nie gesendete supersede-Zeile nach 10 Minuten: Paket-Meldung wird nachgesendet, Core-Art verworfen ----------
+DO $$
+DECLARE
+  r jsonb; v_id bigint;
+BEGIN
+  INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply)
+  VALUES ('t_pkgnotice', 'core.fn_prompt_answer_hint', 'finance', 'supersede') ON CONFLICT (kind) DO NOTHING;
+  DELETE FROM agent.chat_prompts WHERE chat_id = '111';
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, ord, status, card, options, payload, created_at)
+  VALUES ('111', 'erika', 'agent.finance', 't_pkgnotice', 1, 'open', '{"lines":[{"kind":"text","text":"Meldung"}]}', '[]', '{}', now() - interval '20 minutes')
+  RETURNING id INTO v_id;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '111', 'replied', true, 'run_started_at', now()::text));
+  IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_id OR (r->>'send')::boolean IS NOT TRUE
+     OR (SELECT status FROM agent.chat_prompts WHERE id = v_id) <> 'open' THEN
+    RAISE EXCEPTION 'FAIL [14 Paket-Meldung nachgesendet]: %', r; END IF;
+  -- Core-Art (t_pkgkind, package core) ohne Senden -> superseded wie bisher
+  UPDATE agent.chat_prompts SET kind = 't_pkgkind' WHERE id = v_id;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '111', 'replied', true, 'run_started_at', now()::text));
+  IF (SELECT status FROM agent.chat_prompts WHERE id = v_id) <> 'superseded' THEN
+    RAISE EXCEPTION 'FAIL [14 Core-Art verworfen]: %', r; END IF;
+  RAISE NOTICE 'PASS [14 nie gesendete Paket-Meldung wird nachgesendet, Core-Art verworfen]';
+END $$;
+
 ROLLBACK;

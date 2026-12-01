@@ -2,7 +2,7 @@
 -- fn_get_recurring_suggestion_queue (VOLATILE: Probelauf) -- welche Dauerauftrags-Vorschlaege gehen jetzt als Knopf-Nachricht
 --   Fuer tool_send_recurring_suggestions. Offene Zeilen des nicht abgelaufenen (fn_recurring_suggestion_expired)
 --   Vorschlags-Stapels dieses Chats, deren aktuelle Fassung noch
---   nicht geschickt wurde (sent_version <> version), zuerst sure, dann confirm, je nach Betrag absteigend; hoechstens 10
+--   nicht geschickt wurde (sent_version <> version) und in keiner wartenden oder offenen Listen-Frage steht (core.fn_chat_prompt_items), zuerst sure, dann confirm, je nach Betrag absteigend; hoechstens 10
 --   je Aufruf (Rest = more). Kinder und Unbekannte bekommen nichts. Je Zeile: Sicherheit neu aus den Terminen
 --   (fn_recurring_suggestion_measure; NULL = inzwischen bekannt -> rejected), dann der Probelauf derselben Anlege-fn
 --   (core.fn_dry_run ueber fn_create_recurring_payment bzw. _transfer, gespeicherter Payload + chat_id): lehnt er ab,
@@ -46,7 +46,10 @@ BEGIN
             FROM finance.import_staging s
             WHERE s.origin = 'recurring_suggestion' AND s.chat_id = v_chat AND s.status = 'staged'
               AND NOT finance.fn_recurring_suggestion_expired(s.batch_id)
-              AND s.sent_version IS DISTINCT FROM s.version) q
+              AND s.sent_version IS DISTINCT FROM s.version
+              -- steht schon in einer noch beantwortbaren Listen-Frage (finance.fn_queue_recurring_group): nicht doppelt schicken
+              AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(core.fn_chat_prompt_items(v_chat, 'recurring_group')) h
+                               WHERE (h->>'id')::int = s.id)) q
         ORDER BY (q.m->>'confidence' = 'sure') DESC NULLS LAST, (q.payload->>'amount')::numeric DESC, q.id
     LOOP
         IF jsonb_array_length(v_items) >= 10 THEN

@@ -129,7 +129,8 @@ function New-AdvisorCron {
 
     # Abgetrennte Punkte als eigene offene Frage: eigener Zweig direkt hinter Evaluate (oben = laeuft vor der Sammel-Meldung),
     # unabhaengig von report, Umformulierung und Send. Gedaechtnis nur, wenn genau die angelegte Frage hinausging (sonst haette
-    # send_next eine andere, aeltere Frage gesendet); scheitert der Versand, bleibt die Zeile queued fuer den naechsten send_next.
+    # send_next eine andere, aeltere Frage gesendet); scheitert der Versand, bleibt die Zeile offen ohne sent_at und geht nach 10 Minuten
+    # beim naechsten send_next des Chats hinaus (core.fn_next_chat_prompt, Paket-Art).
     $promptNodes = @()
     if ($AlertPrompts) {
         $splitJs = @'

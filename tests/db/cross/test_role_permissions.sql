@@ -1829,7 +1829,7 @@ DECLARE
                                  'fn_should_notify', 'fn_notify_resolve', 'fn_notify_told', 'fn_proactive_claim', 'fn_package_installed_at', 'fn_mark_told', 'fn_handoff_done_stamps', 'fn_handoff_done_ids', 'fn_dry_run', 'fn_reminder_allowed', 'fn_notify_forget_before',
                                  'fn_handoff_task_check', 'fn_complete_handoff_task', 'fn_cancel_handoff_task',
                                  'fn_defer_handoff_task', 'fn_handoff_position', 'fn_reopen_handoff_task',
-                                 'fn_proactive_has_room', 'fn_queue_package_prompt'];
+                                 'fn_proactive_has_room', 'fn_queue_package_prompt', 'fn_chat_prompt_items'];
   v_n int := 0;
 BEGIN
   FOR v_pkg IN
@@ -2228,6 +2228,9 @@ BEGIN
   PERFORM core.fn_proactive_has_room(NULL, 'price_up');
   v_res := core.fn_queue_package_prompt(jsonb_build_object('kind', 'choice', 'chat_id', '1', 'agent', 'agent.finance', 'options', '[]'::jsonb));
   IF v_res->>'reason' <> 'foreign_kind' THEN RAISE EXCEPTION 'fremde Art nicht abgewiesen: %', v_res; END IF;
+  -- Lesefenster der Eintraege offener Fragen: eigene Art lesbar, fremde Art leer
+  IF jsonb_typeof(core.fn_chat_prompt_items('7801', 'price_up')) <> 'array' OR core.fn_chat_prompt_items('7801', 'choice') <> '[]'::jsonb THEN
+    RAISE EXCEPTION 'fn_chat_prompt_items unter finance_rw'; END IF;
   BEGIN
     PERFORM count(*) FROM agent.chat_prompts;
     RESET ROLE;

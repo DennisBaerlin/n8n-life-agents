@@ -8,8 +8,9 @@
 --          der alten Nachricht sind veraltet); Art mit on_reply resend -> neu senden (resend:true), die alte Nachricht
 --          verliert ihre Knoepfe.
 --        Eine offene resend-Zeile, deren Senden nie bestaetigt wurde (sent_at NULL), wird erneut geliefert;
---        eine supersede-Zeile ohne bestaetigtes Senden, die mehr als 10 Minuten vor run_started_at angelegt wurde -> superseded
---        (ihre Knoepfe hat niemand gesehen, die Schlange laeuft weiter). Sonst bleibt sie stehen: nichts zu senden.
+--        eine supersede-Zeile ohne bestaetigtes Senden, die mehr als 10 Minuten vor run_started_at angelegt wurde -> bei einer
+--        Paket-Art (core.prompt_kinds.package <> core) erneut geliefert (die Meldung ging sonst verloren), bei einer Core-Art
+--        (choice) superseded (ihre Knoepfe hat niemand gesehen, die Schlange laeuft weiter). Sonst bleibt sie stehen: nichts zu senden.
 --     3. Keine offene Zeile -> die erste wartende Zeile des juengsten Stapels (nach ord) wird open und gesendet: ein neuer
 --        Vorschlag mitten in einem Stapel (Anmerkung zu einem Prüfpunkt) kommt zuerst, danach geht der alte Stapel weiter.
 --        Ein Stapel, dessen Uebersicht mit pause beantwortet wurde, wartet, bis ein spaeterer Lauf desselben Beraters (Eingang
@@ -90,9 +91,15 @@ BEGIN
         ELSIF v_open.sent_at IS NULL AND NOT v_supersede THEN
             v_id := v_open.id;   -- geoeffnet, aber das Senden ist nie bestaetigt worden
         ELSIF v_open.sent_at IS NULL AND v_open.created_at < v_since - interval '10 minutes' THEN
-            -- supersede-Art (choice), deren Senden nie ankam: ohne diesen Zweig bliebe sie fuer immer offen und hielte die Schlange an.
+            -- supersede-Art, deren Senden nie ankam: ohne diesen Zweig bliebe sie fuer immer offen und hielte die Schlange an.
             -- 10 Minuten Abstand: ein haengender Telegram-Send (bis ~5 Min) eines noch laufenden Laufs gilt nicht als verloren.
-            UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp() WHERE id = v_open.id;
+            -- Eine Paket-Meldung (price_up, account_short, recurring_group) geht jetzt hinaus statt verloren (ihr Merker ist gesetzt);
+            -- die Core-Antwort-Knoepfe (choice) sind dann veraltet und werden verworfen.
+            IF COALESCE((SELECT k.package FROM core.prompt_kinds k WHERE k.kind = v_open.kind), 'core') <> 'core' THEN
+                v_id := v_open.id;
+            ELSE
+                UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp() WHERE id = v_open.id;
+            END IF;
         END IF;
     END IF;
 

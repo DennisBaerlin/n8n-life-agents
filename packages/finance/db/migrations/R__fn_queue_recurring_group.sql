@@ -5,9 +5,9 @@
 --   agent.finance) ueber core.fn_queue_package_prompt mit in_run (Tool im laufenden Lauf; der Orchestrator sendet sie am
 --   Laufende per send_next; eine offene oder wartende Frage im Chat = busy). Karte: Bild Vorlage list (Kopf Anzahl, je
 --   Vorschlag Name, Betrag, Takt, Zusatz „ab <Datum> · <Konto>“, Marke mit Grund bei confidence confirm), Zeile darunter,
---   Text-Fassung (eine Zeile je Vorschlag), Optionen all/each/none (Als Text zeigen = q:<id>:text, Core); payload.items
---   [{id, version}]. Danach Stempel aller Zeilen (fn_record_recurring_suggestions_sent), damit kein weiterer Aufruf sie
---   noch einmal schickt; die rejected der Queue werden mitgestempelt.
+--   Text-Fassung (eine Zeile je Vorschlag); hoechstens cards.list_max_rows Zeilen, der Rest kommt mit dem naechsten Aufruf (more); Optionen all/each/none (Als Text zeigen = q:<id>:text, Core); payload.items
+--   [{id, version}]. Kein Stempel: die Queue haelt Zeilen einer wartenden oder offenen Listen-Frage zurueck (core.fn_chat_prompt_items),
+--   ueberholt ohne Tipp kommen sie wieder; nur die rejected der Queue werden gestempelt.
 --   Eingabe p: {chat_id}. Rueckgabe {ok:true, queued:true, prompt_id, count, more, open_count} | {ok:true, queued:false,
 --   queue} (zu wenige Zeilen, busy oder Ablehnung: der Aufrufer sendet die Einzel-Nachrichten aus queue wie bisher).
 --   Familie: finance.fn_recurring_suggestion_offer(p_id, p_m, p_lang) — Einzel-Nachricht einer Vorschlagszeile {id, version,
@@ -16,7 +16,8 @@
 --   Familie: finance.fn_prompt_answer_recurring_group(p {prompt, key, chat_id, lang}) — answer_fn der Art recurring_group:
 --     all -> jede Zeile ueber finance.fn_handle_recurring_suggestion_cb rsug:ok (derselbe Weg wie der Einzel-Knopf), Zeile am
 --     Bild kurz (result_all / result_partial, gezaehlt hier), Hinweis-Zeilen aller Anlagen ohne Doppel als reply, owner_notice
---     gesammelt; none -> jede Zeile rsug:no; each -> reply = Einzel-Nachrichten der noch offenen Zeilen. then none.
+--     gesammelt; none -> jede Zeile rsug:no; each -> reply = Einzel-Nachrichten der noch offenen Zeilen, gestempelt; sind keine
+--     mehr offen, die Zeile already_decided. then none.
 --   Tests: tests/db/finance/test_fn_queue_recurring_group.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_recurring_suggestion_offer(p_id int, p_m jsonb, p_lang text)
@@ -54,6 +55,7 @@ DECLARE
     v_chat  text := NULLIF(btrim(COALESCE(p->>'chat_id', '')), '');
     v_q     jsonb;
     v_n     int;
+    v_max   int;
     v_rows  jsonb := '[]'::jsonb;
     v_lines jsonb := '[]'::jsonb;
     v_items jsonb := '[]'::jsonb;
@@ -68,6 +70,13 @@ BEGIN
     IF v_n < core.fn_config_require('core', 'cards', 'list_min_rows')::int THEN
         RETURN jsonb_build_object('ok', true, 'queued', false, 'queue', v_q);
     END IF;
+    -- mehr als in ein Bild passen: die ersten list_max_rows, der Rest kommt mit dem naechsten Aufruf (more)
+    v_max := core.fn_config_require('core', 'cards', 'list_max_rows')::int;
+    IF v_n > v_max THEN
+        v_q := jsonb_set(jsonb_set(v_q, '{items}', (SELECT jsonb_agg(e ORDER BY i) FROM jsonb_array_elements(v_q->'items') WITH ORDINALITY AS y(e, i) WHERE i <= v_max)),
+                         '{more}', to_jsonb(COALESCE((v_q->>'more')::int, 0) + v_n - v_max));
+        v_n := v_max;
+    END IF;
     FOR r IN
         SELECT s.id, s.version, s.entity_type, s.payload, (it->>'confidence') AS confidence, i,
                (finance.fn_recurring_suggestion_measure(s.payload)->>'rhythm_assumed')::boolean AS assumed,
@@ -77,13 +86,9 @@ BEGIN
           JOIN finance.import_staging s ON s.id = (it->>'id')::int
          ORDER BY i
     LOOP
-        v_per := core.fn_ui_tpl(finance.fn_price_up_per_key(CASE
-                     WHEN r.payload->>'schedule_unit' = 'month' AND COALESCE((r.payload->>'schedule_interval')::int, 1) = 1 THEN 'month'
-                     WHEN r.payload->>'schedule_unit' = 'month' AND (r.payload->>'schedule_interval')::int = 3 THEN 'quarter'
-                     WHEN r.payload->>'schedule_unit' = 'month' AND (r.payload->>'schedule_interval')::int = 12 THEN 'year'
-                     WHEN r.payload->>'schedule_unit' = 'year' AND COALESCE((r.payload->>'schedule_interval')::int, 1) = 1 THEN 'year'
-                     WHEN r.payload->>'schedule_unit' = 'week' AND COALESCE((r.payload->>'schedule_interval')::int, 1) = 1 THEN 'week'
-                     ELSE 'term' END), '{}'::jsonb);
+        v_per := core.fn_ui_tpl(finance.fn_price_up_per_key(finance.fn_period_per(r.payload->>'schedule_unit',
+                     (r.payload->>'schedule_interval')::int, CASE WHEN jsonb_typeof(r.payload->'schedule_days_of_month') = 'array'
+                     THEN ARRAY(SELECT jsonb_array_elements_text(r.payload->'schedule_days_of_month')::int) END)), '{}'::jsonb);
         v_acct := CASE WHEN r.entity_type = 'recurring_transfer'
                        THEN core.fn_ui_tpl('finance.recurring_group.route', jsonb_build_object(
                                 'from', finance.fn_account_label_by_name(COALESCE(r.payload->>'from_account', r.payload->>'account')),
@@ -93,10 +98,10 @@ BEGIN
                       CASE WHEN r.assumed THEN 'finance.recurring_group.flag_assumed' ELSE 'finance.recurring_group.flag_check' END, '{}'::jsonb),
                       'tone', 'warn') END;
         v_rows := v_rows || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
-            -- Uebertrag: Zeichen des Ziel-Kontos (erstes Wort seines Labels, wie fn_list_symbol es fuer Ziel-Konten vorgibt)
+            -- Uebertrag: Zeichen des Ziel-Kontos (fn_list_symbol gibt das fuer Ziel-Konten vor)
             'symbol', CASE WHEN r.entity_type = 'recurring_transfer'
-                                AND split_part(finance.fn_account_label_by_name(r.payload->>'to_account'), ' ', 1) ~ '^[^[:alnum:][:space:]]+$'
-                           THEN split_part(finance.fn_account_label_by_name(r.payload->>'to_account'), ' ', 1)
+                           THEN finance.fn_account_label_symbol(finance.fn_account_label_by_name(r.payload->>'to_account'),
+                                                                finance.fn_list_symbol('recurring', 'expense'))
                            ELSE finance.fn_list_symbol('recurring', CASE WHEN r.payload->>'direction' = 'income' THEN 'income' ELSE 'expense' END) END,
             'name', r.payload->>'name',
             'value', core.fn_ui_money(abs((r.payload->>'amount')::numeric), r.currency),
@@ -131,7 +136,9 @@ BEGIN
     IF (v_res->>'ok')::boolean IS NOT TRUE THEN
         RETURN jsonb_build_object('ok', true, 'queued', false, 'queue', v_q, 'reason', v_res->>'reason');
     END IF;
-    PERFORM finance.fn_record_recurring_suggestions_sent(jsonb_build_object('chat_id', v_chat, 'sent', v_items,
+    -- nicht gestempelt: solange die Frage wartet oder offen ist, haelt die Queue die Zeilen zurueck (core.fn_chat_prompt_items);
+    -- wird sie ueberholt, ohne dass jemand tippt, kommen die Vorschlaege beim naechsten Aufruf wieder. Nur die Ablehnungen der Queue.
+    PERFORM finance.fn_record_recurring_suggestions_sent(jsonb_build_object('chat_id', v_chat, 'sent', '[]'::jsonb,
                 'rejected', COALESCE(v_q->'rejected', '[]'::jsonb)));
     RETURN jsonb_build_object('ok', true, 'queued', true, 'prompt_id', (v_res->>'prompt_id')::bigint, 'count', v_n,
         'more', COALESCE((v_q->>'more')::int, 0),
@@ -185,6 +192,12 @@ BEGIN
         END IF;
     END LOOP;
     IF v_key = 'each' THEN
+        IF jsonb_array_length(v_reply) = 0 THEN
+            RETURN jsonb_build_object('ok', true, 'then', 'none', 'append', core.fn_ui_text('finance.recurring_group.already_decided', v_lang));
+        END IF;
+        PERFORM finance.fn_record_recurring_suggestions_sent(jsonb_build_object('chat_id', v_chat, 'rejected', '[]'::jsonb,
+                    'sent', (SELECT jsonb_agg(jsonb_build_object('id', s.id, 'version', s.version)) FROM finance.import_staging s
+                              WHERE s.status = 'staged' AND s.id IN (SELECT (e->>'id')::int FROM jsonb_array_elements(v_items) e))));
         RETURN jsonb_build_object('ok', true, 'then', 'none',
             'append', core.fn_ui_text('finance.recurring_group.btn_each_done', v_lang), 'reply', v_reply);
     ELSIF v_key = 'none' THEN

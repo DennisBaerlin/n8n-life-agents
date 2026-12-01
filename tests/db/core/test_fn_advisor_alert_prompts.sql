@@ -10,6 +10,8 @@ BEGIN;
 CREATE FUNCTION core.fn_t_alert_prompt(p_alert jsonb, p_chat text) RETURNS jsonb LANGUAGE plpgsql AS $$
 BEGIN
     IF p_alert->>'metric_key' LIKE 'boom:%' THEN RAISE EXCEPTION 'kaputt'; END IF;
+    -- unbekannte Art -> Anlegen wirft (FK auf core.prompt_kinds) statt ok:false
+    IF p_alert->>'metric_key' LIKE 'badkind:%' THEN RETURN jsonb_build_object('kind', 'kein_kind', 'card', '{}'::jsonb, 'options', '[]'::jsonb); END IF;
     IF p_alert->>'metric_key' NOT LIKE 'acct:%' THEN RETURN NULL; END IF;
     RETURN jsonb_build_object('kind', 't_alertkind',
         'card', jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('kind', 'warning', 'text', 'Konto knapp'))),
@@ -67,6 +69,10 @@ BEGIN
          jsonb_build_object('domain', 'tdom', 'metric_key', 'boom:1', 'msg', '[]'::jsonb),
          jsonb_build_object('domain', 'tdom', 'metric_key', 'acct:9', 'person_name', 'Erika', 'msg', '[]'::jsonb)), false);
   IF jsonb_array_length(r->'prompts') <> 0 OR jsonb_array_length(r->'alerts') <> 2 THEN RAISE EXCEPTION 'FAIL [5 Zeile bleibt]: %', r; END IF;
+
+  -- 5b) Fehler beim Anlegen -> Punkt bleibt Zeile, der Lauf bricht nicht ab
+  r := core.fn_advisor_alert_prompts(jsonb_build_array(jsonb_build_object('domain', 'tdom', 'metric_key', 'badkind:1', 'msg', '[]'::jsonb)), false);
+  IF jsonb_array_length(r->'prompts') <> 0 OR jsonb_array_length(r->'alerts') <> 1 THEN RAISE EXCEPTION 'FAIL [5b Anlegen wirft]: %', r; END IF;
 
   -- 6) Domaene ohne Paket-fn -> alle Punkte bleiben Zeilen
   UPDATE core.advisors SET alert_prompt_fn = NULL WHERE domain = 'tdom';

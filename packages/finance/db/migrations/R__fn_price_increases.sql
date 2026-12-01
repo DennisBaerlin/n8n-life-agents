@@ -103,11 +103,7 @@ BEGIN
                    'name', c.name, 'amount_old', c.a2, 'amount_new', c.a1, 'diff', c.a1 - c.a2,
                    'annual', abs(finance.fn_annual_equivalent(c.a1 - c.a2, c.schedule_interval, c.schedule_unit,
                                                               COALESCE(cardinality(c.schedule_days_of_month), 1))),
-                   'per', CASE WHEN c.schedule_unit = 'month' AND c.schedule_interval = 1 AND c.schedule_days_of_month IS NULL THEN 'month'
-                               WHEN c.schedule_unit = 'month' AND c.schedule_interval = 3 THEN 'quarter'
-                               WHEN c.schedule_unit = 'year' AND c.schedule_interval = 1 THEN 'year'
-                               WHEN c.schedule_unit = 'week' AND c.schedule_interval = 1 THEN 'week'
-                               ELSE 'term' END,
+                   'per', finance.fn_period_per(c.schedule_unit::text, c.schedule_interval, c.schedule_days_of_month),
                    'due_date', c.due1,
                    'account_label', c.account_label,
                    'recipient_person_id',

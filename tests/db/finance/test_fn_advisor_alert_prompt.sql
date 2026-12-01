@@ -50,6 +50,16 @@ BEGIN
          'min', -40, 'min_date', '2027-04-01', 'runs_out_on', '2027-03-15'));
   IF p->'data'->'title'->>'value' <> 'finance.account_short.pic_title_funding' OR p->'caption'->>'key' <> 'finance.hint.funding_runs_out' THEN
     RAISE EXCEPTION 'FAIL [4 Sparkonto]: %', p; END IF;
+  -- Sparkonto ohne Minus: kein Puffer, die Marke heisst „reicht nicht“; rechts der niedrigste Kontostand statt des Datums
+  p := finance.fn_account_short_picture('savings_funding', jsonb_build_object('account_label', '🐷 Sparkonto Urlaub', 'currency', 'EUR',
+         'min', 10, 'min_date', '2027-04-01', 'runs_out_on', '2027-03-15'));
+  IF p->'data'->'rows'->0->'flag'->'text'->>'value' <> 'finance.account_short.flag_funding'
+     OR p->'data'->'rows'->0->'value' <> core.fn_ui_money(10, 'EUR') THEN
+    RAISE EXCEPTION 'FAIL [4b Sparkonto ohne Minus]: %', p; END IF;
+  -- Symbol aus dem Label: Zeichen vorn -> Zeichen, sonst Ersatz
+  IF finance.fn_account_label_symbol('🐷 Tagesgeld', '💸') <> '🐷' OR finance.fn_account_label_symbol('Tagesgeld 🐷', '💸') <> '💸'
+     OR finance.fn_account_label_symbol(NULL, '💸') <> '💸' THEN
+    RAISE EXCEPTION 'FAIL [4c Symbol]'; END IF;
 
   -- andere Punkte und fehlende Bild-Werte -> NULL
   IF finance.fn_advisor_alert_prompt(jsonb_build_object('kind', 'savings_pace', 'picture_values', v_pv), '111') IS NOT NULL

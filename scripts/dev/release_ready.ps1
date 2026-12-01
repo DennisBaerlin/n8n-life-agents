@@ -121,6 +121,8 @@ if ($Hook) {
         if (-not $fresh -and -not $running) {
             Start-Process -FilePath (Get-Process -Id $PID).Path -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Refresh') | Out-Null
         }
+        # Sprint-Ende: bei jedem getippten Prompt frisch gerechnet (billig), nicht ueber den Zwischenspeicher.
+        try { . (Join-Path $PSScriptRoot '..\lib\sprint_end_data.ps1'); $sn = Get-SprintEndNoticeLine $mainRoot $null; if ($sn) { $lines = @($sn) + $lines } } catch { }
         if ($lines.Count) {
             @{ hookSpecificOutput = @{ hookEventName = 'UserPromptSubmit'; additionalContext = ($lines -join "`n") } } | ConvertTo-Json -Compress -Depth 4
         }

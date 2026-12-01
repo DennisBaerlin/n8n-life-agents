@@ -124,7 +124,7 @@ try {
                      'type nul > .claude\no_push.txt', 'echo x > packages/finance/locales/de.json', 'echo x > packages/core/build/app/a.js',
                      'cat datei | sh', 'cat datei | bash', 'type nul > .claude\NO_PUS~1.TXT', 'echo x > .claude\OWNER_~1.TXT',
                      'ls ~', 'cat x > .local/y | iex', 'echo x > .local/privacy_review_stamps/a.json',
-                     'cp a.json .local\PRIVACY_REVIEW_STAMPS\b.json', 'ls {x}', 'ls [x]', 'ls !x', 'ls @x', 'ls x+y')) {
+                     'cp a.json .local\PRIVACY_REVIEW_STAMPS\b.json', 'mv a .local/leitung-stand-archiv/b', 'echo x > C:/m/sprint-s7-end-handover.md', 'ri .claude/lead_session.txt', 'ls {x}', 'ls [x]', 'ls !x', 'ls @x', 'ls x+y')) {
         Assert-Shell $c 'full' $c
     }
 
@@ -178,6 +178,9 @@ try {
     Assert-Edit 'owner_grant'                 'full' 'Write' @{ file_path = 'C:\r\.claude\owner_grant.txt'; content = 'x' }
     Assert-Edit 'app_grant'                   'full' 'Write' @{ file_path = 'C:\r\.claude\app_grant.txt'; content = 'x' }
     Assert-Edit 'Pruefstempel'                'full' 'Write' @{ file_path = 'C:\r\.local\privacy_review_stamps\a.json'; content = '{}' }
+    Assert-Edit 'Sprint-Ende: Archiv'         'full' 'Write' @{ file_path = 'C:\r\.local\leitung-stand-archiv\a.md'; content = 'x' }
+    Assert-Edit 'Sprint-Ende: Memory'         'full' 'Write' @{ file_path = 'C:\m\sprint-s7-end-handover.md'; content = 'x' }
+    Assert-Edit 'Sprint-Ende: Leitungs-Datei' 'full' 'Write' @{ file_path = 'C:\r\.claude\lead_session.txt'; content = 'x' }
     Assert-Edit 'Kurzname'                    'full' 'Write' @{ file_path = 'C:\r\.local\PRIVAC~1\a.json'; content = '{}' }
     Assert-Edit 'Notebook'                    'full' 'NotebookEdit' @{ notebook_path = 'C:\r\packages\core\build\app\x.ipynb'; new_source = 'x' }
     Assert-Raw  'edit ohne JSON wie shell'    'full' '{kaputt git commit' 'edit'
@@ -248,7 +251,8 @@ try {
     Copy-Item $realHooks (Join-Path $real '.claude\hooks') -Recurse
     # enforce_owner_rules laedt die Charta-Sperren aus scripts/lib (Repo-Ordner ueber dem Hook-Ordner).
     New-Item -ItemType Directory -Force (Join-Path $real 'scripts\lib') | Out-Null
-    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'ui_text_review.ps1', 'ci_wait.ps1', 'github_runs.ps1') { Copy-Item (Join-Path $repo "scripts\lib\$l") (Join-Path $real 'scripts\lib\') }
+    # sprint_end_guard laedt scripts/lib/sprint_end.ps1 (Erkennung) und nach einem Treffer sprint_end_data.ps1 samt Bibliotheken.
+    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'ui_text_review.ps1', 'ci_wait.ps1', 'github_runs.ps1', 'sprint_end.ps1', 'sprint_end_data.ps1', 'docker_cleanup_select.ps1', 'version_pins.ps1') { Copy-Item (Join-Path $repo "scripts\lib\$l") (Join-Path $real 'scripts\lib\') }
     [System.IO.File]::WriteAllText((Join-Path $real '.claude\no_push.txt'), "x`n")
     $rh = Join-Path $real '.claude\hooks'
     # Jeder Fall muss ueber das echte Tor sperren; mit einem Tor, das alles ueberspringt, muss er durchrutschen (Gegenprobe:
@@ -292,7 +296,8 @@ try {
     Assert-True 'Shell-Werkzeuge: genau das Tor (shell)' ($shellCmds.Count -eq 1 -and $shellCmds[0] -match 'guard_gate\.sh"?\s+shell$') "($($shellCmds -join ' | '))"
     Assert-True 'Datei-Werkzeuge: genau das Tor (edit)' ($editCmds.Count -eq 1 -and $editCmds[0] -match 'guard_gate\.sh"?\s+edit$') "($($editCmds -join ' | '))"
     $names = Get-GateGuardNames $realHooks
-    $direct = @($cfg.hooks.PreToolUse | ForEach-Object { $_.hooks } | ForEach-Object { $_.command } | Where-Object { $c = $_; @($names | Where-Object { $c -match "$_\.ps1" }).Count })
+    # Nur Eintraege fuer Shell- und Datei-Werkzeuge zaehlen: sprint_end_guard steht zusaetzlich direkt fuer die MCP-Werkzeuge (Titel, Pin, Leeren).
+    $direct = @($cfg.hooks.PreToolUse | Where-Object { $m = $_.matcher; @('Bash', 'PowerShell', 'Edit', 'Write', 'NotebookEdit' | Where-Object { $_ -match "^(?:$m)$" }).Count } | ForEach-Object { $_.hooks } | ForEach-Object { $_.command } | Where-Object { $c = $_; @($names | Where-Object { $c -match "$_\.ps1" }).Count })
     Assert-True 'kein Shell-Waechter zusaetzlich direkt eingetragen' ($direct.Count -eq 0) "($($direct -join ' | '))"
     $post = @($cfg.hooks.PostToolUse | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'session_status\.ps1' })
     Assert-True 'Status-Hook nach PostToolUse: async' ($post.Count -eq 1 -and $post[0].async -eq $true)

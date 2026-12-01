@@ -82,6 +82,13 @@ try {
 } catch { Write-Output "Stand-Datei nicht lesbar: $($_.Exception.Message)" }
 
 if ($Lead) {
+    Write-Output '### Sprint-Ende'
+    try {
+        . (Join-Path $PSScriptRoot '..\lib\sprint_end_data.ps1')
+        $root = if ($main) { $main } else { $GitRoot }
+        $notice = Get-SprintEndNoticeLine $root $StandFile
+        Write-Output $(if ($notice) { $notice } else { '(nicht fällig)' })
+    } catch { Write-Output "Sprint-Ende nicht lesbar: $($_.Exception.Message)" }
     Write-Output '### Freier Speicher'
     try {
         if ($FreeGb -lt 0) { $FreeGb = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB }

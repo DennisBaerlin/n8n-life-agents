@@ -59,30 +59,17 @@ Lage beim Laden (Skript `scripts/dev/lage.ps1`, läuft vor dem Lesen dieses Skil
 
 ## 4. Sprint-Ende: Checkliste, Übergabe zuletzt
 
-Abhaken in dieser Reihenfolge; Befehle und Grenzen → sessions.md *Sprint-Ende*. Die Übergabe an eine neue Leitung ist der letzte Schritt, nie vorher.
+Die Zeile `Sprint-Ende: <Get-Date>` im Stand beginnt die Checkliste. `.\scripts\dev\sprint_end_check.ps1` nennt je Schritt OK oder OFFEN mit Fund; der Hook sperrt Archivieren (7) bis 1–6, das Memory (8) bis 1–7 und jede Übergabe (Titel ohne `[Leitung]`, Abpinnen, Leeren, `register_sub_session.ps1 -Handover`) bis 1–8. Befehle und Grenzen → sessions.md *Sprint-Ende*.
 
-1. **Nachschau:** nach dem Tag `Nachschau fällig: <Tag + 24 h>` in den Stand (sessions.md *Release-Ablauf* 9).
-2. **Archivieren:** fertige Unter-Sessions gesammelt vorschlagen, auf das Ja des Owners archivieren.
-3. **Worktrees:** `archive_session` löst einen Worktree nur, entfernt ihn nicht: Status prüfen, dann `git worktree remove`.
-4. **Zweige:** lokale Zweige nur löschen, wenn sie in `integ`/`main` stecken (`git cherry`).
-5. **Container** der archivierten Sessions, Abmeldung (`register_sub_session.ps1 -Clear`), Befund-Eingang.
-6. **Prozess-Session** (eigene Session, „fresh“): Brief mit den `Verbesserung`-Zeilen des Sprints, den Feedback-Memorys seit dem letzten Sprint-Ende und den Leitfragen aus §3.1; sie legt höchstens drei Vorschläge (§3.3) über die Leitung vor und baut die freigegebenen ein.
-7. **Stand und Tagebuch archivieren**, neu beginnen.
+1. **Nachschau** nach dem Tag in den Stand, danach im Tagebuch `Erledigt: Nachschau <Tag>` (sessions.md *Release-Ablauf* 9).
+2. **Sessions:** Unter- und Routine-Sessions (🔔) auf das Ja des Owners archivieren (weiterlaufende vorher `detach_session`), sonst im Stand `bleibt: <Grund>`.
+3. **Worktrees** fertiger Sessions entfernen.
+4. **Zweige** lokal und auf GitHub aufräumen (GitHub nur auf Owner-Wort), Reste als `Owner klärt: <Zweig>`.
+5. **Container und Docker**, Befund-Eingang, Abmeldung (`-Clear`).
+6. **Prozess-Session** (eigene Session, „fresh“): Brief mit den `Verbesserung`-Zeilen des Sprints, den Feedback-Memorys seit dem letzten Sprint-Ende und den Leitfragen aus §3.1; sie legt höchstens drei Vorschläge (§3.3) vor und baut die freigegebenen ein; Tagebuch `Erledigt: Prozess-Session <Sprint> <local_ID>`.
+7. **Stand und Tagebuch archivieren**, frischen Stand beginnen (§5).
 8. **Memory** so, dass eine neue Session ohne dieses Gespräch weitermacht.
-9. **Übergabe:** erst jetzt die neue Leitung bzw. neue Session oder `/clear`.
-## 5. Vorlagen: Stand (nur das Jetzt) und Tagebuch
+9. **Übergabe:** erst jetzt; die neue Leitung startet der Owner (sessions.md).
+## 5. Vorlagen: Stand und Tagebuch
 
-Der Stand bleibt unter 15 KB (die Lage warnt darüber); er sagt, was jetzt gilt, nicht wie es dazu kam.
-
-```markdown
-# Stand der Leitung (<Datum>)
-
-## Sperren (was, seit wann, Owner-Wortlaut, wer aufhebt)
-## Owner-Freigaben (nur gültige, Wortlaut)
-## Merge-Reihenfolge (Session, Branch, Hash, gesperrte Dateien, Gates auf GitHub)
-## Sessions (ID, Titel, Branch, Container, Stand in einem Satz)
-## Container (Name, Port, Halter)
-## Wartet auf den Owner (Frage, Empfehlung, seit wann)
-```
-
-Tagebuch: eine Zeile je Ereignis, nur anhängen, nie ganz lesen, sondern durchsuchen: `- <Get-Date> <Art>: <was>`, Arten `Freigabe`, `Merge`, `Push`, `Lauf`, `Erledigt`, `Verbesserung` (was passiert ist, Ursache, Vorschlag + Ziel-Adresse).
+Vorlage mit den Markern, die `sprint_end_check.ps1` liest, und die Tagebuch-Zeile → sessions.md *Stand-Datei*. Der Stand bleibt unter 15 KB (die Lage warnt darüber); er sagt, was jetzt gilt, nicht wie es dazu kam.

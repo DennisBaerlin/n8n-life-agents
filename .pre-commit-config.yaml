@@ -416,7 +416,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/guard_gate_test.ps1
         pass_filenames: false
-        files: ^(\.claude/(settings\.json|hooks/(guard_gate\.sh|sub_session_stamp_gate\.ps1|lib/guard_dispatch\.ps1|lib/grant_window\.ps1|enforce_no_push\.ps1|dev_cycle_guard\.ps1|enforce_owner_window\.ps1|enforce_app_window\.ps1))|scripts/(lib/hook_runner|dev/guard_gate_test|privacy_outgoing|lib/git_sandbox|lib/ui_text_review|dev/owner_window_hook_test|dev/app_window_hook_test|dev/lead_guard_hook_test|dev/privacy_review_hook_test|dev/release_pin_guard_test)\.ps1)$
+        files: ^(\.claude/(settings\.json|hooks/(guard_gate\.sh|sub_session_stamp_gate\.ps1|lib/guard_dispatch\.ps1|lib/grant_window\.ps1|enforce_no_push\.ps1|dev_cycle_guard\.ps1|enforce_owner_window\.ps1|enforce_app_window\.ps1|sprint_end_guard\.ps1))|scripts/(lib/hook_runner|lib/sprint_end|lib/sprint_end_data|lib/docker_cleanup_select|lib/version_pins|dev/guard_gate_test|privacy_outgoing|lib/git_sandbox|lib/ui_text_review|dev/owner_window_hook_test|dev/app_window_hook_test|dev/lead_guard_hook_test|dev/privacy_review_hook_test|dev/release_pin_guard_test)\.ps1)$
 
       - id: container-lock-test
         priority: 10
@@ -1120,7 +1120,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/docker_cleanup_test.ps1
         pass_filenames: false
-        files: ^scripts/(lib/docker_cleanup_select|dev/docker_cleanup|dev/docker_cleanup_test)\.ps1$
+        files: ^scripts/(lib/(docker_cleanup_select|version_pins)|dev/docker_cleanup|dev/docker_cleanup_test)\.ps1$
 
       - id: post-merge-regenerate-test
         priority: 10
@@ -1536,6 +1536,38 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/owner_rules_hook_test.ps1
         pass_filenames: false
         files: ^(\.claude/hooks/(enforce_owner_rules\.ps1|guard_gate\.sh|lib/guard_dispatch\.ps1)|scripts/(lib/(rule_guards|owner_vermerk|ui_text_review|ci_wait|github_runs|hook_runner|git_sandbox)|dev/owner_rules_hook_test)\.ps1)$
+
+      - id: lead-handover-guard-test
+        priority: 10
+        name: lead_handover_guard_test (a session start whose brief makes the new session the lead - /leitung, "du bist die Leitung", title [Leitung] - is denied; briefs that only mention the lead pass; invented hook input, no network)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lead_handover_guard_test.ps1
+        pass_filenames: false
+        files: ^scripts/dev/lead_handover_guard(_test)?\.ps1$
+
+      - id: sprint-end-check-test
+        priority: 10
+        name: sprint_end_check_test (sprint-end checklist - phase of the stand, steps 1 to 8 incl. sessions, worktrees, branches local and on GitHub, docker leftovers, process session, archive, handover memory; block verdict per handover action, stop reason, notice; invented data and a throwaway repo, no Docker, no network)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_end_check_test.ps1
+        pass_filenames: false
+        files: ^scripts/(lib/(sprint_end|sprint_end_data|docker_cleanup_select|owner_vermerk|version_pins|git_sandbox)|dev/sprint_end_check(_test)?)\.ps1$
+
+      - id: sprint-end-guard-test
+        priority: 10
+        name: sprint_end_guard_test (the lead cannot archive stand and journal, write the handover memory or hand over while a sprint-end step is open - write paths only, reading stays free; other sessions are never held; register_sub_session -Clear keeps the lead; owner note for an unreadable source; invented hook input, no network)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_end_guard_test.ps1
+        pass_filenames: false
+        files: ^(\.claude/hooks/sprint_end_guard|scripts/(lib/(sprint_end|sprint_end_data|docker_cleanup_select|owner_vermerk|version_pins)|register_sub_session|dev/(sprint_end_guard_test|owner_vermerk)))\.ps1$
+
+      - id: sprint-end-stop-test
+        priority: 10
+        name: sprint_end_stop_test (stop hook of the lead holds the end of a turn while the sprint end is due and archive or handover memory is open, never otherwise; invented data, no network)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_end_stop_test.ps1
+        pass_filenames: false
+        files: ^scripts/(lib/(sprint_end|sprint_end_data|docker_cleanup_select|owner_vermerk|version_pins)|dev/sprint_end_stop(_test)?)\.ps1$
 
       - id: answer-guard-test
         priority: 10

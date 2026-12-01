@@ -32,7 +32,7 @@ BEGIN
   IF p->>'template' <> 'progress' OR p->'caption'->>'key' <> 'finance.account_short.caption_move'
      OR jsonb_array_length(p->'data'->'rows') <> 2 OR p->'data'->'rows'->0->'flag'->>'tone' <> 'alert'
      OR p->'data'->'headline' <> core.fn_ui_money(-100, 'EUR')
-     OR p->'data'->'rows'->1->'value' <> core.fn_ui_money(200, 'EUR') THEN
+     OR p->'data'->'rows'->1->'value' <> core.fn_ui_money(200, 'EUR') OR p->'data'->'rows'->1->>'symbol' <> '🐷' THEN
     RAISE EXCEPTION 'FAIL [1 Bild]: %', p; END IF;
 
   -- nur unter dem Puffer, ohne Vorschlag, erster Fehltag = tiefster Tag

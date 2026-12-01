@@ -1,0 +1,8 @@
+{ "template": "progress", "lang": "de", "data": {
+  "title": "Auf 🏦 Girokonto wird das Geld voraussichtlich knapp",
+  "headline": "−60,00 €", "headline_note": "niedrigster Kontostand am 20.12.2026",
+  "cells": 0, "filled": 0,
+  "rows": [
+    { "symbol": "🏦", "name": "Ohne Kontoauszug gerechnet", "detail": "nur deine geplanten Zahlungen, ohne Puffer", "flag": { "text": "ins Minus", "tone": "alert" } }
+  ],
+  "stamp": "Stand 01.12.2026" }, "theme": "light" }

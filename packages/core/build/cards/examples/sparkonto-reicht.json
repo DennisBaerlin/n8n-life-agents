@@ -1,0 +1,8 @@
+{ "template": "progress", "lang": "de", "data": {
+  "title": "Auf 🐷 Sparkonto Urlaub reicht das Geld voraussichtlich nur bis 15.03.2027",
+  "headline": "−40,00 €", "headline_note": "niedrigster Kontostand am 01.04.2027",
+  "cells": 0, "filled": 0,
+  "rows": [
+    { "symbol": "🐷", "name": "Sparkonto Urlaub", "value": "15.03.2027", "note": "Geld reicht bis", "detail": "danach reicht es nicht für die geplanten Abbuchungen", "flag": { "text": "ins Minus", "tone": "alert" } }
+  ],
+  "stamp": "Stand 01.12.2026" }, "theme": "light" }

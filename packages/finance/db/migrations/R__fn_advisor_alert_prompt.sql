@@ -88,7 +88,8 @@ BEGIN
                                           ELSE 'finance.account_short.row_buffer_gone_from' END,
                                      jsonb_build_object('date', core.fn_ui_date((p_v->>'short_date')::date))),
             'flag', v_flag))
-            || CASE WHEN v_s IS NOT NULL THEN jsonb_build_array(jsonb_build_object('symbol', '💸',
+            -- Symbol der Umbuchen-Zeile = Zeichen des Quell-Kontos (erstes Wort seines Labels, finance.fn_account_label), sonst 💸
+            || CASE WHEN v_s IS NOT NULL THEN jsonb_build_array(jsonb_build_object('symbol', CASE WHEN split_part(v_s->>'from_account_label', ' ', 1) ~ '^[^[:alnum:][:space:]]+$' THEN split_part(v_s->>'from_account_label', ' ', 1) ELSE '💸' END,
                    'name', core.fn_ui_tpl('finance.account_short.row_move', jsonb_build_object('date', core.fn_ui_date((v_s->>'by_date')::date))),
                    'value', core.fn_ui_money((v_s->>'amount')::numeric, v_cur),
                    'note', core.fn_ui_tpl('finance.account_short.row_move_note', '{}'::jsonb),

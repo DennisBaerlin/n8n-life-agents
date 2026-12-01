@@ -1,0 +1,9 @@
+{ "template": "progress", "lang": "de", "data": {
+  "title": "Auf 🏦 Haushaltskonto wird das Geld voraussichtlich knapp",
+  "headline": "−100,00 €", "headline_note": "niedrigster Kontostand am 27.12.2026",
+  "cells": 0, "filled": 0,
+  "rows": [
+    { "symbol": "🛟", "name": "Dein Puffer", "value": "80,00 €", "note": "soll immer bleiben", "detail": "ab 06.12.2026 nicht mehr da", "flag": { "text": "ins Minus", "tone": "alert" } },
+    { "symbol": "🐷", "name": "Umbuchen bis 04.12.2026", "value": "200,00 €", "note": "mein Vorschlag", "detail": "von 🐷 Tagesgeld" }
+  ],
+  "stamp": "Stand 01.12.2026" }, "theme": "light" }

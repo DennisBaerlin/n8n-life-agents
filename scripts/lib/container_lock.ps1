@@ -35,9 +35,13 @@ function Read-TestContainerLock([string]$File) {
 
 # Interaktives Terminal (ohne -File/-Command/-NonInteractive): Skripte laufen im Prozess des Terminals, eine Sperre bis zum
 # Prozessende hielte den Container, bis das Terminal geschlossen wird. Dort wird nur geprueft, nicht gesperrt.
+# -NoExit bleibt interaktiv, auch mit -Command: So startet das Terminal der Desktop-App seine Shell (laedt per -Command die
+# Terminal-Einbindung), und ohne diese Ausnahme hielt das offene Terminal die Sperre stundenlang.
 function Test-TestInteractiveHost([string[]]$CommandLine = [Environment]::GetCommandLineArgs()) {
     $args0 = @($CommandLine | Select-Object -Skip 1)
-    return -not ($args0 | Where-Object { $_ -match '^-(?i:f(ile)?|c(o(m(m(a(nd?)?)?)?)?)?|e(c|n(c(o(d(e(d(c(o(m(m(a(nd?)?)?)?)?)?)?)?)?)?)?)?)?|noni(n(t(e(r(a(c(t(i(ve?)?)?)?)?)?)?)?)?)?)$' })
+    if ($args0 | Where-Object { $_ -match '^-(?i:noni(n(t(e(r(a(c(t(i(ve?)?)?)?)?)?)?)?)?)?)$' }) { return $false }
+    if ($args0 | Where-Object { $_ -match '^-(?i:noe(x(it?)?)?)$' }) { return $true }
+    return -not ($args0 | Where-Object { $_ -match '^-(?i:f(ile)?|c(o(m(m(a(nd?)?)?)?)?)?|e(c|n(c(o(d(e(d(c(o(m(m(a(nd?)?)?)?)?)?)?)?)?)?)?)?)?)$' })
 }
 
 function Enter-TestContainerLock {

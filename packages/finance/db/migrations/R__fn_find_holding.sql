@@ -7,7 +7,7 @@
 --   Die eine Positionssuche der Tools; fn_resolve_holding bleibt nur die Identitaets-Pruefung beim Kauf (neue Position
 --   anlegen oder bestehende fortschreiben).
 --   Rueckgabe:
---     {ok:true, holding_id, depot_id, depot_name, settlement_account_id, currency (Depot), available_shares, symbol, isin,
+--     {ok:true, holding_id, depot_id, depot_name, depot_label (mit Konto-Zeichen), settlement_account_id, currency (Depot), available_shares, symbol, isin,
 --      name, holding_currency}
 --     {ok:false, code:'depot_not_found'|'depot_ambiguous', reason, candidates}       (Depots)
 --     {ok:false, code:'holding_not_found'|'holding_ambiguous', reason, candidates}   (Positionen des Depots)
@@ -38,7 +38,7 @@ BEGIN
                            THEN 'No depot named "' || COALESCE(p->>'depot_name', '') || '" - ask the user which depot.'
                            ELSE 'Several depots match "' || (p->>'depot_name') || '" - ask the user which one (candidates).' END,
             'candidates', CASE WHEN v_dep.hit_count = 0
-                               THEN COALESCE((SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name) ORDER BY a.id)
+                               THEN COALESCE((SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'label', finance.fn_account_label(a.emoji, a.account_type, a.name)) ORDER BY a.id)
                                                 FROM finance.accounts a
                                                WHERE a.status = 'active' AND a.account_type IN ('stocks_depot', 'crypto_depot')),
                                              '[]'::jsonb)
@@ -67,7 +67,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false,
             'code', CASE WHEN v_hits IS NULL THEN 'holding_not_found' ELSE 'holding_ambiguous' END,
             'reason', CASE WHEN v_hits IS NULL
-                           THEN 'No position "' || COALESCE(v_isin, v_symbol, '') || '" in depot "' || v_acct.name
+                           THEN 'No position "' || COALESCE(v_isin, v_symbol, '') || '" in depot "' || finance.fn_account_label(v_acct.emoji, v_acct.account_type, v_acct.name)
                                 || '" - ask the user which position (candidates = the positions of this depot).'
                            ELSE 'Several positions match "' || COALESCE(v_isin, v_symbol) || '" - ask the user which one (candidates).' END,
             'candidates', COALESCE(v_hits, v_all, '[]'::jsonb));
@@ -76,6 +76,7 @@ BEGIN
     RETURN jsonb_build_object('ok', true,
         'holding_id', (v_hits->0->>'holding_id')::int,
         'depot_id', v_acct.id, 'depot_name', v_acct.name,
+        'depot_label', finance.fn_account_label(v_acct.emoji, v_acct.account_type, v_acct.name),
         'settlement_account_id', v_acct.settlement_account_id, 'currency', v_acct.currency,
         'available_shares', (v_hits->0->>'shares')::numeric,
         'symbol', v_hits->0->>'symbol', 'isin', v_hits->0->>'isin',

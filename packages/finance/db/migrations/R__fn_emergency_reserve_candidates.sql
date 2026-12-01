@@ -9,7 +9,7 @@
 --         (Saldo - freier Saldo) — Sparplan-/Dauerauftrags-Abgaenge bis zum naechsten Geldeingang sind kein Notgroschen;
 --   nie unter 0, in EUR (fn_to_eur, heute); ohne Kurs NULL. low_date = Tag des tiefsten Stands, nur wenn (b) begrenzt.
 --   Eigene fn (nicht in fn_emergency_reserve_status): die Vorschau je Konto braucht nur der Buchhalter.
---   Rueckgabe jsonb: [{name, free_eur, low_date}]
+--   Rueckgabe jsonb: [{name, label (mit Konto-Zeichen), free_eur, low_date}]
 --   Tests: tests/db/finance/test_fn_emergency_reserve_status.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_emergency_reserve_candidates()
@@ -23,7 +23,7 @@ DECLARE
     v_low  NUMERIC;
     v_date DATE;
 BEGIN
-    FOR r IN SELECT a.id, a.name, a.currency FROM finance.accounts a
+    FOR r IN SELECT a.id, a.name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS label, a.currency FROM finance.accounts a
               WHERE finance.fn_emergency_reserve_account_ok(a.id) ORDER BY a.name, a.id LOOP
         v_free := finance.fn_account_free_balance(r.id);
         SELECT b.balance INTO v_bal FROM finance.account_balances b WHERE b.account_id = r.id;
@@ -35,7 +35,7 @@ BEGIN
                 v_date := (v_o->>'min_date')::date;
             END IF;
         END IF;
-        v_out := v_out || jsonb_build_object('name', r.name,
+        v_out := v_out || jsonb_build_object('name', r.name, 'label', r.label,
             'free_eur', finance.fn_to_eur(GREATEST(LEAST(COALESCE(v_free, 0), COALESCE(v_low, v_free, 0)), 0), r.currency),
             'low_date', v_date);
     END LOOP;

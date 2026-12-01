@@ -18,7 +18,7 @@ BEGIN
   v_r := finance.fn_create_account('{"name":"__ch Zweitkonto__","account_type":"cash","bank":"trade republic"}'::jsonb);
   IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR NOT EXISTS (
        SELECT 1 FROM jsonb_array_elements(v_r->'card_lines') l
-        WHERE l->>'value' = 'finance.note.similar_account' AND l->'params'->>'name' = '__ch TR Cash__') THEN
+        WHERE l->>'value' = 'finance.note.similar_account' AND l->'params'->>'name' = finance.fn_account_label_by_name('__ch TR Cash__')) THEN
     RAISE EXCEPTION 'FAIL card_hints [1 aehnliches Konto]: %', v_r; END IF;
 
   v_r := finance.fn_create_account('{"name":"__ch TR Depot__","account_type":"p2p","bank":"Trade Republic"}'::jsonb);

@@ -42,7 +42,7 @@
                   {
                       "parameters":  {
                                          "operation":  "executeQuery",
-                                         "query":  "=SELECT (CASE WHEN ($1::jsonb)-\u003e\u003e\u0027send_next\u0027 = \u0027true\u0027 THEN core.fn_next_chat_prompt(jsonb_build_object(\u0027chat_id\u0027, ($1::jsonb)-\u003e\u003e\u0027chat_id\u0027, \u0027replied\u0027, ($1::jsonb)-\u003e\u003e\u0027replied\u0027 = \u0027true\u0027, \u0027run_started_at\u0027, NULLIF(($1::jsonb)-\u003e\u003e\u0027run_started_at\u0027, \u0027\u0027), \u0027agent\u0027, NULLIF(($1::jsonb)-\u003e\u003e\u0027agent\u0027, \u0027\u0027))) ELSE jsonb_build_object(\u0027send\u0027, false) END)::text AS r;",
+                                         "query":  "=SELECT (CASE WHEN ($1::jsonb)-\u003e\u003e\u0027send_next\u0027 IN (\u0027true\u0027, \u0027text\u0027) THEN core.fn_next_chat_prompt(jsonb_build_object(\u0027chat_id\u0027, ($1::jsonb)-\u003e\u003e\u0027chat_id\u0027, \u0027replied\u0027, ($1::jsonb)-\u003e\u003e\u0027replied\u0027 = \u0027true\u0027, \u0027run_started_at\u0027, NULLIF(($1::jsonb)-\u003e\u003e\u0027run_started_at\u0027, \u0027\u0027), \u0027agent\u0027, NULLIF(($1::jsonb)-\u003e\u003e\u0027agent\u0027, \u0027\u0027), \u0027text_only\u0027, ($1::jsonb)-\u003e\u003e\u0027send_next\u0027 = \u0027text\u0027)) ELSE jsonb_build_object(\u0027send\u0027, false) END)::text AS r;",
                                          "options":  {
                                                          "queryReplacement":  "={{ JSON.stringify({ chat_id: String($(\u0027Start\u0027).first().json.chat_id || \u0027\u0027), replied: String($(\u0027Start\u0027).first().json.replied || \u0027\u0027), run_started_at: String($(\u0027Start\u0027).first().json.run_started_at || \u0027\u0027), send_next: String($(\u0027Start\u0027).first().json.send_next || \u0027\u0027), agent: String($(\u0027Start\u0027).first().json.agent || \u0027\u0027) }) }}"
                                                      }
@@ -66,7 +66,7 @@
                   {
                       "parameters":  {
                                          "mode":  "runOnceForEachItem",
-                                         "jsCode":  "function cardRender() {\n  const LIMIT = 4096;\n  const esc = (s) =\u003e String(s).replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\n  const str = (v) =\u003e (v === null || v === undefined) ? \u0027\u0027 : String(v).trim();\n  const E = (cp) =\u003e String.fromCodePoint(cp);\n  const VS = E(0xFE0F);\n  const MARK = { done: E(0x2705), current: E(0x25B6) + VS, open: E(0x25FB) + VS };\n  const WARN = E(0x26A0) + VS;\n  const BLOCK = { quote: true, expand: true };\n  function seg(l) {\n    const k = String((l \u0026\u0026 l.kind) || \u0027text\u0027);\n    const t = str(l \u0026\u0026 l.text);\n    switch (k) {\n      case \u0027head\u0027: case \u0027label\u0027: case \u0027total\u0027: return t ? \u0027\u003cb\u003e\u0027 + esc(t) + \u0027\u003c/b\u003e\u0027 : \u0027\u0027;\n      case \u0027quote\u0027: return t ? esc(t) : \u0027\u0027;\n      case \u0027expand\u0027: { const ti = str(l.title); return t ? \u0027\u003cblockquote expandable\u003e\u0027 + (ti ? \u0027\u003cb\u003e\u0027 + esc(ti) + \u0027\u003c/b\u003e\\n\u0027 : \u0027\u0027) + esc(t) + \u0027\u003c/blockquote\u003e\u0027 : \u0027\u0027; }\n      case \u0027warning\u0027: return t ? ((t.charAt(0) === WARN.charAt(0)) ? esc(t) : WARN + \u0027 \u0027 + esc(t)) : \u0027\u0027;\n      case \u0027hint\u0027: return t ? \u0027\u003ci\u003e\u0027 + esc(t) + \u0027\u003c/i\u003e\u0027 : \u0027\u0027;\n      case \u0027list\u0027: return (Array.isArray(l.items) ? l.items : []).map((x) =\u003e { const s = str(x \u0026\u0026 x.text); return s ? (MARK[x.state] || MARK.open) + \u0027 \u0027 + esc(s) : \u0027\u0027; }).filter(Boolean).join(\u0027\\n\u0027);\n      case \u0027item\u0027: { const tail = [str(l.value), str(l.note)].filter(Boolean).map(esc).concat(str(l.flag) ? [WARN + \u0027 \u0027 + esc(str(l.flag))] : []);\n        return str(l.name) ? (str(l.symbol) ? esc(str(l.symbol)) + \u0027 \u0027 : \u0027\u0027) + \u0027\u003cb\u003e\u0027 + esc(str(l.name)) + \u0027\u003c/b\u003e\u0027 + (tail.length ? \u0027 · \u0027 + tail.join(\u0027 · \u0027) : \u0027\u0027) : \u0027\u0027; }\n      default: return t ? esc(t) : \u0027\u0027;\n    }\n  }\n  // Zitat-Bloecke zeigt Telegram als eigenen Block mit Abstand: davor und danach ein Zeilenumbruch, sonst zwei (Absatz).\n  function join(lines) {\n    const parts = [];\n    for (const l of lines) {\n      const s = seg(l);\n      if (!s) continue;\n      const k = String(l.kind || \u0027text\u0027);\n      const prev = parts.length ? parts[parts.length - 1] : null;\n      if (prev \u0026\u0026 k === \u0027quote\u0027 \u0026\u0026 prev.k === \u0027quote\u0027) { prev.s += \u0027\\n\u0027 + s; continue; }\n      if (prev \u0026\u0026 k === \u0027row\u0027 \u0026\u0026 prev.k === \u0027row\u0027) { prev.s += \u0027\\n\u0027 + s; continue; }\n      if (prev \u0026\u0026 k === \u0027item\u0027 \u0026\u0026 (prev.k === \u0027item\u0027 || prev.k === \u0027label\u0027)) { prev.s += \u0027\\n\u0027 + s; prev.k = \u0027item\u0027; continue; }\n      parts.push({ k, s });\n    }\n    let out = \u0027\u0027;\n    parts.forEach((p, i) =\u003e {\n      const s = p.k === \u0027quote\u0027 ? \u0027\u003cblockquote\u003e\u0027 + p.s + \u0027\u003c/blockquote\u003e\u0027 : p.s;\n      if (i === 0) { out = s; return; }\n      const near = BLOCK[p.k] || BLOCK[parts[i - 1].k];\n      out += (near ? \u0027\\n\u0027 : \u0027\\n\\n\u0027) + s;\n    });\n    return out;\n  }\n  function html(card) {\n    let lines = ((card \u0026\u0026 Array.isArray(card.lines)) ? card.lines : []).filter((l) =\u003e l \u0026\u0026 typeof l === \u0027object\u0027).map((l) =\u003e Object.assign({}, l));\n    let out = join(lines);\n    for (let i = 0; i \u003c 20 \u0026\u0026 out.length \u003e LIMIT; i++) {\n      let best = -1; let len = 0;\n      lines.forEach((l, j) =\u003e { if ((l.kind === \u0027text\u0027 || l.kind === \u0027expand\u0027) \u0026\u0026 typeof l.text === \u0027string\u0027 \u0026\u0026 l.text.length \u003e len) { best = j; len = l.text.length; } });\n      if (best \u003c 0 || len \u003c 40) break;\n      const cut = Math.max(20, len - (out.length - LIMIT) - 20);\n      lines[best].text = lines[best].text.slice(0, cut).replace(/\\s+\\S*$/, \u0027\u0027) + \u0027 …\u0027;\n      out = join(lines);\n    }\n    while (out.length \u003e LIMIT \u0026\u0026 lines.length \u003e 1) { lines = lines.slice(0, -1); out = join(lines); }\n    return out.length \u003e LIMIT ? out.slice(0, LIMIT) : out;\n  }\n  const TAG = { bold: \u0027b\u0027, italic: \u0027i\u0027, underline: \u0027u\u0027, strikethrough: \u0027s\u0027, code: \u0027code\u0027, spoiler: \u0027tg-spoiler\u0027 };\n  function fromEntities(text, entities) {\n    const s = String(text || \u0027\u0027);\n    const ents = (Array.isArray(entities) ? entities : []).filter((e) =\u003e e \u0026\u0026 Number.isInteger(e.offset) \u0026\u0026 Number.isInteger(e.length) \u0026\u0026 e.length \u003e 0);\n    const open = {}; const close = {};\n    ents.forEach((e, i) =\u003e {\n      let o = \u0027\u0027; let c = \u0027\u0027;\n      if (TAG[e.type]) { o = \u0027\u003c\u0027 + TAG[e.type] + \u0027\u003e\u0027; c = \u0027\u003c/\u0027 + TAG[e.type] + \u0027\u003e\u0027; }\n      else if (e.type === \u0027blockquote\u0027) { o = \u0027\u003cblockquote\u003e\u0027; c = \u0027\u003c/blockquote\u003e\u0027; }\n      else if (e.type === \u0027expandable_blockquote\u0027) { o = \u0027\u003cblockquote expandable\u003e\u0027; c = \u0027\u003c/blockquote\u003e\u0027; }\n      else return;\n      (open[e.offset] = open[e.offset] || []).push({ i, len: e.length, o });\n      (close[e.offset + e.length] = close[e.offset + e.length] || []).push({ i, len: e.length, c });\n    });\n    let out = \u0027\u0027;\n    for (let p = 0; p \u003c= s.length; p++) {\n      if (close[p]) out += close[p].sort((a, b) =\u003e a.len - b.len).map((x) =\u003e x.c).join(\u0027\u0027);\n      if (open[p]) out += open[p].sort((a, b) =\u003e b.len - a.len).map((x) =\u003e x.o).join(\u0027\u0027);\n      if (p \u003c s.length) out += esc(s[p]);\n    }\n    return out;\n  }\n  return { html, fromEntities, esc };\n}\nconst S = $(\u0027Start\u0027).first().json;\nconst parse = (s, d) =\u003e { try { return s ? JSON.parse(s) : d; } catch (e) { return d; } };\nconst r = parse($json.r, {}) || {};\nconst C = cardRender();\n// Antwort-Knoepfe (core.fn_create_choice_prompt) haengen an der Antwort des Beraters selbst; sonst die faellige Karte.\nconst ch = parse(S.choice_json, null);\nlet send = null;\nif (ch \u0026\u0026 ch.prompt_id \u0026\u0026 String(ch.text || \u0027\u0027).trim()) send = { id: ch.prompt_id, html: C.esc(String(ch.text).trim()), rows: ch.buttons };\nelse if (r.send === true \u0026\u0026 r.prompt_id \u0026\u0026 r.card) send = { id: r.prompt_id, html: C.html(r.card), rows: r.buttons };\n// Die n8n-Tastatur hat feste Plaetze: erlaubt sind 1-3 Knoepfe in einer Reihe oder 1-3 Reihen mit je einem Knopf;\n// jede andere Form wird zu einem Knopf je Reihe (hoechstens drei).\nlet rows = (send \u0026\u0026 Array.isArray(send.rows)) ? send.rows.filter((x) =\u003e Array.isArray(x) \u0026\u0026 x.length) : [];\nlet shape = rows.map((x) =\u003e x.length).join(\u0027+\u0027);\nif (rows.length \u0026\u0026 ![\u00271\u0027, \u00272\u0027, \u00273\u0027, \u00271+1\u0027, \u00271+1+1\u0027].includes(shape)) { rows = rows.flat().slice(0, 3).map((b) =\u003e [b]); shape = rows.map((x) =\u003e x.length).join(\u0027+\u0027); }\nconst buttons = rows.flat().map((b) =\u003e ({ text: String((b \u0026\u0026 b.text) || \u0027?\u0027), data: String((b \u0026\u0026 b.data) || \u0027\u0027).slice(0, 64) }));\nconst note = String(S.note_text || \u0027\u0027).trim();\nconst stale = (Array.isArray(r.stale) ? r.stale : []).filter((x) =\u003e x \u0026\u0026 x.message_id \u0026\u0026 x.card)\n  .map((x) =\u003e ({ message_id: String(x.message_id), html: C.html(x.card) }));\nreturn { json: {\n  chat_id: String(S.chat_id || \u0027\u0027), note_html: note ? C.esc(note) : \u0027\u0027,\n  send: !!send, id: send ? send.id : null, html: send ? send.html : \u0027\u0027, shape: send ? shape : \u0027\u0027, buttons, stale\n} };"
+                                         "jsCode":  "function cardRender() {\n  const LIMIT = 4096;\n  const esc = (s) =\u003e String(s).replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027);\n  const str = (v) =\u003e (v === null || v === undefined) ? \u0027\u0027 : String(v).trim();\n  const E = (cp) =\u003e String.fromCodePoint(cp);\n  const VS = E(0xFE0F);\n  const MARK = { done: E(0x2705), current: E(0x25B6) + VS, open: E(0x25FB) + VS };\n  const WARN = E(0x26A0) + VS;\n  const BLOCK = { quote: true, expand: true };\n  function seg(l) {\n    const k = String((l \u0026\u0026 l.kind) || \u0027text\u0027);\n    const t = str(l \u0026\u0026 l.text);\n    switch (k) {\n      case \u0027head\u0027: case \u0027label\u0027: case \u0027total\u0027: return t ? \u0027\u003cb\u003e\u0027 + esc(t) + \u0027\u003c/b\u003e\u0027 : \u0027\u0027;\n      case \u0027quote\u0027: return t ? esc(t) : \u0027\u0027;\n      case \u0027expand\u0027: { const ti = str(l.title); return t ? \u0027\u003cblockquote expandable\u003e\u0027 + (ti ? \u0027\u003cb\u003e\u0027 + esc(ti) + \u0027\u003c/b\u003e\\n\u0027 : \u0027\u0027) + esc(t) + \u0027\u003c/blockquote\u003e\u0027 : \u0027\u0027; }\n      case \u0027warning\u0027: return t ? ((t.charAt(0) === WARN.charAt(0)) ? esc(t) : WARN + \u0027 \u0027 + esc(t)) : \u0027\u0027;\n      case \u0027hint\u0027: return t ? \u0027\u003ci\u003e\u0027 + esc(t) + \u0027\u003c/i\u003e\u0027 : \u0027\u0027;\n      case \u0027list\u0027: return (Array.isArray(l.items) ? l.items : []).map((x) =\u003e { const s = str(x \u0026\u0026 x.text); return s ? (MARK[x.state] || MARK.open) + \u0027 \u0027 + esc(s) : \u0027\u0027; }).filter(Boolean).join(\u0027\\n\u0027);\n      case \u0027item\u0027: { const tail = [str(l.value), str(l.note)].filter(Boolean).map(esc).concat(str(l.flag) ? [WARN + \u0027 \u0027 + esc(str(l.flag))] : []);\n        return str(l.name) ? (str(l.symbol) ? esc(str(l.symbol)) + \u0027 \u0027 : \u0027\u0027) + \u0027\u003cb\u003e\u0027 + esc(str(l.name)) + \u0027\u003c/b\u003e\u0027 + (tail.length ? \u0027 · \u0027 + tail.join(\u0027 · \u0027) : \u0027\u0027) : \u0027\u0027; }\n      default: return t ? esc(t) : \u0027\u0027;\n    }\n  }\n  // Zitat-Bloecke zeigt Telegram als eigenen Block mit Abstand: davor und danach ein Zeilenumbruch, sonst zwei (Absatz).\n  function join(lines) {\n    const parts = [];\n    for (const l of lines) {\n      const s = seg(l);\n      if (!s) continue;\n      const k = String(l.kind || \u0027text\u0027);\n      const prev = parts.length ? parts[parts.length - 1] : null;\n      if (prev \u0026\u0026 k === \u0027quote\u0027 \u0026\u0026 prev.k === \u0027quote\u0027) { prev.s += \u0027\\n\u0027 + s; continue; }\n      if (prev \u0026\u0026 k === \u0027row\u0027 \u0026\u0026 prev.k === \u0027row\u0027) { prev.s += \u0027\\n\u0027 + s; continue; }\n      if (prev \u0026\u0026 k === \u0027item\u0027 \u0026\u0026 (prev.k === \u0027item\u0027 || prev.k === \u0027label\u0027)) { prev.s += \u0027\\n\u0027 + s; prev.k = \u0027item\u0027; continue; }\n      parts.push({ k, s });\n    }\n    let out = \u0027\u0027;\n    parts.forEach((p, i) =\u003e {\n      const s = p.k === \u0027quote\u0027 ? \u0027\u003cblockquote\u003e\u0027 + p.s + \u0027\u003c/blockquote\u003e\u0027 : p.s;\n      if (i === 0) { out = s; return; }\n      const near = BLOCK[p.k] || BLOCK[parts[i - 1].k];\n      out += (near ? \u0027\\n\u0027 : \u0027\\n\\n\u0027) + s;\n    });\n    return out;\n  }\n  function html(card) {\n    let lines = ((card \u0026\u0026 Array.isArray(card.lines)) ? card.lines : []).filter((l) =\u003e l \u0026\u0026 typeof l === \u0027object\u0027).map((l) =\u003e Object.assign({}, l));\n    let out = join(lines);\n    for (let i = 0; i \u003c 20 \u0026\u0026 out.length \u003e LIMIT; i++) {\n      let best = -1; let len = 0;\n      lines.forEach((l, j) =\u003e { if ((l.kind === \u0027text\u0027 || l.kind === \u0027expand\u0027) \u0026\u0026 typeof l.text === \u0027string\u0027 \u0026\u0026 l.text.length \u003e len) { best = j; len = l.text.length; } });\n      if (best \u003c 0 || len \u003c 40) break;\n      const cut = Math.max(20, len - (out.length - LIMIT) - 20);\n      lines[best].text = lines[best].text.slice(0, cut).replace(/\\s+\\S*$/, \u0027\u0027) + \u0027 …\u0027;\n      out = join(lines);\n    }\n    while (out.length \u003e LIMIT \u0026\u0026 lines.length \u003e 1) { lines = lines.slice(0, -1); out = join(lines); }\n    return out.length \u003e LIMIT ? out.slice(0, LIMIT) : out;\n  }\n  const TAG = { bold: \u0027b\u0027, italic: \u0027i\u0027, underline: \u0027u\u0027, strikethrough: \u0027s\u0027, code: \u0027code\u0027, spoiler: \u0027tg-spoiler\u0027 };\n  function fromEntities(text, entities) {\n    const s = String(text || \u0027\u0027);\n    const ents = (Array.isArray(entities) ? entities : []).filter((e) =\u003e e \u0026\u0026 Number.isInteger(e.offset) \u0026\u0026 Number.isInteger(e.length) \u0026\u0026 e.length \u003e 0);\n    const open = {}; const close = {};\n    ents.forEach((e, i) =\u003e {\n      let o = \u0027\u0027; let c = \u0027\u0027;\n      if (TAG[e.type]) { o = \u0027\u003c\u0027 + TAG[e.type] + \u0027\u003e\u0027; c = \u0027\u003c/\u0027 + TAG[e.type] + \u0027\u003e\u0027; }\n      else if (e.type === \u0027blockquote\u0027) { o = \u0027\u003cblockquote\u003e\u0027; c = \u0027\u003c/blockquote\u003e\u0027; }\n      else if (e.type === \u0027expandable_blockquote\u0027) { o = \u0027\u003cblockquote expandable\u003e\u0027; c = \u0027\u003c/blockquote\u003e\u0027; }\n      else return;\n      (open[e.offset] = open[e.offset] || []).push({ i, len: e.length, o });\n      (close[e.offset + e.length] = close[e.offset + e.length] || []).push({ i, len: e.length, c });\n    });\n    let out = \u0027\u0027;\n    for (let p = 0; p \u003c= s.length; p++) {\n      if (close[p]) out += close[p].sort((a, b) =\u003e a.len - b.len).map((x) =\u003e x.c).join(\u0027\u0027);\n      if (open[p]) out += open[p].sort((a, b) =\u003e b.len - a.len).map((x) =\u003e x.o).join(\u0027\u0027);\n      if (p \u003c s.length) out += esc(s[p]);\n    }\n    return out;\n  }\n  return { html, fromEntities, esc };\n}\nconst S = $(\u0027Start\u0027).first().json;\nconst parse = (s, d) =\u003e { try { return s ? JSON.parse(s) : d; } catch (e) { return d; } };\nconst r = parse($json.r, {}) || {};\nconst C = cardRender();\n// Antwort-Knoepfe (core.fn_create_choice_prompt) haengen an der Antwort des Beraters selbst; sonst die faellige Karte.\nconst ch = parse(S.choice_json, null);\nlet send = null;\nif (ch \u0026\u0026 ch.prompt_id \u0026\u0026 String(ch.text || \u0027\u0027).trim()) send = { id: ch.prompt_id, html: C.esc(String(ch.text).trim()), rows: ch.buttons };\nelse if (r.send === true \u0026\u0026 r.prompt_id \u0026\u0026 r.card) send = { id: r.prompt_id, html: C.html(r.card), rows: r.buttons };\n// Die n8n-Tastatur hat feste Plaetze: erlaubt sind 1-3 Knoepfe in einer Reihe oder 1-3 Reihen mit je einem Knopf;\n// jede andere Form wird zu einem Knopf je Reihe (hoechstens drei).\nlet rows = (send \u0026\u0026 Array.isArray(send.rows)) ? send.rows.filter((x) =\u003e Array.isArray(x) \u0026\u0026 x.length) : [];\nlet shape = rows.map((x) =\u003e x.length).join(\u0027+\u0027);\nif (rows.length \u0026\u0026 ![\u00271\u0027, \u00272\u0027, \u00273\u0027, \u00271+1\u0027, \u00271+1+1\u0027].includes(shape)) { rows = rows.flat().slice(0, 3).map((b) =\u003e [b]); shape = rows.map((x) =\u003e x.length).join(\u0027+\u0027); }\nconst buttons = rows.flat().map((b) =\u003e ({ text: String((b \u0026\u0026 b.text) || \u0027?\u0027), data: String((b \u0026\u0026 b.data) || \u0027\u0027).slice(0, 64) }));\nconst note = String(S.note_text || \u0027\u0027).trim();\n// Veraltete Knoepfe: Text-Nachricht neu zeichnen, Foto ueber seine Bildunterschrift (photo, caption aus der DB).\nconst stale = (Array.isArray(r.stale) ? r.stale : []).filter((x) =\u003e x \u0026\u0026 x.message_id \u0026\u0026 (x.photo ? x.caption : x.card))\n  .map((x) =\u003e ({ message_id: String(x.message_id), photo: !!x.photo, html: x.photo ? C.esc(String(x.caption)) : C.html(x.card) }));\n// Frage mit Bild (core.fn_render_prompt picture): Antwort-Knoepfe zu zweit je Reihe (Relay: hoechstens 4 Reihen zu 2), dazu\n// Als-Text-zeigen und ggf. Abschalten; passt das nicht, bleibt es bei der Text-Fassung.\nlet pic = null;\nif (send \u0026\u0026 !ch \u0026\u0026 r.picture \u0026\u0026 r.picture.template \u0026\u0026 r.picture.data) {\n  const prow = [];\n  for (let i = 0; i \u003c buttons.length; i += 2) prow.push(buttons.slice(i, i + 2));\n  const extra = (Array.isArray(r.picture.buttons_extra) ? r.picture.buttons_extra : []).filter((x) =\u003e Array.isArray(x) \u0026\u0026 x.length);\n  const rows2 = prow.concat(extra.map((x) =\u003e x.map((b) =\u003e ({ text: String(b.text || \u0027?\u0027), data: String(b.data || \u0027\u0027).slice(0, 64) }))));\n  if (rows2.length \u003c= 4) pic = { template: String(r.picture.template), lang: String(r.picture.lang || \u0027en\u0027), data: r.picture.data,\n                                 caption: String(r.picture.caption || \u0027\u0027), rows: rows2 };\n}\nreturn { json: {\n  chat_id: String(S.chat_id || \u0027\u0027), note_html: note ? C.esc(note) : \u0027\u0027,\n  send: !!send, id: send ? send.id : null, html: send ? send.html : \u0027\u0027, shape: send ? shape : \u0027\u0027, buttons, stale, pic\n} };"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -178,6 +178,182 @@
                                    ],
                       "id":  "b390e342-d42c-519f-ab9d-d09753b6e7b6",
                       "name":  "Send?"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "01a85227-3c78-5560-8152-55b3992a3ba7",
+                                                                                   "leftValue":  "={{ !!$(\u0027Build prompt\u0027).first().json.pic }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       560,
+                                       -700
+                                   ],
+                      "id":  "740b8175-6c35-5aae-94c2-ee53a073f99e",
+                      "name":  "Picture?"
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "executeQuery",
+                                         "query":  "=SELECT core.fn_config_require(\u0027core\u0027, \u0027cards\u0027, \u0027theme\u0027) AS theme, core.fn_config_require(\u0027core\u0027, \u0027cards\u0027, \u0027paint_budget_ms\u0027) AS budget_ms;",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.postgres",
+                      "typeVersion":  2.6,
+                      "position":  [
+                                       700,
+                                       -820
+                                   ],
+                      "id":  "32f7810c-9aa0-54d8-be95-bcb243ba4b1d",
+                      "name":  "Read cards config",
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "postgres":  {
+                                                           "id":  "__CRED_POSTGRES_WRITE__",
+                                                           "name":  "Postgres account"
+                                                       }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "mode":  "runOnceForAllItems",
+                                         "jsCode":  "const R = $(\u0027Read cards config\u0027).first().json;\nconst P = $(\u0027Build prompt\u0027).first().json.pic || {};\nlet png = null;\nif (!R.error \u0026\u0026 R.theme \u0026\u0026 Number(R.budget_ms) \u003e 0) {\n  try {\n    const res = await this.helpers.httpRequest({ method: \u0027POST\u0027, url: \u0027http://127.0.0.1:8085/render\u0027, timeout: Math.max(1, Math.round(Number(R.budget_ms))),\n      headers: { \u0027content-type\u0027: \u0027application/json\u0027 }, json: false, encoding: \u0027arraybuffer\u0027, returnFullResponse: true, ignoreHttpStatusErrors: true,\n      body: JSON.stringify({ template: P.template, theme: R.theme === \u0027dark\u0027 ? \u0027dark\u0027 : \u0027light\u0027, lang: P.lang || \u0027en\u0027, data: P.data }) });\n    if (res.statusCode === 200) png = Buffer.from(res.body).toString(\u0027base64\u0027);\n  } catch (e) { png = null; }\n}\nreturn [{ json: { png } }];"
+                                     },
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       880,
+                                       -820
+                                   ],
+                      "id":  "1b669550-80f1-5c41-9b72-3e1c79ecc39c",
+                      "name":  "Paint picture"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "d229763d-cbde-570f-96bc-0c2131da6d27",
+                                                                                   "leftValue":  "={{ !!$json.png }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       1060,
+                                       -820
+                                   ],
+                      "id":  "4da9d6a2-2bda-576b-850b-3d00527bd9ff",
+                      "name":  "Painted?"
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://127.0.0.1:8090/__telegram/sendPhoto",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify(({ chat_id: String($(\u0027Build prompt\u0027).first().json.chat_id), photo: $json.png, caption: String($(\u0027Build prompt\u0027).first().json.pic.caption || \u0027\u0027).replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027), buttons: ($(\u0027Build prompt\u0027).first().json.pic.rows) || null })) }}",
+                                         "options":  {
+                                                         "timeout":  17000,
+                                                         "response":  {
+                                                                          "response":  {
+                                                                                           "fullResponse":  true,
+                                                                                           "neverError":  true,
+                                                                                           "responseFormat":  "json"
+                                                                                       }
+                                                                      }
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4.2,
+                      "position":  [
+                                       1240,
+                                       -900
+                                   ],
+                      "id":  "0681efc4-7b96-5bba-b6b1-d7d8b416c365",
+                      "name":  "Send photo",
+                      "onError":  "continueErrorOutput",
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "__CRED_TELEGRAM_RELAY__",
+                                                                 "name":  "Telegram relay (gateway)"
+                                                             }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "861364ad-981b-51dc-bdc9-9c391aefcd6b",
+                                                                                   "leftValue":  "={{ (Number($json.statusCode) \u003e= 400 \u0026\u0026 Number($json.statusCode) \u003c 500) || /^upstream_4\\d\\d$/.test(String(($json.body || {}).code || \"\")) }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       1420,
+                                       -900
+                                   ],
+                      "id":  "931d1236-ee19-54c5-a9f4-690487725bb0",
+                      "name":  "Photo rejected?"
                   },
                   {
                       "parameters":  {
@@ -630,13 +806,13 @@
                                          "operation":  "executeQuery",
                                          "query":  "=SELECT core.fn_chat_prompt_sent($1::jsonb) AS r, NULLIF(($1::jsonb)-\u003e\u003e\u0027message_id\u0027, \u0027\u0027) AS message_id;",
                                          "options":  {
-                                                         "queryReplacement":  "={{ JSON.stringify({ prompt_id: String($(\u0027Build prompt\u0027).first().json.id), message_id: String((($json.result) || {}).message_id || \u0027\u0027) }) }}"
+                                                         "queryReplacement":  "={{ JSON.stringify({ prompt_id: String($(\u0027Build prompt\u0027).first().json.id), message_id: String((($json.result) || {}).message_id || ((($json.body) || {}).result || {}).message_id || \u0027\u0027), photo: String(!!($json.body \u0026\u0026 $json.statusCode)) }) }}"
                                                      }
                                      },
                       "type":  "n8n-nodes-base.postgres",
                       "typeVersion":  2.6,
                       "position":  [
-                                       1100,
+                                       1600,
                                        -120
                                    ],
                       "id":  "8471557c-048e-5435-90f1-b31d4adfebce",
@@ -698,6 +874,40 @@
                   },
                   {
                       "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "f4ede1bd-006e-5d9b-95dd-d8e6dab4ce96",
+                                                                                   "leftValue":  "={{ $json.photo === true }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       1760,
+                                       -120
+                                   ],
+                      "id":  "ccb3b625-ffb2-5603-8269-50ed89db6008",
+                      "name":  "Stale photo?"
+                  },
+                  {
+                      "parameters":  {
                                          "resource":  "message",
                                          "operation":  "editMessageText",
                                          "messageType":  "message",
@@ -712,8 +922,8 @@
                       "type":  "n8n-nodes-base.telegram",
                       "typeVersion":  1.2,
                       "position":  [
-                                       1760,
-                                       -120
+                                       1980,
+                                       -40
                                    ],
                       "id":  "190d2b9d-0e69-5105-b333-b0122825fba7",
                       "name":  "Clear stale buttons",
@@ -726,6 +936,42 @@
                                                               "id":  "__CRED_TELEGRAM__",
                                                               "name":  "Telegram account"
                                                           }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://127.0.0.1:8090/__telegram/editMessageCaption",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify(({ chat_id: String($(\u0027Build prompt\u0027).first().json.chat_id), message_id: Number($json.message_id), caption: String($json.html || \u0027\u0027) })) }}",
+                                         "options":  {
+                                                         "timeout":  5000,
+                                                         "response":  {
+                                                                          "response":  {
+                                                                                           "fullResponse":  true,
+                                                                                           "neverError":  true,
+                                                                                           "responseFormat":  "json"
+                                                                                       }
+                                                                      }
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4.2,
+                      "position":  [
+                                       1980,
+                                       -200
+                                   ],
+                      "id":  "6c603ec3-410c-5d05-84f0-e25ff4b34698",
+                      "name":  "Clear stale photo buttons",
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "__CRED_TELEGRAM_RELAY__",
+                                                                 "name":  "Telegram relay (gateway)"
+                                                             }
                                       }
                   },
                   {
@@ -747,7 +993,7 @@
                       "type":  "n8n-nodes-base.set",
                       "typeVersion":  3.4,
                       "position":  [
-                                       1980,
+                                       2200,
                                        0
                                    ],
                       "id":  "3ae15e4d-e9f0-548b-a0dc-81f6c2ff5755",
@@ -769,6 +1015,22 @@
                                    ],
                       "id":  "ed74ee7a-8549-5450-b5b5-c63b265e484b",
                       "name":  "Überblick"
+                  },
+                  {
+                      "parameters":  {
+                                         "content":  "## DB-Automatik\n**Bild statt Text, Text als Ersatz**\n\nTrägt die Karte ein Bild (card.picture, core.fn_render_prompt: Vorlage, gerenderte Daten, eine Zeile, Knöpfe Als Text zeigen und Abschalten): Read cards config -\u003e Paint picture (Bild-Maler 127.0.0.1:8085, Budget cards.paint_budget_ms) -\u003e Send photo (geschützt über das Telegram-Relay, Antwort-Knöpfe zu zweit je Reihe, höchstens 4 Reihen). Kein Bild (Maler fehlt, Zeitlimit, Einstellung fehlt), keine Antwort des Gateways oder sicher abgelehnt (Photo rejected?) -\u003e Buttons (Text-Fassung); ein unklarer Ausgang (5xx/504) sendet keinen Text, damit nie beides im Chat steht. Record message merkt message_id und photo (core.fn_chat_prompt_sent): Knopf-Ausgang und veraltete Knöpfe nehmen dann die Bildunterschrift (Stale photo? -\u003e Clear stale photo buttons, Relay editMessageCaption). Als Text zeigen (q:\u003cid\u003e:text) kommt mit send_next = text zurück (text_only): dieselbe offene Frage ohne Bild.",
+                                         "height":  420,
+                                         "width":  420,
+                                         "color":  4
+                                     },
+                      "type":  "n8n-nodes-base.stickyNote",
+                      "typeVersion":  1,
+                      "position":  [
+                                       560,
+                                       -1120
+                                   ],
+                      "id":  "a43a27bd-2e05-5e6b-a4a0-2b62fe22eeb0",
+                      "name":  "Frage mit Bild"
                   }
               ],
     "connections":  {
@@ -839,7 +1101,7 @@
                                                    [
                                                        {
                                                            "index":  0,
-                                                           "node":  "Buttons",
+                                                           "node":  "Picture?",
                                                            "type":  "main"
                                                        }
                                                    ],
@@ -852,6 +1114,100 @@
                                                    ]
                                                ]
                                   },
+                        "Picture?":  {
+                                         "main":  [
+                                                      [
+                                                          {
+                                                              "index":  0,
+                                                              "node":  "Read cards config",
+                                                              "type":  "main"
+                                                          }
+                                                      ],
+                                                      [
+                                                          {
+                                                              "index":  0,
+                                                              "node":  "Buttons",
+                                                              "type":  "main"
+                                                          }
+                                                      ]
+                                                  ]
+                                     },
+                        "Read cards config":  {
+                                                  "main":  [
+                                                               [
+                                                                   {
+                                                                       "index":  0,
+                                                                       "node":  "Paint picture",
+                                                                       "type":  "main"
+                                                                   }
+                                                               ]
+                                                           ]
+                                              },
+                        "Paint picture":  {
+                                              "main":  [
+                                                           [
+                                                               {
+                                                                   "index":  0,
+                                                                   "node":  "Painted?",
+                                                                   "type":  "main"
+                                                               }
+                                                           ]
+                                                       ]
+                                          },
+                        "Painted?":  {
+                                         "main":  [
+                                                      [
+                                                          {
+                                                              "index":  0,
+                                                              "node":  "Send photo",
+                                                              "type":  "main"
+                                                          }
+                                                      ],
+                                                      [
+                                                          {
+                                                              "index":  0,
+                                                              "node":  "Buttons",
+                                                              "type":  "main"
+                                                          }
+                                                      ]
+                                                  ]
+                                     },
+                        "Send photo":  {
+                                           "main":  [
+                                                        [
+                                                            {
+                                                                "index":  0,
+                                                                "node":  "Photo rejected?",
+                                                                "type":  "main"
+                                                            }
+                                                        ],
+                                                        [
+                                                            {
+                                                                "index":  0,
+                                                                "node":  "Buttons",
+                                                                "type":  "main"
+                                                            }
+                                                        ]
+                                                    ]
+                                       },
+                        "Photo rejected?":  {
+                                                "main":  [
+                                                             [
+                                                                 {
+                                                                     "index":  0,
+                                                                     "node":  "Buttons",
+                                                                     "type":  "main"
+                                                                 }
+                                                             ],
+                                                             [
+                                                                 {
+                                                                     "index":  0,
+                                                                     "node":  "Record message",
+                                                                     "type":  "main"
+                                                                 }
+                                                             ]
+                                                         ]
+                                            },
                         "Buttons":  {
                                         "main":  [
                                                      [
@@ -932,12 +1288,30 @@
                                                          [
                                                              {
                                                                  "index":  0,
-                                                                 "node":  "Clear stale buttons",
+                                                                 "node":  "Stale photo?",
                                                                  "type":  "main"
                                                              }
                                                          ]
                                                      ]
                                         },
+                        "Stale photo?":  {
+                                             "main":  [
+                                                          [
+                                                              {
+                                                                  "index":  0,
+                                                                  "node":  "Clear stale photo buttons",
+                                                                  "type":  "main"
+                                                              }
+                                                          ],
+                                                          [
+                                                              {
+                                                                  "index":  0,
+                                                                  "node":  "Clear stale buttons",
+                                                                  "type":  "main"
+                                                              }
+                                                          ]
+                                                      ]
+                                         },
                         "Clear stale buttons":  {
                                                     "main":  [
                                                                  [
@@ -949,6 +1323,17 @@
                                                                  ]
                                                              ]
                                                 },
+                        "Clear stale photo buttons":  {
+                                                          "main":  [
+                                                                       [
+                                                                           {
+                                                                               "index":  0,
+                                                                               "node":  "Result",
+                                                                               "type":  "main"
+                                                                           }
+                                                                       ]
+                                                                   ]
+                                                      },
                         "Send card 1":  {
                                             "main":  [
                                                          [

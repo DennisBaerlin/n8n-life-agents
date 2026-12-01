@@ -32,7 +32,9 @@ SELECT f.account_id,
        (j.fu->'drawdown'->>'last_date')::date AS drawdown_last_date,
        (j.fu->'drawdown'->>'monthly')::numeric AS drawdown_monthly,
        t.name                                   AS drawdown_to_account,
-       (j.fu->>'inflow_ends')::date            AS inflow_ends
+       (j.fu->>'inflow_ends')::date            AS inflow_ends,
+       finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label,
+       finance.fn_account_label(t.emoji, t.account_type, t.name) AS drawdown_to_account_label
 FROM (SELECT account_id, array_agg(DISTINCT kind ORDER BY kind) AS roles
       FROM finance.fn_funding_accounts()
       GROUP BY account_id) f

@@ -2,7 +2,8 @@
 -- finance.fn_loan_runoff_message (READ, STABLE) -- die Nachricht „Kredit bald abbezahlt“ als fertiger Text
 --   Die eine Adresse fuer den Wortlaut: der Cron agent.finance.cron_remind_loan_end sendet ihn, der Knopf
 --   „Als Text zeigen“ der Bildkarte holt ihn spaeter frisch. Zahlen aus fn_loan_runoff, Texte aus dem Katalog
---   (finance.dialog.loan_end_*) ueber core.fn_ui_text in p.lang; das LLM rechnet nichts.
+--   (finance.dialog.loan_end_*) ueber core.fn_ui_text in p.lang; das LLM rechnet nichts. Der Kredit steht mit dem Zeichen
+--   seines Kreditkontos (wie finance.loan_overview.label).
 --   Aufbau: Volltilgung = Satz bald abbezahlt, offene Raten mit Datum der letzten (Betrag nur, wenn sie deutlich kleiner
 --   ist), Kaestchen-Reihe (nur wenn fn_loan_runoff eine liefert), Rate faellt weg ab Monat; groessere letzte Rate =
 --   Satz bald abbezahlt mit Betrag, Geld-Zeile (reicht / fehlt / alles verplant; entfaellt ohne Kurs), Rate faellt weg.
@@ -36,6 +37,7 @@ DECLARE
     v_key   text;
     v_note  jsonb;
     v_dates jsonb;
+    v_name  jsonb;   -- Kredit mit Zeichen seines Kreditkontos (wie loan_overview.label)
 BEGIN
     v_dates := core.fn_resolve_input_dates(p, ARRAY['on']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
@@ -45,6 +47,8 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason',
             CASE WHEN EXISTS (SELECT 1 FROM finance.loans WHERE id = v_id) THEN 'not_ending' ELSE 'not_found' END);
     END IF;
+    v_name  := COALESCE((SELECT to_jsonb(finance.fn_account_label(la.emoji, la.account_type, l.name))
+                           FROM finance.loans l JOIN finance.accounts la ON la.id = l.loan_account_id WHERE l.id = v_id), r->'name');
     v_final := r->>'end_kind' = 'final';
     v_cur   := r->>'currency';
     v_lend  := CASE WHEN r->>'lender' IS NOT NULL
@@ -53,7 +57,7 @@ BEGIN
     v_date  := jsonb_build_object('kind', 'date', 'value', r->'last_due');
     IF v_final THEN
         v_tpls := v_tpls || jsonb_build_object('kind', 'tpl', 'value', 'finance.dialog.loan_end_title_final', 'params', jsonb_build_object(
-            'name', r->'name', 'lender', v_lend, 'date', v_date,
+            'name', v_name, 'lender', v_lend, 'date', v_date,
             'amount', jsonb_build_object('kind', 'money', 'value', r->'last_amount', 'currency', v_cur)));
         IF r->>'free_eur' IS NOT NULL THEN
             v_free := (r->>'free_eur')::numeric;
@@ -70,7 +74,7 @@ BEGIN
     ELSE
         v_n := (r->>'remaining')::int;
         v_tpls := v_tpls || jsonb_build_object('kind', 'tpl', 'value', 'finance.dialog.loan_end_title_full', 'params', jsonb_build_object(
-            'name', r->'name', 'lender', v_lend));
+            'name', v_name, 'lender', v_lend));
         v_tpls := v_tpls || jsonb_build_object('kind', 'tpl',
             'value', CASE WHEN v_n = 1 THEN 'finance.dialog.loan_end_rate_one' ELSE 'finance.dialog.loan_end_rates' END,
             'params', jsonb_build_object('count', v_n, 'date', v_date,

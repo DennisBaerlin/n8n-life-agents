@@ -8,7 +8,7 @@ function Build-BookDividend {
     $trig = Build-Trigger @('isin','symbol','depot_name','amount','transaction_date')
 
     $resDepot = Build-Pg 'Resolve Depot' @(220, 0) `
-        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_account((`$1::jsonb)->>'depot_name', ARRAY['stocks_depot','crypto_depot']);" `
+        "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account((`$1::jsonb)->>'depot_name', ARRAY['stocks_depot','crypto_depot']);" `
         ([ordered]@{ depot_name = '$(''Start'').item.json.depot_name' })
 
     $ifDepot = Build-If 'Depot unique?' @(440, 0) "={{ `$json.hit_count }}" '1' 'equals' 'number'
@@ -48,7 +48,7 @@ function Build-BookDividend {
     $S = "`$('Start').item.json"
     $summary = New-HitlSummary -Pos @(1980, 0) -Title 'finance.hitl.book_dividend' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.security'            "($S.isin || $S.symbol)")
-        (New-HitlLine 'finance.label.depot'               "$S.depot_name")
+        (New-HitlLine 'finance.label.depot'               "`$('Resolve Depot').item.json.label")
         (New-HitlLine 'finance.label.amount_net_of_tax'   "$S.amount" -Kind money -Currency "`$('Get Settlement Account').item.json.settlement_currency")
         (New-HitlLine 'core.label.date'                   "`$('Dry run').item.json.r.effective.transaction_date" -Kind date)   # DB-Default heute (Probelauf)
     )

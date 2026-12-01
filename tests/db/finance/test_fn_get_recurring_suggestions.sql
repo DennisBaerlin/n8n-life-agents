@@ -205,7 +205,7 @@ BEGIN
         RAISE EXCEPTION 'FAIL [S10-S14 kein Vorschlag]: %', v_res->'suggestions';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res->'known_elsewhere') e
-                   WHERE e->>'name' = 'Zeitung Test Verlag' AND e->>'account_name' = '__t_rs_lindenbank__') THEN
+                   WHERE e->>'name' = 'Zeitung Test Verlag' AND e->>'account_name' = finance.fn_account_label_by_name('__t_rs_lindenbank__')) THEN   -- Konto mit Zeichen
         RAISE EXCEPTION 'FAIL [S14 known_elsewhere]: %', v_res->'known_elsewhere';
     END IF;
     -- S15 beendeter Dauerauftrag zaehlt nicht

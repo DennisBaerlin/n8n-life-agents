@@ -349,7 +349,13 @@ function Test-RawMoneyDate([string]$Text) {
 
 $ORCH_ID = 'A6iPk9ezRzKzLbTj'
 $vChatCond = @(); $vChatExpr = @(); $vExprProto = @(); $vCodeShape = @(); $vSrcBind = @(); $vWebhookPath = @()
-$vTgAttr = @(); $vTgRetry = @(); $vTgEscape = @(); $vConnRef = @(); $vConnShape = @(); $vCronTestRun = @(); $vTgFmt = @(); $vNoSticky = @(); $vTgApprover = @(); $vStaleTap = @(); $vHitlStruct = @(); $vUmlaut = @(); $vTgWaitLimit = @(); $vTgEmptyParse = @(); $vTgPhotoProtect = @()
+$vTgAttr = @(); $vTgRetry = @(); $vTgEscape = @(); $vConnRef = @(); $vConnShape = @(); $vCronTestRun = @(); $vTgFmt = @(); $vNoSticky = @(); $vTgApprover = @(); $vStaleTap = @(); $vHitlStruct = @(); $vUmlaut = @(); $vTgWaitLimit = @(); $vTgEmptyParse = @(); $vTgPhotoProtect = @(); $vTgCaptionEdit = @()
+# Bildunterschrift bearbeiten (Relay editMessageCaption) nur in den Workflows der offenen Frage mit Bild: der Knopf-Ausgang und der
+# Versand mit veralteten Knoepfen; die uebrigen Bild-Karten bleiben nach einem Tipp bewusst unveraendert (Owner-Entscheid).
+$CaptionEditWorkflows = @('core.sub_mark_tapped', 'core.sub_send_chat_prompt')
+function Test-CaptionEditViolation([string]$WfName, $Node) {
+    return ($Node.type -eq 'n8n-nodes-base.httpRequest' -and "$($Node.parameters.url)" -match '/__telegram/editMessageCaption' -and $CaptionEditWorkflows -notcontains $WfName)
+}
 # Ausnahmen vom Stale-Tap-Guard (10), je mit Grund:
 $staleTapExempt = Get-LintAllowNames 'workflow_lint' 'staleTapExempt'
 
@@ -428,6 +434,8 @@ foreach ($wfFile in (Get-AllWfFiles)) {
             "$($n.parameters.jsCode)" -match 'return\s*\[') {
             $vCodeShape += "$($w.name) :: $($n.name)"
         }
+
+        if (Test-CaptionEditViolation $w.name $n) { $vTgCaptionEdit += "$($w.name) :: $($n.name)" }
 
         # (6) Telegram-Sends: appendAttribution=false (sendAndWait: options, sonst additionalFields)
         #     + retryOnFail; (7) dynamischer Text/Message escapt Markdown-Entities (oder Allowlist).
@@ -577,6 +585,10 @@ Check 'Telegram: Bestaetigen im Chat nur mit approverIds (nie leer, kein .item)'
 Check 'Telegram: mehrere Chat-Fragen je Workflow nur mit Doppel-Tipp-Schutz (tap check)' { $vStaleTap.Count -eq 0 }
 Check 'Telegram: sendAndWait-Wartegrenze unter options (top-level limitWaitTime wird ignoriert)' { $vTgWaitLimit.Count -eq 0 }
 Check 'Telegram: kein nativer sendPhoto (verwirft protect_content; Fotos nur ueber New-TelegramSendPhotoNode/Gateway)' { $vTgPhotoProtect.Count -eq 0 }
+# Gegenprobe: ein Caption-Edit ausserhalb der erlaubten Workflows muss auffallen, innerhalb nicht
+$capNode = [pscustomobject]@{ type = 'n8n-nodes-base.httpRequest'; parameters = [pscustomobject]@{ url = 'http://127.0.0.1:8090/__telegram/editMessageCaption' } }
+if (-not (Test-CaptionEditViolation 'agent.tool_show_list' $capNode) -or (Test-CaptionEditViolation 'core.sub_mark_tapped' $capNode)) { $vTgCaptionEdit += 'SELBST-ASSERT: Pruefung editMessageCaption ist defekt' }
+Check 'Telegram: Bildunterschrift nur in der offenen Frage mit Bild bearbeiten (editMessageCaption nur core.sub_mark_tapped/core.sub_send_chat_prompt)' { $vTgCaptionEdit.Count -eq 0 }
 Check "Telegram: kein leeres parse_mode (n8n macht daraus 'Markdown'; Plain = HTML + Escape)" { $vTgEmptyParse.Count -eq 0 }
 Check 'Connections: jede Quelle/jedes Ziel referenziert einen Node'     { $vConnRef.Count -eq 0 }
 Check 'Connections: main = Array von Arrays (n8n-Import-Form)'           { $vConnShape.Count -eq 0 }

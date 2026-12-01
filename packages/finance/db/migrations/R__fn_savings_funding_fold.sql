@@ -91,7 +91,8 @@ BEGIN
         -- jedem neuen Dauerauftrag eine gedeckt-Zeile zum Absender-Girokonto auf der Karte
         CONTINUE WHEN v_state = 'ok' AND NOT p_ask AND NOT (v_id = ANY (COALESCE(p_report_ok, '{}')));
 
-        SELECT a.name INTO v_name FROM finance.accounts a WHERE a.id = v_id;
+        -- Anzeige des Kontos in Karte und Note: mit Zeichen (fn_account_label)
+        SELECT finance.fn_account_label(a.emoji, a.account_type, a.name) INTO v_name FROM finance.accounts a WHERE a.id = v_id;
         v_cur   := v_f->>'currency';
         v_in    := (v_f->>'monthly_in')::numeric;
         v_out   := -(v_f->>'monthly_out')::numeric;

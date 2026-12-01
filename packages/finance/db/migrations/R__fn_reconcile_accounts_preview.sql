@@ -7,7 +7,7 @@
 --   Eingabe jsonb: { accounts: [{account_name, confirmed_balance, reconciliation_date?, notes? (ignoriert)}, ...] }
 --   Rueckgabe:
 --     - bei 0/>1 Treffer oder leerer Liste: { ok:false, reason, candidates? }  (Tool -> Build-ToolError)
---     - sonst: { ok:true, n, rows:[{account_id, name, currency, db_balance, confirmed, diff, reconciliation_date
+--     - sonst: { ok:true, n, rows:[{account_id, name, label (mit Konto-Zeichen), currency, db_balance, confirmed, diff, reconciliation_date
 --       (aufgeloester Stichtag; relativ wie "yesterday" erlaubt, core.fn_resolve_input_dates), skip_count, skip_until}] }
 --       skip_until = spaeteste Faelligkeit der Termine, die der Abgleich als erledigt markiert (null ohne)
 --       Feldnamen vs. fn_reconcile_accounts: name = account_name, db_balance = db_balance_before, confirmed =
@@ -86,6 +86,7 @@ BEGIN
         v_rows := v_rows || jsonb_build_array(jsonb_build_object(
             'account_id', v_id,
             'name',       v_acct->>'account_name',
+            'label',      finance.fn_account_label_of(v_id),
             'currency',   v_cur,
             'db_balance', v_bal,
             'confirmed',  v_conf,

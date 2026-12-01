@@ -20,7 +20,7 @@ function Build-SetRecurringPayment {
         "=Recurring payment '{{ `$('Start').item.json.payment_name }}' resolves to {{ `$('Resolve Payment').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Payment').item.json.candidates) }}. Ask the user which exact entry (by valid_from / status)."
 
     $readCur = Build-Pg 'Read Current' @(660, 0) `
-        "=SELECT rp.amount, rp.valid_from, rp.status::text AS status, a.currency, a.name AS account_name FROM finance.recurring_payments rp JOIN finance.accounts a ON a.id = rp.account_id WHERE rp.id = ((`$1::jsonb)->>'id')::int;" `
+        "=SELECT rp.amount, rp.valid_from, rp.status::text AS status, a.currency, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label FROM finance.recurring_payments rp JOIN finance.accounts a ON a.id = rp.account_id WHERE rp.id = ((`$1::jsonb)->>'id')::int;" `
         ([ordered]@{ id = '$(''Resolve Payment'').item.json.id' })
 
     # Im Write fuehrt ein neuer Betrag zum Validity-Split, alles andere aendert in place.
@@ -73,7 +73,7 @@ function Build-SetRecurringPayment {
         (New-HitlLine 'finance.label.effective_from' $firstDue -Kind date -If "$domDue && !$S.amount")
         (New-HitlLine 'core.label.note'          "$S.notes" -If "$S.notes")
         (New-HitlNote -Key 'finance.note.until_free_money' -If $free -Params @{
-            account = "$R.account_name"
+            account = "$R.account_label"
             free    = (New-HitlValue -Kind money -Value "`$('Dry run').item.json.r.effective.free_after" -Currency "$R.currency") })   # 0 ist ein Wert: ohne || aus Get-DryEffectiveExpr
         # Schlusssatz je Ausfuehrung (genau einer): Bank-Dauerauftrag / ueberweist selbst / nicht bekannt (Geld-Konto ohne Angabe)
         (New-HitlNote -Key 'finance.note.until_free_money_bank'   -If "$free && $exec === 'bank'"   -Params @{ date = $lastDate })

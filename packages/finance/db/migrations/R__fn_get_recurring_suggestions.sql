@@ -39,7 +39,8 @@ BEGIN
     -- Spanne zwischen erster und letzter Buchung: ein echter 3-Monats-Export (1.8.-31.10.) hat Buchungen ab ~3.8. bis
     -- ~28.10. = 86 Tage -> Schwelle 75 Tage, sonst fordert der Agent im Kreis "mindestens 3 Monate"
     IF v_first IS NULL OR v_last - v_first < 75 THEN
-        RETURN jsonb_build_object('ok', true, 'account_name', v_acct.name, 'period_first', v_first, 'period_last', v_last,
+        RETURN jsonb_build_object('ok', true, 'account_name', v_acct.name, 'account_label', finance.fn_account_label(v_acct.emoji, v_acct.account_type, v_acct.name),
+            'period_first', v_first, 'period_last', v_last,
             'span_days', COALESCE(v_last - v_first, 0), 'hint', 'export_too_short',
             'reason', 'The export covers less than 3 months - ask for an export of the last 6 months (at least 3).',
             'suggestions', '[]'::jsonb, 'known_elsewhere', '[]'::jsonb);
@@ -49,7 +50,8 @@ BEGIN
     END IF;
     v_cand := finance.fn_get_recurring_candidates(jsonb_build_object('account_id', v_acct.id, 'mode', 'export',
                   'period_last', v_last, 'lines', v_load->'rows'));
-    RETURN jsonb_strip_nulls(jsonb_build_object('ok', true, 'account_name', v_acct.name, 'period_first', v_first,
+    RETURN jsonb_strip_nulls(jsonb_build_object('ok', true, 'account_name', v_acct.name, 'account_label', finance.fn_account_label(v_acct.emoji, v_acct.account_type, v_acct.name),
+               'period_first', v_first,
                'period_last', v_last, 'span_days', v_last - v_first, 'hint', v_hint,
                'account_id', CASE WHEN v_keep THEN v_acct.id END))
         || jsonb_build_object(

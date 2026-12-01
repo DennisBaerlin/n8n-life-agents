@@ -14,7 +14,8 @@
 --        Transaktion sichtbar -> der Trigger findet kein EXISTS mehr).
 --     2. agent.core_contexts — Instructions + facts-Sidecars + agent-Plan-Docs.
 --     3. core.context_validators + core.context_scopes + core.context_renderers + core.advisors +
---        core.cron_labels + core.callback_handlers + core.app_screens + core.chat_lists — vor dem (CLI-seitigen) DROP SCHEMA,
+--        core.cron_labels + core.callback_handlers + core.app_screens + core.chat_lists + core.prompt_kinds (samt ihrer
+--        offenen Fragen) — vor dem (CLI-seitigen) DROP SCHEMA,
 --        sonst zeigen validate_fn/render_fn/review_fn/handler_fn auf eine gedroppte fn (Orphan-Dispatch-Ziel
 --        in den generischen Core-Wrappern).
 --        Nicht core.ui_texts: der Textkatalog bildet die gebuendelten Dateien ab, unabhaengig vom Installationsstand
@@ -43,7 +44,7 @@
 --   SECURITY INVOKER: laeuft mit den Rechten des aufrufenden Superuser-CLI, kein DEFINER-Eskalations-
 --     Fenster (es loescht in core und agent, beide gehoeren dem Host). search_path=pg_catalog gepinnt.
 --   Rueckgabe: {ok:true, package, protected, contexts, validators, scopes, renderers, advisors, cron_labels,
---     callback_handlers, app_screens, chat_lists, monitor_triggers, advisor_plans, method_triggers, acquisition_methods, services, config,
+--     callback_handlers, app_screens, chat_lists, prompt_kinds (Arten; ihre offenen Fragen gehen mit), monitor_triggers, advisor_plans, method_triggers, acquisition_methods, services, config,
 --     schema_version} (Loesch-Counts).
 --   Atomar: RAISE -> Rollback (Trigger laufen in derselben Transaktion).
 -- ============================================================
@@ -65,6 +66,7 @@ DECLARE
     v_cbhandlers INT;
     v_appscreens INT;
     v_chatlists  INT;
+    v_promptkinds INT;
     v_triggers   INT;
     v_mtriggers  INT;
     v_methods    INT;
@@ -125,6 +127,11 @@ BEGIN
     -- core.chat_lists (Listen im Chat, §3.13): gleiche Begruendung wie callback_handlers.
     DELETE FROM core.chat_lists WHERE package = v_pkg;
     GET DIAGNOSTICS v_chatlists = ROW_COUNT;
+    -- core.prompt_kinds (offene Frage, Paket-Arten): erst die Fragen dieser Arten (agent.chat_prompts.kind zeigt ohne
+    -- CASCADE auf die Art), dann die Arten; sonst zeigte answer_fn auf eine gedroppte Paket-fn.
+    DELETE FROM agent.chat_prompts c USING core.prompt_kinds k WHERE k.kind = c.kind AND k.package = v_pkg;
+    DELETE FROM core.prompt_kinds WHERE package = v_pkg;
+    GET DIAGNOSTICS v_promptkinds = ROW_COUNT;
 
     -- 3b. Paket-besessene Monitor-Trigger (Host-Tabelle agent.monitor_triggers, von DROP SCHEMA <pkg>
     --     nicht erreicht). `AND origin='user'` ist Pflicht: ein origin='core'-Trigger loest den
@@ -177,6 +184,7 @@ BEGIN
         'callback_handlers', v_cbhandlers,
         'app_screens',      v_appscreens,
         'chat_lists',       v_chatlists,
+        'prompt_kinds',     v_promptkinds,
         'monitor_triggers', v_triggers,
         'advisor_plans',    v_plans,
         'method_triggers',  v_mtriggers,

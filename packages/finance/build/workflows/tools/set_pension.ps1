@@ -36,7 +36,7 @@ function Build-SetPension {
     # Abbuchungskonto nur fuer den ersten Beitrag einer Vorsorge ohne Beitrag (leer = kein Konto; ob es gebraucht wird,
     # entscheidet der Probelauf).
     $resAcc = Build-Pg 'Resolve Debit Account' @(1100, 600) `
-        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_account((`$1::jsonb)->>'debit_account_name');" `
+        "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account((`$1::jsonb)->>'debit_account_name');" `
         ([ordered]@{ debit_account_name = '$(''Start'').item.json.debit_account_name' })
     $ifAcc = Build-If 'Debit ok?' @(1320, 600) "={{ `$json.hit_count === 1 || !`$('Start').item.json.debit_account_name }}" 'true' 'equals' 'boolean'
     $errAcc = Build-ToolError 'Debit ambiguous' @(1540, 720) `
@@ -85,7 +85,7 @@ function Build-SetPension {
         (Get-FinanceRhythmLine -Label 'finance.label.payment_mode' -Interval "($S.schedule_interval || $R.schedule_interval)" -Unit "$S.schedule_unit" -If "$S.schedule_unit")
         (New-HitlLine 'finance.label.monthly_equivalent' "$D.monthly_contribution" -Kind money -EurByModel -If "($D.monthly_contribution && $D.monthly_contribution != $D.contribution_amount)")
         (New-HitlLine 'finance.label.effective_from' "$D.first_due" -Kind date -If "$D.contribution_amount" -OmitEmpty)
-        (New-HitlLine 'finance.label.debit_account' "$S.debit_account_name" -If "$S.debit_account_name")
+        (New-HitlLine 'finance.label.debit_account' "($S.debit_account_name ? `$('Resolve Debit Account').item.json.label : null)" -If "$S.debit_account_name")
         (New-HitlLine 'finance.label.value'         "'finance.tpl.change'" -Kind tpl -If "$S.current_value" -Params @{
             from = (New-HitlValue -Kind money -Value "$R.current_value" -EurByModel)
             to   = (New-HitlValue -Kind money -Value "$S.current_value" -EurByModel) })

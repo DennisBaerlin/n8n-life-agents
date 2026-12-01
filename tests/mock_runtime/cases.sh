@@ -2418,4 +2418,7 @@ rh_has RH.verbund-alt-kein-rueckweg "$RHG" 'KEIN RÜCKWEG'
 # ---------------------------------------------------------------------------- ZL: Zweitlauf ohne Aenderung (Seed-Fingerabdruck, Deploy ohne jq je Datei)
 . "$(dirname "${BASH_SOURCE[0]}")/zweitlauf_cases.sh"
 
+# ---------------------------------------------------------------------------- QS: stille Zeitgeber der Test-Installation
+. "$(dirname "${BASH_SOURCE[0]}")/quiet_schedule_cases.sh"
+
 exit "$fails"

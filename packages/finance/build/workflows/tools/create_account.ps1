@@ -23,7 +23,7 @@ function Build-CreateAccount {
     # ist nie leer (kein $1-Drop). Leeres Feld -> ->>'...' ist NULL -> fn liefert
     # hit_count=0 (= 'kein Verrechnungskonto'). provided?/INSERT lesen weiter den Start-Wert.
     $resSettle = Build-Pg 'Resolve Settlement' @(220, 0) `
-        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'settlement_account_name', ''));" `
+        "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'settlement_account_name', ''));" `
         ([ordered]@{ settlement_account_name = '$(''Start'').item.json.settlement_account_name' })
 
     # Error if user provided a settlement_account_name but it's not unique (hit_count != 1)
@@ -106,7 +106,8 @@ function Build-CreateAccount {
     $summary = New-HitlSummary -Pos @(1560, 0) -Title 'finance.hitl.create_account' -LinesExpr $wg.CardLinesExpr -Lines (Get-FinanceHitlLines -Entity account -S (Get-WritePayloadExpr) -D @{
         Person = "$P.full_name"; Ccy = "`$('Dry run').item.json.r.currency"
         Conv = "$D.conv"; ConvReason = "$D.conv_reason"; AutoPost = "$D.auto_post"; ValidFrom = "$D.valid_from"; FirstCredit = "$D.first_credit_date"
-        BalanceDate = "`$('Dry run').item.json.r.opening_balance_date"; Emoji = "`$('Dry run').item.json.r.emoji" })
+        BalanceDate = "`$('Dry run').item.json.r.opening_balance_date"; Emoji = "`$('Dry run').item.json.r.emoji"
+        NewLabel = "`$('Dry run').item.json.r.label"; SettlementLabel = "`$('Resolve Settlement').item.json.label" })
 
     $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1780, 0) $gateId 'agent.tool_human_approval' `

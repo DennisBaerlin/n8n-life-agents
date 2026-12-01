@@ -82,7 +82,7 @@ BEGIN
                 IF v_e->>'has_transmortal_poa' IS NULL THEN v_missing := v_missing || 'has_transmortal_poa'::text; END IF;
                 IF array_length(v_missing, 1) IS NOT NULL THEN
                     v_fin := v_fin || jsonb_build_object(
-                        'area', 'account', 'item', v_e->>'name', 'missing_fields', to_jsonb(v_missing));
+                        'area', 'account', 'item', COALESCE(v_e->>'label', v_e->>'name'), 'missing_fields', to_jsonb(v_missing));
                 END IF;
             END LOOP;
         END IF;

@@ -4,10 +4,11 @@
 --   steht immer unten im Chat; Senden haengt am Orchestrator). Unter Advisory-Lock je Chat:
 --     1. Sweep: erledigte Zeilen (answered/superseded) des Chats, die aelter als 30 Tage sind, werden geloescht.
 --     2. Offene Zeile, die vor run_started_at gesendet wurde, und replied=true (der Lauf hat geantwortet):
---          Art choice -> superseded (der Text war die Antwort; die Knoepfe der alten Nachricht sind veraltet);
---          andere Art -> neu senden (resend:true), die alte Nachricht verliert ihre Knoepfe.
---        Eine offene Zeile (nicht choice), deren Senden nie bestaetigt wurde (sent_at NULL), wird erneut geliefert;
---        eine choice ohne bestaetigtes Senden, die mehr als 10 Minuten vor run_started_at angelegt wurde -> superseded
+--          Art mit on_reply supersede (core.prompt_kinds, z. B. choice) -> superseded (der Text war die Antwort; die Knoepfe
+--          der alten Nachricht sind veraltet); Art mit on_reply resend -> neu senden (resend:true), die alte Nachricht
+--          verliert ihre Knoepfe.
+--        Eine offene resend-Zeile, deren Senden nie bestaetigt wurde (sent_at NULL), wird erneut geliefert;
+--        eine supersede-Zeile ohne bestaetigtes Senden, die mehr als 10 Minuten vor run_started_at angelegt wurde -> superseded
 --        (ihre Knoepfe hat niemand gesehen, die Schlange laeuft weiter). Sonst bleibt sie stehen: nichts zu senden.
 --     3. Keine offene Zeile -> die erste wartende Zeile des juengsten Stapels (nach ord) wird open und gesendet: ein neuer
 --        Vorschlag mitten in einem Stapel (Anmerkung zu einem Prüfpunkt) kommt zuerst, danach geht der alte Stapel weiter.
@@ -15,15 +16,20 @@
 --        agent = chat_prompts.agent) endet: dieser Lauf stempelt payload.resumed_at an der Uebersicht und gibt ihn frei. Ohne
 --        agent bleibt er liegen, bis ein neuer Pruef-Durchgang ihn ersetzt.
 --     4. Nichts wartet -> core.fn_advisor_hint_prompt legt hoechstens einen faelligen Hinweis (Art hint) an.
+--     text_only (Knopf „Als Text zeigen“ einer Frage mit Bild, core.fn_answer_chat_prompt then:'text'): nur die offene Zeile wird
+--     ohne Bild erneut geliefert; ihr Foto meldet sie nicht als veraltet (das markiert der Knopf-Ausgang), keine wartende Zeile.
 --   stale_message_ids = Nachrichten, deren Knoepfe der Orchestrator entfernen soll: die eben neu gesendete Zeile und alle
 --   Zeilen des Chats, die seit run_started_at superseded wurden und eine message_id tragen; stale = dieselben Nachrichten als
---   [{message_id, card}] (Karte ohne Knoepfe, Form wie core.fn_render_prompt) zum Neuzeichnen.
+--   [{message_id, card, photo, caption}] (Karte ohne Knoepfe, Form wie core.fn_render_prompt; bei einem Foto (payload.photo) die
+--   gerenderte Bildunterschrift) zum Neuzeichnen bzw. Unterschrift-Ersetzen.
 --   Eingabe p: {chat_id (Pflicht), run_started_at (timestamptz; fehlt -> jetzt), replied (bool), agent (optional: der Agent,
---   der den Lauf beantwortet hat)}.
+--   der den Lauf beantwortet hat), text_only (bool)}.
 --   Rueckgabe {ok:true, send:false, stale_message_ids, stale} | {ok:true, send:true, prompt_id, kind, resend, card, buttons,
---   stale_message_ids, stale} (card/buttons aus core.fn_render_prompt) | {ok:false, reason} bei ungueltiger chat_id. Nie RAISE.
---   Nach dem Senden: core.fn_chat_prompt_sent({prompt_id, message_id}) (Familie dieser Datei).
---   Familie: core.fn_chat_prompt_sent(p) -> {ok} (message_id + sent_at der offenen Zeile), core.fn_open_chat_prompt(chat_id)
+--   picture?, stale_message_ids, stale} (card/buttons/picture aus core.fn_render_prompt; picture nie bei text_only) |
+--   {ok:false, reason} bei ungueltiger chat_id. Nie RAISE.
+--   Nach dem Senden: core.fn_chat_prompt_sent({prompt_id, message_id, photo}) (Familie dieser Datei).
+--   Familie: core.fn_chat_prompt_sent(p) -> {ok} (message_id + sent_at der offenen Zeile; payload.photo = als Foto gesendet,
+--   steuert spaeter den Weg Bildunterschrift statt Text), core.fn_open_chat_prompt(chat_id)
 --   -> {id, kind, agent, label} | NULL (Kontext-Kopf des Agenten: open_prompt).
 --   VOLATILE, INVOKER (Host-Cred), search_path gepinnt.
 --   Tests: tests/db/core/test_chat_prompts.sql
@@ -44,6 +50,8 @@ DECLARE
     v_staleo jsonb;
     v_r      jsonb;
     v_agent  text := NULLIF(btrim(COALESCE(p->>'agent', '')), '');
+    v_supersede boolean;
+    v_text   boolean := COALESCE(p->>'text_only', '') = 'true';
 BEGIN
     IF NOT core.fn_chat_id_ok(v_chat) THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'invalid_chat_id');
@@ -68,24 +76,27 @@ BEGIN
     END IF;
 
     SELECT * INTO v_open FROM agent.chat_prompts WHERE chat_id = v_chat AND status = 'open' FOR UPDATE;
-    IF FOUND THEN
+    IF FOUND AND v_text THEN
+        v_id := v_open.id;
+    ELSIF FOUND THEN
+        v_supersede := COALESCE((SELECT k.on_reply = 'supersede' FROM core.prompt_kinds k WHERE k.kind = v_open.kind), false);
         IF v_reply AND v_open.sent_at IS NOT NULL AND v_open.sent_at < v_since THEN
-            IF v_open.kind = 'choice' THEN
+            IF v_supersede THEN
                 UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp() WHERE id = v_open.id;
             ELSE
                 v_id := v_open.id;
                 v_resend := true;
             END IF;
-        ELSIF v_open.sent_at IS NULL AND v_open.kind <> 'choice' THEN
+        ELSIF v_open.sent_at IS NULL AND NOT v_supersede THEN
             v_id := v_open.id;   -- geoeffnet, aber das Senden ist nie bestaetigt worden
         ELSIF v_open.sent_at IS NULL AND v_open.created_at < v_since - interval '10 minutes' THEN
-            -- choice, deren Antwort nie ankam: ohne diesen Zweig bliebe sie fuer immer offen und hielte die Schlange an.
+            -- supersede-Art (choice), deren Senden nie ankam: ohne diesen Zweig bliebe sie fuer immer offen und hielte die Schlange an.
             -- 10 Minuten Abstand: ein haengender Telegram-Send (bis ~5 Min) eines noch laufenden Laufs gilt nicht als verloren.
             UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp() WHERE id = v_open.id;
         END IF;
     END IF;
 
-    IF v_id IS NULL AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts WHERE chat_id = v_chat AND status = 'open') THEN
+    IF v_id IS NULL AND NOT v_text AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts WHERE chat_id = v_chat AND status = 'open') THEN
         SELECT q.id INTO v_id
           FROM agent.chat_prompts q
          WHERE q.chat_id = v_chat AND q.status = 'queued'
@@ -106,14 +117,18 @@ BEGIN
         END IF;
     END IF;
 
-    -- Knoepfe entfernt der Telegram-Knoten nur mit Text (editMessageText): darum je Nachricht auch die Karte ohne Knoepfe.
+    -- Knoepfe entfernt der Telegram-Knoten nur mit Text (editMessageText): darum je Nachricht auch die Karte ohne Knoepfe; ein
+    -- Foto verliert sie ueber seine Bildunterschrift (Relay editMessageCaption).
     SELECT COALESCE(jsonb_agg(DISTINCT s.m), '[]'::jsonb),
-           COALESCE(jsonb_agg(jsonb_build_object('message_id', s.m, 'card', core.fn_render_prompt(s.id)->'card') ORDER BY s.m), '[]'::jsonb)
+           COALESCE(jsonb_agg(jsonb_build_object('message_id', s.m, 'card', s.r->'card',
+                                                 'photo', s.photo, 'caption', s.r->'picture'->>'caption') ORDER BY s.m), '[]'::jsonb)
       INTO v_stale, v_staleo FROM (
-        SELECT DISTINCT ON (c.message_id) c.message_id AS m, c.id FROM agent.chat_prompts c
-         WHERE c.chat_id = v_chat AND c.status = 'superseded' AND c.decided_at >= v_since AND c.message_id IS NOT NULL
-        UNION
-        SELECT v_open.message_id, v_open.id WHERE v_resend AND v_open.message_id IS NOT NULL) s;
+        SELECT u.m, core.fn_render_prompt(u.id) AS r,
+               COALESCE((SELECT c2.payload->>'photo' = 'true' FROM agent.chat_prompts c2 WHERE c2.id = u.id), false) AS photo FROM (
+            SELECT DISTINCT ON (c.message_id) c.message_id AS m, c.id FROM agent.chat_prompts c
+             WHERE c.chat_id = v_chat AND c.status = 'superseded' AND c.decided_at >= v_since AND c.message_id IS NOT NULL
+            UNION
+            SELECT v_open.message_id, v_open.id WHERE v_resend AND v_open.message_id IS NOT NULL) u) s;
 
     IF v_id IS NULL THEN
         RETURN jsonb_build_object('ok', true, 'send', false, 'stale_message_ids', v_stale, 'stale', v_staleo);
@@ -121,7 +136,11 @@ BEGIN
     v_r := core.fn_render_prompt(v_id);
     RETURN jsonb_build_object('ok', true, 'send', true, 'prompt_id', v_id,
         'kind', (SELECT kind FROM agent.chat_prompts WHERE id = v_id), 'resend', v_resend,
-        'card', v_r->'card', 'buttons', v_r->'buttons', 'stale_message_ids', v_stale, 'stale', v_staleo);
+        'card', v_r->'card', 'buttons', v_r->'buttons', 'stale_message_ids', v_stale, 'stale', v_staleo)
+        -- einmal als Text gezeigt (payload.text_shown_at) -> bleibt Text, auch bei einem spaeteren Neusenden (resend)
+        || CASE WHEN v_r ? 'picture' AND NOT v_text
+                     AND NOT COALESCE((SELECT c.payload ? 'text_shown_at' FROM agent.chat_prompts c WHERE c.id = v_id), false)
+                THEN jsonb_build_object('picture', v_r->'picture') ELSE '{}'::jsonb END;
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'error', 'send', false);
 END;
@@ -137,7 +156,8 @@ DECLARE
     v_id bigint;
 BEGIN
     UPDATE agent.chat_prompts
-       SET message_id = NULLIF(p->>'message_id', '')::bigint, sent_at = clock_timestamp()
+       SET message_id = NULLIF(p->>'message_id', '')::bigint, sent_at = clock_timestamp(),
+           payload = payload || jsonb_build_object('photo', COALESCE(p->>'photo', '') = 'true')
      WHERE id = NULLIF(p->>'prompt_id', '')::bigint AND status = 'open'
     RETURNING id INTO v_id;
     RETURN jsonb_build_object('ok', v_id IS NOT NULL, 'prompt_id', v_id);

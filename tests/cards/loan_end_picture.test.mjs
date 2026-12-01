@@ -42,6 +42,13 @@ test('normale Raten: Zeile bald abbezahlt ab Monat, Monatsnamen aus field_dates,
   assert.equal(o.lang, 'de');
 });
 
+test('Kreditkonto mit Zeichen (account_label aus fn_loan_runoff) in Titel und Zeile unter dem Bild; ohne Feld der Name', () => {
+  const o = run(Object.assign({}, base, { account_label: '🧾 Autokredit' }));
+  assert.equal(o.pic.title, '🧾 Autokredit bei Beispielbank ist bald abbezahlt');
+  assert.ok(o.caption.startsWith('🧾 Autokredit bald abbezahlt'), o.caption);
+  assert.equal(run(base).pic.title, 'Autokredit bei Beispielbank ist bald abbezahlt');
+});
+
 test('ohne field_dates keine Beschriftung, ohne fields keine Feld-Reihe; eine Rate', () => {
   assert.equal(run(base).pic.cell_labels, null);
   const many = run(Object.assign({}, base, { fields: null, filled: null, remaining: 11 }));

@@ -27,6 +27,7 @@ DB-Gesetze und Rollen-Perspektiv-Pflicht → `.claude/rules/sql.md`.
 
 - Inner Loop: `db_test.ps1 -Filter '*<subject>*'` (Naming `fn_X → test_fn_X` ist die Change→Test-Map); die Voll-Suite fährt der Pre-Push-Hook; Schema-/Trigger-Querschnitt → einmal voll manuell.
 - Jede Datei self-contained (`BEGIN … DO $$ … RAISE EXCEPTION 'FAIL: …' … $$; ROLLBACK;`).
+- Datum in DB-Tests nur über die Server-Uhr verstellen (`db_test -Date`), nie `now()` überschreiben oder eine Zeit-Funktion in den Produktcode bauen.
 
 ## Agent-/Orchestrator-Tiers (Harness)
 

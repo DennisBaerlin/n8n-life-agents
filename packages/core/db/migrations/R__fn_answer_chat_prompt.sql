@@ -6,13 +6,15 @@
 --     * nur Privatchat (not_private_chat); bei offener Bestaetigungs-Karte im Chat gilt deren Sperre (card_open);
 --     * Zeile fehlt -> unknown_prompt; Chat der Zeile <> Chat des Tippenden -> not_yours; Zeile nicht open -> outdated;
 --       Schluessel nicht unter den Optionen -> unknown_option (veraltet/unbekannt: edit {keep_text} nimmt die Knoepfe weg);
+--     * reservierter Schluessel text (Foto einer Frage mit Bild, payload.photo): einmal -> {ok, then:'text', edit.append
+--       core.list.show_text_done}, Zeile bleibt offen, payload.text_shown_at; sonst outdated (Doppeltipp, kein Foto);
 --     * Schluessel note -> force_reply {text, placeholder} (Eingabefeld "Was soll anders sein?"), die Zeile bleibt offen;
 --     * sonst answer_fn(jsonb {prompt (Zeile), key, chat_id, lang}) -> {ok, append?, then, continue?, toast?, keep_open?};
 --       ok:false -> deren reason/toast und ggf. then/continue (die answer_fn setzt ihre Zeile dann selbst auf superseded, z. B.
 --       Speichern beim Tipp abgelehnt); ok:true -> answered (answer_key, decided_at), es sei denn keep_open. Wirft die
 --       answer_fn, gilt das als save_failed (nichts geschrieben, Zeile bleibt offen).
---   Rueckgabe {ok, toast?, edit?:{keep_text:true, append?}, force_reply?, then:'none'|'next'|'continue', continue?:{agent,
---   text, as:'message'|'task'}} | {ok:false, reason, toast[, edit][, then, continue]}; reasons not_private_chat, card_open,
+--   Rueckgabe {ok, toast?, edit?:{keep_text:true, append?}, force_reply?, then:'none'|'next'|'continue'|'text', continue?:{agent,
+--   text, as:'message'|'task'}, owner_notice? (Text der answer_fn an den Owner, Registry-Feld wie bei rsug)} | {ok:false, reason, toast[, edit][, then, continue]}; reasons not_private_chat, card_open,
 --   unknown_prompt, not_yours, outdated, unknown_option, answer_fn_missing, save_failed, error. Nie RAISE (Dispatcher-Vertrag).
 --   Feine Autorisierung (Schreibrecht am Plan) machen die answer_fns ueber die Write-fns, die sie rufen.
 --   Familie: core.fn_prompt_answer_choice(p) = answer_fn der Art choice: der Optionstext laeuft weiter wie eine Nachricht
@@ -65,6 +67,17 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'outdated', 'edit', jsonb_build_object('keep_text', true),
             'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang));
     END IF;
+    -- Reservierter Knopf text („Als Text zeigen“ am Foto einer Frage mit Bild): einmal je Zeile; die Frage bleibt offen und kommt als
+    -- Text neu (Orchestrator then:'text' -> core.sub_send_chat_prompt text_only), am Foto steht die Zeile core.list.show_text_done.
+    IF v_key = 'text' THEN
+        IF COALESCE(v_row.payload->>'photo', '') <> 'true' OR v_row.payload ? 'text_shown_at' THEN
+            RETURN jsonb_build_object('ok', false, 'reason', 'outdated', 'edit', jsonb_build_object('keep_text', true),
+                'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang));
+        END IF;
+        UPDATE agent.chat_prompts SET payload = payload || jsonb_build_object('text_shown_at', clock_timestamp()) WHERE id = v_row.id;
+        RETURN jsonb_build_object('ok', true, 'then', 'text',
+            'edit', jsonb_build_object('keep_text', true, 'append', core.fn_ui_text('core.list.show_text_done', v_lang)));
+    END IF;
     IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_row.options) o WHERE o->>'key' = v_key) THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'unknown_option', 'edit', jsonb_build_object('keep_text', true),
             'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang));
@@ -98,7 +111,7 @@ BEGIN
     END IF;
     RETURN jsonb_strip_nulls(jsonb_build_object('ok', true, 'toast', v_res->>'toast',
         'edit', jsonb_strip_nulls(jsonb_build_object('keep_text', true, 'append', v_res->>'append')),
-        'then', COALESCE(v_res->>'then', 'next'), 'continue', v_res->'continue'));
+        'then', COALESCE(v_res->>'then', 'next'), 'continue', v_res->'continue', 'owner_notice', v_res->>'owner_notice'));
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'error',
         'toast', core.fn_ui_text('core.toast.prompt_save_failed', v_lang));

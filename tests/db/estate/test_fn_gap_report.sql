@@ -82,7 +82,7 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'FAIL [insurance gaps]: %', v_r->'finance'; END IF;
   -- Giro: ownership + has_transmortal_poa offen:
   PERFORM 1 FROM jsonb_array_elements(v_r->'finance'->'gaps') g
-   WHERE g->>'area' = 'account' AND g->>'item' = '__test__ Giro'
+   WHERE g->>'area' = 'account' AND g->>'item' = finance.fn_account_label_by_name('__test__ Giro')   -- Konto mit Zeichen
      AND g->'missing_fields' ? 'ownership' AND g->'missing_fields' ? 'has_transmortal_poa';
   IF NOT FOUND THEN RAISE EXCEPTION 'FAIL [account gaps]: %', v_r->'finance'; END IF;
   -- Aggregat-Zaehler stimmen mit den Views ueberein:

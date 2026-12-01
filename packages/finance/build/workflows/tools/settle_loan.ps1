@@ -8,7 +8,7 @@ function Build-SettleLoan {
     $trig = Build-Trigger @('loan_name','debit_account_name','settlement_date','settlement_amount')
 
     $resAcc = Build-Pg 'Resolve Debit Account' @(220, 0) `
-        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_account((`$1::jsonb)->>'debit_account_name', ARRAY['cash']);" `
+        "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account((`$1::jsonb)->>'debit_account_name', ARRAY['cash']);" `
         ([ordered]@{ debit_account_name = '$(''Start'').item.json.debit_account_name' })
 
     $ifAcc = Build-If 'Debit unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
@@ -46,7 +46,7 @@ function Build-SettleLoan {
         (New-HitlLine 'finance.label.settlement_sum'         "($withInt ? 'finance.tpl.settle_with_interest' : 'finance.tpl.plain')" -Kind tpl -Params @{
             value    = (New-HitlValue -Kind money -Value "($S.settlement_amount || $L.remaining_debt)" -EurByModel)
             interest = (New-HitlValue -Kind money -Value "(Number($S.settlement_amount) - Number($L.remaining_debt))" -EurByModel) })
-        (New-HitlLine 'finance.label.debit_account'          "$S.debit_account_name")
+        (New-HitlLine 'finance.label.debit_account'          "`$('Resolve Debit Account').item.json.label")
         (New-HitlLine 'core.label.date'                      (Get-DryEffectiveExpr 'settlement_date') -Kind date)
         (New-HitlNote -Key 'finance.note.settle_loan_action')
     )

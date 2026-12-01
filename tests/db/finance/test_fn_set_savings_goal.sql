@@ -9,23 +9,27 @@ DO $$
 DECLARE
   v_res JSONB; v_acct INT; v_reserve INT; v_goal INT; v_rp INT;
   v_rpamt NUMERIC; v_expected NUMERIC; v_months INT; v_rpstatus TEXT; v_target INT;
+  -- Zieltag relativ (31.12. des Folgejahres): ein fester Tag liegt irgendwann heute oder zurueck.
+  v_ziel DATE := (date_trunc('year', core.fn_today()) + interval '2 years' - interval '1 day')::date;
+  v_ziel_spaet DATE;
 BEGIN
+  v_ziel_spaet := (v_ziel + interval '1 year')::date;
   SELECT finance.fn_create_account('{"name":"__test_ssg_acct__","account_type":"cash"}'::jsonb) INTO v_res;
   v_acct := (v_res->>'account_id')::int;
   SELECT finance.fn_create_account('{"name":"__test_ssg_reserve__","account_type":"cash"}'::jsonb) INTO v_res;
   v_reserve := (v_res->>'account_id')::int;
 
   SELECT finance.fn_create_savings_goal(jsonb_build_object(
-    'name','__test_ssg_goal__','target_amount',5000,'target_date','2027-12-31',
+    'name','__test_ssg_goal__','target_amount',5000,'target_date',v_ziel::text,
     'monthly_savings_rate',200,'reserve_account_id',(SELECT max(id) FROM finance.accounts WHERE name='__sg_fixture_pot__'),'account_id',v_acct,'schedule_day_of_month',1,'first_payment_date','2026-07-01')) INTO v_res;
   v_goal := (v_res->>'goal_id')::int;
   v_rp   := (v_res->>'recurring_payment_id')::int;
 
   -- TEST 1: Zielbetrag 5000 -> 6000 -> Rate neu = (6000 - 0 gespart) / Rest-Monate; recurring.amount = -Rate
   SELECT finance.fn_set_savings_goal(jsonb_build_object('goal_id', v_goal, 'target_amount', 6000)) INTO v_res;
-  -- echte Termine: 1. des Monats ab dem naechsten 1. bis einschliesslich 31.12.2027
+  -- echte Termine: 1. des Monats ab dem naechsten 1. bis einschliesslich Zieltag
   SELECT count(*) INTO v_months FROM generate_series(0, 60) k
-   WHERE (date_trunc('month', core.fn_today() - 1) + interval '1 month' + make_interval(months => k))::date <= DATE '2027-12-31';
+   WHERE (date_trunc('month', core.fn_today() - 1) + interval '1 month' + make_interval(months => k))::date <= v_ziel;
   -- auf den Cent aufgerundet (nicht ROUND), damit die Raten das Ziel erreichen.
   v_expected := CEIL(6000.0 / v_months * 100) / 100;
   IF (v_res->>'new_monthly_rate')::numeric IS DISTINCT FROM v_expected THEN
@@ -77,10 +81,10 @@ BEGIN
   INSERT INTO finance.transactions (account_id, amount, transaction_date, category, savings_goal_id, group_id)
   VALUES (v_acct, 6000, CURRENT_DATE, 'transfer', v_goal, gen_random_uuid());
   SELECT amount INTO v_rpamt FROM finance.recurring_payments WHERE id = v_rp;
-  SELECT finance.fn_set_savings_goal(jsonb_build_object('goal_id', v_goal, 'target_date', '2028-12-31')) INTO v_res;
+  SELECT finance.fn_set_savings_goal(jsonb_build_object('goal_id', v_goal, 'target_date', v_ziel_spaet::text)) INTO v_res;
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'covered')::boolean IS DISTINCT FROM true
      OR v_res->>'new_monthly_rate' IS NOT NULL OR v_res->>'code' IS DISTINCT FROM 'covered_rate_running'
-     OR (SELECT target_date FROM finance.savings_goals WHERE id = v_goal) IS DISTINCT FROM DATE '2028-12-31'
+     OR (SELECT target_date FROM finance.savings_goals WHERE id = v_goal) IS DISTINCT FROM v_ziel_spaet
      OR (SELECT amount FROM finance.recurring_payments WHERE id = v_rp) IS DISTINCT FROM v_rpamt THEN
     RAISE EXCEPTION 'FAIL set_savings_goal [covered: Datum verschieben]: %', v_res; END IF;
   RAISE NOTICE 'PASS set_savings_goal [gedecktes Ziel verschiebt sein Datum, Rate unveraendert, covered=true]';
@@ -146,7 +150,7 @@ BEGIN
   -- TEST 11: Sparkonto muss ein aktives cash-/Festgeldkonto sein -> Depot / geschlossenes Konto ok:false
   DECLARE v_g2 INT; v_dep INT; v_closed INT; BEGIN
     SELECT (finance.fn_create_savings_goal(jsonb_build_object('name','__test_ssg_goal2__','target_amount',1000,
-      'target_date','2027-12-31','monthly_savings_rate',50,'account_id',v_acct,'reserve_account_id',v_reserve,
+      'target_date',v_ziel::text,'monthly_savings_rate',50,'account_id',v_acct,'reserve_account_id',v_reserve,
       'schedule_day_of_month',1,'first_payment_date','2026-07-01'))->>'goal_id')::int INTO v_g2;
     IF v_g2 IS NULL THEN RAISE EXCEPTION 'SETUP FAIL goal2'; END IF;
     SELECT (finance.fn_create_account(jsonb_build_object('name','__test_ssg_dep__','account_type','stocks_depot',

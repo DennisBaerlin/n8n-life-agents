@@ -1,0 +1,47 @@
+{
+  "sql": [
+    {
+      "name": "packages/finance/db/migrations/R__fn_advisor_hints.sql|finance.fn_advisor_hints|a.name",
+      "reason": "CTE-Spalte fuer den Abgleich in core.fn_advisor_handoff_mentions; die Anzeige steht daneben als account_label und params.account (Datei von s6-kal)."
+    },
+    {
+      "name": "packages/finance/db/migrations/R__fn_entity_name_report.sql|finance.fn_entity_name_report|a.name",
+      "reason": "Namens-Abgleich fuer core.fn_name_report (Dubletten); das Ergebnis wird fuer Konten danach auf Labels abgebildet (fn_account_labels_of)."
+    },
+    {
+      "name": "packages/finance/db/migrations/R__fn_import_depot_conflict.sql|finance.fn_import_depot_conflict|a.name",
+      "reason": "Feld-Anweisung an das Modell (\"set depot to ...\"): der Import loest depot nur ueber den genauen Namen auf; das Konto selbst nennt der Text mit Label."
+    },
+    {
+      "name": "packages/finance/db/migrations/R__fn_import_positions_from_export.sql|finance.fn_import_positions_from_export|v_coin",
+      "reason": "Ersteinrichtung schreibt den Depot-Namen als Verweis in die Import-Zeile (Aufloesung ueber den Namen); die Karte zeigt depot_label aus fn_import_card_rows."
+    },
+    {
+      "name": "packages/finance/db/migrations/R__fn_import_positions_from_export.sql|finance.fn_import_positions_from_export|v_depot",
+      "reason": "Ersteinrichtung schreibt den Depot-Namen als Verweis in die Import-Zeile (Aufloesung ueber den Namen); die Karte zeigt depot_label aus fn_import_card_rows."
+    },
+    {
+      "name": "packages/finance/db/migrations/R__fn_import_resolve_depot.sql|finance.fn_import_resolve_depot|a.name",
+      "reason": "Import-Zeilen verweisen ueber den genauen Depot-Namen (fn_import_ref_account_type); angezeigt wird das Label ueber fn_import_card_rows (depot_label)."
+    },
+    {
+      "name": "packages/finance/db/migrations/R__fn_visible_depots.sql|finance.fn_visible_depots|a.name",
+      "reason": "Interne Depot-Auswahl (RETURNS TABLE id, name) fuer Mini-App und fn_depot_performance; die Anzeige baut dort fn_app_account_value bzw. depot_label."
+    }
+  ],
+  "workflow": [],
+  "followup": [
+    {
+      "name": "packages/finance/db/migrations/R__fn_app_screen_accounts.sql|finance.fn_app_screen_accounts|a.name",
+      "reason": "Mini-App: Owner 01.12. \"Ja, eigener Plan danach\"; Aenderung nur im App-Fenster mit eigenem Plan."
+    },
+    {
+      "name": "packages/finance/db/migrations/R__fn_app_screen_depot.sql|finance.fn_app_screen_depot|kr.depot_name",
+      "reason": "Mini-App: Owner 01.12. \"Ja, eigener Plan danach\"; Aenderung nur im App-Fenster mit eigenem Plan."
+    },
+    {
+      "name": "packages/finance/db/migrations/R__fn_app_screen_goals.sql|finance.fn_app_screen_goals|a.name",
+      "reason": "Mini-App: Owner 01.12. \"Ja, eigener Plan danach\"; Aenderung nur im App-Fenster mit eigenem Plan."
+    }
+  ]
+}

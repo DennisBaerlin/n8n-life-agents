@@ -36,7 +36,10 @@ BEGIN
         v_rp := finance.fn_handoff_rp_latest(p_id);
         SELECT jsonb_build_object('name', r.name, 'currency', a.currency, 'amount', abs(r.amount),
                                   'day', r.schedule_day_of_month, 'valid_to', finance.fn_recurring_last_valid_day(r.id),
-                                  'status', r.status, 'account', a.name, 'to_account', t.name)
+                                  'status', r.status, 'account', a.name, 'to_account', t.name,
+                                  -- Anzeige (bisher -> neu); account/to_account bleiben der Abgleich-Wert gegen das Soll
+                                  'account_label', finance.fn_account_label(a.emoji, a.account_type, a.name),
+                                  'to_account_label', finance.fn_account_label(t.emoji, t.account_type, t.name))
           INTO v
           FROM finance.recurring_payments r
           JOIN finance.accounts a ON a.id = r.account_id

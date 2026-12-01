@@ -364,7 +364,7 @@ BEGIN
     -- Einzel-Storno der Gruppe: das Gegenbein steckt in Bs bestaetigtem Stand
     SELECT id INTO v_leg_tx FROM finance.transactions WHERE account_id = a AND category = 'transfer';
     v_res := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_leg_tx));
-    IF v_res->>'code' IS DISTINCT FROM 'partner_reconciled' OR v_res->>'account' IS DISTINCT FROM nb OR pg_temp.bal(b) <> 1100 THEN
+    IF v_res->>'code' IS DISTINCT FROM 'partner_reconciled' OR v_res->>'account' IS DISTINCT FROM finance.fn_account_label_by_name(nb) OR pg_temp.bal(b) <> 1100 THEN
         RAISE EXCEPTION 'FAIL [S11a Storno-Schutz]: %', v_res;
     END IF;
     v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', a));

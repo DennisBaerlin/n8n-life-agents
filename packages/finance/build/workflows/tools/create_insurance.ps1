@@ -22,7 +22,7 @@ function Build-CreateInsurance {
         "=An active insurance named '{{ `$('Start').item.json.name }}' already exists. I will NOT create a duplicate. To change it use the appropriate update tool; or choose a different name."
 
     $resAcc = Build-Pg 'Resolve Debit Account' @(220, 0) `
-        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_account((`$1::jsonb)->>'debit_account_name');" `
+        "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account((`$1::jsonb)->>'debit_account_name');" `
         ([ordered]@{ debit_account_name = '$(''Start'').item.json.debit_account_name' })
 
     # Ohne Kontonamen weiter (Beitrag unbekannt -> keine Kette); nennt das Modell trotzdem einen Beitrag, lehnt der
@@ -80,7 +80,8 @@ function Build-CreateInsurance {
     $S = "(Object.assign({}, `$('Start').item.json, { coverage_amount: `$('Preview Rate').item.json.coverage_amount }))"
     $P = "`$('Resolve Person').item.json"
     $summary = New-HitlSummary -Pos @(1760, 0) -Title 'finance.hitl.create_insurance' -LinesExpr $wg.CardLinesExpr -Lines (Get-FinanceHitlLines -Entity insurance -S (Get-WritePayloadExpr) -D @{
-        Person = "$P.full_name"; PeriodAmount = "`$('Preview Rate').item.json.period_amount"; Annual = "`$('Preview Rate').item.json.annual_premium"; ValidFrom = "($(Get-WritePayloadExpr).valid_from || $(Get-WritePayloadExpr).first_payment_date)" })
+        Person = "$P.full_name"; PeriodAmount = "`$('Preview Rate').item.json.period_amount"; Annual = "`$('Preview Rate').item.json.annual_premium"; ValidFrom = "($(Get-WritePayloadExpr).valid_from || $(Get-WritePayloadExpr).first_payment_date)"
+        DebitLabel = "`$('Resolve Debit Account').item.json.label" })
 
     $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `

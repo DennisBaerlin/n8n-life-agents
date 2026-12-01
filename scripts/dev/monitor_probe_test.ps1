@@ -2,7 +2,7 @@
 # monitor_probe_test.ps1 - kostenlose Ende-zu-Ende-Pruefung des Waechter-Heartbeats (agent.monitor.cron_check_triggers) auf dem Substrat.
 # Jeder Fall spielt erfundene Sentinel-Waechter (Domain __e2e_monitor__) ein, startet den Cron echt ueber Start-TestCron und prueft
 # Mock-Telegram, DB und runData. Web-Antworten kommen aus Laufzeit-Szenarien der Mock-LLM (die Repo-scenarios.json bleibt
-# unberuehrt). Faelle laufen nacheinander und nie um Minute 10 oder zum Stundenwechsel (echter Zeitplan, Fenster).
+# unberuehrt). Faelle laufen nacheinander und nie zum Stundenwechsel (Reminder-Fenster).
 #
 # Voraussetzung: Verbund (bootstrap_test_stack.ps1) + enable_mock_llm.ps1 + enable_mock_telegram.ps1 (eigene N8NTEST_CONTAINER/-PORT), .env mit TEST_HARNESS_SECRET.
 # Seiteneffekte: setzt next_check_at aller Waechter ausserhalb der Sentinel-Domain auf +1 Jahr (bleibt), ueberschreibt core.config
@@ -39,7 +39,7 @@ $wf = (Get-N8nWorkflowList -Get { param($p) Invoke-RestMethod -Uri "$N8nUrl/api/
 if (-not $wf) { throw 'Workflow agent.monitor.cron_check_triggers fehlt.' }
 
 function Invoke-Run {
-    # Nicht um Minute 10 (echter Zeitplan) und nicht ueber den Stundenwechsel; das Fenster wird erst nach dem Warten gerechnet.
+    # Nicht ueber den Stundenwechsel; das Fenster wird erst nach dem Warten gerechnet.
     Write-Window (Get-RunWindow -Mode $script:WindowMode -HourNow { Get-DbHour })
     Assert-LlmGatewayUpstream -Container $Container -Expect mock
     $base = Get-MaxExecId -WfId $wf.id -BridgeUrl $N8nUrl -ApiKey $ApiKey

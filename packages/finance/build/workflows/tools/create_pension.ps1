@@ -26,7 +26,8 @@ function Build-CreatePension {
 =SELECT
   CASE WHEN NULLIF((`$1::jsonb)->>'debit_account_name','') IS NULL THEN NULL ELSE r.id END       AS debit_id,
   CASE WHEN NULLIF((`$1::jsonb)->>'debit_account_name','') IS NULL THEN 1   ELSE r.hit_count END AS debit_hits,
-  r.candidates AS debit_candidates
+  r.candidates AS debit_candidates,
+  r.label AS debit_label
 FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'debit_account_name',''), ARRAY['cash']) r;
 "@ ([ordered]@{ debit_account_name = '$(''Start'').item.json.debit_account_name' })
 
@@ -74,7 +75,7 @@ FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'debit_account_name',''), 
     # Zeilen aus der geteilten Felddefinition (../hitl_lines.ps1): Beitrag -> Abbuchungskonto/erste Abbuchung/Tag
     # als vollstaendige Folgegruppe.
     $summary = New-HitlSummary -Pos @(1540, 0) -Title 'finance.hitl.create_pension' -LinesExpr $wg.CardLinesExpr -Lines (Get-FinanceHitlLines -Entity pension -S (Get-WritePayloadExpr) -D @{
-        Person = "$P.full_name" })
+        Person = "$P.full_name"; DebitLabel = "`$('Resolve Debit Account').item.json.debit_label" })
 
     $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1760, 0) $gateId 'agent.tool_human_approval' `

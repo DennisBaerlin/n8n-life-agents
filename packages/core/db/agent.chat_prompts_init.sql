@@ -23,7 +23,10 @@
 --
 -- core.prompt_kinds: Art -> answer_fn (schema.fn(jsonb)->jsonb), die der Tipp-Handler dynamisch ausfuehrt (Muster
 --   core.callback_handlers; CHECK auf den Bezeichner, Aufruf mit to_regprocedure-Guard). Die Arten des Core seedet dieses
---   Init; einen Seed-Weg ueber die Manifeste bekommt die Registry mit der ersten Paket-Art.
+--   Init, Paket-Arten der Manifest-Block prompt_kinds (provisioning/lib/seed_chat_registries.sh, Purge ueber package).
+--   on_reply = was core.fn_next_chat_prompt mit einer offenen Frage tut, wenn ein Lauf geantwortet hat: resend (die Frage
+--   steht immer unten, Berater-Karten) oder supersede (Knoepfe weg, erledigt; Antwort-Knoepfe und ungefragte Paket-Meldungen,
+--   die sonst nach jeder Antwort neu erschienen).
 -- ============================================================
 
 CREATE SCHEMA IF NOT EXISTS core;
@@ -35,13 +38,18 @@ CREATE TABLE IF NOT EXISTS core.prompt_kinds (
     package    text NOT NULL DEFAULT 'core',
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE core.prompt_kinds ADD COLUMN IF NOT EXISTS on_reply text NOT NULL DEFAULT 'resend';
+DO $$ BEGIN
+    ALTER TABLE core.prompt_kinds ADD CONSTRAINT prompt_kinds_on_reply_check CHECK (on_reply IN ('resend', 'supersede'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
-INSERT INTO core.prompt_kinds (kind, answer_fn, package) VALUES
-    ('choice',  'core.fn_prompt_answer_choice',   'core'),
-    ('topic',   'agent.fn_prompt_answer_topic',   'core'),
-    ('finding', 'agent.fn_prompt_answer_finding', 'core'),
-    ('hint',    'core.fn_prompt_answer_hint',     'core')
-ON CONFLICT (kind) DO UPDATE SET answer_fn = excluded.answer_fn, package = excluded.package, updated_at = now();
+INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply) VALUES
+    ('choice',  'core.fn_prompt_answer_choice',   'core', 'supersede'),
+    ('topic',   'agent.fn_prompt_answer_topic',   'core', 'resend'),
+    ('finding', 'agent.fn_prompt_answer_finding', 'core', 'resend'),
+    ('hint',    'core.fn_prompt_answer_hint',     'core', 'resend')
+ON CONFLICT (kind) DO UPDATE SET answer_fn = excluded.answer_fn, package = excluded.package, on_reply = excluded.on_reply,
+                                 updated_at = now();
 
 CREATE TABLE IF NOT EXISTS agent.chat_prompts (
     id          bigserial PRIMARY KEY,

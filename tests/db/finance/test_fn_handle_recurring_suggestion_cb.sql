@@ -193,7 +193,7 @@ BEGIN
     VALUES ('rh Plan', v_dep, 'RHX', 'Welt ETF', v_cnt);
     v_g := pg_temp.row('7601', v_sp, 'Zuschuss Test', 500, '{"direction":"income","recurring_kind":"benefit","counterparty_iban":"DE75512108001245126199"}');
     v_r := pg_temp.cb('ok', v_g, 1, '7601');
-    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->'edit'->>'append' !~ E'\nsf __t_rh_sp__ \\S*500[.,]00'
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->'edit'->>'append' !~ (E'\nsf ' || finance.fn_account_label_by_name('__t_rh_sp__') || E' \\S*500[.,]00')
        OR position('recurring_iban_key' IN v_r->'edit'->>'append') > 0 OR position('{' IN v_r->'edit'->>'append') > 0 THEN
         RAISE EXCEPTION 'FAIL [H15 Spar-Deckungs-Hinweis im ✓-Text]: %', v_r;
     END IF;

@@ -143,7 +143,7 @@ BEGIN
         IF v_ref IS NOT NULL THEN RETURN v_ref; END IF;
         -- dieselbe Kontonummer/IBAN = dasselbe Konto, auch unter anderem Namen (Auszug druckt
         -- eine Kurzbezeichnung, das System kennt das Konto unter einem anderen Namen).
-        SELECT a.name INTO v_ref FROM finance.accounts a
+        SELECT finance.fn_account_label(a.emoji, a.account_type, a.name) INTO v_ref FROM finance.accounts a
         WHERE a.status = 'active' AND a.account_number = finance.fn_normalize_account_number(p->>'account_number');
         IF v_ref IS NOT NULL THEN
             RETURN format('this account number already belongs to the existing account "%s" - to set its balance use reconcile_account on "%s"; remove this row', v_ref, v_ref);

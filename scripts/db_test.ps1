@@ -26,6 +26,14 @@
 #   .\scripts\db_test.ps1 -Verbose               # NOTICE-Messages (PASS-Details) anzeigen
 #   .\scripts\db_test.ps1 -Sequential            # 1 psql-Spawn je Datei (Debug)
 #   .\scripts\db_test.ps1 -Reset                 # Test-Container + DB verwerfen und frisch bauen
+#   .\scripts\db_test.ps1 -Date first            # Server-Uhr verstellt: first | mid | month_end | year_end | yyyy-MM-dd
+#
+# -Date: die Dateien laufen unveraendert, der Server meldet aber diesen Tag ab 12:00 UTC (first = naechster 1., mid = naechster 15.,
+# month_end = naechster Monatsletzter ausser dem 31.12., year_end = naechster 31.12.). Der GitHub-Job db faehrt alle vier zusaetzlich
+# zum heutigen Tag, damit Kalender-Fehler vor dem Datum auffallen. Verstellt wird nur die Server-Uhr (libfaketime,
+# bootstrap_test_db.ps1 -FakeDate): now() ueberschreiben oder eine Zeit-Funktion im Produktcode liesse CURRENT_DATE und DEFAULTs echt.
+# Nach einem regulaer beendeten Lauf wird der verstellte Container entfernt; nach einem Abbruch bleibt er bis zum naechsten
+# bootstrap ohne -FakeDate. Zum Nachsehen in der Datenbank: bootstrap_test_db.ps1 -FakeDate.
 #
 # Vorbedingung: Docker (Desktop) laeuft (die Test-DB ist ein Wegwerf-Container), psql im PATH oder unter
 # C:\Program Files\PostgreSQL\17\bin. Eigener Container/Port je Worktree: $env:DBTEST_CONTAINER / $env:DBTEST_PG_PORT.
@@ -37,7 +45,8 @@ param(
     [switch]$Sequential,
     [switch]$Reset,
     [int]$Workers = 0,
-    [switch]$CrossCheck
+    [switch]$CrossCheck,
+    [string]$Date = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -69,6 +78,13 @@ catch { Write-Host "db_test: $($_.Exception.Message)" -ForegroundColor Red; exit
 
 $bootstrapArgs = @{}
 if ($Reset) { $bootstrapArgs['Reset'] = $true }
+$fakeDay = ''
+if ($Date) {
+    try { $fakeDay = (Resolve-DbTestDate -Name $Date -Today ([datetime]::UtcNow.Date)).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) }
+    catch { Write-Host "db_test: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
+    $bootstrapArgs['FakeDate'] = $fakeDay
+}
+$dayNote = if ($fakeDay) { ", Datum der Datenbank $fakeDay (verstellt)" } else { '' }
 & "$PSScriptRoot\bootstrap_test_db.ps1" @bootstrapArgs
 
 $PG_HOST     = if ($env:DBTEST_PG_HOST)     { $env:DBTEST_PG_HOST }     else { '127.0.0.1' }
@@ -133,7 +149,7 @@ function Initialize-WorkerDatabases([int]$Count) {
 
 Write-Host ""
 $mode = if ($Sequential) { 'sequentiell' } elseif ($workerCount -gt 1) { "Batch, $workerCount Sessions parallel" } else { 'Batch, 1 Session' }
-Write-Host "DB Smoke Tests — $($tests.Count) Datei(en) gegen $PG_DATABASE@${PG_HOST}:$PG_PORT (Docker, $mode)"
+Write-Host "DB Smoke Tests — $($tests.Count) Datei(en) gegen $PG_DATABASE@${PG_HOST}:$PG_PORT (Docker, $mode)$dayNote"
 Write-Host ("-" * 60)
 
 $sw       = [System.Diagnostics.Stopwatch]::StartNew()
@@ -291,7 +307,10 @@ $sw.Stop()
 Write-Host ("-" * 60)
 $color = if ($failed -eq 0) { 'Green' } else { 'Red' }
 $secs = [math]::Round($sw.Elapsed.TotalSeconds, 1)
-Write-Host "$passed/$($tests.Count) Tests bestanden, $failed fehlgeschlagen ($($tests.Count) Tests, ${secs}s)." -ForegroundColor $color
+Write-Host "$passed/$($tests.Count) Tests bestanden, $failed fehlgeschlagen ($($tests.Count) Tests, ${secs}s)$dayNote." -ForegroundColor $color
 Write-Host ""
+
+# Nach regulaerem Ende weg mit der verstellten Uhr: db_apply und Vorschau-Skripte verbinden sich direkt mit diesem Container.
+if ($fakeDay) { & "$PSScriptRoot\bootstrap_test_db.ps1" -Down }
 
 exit $failed

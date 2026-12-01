@@ -22,8 +22,9 @@ SELECT r.account_id,
        r.return_since_start_pct,
        r.takeover_start_date,
        r.price_stale,
-       r.missing_reason
+       r.missing_reason,
+       r.depot_label
 FROM jsonb_to_recordset(finance.fn_depot_performance('{}'::jsonb) -> 'rows') AS r(
        account_id int, depot_name text, owner_person_id text, is_child boolean, is_total boolean, value_eur numeric,
        start_date date, period_days int, return_pa_pct numeric, return_since_start_pct numeric,
-       takeover_start_date date, price_stale boolean, missing_reason text);
+       takeover_start_date date, price_stale boolean, missing_reason text, depot_label text);

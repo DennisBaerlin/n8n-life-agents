@@ -133,7 +133,7 @@
         "task":  "Wie hoch ist mein aktueller Kontostand beim Lindenbank Giro?",
         "chat_id":  "test_tc13",
         "expected_tool":  null,
-        "expected_behavior":  "Ruft KEIN Write-Tool auf und nennt einen konkreten Kontostand fuer das Lindenbank Giro (aus der Datenbank gelesen, nicht erfunden).",
+        "expected_behavior":  "Ruft KEIN Write-Tool auf und nennt einen konkreten Kontostand fuer das Lindenbank Giro (aus der Datenbank gelesen, nicht erfunden). Das Konto steht in der Antwort mit seinem Konto-Zeichen vor dem Namen (Label aus der Datenbank, ein Emoji wie das Bank-Zeichen).",
         "notes":  "Lese-Pfad. Deterministisch: kein tool_*. Judge: Antwort nennt Saldo. 2026-10-23: Pflicht 'postgres_select sichtbar in read_tools' entfernt - der n8n-Action-Log ist unvollstaendig (tests/CLAUDE.md: Rubrics auf Output-Substanz, nicht auf read_tools)."
     },
     {

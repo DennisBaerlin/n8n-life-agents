@@ -20,7 +20,7 @@ function Build-CreateSavingsPlan {
     # Das Depot selbst loest fn_create_savings_plan auf; bei 0/>1 Treffern bleiben Name/Waehrung leer (die Karte
     # zeigt dann die Zahl ohne Waehrung statt eines falschen Euro-Zeichens, die fn lehnt danach ab).
     $readSettle = Build-Pg 'Read Settlement' @(220, -200) `
-        "=SELECT r.hit_count, (SELECT s.name FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.id = r.id) AS settlement_name, r.currency FROM finance.fn_resolve_account((`$1::jsonb)->>'depot_name', ARRAY['stocks_depot','crypto_depot']) r;" `
+        "=SELECT r.hit_count, (SELECT s.name FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.id = r.id) AS settlement_name, (SELECT finance.fn_account_label(s.emoji, s.account_type, s.name) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.id = r.id) AS settlement_label, r.label AS depot_label, r.currency FROM finance.fn_resolve_account((`$1::jsonb)->>'depot_name', ARRAY['stocks_depot','crypto_depot']) r;" `
         ([ordered]@{ depot_name = '$(''Start'').item.json.depot_name' })
 
     $wg = New-FnWriteGate -Fn 'finance.fn_create_savings_plan' -DryPos @(440, 0) -WritePos @(1540, 0) `
@@ -54,8 +54,8 @@ function Build-CreateSavingsPlan {
     $Y = "`$('Dry run').item.json.r"
     $summary = New-HitlSummary -Pos @(1100, 0) -Title 'finance.hitl.create_savings_plan' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'core.label.name'                  "$S.plan_name")
-        (New-HitlLine 'finance.label.depot'              "$S.depot_name")
-        (New-HitlLine 'finance.label.settlement_account' "$D.settlement_name")
+        (New-HitlLine 'finance.label.depot'              "$D.depot_label")
+        (New-HitlLine 'finance.label.settlement_account' "$D.settlement_label")
         (New-HitlLine 'finance.label.isin'               "($S.isin ? 'finance.tpl.plain' : 'finance.value.crypto_no_isin')" -Kind tpl -Params @{ value = "$S.isin" })
         (New-HitlLine 'finance.label.symbol_security'    "($S.security_name ? 'finance.tpl.symbol_name' : 'finance.tpl.plain')" -Kind tpl -Params @{ symbol = "($S.symbol || $S.isin)"; name = "$S.security_name"; value = "($S.symbol || $S.isin)" })   # Kennung wie fn_holding_symbol (ohne Ticker = ISIN)
         (New-HitlLine 'core.label.amount'                "$S.amount" -Kind money -Currency "$D.currency")

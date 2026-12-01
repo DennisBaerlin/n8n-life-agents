@@ -77,6 +77,19 @@ foreach ($wf in (Get-ChildItem (Join-Path $pkgDir '*\workflows\*.json') -ErrorAc
         foreach ($x in $t) { foreach ($m in [regex]::Matches($x, "\['([a-z0-9_]+\.[a-z0-9_.]+)'\]")) { $beUsed += $m.Groups[1].Value } }
     }
 }
+# Knoepfe an Fotos (Bild-Karten ueber das Relay, New-TelegramSendPhotoNode -ButtonsJs): die Texte entstehen im Code davor; in
+# Workflows mit Relay-Foto zaehlt jeder Katalog-Key auf einer Code-Zeile mit button/btn als Knopf-Text.
+function Get-PhotoButtonKey([string]$Code) {
+    @(foreach ($ln in ($Code -split "`n")) { if ($ln -match '(?i)\b(button|buttons|btn\w*)\b') { foreach ($m in [regex]::Matches($ln, "'([a-z0-9_]+\.[a-z0-9_.]+)'")) { $m.Groups[1].Value } } })
+}
+foreach ($wf in (Get-ChildItem (Join-Path $pkgDir '*\workflows\*.json') -ErrorAction SilentlyContinue)) {
+    $raw = [System.IO.File]::ReadAllText($wf.FullName)
+    if ($raw -notmatch '__telegram/sendPhoto') { continue }
+    $w = $null; try { $w = $raw | ConvertFrom-Json } catch { continue }
+    foreach ($n in @($w.nodes)) { if ($n.parameters.jsCode) { $beUsed += @(Get-PhotoButtonKey "$($n.parameters.jsCode)" | Where-Object { $beCat.ContainsKey($_) }) } }
+}
+$gp = @(Get-PhotoButtonKey "const a = U.t('x.list.show');`nreturn { btn_text: U.t('x.list.show_text'), button: { text: U.t(n ? 'x.a' : 'x.b') } };")
+if ((@($gp) -join ',') -ne 'x.list.show_text,x.a,x.b') { $errors.Add("KNOPF-AUSGANG: Selbst-Assert der Foto-Knopf-Erkennung verfehlt: $(@($gp) -join ',')") }
 foreach ($k in (Get-MissingDoneKey $beCat $beUsed)) { $errors.Add("KNOPF-AUSGANG: Knopf-Text '$k' ohne Vergangenheitsform '${k}_done' im Katalog (de/en/ko) -- die getippte Nachricht zeigte sonst nur 'Gewählt: <Knopftext>'.") }
 # Gegenprobe: ein Knopf ohne _done wird gemeldet, mit _done nicht, Start-App-Knoepfe und benutzte Keys werden mitgezaehlt.
 $g = Get-MissingDoneKey @{ 'x.a.btn_go' = 1; 'x.a.btn_ok' = 1; 'x.a.btn_ok_done' = 1; 'core.desktop.kit.button' = 1; 'x.hitl.yes' = 1; 'x.a.pause_btn' = 1; 'core.app.menu_button' = 1 } @('x.hitl.yes')

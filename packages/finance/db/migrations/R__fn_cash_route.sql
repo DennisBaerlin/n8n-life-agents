@@ -67,7 +67,7 @@ $$;
 --   Zwei Fakten, je eine Adresse: "ja" = aktives Konto der Kontoart wallet (eigenes vor gemeinsamem, owner_person_id NULL);
 --   "nein" = core.config finance.cash_tracking_declined (Haushalt, Knopf cash:no). Ein Bargeld-Konto einer anderen Person
 --   zaehlt nicht. Eingabe: p_chat_id (Telegram-Chat des Absenders; unbekannt = nur das gemeinsame Konto zaehlt).
---   Rueckgabe {state: unasked|declined|tracked, wallet_account?: {id, name}} (wallet_account nur bei tracked).
+--   Rueckgabe {state: unasked|declined|tracked, wallet_account?: {id, name, label}} (wallet_account nur bei tracked).
 --   Leser: fn_cash_route, fn_handle_cash_cb. Tests: tests/db/finance/test_fn_cash_route.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_cash_tracking_state(p_chat_id text)
@@ -77,14 +77,14 @@ DECLARE
     v_w record;
 BEGIN
     IF COALESCE(p_chat_id, '') ~ '^[0-9]{1,18}$' THEN v_s := agent.fn_resolve_sender(p_chat_id::bigint); END IF;
-    SELECT a.id, a.name INTO v_w
+    SELECT a.id, a.name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS label INTO v_w
       FROM finance.accounts a
      WHERE a.account_type = 'wallet' AND a.status = 'active'
        AND (a.owner_person_id IS NULL OR a.owner_person_id = v_s->>'person_id')
      ORDER BY a.owner_person_id IS NULL, a.id
      LIMIT 1;
     IF v_w.id IS NOT NULL THEN
-        RETURN jsonb_build_object('state', 'tracked', 'wallet_account', jsonb_build_object('id', v_w.id, 'name', v_w.name));
+        RETURN jsonb_build_object('state', 'tracked', 'wallet_account', jsonb_build_object('id', v_w.id, 'name', v_w.name, 'label', v_w.label));
     END IF;
     RETURN jsonb_build_object('state',
         CASE WHEN core.fn_config_require('finance', 'finance', 'cash_tracking_declined') = 'true' THEN 'declined' ELSE 'unasked' END);

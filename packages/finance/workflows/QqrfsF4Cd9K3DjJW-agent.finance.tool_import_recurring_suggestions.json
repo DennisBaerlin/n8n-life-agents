@@ -315,6 +315,12 @@
                                                                                      "name":  "account_name",
                                                                                      "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.account_name || \u0027\u0027 }}",
                                                                                      "type":  "string"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "98bae481-2f5c-56f3-b833-69f091a2de9c",
+                                                                                     "name":  "account_label",
+                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.account_label || \u0027\u0027 }}",
+                                                                                     "type":  "string"
                                                                                  }
                                                                              ]
                                                          },
@@ -349,54 +355,60 @@
                                                                                  },
                                                                                  {
                                                                                      "id":  "5a67c78a-d167-5251-9134-e802e136de71",
+                                                                                     "name":  "account_label",
+                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.account_label || \u0027\u0027 }}",
+                                                                                     "type":  "string"
+                                                                                 },
+                                                                                 {
+                                                                                     "id":  "4b96fa55-9980-5177-a14d-eea708f3e8c3",
                                                                                      "name":  "hint",
                                                                                      "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.hint || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "4b96fa55-9980-5177-a14d-eea708f3e8c3",
+                                                                                     "id":  "14d31f1c-affb-539f-9f66-c543c2b55a0c",
                                                                                      "name":  "reason",
                                                                                      "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.reason || \u0027\u0027 }}",
                                                                                      "type":  "string"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "14d31f1c-affb-539f-9f66-c543c2b55a0c",
+                                                                                     "id":  "b7a8730d-8335-5cca-a193-36b79b70cba0",
                                                                                      "name":  "staged",
                                                                                      "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.staged || 0 }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "b7a8730d-8335-5cca-a193-36b79b70cba0",
+                                                                                     "id":  "0971d669-713b-5a9e-bb20-0f8d8840b16b",
                                                                                      "name":  "open_count",
                                                                                      "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.open_count || 0 }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "0971d669-713b-5a9e-bb20-0f8d8840b16b",
+                                                                                     "id":  "fd08da8c-7899-5037-a8a9-4948a9c8bd2b",
                                                                                      "name":  "unsent_count",
                                                                                      "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.unsent_count || 0 }}",
                                                                                      "type":  "number"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "fd08da8c-7899-5037-a8a9-4948a9c8bd2b",
+                                                                                     "id":  "0f5d2974-40e0-5306-b880-bbc34d0b1e43",
                                                                                      "name":  "names",
                                                                                      "value":  "={{ ($(\u0027Stage suggestions\u0027).item.json.r.rows || []).map((x) =\u003e x.name) }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "0f5d2974-40e0-5306-b880-bbc34d0b1e43",
+                                                                                     "id":  "c7ec2cdd-c032-504e-a1e9-27bae47da0e8",
                                                                                      "name":  "hints",
                                                                                      "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.hints || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "c7ec2cdd-c032-504e-a1e9-27bae47da0e8",
+                                                                                     "id":  "f0cfe388-03d4-57fb-ac40-dcdc2250d27c",
                                                                                      "name":  "household",
                                                                                      "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.household || [] }}",
                                                                                      "type":  "array"
                                                                                  },
                                                                                  {
-                                                                                     "id":  "f0cfe388-03d4-57fb-ac40-dcdc2250d27c",
+                                                                                     "id":  "f5ab5c3b-2fdb-5697-a156-612039325a96",
                                                                                      "name":  "known_elsewhere",
                                                                                      "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.known_elsewhere || [] }}",
                                                                                      "type":  "array"

@@ -23,7 +23,7 @@ function Build-BookInterest {
     # Offene Zins-Faelligkeit (frueheste offene per period_end) + value_date (Gutschrift-Datum, bei Arrears im
     # Folgemonat) + DB-berechneter Vorschlag (basis x Satz x day-count-Anteil zum period_end).
     $findOcc = Build-Pg 'Find occurrence' @(660, 0) `
-        "=SELECT o.value_date::text AS value_date, o.period_end::text AS period_end, a.name AS account_name, a.currency AS currency, finance.fn_interest_amount_due(o.account_id, o.period_end) AS computed FROM finance.fn_interest_due_open(CURRENT_DATE) o JOIN finance.accounts a ON a.id = o.account_id WHERE o.account_id = ((`$1::jsonb)->>'id')::int ORDER BY o.period_end LIMIT 1;" `
+        "=SELECT o.value_date::text AS value_date, o.period_end::text AS period_end, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency, finance.fn_interest_amount_due(o.account_id, o.period_end) AS computed FROM finance.fn_interest_due_open(CURRENT_DATE) o JOIN finance.accounts a ON a.id = o.account_id WHERE o.account_id = ((`$1::jsonb)->>'id')::int ORDER BY o.period_end LIMIT 1;" `
         ([ordered]@{ id = '$(''Resolve Account'').item.json.id' })
 
     $ifOcc = Build-If 'Occurrence open?' @(880, 0) "={{ !!`$json.period_end }}" 'true' 'equals' 'boolean'
@@ -45,7 +45,7 @@ function Build-BookInterest {
     # Gebuchter Betrag = Override falls genannt, sonst Vorschlag; Waehrung = Konto-Waehrung.
     $S = "`$('Start').item.json"
     $O = "`$('Find occurrence').item.json"
-    $summary = New-HitlSummary -Pos @(1760, 0) -Title 'finance.hitl.book_interest' -TitleParams @{ account = "$O.account_name" } -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Pos @(1760, 0) -Title 'finance.hitl.book_interest' -TitleParams @{ account = "$O.account_label" } -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.credit_date'        "$O.value_date" -Kind date)
         (New-HitlLine 'finance.label.period_end'         "$O.period_end" -Kind date)
         (New-HitlLine 'finance.label.suggested_computed' "$O.computed" -Kind money -Currency "$O.currency")

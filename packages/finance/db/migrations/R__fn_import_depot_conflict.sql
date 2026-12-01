@@ -35,8 +35,9 @@ BEGIN
         WHERE lower(n) <> lower(v_depot)
         LIMIT 1;
         IF v_other IS NOT NULL THEN
+            -- Feld-Anweisung "set depot to" mit dem Namen: der Import loest depot nur ueber den genauen Namen auf
             RETURN format('the printed depot number %s belongs to "%s", not to "%s" - set depot to "%s", or remove depot_number if it was misread',
-                          v_num, v_other, v_depot, v_other);
+                          v_num, finance.fn_account_label_by_name(v_other), v_depot, v_other);
         END IF;
 
         SELECT a.account_number INTO v_stored FROM finance.accounts a

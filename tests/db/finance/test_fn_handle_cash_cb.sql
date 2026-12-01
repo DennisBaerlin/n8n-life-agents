@@ -69,7 +69,7 @@ BEGIN
     -- Ja mit vorhandenem Bargeld-Konto: Hinweis mit Namen als Zeile unter der Frage, keine zweite Nachricht
     INSERT INTO finance.accounts (name, account_type, owner_person_id) VALUES ('__cc Bargeld', 'wallet', '__cc_o__');
     r := pg_temp.cb('cash:yes', '7901');
-    IF NOT (r->>'ok')::boolean OR r->'edit'->>'append' <> 'de:exists __cc Bargeld' OR r ? 'reply' THEN
+    IF NOT (r->>'ok')::boolean OR r->'edit'->>'append' <> 'de:exists ' || finance.fn_account_label_by_name('__cc Bargeld') OR r ? 'reply' THEN
         RAISE EXCEPTION 'FAIL [Ja vorhanden]: %', r; END IF;
 END $$;
 ROLLBACK;

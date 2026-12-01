@@ -32,7 +32,7 @@ BEGIN
   v := core.fn_dry_run('finance.fn_create_account(jsonb)'::regprocedure,
                        '{"name":"__NM  ahorn giro ","account_type":"cash","currency":"EUR"}'::jsonb);
   IF (v->>'ok')::boolean OR v->>'code' IS DISTINCT FROM 'duplicate_name' THEN v_fail := v_fail || ('F1 Konto-Dublette: ' || v::text); END IF;
-  IF NOT (COALESCE(v->'existing_names','[]') @> '["__nm Ahorn Tagesgeld"]') THEN v_fail := v_fail || ('F1b Konto existing_names: ' || v::text); END IF;
+  IF NOT (COALESCE(v->'existing_names','[]') @> jsonb_build_array(finance.fn_account_label_by_name('__nm Ahorn Tagesgeld'))) THEN v_fail := v_fail || ('F1b Konto existing_names: ' || v::text); END IF;
 
   -- F2 Rente (privat): Dublette ohne Gross/Klein
   PERFORM finance.fn_create_pension('{"name":"__nm Riester Erika","pension_type":"riester","provider":"Eichen"}'::jsonb);

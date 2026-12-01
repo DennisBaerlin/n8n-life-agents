@@ -1491,7 +1491,7 @@ repos:
 
       - id: answer-guard-test
         priority: 10
-        name: answer_guard_test (a lead answer naming an owner command without its own one-line powershell block, pointing to a preview the turn did not open, or announcing a wait / seeing a busy GitHub run without a live background task is held; with block, Artifact/SendUserFile or a live task it passes; invented transcripts, no network)
+        name: answer_guard_test (a lead answer naming an owner command without its own one-line powershell block, pointing to a preview the turn did not open, announcing a wait / seeing a busy GitHub run without a live background task, or listing a real owner item under "Wartet auf dich" without a card or push notification is held; with block, Artifact/SendUserFile or a live task it passes; invented transcripts, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/answer_guard_test.ps1
         pass_filenames: false

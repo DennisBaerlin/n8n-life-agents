@@ -3,7 +3,9 @@
 # dort den Play-Knopf). (2) Verweist sie auf eine Vorschau, hat derselbe Zug sie geoeffnet (Artifact publish/open oder
 # SendUserFile); ein Link allein zeigt nichts. (3) Kuendigt die Antwort Warten an (oder laeuft auf GitHub ein Lauf auf integ/*,
 # main oder einem Tag), muss eine Hintergrund-Aufgabe dieser Session leben, die den Zug wieder weckt; sonst steht die Arbeit,
-# bis der Owner nachfragt. Abweichung nur mit Begruendung im Bericht.
+# bis der Owner nachfragt. (4) Steht unter "Wartet auf dich" ein echter Punkt (nicht "nichts"), schickt derselbe Zug eine Karte
+# (AskUserQuestion) oder PushNotification: Am Handy (Remote Control) loest reiner Text keine Benachrichtigung aus, die Frage bleibt
+# liegen. Abweichung nur mit Begruendung im Bericht.
 # Getrennt vom Hook (scripts/dev/answer_guard.ps1), damit scripts/dev/answer_guard_test.ps1 erfundene Protokolle prueft. Dot-sourcen.
 . (Join-Path $PSScriptRoot 'github_runs.ps1')
 
@@ -15,6 +17,10 @@ $script:AnswerPreviewRx = '(?i)(claude\.ai/(code/)?artifact|vorher_nachher|vorsc
 # ("Wartet auf dich", "warten auf dich", "sobald du ..."); die Owner-Liste "Wartet auf dich: ..." wird vorher entfernt.
 $script:AnswerWaitRx = '(?i)(\bwart(e|en)\b[^.\n]{0,40}\b(auf(?!\s+(dich|dir|deine?[mnrs]?)\b)|bis|darauf)\b|\bl(ae|ä)uft\s+(gerade|noch|jetzt)\b|\bsobald\b(?!\s+du\b)[^.\n]{0,60}\b(fertig|gr(ue|ü)n|durch|abgeschlossen)\b|\bmelde mich,?\s+(wenn|sobald)\b)'
 $script:AnswerOwnerWaitRx = '(?im)^\W*wartet auf dich\b.*$'
+# Regel 4: Inhalt der Owner-Liste; leer oder "nichts"/"keine" = nichts zu tun. Ohne Text in der Zeile zaehlen die Listen-Zeilen darunter.
+$script:AnswerOwnerItemRx = '(?im)^\W*wartet auf dich\b[ \t:*_]*(.*)$((?:\r?\n[ \t]*(?:[-*]|\d+\.)[ \t]+.*)*)'
+$script:AnswerOwnerNoneRx = '^\W*(nichts|nix|keine?[ns]?)\b|^\W*$'
+$script:AnswerNotifyTools = @('AskUserQuestion', 'PushNotification')
 # Laeufe, auf die die Leitung wartet: Integrationsstand, main, Release-Tags.
 $script:CiBranchRx = '^(integ/.+|main|v\d[\w.+-]*)$'
 
@@ -53,14 +59,15 @@ function Get-AnswerTurn([string[]]$Lines) {
 }
 
 # Lebende Hintergrund-Aufgaben dieser Session ueber das ganze Protokoll (die Leitung kann sie in einem frueheren Zug gestartet haben).
-# Gestartet: tool_use mit input.run_in_background = true, Monitor oder ScheduleWakeup. Erledigt: <task-notification> mit derselben
+# Gestartet: tool_use mit input.run_in_background = true, Monitor oder ScheduleWakeup; ein Agent auch ohne Flag, wenn sein Ergebnis
+# "Async agent launched" meldet (die App startet Unteragenten asynchron und weckt den Zug per Notification), sonst gilt er als erledigt. Erledigt: <task-notification> mit derselben
 # <tool-use-id> (oder <task-id>) und Status completed/failed/killed, oder TaskStop mit der task_id aus dem Start-Ergebnis.
 # ScheduleWakeup meldet nichts zurueck und gilt darum nur bis Zeitpunkt + delaySeconds (+2 Min); ohne lesbaren Zeitpunkt bleibt er lebend.
 # Rueckgabe: @( @{ Id; Name; TaskIds } ).
 function Get-LiveBackgroundTasks([string[]]$Lines, [datetime]$Now = (Get-Date)) {
     $tasks = [ordered]@{}; $stopped = @()
     $ids = @()
-    $rx = 'run_in_background|"name":\s*"(Monitor|ScheduleWakeup|TaskStop)"|task-notification'
+    $rx = 'run_in_background|"name":\s*"(Monitor|ScheduleWakeup|TaskStop|Agent)"|task-notification'
     foreach ($l in $Lines) {
         if (-not $l) { continue }
         $hit = $l -match $rx
@@ -78,7 +85,7 @@ function Get-LiveBackgroundTasks([string[]]$Lines, [datetime]$Now = (Get-Date)) 
                 $bg = $inp -and $inp.PSObject.Properties['run_in_background'] -and ([string]$inp.run_in_background -eq 'True')
                 if ($b.name -eq 'TaskStop') {
                     if ($inp -and $inp.PSObject.Properties['task_id']) { $stopped += [string]$inp.task_id }
-                } elseif ($bg -or $b.name -eq 'Monitor' -or $b.name -eq 'ScheduleWakeup') {
+                } elseif ($bg -or $b.name -eq 'Monitor' -or $b.name -eq 'ScheduleWakeup' -or $b.name -eq 'Agent') {
                     $until = $null
                     if ($b.name -eq 'ScheduleWakeup' -and $inp.PSObject.Properties['delaySeconds'] -and $j.timestamp) {
                         try {
@@ -86,7 +93,7 @@ function Get-LiveBackgroundTasks([string[]]$Lines, [datetime]$Now = (Get-Date)) 
                             $until = $ts.ToUniversalTime().AddSeconds([double]$inp.delaySeconds + 120)
                         } catch { }
                     }
-                    $tasks[[string]$b.id] = @{ Id = [string]$b.id; Name = [string]$b.name; TaskIds = @(); Done = $false; Until = $until }
+                    $tasks[[string]$b.id] = @{ Id = [string]$b.id; Name = [string]$b.name; TaskIds = @(); Done = $false; Until = $until; AsyncCheck = ($b.name -eq 'Agent' -and -not $bg) }
                     $ids += [string]$b.id
                 }
             }
@@ -116,6 +123,7 @@ function Get-LiveBackgroundTasks([string[]]$Lines, [datetime]$Now = (Get-Date)) 
             foreach ($b in @($c)) {
                 if ($c -is [string] -or $b.type -ne 'tool_result' -or -not $tasks.Contains([string]$b.tool_use_id)) { continue }
                 $res = if ($b.content -is [string]) { $b.content } else { (@($b.content) | ForEach-Object { [string]$_.text }) -join "`n" }
+                if ($tasks[[string]$b.tool_use_id].AsyncCheck -and $res -notmatch 'Async agent launched') { $tasks[[string]$b.tool_use_id].Done = $true }
                 foreach ($m in [regex]::Matches($res, '(?:\bID|agentId|task_?[iI]d):\s*([A-Za-z0-9_-]+)')) { $tasks[[string]$b.tool_use_id].TaskIds += $m.Groups[1].Value }
                 $r = $j.toolUseResult
                 if ($r -and $r -isnot [string]) {
@@ -156,6 +164,15 @@ function Test-AnswerRules([string]$Answer, [object[]]$Tools, [object[]]$Live = @
     if ($Answer -match $script:AnswerPreviewRx) {
         $shown = @($Tools | Where-Object { $_.Name -eq 'SendUserFile' -or ($_.Name -eq 'Artifact' -and @('', 'publish', 'open') -contains $_.Action) })
         if (-not $shown.Count) { $out += "Vorschau '$($Matches[1])' genannt, aber in diesem Zug nicht geoeffnet: Artifact (action open) oder SendUserFile aufrufen, ein Link allein zeigt nichts." }
+    }
+    $item = [regex]::Match($Answer, $script:AnswerOwnerItemRx)
+    if ($item.Success) {
+        $what = ($item.Groups[1].Value + $item.Groups[2].Value).Trim()
+        $notified = @($Tools | Where-Object { $script:AnswerNotifyTools -contains $_.Name })
+        if ($what -notmatch $script:AnswerOwnerNoneRx -and -not $notified.Count) {
+            $s = ($what -split '\r?\n')[0].Trim(); if ($s.Length -gt 60) { $s = $s.Substring(0, 60) + '...' }
+            $out += "Unter 'Wartet auf dich' steht ein Punkt fuer den Owner ('$s'), aber dieser Zug hat weder eine Karte (AskUserQuestion) noch PushNotification geschickt: am Handy kommt reiner Text nicht an. Karte mit Empfehlung oder PushNotification mit einer kurzen Zeile, was er tun soll."
+        }
     }
     if (-not @($Live).Count) {
         $waitText = [regex]::Replace($Answer, $script:AnswerOwnerWaitRx, '')

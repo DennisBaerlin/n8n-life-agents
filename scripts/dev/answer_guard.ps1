@@ -2,7 +2,8 @@
 # answer_guard.ps1 -- Stop-Hook der Leit-Session (Owner-Charta 8): haelt eine Antwort an, die einen Owner-Befehl ohne eigenen
 # einzeiligen ```powershell-Block nennt, auf eine Vorschau verweist, die der Zug nicht geoeffnet hat, oder Warten ankuendigt
 # (bzw. ein GitHub-Lauf auf integ/*, main oder einem Tag laeuft), ohne dass eine Hintergrund-Aufgabe dieser Session lebt
-# (Regeln 1 bis 3: scripts/lib/answer_guard.ps1). Liest das Protokoll aus transcript_path (Hook-Eingabe auf stdin). Nur in der Leit-Session
+# oder unter "Wartet auf dich" einen echten Punkt nennt, ohne im Zug eine Karte oder PushNotification zu schicken
+# (Regeln 1 bis 4: scripts/lib/answer_guard.ps1). Liest das Protokoll aus transcript_path (Hook-Eingabe auf stdin). Nur in der Leit-Session
 # (CLAUDE_CODE_HOST_SESSION_ID = Zeile 1 von .claude/lead_session.txt im Haupt-Checkout); still bei Fehlern. Haelt nur einmal je
 # Zug an (stop_hook_active): Die Meldung sagt, was fehlt, die Korrektur folgt im selben Zug.
 # Usage (Hook):  powershell -NoProfile -File scripts/dev/answer_guard.ps1   (JSON auf stdin)

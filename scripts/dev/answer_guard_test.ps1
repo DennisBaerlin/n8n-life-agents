@@ -3,7 +3,8 @@
 # Owner-Befehl ohne eigenen einzeiligen powershell-Block und Vorschau ohne Oeffnen im selben Zug halten an; mit Block bzw.
 # Artifact/SendUserFile, ohne Befehl und mit Oeffnen in einem frueheren Zug (Gegenprobe) nicht. Regel 3: Warten angekuendigt oder
 # GitHub-Lauf aktiv (Attrappe) ohne lebende Hintergrund-Aufgabe der Session haelt an; mit lebender, auch aus frueherem Zug, nicht;
-# erledigte (Notification, TaskStop, abgelaufener Wecker) zaehlt nicht mehr. Erfundene Protokolle, kein Netz.
+# erledigte (Notification, TaskStop, abgelaufener Wecker) zaehlt nicht mehr; ein asynchron gestarteter Agent zaehlt auch ohne Flag.
+# Regel 4: echter Punkt unter "Wartet auf dich" ohne Karte/PushNotification im Zug haelt an, "nichts" nicht. Erfundene Protokolle, kein Netz.
 # Usage: .\scripts\dev\answer_guard_test.ps1    Exit-Code = Anzahl Fehlschlaege.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -39,7 +40,8 @@ Assert 'vorschau.html ohne Oeffnen: angehalten' ((Bad 'Siehe vorschau.html im Or
 
 Write-Host '(3) Warten ankuendigen (Regel 3 A)'
 $live1 = @(@{ Id = 'toolu_x'; Name = 'Bash'; TaskIds = @('bx1') })
-function Wait3([string]$Text, [object[]]$Live = @()) { return @(Test-AnswerRules $Text @() $Live { $false }) }
+# Push im Zug, damit Regel 4 die Owner-Listen dieser Faelle nicht mitbewertet.
+function Wait3([string]$Text, [object[]]$Live = @()) { return @(Test-AnswerRules $Text @(@{ Name = 'PushNotification'; Action = '' }) $Live { $false }) }
 foreach ($w in @('Ich warte auf den GitHub-Lauf.', 'Der Lauf läuft noch.', 'Der Test laeuft gerade im Hintergrund.', 'Das läuft jetzt auf GitHub.',
         'Sobald der Lauf grün ist, merge ich.', 'Sobald alles durch ist, geht es weiter.', 'Ich melde mich, wenn der Lauf durch ist.',
         'Ich melde mich sobald es steht.', 'Wir warten bis die Pakete fertig sind.', 'Jetzt warte ich noch auf das Ergebnis.')) {
@@ -66,6 +68,20 @@ $script:ciCalls = 0
 [void](Test-AnswerRules 'Alles erledigt.' @() $live1 $ciYes)
 Assert 'GitHub wird nur gefragt, wenn Text und Wache nichts entscheiden' ($script:ciCalls -eq 0)
 Assert 'ohne Attrappe und Wache: frei (Standard fragt nicht)' (@(Test-AnswerRules 'Alles erledigt.' @()).Count -eq 0)
+
+Write-Host '(3c) Owner wird gebraucht (Regel 4)'
+$card = @(@{ Name = 'AskUserQuestion'; Action = '' }); $push = @(@{ Name = 'PushNotification'; Action = '' })
+foreach ($a in @("Fertig.`nWartet auf dich: die Freigabe fuer Paket 2", "**Wartet auf dich:** Abnahme der Texte", "Wartet auf dich:`n- Vorschau ansehen`n- Freigabe geben",
+        "Wartet auf dich: 1 Frage (siehe oben)")) {
+    Assert "echter Punkt ohne Karte/Push: angehalten ($a)" ((Bad $a).Count -eq 1)
+    Assert "echter Punkt mit Karte: frei ($a)" ((Bad $a $card).Count -eq 0)
+    Assert "echter Punkt mit PushNotification: frei ($a)" ((Bad $a $push).Count -eq 0)
+}
+foreach ($n in @('Wartet auf dich: nichts', '**Wartet auf dich:** nichts.', 'Wartet auf dich: keine', 'Wartet auf dich: -', "Wartet auf dich:`n`nAlles gruen.", 'Alles erledigt.')) {
+    Assert "nichts fuer den Owner: frei ($n)" ((Bad $n).Count -eq 0)
+}
+Assert 'Meldung nennt den Punkt und den Weg' (([string](Bad 'Wartet auf dich: die Freigabe')) -match "'die Freigabe'" -and ([string](Bad 'Wartet auf dich: die Freigabe')) -match 'PushNotification')
+Assert 'Karte aus frueherem Zug zaehlt nicht' ((Bad "Wartet auf dich: die Freigabe" @(@{ Name = 'Bash'; Action = '' })).Count -eq 1)
 
 Write-Host '(4) Lebende Hintergrund-Aufgaben aus dem Protokoll'
 function J($o) { return ($o | ConvertTo-Json -Depth 8 -Compress) }
@@ -101,6 +117,12 @@ Assert 'TaskStop einer anderen Aufgabe: lebt weiter' ((Live @($bgPs, $bgRes, (To
 $agent = ToolUse 'toolu_g' 'Agent' @{ prompt = 'x'; run_in_background = $true }
 $agentRes = ToolRes 'toolu_g' "Async agent launched successfully.`nagentId: ag77 (internal ID)" @{ isAsync = $true; agentId = 'ag77' }
 Assert 'Agent im Hintergrund: lebt, TaskStop ueber agentId beendet' ((Live @($agent, $agentRes)).Count -eq 1 -and (Live @($agent, $agentRes, (ToolUse 'toolu_t' 'TaskStop' @{ task_id = 'ag77' }))).Count -eq 0)
+$agentNf = ToolUse 'toolu_h' 'Agent' @{ prompt = 'x' }
+$agentNfRes = ToolRes 'toolu_h' "Async agent launched successfully.`nagentId: ag88 (internal ID)" @{ isAsync = $true; agentId = 'ag88' }
+Assert 'Agent ohne Flag, asynchron gestartet: lebt' ((Live @($agentNf, $agentNfRes)).Count -eq 1)
+Assert 'Agent ohne Flag per Notification erledigt' ((Live @($agentNf, $agentNfRes, (Notify 'toolu_h' 'ag88' 'completed'))).Count -eq 0)
+Assert 'Agent ohne Flag, Ergebnis direkt da: keine Aufgabe' ((Live @($agentNf, (ToolRes 'toolu_h' 'Bericht: alles gruen.'))).Count -eq 0)
+Assert 'Agent im Unter-Agent zaehlt nicht' ((Live @((ToolUse 'toolu_s2' 'Agent' @{ prompt = 'x' } '2026-11-30T10:00:00.000Z' $true))).Count -eq 0)
 Assert 'Monitor ohne Flag: lebt' ((Live @((ToolUse 'toolu_m' 'Monitor' @{ command = 'x' }))).Count -eq 1)
 Assert 'Monitor per Notification erledigt' ((Live @((ToolUse 'toolu_m' 'Monitor' @{ command = 'x' }), (Notify 'toolu_m' 'bm1' 'completed'))).Count -eq 0)
 $nBody = "<task-notification>`n<task-id>bx1</task-id>`n<tool-use-id>toolu_a</tool-use-id>`n<status>completed</status>`n</task-notification>"

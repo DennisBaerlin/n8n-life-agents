@@ -352,4 +352,49 @@ BEGIN
   RAISE NOTICE 'PASS [11 Frage mit Bild: Schluessel text reserviert, Bild gerendert, Als Text zeigen 1x/2x, text_only, Foto-Merker, veraltetes Foto]';
 END $$;
 
+-- ---------- 12) Zusatz-Knoepfe card.extra_buttons: Bild- und Text-Weg, nur plan:ask/cron_off, cron_off nur Owner, Antworten vorn ----------
+DO $$
+DECLARE
+  r jsonb; v_id bigint;
+  v_card jsonb := jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('kind', 'text', 'text', 'Ersatz-Text')),
+      'extra_buttons', jsonb_build_array(
+          jsonb_build_object('label_key', 'core.prompt.button.accept', 'data', 'plan:ask:finance:account_short:7'),
+          jsonb_build_object('label_key', 'core.prompt.button.note', 'data', 'cron_off:drift_check'),
+          jsonb_build_object('label_key', 'core.prompt.button.note', 'data', 'rsug:ok:1:1')),
+      'picture', jsonb_build_object('template', 'progress', 'data', jsonb_build_object('cells', 0),
+                                    'caption', jsonb_build_object('key', 'core.prompt.button.note')));
+BEGIN
+  -- Owner (111): buttons (= Text-Weg und Antwort-Reihe am Bild) tragen beide erlaubten Zusatz-Knoepfe, der fremde Prefix faellt weg;
+  -- am Bild bleibt in buttons_extra nur Als Text zeigen (kein off_key)
+  DELETE FROM agent.chat_prompts WHERE chat_id IN ('111', '222');
+  r := core.fn_queue_package_prompt(jsonb_build_object('kind', 't_pkgkind', 'chat_id', '111', 'agent', 'agent.finance', 'card', v_card, 'options', '[]'::jsonb));
+  v_id := (r->>'prompt_id')::bigint;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '111'));
+  IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_id
+     OR (SELECT count(*) FROM jsonb_array_elements(r->'buttons') x, jsonb_array_elements(x) b) <> 2
+     OR NOT (r->'buttons') @> '[[{"data":"plan:ask:finance:account_short:7"}]]'::jsonb
+     OR NOT (r->'buttons') @> '[[{"data":"cron_off:drift_check"}]]'::jsonb
+     OR (r->'buttons')::text LIKE '%rsug:%'
+     OR r->'picture'->'buttons_extra'->0->0->>'data' <> format('q:%s:text', v_id) OR jsonb_array_length(r->'picture'->'buttons_extra') <> 1 THEN
+    RAISE EXCEPTION 'FAIL [12 Owner]: %', r; END IF;
+  -- Text-Weg nach Als Text zeigen (text_only): dieselben Zusatz-Knoepfe
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 900, 'photo', true));
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '111', 'text_only', true));
+  IF r ? 'picture' OR NOT (r->'buttons') @> '[[{"data":"cron_off:drift_check"}]]'::jsonb THEN
+    RAISE EXCEPTION 'FAIL [12 text_only]: %', r; END IF;  -- Mitglied (222): cron_off entfaellt, plan:ask bleibt
+  r := core.fn_queue_package_prompt(jsonb_build_object('kind', 't_pkgkind', 'chat_id', '222', 'agent', 'agent.finance', 'card', v_card, 'options', '[]'::jsonb));
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '222'));
+  IF (r->'buttons')::text LIKE '%cron_off%' OR NOT (r->'buttons') @> '[[{"data":"plan:ask:finance:account_short:7"}]]'::jsonb THEN
+    RAISE EXCEPTION 'FAIL [12 Mitglied ohne Abschalten]: %', r; END IF;
+  -- Antworten + Zusatz: Antwort-Knoepfe stehen vorn (der Versand kappt auf seine festen Plaetze von hinten)
+  DELETE FROM agent.chat_prompts WHERE chat_id = '111';
+  r := core.fn_queue_package_prompt(jsonb_build_object('kind', 't_pkgkind', 'chat_id', '111', 'agent', 'agent.finance', 'card', v_card,
+         'options', '[{"key":"a","label":"A"},{"key":"b","label":"B"}]'::jsonb));
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '111'));
+  IF (SELECT b->>'data' FROM jsonb_array_elements(r->'buttons') WITH ORDINALITY x(rw, i), jsonb_array_elements(rw) WITH ORDINALITY y(b, j) ORDER BY i, j LIMIT 1) NOT LIKE '%:a'
+     OR (SELECT b->>'data' FROM jsonb_array_elements(r->'buttons') WITH ORDINALITY x(rw, i), jsonb_array_elements(rw) WITH ORDINALITY y(b, j) ORDER BY i, j OFFSET 1 LIMIT 1) NOT LIKE '%:b' THEN
+    RAISE EXCEPTION 'FAIL [12 Antworten vorn]: %', r; END IF;
+  RAISE NOTICE 'PASS [12 Zusatz-Knoepfe: Text- und Bild-Weg, nur plan:ask/cron_off, cron_off nur Owner, Antworten vorn]';
+END $$;
+
 ROLLBACK;

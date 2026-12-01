@@ -571,8 +571,8 @@ _seed_advisors() {
               (if .learn_notes == true then "true" else "false" end),
               (if .own_review_cron == true then "true" else "false" end),
               (if .plan_step == true then "true" else "false" end), (.gaps_fn // "-"), (.readiness_fn // "-"), (.rollout_fn // "-"), (.plan_validate_fn // "-"),
-              (.section_facts_fn // "-"), (.hints_fn // "-"), (.handoff_check_fn // "-"), (.handoff_diff_fn // "-"), (.entry_effects_fn // "-"), (.ask_data_fn // "-"), (if (.stages | type) == "array" then (.stages | tojson) else "-" end)] | @tsv' "$mf" |
-    while IFS=$'\t' read -r pkg domain plan_ctx fn agent learn owncron planstep gapsfn readyfn rolloutfn pvfn factsfn hintsfn checkfn difffn efffn askfn stages; do
+              (.section_facts_fn // "-"), (.hints_fn // "-"), (.handoff_check_fn // "-"), (.handoff_diff_fn // "-"), (.entry_effects_fn // "-"), (.ask_data_fn // "-"), (.alert_prompt_fn // "-"), (if (.stages | type) == "array" then (.stages | tojson) else "-" end)] | @tsv' "$mf" |
+    while IFS=$'\t' read -r pkg domain plan_ctx fn agent learn owncron planstep gapsfn readyfn rolloutfn pvfn factsfn hintsfn checkfn difffn efffn askfn alertfn stages; do
       [ -n "$domain" ] || continue
       [ -n "$plan_ctx" ] && [ -n "$fn" ] || { warn "advisor '$domain' ($pkg): plan_context/review_fn fehlt — uebersprungen."; continue; }
       if [ "$pkg" = core ]; then
@@ -585,15 +585,15 @@ _seed_advisors() {
       [ "$learn" = true ] || learn=false
       [ "$owncron" = true ] || owncron=false   # eigener Review-Cron -> geteilte Advisor-Crons lassen die Domaene aus
       [ "$planstep" = true ] || planstep=false # Onboarding-Plan-Schritt (Knopf plan:<domain>)
-      # gaps_fn/readiness_fn/section_facts_fn (optional, Signatur (text,text)), hints_fn (text), rollout_fn, plan_validate_fn/handoff_check_fn (jsonb), handoff_diff_fn (int), entry_effects_fn (text), ask_data_fn (text,text,text):
+      # gaps_fn/readiness_fn/section_facts_fn (optional, Signatur (text,text)), hints_fn (text), rollout_fn, plan_validate_fn/handoff_check_fn (jsonb), handoff_diff_fn (int), entry_effects_fn (text), ask_data_fn (text,text,text), alert_prompt_fn (jsonb,text):
       # Boundary wie review_fn (eigenes Paket-Schema), leer -> NULL.
       # Fehlt ein Feld, liefert jq "-" statt "": Tab ist IFS-Whitespace, read wuerde leere Felder zusammenziehen und
       # readiness_fn in gapsfn schieben.
       [ "$gapsfn" = "-" ] && gapsfn=""; [ "$readyfn" = "-" ] && readyfn=""; [ "$rolloutfn" = "-" ] && rolloutfn=""; [ "$pvfn" = "-" ] && pvfn=""
       [ "$factsfn" = "-" ] && factsfn=""; [ "$hintsfn" = "-" ] && hintsfn=""
-      [ "$checkfn" = "-" ] && checkfn=""; [ "$difffn" = "-" ] && difffn=""; [ "$efffn" = "-" ] && efffn=""; [ "$askfn" = "-" ] && askfn=""
-      gaps_sql='NULL'; ready_sql='NULL'; rollout_sql='NULL'; pv_sql='NULL'; facts_sql='NULL'; hints_sql='NULL'; check_sql='NULL'; diff_sql='NULL'; eff_sql='NULL'; ask_sql='NULL'; stages_sql='NULL'
-      for xfn in "$gapsfn" "$readyfn" "$rolloutfn" "$pvfn" "$factsfn" "$hintsfn" "$checkfn" "$difffn" "$efffn" "$askfn"; do
+      [ "$checkfn" = "-" ] && checkfn=""; [ "$difffn" = "-" ] && difffn=""; [ "$efffn" = "-" ] && efffn=""; [ "$askfn" = "-" ] && askfn=""; [ "$alertfn" = "-" ] && alertfn=""
+      gaps_sql='NULL'; ready_sql='NULL'; rollout_sql='NULL'; pv_sql='NULL'; facts_sql='NULL'; hints_sql='NULL'; check_sql='NULL'; diff_sql='NULL'; eff_sql='NULL'; ask_sql='NULL'; alert_sql='NULL'; stages_sql='NULL'
+      for xfn in "$gapsfn" "$readyfn" "$rolloutfn" "$pvfn" "$factsfn" "$hintsfn" "$checkfn" "$difffn" "$efffn" "$askfn" "$alertfn"; do
         [ -n "$xfn" ] || continue
         case "$xfn" in "$pkg".*) : ;; *) warn "advisor '$domain' -> '$xfn' zeigt nicht ins Paket-Schema '$pkg' — uebersprungen (Boundary)."; continue 2 ;; esac
       done
@@ -605,13 +605,13 @@ _seed_advisors() {
       [ -n "$hintsfn" ] && hints_sql="$(_sql_str "$hintsfn")"
       [ -n "$checkfn" ] && check_sql="$(_sql_str "$checkfn")"
       [ -n "$difffn" ] && diff_sql="$(_sql_str "$difffn")"
-      [ -n "$efffn" ] && eff_sql="$(_sql_str "$efffn")"; [ -n "$askfn" ] && ask_sql="$(_sql_str "$askfn")"
+      [ -n "$efffn" ] && eff_sql="$(_sql_str "$efffn")"; [ -n "$askfn" ] && ask_sql="$(_sql_str "$askfn")"; [ -n "$alertfn" ] && alert_sql="$(_sql_str "$alertfn")"
       # stages (Plan-Gespraech: Teile in Reihenfolge + Etappen) als JSON; die Form prueft der CHECK advisors_stages_check.
       [ "$stages" != "-" ] && stages_sql="$(_sql_str "$stages")::jsonb"
-      printf 'INSERT INTO core.advisors (domain, plan_context, review_fn, advisor_agent, learn_notes, own_review_cron, plan_step, gaps_fn, readiness_fn, rollout_fn, plan_validate_fn, section_facts_fn, hints_fn, handoff_check_fn, handoff_diff_fn, entry_effects_fn, ask_data_fn, stages, package, updated_at)\n'
-      printf 'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())\n' \
-        "$(_sql_str "$domain")" "$(_sql_str "$plan_ctx")" "$(_sql_str "$fn")" "$agent_sql" "$learn" "$owncron" "$planstep" "$gaps_sql" "$ready_sql" "$rollout_sql" "$pv_sql" "$facts_sql" "$hints_sql" "$check_sql" "$diff_sql" "$eff_sql" "$ask_sql" "$stages_sql" "$(_sql_str "$pkg")"
-      printf 'ON CONFLICT (domain) DO UPDATE SET plan_context=EXCLUDED.plan_context, review_fn=EXCLUDED.review_fn, advisor_agent=EXCLUDED.advisor_agent, learn_notes=EXCLUDED.learn_notes, own_review_cron=EXCLUDED.own_review_cron, plan_step=EXCLUDED.plan_step, gaps_fn=EXCLUDED.gaps_fn, readiness_fn=EXCLUDED.readiness_fn, rollout_fn=EXCLUDED.rollout_fn, plan_validate_fn=EXCLUDED.plan_validate_fn, section_facts_fn=EXCLUDED.section_facts_fn, hints_fn=EXCLUDED.hints_fn, handoff_check_fn=EXCLUDED.handoff_check_fn, handoff_diff_fn=EXCLUDED.handoff_diff_fn, entry_effects_fn=EXCLUDED.entry_effects_fn, ask_data_fn=EXCLUDED.ask_data_fn, stages=EXCLUDED.stages, package=EXCLUDED.package, updated_at=now();\n'
+      printf 'INSERT INTO core.advisors (domain, plan_context, review_fn, advisor_agent, learn_notes, own_review_cron, plan_step, gaps_fn, readiness_fn, rollout_fn, plan_validate_fn, section_facts_fn, hints_fn, handoff_check_fn, handoff_diff_fn, entry_effects_fn, ask_data_fn, alert_prompt_fn, stages, package, updated_at)\n'
+      printf 'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())\n' \
+        "$(_sql_str "$domain")" "$(_sql_str "$plan_ctx")" "$(_sql_str "$fn")" "$agent_sql" "$learn" "$owncron" "$planstep" "$gaps_sql" "$ready_sql" "$rollout_sql" "$pv_sql" "$facts_sql" "$hints_sql" "$check_sql" "$diff_sql" "$eff_sql" "$ask_sql" "$alert_sql" "$stages_sql" "$(_sql_str "$pkg")"
+      printf 'ON CONFLICT (domain) DO UPDATE SET plan_context=EXCLUDED.plan_context, review_fn=EXCLUDED.review_fn, advisor_agent=EXCLUDED.advisor_agent, learn_notes=EXCLUDED.learn_notes, own_review_cron=EXCLUDED.own_review_cron, plan_step=EXCLUDED.plan_step, gaps_fn=EXCLUDED.gaps_fn, readiness_fn=EXCLUDED.readiness_fn, rollout_fn=EXCLUDED.rollout_fn, plan_validate_fn=EXCLUDED.plan_validate_fn, section_facts_fn=EXCLUDED.section_facts_fn, hints_fn=EXCLUDED.hints_fn, handoff_check_fn=EXCLUDED.handoff_check_fn, handoff_diff_fn=EXCLUDED.handoff_diff_fn, entry_effects_fn=EXCLUDED.entry_effects_fn, ask_data_fn=EXCLUDED.ask_data_fn, alert_prompt_fn=EXCLUDED.alert_prompt_fn, stages=EXCLUDED.stages, package=EXCLUDED.package, updated_at=now();\n'
       # Plan-Pruefung (fn(jsonb) -> text): fehlt die fn, WARNING; danach die Anzahl gespeicherter Plaene, die sie nicht bestehen
       # (nur Anzahl, nie Werte). Gekapselt: der Seed ist eine Transaktion, ein werfender Validator darf das Update nicht kippen.
       # Zeilen-Auswahl ohne LIKE-Wildcard ('_' ist eine): Basisname oder Basisname||'__'||person.

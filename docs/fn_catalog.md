@@ -103,6 +103,11 @@
 - jsonb-Keys: active
 - Eine Quelle fuer den INSERT in finance.recurring_payments. Wird aus den Entity-Create-/Set-fns (insurance/loan/savings_goal/pension/savings_plan + den set_*-Validity-Splits) und dem oeffentlichen fn_create_recurring_payment gerufen. Positionale Args (kein jsonb, da nur fn-intern). Rueckgabe: id der neuen Zeile. p_amount ist vorzeichenbehaftet (+ Einnahme / - Ausgabe). monthly_equivalent ist GENERATED. Defaults: p_interval NULL -> 1, p_valid_from NULL -> p_first, p_status NULL -> 'active'. Tests: tests/db/finance/test_fn_add_recurring_payment.sql
 
+## core.fn_advisor_alert_prompts
+- `core.fn_advisor_alert_prompts(p_alerts jsonb, p_first_run boolean DEFAULT FALSE) -> jsonb`
+- jsonb-Keys: card, domain, kind, msg, ok, options, payload, person_name, prompt_id
+- core.fn_advisor_alert_prompts (ein Waechter-Punkt als offene Frage statt Zeile der Sammel-Meldung) Trennt aus den neu gemerkten Punkten eines Waechter-Laufs (core.fn_advisor_review_evaluate, je Punkt domain) den ersten ab, fuer den die Paket-fn core.advisors.alert_prompt_fn(alert, chat_id) eine Frage liefert ({kind, card, options, payload}), und legt sie ueber core.fn_queue_package_prompt im Chat des Owners an (Agent = core.advisors.advisor_agent). Hoechstens eine Frage je Lauf; alles andere bleibt Zeile der Sammel-Meldung, auch: Erstlauf (die Einleitung core.advisor.first_run_intro steht nur in der Sammel-Meldung), per-user-Punkt (person_name), im Chat schon eine offene oder wartende Frage (sie kaeme erst nach der naechsten Bot-Antwort), Ablehnung des Anlegens (busy), Fehler oder NULL der Paket-fn. Merker bleiben unberuehrt; der Tages-Platz ist der eine, den die Evaluate-fn schon belegt hat. Eingaben: p_alerts (jsonb-Array mit _latched), p_first_run. Rueckgabe {alerts (Rest, unveraendert), prompts:[{chat_id, prompt_id, note_msg (msg des Punkts fuers Gespraechs-Gedaechtnis)}]}. VOLATILE, INVOKER wie der Evaluate-Aufrufer (Haupt-RW-Cron), search_path gepinnt; Paket-fn nur ueber Registry + to_regprocedure. Tests: tests/db/core/test_fn_advisor_alert_prompts.sql
+
 ## core.fn_advisor_alerts_cap
 - `core.fn_advisor_alerts_cap(p_alerts jsonb, p_first_run boolean DEFAULT FALSE) -> jsonb`
 - jsonb-Keys: _latched, key, priority, source

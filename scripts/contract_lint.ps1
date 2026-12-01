@@ -1694,6 +1694,19 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
                     $errors.Add("PLAN-STEP: packages/$pkg/manifest.json advisors '$($p.Name)'.ask_data_fn '$askFn' ist nicht als $askFn(text,text,text) RETURNS jsonb im Paket definiert -- der Berater-Knopf bekaeme nie Daten.")
                 }
             }
+            # alert_prompt_fn: core.fn_advisor_alert_prompts ruft sie als (jsonb alert, text chat_id) -> jsonb; eine andere Signatur
+            # faende to_regprocedure nicht, jeder Punkt bliebe still Zeile der Sammel-Meldung.
+            if ($p.Value.PSObject.Properties.Name -contains 'alert_prompt_fn') {
+                $apFn = [string]$p.Value.alert_prompt_fn
+                if ($apFn -cnotmatch "^$([regex]::Escape($pkg))\.fn_[a-z0-9_]+$") {
+                    $errors.Add("ALERT-PROMPT: packages/$pkg/manifest.json advisors '$($p.Name)'.alert_prompt_fn '$apFn' muss eine fn im eigenen Schema sein ($pkg.fn_<name>, lowercase) -- der Seeder ueberspringt die Zeile sonst (Boundary).")
+                }
+                $apSql = (Get-ChildItem (Join-Path $pdir.FullName 'db') -Recurse -Filter '*.sql' -ErrorAction SilentlyContinue | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom) }) -join "`n"
+                $apCode = [regex]::Replace([regex]::Replace($apSql, '(?s)/\*.*?\*/', ' '), '(?m)--.*$', '')
+                if ($apCode -notmatch "(?is)CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+$([regex]::Escape($apFn))\s*\(\s*\w+\s+jsonb\s*,\s*\w+\s+text\s*\)\s*RETURNS\s+jsonb\b") {
+                    $errors.Add("ALERT-PROMPT: packages/$pkg/manifest.json advisors '$($p.Name)'.alert_prompt_fn '$apFn' ist nicht als $apFn(jsonb,text) RETURNS jsonb im Paket definiert -- der Punkt bliebe still Zeile der Sammel-Meldung.")
+                }
+            }
             foreach ($fk in @($script:HandoffFnArgs.Keys | Sort-Object)) {
                 if ($p.Value.PSObject.Properties.Name -notcontains $fk) { continue }
                 $sqlText = (Get-ChildItem (Join-Path $pdir.FullName 'db') -Recurse -Filter '*.sql' -ErrorAction SilentlyContinue | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom) }) -join "`n"

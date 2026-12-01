@@ -79,6 +79,12 @@ ALTER TABLE core.advisors ADD CONSTRAINT advisors_rollout_fn_chk CHECK (rollout_
 ALTER TABLE core.advisors ADD COLUMN IF NOT EXISTS ask_data_fn text;
 ALTER TABLE core.advisors DROP CONSTRAINT IF EXISTS advisors_ask_data_fn_chk;
 ALTER TABLE core.advisors ADD CONSTRAINT advisors_ask_data_fn_chk CHECK (ask_data_fn IS NULL OR ask_data_fn ~ '^[a-z][a-z0-9_]*\.fn_[a-z0-9_]+$');
+-- alert_prompt_fn = optionale Paket-fn(jsonb alert, text chat_id) -> jsonb {kind, card, options, payload} | NULL: ein Punkt des
+-- Waechters als eigene offene Frage statt Zeile der Sammel-Meldung (core.fn_advisor_alert_prompts; to_regprocedure-Guard,
+-- dyn. EXECUTE, Fehler/NULL = bleibt Zeile); installer-geschrieben.
+ALTER TABLE core.advisors ADD COLUMN IF NOT EXISTS alert_prompt_fn text;
+ALTER TABLE core.advisors DROP CONSTRAINT IF EXISTS advisors_alert_prompt_fn_chk;
+ALTER TABLE core.advisors ADD CONSTRAINT advisors_alert_prompt_fn_chk CHECK (alert_prompt_fn IS NULL OR alert_prompt_fn ~ '^[a-z][a-z0-9_]*\.fn_[a-z0-9_]+$');
 ALTER TABLE core.advisors ADD COLUMN IF NOT EXISTS gaps_fn text;
 ALTER TABLE core.advisors ADD COLUMN IF NOT EXISTS readiness_fn text;
 DO $$ BEGIN

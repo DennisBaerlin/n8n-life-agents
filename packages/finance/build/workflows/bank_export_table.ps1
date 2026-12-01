@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.6
 # Der geteilte Tabellen-Leser fuer Bank-Export-Dateien: Fetch telegram
 # file (Core-Baustein, accept=table) -> File ok? -> Read table (CSV-Tokenizer RFC 4180 bzw. xlsx-Raster als Text, kennt
 # keine Bedeutung; die Kopfzeile bleibt im Raster) -> Table read?. Konsumenten: tool_import_bank_export (Monats-Check),

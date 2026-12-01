@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.career_advisor -> Build-AgentCareerAdvisor. Dot-gesourct von build.ps1.
 # Schlanker Klon des agent.finance_advisor-Templates (Clone-and-Trim, bewusst keine Factory;
 # scripts/build/CLAUDE.md) fuer die Advisor-Domaene Career-Coach.

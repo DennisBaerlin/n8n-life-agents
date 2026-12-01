@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.guide.cron_learn_context -> Build-CronGuideLearnContext. Dot-gesourct von build.ps1.
 # Opt-in Tages-Lern-Loop: sichtet die juengste Owner-Chat-Historie und schlaegt dauerhaft
 # relevante Erkenntnisse als HITL-Kandidaten vor. Auto-Memory-Writes sind das hoechste Risiko,

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.advisor.cron_drift_check -> Build-CronAdvisorDriftCheck. Dot-gesourct von build.ps1.
 # Taeglicher Drift-Waechter der generischen Core-Advisor-Engine (schedule.drift_check 10:00, beim
 # Einspielen aus core.config eingesetzt). Iteriert core.advisors, rechnet Soll-Ist-Drift + Staleness, latcht (geteilte core.notification_state):

@@ -1,4 +1,5 @@
-﻿# =====================================================================================================
+﻿#Requires -Version 7.6
+# =====================================================================================================
 # agent_routing.ps1 — die eine Lese- + Pruef-Stelle fuer provides.agents[] aller Paket-Manifeste
 #
 # Das Routing-Wissen eines Pakets lebt in seinen provides.agents-Objekten {name, router_description, order,

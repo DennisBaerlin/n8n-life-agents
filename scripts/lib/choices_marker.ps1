@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Die Markerzeile CHOICES der Berater-Grammatik (packages/core/contexts/advisor_conversation.md): der Berater schreibt als letzte Zeile
 # "CHOICES a | b | c", das System nimmt sie aus dem Text und macht aus den Optionen Knoepfe (offene Frage, Art choice). Eine Quelle fuer
 # die Erkennung: der Relay im Orchestrator setzt diese Regeln in sein JavaScript ein, der Direkt-Test (n8n_test) trennt die Zeile damit

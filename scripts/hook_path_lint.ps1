@@ -12,8 +12,7 @@
 #   (D) ein Test scripts/dev/*_test.ps1 nennt ihren Pfad ausserhalb von Kommentaren;
 #   (E) ein Haken der .pre-commit-config.yaml startet einen dieser Tests, wenn sich die Datei aendert.
 # Und fuer die .pre-commit-config.yaml:
-#   (F) jeder `entry:` startet pwsh, nie powershell; Ausnahme (Grund unten): der Workflow-Bau;
-#   (G) ein Skript, das ein Eintrag in powershell startet, bindet scripts/lib/ps51_env.ps1 ein.
+#   (F) jeder `entry:` startet pwsh, nie powershell;
 # Und fuer Tests (scripts/dev/*_test.ps1) und Dateien unter .claude/hooks, die unter einem Commit-Haken laufen:
 #   (H) ein Aufruf `git [-C x|-c x|--opt] init|config` steht erst nach Clear-GitEnvironment oder Initialize-GitSandbox
 #       (scripts/lib/git_sandbox.ps1). Grund: prek setzt GIT_DIR/GIT_WORK_TREE, ein `git -C <temp> init` schreibt dann
@@ -166,24 +165,15 @@ foreach ($f in $gitEnvFiles) {
     }
 }
 
-# (F) Commit-Pruefungen starten mit pwsh. In 5.1 bleibt nur der Workflow-Bau: die getrackten JSONs sind in der Schreibweise von
-# ConvertTo-Json 5.1 erzeugt; unter pwsh weicht jede Datei ab, Inhalt gleich.
-$stay51 = @('scripts/build/build.ps1', 'scripts/dev/workflow_drift_test.ps1')
+# (F) Commit-Pruefungen starten mit pwsh.
 $precommit = Join-Path $Root '.pre-commit-config.yaml'
 if (Test-Path $precommit) {
     $n = 0
-    $seen51 = New-Object 'System.Collections.Generic.HashSet[string]'
     foreach ($line in [System.IO.File]::ReadAllLines($precommit, $u8)) {
         $n++
         $m = [regex]::Match($line, '^\s*entry:\s*(powershell(?:\.exe)?|pwsh)(\s|$)')
         if (-not $m.Success) { continue }
         $script = [regex]::Match($line, '-File\s+(\S+)').Groups[1].Value
-        # (G) in 5.1 gestartet: lib/ps51_env.ps1 einbinden (Kopf dort), sonst fehlen hinter einem git aus pwsh die Autoload-Befehle.
-        $file = if ($script) { Join-Path $Root $script }
-        if ($m.Groups[1].Value -ne 'pwsh' -and $file -and (Test-Path -LiteralPath $file) -and (Get-Code $file) -notmatch '(?m)^\s*\.\s[^\n]*ps51_env\.ps1') {
-            if ($seen51.Add($script)) { Fail "${script}: laeuft als Commit-Haken in 5.1 ohne ps51_env.ps1 -> als Erstes '. (Join-Path `$PSScriptRoot <Pfad>\lib\ps51_env.ps1)'" }
-        }
-        if ($stay51 -ccontains $script) { continue }
         $have = $m.Groups[1].Value -replace '\.exe$', ''
         if ($have -ne 'pwsh') { Fail ".pre-commit-config.yaml:${n}: Commit-Pruefung '$script' startet $have -> 'entry: pwsh ...'" }
     }

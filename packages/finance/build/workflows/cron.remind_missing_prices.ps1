@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.finance.cron_remind_missing_prices -> Build-CronRemindMissingPrices. Dot-gesourct von build.ps1.
 # Kurs-Erinnerungen (Wertpapiere + Wechselkurse): ein Kurs, der nicht gefunden wird, darf nie unentdeckt bleiben.
 # Deterministisch bis auf eine optionale Websuche je Luecke und Latch-Fenster. Ablauf: Schedule (im Erinnerungs-

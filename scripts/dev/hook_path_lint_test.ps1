@@ -92,19 +92,19 @@ Test-Case 'Commit-Pruefungen mit pwsh und anderen Programmen sind gruen' @{
     $C = "        # entry: powershell -File alt`n        entry: pwsh -File x`n        entry: prek run shellcheck`n"
 } $false ''
 
-Test-Case 'Workflow-Bau darf in powershell bleiben' @{
+# Auch der Workflow-Bau startet pwsh: kein Sonderweg mehr.
+Test-Case 'Workflow-Bau in powershell ist rot' @{
     $S = $ok
-    $C = "        entry: powershell -NoProfile -ExecutionPolicy Bypass -File $D/build/build.ps1 -VerifyWorkflows`n        entry: powershell -NoProfile -File $D/dev/workflow_drift_test.ps1`n"
+    $C = "        entry: powershell -NoProfile -ExecutionPolicy Bypass -File $D/build/build.ps1 -VerifyWorkflows`n"
+} $true 'pwsh'
+Test-Case 'Workflow-Bau-Test in powershell ist rot' @{
+    $S = $ok
+    $C = "        entry: powershell -NoProfile -File $D/dev/workflow_drift_test.ps1`n"
+} $true 'pwsh'
+Test-Case 'Workflow-Bau in pwsh ist gruen' @{
+    $S = $ok
+    $C = "        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File $D/build/build.ps1 -VerifyWorkflows`n        entry: pwsh -NoProfile -File $D/dev/workflow_drift_test.ps1`n"
 } $false ''
-
-# Was ein Haken in 5.1 startet, bindet lib/ps51_env.ps1 ein.
-$entry51 = "        entry: powershell -NoProfile -File $D/dev/workflow_drift_test.ps1`n"
-$drift = "$D/dev/workflow_drift_test.ps1"
-$dot = ". (Join-Path `$PSScriptRoot '..\lib\ps51_env.ps1')"
-Test-Case '5.1-Haken ohne ps51_env ist rot' @{ $S = $ok; $C = $entry51; $drift = '$a = 1' } $true 'ps51_env'
-Test-Case 'ps51_env nur im Kommentar ist rot' @{ $S = $ok; $C = $entry51; $drift = "# $dot`n`$a = 1" } $true 'ps51_env'
-Test-Case '5.1-Haken mit ps51_env ist gruen' @{ $S = $ok; $C = $entry51; $drift = "$dot`n`$a = 1" } $false ''
-
 # Hooks in settings.json starten pwsh, auch ihr Test laeuft dort.
 $hookTest = { param($shell) "      - id: g`n        entry: $shell -NoProfile -File $D/dev/owner_window_hook_test.ps1`n        always_run: true`n" }
 foreach ($row in @(@('powershell', $true), @('powershell.exe', $true), @('pwsh', $false))) {

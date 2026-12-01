@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.finance_advisor -> Build-AgentFinanceAdvisor. Dot-gesourct von build.ps1.
 # Schlanker Klon des agent.finance-Templates und Vorlage der weiteren Advisor (Clone-and-Trim, bewusst
 # keine Factory — build-CLAUDE.md "Agent-Generatoren sind Clone-and-Trim"); die Domaenen-Konstanten stehen

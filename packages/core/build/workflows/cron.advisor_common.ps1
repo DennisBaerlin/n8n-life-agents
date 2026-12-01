@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Geteilter Bau-Helfer der generischen Core-Advisor-Engine-Crons. Dot-gesourct von build.ps1.
 # Die zwei Crons (agent.advisor.cron_drift_check + agent.advisor.cron_review) teilen denselben Schwanz:
 #   F9-Gate -> iterate core.advisors via core.fn_advisor_review_evaluate -> Build message (Code, det.)

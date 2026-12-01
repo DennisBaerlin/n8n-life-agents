@@ -778,14 +778,6 @@ repos:
         pass_filenames: false
         files: ^scripts/(ps_glue_lint|dev/ps_glue_lint_test|lib/test_common)\.ps1$
 
-      - id: ps51-env-test
-        priority: 10
-        name: ps51_env_test (Windows PowerShell 5.1 started behind a pwsh parent finds its autoload commands again - git push from pwsh; no Docker)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ps51_env_test.ps1
-        pass_filenames: false
-        files: ^scripts/(lib/ps51_env|dev/ps51_env_test)\.ps1$
-
       - id: seed-reconcile-lint
         priority: 10
         name: seed_reconcile_lint (tables the seed reconciles = tables the DB test for blocking FKs/triggers lists)
@@ -1187,25 +1179,32 @@ repos:
         files: ^(packages/[^/]+/db/.*|packages/[^/]+/manifest\.json|provisioning/lib/apply_schema\.sh|scripts/(dev/schema_upgrade_test\.ps1|build/schema_upgrade_allowlist\.json|lib/test_common\.ps1))$
         stages: [manual]
 
-      # Der Workflow-Bau laeuft noch in Windows PowerShell 5.1 (`entry: powershell`); Grund: scripts/hook_path_lint.ps1, Regel (F).
       - id: capabilities-catalog
         priority: 10
         name: build.ps1 -VerifyCatalog -VerifyWorkflows (capabilities catalog drift; a generated workflow JSON that differs from a fresh build)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build.ps1 -VerifyCatalog -VerifyWorkflows
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build/build.ps1 -VerifyCatalog -VerifyWorkflows
         pass_filenames: false
         # Stufe manual: im Branch-Lauf nur, wenn eine Eingabe des Baus (oder ein generiertes JSON, Routing-Case) geaendert ist. Reine
         # Loeschungen sieht der Filter nicht; sie faengt der volle Lauf (CI mit --all-files).
-        files: ^(packages/|scripts/(build/|lib/(dotenv|next_step_marker|choices_marker|ordinal|ps51_env)\.ps1)|tests/agent/)
+        files: ^(packages/|scripts/(build/|lib/(dotenv|next_step_marker|choices_marker|ordinal)\.ps1)|tests/agent/)
         stages: [manual]
 
       - id: workflow-drift-test
         priority: 10
         name: workflow_drift_test (a hand-edited, orphaned, missing or id-less workflow JSON turns -VerifyWorkflows red; throwaway repo, no Docker)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/workflow_drift_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/workflow_drift_test.ps1
         pass_filenames: false
         files: ^scripts/(build/build\.ps1|build/lib/(workflow_lifecycle|catalog)\.ps1|dev/workflow_drift_test\.ps1|lib/(git_sandbox|ordinal)\.ps1|gen_fn_catalog\.ps1)$
+
+      - id: js-json-escape-test
+        priority: 10
+        name: js_json_escape_test (JSON written into a JS text never carries a raw quote, angle bracket or ampersand from a value; the build calls ConvertTo-Json only through ConvertTo-JsJson; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/js_json_escape_test.ps1
+        pass_filenames: false
+        files: ^(scripts/(build/|dev/js_json_escape_test\.ps1)|packages/[^/]+/build/)
 
       - id: fn-catalog
         priority: 10

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (wie build_helpers.ps1; braucht New-Id und $CRED_TELEGRAM_RELAY im Script-Scope).
 
 # Geschuetztes Foto fuer Bild-Karten ueber das Telegram-Relay des lokalen Gateways (POST 127.0.0.1:8090/__telegram/sendPhoto,

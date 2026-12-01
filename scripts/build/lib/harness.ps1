@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Engine-Teil der Test-Harness-Aggregation (dot-gesourct von build.ps1 vor allen Paketen).
 # Die Registry $script:Harnesses wird hier leer initialisiert; jedes Paket steuert seine Eintraege in
 # packages/<pkg>/build/workflows/harnesses.ps1 per `$script:Harnesses += @(...)` bei. Init in der Engine ->

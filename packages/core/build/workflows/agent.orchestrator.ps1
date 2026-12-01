@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.orchestrator.main_route -> Build-AgentOrchestrator. Dot-gesourct von build.ps1.
 # Zentraler Telegram-Eingang (einziger Webhook): deterministische Pre-Router vor dem LLM, danach der Orchestrator-Agent.
 #
@@ -602,7 +602,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     # Antwort-Knoepfe (Relay final choice): der Text des Beraters geht hier mit den Knoepfen raus, keine weitere Karte in diesem Lauf.
     $RF = "(`$('Relay final').isExecuted ? `$('Relay final').first().json : {})"
     $planAgentMap = [ordered]@{}; foreach ($a in $AdvisorPlanStepList) { $planAgentMap[[string]$a.Domain] = [string]$a.Agent }
-    $planAgentJs = '(' + (ConvertTo-Json -Compress -InputObject $planAgentMap) + ')'   # Plan-Knopf: Domain -> Berater
+    $planAgentJs = '(' + (ConvertTo-JsJson -InputObject $planAgentMap) + ')'   # Plan-Knopf: Domain -> Berater
     $nSendDue = Build-CallWorkflow 'Send due prompt' @(1910, 120) (Resolve-Id 'core.sub_send_chat_prompt') 'core.sub_send_chat_prompt' ([ordered]@{
         chat_id         = "={{ $chatAnyJs }}"
         replied         = "={{ String(!`$('Relay final').isExecuted || `$('Relay final').first().json.has_text === true || `$('Relay final').first().json.silent === true) }}"

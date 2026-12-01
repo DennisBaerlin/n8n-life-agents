@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Def-Discovery nimmt jede Datei unter build/workflows/; reine Daten + zwei Helfer, kein Build-*).
 # --- Spalten-Spickzettel fuer postgres_select ---
 # Das Modell nimmt sonst natuerliche Namen (depot_name, goal_name, account_id, account_name) aus der falschen Ansicht.

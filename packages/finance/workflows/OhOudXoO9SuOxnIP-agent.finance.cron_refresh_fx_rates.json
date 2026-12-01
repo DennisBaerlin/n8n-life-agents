@@ -1,815 +1,795 @@
 {
-    "id":  "OhOudXoO9SuOxnIP",
-    "name":  "agent.finance.cron_refresh_fx_rates",
-    "nodes":  [
-                  {
-                      "parameters":  {
-                                         "rule":  {
-                                                      "interval":  [
-                                                                       {
-                                                                           "field":  "cronExpression",
-                                                                           "expression":  "__CFG_SCHEDULE_REFRESH_FX_RATES__"
-                                                                       }
-                                                                   ]
-                                                  }
-                                     },
-                      "type":  "n8n-nodes-base.scheduleTrigger",
-                      "typeVersion":  1.3,
-                      "position":  [
-                                       -820,
-                                       0
-                                   ],
-                      "id":  "ecc26342-3962-5ed9-b773-1e6e36be1cb2",
-                      "name":  "Schedule (cron from config)"
-                  },
-                  {
-                      "parameters":  {
-
-                                     },
-                      "type":  "n8n-nodes-base.noOp",
-                      "typeVersion":  1,
-                      "position":  [
-                                       -400,
-                                       420
-                                   ],
-                      "id":  "ae36e1bd-f8c9-59e3-8853-bad2f930c4b8",
-                      "name":  "Disabled"
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "SELECT core.fn_package_active(\u0027finance\u0027) AND COALESCE(core.fn_config_get(\u0027finance\u0027,\u0027cron_enable\u0027,\u0027refresh_fx_rates\u0027) = \u0027true\u0027, false) AS enabled",
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       -600,
-                                       -100
-                                   ],
-                      "id":  "047693aa-7110-562b-8c19-deb96220ff8b",
-                      "name":  "Cron enabled?",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_FINANCE_RW__",
-                                                           "name":  "Postgres finance_rw (read-write)"
-                                                       }
-                                      }
-                  },
-                  {
-                      "parameters":  {
-                                         "conditions":  {
-                                                            "options":  {
-                                                                            "caseSensitive":  true,
-                                                                            "typeValidation":  "strict",
-                                                                            "version":  2
-                                                                        },
-                                                            "conditions":  [
-                                                                               {
-                                                                                   "id":  "a033d59a-22ca-53df-ac80-812ad226ca51",
-                                                                                   "leftValue":  "={{ $json.enabled }}",
-                                                                                   "rightValue":  true,
-                                                                                   "operator":  {
-                                                                                                    "type":  "boolean",
-                                                                                                    "operation":  "equals"
-                                                                                                }
-                                                                               }
-                                                                           ],
-                                                            "combinator":  "and"
-                                                        },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.if",
-                      "typeVersion":  2.2,
-                      "position":  [
-                                       -400,
-                                       -100
-                                   ],
-                      "id":  "e363d014-c823-55f9-b198-0b95bf415709",
-                      "name":  "Cron on?"
-                  },
-                  {
-                      "parameters":  {
-                                         "events":  [
-                                                        "init"
-                                                    ]
-                                     },
-                      "type":  "n8n-nodes-base.n8nTrigger",
-                      "typeVersion":  1,
-                      "position":  [
-                                       -1040,
-                                       -220
-                                   ],
-                      "id":  "6dd63a19-5051-5eb1-949d-ca1757a91e12",
-                      "name":  "Instance started"
-                  },
-                  {
-                      "parameters":  {
-                                         "amount":  30,
-                                         "unit":  "seconds"
-                                     },
-                      "type":  "n8n-nodes-base.wait",
-                      "typeVersion":  1.1,
-                      "position":  [
-                                       -820,
-                                       -220
-                                   ],
-                      "id":  "b795c1e0-1760-566d-8637-6426803b5037",
-                      "name":  "Wait for network",
-                      "webhookId":  "f15299da-2856-54e6-9279-999092995c94"
-                  },
-                  {
-                      "parameters":  {
-                                         "rule":  {
-                                                      "interval":  [
-                                                                       {
-                                                                           "field":  "cronExpression",
-                                                                           "expression":  "__CFG_SCHEDULE_REFRESH_CATCHUP__"
-                                                                       }
-                                                                   ]
-                                                  }
-                                     },
-                      "type":  "n8n-nodes-base.scheduleTrigger",
-                      "typeVersion":  1.3,
-                      "position":  [
-                                       -1040,
-                                       -80
-                                   ],
-                      "id":  "5049a39d-70ba-5759-a373-7e4b215eee31",
-                      "name":  "Schedule (hourly catch-up)"
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "SELECT core.fn_package_active(\u0027finance\u0027) AND COALESCE(core.fn_config_get(\u0027finance\u0027,\u0027cron_enable\u0027,\u0027refresh_fx_rates\u0027) = \u0027true\u0027, false) AND finance.fn_feed_refresh_due(\u0027fx\u0027) AS due",
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       -600,
-                                       -220
-                                   ],
-                      "id":  "f7cd34bf-dd68-54e9-a4ed-b6646de7a080",
-                      "name":  "Catch-up needed?",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_FINANCE_RW__",
-                                                           "name":  "Postgres finance_rw (read-write)"
-                                                       }
-                                      }
-                  },
-                  {
-                      "parameters":  {
-                                         "conditions":  {
-                                                            "options":  {
-                                                                            "caseSensitive":  true,
-                                                                            "typeValidation":  "strict",
-                                                                            "version":  2
-                                                                        },
-                                                            "conditions":  [
-                                                                               {
-                                                                                   "id":  "6b1a0f18-a6a6-5dce-82fa-1eb372dbf7b5",
-                                                                                   "leftValue":  "={{ $json.due }}",
-                                                                                   "rightValue":  true,
-                                                                                   "operator":  {
-                                                                                                    "type":  "boolean",
-                                                                                                    "operation":  "equals"
-                                                                                                }
-                                                                               }
-                                                                           ],
-                                                            "combinator":  "and"
-                                                        },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.if",
-                      "typeVersion":  2.2,
-                      "position":  [
-                                       -380,
-                                       -220
-                                   ],
-                      "id":  "4b562fbe-6998-5e71-b124-4f7ec4b5ddaf",
-                      "name":  "Catch up?"
-                  },
-                  {
-                      "parameters":  {
-                                         "url":  "https://open.er-api.com/v6/latest/EUR",
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.httpRequest",
-                      "typeVersion":  4.2,
-                      "position":  [
-                                       300,
-                                       0
-                                   ],
-                      "id":  "433f58dc-e24b-5340-9b79-3057884be0ab",
-                      "name":  "Fetch EUR rates",
-                      "retryOnFail":  true,
-                      "maxTries":  3,
-                      "waitBetweenTries":  2000,
-                      "onError":  "continueRegularOutput"
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "=SELECT (r-\u003e\u003e\u0027ok\u0027)::boolean AS ok, (r-\u003e\u003e\u0027upserted\u0027)::int AS upserted FROM finance.fn_upsert_fx_rates($1::jsonb) AS r;",
-                                         "options":  {
-                                                         "queryReplacement":  "={{ JSON.stringify({ rates: $json.rates, as_of: (Number($json.time_last_update_unix) \u003e 0 ? new Date(Number($json.time_last_update_unix) * 1000).toISOString().slice(0, 10) : \u0027\u0027) }) }}"
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       540,
-                                       0
-                                   ],
-                      "id":  "177b3f71-4223-563f-9750-5341055e4a83",
-                      "name":  "Upsert fx_rates",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_FINANCE_RW__",
-                                                           "name":  "Postgres finance_rw (read-write)"
-                                                       }
-                                      }
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "SELECT finance.fn_fx_history_due() AS h",
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       760,
-                                       0
-                                   ],
-                      "id":  "417924f5-c11c-5636-9146-ec011fffc295",
-                      "name":  "History due?",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_FINANCE_RW__",
-                                                           "name":  "Postgres finance_rw (read-write)"
-                                                       }
-                                      },
-                      "onError":  "continueRegularOutput"
-                  },
-                  {
-                      "parameters":  {
-                                         "conditions":  {
-                                                            "options":  {
-                                                                            "caseSensitive":  true,
-                                                                            "typeValidation":  "strict",
-                                                                            "version":  2
-                                                                        },
-                                                            "conditions":  [
-                                                                               {
-                                                                                   "id":  "32a4c9b6-bce4-5e6b-8a22-ae28d8cea905",
-                                                                                   "leftValue":  "={{ !!($json.h \u0026\u0026 $json.h.due) }}",
-                                                                                   "rightValue":  true,
-                                                                                   "operator":  {
-                                                                                                    "type":  "boolean",
-                                                                                                    "operation":  "equals"
-                                                                                                }
-                                                                               }
-                                                                           ],
-                                                            "combinator":  "and"
-                                                        },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.if",
-                      "typeVersion":  2.2,
-                      "position":  [
-                                       980,
-                                       0
-                                   ],
-                      "id":  "a929a9ad-59e8-5fec-acd5-0a549b4efadf",
-                      "name":  "History missing?"
-                  },
-                  {
-                      "parameters":  {
-                                         "url":  "=https://api.frankfurter.dev/v2/rates?from={{ $(\u0027History due?\u0027).first().json.h.from }}\u0026to={{ $(\u0027History due?\u0027).first().json.h.to }}\u0026base=EUR\u0026providers=ecb",
-                                         "options":  {
-                                                         "timeout":  60000,
-                                                         "response":  {
-                                                                          "response":  {
-                                                                                           "responseFormat":  "text"
-                                                                                       }
-                                                                      }
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.httpRequest",
-                      "typeVersion":  4.2,
-                      "position":  [
-                                       1200,
-                                       -80
-                                   ],
-                      "id":  "851cacd5-7c55-565e-99f3-e0ff27d009fd",
-                      "name":  "Fetch ECB history",
-                      "onError":  "continueRegularOutput"
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "=SELECT (r-\u003e\u003e\u0027ok\u0027)::boolean AS ok, (r-\u003e\u003e\u0027upserted\u0027)::int AS upserted FROM finance.fn_upsert_fx_rates($1::jsonb) AS r;",
-                                         "options":  {
-                                                         "queryReplacement":  "={{ JSON.stringify({ rows: (() =\u003e { try { const a = JSON.parse($json.data || \u0027[]\u0027); return Array.isArray(a) ? a : []; } catch (e) { return []; } })() }) }}"
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       1420,
-                                       -80
-                                   ],
-                      "id":  "ef8e5d6f-4404-5fb3-a444-77b00fe7f122",
-                      "name":  "Import ECB history",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_FINANCE_RW__",
-                                                           "name":  "Postgres finance_rw (read-write)"
-                                                       }
-                                      },
-                      "onError":  "continueRegularOutput"
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "SELECT m.metal, m.from_date::text AS from_date, m.to_date::text AS to_date FROM finance.fn_fx_metal_due() m",
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       1640,
-                                       0
-                                   ],
-                      "id":  "6c8b2b13-5c50-5fc3-9c41-b192763bf16b",
-                      "name":  "Metals due?",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_FINANCE_RW__",
-                                                           "name":  "Postgres finance_rw (read-write)"
-                                                       }
-                                      },
-                      "onError":  "continueRegularOutput"
-                  },
-                  {
-                      "parameters":  {
-                                         "url":  "=https://api.frankfurter.dev/v2/rates?base={{ $json.metal }}\u0026quotes=EUR\u0026from={{ $json.from_date }}\u0026to={{ $json.to_date }}",
-                                         "options":  {
-                                                         "timeout":  60000,
-                                                         "response":  {
-                                                                          "response":  {
-                                                                                           "responseFormat":  "text"
-                                                                                       }
-                                                                      }
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.httpRequest",
-                      "typeVersion":  4.2,
-                      "position":  [
-                                       1860,
-                                       0
-                                   ],
-                      "id":  "b5fd6411-b462-513d-9a02-04512a158cc5",
-                      "name":  "Fetch metal prices",
-                      "onError":  "continueRegularOutput"
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "=SELECT (r-\u003e\u003e\u0027ok\u0027)::boolean AS ok, (r-\u003e\u003e\u0027upserted\u0027)::int AS upserted FROM finance.fn_upsert_fx_rates($1::jsonb) AS r;",
-                                         "options":  {
-                                                         "queryReplacement":  "={{ JSON.stringify({ rows: (() =\u003e { try { const a = JSON.parse($json.data || \u0027[]\u0027); return Array.isArray(a) ? a : []; } catch (e) { return []; } })() }) }}"
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       2080,
-                                       0
-                                   ],
-                      "id":  "dc71d10b-137e-51a8-81e7-1e1921c7b8f1",
-                      "name":  "Import metal prices",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_FINANCE_RW__",
-                                                           "name":  "Postgres finance_rw (read-write)"
-                                                       }
-                                      },
-                      "onError":  "continueRegularOutput"
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "SELECT finance.fn_import_sweep() AS deleted",
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       -180,
-                                       -160
-                                   ],
-                      "id":  "6aa40aaf-12c8-5388-afef-6407f3f13592",
-                      "name":  "Sweep import staging",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_FINANCE_RW__",
-                                                           "name":  "Postgres finance_rw (read-write)"
-                                                       }
-                                      },
-                      "onError":  "continueRegularOutput"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## DB-Automatik\n**Import-Stapel aufräumen (täglich)**\n\nNur im Tagesplan-Pfad hinter eigenem Gate Cron enabled? (Paket aktiv, cron_enable), unabhängig davon, ob der Kurs-Abruf heute noch fällig ist (ein Nachhol-Lauf kann ihn schon erledigt haben): finance.fn_import_sweep() löscht nicht übernommene Import-Zeilen und Dauerauftrags-Vorschlags-Stapel nach der Frist der fn (Default des Parameters, gerechnet ab dem letzten Ergänzen). Läuft hier, weil dieser Cron täglich und unter finance_rw läuft; ein Fehler hält den Kurs-Abruf nicht auf.",
-                                         "height":  260,
-                                         "width":  200,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       -180,
-                                       -360
-                                   ],
-                      "id":  "49abbe85-a298-58a7-8dbf-f6176f2b7983",
-                      "name":  "Aufräumen"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## DB-Automatik\n**FX-Kurs-Refresh (kein LLM, alle Währungen)**\n\nDREI Eingänge, EIN Pfad: (a) Schedule täglich (Cron aus core.config schedule.refresh_fx_rates, beim Einspielen eingesetzt; läuft durch dieselbe Fälligkeits-Prüfung wie das Nachholen); (b) n8n-Start und (c) stündlicher Check holen einen verpassten Lauf nach (Sticky Nachholen). Pfad: HTTP GET open.er-api.com/v6/latest/EUR (kostenlos, KEIN Key, Basis EUR, alle rund 160 Währungen in einer Antwort, 7 Tage/Woche) -\u003e Upsert in finance.fx_rates: eine Zeile je gelieferter Währung, unabhängig davon, ob ein Konto oder eine Position sie nutzt (Wächter, Berater und Kürzel-Prüfung brauchen Kurse vorher). Darum kein Sofort-Abruf nach einem Write: der Kurs liegt schon da. Danach fehlende EZB-Tage (Sticky EZB-Kurse: einmal 5 Jahre Nachlauf, danach Ersatzquelle bei Feed-Ausfall) und die Edelmetall-Preise (Sticky Edelmetalle). Gelesen wird über finance.fn_to_eur / finance.fn_fx_rate. Abruf aus (cron_enable) heißt: gar keine neuen Kurse.",
-                                         "height":  280,
-                                         "width":  640,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       -460,
-                                       -260
-                                   ],
-                      "id":  "6fa15020-9c4b-5422-907a-c01c531b261b",
-                      "name":  "Überblick"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## DB-Automatik\n**finance.fn_upsert_fx_rates(p jsonb)**\n\nAtomarer Upsert in der fn (deterministisch getestet: test_fn_upsert_fx_rates.sql). fn-Schritte: jeder Key ^[A-Z]{3}$ außer EUR und außer Edelmetallen (die kommen nur über Sticky Edelmetalle) mit numerischem Wert \u003e 0 wird eine Zeile (kaputte Einzelwerte zählen still in skipped); neue Codes legt die fn in finance.currencies an (ISO-Nachkommastellen). as_of = Datum aus time_last_update_unix der Antwort (Quell-Stand). ON CONFLICT (base,quote,as_of) -\u003e idempotenter Tages-Upsert. rate-Richtung: 1 EUR = \u003crate\u003e \u003cCCY\u003e; Umrechnung: betrag/rate (fn_to_eur).",
-                                         "height":  280,
-                                         "width":  480,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       540,
-                                       200
-                                   ],
-                      "id":  "ad937303-6641-5720-8283-ba286f3e9450",
-                      "name":  "Upsert-Logik (via fn)"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## DB-Automatik\n**Fehlende EZB-Tage holen: einmal 5 Jahre, danach als Ersatzquelle**\n\nNach jedem Tages-Upsert (auch einem gescheiterten) fragt History due? finance.fn_fx_history_due() und bekommt from/to: (1) Nachlauf, solange keine Zeile mit source ecb existiert: heute minus 5 Jahre bis heute; (2) Ersatzquelle, wenn der Tages-Feed für das UTC-Datum von heute nichts geliefert hat und auch sonst kein Kurs von heute liegt: ab dem Tag nach dem jüngsten Kurs bis heute. Weil ein ausgefallener Feed fällig bleibt, läuft (2) mit dem stündlichen Nachholen mit; die EZB veröffentlicht werktags gegen 16 Uhr MEZ, davor und am Wochenende kommt eine leere Antwort. Die Ausfall-Meldung (cron_remind_missing_prices) kommt erst, wenn auch die EZB ausbleibt. Fetch ECB history = Frankfurter v2 /v2/rates mit providers=ecb (eine einheitliche Reihe, kostenlos, ohne Schlüssel; nur Arbeitstage, rund 30 Währungen; Wochenenden schließt die Kurs-Suche fn_fx_eur_row). Antwort als Text, Import ECB history parst sie im Ausdruck und schreibt per fn_upsert_fx_rates im Zeilen-Modus (source ecb; ein vorhandener Kurs einer anderen Quelle gewinnt, eine EZB-Zeile desselben Tages wird überschrieben). Kommt der Tages-Feed später doch, überschreibt sein Kurs die EZB-Zeile desselben Tages. Fehler oder leere Antwort -\u003e nichts geschrieben, der nächste Lauf versucht es erneut; kein Alert.",
-                                         "height":  300,
-                                         "width":  380,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       1200,
-                                       160
-                                   ],
-                      "id":  "39d5cb3a-ea60-53ee-8af8-a315e27a701b",
-                      "name":  "EZB-Kurse (Nachlauf + Ersatz)"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## DB-Automatik\n**Gold und Silber (XAU/XAG) je Feinunze**\n\nLäuft in jedem Abruf nach dem EZB-Schritt (auch wenn der nichts zu tun hatte). Metals due? = finance.fn_fx_metal_due(): ein Item je Metall aus finance.currencies (kind metal, vom Init geseedet), from = jüngster gespeicherter Tag des Metalls (wird beim nächsten Abruf erneut geholt, weil sich der Mischkurs eines Tages danach noch ändern kann), ohne Zeile 5 Jahre zurück; to = UTC-Datum. Fetch metal prices = Frankfurter v2 /v2/rates?base=\u003cMetall\u003e\u0026quotes=EUR (Mischkurs vieler Zentralbanken mit Ausreißer-Filter, auch am Wochenende, kostenlos, ohne Schlüssel), Antwort als Text. Import metal prices schreibt per fn_upsert_fx_rates im Zeilen-Modus: die DB speichert EUR -\u003e Metall mit dem Kehrwert (fx_rates bleibt EUR-quotiert), Quelle frankfurter, gleiche Quelle zieht nach, eine andere gewinnt. Damit gibt es den Metallpreis über fn_fx_rate in jeder Währung, die Einheit (Unze, Gramm, Kilo) rechnet die Wächter-Methode fx_rate. Metall-Zeilen zählen weder für die Fälligkeit des Tages-Feeds noch für Ausfall-Meldung oder EZB-Ersatz; fällt die Quelle aus, meldet der einzelne Wächter nach monitor.fx_stale_days den veralteten Kurs. Fehler -\u003e nichts geschrieben, kein Alert.",
-                                         "height":  300,
-                                         "width":  400,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       1860,
-                                       160
-                                   ],
-                      "id":  "aee406dd-b846-5925-bcb4-132b00578ccb",
-                      "name":  "Edelmetalle"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## DB-Automatik\n**Paket aktiv + cron_enable und fällig**\n\nWRITE-Cron -\u003e finance_rw. Das Gate Catch-up needed? liest core.fn_package_active(\u0027finance\u0027) AND core.fn_config_get(\u0027finance\u0027,\u0027cron_enable\u0027,\u0027refresh_fx_rates\u0027)=\u0027true\u0027 AND finance.fn_feed_refresh_due(\u0027fx\u0027) (DB entscheidet, fail-closed: fehlende/false-Zeile -\u003e aus). Toggle zur Laufzeit: lifeagents config set cron_enable refresh_fx_rates false — dann kommt kein neuer Kurs, und fn_fx_feed_gap meldet bewusst keinen Ausfall.",
-                                         "height":  300,
-                                         "width":  360,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       -600,
-                                       -240
-                                   ],
-                      "id":  "e4bcf964-d401-5cd9-8390-fdc18ac7568f",
-                      "name":  "Cron-Gate"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## DB-Automatik\n**Verpassten Tageslauf nachholen (n8n-Start und jede Stunde)**\n\nDie Planzeit verfällt, wenn das Gerät aus ist oder schläft; der scheduleTrigger holt nicht nach. Drei Eingänge fragen deshalb dieselbe Prüfung: der Tagesplan, der n8n Trigger (Instance started, nach 30 s für Netz und DNS) und ein stündlicher Check (schedule.refresh_catchup, deckt auch das Aufwachen aus dem Ruhezustand, bei dem n8n nicht neu startet, und ein erst später aktiviertes Paket). Catch-up needed?: Paket aktiv, cron_enable an, und finance.fn_feed_refresh_due(\u0027fx\u0027) meldet, dass heute noch kein Tages-Feed geholt wurde (jüngster Abruf vor Beginn des heutigen Kalendertags der Haushalts-Zeitzone; ohne jede Zeile ebenfalls) oder der geholte Stand (as_of, UTC-Datum der Veröffentlichung) älter ist als das UTC-Datum von vor einer Stunde (Haushalt östlich von UTC holte vor der Veröffentlichung noch den Vortag; ein veralteter Feed wird so stündlich neu versucht). Sonst Ende ohne Abruf: normal ein Abruf je Kalendertag, wer zuerst kommt. Der Stunden-Check startet erst ab 03:15 (Manifest-Default), weil open.er-api.com seine Tageskurse um ca. 00:02 bis 00:26 UTC veröffentlicht. Fällt der Feed aus, bleibt der Lauf stumm (Fetch EUR rates: onError weiter) und wiederholt stündlich; bis dahin springt die EZB als Ersatzquelle ein (Sticky EZB-Kurse); den Ausfall meldet cron_remind_missing_prices erst, wenn auch die EZB finance.fx_feed_alert_days Werktage nichts liefert.",
-                                         "height":  340,
-                                         "width":  340,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       -1040,
-                                       -520
-                                   ],
-                      "id":  "398a4569-bcb3-5d57-8cf7-271447d01689",
-                      "name":  "Nachholen (Start + stündlich)"
-                  },
-                  {
-                      "parameters":  {
-                                         "workflowInputs":  {
-                                                                "values":  [
-                                                                               {
-                                                                                   "name":  "chat_id"
-                                                                               }
-                                                                           ]
-                                                            }
-                                     },
-                      "type":  "n8n-nodes-base.executeWorkflowTrigger",
-                      "typeVersion":  1.1,
-                      "position":  [
-                                       -820,
-                                       180
-                                   ],
-                      "id":  "2ffc937a-e19a-5aa7-a63f-e58f9f650734",
-                      "name":  "Test run"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## Test\n**Test-Startpunkt (nur Tests)**\n\nZweiter Einstieg mit denselben Kanten wie der Zeitplan: der Test-Eingang core.cron_run.test_harness (nur auf Test-Instanzen) startet diesen Cron damit sofort (cron_text_test). Im Betrieb ungenutzt; nur aus n8n selbst erreichbar. Gebaut von Build-Workflow (build_helpers.ps1).",
-                                         "height":  220,
-                                         "width":  300,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       -860,
-                                       300
-                                   ],
-                      "id":  "cf9b4fd6-60a7-52eb-a1b6-db08cffaa358",
-                      "name":  "Test run (Doc)"
-                  }
-              ],
-    "connections":  {
-                        "Instance started":  {
-                                                 "main":  [
-                                                              [
-                                                                  {
-                                                                      "index":  0,
-                                                                      "node":  "Wait for network",
-                                                                      "type":  "main"
-                                                                  }
-                                                              ]
-                                                          ]
-                                             },
-                        "Wait for network":  {
-                                                 "main":  [
-                                                              [
-                                                                  {
-                                                                      "index":  0,
-                                                                      "node":  "Catch-up needed?",
-                                                                      "type":  "main"
-                                                                  }
-                                                              ]
-                                                          ]
-                                             },
-                        "Schedule (hourly catch-up)":  {
-                                                           "main":  [
-                                                                        [
-                                                                            {
-                                                                                "index":  0,
-                                                                                "node":  "Catch-up needed?",
-                                                                                "type":  "main"
-                                                                            }
-                                                                        ]
-                                                                    ]
-                                                       },
-                        "Catch-up needed?":  {
-                                                 "main":  [
-                                                              [
-                                                                  {
-                                                                      "index":  0,
-                                                                      "node":  "Catch up?",
-                                                                      "type":  "main"
-                                                                  }
-                                                              ]
-                                                          ]
-                                             },
-                        "Catch up?":  {
-                                          "main":  [
-                                                       [
-                                                           {
-                                                               "index":  0,
-                                                               "node":  "Fetch EUR rates",
-                                                               "type":  "main"
-                                                           }
-                                                       ],
-                                                       [
-                                                           {
-                                                               "index":  0,
-                                                               "node":  "Disabled",
-                                                               "type":  "main"
-                                                           }
-                                                       ]
-                                                   ]
-                                      },
-                        "Schedule (cron from config)":  {
-                                                            "main":  [
-                                                                         [
-                                                                             {
-                                                                                 "index":  0,
-                                                                                 "node":  "Catch-up needed?",
-                                                                                 "type":  "main"
-                                                                             },
-                                                                             {
-                                                                                 "index":  0,
-                                                                                 "node":  "Cron enabled?",
-                                                                                 "type":  "main"
-                                                                             }
-                                                                         ]
-                                                                     ]
-                                                        },
-                        "Cron enabled?":  {
-                                              "main":  [
-                                                           [
-                                                               {
-                                                                   "index":  0,
-                                                                   "node":  "Cron on?",
-                                                                   "type":  "main"
-                                                               }
-                                                           ]
-                                                       ]
-                                          },
-                        "Cron on?":  {
-                                         "main":  [
-                                                      [
-                                                          {
-                                                              "index":  0,
-                                                              "node":  "Sweep import staging",
-                                                              "type":  "main"
-                                                          }
-                                                      ],
-                                                      [
-                                                          {
-                                                              "index":  0,
-                                                              "node":  "Disabled",
-                                                              "type":  "main"
-                                                          }
-                                                      ]
-                                                  ]
-                                     },
-                        "Fetch EUR rates":  {
-                                                "main":  [
-                                                             [
-                                                                 {
-                                                                     "index":  0,
-                                                                     "node":  "Upsert fx_rates",
-                                                                     "type":  "main"
-                                                                 }
-                                                             ]
-                                                         ]
-                                            },
-                        "Upsert fx_rates":  {
-                                                "main":  [
-                                                             [
-                                                                 {
-                                                                     "index":  0,
-                                                                     "node":  "History due?",
-                                                                     "type":  "main"
-                                                                 }
-                                                             ]
-                                                         ]
-                                            },
-                        "History due?":  {
-                                             "main":  [
-                                                          [
-                                                              {
-                                                                  "index":  0,
-                                                                  "node":  "History missing?",
-                                                                  "type":  "main"
-                                                              }
-                                                          ]
-                                                      ]
-                                         },
-                        "History missing?":  {
-                                                 "main":  [
-                                                              [
-                                                                  {
-                                                                      "index":  0,
-                                                                      "node":  "Fetch ECB history",
-                                                                      "type":  "main"
-                                                                  }
-                                                              ],
-                                                              [
-                                                                  {
-                                                                      "index":  0,
-                                                                      "node":  "Metals due?",
-                                                                      "type":  "main"
-                                                                  }
-                                                              ]
-                                                          ]
-                                             },
-                        "Fetch ECB history":  {
-                                                  "main":  [
-                                                               [
-                                                                   {
-                                                                       "index":  0,
-                                                                       "node":  "Import ECB history",
-                                                                       "type":  "main"
-                                                                   }
-                                                               ]
-                                                           ]
-                                              },
-                        "Import ECB history":  {
-                                                   "main":  [
-                                                                [
-                                                                    {
-                                                                        "index":  0,
-                                                                        "node":  "Metals due?",
-                                                                        "type":  "main"
-                                                                    }
-                                                                ]
-                                                            ]
-                                               },
-                        "Metals due?":  {
-                                            "main":  [
-                                                         [
-                                                             {
-                                                                 "index":  0,
-                                                                 "node":  "Fetch metal prices",
-                                                                 "type":  "main"
-                                                             }
-                                                         ]
-                                                     ]
-                                        },
-                        "Fetch metal prices":  {
-                                                   "main":  [
-                                                                [
-                                                                    {
-                                                                        "index":  0,
-                                                                        "node":  "Import metal prices",
-                                                                        "type":  "main"
-                                                                    }
-                                                                ]
-                                                            ]
-                                               },
-                        "Test run":  {
-                                         "main":  [
-                                                      [
-                                                          {
-                                                              "index":  0,
-                                                              "node":  "Catch-up needed?",
-                                                              "type":  "main"
-                                                          },
-                                                          {
-                                                              "index":  0,
-                                                              "node":  "Cron enabled?",
-                                                              "type":  "main"
-                                                          }
-                                                      ]
-                                                  ]
-                                     }
-                    },
-    "settings":  {
-                     "executionOrder":  "v1",
-                     "errorWorkflow":  "Nd3UVmUTzTLOBeba"
-                 }
+  "id": "OhOudXoO9SuOxnIP",
+  "name": "agent.finance.cron_refresh_fx_rates",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "__CFG_SCHEDULE_REFRESH_FX_RATES__"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -820,
+        0
+      ],
+      "id": "ecc26342-3962-5ed9-b773-1e6e36be1cb2",
+      "name": "Schedule (cron from config)"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        -400,
+        420
+      ],
+      "id": "ae36e1bd-f8c9-59e3-8853-bad2f930c4b8",
+      "name": "Disabled"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT core.fn_package_active('finance') AND COALESCE(core.fn_config_get('finance','cron_enable','refresh_fx_rates') = 'true', false) AS enabled",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -600,
+        -100
+      ],
+      "id": "047693aa-7110-562b-8c19-deb96220ff8b",
+      "name": "Cron enabled?",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a033d59a-22ca-53df-ac80-812ad226ca51",
+              "leftValue": "={{ $json.enabled }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -400,
+        -100
+      ],
+      "id": "e363d014-c823-55f9-b198-0b95bf415709",
+      "name": "Cron on?"
+    },
+    {
+      "parameters": {
+        "events": [
+          "init"
+        ]
+      },
+      "type": "n8n-nodes-base.n8nTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -220
+      ],
+      "id": "6dd63a19-5051-5eb1-949d-ca1757a91e12",
+      "name": "Instance started"
+    },
+    {
+      "parameters": {
+        "amount": 30,
+        "unit": "seconds"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        -820,
+        -220
+      ],
+      "id": "b795c1e0-1760-566d-8637-6426803b5037",
+      "name": "Wait for network",
+      "webhookId": "f15299da-2856-54e6-9279-999092995c94"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "__CFG_SCHEDULE_REFRESH_CATCHUP__"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -1040,
+        -80
+      ],
+      "id": "5049a39d-70ba-5759-a373-7e4b215eee31",
+      "name": "Schedule (hourly catch-up)"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT core.fn_package_active('finance') AND COALESCE(core.fn_config_get('finance','cron_enable','refresh_fx_rates') = 'true', false) AND finance.fn_feed_refresh_due('fx') AS due",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -600,
+        -220
+      ],
+      "id": "f7cd34bf-dd68-54e9-a4ed-b6646de7a080",
+      "name": "Catch-up needed?",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6b1a0f18-a6a6-5dce-82fa-1eb372dbf7b5",
+              "leftValue": "={{ $json.due }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -380,
+        -220
+      ],
+      "id": "4b562fbe-6998-5e71-b124-4f7ec4b5ddaf",
+      "name": "Catch up?"
+    },
+    {
+      "parameters": {
+        "url": "https://open.er-api.com/v6/latest/EUR",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        300,
+        0
+      ],
+      "id": "433f58dc-e24b-5340-9b79-3057884be0ab",
+      "name": "Fetch EUR rates",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT (r->>'ok')::boolean AS ok, (r->>'upserted')::int AS upserted FROM finance.fn_upsert_fx_rates($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ rates: $json.rates, as_of: (Number($json.time_last_update_unix) > 0 ? new Date(Number($json.time_last_update_unix) * 1000).toISOString().slice(0, 10) : '') }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        540,
+        0
+      ],
+      "id": "177b3f71-4223-563f-9750-5341055e4a83",
+      "name": "Upsert fx_rates",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT finance.fn_fx_history_due() AS h",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        760,
+        0
+      ],
+      "id": "417924f5-c11c-5636-9146-ec011fffc295",
+      "name": "History due?",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "32a4c9b6-bce4-5e6b-8a22-ae28d8cea905",
+              "leftValue": "={{ !!($json.h && $json.h.due) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        980,
+        0
+      ],
+      "id": "a929a9ad-59e8-5fec-acd5-0a549b4efadf",
+      "name": "History missing?"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.frankfurter.dev/v2/rates?from={{ $('History due?').first().json.h.from }}&to={{ $('History due?').first().json.h.to }}&base=EUR&providers=ecb",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        -80
+      ],
+      "id": "851cacd5-7c55-565e-99f3-e0ff27d009fd",
+      "name": "Fetch ECB history",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT (r->>'ok')::boolean AS ok, (r->>'upserted')::int AS upserted FROM finance.fn_upsert_fx_rates($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ rows: (() => { try { const a = JSON.parse($json.data || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } })() }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1420,
+        -80
+      ],
+      "id": "ef8e5d6f-4404-5fb3-a444-77b00fe7f122",
+      "name": "Import ECB history",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT m.metal, m.from_date::text AS from_date, m.to_date::text AS to_date FROM finance.fn_fx_metal_due() m",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1640,
+        0
+      ],
+      "id": "6c8b2b13-5c50-5fc3-9c41-b192763bf16b",
+      "name": "Metals due?",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.frankfurter.dev/v2/rates?base={{ $json.metal }}&quotes=EUR&from={{ $json.from_date }}&to={{ $json.to_date }}",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1860,
+        0
+      ],
+      "id": "b5fd6411-b462-513d-9a02-04512a158cc5",
+      "name": "Fetch metal prices",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT (r->>'ok')::boolean AS ok, (r->>'upserted')::int AS upserted FROM finance.fn_upsert_fx_rates($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ rows: (() => { try { const a = JSON.parse($json.data || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } })() }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2080,
+        0
+      ],
+      "id": "dc71d10b-137e-51a8-81e7-1e1921c7b8f1",
+      "name": "Import metal prices",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT finance.fn_import_sweep() AS deleted",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -180,
+        -160
+      ],
+      "id": "6aa40aaf-12c8-5388-afef-6407f3f13592",
+      "name": "Sweep import staging",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Import-Stapel aufräumen (täglich)**\n\nNur im Tagesplan-Pfad hinter eigenem Gate Cron enabled? (Paket aktiv, cron_enable), unabhängig davon, ob der Kurs-Abruf heute noch fällig ist (ein Nachhol-Lauf kann ihn schon erledigt haben): finance.fn_import_sweep() löscht nicht übernommene Import-Zeilen und Dauerauftrags-Vorschlags-Stapel nach der Frist der fn (Default des Parameters, gerechnet ab dem letzten Ergänzen). Läuft hier, weil dieser Cron täglich und unter finance_rw läuft; ein Fehler hält den Kurs-Abruf nicht auf.",
+        "height": 260,
+        "width": 200,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -180,
+        -360
+      ],
+      "id": "49abbe85-a298-58a7-8dbf-f6176f2b7983",
+      "name": "Aufräumen"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**FX-Kurs-Refresh (kein LLM, alle Währungen)**\n\nDREI Eingänge, EIN Pfad: (a) Schedule täglich (Cron aus core.config schedule.refresh_fx_rates, beim Einspielen eingesetzt; läuft durch dieselbe Fälligkeits-Prüfung wie das Nachholen); (b) n8n-Start und (c) stündlicher Check holen einen verpassten Lauf nach (Sticky Nachholen). Pfad: HTTP GET open.er-api.com/v6/latest/EUR (kostenlos, KEIN Key, Basis EUR, alle rund 160 Währungen in einer Antwort, 7 Tage/Woche) -> Upsert in finance.fx_rates: eine Zeile je gelieferter Währung, unabhängig davon, ob ein Konto oder eine Position sie nutzt (Wächter, Berater und Kürzel-Prüfung brauchen Kurse vorher). Darum kein Sofort-Abruf nach einem Write: der Kurs liegt schon da. Danach fehlende EZB-Tage (Sticky EZB-Kurse: einmal 5 Jahre Nachlauf, danach Ersatzquelle bei Feed-Ausfall) und die Edelmetall-Preise (Sticky Edelmetalle). Gelesen wird über finance.fn_to_eur / finance.fn_fx_rate. Abruf aus (cron_enable) heißt: gar keine neuen Kurse.",
+        "height": 280,
+        "width": 640,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -460,
+        -260
+      ],
+      "id": "6fa15020-9c4b-5422-907a-c01c531b261b",
+      "name": "Überblick"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**finance.fn_upsert_fx_rates(p jsonb)**\n\nAtomarer Upsert in der fn (deterministisch getestet: test_fn_upsert_fx_rates.sql). fn-Schritte: jeder Key ^[A-Z]{3}$ außer EUR und außer Edelmetallen (die kommen nur über Sticky Edelmetalle) mit numerischem Wert > 0 wird eine Zeile (kaputte Einzelwerte zählen still in skipped); neue Codes legt die fn in finance.currencies an (ISO-Nachkommastellen). as_of = Datum aus time_last_update_unix der Antwort (Quell-Stand). ON CONFLICT (base,quote,as_of) -> idempotenter Tages-Upsert. rate-Richtung: 1 EUR = <rate> <CCY>; Umrechnung: betrag/rate (fn_to_eur).",
+        "height": 280,
+        "width": 480,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        540,
+        200
+      ],
+      "id": "ad937303-6641-5720-8283-ba286f3e9450",
+      "name": "Upsert-Logik (via fn)"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Fehlende EZB-Tage holen: einmal 5 Jahre, danach als Ersatzquelle**\n\nNach jedem Tages-Upsert (auch einem gescheiterten) fragt History due? finance.fn_fx_history_due() und bekommt from/to: (1) Nachlauf, solange keine Zeile mit source ecb existiert: heute minus 5 Jahre bis heute; (2) Ersatzquelle, wenn der Tages-Feed für das UTC-Datum von heute nichts geliefert hat und auch sonst kein Kurs von heute liegt: ab dem Tag nach dem jüngsten Kurs bis heute. Weil ein ausgefallener Feed fällig bleibt, läuft (2) mit dem stündlichen Nachholen mit; die EZB veröffentlicht werktags gegen 16 Uhr MEZ, davor und am Wochenende kommt eine leere Antwort. Die Ausfall-Meldung (cron_remind_missing_prices) kommt erst, wenn auch die EZB ausbleibt. Fetch ECB history = Frankfurter v2 /v2/rates mit providers=ecb (eine einheitliche Reihe, kostenlos, ohne Schlüssel; nur Arbeitstage, rund 30 Währungen; Wochenenden schließt die Kurs-Suche fn_fx_eur_row). Antwort als Text, Import ECB history parst sie im Ausdruck und schreibt per fn_upsert_fx_rates im Zeilen-Modus (source ecb; ein vorhandener Kurs einer anderen Quelle gewinnt, eine EZB-Zeile desselben Tages wird überschrieben). Kommt der Tages-Feed später doch, überschreibt sein Kurs die EZB-Zeile desselben Tages. Fehler oder leere Antwort -> nichts geschrieben, der nächste Lauf versucht es erneut; kein Alert.",
+        "height": 300,
+        "width": 380,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        160
+      ],
+      "id": "39d5cb3a-ea60-53ee-8af8-a315e27a701b",
+      "name": "EZB-Kurse (Nachlauf + Ersatz)"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Gold und Silber (XAU/XAG) je Feinunze**\n\nLäuft in jedem Abruf nach dem EZB-Schritt (auch wenn der nichts zu tun hatte). Metals due? = finance.fn_fx_metal_due(): ein Item je Metall aus finance.currencies (kind metal, vom Init geseedet), from = jüngster gespeicherter Tag des Metalls (wird beim nächsten Abruf erneut geholt, weil sich der Mischkurs eines Tages danach noch ändern kann), ohne Zeile 5 Jahre zurück; to = UTC-Datum. Fetch metal prices = Frankfurter v2 /v2/rates?base=<Metall>&quotes=EUR (Mischkurs vieler Zentralbanken mit Ausreißer-Filter, auch am Wochenende, kostenlos, ohne Schlüssel), Antwort als Text. Import metal prices schreibt per fn_upsert_fx_rates im Zeilen-Modus: die DB speichert EUR -> Metall mit dem Kehrwert (fx_rates bleibt EUR-quotiert), Quelle frankfurter, gleiche Quelle zieht nach, eine andere gewinnt. Damit gibt es den Metallpreis über fn_fx_rate in jeder Währung, die Einheit (Unze, Gramm, Kilo) rechnet die Wächter-Methode fx_rate. Metall-Zeilen zählen weder für die Fälligkeit des Tages-Feeds noch für Ausfall-Meldung oder EZB-Ersatz; fällt die Quelle aus, meldet der einzelne Wächter nach monitor.fx_stale_days den veralteten Kurs. Fehler -> nichts geschrieben, kein Alert.",
+        "height": 300,
+        "width": 400,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1860,
+        160
+      ],
+      "id": "aee406dd-b846-5925-bcb4-132b00578ccb",
+      "name": "Edelmetalle"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Paket aktiv + cron_enable und fällig**\n\nWRITE-Cron -> finance_rw. Das Gate Catch-up needed? liest core.fn_package_active('finance') AND core.fn_config_get('finance','cron_enable','refresh_fx_rates')='true' AND finance.fn_feed_refresh_due('fx') (DB entscheidet, fail-closed: fehlende/false-Zeile -> aus). Toggle zur Laufzeit: lifeagents config set cron_enable refresh_fx_rates false — dann kommt kein neuer Kurs, und fn_fx_feed_gap meldet bewusst keinen Ausfall.",
+        "height": 300,
+        "width": 360,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -600,
+        -240
+      ],
+      "id": "e4bcf964-d401-5cd9-8390-fdc18ac7568f",
+      "name": "Cron-Gate"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Verpassten Tageslauf nachholen (n8n-Start und jede Stunde)**\n\nDie Planzeit verfällt, wenn das Gerät aus ist oder schläft; der scheduleTrigger holt nicht nach. Drei Eingänge fragen deshalb dieselbe Prüfung: der Tagesplan, der n8n Trigger (Instance started, nach 30 s für Netz und DNS) und ein stündlicher Check (schedule.refresh_catchup, deckt auch das Aufwachen aus dem Ruhezustand, bei dem n8n nicht neu startet, und ein erst später aktiviertes Paket). Catch-up needed?: Paket aktiv, cron_enable an, und finance.fn_feed_refresh_due('fx') meldet, dass heute noch kein Tages-Feed geholt wurde (jüngster Abruf vor Beginn des heutigen Kalendertags der Haushalts-Zeitzone; ohne jede Zeile ebenfalls) oder der geholte Stand (as_of, UTC-Datum der Veröffentlichung) älter ist als das UTC-Datum von vor einer Stunde (Haushalt östlich von UTC holte vor der Veröffentlichung noch den Vortag; ein veralteter Feed wird so stündlich neu versucht). Sonst Ende ohne Abruf: normal ein Abruf je Kalendertag, wer zuerst kommt. Der Stunden-Check startet erst ab 03:15 (Manifest-Default), weil open.er-api.com seine Tageskurse um ca. 00:02 bis 00:26 UTC veröffentlicht. Fällt der Feed aus, bleibt der Lauf stumm (Fetch EUR rates: onError weiter) und wiederholt stündlich; bis dahin springt die EZB als Ersatzquelle ein (Sticky EZB-Kurse); den Ausfall meldet cron_remind_missing_prices erst, wenn auch die EZB finance.fx_feed_alert_days Werktage nichts liefert.",
+        "height": 340,
+        "width": 340,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -520
+      ],
+      "id": "398a4569-bcb3-5d57-8cf7-271447d01689",
+      "name": "Nachholen (Start + stündlich)"
+    },
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "chat_id"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -820,
+        180
+      ],
+      "id": "2ffc937a-e19a-5aa7-a63f-e58f9f650734",
+      "name": "Test run"
+    },
+    {
+      "parameters": {
+        "content": "## Test\n**Test-Startpunkt (nur Tests)**\n\nZweiter Einstieg mit denselben Kanten wie der Zeitplan: der Test-Eingang core.cron_run.test_harness (nur auf Test-Instanzen) startet diesen Cron damit sofort (cron_text_test). Im Betrieb ungenutzt; nur aus n8n selbst erreichbar. Gebaut von Build-Workflow (build_helpers.ps1).",
+        "height": 220,
+        "width": 300,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -860,
+        300
+      ],
+      "id": "cf9b4fd6-60a7-52eb-a1b6-db08cffaa358",
+      "name": "Test run (Doc)"
+    }
+  ],
+  "connections": {
+    "Instance started": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Wait for network",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Wait for network": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Catch-up needed?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Schedule (hourly catch-up)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Catch-up needed?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Catch-up needed?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Catch up?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Catch up?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Fetch EUR rates",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Disabled",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Schedule (cron from config)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Catch-up needed?",
+            "type": "main"
+          },
+          {
+            "index": 0,
+            "node": "Cron enabled?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Cron enabled?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Cron on?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Cron on?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Sweep import staging",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Disabled",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Fetch EUR rates": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Upsert fx_rates",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Upsert fx_rates": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "History due?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "History due?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "History missing?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "History missing?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Fetch ECB history",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Metals due?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Fetch ECB history": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Import ECB history",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Import ECB history": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Metals due?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Metals due?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Fetch metal prices",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Fetch metal prices": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Import metal prices",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Test run": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Catch-up needed?",
+            "type": "main"
+          },
+          {
+            "index": 0,
+            "node": "Cron enabled?",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "Nd3UVmUTzTLOBeba"
+  }
 }

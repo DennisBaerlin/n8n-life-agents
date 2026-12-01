@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.finance.cron_remind_pension_statement -> Build-CronRemindPensionStatement. Dot-gesourct von build.ps1.
 # Deterministisch, kein LLM, kein Write: Renteninformation-Erinnerung (Muster cron_reconcile_accounts).
 # Schedule -> finance.fn_pension_statements_due() (aktive gesetzliche/betriebliche Renten, deren juengste

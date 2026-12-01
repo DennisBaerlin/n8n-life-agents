@@ -1,714 +1,700 @@
 {
-    "id":  "gYGmXuBjDpQgw16U",
-    "name":  "agent.finance.cron_remind_loan_end",
-    "nodes":  [
+  "id": "gYGmXuBjDpQgw16U",
+  "name": "agent.finance.cron_remind_loan_end",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "__CFG_SCHEDULE_REMIND_LOAN_END__"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -900,
+        0
+      ],
+      "id": "0bbbada6-938f-5c4d-843d-80b51f82a6a1",
+      "name": "Schedule (cron from config)"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT core.fn_package_active('finance') AND COALESCE(core.fn_config_get('finance','cron_enable','remind_loan_end') = 'true', false) AS enabled",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -720,
+        0
+      ],
+      "id": "2626945a-861b-55e1-ba53-ec1c24c1b203",
+      "name": "Cron enabled?",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "16118f1f-fa6d-584d-a307-da8055a52e63",
+              "leftValue": "={{ $json.enabled }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -540,
+        0
+      ],
+      "id": "735ade1d-cd30-5a4f-af90-744392ae2aae",
+      "name": "Cron on?"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        -540,
+        200
+      ],
+      "id": "123b0f41-bec6-5223-89be-89d2be974386",
+      "name": "Disabled"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH c AS MATERIALIZED (SELECT finance.fn_loan_end_claim() AS r) SELECT c.r::text AS r FROM c;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -360,
+        0
+      ],
+      "id": "9dfbe6b8-f06c-573e-8409-f2ea60efebdb",
+      "name": "Claim due",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT core.fn_config_require('core', 'cards', 'theme') AS theme, core.fn_config_require('core', 'cards', 'paint_budget_ms') AS budget_ms;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -180,
+        200
+      ],
+      "id": "509b9027-7df7-5d5b-b74a-953aee4eefc0",
+      "name": "Read cards config",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "let list = [];\ntry { list = JSON.parse($('Claim due').first().json.r || '[]'); } catch (e) { list = []; }\nreturn (Array.isArray(list) ? list : []).map(m => ({ json: m }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -180,
+        0
+      ],
+      "id": "a191fa0d-7d8e-5a53-abda-8de60253c100",
+      "name": "Split messages"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=WITH m AS MATERIALIZED (SELECT finance.fn_loan_runoff_message(jsonb_build_object('loan_id', ($1::jsonb)->'loan_id', 'lang', core.fn_ui_texts_for(jsonb_build_object('chat_id', ($1::jsonb)->>'chat_id'))->>'lang')) AS r) SELECT ($1::jsonb)->>'chat_id' AS chat_id, ($1::jsonb)->'loan_id' AS loan_id, m.r->>'text' AS message, m.r->>'ask_label' AS btn_ask, m.r->>'ask_data' AS ask_data, m.r->>'off_label' AS btn_off, m.r->'note_msg' AS note_msg FROM m WHERE (m.r->>'ok')::boolean;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String($json.chat_id), loan_id: $json.loan_id }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        100,
+        0
+      ],
+      "id": "8b8940c0-bdb5-597b-ad92-64c5e0b639ba",
+      "name": "Build message",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT core.fn_ui_texts_for(jsonb_build_object('chat_id', ($1::jsonb)->>'chat_id', 'keys', to_jsonb(ARRAY['finance.dialog.loan_end_lender','core.list.stamp','core.list.show_text','finance.dialog.loan_end_pic_title','finance.dialog.loan_end_pic_more','finance.dialog.loan_end_pic_rates','finance.dialog.loan_end_pic_rate_one','finance.dialog.loan_end_pic_rates_short','finance.dialog.loan_end_pic_rate_one_short','finance.dialog.loan_end_pic_final','finance.dialog.loan_end_pic_covered','finance.dialog.loan_end_pic_missing','finance.dialog.loan_end_pic_flag_missing','finance.dialog.loan_end_cap_full','finance.dialog.loan_end_cap_final','finance.dialog.loan_end_cap_final_covered','finance.dialog.loan_end_cap_final_missing','core.fmt.empty','core.fmt.default_suffix','core.fmt.yes','core.fmt.no','core.fmt.removed']::text[]))) AS ui;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ chat_id: (() => { try { return String((JSON.parse($('Claim due').first().json.r || '[]')[0] || {}).chat_id || ''); } catch (e) { return ''; } })() }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        200
+      ],
+      "id": "4c3e2541-87ca-59a7-b310-e13ad8e11946",
+      "name": "Load picture texts",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "function uiRender(B, LANGS) {\n  B = B || {};\n  LANGS = LANGS || {};\n  const T = B.t || {};\n  const loc = B.locale || 'en-GB';\n  // fn_ui_texts liefert fuer einen fehlenden Key den Key selbst -> das zaehlt hier als \"nicht vorhanden\".\n  const has = (k) => Object.prototype.hasOwnProperty.call(T, k) && T[k] !== k;\n  const t = (k) => (has(k) ? T[k] : String(k));\n  const empty = has('core.fmt.empty') ? T['core.fmt.empty'] : '—';\n  const isEmpty = (v) => v === null || v === undefined || v === '';\n  // Platzhalter in EINEM Durchlauf: einfache Werte unveraendert (auch '' fuer optionale Zusaetze wie die Einheit),\n  // nur typisierte Werte ({kind: money|date|enum|...}) laufen durch val(); null/undefined -> ''. Ein FEHLENDER\n  // Parameter zaehlt wie undefined: n8n verwirft undefined-Felder beim Speichern des Summary-Objekts, sonst stuende\n  // Rohtext wie \"{isin}\" auf der Karte (Owner 2026-10-22). Vertippte Parameter-Namen faengt der Build\n  // (Assert-HitlTplParams in New-HitlLine/New-HitlNote/New-HitlSummary).\n  function fill(txt, params) {\n    return String(txt).replace(/\\{(\\w+)\\}/g, (m, n) => {\n      if (!params || !Object.prototype.hasOwnProperty.call(params, n)) return '';\n      const p = params[n];\n      if (p === null || p === undefined) return '';\n      return (typeof p === 'object') ? val(p) : String(p);\n    });\n  }\n  // sign = true (core.fn_ui_money p_sign): '+' vor positive Betraege (Gewinn seit Kauf); negative tragen ihr Minus ohnehin.\n  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier).\n  function money(v, c, sign, digits) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const plus = (sign === true && n > 0) ? '+' : '';\n    // Ohne gueltigen Waehrungscode KEIN stilles EUR (ein USD-Betrag sahe sonst wie Euro aus): Zahl + Rohcode.\n    const whole = (digits === 0);\n    if (!(typeof c === 'string' && /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : 2) + (isEmpty(c) ? '' : ' ' + String(c));\n    const cur = c.toUpperCase();\n    try { return plus + (whole ? Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol',minimumFractionDigits:0,maximumFractionDigits:0}) : Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol'})); } catch (e) { return plus + String(v) + ' ' + cur; }\n  }\n  // B.date_short = {from, to} (nur die Mini-App, core.fn_app_screen): ein ISO-Datum im Fenster [from, to) ohne Jahr\n  // (String-Vergleich, die App rechnet kein Datum); Chat/HITL/Cron setzen es nie -> dort immer mit Jahr.\n  const DS = (B.date_short && typeof B.date_short.from === 'string' && typeof B.date_short.to === 'string') ? B.date_short : null;\n  function date(v) {\n    if (isEmpty(v)) return empty;\n    const m = DS ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(v)) : null;\n    if (m && String(v) >= DS.from && String(v) < DS.to) {\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, { timeZone: 'UTC', month: '2-digit', day: '2-digit' }); }\n      catch (e) { /* weiter mit Jahr */ }\n    }\n    try { return ((m) => m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, {timeZone:'UTC', year:'numeric', month:'2-digit', day:'2-digit'}) : String(v))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(v))); } catch (e) { return String(v); }\n  }\n  // {kind:'month', value:'YYYY-MM'} (core.fn_ui_month): 2-stelliger Monat + Jahr im Locale (de „04.2027“), immer mit Jahr.\n  // Aus dem vollen Datum des Locales ohne den Tag gebaut: Intl liefert fuer {month, year} allein in de „04/2027“\n  // (Abnahme 2026-10-31); so folgt der Trenner dem gewohnten Datum (de „04.2027“, en-GB „04/2027“, ko „2027. 04.“).\n  // style 'long' (core.fn_ui_month(d, true)): Monatsname, das Jahr nur ausserhalb des Kurz-Fensters wie bei date()\n  // („Gehen ab im November“ / „… im November 2027“).\n  function month(v, style) {\n    if (isEmpty(v)) return empty;\n    const m = /^(\\d{4})-(\\d{2})$/.exec(String(v));\n    if (!m) return String(v);\n    if (style === 'long') {\n      const short = DS && String(v) >= DS.from.slice(0, 7) && String(v) < DS.to.slice(0, 7);\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(loc, short ? { timeZone: 'UTC', month: 'long' } : { timeZone: 'UTC', month: 'long', year: 'numeric' }); }\n      catch (e) { return String(v); }\n    }\n    try {\n      const parts = new Intl.DateTimeFormat(loc, { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' })\n        .formatToParts(new Date(Date.UTC(+m[1], +m[2] - 1, 1)));\n      const d = parts.findIndex((p) => p.type === 'day');\n      if (d < 0) return String(v);\n      if (d === 0) parts.splice(0, 2); else parts.splice(d - 1, 2);\n      return parts.map((p) => p.value).join('');\n    } catch (e) { return String(v); }\n  }\n  // Nachkommastellen, die der Wert selbst traegt (ohne Null-Schwanz der DB, z. B. numeric(18,8) \"10.00000000\" -> 0).\n  function decimals(v) {\n    const s = String(v).trim();\n    const e = s.match(/^-?\\d+(?:\\.(\\d+))?e-(\\d+)$/i);\n    if (e) return Math.min(20, (e[1] || '').length + Number(e[2]));\n    const m = s.match(/\\.(\\d+)$/);\n    return m ? Math.min(20, m[1].replace(/0+$/, '').length) : 0;\n  }\n  // digits < 0 = so viele Stellen wie der Wert hat (Stueckzahlen: Krypto bis 8 Stellen, nie gerundet).\n  function num(v, digits, sign) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const d = (Number(digits) < 0) ? decimals(v) : Math.max(0, Math.min(6, Number(digits) || 0));\n    try { return n.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d, signDisplay: sign ? 'exceptZero' : 'auto' }); }\n    catch (e) { return String(v); }\n  }\n  function val(x) {\n    if (isEmpty(x)) return empty;\n    if (typeof x !== 'object') return String(x);\n    if (Array.isArray(x)) return x.length ? x.map(val).join(', ') : empty;\n    const v = x.value;\n    switch (x.kind) {\n      case 'money': return money(v, x.currency, x.sign, x.digits);\n      case 'date': return date(v);\n      case 'month': return month(v, x.style);\n      case 'number': return num(v, x.digits, x.sign);\n      case 'enum': {\n        if (isEmpty(v)) return empty;\n        const k = String(x.enum) + '.' + String(v).toLowerCase().replace(/[^a-z0-9_]+/g, '_');\n        return has(k) ? T[k] : String(v);\n      }\n      case 'bool': return (v === true || v === 'true') ? t('core.fmt.yes') : ((v === false || v === 'false') ? t('core.fmt.no') : empty);\n      case 'language': return isEmpty(v) ? empty : (LANGS[v] || String(v));\n      case 'key': return isEmpty(v) ? empty : (has(v) ? T[v] : (x.fallback || String(v)));\n      case 'tpl': return isEmpty(v) ? empty : fill(t(v), x.params);\n      case 'removed': return t('core.fmt.removed');\n      case 'list': return (Array.isArray(v) && v.length) ? v.map(val).join(', ') : empty;\n      case 'account': return isEmpty(x.name) ? empty : (isEmpty(x.symbol) ? String(x.name) : String(x.symbol) + ' ' + String(x.name));\n      default: return isEmpty(v) ? empty : (Array.isArray(v) ? v.join(', ') : String(v));\n    }\n  }\n  function msg(parts) {\n    return (Array.isArray(parts) ? parts : [parts]).filter((p) => !isEmpty(p)).map(val).join(' ');\n  }\n  function lines(ls) {\n    return (Array.isArray(ls) ? ls : []).map((l) => (l === null || l === undefined) ? ''\n      : (Array.isArray(l) ? msg(l) : val(l))).join('\\n');\n  }\n  return { T, loc, has, t, empty, isEmpty, fill, money, date, num, val, msg, lines };\n}const ui = ($('Load picture texts').first().json || {}).ui;\nconst r = ($('Split messages').item.json || {}).runoff;\nif (!ui || !r) return { json: { pic: null } };\n{\n  const U = uiRender(ui);\n  // Kurzer Monatsname ohne Jahr und Schlusspunkt (de „Sept“) nur fuer die Feld-Beschriftung, das Jahr steht im Kopf. Bewusst hier und\n  // nicht als Stil in uiRender: dieselbe Bibliothek steckt in der Auslieferung der Mini-App (nur mit App-Fenster aenderbar).\n  const abbr = (d) => { try { return new Date(Date.UTC(+String(d).slice(0, 4), +String(d).slice(5, 7) - 1, 1)).toLocaleDateString(ui.locale || 'en-GB', { timeZone: 'UTC', month: 'short' }).replace(/\\.$/, ''); } catch (e) { return ''; } };\n  const final = r.end_kind === 'final';\n  // Kreditkonto immer mit seinem Zeichen (finance.fn_account_label ueber fn_loan_runoff.account_label)\n  const name = r.account_label || r.name;\n  const money = (v) => ({ kind: 'money', value: v, currency: r.currency });\n  const date = { kind: 'date', value: r.last_due };\n  const lender = r.lender ? { kind: 'tpl', value: 'finance.dialog.loan_end_lender', params: { lender: r.lender } } : '';\n  const L = (k, params) => U.val({ kind: 'tpl', value: 'finance.dialog.' + k, params: params || {} });\n  const n = Number(r.remaining), fields = Number(r.fields), filled = Number(r.filled);\n  const hasFields = r.fields !== null && r.fields !== undefined && fields > 0;\n  const dates = hasFields && Array.isArray(r.field_dates) && r.field_dates.length === fields ? r.field_dates : null;\n  const freeKnown = r.free_eur !== null && r.free_eur !== undefined;\n  const missing = Number(r.final_missing_eur) || 0;\n  const eurMissing = { kind: 'money', value: missing, currency: 'EUR' };\n  const month = { kind: 'month', value: r.free_from, style: 'long' };\n  const pic = {\n    title: L('loan_end_pic_title', { name, lender }),\n    headline: U.val(money(r.monthly_freed)),\n    headline_note: L('loan_end_pic_more', { month }),\n    cells: hasFields ? fields : 0, filled: hasFields ? filled : 0,\n    cell_labels: dates ? dates.map(abbr) : null,\n    bar_note: final ? (n === 1 ? L('loan_end_pic_rate_one_short') : L('loan_end_pic_rates_short', { count: n }))\n      : (n === 1 ? L('loan_end_pic_rate_one', { date }) : L('loan_end_pic_rates', { count: n, date })),\n    rows: final ? [{ symbol: '💶', name: L('loan_end_pic_final', { date }), value: U.val(money(r.last_amount)),\n      detail: freeKnown ? (missing > 0 ? L('loan_end_pic_missing', { missing: eurMissing }) : L('loan_end_pic_covered')) : '',\n      flag: freeKnown && missing > 0 ? { text: L('loan_end_pic_flag_missing'), tone: 'alert' } : null }] : [],\n    stamp: U.val({ kind: 'tpl', value: 'core.list.stamp', params: { date: { kind: 'date', value: $now.toFormat('yyyy-MM-dd') } } }),\n  };\n  const capKey = !final ? 'loan_end_cap_full' : (!freeKnown ? 'loan_end_cap_final' : (missing > 0 ? 'loan_end_cap_final_missing' : 'loan_end_cap_final_covered'));\n  const caption = L(capKey, { name, month, date, amount: money(final ? r.last_amount : r.monthly_freed), missing: eurMissing });\n  return { json: { pic, caption, lang: ui.lang || 'en', btn_text: U.t('core.list.show_text') } };\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        0
+      ],
+      "id": "08cdbb72-4c4f-5890-821c-ce333fe18469",
+      "name": "Build picture"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const R = $('Read cards config').first().json;\nconst ready = !R.error && !!R.theme && Number(R.budget_ms) > 0;\nconst helpers = this.helpers;\nconst start = Date.now();\nconst out = [];\nconst items = $input.all();\nfor (let i = 0; i < items.length; i++) {\n  const j = items[i].json;\n  let png = null;\n  const left = Number(R.budget_ms) - (Date.now() - start);\n  if (ready && j.pic && left > 0) {\n    try {\n      const res = await helpers.httpRequest({ method: 'POST', url: 'http://127.0.0.1:8085/render', timeout: Math.max(1, Math.round(i === 0 ? left : Math.min(left, 8500))),\n        headers: { 'content-type': 'application/json' }, json: false, encoding: 'arraybuffer', returnFullResponse: true, ignoreHttpStatusErrors: true,\n        body: JSON.stringify({ template: 'progress', theme: R.theme === 'dark' ? 'dark' : 'light', lang: j.lang, data: j.pic }) });\n      if (res.statusCode === 200) png = Buffer.from(res.body).toString('base64');\n    } catch (e) { png = null; }\n  }\n  out.push({ json: { png, caption: j.caption || '', btn_text: j.btn_text || '' }, pairedItem: { item: i } });\n}\nreturn out;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        0
+      ],
+      "id": "0d361507-2815-562b-b654-45100c4a81f7",
+      "name": "Paint picture"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4e3df7b4-c09b-58e4-9481-4bce3e56e84e",
+              "leftValue": "={{ !!$json.png }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        900,
+        0
+      ],
+      "id": "29db51f6-2a73-5970-ba9f-ee6e37c3eea1",
+      "name": "Picture?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8090/__telegram/sendPhoto",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({ chat_id: String($('Build message').item.json.chat_id), photo: $json.png, caption: String($json.caption || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ([[{ text: $('Build message').item.json.btn_ask, data: $('Build message').item.json.ask_data }], [{ text: $json.btn_text, data: 'loan:text:' + String($('Build message').item.json.loan_id) }], [{ text: $('Build message').item.json.btn_off, data: 'cron_off:remind_loan_end' }]]) || null })) }}",
+        "options": {
+          "timeout": 17000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        -100
+      ],
+      "id": "327b49ef-9516-509f-9db5-ac1d3808f6fb",
+      "name": "Send photo",
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_TELEGRAM_RELAY__",
+          "name": "Telegram relay (gateway)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "46dc741f-d337-5f75-99f2-85f96502563d",
+              "leftValue": "={{ (Number($json.statusCode) >= 400 && Number($json.statusCode) < 500) || /^upstream_4\\d\\d$/.test(String(($json.body || {}).code || \"\")) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1300,
+        -100
+      ],
+      "id": "e2e7e2e2-3693-54e1-a7d0-ddd861cee634",
+      "name": "Photo rejected?"
+    },
+    {
+      "parameters": {
+        "additionalFields": {
+          "appendAttribution": false
+        },
+        "chatId": "__OWNER_CHAT_ID__",
+        "text": "={{ ($('Build message').item.json.message).replace(/[_*`[]/g, '\\\\$&') }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
                   {
-                      "parameters":  {
-                                         "rule":  {
-                                                      "interval":  [
-                                                                       {
-                                                                           "field":  "cronExpression",
-                                                                           "expression":  "__CFG_SCHEDULE_REMIND_LOAN_END__"
-                                                                       }
-                                                                   ]
-                                                  }
-                                     },
-                      "type":  "n8n-nodes-base.scheduleTrigger",
-                      "typeVersion":  1.3,
-                      "position":  [
-                                       -900,
-                                       0
-                                   ],
-                      "id":  "0bbbada6-938f-5c4d-843d-80b51f82a6a1",
-                      "name":  "Schedule (cron from config)"
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "SELECT core.fn_package_active(\u0027finance\u0027) AND COALESCE(core.fn_config_get(\u0027finance\u0027,\u0027cron_enable\u0027,\u0027remind_loan_end\u0027) = \u0027true\u0027, false) AS enabled",
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       -720,
-                                       0
-                                   ],
-                      "id":  "2626945a-861b-55e1-ba53-ec1c24c1b203",
-                      "name":  "Cron enabled?",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_FINANCE_RW__",
-                                                           "name":  "Postgres finance_rw (read-write)"
-                                                       }
-                                      }
-                  },
-                  {
-                      "parameters":  {
-                                         "conditions":  {
-                                                            "options":  {
-                                                                            "caseSensitive":  true,
-                                                                            "typeValidation":  "strict",
-                                                                            "version":  2
-                                                                        },
-                                                            "conditions":  [
-                                                                               {
-                                                                                   "id":  "16118f1f-fa6d-584d-a307-da8055a52e63",
-                                                                                   "leftValue":  "={{ $json.enabled }}",
-                                                                                   "rightValue":  true,
-                                                                                   "operator":  {
-                                                                                                    "type":  "boolean",
-                                                                                                    "operation":  "equals"
-                                                                                                }
-                                                                               }
-                                                                           ],
-                                                            "combinator":  "and"
-                                                        },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.if",
-                      "typeVersion":  2.2,
-                      "position":  [
-                                       -540,
-                                       0
-                                   ],
-                      "id":  "735ade1d-cd30-5a4f-af90-744392ae2aae",
-                      "name":  "Cron on?"
-                  },
-                  {
-                      "parameters":  {
-
-                                     },
-                      "type":  "n8n-nodes-base.noOp",
-                      "typeVersion":  1,
-                      "position":  [
-                                       -540,
-                                       200
-                                   ],
-                      "id":  "123b0f41-bec6-5223-89be-89d2be974386",
-                      "name":  "Disabled"
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "WITH c AS MATERIALIZED (SELECT finance.fn_loan_end_claim() AS r) SELECT c.r::text AS r FROM c;",
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       -360,
-                                       0
-                                   ],
-                      "id":  "9dfbe6b8-f06c-573e-8409-f2ea60efebdb",
-                      "name":  "Claim due",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_FINANCE_RW__",
-                                                           "name":  "Postgres finance_rw (read-write)"
-                                                       }
-                                      }
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "=SELECT core.fn_config_require(\u0027core\u0027, \u0027cards\u0027, \u0027theme\u0027) AS theme, core.fn_config_require(\u0027core\u0027, \u0027cards\u0027, \u0027paint_budget_ms\u0027) AS budget_ms;",
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       -180,
-                                       200
-                                   ],
-                      "id":  "509b9027-7df7-5d5b-b74a-953aee4eefc0",
-                      "name":  "Read cards config",
-                      "onError":  "continueRegularOutput",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_FINANCE_RW__",
-                                                           "name":  "Postgres finance_rw (read-write)"
-                                                       }
-                                      }
-                  },
-                  {
-                      "parameters":  {
-                                         "jsCode":  "let list = [];\ntry { list = JSON.parse($(\u0027Claim due\u0027).first().json.r || \u0027[]\u0027); } catch (e) { list = []; }\nreturn (Array.isArray(list) ? list : []).map(m =\u003e ({ json: m }));"
-                                     },
-                      "type":  "n8n-nodes-base.code",
-                      "typeVersion":  2,
-                      "position":  [
-                                       -180,
-                                       0
-                                   ],
-                      "id":  "a191fa0d-7d8e-5a53-abda-8de60253c100",
-                      "name":  "Split messages"
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "=WITH m AS MATERIALIZED (SELECT finance.fn_loan_runoff_message(jsonb_build_object(\u0027loan_id\u0027, ($1::jsonb)-\u003e\u0027loan_id\u0027, \u0027lang\u0027, core.fn_ui_texts_for(jsonb_build_object(\u0027chat_id\u0027, ($1::jsonb)-\u003e\u003e\u0027chat_id\u0027))-\u003e\u003e\u0027lang\u0027)) AS r) SELECT ($1::jsonb)-\u003e\u003e\u0027chat_id\u0027 AS chat_id, ($1::jsonb)-\u003e\u0027loan_id\u0027 AS loan_id, m.r-\u003e\u003e\u0027text\u0027 AS message, m.r-\u003e\u003e\u0027ask_label\u0027 AS btn_ask, m.r-\u003e\u003e\u0027ask_data\u0027 AS ask_data, m.r-\u003e\u003e\u0027off_label\u0027 AS btn_off, m.r-\u003e\u0027note_msg\u0027 AS note_msg FROM m WHERE (m.r-\u003e\u003e\u0027ok\u0027)::boolean;",
-                                         "options":  {
-                                                         "queryReplacement":  "={{ JSON.stringify({ chat_id: String($json.chat_id), loan_id: $json.loan_id }) }}"
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       100,
-                                       0
-                                   ],
-                      "id":  "8b8940c0-bdb5-597b-ad92-64c5e0b639ba",
-                      "name":  "Build message",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_WRITE__",
-                                                           "name":  "Postgres account"
-                                                       }
-                                      }
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "=SELECT core.fn_ui_texts_for(jsonb_build_object(\u0027chat_id\u0027, ($1::jsonb)-\u003e\u003e\u0027chat_id\u0027, \u0027keys\u0027, to_jsonb(ARRAY[\u0027finance.dialog.loan_end_lender\u0027,\u0027core.list.stamp\u0027,\u0027core.list.show_text\u0027,\u0027finance.dialog.loan_end_pic_title\u0027,\u0027finance.dialog.loan_end_pic_more\u0027,\u0027finance.dialog.loan_end_pic_rates\u0027,\u0027finance.dialog.loan_end_pic_rate_one\u0027,\u0027finance.dialog.loan_end_pic_rates_short\u0027,\u0027finance.dialog.loan_end_pic_rate_one_short\u0027,\u0027finance.dialog.loan_end_pic_final\u0027,\u0027finance.dialog.loan_end_pic_covered\u0027,\u0027finance.dialog.loan_end_pic_missing\u0027,\u0027finance.dialog.loan_end_pic_flag_missing\u0027,\u0027finance.dialog.loan_end_cap_full\u0027,\u0027finance.dialog.loan_end_cap_final\u0027,\u0027finance.dialog.loan_end_cap_final_covered\u0027,\u0027finance.dialog.loan_end_cap_final_missing\u0027,\u0027core.fmt.empty\u0027,\u0027core.fmt.default_suffix\u0027,\u0027core.fmt.yes\u0027,\u0027core.fmt.no\u0027,\u0027core.fmt.removed\u0027]::text[]))) AS ui;",
-                                         "options":  {
-                                                         "queryReplacement":  "={{ JSON.stringify({ chat_id: (() =\u003e { try { return String((JSON.parse($(\u0027Claim due\u0027).first().json.r || \u0027[]\u0027)[0] || {}).chat_id || \u0027\u0027); } catch (e) { return \u0027\u0027; } })() }) }}"
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       0,
-                                       200
-                                   ],
-                      "id":  "4c3e2541-87ca-59a7-b310-e13ad8e11946",
-                      "name":  "Load picture texts",
-                      "onError":  "continueRegularOutput",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_WRITE__",
-                                                           "name":  "Postgres account"
-                                                       }
-                                      },
-                      "executeOnce":  true
-                  },
-                  {
-                      "parameters":  {
-                                         "mode":  "runOnceForEachItem",
-                                         "jsCode":  "function uiRender(B, LANGS) {\n  B = B || {};\n  LANGS = LANGS || {};\n  const T = B.t || {};\n  const loc = B.locale || \u0027en-GB\u0027;\n  // fn_ui_texts liefert fuer einen fehlenden Key den Key selbst -\u003e das zaehlt hier als \"nicht vorhanden\".\n  const has = (k) =\u003e Object.prototype.hasOwnProperty.call(T, k) \u0026\u0026 T[k] !== k;\n  const t = (k) =\u003e (has(k) ? T[k] : String(k));\n  const empty = has(\u0027core.fmt.empty\u0027) ? T[\u0027core.fmt.empty\u0027] : \u0027—\u0027;\n  const isEmpty = (v) =\u003e v === null || v === undefined || v === \u0027\u0027;\n  // Platzhalter in EINEM Durchlauf: einfache Werte unveraendert (auch \u0027\u0027 fuer optionale Zusaetze wie die Einheit),\n  // nur typisierte Werte ({kind: money|date|enum|...}) laufen durch val(); null/undefined -\u003e \u0027\u0027. Ein FEHLENDER\n  // Parameter zaehlt wie undefined: n8n verwirft undefined-Felder beim Speichern des Summary-Objekts, sonst stuende\n  // Rohtext wie \"{isin}\" auf der Karte (Owner 2026-10-22). Vertippte Parameter-Namen faengt der Build\n  // (Assert-HitlTplParams in New-HitlLine/New-HitlNote/New-HitlSummary).\n  function fill(txt, params) {\n    return String(txt).replace(/\\{(\\w+)\\}/g, (m, n) =\u003e {\n      if (!params || !Object.prototype.hasOwnProperty.call(params, n)) return \u0027\u0027;\n      const p = params[n];\n      if (p === null || p === undefined) return \u0027\u0027;\n      return (typeof p === \u0027object\u0027) ? val(p) : String(p);\n    });\n  }\n  // sign = true (core.fn_ui_money p_sign): \u0027+\u0027 vor positive Betraege (Gewinn seit Kauf); negative tragen ihr Minus ohnehin.\n  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier).\n  function money(v, c, sign, digits) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const plus = (sign === true \u0026\u0026 n \u003e 0) ? \u0027+\u0027 : \u0027\u0027;\n    // Ohne gueltigen Waehrungscode KEIN stilles EUR (ein USD-Betrag sahe sonst wie Euro aus): Zahl + Rohcode.\n    const whole = (digits === 0);\n    if (!(typeof c === \u0027string\u0027 \u0026\u0026 /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : 2) + (isEmpty(c) ? \u0027\u0027 : \u0027 \u0027 + String(c));\n    const cur = c.toUpperCase();\n    try { return plus + (whole ? Number(n).toLocaleString(loc,{style:\u0027currency\u0027,currency:(/^[A-Za-z]{3}$/.test(cur)?cur:\u0027EUR\u0027),currencyDisplay:\u0027narrowSymbol\u0027,minimumFractionDigits:0,maximumFractionDigits:0}) : Number(n).toLocaleString(loc,{style:\u0027currency\u0027,currency:(/^[A-Za-z]{3}$/.test(cur)?cur:\u0027EUR\u0027),currencyDisplay:\u0027narrowSymbol\u0027})); } catch (e) { return plus + String(v) + \u0027 \u0027 + cur; }\n  }\n  // B.date_short = {from, to} (nur die Mini-App, core.fn_app_screen): ein ISO-Datum im Fenster [from, to) ohne Jahr\n  // (String-Vergleich, die App rechnet kein Datum); Chat/HITL/Cron setzen es nie -\u003e dort immer mit Jahr.\n  const DS = (B.date_short \u0026\u0026 typeof B.date_short.from === \u0027string\u0027 \u0026\u0026 typeof B.date_short.to === \u0027string\u0027) ? B.date_short : null;\n  function date(v) {\n    if (isEmpty(v)) return empty;\n    const m = DS ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(v)) : null;\n    if (m \u0026\u0026 String(v) \u003e= DS.from \u0026\u0026 String(v) \u003c DS.to) {\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, { timeZone: \u0027UTC\u0027, month: \u00272-digit\u0027, day: \u00272-digit\u0027 }); }\n      catch (e) { /* weiter mit Jahr */ }\n    }\n    try { return ((m) =\u003e m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, {timeZone:\u0027UTC\u0027, year:\u0027numeric\u0027, month:\u00272-digit\u0027, day:\u00272-digit\u0027}) : String(v))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(v))); } catch (e) { return String(v); }\n  }\n  // {kind:\u0027month\u0027, value:\u0027YYYY-MM\u0027} (core.fn_ui_month): 2-stelliger Monat + Jahr im Locale (de „04.2027“), immer mit Jahr.\n  // Aus dem vollen Datum des Locales ohne den Tag gebaut: Intl liefert fuer {month, year} allein in de „04/2027“\n  // (Abnahme 2026-10-31); so folgt der Trenner dem gewohnten Datum (de „04.2027“, en-GB „04/2027“, ko „2027. 04.“).\n  // style \u0027long\u0027 (core.fn_ui_month(d, true)): Monatsname, das Jahr nur ausserhalb des Kurz-Fensters wie bei date()\n  // („Gehen ab im November“ / „… im November 2027“).\n  function month(v, style) {\n    if (isEmpty(v)) return empty;\n    const m = /^(\\d{4})-(\\d{2})$/.exec(String(v));\n    if (!m) return String(v);\n    if (style === \u0027long\u0027) {\n      const short = DS \u0026\u0026 String(v) \u003e= DS.from.slice(0, 7) \u0026\u0026 String(v) \u003c DS.to.slice(0, 7);\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(loc, short ? { timeZone: \u0027UTC\u0027, month: \u0027long\u0027 } : { timeZone: \u0027UTC\u0027, month: \u0027long\u0027, year: \u0027numeric\u0027 }); }\n      catch (e) { return String(v); }\n    }\n    try {\n      const parts = new Intl.DateTimeFormat(loc, { timeZone: \u0027UTC\u0027, day: \u00272-digit\u0027, month: \u00272-digit\u0027, year: \u0027numeric\u0027 })\n        .formatToParts(new Date(Date.UTC(+m[1], +m[2] - 1, 1)));\n      const d = parts.findIndex((p) =\u003e p.type === \u0027day\u0027);\n      if (d \u003c 0) return String(v);\n      if (d === 0) parts.splice(0, 2); else parts.splice(d - 1, 2);\n      return parts.map((p) =\u003e p.value).join(\u0027\u0027);\n    } catch (e) { return String(v); }\n  }\n  // Nachkommastellen, die der Wert selbst traegt (ohne Null-Schwanz der DB, z. B. numeric(18,8) \"10.00000000\" -\u003e 0).\n  function decimals(v) {\n    const s = String(v).trim();\n    const e = s.match(/^-?\\d+(?:\\.(\\d+))?e-(\\d+)$/i);\n    if (e) return Math.min(20, (e[1] || \u0027\u0027).length + Number(e[2]));\n    const m = s.match(/\\.(\\d+)$/);\n    return m ? Math.min(20, m[1].replace(/0+$/, \u0027\u0027).length) : 0;\n  }\n  // digits \u003c 0 = so viele Stellen wie der Wert hat (Stueckzahlen: Krypto bis 8 Stellen, nie gerundet).\n  function num(v, digits, sign) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const d = (Number(digits) \u003c 0) ? decimals(v) : Math.max(0, Math.min(6, Number(digits) || 0));\n    try { return n.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d, signDisplay: sign ? \u0027exceptZero\u0027 : \u0027auto\u0027 }); }\n    catch (e) { return String(v); }\n  }\n  function val(x) {\n    if (isEmpty(x)) return empty;\n    if (typeof x !== \u0027object\u0027) return String(x);\n    if (Array.isArray(x)) return x.length ? x.map(val).join(\u0027, \u0027) : empty;\n    const v = x.value;\n    switch (x.kind) {\n      case \u0027money\u0027: return money(v, x.currency, x.sign, x.digits);\n      case \u0027date\u0027: return date(v);\n      case \u0027month\u0027: return month(v, x.style);\n      case \u0027number\u0027: return num(v, x.digits, x.sign);\n      case \u0027enum\u0027: {\n        if (isEmpty(v)) return empty;\n        const k = String(x.enum) + \u0027.\u0027 + String(v).toLowerCase().replace(/[^a-z0-9_]+/g, \u0027_\u0027);\n        return has(k) ? T[k] : String(v);\n      }\n      case \u0027bool\u0027: return (v === true || v === \u0027true\u0027) ? t(\u0027core.fmt.yes\u0027) : ((v === false || v === \u0027false\u0027) ? t(\u0027core.fmt.no\u0027) : empty);\n      case \u0027language\u0027: return isEmpty(v) ? empty : (LANGS[v] || String(v));\n      case \u0027key\u0027: return isEmpty(v) ? empty : (has(v) ? T[v] : (x.fallback || String(v)));\n      case \u0027tpl\u0027: return isEmpty(v) ? empty : fill(t(v), x.params);\n      case \u0027removed\u0027: return t(\u0027core.fmt.removed\u0027);\n      case \u0027list\u0027: return (Array.isArray(v) \u0026\u0026 v.length) ? v.map(val).join(\u0027, \u0027) : empty;\n      case \u0027account\u0027: return isEmpty(x.name) ? empty : (isEmpty(x.symbol) ? String(x.name) : String(x.symbol) + \u0027 \u0027 + String(x.name));\n      default: return isEmpty(v) ? empty : (Array.isArray(v) ? v.join(\u0027, \u0027) : String(v));\n    }\n  }\n  function msg(parts) {\n    return (Array.isArray(parts) ? parts : [parts]).filter((p) =\u003e !isEmpty(p)).map(val).join(\u0027 \u0027);\n  }\n  function lines(ls) {\n    return (Array.isArray(ls) ? ls : []).map((l) =\u003e (l === null || l === undefined) ? \u0027\u0027\n      : (Array.isArray(l) ? msg(l) : val(l))).join(\u0027\\n\u0027);\n  }\n  return { T, loc, has, t, empty, isEmpty, fill, money, date, num, val, msg, lines };\n}const ui = ($(\u0027Load picture texts\u0027).first().json || {}).ui;\nconst r = ($(\u0027Split messages\u0027).item.json || {}).runoff;\nif (!ui || !r) return { json: { pic: null } };\n{\n  const U = uiRender(ui);\n  // Kurzer Monatsname ohne Jahr und Schlusspunkt (de „Sept“) nur fuer die Feld-Beschriftung, das Jahr steht im Kopf. Bewusst hier und\n  // nicht als Stil in uiRender: dieselbe Bibliothek steckt in der Auslieferung der Mini-App (nur mit App-Fenster aenderbar).\n  const abbr = (d) =\u003e { try { return new Date(Date.UTC(+String(d).slice(0, 4), +String(d).slice(5, 7) - 1, 1)).toLocaleDateString(ui.locale || \u0027en-GB\u0027, { timeZone: \u0027UTC\u0027, month: \u0027short\u0027 }).replace(/\\.$/, \u0027\u0027); } catch (e) { return \u0027\u0027; } };\n  const final = r.end_kind === \u0027final\u0027;\n  // Kreditkonto immer mit seinem Zeichen (finance.fn_account_label ueber fn_loan_runoff.account_label)\n  const name = r.account_label || r.name;\n  const money = (v) =\u003e ({ kind: \u0027money\u0027, value: v, currency: r.currency });\n  const date = { kind: \u0027date\u0027, value: r.last_due };\n  const lender = r.lender ? { kind: \u0027tpl\u0027, value: \u0027finance.dialog.loan_end_lender\u0027, params: { lender: r.lender } } : \u0027\u0027;\n  const L = (k, params) =\u003e U.val({ kind: \u0027tpl\u0027, value: \u0027finance.dialog.\u0027 + k, params: params || {} });\n  const n = Number(r.remaining), fields = Number(r.fields), filled = Number(r.filled);\n  const hasFields = r.fields !== null \u0026\u0026 r.fields !== undefined \u0026\u0026 fields \u003e 0;\n  const dates = hasFields \u0026\u0026 Array.isArray(r.field_dates) \u0026\u0026 r.field_dates.length === fields ? r.field_dates : null;\n  const freeKnown = r.free_eur !== null \u0026\u0026 r.free_eur !== undefined;\n  const missing = Number(r.final_missing_eur) || 0;\n  const eurMissing = { kind: \u0027money\u0027, value: missing, currency: \u0027EUR\u0027 };\n  const month = { kind: \u0027month\u0027, value: r.free_from, style: \u0027long\u0027 };\n  const pic = {\n    title: L(\u0027loan_end_pic_title\u0027, { name, lender }),\n    headline: U.val(money(r.monthly_freed)),\n    headline_note: L(\u0027loan_end_pic_more\u0027, { month }),\n    cells: hasFields ? fields : 0, filled: hasFields ? filled : 0,\n    cell_labels: dates ? dates.map(abbr) : null,\n    bar_note: final ? (n === 1 ? L(\u0027loan_end_pic_rate_one_short\u0027) : L(\u0027loan_end_pic_rates_short\u0027, { count: n }))\n      : (n === 1 ? L(\u0027loan_end_pic_rate_one\u0027, { date }) : L(\u0027loan_end_pic_rates\u0027, { count: n, date })),\n    rows: final ? [{ symbol: \u0027💶\u0027, name: L(\u0027loan_end_pic_final\u0027, { date }), value: U.val(money(r.last_amount)),\n      detail: freeKnown ? (missing \u003e 0 ? L(\u0027loan_end_pic_missing\u0027, { missing: eurMissing }) : L(\u0027loan_end_pic_covered\u0027)) : \u0027\u0027,\n      flag: freeKnown \u0026\u0026 missing \u003e 0 ? { text: L(\u0027loan_end_pic_flag_missing\u0027), tone: \u0027alert\u0027 } : null }] : [],\n    stamp: U.val({ kind: \u0027tpl\u0027, value: \u0027core.list.stamp\u0027, params: { date: { kind: \u0027date\u0027, value: $now.toFormat(\u0027yyyy-MM-dd\u0027) } } }),\n  };\n  const capKey = !final ? \u0027loan_end_cap_full\u0027 : (!freeKnown ? \u0027loan_end_cap_final\u0027 : (missing \u003e 0 ? \u0027loan_end_cap_final_missing\u0027 : \u0027loan_end_cap_final_covered\u0027));\n  const caption = L(capKey, { name, month, date, amount: money(final ? r.last_amount : r.monthly_freed), missing: eurMissing });\n  return { json: { pic, caption, lang: ui.lang || \u0027en\u0027, btn_text: U.t(\u0027core.list.show_text\u0027) } };\n}"
-                                     },
-                      "type":  "n8n-nodes-base.code",
-                      "typeVersion":  2,
-                      "position":  [
-                                       500,
-                                       0
-                                   ],
-                      "id":  "08cdbb72-4c4f-5890-821c-ce333fe18469",
-                      "name":  "Build picture"
-                  },
-                  {
-                      "parameters":  {
-                                         "mode":  "runOnceForAllItems",
-                                         "jsCode":  "const R = $(\u0027Read cards config\u0027).first().json;\nconst ready = !R.error \u0026\u0026 !!R.theme \u0026\u0026 Number(R.budget_ms) \u003e 0;\nconst helpers = this.helpers;\nconst start = Date.now();\nconst out = [];\nconst items = $input.all();\nfor (let i = 0; i \u003c items.length; i++) {\n  const j = items[i].json;\n  let png = null;\n  const left = Number(R.budget_ms) - (Date.now() - start);\n  if (ready \u0026\u0026 j.pic \u0026\u0026 left \u003e 0) {\n    try {\n      const res = await helpers.httpRequest({ method: \u0027POST\u0027, url: \u0027http://127.0.0.1:8085/render\u0027, timeout: Math.max(1, Math.round(i === 0 ? left : Math.min(left, 8500))),\n        headers: { \u0027content-type\u0027: \u0027application/json\u0027 }, json: false, encoding: \u0027arraybuffer\u0027, returnFullResponse: true, ignoreHttpStatusErrors: true,\n        body: JSON.stringify({ template: \u0027progress\u0027, theme: R.theme === \u0027dark\u0027 ? \u0027dark\u0027 : \u0027light\u0027, lang: j.lang, data: j.pic }) });\n      if (res.statusCode === 200) png = Buffer.from(res.body).toString(\u0027base64\u0027);\n    } catch (e) { png = null; }\n  }\n  out.push({ json: { png, caption: j.caption || \u0027\u0027, btn_text: j.btn_text || \u0027\u0027 }, pairedItem: { item: i } });\n}\nreturn out;"
-                                     },
-                      "type":  "n8n-nodes-base.code",
-                      "typeVersion":  2,
-                      "position":  [
-                                       700,
-                                       0
-                                   ],
-                      "id":  "0d361507-2815-562b-b654-45100c4a81f7",
-                      "name":  "Paint picture"
-                  },
-                  {
-                      "parameters":  {
-                                         "conditions":  {
-                                                            "options":  {
-                                                                            "caseSensitive":  true,
-                                                                            "typeValidation":  "strict",
-                                                                            "version":  2
-                                                                        },
-                                                            "conditions":  [
-                                                                               {
-                                                                                   "id":  "4e3df7b4-c09b-58e4-9481-4bce3e56e84e",
-                                                                                   "leftValue":  "={{ !!$json.png }}",
-                                                                                   "rightValue":  true,
-                                                                                   "operator":  {
-                                                                                                    "type":  "boolean",
-                                                                                                    "operation":  "equals"
-                                                                                                }
-                                                                               }
-                                                                           ],
-                                                            "combinator":  "and"
-                                                        },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.if",
-                      "typeVersion":  2.2,
-                      "position":  [
-                                       900,
-                                       0
-                                   ],
-                      "id":  "29db51f6-2a73-5970-ba9f-ee6e37c3eea1",
-                      "name":  "Picture?"
-                  },
-                  {
-                      "parameters":  {
-                                         "method":  "POST",
-                                         "url":  "http://127.0.0.1:8090/__telegram/sendPhoto",
-                                         "authentication":  "genericCredentialType",
-                                         "genericAuthType":  "httpHeaderAuth",
-                                         "sendBody":  true,
-                                         "specifyBody":  "json",
-                                         "jsonBody":  "={{ JSON.stringify(({ chat_id: String($(\u0027Build message\u0027).item.json.chat_id), photo: $json.png, caption: String($json.caption || \u0027\u0027).replace(/\u0026/g, \u0027\u0026amp;\u0027).replace(/\u003c/g, \u0027\u0026lt;\u0027).replace(/\u003e/g, \u0027\u0026gt;\u0027), buttons: ([[{ text: $(\u0027Build message\u0027).item.json.btn_ask, data: $(\u0027Build message\u0027).item.json.ask_data }], [{ text: $json.btn_text, data: \u0027loan:text:\u0027 + String($(\u0027Build message\u0027).item.json.loan_id) }], [{ text: $(\u0027Build message\u0027).item.json.btn_off, data: \u0027cron_off:remind_loan_end\u0027 }]]) || null })) }}",
-                                         "options":  {
-                                                         "timeout":  17000,
-                                                         "response":  {
-                                                                          "response":  {
-                                                                                           "fullResponse":  true,
-                                                                                           "neverError":  true,
-                                                                                           "responseFormat":  "json"
-                                                                                       }
-                                                                      }
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.httpRequest",
-                      "typeVersion":  4.2,
-                      "position":  [
-                                       1100,
-                                       -100
-                                   ],
-                      "id":  "327b49ef-9516-509f-9db5-ac1d3808f6fb",
-                      "name":  "Send photo",
-                      "onError":  "continueErrorOutput",
-                      "credentials":  {
-                                          "httpHeaderAuth":  {
-                                                                 "id":  "__CRED_TELEGRAM_RELAY__",
-                                                                 "name":  "Telegram relay (gateway)"
-                                                             }
-                                      }
-                  },
-                  {
-                      "parameters":  {
-                                         "conditions":  {
-                                                            "options":  {
-                                                                            "caseSensitive":  true,
-                                                                            "typeValidation":  "strict",
-                                                                            "version":  2
-                                                                        },
-                                                            "conditions":  [
-                                                                               {
-                                                                                   "id":  "46dc741f-d337-5f75-99f2-85f96502563d",
-                                                                                   "leftValue":  "={{ (Number($json.statusCode) \u003e= 400 \u0026\u0026 Number($json.statusCode) \u003c 500) || /^upstream_4\\d\\d$/.test(String(($json.body || {}).code || \"\")) }}",
-                                                                                   "rightValue":  true,
-                                                                                   "operator":  {
-                                                                                                    "type":  "boolean",
-                                                                                                    "operation":  "equals"
-                                                                                                }
-                                                                               }
-                                                                           ],
-                                                            "combinator":  "and"
-                                                        },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.if",
-                      "typeVersion":  2.2,
-                      "position":  [
-                                       1300,
-                                       -100
-                                   ],
-                      "id":  "e2e7e2e2-3693-54e1-a7d0-ddd861cee634",
-                      "name":  "Photo rejected?"
-                  },
-                  {
-                      "parameters":  {
-                                         "additionalFields":  {
-                                                                  "appendAttribution":  false
-                                                              },
-                                         "chatId":  "__OWNER_CHAT_ID__",
-                                         "text":  "={{ ($(\u0027Build message\u0027).item.json.message).replace(/[_*`[]/g, \u0027\\\\$\u0026\u0027) }}",
-                                         "replyMarkup":  "inlineKeyboard",
-                                         "inlineKeyboard":  {
-                                                                "rows":  [
-                                                                             {
-                                                                                 "row":  {
-                                                                                             "buttons":  [
-                                                                                                             {
-                                                                                                                 "text":  "={{ $(\u0027Build message\u0027).item.json.btn_ask }}",
-                                                                                                                 "additionalFields":  {
-                                                                                                                                          "callback_data":  "={{ $(\u0027Build message\u0027).item.json.ask_data }}"
-                                                                                                                                      }
-                                                                                                             }
-                                                                                                         ]
-                                                                                         }
-                                                                             },
-                                                                             {
-                                                                                 "row":  {
-                                                                                             "buttons":  [
-                                                                                                             {
-                                                                                                                 "text":  "={{ $(\u0027Build message\u0027).item.json.btn_off }}",
-                                                                                                                 "additionalFields":  {
-                                                                                                                                          "callback_data":  "cron_off:remind_loan_end"
-                                                                                                                                      }
-                                                                                                             }
-                                                                                                         ]
-                                                                                         }
-                                                                             }
-                                                                         ]
-                                                            }
-                                     },
-                      "type":  "n8n-nodes-base.telegram",
-                      "typeVersion":  1.2,
-                      "position":  [
-                                       1300,
-                                       150
-                                   ],
-                      "id":  "af8d8167-d290-509a-ae6d-7eb0b47db8ea",
-                      "name":  "Send owner",
-                      "retryOnFail":  true,
-                      "maxTries":  3,
-                      "waitBetweenTries":  2000,
-                      "credentials":  {
-                                          "telegramApi":  {
-                                                              "id":  "__CRED_TELEGRAM__",
-                                                              "name":  "Telegram account"
-                                                          }
-                                      },
-                      "onError":  "continueRegularOutput"
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "=SELECT agent.fn_note_proactive_turn(jsonb_build_object(\u0027chat_id\u0027, ($1::jsonb)-\u003e\u003e\u0027chat_id\u0027, \u0027agent\u0027, \u0027agent.finance_advisor\u0027, \u0027msg\u0027, ($1::jsonb)-\u003e\u0027msg\u0027)) AS a, agent.fn_note_proactive_turn(jsonb_build_object(\u0027chat_id\u0027, ($1::jsonb)-\u003e\u003e\u0027chat_id\u0027, \u0027agent\u0027, \u0027orchestrator\u0027, \u0027via\u0027, \u0027agent.finance_advisor\u0027, \u0027msg\u0027, ($1::jsonb)-\u003e\u0027msg\u0027)) AS b;",
-                                         "options":  {
-                                                         "queryReplacement":  "={{ JSON.stringify({ chat_id: String($(\u0027Build message\u0027).item.json.chat_id), msg: $(\u0027Build message\u0027).item.json.note_msg }) }}"
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       1520,
-                                       0
-                                   ],
-                      "id":  "62a5cd3a-bfed-547d-be14-2399d7748311",
-                      "name":  "Note turn",
-                      "onError":  "continueRegularOutput",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_WRITE__",
-                                                           "name":  "Postgres account"
-                                                       }
-                                      }
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## Ablauf\n**Erinnerung: Kredit läuft aus (täglich, kein LLM)**\n\nTäglich 10:27 (schedule.remind_loan_end, im Erinnerungs-Fenster). Einmal je Kredit, wenn die letzte Rate (Volltilgung) oder die Schlussrate in den nächsten finance.loan_end_notice_months Monaten liegt: wie viele Raten noch offen sind, ab wann wie viel Geld im Monat frei wird. Nur an den Owner; Kinder-Kredite nie; eine Schlussrate nicht, wenn die Zinsbindung nicht vor dem Laufzeitende endet (kann eine Anschlussfinanzierung sein). Analog cron_remind_bank_end: Claim in der DB; den Wortlaut baut finance.fn_loan_runoff_message (dieselbe fn liefert den Text für „Als Text zeigen“). Read cards config -\u003e Load picture texts (einmal) -\u003e Split messages -\u003e Build message (Owner-Sprache) -\u003e Build picture (Bild-Daten, eine Zeile Unterschrift) -\u003e Paint picture -\u003e Picture? -\u003e Send photo bzw. Send owner (Text) -\u003e Note turn.",
-                                         "height":  340,
-                                         "width":  620,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       -920,
-                                       -420
-                                   ],
-                      "id":  "b73ac62e-cca7-5832-83f7-2048245fc51a",
-                      "name":  "Überblick"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## DB-Automatik\n**finance.fn_loan_end_claim entscheidet und merkt**\n\nAbgeschaltet (/reminders oder Knopf) oder Owner ohne Telegram-Kopplung: nichts, kein Merker, kein Budget. Sonst je Kredit: schon gemeldet? -\u003e Tagesbudget (Slot loan_end, einmal je Lauf) -\u003e Merker finance:loan_end/\u003cloan_id\u003e. Der Merker steht VOR dem Senden: Ein Telegram-Fehler verliert diese eine Nachricht (lieber einmal zu wenig als täglich doppelt), Send onError=continue, damit weitere Kredite trotzdem rausgehen. Ein später verschobenes Ende meldet derselbe Kredit nicht noch einmal.",
-                                         "height":  340,
-                                         "width":  560,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       -420,
-                                       -420
-                                   ],
-                      "id":  "254912a9-a4e1-52f2-a7a8-500b4d070ff2",
-                      "name":  "Merker vor dem Senden"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## DB-Automatik\n**Wohin mit dem Geld? / Letzte Rate planen**\n\nKnopf-Text: Wohin mit dem Geld? bei Volltilgung und wenn das Geld fuer die groessere letzte Rate reicht, sonst Letzte Rate planen (Auswahl in finance.fn_loan_runoff_message). plan:ask:finance:loan_end:\u003cloan_id\u003e -\u003e core.fn_handle_plan_cb (Verb ask): prüft Schreibrecht, Mindestdaten und offene Karte, holt die Zahlen frisch über core.advisors.ask_data_fn (finance.fn_advisor_ask_data; läuft der Kredit nicht mehr aus: nur ein Hinweis, Tageslimit bleibt), dann Doppeltipp-Sperre und Tageslimit, und startet den Finanzberater mit festem Auftrag. Danach trägt Note turn die Nachricht (nur Katalog-Struktur) in Berater- und Router-Gedächtnis ein, damit eine freie Antwort verstanden wird; läuft unter der Host-Verbindung.",
-                                         "height":  340,
-                                         "width":  560,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       200,
-                                       -420
-                                   ],
-                      "id":  "f1ee898f-64d0-5224-b3b5-ce2b04a42493",
-                      "name":  "Knopf"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## DB-Automatik\n**Bild statt Text, Text als Ersatz**\n\nPaint picture malt die Vorlage progress (packages/core/build/cards/progress.mjs) über den Bild-Maler 127.0.0.1:8085: Kopf mit dem frei werdenden Betrag, Feld-Reihe (nur wenn die DB fields liefert, Monatsnamen nur mit field_dates), darunter bei einer größeren letzten Rate eine Zeile mit Betrag, ob das Geld reicht, und der Marke „fehlt Geld“ nur bei fehlendem Geld. Send photo schickt das Bild geschützt über das Telegram-Relay des Gateways (New-TelegramSendPhotoNode) mit genau einer Zeile darunter (finance.dialog.loan_end_cap_*) und drei Knöpfen: Berater-Knopf und Abschalten wie im Text, dazwischen „Als Text zeigen“ (loan:text:\u003cloan_id\u003e -\u003e Registry-Handler finance.fn_handle_loan_text_cb -\u003e derselbe Wortlaut aus fn_loan_runoff_message, frisch gerechnet). Kein Bild (Maler fehlt, Zeitlimit, Einstellung cards.* fehlt), Foto abgelehnt (Photo rejected?: Gateway-Prüfung oder Telegram mit 4xx) oder Gateway ohne Antwort -\u003e Send owner mit dem Text. Ein Zeitlimit oder ein 5xx von Telegram kann zugestellt sein -\u003e kein Text, damit nie beides im Chat steht.",
-                                         "height":  340,
-                                         "width":  560,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       560,
-                                       -420
-                                   ],
-                      "id":  "ee670316-b450-515d-ab61-28e63052205d",
-                      "name":  "Bild-Karte"
-                  },
-                  {
-                      "parameters":  {
-                                         "workflowInputs":  {
-                                                                "values":  [
-                                                                               {
-                                                                                   "name":  "chat_id"
-                                                                               }
-                                                                           ]
-                                                            }
-                                     },
-                      "type":  "n8n-nodes-base.executeWorkflowTrigger",
-                      "typeVersion":  1.1,
-                      "position":  [
-                                       -900,
-                                       180
-                                   ],
-                      "id":  "b53452ed-4eb5-5f3f-a083-c51003dad4b4",
-                      "name":  "Test run"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## Test\n**Test-Startpunkt (nur Tests)**\n\nZweiter Einstieg mit denselben Kanten wie der Zeitplan: der Test-Eingang core.cron_run.test_harness (nur auf Test-Instanzen) startet diesen Cron damit sofort (cron_text_test). Im Betrieb ungenutzt; nur aus n8n selbst erreichbar. Gebaut von Build-Workflow (build_helpers.ps1).",
-                                         "height":  220,
-                                         "width":  300,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       -940,
-                                       300
-                                   ],
-                      "id":  "85750dd6-0eb9-521b-a509-f485c55a7fa7",
-                      "name":  "Test run (Doc)"
+                    "text": "={{ $('Build message').item.json.btn_ask }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $('Build message').item.json.ask_data }}"
+                    }
                   }
-              ],
-    "connections":  {
-                        "Schedule (cron from config)":  {
-                                                            "main":  [
-                                                                         [
-                                                                             {
-                                                                                 "index":  0,
-                                                                                 "node":  "Cron enabled?",
-                                                                                 "type":  "main"
-                                                                             }
-                                                                         ]
-                                                                     ]
-                                                        },
-                        "Cron enabled?":  {
-                                              "main":  [
-                                                           [
-                                                               {
-                                                                   "index":  0,
-                                                                   "node":  "Cron on?",
-                                                                   "type":  "main"
-                                                               }
-                                                           ]
-                                                       ]
-                                          },
-                        "Cron on?":  {
-                                         "main":  [
-                                                      [
-                                                          {
-                                                              "index":  0,
-                                                              "node":  "Claim due",
-                                                              "type":  "main"
-                                                          }
-                                                      ],
-                                                      [
-                                                          {
-                                                              "index":  0,
-                                                              "node":  "Disabled",
-                                                              "type":  "main"
-                                                          }
-                                                      ]
-                                                  ]
-                                     },
-                        "Claim due":  {
-                                          "main":  [
-                                                       [
-                                                           {
-                                                               "index":  0,
-                                                               "node":  "Read cards config",
-                                                               "type":  "main"
-                                                           }
-                                                       ]
-                                                   ]
-                                      },
-                        "Read cards config":  {
-                                                  "main":  [
-                                                               [
-                                                                   {
-                                                                       "index":  0,
-                                                                       "node":  "Load picture texts",
-                                                                       "type":  "main"
-                                                                   }
-                                                               ]
-                                                           ]
-                                              },
-                        "Load picture texts":  {
-                                                   "main":  [
-                                                                [
-                                                                    {
-                                                                        "index":  0,
-                                                                        "node":  "Split messages",
-                                                                        "type":  "main"
-                                                                    }
-                                                                ]
-                                                            ]
-                                               },
-                        "Split messages":  {
-                                               "main":  [
-                                                            [
-                                                                {
-                                                                    "index":  0,
-                                                                    "node":  "Build message",
-                                                                    "type":  "main"
-                                                                }
-                                                            ]
-                                                        ]
-                                           },
-                        "Build message":  {
-                                              "main":  [
-                                                           [
-                                                               {
-                                                                   "index":  0,
-                                                                   "node":  "Build picture",
-                                                                   "type":  "main"
-                                                               }
-                                                           ]
-                                                       ]
-                                          },
-                        "Build picture":  {
-                                              "main":  [
-                                                           [
-                                                               {
-                                                                   "index":  0,
-                                                                   "node":  "Paint picture",
-                                                                   "type":  "main"
-                                                               }
-                                                           ]
-                                                       ]
-                                          },
-                        "Paint picture":  {
-                                              "main":  [
-                                                           [
-                                                               {
-                                                                   "index":  0,
-                                                                   "node":  "Picture?",
-                                                                   "type":  "main"
-                                                               }
-                                                           ]
-                                                       ]
-                                          },
-                        "Picture?":  {
-                                         "main":  [
-                                                      [
-                                                          {
-                                                              "index":  0,
-                                                              "node":  "Send photo",
-                                                              "type":  "main"
-                                                          }
-                                                      ],
-                                                      [
-                                                          {
-                                                              "index":  0,
-                                                              "node":  "Send owner",
-                                                              "type":  "main"
-                                                          }
-                                                      ]
-                                                  ]
-                                     },
-                        "Send photo":  {
-                                           "main":  [
-                                                        [
-                                                            {
-                                                                "index":  0,
-                                                                "node":  "Photo rejected?",
-                                                                "type":  "main"
-                                                            }
-                                                        ],
-                                                        [
-                                                            {
-                                                                "index":  0,
-                                                                "node":  "Send owner",
-                                                                "type":  "main"
-                                                            }
-                                                        ]
-                                                    ]
-                                       },
-                        "Photo rejected?":  {
-                                                "main":  [
-                                                             [
-                                                                 {
-                                                                     "index":  0,
-                                                                     "node":  "Send owner",
-                                                                     "type":  "main"
-                                                                 }
-                                                             ],
-                                                             [
-                                                                 {
-                                                                     "index":  0,
-                                                                     "node":  "Note turn",
-                                                                     "type":  "main"
-                                                                 }
-                                                             ]
-                                                         ]
-                                            },
-                        "Send owner":  {
-                                           "main":  [
-                                                        [
-                                                            {
-                                                                "index":  0,
-                                                                "node":  "Note turn",
-                                                                "type":  "main"
-                                                            }
-                                                        ]
-                                                    ]
-                                       },
-                        "Test run":  {
-                                         "main":  [
-                                                      [
-                                                          {
-                                                              "index":  0,
-                                                              "node":  "Cron enabled?",
-                                                              "type":  "main"
-                                                          }
-                                                      ]
-                                                  ]
-                                     }
-                    },
-    "settings":  {
-                     "executionOrder":  "v1",
-                     "errorWorkflow":  "Nd3UVmUTzTLOBeba"
-                 }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $('Build message').item.json.btn_off }}",
+                    "additionalFields": {
+                      "callback_data": "cron_off:remind_loan_end"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1300,
+        150
+      ],
+      "id": "af8d8167-d290-509a-ae6d-7eb0b47db8ea",
+      "name": "Send owner",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_note_proactive_turn(jsonb_build_object('chat_id', ($1::jsonb)->>'chat_id', 'agent', 'agent.finance_advisor', 'msg', ($1::jsonb)->'msg')) AS a, agent.fn_note_proactive_turn(jsonb_build_object('chat_id', ($1::jsonb)->>'chat_id', 'agent', 'orchestrator', 'via', 'agent.finance_advisor', 'msg', ($1::jsonb)->'msg')) AS b;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Build message').item.json.chat_id), msg: $('Build message').item.json.note_msg }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1520,
+        0
+      ],
+      "id": "62a5cd3a-bfed-547d-be14-2399d7748311",
+      "name": "Note turn",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Ablauf\n**Erinnerung: Kredit läuft aus (täglich, kein LLM)**\n\nTäglich 10:27 (schedule.remind_loan_end, im Erinnerungs-Fenster). Einmal je Kredit, wenn die letzte Rate (Volltilgung) oder die Schlussrate in den nächsten finance.loan_end_notice_months Monaten liegt: wie viele Raten noch offen sind, ab wann wie viel Geld im Monat frei wird. Nur an den Owner; Kinder-Kredite nie; eine Schlussrate nicht, wenn die Zinsbindung nicht vor dem Laufzeitende endet (kann eine Anschlussfinanzierung sein). Analog cron_remind_bank_end: Claim in der DB; den Wortlaut baut finance.fn_loan_runoff_message (dieselbe fn liefert den Text für „Als Text zeigen“). Read cards config -> Load picture texts (einmal) -> Split messages -> Build message (Owner-Sprache) -> Build picture (Bild-Daten, eine Zeile Unterschrift) -> Paint picture -> Picture? -> Send photo bzw. Send owner (Text) -> Note turn.",
+        "height": 340,
+        "width": 620,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -920,
+        -420
+      ],
+      "id": "b73ac62e-cca7-5832-83f7-2048245fc51a",
+      "name": "Überblick"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**finance.fn_loan_end_claim entscheidet und merkt**\n\nAbgeschaltet (/reminders oder Knopf) oder Owner ohne Telegram-Kopplung: nichts, kein Merker, kein Budget. Sonst je Kredit: schon gemeldet? -> Tagesbudget (Slot loan_end, einmal je Lauf) -> Merker finance:loan_end/<loan_id>. Der Merker steht VOR dem Senden: Ein Telegram-Fehler verliert diese eine Nachricht (lieber einmal zu wenig als täglich doppelt), Send onError=continue, damit weitere Kredite trotzdem rausgehen. Ein später verschobenes Ende meldet derselbe Kredit nicht noch einmal.",
+        "height": 340,
+        "width": 560,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        -420
+      ],
+      "id": "254912a9-a4e1-52f2-a7a8-500b4d070ff2",
+      "name": "Merker vor dem Senden"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Wohin mit dem Geld? / Letzte Rate planen**\n\nKnopf-Text: Wohin mit dem Geld? bei Volltilgung und wenn das Geld fuer die groessere letzte Rate reicht, sonst Letzte Rate planen (Auswahl in finance.fn_loan_runoff_message). plan:ask:finance:loan_end:<loan_id> -> core.fn_handle_plan_cb (Verb ask): prüft Schreibrecht, Mindestdaten und offene Karte, holt die Zahlen frisch über core.advisors.ask_data_fn (finance.fn_advisor_ask_data; läuft der Kredit nicht mehr aus: nur ein Hinweis, Tageslimit bleibt), dann Doppeltipp-Sperre und Tageslimit, und startet den Finanzberater mit festem Auftrag. Danach trägt Note turn die Nachricht (nur Katalog-Struktur) in Berater- und Router-Gedächtnis ein, damit eine freie Antwort verstanden wird; läuft unter der Host-Verbindung.",
+        "height": 340,
+        "width": 560,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        200,
+        -420
+      ],
+      "id": "f1ee898f-64d0-5224-b3b5-ce2b04a42493",
+      "name": "Knopf"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Bild statt Text, Text als Ersatz**\n\nPaint picture malt die Vorlage progress (packages/core/build/cards/progress.mjs) über den Bild-Maler 127.0.0.1:8085: Kopf mit dem frei werdenden Betrag, Feld-Reihe (nur wenn die DB fields liefert, Monatsnamen nur mit field_dates), darunter bei einer größeren letzten Rate eine Zeile mit Betrag, ob das Geld reicht, und der Marke „fehlt Geld“ nur bei fehlendem Geld. Send photo schickt das Bild geschützt über das Telegram-Relay des Gateways (New-TelegramSendPhotoNode) mit genau einer Zeile darunter (finance.dialog.loan_end_cap_*) und drei Knöpfen: Berater-Knopf und Abschalten wie im Text, dazwischen „Als Text zeigen“ (loan:text:<loan_id> -> Registry-Handler finance.fn_handle_loan_text_cb -> derselbe Wortlaut aus fn_loan_runoff_message, frisch gerechnet). Kein Bild (Maler fehlt, Zeitlimit, Einstellung cards.* fehlt), Foto abgelehnt (Photo rejected?: Gateway-Prüfung oder Telegram mit 4xx) oder Gateway ohne Antwort -> Send owner mit dem Text. Ein Zeitlimit oder ein 5xx von Telegram kann zugestellt sein -> kein Text, damit nie beides im Chat steht.",
+        "height": 340,
+        "width": 560,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        560,
+        -420
+      ],
+      "id": "ee670316-b450-515d-ab61-28e63052205d",
+      "name": "Bild-Karte"
+    },
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "chat_id"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -900,
+        180
+      ],
+      "id": "b53452ed-4eb5-5f3f-a083-c51003dad4b4",
+      "name": "Test run"
+    },
+    {
+      "parameters": {
+        "content": "## Test\n**Test-Startpunkt (nur Tests)**\n\nZweiter Einstieg mit denselben Kanten wie der Zeitplan: der Test-Eingang core.cron_run.test_harness (nur auf Test-Instanzen) startet diesen Cron damit sofort (cron_text_test). Im Betrieb ungenutzt; nur aus n8n selbst erreichbar. Gebaut von Build-Workflow (build_helpers.ps1).",
+        "height": 220,
+        "width": 300,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -940,
+        300
+      ],
+      "id": "85750dd6-0eb9-521b-a509-f485c55a7fa7",
+      "name": "Test run (Doc)"
+    }
+  ],
+  "connections": {
+    "Schedule (cron from config)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Cron enabled?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Cron enabled?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Cron on?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Cron on?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Claim due",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Disabled",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Claim due": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read cards config",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Read cards config": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Load picture texts",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Load picture texts": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Split messages",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Split messages": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Build message",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Build message": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Build picture",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Build picture": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Paint picture",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Paint picture": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Picture?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Picture?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send photo",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Send owner",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send photo": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Photo rejected?",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Send owner",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Photo rejected?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send owner",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Note turn",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send owner": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Note turn",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Test run": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Cron enabled?",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "Nd3UVmUTzTLOBeba"
+  }
 }

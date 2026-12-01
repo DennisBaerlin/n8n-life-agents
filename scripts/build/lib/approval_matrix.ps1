@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # =====================================================================================================
 # approval_matrix.ps1 — die eine Lese- + Pruef-Stelle der Maker-Checker-Stufen
 #

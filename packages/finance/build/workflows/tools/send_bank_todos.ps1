@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope).
 # agent.finance.tool_send_bank_todos: beantwortet "was muss ich bei der Bank einstellen?" deterministisch je Bank.
 # Liest nur (finance.fn_bank_todo_groups: Sichtbarkeit und Rechte), kein Gate; jede Nachricht traegt den Knopf btodo.

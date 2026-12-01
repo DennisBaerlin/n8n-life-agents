@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.finance.cron_remind_bank_todo -> Build-CronRemindBankTodo. Dot-gesourct von build.ps1.
 # Deterministisch, kein LLM. Wer was bekommt und das Merken entscheidet allein finance.fn_bank_todo_claim. Zwei Send-Knoten,
 # weil die callback_data des Abschalten-Knopfs statisch sein muss (cron_toggle_lint).

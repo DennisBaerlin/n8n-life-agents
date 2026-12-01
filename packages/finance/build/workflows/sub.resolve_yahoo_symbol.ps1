@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.finance.sub_resolve_yahoo_symbol -> Build-ResolveYahooSymbol. Dot-gesourct von build.ps1.
 # Deterministisch, kein LLM. Loest beim Kauf (book_stock_buy) / Korrigieren (set_holding) das richtige Yahoo-
 # Kurs-Symbol fuer eine ISIN auf, damit der Markt-Preis-Cron (COALESCE(provider_symbol, symbol)) verlaesslich

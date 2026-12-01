@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope).
 # agent.finance.tool_send_account_emoji_picker: schickt dem Owner die Knopf-Liste fuer das Konto-Zeichen. Liest nur, kein Gate;
 # gespeichert wird erst durch den Tipp (finance.fn_handle_account_emoji_cb). Keine approval_matrix-Zeile (Verb send, schreibt nichts).

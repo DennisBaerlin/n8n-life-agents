@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Career-Test-Harness-Eintraege (Paket-Beitrag zur Engine-Registry $script:Harnesses; init in lib/harness.ps1).
 # Dot-gesourct von build.ps1 ueber den packages/*/build/workflows/*.ps1-Glob.
 $script:Harnesses += @(

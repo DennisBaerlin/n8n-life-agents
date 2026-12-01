@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.monitor.cron_check_triggers -> Build-CronMonitorCheckTriggers. Dot-gesourct von build.ps1.
 # Heartbeat des generischen Trigger-Monitorings: laeuft stuendlich (schedule.monitor_triggers,
 # beim Einspielen aus core.config eingesetzt; nur der Aufloesungsboden, die per-Trigger-Frequenz lebt als
@@ -86,7 +86,7 @@ return [{ json: {
     # build-time aus den Manifest-advisors-Bloecken ($AdvisorDomainList — Wert-Fragen -> Fach-Advisor des Pakets,
     # Mechanik/Reparatur -> Monitor-Agent), der Paketname zur Laufzeit aus dem Katalog. Kein LLM: Alert-Wortlaut exakt.
     $domainJson = '{' + (($AdvisorDomainList | ForEach-Object {
-        (ConvertTo-Json $_.Domain) + ':' + (ConvertTo-Json $_.Package) }) -join ',') + '}'
+        (ConvertTo-JsJson $_.Domain) + ':' + (ConvertTo-JsJson $_.Package) }) -join ',') + '}'
     $jsBuild = (Get-UiRenderLibJs) + @'
 const m = $input.first().json;
 const fired = JSON.parse(m.fired || '[]');

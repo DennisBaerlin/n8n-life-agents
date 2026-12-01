@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Build-Orchestrator: generiert alle Workflow-JSONs nach packages/<pkg>/workflows/ und den /help-Katalog.
 # Keine API-Calls (Deploy ins Substrat = bootstrap_test_stack.ps1 -Reset; Prod = provision.sh).
 #
@@ -11,7 +11,7 @@
 # __OWNER_CHAT_ID__), die der Deploy (inject_credentials/deploy_workflows) gegen die frisch geminteten
 # ids tauscht.
 #
-# Voraussetzungen: Windows PowerShell 5.1 (ein Aufruf aus pwsh startet sich dort neu); git im PATH; .env im Repo-Root mit OWNER_CHAT_ID (sonst throw; -VerifyWorkflows liest keine .env).
+# Voraussetzungen: PowerShell 7.6; git im PATH; .env im Repo-Root mit OWNER_CHAT_ID (sonst throw; -VerifyWorkflows liest keine .env).
 # Exit-Code: 0 = OK; 1 = -VerifyCatalog/-VerifyWorkflows findet Drift bzw. ein Katalog-Text fehlt; jeder throw
 # (Vertragsbruch in Manifest/Build-Def) bricht den Lauf mit ungleich 0 ab.
 #
@@ -31,24 +31,6 @@ param([string]$Only = '*', [switch]$VerifyCatalog, [switch]$CatalogOnly, [switch
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-
-# Gebaut wird in Windows PowerShell 5.1: ConvertTo-Json schreibt unter pwsh anders (Einrueckung, Zeichen-Escapes), jede der
-# getrackten Workflow-JSONs wiche ab. Rueckbau: einmal alles unter pwsh neu bauen, sobald kein Branch mit Workflow-Aenderungen
-# offen ist; dann auch die Ausnahme in scripts/hook_path_lint.ps1.
-if ($PSVersionTable.PSEdition -eq 'Core') {
-    $ps51 = (Get-Command powershell.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-    if (-not $ps51) { Write-Host 'build.ps1: powershell.exe nicht gefunden -- der Workflow-Bau braucht Windows PowerShell 5.1.' -ForegroundColor Red; exit 1 }
-    $forward = @(foreach ($k in $PSBoundParameters.Keys) {
-        $v = $PSBoundParameters[$k]
-        if ($v -is [System.Management.Automation.SwitchParameter]) { if ($v) { "-$k" } } else { "-$k"; [string]$v }
-    })
-    $savedModulePath = $env:PSModulePath
-    Remove-Item Env:PSModulePath -ErrorAction SilentlyContinue   # 5.1 baut seinen eigenen, statt den von pwsh zu erben
-    try { & $ps51 -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @forward }
-    finally { $env:PSModulePath = $savedModulePath }
-    exit $LASTEXITCODE
-}
-. (Join-Path $PSScriptRoot '..\lib\ps51_env.ps1')
 
 $RepoRoot     = git -C $PSScriptRoot rev-parse --show-toplevel
 $Utf8NoBom    = New-Object System.Text.UTF8Encoding($false)
@@ -197,7 +179,7 @@ foreach ($mf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json') 
 $HouseholdFactsContexts = @($HouseholdFactsContexts | Sort-Object)
 # Kompakt serialisiert. Die Summary ist ein n8n-Ausdruck ={{ … }} -> eine '}}'-Folge im eingebetteten JSON wuerde den
 # Ausdruck vorzeitig beenden -> '} }' erzwingen (gueltiges JSON). Selbst-Assert gegen beide Fallen.
-$FactsDisplayJson = (ConvertTo-Json -InputObject $FactsDisplay -Depth 5 -Compress) -replace '\}\}', '} }' -replace '\}\}', '} }'
+$FactsDisplayJson = (ConvertTo-JsJson -InputObject $FactsDisplay -Depth 5) -replace '\}\}', '} }' -replace '\}\}', '} }'
 if ($FactsDisplayJson -match 'System\.' -or $FactsDisplayJson -match '\}\}') { throw "facts_display: Serialisierung fehlerhaft ($FactsDisplayJson)." }
 
 # --- Monitor-Beschaffungs-Methoden, Paket-Lesefenster und Advisor-Domaenen aus den Manifest-Bloecken
@@ -244,7 +226,7 @@ foreach ($dup in @($AdvisorDomainList | Group-Object Domain | Where-Object { $_.
 }
 # Methode -> besitzendes Paket fuer die HITL-Summary der Monitor-Tools: die Bezeichnung steht im Textkatalog unter
 # <pkg>.monitor_method.<methode> (Core-Builtins web_search/sql/none unter core.monitor_method.*).
-$MonitorMethodPkgJson = '{' + (($MonitorAcquisitionMethodList | ForEach-Object { (ConvertTo-Json $_.Method) + ': ' + (ConvertTo-Json $_.Package) }) -join ', ') + ' }'
+$MonitorMethodPkgJson = '{' + (($MonitorAcquisitionMethodList | ForEach-Object { (ConvertTo-JsJson $_.Method) + ': ' + (ConvertTo-JsJson $_.Package) }) -join ', ') + ' }'
 
 # --- Auth-Matrix: Maker-Checker-Stufe je Gate-Aufrufer, je Paket im manifest.json-Block `approval_matrix`
 # (docs/package-contract.md §3.10). lib/approval_matrix.ps1 vereint + prueft die Bloecke (tier-Enum, Doppel,
@@ -377,7 +359,7 @@ if ($VerifyWorkflows) {
     }
     if ($script:expectedFiles.Count -eq 0) { Write-Host "Workflow-Verify: kein Workflow passt zu '$Only'." -ForegroundColor Red; $workflowFail = $true }
     if ($workflowFail) {
-        Write-Host "Workflow-Verify FEHLGESCHLAGEN: generierte JSON nie von Hand aendern -- Bauquelle aendern, '.\scripts\build\build.ps1' unter Windows PowerShell ausfuehren und beides committen." -ForegroundColor Red
+        Write-Host "Workflow-Verify FEHLGESCHLAGEN: generierte JSON nie von Hand aendern -- Bauquelle aendern, '.\scripts\build\build.ps1' ausfuehren und beides committen." -ForegroundColor Red
     } else {
         Write-Host "Workflow-Verify OK ($($script:expectedFiles.Count) Workflows gleich dem Bau)." -ForegroundColor Green
     }

@@ -9,24 +9,33 @@
 
 # _bkp_snap_open -> haelt die exportierende Sitzung als Co-Prozess offen, _BKP_SNAP = Schnappschuss-ID. rc 1 ohne ID.
 #   Die Sitzung lebt, bis _bkp_snap_close ihre Eingabe schliesst (psql endet, die Transaktion rollt zurueck); nur solange gilt
-#   die ID. idle_in_transaction_session_timeout = 0: eine Server-Grenze wuerde die wartende Sitzung sonst mitten im Export kappen.
+#   die ID. idle_in_transaction_session_timeout und transaction_timeout (PostgreSQL 17) = 0: eine Server-Grenze kappte die
+#   wartende Transaktion sonst mitten im Export. Ein schon beendeter Co-Prozess (Datenbank-Container weg) ist rc 1, kein
+#   "unbound variable": bash entfernt das Feld _BKP_SNAP_PROC, sobald es ihn abraeumt.
 _bkp_snap_open() {
+  local r w
   _BKP_SNAP=''
   _bkp_resolve_db
   coproc _BKP_SNAP_PROC { pg_su_stdin psql -X -q -tA -v ON_ERROR_STOP=1 -d "$N8N_DB_NAME" 2>/dev/null; }
-  printf '%s\n' 'SET idle_in_transaction_session_timeout = 0;' 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;' \
-    'SELECT pg_export_snapshot();' 1>&"${_BKP_SNAP_PROC[1]}" 2>/dev/null || { _bkp_snap_close; return 1; }
-  IFS= read -r -t 60 _BKP_SNAP <&"${_BKP_SNAP_PROC[0]}" 2>/dev/null || _BKP_SNAP=''
+  r="${_BKP_SNAP_PROC[0]:-}"; w="${_BKP_SNAP_PROC[1]:-}"
+  [ -n "$r" ] && [ -n "$w" ] || { _bkp_snap_close; return 1; }
+  printf '%s\n' 'SET idle_in_transaction_session_timeout = 0;' 'SET transaction_timeout = 0;' \
+    'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;' 'SELECT pg_export_snapshot();' 1>&"$w" 2>/dev/null || { _bkp_snap_close; return 1; }
+  IFS= read -r -t 60 _BKP_SNAP <&"$r" 2>/dev/null || _BKP_SNAP=''
   # Die ID landet in SQL-Literalen und im argv von pg_dump: nur die Form, die PostgreSQL liefert (Hex-Gruppen und Ziffern).
   [[ $_BKP_SNAP =~ ^[0-9A-Fa-f]+(-[0-9A-Fa-f]+)+$ ]] || { _bkp_snap_close; return 1; }
 }
 
-# _bkp_snap_close — Eingabe der Sitzung schliessen und auf ihr Ende warten. Mehrfach und ohne offene Sitzung harmlos (EXIT-Trap).
+# _bkp_snap_close — beide Enden der Sitzung schliessen, auf ihr Ende warten, Merker loeschen. Mehrfach und ohne offene Sitzung
+#   harmlos (EXIT-Trap nach einem frueheren Aufruf): Fd-Nummern nur aus dem noch gesetzten Feld, nie eine gemerkte, inzwischen
+#   neu vergebene Nummer.
 _bkp_snap_close() {
-  local pid="${_BKP_SNAP_PROC_PID:-}" fd="${_BKP_SNAP_PROC[1]:-}"
+  local pid="${_BKP_SNAP_PROC_PID:-}" r="${_BKP_SNAP_PROC[0]:-}" w="${_BKP_SNAP_PROC[1]:-}"
   _BKP_SNAP=''
-  [ -z "$fd" ] || { exec {fd}>&-; } 2>/dev/null || true
+  [ -z "$w" ] || { exec {w}>&-; } 2>/dev/null || true
+  [ -z "$r" ] || { exec {r}<&-; } 2>/dev/null || true
   [ -z "$pid" ] || wait "$pid" 2>/dev/null || true
+  unset _BKP_SNAP_PROC _BKP_SNAP_PROC_PID 2>/dev/null || true
 }
 
 # _bkp_snap_scalar <sql> -> wie _bkp_psql_scalar, aber im Stand von _BKP_SNAP. Ohne offenen Schnappschuss rc 1 (nie still
@@ -40,7 +49,9 @@ _bkp_snap_scalar() {
 # _bkp_dump_rows <abzug> -> "schema.tabelle<TAB>zeilen" je Tabelle mit Daten im Abzug (pg_restore -Fc), sortiert. Eine Zeile je
 #   Datensatz zwischen "COPY …" und "\.": Zeilenumbrueche im Wert stehen im COPY-Text maskiert, ein Wert "\." als "\\.".
 #   Ein Schluesselwort als Name setzt pg_restore in Anfuehrungszeichen (finance."order"), verify_counts nicht: sie fallen weg.
+#   rc != 0, wenn pg_restore scheitert (pipefail hier gesetzt, unabhaengig vom Aufrufer).
 _bkp_dump_rows() {
+  local -; set -o pipefail
   pg_su_stdin pg_restore -a -f - < "$1" 2>/dev/null \
     | awk '/^COPY / && !t { t = $2; gsub(/"/, "", t); c = 0; next } t && $0 == "\\." { print t "\t" c; t = ""; next } t { c++ }' | LC_ALL=C sort
 }
@@ -49,8 +60,10 @@ _bkp_dump_rows() {
 #   verify_counts = Zeilen in data.dump (bulk) bzw. Laenge in shared.json (gefiltert); memory.counts = Zeilen in memory.dump.
 #   rc 1, wenn sich das Buendel nicht lesen laesst.
 _bkp_bundle_check() {
-  local d="$1" have want mhave='' mwant=''
-  have="$( { _bkp_dump_rows "$d/data.dump"; jq -r 'to_entries[] | "\(.key)\t\(.value | length)"' "$d/shared.json"; } | LC_ALL=C sort)" || return 1
+  local d="$1" rows have want mhave='' mwant=''
+  # Erst der Abzug allein: ein Lesefehler hiesse sonst "alle Tabellen weichen ab" statt "nicht nachzaehlbar".
+  rows="$(_bkp_dump_rows "$d/data.dump")" || return 1
+  have="$( { printf '%s\n' "$rows"; jq -r 'to_entries[] | "\(.key)\t\(.value | length)"' "$d/shared.json"; } | LC_ALL=C sort)" || return 1
   want="$(jq -r '.verify_counts | to_entries[] | "\(.key)\t\(.value)"' "$d/manifest.json" | LC_ALL=C sort)" || return 1
   if [ -s "$d/memory.counts" ]; then
     mhave="$(_bkp_dump_rows "$d/memory.dump")" || return 1

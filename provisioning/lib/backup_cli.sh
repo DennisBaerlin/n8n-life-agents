@@ -662,16 +662,16 @@ _bkp_memory_tables() {
 
 # _bkp_memory_write <ordner> -> memory.counts (immer) und memory.dump (wenn es Tabellen gibt), im Stand von _BKP_SNAP. rc 1 bei Fehler.
 _bkp_memory_write() {
-  local d="$1" t v args=() rc=0
-  : > "$d/memory.counts"
+  local d="$1" t v args=() rc=0 tabs
+  # Liste vorab lesen: in < <(…) ginge ein Fehler verloren, memory.counts bliebe leer und ein Restore loeschte alle Gespraeche.
+  tabs="$(_bkp_memory_tables _bkp_snap_scalar)" || return 1; : > "$d/memory.counts"
   while IFS= read -r t; do
-    [ -n "$t" ] || continue
-    _bkp_qual_ok "$t" || continue
+    [ -n "$t" ] || continue; _bkp_qual_ok "$t" || continue
     args+=(-t "$t")
     v="$(_bkp_snap_scalar "SELECT count(*) || E'\t' || COALESCE(max(id), 0) FROM ${t}")" || return 1
     [[ $v =~ ^[0-9]+$'\t'[0-9]+$ ]] || return 1
     printf '%s\t%s\n' "$t" "$v" >> "$d/memory.counts"
-  done < <(_bkp_memory_tables _bkp_snap_scalar)
+  done <<< "$tabs"
   [ "${#args[@]}" -gt 0 ] || return 0
   pg_su_exec pg_dump -d "$N8N_DB_NAME" --snapshot="$_BKP_SNAP" -Fc "${args[@]}" > "$d/memory.dump" 2> "$d/memory.err" || rc=$?
   rm -f "$d/memory.err"
@@ -1061,14 +1061,14 @@ backup_cmd_export() {
   local verify_json; verify_json="$(_bkp_snap_scalar "SELECT $(_bkp_jsonb_obj "${vsel[@]}")")" || _bkp_fail dump "verify_counts-Berechnung fehlgeschlagen."
 
   # --- (4) manifest.json (Header) ---
-  local core_ver pkgs_json; core_ver="$(_bkp_snap_scalar "SELECT value FROM core.config WHERE category='api' AND key='core_version'")"
-  pkgs_json="$(_bkp_snap_scalar "SELECT COALESCE(jsonb_agg(jsonb_build_object('name',package,'version',version) ORDER BY package), '[]'::jsonb) FROM core.package_registry WHERE status='active'")"
+  local core_ver pkgs_json; core_ver="$(_bkp_snap_scalar "SELECT value FROM core.config WHERE category='api' AND key='core_version'")" || _bkp_fail dump "Kopf der Sicherung (Version) ließ sich nicht lesen."
+  pkgs_json="$(_bkp_snap_scalar "SELECT COALESCE(jsonb_agg(jsonb_build_object('name',package,'version',version) ORDER BY package), '[]'::jsonb) FROM core.package_registry WHERE status='active'")" || _bkp_fail dump "Kopf der Sicherung (Pakete) ließ sich nicht lesen."
   # Defaults als eigene Guards: in ${x:-{}} endet die Expansion an der ersten '}', ein Streu-'}' machte das JSON ungueltig.
   # release + migrations (angewandte V__ je Paket): Felder nur dazu, bundle_format bleibt 2 (Leser pruefen nur das Format). release
   #   waehlt beim Restore den Satz; migrations hat noch keinen Leser (ein kuenftiger Leser beachtet die Baseline: Eintraege unter
   #   LA_SCHEMA_BASELINE, apply_schema.sh, gibt es auf frischen Installationen nicht): Voraussetzung fuer das Vorwaerts-Wiederherstellen
   #   (Kopf *Versions-Sperre*), sonst wuesste eine Sicherung nicht, welche Migrationen sie schon hatte.
-  local mig_json; mig_json="$(_bkp_snap_scalar "SELECT COALESCE(jsonb_object_agg(package, vs), '{}'::jsonb) FROM (SELECT package, jsonb_agg(version ORDER BY version) AS vs FROM core.schema_version WHERE kind = 'versioned' GROUP BY package) x")"
+  local mig_json; mig_json="$(_bkp_snap_scalar "SELECT COALESCE(jsonb_object_agg(package, vs), '{}'::jsonb) FROM (SELECT package, jsonb_agg(version ORDER BY version) AS vs FROM core.schema_version WHERE kind = 'versioned' GROUP BY package) x")" || _bkp_fail dump "Kopf der Sicherung (Migrationen) ließ sich nicht lesen."
   [ -n "$pkgs_json" ]   || pkgs_json='[]'
   [ -n "$verify_json" ] || verify_json='{}'
   [ -n "$mig_json" ]    || mig_json='{}'

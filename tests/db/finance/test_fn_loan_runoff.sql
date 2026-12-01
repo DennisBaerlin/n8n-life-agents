@@ -33,7 +33,10 @@ BEGIN
      OR (r->>'rate')::numeric IS DISTINCT FROM 300 OR (r->>'monthly_freed')::numeric IS DISTINCT FROM 300
      OR r->>'free_from' IS DISTINCT FROM to_char((r->>'last_due')::date + interval '1 month', 'YYYY-MM')
      OR r->>'currency' IS DISTINCT FROM 'EUR' OR r->>'lender' IS DISTINCT FROM 'Beispielbank'
-     OR r->>'name' IS DISTINCT FROM '__lro_auto__' OR r ? 'free_eur' THEN
+     OR r->>'name' IS DISTINCT FROM '__lro_auto__' OR r ? 'free_eur'
+     -- Kreditkonto mit seinem Zeichen (Owner-Regel Konto immer mit Zeichen)
+     OR r->>'account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(a.emoji, a.account_type, a.name) FROM finance.loans lo JOIN finance.accounts a ON a.id = lo.loan_account_id WHERE lo.id = v_id)
+     OR left(r->>'account_label', 1) = '_' THEN
     RAISE EXCEPTION 'FAIL [1] spaet eingetragen: %', r; END IF;
   -- Termine der Kaestchen: genau fields Eintraege, aufsteigend, letztes = last_due, die gefuellten nicht nach heute
   IF jsonb_array_length(r->'field_dates') IS DISTINCT FROM (r->>'fields')::int

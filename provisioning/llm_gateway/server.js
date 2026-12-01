@@ -114,7 +114,7 @@ const TG_UPSTREAM = new URL(process.env.LLM_GATEWAY_TELEGRAM_API || 'https://api
 const tgClient = TG_UPSTREAM.protocol === 'http:' ? http : https;
 // Ohne Keep-Alive: jede Anfrage auf frischer Verbindung (der bekannte Haenger sitzt auf wiederverwendeten Sockets).
 const tgAgent = new tgClient.Agent({ keepAlive: false });
-const TG_METHODS = new Set(['setMessageReaction', 'sendSticker', 'sendPhoto']);
+const TG_METHODS = new Set(['setMessageReaction', 'sendSticker', 'sendPhoto', 'editMessageCaption']);
 const TG_TOKEN_RE = /^\d{5,15}:[A-Za-z0-9_-]{30,64}$/;
 const TG_CHAT_RE = /^-?\d{1,20}$/;
 const TG_STICKER_RE = /^[a-z_]{1,32}_(hallo|top|hmm|yay)$/;
@@ -130,6 +130,9 @@ const TG_PHOTO_MAX_BYTES = 2 * 1024 * 1024;
 const TG_PHOTO_TIMEOUT_MS = 15000;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const TG_STICKER_DIR = process.env.LLM_GATEWAY_STICKER_DIR || '';
+// editMessageCaption (offene Frage mit Bild, Knopf-Ausgang): Unterschrift samt HTML-Formatierung bis 1024 sichtbare Zeichen;
+// koreanische Unterschriften brauchen mehr Bytes als TG_MAX_BODY.
+const TG_CAPTION_MAX_BODY = 16 * 1024;
 
 function emit(obj) {
   try { process.stdout.write(JSON.stringify(Object.assign({ t: new Date().toISOString() }, obj)) + '\n'); }
@@ -653,7 +656,7 @@ function handleTelegram(req, res) {
   const chunks = [];
   let size = 0;
   let tooBig = false;
-  const maxBody = method === 'sendPhoto' ? TG_PHOTO_MAX_BODY : TG_MAX_BODY;
+  const maxBody = method === 'sendPhoto' ? TG_PHOTO_MAX_BODY : (method === 'editMessageCaption' ? TG_CAPTION_MAX_BODY : TG_MAX_BODY);
   req.on('data', (c) => { size += c.length; if (size > maxBody) tooBig = true; else chunks.push(c); });
   req.on('end', () => {
     if (tooBig) { tgReply(res, 413, { ok: false, code: 'too_large' }); return; }
@@ -662,11 +665,23 @@ function handleTelegram(req, res) {
     try { p = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch (e) { p = null; }
     if (!p || typeof p !== 'object' || !TG_CHAT_RE.test(String(p.chat_id))) { tgReply(res, 400, { ok: false, code: 'bad_request' }); return; }
     const chatId = String(p.chat_id);
+    // Antwort an n8n: {ok, result?:{message_id}} (message_id bei sendPhoto/editMessageCaption: die offene Frage merkt sie fuer
+    // spaetere Bearbeitungen) | {ok:false, code}.
     const answer = (status, json) => {
       const ok = status === 200 && !!(json && json.ok);
       if (!ok) diag('tg_' + method + '_' + status);
-      tgReply(res, ok ? 200 : (status === 504 ? 504 : 502), ok ? { ok: true } : { ok: false, code: status === 504 ? 'timeout' : 'upstream_' + status });
+      const mid = ok && json.result && /^\d{1,12}$/.test(String(json.result.message_id)) ? Number(json.result.message_id) : null;
+      tgReply(res, ok ? 200 : (status === 504 ? 504 : 502), ok ? (mid ? { ok: true, result: { message_id: mid } } : { ok: true })
+        : { ok: false, code: status === 504 ? 'timeout' : 'upstream_' + status });
     };
+    const oneBtn = (b) => !!b && typeof b.text === 'string' && b.text.length >= 1 && b.text.length <= 64 &&
+      typeof b.data === 'string' && Buffer.byteLength(b.data, 'utf8') >= 1 && Buffer.byteLength(b.data, 'utf8') <= 64;
+    const rowsOk = (rows) => rows === undefined || rows === null || (Array.isArray(rows) && rows.length >= 1 && rows.length <= 4 &&
+      rows.every((r) => Array.isArray(r) && r.length >= 1 && r.length <= 2 && r.every(oneBtn)));
+    const keyboard = (rows) => ({ inline_keyboard: rows.map((r) => r.map((b) => ({ text: b.text, callback_data: b.data }))) });
+    // Telegram zaehlt die Unterschrift nach dem Aufloesen der Entities (n8n schickt &amp; &lt; &gt; escapt, Tags zaehlen nicht);
+    // dieselbe Regel kuerzt der Knopf-Ausgang (core.sub_mark_tapped, vis).
+    const visibleLen = (s) => s.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot);/g, 'x').length;
 
     if (method === 'setMessageReaction') {
       const emoji = p.emoji === undefined ? '❤' : String(p.emoji);
@@ -682,22 +697,35 @@ function handleTelegram(req, res) {
     if (method === 'sendPhoto') {
       const png = Buffer.from(String(p.photo || ''), 'base64');
       const caption = typeof p.caption === 'string' ? p.caption : '';
-      const oneBtn = (b) => !!b && typeof b.text === 'string' && b.text.length >= 1 && b.text.length <= 64 &&
-        typeof b.data === 'string' && Buffer.byteLength(b.data, 'utf8') >= 1 && Buffer.byteLength(b.data, 'utf8') <= 64;
       const rows = p.buttons;
       // das Einzelfeld button ist nicht (mehr) Teil des Vertrags -> 400, der Aufrufer faellt auf seine Text-Fassung zurueck
-      const btnOk = p.button === undefined && (rows === undefined || rows === null || (Array.isArray(rows) && rows.length >= 1 && rows.length <= 4 &&
-        rows.every((r) => Array.isArray(r) && r.length >= 1 && r.length <= 2 && r.every(oneBtn))));
-      // Telegram zaehlt die Unterschrift nach dem Aufloesen der Entities (n8n schickt &amp; &lt; &gt; escapt)
-      const visible = caption.replace(/&(amp|lt|gt);/g, 'x').length;
+      const btnOk = p.button === undefined && rowsOk(rows);
+      const visible = visibleLen(caption);
       if (png.length < 8 || png.length > TG_PHOTO_MAX_BYTES || !png.subarray(0, 8).equals(PNG_MAGIC) || visible > 1024 || !btnOk) {
         tgReply(res, 400, { ok: false, code: 'bad_photo' }); return;
       }
       const fields = { chat_id: chatId, protect_content: 'true' };
       if (caption) { fields.caption = caption; fields.parse_mode = 'HTML'; }
-      if (rows) fields.reply_markup = JSON.stringify({ inline_keyboard: rows.map((r) => r.map((b) => ({ text: b.text, callback_data: b.data }))) });
+      if (rows) fields.reply_markup = JSON.stringify(keyboard(rows));
       const mp = tgMultipart(fields, 'photo', 'liste.png', png, 'image/png');
       tgCall(token, method, mp.body, mp.contentType, answer, TG_PHOTO_TIMEOUT_MS);
+      return;
+    }
+
+    // editMessageCaption: {chat_id, message_id, caption (HTML, schon escapt), buttons?}. Ohne buttons sendet das Relay kein
+    // reply_markup -> Telegram nimmt die Knoepfe weg (wie editMessageText im Text-Weg; Probe gegen den echten Bot:
+    // scripts/dev/tg_caption_probe.ps1). „message is not modified“ (Doppeltipp, Unterschrift schon so) gilt als ok.
+    if (method === 'editMessageCaption') {
+      const caption = typeof p.caption === 'string' ? p.caption : '';
+      if (!/^\d{1,12}$/.test(String(p.message_id)) || !caption || visibleLen(caption) > 1024 || !rowsOk(p.buttons)) {
+        tgReply(res, 400, { ok: false, code: 'bad_request' }); return;
+      }
+      const fields = { chat_id: chatId, message_id: Number(p.message_id), caption, parse_mode: 'HTML' };
+      if (p.buttons) fields.reply_markup = keyboard(p.buttons);
+      tgCall(token, method, Buffer.from(JSON.stringify(fields), 'utf8'), 'application/json', (status, json) => {
+        if (status === 400 && json && /message is not modified/i.test(String(json.description || ''))) { tgReply(res, 200, { ok: true }); return; }
+        answer(status, json);
+      });
       return;
     }
 

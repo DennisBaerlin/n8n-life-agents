@@ -82,31 +82,47 @@ if (html.length > 4096) {
   while (plain.length > 0 && (C.esc(plain) + cut + tail).length > 4096) { plain = plain.slice(0, Math.max(0, plain.length - 200)).replace(/\s+\S*$/, ''); cut = ' …'; }
   html = C.esc(plain) + cut + tail;
 }
+// Foto (Bild-Karten: Listen, Kredit, Frage mit Bild): Bildunterschrift samt Formatierung + Zeile ueber das Relay, Telegram-Grenze
+// 1024 sichtbare Zeichen. Abschalten am Foto einer offenen Frage nimmt auch deren Knoepfe weg; die Frage gilt dann bis zur
+// naechsten Bot-Antwort als offen (on_reply supersede), wer weiter antworten will, schreibt.
+const capPhoto = !isText && typeof m.caption === 'string';
+const vis = (s) => s.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot);/g, 'x').length;
+let cap = capPhoto ? C.fromEntities(m.caption, m.caption_entities) + tail : '';
+if (capPhoto && vis(cap) > 1024) {
+  let plain = String(m.caption); let cut = '';
+  while (plain.length > 0 && vis(C.esc(plain) + cut + tail) > 1024) { plain = plain.slice(0, Math.max(0, plain.length - 50)).replace(/\s+\S*$/, ''); cut = ' …'; }
+  cap = C.esc(plain) + cut + tail;
+}
 const chat = String((m.chat || {}).id || '');
-// Nur eigene Text-Nachrichten mit Knoepfen: ohne Knoepfe ist sie schon markiert (Doppeltipp), Fotos/Dateien tragen eine
-// Bildunterschrift (eigener Weg, noch offen).
-const due = isText && kb.length > 0 && /^-?[0-9]{1,20}$/.test(chat) && /^[0-9]{1,12}$/.test(String(m.message_id || '')) && html.length > 0;
-return { json: { due, chat_id: chat, message_id: String(m.message_id || ''), html, line } };
+const idOk = /^-?[0-9]{1,20}$/.test(chat) && /^[0-9]{1,12}$/.test(String(m.message_id || ''));
+// Nur eigene Nachrichten mit Knoepfen: ohne Knoepfe ist sie schon markiert (Doppeltipp); eine unzugaengliche Nachricht
+// (InaccessibleMessage: weder text noch caption) bleibt.
+const due = kb.length > 0 && idOk && ((isText && html.length > 0) || (capPhoto && cap.length > 0));
+return { json: { due, kind: isText ? 'text' : 'caption', chat_id: chat, message_id: String(m.message_id || ''), html: isText ? html : cap, line } };
 '@
     $build = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForEachItem'; jsCode = $buildJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
                          position = @(-660, 0); id = (New-Id); name = 'Build mark'; onError = 'continueRegularOutput' }
     $ifDue = Build-If 'Mark due?' @(-440, 0) '={{ $json.due === true }}' 'true' 'equals' 'boolean'
-    $edit = New-TelegramEditMessageNode 'Edit tapped message' @(-220, -120) -ChatIdExpr '={{ String($json.chat_id) }}' `
+    $ifCap = Build-If 'Caption?' @(-220, 0) "={{ `$json.kind === 'caption' }}" 'true' 'equals' 'boolean'
+    $edit = New-TelegramEditMessageNode 'Edit tapped message' @(0, 120) -ChatIdExpr '={{ String($json.chat_id) }}' `
         -MessageIdExpr '={{ $json.message_id }}' -TextExpr '={{ $json.html }}'
+    $editCap = New-TelegramEditCaptionNode 'Edit tapped caption' @(0, -120) -ChatIdJs 'String($json.chat_id)' -MessageIdJs 'Number($json.message_id)' `
+        -CaptionHtmlJs '$json.html'
 
     $sticky = Build-Sticky 'Überblick' @(-900, -520) -Header 'Ablauf' `
         'core.sub_mark_tapped — getippte Nachricht markieren (der eine Knopf-Ausgang)' `
         ('Owner-Standard: nach jedem Tipp zeigt die alte Nachricht die Auswahl, die Antwort kommt als neue Nachricht darunter. Diese Stelle macht den ersten Teil für jeden Knopf: Orchestrator (feste Äste, Registry-Knöpfe, offene Frage). ' +
          'Start (message_json = die getippte Nachricht aus callback_query.message, data = callback_data, append = Ergebnis-Zeile des Handlers, mode) -> Build mark: Text samt Formatierung aus den Telegram-Entities (gemeinsamer Renderer Get-CardRenderJs), darunter die Zeile; ohne eigene Zeile die Vergangenheitsform des getippten Knopfs aus Tap line (core.fn_tap_line: Katalog-Text <key>_done zum Knopftext aus reply_markup, sonst „Gewählt: <Knopftext>“); mode plain = keine Zeile (veralteter Knopf). Zu lang für Telegram (4096) -> ohne Formatierung, am Ende gekürzt. ' +
-         'Mark due? nur bei einer Text-Nachricht, die noch Knöpfe hat (ohne Knöpfe ist sie schon markiert: Doppeltipp) -> Edit tapped message (editMessageText ohne Tastatur: Telegram nimmt die Knöpfe weg). ' +
-         'Nicht fatal: ein gescheiterter Edit kostet nur die Anzeige. Der Aufrufer wartet nicht (New-MarkTappedCallNode), damit ein hängender Send weder Quittung noch Antwort aufhält. Fotos mit Bildunterschrift: eigener Weg, noch offen.') 460 520
+         'Mark due? nur bei einer Text-Nachricht oder einem Foto mit Unterschrift, das noch Knöpfe hat (ohne Knöpfe ist sie schon markiert: Doppeltipp) -> Edit tapped message (editMessageText ohne Tastatur: Telegram nimmt die Knöpfe weg). ' +
+         'Nicht fatal: ein gescheiterter Edit kostet nur die Anzeige. Der Aufrufer wartet nicht (New-MarkTappedCallNode), damit ein hängender Send weder Quittung noch Antwort aufhält. Foto (Bild-Karten: Listen, Kredit, Frage mit Bild): Caption? -> Edit tapped caption (Bildunterschrift + Zeile über das Telegram-Relay, höchstens 1024 sichtbare Zeichen, Knöpfe weg).') 460 600
 
-    $nodes = @($trig, $tap, $build, $ifDue, $edit, $sticky)
+    $nodes = @($trig, $tap, $build, $ifDue, $ifCap, $edit, $editCap, $sticky)
     $conns = [ordered]@{
         'Start'      = @{ main = @( ,@( E 'Tap line' ) ) }
         'Tap line'   = @{ main = @( ,@( E 'Build mark' ) ) }
         'Build mark' = @{ main = @( ,@( E 'Mark due?' ) ) }
-        'Mark due?'  = @{ main = @( @( E 'Edit tapped message' ), @() ) }
+        'Mark due?'  = @{ main = @( @( E 'Caption?' ), @() ) }
+        'Caption?'   = @{ main = @( @( E 'Edit tapped caption' ), @( E 'Edit tapped message' ) ) }
     }
     return Build-Workflow 'core.sub_mark_tapped' $nodes $conns
 }

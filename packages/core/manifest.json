@@ -70,7 +70,7 @@
       "list_monitor_triggers": "agent.tool_list_monitor_triggers",
       "set_context_facts": "agent.tool_set_context_facts",
       "set_own_context_facts": "agent.tool_set_own_context_facts",
-      "onboarding_progress": "core.sub_onboarding_progress"
+      "onboarding_progress": "core.sub_onboarding_progress", "send_chat_prompt": "core.sub_send_chat_prompt"
     }
   },
   "retired_workflows": {

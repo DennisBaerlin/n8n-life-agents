@@ -8,12 +8,40 @@
 --     (die Karte bleibt).
 --   Knoepfe aus options [{key, label | label_key}] mit data (= callback_data) q:<id>:<key>; alle in einer Reihe, wenn es
 --   hoechstens drei sind und ihre Beschriftungen zusammen hoechstens 36 Zeichen haben, sonst einer je Reihe.
---   Rueckgabe {card:{lines:[{kind, text[, title]}]}, buttons:[[{text, data}]]} | NULL (unbekannte id). Klartext: Escaping
+--   Bild (optional, Karten-Spezifikation card.picture {template, data, caption:{key, params}, off_key?}): data mit typisierten
+--   Werten (core.fn_ui_money/_date/_tpl …) wird in derselben Sprache und Darstellung gerendert wie die Textzeilen
+--   (core.fn_ui_render_values); caption = die eine Zeile unter dem Bild; dazu die Knopf-Texte „Als Text zeigen“ (q:<id>:text,
+--   core.fn_answer_chat_prompt) und, mit off_key und nur fuer den Owner, „Solche Erinnerungen abschalten“ (cron_off:<off_key>).
+--   Ohne caption.key kein Bild (die Knoepfe am Foto liessen sich sonst nie entfernen). Die Textzeilen bleiben
+--   die Ersatz-Fassung (kein Bild, „Als Text zeigen“).
+--   Rueckgabe {card:{lines:[{kind, text[, title]}]}, buttons:[[{text, data}]], picture?:{template, data, caption, buttons_extra:[[{text, data}]]}}
+--   | NULL (unbekannte id). Klartext: Escaping
 --   und Telegram-Format macht der Renderer im Orchestrator (Vertrag der Zeilenarten: head, quote, label, text, expand, row,
 --   total, warning, hint).
 --   STABLE, INVOKER (Host-Cred), search_path gepinnt. plpgsql: ruft alphabetisch spaetere R__-fns (late-bound).
+--   Familie: core.fn_ui_render_values(p_value jsonb, p_lang text) = jeder typisierte Wert ({kind:'money'|'date'|'month'|'number'|'tpl'})
+--   in einem JSON-Baum als Text in p_lang (Darstellung von core.fn_ui_text), alles andere unveraendert.
 --   Tests: tests/db/core/test_chat_prompts.sql, tests/db/core/test_fn_advisor_propose_topics.sql
 -- ============================================================
+CREATE OR REPLACE FUNCTION core.fn_ui_render_values(p_value jsonb, p_lang text)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    IF jsonb_typeof(p_value) = 'object' AND p_value->>'kind' IN ('money', 'date', 'month', 'number', 'tpl') THEN
+        -- ein Platzhalter-Text ohne Katalog-Eintrag faellt auf den Key selbst zurueck (fn_ui_text) -> genau der eine Wert
+        RETURN to_jsonb(core.fn_ui_text('{v}', p_lang, jsonb_build_object('v', p_value)));
+    ELSIF jsonb_typeof(p_value) = 'object' THEN
+        RETURN (SELECT COALESCE(jsonb_object_agg(k, core.fn_ui_render_values(v, p_lang)), '{}'::jsonb) FROM jsonb_each(p_value) AS x(k, v));
+    ELSIF jsonb_typeof(p_value) = 'array' THEN
+        RETURN (SELECT COALESCE(jsonb_agg(core.fn_ui_render_values(v, p_lang) ORDER BY i), '[]'::jsonb)
+                  FROM jsonb_array_elements(p_value) WITH ORDINALITY AS x(v, i));
+    END IF;
+    RETURN p_value;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION core.fn_render_prompt(p_id bigint)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE
@@ -27,6 +55,7 @@ DECLARE
     v_fn    regprocedure;
     v_facts jsonb;
     v_btns  jsonb;
+    v_pic   jsonb;
 BEGIN
     SELECT * INTO v_row FROM agent.chat_prompts WHERE id = p_id;
     IF NOT FOUND THEN
@@ -73,7 +102,25 @@ BEGIN
     ELSE
         v_btns := (SELECT jsonb_agg(jsonb_build_array(b) ORDER BY i) FROM jsonb_array_elements(v_btns) WITH ORDINALITY AS x(b, i));
     END IF;
-    RETURN jsonb_build_object('card', jsonb_build_object('lines', v_lines), 'buttons', v_btns);
+    -- Bild nur mit Unterschrift: ohne sie koennte kein Tipp und keine veraltete Frage die Knoepfe am Foto wieder entfernen.
+    IF jsonb_typeof(v_row.card->'picture') = 'object' AND NULLIF(v_row.card->'picture'->'caption'->>'key', '') IS NOT NULL THEN
+        v_pic := jsonb_build_object(
+            'template', v_row.card->'picture'->>'template', 'lang', v_lang,
+            'data', core.fn_ui_render_values(COALESCE(v_row.card->'picture'->'data', '{}'::jsonb), v_lang),
+            'caption', core.fn_ui_text(v_row.card->'picture'->'caption'->>'key', v_lang,
+                                       COALESCE(v_row.card->'picture'->'caption'->'params', '{}'::jsonb)),
+            'buttons_extra', jsonb_build_array(jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.list.show_text', v_lang),
+                                                                                    'data', format('q:%s:text', v_row.id))))
+                -- Abschalten ist ein Owner-Knopf (fester Orchestrator-Arm cron_off): ein Mitglied bekaeme nur eine Ablehnung
+                || CASE WHEN NULLIF(v_row.card->'picture'->>'off_key', '') IS NOT NULL
+                             AND core.fn_chat_person(v_row.chat_id)->>'role' = 'owner'
+                        THEN jsonb_build_array(jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.reminders.btn_off', v_lang),
+                                                                                    'data', 'cron_off:' || (v_row.card->'picture'->>'off_key'))))
+                        ELSE '[]'::jsonb END);
+    END IF;
+    RETURN jsonb_build_object('card', jsonb_build_object('lines', v_lines), 'buttons', v_btns)
+        || CASE WHEN v_pic IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('picture', v_pic) END;
 END;
 $$;
 REVOKE ALL ON FUNCTION core.fn_render_prompt(bigint) FROM public;
+REVOKE ALL ON FUNCTION core.fn_ui_render_values(jsonb, text) FROM public;

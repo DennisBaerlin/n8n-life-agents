@@ -333,6 +333,7 @@ BEGIN
   ('finance_rw', 'finance.fn_parse_numeric_or_null'),
   ('finance_rw', 'finance.fn_price_gap_claim'),
   ('finance_rw', 'finance.fn_price_gaps'),
+  ('finance_rw', 'finance.fn_price_up_due'),
   ('finance_rw', 'finance.fn_reconcile_account'),
   ('finance_rw', 'finance.fn_reconcile_accounts'),
   ('finance_rw', 'finance.fn_reconcile_accounts_preview'),

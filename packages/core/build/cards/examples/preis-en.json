@@ -1,0 +1,22 @@
+{
+  "template": "progress",
+  "lang": "en",
+  "data": {
+    "title": "A regular payment from account 🏦 Girokonto got more expensive",
+    "headline": "+€5.00",
+    "headline_note": "more per month",
+    "cells": 0,
+    "filled": 0,
+    "rows": [
+      {
+        "symbol": "💸",
+        "name": "Beispiel-Fitness",
+        "value": "€34.90",
+        "note": "per bank statement",
+        "detail": "before €29.90 per month"
+      }
+    ],
+    "stamp": "as of 01/12/2026"
+  },
+  "theme": "light"
+}

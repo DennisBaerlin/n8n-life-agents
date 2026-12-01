@@ -1,0 +1,22 @@
+{
+  "template": "progress",
+  "lang": "de",
+  "data": {
+    "title": "Eine regelmäßige Zahlung vom Konto 🏦 Haushaltskonto ist teurer geworden",
+    "headline": "+2,00 €",
+    "headline_note": "mehr im Monat",
+    "cells": 0,
+    "filled": 0,
+    "rows": [
+      {
+        "symbol": "💸",
+        "name": "Beispiel-Streaming",
+        "value": "14,99 €",
+        "note": "laut Kontoauszug",
+        "detail": "vorher 12,99 € im Monat"
+      }
+    ],
+    "stamp": "Stand 01.12.2026"
+  },
+  "theme": "light"
+}

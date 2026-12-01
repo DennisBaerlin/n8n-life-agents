@@ -792,11 +792,8 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
     }
     $afterOnbRoute = $(if ($AdvisorPlanStepList.Count -gt 0) { 'Plan route?' } elseif ($handoffList.Count -gt 0) { 'Handoff route?' } else { 'List route?' })
     # === OFFENE FRAGE: q:<id>:<key> (agent.chat_prompts) ===================================
-    # core.fn_answer_chat_prompt (Registry-Handler, member_permeable) hat Absender, Sperre einer echten Karte und Zustand geprueft und
-    # ueber die answer_fn der Art gespeichert; den Toast gab schon 'Answer dispatched cb', die getippte Karte markiert der gemeinsame
-    # Knopf-Ausgang (Mark tapped (dispatched)). Hier nur noch die Folgen aus result: Prompt card (core.sub_send_chat_prompt) sendet
-    # force_reply (Anmerkung: Eingabefeld) und bei then 'next' die naechste Zeile des Stapels ohne Modell-Lauf. then 'continue' startet danach den Agenten aus continue.agent (nur Berater) mit
-    # continue.text: as 'message' = der Optionstext wie eine Nutzer-Nachricht, as 'task' = fester englischer Auftrag der DB.
+    # Gespeichert, quittiert und markiert ist schon (core.fn_answer_chat_prompt, Answer dispatched cb, Mark tapped (dispatched)); hier
+    # nur die Folgen aus result (force_reply, then next|text|continue), Ablauf in der Sticky 'Doc Offene Frage'.
     $RQ = "((`$('Dispatch callback').item.json.result || {}))"
     $CQ = "(`$('Trigger normalize').item.json.callback_query || {})"
     $promptNodes = @()
@@ -807,7 +804,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         chat_id         = "={{ String(($CQ.message || {}).chat.id) }}"
         replied         = 'false'
         run_started_at  = ''
-        send_next       = "={{ String($RQ.then === 'next') }}"
+        send_next       = "={{ $RQ.then === 'text' ? 'text' : String($RQ.then === 'next') }}"
         note_text       = "={{ String(($RQ.force_reply || {}).text || '') }}"
         choice_json     = ''
         agent           = ''
@@ -856,7 +853,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
     }
     $promptNodes += Build-Sticky 'Doc Offene Frage' @(-200, 2200) 'Offene Frage: Tipp auf q:<id>:<key>' `
         ('Karten der offenen Frage (agent.chat_prompts) tragen Knöpfe q:<id>:<key>. Der Tipp läuft wie jeder Registry-Knopf über Dispatch callback (core.fn_answer_chat_prompt: Absender, Sperre einer offenen Bestätigungskarte, veraltet, speichern über die answer_fn der Art) und Answer dispatched cb (Toast; ohne Toast der DB keiner); die getippte Karte markiert Mark tapped (dispatched) wie jeden Knopf (Text samt Formatierung bleibt, Zusatz wie „✓ Übernommen“, Knöpfe weg; beim veralteten Tipp ohne Zusatz). ' +
-         'Prompt route? -> Prompt card (core.sub_send_chat_prompt): bei force_reply die Rückfrage „Was soll anders sein?“ mit Eingabefeld, bei then next die nächste Karte des Stapels ohne Modell-Lauf. ' +
+         'Prompt route? -> Prompt card (core.sub_send_chat_prompt): bei force_reply die Rückfrage „Was soll anders sein?“ mit Eingabefeld, bei then next die nächste Karte des Stapels ohne Modell-Lauf, bei then text dieselbe Frage ohne Bild (Als Text zeigen). ' +
          'Bei then continue danach Prompt agent? -> Run prompt <domain> (Berater aus continue.agent über agent.sub_dispatch_agent; Text der Option wie eine Nutzer-Nachricht bzw. fester Auftrag) -> Relay prompt <domain> (CHOICES wie im Hauptweg; lehnt Telegram den Send mit Knöpfen ab, geht der Text ohne Knöpfe über die Relay-Kette) -> Folge-Bindung -> Finish card lock -> Send due prompt. ' +
          'Text statt Tipp: der Router schickt ihn an open_prompt_agent (Router-Flag aus core.fn_advisor_pins), der Agent behandelt ihn als Antwort oder Änderung. Kein Ablauf, keine Sperre: eine liegende Karte ist „später“. Eine schon offene Karte kommt nach jeder Antwort erneut, damit die offene Frage unten steht.') 360 500
 

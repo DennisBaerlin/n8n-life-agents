@@ -100,8 +100,8 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
 | `max_images` | `4` | integer 1..4 | So viele Bilder schickt der Bot für eine Liste höchstens, sonst kommt die Text-Liste. | agent.tool_show_list / Read cards config |
-| `paint_budget_ms` | `20000` | integer 2000..60000 | So lange (Millisekunden) wartet der Bot auf die Bild-Karten, danach kommt die Text-Fassung. | agent.finance.cron_remind_loan_end / Read cards config<br>agent.tool_show_list / Read cards config |
-| `theme` | `light` | text | Farbe der Bild-Karten im Chat (Listen, Erinnerungen): light (hell) oder dark (dunkel). | agent.finance.cron_remind_loan_end / Read cards config<br>agent.tool_show_list / Read cards config |
+| `paint_budget_ms` | `20000` | integer 2000..60000 | So lange (Millisekunden) wartet der Bot auf die Bild-Karten, danach kommt die Text-Fassung. | agent.finance.cron_remind_loan_end / Read cards config<br>agent.tool_show_list / Read cards config<br>core.sub_send_chat_prompt / Read cards config |
+| `theme` | `light` | text | Farbe der Bild-Karten im Chat (Listen, Erinnerungen): light (hell) oder dark (dunkel). | agent.finance.cron_remind_loan_end / Read cards config<br>agent.tool_show_list / Read cards config<br>core.sub_send_chat_prompt / Read cards config |
 
 ### core / cost
 
@@ -285,6 +285,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `remind_loan_end` | `true` | boolean | Schaltet die Kredit-Erinnerung (Kredit läuft aus) ein oder aus (true/false). | agent.finance.cron_remind_loan_end / Cron enabled? |
 | `remind_missing_prices` | `true` | boolean | Schaltet den Kurs-Check (fehlende Wertpapierkurse melden) ein oder aus (true/false). | agent.finance.cron_remind_missing_prices / Cron enabled? |
 | `remind_pension_statement` | `true` | boolean | Schaltet die Renten-Check-Erinnerung (Renteninformation schicken) ein oder aus (true/false). | agent.finance.cron_remind_pension_statement / Cron enabled? |
+| `remind_price_up` | `true` | boolean | Meldungen, dass eine regelmäßige Zahlung teurer geworden ist. | agent.finance.cron_remind_price_up / Cron enabled? |
 
 ### finance / feature
 
@@ -312,6 +313,11 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `maintenance_rate_from22_eur_m2` | `14.58` | number >= 0 | Instandhaltung je m² und Jahr für Gebäude ab 22 Jahren (II. BV, Stand 2026). | packages/finance/db/finance.tables_init.sql |
 | `maintenance_rate_from32_eur_m2` | `18.62` | number >= 0 | Instandhaltung je m² und Jahr für Gebäude ab 32 Jahren (II. BV, Stand 2026). | packages/finance/db/finance.tables_init.sql |
 | `maintenance_rate_under22_eur_m2` | `11.50` | number >= 0 | Instandhaltung je m² und Jahr für Gebäude unter 22 Jahren (II. BV, Stand 2026). | packages/finance/db/finance.tables_init.sql |
+| `spending_price_abs` | `1` | number >= 0.01 | Mindest-Aufschlag in Euro, ab dem der Bot eine Preiserhöhung meldet. | packages/finance/db/migrations/R__fn_price_increases.sql |
+| `spending_price_max_age_days` | `60` | integer >= 1 | Ältere Preiserhöhungen meldet der Bot nicht mehr nachträglich. | packages/finance/db/migrations/R__fn_price_increases.sql |
+| `spending_price_max_asks` | `2` | integer >= 1 | So oft fragt der Bot höchstens zur selben Preiserhöhung. | packages/finance/db/migrations/R__fn_price_increases.sql |
+| `spending_price_pct` | `5` | integer >= 1 | Ab so viel Prozent Aufschlag meldet der Bot, dass eine regelmäßige Zahlung teurer geworden ist. | packages/finance/db/migrations/R__fn_price_increases.sql |
+| `spending_price_reask_days` | `7` | integer >= 1 | Nach so vielen Tagen fragt der Bot eine unbeantwortete Preis-Meldung noch einmal. | packages/finance/db/migrations/R__fn_price_increases.sql |
 | `statement_stale_days` | `45` | integer >= 1 | Ab so vielen Tagen ohne neuen Kontoauszug bittet der Berater um einen frischen Auszug. | packages/finance/db/migrations/R__fn_account_low_state.sql<br>packages/finance/db/migrations/R__fn_advisor_hints.sql<br>packages/finance/db/migrations/R__fn_advisor_review.sql |
 
 ### finance / model
@@ -343,6 +349,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `remind_loan_end` | `27 10 * * *` | cron | Zeitplan der Kredit-Erinnerung (Cron-Ausdruck). | Bau-Platzhalter im Cron-Workflow |
 | `remind_missing_prices` | `25 10 * * *` | cron | Zeitplan des Kurs-Checks (Cron; „25 10 \* \* \*“ = täglich 10:25 Uhr) | Bau-Platzhalter im Cron-Workflow |
 | `remind_pension_statement` | `15 10 5 * *` | cron | Zeitplan der Renten-Check-Erinnerung (Cron; „15 10 5 \* \*“ = am 5. jedes Monats, 10:15) | Bau-Platzhalter im Cron-Workflow |
+| `remind_price_up` | `33 10 * * *` | cron | Wann der Bot meldet, dass eine regelmäßige Zahlung teurer geworden ist. | Bau-Platzhalter im Cron-Workflow |
 
 ## paperless
 

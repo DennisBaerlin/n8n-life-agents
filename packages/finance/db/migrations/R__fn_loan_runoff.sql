@@ -13,7 +13,7 @@
 --   Simulation; final: Restschuld zum Laufzeitende = Schlussrate wie im Untertitel der Mini-App), last_differs (full und
 --   letzte Rate mindestens finance.loan_end_last_differs_pct Prozent unter dem Betrag je Termin), rate (Betrag je Termin
 --   des am last_due gueltigen Glieds, positiv), monthly_freed (dessen Monats-Aequivalent, positiv), free_from ('YYYY-MM',
---   Monat nach last_due), currency, name (Kreditname), lender|null, borrower_person_id|null; nur bei final zusaetzlich
+--   Monat nach last_due), currency, name (Kreditname), account_label (Kreditkonto mit Zeichen, fn_account_label; Titel der Bildkarte), lender|null, borrower_person_id|null; nur bei final zusaetzlich
 --   free_eur (freies Geld heute laut fn_liquidity_snapshot: Cash ohne Sparziel-Verplanung und ohne Notgroschen, >= 0) und
 --   final_missing_eur (Schlussrate in EUR minus free_eur, >= 0), beide NULL bei fehlendem Wechselkurs: die Nachricht sagt,
 --   ob Geld fuer die grosse Zahlung bereitliegt}.
@@ -41,7 +41,7 @@ DECLARE
     v_extra  jsonb := '{}'::jsonb;
     v_dates  date[];
 BEGIN
-    SELECT lo.*, la.currency
+    SELECT lo.*, la.currency, finance.fn_account_label(la.emoji, la.account_type, la.name) AS account_label
       INTO l
       FROM finance.loans lo JOIN finance.accounts la ON la.id = lo.loan_account_id
      WHERE lo.id = p_loan_id;
@@ -104,6 +104,6 @@ BEGIN
                         AND v_amount <= abs(rc.amount) * (100 - v_pct) / 100,
         'rate', abs(rc.amount), 'monthly_freed', abs(rc.monthly_equivalent),
         'free_from', to_char(date_trunc('month', v_due) + interval '1 month', 'YYYY-MM'),
-        'currency', l.currency, 'name', l.name, 'lender', NULLIF(btrim(l.lender), ''),
+        'currency', l.currency, 'name', l.name, 'account_label', l.account_label, 'lender', NULLIF(btrim(l.lender), ''),
         'borrower_person_id', l.borrower_person_id) || v_extra;
 END $$;

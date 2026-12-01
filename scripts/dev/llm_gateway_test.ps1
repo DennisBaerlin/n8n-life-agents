@@ -593,6 +593,25 @@ try {
     if ($res.Status -eq '400' -and $res2.Status -eq '400' -and $res3.Status -eq '400' -and $res4.Status -eq '400' -and @(Get-TgEntries | Where-Object { $_.method -eq 'sendPhoto' }).Count -eq $n) { Pass 'Foto ohne PNG-Kennung / Knopf-Daten ueber 64 Bytes / leere Reihe / altes Feld button -> 400, kein Aufruf' }
     else { Fail "Foto-Grenzen: $($res.Status)/$($res2.Status)/$($res3.Status)/$($res4.Status)" }
 
+    # Offene Frage mit Bild: sendPhoto meldet die message_id zurueck; editMessageCaption setzt die Unterschrift und nimmt ohne
+    # buttons die Knoepfe weg (kein reply_markup); „message is not modified“ = ok; Grenzen wie bei sendPhoto.
+    $res = Send-Tg '/__telegram/sendPhoto' ('{"chat_id":"4242","photo":"' + $png1 + '","caption":"Frage","buttons":[[{"text":"Ja","data":"q:7:take"}]]}')
+    $mid = $null; try { $mid = ($res.Body | ConvertFrom-Json).result.message_id } catch { }
+    if ($res.Status -eq '200' -and $mid -match '^\d+$') { Pass "Foto: Antwort traegt result.message_id ($mid)" } else { Fail "Foto message_id: $($res.Status) $($res.Body)" }
+    $res = Send-Tg '/__telegram/editMessageCaption' ('{"chat_id":"4242","message_id":' + $mid + ',"caption":"<b>Frage</b>\n\n✓ Betrag ge&amp;aendert"}')
+    $ed = @(Get-TgEntries | Where-Object { $_.method -eq 'editMessageCaption' }) | Select-Object -Last 1
+    if ($res.Status -eq '200' -and $ed -and [string]$ed.body.message_id -eq [string]$mid -and $ed.body.parse_mode -eq 'HTML' -and
+        $ed.body.caption -eq "<b>Frage</b>`n`n✓ Betrag ge&amp;aendert" -and -not ($ed.body.PSObject.Properties.Name -contains 'reply_markup')) { Pass 'Unterschrift bearbeitet: HTML, ohne reply_markup (Knoepfe weg)' }
+    else { Fail "editMessageCaption: $($res.Status) log=$($ed | ConvertTo-Json -Compress -Depth 8)" }
+    $n = @(Get-TgEntries | Where-Object { $_.method -eq 'editMessageCaption' }).Count
+    $res = Send-Tg '/__telegram/editMessageCaption' '{"chat_id":"4242","message_id":"x1","caption":"a"}'
+    $res2 = Send-Tg '/__telegram/editMessageCaption' '{"chat_id":"4242","message_id":5,"caption":""}'
+    $res3 = Send-Tg '/__telegram/editMessageCaption' ('{"chat_id":"4242","message_id":5,"caption":"' + ('a' * 1025) + '"}')
+    $res4 = Send-Tg '/__telegram/editMessageCaption' ('{"chat_id":"4242","message_id":5,"caption":"' + ('&amp;' * 1024) + '"}')
+    if ($res.Status -eq '400' -and $res2.Status -eq '400' -and $res3.Status -eq '400' -and $res4.Status -eq '200' -and
+        @(Get-TgEntries | Where-Object { $_.method -eq 'editMessageCaption' }).Count -eq ($n + 1)) { Pass 'Unterschrift: falsche message_id / leer / ueber 1024 sichtbare Zeichen -> 400; 1024 escapte Zeichen gehen durch' }
+    else { Fail "Unterschrift-Grenzen: $($res.Status)/$($res2.Status)/$($res3.Status)/$($res4.Status)" }
+
     $jr = @(Get-UnitJournal $Units.tg)
     if (@($jr | Where-Object { $_.Contains('test-fake-telegram-bot-token') }).Count -eq 0) { Pass 'Bot-Token nie im Journal' } else { Fail 'Bot-Token im Journal' }
     $h = $null

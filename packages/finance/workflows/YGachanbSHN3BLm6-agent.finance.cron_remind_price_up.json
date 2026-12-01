@@ -1,0 +1,321 @@
+{
+    "id":  "YGachanbSHN3BLm6",
+    "name":  "agent.finance.cron_remind_price_up",
+    "nodes":  [
+                  {
+                      "parameters":  {
+                                         "rule":  {
+                                                      "interval":  [
+                                                                       {
+                                                                           "field":  "cronExpression",
+                                                                           "expression":  "__CFG_SCHEDULE_REMIND_PRICE_UP__"
+                                                                       }
+                                                                   ]
+                                                  }
+                                     },
+                      "type":  "n8n-nodes-base.scheduleTrigger",
+                      "typeVersion":  1.3,
+                      "position":  [
+                                       -900,
+                                       0
+                                   ],
+                      "id":  "b42a66a0-6489-5d2c-899c-a1415b7eecad",
+                      "name":  "Schedule (cron from config)"
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "executeQuery",
+                                         "query":  "SELECT core.fn_package_active(\u0027finance\u0027) AND COALESCE(core.fn_config_get(\u0027finance\u0027,\u0027cron_enable\u0027,\u0027remind_price_up\u0027) = \u0027true\u0027, false) AS enabled",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.postgres",
+                      "typeVersion":  2.6,
+                      "position":  [
+                                       -720,
+                                       0
+                                   ],
+                      "id":  "356971e9-4446-5d21-b2e3-1af21fd67d10",
+                      "name":  "Cron enabled?",
+                      "credentials":  {
+                                          "postgres":  {
+                                                           "id":  "__CRED_POSTGRES_FINANCE_RW__",
+                                                           "name":  "Postgres finance_rw (read-write)"
+                                                       }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "cc3f5b1e-cacc-5d36-9f78-bdf8786272cd",
+                                                                                   "leftValue":  "={{ $json.enabled }}",
+                                                                                   "rightValue":  true,
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "equals"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       -540,
+                                       0
+                                   ],
+                      "id":  "91c15c7b-4810-5acf-adf5-768368c56d22",
+                      "name":  "Cron on?"
+                  },
+                  {
+                      "parameters":  {
+
+                                     },
+                      "type":  "n8n-nodes-base.noOp",
+                      "typeVersion":  1,
+                      "position":  [
+                                       -540,
+                                       200
+                                   ],
+                      "id":  "7bc52c08-8507-5f50-b75d-88f064d33ded",
+                      "name":  "Disabled"
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "executeQuery",
+                                         "query":  "WITH c AS MATERIALIZED (SELECT finance.fn_price_up_due(jsonb_build_object(\u0027footer_key\u0027, \u0027core.reminders.card_footer\u0027)) AS r) SELECT (c.r-\u003e\u0027items\u0027)::text AS items FROM c;",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.postgres",
+                      "typeVersion":  2.6,
+                      "position":  [
+                                       -360,
+                                       0
+                                   ],
+                      "id":  "352e7f8d-38cc-57ab-baa5-87be414da572",
+                      "name":  "Find due",
+                      "credentials":  {
+                                          "postgres":  {
+                                                           "id":  "__CRED_POSTGRES_FINANCE_RW__",
+                                                           "name":  "Postgres finance_rw (read-write)"
+                                                       }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "let list = [];\ntry { list = JSON.parse($input.first().json.items || \u0027[]\u0027); } catch (e) { list = []; }\nreturn (Array.isArray(list) ? list : []).filter((m) =\u003e m \u0026\u0026 m.chat_id).map((m) =\u003e ({ json: { chat_id: String(m.chat_id) } }));"
+                                     },
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       -180,
+                                       0
+                                   ],
+                      "id":  "56df2b90-ad29-5879-8f88-5a8cf96f414f",
+                      "name":  "Split chats"
+                  },
+                  {
+                      "parameters":  {
+                                         "workflowId":  {
+                                                            "__rl":  true,
+                                                            "value":  "valhVZaTzkBASO2J",
+                                                            "mode":  "list",
+                                                            "cachedResultUrl":  "/workflow/valhVZaTzkBASO2J",
+                                                            "cachedResultName":  "core.sub_send_chat_prompt"
+                                                        },
+                                         "workflowInputs":  {
+                                                                "mappingMode":  "defineBelow",
+                                                                "value":  {
+                                                                              "chat_id":  "={{ $json.chat_id }}",
+                                                                              "replied":  "false",
+                                                                              "run_started_at":  "",
+                                                                              "send_next":  "true",
+                                                                              "note_text":  "",
+                                                                              "choice_json":  "",
+                                                                              "agent":  ""
+                                                                          },
+                                                                "matchingColumns":  [
+
+                                                                                    ],
+                                                                "schema":  [
+
+                                                                           ],
+                                                                "attemptToConvertTypes":  false,
+                                                                "convertFieldsToString":  true
+                                                            },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.executeWorkflow",
+                      "typeVersion":  1.2,
+                      "position":  [
+                                       0,
+                                       0
+                                   ],
+                      "id":  "39dc6213-2899-5093-a913-ee2ce04f32e1",
+                      "name":  "Send prompt",
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
+                                         "content":  "## Ablauf\n**Preis gestiegen: eine regelmäßige Zahlung wurde teurer abgebucht (täglich, kein LLM)**\n\nTäglich (schedule.remind_price_up, im Erinnerungs-Fenster). finance.fn_price_up_due vergleicht per Kontoauszug gebuchte Termine je Konsum-Kette (Wechselpunkt, Schwellen finance.spending_price_*), wählt je Empfänger höchstens eine Meldung am Tag (größte Jahres-Mehrbelastung zuerst), prüft Erinnerung, Budget (Slot price_up) und legt die offene Frage an (Art price_up, Agent agent.finance). Ist der Chat beschäftigt (offene Frage, laufender Lauf), wird nichts gemerkt; morgen erneut.",
+                                         "height":  320,
+                                         "width":  520,
+                                         "color":  4
+                                     },
+                      "type":  "n8n-nodes-base.stickyNote",
+                      "typeVersion":  1,
+                      "position":  [
+                                       -920,
+                                       -420
+                                   ],
+                      "id":  "340974be-08df-590b-b56d-a4aaa9de3335",
+                      "name":  "Überblick"
+                  },
+                  {
+                      "parameters":  {
+                                         "content":  "## DB-Automatik\n**Offene Frage: dieselbe Mechanik wie im Gespräch**\n\nSend prompt ruft core.sub_send_chat_prompt (core:send_chat_prompt) mit send_next je Chat. Knöpfe q:\u003cid\u003e:\u003ckey\u003e; der Tipp läuft über core.fn_answer_chat_prompt an finance.fn_prompt_answer_price_up: [Ja, Betrag ändern] schreibt den neuen Betrag wie die Plan-Anpassung des Monats-Checks, [Nein, Betrag lassen] schreibt nichts (kein KI-Lauf). Ist der Chat beschäftigt, legt die Auswahl nichts an; eine einzelne offene Frage lässt die Meldung dahinter warten. Antwortet der Bot auf etwas anderes, verliert die Meldung ihre Knöpfe (on_reply supersede). Als Bild-Karte (card.picture, core.sub_send_chat_prompt) mit Knopf Als Text zeigen; Abschalten: Knopf am Bild (nur Owner) bzw. Fußzeile der Text-Fassung, /reminders, Schalter cron_enable.remind_price_up (Haushalt).",
+                                         "height":  300,
+                                         "width":  420,
+                                         "color":  4
+                                     },
+                      "type":  "n8n-nodes-base.stickyNote",
+                      "typeVersion":  1,
+                      "position":  [
+                                       -200,
+                                       -420
+                                   ],
+                      "id":  "3c4fc92e-ba29-5284-8b80-57971b30c7db",
+                      "name":  "Senden und Knöpfe"
+                  },
+                  {
+                      "parameters":  {
+                                         "workflowInputs":  {
+                                                                "values":  [
+                                                                               {
+                                                                                   "name":  "chat_id"
+                                                                               }
+                                                                           ]
+                                                            }
+                                     },
+                      "type":  "n8n-nodes-base.executeWorkflowTrigger",
+                      "typeVersion":  1.1,
+                      "position":  [
+                                       -900,
+                                       180
+                                   ],
+                      "id":  "34a0cc96-62fd-51d9-8185-18d85cb28979",
+                      "name":  "Test run"
+                  },
+                  {
+                      "parameters":  {
+                                         "content":  "## Test\n**Test-Startpunkt (nur Tests)**\n\nZweiter Einstieg mit denselben Kanten wie der Zeitplan: der Test-Eingang core.cron_run.test_harness (nur auf Test-Instanzen) startet diesen Cron damit sofort (cron_text_test). Im Betrieb ungenutzt; nur aus n8n selbst erreichbar. Gebaut von Build-Workflow (build_helpers.ps1).",
+                                         "height":  220,
+                                         "width":  300,
+                                         "color":  4
+                                     },
+                      "type":  "n8n-nodes-base.stickyNote",
+                      "typeVersion":  1,
+                      "position":  [
+                                       -940,
+                                       300
+                                   ],
+                      "id":  "48503318-08fd-5b86-b5bb-7d8840c84ac7",
+                      "name":  "Test run (Doc)"
+                  }
+              ],
+    "connections":  {
+                        "Schedule (cron from config)":  {
+                                                            "main":  [
+                                                                         [
+                                                                             {
+                                                                                 "index":  0,
+                                                                                 "node":  "Cron enabled?",
+                                                                                 "type":  "main"
+                                                                             }
+                                                                         ]
+                                                                     ]
+                                                        },
+                        "Cron enabled?":  {
+                                              "main":  [
+                                                           [
+                                                               {
+                                                                   "index":  0,
+                                                                   "node":  "Cron on?",
+                                                                   "type":  "main"
+                                                               }
+                                                           ]
+                                                       ]
+                                          },
+                        "Cron on?":  {
+                                         "main":  [
+                                                      [
+                                                          {
+                                                              "index":  0,
+                                                              "node":  "Find due",
+                                                              "type":  "main"
+                                                          }
+                                                      ],
+                                                      [
+                                                          {
+                                                              "index":  0,
+                                                              "node":  "Disabled",
+                                                              "type":  "main"
+                                                          }
+                                                      ]
+                                                  ]
+                                     },
+                        "Find due":  {
+                                         "main":  [
+                                                      [
+                                                          {
+                                                              "index":  0,
+                                                              "node":  "Split chats",
+                                                              "type":  "main"
+                                                          }
+                                                      ]
+                                                  ]
+                                     },
+                        "Split chats":  {
+                                            "main":  [
+                                                         [
+                                                             {
+                                                                 "index":  0,
+                                                                 "node":  "Send prompt",
+                                                                 "type":  "main"
+                                                             }
+                                                         ]
+                                                     ]
+                                        },
+                        "Test run":  {
+                                         "main":  [
+                                                      [
+                                                          {
+                                                              "index":  0,
+                                                              "node":  "Cron enabled?",
+                                                              "type":  "main"
+                                                          }
+                                                      ]
+                                                  ]
+                                     }
+                    },
+    "settings":  {
+                     "executionOrder":  "v1",
+                     "errorWorkflow":  "Nd3UVmUTzTLOBeba"
+                 }
+}

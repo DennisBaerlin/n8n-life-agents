@@ -1624,6 +1624,32 @@ CREATE TABLE IF NOT EXISTS finance.statement_seen_refs (
 CREATE INDEX IF NOT EXISTS idx_statement_seen_refs_statement ON finance.statement_seen_refs (statement_id);
 
 -- ============================================================
+-- PRICE UP NOTICES (Meldung "Preis gestiegen", Cron remind_price_up)
+-- Je gemeldeter Erhoehung eine Zeile: Wurzel der Kette (stabil ueber Split/Reopen) + neuer Betrag in Cent = der Gegenstand;
+-- der UNIQUE haelt eine Zeile je Erhoehung; ask_count zaehlt Erst-Meldung und Nachfragen (fn_price_up_due). Provenienz (Ausnahme (c)): alt/neu/Faelligkeit sind der
+-- Stand beim Melden, nicht nachrechenbar, wenn der Auszug spaeter storniert wird (die Meldung bleibt beantwortet).
+-- person_id ohne FK: wer gefragt wurde, bleibt Provenienz, auch wenn die Person spaeter aus dem Haushalt geht.
+-- status: asked (gemeldet, offen) | taken (neuer Betrag uebernommen) | wrong (laut Nutzer ein Fehler, nicht uebernommen).
+-- ============================================================
+CREATE TABLE IF NOT EXISTS finance.price_up_notices (
+    id               serial PRIMARY KEY,
+    root_id          int    NOT NULL REFERENCES finance.recurring_payments(id) ON DELETE CASCADE,
+    amount_cents     bigint NOT NULL CHECK (amount_cents > 0),
+    amount_old_cents bigint NOT NULL CHECK (amount_old_cents > 0),
+    due_date         date   NOT NULL,
+    person_id        text   NOT NULL CHECK (btrim(person_id) <> ''),
+    status           text   NOT NULL DEFAULT 'asked' CHECK (status IN ('asked', 'taken', 'wrong')),
+    asked_at         timestamptz NOT NULL DEFAULT now(),
+    ask_count        int    NOT NULL DEFAULT 1 CHECK (ask_count >= 1),
+    answered_at      timestamptz,
+    answered_by      text,
+    CONSTRAINT price_up_notices_subject_key UNIQUE (root_id, amount_cents),
+    CONSTRAINT price_up_notices_up_check    CHECK (amount_cents > amount_old_cents),
+    CONSTRAINT price_up_notices_answer_check CHECK ((status <> 'asked') = (answered_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_price_up_notices_person ON finance.price_up_notices (person_id, asked_at);
+
+-- ============================================================
 -- INTEREST SKIPS (Zins-Faelligkeits-Scheduler)
 -- Spiegel zu recurring_payment_skips, aber auf Konto-Ebene (Zinsgutschrift haengt am Konto,
 -- nicht an einer recurring_payments-Zeile). "gebucht" wird aus finance.transactions abgeleitet

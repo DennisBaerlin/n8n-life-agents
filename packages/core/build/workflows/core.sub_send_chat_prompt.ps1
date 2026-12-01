@@ -7,13 +7,15 @@
 # Knopf-Arm q: (note_text = Rueckfrage mit Eingabefeld, send_next = naechste Zeile des
 # Stapels ohne Modell-Lauf; die getippte Karte markiert core.sub_mark_tapped). Ausgang: { sent } (eine Karte oder Antwort mit Knoepfen ist rausgegangen).
 function Build-CoreSubSendChatPrompt {
+    # send_next: 'true' = faellige Frage senden, 'text' = die offene Frage ohne Bild erneut (Knopf Als Text zeigen, then:'text').
     $trig = Build-Trigger @('replied', 'run_started_at', 'send_next', 'note_text', 'choice_json', 'agent') @(-1100, 0)
 
     # core.fn_next_chat_prompt aendert den Zustand (queued -> open, Sweep) -> Schreib-Cred. Die Karte kommt aus core.fn_render_prompt
     # schon in der Sprache des Chats. Fehlt die fn oder scheitert sie -> onError continue: nichts gesendet, die Antwort davor kam.
     $read = Build-Pg 'Read prompt' @(-880, 0) `
-        ("=SELECT (CASE WHEN (`$1::jsonb)->>'send_next' = 'true' THEN core.fn_next_chat_prompt(jsonb_build_object('chat_id', (`$1::jsonb)->>'chat_id', " +
-         "'replied', (`$1::jsonb)->>'replied' = 'true', 'run_started_at', NULLIF((`$1::jsonb)->>'run_started_at', ''), 'agent', NULLIF((`$1::jsonb)->>'agent', ''))) ELSE jsonb_build_object('send', false) END)::text AS r;") `
+        ("=SELECT (CASE WHEN (`$1::jsonb)->>'send_next' IN ('true', 'text') THEN core.fn_next_chat_prompt(jsonb_build_object('chat_id', (`$1::jsonb)->>'chat_id', " +
+         "'replied', (`$1::jsonb)->>'replied' = 'true', 'run_started_at', NULLIF((`$1::jsonb)->>'run_started_at', ''), 'agent', NULLIF((`$1::jsonb)->>'agent', ''), " +
+         "'text_only', (`$1::jsonb)->>'send_next' = 'text')) ELSE jsonb_build_object('send', false) END)::text AS r;") `
         ([ordered]@{
             chat_id        = "String(`$('Start').first().json.chat_id || '')"
             replied        = "String(`$('Start').first().json.replied || '')"
@@ -40,11 +42,23 @@ let shape = rows.map((x) => x.length).join('+');
 if (rows.length && !['1', '2', '3', '1+1', '1+1+1'].includes(shape)) { rows = rows.flat().slice(0, 3).map((b) => [b]); shape = rows.map((x) => x.length).join('+'); }
 const buttons = rows.flat().map((b) => ({ text: String((b && b.text) || '?'), data: String((b && b.data) || '').slice(0, 64) }));
 const note = String(S.note_text || '').trim();
-const stale = (Array.isArray(r.stale) ? r.stale : []).filter((x) => x && x.message_id && x.card)
-  .map((x) => ({ message_id: String(x.message_id), html: C.html(x.card) }));
+// Veraltete Knoepfe: Text-Nachricht neu zeichnen, Foto ueber seine Bildunterschrift (photo, caption aus der DB).
+const stale = (Array.isArray(r.stale) ? r.stale : []).filter((x) => x && x.message_id && (x.photo ? x.caption : x.card))
+  .map((x) => ({ message_id: String(x.message_id), photo: !!x.photo, html: x.photo ? C.esc(String(x.caption)) : C.html(x.card) }));
+// Frage mit Bild (core.fn_render_prompt picture): Antwort-Knoepfe zu zweit je Reihe (Relay: hoechstens 4 Reihen zu 2), dazu
+// Als-Text-zeigen und ggf. Abschalten; passt das nicht, bleibt es bei der Text-Fassung.
+let pic = null;
+if (send && !ch && r.picture && r.picture.template && r.picture.data) {
+  const prow = [];
+  for (let i = 0; i < buttons.length; i += 2) prow.push(buttons.slice(i, i + 2));
+  const extra = (Array.isArray(r.picture.buttons_extra) ? r.picture.buttons_extra : []).filter((x) => Array.isArray(x) && x.length);
+  const rows2 = prow.concat(extra.map((x) => x.map((b) => ({ text: String(b.text || '?'), data: String(b.data || '').slice(0, 64) }))));
+  if (rows2.length <= 4) pic = { template: String(r.picture.template), lang: String(r.picture.lang || 'en'), data: r.picture.data,
+                                 caption: String(r.picture.caption || ''), rows: rows2 };
+}
 return { json: {
   chat_id: String(S.chat_id || ''), note_html: note ? C.esc(note) : '',
-  send: !!send, id: send ? send.id : null, html: send ? send.html : '', shape: send ? shape : '', buttons, stale
+  send: !!send, id: send ? send.id : null, html: send ? send.html : '', shape: send ? shape : '', buttons, stale, pic
 } };
 '@
     $build = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForEachItem'; jsCode = $buildJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
@@ -56,6 +70,32 @@ return { json: {
     $note = New-TelegramSendNode 'Send note' @(220, -120) "={{ $B.note_html }}" -ChatIdExpr $chat -NoEscape -ParseMode 'HTML' `
         -ForceReply -OnError 'continueRegularOutput'
     $ifSend = Build-If 'Send?' @(440, 0) "={{ $B.send === true }}" 'true' 'equals' 'boolean'
+    # Frage mit Bild: Einstellungen getrennt (fehlt ein Wert, scheitert nur dieser Knoten und die Frage kommt als Text), Malen mit
+    # Budget, geschuetztes Foto ueber das Relay; kein Bild, Gateway ohne Antwort oder sicher abgelehnt -> Text-Fassung, nie beides.
+    $ifPic = Build-If 'Picture?' @(560, -700) "={{ !!$B.pic }}" 'true' 'equals' 'boolean'
+    $cfg = Build-Pg 'Read cards config' @(700, -820) `
+        ("=SELECT core.fn_config_require('core', 'cards', 'theme') AS theme, " +
+         "core.fn_config_require('core', 'cards', 'paint_budget_ms') AS budget_ms;") ([ordered]@{}) -ContinueOnError
+    $paintJs = @'
+const R = $('Read cards config').first().json;
+const P = $('Build prompt').first().json.pic || {};
+let png = null;
+if (!R.error && R.theme && Number(R.budget_ms) > 0) {
+  try {
+    const res = await this.helpers.httpRequest({ method: 'POST', url: 'http://127.0.0.1:8085/render', timeout: Math.max(1, Math.round(Number(R.budget_ms))),
+      headers: { 'content-type': 'application/json' }, json: false, encoding: 'arraybuffer', returnFullResponse: true, ignoreHttpStatusErrors: true,
+      body: JSON.stringify({ template: P.template, theme: R.theme === 'dark' ? 'dark' : 'light', lang: P.lang || 'en', data: P.data }) });
+    if (res.statusCode === 200) png = Buffer.from(res.body).toString('base64');
+  } catch (e) { png = null; }
+}
+return [{ json: { png } }];
+'@
+    $paint = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForAllItems'; jsCode = $paintJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
+                         position = @(880, -820); id = (New-Id); name = 'Paint picture' }
+    $ifPainted = Build-If 'Painted?' @(1060, -820) '={{ !!$json.png }}' 'true' 'equals' 'boolean'
+    $photo = New-TelegramSendPhotoNode 'Send photo' @(1240, -900) -ChatIdJs "String($B.chat_id)" -PhotoJs '$json.png' `
+        -CaptionJs "$B.pic.caption" -ButtonsJs "$B.pic.rows"
+    $rejected = New-PhotoRejectedIf 'Photo rejected?' @(1420, -900)
     $shapes = @('1', '2', '3', '1+1', '1+1+1')
     $count = Build-Switch 'Buttons' @(660, -120) @($shapes | ForEach-Object {
         @{ Left = "={{ $B.shape === '$_' }}"; Type = 'boolean'; Op = 'equals'; Right = 'true'; OutputKey = ('s' + ($_ -replace '\+', '_')) }
@@ -71,18 +111,25 @@ return { json: {
         (New-TelegramSendNode 'Send card plain' @(880, 180) $text -ChatIdExpr $chat -NoEscape -ParseMode 'HTML')
     )
     foreach ($n in $sends) { $n['onError'] = 'continueRegularOutput' }
-    $record = Build-Pg 'Record message' @(1100, -120) '=SELECT core.fn_chat_prompt_sent($1::jsonb) AS r, NULLIF(($1::jsonb)->>''message_id'', '''') AS message_id;' `
-        ([ordered]@{ prompt_id = "String($B.id)"; message_id = "String(((`$json.result) || {}).message_id || '')" }) -ContinueOnError
+    # message_id: Text-Sends liefern result.message_id, das Relay-Foto body.result.message_id (fullResponse); photo merkt den Weg
+    # fuer spaetere Bearbeitungen (Bildunterschrift statt Text).
+    $record = Build-Pg 'Record message' @(1600, -120) '=SELECT core.fn_chat_prompt_sent($1::jsonb) AS r, NULLIF(($1::jsonb)->>''message_id'', '''') AS message_id;' `
+        ([ordered]@{ prompt_id = "String($B.id)"
+                     message_id = "String(((`$json.result) || {}).message_id || (((`$json.body) || {}).result || {}).message_id || '')"
+                     photo = "String(!!(`$json.body && `$json.statusCode))" }) -ContinueOnError
 
     # Alte Nachrichten, deren Knoepfe veraltet sind (die DB nennt sie mit ihrer Karte): ohne Knoepfe neu zeichnen. n8n kennt kein
     # editMessageReplyMarkup, Knoepfe entfernen geht nur mit Text.
     $ifStale = Build-If 'Stale?' @(1320, 0) "={{ ($B.stale || []).length > 0 }}" 'true' 'equals' 'boolean'
     $splitStale = [ordered]@{ parameters = [ordered]@{ jsCode = "return ($B.stale || []).map((x) => ({ json: x }));" }
                               type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1540, -120); id = (New-Id); name = 'Split stale' }
-    $clearStale = New-TelegramEditMessageNode 'Clear stale buttons' @(1760, -120) -ChatIdExpr $chat -MessageIdExpr '={{ $json.message_id }}' `
+    $ifStalePhoto = Build-If 'Stale photo?' @(1760, -120) '={{ $json.photo === true }}' 'true' 'equals' 'boolean'
+    $clearStaleCap = New-TelegramEditCaptionNode 'Clear stale photo buttons' @(1980, -200) -ChatIdJs "String($B.chat_id)" `
+        -MessageIdJs 'Number($json.message_id)' -CaptionHtmlJs '$json.html'
+    $clearStale = New-TelegramEditMessageNode 'Clear stale buttons' @(1980, -40) -ChatIdExpr $chat -MessageIdExpr '={{ $json.message_id }}' `
         -TextExpr '={{ $json.html }}'
     # sent = Telegram hat die Nachricht angenommen (message_id da), nicht nur geplant: sonst sendet der Orchestrator den festen Hinweis.
-    $result = Build-Set 'Result' @(1980, 0) @( ,@('sent', "={{ `$('Record message').isExecuted && !!((`$('Record message').first().json || {}).message_id) }}", 'boolean') )
+    $result = Build-Set 'Result' @(2200, 0) @( ,@('sent', "={{ `$('Record message').isExecuted && !!((`$('Record message').first().json || {}).message_id) }}", 'boolean') )
     $result['executeOnce'] = $true
 
     $sticky = Build-Sticky 'Überblick' @(-1140, -500) -Header 'Ablauf' 'Offene Frage: Karte senden' `
@@ -92,19 +139,32 @@ return { json: {
          'Die getippte Karte markiert der gemeinsame Knopf-Ausgang core.sub_mark_tapped (Orchestrator), nicht diese Stelle. Reihenfolge: Rückfrage „Was soll anders sein?“ mit Eingabefeld (ForceReply) -> neue Karte; die Knopf-Form (1 bis 3 in einer Reihe oder je einer pro Reihe) wählt den passenden Send-Knoten, weil die n8n-Tastatur feste Plätze hat -> Record message (core.fn_chat_prompt_sent merkt die Nachricht) -> Clear stale buttons: alte Nachrichten mit veralteten Knöpfen ohne Knöpfe neu zeichnen. ' +
          'Jeder Knoten onError continue: ein Fehler hier kostet nur die Karte, nie die Antwort davor. Result.sent sagt dem Orchestrator, ob etwas rausging (sonst sendet er bei leerer Berater-Antwort den festen Hinweis).') 420 620
 
-    $nodes = @($trig, $read, $build, $ifNote, $note, $ifSend, $count) + $sends + @($record, $ifStale, $splitStale, $clearStale, $result, $sticky)
+    $stickyPic = Build-Sticky 'Frage mit Bild' @(560, -1120) 'Bild statt Text, Text als Ersatz' `
+        ('Trägt die Karte ein Bild (card.picture, core.fn_render_prompt: Vorlage, gerenderte Daten, eine Zeile, Knöpfe Als Text zeigen und Abschalten): Read cards config -> Paint picture (Bild-Maler 127.0.0.1:8085, Budget cards.paint_budget_ms) -> Send photo (geschützt über das Telegram-Relay, Antwort-Knöpfe zu zweit je Reihe, höchstens 4 Reihen). ' +
+         'Kein Bild (Maler fehlt, Zeitlimit, Einstellung fehlt), keine Antwort des Gateways oder sicher abgelehnt (Photo rejected?) -> Buttons (Text-Fassung); ein unklarer Ausgang (5xx/504) sendet keinen Text, damit nie beides im Chat steht. ' +
+         'Record message merkt message_id und photo (core.fn_chat_prompt_sent): Knopf-Ausgang und veraltete Knöpfe nehmen dann die Bildunterschrift (Stale photo? -> Clear stale photo buttons, Relay editMessageCaption). Als Text zeigen (q:<id>:text) kommt mit send_next = text zurück (text_only): dieselbe offene Frage ohne Bild.') 420 420
+    $nodes = @($trig, $read, $build, $ifNote, $note, $ifSend, $ifPic, $cfg, $paint, $ifPainted, $photo, $rejected, $count) + $sends +
+        @($record, $ifStale, $splitStale, $ifStalePhoto, $clearStale, $clearStaleCap, $result, $sticky, $stickyPic)
     $conns = [ordered]@{
         'Start'            = @{ main = @( ,@( E 'Read prompt' ) ) }
         'Read prompt'      = @{ main = @( ,@( E 'Build prompt' ) ) }
         'Build prompt'     = @{ main = @( ,@( E 'Note?' ) ) }
         'Note?'            = @{ main = @( @( E 'Send note' ), @( E 'Send?' ) ) }
         'Send note'        = @{ main = @( ,@( E 'Send?' ) ) }
-        'Send?'            = @{ main = @( @( E 'Buttons' ), @( E 'Stale?' ) ) }
+        'Send?'            = @{ main = @( @( E 'Picture?' ), @( E 'Stale?' ) ) }
+        'Picture?'         = @{ main = @( @( E 'Read cards config' ), @( E 'Buttons' ) ) }
+        'Read cards config' = @{ main = @( ,@( E 'Paint picture' ) ) }
+        'Paint picture'    = @{ main = @( ,@( E 'Painted?' ) ) }
+        'Painted?'         = @{ main = @( @( E 'Send photo' ), @( E 'Buttons' ) ) }
+        'Send photo'       = @{ main = @( @( E 'Photo rejected?' ), @( E 'Buttons' ) ) }
+        'Photo rejected?'  = @{ main = @( @( E 'Buttons' ), @( E 'Record message' ) ) }
         'Buttons'          = @{ main = @( @( E 'Send card 1' ), @( E 'Send card 2' ), @( E 'Send card 3' ), @( E 'Send card 1+1' ), @( E 'Send card 1+1+1' ), @( E 'Send card plain' ) ) }
         'Record message'   = @{ main = @( ,@( E 'Stale?' ) ) }
         'Stale?'           = @{ main = @( @( E 'Split stale' ), @( E 'Result' ) ) }
-        'Split stale'      = @{ main = @( ,@( E 'Clear stale buttons' ) ) }
+        'Split stale'      = @{ main = @( ,@( E 'Stale photo?' ) ) }
+        'Stale photo?'     = @{ main = @( @( E 'Clear stale photo buttons' ), @( E 'Clear stale buttons' ) ) }
         'Clear stale buttons' = @{ main = @( ,@( E 'Result' ) ) }
+        'Clear stale photo buttons' = @{ main = @( ,@( E 'Result' ) ) }
     }
     foreach ($n in $sends) { $conns[$n.name] = @{ main = @( ,@( E 'Record message' ) ) } }
     return Build-Workflow 'core.sub_send_chat_prompt' $nodes $conns

@@ -327,6 +327,14 @@ BEGIN
     IF to_regprocedure('core.fn_proactive_claim(text,text,text)') IS NOT NULL THEN
         EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_proactive_claim(text,text,text) TO %I', v_rw);
     END IF;
+    -- Vorab-Pruefung ohne Merker (ein Paket-Cron fragt, bevor er eine offene Frage anlegt) und das Anlege-Fenster der
+    -- offenen Frage (agent.chat_prompts ist fuer enge Rollen gesperrt); nur an _rw.
+    IF to_regprocedure('core.fn_proactive_has_room(text,text)') IS NOT NULL THEN
+        EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_proactive_has_room(text,text) TO %I', v_rw);
+    END IF;
+    IF to_regprocedure('core.fn_queue_package_prompt(jsonb)') IS NOT NULL THEN
+        EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_queue_package_prompt(jsonb) TO %I', v_rw);
+    END IF;
     -- Installations-Anker (Paket-Cron unter _rw: "seit der Installation noch nie ..."), Muster fn_package_active.
     IF to_regprocedure('core.fn_package_installed_at(text)') IS NOT NULL THEN
         EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_package_installed_at(text) TO %I', v_rw);

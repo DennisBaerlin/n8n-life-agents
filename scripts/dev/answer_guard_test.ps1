@@ -4,7 +4,8 @@
 # Artifact/SendUserFile, ohne Befehl und mit Oeffnen in einem frueheren Zug (Gegenprobe) nicht. Regel 3: Warten angekuendigt oder
 # GitHub-Lauf aktiv (Attrappe) ohne lebende Hintergrund-Aufgabe der Session haelt an; mit lebender, auch aus frueherem Zug, nicht;
 # erledigte (Notification, TaskStop, abgelaufener Wecker) zaehlt nicht mehr; ein asynchron gestarteter Agent zaehlt auch ohne Flag.
-# Regel 4: echter Punkt unter "Wartet auf dich" ohne Karte/PushNotification im Zug haelt an, "nichts" nicht. Erfundene Protokolle, kein Netz.
+# Regel 4: echter Punkt unter "Wartet auf dich" ohne Karte/PushNotification im Zug haelt an, "nichts" nicht. Regel 5: sign_release oder
+# `lifeagents update` als Owner-Block oder unter "Wartet auf dich" haelt an, ein Bericht ueber eigenes Ausfuehren nicht. Erfundene Protokolle, kein Netz.
 # Usage: .\scripts\dev\answer_guard_test.ps1    Exit-Code = Anzahl Fehlschlaege.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -28,6 +29,15 @@ Assert 'Push-Sperre aufheben ohne Block: angehalten' ((Bad 'Dann set_no_push -Of
 Assert 'lifeagents-Befehl ohne Block: angehalten' ((Bad 'Auf dem Server lifeagents update starten.').Count -eq 1)
 Assert 'zwei Befehle, einer ohne Block: einer gemeldet' ((Bad "Erst:`n`n${f}powershell`n$cmd`n$f`n`nDann lifeagents update.").Count -eq 1)
 Assert 'ohne Befehl: frei' ((Bad 'Alles erledigt, die Tests sind gruen.').Count -eq 0)
+
+Write-Host '(5) Signieren und Live-Update macht die Leitung selbst'
+$sig = '.\scripts\sign_release.ps1 v0.52.0'
+$push = @(@{ Name = 'PushNotification'; Action = '' })
+Assert 'sign_release als Owner-Block: angehalten' (@(Bad "Bitte signieren:`n`n${f}powershell`n$sig`n$f" $push | Where-Object { $_ -match 'macht die Leitung selbst' }).Count -eq 1)
+Assert 'lifeagents update als Owner-Block: angehalten' (@(Bad "Am Server:`n`n${f}powershell`nlifeagents update`n$f" $push | Where-Object { $_ -match 'macht die Leitung selbst' }).Count -eq 1)
+Assert 'Update unter Wartet auf dich: angehalten' (@(Bad "Release ist raus.`nWartet auf dich: lifeagents update auf deinem System starten" $push | Where-Object { $_ -match 'macht die Leitung selbst' }).Count -eq 1)
+Assert 'Bericht ueber eigenes Signieren: frei' (@(Bad 'Ich habe sign_release.ps1 v0.52.0 -NoPassphrase ausgefuehrt und danach lifeagents update auf dem Server gestartet.' | Where-Object { $_ -match 'macht die Leitung selbst' }).Count -eq 0)
+Assert 'Wartet auf dich ohne Update: frei' (@(Bad 'Wartet auf dich: die Karte beantworten' $push | Where-Object { $_ -match 'macht die Leitung selbst' }).Count -eq 0)
 
 Write-Host '(2) Vorschau'
 $link = 'Vorschau: https://claude.ai/code/artifact/abc'

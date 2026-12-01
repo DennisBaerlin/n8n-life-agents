@@ -5,7 +5,9 @@
 # main oder einem Tag), muss eine Hintergrund-Aufgabe dieser Session leben, die den Zug wieder weckt; sonst steht die Arbeit,
 # bis der Owner nachfragt. (4) Steht unter "Wartet auf dich" ein echter Punkt (nicht "nichts"), schickt derselbe Zug eine Karte
 # (AskUserQuestion) oder PushNotification: Am Handy (Remote Control) loest reiner Text keine Benachrichtigung aus, die Frage bleibt
-# liegen. Abweichung nur mit Begruendung im Bericht.
+# liegen. (5) Release signieren und das Live-Update spielt die Leitung selbst (docs/reference/sessions.md *Stehende Freigaben*):
+# steht sign_release.ps1 oder `lifeagents update` in einem ```powershell-Block oder unter "Wartet auf dich", haelt der Zug an.
+# Abweichung nur mit Begruendung im Bericht.
 # Getrennt vom Hook (scripts/dev/answer_guard.ps1), damit scripts/dev/answer_guard_test.ps1 erfundene Protokolle prueft. Dot-sourcen.
 . (Join-Path $PSScriptRoot 'github_runs.ps1')
 
@@ -21,6 +23,8 @@ $script:AnswerOwnerWaitRx = '(?im)^\W*wartet auf dich\b.*$'
 $script:AnswerOwnerItemRx = '(?im)^\W*wartet auf dich\b[ \t:*_]*(.*)$((?:\r?\n[ \t]*(?:[-*]|\d+\.)[ \t]+.*)*)'
 $script:AnswerOwnerNoneRx = '^\W*(nichts|nix|keine?[ns]?)\b|^\W*$'
 $script:AnswerNotifyTools = @('AskUserQuestion', 'PushNotification')
+# Regel 5: Schritte, die die Leitung selbst macht und nie dem Owner zum Selbermachen gibt.
+$script:AnswerSelfStepRx = '(?i)(sign_release(\.ps1)?|\blifeagents\s+update\b)'
 # Laeufe, auf die die Leitung wartet: Integrationsstand, main, Release-Tags.
 $script:CiBranchRx = '^(integ/.+|main|v\d[\w.+-]*)$'
 
@@ -166,6 +170,11 @@ function Test-AnswerRules([string]$Answer, [object[]]$Tools, [object[]]$Live = @
         if (-not $shown.Count) { $out += "Vorschau '$($Matches[1])' genannt, aber in diesem Zug nicht geoeffnet: Artifact (action open) oder SendUserFile aufrufen, ein Link allein zeigt nichts." }
     }
     $item = [regex]::Match($Answer, $script:AnswerOwnerItemRx)
+    $ownerSteps = @($blocks) + @(if ($item.Success) { $item.Groups[1].Value + $item.Groups[2].Value })
+    $self = @($ownerSteps | Where-Object { $_ -match $script:AnswerSelfStepRx } | ForEach-Object { [regex]::Match($_, $script:AnswerSelfStepRx).Value } | Select-Object -Unique)
+    foreach ($s5 in $self) {
+        $out += "Owner-Schritt '$s5': Release signieren (Karte '<Tag> unterschreiben?', dann sign_release.ps1 <tag> -NoPassphrase) und das Live-Update (Sicherung, lifeagents update, doctor) macht die Leitung selbst (docs/reference/sessions.md *Stehende Freigaben*); nicht dem Owner als Befehl oder Aufgabe geben."
+    }
     if ($item.Success) {
         $what = ($item.Groups[1].Value + $item.Groups[2].Value).Trim()
         $notified = @($Tools | Where-Object { $script:AnswerNotifyTools -contains $_.Name })

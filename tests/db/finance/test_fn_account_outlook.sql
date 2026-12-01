@@ -71,6 +71,19 @@ BEGIN
                    AND a->'msg'->0->'params'->'per_day' = core.fn_ui_money(10, 'EUR')
                    AND a->'msg' @> jsonb_build_array(core.fn_ui_tpl('finance.advisor.account_coverage_default_buffer'))) THEN
     RAISE EXCEPTION 'FAIL advisor account_coverage nennt Alltag je Tag + Standard-Puffer: %', v_alerts; END IF;
+  -- Bild-Werte am Punkt: typisiert und aus demselben Outlook-Lauf wie der Satz (gleiche Tage, gleicher Tiefstand)
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_alerts) a WHERE a->>'metric_key' = 'account_coverage:' || v_giro
+                   AND (a->'picture_values'->>'short_date')::date = t + 3 AND (a->'picture_values'->>'min_date')::date = t + 9
+                   AND core.fn_ui_money((a->'picture_values'->>'min')::numeric, a->'picture_values'->>'currency') = a->'msg'->0->'params'->'min'
+                   AND (a->'picture_values'->>'default_buffer')::boolean
+                   AND a->'picture_values'->>'account_label' = finance.fn_account_label_of(v_giro)) THEN
+    RAISE EXCEPTION 'FAIL advisor account_coverage picture_values = Werte des Satzes: %', v_alerts; END IF;
+  -- Berater-Knopf „Was kann ich tun?“: typisierte Daten, solange das Konto knapp ist; unbekanntes Konto -> NULL
+  IF finance.fn_advisor_ask_data('account_short', v_giro::text, '111')->>'kind' IS DISTINCT FROM 'account_short'
+     OR (finance.fn_advisor_ask_data('account_short', v_giro::text, '111')->>'short_date')::date <> t + 3
+     OR finance.fn_advisor_ask_data('account_short', '999999', '111') IS NOT NULL
+     OR finance.fn_advisor_ask_data('account_short', 'x', '111') IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL ask_data account_short: %', finance.fn_advisor_ask_data('account_short', v_giro::text, '111'); END IF;
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_alerts) a WHERE a->>'metric_key' = 'account_coverage:' || v_tg) THEN
     RAISE EXCEPTION 'FAIL advisor: Konto ohne Auszug darf nicht gewarnt werden'; END IF;
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_alerts) a WHERE a->>'metric_key' = 'recurring_missing:' || v_handy) THEN

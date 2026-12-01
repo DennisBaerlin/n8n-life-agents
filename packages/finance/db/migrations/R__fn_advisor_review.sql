@@ -468,7 +468,7 @@ BEGIN
             'label',      'account_coverage',
             'value',      (r.o->>'min_projected')::numeric,
             'target',     (r.o->>'buffer')::numeric,
-            'drift',      (r.o->>'shortfall')::numeric,
+            'drift',      (r.o->>'shortfall')::numeric, 'picture_values', finance.fn_account_short_values(r.o),
             'msg',        jsonb_build_array(
                               core.fn_ui_tpl(CASE WHEN COALESCE(r.o->>'short_date', r.o->>'min_date') IS DISTINCT FROM r.o->>'min_date' THEN 'finance.advisor.account_coverage' ELSE 'finance.advisor.account_coverage_single' END, jsonb_build_object(
                                   'account', COALESCE(r.o->>'account_label', finance.fn_account_label_of((r.o->>'account_id')::int, r.o->>'account_name')),

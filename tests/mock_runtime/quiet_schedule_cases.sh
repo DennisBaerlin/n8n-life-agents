@@ -30,6 +30,9 @@ eq QS.schalter-fehlt-core-env-unveraendert 'INGRESS_ID_KEY=test-fake-ingress-key
 SCHEDULE_QUIET_DEFAULTS=1 qs_deploy
 eq QS.schalter-nur-standard-zeitplan-aus 'quiet=aus,armed=an,testrun=an,started=an' "$(qs_nodes)"
 eq QS.core-deploy-merkt-den-schalter 'SCHEDULE_QUIET_DEFAULTS=1' "$(grep '^SCHEDULE_QUIET_DEFAULTS=' "$ZL/dep/core.env" 2>/dev/null)"
+# Frische Installation danach ohne Schalter: nichts vom vorigen Lauf darf haengen bleiben (sonst waeren die Faelle unten wertlos).
+qs_deploy
+eq QS.kein-uebertrag-in-den-naechsten-lauf 'quiet=an,armed=an,testrun=an,started=an' "$(qs_nodes)"
 
 # Spaeterer CLI-Lauf (config set, Update): der Schalter steht nur noch in core.env.
 ZL_ENV_LINE='SCHEDULE_QUIET_DEFAULTS=1' qs_deploy

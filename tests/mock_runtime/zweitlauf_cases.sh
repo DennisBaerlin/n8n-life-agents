@@ -107,6 +107,9 @@ zl_deploy() (   # zl_deploy <anzahl-dateien> -> Anzahl jq-Starts; gepatchte Date
   # hand-injected: die Umgebung des Deploy-Schritts ist die Eingabe des Falls; geprueft werden Zahl der jq-Starts und die Dateien
   export PATH="$ZL/bin:$PATH" ZL_JQ_LOG="$ZL/jq.log" N8N_API_KEY=x REPO_ROOT="$r/repo" N8N_OWNER_ENV_FILE="$r/core.env" N8N_USER=n8n \
     N8N_ENV_FILE=/dev/null WF_DEPLOY_STATE_FILE="$ZL/state" LIFEAGENTS_DIR="$r" N8N_DB_NAME=n8n
+  # cases.sh ersetzt lifeagents_env_file vorher global durch eine feste Datei: hier wieder je Lauf core.env unter LIFEAGENTS_DIR (wie
+  # common.sh), sonst truege ein Lauf seinen Stand in den naechsten.
+  lifeagents_env_file() { printf '%s/%s.env' "$LIFEAGENTS_DIR" "$1"; }
   require_cmd() { :; }; require_su_tools() { :; }; n8n_bin_path() { printf /bin/true; }; _wf_noncore_agents() { :; }
   _list_existing_creds() { printf '[]'; }; _build_cred_remap() { printf '{}'; }; _resolve_owner_chat_id() { printf 4242; }
   _schedule_placeholder_map() { local none='{}'; printf '%s' "${ZL_SCHED_MAP:-$none}"; }; _hitl_chat_approval() { _HITL_CHAT_APPROVAL_VAL=false; }

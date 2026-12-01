@@ -39,11 +39,14 @@
 # der Deploy mit Klartext ab (nie ein Platzhalter als Cron).
 #
 # Liest Globals: REPO_ROOT, N8N_URL, N8N_API_KEY, N8N_USER, N8N_ENV_FILE, N8N_DB_NAME, OWNER_CHAT_ID (optional),
+#   SCHEDULE_QUIET_DEFAULTS (optional, quiet_schedules.sh),
 #   WF_INDEX_FILE/WF_LIVE_FILE (optional: provision.sh liest Dateien und Live-Versionen einmal je Lauf statt je Scope).
 # Nutzt (gesourcte Geschwister): _list_existing_creds/_cred_host_placeholder_names/_cred_pkg_placeholder_names
 #   (inject_credentials.sh), wf_index_rows (seed_data.sh: Kennzahlen aller Workflow-Dateien aus einem jq-Lauf).
 
 DB_SUPERUSER="${DB_SUPERUSER:-postgres}"
+# shellcheck source=quiet_schedules.sh
+. "$(dirname "${BASH_SOURCE[0]}")/quiet_schedules.sh"
 
 # activate_inactive_workflows — nach dem Bundle-Loop (provision.sh): Workflows, deren Aktivierung im
 #   Core-Pass an n8ns Sub-Workflow-Validierung scheiterte ("Workflow activation failed sub-workflow
@@ -472,6 +475,8 @@ deploy_workflows() {
 
   local cfg_map; cfg_map="$(_schedule_placeholder_map)"
   printf '%s' "$cfg_map" | jq -e 'type == "object"' >/dev/null 2>&1 || cfg_map='{}'
+  local quiet; quiet="$(_quiet_schedule_placeholders "$scope")" \
+    || die "SCHEDULE_QUIET_DEFAULTS=1: die stillen Zeitpläne sind aus core.config nicht lesbar — nichts eingespielt."
   # Geheime Telegram-Eingangs-ids je Instanz: secret_token <workflowId>_<nodeId> und Route <webhookId>/webhook stehen im Repo ->
   # id + webhookId jedes telegramTrigger aus INGRESS_ID_KEY (core.env, bootstrap_owner._ensure_ingress_id_key). Ohne Schluessel:
   # Abbruch beim ersten Trigger-Workflow, nie ein Rueckfall auf die oeffentlichen ids.
@@ -530,9 +535,9 @@ deploy_workflows() {
   # Umgebung, nie im argv (/proc/<pid>/cmdline ist fuer jeden lesbar, environ nicht).
   local ctx; ctx="$(_wf_deploy_context)"
   mkdir -p "$staging/.fp"
-  if ! WF_ING_MAPS="$ing_maps" WF_APP_PATH="$app_path" jq -r --argjson map "$remap_json" --argjson cfg "$cfg_map" --argjson hitl "$hitl_chat" --argjson opt "$opt_creds" '
+  if ! WF_ING_MAPS="$ing_maps" WF_APP_PATH="$app_path" jq -r --argjson map "$remap_json" --argjson cfg "$cfg_map" --argjson hitl "$hitl_chat" --argjson opt "$opt_creds" --argjson quiet "$quiet" "$_QUIET_TIMERS_JQ"'
       (input_filename | sub("^.*/"; "")) as $base | (($ENV.WF_ING_MAPS | fromjson)[$base] // {}) as $ing | $ENV.WF_APP_PATH as $app
-      | ("\u001e" + $base), (walk(
+      | quiet_timers | ("\u001e" + $base), (walk(
           if (type == "object") and (has("credentials")) and ((.credentials | type) == "object")
           then (.credentials |= (map_values(
                  if (type == "object") and (.id != null) and ($map[.id] != null)

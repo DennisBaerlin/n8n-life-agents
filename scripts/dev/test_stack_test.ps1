@@ -76,15 +76,15 @@ Assert-That ($lines -contains 'TELEGRAM_BOT_TOKEN=1:invented') 'gesetzter TEST_*
 Assert-That (-not ($lines -match '^GOOGLE_API_KEY=') -and -not ($lines -match 'UNRELATED')) 'leere und fremde Werte fehlen'
 Assert-That ($lines -contains 'LIFEAGENTS_HITL_CHAT_APPROVAL=true' -and $lines -contains 'LIFEAGENTS_DEPLOY_FULL=1' -and $lines -contains 'LLM_GATEWAY_SERIAL_TOOLS=0') 'Schalter als Zeilen'
 $plain = @((ConvertTo-TestStackExtra -Map $map -Values @{}) -split "`n" | Where-Object { $_ })
-$want = @('TEST_HARNESS_HEADER=X-Test-Auth', 'LIFEAGENTS_HITL_CHAT_APPROVAL=false', 'LIFEAGENTS_DEPLOY_FULL=0', 'LLM_GATEWAY_KEEPALIVE_HOURS=0', 'BOT_PROFILE_PHOTO=0', 'TELEGRAM_WEBHOOK_TAKEOVER=1', 'CRON_DISABLE=refresh_fx_rates')
+$want = @('TEST_HARNESS_HEADER=X-Test-Auth', 'LIFEAGENTS_HITL_CHAT_APPROVAL=false', 'LIFEAGENTS_DEPLOY_FULL=0', 'LLM_GATEWAY_KEEPALIVE_HOURS=0', 'BOT_PROFILE_PHOTO=0', 'TELEGRAM_WEBHOOK_TAKEOVER=1', 'CRON_DISABLE=refresh_fx_rates backup_telegram_copy', 'SCHEDULE_QUIET_DEFAULTS=1')
 Assert-That (($plain -join '|') -eq ($want -join '|')) 'ohne Werte nur die Test-Schalter mit ihren Vorgaben, in fester Reihenfolge'
 
 # --- Eine Adresse fuer TEST_*-Zuordnung und Test-Schalter: der Bootstrap ruft scripts/lib/test_install_env.ps1 --------------
 $sw = Get-TestDevSwitches -HitlChatApproval -FullDeploy -SerialTools '1'
-Assert-That ((@($sw.Keys) -join ',') -eq 'TEST_HARNESS_HEADER,LIFEAGENTS_HITL_CHAT_APPROVAL,LIFEAGENTS_DEPLOY_FULL,LLM_GATEWAY_KEEPALIVE_HOURS,LLM_GATEWAY_SERIAL_TOOLS,BOT_PROFILE_PHOTO,TELEGRAM_WEBHOOK_TAKEOVER,CRON_DISABLE') 'Test-Schalter: feste Reihenfolge, SerialTools nur wenn gesetzt'
+Assert-That ((@($sw.Keys) -join ',') -eq 'TEST_HARNESS_HEADER,LIFEAGENTS_HITL_CHAT_APPROVAL,LIFEAGENTS_DEPLOY_FULL,LLM_GATEWAY_KEEPALIVE_HOURS,LLM_GATEWAY_SERIAL_TOOLS,BOT_PROFILE_PHOTO,TELEGRAM_WEBHOOK_TAKEOVER,CRON_DISABLE,SCHEDULE_QUIET_DEFAULTS') 'Test-Schalter: feste Reihenfolge, SerialTools nur wenn gesetzt'
 Assert-That ($sw['LIFEAGENTS_HITL_CHAT_APPROVAL'] -eq 'true' -and $sw['LIFEAGENTS_DEPLOY_FULL'] -eq '1' -and $sw['LLM_GATEWAY_SERIAL_TOOLS'] -eq '1') 'Schalter-Werte aus den Parametern'
 # CRON_DISABLE nennt nur cron_enable-Schluessel, die genau ein Manifest deklariert: ein umbenannter Schluessel liesse den UPDATE des Seeds
-# still ins Leere laufen, und die Test-Installationen holten wieder echte Kurse.
+# still ins Leere laufen, und die Test-Installationen holten wieder echte Kurse oder schickten die Sicherungs-Kopie in den Chat.
 foreach ($k in @(([string]$sw['CRON_DISABLE']) -split '[ ,]+' | Where-Object { $_ })) {
     $owners = @(Get-ChildItem (Join-Path $repo 'packages') -Directory | Where-Object {
         $m = Join-Path $_.FullName 'manifest.json'
@@ -99,6 +99,18 @@ $js = [System.IO.File]::ReadAllText((Join-Path $repo 'tests\wizard\render_ci_ans
 Assert-That ($js -notmatch 'X-Test-Auth|TELEGRAM_WEBHOOK_TAKEOVER') 'render_ci_answers.js haelt keine eigene Kopie der Test-Schalter'
 Assert-That (Test-Throws { ConvertTo-TestStackExtra -Map $map -Values @{} -SerialTools '2' }) 'SerialTools nur 0 oder 1'
 Assert-That (Test-Throws { ConvertTo-TestStackExtra -Map $map -Values @{ TEST_TELEGRAM_BOT_TOKEN = "a`nB=1" } }) 'Zeilenumbruch im Wert = Abbruch'
+
+# --- Zeitgeber-Waechter (infra_test): welcher Knoten im Verbund von selbst feuern wuerde --------------------------------------
+$schedNode = { param($name, $expr, $off) [pscustomobject]@{ name = $name; type = 'n8n-nodes-base.scheduleTrigger'; disabled = $off; parameters = [pscustomobject]@{ rule = [pscustomobject]@{ interval = @([pscustomobject]@{ field = 'cronExpression'; expression = $expr }) } } } }
+$live = @(
+    [pscustomobject]@{ name = 'still'; active = $true; nodes = @((& $schedNode 'a' '10 10 * * *' $true), [pscustomobject]@{ name = 'Test run'; type = 'n8n-nodes-base.executeWorkflowTrigger' }) }
+    [pscustomobject]@{ name = 'laut'; active = $true; nodes = @(& $schedNode 'b' '10 10 * * *' $null) }
+    [pscustomobject]@{ name = 'scharf'; active = $true; nodes = @(& $schedNode 'c' '* * * * *' $false) }
+    [pscustomobject]@{ name = 'aus'; active = $false; nodes = @(& $schedNode 'd' '5 10 1 * *' $false) }
+)
+$leaks = @(Get-TestStackScheduleLeaks -Workflows $live -Armed @('* * * * *'))
+Assert-That ($leaks.Count -eq 1 -and $leaks[0] -eq 'laut :: b (10 10 * * *)') "Zeitgeber-Waechter: nur der eingeschaltete mit Standard-Zeitplan in einem aktiven Workflow ($($leaks -join '; '))"
+Assert-That (@(Get-TestStackScheduleLeaks -Workflows $live).Count -eq 2) 'Zeitgeber-Waechter: ohne gezielt scharf gestellten Plan zaehlt auch der'
 
 # --- Abbau-Abgleich: nur Eigenes darf fehlen -----------------------------------------------------------------------------
 # Eigen = Container mit dem Install-Etikett (vom Aufrufer gelesen) + Volumes <p>_* / <p>snap_* + Abbild <p>-master:wt; andere

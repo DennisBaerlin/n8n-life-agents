@@ -69,9 +69,8 @@ BEGIN
             'value', core.fn_ui_money(v_min, v_cur),
             'note', core.fn_ui_tpl('finance.account_short.row_funding_note', '{}'::jsonb),
             'detail', core.fn_ui_tpl('finance.account_short.row_funding_detail', '{}'::jsonb),
-            -- ein Sparkonto hat keinen Puffer: ohne Minus heisst die Marke "reicht nicht"
-            'flag', CASE WHEN v_min < 0 THEN v_flag
-                         ELSE jsonb_build_object('text', core.fn_ui_tpl('finance.account_short.flag_funding', '{}'::jsonb), 'tone', 'warn') END));
+            -- ein Sparkonto hat keinen Puffer: Marke nur bei Minus (sonst sagte sie dasselbe wie der Titel)
+            'flag', CASE WHEN v_min < 0 THEN v_flag END));
         v_cap := jsonb_build_object('key', 'finance.hint.funding_runs_out',
                      'params', jsonb_build_object('account', v_acct, 'date', core.fn_ui_date((p_v->>'runs_out_on')::date)));
     ELSIF COALESCE((p_v->>'has_history')::boolean, true) IS FALSE THEN

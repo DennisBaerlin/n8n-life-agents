@@ -11,8 +11,9 @@
 --       kein Merker, kein Budget, morgen erneut. Die Uebrigen kommen an den Folgetagen (kein Stau).
 --   Eingabe p: {footer_key (Katalog-Key der Fusszeile, aus dem Cron-Workflow)}.
 --   Rueckgabe {ok:true, items:[{chat_id, prompt_id, person_id, notice_id}]}.
---   Familie: fn_price_up_card(p_item jsonb, p_footer text) = Karten-Spezifikation + zwei Knoepfe [neuen Preis uebernehmen]
---   [ist ein Fehler] (Satz finance.price_up.ask, beim Jahres-Takt ask_year ohne Jahreswert); Werte typisiert (core.fn_ui_money), gerendert beim Senden in der Sprache des Empfaengers.
+--   Familie: fn_price_up_card(p_item jsonb, p_footer text) = Karten-Spezifikation + zwei Knoepfe [Ja, Betrag aendern]
+--   [Nein, Betrag lassen] (Satz finance.price_up.ask, beim Jahres-Takt ask_year ohne Jahreswert; Haushalts- oder Kinderkonto: Name mit
+--   Konto, Baustein finance.price_up.name_on_account); Werte typisiert (core.fn_ui_money), gerendert beim Senden in der Sprache des Empfaengers.
 --   Familie: fn_price_up_per_key(per) = Katalog-Key des Takt-Bausteins (finance.price_up.per_*), auch fuer die Antwort-Zeilen.
 --   Tests: tests/db/finance/test_fn_price_up_due.sql
 -- ============================================================
@@ -37,7 +38,10 @@ AS $$
             jsonb_build_array(jsonb_build_object('kind', 'text',
                 'key', CASE WHEN p_item->>'per' = 'year' THEN 'finance.price_up.ask_year' ELSE 'finance.price_up.ask' END,
                 'params', jsonb_build_object(
-                    'name', p_item->>'name',
+                    'name', CASE WHEN (p_item->>'shared')::boolean
+                                 THEN core.fn_ui_tpl('finance.price_up.name_on_account',
+                                          jsonb_build_object('name', p_item->>'name', 'account', p_item->>'account_name'))
+                                 ELSE to_jsonb(p_item->>'name') END,
                     'new', core.fn_ui_money((p_item->>'amount_new')::numeric, p_item->>'currency'),
                     'old', core.fn_ui_money((p_item->>'amount_old')::numeric, p_item->>'currency'),
                     'diff', core.fn_ui_money((p_item->>'diff')::numeric, p_item->>'currency'),

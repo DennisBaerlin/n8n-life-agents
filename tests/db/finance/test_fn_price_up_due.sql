@@ -94,11 +94,23 @@ BEGIN
   IF jsonb_array_length(v_res->'items') <> 1
      OR (SELECT ask_count FROM finance.price_up_notices WHERE root_id = r_a) <> 2 THEN
     RAISE EXCEPTION 'FAIL [6 Nachfrage]: % / %', v_res, (SELECT jsonb_agg(to_jsonb(n)) FROM finance.price_up_notices n); END IF;
-  -- (7) Karte: Jahres-Takt nimmt den Satz ohne Jahreswert (Mehrbetrag = Jahreswert), andere Takte den mit; Payload traegt label
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES ('finance.price_up.ask', 'de', 'A {name} B', 'finance'),
+    ('finance.price_up.name_on_account', 'de', '{name} vom Konto {account}', 'finance')
+  ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
+  -- (7) Karte: Jahres-Takt nimmt den Satz ohne Jahreswert (Mehrbetrag = Jahreswert), andere Takte den mit; Haushalts-/Kinderkonto:
+  -- Name mit Konto (Baustein), sonst nur der Name; Payload traegt label
   IF (finance.fn_price_up_card(jsonb_build_object('per', 'year', 'name', 'x', 'currency', 'EUR', 'amount_new', 2, 'amount_old', 1,
         'diff', 1, 'annual', 1), NULL)->'card'->'lines'->0->>'key') <> 'finance.price_up.ask_year'
      OR (finance.fn_price_up_card(jsonb_build_object('per', 'month', 'name', 'x', 'currency', 'EUR', 'amount_new', 2, 'amount_old', 1,
         'diff', 1, 'annual', 12), NULL)->'card'->'lines'->0->>'key') <> 'finance.price_up.ask'
+     OR (finance.fn_price_up_card(jsonb_build_object('per', 'month', 'name', 'x', 'currency', 'EUR', 'amount_new', 2, 'amount_old', 1,
+        'diff', 1, 'annual', 12, 'shared', true, 'account_name', 'Haushaltskonto'), NULL)->'card'->'lines'->0->'params'->'name')
+        IS DISTINCT FROM core.fn_ui_tpl('finance.price_up.name_on_account', jsonb_build_object('name', 'x', 'account', 'Haushaltskonto'))
+     OR (finance.fn_price_up_card(jsonb_build_object('per', 'month', 'name', 'x', 'currency', 'EUR', 'amount_new', 2, 'amount_old', 1,
+        'diff', 1, 'annual', 12, 'shared', false, 'account_name', 'Mein Konto'), NULL)->'card'->'lines'->0->'params'->>'name') <> 'x'
+     OR position('Haushaltskonto' IN core.fn_ui_text('finance.price_up.ask', 'de', (finance.fn_price_up_card(jsonb_build_object('per', 'month',
+        'name', 'x', 'currency', 'EUR', 'amount_new', 2, 'amount_old', 1, 'diff', 1, 'annual', 12, 'shared', true,
+        'account_name', 'Haushaltskonto'), NULL)->'card'->'lines'->0->'params'))) = 0
      OR (SELECT payload->>'label' FROM agent.chat_prompts WHERE chat_id = '7601' AND kind = 'price_up' ORDER BY id DESC LIMIT 1) IS NULL THEN
     RAISE EXCEPTION 'FAIL [7 Karte]'; END IF;
   RAISE NOTICE 'PASS fn_price_up_due [busy, aus, eine je Tag, groesste zuerst, ohne Chat, zweiter Lauf, Folgetag, Nachfrage, Karte]';

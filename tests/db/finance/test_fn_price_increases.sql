@@ -2,7 +2,7 @@
 -- finance.fn_price_increases: faellige Preiserhoehungen aus per Kontoauszug gebuchten Terminen einer Konsum-Kette
 -- (erster hoeherer Termin genuegt; Schwellen spending_price_pct/_abs; schwankende Reihe nie; selbst eingetragener Betrag
 -- nie; aelter als spending_price_max_age_days nie; schon gemeldet nie; Hand-Buchungen zaehlen nicht; Kredit/Uebertrag/
--- Einnahme nie; Kette ueber Split per Wurzel; Haushalts-Konto -> Owner; Jahreswert der Differenz). Erfundene Werte.
+-- Einnahme nie; Kette ueber Split per Wurzel; Haushalts-Konto -> Owner; Jahreswert der Differenz; shared + account_name fuer Haushalts-/Kinderkonto). Erfundene Werte.
 BEGIN;
 INSERT INTO agent.persons (person_id, full_name, role) VALUES ('__t_pu_own__', 'Erika Mustermann', 'owner'),
   ('__t_pu_mem__', 'Max Mustermann', 'partner'), ('__t_pu_kid__', 'Mia Mustermann', 'child')
@@ -110,7 +110,8 @@ BEGIN
   IF v_it IS NULL OR (v_it->>'amount_old')::numeric <> 29.90 OR (v_it->>'amount_new')::numeric <> 34.90
      OR (v_it->>'diff')::numeric <> 5.00 OR (v_it->>'annual')::numeric <> 60.00 OR v_it->>'per' <> 'month'
      OR (v_it->>'due_date')::date <> t - 60 OR v_it->>'recipient_person_id' IS DISTINCT FROM v_owner
-     OR v_it->>'currency' <> 'EUR' OR (v_it->>'account_id')::int <> v_acc THEN
+     OR v_it->>'currency' <> 'EUR' OR (v_it->>'account_id')::int <> v_acc
+     OR v_it->>'account_name' <> '__t_pu_giro__' OR (v_it->>'shared')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION 'FAIL [Fitness]: %', v_it; END IF;
   SELECT i INTO v_it FROM jsonb_array_elements(v_res->'items') i WHERE (i->>'root_id')::int = r_year;
   IF v_it IS NULL OR (v_it->>'annual')::numeric <> 12.00 OR v_it->>'per' <> 'year' THEN
@@ -141,13 +142,15 @@ BEGIN
   UPDATE finance.accounts SET owner_person_id = '__t_pu_mem__' WHERE id = v_acc;
   v_res := finance.fn_price_increases('{}'::jsonb);
   IF (SELECT i->>'recipient_person_id' FROM jsonb_array_elements(v_res->'items') i WHERE (i->>'root_id')::int = r_year)
-     IS DISTINCT FROM '__t_pu_mem__' THEN
+     IS DISTINCT FROM '__t_pu_mem__'
+     OR (SELECT (i->>'shared')::boolean FROM jsonb_array_elements(v_res->'items') i WHERE (i->>'root_id')::int = r_year) IS NOT FALSE THEN
     RAISE EXCEPTION 'FAIL [Mitglied Empfaenger]: %', v_res; END IF;
   UPDATE finance.accounts SET owner_person_id = '__t_pu_kid__' WHERE id = v_acc;
   v_res := finance.fn_price_increases('{}'::jsonb);
   IF (SELECT i->>'recipient_person_id' FROM jsonb_array_elements(v_res->'items') i WHERE (i->>'root_id')::int = r_year)
-     IS DISTINCT FROM v_owner THEN
+     IS DISTINCT FROM v_owner
+     OR (SELECT (i->>'shared')::boolean FROM jsonb_array_elements(v_res->'items') i WHERE (i->>'root_id')::int = r_year) IS NOT TRUE THEN
     RAISE EXCEPTION 'FAIL [Kinder-Konto -> Owner]: %', v_res; END IF;
-  RAISE NOTICE 'PASS fn_price_increases [Wechselpunkt, Schwellen, schwankend, Rabatt-Monat, fruehere Stufe, beendet, Hand, Einnahme, Jahr, selbst eingetragen, alt, gemeldet/Nachfrage, Empfaenger, Reihenfolge]';
+  RAISE NOTICE 'PASS fn_price_increases [Wechselpunkt, Schwellen, schwankend, Rabatt-Monat, fruehere Stufe, beendet, Hand, Einnahme, Jahr, selbst eingetragen, alt, gemeldet/Nachfrage, Empfaenger, Konto-Angabe, Reihenfolge]';
 END $$;
 ROLLBACK;

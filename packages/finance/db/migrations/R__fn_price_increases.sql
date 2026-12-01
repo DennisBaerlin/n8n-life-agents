@@ -19,7 +19,7 @@
 --   (Textbaustein "im Monat" usw.; term = anderer Takt, "je Abbuchung").
 --   Eingabe p: {} (reserviert; Stichtag ist heute).
 --   Rueckgabe {ok:true, items:[{root_id, head_id, account_id, currency, name, amount_old, amount_new, diff, annual, per,
---   due_date, recipient_person_id}]} nach Jahreswert in EUR absteigend.
+--   due_date, account_name, shared (Haushalts- oder Kinderkonto), recipient_person_id}]} nach Jahreswert in EUR absteigend.
 --   Tests: tests/db/finance/test_fn_price_increases.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_price_increases(p jsonb DEFAULT '{}'::jsonb)
@@ -71,7 +71,7 @@ BEGIN
          GROUP BY c.head, c.a1, c.k
     ), cand AS (
         SELECT pr.*, rp.name, rp.account_id, rp.schedule_unit, rp.schedule_interval, rp.schedule_days_of_month,
-               a.currency, a.owner_person_id,
+               a.currency, a.owner_person_id, a.name AS account_name,
                (SELECT r2.id FROM finance.recurring_payments r2
                  WHERE r2.id IN (SELECT mb.member FROM members mb WHERE mb.head = pr.head) AND r2.predecessor_id IS NULL
                  ORDER BY r2.id LIMIT 1) AS root
@@ -107,6 +107,10 @@ BEGIN
                                WHEN c.schedule_unit = 'week' AND c.schedule_interval = 1 THEN 'week'
                                ELSE 'term' END,
                    'due_date', c.due1,
+                   -- Haushalts- oder Kinderkonto: die Meldung geht an den Owner und nennt das Konto
+                   'account_name', c.account_name,
+                   'shared', (c.owner_person_id IS NULL OR EXISTS (SELECT 1 FROM core.fn_household_persons() hp
+                                                                    WHERE hp.person_id = c.owner_person_id AND hp.role = 'child')),
                    'recipient_person_id',
                        CASE WHEN c.owner_person_id IS NULL
                                  OR EXISTS (SELECT 1 FROM core.fn_household_persons() hp

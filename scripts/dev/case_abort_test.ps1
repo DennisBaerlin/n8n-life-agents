@@ -13,6 +13,9 @@ $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 $lib = Join-Path $repo 'scripts\dev\test_n8n_state.ps1'
 $sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ("case_abort_" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $sandbox | Out-Null
+# Eigener Sperr-Ordner (erben die Kindprozesse): Send-HarnessRequest nimmt die Substrat-Sperre auf N8NTEST_CONTAINER, im echten
+# Ordner blockiert sie parallele Commit-Haken mit demselben Container (case_teardown_test).
+$env:TEST_CONTAINER_LOCK_DIR = Join-Path $sandbox 'locks'
 $driver = Join-Path $sandbox 'driver.ps1'
 
 # Wegwerf-Treiber: drei Faelle, Verhalten des zweiten per -Mode. Zaehlen, try/catch und Schlusszeile wie in den echten Treibern.

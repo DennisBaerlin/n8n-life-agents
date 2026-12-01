@@ -8,6 +8,10 @@
 $ErrorActionPreference = 'Stop'
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 . (Join-Path $PSScriptRoot 'test_n8n_state.ps1')
+# Eigener Sperr-Ordner: Invoke-TestCaseSetup nimmt die Substrat-Sperre auf N8NTEST_CONTAINER, im echten Ordner blockiert sie
+# parallele Commit-Haken mit demselben Container (case_abort_test).
+$lockDir = Join-Path ([System.IO.Path]::GetTempPath()) ('ctd_lock_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$env:TEST_CONTAINER_LOCK_DIR = $lockDir
 $failed = 0
 function Assert-That([bool]$Cond, [string]$Name) {
     if ($Cond) { Write-Host "  [PASS] $Name" -ForegroundColor Green } else { Write-Host "  [FAIL] $Name" -ForegroundColor Red; $script:failed++ }
@@ -77,6 +81,11 @@ foreach ($rel in $drivers.Keys) {
     $t = [System.IO.File]::ReadAllText((Join-Path $repo $rel), $utf8)
     Assert-That ($t -match 'Invoke-TestCaseSetup[^\r\n]*-Precondition') "$rel reicht precondition_sql an das setup durch"
 }
+
+if (-not (Test-TestInteractiveHost)) {   # im interaktiven Terminal nimmt Enter-TestContainerLock keine Sperre
+    Assert-That (Test-Path -Path (Join-Path $lockDir '*.lock')) 'Sperre liegt im eigenen Ordner, nicht im echten'
+}
+Remove-Item -LiteralPath $lockDir -Recurse -Force -ErrorAction SilentlyContinue
 
 if ($failed -eq 0) { Write-Host "case_teardown_test: alles gruen." -ForegroundColor Green } else { Write-Host "case_teardown_test: $failed Fehler." -ForegroundColor Red }
 exit $failed

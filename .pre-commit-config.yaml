@@ -1116,7 +1116,7 @@ repos:
         files: ^scripts/(dev/pwsh_traps_test|lib/(gate_timing|session_watch|git_sandbox|native_process))\.ps1$
       - id: docker-cleanup-test
         priority: 10
-        name: docker_cleanup_test (docker_cleanup selects only own stopped containers, anonymous volumes, own dangling images; WhatIf deletes nothing)
+        name: docker_cleanup_test (docker_cleanup selects only own stopped containers, anonymous volumes, own dangling images; against a logging docker stand-in WhatIf calls no rm, -Apply does; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/docker_cleanup_test.ps1
         pass_filenames: false

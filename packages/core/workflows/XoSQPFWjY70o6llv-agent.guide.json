@@ -243,7 +243,7 @@
         "promptType": "define",
         "text": "={{ $json.task }}",
         "options": {
-          "systemMessage": "=<<la-wf:agent.guide>>\n{{ $json.system_prompt }}",
+          "systemMessage": "=<<la-wf:agent.guide>>\n{{ $json.system_prompt + '\\n\\n## Hand-over targets\\n\\nNames for the line HANDOVER: <name>, each only while its package is active per installed_packages: finance (package finance), finance_advisor (package finance), monitor, career_advisor (package career), estate_advisor (package estate), paperless_assistant (package paperless). Reminders and watchers: monitor.' }}",
           "maxIterations": 12
         }
       },

@@ -30,19 +30,43 @@ Assert-That ($s.marker -eq $false -and $s.text -eq '') 'leerer Text'
 Write-Host "Ein Muster fuer Relay und Direkt-Test"
 $chain = New-TelegramRelayChain -Name 'T' -Pos @(0, 0) -TextJs "'x'" -ChatIdExpr '1'
 $js = [string]$chain.Nodes[0].parameters.jsCode
-$m = [regex]::Match($js, '!/(.+?)/\.test\(l\)')
+$m = [regex]::Match($js, 'filter\(\(l\) => !/(.+?)/\.test\(l\)')
 Assert-That ($m.Success -and $m.Groups[1].Value -ceq $script:NextStepMarkerPattern) "Relay-Code filtert mit demselben Muster ($($script:NextStepMarkerPattern))"
 
 Write-Host "Abgabe-Zeile HANDOVER"
 $s = Split-HandoverMarker "Das traegt die Buchhaltung ein.`nHANDOVER"
 Assert-That ($s.marker -eq $true -and $s.text -eq 'Das traegt die Buchhaltung ein.') 'letzte Zeile HANDOVER: aus dem Text, marker = true'
-$s = Split-HandoverMarker "Gern.`n  handover  `nNoch was."
-Assert-That ($s.marker -eq $true -and $s.text -eq "Gern.`nNoch was.") 'klein, mit Leerzeichen, mitten im Text: Zeile weg (wie der Relay mit /i)'
+$s = Split-HandoverMarker "Gern.`n  handover  `n`n"
+Assert-That ($s.marker -eq $true -and $s.text -eq 'Gern.') 'klein, mit Leerzeichen, Leerzeilen dahinter: letzte nicht leere Zeile'
+foreach ($x in @('**Handover:**', 'Handover', 'HANDOVER:', 'HANDOVER: erledigt', 'handover: finance')) {
+    $t = "Erst das.`n$x`n- Punkt eins"
+    $s = Split-HandoverMarker $t
+    Assert-That ($s.marker -eq $false -and $s.target -ceq '' -and $s.text -ceq $t) "mitten im Text keine Abgabe, Zeile bleibt: '$x'"
+}
+foreach ($x in @('HANDOVER: finance_advisor', '**HANDOVER:** agent.monitor')) {
+    $s = Split-HandoverMarker "Erst das.`n$x`nNoch was."
+    Assert-That ($s.marker -eq $false -and $s.target -ceq '' -and $s.text -ceq "Erst das.`nNoch was.") "mitten im Text eindeutige Marke mit bekanntem Ziel: Zeile weg, keine Abgabe: '$x'"
+}
 $s = Split-HandoverMarker 'Das Wort HANDOVER im Satz bleibt.'
 Assert-That ($s.marker -eq $false -and $s.text -match 'HANDOVER im Satz') 'nur eine ganze Zeile ist die Abgabe'
-Assert-That ($js -match [regex]::Escape("!/$($script:HandoverMarkerPattern)/i.test(l)")) 'Relay-Kette filtert mit demselben Muster, gross/klein egal'
+$bt = [string][char]96
+foreach ($x in @(@('HANDOVER', ''), @('HANDOVER:', ''), @('HANDOVER.', ''), @('HANDOVER: finance_advisor', 'finance_advisor'), @('HANDOVER finance', 'finance'), @('  handover : agent.Monitor.  ', 'monitor'),
+        @('**HANDOVER:** finance', 'finance'), @('**HANDOVER: finance_advisor**', 'finance_advisor'), @("${bt}HANDOVER: monitor${bt}", 'monitor'), @('__HANDOVER__', ''), @('Handover erledigt', 'erledigt'))) {
+    $s = Split-HandoverMarker "Ein Satz.`n$($x[0])"
+    Assert-That ($s.marker -eq $true -and $s.text -eq 'Ein Satz.' -and $s.target -ceq $x[1]) "Abgabe '$($x[0])' -> Ziel '$($x[1])' (got '$($s.target)')"
+}
+foreach ($x in @('HANDOVERS', 'HANDOVER finance monitor', 'HANDOVER: an die Buchhaltung', 'Jetzt HANDOVER: finance', 'HANDOVER_finance_x y')) {
+    $s = Split-HandoverMarker "Ein Satz.`n$x"
+    Assert-That ($s.marker -eq $false -and $s.target -ceq '') "keine Abgabe: '$x'"
+}
+$s = Split-HandoverMarker "Eins.`nHANDOVER: finance`nZwei.`nHANDOVER: monitor"
+Assert-That ($s.target -ceq 'monitor' -and $s.text -eq "Eins.`nZwei.") 'mehrere Zeilen: die letzte nennt das Ziel'
+Assert-That ($js.Contains($script:HandoverSplitJs)) 'Relay-Kette trennt die Abgabe mit dem gemeinsamen Baustein'
+# Ausnahme Orchestrator: die SQL-Fassung derselben Regel (Previous specialist).
+$own = @(Get-ChildItem (Join-Path $repo 'packages/*/build') -Recurse -Filter *.ps1 | Where-Object { $_.Name -ne 'agent.orchestrator.ps1' -and (Select-String -LiteralPath $_.FullName -SimpleMatch 'HandoverMarkerPattern' -Quiet) } | ForEach-Object Name)
+Assert-That ($own.Count -eq 0) "kein Workflow nutzt das Muster am Baustein HandoverSplitJs vorbei ($($own -join ', '))"
 $orch = [System.IO.File]::ReadAllText((Join-Path $repo 'packages\core\build\workflows\agent.orchestrator.ps1'), (New-Object System.Text.UTF8Encoding($false)))
-Assert-That ($orch -notmatch 'HANDOVER\\s\*' -and $orch -match "Replace\('__HANDOVER__', \`$script:HandoverMarkerPattern\)") 'Orchestrator ohne eigenes Muster, Relay compose setzt das gemeinsame ein'
+Assert-That ($orch -notmatch 'HANDOVER\\s\*|HANDOVER\(\?:' -and $orch -match "Replace\('__SPLIT_HAND__', \`$script:HandoverSplitJs\)") 'Orchestrator ohne eigenes Muster, Relay compose setzt den gemeinsamen Baustein ein'
 
 Write-Host "Knopf und Judge-Prompt"
 $rd = '{ "Household status read": [ { "data": { "main": [ [ { "json": { "step": { "kind": "section", "label": "Kredite" } } } ] ] } } ], "Guide Agent": [ { "data": { "main": [ [ { "json": { "output": "x" } } ] ] } } ] }' | ConvertFrom-Json

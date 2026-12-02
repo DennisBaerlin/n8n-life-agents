@@ -1698,7 +1698,7 @@ function New-TelegramRelayChain {
     # Markerzeilen NEXT_STEP (Router-/Hilfe-Agent-Grammatik, core.fn_get_next_step), CHOICES (Antwort-Knoepfe), NO_REPLY (bewusst nichts) und HANDOVER (Abgabe an einen
     # anderen Spezialisten) nie roh senden: jeder Sendeweg laeuft hier durch, auch die, deren Text 'Relay compose' nie sieht (Onboarding-Tipp, Befehle, Paket-Arme).
     $js = @"
-const body = String(($TextJs) || ($FallbackJs) || '').split('\n').filter((l) => !/$($script:NextStepMarkerPattern)/.test(l) && !/$($script:ChoicesMarkerPattern)/.test(l) && !/$($script:HandoverMarkerPattern)/i.test(l) && !/$($script:NoReplyMarkerPattern)/.test(l)).join('\n').trim();
+const body = $($script:HandoverSplitJs)(($TextJs) || ($FallbackJs) || '').text.split('\n').filter((l) => !/$($script:NextStepMarkerPattern)/.test(l) && !/$($script:ChoicesMarkerPattern)/.test(l) && !/$($script:NoReplyMarkerPattern)/.test(l)).join('\n').trim();
 const LIMIT = 3500;
 const chunks = [];
 let cur = '';

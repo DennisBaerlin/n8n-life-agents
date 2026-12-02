@@ -17,8 +17,8 @@ foreach ($ra in $AgentRoutingList) {
 $netFallback = [ordered]@{}   # Berater -> Eintrags-Agent, nur wenn die Abgabe-Zeile kein Ziel nennt
 foreach ($na in @($AdvisorList | Where-Object { $_.HandoffAgent })) { $netFallback[([string]$na.Agent -replace '^agent\.', '')] = ([string]$na.HandoffAgent -replace '^agent\.', '') }
 
-# Text ohne Abgabe-Zeile, ob eine da war (gleiche Erkennung wie Relay compose) und das Ziel der letzten.
-$netSplitJs = "((s) => { const ls = String(s || '').split('\n'); const hs = ls.map((l) => l.match(/$($script:HandoverMarkerPattern)/i)).filter(Boolean); return { hand: hs.length > 0, target: hs.length ? String(hs[hs.length - 1][1] || '').toLowerCase() : '', text: ls.filter((l) => !/$($script:HandoverMarkerPattern)/i.test(l)).join('\n').trim() }; })"
+# Text ohne Abgabe-Zeile, ob er mit einer endet und deren Ziel (scripts/lib/next_step_marker.ps1).
+$netSplitJs = $script:HandoverSplitJs
 # (from, target, ran) -> Aufruf-Daten des Ziels oder null: unbekannt, der Abgebende selbst oder in diesem Zug schon gelaufen = kein Lauf.
 $netPickJs = "((from, target, ran) => { const T = $(ConvertTo-JsJson -InputObject $netTargets); const F = $(ConvertTo-JsJson -InputObject $netFallback); const t = target || F[from] || ''; if (!Object.prototype.hasOwnProperty.call(T, t) || t === from || ran.includes(t)) return null; return Object.assign({ name: t }, T[t]); })"
 # Antworttext eines Router-Werkzeugschritts (intermediateSteps[].observation); geteilt von Handover check und Relay compose.
@@ -202,4 +202,4 @@ return [{ json: { output, agent } }];
 $netNodes += Build-Sticky 'Doc: Abgabe-Netz' @(1300, 360) 'Abgabe-Netz: ein Spezialist gibt ab, niemand übernimmt' `
     ('Endet die Antwort eines Spezialisten mit der Zeile HANDOVER: <ziel> (Regel in global_instructions), soll der Router im selben Zug das Ziel rufen (Router-Regel 2d). Tut er das nicht und geben alle Antworten des Laufs ab, ruft dieses Netz das Ziel der letzten Abgabe. Ziele sind die Spezialisten des Routers. Nennt die Zeile keines, gilt der Eintrags-Agent des Beraters (Manifest advisors.<domain>.handoff_agent), sonst bleibt der Abgabe-Satz. Unbekanntes Ziel, der Abgebende selbst oder ein Agent, der in diesem Zug schon lief: kein Lauf, der Satz bleibt. ' +
      'Text-Weg: Handover check -> Handover net? -> Run handover (agent.sub_dispatch_agent, call_depth 1, höchstens einer je Zug; Kinder-Sicht und Paket-Status prüft der Vermittler) -> Folge-Bindung ohne Knopf-Zeile -> Handover result (Fehler-Ausgang: Handover failed) -> Relay compose zählt die Antwort wie einen Router-Aufruf: Text, gültige leere Antwort (Karte) und NO_REPLY verdrängen den Abgabe-Satz. Gibt das Ziel selbst ab, bleibt der erste Abgabe-Satz. ' +
-     'Knopf-Wege der Berater (Auswahl q:, Plan-Knöpfe): <Name> handover item -> gemeinsamer Zweig Button handover -> dieselbe Antwort-Kette. Ohne Netz: Onboarding-Knöpfe, Plan-Arm general, [Jetzt eintragen]; dort kommt der Satz ohne die Zeile an. Tests real_ingress ri126, ri137 bis ri164.') 440 360
+     'Knopf-Wege der Berater (Auswahl q:, Plan-Knöpfe): <Name> handover item -> gemeinsamer Zweig Button handover -> dieselbe Antwort-Kette. Ohne Netz: Onboarding-Knöpfe, Plan-Arm general, [Jetzt eintragen]; dort kommt der Satz ohne die Zeile an. Tests real_ingress ri126, ri137 bis ri165.') 440 360

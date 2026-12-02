@@ -27,7 +27,7 @@ const status = new Map((Array.isArray(rows) ? rows : []).map((t) => [Number(t.id
 const looped = `$('Run next').isExecuted;
 const prev = looped ? (`$('Handoff next').first().json.tasks || []) : parse($S.tasks, []);
 // Frage-Test auf dem Text ohne Markerzeilen (wie Reply text), sonst versteckte eine angehaengte Markerzeile die Frage.
-const out = String((looped ? `$('Run next').first(0).json.output : $S.last_output) || '').split('\n').filter((l) => !/$($script:NextStepMarkerPattern)/.test(l) && !/$($script:NoReplyMarkerPattern)/.test(l) && !/$($script:ChoicesMarkerPattern)/.test(l) && !/$($script:HandoverMarkerPattern)/i.test(l)).join('\n').trim();
+const out = $($script:HandoverSplitJs)(looped ? `$('Run next').first(0).json.output : $S.last_output).text.split('\n').filter((l) => !/$($script:NextStepMarkerPattern)/.test(l) && !/$($script:NoReplyMarkerPattern)/.test(l) && !/$($script:ChoicesMarkerPattern)/.test(l)).join('\n').trim();
 const question = /[?？]\s*`$/.test(out);
 const list = Array.isArray(prev) ? prev : [];
 const tasks = list.slice(1).filter((t) => status.get(Number(t && t.id)) === 'working');
@@ -53,7 +53,7 @@ return [{ json: { more: tasks.length > 0 && out !== '' && !question, tasks, rele
     $run['onError'] = 'continueErrorOutput'   # main[1] = Fehler -> Claims freigeben
     # Ein eigener Sende-Knoten statt New-TelegramRelayChain: deren splitInBatches startet im Kreis nicht neu. Die Regeln halten
     # die Antworten in diesem Modus kurz (eine Nachricht); Markerzeilen werden wie in der Relay-Kette entfernt.
-    $text = [ordered]@{ parameters = [ordered]@{ jsCode = "return [{ json: { text: String(`$('Run next').first(0).json.output || '').split('\n').filter((l) => !/$($script:NextStepMarkerPattern)/.test(l) && !/$($script:NoReplyMarkerPattern)/.test(l) && !/$($script:ChoicesMarkerPattern)/.test(l) && !/$($script:HandoverMarkerPattern)/i.test(l)).join('\n').trim() } }];" }
+    $text = [ordered]@{ parameters = [ordered]@{ jsCode = "return [{ json: { text: $($script:HandoverSplitJs)(`$('Run next').first(0).json.output).text.split('\n').filter((l) => !/$($script:NextStepMarkerPattern)/.test(l) && !/$($script:NoReplyMarkerPattern)/.test(l) && !/$($script:ChoicesMarkerPattern)/.test(l)).join('\n').trim() } }];" }
                         type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(0, -160); id = (New-Id); name = 'Reply text' }
     $send = New-TelegramSendNode 'Send reply' @(220, -160) "={{ `$json.text }}" -ChatIdExpr "={{ String($S.chat_id || '') }}" -OnError 'continueRegularOutput'
 

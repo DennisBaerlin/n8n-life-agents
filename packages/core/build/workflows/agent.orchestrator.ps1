@@ -1114,8 +1114,8 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
          "CROSS JOIN LATERAL (SELECT CASE WHEN NOT pg_input_is_valid(t.content, 'jsonb') THEN t.content " +
          "WHEN jsonb_typeof(t.content::jsonb) = 'array' THEN (SELECT string_agg(e->>'output', E'\n\n') FROM jsonb_array_elements(t.content::jsonb) e WHERE jsonb_typeof(e) = 'object' AND e ? 'output') END AS txt, " +
          "CASE WHEN pg_input_is_valid(t.content, 'jsonb') AND jsonb_typeof(t.content::jsonb) = 'array' THEN COALESCE((SELECT bool_or(btrim(COALESCE(e->>'output', '')) <> '') OR bool_and(e ? 'output' AND NOT e ? 'error') FROM jsonb_array_elements(t.content::jsonb) e), false) ELSE false END AS ok) r " +
-         "CROSS JOIN LATERAL (SELECT COALESCE(bool_or(x.line ~* '$($script:HandoverMarkerPattern)'), false) AS hand, string_agg(x.line, E'\n' ORDER BY x.ord) FILTER (WHERE x.line !~* '$($script:HandoverMarkerPattern)') AS reply " +
-         "FROM regexp_split_to_table(COALESCE(r.txt, ''), E'\n') WITH ORDINALITY x(line, ord)) l), " +
+         "CROSS JOIN LATERAL (SELECT COALESCE(bool_or(x.ho), false) AS hand, string_agg(x.line, E'\n' ORDER BY x.ord) FILTER (WHERE NOT x.ho AND x.line !~ '$($script:HandoverInlinePattern)') AS reply " +
+         "FROM (SELECT s.line, s.ord, COALESCE(s.ord = max(s.ord) FILTER (WHERE s.line ~ '\S') OVER (), false) AND s.line ~* '$($script:HandoverMarkerPattern)' AS ho FROM regexp_split_to_table(COALESCE(r.txt, ''), E'\n') WITH ORDINALITY s(line, ord)) x) l), " +
          "seen AS (SELECT * FROM rep WHERE ans OR NOT EXISTS (SELECT 1 FROM rep WHERE ans OR hand) UNION ALL (SELECT * FROM rep WHERE hand AND NOT EXISTS (SELECT 1 FROM rep WHERE ans) ORDER BY id LIMIT 1)) " +
          "SELECT jsonb_build_object('agents', (SELECT jsonb_agg(lower(regexp_replace(x.name, '[^A-Za-z0-9]', '', 'g'))) FROM seen x), " +
          "'agent', 'agent.' || rtrim(regexp_replace(t.name, '^Call_+agent_', ''), '_'), 'reply', right(t.reply, 1500)) " +
@@ -1249,8 +1249,9 @@ const CHOICE_AGENTS = __CHOICE_AGENTS__;
 const choiceRight = (tool) => { const t = String(tool || '').replace(/[^a-z0-9]/gi, '').toLowerCase(); return CHOICE_AGENTS.some((m) => t.endsWith('agent' + m)); };
 const stripChoices = __STRIP_CHOICES__;
 const agentOf = (tool) => 'agent.' + String(tool || '').replace(/^Call_+agent_/, '').replace(/_+$/, '');
+const splitHand = __SPLIT_HAND__;
 const rawFull = String(a.output || '').trim();
-const rawM = stripMarker(rawFull.split('\n').filter((l) => !/__HANDOVER__/i.test(l)).join('\n'));   // HANDOVER gilt nur Spezialisten, nie roh senden
+const rawM = stripMarker(splitHand(rawFull).text);   // HANDOVER gilt nur Spezialisten, nie roh senden
 const raw = stripChoices(rawM.text).text;
 const nl = raw.indexOf('\n');
 const firstLine = (nl < 0 ? raw : raw.slice(0, nl)).trim();
@@ -1275,7 +1276,6 @@ const markedBy = new Map();
 const choicesBy = new Map();
 // Abgabe: endet ein Spezialist mit der Zeile HANDOVER (gehoert zu einem anderen, global_instructions), faellt sein Teil weg, sobald ein
 // anderer Spezialist in diesem Lauf geantwortet hat (auch gueltig leer oder NO_REPLY); sonst bleibt genau die erste Abgabe ohne die Zeile.
-const HAND_RE = /__HANDOVER__/i;
 const handBy = new Map();
 // Abgabe-Netz (orchestrator/handover_net.ps1): die Antwort des Ziels zaehlt wie ein weiterer Router-Aufruf; gab es selbst ab, zaehlt sie
 // nicht; scheiterte der Vermittler, ersetzt der feste Hinweis den Abgabe-Satz. Sie kommt als Eingabe-Item (Handover result/failed), nicht
@@ -1288,7 +1288,7 @@ if (ni.net_run === true) {
   try { hc = $('Handover check').first(0).json || {}; } catch (e) { hc = {}; }
   const given = String(ni.net_output || '');
   const out = (ni.net_error === true && !given) ? (T['core.orch.agent_unavailable'] || 'core.orch.agent_unavailable') : given;
-  if (!out.split('\n').some((l) => HAND_RE.test(l)) && (out.trim() || hc.empty_ok === 'true')) netSteps.push({ action: { tool: String(hc.net_tool || '') }, observation: JSON.stringify([{ output: out }]) });
+  if (!splitHand(out).hand && (out.trim() || hc.empty_ok === 'true')) netSteps.push({ action: { tool: String(hc.net_tool || '') }, observation: JSON.stringify([{ output: out }]) });
 }
 // Ein Berater, der eine Karte vorgeschlagen hat (tool_propose_plan_topics), schreibt nichts: leere Ausgabe als gueltiges JSON.
 // Dann kein Ersatztext hier; die Karte sendet core.sub_send_chat_prompt am Laufende (fehlt sie dort, kommt der Hinweis).
@@ -1301,8 +1301,9 @@ for (const st of steps.concat(netSteps)) {
   const rawLines = textOf(st && st.observation).split('\n');
   if (rawLines.some((l) => NOREPLY_RE.test(l))) noReply = true;
   const rawText = rawLines.filter((l) => !NOREPLY_RE.test(l)).join('\n');
-  const hand = rawText.split('\n').some((l) => HAND_RE.test(l));
-  const sm = stripMarker(rawText.split('\n').filter((l) => !HAND_RE.test(l)).join('\n'));
+  const sp = splitHand(rawText);
+  const hand = sp.hand;
+  const sm = stripMarker(sp.text);
   const ch = stripChoices(sm.text);
   if (!ch.text) {
     // Nur eine leere Antwort ohne Fehler gilt als vorgeschlagene Karte; ein Fehler-Objekt nimmt den Fehlerweg (fester Hinweis, kein
@@ -1369,7 +1370,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
     $relayJs = $relayJs.Replace('__MARK_AGENTS__', ('[' + (($markAgents | ForEach-Object { "'" + ($_ -replace '[^a-z0-9]', '') + "'" }) -join ', ') + ']'))
     # Antwort-Knoepfe (CHOICES) duerfen nur die Berater (advisor_agent jeder Domain, build-time aus den Manifesten).
     $choiceAgents = @($AdvisorList | ForEach-Object { ([string]$_.Agent -replace '^agent\.', '') -replace '[^a-z0-9]', '' })
-    $relayJs = $relayJs.Replace('__NO_REPLY__', $script:NoReplyMarkerPattern).Replace('__HANDOVER__', $script:HandoverMarkerPattern).Replace('__TEXT_OF__', $relayTextOfJs).Replace('__EMPTY_OK__', $relayEmptyOkJs.Trim().TrimEnd(';')).Replace('__CHOICE_AGENTS__', ('[' + (($choiceAgents | ForEach-Object { "'$_'" }) -join ', ') + ']')).Replace('__STRIP_CHOICES__', (Get-StripChoicesJs))
+    $relayJs = $relayJs.Replace('__NO_REPLY__', $script:NoReplyMarkerPattern).Replace('__SPLIT_HAND__', $script:HandoverSplitJs).Replace('__TEXT_OF__', $relayTextOfJs).Replace('__EMPTY_OK__', $relayEmptyOkJs.Trim().TrimEnd(';')).Replace('__CHOICE_AGENTS__', ('[' + (($choiceAgents | ForEach-Object { "'$_'" }) -join ', ') + ']')).Replace('__STRIP_CHOICES__', (Get-StripChoicesJs))
     $stNoReply = Build-Sticky 'Doc: NO_REPLY' @(1480, 0) 'Bewusst keine Antwort: NO_REPLY' 'Antwortet ein Spezialist nur mit der Zeile NO_REPLY (agent.tool_show_list hat die Liste samt Lücken-Frage schon gesendet), setzt Relay compose silent: kein Text, kein Leer-Hinweis, kein Sticker, kein Rahmensatz, keine Folge-Nachricht der Geführten Abfolge (silent lesen Has text?, Run plan rollout und Send due prompt). Jede Relay-Kette entfernt die Zeile ebenfalls. Eine wirklich leere Antwort bleibt ein Fehler (Hinweis des Vermittlers bzw. core.orch.relay_empty). Test real_ingress ri129/ri130.' 300 200
     $nRelay = [ordered]@{
         parameters = [ordered]@{ jsCode = $relayJs }

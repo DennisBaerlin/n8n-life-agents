@@ -9,8 +9,8 @@
 --              price_up_notices taken.
 --     wrong -> nichts uebernehmen, diese Erhoehung nie wieder (price_up_notices wrong), Hinweis: beim Anbieter nachfragen.
 --   Rechte bei take: Owner, oder ein Mitglied am eigenen Konto (nur Betrag, nur eigenes Konto, Info an den Owner ueber
---   owner_notice; contract_lint 35 koppelt das an die Stufe von tool_set_recurring_payment); sonst
---   Ablehnung ohne Write. Kein KI-Aufruf, alle Werte aus der DB.
+--   owner_notice (ohne Vornamen des Mitglieds der Schluessel owner_notice_taken_anon); contract_lint 35 koppelt das an die
+--   Stufe von tool_set_recurring_payment); sonst Ablehnung ohne Write. Kein KI-Aufruf, alle Werte aus der DB.
 --   Eingabe p: {prompt (Zeile agent.chat_prompts), key, chat_id, lang}.
 --   Rueckgabe {ok:true, append, then:'none', owner_notice?} | {ok:false, reason, toast}; reasons gone, answered, not_allowed,
 --   set_failed, unknown_option. Schreibfehler faengt ein eigener Block (Status bleibt asked). Bei gone und answered schliesst die
@@ -49,6 +49,7 @@ DECLARE
     v_per   text;
     v_owner text := agent.fn_owner_person_id();
     v_params jsonb;
+    v_member text;
 BEGIN
     SELECT * INTO v_n FROM finance.price_up_notices WHERE id = (v_pl->>'notice_id')::int FOR UPDATE;
     IF NOT FOUND THEN
@@ -87,6 +88,8 @@ BEGIN
     v_params := jsonb_build_object('name', v_rp.name, 'per', core.fn_ui_tpl(v_per, '{}'::jsonb),
                     'new', core.fn_ui_money(v_new, (SELECT a.currency FROM finance.accounts a WHERE a.id = v_rp.account_id)));
 
+    v_member := COALESCE((SELECT split_part(pp.full_name, ' ', 1) FROM agent.persons pp WHERE pp.person_id = v_who->>'person_id'), '');
+
     IF abs(v_rp.amount) = v_new THEN
         UPDATE finance.price_up_notices SET status = 'taken', answered_at = now(), answered_by = v_who->>'person_id'
          WHERE id = v_n.id;
@@ -108,9 +111,8 @@ BEGIN
     RETURN jsonb_strip_nulls(jsonb_build_object('ok', true, 'then', 'none',
         'append', core.fn_ui_text('finance.price_up.append_taken', v_lang, v_params),
         'owner_notice', CASE WHEN v_who->>'role' IS DISTINCT FROM 'owner' THEN
-            core.fn_ui_text('finance.price_up.owner_notice_taken', agent.fn_person_lang(v_owner)->>'lang',
-                v_params || jsonb_build_object('member', (SELECT split_part(pp.full_name, ' ', 1) FROM agent.persons pp
-                                                           WHERE pp.person_id = v_who->>'person_id'))) END));
+            core.fn_ui_text(CASE WHEN v_member = '' THEN 'finance.price_up.owner_notice_taken_anon' ELSE 'finance.price_up.owner_notice_taken' END,
+                agent.fn_person_lang(v_owner)->>'lang', v_params || jsonb_build_object('member', v_member)) END));
 END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_prompt_answer_price_up(jsonb) FROM public;

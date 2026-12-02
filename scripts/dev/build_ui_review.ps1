@@ -98,7 +98,7 @@ if ($Capture) {
         $url = { param($p) 'file:///' + $p.Replace('\', '/') }
         $cases = @('welcome:missing:welcome','need:missing:need', 'move:dmg:move', 'resume:interrupted:resume',
             'rolled-back:interrupted:rollback', 'sys-hint:hints:sys', 'sys-stop:blocked:sys', 'dk-missing:missing:docker', 'dk-fetch:missing:dkFetch:hold=1',
-            'dk-fetch-fail:missing:dkFetch:fail=signature-failed', 'dk-stopped:stopped:docker', 'dk-ready:ready:docker', 'dk-orbstack:ready-orbstack:docker',
+            'dk-fetch-fail:missing:dkFetch:fail=signature-failed', 'dk-fetch-fail-unchecked:missing:dkFetch:fail=signature-unchecked', 'dk-stopped:stopped:docker', 'dk-ready:ready:docker', 'dk-orbstack:ready-orbstack:docker',
             'dk-old:old:docker', 'dk-memory:memory:docker', 'dk-other:other:docker', 'dk-help:colima:docker', 'dk-remote:remote:docker',
             'dk-foreign:foreign:docker', 'core-start:wizard:coreStart:hold=1', 'wizard-missing:missing:wizardMissing', 'power:missing:power',
             'power-laptop:laptop:power', 'power-result:missing:powerApply', 'done:missing:finish', 'done-copied:missing:finish:click=kit-copy', 'done-trashed:missing:finish:click=trash', 'done-no-download:ready:finish','home:complete:home', 'report:missing:report',

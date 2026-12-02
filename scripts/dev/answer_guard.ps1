@@ -5,34 +5,52 @@
 # oder unter "Wartet auf dich" einen echten Punkt nennt, ohne im Zug eine Karte oder PushNotification zu schicken
 # (Regeln 1 bis 4: scripts/lib/answer_guard.ps1). Liest das Protokoll aus transcript_path (Hook-Eingabe auf stdin). Nur in der Leit-Session
 # (CLAUDE_CODE_HOST_SESSION_ID = Zeile 1 von .claude/lead_session.txt im Haupt-Checkout); still bei Fehlern. Haelt nur einmal je
-# Zug an (stop_hook_active): Die Meldung sagt, was fehlt, die Korrektur folgt im selben Zug.
+# Zug an (stop_hook_active): Die Meldung sagt, was fehlt, die Korrektur folgt im selben Zug; in dieser Korrekturrunde haelt er nicht
+# mehr an, merkt sich aber eine geschickte Karte/Push fuer den Owner-Punkt (Merker .local/answer_guard_merker_<session>.json, Regel 4).
 # Usage (Hook):  pwsh -NoProfile -File scripts/dev/answer_guard.ps1   (JSON auf stdin)
 #        (Test): -Transcript <datei> -Force   prueft ohne Leitungs-Abgleich und ohne GitHub-Abfrage;
-#                -Ci yes|no setzt die GitHub-Abfrage fest (Regel 3 B), sonst fragt nur die Leitung GitHub (8 s Zeitgrenze)
+#                -Ci yes|no setzt die GitHub-Abfrage fest (Regel 3 B), sonst fragt nur die Leitung GitHub (8 s Zeitgrenze);
+#                -Memo <datei> setzt den Merker (ohne ihn gilt Regel 4 streng), -Active spielt die Korrekturrunde (stop_hook_active)
 # Ausgabe beim Anhalten: {"decision":"block","reason":...}. Exit 0. Test: scripts/dev/answer_guard_test.ps1.
-param([string]$Transcript, [switch]$Force, [ValidateSet('', 'yes', 'no')][string]$Ci = '')
+param([string]$Transcript, [switch]$Force, [ValidateSet('', 'yes', 'no')][string]$Ci = '', [string]$Memo, [switch]$Active)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\answer_guard.ps1')
 
 try {
     $path = $Transcript
+    $active = [bool]$Active
+    $memoFile = $Memo
     if (-not $Force) {
         $in = [Console]::In.ReadToEnd() | ConvertFrom-Json
-        if ($in.stop_hook_active -eq $true) { exit 0 }
+        $active = ($in.stop_hook_active -eq $true)
         $path = [string]$in.transcript_path
         $gcd = (& git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir 2>$null)
-        $leadFile = Join-Path (Split-Path -Parent ([string]$gcd).Trim()) '.claude\lead_session.txt'
+        $mainRoot = Split-Path -Parent ([string]$gcd).Trim()
+        $leadFile = Join-Path $mainRoot '.claude\lead_session.txt'
         if (-not (Test-Path -LiteralPath $leadFile)) { exit 0 }
         $lead = @([System.IO.File]::ReadAllLines($leadFile) | ForEach-Object { $_.Trim() } | Where-Object { $_ })[0]
         if (-not $lead -or $lead -ne $env:CLAUDE_CODE_HOST_SESSION_ID) { exit 0 }
+        # Merker je Session; die Kennung ist hier schon gleich Zeile 1 der Leitungs-Datei (local_...), nie ein Pfadteil.
+        if ($lead -match '^local_[0-9a-f-]+$') { $memoFile = Join-Path $mainRoot ".local\answer_guard_merker_$lead.json" }
     }
     if (-not $path -or -not (Test-Path -LiteralPath $path)) { exit 0 }
     $lines = [System.IO.File]::ReadAllLines($path, [System.Text.UTF8Encoding]::new($false))
     $turn = Get-AnswerTurn $lines
+    if ($active) {
+        # Korrekturrunde: nie anhalten, aber eine jetzt geschickte Karte/Push fuer den Owner-Punkt merken (sonst wuerde der
+        # Folgezug dieselbe Meldung wieder verlangen, denn der erste Halt ist der einzige).
+        $items = [regex]::Matches([string]$turn.AllText, $script:AnswerOwnerItemRx)
+        if ($items.Count) {
+            $last = $items[$items.Count - 1]
+            $sent = @($turn.Tools | Where-Object { $script:AnswerNotifyTools -contains $_.Name }).Count -gt 0
+            Update-OwnerItemMemo ($last.Groups[1].Value + $last.Groups[2].Value).Trim() $sent $memoFile (Get-Date)
+        }
+        exit 0
+    }
     $live = @(Get-LiveBackgroundTasks $lines)
     $ciBusy = if ($Ci -eq 'yes') { { $true } } elseif ($Ci -eq 'no' -or $Force) { { $false } } else { { Test-GitHubRunBusy } }
-    $bad = @(Test-AnswerRules $turn.Answer $turn.Tools $live $ciBusy)
+    $bad = @(Test-AnswerRules $turn.Answer $turn.Tools $live $ciBusy $memoFile)
     if ($bad.Count) {
         @{ decision = 'block'; reason = ('ANTWORT-SPERRE (Owner-Charta 8): ' + ($bad -join ' ')) } | ConvertTo-Json -Compress
     }

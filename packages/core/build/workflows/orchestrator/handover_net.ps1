@@ -89,7 +89,7 @@ if ($netList.Count -gt 0) {
 let limitHit = false;
 try { limitHit = $('Agent error reply').first().json.step_limit === true; } catch (e) { limitHit = false; }
 let a = {};
-if (!limitHit) { try { a = $('Orchestrator agent').first().json || {}; } catch (e) { a = {}; } }
+if (!limitHit) { try { a = $('Orchestrator agent').first(0).json || {}; } catch (e) { a = {}; } }
 const steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];
 const NET = __NET__;
 const split = __SPLIT__;

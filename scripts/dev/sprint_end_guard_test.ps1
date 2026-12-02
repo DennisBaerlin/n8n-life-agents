@@ -71,7 +71,8 @@ $cases = @(
     @('Set-Content C:\m\p\memory\sprint-s7-end-handover.md "x"', 'memory'),
     @('Remove-Item .claude\lead_session.txt', 'uebergabe'),
     @('.\scripts\register_sub_session.ps1 -Handover', 'uebergabe'),
-    @('.\scripts\register_sub_session.ps1 -Clear', ''),
+    @('.\scripts\register_sub_session.ps1 -Clear -All', ''),
+    @('.\scripts\register_sub_session.ps1 -Clear -Id local_a1', ''),
     @('Get-Content .claude\lead_session.txt', '')
 )
 foreach ($c in $cases) { $got = Get-SprintEndShellAction $c[0]; Assert-That ("Shell: $($c[0].Substring(0, [Math]::Min(60, $c[0].Length))) -> '$($c[1])'") ($got -eq $c[1]) "(erhalten '$got')" }
@@ -119,7 +120,7 @@ $o = Invoke-Guard 'mcp__ccd_session_mgmt__clear_session' @{ session_id = 'self' 
 Assert-That 'Sitzung leeren in Phase laeuft: gesperrt' (Denied $o)
 $o = Invoke-Guard 'PowerShell' @{ command = '.\scripts\register_sub_session.ps1 -Handover' } $dOk
 Assert-That '-Handover in Phase laeuft: gesperrt' (Denied $o)
-$o = Invoke-Guard 'PowerShell' @{ command = '.\scripts\register_sub_session.ps1 -Clear' } $dOk
+$o = Invoke-Guard 'PowerShell' @{ command = '.\scripts\register_sub_session.ps1 -Clear -All' } $dOk
 Assert-That '-Clear loest die Leitung nicht ab: frei' ($o -eq '')
 $o = Invoke-Guard 'PowerShell' @{ command = 'Remove-Item C:\r\.claude\lead_session.txt' } $dPostNoMem
 Assert-That 'Leitungs-Datei loeschen ohne Memory: gesperrt' (Denied $o)
@@ -137,12 +138,33 @@ $fake = Join-Path $tmp 'main'; New-Item -ItemType Directory -Path (Join-Path $fa
 [System.IO.File]::WriteAllLines((Join-Path $fake '.claude\lead_session.txt'), [string[]]@('local_1ead'))
 [System.IO.File]::WriteAllLines((Join-Path $fake '.claude\sub_sessions.txt'), [string[]]@('local_a1', 'local_b2'))
 $reg = Join-Path $repo 'scripts\register_sub_session.ps1'
+$subFile = Join-Path $fake '.claude\sub_sessions.txt'
+$leadFile = Join-Path $fake '.claude\lead_session.txt'
 $null = & pwsh -NoProfile -ExecutionPolicy Bypass -File $reg -Clear -MainRoot $fake
-Assert-That '-Clear loescht das Unter-Session-Register' (-not (Test-Path (Join-Path $fake '.claude\sub_sessions.txt')))
-$leadLines = @([System.IO.File]::ReadAllLines((Join-Path $fake '.claude\lead_session.txt')))
-Assert-That '-Clear laesst die Leitungs-Datei stehen (Zeile 1 unveraendert) und gibt Unteragenten frei (no-starts)' ($leadLines[0] -eq 'local_1ead' -and $leadLines -contains 'no-starts')
-$null = & pwsh -NoProfile -ExecutionPolicy Bypass -File $reg -Clear -MainRoot $fake
-Assert-That '-Clear zweimal: no-starts nur einmal' (@([System.IO.File]::ReadAllLines((Join-Path $fake '.claude\lead_session.txt')) | Where-Object { $_ -eq 'no-starts' }).Count -eq 1)
+Assert-That '-Clear allein bricht ab (Exit 1) und laesst das Register unveraendert' ($LASTEXITCODE -eq 1 -and @([System.IO.File]::ReadAllLines($subFile)).Count -eq 2)
+$null = & pwsh -NoProfile -ExecutionPolicy Bypass -File $reg -Clear -All -Id local_a1 -MainRoot $fake
+Assert-That '-Clear -All -Id bricht ab (Exit 1), Register unveraendert' ($LASTEXITCODE -eq 1 -and @([System.IO.File]::ReadAllLines($subFile)).Count -eq 2)
+foreach ($other in '-Lead', '-NoStarts', '-Handover') {
+    $null = & pwsh -NoProfile -ExecutionPolicy Bypass -File $reg $other -Id local_a1 -MainRoot $fake
+    Assert-That "-Id mit $other wird nicht still ignoriert (Exit 1), Register unveraendert" ($LASTEXITCODE -eq 1 -and @([System.IO.File]::ReadAllLines($subFile)).Count -eq 2)
+}
+$null = & pwsh -NoProfile -ExecutionPolicy Bypass -File $reg -All -MainRoot $fake
+Assert-That '-All ohne -Clear bricht ab (Exit 1)' ($LASTEXITCODE -eq 1 -and (Test-Path $subFile))
+$null = & pwsh -NoProfile -ExecutionPolicy Bypass -File $reg -Clear -Id local_a1 -MainRoot $fake
+Assert-That '-Clear -Id traegt nur diese Session aus: die andere bleibt' ($LASTEXITCODE -eq 0 -and (@([System.IO.File]::ReadAllLines($subFile)) -join ',') -eq 'local_b2')
+Assert-That '-Clear -Id mit Rest im Register haengt kein no-starts an' (@([System.IO.File]::ReadAllLines($leadFile)) -notcontains 'no-starts')
+$null = & pwsh -NoProfile -ExecutionPolicy Bypass -File $reg -Clear -Id local_c3 -MainRoot $fake
+Assert-That '-Clear -Id einer nicht eingetragenen Session aendert nichts (Exit 0)' ($LASTEXITCODE -eq 0 -and (@([System.IO.File]::ReadAllLines($subFile)) -join ',') -eq 'local_b2')
+$null = & pwsh -NoProfile -ExecutionPolicy Bypass -File $reg -Clear -Id local_b2 -MainRoot $fake
+Assert-That '-Clear -Id der letzten Session loescht die Register-Datei und gibt Unteragenten frei (no-starts)' ($LASTEXITCODE -eq 0 -and -not (Test-Path $subFile) -and @([System.IO.File]::ReadAllLines($leadFile)) -contains 'no-starts')
+[System.IO.File]::WriteAllLines($leadFile, [string[]]@('local_1ead'))
+[System.IO.File]::WriteAllLines($subFile, [string[]]@('local_a1', 'local_b2'))
+$null = & pwsh -NoProfile -ExecutionPolicy Bypass -File $reg -Clear -All -MainRoot $fake
+Assert-That '-Clear -All loescht das Unter-Session-Register' (-not (Test-Path $subFile))
+$leadLines = @([System.IO.File]::ReadAllLines($leadFile))
+Assert-That '-Clear -All laesst die Leitungs-Datei stehen (Zeile 1 unveraendert) und gibt Unteragenten frei (no-starts)' ($leadLines[0] -eq 'local_1ead' -and $leadLines -contains 'no-starts')
+$null = & pwsh -NoProfile -ExecutionPolicy Bypass -File $reg -Clear -All -MainRoot $fake
+Assert-That '-Clear -All zweimal: no-starts nur einmal' (@([System.IO.File]::ReadAllLines($leadFile) | Where-Object { $_ -eq 'no-starts' }).Count -eq 1)
 
 Write-Host 'Owner-Vermerk "sprintende" (Ausweg bei nicht lesbarer Quelle):'
 . (Join-Path $repo 'scripts\lib\owner_vermerk.ps1')

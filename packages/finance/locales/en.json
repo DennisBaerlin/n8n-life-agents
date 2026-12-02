@@ -1479,7 +1479,7 @@
   "finance.price_up.pic_more": "more {per}",
   "finance.price_up.pic_source": "per bank statement",
   "finance.price_up.pic_before": "before {old} {per}",
-  "finance.price_up.pic_caption": "{name} from account {account} costs {diff} more {per} according to your bank statement: Shall I change the saved amount to {new}?",
+  "finance.price_up.pic_caption": "{name} got more expensive: according to your bank statement, {diff} more leaves account {account} {per}. Shall I change the saved amount to {new}?",
   "finance.price_up.ask_year": "A regular payment got more expensive: according to your bank statement, {name} costs {new} instead of {old} per year, so {diff} more. Shall I change the saved amount to {new}?",
   "finance.price_up.per_month": "per month",
   "finance.price_up.per_quarter": "per quarter",
@@ -1495,7 +1495,8 @@
   "finance.price_up.btn_take_done": "✓ Amount changed",
   "finance.price_up.btn_wrong_done": "Amount kept",
   "finance.price_up.append_taken": "✓ Amount changed: from now on I count {new} {per} for {name}. Nothing changes at the provider.",
-  "finance.price_up.append_already": "I had already saved that: {name} costs {new} {per}. Nothing changed.",
+  "finance.price_up.append_already": "The saved amount was already right: {name} is saved at {new} {per}. Nothing to do.",
   "finance.price_up.append_wrong": "Amount kept. I won't ask about this increase again. If the charge is a mistake, best ask the provider of {name}.",
-  "finance.price_up.owner_notice_taken": "{member} changed the saved amount for {name} to {new} {per}. Nothing for you to do, nothing changes at the provider."
+  "finance.price_up.owner_notice_taken": "{member} changed the amount I had saved for {name} to {new} {per}. Nothing for you to do, nothing changes at the provider.",
+  "finance.price_up.owner_notice_taken_anon": "Someone in the household changed the amount I had saved for {name} to {new} {per}. Nothing for you to do, nothing changes at the provider."
 }

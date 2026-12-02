@@ -109,6 +109,41 @@ foreach ($n in @('Wartet auf dich: nichts', '**Wartet auf dich:** nichts.', 'War
 Assert 'Meldung nennt den Punkt und den Weg' (([string](Bad 'Wartet auf dich: die Freigabe')) -match "'die Freigabe'" -and ([string](Bad 'Wartet auf dich: die Freigabe')) -match 'PushNotification')
 Assert 'Karte aus frueherem Zug zaehlt nicht' ((Bad "Wartet auf dich: die Freigabe" @(@{ Name = 'Bash'; Action = '' })).Count -eq 1)
 
+Write-Host '(3d) Gemeldeter Punkt wird gemerkt (Regel 4, Merker je Session)'
+$memo = Join-Path ([System.IO.Path]::GetTempPath()) ('agm_' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.json')
+$t0 = [datetime]::Parse('2026-12-02T10:00:00Z', [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind)
+function Mem([string]$Text, [object[]]$Tools = @(), [int]$Min = 0) { return @(Test-AnswerRules $Text $Tools @() { $false } $memo $t0.AddMinutes($Min)) }
+$item = 'Wartet auf dich: die Freigabe fuer Paket 2'
+Assert 'erster Punkt ohne Meldung, kein Merker: angehalten' ((Mem $item).Count -eq 1 -and -not (Test-Path $memo))
+Assert 'erster Punkt mit Push: frei, Merker geschrieben' ((Mem $item $push).Count -eq 0 -and (Test-Path $memo))
+Assert 'derselbe Punkt im Folgezug ohne Meldung: frei' ((Mem $item @() 30).Count -eq 0)
+Assert 'derselbe Punkt, andere Schreibweise (fett, Gross/Klein, Leerraum): frei' ((Mem "**Wartet auf dich:**  Die Freigabe fuer   PAKET 2." @() 31).Count -eq 0)
+Assert 'Punkt in einer Liste mit gleichem Wortlaut: frei' ((Mem "Wartet auf dich:`n- die Freigabe fuer Paket 2" @() 32).Count -eq 0)
+Assert 'geaenderter Punkt ohne Meldung: angehalten' ((Mem 'Wartet auf dich: die Freigabe fuer Paket 3' @() 33).Count -eq 1)
+Assert 'zusaetzlicher Punkt ohne Meldung: angehalten' ((Mem "Wartet auf dich:`n- die Freigabe fuer Paket 2`n- Vorschau ansehen" @() 34).Count -eq 1)
+Assert 'nach 119 Minuten noch frei' ((Mem $item @() 119).Count -eq 0)
+Assert 'nach 121 Minuten wieder angehalten (Zeit zaehlt ab der Meldung)' ((Mem $item @() 121).Count -eq 1)
+Assert 'Meldung nach Ablauf erneuert den Merker' ((Mem $item $push 121).Count -eq 0 -and (Mem $item @() 200).Count -eq 0 -and (Mem $item @() 242).Count -eq 1)
+Assert 'Merker aus der Zukunft (Uhr zurueck): angehalten' ((Mem $item @() -5).Count -eq 1)
+[void](Mem $item $push 0)
+Assert 'Punkt wird "nichts": frei und Merker weg' ((Mem 'Wartet auf dich: nichts' @() 10).Count -eq 0 -and -not (Test-Path $memo))
+Assert 'derselbe Punkt kommt zurueck: neu, angehalten' ((Mem $item @() 20).Count -eq 1)
+[void](Mem $item $push 0)
+Assert 'Antwort ohne Owner-Liste laesst den Merker stehen' ((Mem 'Alles erledigt.' @() 10).Count -eq 0 -and (Mem $item @() 20).Count -eq 0)
+$wmsg = Mem "Ich warte auf den Lauf.`n$item" @() 20
+Assert 'andere Regeln bleiben: Warten ohne Wache trotz Merker angehalten' ($wmsg.Count -eq 1 -and [string]$wmsg -match 'Hintergrund-Aufgabe')
+Assert 'andere Regeln bleiben: Owner-Befehl ohne Block trotz Merker angehalten' ((Mem "Bitte $cmd starten.`n$item" @() 20).Count -eq 1)
+[System.IO.File]::WriteAllText($memo, 'kein json {{', [System.Text.UTF8Encoding]::new($false))
+Assert 'kaputter Merker (kein JSON): streng, angehalten' ((Mem $item @() 10).Count -eq 1)
+[System.IO.File]::WriteAllText($memo, '{"key":"die freigabe fuer paket 2","at":"gestern"}', [System.Text.UTF8Encoding]::new($false))
+Assert 'kaputter Merker (Zeit kein Zahlenwert): streng' ((Mem $item @() 10).Count -eq 1)
+[System.IO.File]::WriteAllText($memo, '{"key":7,"at":' + ([DateTimeOffset]$t0).ToUnixTimeSeconds() + '}', [System.Text.UTF8Encoding]::new($false))
+Assert 'kaputter Merker (Schluessel kein Text): streng' ((Mem $item @() 10).Count -eq 1)
+Remove-Item $memo -ErrorAction SilentlyContinue
+Assert 'fehlender Merker: streng' ((Mem $item @() 10).Count -eq 1)
+Assert 'ohne Merker-Pfad (Standard): streng, nichts geschrieben' (@(Test-AnswerRules $item $push @() { $false }).Count -eq 0 -and @(Test-AnswerRules $item @()).Count -eq 1 -and -not (Test-Path $memo))
+Assert 'unbeschreibbarer Merker-Pfad: Meldung zaehlt, naechster Zug streng' (@(Test-AnswerRules $item $push @() { $false } (Join-Path $memo 'x\y.json') $t0).Count -eq 0 -and @(Test-AnswerRules $item @() @() { $false } (Join-Path $memo 'x\y.json') $t0).Count -eq 1)
+
 Write-Host '(4) Lebende Hintergrund-Aufgaben aus dem Protokoll'
 function J($o) { return ($o | ConvertTo-Json -Depth 8 -Compress) }
 function ToolUse([string]$Id, [string]$Name, [hashtable]$In, [string]$Ts = '2026-11-30T10:00:00.000Z', [bool]$Side = $false) {
@@ -216,7 +251,36 @@ try {
     Assert 'Hook still ohne aktiven GitHub-Lauf (-Ci no)' (-not $o.Trim())
     $o = & $ps -NoProfile -File $hook -Transcript $tmp -Force | Out-String
     Assert 'Test-Modus -Force fragt GitHub nicht' (-not $o.Trim())
-} finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
+
+    # Merker ueber den Hook: Halt -> Korrekturrunde mit Push (stop_hook_active) -> Folgezug ohne Meldung bleibt frei.
+    $hm = Join-Path ([System.IO.Path]::GetTempPath()) ('agh_' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.json')
+    $ownerAns = J @{ type = 'assistant'; message = @{ content = @(@{ type = 'text'; text = "Fertig.`nWartet auf dich: die Freigabe fuer Paket 2" }) } }
+    $pushUse = ToolUse 'toolu_p' 'PushNotification' @{ message = 'Freigabe noetig' }
+    $pushRes = ToolRes 'toolu_p' 'gesendet'
+    $u3 = J @{ type = 'user'; message = @{ role = 'user'; content = 'weiter' } }
+    function Write-Tr([string[]]$L) { [System.IO.File]::WriteAllLines($tmp, $L, [System.Text.UTF8Encoding]::new($false)) }
+    Write-Tr @($userText, $ownerAns)
+    $o = & $ps -NoProfile -File $hook -Transcript $tmp -Force -Memo $hm | Out-String
+    Assert 'Hook haelt den ersten Punkt ohne Meldung an, Merker bleibt leer' ($o -match 'Wartet auf dich' -and -not (Test-Path $hm))
+    Write-Tr @($userText, $pushUse, $pushRes, $ownerAns)
+    $o = & $ps -NoProfile -File $hook -Transcript $tmp -Force -Memo $hm -Active | Out-String
+    Assert 'Korrekturrunde mit Push: haelt nicht an, schreibt den Merker' (-not $o.Trim() -and (Test-Path $hm))
+    Write-Tr @($userText, $ownerAns, $u3, $ownerAns)
+    $o = & $ps -NoProfile -File $hook -Transcript $tmp -Force -Memo $hm | Out-String
+    Assert 'Folgezug, derselbe Punkt ohne Meldung: Hook still' (-not $o.Trim())
+    Remove-Item $hm -ErrorAction SilentlyContinue
+    Write-Tr @($userText, $ownerAns)
+    $o = & $ps -NoProfile -File $hook -Transcript $tmp -Force -Memo $hm -Active | Out-String
+    Assert 'Korrekturrunde ohne Push: kein Merker, haelt nicht an' (-not $o.Trim() -and -not (Test-Path $hm))
+    $o = & $ps -NoProfile -File $hook -Transcript $tmp -Force | Out-String
+    Assert 'ohne -Memo (kein Merker-Pfad): streng wie bisher' ($o -match 'Wartet auf dich')
+    $nothingAns = J @{ type = 'assistant'; message = @{ content = @(@{ type = 'text'; text = 'Wartet auf dich: nichts' }) } }
+    [System.IO.File]::WriteAllText($hm, ('{"key":"x","at":' + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + '}'), [System.Text.UTF8Encoding]::new($false))
+    Write-Tr @($userText, $nothingAns)
+    $o = & $ps -NoProfile -File $hook -Transcript $tmp -Force -Memo $hm -Active | Out-String
+    Assert 'Korrekturrunde mit "nichts": Merker geloescht' (-not (Test-Path $hm))
+    Remove-Item $hm -ErrorAction SilentlyContinue
+} finally { Remove-Item $tmp -ErrorAction SilentlyContinue; Remove-Item $memo -ErrorAction SilentlyContinue }
 
 Write-Host "answer_guard_test: $($script:passes) bestanden, $($script:fails) fehlgeschlagen."
 exit $script:fails

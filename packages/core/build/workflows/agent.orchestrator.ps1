@@ -553,7 +553,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     # (core.sub_send_chat_prompt), die Relay-Kette nur, wenn dieser Send scheitert. Ein leerer Text (Karte vorgeschlagen) sendet nichts. Rueckgabe: Nodes, Conns, Entry.
     function New-AdvisorReplyChain([string]$Name, [int[]]$Pos, [string]$RunNode, [string]$Agent, [string]$DoneTo) {
         $code = [ordered]@{
-            parameters = [ordered]@{ jsCode = "const r = ($stripChoicesJs)(String(`$('$RunNode').first().json.output || '').split('\n').filter((l) => !/^\s*HANDOVER\s*`$/i.test(l)).join('\n'));`n// Knoepfe nur an einer Antwort, die in eine Telegram-Nachricht passt (laengere gehen ohne Knoepfe in Teilen raus).`nreturn [{ json: { text: r.text, options: (r.text && r.text.length <= 3800) ? r.options : [] } }];" }
+            parameters = [ordered]@{ jsCode = "const r = ($stripChoicesJs)(String(`$('$RunNode').first().json.output || '').split('\n').filter((l) => !/$($script:HandoverMarkerPattern)/i.test(l)).join('\n'));`n// Knoepfe nur an einer Antwort, die in eine Telegram-Nachricht passt (laengere gehen ohne Knoepfe in Teilen raus).`nreturn [{ json: { text: r.text, options: (r.text && r.text.length <= 3800) ? r.options : [] } }];" }
             type = 'n8n-nodes-base.code'; typeVersion = 2; position = $Pos; id = (New-Id); name = "$Name choices"
         }
         $pg = New-ChoicePromptNode "$Name choice prompt" @(($Pos[0] + 110), ($Pos[1] - 80)) `
@@ -1223,7 +1223,7 @@ const choiceRight = (tool) => { const t = String(tool || '').replace(/[^a-z0-9]/
 const stripChoices = __STRIP_CHOICES__;
 const agentOf = (tool) => 'agent.' + String(tool || '').replace(/^Call_+agent_/, '').replace(/_+$/, '');
 const rawFull = String(a.output || '').trim();
-const rawM = stripMarker(rawFull.split('\n').filter((l) => !/^\s*HANDOVER\s*$/i.test(l)).join('\n'));   // HANDOVER gilt nur Spezialisten, nie roh senden
+const rawM = stripMarker(rawFull.split('\n').filter((l) => !/__HANDOVER__/i.test(l)).join('\n'));   // HANDOVER gilt nur Spezialisten, nie roh senden
 const raw = stripChoices(rawM.text).text;
 const nl = raw.indexOf('\n');
 const firstLine = (nl < 0 ? raw : raw.slice(0, nl)).trim();
@@ -1268,7 +1268,7 @@ const markedBy = new Map();
 const choicesBy = new Map();
 // Abgabe: endet ein Spezialist mit der Zeile HANDOVER (gehoert zu einem anderen, global_instructions), faellt sein Teil weg, sobald
 // ein anderer Spezialist in diesem Lauf geantwortet hat; allein bleibt er (ohne die Zeile) die Antwort.
-const HAND_RE = /^\s*HANDOVER\s*$/i;
+const HAND_RE = /__HANDOVER__/i;
 const handBy = new Map();
 // Ein Berater, der eine Karte vorgeschlagen hat (tool_propose_plan_topics), schreibt nichts: leere Ausgabe als gueltiges JSON.
 // Dann kein Ersatztext hier; die Karte sendet core.sub_send_chat_prompt am Laufende (fehlt sie dort, kommt der Hinweis).
@@ -1352,7 +1352,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
     $relayJs = $relayJs.Replace('__MARK_AGENTS__', ('[' + (($markAgents | ForEach-Object { "'" + ($_ -replace '[^a-z0-9]', '') + "'" }) -join ', ') + ']'))
     # Antwort-Knoepfe (CHOICES) duerfen nur die Berater (advisor_agent jeder Domain, build-time aus den Manifesten).
     $choiceAgents = @($AdvisorList | ForEach-Object { ([string]$_.Agent -replace '^agent\.', '') -replace '[^a-z0-9]', '' })
-    $relayJs = $relayJs.Replace('__NO_REPLY__', $script:NoReplyMarkerPattern).Replace('__CHOICE_AGENTS__', ('[' + (($choiceAgents | ForEach-Object { "'$_'" }) -join ', ') + ']')).Replace('__STRIP_CHOICES__', (Get-StripChoicesJs))
+    $relayJs = $relayJs.Replace('__NO_REPLY__', $script:NoReplyMarkerPattern).Replace('__HANDOVER__', $script:HandoverMarkerPattern).Replace('__CHOICE_AGENTS__', ('[' + (($choiceAgents | ForEach-Object { "'$_'" }) -join ', ') + ']')).Replace('__STRIP_CHOICES__', (Get-StripChoicesJs))
     $stNoReply = Build-Sticky 'Doc: NO_REPLY' @(1480, 0) 'Bewusst keine Antwort: NO_REPLY' 'Antwortet ein Spezialist nur mit der Zeile NO_REPLY (agent.tool_show_list hat die Liste samt Lücken-Frage schon gesendet), setzt Relay compose silent: kein Text, kein Leer-Hinweis, kein Sticker, kein Rahmensatz, keine Folge-Nachricht der Geführten Abfolge (silent lesen Has text?, Run plan rollout und Send due prompt). Jede Relay-Kette entfernt die Zeile ebenfalls. Eine wirklich leere Antwort bleibt ein Fehler (Hinweis des Vermittlers bzw. core.orch.relay_empty). Test real_ingress ri129/ri130.' 300 200
     $nRelay = [ordered]@{
         parameters = [ordered]@{ jsCode = $relayJs }

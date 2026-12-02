@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# Selbsttest der Markerzeile NEXT_STEP im Direkt-Test (scripts/lib/next_step_marker.ps1). Kein Substrat, keine Kosten.
+# Selbsttest der Markerzeilen NEXT_STEP und HANDOVER im Direkt-Test (scripts/lib/next_step_marker.ps1). Kein Substrat, keine Kosten.
 # Haelt fest: Der Direkt-Test nimmt die Zeile wie der Relay aus dem Agententext und gibt sie als Knopf mit; das Muster ist
 # dasselbe, das der Relay-Baustein in sein JavaScript einsetzt (eine Quelle, kein zweites Regex). Dazu die Beschriftung des
 # System-Schritts (Get-SystemNextStepLabel), NEXT_STEP_BUTTON im Judge-Prompt (lib/judge_prompt.ps1) und dessen Verdrahtung in n8n_test.ps1.
@@ -32,6 +32,17 @@ $chain = New-TelegramRelayChain -Name 'T' -Pos @(0, 0) -TextJs "'x'" -ChatIdExpr
 $js = [string]$chain.Nodes[0].parameters.jsCode
 $m = [regex]::Match($js, '!/(.+?)/\.test\(l\)')
 Assert-That ($m.Success -and $m.Groups[1].Value -ceq $script:NextStepMarkerPattern) "Relay-Code filtert mit demselben Muster ($($script:NextStepMarkerPattern))"
+
+Write-Host "Abgabe-Zeile HANDOVER"
+$s = Split-HandoverMarker "Das traegt die Buchhaltung ein.`nHANDOVER"
+Assert-That ($s.marker -eq $true -and $s.text -eq 'Das traegt die Buchhaltung ein.') 'letzte Zeile HANDOVER: aus dem Text, marker = true'
+$s = Split-HandoverMarker "Gern.`n  handover  `nNoch was."
+Assert-That ($s.marker -eq $true -and $s.text -eq "Gern.`nNoch was.") 'klein, mit Leerzeichen, mitten im Text: Zeile weg (wie der Relay mit /i)'
+$s = Split-HandoverMarker 'Das Wort HANDOVER im Satz bleibt.'
+Assert-That ($s.marker -eq $false -and $s.text -match 'HANDOVER im Satz') 'nur eine ganze Zeile ist die Abgabe'
+Assert-That ($js -match [regex]::Escape("!/$($script:HandoverMarkerPattern)/i.test(l)")) 'Relay-Kette filtert mit demselben Muster, gross/klein egal'
+$orch = [System.IO.File]::ReadAllText((Join-Path $repo 'packages\core\build\workflows\agent.orchestrator.ps1'), (New-Object System.Text.UTF8Encoding($false)))
+Assert-That ($orch -notmatch 'HANDOVER\\s\*' -and $orch -match "Replace\('__HANDOVER__', \`$script:HandoverMarkerPattern\)") 'Orchestrator ohne eigenes Muster, Relay compose setzt das gemeinsame ein'
 
 Write-Host "Knopf und Judge-Prompt"
 $rd = '{ "Household status read": [ { "data": { "main": [ [ { "json": { "step": { "kind": "section", "label": "Kredite" } } } ] ] } } ], "Guide Agent": [ { "data": { "main": [ [ { "json": { "output": "x" } } ] ] } } ] }' | ConvertFrom-Json

@@ -173,7 +173,8 @@ function Get-AdvisorPlanStepList([string]$RepoRoot) {
 
 # Alle Berater (Manifest-Block advisors, jeder Eintrag mit advisor_agent, ob mit Plan-Schritt oder nicht). Sie alle tragen die
 # gemeinsamen Gespraechsregeln (Antwort-Knoepfe CHOICES, offene Frage). Konsument: agent.orchestrator (welche Agenten Knoepfe
-# setzen duerfen und wohin ein Tipp mit then 'continue' geht). Rueckgabe: @( [pscustomobject]@{ Domain; Package; Agent } ) nach Domain.
+# setzen duerfen, wohin ein Tipp mit then 'continue' geht und ob eine Abgabe HANDOVER das Abgabe-Netz ausloest). Rueckgabe:
+# @( [pscustomobject]@{ Domain; Package; Agent; HandoffAgent (voll oder '') } ) nach Domain.
 function Get-AdvisorList([string]$RepoRoot) {
     $out = @()
     foreach ($m in (Get-PackageManifest $RepoRoot)) {
@@ -185,7 +186,9 @@ function Get-AdvisorList([string]$RepoRoot) {
             $agent = [string]$p.Value.advisor_agent
             if (-not $agent) { continue }
             if ($agent -cnotmatch '^agent\.[a-z][a-z0-9_]*$') { throw "Get-AdvisorList: advisors '$($p.Name)' ($pkg) mit ungueltigem advisor_agent '$agent'" }
-            $out += [pscustomobject]@{ Domain = $p.Name; Package = $pkg; Agent = $agent }
+            $handoff = [string]$p.Value.handoff_agent
+            if ($handoff -and $handoff -cnotmatch '^agent\.[a-z][a-z0-9_]*$') { throw "Get-AdvisorList: advisors '$($p.Name)' ($pkg) mit ungueltigem handoff_agent '$handoff'" }
+            $out += [pscustomobject]@{ Domain = $p.Name; Package = $pkg; Agent = $agent; HandoffAgent = $handoff }
         }
     }
     return @($out | Sort-Object Domain)

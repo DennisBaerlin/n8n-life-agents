@@ -536,7 +536,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/router_history_test.ps1
         pass_filenames: false
-        files: ^(packages/[^/]+/(build/workflows/|manifest\.json$)|tests/agent/(core/(orch_cases|router_compare_cases)[^/]*|finance/finance_cases_handover)\.json$|scripts/(lib/(router_history|next_step_marker|choices_marker)|dev/router_history_test|build/lib/agent_routing|orch_test|e2e_test)\.ps1$)
+        files: ^(packages/[^/]+/(build/workflows/|manifest\.json$)|tests/agent/(core/orch_cases[^/]*|finance/finance_cases_handover)\.json$|scripts/(lib/(router_history|next_step_marker|choices_marker)|dev/router_history_test|build/lib/agent_routing|orch_test|e2e_test)\.ps1$)
 
       - id: lay-metrics-test
         priority: 10

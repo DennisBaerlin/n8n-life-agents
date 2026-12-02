@@ -13,6 +13,7 @@
 # Aufruf (Schritt .github/actions/hub-mirror):
 #   bash scripts/ci/hub_mirror.sh start      # nginx, Daemon-Eintrag, Hub-Sperre, Selbsttest
 #   bash scripts/ci/hub_mirror.sh config     # nur der Daemon-Eintrag, z. B. nachdem ein Job Docker samt /etc/docker entfernt hat
+#   bash scripts/ci/hub_mirror.sh status     # nur lesend: Antwort des Umleiters, nginx-Logs (bei einem Pull-Fehler im Job)
 # Umgebung: GHCR_OWNER (github.repository_owner), GHCR_TOKEN (github.token mit packages: read; nur fuer start),
 #   HUB_MIRROR_BLOCK=false laesst Docker Hub offen (nur linux-setup-debian: die VM laedt wie beim Nutzer direkt von Hub).
 # Exit: 0 = aktiv; 1 = Werkzeug fehlt, Anmeldung an ghcr scheitert oder Daemon uebernimmt den Spiegel nicht.
@@ -120,7 +121,18 @@ case "${1:-}" in
       echo "hub_mirror: Spiegel aktiv ($MIRROR_URL -> ghcr.io), Docker Hub gesperrt"
     fi
     ;;
+  status)
+    # Zustand des Spiegels fuer die Fehlersuche (Schritt "Container-Logs sammeln"): Docker meldet bei einem Aussetzer des Spiegels
+    # nur den Rueckfall auf den gesperrten Docker Hub ("dial tcp 0.0.0.0:443: connection refused"), nie den Grund des Spiegels.
+    # Nur lesend, nie das Token (nginx loggt keine Header). Fehlt der Ordner, lief `start` in diesem Job nicht.
+    echo "hub_mirror status: $MIRROR_URL/v2/ -> HTTP $(curl -s -o /dev/null -m 5 -w '%{http_code}' "$MIRROR_URL/v2/" 2>/dev/null || true) (000 = keine Antwort)"
+    if [ -s "$DIR/nginx.pid" ] && kill -0 "$(cat "$DIR/nginx.pid")" 2>/dev/null; then echo "nginx: laeuft (PID $(cat "$DIR/nginx.pid"))"; else echo "nginx: laeuft nicht"; fi
+    echo "Docker-Spiegel: $(docker info --format '{{json .RegistryConfig.Mirrors}}' 2>&1 | head -n1)"
+    echo "--- nginx error.log (letzte 20)"; tail -n 20 "$DIR/error.log" 2>/dev/null || echo "(keine)"
+    echo "--- nginx access.log: Antworten ab 400 (letzte 20)"; awk '$9 >= 400' "$DIR/access.log" 2>/dev/null | tail -n 20 || true
+    echo "--- nginx access.log (letzte 5)"; tail -n 5 "$DIR/access.log" 2>/dev/null || echo "(keine)"
+    ;;
   *)
-    echo "Aufruf: hub_mirror.sh start|config" >&2; exit 1
+    echo "Aufruf: hub_mirror.sh start|config|status" >&2; exit 1
     ;;
 esac

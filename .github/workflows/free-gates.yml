@@ -272,6 +272,8 @@ jobs:
           for c in $(docker ps -a --filter "label=io.lifeagents.install=$N8NTEST_CONTAINER" --format '{{.Names}}'); do
             docker logs --tail 300 "$c" > "$RUNNER_TEMP/stack-logs/$c.log" 2>&1 || true
           done
+          # Bei einem Pull-Fehler meldet Docker nur den Rueckfall auf den gesperrten Hub; der Grund steht im Zustand des Spiegels.
+          bash "$GITHUB_WORKSPACE/scripts/ci/hub_mirror.sh" status 2>&1 | tee "$RUNNER_TEMP/stack-logs/hub-mirror.log" || true
 
       - name: Suite-Logs sichern
         if: failure()
@@ -356,6 +358,8 @@ jobs:
           for c in $(docker ps -a --filter "label=io.lifeagents.install=$N8NTEST_CONTAINER" --format '{{.Names}}'); do
             docker logs --tail 300 "$c" > "$RUNNER_TEMP/stack-logs/$c.log" 2>&1 || true
           done
+          # Bei einem Pull-Fehler meldet Docker nur den Rueckfall auf den gesperrten Hub; der Grund steht im Zustand des Spiegels.
+          bash "$GITHUB_WORKSPACE/scripts/ci/hub_mirror.sh" status 2>&1 | tee "$RUNNER_TEMP/stack-logs/hub-mirror.log" || true
 
       - name: Verbund-Logs sichern
         if: failure()

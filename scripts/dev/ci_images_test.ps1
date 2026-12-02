@@ -206,6 +206,26 @@ Check 'kein Spiegel-Tag gehoert zwei Abbildern' ($clash.Count -eq 0) (($clash | 
 $out = (& $shell -NoProfile -ExecutionPolicy Bypass -File $lint 2>&1 | Out-String); $code = $LASTEXITCODE
 Check 'ci_hub_lint am echten Baum gruen' ($code -eq 0) $out.Trim()
 
+Write-Host 'Spiegel-Zustand (hub_mirror.sh status, Attrappen-Ordner, kein nginx):'
+$st = Join-Path ([System.IO.Path]::GetTempPath()) ("hubmirror-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force -Path (Join-Path $st 'hub-mirror') | Out-Null
+[System.IO.File]::WriteAllText((Join-Path $st 'hub-mirror/error.log'), "2030/06/15 12:00:30 [error] 1#1: *7 upstream timed out while reading response header from upstream`n", $u8)
+[System.IO.File]::WriteAllText((Join-Path $st 'hub-mirror/access.log'),
+    "127.0.0.1 - - [15/Jun/2030:12:00:29 +0000] `"GET /v2/ HTTP/1.1`" 200 2 `"-`" `"docker`"`n127.0.0.1 - - [15/Jun/2030:12:00:31 +0000] `"GET /v2/n8nio/n8n/blobs/sha256:abc HTTP/1.1`" 502 150 `"-`" `"docker`"`n", $u8)
+# Windows: Git-Bash (nie das bash.exe aus System32, das ist WSL); sonst das bash im PATH.
+. (Join-Path $PSScriptRoot '..\lib\hook_runner.ps1')
+$bashExe = if ($IsWindows) { try { Get-GitBash } catch { $null } } else { [string](Get-Command bash -ErrorAction SilentlyContinue).Source }
+if ($bashExe) {
+    $env:RUNNER_TEMP = $st; $env:HUB_MIRROR_PORT = '59876'
+    try { $so = (& $bashExe (Join-Path $repo 'scripts/ci/hub_mirror.sh') status 2>&1 | Out-String) } finally { Remove-Item Env:RUNNER_TEMP, Env:HUB_MIRROR_PORT -ErrorAction SilentlyContinue }
+    Check 'status nennt: Umleiter antwortet nicht (HTTP 000 oder leer)' ($so -match 'HTTP (000)?\s*\(000 = keine Antwort\)') $so
+    Check 'status nennt: nginx laeuft nicht' ($so -match 'nginx: laeuft nicht') $so
+    Check 'status zeigt die Zeile des error.log' ($so -match 'upstream timed out') $so
+    Check 'status zeigt die 502-Antwort aus dem access.log' ($so -match '502 150') $so
+    Check 'status zeigt kein Token' ($so -notmatch 'Bearer|Authorization') $so
+} else { Write-Host '  (bash fehlt: uebersprungen)' -ForegroundColor Yellow }
+Remove-Item -Recurse -Force $st -ErrorAction SilentlyContinue
+
 Write-Host ''
 if ($fails) { Write-Host "$fails Fall/Faelle rot." -ForegroundColor Red } else { Write-Host 'Alle Faelle gruen.' -ForegroundColor Green }
 exit $fails

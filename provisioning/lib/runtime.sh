@@ -46,23 +46,37 @@ LA_STACK_VARS="LA_PROJECT LA_EDGE_PORT LA_WIZARD_PORT LA_PG_SUPERPW LA_MASTER_IM
 # _rt_compose <args…> — docker compose mit festem Projekt und fester Datei (nie das Projekt aus der Umgebung raten).
 _rt_compose() { docker compose -p "$LA_PROJECT" -f "$LA_COMPOSE_FILE" "$@"; }
 
-# _rt_retry <name> <befehl…> — der Befehl bis zu RT_UP_RETRY_TRIES (3) Mal mit RT_UP_RETRY_DELAY (10) s Pause. Fuer alles, was beim
-#   Anlegen oder Holen der Abbilder an einem kurzen Netz-, Registry- oder Entpack-Fehler scheitern kann (`up`/`pull` sind
-#   wiederholbar und machen dort weiter, wo sie standen). Die Ausgabe laeuft live nach stderr; die Warnung nennt die letzte
-#   Fehlerzeile des gescheiterten Versuchs. Wiederholt wird nur der Befehl selbst: Registry und Spiegel bleiben, wie der Daemon
-#   sie kennt (nie ein Umschalten auf Docker Hub).
+# _rt_retry <name> <befehl…> — der Befehl bis zu RT_UP_RETRY_TRIES (5) Mal; die Pause vor Versuch n+1 ist n * RT_UP_RETRY_DELAY (10) s
+#   (10, 20, 30, 40: ein Aussetzer von Registry oder Spiegel bis zu etwa anderthalb Minuten kippt den Lauf nicht). Fuer alles, was
+#   beim Anlegen oder Holen der Abbilder an einem kurzen Netz-, Registry- oder Entpack-Fehler scheitern kann (`up`/`pull` sind
+#   wiederholbar und machen dort weiter, wo sie standen). Die Ausgabe laeuft live nach stderr; jede Warnung und die Schlussmeldung
+#   nennen die Ursache (_rt_cause). Wiederholt wird nur der Befehl selbst: Registry und Spiegel bleiben, wie der Daemon sie kennt
+#   (nie ein Umschalten auf Docker Hub). Scheitert der letzte Versuch, bleibt der Exit-Code des Befehls.
 _rt_retry() {
-  local name="$1" n=1 tries="${RT_UP_RETRY_TRIES:-3}" errf last rc; shift
+  local name="$1" n=1 tries="${RT_UP_RETRY_TRIES:-5}" delay="${RT_UP_RETRY_DELAY:-10}" errf last rc; shift
   errf="$(mktemp)"
   until "$@" 2> >(tee "$errf" >&2); do
     rc=$?; wait $! 2>/dev/null || true
-    if [ "$n" -ge "$tries" ]; then rm -f "$errf"; return "$rc"; fi
-    last="$(tr '\r' '\n' < "$errf" | grep -iE 'error|denied|refused|toomanyrequests|timeout|not found|unauthorized' | tail -n1 | cut -c1-200)"
-    [ -n "$last" ] || last="$(tr '\r' '\n' < "$errf" | grep -v '^[[:space:]]*$' | tail -n1 | cut -c1-200)"
-    warn "${name} gescheitert (Versuch ${n}/${tries}; letzte Meldung: ${last:-keine}) - neuer Versuch in ${RT_UP_RETRY_DELAY:-10} s."
-    sleep "${RT_UP_RETRY_DELAY:-10}"; n=$((n + 1))
+    last="$(_rt_cause "$errf")"
+    if [ "$n" -ge "$tries" ]; then
+      warn "Der Vorgang ist nicht fertig geworden: Das Laden der Programmteile hat nach ${tries} Versuchen nicht geklappt. Es gehen dadurch keine Daten verloren. Vermutlich ist das Internet oder der Server, von dem die Programmteile kommen, gerade gestört. Bitte in ein paar Minuten dasselbe noch einmal starten. Für Rückfragen an die Hilfe bitte mitschicken: Schritt '${name}', ${last:-keine Meldung vorhanden}"
+      rm -f "$errf"; return "$rc"
+    fi
+    warn "Das Laden der Programmteile hat nicht geklappt. Es ist nichts zu tun: In $((n * delay)) Sekunden wird es von selbst neu versucht (Versuch ${n} von ${tries}). Für Rückfragen an die Hilfe: Schritt '${name}', ${last:-keine Meldung vorhanden}"
+    sleep "$((n * delay))"; n=$((n + 1))
   done
   rm -f "$errf"
+}
+# _rt_cause <fehlerdatei> -> eine Zeile mit der Ursache des gescheiterten Aufrufs: zuerst die erste Netzzeile (Verbindung
+#   verweigert, Zeitgrenze, Limit, Anmeldung), denn Folgefehler wie "No such image" stehen danach und nennen den Grund nicht; fehlt
+#   sie, die letzte Fehlerzeile, sonst die letzte nichtleere. Bei einem Registry-Spiegel meldet Docker nur den Rueckfall auf
+#   Docker Hub, nicht den Grund des Spiegels (in der CI: scripts/ci/hub_mirror.sh status).
+_rt_cause() {
+  local l
+  l="$(tr '\r' '\n' < "$1" | grep -iE 'refused|toomanyrequests|timeout|timed out|no such host|reset by peer|unauthorized|denied|unexpected eof|tls' | head -n1 | cut -c1-200)"
+  [ -n "$l" ] || l="$(tr '\r' '\n' < "$1" | grep -iE 'error|not found' | tail -n1 | cut -c1-200)"
+  [ -n "$l" ] || l="$(tr '\r' '\n' < "$1" | grep -v '^[[:space:]]*$' | tail -n1 | cut -c1-200)"
+  printf '%s' "$l"
 }
 
 # --- Postgres als Superuser ---------------------------------------------------------------------------------------------

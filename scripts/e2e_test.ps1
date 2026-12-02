@@ -153,6 +153,7 @@ $obSeed = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c',
 if ($obSeed.Code -ne 0) { throw "Onboarding-Seed (Core-first-Gate) fehlgeschlagen: $(($obSeed.Output | Where-Object { $_ }) -join ' ')" }
 
 $passed = 0; $failed = 0; $judgeBundle = @()
+Clear-JudgeBundle -RepoRoot $RepoRoot
 $completed = $false
 
 try {
@@ -289,7 +290,6 @@ Write-Host ""
 Write-Host ("-" * 64)
 $color = if ($failed -eq 0) { 'Green' } else { 'Red' }
 Write-Host "$passed/$($cases.Count) E2E-Tests bestanden, $failed fehlgeschlagen." -ForegroundColor $color
-# Nur mit Rubrik-Faellen: ein E2E-Lauf ohne expected_behavior laesst das Bundle eines vorigen n8n_test-Laufs stehen.
 if ($judgeBundle.Count -gt 0) { Write-JudgeBundle -Entries $judgeBundle -RepoRoot $RepoRoot -Suite "e2e_test-$([System.IO.Path]::GetFileNameWithoutExtension($CasesFile))" }
 Write-LlmCostReport -Usage (Get-LlmUsage -Container $Container -AfterCursor $llmCursor) -Label 'e2e_test' -RepoRoot $RepoRoot
 Write-Host ""

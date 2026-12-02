@@ -49,7 +49,7 @@
     "name": "create: Erinnerung ohne Tag aus dem Gehaltstag, echter Write mit Vorschlags-Karte",
     "task": "Lege die Erinnerung mit dem Label '__E2E__ Sparrate pruefen' an: jeden Monat, die Sparrate zu pruefen, direkt wenn mein Gehalt da ist. Tag und Start kennst du aus meinen Daten, ich nenne sie nicht. Das ist bereits von mir bestaetigt - KEINE Rueckfrage, direkt ausfuehren.",
     "chat_id": "test_e2e_me05",
-    "sentinel_accounts": 0,
+    "sentinel_accounts": 1,
     "setup_sql": "WITH a AS (INSERT INTO finance.accounts (name, account_type) VALUES ('__E2E__ Gehaltskonto', 'cash') RETURNING id) INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from) SELECT '__E2E__ Gehalt', a.id, 2400, 'month', 27, current_date - 60, current_date - 60 FROM a;",
     "precondition_sql": "(SELECT count(*) FROM finance.active_recurring_payments WHERE name = '__E2E__ Gehalt' AND schedule_day_of_month = 27) = 1",
     "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE domain = '__e2e_monitor__' AND lower(label) = lower('__E2E__ Sparrate pruefen') AND trigger_type = 'recurring_info' AND status = 'armed' AND extract(day FROM next_check_at AT TIME ZONE current_setting('TimeZone')) = 27",

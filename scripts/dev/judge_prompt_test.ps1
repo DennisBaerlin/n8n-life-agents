@@ -44,6 +44,9 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $tmp 'tests\agent') -Force | Out-Null
     $entry = [ordered]@{ id = 's6-r08'; name = 'x'; task = 'Buche'; expected_behavior = 'bucht'; card_decision = 'approved'; actual_output = 'Gebucht.' }
     Write-JudgeBundle -Entries @($entry) -RepoRoot $tmp | Out-Null
+    $msg = Clear-JudgeBundle -RepoRoot $tmp 6>&1 | Out-String
+    Check ($msg -match '1 ' -and (Test-Path (Join-Path $tmp '.local/judge_bundle_vorher.json')) -and [System.IO.File]::ReadAllText((Join-Path $tmp 'tests\agent\judge_bundle.json')).Trim() -eq '[]') 'Buendel leeren: alter Stand gesichert und gemeldet'
+    Write-JudgeBundle -Entries @($entry) -RepoRoot $tmp | Out-Null
     $bundle = [System.IO.File]::ReadAllText((Join-Path $tmp 'tests\agent\judge_bundle.json'), (New-Object System.Text.UTF8Encoding($false))) | ConvertFrom-Json
     Check ((Get-JudgeCardDecision @($bundle)[0]) -eq 'approved') 'Bundle-Datei: card_decision approved ueberlebt Schreiben und Lesen'
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
@@ -77,6 +80,12 @@ $many = [ordered]@{ postgres_select = @(1..10 | ForEach-Object { @{ startTime = 
 $cap = (Get-ReadToolOutput ($many | ConvertTo-Json -Depth 10 | ConvertFrom-Json) -PerCall 1000 -Total 1500)
 Check ($cap.Length -lt 1500 + 100 -and $cap -match 'weitere Aufrufe gekuerzt') 'Gesamtdeckel: Rest wird als gekuerzt gemeldet'
 Check ((Get-ReadToolOutput ('{ "Guide Agent": [ { "startTime": 1 } ] }' | ConvertFrom-Json)) -eq '') 'ohne Lese-Aufruf leer'
+# n8n gibt je Ergebnis-Zeile ein Element zurueck; nur das erste gelesen hielt der Bewerter einen belegten Wert fuer erfunden.
+$rows = '{ "postgres_select": [ { "startTime": 1, "data": { "ai_tool": [ [ { "json": { "name": "Rate", "day": 9 } }, { "json": { "name": "Strom", "day": null } }, { "json": { "name": "Gehalt", "day": 27 } } ] ] } } ] }' | ConvertFrom-Json
+Check ((Get-ReadToolOutput $rows) -ceq 'postgres_select: [{"name":"Rate","day":9},{"name":"Strom","day":null},{"name":"Gehalt","day":27}]') 'mehrere Ergebnis-Zeilen: alle im Buendel'
+Check ((Get-ReadToolOutput ('{ "postgres_select": [ { "startTime": 1, "data": { "ai_tool": [ [ { "json": { "n": 1 } } ] ] } } ] }' | ConvertFrom-Json)) -ceq 'postgres_select: {"n":1}') 'eine Ergebnis-Zeile: Form unveraendert'
+$deep = '{ "json": { "a": { "b": { "c": { "d": { "e": { "f": 27 } } } } } } }'
+Check ((Get-ReadToolOutput ("{ `"postgres_select`": [ { `"startTime`": 1, `"data`": { `"ai_tool`": [ [ $deep, $deep ] ] } } ] }" | ConvertFrom-Json) 3>$null).Contains('"f":27')) 'mehrere Zeilen: so tief wie eine einzelne'
 # Das Berater-Gesamtbild (finance.fn_advisor_snapshot) ist mit den Routing-Fixtures rund 15 000 Zeichen lang, emergency_reserve steht
 # am Ende; abgeschnitten hielt der Bewerter dessen fertige Betraege (month_options) fuer selbst gerechnet.
 $snap = [ordered]@{ load_context = @(@{ startTime = 1; data = @{ ai_tool = @(,@(@{ json = @{ ctx = ('c' * 2500) } })) } })

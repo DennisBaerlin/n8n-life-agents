@@ -22,13 +22,17 @@
 #   expected_mood = LOVE|CHEER|RELIEF|FUN|'' -> Stimmung der Router-Zeile (Relay compose.mood; '' = keine);
 #   expect_body_empty = true -> der Router antwortet nur mit einer Reaktion (Relay compose.body leer, kein Text);
 #   setup_sql + precondition_sql (+ teardown_sql), package_onboarding -> Vorzustand wie in n8n_test/mock_route_test.
+#   quarantined = true -> laeuft und wird berichtet, zaehlt aber nicht und kommt nicht ins Judge-Bundle (wie n8n_test).
+# router_history fuellt auch das Gedaechtnis der Agenten (lib/router_history.ps1); net = {agent, output} = Netz-Lauf ohne Router-Eintrag.
 #
-# Usage:  .\scripts\orch_test.ps1 [-Id oc01[,oc02]] [-CasesFile <gefilterte Kopie von orch_cases.json>] [-Timeout 90] [-Verbose]
+# Usage:  .\scripts\orch_test.ps1 [-Id oc01[,oc02]] [-Repeat 5] [-CasesFile <gefilterte Kopie von orch_cases.json>] [-Timeout 90] [-Verbose]
+#         -Repeat n: jeder Fall n-mal, reihum, am Ende "Route richtig x/n" je Fall (Vergleich zweier Fassungen).
 # Exit-Code = Anzahl Fehler. Kostet LLM-Credits (owner-gegatet).
 # Abbruch-Absicherung wie n8n_test (-MaxCostUsd, -ForceAbortId, finally-Aufraeumen; lib/paid_guard.ps1).
 param(
     [string[]]$Id,
     [int]$Timeout = 90,
+    [ValidateRange(1, 20)][int]$Repeat = 1,
     [string]$CasesFile = 'tests\agent\core\orch_cases.json',   # gefilterte Fall-Datei fuer gezielte bezahlte Laeufe (wie n8n_test)
     [double]$MaxCostUsd = 10.0,   # haelt den Lauf vor dem naechsten Fall an (lib/paid_guard.ps1); 0 = aus
     [string]$ForceAbortId,        # wirft am Anfang dieses Falls: zeigt den Abbruch-Pfad, ohne dass ein Fall LLM-Kosten verursacht
@@ -55,6 +59,7 @@ if (-not $state.mock_telegram) { throw "Mock-Telegram nicht aktiv (fuer die Gate
 Assert-LlmGatewayUpstream -Container $Container -Expect real
 $llmCursor = Get-LlmUsageCursor -Container $Container
 . "$PSScriptRoot\lib\paid_guard.ps1"
+. "$PSScriptRoot\lib\router_history.ps1"
 $llmPrices = Get-LlmPriceTable -RepoRoot $RepoRoot
 
 $AgentNode  = 'Orchestrator agent'
@@ -167,11 +172,14 @@ $cases = @(Select-SuiteCases -Cases $allCases -Id $Id)   # wirft vor dem ersten 
 $cases = @($cases | ForEach-Object { Resolve-DatePlaceholderDeep -Obj $_ })   # {{date:+30d@2}} in task/Erwartung aufloesen
 if (-not $cases) { throw "Fall-Datei '$CasesFile' enthaelt keinen Fall." }
 if ($ForceAbortId -and $ForceAbortId -notin @($cases.id)) { throw "-ForceAbortId $ForceAbortId ist nicht unter den ausgewaehlten Faellen." }
+$cases = @(Expand-RepeatedCase $cases $Repeat)
+if ($ForceAbortId -and $Repeat -gt 1) { $ForceAbortId = "$ForceAbortId#1" }
 
 Write-Host ""
 Write-Host "Orchestrator Routing Tests -- $($cases.Count) Testfall(e)  (echter Telegram-Ingress)"
 Write-Host ("-" * 64)
-$passed = 0; $failed = 0; $judgeBundle = @(); $pkgOnbDirty = $false
+$passed = 0; $failed = 0; $quarantined = 0; $judgeBundle = @(); $pkgOnbDirty = $false
+$repeatRows = @()
 $completed = $false
 
 try {
@@ -202,6 +210,10 @@ foreach ($tc in $cases) {
     $fuRes = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-t', '-A', '-c', $fuSql)
     if ($fuRes.Code -ne 0) { throw "[$($tc.id)] Folge-Bindung setzen fehlgeschlagen: $(($fuRes.Output | Where-Object { $_ }) -join ' ')" }
     if ($tc.PSObject.Properties['router_history'] -and $tc.router_history) { Set-TestRouterHistory -Container $Container -SessionId "$chatId" -Turn $tc.router_history }
+    # Auch das Gedaechtnis der Agenten: im Betrieb kennt jeder seine eigenen Saetze. Clear-ChatSessionMemory oben leert alle Tabellen.
+    if ($tc.PSObject.Properties['router_history'] -and $tc.router_history) {
+        foreach ($mh in @(Get-AgentMemoryHistory $tc.router_history)) { Set-TestChatHistory -Container $Container -SessionId "$chatId" -ChatHistory $mh }
+    }
     # Vorzustand wie mock_route_test (eine Stelle: Invoke-TestCaseSetup), z. B. ein seit Tagen ruhender Plan-Entwurf fuer Regel 3c.
     $tdErr = Complete-TestCaseTeardown -Container $Container
     if ($tdErr) { Write-Host "    [FAIL] $tdErr" -ForegroundColor Red; $failed++ }
@@ -275,11 +287,18 @@ foreach ($tc in $cases) {
             if (-not $bodyEmpty) { $pass = $false; $detNotes += 'body nicht leer' }
         }
     }
+    $repeatRows += [pscustomobject]@{ id = [string]$tc.id; pass = $pass; route = $routeShown }
+    if ($tc.quarantined) {
+        $quarantined++
+        Write-Host "    [QUARANTINE -> $(if ($pass) { 'PASS' } else { 'FAIL' })] aus Wertung und Judge-Bundle ausgeschlossen" -ForegroundColor Magenta
+        Write-Host "    output: $(Get-SentOutput $runData)" -ForegroundColor DarkGray
+        continue
+    }
     if ($tc.expected_behavior) {
         $judgeBundle += [ordered]@{
             id = $tc.id; name = $tc.name; task = $tc.task
             expected_behavior = $tc.expected_behavior; expected_tool = $tc.expected_route
-            det_pass = $pass; actual_tool = $routeShown; actual_tool_input = ''
+            det_pass = $pass; actual_tool = $routeShown; actual_tool_input = (Get-RouterToolInput $runData { param($execId) Get-ExecDetail $execId })
             read_tools = ''; write_tools = ($tools -join ', '); det_note = ($detNotes -join '; '); specialist_output = $specialistOut; actual_output = (Get-SentOutput $runData)
         }
         Write-Host "    [JUDGE] Verhalten zur AI-Bewertung vorgemerkt" -ForegroundColor Cyan
@@ -315,7 +334,9 @@ $failed += Assert-ForceAbortFired $ForceAbortId
 Write-Host ""
 Write-Host ("-" * 64)
 $color = if ($failed -eq 0) { 'Green' } else { 'Red' }
-Write-Host "$passed/$($cases.Count) Tests bestanden, $failed fehlgeschlagen." -ForegroundColor $color
+$qNote = if ($quarantined -gt 0) { " ($quarantined in Quarantaene, nicht gewertet)" } else { '' }
+Write-Host "$passed/$($cases.Count - $quarantined) Tests bestanden, $failed fehlgeschlagen$qNote." -ForegroundColor $color
+if ($Repeat -gt 1) { Get-RepeatSummary $repeatRows @($cases.id) |ForEach-Object { Write-Host "  $_" } }
 Write-JudgeBundle -Entries $judgeBundle -RepoRoot $RepoRoot -Suite 'orch_test'
 Write-LlmCostReport -Usage (Get-LlmUsage -Container $Container -AfterCursor $llmCursor) -Label 'orch_test' -RepoRoot $RepoRoot
 Write-Host ""

@@ -128,7 +128,16 @@ $jsOf = { param($n) [string](($wfJson.nodes | Where-Object name -ceq $n).paramet
 foreach ($n in 'Relay compose', 'Button handover reply', 'Relay onboarding cb split', 'Relay plan general split', 'Relay command notfall split') { Assert-That ((& $jsOf $n).Contains('core.orch.handover_open')) "fester Text im Knoten '$n'" }
 $skipJs = [string](($wfJson.nodes | Where-Object name -ceq 'Run plan rollout').parameters.workflowInputs.value.skip)
 foreach ($n in 'Relay onboarding cb split', 'Relay plan general split', 'Relay command notfall split', 'Button handover reply', 'Relay compose') { Assert-That ($skipJs.Contains("`$('$n')") -and $skipJs.Contains('.open === true')) "keine Karte der Abfolge unter dem festen Text: '$n'" }
-Assert-That (-not (& $jsOf 'Relay handoff finance split').Contains('core.orch.handover_open') -and -not (& $jsOf 'Relay handoff finance split').Contains('h.sentence')) "[Jetzt eintragen] behaelt den Text des Buchhalters (Rueckfrage)"
+# [Jetzt eintragen] und core.sub_handoff_next: der Text des Buchhalters bleibt ungekuerzt (Rueckfrage), nur eine Antwort aus der blossen
+# Abgabe-Zeile wird zum festen Text; NO_REPLY bleibt still. Gespielt werden die gebauten Knoten.
+$subJson = [System.IO.File]::ReadAllText((Get-ChildItem (Join-Path $repo 'packages/core/workflows') -Filter '*core.sub_handoff_next.json' | Select-Object -First 1).FullName) | ConvertFrom-Json
+$keepCases = @("HANDOVER: finance_advisor", "Handover", "HANDOVER: finance_advisor`nNO_REPLY", "Eintrag ist drin. Welches Konto?`nHANDOVER: finance_advisor", 'NO_REPLY', 'Eintrag ist drin. Alles gut.')
+$keepCode = "const C = $(ConvertTo-Json -Compress -InputObject $keepCases); const H = $(ConvertTo-Json -Compress -InputObject (& $jsOf 'Relay handoff finance split')); const S = $(ConvertTo-Json -Compress -InputObject ([string](($subJson.nodes | Where-Object name -ceq 'Reply text').parameters.jsCode)));`n" +
+    "const play = (code, o) => new Function('`$', code)((n) => ({ isExecuted: true, first: () => ({ json: n === 'Start' ? { open_text: 'OFFEN' } : n === 'Resolve callback sender' ? { t: { 'core.orch.handover_open': 'OFFEN' } } : { output: o } }) }))[0].json.text || '';`n" +
+    "console.log(JSON.stringify([C.map((o) => play(H, o)), C.map((o) => play(S, o))]));"
+$keep = if (Get-Command node -CommandType Application -ErrorAction SilentlyContinue) { $keepCode | & node - } else { $keepCode | & docker run --rm -i --network none $image node - }
+$want = '["OFFEN","OFFEN","OFFEN","Eintrag ist drin. Welches Konto?","","Eintrag ist drin. Alles gut."]'
+Assert-That ("$keep" -ceq "[$want,$want]") "[Jetzt eintragen] und core.sub_handoff_next: nie Stille nach einer blossen Abgabe-Zeile (got $keep)"
 Assert-That ($node.Count -eq $table.Count) "JavaScript: alle $($table.Count) Faelle gelaufen (got $($node.Count))"
 foreach ($l in $node) { Assert-That ($l.StartsWith('ok ')) "JavaScript: $($l -replace '^(ok|FAIL) ')" }
 # Die SQL-Fassung (Previous specialist) laesst NO_REPLY-Zeilen weg wie Relay compose.

@@ -6,10 +6,11 @@
 # nach dem ersten Lauf ([Jetzt eintragen]); er startet die naechsten Laeufe ohne Nutzer-Nachricht, bis nichts mehr offen ist
 # oder eine Antwort mit einer Frage endet. Eigener Sub statt Kreis im Orchestrator: der groesste Workflow waechst nicht.
 # Eingaben (JSON-Text bzw. Text): chat_id, task_ids, tasks (Liste des ersten Laufs), last_output (dessen Antwort),
+# open_text (core.orch.handover_open in der Sprache der Person: kommt, wenn eine Antwort nur aus der Abgabe-Zeile besteht, sonst Stille),
 # task_prefix/task_suffix (fester Auftrag des Orchestrators um die Liste), workflow_id/package/thinking/audience/empty_ok
 # (Eingaben des Vermittlers agent.sub_dispatch_agent). Ausgang { output } = die zuletzt gesendete Antwort.
 function Build-CoreSubHandoffNext {
-    $trig = Build-Trigger @('task_ids', 'tasks', 'last_output', 'task_prefix', 'task_suffix', 'workflow_id', 'package', 'thinking', 'audience', 'empty_ok') @(-1100, 0)
+    $trig = Build-Trigger @('task_ids', 'tasks', 'last_output', 'open_text', 'task_prefix', 'task_suffix', 'workflow_id', 'package', 'thinking', 'audience', 'empty_ok') @(-1100, 0)
     $S = "`$('Start').first().json"
 
     $state = Build-Pg 'Handoff state' @(-880, 0) `
@@ -52,8 +53,9 @@ return [{ json: { more: tasks.length > 0 && out !== '' && !question, tasks, rele
     })
     $run['onError'] = 'continueErrorOutput'   # main[1] = Fehler -> Claims freigeben
     # Ein eigener Sende-Knoten statt New-TelegramRelayChain: deren splitInBatches startet im Kreis nicht neu. Die Regeln halten
-    # die Antworten in diesem Modus kurz (eine Nachricht); Markerzeilen werden wie in der Relay-Kette entfernt.
-    $text = [ordered]@{ parameters = [ordered]@{ jsCode = "return [{ json: { text: $($script:HandoverSplitJs)(`$('Run next').first(0).json.output).text.split('\n').filter((l) => !/$($script:NextStepMarkerPattern)/.test(l) && !/$($script:NoReplyMarkerPattern)/.test(l) && !/$($script:ChoicesMarkerPattern)/.test(l)).join('\n').trim() } }];" }
+    # die Antworten in diesem Modus kurz (eine Nachricht); Markerzeilen werden wie in der Relay-Kette entfernt, eine blosse
+    # Abgabe-Zeile wird zum festen Text.
+    $text = [ordered]@{ parameters = [ordered]@{ jsCode = "const h = $($script:HandoverSplitJs)(`$('Run next').first(0).json.output);`nreturn [{ json: { text: (h.hand && !h.sentence) ? String($S.open_text || '') : h.text.split('\n').filter((l) => !/$($script:NextStepMarkerPattern)/.test(l) && !/$($script:NoReplyMarkerPattern)/.test(l) && !/$($script:ChoicesMarkerPattern)/.test(l)).join('\n').trim() } }];" }
                         type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(0, -160); id = (New-Id); name = 'Reply text' }
     $send = New-TelegramSendNode 'Send reply' @(220, -160) "={{ `$json.text }}" -ChatIdExpr "={{ String($S.chat_id || '') }}" -OnError 'continueRegularOutput'
 
@@ -73,7 +75,7 @@ return [{ json: { more: tasks.length > 0 && out !== '' && !question, tasks, rele
     $sticky = Build-Sticky 'Überblick' @(-1140, -440) -Header 'Ablauf' 'Vereinbarte Einträge: der nächste kommt von selbst' `
         ('Gerufen vom Orchestrator nach dem ersten Buchhalter-Lauf von [Jetzt eintragen] (Run handoff chain <domain>). Der Buchhalter erledigt je Lauf genau einen Eintrag mit eigener Karte und endet. ' +
          'Handoff state (core.fn_handoff_tasks_read der beanspruchten ids) -> Handoff next: Rest = Liste des letzten Laufs ohne ihren ersten Eintrag, nur noch working; endet die Antwort mit einer Frage (der Buchhalter braucht einen Rohwert), ist Schluss. ' +
-         'More? -> Run next (agent.sub_dispatch_agent, derselbe feste Auftrag mit dem Rest) -> Reply text -> Send reply -> zurück zu Handoff state. Die Liste schrumpft je Runde, eine Endlosschleife gibt es nicht. ' +
+         'More? -> Run next (agent.sub_dispatch_agent, derselbe feste Auftrag mit dem Rest) -> Reply text (besteht die Antwort nur aus der Abgabe-Zeile: fester Text core.orch.handover_open) -> Send reply -> zurück zu Handoff state. Die Liste schrumpft je Runde, eine Endlosschleife gibt es nicht. ' +
          'Send reply statt der Relay-Kette: deren Schleifen-Knoten (splitInBatches) startet im Kreis nicht neu. ' +
          'Ende -> Release open (core.fn_release_handoff_tasks): was noch working ist (abgebrochene Karte), ist wieder offen und steht auf der Liste; nach einer Frage bleibt nur der fragende Eintrag beansprucht, nach einem Lauf-Fehler wird alles frei; eingetragene bleiben done. Result.output = zuletzt gesendete Antwort (Folge-Bindung im Orchestrator).') 420 520
 

@@ -37,7 +37,7 @@ if ($handoffList.Count -gt 0) {
         foreach ($kv in (Get-DispatchInputs $hd.Package (Resolve-Id $hd.HandoffAgent) $hd.HandoffAgent -Thinking).GetEnumerator()) { $hInputs[$kv.Key] = $kv.Value }
         $nHRun = Build-CallWorkflow $hRun @(-400, $hY) $idDispatch 'agent.sub_dispatch_agent' $hInputs
         $nHRun['onError'] = 'continueErrorOutput'   # main[1] = Fehler -> Claims freigeben, sonst blieben die Punkte bis zur TTL gesperrt
-        $hChain = New-TelegramRelayChain $hRel @(-180, $hY) "`$('$hRun').first().json.output" -KeepHandoverText `
+        $hChain = New-TelegramRelayChain $hRel @(-180, $hY) "`$('$hRun').first().json.output" -KeepHandoverText -OpenTJs "`$('Resolve callback sender').first().json.t" `
             -ChatIdExpr "={{ String(`$('Trigger normalize').first().json.callback_query.message.chat.id) }}" -DoneTo "Run handoff chain $($hd.Domain)"
         $nHRelease = New-OrchPg $hRelease @(-180, ($hY + 80)) `
             "SELECT core.fn_release_handoff_tasks(`$1::jsonb) AS r;" $CRED_POSTGRES ([ordered]@{ task_ids = "($RH.task_ids || [])" })
@@ -52,12 +52,14 @@ if ($handoffList.Count -gt 0) {
         # Naechster Eintrag ohne Nutzer-Nachricht: der Buchhalter erledigt je Lauf genau einen Eintrag (Regel ONE per turn) und endet;
         # core.sub_handoff_next startet die weiteren Laeufe und gibt am Ende Uebriggebliebenes wieder frei (Sticky dort).
         $hChainRun = "Run handoff chain $($hd.Domain)"
-        $hDone = Add-FollowupSet "Set followup handoff $($hd.Domain)" @(40, $hY) $hd.HandoffAgent $hChainRun   # Result.output = zuletzt gesendete Antwort
+        $hDone = Add-FollowupSet "Set followup handoff $($hd.Domain)" @(40, $hY) $hd.HandoffAgent $hChainRun `
+            -AgentExpr "((h) => (h.hand && !h.sentence) ? '' : '$($hd.HandoffAgent)')($($script:HandoverSplitJs)(`$('$hChainRun').first().json.output))"   # Result.output = zuletzt gesendete Antwort; fester Text = keine Bindung
         $cInputs = [ordered]@{
             chat_id     = "={{ String(`$('Trigger normalize').first().json.callback_query.message.chat.id) }}"
             task_ids    = "={{ JSON.stringify($RH.task_ids || []) }}"
             tasks       = "={{ JSON.stringify($RH.tasks || []) }}"
             last_output = "={{ String(`$('$hRun').first().json.output || '') }}"
+            open_text   = "={{ $(Get-UiTextJs "`$('Resolve callback sender').first().json.t" 'core.orch.handover_open') }}"
             task_prefix = "={{ $handoffTask }}"
             task_suffix = "={{ $replyInJs }}"
         }

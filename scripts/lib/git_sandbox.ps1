@@ -25,12 +25,16 @@ function Initialize-GitSandbox([string]$Dir) {
     $top = [string](& git -C $Dir rev-parse --show-toplevel)
     $want = [System.IO.Path]::GetFullPath((Resolve-Path -LiteralPath $Dir).Path).TrimEnd('\', '/')
     if (-not $top -or [System.IO.Path]::GetFullPath($top).TrimEnd('\', '/') -ne $want) { throw "git arbeitet nicht im Wegwerf-Repo: $top" }
+    # In der Repo-Config statt nur je Aufruf: Auch direkte git-Aufrufe der Tests und Haken sollen LF schreiben. Unter Windows ist
+    # autocrlf=true ueblich; ein Merge schriebe dann CRLF, und ein spaeterer Aufruf mit false haelt die Datei fuer geaendert.
+    & git -C $Dir config core.autocrlf false
+    if ($LASTEXITCODE -ne 0) { throw "core.autocrlf im Wegwerf-Repo nicht setzbar: $Dir" }
 }
 
 # Invoke-SandboxGit <args> [-Dir] -> git im Wegwerf-Repo (Standard: $sandbox des Aufrufers), wirft bei Exit-Code != 0.
 function Invoke-SandboxGit([string[]]$GitArgs, [string]$Dir = $sandbox) {
-    & git -C $Dir -c user.name=Test -c user.email=test@example.com -c core.autocrlf=false @GitArgs *> $null
-    if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') fehlgeschlagen" }
+    $out = @(& git -C $Dir -c user.name=Test -c user.email=test@example.com -c core.autocrlf=false @GitArgs 2>&1)
+    if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') fehlgeschlagen (Exit $LASTEXITCODE): $((@($out | ForEach-Object { "$_" } | Where-Object { $_.Trim() } | Select-Object -First 4)) -join ' | ')" }
 }
 
 # Write-SandboxFile <relativer Pfad> <Text> -> schreibt UTF-8 ohne BOM nach $sandbox des Aufrufers (legt Ordner an).

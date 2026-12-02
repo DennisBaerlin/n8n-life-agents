@@ -44,14 +44,15 @@ function Get-AgentMemoryHistory([object[]]$Turn) {
         $human = if ($button) { '[Button tap]' } else { [string]$t.human }
         $block = if (-not $button -and $prevAgent -and $prevAgent -cne $t.agent) { Get-PrevSpecialistBlock $prevAgent $prevReply } else { '' }
         & $add $t.agent ($human + $block) ([string]$t.output)
-        $sentence = (Split-HandoverMarker ([string]$t.output)).text
+        $split = Split-HandoverMarker ([string]$t.output)
+        $sentence = if ($split.marker) { $split.sentence } else { $split.text }
         $net = if ($t.PSObject.Properties['handover'] -and $t.handover) { $t.handover } elseif ($t.PSObject.Properties['net'] -and $t.net) { $t.net } else { $null }
         if ($net) {
             $netPrev = if ($prevAgent -and $prevAgent -cne $net.agent) { @($prevAgent, $prevReply) } else { @('', '') }
             & $add $net.agent (Get-HandoverNetTask -Message $human -Sentence $sentence -PrevAgent $netPrev[0] -PrevReply $netPrev[1]) ([string]$net.output)
         }
         # Wie Previous specialist: ohne den Eintrag im Router-Gedaechtnis gilt der Abgabe-Satz als vorige Antwort.
-        if ($t.PSObject.Properties['handover'] -and $t.handover) { $prevAgent = [string]$t.handover.agent; $prevReply = (Split-HandoverMarker ([string]$t.handover.output)).text }
+        if ($t.PSObject.Properties['handover'] -and $t.handover) { $prevAgent = [string]$t.handover.agent; $h = Split-HandoverMarker ([string]$t.handover.output); $prevReply = if ($h.marker) { $h.sentence } else { $h.text } }
         else { $prevAgent = [string]$t.agent; $prevReply = $sentence }
     }
     foreach ($k in $byTable.Keys) { [pscustomobject]@{ table = $k; messages = $byTable[$k].ToArray() } }
@@ -77,6 +78,22 @@ function Get-RouterToolInput([object]$RunData, [scriptblock]$GetExec) {
         }
     }
     return (@($calls | Sort-Object start | ForEach-Object { $_.line }) -join "`n")
+}
+
+# Fall-Feld expected_route_via: neben der strengen Route (Test-ExpectedRoute) gilt auch, dass der Verteiler erst $Via ruft, dieser mit der
+# Abgabe-Zeile antwortet und der Verteiler danach nur noch $Expected ruft. $Tools in Aufruf-Reihenfolge (Get-ToolCall), weil Get-RoutedAgent
+# nach Manifest ordnet. Uebernimmt das feste Netz statt des Verteilers, bleibt der Fall rot: das pruefen die real_ingress-Faelle.
+function Test-RouteVia {
+    param([Parameter(Mandatory)][object]$RunData, [AllowEmptyCollection()][string[]]$Tools = @(), [string]$Expected, [string]$Via, [Parameter(Mandatory)]$RouteAgents)
+    if (-not $Via -or -not $Expected) { return $false }
+    . (Join-Path $PSScriptRoot '../build/lib/agent_routing.ps1')
+    $byNode = @{}; foreach ($a in $RouteAgents) { $byNode[(Get-AgentCallNodeName $a.Name)] = [string]$a.Name }
+    if ($Via -cnotin $byNode.Values) { Write-Host "    FEHLER: expected_route_via '$Via' ist kein Route-Agent (provides.agents)." -ForegroundColor Red; return $false }
+    $order = @(); foreach ($t in $Tools) { $n = $byNode[$t]; if ($n -and ($order.Count -eq 0 -or $order[-1] -cne $n)) { $order += $n } }
+    if (($order -join '>') -cne "$Via>$Expected") { return $false }
+    $last = @($RunData.(Get-AgentCallNodeName $Via) | Sort-Object { [double]$_.startTime })[-1]
+    $text = try { [string]$last.data.ai_tool[0][0].json.output } catch { '' }
+    return [bool](Split-HandoverMarker $text).marker
 }
 
 # -Repeat n: jeder Fall n-mal als <id>#<lauf>, reihum statt blockweise, damit sich Schwankungen ueber die Zeit auf alle Faelle verteilen.

@@ -58,6 +58,27 @@ $card = '{ "Agent input": [ { "data": { "main": [[ { "json": { "chat_message": "
 Assert-That ((Get-RouterToolInput $card { param($id) throw 'weg' }) -ceq "Call 'agent.finance': {`"task`":`"Trag 12 Euro ein.`"}") 'nach einer Karte (inputOverride leer), Sub-Execution nicht lesbar: die Nachricht, die das Werkzeug weiterreicht'
 Assert-That ((Get-RouterToolInput ('{ "Andere": [ { "startTime": 1 } ] }' | ConvertFrom-Json) { }) -ceq '') 'kein Spezialist gerufen: leer'
 
+Write-Host 'Weg ueber einen abgebenden Agenten (expected_route_via)'
+$agents = @('finance', 'finance_advisor', 'monitor' | ForEach-Object { [pscustomobject]@{ Name = $_ } })
+function Test-Via([string[]]$Called, [string]$ViaText = "Ich gebe das weiter.`nHANDOVER", [string]$Via = 'finance_advisor', [string]$Expected = 'finance') {
+    $runs = @{}
+    foreach ($c in $Called) { $runs["Call 'agent.$c'"] = @(@{ startTime = 1; data = @{ ai_tool = @(, @(@{ json = @{ output = $(if ($c -ceq 'finance_advisor') { $ViaText } else { 'Karte.' }) } })) } }) }
+    $data = ConvertTo-Json -Depth 12 -InputObject $runs | ConvertFrom-Json
+    Test-RouteVia -RunData $data -Tools @($Called | ForEach-Object { "Call 'agent.$_'" }) -Expected $Expected -Via $Via -RouteAgents $agents
+}
+Assert-That (Test-Via 'finance_advisor', 'finance') 'Berater gibt ab, dann der richtige Agent: erlaubt'
+Assert-That (Test-Via 'finance_advisor', 'finance', 'finance') 'der richtige Agent zweimal hintereinander: erlaubt wie ohne das Feld'
+Assert-That (-not (Test-Via 'finance_advisor')) 'nur der Berater: rot'
+Assert-That (-not (Test-Via 'finance_advisor', 'monitor')) 'Berater und falscher Agent: rot'
+Assert-That (-not (Test-Via 'finance_advisor', 'finance', 'monitor')) 'ein dritter Agent: rot'
+Assert-That (-not (Test-Via 'monitor', 'finance')) 'anderer erster Agent: rot'
+Assert-That (-not (Test-Via 'finance', 'finance_advisor')) 'umgekehrte Reihenfolge: rot'
+Assert-That (-not (Test-Via 'finance_advisor', 'finance' -ViaText 'Der Plan passt zu deinem Ziel.')) 'Berater antwortet ohne Abgabe-Zeile: rot'
+Assert-That (-not (Test-Via 'finance_advisor', 'finance' -Via '')) 'ohne das Feld bleibt der Weg rot'
+Assert-That (-not (Test-Via 'finance_advisor', 'finance' -Via 'finance_adviser')) 'Tippfehler im Feld: rot'
+$via = @(Get-ChildItem (Join-Path $repo 'tests/agent/core') -Filter 'orch_cases*.json' | ForEach-Object { Get-Content -Raw -LiteralPath $_.FullName | ConvertFrom-Json } | Where-Object { $_.expected_route_via } | ForEach-Object { "$($_.id):$($_.expected_route_via)" } | Sort-Object)
+Assert-That (($via -join ',') -ceq 'oc76:finance_advisor,oc79:finance_advisor') "nur freigegebene Faelle tragen das Feld (got $($via -join ','))"
+
 Write-Host 'Wiederholungen'
 $cs = @([pscustomobject]@{ id = 'a'; task = 't' }, [pscustomobject]@{ id = 'b'; task = 'u' })
 Assert-That (((Expand-RepeatedCase $cs 1).id -join ',') -ceq 'a,b') 'ohne Wiederholung unveraendert'
@@ -71,6 +92,7 @@ $ot = Read-Repo 'scripts/orch_test.ps1'
 Assert-That ($ot.Contains('Get-AgentMemoryHistory $tc.router_history') -and $ot.Contains('Set-TestChatHistory')) 'orch_test fuellt das Agenten-Gedaechtnis'
 Assert-That ($ot.Contains('actual_tool_input = (Get-RouterToolInput ') -and -not $ot.Contains("actual_tool_input = ''")) 'orch_test gibt die Werkzeug-Eingabe weiter'
 Assert-That ($ot.IndexOf('if ($tc.quarantined)') -gt 0 -and $ot.IndexOf('if ($tc.quarantined)') -lt $ot.IndexOf('$judgeBundle += ')) 'orch_test: Quarantaene vor Wertung und Buendel'
+Assert-That ($ot.Contains('$pass = (Test-ExpectedRoute -Routed $routed -Expected $expect -RouteAgents $routeAgents) -or (Test-RouteVia -RunData $runData -Tools $tools -Expected $expect -Via ([string]$tc.expected_route_via) -RouteAgents $routeAgents)')) 'orch_test: strenge Route, der Weg ueber einen anderen nur mit Feld'
 Assert-That ($ot.Contains('Expand-RepeatedCase') -and $ot.Contains('Get-RepeatSummary')) 'orch_test: -Repeat mit Zusammenfassung'
 Assert-That ($ot.Contains('$ForceAbortId = "$ForceAbortId#1"')) 'orch_test: -ForceAbortId wirkt auch mit -Repeat'
 $et = Read-Repo 'scripts/e2e_test.ps1'

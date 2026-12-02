@@ -35,6 +35,13 @@ BEGIN
   IF (v->>'ok')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [4 agent]: %', v; END IF;
   IF agent.fn_take_dispatch_followup('{"chat_id":""}') IS NOT NULL THEN RAISE EXCEPTION 'FAIL [4 leer]'; END IF;
 
+  -- (5) leerer Agent = keine Bindung: eine fruehere faellt weg, ein ungueltiger Name laesst sie stehen
+  PERFORM agent.fn_set_dispatch_followup('{"chat_id":"222","agent":"agent.guide"}');
+  PERFORM agent.fn_set_dispatch_followup('{"chat_id":"222","agent":"drop table"}');
+  IF NOT EXISTS (SELECT 1 FROM agent.dispatch_followup WHERE chat_id = '222') THEN RAISE EXCEPTION 'FAIL [5 ungueltig loescht]'; END IF;
+  v := agent.fn_set_dispatch_followup('{"chat_id":"222","agent":""}');
+  IF (v->>'ok')::boolean IS NOT TRUE OR EXISTS (SELECT 1 FROM agent.dispatch_followup WHERE chat_id = '222') THEN RAISE EXCEPTION 'FAIL [5 leer]: %', v; END IF;
+
   RAISE NOTICE 'PASS test_fn_dispatch_followup (einmalig, last write wins, TTL 30 Min, Guards)';
 END $$;
 

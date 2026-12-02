@@ -1694,11 +1694,12 @@ function New-TelegramSendNode {
 # -DoneTo = Folge-Node am Done-Ausgang (Loop main[0]); ohne Angabe bleibt der Ausgang leer.
 function New-TelegramRelayChain {
     param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][int[]]$Pos, [Parameter(Mandatory)][string]$TextJs,
-          [Parameter(Mandatory)][string]$ChatIdExpr, [string]$FallbackJs = "''", [string]$DoneTo)
+          [Parameter(Mandatory)][string]$ChatIdExpr, [string]$FallbackJs = "''", [string]$DoneTo, [string]$OpenTJs = '', [switch]$KeepHandoverText)
+    $textFn, $openItem = Get-HandoverSendJs $TextJs $OpenTJs $KeepHandoverText   # -OpenTJs = t-Map fuer den festen Text, -KeepHandoverText = nichts kuerzen
     # Markerzeilen NEXT_STEP (Router-/Hilfe-Agent-Grammatik, core.fn_get_next_step), CHOICES (Antwort-Knoepfe), NO_REPLY (bewusst nichts) nie roh senden, HANDOVER (Abgabe an einen
     # anderen Spezialisten) nicht als letzte Zeile oder eindeutige Marke (Regel: lib/next_step_marker.ps1): jeder Sendeweg laeuft hier durch, auch die, deren Text 'Relay compose' nie sieht (Onboarding-Tipp, Befehle, Paket-Arme).
     $js = @"
-const body = $($script:HandoverSplitJs)(($TextJs) || ($FallbackJs) || '').text.split('\n').filter((l) => !/$($script:NextStepMarkerPattern)/.test(l) && !/$($script:ChoicesMarkerPattern)/.test(l) && !/$($script:NoReplyMarkerPattern)/.test(l)).join('\n').trim();
+const body = $textFn(($TextJs) || ($FallbackJs) || '').split('\n').filter((l) => !/$($script:NextStepMarkerPattern)/.test(l) && !/$($script:ChoicesMarkerPattern)/.test(l) && !/$($script:NoReplyMarkerPattern)/.test(l)).join('\n').trim();
 const LIMIT = 3500;
 const chunks = [];
 let cur = '';
@@ -1719,8 +1720,8 @@ for (const para of body.split('\n\n')) {
 push(cur);
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 // Leer (z. B. nur NO_REPLY): ein Leer-Item, damit '<Name> any?' den Folge-Schritt (-DoneTo) trotzdem erreicht.
-if (!chunks.length) return [{ json: { empty: true } }];
-return chunks.map((c, i) => ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));
+if (!chunks.length) return [{ json: { empty: true$openItem } }];
+return chunks.map((c, i) => ({ json: { text: esc(c), part: i + 1, parts: chunks.length$openItem } }));
 "@
     $split = [ordered]@{ parameters = [ordered]@{ jsCode = $js }; type = 'n8n-nodes-base.code'; typeVersion = 2
         position = $Pos; id = (New-Id); name = "$Name split" }

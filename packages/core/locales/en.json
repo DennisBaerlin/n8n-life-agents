@@ -807,6 +807,8 @@
   "core.orch.card_note_entry": "I will not change the entry here, it stays as it was; we'll settle the change when we talk about your plan.",
   "core.orch.card_note_saved": "Noted. If I should change it that way, tap Cancel on the card; if the card is right, tap Confirm.",
   "core.orch.relay_empty": "I did not get an answer to that just now. Please try again.",
+  "core.orch.handover_open": "Nobody has taken on your request just now, so it is still open. Please tell me in your own words what you need.",
+  "core.orch.handover_part": "At least part of your request is still open because nobody took it on. Anything below that is being passed on or planned may not be done yet. If in doubt, ask me what has already been saved, then tell me what is still missing. This was the reply:",
   "core.orch.step_limit": "That was too many steps at once and I did not manage all of it. Please check what has already been saved, and send me the rest one piece at a time.",
   "core.orch.react_fallback": "Glad to hear it!",
   "core.toast.unresolved_sender": "Sender not recognised",

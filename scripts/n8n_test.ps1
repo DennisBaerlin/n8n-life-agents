@@ -329,7 +329,7 @@ foreach ($tc in $cases) {
             det_pass = $pass; actual_tool = $calledTool
             actual_tool_input = $wInput; actual_tool_output = $wOutput
             other_write_tools = $otherTools; write_tools = ($allWrite -join ', '); det_note = ($detNotes -join '; ')
-            read_tools = $readTools; read_tool_outputs = (Get-ReadToolOutput $runData); next_step_button = $stepLabel; answer_buttons = (@($choiceSplit.options) | ForEach-Object { "[$_]" }) -join ' '; actual_output = $agentText.text
+            read_tools = $readTools; read_tool_outputs = (Get-ReadToolOutput $runData); handover_line = (Format-HandoverLine $handSplit); next_step_button = $stepLabel; answer_buttons = (@($choiceSplit.options) | ForEach-Object { "[$_]" }) -join ' '; actual_output = $agentText.text
         }
         Write-Host "    [JUDGE] Verhalten zur AI-Bewertung vorgemerkt" -ForegroundColor Cyan
     }

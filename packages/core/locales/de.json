@@ -807,6 +807,8 @@
   "core.orch.card_note_entry": "Den Eintrag ändere ich hier nicht, er bleibt, wie er war; die Änderung klären wir im Gespräch über deinen Plan.",
   "core.orch.card_note_saved": "Hab ich mir gemerkt. Soll ich es so ändern, tippe auf der Karte auf Abbrechen; passt die Karte, tippe auf Bestätigen.",
   "core.orch.relay_empty": "Dazu habe ich gerade keine Antwort bekommen. Bitte versuch es noch einmal.",
+  "core.orch.handover_open": "Deine Anfrage hat gerade niemand übernommen, sie ist noch offen. Schreib mir bitte in eigenen Worten, was du brauchst.",
+  "core.orch.handover_part": "Mindestens ein Teil deiner Anfrage ist noch offen, weil ihn niemand übernommen hat. Was unten als weitergegeben oder geplant steht, ist vielleicht noch nicht erledigt. Frag mich im Zweifel, was schon gespeichert ist, und schreib mir dann, was noch fehlt. Das war die Antwort dazu:",
   "core.orch.step_limit": "Das waren zu viele Schritte auf einmal, ich habe es nicht ganz geschafft. Schau bitte kurz nach, was schon gespeichert ist, und schick mir den Rest einzeln.",
   "core.orch.react_fallback": "Freut mich!",
   "core.toast.unresolved_sender": "Absender nicht erkannt",

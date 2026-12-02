@@ -9,7 +9,7 @@
 #   pre-push    = LAN/live + langsam (db_test/infra_test) + LLM-Suiten-Empfehlung
 #   post-merge/post-commit = generierte Dateien nach Merge neu bauen (post-commit nur fuer einen von Hand aufgeloesten Konflikt-Merge)
 #   commit-msg  = Conventional Commits
-# Notfall-Bypass: git commit/push --no-verify (bewusst, nicht zur Gewohnheit).
+# Rot heisst: Ursache beheben und neu versuchen (Owner-Charta 4); die Haken zu umgehen sperrt scripts/lib/rule_guards.ps1 (R6).
 # Exit 0 = Hooks verdrahtet; prek fehlt oder `prek install` scheitert -> throw.
 
 $ErrorActionPreference = 'Stop'
@@ -33,4 +33,4 @@ try {
 }
 
 Write-Host "Installiert: pre-commit + pre-merge-commit + pre-push + commit-msg + post-merge + post-commit Hooks via prek." -ForegroundColor Green
-Write-Host "Voll-Lauf jederzeit: prek run --all-files . Notfall-Bypass: git push --no-verify." -ForegroundColor Cyan
+Write-Host "Voll-Lauf jederzeit: prek run --all-files . Rot: Ursache beheben und neu versuchen, die Haken nie umgehen." -ForegroundColor Cyan

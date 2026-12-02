@@ -106,6 +106,43 @@ try {
     $r = Run-Lage @{ Lead = $true; StandFile = $s; WatchScript = $noisy; CiScript = $ci; GitRoot = $root; FreeGb = 6 }
     Check '19_stderr_des_kindes_kein_abbruch' ($r.code -eq 0 -and $r.out -match 'TABELLE_NACH_STDERR') $r
 
+    # Prozess-Check: letzter Lauf aus erfundenen App-Session-Dateien (internes Format: scheduledTaskId, createdAt, completedTurns).
+    function New-AppRoot([string]$name, [object[]]$runs) {
+        $dir = Join-Path $root "$name\a\b"; New-Item -ItemType Directory -Force $dir | Out-Null
+        $i = 0
+        foreach ($r in $runs) {
+            $i++
+            $ms = [DateTimeOffset]::new((Get-Date).AddHours(-$r.hoursAgo)).ToUnixTimeMilliseconds()
+            $json = '{"sessionId":"local_' + $i + '","scheduledTaskId":"' + $r.task + '","createdAt":' + $ms + ',"completedTurns":' + $r.turns + ',"title":"x"}'
+            [IO.File]::WriteAllText((Join-Path $dir "local_$i.json"), $json, $Utf8)
+        }
+        Join-Path $root $name
+    }
+    function Run-Pc([string]$app, [string]$taskDir) { Run-Lage @{ Lead = $true; StandFile = $s; WatchScript = $watch; CiScript = $ci; GitRoot = $root; FreeGb = 6; AppRoot = $app; TaskDir = $taskDir } }
+    $tdNew = Join-Path $root 'task_neu'; New-Item -ItemType Directory -Force $tdNew | Out-Null
+    $tdOld = Join-Path $root 'task_alt'; New-Item -ItemType Directory -Force $tdOld | Out-Null; (Get-Item $tdOld).CreationTime = (Get-Date).AddDays(-30)
+    $none = Join-Path $root 'task_fehlt'
+
+    $r = Run-Pc (New-AppRoot 'app_frisch' @(@{ task = 'prozess-check'; hoursAgo = 48; turns = 1 }, @{ task = 'prozess-check'; hoursAgo = 24 * 12; turns = 1 })) $tdNew
+    Check '20_pc_frischer_lauf_still' ($r.out -match '### Prozess-Check' -and $r.out -match 'prozess-check lief zuletzt' -and $r.out -notmatch 'WARNUNG: prozess-check') $r
+    $r = Run-Pc (New-AppRoot 'app_alt' @(@{ task = 'prozess-check'; hoursAgo = 24 * 10; turns = 1 }, @{ task = 'retro-bundle'; hoursAgo = 5; turns = 1 })) $tdNew
+    Check '21_pc_lauf_aelter_als_8_tage_warnt' ($r.out -match 'WARNUNG: prozess-check -- letzter Lauf .* Tage her' -and $r.code -eq 0) $r
+    Check '22_pc_andere_aufgabe_zaehlt_nicht' ($r.out -notmatch 'lief zuletzt') $r
+    $r = Run-Pc (New-AppRoot 'app_gescheitert' @(@{ task = 'prozess-check'; hoursAgo = 30; turns = 0 })) $tdNew
+    Check '23_pc_lauf_ohne_abschluss_warnt' ($r.out -match 'WARNUNG: prozess-check -- der Lauf vom .* kam nie zu Ende') $r
+    $r = Run-Pc (New-AppRoot 'app_laeuft' @(@{ task = 'prozess-check'; hoursAgo = 0.2; turns = 0 })) $tdNew
+    Check '24_pc_laufender_lauf_keine_warnung' ($r.out -match 'laeuft gerade' -and $r.out -notmatch 'WARNUNG: prozess-check') $r
+    $r = Run-Pc (New-AppRoot 'app_ohne_pc' @(@{ task = 'retro-bundle'; hoursAgo = 5; turns = 1 })) $tdOld
+    Check '25_pc_nie_gelaufen_alte_aufgabe_warnt' ($r.out -match 'WARNUNG: prozess-check ist seit .* angelegt und lief noch nie') $r
+    $r = Run-Pc (Join-Path $root 'app_ohne_pc') $tdNew
+    Check '26_pc_neue_aufgabe_noch_kein_lauf_still' ($r.out -match 'noch kein Lauf' -and $r.out -notmatch 'WARNUNG: prozess-check') $r
+    $r = Run-Pc (Join-Path $root 'app_ohne_pc') $none
+    Check '27_pc_aufgabe_nicht_angelegt_warnt' ($r.out -match 'WARNUNG: die geplante Aufgabe prozess-check ist auf diesem Rechner nicht angelegt') $r
+    $r = Run-Pc (Join-Path $root 'app_gibt_es_nicht') $tdNew
+    Check '28_pc_quelle_fehlt_wird_gesagt_nie_still_gruen' ($r.out -match 'Quelle fehlt' -and $r.out -notmatch 'lief zuletzt' -and $r.code -eq 0) $r
+    $r = Run-Lage @{ StandFile = $s; AppRoot = (Join-Path $root 'app_alt'); TaskDir = $tdNew }
+    Check '29_pc_nur_mit_lead' ($r.out -notmatch 'Prozess-Check') $r
+
     # 14: nur lesend -- keine schreibenden Befehle im Skript
     $text = [IO.File]::ReadAllText($Script)
     $bad = @('Set-Content', 'Add-Content', 'Out-File', 'WriteAllText', 'Remove-Item', 'New-Item', 'Stop-Process', 'git (commit|push|checkout|reset|stash)')

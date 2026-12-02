@@ -3,16 +3,17 @@
 # PreToolUse-Hooks, deshalb nur lesend). Ohne -Lead: Groesse der Stand-Datei (Warnung ueber -WarnKb) plus die Abschnitte
 # `## Sperren` und `## Merge-Reihenfolge`. Mit -Lead dazu Lagebild der Unter-Sessions (session_watch), git status des
 # Haupt-Checkouts, CI-Ampel (check_ci_status -Hook, still bei Gruen), offene Zeilen des Befund-Eingangs und freien
-# Speicher (Warnung unter -MinFreeGb: dann kein neues lokales Substrat, keine weitere bauende Session, /leitung Abschnitt 2).
+# Speicher (Warnung unter -MinFreeGb: dann kein neues lokales Substrat, keine weitere bauende Session, /leitung Abschnitt 2)
+# und der letzte Lauf der geplanten Aufgabe prozess-check (Warnung ab 8 Tagen oder ohne Abschluss; scripts/lib/routine_run.ps1).
 # Vertrag: Exit-Code immer 0 -- ein Fehler-Exit bricht das Laden des ganzen Skills ab (Claude-Code-Doku "skills",
 # Abschnitt "Inject dynamic context"); jeder Teil faengt seine Fehler selbst und meldet sie als Zeile.
 #
 # Usage:  .\scripts\dev\lage.ps1            Sperren + Merge-Reihenfolge (jede Session)
 #         .\scripts\dev\lage.ps1 -Lead      volle Lage der Leitung
-#         Quellen-Parameter (-StandFile, -BefundFile, -WatchScript, -CiScript, -GitRoot, -FreeGb) nur fuer den Test: scripts/dev/lage_test.ps1.
+#         Quellen-Parameter (-StandFile, -BefundFile, -WatchScript, -CiScript, -GitRoot, -FreeGb, -AppRoot, -TaskDir) nur fuer den Test: scripts/dev/lage_test.ps1.
 param(
     [switch]$Lead,
-    [string]$StandFile, [string]$BefundFile, [string]$WatchScript, [string]$CiScript, [string]$GitRoot,
+    [string]$StandFile, [string]$BefundFile, [string]$WatchScript, [string]$CiScript, [string]$GitRoot, [string]$AppRoot, [string]$TaskDir,
     [int]$WarnKb = 15, [int]$MaxLines = 40, [double]$MinFreeGb = 2.5, [double]$FreeGb = -1
 )
 
@@ -86,6 +87,11 @@ if ($Lead) {
         $notice = Get-SprintEndNoticeLine $root $StandFile
         Write-Output $(if ($notice) { $notice } else { '(nicht fällig)' })
     } catch { Write-Output "Sprint-Ende nicht lesbar: $($_.Exception.Message)" }
+    Write-Output '### Prozess-Check (wöchentliche Messung des Entwicklungstempos)'
+    try {
+        . (Join-Path $PSScriptRoot '..\lib\routine_run.ps1')
+        Write-Output (Get-RoutineRunNotice 'prozess-check' 8 $AppRoot $TaskDir)
+    } catch { Write-Output "Prozess-Check nicht lesbar: $($_.Exception.Message)" }
     Write-Output '### Freier Speicher'
     try {
         if ($FreeGb -lt 0) { $FreeGb = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB }

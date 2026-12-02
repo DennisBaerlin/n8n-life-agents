@@ -84,6 +84,24 @@ function Get-GitInvocation([string[]]$Tokens) {
     return @{ Sub = $Tokens[$i]; Args = @($Tokens | Select-Object -Skip ($i + 1)); Config = $config; Dir = $dir }
 }
 
+# Wie Get-GitCalls, mit WorkDir je Aufruf: git -C <pfad>, sonst der zuletzt per cd/Set-Location/Push-Location gesetzte Ordner, sonst
+# $Cwd (Arbeitsordner der Session). Unbekannter Ordner (kein $Cwd und relativer Pfad) = '' (die Abfragen nehmen dann den Standard).
+function Get-GitCallsAt([string]$Command, [string]$Cwd) {
+    $cur = $Cwd; $calls = @()
+    foreach ($tokens in (Split-GuardCommand $Command)) {
+        if ($tokens.Count -ge 2 -and $tokens[0] -in @('cd', 'Set-Location', 'sl', 'Push-Location', 'pushd', 'chdir')) {
+            $arg = @($tokens | Select-Object -Skip 1 | Where-Object { $_ -notin @('-Path', '-LiteralPath') } | Select-Object -First 1)
+            if ($arg.Count) { $cur = if ([System.IO.Path]::IsPathRooted($arg[0]) -or $cur) { Resolve-GuardPath $arg[0] $cur } else { '' } }
+            continue
+        }
+        $g = Get-GitInvocation $tokens
+        if (-not $g) { continue }
+        $g.WorkDir = if ($g.Dir) { if ([System.IO.Path]::IsPathRooted($g.Dir) -or $cur) { Resolve-GuardPath $g.Dir $cur } else { '' } } else { $cur }
+        $calls += , $g
+    }
+    return $calls
+}
+
 function Get-GitCalls([string]$Command) {
     $calls = @()
     foreach ($t in (Split-GuardCommand $Command)) { $g = Get-GitInvocation $t; if ($g) { $calls += , $g } }
@@ -225,21 +243,24 @@ function Get-GitPositional([string[]]$GitArgs, [string[]]$Values) {
 
 # Was ein Befehl in einen Branch bringt: Liste @{Target; Rev; Tip; Files} (Files = Scriptblock ohne Argument) oder ein Text, wenn
 # der Stand nicht pruefbar ist. Abgedeckt: git merge, pull, cherry-pick, rebase und gh pr merge.
-# Abfragen: $CurrentBranch { -> Name }; $ResolveCommit { param($rev) -> Hash }; $ChangedFiles { param($base, $rev) -> Pfade, die
-# $rev gegenueber dem gemeinsamen Vorfahren mit $base aendert }; $CommitFiles { param($rev) -> Pfade dieses einen Commits bzw.
-# Bereichs a..b }; $PrInfo { param($sel) -> @{Base; HeadOid; Files} oder $null }.
+# Abfragen: $CurrentBranch { param($dir) -> Name }; $ResolveCommit { param($rev, $dir) -> Hash }; $ChangedFiles { param($base, $rev, $dir) -> Pfade,
+# die $rev gegenueber dem gemeinsamen Vorfahren mit $base aendert }; $CommitFiles { param($rev, $dir) -> Pfade dieses einen Commits bzw.
+# Bereichs a..b }; $PrInfo { param($sel) -> @{Base; HeadOid; Files} oder $null }. $dir = Ordner, in dem der git-Aufruf des Befehls laeuft
+# (Set-Location/cd/git -C im Befehl, sonst $Cwd; leer = Standard der Abfrage): Ein Merge im Worktree eines Sammel-Branchs wird gegen
+# dessen HEAD und dessen Zweig geprueft, nicht gegen den Haupt-Checkout. Ohne $Cwd bleibt es beim Standard (Attrappen der Tests).
 function Get-IncomingChanges([string]$Command, [scriptblock]$CurrentBranch, [scriptblock]$ResolveCommit, [scriptblock]$ChangedFiles,
-    [scriptblock]$CommitFiles, [scriptblock]$PrInfo) {
+    [scriptblock]$CommitFiles, [scriptblock]$PrInfo, [string]$Cwd = '') {
     $items = @()
     $control = @('--abort', '--continue', '--quit', '--skip', '--edit-todo', '--show-current-patch')
-    foreach ($g in (Get-GitCalls $Command)) {
+    foreach ($g in (Get-GitCallsAt $Command $Cwd)) {
         if ($g.Sub -notin @('merge', 'pull', 'cherry-pick', 'rebase')) { continue }
         if (@($g.Args | Where-Object { $_ -in $control }).Count) { continue }
-        $cur = & $CurrentBranch
+        $wd = [string]$g.WorkDir
+        $cur = & $CurrentBranch $wd
         switch ($g.Sub) {
             'merge' {
                 foreach ($rev in (Get-GitPositional $g.Args @('-m', '-F', '-s', '-X', '--strategy', '--strategy-option', '--file', '--into-name'))) {
-                    $r = $rev; $items += @{ Target = $cur; Rev = $r; Tip = $r; Files = { & $ChangedFiles 'HEAD' $r }.GetNewClosure() }
+                    $r = $rev; $items += @{ Target = $cur; Rev = $r; Tip = $r; Dir = $wd; Files = { & $ChangedFiles 'HEAD' $r $wd }.GetNewClosure() }
                 }
             }
             'pull' {
@@ -247,17 +268,17 @@ function Get-IncomingChanges([string]$Command, [scriptblock]$CurrentBranch, [scr
                 $revs = if ($pos.Count -ge 2) { @($pos | Select-Object -Skip 1 | ForEach-Object { "$($pos[0])/$(($_ -split ':')[0])" }) } else { @('@{u}') }
                 foreach ($rev in $revs) {
                     $r = $rev
-                    if ($cur -match $script:ProtectedMergeTarget -and -not (& $ResolveCommit $r)) {
+                    if ($cur -match $script:ProtectedMergeTarget -and -not (& $ResolveCommit $r $wd)) {
                         return "ABNAHME-SPERRE: git pull in $cur ist nicht pruefbar ($r unbekannt). Erst git fetch, dann git merge <remote>/<branch>."
                     }
-                    $items += @{ Target = $cur; Rev = $r; Tip = $r; Files = { & $ChangedFiles 'HEAD' $r }.GetNewClosure() }
+                    $items += @{ Target = $cur; Rev = $r; Tip = $r; Dir = $wd; Files = { & $ChangedFiles 'HEAD' $r $wd }.GetNewClosure() }
                 }
             }
             'cherry-pick' {
                 foreach ($rev in (Get-GitPositional $g.Args @('-m', '--mainline', '-X', '--strategy', '--strategy-option', '-S'))) {
                     $r = $rev
                     $tip = if ($r -match '\.\.\.?(.+)$') { $Matches[1] } else { $r }
-                    $items += @{ Target = $cur; Rev = $r; Tip = $tip; Files = { & $CommitFiles $r }.GetNewClosure() }
+                    $items += @{ Target = $cur; Rev = $r; Tip = $tip; Dir = $wd; Files = { & $CommitFiles $r $wd }.GetNewClosure() }
                 }
             }
             'rebase' {
@@ -267,7 +288,7 @@ function Get-IncomingChanges([string]$Command, [scriptblock]$CurrentBranch, [scr
                 $target = if ($pos.Count -ge 2) { $pos[1] } else { $cur }
                 $up = if ($onto) { $onto } elseif ($pos.Count -ge 1) { $pos[0] } else { '@{u}' }
                 $t = $target; $u = $up
-                $items += @{ Target = $t; Rev = $u; Tip = $u; Files = { & $ChangedFiles $t $u }.GetNewClosure() }
+                $items += @{ Target = $t; Rev = $u; Tip = $u; Dir = $wd; Files = { & $ChangedFiles $t $u $wd }.GetNewClosure() }
             }
         }
     }
@@ -279,20 +300,20 @@ function Get-IncomingChanges([string]$Command, [scriptblock]$CurrentBranch, [scr
         $info = & $PrInfo $s
         if (-not $info) { return "ABNAHME-SPERRE: gh pr merge $s ist nicht pruefbar (Ziel-Branch und Dateien nicht lesbar). Lokal per git merge zusammenfuehren." }
         $f = @($info.Files)
-        $items += @{ Target = [string]$info.Base; Rev = "PR $s"; Tip = [string]$info.HeadOid; Files = { $f }.GetNewClosure() }
+        $items += @{ Target = [string]$info.Base; Rev = "PR $s"; Tip = [string]$info.HeadOid; Dir = ''; Files = { $f }.GetNewClosure() }
     }
     return , $items
 }
 
 function Test-MergeAbnahmeRule([string]$Command, [scriptblock]$CurrentBranch, [scriptblock]$ResolveCommit, [scriptblock]$ChangedFiles,
-    [scriptblock]$HasVermerk, [scriptblock]$CommitFiles = { param($r) @() }, [scriptblock]$PrInfo = { param($s) $null }) {
-    $items = Get-IncomingChanges $Command $CurrentBranch $ResolveCommit $ChangedFiles $CommitFiles $PrInfo
+    [scriptblock]$HasVermerk, [scriptblock]$CommitFiles = { param($r) @() }, [scriptblock]$PrInfo = { param($s) $null }, [string]$Cwd = '') {
+    $items = Get-IncomingChanges $Command $CurrentBranch $ResolveCommit $ChangedFiles $CommitFiles $PrInfo $Cwd
     if ($items -is [string]) { return $items }
     foreach ($it in $items) {
         if ($it.Target -notmatch $script:ProtectedMergeTarget) { continue }
         $ui = @(& $it.Files | Where-Object { $_ -and (Test-UiSurfacePath $_) })
         if (-not $ui.Count) { continue }
-        $hash = if ($it.Tip -match '^[0-9a-f]{40}$') { $it.Tip } else { & $ResolveCommit $it.Tip }
+        $hash = if ($it.Tip -match '^[0-9a-f]{40}$') { $it.Tip } else { & $ResolveCommit $it.Tip $it.Dir }
         if ($hash -and (& $HasVermerk 'abnahme' $hash)) { continue }
         $shown = ($ui | Select-Object -First 5) -join ', '
         $more = if ($ui.Count -gt 5) { " und $($ui.Count - 5) weitere" } else { '' }
@@ -306,18 +327,17 @@ function Test-MergeAbnahmeRule([string]$Command, [scriptblock]$CurrentBranch, [s
 # $IsContained: { param($hash) -> bool, ob HEAD den Commit schon enthaelt }. Die Dateien der Eingehenden braucht nur R1.
 function Test-IntegGreenRule([string]$Command, [scriptblock]$CurrentBranch, [scriptblock]$ResolveCommit, [scriptblock]$HasVermerk,
     [scriptblock]$GetRuns, [scriptblock]$CommitFiles = { param($r) @() }, [scriptblock]$PrInfo = { param($s) $null },
-    [scriptblock]$IsContained = { param($h) $false }) {
-    $items = Get-IncomingChanges $Command $CurrentBranch $ResolveCommit { param($base, $rev) @() } $CommitFiles $PrInfo
+    [scriptblock]$IsContained = { param($h) $false }, [string]$Cwd = '') {
+    $items = Get-IncomingChanges $Command $CurrentBranch $ResolveCommit { param($base, $rev) @() } $CommitFiles $PrInfo $Cwd
     if ($items -is [string]) { return $items }
-    $cur = $null
     foreach ($it in $items) {
         if ($it.Target -notmatch $script:IntegMergeTarget) { continue }
         $isPr = "$($it.Rev)" -like 'PR *'
-        $hash = if ($it.Tip -match '^[0-9a-f]{40}$') { $it.Tip } else { & $ResolveCommit $it.Tip }
+        $hash = if ($it.Tip -match '^[0-9a-f]{40}$') { $it.Tip } else { & $ResolveCommit $it.Tip $it.Dir }
         if (-not $hash) { return "GRUEN-SPERRE: $($it.Rev) laesst sich nicht zu einem Commit aufloesen; ohne Hash keine Pruefung der GitHub-Laeufe fuer $($it.Target). Erst git fetch." }
         if (-not $isPr) {
-            if ($null -eq $cur) { $cur = [string](& $CurrentBranch) }
-            if ($it.Target -eq $cur -and (& $IsContained $hash)) { continue }
+            $cur = [string](& $CurrentBranch $it.Dir)
+            if ($it.Target -eq $cur -and (& $IsContained $hash $it.Dir)) { continue }
         }
         if (& $HasVermerk 'merge-ungeprueft' $hash) { continue }
         $short = ([string]$hash).Substring(0, 8)
@@ -368,18 +388,20 @@ function Read-FirstLine([string]$Path) {
 # Rueckgabe: Sperr-Grund oder $null.
 function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionId, [string]$MainRoot) {
     if (-not $MainRoot) { $MainRoot = Get-OwnerMainRoot $RepoDir }
+    # $Dir: Ordner, in dem der Befehl wirklich laeuft; ein Ordner, den es nicht gibt (oder ein nicht aufloesbarer Ausdruck), bleibt der Arbeitsordner.
     $git = {
-        param([string[]]$GitArgs)
+        param([string[]]$GitArgs, [string]$Dir)
+        $d = if ($Dir -and (Test-Path -LiteralPath $Dir -PathType Container)) { $Dir } else { $RepoDir }
         $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { $o = (& git -C $RepoDir @GitArgs 2>$null); if ($LASTEXITCODE -ne 0) { return $null }; return $o } finally { $ErrorActionPreference = $prev }
+        try { $o = (& git -C $d @GitArgs 2>$null); if ($LASTEXITCODE -ne 0) { return $null }; return $o } finally { $ErrorActionPreference = $prev }
     }.GetNewClosure()
-    $resolve = { param($rev) $h = & $git @('rev-parse', '--verify', '--quiet', "$rev^{commit}"); if ($h) { ([string]$h).Trim() } }.GetNewClosure()
+    $resolve = { param($rev, $dir) $h = & $git @('rev-parse', '--verify', '--quiet', "$rev^{commit}") $dir; if ($h) { ([string]$h).Trim() } }.GetNewClosure()
     $isTag = { param($name) [bool](& $git @('rev-parse', '--verify', '--quiet', "refs/tags/$name")) }.GetNewClosure()
-    $branch = { $b = & $git @('rev-parse', '--abbrev-ref', 'HEAD'); if ($b) { ([string]$b).Trim() } }.GetNewClosure()
-    $changed = { param($base, $rev) @(& $git @('diff', '--name-only', "$base...$rev")) }.GetNewClosure()
+    $branch = { param($dir) $b = & $git @('rev-parse', '--abbrev-ref', 'HEAD') $dir; if ($b) { ([string]$b).Trim() } }.GetNewClosure()
+    $changed = { param($base, $rev, $dir) @(& $git @('diff', '--name-only', "$base...$rev") $dir) }.GetNewClosure()
     $commitFiles = {
-        param($rev)
-        if ($rev -match '\.\.') { @(& $git @('diff', '--name-only', $rev)) } else { @(& $git @('diff', '--name-only', "$rev^", $rev)) }
+        param($rev, $dir)
+        if ($rev -match '\.\.') { @(& $git @('diff', '--name-only', $rev) $dir) } else { @(& $git @('diff', '--name-only', "$rev^", $rev) $dir) }
     }.GetNewClosure()
     $prInfo = {
         param($sel)
@@ -396,9 +418,10 @@ function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionI
     $prMemo = @{}; $prInfoRaw = $prInfo
     $prInfo = { param($sel) $k = [string]$sel; if (-not $prMemo.ContainsKey($k)) { $prMemo[$k] = & $prInfoRaw $sel }; return $prMemo[$k] }.GetNewClosure()
     $contained = {
-        param($hash)
+        param($hash, $dir)
+        $d = if ($dir -and (Test-Path -LiteralPath $dir -PathType Container)) { $dir } else { $RepoDir }
         $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { & git -C $RepoDir merge-base --is-ancestor $hash HEAD 2>$null | Out-Null; return ($LASTEXITCODE -eq 0) } finally { $ErrorActionPreference = $prev }
+        try { & git -C $d merge-base --is-ancestor $hash HEAD 2>$null | Out-Null; return ($LASTEXITCODE -eq 0) } finally { $ErrorActionPreference = $prev }
     }.GetNewClosure()
     # Funktion als Verweis (wie Test-OwnerVermerk unten): im Closure sind die Funktionen dieser Datei nicht sichtbar.
     $gwr = ${function:Get-WorkflowRuns}
@@ -414,8 +437,8 @@ function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionI
     $r = Test-SubSessionPushRule $Command $SessionId $lead; if ($r) { return $r }
     $r = Test-PushLocationRule $Command $RepoDir $MainRoot $SessionId $lead; if ($r) { return $r }
     $r = Test-ProtectedPushRule $Command $resolve $isTag $branch $has; if ($r) { return $r }
-    $r = Test-MergeAbnahmeRule $Command $branch $resolve $changed $has $commitFiles $prInfo; if ($r) { return $r }
-    $r = Test-IntegGreenRule $Command $branch $resolve $has $runsOf $commitFiles $prInfo $contained; if ($r) { return $r }
+    $r = Test-MergeAbnahmeRule $Command $branch $resolve $changed $has $commitFiles $prInfo $RepoDir; if ($r) { return $r }
+    $r = Test-IntegGreenRule $Command $branch $resolve $has $runsOf $commitFiles $prInfo $contained $RepoDir; if ($r) { return $r }
     if ($MainRoot) {
         $hostFile = Join-Path $MainRoot '.local\proxmox_hosts.txt'
         $hosts = if (Test-Path -LiteralPath $hostFile) { @([System.IO.File]::ReadAllLines($hostFile)) } else { @() }

@@ -8,6 +8,7 @@
 $ErrorActionPreference = 'Stop'
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 . (Join-Path $repo 'scripts\lib\judge_prompt.ps1')
+. (Join-Path $repo 'scripts\lib\next_step_marker.ps1')
 . (Join-Path $repo 'scripts\dev\test_n8n_state.ps1')
 
 $fail = 0
@@ -66,6 +67,14 @@ $st = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\dev\test_n8n_state
 Check ($st.Contains('$script:LastGateResult = @{ count = $resumed.Count; approved = $Approve }')) 'Wait-ExecResolvingGates merkt sich die bestaetigten Karten'
 $e2 = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\e2e_test.ps1'), (New-Object System.Text.UTF8Encoding($false)))
 Check ($e2.Contains('card_decision = $cardDecision') -and $e2.Contains('$cardDecision = Get-ResolvedCardDecision')) 'e2e_test schreibt den Karten-Entscheid ins Buendel'
+
+# Abgabe-Zeile: das System nimmt sie aus ACTUAL_OUTPUT, der Bewerter sieht sie als eigenes Feld.
+$withHand = [pscustomobject]@{ task = 'x'; actual_output = 'Das geht weiter.'; handover_line = 'ja, Ziel monitor' }
+Check ((Format-JudgeUserText $withHand) -match 'HANDOVER_LINE[^\n]*\nja, Ziel monitor\n') 'User-Text traegt die Abgabe-Zeile'
+Check ((Format-JudgeUserText $base) -notmatch 'HANDOVER_LINE') 'ohne Feld kein Abschnitt'
+Check ($declined -match 'HANDOVER_LINE' -and $approved -match 'HANDOVER_LINE' -and $declined -match "'nein' ist nur dann ein Mangel") 'System-Text erklaert das Feld in beiden Fassungen'
+foreach ($x in @(@("Satz.`nHANDOVER: monitor", 'ja, Ziel monitor'), @("Satz.`nHANDOVER", 'ja, ohne Ziel'), @('Satz.', 'nein'))) { Check ((Format-HandoverLine (Split-HandoverMarker $x[0])) -ceq $x[1]) "handover_line: $($x[1])" }
+Check (([System.IO.File]::ReadAllText((Join-Path $repo 'scripts\n8n_test.ps1'), (New-Object System.Text.UTF8Encoding($false)))).Contains('handover_line = (Format-HandoverLine $handSplit)')) 'n8n_test schreibt handover_line ins Buendel'
 
 # Lese-Rueckgaben im Buendel: was der Agent aus der Datenbank las, steht im User-Text (sonst wertet der Bewerter es als erfunden).
 $withReads = [pscustomobject]@{ task = 'x'; read_tools = 'postgres_select'; read_tool_outputs = 'postgres_select: {"balance":123.45}' }

@@ -428,18 +428,16 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     $followupConns = [ordered]@{}
     # Derselbe Knoten traegt den Lauf im Router-Gedaechtnis nach (agent.fn_set_router_button_turn): Nur die Bindung reichte
     # nicht, stand im Verlauf zuletzt die Frage eines anderen Spezialisten, ging die Antwort dorthin.
-    # -HandoverTurn (Text-Weg des Abgabe-Netzes; from_agent, from_output, raw): das Router-Gedaechtnis hat die Nachricht schon, eine Knopf-Zeile
-    # waere erfunden -> agent.fn_set_router_handover_turn stellt Aufruf und Ergebnis des Ziels in denselben Zug.
-    function Add-FollowupSet([string]$Name, [int[]]$Pos, [string]$Agent, [string]$RunNode, [string]$ChatIdExpr = '', [string]$AgentExpr = '', [string]$Next = 'Finish card lock', [System.Collections.IDictionary]$HandoverTurn = $null) {
-        $turnFn = if ($HandoverTurn) { 'fn_set_router_handover_turn' } else { 'fn_set_router_button_turn' }
+    # -NoRouterTurn (Text-Weg des Abgabe-Netzes): nur die Bindung; das Router-Gedaechtnis hat die Nachricht schon, eine Knopf-Zeile waere erfunden.
+    function Add-FollowupSet([string]$Name, [int[]]$Pos, [string]$Agent, [string]$RunNode, [string]$ChatIdExpr = '', [string]$AgentExpr = '', [string]$Next = 'Finish card lock', [switch]$NoRouterTurn) {
+        $turn = if ($NoRouterTurn) { '' } else { ', agent.fn_set_router_button_turn($1::jsonb) AS m' }
         $in = [ordered]@{
             chat_id = $(if ($ChatIdExpr) { $ChatIdExpr } else { "String((`$('Trigger normalize').first().json.callback_query.message || {}).chat?.id || '')" })
             # Kinder-Sicht: hat der Vermittler gesperrt (error household_only), keine Bindung an den gesperrten Agenten
             # (fn_set_dispatch_followup lehnt den leeren Namen ab, die naechste Nachricht routet frei).
             agent   = $(if ($AgentExpr) { $AgentExpr } else { "((`$('$RunNode').first().json.error === 'household_only') ? '' : '$Agent')" }) }
-        $in['output'] = "String(`$('$RunNode').first($(if ($HandoverTurn) { '0' })).json.output || '')"
-        if ($HandoverTurn) { foreach ($k in $HandoverTurn.Keys) { $in[$k] = $HandoverTurn[$k] } }
-        $n = New-OrchPg $Name $Pos "SELECT agent.fn_set_dispatch_followup(`$1::jsonb) AS r, agent.$turnFn(`$1::jsonb) AS m;" $CRED_POSTGRES $in
+        if (-not $NoRouterTurn) { $in['output'] = "String(`$('$RunNode').first().json.output || '')" }
+        $n = New-OrchPg $Name $Pos "SELECT agent.fn_set_dispatch_followup(`$1::jsonb) AS r$turn;" $CRED_POSTGRES $in
         $n['executeOnce'] = $true
         [void]$followupNodes.Add($n)
         $followupConns[$Name] = @{ main = @( ,@( E $Next ) ) }

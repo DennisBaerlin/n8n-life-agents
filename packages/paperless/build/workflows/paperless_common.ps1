@@ -203,7 +203,8 @@ $script:PaperlessNamesJs = @'
 const nameMap = (node) => {
   const m = {};
   try {
-    const r = $(node).first().json || {};
+    // first(0): ohne Nummer waehlt n8n den Ausgang statisch (workflow_lint node_refs), bei einem Variablen-Namen nicht pruefbar.
+    const r = $(node).first(0).json || {};
     if (Number(r.statusCode) >= 200 && Number(r.statusCode) < 300 && r.body && Array.isArray(r.body.results)) {
       for (const o of r.body.results) if (o && o.id != null && o.name) m[o.id] = o.name;
     }

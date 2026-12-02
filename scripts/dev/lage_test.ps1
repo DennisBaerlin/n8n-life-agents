@@ -143,6 +143,19 @@ try {
     $r = Run-Lage @{ StandFile = $s; AppRoot = (Join-Path $root 'app_alt'); TaskDir = $tdNew }
     Check '29_pc_nur_mit_lead' ($r.out -notmatch 'Prozess-Check') $r
 
+    # Wach-Sperre: Fehlerdatei der letzten 24 Stunden wird gemeldet, sonst still (nie ein Dauer-Alarm).
+    function Run-Wl([string]$log, [bool]$lead = $true) { $o = @{ StandFile = $s; WatchScript = $watch; CiScript = $ci; GitRoot = $root; FreeGb = 6; WaitLog = $log }; if ($lead) { $o.Lead = $true }; Run-Lage $o }
+    $wlog = Save 'wait_guard_frisch.log' "2030-01-15 10:00:00 Waechter ausgefallen: Bibliothek fehlt`n2030-01-15 10:05:00 zweiter Fehler FEHLERZEILE_LETZTE"
+    $r = Run-Wl $wlog
+    Check '30_wach_sperre_frische_fehlerdatei_warnt_mit_letzter_zeile' ($r.out -match '### Wach-Sperre' -and $r.out -match 'WARNUNG: die Wach-Sperre' -and $r.out -match '2 Zeilen' -and $r.out -match 'FEHLERZEILE_LETZTE' -and $r.code -eq 0) $r
+    $wold = Save 'wait_guard_alt.log' '2030-01-10 08:00:00 alter Fehler'; (Get-Item $wold).LastWriteTime = (Get-Date).AddHours(-30)
+    $r = Run-Wl $wold
+    Check '31_wach_sperre_aelter_als_24_stunden_still' ($r.out -notmatch 'Wach-Sperre') $r
+    $r = Run-Wl (Join-Path $root 'wait_guard_fehlt.log')
+    Check '32_wach_sperre_ohne_datei_still' ($r.out -notmatch 'Wach-Sperre') $r
+    $r = Run-Wl $wlog $false
+    Check '33_wach_sperre_nur_mit_lead' ($r.out -notmatch 'Wach-Sperre') $r
+
     # 14: nur lesend -- keine schreibenden Befehle im Skript
     $text = [IO.File]::ReadAllText($Script)
     $bad = @('Set-Content', 'Add-Content', 'Out-File', 'WriteAllText', 'Remove-Item', 'New-Item', 'Stop-Process', 'git (commit|push|checkout|reset|stash)')

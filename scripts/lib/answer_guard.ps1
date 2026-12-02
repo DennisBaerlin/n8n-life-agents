@@ -3,8 +3,10 @@
 # Anklicken. (1) Nennt die Antwort einen Owner-Befehl, steht er in einem eigenen einzeiligen ```powershell-Block (die App setzt
 # dort den Play-Knopf). (2) Verweist sie auf eine Vorschau, hat derselbe Zug sie geoeffnet (Artifact publish/open oder
 # SendUserFile); ein Link allein zeigt nichts. (3) Kuendigt die Antwort Warten an (oder laeuft auf GitHub ein Lauf auf integ/*,
-# main oder einem Tag), muss eine Hintergrund-Aufgabe dieser Session leben, die den Zug wieder weckt; sonst steht die Arbeit,
-# bis der Owner nachfragt. (4) Steht unter "Wartet auf dich" ein echter Punkt (nicht "nichts"), schickt derselbe Zug eine Karte
+# main oder einem Tag), muss eine lebende BEGRENZTE Wache dieser Session den Zug wieder wecken: check_ci_status.ps1 -Wait, der Starter
+# scripts/dev/watch_bounded.ps1 (beide setzen ihre Frist von hoechstens 15 min auf eigener Uhr durch) oder ein ScheduleWakeup bis 900 s;
+# sonst steht die Arbeit, bis der Owner nachfragt. Laufende Arbeit (Bau, Suite), gh run watch, eigene Schleifen und session_watch -Follow
+# zaehlen nie als Wache (Erkennung: .claude/hooks/lib/wait_bound.ps1, dieselbe wie in der Start-Sperre .claude/hooks/enforce_wait_bound.ps1). (4) Steht unter "Wartet auf dich" ein echter Punkt (nicht "nichts"), schickt derselbe Zug eine Karte
 # (AskUserQuestion) oder PushNotification: Am Handy (Remote Control) loest reiner Text keine Benachrichtigung aus, die Frage bleibt
 # liegen. Die erste Meldung bleibt Pflicht; derselbe Punkt (normalisierter Text) verlangt in den Folgezuegen keine neue, bis er sich
 # aendert oder 2 Stunden um sind (Merker je Session, Datei $MemoFile; fehlt er oder ist er kaputt, gilt die strenge Regel). (5) Release signieren und das Live-Update spielt die Leitung selbst (docs/reference/sessions.md *Stehende Freigaben*):
@@ -15,6 +17,7 @@
 # Abweichung nur mit Begruendung im Bericht.
 # Getrennt vom Hook (scripts/dev/answer_guard.ps1), damit scripts/dev/answer_guard_test.ps1 erfundene Protokolle prueft. Dot-sourcen.
 . (Join-Path $PSScriptRoot 'github_runs.ps1')
+. (Join-Path $PSScriptRoot '..\..\.claude\hooks\lib\wait_bound.ps1')
 
 # Owner-Befehle: Repo-Skripte, die Fenster des Owners, das Aufheben der Push-Sperre, die Verwaltung der Installation.
 $script:AnswerCommandRx = '(?i)((?:[A-Za-z]:\\[^''"\s`]*?|\.)\\scripts\\[\w\\.-]+\.ps1|grant_\w+_window(\.ps1)?|set_no_push(\.ps1)?\s+-Off|\blifeagents\s+[a-z][\w-]*)'
@@ -113,7 +116,7 @@ function Get-AnswerTurn([string[]]$Lines) {
 # "Async agent launched" meldet (die App startet Unteragenten asynchron und weckt den Zug per Notification), sonst gilt er als erledigt. Erledigt: <task-notification> mit derselben
 # <tool-use-id> (oder <task-id>) und Status completed/failed/killed, oder TaskStop mit der task_id aus dem Start-Ergebnis.
 # ScheduleWakeup meldet nichts zurueck und gilt darum nur bis Zeitpunkt + delaySeconds (+2 Min); ohne lesbaren Zeitpunkt bleibt er lebend.
-# Rueckgabe: @( @{ Id; Name; TaskIds } ).
+# Rueckgabe: @( @{ Id; Name; TaskIds; Command (Bash/PowerShell); Delay (ScheduleWakeup, Sekunden) } ). Eine begrenzte Wache (Kind 'bounded') gilt hoechstens 17 min nach dem Start,\n# auch wenn ihre Notification fehlt: ihre eigene Uhr beendet sie nach hoechstens 15 min.
 function Get-LiveBackgroundTasks([string[]]$Lines, [datetime]$Now = (Get-Date)) {
     $tasks = [ordered]@{}; $stopped = @()
     $ids = @()
@@ -137,13 +140,18 @@ function Get-LiveBackgroundTasks([string[]]$Lines, [datetime]$Now = (Get-Date)) 
                     if ($inp -and $inp.PSObject.Properties['task_id']) { $stopped += [string]$inp.task_id }
                 } elseif ($bg -or $b.name -eq 'Monitor' -or $b.name -eq 'ScheduleWakeup' -or $b.name -eq 'Agent') {
                     $until = $null
-                    if ($b.name -eq 'ScheduleWakeup' -and $inp.PSObject.Properties['delaySeconds'] -and $j.timestamp) {
-                        try {
-                            $ts = if ($j.timestamp -is [datetime]) { $j.timestamp } else { [datetime]::Parse([string]$j.timestamp, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind) }
-                            $until = $ts.ToUniversalTime().AddSeconds([double]$inp.delaySeconds + 120)
-                        } catch { }
+                    $ts = $null
+                    if ($j.timestamp) {
+                        try { $ts = if ($j.timestamp -is [datetime]) { $j.timestamp } else { [datetime]::Parse([string]$j.timestamp, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind) } } catch { $ts = $null }
                     }
-                    $tasks[[string]$b.id] = @{ Id = [string]$b.id; Name = [string]$b.name; TaskIds = @(); Done = $false; Until = $until; AsyncCheck = ($b.name -eq 'Agent' -and -not $bg) }
+                    $cmdText = if ($inp -and $inp.PSObject.Properties['command']) { [string]$inp.command } else { '' }
+                    $delay = if ($inp -and $inp.PSObject.Properties['delaySeconds']) { $inp.delaySeconds } else { $null }
+                    if ($b.name -eq 'ScheduleWakeup' -and $null -ne $delay -and $ts) {
+                        try { $until = $ts.ToUniversalTime().AddSeconds([double]$delay + 120) } catch { }
+                    } elseif ($cmdText -and $ts -and (Get-WaitCommandKind -Cmd $cmdText -NoScan).Kind -eq 'bounded') {
+                        $until = $ts.ToUniversalTime().AddMinutes($script:WaitMaxMinutes + 2)
+                    }
+                    $tasks[[string]$b.id] = @{ Id = [string]$b.id; Name = [string]$b.name; TaskIds = @(); Done = $false; Until = $until; AsyncCheck = ($b.name -eq 'Agent' -and -not $bg); Command = $cmdText; Delay = $delay }
                     $ids += [string]$b.id
                 }
             }
@@ -244,8 +252,17 @@ function Test-PlayButtonRule([string]$Answer, [string]$AllText) {
     return @()
 }
 
+# Eine lebende Aufgabe, die als begrenzte Wache zaehlt: ScheduleWakeup bis 900 s, oder ein Befehl, den die Erkennung als 'bounded' liest
+# (genau ein Aufruf von check_ci_status.ps1 -Wait oder watch_bounded.ps1 mit Frist bis 15 min). Arbeit, Agenten, Monitor, gh run watch,
+# eigene Schleifen und session_watch -Follow sind keine Wache.
+function Test-BoundedWatch($Task) {
+    if ($Task.Name -eq 'ScheduleWakeup') { return ($null -ne $Task.Delay -and (Test-WakeupBounded $Task.Delay)) }
+    if ($Task.Name -in @('Bash', 'PowerShell') -and $Task.Command) { return ((Get-WaitCommandKind -Cmd ([string]$Task.Command) -NoScan).Kind -eq 'bounded') }
+    return $false
+}
+
 # Rueckgabe: Liste der Verstoesse (leer = in Ordnung). $Live = Get-LiveBackgroundTasks; $CiBusy wird nur gerufen, wenn der Text
-# kein Warten ankuendigt und keine Aufgabe lebt (spart den Netzaufruf).
+# kein Warten ankuendigt und keine begrenzte Wache lebt (spart den Netzaufruf).
 function Test-AnswerRules([string]$Answer, [object[]]$Tools, [object[]]$Live = @(), [scriptblock]$CiBusy = { $false }, [string]$MemoFile = '', [datetime]$Now = (Get-Date), [string]$AllText = '') {
     $out = @()
     $blocks = @(Get-PlayBlocks $Answer)
@@ -277,12 +294,16 @@ function Test-AnswerRules([string]$Answer, [object[]]$Tools, [object[]]$Live = @
         }
         Update-OwnerItemMemo $what ([bool]$notified.Count) $MemoFile $Now
     }
-    if (-not @($Live).Count) {
+    if (-not @(@($Live) | Where-Object { Test-BoundedWatch $_ }).Count) {
         $waitText = [regex]::Replace($Answer, $script:AnswerOwnerWaitRx, '')
         $why = ''
         if ($waitText -match $script:AnswerWaitRx) { $why = "Die Antwort kuendigt Warten an ('$($Matches[0])')" }
         elseif (& $CiBusy) { $why = 'Auf GitHub laeuft ein Lauf auf integ/*, main oder einem Tag' }
-        if ($why) { $out += "$why, aber keine Hintergrund-Aufgabe dieser Session lebt, die den Zug wieder weckt. Den Lauf mit .\scripts\check_ci_status.ps1 -Wait <workflow> (bzw. den Befehl mit run_in_background) im Hintergrund starten und den Zug beenden; eine Abweichung nur mit Begruendung im Bericht." }
+        if ($why) {
+            $alarm = Get-WaitAlarmCommand (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+            $have = if (@($Live).Count) { 'Es lebt nur Arbeit oder eine Wache ohne Frist (Bau, Suite, gh run watch, eigene Schleife, session_watch, Agent), aber keine BEGRENZTE Wache' } else { 'Keine begrenzte Wache dieser Session lebt' }
+            $out += "$why. $have, die den Zug wieder weckt: ohne sie schweigt die Leitung, wenn etwas haengt. Als Wache zaehlt nur: der Standard-Wecker (geht immer, schlaeft unter der Frist des Starters) $alarm, oder .\scripts\check_ci_status.ps1 -Wait <workflows> (hoechstens 15 min, Exit 3 = noch offen), oder .\scripts\dev\watch_bounded.ps1 -MaxMinutes 12 -Command '<Befehl>', jeweils mit run_in_background; erst an letzter Stelle ein ScheduleWakeup bis 900 s. Wache starten (auch neben laufender Arbeit) und den Zug beenden; eine Abweichung nur mit Begruendung im Bericht."
+        }
     }
     return $out
 }

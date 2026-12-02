@@ -28,17 +28,20 @@ function Test-CiPartialRun($Run) {
 # -IncludeBranchRuns: auch der free-gates-Lauf eines Arbeits-Branch (nur die betroffenen Suiten) zaehlt, nur der Handstart mit
 # Auswahl nicht; fuer die Frage "ist dieser Branch-Stand gruen" (Sperre R13 in rule_guards.ps1, check_ci_status.ps1 -Wait).
 function Get-CiWaitVerdict {
-    param([object[]]$Runs, [Parameter(Mandatory)][string]$Workflow, [Parameter(Mandatory)][string]$Sha, [switch]$IncludeBranchRuns)
+    param([object[]]$Runs, [Parameter(Mandatory)][string]$Workflow, [Parameter(Mandatory)][string]$Sha, [switch]$IncludeBranchRuns, [string]$Branch)
     $mine = @($Runs | Where-Object {
             $_ -and ("$($_.name)" -eq $Workflow -or "$($_.path)" -like "*/$Workflow.yml") -and "$($_.head_sha)".StartsWith($Sha, [StringComparison]::OrdinalIgnoreCase) -and
+            (-not $Branch -or "$($_.head_branch)" -eq $Branch) -and
             -not $(if ($IncludeBranchRuns) { Test-CiSelectionRun $_ } else { Test-CiPartialRun $_ })
         } | Sort-Object { [datetime]$_.created_at } -Descending)
-    if ($mine.Count -eq 0) { return [pscustomobject]@{ verdict = 'none'; run = $null } }
+    if ($mine.Count -eq 0) { return [pscustomobject]@{ verdict = 'none'; run = $null; branches = @() } }
+    # Derselbe Stand auf zwei Branches (z. B. Arbeits-Branch und integ/*): ohne -Branch zaehlt der juengste Lauf, die Namen stehen im Urteil.
+    $branches = @($mine | ForEach-Object { "$($_.head_branch)" } | Sort-Object -Unique)
     $run = $mine[0]
-    if ("$($run.status)" -ne 'completed') { return [pscustomobject]@{ verdict = 'pending'; run = $run } }
+    if ("$($run.status)" -ne 'completed') { return [pscustomobject]@{ verdict = 'pending'; run = $run; branches = $branches } }
     # Gruen ist nur success, wie in Get-PinParentProblems (main_push.ps1): ein uebersprungener oder neutraler Lauf hat den Stand nicht geprueft.
     $ok = "$($run.conclusion)" -eq 'success'
-    return [pscustomobject]@{ verdict = $(if ($ok) { 'green' } else { 'red' }); run = $run }
+    return [pscustomobject]@{ verdict = $(if ($ok) { 'green' } else { 'red' }); run = $run; branches = $branches }
 }
 
 # Get-CiLatestMainRuns <Laeufe> -> je Workflow-Datei @{ Workflow; Run; Ok }: der juengste abgeschlossene Lauf auf main (release: auf
@@ -68,4 +71,101 @@ function Format-CiWaitLine {
 function Get-CiWaitExitCode {
     param([string]$Verdict)
     switch ($Verdict) { 'green' { return 0 } 'red' { return 1 } default { return 2 } }
+}
+
+# Warte-Kern von scripts/check_ci_status.ps1 -Wait, ohne Netz und ohne echte Uhr testbar (scripts/dev/ci_wait_test.ps1): alle Workflows in
+# einem Zyklus, Abrufe, Uhr und Schlaf kommen als Skriptbloecke herein. Endet immer: Exit 0 alle gruen, 1 rot (sofort beim ersten Rot),
+# 2 nicht entschieden (GitHub fuenfmal nicht abrufbar, nach $NoRunAfterMin kein Lauf), 3 noch offen (nach $MaxMinutes, mit Zwischenstand).
+# Gefilterte Abfrage leer oder gescheitert: nach $FallbackAfterMin (bei Fehler sofort) kommt die ungefilterte Liste, die hier per Hash (und
+# Branch) gefiltert wird, samt Hinweis auf githubstatus.com; ein Workflow wartet nie auf den naechsten.
+# $FetchFiltered(sha, branch), $FetchAll(), $FetchRun(id), $Status() -> Text oder $null, $Now() -> datetime, $Sleep(sekunden), $Say(text).
+function Invoke-CiWait {
+    param(
+        [Parameter(Mandatory)][string[]]$Workflows, [Parameter(Mandatory)][string]$Sha, [string]$Branch, [long]$RunId,
+        [double]$MaxMinutes = 12, [int]$PollSeconds = 30, [double]$FallbackAfterMin = 2, [double]$NoRunAfterMin = 10,
+        [Parameter(Mandatory)][scriptblock]$FetchFiltered, [Parameter(Mandatory)][scriptblock]$FetchAll, [scriptblock]$FetchRun,
+        [scriptblock]$Status = { $null }, [scriptblock]$Now = { Get-Date }, [scriptblock]$Sleep = { param($s) Start-Sleep -Seconds $s },
+        [scriptblock]$Say = { param($t) Write-Host $t }
+    )
+    $start = & $Now
+    $state = [ordered]@{}; foreach ($w in $Workflows) { $state[$w] = [pscustomobject]@{ Verdict = 'none'; Run = $null; Source = ''; Line = '' } }
+    $errors = 0; $statusSaid = $false; $ambSaid = @{}
+    $summary = {
+        param($minutes)
+        $parts = foreach ($w in $state.Keys) {
+            $s = $state[$w]
+            if ($s.Run) { '{0}: {1} (Run {2}{3})' -f $w, $s.Verdict, ([long]$s.Run.id).ToString(), $(if ($s.Source -eq 'ungefiltert') { ', aus der ungefilterten Liste' } else { '' }) }
+            else { '{0}: kein Lauf gefunden' -f $w }
+        }
+        'Zwischenstand nach {0:N1} min: {1}' -f $minutes, ($parts -join '; ')
+    }
+    while ($true) {
+        $elapsed = ((& $Now) - $start).TotalMinutes
+        $anyOk = $false; $filtered = $null; $all = $null; $allTried = $false; $lastErr = ''
+        if ($RunId) {
+            try { $one = & $FetchRun $RunId; $anyOk = $true } catch { $one = $null; $lastErr = $_.Exception.Message }
+            if ($one) {
+                $v = if ("$($one.status)" -ne 'completed') { 'pending' } elseif ("$($one.conclusion)" -eq 'success') { 'green' } else { 'red' }
+                $s = $state[$Workflows[0]]; $s.Verdict = $v; $s.Run = $one; $s.Source = 'Lauf-Nummer'
+            }
+        } else {
+            try { $filtered = @(& $FetchFiltered $Sha $Branch); $anyOk = $true } catch { $lastErr = $_.Exception.Message }
+            foreach ($w in $Workflows) {
+                $s = $state[$w]
+                if ($s.Verdict -eq 'green') { continue }
+                $v = if ($null -ne $filtered) { Get-CiWaitVerdict -Runs $filtered -Workflow $w -Sha $Sha -Branch $Branch -IncludeBranchRuns } else { [pscustomobject]@{ verdict = 'none'; run = $null; branches = @() } }
+                $src = 'gefiltert'
+                if ($v.verdict -eq 'none' -and ($null -eq $filtered -or $elapsed -ge $FallbackAfterMin)) {
+                    if (-not $allTried) {
+                        $allTried = $true
+                        try { $all = @(& $FetchAll); $anyOk = $true } catch { $all = $null; if (-not $lastErr) { $lastErr = $_.Exception.Message } }
+                        if (-not $statusSaid) {
+                            $statusSaid = $true
+                            $st = try { & $Status } catch { $null }
+                            & $Say ('Gefilterte Abfrage ohne Lauf (oder gescheitert); die ungefilterte Liste wird benutzt und selbst nach Hash gefiltert. githubstatus.com: {0}' -f $(if ($st) { $st } else { 'nicht abrufbar' }))
+                        }
+                    }
+                    if ($null -ne $all) {
+                        $v2 = Get-CiWaitVerdict -Runs $all -Workflow $w -Sha $Sha -Branch $Branch -IncludeBranchRuns
+                        if ($v2.verdict -ne 'none') { $v = $v2; $src = 'ungefiltert' }
+                    }
+                }
+                $s.Verdict = $v.verdict; $s.Run = $v.run; $s.Source = $src
+                if ($v.run -and -not $Branch -and @($v.branches).Count -gt 1 -and -not $ambSaid[$w]) {
+                    $ambSaid[$w] = $true
+                    & $Say ("WARNUNG: derselbe Stand hat Laeufe von '{0}' auf mehreren Branches ({1}); es zaehlt der juengste. Mit -Branch den gemeinten nennen." -f $w, (@($v.branches) -join ', '))
+                }
+            }
+        }
+        foreach ($w in $state.Keys) {
+            $s = $state[$w]
+            $line = if ($s.Run) { (Format-CiWaitLine ([pscustomobject]@{ verdict = $s.Verdict; run = $s.Run })) + $(if ($s.Source -eq 'ungefiltert') { ' [ungefilterte Liste]' } else { '' }) } else { "none: $w kein Lauf gefunden" }
+            if ($line -ne $s.Line) { & $Say $line; $s.Line = $line }
+        }
+        $red = @($state.Keys | Where-Object { $state[$_].Verdict -eq 'red' })
+        if ($red.Count) {
+            $r = $state[$red[0]].Run
+            & $Say ('ROT: {0} (Logs: gh run view {1} --log-failed)' -f ($red -join ', '), ([long]$r.id).ToString())
+            return [pscustomobject]@{ Exit = 1; Verdicts = $state }
+        }
+        if (@($state.Keys | Where-Object { $state[$_].Verdict -ne 'green' }).Count -eq 0) {
+            & $Say ('GRUEN: {0}' -f ($Workflows -join ', '))
+            return [pscustomobject]@{ Exit = 0; Verdicts = $state }
+        }
+        if ($anyOk) { $errors = 0 } else {
+            $errors++
+            if ($errors -ge 5) { & $Say ('NICHT ENTSCHIEDEN: GitHub fuenfmal nicht abrufbar ({0})' -f $lastErr); return [pscustomobject]@{ Exit = 2; Verdicts = $state } }
+        }
+        $none = @($state.Keys | Where-Object { $state[$_].Verdict -eq 'none' })
+        if ($none.Count -and $elapsed -ge $NoRunAfterMin) {
+            & $Say ("NICHT ENTSCHIEDEN: nach {0:N0} Minuten kein Lauf von '{1}' auf diesem Stand, auch nicht in der ungefilterten Liste (Name oder Hash falsch, oder der Workflow laeuft hier nicht von selbst; ein Handstart mit Suiten-Auswahl zaehlt nie als Lauf des Stands)" -f $elapsed, ($none -join ', '))
+            return [pscustomobject]@{ Exit = 2; Verdicts = $state }
+        }
+        if ($elapsed -ge $MaxMinutes) {
+            & $Say ('NOCH OFFEN: Frist von {0:0.##} min erreicht. {1}' -f $MaxMinutes, (& $summary $elapsed))
+            return [pscustomobject]@{ Exit = 3; Verdicts = $state }
+        }
+        # Nie ueber die Frist hinaus schlafen: der naechste Zyklus beginnt spaetestens bei -MaxMinutes.
+        & $Sleep ([int][math]::Max(1, [math]::Min($PollSeconds, [math]::Ceiling(($MaxMinutes - $elapsed) * 60))))
+    }
 }

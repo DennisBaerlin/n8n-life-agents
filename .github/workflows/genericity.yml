@@ -80,7 +80,8 @@ jobs:
       # den startete GitHub vor dem Spiegel-Schritt, also an ihm vorbei.
       - name: Local registry for the master image
         run: |
-          docker run -d --name ci-registry --restart always -p 127.0.0.1:5000:5000 registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 >/dev/null
+          . scripts/ci/net_retry.sh
+          ci_net_retry "Register-Abbild holen" docker run -d --name ci-registry --restart always -p 127.0.0.1:5000:5000 registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
           for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:5000/v2/ >/dev/null 2>&1 && exit 0; sleep 1; done
           echo "FAIL Register antwortet nicht"; exit 1
 
@@ -88,8 +89,9 @@ jobs:
         run: |
           set -euo pipefail
           img=127.0.0.1:5000/ci/master
-          git archive --format=tar HEAD provisioning packages .gitattributes \
-            | docker build -q -f provisioning/compose/master.Dockerfile --build-arg RELEASE_TAG=v9.0.0 -t "$img:ci" -
+          . scripts/ci/net_retry.sh
+          build_master() { git archive --format=tar HEAD provisioning packages .gitattributes | docker build -q -f provisioning/compose/master.Dockerfile --build-arg RELEASE_TAG=v9.0.0 -t "$img:ci" -; }
+          ci_net_retry "master-Abbild bauen (Basis-Abbilder ueber den Spiegel)" build_master
           # Ein CR in einem Installer-Skript bricht bash mit pipefail ab.
           crlf="$(docker run --rm --entrypoint sh "$img:ci" -c "grep -rlI \"\$(printf '\r')\" /opt/lifeagents/provisioning || true")"
           [ -z "$crlf" ] || { echo "FAIL CRLF im master-Image:"; echo "$crlf"; exit 1; }
@@ -135,8 +137,9 @@ jobs:
           set -euo pipefail
           docker network create ci-neighbour-net >/dev/null
           docker volume create ci-neighbour-data >/dev/null
-          docker run -d --name ci-neighbour --network ci-neighbour-net -v ci-neighbour-data:/data alpine:3.20 \
-            sh -c 'echo keep > /data/marker; sleep 3600' >/dev/null
+          . scripts/ci/net_retry.sh
+          ci_net_retry "Nachbar-Abbild holen" docker run -d --name ci-neighbour --network ci-neighbour-net -v ci-neighbour-data:/data alpine:3.20 \
+            sh -c 'echo keep > /data/marker; sleep 3600'
           state() {
             docker inspect -f '{{.Id}} {{.State.StartedAt}} {{.RestartCount}} {{.State.Status}}' ci-neighbour
             docker volume inspect -f '{{.Name}} {{.CreatedAt}}' ci-neighbour-data
@@ -377,7 +380,8 @@ jobs:
           test "$(st | jq -r .reason)" = no_domain
           docker exec "$LA_PROJECT-master" bash -c "$lib; env_upsert /etc/lifeagents/core.env DOMAIN ci-edge.localhost"
           # Port 80 belegt (fremder Nachbar): wan startet nicht, der Nachbar bleibt, Status raet zum Tunnel.
-          docker run -d --name ci-port80 -p 80:80 busybox:1.37 httpd -f -p 80 >/dev/null
+          . scripts/ci/net_retry.sh
+          ci_net_retry "Port-80-Abbild holen" docker run -d --name ci-port80 -p 80:80 busybox:1.37 httpd -f -p 80
           before="$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' ci-port80)"
           docker exec "$LA_PROJECT-master" bash -c "$lib; DOMAIN=ci-edge.localhost reach_converge"
           if docker ps --format '{{.Names}}' | grep -qx "$LA_PROJECT-wan"; then echo "FAIL wan trotz belegtem Port 80"; exit 1; fi
@@ -477,6 +481,7 @@ jobs:
       - name: Logs on failure
         if: failure()
         run: |
+          bash scripts/ci/hub_mirror.sh status 2>&1 || true   # Docker meldet bei einem Spiegel-Ausfall nur den Rueckfall auf den gesperrten Hub
           for c in master n8n postgres gateway edge tailscale wan; do echo "=== $c"; docker logs --tail 60 "$LA_PROJECT-$c" 2>&1 || true; done
           tail -n 40 "$RUNNER_TEMP/tgmock/mock_telegram.jsonl" 2>&1 || true
           tail -n 20 "$RUNNER_TEMP"/core-*.err 2>&1 || true
@@ -542,15 +547,17 @@ jobs:
       # den startete GitHub vor dem Spiegel-Schritt, also an ihm vorbei.
       - name: Local registry for the master image
         run: |
-          docker run -d --name ci-registry --restart always -p 127.0.0.1:5000:5000 registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 >/dev/null
+          . scripts/ci/net_retry.sh
+          ci_net_retry "Register-Abbild holen" docker run -d --name ci-registry --restart always -p 127.0.0.1:5000:5000 registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
           for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:5000/v2/ >/dev/null 2>&1 && exit 0; sleep 1; done
           echo "FAIL Register antwortet nicht"; exit 1
 
       - name: Build master images (a = release tree, b = newer, c = broken, d = setup fails after the backup)
         run: |
           set -euo pipefail
-          git archive --format=tar HEAD provisioning packages .gitattributes \
-            | docker build -q -f provisioning/compose/master.Dockerfile --build-arg RELEASE_TAG=v9.0.0 -t ci-ops-master:a -
+          . scripts/ci/net_retry.sh
+          build_master() { git archive --format=tar HEAD provisioning packages .gitattributes | docker build -q -f provisioning/compose/master.Dockerfile --build-arg RELEASE_TAG=v9.0.0 -t ci-ops-master:a -; }
+          ci_net_retry "master-Abbild bauen (Basis-Abbilder ueber den Spiegel)" build_master
           # b traegt wie ein echter Release-Bau seine eigene Nummer (der Kern vergleicht sie mit VERSION der Daten).
           printf 'FROM ci-ops-master:a\nENV RELEASE_TAG=v9.1.0\nLABEL io.lifeagents.ci=b\n' | docker build -q -t ci-ops-master:b -
           printf 'FROM ci-ops-master:a\nRUN rm /usr/bin/jq\n' | docker build -q -t ci-ops-master:c -
@@ -566,6 +573,7 @@ jobs:
           docker image rm 127.0.0.1:5000/ci/ops-master:b >/dev/null
           # Kern-Helfer wie im kalten Lauf (dort erklaert).
           cat > "$RUNNER_TEMP/core.sh" <<'CORE'
+          . "$GITHUB_WORKSPACE/scripts/ci/net_retry.sh"   # ci_net_retry fuer app_start
           core_args() {
             CORE_A=(--name "$LA_PROJECT-core" --label "io.lifeagents.install=$LA_PROJECT" --env LA_CORE=1 --env LA_PROJECT)
             if [ -n "${LA_CORE_PORTS:-}" ]; then CORE_A+=(--env LA_CORE_PORTS); fi
@@ -596,7 +604,7 @@ jobs:
             done
             # hand-injected: so uebergibt die Start-App ihre Werte (app.env); genau diesen Bestand soll der Kern uebernehmen
             LA_PG_SUPERPW="$APP_PW" LA_MASTER_IMAGE="$1" LA_TS_HOSTNAME=bot \
-              docker compose -p "$LA_PROJECT" -f provisioning/compose/compose.yml up -d --wait anchor postgres master edge
+              ci_net_retry "Verbund starten" docker compose -p "$LA_PROJECT" -f provisioning/compose/compose.yml up -d --wait anchor postgres master edge
           }
           pq() { docker exec "$LA_PROJECT-postgres" psql -U postgres -d n8n -tAc "$1" | tr -d '[:space:]'; }
           # dangling — literale executeWorkflow/toolWorkflow-Ziele ohne Workflow. n8n aktiviert so einen Workflow nicht
@@ -630,8 +638,9 @@ jobs:
           docker network create ci-neighbour-net >/dev/null
           docker volume create ci-neighbour-data >/dev/null
           docker volume create "${LA_PROJECT}_fremd" >/dev/null
-          docker run -d --name ci-neighbour --network ci-neighbour-net -v ci-neighbour-data:/data alpine:3.20 \
-            sh -c 'echo keep > /data/marker; sleep 3600' >/dev/null
+          . scripts/ci/net_retry.sh
+          ci_net_retry "Nachbar-Abbild holen" docker run -d --name ci-neighbour --network ci-neighbour-net -v ci-neighbour-data:/data alpine:3.20 \
+            sh -c 'echo keep > /data/marker; sleep 3600'
           state() {
             docker inspect -f '{{.Id}} {{.State.StartedAt}} {{.RestartCount}} {{.State.Status}}' ci-neighbour
             docker volume inspect -f '{{.Name}} {{.CreatedAt}}' ci-neighbour-data "${LA_PROJECT}_fremd"
@@ -1191,6 +1200,7 @@ jobs:
       - name: Logs on failure
         if: failure()
         run: |
+          bash scripts/ci/hub_mirror.sh status 2>&1 || true   # Docker meldet bei einem Spiegel-Ausfall nur den Rueckfall auf den gesperrten Hub
           tail -n 40 "$RUNNER_TEMP/tgmock/mock_telegram.jsonl" 2>&1 || true
           tail -n 20 "$RUNNER_TEMP"/core-*.err 2>&1 || true
           # Neustarts und Ende je Container (Ursache fuer "ein Container startet von selbst neu": tailscale ohne Anmeldung endet
@@ -1243,8 +1253,9 @@ jobs:
       - name: Build the master image from the release tree and serve it from a registry that outlives Docker (crane)
         run: |
           set -euo pipefail
-          git archive --format=tar HEAD provisioning packages .gitattributes \
-            | docker build -q -f provisioning/compose/master.Dockerfile --build-arg RELEASE_TAG=v9.0.0 -t ci/master:ci -
+          . scripts/ci/net_retry.sh
+          build_master() { git archive --format=tar HEAD provisioning packages .gitattributes | docker build -q -f provisioning/compose/master.Dockerfile --build-arg RELEASE_TAG=v9.0.0 -t ci/master:ci -; }
+          ci_net_retry "master-Abbild bauen (Basis-Abbilder ueber den Spiegel)" build_master
           crlf="$(docker run --rm --entrypoint sh ci/master:ci -c "grep -rlI \"\$(printf '\r')\" /opt/lifeagents/provisioning || true")"
           [ -z "$crlf" ] || { echo "FAIL CRLF im master-Image:"; echo "$crlf"; exit 1; }
           docker save -o "$RUNNER_TEMP/master.tar" ci/master:ci
@@ -1420,6 +1431,7 @@ jobs:
       - name: Diagnose on failure
         if: failure()
         run: |
+          bash scripts/ci/hub_mirror.sh status 2>&1 || true   # Docker meldet bei einem Spiegel-Ausfall nur den Rueckfall auf den gesperrten Hub
           sudo docker ps -a --format '{{.Names}} {{.Status}}' || true
           sudo journalctl -u lifeagents-stack.service --no-pager | tail -40 || true
           sudo journalctl -u docker.service --no-pager | tail -40 || true

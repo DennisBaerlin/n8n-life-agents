@@ -226,6 +226,35 @@ if ($bashExe) {
 } else { Write-Host '  (bash fehlt: uebersprungen)' -ForegroundColor Yellow }
 Remove-Item -Recurse -Force $st -ErrorAction SilentlyContinue
 
+Write-Host 'net_retry.sh (Wiederholung bei Netzzeilen, Attrappen-Befehle):'
+if ($bashExe) {
+    $nr = Join-Path ([System.IO.Path]::GetTempPath()) ("netretry-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.sh')
+    [System.IO.File]::WriteAllText($nr, @'
+set -euo pipefail
+export CI_NET_DELAY=0 CI_NET_TRIES=4
+. scripts/ci/net_retry.sh
+d="$(mktemp -d)"
+# erst Netzfehler, dann Erfolg (Zaehler in einer Datei: der Befehl laeuft in einer Teilschale)
+flaky() { echo x >> "$d/f"; if [ "$(wc -l < "$d/f")" -lt 3 ]; then echo 'Error response from daemon: Get "https://registry-1.docker.io/v2/": dial tcp 0.0.0.0:443: connect: connection refused' >&2; return 1; fi; echo geklappt; }
+rc=0; out="$(ci_net_retry Test flaky 2>&1)" || rc=$?; echo "A rc=$rc calls=$(wc -l < "$d/f") ok=$(printf '%s' "$out" | grep -c geklappt) warn=$(printf '%s' "$out" | grep -c 'Netz-Wiederholung')"
+# Netzfehler bei jedem Versuch: nach CI_NET_TRIES rot, mit Zustand des Spiegels
+dead() { echo y >> "$d/d"; echo 'net/http: TLS handshake timeout' >&2; return 7; }
+rc=0; out="$(ci_net_retry Test dead 2>&1)" || rc=$?; echo "B rc=$rc calls=$(wc -l < "$d/d") status=$(printf '%s' "$out" | grep -c 'hub_mirror status') err=$(printf '%s' "$out" | grep -c '::error')"
+# echter Fehler: keine Wiederholung, kein Spiegel-Zustand
+real() { echo z >> "$d/r"; echo 'ERROR: failed to solve: process "/bin/sh -c false" did not complete successfully' >&2; return 3; }
+rc=0; out="$(ci_net_retry Test real 2>&1)" || rc=$?; echo "C rc=$rc calls=$(wc -l < "$d/r") status=$(printf '%s' "$out" | grep -c 'hub_mirror status')"
+# Rohr als Befehl: die Eingabe entsteht je Versuch neu
+piped() { echo p >> "$d/p"; printf 'daten\n' | { read -r l; if [ "$(wc -l < "$d/p")" -lt 2 ]; then echo "connection reset by peer" >&2; return 1; fi; echo "$l"; }; }
+rc=0; out="$(ci_net_retry Test piped 2>&1)" || rc=$?; echo "D rc=$rc calls=$(wc -l < "$d/p") daten=$(printf '%s' "$out" | grep -c '^daten')"
+'@, $u8)
+    Push-Location $repo
+    try { $no = (& $bashExe $nr 2>&1 | Out-String) } finally { Pop-Location; Remove-Item $nr -Force -ErrorAction SilentlyContinue }
+    Check 'Netzfehler, dann Erfolg: Lauf wird gruen nach 3 Versuchen, Warnung je Fehlversuch' ($no -match 'A rc=0 calls=3 ok=1 warn=2') $no
+    Check 'Netzfehler bei jedem Versuch: rot nach 4 Versuchen, Exit-Code bleibt, Spiegel-Zustand im Log' ($no -match 'B rc=7 calls=4 status=1 err=1') $no
+    Check 'echter Fehler: genau ein Versuch, kein Spiegel-Zustand' ($no -match 'C rc=3 calls=1 status=0') $no
+    Check 'Rohr als Befehl: Wiederholung baut die Eingabe neu' ($no -match 'D rc=0 calls=2 daten=1') $no
+} else { Write-Host '  (bash fehlt: uebersprungen)' -ForegroundColor Yellow }
+
 Write-Host ''
 if ($fails) { Write-Host "$fails Fall/Faelle rot." -ForegroundColor Red } else { Write-Host 'Alle Faelle gruen.' -ForegroundColor Green }
 exit $fails

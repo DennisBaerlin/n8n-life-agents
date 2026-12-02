@@ -274,7 +274,9 @@ image source, and by hand (`gh workflow run mirror-images.yml --ref <branch>`). 
 Docker pulls Docker Hub images through the mirror, and Docker Hub itself is blocked for the rest of the job
 (`scripts/ci/hub_mirror.sh`). `scripts/ci_hub_lint.ps1` keeps it that way. When a push pins a new image, the same push starts the
 mirror workflow, and the step waits up to 15 minutes for every pinned image to arrive (`scripts/ci_images.ps1 -Preflight`). Local
-machines and the installer are unchanged.
+machines and the installer are unchanged. When the mirror drops out for a moment, Docker falls back to the blocked Hub and reports only
+that. A workflow step that pulls or builds an image therefore runs through `ci_net_retry` (`scripts/ci/net_retry.sh`: up to five tries,
+only on a network line, red at the end), and a failing job prints `scripts/ci/hub_mirror.sh status` (answer of the redirector, nginx logs).
 
 ### `--no-verify`
 

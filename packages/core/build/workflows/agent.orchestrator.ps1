@@ -1352,7 +1352,7 @@ const next_marker = !choices.length && reply_ok && body !== '' && (parts.length 
 // Eingaben fuer Claim expression: reply_ok=false = fester Leer-/Fehler-Hinweis -> nie Sticker/Reaktion davor.
 const silent = noReply && !parts.length && !quietAdvisor;
 return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: String(a.output ?? ''), signal: silent ? 'NOFRAME' : signal, mood, tool_called: steps.length > 0, silent,
-  reply_ok, react_only: isReact && body === '' && mood !== '', has_text: body !== '', has_parts: parts.length > 0, await_prompt, choices, choice_agent, answer_agent: lastTool !== undefined ? agentOf(lastTool) : '' } }];
+  reply_ok, react_only: isReact && body === '' && mood !== '', has_text: body !== '', has_parts: parts.length > 0, await_prompt, choices, choice_agent, net_runs: netRuns.length, net_parts: netSteps.length, answer_agent: lastTool !== undefined ? agentOf(lastTool) : '' } }];
 '@
     # Marker-Recht (Vorschlag mit Knopf): heute nur der Hilfe-Agent; weitere Agenten (z. B. ein Berater) kommen hierher, nicht als
     # Sonderfall. Abgleich ueber den bereinigten Route-Tool-Namen (Endung agent<name>), siehe markRight im Code.

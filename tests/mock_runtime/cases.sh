@@ -10,7 +10,7 @@
 #   N  install_postgres im Verbund startet PostgreSQL nie neu.
 #   T  Telegram-Pruefung (Pruefliste Nr. 10): frei / unser Webhook / fremder Webhook / 409 Long-Polling / nicht pruefbar;
 #      unattended Erstinstallation bricht ohne TELEGRAM_WEBHOOK_TAKEOVER=1 ab, nie mit offset/drop_pending_updates.
-#   R  Netz-Wiederholung (rt_stack_up dreimal).
+#   R  Netz-Wiederholung (rt_stack_up bis zu fuenfmal, Pause waechst, Schlussmeldung).
 #   I  Sicherungs-Takt (backup_cli.sh): Hilfe ohne crontab, "faellig"-Rechnung, Chat-Hinweis mit Start-App-Text.
 #   D  doctor im Docker-Verbund: Alter von Release-Check und Sicherungs-Versuch, Tunnel (Tailscale).
 #   G  Fingerabdruck des Workflow-Deploys: n8n-Version je Einstieg gleich, Versionswechsel aendert ihn.
@@ -1448,7 +1448,7 @@ bk_note() {   # bk_note <grund> -> Text der Telegram-Nachricht
 }
 case "$(bk_note key)" in *"Start-App"*) pass I.hinweis-verbund-unveraendert ;; *) fail I.hinweis-verbund-unveraendert "$(bk_note key)" ;; esac
 
-# R  Netz-Wiederholung: rt_stack_up versucht es bis zu dreimal (Registry-Limit, Aussetzer).
+# R  Netz-Wiederholung: rt_stack_up versucht es bis zu fuenfmal mit wachsender Pause (Registry-Limit, Aussetzer eines Spiegels).
 rt_try() {   # rt_try <fehlschlaege-vor-erfolg> -> "<rc>/<aufrufe>"
   ( : > "$W/rt.n"; RT_UP_RETRY_DELAY=0; _fails="$1"
     _rt_compose() { echo x >> "$W/rt.n"; [ "$(wc -l < "$W/rt.n" | tr -d ' ')" -gt "$_fails" ]; }
@@ -1458,7 +1458,17 @@ rt_try() {   # rt_try <fehlschlaege-vor-erfolg> -> "<rc>/<aufrufe>"
 eq R.up-gelingt-sofort 0/1 "$(rt_try 0)"
 eq R.up-zweiter-versuch 0/2 "$(rt_try 1)"
 eq R.up-dritter-versuch 0/3 "$(rt_try 2)"
-eq R.up-gibt-nach-drei-versuchen-auf 1/3 "$(rt_try 9)"
+eq R.up-fuenfter-versuch 0/5 "$(rt_try 4)"
+eq R.up-gibt-nach-fuenf-versuchen-auf 1/5 "$(rt_try 9)"
+# Die Pause waechst mit dem Versuch (Standard 10 s: 10, 20, 30, 40): ein Aussetzer von einer halben Minute ueberlebt der Lauf.
+rt_pauses() {   # rt_pauses <fehlschlaege-vor-erfolg> -> Pausen in Sekunden, durch Leerzeichen getrennt
+  ( : > "$W/rt.n"; : > "$W/rt.sleep"; unset RT_UP_RETRY_DELAY; _fails="$1"
+    _rt_compose() { echo x >> "$W/rt.n"; [ "$(wc -l < "$W/rt.n" | tr -d ' ')" -gt "$_fails" ]; }
+    warn() { :; }; sleep() { echo "$1" >> "$W/rt.sleep"; }
+    rt_stack_up master >/dev/null 2>&1; tr '\n' ' ' < "$W/rt.sleep" | sed 's/ $//' )
+}
+eq R.up-pausen-wachsen "10 20 30 40" "$(rt_pauses 9)"
+eq R.up-keine-pause-ohne-fehler "" "$(rt_pauses 0)"
 
 # R  dieselbe Wiederholung (_rt_retry) beim Vorab-Laden der Abbilder (rt_stack_pull), beim Starten eines Dienstes (svc_up) und beim
 #    Laden des master-Abbilds (rt_image_ensure): ein kurzer Pull-Fehler kippt die Erstinstallation nicht. Die Warnung nennt die letzte
@@ -1474,8 +1484,18 @@ rt_try_fn() {   # rt_try_fn <funktion> <fehlschlaege-vor-erfolg> [args…] -> "<
     "$_fn" "$@" >/dev/null 2>&1; printf '%s/%s' "$?" "$(wc -l < "$W/rt.n" | tr -d ' ')" )
 }
 eq R.pull-zweiter-versuch 0/2 "$(rt_try_fn rt_stack_pull 1 n8n)"
-eq R.pull-gibt-nach-drei-auf 1/3 "$(rt_try_fn rt_stack_pull 9 n8n)"
-eq R.pull-warnung-je-fehlversuch-mit-meldung 2 "$(grep -c 'letzte Meldung: .*toomanyrequests' "$W/rt.warn")"
+eq R.pull-gibt-nach-fuenf-auf 1/5 "$(rt_try_fn rt_stack_pull 9 n8n)"
+eq R.pull-warnung-je-fehlversuch-mit-meldung 4 "$(grep -c 'In [0-9]* Sekunden wird es von selbst neu versucht' "$W/rt.warn")"
+eq R.pull-warnung-nennt-letzte-meldung 4 "$(grep -c '(Versuch [1-4] von 5).*Rückfragen an die Hilfe: Schritt .*toomanyrequests' "$W/rt.warn")"
+# Am Ende bleibt der Lauf rot und sagt es mit der Ursache: Zahl der Versuche und letzte Meldung (der Daemon-Fehler allein nennt
+# bei einem Spiegel nur den Rueckfall auf Docker Hub, nicht den Grund des Spiegels).
+eq R.pull-schlussmeldung 1 "$(grep -c 'nach 5 Versuchen nicht geklappt.*bitte mitschicken: .*toomanyrequests' "$W/rt.warn")"
+# Ursache = erste Netzzeile, nicht der Folgefehler danach (so sah der Fehler eines Spiegel-Aussetzers aus: Verbindung verweigert,
+# dann "No such image").
+printf '%s\n' ' Image n8nio/n8n:2.49.9 Pulling' 'Error response from daemon: Get "https://hub.test/v2/": dial tcp 0.0.0.0:443: connect: connection refused' 'Error response from daemon: No such image: n8nio/n8n:2.49.9' > "$W/rt.cause"
+case "$(_rt_cause "$W/rt.cause")" in *"connection refused"*) pass R.ursache-erste-netzzeile ;; *) fail R.ursache-erste-netzzeile "$(_rt_cause "$W/rt.cause")" ;; esac
+printf '%s\n' 'Error response from daemon: No such image: x' > "$W/rt.cause"
+case "$(_rt_cause "$W/rt.cause")" in *"No such image"*) pass R.ursache-ohne-netzzeile-letzte-fehlerzeile ;; *) fail R.ursache-ohne-netzzeile-letzte-fehlerzeile "$(_rt_cause "$W/rt.cause")" ;; esac
 eq R.dienst-zweiter-versuch 0/2 "$(rt_try_fn svc_up 1 n8n)"
 eq R.master-abbild-zweiter-versuch 0/2 "$(rt_try_fn rt_image_ensure 1 f img)"
 

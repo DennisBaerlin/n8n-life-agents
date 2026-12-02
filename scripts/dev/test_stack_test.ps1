@@ -444,5 +444,22 @@ foreach ($f in @(Get-ChildItem (Join-Path $repo 'tests\agent\*\cron_text_cases.j
     Assert-That ([System.IO.File]::ReadAllText($f.FullName) -notmatch '"stop_units"') "$($f.Directory.Name)/cron_text_cases.json ohne systemd-Einheiten (pause_timers)"
 }
 
+# --- Netz-Wiederholung beim Holen von Abbildern (Invoke-TestStackNetRetry): erst Fehler, dann Erfolg ----------------------------
+$script:tries = 0
+$flaky = { $script:tries++; [pscustomobject]@{ Code = [int]($script:tries -lt 3); Tail = if ($script:tries -lt 3) { 'Get "https://registry-1.docker.io/v2/": dial tcp 0.0.0.0:443: connect: connection refused' } else { '' } } }
+$r = Invoke-TestStackNetRetry -What 'Test' -Run $flaky -DelaySec 0 6>$null
+Assert-That ($r.Code -eq 0 -and $script:tries -eq 3) 'Netzfehler: der dritte Versuch gelingt, der Lauf wird nicht rot'
+$script:tries = 0
+$dead = { $script:tries++; [pscustomobject]@{ Code = 1; Tail = 'Error response from daemon: Get "https://x.test/v2/": net/http: TLS handshake timeout' } }
+$r = Invoke-TestStackNetRetry -What 'Test' -Run $dead -Tries 4 -DelaySec 0 6>$null
+Assert-That ($r.Code -eq 1 -and $script:tries -eq 4) 'Netzfehler bei jedem Versuch: nach 4 Versuchen bleibt es rot (Code 1)'
+$script:tries = 0
+$real = { $script:tries++; [pscustomobject]@{ Code = 1; Tail = 'ERROR: failed to solve: process "/bin/sh -c false" did not complete successfully' } }
+$r = Invoke-TestStackNetRetry -What 'Test' -Run $real -DelaySec 0 6>$null
+Assert-That ($r.Code -eq 1 -and $script:tries -eq 1) 'ein echter Baufehler (kein Netzfehler) wird nie wiederholt'
+$script:tries = 0
+$msg = (Invoke-TestStackNetRetry -What 'Abbild-Bau' -Run { $script:tries++; [pscustomobject]@{ Code = [int]($script:tries -lt 2); Tail = 'toomanyrequests: rate limit' } } -DelaySec 0 6>&1 | Out-String)
+Assert-That ($msg -match 'Abbild-Bau' -and $msg -match 'Versuch 1/4' -and $msg -match 'toomanyrequests') 'die Warnung nennt Vorgang, Versuch und Ursache'
+
 Write-Host "test_stack_test: $failed Fehler."
 exit $failed

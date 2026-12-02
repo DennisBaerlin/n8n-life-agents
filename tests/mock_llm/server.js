@@ -25,7 +25,7 @@
 // DETERMINISTISCHES MAPPING (Eingabe -> Tool-Call), zustandsfrei ueber Requests:
 //   - n8n schickt bei jedem Agent-Call die VOLLE History mit. Daraus leitet der Stub den Turn ab
 //     (Anzahl bereits emittierter assistant-tool_use-Turns in DIESER Konversation = k).
-//   - Szenario-Auswahl: der Task-Text (alle user-text-Parts) gegen scenarios.json `match`
+//   - Szenario-Auswahl: der Task-Text (alle user-text-Parts) gegen scenarios.json und scenarios_<teil>.json `match`
 //     (case-insensitive substring). Mehrere Treffer -> der laengste `match` gewinnt (spezifischster).
 //     Szenario `per_run: true`: match und Turn-Zaehlung nur ueber den aktuellen Lauf (ab der letzten Nutzer-Nachricht).
 //   - Namespace-aware (Multi-Agent): Orchestrator-Calls bieten Tools wie "Call 'agent.finance'",
@@ -110,9 +110,35 @@ function resolveDatePlaceholders(v, today) {
 // im Verbund nur lesbar eingehaengt ist. Ein Neustart der Attrappe vergisst sie.
 let extraScenarios = [];
 
+// Haupt-Datei und ihre Teil-Dateien <name>_<teil>.json im selben Ordner, Teile nach Namen (bei gleich langem match gewinnt das
+// zuerst geladene Szenario). Zwilling: Get-MockScenarioFile in scripts/lib/mock_scenarios.ps1.
+function scenarioFiles() {
+  const path = require('path');
+  const dir = path.dirname(SCENARIOS_FILE);
+  const stem = path.basename(SCENARIOS_FILE, '.json') + '_';
+  const parts = fs.readdirSync(dir).filter((n) => n.startsWith(stem) && n.endsWith('.json')).sort();
+  return [SCENARIOS_FILE].concat(parts.map((n) => path.join(dir, n)));
+}
+// Ein match in zwei Dateien wirft: sonst entschiede still die Lade-Reihenfolge, welche Antwort gilt.
+function readScenarioFiles() {
+  const seen = new Map();
+  let all = [];
+  for (const f of scenarioFiles()) {
+    const list = JSON.parse(fs.readFileSync(f, 'utf8'));
+    for (const s of list) {
+      const k = String((s && s.match) || '').toLowerCase();
+      if (!k) continue;
+      if (seen.has(k)) throw new Error("match '" + s.match + "' doppelt: " + seen.get(k) + ' und ' + f);
+      seen.set(k, f);
+    }
+    all = all.concat(list);
+  }
+  return all;
+}
+
 function loadScenarios() {
   let raw;
-  try { raw = JSON.parse(fs.readFileSync(SCENARIOS_FILE, 'utf8')); }
+  try { raw = readScenarioFiles(); }
   catch (e) { process.stderr.write('mock-llm: Szenarien nicht ladbar: ' + e.message + '\n'); raw = []; }
   raw = raw.concat(extraScenarios);
   // Ein verfehlter Platzhalter darf nicht alle Szenarien kosten: unaufgeloest weiterreichen (die betroffenen matchen dann nicht).

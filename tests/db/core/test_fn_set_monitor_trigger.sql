@@ -268,6 +268,7 @@ END $$;
 ROLLBACK;
 
 -- Rhythmus-Wechsel auf Monate: next_check_at wird auf jetzt gesetzt; an einem 29.-31. wuerde der Tag auf den 28. rutschen.
+-- Ein Re-Arm bleibt davon unberuehrt (dort entscheidet nicht der Rhythmus-Wechsel).
 BEGIN;
 
 DO $$

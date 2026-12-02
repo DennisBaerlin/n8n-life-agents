@@ -17,9 +17,9 @@
 --   Keys aendern sich) und von der validate_fn des Pakets geprueft/normalisiert (fn_monitor_validate_params);
 --   ohne acquisition_params bleibt die Spec unberuehrt -> Disable/Re-Arm/Label gehen immer, auch wenn das Paket
 --   der Methode gerade fehlt ("always silenceable").
---   Cadence-Aenderung re-anker next_check_at = now; Web-Rate-Limit (>= 12h) gespiegelt. Ein Monats-Rhythmus (ganze Monate)
---   wird bei Wechsel oder Re-Arm nach dem 28. abgelehnt ({ok:false}), weil der Anker sonst dauerhaft auf den 28. rutscht
---   (agent.fn_monthly_start_slips).
+--   Cadence-Aenderung re-anker next_check_at = now; Web-Rate-Limit (>= 12h) gespiegelt. Ein neuer Rhythmus mit Monatsanteil
+--   wird nach dem 28. abgelehnt ({ok:false}), weil der Anker sonst dauerhaft auf den 28. rutscht
+--   (agent.fn_monthly_start_slips); ein Re-Arm bleibt davon unberuehrt.
 --   due_date: YYYY-MM-DD oder relativ ("+6 months") -> core.fn_resolve_date; ein neu gesendetes Datum in der
 --     Vergangenheit -> {ok:false}.
 --   max_jump_pct an einem drawdown-Trigger -> {ok:false} (CHECK monitor_triggers_drawdown_no_jump).
@@ -129,10 +129,10 @@ BEGIN
     ELSE
         v_interval := v_t.check_interval;
     END IF;
-    -- Neuer Rhythmus und Re-Arm starten bei jetzt (next_check_at = NOW()): ein Monats-Rhythmus nach dem 28. rutschte auf den 28.
-    IF (v_interval_given OR v_rearm) AND agent.fn_monthly_start_slips(v_interval, core.fn_today()) THEN
+    -- Ein neuer Rhythmus startet bei jetzt (next_check_at = NOW()): ein Monats-Rhythmus nach dem 28. rutschte auf den 28.
+    IF v_interval_given AND agent.fn_monthly_start_slips(v_interval, core.fn_today()) THEN
         RETURN jsonb_build_object('ok', false,
-            'reason', 'a monthly rhythm can only be set or re-armed between the 1st and 28th of a month, otherwise the check day slips to the 28th - try again then');
+            'reason', 'a monthly rhythm can only be set between the 1st and 28th of a month, otherwise the check day slips to the 28th - tell the user to try again then');
     END IF;
     IF v_t.acquisition_method = 'web_search' AND v_interval < INTERVAL '12 hours' THEN
         RETURN jsonb_build_object('ok', false,

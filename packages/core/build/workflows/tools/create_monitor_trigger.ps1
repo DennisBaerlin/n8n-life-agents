@@ -89,6 +89,7 @@ function Build-CreateMonitorTrigger {
   const methodKey = (['web_search', 'sql', 'none'].includes(m) ? 'core' : (PKG[m] || 'core')) + '.monitor_method.' + m;
   const cut = (x) => { const v = String(x || ''); return v.slice(0, 200) + (v.length > 200 ? '…' : ''); };
   const unit = (u) => (u ? ' ' + u : '');
+  const prop = s.proposal_reason && ['date', 'recurring_info'].includes(s.trigger_type);
   __EVERY_FN__
   const L = [];
   L.push({ label: 'core.label.label', kind: 'text', value: s.label });
@@ -105,8 +106,8 @@ function Build-CreateMonitorTrigger {
     : { label: 'core.label.due', kind: 'date', value: p.due_resolved });
   L.push(Object.assign({ label: 'core.label.check_interval' }, every(s.check_interval)));
   if (p.first_resolved) L.push({ label: 'core.label.first_check', kind: 'date', value: p.first_resolved });
-  if (s.proposal_reason) L.push({ label: 'core.label.reason', kind: 'text', value: cut(s.proposal_reason) });
-  if (!(s.proposal_reason && m === 'none')) L.push({ label: 'core.label.source', kind: 'key', value: methodKey, fallback: m });
+  if (prop) L.push({ label: 'core.label.reason', kind: 'text', value: cut(s.proposal_reason) });
+  if (!(prop && m === 'none')) L.push({ label: 'core.label.source', kind: 'key', value: methodKey, fallback: m });
   if (m === 'web_search') L.push({ label: 'core.label.prompt_start', kind: 'text', value: '"' + cut(s.acquisition_prompt) + '"' });
   if (m === 'sql') L.push({ label: 'core.label.sql_start', kind: 'text', value: cut(s.acquisition_sql) });
   if (p.probe_display) L.push({ kind: 'raw', value: p.probe_display });
@@ -122,16 +123,17 @@ function Build-CreateMonitorTrigger {
         : { label: 'core.label.probe', kind: 'text', value: String(p.probe_value) + unit(p.probe_unit) }));
   }
   const same = String(s.action_note || '').trim().toLowerCase() === String(s.label || '').trim().toLowerCase();
-  if (!(s.proposal_reason && same)) L.push({ label: 'core.label.action_on_fire', kind: 'text', value: s.action_note });
-  L.push({ kind: 'note', value: (s.proposal_reason ? 'core.note.monitor_proposal' : 'core.note.monitor_full_text') });
+  if (!(prop && same)) L.push({ label: 'core.label.action_on_fire', kind: 'text', value: s.action_note });
+  L.push({ kind: 'note', value: (prop ? 'core.note.monitor_proposal' : 'core.note.monitor_full_text') });
   return L;
 })()
 '@
     $linesExpr = $linesExpr.Replace('__PKG_METHODS__', $MonitorMethodPkgJson).Replace('__EVERY_FN__', (Get-MonitorEveryJs)).Trim()
     # Vorschlags-Karte (proposal_reason gesetzt): eigener Titel; Wiederhol-Sperre aus festen Feldern, nie aus dem Text, den das
     # Modell je Aufruf neu formuliert (sonst greift die Sperre nach "Abbrechen" nicht). Ohne Vorschlag gilt der Hash der Karte.
-    $titleExpr = "`$('Start').item.json.proposal_reason ? 'core.hitl.create_monitor_proposal' : 'core.hitl.create_monitor_trigger'"
-    $repeatExpr = "`$('Start').item.json.proposal_reason ? [`$('Start').item.json.label, `$('Start').item.json.trigger_type, `$('Start').item.json.check_interval, `$('Probe (validate)').item.json.first_resolved || '', `$('Probe (validate)').item.json.due_resolved || ''].join('|') : ''"
+    $isProp = "(`$('Start').item.json.proposal_reason && ['date', 'recurring_info'].includes(`$('Start').item.json.trigger_type))"
+    $titleExpr = "$isProp ? 'core.hitl.create_monitor_proposal' : 'core.hitl.create_monitor_trigger'"
+    $repeatExpr = "$isProp ? [`$('Start').item.json.label, `$('Start').item.json.domain, `$('Start').item.json.trigger_type, `$('Start').item.json.check_interval, `$('Start').item.json.action_note, `$('Start').item.json.warn_days_before, `$('Probe (validate)').item.json.first_resolved || '', `$('Probe (validate)').item.json.due_resolved || ''].join('|') : ''"
     $summary = New-HitlSummary -Pos @(2060, 0) -Title 'core.hitl.create_monitor_trigger' -TitleKeyExpr $titleExpr -RepeatKey $repeatExpr -LinesExpr $linesExpr
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(2240, 0) $GateId 'agent.tool_human_approval' `
@@ -188,7 +190,7 @@ function Build-CreateMonitorTrigger {
 
     $stickyOverview = Build-Sticky 'Doc Create Trigger' @(120, -460) `
         'Probe vor Gate + agent.fn_create_monitor_trigger (atomar)' `
-        'Fälligkeit (date-Trigger): Probe (validate) prüft due_date per agent.fn_resolve_monitor_due (dieselbe Regel wie der Write) EINMAL (YYYY-MM-DD oder relativ wie +6 months); ungültig oder vergangen -> ToolError vor dem Gate; Karte und Write nutzen genau dieses Datum. Optionales first_check (erster Lauf und Anker des Rhythmus, z. B. jeden Montag ab dem nächsten) läuft durch dieselbe Regel, steht als Datum auf der Karte und geht aufgelöst in den Write. Cross-agent (Monitor-Agent: domain via LLM, package fix core; Fach-Advisor: domain+package fix = sein Paket). package = Lifecycle-Owner (Purge-Schlüssel, fn_pkg_purge_data räumt WHERE package=<pkg> AND origin=user) — fix per Binding, NIE $fromAI. E2E-Switch IM Tool: chat_id test_e2e -> Sentinel-Domain __e2e_monitor__ (package erbt den Binding-Wert; fn_clear_e2e_data räumt per domain). Ablauf: Dubletten-Backstop (UNIQUE(domain,lower(label)) ist DB-Gesetz) -> PROBE (web: Claude-web_search-HTTP + deterministischer Parse, gleicher Vertrag wie der Cron; sql/Paket-Methoden: fn_monitor_probe beschafft selbst, sql unter SET LOCAL ROLE core_ro, Paket-Methode über ihre Registry-fns aus core.monitor_acquisition_methods — acquisition_params geschützt geparst, die validate_fn des Pakets liefert die Bestätigungszeile) + Validierungs-Kaskade (numerisch/Unit-Echo/Bounds) -> Probe-Fail = ToolError VOR dem Gate -> PROBELAUF (Dry run = agent.fn_create_monitor_trigger mit denselben Werten, immer zurückgerollt via core.fn_dry_run; ok:false -> Dry run rejected, KEINE Karte) -> HITL-Summary MIT Test-Abruf-Wert und den Zeilen der fn (card_lines des Probelaufs: bei Drawdown Höchststand aus agent.fn_monitor_drawdown_reference und Meldegrenze aus agent.fn_monitor_drawdown_alert_level; sql-Drawdown braucht history_sql = Werte-Reihe, das Modell liefert nie eine Zahl dafür) -> fn_create_monitor_trigger (alle CHECKs als {ok:false} gespiegelt; Probe wird erste Observation; Höchststand aus derselben fn wie die Karte; prüft nach dem Tipp erneut; Rückgabe nennt den Höchststand fürs Modell). Web-Cadence >= 12h ist DB-CHECK (Free-Tier-Schutz).' 320 620
+        'Fälligkeit (date-Trigger): Probe (validate) prüft due_date per agent.fn_resolve_monitor_due (dieselbe Regel wie der Write) EINMAL (YYYY-MM-DD oder relativ wie +6 months); ungültig oder vergangen -> ToolError vor dem Gate; Karte und Write nutzen genau dieses Datum. Optionales first_check (erster Lauf und Anker des Rhythmus, z. B. jeden Montag ab dem nächsten) läuft durch dieselbe Regel, steht als Datum auf der Karte und geht aufgelöst in den Write. Cross-agent (Monitor-Agent: domain via LLM, package fix core; Fach-Advisor: domain+package fix = sein Paket). package = Lifecycle-Owner (Purge-Schlüssel, fn_pkg_purge_data räumt WHERE package=<pkg> AND origin=user) — fix per Binding, NIE $fromAI. E2E-Switch IM Tool: chat_id test_e2e -> Sentinel-Domain __e2e_monitor__ (package erbt den Binding-Wert; fn_clear_e2e_data räumt per domain). Ablauf: Dubletten-Backstop (UNIQUE(domain,lower(label)) ist DB-Gesetz) -> PROBE (web: Claude-web_search-HTTP + deterministischer Parse, gleicher Vertrag wie der Cron; sql/Paket-Methoden: fn_monitor_probe beschafft selbst, sql unter SET LOCAL ROLE core_ro, Paket-Methode über ihre Registry-fns aus core.monitor_acquisition_methods — acquisition_params geschützt geparst, die validate_fn des Pakets liefert die Bestätigungszeile) + Validierungs-Kaskade (numerisch/Unit-Echo/Bounds) -> Probe-Fail = ToolError VOR dem Gate -> PROBELAUF (Dry run = agent.fn_create_monitor_trigger mit denselben Werten, immer zurückgerollt via core.fn_dry_run; ok:false -> Dry run rejected, KEINE Karte) -> HITL-Summary MIT Test-Abruf-Wert und den Zeilen der fn (card_lines des Probelaufs: bei Drawdown Höchststand aus agent.fn_monitor_drawdown_reference und Meldegrenze aus agent.fn_monitor_drawdown_alert_level; sql-Drawdown braucht history_sql = Werte-Reihe, das Modell liefert nie eine Zahl dafür) -> fn_create_monitor_trigger (alle CHECKs als {ok:false} gespiegelt; Probe wird erste Observation; Höchststand aus derselben fn wie die Karte; prüft nach dem Tipp erneut; Rückgabe nennt den Höchststand fürs Modell). Web-Cadence >= 12h ist DB-CHECK (Free-Tier-Schutz). VORSCHLAGS-KARTE (nur date/recurring_info mit proposal_reason, der Agent schlug Tag und Start selbst vor): eigener Titel, Zeile Warum dieser Vorschlag direkt unter dem Start, Schlusssatz für Vorschläge statt der Chat-Bestätigung; Quellzeile einer reinen Erinnerung und ein Aktions-Text, der nur das Label wiederholt, entfallen; Wiederhol-Sperre aus festen Feldern (Label, Bereich, Typ, Rhythmus, Hinweis, Vorwarnung, Start/Termin), nie aus dem Text des Modells. Die Begründung wird nicht gespeichert. Prüfrhythmus steht in Worten (jeden Monat), Bereich general entfällt. Ein Monats-Rhythmus mit Start nach dem 28. lehnt die fn vor der Karte ab (agent.fn_monthly_start_slips).' 320 620
 
     $stickyBranch = Build-Sticky 'Doc Probe-Branch' @(880, -340) `
         'Exklusive Branches statt Merge' `

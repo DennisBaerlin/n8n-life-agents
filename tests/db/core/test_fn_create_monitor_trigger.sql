@@ -403,7 +403,7 @@ BEGIN
   IF agent.fn_next_check('2027-02-28 00:00+00', interval '1 month', '2027-02-28 12:00+00')::date IS DISTINCT FROM '2027-03-28'::date THEN
     RAISE EXCEPTION 'FAIL [Rutschen 2: %]', agent.fn_next_check('2027-02-28 00:00+00', interval '1 month', '2027-02-28 12:00+00'); END IF;
 
-  -- Hilfs-fn: nur ganze Monate, nur Starttag > 28
+  -- Hilfs-fn: nur mit Monatsanteil, nur Starttag > 28
   IF NOT agent.fn_monthly_start_slips(interval '1 month', '2027-01-31') THEN RAISE EXCEPTION 'FAIL [slips 1 month, 31.]'; END IF;
   IF NOT agent.fn_monthly_start_slips(interval '3 months', '2027-03-29') THEN RAISE EXCEPTION 'FAIL [slips 3 months, 29.]'; END IF;
   IF NOT agent.fn_monthly_start_slips(interval '1 year', '2027-03-30') THEN RAISE EXCEPTION 'FAIL [slips 1 year = 12 months, 30.]'; END IF;
@@ -411,7 +411,8 @@ BEGIN
   IF agent.fn_monthly_start_slips(interval '1 month', '2027-01-01') THEN RAISE EXCEPTION 'FAIL [1. rutscht nicht]'; END IF;
   IF agent.fn_monthly_start_slips(interval '7 days', '2027-01-31') THEN RAISE EXCEPTION 'FAIL [woechentlich betrifft es nicht]'; END IF;
   IF agent.fn_monthly_start_slips(interval '30 days', '2027-01-31') THEN RAISE EXCEPTION 'FAIL [30 Tage sind keine Monate]'; END IF;
-  IF agent.fn_monthly_start_slips(interval '1 month 5 days', '2027-01-31') THEN RAISE EXCEPTION 'FAIL [Monat + Tage ist kein reiner Monats-Rhythmus]'; END IF;
+  IF NOT agent.fn_monthly_start_slips(interval '1 month 12 hours', '2027-01-31') THEN RAISE EXCEPTION 'FAIL [Monatsanteil mit Rest rutscht ebenfalls]'; END IF;
+  IF NOT agent.fn_monthly_start_slips(interval '1 month 5 days', '2027-01-31') THEN RAISE EXCEPTION 'FAIL [Monat + Tage rutscht ebenfalls]'; END IF;
   IF agent.fn_monthly_start_slips(interval '1 month', NULL) THEN RAISE EXCEPTION 'FAIL [NULL-Start]'; END IF;
 
   -- (1) Start am 28. per fester Form: ok, naechster Lauf am 28., bleibt nach dem Advance der 28.

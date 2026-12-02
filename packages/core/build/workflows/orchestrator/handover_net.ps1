@@ -110,10 +110,10 @@ for (const st of steps) {
   if (t.split('\n').some((l) => NOREPLY_RE.test(l))) { answered = true; continue; }
   if (!t.trim()) { if (emptyOk(st && st.observation)) answered = true; continue; }
   const s = split(t);
-  if (s.hand) last = { from, target: s.target, text: s.text, raw: t }; else answered = true;
+  if (s.hand) last = { from, target: s.target, text: s.text }; else answered = true;
 }
 const go = (last && !answered) ? pick(last.from, last.target, ran) : null;
-return [{ json: Object.assign({ net: !!go, from_agent: last ? 'agent.' + last.from : '', sentence: last ? last.text : '', from_output: last ? last.raw : '', self_key: go ? ('callagent' + go.name).replace(/[^a-z0-9]/g, '') : '', net_tool: go ? 'Call_agent_' + go.name + '_' : '', agent: go ? 'agent.' + go.name : '' }, go || {}) }];
+return [{ json: Object.assign({ net: !!go, from_agent: last ? 'agent.' + last.from : '', sentence: last ? last.text : '', self_key: go ? ('callagent' + go.name).replace(/[^a-z0-9]/g, '') : '', net_tool: go ? 'Call_agent_' + go.name + '_' : '', agent: go ? 'agent.' + go.name : '' }, go || {}) }];
 '@
 $checkJs = $checkJs.Replace('__SPLIT__', $netSplitJs).Replace('__PICK__', $netPickJs).Replace('__TEXT_OF__', $relayTextOfJs).Replace('__EMPTY_OK__', $relayEmptyOkJs).Replace('__NO_REPLY__', $script:NoReplyMarkerPattern)
 $netNodes += [ordered]@{
@@ -127,8 +127,7 @@ $taskJs = "$netTaskHead + ' User message (verbatim): ' + JSON.stringify(String(`
 $netNodes += New-HandoverRunNode 'Run handover' @(1650, 160) 'Handover check' $taskJs $chatMsgJs
 # Bindung nur, wenn das Ziel selbst antwortete (keine eigene Abgabe, kein Fehler, keine Kinder-Sperre); leer gilt nur mit empty_ok.
 $agentJs = "((() => { const j = `$('Run handover').first(0).json || {}; return (j.error || ($netSplitJs)(j.output).hand || (!String(j.output || '').trim() && $HC.empty_ok !== 'true')) ? '' : $HC.agent; })())"
-[void](Add-FollowupSet 'Set followup handover' @(1760, 160) '' 'Run handover' -ChatIdExpr $chatMsgJs -AgentExpr $agentJs -Next 'Handover result' -HandoverTurn ([ordered]@{
-    from_agent = "String($HC.from_agent || '')"; from_output = "String($HC.from_output || '')"; raw = "String(`$('Orchestrator agent').first(0).json.output || '')" }))
+[void](Add-FollowupSet 'Set followup handover' @(1760, 160) '' 'Run handover' -ChatIdExpr $chatMsgJs -AgentExpr $agentJs -Next 'Handover result' -NoRouterTurn)
 $netNodes += New-HandoverResultNodes 'Run handover' 'Handover result' 'Handover failed' @(1870, 160)
 $netConns['Handover check']  = @{ main = @( ,@( E 'Handover net?' ) ) }
 $netConns['Handover net?']   = @{ main = @( @( E 'Run handover' ), @( E 'Relay compose' ) ) }
@@ -202,5 +201,5 @@ return [{ json: { output, agent } }];
 
 $netNodes += Build-Sticky 'Doc: Abgabe-Netz' @(1300, 360) 'Abgabe-Netz: ein Spezialist gibt ab, niemand übernimmt' `
     ('Endet die Antwort eines Spezialisten mit der Zeile HANDOVER: <ziel> (Regel in global_instructions), soll der Router im selben Zug das Ziel rufen (Router-Regel 2d). Tut er das nicht und geben alle Antworten des Laufs ab, ruft dieses Netz das Ziel der letzten Abgabe. Ziele sind die Spezialisten des Routers. Nennt die Zeile keines, gilt der Eintrags-Agent des Beraters (Manifest advisors.<domain>.handoff_agent), sonst bleibt der Abgabe-Satz. Unbekanntes Ziel, der Abgebende selbst oder ein Agent, der in diesem Zug schon lief: kein Lauf, der Satz bleibt. ' +
-     'Text-Weg: Handover check -> Handover net? -> Run handover (agent.sub_dispatch_agent, call_depth 1, höchstens einer je Zug; Kinder-Sicht und Paket-Status prüft der Vermittler) -> Folge-Bindung und Eintrag im Router-Gedächtnis (agent.fn_set_router_handover_turn: Aufruf und Ergebnis des Ziels im selben Zug, als hätte der Router es gerufen) -> Handover result (Fehler-Ausgang: Handover failed) -> Relay compose zählt die Antwort wie einen Router-Aufruf: Text, gültige leere Antwort (Karte) und NO_REPLY verdrängen den Abgabe-Satz. Gibt das Ziel selbst ab, bleibt der erste Abgabe-Satz. ' +
+     'Text-Weg: Handover check -> Handover net? -> Run handover (agent.sub_dispatch_agent, call_depth 1, höchstens einer je Zug; Kinder-Sicht und Paket-Status prüft der Vermittler) -> Folge-Bindung ohne Knopf-Zeile -> Handover result (Fehler-Ausgang: Handover failed) -> Relay compose zählt die Antwort wie einen Router-Aufruf: Text, gültige leere Antwort (Karte) und NO_REPLY verdrängen den Abgabe-Satz. Gibt das Ziel selbst ab, bleibt der erste Abgabe-Satz. ' +
      'Knopf-Wege der Berater (Auswahl q:, Plan-Knöpfe): <Name> handover item -> gemeinsamer Zweig Button handover -> dieselbe Antwort-Kette. Ohne Netz: Onboarding-Knöpfe, Plan-Arm general, [Jetzt eintragen]; dort kommt der Satz ohne die Zeile an. Tests real_ingress ri126, ri137 bis ri165.') 440 360

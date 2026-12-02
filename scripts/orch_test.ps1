@@ -16,7 +16,8 @@
 #   expected_behavior = Rubric -> Eintrag im Judge-Bundle (inkl. specialist_output), Auswertung judge_eval.ps1;
 #   followup_agent = 'agent.<x>' -> vor dem Fall die Knopf-Folge-Bindung dieses Chats setzen (Router-Regel 2a);
 #   router_history = {human, agent, output} oder Liste davon -> fruehere Spezialisten-Turns im Router-Gedaechtnis, Form wie im Betrieb;
-#     mit button = true (ohne human) traegt agent.fn_set_router_button_turn den Turn ein wie der Knopf-Arm;
+#     mit button = true (ohne human) traegt agent.fn_set_router_button_turn den Turn ein wie der Knopf-Arm; mit
+#     handover = {agent, output} traegt agent.fn_set_router_handover_turn die Antwort des Ziels nach wie das Abgabe-Netz;
 #   expected_signal = FRAME|NOFRAME -> Router-Signal nach dem Spezialisten (Relay compose.signal, Regel 6 fuer alle);
 #   expected_mood = LOVE|CHEER|RELIEF|FUN|'' -> Stimmung der Router-Zeile (Relay compose.mood; '' = keine);
 #   expect_body_empty = true -> der Router antwortet nur mit einer Reaktion (Relay compose.body leer, kein Text);
@@ -113,11 +114,11 @@ function Test-VerbatimRelay([string]$Specialist, [string]$Final) {
 }
 
 # Router-Gedaechtnis: ein frueherer Spezialisten-Turn, Zeilenform wie im Betrieb (Mensch, Tool-Aufruf, Tool-Ergebnis, Signal).
-# Die Tabelle legt der n8n-Memory-Node erst beim ersten Router-Turn an -> sonst klarer Abbruch statt stillem Fall ohne Verlauf.
+# Die Tabelle legt der n8n-Memory-Node erst beim ersten Router-Turn an; hier im selben Schema, weil die Eintrags-fns ohne sie still nichts tun.
 function Set-TestRouterHistory {
     param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][string]$SessionId, [Parameter(Mandatory)]$Turn)
     $meta = @{ additional_kwargs = @{}; response_metadata = @{} }
-    $statements = @()
+    $statements = @('CREATE TABLE IF NOT EXISTS agent.orchestrator_chat_memory (id SERIAL PRIMARY KEY, session_id VARCHAR(255) NOT NULL, message JSONB NOT NULL); GRANT ALL ON SEQUENCE agent.orchestrator_chat_memory_id_seq TO PUBLIC;')
     $n = 0
     foreach ($t in @($Turn)) {
         $n++
@@ -136,12 +137,17 @@ function Set-TestRouterHistory {
         $rows += ($meta + @{ type = 'ai'; content = 'NOFRAME'; invalid_tool_calls = @(); tool_calls = @() })
         $values = @($rows | ForEach-Object { "('$SessionId', `$hist`$$(ConvertTo-Json -Compress -Depth 8 -InputObject $_)`$hist`$::jsonb)" }) -join ', '
         $statements += "INSERT INTO agent.orchestrator_chat_memory (session_id, message) VALUES $values;"
+        if ($t.PSObject.Properties['handover'] -and $t.handover) {
+            $ho = ConvertTo-Json -Compress -InputObject ([ordered]@{ chat_id = $SessionId; agent = [string]$t.handover.agent; output = [string]$t.handover.output; from_agent = [string]$t.agent; from_output = [string]$t.output; raw = 'NOFRAME' })
+            # Ohne den Eintrag waere der Fall trotz passender Route wertlos -> Abbruch vor der bezahlten Runde.
+            $statements += "DO `$chk`$ BEGIN IF (agent.fn_set_router_handover_turn(`$hist`$$ho`$hist`$::jsonb)->>'recorded') IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'router_history.handover nicht eingetragen'; END IF; END `$chk`$;"
+        }
     }
     # Ueber eine Datei (psql -f): viele INSERTs mit langen JSON-Werten in einem Aufruf.
     $sqlFile = Join-Path ([System.IO.Path]::GetTempPath()) "orch_router_history_$PID.sql"
     [System.IO.File]::WriteAllText($sqlFile, ($statements -join "`n"), $Utf8NoBom)
     try { $r = Invoke-TestN8nPsqlFile -Container $Container -HostFile $sqlFile -PsqlArgs @('-q') } finally { Remove-Item -LiteralPath $sqlFile -Force -ErrorAction SilentlyContinue }
-    if ($r.Code -ne 0) { throw "router_history setzen fehlgeschlagen (Tabelle entsteht erst beim ersten Router-Turn): $(($r.Output | Where-Object { $_ }) -join ' ')" }
+    if ($r.Code -ne 0) { throw "router_history setzen fehlgeschlagen: $(($r.Output | Where-Object { $_ }) -join ' ')" }
 }
 
 $ingress = Resolve-OrchestratorIngress -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY

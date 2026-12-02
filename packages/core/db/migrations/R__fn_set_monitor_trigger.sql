@@ -17,7 +17,7 @@
 --   Keys aendern sich) und von der validate_fn des Pakets geprueft/normalisiert (fn_monitor_validate_params);
 --   ohne acquisition_params bleibt die Spec unberuehrt -> Disable/Re-Arm/Label gehen immer, auch wenn das Paket
 --   der Methode gerade fehlt ("always silenceable").
---   Cadence-Aenderung re-anker next_check_at = now; Web-Rate-Limit (>= 12h) gespiegelt.
+--   Cadence-Aenderung re-anker next_check_at = now und setzt den Anker-Tag (anchor_day: heutiger Tag bei reinen Monaten, sonst leer); Web-Rate-Limit (>= 12h) gespiegelt.
 --   due_date: YYYY-MM-DD oder relativ ("+6 months") -> core.fn_resolve_date; ein neu gesendetes Datum in der
 --     Vergangenheit -> {ok:false}.
 --   max_jump_pct an einem drawdown-Trigger -> {ok:false} (CHECK monitor_triggers_drawdown_no_jump).
@@ -41,6 +41,7 @@ DECLARE
     v_status  TEXT := NULLIF(trim(COALESCE(p->>'status', '')), '');
     v_interval INTERVAL;
     v_interval_given BOOLEAN := false;
+    v_anchor  INT;
     v_spec    JSONB;
     v_sql     TEXT;
     v_params  JSONB := p->'acquisition_params';
@@ -127,6 +128,10 @@ BEGIN
     ELSE
         v_interval := v_t.check_interval;
     END IF;
+    -- Ein neuer Rhythmus startet bei jetzt (next_check_at = NOW()): in reinen Monaten wird der heutige Tag der Anker-Tag, sonst entfaellt er.
+    IF v_interval_given AND agent.fn_interval_months(v_interval) IS NOT NULL AND v_t.trigger_type <> 'date' THEN
+        v_anchor := extract(day FROM core.fn_today())::int;
+    END IF;
     IF v_t.acquisition_method = 'web_search' AND v_interval < INTERVAL '12 hours' THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'web_search cadence must be at least 12 hours (max 2 checks per day per trigger)');
@@ -190,6 +195,7 @@ BEGIN
             action_note      = COALESCE(NULLIF(trim(COALESCE(p->>'action_note','')), ''), action_note),
             check_interval   = v_interval,
             next_check_at    = CASE WHEN v_rearm OR v_interval_given THEN NOW() ELSE next_check_at END,
+            anchor_day       = CASE WHEN v_interval_given THEN v_anchor ELSE anchor_day END,
             status           = COALESCE(v_status, status),
             retired_by_plan_at = CASE WHEN v_status IS DISTINCT FROM NULL AND v_status IS DISTINCT FROM status THEN NULL ELSE retired_by_plan_at END,
             fired_at         = CASE WHEN v_rearm THEN NULL ELSE fired_at END,

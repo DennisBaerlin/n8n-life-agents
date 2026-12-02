@@ -19,3 +19,19 @@ BEGIN
 END $$;
 
 ROLLBACK;
+
+-- Feste Form "next 28th" (Monatstag) laeuft durch dieselbe Regel (due_date und first_check).
+BEGIN;
+
+DO $$
+DECLARE r jsonb;
+BEGIN
+  r := agent.fn_resolve_monitor_due('next 28th');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'due_date')::date IS DISTINCT FROM core.fn_resolve_date('next 28th') THEN
+    RAISE EXCEPTION 'FAIL [next 28th: %]', r; END IF;
+  IF (r->>'due_date')::date <= core.fn_today() THEN RAISE EXCEPTION 'FAIL [next 28th liegt in der Zukunft: %]', r; END IF;
+  IF (agent.fn_resolve_monitor_due('next 32nd')->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL [next 32nd]'; END IF;
+  RAISE NOTICE 'PASS fn_resolve_monitor_due [next Nth]';
+END $$;
+
+ROLLBACK;

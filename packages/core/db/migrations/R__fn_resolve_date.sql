@@ -9,6 +9,8 @@
 --     * [+-]N <unit> | in N <unit> | N <unit> ago   mit <unit> = day(s)|week(s)|month(s)|year(s), N <= 9999
 --       (Vorzeichen zusammen mit "ago" = Doppel-Negation -> NULL; ohne Richtung ("3 days") -> NULL)
 --     * next|last <weekday> (englisch) = 1..7 Tage strikt danach bzw. davor (gleicher Wochentag = +-7)
+--     * next <N>th (N 1..31, Suffix st|nd|rd|th, "next 28th") = naechster Tag strikt nach heute mit diesem Monatstag;
+--       ein kuerzerer Monat klemmt auf sein Ende (next 31st im November = 30.11.); N ausserhalb 1..31 -> NULL
 --   Sonst NULL — der Aufrufer antwortet {ok:false, reason} mit dem Format-Hinweis. Bewusst keine Freitext-NLP
 --   (de/en/ko-Zahlwoerter in SQL waeren fragil). Offsets per make_interval (unabhaengig von IntervalStyle);
 --   Monatsende klemmt wie Postgres (31.01. + 1 month = 28.02.).
@@ -28,6 +30,9 @@ DECLARE
     v_dow  int;
     v_tgt  int;
     v_diff int;
+    v_month date;
+    v_cand  date;
+    v_i     int;
 BEGIN
     IF v = '' THEN
         RETURN NULL;
@@ -76,6 +81,23 @@ BEGIN
         END IF;
         v_diff := (v_dow - v_tgt + 7) % 7;
         RETURN p_today - CASE WHEN v_diff = 0 THEN 7 ELSE v_diff END;
+    END IF;
+
+    -- "next 28th": der Monatstag liegt als Rohwert vor (z. B. aus einer gespeicherten Zahlung), das Datum rechnet die DB.
+    m := regexp_match(v, '^next\s+(\d{1,2})(st|nd|rd|th)$');
+    IF m IS NOT NULL THEN
+        v_n := m[1]::int;
+        IF v_n < 1 OR v_n > EXTRACT(day FROM (date '2001-02-01' - 1))::int THEN   -- Obergrenze = der laengste Monat (Januar)
+            RETURN NULL;
+        END IF;
+        v_month := date_trunc('month', p_today)::date;
+        FOR v_i IN 0..2 LOOP    -- laufender Monat zuerst, dann hoechstens zwei weitere (kuerzere Monate klemmen den Tag)
+            v_cand := (v_month + make_interval(months => v_i))::date;
+            v_cand := v_cand + (LEAST(v_n, EXTRACT(day FROM (v_cand + interval '1 month' - interval '1 day'))::int) - 1);
+            IF v_cand > p_today THEN
+                RETURN v_cand;
+            END IF;
+        END LOOP;
     END IF;
 
     RETURN NULL;

@@ -266,3 +266,40 @@ BEGIN
 END $$;
 
 ROLLBACK;
+
+-- Rhythmus-Wechsel setzt den Anker-Tag neu: auf Monate -> heutiger Tag (Start ist jetzt), auf Tage oder Stunden -> leer; Termin-Trigger bekommen keinen.
+BEGIN;
+
+DO $$
+DECLARE
+  v jsonb;
+BEGIN
+  v := agent.fn_create_monitor_trigger(jsonb_build_object('domain', '__t_mon__', 'label', '__t_mon_set_a__',
+         'trigger_type', 'recurring_info', 'acquisition_method', 'none', 'check_interval', '7 days', 'action_note', 'x'));
+  IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [set-anchor Fixture]: %', v; END IF;
+  IF (SELECT anchor_day FROM agent.monitor_triggers WHERE label = '__t_mon_set_a__') IS NOT NULL THEN RAISE EXCEPTION 'FAIL [set-anchor: Wochen ohne Anker]'; END IF;
+
+  v := agent.fn_set_monitor_trigger(jsonb_build_object('domain', '__t_mon__', 'label', '__t_mon_set_a__', 'check_interval', '1 month'));
+  IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [set-anchor: auf Monate]: %', v; END IF;
+  IF (SELECT anchor_day FROM agent.monitor_triggers WHERE label = '__t_mon_set_a__') IS DISTINCT FROM extract(day FROM core.fn_today())::int THEN
+    RAISE EXCEPTION 'FAIL [set-anchor: heutiger Tag]'; END IF;
+
+  -- andere Aenderung (ohne Rhythmus) laesst den Anker stehen
+  v := agent.fn_set_monitor_trigger(jsonb_build_object('domain', '__t_mon__', 'label', '__t_mon_set_a__', 'action_note', 'neu'));
+  IF (SELECT anchor_day FROM agent.monitor_triggers WHERE label = '__t_mon_set_a__') IS DISTINCT FROM extract(day FROM core.fn_today())::int THEN
+    RAISE EXCEPTION 'FAIL [set-anchor: bleibt bei anderer Aenderung]'; END IF;
+
+  v := agent.fn_set_monitor_trigger(jsonb_build_object('domain', '__t_mon__', 'label', '__t_mon_set_a__', 'check_interval', '2 weeks'));
+  IF (SELECT anchor_day FROM agent.monitor_triggers WHERE label = '__t_mon_set_a__') IS NOT NULL THEN RAISE EXCEPTION 'FAIL [set-anchor: auf Wochen wieder leer]'; END IF;
+
+  -- Termin-Trigger: nie ein Anker
+  v := agent.fn_create_monitor_trigger(jsonb_build_object('domain', '__t_mon__', 'label', '__t_mon_set_d__', 'trigger_type', 'date',
+         'due_date', (core.fn_today() + 90)::text, 'check_interval', '7 days', 'action_note', 'x'));
+  v := agent.fn_set_monitor_trigger(jsonb_build_object('domain', '__t_mon__', 'label', '__t_mon_set_d__', 'check_interval', '1 month'));
+  IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [set-anchor: Termin auf Monate]: %', v; END IF;
+  IF (SELECT anchor_day FROM agent.monitor_triggers WHERE label = '__t_mon_set_d__') IS NOT NULL THEN RAISE EXCEPTION 'FAIL [set-anchor: Termin ohne Anker]'; END IF;
+
+  RAISE NOTICE 'PASS set [Anker-Tag: Rhythmus-Wechsel setzt ihn neu, Termine nie]';
+END $$;
+
+ROLLBACK;

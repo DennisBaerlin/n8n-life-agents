@@ -11,19 +11,44 @@
 --   Die Epoch-Division ist bei Kalender-Intervallen (Monate) eine Naeherung; die
 --   While-Korrektur garantiert "strikt in der Zukunft" trotzdem hart.
 --   STABLE statt IMMUTABLE: timestamptz + Kalender-Intervall (Tag/Monat) haengt an der Sitzungs-Zeitzone (Sommerzeit).
+--   Optional p_anchor_day (agent.monitor_triggers.anchor_day, nur bei Rhythmen in reinen Monaten, agent.fn_interval_months): der Slot
+--   haelt den gewuenschten Monatstag, ein kuerzerer Monat klemmt auf sein Ende (31. -> 28./29.02. -> wieder 31.), die Uhrzeit des
+--   vorigen Slots bleibt; sonst rutschte ein Start am 29.-31. dauerhaft auf den 28. (der naechste Slot kaeme vom geklemmten vorigen).
+--   Weiter strikt > p_now und mit Catch-up. Ohne Anker oder bei anderen Rhythmen rechnet die fn wie bisher.
 -- ============================================================
+DROP FUNCTION IF EXISTS agent.fn_next_check(timestamptz, interval, timestamptz);
 CREATE OR REPLACE FUNCTION agent.fn_next_check(
-    p_prev     timestamptz,
-    p_interval interval,
-    p_now      timestamptz
+    p_prev       timestamptz,
+    p_interval   interval,
+    p_now        timestamptz,
+    p_anchor_day int DEFAULT NULL
 ) RETURNS timestamptz LANGUAGE plpgsql STABLE AS $$
 DECLARE
-    v_k    BIGINT;
-    v_next TIMESTAMPTZ;
+    v_k      BIGINT;
+    v_next   TIMESTAMPTZ;
+    v_months int := agent.fn_interval_months(p_interval);
+    v_tz     text := current_setting('TimeZone');
+    v_local  timestamp;
+    v_month  timestamp;
+    v_cand   timestamp;
 BEGIN
     IF p_interval IS NULL OR p_interval <= INTERVAL '0' THEN
         RAISE EXCEPTION 'fn_next_check: interval must be positive, got %', p_interval;
     END IF;
+
+    IF p_anchor_day IS NOT NULL AND v_months IS NOT NULL THEN
+        v_local := p_prev AT TIME ZONE v_tz;
+        FOR v_k IN 1..1200 LOOP   -- 100 Jahre in Monatsschritten; Catch-up nach langer Pause bleibt weit darunter
+            v_month := date_trunc('month', v_local) + make_interval(months => v_months * v_k::int);
+            v_cand := v_month + make_interval(days => LEAST(p_anchor_day, extract(day FROM (v_month + interval '1 month' - interval '1 day'))::int) - 1)
+                      + (v_local - date_trunc('day', v_local));
+            v_next := v_cand AT TIME ZONE v_tz;
+            IF v_next > p_now THEN
+                RETURN v_next;
+            END IF;
+        END LOOP;
+    END IF;
+
 
     v_k := GREATEST(1::bigint,
         FLOOR(EXTRACT(EPOCH FROM (p_now - p_prev)) / EXTRACT(EPOCH FROM p_interval))::bigint + 1);

@@ -95,6 +95,7 @@ function Build-SetMonitorTrigger {
   try { p = $('Probe (validate)').item.json; } catch (e) { p = null; }
   const cut = (x) => { const v = String(x || ''); return v.slice(0, 200) + (v.length > 200 ? '…' : ''); };
   const unit = (u) => (u ? ' ' + u : '');
+  __EVERY_FN__
   const L = [];
   L.push({ label: 'core.label.trigger', kind: 'tpl', value: 'core.tpl.monitor_trigger_ref',
     params: { label: s.label, domain: $('Resolve domain').item.json.domain,
@@ -106,7 +107,7 @@ function Build-SetMonitorTrigger {
   add(s.drawdown_pct, { label: 'core.label.new_drawdown', kind: 'tpl', value: 'core.tpl.percent', params: { pct: s.drawdown_pct } });
   add(s.due_date, { label: 'core.label.new_due', kind: 'date', value: $('Resolve trigger').item.json.due_resolved || s.due_date });
   add(s.warn_days_before, { label: 'core.label.warn_before', kind: 'tpl', value: 'core.tpl.days', params: { days: s.warn_days_before } });
-  add(s.check_interval, { label: 'core.label.new_check_interval', kind: 'tpl', value: 'core.tpl.monitor_every', params: { interval: s.check_interval } });
+  add(s.check_interval, Object.assign({ label: 'core.label.new_check_interval' }, every(s.check_interval)));
   add(s.expected_unit, { label: 'core.label.unit', kind: 'text', value: s.expected_unit });
   add(s.min_plausible || s.max_plausible, { label: 'core.label.plausible', kind: 'tpl', value: 'core.tpl.range',
     params: { min: s.min_plausible || '-', max: s.max_plausible || '-' } });
@@ -130,7 +131,7 @@ function Build-SetMonitorTrigger {
   return L;
 })()
 '@
-    $summary = New-HitlSummary -Pos @(2300, 0) -Title 'core.hitl.set_monitor_trigger' -LinesExpr $linesExpr.Trim()
+    $summary = New-HitlSummary -Pos @(2300, 0) -Title 'core.hitl.set_monitor_trigger' -LinesExpr $linesExpr.Replace('__EVERY_FN__', (Get-MonitorEveryJs)).Trim()
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(2480, 0) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
@@ -179,7 +180,7 @@ function Build-SetMonitorTrigger {
 
     $sticky = Build-Sticky 'Doc Set Trigger' @(120, -460) `
         'Re-Probe bei Spec-Änderung + agent.fn_set_monitor_trigger (atomar)' `
-        'Neues due_date: Resolve trigger prüft es per agent.fn_resolve_monitor_due (dieselbe Regel wie der Write; relativ wie +6 months erlaubt) — ungültig oder vergangen -> Due date rejected VOR der Karte; Karte und Write nutzen genau dieses Datum. Nur agent.monitor bindet dieses Tool (Advisor verweist Edits/Repair hierher). Partielles UPDATE (COALESCE/NULLIF in der fn: nicht gesendet = unverändert). Lifecycle: status=armed auf fired = RE-ARM (fired_at/fail_streak weg, next_check_at frisch); disabled = parken; reset_peak nullt den Drawdown-Ratchet (neue Epoche). REPAIR-FLOW: neuer Prompt/SQL/Methoden-Parameter (acquisition_params einer Paket-Methode, über die gespeicherte Spec gemergt) -> Re-Probe VOR dem Gate (exakt der Cron-Pfad inkl. Load model config = model.monitor_acquisition zur Laufzeit; Jump-Guard prüft die neue Quelle gegen den letzten sauberen Wert — fängt Skalen-/Quellenwechsel). Typ-Wechsel lehnt die fn ab (delete + create). PROBELAUF VOR DER KARTE: Dry run = agent.fn_set_monitor_trigger mit denselben Werten, immer zurückgerollt (core.fn_dry_run); beide Wege (Spec unverändert / Re-Probe ok) münden dort, ok:false -> Dry run rejected, KEINE Karte (die fn prüft nach dem Tipp erneut). Web-Cadence >= 12h DB-CHECK.' 320 560
+        'Neues due_date: Resolve trigger prüft es per agent.fn_resolve_monitor_due (dieselbe Regel wie der Write; relativ wie +6 months erlaubt) — ungültig oder vergangen -> Due date rejected VOR der Karte; Karte und Write nutzen genau dieses Datum. Die Karte zeigt den Rhythmus in Worten. Nur agent.monitor bindet dieses Tool (Advisor verweist Edits/Repair hierher). Partielles UPDATE (COALESCE/NULLIF in der fn: nicht gesendet = unverändert). Lifecycle: status=armed auf fired = RE-ARM (fired_at/fail_streak weg, next_check_at frisch); disabled = parken; reset_peak nullt den Drawdown-Ratchet (neue Epoche). REPAIR-FLOW: neuer Prompt/SQL/Methoden-Parameter (acquisition_params einer Paket-Methode, über die gespeicherte Spec gemergt) -> Re-Probe VOR dem Gate (exakt der Cron-Pfad inkl. Load model config = model.monitor_acquisition zur Laufzeit; Jump-Guard prüft die neue Quelle gegen den letzten sauberen Wert — fängt Skalen-/Quellenwechsel). Typ-Wechsel lehnt die fn ab (delete + create). PROBELAUF VOR DER KARTE: Dry run = agent.fn_set_monitor_trigger mit denselben Werten, immer zurückgerollt (core.fn_dry_run); beide Wege (Spec unverändert / Re-Probe ok) münden dort, ok:false -> Dry run rejected, KEINE Karte (die fn prüft nach dem Tipp erneut). Web-Cadence >= 12h DB-CHECK.' 320 560
 
     $nodes = @($trig, $resolveDomain, $resolve, $ifFound, $errFound, $ifDueBad, $errDue, $ifSpec, $ifWeb, $loadModel, $acquire,
                $shape, $probe, $ifProbeOk, $errProbe) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,

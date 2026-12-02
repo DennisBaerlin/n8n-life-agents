@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope).
 
 # --- tool_book_recurring_occurrence (faelliges Dauerauftrag-Vorkommen mit angepasstem Betrag buchen) ---

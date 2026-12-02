@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Gemeinsame Node-Builder (Build-*, New-*) fuer alle Workflow-Build-Defs.
 # Wird von build.ps1 und einigen Skripten unter scripts/dev/ (per Grep nach build_helpers.ps1) dot-gesourct (nicht &/Import-Module),
 # damit Build-Pg/Build-* die Script-Scope-Creds ($CRED_POSTGRES/$CRED_TELEGRAM) sehen.
@@ -530,7 +530,7 @@ function Build-WaitSeconds {
         throw "Build-WaitSeconds '$Name': $Seconds s liegt nicht in (0, 60) — nur kurze In-Prozess-Pausen (n8n schlaeft unter 65 s im Prozess)."
     }
     [ordered]@{
-        parameters = [ordered]@{ amount = $Seconds; unit = 'seconds' }
+        parameters = [ordered]@{ amount = $(if ($Seconds -eq [math]::Floor($Seconds)) { [int]$Seconds } else { $Seconds }); unit = 'seconds' }   # ganze Sekunden als int: ein [double] schreibt ConvertTo-Json als 5.0
         type = 'n8n-nodes-base.wait'
         typeVersion = 1.1
         position = $Pos
@@ -2330,8 +2330,6 @@ function New-ModelSelectorBundle {
     # gemini-embedding-001) vor Sort/Node-Bau und Regel-Bau filtern — [int]$null waere 0 -> index -1 = ungueltige
     # Connection fuer jeden Selector-Konsumenten. Die Chat-Nummern sind lueckenlos 1..n (config_test 5), weil der
     # Selector Eingang selector_index-1 bei numberInputs = n verdrahtet.
-    # Klammerung Pflicht (PS-5.1-Quirk): ConvertFrom-Json reicht das Array als EIN Pipeline-Objekt
-    # weiter — ein direkt angehaengtes Where-Object filtert sonst nie.
     $models = ([System.IO.File]::ReadAllText("$RepoRoot\packages\core\seed\ai_models.json", $u8) | ConvertFrom-Json) |
         Where-Object { $_.mode -eq 'chat' } | Sort-Object selector_index
 
@@ -2395,16 +2393,16 @@ function New-ModelSelectorBundle {
 # Werkzeuge; ein Cache-Eintrag wuerde 1,25x/2x kosten und nie gelesen). Im Mock-Tier landet der Aufruf so beim
 # Mock statt kostenpflichtig bei Anthropic.
 
-# ConvertTo-JsLiteral — PS-Wert als JS-Literal fuer einen n8n-Ausdruck. n8n trennt Ausdruecke an
-# '{{'/'}}' -> Struktur-Klammern werden auseinandergezogen; ein String MIT '{{'/'}}' wirft (Build-Fehler
-# statt still kaputtem Ausdruck). ConvertTo-Json escaped ' < > & als \u00xx -> sicher im Ausdruck.
+. (Join-Path $PSScriptRoot 'js_json.ps1')   # ConvertTo-JsJson, ConvertTo-JsArray
+# ConvertTo-JsLiteral — PS-Wert als JS-Literal fuer einen n8n-Ausdruck. n8n trennt Ausdruecke an '{{'/'}}' -> Struktur-Klammern werden
+# auseinandergezogen; ein String MIT '{{'/'}}' wirft (Build-Fehler statt still kaputtem Ausdruck). ConvertTo-JsJson maskiert ' < > & als \u00xx.
 function ConvertTo-JsLiteral {
     param([Parameter(Mandatory)]$Value)
     if ($Value -is [string]) {
         if ($Value.Contains('{{') -or $Value.Contains('}}')) { throw "ConvertTo-JsLiteral: Text enthaelt '{{' oder '}}' (bricht den n8n-Ausdruck)" }
-        return (ConvertTo-Json -InputObject $Value -Compress)
+        return (ConvertTo-JsJson -InputObject $Value)
     }
-    $j = ConvertTo-Json -InputObject $Value -Depth 30 -Compress
+    $j = ConvertTo-JsJson -InputObject $Value
     while ($j.Contains('}}')) { $j = $j.Replace('}}', '} }') }
     while ($j.Contains('{{')) { $j = $j.Replace('{{', '{ {') }
     return $j

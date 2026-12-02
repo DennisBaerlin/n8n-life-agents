@@ -27,15 +27,13 @@ function Test-UiTextSurfaceFile([string]$Path) {
 function Get-UiTextStampDir([string]$MainRoot) { Join-Path $MainRoot '.local\ui_text_review_stamps' }
 
 function Invoke-UiTextGit([string]$RepoRoot, [string[]]$GitArgs) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $out = @(& git -C $RepoRoot -c core.quotepath=off @GitArgs 2> $null) } finally { $ErrorActionPreference = $prev }
+    $out = @(& git -C $RepoRoot -c core.quotepath=off @GitArgs 2> $null)
     $out
 }
 
 # $true, wenn $A Vorfahre von $B ist oder gleich.
 function Test-UiTextAncestor([string]$RepoRoot, [string]$A, [string]$B) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { & git -C $RepoRoot merge-base --is-ancestor $A $B 2> $null } finally { $ErrorActionPreference = $prev }
+    & git -C $RepoRoot merge-base --is-ancestor $A $B 2> $null
     return $LASTEXITCODE -eq 0
 }
 
@@ -72,8 +70,8 @@ function Get-UiTextJsonMap([string]$RepoRoot, [string]$Rev, [string]$Path) {
     return $map
 }
 
-# Ordinal sortiert und ohne Doppel. Sort-Object vergleicht kulturabhaengig, 5.1 (NLS) und 7 (ICU) ordnen "a-b"/"ab"/"aB" und
-# "en-GB"/"en" verschieden, der Fingerabdruck haengt aber an der Reihenfolge.
+# Ordinal sortiert und ohne Doppel. Sort-Object vergleicht kulturabhaengig (Windows, Linux-Runner und Spracheinstellung ordnen "a-b"/"ab"/"aB" und
+# "en-GB"/"en" verschieden), der Fingerabdruck haengt aber an der Reihenfolge.
 function Get-UiTextOrdinalSorted([string[]]$Items) {
     $set = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     foreach ($i in $Items) { if ($null -ne $i) { [void]$set.Add($i) } }
@@ -103,7 +101,7 @@ function Get-UiTextChanges([string]$RepoRoot, [string]$Base, [string]$Head) {
 
 # Fingerabdruck einer Aenderungsmenge; Text-Vorschau und Stempel muessen denselben haben.
 function Get-UiTextChangesHash($Changes) {
-    # Eigene Form statt ConvertTo-Json: 5.1 und 7 maskieren Zeichen verschieden, und Hashtables ordnet pwsh je Prozess zufaellig;
+    # Eigene Form statt ConvertTo-Json: Hashtables ordnet pwsh je Prozess zufaellig;
     # Vorschau und Stempel liefen dann unter verschiedenen Fingerabdruecken. Steuerzeichen trennen, [char]0 steht fuer "fehlt".
     $rec = @($Changes.keys | ForEach-Object {
             (@($_.file, $_.key, $_.before, $_.after) | ForEach-Object { if ($null -eq $_) { [string][char]0 } else { $_ } }) -join [char]0x1f
@@ -115,7 +113,7 @@ function Get-UiTextChangesHash($Changes) {
 
 # Commits eines Bereichs ($Revs wie fuer git rev-list, z. B. "<tip> --not --remotes=origin" oder "base..head"), die Nutzer-Texte
 # aendern (volle Hashes). Bereich statt Hash-Liste: Sammel-Pushes tragen Hunderte Commits, als Argumente stiesse das an die
-# Windows-Grenze von 32K Zeichen, und ueber stdin haengt PowerShell 5.1 ein CR an jeden Hash. --cc: bei Merges nur Konflikt-Aufloesungen.
+# Windows-Grenze von 32K Zeichen, und ueber stdin haengt PowerShell ein Zeilenende an jeden Hash. --cc: bei Merges nur Konflikt-Aufloesungen.
 function Get-UiTextCommits([string]$RepoRoot, [string[]]$Revs) {
     $withText = @(); $cur = $null
     foreach ($line in @(Invoke-UiTextGit $RepoRoot (@('log', '--cc', '--format=@%H', '--name-only') + $Revs))) {

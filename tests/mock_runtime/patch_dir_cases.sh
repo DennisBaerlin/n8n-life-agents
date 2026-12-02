@@ -70,6 +70,26 @@ eq PD-c.kein-ordner '' "$(pd_ls "$PD/o3")"
 eq PD-c.warnt 1 "$(printf '%s\n' "$_pd_out" | grep -c '^WARN .*nicht gefunden')"
 mv "$PD/img/pkg/dist.weg" "$PD/img/pkg/dist"
 
+# PD-g: ein kurzer Fehler beim ersten Zugriff auf das Image (der `docker run` laedt es dabei nach) legt den Ordner trotzdem an, die
+#   Korrektur liest das Image mehrmals; scheitert jeder Versuch, entsteht kein Ordner, und die Warnung nennt die letzte Meldung.
+# hand-injected: PD_FAILS = Anzahl der Fehlversuche vor dem ersten Erfolg ist die Eingabe des Falls; Pause 0 haelt den Test schnell
+pd_flaky() ( export LIFEAGENTS_RUNTIME=compose LA_N8N_IMAGE="n8nio/n8n:9.9.9@sha256:x" N8N_PATCH_DIR="$1" N8N_IMAGE_READ_PAUSE=0
+  N8N_IMAGE_NPM_ROOT=/img; N8N_PATCHES=("fix|pkg/dist/f.js|$PD_ORIG|$PD_WANT|Testgrund"); rm -f "$PD/tries"
+  _n8n_patch_pairs() { printf '[["const b = 2;", "const b = 3;"]]'; }
+  n8n_image_tar() { echo x >> "$PD/tries"
+    if [ "$(wc -l < "$PD/tries")" -le "$PD_FAILS" ]; then echo 'pull abgebrochen: Verbindung getrennt' >&2; return 1; fi
+    tar -C "$PD/img/pkg/dist" -cf - .; }
+  warn() { printf 'WARN %s\n' "$*"; }; ok() { :; }
+  apply_n8n_patches; printf 'changed=%s\n' "$N8N_PATCH_CHANGED" )
+_pd_out="$(PD_FAILS=2 pd_flaky "$PD/o8")"
+eq PD-g.zwei-fehlversuche-ordner-da "$PD_WANT" "$(pd_sha "$PD/o8/fix@9.9.9/f.js" 2>/dev/null)"
+eq PD-g.zwei-fehlversuche-versuche 3 "$(wc -l < "$PD/tries")"
+eq PD-g.zwei-fehlversuche-keine-warnung 0 "$(printf '%s\n' "$_pd_out" | grep -c '^WARN ')"
+_pd_out="$(PD_FAILS=99 pd_flaky "$PD/o9")"
+eq PD-g.immer-fehl-kein-ordner '' "$(pd_ls "$PD/o9")"
+eq PD-g.immer-fehl-drei-versuche 3 "$(wc -l < "$PD/tries")"
+eq PD-g.immer-fehl-warnt-mit-meldung 1 "$(printf '%s\n' "$_pd_out" | grep -c '^WARN .*Verbindung getrennt')"
+
 # PD-d: Ordner anderer Versionen und gestrichener Korrekturen bleiben, solange ein Update offen ist (Merkzettel: der alte
 #   Container kann sie noch einhaengen, der Rueckweg braucht sie); upgrade_finish raeumt sie weg, ein Lauf ohne Merkzettel auch.
 rm -rf "$PD/o4"; mkdir -p "$PD/o4/fix" "$PD/o4/fix@9.9.8" "$PD/o4/weg@9.9.9" "$PD/st"

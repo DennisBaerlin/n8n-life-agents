@@ -86,11 +86,8 @@ exit 1
     # Skript im Wegwerf-Repo starten -> Text + Exit-Code + protokollierte Aufrufe.
     function Invoke-Sandboxed([string]$ScriptRel, [string[]]$ScriptArgs = @()) {
         if (Test-Path $log) { Remove-Item $log }
-        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try {
-            $text = (& $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $sandbox $ScriptRel) @ScriptArgs 2>&1 | ForEach-Object { "$_" }) -join "`n"
-            $code = $LASTEXITCODE
-        } finally { $ErrorActionPreference = $prev }
+        $text = (& $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $sandbox $ScriptRel) @ScriptArgs 2>&1 | ForEach-Object { "$_" }) -join "`n"
+        $code = $LASTEXITCODE
         $calls = @(); if (Test-Path $log) { $calls = @([System.IO.File]::ReadAllLines($log)) }
         return [pscustomobject]@{ Code = $code; Text = $text; Calls = $calls }
     }

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.career.cron_score_jobs -> Build-CronScoreJobs. Dot-gesourct von build.ps1.
 # Werktaeglicher Multi-Source-Job-Scan pro Person (Bundesagentur keyless + Adzuna + JSearch).
 # Person-Reminder: cron_enable.score_jobs=true = Konsolen-Notschalter; je Person rem:on|off:score_jobs ->

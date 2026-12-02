@@ -21,7 +21,7 @@
 #                owner_grant.txt schreiben (Schreib-Operator im Shell-Befehl; Lesen ist frei). Edit/Write/NotebookEdit
 #                sperrt enforce_app_window.ps1, das auf diesen Tools ohnehin laeuft (kein zweiter Prozess je Dateiaenderung).
 # Die Suite-/Reset-Namen (mit .ps1, ohne Endung als Pfad-Aufruf) matchen dagegen ueberall im Befehlstext (auch in grep/cat) - bewusst breit, weil
-# jede Aufruf-Form (powershell -Command, Start-Process, Variablen) gefangen sein muss: Suite-Dateien mit
+# jede Aufruf-Form (Shell -Command, Start-Process, Variablen) gefangen sein muss: Suite-Dateien mit
 # den dedizierten Lese-Tools oeffnen. Kein Match -> kein Output -> Aufruf laeuft normal.
 # Grenze: Text-Abgleich und eine Kopie im Worktree; wer den Hook selbst oder die .git-Datei seines Worktrees
 # umschreibt, kommt vorbei. Das faengt kein Hook, die Regel dagegen ist die Maker-Checker-Vorgabe.

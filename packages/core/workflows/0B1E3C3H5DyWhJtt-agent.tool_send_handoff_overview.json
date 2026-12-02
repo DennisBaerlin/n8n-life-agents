@@ -1,431 +1,421 @@
 {
-    "id":  "0B1E3C3H5DyWhJtt",
-    "name":  "agent.tool_send_handoff_overview",
-    "nodes":  [
+  "id": "0B1E3C3H5DyWhJtt",
+  "name": "agent.tool_send_handoff_overview",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "domain"
+            },
+            {
+              "name": "chat_id"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "9f03a13b-78e3-55f9-9634-c79822691b90",
+      "name": "Start"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=WITH o AS (SELECT core.fn_handoff_overview(jsonb_build_object('domain', ($1::jsonb)->>'domain', 'chat_id', ($1::jsonb)->>'chat_id', 'via', 'advisor')) AS ov) SELECT o.ov::text AS ov, core.fn_ui_texts_for(jsonb_build_object('chat_id', ($1::jsonb)->>'chat_id', 'keys', to_jsonb(ARRAY['core.handoff.btn_go','core.fmt.empty','core.fmt.default_suffix','core.fmt.yes','core.fmt.no','core.fmt.removed']::text[]) || jsonb_path_query_array(o.ov->'msg', 'strict $.** ? (@.kind == \"tpl\").value')))::text AS ui FROM o;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ domain: String($('Start').item.json.domain || ''), chat_id: String($('Start').item.json.chat_id || '') }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "id": "a215d34e-18fc-5b8c-8e5b-4eac33d610e9",
+      "name": "Read overview",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c41e26ea-c8bf-5c7e-9e65-caecc4f119c6",
+              "leftValue": "={{ Number(JSON.parse($('Read overview').item.json.ov || '{}').count || 0) > 0 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "065f2829-fb61-50c8-a460-edcf94f5a65f",
+      "name": "Anything open?"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "function uiRender(B, LANGS) {\n  B = B || {};\n  LANGS = LANGS || {};\n  const T = B.t || {};\n  const loc = B.locale || 'en-GB';\n  // fn_ui_texts liefert fuer einen fehlenden Key den Key selbst -> das zaehlt hier als \"nicht vorhanden\".\n  const has = (k) => Object.prototype.hasOwnProperty.call(T, k) && T[k] !== k;\n  const t = (k) => (has(k) ? T[k] : String(k));\n  const empty = has('core.fmt.empty') ? T['core.fmt.empty'] : '—';\n  const isEmpty = (v) => v === null || v === undefined || v === '';\n  // Platzhalter in EINEM Durchlauf: einfache Werte unveraendert (auch '' fuer optionale Zusaetze wie die Einheit),\n  // nur typisierte Werte ({kind: money|date|enum|...}) laufen durch val(); null/undefined -> ''. Ein FEHLENDER\n  // Parameter zaehlt wie undefined: n8n verwirft undefined-Felder beim Speichern des Summary-Objekts, sonst stuende\n  // Rohtext wie \"{isin}\" auf der Karte (Owner 2026-10-22). Vertippte Parameter-Namen faengt der Build\n  // (Assert-HitlTplParams in New-HitlLine/New-HitlNote/New-HitlSummary).\n  function fill(txt, params) {\n    return String(txt).replace(/\\{(\\w+)\\}/g, (m, n) => {\n      if (!params || !Object.prototype.hasOwnProperty.call(params, n)) return '';\n      const p = params[n];\n      if (p === null || p === undefined) return '';\n      return (typeof p === 'object') ? val(p) : String(p);\n    });\n  }\n  // sign = true (core.fn_ui_money p_sign): '+' vor positive Betraege (Gewinn seit Kauf); negative tragen ihr Minus ohnehin.\n  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier).\n  function money(v, c, sign, digits) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const plus = (sign === true && n > 0) ? '+' : '';\n    // Ohne gueltigen Waehrungscode KEIN stilles EUR (ein USD-Betrag sahe sonst wie Euro aus): Zahl + Rohcode.\n    const whole = (digits === 0);\n    if (!(typeof c === 'string' && /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : 2) + (isEmpty(c) ? '' : ' ' + String(c));\n    const cur = c.toUpperCase();\n    try { return plus + (whole ? Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol',minimumFractionDigits:0,maximumFractionDigits:0}) : Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol'})); } catch (e) { return plus + String(v) + ' ' + cur; }\n  }\n  // B.date_short = {from, to} (nur die Mini-App, core.fn_app_screen): ein ISO-Datum im Fenster [from, to) ohne Jahr\n  // (String-Vergleich, die App rechnet kein Datum); Chat/HITL/Cron setzen es nie -> dort immer mit Jahr.\n  const DS = (B.date_short && typeof B.date_short.from === 'string' && typeof B.date_short.to === 'string') ? B.date_short : null;\n  function date(v) {\n    if (isEmpty(v)) return empty;\n    const m = DS ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(v)) : null;\n    if (m && String(v) >= DS.from && String(v) < DS.to) {\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, { timeZone: 'UTC', month: '2-digit', day: '2-digit' }); }\n      catch (e) { /* weiter mit Jahr */ }\n    }\n    try { return ((m) => m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, {timeZone:'UTC', year:'numeric', month:'2-digit', day:'2-digit'}) : String(v))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(v))); } catch (e) { return String(v); }\n  }\n  // {kind:'month', value:'YYYY-MM'} (core.fn_ui_month): 2-stelliger Monat + Jahr im Locale (de „04.2027“), immer mit Jahr.\n  // Aus dem vollen Datum des Locales ohne den Tag gebaut: Intl liefert fuer {month, year} allein in de „04/2027“\n  // (Abnahme 2026-10-31); so folgt der Trenner dem gewohnten Datum (de „04.2027“, en-GB „04/2027“, ko „2027. 04.“).\n  // style 'long' (core.fn_ui_month(d, true)): Monatsname, das Jahr nur ausserhalb des Kurz-Fensters wie bei date()\n  // („Gehen ab im November“ / „… im November 2027“).\n  function month(v, style) {\n    if (isEmpty(v)) return empty;\n    const m = /^(\\d{4})-(\\d{2})$/.exec(String(v));\n    if (!m) return String(v);\n    if (style === 'long') {\n      const short = DS && String(v) >= DS.from.slice(0, 7) && String(v) < DS.to.slice(0, 7);\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(loc, short ? { timeZone: 'UTC', month: 'long' } : { timeZone: 'UTC', month: 'long', year: 'numeric' }); }\n      catch (e) { return String(v); }\n    }\n    try {\n      const parts = new Intl.DateTimeFormat(loc, { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' })\n        .formatToParts(new Date(Date.UTC(+m[1], +m[2] - 1, 1)));\n      const d = parts.findIndex((p) => p.type === 'day');\n      if (d < 0) return String(v);\n      if (d === 0) parts.splice(0, 2); else parts.splice(d - 1, 2);\n      return parts.map((p) => p.value).join('');\n    } catch (e) { return String(v); }\n  }\n  // Nachkommastellen, die der Wert selbst traegt (ohne Null-Schwanz der DB, z. B. numeric(18,8) \"10.00000000\" -> 0).\n  function decimals(v) {\n    const s = String(v).trim();\n    const e = s.match(/^-?\\d+(?:\\.(\\d+))?e-(\\d+)$/i);\n    if (e) return Math.min(20, (e[1] || '').length + Number(e[2]));\n    const m = s.match(/\\.(\\d+)$/);\n    return m ? Math.min(20, m[1].replace(/0+$/, '').length) : 0;\n  }\n  // digits < 0 = so viele Stellen wie der Wert hat (Stueckzahlen: Krypto bis 8 Stellen, nie gerundet).\n  function num(v, digits, sign) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const d = (Number(digits) < 0) ? decimals(v) : Math.max(0, Math.min(6, Number(digits) || 0));\n    try { return n.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d, signDisplay: sign ? 'exceptZero' : 'auto' }); }\n    catch (e) { return String(v); }\n  }\n  function val(x) {\n    if (isEmpty(x)) return empty;\n    if (typeof x !== 'object') return String(x);\n    if (Array.isArray(x)) return x.length ? x.map(val).join(', ') : empty;\n    const v = x.value;\n    switch (x.kind) {\n      case 'money': return money(v, x.currency, x.sign, x.digits);\n      case 'date': return date(v);\n      case 'month': return month(v, x.style);\n      case 'number': return num(v, x.digits, x.sign);\n      case 'enum': {\n        if (isEmpty(v)) return empty;\n        const k = String(x.enum) + '.' + String(v).toLowerCase().replace(/[^a-z0-9_]+/g, '_');\n        return has(k) ? T[k] : String(v);\n      }\n      case 'bool': return (v === true || v === 'true') ? t('core.fmt.yes') : ((v === false || v === 'false') ? t('core.fmt.no') : empty);\n      case 'language': return isEmpty(v) ? empty : (LANGS[v] || String(v));\n      case 'key': return isEmpty(v) ? empty : (has(v) ? T[v] : (x.fallback || String(v)));\n      case 'tpl': return isEmpty(v) ? empty : fill(t(v), x.params);\n      case 'removed': return t('core.fmt.removed');\n      case 'list': return (Array.isArray(v) && v.length) ? v.map(val).join(', ') : empty;\n      case 'account': return isEmpty(x.name) ? empty : (isEmpty(x.symbol) ? String(x.name) : String(x.symbol) + ' ' + String(x.name));\n      default: return isEmpty(v) ? empty : (Array.isArray(v) ? v.join(', ') : String(v));\n    }\n  }\n  function msg(parts) {\n    return (Array.isArray(parts) ? parts : [parts]).filter((p) => !isEmpty(p)).map(val).join(' ');\n  }\n  function lines(ls) {\n    return (Array.isArray(ls) ? ls : []).map((l) => (l === null || l === undefined) ? ''\n      : (Array.isArray(l) ? msg(l) : val(l))).join('\\n');\n  }\n  return { T, loc, has, t, empty, isEmpty, fill, money, date, num, val, msg, lines };\n}\nconst ov = JSON.parse($('Read overview').item.json.ov || '{}');\nconst U = uiRender(JSON.parse($('Read overview').item.json.ui || '{}'));\nreturn { json: { text: U.msg([ov.msg]), btn: U.t('core.handoff.btn_go') } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        550,
+        -100
+      ],
+      "id": "86a72af8-0855-5cce-bd59-80e7deb69287",
+      "name": "Render overview"
+    },
+    {
+      "parameters": {
+        "additionalFields": {
+          "appendAttribution": false
+        },
+        "chatId": "={{ String($('Start').item.json.chat_id || '') }}",
+        "text": "={{ ($('Render overview').item.json.text).replace(/[_*`[]/g, '\\\\$&') }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
                   {
-                      "parameters":  {
-                                         "workflowInputs":  {
-                                                                "values":  [
-                                                                               {
-                                                                                   "name":  "domain"
-                                                                               },
-                                                                               {
-                                                                                   "name":  "chat_id"
-                                                                               }
-                                                                           ]
-                                                            }
-                                     },
-                      "type":  "n8n-nodes-base.executeWorkflowTrigger",
-                      "typeVersion":  1.1,
-                      "position":  [
-                                       0,
-                                       0
-                                   ],
-                      "id":  "9f03a13b-78e3-55f9-9634-c79822691b90",
-                      "name":  "Start"
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "=WITH o AS (SELECT core.fn_handoff_overview(jsonb_build_object(\u0027domain\u0027, ($1::jsonb)-\u003e\u003e\u0027domain\u0027, \u0027chat_id\u0027, ($1::jsonb)-\u003e\u003e\u0027chat_id\u0027, \u0027via\u0027, \u0027advisor\u0027)) AS ov) SELECT o.ov::text AS ov, core.fn_ui_texts_for(jsonb_build_object(\u0027chat_id\u0027, ($1::jsonb)-\u003e\u003e\u0027chat_id\u0027, \u0027keys\u0027, to_jsonb(ARRAY[\u0027core.handoff.btn_go\u0027,\u0027core.fmt.empty\u0027,\u0027core.fmt.default_suffix\u0027,\u0027core.fmt.yes\u0027,\u0027core.fmt.no\u0027,\u0027core.fmt.removed\u0027]::text[]) || jsonb_path_query_array(o.ov-\u003e\u0027msg\u0027, \u0027strict $.** ? (@.kind == \"tpl\").value\u0027)))::text AS ui FROM o;",
-                                         "options":  {
-                                                         "queryReplacement":  "={{ JSON.stringify({ domain: String($(\u0027Start\u0027).item.json.domain || \u0027\u0027), chat_id: String($(\u0027Start\u0027).item.json.chat_id || \u0027\u0027) }) }}"
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       220,
-                                       0
-                                   ],
-                      "id":  "a215d34e-18fc-5b8c-8e5b-4eac33d610e9",
-                      "name":  "Read overview",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_WRITE__",
-                                                           "name":  "Postgres account"
-                                                       }
-                                      }
-                  },
-                  {
-                      "parameters":  {
-                                         "conditions":  {
-                                                            "options":  {
-                                                                            "caseSensitive":  true,
-                                                                            "typeValidation":  "strict",
-                                                                            "version":  2
-                                                                        },
-                                                            "conditions":  [
-                                                                               {
-                                                                                   "id":  "c41e26ea-c8bf-5c7e-9e65-caecc4f119c6",
-                                                                                   "leftValue":  "={{ Number(JSON.parse($(\u0027Read overview\u0027).item.json.ov || \u0027{}\u0027).count || 0) \u003e 0 }}",
-                                                                                   "rightValue":  true,
-                                                                                   "operator":  {
-                                                                                                    "type":  "boolean",
-                                                                                                    "operation":  "equals"
-                                                                                                }
-                                                                               }
-                                                                           ],
-                                                            "combinator":  "and"
-                                                        },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.if",
-                      "typeVersion":  2.2,
-                      "position":  [
-                                       440,
-                                       0
-                                   ],
-                      "id":  "065f2829-fb61-50c8-a460-edcf94f5a65f",
-                      "name":  "Anything open?"
-                  },
-                  {
-                      "parameters":  {
-                                         "mode":  "runOnceForEachItem",
-                                         "jsCode":  "function uiRender(B, LANGS) {\n  B = B || {};\n  LANGS = LANGS || {};\n  const T = B.t || {};\n  const loc = B.locale || \u0027en-GB\u0027;\n  // fn_ui_texts liefert fuer einen fehlenden Key den Key selbst -\u003e das zaehlt hier als \"nicht vorhanden\".\n  const has = (k) =\u003e Object.prototype.hasOwnProperty.call(T, k) \u0026\u0026 T[k] !== k;\n  const t = (k) =\u003e (has(k) ? T[k] : String(k));\n  const empty = has(\u0027core.fmt.empty\u0027) ? T[\u0027core.fmt.empty\u0027] : \u0027—\u0027;\n  const isEmpty = (v) =\u003e v === null || v === undefined || v === \u0027\u0027;\n  // Platzhalter in EINEM Durchlauf: einfache Werte unveraendert (auch \u0027\u0027 fuer optionale Zusaetze wie die Einheit),\n  // nur typisierte Werte ({kind: money|date|enum|...}) laufen durch val(); null/undefined -\u003e \u0027\u0027. Ein FEHLENDER\n  // Parameter zaehlt wie undefined: n8n verwirft undefined-Felder beim Speichern des Summary-Objekts, sonst stuende\n  // Rohtext wie \"{isin}\" auf der Karte (Owner 2026-10-22). Vertippte Parameter-Namen faengt der Build\n  // (Assert-HitlTplParams in New-HitlLine/New-HitlNote/New-HitlSummary).\n  function fill(txt, params) {\n    return String(txt).replace(/\\{(\\w+)\\}/g, (m, n) =\u003e {\n      if (!params || !Object.prototype.hasOwnProperty.call(params, n)) return \u0027\u0027;\n      const p = params[n];\n      if (p === null || p === undefined) return \u0027\u0027;\n      return (typeof p === \u0027object\u0027) ? val(p) : String(p);\n    });\n  }\n  // sign = true (core.fn_ui_money p_sign): \u0027+\u0027 vor positive Betraege (Gewinn seit Kauf); negative tragen ihr Minus ohnehin.\n  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier).\n  function money(v, c, sign, digits) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const plus = (sign === true \u0026\u0026 n \u003e 0) ? \u0027+\u0027 : \u0027\u0027;\n    // Ohne gueltigen Waehrungscode KEIN stilles EUR (ein USD-Betrag sahe sonst wie Euro aus): Zahl + Rohcode.\n    const whole = (digits === 0);\n    if (!(typeof c === \u0027string\u0027 \u0026\u0026 /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : 2) + (isEmpty(c) ? \u0027\u0027 : \u0027 \u0027 + String(c));\n    const cur = c.toUpperCase();\n    try { return plus + (whole ? Number(n).toLocaleString(loc,{style:\u0027currency\u0027,currency:(/^[A-Za-z]{3}$/.test(cur)?cur:\u0027EUR\u0027),currencyDisplay:\u0027narrowSymbol\u0027,minimumFractionDigits:0,maximumFractionDigits:0}) : Number(n).toLocaleString(loc,{style:\u0027currency\u0027,currency:(/^[A-Za-z]{3}$/.test(cur)?cur:\u0027EUR\u0027),currencyDisplay:\u0027narrowSymbol\u0027})); } catch (e) { return plus + String(v) + \u0027 \u0027 + cur; }\n  }\n  // B.date_short = {from, to} (nur die Mini-App, core.fn_app_screen): ein ISO-Datum im Fenster [from, to) ohne Jahr\n  // (String-Vergleich, die App rechnet kein Datum); Chat/HITL/Cron setzen es nie -\u003e dort immer mit Jahr.\n  const DS = (B.date_short \u0026\u0026 typeof B.date_short.from === \u0027string\u0027 \u0026\u0026 typeof B.date_short.to === \u0027string\u0027) ? B.date_short : null;\n  function date(v) {\n    if (isEmpty(v)) return empty;\n    const m = DS ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(v)) : null;\n    if (m \u0026\u0026 String(v) \u003e= DS.from \u0026\u0026 String(v) \u003c DS.to) {\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, { timeZone: \u0027UTC\u0027, month: \u00272-digit\u0027, day: \u00272-digit\u0027 }); }\n      catch (e) { /* weiter mit Jahr */ }\n    }\n    try { return ((m) =\u003e m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, {timeZone:\u0027UTC\u0027, year:\u0027numeric\u0027, month:\u00272-digit\u0027, day:\u00272-digit\u0027}) : String(v))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(v))); } catch (e) { return String(v); }\n  }\n  // {kind:\u0027month\u0027, value:\u0027YYYY-MM\u0027} (core.fn_ui_month): 2-stelliger Monat + Jahr im Locale (de „04.2027“), immer mit Jahr.\n  // Aus dem vollen Datum des Locales ohne den Tag gebaut: Intl liefert fuer {month, year} allein in de „04/2027“\n  // (Abnahme 2026-10-31); so folgt der Trenner dem gewohnten Datum (de „04.2027“, en-GB „04/2027“, ko „2027. 04.“).\n  // style \u0027long\u0027 (core.fn_ui_month(d, true)): Monatsname, das Jahr nur ausserhalb des Kurz-Fensters wie bei date()\n  // („Gehen ab im November“ / „… im November 2027“).\n  function month(v, style) {\n    if (isEmpty(v)) return empty;\n    const m = /^(\\d{4})-(\\d{2})$/.exec(String(v));\n    if (!m) return String(v);\n    if (style === \u0027long\u0027) {\n      const short = DS \u0026\u0026 String(v) \u003e= DS.from.slice(0, 7) \u0026\u0026 String(v) \u003c DS.to.slice(0, 7);\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(loc, short ? { timeZone: \u0027UTC\u0027, month: \u0027long\u0027 } : { timeZone: \u0027UTC\u0027, month: \u0027long\u0027, year: \u0027numeric\u0027 }); }\n      catch (e) { return String(v); }\n    }\n    try {\n      const parts = new Intl.DateTimeFormat(loc, { timeZone: \u0027UTC\u0027, day: \u00272-digit\u0027, month: \u00272-digit\u0027, year: \u0027numeric\u0027 })\n        .formatToParts(new Date(Date.UTC(+m[1], +m[2] - 1, 1)));\n      const d = parts.findIndex((p) =\u003e p.type === \u0027day\u0027);\n      if (d \u003c 0) return String(v);\n      if (d === 0) parts.splice(0, 2); else parts.splice(d - 1, 2);\n      return parts.map((p) =\u003e p.value).join(\u0027\u0027);\n    } catch (e) { return String(v); }\n  }\n  // Nachkommastellen, die der Wert selbst traegt (ohne Null-Schwanz der DB, z. B. numeric(18,8) \"10.00000000\" -\u003e 0).\n  function decimals(v) {\n    const s = String(v).trim();\n    const e = s.match(/^-?\\d+(?:\\.(\\d+))?e-(\\d+)$/i);\n    if (e) return Math.min(20, (e[1] || \u0027\u0027).length + Number(e[2]));\n    const m = s.match(/\\.(\\d+)$/);\n    return m ? Math.min(20, m[1].replace(/0+$/, \u0027\u0027).length) : 0;\n  }\n  // digits \u003c 0 = so viele Stellen wie der Wert hat (Stueckzahlen: Krypto bis 8 Stellen, nie gerundet).\n  function num(v, digits, sign) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const d = (Number(digits) \u003c 0) ? decimals(v) : Math.max(0, Math.min(6, Number(digits) || 0));\n    try { return n.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d, signDisplay: sign ? \u0027exceptZero\u0027 : \u0027auto\u0027 }); }\n    catch (e) { return String(v); }\n  }\n  function val(x) {\n    if (isEmpty(x)) return empty;\n    if (typeof x !== \u0027object\u0027) return String(x);\n    if (Array.isArray(x)) return x.length ? x.map(val).join(\u0027, \u0027) : empty;\n    const v = x.value;\n    switch (x.kind) {\n      case \u0027money\u0027: return money(v, x.currency, x.sign, x.digits);\n      case \u0027date\u0027: return date(v);\n      case \u0027month\u0027: return month(v, x.style);\n      case \u0027number\u0027: return num(v, x.digits, x.sign);\n      case \u0027enum\u0027: {\n        if (isEmpty(v)) return empty;\n        const k = String(x.enum) + \u0027.\u0027 + String(v).toLowerCase().replace(/[^a-z0-9_]+/g, \u0027_\u0027);\n        return has(k) ? T[k] : String(v);\n      }\n      case \u0027bool\u0027: return (v === true || v === \u0027true\u0027) ? t(\u0027core.fmt.yes\u0027) : ((v === false || v === \u0027false\u0027) ? t(\u0027core.fmt.no\u0027) : empty);\n      case \u0027language\u0027: return isEmpty(v) ? empty : (LANGS[v] || String(v));\n      case \u0027key\u0027: return isEmpty(v) ? empty : (has(v) ? T[v] : (x.fallback || String(v)));\n      case \u0027tpl\u0027: return isEmpty(v) ? empty : fill(t(v), x.params);\n      case \u0027removed\u0027: return t(\u0027core.fmt.removed\u0027);\n      case \u0027list\u0027: return (Array.isArray(v) \u0026\u0026 v.length) ? v.map(val).join(\u0027, \u0027) : empty;\n      case \u0027account\u0027: return isEmpty(x.name) ? empty : (isEmpty(x.symbol) ? String(x.name) : String(x.symbol) + \u0027 \u0027 + String(x.name));\n      default: return isEmpty(v) ? empty : (Array.isArray(v) ? v.join(\u0027, \u0027) : String(v));\n    }\n  }\n  function msg(parts) {\n    return (Array.isArray(parts) ? parts : [parts]).filter((p) =\u003e !isEmpty(p)).map(val).join(\u0027 \u0027);\n  }\n  function lines(ls) {\n    return (Array.isArray(ls) ? ls : []).map((l) =\u003e (l === null || l === undefined) ? \u0027\u0027\n      : (Array.isArray(l) ? msg(l) : val(l))).join(\u0027\\n\u0027);\n  }\n  return { T, loc, has, t, empty, isEmpty, fill, money, date, num, val, msg, lines };\n}\nconst ov = JSON.parse($(\u0027Read overview\u0027).item.json.ov || \u0027{}\u0027);\nconst U = uiRender(JSON.parse($(\u0027Read overview\u0027).item.json.ui || \u0027{}\u0027));\nreturn { json: { text: U.msg([ov.msg]), btn: U.t(\u0027core.handoff.btn_go\u0027) } };"
-                                     },
-                      "type":  "n8n-nodes-base.code",
-                      "typeVersion":  2,
-                      "position":  [
-                                       550,
-                                       -100
-                                   ],
-                      "id":  "86a72af8-0855-5cce-bd59-80e7deb69287",
-                      "name":  "Render overview"
-                  },
-                  {
-                      "parameters":  {
-                                         "additionalFields":  {
-                                                                  "appendAttribution":  false
-                                                              },
-                                         "chatId":  "={{ String($(\u0027Start\u0027).item.json.chat_id || \u0027\u0027) }}",
-                                         "text":  "={{ ($(\u0027Render overview\u0027).item.json.text).replace(/[_*`[]/g, \u0027\\\\$\u0026\u0027) }}",
-                                         "replyMarkup":  "inlineKeyboard",
-                                         "inlineKeyboard":  {
-                                                                "rows":  [
-                                                                             {
-                                                                                 "row":  {
-                                                                                             "buttons":  [
-                                                                                                             {
-                                                                                                                 "text":  "={{ $(\u0027Render overview\u0027).item.json.btn }}",
-                                                                                                                 "additionalFields":  {
-                                                                                                                                          "callback_data":  "={{ \u0027handoff:\u0027 + String($(\u0027Start\u0027).item.json.domain || \u0027\u0027) + \u0027:\u0027 + String(JSON.parse($(\u0027Read overview\u0027).item.json.ov || \u0027{}\u0027).max_task_id || \u0027\u0027) }}"
-                                                                                                                                      }
-                                                                                                             }
-                                                                                                         ]
-                                                                                         }
-                                                                             }
-                                                                         ]
-                                                            }
-                                     },
-                      "type":  "n8n-nodes-base.telegram",
-                      "typeVersion":  1.2,
-                      "position":  [
-                                       660,
-                                       -100
-                                   ],
-                      "id":  "97a0716c-db92-5b20-9f5e-4f5adecb3613",
-                      "name":  "Send overview",
-                      "retryOnFail":  true,
-                      "maxTries":  3,
-                      "waitBetweenTries":  2000,
-                      "credentials":  {
-                                          "telegramApi":  {
-                                                              "id":  "__CRED_TELEGRAM__",
-                                                              "name":  "Telegram account"
-                                                          }
-                                      },
-                      "onError":  "continueRegularOutput"
-                  },
-                  {
-                      "parameters":  {
-                                         "conditions":  {
-                                                            "options":  {
-                                                                            "caseSensitive":  true,
-                                                                            "typeValidation":  "strict",
-                                                                            "version":  2
-                                                                        },
-                                                            "conditions":  [
-                                                                               {
-                                                                                   "id":  "2ce51286-f710-56b5-9d1d-8c7effa34125",
-                                                                                   "leftValue":  "={{ !$json.error }}",
-                                                                                   "rightValue":  true,
-                                                                                   "operator":  {
-                                                                                                    "type":  "boolean",
-                                                                                                    "operation":  "equals"
-                                                                                                }
-                                                                               }
-                                                                           ],
-                                                            "combinator":  "and"
-                                                        },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.if",
-                      "typeVersion":  2.2,
-                      "position":  [
-                                       770,
-                                       -100
-                                   ],
-                      "id":  "1f746a0e-fd0e-5bc6-b04f-9c59f5ed2c33",
-                      "name":  "Sent?"
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "=SELECT core.fn_handoff_overview_mark($1::jsonb) AS r;",
-                                         "options":  {
-                                                         "queryReplacement":  "={{ JSON.stringify({ domain: String($(\u0027Start\u0027).item.json.domain || \u0027\u0027), chat_id: String($(\u0027Start\u0027).item.json.chat_id || \u0027\u0027), max_task_id: String(JSON.parse($(\u0027Read overview\u0027).item.json.ov || \u0027{}\u0027).max_task_id || \u0027\u0027) }) }}"
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       880,
-                                       -200
-                                   ],
-                      "id":  "ffd8b6f2-5b99-58a3-8267-ec13c399b893",
-                      "name":  "Mark overview",
-                      "onError":  "continueRegularOutput",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_WRITE__",
-                                                           "name":  "Postgres account"
-                                                       }
-                                      }
-                  },
-                  {
-                      "parameters":  {
-                                         "assignments":  {
-                                                             "assignments":  [
-                                                                                 {
-                                                                                     "id":  "5f8758c2-3b96-54ae-8b82-27f0c2ff334b",
-                                                                                     "name":  "ok",
-                                                                                     "value":  "true",
-                                                                                     "type":  "boolean"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "15ee8177-9303-5956-8c30-cdce6e1c7b5f",
-                                                                                     "name":  "sent",
-                                                                                     "value":  "true",
-                                                                                     "type":  "boolean"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "cc4acec9-9081-5c21-bac6-58c882276b53",
-                                                                                     "name":  "open_count",
-                                                                                     "value":  "={{ Number(JSON.parse($(\u0027Read overview\u0027).item.json.ov || \u0027{}\u0027).count || 0) }}",
-                                                                                     "type":  "number"
-                                                                                 }
-                                                                             ]
-                                                         },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.set",
-                      "typeVersion":  3.4,
-                      "position":  [
-                                       1100,
-                                       -200
-                                   ],
-                      "id":  "fec6102d-b8ae-5ecf-9b6a-155008b88004",
-                      "name":  "Return sent"
-                  },
-                  {
-                      "parameters":  {
-                                         "assignments":  {
-                                                             "assignments":  [
-                                                                                 {
-                                                                                     "id":  "8157c76b-b306-58ef-b98a-fb0514a1c74a",
-                                                                                     "name":  "ok",
-                                                                                     "value":  "true",
-                                                                                     "type":  "boolean"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "5574ea0c-ffa7-5b46-bdb8-7c9feda88763",
-                                                                                     "name":  "sent",
-                                                                                     "value":  "false",
-                                                                                     "type":  "boolean"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "a58f9c92-323c-57e2-ac4c-2d8326e5ea38",
-                                                                                     "name":  "open_count",
-                                                                                     "value":  "={{ Number(JSON.parse($(\u0027Read overview\u0027).item.json.ov || \u0027{}\u0027).count || 0) }}",
-                                                                                     "type":  "number"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "cdd3df1f-205b-5885-b525-7aecca8193ac",
-                                                                                     "name":  "reason",
-                                                                                     "value":  "send_failed",
-                                                                                     "type":  "string"
-                                                                                 }
-                                                                             ]
-                                                         },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.set",
-                      "typeVersion":  3.4,
-                      "position":  [
-                                       880,
-                                       0
-                                   ],
-                      "id":  "6cb5d9c2-3a74-57fb-9a0d-19c4498f20ee",
-                      "name":  "Return not sent"
-                  },
-                  {
-                      "parameters":  {
-                                         "assignments":  {
-                                                             "assignments":  [
-                                                                                 {
-                                                                                     "id":  "0442fb0f-4a30-5607-a58c-f96d45f23ce4",
-                                                                                     "name":  "ok",
-                                                                                     "value":  "true",
-                                                                                     "type":  "boolean"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "00ead7ef-b7a3-5919-9f7f-9077b6c1f4e2",
-                                                                                     "name":  "sent",
-                                                                                     "value":  "false",
-                                                                                     "type":  "boolean"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "09da5ad6-538c-52e5-a3b4-5158f2bbd98d",
-                                                                                     "name":  "open_count",
-                                                                                     "value":  "0",
-                                                                                     "type":  "number"
-                                                                                 }
-                                                                             ]
-                                                         },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.set",
-                      "typeVersion":  3.4,
-                      "position":  [
-                                       660,
-                                       120
-                                   ],
-                      "id":  "1a76f28d-430c-5054-ab87-8d22e78e919f",
-                      "name":  "Return nothing open"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## DB-Automatik\n**Übersicht vereinbarter Einträge (Seitenkanal-Versand ohne Write)**\n\nRead overview liest core.fn_handoff_overview (offene Aufgaben dieser Person und Domain, Person aus chat_id, nie LLM; dieselbe Text-Struktur wie Schritt 1 der geführten Abfolge) und die Texte in der Sprache des Empfängers. Nichts offen -\u003e Return nothing open (sent false). Sonst Render overview (gemeinsamer Renderer) und Send overview: nummerierte Liste der Sätze und der Knopf Jetzt eintragen = handoff:\u003cdomain\u003e:\u003cmax_task_id\u003e (Orchestrator: core.fn_handle_handoff_cb beansprucht nur bis max_task_id, danach startet der Buchhalter; jede Buchung kommt mit eigener Karte). Kein [Später]-Knopf: Nicht-Tippen ist später, die Aufgaben verfallen nicht. Bewusste enge Ausnahme zu tool = keine Seitenkanal-I/O: reiner Hinweis, kein Domänen-Write, darum kein HITL-Gate. Send mit onError continue -\u003e Sent? (kam die Nachricht an): ja -\u003e Mark overview setzt den Merker von Schritt 1, damit die Abfolge dieselbe Liste nicht noch einmal schickt -\u003e Return sent; nein -\u003e Return not sent (sent false, reason send_failed, open_count bleibt), kein Merker: die Liste gilt nicht als gezeigt, Schritt 1 der Abfolge schickt sie nach dem Veröffentlichen.",
-                                         "height":  340,
-                                         "width":  600,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       120,
-                                       -360
-                                   ],
-                      "id":  "95fe4017-51fd-537a-8e22-49407c13d98f",
-                      "name":  "Doc Handoff-Uebersicht"
+                    "text": "={{ $('Render overview').item.json.btn }}",
+                    "additionalFields": {
+                      "callback_data": "={{ 'handoff:' + String($('Start').item.json.domain || '') + ':' + String(JSON.parse($('Read overview').item.json.ov || '{}').max_task_id || '') }}"
+                    }
                   }
-              ],
-    "connections":  {
-                        "Start":  {
-                                      "main":  [
-                                                   [
-                                                       {
-                                                           "index":  0,
-                                                           "node":  "Read overview",
-                                                           "type":  "main"
-                                                       }
-                                                   ]
-                                               ]
-                                  },
-                        "Read overview":  {
-                                              "main":  [
-                                                           [
-                                                               {
-                                                                   "index":  0,
-                                                                   "node":  "Anything open?",
-                                                                   "type":  "main"
-                                                               }
-                                                           ]
-                                                       ]
-                                          },
-                        "Anything open?":  {
-                                               "main":  [
-                                                            [
-                                                                {
-                                                                    "index":  0,
-                                                                    "node":  "Render overview",
-                                                                    "type":  "main"
-                                                                }
-                                                            ],
-                                                            [
-                                                                {
-                                                                    "index":  0,
-                                                                    "node":  "Return nothing open",
-                                                                    "type":  "main"
-                                                                }
-                                                            ]
-                                                        ]
-                                           },
-                        "Render overview":  {
-                                                "main":  [
-                                                             [
-                                                                 {
-                                                                     "index":  0,
-                                                                     "node":  "Send overview",
-                                                                     "type":  "main"
-                                                                 }
-                                                             ]
-                                                         ]
-                                            },
-                        "Send overview":  {
-                                              "main":  [
-                                                           [
-                                                               {
-                                                                   "index":  0,
-                                                                   "node":  "Sent?",
-                                                                   "type":  "main"
-                                                               }
-                                                           ]
-                                                       ]
-                                          },
-                        "Sent?":  {
-                                      "main":  [
-                                                   [
-                                                       {
-                                                           "index":  0,
-                                                           "node":  "Mark overview",
-                                                           "type":  "main"
-                                                       }
-                                                   ],
-                                                   [
-                                                       {
-                                                           "index":  0,
-                                                           "node":  "Return not sent",
-                                                           "type":  "main"
-                                                       }
-                                                   ]
-                                               ]
-                                  },
-                        "Mark overview":  {
-                                              "main":  [
-                                                           [
-                                                               {
-                                                                   "index":  0,
-                                                                   "node":  "Return sent",
-                                                                   "type":  "main"
-                                                               }
-                                                           ]
-                                                       ]
-                                          }
-                    },
-    "settings":  {
-                     "executionOrder":  "v1",
-                     "errorWorkflow":  "Nd3UVmUTzTLOBeba"
-                 }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        -100
+      ],
+      "id": "97a0716c-db92-5b20-9f5e-4f5adecb3613",
+      "name": "Send overview",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "2ce51286-f710-56b5-9d1d-8c7effa34125",
+              "leftValue": "={{ !$json.error }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        770,
+        -100
+      ],
+      "id": "1f746a0e-fd0e-5bc6-b04f-9c59f5ed2c33",
+      "name": "Sent?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT core.fn_handoff_overview_mark($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ domain: String($('Start').item.json.domain || ''), chat_id: String($('Start').item.json.chat_id || ''), max_task_id: String(JSON.parse($('Read overview').item.json.ov || '{}').max_task_id || '') }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        -200
+      ],
+      "id": "ffd8b6f2-5b99-58a3-8267-ec13c399b893",
+      "name": "Mark overview",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "5f8758c2-3b96-54ae-8b82-27f0c2ff334b",
+              "name": "ok",
+              "value": "true",
+              "type": "boolean"
+            },
+            {
+              "id": "15ee8177-9303-5956-8c30-cdce6e1c7b5f",
+              "name": "sent",
+              "value": "true",
+              "type": "boolean"
+            },
+            {
+              "id": "cc4acec9-9081-5c21-bac6-58c882276b53",
+              "name": "open_count",
+              "value": "={{ Number(JSON.parse($('Read overview').item.json.ov || '{}').count || 0) }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1100,
+        -200
+      ],
+      "id": "fec6102d-b8ae-5ecf-9b6a-155008b88004",
+      "name": "Return sent"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "8157c76b-b306-58ef-b98a-fb0514a1c74a",
+              "name": "ok",
+              "value": "true",
+              "type": "boolean"
+            },
+            {
+              "id": "5574ea0c-ffa7-5b46-bdb8-7c9feda88763",
+              "name": "sent",
+              "value": "false",
+              "type": "boolean"
+            },
+            {
+              "id": "a58f9c92-323c-57e2-ac4c-2d8326e5ea38",
+              "name": "open_count",
+              "value": "={{ Number(JSON.parse($('Read overview').item.json.ov || '{}').count || 0) }}",
+              "type": "number"
+            },
+            {
+              "id": "cdd3df1f-205b-5885-b525-7aecca8193ac",
+              "name": "reason",
+              "value": "send_failed",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        0
+      ],
+      "id": "6cb5d9c2-3a74-57fb-9a0d-19c4498f20ee",
+      "name": "Return not sent"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0442fb0f-4a30-5607-a58c-f96d45f23ce4",
+              "name": "ok",
+              "value": "true",
+              "type": "boolean"
+            },
+            {
+              "id": "00ead7ef-b7a3-5919-9f7f-9077b6c1f4e2",
+              "name": "sent",
+              "value": "false",
+              "type": "boolean"
+            },
+            {
+              "id": "09da5ad6-538c-52e5-a3b4-5158f2bbd98d",
+              "name": "open_count",
+              "value": "0",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        660,
+        120
+      ],
+      "id": "1a76f28d-430c-5054-ab87-8d22e78e919f",
+      "name": "Return nothing open"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Übersicht vereinbarter Einträge (Seitenkanal-Versand ohne Write)**\n\nRead overview liest core.fn_handoff_overview (offene Aufgaben dieser Person und Domain, Person aus chat_id, nie LLM; dieselbe Text-Struktur wie Schritt 1 der geführten Abfolge) und die Texte in der Sprache des Empfängers. Nichts offen -> Return nothing open (sent false). Sonst Render overview (gemeinsamer Renderer) und Send overview: nummerierte Liste der Sätze und der Knopf Jetzt eintragen = handoff:<domain>:<max_task_id> (Orchestrator: core.fn_handle_handoff_cb beansprucht nur bis max_task_id, danach startet der Buchhalter; jede Buchung kommt mit eigener Karte). Kein [Später]-Knopf: Nicht-Tippen ist später, die Aufgaben verfallen nicht. Bewusste enge Ausnahme zu tool = keine Seitenkanal-I/O: reiner Hinweis, kein Domänen-Write, darum kein HITL-Gate. Send mit onError continue -> Sent? (kam die Nachricht an): ja -> Mark overview setzt den Merker von Schritt 1, damit die Abfolge dieselbe Liste nicht noch einmal schickt -> Return sent; nein -> Return not sent (sent false, reason send_failed, open_count bleibt), kein Merker: die Liste gilt nicht als gezeigt, Schritt 1 der Abfolge schickt sie nach dem Veröffentlichen.",
+        "height": 340,
+        "width": 600,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        120,
+        -360
+      ],
+      "id": "95fe4017-51fd-537a-8e22-49407c13d98f",
+      "name": "Doc Handoff-Uebersicht"
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read overview",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Read overview": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Anything open?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Anything open?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Render overview",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Return nothing open",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Render overview": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send overview",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send overview": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Sent?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Sent?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Mark overview",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Return not sent",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Mark overview": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Return sent",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "Nd3UVmUTzTLOBeba"
+  }
 }

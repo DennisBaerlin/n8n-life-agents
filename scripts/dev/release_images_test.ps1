@@ -67,7 +67,7 @@ Write-Host 'A: Herkunft (Test-MasterRevision) im Wegwerf-Repo' -ForegroundColor 
 Clear-GitEnvironment
 $repo = Join-Path ([System.IO.Path]::GetTempPath()) ('rit_' + [guid]::NewGuid().ToString('N').Substring(0, 12))
 New-Item -ItemType Directory -Force $repo | Out-Null
-function TGit { $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; try { $o = & git -C $repo -c user.name=Test -c user.email=test@example.com -c core.autocrlf=false @args 2>$null } finally { $ErrorActionPreference = $prev }; if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ')" }; $o }
+function TGit { $o = & git -C $repo -c user.name=Test -c user.email=test@example.com -c core.autocrlf=false @args 2>$null; if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ')" }; $o }
 function Put([string]$Rel, [string]$Text) { $p = Join-Path $repo $Rel; New-Item -ItemType Directory -Force (Split-Path $p) | Out-Null; [System.IO.File]::WriteAllText($p, $Text, $u8) }
 try {
     Initialize-GitSandbox $repo
@@ -186,8 +186,7 @@ if ($Registry) {
         $a = @('buildx', 'build', '-q', '--platform', $Platforms, '--provenance=false', '--sbom=false', '--metadata-file', $meta,
             '--output', 'type=image,push=true', '-t', "$Registry/di5test/${Name}:t")
         foreach ($l in $Labels) { $a += @('--label', $l) }
-        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { & docker @a $work *> $null } finally { $ErrorActionPreference = $prev }
+        & docker @a $work *> $null
         if ($LASTEXITCODE -ne 0) { throw "Test-Image $Name nicht baubar." }
         return ([System.IO.File]::ReadAllText($meta, $u8) | ConvertFrom-Json).'containerimage.digest'
     }

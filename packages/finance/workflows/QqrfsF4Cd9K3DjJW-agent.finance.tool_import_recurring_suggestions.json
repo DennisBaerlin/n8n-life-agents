@@ -1,568 +1,548 @@
 {
-    "id":  "QqrfsF4Cd9K3DjJW",
-    "name":  "agent.finance.tool_import_recurring_suggestions",
-    "nodes":  [
-                  {
-                      "parameters":  {
-                                         "workflowInputs":  {
-                                                                "values":  [
-                                                                               {
-                                                                                   "name":  "file_id"
-                                                                               },
-                                                                               {
-                                                                                   "name":  "account_name"
-                                                                               },
-                                                                               {
-                                                                                   "name":  "chat_id"
-                                                                               }
-                                                                           ]
-                                                            }
-                                     },
-                      "type":  "n8n-nodes-base.executeWorkflowTrigger",
-                      "typeVersion":  1.1,
-                      "position":  [
-                                       0,
-                                       0
-                                   ],
-                      "id":  "941f0846-21ca-5109-806f-b67ddbb1fbc0",
-                      "name":  "Start"
-                  },
-                  {
-                      "parameters":  {
-                                         "workflowId":  {
-                                                            "__rl":  true,
-                                                            "value":  "PWPPVNrauWK7EpuB",
-                                                            "mode":  "list",
-                                                            "cachedResultUrl":  "/workflow/PWPPVNrauWK7EpuB",
-                                                            "cachedResultName":  "agent.tool_fetch_telegram_file"
-                                                        },
-                                         "workflowInputs":  {
-                                                                "mappingMode":  "defineBelow",
-                                                                "value":  {
-                                                                              "file_id":  "={{ $(\u0027Start\u0027).item.json.file_id }}",
-                                                                              "accept":  "table"
-                                                                          },
-                                                                "matchingColumns":  [
-
-                                                                                    ],
-                                                                "schema":  [
-
-                                                                           ],
-                                                                "attemptToConvertTypes":  false,
-                                                                "convertFieldsToString":  true
-                                                            },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.executeWorkflow",
-                      "typeVersion":  1.2,
-                      "position":  [
-                                       220,
-                                       0
-                                   ],
-                      "id":  "8f52ede0-cf71-5645-8232-0d8b26646bc6",
-                      "name":  "Fetch telegram file"
-                  },
-                  {
-                      "parameters":  {
-                                         "conditions":  {
-                                                            "options":  {
-                                                                            "caseSensitive":  true,
-                                                                            "typeValidation":  "strict",
-                                                                            "version":  2
-                                                                        },
-                                                            "conditions":  [
-                                                                               {
-                                                                                   "id":  "e84dfc3b-f7b3-522c-8aab-15b68ef17654",
-                                                                                   "leftValue":  "={{ $(\u0027Fetch telegram file\u0027).item.json.ok }}",
-                                                                                   "rightValue":  true,
-                                                                                   "operator":  {
-                                                                                                    "type":  "boolean",
-                                                                                                    "operation":  "equals"
-                                                                                                }
-                                                                               }
-                                                                           ],
-                                                            "combinator":  "and"
-                                                        },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.if",
-                      "typeVersion":  2.2,
-                      "position":  [
-                                       440,
-                                       0
-                                   ],
-                      "id":  "9bc29217-ddf8-5204-b02d-696c0b956ac4",
-                      "name":  "File ok?"
-                  },
-                  {
-                      "parameters":  {
-                                         "assignments":  {
-                                                             "assignments":  [
-                                                                                 {
-                                                                                     "id":  "045ffeeb-5c64-54cc-ac03-80a393643c0e",
-                                                                                     "name":  "ok",
-                                                                                     "value":  "false",
-                                                                                     "type":  "boolean"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "e8b29469-2299-5193-a4f3-ff2645a9710c",
-                                                                                     "name":  "error",
-                                                                                     "value":  "={{ $(\u0027Fetch telegram file\u0027).item.json.error }}",
-                                                                                     "type":  "string"
-                                                                                 }
-                                                                             ]
-                                                         },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.set",
-                      "typeVersion":  3.4,
-                      "position":  [
-                                       660,
-                                       200
-                                   ],
-                      "id":  "0d037eea-15e2-54e3-917c-da93cf6c07a1",
-                      "name":  "File unusable"
-                  },
-                  {
-                      "parameters":  {
-                                         "jsCode":  "const f = $(\u0027Fetch telegram file\u0027).first().json;\nconst fail = (code, m) =\u003e [{ json: { ok: false, code, error: m, rows: [] } }];\nconst cell = (v) =\u003e (v === null || v === undefined) ? \u0027\u0027 : String(v);\nif (Array.isArray(f.rows) \u0026\u0026 f.rows.length) {\n  const grid = f.rows.map((r) =\u003e (Array.isArray(r) ? r : []).map(cell));\n  if (grid.length \u003e 20000) return fail(\u0027export_invalid\u0027, \u0027The export is too long (more than 20000 rows) - ask the user to export a shorter period (this year).\u0027);\n  return [{ json: { ok: true, rows: grid, row_count: grid.length } }];\n}\nconst t = String(f.text || \u0027\u0027);\nif (!t.trim()) return fail(\u0027not_an_export\u0027, \u0027This file is not a bank export (it is a photo or PDF). A printed bank statement goes to tool_reconcile_bank_statement.\u0027);\nconst head = t.split(/\\r?\\n/, 20).join(\u0027\\n\u0027);\nconst delim = head.split(\u0027;\u0027).length \u003e head.split(\u0027,\u0027).length ? \u0027;\u0027 : \u0027,\u0027;\nconst rows = []; let row = []; let fld = \u0027\u0027; let q = false;\nfor (let i = 0; i \u003c t.length; i++) {\n  const c = t[i];\n  if (q) { if (c === \u0027\"\u0027) { if (t[i + 1] === \u0027\"\u0027) { fld += \u0027\"\u0027; i++; } else q = false; } else fld += c; }\n  else if (c === \u0027\"\u0027) q = true;\n  else if (c === delim) { row.push(fld); fld = \u0027\u0027; }\n  else if (c === \u0027\\n\u0027 || c === \u0027\\r\u0027) { if (c === \u0027\\r\u0027 \u0026\u0026 t[i + 1] === \u0027\\n\u0027) i++; row.push(fld); rows.push(row); row = []; fld = \u0027\u0027; }\n  else fld += c;\n}\nif (fld !== \u0027\u0027 || row.length) { row.push(fld); rows.push(row); }\nif (rows.length \u003c 2 || !rows.some((r) =\u003e r.length \u003e= 2)) return fail(\u0027export_invalid\u0027, \u0027The file has no readable table (header row missing).\u0027);\nif (rows.length \u003e 20000) return fail(\u0027export_invalid\u0027, \u0027The export is too long (more than 20000 rows) - ask the user to export a shorter period (this year).\u0027);\nreturn [{ json: { ok: true, rows, row_count: rows.length } }];"
-                                     },
-                      "type":  "n8n-nodes-base.code",
-                      "typeVersion":  2,
-                      "position":  [
-                                       660,
-                                       0
-                                   ],
-                      "id":  "1ae77abc-8f78-5107-abd6-6c08991c0141",
-                      "name":  "Read table"
-                  },
-                  {
-                      "parameters":  {
-                                         "conditions":  {
-                                                            "options":  {
-                                                                            "caseSensitive":  true,
-                                                                            "typeValidation":  "strict",
-                                                                            "version":  2
-                                                                        },
-                                                            "conditions":  [
-                                                                               {
-                                                                                   "id":  "8d7de723-9605-5568-bc1a-5b55a3ff4498",
-                                                                                   "leftValue":  "={{ $json.ok }}",
-                                                                                   "rightValue":  true,
-                                                                                   "operator":  {
-                                                                                                    "type":  "boolean",
-                                                                                                    "operation":  "equals"
-                                                                                                }
-                                                                               }
-                                                                           ],
-                                                            "combinator":  "and"
-                                                        },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.if",
-                      "typeVersion":  2.2,
-                      "position":  [
-                                       880,
-                                       0
-                                   ],
-                      "id":  "7d1cc4c8-876f-5429-b3df-426ac079d717",
-                      "name":  "Table read?"
-                  },
-                  {
-                      "parameters":  {
-                                         "assignments":  {
-                                                             "assignments":  [
-                                                                                 {
-                                                                                     "id":  "887b857d-1f5e-54f1-a8c9-b5cd58737cff",
-                                                                                     "name":  "ok",
-                                                                                     "value":  "false",
-                                                                                     "type":  "boolean"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "284b5a42-074c-5a90-9414-024e52a61573",
-                                                                                     "name":  "code",
-                                                                                     "value":  "={{ $(\u0027Read table\u0027).item.json.code }}",
-                                                                                     "type":  "string"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "53742e7c-ba96-5e18-848e-17f5483023f3",
-                                                                                     "name":  "error",
-                                                                                     "value":  "={{ $(\u0027Read table\u0027).item.json.error }}",
-                                                                                     "type":  "string"
-                                                                                 }
-                                                                             ]
-                                                         },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.set",
-                      "typeVersion":  3.4,
-                      "position":  [
-                                       1100,
-                                       200
-                                   ],
-                      "id":  "7740c7e3-c554-5ab8-be9b-11b7077e6859",
-                      "name":  "Not an export"
-                  },
-                  {
-                      "parameters":  {
-                                         "operation":  "executeQuery",
-                                         "query":  "=SELECT finance.fn_import_stage_recurring($1::jsonb) AS r;",
-                                         "options":  {
-                                                         "queryReplacement":  "={{ JSON.stringify({ mode: \u0027export\u0027, chat_id: String($(\u0027Start\u0027).first().json.chat_id || \u0027\u0027), account_name: $(\u0027Start\u0027).first().json.account_name || null, table: ({ rows: $(\u0027Read table\u0027).first().json.rows }) }) }}"
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.postgres",
-                      "typeVersion":  2.6,
-                      "position":  [
-                                       1100,
-                                       0
-                                   ],
-                      "id":  "8a9188b5-323b-5121-a84a-8b7afc815c7d",
-                      "name":  "Stage suggestions",
-                      "credentials":  {
-                                          "postgres":  {
-                                                           "id":  "__CRED_POSTGRES_FINANCE_RW__",
-                                                           "name":  "Postgres finance_rw (read-write)"
-                                                       }
-                                      }
-                  },
-                  {
-                      "parameters":  {
-                                         "conditions":  {
-                                                            "options":  {
-                                                                            "caseSensitive":  true,
-                                                                            "typeValidation":  "strict",
-                                                                            "version":  2
-                                                                        },
-                                                            "conditions":  [
-                                                                               {
-                                                                                   "id":  "e85ce487-e42a-50e3-9311-481f4bbdad49",
-                                                                                   "leftValue":  "={{ $json.r.ok }}",
-                                                                                   "rightValue":  true,
-                                                                                   "operator":  {
-                                                                                                    "type":  "boolean",
-                                                                                                    "operation":  "equals"
-                                                                                                }
-                                                                               }
-                                                                           ],
-                                                            "combinator":  "and"
-                                                        },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.if",
-                      "typeVersion":  2.2,
-                      "position":  [
-                                       1320,
-                                       0
-                                   ],
-                      "id":  "b36793b4-c08f-519b-bca6-b6812f1e2b14",
-                      "name":  "Suggestions ok?"
-                  },
-                  {
-                      "parameters":  {
-                                         "assignments":  {
-                                                             "assignments":  [
-                                                                                 {
-                                                                                     "id":  "4cfcc55b-2493-57f5-a929-04371f227231",
-                                                                                     "name":  "ok",
-                                                                                     "value":  "false",
-                                                                                     "type":  "boolean"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "1712b203-5cc9-5163-916c-9b32c9e09974",
-                                                                                     "name":  "code",
-                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.code }}",
-                                                                                     "type":  "string"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "6cfaf46f-76e8-5ca2-9baa-31caa9e52fa2",
-                                                                                     "name":  "error",
-                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.reason }}",
-                                                                                     "type":  "string"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "168544eb-7bee-5ca9-95ad-5d12a6d52526",
-                                                                                     "name":  "row_no",
-                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.row_no === undefined || $(\u0027Stage suggestions\u0027).item.json.r.row_no === null ? \u0027\u0027 : String($(\u0027Stage suggestions\u0027).item.json.r.row_no) }}",
-                                                                                     "type":  "string"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "d901a279-6a3f-50a7-8d6c-2625fea20dcc",
-                                                                                     "name":  "candidates",
-                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.candidates || [] }}",
-                                                                                     "type":  "array"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "aec66f42-fa35-58c7-a013-c89e99113cce",
-                                                                                     "name":  "bank",
-                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.bank || \u0027\u0027 }}",
-                                                                                     "type":  "string"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "cea2a858-45e6-5952-9524-7aff83eb33fa",
-                                                                                     "name":  "account_name",
-                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.account_name || \u0027\u0027 }}",
-                                                                                     "type":  "string"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "98bae481-2f5c-56f3-b833-69f091a2de9c",
-                                                                                     "name":  "account_label",
-                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.account_label || \u0027\u0027 }}",
-                                                                                     "type":  "string"
-                                                                                 }
-                                                                             ]
-                                                         },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.set",
-                      "typeVersion":  3.4,
-                      "position":  [
-                                       1540,
-                                       200
-                                   ],
-                      "id":  "4285cc23-8928-5d8a-9cc8-85a7e8e96f00",
-                      "name":  "Export not usable"
-                  },
-                  {
-                      "parameters":  {
-                                         "assignments":  {
-                                                             "assignments":  [
-                                                                                 {
-                                                                                     "id":  "aca4ec32-550f-5fce-b379-0bd9eeef4976",
-                                                                                     "name":  "ok",
-                                                                                     "value":  "true",
-                                                                                     "type":  "boolean"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "86272bdb-f7b9-597d-b1a1-ee975bdaa554",
-                                                                                     "name":  "account_name",
-                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.account_name || \u0027\u0027 }}",
-                                                                                     "type":  "string"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "5a67c78a-d167-5251-9134-e802e136de71",
-                                                                                     "name":  "account_label",
-                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.account_label || \u0027\u0027 }}",
-                                                                                     "type":  "string"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "4b96fa55-9980-5177-a14d-eea708f3e8c3",
-                                                                                     "name":  "hint",
-                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.hint || \u0027\u0027 }}",
-                                                                                     "type":  "string"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "14d31f1c-affb-539f-9f66-c543c2b55a0c",
-                                                                                     "name":  "reason",
-                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.reason || \u0027\u0027 }}",
-                                                                                     "type":  "string"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "b7a8730d-8335-5cca-a193-36b79b70cba0",
-                                                                                     "name":  "staged",
-                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.staged || 0 }}",
-                                                                                     "type":  "number"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "0971d669-713b-5a9e-bb20-0f8d8840b16b",
-                                                                                     "name":  "open_count",
-                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.open_count || 0 }}",
-                                                                                     "type":  "number"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "fd08da8c-7899-5037-a8a9-4948a9c8bd2b",
-                                                                                     "name":  "unsent_count",
-                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.unsent_count || 0 }}",
-                                                                                     "type":  "number"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "0f5d2974-40e0-5306-b880-bbc34d0b1e43",
-                                                                                     "name":  "names",
-                                                                                     "value":  "={{ ($(\u0027Stage suggestions\u0027).item.json.r.rows || []).map((x) =\u003e x.name) }}",
-                                                                                     "type":  "array"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "c7ec2cdd-c032-504e-a1e9-27bae47da0e8",
-                                                                                     "name":  "hints",
-                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.hints || [] }}",
-                                                                                     "type":  "array"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "f0cfe388-03d4-57fb-ac40-dcdc2250d27c",
-                                                                                     "name":  "household",
-                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.household || [] }}",
-                                                                                     "type":  "array"
-                                                                                 },
-                                                                                 {
-                                                                                     "id":  "f5ab5c3b-2fdb-5697-a156-612039325a96",
-                                                                                     "name":  "known_elsewhere",
-                                                                                     "value":  "={{ $(\u0027Stage suggestions\u0027).item.json.r.known_elsewhere || [] }}",
-                                                                                     "type":  "array"
-                                                                                 }
-                                                                             ]
-                                                         },
-                                         "options":  {
-
-                                                     }
-                                     },
-                      "type":  "n8n-nodes-base.set",
-                      "typeVersion":  3.4,
-                      "position":  [
-                                       1540,
-                                       0
-                                   ],
-                      "id":  "08bc97ee-14dd-539c-a0a0-4ba286e60bda",
-                      "name":  "Return"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## DB-Automatik\n**Daueraufträge aus einem Bank-Export vorschlagen (Stapel, kein Write in Domänen-Daten, kein LLM)**\n\nFetch telegram file + Read table = der geteilte Leser (bank_export_table.ps1, gleich in tool_import_bank_export). Stage suggestions (finance_rw) = finance.fn_import_stage_recurring mode export: fn_get_recurring_suggestions (fn_bank_export_load mit Bank-Profil, Konto- und Sub-Konto-Wächter; Datei unter 75 Tagen -\u003e nur hint export_too_short) -\u003e Erkennung fn_get_recurring_candidates (Schlüssel, Betrags-Cluster, Rhythmus, Reife, Startdatum, Bekannt-Filter) -\u003e der EINE offene Vorschlags-Stapel des Chats (import_staging, origin recurring_suggestion; ergänzt statt neu, abgelehnte bleiben abgelehnt). Kein HITL: Staging ist keine Domänen-Daten. Angelegt wird erst per Knopf unter der Vorschlags-Nachricht, die tool_send_recurring_suggestions schickt.",
-                                         "height":  460,
-                                         "width":  480,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       220,
-                                       -520
-                                   ],
-                      "id":  "f00eec27-d96e-5dde-82d2-8c8c44184a27",
-                      "name":  "Überblick"
-                  },
-                  {
-                      "parameters":  {
-                                         "content":  "## DB-Automatik\n**Nur Aggregate an das Modell**\n\nDie Datei verlässt n8n nicht. Die Rückgabe trägt nur Anzahlen, bereinigte Namen und Hinweise, nie Export-Zeilen oder Verwendungszwecke. Im Stapel liegen je Vorschlag Name, Gegen-IBAN, Termine und Beträge, spätestens 7 Tage nach dem letzten Ergänzen gelöscht.",
-                                         "height":  300,
-                                         "width":  240,
-                                         "color":  4
-                                     },
-                      "type":  "n8n-nodes-base.stickyNote",
-                      "typeVersion":  1,
-                      "position":  [
-                                       1100,
-                                       -300
-                                   ],
-                      "id":  "8ca97ea5-e7dd-55ef-b23d-7f84bbd42776",
-                      "name":  "Privacy"
-                  }
-              ],
-    "connections":  {
-                        "Start":  {
-                                      "main":  [
-                                                   [
-                                                       {
-                                                           "index":  0,
-                                                           "node":  "Fetch telegram file",
-                                                           "type":  "main"
-                                                       }
-                                                   ]
-                                               ]
-                                  },
-                        "Fetch telegram file":  {
-                                                    "main":  [
-                                                                 [
-                                                                     {
-                                                                         "index":  0,
-                                                                         "node":  "File ok?",
-                                                                         "type":  "main"
-                                                                     }
-                                                                 ]
-                                                             ]
-                                                },
-                        "File ok?":  {
-                                         "main":  [
-                                                      [
-                                                          {
-                                                              "index":  0,
-                                                              "node":  "Read table",
-                                                              "type":  "main"
-                                                          }
-                                                      ],
-                                                      [
-                                                          {
-                                                              "index":  0,
-                                                              "node":  "File unusable",
-                                                              "type":  "main"
-                                                          }
-                                                      ]
-                                                  ]
-                                     },
-                        "Read table":  {
-                                           "main":  [
-                                                        [
-                                                            {
-                                                                "index":  0,
-                                                                "node":  "Table read?",
-                                                                "type":  "main"
-                                                            }
-                                                        ]
-                                                    ]
-                                       },
-                        "Table read?":  {
-                                            "main":  [
-                                                         [
-                                                             {
-                                                                 "index":  0,
-                                                                 "node":  "Stage suggestions",
-                                                                 "type":  "main"
-                                                             }
-                                                         ],
-                                                         [
-                                                             {
-                                                                 "index":  0,
-                                                                 "node":  "Not an export",
-                                                                 "type":  "main"
-                                                             }
-                                                         ]
-                                                     ]
-                                        },
-                        "Stage suggestions":  {
-                                                  "main":  [
-                                                               [
-                                                                   {
-                                                                       "index":  0,
-                                                                       "node":  "Suggestions ok?",
-                                                                       "type":  "main"
-                                                                   }
-                                                               ]
-                                                           ]
-                                              },
-                        "Suggestions ok?":  {
-                                                "main":  [
-                                                             [
-                                                                 {
-                                                                     "index":  0,
-                                                                     "node":  "Return",
-                                                                     "type":  "main"
-                                                                 }
-                                                             ],
-                                                             [
-                                                                 {
-                                                                     "index":  0,
-                                                                     "node":  "Export not usable",
-                                                                     "type":  "main"
-                                                                 }
-                                                             ]
-                                                         ]
-                                            }
-                    },
-    "settings":  {
-                     "executionOrder":  "v1",
-                     "errorWorkflow":  "Nd3UVmUTzTLOBeba"
-                 }
+  "id": "QqrfsF4Cd9K3DjJW",
+  "name": "agent.finance.tool_import_recurring_suggestions",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "file_id"
+            },
+            {
+              "name": "account_name"
+            },
+            {
+              "name": "chat_id"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "941f0846-21ca-5109-806f-b67ddbb1fbc0",
+      "name": "Start"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "PWPPVNrauWK7EpuB",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/PWPPVNrauWK7EpuB",
+          "cachedResultName": "agent.tool_fetch_telegram_file"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "file_id": "={{ $('Start').item.json.file_id }}",
+            "accept": "table"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "8f52ede0-cf71-5645-8232-0d8b26646bc6",
+      "name": "Fetch telegram file"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e84dfc3b-f7b3-522c-8aab-15b68ef17654",
+              "leftValue": "={{ $('Fetch telegram file').item.json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "9bc29217-ddf8-5204-b02d-696c0b956ac4",
+      "name": "File ok?"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "045ffeeb-5c64-54cc-ac03-80a393643c0e",
+              "name": "ok",
+              "value": "false",
+              "type": "boolean"
+            },
+            {
+              "id": "e8b29469-2299-5193-a4f3-ff2645a9710c",
+              "name": "error",
+              "value": "={{ $('Fetch telegram file').item.json.error }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        660,
+        200
+      ],
+      "id": "0d037eea-15e2-54e3-917c-da93cf6c07a1",
+      "name": "File unusable"
+    },
+    {
+      "parameters": {
+        "jsCode": "const f = $('Fetch telegram file').first().json;\nconst fail = (code, m) => [{ json: { ok: false, code, error: m, rows: [] } }];\nconst cell = (v) => (v === null || v === undefined) ? '' : String(v);\nif (Array.isArray(f.rows) && f.rows.length) {\n  const grid = f.rows.map((r) => (Array.isArray(r) ? r : []).map(cell));\n  if (grid.length > 20000) return fail('export_invalid', 'The export is too long (more than 20000 rows) - ask the user to export a shorter period (this year).');\n  return [{ json: { ok: true, rows: grid, row_count: grid.length } }];\n}\nconst t = String(f.text || '');\nif (!t.trim()) return fail('not_an_export', 'This file is not a bank export (it is a photo or PDF). A printed bank statement goes to tool_reconcile_bank_statement.');\nconst head = t.split(/\\r?\\n/, 20).join('\\n');\nconst delim = head.split(';').length > head.split(',').length ? ';' : ',';\nconst rows = []; let row = []; let fld = ''; let q = false;\nfor (let i = 0; i < t.length; i++) {\n  const c = t[i];\n  if (q) { if (c === '\"') { if (t[i + 1] === '\"') { fld += '\"'; i++; } else q = false; } else fld += c; }\n  else if (c === '\"') q = true;\n  else if (c === delim) { row.push(fld); fld = ''; }\n  else if (c === '\\n' || c === '\\r') { if (c === '\\r' && t[i + 1] === '\\n') i++; row.push(fld); rows.push(row); row = []; fld = ''; }\n  else fld += c;\n}\nif (fld !== '' || row.length) { row.push(fld); rows.push(row); }\nif (rows.length < 2 || !rows.some((r) => r.length >= 2)) return fail('export_invalid', 'The file has no readable table (header row missing).');\nif (rows.length > 20000) return fail('export_invalid', 'The export is too long (more than 20000 rows) - ask the user to export a shorter period (this year).');\nreturn [{ json: { ok: true, rows, row_count: rows.length } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "id": "1ae77abc-8f78-5107-abd6-6c08991c0141",
+      "name": "Read table"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8d7de723-9605-5568-bc1a-5b55a3ff4498",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ],
+      "id": "7d1cc4c8-876f-5429-b3df-426ac079d717",
+      "name": "Table read?"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "887b857d-1f5e-54f1-a8c9-b5cd58737cff",
+              "name": "ok",
+              "value": "false",
+              "type": "boolean"
+            },
+            {
+              "id": "284b5a42-074c-5a90-9414-024e52a61573",
+              "name": "code",
+              "value": "={{ $('Read table').item.json.code }}",
+              "type": "string"
+            },
+            {
+              "id": "53742e7c-ba96-5e18-848e-17f5483023f3",
+              "name": "error",
+              "value": "={{ $('Read table').item.json.error }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1100,
+        200
+      ],
+      "id": "7740c7e3-c554-5ab8-be9b-11b7077e6859",
+      "name": "Not an export"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT finance.fn_import_stage_recurring($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ mode: 'export', chat_id: String($('Start').first().json.chat_id || ''), account_name: $('Start').first().json.account_name || null, table: ({ rows: $('Read table').first().json.rows }) }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1100,
+        0
+      ],
+      "id": "8a9188b5-323b-5121-a84a-8b7afc815c7d",
+      "name": "Stage suggestions",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e85ce487-e42a-50e3-9311-481f4bbdad49",
+              "leftValue": "={{ $json.r.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        0
+      ],
+      "id": "b36793b4-c08f-519b-bca6-b6812f1e2b14",
+      "name": "Suggestions ok?"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4cfcc55b-2493-57f5-a929-04371f227231",
+              "name": "ok",
+              "value": "false",
+              "type": "boolean"
+            },
+            {
+              "id": "1712b203-5cc9-5163-916c-9b32c9e09974",
+              "name": "code",
+              "value": "={{ $('Stage suggestions').item.json.r.code }}",
+              "type": "string"
+            },
+            {
+              "id": "6cfaf46f-76e8-5ca2-9baa-31caa9e52fa2",
+              "name": "error",
+              "value": "={{ $('Stage suggestions').item.json.r.reason }}",
+              "type": "string"
+            },
+            {
+              "id": "168544eb-7bee-5ca9-95ad-5d12a6d52526",
+              "name": "row_no",
+              "value": "={{ $('Stage suggestions').item.json.r.row_no === undefined || $('Stage suggestions').item.json.r.row_no === null ? '' : String($('Stage suggestions').item.json.r.row_no) }}",
+              "type": "string"
+            },
+            {
+              "id": "d901a279-6a3f-50a7-8d6c-2625fea20dcc",
+              "name": "candidates",
+              "value": "={{ $('Stage suggestions').item.json.r.candidates || [] }}",
+              "type": "array"
+            },
+            {
+              "id": "aec66f42-fa35-58c7-a013-c89e99113cce",
+              "name": "bank",
+              "value": "={{ $('Stage suggestions').item.json.r.bank || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "cea2a858-45e6-5952-9524-7aff83eb33fa",
+              "name": "account_name",
+              "value": "={{ $('Stage suggestions').item.json.r.account_name || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "98bae481-2f5c-56f3-b833-69f091a2de9c",
+              "name": "account_label",
+              "value": "={{ $('Stage suggestions').item.json.r.account_label || '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1540,
+        200
+      ],
+      "id": "4285cc23-8928-5d8a-9cc8-85a7e8e96f00",
+      "name": "Export not usable"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "aca4ec32-550f-5fce-b379-0bd9eeef4976",
+              "name": "ok",
+              "value": "true",
+              "type": "boolean"
+            },
+            {
+              "id": "86272bdb-f7b9-597d-b1a1-ee975bdaa554",
+              "name": "account_name",
+              "value": "={{ $('Stage suggestions').item.json.r.account_name || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "5a67c78a-d167-5251-9134-e802e136de71",
+              "name": "account_label",
+              "value": "={{ $('Stage suggestions').item.json.r.account_label || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "4b96fa55-9980-5177-a14d-eea708f3e8c3",
+              "name": "hint",
+              "value": "={{ $('Stage suggestions').item.json.r.hint || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "14d31f1c-affb-539f-9f66-c543c2b55a0c",
+              "name": "reason",
+              "value": "={{ $('Stage suggestions').item.json.r.reason || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "b7a8730d-8335-5cca-a193-36b79b70cba0",
+              "name": "staged",
+              "value": "={{ $('Stage suggestions').item.json.r.staged || 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "0971d669-713b-5a9e-bb20-0f8d8840b16b",
+              "name": "open_count",
+              "value": "={{ $('Stage suggestions').item.json.r.open_count || 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "fd08da8c-7899-5037-a8a9-4948a9c8bd2b",
+              "name": "unsent_count",
+              "value": "={{ $('Stage suggestions').item.json.r.unsent_count || 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "0f5d2974-40e0-5306-b880-bbc34d0b1e43",
+              "name": "names",
+              "value": "={{ ($('Stage suggestions').item.json.r.rows || []).map((x) => x.name) }}",
+              "type": "array"
+            },
+            {
+              "id": "c7ec2cdd-c032-504e-a1e9-27bae47da0e8",
+              "name": "hints",
+              "value": "={{ $('Stage suggestions').item.json.r.hints || [] }}",
+              "type": "array"
+            },
+            {
+              "id": "f0cfe388-03d4-57fb-ac40-dcdc2250d27c",
+              "name": "household",
+              "value": "={{ $('Stage suggestions').item.json.r.household || [] }}",
+              "type": "array"
+            },
+            {
+              "id": "f5ab5c3b-2fdb-5697-a156-612039325a96",
+              "name": "known_elsewhere",
+              "value": "={{ $('Stage suggestions').item.json.r.known_elsewhere || [] }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1540,
+        0
+      ],
+      "id": "08bc97ee-14dd-539c-a0a0-4ba286e60bda",
+      "name": "Return"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Daueraufträge aus einem Bank-Export vorschlagen (Stapel, kein Write in Domänen-Daten, kein LLM)**\n\nFetch telegram file + Read table = der geteilte Leser (bank_export_table.ps1, gleich in tool_import_bank_export). Stage suggestions (finance_rw) = finance.fn_import_stage_recurring mode export: fn_get_recurring_suggestions (fn_bank_export_load mit Bank-Profil, Konto- und Sub-Konto-Wächter; Datei unter 75 Tagen -> nur hint export_too_short) -> Erkennung fn_get_recurring_candidates (Schlüssel, Betrags-Cluster, Rhythmus, Reife, Startdatum, Bekannt-Filter) -> der EINE offene Vorschlags-Stapel des Chats (import_staging, origin recurring_suggestion; ergänzt statt neu, abgelehnte bleiben abgelehnt). Kein HITL: Staging ist keine Domänen-Daten. Angelegt wird erst per Knopf unter der Vorschlags-Nachricht, die tool_send_recurring_suggestions schickt.",
+        "height": 460,
+        "width": 480,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        220,
+        -520
+      ],
+      "id": "f00eec27-d96e-5dde-82d2-8c8c44184a27",
+      "name": "Überblick"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Nur Aggregate an das Modell**\n\nDie Datei verlässt n8n nicht. Die Rückgabe trägt nur Anzahlen, bereinigte Namen und Hinweise, nie Export-Zeilen oder Verwendungszwecke. Im Stapel liegen je Vorschlag Name, Gegen-IBAN, Termine und Beträge, spätestens 7 Tage nach dem letzten Ergänzen gelöscht.",
+        "height": 300,
+        "width": 240,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        -300
+      ],
+      "id": "8ca97ea5-e7dd-55ef-b23d-7f84bbd42776",
+      "name": "Privacy"
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Fetch telegram file",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Fetch telegram file": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "File ok?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "File ok?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read table",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "File unusable",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Read table": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Table read?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Table read?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Stage suggestions",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Not an export",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Stage suggestions": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Suggestions ok?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Suggestions ok?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Return",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Export not usable",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "Nd3UVmUTzTLOBeba"
+  }
 }

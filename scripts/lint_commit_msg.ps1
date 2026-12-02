@@ -18,7 +18,7 @@ if (-not $msgPath -or -not (Test-Path $msgPath)) {
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 # BOM vorn: ReadAllText entfernt es still (Encoding-Erkennung), git speichert es aber im Subject, also ein
-# unsichtbares Zeichen vor dem type im oeffentlichen Log. Ursache meist PS 5.1 `Set-Content -Encoding utf8` (schreibt immer ein BOM).
+# unsichtbares Zeichen vor dem type im oeffentlichen Log. Ursache meist ein Editor oder ein Skript, das die Datei mit BOM schreibt (`UTF8Encoding($true)`).
 $head = [System.IO.File]::ReadAllBytes($msgPath) | Select-Object -First 3
 if ($head.Count -eq 3 -and $head[0] -eq 0xEF -and $head[1] -eq 0xBB -and $head[2] -eq 0xBF) {
     Write-Host "COMMIT ABGELEHNT: die Message-Datei beginnt mit einem UTF-8-BOM (git uebernimmt es ins Subject)." -ForegroundColor Red

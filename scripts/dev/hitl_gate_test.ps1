@@ -443,9 +443,7 @@ try {
     $mockPort = if ($state.mock_telegram.port) { $state.mock_telegram.port } else { 8089 }
     function Set-MockSendFail([bool]$On) {
         $q = if ($On) { 'method=sendMessage' } else { 'method=sendMessage&off=1' }
-        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         & docker exec $Container sh -c "curl -s 'http://127.0.0.1:$mockPort/__fail?$q'" 2>$null | Out-Null
-        $ErrorActionPreference = $prev
     }
     $failExec = $null
     $gateBase = Get-MaxExecId -WfId $gateWfId -BridgeUrl $N8nUrl -ApiKey $ApiKey
@@ -578,8 +576,7 @@ try {
             else { Write-Host "    [FAIL] Picker-Knoepfe falsch: $($texts -join ' | ') / $($data -join ' | ')" -ForegroundColor Red }
         }
     }
-    # jsonb_build_object statt JSON-Literal: PS 5.1 entfernt eingebettete " aus nativen Argumenten -> das Literal kam als
-    # {person_id:...} an, das Aufraeumen scheiterte still und der naechste Lauf fand die Person schon vor (kein Picker).
+    # jsonb_build_object statt JSON-Literal: das -c-Argument braucht keine doppelten Anfuehrungszeichen.
     if ($probePid) { Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c', "SELECT agent.fn_remove_household_person(jsonb_build_object('person_id', '$probePid'));") | Out-Null }
     if ($f3ok) { $passed++; Write-Host "    [PASS] Picker-Karte mit Knoepfen je Sprache (lang:<person>:<code>) beim Owner (Person wieder entfernt)" -ForegroundColor Green }
     else { $failed++ }
@@ -819,8 +816,7 @@ try {
 }
 
 # Laesst offene Karten ablaufen: Die Wartegrenze von 10 Min wird in der n8n-DB auf jetzt gesetzt, n8n setzt die Laeufe dann beim
-# naechsten Durchgang seiner Warte-Liste fort (bis ~60 s). format/%I statt Anfuehrungszeichen: PS 5.1 entfernt eingebettete " aus
-# nativen Argumenten. Mehrere Karten teilen sich einen Durchgang, sonst kostet jeder Ablauf eine Minute. $null = alle Laeufe sind danach success.
+# naechsten Durchgang seiner Warte-Liste fort (bis ~60 s). format/%I statt Anfuehrungszeichen im -c-Argument. Mehrere Karten teilen sich einen Durchgang, sonst kostet jeder Ablauf eine Minute. $null = alle Laeufe sind danach success.
 function Set-CardsExpired([long[]]$ExecIds) {
     foreach ($eid in $ExecIds) {
         $start = Get-Date; $ready = $false
@@ -1339,9 +1335,7 @@ if (-not $chatMode) {
         function Set-CronSchedule([string]$Verb, [string]$Value) {
             $a = @('exec', '-e', 'LIFEAGENTS_HITL_CHAT_APPROVAL=true', $Container, 'lifeagents', 'config', $Verb, 'schedule', 'remind_interest')
             if ($Value) { $a += $Value }
-            $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
             & docker @a 2>&1 | Out-Null
-            $ErrorActionPreference = $prev
         }
         function Get-SkipCount { [int]("$((Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tA', '-c', 'SELECT count(*) FROM finance.interest_skips;')).Output | Select-Object -First 1)".Trim()) }
         $ok = $false; $detail = ''; $skipsBefore = Get-SkipCount
@@ -1394,9 +1388,7 @@ if (-not $chatMode) {
             $mp = if ($state.mock_telegram.port) { $state.mock_telegram.port } else { 8089 }
             $gBase = Get-MaxExecId -WfId $gateWfId -BridgeUrl $N8nUrl -ApiKey $ApiKey
             $tBase = Get-MaxExecId -WfId $factsWfId -BridgeUrl $N8nUrl -ApiKey $ApiKey
-            $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
             & docker exec $Container sh -c "curl -s 'http://127.0.0.1:$mp/__fail?method=$method'" 2>$null | Out-Null
-            $ErrorActionPreference = $prev
             $probs = @()
             try {
                 Send-HarnessPost 'facts-test' @{ chat_id = '999000111'; context_name = 'family'; scope = 'household'; persons = (ConvertTo-Json -Compress -InputObject @(@{ person_id = 'owner'; hitl_probe = $cid })) } 6
@@ -1405,9 +1397,7 @@ if (-not $chatMode) {
                 $gate = Wait-NewExec $gateWfId $gBase -Finished
                 $Timeout = $saved
             } finally {
-                $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
                 & docker exec $Container sh -c "curl -s 'http://127.0.0.1:$mp/__fail?method=$method&off=1'" 2>$null | Out-Null
-                $ErrorActionPreference = $prev
             }
             if (-not $gate -or $gate.status -ne 'error') { $probs += "Gate-Lauf nicht rot (Status $($gate.status))" }
             $probs += Get-CancelledMessageProblem $tool 'could not be delivered' 'tapped the cancel button|expired'

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.career.cron_refresh_market_signals -> Build-CronRefreshMarketSignals. Dot-gesourct von build.ps1.
 # Deterministischer Stellen-Nachfrage-Refresh. Always-on-Cron (cron_enable.refresh_market_signals=true
 # default; nur Konsole, keine Chat-Buttons — Muster finance.cron_refresh_market_prices).

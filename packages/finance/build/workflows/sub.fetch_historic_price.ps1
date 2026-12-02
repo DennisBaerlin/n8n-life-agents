@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.finance.sub_fetch_historic_price -> Build-FetchHistoricPrice. Dot-gesourct von build.ps1.
 # Deterministisch, kein LLM. Schlusskurs eines Papiers am Buchungstag fuer den Einstand-Vorschlag der Ersteinrichtung (Abspaltung,
 # Einbuchung). Quelle Yahoo: search?q=ISIN -> Notierungen -> chart mit period1/period2. An handelsfreien Tagen fehlt die Zeile, darum ein

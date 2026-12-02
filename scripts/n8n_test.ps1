@@ -45,7 +45,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-# Ueber powershell.exe -File (z. B. aus Bash) kommt "a,b,c" als ein String an -> sonst zaehlte kein Write.
+# Ueber pwsh -File (z. B. aus Bash) kommt "a,b,c" als ein String an -> sonst zaehlte kein Write.
 $WriteTools = @($WriteTools | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel

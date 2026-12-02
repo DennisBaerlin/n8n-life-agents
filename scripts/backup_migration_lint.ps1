@@ -53,8 +53,7 @@ function Test-Backed([string]$q) {
 $allowPath = Join-Path $Root 'scripts/build/backup_migration_allowlist.json'
 $allow = @{}
 if (Test-Path $allowPath) {
-    # ForEach-Object rollt aus: PS 5.1 liefert ein JSON-Array aus ConvertFrom-Json als ein Objekt, '[]' sonst als ein leerer Eintrag.
-    foreach ($e in @([System.IO.File]::ReadAllText($allowPath, $u8) | ConvertFrom-Json | ForEach-Object { $_ })) {
+    foreach ($e in @([System.IO.File]::ReadAllText($allowPath, $u8) | ConvertFrom-Json)) {
         if (-not $e.reason) { Fail "backup_migration_allowlist.json: Eintrag $($e.file) $($e.object) ohne reason" }
         $allow["$($e.file)|$($e.object)"] = $false
     }

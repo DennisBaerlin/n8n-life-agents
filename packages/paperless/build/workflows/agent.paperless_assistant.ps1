@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.paperless_assistant -> Build-AgentPaperlessAssistant. Dot-gesourct von build.ps1.
 # Schlanker Klon des agent.estate_advisor-Templates (Clone-and-Trim, bewusst keine Factory;
 # scripts/build/CLAUDE.md) fuer den Dokumenten-Assistenten:

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope).
 #
 # --- core.sub_error_notify (globale Fehler-Sicherheitsleine) ----------------
@@ -35,7 +35,7 @@ function Build-CoreSubErrorNotify {
     $loadTexts['onError'] = 'continueRegularOutput'
     $loadTexts['alwaysOutputData'] = $true
 
-    # __WARN__ -> echtes Warn-Emoji (U+26A0 U+FE0F); kein Emoji-Literal im .ps1 (PS-5.1-Encoding-Falle).
+    # __WARN__ -> echtes Warn-Emoji (U+26A0 U+FE0F); kein Emoji-Literal im .ps1 (die Datei bleibt in jedem Editor und Terminal lesbar).
     $fmtJs = @'
 // Texte aus 'Load alert texts' (Owner-Sprache); DB weg/Fehler -> englische Ersatztexte (der Alarm geht immer raus).
 let ui = {};

@@ -165,22 +165,9 @@ Assert-That ((ConvertFrom-TestStackLabelResult -Code 0 -Output @('null') -Label 
 Assert-That ($null -eq (ConvertFrom-TestStackLabelResult -Code 1 -Output @('Error response from daemon: get s4t0_pgdata: no such volume') -Label 'x')) 'fehlendes Volume = $null'
 Assert-That (Test-Throws { ConvertFrom-TestStackLabelResult -Code 1 -Output @('error during connect: The system cannot find the file specified.') -Label 'x' }) 'Docker-Fehler = Abbruch, nicht „fehlt“'
 
-# --- PS 5.1 reicht ein " innerhalb eines Arguments nicht an native Programme weiter (Vorlage/Skript zerfaellt still) ------
-# Darum in test_stack.ps1 kein " in einem Literal, das als Docker-Argument geht: weder `" noch '…"…'. Ausnahme: der eine
-# Quoter in Invoke-NativeStdinFile (der Prozess bekommt eine fertige Zeile; scripts/lib/native_process.ps1).
-$text = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\lib\test_stack.ps1'))
-$src = $text -split "`r?`n"
-$argLines = @{}
-for ($i = 0; $i -lt $src.Count; $i++) { if ($src[$i] -match 'Invoke-Native docker|^\s*\$sh = |^\s*\$a \+= ') { $argLines[$i + 1] = $true } }
-Assert-That ($argLines.Count -ge 15)"Pruefung sieht die Docker-Aufrufe ($($argLines.Count) Zeilen)"
-$bad = @([System.Management.Automation.PSParser]::Tokenize($text, [ref]$null) |
-    Where-Object { $_.Type -eq 'String' -and $argLines.ContainsKey($_.StartLine) -and $_.Content.Contains('"') } |
-    ForEach-Object { $_.StartLine } | Sort-Object -Unique)
-Assert-That ($bad.Count -eq 0) "kein doppeltes Anfuehrungszeichen in Docker-Argumenten von test_stack.ps1 (Zeilen: $($bad -join ', '))"
-
 # --- Skripte, die der Linux-Job backup-roundtrip (free-gates.yml) fuehrt, nennen keinen Windows-Programmnamen -----------------------
-# Der Job faehrt backup_roundtrip_test.ps1 unter PowerShell 7 auf Linux: dort gibt es kein powershell.exe ("The term 'powershell.exe' is
-# not recognized"). Kindaufrufe laufen ueber den laufenden Host ((Get-Process -Id $PID).Path). Geprueft werden Befehle, Argumente und
+# Der Job faehrt backup_roundtrip_test.ps1 unter pwsh auf Linux: dort gibt es keine Windows-Programme der Shell ("The term ... is not
+# recognized"). Kindaufrufe laufen ueber den laufenden Host ((Get-Process -Id $PID).Path). Geprueft werden Befehle, Argumente und
 # Zeichenketten (Tokenizer, keine Kommentare) in dem Test, dem Bootstrap und allen Bibliotheken unter scripts\lib, die sie laden.
 $linuxScripts = @(Get-ChildItem (Join-Path $repo 'scripts\lib') -Filter '*.ps1') + @(Get-Item (Join-Path $repo 'scripts\dev\backup_roundtrip_test.ps1'), (Join-Path $repo 'scripts\dev\bootstrap_test_stack.ps1'))
 Assert-That ($linuxScripts.Count -ge 10) "Linux-Skripte gefunden ($($linuxScripts.Count))"
@@ -191,7 +178,7 @@ foreach ($f in $linuxScripts) {
         if ($tk.Type -in 'Command', 'CommandArgument', 'String' -and $tk.Content -match '(^|[\/\s])(powershell|cmd)\.exe\b') { $winExe += "$($f.Name):$($tk.StartLine)" }
     }
 }
-Assert-That ($winExe.Count -eq 0) "Linux-Skripte rufen kein powershell.exe/cmd.exe auf (unter Linux nur pwsh; Host nehmen wie (Get-Process -Id `$PID).Path): $($winExe -join ', ')"
+Assert-That ($winExe.Count -eq 0) "Linux-Skripte rufen kein powershell.exe/cmd.exe auf (unter Linux nur pwsh; Host nehmen wie (Get-Process -Id `$PID).Path): $($winExe -join ', ')"  # ps-edition: muster
 # --- Suiten ohne Verbund (Wegwerf-Container aus dem master-Abbild) -----------------------------------------------------------
 # Ohne Docker: Namen, Argumente von docker run, Abbruch ohne Projektnamen.
 $savedCt = $env:N8NTEST_CONTAINER
@@ -308,7 +295,7 @@ Assert-That ($bkBlock.Length -gt 0) 'backup/cases.sh: Block fuer den Namen aus d
 function Invoke-BackupNameBlock([string]$Block, [string]$Message) {
     $sh = "fails=0; fail() { printf 'FAIL %s: %s\n' `"`$1`" `"`$2`"; fails=`$((fails + 1)); }`n" +
           "W=`$(mktemp -d); printf '%s\n' '$Message' > `"`$W/out.e2`"; fa=''`n$Block`nprintf 'FA=%s\n' `"`$fa`"`n"
-    # Datei statt stdin: PS 5.1 stellt beim Pipen in ein natives Programm eine BOM vor die erste Zeile.
+    # Datei statt stdin: bash liest das Skript byte-genau, ohne angehaengtes Zeilenende der Pipe.
     $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("bkname_" + [guid]::NewGuid().ToString('N') + '.sh')
     try {
         [System.IO.File]::WriteAllText($tmp, ($sh -replace "`r", ''), (New-Object System.Text.UTF8Encoding($false)))

@@ -15,5 +15,32 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 x509-parser = "0.16"
 zeroize = "1"
 
+# Windows-Funktionen (src/win.rs). windows 0.62 = dieselbe Fassung wie in Tauri (app/Cargo.lock); wmi nutzt
+# windows <0.63, also keine zweite Fassung.
+[target.'cfg(windows)'.dependencies]
+wmi = { version = "0.18", default-features = false }
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_NetworkManagement_NetManagement",
+    "Win32_Networking_WinSock",
+    "Win32_Security_Cryptography",
+    "Win32_Security_Cryptography_Catalog",
+    "Win32_Security_Cryptography_Sip",
+    "Win32_Security_WinTrust",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Registry",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
 [dev-dependencies]
 rcgen = "0.13"

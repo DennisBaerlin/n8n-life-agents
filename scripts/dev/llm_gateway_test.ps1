@@ -40,10 +40,6 @@ param([switch]$Verbose)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-# PS 5.1 stellt beim Pipen in ein natives Programm (docker exec -i) sonst eine BOM vor die erste Zeile -> curl
-# verwirft die erste Config-Zeile (Symptom: der x-api-key-Header fehlt). Beide Encodings BOM-frei setzen.
-$OutputEncoding = $Utf8NoBom
-[Console]::InputEncoding = $Utf8NoBom
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 
 . "$PSScriptRoot\test_n8n_state.ps1"
@@ -404,8 +400,8 @@ try {
     function Get-GwStatus([int]$Port) {
         try { return (((Invoke-InC @('curl', '-s', "http://127.0.0.1:$Port/__llm_status")).Output -join '') | ConvertFrom-Json) } catch { return $null }
     }
-    # PowerShell 7 (CI) macht aus ISO-Zeitstempeln in ConvertFrom-Json ein [datetime], "$x" ergibt dann ein Kultur-Datum
-    # ("12/01/2026 00:00:00"); PS 5.1 laesst den Text stehen. Vergleich darum immer in der ISO-Form des Gateways.
+    # ConvertFrom-Json macht aus ISO-Zeitstempeln ein [datetime], "$x" ergibt dann ein Kultur-Datum
+    # ("12/01/2026 00:00:00"). Vergleich darum immer in der ISO-Form des Gateways.
     function ConvertTo-IsoUtc($v) {
         if ($v -is [datetime]) { return $v.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [System.Globalization.CultureInfo]::InvariantCulture) }
         return "$v"

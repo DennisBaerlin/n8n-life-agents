@@ -353,9 +353,7 @@ Check 'Karten-Laien-Test: kurze Kartentexte ohne interne Begriffe (Ratchet je Ke
     $bul = @(Get-CardTextFindings "Eins ist klar. Zwei ist klar.`n• Rat: höchstens 100 € im Depot und sonst nichts weiter, auch nicht mehr als das, was du sonst noch hast`n• Verlust: 50 €`nDrei ist klar." 'de')
     if ($bul.Count) { "Selbsttest: •-Zeilen zaehlen als Satz/Zeichen: $($bul -join '; ')" }
     $keys = @{}
-    # Wildcard-Pfad + -Recurse liefert unter PS 5.1 nicht rekursiv -> je Paket-Ordner (wie der Corpus unten)
-    $src = @(Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory | ForEach-Object {
-            Get-ChildItem (Join-Path $_.FullName 'build') -Recurse -File -Filter '*.ps1' -ErrorAction SilentlyContinue } | Where-Object {
+    $src = @(Get-ChildItem (Join-Path $RepoRoot 'packages\*\build') -Recurse -File -Filter '*.ps1' -ErrorAction SilentlyContinue | Where-Object {
             [System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom) -match 'New-Hitl(Summary|Line|Note)' }) +
         @(Get-ChildItem (Join-Path $RepoRoot 'packages\*\db\migrations\R__fn_*.sql') | Where-Object {
             $s = [System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom); $s -match 'card_lines' -or $s -match "'kind',\s*'note'" })

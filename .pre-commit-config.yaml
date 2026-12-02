@@ -4,7 +4,7 @@
 #   Run manually:    prek run --all-files
 # Our domain linters live as `local` system hooks below (same commands as CI). The remote
 # hooks are the recognizable OSS-standard layer. EOL is governed by .gitattributes, so no
-# mixed-line-ending hook here. Mutating hygiene hooks deliberately skip *.ps1 (UTF-8-BOM/LF,
+# mixed-line-ending hook here. Mutating hygiene hooks deliberately skip *.ps1 (LF,
 # owned by the ps-lint hook below) and packages/*/workflows/ (generated — only via build.ps1).
 
 minimum_pre_commit_version: "3.0.0"
@@ -546,14 +546,6 @@ repos:
         pass_filenames: false
         files: ^scripts/(lib/(judge_card_text|judge_prompt)|conversation_test|dev/judge_card_text_test)\.ps1$
 
-      - id: http-json-test
-        priority: 10
-        name: http_json_test (API answers without charset are read as UTF-8, no mojibake; local listener, no API call)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/http_json_test.ps1
-        pass_filenames: false
-        files: ^scripts/(lib/http_json|judge_eval|monitor_probe|dev/http_json_test)\.ps1$
-
       - id: standin-lint
         priority: 10
         # read-ok: docs -- docs/site/public/ ist erzeugt, der Lint ueberspringt public/.
@@ -778,13 +770,21 @@ repos:
         pass_filenames: false
         files: ^scripts/(ps_glue_lint|dev/ps_glue_lint_test|lib/test_common)\.ps1$
 
-      - id: ps51-env-test
+      - id: ps-edition-lint
         priority: 10
-        name: ps51_env_test (Windows PowerShell 5.1 started behind a pwsh parent finds its autoload commands again - git push from pwsh; no Docker)
+        # ls-files-ok: listet getrackte Dateien, der Filter trifft dieselben Typen (Liste im Kopf von scripts/ps_edition_lint.ps1).
+        name: ps_edition_lint (a start or mention of the old shell edition, a missing #Requires -Version 7.6, or an edition switch turn it red; pwsh and marked patterns stay green; no Docker)
         language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ps51_env_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ps_edition_lint.ps1
+        files: \.(ps1|psm1|sh|cmd|bat|js|mjs|cjs|rs|ya?ml|md|sql|toml|psd1)$|(^|/)\.(editorconfig|gitattributes|gitignore)$|(^|/)(settings(\.local)?|launch|tauri\.conf[^/]*)\.json$
+
+      - id: ps-edition-lint-test
+        priority: 10
+        name: ps_edition_lint_test (an old-edition start, a missing #Requires 7.6 and an edition switch turn ps_edition_lint red; pwsh, tool names and marked patterns stay green; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ps_edition_lint_test.ps1
         pass_filenames: false
-        files: ^scripts/(lib/ps51_env|dev/ps51_env_test)\.ps1$
+        files: ^scripts/(ps_edition_lint|dev/ps_edition_lint_test|lib/test_common)\.ps1$
 
       - id: seed-reconcile-lint
         priority: 10
@@ -812,7 +812,7 @@ repos:
 
       - id: secret-stdin-lint
         priority: 10
-        name: secret_stdin_lint (no password or token goes to a program through a PowerShell pipe - it appends a newline and, in 5.1, a BOM; PowerShell parser)
+        name: secret_stdin_lint (no password or token goes to a program through a PowerShell pipe - it appends a line ending; PowerShell parser)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/secret_stdin_lint.ps1
         # ls-files-ok: das Skript prueft alle getrackten .ps1; der Filter \.ps1$ loest bei jeder geaenderten .ps1 aus, Loeschungen deckt der CI-Lauf mit --all-files
@@ -931,7 +931,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/run_watched_test.ps1
         pass_filenames: false
-        files: ^scripts/(lib/(session_status|native_process)|dev/run_watched(_test)?)\.ps1$
+        files: ^scripts/(lib/session_status|dev/run_watched(_test)?)\.ps1$
 
       - id: skill-ref-lint
         priority: 10
@@ -1019,7 +1019,7 @@ repos:
         files: ^scripts/(ci_download|lib/ci_retry|dev/ci_download_test)\.ps1$
       - id: ui-text-review-stamp-test
         priority: 10
-        name: ui_text_review_stamp_test (a push that changes user texts needs a lay-review stamp - forged stamps, open findings, stale report, rebuild keeps the old report, same fingerprint under PowerShell 5.1 and 7; throwaway repo, no network)
+        name: ui_text_review_stamp_test (a push that changes user texts needs a lay-review stamp - forged stamps, open findings, stale report, rebuild keeps the old report, same fingerprint in preview and stamp; throwaway repo, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ui_text_review_stamp_test.ps1
         pass_filenames: false
@@ -1113,7 +1113,14 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/pwsh_traps_test.ps1
         pass_filenames: false
-        files: ^scripts/(dev/pwsh_traps_test|lib/(gate_timing|session_watch|git_sandbox|native_process))\.ps1$
+        files: ^scripts/(dev/pwsh_traps_test|lib/(gate_timing|session_watch|git_sandbox|native_process|test_common))\.ps1$
+      - id: devenv-test
+        priority: 10
+        name: devenv_test (setup_dev_env 5b - a pwsh freshly installed by setup.cmd is in the saved PATH but not yet in the running process; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/devenv_test.ps1
+        pass_filenames: false
+        files: ^scripts/(lib/devenv|dev/devenv_test)\.ps1$
       - id: docker-cleanup-test
         priority: 10
         name: docker_cleanup_test (docker_cleanup selects only own stopped containers, anonymous volumes, own dangling images; against a logging docker stand-in WhatIf calls no rm, -Apply does; no Docker)
@@ -1187,25 +1194,32 @@ repos:
         files: ^(packages/[^/]+/db/.*|packages/[^/]+/manifest\.json|provisioning/lib/apply_schema\.sh|scripts/(dev/schema_upgrade_test\.ps1|build/schema_upgrade_allowlist\.json|lib/test_common\.ps1))$
         stages: [manual]
 
-      # Der Workflow-Bau laeuft noch in Windows PowerShell 5.1 (`entry: powershell`); Grund: scripts/hook_path_lint.ps1, Regel (F).
       - id: capabilities-catalog
         priority: 10
         name: build.ps1 -VerifyCatalog -VerifyWorkflows (capabilities catalog drift; a generated workflow JSON that differs from a fresh build)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build.ps1 -VerifyCatalog -VerifyWorkflows
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build/build.ps1 -VerifyCatalog -VerifyWorkflows
         pass_filenames: false
         # Stufe manual: im Branch-Lauf nur, wenn eine Eingabe des Baus (oder ein generiertes JSON, Routing-Case) geaendert ist. Reine
         # Loeschungen sieht der Filter nicht; sie faengt der volle Lauf (CI mit --all-files).
-        files: ^(packages/|scripts/(build/|lib/(dotenv|next_step_marker|choices_marker|ordinal|ps51_env)\.ps1)|tests/agent/)
+        files: ^(packages/|scripts/(build/|lib/(dotenv|next_step_marker|choices_marker|ordinal)\.ps1)|tests/agent/)
         stages: [manual]
 
       - id: workflow-drift-test
         priority: 10
         name: workflow_drift_test (a hand-edited, orphaned, missing or id-less workflow JSON turns -VerifyWorkflows red; throwaway repo, no Docker)
         language: system
-        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/workflow_drift_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/workflow_drift_test.ps1
         pass_filenames: false
         files: ^scripts/(build/build\.ps1|build/lib/(workflow_lifecycle|catalog)\.ps1|dev/workflow_drift_test\.ps1|lib/(git_sandbox|ordinal)\.ps1|gen_fn_catalog\.ps1)$
+
+      - id: js-json-escape-test
+        priority: 10
+        name: js_json_escape_test (JSON written into a JS text never carries a raw quote, angle bracket or ampersand from a value; the build calls ConvertTo-Json only through ConvertTo-JsJson; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/js_json_escape_test.ps1
+        pass_filenames: false
+        files: ^(scripts/(build/|dev/js_json_escape_test\.ps1)|packages/[^/]+/build/)
 
       - id: fn-catalog
         priority: 10

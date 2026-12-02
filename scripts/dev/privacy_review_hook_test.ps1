@@ -72,21 +72,17 @@ function Assert-True([string]$Name, [bool]$Ok) {
 # Ruft privacy_outgoing.ps1 als eigenen Prozess; liefert Exit-Code und Hash.
 function Invoke-Outgoing([string[]]$ScriptArgs = @(), [hashtable]$Environment = @{}) {
     foreach ($k in $Environment.Keys) { Set-Item "Env:$k" $Environment[$k] }
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try {
         $out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $outgoing @ScriptArgs)
         $code = $LASTEXITCODE
     } finally {
-        $ErrorActionPreference = $prev
         foreach ($k in $Environment.Keys) { Set-Item "Env:$k" $null }
     }
     @{ code = $code; hash = [string](@($out | Where-Object { $_ -match '^[0-9a-f]{64}$' }) | Select-Object -Last 1) }
 }
 # Setzt einen Stempel direkt, mit denselben Feldern wie das Stempel-Skript (dessen Pruefungen von Baum und Lint haben unten eigene Faelle).
 function Add-Stamp([string[]]$ScriptArgs) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $line = [string](@(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $outgoing @ScriptArgs -Manifest) | Where-Object { $_ -match '^\{' } | Select-Object -Last 1) }
-    finally { $ErrorActionPreference = $prev }
+    $line = [string](@(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $outgoing @ScriptArgs -Manifest) | Where-Object { $_ -match '^\{' } | Select-Object -Last 1)
     if (-not $line) { throw 'kein Hash' }
     $m = $line | ConvertFrom-Json
     New-Item -ItemType Directory -Force $stampDir | Out-Null
@@ -289,9 +285,7 @@ Write-SandboxFile '.local\privacy_denylist.txt' $savedList
 Write-Host 'Stempel-Skript:'
 if (Test-Path $stampDir) { Remove-Item $stampDir -Recurse -Force }
 function Invoke-Stamp([string[]]$ScriptArgs = @()) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $sandbox 'scripts\privacy_review_stamp.ps1') @ScriptArgs *> $null; return $LASTEXITCODE }
-    finally { $ErrorActionPreference = $prev }
+    & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $sandbox 'scripts\privacy_review_stamp.ps1') @ScriptArgs *> $null; return $LASTEXITCODE
 }
 function Assert-Stamp([string]$Name, [bool]$ExpectStamp, [string[]]$ScriptArgs = @()) {
     if (Test-Path $stampDir) { Remove-Item $stampDir -Recurse -Force }
@@ -384,15 +378,13 @@ if (-not $prek) {
     Write-Host '  [skip] prek nicht gefunden -> kein echter pre-push-Hook' -ForegroundColor DarkGray
 } else {
     function Invoke-SandboxPush([string[]]$PushArgs) {
-        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { & git -C $sandbox -c user.name=Test -c user.email=test@example.com @('push', '-q') @PushArgs *> $null; return $LASTEXITCODE } finally { $ErrorActionPreference = $prev }
+        & git -C $sandbox -c user.name=Test -c user.email=test@example.com @('push', '-q') @PushArgs *> $null; return $LASTEXITCODE
     }
     Write-SandboxFile '.pre-commit-config.yaml' ("repos:`n  - repo: local`n    hooks:`n      - id: stamp`n        name: stamp`n        language: system`n" +
         "        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/privacy_outgoing.ps1 -Check`n        pass_filenames: false`n        always_run: true`n        stages: [pre-push]`n")
     Invoke-SandboxGit @('checkout', '-q', 'main')
     # Die Konfig bleibt ungetrackt (kein Commit noetig); das Remote kennt den Stand von main bis hierher.
-    $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { & $prek -C $sandbox install --hook-type pre-push *> $null } finally { $ErrorActionPreference = $prevEap }
+    & $prek -C $sandbox install --hook-type pre-push *> $null
     Assert-True 'echter Hook verdrahtet' (Test-Path (Join-Path $sandbox '.git\hooks\pre-push'))
     if (Test-Path $stampDir) { Remove-Item $stampDir -Recurse -Force }
     New-SandboxCommit 'pin-commit'

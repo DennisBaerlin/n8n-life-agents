@@ -42,8 +42,7 @@ if ($Wortlaut -match '[\r\n]') { Write-Host 'FEHLER: -Wortlaut einzeilig angeben
 if ($Art -eq 'sprintende') {
     if ($Ref -notin @('docker', 'app-dateien', 'github')) { Write-Host "FEHLER: sprintende braucht -Ref docker, app-dateien oder github (die Quelle, die nicht lesbar ist)." -ForegroundColor Red; exit 1 }
 } elseif ($Art -ne 'decke') {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $hash = (& git -C $MainRoot rev-parse --verify --quiet "$Ref^{commit}" 2>$null) } finally { $ErrorActionPreference = $prev }
+    $hash = (& git -C $MainRoot rev-parse --verify --quiet "$Ref^{commit}" 2>$null)
     if (-not $hash) { Write-Host "FEHLER: '$Ref' ist kein Commit im Repo." -ForegroundColor Red; exit 1 }
     $Ref = ([string]$hash).Trim()
 } elseif ($Ref -notmatch '^[^#]+#.+$') {

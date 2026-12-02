@@ -24,8 +24,7 @@ $LocaleText = '[a-z_]+\.app\.'
 $ManifestText = 'app_screens'
 
 function Invoke-Git([string[]]$GitArgs) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { & git -C $RepoDir @GitArgs 2>$null } finally { $ErrorActionPreference = $prev }
+    & git -C $RepoDir @GitArgs 2>$null
 }
 
 if (-not $MainRoot) {

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.estate.cron_remind_case_tasks -> Build-EstateCronRemindCaseTasks. Dot-gesourct von build.ps1.
 # Taeglicher Fristen-Reminder des Ereignisfalls. No-op ohne offenen Fall; faellige/ueberfaellige
 # offene Tasks (3-Tage-Vorlauf) als eine aggregierte Karte an den Owner, mit est:-Buttons fuer die

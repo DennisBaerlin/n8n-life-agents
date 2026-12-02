@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.monitor -> Build-AgentMonitor. Dot-gesourct von build.ps1.
 # Watchdog des generischen Trigger-Monitorings.
 # Clone-and-Trim von agent.finance_advisor (Panel/Plan-Tools raus, Trigger-CRUD rein); keine

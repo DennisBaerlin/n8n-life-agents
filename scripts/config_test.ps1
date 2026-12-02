@@ -107,7 +107,7 @@ $casesSql  = [System.IO.File]::ReadAllText($casesPath, $Utf8NoBom)
 $m = [regex]::Match($casesSql, 'lifeagents\.cron_cases'',\s*\$cases\$(.*?)\$cases\$', 'Singleline')
 if (-not $m.Success) { Fail "Fallliste tests/util/util_cron_cases.sql: keine `$cases`$-Marker gefunden" }
 else {
-    $cases = ConvertFrom-Json -InputObject $m.Groups[1].Value   # -InputObject: PS 5.1 liefert sonst das Array als EIN Element
+    $cases = @(ConvertFrom-Json -InputObject $m.Groups[1].Value)
     if ($cases.Count -lt 10) { Fail "Fallliste: nur $($cases.Count) Faelle gelesen" }
     foreach ($c in $cases) {
         $got = Test-CronExpression ([string]$c.cron)
@@ -238,7 +238,6 @@ foreach ($pkgDir in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory))
         }
         foreach ($n in @($wf.nodes)) {
             $ptxt = ConvertTo-Json -InputObject $n.parameters -Depth 40 -Compress
-            $ptxt = $ptxt -replace '\\u0027', "'"
             foreach ($rm in [regex]::Matches($ptxt, $refRx)) {
                 $refCount++
                 $src = $rm.Groups[1].Value; $key = $rm.Groups[2].Value
@@ -267,7 +266,7 @@ foreach ($pkgDir in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory))
             if ($n.type -eq 'n8n-nodes-base.httpRequest' -and [string]$n.parameters.url -like '*/v1/messages*') {
                 $httpCount++
                 if ([string]$n.parameters.url -like '*api.anthropic.com*') { Fail "${where}: Anthropic-HTTP-Knoten '$($n.name)' umgeht den LLM-Gateway (url direkt auf api.anthropic.com) — New-AnthropicMessagesNode nutzen" }
-                $body = ([string]$n.parameters.jsonBody) -replace '\\u0027', "'"
+                $body = [string]$n.parameters.jsonBody
                 if ($body -match "model:\s*['""]") { Fail "${where}: Anthropic-HTTP-Knoten '$($n.name)' traegt ein Modell-Literal — Modell per New-AnthropicMessagesNode -ConfigModelKey zur Laufzeit lesen" }
                 elseif ($body -notmatch '\.json\.model\.') { Fail "${where}: Anthropic-HTTP-Knoten '$($n.name)' liest kein Modell aus einem Config-Knoten" }
             }
@@ -296,8 +295,7 @@ Write-Host "  (4) $refCount Modell-Bezuege + $httpCount Anthropic-HTTP-Knoten ge
 # Der Bau liest die JSON (New-ModelSelectorBundle verdrahtet Eingang selector_index-1 bei numberInputs = Anzahl der
 # Chat-Modelle), die DB-CHECKs sehen sie erst beim Seed -> hier dieselben Regeln VOR dem Commit.
 $aiPath = Join-Path $RepoRoot 'packages\core\seed\ai_models.json'
-# Klammer + ForEach-Object sind noetig (PS-5.1-Quirk): ConvertFrom-Json reicht das Array sonst als EIN Objekt weiter.
-$ai = @(([System.IO.File]::ReadAllText($aiPath, $Utf8NoBom) | ConvertFrom-Json) | ForEach-Object { $_ })
+$ai = @([System.IO.File]::ReadAllText($aiPath, $Utf8NoBom) | ConvertFrom-Json)
 $aiKeys = @{}
 foreach ($r in $ai) {
     $mk = [string]$r.model_key

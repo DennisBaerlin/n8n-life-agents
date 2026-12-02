@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # fn-Katalog-Generator.
 #
 # Parst die packages/*/db/migrations/R__fn_*.sql (Header-Kommentar + CREATE FUNCTION-Signaturen + direkt

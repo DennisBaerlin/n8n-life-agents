@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.finance.cron_remind_interest -> Build-CronRemindInterest. Dot-gesourct von build.ps1.
 # Deterministisch, kein LLM: Schedule -> fn_interest_due_open -> Loop -> auto-buchen ODER HITL "Zinsgutschrift buchen?".
 # Eigener Cron: Zins ist eine zweite Due-Quelle (account_interest_rates), eigene

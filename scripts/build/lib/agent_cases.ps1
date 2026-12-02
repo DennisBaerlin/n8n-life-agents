@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # =====================================================================================================
 # agent_cases.ps1 — findet die Agent-Test-Case-Dateien aller Pakete (keine Datei-Liste je Paket)
 #
@@ -38,8 +38,7 @@ function Test-CaseHasKey([object]$Case, [string]$Key) {
 
 # Get-SuiteCases -Path <...\x_cases.json> -> alle Faelle einer Suite (Objekte mit id): die Datei selbst plus ihre Teil-Dateien
 # x_cases_<teil>.json im selben Ordner (Haupt-Datei zuerst, Teile nach Namen). Eine id in zwei Dateien wirft: die Treiber
-# melden je id, das Judge-Bundle ueberschriebe sonst still einen Fall. Erst zuweisen, dann filtern: ConvertFrom-Json emittiert
-# das Array in PS 5.1 als ein Pipeline-Objekt (ein Where-Object dahinter saehe nur ein Item).
+# melden je id, das Judge-Bundle ueberschriebe sonst still einen Fall.
 function Get-SuiteCases {
     param([Parameter(Mandatory)][string]$Path)
     $u8 = New-Object System.Text.UTF8Encoding($false)
@@ -62,7 +61,7 @@ function Get-SuiteCases {
 
 # Select-SuiteCases -Cases <Get-SuiteCases> -Id <ids> -> genau die genannten Faelle in der Reihenfolge der Fall-Datei (nicht der -Id-Liste),
 # ohne Id alle. Eine unbekannte Id wirft mit allen fehlenden Namen, damit ein bezahlter Lauf vor dem ersten Fall abbricht. Komma-Strings
-# werden geteilt: powershell.exe -File (z. B. aus Bash) liefert "a,b" als ein Element.
+# werden geteilt: pwsh -File (z. B. aus Bash) liefert "a,b" als ein Element.
 function Select-SuiteCases {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Cases, [string[]]$Id)
     $want = @($Id | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)

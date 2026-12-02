@@ -49,7 +49,7 @@ function Get-RatchetKeyId([string]$Key) {
 function Get-RatchetLeaves([string]$Json) {
     $leaves = @{}
     if (-not $Json -or -not $Json.Trim()) { return $leaves }
-    # Ein Wurzel-Array kaeme bei ConvertFrom-Json in PS 5.1 aufgerollt an; als Eigenschaft eingepackt bleibt es eine Liste.
+    # Ein Wurzel-Array zaehlt ConvertFrom-Json auf (ein Einzelelement kaeme als Skalar); als Eigenschaft eingepackt bleibt es eine Liste.
     $obj = ConvertFrom-Json ('{"root":' + $Json + '}')
     Add-RatchetLeaves $obj.root '' $leaves
     return $leaves

@@ -75,14 +75,8 @@ function Invoke-Rule([string]$Label, [string[]]$GrepArgs) {
 Invoke-Rule 'Satz ueber den Betreiber in einem Prompt' (@('-i', $promptRegex, '--') + $promptPaths + $generated)
 Invoke-Rule 'Herkunftsmarke' (@($markerRegex, '--', '.') + $generated)
 Invoke-Rule 'Live-Befund mit Betrag' (@($amountRegex, '--', '.') + $generated)
-# Muster als Datei (-f): PS 5.1 reicht Argumente mit Anfuehrungszeichen verstuemmelt an git weiter, die Regel waere dort stumm.
-$patternFile = [System.IO.Path]::GetTempFileName()
-try {
-    [System.IO.File]::WriteAllText($patternFile, $notesRegex + "`n", [System.Text.UTF8Encoding]::new($false))
-    Invoke-Rule 'Testnotiz nennt den Betrieb (live)' (@('-i', '-f', $patternFile, '--', ':(glob)tests/**/*.json'))
-    [System.IO.File]::WriteAllText($patternFile, $datedRegex + "`n", [System.Text.UTF8Encoding]::new($false))
-    Invoke-Rule 'Live-Wort mit Datum' (@('-f', $patternFile, '--', '.') + $generated + @(':(exclude)scripts/comment_lint.ps1', ':(exclude)scripts/dev/comment_lint_test.ps1'))
-} finally { Remove-Item -LiteralPath $patternFile -Force -ErrorAction SilentlyContinue }
+Invoke-Rule 'Testnotiz nennt den Betrieb (live)' (@('-i', '-e', $notesRegex, '--', ':(glob)tests/**/*.json'))
+Invoke-Rule 'Live-Wort mit Datum' (@('-e', $datedRegex, '--', '.') + $generated + @(':(exclude)scripts/comment_lint.ps1', ':(exclude)scripts/dev/comment_lint_test.ps1'))
 # Regel (B), Folgezeile: Betrag steht eine Zeile unter dem Befund-Kommentar. git grep -A1 trennt Kontextzeilen mit "-".
 $ctx = & git -C $RepoRoot (@('grep', '-n', '-I', '-E', '-A1', $foundRegex, '--', '.') + $generated)
 if ($LASTEXITCODE -gt 1) { Fail "git grep fehlgeschlagen (Exit $LASTEXITCODE): Live-Befund mit Betrag (Folgezeile)" }

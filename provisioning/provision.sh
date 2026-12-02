@@ -99,7 +99,7 @@ TRUSTED_PROXIES="${TRUSTED_PROXIES:-}"   # Weg proxy: Adresse(n) des eigenen Rev
 
 # Versions-Pins: die eine Adresse; compose.yml, master.Dockerfile und Doku folgen (contract_lint 33, doc_lint 11b).
 PG_VERSION="${PG_VERSION:-17}"
-N8N_VERSION="${N8N_VERSION:-2.49.8}"
+N8N_VERSION="${N8N_VERSION:-2.49.9}"
 NODE_MAJOR="${NODE_MAJOR:-24}"
 
 # Feste Pfade und Namen.
@@ -500,7 +500,7 @@ main() {
     if [ -n "${INSTALL_ENV_FILE:-}" ] && env_has_key "$INSTALL_ENV_FILE" PACKAGES_SELECTED; then
       env_remove_key "$INSTALL_ENV_FILE" PACKAGES_SELECTED
     fi
-    # Workflows, die im Core-Pass auf noch fehlende Paket-Sub-Workflows trafen (Orchestrator), jetzt aktivieren.
+    # Workflows, die ein Deploy-Pass nicht veroeffentlichen konnte (Telegram-Trigger ohne Adresse), jetzt nachholen.
     activate_inactive_workflows
   else
     _DEPLOY_SKIPPED=1

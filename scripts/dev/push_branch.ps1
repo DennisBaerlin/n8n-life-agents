@@ -35,10 +35,9 @@ function Stop-Refused([string]$why) {
     Write-Output "VERWEIGERT: $why"; exit 2
 }
 
-# Native Aufrufe unter 'Continue': PS 5.1 macht Stderr sonst zum Abbruch, git schreibt Fortschritt nach Stderr.
+# Native Aufrufe: git schreibt Fortschritt nach stderr; stdout und stderr kommen zusammen zurueck.
 function Invoke-Native([string]$exe, [string[]]$argList) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $o = @(& $exe @argList 2>&1 | ForEach-Object { "$_" }) } finally { $ErrorActionPreference = $prev }
+    $o = @(& $exe @argList 2>&1 | ForEach-Object { "$_" })
     @{ out = $o; code = $LASTEXITCODE }
 }
 

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope). Hilfs-Datei ohne Build-* (liefert
 # 0 Builder, Muster cron.advisor_common.ps1) — die gemeinsamen Bausteine der drei read-only Paperless-Werkzeuge
 # (agent.paperless.tool_search_documents / _get_document / _ask_documents):
@@ -70,7 +70,7 @@ function New-PaperlessParseArgs {
         if ($null -ne $p.Value.default) { $e['default'] = $p.Value.default }
         $spec[$p.Name] = $e
     }
-    $specJson = ($spec | ConvertTo-Json -Compress -Depth 5)
+    $specJson = (ConvertTo-JsJson -InputObject $spec -Depth 5)
     $js = @"
 const SPEC = $specJson;
 const bad = (msg) => [{ json: { args_ok: false, hint: 'Invalid tool input: ' + msg + '. Correct the input and call the tool again.' } }];

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.finance.cron_remind_bank_end -> Build-CronRemindBankEnd. Dot-gesourct von build.ps1.
 # Deterministisch, kein LLM. Wer erinnert wird und das Merken entscheidet allein finance.fn_bank_end_claim; der Workflow
 # rendert und sendet nur. Zwei Send-Knoten, weil die callback_data des Knopfs statisch sein muss (cron_toggle_lint).

@@ -32,8 +32,7 @@ foreach ($g in $guards) {
   $global:LASTEXITCODE = 0
   try {
     [Console]::SetOut($buf)
-    # Kein 2>$null: in 5.1 macht die Umleitung jede stderr-Zeile eines nativen Aufrufs im Waechter (git, privacy_lint) unter
-    # dessen ErrorActionPreference 'Stop' zum Abbruch. stderr geht ungelesen an das Tor wie bei einem Einzelprozess.
+    # Kein 2>$null: stderr geht ungelesen an das Tor wie bei einem Einzelprozess.
     $res = (& $path -HookInput $inp | Out-String)
   } catch { $err = $_.Exception.Message } finally { [Console]::SetOut($stdout) }
   $code = $LASTEXITCODE

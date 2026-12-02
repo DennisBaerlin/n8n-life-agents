@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Build-Def fuer agent.finance (Finance-Paket). Generiert das volle agent.finance-Workflow-JSON;
 # Ziel-Datei + ID loest Save-WorkflowFile per Name aus dem State auf (Output: packages/finance/workflows/).
 $ErrorActionPreference = 'Stop'

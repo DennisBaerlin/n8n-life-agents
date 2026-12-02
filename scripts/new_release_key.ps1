@@ -65,13 +65,9 @@ if (Test-Path $keyFile) {
     throw "Es gibt schon einen Release-Schluessel ($keyFile). Ein Schluesselwechsel ist bewusst kein Ein-Befehl-Vorgang (Installationen vertrauen nur dem ersten): docs/reference/provisioning.md *Release-Signatur*."
 }
 $uid = if ($Email) { "$Name <$Email>" } else { $Name }
-# Nur der Exit-Code zaehlt. PS 5.1 macht aus umgeleitetem stderr eines Native-Tools ein ErrorRecord, das unter
-# ErrorActionPreference=Stop abbricht -- gpg schreibt beim ersten Lauf "directory '.../.gnupg' created" dorthin
-# -> fuer diesen einen Aufruf Continue.
-$prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+# Nur der Exit-Code zaehlt (gpg schreibt beim ersten Lauf "directory '.../.gnupg' created" nach stderr).
 & $gpg --batch --list-keys $uid *> $null
 $listRc = $LASTEXITCODE
-$ErrorActionPreference = $prevEap
 if ($listRc -eq 0) { throw "Im gpg-Speicher gibt es schon einen Schluessel '$uid' — anderen -Name waehlen oder den alten bewusst exportieren." }
 
 Write-Host "Erzeuge den Ed25519-Signierschluessel '$uid' ..." -ForegroundColor Cyan

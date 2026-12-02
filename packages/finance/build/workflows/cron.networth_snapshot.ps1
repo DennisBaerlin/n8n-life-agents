@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.finance.cron_networth_snapshot -> Build-CronNetworthSnapshot. Dot-gesourct von build.ps1.
 # Vermoegens-Tagesstand festhalten: deterministisch, kein LLM, kein externer Abruf, keine Nachricht.
 # Zeitplan schedule.networth_snapshot (Standard stuendlich) -> Gate (Paket aktiv AND cron_enable) -> finance.fn_record_networth_snapshot().

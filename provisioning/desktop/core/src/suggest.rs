@@ -144,15 +144,11 @@ pub fn clean_display_name(raw: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(64).collect()
 }
 
-/// Vollständiger Name des angemeldeten Nutzers (Mac `id -F`, Windows lokales Konto).
+/// Vollständiger Name des angemeldeten Nutzers (Mac `id -F`, Windows lokales Konto über `win::user_fullname`).
 pub fn user_fullname(host: &dyn Host) -> Option<String> {
     let raw = match host.os() {
         Os::Mac => out(host, "/usr/bin/id", &["-F"])?,
-        Os::Windows => out(
-            host,
-            "powershell.exe",
-            &["-NoProfile", "-NonInteractive", "-Command", "(Get-LocalUser -Name $env:USERNAME -ErrorAction SilentlyContinue).FullName"],
-        )?,
+        Os::Windows => host.win_user_fullname()?,
     };
     Some(clean_display_name(&raw)).filter(|s| !s.is_empty())
 }
@@ -162,9 +158,8 @@ pub fn user_lang(host: &dyn Host) -> Option<String> {
     let raw = match host.os() {
         // „(\n    "de-DE",\n    "en-DE"\n)“: erster Eintrag
         Os::Mac => out(host, "/usr/bin/defaults", &["read", "-g", "AppleLanguages"])?,
-        Os::Windows => {
-            out(host, "powershell.exe", &["-NoProfile", "-NonInteractive", "-Command", "(Get-UICulture).TwoLetterISOLanguageName"])?
-        }
+        // Sprache der Windows-Oberfläche als Locale-Name, z. B. „de-DE“ (`win::ui_language`).
+        Os::Windows => host.win_ui_language()?,
     };
     let first = raw.split(|c: char| !(c.is_ascii_alphabetic() || c == '-' || c == '_')).find(|t| !t.is_empty())?;
     let lang: String = first.chars().take_while(|c| c.is_ascii_alphabetic()).collect::<String>().to_ascii_lowercase();
@@ -322,5 +317,21 @@ mod tests {
         let h = FakeHost::mac().on("/usr/bin/id -F", CmdOut::ok("Erika $(rm -rf ~) #1\n"));
         assert_eq!(user_fullname(&h).as_deref(), Some("Erika rm -rf"), "nur harmlose Zeichen in die Env-Datei");
         assert_eq!(user_lang(&FakeHost::mac()), None);
+    }
+
+    #[test]
+    fn windows_user_suggestions() {
+        let mut h = FakeHost::windows();
+        assert_eq!((user_fullname(&h), user_lang(&h)), (None, None));
+        h.fullname = Some("Erika Beispiel".into());
+        h.ui_language = Some("de-DE".into());
+        assert_eq!(user_fullname(&h).as_deref(), Some("Erika Beispiel"));
+        assert_eq!(user_lang(&h).as_deref(), Some("de"));
+        h.fullname = Some("Erika \"; rm\r\n".into());
+        h.ui_language = Some("ko-KR".into());
+        assert_eq!(user_fullname(&h).as_deref(), Some("Erika rm"), "nur harmlose Zeichen in die Env-Datei");
+        assert_eq!(user_lang(&h).as_deref(), Some("ko"));
+        h.ui_language = Some("x".into());
+        assert_eq!(user_lang(&h), None);
     }
 }

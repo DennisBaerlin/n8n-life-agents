@@ -163,7 +163,7 @@ function Resolve-GuardPath([string]$Path, [string]$Base) {
 }
 
 # Kurznamen (8.3, z. B. RUNNER~1 im TEMP des CI-Runners) in die Langform: GetFullPath laesst sie stehen, git liefert die Langform,
-# ein Vergleich beider hielte denselben Ordner fuer fremd. Get-Item liefert die Langform (5.1 und 7; DirectoryInfo-Suche mit dem
+# ein Vergleich beider hielte denselben Ordner fuer fremd. Get-Item liefert die Langform (eine DirectoryInfo-Suche mit dem
 # Kurznamen findet unter 7 nichts). Der laengste existierende Anfang wird aufgeloest, der Rest bleibt wie er ist.
 function Get-GuardLongPath([string]$Path) {
     if (-not $Path -or $Path.IndexOf('~') -lt 0) { return $Path }
@@ -392,8 +392,7 @@ function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionI
     $git = {
         param([string[]]$GitArgs, [string]$Dir)
         $d = if ($Dir -and (Test-Path -LiteralPath $Dir -PathType Container)) { $Dir } else { $RepoDir }
-        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { $o = (& git -C $d @GitArgs 2>$null); if ($LASTEXITCODE -ne 0) { return $null }; return $o } finally { $ErrorActionPreference = $prev }
+        $o = (& git -C $d @GitArgs 2>$null); if ($LASTEXITCODE -ne 0) { return $null }; return $o
     }.GetNewClosure()
     $resolve = { param($rev, $dir) $h = & $git @('rev-parse', '--verify', '--quiet', "$rev^{commit}") $dir; if ($h) { ([string]$h).Trim() } }.GetNewClosure()
     $isTag = { param($name) [bool](& $git @('rev-parse', '--verify', '--quiet', "refs/tags/$name")) }.GetNewClosure()
@@ -405,14 +404,13 @@ function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionI
     }.GetNewClosure()
     $prInfo = {
         param($sel)
-        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         try {
             $a = @('pr', 'view'); if ($sel) { $a += $sel }
             $raw = (& gh @a --json 'baseRefName,headRefOid,files' 2>$null) -join "`n"
             if ($LASTEXITCODE -ne 0 -or -not $raw) { return $null }
             $j = $raw | ConvertFrom-Json
             return @{ Base = [string]$j.baseRefName; HeadOid = [string]$j.headRefOid; Files = @($j.files | ForEach-Object { [string]$_.path }) }
-        } catch { return $null } finally { $ErrorActionPreference = $prev }
+        } catch { return $null }
     }.GetNewClosure()
     # R1 und R13 fragen dieselbe PR-Info: einmal je Auswahl, nicht zweimal gh.
     $prMemo = @{}; $prInfoRaw = $prInfo
@@ -420,8 +418,7 @@ function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionI
     $contained = {
         param($hash, $dir)
         $d = if ($dir -and (Test-Path -LiteralPath $dir -PathType Container)) { $dir } else { $RepoDir }
-        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { & git -C $d merge-base --is-ancestor $hash HEAD 2>$null | Out-Null; return ($LASTEXITCODE -eq 0) } finally { $ErrorActionPreference = $prev }
+        & git -C $d merge-base --is-ancestor $hash HEAD 2>$null | Out-Null; return ($LASTEXITCODE -eq 0)
     }.GetNewClosure()
     # Funktion als Verweis (wie Test-OwnerVermerk unten): im Closure sind die Funktionen dieser Datei nicht sichtbar.
     $gwr = ${function:Get-WorkflowRuns}

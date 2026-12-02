@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Workflow-Lifecycle (shared) — die eine Stelle fuer Workflow-ID-Verwaltung + File-Save.
 # Dot-gesourct von scripts/build/build.ps1. Keine API-Calls hier (Deploy = bootstrap_test_stack.ps1 / provision.sh).
 #

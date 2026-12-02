@@ -14,7 +14,7 @@
 #   post-commit (Schalter -Commit)   Abschluss eines von Hand aufgeloesten Konflikt-Merges: git ruft dann KEIN post-merge (Test:
 #                                    scripts/dev/post_merge_regenerate_test.ps1). Nur wenn HEAD ein Merge-Commit ist (zwei Eltern), sonst sofort Ende;
 #                                    geaenderte Dateien = HEAD^1..HEAD.
-# Fehlt Hugo oder scheitert ein Generator, steht das als Warnung samt Befehl zum Nachholen da: Ein Kind-Exit-Code ungleich 0 wirft in PS 5.1 nicht,
+# Fehlt Hugo oder scheitert ein Generator, steht das als Warnung samt Befehl zum Nachholen da: Ein Kind-Exit-Code ungleich 0 wirft in PowerShell nicht,
 # ohne Pruefung bliebe die Site still veraltet (sichtbar erst beim Push als site-verify rot). Ein Fehler hier bricht nie den Merge (Exit immer 0).
 # Git je Worktree nur nacheinander: Merge, Checkout und dieser Hook duerfen nicht gleichzeitig im selben Worktree laufen.
 # Usage:  .\scripts\post_merge_regenerate.ps1            # normal per Hook (post-merge)

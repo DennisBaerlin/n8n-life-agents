@@ -222,6 +222,10 @@ jobs:
           unpub="$(q 'SELECT count(*) FROM public.workflow_entity WHERE "activeVersionId" IS NULL')"
           echo "workflows: $total, unpublished: $unpub"
           [ "$total" -ge 100 ] && [ "$unpub" = 0 ] || { echo "FAIL workflows: $total (>= 100), unpublished: $unpub (0)"; exit 1; }
+          # Der Installer veroeffentlicht Aufgerufene vor Aufrufern (_wf_publish_order): n8n lehnt nie einen Versuch ab und
+          # schreibt nie "failed sub-workflow validation". Eine Zeile hier = ein Unter-Workflow fehlt oder die Reihenfolge stimmt nicht.
+          rejected="$(docker logs "$LA_PROJECT-n8n" 2>&1 | grep -c 'failed sub-workflow validation' || true)"
+          if [ "$rejected" != 0 ]; then docker logs "$LA_PROJECT-n8n" 2>&1 | grep 'failed sub-workflow validation' | head -20; echo "FAIL $rejected abgelehnte Veroeffentlichungen (Unter-Workflow nicht veroeffentlicht), erwartet 0"; exit 1; fi
           active="$(q "SELECT count(*) FROM core.package_registry WHERE status='active'")"
           [ "$active" -ge 5 ] || { echo "FAIL active packages: $active (>= 5)"; q "SELECT string_agg(package||'='||status, ',') FROM core.package_registry"; exit 1; }
           code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${LA_EDGE_PORT}/healthz" || true)"

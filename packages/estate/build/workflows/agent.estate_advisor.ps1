@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.estate_advisor -> Build-AgentEstateAdvisor. Dot-gesourct von build.ps1.
 # Schlanker Klon des agent.career_advisor-Templates (Clone-and-Trim, bewusst keine Factory;
 # scripts/build/CLAUDE.md) fuer die Advisor-Domaene Nachlass & Vorsorge. Das volle Register ist schreibbar —

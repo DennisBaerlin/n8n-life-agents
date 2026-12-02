@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.guide.cron_onboarding_nudge -> Build-CronGuideOnboardingNudge. Dot-gesourct von build.ps1.
 # Sanftes Nachfassen, wenn das Einrichten liegen bleibt — nach 3 Tagen
 # Stillstand eine Karte, nach 10 Tagen eine letzte, dann Ruhe (bis ein neues Paket Abschnitte oeffnet). Jede Karte:

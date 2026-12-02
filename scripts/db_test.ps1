@@ -186,9 +186,9 @@ if (-not $Sequential) {
                     $driverPath = "${tmpBase}_$i.sql"; $outPath = "${tmpBase}_$i.out"; $errPath = "${tmpBase}_$i.err"
                     [System.IO.File]::WriteAllLines($driverPath, (New-DbTestDriverLines -Tests $chunks[$i]))
                     # Kein ON_ERROR_STOP (s. Kopf). Redirect ueber die Shell: stdout/stderr je eigene Datei -> garantierte Zeilen-Ordnung
-                    # im stderr-Stream, kein PS-5.1-NativeCommandError-Quirk. $IsLinux gibt es in PS 5.1 nicht ($null).
+                    # im stderr-Stream.
                     $psqlCmd = "psql --no-psqlrc -P pager=off --no-align -t -q -d $($dbs[$w]) -f `"$driverPath`" >`"$outPath`" 2>`"$errPath`""
-                    # Linux: Argumente einzeln (ArgumentList, nur pwsh 7) -- .NET zerlegt den Arguments-Text nach Windows-Regeln, ein
+                    # Linux: Argumente einzeln (ArgumentList) -- .NET zerlegt den Arguments-Text nach Windows-Regeln, ein
                     # '...' um den Befehl kaeme bei sh zerstueckelt an.
                     if ($IsLinux) { $psi = New-Object System.Diagnostics.ProcessStartInfo('sh'); $psi.ArgumentList.Add('-c'); $psi.ArgumentList.Add($psqlCmd) }
                     else { $psi = New-Object System.Diagnostics.ProcessStartInfo('cmd.exe', "/c `"$psqlCmd`"") }
@@ -277,14 +277,9 @@ if (-not $Sequential) {
         )
         if (-not $Verbose) { $psqlArgs += '-q' }
 
-        # psql schreibt RAISE NOTICE/EXCEPTION auf stderr. 2>&1 wuerde unter $ErrorActionPreference='Stop'
-        # jede stderr-Zeile als terminierenden NativeCommandError werfen (PS-5.1-Quirk) -> lokal 'Continue'.
-        # Pass/Fail kommt allein aus $LASTEXITCODE (ON_ERROR_STOP=1).
-        $prevEAP = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
+        # psql schreibt RAISE NOTICE/EXCEPTION auf stderr; Pass/Fail kommt allein aus $LASTEXITCODE (ON_ERROR_STOP=1).
         $output = & psql @psqlArgs 2>&1
         $exitCode = $LASTEXITCODE
-        $ErrorActionPreference = $prevEAP
 
         if ($exitCode -eq 0) {
             $passed++

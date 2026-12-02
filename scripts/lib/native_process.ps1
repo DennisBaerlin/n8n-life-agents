@@ -7,21 +7,22 @@
 #   Windows:       Start-Process -RedirectStandardInput.
 #   Linux/macOS:   System.Diagnostics.Process; die Datei wird als Bytes in den Eingabestrom kopiert, stdout und stderr (wenn Dateien
 #                  genannt sind) nebenlaeufig als Bytes in ihre Dateien, damit ein Prozess mit viel Ausgabe nicht an vollem Puffer haengt.
-#                  Der Weg gilt nicht fuer Windows: dort stellt .NET Framework dem Eingabestrom bei UTF-8-Konsole ein BOM voran.
+#                  Unter Windows bleibt es bei Start-Process: Der Datei-Handle dort ist bewaehrt und braucht keine Kopierschleife.
 # Ohne -StdoutFile/-StderrFile erbt der Aufruf die Konsole. Test: scripts/dev/native_process_test.ps1.
 #   Invoke-NativeStdinFile -FilePath docker -ArgumentList @('build', '-') -StdinFile ctx.tar [-StdoutFile a.out] [-StderrFile a.err]
 # Rueckgabe: Exit-Code des Prozesses.
 #
 # Ein Geheimnis (Passwort, Token) geht nie per Pipe an ein Programm (Wächter: scripts/secret_stdin_lint.ps1): die Pipe haengt ein
-# Zeilenende an, und Windows PowerShell 5.1 stellt bei UTF-8-Konsole ein BOM davor. Stattdessen:
+# Zeilenende an (unter Windows CRLF), und ein Passwort mit Zeilenende ist ein anderes Passwort. Stattdessen:
 #   Invoke-NativeStdinBytes -FilePath docker -ArgumentList @('exec', '-i', $c, ...) -InputText $token [-CaptureOutput]
 #   gibt genau die UTF-8-Bytes ohne BOM und ohne Zeilenende an stdin ('' = 0 Bytes, stdin sofort zu), nie ueber eine Datei.
 #   Rueckgabe: Exit-Code; mit -CaptureOutput @{ Code; Output } (stdout- und stderr-Zeilen), sonst erbt der Aufruf die Konsole.
 #   Invoke-GpgPassphrase -Gpg <exe> -Passphrase <text> -Arguments <gpg-Argumente> [-CaptureOutput]: gpg mit Passwort ueber stdin.
 # Test: scripts/dev/secret_stdin_test.ps1.
 
-# Eine Befehlszeile nach den Regeln der Windows-C-Laufzeit: Start-Process und ProcessStartInfo.Arguments (PS 5.1 hat keine
-# ArgumentList) haengen Argumente sonst roh zusammen. Backslashes vor einem Anfuehrungszeichen zaehlen doppelt.
+# Eine Befehlszeile nach den Regeln der Windows-C-Laufzeit: Start-Process -ArgumentList haengt Argumente auch in pwsh 7.6 roh mit
+# Leerzeichen zusammen (gemessen: aus 'a b' werden zwei Argumente); ProcessStartInfo.ArgumentList braucht sie nicht.
+# Backslashes vor einem Anfuehrungszeichen zaehlen doppelt.
 function ConvertTo-NativeArgLine([string[]]$ArgumentList) {
     return (@($ArgumentList | ForEach-Object {
                 if ($_ -ne '' -and $_ -notmatch '[\s"]') { $_ }
@@ -35,7 +36,7 @@ function Invoke-NativeStdinBytes {
     $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($InputText)
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = @(Get-Command $FilePath -CommandType Application -ErrorAction Stop)[0].Source
-    $psi.Arguments = ConvertTo-NativeArgLine $ArgumentList
+    foreach ($a in $ArgumentList) { $psi.ArgumentList.Add($a) }
     $psi.UseShellExecute = $false
     # Sonst erbt das Programm den Ordner des Prozesses, den Set-Location nicht aendert.
     $psi.WorkingDirectory = (Get-Location -PSProvider FileSystem).ProviderPath
@@ -46,15 +47,9 @@ function Invoke-NativeStdinBytes {
         $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
         $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
     }
-    # .NET Framework baut den stdin-Schreiber des Kindes aus [Console]::InputEncoding und schreibt dessen BOM beim Start.
-    $prevIn = [Console]::InputEncoding
-    try {
-        try { [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }   # ohne Konsole nicht setzbar; die Pruefung darunter entscheidet
-        if ([Console]::InputEncoding.GetPreamble().Length -gt 0) { throw 'Konsolen-Kodierung laesst sich nicht ohne BOM setzen: das Geheimnis wird nicht uebergeben.' }
-        $p = [System.Diagnostics.Process]::Start($psi)
-    } finally {
-        try { [Console]::InputEncoding = $prevIn } catch { }
-    }
+    # Ohne diese Zeile nimmt .NET die Konsolen-Codepage fuer den stdin-Schreiber; bei UTF-8-Konsole kaeme das BOM-Praeambel mit.
+    $psi.StandardInputEncoding = New-Object System.Text.UTF8Encoding($false)
+    $p = [System.Diagnostics.Process]::Start($psi)
     try {
         if ($CaptureOutput) { $out = $p.StandardOutput.ReadToEndAsync(); $err = $p.StandardError.ReadToEndAsync() }
         # Schreiben darf scheitern: der Prozess hat aufgehoert zu lesen, sein Exit-Code sagt warum.

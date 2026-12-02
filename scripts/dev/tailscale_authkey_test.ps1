@@ -94,7 +94,7 @@ Write-Host ""
 Write-Host "Tailscale-Anmeldeschluessel, echter Weg — Container $prefix-tailscale, Abbild $Image"
 Write-Host ("-" * 64)
 $sock = '/var/run/docker.sock'
-# Als Datei statt per Pipe: PS 5.1 stellt nativen Programmen beim Pipen ein BOM voran (bash: "\xEF\xBB\xBFset: command not found").
+# Als Datei statt per Pipe: der Container haengt sie ein, bash liest exakt die Bytes (die Pipe haengt ein Zeilenende an).
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) "$prefix-run.sh"
 [System.IO.File]::WriteAllText($tmp, $inner.Replace("`r`n", "`n"), (New-Object System.Text.UTF8Encoding($false)))
 $args_ = @('run', '--rm', '--name', "$prefix-run", '-v', "${sock}:${sock}", '-v', "$((Resolve-Path $RepoRoot).Path):/repo:ro",

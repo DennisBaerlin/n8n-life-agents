@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.orchestrator.main_route -> Build-AgentOrchestrator. Dot-gesourct von build.ps1.
 # Zentraler Telegram-Eingang (einziger Webhook): deterministische Pre-Router vor dem LLM, danach der Orchestrator-Agent.
 #
@@ -348,7 +348,7 @@ function Build-AgentOrchestrator {
     # Chunks <= PACK_BUDGET, praefixt (n/N) -> N Items -> Telegram-Send laeuft per-Item (N sequenzielle Sends).
     # PACK_BUDGET + Transform + Index-Format spiegeln Build-ComposedCatalog (scripts/build/lib/catalog.ps1):
     # der Build-Assert sichert Block/Index <= PACK_BUDGET -> jeder Chunk per Konstruktion < 4096. Bullet via
-    # fromCharCode (kein Emoji/Nicht-ASCII-Literal im .ps1 -> PS-5.1-Encoding-Falle).
+    # fromCharCode (kein Emoji/Nicht-ASCII-Literal im .ps1: die Datei bleibt in jedem Editor und Terminal lesbar).
     # Die Uebersicht kommt je Sprache aus core.help_catalog (Sender-Sprache, sonst en); die zwei
     # Rahmen-Texte (nicht verfuegbar, Index-Zeile) liefert derselbe Load-Node als t-Map mit.
     $helpLoadSql = "SELECT (SELECT h.content FROM core.help_catalog h WHERE h.lang IN ((`$1::jsonb)->>'lang', 'en') ORDER BY (h.lang = (`$1::jsonb)->>'lang') DESC LIMIT 1) AS content, core.fn_ui_texts((`$1::jsonb)->>'lang', $(Get-UiKeysSql @('core.help.unavailable', 'core.help.index'))) AS t;"
@@ -602,7 +602,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     # Antwort-Knoepfe (Relay final choice): der Text des Beraters geht hier mit den Knoepfen raus, keine weitere Karte in diesem Lauf.
     $RF = "(`$('Relay final').isExecuted ? `$('Relay final').first().json : {})"
     $planAgentMap = [ordered]@{}; foreach ($a in $AdvisorPlanStepList) { $planAgentMap[[string]$a.Domain] = [string]$a.Agent }
-    $planAgentJs = '(' + (ConvertTo-Json -Compress -InputObject $planAgentMap) + ')'   # Plan-Knopf: Domain -> Berater
+    $planAgentJs = '(' + (ConvertTo-JsJson -InputObject $planAgentMap) + ')'   # Plan-Knopf: Domain -> Berater
     $nSendDue = Build-CallWorkflow 'Send due prompt' @(1910, 120) (Resolve-Id 'core.sub_send_chat_prompt') 'core.sub_send_chat_prompt' ([ordered]@{
         chat_id         = "={{ $chatAnyJs }}"
         replied         = "={{ String(!`$('Relay final').isExecuted || `$('Relay final').first().json.has_text === true || `$('Relay final').first().json.silent === true) }}"

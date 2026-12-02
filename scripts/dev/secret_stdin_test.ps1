@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.6
 # secret_stdin_test.ps1 -- ein Geheimnis erreicht das Programm mit genau seinen Bytes (Invoke-NativeStdinBytes, scripts/lib/native_process.ps1).
-# Eine Pipe (`$wert | & programm`) haengt ein Zeilenende an, und Windows PowerShell 5.1 stellt bei UTF-8-Konsole ein BOM davor: ein so
-# erzeugter gpg-Schluessel bekommt ein Passwort, das niemand tippen kann. Der Lauf erzwingt die UTF-8-Konsole mit BOM und prueft:
+# Eine Pipe (`$wert | & programm`) haengt ein Zeilenende an (unter Windows CRLF): ein so erzeugter gpg-Schluessel bekommt ein Passwort,
+# das niemand tippen kann. Der Lauf erzwingt die UTF-8-Konsole mit BOM und prueft:
 #   (A) Bytes, Exit-Code, Ausgabe, Argumente des Helfers; Gegenprobe, dass die Pipe die Bytes veraendert (sonst prueft der Test nichts),
 #   (B) gpg mit Wegwerf-GNUPGHOME: Schluessel mit und ohne Passwort erzeugen und unterschreiben (die Aufrufe von new_release_key.ps1
 #       und sign_release.ps1),
@@ -47,7 +47,7 @@ try {
         $code = Invoke-NativeStdinBytes -FilePath $shell -ArgumentList $childArgs -InputText $case[1]
         Check ($code -eq 0 -and (Read-Hex $echoFile) -ceq (ConvertTo-Hex $u8.GetBytes([string]$case[1]))) "stdin = genau die Bytes: $($case[0]) (angekommen $(Read-Hex $echoFile))"
     }
-    Check ([Console]::InputEncoding.GetPreamble().Length -eq 3) 'Konsolen-Kodierung ist nach dem Aufruf wieder wie vorher'
+    Check ([Console]::InputEncoding.GetPreamble().Length -eq 3) 'die Konsolen-Kodierung (UTF-8 mit BOM) bleibt unberuehrt und das BOM kommt trotzdem nicht an'
 
     $argsFile = Join-Path $dir 'args.txt'
     $argChild = Join-Path $dir 'args.ps1'
@@ -78,7 +78,7 @@ try {
     $gpgHome = Join-Path $dir 'g'
     New-Item -ItemType Directory -Path $gpgHome -Force | Out-Null
     $homeArg = @('--homedir', (ConvertTo-MsysPath $gpgHome))
-    function Stop-Agent { $p = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; & $gpgconf @homeArg --kill gpg-agent *> $null; $ErrorActionPreference = $p }
+    function Stop-Agent { & $gpgconf @homeArg --kill gpg-agent *> $null }
     $probe = Join-Path $dir 'probe.txt'
     [System.IO.File]::WriteAllText($probe, "Probe`n", $u8)
     function Invoke-Sign([string]$Uid, [string]$Passphrase) {

@@ -40,8 +40,7 @@ $cache = Join-Path $mainRoot '.local\release_ready_cache.json'
 $refreshLock = Join-Path $mainRoot '.local\release_ready_refresh.lock'
 
 function Invoke-Git([string[]]$GitArgs) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $o = (& git -C $repo @GitArgs 2>$null); if ($LASTEXITCODE -ne 0) { return $null }; return $o } finally { $ErrorActionPreference = $prev }
+    $o = (& git -C $repo @GitArgs 2>$null); if ($LASTEXITCODE -ne 0) { return $null }; return $o
 }
 
 # Rueckgabe: @{ Decided; Ready; Line; Reasons }.
@@ -86,9 +85,7 @@ function Get-CurrentPushReady {
     $exe = (Get-Process -Id $PID).Path
     $stamped = {
         param($name)
-        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { & $exe -NoProfile -ExecutionPolicy Bypass -File $outgoing -Check -Ref $name -Remote origin -DestRef $name *> $null; return ($LASTEXITCODE -eq 0) }
-        finally { $ErrorActionPreference = $prev }
+        & $exe -NoProfile -ExecutionPolicy Bypass -File $outgoing -Check -Ref $name -Remote origin -DestRef $name *> $null; return ($LASTEXITCODE -eq 0)
     }.GetNewClosure()
     return @(Get-PushReadyLines $branches $unknown $stamped)
 }

@@ -56,7 +56,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 Set-Location $RepoRoot
-# Ueber powershell.exe -File kommt eine Liste als ein String an ("a,b,c") -> aufteilen (Muster mock_route_test -WriteTools).
+# Ueber pwsh -File kommt eine Liste als ein String an ("a,b,c") -> aufteilen (Muster mock_route_test -WriteTools).
 $Suites = @($Suites | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 . (Join-Path $RepoRoot 'scripts\lib\test_stack.ps1')
@@ -206,7 +206,7 @@ function Invoke-Gate {
     $log = Join-Path $env:TEMP "free_gate_$($env:N8NTEST_CONTAINER)_$Name.log"
     Write-Host ("==> {0,-12} {1}" -f $Name, $Script) -ForegroundColor Cyan
     $start = Get-Date
-    $prevEAP = $ErrorActionPreference; $ErrorActionPreference = 'Continue'   # native stderr der Suiten nicht als Abbruch werten
+    $prevEAP = $ErrorActionPreference; $ErrorActionPreference = 'Continue'   # die Suiten laufen im selben Prozess und erben das: ein Fehler in einer Suite bricht den Sammellauf nicht ab
     # In der CI zusaetzlich ins Job-Protokoll: GitHub stempelt jede Zeile mit der Uhrzeit, daraus kommt die Dauer je Fall
     # (Grundlage fuer die Fall-Teile <suite>_<n>). Lokal nur die Datei, die Konsole bleibt die Zusammenfassung.
     try {
@@ -214,7 +214,7 @@ function Invoke-Gate {
         else { & (Join-Path $RepoRoot $Script) @Params *> $log }
         $code = $LASTEXITCODE
     }
-    # Ohne -Encoding: der Anhang nimmt dieselbe Standard-Kodierung wie `*>` (5.1 UTF-16, pwsh UTF-8); gemischt waere der Grund unlesbar.
+    # Ohne -Encoding: der Anhang nimmt dieselbe Standard-Kodierung wie `*>` (UTF-8); gemischt waere der Grund unlesbar.
     catch { $_ | Out-File -FilePath $log -Append; $code = 99 }
     finally { $ErrorActionPreference = $prevEAP }
     if ($null -eq $code) { $code = 0 }
@@ -286,7 +286,7 @@ if ($Parallel) {
     foreach ($spec in @(@{ C = $env:N8NTEST_CONTAINER; P = $env:N8NTEST_PORT; K = $ranges[0]; S = $GroupA; R = [bool]$Reset }, @{ C = $b; P = $bPort; K = $ranges[1]; S = $GroupB; R = $true })) {
         $res = Join-Path $env:TEMP "free_gates_$($spec.C)_results.json"; Remove-Item $res -Force -ErrorAction SilentlyContinue
         $out = Join-Path $env:TEMP "free_gates_$($spec.C)_child.log"
-        # PS 5.1 Start-Process verbindet -ArgumentList ungequotet mit Leerzeichen -> Pfade selbst quoten (TEMP/Repo mit Leerzeichen).
+        # Start-Process verbindet -ArgumentList ungequotet mit Leerzeichen (auch in pwsh) -> Pfade selbst quoten (TEMP/Repo mit Leerzeichen).
         $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"", '-Child', '-Suites', ($spec.S -join ','), '-ResultFile', "`"$res`"")
         if ($spec.R) { $argv += '-Reset' }; if ($Cold) { $argv += '-Cold' }
         $prevC = $env:N8NTEST_CONTAINER; $prevP = $env:N8NTEST_PORT; $prevK = $env:N8NTEST_STACK_PORTS
@@ -302,8 +302,6 @@ if ($Parallel) {
     foreach ($c in $children) {
         $c.Proc.WaitForExit()
         if (Test-Path $c.Result) {
-            # PS 5.1: ConvertFrom-Json gibt ein JSON-Array als ein Objekt in die Pipeline -> erst zuweisen, dann iterieren
-            # (sonst landete das ganze Array als ein Ergebnis und rote Suiten zaehlten nicht).
             $parsed = [System.IO.File]::ReadAllText($c.Result, (New-Object System.Text.UTF8Encoding($false))) | ConvertFrom-Json
             foreach ($r in $parsed) { $results.Add($r) }
         } else {

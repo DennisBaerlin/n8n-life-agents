@@ -132,7 +132,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<Tray> {
 }
 
 /// Hält das Menü aktuell: Status-Zeile „läuft“ oder „Docker ist aus“, Sprache wie zuletzt im Fragebogen gewählt.
-/// Die Systemsprache nur einmal lesen (unter Windows ein PowerShell-Aufruf), die gemerkte Wahl jede Minute.
+/// Die Systemsprache nur einmal lesen, die gemerkte Wahl jede Minute.
 fn watch_status(tray: Tray) {
     std::thread::spawn(move || {
         let system = lang::system(&RealHost);

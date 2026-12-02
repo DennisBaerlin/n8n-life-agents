@@ -72,10 +72,8 @@ function Assert-Hook([string]$Name, [bool]$ExpectPin, [string]$Command) {
 }
 function Invoke-Guard([string[]]$ScriptArgs = @(), [hashtable]$Environment = @{}) {
     foreach ($k in $Environment.Keys) { Set-Item "Env:$k" $Environment[$k] }
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try { $null = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $guard @ScriptArgs); return $LASTEXITCODE }
     finally {
-        $ErrorActionPreference = $prev
         foreach ($k in $Environment.Keys) { Set-Item "Env:$k" $null }
     }
 }

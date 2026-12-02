@@ -225,10 +225,10 @@ if ($mode -eq 'cold') {
         Start-Stack
         # `stack up` legt nur die Grund-Dienste an; n8n, Gateway, Tunnel legt sonst die Installation an. Die Liste schrieb
         # test_stack_seed.ps1 -Import; angelegt wird nur, was nach `stack up` fehlt (nie anchor/master: ihre Neuanlage risse den Pod
-        # bzw. diesen docker exec ab), im master mit demselben Compose-Aufruf wie dort (lib/runtime.sh _rt_compose).
+        # bzw. diesen docker exec ab), im master mit demselben Aufruf wie der Kern (lib/runtime.sh rt_stack_up: bis zu dreimal bei kurzem Pull-Fehler).
         $have = @((Invoke-Native docker @('ps', '-a', '--filter', "label=com.docker.compose.project=$($Names.Project)", '--format', '{{.Label "com.docker.compose.service"}}')).Output | Where-Object { $_ })
         $svcs = @([System.IO.File]::ReadAllLines($seedList) | Where-Object { $_ -match '^[a-z0-9_-]+$' -and $_ -notin $have })
-        $sh = 'set -e; . /opt/lifeagents/provisioning/lib/common.sh; . /opt/lifeagents/provisioning/lib/runtime.sh; COMPOSE_PROFILES="$(_rt_all_profiles)" _rt_compose up -d --no-deps ' + ($svcs -join ' ')
+        $sh = 'set -e; . /opt/lifeagents/provisioning/lib/common.sh; . /opt/lifeagents/provisioning/lib/runtime.sh; COMPOSE_PROFILES="$(_rt_all_profiles)" rt_stack_up --no-deps ' + ($svcs -join ' ')
         if ($svcs.Count) {
             $r = Invoke-Native docker @('exec', $Names.Master, 'bash', '-c', $sh)
             if ($r.Code -ne 0) { throw "Dienste des Pakets liessen sich nicht anlegen: $($r.Output -join "`n")" }

@@ -62,9 +62,7 @@ try {
     Assert-That (-not ($raw[0] -eq 0xEF -and $raw[1] -eq 0xBB)) 'State-Datei ohne BOM'
 } finally {
     $env:N8NTEST_CONTAINER = $savedContainer
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     & git -C $main worktree remove --force $wt *> $null
-    $ErrorActionPreference = $prev
     Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue
 }
 Write-Host "n8ntest_state_file_test: $failed Fehler."

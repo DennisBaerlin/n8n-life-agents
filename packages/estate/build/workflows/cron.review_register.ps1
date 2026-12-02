@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+﻿#Requires -Version 7.6
 # Definition agent.estate.cron_review_register -> Build-EstateCronReviewRegister. Dot-gesourct von build.ps1.
 # Monatlicher Jahres-Review des Vorsorge-Registers. Ruft core.fn_advisor_review_evaluate('estate',
 # NULL, '{}') -> die generische Core-Advisor-Engine dispatcht auf estate.fn_advisor_review (Registry

@@ -41,13 +41,14 @@ if ($Fingerprint) {
 }
 if ($Shard -notmatch '^([1-9][0-9]*)/([1-9][0-9]*)$' -or [int]$Matches[1] -gt [int]$Matches[2]) { throw "Shard '$Shard' ungueltig (k/n mit 1 <= k <= n)." }
 $k = [int]$Matches[1]; $n = [int]$Matches[2]
-# Sekunden je Haken auf dem Windows-Runner, gemessen (`- duration:` aus prek -v, alle sechs Teile des ci-Laufs 46456473395);
+# Sekunden je Haken auf dem Windows-Runner, gemessen (`- duration:` aus prek -v, alle sechs Teile des ci-Laufs 46456473395;
+# workflow-drift-test und hook-filter-lint-test aus dem ci-Lauf 46763402447);
 # Haken unter 5 s zaehlen 2. Nur fuer die Verteilung: eine falsche Zahl macht die Teile ungleich, nie unvollstaendig. Die echte
 # Dauer meldet job-budget; zum Nachmessen die `- duration:`-Zeilen der prek-part-Protokolle eines gruenen Laufs uebernehmen.
 $Weight = @{
-    'privacy-review-hook-test' = 272; 'workflow-drift-test' = 168; 'ps-lint' = 112; 'privacy-lint-test' = 104
+    'privacy-review-hook-test' = 272; 'workflow-drift-test' = 120; 'ps-lint' = 112; 'privacy-lint-test' = 104
     'release-pin-guard-test' = 84; 'main-push-guard-test' = 83; 'ui-text-review-stamp-test' = 80; 'sqlfluff-lint' = 80; 'shellcheck' = 80
-    'standin-lint-test' = 60; 'owner-window-hook-test' = 59; 'app-window-hook-test' = 45; 'size-lint-test' = 42; 'hook-path-lint' = 42
+    'standin-lint-test' = 60; 'owner-window-hook-test' = 59; 'hook-filter-lint-test' = 49; 'app-window-hook-test' = 45; 'size-lint-test' = 42; 'hook-path-lint' = 42
     'backup-migration-lint-test' = 40; 'core-literal-lint' = 38; 'lead-guard-hook-test' = 37; 'layout-lint' = 37; 'threshold-literal-lint-test' = 31
     'hook-filter-lint' = 30; 'push-branch-test' = 29; 'case-abort-test' = 29; 'substrate-reservation-test' = 28; 'config-fallback-lint-test' = 26
     'capabilities-catalog' = 25; 'run-watched-test' = 24; 'skill-ref-lint-test' = 23; 'ui-literal-lint-test' = 22; 'session-hook-test' = 22
@@ -55,12 +56,12 @@ $Weight = @{
     'release-images-test' = 16; 'ci-prek-shard-test' = 16; 'worktree-audit-test' = 15; 'session-status-hook-test' = 15; 'privacy-lint' = 15
     'post-merge-regenerate-test' = 15; 'docker-cleanup-test' = 15; 'contract-lint' = 15; 'ps-glue-lint-test' = 14; 'pre-push-check-test' = 14
     'derived-input-lint-test' = 14; 'config-fallback-lint' = 14; 'version-pin-lint-test' = 13; 'reset-dev-guard-test' = 13; 'release-notes-check-test' = 13
-    'ps51-env-test' = 13; 'lage-test' = 12; 'secret-stdin-test' = 11; 'locale-lint' = 10; 'dbtest-reuse-test' = 10; 'git-sandbox-test' = 9
+    'lage-test' = 12; 'secret-stdin-test' = 11; 'locale-lint' = 10; 'dbtest-reuse-test' = 10; 'git-sandbox-test' = 9
     'gate-wiring-lint-test' = 9; 'workflow-lint' = 8; 'doc-lint' = 8; 'comment-lint-test' = 8; 'secret-stdin-lint' = 7; 'ps-glue-lint' = 7
     'mock-lint' = 7; 'cron-toggle-lint-test' = 7; 'session-watch-test' = 6; 'role-test-lint' = 6; 'prop-test-lint-test' = 6; 'date-placeholder-test' = 6
     'config-catalog' = 6; 'test-stack-test' = 5; 'layout-lint-test' = 5; 'cron-toggle-lint' = 5
     # Noch ohne CI-Messung: Schaetzwerte, beim naechsten Nachmessen ersetzen.
-    'guard-gate-test' = 130; 'container-lock-test' = 30; 'ci-download-lint-test' = 20; 'ci-download-test' = 5; 'hook-filter-lint-test' = 45
+    'guard-gate-test' = 130; 'container-lock-test' = 30; 'ci-download-lint-test' = 20; 'ci-download-test' = 5; 'ps-edition-lint-test' = 20; 'ps-edition-lint' = 10
 }
 # Sprachen, fuer die prek keine Umgebung baut.
 $NoEnvLanguages = @('system', 'script', 'pygrep', 'fail', 'docker', 'docker_image', 'docker-image')
@@ -75,7 +76,6 @@ function Get-StageHooks([string]$Stage) {
         if ($LASTEXITCODE -ne 0) { throw "prek list ($Stage) Exit $LASTEXITCODE" }
         $out
     }
-    # Erst zuweisen: PS 5.1 gibt ein JSON-Array aus ConvertFrom-Json sonst als ein einziges Objekt weiter.
     $hooks = ($json -join "`n") | ConvertFrom-Json
     $seen = @{}
     foreach ($h in $hooks) {

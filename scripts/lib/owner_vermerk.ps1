@@ -9,8 +9,7 @@
 $script:OwnerVermerkArten = @('abnahme', 'decke', 'push', 'merge-ungeprueft', 'sprintende')
 
 function Get-OwnerMainRoot([string]$From) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $common = (& git -C $From rev-parse --path-format=absolute --git-common-dir 2>$null) } finally { $ErrorActionPreference = $prev }
+    $common = (& git -C $From rev-parse --path-format=absolute --git-common-dir 2>$null)
     if (-not $common) { return $null }
     return (Split-Path -Parent ([string]$common).Trim())
 }

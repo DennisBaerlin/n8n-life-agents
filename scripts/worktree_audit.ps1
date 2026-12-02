@@ -21,9 +21,7 @@ $harmless = @('docs/site/.hugo_build.lock', '.claude/plans/leitung-stand.md', '.
 # Ausgabezeilen eines git-Aufrufs; $null = git ist gescheitert (die Tatsache ist unbekannt). --no-optional-locks: auch
 # `git status` schreibt sonst den Index neu.
 function Get-GitLines([string]$Dir, [string[]]$GitArgs) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $out = @(& git --no-optional-locks -C $Dir -c core.quotepath=false @GitArgs 2>$null); $code = $LASTEXITCODE }
-    finally { $ErrorActionPreference = $prev }
+    $out = @(& git --no-optional-locks -C $Dir -c core.quotepath=false @GitArgs 2>$null); $code = $LASTEXITCODE
     if ($code -ne 0) { return $null }
     return , $out
 }

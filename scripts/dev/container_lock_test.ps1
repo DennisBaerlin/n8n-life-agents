@@ -91,12 +91,12 @@ try {
 
     Write-Host 'Interaktives Terminal (nur pruefen, nicht sperren):'
     Assert-True 'ohne -File/-Command: interaktiv' (Test-TestInteractiveHost @('pwsh.dll'))
-    Assert-True '-NoProfile allein: interaktiv' (Test-TestInteractiveHost @('powershell.exe', '-NoProfile'))
+    Assert-True '-NoProfile allein: interaktiv' (Test-TestInteractiveHost @('powershell.exe', '-NoProfile'))  # ps-edition: muster
     Assert-True 'Terminal der Desktop-App (-NoProfile -NoExit -Command): interaktiv' (Test-TestInteractiveHost @('pwsh.exe', '-NoProfile', '-NoExit', '-Command', 'x'))
     Assert-True '-noe -c (Kurzform): interaktiv' (Test-TestInteractiveHost @('pwsh.dll', '-noe', '-c', 'x'))
     Assert-True '-NoExit mit -NonInteractive: nicht interaktiv' (-not (Test-TestInteractiveHost @('pwsh.dll', '-NoExit', '-NonInteractive', '-Command', 'x')))
     foreach ($a in @(@('pwsh.dll', '-NoProfile', '-File', 'x.ps1'), @('pwsh.dll', '-c', 'x'), @('pwsh.dll', '-NonInteractive', '-Command', 'x'),
-                     @('powershell.exe', '-ExecutionPolicy', 'Bypass', '-f', 'x.ps1'), @('pwsh.dll', '-EncodedCommand', 'eA=='), @('pwsh.dll', '-Comm', 'x'))) {
+                     @('powershell.exe', '-ExecutionPolicy', 'Bypass', '-f', 'x.ps1'), @('pwsh.dll', '-EncodedCommand', 'eA=='), @('pwsh.dll', '-Comm', 'x'))) {  # ps-edition: muster
         Assert-True "$($a[1..($a.Count-1)] -join ' '): nicht interaktiv" (-not (Test-TestInteractiveHost $a))
     }
 

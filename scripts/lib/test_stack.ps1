@@ -218,8 +218,8 @@ function ConvertFrom-TestStackLabelResult([int]$Code, [string[]]$Output, [string
 . (Join-Path $PSScriptRoot 'test_common.ps1')
 . (Join-Path $PSScriptRoot 'native_process.ps1')
 
-# Invoke-TestStackProcess -- langer Docker-Aufruf mit stdin aus einer Datei (byte-genau: der Bau-Kontext ist ein Tar; Pipe aus
-# PS 5.1 kodiert nach $OutputEncoding um, Start-Process liest die Datei unter Linux als Text, Grund in native_process.ps1) und
+# Invoke-TestStackProcess -- langer Docker-Aufruf mit stdin aus einer Datei (byte-genau: der Bau-Kontext ist ein Tar; eine Pipe kodiert
+# nach $OutputEncoding um und haengt ein Zeilenende an, Start-Process liest die Datei unter Linux als Text, Grund in native_process.ps1) und
 # stdout/stderr in <LogBase>.out/.err.
 function Invoke-TestStackProcess([string[]]$DockerArgs, [string]$StdinFile, [string]$LogBase) {
     $code = Invoke-NativeStdinFile -FilePath docker -ArgumentList $DockerArgs -StdinFile $StdinFile -StdoutFile "$LogBase.out" -StderrFile "$LogBase.err"

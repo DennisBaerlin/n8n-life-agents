@@ -43,7 +43,7 @@ function Assert-Kurse([string]$Name, $Fx, $Cfg) {
     if ("$v" -ne '3/2') { Fail "${Name}: Wechselkurse/Waehrungen der Sicherung: '$v' statt 3/2" }
 }
 function Fresh {
-    # Der laufende PowerShell-Host, nicht powershell.exe: das gibt es unter Linux nicht (dort pwsh).
+    # Der laufende PowerShell-Host: unter Linux gibt es keinen Windows-Programmnamen, dort heisst er pwsh.
     $r = Invoke-Native (Get-Process -Id $PID).Path @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'bootstrap_test_stack.ps1'), '-Reset')
     if ($r.Code -ne 0) { throw "bootstrap_test_stack.ps1 -Reset scheiterte: $(@($r.Output)[-5..-1] -join ' | ')" }
     $r = Invoke-Native docker @('exec', $Master, 'sh', '-c', 'rm -rf /opt/rt /tmp/rt && mkdir -p /opt/rt /tmp/rt && chmod 0700 /tmp/rt')
@@ -97,7 +97,6 @@ try {
         & git -C $RepoRoot archive --format=tar -o $tar $AgainstRef provisioning packages
         if ($LASTEXITCODE -ne 0) { throw "git archive $AgainstRef scheiterte" }
         [void](Invoke-Native docker @('cp', $tar, "${Master}:/tmp/rt/old.tar"))
-        # sed-Ausdruck ohne doppelte Anfuehrungszeichen: PowerShell 5.1 zerlegt sie beim Aufruf von docker (sed: unterminated s).
         $r = Invoke-Native docker @('exec', $Master, 'sh', '-c', 'rm -rf /opt/rt_old && mkdir -p /opt/rt_old && tar -xf /tmp/rt/old.tar -C /opt/rt_old && sed s,@@LIBDIR@@,/opt/rt_old, /opt/rt_old/provisioning/templates/lifeagents.tpl > /opt/rt_old/lifeagents && chmod 0700 /opt/rt_old/lifeagents')
         if ($r.Code -ne 0) { throw "alter Baum im master: $($r.Output -join ' | ')" }
         foreach ($f in 'rt.nla.enc', 'rt.key') { [void](Invoke-Native docker @('cp', (Join-Path $Local $f), "${Master}:/tmp/rt/$f")) }

@@ -1,8 +1,7 @@
 # PSScriptAnalyzer settings for scripts/**/*.ps1 and packages/*/build/**/*.ps1 — used by scripts/ps_lint.ps1
 # (prek hook `ps-lint` + CI). Every excluded rule carries a one-line reason.
 # Severity is Error+Warning only (Information rules are stylistic noise for our dev-tooling scripts).
-# Kept on (high value): PSUseBOMForUnicodeEncodedFile — enforces our UTF-8-BOM convention for *.ps1,
-# plus all other correctness rules.
+# Everything not excluded below stays on (correctness rules).
 @{
     Severity = @('Error', 'Warning')
 
@@ -12,14 +11,14 @@
         # exactly this as the legitimate Write-Host exception.)
         'PSAvoidUsingWriteHost'
 
-        # Both naming rules stay off because they fundamentally conflict with this repo's build
-        # convention "the constructor function name mirrors its n8n workflow/tool name" (scripts/build):
-        #   PSUseApprovedVerbs — the build system uses Build-<Workflow> for every workflow/tool/cron
-        #     constructor. "Build" (and "Deploy") were added to the approved-verb Lifecycle group in
-        #     PowerShell 6.0; PSSA only flags them here because the gate host is Windows PowerShell 5.1,
-        #     whose Get-Verb predates that addition (verify: `Get-Verb Build` is empty on 5.1, present on 7+).
-        #     Only Build-* and one Sort-* helper use unapproved verbs.
-        #   PSUseSingularNouns — the mirror convention legitimately yields plural nouns where the
+        # Scripts are UTF-8 with or without BOM (pwsh reads both; see .claude/rules/powershell.md).
+        'PSUseBOMForUnicodeEncodedFile'
+
+        # Naming rules stay off.
+        #   PSUseApprovedVerbs — twelve internal helpers in test and build scripts use short verbs (Run-Case, Fmt-DateJs, Has-Answer,
+        #     Web-Ok, Remote-Has, Sort-Ordinal ...); renaming them touches every call site and gains nothing (no exported cmdlets).
+        #   PSUseSingularNouns — conflicts with this repo's build convention "the constructor function name mirrors its n8n
+        #     workflow/tool name" (scripts/build): the mirror convention legitimately yields plural nouns where the
         #     workflow/tool name is plural (cron.refresh_fx_rates, reconcile_accounts, set_household_facts,
         #     import_stage_rows, monitor_check_triggers). Singularizing those would diverge the function
         #     from its workflow file. The generic collection helpers (Get-ToolCall, Get-StringValue, ...)

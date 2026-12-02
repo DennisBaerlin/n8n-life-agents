@@ -62,7 +62,7 @@ Ausgabesprache zentral in `packages/core/contexts/global_instructions.md` *Langu
 
 ## Versionen & Deploy-Modell
 
-n8n 2.49.8 · PostgreSQL 17. Der getrackte Baum ist die Source of Truth, keine Instanz ist Sync-Ziel: Dev/Test = ephemerer Docker-Verbund, Dev-Instanz (`/reset-dev`) stillgelegt, Prod per `lifeagents update` (`scripts/CLAUDE.md` *Deploy-Modell*). Modellwechsel = Manifest-Wert oder `lifeagents config set model` (`packages/core/CLAUDE.md` *Zentral-Config*).
+n8n 2.49.9 · PostgreSQL 17. Der getrackte Baum ist die Source of Truth, keine Instanz ist Sync-Ziel: Dev/Test = ephemerer Docker-Verbund, Dev-Instanz (`/reset-dev`) stillgelegt, Prod per `lifeagents update` (`scripts/CLAUDE.md` *Deploy-Modell*). Modellwechsel = Manifest-Wert oder `lifeagents config set model` (`packages/core/CLAUDE.md` *Zentral-Config*).
 
 ## Credentials & Privacy
 

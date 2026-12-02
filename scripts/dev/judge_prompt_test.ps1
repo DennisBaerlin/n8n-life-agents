@@ -44,6 +44,9 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $tmp 'tests\agent') -Force | Out-Null
     $entry = [ordered]@{ id = 's6-r08'; name = 'x'; task = 'Buche'; expected_behavior = 'bucht'; card_decision = 'approved'; actual_output = 'Gebucht.' }
     Write-JudgeBundle -Entries @($entry) -RepoRoot $tmp | Out-Null
+    $msg = Clear-JudgeBundle -RepoRoot $tmp 6>&1 | Out-String
+    Check ($msg -match '1 ' -and (Test-Path (Join-Path $tmp '.local/judge_bundle_vorher.json')) -and [System.IO.File]::ReadAllText((Join-Path $tmp 'tests\agent\judge_bundle.json')).Trim() -eq '[]') 'Buendel leeren: alter Stand gesichert und gemeldet'
+    Write-JudgeBundle -Entries @($entry) -RepoRoot $tmp | Out-Null
     $bundle = [System.IO.File]::ReadAllText((Join-Path $tmp 'tests\agent\judge_bundle.json'), (New-Object System.Text.UTF8Encoding($false))) | ConvertFrom-Json
     Check ((Get-JudgeCardDecision @($bundle)[0]) -eq 'approved') 'Bundle-Datei: card_decision approved ueberlebt Schreiben und Lesen'
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
@@ -53,6 +56,16 @@ $conv = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\conversation_tes
 Check ($conv.Contains("card_decision = `$(if (`$rd.card_decision -eq 'angenommen') { 'approved' } else { 'declined' })")) 'conversation_test schreibt card_decision je Bundle-Eintrag'
 $je = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\judge_eval.ps1'), (New-Object System.Text.UTF8Encoding($false)))
 Check ($je -match 'lib\\judge_prompt\.ps1' -and $je -match 'Get-JudgeSystemText \(Get-JudgeCardDecision \$Entry\)' -and $je -notmatch '\$SystemText = ') 'judge_eval nutzt Get-JudgeSystemText je Eintrag'
+
+# Karten-Entscheid im E2E-Lauf: approved nur, wenn in diesem Lauf wirklich eine Karte bestaetigt wurde.
+foreach ($x in @(@(1, $true, 'approved'), @(0, $true, 'declined'), @(1, $false, 'declined'))) {
+    $script:LastGateResult = @{ count = $x[0]; approved = $x[1] }
+    Check ((Get-ResolvedCardDecision) -eq $x[2]) "Karten-Entscheid: $($x[0]) Karte(n), bestaetigt=$($x[1]) -> $($x[2])"
+}
+$st = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\dev\test_n8n_state.ps1'), (New-Object System.Text.UTF8Encoding($false)))
+Check ($st.Contains('$script:LastGateResult = @{ count = $resumed.Count; approved = $Approve }')) 'Wait-ExecResolvingGates merkt sich die bestaetigten Karten'
+$e2 = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\e2e_test.ps1'), (New-Object System.Text.UTF8Encoding($false)))
+Check ($e2.Contains('card_decision = $cardDecision') -and $e2.Contains('$cardDecision = Get-ResolvedCardDecision')) 'e2e_test schreibt den Karten-Entscheid ins Buendel'
 
 # Lese-Rueckgaben im Buendel: was der Agent aus der Datenbank las, steht im User-Text (sonst wertet der Bewerter es als erfunden).
 $withReads = [pscustomobject]@{ task = 'x'; read_tools = 'postgres_select'; read_tool_outputs = 'postgres_select: {"balance":123.45}' }
@@ -77,6 +90,12 @@ $many = [ordered]@{ postgres_select = @(1..10 | ForEach-Object { @{ startTime = 
 $cap = (Get-ReadToolOutput ($many | ConvertTo-Json -Depth 10 | ConvertFrom-Json) -PerCall 1000 -Total 1500)
 Check ($cap.Length -lt 1500 + 100 -and $cap -match 'weitere Aufrufe gekuerzt') 'Gesamtdeckel: Rest wird als gekuerzt gemeldet'
 Check ((Get-ReadToolOutput ('{ "Guide Agent": [ { "startTime": 1 } ] }' | ConvertFrom-Json)) -eq '') 'ohne Lese-Aufruf leer'
+# n8n gibt je Ergebnis-Zeile ein Element zurueck; nur das erste gelesen hielt der Bewerter einen belegten Wert fuer erfunden.
+$rows = '{ "postgres_select": [ { "startTime": 1, "data": { "ai_tool": [ [ { "json": { "name": "Rate", "day": 9 } }, { "json": { "name": "Strom", "day": null } }, { "json": { "name": "Gehalt", "day": 27 } } ] ] } } ] }' | ConvertFrom-Json
+Check ((Get-ReadToolOutput $rows) -ceq 'postgres_select: [{"name":"Rate","day":9},{"name":"Strom","day":null},{"name":"Gehalt","day":27}]') 'mehrere Ergebnis-Zeilen: alle im Buendel'
+Check ((Get-ReadToolOutput ('{ "postgres_select": [ { "startTime": 1, "data": { "ai_tool": [ [ { "json": { "n": 1 } } ] ] } } ] }' | ConvertFrom-Json)) -ceq 'postgres_select: {"n":1}') 'eine Ergebnis-Zeile: Form unveraendert'
+$deep = '{ "json": { "a": { "b": { "c": { "d": { "e": { "f": 27 } } } } } } }'
+Check ((Get-ReadToolOutput ("{ `"postgres_select`": [ { `"startTime`": 1, `"data`": { `"ai_tool`": [ [ $deep, $deep ] ] } } ] }" | ConvertFrom-Json) 3>$null).Contains('"f":27')) 'mehrere Zeilen: so tief wie eine einzelne'
 # Das Berater-Gesamtbild (finance.fn_advisor_snapshot) ist mit den Routing-Fixtures rund 15 000 Zeichen lang, emergency_reserve steht
 # am Ende; abgeschnitten hielt der Bewerter dessen fertige Betraege (month_options) fuer selbst gerechnet.
 $snap = [ordered]@{ load_context = @(@{ startTime = 1; data = @{ ai_tool = @(,@(@{ json = @{ ctx = ('c' * 2500) } })) } })

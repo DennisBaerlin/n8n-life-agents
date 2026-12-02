@@ -153,6 +153,7 @@ $obSeed = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c',
 if ($obSeed.Code -ne 0) { throw "Onboarding-Seed (Core-first-Gate) fehlgeschlagen: $(($obSeed.Output | Where-Object { $_ }) -join ' ')" }
 
 $passed = 0; $failed = 0; $judgeBundle = @()
+Clear-JudgeBundle -RepoRoot $RepoRoot
 $completed = $false
 
 try {
@@ -194,6 +195,7 @@ try {
         # Execution zum Terminalstatus treiben, jedes Gate approven.
         $ex = Wait-ExecResolvingGates -WfId $FinanceWfId -AfterId $base -Approve $true -Container $Container -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY -TimeoutSec $caseTimeout
         if (-not $ex) { Write-Host "    [FAIL] Keine agent.finance-Execution gefunden (Timeout $caseTimeout s)." -ForegroundColor Red; $failed++; continue }
+        $cardDecision = Get-ResolvedCardDecision   # sofort lesen: der naechste Wait-Aufruf ueberschreibt ihn
         Write-Host "    Execution: id=$($ex.id)  status=$($ex.status)"
         if ($ex.status -eq 'waiting') { Stop-Exec $ex.id }   # sollte nach Approve nicht passieren
 
@@ -251,7 +253,7 @@ try {
             $judgeBundle += [ordered]@{
                 id = $tc.id; name = $tc.name; task = $tc.task
                 expected_behavior = $tc.expected_behavior; expected_tool = $tc.expected_tool
-                det_pass = ($actual -eq $exp -and $strictOk)
+                det_pass = ($actual -eq $exp -and $strictOk); card_decision = $cardDecision
                 actual_tool = $(if ($wCalls.Count) { $wCalls[0].tool } else { $null })
                 actual_tool_input = (@($wCalls | ForEach-Object { $_.input }) -join "`n")
                 actual_tool_output = (Get-ReadToolOutput $rd -Write -PerCall 12000 -Total 24000)
@@ -289,7 +291,6 @@ Write-Host ""
 Write-Host ("-" * 64)
 $color = if ($failed -eq 0) { 'Green' } else { 'Red' }
 Write-Host "$passed/$($cases.Count) E2E-Tests bestanden, $failed fehlgeschlagen." -ForegroundColor $color
-# Nur mit Rubrik-Faellen: ein E2E-Lauf ohne expected_behavior laesst das Bundle eines vorigen n8n_test-Laufs stehen.
 if ($judgeBundle.Count -gt 0) { Write-JudgeBundle -Entries $judgeBundle -RepoRoot $RepoRoot -Suite "e2e_test-$([System.IO.Path]::GetFileNameWithoutExtension($CasesFile))" }
 Write-LlmCostReport -Usage (Get-LlmUsage -Container $Container -AfterCursor $llmCursor) -Label 'e2e_test' -RepoRoot $RepoRoot
 Write-Host ""

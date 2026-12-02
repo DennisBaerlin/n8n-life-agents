@@ -530,6 +530,14 @@ repos:
         pass_filenames: false
         files: ^scripts/(lib/judge_prompt|judge_eval|conversation_test|n8n_test|dev/judge_prompt_test|dev/test_n8n_state)\.ps1$
 
+      - id: router-history-test
+        priority: 10
+        name: router_history_test (the orchestrator suite fills the memory of the agents, hands the judge the real tool input and skips quarantined cases)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/router_history_test.ps1
+        pass_filenames: false
+        files: ^(packages/[^/]+/(build/workflows/|manifest\.json$)|tests/agent/(core/(orch_cases|router_compare_cases)[^/]*|finance/finance_cases_handover)\.json$|scripts/(lib/(router_history|next_step_marker|choices_marker)|dev/router_history_test|build/lib/agent_routing|orch_test|e2e_test)\.ps1$)
+
       - id: lay-metrics-test
         priority: 10
         name: lay_metrics_test (each lay rule - one question, short text, choices as buttons, nothing twice, nothing to memorise - turns the measurement red; no Docker)

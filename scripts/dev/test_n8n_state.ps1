@@ -883,8 +883,21 @@ function Get-TestPersonaFact {
     return (@($q.Output | ForEach-Object { "$_".Trim() }) | Select-Object -First 1)
 }
 
-# Judge-Bundle schreiben (tests/agent/judge_bundle.json, transient = der letzte Lauf von n8n_test, orch_test oder e2e_test mit Rubrik-Faellen) —
+# Judge-Bundle schreiben (tests/agent/judge_bundle.json, transient = der letzte Lauf; e2e_test leert es vorher mit Clear-JudgeBundle) —
 # die eine Adresse fuer Pfad + Format, die judge_eval.ps1 liest.
+# Ein Lauf = ein Buendel: sonst bewertet judge_eval nach einem Lauf ohne Rubrik-Faelle oder einem Abbruch den vorigen noch einmal. Ein
+# bezahlter, noch nicht bewerteter Stand bleibt in .local liegen.
+function Clear-JudgeBundle([string]$RepoRoot) {
+    $path = Join-Path $RepoRoot 'tests\agent\judge_bundle.json'
+    $old = if (Test-Path -LiteralPath $path) { @([System.IO.File]::ReadAllText($path) | ConvertFrom-Json) } else { @() }
+    if ($old.Count -gt 0) {
+        $keep = Join-Path $RepoRoot '.local/judge_bundle_vorher.json'
+        [void](New-Item -ItemType Directory -Path (Split-Path $keep) -Force)
+        Copy-Item -LiteralPath $path -Destination $keep -Force
+        Write-Host "  Altes Judge-Buendel geleert: $($old.Count) Eintrag/Eintraege, gesichert in $keep" -ForegroundColor Yellow
+    }
+    Write-JudgeBundle -Entries @() -RepoRoot $RepoRoot
+}
 function Write-JudgeBundle {
     param([Parameter(Mandatory)][AllowEmptyCollection()][array]$Entries, [Parameter(Mandatory)][string]$RepoRoot, [string]$Suite)
     $bundlePath = Join-Path $RepoRoot 'tests\agent\judge_bundle.json'
@@ -1130,6 +1143,10 @@ function Test-ExpectedRoute {
     return ($Routed.Count -eq 0)
 }
 
+# card_decision des letzten Wait-ExecResolvingGates: 'approved' nur, wenn darin mindestens eine Karte bestaetigt wurde.
+$script:LastGateResult = @{ count = 0; approved = $false }
+function Get-ResolvedCardDecision { if ($script:LastGateResult.approved -and $script:LastGateResult.count -gt 0) { 'approved' } else { 'declined' } }
+
 # Die zentrale Real-Path-Mechanik: auf die neue Ziel-Execution (id > $AfterId) warten und sie zum
 # Terminalstatus treiben, indem jedes auftauchende HITL-Gate (sendMessage mit inline_keyboard) ueber
 # die abgefangene, signierte Resume-URL mit der gewuenschten Entscheidung aufgeloest wird:
@@ -1172,6 +1189,7 @@ function Wait-ExecResolvingGates {
             if ($gid -le $AfterId -or $resumed.ContainsKey($gid)) { continue }
             try { Invoke-HitlResume -Url $url | Out-Null; $resumed[$gid] = $true } catch { }
         }
+        $script:LastGateResult = @{ count = $resumed.Count; approved = $Approve }
 
         if ($cand -and $cand.status -ne 'running' -and $cand.status -ne 'new' -and $cand.status -ne 'waiting') {
             return Invoke-RestMethod -Uri "$BridgeUrl/api/v1/executions/$($cand.id)?includeData=true" -Headers $headers -Method Get
@@ -1378,9 +1396,10 @@ function Get-ReadToolOutput([object]$RunData, [int]$PerCall = 40000, [int]$Total
     foreach ($p in $RunData.PSObject.Properties) {
         if ((Test-IsWriteTool $p.Name) -ne [bool]$Write) { continue }
         foreach ($r in @($p.Value)) {
-            $j = $null; try { $j = $r.data.ai_tool[0][0].json } catch { }
-            if ($null -eq $j) { continue }
-            $txt = ($j | ConvertTo-Json -Depth 6 -Compress)
+            # Ein Element je Ergebnis-Zeile (postgres_select): alle, sonst fehlt dem Bewerter die entscheidende.
+            $j = @(); try { $j = @($r.data.ai_tool[0] | ForEach-Object { $_.json } | Where-Object { $null -ne $_ }) } catch { }
+            if ($j.Count -eq 0) { continue }
+            $txt = if ($j.Count -eq 1) { ConvertTo-Json -InputObject $j[0] -Depth 6 -Compress } else { ConvertTo-Json -InputObject $j -Depth 7 -Compress }
             if ($txt.Length -gt $PerCall) { $txt = $txt.Substring(0, $PerCall) + ' ...' }
             $runs += [pscustomobject]@{ start = [double]$r.startTime; line = "$($p.Name): $txt" }
         }

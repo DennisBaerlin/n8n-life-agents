@@ -57,6 +57,16 @@ Check ($conv.Contains("card_decision = `$(if (`$rd.card_decision -eq 'angenommen
 $je = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\judge_eval.ps1'), (New-Object System.Text.UTF8Encoding($false)))
 Check ($je -match 'lib\\judge_prompt\.ps1' -and $je -match 'Get-JudgeSystemText \(Get-JudgeCardDecision \$Entry\)' -and $je -notmatch '\$SystemText = ') 'judge_eval nutzt Get-JudgeSystemText je Eintrag'
 
+# Karten-Entscheid im E2E-Lauf: approved nur, wenn in diesem Lauf wirklich eine Karte bestaetigt wurde.
+foreach ($x in @(@(1, $true, 'approved'), @(0, $true, 'declined'), @(1, $false, 'declined'))) {
+    $script:LastGateResult = @{ count = $x[0]; approved = $x[1] }
+    Check ((Get-ResolvedCardDecision) -eq $x[2]) "Karten-Entscheid: $($x[0]) Karte(n), bestaetigt=$($x[1]) -> $($x[2])"
+}
+$st = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\dev\test_n8n_state.ps1'), (New-Object System.Text.UTF8Encoding($false)))
+Check ($st.Contains('$script:LastGateResult = @{ count = $resumed.Count; approved = $Approve }')) 'Wait-ExecResolvingGates merkt sich die bestaetigten Karten'
+$e2 = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\e2e_test.ps1'), (New-Object System.Text.UTF8Encoding($false)))
+Check ($e2.Contains('card_decision = $cardDecision') -and $e2.Contains('$cardDecision = Get-ResolvedCardDecision')) 'e2e_test schreibt den Karten-Entscheid ins Buendel'
+
 # Lese-Rueckgaben im Buendel: was der Agent aus der Datenbank las, steht im User-Text (sonst wertet der Bewerter es als erfunden).
 $withReads = [pscustomobject]@{ task = 'x'; read_tools = 'postgres_select'; read_tool_outputs = 'postgres_select: {"balance":123.45}' }
 Check ((Format-JudgeUserText $withReads) -match 'READ_TOOL_OUTPUTS[^\n]*\npostgres_select: \{"balance":123\.45\}') 'User-Text traegt die Lese-Rueckgaben'

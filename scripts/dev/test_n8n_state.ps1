@@ -1143,6 +1143,10 @@ function Test-ExpectedRoute {
     return ($Routed.Count -eq 0)
 }
 
+# card_decision des letzten Wait-ExecResolvingGates: 'approved' nur, wenn darin mindestens eine Karte bestaetigt wurde.
+$script:LastGateResult = @{ count = 0; approved = $false }
+function Get-ResolvedCardDecision { if ($script:LastGateResult.approved -and $script:LastGateResult.count -gt 0) { 'approved' } else { 'declined' } }
+
 # Die zentrale Real-Path-Mechanik: auf die neue Ziel-Execution (id > $AfterId) warten und sie zum
 # Terminalstatus treiben, indem jedes auftauchende HITL-Gate (sendMessage mit inline_keyboard) ueber
 # die abgefangene, signierte Resume-URL mit der gewuenschten Entscheidung aufgeloest wird:
@@ -1185,6 +1189,7 @@ function Wait-ExecResolvingGates {
             if ($gid -le $AfterId -or $resumed.ContainsKey($gid)) { continue }
             try { Invoke-HitlResume -Url $url | Out-Null; $resumed[$gid] = $true } catch { }
         }
+        $script:LastGateResult = @{ count = $resumed.Count; approved = $Approve }
 
         if ($cand -and $cand.status -ne 'running' -and $cand.status -ne 'new' -and $cand.status -ne 'waiting') {
             return Invoke-RestMethod -Uri "$BridgeUrl/api/v1/executions/$($cand.id)?includeData=true" -Headers $headers -Method Get

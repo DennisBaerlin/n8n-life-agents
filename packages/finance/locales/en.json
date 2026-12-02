@@ -1287,7 +1287,7 @@
   "finance.label.handoff_in_system": "In the system",
   "finance.label.handoff_stays_open": "Still open",
   "finance.label.handoff_blocked": "Why not yet",
-  "finance.handoff.amount_open": "Amount still open",
+  "finance.handoff.amount_open": "Amount still missing",
   "finance.handoff.blocked.end_date_future": "I cannot enter an end date in the future here yet.",
   "finance.handoff.blocked.pay_until_amount": "I cannot enter a payment that runs until a certain amount is reached yet.",
   "finance.handoff.blocked.goal_irregular_payments": "I cannot enter a savings goal funded by irregular payments yet.",

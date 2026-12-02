@@ -1506,7 +1506,7 @@
   "core.handoff.btn_go": "지금 입력하기",
   "core.handoff.pic_title": "아직 입력할 것",
   "core.handoff.pic_note": "계획에서 정한 항목",
-  "core.handoff.pic_caption": "계획이 게시됐어요. 한 단계가 남았어요. “지금 입력하기”를 누르면 이 {n}가지를 하나씩 확인해요.",
+  "core.handoff.pic_caption": "계획이 게시됐어요. 한 단계가 남았어요. “지금 입력하기”를 누르면 이 항목 {n}개를 하나씩 확인해요.",
   "core.handoff.btn_go_done": "입력 시작함",
   "core.toast.prompt_outdated": "이미 더 새로운 내용이 있어요.",
   "core.toast.prompt_not_yours": "이 질문은 다른 채팅의 질문이에요.",

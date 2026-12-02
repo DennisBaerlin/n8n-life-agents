@@ -1506,7 +1506,7 @@
   "core.handoff.btn_go": "Enter now",
   "core.handoff.pic_title": "Still to enter",
   "core.handoff.pic_note": "agreed points from your plan",
-  "core.handoff.pic_caption": "Your plan is published, one step is still missing: with “Enter now” you confirm these {n} things one by one.",
+  "core.handoff.pic_caption": "Your plan is published, one step is still missing: with “Enter now” you confirm these {n} points one by one.",
   "core.handoff.btn_go_done": "Started entering",
   "core.toast.prompt_outdated": "There is already something newer for this.",
   "core.toast.prompt_not_yours": "This question belongs to another chat.",

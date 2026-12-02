@@ -1287,7 +1287,7 @@
   "finance.label.handoff_in_system": "Steht im System",
   "finance.label.handoff_stays_open": "Bleibt offen",
   "finance.label.handoff_blocked": "Warum noch nicht",
-  "finance.handoff.amount_open": "Betrag noch offen",
+  "finance.handoff.amount_open": "Betrag fehlt noch",
   "finance.handoff.blocked.end_date_future": "Ein Ende in der Zukunft kann ich hier noch nicht eintragen.",
   "finance.handoff.blocked.pay_until_amount": "Eine Zahlung, die bis zu einem bestimmten Betrag läuft, kann ich noch nicht eintragen.",
   "finance.handoff.blocked.goal_irregular_payments": "Ein Sparziel aus unregelmäßigen Einzahlungen kann ich noch nicht eintragen.",

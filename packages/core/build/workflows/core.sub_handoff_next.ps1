@@ -6,7 +6,7 @@
 # nach dem ersten Lauf ([Jetzt eintragen]); er startet die naechsten Laeufe ohne Nutzer-Nachricht, bis nichts mehr offen ist
 # oder eine Antwort mit einer Frage endet. Eigener Sub statt Kreis im Orchestrator: der groesste Workflow waechst nicht.
 # Eingaben (JSON-Text bzw. Text): chat_id, task_ids, tasks (Liste des ersten Laufs), last_output (dessen Antwort),
-# open_text (core.orch.handover_open in der Sprache der Person: kommt, wenn eine Antwort nur aus der Abgabe-Zeile besteht, sonst Stille),
+# open_text (core.orch.handover_open in der Sprache der Person: ersetzt eine Antwort, die nur aus der Abgabe-Zeile besteht),
 # task_prefix/task_suffix (fester Auftrag des Orchestrators um die Liste), workflow_id/package/thinking/audience/empty_ok
 # (Eingaben des Vermittlers agent.sub_dispatch_agent). Ausgang { output } = die zuletzt gesendete Antwort.
 function Build-CoreSubHandoffNext {

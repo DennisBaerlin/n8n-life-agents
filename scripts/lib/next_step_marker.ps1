@@ -54,7 +54,7 @@ $script:HandoverTextJs = "((s) => { const h = $($script:HandoverSplitJs)(s); ret
 $script:HandoverOpenJs = "((hs, T) => { const r = hs.map((h) => h.rest).filter(Boolean); const k = r.length ? 'core.orch.handover_part' : 'core.orch.handover_open'; return [((T || {})[k] || k)].concat(r.length ? [r.join('\n\n')] : []).join('\n'); })"
 # Fuer New-TelegramRelayChain: Ausdruck (s) => zu sendender Text und das Zusatzfeld der Items. $OpenTJs (t-Map) = auf diesem Weg uebernimmt
 # niemand eine Abgabe: fester Text und Feld open. $Keep = nichts kuerzen, der Text kann eine Rueckfrage tragen; mit
-# $OpenTJs dann nur der feste Text, wenn ausser der Abgabe-Zeile nichts dasteht (sonst Stille).
+# $OpenTJs dann nur der feste Text, wenn ausser der Abgabe-Zeile nichts dasteht (ohne ihn kaeme dort nichts).
 function Get-HandoverSendJs([string]$TextJs, [string]$OpenTJs, [bool]$Keep) {
     if ($Keep -and $OpenTJs) { return "((s) => { const h = $($script:HandoverSplitJs)(s); return h.hand && !h.sentence ? $($script:HandoverOpenJs)([h], $OpenTJs) : h.text; })", '' }
     if ($OpenTJs) { return "((s) => { const h = $($script:HandoverSplitJs)(s); return !h.hand ? h.text : h.cut ? $($script:HandoverOpenJs)([h], $OpenTJs) : h.sentence; })", ", open: $($script:HandoverSplitJs)($TextJs).cut" }

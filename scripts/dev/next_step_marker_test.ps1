@@ -129,7 +129,7 @@ foreach ($n in 'Relay compose', 'Button handover reply', 'Relay onboarding cb sp
 $skipJs = [string](($wfJson.nodes | Where-Object name -ceq 'Run plan rollout').parameters.workflowInputs.value.skip)
 foreach ($n in 'Relay onboarding cb split', 'Relay plan general split', 'Relay command notfall split', 'Button handover reply', 'Relay compose') { Assert-That ($skipJs.Contains("`$('$n')") -and $skipJs.Contains('.open === true')) "keine Karte der Abfolge unter dem festen Text: '$n'" }
 # [Jetzt eintragen] und core.sub_handoff_next: der Text des Buchhalters bleibt ungekuerzt (Rueckfrage), nur eine Antwort aus der blossen
-# Abgabe-Zeile wird zum festen Text; NO_REPLY bleibt still. Gespielt werden die gebauten Knoten.
+# Abgabe-Zeile (auch mit NO_REPLY) wird zum festen Text; NO_REPLY allein bleibt still. Gespielt werden die gebauten Knoten.
 $subJson = [System.IO.File]::ReadAllText((Get-ChildItem (Join-Path $repo 'packages/core/workflows') -Filter '*core.sub_handoff_next.json' | Select-Object -First 1).FullName) | ConvertFrom-Json
 $keepCases = @("HANDOVER: finance_advisor", "Handover", "HANDOVER: finance_advisor`nNO_REPLY", "Eintrag ist drin. Welches Konto?`nHANDOVER: finance_advisor", 'NO_REPLY', 'Eintrag ist drin. Alles gut.')
 $keepCode = "const C = $(ConvertTo-Json -Compress -InputObject $keepCases); const H = $(ConvertTo-Json -Compress -InputObject (& $jsOf 'Relay handoff finance split')); const S = $(ConvertTo-Json -Compress -InputObject ([string](($subJson.nodes | Where-Object name -ceq 'Reply text').parameters.jsCode)));`n" +

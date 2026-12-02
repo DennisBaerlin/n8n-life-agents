@@ -6,7 +6,7 @@
 #            Geheimnisse) und Windows x64 als NSIS-Setup (unsigniert, bis SignPath zusagt). Symbole entstehen hier aus dem
 #            einen Zeichen (docs/site/layouts/partials/mark.html) und der Farbdatei, sie liegen nicht im Repo.
 # Was nur auf echter Hardware pruefbar ist (Gatekeeper "Dennoch oeffnen", LaunchAgent, pmset, Docker-Start): Handliste
-# in provisioning/desktop/CLAUDE.md.
+# im Skill desktop-hardware-test (.claude/skills).
 name: desktop-build
 
 on:

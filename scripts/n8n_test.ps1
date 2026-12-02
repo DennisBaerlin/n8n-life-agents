@@ -268,6 +268,12 @@ foreach ($tc in $cases) {
         $detNotes += "Abgabe-Zeile HANDOVER: erwartet=$([bool]$tc.expect_handover), gefunden=$($handSplit.marker)"
         Write-Host "    FEHLER: $($detNotes[-1])" -ForegroundColor Red
     }
+    # expect_handover_target (Case-Feld): das Ziel, das die Abgabe-Zeile nennt.
+    if ($tc.PSObject.Properties['expect_handover_target'] -and "$($tc.expect_handover_target)" -cne $handSplit.target) {
+        $pass = $false
+        $detNotes += "Abgabe-Ziel: erwartet='$($tc.expect_handover_target)', gefunden='$($handSplit.target)'"
+        Write-Host "    FEHLER: $($detNotes[-1])" -ForegroundColor Red
+    }
 
     if ($tc.quarantined) {
         $quarantined++

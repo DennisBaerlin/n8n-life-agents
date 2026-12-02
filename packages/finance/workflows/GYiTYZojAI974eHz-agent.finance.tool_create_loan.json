@@ -513,7 +513,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->>'loan_id' AS loan_id, r->>'loan_account_id' AS loan_account_id, r->>'debit_account_id' AS debit_account_id, r->>'recurring_payment_id' AS recurring_payment_id, (r->>'balance_at_fixed_until')::numeric AS balance_at_fixed_until, (r->>'balance_at_term_end')::numeric AS balance_at_term_end, (r->>'remaining_debt')::numeric AS remaining_debt, (r->>'disbursement_balance')::numeric AS disbursement_balance FROM finance.fn_create_loan(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
+        "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->>'loan_id' AS loan_id, r->>'loan_account_id' AS loan_account_id, r->>'debit_account_id' AS debit_account_id, r->>'recurring_payment_id' AS recurring_payment_id, (r->>'balance_at_fixed_until')::numeric AS balance_at_fixed_until, (r->>'balance_at_term_end')::numeric AS balance_at_term_end, (r->>'remaining_debt')::numeric AS remaining_debt, (r->>'disbursement_balance')::numeric AS disbursement_balance, (r->'effective'->>'monthly_annuity')::numeric AS monthly_annuity, r->'effective'->>'term_end_date' AS term_end_date, (r->'effective'->>'installment_count')::int AS installment_count FROM finance.fn_create_loan(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ name: $('Start').item.json.name, lender: $('Start').item.json.lender, borrower_person_id: $('Resolve Person').item.json.person_id, original_amount: $('Start').item.json.original_amount, current_balance: $('Start').item.json.current_balance, disbursement_date: $('Start').item.json.disbursement_date, interest_rate: $('Start').item.json.interest_rate, interest_rate_fixed_until: $('Start').item.json.interest_rate_fixed_until, term_end_date: $('Start').item.json.term_end_date, monthly_annuity: $('Start').item.json.monthly_annuity, schedule_day_of_month: $('Start').item.json.schedule_day_of_month, first_payment_date: $('Start').item.json.first_payment_date, disbursement_account_id: $('Resolve Disbursement Account').item.json.disbursement_id, debit_account_id: $('Resolve Debit Account').item.json.id, real_estate_id: $('Start').item.json.real_estate_id, notes: $('Start').item.json.notes, installment_count: $('Start').item.json.installment_count, _effective: ($('Dry run').item.json.r.effective || null) }) }}"
         }
@@ -773,6 +773,24 @@
               "id": "d04b591a-45e2-55eb-8d32-20bd9a56bd97",
               "name": "disbursement_balance",
               "value": "={{ $('Create loan (atomic)').item.json.disbursement_balance }}",
+              "type": "number"
+            },
+            {
+              "id": "992de3e0-15c9-5af6-b91e-dc57a951e99b",
+              "name": "monthly_annuity",
+              "value": "={{ $('Create loan (atomic)').item.json.monthly_annuity }}",
+              "type": "number"
+            },
+            {
+              "id": "b086e16f-c1c7-5879-a6d1-4b7f1a518776",
+              "name": "term_end_date",
+              "value": "={{ $('Create loan (atomic)').item.json.term_end_date }}",
+              "type": "string"
+            },
+            {
+              "id": "1b54948b-3b78-5dfc-b544-3bb7d4173d12",
+              "name": "installment_count",
+              "value": "={{ $('Create loan (atomic)').item.json.installment_count }}",
               "type": "number"
             }
           ]

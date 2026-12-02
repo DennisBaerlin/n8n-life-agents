@@ -61,6 +61,10 @@ Blocks '$env:SKIP vor pull' (Test-NoVerifyRule '$env:SKIP = ''x''; git pull orig
 Passes 'pull ohne Schalter' (Test-NoVerifyRule 'git pull origin main')
 Passes 'pull -n heisst --no-stat' (Test-NoVerifyRule 'git pull -n origin main')
 Passes 'merge ohne Schalter' (Test-NoVerifyRule 'git merge --no-ff feat/x')
+Blocks 'PREK_SKIP= vor commit' (Test-NoVerifyRule 'PREK_SKIP=ratchet-guard git commit -m x') 'SKIP'
+Blocks 'PREK_SKIP= vor push' (Test-NoVerifyRule 'cd x && PREK_SKIP=a git push origin feat/x') 'SKIP'
+Blocks '$env:PREK_SKIP vor merge' (Test-NoVerifyRule '$env:PREK_SKIP = ''a''; git merge feat/x') 'SKIP'
+Passes 'PREK_SKIP ohne git-Aufruf mit Haken' (Test-NoVerifyRule 'PREK_SKIP=a git status')
 Passes 'SKIP ohne git commit/push' (Test-NoVerifyRule 'SKIP=x git status')
 Passes 'normaler Commit' (Test-NoVerifyRule 'git commit -F msg.txt')
 Passes 'Nachricht mit -n als Wert' (Test-NoVerifyRule 'git commit -m -nightly')

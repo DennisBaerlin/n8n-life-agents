@@ -110,9 +110,9 @@ function Get-GitCalls([string]$Command) {
 
 function Test-NoVerifyRule([string]$Command) {
     $calls = @(Get-GitCalls $Command)
-    # prek/pre-commit lassen per SKIP=<hook-id> einzelne Pruefungen aus (bash-Praefix oder $env:SKIP vor dem git-Aufruf); merge und
-    # pull loesen pre-merge-commit aus.
-    if (@($calls | Where-Object { $_.Sub -in @('commit', 'push', 'merge', 'pull') }).Count -and $Command -match '(^|[\s;&|(])(SKIP=|\$env:SKIP\s*=)') {
+    # prek/pre-commit lassen per SKIP=<hook-id> oder PREK_SKIP (prek) einzelne Pruefungen aus (bash-Praefix oder $env:... vor dem
+    # git-Aufruf); merge und pull loesen pre-merge-commit aus.
+    if (@($calls | Where-Object { $_.Sub -in @('commit', 'push', 'merge', 'pull') }).Count -and $Command -match '(^|[\s;&|(])((PREK_)?SKIP=|\$env:(PREK_)?SKIP\s*=)') {
         return 'GATE-SPERRE: SKIP=<hook> laesst Commit-, Merge- und Push-Pruefungen aus. Ein rotes Gate wird gefixt, nicht umgangen (Owner-Charta: Grenzen nie aufweichen).'
     }
     foreach ($g in $calls) {

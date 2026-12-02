@@ -278,10 +278,9 @@ machines and the installer are unchanged.
 
 ### `--no-verify`
 
-`git push --no-verify` (or `git commit --no-verify`) bypasses the hooks. **Emergency only.** A red
-gate means fix the underlying issue — never bypass to ship. If a soft check is flaky (e.g. the substrate is
-not running), it already exits 0 and will not block you, so the bypass should almost never be
-needed.
+`git push --no-verify` (or `git commit --no-verify`) bypasses the hooks. Do not use it: a red gate means fix the
+underlying issue, never bypass to ship. On the maintainer's machine the shell guard refuses it. If a soft check is
+flaky (e.g. the substrate is not running), it already exits 0 and will not block you.
 
 ## Branch protection
 

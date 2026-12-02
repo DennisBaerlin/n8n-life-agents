@@ -265,6 +265,10 @@ try {
     }
     $null = Invoke-Outgoing 'r1'; Assert 'zwei einzeln freigegebene Root-Kuerzungen in einem Push: gruen' ($LASTEXITCODE -eq 0)
     $null = Invoke-Outgoing 'main'; Assert 'nichts ausgehend: gruen' ($LASTEXITCODE -eq 0)
+    # Erster Push eines frischen Repos: der Wurzel-Commit hat keinen Elternteil.
+    Invoke-SandboxGit @('checkout', '-q', '--orphan', 'wurzel'); Invoke-SandboxGit @('commit', '-q', '-m', 'wurzel')
+    $out = Invoke-Outgoing 'wurzel'; Assert 'Wurzel-Commit ausgehend: gruen' ($LASTEXITCODE -eq 0 -and $out -notmatch 'nicht lesbar')
+    Invoke-SandboxGit @('switch', '-q', 'main')
 
     . (Join-Path $PSScriptRoot '..\lib\devenv.ps1')
     $prek = Resolve-Prek

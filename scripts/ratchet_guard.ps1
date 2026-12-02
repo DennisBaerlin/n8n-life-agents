@@ -144,7 +144,7 @@ function Test-RatchetCommits([string[]]$Revs) {
     $log = Invoke-Git (@('log', '--full-history', '--reverse', '--diff-merges=off', '--format=%H %P') + $Revs + @('--', 'CLAUDE.md', 'scripts/build', 'tests/util'))
     if ($null -eq $log) { Write-Host '  [FAIL] Commits nicht lesbar' -ForegroundColor Red; exit 1 }
     foreach ($row in @($log -split "`n" | Where-Object { $_ })) {
-        $ids = $row -split ' '
+        $ids = @($row -split ' ' | Where-Object { $_ })   # Wurzel-Commit: kein Elternteil, nichts zu vergleichen
         $parents = @($ids | Select-Object -Skip 1)
         if (-not $parents.Count) { continue }
         $script:seen++

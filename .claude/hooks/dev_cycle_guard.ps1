@@ -24,6 +24,8 @@
 #     laeuft dafuer auch im edit-Modus des Verteilers. Test: scripts/dev/privacy_review_hook_test.ps1.
 # (6) echter 'git push' ohne N8NTEST_CONTAINER, N8NTEST_PORT, DBTEST_CONTAINER, DBTEST_PG_PORT (im Befehl gesetzt oder geerbt)
 #     -> 'deny'. Test: scripts/dev/privacy_review_hook_test.ps1.
+# (7) echter 'git push' -> scripts/ratchet_guard.ps1 -Outgoing je Ziel: prek sieht bei mehreren Zielen nur das erste. Rot = 'deny'.
+#     Test: scripts/dev/privacy_review_hook_test.ps1.
 # Kein jq -> native ConvertFrom-Json. ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
 param([string]$HookInput)   # vom Verteiler lib/guard_dispatch.ps1; direkt gestartet: stdin
 $ErrorActionPreference = 'Stop'
@@ -86,6 +88,16 @@ function Get-MainPushProblem {
   $why = Get-FailLines $res
   if ($why) { return $why }
   return "[FAIL] GitHub-Laeufe nicht pruefbar (Exit $LASTEXITCODE)"
+}
+$ratchetGuard = Join-Path $PSScriptRoot '..\..\scripts\ratchet_guard.ps1'
+# Angehobene Grenzen im Ausgehenden dieses Ziels (PRE_COMMIT_*-Umgebung): prek prueft bei mehreren Zielen nur das erste.
+function Get-RatchetProblem {
+  if (-not (Test-Path -LiteralPath $ratchetGuard)) { return '[FAIL] scripts/ratchet_guard.ps1 fehlt' }
+  $res = @(& pwsh -NoProfile -ExecutionPolicy Bypass -File $ratchetGuard -Outgoing)
+  if ($LASTEXITCODE -eq 0) { return '' }
+  $why = Get-FailLines $res
+  if ($why) { return $why }
+  return "[FAIL] Grenzen nicht pruefbar (Exit $LASTEXITCODE)"
 }
 $pinDeny = 'RELEASE-TAG GESPERRT (master-Image-Pin, Ablauf docs/reference/provisioning.md *Docker-Verbund*): {0}. Nicht umgehen.'
 function Get-FailLines($res) { (@($res | Where-Object { $_ -match '\[FAIL\]' } | ForEach-Object { $_.Trim() }) -join '; ') }
@@ -203,6 +215,7 @@ $fails = @()
 $stampFails = @()
 $pinFails = @()
 $mainFails = @()
+$ratchetFails = @()
 $bulkFails = @()
 $remotes = @()
 # git nimmt jeden eindeutigen Anfang einer langen Option an (--al = --all, --tag = --tags): ein Schalter zaehlt darum schon als
@@ -248,6 +261,8 @@ foreach ($push in $pushes) {
       if ($LASTEXITCODE -ne 0) { $fails += @($res | Where-Object { $_ -match '\[FAIL\]' } | ForEach-Object { $_.Trim() }); continue }
       $why = Get-MainPushProblem
       if ($why) { $mainFails += $why }
+      $why = Get-RatchetProblem
+      if ($why) { $ratchetFails += $why }
       $why = Get-StampProblem $(if ($allTags) { @('-AllTags') } else { @() })
       if ($why) { $stampFails += $why }
     }
@@ -264,6 +279,9 @@ if ($fails.Count -gt 0) {
 }
 if ($mainFails.Count -gt 0) {
   Out-Decision 'deny' "MAIN-PUSH GESPERRT (Skill /coordinate Abschnitt 3 *Push-Regeln*): $(@($mainFails | Sort-Object -Unique) -join '; '). Nicht umgehen; ist GitHub nicht abrufbar, pusht nur der Owner im Terminal."
+}
+if ($ratchetFails.Count -gt 0) {
+  Out-Decision 'deny' "PUSH GESPERRT (Owner-Charta 4: Grenzen nie anheben, ratchet_guard -Outgoing, Ziel '$target'): $(@($ratchetFails | Sort-Object -Unique) -join '; '). Ursache loesen oder Owner-Vermerk durch die Leitung; nicht umgehen."
 }
 if ($stampFails.Count -gt 0) {
   Out-Decision 'deny' "PUSH GESPERRT (Repo ist public, Modell-Pruefung, Ziel '$target'): $($stampFails -join '; '). Nicht umgehen, nie --no-verify."

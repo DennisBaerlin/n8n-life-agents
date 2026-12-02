@@ -375,7 +375,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/privacy_review_hook_test.ps1
         pass_filenames: false
-        files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/privacy_review_hook_test|scripts/privacy_review_stamp|scripts/privacy_outgoing|scripts/lib/(git_sandbox|owner_machine))\.ps1$
+        files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/privacy_review_hook_test|scripts/privacy_review_stamp|scripts/privacy_outgoing|scripts/ratchet_guard|scripts/lib/(git_sandbox|owner_machine|ratchet|owner_vermerk))\.ps1$
 
       - id: release-pin-guard-test
         priority: 10
@@ -383,7 +383,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_pin_guard_test.ps1
         pass_filenames: false
-        files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/release_pin_guard_test|scripts/release_pin_guard|scripts/lib/(release_images|owner_machine|git_sandbox))\.ps1$
+        files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/release_pin_guard_test|scripts/release_pin_guard|scripts/ratchet_guard|scripts/lib/(release_images|owner_machine|git_sandbox|ratchet|owner_vermerk))\.ps1$
 
       - id: owner-window-hook-test
         priority: 10
@@ -1039,7 +1039,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/main_push_guard_test.ps1
         pass_filenames: false
-        files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/main_push_guard_test|scripts/main_push_guard|scripts/lib/(main_push|ci_wait|github_runs|owner_machine|git_sandbox))\.ps1$
+        files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/main_push_guard_test|scripts/main_push_guard|scripts/ratchet_guard|scripts/lib/(main_push|ci_wait|github_runs|owner_machine|git_sandbox|ratchet|owner_vermerk))\.ps1$
 
       - id: reset-dev-guard-test
         priority: 10

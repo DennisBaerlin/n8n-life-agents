@@ -35,12 +35,20 @@ $script:HandoverInlinePattern = & {
 }
 . (Join-Path $PSScriptRoot 'choices_marker.ps1')
 $script:HandoverSkipPattern = "$script:NextStepMarkerPattern|$script:NoReplyMarkerPattern|$script:ChoicesMarkerPattern"
-# JavaScript-Ausdruck (s) => { hand, target, text }.
-$script:HandoverSplitJs = "((s) => { const ls = String(s || '').split('\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /$($script:HandoverSkipPattern)/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/$($script:HandoverInlinePattern)/)); const end = e >= 0 ? ls[e].match(/$($script:HandoverMarkerPattern)/i) : null; const m = sure.filter(Boolean).pop() || end; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text: ls.filter((l, i) => !sure[i] && !(end && i === e)).join('\n').trim() }; })"
-# SQL-Unterabfrage (hand, reply, said) ueber den Text-Ausdruck $TextSql, fuer einen LATERAL-Join; NO_REPLY-Zeilen fallen weg wie in Relay
+# Uebergabe-Satz: nur der erste Satz einer Abgabe geht weiter, als Satz fuers Ziel und als Ersatz-Text an den Nutzer, und nur, wenn eine
+# Abgabe-Zeile HANDOVER in Grossbuchstaben traegt (sonst verloere eine Antwort, deren letzte Zeile nur so aussieht, ihren Text). Ende = Satz-
+# zeichen vor Leerraum und keinem Kleinbuchstaben, oder ein Absatz, frueheste nach 12 Zeichen ("Gern!" ist kein Uebergabe-Satz). Kein Ende
+# nach Ziffer (Datum, Ordnungszahl), Einzelbuchstabe (z. B.) oder Abkuerzung: im Zweifel bleibt mehr stehen. Ein Muster fuer .NET,
+# JavaScript und PostgreSQL, darum [^\n]|\n statt Punkt und keine Wortgrenze. System-Zeilen (Knoepfe) fallen beim Kuerzen weg. \x22 statt des Zeichens: ui_literal_lint liest ein einzelnes als Textanfang.
+$script:FirstSentencePattern = '^(?:[^\n]|\n){12,}?(?:[!?]+[\x22\u201C\u201D\u00BB)]*(?=\s+[^a-zäöüß\s]|\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\.+[\x22\u201C\u201D\u00BB)]*(?=\s+[^a-zäöüß\s]|\s*$)|(?=\n\s*\n))'
+# JavaScript-Ausdruck (s) => { hand, target, text, sentence }; text = ungekuerzt, sentence = Uebergabe-Satz, ohne Abgabe ''.
+$script:HandoverSplitJs = "((s) => { const ls = String(s || '').split('\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /$($script:HandoverSkipPattern)/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/$($script:HandoverInlinePattern)/)); const end = e >= 0 ? ls[e].match(/$($script:HandoverMarkerPattern)/i) : null; const m = sure.filter(Boolean).pop() || end; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text: ls.filter((l, i) => !sure[i] && !(end && i === e)).join('\n').trim(), sentence: !m ? '' : (sure.some((x) => x) || (end && /HANDOVER/.test(ls[e]))) ? ((t) => ((t.match(/$($script:FirstSentencePattern)/) || [t])[0]).trim())(ls.filter((l, i) => !sure[i] && !(end && i === e) && !/$($script:HandoverSkipPattern)/.test(l)).join('\n').trim()) : ls.filter((l, i) => !sure[i] && !(end && i === e)).join('\n').trim() }; })"
+# Dieselbe Funktion fuer Sende-Wege: der Uebergabe-Satz, ohne Abgabe der ganze Text.
+$script:HandoverTextJs = "((s) => { const h = $($script:HandoverSplitJs)(s); return h.hand ? h.sentence : h.text; })"
+# SQL-Unterabfrage (hand, reply, said, sentence) ueber den Text-Ausdruck $TextSql, fuer einen LATERAL-Join; NO_REPLY-Zeilen fallen weg wie in Relay
 # compose. said = ausser Abgabe- und System-Zeilen steht noch Text da.
 function Get-HandoverSplitSql([string]$TextSql) {
-    "(SELECT COALESCE(bool_or(x.ho), false) AS hand, string_agg(x.line, E'\n' ORDER BY x.ord) FILTER (WHERE NOT x.ho) AS reply, COALESCE(bool_or(NOT x.ho AND x.line ~ '\S' AND x.line !~ '$($script:HandoverSkipPattern)'), false) AS said FROM (SELECT s.line, s.ord, s.line ~ '$($script:HandoverInlinePattern)' OR (COALESCE(s.ord = max(s.ord) FILTER (WHERE s.line ~ '\S' AND s.line !~ '$($script:HandoverSkipPattern)') OVER (), false) AND s.line ~* '$($script:HandoverMarkerPattern)') AS ho FROM regexp_split_to_table(COALESCE($TextSql, ''), E'\n') WITH ORDINALITY s(line, ord) WHERE s.line !~ '$($script:NoReplyMarkerPattern)') x)"
+    "(SELECT y.hand, y.reply, y.said, CASE WHEN y.hand AND NOT y.cut THEN btrim(COALESCE(y.reply, ''), E' \n\r\t') WHEN y.hand THEN btrim(COALESCE(substring(y.clean FROM '$($script:FirstSentencePattern)'), y.clean), E' \n\r\t') ELSE '' END AS sentence FROM (SELECT COALESCE(bool_or(x.ho), false) AS hand, COALESCE(bool_or(x.ho AND x.line ~ 'HANDOVER'), false) AS cut, btrim(COALESCE(string_agg(x.line, E'\n' ORDER BY x.ord) FILTER (WHERE NOT x.ho AND x.line !~ '$($script:HandoverSkipPattern)'), ''), E' \n\r\t') AS clean, string_agg(x.line, E'\n' ORDER BY x.ord) FILTER (WHERE NOT x.ho) AS reply, COALESCE(bool_or(NOT x.ho AND x.line ~ '\S' AND x.line !~ '$($script:HandoverSkipPattern)'), false) AS said FROM (SELECT s.line, s.ord, s.line ~ '$($script:HandoverInlinePattern)' OR (COALESCE(s.ord = max(s.ord) FILTER (WHERE s.line ~ '\S' AND s.line !~ '$($script:HandoverSkipPattern)') OVER (), false) AND s.line ~* '$($script:HandoverMarkerPattern)') AS ho FROM regexp_split_to_table(COALESCE($TextSql, ''), E'\n') WITH ORDINALITY s(line, ord) WHERE s.line !~ '$($script:NoReplyMarkerPattern)') x) y)"
 }
 
 # Beschriftung des vom System gewaehlten naechsten Schritts (core.fn_get_next_step, Knoten-Ausgabe step.label) aus dem runData eines
@@ -64,16 +72,20 @@ function Split-NextStepMarker([string]$Text) {
     return @{ text = (($kept -join "`n").Trim()); marker = $found }
 }
 
-# PowerShell-Fassung der Abgabe-Regel (bei HandoverMarkerPattern). target klein, '' = keines.
+# PowerShell-Fassung der Abgabe-Regel (bei HandoverMarkerPattern). target klein, '' = keines; text ungekuerzt (der Direkt-Test bewertet die
+# rohe Antwort), sentence = Uebergabe-Satz.
 function Split-HandoverMarker([string]$Text) {
-    $kept = @(); $found = $false; $target = ''; $sure = $false
+    $kept = @(); $found = $false; $target = ''; $sure = $false; $cut = $false
     $lines = @("$Text" -split "`n")
     $end = $lines.Count - 1
     while ($end -ge 0 -and (-not $lines[$end].Trim() -or $lines[$end] -cmatch $script:HandoverSkipPattern)) { $end-- }
     for ($i = 0; $i -lt $lines.Count; $i++) {
-        if ($lines[$i] -cmatch $script:HandoverInlinePattern) { $found = $sure = $true; $target = "$($Matches[1])".ToLowerInvariant() }
-        elseif ($i -eq $end -and $lines[$i] -imatch $script:HandoverMarkerPattern) { $found = $true; if (-not $sure) { $target = "$($Matches[1])".ToLowerInvariant() } }
+        if ($lines[$i] -cmatch $script:HandoverInlinePattern) { $found = $sure = $cut = $true; $target = "$($Matches[1])".ToLowerInvariant() }
+        elseif ($i -eq $end -and $lines[$i] -imatch $script:HandoverMarkerPattern) { $found = $true; $cut = $cut -or $lines[$i].Contains('HANDOVER'); if (-not $sure) { $target = "$($Matches[1])".ToLowerInvariant() } }
         else { $kept += $lines[$i] }
     }
-    return @{ text = (($kept -join "`n").Trim()); marker = $found; target = $target }
+    $clean = (@($kept | Where-Object { $_ -cnotmatch $script:HandoverSkipPattern }) -join "`n").Trim()
+    $first = [regex]::Match($clean, $script:FirstSentencePattern)
+    $sentence = if (-not $found) { '' } elseif (-not $cut) { ($kept -join "`n").Trim() } elseif ($first.Success) { $first.Value.Trim() } else { $clean }
+    return @{ text = (($kept -join "`n").Trim()); marker = $found; target = $target; sentence = $sentence }
 }

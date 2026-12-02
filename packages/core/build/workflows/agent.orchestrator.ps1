@@ -564,7 +564,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     # -ArmTaskJs (Auftrag des Arms als Daten): eine Abgabe HANDOVER geht ueber New-HandoverItem ins Abgabe-Netz. -AgentJs: Agent als Ausdruck.
     function New-AdvisorReplyChain([string]$Name, [int[]]$Pos, [string]$RunNode, [string]$Agent, [string]$DoneTo, [string]$ArmTaskJs = '', [string]$AgentJs = "'$Agent'") {
         $code = [ordered]@{
-            parameters = [ordered]@{ jsCode = "const h = ($netSplitJs)(`$('$RunNode').first().json.output);`nconst r = ($stripChoicesJs)(h.text);`n// Knoepfe nur an einer Antwort, die in eine Telegram-Nachricht passt (laengere gehen ohne Knoepfe in Teilen raus).`nreturn [{ json: { text: r.text, hand: h.hand, target: h.target, options: (r.text && r.text.length <= 3800) ? r.options : [] } }];" }
+            parameters = [ordered]@{ jsCode = "const h = ($netSplitJs)(`$('$RunNode').first().json.output);`nconst r = ($stripChoicesJs)(h.hand ? h.sentence : h.text);`n// Knoepfe nur an einer Antwort, die in eine Telegram-Nachricht passt (laengere gehen ohne Knoepfe in Teilen raus).`nreturn [{ json: { text: r.text, hand: h.hand, target: h.target, options: (r.text && r.text.length <= 3800) ? r.options : [] } }];" }
             type = 'n8n-nodes-base.code'; typeVersion = 2; position = $Pos; id = (New-Id); name = "$Name choices"
         }
         $pg = New-ChoicePromptNode "$Name choice prompt" @(($Pos[0] + 110), ($Pos[1] - 80)) `
@@ -1112,7 +1112,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
          "tools AS (SELECT m.id, m.message->>'name' AS name, COALESCE(m.message->>'tool_call_id', '') AS call_id, m.message->>'content' AS content FROM mem m, lasth WHERE m.message->>'type' = 'tool' AND m.id > lasth.hid), " +
          # Je Zeile die Antwort ohne Abgabe-Zeile (reply), ob sie abgab (hand) und ob sie eine Antwort ist (ans: Text oder gueltig leer, kein
          # Werkzeug-Fehler). Gibt es Antworten, zaehlen nur sie; sonst der erste Abgabe-Satz: genau den sah der Nutzer (Relay compose).
-         "rep AS (SELECT t.id, t.name, t.call_id, l.hand, l.reply, l.said, (r.ok AND NOT l.hand) AS ans FROM tools t " +
+         "rep AS (SELECT t.id, t.name, t.call_id, l.hand, CASE WHEN l.hand THEN l.sentence ELSE l.reply END AS reply, l.said, (r.ok AND NOT l.hand) AS ans FROM tools t " +
          "CROSS JOIN LATERAL (SELECT CASE WHEN NOT pg_input_is_valid(t.content, 'jsonb') THEN t.content " +
          "WHEN jsonb_typeof(t.content::jsonb) = 'array' THEN (SELECT string_agg(e->>'output', E'\n\n') FROM jsonb_array_elements(t.content::jsonb) e WHERE jsonb_typeof(e) = 'object' AND e ? 'output') END AS txt, " +
          "CASE WHEN pg_input_is_valid(t.content, 'jsonb') AND jsonb_typeof(t.content::jsonb) = 'array' THEN COALESCE((SELECT bool_or(btrim(COALESCE(e->>'output', '')) <> '') OR bool_and(e ? 'output' AND NOT e ? 'error') FROM jsonb_array_elements(t.content::jsonb) e), false) ELSE false END AS ok) r " +
@@ -1304,7 +1304,7 @@ for (const st of steps.concat(netSteps)) {
   const sp = splitHand(rawText);
   const hand = sp.hand;
   if (!hand && rawLines.some((l) => NOREPLY_RE.test(l))) noReply = true;   // neben einer Abgabe ist NO_REPLY keine Antwort
-  const sm = stripMarker(sp.text);
+  const sm = stripMarker(hand ? sp.sentence : sp.text);
   const ch = stripChoices(sm.text);
   if (!ch.text) {
     // Nur eine leere Antwort ohne Fehler gilt als vorgeschlagene Karte; ein Fehler-Objekt nimmt den Fehlerweg (fester Hinweis, kein

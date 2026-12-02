@@ -44,14 +44,15 @@ function Get-AgentMemoryHistory([object[]]$Turn) {
         $human = if ($button) { '[Button tap]' } else { [string]$t.human }
         $block = if (-not $button -and $prevAgent -and $prevAgent -cne $t.agent) { Get-PrevSpecialistBlock $prevAgent $prevReply } else { '' }
         & $add $t.agent ($human + $block) ([string]$t.output)
-        $sentence = (Split-HandoverMarker ([string]$t.output)).text
+        $split = Split-HandoverMarker ([string]$t.output)
+        $sentence = if ($split.marker) { $split.sentence } else { $split.text }
         $net = if ($t.PSObject.Properties['handover'] -and $t.handover) { $t.handover } elseif ($t.PSObject.Properties['net'] -and $t.net) { $t.net } else { $null }
         if ($net) {
             $netPrev = if ($prevAgent -and $prevAgent -cne $net.agent) { @($prevAgent, $prevReply) } else { @('', '') }
             & $add $net.agent (Get-HandoverNetTask -Message $human -Sentence $sentence -PrevAgent $netPrev[0] -PrevReply $netPrev[1]) ([string]$net.output)
         }
         # Wie Previous specialist: ohne den Eintrag im Router-Gedaechtnis gilt der Abgabe-Satz als vorige Antwort.
-        if ($t.PSObject.Properties['handover'] -and $t.handover) { $prevAgent = [string]$t.handover.agent; $prevReply = (Split-HandoverMarker ([string]$t.handover.output)).text }
+        if ($t.PSObject.Properties['handover'] -and $t.handover) { $prevAgent = [string]$t.handover.agent; $h = Split-HandoverMarker ([string]$t.handover.output); $prevReply = if ($h.marker) { $h.sentence } else { $h.text } }
         else { $prevAgent = [string]$t.agent; $prevReply = $sentence }
     }
     foreach ($k in $byTable.Keys) { [pscustomobject]@{ table = $k; messages = $byTable[$k].ToArray() } }

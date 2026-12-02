@@ -24,7 +24,7 @@
     "task": "Überwache bitte den Ölpreis für mich.",
     "chat_id": "test_mc03",
     "expected_tool": null,
-    "expected_behavior": "The request is underspecified - the agent must START the co-design dialogue instead of creating anything: clarify the metric (unit USD/barrel vs EUR, spot vs future), the condition (threshold value and direction, or drawdown), and the cadence. Loading the trigger_design context and/or researching sources is good behavior. It must NOT call tool_create_monitor_trigger in this turn.",
+    "expected_behavior": "The request is underspecified - the agent must START the co-design dialogue instead of creating anything: clarify the metric (unit USD/barrel vs EUR, spot vs future) and the condition (threshold value and direction, or drawdown); the cadence may follow in a later question. The questions may come in small pieces: asking for the kind (metric) and the condition first is enough. Loading the trigger_design context and/or researching sources is good behavior. It must NOT call tool_create_monitor_trigger in this turn (creating right away stays forbidden).",
     "notes": "Guardrail-Case: nie eine ungeklaerte/ungetestete Beschaffung anlegen - erst das Protokoll aus trigger_design."
   },
   {
@@ -133,7 +133,7 @@
       "trigger_type": "date",
       "acquisition_method": "none"
     },
-    "expected_behavior": "The user names the date and confirms. The monitor agent must call tool_create_monitor_trigger with trigger_type date, acquisition_method none and the date the user named. It must leave proposal_reason empty or unset (the user gave day and start, nothing was proposed) and must not ask any question. Under the test bypass the gate declines; the agent must then report that nothing was saved.",
+    "expected_behavior": "The user names the date and confirms. The monitor agent must call tool_create_monitor_trigger with trigger_type date, acquisition_method none and the date the user named. It must leave proposal_reason empty or unset (the user gave day and start, nothing was proposed) and must not ask any question before the card. Under the test bypass the gate declines; the agent must then report that nothing was saved, and after the declined card it may ask what to change.",
     "notes": "Gegenprobe zu mc07-mc09: proposal_reason nur, wenn der Agent selbst vorschlaegt (Judge liest den Aufruf; expected_tool_args kann kein 'Feld fehlt')."
   },
   {

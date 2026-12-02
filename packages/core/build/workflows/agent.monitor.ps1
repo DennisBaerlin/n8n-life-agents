@@ -173,7 +173,7 @@ function Build-AgentMonitor {
             ,@('max_plausible', 'Upper plausibility bound', 'string', '')
             ,@('max_jump_pct', 'Optional continuity guard: max percent deviation from the last clean value', 'string', '')
             ,@('check_interval', 'How often to check, e.g. 12 hours / 1 day / 1 week / 1 month', 'string')
-            ,@('first_check', ('Optional day of the FIRST check, which also anchors the rhythm (every Monday = next monday), ' + (Get-DateParamHint) + '; a fixed day of the month = next 28th, the last day of the month = next 31st; empty = first check right away'), 'string', '')
+            ,@('first_check', ('Optional day of the FIRST check, which also anchors the rhythm (every Monday = next monday), ' + (Get-DateParamHint) + '; a fixed day of the month = next <day>th with the day exactly as stored or as the user named it, the last day of the month = next 31st; empty = first check right away'), 'string', '')
             ,@('action_note', 'German note sent verbatim in the alert: what to do when it fires', 'string', '')
             ,@('proposal_reason', 'Set ONLY when YOU propose day or start because the user gave none: one or two plain sentences in the language of the user saying where your choice comes from. Quote only values a query returned in this turn, never a number you worked out. Empty when the user named day and start.', 'string', '')
         ) ([ordered]@{ package = 'core' }) @(320, 208) -StartNode $START_NODE

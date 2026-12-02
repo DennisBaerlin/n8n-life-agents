@@ -134,7 +134,7 @@ exit 1
         $_ -notlike 'scripts/dev/reset_dev_guard_test.ps1' -and $_ -notlike 'scripts/dev/live_read_test.ps1' -and (Test-Path (Join-Path $repo $_)) -and
         ([System.IO.File]::ReadAllText((Join-Path $repo $_)) -match 'DEV_INSTANCE_')
     })
-    $allowed = @('scripts/reset_dev_instance.ps1', '.env.example', '.claude/skills/reset-dev/SKILL.md', 'docs/reference/scripts.md') + $liveUsers
+    $allowed = @('scripts/reset_dev_instance.ps1', '.env.example', 'docs/reference/scripts.md') + $liveUsers
     $stray = @($devUsers | Where-Object { $allowed -notcontains $_ -and $_ -notlike '.claude/plans/*' })
     Assert-True 'kein weiterer Nutzer von DEV_INSTANCE_*' ($stray.Count -eq 0) ($stray -join ', ')
 } finally {

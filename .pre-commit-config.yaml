@@ -1,6 +1,6 @@
 # Single source of enforcement — run by `prek` (Rust binary, no Python needed).
 #   Install runner:  winget install --id j178.Prek
-#   Install hooks:   prek install --hook-type pre-commit --hook-type pre-push --hook-type commit-msg --hook-type post-merge --hook-type post-commit
+#   Install hooks:   scripts/install_git_hooks.ps1
 #   Run manually:    prek run --all-files
 # Our domain linters live as `local` system hooks below (same commands as CI). The remote
 # hooks are the recognizable OSS-standard layer. EOL is governed by .gitattributes, so no
@@ -375,7 +375,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/privacy_review_hook_test.ps1
         pass_filenames: false
-        files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/privacy_review_hook_test|scripts/privacy_review_stamp|scripts/privacy_outgoing|scripts/lib/(git_sandbox|owner_machine))\.ps1$
+        files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/privacy_review_hook_test|scripts/privacy_review_stamp|scripts/privacy_outgoing|scripts/ratchet_guard|scripts/lib/(git_sandbox|owner_machine|ratchet|owner_vermerk))\.ps1$
 
       - id: release-pin-guard-test
         priority: 10
@@ -383,7 +383,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_pin_guard_test.ps1
         pass_filenames: false
-        files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/release_pin_guard_test|scripts/release_pin_guard|scripts/lib/(release_images|owner_machine|git_sandbox))\.ps1$
+        files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/release_pin_guard_test|scripts/release_pin_guard|scripts/ratchet_guard|scripts/lib/(release_images|owner_machine|git_sandbox|ratchet|owner_vermerk))\.ps1$
 
       - id: owner-window-hook-test
         priority: 10
@@ -1039,7 +1039,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/main_push_guard_test.ps1
         pass_filenames: false
-        files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/main_push_guard_test|scripts/main_push_guard|scripts/lib/(main_push|ci_wait|github_runs|owner_machine|git_sandbox))\.ps1$
+        files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/main_push_guard_test|scripts/main_push_guard|scripts/ratchet_guard|scripts/lib/(main_push|ci_wait|github_runs|owner_machine|git_sandbox|ratchet|owner_vermerk))\.ps1$
 
       - id: reset-dev-guard-test
         priority: 10
@@ -1047,7 +1047,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/reset_dev_guard_test.ps1
         pass_filenames: false
-        files: ^(scripts/(reset_dev_instance|refresh_privacy_denylist|live_read|dev/reset_dev_guard_test)\.ps1|scripts/lib/(dotenv|dev_target|privacy_terms|live_read)\.(ps1|sql)|\.claude/skills/(live-findings|cost-report|reset-dev)/SKILL\.md|docs/reference/scripts\.md|\.env\.example)$
+        files: ^(scripts/(reset_dev_instance|refresh_privacy_denylist|live_read|dev/reset_dev_guard_test)\.ps1|scripts/lib/(dotenv|dev_target|privacy_terms|live_read)\.(ps1|sql)|\.claude/skills/(live-findings|cost-report)/SKILL\.md|docs/reference/scripts\.md|\.env\.example)$
 
       - id: live-read-test
         priority: 10
@@ -1493,6 +1493,18 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ratchet_guard.ps1
         pass_filenames: false
         files: ^(scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json|tests/util/[^/]*allowlist[^/]*\.json|CLAUDE\.md)$
+        # Auch beim sauberen Merge (pre-merge-commit); ein Konflikt-Merge laeuft ueber pre-commit.
+        stages: [pre-commit, pre-merge-commit]
+
+      # Vor dem Hochladen: was ohne Haken entstand (cherry-pick, rebase, Fast-Forward), je ausgehendem Commit. Nur Owner-Maschine.
+      - id: ratchet-guard-outgoing
+        priority: 10
+        name: ratchet_guard -Outgoing (every outgoing commit on its own against its parents; owner machine only)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ratchet_guard.ps1 -Outgoing
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
 
       - id: ratchet-guard-test
         priority: 10
@@ -1500,7 +1512,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ratchet_guard_test.ps1
         pass_filenames: false
-        files: ^scripts/(ratchet_guard|lib/(ratchet|owner_vermerk|git_sandbox)|dev/(ratchet_guard_test|owner_vermerk))\.ps1$
+        files: ^scripts/(ratchet_guard|lib/(ratchet|owner_vermerk|git_sandbox|owner_machine|devenv)|dev/(ratchet_guard_test|owner_vermerk))\.ps1$
 
       - id: app-window-commit-guard
         priority: 10

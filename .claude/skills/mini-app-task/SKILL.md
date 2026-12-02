@@ -69,7 +69,7 @@ Die Vorschau serviert die echte Seite `packages/core/build/app/index.html` mit d
 ## 9. Abschluss
 
 - Gates: `db_test` (bei DB-Änderung), `build.ps1`, `locale_lint`, `doc_lint`, `privacy_lint` laufen beim Commit bzw. in der Stufe manual (CI, vor „fertig“ `scripts/pre_push_check.ps1 -Branch`). Bei geänderter Tool-Description oder Prompt die LLM-Suite empfehlen (Owner-Fenster, Root-`CLAUDE.md` *Scripts*).
-- Conventional Commit, englisch, ohne Live-Werte. Kein Push, kein Tag: das macht die Leitung.
+- Conventional Commit, englisch, ohne Live-Werte.
 - Eigene Container abbauen (`scripts/dev/stop_test_containers.ps1` mit deinen Namen); den Rest räumt `/ui-task` Abschnitt 8 auf.
 - Fehler, die dir unterwegs auffallen (auch eigene früher), an der Wurzel beheben oder der Leitung melden; Unabhängiges nur als Folgepunkt nennen.
 

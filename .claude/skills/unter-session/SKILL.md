@@ -25,7 +25,6 @@ Die Leitung hat dich gestartet; ihr Brief nennt Aufgabe, Dateigruppe, Ausgangs-C
 - **Live-System** nur lesend über die Skripte unter `scripts/`; kein `docker run` oder `pull` dort.
 - **Haupt-Checkout:** Du schreibst dort nichts; Pläne, Berichte und Notizen liegen in `.claude/plans/` des eigenen Worktrees, sonst im Notizordner der Sitzungs-Gruppe (Pfad in der Meldung).
 - **Berechtigungs-Karten** gebündelt ans Blockende legen und den Befehl melden, statt einzeln zu blockieren.
-- **Bremsen** (Lauf deutlich länger als erwartet, Warten auf Plätze) meldest du mit gemessener Zahl an die Leitung.
 
 ## Fertig melden
 

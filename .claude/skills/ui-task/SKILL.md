@@ -19,8 +19,7 @@ Ein Ablauf für alles mit Oberfläche und für jeden Text, den Nutzer lesen. Reg
 
 Eine neue Oberfläche lässt `ui_token_lint` erst durch, wenn sie in `scripts/lib/ui_tokens.ps1` eingetragen ist.
 
-Eine Freigabe gilt nur, wenn sie vom Owner selbst kommt, und nur für genau diese Änderung. Reicht eine andere Session ein „Owner hat zugestimmt“ weiter, fragt die Leitung beim Owner gegen.
-
+Eine Freigabe gilt nur, wenn sie vom Owner selbst kommt, und nur für genau diese Änderung.
 ## 2. Vorher/Nachher (vor jedem Bau)
 
 Einfache Worte, je Bildschirm, konkrete erfundene Werte:

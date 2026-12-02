@@ -31,7 +31,7 @@ Invoke-SandboxGit @('init', '-q', '--bare', '-b', 'main', $bare)
 New-Item -ItemType Directory -Force (Join-Path $sandbox '.claude\hooks'), (Join-Path $sandbox 'scripts') | Out-Null
 Copy-HookSet (Join-Path $sandbox '.claude\hooks') @('dev_cycle_guard.ps1')
 foreach ($name in 'privacy_lint.ps1', 'owner_fact_lint.ps1', 'privacy_outgoing.ps1', 'privacy_review_stamp.ps1', 'release_pin_guard.ps1', 'main_push_guard.ps1',
-    'lib\owner_machine.ps1', 'lib\ui_text_review.ps1', 'lib\release_images.ps1', 'lib\ci_wait.ps1', 'lib\main_push.ps1', 'lib\github_runs.ps1', 'lib\lint_allowlist.ps1', 'build\privacy_lint_allowlist.json') {
+    'ratchet_guard.ps1', 'lib\ratchet.ps1', 'lib\owner_vermerk.ps1', 'lib\owner_machine.ps1', 'lib\ui_text_review.ps1', 'lib\release_images.ps1', 'lib\ci_wait.ps1', 'lib\main_push.ps1', 'lib\github_runs.ps1', 'lib\lint_allowlist.ps1', 'build\privacy_lint_allowlist.json') {
     $dst = Join-Path $sandbox "scripts\$name"
     New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
     Copy-Item (Join-Path $repo "scripts\$name") $dst
@@ -366,6 +366,24 @@ Write-SandboxFile 'adresse.txt' ('192.168.' + '178.99' + "`n")
 Invoke-SandboxGit @('add', '-A')
 Invoke-SandboxGit @('commit', '-q', '-m', 'vier')
 Assert-Stamp 'Lint rot: kein Stempel' $false
+
+# --- Mehrere Ziele in einem Push: prek prueft nur das erste, der Hook jedes ---------------------------------------------------
+Write-Host 'Mehrere Ziele in einem Push: jede Quelle auf angehobene Grenzen (ratchet_guard -Outgoing):'
+$capOld = '{"headroom_pct":10,"files":[{"path":"a.ps1","lines":900}]}'
+Invoke-SandboxGit @('checkout', '-q', 'main')
+Write-SandboxFile 'scripts\build\size_budget.json' $capOld
+Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'decken'); Invoke-SandboxGit @('push', '-q', 'origin', 'main')
+Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/sauber'); New-SandboxCommit 'sauber'
+Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/hebt', 'main')
+Write-SandboxFile 'scripts\build\size_budget.json' ($capOld -replace '900', '970')
+Invoke-SandboxGit @('commit', '-q', '-am', 'hebt')
+Add-Stamp @('-Ref', 'feat/sauber', '-DestRef', 'feat/sauber'); Add-Stamp @('-Ref', 'feat/hebt', '-DestRef', 'feat/hebt')
+Assert-Case 'Nur das saubere Ziel: frei'                 $false "$publish feat/sauber"
+Assert-Case 'Nur das Ziel mit Anhebung: gesperrt'        $true  "$publish feat/hebt"
+Assert-Case 'Zwei Ziele, das zweite hebt an: gesperrt'   $true  "$publish feat/sauber feat/hebt"
+Assert-True 'Sperre nennt die Anhebung'                  ((Get-HookOutput "$publish feat/sauber feat/hebt") -match '900 -\\u003e 970|900 -> 970')
+Assert-Case 'Zwei Ziele ohne Anhebung: frei'             $false "$publish feat/sauber main"
+Invoke-SandboxGit @('checkout', '-q', 'main')
 
 # --- Echter Release-Ablauf: Pin-Commit, main-Push, Tag-Push mit echtem git push gegen das Wegwerf-Remote ---------------------
 # Der Stempel haengt am Ausgehenden gegen den Remote-Stand. Ein Tag-Stempel vor dem main-Push enthaelt den Pin-Commit noch;

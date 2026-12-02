@@ -73,6 +73,28 @@ try {
     & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -Command "`$ErrorActionPreference = 'Stop'; . '$SandboxLib'; Clear-GitEnvironment; Initialize-GitSandbox '$target'" *> $null; $code = $LASTEXITCODE
     Assert-That 'Initialize-GitSandbox nach Clear-GitEnvironment: Exit 0, Repo im Zielordner' ($code -eq 0 -and (Test-Path (Join-Path $target '.git\config')))
     Assert-That 'echte gemeinsame Config unveraendert' ((Get-Hash (Join-Path $common 'config')) -eq $cfgBefore)
+
+    # Direkte git-Aufrufe und Haken im Wegwerf-Repo sehen die Einstellung des Rechners: mit autocrlf=true schreibt ein Merge CRLF, und ein
+    # spaeterer Aufruf mit false haelt die Datei fuer geaendert (checkout bricht ab, je nach Zeitstempel).
+    Write-Host 'Zeilenenden haengen nicht an der globalen git-Einstellung, git-Fehler stehen in der Ausnahme:'
+    $globalCfg = Join-Path $box 'global.cfg'
+    [System.IO.File]::WriteAllText($globalCfg, "[core]`n`tautocrlf = true`n", [System.Text.UTF8Encoding]::new($false))
+    $oldGlobal = $env:GIT_CONFIG_GLOBAL; $env:GIT_CONFIG_GLOBAL = $globalCfg
+    try {
+        $eol = Join-Path $box 'eol'; New-Item -ItemType Directory -Force $eol | Out-Null
+        Initialize-GitSandbox $eol
+        [System.IO.File]::WriteAllText((Join-Path $eol 'a.md'), "eins`nzwei`n")
+        Invoke-SandboxGit @('add', '.') $eol; Invoke-SandboxGit @('commit', '-q', '-m', 'a') $eol
+        Invoke-SandboxGit @('switch', '-q', '-c', 'b') $eol
+        [System.IO.File]::WriteAllText((Join-Path $eol 'a.md'), "eins`n"); Invoke-SandboxGit @('commit', '-q', '-am', 'b') $eol
+        Invoke-SandboxGit @('switch', '-q', '-c', 'm', 'main') $eol; Invoke-SandboxGit @('commit', '-q', '--allow-empty', '-m', 'm') $eol
+        & git -C $eol -c user.name=t -c user.email=t@example.com merge -q --no-ff -m m b *> $null   # direkt, ohne -c core.autocrlf
+        Assert-That 'direkter Merge schreibt LF trotz autocrlf=true' ($LASTEXITCODE -eq 0 -and [System.IO.File]::ReadAllText((Join-Path $eol 'a.md')) -notmatch "`r")
+        Invoke-SandboxGit @('checkout', '-q', '--detach', 'main') $eol
+        Assert-That 'danach wechselt git ohne Abbruch den Stand' $true
+        $why = ''; try { Invoke-SandboxGit @('checkout', '-q', 'gibt-es-nicht') $eol } catch { $why = "$_" }
+        Assert-That 'die Ausnahme nennt die Meldung von git' ($why -match 'fehlgeschlagen' -and $why -match 'pathspec|gibt-es-nicht. did not match|did not match')
+    } finally { if ($oldGlobal) { $env:GIT_CONFIG_GLOBAL = $oldGlobal } else { Remove-Item Env:GIT_CONFIG_GLOBAL -ErrorAction SilentlyContinue } }
 } finally {
     Set-Location $repo
     Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue

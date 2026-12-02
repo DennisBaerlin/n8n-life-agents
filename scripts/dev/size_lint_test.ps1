@@ -73,26 +73,25 @@ Test-Case 'gewachsene Sticky-Note ist rot' @{ $B = (New-Budget -Stickies $note);
 Test-Case 'Decke fuer eine kurze Sticky-Note ist rot' @{ $B = (New-Budget -Stickies $note); $Wf = (New-StickyWorkflow 'kurz') } $true 'unter der Grenze 10'
 Test-Case 'Decke fuer eine Sticky-Note, die es nicht gibt, ist rot' @{ $B = (New-Budget -Stickies $note); $Def = $Three } $true 'gibt es in den gebauten Workflows nicht'
 
-# -Update: eine zu niedrige Decke bekommt den Wert, eine gueltige bleibt, ein Eintrag ohne Datei entfaellt, der Agent kommt dazu;
-# danach ist der Lint gruen.
+# -Update senkt nur: eine zu niedrige Decke bleibt stehen und der Lauf ist rot, eine zu hohe sinkt auf den Wert, eine gueltige bleibt,
+# ein Eintrag ohne Datei entfaellt, ein fehlender Agent kommt dazu (size_lint verlangt ihn), eine Datei ohne Decke nicht.
 $twenty = (('x' + "`n") * 20)
+$shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
 $root = New-TestTree @{
-    $B = (New-Budget ('{ "path": "' + $Def + '", "lines": 4 }, { "path": "' + "$P/x/build/b.ps1" + '", "lines": 21 }, { "path": "' + "$P/x/build/weg.ps1" + '", "lines": 9 }'))
-    $Def = $Five; "$P/x/build/b.ps1" = $twenty; $Wf = (New-Workflow 't1', 'tool')
+    $B = (New-Budget ('{ "path": "' + $Def + '", "lines": 4 }, { "path": "' + "$P/x/build/b.ps1" + '", "lines": 21 }, { "path": "' + "$P/x/build/c.ps1" + '", "lines": 30 }, { "path": "' + "$P/x/build/weg.ps1" + '", "lines": 9 }'))
+    $Def = $Five; "$P/x/build/b.ps1" = $twenty; "$P/x/build/c.ps1" = $twenty; "$P/x/build/neu.ps1" = $Five; $Wf = (New-Workflow 't1', 'tool')
 } 'lt'
 try {
-    $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
-    $null = & $shell -NoProfile -ExecutionPolicy Bypass -File $lint -Root $root -Update
-    $null = & $shell -NoProfile -ExecutionPolicy Bypass -File $lint -Root $root
-    $green = ($LASTEXITCODE -eq 0)
+    $out = (& $shell -NoProfile -ExecutionPolicy Bypass -File $lint -Root $root -Update | Out-String)
+    $upd = $LASTEXITCODE
     $txt = [System.IO.File]::ReadAllText((Join-Path $root $B))
-    if ($green -and $txt -match 'a\.ps1", "lines": 5 ' -and $txt -match 'b\.ps1", "lines": 21 ' -and $txt -notmatch 'weg\.ps1' -and $txt -match '"tools": 2, "description_chars": 6') {
-        Write-Host '  PASS -Update zieht die Decken nach und laesst gueltige stehen' -ForegroundColor Green
-    } else { Write-Host "  FAIL -Update (gruen danach: $green): $txt" -ForegroundColor Red; $fails++ }
+    if ($upd -ne 0 -and $out -match 'a\.ps1' -and $out -match 'Owner' -and $txt -match 'a\.ps1", "lines": 4 ' -and $txt -match 'b\.ps1", "lines": 21 ' -and
+        $txt -match 'c\.ps1", "lines": 20 ' -and $txt -notmatch 'weg\.ps1' -and $txt -notmatch 'neu\.ps1' -and $txt -match '"tools": 2, "description_chars": 6') {
+        Write-Host '  PASS -Update senkt nur und bleibt bei einem Wert ueber der Decke rot' -ForegroundColor Green
+    } else { Write-Host "  FAIL -Update senkt nur (Exit $upd): $out $txt" -ForegroundColor Red; $fails++ }
 } finally { Remove-Item -Recurse -Force $root }
 
 # Zusammenfuehren von Zweigen: Begruendungen bleiben, Nachbar-Eintraege kollidieren nicht, Konfliktmarken loest -Update auf.
-$shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
 $u8 = New-Object System.Text.UTF8Encoding($false)
 function Check([string]$Name, [bool]$Ok, [string]$Detail) {
     if ($Ok) { Write-Host "  PASS $Name" -ForegroundColor Green } else { Write-Host "  FAIL ${Name}: $Detail" -ForegroundColor Red; $script:fails++ }
@@ -140,6 +139,22 @@ try {
     $txt = [System.IO.File]::ReadAllText((Join-Path $root $B), $u8)
     $r = Invoke-Lint $root
     Check '-Update loest den Konflikt: ein Eintrag, Decke = Messwert, beide Begruendungen' (($r.Code -eq 0) -and ([regex]::Matches($txt, 'a\.ps1').Count -eq 1) -and ($txt -match '"lines": 5,') -and ($txt -match 'Grund eins \+ Grund zwei') -and ($txt -notmatch '<<<<<<<|Basis')) $txt
+} finally { Remove-Item -Recurse -Force $root }
+
+# Beide Seiten unter dem gemeinsamen Stand: es gilt die niedrigere Decke, der Lauf bleibt rot (aufteilen oder verdichten).
+$root = New-TestTree @{ $B = (New-Conflicted @(New-Row $fa 4 'eins') @(New-Row $fa 3 'zwei')); $fa = $Five } 'lh'
+try {
+    $r = Invoke-Lint $root -Update
+    $txt = [System.IO.File]::ReadAllText((Join-Path $root $B), $u8)
+    Check 'Konflikt, Wert ueber beiden Decken: niedrigere Decke bleibt, -Update rot' (($r.Code -ne 0) -and ($txt -match '"lines": 3,') -and ($txt -notmatch '<<<<<<<')) ($r.Out + $txt)
+} finally { Remove-Item -Recurse -Force $root }
+
+# Ein Agent mit einem Werkzeug mehr als seiner Decke: -Update hebt sie nicht an.
+$root = New-TestTree @{ $B = (New-Budget '' $entry); $Wf = (New-Workflow 't1', 'tool', 't') } 'la'
+try {
+    $r = Invoke-Lint $root -Update
+    $txt = [System.IO.File]::ReadAllText((Join-Path $root $B), $u8)
+    Check 'Agent ueber der Decke: -Update hebt nicht an' (($r.Code -ne 0) -and ($txt -match '"tools": 2,')) ($r.Out + $txt)
 } finally { Remove-Item -Recurse -Force $root }
 
 $root = New-TestTree @{ $B = (New-Conflicted @(New-Row $fa 6 'Basis + Zusatz A') @(New-Row $fa 7 'Basis + Zusatz B')); $fa = $Five } 'lg'

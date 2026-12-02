@@ -20,12 +20,12 @@
 # (1) und (2). Je Eintrag darf `_reason` die Entscheidung begruenden.
 # Gemessen wird nach Umwandlung von CRLF in LF (gleiche Zahlen unter Windows und Linux); bytes = UTF-8 ohne BOM.
 # Aufruf: .\scripts\size_lint.ps1 [-Update] [-Root <Baum>]
-#   -Update    schreibt size_budget.json neu: Decken, die nicht mehr passen, bekommen den gemessenen Wert, Eintraege ohne Anlass
-#              entfallen, fehlende kommen dazu; endet mit 0. Das hebt auch Decken an: nur nach dem Zusammenfuehren von Zweigen
-#              (ihr gemeinsamer Stand ist der neue Bestand) oder nach einer Owner-Entscheidung, nie um ein Rot im eigenen Zweig
-#              zu beseitigen. Das Ergebnis mit git diff lesen.
-#              Loest auch Konfliktmarken in size_budget.json selbst, solange sie nur Bestands-Eintraege betreffen: je Eintrag gilt der
-#              gemessene Wert, die Begruendungen beider Seiten bleiben. Vorher alle anderen Konflikte loesen und die Workflows bauen.
+#   -Update    schreibt size_budget.json neu und senkt dabei nur: zu hohe Decken sinken auf den gemessenen Wert, Eintraege ohne Anlass
+#              entfallen, ein fehlender Agent kommt dazu (size_lint verlangt ihn). Liegt ein Wert ueber seiner Decke oder ueber einer
+#              Grenze ohne Decke, bleibt der Eintrag, wie er ist, und der Lauf endet rot: aufteilen oder verdichten, sonst
+#              Owner-Vermerk (scripts/ratchet_guard.ps1), auch nach dem Zusammenfuehren von Zweigen.
+#              Loest auch Konfliktmarken in size_budget.json selbst, solange sie nur Bestands-Eintraege betreffen: je Eintrag gilt die
+#              niedrigere Decke, die Begruendungen beider Seiten bleiben. Vorher alle anderen Konflikte loesen und die Workflows bauen.
 #   -Root      prueft einen anderen Baum und nimmt dort alle Dateien statt der git-getrackten (nur scripts/dev/size_lint_test.ps1).
 # Exit-Code = Anzahl Fehler. Kein LLM, kein Netz, kein Docker.
 param([switch]$Update, [string]$Root)
@@ -160,11 +160,18 @@ $longStickies = @(Sort-Ordinal @($stickies.Keys | Where-Object { $stickyLimit -g
 if ($Update) {
     $unresolved = @(Sort-Ordinal @($measured.Keys | Where-Object { $measured[$_].conflicted }))
     if ($unresolved.Count -gt 0) { Write-Host "  [FAIL] Konfliktmarken in $($unresolved -join ', ') -- erst diese Konflikte loesen, sonst zaehlen beide Seiten" -ForegroundColor Red; exit 1 }
-    # Eine gueltige Decke bleibt stehen (Wert <= Decke <= Wert + headroom_pct); sonst gilt der gemessene Wert. Eintraege ohne Anlass
-    # entfallen. Geschrieben wird die ganze Datei, ein Eintrag je Zeile.
-    function Get-KeptCap($Entry, [string]$Dim, [int]$Value, [int]$MaxCap) {
-        if ($Entry -and $Entry.PSObject.Properties[$Dim]) { $cap = [int]$Entry.$Dim; if ($Value -le $cap -and $cap -le $MaxCap) { return $cap } }
-        return $Value
+    # Eine gueltige Decke bleibt stehen (Wert <= Decke <= Wert + headroom_pct), eine zu hohe sinkt auf den Wert. Was nur ein Anheben
+    # oder ein neuer Eintrag loesen wuerde, kommt in $over und nicht in die Datei. Geschrieben wird die ganze Datei, ein Eintrag je Zeile.
+    $over = New-Object System.Collections.Generic.List[string]
+    function Get-KeptCap($Entry, [string]$Dim, [int]$Value, [int]$MaxCap, [string]$Name, [switch]$MayCreate) {
+        if (-not ($Entry -and $Entry.PSObject.Properties[$Dim])) {
+            if ($MayCreate) { return $Value }
+            $over.Add("${Name}: $Dim = $Value ueber der Grenze, keine Decke"); return $null
+        }
+        $cap = [int]$Entry.$Dim
+        if ($Value -gt $cap) { $over.Add("${Name}: $Dim = $Value ueber der Decke $cap"); return $cap }
+        if ($cap -gt $MaxCap) { return $Value }
+        return $cap
     }
     # Leerzeile zwischen den Eintraegen: git meldet Aenderungen an benachbarten Zeilen zweier Zweige als Konflikt.
     # Eigener Schreiber statt ConvertTo-Json: ein Eintrag je Zeile und feste Schluesselreihenfolge (pwsh ordnet Hashtables je Prozess
@@ -177,13 +184,21 @@ if ($Update) {
     function ConvertTo-JsonRow($Row) {
         return '    { ' + (@($Row.Keys | ForEach-Object { '"' + $_ + '": ' + (ConvertTo-JsonValue $Row[$_]) }) -join ', ') + ' }'
     }
-    # Steht ein Schluessel zweimal da (zwei Seiten eines Konflikts), gilt keine der beiden Decken, nur der gemessene Wert.
+    # Steht ein Schluessel zweimal da (zwei Seiten eines Konflikts), gilt je Groesse die niedrigere Decke; eine Groesse, die nur eine
+    # Seite nennt, bleibt.
     function Add-OldEntry($Map, [string]$Key, $Entry) {
         if (-not $Map.ContainsKey($Key)) { $Map[$Key] = $Entry; return }
+        $merged = [ordered]@{}
+        foreach ($e in @($Map[$Key], $Entry)) {
+            foreach ($d in ($FileDims + $AgentDims + 'chars')) {
+                if ($e.PSObject.Properties[$d] -and (-not $merged.Contains($d) -or [int]$e.$d -lt $merged[$d])) { $merged[$d] = [int]$e.$d }
+            }
+        }
         # Begruendungen wachsen mit ' + ': jeden Teil einmal behalten, sonst verdoppelt sich der gemeinsame Anfang je Merge.
         $parts = New-Object System.Collections.Generic.List[string]
         foreach ($p in @(("$($Map[$Key]._reason)" -split ' \+ ') + ("$($Entry._reason)" -split ' \+ '))) { if ($p -and -not $parts.Contains($p)) { $parts.Add($p) } }
-        $Map[$Key] = [pscustomobject]@{ _reason = $parts -join ' + ' }
+        $merged['_reason'] = $parts -join ' + '
+        $Map[$Key] = [pscustomobject]$merged
     }
     function Add-Reason($Row, $Entry) { if ($Entry -and $Entry._reason) { $Row['_reason'] = [string]$Entry._reason } }
     $old = @{ files = (New-OrdinalMap); agents = (New-OrdinalMap); stickies = (New-OrdinalMap) }
@@ -193,17 +208,23 @@ if ($Update) {
     $ruleRows = @(foreach ($r in @($budget.rules | Where-Object { $_ })) { $row = [ordered]@{}; foreach ($p in $r.PSObject.Properties) { $row[$p.Name] = $p.Value }; ConvertTo-JsonRow $row })
     $fileRows = @(foreach ($rel in (Sort-Ordinal @($measured.Keys))) {
         $m = $measured[$rel]; $row = [ordered]@{ path = $rel }
-        foreach ($d in $FileDims) { if ($m.Rule.Limits.ContainsKey($d) -and $m[$d] -gt $m.Rule.Limits[$d]) { $row[$d] = Get-KeptCap $old.files[$rel] $d $m[$d] (Get-MaxCap $m[$d]) } }
+        foreach ($d in $FileDims) {
+            if (-not ($m.Rule.Limits.ContainsKey($d) -and $m[$d] -gt $m.Rule.Limits[$d])) { continue }
+            $cap = Get-KeptCap $old.files[$rel] $d $m[$d] (Get-MaxCap $m[$d]) $rel
+            if ($null -ne $cap) { $row[$d] = $cap }
+        }
         if ($row.Count -gt 1) { Add-Reason $row $old.files[$rel]; ConvertTo-JsonRow $row }
     })
     $agentRows = @(foreach ($k in (Sort-Ordinal @($loads.Keys))) {
         $row = [ordered]@{ agent = $k }
-        foreach ($d in $AgentDims) { $v = $loads[$k][$d]; $row[$d] = Get-KeptCap $old.agents[$k] $d $v $(if ($d -eq 'tools') { $v } else { Get-MaxCap $v }) }
+        foreach ($d in $AgentDims) { $v = $loads[$k][$d]; $row[$d] = Get-KeptCap $old.agents[$k] $d $v $(if ($d -eq 'tools') { $v } else { Get-MaxCap $v }) $k -MayCreate }
         Add-Reason $row $old.agents[$k]
         ConvertTo-JsonRow $row
     })
     $stickyRows = @(foreach ($k in $longStickies) {
-        $row = [ordered]@{ sticky = $k; chars = (Get-KeptCap $old.stickies[$k] 'chars' $stickies[$k] (Get-MaxCap $stickies[$k])) }
+        $cap = Get-KeptCap $old.stickies[$k] 'chars' $stickies[$k] (Get-MaxCap $stickies[$k]) $k
+        if ($null -eq $cap) { continue }
+        $row = [ordered]@{ sticky = $k; chars = $cap }
         Add-Reason $row $old.stickies[$k]
         ConvertTo-JsonRow $row
     })
@@ -226,6 +247,11 @@ if ($Update) {
     $out.Add('}')
     [System.IO.File]::WriteAllText($budgetPath, (($out -join "`n") + "`n"), $u8)
     Write-Host "size_lint -Update: scripts/build/size_budget.json neu geschrieben ($($fileRows.Count) Datei(en), $($agentRows.Count) Agent(en), $($stickyRows.Count) Sticky-Note(s)); Aenderungen mit git diff pruefen." -ForegroundColor Yellow
+    if ($over.Count -gt 0) {
+        foreach ($o in $over) { Write-Host "  [FAIL] $o" -ForegroundColor Red }
+        Write-Host '  -Update hebt keine Decke an und legt keine an: Datei teilen oder verdichten; nur auf Owner-Wort von Hand eintragen (Vermerk: scripts/ratchet_guard.ps1).' -ForegroundColor Red
+        exit 1
+    }
     exit 0
 }
 

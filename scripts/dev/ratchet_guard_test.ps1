@@ -173,7 +173,135 @@ try {
     Invoke-SandboxGit @('add', '.')
     $out = Invoke-Guard
     Assert 'Aus einem fremden Skript entfernt: kein Umzug, rot' ($LASTEXITCODE -eq 1 -and $out -match 'leer\[name=e\.z\]')
+
+    Write-Host '(4) -Outgoing: jeder Commit, den das Remote noch nicht kennt, gegen seine Eltern (ohne Haken entstandene Anhebungen)'
+    Invoke-SandboxGit @('reset', '-q', '--hard')
+    # Wie im echten Repo: .local bleibt ungetrackt, sonst verschwindet die Owner-Maschine beim Branch-Wechsel.
+    [System.IO.File]::AppendAllText((Join-Path $sandbox '.git\info\exclude'), "/.local/`n")
+    if (Test-Path (Join-Path $sandbox '.local')) { & git -C $sandbox rm -r -q --cached --ignore-unmatch .local *> $null }
+    $bare = "$sandbox-remote"
+    & git init -q --bare $bare *> $null
+    Invoke-SandboxGit @('remote', 'add', 'origin', $bare)
+    Write-SandboxFile 'scripts/build/size_budget.json' $budget
+    Write-SandboxFile 'CLAUDE.md' $rules
+    Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '--allow-empty', '-m', 'stand')
+    Invoke-SandboxGit @('push', '-q', 'origin', 'main')
+    function Invoke-Outgoing([string]$Ref) { & pwsh -NoProfile -File $guard -RepoDir $sandbox -MainRoot $sandbox -Outgoing -Ref $Ref *>&1 | Out-String }
+    # $Cap: Decke von a.ps1; ein Commit auf dem ausgecheckten Branch, Haken gibt es im Wegwerf-Repo keine.
+    function Add-CapCommit([int]$Cap, [string]$Msg) {
+        Write-SandboxFile 'scripts/build/size_budget.json' ($budget -replace '"lines":900', ('"lines":' + $Cap))
+        Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', $Msg)
+    }
+    New-Item -ItemType Directory -Force (Join-Path $sandbox '.local') | Out-Null
+    Invoke-SandboxGit @('switch', '-q', '-c', 'o1', 'main')
+    Add-CapCommit 970 'heben'
+    $out = Invoke-Outgoing 'o1'
+    Assert 'keine Owner-Maschine: Push-Pruefung entfaellt' ($LASTEXITCODE -eq 0 -and $out -match 'Owner-Maschine')
+    # Erst jetzt ist das Wegwerf-Repo eine Owner-Maschine (Liste vorhanden).
+    [System.IO.File]::WriteAllText((Join-Path $sandbox '.local\privacy_denylist.txt'), "x`n")
+    $out = Invoke-Outgoing 'o1'
+    Assert 'Commit ohne Haken hebt an: rot, nennt die Anhebung' ($LASTEXITCODE -eq 1 -and $out -match 'steigt 900 -> 970')
+    $pick = [string](& git -C $sandbox rev-parse o1)
+    Invoke-SandboxGit @('switch', '-q', '-c', 'o2', 'main'); Invoke-SandboxGit @('commit', '-q', '--allow-empty', '-m', 'leer'); Invoke-SandboxGit @('cherry-pick', $pick)
+    $null = Invoke-Outgoing 'o2'; Assert 'cherry-pick der Anhebung: rot' ($LASTEXITCODE -eq 1)
+    Invoke-SandboxGit @('switch', '-q', '-c', 'o3', 'o1'); Invoke-SandboxGit @('rebase', '-q', '--onto', 'main', 'o1~1')
+    $null = Invoke-Outgoing 'o3'; Assert 'rebase der Anhebung: rot' ($LASTEXITCODE -eq 1)
+    Invoke-SandboxGit @('switch', '-q', '-c', 'o4', 'main'); Invoke-SandboxGit @('merge', '-q', '--ff-only', 'o1')
+    $null = Invoke-Outgoing 'o4'; Assert 'Fast-Forward der Anhebung: rot' ($LASTEXITCODE -eq 1)
+    Invoke-SandboxGit @('switch', '-q', 'o1'); Add-CapCommit 900 'zurueck'
+    $null = Invoke-Outgoing 'o1'; Assert 'Anheben und spaeter zuruecknehmen: rot, weil der Commit oeffentlich wird' ($LASTEXITCODE -eq 1)
+
+    # Merge ueber beiden Eltern (Aufloesung von Hand) ist rot; gegen einen Elternteil schon freigegeben = gruen.
+    Invoke-SandboxGit @('switch', '-q', '-c', 'm1', 'main'); Add-CapCommit 850 'senken a'
+    Invoke-SandboxGit @('switch', '-q', '-c', 'm2', 'main'); Add-CapCommit 840 'senken b'
+    & git -C $sandbox -c user.name=Test -c user.email=test@example.com merge -q m1 *> $null
+    Write-SandboxFile 'scripts/build/size_budget.json' ($budget -replace '"lines":900', '"lines":890')
+    Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'evil')
+    $out = Invoke-Outgoing 'm2'; Assert 'Merge ueber beiden Eltern: rot' ($LASTEXITCODE -eq 1 -and $out -match '890')
+    Invoke-SandboxGit @('switch', '-q', '-c', 'm3', 'main'); Invoke-SandboxGit @('commit', '-q', '--allow-empty', '-m', 'leer2')
+    Invoke-SandboxGit @('merge', '-q', '--no-ff', '-m', 'sauber', 'm1')
+    $null = Invoke-Outgoing 'm3'; Assert 'sauberer Merge einer Senkung: gruen' ($LASTEXITCODE -eq 0)
+
+    # Ein Merge, der die Verschaerfung der anderen Seite verwirft (-s ours oder Aufloesung mit der alten Seite), ist eine Lockerung.
+    Invoke-SandboxGit @('switch', '-q', '-c', 't1', 'main')
+    Write-SandboxFile 'CLAUDE.md' ($rules + "4. Vierte Regel.`n"); Add-CapCommit 800 'senken und Regel dazu'
+    Invoke-SandboxGit @('switch', '-q', '-c', 't2', 'main'); Invoke-SandboxGit @('commit', '-q', '--allow-empty', '-m', 'leer4')
+    Invoke-SandboxGit @('merge', '-q', '-s', 'ours', '-m', 'ours', 't1')
+    $out = Invoke-Outgoing 't2'
+    Assert 'Merge verwirft neue Regel und gesenkte Decke der anderen Seite: rot, nennt beides' ($LASTEXITCODE -eq 1 -and $out -match 'Vierte Regel' -and $out -match 'steigt 800 -> 900')
+
+    # Neue Ausnahmeliste auf einer Seite, zusaetzlicher Eintrag erst im Merge-Commit.
+    $list = '{"_comment":"c","allow":[{"file":"x.sql","reason":"r"}]}'
+    Invoke-SandboxGit @('switch', '-q', '-c', 'c1', 'main')
+    Write-SandboxFile 'scripts/build/neu_allowlist.json' $list  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.'); $ref = [regex]::Match((Invoke-Guard), 'scripts/build/neu_allowlist\.json#k[0-9a-f]{12}').Value
+    & pwsh -NoProfile -File $writer -Art decke -Ref $ref -MainRoot $sandbox -Wortlaut 'ja, Liste' | Out-Null
+    Invoke-SandboxGit @('commit', '-q', '-m', 'liste')
+    Invoke-SandboxGit @('switch', '-q', '-c', 'c2', 'main'); Invoke-SandboxGit @('commit', '-q', '--allow-empty', '-m', 'leer5')
+    Invoke-SandboxGit @('merge', '-q', '--no-ff', '--no-commit', 'c1')
+    Write-SandboxFile 'scripts/build/neu_allowlist.json' ($list -replace '\]\}$', ',{"file":"evil.sql","reason":"r"}]}')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard; Assert 'Eintrag erst im Merge-Commit, vorgemerkt: rot, nennt ihn' ($LASTEXITCODE -eq 1 -and $out -match 'evil\.sql')
+    Invoke-SandboxGit @('commit', '-q', '-m', 'evil-liste')
+    $out = Invoke-Outgoing 'c2'; Assert 'Eintrag erst im Merge-Commit, ausgehend: rot, nennt ihn' ($LASTEXITCODE -eq 1 -and $out -match 'evil\.sql')
+
+    # Root-CLAUDE.md geloescht, Decken-Datei geloescht, Vergleich nicht lesbar: nie gruen.
+    Invoke-SandboxGit @('switch', '-q', '-c', 'x1', 'main'); Invoke-SandboxGit @('rm', '-q', 'CLAUDE.md')
+    $out = Invoke-Guard; Assert 'Root-CLAUDE.md geloescht: rot' ($LASTEXITCODE -eq 1 -and $out -match 'Regel entfernt')
+    Invoke-SandboxGit @('reset', '-q', '--hard'); Invoke-SandboxGit @('rm', '-q', 'scripts/build/size_budget.json')
+    $out = Invoke-Guard; Assert 'Decken-Datei geloescht: rot' ($LASTEXITCODE -eq 1 -and $out -match 'size_budget')
+    Invoke-SandboxGit @('reset', '-q', '--hard')
+    $out = & pwsh -NoProfile -File $guard -RepoDir $sandbox -MainRoot $sandbox -Base 'gibt-es-nicht' *>&1 | Out-String
+    Assert 'Vergleichsstand nicht lesbar: rot' ($LASTEXITCODE -eq 1 -and $out -match 'FAIL')
+
+    # Freigegebenes bleibt frei: je Commit seine eigene Kennung, auch zwei Root-Kuerzungen in einem Push.
+    Invoke-SandboxGit @('switch', '-q', '-c', 'r1', 'main')
+    foreach ($cut in @('2\. Zweite Regel, z\. B\. Flyway\.\n', '3\. Dritte Regel\.\n')) {
+        Write-SandboxFile 'CLAUDE.md' ([System.IO.File]::ReadAllText((Join-Path $sandbox 'CLAUDE.md')) -replace $cut, '')
+        Invoke-SandboxGit @('add', '.')
+        $ref = [regex]::Match((Invoke-Guard), "CLAUDE\.md#k[0-9a-f]{12}-entfernt").Value
+        Invoke-SandboxGit @('commit', '-q', '-m', 'kuerzen')
+        if ($ref) { & pwsh -NoProfile -File $writer -Art decke -Ref $ref -MainRoot $sandbox -Wortlaut 'ja, kuerzen' | Out-Null }
+    }
+    $null = Invoke-Outgoing 'r1'; Assert 'zwei einzeln freigegebene Root-Kuerzungen in einem Push: gruen' ($LASTEXITCODE -eq 0)
+    $null = Invoke-Outgoing 'main'; Assert 'nichts ausgehend: gruen' ($LASTEXITCODE -eq 0)
+    # Erster Push eines frischen Repos: der Wurzel-Commit hat keinen Elternteil.
+    Invoke-SandboxGit @('checkout', '-q', '--orphan', 'wurzel'); Invoke-SandboxGit @('commit', '-q', '-m', 'wurzel')
+    $out = Invoke-Outgoing 'wurzel'; Assert 'Wurzel-Commit ausgehend: gruen' ($LASTEXITCODE -eq 0 -and $out -notmatch 'nicht lesbar')
+    Invoke-SandboxGit @('switch', '-q', 'main')
+
+    . (Join-Path $PSScriptRoot '..\lib\devenv.ps1')
+    $prek = Resolve-Prek
+    if (-not $prek) { Write-Host '  [skip] prek nicht gefunden -> kein echter pre-push-Haken' -ForegroundColor DarkGray }
+    else {
+        $entry = 'pwsh -NoProfile -ExecutionPolicy Bypass -File ' + ((Resolve-Path $guard).Path -replace '\\', '/') + ' -RepoDir ' + ($sandbox -replace '\\', '/') + ' -MainRoot ' + ($sandbox -replace '\\', '/') + ' -Outgoing'
+        Write-SandboxFile '.pre-commit-config.yaml' ("repos:`n  - repo: local`n    hooks:`n      - id: ratchet`n        name: ratchet`n        language: system`n        entry: $entry`n        pass_filenames: false`n        always_run: true`n        stages: [pre-push]`n")
+        & $prek -C $sandbox install --hook-type pre-push *> $null
+        $code = { param($PushArgs) & git -C $sandbox -c user.name=Test -c user.email=test@example.com @(@('push', '-q') + $PushArgs) *> $null; $LASTEXITCODE }
+        # Sauberer Merge (pre-merge-commit): dieselbe Pruefung wie beim Commit, vorgemerkter Stand gegen HEAD.
+        $mergeEntry = $entry -replace ' -Outgoing$', ''
+        Write-SandboxFile 'merge.yaml' ("repos:`n  - repo: local`n    hooks:`n      - id: ratchet`n        name: ratchet`n        language: system`n        entry: $mergeEntry`n        pass_filenames: false`n        always_run: true`n        stages: [pre-commit, pre-merge-commit]`n")
+        & $prek -C $sandbox install -c merge.yaml --hook-type pre-merge-commit *> $null
+        Invoke-SandboxGit @('switch', '-q', '-c', 'mm', 'main'); Invoke-SandboxGit @('commit', '-q', '--allow-empty', '-m', 'leer3')
+        $mergeOut = (& git -C $sandbox -c user.name=Test -c user.email=test@example.com merge --no-ff -m sauber o4 2>&1 | Out-String); $mergeCode = $LASTEXITCODE
+        Assert 'echter pre-merge-commit-Haken: sauberer Merge einer Anhebung abgelehnt' ($mergeCode -ne 0 -and $mergeOut -match 'steigt 900 -> 970')
+        Invoke-SandboxGit @('merge', '--abort')
+        & git -C $sandbox -c user.name=Test -c user.email=test@example.com merge --no-ff -m sauber m1 *> $null
+        Assert 'echter pre-merge-commit-Haken: sauberer Merge einer Senkung frei' ($LASTEXITCODE -eq 0)
+        Invoke-SandboxGit @('switch', '-q', '-c', 'mr', 'main'); Invoke-SandboxGit @('commit', '-q', '--allow-empty', '-m', 'leer6')
+        $mergeOut = (& git -C $sandbox -c user.name=Test -c user.email=test@example.com merge --no-ff -m sauber r1 2>&1 | Out-String)
+        Assert "echter pre-merge-commit-Haken: zwei einzeln freigegebene Root-Kuerzungen frei" ($LASTEXITCODE -eq 0)
+        Remove-Item (Join-Path $sandbox '.git\hooks\pre-merge-commit') -Force
+        $o4 = [string](& git -C $sandbox rev-parse o4)
+        Assert 'echter pre-push-Haken: Branch mit Anhebung abgelehnt (Weg push_branch.ps1: <hash>:refs/heads/<branch>)' ((& $code @('origin', "${o4}:refs/heads/o4")) -ne 0)
+        Invoke-SandboxGit @('checkout', '-q', '--detach', 'o4')
+        Assert 'echter pre-push-Haken: HEAD:main mit Anhebung abgelehnt' ((& $code @('origin', 'HEAD:main')) -ne 0)
+        Invoke-SandboxGit @('checkout', '-q', '--detach', 'm3')
+        Assert 'echter pre-push-Haken: HEAD:main ohne Anhebung frei' ((& $code @('origin', 'HEAD:main')) -eq 0)
+        Assert 'echter pre-push-Haken: freigegebene Root-Kuerzungen als Branch frei' ((& $code @('origin', 'r1:refs/heads/r1')) -eq 0)
+    }
 } finally {
+    if ($bare -and (Test-Path $bare)) { Remove-Item -Recurse -Force $bare -ErrorAction SilentlyContinue }
     if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
 }
 

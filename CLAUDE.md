@@ -19,8 +19,8 @@ Messbares sperrt ein Wächter am Ort des Fehlers (`scripts/lib/rule_guards.ps1`,
 5. Das LLM rechnet nicht; jede abgeleitete Größe rechnet eine `fn_*`.
 6. Keine Option anbieten, die einem dieser Sätze widerspricht, auch nicht als Alternative.
 7. Entschiedenes nicht neu fragen; Owner-Aufträge nie verkleinern („alle“ heißt alle), Wortlaut unverändert in den Brief; nicht pessimistisch schätzen, parallelisieren.
-8. Fragen an den Owner: Karte und nummerierter Text, je mit Empfehlung; Klicks gebündelt am Anfang oder Ende; jeder Owner-Befehl als eigener einzeiliger `powershell`-Block zum Anklicken, jede Vorschau im selben Zug geöffnet; „ich warte“ nur mit lebender Hintergrund-Wache (Hook `answer_guard`).
-9. Push, Merge, Release nur auf Owner-Wort; Unter-Sessions pushen nie; vor jedem Push Datenschutz-Stempel und eigener Test-Container.
+8. Fragen an den Owner: Karte und nummerierter Text, je mit Empfehlung; Klicks gebündelt am Anfang oder Ende; jeder Owner-Befehl als eigener einzeiliger `powershell`-Block zum Anklicken, jede Vorschau im selben Zug geöffnet; „ich warte“ nur mit lebender Hintergrund-Wache (Hook `answer_guard`). Rein technische Wahl ohne sichtbaren Unterschied entscheidet Claude nach Best Practice und nennt den Grund in einer Zeile; sonst mit einem Alltagsbeispiel fragen.
+9. Vor jedem Push Datenschutz-Prüfung mit Stempel und eigener Test-Container. Arbeits-Branches und integ pusht die Leitung dann ohne Rückfrage, sobald auch die Commit-Haken gelaufen sind; main, Merge, Tags, Release, Force-Push und Löschen von GitHub-Branches nur auf eigenes Owner-Wort; Unter-Sessions pushen nie.
 10. Belegen statt behaupten: Berichte und eigene Zustände selbst prüfen, sonst „laut Bericht“.
 11. Proxmox nur über die Operator-Session; schreibende Schritte bestätigt der Owner dort.
 12. Die Sperren schützen vor Vergessen, nicht vor Absicht; Abschottung (KI-Konto, Rulesets, verwaltete Einstellungen) hat der Owner abgelehnt.
@@ -28,6 +28,7 @@ Messbares sperrt ein Wächter am Ort des Fehlers (`scripts/lib/rule_guards.ps1`,
 14. Volle Prüfläufe laufen auf GitHub, lokal nur Einzeltests (`db_test -Filter` für eigene Dateien, Commit-Haken); Ausnahme nur mit Owner-Wort.
 15. Den Live-Chat in Telegram Web öffnet die Leitung nur auf Owner-Bitte und nur lesend (keine Nachricht, kein Knopf, keine Einstellung); nach einem Update prüft sie den Server nur per doctor.
 16. Am Rechner bedient der Owner nur zwei Fenster: App-Fenster (`grant_app_window.ps1`) und Owner-Fenster für bezahlte Tests (`grant_owner_window.ps1`), Claude bittet darum; jede andere Freigabe ist ein Chat-Wort, keine Sperre holt ihn an den Rechner.
+17. Das Entwicklungstempo wird wöchentlich gemessen; eine Verschlechterung ist ein Befund wie ein Fehler und wird an der Wurzel behoben.
 
 ## Projekt
 
@@ -39,11 +40,10 @@ Persönliches Multi-Agent-System auf self-hosted n8n: Telegram-Bot → `agent.or
 - Bugs, stille Falschrechnung, toter Code, Drift, wiederkehrende Werkzeug-Fehler: sofort an der Wurzel fixen. Privates Backlog `.local/BACKLOG.md` (Haupt-Checkout) nur für bewusst vertagte Features und getriggerte Entscheidungen.
 - Recherche vor dem Design bei unklarem Scope, Quellen verlinken. n8n-Doku vor jedem Node-Bau: n8n akzeptiert ungültige Parameter beim Publish und failt zur Laufzeit still. Fallen → `packages/CLAUDE.md` *Build-Gotchas*.
 - Daten-Integrität: DB-Constraint/Trigger ist Gesetz → `fn_*` ist atomare Durchsetzung → Tool/Prompt sind Komfort und driften. Invariante zuerst als Constraint (`.claude/rules/sql.md` *Integritäts-Konventionen*).
-- Das LLM rechnet nicht (Charta 5): Tool-Inputs sind Roh-Werte, Abgeleitetes (Rate, Zins/Tilgung, Vorzeichen, Monats-Normalisierung) nie als `$fromAI`-Feld. HITL-Preview-Werte read-only aus derselben `fn` (`packages/CLAUDE.md` *Post-State-Vertrag*).
+- Tool-Inputs sind Roh-Werte, auch Vorzeichen und Zins/Tilgung kommen nie per `$fromAI` (Charta 5; `derived_input_lint`); HITL-Preview-Werte read-only aus derselben `fn` (`packages/CLAUDE.md` *Post-State-Vertrag*).
 - Benennung folgt dem etablierten Standard (z. B. Flyway `V__`/`R__`); Surgical Changes, KISS; YAGNI begrenzt nur den Ausbaugrad, nicht Standards oder Bestands-Muster.
 - Generiertes nur per Generator: `packages/<pkg>/workflows/` via `build.ps1`, `docs/site/public/` via `build_site.ps1`, `docs/fn_catalog.md` via `gen_fn_catalog.ps1`.
 - Jeder Workflow erklärt sich über Sticky-Notes (deutsch, `Build-Sticky`: Überblick + nicht offensichtliche Stellen); bei jeder Graph-Änderung gegenlesen.
-- Kommentare im Code: Leser sind KI-Modelle → `.claude/rules/comments.md` (lädt beim Öffnen von Code).
 - Ein Fakt, eine Adresse: ableitbare Repo-Fakten (Listen, Counts, ID-Ranges) nicht in Doku spiegeln (`doc_lint`). Eine neue Regel ersetzt, was ihr widerspricht, statt angehängt zu werden.
 - Oberfläche → `/ui-task`. Die Mini-App nur mit Owner-Zustimmung und eigenem Plan, kein Umbau (Hook `enforce_app_window`).
 
@@ -62,13 +62,13 @@ Ausgabesprache zentral in `packages/core/contexts/global_instructions.md` *Langu
 
 ## Versionen & Deploy-Modell
 
-n8n 2.49.9 · PostgreSQL 17. Der getrackte Baum ist die Source of Truth, keine Instanz ist Sync-Ziel: Dev/Test = ephemerer Docker-Verbund, Dev-Instanz (`/reset-dev`) stillgelegt, Prod per `lifeagents update` (`scripts/CLAUDE.md` *Deploy-Modell*). Modellwechsel = Manifest-Wert oder `lifeagents config set model` (`packages/core/CLAUDE.md` *Zentral-Config*).
+n8n 2.49.9 · PostgreSQL 17. Der getrackte Baum ist die Source of Truth, keine Instanz ist Sync-Ziel: Dev/Test = ephemerer Docker-Verbund, Dev-Instanz stillgelegt, Prod per `lifeagents update` (`scripts/CLAUDE.md` *Deploy-Modell*). Modellwechsel = Manifest-Wert oder `lifeagents config set model` (`packages/core/CLAUDE.md` *Zentral-Config*).
 
 ## Credentials & Privacy
 
 - Secrets nur im n8n-Credential-Store bzw. in `/etc/lifeagents/<pkg>.env`; nicht-geheime IDs direkt im Node. `.env` (gitignored; Keys → `.env.example`): `OWNER_CHAT_ID` redactet der Build zu `__OWNER_CHAT_ID__`.
 - Sensible Daten (Finanzdokumente, Lebenslauf, Sprachnachrichten, Lern-Loop, Dokumenten-Assistent) nur über bezahlte, nicht-trainierende Endpunkte: Anthropic-API; Google nur mit Bezahl-Key (Transkription).
-- Das Repo ist öffentlich, auch Commit-/Tag-/PR-Texte, Site, CI-Logs: Live-Werte nur erfunden, keine Hinweise auf Lebensumstände des Owners (Wohnform, Pläne, Konten; auch nicht in Kommentaren, Triggern, Beispielen); Prompts kennen keine Fakten über den Owner. `privacy_lint` und `owner_fact_lint` prüfen beim Commit, vor jedem Push `/privacy-review`, Fund → `/privacy-incident`. Fremd-PRs → `/coordinate`.
+- Das Repo ist öffentlich, auch Commit-/Tag-/PR-Texte, Site, CI-Logs: Live-Werte nur erfunden, keine Hinweise auf Lebensumstände des Owners (Wohnform, Pläne, Konten; auch nicht in Kommentaren, Triggern, Beispielen); Prompts kennen keine Fakten über den Owner. Datenschutz-Fund → `/privacy-incident`. Fremd-PRs → `/coordinate`.
 
 ## Scripts
 
@@ -94,11 +94,7 @@ Zusammenfassungen behalten: eigene Container + Ports, Übergabe-Plandatei, offen
 | Schema-Fidelity (neues Write-Tool, geändertes Payload) | `e2e_test` | gezielt, Owner-Fenster |
 | Keine (Stickies, Doku, Refactor mit identischem Output) | — | kein Test-Theater |
 
-Neues Tool ⟹ Golden-Case in `tests/agent/<pkg>/*_cases.json` + „Not yet available"-Liste im Prompt kürzen.
-
-## Agenten, Tools, Schreibzugriffe
-
-Workflow-Benennung, HITL-Karte, Atomarität (`fn_<tool>`), Anti-Loop-DAG, Modell-Politik, Prompt-Design → `.claude/rules/agents.md` (lädt bei `packages/`). Claude-Code-Sessions: Denkstufe laut Plan-Zeile (`/feature`).
+Neues Tool ⟹ Golden-Case (`contract_lint` 36) + „Not yet available"-Liste im Prompt kürzen.
 
 ## Subagenten
 

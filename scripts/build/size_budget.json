@@ -1,5 +1,5 @@
 {
-  "_comment": "Regeln und Bestand von scripts/size_lint.ps1 (dort die Bedeutung der Felder). rules und sticky_chars: Grenzen fuer Neues. files, agents und stickies: Bestand ueber einer Grenze bzw. je Agent, die Decken sinken nur; anheben oder neu eintragen ist eine Owner-Entscheidung. Nach dem Zusammenfuehren von Zweigen zieht scripts/size_lint.ps1 -Update die Decken auf den gemeinsamen Stand.",
+  "_comment": "Regeln und Bestand von scripts/size_lint.ps1 (dort die Bedeutung der Felder). rules und sticky_chars: Grenzen fuer Neues. files, agents und stickies: Bestand ueber einer Grenze bzw. je Agent, die Decken sinken nur; anheben oder neu eintragen ist eine Owner-Entscheidung. scripts/size_lint.ps1 -Update senkt nur: Liegt der gemeinsame Stand nach dem Zusammenfuehren ueber einer Decke, aufteilen oder verdichten.",
   "headroom_pct": 10,
   "sticky_chars": 4000,
   "rules": [
@@ -17,6 +17,7 @@
   ],
   "files": [
     { "path": "packages/core/build/workflows/agent.orchestrator.ps1", "lines": 1889, "bytes": 198172, "line_chars": 7715, "_reason": "Callback-Teil in orchestrator/callbacks.ps1 ausgelagert; weitere Teilung U-P4" },
+
     { "path": "packages/core/db/migrations/R__fn_advisor_save_section.sql", "lines": 514 },
 
     { "path": "packages/finance/build/workflows/agent.finance.ps1", "lines": 1087, "bytes": 218719, "line_chars": 6127, "_reason": "Listen im Chat r4-listen (Owner-Freigabe Plan 2026-11-28)" },

@@ -61,10 +61,10 @@ function Get-HandoverSendJs([string]$TextJs, [string]$OpenTJs, [bool]$Keep) {
     if ($Keep) { return "((s) => $($script:HandoverSplitJs)(s).text)", '' }
     return $script:HandoverTextJs, ''
 }
-# SQL-Unterabfrage (hand, reply, said, sentence) ueber den Text-Ausdruck $TextSql, fuer einen LATERAL-Join; NO_REPLY-Zeilen fallen weg wie in Relay
-# compose. said = ausser Abgabe- und System-Zeilen steht noch Text da.
 # Feld handover_line im Judge-Buendel ($Split = Ergebnis von Split-HandoverMarker).
 function Format-HandoverLine($Split) { if (-not $Split.marker) { 'nein' } elseif ($Split.target) { "ja, Ziel $($Split.target)" } else { 'ja, ohne Ziel' } }
+# SQL-Unterabfrage (hand, reply, said, sentence) ueber den Text-Ausdruck $TextSql, fuer einen LATERAL-Join; NO_REPLY-Zeilen fallen weg wie in Relay
+# compose. said = ausser Abgabe- und System-Zeilen steht noch Text da.
 function Get-HandoverSplitSql([string]$TextSql) {
     "(SELECT y.hand, y.reply, y.said, CASE WHEN y.hand AND NOT y.cut THEN btrim(COALESCE(y.reply, ''), E' \n\r\t') WHEN y.hand THEN btrim(COALESCE(substring(y.clean FROM '$($script:FirstSentencePattern)'), y.clean), E' \n\r\t') ELSE '' END AS sentence FROM (SELECT COALESCE(bool_or(x.ho), false) AS hand, COALESCE(bool_or(x.ho AND (x.line ~ 'HANDOVER' OR x.line ~* '$($script:HandoverInlinePattern)')), false) AS cut, btrim(COALESCE(string_agg(x.line, E'\n' ORDER BY x.ord) FILTER (WHERE NOT x.ho AND x.line !~ '$($script:HandoverSkipPattern)' AND x.line !~ '$($script:HandoverMarkerPattern)'), ''), E' \n\r\t') AS clean, string_agg(x.line, E'\n' ORDER BY x.ord) FILTER (WHERE NOT x.ho) AS reply, COALESCE(bool_or(NOT x.ho AND x.line ~ '\S' AND x.line !~ '$($script:HandoverSkipPattern)'), false) AS said FROM (SELECT s.line, s.ord, s.line ~ '$($script:HandoverInlinePattern)' OR (COALESCE(s.ord = max(s.ord) FILTER (WHERE s.line ~ '\S' AND s.line !~ '$($script:HandoverSkipPattern)') OVER (), false) AND s.line ~* '$($script:HandoverMarkerPattern)') AS ho FROM regexp_split_to_table(COALESCE($TextSql, ''), E'\n') WITH ORDINALITY s(line, ord) WHERE s.line !~ '$($script:NoReplyMarkerPattern)') x) y)"
 }

@@ -1107,20 +1107,26 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
     $nPrevSpecialist = New-OrchPg 'Previous specialist' @(1100, -480) `
         ("SELECT (WITH mem AS (SELECT id, message FROM agent.orchestrator_chat_memory WHERE session_id = ((`$1::jsonb)->>'chat_id') ORDER BY id DESC LIMIT 20), " +
          "lasth AS (SELECT COALESCE(max(id), 0) AS hid FROM mem WHERE message->>'type' = 'human'), " +
-         "tools AS (SELECT m.id, m.message->>'name' AS name, COALESCE(m.message->>'tool_call_id', '') AS call_id, m.message->>'content' AS content FROM mem m, lasth WHERE m.message->>'type' = 'tool' AND m.id > lasth.hid) " +
-         "SELECT jsonb_build_object('agents', (SELECT jsonb_agg(lower(regexp_replace(x.name, '[^A-Za-z0-9]', '', 'g'))) FROM tools x), " +
-         "'agent', 'agent.' || rtrim(regexp_replace(t.name, '^Call_+agent_', ''), '_'), 'reply', right(r.reply, 1500)) " +
-         "FROM (SELECT * FROM tools ORDER BY id DESC LIMIT 1) t " +
+         "tools AS (SELECT m.id, m.message->>'name' AS name, COALESCE(m.message->>'tool_call_id', '') AS call_id, m.message->>'content' AS content FROM mem m, lasth WHERE m.message->>'type' = 'tool' AND m.id > lasth.hid), " +
+         # Je Zeile die Antwort ohne Abgabe-Zeile (reply) und ob sie abgab (hand). Antwortete im Zug jemand ohne Abgabe, zaehlen nur diese
+         # Zeilen; sonst die erste: genau diesen Satz sah der Nutzer (Relay compose).
+         "rep AS (SELECT t.id, t.name, t.call_id, l.hand, l.reply FROM tools t " +
          "CROSS JOIN LATERAL (SELECT CASE WHEN NOT pg_input_is_valid(t.content, 'jsonb') THEN t.content " +
-         "WHEN jsonb_typeof(t.content::jsonb) = 'array' THEN (SELECT string_agg(e->>'output', E'\n\n') FROM jsonb_array_elements(t.content::jsonb) e WHERE jsonb_typeof(e) = 'object' AND e ? 'output') END AS reply) r " +
-         "WHERE t.call_id NOT LIKE 'toolu_proactive_%' AND t.name ~ '^Call_+agent_' AND btrim(COALESCE(r.reply, '')) <> '') AS prev;") `
+         "WHEN jsonb_typeof(t.content::jsonb) = 'array' THEN (SELECT string_agg(e->>'output', E'\n\n') FROM jsonb_array_elements(t.content::jsonb) e WHERE jsonb_typeof(e) = 'object' AND e ? 'output') END AS txt) r " +
+         "CROSS JOIN LATERAL (SELECT COALESCE(bool_or(x.line ~* '$($script:HandoverMarkerPattern)'), false) AS hand, string_agg(x.line, E'\n' ORDER BY x.ord) FILTER (WHERE x.line !~* '$($script:HandoverMarkerPattern)') AS reply " +
+         "FROM regexp_split_to_table(COALESCE(r.txt, ''), E'\n') WITH ORDINALITY x(line, ord)) l), " +
+         "seen AS (SELECT * FROM rep WHERE NOT hand UNION ALL (SELECT * FROM rep WHERE NOT EXISTS (SELECT 1 FROM rep WHERE NOT hand) ORDER BY id LIMIT 1)) " +
+         "SELECT jsonb_build_object('agents', (SELECT jsonb_agg(lower(regexp_replace(x.name, '[^A-Za-z0-9]', '', 'g'))) FROM seen x), " +
+         "'agent', 'agent.' || rtrim(regexp_replace(t.name, '^Call_+agent_', ''), '_'), 'reply', right(t.reply, 1500)) " +
+         "FROM (SELECT * FROM seen ORDER BY id DESC LIMIT 1) t " +
+         "WHERE t.call_id NOT LIKE 'toolu_proactive_%' AND t.name ~ '^Call_+agent_' AND btrim(COALESCE(t.reply, '')) <> '') AS prev;") `
         $CRED_POSTGRES ([ordered]@{ chat_id = "String((`$('Trigger normalize').first().json.message || {}).chat?.id || '')" })
     $stPrevSpecialist = Build-Sticky 'Doc: Previous specialist' @(1380, -900) -Header 'Ablauf' -Height 300 -Width 420 `
         'Zusammenhang beim Agenten-Wechsel (kein Modell-Aufruf)' `
         ('Jeder Spezialist hat sein eigenes Gedächtnis und bekommt die Nachricht wörtlich. Wechselt das Gespräch den Agenten (Berater -> Buchhalter: „das soll der Buchhalter anpassen“), kennt der neue den Bezug nicht. ' +
          'Previous specialist liest darum vor dem Router die Tool-Zeilen des vorigen Zugs aus agent.orchestrator_chat_memory (dieser Einzel-Chat; ein anderes Mitglied hat einen anderen Chat). ' +
          'Jedes Call-Tool hängt hinter die wörtliche Nachricht einen markierten Block (vorige Antwort als Daten, Name des Agenten, letzte 1500 Zeichen), nur wenn der gerufene Agent nicht unter den Agenten des vorigen Zugs ist. Ohne Wechsel bleibt task byte-gleich. ' +
-         'Der Block steht in der letzten Nutzer-Zeile hinter allen Cache-Haltepunkten; System-Prompts bleiben unverändert. Proaktive Züge (Katalog-Schlüssel) und unbekannte Formen geben keinen Block, ein DB-Fehler ebenso. Tests: real_ingress ri110-ri113.')
+         'Der Block steht in der letzten Nutzer-Zeile hinter allen Cache-Haltepunkten; System-Prompts bleiben unverändert. Gab im vorigen Zug jemand ab (Zeile HANDOVER), zählt sein Satz nur, wenn niemand sonst antwortete, und dann ohne die Zeile. Proaktive Züge (Katalog-Schlüssel) und unbekannte Formen geben keinen Block, ein DB-Fehler ebenso. Tests: real_ingress ri110-ri113, ri159, ri163.')
 
     # === AGENT + MODELL + MEMORY + RELAY =======================================================
     $nAgent = [ordered]@{

@@ -187,6 +187,7 @@ fn fetch_code(e: &FetchError) -> &'static str {
         FetchError::NotMissing => "docker-unsupported",
         FetchError::Download(_) => "download-failed",
         FetchError::Signature(_) => "signature-failed",
+        FetchError::SignatureUnchecked(_) => "signature-unchecked",
         FetchError::Cancelled => "install-cancelled",
         FetchError::Install(_) => "install-failed",
     }
@@ -988,4 +989,25 @@ pub fn smoke(compose: Option<String>) -> serde_json::Value {
     let left = !o.failed.is_empty() || !o.deviations.is_empty();
     smoke_step(&mut steps, "uninstall", t, left.then(|| CoreError::of("rollback-failed")));
     result(steps)
+}
+
+#[cfg(test)]
+mod fetch_code_tests {
+    use super::*;
+
+    /// Jeder Anzeigecode eines Lade-Fehlers steht in der festen Liste des Fehlerberichts (sonst würde er dort zu `other`).
+    #[test]
+    fn fetch_codes_are_known_error_codes() {
+        for e in [
+            FetchError::NotMissing,
+            FetchError::Download(String::new()),
+            FetchError::Signature(String::new()),
+            FetchError::SignatureUnchecked(String::new()),
+            FetchError::Cancelled,
+            FetchError::Install(String::new()),
+        ] {
+            assert!(lifeagents_desktop_core::report::ERROR_CODES.contains(&fetch_code(&e)), "{e:?}");
+        }
+        assert_eq!(fetch_code(&FetchError::SignatureUnchecked(String::new())), "signature-unchecked");
+    }
 }

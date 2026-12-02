@@ -146,6 +146,7 @@
   "core.desktop.error.docker_unsupported": "Docker ist hier in einer Form da, die die App nicht verändert.",
   "core.desktop.error.download_failed": "Docker ließ sich nicht laden. Prüfe die Internet-Verbindung und versuche es noch einmal.",
   "core.desktop.error.signature_failed": "Die geladene Datei ließ sich nicht als echte Datei von Docker bestätigen. Die App hat sie gelöscht und nichts installiert.",
+  "core.desktop.error.signature_unchecked": "Die Prüfung der Docker-Datei ist gerade nicht möglich, darum hat die App nichts installiert und die geladene Datei gelöscht. Es fehlt eine Auskunft aus dem Internet, die zeigt, ob die Datei wirklich von Docker ist. Versuche es in ein paar Minuten noch einmal. Klappt es weiter nicht, hilft manchmal ein anderes Netz, zum Beispiel das Handy-Internet; dabei werden rund 600 MB Datenvolumen verbraucht.",
   "core.desktop.error.install_failed": "Docker ließ sich nicht einrichten.",
   "core.desktop.error.install_cancelled": "Du hast die Passwort-Abfrage abgebrochen. Es wurde nichts installiert.",
   "core.desktop.error.docker_capability": "Deinem Docker fehlt etwas, das der Assistent braucht. Die App hat nichts gestartet. Bring Docker Desktop auf den neuesten Stand und versuche es noch einmal.",

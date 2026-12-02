@@ -31,6 +31,9 @@ pub enum FetchError {
     Download(String),
     /// Unterschrift fehlt, ist ungültig oder von jemand anderem.
     Signature(String),
+    /// Nur Windows: Die Sperrprüfung selbst war nicht möglich (Sperrlisten-Server nicht erreichbar). Abgelehnt wird wie bei
+    /// `Signature`; getrennt ist nur die Meldung, damit ein Netzproblem nicht nach einer Fälschung klingt.
+    SignatureUnchecked(String),
     Cancelled,
     Install(String),
 }
@@ -167,12 +170,22 @@ pub fn install_mac(host: &dyn Host, app_in_dmg: &str) -> Result<(), FetchError> 
     result
 }
 
+/// CRYPT_E_NO_REVOCATION_CHECK, CRYPT_E_REVOCATION_OFFLINE, CERT_E_REVOCATION_FAILURE.
+const REVOCATION_UNCHECKED: [u32; 3] = [0x8009_2012, 0x8009_2013, 0x800B_010E];
+
 /// Authenticode über `WinVerifyTrust` (Sperrprüfung über die Kette, `win::signature`), danach der Herausgeber: das Feld
 /// O= im Zertifikat des Unterzeichners muss als Ganzes `Docker Inc` sein (nicht „Docker Inc Fake“).
 pub fn verify_windows(host: &dyn Host, exe: &str) -> Result<(), FetchError> {
     let s = host.win_signature(exe).map_err(FetchError::Signature)?;
     if s.trust != 0 {
-        return Err(FetchError::Signature(format!("WinVerifyTrust 0x{:08x}", s.trust as u32)));
+        let msg = format!("WinVerifyTrust 0x{:08x}", s.trust as u32);
+        // Nur diese drei Antworten heißen „Sperrliste nicht erreichbar“; jeder andere Code (auch CERT_E_REVOKED) bleibt eine
+        // abgelehnte Signatur. Werte: learn.microsoft.com „Certificate and Trust Return Values“, KB 2639180, winerror.h.
+        return Err(if REVOCATION_UNCHECKED.contains(&(s.trust as u32)) {
+            FetchError::SignatureUnchecked(msg)
+        } else {
+            FetchError::Signature(msg)
+        });
     }
     if s.org.as_deref() != Some(WIN_PUBLISHER_ORG) {
         return Err(FetchError::Signature("anderer Herausgeber".into()));
@@ -428,6 +441,26 @@ mod tests {
             assert!(verify_windows(&win_sig(bad as i32, Some("Docker Inc")), WIN_EXE).is_err(), "{bad:#x}");
         }
         assert!(verify_windows(&FakeHost::windows(), WIN_EXE).is_err(), "Prüfung nicht möglich");
+    }
+
+    /// Sperrlisten-Server nicht erreichbar: abgelehnt wie sonst, aber mit eigener Meldung; jeder andere Code bleibt `Signature`.
+    #[test]
+    fn windows_revocation_unreachable_is_its_own_error() {
+        for code in [0x8009_2012_u32, 0x8009_2013, 0x800B_010E] {
+            for org in [Some("Docker Inc"), Some("Example Ltd"), None] {
+                assert!(
+                    matches!(verify_windows(&win_sig(code as i32, org), WIN_EXE), Err(FetchError::SignatureUnchecked(_))),
+                    "{code:#x} {org:?}"
+                );
+            }
+        }
+        for code in [0x8009_6010_u32, 0x800B_0100, 0x800B_010C, 0x800B_0109] {
+            assert!(
+                matches!(verify_windows(&win_sig(code as i32, Some("Docker Inc")), WIN_EXE), Err(FetchError::Signature(_))),
+                "{code:#x}"
+            );
+        }
+        assert!(matches!(verify_windows(&FakeHost::windows(), WIN_EXE), Err(FetchError::Signature(_))));
     }
 
     /// Rot-Test: gültige Unterschrift, aber ein anderer Herausgeber (auch einer, der mit „Docker Inc“ beginnt).

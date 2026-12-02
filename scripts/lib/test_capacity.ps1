@@ -37,8 +37,7 @@ function Read-TestCapacitySettings([string]$File = (Get-TestCapacityFile)) {
 
 # Kerne und Speicher der Docker-VM; Docker nicht erreichbar -> 0/0 (die Ableitungen fallen dann auf ihre Untergrenze).
 function Get-DockerResources {
-    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $out = & docker info --format '{{.NCPU}} {{.MemTotal}}' 2>$null } finally { $ErrorActionPreference = $eap }
+    $out = & docker info --format '{{.NCPU}} {{.MemTotal}}' 2>$null
     if ($LASTEXITCODE -eq 0 -and ("$out".Trim() -match '^(\d+) (\d+)$')) { return [pscustomobject]@{ Cpu = [int]$Matches[1]; MemBytes = [long]$Matches[2] } }
     return [pscustomobject]@{ Cpu = 0; MemBytes = 0 }
 }

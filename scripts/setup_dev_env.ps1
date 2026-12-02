@@ -54,15 +54,11 @@ function Write-Miss([string]$Name, [string]$m) {
     $script:missNames.Add($Name)
 }
 
-# Natives Tool aufrufen: stdout+stderr + Exit-Code einsammeln (EAP lokal auf 'Continue', sonst wuerde native
-# stderr unter 'Stop'+2>&1 als terminierender NativeCommandError werfen).
+# Natives Tool aufrufen: stdout+stderr + Exit-Code einsammeln.
 function Invoke-Native {
     param([string]$Exe, [string[]]$CmdArgs)
-    $prev = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
     $out = & $Exe @CmdArgs 2>&1
     $code = $LASTEXITCODE
-    $ErrorActionPreference = $prev
     return [pscustomobject]@{ Code = $code; Output = @($out) }
 }
 
@@ -299,8 +295,7 @@ if ($pwshVer -lt [version]$script:DevEnvPins.pwsh_min) {
 } elseif ($pwshOnPath) {
     $script:versions['pwsh'] = "v$pwshVer"
     Write-Ok "PowerShell $pwshVer ($($pwshOnPath.Source))"
-} elseif (@("$([Environment]::GetEnvironmentVariable('Path', 'Machine'));$([Environment]::GetEnvironmentVariable('Path', 'User'))" -split ';' |
-        Where-Object { $_ -and $_.TrimEnd('\') -ieq $PSHOME.TrimEnd('\') }).Count) {
+} elseif (Test-PathListHasFolder "$([Environment]::GetEnvironmentVariable('Path', 'Machine'));$([Environment]::GetEnvironmentVariable('Path', 'User'))" $PSHOME) {
     # Frisch von setup.cmd installiert: der gespeicherte PATH kennt pwsh schon, dieser Prozess noch nicht (-Full startet Hooks).
     Set-Item -Path 'Env:PATH' -Value "$PSHOME;$env:PATH"
     $script:versions['pwsh'] = "v$pwshVer"

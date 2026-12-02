@@ -14,8 +14,6 @@ param()
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-$OutputEncoding = $Utf8NoBom
-[Console]::InputEncoding = $Utf8NoBom
 . "$PSScriptRoot\dev\test_n8n_state.ps1"
 . "$PSScriptRoot\lib\dotenv.ps1"
 . "$PSScriptRoot\lib\test_common.ps1"

@@ -45,6 +45,14 @@ function Get-ExecutionPolicyHint {
     return 'Windows sperrt hier PowerShell-Skripte im Terminal (z. B. sign_release, grant_owner_window). Der Owner fuehrt selbst aus: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned'
 }
 
+# $true, wenn die ;-getrennte Pfadliste den Ordner enthaelt (Gross-/Kleinschreibung und ein Backslash am Ende zaehlen nicht).
+# setup_dev_env 5b: pwsh frisch von setup.cmd installiert = im gespeicherten PATH, im laufenden Prozess noch nicht. Test:
+# scripts/dev/devenv_test.ps1.
+function Test-PathListHasFolder([string]$PathList, [string]$Folder) {
+    if (-not $Folder) { return $false }
+    return [bool]@($PathList -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ieq $Folder.TrimEnd('\') }).Count
+}
+
 # Stabiler, sortierter Fingerprint der Anforderungs-Liste (Tool-Namen + Pins) -> deterministisch.
 # setup_dev_env.ps1 schreibt MD5(davon) in .local/devenv_state.json; check_dev_env.ps1 vergleicht.
 # Jeder Pin-Bump / jedes hinzugefuegte/entfernte Tool aendert den String -> Marker wird stale ->

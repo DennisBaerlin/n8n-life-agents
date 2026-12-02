@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
 # new_brief_test.ps1 -- prueft scripts/dev/new_brief.ps1 mit erfundener Leitungs-Datei, Reservierungsliste und belegten
-# Ports. Kein Docker, kein Netz; -Head ersetzt git. Laeuft unter PowerShell 5.1 und 7.
+# Ports. Kein Docker, kein Netz; -Head ersetzt git. Laeuft unter PowerShell 7.
 # Usage: .\scripts\dev\new_brief_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -16,8 +16,6 @@ function Check([string]$name, [bool]$ok, $detail) {
 }
 function Run-Brief([string[]]$argList) {
     $exe = (Get-Process -Id $PID).Path
-    # PS 5.1 macht Stderr eines Kindprozesses unter 'Stop' zum Abbruch des Tests; der Fehlerfall ist hier erwartet.
-    $ErrorActionPreference = 'Continue'
     $out = & $exe -NoProfile -ExecutionPolicy Bypass -File $Script @argList 2>&1 | Out-String
     @{ out = $out; code = $LASTEXITCODE }
 }

@@ -17,7 +17,6 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\session_status.ps1')
-. (Join-Path $PSScriptRoot '..\lib\native_process.ps1')
 
 $name = ''; $expect = 0; $aliveSeconds = 60
 $i = 0
@@ -29,7 +28,7 @@ while ($i + 1 -lt $args.Count) {
     else { break }
     $i += 2
 }
-# '--' kommt nur bei "powershell -File" an; aus einer laufenden Shell schluckt PowerShell es.
+# '--' kommt nur bei "pwsh -File" an; aus einer laufenden Shell schluckt PowerShell es.
 if ($i -lt $args.Count -and "$($args[$i])" -eq '--') { $i++ }
 # Ein ungequotetes a,b kommt aus einer laufenden Shell als Array an.
 $command = @(for (; $i -lt $args.Count; $i++) { @($args[$i]) -join ',' })
@@ -110,7 +109,7 @@ try {
         }
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = $exe
-        $psi.Arguments = ConvertTo-NativeArgLine $rest
+        foreach ($a in $rest) { $psi.ArgumentList.Add($a) }
         $psi.WorkingDirectory = $here
         $psi.UseShellExecute = $false
         $psi.RedirectStandardOutput = $true

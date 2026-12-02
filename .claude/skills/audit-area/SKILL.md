@@ -40,7 +40,7 @@ Für das Regelwerk selbst (CLAUDE.md, Regeln, Skills) gibt es das eingebaute `/d
 - Bash-Libs werden gesourct (keine `set -e`-Annahmen); Idempotenz: ein zweiter Lauf ändert nichts; UTF-8 überall (Referenz-Umgebung `LANG="C"`).
 - Keine Secrets in Logs, Prozesslisten oder Befehlszeilen; Dateirechte der Env-Dateien; Firewall-/Proxy-Bind wie dokumentiert (nur `/webhook*`).
 - Update-Pfad: Backup vor Schema-Änderung, Plattenplatz-Prüfung, kein Überschreiben von Owner-Werten.
-- PowerShell-Skripte UTF-8 mit BOM, Daten-I/O explizit UTF-8, Scripts-Only-Policy eingehalten.
+- PowerShell-Skripte UTF-8, Scripts-Only-Policy eingehalten.
 
 **Mini-App** (laut `docs/reference/core.md` *Mini-App*; nur lesen — Änderungen brauchen laut Root-`CLAUDE.md` Owner-Zustimmung und einen eigenen Plan)
 - Eine Frage je Abschnitt; jeder Fakt hat ein Zuhause über alle Tabs; Pille nur, wenn eine Handlung nötig ist; Summen sichtbar als Summe beschriftet.

@@ -167,8 +167,8 @@ if ($Update) {
         return $Value
     }
     # Leerzeile zwischen den Eintraegen: git meldet Aenderungen an benachbarten Zeilen zweier Zweige als Konflikt.
-    # Eigener Schreiber statt ConvertTo-Json: der maskiert in Windows PowerShell 5.1 auch < > & ' und in pwsh 7 nicht; die Datei
-    # soll unter beiden gleich aussehen.
+    # Eigener Schreiber statt ConvertTo-Json: ein Eintrag je Zeile und feste Schluesselreihenfolge (pwsh ordnet Hashtables je Prozess
+    # zufaellig).
     function ConvertTo-JsonValue($Value) {
         if ($Value -is [bool]) { return "$Value".ToLowerInvariant() }
         if ($Value -isnot [string]) { return [string]$Value }

@@ -60,7 +60,7 @@ $baseRel = if ($asText -match "(?m)^LA_SCHEMA_BASELINE_RELEASE='([^']+)'") { $Ma
 $baseList = if ($asText -match "(?m)^LA_SCHEMA_BASELINE='([^']+)'") { $Matches[1] } else { '' }
 $BelowTag = ''
 if (-not $FromTag) {
-    # Invoke-Native statt 2>$null: PS 5.1 macht unter EAP Stop aus git-stderr einen Abbruch, die Erklaerung kaeme nie an.
+    # Invoke-Native statt 2>$null: Exit-Code und Text des Fehlers bleiben sichtbar.
     $r = Invoke-Native git @('-C', $RepoRoot, 'describe', '--tags', '--abbrev=0', '--match', 'v*.*.*', '--exclude', '*-rc*')
     if ($r.Code -ne 0) { Write-Host "schema_upgrade_test: kein stabiler Tag (git describe --exclude '*-rc*'). Im flachen Klon: git fetch --tags." -ForegroundColor Red; exit 1 }
     $FromTag = ($r.Output -join '').Trim()

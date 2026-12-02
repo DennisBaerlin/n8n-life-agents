@@ -17,10 +17,8 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ("rnc_" + [guid]::NewGuid().ToString
 New-Item -ItemType Directory -Path $tmp | Out-Null
 
 function Invoke-Check([string]$Path, [string[]]$More = @()) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     $out = & $PsExe -NoProfile -ExecutionPolicy Bypass -File $Check -File $Path @More 2>&1
     $code = $LASTEXITCODE
-    $ErrorActionPreference = $prev
     return [pscustomobject]@{ Code = $code; Text = (($out | ForEach-Object { "$_" }) -join "`n") }
 }
 function Assert-Case([string]$Name, [bool]$Ok, [string]$Detail) {

@@ -11,10 +11,9 @@ trim_trailing_whitespace = true
 indent_style = space
 indent_size = 2
 
-# PowerShell: UTF-8 WITH BOM. PS 5.1 falls back to Windows-1252 without it and the parser breaks
-# on non-ASCII (umlauts, em-dash). 4-space indent is the PowerShell community default.
+# PowerShell: UTF-8, no BOM needed (pwsh reads UTF-8 with or without; existing BOMs stay).
+# 4-space indent is the PowerShell community default.
 [*.{ps1,psd1}]
-charset = utf-8-bom
 indent_size = 4
 
 # cmd.exe: CRLF (labels in LF files are unreliable), as .gitattributes enforces.

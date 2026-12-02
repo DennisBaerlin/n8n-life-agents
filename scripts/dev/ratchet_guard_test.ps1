@@ -61,7 +61,6 @@ Assert 'Quellen einer Liste: nur ihr Lint' ((@(Get-RatchetLintSources 'scripts/b
 Write-Host '(2) Wegwerf-Repo: Sperre und Owner-Vermerk'
 $guard = Join-Path $PSScriptRoot '..\ratchet_guard.ps1'
 $writer = Join-Path $PSScriptRoot 'owner_vermerk.ps1'
-$prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 Clear-GitEnvironment
 $sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ("ratchet_guard_" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 function Invoke-Guard { & pwsh -NoProfile -File $guard -RepoDir $sandbox -MainRoot $sandbox *>&1 | Out-String }
@@ -175,7 +174,6 @@ try {
     $out = Invoke-Guard
     Assert 'Aus einem fremden Skript entfernt: kein Umzug, rot' ($LASTEXITCODE -eq 1 -and $out -match 'leer\[name=e\.z\]')
 } finally {
-    $ErrorActionPreference = $prevEap
     if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
 }
 

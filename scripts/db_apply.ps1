@@ -52,12 +52,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 
-# Jeder psql-Aufruf laeuft hier durch. psql schreibt NOTICEs auf stderr; leitet ein Aufrufer die Ausgabe um
-# (*> / 2>&1, z. B. run_free_gates.ps1), macht PS 5.1 daraus unter $ErrorActionPreference='Stop' einen
-# terminierenden NativeCommandError. Daher EAP lokal 'Continue'; Pass/Fail allein ueber $LASTEXITCODE (ON_ERROR_STOP=1).
+# Jeder psql-Aufruf laeuft hier durch. psql schreibt NOTICEs auf stderr; Pass/Fail allein ueber $LASTEXITCODE (ON_ERROR_STOP=1).
 function Invoke-Psql {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { & psql --no-psqlrc -v ON_ERROR_STOP=1 @args } finally { $ErrorActionPreference = $prev }
+    & psql --no-psqlrc -v ON_ERROR_STOP=1 @args
 }
 
 # Besitzendes Paket fuer den Ledger: packages/<pkg>/ -> <pkg>, sonst der -Package-Fallback. So traegt ein

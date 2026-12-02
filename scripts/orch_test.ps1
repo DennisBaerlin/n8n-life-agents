@@ -137,7 +137,7 @@ function Set-TestRouterHistory {
         $values = @($rows | ForEach-Object { "('$SessionId', `$hist`$$(ConvertTo-Json -Compress -Depth 8 -InputObject $_)`$hist`$::jsonb)" }) -join ', '
         $statements += "INSERT INTO agent.orchestrator_chat_memory (session_id, message) VALUES $values;"
     }
-    # Ueber eine Datei: PowerShell 5.1 streift die Anfuehrungszeichen des JSON an nativen Argumenten ab.
+    # Ueber eine Datei (psql -f): viele INSERTs mit langen JSON-Werten in einem Aufruf.
     $sqlFile = Join-Path ([System.IO.Path]::GetTempPath()) "orch_router_history_$PID.sql"
     [System.IO.File]::WriteAllText($sqlFile, ($statements -join "`n"), $Utf8NoBom)
     try { $r = Invoke-TestN8nPsqlFile -Container $Container -HostFile $sqlFile -PsqlArgs @('-q') } finally { Remove-Item -LiteralPath $sqlFile -Force -ErrorAction SilentlyContinue }

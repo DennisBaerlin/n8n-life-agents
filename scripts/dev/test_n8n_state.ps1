@@ -165,8 +165,7 @@ function Get-TestN8nPsqlDockerArgs {
 }
 
 # Invoke-TestN8nPsql — psql gegen die n8n-DB des Substrats. $PsqlArgs sind die Argumente nach dem festen Praefix
-# (z. B. @('-t','-A','-c',$sql)). EAP lokal auf 'Continue' (PS-5.1: native stderr unter 'Stop' + 2>&1 wuerde als
-# terminierender NativeCommandError werfen). Rueckgabe @{ Code; Output }.
+# (z. B. @('-t','-A','-c',$sql)). Rueckgabe @{ Code; Output }; wirft nie wegen stderr.
 function Invoke-TestN8nPsql {
     param(
         [Parameter(Mandatory)][string]$Container,
@@ -174,10 +173,8 @@ function Invoke-TestN8nPsql {
         [string]$Database = $script:TestN8nDbName
     )
     $dockerArgs = Get-TestN8nPsqlDockerArgs -Target (Get-TestN8nTarget -Container $Container) -Database $Database -PsqlArgs $PsqlArgs
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     $out = & docker @dockerArgs 2>&1
     $code = $LASTEXITCODE
-    $ErrorActionPreference = $prev
     return [pscustomobject]@{ Code = $code; Output = @($out) }
 }
 
@@ -337,7 +334,7 @@ function Get-HitlResumeUrl {
             }
             if (-not $btn.url) { continue }
             $u = [uri]$btn.url
-            # `approved`-Query-Param ohne System.Web parsen (PS-5.1-Assembly-Load vermeiden).
+            # `approved`-Query-Param von Hand parsen.
             $approvedVal = $null
             foreach ($pair in ($u.Query.TrimStart('?') -split '&')) {
                 $kv = $pair -split '=', 2
@@ -477,9 +474,7 @@ function Get-LlmGatewayHealth {
     param([string]$Container, $Target)
     # Im Verbund teilen master und gateway den Netz-Namensraum des anchor: 127.0.0.1:8090 gilt dort wie im einen Container.
     $target = if ($Target) { $Target } else { Get-TestN8nTarget -Container $Container }
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     $out = & docker exec $target.Master curl -fsS --max-time 3 $script:LlmGatewayHealthUrl 2>$null
-    $ErrorActionPreference = $prev
     if ($LASTEXITCODE -ne 0 -or -not $out) { return $null }
     try { return (($out -join '') | ConvertFrom-Json) } catch { return $null }
 }
@@ -653,7 +648,6 @@ function Invoke-TestN8nPsqlFile {
     $target = Get-TestN8nTarget -Container $Container
     $pg = $target.Postgres   # die Datei muss dort liegen, wo psql laeuft
     $code = -1; $out = @()
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try {
         $cp = & docker cp $HostFile "${pg}:$inC" 2>&1
         if ($LASTEXITCODE -ne 0) { throw "docker cp '$HostFile' fehlgeschlagen: $($cp -join ' ')" }
@@ -664,7 +658,6 @@ function Invoke-TestN8nPsqlFile {
     } finally {
         # Temp immer raeumen (auch nach throw/Abbruch); rm -f = no-op, falls nie kopiert. EAP danach zurueck.
         & docker exec $pg rm -f $inC 2>&1 | Out-Null
-        $ErrorActionPreference = $prev
     }
     return [pscustomobject]@{ Code = $code; Output = @($out) }
 }
@@ -1038,8 +1031,7 @@ function Get-TestRouteAgent {
 # frueheren Plans stehen, das Modell liest dann einen anderen Plan als die Datenbank. restore_plan(domain, plan_name) ist der Gegenpart im
 # teardown_sql: loescht die Plan-Zeilen des Falls und veroeffentlicht, wenn danach kein Plan aktiv ist, den juengsten verdraengten Plan
 # (nicht __E2E__) ueber dieselben Schreibwege neu, damit Plan und Kontext eines Fixture-Plans zurueckkommen (Themen und Inhalt; Warum,
-# offene Punkte und Plan-Zahlen nicht). Der Vorspann gilt fuer setup_sql und teardown_sql. Nur einfache Hochkommas im SQL (doppelte
-# verliert die docker-exec-Argumentuebergabe unter PS 5.1). Entitaeten tragen
+# offene Punkte und Plan-Zahlen nicht). Der Vorspann gilt fuer setup_sql und teardown_sql. Entitaeten tragen
 # __E2E__ im Namen; aufgeraeumt wird nur ueber agent.fn_clear_e2e_data().
 # Optional -Precondition (Case-Feld precondition_sql): ein boolescher SQL-Ausdruck, der nach dem setup_sql wahr sein muss. Er belegt
 # den Zustand, den die Erwartung des Falls voraussetzt (z. B. das Konto, ohne das der Agent nachfragen muss); ist er falsch, ist der
@@ -1321,16 +1313,6 @@ function Send-HarnessRequest {
     } catch {
         if (Test-RestTimeout $_) { return }
         $reason = Get-CaseAbortReason $_
-        # PS 5.1 legt den Antwort-Text nicht in ErrorDetails; ohne ihn bliebe vom n8n-Fehler nur "(500) Interner Serverfehler".
-        if (-not $_.ErrorDetails.Message -and $_.Exception.Response) {
-            try {
-                $stream = $_.Exception.Response.GetResponseStream()
-                if ($stream.CanSeek) { $stream.Position = 0 }   # Invoke-RestMethod hat den Strom schon gelesen
-                $text = (New-Object System.IO.StreamReader ($stream)).ReadToEnd()
-                if ($text.Length -gt 300) { $text = $text.Substring(0, 300) + ' ...' }
-                $reason = "$reason | $text"
-            } catch { }
-        }
         throw (New-Object System.Exception ("Test-Eingang ${Uri}: $reason"), $_.Exception)
     }
 }

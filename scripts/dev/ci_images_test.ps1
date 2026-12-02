@@ -109,7 +109,6 @@ Write-Host 'ci_hub_lint (Fixture):'
 $lint = Join-Path $repo 'scripts\ci_hub_lint.ps1'
 $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
 function Invoke-Lint {
-    $ErrorActionPreference = 'Continue'
     $out = (& $shell -NoProfile -ExecutionPolicy Bypass -File $lint -Root $fx 2>&1 | Out-String)
     return [pscustomobject]@{ Code = $LASTEXITCODE; Out = $out }
 }
@@ -174,7 +173,6 @@ exit $LASTEXITCODE
 '@
 function Invoke-Mirror([string]$Mode, [string]$Present = '') {
     if (Test-Path $log) { Remove-Item $log }
-    $ErrorActionPreference = 'Continue'
     $out = (& $shell -NoProfile -ExecutionPolicy Bypass -File $stubs $script $Mode $fx $log $Present 2>&1 | Out-String); $code = $LASTEXITCODE
     $calls = if (Test-Path $log) { [System.IO.File]::ReadAllText($log) } else { '' }
     return [pscustomobject]@{ Code = $code; Out = $out; Calls = $calls }
@@ -205,9 +203,7 @@ $tagged = @{}
 foreach ($img in $all) { foreach ($t in (Get-CiMirrorTags -Image $img -All $all)) { $k = "$($img.Repo):$t"; if (-not $tagged.ContainsKey($k)) { $tagged[$k] = @() }; $tagged[$k] += $img.Ref } }
 $clash = @($tagged.Keys | Where-Object { @($tagged[$_]).Count -gt 1 })
 Check 'kein Spiegel-Tag gehoert zwei Abbildern' ($clash.Count -eq 0) (($clash | ForEach-Object { "$_ <- $($tagged[$_] -join ' + ')" }) -join '; ')
-$ErrorActionPreference = 'Continue'
 $out = (& $shell -NoProfile -ExecutionPolicy Bypass -File $lint 2>&1 | Out-String); $code = $LASTEXITCODE
-$ErrorActionPreference = 'Stop'
 Check 'ci_hub_lint am echten Baum gruen' ($code -eq 0) $out.Trim()
 
 Write-Host ''

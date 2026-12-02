@@ -25,7 +25,6 @@ foreach ($v in 'AppPath', 'LocaleText', 'ManifestText') {
 }
 
 Write-Host '(2) Wegwerf-Repo'
-$prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 Clear-GitEnvironment
 $sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ("app_commit_" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 function Invoke-Guard([switch]$NoForce) {
@@ -105,7 +104,6 @@ try {
     $null = Invoke-Guard
     Assert 'im Merge veraenderte App-Datei: gesperrt' ($LASTEXITCODE -eq 1)
 } finally {
-    $ErrorActionPreference = $prevEap
     if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
 }
 

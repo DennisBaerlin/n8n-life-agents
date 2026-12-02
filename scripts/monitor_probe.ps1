@@ -20,7 +20,6 @@ $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 Import-DotEnvVariables (Join-Path $RepoRoot '.env')
 . "$PSScriptRoot\dev\test_n8n_state.ps1"
 . "$PSScriptRoot\lib\paid_guard.ps1"
-. "$PSScriptRoot\lib\http_json.ps1"
 if ([string]::IsNullOrEmpty($ANTHROPIC_API_KEY)) { throw 'ANTHROPIC_API_KEY fehlt in .env.' }
 $conn = Get-TestN8nConnection; $N8nUrl = $conn.Url; $ApiKey = $conn.ApiKey; $Container = $conn.Container
 $state = Get-TestN8nState
@@ -106,7 +105,7 @@ function Invoke-NewsCase($Case) {
     if ($Case.structured) { $body.output_config = @{ format = @{ type = 'json_schema'; schema = $Case.schema } } }
     $json = $body | ConvertTo-Json -Depth 30
     try {
-        $r = Invoke-JsonPostUtf8 -Uri 'https://api.anthropic.com/v1/messages' -TimeoutSec $Timeout -Body $json `
+        $r = Invoke-RestMethod -Uri 'https://api.anthropic.com/v1/messages' -Method Post -ContentType 'application/json; charset=utf-8' -TimeoutSec $Timeout -Body $json `
             -Headers @{ 'x-api-key' = $ANTHROPIC_API_KEY; 'anthropic-version' = '2023-06-01' }
     } catch {
         $msg = $_.ErrorDetails.Message; if (-not $msg) { $msg = $_.Exception.Message }

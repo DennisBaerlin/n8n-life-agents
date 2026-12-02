@@ -1,11 +1,10 @@
 ﻿#Requires -Version 7.6
 # run_watched_test.ps1 -- prueft scripts/dev/run_watched.ps1 mit erfundenen Befehlen in einem Wegwerf-Temp-Ordner:
 # gestreamtes Log und Herzschlag vor dem Befehlsende, Ausgangs-Datei und durchgereichter Exit-Code, alive-Schlag ohne
-# Ausgabe, keine Pfade in last_line_kurz, Ordner je Session. Laeuft mit der Shell, die den Test startet (5.1 oder 7).
+# Ausgabe, keine Pfade in last_line_kurz, Ordner je Session. Laeuft mit der Shell, die den Test startet (pwsh).
 # Usage: .\scripts\dev\run_watched_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-. (Join-Path $PSScriptRoot '..\lib\native_process.ps1')
 
 $watch = Join-Path $PSScriptRoot 'run_watched.ps1'
 if (-not (Test-Path $watch)) { Write-Host '[FAIL] scripts/dev/run_watched.ps1 fehlt'; exit 1 }
@@ -35,15 +34,13 @@ try {
     }
     function Get-WatchArgs([string[]]$Rest) { return @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $watch) + $Rest }
     function Invoke-Watch([string[]]$Rest) {
-        # 5.1 macht aus stderr eines Kindes unter 'Stop' einen Abbruch.
-        $ErrorActionPreference = 'Continue'
         $out = & $shell @(Get-WatchArgs $Rest) 2>$null
         return [pscustomobject]@{ Code = $LASTEXITCODE; Output = @($out) }
     }
     function Start-Watch([string[]]$Rest) {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = $shell
-        $psi.Arguments = ConvertTo-NativeArgLine (Get-WatchArgs $Rest)
+        foreach ($a in (Get-WatchArgs $Rest)) { $psi.ArgumentList.Add($a) }
         $psi.UseShellExecute = $false
         $psi.RedirectStandardOutput = $true
         $psi.WorkingDirectory = $work

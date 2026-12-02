@@ -27,7 +27,7 @@ if (-not $RepoName) {
     $common = (git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir).Trim()
     $RepoName = Split-Path -Leaf (Split-Path -Parent $common)
 }
-# powershell -File reicht "a,b,c" als einen String durch.
+# pwsh -File reicht "a,b,c" als einen String durch.
 if ($TaskId) { $TaskId = @($TaskId | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 $repoRx = '[\\/]' + [regex]::Escape($RepoName) + '(?![\w-])'
 $oldRx = '(?m)^#+\s*Meldewege|set_remote_control|PushNotification|set_unread'

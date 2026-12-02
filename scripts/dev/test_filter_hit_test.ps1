@@ -15,14 +15,13 @@ $onWindows = [System.Environment]::OSVersion.Platform -eq 'Win32NT'
 $shell = if ($onWindows) { Get-GitBash } else { 'sh' }
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('tfh_' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.sh')
 
-# Fuehrt den Umschlag um <Command> mit TFH_FILTER=<Filter> aus -> @{ Code; Out }. Ueber eine Datei, nicht per -c: PS 5.1 reicht
-# eingebettete doppelte Anfuehrungszeichen nicht korrekt an native Programme weiter.
+# Fuehrt den Umschlag um <Command> mit TFH_FILTER=<Filter> aus -> @{ Code; Out }. Ueber eine Datei, nicht per -c: der Umschlag
+# enthaelt Anfuehrungszeichen und Zeilenumbrueche.
 function Invoke-Wrapped([string]$Command, [string]$Filter, [string]$Pattern, [string]$Lc = 'C', [string]$Ignore = '') {
     $sh = New-FilterHitShell -Command $Command -FilterVar 'TFH_FILTER' -PassPattern $Pattern -IgnorePattern $Ignore
     [System.IO.File]::WriteAllText($tmp, $sh + "`n", (New-Object System.Text.UTF8Encoding($false)))
     $env:TFH_FILTER = $Filter; $prevLc = $env:LC_ALL; $env:LC_ALL = $Lc
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $out = & $shell $tmp 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $prev; $env:TFH_FILTER = $null; $env:LC_ALL = $prevLc }
+    try { $out = & $shell $tmp 2>&1 | ForEach-Object { "$_" } } finally { $env:TFH_FILTER = $null; $env:LC_ALL = $prevLc }
     return @{ Code = $LASTEXITCODE; Out = ($out -join "`n") }
 }
 $node = $NodeTestPassPattern; $nodeIgn = $NodeTestIgnorePattern; $cargo = $CargoTestPassPattern
@@ -68,7 +67,7 @@ try {
 $threw = $false; try { [void](New-FilterHitShell -Command 'x' -FilterVar 'a;b' -PassPattern 'p') } catch { $threw = $true }
 Check 'ungueltiger Variablen-Name wirft' $threw ''
 $line = New-FilterHitShell -Command 'node --test "$X"' -FilterVar 'TFH_FILTER' -PassPattern $node -IgnorePattern $nodeIgn
-Check 'Rueckgabe ohne doppelte Anfuehrungszeichen (PS 5.1 an docker.exe)' (-not $line.Contains('"')) $line
+Check 'Rueckgabe ohne doppelte Anfuehrungszeichen (ein Argument in jedem Aufruf)' (-not $line.Contains('"')) $line
 
 # Verdrahtung: card_render_test nutzt den Umschlag, und der CI-Job card-render prueft beide Richtungen im echten Container.
 $u8 = New-Object System.Text.UTF8Encoding($false)

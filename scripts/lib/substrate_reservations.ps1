@@ -128,8 +128,7 @@ function Format-SlotBlockedMessage {
             $Availability.Used, $Max, ($parts -join '; '), $Own
 }
 
-# `{{.Labels}}`-Text ("a=b,c=d") -> Hashtable ({{.Labels}} statt {{.Label "x"}}: PS 5.1 verstuemmelt eingebettete
-# Anfuehrungszeichen in nativen Argumenten). Ein Label-Wert mit Komma wird zerschnitten (Docker liefert keine Maskierung).
+# `{{.Labels}}`-Text ("a=b,c=d") -> Hashtable ({{.Labels}} liefert alle Labels in einem Aufruf). Ein Label-Wert mit Komma wird zerschnitten (Docker liefert keine Maskierung).
 function ConvertFrom-LabelString([string]$Labels) {
     $h = @{}
     # Komma nur vor `schluessel=` trennt: ein Komma im Wert (Pfad des Checkouts) bleibt drin.
@@ -174,11 +173,9 @@ function ConvertFrom-ComposeSubstrateRows {
     return @($seen.Values | Sort-Object Name)
 }
 
-# Zeilen eines nur lesenden docker-Aufrufs; Docker-Fehler (Daemon aus) = leere Liste. PS 5.1 mit ErrorActionPreference=Stop beim
-# Aufrufer: jede stderr-Zeile von docker waere trotz 2>$null ein Abbruch -> nur hier auf Continue.
+# Zeilen eines nur lesenden docker-Aufrufs; Docker-Fehler (Daemon aus, docker fehlt) = leere Liste.
 function Get-DockerLines([string[]]$DockerArgs) {
-    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $out = & docker @DockerArgs 2>$null } finally { $ErrorActionPreference = $eap }
+    try { $out = & docker @DockerArgs 2>$null } catch { return @() }
     if ($LASTEXITCODE -ne 0) { return @() }
     return @($out | Where-Object { $_ } | ForEach-Object { "$_" })
 }
@@ -318,12 +315,9 @@ function Remove-WorktreeComposeSubstrates {
         @($all | Sort-Object -Unique)
     }
     $t = Get-WorktreeComposeTargets -Worktree $Worktree -VolumeLines (& $listing 'volume') -ContainerLines (& $listing 'container') -NetworkLines (& $listing 'network')
-    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try {
-        foreach ($c in $t.Containers) { & docker rm -fv $c 2>$null | Out-Null }
-        foreach ($n in $t.Networks)   { & docker network rm $n 2>$null | Out-Null }
-        foreach ($v in $t.Volumes)    { & docker volume rm $v 2>$null | Out-Null }
-    } finally { $ErrorActionPreference = $eap }
+    foreach ($c in $t.Containers) { & docker rm -fv $c 2>$null | Out-Null }
+    foreach ($n in $t.Networks)   { & docker network rm $n 2>$null | Out-Null }
+    foreach ($v in $t.Volumes)    { & docker volume rm $v 2>$null | Out-Null }
     foreach ($p in $t.Projects) {
         Remove-Item -LiteralPath (Join-Path $StateDir "n8ntest_state.$p.json") -Force -ErrorAction SilentlyContinue
     }
@@ -369,8 +363,7 @@ function Add-DbPortReservation {
 
 # Host-Ports laufender Container (`docker ps`, nur lesend); Docker aus = leere Liste.
 function Get-DockerHostPorts {
-    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $out = & docker ps --format '{{.Ports}}' 2>$null } finally { $ErrorActionPreference = $eap }
+    $out = & docker ps --format '{{.Ports}}' 2>$null
     if ($LASTEXITCODE -ne 0) { return @() }
     $ports = foreach ($m in [regex]::Matches(("$($out -join ' ')"), ':(\d+)->')) { [int]$m.Groups[1].Value }
     return @($ports | Sort-Object -Unique)

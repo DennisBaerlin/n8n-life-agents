@@ -18,8 +18,7 @@ function Invoke-Case([string]$Rel, [string]$Code) {
     $p = Join-Path $root $Rel
     New-Item -ItemType Directory -Force (Split-Path -Parent $p) | Out-Null
     [System.IO.File]::WriteAllText($p, $Code, $u8)
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $out = & (Get-Process -Id $PID).Path -NoProfile -File $lint -Root $root *>&1 | Out-String } finally { $ErrorActionPreference = $prev }
+    $out = & (Get-Process -Id $PID).Path -NoProfile -File $lint -Root $root *>&1 | Out-String
     return @{ Code = $LASTEXITCODE; Out = $out }
 }
 function Red([string]$Name, [string]$Rel, [string]$Code, [string]$Var) {

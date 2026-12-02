@@ -15,7 +15,7 @@ function Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
     else { Write-Host "  FAIL $Name $Detail" -ForegroundColor Red; $script:fails++ }
 }
 function Invoke-Lint([string]$Root) {
-    # dieselbe PowerShell wie der Aufrufer (5.1 lokal, pwsh auf dem Linux-Runner); eigener Prozess, weil der Lint mit exit endet
+    # dieselbe PowerShell wie der Aufrufer; eigener Prozess, weil der Lint mit exit endet
     $null = & (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $PSScriptRoot '..\prop_test_lint.ps1') -Root $Root
     return $LASTEXITCODE
 }

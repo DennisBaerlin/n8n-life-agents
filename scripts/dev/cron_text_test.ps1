@@ -64,17 +64,14 @@ $OwnerUid  = [string]$script:TestOwnerTelegramUid
 $LenaUid   = '880055200'
 $Recipient = @{ 'owner' = $OwnerUid; 'person:lena' = $LenaUid }
 
-# SQL ueber eine Datei, nicht per -c: PS 5.1 verstuemmelt eingebettete Anfuehrungszeichen (JSON-Literale) beim
-# Uebergeben an docker. Leere Fall-Felder (kein reset_sql) sind ein No-op.
+# SQL ueber eine Datei, nicht per -c (Grund: Invoke-SqlViaTempFile in test_common.ps1). Leere Fall-Felder (kein reset_sql) sind ein No-op.
 . "$PSScriptRoot\..\lib\test_common.ps1"
 . "$PSScriptRoot\lib\card_case_checks.ps1"   # Set-TestCardRenderer
 function Invoke-Sql([string]$Sql) { Invoke-SqlViaTempFile -Container $Container -Sql $Sql -AsLines }
 function Invoke-LifeagentsConfig([string[]]$CmdArgs) {
     $a = @('exec', '-e', 'LIFEAGENTS_HITL_CHAT_APPROVAL=true', $Container, 'lifeagents', 'config') + $CmdArgs
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     $out = & docker @a 2>&1
     $code = $LASTEXITCODE
-    $ErrorActionPreference = $prev
     if ($code -ne 0) { throw "lifeagents config $($CmdArgs -join ' ') fehlgeschlagen: $($out -join "`n")" }
 }
 # Text eines Mock-Telegram-Requests (Text/Caption + alle Knopf-Texte), Legacy-Markdown-Escape zurueckgenommen.
@@ -125,9 +122,7 @@ function Test-Sends($Reqs, [string[]]$Keys, [string[]]$Buttons, [string]$Lang) {
 }
 # Kommando im Substrat, Ausgabe und Fehler verworfen (Mock-Schalter).
 function Invoke-ContainerQuiet([string]$Cmd) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     & docker exec $Container sh -c $Cmd 2>$null | Out-Null
-    $ErrorActionPreference = $prev
 }
 function Resolve-Sql([object[]]$Lines) { @($Lines | ForEach-Object { ([string]$_).Replace('__OWNER_UID__', $OwnerUid) }) }
 

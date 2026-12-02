@@ -53,22 +53,18 @@ function Run-Push([string]$repo, [string[]]$extra, [hashtable]$envs = @{}) {
     $saved = @{}
     foreach ($k in @('DBTEST_CONTAINER', 'DBTEST_PG_PORT', 'N8NTEST_CONTAINER', 'N8NTEST_PORT')) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); Set-Item "Env:$k" $null }
     foreach ($k in $envs.Keys) { Set-Item "Env:$k" $envs[$k] }
-    $ErrorActionPreference = 'Continue'
     try { $out = & $exe @argList 2>&1 | Out-String; $code = $LASTEXITCODE }
     finally { foreach ($k in $saved.Keys) { Set-Item "Env:$k" $saved[$k] } }
     @{ out = $out; code = $code; gh = $(if (Test-Path $ghLog) { [IO.File]::ReadAllText($ghLog) } else { '' })
        down = $(if (Test-Path $downLog) { [IO.File]::ReadAllText($downLog) } else { '' }) }
 }
 function Remote-Has([string]$branch) {
-    $ErrorActionPreference = 'Continue'
     & git -C $remote rev-parse --verify --quiet "refs/heads/$branch" *> $null
     $LASTEXITCODE -eq 0
 }
 
 try {
-    $ErrorActionPreference = 'Continue'
     & git init -q --bare $remote *> $null
-    $ErrorActionPreference = 'Stop'
     $repo = New-Repo 'repo'
     Invoke-SandboxGit @('remote', 'add', 'origin', $remote) $repo
 
@@ -161,9 +157,7 @@ try {
 
     # 14: Push scheitert (Remote weiter, kein Fast-Forward) -> Exit 1, keine Laeufe
     $other = Join-Path $root 'other'
-    $ErrorActionPreference = 'Continue'
     & git clone -q $remote $other *> $null
-    $ErrorActionPreference = 'Stop'
     $script:sandbox = $other
     Invoke-SandboxGit @('checkout', '-q', 'feat/probe') $other
     Write-SandboxFile 'c.txt' "fremd`n"

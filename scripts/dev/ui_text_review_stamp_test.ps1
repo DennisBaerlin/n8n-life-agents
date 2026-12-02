@@ -43,9 +43,7 @@ try {
     $review = Join-Path $sandbox '.local\ui_review\demo\nachher'
 
     function Invoke-Script([string]$Path, [string[]]$ScriptArgs = @(), [string]$Exe = (Get-Process -Id $PID).Path) {
-        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { $out = @(& $Exe -NoProfile -ExecutionPolicy Bypass -File $Path @ScriptArgs 2>&1 | ForEach-Object { "$_" }); $code = $LASTEXITCODE }
-        finally { $ErrorActionPreference = $prev }
+        $out = @(& $Exe -NoProfile -ExecutionPolicy Bypass -File $Path @ScriptArgs 2>&1 | ForEach-Object { "$_" }); $code = $LASTEXITCODE
         @{ code = $code; out = ($out -join "`n") }
     }
     # Datenschutz-Stempel direkt aus -Manifest (dessen eigene Pruefungen testet privacy_review_hook_test.ps1): hier geht es nur um
@@ -228,8 +226,9 @@ try {
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'desktop-text')
     Assert-Check 'Desktop-Text: gesperrt' 'feat/d' $true
 
-    # Sort-Object ordnet "a-b"/"ab" und "en-GB"/"en" in 5.1 und 7 verschieden; Vorschau und Stempel muessen trotzdem gleich rechnen.
-    Write-Host 'Dateinamen, die PowerShell 5.1 und 7 verschieden sortieren:'
+    # Sort-Object ordnet "a-b"/"ab" und "en-GB"/"en" kulturabhaengig (Windows, Linux-Runner und Spracheinstellung weichen ab); Vorschau und
+    # Stempel muessen trotzdem gleich rechnen.
+    Write-Host 'Dateinamen, die kulturabhaengig anders als ordinal sortieren:'
     Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/s', 'main')
     foreach ($f in 'a-b.mjs', 'ab.mjs', 'a_c.mjs') { Write-SandboxFile "packages\core\build\cards\$f" "export const x = 1;`n" }
     foreach ($f in 'en.json', 'en-GB.json') { Write-SandboxFile "packages\core\locales\$f" "{`n  `"core.demo.price_up`": `"Gym`"`n}`n" }

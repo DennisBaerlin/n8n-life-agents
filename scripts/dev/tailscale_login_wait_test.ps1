@@ -28,8 +28,7 @@ function Check([bool]$ok, [string]$what) {
     if ($ok) { Write-Host "  [OK]  $what" -ForegroundColor Green } else { Write-Host "  [ROT] $what" -ForegroundColor Red; $script:fails++ }
 }
 function Invoke-Docker([string[]]$a) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $o = & docker @a 2>$null; $global:LASTEXITCODE = $LASTEXITCODE; $o } finally { $ErrorActionPreference = $prev }
+    $o = & docker @a 2>$null; $global:LASTEXITCODE = $LASTEXITCODE; $o
 }
 function Get-TsStatus {
     $j = Invoke-Docker @('exec', $name, 'tailscale', 'status', '--json', '--peers=false')

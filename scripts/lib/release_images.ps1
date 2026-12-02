@@ -155,8 +155,6 @@ function Get-MasterImageReport([string]$Ref, [string]$Digest) {
 #   des Tags bis auf die Pin-Zeile). Revision muss Vorfahr des Tags sein.
 function Test-MasterRevision([string]$RepoRoot, [string]$Revision, [string]$Tag) {
     $iss = New-Object System.Collections.Generic.List[string]
-    # PS 5.1 macht aus git-stderr unter ErrorActionPreference=Stop einen Abbruch; hier zaehlt nur der Exit-Code.
-    $ErrorActionPreference = 'Continue'
     & git -C $RepoRoot cat-file -e "$Revision^{commit}" 2>$null
     if ($LASTEXITCODE -ne 0) { $iss.Add("Image-Revision $Revision ist kein Commit dieses Repos (git fetch?)."); return , $iss }
     & git -C $RepoRoot merge-base --is-ancestor $Revision $Tag
@@ -176,7 +174,6 @@ function Test-MasterRevision([string]$RepoRoot, [string]$Revision, [string]$Tag)
 #   Nutzer: build_master_image.ps1 (nur beim Bau fuers Standard-Register).
 function Test-HeadIsRemoteMain([string]$RepoRoot, [string]$RemoteRef = 'origin/main') {
     $iss = New-Object System.Collections.Generic.List[string]
-    $ErrorActionPreference = 'Continue'
     $head = [string](& git -C $RepoRoot rev-parse -q --verify 'HEAD^{commit}' 2>$null)
     $remote = [string](& git -C $RepoRoot rev-parse -q --verify "$RemoteRef^{commit}" 2>$null)
     if (-not $remote) { $iss.Add("$RemoteRef nicht aufloesbar (git fetch?)."); return , $iss }
@@ -195,7 +192,6 @@ function Test-HeadIsRemoteMain([string]$RepoRoot, [string]$RemoteRef = 'origin/m
 #   Nutzer: scripts/release_pin_guard.ps1 (Sperre beim Taggen und beim Tag-Push).
 function Test-MasterPinOffline([string]$RepoRoot, [string]$Rev) {
     $iss = New-Object System.Collections.Generic.List[string]
-    $ErrorActionPreference = 'Continue'
     $tip = [string](& git -C $RepoRoot rev-parse -q --verify "$Rev^{commit}" 2>$null)
     if (-not $tip) { $iss.Add("Stand $Rev nicht aufloesbar."); return , $iss }
     $text = (& git -C $RepoRoot show "${tip}:$MasterComposeRel" 2>$null) -join "`n"
@@ -237,10 +233,8 @@ function Set-SetupPin([string]$Text, [string]$Pin) {
 function Test-ReleaseSetup([string]$RepoRoot, [string]$Tag, [string]$SetupFile) {
     $iss = New-Object System.Collections.Generic.List[string]
     $u8 = [System.Text.UTF8Encoding]::new($false)
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     $tagSetup = (& git -C $RepoRoot show "${Tag}:$SetupRel" 2>$null); $rc1 = $LASTEXITCODE
     $tagCompose = (& git -C $RepoRoot show "${Tag}:$MasterComposeRel" 2>$null); $rc2 = $LASTEXITCODE
-    $ErrorActionPreference = $prev
     if ($rc1 -ne 0 -or $rc2 -ne 0) { $iss.Add("$SetupRel oder $MasterComposeRel fehlt im Tag $Tag."); return , $iss }
     try {
         $pin = Get-MasterPin (($tagCompose -join "`n"))
@@ -272,7 +266,6 @@ function Test-ReleaseSums([string]$Dir, [string]$Tarball) {
 #   Release-Pin, das Image liegt anonym als Multi-Arch-Index im Register und ist der Release-Baum des Tags bis auf die Pin-Zeile.
 function Test-ReleaseCompose([string]$RepoRoot, [string]$Tag, [string]$ComposeFile) {
     $iss = New-Object System.Collections.Generic.List[string]
-    $ErrorActionPreference = 'Continue'
     $blobWant = (& git -C $RepoRoot rev-parse "${Tag}:$MasterComposeRel" 2>$null)
     $blobHave = (& git -C $RepoRoot hash-object --no-filters $ComposeFile)
     if (-not $blobWant -or $blobWant.Trim() -ne $blobHave.Trim()) { $iss.Add("compose.yml im Release weicht von $MasterComposeRel des Tags ab."); return @{ Problems = $iss; Report = $null } }

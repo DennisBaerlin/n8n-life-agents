@@ -14,7 +14,7 @@ live in PostgreSQL (`agent.core_contexts`); workflows are build-generated into
 ## Quick start
 
 The dev tooling is **Windows-only** (PowerShell 7.6 or newer + Docker Desktop); the deploy target is Debian. Every
-script and git hook runs in `pwsh`; the Windows PowerShell 5.1 that ships with Windows is not used (install command:
+script and git hook runs in `pwsh`; the older PowerShell that ships with Windows is not used (install command:
 [CONTRIBUTING.md](CONTRIBUTING.md) *Setup*). From a fresh clone:
 
 1. `setup.cmd` — fetches PowerShell 7 if missing, then installs and wires the whole toolchain (details and the two manual steps:
@@ -36,7 +36,7 @@ No API credits are needed for any of this. The paid LLM suites need your own Ant
 - **Workflows are generated** — write `packages/<pkg>/workflows/` only via `scripts/build/build.ps1`;
   every workflow carries sticky notes (German) as its documentation.
 - **Run repo scripts through the PowerShell tool**, never ad-hoc `psql`/`curl`/`Invoke-RestMethod`;
-  `.ps1` files are UTF-8 with BOM (except `.claude/hooks/*.ps1`: ASCII, no BOM).
+  `.ps1` files are UTF-8, new ones without BOM (`.claude/hooks/*.ps1`: ASCII only).
 - **LLM-cost test suites** (the list is the header of `.claude/hooks/enforce_owner_window.ps1`) and the
   dev-instance reset run only inside an owner-opened window (`scripts/grant_owner_window.ps1`, terminal);
   a PreToolUse hook denies them otherwise. The hook only gates Claude Code sessions; the "owner" is

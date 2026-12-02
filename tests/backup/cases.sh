@@ -27,7 +27,17 @@ export LANG=C.UTF-8 LC_ALL=C.UTF-8 GUM_DISABLE=1
 fails=0
 pass() { printf 'PASS %s\n' "$1"; }
 fail() { printf 'FAIL %s: %s\n' "$1" "$2"; fails=$((fails + 1)); }
-ok_if() { if eval "$2"; then pass "$1"; else fail "$1" "${3:-Bedingung falsch}"; fi; }
+# Bei Rot haengt jeder Fall die Ausgabe des letzten CLI-Aufrufs an (cli/cli_in schreiben stdout+stderr nach $W/out.$n): ein
+# Fall, der nur "rc=1" meldet, laesst sich in CI nicht mehr nachvollziehen, und ein wackelnder Fall zeigt sich dort nur einmal.
+# Nur erfundene Testdaten; die CLI nennt nie einen Schluesselwert (Fall L).
+last_out() {
+  local f="${W:-}/out.${n:-0}" body
+  [ -s "$f" ] || return 0
+  # Eine Zeile mit einem Schluessel (Notfallblatt, `backup key`) kommt nie ins CI-Protokoll: grep -v nach den Nadeln (Fall L).
+  body="$(tail -c 1200 "$f" | { if [ -s "${W:-}/needles" ]; then grep -viFf "$W/needles" || true; else cat; fi; } | tr '\r\n' '  ')"
+  printf ' | Ausgabe von Aufruf %s: %s' "${n:-0}" "$body"
+}
+ok_if() { if eval "$2"; then pass "$1"; else fail "$1" "${3:-Bedingung falsch}$(last_out)"; fi; }
 W="$(mktemp -d)"; chmod 0700 "$W"
 CLI="$ROOT/lifeagents"
 sed "s|@@LIBDIR@@|$ROOT|" "$ROOT/provisioning/templates/lifeagents.tpl" > "$CLI"; chmod 0700 "$CLI"
@@ -125,6 +135,10 @@ for k in "$KA" "$KB" "$KC"; do
   for v in "$k" "$t" "$r" "$f"; do printf '%s\n%s\n' "$v" "${v:0:16}" >> "$W/needles"; done
 done
 kidA="$(printf '%s' "$KA" | backup_key_id)"
+# last_out (ok_if): einzeilig, ohne Zeilen mit einem Schluessel (Nadeln), ohne Ausgabe nichts.
+n=$((n + 1)); printf 'eins\n%s\nzwei\n' "$KA" > "$W/out.$n"; lo_voll="$(last_out)"
+n=$((n + 1)); : > "$W/out.$n"; lo_leer="$(last_out)"
+ok_if T.fehlerausgabe-zeigt-cli-ausgabe '[ "$lo_voll" = " | Ausgabe von Aufruf $((n - 1)): eins zwei " ] && [ -z "$lo_leer" ]' "voll='${lo_voll//$KA/<Schluessel>}' leer='$lo_leer'"
 # shellcheck source=old_sheet_lib.sh
 . "$ROOT/backup/old_sheet_lib.sh"
 paper() { printf '%s' "$1" | old_paper; }   # gedrucktes Blatt im alten Format (bleibt gueltig)

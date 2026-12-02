@@ -80,7 +80,6 @@ function New-HandoverBranch([string]$Name, [int[]]$Pos, $Advisor, [string]$ArmTa
 
 $netNodes = @()
 $netConns = [ordered]@{}
-$netRuns = @()   # Relay compose: [Knoten, Werkzeugname] je Bereich
 $afterPauseReply = 'Relay compose'
 if ($netList.Count -gt 0) {
     $netKeys = [ordered]@{}
@@ -127,9 +126,22 @@ return [{ json: { domain: net ? NET[keyOf(lastTool)] : '', sentence: net ? last.
         $netNodes += New-HandoverRunNode $run @(1650, $nY) $na $taskJs $chatMsgJs
         # Bindung nur, wenn der Eintrags-Agent selbst antwortete (keine eigene Abgabe, kein Fehler, keine Kinder-Sperre).
         $agentJs = "((() => { const j = `$('$run').first().json || {}; return (j.error || ($netSplitJs)(j.output).hand || !String(j.output || '').trim()) ? '' : '$($na.HandoffAgent)'; })())"
-        [void](Add-FollowupSet $fol @(1760, $nY) $na.HandoffAgent $run -ChatIdExpr $chatMsgJs -AgentExpr $agentJs -Next 'Relay compose' -NoRouterTurn)
-        $netConns[$run] = @{ main = @( @( E $fol ), @( E 'Relay compose' ) ) }
-        $netRuns += ,@($run, ('Call_' + ($na.HandoffAgent -replace '\.', '_') + '_'))
+        # Falle: der Code-Knoten Relay compose sieht diesen Lauf ueber $('Run handover ...') nicht (net_runs 0 bei vorhandener
+        # Ausgabe, real_ingress ri137), ein Ausdruck schon -> die Antwort kommt per Set-Knoten als Eingabe-Item nach Relay compose.
+        $res = "Handover result $($na.Domain)"; $failRes = "Handover failed $($na.Domain)"
+        $netTool = 'Call_' + ($na.HandoffAgent -replace '\.', '_') + '_'
+        [void](Add-FollowupSet $fol @(1760, $nY) $na.HandoffAgent $run -ChatIdExpr $chatMsgJs -AgentExpr $agentJs -Next $res -NoRouterTurn)
+        $netNodes += Build-Set $res @(1870, $nY) @(
+            @('net_tool', $netTool, 'string'),
+            @('net_output', "={{ String(`$('$run').first().json.output || '') }}", 'string'),
+            @('net_error', "={{ !!`$('$run').first().json.error }}", 'boolean'))
+        $netNodes += Build-Set $failRes @(1870, ($nY + 80)) @(
+            @('net_tool', $netTool, 'string'),
+            @('net_output', '', 'string'),
+            @('net_error', '={{ true }}', 'boolean'))
+        $netConns[$run] = @{ main = @( @( E $fol ), @( E $failRes ) ) }
+        $netConns[$res] = @{ main = @( ,@( E 'Relay compose' ) ) }
+        $netConns[$failRes] = @{ main = @( ,@( E 'Relay compose' ) ) }
         $hdOuts += ,@( E $run )
         $nY += 160
     }
@@ -139,6 +151,6 @@ return [{ json: { domain: net ? NET[keyOf(lastTool)] : '', sentence: net ? last.
     $afterPauseReply = 'Handover check'
     $netNodes += Build-Sticky 'Doc: Abgabe-Netz' @(1300, 360) 'Abgabe-Netz: Berater gibt ab, niemand übernimmt' `
         ('Endet die Antwort eines Beraters mit der Zeile HANDOVER (Regel in global_instructions), soll der Router im selben Zug den passenden Spezialisten rufen (Router-Regel 2d). Tut er das nicht, greift dieses Netz, aber nur für Berater, deren Bereich einen Eintrags-Agenten hat (Manifest advisors.<domain>.handoff_agent); Beruf und Nachlass haben keinen, ihr Abgabe-Satz bleibt die Antwort. ' +
-         'Text-Weg: Handover check prüft die Werkzeug-Schritte des Routers (jede Antwort von so einem Berater, jede mit HANDOVER) -> Handover domain? -> Run handover <domain> (agent.sub_dispatch_agent, call_depth 1, wie der Arm [Jetzt eintragen]) mit fester Aufgabe, der Nachricht wörtlich, der vorigen sichtbaren Antwort und dem Abgabe-Satz als Daten -> Folge-Bindung ohne Knopf-Zeile -> Relay compose zählt die Antwort wie einen weiteren Spezialisten, der Berater-Satz fällt weg. ' +
+         'Text-Weg: Handover check prüft die Werkzeug-Schritte des Routers (jede Antwort von so einem Berater, jede mit HANDOVER) -> Handover domain? -> Run handover <domain> (agent.sub_dispatch_agent, call_depth 1, wie der Arm [Jetzt eintragen]) mit fester Aufgabe, der Nachricht wörtlich, der vorigen sichtbaren Antwort und dem Abgabe-Satz als Daten -> Folge-Bindung ohne Knopf-Zeile -> Handover result <domain> (Fehler-Ausgang: Handover failed <domain>) reicht die Antwort als Eingabe-Item (net_tool, net_output, net_error) an Relay compose; das zählt sie wie einen weiteren Spezialisten, der Berater-Satz fällt weg. ' +
          'Gibt der Eintrags-Agent selbst ab, bleibt nur der Berater-Satz (keine zwei Sätze „gehört nicht zu mir“); scheitert der Vermittler, kommt core.orch.agent_unavailable. Knopf-Wege (Auswahl q:, Plan-Knöpfe) machen dasselbe in New-AdvisorReplyChain (<Name> handover ...). Tests real_ingress ri126, ri137 bis ri144.') 420 360
 }

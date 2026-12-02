@@ -77,7 +77,7 @@ function Find-NodeRefBranchTraps {
                 if (-not $Workflow.connections.PSObject.Properties[$parent]) { continue }
                 $outs = Get-ReachingOutputs $Workflow $rev $n.name $parent
                 if ($outs.Count -gt 1) {
-                    $found.Add("$($n.name) :: `$('$parent').$($m.Groups['m'].Value)() ohne Nummer, der Knoten ist aber ueber die Ausgaenge $($outs -join ', ') von '$parent' erreichbar - die Nummer ausdruecklich angeben")
+                    $found.Add("$($n.name) :: `$('$parent').$($m.Groups['m'].Value)() ohne Nummer, der Knoten ist aber ueber die Ausgaenge $($outs -join ', ') von '$parent' erreichbar - Loesung: die Nummer setzen, bei Daten aus Ausgang 0 .$($m.Groups['m'].Value)(0)")
                 }
             }
             foreach ($m in $dynStartRx.Matches($t)) {
@@ -87,7 +87,7 @@ function Find-NodeRefBranchTraps {
                 $tail = $dynTailRx.Match($t.Substring($i))
                 if (-not $tail.Success) { continue }
                 $arg = $t.Substring($m.Index + 2, $i - $m.Index - 3).Trim()
-                $found.Add("$($n.name) :: `$($arg).$($tail.Groups['m'].Value)() mit Variable statt Knotennamen - die Nummer ausdruecklich angeben (.$($tail.Groups['m'].Value)(0))")
+                $found.Add("$($n.name) :: `$($arg).$($tail.Groups['m'].Value)() mit Variable statt Knotennamen - Loesung: die Nummer setzen, bei Daten aus Ausgang 0 .$($tail.Groups['m'].Value)(0)")
             }
         }
     }

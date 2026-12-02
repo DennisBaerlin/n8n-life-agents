@@ -31,24 +31,24 @@ Autoren-Regeln für jeden Workflow/Def; Engine-Mechanik → `scripts/build/CLAUD
 
 Symptom → Fix; Fallgeschichten → `docs/reference/packages.md` *Build-Gotchas*.
 
-- **IF `rightValue` typgerecht** (`true`/`1`, kein String; `Build-If` konvertiert). Operatoren nur kanonisch `gt/gte/lt/lte` — unbekannte Strings (`largerEqual`) publishen, routen aber still immer false; Aliase nutzen, nie raten.
+- **IF `rightValue` typgerecht** (`true`/`1`, kein String; `Build-If` konvertiert). Operatoren nur kanonisch `gt/gte/lt/lte` — unbekannte Strings (`largerEqual`) publishen, routen aber still immer false; `Build-If`-Aliase nutzen, nie raten.
 - **Jeder Postgres-Node = ein `jsonb`-Parameter** (`Build-Pg` mit `[ordered]@{…}` → `($1::jsonb)->>'feld'`): n8n droppt leere Werte in komma-getrennter `queryReplacement` (Parameter-Shift). Positionale `$1,$2` und `'__none__'`-Sentinel sind Altlast.
 - **`$fromAI`:** keine Apostrophe in Descriptions (bricht den Parser); 3-arg = Pflichtfeld, 4. Argument = Default (Zahlenfelder: Zahl, `''` nur bei `string`); vom LLM aufgelöste IDs als `'string'` (es quotet gelegentlich), die fn castet.
 - **Neuer Tool-Input an zwei Stellen:** `Build-Trigger` (Sub-Workflow-Start) und InputSpec des Agent-Bindings (`New-AdvisorToolNode`; im Buchhalter `New-ToolWorkflowNode`) — sonst kommt er als `undefined` an.
 - **Deploy:** Sub-Workflows vor Aufrufern publishen; `POST /publish` braucht `Content-Type: application/json` + Body `{}` (415 in 1 s ist nicht der keepAlive-Hang); `deploy_workflows.sh` erledigt beides.
 - **Ausdrücke:** bedingten Textteil klammern `Text + ((Bed) ? a : b)`; **nie `}}`** in einem Ausdruck, auch nicht im Text einer `$fromAI`-Beschreibung (JSON-Beispiele mit Leerzeichen `} }`); `workflow_lint` prüft JS-Syntax, die Rangfolge nicht.
+- **Export-JSON:** Single-Quotes stehen als `'`; das Edit-Tool matcht sie nicht → PowerShell-Replace.
 - **Telegram nur über die Helper** (`New-TelegramSendNode`/`New-TelegramSendAndWaitNode`, Alert-Formatter in `core.sub_error_notify.ps1`): sie setzen Attribution, Retry und das Escaping der Legacy-Markdown-Entities (`sendAndWait` ist hart `Markdown`); `workflow_lint` prüft jeden Send; Fotos nur `New-TelegramSendPhotoNode`.
 - **LLM-Relay = `New-TelegramRelayChain`** (HTML = echtes Plain, Retry nur je Teil; Details im Helper-Kommentar); `retryOnFail`×`onError=Continue` ist in n8n defekt (GH #10763).
-- **KNOWN ISSUE Telegram-Send hängt 3–5 Min:** Upstream (keepAlive), nicht im Workflow debuggen.
+- **KNOWN ISSUE Telegram-Send hängt 3–5 Min:** Node.js-keepAlive-Socket, Upstream-Problem — nicht im Workflow debuggen.
 - **Free-SQL `postgres_select`:** `onError='continueRegularOutput'` + Description „`SELECT *`, `information_schema`", keine Spaltenliste im Prompt außer `view_hints.ps1`. Nie auf deterministische `tool_*`-Nodes anwenden (dort ist ein DB-Fehler ein echter Defekt).
 - **Bestätigen im Chat:** `New-TelegramSendAndWaitNode` setzt `chatApproval` und `approverIds` (Ausdruck-Ziel → `-ApproverIdsExpr` mit `.first()`, leer hieße „jeder darf"). n8n bindet einen Tipp an die Execution, nicht an die Nachricht → mehrere Fragen nacheinander in einer Execution brauchen `New-StaleTapGuard` (Muster `cron.remind_interest`).
-- **HITL-Gate:** `approval_tier` kommt aus dem `approval_matrix`-Block des besitzenden Pakets (`Set-ApprovalTier` injiziert, `approval_lint` prüft); `owner_only` ist doppelt gesichert (Gate + DB-Backstop); beim Ändern beide Stickies (`Doc HITL Dual-Control`, `Doc Zwei-Send-Risiko`) mitführen; der `test_e2e`-Sentinel-Switch bleibt bewusst.
-- **Filter-/Selector-`conditions` und `connections` in Array-Form** schreiben (`conditions = @(…)`, `@(,@(…))`): `ConvertTo-Json` kollabiert Einzel-Elemente, der Import failt.
-- **Prompt-Caching macht der LLM-Gateway, nicht der Node:** wechselnde Prompt-Teile nur ans ENDE des System-Prompts, nie `$now`/Datum; die n8n-2.37-Node-Option aus lassen.
+- **HITL-Gate:** `approval_tier` kommt aus dem `approval_matrix`-Block des besitzenden Pakets (`Set-ApprovalTier` injiziert, `approval_lint` prüft, auch Stufe `self`); `owner_only` ist doppelt gesichert (Gate + DB-Backstop); beim Ändern beide Stickies (`Doc HITL Dual-Control`, `Doc Zwei-Send-Risiko`) mitführen; der `test_e2e`-Sentinel-Switch bleibt bewusst.
+- **Filter-/Selector-`conditions` und `connections` in Array-Form** schreiben (`conditions = @(…)`, `@(,@(…))`, Unary-Komma beim Serialisieren) — PS-`ConvertTo-Json` kollabiert sonst Einzel-Elemente, der Import failt.
+- **Prompt-Caching macht der LLM-Gateway, nicht der Node:** wechselnde Prompt-Teile (Absender, Onboarding, Haushalt, Manifest) nur ans ENDE des System-Prompts, nie `$now`/Datum; die n8n-2.37-Node-Option auch nach Update aus lassen.
 - **`chat_id` ist produktiv eine Zahl:** String-Ops nur `String(… || '')`-gewrappt (`Build-If` wrappt automatisch; `workflow_lint` prüft Hand-Expressions + Orchestrator-Bindings).
 - **Code-Node:** `runOnceForEachItem` returnt `{ json: {…} }`, nie ein Array (`workflow_lint` prüft Mode ↔ Shape).
-- **`$('X')` mit `first`/`last`/`all` ohne Nummer** liest den statisch nächsten Ausgang von X, nicht den gelaufenen: führen Ausgang 0 und Fehler-Ausgang 1 in den Knoten, kommt still `undefined` → `.first(0)`, auch bei `$(variable)` (`workflow_lint` *Knoten-Bezug*).
-- Außerdem: parametrisierte Query = nur ein Statement, `maxIterations`-Cap, Reverse-Proxy `/webhook-waiting/*` + `/webhook-waiting-telegram`.
+- Außerdem: parametrisierte Query = nur ein Statement, `maxIterations`-Cap, Reverse-Proxy `/webhook-waiting/*` + `/webhook-waiting-telegram` für den HITL-Resume.
 
 ## Scheduled Workflows (`cron`)
 

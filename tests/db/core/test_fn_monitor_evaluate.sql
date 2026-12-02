@@ -652,3 +652,38 @@ BEGIN
 END $$;
 
 ROLLBACK;
+
+-- Anker-Tag ueber den echten Evaluate-Weg: ein monatlicher Hinweis am 31. rutscht nicht auf den 28., sondern folgt dem Monatsende
+-- (31.01. -> 28.02. -> 31.03.); ohne Anker (NULL, Bestand) bleibt der alte Weg.
+BEGIN;
+
+DO $$
+DECLARE
+  v_tz  text := current_setting('TimeZone');
+  v_id  int;
+  v_id0 int;
+BEGIN
+  PERFORM set_config('TimeZone', 'UTC', true);
+  DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
+  INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, acquisition_spec, check_interval, next_check_at, anchor_day)
+    VALUES ('__t__', 'anker 31', 'recurring_info', 'none', '{}', interval '1 month', '2027-01-31 12:00+00', 31) RETURNING id INTO v_id;
+  INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, acquisition_spec, check_interval, next_check_at)
+    VALUES ('__t__', 'ohne anker', 'recurring_info', 'none', '{}', interval '1 month', '2027-01-31 12:00+00') RETURNING id INTO v_id0;
+
+  PERFORM agent.fn_monitor_evaluate(jsonb_build_object('now', '2027-01-31 12:30+00'::timestamptz));
+  IF (SELECT next_check_at FROM agent.monitor_triggers WHERE id = v_id) IS DISTINCT FROM '2027-02-28 12:00+00'::timestamptz THEN
+    RAISE EXCEPTION 'FAIL [Anker Evaluate 1]: %', (SELECT next_check_at FROM agent.monitor_triggers WHERE id = v_id); END IF;
+  IF (SELECT next_check_at FROM agent.monitor_triggers WHERE id = v_id0) IS DISTINCT FROM '2027-02-28 12:00+00'::timestamptz THEN
+    RAISE EXCEPTION 'FAIL [ohne Anker Evaluate 1]: %', (SELECT next_check_at FROM agent.monitor_triggers WHERE id = v_id0); END IF;
+
+  PERFORM agent.fn_monitor_evaluate(jsonb_build_object('now', '2027-02-28 12:30+00'::timestamptz));
+  IF (SELECT next_check_at FROM agent.monitor_triggers WHERE id = v_id) IS DISTINCT FROM '2027-03-31 12:00+00'::timestamptz THEN
+    RAISE EXCEPTION 'FAIL [Anker Evaluate 2: zurueck auf den 31.]: %', (SELECT next_check_at FROM agent.monitor_triggers WHERE id = v_id); END IF;
+  IF (SELECT next_check_at FROM agent.monitor_triggers WHERE id = v_id0) IS DISTINCT FROM '2027-03-28 12:00+00'::timestamptz THEN
+    RAISE EXCEPTION 'FAIL [ohne Anker Evaluate 2: rutscht wie bisher]: %', (SELECT next_check_at FROM agent.monitor_triggers WHERE id = v_id0); END IF;
+
+  PERFORM set_config('TimeZone', v_tz, true);
+  RAISE NOTICE 'PASS evaluate [Anker-Tag: 31.01. -> 28.02. -> 31.03.; ohne Anker rutscht wie bisher]';
+END $$;
+
+ROLLBACK;

@@ -81,3 +81,35 @@ BEGIN
 END $$;
 
 ROLLBACK;
+
+-- Feste Form "next <N>th": naechster Tag strikt nach heute mit diesem Monatstag (Monatsende klemmt wie "+1 month").
+-- Gebraucht fuer Erinnerungen am festen Monatstag ("am 28."): das Modell liest den Tag, die DB rechnet das Datum.
+BEGIN;
+
+DO $$
+DECLARE
+  t date := '2026-10-25';
+BEGIN
+  IF core.fn_resolve_date('next 28th', t) IS DISTINCT FROM '2026-10-28'::date THEN RAISE EXCEPTION 'FAIL [next 28th: %]', core.fn_resolve_date('next 28th', t); END IF;
+  IF core.fn_resolve_date('next 25th', t) IS DISTINCT FROM '2026-11-25'::date THEN RAISE EXCEPTION 'FAIL [next 25th = strikt danach: %]', core.fn_resolve_date('next 25th', t); END IF;
+  IF core.fn_resolve_date('next 1st', t) IS DISTINCT FROM '2026-11-01'::date THEN RAISE EXCEPTION 'FAIL [next 1st]'; END IF;
+  IF core.fn_resolve_date(' Next 2nd ', t) IS DISTINCT FROM '2026-11-02'::date THEN RAISE EXCEPTION 'FAIL [next 2nd trim/case]'; END IF;
+  IF core.fn_resolve_date('next 3rd', t) IS DISTINCT FROM '2026-11-03'::date THEN RAISE EXCEPTION 'FAIL [next 3rd]'; END IF;
+  -- Monatsende klemmt: der 31. im 30-Tage-Monat, der 29. im Februar
+  IF core.fn_resolve_date('next 31st', '2026-10-31') IS DISTINCT FROM '2026-11-30'::date THEN RAISE EXCEPTION 'FAIL [next 31st klemmt auf 30.11.: %]', core.fn_resolve_date('next 31st', '2026-10-31'); END IF;
+  IF core.fn_resolve_date('next 29th', '2026-01-30') IS DISTINCT FROM '2026-02-28'::date THEN RAISE EXCEPTION 'FAIL [next 29th klemmt auf 28.02.: %]', core.fn_resolve_date('next 29th', '2026-01-30'); END IF;
+  -- Jahreswechsel
+  IF core.fn_resolve_date('next 5th', '2026-12-28') IS DISTINCT FROM '2027-01-05'::date THEN RAISE EXCEPTION 'FAIL [next 5th ueber den Jahreswechsel]'; END IF;
+  -- Ablehnung -> NULL
+  IF core.fn_resolve_date('next 0th', t) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [next 0th]'; END IF;
+  IF core.fn_resolve_date('next 32nd', t) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [next 32nd]'; END IF;
+  IF core.fn_resolve_date('next 5', t) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [next 5 ohne Suffix]'; END IF;
+  IF core.fn_resolve_date('next 28', t) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [next 28 ohne Suffix]'; END IF;
+  IF core.fn_resolve_date('28th', t) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [28th ohne next]'; END IF;
+  -- Fakten-Pfad: Tages-Genauigkeit, kein Sonderfall
+  IF core.fn_resolve_fact_dates(jsonb_build_object('event_date', 'next 28th'), t)->>'event_date' IS DISTINCT FROM '2026-10-28' THEN
+    RAISE EXCEPTION 'FAIL [Fakten-Pfad Tages-Genauigkeit: %]', core.fn_resolve_fact_dates(jsonb_build_object('event_date', 'next 28th'), t); END IF;
+  RAISE NOTICE 'PASS fn_resolve_date [next Nth: strikt danach, Klemme, Jahreswechsel, Ablehnung, Fakten-Pfad]';
+END $$;
+
+ROLLBACK;

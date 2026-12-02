@@ -219,6 +219,7 @@ if ($Update) {
         $rows = @($sections[$names[$i]]); $tail = if ($i -lt $names.Count - 1) { ',' } else { '' }
         if ($rows.Count -eq 0) { $out.Add('  "' + $names[$i] + '": []' + $tail); continue }
         $out.Add('  "' + $names[$i] + '": [')
+        # Leerzeile zwischen den Eintraegen: git meldet Aenderungen an benachbarten Zeilen zweier Zweige als Konflikt.
         $out.Add($rows -join ",`n`n")
         $out.Add('  ]' + $tail)
     }

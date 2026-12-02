@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # Verteiler hinter .claude/hooks/guard_gate.sh: ein PowerShell-Prozess fragt die Waechter nacheinander statt je Waechter einer.
-# Modus shell: $ShellGuards, Modus edit: dev_cycle_guard (Pruefstempel) und enforce_app_window. Jeder Waechter bekommt den einmal gelesenen stdin-Text als
+# Modus shell: $ShellGuards, Modus edit: dev_cycle_guard (Pruefstempel), enforce_app_window und sprint_end_guard (Sprint-Ende-Sperre). Jeder Waechter bekommt den einmal gelesenen stdin-Text als
 # -HookInput und laeuft per & in eigenem Script-Scope (seine Funktionen und Variablen bleiben dort; $env:-Aenderungen sieht
 # der naechste). Seine Ausgabe faengt [Console]::SetOut ab. Das erste deny geht unveraendert hinaus, sonst die erste
 # andere Ausgabe, sonst '{}': das Tor wertet eine leere Ausgabe als "nicht gelaufen" (deny).
@@ -13,9 +13,9 @@
 # Fenster-Waechter zuletzt (ihre Bibliothek loescht beim Laden GIT_* aus der Prozess-Umgebung).
 # Test: scripts/dev/guard_gate_test.ps1. ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
 param([string]$Mode = 'shell')
-$ShellGuards = @('enforce_no_push.ps1', 'enforce_owner_rules.ps1', 'dev_cycle_guard.ps1', 'enforce_owner_window.ps1', 'enforce_app_window.ps1')
+$ShellGuards = @('enforce_no_push.ps1', 'enforce_owner_rules.ps1', 'sprint_end_guard.ps1', 'dev_cycle_guard.ps1', 'enforce_owner_window.ps1', 'enforce_app_window.ps1')
 $inp = [Console]::In.ReadToEnd()
-$guards = if ($Mode -eq 'edit') { @('dev_cycle_guard.ps1', 'enforce_app_window.ps1') } else { $ShellGuards }
+$guards = if ($Mode -eq 'edit') { @('dev_cycle_guard.ps1', 'enforce_app_window.ps1', 'sprint_end_guard.ps1') } else { $ShellGuards }
 $stdout = [Console]::Out
 function Write-Deny([string]$Reason) {
   $out = @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = 'deny'; permissionDecisionReason = $Reason } } | ConvertTo-Json -Compress -Depth 5
@@ -32,8 +32,7 @@ foreach ($g in $guards) {
   $global:LASTEXITCODE = 0
   try {
     [Console]::SetOut($buf)
-    # Kein 2>$null: in 5.1 macht die Umleitung jede stderr-Zeile eines nativen Aufrufs im Waechter (git, privacy_lint) unter
-    # dessen ErrorActionPreference 'Stop' zum Abbruch. stderr geht ungelesen an das Tor wie bei einem Einzelprozess.
+    # Kein 2>$null: stderr geht ungelesen an das Tor wie bei einem Einzelprozess.
     $res = (& $path -HookInput $inp | Out-String)
   } catch { $err = $_.Exception.Message } finally { [Console]::SetOut($stdout) }
   $code = $LASTEXITCODE

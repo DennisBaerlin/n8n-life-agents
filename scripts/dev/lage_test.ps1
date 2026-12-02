@@ -80,6 +80,7 @@ try {
     $r = Run-Lage @{ Lead = $true; StandFile = $s; BefundFile = $f; WatchScript = $watch; CiScript = $ci; GitRoot = $root }
     Check '08_lead_exit_0_trotz_roter_teile' ($r.code -eq 0) $r
     Check '09_lead_lagebild_und_ci' ($r.out -match 'LAGEBILD_TABELLE' -and $r.out -match 'CI_ROT_HINWEIS') $r
+    Check '09b_sprint_ende_abschnitt_still_ohne_marker' ($r.out -match '### Sprint-Ende' -and $r.out -match 'nicht fällig') $r
     Check '10_befund_nur_offene' ($r.out -match 'OFFENER_BEFUND' -and $r.out -match 'EILIGER_BEFUND' -and $r.out -notmatch 'ALTER_BEFUND') $r
     Check '11_git_nicht_lesbar_bricht_nicht' ($r.out -match 'git') $r
 

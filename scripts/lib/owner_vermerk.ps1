@@ -6,7 +6,7 @@
 # Ref: bei abnahme, push und merge-ungeprueft der volle Commit-Hash, bei decke "<datei>#<eintrag>" (genau wie ratchet_guard ihn meldet).
 # Schreiber: scripts/dev/owner_vermerk.ps1. Tests: scripts/dev/rule_guards_test.ps1 (Abschnitt 7), scripts/dev/ratchet_guard_test.ps1.
 
-$script:OwnerVermerkArten = @('abnahme', 'decke', 'push', 'merge-ungeprueft')
+$script:OwnerVermerkArten = @('abnahme', 'decke', 'push', 'merge-ungeprueft', 'sprintende')
 
 function Get-OwnerMainRoot([string]$From) {
     $common = (& git -C $From rev-parse --path-format=absolute --git-common-dir 2>$null)

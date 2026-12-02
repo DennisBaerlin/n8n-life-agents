@@ -19,14 +19,14 @@
 # Ein edit-Aufruf wird uebersprungen, wenn tool_name Edit/Write/NotebookEdit ist und ausserhalb von transcript_path und cwd
 #   weder "app" noch "grant" noch "stamp" noch ein Kurzname (~1) vorkommt: jede Sperre von enforce_app_window und
 #   dev_cycle_guard (Pruefstempel) fuer diese Werkzeuge braucht eins davon.
-#   Andere Eingaben laufen wie shell.
+#   Andere Eingaben laufen wie shell. (Die Woerter archiv, handover und lead_session stehen fuer die Sprint-Ende-Sperre sprint_end_guard.ps1.)
 # Startet der Verteiler nicht oder endet er mit Fehler: deny (fail-closed). Test: scripts/dev/guard_gate_test.ps1.
 
 IFS= read -r -d '' GG_IN
 GG_MODE=${1:-shell}
 GG_DIR=${BASH_SOURCE[0]%[/\\]*}
 [[ $GG_DIR == "${BASH_SOURCE[0]}" ]] && GG_DIR=.
-GG_WORDS='git|gh|push|tag|commit|stamp|scp|sftp|ftp|rsync|pscp|plink|curl|wget|invoke|irm|iwr|iex|icm|grant|sh|bash|cmd|com|bat|vbs|wsf|wscript|cscript|exe|ps1|psm1|py|js|powershell|pwsh|wsl|node|perl|ruby|php|docker|npm|npx|pnpm|yarn|make|eval|exec|source|xargs|env|start|alias|function|base64|encod|n8n_test|orch_test|e2e_test|judge_eval|multiturn_test|monitor_probe|llm_pause_probe|reset_dev_instance|conversation_test|build|app|locales|manifest'
+GG_WORDS='git|gh|push|tag|commit|stamp|scp|sftp|ftp|rsync|pscp|plink|curl|wget|invoke|irm|iwr|iex|icm|grant|sh|bash|cmd|com|bat|vbs|wsf|wscript|cscript|exe|ps1|psm1|py|js|powershell|pwsh|wsl|node|perl|ruby|php|docker|npm|npx|pnpm|yarn|make|eval|exec|source|xargs|env|start|alias|function|base64|encod|n8n_test|orch_test|e2e_test|judge_eval|multiturn_test|monitor_probe|llm_pause_probe|reset_dev_instance|conversation_test|build|app|locales|manifest|archiv|handover|lead_session'
 
 # Exit 0 = sicher harmlos (ueberspringen), sonst volle Pruefung.
 gg_skip() {
@@ -44,7 +44,7 @@ gg_skip() {
   shopt -s nocasematch
   if [[ $GG_MODE == edit && $raw =~ $edit_tool ]]; then
     while [[ $raw =~ $paths ]]; do raw=${raw/"${BASH_REMATCH[0]}"/,}; done
-    [[ $raw =~ app|grant|stamp|~[0-9] ]] && return 1
+    [[ $raw =~ app|grant|stamp|archiv|handover|lead_session|~[0-9] ]] && return 1
     return 0
   fi
   rest=$raw

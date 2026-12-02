@@ -6,8 +6,9 @@
 #
 # Nutzer-Texte = der Textkatalog (feste Nutzertexte stehen nur dort, ui_literal_lint; auch die Mini-App liest ihn), die
 # Vorlagen der Bild-Karten (ohne die erzeugten Farben tokens.mjs und die Beispieldaten) und die Text-Dateien der Oberflaechen von
-# Mini-App, Wizard und Desktop-App (html/js/json/md/txt, ohne Stile und Bilder: die prueft die Owner-Abnahme). Doku-Dateien haben
-# ihren eigenen Ablauf in /docs-task.
+# Mini-App, Wizard und Desktop-App (html/js/json/md/txt, ohne Stile und Bilder: die prueft die Owner-Abnahme) und die
+# Terminal-Meldungen der Installations-Skripte (provisioning/lib/*.sh; die Vorschau zeigt den ganzen Diff, auch Code-Zeilen, die
+# Laien-Pruefung liest nur die Meldungen). Doku-Dateien haben ihren eigenen Ablauf in /docs-task.
 # Stempel: .local/ui_text_review_stamps/<commit>.json im Haupt-Checkout, {commit, base, ...}. Ein Stempel deckt jeden Commit X mit
 # base < X <= commit. Merge-Commits zaehlen nur, wenn ihr kombinierter Diff (--cc, also eine Konflikt-Aufloesung) Nutzer-Texte aendert.
 
@@ -19,8 +20,8 @@ function Test-UiTextPath([string]$Path) {
 
 # Text-Dateien der Oberflaechen Mini-App, Wizard, Desktop-App; die Vorschau zeigt ihren Diff (kein Schluessel-Katalog).
 function Test-UiTextSurfaceFile([string]$Path) {
-    if ($Path -notmatch '\.(html|js|mjs|json|md|txt)$') { return $false }
-    return ($Path -match '^packages/[^/]+/build/app/' -or $Path -match '^provisioning/wizard/(ui/|flow\.js$)' -or $Path -match '^provisioning/desktop/ui/')
+    if ($Path -notmatch '\.(html|js|mjs|json|md|txt|sh)$') { return $false }
+    return ($Path -match '^packages/[^/]+/build/app/' -or $Path -match '^provisioning/wizard/(ui/|flow\.js$)' -or $Path -match '^provisioning/desktop/ui/' -or $Path -match '^provisioning/lib/[^/]+\.sh$')
 }
 
 function Get-UiTextStampDir([string]$MainRoot) { Join-Path $MainRoot '.local\ui_text_review_stamps' }

@@ -59,7 +59,7 @@ _rt_retry() {
     rc=$?; wait $! 2>/dev/null || true
     last="$(_rt_cause "$errf")"
     if [ "$n" -ge "$tries" ]; then
-      warn "Die Installation oder das Update ist nicht fertig geworden: Das Laden der Programmteile hat nach ${tries} Versuchen nicht geklappt. Deine bisherigen Daten sind davon nicht betroffen. Vermutlich ist das Internet oder der Server, von dem die Programmteile kommen, gerade gestört. Bitte in ein paar Minuten dieselbe Installation oder dasselbe Update noch einmal starten. Für Rückfragen an die Hilfe bitte mitschicken: Schritt '${name}', ${last:-keine Meldung vorhanden}"
+      warn "Der Vorgang ist nicht fertig geworden: Das Laden der Programmteile hat nach ${tries} Versuchen nicht geklappt. Es gehen dadurch keine Daten verloren. Vermutlich ist das Internet oder der Server, von dem die Programmteile kommen, gerade gestört. Bitte in ein paar Minuten dasselbe noch einmal starten. Für Rückfragen an die Hilfe bitte mitschicken: Schritt '${name}', ${last:-keine Meldung vorhanden}"
       rm -f "$errf"; return "$rc"
     fi
     warn "Das Laden der Programmteile hat nicht geklappt. Es ist nichts zu tun: In $((n * delay)) Sekunden wird es von selbst neu versucht (Versuch ${n} von ${tries}). Für Rückfragen an die Hilfe: Schritt '${name}', ${last:-keine Meldung vorhanden}"

@@ -8,7 +8,7 @@ function Build-CreateLoan {
     $trig = Build-Trigger @('name','lender','borrower_person','original_amount','current_balance','disbursement_date',
                            'interest_rate','interest_rate_fixed_until','term_end_date',
                            'monthly_annuity','schedule_day_of_month','first_payment_date',
-                           'disbursement_account_name','debit_account_name','real_estate_id','notes')
+                           'disbursement_account_name','debit_account_name','real_estate_id','notes','installment_count')
 
     # Dedup-Guard (Name, aktive Kredite) — Block vor dem Gate. Liest den Namen der verknuepften Immobilie fuer die
     # Karte mit (das Tool bekommt sie als real_estate_id; die Karte zeigt den Namen, leer = '—').
@@ -77,6 +77,7 @@ FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'disbursement_account_name
             debit_account_id          = '$(''Resolve Debit Account'').item.json.id'
             real_estate_id            = '$(''Start'').item.json.real_estate_id'
             notes                     = '$(''Start'').item.json.notes'
+            installment_count         = '$(''Start'').item.json.installment_count'
         })
 
     # --- HITL approval gate (before the atomic write) ---

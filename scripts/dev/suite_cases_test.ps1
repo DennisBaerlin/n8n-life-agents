@@ -3,11 +3,13 @@
 # liest ihre Teil-Datei x_cases_<teil>.json mit (Gegenprobe: ohne Teil fehlt der Fall), eine id in zwei Dateien wirft, eine fremde
 # Suite mit gleichem Anfang (x_e2e_cases.json) zaehlt nicht dazu, Objekte ohne id fallen weg, Get-AgentCaseFile findet die
 # Teil-Datei fuer die Lints, Datums-Platzhalter einer Teil-Datei werden aufgeloest, und jeder Treiber mit Fall-Datei laedt ueber
-# Get-SuiteCases (Liste $drivers unten; wer Platzhalter aufloest, muss es weiter tun). Kein Docker, kein git.
+# Get-SuiteCases (Liste $drivers unten; wer Platzhalter aufloest, muss es weiter tun). Dazu die Szenario-Dateien der KI-Attrappe
+# (scripts/lib/mock_scenarios.ps1): Teil-Dateien, Reihenfolge, Dubletten. Kein Docker, kein git.
 # Usage: .\scripts\dev\suite_cases_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\build\lib\agent_cases.ps1')
+. (Join-Path $PSScriptRoot '..\lib\mock_scenarios.ps1')
 $u8 = New-Object System.Text.UTF8Encoding($false)
 $fails = 0
 function Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
@@ -62,9 +64,27 @@ try {
     $msg = ''
     try { Select-SuiteCases -Cases $all -Id @('a1', 'zz9', 'yy8') | Out-Null } catch { $msg = $_.Exception.Message }
     Check 'unbekannte Ids werfen mit allen fehlenden Namen' ($msg -like '*zz9*' -and $msg -like '*yy8*' -and $msg -notlike '*a1*') "got '$msg'"
+
+    # Szenarien der KI-Attrappe: scenarios.json und Teile scenarios_<teil>.json, dieselbe Reihenfolge wie tests/mock_llm/server.js
+    $mockDir = Join-Path $root 'tests\mock_llm'
+    New-Item -ItemType Directory -Force $mockDir | Out-Null
+    function PutMock([string]$Name, [string]$Json) { [System.IO.File]::WriteAllText((Join-Path $mockDir $Name), $Json, $u8) }
+    PutMock 'scenarios.json' '[{ "match": "Haupt" }]'
+    PutMock 'scenarios_b.json' '[{ "match": "Teil b" }]'
+    PutMock 'scenarios_a.json' '[{ "match": "Teil a" }]'
+    PutMock 'scenariosfremd.json' '[{ "match": "fremd" }]'
+    $mf = @(Get-MockScenarioFile $root)
+    $got = @($mf | ForEach-Object { $_.Scenarios } | ForEach-Object { $_.match }) -join ','
+    Check 'Attrappe: Haupt-Datei zuerst, Teile nach Namen, fremder Name zaehlt nicht' ($got -eq 'Haupt,Teil a,Teil b') "got $got"
+    Check 'Attrappe: ohne Dublette kein Fund' (@(Get-MockScenarioDuplicate $mf).Count -eq 0)
+    PutMock 'scenarios_dup.json' '[{ "match": "haupt" }]'
+    $dup = @(Get-MockScenarioDuplicate @(Get-MockScenarioFile $root))
+    Check 'Attrappe: match in zwei Dateien (gross/klein egal) ist ein Fund mit beiden Dateien' ($dup.Count -eq 1 -and $dup[0] -like '*scenarios.json*' -and $dup[0] -like '*scenarios_dup.json*') "got '$($dup -join ' | ')'"
 } finally {
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
 }
+$ml = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\mock_lint.ps1'), $u8)
+Check 'mock_lint liest die Szenarien ueber Get-MockScenarioFile und prueft Dubletten' ($ml.Contains('Get-MockScenarioFile') -and $ml.Contains('Get-MockScenarioDuplicate') -and $ml -notmatch "Read-Json 'tests.mock_llm")
 
 # Die Treiber laden ihre Faelle ueber den Baustein (sonst fehlen Teil-Dateien dort still); n8n_test loest dazu die Platzhalter auf.
 $u = New-Object System.Text.UTF8Encoding($false)

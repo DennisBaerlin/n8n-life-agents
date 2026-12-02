@@ -261,6 +261,13 @@ foreach ($tc in $cases) {
             Write-Host "    Args OK: $(($tc.expected_tool_args.PSObject.Properties.Name) -join ', ')" -ForegroundColor DarkGreen
         }
     }
+    # expect_handover (Case-Feld, true/false): ob die Antwort die Abgabe-Zeile HANDOVER enthaelt; der Bewerter sieht sie nie (wie im Relay).
+    $handSplit = Split-HandoverMarker (Get-AgentOutput $runData $AgentNodeName)
+    if ($tc.PSObject.Properties['expect_handover'] -and $null -ne $tc.expect_handover -and [bool]$tc.expect_handover -ne $handSplit.marker) {
+        $pass = $false
+        $detNotes += "Abgabe-Zeile HANDOVER: erwartet=$([bool]$tc.expect_handover), gefunden=$($handSplit.marker)"
+        Write-Host "    FEHLER: $($detNotes[-1])" -ForegroundColor Red
+    }
 
     if ($tc.quarantined) {
         $quarantined++
@@ -304,7 +311,7 @@ foreach ($tc in $cases) {
         $otherTools = (@($otherRuns | ForEach-Object { "$($_.tool): $(Get-ToolRunOutput $_.execId)" }) -join "`n")
         $readTools = ($allCalls | Where-Object { -not (Test-IsWriteTool $_.tool) } | ForEach-Object { $_.tool } | Select-Object -Unique) -join ', '
         # Der Bewerter sieht, was der Nutzer sieht: die Markerzeile NEXT_STEP wird wie im Relay aus dem Text genommen und als Knopf mitgegeben.
-        $agentText = Split-NextStepMarker (Get-AgentOutput $runData $AgentNodeName)
+        $agentText = Split-NextStepMarker $handSplit.text
         $stepLabel = ''
         if ($agentText.marker) { $stepLabel = Get-SystemNextStepLabel $runData; if (-not $stepLabel) { $stepLabel = 'yes' } }
         # Ebenso die Antwort-Knoepfe der Berater (Markerzeile CHOICES): aus dem Text, als Knoepfe an den Bewerter.

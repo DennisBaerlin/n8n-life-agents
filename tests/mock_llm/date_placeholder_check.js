@@ -51,6 +51,31 @@ async function runtimeScenarios() {
   check(await set(JSON.stringify([{ match: 'ZWEITPING', final: 'zwei' }])) === 200 && await ask('EXTRAPING') !== 'Ergänzung ' + today, 'js /__scenarios: ein neuer Aufruf ersetzt');
   check(await set('[]') === 200 && await ask('ZWEITPING') !== 'zwei', 'js /__scenarios: leere Liste loescht');
 }
+
+// Teil-Dateien scenarios_<teil>.json: Haupt-Datei zuerst, Teile nach Namen (bei gleich langem match gewinnt das zuerst geladene
+// Szenario), ein match in zwei Dateien macht alle Szenarien unladbar.
+async function partFiles() {
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const ask = async (text) => {
+    const res = await fetch(base + '/v1/messages', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'm', max_tokens: 50, messages: [{ role: 'user', content: text }] }) });
+    return (await res.json()).content.map((c) => c.text || '').join('');
+  };
+  const put = (name, list) => fs.writeFileSync(path.join(tmp, name), JSON.stringify(list));
+  put('scenarios_b.json', [{ match: 'TEIL-B1', final: 'aus b {{date:0d}}' }]);
+  put('scenarios_a.json', [{ match: 'TEIL-A1', final: 'aus a' }]);
+  put('scenariosfremd.json', [{ match: 'FREMD-1', final: 'fremd' }]);
+  check(await ask('TEIL-B1') === 'aus b ' + new Date().toISOString().slice(0, 10), 'js Teil-Datei: wird mitgelesen, Platzhalter aufgeloest');
+  check(await ask('TEIL-B1 TEIL-A1') === 'aus a', 'js Teil-Dateien: Reihenfolge nach Namen');
+  check(await ask('BASEPING') === 'aus der Datei', 'js Teil-Dateien: Haupt-Datei gilt weiter');
+  check(await ask('FREMD-1') !== 'fremd', 'js Teil-Dateien: fremder Dateiname zaehlt nicht');
+  put('scenarios_dup.json', [{ match: 'baseping', final: 'doppelt' }]);
+  const dup = await ask('BASEPING');
+  check(dup !== 'aus der Datei' && dup !== 'doppelt', 'js Teil-Dateien: match in zwei Dateien (gross/klein egal) macht die Szenarien unladbar');
+  fs.rmSync(path.join(tmp, 'scenarios_dup.json'));
+  check(await ask('BASEPING') === 'aus der Datei', 'js Teil-Dateien: ohne die Dublette wieder ladbar');
+}
 runtimeScenarios()
-  .catch((e) => check(false, 'js /__scenarios: ' + e.message))
+  .then(partFiles)
+  .catch((e) => check(false, 'js Laufzeit-Szenarien/Teil-Dateien: ' + e.message))
   .finally(() => { fs.rmSync(tmp, { recursive: true, force: true }); process.exit(failed); });

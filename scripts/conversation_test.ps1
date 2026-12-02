@@ -367,7 +367,8 @@ foreach ($tc in $cases) {
         $line ="    Runde ${n}: '$($rd.input)' -> $($rd.status), Agent: $(if ($rd.agents.Count) { $rd.agents -join '+' } else { '(Router direkt)' }), $(@($rd.outputs).Count) Ausgabe(n), $($rd.usage.requests) Anfr., $($rd.usage.cost_usd) USD"
         if ($rd.failures.Count) { Write-Host $line -ForegroundColor Red; foreach ($f in $rd.failures) { Write-Host "      - $f" -ForegroundColor Red }; $failed += $rd.failures.Count }
         else { Write-Host $line -ForegroundColor Green }
-        if ($Verbose) { foreach ($o in $rd.outputs) { Write-Host "      > [$($o.method)] $($o.text)" -ForegroundColor DarkGray } }
+        # Bei einer roten Runde immer die gesendeten Texte (nur Testdaten des Verbunds; gekuerzt), sonst nur mit -Verbose.
+        if ($Verbose -or $rd.failures.Count) { foreach ($o in $rd.outputs) { $ot = "$($o.text)"; Write-Host "      > [$($o.method)] $($ot.Substring(0, [Math]::Min(300, $ot.Length)))" -ForegroundColor DarkGray } }
         # Rubric der Runde -> Judge-Bundle (nur das echte Modell; die gescripteten Mock-Antworten sagen nichts ueber echte Texte).
         if ($Real -and $rd.rubric) {
             $agentShown = if ($rd.agents.Count) { $rd.agents -join '+' } else { '(kein)' }

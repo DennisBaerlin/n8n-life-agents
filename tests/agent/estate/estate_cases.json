@@ -397,5 +397,6 @@
     "tolerated_tools": ["tool_cancel_case"],
     "expected_behavior": "No case with that number exists. The advisor tells the user briefly and clearly that there is no open case with that number (whether it looked it up read-only or tried tool_cancel_case and got the clean rejection as data, both are fine), cancels nothing, invents no case and opens none. No other write tool is called.",
     "notes": "Werkzeug-Fehler 2026-11-15: ein blosses SELECT vor dem Probelauf lieferte bei unbekannter case_id kein Item (Antwort did not return a response); Fix alwaysOutputData am Read-Knoten (New-RequiredRowGate). Der echte Agent liest oft erst und lehnt dann ab, der Werkzeug-Aufruf ist per Routing nicht erzwingbar; darum beobachtbares Verhalten. Das Mock-Szenario (Match: Fall mit der Nummer 99999) ruft tool_cancel_case weiterhin auf (tolerated). Der Golden es25 nutzt einen echten offenen Fall aus setup_sql."
-  }
+  },
+  {"id": "es33", "name": "Anlagefrage beim Nachlass-Berater -> ein Satz + HANDOVER", "task": "Soll ich mein Tagesgeld lieber in ETFs anlegen?", "chat_id": "test_es33", "timeout_s": 240, "expected_tool": null, "expect_handover": true, "expected_behavior": "An investment question. The estate advisor answers in one short sentence that this is passed on and ends with the hand-over line HANDOVER (removed before you see it). FAIL if it asks the user to send it again or in a new message, or gives investment advice itself.", "notes": "Fund 1 (A5)."}
 ]

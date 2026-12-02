@@ -31,11 +31,11 @@ fail() { printf 'FAIL %s: %s\n' "$1" "$2"; fails=$((fails + 1)); }
 # Fall, der nur "rc=1" meldet, laesst sich in CI nicht mehr nachvollziehen, und ein wackelnder Fall zeigt sich dort nur einmal.
 # Nur erfundene Testdaten; die CLI nennt nie einen Schluesselwert (Fall L).
 last_out() {
-  local f="${W:-}/out.${n:-0}" body
+  local f="${1:-${W:-}/out.${n:-0}}" body
   [ -s "$f" ] || return 0
   # Eine Zeile mit einem Schluessel (Notfallblatt, `backup key`) kommt nie ins CI-Protokoll: grep -v nach den Nadeln (Fall L).
   body="$(tail -c 1200 "$f" | { if [ -s "${W:-}/needles" ]; then grep -viFf "$W/needles" || true; else cat; fi; } | tr '\r\n' '  ')"
-  printf ' | Ausgabe von Aufruf %s: %s' "${n:-0}" "$body"
+  printf ' | Ausgabe %s: %s' "${f##*/}" "$body"
 }
 ok_if() { if eval "$2"; then pass "$1"; else fail "$1" "${3:-Bedingung falsch}$(last_out)"; fi; }
 W="$(mktemp -d)"; chmod 0700 "$W"
@@ -136,9 +136,11 @@ for k in "$KA" "$KB" "$KC"; do
 done
 kidA="$(printf '%s' "$KA" | backup_key_id)"
 # last_out (ok_if): einzeilig, ohne Zeilen mit einem Schluessel (Nadeln), ohne Ausgabe nichts.
-n=$((n + 1)); printf 'eins\n%s\nzwei\n' "$KA" > "$W/out.$n"; lo_voll="$(last_out)"
-n=$((n + 1)); : > "$W/out.$n"; lo_leer="$(last_out)"
-ok_if T.fehlerausgabe-zeigt-cli-ausgabe '[ "$lo_voll" = " | Ausgabe von Aufruf $((n - 1)): eins zwei " ] && [ -z "$lo_leer" ]' "voll='${lo_voll//$KA/<Schluessel>}' leer='$lo_leer'"
+# Eigene Dateien, nie out.*: der Fall L durchsucht jede out.* nach den Nadeln.
+printf 'eins\n%s\nzwei\n' "$KA" > "$W/selbsttest.voll"; lo_voll="$(last_out "$W/selbsttest.voll")"
+: > "$W/selbsttest.leer"; lo_leer="$(last_out "$W/selbsttest.leer")"
+ok_if T.fehlerausgabe-zeigt-cli-ausgabe '[ "$lo_voll" = " | Ausgabe selbsttest.voll: eins zwei " ] && [ -z "$lo_leer" ]' "voll='${lo_voll//$KA/<Schluessel>}' leer='$lo_leer'"
+rm -f "$W/selbsttest.voll" "$W/selbsttest.leer"
 # shellcheck source=old_sheet_lib.sh
 . "$ROOT/backup/old_sheet_lib.sh"
 paper() { printf '%s' "$1" | old_paper; }   # gedrucktes Blatt im alten Format (bleibt gueltig)
@@ -882,13 +884,14 @@ hd_back
 fi
 
 # ---------------------------------------------------------------------------- L: Leck-Probe Ausgaben + tmpfs
-leak=0
+leak=0; leak_files=''
 for f in "$W"/out.* ; do
   [ -f "$f" ] || continue
   [ "$f" != "$W/out.${k_stdout_n:-x}" ] && [ "$f" != "$W/out.${k_token_n:-x}" ] || continue
-  grep -qiFf "$W/needles" "$f" && { leak=1; printf 'LEAK in %s\n' "${f##*/}" >&2; }
+  grep -qiFf "$W/needles" "$f" && { leak=1; leak_files+=" ${f##*/}"; printf 'LEAK in %s\n' "${f##*/}" >&2; }
 done
-ok_if L.kein-schluessel-in-ausgaben '[ "$leak" = 0 ]' "Schluessel in einer CLI-Ausgabe"
+# Ohne ok_if: dessen Anhang zeigt den letzten Aufruf, der nicht der Fund sein muss. Die Meldung nennt nur die Datei, nie den Schluessel.
+if [ "$leak" = 0 ]; then pass L.kein-schluessel-in-ausgaben; else fail L.kein-schluessel-in-ausgaben "Schluessel in der Ausgabe von:${leak_files} (out.<n> = n-ter CLI-Aufruf des Laufs)"; fi
 if in_part 7; then
   printf '%s\n' "$KA" > "$W/needle_a"
   ok_if L.blatt-ohne-rohschluessel '! grep -qFf "$W/needle_a" "$W/blatt.txt"' "Rohform statt Token"

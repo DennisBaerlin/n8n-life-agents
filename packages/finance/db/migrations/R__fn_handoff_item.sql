@@ -59,7 +59,10 @@ BEGIN
         WHEN 'create_recurring_payment' THEN finance.fn_list_symbol('recurring', CASE WHEN v_in->>'direction' = 'income' THEN 'income' ELSE 'expense' END)
         WHEN 'set_recurring_payment' THEN finance.fn_list_symbol('recurring', 'expense')
         WHEN 'create_pension' THEN finance.fn_list_symbol('pension', NULL) WHEN 'set_pension' THEN finance.fn_list_symbol('pension', NULL)
-        ELSE finance.fn_list_symbol(COALESCE(p->>'kind', ''), NULL) END;
+        ELSE CASE p->>'kind'
+            WHEN 'savings_goal' THEN '🎯' WHEN 'savings_plan' THEN '📈' WHEN 'recurring_transfer' THEN '🐷'
+            WHEN 'recurring_payment' THEN finance.fn_list_symbol('recurring', 'expense')
+            ELSE finance.fn_list_symbol(COALESCE(p->>'kind', ''), NULL) END END;
 
     RETURN jsonb_build_object(
         'symbol', v_symbol,

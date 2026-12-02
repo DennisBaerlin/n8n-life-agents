@@ -185,8 +185,9 @@
     "turns": [
       {
         "text": "wie geht es mit dem Plan weiter fd1", "stop_on_fail": true,
-        "expect_texts": ["FD Zwei Uebertraege im Jahr in den Topf"],
+        "expect_texts": ["Mit „Jetzt eintragen“ bestätigst du diese 2 Punkte einzeln."],
         "expect_sql": [
+          { "sql": "SELECT string_agg(x.r->>'name', ' | ' ORDER BY x.n) FROM (SELECT core.fn_handoff_overview(jsonb_build_object('domain', 'finance', 'chat_id', core.fn_person_chat_id('owner')::text, 'via', 'rollout')) AS ov) q, LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(q.ov->'rows') = 'array' THEN q.ov->'rows' ELSE '[]'::jsonb END) WITH ORDINALITY x(r, n);", "equals": "__E2E__ FD Uebertrag kuenftig am 1. | __E2E__ FD Zwei Uebertraege im Jahr in den Topf" },
           { "sql": "SELECT count(*) FROM core.notification_state WHERE source = 'plan_rollout' AND key = 'finance:household:2:handoff:990032' AND state = 'fired' AND expires_at IS NULL;", "equals": "1" }
         ]
       },
@@ -216,7 +217,10 @@
     "turns": [
       {
         "text": "wie geht es mit dem Plan weiter fe1", "stop_on_fail": true,
-        "expect_texts": ["FE Zweitkonto eroeffnen"]
+        "expect_texts": ["Mit „Jetzt eintragen“ bestätigst du diese 4 Punkte einzeln."],
+        "expect_sql": [
+          { "sql": "SELECT string_agg(x.r->>'name', ' | ' ORDER BY x.n) FROM (SELECT core.fn_handoff_overview(jsonb_build_object('domain', 'finance', 'chat_id', core.fn_person_chat_id('owner')::text, 'via', 'rollout')) AS ov) q, LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(q.ov->'rows') = 'array' THEN q.ov->'rows' ELSE '[]'::jsonb END) WITH ORDINALITY x(r, n);", "equals": "__E2E__ FE Uebertrag kuenftig am 1. | __E2E__ FE Topf besparen bis zu einem Betrag | __E2E__ FE Vertrag pruefen | __E2E__ FE Zweitkonto eroeffnen" }
+        ]
       },
       {
         "tap": "handoff:finance:990054", "timeout_s": 240, "stop_on_fail": true, "expect_cards": 3,

@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # Teil von Build-AgentOrchestrator (agent.orchestrator.ps1), dort per Dot-Sourcing im Funktions-Scope geladen wie callbacks.ps1:
 # teilt dessen Variablen ($tCb, $planConns, $replyInJs, Get-DispatchInputs ...) und legt die Knoten der Uebergabe an den
 # Eintrags-Agenten (handoff_agent) an. Kein eigener Bauplan: liegt bewusst ausserhalb von build/workflows/*.ps1 (Discovery).

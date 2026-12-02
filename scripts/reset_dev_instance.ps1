@@ -13,7 +13,7 @@
 #
 # Warum kein Build: der getrackte Baum ist bereits gebaut und deploybar (der Build ist deterministisch, ein Lauf ohne
 # Def-Aenderung aendert nichts) -> gebaut wird nur, wenn Build-Defs geaendert wurden (Root-CLAUDE.md *Entwicklungszyklus*).
-# Warum scp statt Pipe: PS 5.1 kodiert Native-Pipes als Text -> ein tar.gz ueber `| ssh` waere korrupt.
+# Warum scp statt Pipe: PowerShell kodiert Pipes an Native-Programme als Text -> ein tar.gz ueber `| ssh` waere korrupt.
 # Warum install-dev.sh: install.sh laedt immer ein GitHub-Release; der Wrapper macht exakt dessen letzten
 # Schritt (RELEASE_TAG exportieren, --profile release als Default, exec provision.sh) auf dem lokalen Baum.
 #
@@ -63,15 +63,11 @@ function Get-EnvValue([string]$name) {
     return $v.Trim()
 }
 
-# Invoke-Native — natives Tool aufrufen, stdout+stderr + Exit-Code einsammeln. EAP lokal auf 'Continue'
-# (PS-5.1-Quirk: native stderr unter 'Stop' + 2>&1 wuerde als terminierender NativeCommandError werfen).
+# Invoke-Native — natives Tool aufrufen, stdout+stderr + Exit-Code einsammeln.
 function Invoke-Native {
     param([string]$Exe, [string[]]$CmdArgs)
-    $prev = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
     $out = & $Exe @CmdArgs 2>&1
     $code = $LASTEXITCODE
-    $ErrorActionPreference = $prev
     return [pscustomobject]@{ Code = $code; Output = @($out) }
 }
 

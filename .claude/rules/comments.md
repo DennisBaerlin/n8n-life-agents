@@ -15,7 +15,7 @@ Den Code lesen nur KI-Modelle, meist beim Suchen. Ein Kommentar sagt, was der Co
 
 - Warum: Grund einer nicht naheliegenden Entscheidung; eine verworfene Alternative in einem Halbsatz.
 - Invariante oder Vertrag, den der Code voraussetzt und nicht selbst prüft.
-- Falle: überraschendes Verhalten von n8n, PowerShell 5.1, PostgreSQL oder bash, mit Symptom.
+- Falle: überraschendes Verhalten von n8n, PowerShell, PostgreSQL oder bash, mit Symptom.
 - Bewusst so behandelter Grenzfall.
 - Verweis auf die eine Adresse (Test, Lint, Doku-Abschnitt), wo die Regel steht.
 

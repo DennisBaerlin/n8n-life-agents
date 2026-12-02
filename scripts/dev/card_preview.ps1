@@ -78,11 +78,9 @@ $sqlFile = Join-Path $gen 'lists.sql'
 if (-not (Get-Command psql -ErrorAction SilentlyContinue)) { $env:PATH = "C:\Program Files\PostgreSQL\17\bin;$env:PATH" }
 $env:PGHOST = '127.0.0.1'; $env:PGPORT = if ($env:DBTEST_PG_PORT) { $env:DBTEST_PG_PORT } else { '55432' }
 $env:PGUSER = 'postgres'; $env:PGDATABASE = 'lifeagents_dbtest'
-$prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 $errFile = Join-Path $gen 'psql.err'
 $raw = & psql --no-psqlrc -q -At -f $sqlFile 2>$errFile
 $code = $LASTEXITCODE
-$ErrorActionPreference = $prev
 if ($code -ne 0) {
     $err = (Get-Content $errFile | Where-Object { $_ -match 'ERROR' } | Select-Object -First 2) -join ' '
     Remove-Item $gen -Recurse -Force -ErrorAction SilentlyContinue

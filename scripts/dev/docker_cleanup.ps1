@@ -22,8 +22,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\lib\docker_cleanup_select.ps1')
 
 function Invoke-Docker([string[]]$CmdArgs) {
-    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $out = & docker @CmdArgs 2>$null } finally { $ErrorActionPreference = $eap }
+    $out = & docker @CmdArgs 2>$null
     return [pscustomobject]@{ Code = $LASTEXITCODE; Out = @($out | Where-Object { $_ }) }
 }
 

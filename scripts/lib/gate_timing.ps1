@@ -2,7 +2,7 @@
 # gate_timing.ps1 -- Dauer-Urteile ueber GitHub-Laeufe, getrennt vom Netz-Abruf (Test: scripts/dev/gate_timing_test.ps1,
 # Nutzer: scripts/dev/gate_timing_report.ps1, scripts/ci_job_budget.ps1, scripts/ci_download_lint.ps1). Dot-sourcen.
 
-# Zeitpunkt -> UTC. pwsh 7 liefert die Zeiten der GitHub-API schon als DateTime (Invoke-RestMethod), 5.1 als ISO-Text; ein
+# Zeitpunkt -> UTC. Invoke-RestMethod liefert die Zeiten der GitHub-API schon als DateTime, gespeicherte JSON-Dateien als ISO-Text; ein
 # DateTime als Text waere kulturabhaengig ("11/29/2026 ...") und liesse sich unter deutscher Einstellung nicht zurueckparsen.
 function ConvertTo-GateUtc($Value) {
     if ($Value -is [datetime]) { return $Value.ToUniversalTime() }

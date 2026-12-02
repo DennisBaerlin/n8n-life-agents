@@ -29,10 +29,8 @@ function Assert-That([string]$Label, [bool]$Cond, [string]$Detail = '') {
     Write-Host "  [FAIL] $Label $Detail" -ForegroundColor Red
 }
 function Invoke-Docker([string[]]$CmdArgs) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     $out = & docker @CmdArgs 2>&1
     $code = $LASTEXITCODE
-    $ErrorActionPreference = $prev
     [pscustomobject]@{ Code = $code; Output = @($out) }
 }
 
@@ -84,7 +82,6 @@ function New-Throwaway([string]$Name, [string[]]$Labels = @()) {
     $r = Invoke-Docker ($a + $image)
     if ($r.Code -ne 0) { throw "docker create $Name fehlgeschlagen: $($r.Output -join ' ')" }
     $made.Add($Name)
-    # Ohne Anfuehrungszeichen im Format: PS 5.1 entfernt eingebettete " aus nativen Argumenten.
     $m = Invoke-Docker @('inspect', '-f', '{{range .Mounts}}{{.Type}}:{{.Name}} {{end}}', $Name)
     $anon = @(("$($m.Output -join ' ')" -split '\s+') | Where-Object { $_ -match '^volume:[0-9a-f]{64}$' } | ForEach-Object { $_.Substring(7) })
     foreach ($v in $anon) { $volumes.Add($v) }
@@ -117,10 +114,8 @@ try {
     $main = Join-Path $sandbox 'main'; $wt = Join-Path $sandbox 'wt'
     New-Item -ItemType Directory -Force $main | Out-Null
     Initialize-GitSandbox $main
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     git -C $main -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init *> $null
     git -C $main worktree add -q -b wt $wt *> $null
-    $ErrorActionPreference = $prev
     $wtTop = (git -C $wt rev-parse --show-toplevel).Trim()
     $anon = New-Throwaway 'ta-voltest-hook' @('lifeagents.substrate=n8n', "lifeagents.worktree=$wtTop")
     Assert-That "ta-voltest-hook : Wegwerf-Container hat ein anonymes Volume" ($anon.Count -ge 1)

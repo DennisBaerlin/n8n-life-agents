@@ -2,8 +2,7 @@
 # native_process_test.ps1 -- Invoke-NativeStdinFile (scripts/lib/native_process.ps1) reicht eine Datei byte-genau an stdin. Der Bau-Kontext
 # des master-Abbilds ist ein Tar; Start-Process -RedirectStandardInput liest die Datei unter Linux als Text, das Tar kam dort als
 # "invalid tar" an. Der Test schickt 8 MB Binaerdaten (alle Byte-Werte, ungueltiges UTF-8, ein BOM, Zeilenenden) an ein Kind, das stdin
-# unveraendert in eine Datei kopiert (die laufende PowerShell selbst; stdout taugt nicht: Windows PowerShell 5.1 stellt ihm ein BOM
-# voran), und vergleicht die Pruefsumme. Dazu: der Exit-Code kommt an, und ein Prozess, der nichts liest, haengt den Aufruf nicht auf.
+# unveraendert in eine Datei kopiert (die laufende PowerShell selbst), und vergleicht die Pruefsumme. Dazu: der Exit-Code kommt an, und ein Prozess, der nichts liest, haengt den Aufruf nicht auf.
 # Eine Gegenprobe zeigt, dass ein Text-Weg die Probedaten veraendert (sonst prueft der Test nichts).
 # Kein Docker. Laeuft im pre-commit (Windows) und als erster Schritt des Linux-Jobs backup-roundtrip in free-gates.yml.
 # Usage: .\scripts\dev\native_process_test.ps1   Exit-Code = Anzahl fehlgeschlagener Pruefungen.

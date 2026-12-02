@@ -20,8 +20,7 @@ function Write-Utf8([string]$Path, [string]$Text) {
 }
 # git ohne PowerShell-Fehler bei stderr-Text; Exit != 0 bricht den Testlauf ab.
 function Invoke-TestGit([string]$Dir, [string[]]$GitArgs) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { & git -C $Dir -c user.name=Test -c user.email=test@example.com -c core.autocrlf=false @GitArgs *> $null } finally { $ErrorActionPreference = $prev }
+    & git -C $Dir -c user.name=Test -c user.email=test@example.com -c core.autocrlf=false @GitArgs *> $null
     if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') fehlgeschlagen" }
 }
 # Legt ein Wegwerf-Repo an: getrackte Datei, Lint unter scripts/, .local/.env ignoriert. Liefert den Pfad.
@@ -50,10 +49,8 @@ function Invoke-TestLint([string]$Dir, [hashtable]$Environment = @{}, [string[]]
     # Auch die Bereichs-Variablen eines `prek run --from-ref/--to-ref`: -Outgoing laese sonst Refs des echten Repos im Wegwerf-Repo.
     foreach ($k in @('CI', 'GITHUB_ACTIONS', 'PRE_COMMIT_FROM_REF', 'PRE_COMMIT_TO_REF') + @($Environment.Keys)) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); Set-Item "Env:$k" $null }
     foreach ($k in $Environment.Keys) { Set-Item "Env:$k" $Environment[$k] }
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try { & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Dir 'scripts\privacy_lint.ps1') @LintArgs *> $null; $code = $LASTEXITCODE }
     finally {
-        $ErrorActionPreference = $prev
         foreach ($k in $saved.Keys) { Set-Item "Env:$k" $saved[$k] }
     }
     $code
@@ -80,10 +77,8 @@ function Invoke-SandboxProbe([string]$Real, [string]$Target, [bool]$ClearEnv) {
     Set-Item Env:GIT_DIR (Join-Path $Real '.git')
     Set-Item Env:GIT_INDEX_FILE (Join-Path $Real '.git\index')
     Set-Item Env:GIT_WORK_TREE $Real
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try { & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -Command "`$ErrorActionPreference = 'Stop'; $probe" *> $null; $code = $LASTEXITCODE }
     finally {
-        $ErrorActionPreference = $prev
         foreach ($k in $saved.Keys) { Set-Item "Env:$k" $saved[$k] }
     }
     $code
@@ -265,9 +260,8 @@ $corpusFiles = [ordered]@{
 function Get-CorpusFinds([string]$Repo, [hashtable]$Environment) {
     $saved = @{}
     foreach ($k in $Environment.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); Set-Item "Env:$k" $Environment[$k] }
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try { $out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Repo 'scripts\privacy_lint.ps1') 2>&1 | ForEach-Object { "$_" }) }
-    finally { $ErrorActionPreference = $prev; foreach ($k in $saved.Keys) { Set-Item "Env:$k" $saved[$k] } }
+    finally { foreach ($k in $saved.Keys) { Set-Item "Env:$k" $saved[$k] } }
     @($out | Where-Object { $_ -match 'Wert aus \.local' } | ForEach-Object { ($_ -replace '^.*bzw\. \.env:?\s*', '').Trim() } | Where-Object { $_ -like 'corpus/*' } | Sort-Object -Unique)
 }
 $r = New-TestRepo
@@ -308,9 +302,7 @@ function Assert-OwnerFact([string]$Name, [bool]$ExpectFail, [string[]]$RelParts,
     Copy-Item $OwnerLint (Join-Path $r 'scripts\')
     Write-Utf8 (Join-Path $r ($RelParts -join '\')) "$Text`n"
     Invoke-TestGit $r @('add', '-A')
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $r 'scripts\owner_fact_lint.ps1') *> $null; $code = $LASTEXITCODE }
-    finally { $ErrorActionPreference = $prev }
+    & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $r 'scripts\owner_fact_lint.ps1') *> $null; $code = $LASTEXITCODE
     Assert-Lint $Name $ExpectFail $code
     Remove-TestRepo $r
 }

@@ -9,7 +9,7 @@ $script:ExternalLeaves = @('git-remote-https', 'git-remote-http', 'gh', 'docker'
 # Dauerhafte Begleiter jeder CLI-Session; sie belegen keine Arbeit.
 $script:IdleProcesses = @('conhost.exe', 'claude.exe')
 
-# Zeitwert aus JSON (ISO-Text in 5.1, DateTime in 7) oder Epoch-Millisekunden (App-Datei) -> UTC; $null, wenn unlesbar.
+# Zeitwert aus JSON (DateTime, aus Text-Quellen ISO-Text) oder Epoch-Millisekunden (App-Datei) -> UTC; $null, wenn unlesbar.
 function ConvertTo-WatchTime($v) {
     if ($null -eq $v -or "$v" -eq '') { return $null }
     if ($v -is [datetime]) { return $v.ToUniversalTime() }
@@ -117,7 +117,7 @@ function Update-ProcessActivity($previous, [hashtable]$pids, [datetime]$now) {
 
 # Letzter Werkzeug-Aufruf im Transkript ohne Ergebnis (Name), sonst ''. Nur der letzte Aufruf zaehlt: aeltere abgelehnte
 # Aufrufe bleiben ohne Ergebnis stehen. Nur echte Gespraechszeilen, api-request-blob u. a. enthalten Kopien.
-# Rueckwaerts gesucht, weil ein ConvertFrom-Json je Zeile unter 5.1 zu langsam ist.
+# Rueckwaerts gesucht: nur der letzte Aufruf zaehlt, die aelteren Zeilen muessen nicht geparst werden.
 function Get-PendingToolUse([string[]]$lines) {
     for ($i = $lines.Count - 1; $i -ge 0; $i--) {
         if ($lines[$i] -notlike '*"tool_use"*') { continue }

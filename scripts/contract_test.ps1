@@ -70,8 +70,7 @@ $hist = $null
 try {
     $to = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd'); $from = (Get-Date).ToUniversalTime().AddDays(-10).ToString('yyyy-MM-dd')
     $resp = Invoke-RestMethod -Uri "https://api.frankfurter.dev/v2/rates?from=$from&to=$to&base=EUR&providers=ecb&quotes=USD" -Method Get -TimeoutSec 20
-    # PS 5.1 gibt eine JSON-Liste als EIN Objekt aus; die Pipeline entrollt sie
-    $hist = @($resp | ForEach-Object { $_ })
+    $hist = @($resp)
 } catch {
     Write-Host "  [FAIL] HTTP-Request fehlgeschlagen: $($_.Exception.Message)" -ForegroundColor Red; $failed++
 }

@@ -16,7 +16,6 @@ function Get-WizardTestImage([string]$RepoRoot) {
     # Name je Session (WIZARDTEST_CONTAINER, z. B. wizardtest-xx), damit Aufraeumen nie ein fremdes Bild trifft.
     $repo = if ($env:WIZARDTEST_CONTAINER -match '^[a-z0-9][a-z0-9_.-]*$') { $env:WIZARDTEST_CONTAINER } else { 'lifeagents-wizardtest' }
     $name = "${repo}:$hash"
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     docker image inspect $name *> $null
     $have = $LASTEXITCODE -eq 0
     if (-not $have) {
@@ -24,7 +23,6 @@ function Get-WizardTestImage([string]$RepoRoot) {
         docker build -q -t $name -f $df (Split-Path $df) | Out-Null
         $have = $LASTEXITCODE -eq 0
     }
-    $ErrorActionPreference = $prev
     if (-not $have) { throw "Test-Bild $name liess sich nicht bauen (Netz fuer apt noetig, einmalig)." }
     $name
 }
@@ -35,15 +33,12 @@ function Get-WizardTestImage([string]$RepoRoot) {
 #   Gibt die Ausgabe zurueck; $LASTEXITCODE ist der des Containers.
 function Invoke-WizardContainer([string]$Container, [string[]]$DockerArgs) {
     $net = "$Container-net"
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try {
-        docker network rm $net *> $null
-        docker network create $net *> $null
-        docker run --rm --name $Container --network $net @DockerArgs
-        $code = $LASTEXITCODE
-        docker network rm $net *> $null
-        $global:LASTEXITCODE = $code
-    } finally { $ErrorActionPreference = $prev }
+    docker network rm $net *> $null
+    docker network create $net *> $null
+    docker run --rm --name $Container --network $net @DockerArgs
+    $code = $LASTEXITCODE
+    docker network rm $net *> $null
+    $global:LASTEXITCODE = $code
 }
 
 # Get-WizardPreviewDump -- Seiten-Modelle neu erzeugen (Docker) und in .local\wizard_preview_pages.json zwischenspeichern; gibt die

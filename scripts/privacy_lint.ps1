@@ -46,7 +46,6 @@ $u8 = New-Object System.Text.UTF8Encoding($false)
 $fails = 0
 function Fail($m) { Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fails++ }
 # git grep mit Fehler-Check: Exit 1 = kein Treffer, > 1 = Aufruf kaputt -> darf nie still als "sauber" durchgehen.
-# Argumente als Array ohne Splatting (@): PS 5.1 macht aus einem gesplatteten '-w' sonst einen Parameternamen.
 function Invoke-GitGrep([string[]]$GrepArgs) {
     $out = & git (@('grep') + $GrepArgs)
     if ($LASTEXITCODE -gt 1) { Fail "git grep fehlgeschlagen (Exit $LASTEXITCODE): git grep $($GrepArgs -join ' ')" }

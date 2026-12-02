@@ -37,9 +37,7 @@ $guardRe   = '(?i)\b(never|do\s+not|don.t|not\s+yourself|the\s+database|the\s+to
 $allowPath = Join-Path $Root 'scripts\build\derived_input_allowlist.json'
 $allow = @()
 if (Test-Path $allowPath) {
-    # PS 5.1: ConvertFrom-Json gibt ein JSON-Array als EIN Objekt in die Pipeline; erst zuweisen, dann aufzaehlen.
-    $parsed = [System.IO.File]::ReadAllText($allowPath, $u8) | ConvertFrom-Json
-    $allow = @($parsed | ForEach-Object { $_ })
+    $allow = @([System.IO.File]::ReadAllText($allowPath, $u8) | ConvertFrom-Json)
 }
 $used = @{}
 $fails = 0

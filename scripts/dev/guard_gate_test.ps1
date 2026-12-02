@@ -33,8 +33,8 @@ $u8 = New-Object System.Text.UTF8Encoding($false)
 function Assert-True([string]$Name, [bool]$Ok, [string]$Detail = '') {
     if ($Ok) { Write-Host "  [PASS] $Name" } else { Write-Host "  [FAIL] $Name $Detail" -ForegroundColor Red; $script:failed++ }
 }
-# JSON wie JSON.stringify (Claude Code): nur \ " und Steuerzeichen escapen. ConvertTo-Json 5.1 escapt zusaetzlich ' < > &
-# als \u00xx; damit landete jeder Fall in der vollen Pruefung und der Vorfilter waere ungeprueft.
+# JSON wie JSON.stringify (Claude Code): nur \ " und Steuerzeichen escapen, so wie der Hook-Eingang
+# in einer echten Sitzung aussieht (der Vorfilter des Hooks arbeitet auf diesem Text).
 function ConvertTo-JsString([string]$s) {
     $sb = New-Object System.Text.StringBuilder
     foreach ($ch in $s.ToCharArray()) {
@@ -361,9 +361,7 @@ try {
     Invoke-SandboxGit @('checkout', '-q', '--', 'doc.txt')
 
     Write-Host '(F) Mit Stempel:'
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $sandbox 'scripts\privacy_review_stamp.ps1') -Ref HEAD -Remote origin -DestRef feat/a *> $null
-    $ErrorActionPreference = $prev
     Assert-True 'Stempel gesetzt' ($LASTEXITCODE -eq 0)
     Assert-True 'gestempelt: still' ((Get-StopVerdict) -eq 'still')
     Add-Content -LiteralPath (Join-Path $sandbox 'doc.txt') -Value 'vier' -Encoding UTF8

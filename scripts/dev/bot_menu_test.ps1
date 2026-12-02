@@ -74,10 +74,8 @@ N8N_DB_NAME=`$(grep -E '^DB_POSTGRESDB_DATABASE=' /etc/n8n/n8n.env | tail -n1 | 
 . $lib/provisioning/lib/deploy_workflows.sh
 _set_bot_command_menus mock-token
 "@
-$prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 $out = & docker exec $Container bash -c $sh 2>&1
 $code = $LASTEXITCODE
-$ErrorActionPreference = $prev
 if ($Verbose) { $out | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray } }
 if ($code -ne 0) { Fail "_set_bot_command_menus brach ab (exit $code): $($out -join ' | ')" }
 
@@ -161,9 +159,8 @@ if (-not (Invoke-Sql "SELECT 1 FROM agent.core_contexts c, jsonb_array_elements(
 }
 $tids = @((Invoke-Sql "SELECT p->>'telegram_user_id' FROM agent.core_contexts c, jsonb_array_elements(COALESCE(c.metadata->'facts'->'persons','[]'::jsonb)) p WHERE c.name = 'family' AND COALESCE(p->>'telegram_user_id','') ~ '^[0-9]{1,18}$';") -split "`n" | Where-Object { $_ })
 function Invoke-Runner([string]$Api) {
-    $prev2 = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     $o = & docker exec $Container bash -c "LIFEAGENTS_TELEGRAM_API=$Api TELEGRAM_BOT_TOKEN=mock-token lifeagents update --run-requested" 2>&1
-    $c = $LASTEXITCODE; $ErrorActionPreference = $prev2
+    $c = $LASTEXITCODE
     if ($Verbose) { $o | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray } }
     if ($c -ne 0) { Fail "Runner brach ab (exit $c): $($o -join ' | ')" }
 }
@@ -206,9 +203,7 @@ if ($tids.Count -gt 0) {
     Invoke-Runner 'http://127.0.0.1:9'
     $st = Invoke-Sql "SELECT (requested_gen > done_gen)::text || '|' || (retry_after > now())::text FROM core.menu_refresh;"
     if ($st -ne 'true|true') { Fail "Fehlschlag: Auftrag muss offen bleiben mit Wartezeit, got '$st'" }
-    $prev3 = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     $o3 = & docker exec $Container bash -c $sh 2>&1
-    $ErrorActionPreference = $prev3
     if ($Verbose) { $o3 | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray } }
     $st = Invoke-Sql "SELECT (requested_gen > done_gen)::text || '|' || (retry_after IS NULL)::text FROM core.menu_refresh;"
     if ($st -ne 'false|true') { Fail "Installer-Menü-Lauf hat den offenen Auftrag nicht geschlossen, got '$st'" }
@@ -217,7 +212,6 @@ if ($tids.Count -gt 0) {
 
 # (6) Menue einmal je Lauf, Wiederholversuch, Fehlergrund im Protokoll: Fall-Runner im Container gegen einen eigenen Mock
 $mroot = '/opt/menu_once_test'
-$prev5 = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 [void](& docker exec $Container sh -c "rm -rf $mroot && mkdir -p $mroot/packages/core" 2>&1)
 $cpFail = $false
 foreach ($pair in @(@('provisioning', 'provisioning'), @('tests\mock_telegram', 'mock_telegram'), @('packages\core\locales', 'packages/core/locales'))) {
@@ -225,7 +219,6 @@ foreach ($pair in @(@('provisioning', 'provisioning'), @('tests\mock_telegram', 
     if ($LASTEXITCODE -ne 0) { $cpFail = $true; Fail "docker cp $($pair[0]) fehlgeschlagen: $($cp -join ' | ')" }
 }
 $mo = if ($cpFail) { @() } else { @(& docker exec $Container bash "$mroot/mock_telegram/menu_once_cases.sh" $mroot 8093 2>&1 | ForEach-Object { "$_" }) + @(& docker exec $Container bash "$mroot/mock_telegram/relink_cases.sh" $mroot 8096 2>&1 | ForEach-Object { "$_" }) + @(& docker exec $Container bash "$mroot/mock_telegram/release_webhook_cases.sh" $mroot 8094 2>&1 | ForEach-Object { "$_" }) + @(& docker exec $Container bash "$mroot/mock_telegram/backup_notify_cases.sh" $mroot 8095 2>&1 | ForEach-Object { "$_" }) }
-$ErrorActionPreference = $prev5
 $moPass = 0
 foreach ($l in $mo) {
     if ($l -match '^PASS ') { $moPass++; if ($Verbose) { Write-Host "    [OK]   $($l.Substring(5))" -ForegroundColor DarkGray } }
@@ -240,9 +233,7 @@ if ($addedTid) {
 }
 [void](Invoke-Sql "SELECT core.fn_notify_resolve('app_button', 'ready');")
 if ($audienceBefore) { [void](Invoke-Sql "UPDATE core.config SET value = '$audienceBefore' WHERE category = 'app' AND key = 'audience';") }
-$prev4 = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 [void](& docker exec $Container bash -c $sh 2>&1)
-$ErrorActionPreference = $prev4
 } finally {
     Resume-TestTimers -Container $Container
 }

@@ -953,15 +953,21 @@ _seed_onboarding_sections() {
 _collect_workflow_name_ids() { { wf_index_rows 2>/dev/null || true; } | awk -F'\037' '$2 != "" && $3 != "" {print $2 "\t" $3}'; }
 
 # wf_index_build — je Workflow-Datei (packages/*/workflows/*.json ohne _*.json) eine Zeile <pfad> <name> <id> <tg 0|1> <__APP_PATH__
-#   0|1>, getrennt durch \x1f (ein Tab ist fuer `read` Leerraum: eine leere id verschoebe die Spalten), aus einem jq-Lauf (statt eines
+#   0|1> <subs>, getrennt durch \x1f (ein Tab ist fuer `read` Leerraum: eine leere id verschoebe die Spalten), aus einem jq-Lauf (statt eines
 #   Prozessstarts je Datei und Paket-Durchgang); rc != 0 = kein JSON. wf_index_rows liest WF_INDEX_FILE (provision.sh, einmal je
 #   Lauf; Unterschalen erben ihn), sonst frisch.
+#   subs = die festen Kennungen der aufgerufenen Unter-Workflows, kommagetrennt, sortiert. Gezaehlt wird, was n8n beim Veroeffentlichen prueft
+#   (WorkflowValidationService.validateSubWorkflowReferences): nur `executeWorkflow`-Knoten (kein `toolWorkflow`), nicht ausgeschaltet, source
+#   leer oder `database`, Kennung als Text oder `{value}`, kein Ausdruck (`=…`). Leser: _wf_publish_order (deploy_workflows.sh).
 wf_index_build() {
   local f files=()
   for f in "$REPO_ROOT"/packages/*/workflows/*.json; do [ -f "$f" ] && case "${f##*/}" in _*) ;; *) files+=("$f") ;; esac; done
   [ "${#files[@]}" -gt 0 ] || return 0
   jq -r '[input_filename, (.name // "" | tostring), (.id // "" | tostring), (if any(.nodes[]?; .type == "n8n-nodes-base.telegramTrigger")
-          then "1" else "0" end), (if any(..; . == "__APP_PATH__") then "1" else "0" end)] | join("\u001f")' "${files[@]}"
+          then "1" else "0" end), (if any(..; . == "__APP_PATH__") then "1" else "0" end),
+          ([.nodes[]? | select(.type == "n8n-nodes-base.executeWorkflow" and .disabled != true and ((.parameters.source // "") | . == "" or . == "database"))
+            | (.parameters.workflowId | if type == "object" then .value else . end)
+            | select(type == "string" and length > 0 and (startswith("=") | not))] | unique | join(","))] | join("\u001f")' "${files[@]}"
 }
 wf_index_rows() { if [ -n "${WF_INDEX_FILE:-}" ] && [ -r "$WF_INDEX_FILE" ]; then cat "$WF_INDEX_FILE"; else wf_index_build; fi; }
 

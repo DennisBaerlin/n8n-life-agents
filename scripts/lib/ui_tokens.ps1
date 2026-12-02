@@ -103,7 +103,7 @@ function Get-UiCopyText([string]$RepoRoot, $Copy) {
 
 # Texte aus dem Katalog packages/core/locales/<code>.json als Block in eine Oberflaeche ohne Bau-Schritt (Start-App,
 # eine Uebersetzungs-Quelle mit Bot und Fragebogen). Je Sprache die Schluessel mit den genannten
-# Praefixen, sortiert. Eigenes Serialisieren statt ConvertTo-Json: gleiche Ausgabe unter PowerShell 5.1 und 7.
+# Praefixen, sortiert. Eigenes Serialisieren statt ConvertTo-Json: pwsh ordnet Hashtables je Prozess zufaellig, die Ausgabe bliebe nicht stabil.
 function Get-UiLocaleBlocks {
     @([pscustomobject]@{ Name = 'desktop'; File = 'provisioning/desktop/ui/app.js'; Prefixes = @('core.art.greeting.alt', 'core.desktop.', 'core.wizard.step.') })
 }

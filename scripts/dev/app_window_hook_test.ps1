@@ -23,10 +23,8 @@ $hook = Join-Path $hookDir 'enforce_app_window.ps1'
 $grant = Join-Path $sandbox '.claude\app_grant.txt'
 $failed = 0
 # Der Hook wertet ein Fenster nur in einem Repo (fail-closed), darum ist die Sandbox selbst eines.
-$prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 Initialize-GitSandbox $sandbox
 git -C $sandbox -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init --no-verify 2>$null
-$ErrorActionPreference = $prev
 
 # Ein String als $inputObj geht unveraendert auf stdin (Fall: kaputter Input). $envVars gilt nur fuer diesen einen Lauf.
 function Invoke-Hook($tool, $inputObj, $cwd = $sandbox, [hashtable]$envVars = @{}) {
@@ -89,7 +87,6 @@ Assert-Case 'kaputter Input ohne Bezug'       $false '' 'kein json git status'
 $git = Join-Path $sandbox 'gitrepo'
 New-Item -ItemType Directory -Force (Join-Path $git 'packages\core\build\app') | Out-Null
 New-Item -ItemType Directory -Force (Join-Path $git 'packages\finance\locales') | Out-Null
-$prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 Initialize-GitSandbox $git
 git -C $git config user.email t@example.invalid; git -C $git config user.name t; git -C $git config core.autocrlf false
 Set-Content (Join-Path $git 'other.txt') 'a'
@@ -127,7 +124,6 @@ git -C $mrg merge --no-ff --no-commit theirs 2>$null | Out-Null
 Assert-Case 'Merge bringt App-Datei unveraendert mit' $false 'Bash' @{ command = 'git commit -m merge' } $mrg
 Set-Content (Join-Path $mrg 'packages\core\build\app\index.html') 'im Merge geaendert'; git -C $mrg add -A
 Assert-Case 'Merge veraendert App-Datei selbst'       $true  'Bash' @{ command = 'git commit -m merge' } $mrg
-$ErrorActionPreference = $prev
 
 Write-Host 'Mit offenem Fenster:'
 [System.IO.File]::WriteAllText($grant, [datetime]::UtcNow.AddMinutes(5).ToString('o'))
@@ -163,10 +159,8 @@ Assert-Case 'ausserhalb eines Repos'          $true  'Edit'  $editHtml $noRepo
 $hook = $mainHook
 
 Write-Host 'Fenster im Haupt-Checkout, Hook im Worktree:'
-$prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 $wt = Join-Path $sandbox 'wt'
 git -C $sandbox worktree add -q -b wt $wt 2>$null
-$ErrorActionPreference = $prev
 Add-HookCopy (Join-Path $wt '.claude\hooks')
 $hook = Join-Path $wt '.claude\hooks\enforce_app_window.ps1'
 Assert-Case 'Grant im Haupt-Checkout gilt'    $false 'Edit'  $editHtml $wt

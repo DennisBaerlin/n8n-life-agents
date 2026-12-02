@@ -44,12 +44,10 @@ function Get-GpgExe {
     throw 'gpg nicht gefunden — Git for Windows bringt es mit (usr\bin\gpg.exe).'
 }
 function Get-Sha256([string]$Path) { (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant() }
-# gpg-Aufruf, bei dem nur der Exit-Code zaehlt. PS 5.1 macht aus umgeleitetem stderr eines Native-Tools ein ErrorRecord,
-# das unter ErrorActionPreference=Stop abbricht (gpg schreibt Status wie "Good signature" nach stderr)
-# -> fuer diesen Aufruf Continue.
+# gpg-Aufruf, bei dem nur der Exit-Code zaehlt (gpg schreibt Status wie "Good signature" nach stderr).
 function Invoke-GpgQuiet {
-    $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { & $gpg @args *> $null; return $LASTEXITCODE } finally { $ErrorActionPreference = $prevEap }
+    & $gpg @args *> $null
+    return $LASTEXITCODE
 }
 # Pfad fuer gpg-Ressourcen (--keyring, --homedir). Das gpg aus Git for Windows (MSYS) lehnt 'C:\...' als --keyring ab
 # ("invalid key resource URL", der Doppelpunkt gilt als URL-Schema) und haengt es bei --homedir an
@@ -65,9 +63,7 @@ $gpg = Get-GpgExe
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'gh (GitHub CLI) fehlt: winget install GitHub.cli' }
 # Erst gh's eigene Anmeldung, sonst der Git-Credential-Manager. Nicht per Pipe: ein BOM vor 'protocol=' macht daraus
 # "credential missing protocol field".
-$prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 gh auth status *> $null; $ghLoggedIn = ($LASTEXITCODE -eq 0)
-$ErrorActionPreference = $prevEap
 if (-not $env:GH_TOKEN -and -not $ghLoggedIn) {
     $cred = (Invoke-NativeStdinBytes -FilePath git -ArgumentList @('credential', 'fill') -InputText "protocol=https`nhost=github.com`n`n" -CaptureOutput).Output
     $tok = ($cred | Where-Object { $_ -like 'password=*' } | Select-Object -First 1)
@@ -159,15 +155,14 @@ try {
 
     # 2d) DMG/EXE: nicht reproduzierbar -> Herkunftsnachweis von GitHub (Job desktop-assets in release.yml, genau dieses Tag)
     foreach ($a in @('lifeagents.dmg', 'lifeagents-setup.exe')) {
-        $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { & gh attestation verify (Join-Path $work $a) -R $slug --signer-workflow "$slug/.github/workflows/release.yml" --source-ref "refs/tags/$Tag" *> $null } finally { $ErrorActionPreference = $prevEap }
+        & gh attestation verify (Join-Path $work $a) -R $slug --signer-workflow "$slug/.github/workflows/release.yml" --source-ref "refs/tags/$Tag" *> $null
         if ($LASTEXITCODE -ne 0) { throw "$a hat keinen gueltigen Herkunftsnachweis aus release.yml fuer $Tag — NICHT unterschreiben (Pruefen: gh attestation verify $a -R $slug)." }
     }
     Write-Host '  DMG und EXE: Herkunftsnachweis aus release.yml fuer dieses Tag geprueft.' -ForegroundColor DarkGray
 
     # 3) unterschreiben + gegenpruefen
     $sig = Join-Path $work 'SHA256SUMS.sig'
-    $pass = ''   # -NoPassphrase: 0 Bytes ueber stdin (ein leeres '' als Argument laesst PS 5.1 bei nativen Programmen weg)
+    $pass = ''   # -NoPassphrase: 0 Bytes ueber stdin
     if (-not $NoPassphrase) {
         $sec = Read-Host -AsSecureString "Passwort des Signierschluessels ($fpr)"
         $pass = [System.Net.NetworkCredential]::new('', $sec).Password

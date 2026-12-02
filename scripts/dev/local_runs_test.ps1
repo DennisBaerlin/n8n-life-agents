@@ -58,10 +58,8 @@ $savedFull = $env:LIFEAGENTS_LOCAL_FULL; $savedCi = $env:GITHUB_ACTIONS; $savedC
 try {
     $env:LIFEAGENTS_LOCAL_FULL = ''; $env:GITHUB_ACTIONS = ''; $env:DBTEST_CONTAINER = 'local-runs-probe-nie-angelegt'
     $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
-    # 5.1: stderr des Kinds per 2>&1 waere unter ErrorActionPreference Stop ein Abbruch (NativeCommandError) -> hier Continue.
-    $ErrorActionPreference = 'Continue'
     $out = (& $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\db_test.ps1') 2>&1 | Out-String)
-    $code = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
+    $code = $LASTEXITCODE
     Check 'db_test.ps1 ohne -Filter: Abbruch mit der Sperr-Meldung' ($code -ne 0 -and $out -match 'Voller Lauf lokal gesperrt') $out.Trim()
     Check 'db_test.ps1 ohne -Filter: kein Container angelegt' ($out -notmatch 'Starte .* als local-runs-probe') $out.Trim()
 } finally { $env:LIFEAGENTS_LOCAL_FULL = $savedFull; $env:GITHUB_ACTIONS = $savedCi; $env:DBTEST_CONTAINER = $savedC }

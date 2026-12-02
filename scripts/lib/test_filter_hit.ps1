@@ -6,8 +6,8 @@
 # cargo test <filter> enden mit Exit 0, wenn das Muster nichts trifft; ein Tippfehler lief so null Tests und meldete gruen.
 # Nutzer: scripts/dev/card_render_test.ps1 (Gegenprobe im echten Container: Job card-render in ci.yml). Ein weiterer Treiber nutzt
 # ihn nur mit demselben Schritt-Paar in seinem CI-Job (wizard_test/test_desktop_core: Kopf). Test: scripts/dev/test_filter_hit_test.ps1.
-# Rueckgabe ist `echo <base64> | base64 -d | sh`: Windows PowerShell 5.1 reicht eingebettete doppelte Anfuehrungszeichen nicht
-# korrekt an docker.exe weiter (ein Argument mit Leerzeichen zerfiele), base64 enthaelt keine. POSIX-sh (busybox in node:alpine):
+# Rueckgabe ist `echo <base64> | base64 -d | sh`: base64 enthaelt weder Anfuehrungszeichen noch Leerzeichen, der Befehl
+# bleibt in jedem Aufruf (docker exec, sh -c, cmd) ein Argument. POSIX-sh (busybox in node:alpine):
 # kein PIPESTATUS, darum der Exit-Code ueber eine Datei.
 function New-FilterHitShell {
     param([Parameter(Mandatory)][string]$Command, [Parameter(Mandatory)][string]$FilterVar, [Parameter(Mandatory)][string]$PassPattern,

@@ -2330,8 +2330,6 @@ function New-ModelSelectorBundle {
     # gemini-embedding-001) vor Sort/Node-Bau und Regel-Bau filtern — [int]$null waere 0 -> index -1 = ungueltige
     # Connection fuer jeden Selector-Konsumenten. Die Chat-Nummern sind lueckenlos 1..n (config_test 5), weil der
     # Selector Eingang selector_index-1 bei numberInputs = n verdrahtet.
-    # Klammerung Pflicht (PS-5.1-Quirk): ConvertFrom-Json reicht das Array als EIN Pipeline-Objekt
-    # weiter — ein direkt angehaengtes Where-Object filtert sonst nie.
     $models = ([System.IO.File]::ReadAllText("$RepoRoot\packages\core\seed\ai_models.json", $u8) | ConvertFrom-Json) |
         Where-Object { $_.mode -eq 'chat' } | Sort-Object selector_index
 

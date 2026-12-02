@@ -32,11 +32,8 @@ Test-Case 'Uebersichts-Generator'             @('scripts\gen_config_catalog.ps1'
 Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' } | ForEach-Object { Set-Item "Env:$($_.Name)" $null }
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('pmr_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Path $tmp | Out-Null
-# Git schreibt Hinweise nach stderr; unter ErrorActionPreference=Stop macht PS 5.1 daraus einen Abbruch.
 function Invoke-Git {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     & git -C $tmp -c user.email=t@example.org -c user.name=t -c commit.gpgsign=false -c core.autocrlf=false -c core.hooksPath=NUL @args *> $null
-    $ErrorActionPreference = $prev
 }
 function Test-Plan($name, [string[]]$extra, $expect) {
     Push-Location $tmp

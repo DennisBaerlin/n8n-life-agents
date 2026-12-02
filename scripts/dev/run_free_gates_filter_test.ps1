@@ -12,7 +12,7 @@ $failed = 0
 function Assert-That([bool]$Cond, [string]$Name) {
     if ($Cond) { Write-Host "  [PASS] $Name" -ForegroundColor Green } else { Write-Host "  [FAIL] $Name" -ForegroundColor Red; $script:failed++ }
 }
-# PS 5.1: ConvertFrom-Json gibt ein JSON-Array als ein Objekt in die Pipeline -> erst zuweisen.
+# ConvertFrom-Json zaehlt ein Array auf; ein Einzelelement kaeme als Skalar, darum @().
 function ConvertFrom-JsonList([string]$t) { $o = $t.Trim() | ConvertFrom-Json; @($o) }
 function Get-Plan([hashtable]$Splat) { ConvertFrom-JsonList (& $gates -ListPlan @Splat | Out-String) }
 
@@ -62,8 +62,8 @@ try {
     Assert-That ($threw -and $noLock) '-Parallel mit zu kurzer Spanne wirft vor der Sperre (keine Sperrdatei)'
 } finally { $env:N8NTEST_STACK_PORTS = $prevSp }
 
-# Bricht eine Suite mit throw ab, muss der Grund lesbar im Suite-Log stehen (Windows PowerShell 5.1 ohne Profil schreibt `*>` als
-# UTF-16; ein Anhang in anderer Kodierung waere Zeichensalat). Invoke-Gate kommt aus dem Skript selbst (AST), ohne dass es laeuft.
+# Bricht eine Suite mit throw ab, muss der Grund lesbar im Suite-Log stehen (`*>` und der Anhang muessen dieselbe Kodierung
+# tragen, sonst ist der Grund Zeichensalat). Invoke-Gate kommt aus dem Skript selbst (AST), ohne dass es laeuft.
 $u8 = New-Object System.Text.UTF8Encoding($true)
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($gates, [ref]$null, [ref]$null)
 $fn = $ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Invoke-Gate' }, $true)

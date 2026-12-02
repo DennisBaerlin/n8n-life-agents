@@ -56,9 +56,9 @@ $hooks = @(foreach ($block in [regex]::Split($cfg, '(?m)^(?=\s*- id:)')) {
     $stages = [regex]::Match($block, '(?m)^\s*stages:\s*\[([^\]]*)\]')
     @{
         Id     = $id.Groups[1].Value
-        Script = [regex]::Match($block, '(?m)^\s*entry:\s*(?:pwsh|powershell)[^\r\n]*?-File\s+(\S+\.ps1)').Groups[1].Value
+        Script = [regex]::Match($block, '(?m)^\s*entry:\s*pwsh[^\r\n]*?-File\s+(\S+\.ps1)').Groups[1].Value
         # Aufruf ab dem Skript ohne -Staged (der Commit-Haken sieht damit nur das Gestagte, der Zwilling alles).
-        Call   = ([regex]::Match($block, '(?m)^\s*entry:\s*(?:pwsh|powershell)[^\r\n]*?-File\s+([^\r\n]+?)\s*$').Groups[1].Value -replace '\s+-Staged\b', '')
+        Call   = ([regex]::Match($block, '(?m)^\s*entry:\s*pwsh[^\r\n]*?-File\s+([^\r\n]+?)\s*$').Groups[1].Value -replace '\s+-Staged\b', '')
         Files  = $files.Groups[1].Value.Trim("'`"")
         Stages = @($stages.Groups[1].Value -split '\s*,\s*' | Where-Object { $_ })
         Always = $block -match '(?m)^\s*always_run:\s*true'

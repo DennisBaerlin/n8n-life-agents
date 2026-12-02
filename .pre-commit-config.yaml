@@ -4,7 +4,7 @@
 #   Run manually:    prek run --all-files
 # Our domain linters live as `local` system hooks below (same commands as CI). The remote
 # hooks are the recognizable OSS-standard layer. EOL is governed by .gitattributes, so no
-# mixed-line-ending hook here. Mutating hygiene hooks deliberately skip *.ps1 (UTF-8-BOM/LF,
+# mixed-line-ending hook here. Mutating hygiene hooks deliberately skip *.ps1 (LF,
 # owned by the ps-lint hook below) and packages/*/workflows/ (generated — only via build.ps1).
 
 minimum_pre_commit_version: "3.0.0"
@@ -546,14 +546,6 @@ repos:
         pass_filenames: false
         files: ^scripts/(lib/(judge_card_text|judge_prompt)|conversation_test|dev/judge_card_text_test)\.ps1$
 
-      - id: http-json-test
-        priority: 10
-        name: http_json_test (API answers without charset are read as UTF-8, no mojibake; local listener, no API call)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/http_json_test.ps1
-        pass_filenames: false
-        files: ^scripts/(lib/http_json|judge_eval|monitor_probe|dev/http_json_test)\.ps1$
-
       - id: standin-lint
         priority: 10
         # read-ok: docs -- docs/site/public/ ist erzeugt, der Lint ueberspringt public/.
@@ -812,7 +804,7 @@ repos:
 
       - id: secret-stdin-lint
         priority: 10
-        name: secret_stdin_lint (no password or token goes to a program through a PowerShell pipe - it appends a newline and, in 5.1, a BOM; PowerShell parser)
+        name: secret_stdin_lint (no password or token goes to a program through a PowerShell pipe - it appends a line ending; PowerShell parser)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/secret_stdin_lint.ps1
         # ls-files-ok: das Skript prueft alle getrackten .ps1; der Filter \.ps1$ loest bei jeder geaenderten .ps1 aus, Loeschungen deckt der CI-Lauf mit --all-files
@@ -931,7 +923,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/run_watched_test.ps1
         pass_filenames: false
-        files: ^scripts/(lib/(session_status|native_process)|dev/run_watched(_test)?)\.ps1$
+        files: ^scripts/(lib/session_status|dev/run_watched(_test)?)\.ps1$
 
       - id: skill-ref-lint
         priority: 10
@@ -1019,7 +1011,7 @@ repos:
         files: ^scripts/(ci_download|lib/ci_retry|dev/ci_download_test)\.ps1$
       - id: ui-text-review-stamp-test
         priority: 10
-        name: ui_text_review_stamp_test (a push that changes user texts needs a lay-review stamp - forged stamps, open findings, stale report, rebuild keeps the old report, same fingerprint under PowerShell 5.1 and 7; throwaway repo, no network)
+        name: ui_text_review_stamp_test (a push that changes user texts needs a lay-review stamp - forged stamps, open findings, stale report, rebuild keeps the old report, same fingerprint in preview and stamp; throwaway repo, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ui_text_review_stamp_test.ps1
         pass_filenames: false
@@ -1113,7 +1105,14 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/pwsh_traps_test.ps1
         pass_filenames: false
-        files: ^scripts/(dev/pwsh_traps_test|lib/(gate_timing|session_watch|git_sandbox|native_process))\.ps1$
+        files: ^scripts/(dev/pwsh_traps_test|lib/(gate_timing|session_watch|git_sandbox|native_process|test_common))\.ps1$
+      - id: devenv-test
+        priority: 10
+        name: devenv_test (setup_dev_env 5b - a pwsh freshly installed by setup.cmd is in the saved PATH but not yet in the running process; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/devenv_test.ps1
+        pass_filenames: false
+        files: ^scripts/(lib/devenv|dev/devenv_test)\.ps1$
       - id: docker-cleanup-test
         priority: 10
         name: docker_cleanup_test (docker_cleanup selects only own stopped containers, anonymous volumes, own dangling images; against a logging docker stand-in WhatIf calls no rm, -Apply does; no Docker)

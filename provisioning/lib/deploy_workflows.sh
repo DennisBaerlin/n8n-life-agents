@@ -42,17 +42,16 @@
 #   SCHEDULE_QUIET_DEFAULTS (optional, quiet_schedules.sh),
 #   WF_INDEX_FILE/WF_LIVE_FILE (optional: provision.sh liest Dateien und Live-Versionen einmal je Lauf statt je Scope).
 # Nutzt (gesourcte Geschwister): _list_existing_creds/_cred_host_placeholder_names/_cred_pkg_placeholder_names
-#   (inject_credentials.sh), wf_index_rows (seed_data.sh: Kennzahlen aller Workflow-Dateien aus einem jq-Lauf).
+#   (inject_credentials.sh), wf_index_rows (seed_data.sh: Kennzahlen aller Workflow-Dateien aus einem jq-Lauf), _wf_publish_order (wf_publish_order.sh).
 
 DB_SUPERUSER="${DB_SUPERUSER:-postgres}"
 # shellcheck source=quiet_schedules.sh
 . "$(dirname "${BASH_SOURCE[0]}")/quiet_schedules.sh"
+# shellcheck source=wf_publish_order.sh
+. "$(dirname "${BASH_SOURCE[0]}")/wf_publish_order.sh"
 
-# activate_inactive_workflows — nach dem Bundle-Loop (provision.sh): Workflows, deren Aktivierung im
-#   Core-Pass an n8ns Sub-Workflow-Validierung scheiterte ("Workflow activation failed sub-workflow
-#   validation"), jetzt nachaktivieren (Fixpunkt): der Orchestrator ruft Paket-Agenten, die erst nach
-#   `deploy_workflows core` importiert werden -> er bliebe inaktiv, bis ein spaeteres `lifeagents update` den
-#   Core erneut deployte (Bot taub nach Erstinstall).
+# activate_inactive_workflows — nach dem Bundle-Loop (provision.sh): Workflows, die ein Deploy-Pass nicht veroeffentlichen
+#   konnte, jetzt nachholen: in Aufruf-Reihenfolge (_wf_publish_order), dazu der Fixpunkt als Netz.
 #   Non-fatal; was dann noch inaktiv ist (Telegram-Trigger ohne erreichbare Domain), holt das gefuehrte
 #   Ende bzw. `lifeagents household pair-owner` nach — fehlt die Adresse ganz, `lifeagents reconfigure`.
 activate_inactive_workflows() {
@@ -60,8 +59,8 @@ activate_inactive_workflows() {
   local -a pending next
   ids="$(_wf_live_pages 'active=false' '.data[]?.id' || true)"
   [ -n "$ids" ] || return 0
-  # shellcheck disable=SC2206  # bewusstes Wort-Splitting: n8n-ids sind [A-Za-z0-9]
-  pending=($ids)
+  # shellcheck disable=SC2086  # bewusstes Wort-Splitting: n8n-ids sind [A-Za-z0-9]
+  mapfile -t pending < <(_wf_publish_order $ids)
   while [ "${#pending[@]}" -gt 0 ]; do
     next=(); progressed=0
     for id in "${pending[@]}"; do
@@ -489,7 +488,7 @@ deploy_workflows() {
   log "Workflows patchen (Scope '$scope': Credential-Remap + Zeitplaene + Owner-chat_id) -> $staging ..."
   local f base name wid tg app count=0 ing_maps='{}' files=()
   local -A id_of=() tg_of=()
-  while IFS=$'\x1f' read -r f name wid tg app; do
+  while IFS=$'\x1f' read -r f name wid tg app _; do
     [ -n "$f" ] || continue
     base="${f##*/}"
     # Scope-Filter ueber den Namen.
@@ -626,7 +625,9 @@ deploy_workflows() {
     log "Scope '$scope': alle $n_skip Workflow(s) unveraendert -> kein Import."
   fi
 
-  log "Workflows publishen/aktivieren (Fixpunkt, Dependency-Order) ..."
+  # Aufgerufene vor Aufrufern (_wf_publish_order); die Schleife darunter wiederholt nur, was aus anderem Grund scheitert.
+  [ "${#publish_ids[@]}" -le 1 ] || mapfile -t publish_ids < <(_wf_publish_order "${publish_ids[@]}")
+  log "Workflows publishen/aktivieren (Aufruf-Reihenfolge, Fixpunkt als Netz) ..."
   local pending=("${publish_ids[@]}") activated=0 pass=0
   while [ "${#pending[@]}" -gt 0 ]; do
     pass=$((pass + 1))
@@ -667,8 +668,8 @@ deploy_workflows() {
     warn "${#lost[@]} vorher laufende(r) Workflow(s) liess(en) sich nicht wieder aktivieren: ${lost[*]} — 'lifeagents doctor' / 'lifeagents update'."
   fi
   if [ "${#pending[@]}" -gt 0 ]; then
-    # note statt warn: im Core-Pass erwartbar (Orchestrator ruft Paket-Agenten, die erst danach kommen) —
-    # provision.sh holt das per activate_inactive_workflows nach; was dann noch fehlt, meldet jenes.
+    # note statt warn: ein Telegram-Trigger ohne erreichbare Adresse bleibt im Pass inaktiv — provision.sh holt das per
+    # activate_inactive_workflows nach; was dann noch fehlt, meldet jenes. Ein Unter-Workflow, der fehlt, zeigt sich hier ebenfalls.
     note "${#pending[@]} Workflow(s) nach $pass Pass/Pässen nicht published (ggf. Sub-Workflows noch nicht da oder Trigger ohne WEBHOOK_URL): ${pending[*]}"
   fi
   ok "Scope '$scope' deployed: $n_import neu eingespielt, $((${#publish_ids[@]} - ${#import_ids[@]})) nur (neu) veröffentlicht, $n_skip unverändert ($activated published/aktiviert)."

@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
 # secret_stdin_lint.ps1 -- kein Geheimnis per Pipe an ein Programm (hartes Gate). Eine PowerShell-Pipe haengt an den String ein
-# Zeilenende, und Windows PowerShell 5.1 stellt bei UTF-8-Konsole ein BOM davor: das Programm bekommt ein anderes Passwort oder Token.
+# Zeilenende (unter Windows CRLF): das Programm bekommt ein anderes Passwort oder Token.
 # Der Weg ist Invoke-NativeStdinBytes / Invoke-GpgPassphrase (scripts/lib/native_process.ps1).
 # Erkennung (PowerShell-Parser): ein Befehl traegt ein stdin-Geheimnis-Kennzeichen ($marker) und bekommt seine Eingabe
 #   (a) aus einer Pipe und ist kein PowerShell-Befehl (Verb-Substantiv oder Kurzform), oder
@@ -53,7 +53,7 @@ foreach ($p in $paths) {
         if (-not ($piped -or $stdinParam)) { continue }
         $first = $cmd.Extent.StartLineNumber; $last = $cmd.Extent.EndLineNumber
         if (@($allowed | Where-Object { $_ -ge $first -and $_ -le $last }).Count) { continue }
-        Write-Host "  [FAIL] ${p}:${first}: Geheimnis per Pipe an ein Programm (Zeilenende und BOM landen im Wert) -> Invoke-NativeStdinBytes bzw. Invoke-GpgPassphrase (scripts/lib/native_process.ps1)." -ForegroundColor Red
+        Write-Host "  [FAIL] ${p}:${first}: Geheimnis per Pipe an ein Programm (das Zeilenende landet im Wert) -> Invoke-NativeStdinBytes bzw. Invoke-GpgPassphrase (scripts/lib/native_process.ps1)." -ForegroundColor Red
         $fails++
     }
 }

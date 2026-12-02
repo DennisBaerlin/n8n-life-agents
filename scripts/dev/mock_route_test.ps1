@@ -69,7 +69,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
-# Ueber powershell.exe -File (z. B. aus Bash) kommt "a,b,c" als ein String an -> sonst zaehlte kein Write.
+# Ueber pwsh -File (z. B. aus Bash) kommt "a,b,c" als ein String an -> sonst zaehlte kein Write.
 $WriteTools = @($WriteTools | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $Id = @($Id | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })   # ebenso -Id "a,b"
 
@@ -403,9 +403,7 @@ if ($isOrch -and $runExtras) {
     $mockPort = if ($state.mock_telegram.port) { $state.mock_telegram.port } else { 8089 }
     function Set-MockDraftFail([bool]$On) {
         $q = if ($On) { 'method=sendMessageDraft' } else { 'method=sendMessageDraft&off=1' }
-        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         & docker exec $Container sh -c "curl -s 'http://127.0.0.1:$mockPort/__fail?$q'" 2>$null | Out-Null
-        $ErrorActionPreference = $prev
     }
     $ok = $false
     try {

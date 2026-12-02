@@ -38,8 +38,7 @@ if (-not $Wortlaut -or -not $Wortlaut.Trim()) { Write-Host 'FEHLER: -Wortlaut fe
 if ($Wortlaut -match '[\r\n]') { Write-Host 'FEHLER: -Wortlaut einzeilig angeben.' -ForegroundColor Red; exit 1 }
 
 if ($Art -ne 'decke') {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $hash = (& git -C $MainRoot rev-parse --verify --quiet "$Ref^{commit}" 2>$null) } finally { $ErrorActionPreference = $prev }
+    $hash = (& git -C $MainRoot rev-parse --verify --quiet "$Ref^{commit}" 2>$null)
     if (-not $hash) { Write-Host "FEHLER: '$Ref' ist kein Commit im Repo." -ForegroundColor Red; exit 1 }
     $Ref = ([string]$hash).Trim()
 } elseif ($Ref -notmatch '^[^#]+#.+$') {

@@ -46,6 +46,25 @@ LA_STACK_VARS="LA_PROJECT LA_EDGE_PORT LA_WIZARD_PORT LA_PG_SUPERPW LA_MASTER_IM
 # _rt_compose <args…> — docker compose mit festem Projekt und fester Datei (nie das Projekt aus der Umgebung raten).
 _rt_compose() { docker compose -p "$LA_PROJECT" -f "$LA_COMPOSE_FILE" "$@"; }
 
+# _rt_retry <name> <befehl…> — der Befehl bis zu RT_UP_RETRY_TRIES (3) Mal mit RT_UP_RETRY_DELAY (10) s Pause. Fuer alles, was beim
+#   Anlegen oder Holen der Abbilder an einem kurzen Netz-, Registry- oder Entpack-Fehler scheitern kann (`up`/`pull` sind
+#   wiederholbar und machen dort weiter, wo sie standen). Die Ausgabe laeuft live nach stderr; die Warnung nennt die letzte
+#   Fehlerzeile des gescheiterten Versuchs. Wiederholt wird nur der Befehl selbst: Registry und Spiegel bleiben, wie der Daemon
+#   sie kennt (nie ein Umschalten auf Docker Hub).
+_rt_retry() {
+  local name="$1" n=1 tries="${RT_UP_RETRY_TRIES:-3}" errf last rc; shift
+  errf="$(mktemp)"
+  until "$@" 2> >(tee "$errf" >&2); do
+    rc=$?; wait $! 2>/dev/null || true
+    if [ "$n" -ge "$tries" ]; then rm -f "$errf"; return "$rc"; fi
+    last="$(tr '\r' '\n' < "$errf" | grep -iE 'error|denied|refused|toomanyrequests|timeout|not found|unauthorized' | tail -n1 | cut -c1-200)"
+    [ -n "$last" ] || last="$(tr '\r' '\n' < "$errf" | grep -v '^[[:space:]]*$' | tail -n1 | cut -c1-200)"
+    warn "${name} gescheitert (Versuch ${n}/${tries}; letzte Meldung: ${last:-keine}) - neuer Versuch in ${RT_UP_RETRY_DELAY:-10} s."
+    sleep "${RT_UP_RETRY_DELAY:-10}"; n=$((n + 1))
+  done
+  rm -f "$errf"
+}
+
 # --- Postgres als Superuser ---------------------------------------------------------------------------------------------
 # pg_su_exec <programm> [args…] — ein Programm als Postgres-Superuser im Postgres-Container (docker exec).
 # Ohne -i, stdin wird nicht weitergereicht. `docker exec -i` liest stdin bis EOF — in einer
@@ -134,7 +153,7 @@ svc_is_active() {
 }
 # svc_up <unit> — Container anlegen/starten (`up -d --no-deps`; aendert einen laufenden Container mit unveraenderter
 # Definition nicht).
-svc_up() { _rt_compose up -d --no-deps "$(svc_service "$1")" >&2; }
+svc_up() { _rt_retry "Dienst starten" _rt_compose up -d --no-deps "$(svc_service "$1")" >&2; }
 # svc_start / svc_stop <unit…> — nur die Units, die ein Dienst des Verbunds sind (andere werden uebergangen).
 svc_start() { _svc_compose_each start "$@"; }
 svc_stop()  { _svc_compose_each stop "$@"; }
@@ -206,7 +225,7 @@ rt_stack_pull() {
     if [ -z "$img" ] || ! docker image inspect "$img" >/dev/null 2>&1; then missing+=("$s"); fi
   done
   [ "${#missing[@]}" -gt 0 ] || return 0
-  _rt_compose pull "${missing[@]}" >&2
+  _rt_retry "Abbilder laden" _rt_compose pull "${missing[@]}" >&2
 }
 # rt_host_port_free <port> — ist der Port auf dem Rechner frei (FritzBox-Weg: 80/443)? Probe mit einem Kurzlauf-Container,
 # der nur den Port belegt und sofort endet: Docker Desktop bindet den Host-Port beim Start und scheitert, wenn ein anderes
@@ -232,14 +251,7 @@ rt_published_ports_json() {
 # rt_stack_up <dienste…> — Dienste des Verbunds starten (Abhaengigkeiten laut compose.yml, z. B. master -> gesunde DB).
 # Bis zu 3 Versuche: ein Netz-Aussetzer oder das Mengenlimit der Image-Registry beim Holen der Images (toomanyrequests)
 # soll weder einen Installer-Lauf noch die CI kippen; `up -d` ist wiederholbar (macht dort weiter, wo es stand).
-rt_stack_up() {
-  local n=1
-  until _rt_compose up -d "$@"; do
-    [ "$n" -lt 3 ] || return 1
-    warn "Verbund starten gescheitert (Versuch $n/3) - neuer Versuch in ${RT_UP_RETRY_DELAY:-10} s."
-    sleep "${RT_UP_RETRY_DELAY:-10}"; n=$((n + 1))
-  done
-}
+rt_stack_up() { _rt_retry "Verbund starten" _rt_compose up -d "$@"; }
 # rt_stack_up_wait <dienste…> — Dienste starten und erst zurueckkehren, wenn sie laufen bzw. gesund sind (`--wait`, Postgres
 # hat einen Healthcheck). Ein Versuch: der Kern laedt die Abbilder vorher (rt_stack_pull), eine abgelaufene Wartezeit ist
 # ein kranker Dienst, kein Netz-Aussetzer. Nur fuer die Start-Dienste des Kerns: tailscale/wan (reach.sh) enden ohne
@@ -420,7 +432,7 @@ rt_master_image_of() {
 rt_image_ensure() {
   rt_image_present "$2" && return 0
   # shellcheck disable=SC2030  # bewusst nur in der Teilschale: Ziel-Image fuer genau diesen Compose-Aufruf
-  ( export LA_MASTER_IMAGE="$2"; LA_COMPOSE_FILE="$1"; _rt_compose pull master ) >&2
+  ( export LA_MASTER_IMAGE="$2"; LA_COMPOSE_FILE="$1"; _rt_retry "master-Abbild laden" _rt_compose pull master ) >&2
 }
 # rt_master_recreate <compose-datei> <master-image> — den master aus genau dieser Datei mit genau diesem Image anlegen
 #   (`up --no-deps`: kein anderer Dienst wird angefasst). Nur aus dem Helfer rufen, nie aus dem master selbst.

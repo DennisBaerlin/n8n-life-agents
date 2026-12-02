@@ -107,9 +107,7 @@ function New-Scenario([string]$Branch, [string[]]$Files, [string]$From = 'origin
     return Get-Sha 'HEAD'
 }
 function Invoke-Guard([string[]]$ScriptArgs) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $null = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $guard @ScriptArgs -RunsFile $runsFile); return $LASTEXITCODE }
-    finally { $ErrorActionPreference = $prev }
+    $null = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $guard @ScriptArgs -RunsFile $runsFile); return $LASTEXITCODE
 }
 function Assert-Exit([string]$Name, [int]$Expect, [int]$Got) { Assert-True $Name ($Got -eq $Expect) "(erwartet Exit $Expect, got $Got)" }
 # Rohe Ausgabe des Hooks (Entscheidung als JSON, leer = keine).

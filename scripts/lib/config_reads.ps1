@@ -329,9 +329,8 @@ function Get-ConfigReads([string]$Root, $Manifest) {
                     $q = [string]$n.parameters.query
                     if ($q -match 'fn_config_|core\.config') { foreach ($r in (Get-SqlReads $q)) { $r.where = $where; $reads.Add($r) } }
                     $params = ConvertTo-Json -InputObject $n.parameters -Depth 40 -Compress
-                    # ConvertTo-Json (PS 5.1) schreibt ' und & als Unicode-Escape; die Ausdrucks-Muster brauchen die Zeichen.
-                    $esc = [string][char]92 + 'u00'
-                    $params = $params.Replace("${esc}27", "'").Replace("${esc}26", '&').Replace('\"', '"')
+                    # ConvertTo-Json maskiert nur \" : die Ausdrucks-Muster lesen die Quotes im Klartext.
+                    $params = $params.Replace('\"', '"')
                     foreach ($r in (Get-JsReads $params $Manifest)) { $r.where = $where; $reads.Add($r) }
                 }
             }

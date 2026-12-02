@@ -83,10 +83,8 @@ Assert-That ($tg.Contains('Resolve-DatePlaceholder') -and $tg.Contains('core.fn_
 
 Write-Host "JS (tests/mock_llm/server.js)"
 $node = Get-Command node -ErrorAction SilentlyContinue
-$prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 if ($node) { $out = & $node.Source (Join-Path $repo 'tests/mock_llm/date_placeholder_check.js') 2>&1; $code = $LASTEXITCODE }
 else { $out = & docker run --rm -v "${repo}:/repo" -w /repo $nodeImage node tests/mock_llm/date_placeholder_check.js 2>&1; $code = $LASTEXITCODE }
-$ErrorActionPreference = $prev
 $out | ForEach-Object { Write-Host "$_" }
 Assert-That ($code -eq 0) 'JS-Zwilling besteht dieselben Pruefwerte'
 Assert-That (@($out | Where-Object { "$_" -match 'PASS' }).Count -ge (@($vec.vectors).Count + @($vec.text).Count + @($vec.invalid).Count)) 'JS hat alle Pruefwerte gelaufen'

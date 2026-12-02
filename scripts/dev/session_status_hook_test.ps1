@@ -2,7 +2,7 @@
 # session_status_hook_test.ps1 -- prueft .claude/hooks/session_status.ps1 mit erfundenen Hook-Eingaben in einem Wegwerf-Repo
 # samt Worktree: je Ereignis der erwartete Status-Zettel (Vertrag mit scripts/lib/session_watch.ps1), kein Befehlstext und
 # keine Pfade im Zettel, bei kaputter Eingabe Exit 0 ohne Zettel, Eigenzeit ueber dem Shell-Start im Rahmen.
-# Laeuft mit der Shell, die den Test startet (powershell 5.1 oder pwsh 7). Kein Docker, kein Netz.
+# Laeuft mit der Shell, die den Test startet (pwsh). Kein Docker, kein Netz.
 # Usage: .\scripts\dev\session_status_hook_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -155,7 +155,7 @@ try {
     $r = Invoke-Hook (New-Payload 's6' 'PostToolUse' @{ cwd = $outside }) $outside
     Check 'ohne_repo_nichts_und_exit_0' ($r.Code -eq 0 -and $null -eq (Get-Note 's6') -and -not (Test-Path (Join-Path $outside '.claude')))
 
-    # Grosse Werkzeug-Ausgabe (ueber der JSON-Grenze von 5.1) liefert trotzdem den Zettel.
+    # Grosse Werkzeug-Ausgabe (3 MB) liefert trotzdem den Zettel.
     $r = Invoke-Hook (New-Payload 's7' 'PostToolUse' @{ tool_response = ('x' * 3000000) })
     Check 'grosse_eingabe_working' ($r.Code -eq 0 -and (Get-Note 's7').state -eq 'working')
 

@@ -99,11 +99,11 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `list_max_rows` | `7` | integer 2..7 | Höchstens so viele Einträge stehen in einem Listen-Bild. | agent.tool_show_list / Read cards config<br>packages/finance/db/migrations/R__fn_queue_recurring_group.sql |
-| `list_min_rows` | `2` | integer 2..7 | Ab so vielen Einträgen kommt eine Liste als Bild, darunter als Text. | agent.tool_show_list / Read cards config<br>packages/finance/db/migrations/R__fn_queue_recurring_group.sql |
-| `max_images` | `4` | integer 1..4 | So viele Bilder schickt der Bot für eine Liste höchstens, sonst kommt die Text-Liste. | agent.tool_show_list / Read cards config |
-| `paint_budget_ms` | `20000` | integer 2000..60000 | So lange (Millisekunden) wartet der Bot auf die Bild-Karten, danach kommt die Text-Fassung. | agent.finance.cron_remind_loan_end / Read cards config<br>agent.tool_show_list / Read cards config<br>core.sub_send_chat_prompt / Read cards config |
-| `theme` | `light` | text | Farbe der Bild-Karten im Chat (Listen, Erinnerungen): light (hell) oder dark (dunkel). | agent.finance.cron_remind_loan_end / Read cards config<br>agent.tool_show_list / Read cards config<br>core.sub_send_chat_prompt / Read cards config |
+| `list_max_rows` | `7` | integer 2..7 | Höchstens so viele Einträge stehen in einem Listen-Bild. | agent.tool_show_list / Read cards config<br>core.sub_send_handoff_picture / Read cards config<br>packages/finance/db/migrations/R__fn_queue_recurring_group.sql |
+| `list_min_rows` | `2` | integer 2..7 | Ab so vielen Einträgen kommt eine Liste als Bild, darunter als Text. | agent.tool_show_list / Read cards config<br>core.sub_send_handoff_picture / Read cards config<br>packages/finance/db/migrations/R__fn_queue_recurring_group.sql |
+| `max_images` | `4` | integer 1..4 | So viele Bilder schickt der Bot für eine Liste höchstens, sonst kommt die Text-Liste. | agent.tool_show_list / Read cards config<br>core.sub_send_handoff_picture / Read cards config |
+| `paint_budget_ms` | `20000` | integer 2000..60000 | So lange (Millisekunden) wartet der Bot auf die Bild-Karten, danach kommt die Text-Fassung. | agent.finance.cron_remind_loan_end / Read cards config<br>agent.tool_show_list / Read cards config<br>core.sub_send_chat_prompt / Read cards config<br>core.sub_send_handoff_picture / Read cards config |
+| `theme` | `light` | text | Farbe der Bild-Karten im Chat (Listen, Erinnerungen): light (hell) oder dark (dunkel). | agent.finance.cron_remind_loan_end / Read cards config<br>agent.tool_show_list / Read cards config<br>core.sub_send_chat_prompt / Read cards config<br>core.sub_send_handoff_picture / Read cards config |
 
 ### core / cost
 

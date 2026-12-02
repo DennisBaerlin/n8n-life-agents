@@ -10042,6 +10042,174 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a0fc2d8b-8639-517a-ad96-46ab42ed6e5f",
+              "leftValue": "={{ String($('Trigger normalize').item.json.callback_query.data || '').startsWith('handoff:') && ((($('Dispatch callback').item.json.result || {})).route) === 'handoff_text' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        40,
+        1620
+      ],
+      "id": "d7d5e96d-f3c0-51dd-a256-b40c2bfbaa70",
+      "name": "Handoff text route?"
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "operation": "answerQuery",
+        "queryId": "={{ $('Trigger normalize').item.json.callback_query.id }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        260,
+        1540
+      ],
+      "id": "86e75b30-33a5-5840-bda7-63f5b985d14a",
+      "name": "Answer handoff text cb",
+      "retryOnFail": true,
+      "maxTries": 1,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "3lIn4seEQajiMgHy",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/3lIn4seEQajiMgHy",
+          "cachedResultName": "core.sub_send_handoff_picture"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chat_id": "={{ String($('Trigger normalize').first().json.callback_query.message.chat.id) }}",
+            "domain": "={{ String((($('Dispatch callback').item.json.result || {})).domain || '') }}",
+            "via": "advisor",
+            "with_effect": "false",
+            "mode": "text"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        1540
+      ],
+      "id": "4a584c8f-32d6-5b77-8a6e-a82f88b6743b",
+      "name": "Run handoff as text",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4071fdc8-e0cd-5583-92cc-54504efc4dfa",
+              "leftValue": "={{ $json.sent !== true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        700,
+        1540
+      ],
+      "id": "8432519b-463b-5d59-9dd2-091b90774c99",
+      "name": "Handoff text missing?"
+    },
+    {
+      "parameters": {
+        "additionalFields": {
+          "appendAttribution": false
+        },
+        "chatId": "={{ String($('Trigger normalize').first().json.callback_query.message.chat.id) }}",
+        "text": "={{ (String((($('Resolve callback sender').item.json.t) || {})['core.orch.agent_unavailable'] || 'core.orch.agent_unavailable')).replace(/[_*`[]/g, '\\\\$&') }}"
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        920,
+        1620
+      ],
+      "id": "ee3f7cc1-1e5d-51f3-92e6-c1719cc53d51",
+      "name": "Notify handoff text failed",
+      "retryOnFail": true,
+      "maxTries": 1,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Eintrags-Liste als Text (Knopf unter dem Bild)**\n\nhandoff:<domain>:<max>:text vom Knopf Als Text zeigen unter dem Bild der Eintrags-Liste. core.fn_handle_handoff_cb prüft Privatchat und Person, beansprucht nichts und gibt route handoff_text (nie handoff: sonst startete der Buchhalter). Handoff text route? -> Answer handoff text cb -> Run handoff as text (core.sub_send_handoff_picture mit mode text: die Text-Fassung der Liste samt Knopf Jetzt eintragen, denn das Bild verliert nach dem Tipp seine Knöpfe) -> kam nichts an, steht eine Meldung im Chat. Der Merker der Abfolge bleibt wie er ist, die Liste kommt nicht ein zweites Mal. Die getippte Nachricht markiert Mark tapped (dispatched).",
+        "height": 320,
+        "width": 360,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        40,
+        1440
+      ],
+      "id": "da445032-e168-585b-a8c9-b5e978d09136",
+      "name": "Doc Eintrags-Liste als Text"
+    },
+    {
+      "parameters": {
         "jsCode": "// Abgabe-Netz: nur wenn jede Spezialisten-Antwort dieses Laufs von einem Berater mit Eintrags-Agent kommt und mit HANDOVER endet.\nlet limitHit = false;\ntry { limitHit = $('Agent error reply').first().json.step_limit === true; } catch (e) { limitHit = false; }\nlet a = {};\nif (!limitHit) { try { a = $('Orchestrator agent').first(0).json || {}; } catch (e) { a = {}; } }\nconst steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];\nconst NET = {\"callagentfinanceadvisor\":\"finance\"};\nconst split = ((s) => { const ls = String(s || '').split('\\n'); return { hand: ls.some((l) => /^\\s*HANDOVER\\s*$/i.test(l)), text: ls.filter((l) => !/^\\s*HANDOVER\\s*$/i.test(l)).join('\\n').trim() }; });\nconst textOf = (obs) => {\n  if (obs === null || obs === undefined) return '';\n  let v = obs;\n  if (typeof v === 'string') {\n    const s = v.trim();\n    if (!s) return '';\n    try { v = JSON.parse(s); } catch (e) { return ''; }\n  }\n  // Ein Werkzeug liefert immer JSON ('[{\"output\":\"...\"}]'); ein Nicht-JSON-String ist eine n8n-/Tool-Fehlermeldung\n  // (Stacktrace, Node-Namen) und gehoert nie in den Chat -> verworfen.\n  if (typeof v === 'string') return '';\n  const arr = Array.isArray(v) ? v : [v];\n  const outs = [];\n  for (const x of arr) {\n    if (typeof x === 'string') { if (x.trim()) outs.push(x.trim()); continue; }\n    if (x && typeof x === 'object') {\n      const o = (x.output !== undefined && x.output !== null) ? x.output : x.text;\n      if (typeof o === 'string' && o.trim()) outs.push(o.trim());\n    }\n  }\n  return outs.join('\\n\\n');\n};\nconst keyOf = (tool) => String(tool || '').replace(/[^a-z0-9]/gi, '').toLowerCase();\nconst last = new Map();\nfor (const st of steps) {\n  const tool = String((st && st.action && st.action.tool) || '');\n  const t = textOf(st && st.observation);\n  if (!t.trim()) continue;\n  last.delete(tool);\n  last.set(tool, split(t));\n}\nconst tools = Array.from(last.keys());\nconst net = tools.length > 0 && tools.every((t) => NET[keyOf(t)] && last.get(t).hand);\nconst lastTool = tools[tools.length - 1];\nreturn [{ json: { domain: net ? NET[keyOf(lastTool)] : '', sentence: net ? last.get(lastTool).text : '' } }];"
       },
       "type": "n8n-nodes-base.code",
@@ -14236,6 +14404,64 @@
         ]
       ]
     },
+    "Handoff text route?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Answer handoff text cb",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "List route?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Answer handoff text cb": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Run handoff as text",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Run handoff as text": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Handoff text missing?",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Notify handoff text failed",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Handoff text missing?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Notify handoff text failed",
+            "type": "main"
+          }
+        ]
+      ]
+    },
     "Handoff route?": {
       "main": [
         [
@@ -14248,7 +14474,7 @@
         [
           {
             "index": 0,
-            "node": "List route?",
+            "node": "Handoff text route?",
             "type": "main"
           }
         ]

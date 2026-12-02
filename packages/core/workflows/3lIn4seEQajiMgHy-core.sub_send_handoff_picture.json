@@ -1,0 +1,1008 @@
+{
+  "id": "3lIn4seEQajiMgHy",
+  "name": "core.sub_send_handoff_picture",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "chat_id"
+            },
+            {
+              "name": "domain"
+            },
+            {
+              "name": "via"
+            },
+            {
+              "name": "with_effect"
+            },
+            {
+              "name": "mode"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -1100,
+        0
+      ],
+      "id": "fee5c6ce-c4de-5a94-bbc9-8eabe38cca14",
+      "name": "Start"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=WITH o AS (SELECT core.fn_handoff_overview(jsonb_build_object('domain', ($1::jsonb)->>'domain', 'chat_id', ($1::jsonb)->>'chat_id', 'via', ($1::jsonb)->>'via')) AS ov) SELECT o.ov::text AS ov, to_jsonb(core.fn_ui_date(core.fn_today()))::text AS today, core.fn_ui_texts_for(jsonb_build_object('chat_id', ($1::jsonb)->>'chat_id', 'keys', to_jsonb(ARRAY['core.handoff.btn_go','core.handoff.pic_title','core.handoff.pic_note','core.handoff.pic_caption','core.handoff.why_advisor','core.list.show_text','core.list.all_text','core.list.pictures_follow','core.list.caption','core.list.sum','core.list.stamp','core.list.picture_of','core.list.part_of','core.list.all_sum','core.list.kid_excluded','core.list.more','core.list.details','core.list.joint','core.fmt.empty','core.fmt.default_suffix','core.fmt.yes','core.fmt.no','core.fmt.removed']::text[]) || COALESCE(jsonb_path_query_array(o.ov->'rows', 'strict $.** ? (@.kind == \"tpl\").value'), '[]'::jsonb) || COALESCE(jsonb_path_query_array(o.ov->'effect', 'strict $.** ? (@.kind == \"tpl\").value'), '[]'::jsonb)))::text AS ui FROM o;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ domain: String($('Start').first().json.domain || ''), chat_id: String($('Start').first().json.chat_id || ''), via: String($('Start').first().json.via || '') }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -880,
+        0
+      ],
+      "id": "7fa9ee90-c632-5dc2-b983-927cf1f3d683",
+      "name": "Read overview",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "42afe987-27fb-5897-bef2-759aaf6b5bbf",
+              "leftValue": "={{ String($('Start').first().json.mode || '') === 'text' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -770,
+        100
+      ],
+      "id": "0ff9a7bb-e6a2-546a-9642-d4824c03ff87",
+      "name": "Text mode?"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "function uiRender(B, LANGS) {\n  B = B || {};\n  LANGS = LANGS || {};\n  const T = B.t || {};\n  const loc = B.locale || 'en-GB';\n  // fn_ui_texts liefert fuer einen fehlenden Key den Key selbst -> das zaehlt hier als \"nicht vorhanden\".\n  const has = (k) => Object.prototype.hasOwnProperty.call(T, k) && T[k] !== k;\n  const t = (k) => (has(k) ? T[k] : String(k));\n  const empty = has('core.fmt.empty') ? T['core.fmt.empty'] : '—';\n  const isEmpty = (v) => v === null || v === undefined || v === '';\n  // Platzhalter in EINEM Durchlauf: einfache Werte unveraendert (auch '' fuer optionale Zusaetze wie die Einheit),\n  // nur typisierte Werte ({kind: money|date|enum|...}) laufen durch val(); null/undefined -> ''. Ein FEHLENDER\n  // Parameter zaehlt wie undefined: n8n verwirft undefined-Felder beim Speichern des Summary-Objekts, sonst stuende\n  // Rohtext wie \"{isin}\" auf der Karte (Owner 2026-10-22). Vertippte Parameter-Namen faengt der Build\n  // (Assert-HitlTplParams in New-HitlLine/New-HitlNote/New-HitlSummary).\n  function fill(txt, params) {\n    return String(txt).replace(/\\{(\\w+)\\}/g, (m, n) => {\n      if (!params || !Object.prototype.hasOwnProperty.call(params, n)) return '';\n      const p = params[n];\n      if (p === null || p === undefined) return '';\n      return (typeof p === 'object') ? val(p) : String(p);\n    });\n  }\n  // sign = true (core.fn_ui_money p_sign): '+' vor positive Betraege (Gewinn seit Kauf); negative tragen ihr Minus ohnehin.\n  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier).\n  function money(v, c, sign, digits) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const plus = (sign === true && n > 0) ? '+' : '';\n    // Ohne gueltigen Waehrungscode KEIN stilles EUR (ein USD-Betrag sahe sonst wie Euro aus): Zahl + Rohcode.\n    const whole = (digits === 0);\n    if (!(typeof c === 'string' && /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : 2) + (isEmpty(c) ? '' : ' ' + String(c));\n    const cur = c.toUpperCase();\n    try { return plus + (whole ? Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol',minimumFractionDigits:0,maximumFractionDigits:0}) : Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol'})); } catch (e) { return plus + String(v) + ' ' + cur; }\n  }\n  // B.date_short = {from, to} (nur die Mini-App, core.fn_app_screen): ein ISO-Datum im Fenster [from, to) ohne Jahr\n  // (String-Vergleich, die App rechnet kein Datum); Chat/HITL/Cron setzen es nie -> dort immer mit Jahr.\n  const DS = (B.date_short && typeof B.date_short.from === 'string' && typeof B.date_short.to === 'string') ? B.date_short : null;\n  function date(v) {\n    if (isEmpty(v)) return empty;\n    const m = DS ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(v)) : null;\n    if (m && String(v) >= DS.from && String(v) < DS.to) {\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, { timeZone: 'UTC', month: '2-digit', day: '2-digit' }); }\n      catch (e) { /* weiter mit Jahr */ }\n    }\n    try { return ((m) => m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, {timeZone:'UTC', year:'numeric', month:'2-digit', day:'2-digit'}) : String(v))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(v))); } catch (e) { return String(v); }\n  }\n  // {kind:'month', value:'YYYY-MM'} (core.fn_ui_month): 2-stelliger Monat + Jahr im Locale (de „04.2027“), immer mit Jahr.\n  // Aus dem vollen Datum des Locales ohne den Tag gebaut: Intl liefert fuer {month, year} allein in de „04/2027“\n  // (Abnahme 2026-10-31); so folgt der Trenner dem gewohnten Datum (de „04.2027“, en-GB „04/2027“, ko „2027. 04.“).\n  // style 'long' (core.fn_ui_month(d, true)): Monatsname, das Jahr nur ausserhalb des Kurz-Fensters wie bei date()\n  // („Gehen ab im November“ / „… im November 2027“).\n  function month(v, style) {\n    if (isEmpty(v)) return empty;\n    const m = /^(\\d{4})-(\\d{2})$/.exec(String(v));\n    if (!m) return String(v);\n    if (style === 'long') {\n      const short = DS && String(v) >= DS.from.slice(0, 7) && String(v) < DS.to.slice(0, 7);\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(loc, short ? { timeZone: 'UTC', month: 'long' } : { timeZone: 'UTC', month: 'long', year: 'numeric' }); }\n      catch (e) { return String(v); }\n    }\n    try {\n      const parts = new Intl.DateTimeFormat(loc, { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' })\n        .formatToParts(new Date(Date.UTC(+m[1], +m[2] - 1, 1)));\n      const d = parts.findIndex((p) => p.type === 'day');\n      if (d < 0) return String(v);\n      if (d === 0) parts.splice(0, 2); else parts.splice(d - 1, 2);\n      return parts.map((p) => p.value).join('');\n    } catch (e) { return String(v); }\n  }\n  // Nachkommastellen, die der Wert selbst traegt (ohne Null-Schwanz der DB, z. B. numeric(18,8) \"10.00000000\" -> 0).\n  function decimals(v) {\n    const s = String(v).trim();\n    const e = s.match(/^-?\\d+(?:\\.(\\d+))?e-(\\d+)$/i);\n    if (e) return Math.min(20, (e[1] || '').length + Number(e[2]));\n    const m = s.match(/\\.(\\d+)$/);\n    return m ? Math.min(20, m[1].replace(/0+$/, '').length) : 0;\n  }\n  // digits < 0 = so viele Stellen wie der Wert hat (Stueckzahlen: Krypto bis 8 Stellen, nie gerundet).\n  function num(v, digits, sign) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const d = (Number(digits) < 0) ? decimals(v) : Math.max(0, Math.min(6, Number(digits) || 0));\n    try { return n.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d, signDisplay: sign ? 'exceptZero' : 'auto' }); }\n    catch (e) { return String(v); }\n  }\n  function val(x) {\n    if (isEmpty(x)) return empty;\n    if (typeof x !== 'object') return String(x);\n    if (Array.isArray(x)) return x.length ? x.map(val).join(', ') : empty;\n    const v = x.value;\n    switch (x.kind) {\n      case 'money': return money(v, x.currency, x.sign, x.digits);\n      case 'date': return date(v);\n      case 'month': return month(v, x.style);\n      case 'number': return num(v, x.digits, x.sign);\n      case 'enum': {\n        if (isEmpty(v)) return empty;\n        const k = String(x.enum) + '.' + String(v).toLowerCase().replace(/[^a-z0-9_]+/g, '_');\n        return has(k) ? T[k] : String(v);\n      }\n      case 'bool': return (v === true || v === 'true') ? t('core.fmt.yes') : ((v === false || v === 'false') ? t('core.fmt.no') : empty);\n      case 'language': return isEmpty(v) ? empty : (LANGS[v] || String(v));\n      case 'key': return isEmpty(v) ? empty : (has(v) ? T[v] : (x.fallback || String(v)));\n      case 'tpl': return isEmpty(v) ? empty : fill(t(v), x.params);\n      case 'removed': return t('core.fmt.removed');\n      case 'list': return (Array.isArray(v) && v.length) ? v.map(val).join(', ') : empty;\n      case 'account': return isEmpty(x.name) ? empty : (isEmpty(x.symbol) ? String(x.name) : String(x.symbol) + ' ' + String(x.name));\n      default: return isEmpty(v) ? empty : (Array.isArray(v) ? v.join(', ') : String(v));\n    }\n  }\n  function msg(parts) {\n    return (Array.isArray(parts) ? parts : [parts]).filter((p) => !isEmpty(p)).map(val).join(' ');\n  }\n  function lines(ls) {\n    return (Array.isArray(ls) ? ls : []).map((l) => (l === null || l === undefined) ? ''\n      : (Array.isArray(l) ? msg(l) : val(l))).join('\\n');\n  }\n  return { T, loc, has, t, empty, isEmpty, fill, money, date, num, val, msg, lines };\n}\r\nlet ov = {};\r\ntry { ov = JSON.parse($('Read overview').first().json.ov || '{}'); } catch (e) { ov = {}; }\r\nconst U = uiRender(JSON.parse($('Read overview').first().json.ui || '{}'));\r\nconst open = Number(ov.count || 0) > 0 && !!ov.msg;\r\nreturn [{ json: { text: open ? U.msg([ov.msg]) : '', btn: U.t('core.handoff.btn_go'), data: 'handoff:' + String($('Start').first().json.domain || '') + ':' + String(ov.max_task_id || '') } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -550,
+        300
+      ],
+      "id": "0dd728b5-65ee-5395-a897-36115c9961d4",
+      "name": "Render text"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a243936c-87ce-5337-8000-d735bb2b3235",
+              "leftValue": "={{ String($json.text || '') !== '' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -330,
+        300
+      ],
+      "id": "5d1902e2-9d01-5407-bc93-c969cc41041a",
+      "name": "Text ready?"
+    },
+    {
+      "parameters": {
+        "additionalFields": {
+          "appendAttribution": false
+        },
+        "chatId": "={{ String($('Start').first().json.chat_id || '') }}",
+        "text": "={{ ($('Render text').first().json.text).replace(/[_*`[]/g, '\\\\$&') }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $('Render text').first().json.btn }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $('Render text').first().json.data }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -110,
+        240
+      ],
+      "id": "032c214a-fb22-59f8-96f8-7a0d7b05e619",
+      "name": "Send text",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "18909d96-e704-53a7-ad28-724f5cd3c02a",
+              "leftValue": "={{ !$json.error }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        110,
+        240
+      ],
+      "id": "f0a63c94-920e-5fdd-8b3d-cf31bd30bcd0",
+      "name": "Text sent?"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0bcba541-4195-5b75-b98f-d6db73b8dd12",
+              "name": [
+                "ok",
+                "true",
+                "boolean"
+              ],
+              "value": null,
+              "type": null
+            },
+            {
+              "id": "c6c6fa18-d11d-5390-aa99-5b025910524f",
+              "name": "sent",
+              "value": "true",
+              "type": "boolean"
+            },
+            {
+              "id": "e9993c87-e438-5fb3-96bb-c011d53ddf0e",
+              "name": "form",
+              "value": "text",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        330,
+        200
+      ],
+      "id": "14ce9f74-0967-5ab5-a3b7-1169ff5e30c9",
+      "name": "Return text sent"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "651eaaa6-d642-5ea5-abac-0df0a1c56d05",
+              "name": [
+                "ok",
+                "true",
+                "boolean"
+              ],
+              "value": null,
+              "type": null
+            },
+            {
+              "id": "44b1d17c-dd69-5263-96d4-cad9dc8d8ad4",
+              "name": "sent",
+              "value": "false",
+              "type": "boolean"
+            },
+            {
+              "id": "ba9ab8f1-be6e-5a9a-a1a9-eee1ebbbc006",
+              "name": "form",
+              "value": "text",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        330,
+        380
+      ],
+      "id": "d95522bd-fc15-5fd6-b19a-41645a0929a1",
+      "name": "Return text not sent"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT core.fn_config_require('core', 'cards', 'theme') AS theme, core.fn_config_require('core', 'cards', 'max_images') AS max_images, core.fn_config_require('core', 'cards', 'list_min_rows') AS min_rows, core.fn_config_require('core', 'cards', 'list_max_rows') AS max_rows, core.fn_config_require('core', 'cards', 'paint_budget_ms') AS budget_ms;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -660,
+        0
+      ],
+      "id": "4998af7c-2442-53b9-9561-5707b080639e",
+      "name": "Read cards config",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "function uiRender(B, LANGS) {\n  B = B || {};\n  LANGS = LANGS || {};\n  const T = B.t || {};\n  const loc = B.locale || 'en-GB';\n  // fn_ui_texts liefert fuer einen fehlenden Key den Key selbst -> das zaehlt hier als \"nicht vorhanden\".\n  const has = (k) => Object.prototype.hasOwnProperty.call(T, k) && T[k] !== k;\n  const t = (k) => (has(k) ? T[k] : String(k));\n  const empty = has('core.fmt.empty') ? T['core.fmt.empty'] : '—';\n  const isEmpty = (v) => v === null || v === undefined || v === '';\n  // Platzhalter in EINEM Durchlauf: einfache Werte unveraendert (auch '' fuer optionale Zusaetze wie die Einheit),\n  // nur typisierte Werte ({kind: money|date|enum|...}) laufen durch val(); null/undefined -> ''. Ein FEHLENDER\n  // Parameter zaehlt wie undefined: n8n verwirft undefined-Felder beim Speichern des Summary-Objekts, sonst stuende\n  // Rohtext wie \"{isin}\" auf der Karte (Owner 2026-10-22). Vertippte Parameter-Namen faengt der Build\n  // (Assert-HitlTplParams in New-HitlLine/New-HitlNote/New-HitlSummary).\n  function fill(txt, params) {\n    return String(txt).replace(/\\{(\\w+)\\}/g, (m, n) => {\n      if (!params || !Object.prototype.hasOwnProperty.call(params, n)) return '';\n      const p = params[n];\n      if (p === null || p === undefined) return '';\n      return (typeof p === 'object') ? val(p) : String(p);\n    });\n  }\n  // sign = true (core.fn_ui_money p_sign): '+' vor positive Betraege (Gewinn seit Kauf); negative tragen ihr Minus ohnehin.\n  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier).\n  function money(v, c, sign, digits) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const plus = (sign === true && n > 0) ? '+' : '';\n    // Ohne gueltigen Waehrungscode KEIN stilles EUR (ein USD-Betrag sahe sonst wie Euro aus): Zahl + Rohcode.\n    const whole = (digits === 0);\n    if (!(typeof c === 'string' && /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : 2) + (isEmpty(c) ? '' : ' ' + String(c));\n    const cur = c.toUpperCase();\n    try { return plus + (whole ? Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol',minimumFractionDigits:0,maximumFractionDigits:0}) : Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol'})); } catch (e) { return plus + String(v) + ' ' + cur; }\n  }\n  // B.date_short = {from, to} (nur die Mini-App, core.fn_app_screen): ein ISO-Datum im Fenster [from, to) ohne Jahr\n  // (String-Vergleich, die App rechnet kein Datum); Chat/HITL/Cron setzen es nie -> dort immer mit Jahr.\n  const DS = (B.date_short && typeof B.date_short.from === 'string' && typeof B.date_short.to === 'string') ? B.date_short : null;\n  function date(v) {\n    if (isEmpty(v)) return empty;\n    const m = DS ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(v)) : null;\n    if (m && String(v) >= DS.from && String(v) < DS.to) {\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, { timeZone: 'UTC', month: '2-digit', day: '2-digit' }); }\n      catch (e) { /* weiter mit Jahr */ }\n    }\n    try { return ((m) => m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, {timeZone:'UTC', year:'numeric', month:'2-digit', day:'2-digit'}) : String(v))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(v))); } catch (e) { return String(v); }\n  }\n  // {kind:'month', value:'YYYY-MM'} (core.fn_ui_month): 2-stelliger Monat + Jahr im Locale (de „04.2027“), immer mit Jahr.\n  // Aus dem vollen Datum des Locales ohne den Tag gebaut: Intl liefert fuer {month, year} allein in de „04/2027“\n  // (Abnahme 2026-10-31); so folgt der Trenner dem gewohnten Datum (de „04.2027“, en-GB „04/2027“, ko „2027. 04.“).\n  // style 'long' (core.fn_ui_month(d, true)): Monatsname, das Jahr nur ausserhalb des Kurz-Fensters wie bei date()\n  // („Gehen ab im November“ / „… im November 2027“).\n  function month(v, style) {\n    if (isEmpty(v)) return empty;\n    const m = /^(\\d{4})-(\\d{2})$/.exec(String(v));\n    if (!m) return String(v);\n    if (style === 'long') {\n      const short = DS && String(v) >= DS.from.slice(0, 7) && String(v) < DS.to.slice(0, 7);\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(loc, short ? { timeZone: 'UTC', month: 'long' } : { timeZone: 'UTC', month: 'long', year: 'numeric' }); }\n      catch (e) { return String(v); }\n    }\n    try {\n      const parts = new Intl.DateTimeFormat(loc, { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' })\n        .formatToParts(new Date(Date.UTC(+m[1], +m[2] - 1, 1)));\n      const d = parts.findIndex((p) => p.type === 'day');\n      if (d < 0) return String(v);\n      if (d === 0) parts.splice(0, 2); else parts.splice(d - 1, 2);\n      return parts.map((p) => p.value).join('');\n    } catch (e) { return String(v); }\n  }\n  // Nachkommastellen, die der Wert selbst traegt (ohne Null-Schwanz der DB, z. B. numeric(18,8) \"10.00000000\" -> 0).\n  function decimals(v) {\n    const s = String(v).trim();\n    const e = s.match(/^-?\\d+(?:\\.(\\d+))?e-(\\d+)$/i);\n    if (e) return Math.min(20, (e[1] || '').length + Number(e[2]));\n    const m = s.match(/\\.(\\d+)$/);\n    return m ? Math.min(20, m[1].replace(/0+$/, '').length) : 0;\n  }\n  // digits < 0 = so viele Stellen wie der Wert hat (Stueckzahlen: Krypto bis 8 Stellen, nie gerundet).\n  function num(v, digits, sign) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const d = (Number(digits) < 0) ? decimals(v) : Math.max(0, Math.min(6, Number(digits) || 0));\n    try { return n.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d, signDisplay: sign ? 'exceptZero' : 'auto' }); }\n    catch (e) { return String(v); }\n  }\n  function val(x) {\n    if (isEmpty(x)) return empty;\n    if (typeof x !== 'object') return String(x);\n    if (Array.isArray(x)) return x.length ? x.map(val).join(', ') : empty;\n    const v = x.value;\n    switch (x.kind) {\n      case 'money': return money(v, x.currency, x.sign, x.digits);\n      case 'date': return date(v);\n      case 'month': return month(v, x.style);\n      case 'number': return num(v, x.digits, x.sign);\n      case 'enum': {\n        if (isEmpty(v)) return empty;\n        const k = String(x.enum) + '.' + String(v).toLowerCase().replace(/[^a-z0-9_]+/g, '_');\n        return has(k) ? T[k] : String(v);\n      }\n      case 'bool': return (v === true || v === 'true') ? t('core.fmt.yes') : ((v === false || v === 'false') ? t('core.fmt.no') : empty);\n      case 'language': return isEmpty(v) ? empty : (LANGS[v] || String(v));\n      case 'key': return isEmpty(v) ? empty : (has(v) ? T[v] : (x.fallback || String(v)));\n      case 'tpl': return isEmpty(v) ? empty : fill(t(v), x.params);\n      case 'removed': return t('core.fmt.removed');\n      case 'list': return (Array.isArray(v) && v.length) ? v.map(val).join(', ') : empty;\n      case 'account': return isEmpty(x.name) ? empty : (isEmpty(x.symbol) ? String(x.name) : String(x.symbol) + ' ' + String(x.name));\n      default: return isEmpty(v) ? empty : (Array.isArray(v) ? v.join(', ') : String(v));\n    }\n  }\n  function msg(parts) {\n    return (Array.isArray(parts) ? parts : [parts]).filter((p) => !isEmpty(p)).map(val).join(' ');\n  }\n  function lines(ls) {\n    return (Array.isArray(ls) ? ls : []).map((l) => (l === null || l === undefined) ? ''\n      : (Array.isArray(l) ? msg(l) : val(l))).join('\\n');\n  }\n  return { T, loc, has, t, empty, isEmpty, fill, money, date, num, val, msg, lines };\n}// Zuordnung Listen-Karte v1 (core.fn_list_card, docs/package-contract.md §3.13) -> Daten der Vorlage list (list.mjs).\n// Reines Skript ohne Import, damit es in einem n8n-Code-Knoten hinter uiRender (Get-UiRenderLibJs) laufen kann; Verbraucher:\n// scripts/dev/card_preview.ps1 und tests/cards. Formatiert alles (Geld, Datum, Woerter in der\n// Sprache des Empfaengers); die Vorlage rechnet und formatiert nichts. Die Hoehe kennt nur der Maler: die Funktion liefert\n// geordnete Kandidaten, der Aufrufer malt Kandidat fuer Kandidat und nimmt den ersten ohne too_tall (pickPictures).\n//   listPicture(res, U, opts) -> { text: reason } | { candidates: [ [ {template, data}, ... ], ... ] }\n//     res = Antwort von core.fn_list_card, U = uiRender(res.ui), opts.maxImages = hoechstens so viele Bilder je Antwort\n//     (Wert aus core.config liest der Aufrufer), opts.minRows = Bild erst ab so vielen Eintraegen (core.config cards.list_min_rows,\n//     Owner-Regel 2), opts.maxRows = hoechstens so viele Zeilen je Bild (cards.list_max_rows, 7). Text statt Bild: weniger Eintraege (0 oder 1 Eintrag nach der Regel der Text-Liste: Einzelheiten\n//     direkt), mehr Eintraege als maxImages x 7, kein Kandidat mit hoechstens maxImages Bildern.\n//   Kandidaten (docs/reference/ui.md *Bild-Karten*): ein Bild bei hoechstens 7 Eintraegen (eine Zeilenform mit Unterzeile,\n//   mehr passen nicht in 1.280 Pixel); dann je Gruppe ein Bild, eine Gruppe mit mehr Eintraegen als die Teil-Groesse (7, 5)\n//   in gleich grosse Teile. Liste ohne Gruppen-Namen = eine Gruppe.\nvar LIST_PICTURE_MAX_ROWS = 7;\nvar LIST_PICTURE_PART_SIZES = [7, 5];\n\nfunction listPicture(res, U, opts) {\n  var maxImages = Math.max(1, Number((opts && opts.maxImages) || 4));\n  var minRows = Math.max(2, Number((opts && opts.minRows) || 2));\n  // hoechstens so viele Zeilen je Bild (core.config cards.list_max_rows); mehr als 7 passen nie in 1.280 Pixel\n  var maxRows = Math.min(LIST_PICTURE_MAX_ROWS, Number((opts && opts.maxRows) || LIST_PICTURE_MAX_ROWS));\n  var card = (res && res.card) || {};\n  var groups = (Array.isArray(card.groups) ? card.groups : []).filter(function (g) { return Array.isArray(g.rows) && g.rows.length; });\n  var shown = groups.reduce(function (n, g) { return n + g.rows.length; }, 0);\n  var total = Number(res && res.count) || shown;\n  if (shown < minRows) return { text: shown === 0 ? 'empty' : (shown === 1 ? 'single' : 'few') };\n  if (total > maxImages * maxRows) return { text: 'too_long' };\n\n  var v = function (x) { return (x === null || x === undefined || x === '') ? '' : U.val(x); };\n  var up = function (s) { try { return String(s).toLocaleUpperCase(U.loc); } catch (e) { return String(s).toUpperCase(); } };\n  var join = function (parts) { return parts.filter(function (p) { return p; }).join(' · '); };\n  var sumWord = function (sumNote) { return join([U.fill(U.t('core.list.sum'), { sum: '' }).trim() + (sumNote ? ' ' + v(sumNote) : '')]); };\n  var row = function (r) {\n    var o = { symbol: r.symbol || '', name: String(r.name || ''), detail: join((Array.isArray(r.detail) ? r.detail : []).map(v)),\n              value: v(r.value), note: v(r.note) };\n    if (r.flag) o.flag = { text: v(r.flag.text), tone: r.flag.tone === 'alert' ? 'alert' : 'warn' };\n    if (r.kid) o.kid = true;\n    if (r.progress && r.progress.pct !== null && r.progress.pct !== undefined) o.progress = { pct: Number(r.progress.pct) };\n    return o;\n  };\n  var bandSum = function (g) {\n    if (g.kid) return U.t('core.list.kid_excluded');\n    return g.sum ? U.fill(U.t('core.list.sum'), { sum: g.sum }) + (g.sum_note ? ' ' + v(g.sum_note) : '') : '';\n  };\n  var stamp = card.stamp ? U.fill(U.t('core.list.stamp'), { date: card.stamp }) : '';\n  var title = v(card.headline) || v(card.title);\n\n  // Kandidat 1: alles in einem Bild\n  var cands = [];\n  if (shown <= maxRows) {\n    cands.push([{ template: 'list', data: {\n      title: title,\n      headline: card.sum ? v(card.sum) : '',\n      headline_note: card.sum ? v(card.sum_note) : '',\n      subline: card.sum ? '' : v(card.headline_note),\n      groups: groups.map(function (g) { return { label: g.label ? up(v(g.label)) : '', sum: g.label ? bandSum(g) : '', rows: g.rows.map(row) }; }),\n      more: v(card.more), stamp: stamp } }]);\n  }\n  // Weitere Kandidaten: je Gruppe ein Bild, grosse Gruppen in gleich grosse Teile\n  [maxRows].concat(LIST_PICTURE_PART_SIZES.filter(function (s) { return s < maxRows; })).forEach(function (size) {\n    var specs = [];\n    groups.forEach(function (g) {\n      var parts = Math.ceil(g.rows.length / size);\n      var per = Math.ceil(g.rows.length / parts);\n      for (var i = 0; i < parts; i++) specs.push({ g: g, i: i + 1, parts: parts, rows: g.rows.slice(i * per, (i + 1) * per) });\n    });\n    if (specs.length < 2 || specs.length > maxImages) return;\n    var key = specs.map(function (s) { return s.rows.length; }).join(',');\n    if (cands.some(function (c) { return c.key === key; })) return;\n    // Nur Dauerauftraege tragen Gruppen-Summen; traegt eine einzige Gruppe (ohne Kinder) alle Eintraege, ist ihre Summe die der Karte\n    var adults = groups.filter(function (g) { return !g.kid; });\n    var cardSum = function (g) { return !g.sum && !g.kid && adults.length === 1 && card.sum ? { sum: card.sum, note: card.sum_note } : null; };\n    var imgs = specs.map(function (s, k) {\n      var label = s.g.label ? v(s.g.label) : '';\n      var cs = cardSum(s.g);\n      var sum = s.g.sum || (cs && cs.sum);\n      var sumNote = s.g.sum ? s.g.sum_note : (cs && cs.note);\n      // Kopf = die Gruppe: oben ihr Name, gross ihre Summe; bei Teilen die Summe der ganzen Gruppe, gesagt als\n      // „alle {n} zusammen“ samt Zeitraum (ui.md Regeln 4 und 6). Darunter die ganze Liste und die Zaehlung.\n      var where = join([label ? title : '', s.parts > 1 ? U.fill(U.t('core.list.part_of'), { i: s.i, n: s.parts }) : '',\n                        U.fill(U.t('core.list.picture_of'), { i: k + 1, n: specs.length }), s.g.kid ? U.t('core.list.kid_excluded') : '']);\n      // caption = die eine Zeile unter diesem Bild (pictureMessages): Gruppe, Teil, Summe wie im Band („zusammen …“), ohne den\n      // Zaehler „Bild i von n“, der schon im Bild steht.\n      // Eigene Gruppen-Summe: „zusammen {sum}“ + Zeitraum; Summe der Karte (cs): ihre Notiz beginnt schon mit „zusammen“\n      // (card.sum_note), darum Betrag + Notiz. Teile nennen „alle {n} zusammen“, die Karten-Notiz dann nicht noch einmal.\n      var capSum = !sum ? (s.g.kid ? U.t('core.list.kid_excluded') : '')\n        : s.parts > 1 ? U.fill(U.t('core.list.all_sum'), { n: s.g.count || s.g.rows.length }) + ' ' + v(sum) + (s.g.sum && sumNote ? ' ' + v(sumNote) : '')\n        : s.g.sum ? U.fill(U.t('core.list.sum'), { sum: sum }) + (sumNote ? ' ' + v(sumNote) : '')\n        : v(sum) + (sumNote ? ' ' + v(sumNote) : '');\n      var caption = join([label || title, s.parts > 1 ? U.fill(U.t('core.list.part_of'), { i: s.i, n: s.parts }) : '', capSum]);\n      return { template: 'list', caption: caption, data: {\n        title: label || title,\n        headline: sum ? v(sum) : '',\n        headline_note: !sum ? '' : s.parts > 1 ? U.fill(U.t('core.list.all_sum'), { n: s.g.count || s.g.rows.length }) + (s.g.sum && sumNote ? ' ' + v(sumNote) : '')\n                                 : (s.g.sum ? sumWord(sumNote) : v(sumNote)),\n        subline: where,\n        groups: [{ label: '', sum: '', rows: s.rows.map(row) }],\n        more: k === specs.length - 1 ? v(card.more) : '', stamp: stamp } };\n    });\n    imgs.key = key;\n    cands.push(imgs);\n  });\n  if (!cands.length) return { text: 'too_many_images' };\n  return { candidates: cands };\n}\n\n// Malt Kandidat fuer Kandidat (paint(spec) -> {ok, png?, reason?}); erst alle Bilder eines Kandidaten, dann senden (nie eine\n// halbe Folge). too_tall -> naechster Kandidat; jeder andere Grund -> Text-Liste mit diesem Grund.\nasync function pickPictures(cands, paint) {\n  for (var c = 0; c < cands.length; c++) {\n    var out = [];\n    for (var k = 0; k < cands[c].length; k++) {\n      var r = await paint(cands[c][k]);\n      if (!r || !r.ok) {\n        if (r && r.reason === 'too_tall') { out = null; break; }\n        return { text: (r && r.reason) || 'paint_failed' };\n      }\n      out.push(r);\n    }\n    if (out) return { images: out, candidate: c };\n  }\n  return { text: 'too_tall' };\n}\n\n// Nachrichten der Bild-Folge fuer agent.tool_show_list (docs/package-contract.md §3.13 *Picture cards*). Malt ueber\n// pickPictures und gibt erst danach Nachrichten zurueck (nie eine halbe Folge). Je Bild genau eine Zeile Unterschrift:\n//   - ein Bild: die Kopfzeile der Text-Liste; Knopf „Als Text zeigen“;\n//   - mehrere Bilder: Ankuendigung mit Knopf „Alles als Text-Liste“, je Bild spec.caption (Gruppe, Teil, Summe); der Knopf\n//     (gleiche Beschriftung wie an der Ankuendigung) nur am letzten Bild;\n//   - fehlt Eintraegen etwas: am (letzten) Bild ersetzt card.picture_question die Zeile.\n// Knopf-Daten list:<pkg>:<list>\n// (core.fn_handle_list_cb). Texte kommen roh; escapt wird im Sende-Knoten (New-TelegramSendPhotoNode, parse_mode HTML).\n//   pictureMessages(res, U, opts, paint, now) -> { text: reason } | { announce: {text, button} | null, photos: [{png, text, button}] }\n//     opts: { maxImages, minRows, maxRows, budgetMs, stepMs, pkg, list }; paint(spec, timeoutMs) -> {ok, png?, reason?}; now() -> Millisekunden.\n//   Mal-Budget: der erste Aufruf darf das ganze Budget nutzen (Kaltstart des Mal-Prozesses), jeder weitere hoechstens stepMs;\n//   aufgebraucht -> { text: 'budget' }.\nasync function pictureMessages(res, U, opts, paint, now) {\n  var o = opts || {};\n  var plan = listPicture(res, U, { maxImages: o.maxImages, minRows: o.minRows, maxRows: o.maxRows });\n  if (plan.text) return { text: plan.text };\n  var clock = now || function () { return Date.now(); };\n  var start = clock(); var calls = 0;\n  var budgeted = function (spec) {\n    var left = Number(o.budgetMs) - (clock() - start);\n    if (!(left > 0)) return Promise.resolve({ ok: false, reason: 'budget' });\n    var ms = calls++ === 0 ? left : Math.min(Number(o.stepMs) || 8500, left);\n    return paint(spec, ms);\n  };\n  var pick = await pickPictures(plan.candidates, budgeted);\n  if (!pick.images) return { text: pick.text };\n\n  var v = function (x) { return (x === null || x === undefined || x === '') ? '' : U.val(x); };\n  var card = (res && res.card) || {};\n  var head = v(card.headline) || v(card.title);\n  var note = v(card.headline_note);\n  var headLine = note ? U.fill(U.t('core.list.caption'), { head: head, note: note }) : head;\n  var question = v(card.picture_question);\n  var data = 'list:' + o.pkg + ':' + o.list;\n  var specs = plan.candidates[pick.candidate];\n  var n = pick.images.length;\n  var photos = pick.images.map(function (img, k) {\n    var last = k === n - 1;\n    var line = n === 1 ? headLine : specs[k].caption;\n    if (last && question) line = question;\n    return { png: img.png, text: line, button: last ? { text: U.t(n === 1 ? 'core.list.show_text' : 'core.list.all_text'), data: data } : null };\n  });\n  var announce = n > 1 ? { text: U.fill(U.t('core.list.pictures_follow'), { line: headLine, n: n }),\n                           button: { text: U.t('core.list.all_text'), data: data } } : null;\n  return { announce: announce, photos: photos };\n}\n\r\n// Ausgang {form:'text'} = nichts senden (der Aufrufer schickt die Text-Fassung); {form:'pictures', announce, photos, effect}.\r\nconst S = $('Start').first().json;\r\nconst R = $('Read cards config').first().json;\r\nlet ov = {};\r\ntry { ov = JSON.parse($('Read overview').first().json.ov || '{}'); } catch (e) { ov = {}; }\r\nconst rows = Array.isArray(ov.rows) ? ov.rows : null;\r\nif (!rows || Number(ov.count || 0) < 1 || rows.length !== Number(ov.count)) return [{ json: { form: 'text', why: 'no_rows' } }];\r\nif (R.error || !R.max_images || !R.min_rows || !R.max_rows || !R.budget_ms) return [{ json: { form: 'text', why: 'config_missing' } }];\r\nconst U = uiRender(JSON.parse($('Read overview').first().json.ui || '{}'));\r\nconst n = rows.length;\r\nconst card = { title: U.t('core.handoff.pic_title'), headline: String(n), headline_note: U.t('core.handoff.pic_note'),\r\n               groups: [{ rows: rows }], stamp: JSON.parse($('Read overview').first().json.today || 'null') };\r\nconst plan = listPicture({ count: n, card: card }, U, { maxImages: Number(R.max_images), minRows: Number(R.min_rows), maxRows: Number(R.max_rows) });\r\nif (plan.text) return [{ json: { form: 'text', why: plan.text } }];\r\nconst helpers = this.helpers;\r\n// Der Bild-Maler (provisioning/card_renderer) lauscht im Pod auf 127.0.0.1:8085; ohne Dienst lehnt der Port sofort ab.\r\nconst paint = async (spec, ms) => {\r\n  try {\r\n    const out = await helpers.httpRequest({ method: 'POST', url: 'http://127.0.0.1:8085/render', timeout: Math.max(1, Math.round(ms)),\r\n      headers: { 'content-type': 'application/json' }, json: false, encoding: 'arraybuffer', returnFullResponse: true, ignoreHttpStatusErrors: true,\r\n      body: JSON.stringify({ template: spec.template, theme: R.theme === 'dark' ? 'dark' : 'light', lang: (JSON.parse($('Read overview').first().json.ui || '{}').lang) || 'en', data: spec.data }) });\r\n    const buf = Buffer.from(out.body);\r\n    if (out.statusCode === 200) return { ok: true, png: buf.toString('base64') };\r\n    let reason = 'paint_failed';\r\n    try { reason = JSON.parse(buf.toString('utf8')).reason || reason; } catch (e) { /* kein JSON */ }\r\n    return { ok: false, reason };\r\n  } catch (e) { return { ok: false, reason: 'unreachable' }; }\r\n};\r\n// Mal-Budget wie pictureMessages: das erste Bild darf das ganze Budget nutzen (Kaltstart), jedes weitere hoechstens 8,5 s.\r\nconst t0 = Date.now(); let calls = 0;\r\nconst budgeted = (spec) => {\r\n  const left = Number(R.budget_ms) - (Date.now() - t0);\r\n  if (!(left > 0)) return Promise.resolve({ ok: false, reason: 'budget' });\r\n  return paint(spec, calls++ === 0 ? left : Math.min(8500, left));\r\n};\r\nconst pick = await pickPictures(plan.candidates, budgeted);\r\nif (!pick.images) return [{ json: { form: 'text', why: pick.text } }];\r\n\r\nconst caption = S.via === 'rollout' ? U.fill(U.t('core.handoff.pic_caption'), { n: n }) : U.t('core.handoff.why_advisor');\r\nconst data = 'handoff:' + String(S.domain) + ':' + String(ov.max_task_id);\r\nconst go = { text: U.t('core.handoff.btn_go'), data: data };\r\nconst txt = { text: U.t(pick.images.length === 1 ? 'core.list.show_text' : 'core.list.all_text'), data: data + ':text' };\r\nconst specs = plan.candidates[pick.candidate];\r\nconst k = pick.images.length;\r\nconst photos = pick.images.map((img, i) => ({ png: img.png, text: k === 1 ? caption : specs[i].caption,\r\n  buttons: i === k - 1 ? (k === 1 ? [[go], [txt]] : [[go]]) : null }));\r\nconst followLine = U.fill(U.t('core.list.pictures_follow'), { line: caption, n: k });\r\nconst announce = k > 1 ? { line: followLine, button: txt } : null;\r\nconst effect = (String(S.with_effect) === 'true' && ov.effect) ? U.msg([ov.effect]) : '';\r\nreturn [{ json: { form: 'pictures', announce: announce, photos: photos, effect: effect } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -440,
+        0
+      ],
+      "id": "d782c4e7-6957-5613-a381-068da4bf667f",
+      "name": "Paint pictures"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e5972388-c8af-5121-bbff-a4c87813197a",
+              "leftValue": "={{ $json.form === 'pictures' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -220,
+        0
+      ],
+      "id": "58e488ff-3f16-511d-b6dd-846e97419852",
+      "name": "Pictures?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "fe0de0f2-f762-5476-bc26-529c9abfea74",
+              "leftValue": "={{ !!$('Paint pictures').first().json.announce }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        -100
+      ],
+      "id": "2f7611dd-7759-5692-ad60-64a1fcc9fbc9",
+      "name": "Announce?"
+    },
+    {
+      "parameters": {
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        },
+        "chatId": "={{ String($('Start').first().json.chat_id || '') }}",
+        "text": "={{ String($('Paint pictures').first().json.announce.line || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $('Paint pictures').first().json.announce.button.text }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $('Paint pictures').first().json.announce.button.data }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        -200
+      ],
+      "id": "a83fbe8d-afa1-5b5e-ae0e-b7036333bb3e",
+      "name": "Send announce",
+      "retryOnFail": true,
+      "maxTries": 1,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const p = $('Paint pictures').first().json;\r\nconst photos = Array.isArray(p.photos) ? p.photos : [];\r\nreturn photos.map((ph, k) => ({ json: { k, n: photos.length, png: ph.png, text: ph.text, buttons: ph.buttons || null } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        -100
+      ],
+      "id": "509b942f-0348-5032-99cf-6e35b4a863a1",
+      "name": "Split photos"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        660,
+        -100
+      ],
+      "id": "a8a2dbb6-eb09-5969-98f2-9b998b6b6f93",
+      "name": "Loop photos"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8090/__telegram/sendPhoto",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({ chat_id: String($('Start').first().json.chat_id || ''), photo: $json.png, caption: String($json.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($json.buttons) || null })) }}",
+        "options": {
+          "timeout": 17000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "id": "ca5a8c09-b49a-50cf-a9e1-82ac0da60f99",
+      "name": "Send photo",
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_TELEGRAM_RELAY__",
+          "name": "Telegram relay (gateway)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ff4abcf0-8230-58b0-8ea3-48d7b440e48e",
+              "leftValue": "={{ (Number($json.statusCode) >= 400 && Number($json.statusCode) < 500) || /^upstream_4\\d\\d$/.test(String(($json.body || {}).code || \"\")) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        0
+      ],
+      "id": "d0ed5eb7-f629-5514-8c23-5624ba81c57c",
+      "name": "Photo rejected?"
+    },
+    {
+      "parameters": {
+        "amount": 1.2,
+        "unit": "seconds"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        0
+      ],
+      "id": "4ec09bd1-c387-5475-a19e-faabf91d72ba",
+      "name": "Pace photos",
+      "webhookId": "4eb950e7-1f78-57b3-a145-8b27845a0b0e"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "693a9d1f-5345-54ce-9b91-d44b4aefebb5",
+              "leftValue": "={{ String($('Paint pictures').first().json.effect || '') !== '' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        -200
+      ],
+      "id": "d9af73c1-3bf2-504c-a4a3-f7218c76cecd",
+      "name": "Effect line?"
+    },
+    {
+      "parameters": {
+        "additionalFields": {
+          "appendAttribution": false
+        },
+        "chatId": "={{ String($('Start').first().json.chat_id || '') }}",
+        "text": "={{ ($('Paint pictures').first().json.effect).replace(/[_*`[]/g, '\\\\$&') }}"
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        -300
+      ],
+      "id": "74386d2e-5f15-5f02-966b-bbd74df5eeb4",
+      "name": "Send effect",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "eb9d2370-5ccc-51cb-bde9-e4539383f4ae",
+              "name": "ok",
+              "value": "true",
+              "type": "boolean"
+            },
+            {
+              "id": "1c149a32-5cc8-5837-9bba-ee34890e206a",
+              "name": "sent",
+              "value": "true",
+              "type": "boolean"
+            },
+            {
+              "id": "10530072-e84b-5ff8-8b48-4ebf1a247654",
+              "name": "form",
+              "value": "pictures",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1320,
+        -200
+      ],
+      "id": "6dff8399-abeb-5dc4-891e-1fc16b60e242",
+      "name": "Return sent",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "364d2b03-2e91-5679-a224-6e3db1c4a64f",
+              "name": "ok",
+              "value": "true",
+              "type": "boolean"
+            },
+            {
+              "id": "c5b9ffab-41d7-5179-b9ee-85832e83d4cc",
+              "name": "sent",
+              "value": "false",
+              "type": "boolean"
+            },
+            {
+              "id": "18c9659e-2b55-5f34-ae4e-fbb6f64a2445",
+              "name": "form",
+              "value": "text",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -220,
+        200
+      ],
+      "id": "27cc5317-c810-5d08-8ec4-b14f9e8c20f7",
+      "name": "Return text"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "43674fd8-9e72-59a2-ae87-06f4cdca3584",
+              "name": "ok",
+              "value": "true",
+              "type": "boolean"
+            },
+            {
+              "id": "a43609ef-343b-5cc4-8148-ee6aeff2b9e3",
+              "name": "sent",
+              "value": "false",
+              "type": "boolean"
+            },
+            {
+              "id": "8f3ee5a8-b66f-5dc9-82f9-5ff9e5f74ece",
+              "name": "form",
+              "value": "text",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1320,
+        200
+      ],
+      "id": "0272b6f5-30e7-5d94-a405-c69bf3b38515",
+      "name": "Return photo failed",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Eintrags-Liste als Bild**\n\nDie eine Mal- und Sende-Stelle der Eintrags-Liste für beide Sender (Berater-Werkzeug und Schritt 1 der geführten Abfolge). Read overview liest core.fn_handoff_overview (rows kommen aus der Registry-fn handoff_item_fn des Pakets, nie aus dem Freitext der Aufgabe) samt Texten in der Sprache des Empfängers; Read cards config die Grenzen aus core.config (fehlt ein Wert, bleibt es beim Text). Paint pictures malt ALLE Bilder, bevor etwas gesendet wird (listPicture aus list_picture.js über den Bild-Maler 127.0.0.1:8085, Mal-Budget cards.paint_budget_ms): ein Bild bis cards.list_max_rows Zeilen, mehr in gleich große Teile mit Ankündigung. Ohne Zeilen, zu wenige oder zu viele Einträge, Malfehler oder Zeitlimit: Return text (sent false), der Aufrufer schickt die Text-Fassung wie bisher, nie Bild und Text zugleich. Je Bild genau eine Zeile Unterschrift (core.handoff.pic_caption bzw. die Zeile des Beraters); Knöpfe: ein Bild trägt Jetzt eintragen und Als Text zeigen, mehrere Bilder Jetzt eintragen nur am letzten (die Ankündigung trägt Alles als Text-Liste). Beide Knöpfe tragen den Callback handoff:<domain>:<max_task_id> bzw. dasselbe mit :text; der Knopf-Weg im Orchestrator bleibt. Fotos nur über das Telegram-Relay (geschützt), Pace photos 1,2 s. Lehnt Telegram oder das Gateway ein Foto ab, bricht die Folge ab (Return photo failed, sent false: Ankündigung und frühere Bilder bleiben stehen, die Text-Fassung folgt). Die Folge-Zeile effect (nur Abfolge) kommt als eigene Text-Nachricht nach dem letzten Bild. mode = text (Knopf Als Text zeigen, Orchestrator-Arm Handoff text route?): Text mode? -> Render text -> Send text sendet nur die Text-Fassung samt Knopf Jetzt eintragen, beansprucht nichts.",
+        "height": 480,
+        "width": 560,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1140,
+        -420
+      ],
+      "id": "307e0a00-3157-599f-a883-a6de080d2bc5",
+      "name": "Überblick"
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read overview",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Read overview": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Text mode?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Text mode?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Render text",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Read cards config",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Render text": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Text ready?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Text ready?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send text",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Return text not sent",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send text": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Text sent?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Text sent?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Return text sent",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Return text not sent",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Read cards config": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Paint pictures",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Paint pictures": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Pictures?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Pictures?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Announce?",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Return text",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Announce?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send announce",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Split photos",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send announce": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Split photos",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Split photos": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Loop photos",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Loop photos": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Effect line?",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Send photo",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Effect line?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send effect",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Return sent",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send effect": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Return sent",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send photo": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Photo rejected?",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Return photo failed",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Photo rejected?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Return photo failed",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Pace photos",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Pace photos": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Loop photos",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "Nd3UVmUTzTLOBeba"
+  }
+}

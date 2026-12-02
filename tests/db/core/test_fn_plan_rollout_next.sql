@@ -62,7 +62,15 @@ BEGIN
   IF v->'messages'->0->'msg'->0->'params'->>'list' IS DISTINCT FROM '1. Aufgabe A' THEN RAISE EXCEPTION 'FAIL s1 working %', v; END IF;
   IF v->'messages'->0->'msg'->0->'params'->'why'->>'value' IS DISTINCT FROM 'core.handoff.why_rollout_one' THEN RAISE EXCEPTION 'FAIL s1 why %', v; END IF;
   IF v->'messages'->0->'buttons'->0->>'data' IS DISTINCT FROM 'handoff:' || d || ':' || (SELECT min(id) FROM agent.handoff_tasks WHERE domain = d) THEN RAISE EXCEPTION 'FAIL s1 max ohne working %', v; END IF;
+  -- ohne Registry-fn handoff_item_fn kein Bild: Schritt 1 traegt kein picture (Text-Fassung wie bisher)
+  IF v->'messages'->0->'picture' IS NOT NULL AND v->'messages'->0->'picture' <> 'null'::jsonb THEN RAISE EXCEPTION 'FAIL s1 ohne fn kein picture %', v; END IF;
   PERFORM core.fn_notify_resolve('plan_rollout', v->'messages'->0->'latch'->>'key');
+  -- mit Registry-fn und Zeilen: picture.domain sagt dem Sub, dass das Bild zuerst versucht wird; msg bleibt der Text-Rueckfall
+  UPDATE core.advisors SET handoff_item_fn = 'finance.fn_handoff_item' WHERE domain = d;
+  v := core.fn_plan_rollout_next(d, 'erika');
+  IF v->'messages'->0->'picture'->>'domain' IS DISTINCT FROM d OR v->'messages'->0->'msg' IS NULL THEN RAISE EXCEPTION 'FAIL s1 mit fn picture %', v; END IF;
+  PERFORM core.fn_notify_resolve('plan_rollout', v->'messages'->0->'latch'->>'key');
+  UPDATE core.advisors SET handoff_item_fn = NULL WHERE domain = d;
   DELETE FROM agent.handoff_tasks WHERE domain = d AND text = 'Aufgabe W';
   v := core.fn_plan_rollout_next(d, 'erika');
   IF (v->>'step')::int IS DISTINCT FROM 1 OR v->'messages'->0->'buttons'->0->>'data' NOT LIKE 'handoff:' || d || ':%' THEN RAISE EXCEPTION 'FAIL s1 %', v; END IF;

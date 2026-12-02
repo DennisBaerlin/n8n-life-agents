@@ -74,8 +74,34 @@ if ($handoffList.Count -gt 0) {
         $hOuts += ,@( E $hAns )
         $hY += 240
     }
+    # === KNOPF [Als Text zeigen] UNTER DEM BILD DER EINTRAGS-LISTE: handoff:<domain>:<max>:text (Muster List route? in agent.orchestrator_list_route.ps1). ===
+    # core.fn_handle_handoff_cb liefert route handoff_text (lesend, beansprucht nichts, nie route handoff): kein Buchhalter-Lauf, nur die
+    # Text-Fassung samt Knopf [Jetzt eintragen] (core.sub_send_handoff_picture, mode text). Letztes Glied vor 'List route?'.
+    $nHTRoute = Build-If 'Handoff text route?' @(40, 1620) `
+        "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').startsWith('handoff:') && ($RH.route) === 'handoff_text' }}" 'true' 'equals' 'boolean'
+    $nHTAns = New-TelegramAnswerCallbackNode 'Answer handoff text cb' @(260, 1540) "={{ `$('Trigger normalize').item.json.callback_query.id }}" -MaxTries 1
+    $nHTAns['onError'] = 'continueRegularOutput'
+    $nHTRun = Build-CallWorkflow 'Run handoff as text' @(480, 1540) (Get-RequiredWorkflowId 'core.sub_send_handoff_picture' 'handoff.ps1') 'core.sub_send_handoff_picture' ([ordered]@{
+        chat_id     = "={{ String(`$('Trigger normalize').first().json.callback_query.message.chat.id) }}"
+        domain      = "={{ String($RH.domain || '') }}"
+        via         = 'advisor'
+        with_effect = 'false'
+        mode        = 'text'
+    })
+    $nHTRun['onError'] = 'continueErrorOutput'
+    $nHTMissing = Build-If 'Handoff text missing?' @(700, 1540) '={{ $json.sent !== true }}' 'true' 'equals' 'boolean'
+    $nHTFail = New-TelegramSendNode 'Notify handoff text failed' @(920, 1620) (Get-UiTextExpr $tCb 'core.orch.agent_unavailable') `
+        -ChatIdExpr "={{ String(`$('Trigger normalize').first().json.callback_query.message.chat.id) }}" -MaxTries 1
+    $nHTFail['onError'] = 'continueRegularOutput'
+    $nHTSticky = Build-Sticky 'Doc Eintrags-Liste als Text' @(40, 1440) 'Eintrags-Liste als Text (Knopf unter dem Bild)' `
+        'handoff:<domain>:<max>:text vom Knopf Als Text zeigen unter dem Bild der Eintrags-Liste. core.fn_handle_handoff_cb prüft Privatchat und Person, beansprucht nichts und gibt route handoff_text (nie handoff: sonst startete der Buchhalter). Handoff text route? -> Answer handoff text cb -> Run handoff as text (core.sub_send_handoff_picture mit mode text: die Text-Fassung der Liste samt Knopf Jetzt eintragen, denn das Bild verliert nach dem Tipp seine Knöpfe) -> kam nichts an, steht eine Meldung im Chat. Der Merker der Abfolge bleibt wie er ist, die Liste kommt nicht ein zweites Mal. Die getippte Nachricht markiert Mark tapped (dispatched).' 320 360
+    $handoffNodes += @($nHTRoute, $nHTAns, $nHTRun, $nHTMissing, $nHTFail, $nHTSticky)
+    $handoffConns['Handoff text route?'] = @{ main = @( @( E 'Answer handoff text cb' ), @( E 'List route?' ) ) }
+    $handoffConns['Answer handoff text cb'] = @{ main = @( ,@( E 'Run handoff as text' ) ) }
+    $handoffConns['Run handoff as text'] = @{ main = @( @( E 'Handoff text missing?' ), @( E 'Notify handoff text failed' ) ) }
+    $handoffConns['Handoff text missing?'] = @{ main = @( ,@( E 'Notify handoff text failed' ) ) }
     $hOuts += ,@( E 'Answer dispatched cb' )   # extra (Fallback zuletzt): unbekannte Domain -> Toast
-    $handoffConns['Handoff route?']  = @{ main = @( @( E 'Handoff domain?' ), @( E 'List route?' ) ) }
+    $handoffConns['Handoff route?']  = @{ main = @( @( E 'Handoff domain?' ), @( E 'Handoff text route?' ) ) }
     $handoffConns['Handoff domain?'] = @{ main = $hOuts }
     if ($AdvisorPlanStepList.Count -gt 0) {
         $planConns['Plan route?'] = @{ main = @( @( E 'Plan verb?' ), @( E 'Handoff route?' ) ) }

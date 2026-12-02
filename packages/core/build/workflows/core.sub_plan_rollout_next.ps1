@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope).
 #
 # --- core.sub_plan_rollout_next (Geführte Abfolge) --------
@@ -44,9 +44,16 @@ let text = Array.isArray(m.lines) ? U.lines(m.lines) : U.msg(m.msg || []);
 if (m.footer_key) text += '\n\n' + U.t(m.footer_key);
 const buttons = (m.buttons || []).map(b => ({ text: U.fill(U.t(b.text_key), b.params || {}), data: String(b.data) }));
 return { json: { chat_id: m.chat_id, text, buttons, latches: (m.latches && m.latches.length) ? m.latches : (m.latch ? [m.latch] : []),
-  memory_agent: String(m.memory_agent || ''), msg: m.msg || [] } };
+  memory_agent: String(m.memory_agent || ''), msg: m.msg || [], picture: (m.picture && m.picture.domain) ? String(m.picture.domain) : '' } };
 '@
     $build = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForEachItem'; jsCode = $buildJs }; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(0, 0); id = (New-Id); name = 'Build message'; onError = 'continueRegularOutput' }
+
+    # Bild zuerst (nur Schritt 1, wenn die Registry-fn Zeilen geliefert hat): sent true = Foto(s) und die Folge-Zeile sind raus, dann nichts als Text.
+    $ifPicture = Build-If 'Picture step?' @(110, 0) '={{ String($json.picture || "") !== "" }}' 'true' 'equals' 'boolean'
+    $pic = Build-CallWorkflow 'Send picture' @(220, -240) (Get-RequiredWorkflowId 'core.sub_send_handoff_picture' -Caller 'Build-CoreSubPlanRolloutNext') 'core.sub_send_handoff_picture' ([ordered]@{
+        chat_id = "={{ String(`$('Build message').item.json.chat_id) }}"; domain = "={{ String(`$('Build message').item.json.picture) }}"; via = 'rollout'; with_effect = 'true' })
+    $pic['onError'] = 'continueRegularOutput'
+    $ifPicSent = Build-If 'Picture sent?' @(440, -240) "={{ `$('Send picture').item.json.sent === true }}" 'true' 'equals' 'boolean'
 
     $two = Build-If 'Two buttons?' @(220, 0) '={{ ($json.buttons || []).length >= 2 }}' 'true' 'equals' 'boolean'
     $chat = "={{ String(`$('Build message').item.json.chat_id) }}"
@@ -67,16 +74,19 @@ return { json: { chat_id: m.chat_id, text, buttons, latches: (m.latches && m.lat
         ([ordered]@{ chat_id = "`$('Build message').item.json.chat_id"; agent = "`$('Build message').item.json.memory_agent"; msg = "`$('Build message').item.json.msg" }) -ContinueOnError
 
     $sticky = Build-Sticky 'Überblick' @(-1140, -420) 'Geführte Abfolge: genau ein nächster Schritt' `
-        'Gerufen am Ende jedes Orchestrator-Laufs (Run plan rollout) und täglich vom Nachzügler (agent.advisor.cron_plan_rollout). Skip true: nichts. Claim = core.fn_plan_rollout_claim: Schalter, offene Karte, Entwurf der letzten 2 Stunden, dann core.fn_plan_rollout_next je Domain; ein zweiter gleichzeitiger Lauf bekommt nichts. Texte in der Sprache des Empfängers (Split messages lädt auch verschachtelte Text-Verweise aus params, z. B. den Satz mit der Zahl der Einträge der Übergabe-Liste); eine Paket-Nachricht mit lines (Bank-Zettel nach dem Durchgehen) wird zeilenweise gesetzt, ihre Keys samt Enum-Werten kommen über doc, Knopf-Texte dürfen Platzhalter tragen (params). Fußzeile nur im Nachzügler. n8n legt die Knopfzahl je Node fest, darum zwei Sende-Knoten (Paket-Schritte schicken höchstens zwei). Nach dem Senden schreibt Commit latch den Merker fest; scheitert das Senden, setzt Reset latch zurück; stirbt der Lauf dazwischen, läuft die Frist von 30 Minuten aus und der Schritt kommt wieder. Note turn trägt eine einladende Nachricht als Katalog-Schlüssel ins Gedächtnis von Agent und Router, nie als freier Text. Alle Knoten mit onError continue: Ein Fehler hier darf nie die Antwort an den Nutzer stören.' 340 460
+        'Gerufen am Ende jedes Orchestrator-Laufs (Run plan rollout) und täglich vom Nachzügler (agent.advisor.cron_plan_rollout). Skip true: nichts. Claim = core.fn_plan_rollout_claim: Schalter, offene Karte, Entwurf der letzten 2 Stunden, dann core.fn_plan_rollout_next je Domain; ein zweiter gleichzeitiger Lauf bekommt nichts. Texte in der Sprache des Empfängers (Split messages lädt auch verschachtelte Text-Verweise aus params, z. B. den Satz mit der Zahl der Einträge der Übergabe-Liste); eine Paket-Nachricht mit lines (Bank-Zettel nach dem Durchgehen) wird zeilenweise gesetzt, ihre Keys samt Enum-Werten kommen über doc, Knopf-Texte dürfen Platzhalter tragen (params). Fußzeile nur im Nachzügler. Schritt 1 (Eintrags-Liste) trägt picture, wenn die Registry-fn des Pakets Zeilen geliefert hat: Picture step? -> Send picture (core.sub_send_handoff_picture malt und sendet das Bild samt Folge-Zeile effect als eigener Text-Nachricht) -> Picture sent? ja: Commit latch, nichts als Text; nein: die Text-Fassung wie bisher (Two buttons?), nie Bild und Text zugleich. n8n legt die Knopfzahl je Node fest, darum zwei Sende-Knoten (Paket-Schritte schicken höchstens zwei). Nach dem Senden schreibt Commit latch den Merker fest; scheitert das Senden, setzt Reset latch zurück; stirbt der Lauf dazwischen, läuft die Frist von 30 Minuten aus und der Schritt kommt wieder. Note turn trägt eine einladende Nachricht als Katalog-Schlüssel ins Gedächtnis von Agent und Router, nie als freier Text. Alle Knoten mit onError continue: Ein Fehler hier darf nie die Antwort an den Nutzer stören.' 340 460
 
-    $nodes = @($start, $skip, $end, $claim, $split, $load, $build, $two, $sendOne, $sendTwo, $sent, $commit, $reset, $note, $sticky)
+    $nodes = @($start, $skip, $end, $claim, $split, $load, $build, $ifPicture, $pic, $ifPicSent, $two, $sendOne, $sendTwo, $sent, $commit, $reset, $note, $sticky)
     $conns = [ordered]@{
         'Start'          = @{ main = @( ,@( E 'Run?' ) ) }
         'Run?'           = @{ main = @( @( E 'Claim' ), @( E 'Skipped' ) ) }
         'Claim'          = @{ main = @( ,@( E 'Split messages' ) ) }
         'Split messages' = @{ main = @( ,@( E 'Load texts' ) ) }
         'Load texts'     = @{ main = @( ,@( E 'Build message' ) ) }
-        'Build message'  = @{ main = @( ,@( E 'Two buttons?' ) ) }
+        'Build message'  = @{ main = @( ,@( E 'Picture step?' ) ) }
+        'Picture step?'  = @{ main = @( @( E 'Send picture' ), @( E 'Two buttons?' ) ) }
+        'Send picture'   = @{ main = @( ,@( E 'Picture sent?' ) ) }
+        'Picture sent?'  = @{ main = @( @( E 'Commit latch' ), @( E 'Two buttons?' ) ) }
         'Two buttons?'   = @{ main = @( @( E 'Send two' ), @( E 'Send one' ) ) }
         'Send one'       = @{ main = @( ,@( E 'Sent?' ) ) }
         'Send two'       = @{ main = @( ,@( E 'Sent?' ) ) }

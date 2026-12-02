@@ -99,7 +99,7 @@
     },
     {
       "parameters": {
-        "jsCode": "let r = {};\ntry { r = JSON.parse($input.first().json.r || '{}'); } catch (e) { r = {}; }\nconst list = Array.isArray(r.messages) ? r.messages : [];\nconst footer = String($('Start').first().json.footer_key || '');\n// Auch verschachtelte Text-Verweise in params ({kind:'tpl'}, z. B. core.handoff.why_rollout) brauchen ihren Text.\nconst nested = (x) => (x && typeof x === 'object') ? Object.values(x.params || {}).flatMap(p => (p && typeof p === 'object' && p.kind === 'tpl') ? [p.value, ...nested(p)] : []) : [];\nreturn list.filter(m => Array.isArray(m.buttons) && m.buttons.length > 0).map(m => ({ json: Object.assign({}, m, {\n  chat_id: String(m.chat_id), footer_key: footer,\n  keys: [...new Set([...(m.msg || []).flatMap(x => [x && x.value, ...nested(x)]), ...m.buttons.map(b => b.text_key), ...(footer ? [footer] : [])])],\n  // lines (mehrzeilige Paket-Nachricht, z. B. Bank-Zettel): Keys samt Enum-Werten sammelt fn_ui_texts_for aus doc\n  doc: Array.isArray(m.lines) ? m.lines : null\n}) }));"
+        "jsCode": "let r = {};\r\ntry { r = JSON.parse($input.first().json.r || '{}'); } catch (e) { r = {}; }\r\nconst list = Array.isArray(r.messages) ? r.messages : [];\r\nconst footer = String($('Start').first().json.footer_key || '');\r\n// Auch verschachtelte Text-Verweise in params ({kind:'tpl'}, z. B. core.handoff.why_rollout) brauchen ihren Text.\r\nconst nested = (x) => (x && typeof x === 'object') ? Object.values(x.params || {}).flatMap(p => (p && typeof p === 'object' && p.kind === 'tpl') ? [p.value, ...nested(p)] : []) : [];\r\nreturn list.filter(m => Array.isArray(m.buttons) && m.buttons.length > 0).map(m => ({ json: Object.assign({}, m, {\r\n  chat_id: String(m.chat_id), footer_key: footer,\r\n  keys: [...new Set([...(m.msg || []).flatMap(x => [x && x.value, ...nested(x)]), ...m.buttons.map(b => b.text_key), ...(footer ? [footer] : [])])],\r\n  // lines (mehrzeilige Paket-Nachricht, z. B. Bank-Zettel): Keys samt Enum-Werten sammelt fn_ui_texts_for aus doc\r\n  doc: Array.isArray(m.lines) ? m.lines : null\r\n}) }));"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -138,7 +138,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "function uiRender(B, LANGS) {\n  B = B || {};\n  LANGS = LANGS || {};\n  const T = B.t || {};\n  const loc = B.locale || 'en-GB';\n  // fn_ui_texts liefert fuer einen fehlenden Key den Key selbst -> das zaehlt hier als \"nicht vorhanden\".\n  const has = (k) => Object.prototype.hasOwnProperty.call(T, k) && T[k] !== k;\n  const t = (k) => (has(k) ? T[k] : String(k));\n  const empty = has('core.fmt.empty') ? T['core.fmt.empty'] : '—';\n  const isEmpty = (v) => v === null || v === undefined || v === '';\n  // Platzhalter in EINEM Durchlauf: einfache Werte unveraendert (auch '' fuer optionale Zusaetze wie die Einheit),\n  // nur typisierte Werte ({kind: money|date|enum|...}) laufen durch val(); null/undefined -> ''. Ein FEHLENDER\n  // Parameter zaehlt wie undefined: n8n verwirft undefined-Felder beim Speichern des Summary-Objekts, sonst stuende\n  // Rohtext wie \"{isin}\" auf der Karte (Owner 2026-10-22). Vertippte Parameter-Namen faengt der Build\n  // (Assert-HitlTplParams in New-HitlLine/New-HitlNote/New-HitlSummary).\n  function fill(txt, params) {\n    return String(txt).replace(/\\{(\\w+)\\}/g, (m, n) => {\n      if (!params || !Object.prototype.hasOwnProperty.call(params, n)) return '';\n      const p = params[n];\n      if (p === null || p === undefined) return '';\n      return (typeof p === 'object') ? val(p) : String(p);\n    });\n  }\n  // sign = true (core.fn_ui_money p_sign): '+' vor positive Betraege (Gewinn seit Kauf); negative tragen ihr Minus ohnehin.\n  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier).\n  function money(v, c, sign, digits) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const plus = (sign === true && n > 0) ? '+' : '';\n    // Ohne gueltigen Waehrungscode KEIN stilles EUR (ein USD-Betrag sahe sonst wie Euro aus): Zahl + Rohcode.\n    const whole = (digits === 0);\n    if (!(typeof c === 'string' && /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : 2) + (isEmpty(c) ? '' : ' ' + String(c));\n    const cur = c.toUpperCase();\n    try { return plus + (whole ? Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol',minimumFractionDigits:0,maximumFractionDigits:0}) : Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol'})); } catch (e) { return plus + String(v) + ' ' + cur; }\n  }\n  // B.date_short = {from, to} (nur die Mini-App, core.fn_app_screen): ein ISO-Datum im Fenster [from, to) ohne Jahr\n  // (String-Vergleich, die App rechnet kein Datum); Chat/HITL/Cron setzen es nie -> dort immer mit Jahr.\n  const DS = (B.date_short && typeof B.date_short.from === 'string' && typeof B.date_short.to === 'string') ? B.date_short : null;\n  function date(v) {\n    if (isEmpty(v)) return empty;\n    const m = DS ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(v)) : null;\n    if (m && String(v) >= DS.from && String(v) < DS.to) {\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, { timeZone: 'UTC', month: '2-digit', day: '2-digit' }); }\n      catch (e) { /* weiter mit Jahr */ }\n    }\n    try { return ((m) => m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, {timeZone:'UTC', year:'numeric', month:'2-digit', day:'2-digit'}) : String(v))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(v))); } catch (e) { return String(v); }\n  }\n  // {kind:'month', value:'YYYY-MM'} (core.fn_ui_month): 2-stelliger Monat + Jahr im Locale (de „04.2027“), immer mit Jahr.\n  // Aus dem vollen Datum des Locales ohne den Tag gebaut: Intl liefert fuer {month, year} allein in de „04/2027“\n  // (Abnahme 2026-10-31); so folgt der Trenner dem gewohnten Datum (de „04.2027“, en-GB „04/2027“, ko „2027. 04.“).\n  // style 'long' (core.fn_ui_month(d, true)): Monatsname, das Jahr nur ausserhalb des Kurz-Fensters wie bei date()\n  // („Gehen ab im November“ / „… im November 2027“).\n  function month(v, style) {\n    if (isEmpty(v)) return empty;\n    const m = /^(\\d{4})-(\\d{2})$/.exec(String(v));\n    if (!m) return String(v);\n    if (style === 'long') {\n      const short = DS && String(v) >= DS.from.slice(0, 7) && String(v) < DS.to.slice(0, 7);\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(loc, short ? { timeZone: 'UTC', month: 'long' } : { timeZone: 'UTC', month: 'long', year: 'numeric' }); }\n      catch (e) { return String(v); }\n    }\n    try {\n      const parts = new Intl.DateTimeFormat(loc, { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' })\n        .formatToParts(new Date(Date.UTC(+m[1], +m[2] - 1, 1)));\n      const d = parts.findIndex((p) => p.type === 'day');\n      if (d < 0) return String(v);\n      if (d === 0) parts.splice(0, 2); else parts.splice(d - 1, 2);\n      return parts.map((p) => p.value).join('');\n    } catch (e) { return String(v); }\n  }\n  // Nachkommastellen, die der Wert selbst traegt (ohne Null-Schwanz der DB, z. B. numeric(18,8) \"10.00000000\" -> 0).\n  function decimals(v) {\n    const s = String(v).trim();\n    const e = s.match(/^-?\\d+(?:\\.(\\d+))?e-(\\d+)$/i);\n    if (e) return Math.min(20, (e[1] || '').length + Number(e[2]));\n    const m = s.match(/\\.(\\d+)$/);\n    return m ? Math.min(20, m[1].replace(/0+$/, '').length) : 0;\n  }\n  // digits < 0 = so viele Stellen wie der Wert hat (Stueckzahlen: Krypto bis 8 Stellen, nie gerundet).\n  function num(v, digits, sign) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const d = (Number(digits) < 0) ? decimals(v) : Math.max(0, Math.min(6, Number(digits) || 0));\n    try { return n.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d, signDisplay: sign ? 'exceptZero' : 'auto' }); }\n    catch (e) { return String(v); }\n  }\n  function val(x) {\n    if (isEmpty(x)) return empty;\n    if (typeof x !== 'object') return String(x);\n    if (Array.isArray(x)) return x.length ? x.map(val).join(', ') : empty;\n    const v = x.value;\n    switch (x.kind) {\n      case 'money': return money(v, x.currency, x.sign, x.digits);\n      case 'date': return date(v);\n      case 'month': return month(v, x.style);\n      case 'number': return num(v, x.digits, x.sign);\n      case 'enum': {\n        if (isEmpty(v)) return empty;\n        const k = String(x.enum) + '.' + String(v).toLowerCase().replace(/[^a-z0-9_]+/g, '_');\n        return has(k) ? T[k] : String(v);\n      }\n      case 'bool': return (v === true || v === 'true') ? t('core.fmt.yes') : ((v === false || v === 'false') ? t('core.fmt.no') : empty);\n      case 'language': return isEmpty(v) ? empty : (LANGS[v] || String(v));\n      case 'key': return isEmpty(v) ? empty : (has(v) ? T[v] : (x.fallback || String(v)));\n      case 'tpl': return isEmpty(v) ? empty : fill(t(v), x.params);\n      case 'removed': return t('core.fmt.removed');\n      case 'list': return (Array.isArray(v) && v.length) ? v.map(val).join(', ') : empty;\n      case 'account': return isEmpty(x.name) ? empty : (isEmpty(x.symbol) ? String(x.name) : String(x.symbol) + ' ' + String(x.name));\n      default: return isEmpty(v) ? empty : (Array.isArray(v) ? v.join(', ') : String(v));\n    }\n  }\n  function msg(parts) {\n    return (Array.isArray(parts) ? parts : [parts]).filter((p) => !isEmpty(p)).map(val).join(' ');\n  }\n  function lines(ls) {\n    return (Array.isArray(ls) ? ls : []).map((l) => (l === null || l === undefined) ? ''\n      : (Array.isArray(l) ? msg(l) : val(l))).join('\\n');\n  }\n  return { T, loc, has, t, empty, isEmpty, fill, money, date, num, val, msg, lines };\n}\nconst m = $('Split messages').item.json;\nconst U = uiRender(JSON.parse($json.ui || '{}'));\nlet text = Array.isArray(m.lines) ? U.lines(m.lines) : U.msg(m.msg || []);\nif (m.footer_key) text += '\\n\\n' + U.t(m.footer_key);\nconst buttons = (m.buttons || []).map(b => ({ text: U.fill(U.t(b.text_key), b.params || {}), data: String(b.data) }));\nreturn { json: { chat_id: m.chat_id, text, buttons, latches: (m.latches && m.latches.length) ? m.latches : (m.latch ? [m.latch] : []),\n  memory_agent: String(m.memory_agent || ''), msg: m.msg || [] } };"
+        "jsCode": "function uiRender(B, LANGS) {\n  B = B || {};\n  LANGS = LANGS || {};\n  const T = B.t || {};\n  const loc = B.locale || 'en-GB';\n  // fn_ui_texts liefert fuer einen fehlenden Key den Key selbst -> das zaehlt hier als \"nicht vorhanden\".\n  const has = (k) => Object.prototype.hasOwnProperty.call(T, k) && T[k] !== k;\n  const t = (k) => (has(k) ? T[k] : String(k));\n  const empty = has('core.fmt.empty') ? T['core.fmt.empty'] : '—';\n  const isEmpty = (v) => v === null || v === undefined || v === '';\n  // Platzhalter in EINEM Durchlauf: einfache Werte unveraendert (auch '' fuer optionale Zusaetze wie die Einheit),\n  // nur typisierte Werte ({kind: money|date|enum|...}) laufen durch val(); null/undefined -> ''. Ein FEHLENDER\n  // Parameter zaehlt wie undefined: n8n verwirft undefined-Felder beim Speichern des Summary-Objekts, sonst stuende\n  // Rohtext wie \"{isin}\" auf der Karte (Owner 2026-10-22). Vertippte Parameter-Namen faengt der Build\n  // (Assert-HitlTplParams in New-HitlLine/New-HitlNote/New-HitlSummary).\n  function fill(txt, params) {\n    return String(txt).replace(/\\{(\\w+)\\}/g, (m, n) => {\n      if (!params || !Object.prototype.hasOwnProperty.call(params, n)) return '';\n      const p = params[n];\n      if (p === null || p === undefined) return '';\n      return (typeof p === 'object') ? val(p) : String(p);\n    });\n  }\n  // sign = true (core.fn_ui_money p_sign): '+' vor positive Betraege (Gewinn seit Kauf); negative tragen ihr Minus ohnehin.\n  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier).\n  function money(v, c, sign, digits) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const plus = (sign === true && n > 0) ? '+' : '';\n    // Ohne gueltigen Waehrungscode KEIN stilles EUR (ein USD-Betrag sahe sonst wie Euro aus): Zahl + Rohcode.\n    const whole = (digits === 0);\n    if (!(typeof c === 'string' && /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : 2) + (isEmpty(c) ? '' : ' ' + String(c));\n    const cur = c.toUpperCase();\n    try { return plus + (whole ? Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol',minimumFractionDigits:0,maximumFractionDigits:0}) : Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol'})); } catch (e) { return plus + String(v) + ' ' + cur; }\n  }\n  // B.date_short = {from, to} (nur die Mini-App, core.fn_app_screen): ein ISO-Datum im Fenster [from, to) ohne Jahr\n  // (String-Vergleich, die App rechnet kein Datum); Chat/HITL/Cron setzen es nie -> dort immer mit Jahr.\n  const DS = (B.date_short && typeof B.date_short.from === 'string' && typeof B.date_short.to === 'string') ? B.date_short : null;\n  function date(v) {\n    if (isEmpty(v)) return empty;\n    const m = DS ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(v)) : null;\n    if (m && String(v) >= DS.from && String(v) < DS.to) {\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, { timeZone: 'UTC', month: '2-digit', day: '2-digit' }); }\n      catch (e) { /* weiter mit Jahr */ }\n    }\n    try { return ((m) => m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, {timeZone:'UTC', year:'numeric', month:'2-digit', day:'2-digit'}) : String(v))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(v))); } catch (e) { return String(v); }\n  }\n  // {kind:'month', value:'YYYY-MM'} (core.fn_ui_month): 2-stelliger Monat + Jahr im Locale (de „04.2027“), immer mit Jahr.\n  // Aus dem vollen Datum des Locales ohne den Tag gebaut: Intl liefert fuer {month, year} allein in de „04/2027“\n  // (Abnahme 2026-10-31); so folgt der Trenner dem gewohnten Datum (de „04.2027“, en-GB „04/2027“, ko „2027. 04.“).\n  // style 'long' (core.fn_ui_month(d, true)): Monatsname, das Jahr nur ausserhalb des Kurz-Fensters wie bei date()\n  // („Gehen ab im November“ / „… im November 2027“).\n  function month(v, style) {\n    if (isEmpty(v)) return empty;\n    const m = /^(\\d{4})-(\\d{2})$/.exec(String(v));\n    if (!m) return String(v);\n    if (style === 'long') {\n      const short = DS && String(v) >= DS.from.slice(0, 7) && String(v) < DS.to.slice(0, 7);\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(loc, short ? { timeZone: 'UTC', month: 'long' } : { timeZone: 'UTC', month: 'long', year: 'numeric' }); }\n      catch (e) { return String(v); }\n    }\n    try {\n      const parts = new Intl.DateTimeFormat(loc, { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' })\n        .formatToParts(new Date(Date.UTC(+m[1], +m[2] - 1, 1)));\n      const d = parts.findIndex((p) => p.type === 'day');\n      if (d < 0) return String(v);\n      if (d === 0) parts.splice(0, 2); else parts.splice(d - 1, 2);\n      return parts.map((p) => p.value).join('');\n    } catch (e) { return String(v); }\n  }\n  // Nachkommastellen, die der Wert selbst traegt (ohne Null-Schwanz der DB, z. B. numeric(18,8) \"10.00000000\" -> 0).\n  function decimals(v) {\n    const s = String(v).trim();\n    const e = s.match(/^-?\\d+(?:\\.(\\d+))?e-(\\d+)$/i);\n    if (e) return Math.min(20, (e[1] || '').length + Number(e[2]));\n    const m = s.match(/\\.(\\d+)$/);\n    return m ? Math.min(20, m[1].replace(/0+$/, '').length) : 0;\n  }\n  // digits < 0 = so viele Stellen wie der Wert hat (Stueckzahlen: Krypto bis 8 Stellen, nie gerundet).\n  function num(v, digits, sign) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const d = (Number(digits) < 0) ? decimals(v) : Math.max(0, Math.min(6, Number(digits) || 0));\n    try { return n.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d, signDisplay: sign ? 'exceptZero' : 'auto' }); }\n    catch (e) { return String(v); }\n  }\n  function val(x) {\n    if (isEmpty(x)) return empty;\n    if (typeof x !== 'object') return String(x);\n    if (Array.isArray(x)) return x.length ? x.map(val).join(', ') : empty;\n    const v = x.value;\n    switch (x.kind) {\n      case 'money': return money(v, x.currency, x.sign, x.digits);\n      case 'date': return date(v);\n      case 'month': return month(v, x.style);\n      case 'number': return num(v, x.digits, x.sign);\n      case 'enum': {\n        if (isEmpty(v)) return empty;\n        const k = String(x.enum) + '.' + String(v).toLowerCase().replace(/[^a-z0-9_]+/g, '_');\n        return has(k) ? T[k] : String(v);\n      }\n      case 'bool': return (v === true || v === 'true') ? t('core.fmt.yes') : ((v === false || v === 'false') ? t('core.fmt.no') : empty);\n      case 'language': return isEmpty(v) ? empty : (LANGS[v] || String(v));\n      case 'key': return isEmpty(v) ? empty : (has(v) ? T[v] : (x.fallback || String(v)));\n      case 'tpl': return isEmpty(v) ? empty : fill(t(v), x.params);\n      case 'removed': return t('core.fmt.removed');\n      case 'list': return (Array.isArray(v) && v.length) ? v.map(val).join(', ') : empty;\n      case 'account': return isEmpty(x.name) ? empty : (isEmpty(x.symbol) ? String(x.name) : String(x.symbol) + ' ' + String(x.name));\n      default: return isEmpty(v) ? empty : (Array.isArray(v) ? v.join(', ') : String(v));\n    }\n  }\n  function msg(parts) {\n    return (Array.isArray(parts) ? parts : [parts]).filter((p) => !isEmpty(p)).map(val).join(' ');\n  }\n  function lines(ls) {\n    return (Array.isArray(ls) ? ls : []).map((l) => (l === null || l === undefined) ? ''\n      : (Array.isArray(l) ? msg(l) : val(l))).join('\\n');\n  }\n  return { T, loc, has, t, empty, isEmpty, fill, money, date, num, val, msg, lines };\n}\r\nconst m = $('Split messages').item.json;\r\nconst U = uiRender(JSON.parse($json.ui || '{}'));\r\nlet text = Array.isArray(m.lines) ? U.lines(m.lines) : U.msg(m.msg || []);\r\nif (m.footer_key) text += '\\n\\n' + U.t(m.footer_key);\r\nconst buttons = (m.buttons || []).map(b => ({ text: U.fill(U.t(b.text_key), b.params || {}), data: String(b.data) }));\r\nreturn { json: { chat_id: m.chat_id, text, buttons, latches: (m.latches && m.latches.length) ? m.latches : (m.latch ? [m.latch] : []),\r\n  memory_agent: String(m.memory_agent || ''), msg: m.msg || [], picture: (m.picture && m.picture.domain) ? String(m.picture.domain) : '' } };"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -149,6 +149,104 @@
       "id": "c6d2ca47-70f7-5c5c-9c06-73bf5d8f7b87",
       "name": "Build message",
       "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0b719c6a-c247-5b55-8131-b43538be7f83",
+              "leftValue": "={{ String($json.picture || \"\") !== \"\" }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        110,
+        0
+      ],
+      "id": "84b10b14-d6e4-518b-94dd-fa8149868489",
+      "name": "Picture step?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "3lIn4seEQajiMgHy",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/3lIn4seEQajiMgHy",
+          "cachedResultName": "core.sub_send_handoff_picture"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chat_id": "={{ String($('Build message').item.json.chat_id) }}",
+            "domain": "={{ String($('Build message').item.json.picture) }}",
+            "via": "rollout",
+            "with_effect": "true"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        -240
+      ],
+      "id": "33fedfc2-c760-53d8-b3bf-62c5f6e0bc56",
+      "name": "Send picture",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d53971cc-8110-51f8-bded-b3ca1f080504",
+              "leftValue": "={{ $('Send picture').item.json.sent === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        -240
+      ],
+      "id": "ae498f7a-398a-527a-a1d3-99ae7feadacf",
+      "name": "Picture sent?"
     },
     {
       "parameters": {
@@ -382,7 +480,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Geführte Abfolge: genau ein nächster Schritt**\n\nGerufen am Ende jedes Orchestrator-Laufs (Run plan rollout) und täglich vom Nachzügler (agent.advisor.cron_plan_rollout). Skip true: nichts. Claim = core.fn_plan_rollout_claim: Schalter, offene Karte, Entwurf der letzten 2 Stunden, dann core.fn_plan_rollout_next je Domain; ein zweiter gleichzeitiger Lauf bekommt nichts. Texte in der Sprache des Empfängers (Split messages lädt auch verschachtelte Text-Verweise aus params, z. B. den Satz mit der Zahl der Einträge der Übergabe-Liste); eine Paket-Nachricht mit lines (Bank-Zettel nach dem Durchgehen) wird zeilenweise gesetzt, ihre Keys samt Enum-Werten kommen über doc, Knopf-Texte dürfen Platzhalter tragen (params). Fußzeile nur im Nachzügler. n8n legt die Knopfzahl je Node fest, darum zwei Sende-Knoten (Paket-Schritte schicken höchstens zwei). Nach dem Senden schreibt Commit latch den Merker fest; scheitert das Senden, setzt Reset latch zurück; stirbt der Lauf dazwischen, läuft die Frist von 30 Minuten aus und der Schritt kommt wieder. Note turn trägt eine einladende Nachricht als Katalog-Schlüssel ins Gedächtnis von Agent und Router, nie als freier Text. Alle Knoten mit onError continue: Ein Fehler hier darf nie die Antwort an den Nutzer stören.",
+        "content": "## DB-Automatik\n**Geführte Abfolge: genau ein nächster Schritt**\n\nGerufen am Ende jedes Orchestrator-Laufs (Run plan rollout) und täglich vom Nachzügler (agent.advisor.cron_plan_rollout). Skip true: nichts. Claim = core.fn_plan_rollout_claim: Schalter, offene Karte, Entwurf der letzten 2 Stunden, dann core.fn_plan_rollout_next je Domain; ein zweiter gleichzeitiger Lauf bekommt nichts. Texte in der Sprache des Empfängers (Split messages lädt auch verschachtelte Text-Verweise aus params, z. B. den Satz mit der Zahl der Einträge der Übergabe-Liste); eine Paket-Nachricht mit lines (Bank-Zettel nach dem Durchgehen) wird zeilenweise gesetzt, ihre Keys samt Enum-Werten kommen über doc, Knopf-Texte dürfen Platzhalter tragen (params). Fußzeile nur im Nachzügler. Schritt 1 (Eintrags-Liste) trägt picture, wenn die Registry-fn des Pakets Zeilen geliefert hat: Picture step? -> Send picture (core.sub_send_handoff_picture malt und sendet das Bild samt Folge-Zeile effect als eigener Text-Nachricht) -> Picture sent? ja: Commit latch, nichts als Text; nein: die Text-Fassung wie bisher (Two buttons?), nie Bild und Text zugleich. n8n legt die Knopfzahl je Node fest, darum zwei Sende-Knoten (Paket-Schritte schicken höchstens zwei). Nach dem Senden schreibt Commit latch den Merker fest; scheitert das Senden, setzt Reset latch zurück; stirbt der Lauf dazwischen, läuft die Frist von 30 Minuten aus und der Schritt kommt wieder. Note turn trägt eine einladende Nachricht als Katalog-Schlüssel ins Gedächtnis von Agent und Router, nie als freier Text. Alle Knoten mit onError continue: Ein Fehler hier darf nie die Antwort an den Nutzer stören.",
         "height": 340,
         "width": 460,
         "color": 4
@@ -462,6 +560,53 @@
     },
     "Build message": {
       "main": [
+        [
+          {
+            "index": 0,
+            "node": "Picture step?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Picture step?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send picture",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Two buttons?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send picture": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Picture sent?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Picture sent?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Commit latch",
+            "type": "main"
+          }
+        ],
         [
           {
             "index": 0,

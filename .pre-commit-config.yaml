@@ -1493,6 +1493,18 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ratchet_guard.ps1
         pass_filenames: false
         files: ^(scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json|tests/util/[^/]*allowlist[^/]*\.json|CLAUDE\.md)$
+        # Auch beim sauberen Merge (pre-merge-commit); ein Konflikt-Merge laeuft ueber pre-commit.
+        stages: [pre-commit, pre-merge-commit]
+
+      # Vor dem Hochladen: was ohne Haken entstand (cherry-pick, rebase, Fast-Forward), je ausgehendem Commit. Nur Owner-Maschine.
+      - id: ratchet-guard-outgoing
+        priority: 10
+        name: ratchet_guard -Outgoing (every outgoing commit on its own against its parents; owner machine only)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ratchet_guard.ps1 -Outgoing
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
 
       - id: ratchet-guard-test
         priority: 10

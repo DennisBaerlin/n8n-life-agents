@@ -36,6 +36,7 @@ function Get-ReachingOutputs {
     while ($queue.Count -gt 0) {
         $cur = $queue.Dequeue()
         if (-not $up.Add($cur)) { continue }
+        if ($cur -eq $Parent) { continue }   # hinter X zaehlt nichts mehr (Schleifen-Rueckkante, Folge-Knoten nach der Schleife)
         if ($Reverse.ContainsKey($cur)) { foreach ($p in $Reverse[$cur]) { if (-not $up.Contains($p)) { $queue.Enqueue($p) } } }
     }
     $outs = [System.Collections.Generic.SortedSet[int]]::new()
@@ -65,10 +66,11 @@ function Find-NodeRefBranchTraps {
     $found = [System.Collections.Generic.List[string]]::new()
     $rev = Get-WorkflowReverseEdges $Workflow
     $literalRx = [regex]'\$\(\s*(?<q>[''"`])(?<name>(?:(?!\k<q>).)+)\k<q>\s*\)\s*\.\s*(?<m>first|last|all)\(\s*\)'
-    $dynamicRx = [regex]'\$\(\s*(?<arg>[^''"`\s)][^)]*)\)\s*\.\s*(?<m>first|last|all)\(\s*\)'
+    $dynStartRx = [regex]'\$\(\s*(?![''"`\s)])'
+    $dynTailRx = [regex]'^\s*\.\s*(?<m>first|last|all)\(\s*\)'
     foreach ($n in @($Workflow.nodes)) {
-        $texts = if ($n.type -eq 'n8n-nodes-base.code') { @("$($n.parameters.jsCode)") }
-                 else { @(Get-NodeRefTexts $n.parameters | Where-Object { $_.StartsWith('=') }) }
+        $texts = @(Get-NodeRefTexts $n.parameters | Where-Object { $_.StartsWith('=') })
+        if ($n.parameters.jsCode) { $texts += "$($n.parameters.jsCode)" }
         foreach ($t in $texts) {
             foreach ($m in $literalRx.Matches($t)) {
                 $parent = $m.Groups['name'].Value
@@ -78,8 +80,14 @@ function Find-NodeRefBranchTraps {
                     $found.Add("$($n.name) :: `$('$parent').$($m.Groups['m'].Value)() ohne Nummer, der Knoten ist aber ueber die Ausgaenge $($outs -join ', ') von '$parent' erreichbar - die Nummer ausdruecklich angeben")
                 }
             }
-            foreach ($m in $dynamicRx.Matches($t)) {
-                $found.Add("$($n.name) :: `$($($m.Groups['arg'].Value.Trim())).$($m.Groups['m'].Value)() mit Variable statt Knotennamen - die Nummer ausdruecklich angeben (.$($m.Groups['m'].Value)(0))")
+            foreach ($m in $dynStartRx.Matches($t)) {
+                $depth = 1; $i = $m.Index + $m.Length
+                while ($i -lt $t.Length -and $depth -gt 0) { if ($t[$i] -eq '(') { $depth++ } elseif ($t[$i] -eq ')') { $depth-- }; $i++ }
+                if ($depth -ne 0) { continue }
+                $tail = $dynTailRx.Match($t.Substring($i))
+                if (-not $tail.Success) { continue }
+                $arg = $t.Substring($m.Index + 2, $i - $m.Index - 3).Trim()
+                $found.Add("$($n.name) :: `$($arg).$($tail.Groups['m'].Value)() mit Variable statt Knotennamen - die Nummer ausdruecklich angeben (.$($tail.Groups['m'].Value)(0))")
             }
         }
     }

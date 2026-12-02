@@ -70,5 +70,14 @@ Test-Case 'Variable ohne Nummer: rot' (New-Wf $n @('X>Shape')) $true 'mit Variab
 $n = @{ 'X' = 'return [];'; 'Shape' = "const m = (node) => `$(node).first(0).json; m('X');" }
 Test-Case 'Variable mit Nummer: gruen' (New-Wf $n @('X>Shape')) $false
 
+$n = @{ 'X' = 'return [];'; 'Shape' = "const r = `$(pick('X')).first().json;" }
+Test-Case 'Variable als verschachtelter Aufruf ohne Nummer: rot' (New-Wf $n @('X>Shape')) $true 'mit Variable'
+$n = @{ 'Loop' = 'return [];'; 'Body' = 'return [];'; 'After' = "const a = `$('Loop').first().json;" }
+Test-Case 'Knoten nach der Schleife (Rueckkante des Rumpfs zaehlt nicht): gruen' (New-Wf $n @('Loop>After', 'Loop:1>Body', 'Body>Loop')) $false
+$wf = New-Wf @{ 'X' = 'return [];'; 'Set fol' = '=1'; 'Compose' = 'x' } $both
+$tc = $wf.nodes | Where-Object name -eq 'Compose'
+$tc.type = 'n8n-nodes-langchain.toolCode'; $tc.parameters = [pscustomobject]@{ jsCode = "const a = `$('X').first();" }
+Test-Case 'jsCode eines anderen Knotentyps (toolCode) wird mitgeprueft: rot' $wf $true
+
 if ($fails) { Write-Host "$fails Fall/Faelle fehlgeschlagen." -ForegroundColor Red } else { Write-Host 'workflow_lint_node_refs_test: alle Faelle gruen.' -ForegroundColor Green }
 exit $fails

@@ -53,6 +53,7 @@ HD0=''; HD_SRC=''; HD_IMG=''
 hd_form() { ( . "$ROOT/provisioning/lib/backup_cli.sh"; _bkp_hd "$1" ); }
 # shellcheck source=/dev/null
 hd_join() { ( . "$ROOT/provisioning/lib/backup_cli.sh"; _bkp_join "$1" "$2" ); }
+# docker-lokal: HD_IMG ist das Abbild des master-Containers, liegt lokal
 bkh() { docker run --rm --network none --label "${LA_LABEL}=${LA_PROJECT}" --mount "type=bind,src=$HD_SRC,dst=/b" -w /b --entrypoint sh "$HD_IMG" -c "$1"; }
 hd_set() { env_upsert "$(lifeagents_env_file core)" BACKUP_HOST_DIR "$1"; }
 HD0="$(read_env_value "$(lifeagents_env_file core)" BACKUP_HOST_DIR)"

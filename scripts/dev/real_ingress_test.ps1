@@ -469,7 +469,8 @@ function Test-CaseTexts($Tc) {
     $ok = $shapeOk
     foreach ($t in @($Tc.expect_texts)) { if ($t -and -not $hay.Contains("$t")) { $ok = $false; Write-Host "    Text fehlt: '$t'" -ForegroundColor Red } }
     foreach ($t in @($Tc.forbid_texts)) { if ($t -and $hay.Contains("$t")) { $ok = $false; Write-Host "    Text darf nicht vorkommen: '$t'" -ForegroundColor Red } }
-    if (-not $ok -and $Verbose) { Write-Host "    gesendet: $($hay.Substring(0, [Math]::Min(600, $hay.Length)))" -ForegroundColor DarkGray }
+    # Rot: je abgefangene Bot-API-Anfrage Methode, Chat und Text (nur Testdaten des Verbunds; gekuerzt), damit der CI-Log die Ursache zeigt.
+    if (-not $ok) { foreach ($r in $reqs) { $rt = (@(Get-StringLeaves $r.body) -join ' | '); Write-Host "    gesendet [$($r.method) -> $($r.body.chat_id)]: $($rt.Substring(0, [Math]::Min(300, $rt.Length)))" -ForegroundColor DarkGray } }
     return $ok
 }
 
@@ -1167,6 +1168,8 @@ foreach ($tc in $cases) {
             if ($orch.status -eq 'success' -and $ranNode -and $outOk -and $notRanOk -and $txtOk) {
                 $passed++; Write-Host "    [PASS]" -ForegroundColor Green
             } else {
+                # diag_nodes (Case-Feld): bei Rot die Ausgabe dieser Orchestrator-Knoten (gekuerzt), z. B. die Kette des Abgabe-Netzes.
+                foreach ($dn in @($tc.diag_nodes)) { if ($dn) { $dt = Get-NodeOutputText $orch "$dn"; Write-Host "    Knoten '$dn': $(if ($dt) { $dt.Substring(0, [Math]::Min(800, $dt.Length)) } else { '(lief nicht)' })" -ForegroundColor DarkGray } }
                 $failed++; Write-Host "    [FAIL] erwarteter Knoten lief nicht / Ausgabe falsch / verbotener Knoten lief / Execution nicht success (status=$($orch.status), ranNode=$ranNode, outputOk=$outOk, notRanOk=$notRanOk)" -ForegroundColor Red
             }
             continue

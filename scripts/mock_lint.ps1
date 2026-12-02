@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# Mock-Szenario-Lint. Kein LLM, kein Substrat, kein Netz: rein statisch ueber tests/mock_llm/scenarios.json
+# Mock-Szenario-Lint. Kein LLM, kein Substrat, kein Netz: rein statisch ueber tests/mock_llm/scenarios.json samt scenarios_<teil>.json
 # und die *_cases.json. Haelt den Mock-LLM-Tier (scripts/dev/mock_route_test.ps1) als hartes Gate ehrlich: faengt Drift
 # zwischen den Szenarien und den echten Test-Cases commit-time, bevor ein vergessenes/umbenanntes Szenario den
 # Gratis-Tier still loechrig macht.
@@ -18,7 +18,7 @@
 #      Tool-Name). Faengt umbenannte/vertippte Tools im Szenario, bevor der Live-Lauf rot wird.
 #      Leere calls (NULL-Pfad-Szenarien wie "Wetter") sind ausgenommen. Ein Tool-Name, der woertlich im `driver`-Skript des
 #      Szenarios steht, ist kein Drift.
-#   C4 (Datums-Platzhalter): jeder {{date:..}} in scenarios.json und den *_cases.json hat gueltige Grammatik; Beinahe-Schreibweisen
+#   C4 (Datums-Platzhalter): jeder {{date:..}} in den Szenario-Dateien und den *_cases.json hat gueltige Grammatik; Beinahe-Schreibweisen
 #      ({{ date:..}}, {date:..}, fehlendes }}) sind Fehler statt stiller Nicht-Treffer (Grammatik + Selbsttest: scripts/lib/date_placeholder.ps1).
 #   C5 (keine festen Zukunfts-Daten): woertliches Datum (ISO oder TT.MM.JJJJ) in task/turns/expected_tool_args/expected_behavior bzw. Szenario-match/calls,
 #      das in der Zukunft liegt oder weniger als zwei Jahre zurueckliegt, ist ein Fehler, ausser der Fall traegt fixed_date_reason oder steht
@@ -37,6 +37,7 @@
 #      Plan-Dokument als die DB), ausser als Rueckfall WHERE NOT EXISTS (nur ohne aktiven Plan); Plaene entstehen ueber pg_temp.publish_plan
 #      (scripts/dev/test_n8n_state.ps1). Ausserhalb tests/agent/cross (dort leert der Treiber die Plaene) raeumt teardown_sql mit
 #      pg_temp.restore_plan auf, damit der vorherige Plan samt Kontext zurueckkommt.
+#   C12 (eindeutiges Szenario): jeder match kommt ueber alle Szenario-Dateien nur einmal vor (die Attrappe laedt sonst keines).
 #
 # Usage:  .\scripts\mock_lint.ps1 [-Verbose]
 # Exit-Code = Anzahl Fehler.
@@ -54,6 +55,7 @@ $RepoRoot  = git -C $PSScriptRoot rev-parse --show-toplevel
 # NULL-Suite (z. B. Angriffs-Cases) hat fuer den Mock nichts zu pruefen. Multi-Turn (`turns` statt `task`) und E2E
 # (kein Erwartungs-Schluessel) fallen heraus.
 . (Join-Path $RepoRoot 'scripts\build\lib\agent_cases.ps1')
+. (Join-Path $RepoRoot 'scripts\lib\mock_scenarios.ps1')
 function Get-CaseExpected([object]$Case) {
     if ($Case.PSObject.Properties['expected_route']) {
         if ($null -ne $Case.expected_route -and "$($Case.expected_route)" -ne '') { return ConvertTo-RouteCall ([string]$Case.expected_route) }
@@ -99,7 +101,8 @@ $allExpected = @{}
 foreach ($c in $cases) { if ($c.Expected) { $allExpected[$c.Expected] = $true } }
 
 # --- Szenarien einlesen ---
-$scenarios = @(Read-Json 'tests\mock_llm\scenarios.json')
+$scenarioFiles = @(Get-MockScenarioFile $RepoRoot)
+$scenarios = @($scenarioFiles | ForEach-Object { $_.Scenarios })
 
 # Das Szenario, das der Mock fuer einen Task waehlt: laengster `match`-Substring gewinnt (pickScenario
 # in server.js, strikt > -> erster bei Gleichstand). $null wenn keines matcht.
@@ -128,6 +131,9 @@ Write-Host ""
 Write-Host "Mock-Szenario-Lint -- $($cases.Count) Case(s), $($scenarios.Count) Szenario(en)"
 Write-Host ("-" * 64)
 $failed = 0
+
+# --- C12: match ueber alle Szenario-Dateien eindeutig (Selbsttest: dev/suite_cases_test.ps1) ---
+foreach ($d in @(Get-MockScenarioDuplicate $scenarioFiles)) { Write-Host "  [FAIL] C12 $d" -ForegroundColor Red; $failed++ }
 
 # --- C0: Case-IDs je Suite eindeutig (alle *_cases.json samt Teil-Dateien *_cases_<teil>.json, auch E2E/NULL-Suiten) ---
 # Die Tiers melden Ergebnisse je id und das Judge-Bundle ueberschriebe bei Doppelung still einen Case.
@@ -197,10 +203,10 @@ foreach ($s in $scenarios) {
     }
 }
 
-# --- C4: Datums-Platzhalter ({{date:+30d@2}}, scripts/lib/date_placeholder.ps1) in scenarios.json und allen *_cases.json gueltig ---
+# --- C4: Datums-Platzhalter ({{date:+30d@2}}, scripts/lib/date_placeholder.ps1) in allen Szenario-Dateien und *_cases.json gueltig ---
 # Ein Tippfehler loest sonst nicht auf: der Harness sendet den Rohtext, der Mock matcht nicht, der Fall wird rot ohne erkennbaren Grund.
 . (Join-Path $RepoRoot 'scripts\lib\date_placeholder.ps1')
-$placeholderFiles = @('tests\mock_llm\scenarios.json') + @(Get-AgentCaseFile $RepoRoot | ForEach-Object { $_.Rel })
+$placeholderFiles = @($scenarioFiles | ForEach-Object { $_.Rel }) + @(Get-AgentCaseFile $RepoRoot | ForEach-Object { $_.Rel })
 foreach ($rel in ($placeholderFiles | Select-Object -Unique)) {
     foreach ($e in @(Get-DatePlaceholderError ([System.IO.File]::ReadAllText((Join-Path $RepoRoot $rel), $Utf8NoBom)))) {
         Write-Host "  [FAIL] C4 ${rel}: $e" -ForegroundColor Red
@@ -222,9 +228,11 @@ foreach ($f in (Get-AgentCaseFile $RepoRoot)) {
         if ($n) { $k = "$($f.Rel)|$($c.id)"; $fixedSeen[$k] = [int]$fixedSeen[$k] + $n }
     }
 }
-foreach ($s in @(Read-Json 'tests/mock_llm/scenarios.json')) {
-    $n = @(Get-FixedDateFinding $s).Count
-    if ($n) { $k = "tests/mock_llm/scenarios.json|$($s.match)"; $fixedSeen[$k] = [int]$fixedSeen[$k] + $n }
+foreach ($f in $scenarioFiles) {
+    foreach ($s in $f.Scenarios) {
+        $n = @(Get-FixedDateFinding $s).Count
+        if ($n) { $k = "$($f.Rel)|$($s.match)"; $fixedSeen[$k] = [int]$fixedSeen[$k] + $n }
+    }
 }
 foreach ($k in ($fixedSeen.Keys | Sort-Object)) {
     $allowed = if ($fixedAllow.ContainsKey($k)) { $fixedAllow[$k] } else { 0 }

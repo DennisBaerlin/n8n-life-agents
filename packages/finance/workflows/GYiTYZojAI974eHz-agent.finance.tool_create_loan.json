@@ -55,6 +55,9 @@
               "name": "notes"
             },
             {
+              "name": "installment_count"
+            },
+            {
               "name": "chat_id"
             }
           ]
@@ -410,7 +413,7 @@
         "operation": "executeQuery",
         "query": "=SELECT core.fn_dry_run('finance.fn_create_loan(jsonb)'::regprocedure, $1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ name: $('Start').item.json.name, lender: $('Start').item.json.lender, borrower_person_id: $('Resolve Person').item.json.person_id, original_amount: $('Start').item.json.original_amount, current_balance: $('Start').item.json.current_balance, disbursement_date: $('Start').item.json.disbursement_date, interest_rate: $('Start').item.json.interest_rate, interest_rate_fixed_until: $('Start').item.json.interest_rate_fixed_until, term_end_date: $('Start').item.json.term_end_date, monthly_annuity: $('Start').item.json.monthly_annuity, schedule_day_of_month: $('Start').item.json.schedule_day_of_month, first_payment_date: $('Start').item.json.first_payment_date, disbursement_account_id: $('Resolve Disbursement Account').item.json.disbursement_id, debit_account_id: $('Resolve Debit Account').item.json.id, real_estate_id: $('Start').item.json.real_estate_id, notes: $('Start').item.json.notes }) }}"
+          "queryReplacement": "={{ JSON.stringify({ name: $('Start').item.json.name, lender: $('Start').item.json.lender, borrower_person_id: $('Resolve Person').item.json.person_id, original_amount: $('Start').item.json.original_amount, current_balance: $('Start').item.json.current_balance, disbursement_date: $('Start').item.json.disbursement_date, interest_rate: $('Start').item.json.interest_rate, interest_rate_fixed_until: $('Start').item.json.interest_rate_fixed_until, term_end_date: $('Start').item.json.term_end_date, monthly_annuity: $('Start').item.json.monthly_annuity, schedule_day_of_month: $('Start').item.json.schedule_day_of_month, first_payment_date: $('Start').item.json.first_payment_date, disbursement_account_id: $('Resolve Disbursement Account').item.json.disbursement_id, debit_account_id: $('Resolve Debit Account').item.json.id, real_estate_id: $('Start').item.json.real_estate_id, notes: $('Start').item.json.notes, installment_count: $('Start').item.json.installment_count }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -512,7 +515,7 @@
         "operation": "executeQuery",
         "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->>'loan_id' AS loan_id, r->>'loan_account_id' AS loan_account_id, r->>'debit_account_id' AS debit_account_id, r->>'recurring_payment_id' AS recurring_payment_id, (r->>'balance_at_fixed_until')::numeric AS balance_at_fixed_until, (r->>'balance_at_term_end')::numeric AS balance_at_term_end, (r->>'remaining_debt')::numeric AS remaining_debt, (r->>'disbursement_balance')::numeric AS disbursement_balance FROM finance.fn_create_loan(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ name: $('Start').item.json.name, lender: $('Start').item.json.lender, borrower_person_id: $('Resolve Person').item.json.person_id, original_amount: $('Start').item.json.original_amount, current_balance: $('Start').item.json.current_balance, disbursement_date: $('Start').item.json.disbursement_date, interest_rate: $('Start').item.json.interest_rate, interest_rate_fixed_until: $('Start').item.json.interest_rate_fixed_until, term_end_date: $('Start').item.json.term_end_date, monthly_annuity: $('Start').item.json.monthly_annuity, schedule_day_of_month: $('Start').item.json.schedule_day_of_month, first_payment_date: $('Start').item.json.first_payment_date, disbursement_account_id: $('Resolve Disbursement Account').item.json.disbursement_id, debit_account_id: $('Resolve Debit Account').item.json.id, real_estate_id: $('Start').item.json.real_estate_id, notes: $('Start').item.json.notes, _effective: ($('Dry run').item.json.r.effective || null) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ name: $('Start').item.json.name, lender: $('Start').item.json.lender, borrower_person_id: $('Resolve Person').item.json.person_id, original_amount: $('Start').item.json.original_amount, current_balance: $('Start').item.json.current_balance, disbursement_date: $('Start').item.json.disbursement_date, interest_rate: $('Start').item.json.interest_rate, interest_rate_fixed_until: $('Start').item.json.interest_rate_fixed_until, term_end_date: $('Start').item.json.term_end_date, monthly_annuity: $('Start').item.json.monthly_annuity, schedule_day_of_month: $('Start').item.json.schedule_day_of_month, first_payment_date: $('Start').item.json.first_payment_date, disbursement_account_id: $('Resolve Disbursement Account').item.json.disbursement_id, debit_account_id: $('Resolve Debit Account').item.json.id, real_estate_id: $('Start').item.json.real_estate_id, notes: $('Start').item.json.notes, installment_count: $('Start').item.json.installment_count, _effective: ($('Dry run').item.json.r.effective || null) }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",

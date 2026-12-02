@@ -16,7 +16,7 @@
 #
 # -Down: Attrappe entfernen, Gemini-host zurueck auf https://generativelanguage.googleapis.com, State-Block entfernen. Das
 #   Gateway-Ziel bleibt; Claude-Aufrufe scheitern dann (erfundener Schluessel, keine Kosten).
-# -UpdateScenarios: tests/mock_llm ist eingehaengt, der Stub liest scenarios.json pro Request frisch -> nichts zu tun.
+# -UpdateScenarios: tests/mock_llm ist eingehaengt, der Stub liest scenarios.json und scenarios_<teil>.json pro Request frisch -> nichts zu tun.
 #
 # Vorbedingung: laufender Verbund (.local/n8ntest_state.<container>.json). TEST_GOOGLE_API_KEY ist optional (nur fuer 3).
 # Exit-Code: 0 = ok; jeder Fehler wirft ($ErrorActionPreference = 'Stop') und bricht das Skript ab (Exit ungleich 0).
@@ -77,7 +77,7 @@ if ($GoogleKey) { $credId = Get-GeminiCredId }
 # --- Attrappe + Pruefung + Block (das Ziel steht seit der Installation) -----------------------------------------------
 $MockUrl = $script:TestStackMockSwitches.LIFEAGENTS_LLM_UPSTREAM
 $mockC   = "$($Target.Project)-mock-llm"
-if ($UpdateScenarios) { Write-Host "Die Szenarien sind in $mockC eingehaengt; der Stub liest scenarios.json pro Request frisch."; return }
+if ($UpdateScenarios) { Write-Host "Die Szenarien sind in $mockC eingehaengt; der Stub liest scenarios.json und scenarios_<teil>.json pro Request frisch."; return }
 if ($Down) {
     [void](Invoke-Native docker @('rm', '-fv', $mockC))
     # Die Transkription geht danach wieder an Google (mit TEST_GOOGLE_API_KEY, den die Installation schon hat).

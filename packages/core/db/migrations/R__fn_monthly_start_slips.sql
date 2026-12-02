@@ -1,11 +1,11 @@
 -- ============================================================
 -- fn_monthly_start_slips (IMMUTABLE HELPER) — rutscht dieser Monats-Rhythmus ab diesem Starttag auf den 28.?
---   Eingabe: p_interval (check_interval des Triggers), p_start (Tag, an dem der Rhythmus beginnt: first_check, sonst heute).
+--   Eingabe: p_interval (check_interval des Triggers), p_start (der ausdruecklich gewaehlte Starttag, first_check).
 --   Rueckgabe: true gdw p_interval einen Monatsanteil hat (1 month, 3 months, 1 year, auch '1 month 12 hours'; nicht
 --   '7 days' oder '30 days') UND der Tag von p_start nach dem 28. liegt; sonst false (auch NULL).
 --   Grund: agent.fn_next_check rechnet vom VORIGEN Lauf aus (p_prev + interval * k). Ein Start am 31.01. wird 28.02.,
---   danach 28.03.: der Monatstag bleibt dauerhaft der 28. Die Create-/Set-fns lehnen so einen Start als {ok:false}
---   ab, bevor eine Karte erscheint (agent.fn_create_monitor_trigger, agent.fn_set_monitor_trigger).
+--   danach 28.03.: der Monatstag bleibt dauerhaft der 28. fn_create_monitor_trigger lehnt so einen
+--   ausdruecklichen Start als {ok:false} ab, bevor eine Karte erscheint.
 --   Tests: tests/db/core/test_fn_create_monitor_trigger.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_monthly_start_slips(p_interval interval, p_start date)

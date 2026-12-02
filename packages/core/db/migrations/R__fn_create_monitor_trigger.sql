@@ -22,9 +22,9 @@
 --     max_jump_pct (nicht bei drawdown, CHECK monitor_triggers_drawdown_no_jump -> {ok:false}),
 --     check_interval (Text, z. B. '1 day'), action_note, probe_observation.
 --     first_check (optional, Datum oder relativ, Regel agent.fn_resolve_monitor_due; Tagesbeginn = erster Lauf und Anker des
---     Rhythmus; leer = sofort; Vergangenheit/unlesbar -> {ok:false}; fester Monatstag als "next 28th"). Ein Rhythmus in
---     ganzen Monaten mit Starttag (first_check, sonst heute) nach dem 28. -> {ok:false}: er rutschte dauerhaft auf den
---     28. (agent.fn_monthly_start_slips). Zahl-Felder als Text mit Punkt oder Komma
+--     Rhythmus; leer = sofort; Vergangenheit/unlesbar -> {ok:false}; fester Monatstag als "next 28th"). Ein Rhythmus mit
+--     Monatsanteil und ausdruecklichem first_check nach dem 28. -> {ok:false}: der Tag rutschte dauerhaft auf den
+--     28. (agent.fn_monthly_start_slips); ohne first_check keine Sperre. Zahl-Felder als Text mit Punkt oder Komma
 --     (agent.fn_parse_decimal_or_null); unlesbar -> {ok:false}.
 --     package (Lifecycle-Owner, Binding-fix, nie $fromAI; Default 'core'), chat_id (fuer die Kinder-Sicht-Pruefung).
 --   Rueckgabe (Post-State): {ok:true, trigger_id, status:'armed', next_check_at,
@@ -133,9 +133,9 @@ BEGIN
         END IF;
         v_first := (v_dchk->>'due_date')::date;
     END IF;
-    -- Monats-Rhythmus: ein Start am 29.-31. rutschte auf den 28. (fn_next_check rechnet vom vorigen Lauf aus). Ohne first_check
-    -- startet der Rhythmus heute, also zaehlt dieser Tag.
-    IF agent.fn_monthly_start_slips(v_interval, COALESCE(v_first, core.fn_today())) THEN
+    -- Ein ausdruecklich gewaehlter Starttag nach dem 28. laesst sich in einem Monats-Rhythmus nicht halten: fn_next_check rechnet
+    -- vom vorigen Lauf aus, der Tag rutscht auf den 28. Ohne first_check will niemand einen Tag halten (Start jetzt), daher keine Sperre.
+    IF agent.fn_monthly_start_slips(v_interval, v_first) THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'a monthly rhythm must start on a day between the 1st and 28th, otherwise the check day slips to the 28th - set first_check to such a date');
     END IF;

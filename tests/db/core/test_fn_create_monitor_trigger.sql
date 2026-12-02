@@ -383,8 +383,9 @@ END $$;
 
 ROLLBACK;
 
--- Monats-Rhythmus und Starttag: ein Start am 29.-31. rutscht fuer immer auf den 28. (fn_next_check rechnet vom
--- vorigen Lauf aus: 31.01. -> 28.02. -> 28.03.). Die fn lehnt ihn ab, bevor eine Karte erscheint.
+-- Monats-Rhythmus und ausdruecklicher Starttag: ein first_check am 29.-31. rutscht fuer immer auf den 28. (fn_next_check
+-- rechnet vom vorigen Lauf aus: 31.01. -> 28.02. -> 28.03.). Die fn lehnt ihn ab, bevor eine Karte erscheint; ohne first_check
+-- gibt es keine Sperre (Start jetzt, kein gewaehlter Tag).
 BEGIN;
 
 DO $$
@@ -403,7 +404,7 @@ BEGIN
   IF agent.fn_next_check('2027-02-28 00:00+00', interval '1 month', '2027-02-28 12:00+00')::date IS DISTINCT FROM '2027-03-28'::date THEN
     RAISE EXCEPTION 'FAIL [Rutschen 2: %]', agent.fn_next_check('2027-02-28 00:00+00', interval '1 month', '2027-02-28 12:00+00'); END IF;
 
-  -- Hilfs-fn: nur mit Monatsanteil, nur Starttag > 28
+  -- Hilfs-fn: nur mit Monatsanteil, nur Starttag > 28, NULL (kein first_check) nie
   IF NOT agent.fn_monthly_start_slips(interval '1 month', '2027-01-31') THEN RAISE EXCEPTION 'FAIL [slips 1 month, 31.]'; END IF;
   IF NOT agent.fn_monthly_start_slips(interval '3 months', '2027-03-29') THEN RAISE EXCEPTION 'FAIL [slips 3 months, 29.]'; END IF;
   IF NOT agent.fn_monthly_start_slips(interval '1 year', '2027-03-30') THEN RAISE EXCEPTION 'FAIL [slips 1 year = 12 months, 30.]'; END IF;
@@ -446,14 +447,10 @@ BEGIN
          'check_interval', '7 days', 'first_check', v_far::text));
   IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [woechentlich + Tag 30]: %', v; END IF;
 
-  -- (4) Ohne first_check startet der Rhythmus heute: an einem 29.-31. abgelehnt, sonst ok (beide Zweige gueltig)
+  -- (4) Ohne first_check will niemand einen Tag halten (Start jetzt): an jedem Kalendertag ok, auch an einem 29.-31.
   v := agent.fn_create_monitor_trigger(v_base || jsonb_build_object('label', '__t_mon_mnow__', 'check_interval', '1 month'));
-  IF extract(day FROM core.fn_today()) > 28 THEN
-    IF (v->>'ok')::boolean IS DISTINCT FROM false OR v->>'reason' NOT ILIKE '%monthly rhythm%' THEN
-      RAISE EXCEPTION 'FAIL [ohne first_check am %: erwartet abgelehnt]: %', core.fn_today(), v; END IF;
-  ELSE
-    IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [ohne first_check am %: erwartet ok]: %', core.fn_today(), v; END IF;
-  END IF;
+  IF (v->>'ok')::boolean IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'FAIL [ohne first_check am %: erwartet ok]: %', core.fn_today(), v; END IF;
 
   -- (7) Rueckgabe ohne neue Felder: Form unveraendert
   IF NOT (agent.fn_create_monitor_trigger(v_base || jsonb_build_object('label', '__t_mon_ret__', 'check_interval', '1 week'))

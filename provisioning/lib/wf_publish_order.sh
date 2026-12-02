@@ -23,5 +23,5 @@ _wf_publish_order() {
       print id
     }
     END { for (i = 1; i <= n; i++) visit(order[i]) }')" || out=''
-  if [ "$(printf '%s\n' "$out" | grep -c .)" -eq "$#" ]; then printf '%s\n' "$out"; else printf '%s\n' "$@"; fi
+  if [ "$(printf '%s\n' "$out" | grep -c .)" -eq "$(printf '%s\n' "$@" | awk '!seen[$0]++' | wc -l)" ]; then printf '%s\n' "$out"; else printf '%s\n' "$@"; fi
 }

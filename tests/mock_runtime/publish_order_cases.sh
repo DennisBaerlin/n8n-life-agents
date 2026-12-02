@@ -16,7 +16,7 @@
 PO="$W/po"; rm -rf "$PO"; mkdir -p "$PO"
 PO_REPO="$PO/repo"; mkdir -p "$PO_REPO/packages/core/workflows"
 
-# po_node <art> <ziel> <nr> — ein Knoten; art: v = {value} (Ressourcen-Auswahl), s = Text, e = Ausdruck (=...), d = ausgeschaltet,
+#   p = source parameter (nicht aus der Datenbank), b = source leer (zaehlt wie database), t = Agenten-Werkzeug (toolWorkflow, prueft n8n nicht)
 #   p = source parameter (nicht aus der Datenbank), t = Agenten-Werkzeug (toolWorkflow, prueft n8n nicht)
 po_node() {
   local kind="$1" ref="$2" n="$3" type='n8n-nodes-base.executeWorkflow' extra='' wid
@@ -25,10 +25,11 @@ po_node() {
     s) wid="\"$ref\"" ;;
     e) wid='{"__rl":true,"value":"={{ $json.workflow_id }}","mode":"id"}' ;;
     d) wid="\"$ref\""; extra=',"disabled":true' ;;
-    p) wid="\"$ref\""; extra=',"parameters":{"source":"parameter","workflowId":"'"$ref"'"}' ;;
+    p) extra=",\"parameters\":{\"source\":\"parameter\",\"workflowId\":\"$ref\"}" ;;
+    b) extra=",\"parameters\":{\"source\":\"\",\"workflowId\":\"$ref\"}" ;;
     t) wid="{\"__rl\":true,\"value\":\"$ref\",\"mode\":\"id\"}"; type='@n8n/n8n-nodes-langchain.toolWorkflow' ;;
   esac
-  if [ "$kind" = p ]; then printf '{"id":"n%s","name":"c%s","type":"%s"%s}' "$n" "$n" "$type" "$extra"
+  if [ "$kind" = p ] || [ "$kind" = b ]; then printf '{"id":"n%s","name":"c%s","type":"%s"%s}' "$n" "$n" "$type" "$extra"
   else printf '{"id":"n%s","name":"c%s","type":"%s","parameters":{"workflowId":%s}%s}' "$n" "$n" "$type" "$wid" "$extra"; fi
 }
 # po_wf <ordner> <id> <name> [art:ziel ...] — <id>-<name>.json mit je einem Aufruf-Knoten je Angabe
@@ -39,7 +40,7 @@ po_wf() {
 }
 # Die festen Unter-Workflow-Kennungen, die n8n beim Veroeffentlichen prueft (nur executeWorkflow, nicht ausgeschaltet, source leer
 # oder database, kein Ausdruck); eigener Ausdruck, damit der Test nicht denselben Fehler teilt wie wf_index_build.
-PO_REFS_JQ='.nodes[]? | select(.type == "n8n-nodes-base.executeWorkflow" and .disabled != true and (.parameters.source // "database") == "database")
+PO_REFS_JQ='.nodes[]? | select(.type == "n8n-nodes-base.executeWorkflow" and .disabled != true and ((.parameters.source // "") | . == "" or . == "database"))
   | (.parameters.workflowId.value? // .parameters.workflowId) | strings | select(startswith("=") | not)'
 # po_load <ziel-datei> <verzeichnis-glob> — "<id>\t<ziel,ziel>" je Workflow-Datei (ein jq-Lauf; Dateien mit _ vorn zaehlen nicht)
 po_load() {
@@ -80,11 +81,11 @@ eq PO.attrappe-aufruf-reihenfolge '0|5' "$(po_try c1Leaf b1Mid a1Top a2Top d1Fre
 
 # --- Index: Spalte 6 (subs) ---------------------------------------------------------------------------------------------------
 PO_IX="$PO/ix"; mkdir -p "$PO_IX/packages/core/workflows"
-po_wf "$PO_IX/packages/core/workflows" wfA core.a v:wfB s:wfC e:x d:wfD p:wfE t:wfF v:wfB
+po_wf "$PO_IX/packages/core/workflows" wfA core.a v:wfB s:wfC e:x d:wfD p:wfE t:wfF v:wfB b:wfG
 po_wf "$PO_IX/packages/core/workflows" wfB core.b
 printf '{"id":"wfZ","name":"core.skipped","nodes":[]}' > "$PO_IX/packages/core/workflows/_wfZ-core.skipped.json"
 po_ix() ( REPO_ROOT="$PO_IX"; unset WF_INDEX_FILE; wf_index_build | awk -F'\037' '{print $2 "|" $3 "|" $4 "|" $5 "|" $6}' )
-eq PO.index-spalten-und-subs $'core.a|wfA|0|0|wfB,wfC\ncore.b|wfB|0|0|' "$(po_ix)"
+eq PO.index-spalten-und-subs $'core.a|wfA|0|0|wfB,wfC,wfG\ncore.b|wfB|0|0|' "$(po_ix)"
 po_ix_ids() ( REPO_ROOT="$PO_IX"; unset WF_INDEX_FILE; _collect_workflow_name_ids | paste -sd, )
 eq PO.index-name-id-liste-unveraendert $'core.a	wfA,core.b	wfB' "$(po_ix_ids)"
 
@@ -106,6 +107,7 @@ PO_ROWS=(P=Q Q=P); eq PO.ordnung-schleife-endet-jede-kennung-einmal 'Q P' "$(po_
 PO_ROWS=(S=S); eq PO.ordnung-selbstaufruf 'S' "$(po_order S)"
 PO_ROWS=(I1= I2= I3=); eq PO.ordnung-ohne-kanten-bleibt-eingabe 'I3 I1 I2' "$(po_order I3 I1 I2)"
 PO_ROWS=(A=B B=); eq PO.ordnung-leere-eingabe-nichts '' "$(po_order)"
+PO_ROWS=(A=B B=); eq PO.ordnung-doppelte-kennung-bleibt-geordnet 'B A' "$(po_order A B A)"
 eq PO.ordnung-index-unlesbar-eingabe-bleibt 'A B' "$( wf_index_rows() { return 1; }; _wf_publish_order A B | paste -sd' ' )"
 
 # --- Aufrufer: deploy_workflows und activate_inactive_workflows -------------------------------------------------------------------
@@ -151,3 +153,30 @@ if [ "${PO_REAL_ALT%%|*}" -gt 0 ]; then pass PO.echter-baum-dateireihenfolge-wir
 PO_REAL_NEU="$(po_real ordnung)"
 eq PO.echter-baum-ohne-abgelehnten-versuch "0|${PO_REAL_NEU#*|}" "$PO_REAL_NEU"
 eq PO.echter-baum-alle-veroeffentlicht "$PO_REAL_N" "${PO_REAL_NEU#*|}"
+
+# Erstinstallation in Scopes wie provision.sh: erst `deploy_workflows core`, dann je Paket; Aufgerufene aus frueheren Scopes sind schon
+# veroeffentlicht. Der Scope folgt dem Namen (_wf_name_matches), nicht dem Verzeichnis. Haelt die Annahme, dass ein Core-Workflow keinen
+# Paket-Workflow aufruft (sonst lehnte n8n im Core-Durchgang ab).
+po_scopes() (   # -> "<abgelehnt>|<veroeffentlicht>"
+  po_reset
+  REPO_ROOT="$ROOT"; unset WF_INDEX_FILE; PO_REFSFILE="$PO/refs.real"; po_load "$PO_REFSFILE" "$ROOT/packages/*/workflows"
+  local rows mf pkg noncore; noncore="$(_wf_noncore_agents)"
+  rows="$(wf_index_build | awk -F'\037' '{n = split($1, p, "/"); print p[n] "\t" $2 "\t" $3}' | LC_ALL=C sort | cut -f2-)"
+  po_scope() {   # po_scope <agents-csv|-> — die Workflows dieses Scopes (- = Core: keinem Paket gehoerig), geordnet veroeffentlichen
+    local ids='' nm i
+    while IFS=$'\t' read -r nm i; do
+      if [ "$1" = - ]; then _wf_name_matches "$nm" "$noncore" || ids="$ids $i"
+      else _wf_name_matches "$nm" "$1" && ids="$ids $i"; fi
+    done <<< "$rows"
+    # shellcheck disable=SC2086  # Kennungen sind [A-Za-z0-9], Wort-Splitting gewollt
+    for i in $(_wf_publish_order $ids); do po_publish publish "$i" || true; done
+  }
+  po_scope -
+  for mf in "$ROOT"/packages/*/manifest.json; do
+    pkg="$(jq -r '.name // empty' "$mf")"; { [ -n "$pkg" ] && [ "$pkg" != core ]; } || continue
+    po_scope "$(_wf_pkg_agents "$pkg")"
+  done
+  printf '%s|%s' "$(po_n rejected)" "$(po_n pub)"
+)
+PO_SCOPES="$(po_scopes)"
+eq PO.echter-baum-in-scopes-ohne-abgelehnten-versuch "0|$PO_REAL_N" "$PO_SCOPES"

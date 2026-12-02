@@ -965,7 +965,7 @@ wf_index_build() {
   [ "${#files[@]}" -gt 0 ] || return 0
   jq -r '[input_filename, (.name // "" | tostring), (.id // "" | tostring), (if any(.nodes[]?; .type == "n8n-nodes-base.telegramTrigger")
           then "1" else "0" end), (if any(..; . == "__APP_PATH__") then "1" else "0" end),
-          ([.nodes[]? | select(.type == "n8n-nodes-base.executeWorkflow" and .disabled != true and (.parameters.source // "database") == "database")
+          ([.nodes[]? | select(.type == "n8n-nodes-base.executeWorkflow" and .disabled != true and ((.parameters.source // "") | . == "" or . == "database"))
             | (.parameters.workflowId | if type == "object" then .value else . end)
             | select(type == "string" and length > 0 and (startswith("=") | not))] | unique | join(","))] | join("\u001f")' "${files[@]}"
 }

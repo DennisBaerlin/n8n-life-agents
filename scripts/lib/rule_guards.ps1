@@ -9,7 +9,7 @@
 #                 je einen abgeschlossenen Lauf von ci, free-gates und genericity mit success (Handstart mit Auswahl zaehlt nicht),
 #                 sonst Owner-Vermerk merge-ungeprueft fuer genau diesen Commit. GitHub nicht erreichbar -> gesperrt. Schon in
 #                 HEAD enthaltene Staende und Ziele ausser integ/* (main: main_push_guard) bleiben frei.
-#   R6 Gates:     --no-verify (commit/push/merge/am/rebase), git commit -n, -c core.hooksPath=..., SKIP=<hook> vor commit/push
+#   R6 Gates:     --no-verify (commit/push/merge/pull/am/rebase), git commit -n, -c core.hooksPath=..., SKIP=<hook> vor commit/push/merge/pull
 #                 -> immer gesperrt.
 #   R12a Push:    Unter-Session (CLAUDE_CODE_HOST_SESSION_ID ungleich Zeile 1 von .claude/lead_session.txt) pusht nie
 #                 (git push, push_branch.ps1). Ohne Leitungs-Datei oder Kennung offen: dann laeuft kein Sprint mit Unter-Sessions.
@@ -110,15 +110,16 @@ function Get-GitCalls([string]$Command) {
 
 function Test-NoVerifyRule([string]$Command) {
     $calls = @(Get-GitCalls $Command)
-    # prek/pre-commit lassen per SKIP=<hook-id> einzelne Pruefungen aus (bash-Praefix oder $env:SKIP vor dem git-Aufruf).
-    if (@($calls | Where-Object { $_.Sub -in @('commit', 'push') }).Count -and $Command -match '(^|[\s;&|(])(SKIP=|\$env:SKIP\s*=)') {
-        return 'GATE-SPERRE: SKIP=<hook> laesst Commit-/Push-Pruefungen aus. Ein rotes Gate wird gefixt, nicht umgangen (Owner-Charta: Grenzen nie aufweichen).'
+    # prek/pre-commit lassen per SKIP=<hook-id> einzelne Pruefungen aus (bash-Praefix oder $env:SKIP vor dem git-Aufruf); merge und
+    # pull loesen pre-merge-commit aus.
+    if (@($calls | Where-Object { $_.Sub -in @('commit', 'push', 'merge', 'pull') }).Count -and $Command -match '(^|[\s;&|(])(SKIP=|\$env:SKIP\s*=)') {
+        return 'GATE-SPERRE: SKIP=<hook> laesst Commit-, Merge- und Push-Pruefungen aus. Ein rotes Gate wird gefixt, nicht umgangen (Owner-Charta: Grenzen nie aufweichen).'
     }
     foreach ($g in $calls) {
         if (@($g.Config | Where-Object { $_ -match '^core\.hooksPath=' }).Count) {
             return 'GATE-SPERRE: git -c core.hooksPath=... schaltet die Commit-/Push-Pruefungen ab. Ein rotes Gate wird gefixt, nicht umgangen (Owner-Charta: Grenzen nie aufweichen).'
         }
-        if ($g.Sub -notin @('commit', 'push', 'merge', 'am', 'rebase', 'cherry-pick', 'revert')) { continue }
+        if ($g.Sub -notin @('commit', 'push', 'merge', 'pull', 'am', 'rebase', 'cherry-pick', 'revert')) { continue }
         $skip = $false; $valueNext = $false
         foreach ($a in $g.Args) {
             if ($valueNext) { $valueNext = $false; continue }

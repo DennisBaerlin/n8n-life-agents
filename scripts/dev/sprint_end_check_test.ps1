@@ -247,6 +247,15 @@ try {
     Invoke-SandboxGit @('checkout', '-q', 'main')
     $br = @(Get-SprintEndBranches $sandbox $false)
     Assert-That 'lokale Zweige: Commits ausserhalb von main gezaehlt, ganz in main = 0, main fehlt' ((($br | Where-Object Name -eq 'feat/eigene').Plus -eq 1) -and (($br | Where-Object Name -eq 'feat/ganz-in-main').Plus -eq 0) -and -not ($br | Where-Object Name -eq 'main'))
+    $bare = "$sandbox-origin.git"
+    Invoke-SandboxGit @('init', '-q', '--bare', $bare); Invoke-SandboxGit @('remote', 'add', 'origin', $bare); Invoke-SandboxGit @('push', '-q', 'origin', 'main')
+    $rem = Get-SprintEndRemote $sandbox $true
+    Assert-That 'GitHub nur mit main: leere Liste, nicht "nicht lesbar"' ($null -ne $rem -and @($rem).Count -eq 0)
+    Invoke-SandboxGit @('push', '-q', 'origin', 'feat/eigene')
+    $rem = Get-SprintEndRemote $sandbox $true
+    Assert-That 'GitHub mit einem Zweig: eine Zeile mit eigenem Commit' (@($rem).Count -eq 1 -and @($rem)[0].Name -eq 'feat/eigene' -and @($rem)[0].Plus -eq 1)
+    Invoke-SandboxGit @('remote', 'set-url', 'origin', "$bare-fehlt")
+    Assert-That 'GitHub nicht erreichbar: $null' ($null -eq (Get-SprintEndRemote $sandbox $true))
     $wt = Join-Path $sandbox '.claude\worktrees\w1'
     Invoke-SandboxGit @('worktree', 'add', '-q', '-b', 'feat/wt', $wt, 'main')
     $all = @(Get-SprintEndAllWorktrees $sandbox)
@@ -261,7 +270,7 @@ try {
     Assert-That 'Basis ohne Vorgaenger-Zeile: kein Archiv, keine Archivzeit' (-not $b.ArchStandText -and -not $b.ArchiveTime)
 } finally {
     git -C $sandbox worktree prune 2>$null
-    Remove-Item $sandbox -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item $sandbox, "$sandbox-origin.git" -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 if ($failed -eq 0) { Write-Host 'sprint_end_check_test: alle Faelle gruen' -ForegroundColor Green } else { Write-Host "sprint_end_check_test: $failed Fehler" -ForegroundColor Red }

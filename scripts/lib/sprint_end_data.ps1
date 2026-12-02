@@ -111,6 +111,12 @@ function Get-SprintEndBranches([string]$Root, [bool]$Remote) {
         })
 }
 
+# GitHub-Zweige; $null = Abruf gescheitert. Das Komma haelt eine leere Liste (GitHub nur mit main) als Liste, sonst wird sie zu $null.
+function Get-SprintEndRemote([string]$Root, [bool]$Fetch) {
+    if ($Fetch -and (Invoke-SprintEndGit $Root @('fetch', '--prune', '--quiet', 'origin')).Code -ne 0) { return $null }
+    return , @(Get-SprintEndBranches $Root $true)
+}
+
 function Get-SprintEndDocker([string]$Root, [object[]]$AllWorktrees, [object[]]$Tags) {
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try {
@@ -168,9 +174,7 @@ function Get-SprintEndData([string]$MainRoot, [string]$LeadId, [string]$SelfId, 
     $all = @(Get-SprintEndAllWorktrees $MainRoot)
     $d.Worktrees = @($all | Where-Object { $_.Path -like ($MainRoot.Replace('\', '/').TrimEnd('/') + '/.claude/worktrees/*') })
     $d.Local = @(Get-SprintEndBranches $MainRoot $false)
-    $fetched = $true
-    if ($Fetch) { $fetched = ((Invoke-SprintEndGit $MainRoot @('fetch', '--prune', '--quiet', 'origin')).Code -eq 0) }
-    $d.Remote = if ($fetched) { @(Get-SprintEndBranches $MainRoot $true) } else { $null }
+    $d.Remote = Get-SprintEndRemote $MainRoot $Fetch
     $d.Docker = Get-SprintEndDocker $MainRoot $all $d.Tags
     $befund = Read-SprintEndText (Join-Path $MainRoot '.local\befund-eingang.md')
     $d.BefundErledigt = @([regex]::Matches($befund, '(?m)\|\s*erledigt\b[^|]*\|\s*$')).Count

@@ -214,6 +214,13 @@ ALTER TABLE agent.monitor_triggers ADD  CONSTRAINT monitor_triggers_package_chk 
 -- im Fenster nachgereicht (dann NULL).
 ALTER TABLE agent.monitor_triggers ADD COLUMN IF NOT EXISTS problem_pending_at timestamptz;
 ALTER TABLE agent.monitor_triggers ADD COLUMN IF NOT EXISTS retired_by_plan_at timestamptz;
+
+-- Anker-Tag eines Rhythmus in reinen Monaten: der gewuenschte Monatstag ("am 31." = Monatsende), den agent.fn_next_check haelt, statt vom
+-- vorigen (geklemmten) Slot auf den 28. zu rutschen. Eigener Fakt, nicht ableitbar: next_check_at ist schon der geklemmte Slot. NULL = kein Anker
+-- (Termin-Trigger, Rhythmen in Tagen/Stunden, Bestand): fn_next_check rechnet dann wie bisher.
+ALTER TABLE agent.monitor_triggers ADD COLUMN IF NOT EXISTS anchor_day smallint;
+ALTER TABLE agent.monitor_triggers DROP CONSTRAINT IF EXISTS monitor_triggers_anchor_day_chk;
+ALTER TABLE agent.monitor_triggers ADD  CONSTRAINT monitor_triggers_anchor_day_chk CHECK (anchor_day IS NULL OR anchor_day BETWEEN 1 AND 31);
 COMMENT ON COLUMN agent.monitor_triggers.retired_by_plan_at IS 'Provenienz (Ausnahme c): vom Plan-Durchlauf abgeschaltet, core.fn_plan_sync darf ihn wieder scharf stellen; jede Statusaenderung ueber fn_set_monitor_trigger loescht den Stempel';
 
 CREATE OR REPLACE FUNCTION agent.trg_monitor_triggers_protect_fn()

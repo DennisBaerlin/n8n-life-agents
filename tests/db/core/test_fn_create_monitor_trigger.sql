@@ -383,80 +383,59 @@ END $$;
 
 ROLLBACK;
 
--- Monats-Rhythmus und ausdruecklicher Starttag: ein first_check am 29.-31. rutscht fuer immer auf den 28. (fn_next_check
--- rechnet vom vorigen Lauf aus: 31.01. -> 28.02. -> 28.03.). Die fn lehnt ihn ab, bevor eine Karte erscheint; ohne first_check
--- gibt es keine Sperre (Start jetzt, kein gewaehlter Tag).
+-- Anker-Tag eines Monats-Rhythmus (agent.monitor_triggers.anchor_day): der gewuenschte Tag, nicht der geklemmte Starttag; nur
+-- reine Monats-Rhythmen und nicht fuer Termin-Trigger. Wie die Slots weiterlaufen, prueft test_fn_next_check.
 BEGIN;
 
 DO $$
 DECLARE
   v        jsonb;
-  v_day    date := core.fn_resolve_date('next 28th');
-  v_next   timestamptz;
   v_base   jsonb := jsonb_build_object('domain', '__t_mon__', 'trigger_type', 'recurring_info',
-                      'acquisition_method', 'none', 'action_note', 'Sparrate pruefen');
-  v_far    date;
-  v_cnt    int;
+                      'acquisition_method', 'none', 'action_note', 'Miete pruefen');
+  v_anchor int;
+  v_next   timestamptz;
+  v_far    date := make_date(extract(year FROM core.fn_today())::int + 1, 3, 30);
 BEGIN
-  -- Rutschen als dokumentierter Ist-Zustand: derselbe Anker, zwei Monatsschritte
-  IF agent.fn_next_check('2027-01-31 00:00+00', interval '1 month', '2027-01-31 12:00+00')::date IS DISTINCT FROM '2027-02-28'::date THEN
-    RAISE EXCEPTION 'FAIL [Rutschen 1: %]', agent.fn_next_check('2027-01-31 00:00+00', interval '1 month', '2027-01-31 12:00+00'); END IF;
-  IF agent.fn_next_check('2027-02-28 00:00+00', interval '1 month', '2027-02-28 12:00+00')::date IS DISTINCT FROM '2027-03-28'::date THEN
-    RAISE EXCEPTION 'FAIL [Rutschen 2: %]', agent.fn_next_check('2027-02-28 00:00+00', interval '1 month', '2027-02-28 12:00+00'); END IF;
+  -- "am 31." ("next 31st"): Anker 31, auch wenn der erste Termin geklemmt ist (kurzer Monat) -- an jedem Kalendertag
+  v := agent.fn_create_monitor_trigger(v_base || jsonb_build_object('label', '__t_mon_a31__', 'check_interval', '1 month', 'first_check', 'next 31st'));
+  IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [next 31st]: %', v; END IF;
+  SELECT anchor_day, next_check_at INTO v_anchor, v_next FROM agent.monitor_triggers WHERE id = (v->>'trigger_id')::int;
+  IF v_anchor IS DISTINCT FROM 31 THEN RAISE EXCEPTION 'FAIL [Anker 31 aus next 31st]: %', v_anchor; END IF;
+  IF (v_next AT TIME ZONE current_setting('TimeZone'))::date IS DISTINCT FROM core.fn_resolve_date('next 31st') THEN
+    RAISE EXCEPTION 'FAIL [erster Termin next 31st]: %', v_next; END IF;
 
-  -- Hilfs-fn: nur mit Monatsanteil, nur Starttag > 28, NULL (kein first_check) nie
-  IF NOT agent.fn_monthly_start_slips(interval '1 month', '2027-01-31') THEN RAISE EXCEPTION 'FAIL [slips 1 month, 31.]'; END IF;
-  IF NOT agent.fn_monthly_start_slips(interval '3 months', '2027-03-29') THEN RAISE EXCEPTION 'FAIL [slips 3 months, 29.]'; END IF;
-  IF NOT agent.fn_monthly_start_slips(interval '1 year', '2027-03-30') THEN RAISE EXCEPTION 'FAIL [slips 1 year = 12 months, 30.]'; END IF;
-  IF agent.fn_monthly_start_slips(interval '1 month', '2027-01-28') THEN RAISE EXCEPTION 'FAIL [28. rutscht nicht]'; END IF;
-  IF agent.fn_monthly_start_slips(interval '1 month', '2027-01-01') THEN RAISE EXCEPTION 'FAIL [1. rutscht nicht]'; END IF;
-  IF agent.fn_monthly_start_slips(interval '7 days', '2027-01-31') THEN RAISE EXCEPTION 'FAIL [woechentlich betrifft es nicht]'; END IF;
-  IF agent.fn_monthly_start_slips(interval '30 days', '2027-01-31') THEN RAISE EXCEPTION 'FAIL [30 Tage sind keine Monate]'; END IF;
-  IF NOT agent.fn_monthly_start_slips(interval '1 month 12 hours', '2027-01-31') THEN RAISE EXCEPTION 'FAIL [Monatsanteil mit Rest rutscht ebenfalls]'; END IF;
-  IF NOT agent.fn_monthly_start_slips(interval '1 month 5 days', '2027-01-31') THEN RAISE EXCEPTION 'FAIL [Monat + Tage rutscht ebenfalls]'; END IF;
-  IF agent.fn_monthly_start_slips(interval '1 month', NULL) THEN RAISE EXCEPTION 'FAIL [NULL-Start]'; END IF;
+  -- "next 28th" -> 28; ein ISO-Datum an einem 30. -> 30
+  v := agent.fn_create_monitor_trigger(v_base || jsonb_build_object('label', '__t_mon_a28__', 'check_interval', '1 month', 'first_check', 'next 28th'));
+  IF (SELECT anchor_day FROM agent.monitor_triggers WHERE id = (v->>'trigger_id')::int) IS DISTINCT FROM 28 THEN RAISE EXCEPTION 'FAIL [Anker 28]'; END IF;
+  v := agent.fn_create_monitor_trigger(v_base || jsonb_build_object('label', '__t_mon_a30__', 'check_interval', '1 month', 'first_check', v_far::text));
+  IF (SELECT anchor_day FROM agent.monitor_triggers WHERE id = (v->>'trigger_id')::int) IS DISTINCT FROM 30 THEN RAISE EXCEPTION 'FAIL [Anker 30 aus ISO-Datum]'; END IF;
 
-  -- (1) Start am 28. per fester Form: ok, naechster Lauf am 28., bleibt nach dem Advance der 28.
-  v := agent.fn_create_monitor_trigger(v_base || jsonb_build_object('label', '__t_mon_m28__',
-         'check_interval', '1 month', 'first_check', 'next 28th'));
-  IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [1 month + next 28th]: %', v; END IF;
-  SELECT next_check_at INTO v_next FROM agent.monitor_triggers WHERE id = (v->>'trigger_id')::int;
-  IF (v_next AT TIME ZONE current_setting('TimeZone'))::date IS DISTINCT FROM v_day THEN
-    RAISE EXCEPTION 'FAIL [Start am 28.]: next_check_at=% erwartet %', v_next, v_day; END IF;
-  v_next := agent.fn_next_check(v_next, interval '1 month', v_next + interval '1 hour');
-  IF extract(day FROM (v_next AT TIME ZONE current_setting('TimeZone'))) <> 28 THEN
-    RAISE EXCEPTION 'FAIL [Anker bleibt der 28.]: %', v_next; END IF;
+  -- ohne first_check startet der Rhythmus heute: Anker = Tag von heute (auch ein 29.-31. wird angenommen, nichts wird abgelehnt)
+  v := agent.fn_create_monitor_trigger(v_base || jsonb_build_object('label', '__t_mon_anow__', 'check_interval', '1 month'));
+  IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [ohne first_check am %]: %', core.fn_today(), v; END IF;
+  IF (SELECT anchor_day FROM agent.monitor_triggers WHERE id = (v->>'trigger_id')::int) IS DISTINCT FROM extract(day FROM core.fn_today())::int THEN
+    RAISE EXCEPTION 'FAIL [Anker = heute]'; END IF;
 
-  -- (3) Start an einem kuenftigen ISO-Datum mit Tag 30: abgelehnt, mit Grund, nichts geschrieben
-  v_far := make_date(extract(year FROM core.fn_today())::int + 1, 3, 30);
-  v := agent.fn_create_monitor_trigger(v_base || jsonb_build_object('label', '__t_mon_m30__',
-         'check_interval', '1 month', 'first_check', v_far::text));
-  IF (v->>'ok')::boolean IS DISTINCT FROM false OR v->>'reason' NOT ILIKE '%monthly rhythm%1st and 28th%slips%' THEN
-    RAISE EXCEPTION 'FAIL [Start am 30.]: %', v; END IF;
-  SELECT count(*) INTO v_cnt FROM agent.monitor_triggers WHERE label = '__t_mon_m30__';
-  IF v_cnt <> 0 THEN RAISE EXCEPTION 'FAIL [Start am 30. wurde geschrieben]'; END IF;
+  -- Quartal ja; Tage, Mischform und Termin-Trigger nein (Anker NULL)
+  v := agent.fn_create_monitor_trigger(v_base || jsonb_build_object('label', '__t_mon_aq__', 'check_interval', '3 months', 'first_check', 'next 31st'));
+  IF (SELECT anchor_day FROM agent.monitor_triggers WHERE id = (v->>'trigger_id')::int) IS DISTINCT FROM 31 THEN RAISE EXCEPTION 'FAIL [Anker bei 3 months]'; END IF;
+  v := agent.fn_create_monitor_trigger(v_base || jsonb_build_object('label', '__t_mon_aw__', 'check_interval', '7 days', 'first_check', 'next 31st'));
+  IF (SELECT anchor_day FROM agent.monitor_triggers WHERE id = (v->>'trigger_id')::int) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [kein Anker bei 7 days]'; END IF;
+  v := agent.fn_create_monitor_trigger(v_base || jsonb_build_object('label', '__t_mon_am__', 'check_interval', '1 month 5 days', 'first_check', 'next 31st'));
+  IF (SELECT anchor_day FROM agent.monitor_triggers WHERE id = (v->>'trigger_id')::int) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [kein Anker bei Monat + Tage]'; END IF;
+  v := agent.fn_create_monitor_trigger(jsonb_build_object('domain', '__t_mon__', 'label', '__t_mon_ad__', 'trigger_type', 'date',
+         'due_date', (core.fn_today() + 40)::text, 'check_interval', '1 month', 'action_note', 'x'));
+  IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [Termin mit 1 month]: %', v; END IF;
+  IF (SELECT anchor_day FROM agent.monitor_triggers WHERE id = (v->>'trigger_id')::int) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [kein Anker beim Termin-Trigger]'; END IF;
 
-  -- (5) Quartals-Rhythmus, Tag 31: ebenso abgelehnt
-  v := agent.fn_create_monitor_trigger(v_base || jsonb_build_object('label', '__t_mon_q31__',
-         'check_interval', '3 months', 'first_check', make_date(extract(year FROM core.fn_today())::int + 1, 5, 31)::text));
-  IF (v->>'ok')::boolean IS DISTINCT FROM false OR v->>'reason' NOT ILIKE '%monthly rhythm%' THEN
-    RAISE EXCEPTION 'FAIL [3 months + Tag 31]: %', v; END IF;
+  -- DB-Gesetz: der Anker liegt zwischen 1 und 31
+  BEGIN
+    UPDATE agent.monitor_triggers SET anchor_day = 32 WHERE label = '__t_mon_a31__';
+    RAISE EXCEPTION 'FAIL [CHECK anchor_day fehlt]';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
 
-  -- (6) Woechentlich mit Starttag 30.: nicht betroffen
-  v := agent.fn_create_monitor_trigger(v_base || jsonb_build_object('label', '__t_mon_w30__',
-         'check_interval', '7 days', 'first_check', v_far::text));
-  IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [woechentlich + Tag 30]: %', v; END IF;
-
-  -- (4) Ohne first_check will niemand einen Tag halten (Start jetzt): an jedem Kalendertag ok, auch an einem 29.-31.
-  v := agent.fn_create_monitor_trigger(v_base || jsonb_build_object('label', '__t_mon_mnow__', 'check_interval', '1 month'));
-  IF (v->>'ok')::boolean IS DISTINCT FROM true THEN
-    RAISE EXCEPTION 'FAIL [ohne first_check am %: erwartet ok]: %', core.fn_today(), v; END IF;
-
-  -- (7) Rueckgabe ohne neue Felder: Form unveraendert
-  IF NOT (agent.fn_create_monitor_trigger(v_base || jsonb_build_object('label', '__t_mon_ret__', 'check_interval', '1 week'))
-          ?& ARRAY['ok', 'trigger_id', 'status', 'next_check_at']) THEN RAISE EXCEPTION 'FAIL [Rueckgabeform]'; END IF;
-
-  RAISE NOTICE 'PASS create [Monats-Rhythmus: Start 1.-28. ok, 29.-31. abgelehnt, Anker bleibt, andere Rhythmen frei]';
+  RAISE NOTICE 'PASS create [Anker-Tag: gewuenschter Tag, nur reine Monats-Rhythmen, nicht bei Terminen]';
 END $$;
 
 ROLLBACK;

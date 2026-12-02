@@ -22,9 +22,9 @@
 --     max_jump_pct (nicht bei drawdown, CHECK monitor_triggers_drawdown_no_jump -> {ok:false}),
 --     check_interval (Text, z. B. '1 day'), action_note, probe_observation.
 --     first_check (optional, Datum oder relativ, Regel agent.fn_resolve_monitor_due; Tagesbeginn = erster Lauf und Anker des
---     Rhythmus; leer = sofort; Vergangenheit/unlesbar -> {ok:false}; fester Monatstag als "next 28th"). Ein Rhythmus mit
---     Monatsanteil und ausdruecklichem first_check nach dem 28. -> {ok:false}: der Tag rutschte dauerhaft auf den
---     28. (agent.fn_monthly_start_slips); ohne first_check keine Sperre. Zahl-Felder als Text mit Punkt oder Komma
+--     Rhythmus; leer = sofort; Vergangenheit/unlesbar -> {ok:false}; fester Monatstag als "next 28th"). Ein Rhythmus in
+--     reinen Monaten (ausser Termin-Triggern) bekommt den Anker-Tag anchor_day (der Tag von "next 31st", sonst des Starts): fn_next_check
+--     haelt ihn, ein 31. wird in kurzen Monaten zum Monatsende und kehrt zurueck. Zahl-Felder als Text mit Punkt oder Komma
 --     (agent.fn_parse_decimal_or_null); unlesbar -> {ok:false}.
 --     package (Lifecycle-Owner, Binding-fix, nie $fromAI; Default 'core'), chat_id (fuer die Kinder-Sicht-Pruefung).
 --   Rueckgabe (Post-State): {ok:true, trigger_id, status:'armed', next_check_at,
@@ -79,6 +79,7 @@ DECLARE
     v_armed    INT;
     v_key      TEXT;
     v_first    DATE;
+    v_anchor   INT;
 BEGIN
     -- Kinder-Sicht: eine bekannte Person ohne Haushalts-Sicht (Kind) legt keine Erinnerung auf Haushaltswerte an,
     -- aendert oder loescht keine; ohne chat_id (Cron, Systempfad) unveraendert. Vor jedem Probelauf und Write.
@@ -133,11 +134,11 @@ BEGIN
         END IF;
         v_first := (v_dchk->>'due_date')::date;
     END IF;
-    -- Ein ausdruecklich gewaehlter Starttag nach dem 28. laesst sich in einem Monats-Rhythmus nicht halten: fn_next_check rechnet
-    -- vom vorigen Lauf aus, der Tag rutscht auf den 28. Ohne first_check will niemand einen Tag halten (Start jetzt), daher keine Sperre.
-    IF agent.fn_monthly_start_slips(v_interval, v_first) THEN
-        RETURN jsonb_build_object('ok', false,
-            'reason', 'a monthly rhythm must start on a day between the 1st and 28th, otherwise the check day slips to the 28th - set first_check to such a date');
+    -- Anker-Tag eines Rhythmus in reinen Monaten (Termin-Trigger ausgenommen: ihr Slot wird auf Frist/Warnbeginn gekappt): der gewuenschte
+    -- Tag, bei "next 31st" die 31 und nicht der geklemmte erste Termin, sonst der Tag des Starts (ohne first_check: heute).
+    IF agent.fn_interval_months(v_interval) IS NOT NULL AND v_type <> 'date' THEN
+        v_anchor := COALESCE((regexp_match(lower(COALESCE(p->>'first_check', '')), '^\s*next\s+(\d{1,2})(?:st|nd|rd|th)\s*$'))[1]::int,
+                             extract(day FROM COALESCE(v_first, core.fn_today()))::int);
     END IF;
 
     -- Beschaffungs-Spec je Methode validieren + bauen
@@ -280,14 +281,14 @@ BEGIN
              comparator, threshold_value, drawdown_pct, reference_value,
              due_date, warn_days_before, expected_unit,
              min_plausible, max_plausible, max_jump_pct,
-             check_interval, action_note, next_check_at)
+             check_interval, action_note, next_check_at, anchor_day)
         VALUES
             (v_domain, v_pkg, v_label, v_type, v_method, v_spec,
              v_cmp, v_thr, v_dd, v_ref,
              v_due, v_warn, v_unit,
              v_min, v_max, v_jump,
              v_interval, NULLIF(trim(COALESCE(p->>'action_note', '')), ''),
-             COALESCE(v_first::timestamptz, now()))
+             COALESCE(v_first::timestamptz, now()), v_anchor)
         RETURNING id, next_check_at, check_interval::text
         INTO v_id, v_next, v_norm_int;
     EXCEPTION

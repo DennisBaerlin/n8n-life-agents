@@ -94,3 +94,115 @@ BEGIN
 END $$;
 
 ROLLBACK;
+
+-- Anker-Tag: ein Monats-Rhythmus haelt seinen Tag (31. -> Monatsende -> wieder 31.) statt dauerhaft auf den 28. zu rutschen;
+-- ohne Anker (oder bei Nicht-Monats-Rhythmen) bleibt es beim bisherigen Verhalten. Monats-Arithmetik -> feste Zeitzone.
+BEGIN;
+
+DO $$
+DECLARE
+  v_next TIMESTAMPTZ;
+BEGIN
+  PERFORM set_config('TimeZone', 'UTC', true);
+
+  -- Anker 31: 31.01. -> 28.02. -> 31.03. -> 30.04. -> 31.05.
+  v_next := agent.fn_next_check('2027-01-31 09:00+00'::timestamptz, INTERVAL '1 month', '2027-01-31 10:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM '2027-02-28 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 31: Februar]: %', v_next; END IF;
+  v_next := agent.fn_next_check(v_next, INTERVAL '1 month', '2027-02-28 10:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM '2027-03-31 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 31: zurueck auf den 31.]: %', v_next; END IF;
+  v_next := agent.fn_next_check(v_next, INTERVAL '1 month', '2027-03-31 10:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM '2027-04-30 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 31: April]: %', v_next; END IF;
+  v_next := agent.fn_next_check(v_next, INTERVAL '1 month', '2027-04-30 10:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM '2027-05-31 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 31: Mai]: %', v_next; END IF;
+
+  -- Schaltjahr: Anker 30 im Februar 2028 -> 29.02.
+  v_next := agent.fn_next_check('2028-01-30 09:00+00'::timestamptz, INTERVAL '1 month', '2028-01-30 10:00+00'::timestamptz, 30);
+  IF v_next IS DISTINCT FROM '2028-02-29 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 30: Schaltjahr]: %', v_next; END IF;
+
+  -- Anker 15 aendert nichts am gewohnten Rhythmus; Uhrzeit bleibt
+  v_next := agent.fn_next_check('2027-01-15 08:30+00'::timestamptz, INTERVAL '1 month', '2027-01-15 09:00+00'::timestamptz, 15);
+  IF v_next IS DISTINCT FROM '2027-02-15 08:30+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 15]: %', v_next; END IF;
+
+  -- Quartal und Jahr: Anker bleibt (3 months: 31.01. -> 30.04. -> 31.07.)
+  v_next := agent.fn_next_check('2027-01-31 09:00+00'::timestamptz, INTERVAL '3 months', '2027-01-31 10:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM '2027-04-30 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 31, 3 Monate]: %', v_next; END IF;
+  v_next := agent.fn_next_check(v_next, INTERVAL '3 months', '2027-04-30 10:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM '2027-07-31 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 31, 3 Monate zurueck]: %', v_next; END IF;
+  v_next := agent.fn_next_check('2028-02-29 09:00+00'::timestamptz, INTERVAL '1 year', '2028-02-29 10:00+00'::timestamptz, 29);
+  IF v_next IS DISTINCT FROM '2029-02-28 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 29, 1 Jahr]: %', v_next; END IF;
+
+  -- Catch-up nach Pause: Slots werden uebersprungen, der naechste liegt strikt nach now und am Anker-Tag
+  v_next := agent.fn_next_check('2027-01-31 09:00+00'::timestamptz, INTERVAL '1 month', '2027-04-15 12:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM '2027-04-30 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 31: Catch-up]: %', v_next; END IF;
+  -- now exakt auf einem Slot -> strikt der naechste
+  v_next := agent.fn_next_check('2027-01-31 09:00+00'::timestamptz, INTERVAL '1 month', '2027-02-28 09:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM '2027-03-31 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 31: exakter Slot]: %', v_next; END IF;
+
+  -- ohne Anker unveraendert (rutscht wie bisher); Nicht-Monats-Rhythmus mit Anker ebenso
+  v_next := agent.fn_next_check('2027-02-28 09:00+00'::timestamptz, INTERVAL '1 month', '2027-02-28 10:00+00'::timestamptz);
+  IF v_next IS DISTINCT FROM '2027-03-28 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [ohne Anker]: %', v_next; END IF;
+  v_next := agent.fn_next_check('2027-06-01 09:00+00'::timestamptz, INTERVAL '7 days', '2027-06-01 10:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM '2027-06-08 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Wochen-Rhythmus mit Anker]: %', v_next; END IF;
+  v_next := agent.fn_next_check('2027-01-31 09:00+00'::timestamptz, INTERVAL '1 month 5 days', '2027-01-31 10:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM ('2027-01-31 09:00+00'::timestamptz + INTERVAL '1 month 5 days') THEN RAISE EXCEPTION 'FAIL [Monat+Tage mit Anker bleibt alt]: %', v_next; END IF;
+
+  RAISE NOTICE 'PASS fn_next_check [Anker-Tag: Monatsende und zurueck, Schaltjahr, Quartal/Jahr, Catch-up, ohne Anker alt]';
+END $$;
+
+ROLLBACK;
+
+-- Anker-Tag: ein Monats-Rhythmus haelt seinen Tag (31. -> Monatsende -> wieder 31.) statt dauerhaft auf den 28. zu rutschen;
+-- ohne Anker (oder bei Nicht-Monats-Rhythmen) bleibt es beim bisherigen Verhalten. Monats-Arithmetik -> feste Zeitzone.
+BEGIN;
+
+DO $$
+DECLARE
+  v_next TIMESTAMPTZ;
+BEGIN
+  PERFORM set_config('TimeZone', 'UTC', true);
+
+  -- Anker 31: 31.01. -> 28.02. -> 31.03. -> 30.04. -> 31.05.
+  v_next := agent.fn_next_check('2027-01-31 09:00+00'::timestamptz, INTERVAL '1 month', '2027-01-31 10:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM '2027-02-28 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 31: Februar]: %', v_next; END IF;
+  v_next := agent.fn_next_check(v_next, INTERVAL '1 month', '2027-02-28 10:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM '2027-03-31 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 31: zurueck auf den 31.]: %', v_next; END IF;
+  v_next := agent.fn_next_check(v_next, INTERVAL '1 month', '2027-03-31 10:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM '2027-04-30 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 31: April]: %', v_next; END IF;
+  v_next := agent.fn_next_check(v_next, INTERVAL '1 month', '2027-04-30 10:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM '2027-05-31 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 31: Mai]: %', v_next; END IF;
+
+  -- Schaltjahr: Anker 30 im Februar 2028 -> 29.02.
+  v_next := agent.fn_next_check('2028-01-30 09:00+00'::timestamptz, INTERVAL '1 month', '2028-01-30 10:00+00'::timestamptz, 30);
+  IF v_next IS DISTINCT FROM '2028-02-29 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 30: Schaltjahr]: %', v_next; END IF;
+
+  -- Anker 15 aendert nichts am gewohnten Rhythmus; Uhrzeit bleibt
+  v_next := agent.fn_next_check('2027-01-15 08:30+00'::timestamptz, INTERVAL '1 month', '2027-01-15 09:00+00'::timestamptz, 15);
+  IF v_next IS DISTINCT FROM '2027-02-15 08:30+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 15]: %', v_next; END IF;
+
+  -- Quartal und Jahr: Anker bleibt (3 months: 31.01. -> 30.04. -> 31.07.)
+  v_next := agent.fn_next_check('2027-01-31 09:00+00'::timestamptz, INTERVAL '3 months', '2027-01-31 10:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM '2027-04-30 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 31, 3 Monate]: %', v_next; END IF;
+  v_next := agent.fn_next_check(v_next, INTERVAL '3 months', '2027-04-30 10:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM '2027-07-31 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 31, 3 Monate zurueck]: %', v_next; END IF;
+  v_next := agent.fn_next_check('2028-02-29 09:00+00'::timestamptz, INTERVAL '1 year', '2028-02-29 10:00+00'::timestamptz, 29);
+  IF v_next IS DISTINCT FROM '2029-02-28 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 29, 1 Jahr]: %', v_next; END IF;
+
+  -- Catch-up nach Pause: Slots werden uebersprungen, der naechste liegt strikt nach now und am Anker-Tag
+  v_next := agent.fn_next_check('2027-01-31 09:00+00'::timestamptz, INTERVAL '1 month', '2027-04-15 12:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM '2027-04-30 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 31: Catch-up]: %', v_next; END IF;
+  -- now exakt auf einem Slot -> strikt der naechste
+  v_next := agent.fn_next_check('2027-01-31 09:00+00'::timestamptz, INTERVAL '1 month', '2027-02-28 09:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM '2027-03-31 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Anker 31: exakter Slot]: %', v_next; END IF;
+
+  -- ohne Anker unveraendert (rutscht wie bisher); Nicht-Monats-Rhythmus und Mischform mit Anker ebenso
+  v_next := agent.fn_next_check('2027-02-28 09:00+00'::timestamptz, INTERVAL '1 month', '2027-02-28 10:00+00'::timestamptz);
+  IF v_next IS DISTINCT FROM '2027-03-28 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [ohne Anker]: %', v_next; END IF;
+  v_next := agent.fn_next_check('2027-06-01 09:00+00'::timestamptz, INTERVAL '7 days', '2027-06-01 10:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM '2027-06-08 09:00+00'::timestamptz THEN RAISE EXCEPTION 'FAIL [Wochen-Rhythmus mit Anker]: %', v_next; END IF;
+  v_next := agent.fn_next_check('2027-01-31 09:00+00'::timestamptz, INTERVAL '1 month 5 days', '2027-01-31 10:00+00'::timestamptz, 31);
+  IF v_next IS DISTINCT FROM ('2027-01-31 09:00+00'::timestamptz + INTERVAL '1 month 5 days') THEN RAISE EXCEPTION 'FAIL [Monat+Tage mit Anker bleibt alt]: %', v_next; END IF;
+
+  RAISE NOTICE 'PASS fn_next_check [Anker-Tag: Monatsende und zurueck, Schaltjahr, Quartal/Jahr, Catch-up, ohne Anker alt]';
+END $$;
+
+ROLLBACK;

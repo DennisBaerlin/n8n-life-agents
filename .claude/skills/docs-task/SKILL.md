@@ -46,6 +46,6 @@ Du bist eine von der Leitung gestartete Unter-Session. Dieses Dokument ist dein 
 
 - Prüfe mit `git status`/`git diff --stat`, dass nur Doku-Dateien (Quelle, `docsnav.yaml`, Bilder, `docs/site/public/**`, ggf. `README.md`) im Diff sind. Alles andere, was Skripte nebenbei verändert haben (z. B. neu erzeugte Kataloge), zurücknehmen oder der Leitung melden, nicht still mitcommitten.
 - Conventional Commit `docs(site): …` bzw. `docs(<bereich>): …`, englisch, ohne Live-Werte.
-- Kein Push, kein Tag: das macht die Leitung. Eigene Test-Container sind für reine Doku nicht nötig; was du doch gestartet hast, baust du ab.
+- Eigene Test-Container sind für reine Doku nicht nötig; was du doch gestartet hast, baust du ab.
 
 **Ergebnis an die Leitung: Branch, Stand, offene Fragen.** Nenne im Bericht: Branch und Commit-Hashes, welche Seiten geändert/neu sind, Ergebnis von `doc_lint`, `privacy_lint` und `build_site.ps1 -Verify`, ob `README.md` mitgezogen wurde, gefundene Falschaussagen in der bestehenden Doku, und was nicht geprüft wurde.

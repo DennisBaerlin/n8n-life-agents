@@ -1,6 +1,6 @@
 # Single source of enforcement — run by `prek` (Rust binary, no Python needed).
 #   Install runner:  winget install --id j178.Prek
-#   Install hooks:   prek install --hook-type pre-commit --hook-type pre-push --hook-type commit-msg --hook-type post-merge --hook-type post-commit
+#   Install hooks:   scripts/install_git_hooks.ps1
 #   Run manually:    prek run --all-files
 # Our domain linters live as `local` system hooks below (same commands as CI). The remote
 # hooks are the recognizable OSS-standard layer. EOL is governed by .gitattributes, so no
@@ -1512,7 +1512,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ratchet_guard_test.ps1
         pass_filenames: false
-        files: ^scripts/(ratchet_guard|lib/(ratchet|owner_vermerk|git_sandbox)|dev/(ratchet_guard_test|owner_vermerk))\.ps1$
+        files: ^scripts/(ratchet_guard|lib/(ratchet|owner_vermerk|git_sandbox|owner_machine|devenv)|dev/(ratchet_guard_test|owner_vermerk))\.ps1$
 
       - id: app-window-commit-guard
         priority: 10

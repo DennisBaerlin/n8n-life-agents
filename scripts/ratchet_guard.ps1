@@ -13,7 +13,8 @@
 # Ohne Haupt-Checkout-Vermerke (CI) zaehlt jedes Wachstum.
 # -Outgoing prueft jeden Commit, den das Remote noch nicht kennt, einzeln gegen seine Eltern: So faellt auch auf, was ohne Haken entstand
 # (cherry-pick, rebase, Fast-Forward eines fremden Stands). Je Commit statt ueber die ganze Spanne, damit die Kennung zum Vermerk des
-# einzelnen Commits passt. Ein Merge zaehlt nur, wenn er gegenueber jedem Elternteil lockert. Gilt nur auf der Owner-Maschine.
+# einzelnen Commits passt. Gilt nur auf der Owner-Maschine. Ein Merge (auch als laufender Merge im Commit-Haken und in pre-merge-commit)
+# wird gegen alle Eltern geprueft, seine eingehenden Commits einzeln: Regel bei Get-MergeFindings.
 #
 # Usage:  .\scripts\ratchet_guard.ps1                     # vorgemerkter Stand gegen HEAD
 #         .\scripts\ratchet_guard.ps1 -Base main -Head HEAD
@@ -43,10 +44,18 @@ $script:moved = 0
 # Key = 'CLAUDE.md' und Lines = entfernte Zeilen. Nur geaenderte Dateien lesen: Eine gleiche Datei kann nicht lockern.
 function Get-RatchetFindings([string]$From, [string]$To) {
     $range = if ($To) { @($From, $To) } else { @('--cached', $From) }
-    $changed = @((Invoke-Git (@('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', '--diff-filter=d') + $range)) -split "`n" | Where-Object { $_ })
+    $names = Invoke-Git (@('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames') + $range)
+    # Ein nicht lesbarer Vergleich ist nie gruen: Ohne Dateiliste gaebe es keinen Fund.
+    if ($null -eq $names) { Write-Host "  [FAIL] Vergleich $From .. $(if ($To) { $To } else { 'Index' }) nicht lesbar" -ForegroundColor Red; exit 1 }
+    $changed = @($names -split "`n" | Where-Object { $_ })
     foreach ($f in @($changed | Where-Object { $_ -match $pattern })) {
         $newJson = Invoke-Git @('show', "${To}:$f")
         $oldJson = Invoke-Git @('show', "${From}:$f")
+        if ($null -eq $newJson) {
+            # Geloescht: Eine Ausnahmeliste weniger verschaerft, die Decken-Datei weniger lockert alles.
+            if ($f -eq 'scripts/build/size_budget.json') { [pscustomobject]@{ Ref = "$f#datei-entfernt"; File = $f; Key = 'datei'; Old = 1; New = $null; Lines = $null } }
+            continue
+        }
         # Code, den derselbe Stand aus dem Lint dieser Liste entfernt: Quelle umgezogener Inline-Ausnahmen (Test-RatchetMoved).
         $removed = ''
         $src = @(Get-RatchetLintSources $f)
@@ -90,28 +99,68 @@ function Get-RatchetFindings([string]$From, [string]$To) {
 function New-RuleFinding([string[]]$Lines) {
     return [pscustomobject]@{ Ref = "CLAUDE.md#$(Get-RatchetKeyId ($Lines -join "`n"))-entfernt"; File = 'CLAUDE.md'; Key = 'CLAUDE.md'; Old = $null; New = $null; Lines = $Lines }
 }
-# Zwei Funde meinen dieselbe Stelle: gleicher Schluessel oder ein neues Element gegenueber einem Wert darin.
+# Zwei Funde meinen dieselbe Stelle: gleicher Schluessel, ein neues Element gegenueber einem Wert darin, oder eine neue Datei gegenueber
+# jedem Eintrag darin.
 function Test-SameSpot($A, $B) {
-    return $A.File -eq $B.File -and ($A.Key -eq $B.Key -or $A.Key.StartsWith($B.Key) -or $B.Key.StartsWith($A.Key))
+    if ($A.File -ne $B.File) { return $false }
+    return $A.Key -eq $B.Key -or 'neue-datei' -in @($A.Key, $B.Key) -or $A.Key.StartsWith($B.Key) -or $B.Key.StartsWith($A.Key)
 }
-# Ein Merge lockert nur, was er gegenueber JEDEM Elternteil lockert: Was eine Seite schon hat, wurde dort geprueft.
-function Get-MergeFindings([object[]]$PerParent) {
-    $first = @($PerParent[0].Found); $rest = @($PerParent | Select-Object -Skip 1)
-    foreach ($a in $first) {
-        if ($a.Key -eq 'CLAUDE.md') {
-            $lines = $a.Lines
-            foreach ($p in $rest) { $other = @($p.Found | Where-Object { $_.Key -eq 'CLAUDE.md' } | ForEach-Object { $_.Lines }); $lines = @($lines | Where-Object { $other -ccontains $_ }) }
-            if ($lines.Count) { New-RuleFinding $lines }
-            continue
-        }
-        $same = @(foreach ($p in $rest) { , @($p.Found | Where-Object { $_.Key -ne 'CLAUDE.md' -and (Test-SameSpot $a $_) }) })
-        if (@($same | Where-Object { -not @($_).Count }).Count) { continue }
-        # Ein Wert mit Vorgaenger nennt die Anhebung genauer als ein neues Element.
-        @(@($a) + @($same | ForEach-Object { $_ }) | Where-Object { $null -ne $_.Old }) + @($a) | Select-Object -First 1
+# Ein Merge ($To, '' = Index) lockert gegenueber einem Elternteil nur dann erlaubt, wenn ein anderer Elternteil dieselbe Stelle seit dem
+# gemeinsamen Vorfahren selbst gelockert hat (dort je Commit geprueft) und das Ergebnis nicht lockerer ist als dort. Sonst verwirft der
+# Merge eine Verschaerfung (-s ours, Aufloesung mit der alten Seite) oder hebt ueber beide Seiten.
+function Get-MergeFindings([string[]]$Parents, [string]$To) {
+    $found = @{}; foreach ($p in $Parents) { $found[$p] = @(Get-RatchetFindings $p $To) }
+    $own = @{}
+    $out = @(foreach ($p in $Parents) {
+            foreach ($f in $found[$p]) {
+                $lines = $f.Lines; $excused = $false
+                foreach ($q in @($Parents | Where-Object { $_ -ne $p })) {
+                    $here = @($found[$q] | Where-Object { Test-SameSpot $f $_ })
+                    if (-not $own.ContainsKey("$p $q")) {
+                        $base = Invoke-Git @('merge-base', $p, $q)
+                        $own["$p $q"] = if ($base) { @(Get-RatchetFindings $base $q) } else { @() }
+                    }
+                    $did = @($own["$p $q"] | Where-Object { Test-SameSpot $f $_ })
+                    if ($f.Lines) {
+                        # Zeilenweise: erlaubt ist nur, was die andere Seite selbst entfernt hat.
+                        $gone = @($here | ForEach-Object { $_.Lines }); $cut = @($did | ForEach-Object { $_.Lines })
+                        $lines = @($lines | Where-Object { ($gone -ccontains $_) -or ($cut -cnotcontains $_) })
+                    } elseif (-not $here.Count -and $did.Count) { $excused = $true }
+                }
+                if ($f.Lines) { if ($lines.Count) { New-RuleFinding $lines } } elseif (-not $excused) { $f }
+            }
+        })
+    # Derselbe Fund gegen mehrere Eltern zaehlt einmal; ein genauer Eintrag sagt mehr als die neue Datei um ihn herum.
+    $seenRefs = @{}
+    foreach ($f in $out) {
+        if ($seenRefs.ContainsKey($f.Ref)) { continue }
+        if ($f.Key -eq 'neue-datei' -and @($out | Where-Object { $_.File -eq $f.File -and $_.Key -ne 'neue-datei' }).Count) { continue }
+        $seenRefs[$f.Ref] = $true; $f
     }
 }
+# Prueft jeden Commit aus $Revs (git-log-Auswahl) einzeln: gegen seinen Elternteil, einen Merge gegen alle.
+function Test-RatchetCommits([string[]]$Revs) {
+    # Nur Commits mit Bezug zu den Grenz-Dateien; --full-history zeigt auch Merges, die von beiden Eltern abweichen.
+    $log = Invoke-Git (@('log', '--full-history', '--reverse', '--diff-merges=off', '--format=%H %P') + $Revs + @('--', 'CLAUDE.md', 'scripts/build', 'tests/util'))
+    if ($null -eq $log) { Write-Host '  [FAIL] Commits nicht lesbar' -ForegroundColor Red; exit 1 }
+    foreach ($row in @($log -split "`n" | Where-Object { $_ })) {
+        $ids = $row -split ' '
+        $parents = @($ids | Select-Object -Skip 1)
+        if (-not $parents.Count) { continue }
+        $script:seen++
+        $found = if ($parents.Count -gt 1) { @(Get-MergeFindings $parents $ids[0]) } else { @(Get-RatchetFindings $parents[0] $ids[0]) }
+        Show-Findings $found "$($ids[0].Substring(0, 9)): "
+    }
+}
+# Eingehende Koepfe eines laufenden Merges: MERGE_HEAD (Commit nach Konflikt, --no-commit) oder GITHEAD_<hash>, das git dem Haken
+# pre-merge-commit mitgibt (dort gibt es MERGE_HEAD noch nicht).
+function Get-IncomingHeads {
+    $file = Invoke-Git @('rev-parse', '--path-format=absolute', '--git-path', 'MERGE_HEAD')
+    if ($file -and (Test-Path -LiteralPath $file)) { return @([System.IO.File]::ReadAllLines($file) | Where-Object { $_.Trim() }) }
+    return @(Get-ChildItem Env: | Where-Object { $_.Name -match '^GITHEAD_([0-9a-f]{40,64})$' } | ForEach-Object { $_.Name.Substring(8) })
+}
 
-$open = 0; $approved = 0
+$open = 0; $approved = 0; $seen = 0
 function Show-Findings([object[]]$Found, [string]$Where) {
     foreach ($it in $Found) {
         if (Test-OwnerVermerk $MainRoot 'decke' $it.Ref) { $script:approved++; continue }
@@ -135,25 +184,20 @@ if ($Outgoing) {
     if (-not $Remote) { $Remote = if ($env:PRE_COMMIT_REMOTE_NAME) { $env:PRE_COMMIT_REMOTE_NAME } else { 'origin' } }
     if ($Ref -match '^0+$') { exit 0 }   # Loeschen eines Branches macht keinen Commit oeffentlich
     if (-not (Invoke-Git @('rev-parse', '--verify', '--quiet', "$Ref^{commit}"))) { Write-Host "  [FAIL] Stand '$Ref' nicht aufloesbar" -ForegroundColor Red; exit 1 }
-    # Nur Commits mit Bezug zu den Grenz-Dateien; --full-history zeigt auch Merges, die von beiden Eltern abweichen.
-    $log = Invoke-Git @('log', '--full-history', '--reverse', '--format=%H %P', $Ref, '--not', "--remotes=$Remote", '--', 'CLAUDE.md', 'scripts/build', 'tests/util')
-    if ($null -eq $log) { Write-Host '  [FAIL] ausgehende Commits nicht lesbar' -ForegroundColor Red; exit 1 }
-    $seen = 0
-    foreach ($row in @($log -split "`n" | Where-Object { $_ })) {
-        $ids = $row -split ' '
-        $parents = @($ids | Select-Object -Skip 1)
-        if (-not $parents.Count) { continue }
-        $seen++
-        $per = @(foreach ($p in $parents) { [pscustomobject]@{ Found = @(Get-RatchetFindings $p $ids[0]) } })
-        $found = if ($parents.Count -gt 1) { @(Get-MergeFindings $per) } else { $per[0].Found }
-        Show-Findings $found "$($ids[0].Substring(0, 9)): "
-    }
+    Test-RatchetCommits @($Ref, '--not', "--remotes=$Remote")
     if ($open) { Write-Host "ratchet_guard -Outgoing: $open Anhebung(en) ohne Owner-Wort in ausgehenden Commits (Owner-Charta: Grenzen nie anheben)." -ForegroundColor Red }
     else { Write-Host "ratchet_guard -Outgoing: OK ($seen Commit(s) mit Bezug zu Grenz-Dateien, $approved mit Owner-Vermerk)" }
     exit ([int]($open -gt 0))
 }
 
-Show-Findings @(Get-RatchetFindings $Base $Head) ''
+$heads = if ($Head -or $Base -ne 'HEAD') { @() } else { @(Get-IncomingHeads) }
+if ($heads.Count) {
+    # Merge: die eingehenden, noch nicht veroeffentlichten Commits einzeln (Kennung wie ihr Vermerk), das Ergebnis gegen alle Eltern.
+    Test-RatchetCommits (@($heads) + @('--not', 'HEAD', '--remotes'))
+    Show-Findings @(Get-MergeFindings (@((Invoke-Git @('rev-parse', 'HEAD'))) + $heads) '') 'Merge: '
+} else {
+    Show-Findings @(Get-RatchetFindings $Base $Head) ''
+}
 if ($open) { Write-Host "ratchet_guard: $open Anhebung(en) ohne Owner-Wort (Owner-Charta: Grenzen nie anheben)." -ForegroundColor Red }
 else { Write-Host "ratchet_guard: OK ($approved mit Owner-Vermerk, $script:moved aus Skript-Code umgezogen)" }
 # Exit-Codes zaehlen modulo 256: 256 Funde ergaeben sonst 0 = gruen.

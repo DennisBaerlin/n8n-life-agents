@@ -69,7 +69,7 @@ isolation). The exceptions are the PowerShell linter (a module) and the three pr
 
 ```powershell
 winget install --id j178.Prek        # the hook runner (a single Rust binary)
-scripts/install_git_hooks.ps1        # wire up all five hook stages (pre-commit, commit-msg, pre-push, post-merge, post-commit)
+scripts/install_git_hooks.ps1        # wire up the git hooks
 ```
 
 ### Required for editing `*.ps1`: `PSScriptAnalyzer`

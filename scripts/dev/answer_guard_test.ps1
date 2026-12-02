@@ -84,7 +84,8 @@ Assert 'Artifact list zaehlt nicht' ((Bad $link @(@{ Name = 'Artifact'; Action =
 Assert 'vorschau.html ohne Oeffnen: angehalten' ((Bad 'Siehe vorschau.html im Ordner.').Count -eq 1)
 
 Write-Host '(3) Warten ankuendigen (Regel 3 A)'
-$live1 = @(@{ Id = 'toolu_x'; Name = 'Bash'; TaskIds = @('bx1') })
+# Als Wache zaehlt nur eine begrenzte (Regel 3): hier check_ci_status.ps1 -Wait, dessen Frist das Skript auf eigener Uhr durchsetzt.
+$live1 = @(@{ Id = 'toolu_x'; Name = 'PowerShell'; TaskIds = @('bx1'); Command = '.\scripts\check_ci_status.ps1 -Wait ci -Sha abc1234' })
 # Push im Zug, damit Regel 4 die Owner-Listen dieser Faelle nicht mitbewertet.
 function Wait3([string]$Text, [object[]]$Live = @()) { return @(Test-AnswerRules $Text @(@{ Name = 'PushNotification'; Action = '' }) $Live { $false }) }
 foreach ($w in @('Ich warte auf den GitHub-Lauf.', 'Der Lauf läuft noch.', 'Der Test laeuft gerade im Hintergrund.', 'Das läuft jetzt auf GitHub.',
@@ -92,7 +93,7 @@ foreach ($w in @('Ich warte auf den GitHub-Lauf.', 'Der Lauf läuft noch.', 'Der
         'Ich melde mich sobald es steht.', 'Wir warten bis die Pakete fertig sind.', 'Jetzt warte ich noch auf das Ergebnis.')) {
     Assert "Warten angekuendigt ohne Wache: angehalten ($w)" ((Wait3 $w).Count -eq 1)
 }
-Assert 'Meldung nennt check_ci_status und run_in_background' (($m3 = [string](Wait3 'Ich warte auf den Lauf.')) -match 'check_ci_status\.ps1 -Wait' -and $m3 -match 'run_in_background')
+Assert 'Meldung nennt check_ci_status, watch_bounded, ScheduleWakeup und run_in_background' (($m3 = [string](Wait3 'Ich warte auf den Lauf.')) -match 'check_ci_status\.ps1 -Wait' -and $m3 -match 'run_in_background' -and $m3 -match 'watch_bounded\.ps1' -and $m3 -match 'ScheduleWakeup')
 foreach ($n in @('Wartet auf dich: nichts', "Alles fertig.`nWartet auf dich: nichts", "Wartet auf dich: Fenster oeffnen, sobald du fertig bist`nDanach alles gruen.",
         'Beide Pakete warten auf dich.', 'Alles erledigt, die Tests sind grün.', 'Der Hook läuft in der Leitung.', 'Sobald du das Fenster öffnest, starte ich.',
         'Der Lauf war grün, ich merge jetzt.', 'Wartet auf dich: die Freigabe')) {
@@ -130,7 +131,7 @@ Assert 'Karte aus frueherem Zug zaehlt nicht' ((Bad "Wartet auf dich: die Freiga
 
 Write-Host '(3d) Gemeldeter Punkt wird gemerkt (Regel 4, Merker je Session)'
 $memo = Join-Path ([System.IO.Path]::GetTempPath()) ('agm_' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.json')
-$t0 = [datetime]::Parse('2026-12-02T10:00:00Z', [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind)
+$t0 = [datetime]::Parse('2030-01-15T10:00:00Z', [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind)
 function Mem([string]$Text, [object[]]$Tools = @(), [int]$Min = 0) { return @(Test-AnswerRules $Text $Tools @() { $false } $memo $t0.AddMinutes($Min)) }
 $item = 'Wartet auf dich: die Freigabe fuer Paket 2'
 Assert 'erster Punkt ohne Meldung, kein Merker: angehalten' ((Mem $item).Count -eq 1 -and -not (Test-Path $memo))
@@ -150,7 +151,7 @@ Assert 'derselbe Punkt kommt zurueck: neu, angehalten' ((Mem $item @() 20).Count
 [void](Mem $item $push 0)
 Assert 'Antwort ohne Owner-Liste laesst den Merker stehen' ((Mem 'Alles erledigt.' @() 10).Count -eq 0 -and (Mem $item @() 20).Count -eq 0)
 $wmsg = Mem "Ich warte auf den Lauf.`n$item" @() 20
-Assert 'andere Regeln bleiben: Warten ohne Wache trotz Merker angehalten' ($wmsg.Count -eq 1 -and [string]$wmsg -match 'Hintergrund-Aufgabe')
+Assert 'andere Regeln bleiben: Warten ohne Wache trotz Merker angehalten' ($wmsg.Count -eq 1 -and [string]$wmsg -match 'begrenzte Wache')
 Assert 'andere Regeln bleiben: Owner-Befehl ohne Block trotz Merker angehalten' ((Mem "Bitte $cmd starten.`n$item" @() 20).Count -eq 1)
 [System.IO.File]::WriteAllText($memo, 'kein json {{', [System.Text.UTF8Encoding]::new($false))
 Assert 'kaputter Merker (kein JSON): streng, angehalten' ((Mem $item @() 10).Count -eq 1)
@@ -165,7 +166,9 @@ Assert 'unbeschreibbarer Merker-Pfad: Meldung zaehlt, naechster Zug streng' (@(T
 
 Write-Host '(4) Lebende Hintergrund-Aufgaben aus dem Protokoll'
 function J($o) { return ($o | ConvertTo-Json -Depth 8 -Compress) }
-function ToolUse([string]$Id, [string]$Name, [hashtable]$In, [string]$Ts = '2026-11-30T10:00:00.000Z', [bool]$Side = $false) {
+# Standard-Zeitstempel: vor 3 Minuten (eine begrenzte Wache gilt hoechstens 17 Minuten nach dem Start, Get-LiveBackgroundTasks liest die echte Uhr).
+$script:NowTs = (Get-Date).ToUniversalTime().AddMinutes(-3).ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+function ToolUse([string]$Id, [string]$Name, [hashtable]$In, [string]$Ts = $script:NowTs, [bool]$Side = $false) {
     return J @{ type = 'assistant'; isSidechain = $Side; timestamp = $Ts; message = @{ content = @(@{ type = 'tool_use'; id = $Id; name = $Name; input = $In }) } }
 }
 function ToolRes([string]$Id, [string]$Text, [hashtable]$Meta = $null) {
@@ -177,7 +180,7 @@ function Notify([string]$Id, [string]$TaskId, [string]$Status) {
     return J @{ type = 'user'; message = @{ role = 'user'; content = "<task-notification>`n<task-id>$TaskId</task-id>`n<tool-use-id>$Id</tool-use-id>`n<status>$Status</status>`n<summary>fertig</summary>`n</task-notification>" } }
 }
 function Live([string[]]$L, [datetime]$Now = (Get-Date)) { return ,@(Get-LiveBackgroundTasks $L $Now) }
-$bgPs = ToolUse 'toolu_a' 'PowerShell' @{ command = 'x'; run_in_background = $true }
+$bgPs = ToolUse 'toolu_a' 'PowerShell' @{ command = '.\scripts\check_ci_status.ps1 -Wait ci -Sha abc1234'; run_in_background = $true }
 $bgRes = ToolRes 'toolu_a' 'Command running in background with ID: bx1. Output is being written to: c:\x.output' @{ backgroundTaskId = 'bx1' }
 $fg = ToolUse 'toolu_f' 'Bash' @{ command = 'x'; run_in_background = $false }
 Assert 'Start mit run_in_background: lebt' ((Live @($bgPs, $bgRes)).Count -eq 1)
@@ -227,6 +230,74 @@ $all = @($u1, $bgPs, $bgRes, (Notify 'toolu_a' 'bx1' 'completed'), $u2, $waitAns
 Assert 'Wache erledigt, Warten angekuendigt: angehalten' (@(Test-AnswerRules $t.Answer $t.Tools (Live $all) { $false }).Count -eq 1)
 $all = @($u1, $waitAnswer)
 Assert 'nie eine Wache gestartet: angehalten' (@(Test-AnswerRules $t.Answer $t.Tools (Live $all) { $false }).Count -eq 1)
+
+Write-Host '(4c) Nur eine BEGRENZTE Wache zaehlt (Regel 3, deterministische Hoechstdauer)'
+$ts0 = '2030-01-15T10:00:00.000Z'
+$utc2 = [System.Globalization.DateTimeStyles]::RoundtripKind
+$at = { param($min) [datetime]::Parse('2030-01-15T10:00:00Z', [cultureinfo]::InvariantCulture, $utc2).AddMinutes($min) }
+function WaitAnswer([object[]]$Live) { return @(Test-AnswerRules 'Ich warte auf den Lauf.' @(@{ Name = 'PushNotification'; Action = '' }) $Live { $false }) }
+function LiveCmd([string]$Cmd, [string]$Name = 'PowerShell', [int]$AtMin = 3) {
+    $u = ToolUse 'toolu_w1' $Name @{ command = $Cmd; run_in_background = $true } $ts0
+    return ,@(Get-LiveBackgroundTasks @($u, (ToolRes 'toolu_w1' 'Command running in background with ID: bw1.' @{ backgroundTaskId = 'bw1' })) (& $at $AtMin))
+}
+$wb = "& 'C:\r\scripts\dev\watch_bounded.ps1'"
+foreach ($case in @(
+        @('gh run watch (ohne Frist)', 'gh run watch 123 --exit-status'),
+        @('Schleife mit Start-Sleep und Abfrage (Dauerschleife)', 'foreach ($i in 1..120) { gh run view 5; Start-Sleep 30 }'),
+        @('Schleife 12 mal 60 s: die Rechnung im Text zaehlt nie', 'foreach ($i in 1..12) { Start-Sleep 60 }'),
+        @('check_ci_status -Wait in einer Schleife', "foreach (`$w in 'ci','free-gates') { .\scripts\check_ci_status.ps1 -Wait `$w -Sha abc1234 }"),
+        @('Kette mit Start-Sleep und check_ci_status', 'Start-Sleep 30; .\scripts\check_ci_status.ps1 -Wait ci -Sha abc1234; .\scripts\main_push_guard.ps1'),
+        @('check_ci_status -TimeoutMin 90 (alt)', '.\scripts\check_ci_status.ps1 -Wait ci -Sha abc1234 -TimeoutMin 90'),
+        @('check_ci_status -MaxMinutes 20', '.\scripts\check_ci_status.ps1 -Wait ci -Sha abc1234 -MaxMinutes 20'),
+        @('watch_bounded -MaxMinutes 20', "$wb -MaxMinutes 20 -Command 'gh run watch 5'"),
+        @('Start-Sleep 1200 ohne Starter (zu lang)', 'Start-Sleep 1200'),
+        @('Starter mit -MaxMinutes 20 und Start-Sleep 1200', "$wb -MaxMinutes 20 -Command 'Start-Sleep 1200'"),
+        @('session_watch -Follow zaehlt nie als Wache', '.\scripts\dev\session_watch.ps1 -Follow'),
+        @('Arbeit allein (Test-Verbund, Suiten)', '.\scripts\dev\run_free_gates.ps1 -Reset'),
+        @('Arbeit allein (git push)', 'git push origin feat/x'))) {
+    $lv = LiveCmd $case[1]
+    Assert "keine Wache: $($case[0]) -> Warten angehalten" ($lv.Count -eq 1 -and (WaitAnswer $lv).Count -eq 1) "live=$($lv.Count) bad=$((WaitAnswer $lv).Count)"
+}
+foreach ($case in @(
+        @('check_ci_status -Wait mit drei Workflows', '.\scripts\check_ci_status.ps1 -Wait ci,genericity,free-gates -Sha abc1234'),
+        @('check_ci_status -Wait -MaxMinutes 12', '.\scripts\check_ci_status.ps1 -Wait ci -Sha abc1234 -MaxMinutes 12'),
+        @('check_ci_status -Wait -MaxMinutes 15 (die Decke)', '.\scripts\check_ci_status.ps1 -Wait ci -Sha abc1234 -MaxMinutes 15'),
+        @('Set-Location davor', 'Set-Location C:\r; .\scripts\check_ci_status.ps1 -Wait ci -Sha abc1234'),
+        @('Standard-Wecker der Leitung (nur schlafen unter der Frist des Starters)', "$wb -MaxMinutes 12 -Command 'Start-Sleep 700'"),
+        @('watch_bounded -MaxMinutes 12 mit gh run watch darin', "$wb -MaxMinutes 12 -Command 'gh run watch 5'"),
+        @('watch_bounded mit der Kette der Leitung', "$wb -Command 'Start-Sleep 30; .\scripts\check_ci_status.ps1 -Wait ci -Sha abc1234'"))) {
+    $lv = LiveCmd $case[1]
+    Assert "begrenzte Wache: $($case[0]) -> Warten frei" ($lv.Count -eq 1 -and (WaitAnswer $lv).Count -eq 0) "live=$($lv.Count) bad=$((WaitAnswer $lv) -join ' ')"
+}
+$bash = LiveCmd 'pwsh -NoProfile -File C:/r/scripts/dev/watch_bounded.ps1 -MaxMinutes 10 -Command "gh run watch 5"' 'Bash'
+Assert 'Bash: pwsh -File watch_bounded.ps1 zaehlt als begrenzte Wache' ((WaitAnswer $bash).Count -eq 0) ((WaitAnswer $bash) -join ' ')
+$wakeOk = ,@(Get-LiveBackgroundTasks @((ToolUse 'toolu_k' 'ScheduleWakeup' @{ delaySeconds = 600; prompt = 'p' } $ts0), (ToolRes 'toolu_k' 'scheduled')) (& $at 3))
+$wakeLong = ,@(Get-LiveBackgroundTasks @((ToolUse 'toolu_k' 'ScheduleWakeup' @{ delaySeconds = 1800; prompt = 'p' } $ts0), (ToolRes 'toolu_k' 'scheduled')) (& $at 3))
+Assert 'ScheduleWakeup 600 s: begrenzte Wache, Warten frei' ($wakeOk.Count -eq 1 -and (WaitAnswer $wakeOk).Count -eq 0) ((WaitAnswer $wakeOk) -join ' ')
+Assert 'ScheduleWakeup 1800 s: keine Wache (hoechstens 900 s), Warten angehalten' ($wakeLong.Count -eq 1 -and (WaitAnswer $wakeLong).Count -eq 1) ((WaitAnswer $wakeLong) -join ' ')
+$wakeEdge = ,@(Get-LiveBackgroundTasks @((ToolUse 'toolu_k' 'ScheduleWakeup' @{ delaySeconds = 900; prompt = 'p' } $ts0), (ToolRes 'toolu_k' 'scheduled')) (& $at 3))
+Assert 'ScheduleWakeup 900 s (die Decke selbst): Wache' ((WaitAnswer $wakeEdge).Count -eq 0) ''
+$monitor = ,@(Get-LiveBackgroundTasks @((ToolUse 'toolu_m' 'Monitor' @{ description = 'placeholder' } $ts0)) (& $at 3))
+Assert 'Monitor zaehlt nie als Wache (Hoechstdauer nicht belegt)' ($monitor.Count -eq 1 -and (WaitAnswer $monitor).Count -eq 1) ''
+$agentLive = ,@(Get-LiveBackgroundTasks @((ToolUse 'toolu_g' 'Agent' @{ prompt = 'x'; run_in_background = $true } $ts0), (ToolRes 'toolu_g' "Async agent launched successfully.`nagentId: ag1" @{ isAsync = $true; agentId = 'ag1' })) (& $at 3))
+Assert 'ein laufender Unteragent zaehlt nie als Wache' ($agentLive.Count -eq 1 -and (WaitAnswer $agentLive).Count -eq 1) ''
+# Arbeit UND begrenzte Wache nebeneinander: frei (e); Arbeit ohne Wache: angehalten, Meldung nennt die Arbeit
+$workLive = LiveCmd '.\scripts\dev\run_free_gates.ps1 -Reset'
+$both = @($workLive) + @($wakeOk)
+Assert 'Arbeitslauf plus begrenzte Wache nebeneinander: Warten frei' ((WaitAnswer $both).Count -eq 0) ((WaitAnswer $both) -join ' ')
+$msgWork = [string](WaitAnswer $workLive)
+Assert 'Meldung nennt den Standard-Wecker (Start-Sleep 700 im Starter) vor check_ci_status und ScheduleWakeup an letzter Stelle' ($msgWork.IndexOf('Start-Sleep 700') -gt 0 -and $msgWork.IndexOf('Start-Sleep 700') -lt $msgWork.IndexOf('check_ci_status.ps1 -Wait <workflows>') -and $msgWork.IndexOf('check_ci_status.ps1 -Wait <workflows>') -lt $msgWork.IndexOf('ScheduleWakeup bis 900')) $msgWork
+Assert 'nur Arbeit: die Meldung sagt, dass nur Arbeit oder eine Wache ohne Frist lebt, und nennt die drei erlaubten Wege' ($msgWork -match 'nur Arbeit' -and $msgWork -match 'check_ci_status\.ps1 -Wait' -and $msgWork -match 'watch_bounded\.ps1' -and $msgWork -match 'ScheduleWakeup bis 900') $msgWork
+$sw = LiveCmd '.\scripts\dev\session_watch.ps1 -Follow'
+Assert 'session_watch -Follow + Arbeit: kein Warten erlaubt (benannte Ausnahme ersetzt nie die Wache)' ((WaitAnswer (@($sw) + @($workLive))).Count -eq 1) ''
+Assert 'session_watch -Follow + begrenzte Wache: frei (die Wache traegt, nicht session_watch)' ((WaitAnswer (@($sw) + @($wakeOk))).Count -eq 0) ''
+Assert 'Aufgabe-Record traegt Command und Delay (Grundlage der Einstufung)' ((LiveCmd 'gh run watch 1')[0].Command -eq 'gh run watch 1' -and $wakeOk[0].Delay -eq 600) ''
+# eigene Frist: eine begrenzte Wache ohne Notification gilt hoechstens 17 min nach dem Start (ihre Uhr beendet sie nach hoechstens 15 min)
+$stale = '.\scripts\check_ci_status.ps1 -Wait ci -Sha abc1234'
+Assert 'begrenzte Wache 10 min nach dem Start ohne Notification: lebt' ((LiveCmd $stale 'PowerShell' 10).Count -eq 1 -and (WaitAnswer (LiveCmd $stale 'PowerShell' 10)).Count -eq 0) ''
+Assert 'begrenzte Wache 18 min nach dem Start ohne Notification: gilt als beendet, Warten angehalten' ((LiveCmd $stale 'PowerShell' 18).Count -eq 0 -and (WaitAnswer (LiveCmd $stale 'PowerShell' 18)).Count -eq 1) ''
+Assert 'GitHub-Lauf aktiv und nur Arbeit lebt: angehalten (CI-Abfrage greift wie bei keiner Aufgabe)' (@(Test-AnswerRules 'Alles erledigt.' @() $workLive $ciYes).Count -eq 1) ''
+Assert 'GitHub-Lauf aktiv und begrenzte Wache lebt: frei' (@(Test-AnswerRules 'Alles erledigt.' @() $wakeOk $ciYes).Count -eq 0) ''
 
 Write-Host '(5) Zug aus dem Protokoll'
 $userText = J @{ type = 'user'; message = @{ role = 'user'; content = 'mach die Vorschau' } }

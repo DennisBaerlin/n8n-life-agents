@@ -38,6 +38,8 @@ gg_skip() {
   local safe='^([A-Za-z0-9 _./:=,#|;<>'"'"'-]|\\[\\"nrt/])*$'
   local bs2=$'\\\\'
   (( ${#raw} < 8000 )) || return 1
+  # Ein Hintergrund-Aufruf (Wache?) wird nie uebersprungen: die Wach-Sperre (enforce_wait_bound) erkennt Wartebefehle auch ohne Schluesselwort ('sleep 600').
+  [[ $raw == *run_in_background* ]] && return 1
   # \u-Escape erst nach Entfernen der \\-Paare suchen und mit Gross-/Kleinschreibung: C:\\Users ist keins.
   rest=${raw//"$bs2"/}
   [[ $rest == *'\u'* ]] && return 1

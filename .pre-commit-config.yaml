@@ -416,7 +416,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/guard_gate_test.ps1
         pass_filenames: false
-        files: ^(\.claude/(settings\.json|hooks/(guard_gate\.sh|sub_session_stamp_gate\.ps1|lib/guard_dispatch\.ps1|lib/grant_window\.ps1|enforce_no_push\.ps1|dev_cycle_guard\.ps1|enforce_owner_window\.ps1|enforce_app_window\.ps1|sprint_end_guard\.ps1))|scripts/(lib/hook_runner|lib/sprint_end|lib/sprint_end_data|lib/docker_cleanup_select|lib/version_pins|dev/guard_gate_test|privacy_outgoing|lib/git_sandbox|lib/ui_text_review|dev/owner_window_hook_test|dev/app_window_hook_test|dev/lead_guard_hook_test|dev/privacy_review_hook_test|dev/release_pin_guard_test)\.ps1)$
+        files: ^(\.claude/(settings\.json|hooks/(guard_gate\.sh|sub_session_stamp_gate\.ps1|lib/guard_dispatch\.ps1|lib/grant_window\.ps1|lib/wait_bound\.ps1|enforce_wait_bound\.ps1|enforce_no_push\.ps1|dev_cycle_guard\.ps1|enforce_owner_window\.ps1|enforce_app_window\.ps1|sprint_end_guard\.ps1))|scripts/(lib/hook_runner|lib/sprint_end|lib/sprint_end_data|lib/docker_cleanup_select|lib/version_pins|dev/guard_gate_test|privacy_outgoing|lib/git_sandbox|lib/ui_text_review|dev/owner_window_hook_test|dev/app_window_hook_test|dev/lead_guard_hook_test|dev/privacy_review_hook_test|dev/release_pin_guard_test)\.ps1)$
 
       - id: container-lock-test
         priority: 10
@@ -968,11 +968,28 @@ repos:
 
       - id: ci-wait-test
         priority: 10
-        name: ci_wait_test (check_ci_status -Wait verdict - green, red, pending, no run, rerun after red; no network)
+        name: ci_wait_test (check_ci_status -Wait verdict and wait core - green, red, pending, no run, rerun after red, several workflows, fallback to the unfiltered list, deadline, same hash on two branches, outage, run id, hard 15 min ceiling; fake clock, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_wait_test.ps1
         pass_filenames: false
-        files: ^scripts/(check_ci_status|lib/ci_wait|lib/github_runs|dev/ci_wait_test)\.ps1$
+        files: ^scripts/(check_ci_status|lib/ci_wait|lib/github_runs|lib/bounded_process|dev/ci_wait_test)\.ps1$
+
+      - id: watch-bounded-test
+        priority: 10
+        name: watch_bounded_test (bounded watch starter - the command ends in time or is killed with its child processes on its own clock, exit 3 with progress, ceiling 15 minutes; real child processes, no network)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/watch_bounded_test.ps1
+        pass_filenames: false
+        files: ^scripts/(check_ci_status|dev/watch_bounded|dev/watch_bounded_test|lib/bounded_process)\.ps1$
+
+      - id: wait-bound-hook-test
+        # startet viele Git-Bash- und PowerShell-Prozesse: allein nach allen anderen, stoert so keine Zeitmessung
+        priority: 30
+        name: wait_bound_hook_test (the lead starts no background watch without a deadline enforced on its own clock - every lock red and green incl. packaging bypasses, session_watch exception, Monitor/ScheduleWakeup, hook failure visible; through the real gate)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/wait_bound_hook_test.ps1
+        pass_filenames: false
+        files: ^(\.claude/(settings\.json|hooks/(enforce_wait_bound\.ps1|guard_gate\.sh|lib/(wait_bound|guard_dispatch)\.ps1))|scripts/(lib/hook_runner|dev/wait_bound_hook_test)\.ps1)$
 
       - id: ci-prek-shard-test
         priority: 10

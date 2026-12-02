@@ -4,16 +4,16 @@
 # `## Sperren` und `## Merge-Reihenfolge`. Mit -Lead dazu Lagebild der Unter-Sessions (session_watch), git status des
 # Haupt-Checkouts, CI-Ampel (check_ci_status -Hook, still bei Gruen), offene Zeilen des Befund-Eingangs und freien
 # Speicher (Warnung unter -MinFreeGb: dann kein neues lokales Substrat, keine weitere bauende Session, /leitung Abschnitt 2)
-# und der letzte Lauf der geplanten Aufgabe prozess-check (Warnung ab 8 Tagen oder ohne Abschluss; scripts/lib/routine_run.ps1).
+# und der letzte Lauf der geplanten Aufgabe prozess-check (Warnung ab 8 Tagen oder ohne Abschluss; scripts/lib/routine_run.ps1) und die Wach-Sperre\n# (Warnung, wenn ihre Fehlerdatei .local/wait_guard_errors.log in den letzten 24 Stunden beschrieben wurde: der Hook ist ausgefallen, sonst sieht es niemand).
 # Vertrag: Exit-Code immer 0 -- ein Fehler-Exit bricht das Laden des ganzen Skills ab (Claude-Code-Doku "skills",
 # Abschnitt "Inject dynamic context"); jeder Teil faengt seine Fehler selbst und meldet sie als Zeile.
 #
 # Usage:  .\scripts\dev\lage.ps1            Sperren + Merge-Reihenfolge (jede Session)
 #         .\scripts\dev\lage.ps1 -Lead      volle Lage der Leitung
-#         Quellen-Parameter (-StandFile, -BefundFile, -WatchScript, -CiScript, -GitRoot, -FreeGb, -AppRoot, -TaskDir) nur fuer den Test: scripts/dev/lage_test.ps1.
+#         Quellen-Parameter (-StandFile, -BefundFile, -WatchScript, -CiScript, -GitRoot, -FreeGb, -AppRoot, -TaskDir, -WaitLog) nur fuer den Test: scripts/dev/lage_test.ps1.
 param(
     [switch]$Lead,
-    [string]$StandFile, [string]$BefundFile, [string]$WatchScript, [string]$CiScript, [string]$GitRoot, [string]$AppRoot, [string]$TaskDir,
+    [string]$StandFile, [string]$BefundFile, [string]$WatchScript, [string]$CiScript, [string]$GitRoot, [string]$AppRoot, [string]$TaskDir, [string]$WaitLog,
     [int]$WarnKb = 15, [int]$MaxLines = 40, [double]$MinFreeGb = 2.5, [double]$FreeGb = -1
 )
 
@@ -29,6 +29,7 @@ if (-not ($StandFile -and $BefundFile -and $GitRoot)) {
 if (-not $StandFile -and $main) { $StandFile = Join-Path $main '.claude\plans\leitung-stand.md' }
 if (-not $BefundFile -and $main) { $BefundFile = Join-Path $main '.local\befund-eingang.md' }
 if (-not $GitRoot -and $main) { $GitRoot = $main }
+if (-not $WaitLog -and $main) { $WaitLog = Join-Path $main '.local\wait_guard_errors.log' }
 if (-not $WatchScript) { $WatchScript = Join-Path $PSScriptRoot 'session_watch.ps1' }
 if (-not $CiScript) { $CiScript = Join-Path $PSScriptRoot '..\check_ci_status.ps1' }
 
@@ -92,6 +93,14 @@ if ($Lead) {
         . (Join-Path $PSScriptRoot '..\lib\routine_run.ps1')
         Write-Output (Get-RoutineRunNotice 'prozess-check' 8 $AppRoot $TaskDir)
     } catch { Write-Output "Prozess-Check nicht lesbar: $($_.Exception.Message)" }
+    # Wach-Sperre: still, solange die Fehlerdatei fehlt oder seit 24 Stunden nicht beschrieben wurde.
+    try {
+        if ($WaitLog -and (Test-Path -LiteralPath $WaitLog -PathType Leaf) -and ((Get-Date) - (Get-Item -LiteralPath $WaitLog).LastWriteTime).TotalHours -lt 24) {
+            $wl = @(Get-Content -LiteralPath $WaitLog | Where-Object { $_.Trim() })
+            Write-Output '### Wach-Sperre'
+            Write-Output ("WARNUNG: die Wach-Sperre (.claude/hooks/enforce_wait_bound.ps1) ist in den letzten 24 Stunden ausgefallen ({0} Zeilen in .local/wait_guard_errors.log), zuletzt: {1}" -f $wl.Count, $(if ($wl.Count) { $wl[-1] } else { '(leer)' }))
+        }
+    } catch { Write-Output "Wach-Sperre: Fehlerdatei nicht lesbar: $($_.Exception.Message)" }
     Write-Output '### Freier Speicher'
     try {
         if ($FreeGb -lt 0) { $FreeGb = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB }

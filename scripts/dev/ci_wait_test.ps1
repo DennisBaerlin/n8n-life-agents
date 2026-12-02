@@ -84,5 +84,96 @@ Check 'Ampel: je Workflow-Datei genau eine Zeile' ($rows.Count -eq 3) (($rows | 
 Check 'Ampel: Branch-Lauf und PR-Lauf eines Forks zaehlen nicht fuer main' (@($rows | Where-Object { $_.Workflow -eq 'ci' })[0].Ok) ''
 Check 'Ampel: release zaehlt auf dem Tag, nicht auf einem Branch' (-not @($rows | Where-Object { $_.Workflow -eq 'release' })[0].Ok) ''
 
+# --- Warte-Kern Invoke-CiWait (Skript -Wait): mehrere Workflows, Ersatz-Abfrage, Frist, Branch, Stoerung; Fake-Uhr, kein Netz ---
+$t0 = [datetime]::Parse('2026-01-01T10:00:00Z', [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind)
+function Sim([string[]]$Wf, [scriptblock]$Filtered, [scriptblock]$All, [hashtable]$Extra = @{}) {
+    $script:clock = $t0; $script:said = New-Object System.Collections.Generic.List[string]; $script:calls = @{ f = 0; a = 0; s = 0 }; $script:firstAll = $null
+    $splat = @{ Workflows = $Wf; Sha = $sha; FetchFiltered = $Filtered; FetchAll = $All; PollSeconds = 30
+        Now = { $script:clock }; Sleep = { param($s) $script:clock = $script:clock.AddSeconds($s) }; Say = { param($t) $script:said.Add($t) }
+        Status = { $script:calls.s++; 'Actions: major_outage' } }
+    foreach ($k in $Extra.Keys) { $splat[$k] = $Extra[$k] }
+    return Invoke-CiWait @splat
+}
+function Mins { return ($script:clock - $t0).TotalMinutes }
+function Said { return ($script:said -join ' | ') }
+$gr = { param($s, $b) $script:calls.f++; @((Run 'ci' $sha 'completed' 'success' '2026-01-01T10:00:00Z' 1), (Run 'genericity' $sha 'completed' 'success' '2026-01-01T10:00:00Z' 2), (Run 'free-gates' $sha 'completed' 'success' '2026-01-01T10:00:00Z' 3)) }
+$none = { $script:calls.a++; @() }
+$res = Sim @('ci', 'genericity', 'free-gates') $gr $none
+Check 'Warte-Kern: drei Workflows gruen in einem Zyklus: Exit 0, sofort, eine Abfrage' ($res.Exit -eq 0 -and (Mins) -eq 0 -and $script:calls.f -eq 1) "$($res.Exit) $(Mins) $($script:calls.f)"
+
+# leere gefilterte Liste (GitHub gestoert): erst nach 2 Minuten die ungefilterte Liste, mit Hinweis auf githubstatus
+$empty = { param($s, $b) $script:calls.f++; @() }
+$allRuns = { $script:calls.a++; if (-not $script:firstAll) { $script:firstAll = Mins }; @((Run 'ci' $sha 'completed' 'success' '2026-01-01T10:00:00Z' 11), (Run 'ci' $other 'completed' 'failure' '2026-01-01T11:00:00Z' 12)) }
+$res = Sim @('ci') $empty $allRuns
+Check 'leere gefilterte Liste: nach 2 min kommt die ungefilterte, gruen aus ihr (Lauf eines anderen Hash zaehlt nicht)' ($res.Exit -eq 0 -and $script:firstAll -ge 2 -and $script:firstAll -lt 2.6) "exit=$($res.Exit) firstAll=$($script:firstAll)"
+Check 'leere gefilterte Liste: Meldung nennt ungefilterte Liste und githubstatus.com mit Stand' ((Said) -match 'ungefilterte Liste' -and (Said) -match 'githubstatus\.com: Actions: major_outage' -and $script:calls.s -eq 1) (Said)
+Check 'leere gefilterte Liste: die Zeile des Laufs sagt, dass sie aus der ungefilterten Liste kommt' ((Said) -match '\[ungefilterte Liste\]') (Said)
+$res = Sim @('ci') $empty $allRuns @{ Status = { $null } }
+Check 'githubstatus nicht abrufbar: die Meldung sagt es, das Urteil bleibt' ($res.Exit -eq 0 -and (Said) -match 'githubstatus\.com: nicht abrufbar') (Said)
+
+# Lauf erscheint spaeter: erst leer, ab 5 min laeuft er, ab 8 min gruen
+$late = { param($s, $b) $m = Mins; if ($m -lt 5) { @() } elseif ($m -lt 8) { @(Run 'ci' $sha 'in_progress' '' '2026-01-01T10:05:00Z' 21) } else { @(Run 'ci' $sha 'completed' 'success' '2026-01-01T10:05:00Z' 21) } }
+$res = Sim @('ci') $late { @() }
+Check 'Lauf erscheint spaeter: wird nicht verpasst, Exit 0 zwischen 8 und 9 min' ($res.Exit -eq 0 -and (Mins) -ge 8 -and (Mins) -lt 9) "$($res.Exit) $(Mins)"
+
+# roter Lauf: sofort Ende, auch wenn andere Workflows noch laufen oder fehlen
+$red = { param($s, $b) @((Run 'ci' $sha 'completed' 'success' '2026-01-01T10:00:00Z' 1), (Run 'genericity' $sha 'completed' 'failure' '2026-01-01T10:00:00Z' 2), (Run 'free-gates' $sha 'in_progress' '' '2026-01-01T10:00:00Z' 3)) }
+$res = Sim @('ci', 'genericity', 'free-gates', 'desktop') $red $none
+Check 'roter Lauf: Exit 1 sofort (keine Wartezeit), nennt Workflow und Lauf-Nummer' ($res.Exit -eq 1 -and (Mins) -eq 0 -and (Said) -match 'ROT: genericity' -and (Said) -match 'gh run view 2 ') "$($res.Exit) $(Mins) $(Said)"
+
+# Hoechstdauer: nichts wird fertig -> Exit 3 nach genau der Frist, mit Zwischenstand je Workflow
+$pend = { param($s, $b) @(Run 'ci' $sha 'in_progress' '' '2026-01-01T10:00:00Z' 31) }
+$pend2 = { param($s, $b) @((Run 'ci' $sha 'in_progress' '' '2026-01-01T10:00:00Z' 31), (Run 'genericity' $sha 'queued' '' '2026-01-01T10:00:00Z' 32)) }
+$res = Sim @('ci', 'genericity') $pend2 $none @{ MaxMinutes = 12 }
+Check 'Hoechstdauer 12 min: Exit 3 (noch offen) nicht spaeter als nach 12 min' ($res.Exit -eq 3 -and (Mins) -ge 12 -and (Mins) -le 12.01) "$($res.Exit) $(Mins)"
+Check 'Hoechstdauer: Zwischenstand nennt jeden Workflow mit Stand und Lauf-Nummer' ((Said) -match 'NOCH OFFEN' -and (Said) -match 'Zwischenstand nach' -and (Said) -match 'ci: pending \(Run 31\)' -and (Said) -match 'genericity: pending \(Run 32\)') (Said)
+$res = Sim @('ci', 'genericity') $pend $none @{ MaxMinutes = 9 }
+Check 'Hoechstdauer 9 min: ein Workflow ohne Lauf steht im Zwischenstand als "kein Lauf gefunden"' ($res.Exit -eq 3 -and (Said) -match 'genericity: kein Lauf gefunden') "$($res.Exit) $(Said)"
+$res = Sim @('ci', 'genericity') $pend $none @{ MaxMinutes = 12 }
+Check 'ein Workflow ohne Lauf nach 10 min (auch ungefiltert): Exit 2, noch vor der Frist von 12 min' ($res.Exit -eq 2 -and (Mins) -le 10.01 -and (Said) -match "Lauf von 'genericity'") "$($res.Exit) $(Mins) $(Said)"
+$res = Sim @('ci') $pend $none @{ MaxMinutes = 3; PollSeconds = 50 }
+Check 'Hoechstdauer 3 min bei Takt 50 s: der Schlaf wird gekappt, Ende nicht nach 3 min' ($res.Exit -eq 3 -and (Mins) -le 3.01) "$($res.Exit) $(Mins)"
+
+# derselbe Hash auf zwei Branches
+$two = { param($s, $b) @((Run 'free-gates' $sha 'completed' 'success' '2026-01-01T10:00:00Z' 41), (& { $x = Run 'free-gates' $sha 'completed' 'failure' '2026-01-01T11:00:00Z' 42; $x.head_branch = 'feat/y'; $x })) }
+$res = Sim @('free-gates') $two $none @{ Branch = 'integ/s1' }
+Check 'zwei Branches, gleicher Hash, -Branch integ/s1: der gruene Lauf dieses Branch' ($res.Exit -eq 0 -and (Said) -match 'Run 41') (Said)
+$res = Sim @('free-gates') $two $none @{ Branch = 'feat/y' }
+Check 'zwei Branches, gleicher Hash, -Branch feat/y: der rote Lauf dieses Branch' ($res.Exit -eq 1 -and (Said) -match 'Run 42|gh run view 42') (Said)
+$res = Sim @('free-gates') $two $none
+Check 'zwei Branches ohne -Branch: der juengste zaehlt und eine Warnung nennt beide Branches' ($res.Exit -eq 1 -and (Said) -match 'WARNUNG' -and (Said) -match 'feat/y' -and (Said) -match 'integ/s1') (Said)
+$res = Sim @('free-gates') $two $none @{ Branch = 'nicht/da'; MaxMinutes = 4 }
+Check '-Branch ohne Lauf auf diesem Branch: kein Urteil aus dem anderen Branch (Exit 3)' ($res.Exit -eq 3) "$($res.Exit)"
+$v = Get-CiWaitVerdict -Runs (& $two $sha '') -Workflow 'free-gates' -Sha $sha -Branch 'integ/s1'
+Check 'Get-CiWaitVerdict -Branch filtert auf head_branch' ($v.verdict -eq 'green') $v.verdict
+
+# Stoerung
+$boom = { param($s, $b) $script:calls.f++; throw 'HTTP 502' }
+$res = Sim @('ci') $boom $allRuns
+Check 'Stoerung: gefilterte Abfrage wirft -> sofort die ungefilterte Liste, Exit 0, githubstatus gemeldet' ($res.Exit -eq 0 -and (Mins) -lt 1 -and (Said) -match 'major_outage') "$($res.Exit) $(Mins) $(Said)"
+$boomAll = { $script:calls.a++; throw 'HTTP 502' }
+$res = Sim @('ci') $boom $boomAll
+Check 'Stoerung: beide Abfragen werfen -> Exit 2 nach fuenf Versuchen (nie endlos)' ($res.Exit -eq 2 -and $script:calls.f -eq 5 -and (Said) -match 'fuenfmal nicht abrufbar') "$($res.Exit) f=$($script:calls.f) $(Said)"
+$res = Sim @('ci') $empty $none @{ MaxMinutes = 15 }
+Check 'leer und ungefiltert leer: Exit 2 nach 10 min (kein Lauf, auch nicht in der ungefilterten Liste)' ($res.Exit -eq 2 -and (Mins) -ge 10 -and (Mins) -le 10.6 -and (Said) -match 'ungefilterten Liste') "$($res.Exit) $(Mins) $(Said)"
+$res = Sim @('ci') $empty $none @{ MaxMinutes = 6 }
+Check 'leer und Frist 6 min: Exit 3 vor den 10 min (Frist gilt zuerst)' ($res.Exit -eq 3 -and (Mins) -le 6.01) "$($res.Exit) $(Mins)"
+
+# -RunId: genau dieser Lauf, ohne Listen
+$res = Sim @('free-gates') { throw 'darf nicht gerufen werden' } { throw 'darf nicht gerufen werden' } @{ RunId = 123456789; FetchRun = { param($id) Run 'free-gates' $sha 'completed' 'success' '2026-01-01T10:00:00Z' $id } }
+Check '-RunId: Lauf per Nummer gruen = Exit 0, die Listen werden nicht abgefragt' ($res.Exit -eq 0) "$($res.Exit) $(Said)"
+$res = Sim @('free-gates') { throw 'x' } { throw 'x' } @{ RunId = 7; FetchRun = { param($id) Run 'free-gates' $sha 'completed' 'failure' '2026-01-01T10:00:00Z' $id } }
+Check '-RunId: roter Lauf = Exit 1' ($res.Exit -eq 1) "$($res.Exit)"
+
+# Skript-Rahmen: harte Decke, Alias, Liste (ohne Netz: die Pruefung der Parameter kommt vor jedem Abruf)
+$ci = Join-Path $PSScriptRoot '..\check_ci_status.ps1'
+$o = & (Get-Process -Id $PID).Path -NoProfile -File $ci -Wait ci -MaxMinutes 16 2>&1 | Out-String
+Check '-MaxMinutes 16 scheitert laut' ($LASTEXITCODE -ne 0 -and $o -match 'nur von 0,01 bis 15') $o
+$o = & (Get-Process -Id $PID).Path -NoProfile -File $ci -Wait ci -TimeoutMin 90 2>&1 | Out-String
+Check 'Alias -TimeoutMin 90 scheitert laut (keine Hintertuer fuer lange Wachen)' ($LASTEXITCODE -ne 0 -and $o -match 'nur von 0,01 bis 15') $o
+$o2 = & (Get-Process -Id $PID).Path -NoProfile -File $ci -Wait ci,genericity -RunId 5 -Sha HEAD -MaxMinutes 1 2>&1 | Out-String
+Check '-RunId mit zwei Workflows: nicht entschieden (Exit 2)' ($LASTEXITCODE -eq 2 -and $o2 -match 'genau einen Workflow') $o2
+$src = [System.IO.File]::ReadAllText($ci)
+Check 'check_ci_status.ps1 laeuft -Wait als beaufsichtigtes Kind (Invoke-BoundedProcess, harte Frist = -MaxMinutes + 25 s)' ($src.Contains('Invoke-BoundedProcess') -and $src.Contains('$MaxMinutes * 60 + 25')) ''
 if ($fails -eq 0) { Write-Host 'PASS ci_wait_test' -ForegroundColor Green } else { Write-Host "ci_wait_test: $fails Fehler" -ForegroundColor Red }
 exit $fails

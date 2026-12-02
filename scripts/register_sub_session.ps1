@@ -1,7 +1,10 @@
 ﻿#Requires -Version 7.6
-# Traegt Sessions fuer die Leitungs-Hooks ein. Beide Dateien liegen gitignored im Haupt-Checkout. -Clear (Sprint-Ende, Schritt 5) loescht nur
-# das Unter-Session-Register und haengt der Leitungs-Datei no-starts an (Unteragenten bleiben frei); die Datei selbst bleibt, damit die Sperre der Uebergabe (sprint_end_guard.ps1)
+# Traegt Sessions fuer die Leitungs-Hooks ein. Beide Dateien liegen gitignored im Haupt-Checkout. -Clear traegt aus und verlangt
+# ausdruecklich, wen: -Clear -Id <local_...> nur diese eine Unter-Session, -Clear -All (Sprint-Ende, Schritt 5) das ganze Register.
+# -Clear allein bricht ab (es leerte frueher still alles, auch bei -Id). Wird das Register leer, haengt -Clear der Leitungs-Datei
+# no-starts an (Unteragenten bleiben frei); die Datei selbst bleibt, damit die Sperre der Uebergabe (sprint_end_guard.ps1)
 # die Leitung weiter erkennt. Erst -Handover loescht sie, und nur wenn scripts/dev/sprint_end_check.ps1 alle Schritte 1-8 gruen meldet.
+# -Id gilt nur mit -Clear oder allein (Eintragen); mit -Lead/-NoStarts/-Handover bricht das Skript ab, statt -Id zu ignorieren.
 # Die Eintraege wirken ab dem naechsten Tool-Aufruf der betroffenen Session; wo die Hooks liegen muessen:
 # docs/reference/sessions.md, "Sessions ansprechen".
 #   -Id      Unter-Session (direkt nach start_session): fragt den Owner danach nicht mehr direkt, ihre Fragen laufen ueber die
@@ -14,7 +17,8 @@
 # Usage:  .\scripts\register_sub_session.ps1 -Lead
 #         .\scripts\register_sub_session.ps1 -Id local_...
 #         .\scripts\register_sub_session.ps1 -NoStarts
-#         .\scripts\register_sub_session.ps1 -Clear
+#         .\scripts\register_sub_session.ps1 -Clear -Id local_...
+#         .\scripts\register_sub_session.ps1 -Clear -All
 #         .\scripts\register_sub_session.ps1 -Handover
 # Exit-Code 0 = ok; jeder Fehler bricht per throw bzw. ErrorActionPreference Stop mit Exit 1 ab.
 param(
@@ -22,6 +26,7 @@ param(
     [switch]$Lead,
     [switch]$NoStarts,
     [switch]$Clear,
+    [switch]$All,
     [switch]$Handover,
     [string]$MainRoot   # nur fuer den Test (scripts/dev/sprint_end_guard_test.ps1): Ordner statt des Haupt-Checkouts
 )
@@ -34,7 +39,26 @@ $file = Join-Path $dir 'sub_sessions.txt'
 $leadFile = Join-Path $dir 'lead_session.txt'
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
+# Jeder Schalter, der nicht zum gewaehlten Modus gehoert, bricht ab: ein still ignoriertes -Id leerte das ganze Register.
+$modes = @(@($Lead, $NoStarts, $Clear, $Handover) | Where-Object { $_ }).Count
+if ($modes -gt 1) { throw 'Nur ein Modus je Aufruf (-Lead, -NoStarts, -Clear, -Handover).' }
+if ($All -and -not $Clear) { throw '-All gehoert nur zu -Clear.' }
+if ($Id -and ($Lead -or $NoStarts -or $Handover)) { throw '-Id gehoert nur zu -Clear oder allein (Eintragen), nicht zu -Lead, -NoStarts oder -Handover.' }
+
 if ($Clear) {
+    if ($All -and $Id) { throw '-Clear: entweder -Id <local_...> (eine Session) oder -All (alle), nicht beides.' }
+    if (-not $All -and -not $Id) { throw '-Clear verlangt -Id <local_...> (nur diese Unter-Session) oder -All (das ganze Register, Sprint-Ende).' }
+    if ($Id) {
+        if ($Id -notmatch '^local_[0-9a-f-]+$') { throw "Unerwartete Session-Kennung '$Id' (erwartet local_...)." }
+        $known = @(); if (Test-Path $file) { $known = @([System.IO.File]::ReadAllLines($file, $Utf8NoBom)) }
+        if ($known -notcontains $Id) { Write-Host "Unter-Session nicht eingetragen: $Id (Register unveraendert)." -ForegroundColor Yellow; exit 0 }
+        $rest = @($known | Where-Object { $_ -ne $Id })
+        if ($rest.Count -gt 0) {
+            [System.IO.File]::WriteAllLines($file, [string[]]$rest, $Utf8NoBom)
+            Write-Host "Unter-Session ausgetragen: $Id ($($rest.Count) weitere bleiben eingetragen)." -ForegroundColor Green
+            exit 0
+        }
+    }
     if (Test-Path $file) { Remove-Item $file -Force }
     if (Test-Path $leadFile) {
         # no-starts: Ohne Unter-Session im Register sperrte enforce_lead_start_first.ps1 sonst die Unteragenten der Leitung (z. B. die Datenschutz-Pruefung).

@@ -6,11 +6,13 @@
 --   Name, Betrag, Rhythmus, Datum und Konto kommen allein aus dem geprueften Aufruf wanted.input (Werkzeug-Eingaben), nie aus
 --   dem Freitext der Aufgabe (der Berater formuliert ihn, das Bild rechnet nichts nach); nur eine Aufgabe ohne Aufruf nimmt
 --   ihren Text (auf 60 Zeichen gekuerzt) als Namen. Fehlt der Betrag oder ist er keine Zahl: value fehlt, note =
---   finance.handoff.amount_open ("Betrag noch offen"), nie eine erfundene Zahl. Waehrung = die des Kontos aus wanted.input
+--   finance.handoff.amount_open ("Betrag fehlt noch"), nie eine erfundene Zahl. Waehrung = die des Kontos aus wanted.input
 --   (exakter Name), sonst EUR; keine Umrechnung. Rhythmus als Baustein finance.price_up.per_* (Eintraege mit schedule_unit,
 --   ein Sparziel mit monthly_savings_rate gilt als monatlich).
 --   Eingabe p: {kind, text, wanted?: {tool, input}}. Rueckgabe: jsonb-Zeile, Werte als typisierte UI-Werte (core.fn_ui_money,
 --   core.fn_ui_date, core.fn_ui_tpl), gerendert beim Senden in der Sprache des Empfaengers. Wirft nie.
+--   Symbol: je Werkzeug-Art ein Zeichen aus dem Satz des Bild-Malers (core.fn_picture_emoji); eine Aufgabe ohne Aufruf oder mit unbekannter Art
+--   bekommt das neutrale Zeichen von finance.fn_list_symbol, nie ein leeres Feld.
 --   Tests: tests/db/finance/test_fn_handoff_item.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_handoff_item(p jsonb)
@@ -56,6 +58,7 @@ BEGIN
         WHEN 'create_recurring_transfer' THEN '🐷'
         WHEN 'create_recurring_payment' THEN finance.fn_list_symbol('recurring', CASE WHEN v_in->>'direction' = 'income' THEN 'income' ELSE 'expense' END)
         WHEN 'set_recurring_payment' THEN finance.fn_list_symbol('recurring', 'expense')
+        WHEN 'create_pension' THEN finance.fn_list_symbol('pension', NULL) WHEN 'set_pension' THEN finance.fn_list_symbol('pension', NULL)
         ELSE finance.fn_list_symbol(COALESCE(p->>'kind', ''), NULL) END;
 
     RETURN jsonb_build_object(

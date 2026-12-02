@@ -1,13 +1,14 @@
 -- tests/db/finance/test_fn_handoff_item.sql
 -- finance.fn_handoff_item(task): eine Zeile der Eintrags-Liste im Bild (Zeilenform der Listen-Karte v1). Name, Betrag und
--- Rhythmus kommen aus dem gepruefte Aufruf wanted.input, nie aus dem Freitext der Aufgabe; fehlt der Betrag, steht "Betrag noch
--- offen" statt einer Zahl. Betrag in der Waehrung des Kontos. Werte erfunden.
+-- Rhythmus kommen aus dem gepruefte Aufruf wanted.input, nie aus dem Freitext der Aufgabe; fehlt der Betrag, steht "Betrag fehlt noch"
+-- statt einer Zahl. Betrag in der Waehrung des Kontos. Werte erfunden.
 BEGIN;
 
 DO $$
 DECLARE
   r jsonb;
   v_acc int;
+  v_tool text;
 BEGIN
   v_acc := (finance.fn_create_account('{"name":"__hi_acc__","account_type":"cash","currency":"CHF","opening_balance":10}'::jsonb)->>'account_id')::int;
 
@@ -43,6 +44,18 @@ BEGIN
   IF r->'note'->>'value' IS DISTINCT FROM 'finance.handoff.amount_open' THEN RAISE EXCEPTION 'FAIL [4 note]: %', r; END IF;
   r := finance.fn_handoff_item(jsonb_build_object('kind', 'other', 'text', repeat('x', 200)));
   IF char_length(r->>'name') > 60 THEN RAISE EXCEPTION 'FAIL [4 kuerzen]: %', r; END IF;
+
+  -- 5) Symbol: jede Art, jedes Werkzeug der Vorpruefung und die Aufgabe ohne Aufruf tragen ein Zeichen aus dem Satz des Malers
+  --    (core.fn_picture_emoji: nur diese Zeichen kennt die Bild-Karte; ein anderes bliebe als leeres Feld im Bild stehen)
+  FOR v_tool IN SELECT k FROM jsonb_object_keys(finance.fn_handoff_tool_spec()) k LOOP
+    r := finance.fn_handoff_item(jsonb_build_object('kind', 'other', 'text', 'x', 'wanted', jsonb_build_object('tool', v_tool, 'input', '{}'::jsonb)));
+    IF NOT (r->>'symbol') = ANY (core.fn_picture_emoji()) THEN RAISE EXCEPTION 'FAIL [5 Symbol Werkzeug %]: %', v_tool, r; END IF;
+  END LOOP;
+  FOR v_tool IN SELECT unnest(ARRAY['other','savings_goal','savings_plan','recurring_payment','recurring_transfer','unbekannt','']) LOOP
+    r := finance.fn_handoff_item(jsonb_build_object('kind', v_tool, 'text', 'x'));
+    IF NOT (r->>'symbol') = ANY (core.fn_picture_emoji()) THEN RAISE EXCEPTION 'FAIL [5 Symbol Art %]: %', v_tool, r; END IF;
+  END LOOP;
+  IF (SELECT count(*) FROM jsonb_object_keys(finance.fn_handoff_tool_spec())) < 5 THEN RAISE EXCEPTION 'FAIL [5 Selbst-Assert: Werkzeugliste leer]'; END IF;
 
   RAISE NOTICE 'PASS [handoff_item]';
 END $$;

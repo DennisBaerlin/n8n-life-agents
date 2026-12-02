@@ -29,6 +29,10 @@ fails=0
 pass() { printf 'PASS %s\n' "$1"; }
 fail() { printf 'FAIL %s: %s\n' "$1" "$2"; fails=$((fails + 1)); }
 eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "erwartet '$2', bekommen '$3'"; fi; }
+# _rt_retry (runtime.sh) pausiert 10+20+30+40 s je gescheitertem Laden; ein Fall, der nur das Scheitern prueft (S.pull-fehler-bricht-ab),
+# wartete sonst 100 echte Sekunden. Die Pausen selbst prueft R.up-pausen-wachsen mit den Standardwerten (unset in seiner Teilschale).
+# hand-injected: Pause 0 s statt 10 s je Wiederholung, damit der echte _rt_retry im Fehlerfall nicht schlaeft; die Zahl der Versuche bleibt
+export RT_UP_RETRY_DELAY=0
 
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/bin"

@@ -47,7 +47,7 @@
 --   Auszahlung oder vor dem Zinsbindungsende, Rate <= 0, Rate ohne first_payment_date, Rate unter dem Monatszins der
 --   Restschuld ({interest, payment}; jede Buchung scheiterte sonst an fn_get_loan_payment_split), Konto nicht EUR,
 --   Abbuchungs-/Auszahlungskonto nicht buchbar (Depot/Kredit); installment_count ungueltig, bei laufendem Kredit oder ohne
---   original_amount, abweichendes term_end_date; fehlen zur Anzahl erstes Ratendatum, Abbuchungskonto oder (nicht ableitbar)
+--   original_amount, abweichendes term_end_date, genannte Rate passt ohne Zins nicht zur Anzahl; fehlen zur Anzahl erstes Ratendatum, Abbuchungskonto oder (nicht ableitbar)
 --   die Rate -> eine gemeinsame Ablehnung {code: rate_needed | installment_inputs_missing, missing: [first_payment_date, debit_account,
 --   monthly_annuity]}. Namens-Regel fn_entity_name_report: Dublette derselben Art -> {ok:false, code:'duplicate_name', candidates, existing_names, suggested_name}; ein anderes Haushaltsmitglied hat denselben Eintrag mit Personen-Zusatz -> code name_needs_person + suggested_name.
 --   ok:true traegt existing_names, similar_names.

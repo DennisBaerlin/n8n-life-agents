@@ -14,7 +14,7 @@
 --  10) die abgeleitete Rate laeuft durch die bestehenden Pruefungen (Laufzeitende vor Zinsbindungsende)
 --  11) ohne Anzahl kein installment-Feld in effective
 --  12) kleinere letzte Rate (Rate laut Vertrag 333,34 bei 1000 / 3): die dritte Buchung zu 333,34 ist eine Ueberzahlung
---      (fn_book_loan_payment lehnt ab); die kleinere letzte Rate 333,32 bucht und tilgt auf 0 (Beleg fuer den Owner-Nachtrag)
+--      (fn_book_loan_payment lehnt ab); die kleinere letzte Rate 333,32 bucht und tilgt auf 0
 -- Self-contained (BEGIN..ROLLBACK).
 BEGIN;
 DO $$

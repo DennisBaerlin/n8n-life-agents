@@ -261,7 +261,7 @@ foreach ($tc in $cases) {
             Write-Host "    Args OK: $(($tc.expected_tool_args.PSObject.Properties.Name) -join ', ')" -ForegroundColor DarkGreen
         }
     }
-    # expect_handover (Case-Feld, true/false): ob die Antwort mit der Abgabe-Zeile HANDOVER endet; der Bewerter sieht sie nie (wie im Relay).
+    # expect_handover (Case-Feld, true/false): ob die Antwort die Abgabe-Zeile HANDOVER enthaelt; der Bewerter sieht sie nie (wie im Relay).
     $handSplit = Split-HandoverMarker (Get-AgentOutput $runData $AgentNodeName)
     if ($tc.PSObject.Properties['expect_handover'] -and $null -ne $tc.expect_handover -and [bool]$tc.expect_handover -ne $handSplit.marker) {
         $pass = $false

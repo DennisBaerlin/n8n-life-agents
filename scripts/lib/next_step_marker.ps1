@@ -12,7 +12,7 @@ $script:NextStepMarkerPattern = '^\s*NEXT_STEP\s*$'
 $script:NoReplyMarkerPattern = '^\s*NO_REPLY\s*$'
 
 # Die Zeile HANDOVER: die Anfrage gehoert einem anderen Spezialisten (Regel global_instructions.md *Hand-over*). Relay compose laesst
-# den Teil fallen, sobald ein anderer Spezialist antwortete, sonst greift das Abgabe-Netz (orchestrator/handoff.ps1); keine Kette sendet
+# den Teil fallen, sobald ein anderer Spezialist antwortete, sonst greift das Abgabe-Netz (orchestrator/handover_net.ps1); keine Kette sendet
 # die Zeile roh. Die JS-Nutzer haengen /i an (das Modell schreibt sie auch klein), deshalb kein (?i) im Muster.
 $script:HandoverMarkerPattern = '^\s*HANDOVER\s*$'
 

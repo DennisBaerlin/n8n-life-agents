@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # Teil von Build-AgentOrchestrator (agent.orchestrator.ps1), dort per Dot-Sourcing im Funktions-Scope geladen, vor
-# New-AdvisorReplyChain (nutzt New-HandoverRunNode und $netTaskHead). Kein eigener Bauplan (Discovery wie callbacks.ps1).
+# New-AdvisorReplyChain (nutzt New-HandoverBranch und $netSplitJs). Kein eigener Bauplan (Discovery wie callbacks.ps1).
 # Abgabe-Netz: endet die Antwort eines Beraters mit Eintrags-Agent (Manifest advisors.<domain>.handoff_agent) mit der Zeile
 # HANDOVER und hat im selben Zug kein anderer Spezialist geantwortet, ruft der Orchestrator selbst den Eintrags-Agenten. Agenten
 # rufen keine Agenten (Anti-Loop-DAG), darum derselbe Weg wie der Arm [Jetzt eintragen]: agent.sub_dispatch_agent, call_depth 1.

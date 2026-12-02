@@ -1269,11 +1269,11 @@ const HAND_RE = /__HANDOVER__/i;
 const handBy = new Map();
 // Abgabe-Netz (orchestrator/handover_net.ps1): die Antwort des Eintrags-Agenten zaehlt wie ein weiterer Spezialist, dann faellt der
 // Berater-Satz weg; gab er selbst ab, bleibt der Berater-Satz allein; scheiterte der Vermittler, ersetzt der feste Hinweis den Satz.
+// Falle: $() nur mit festem Knotennamen; ueber eine Variable gilt der Knoten im Code-Knoten als nicht gelaufen (real_ingress ri137).
+const netRuns = [];
+__NET_READ__
 const netSteps = [];
-for (const [node, tool] of __NET_RUNS__) {
-  let j = null;
-  try { if ($(node).isExecuted) j = $(node).first().json || {}; } catch (e) { j = null; }
-  if (!j) continue;
+for (const [tool, j] of netRuns) {
   const out = (j.error && !j.output) ? (T['core.orch.agent_unavailable'] || 'core.orch.agent_unavailable') : String(j.output || '');
   if (!out.trim() || out.split('\n').some((l) => HAND_RE.test(l))) continue;
   netSteps.push({ action: { tool }, observation: JSON.stringify([{ output: out }]) });
@@ -1360,7 +1360,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
     $relayJs = $relayJs.Replace('__MARK_AGENTS__', ('[' + (($markAgents | ForEach-Object { "'" + ($_ -replace '[^a-z0-9]', '') + "'" }) -join ', ') + ']'))
     # Antwort-Knoepfe (CHOICES) duerfen nur die Berater (advisor_agent jeder Domain, build-time aus den Manifesten).
     $choiceAgents = @($AdvisorList | ForEach-Object { ([string]$_.Agent -replace '^agent\.', '') -replace '[^a-z0-9]', '' })
-    $relayJs = $relayJs.Replace('__NO_REPLY__', $script:NoReplyMarkerPattern).Replace('__HANDOVER__', $script:HandoverMarkerPattern).Replace('__TEXT_OF__', $relayTextOfJs).Replace('__NET_RUNS__', (ConvertTo-JsJson -InputObject @($netRuns))).Replace('__CHOICE_AGENTS__', ('[' + (($choiceAgents | ForEach-Object { "'$_'" }) -join ', ') + ']')).Replace('__STRIP_CHOICES__', (Get-StripChoicesJs))
+    $relayJs = $relayJs.Replace('__NO_REPLY__', $script:NoReplyMarkerPattern).Replace('__HANDOVER__', $script:HandoverMarkerPattern).Replace('__TEXT_OF__', $relayTextOfJs).Replace('__NET_READ__', ((@($netRuns | ForEach-Object { "try { if (`$('$($_[0])').isExecuted) netRuns.push(['$($_[1])', `$('$($_[0])').first().json || {}]); } catch (e) { /* nicht gelaufen */ }" }) -join "`n"))).Replace('__CHOICE_AGENTS__', ('[' + (($choiceAgents | ForEach-Object { "'$_'" }) -join ', ') + ']')).Replace('__STRIP_CHOICES__', (Get-StripChoicesJs))
     $stNoReply = Build-Sticky 'Doc: NO_REPLY' @(1480, 0) 'Bewusst keine Antwort: NO_REPLY' 'Antwortet ein Spezialist nur mit der Zeile NO_REPLY (agent.tool_show_list hat die Liste samt Lücken-Frage schon gesendet), setzt Relay compose silent: kein Text, kein Leer-Hinweis, kein Sticker, kein Rahmensatz, keine Folge-Nachricht der Geführten Abfolge (silent lesen Has text?, Run plan rollout und Send due prompt). Jede Relay-Kette entfernt die Zeile ebenfalls. Eine wirklich leere Antwort bleibt ein Fehler (Hinweis des Vermittlers bzw. core.orch.relay_empty). Test real_ingress ri129/ri130.' 300 200
     $nRelay = [ordered]@{
         parameters = [ordered]@{ jsCode = $relayJs }

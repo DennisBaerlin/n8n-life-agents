@@ -39,6 +39,7 @@ function Get-VolumeLabels([string]$Volume) {
 }
 # Tar-Lauf aus dem eigenen Abbild, ohne Netz; die Schnappschuss-Volumes unter /v/<vol>, die uebrigen unter /d/<vol>, das Paket unter /p.
 function Invoke-SnapshotTar([string]$Dir, [string]$Script, [string[]]$Derived, [switch]$ReadOnly) {
+    # docker-lokal: das master-Abbild des Verbunds (Abbild des Bau-Schritts), liegt lokal; ohne Netz
     $a = @('run', '--rm', '--network', 'none', '--mount', "type=bind,src=$([System.IO.Path]::GetFullPath($Dir)),dst=/p")
     $ro = if ($ReadOnly) { ',readonly' } else { '' }
     foreach ($s in $Vols) { $a += @('--mount', "type=volume,src=$(& $Names.Snapshot $s),dst=/v/$s$ro") }

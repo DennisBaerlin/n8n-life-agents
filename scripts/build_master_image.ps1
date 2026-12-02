@@ -39,6 +39,7 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'lib\release_images.ps1')
 . (Join-Path $PSScriptRoot 'lib\release_tag.ps1')
 . (Join-Path $PSScriptRoot 'lib\native_process.ps1')
+. (Join-Path $PSScriptRoot 'lib\ci_retry.ps1')
 
 $null = Get-ReleaseTagKind $Version   # wirft bei ungueltigem Format; dieselbe Form wie Tag, sign_release und Kern (is_prerelease_tag)
 function Invoke-Git { $o = & git -C $RepoRoot @args; if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') fehlgeschlagen." }; return $o }
@@ -93,7 +94,16 @@ try {
     $args2 += '-'
     Write-Host "Baue $ref ($plat) ..." -ForegroundColor Cyan
     # Der Bau-Kontext (Tar) geht byte-genau an stdin; Start-Process allein schaffte das unter Linux nicht (native_process.ps1).
-    $code = Invoke-NativeStdinFile -FilePath docker -ArgumentList $args2 -StdinFile $ctx
+    # Die Basis-Abbilder kommen ueber den Spiegel: ein kurzer Aussetzer kippt den Bau nicht (Invoke-DockerNetRetry, nur bei Netzzeile in
+    # der Fehlerausgabe). stderr geht dafuer in eine Datei und wird danach unveraendert ausgegeben; stdout bleibt auf der Konsole.
+    $errFile = Join-Path $work 'buildx.err'
+    $build = Invoke-DockerNetRetry -What 'docker buildx build' -Run {
+        $c = Invoke-NativeStdinFile -FilePath docker -ArgumentList $args2 -StdinFile $ctx -StderrFile $errFile
+        $t = [System.IO.File]::ReadAllText($errFile, $Utf8NoBom)
+        if ($t) { [Console]::Error.Write($t) }
+        [pscustomobject]@{ Code = $c; Tail = $t }
+    }
+    $code = $build.Code
     if ($code -ne 0) { throw "docker buildx build fehlgeschlagen (Exit $code)." }
     $digest = ([System.IO.File]::ReadAllText($meta, $Utf8NoBom) | ConvertFrom-Json).'containerimage.digest'
     if ($digest -notmatch '^sha256:[0-9a-f]{64}$') { throw "Kein Digest in den Bau-Metadaten ($digest)." }

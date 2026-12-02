@@ -100,6 +100,7 @@ function Get-FaketimeImageRef {
         # davor schon ab, hier fehlt nur noch der Bau.
         $deadline = (Get-Date).AddMinutes(6)
         while ($true) {
+            # docker-geschuetzt: eigene Warteschleife (6 Min, Pause 30 s), bis das Test-Abbild im Spiegel liegt
             $r = Invoke-Native docker @('pull','-q',$ref)
             if ($r.Code -eq 0) { return $ref }
             if ((Get-Date) -gt $deadline) {
@@ -111,6 +112,7 @@ function Get-FaketimeImageRef {
     }
     if ((Invoke-Native docker @('image','inspect',$fake.LocalRef)).Code -ne 0) {
         Write-Host "Baue $($fake.LocalRef) (postgres + libfaketime) ..."
+        # docker-lokal: Bau nur ausserhalb der CI (dort kommt das Abbild fertig aus dem Spiegel, Zweig oben)
         $r = Invoke-Native docker @('build','-q','-f',$fake.Dockerfile,'--build-arg',"BASE=$($fake.Base)",'-t',$fake.LocalRef,
             (Split-Path $fake.Dockerfile))
         if ($r.Code -ne 0) { throw "Bau des Test-Abbilds fehlgeschlagen: $($r.Output -join "`n")" }
@@ -160,9 +162,11 @@ if (-not (Get-ContainerId)) {
         throw "DB-Port $DbPort ist belegt oder reserviert -> freien Port holen: .\scripts\reserve_substrate_slot.ps1 -FreeDbPort -By $Container (setzt danach `$env:DBTEST_PG_PORT)."
     }
     Write-Host "Starte $runImage als $Container (127.0.0.1:$DbPort, trust-Auth) ..."
+    # docker-lokal: das Abbild wurde eben geladen oder gebaut (Get-FaketimeImageRef), `docker run` holt nichts
     $r = Invoke-Native docker (@('run','-d','--name',$Container,
         '-e','POSTGRES_HOST_AUTH_METHOD=trust') + $clock +
         @('-p',"127.0.0.1:${DbPort}:5432",$runImage))
+    # docker-lokal: nur der Meldungstext des Starts oben
     if ($r.Code -ne 0) { throw "docker run fehlgeschlagen: $($r.Output -join "`n")" }
 } elseif (-not (Get-ContainerId -RunningOnly)) {
     $r = Invoke-Native docker @('start',$Container)

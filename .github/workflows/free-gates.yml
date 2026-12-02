@@ -105,6 +105,9 @@ jobs:
           # Der Roundtrip sichert und spielt den ganzen Verbund ein: mit allen Suiten oder wenn backup betroffen ist.
           $rt = (-not $pick) -or (@($pick -split ',' | ForEach-Object { $_.Trim() -replace '_[0-9]+$', '' }) -contains 'backup')
           "roundtrip=$($rt.ToString().ToLower())" | Add-Content $env:GITHUB_OUTPUT
+      - name: Docker Hub mirror state on failure
+        if: failure()
+        run: bash scripts/ci/hub_mirror.sh status || true
   # Einmal installieren, ueberall einspielen: stack-seed installiert den Verbund (kalt oder auf feat-Branches als Update eines
   # aelteren Pakets, Schritt "Cache-Schluessel und Seed-Weg") mit Schnappschuss und packt ihn
   # (scripts/dev/test_stack_seed.ps1: master-Abbild, Schnappschuss-Volumes, .env); jedes Stueck von suite-compose spielt das
@@ -210,6 +213,9 @@ jobs:
           $raw = if (Test-Path $f) { (Get-Content -Raw $f).Trim() } else { '' }
           $mode = if ($env:HIT -eq 'true') { 'Treffer' } elseif ($raw -eq 'cold') { 'kalt' } elseif ($raw -eq 'incremental') { 'inkrementell' } elseif ($raw -eq 'reset') { 'Schnappschuss des aelteren Pakets passte' } else { "unbekannt ($raw)" }
           "seed: $mode" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+      - name: Docker Hub mirror state on failure
+        if: failure()
+        run: bash scripts/ci/hub_mirror.sh status || true
   # Die Matrix auf dem Docker-Verbund (bootstrap_test_stack.ps1), sperrend.
   suite-compose:
     needs: [plan, stack-seed]
@@ -404,6 +410,9 @@ jobs:
           $p = @{}
           if ($env:DB_DATE -ne 'real') { $p.Date = $env:DB_DATE }
           ./scripts/db_test.ps1 @p
+      - name: Docker Hub mirror state on failure
+        if: failure()
+        run: bash scripts/ci/hub_mirror.sh status || true
 
   # Waechter "Jobs bleiben klein": Grenzen im Kopf von scripts/ci_job_budget.ps1.
   job-budget:

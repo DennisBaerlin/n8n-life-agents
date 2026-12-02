@@ -28,6 +28,10 @@ if ($LASTEXITCODE -ne 0) { Write-Host '  [FAIL] card_render_test (Fremd-Dateien 
 $compose = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning/compose/compose.yml'), $Utf8NoBom)
 $image = [regex]::Match($compose, 'node:24-alpine@sha256:[0-9a-f]{64}').Value
 if (-not $image) { throw 'node:24-alpine-Digest in provisioning/compose/compose.yml nicht gefunden' }
+# Das Abbild kommt in der CI ueber den Spiegel: erst laden (mit Wiederholung bei Netzfehlern), dann laeuft der Test; sein Exit-Code bleibt
+# der des Tests (ein Netzfehler beim Laden endete sonst als Exit 125 von docker run).
+. (Join-Path $RepoRoot 'scripts/lib/ci_retry.ps1')
+Install-DockerImage $image
 
 $gen = Join-Path ([System.IO.Path]::GetTempPath()) ('lifeagents_cardtest_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path (Join-Path $gen 'out') | Out-Null

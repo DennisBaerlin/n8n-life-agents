@@ -49,7 +49,7 @@ function New-Fixture {
     Write-Fx 'provisioning/compose/master.Dockerfile' "FROM node:24-bookworm-slim@$D AS node`nFROM docker:cli@$E AS cli`nFROM debian:12-slim@$D`nCOPY --from=node /x /x`nFROM node AS again`n"
     Write-Fx 'tests/wizard/Dockerfile' "FROM scratch`n"
     Write-Fx 'scripts/dev/x_test.ps1' "`$Image = 'debian:12'   # Kommentar`n`$other = 'redis:7'`n  `$image = `"golang:1`"`n"   # lint-ignore: Fixture-Pfad
-    Write-Fx 'scripts/dev/uses_docker.ps1' "& docker run --rm x`n"   # lint-ignore: Fixture-Pfad
+    Write-Fx 'scripts/dev/uses_docker.ps1' "& docker run --rm x   # docker-lokal: Fixture`n"   # lint-ignore: Fixture-Pfad
     Write-Fx 'scripts/dev/calls_other.ps1' ". (Join-Path `$PSScriptRoot 'uses_docker.ps1')`n"   # lint-ignore: Fixture-Pfad
     Write-Fx 'scripts/dev/cyc_a.ps1' ". (Join-Path $PSScriptRoot 'cyc_b.ps1')`n. (Join-Path $PSScriptRoot 'uses_docker.ps1')`n"   # lint-ignore: Fixture-Pfad
     Write-Fx 'scripts/dev/cyc_b.ps1' ". (Join-Path $PSScriptRoot 'cyc_a.ps1')`n"   # lint-ignore: Fixture-Pfad
@@ -77,9 +77,12 @@ jobs:
         with:
           images: 'alpine:3.20 busybox:1.37'
       - name: Neighbour
-        run: docker run -d alpine:3.20
+        run: ci_net_retry "Neighbour" docker run -d alpine:3.20
       - name: Zyklus zuerst ueber a
         run: pwsh ./scripts/dev/cyc_a.ps1
+      - name: Docker Hub mirror state on failure
+        if: failure()
+        run: bash scripts/ci/hub_mirror.sh status || true
   b:
     runs-on: ubuntu-24.04
     steps:
@@ -130,10 +133,32 @@ $cases = @(
     @{ n = 'Docker-Hub-Adresse'; f = { param($t) $t + "  e:`n    runs-on: windows-latest`n    steps:`n      - run: curl https://registry-1.docker.io/v2/`n" }; says = 'Docker-Hub-Adresse' }
     @{ n = 'block-hub false ausserhalb linux-setup-debian'; f = { param($t) $t.Replace("          images: 'alpine:3.20 busybox:1.37'", "          block-hub: 'false'") }; says = 'block-hub false' }
 )
+$cases += @(
+    @{ n = 'Job mit Spiegel-Schritt ohne Fehlerschritt hub_mirror.sh status'; f = { param($t) $t.Replace("      - name: Docker Hub mirror state on failure`n        if: failure()`n        run: bash scripts/ci/hub_mirror.sh status || true`n", '') }; says = 'hub_mirror.sh status' }
+    @{ n = 'docker run mit Hub-Abbild ohne ci_net_retry'; f = { param($t) $t.Replace('ci_net_retry "Neighbour" docker run -d alpine:3.20', 'docker run -d alpine:3.20') }; says = 'ohne ci_net_retry' }
+    @{ n = 'docker build mit Dockerfile ohne ci_net_retry'; f = { param($t) $t.Replace("  b:`n", "      - run: docker build -f provisioning/compose/master.Dockerfile -t x .`n  b:`n") }; says = 'docker build mit Dockerfile' }
+)
 foreach ($c in $cases) {
     [System.IO.File]::WriteAllText($wf, (& $c.f $base), $u8)
     $r = Invoke-Lint
     Check "rot: $($c.n)" ($r.Code -gt 0 -and $r.Out -match [regex]::Escape($c.says)) $r.Out.Trim()
+}
+# (H) Skripte des Jobs: Docker-Aufruf mit Baustein, mit Vermerk, mit Kommentar-Treffer gruen; ohne beides rot.
+[System.IO.File]::WriteAllText($wf, $base, $u8)
+$hCases = @(
+    @{ n = 'Skript mit docker run ohne Baustein und ohne Vermerk (rot)'; t = "& docker run --rm x`n"; red = $true }
+    @{ n = 'Skript mit Install-DockerImage (gruen)'; t = "Install-DockerImage x`n& docker run --rm x`n"; red = $false }
+    @{ n = 'Skript mit Vermerk docker-lokal in der Zeile davor (gruen)'; t = "# docker-lokal: Abbild liegt lokal`n& docker run --rm x`n"; red = $false }
+    @{ n = 'Skript mit Vermerk docker-geschuetzt in derselben Zeile (gruen)'; t = "& docker pull x   # docker-geschuetzt: eigene Schleife`n"; red = $false }
+    @{ n = 'docker nur im Zeilenkommentar hinter dem Befehl (gruen)'; t = "Write-Host docker   # docker run steht nur hier`n"; red = $false }
+    @{ n = 'docker build ohne Baustein (rot)'; t = "& docker build -t x .`n"; red = $true }
+    @{ n = 'Argument-Feld @(''pull'') ohne Baustein (rot)'; t = "docker @('pull', 'x')`n"; red = $true }
+)
+foreach ($h in $hCases) {
+    Write-Fx 'scripts/dev/uses_docker.ps1' $h.t   # lint-ignore: Fixture-Pfad
+    $r = Invoke-Lint
+    $ok = if ($h.red) { $r.Code -gt 0 -and $r.Out -match 'uses_docker\.ps1:1: docker pull/run/build' } else { $r.Code -eq 0 }
+    Check $h.n $ok $r.Out.Trim()
 }
 Remove-Item -Recurse -Force $fx
 

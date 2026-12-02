@@ -18,6 +18,7 @@ $ErrorActionPreference = 'Stop'
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+. (Join-Path $RepoRoot 'scripts/lib/ci_retry.ps1')   # Install-DockerImage
 $SrcDir = Join-Path $RepoRoot 'provisioning/card_renderer'
 $VendorDir = Join-Path $SrcDir 'vendor'
 $EmojiTxt = Join-Path $RepoRoot 'packages/core/build/cards/emoji.txt'
@@ -143,6 +144,7 @@ fs.writeFileSync("out/THIRD_PARTY_LICENSES", t);
 '@
     [System.IO.File]::WriteAllText((Join-Path $work 'build.sh'), $script.Replace("`r`n", "`n"), $Utf8NoBom)
     $env:MSYS_NO_PATHCONV = '1'
+    Install-DockerImage $image   # Laden mit Wiederholung bei Netzfehlern, dann erst `docker run`
     & docker run --rm -v "${work}:/work" $image sh /work/build.sh
     if ($LASTEXITCODE -ne 0) { throw "Bau im Container fehlgeschlagen (Exit $LASTEXITCODE)" }
 

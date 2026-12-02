@@ -93,6 +93,9 @@ jobs:
       - name: Stop the VM
         if: always()
         run: bash tests/install/debian_vm.sh stop
+      - name: Docker Hub mirror state on failure
+        if: failure()
+        run: bash scripts/ci/hub_mirror.sh status || true
 
   answers:
     runs-on: ubuntu-24.04
@@ -167,3 +170,6 @@ jobs:
       - name: Stop the VM
         if: always()
         run: bash tests/install/debian_vm.sh stop
+      - name: Docker Hub mirror state on failure
+        if: failure()
+        run: bash scripts/ci/hub_mirror.sh status || true

@@ -115,6 +115,7 @@ foreach ($b in $built) {
     $ok = $false
     for ($try = 1; $try -le 3 -and -not $ok; $try++) {
         if ($try -gt 1) { Start-Sleep -Seconds (15 * $try) }
+        # docker-geschuetzt: die Schleife um diesen Bau wiederholt ihn dreimal mit wachsender Pause
         & docker build -f $b.Dockerfile --build-arg "BASE=$from" -t $dest (Split-Path $b.Dockerfile)
         if ($LASTEXITCODE -ne 0) { continue }
         & docker push $dest   # Anmeldung: dieselbe Docker-Konfiguration, in die crane auth login schreibt

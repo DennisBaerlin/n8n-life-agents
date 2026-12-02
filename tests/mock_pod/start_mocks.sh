@@ -35,6 +35,7 @@ start() {
   docker rm -fv "$name" >/dev/null 2>&1 || true
   : > "$LOG_DIR/$log"
   # hand-injected: Port und Log-Datei sind die Einstellung der Attrappe selbst, nicht des geprueften Installers
+  # docker-lokal: das master-Abbild des Verbunds, liegt lokal
   docker run -d --name "$name" --network "container:$P-anchor" \
     --label "io.lifeagents.install=$P" --label "lifeagents.worktree=$WORKTREE" \
     --entrypoint node "$@" -v "$src:$dst:ro" -v "$LOG_DIR:/log" "$img" "$script" >/dev/null

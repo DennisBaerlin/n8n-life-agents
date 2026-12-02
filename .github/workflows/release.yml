@@ -128,6 +128,9 @@ jobs:
             exit 1
           fi
           gh release upload "${TAG}" "${TARBALL}" setup.sh compose.yml --clobber
+      - name: Docker Hub mirror state on failure
+        if: failure()
+        run: bash scripts/ci/hub_mirror.sh status || true
 
   # Start-App: DMG (macOS arm64, Ad-hoc-Signatur) und Windows-Setup, gebaut im selben
   # Lauf aus dem Tag-Commit (die eingebaute compose.yml prueft desktop-build.yml gegen die Datei des Tags). Eigene Pruefkette:

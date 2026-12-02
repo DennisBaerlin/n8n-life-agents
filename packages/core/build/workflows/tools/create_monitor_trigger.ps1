@@ -78,6 +78,8 @@ function Build-CreateMonitorTrigger {
     # <pkg>.monitor_method.<methode> ($MonitorMethodPkgJson {methode: paket}, Core-Builtins unter core.*), fehlt sie ->
     # Methodenname. probe_display ist die Bestaetigungszeile der Paket-validate_fn (kind raw): ein tpl-Objekt (Textkatalog,
     # gerendert in der Sprache des Bestaetigers) oder - Pakete ohne Katalog - ein fertiger String.
+    # Vorschlags-Karte (proposal_reason): der Grund steht direkt unter dem Start; die Quellzeile einer reinen Erinnerung und ein
+    # Aktions-Text, der nur das Label wiederholt, entfallen.
     $linesExpr = @'
 (() => {
   const s = $('Start').item.json;
@@ -103,7 +105,6 @@ function Build-CreateMonitorTrigger {
     : { label: 'core.label.due', kind: 'date', value: p.due_resolved });
   L.push(Object.assign({ label: 'core.label.check_interval' }, every(s.check_interval)));
   if (p.first_resolved) L.push({ label: 'core.label.first_check', kind: 'date', value: p.first_resolved });
-  // Vorschlags-Karte: der Grund steht bei Tag und Start; Quelle "Keine" und ein Aktions-Text, der das Label nur wiederholt, entfallen
   if (s.proposal_reason) L.push({ label: 'core.label.reason', kind: 'text', value: cut(s.proposal_reason) });
   if (!(s.proposal_reason && m === 'none')) L.push({ label: 'core.label.source', kind: 'key', value: methodKey, fallback: m });
   if (m === 'web_search') L.push({ label: 'core.label.prompt_start', kind: 'text', value: '"' + cut(s.acquisition_prompt) + '"' });

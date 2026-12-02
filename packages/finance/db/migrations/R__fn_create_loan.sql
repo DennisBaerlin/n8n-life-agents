@@ -10,9 +10,10 @@
 --     first_payment_date (echtes erstes/naechstes Ratendatum; Pflicht, sobald monthly_annuity gesetzt ist), notes,
 --     disbursement_account_id (im n8n aufgeloest; NULL = keine Auszahlungsbuchung),
 --     debit_account_id (Rate; im n8n aufgeloest), real_estate_id (optional),
---     installment_count (optional, 1-999: Anzahl der Raten eines FRISCHEN Ratenkaufs mit original_amount; die fn setzt
+--     installment_count (optional, 1-999: Anzahl der Raten eines frischen Ratenkaufs mit original_amount; die fn setzt
 --     term_end_date = n-ter Termin des Rasters fn_schedule_occurrences ab first_payment_date und monthly_annuity =
---     original_amount / Anzahl nur bei Zins 0 und glatter Teilung in Cent; eine genannte Rate gilt wie genannt)
+--     original_amount / Anzahl nur bei Zins 0 und glatter Teilung in Cent; eine genannte Rate gilt wie genannt, ohne Zins nur,
+--     wenn sie zur Anzahl passt)
 --   Eine Quelle: Rate, Rhythmus und Abbuchungstag stehen nur an der Raten-Kette; die Kredit-Zeile
 --   traegt keine Kopie. Die "anfaengliche Tilgung" wird nicht erfasst (loan_overview.initial_principal_rate leitet
 --   sie aus Kreditbetrag + erster Rate ab).
@@ -47,7 +48,7 @@
 --   Restschuld ({interest, payment}; jede Buchung scheiterte sonst an fn_get_loan_payment_split), Konto nicht EUR,
 --   Abbuchungs-/Auszahlungskonto nicht buchbar (Depot/Kredit); installment_count ungueltig, bei laufendem Kredit oder ohne
 --   original_amount, abweichendes term_end_date; fehlen zur Anzahl erstes Ratendatum, Abbuchungskonto oder (nicht ableitbar)
---   die Rate -> EINE Ablehnung {code: rate_needed | installment_inputs_missing, missing: [first_payment_date, debit_account,
+--   die Rate -> eine gemeinsame Ablehnung {code: rate_needed | installment_inputs_missing, missing: [first_payment_date, debit_account,
 --   monthly_annuity]}. Namens-Regel fn_entity_name_report: Dublette derselben Art -> {ok:false, code:'duplicate_name', candidates, existing_names, suggested_name}; ein anderes Haushaltsmitglied hat denselben Eintrag mit Personen-Zusatz -> code name_needs_person + suggested_name.
 --   ok:true traegt existing_names, similar_names.
 -- ============================================================
@@ -161,6 +162,13 @@ BEGIN
                 'code', CASE WHEN 'monthly_annuity' = ANY (v_missing) THEN 'rate_needed' ELSE 'installment_inputs_missing' END,
                 'missing', to_jsonb(v_missing),
                 'reason', 'Still missing for this installment purchase (ask for all of it in one question): ' || array_to_string(v_labels, '; ') || '.');
+        END IF;
+        -- Ohne Zins muss eine genannte Rate zur Anzahl passen (die letzte darf kleiner sein, nie groesser als eine Rate);
+        -- sonst stimmte das Laufzeitende nicht mit dem Tilgungsplan ueberein. Mit Zins deckt das der Vertrag.
+        IF v_irate = 0 AND (v_count * v_annuity < v_amount OR (v_count - 1) * v_annuity >= v_amount) THEN
+            RETURN jsonb_build_object('ok', false,
+                'reason', 'The monthly rate (monthly_annuity ' || v_annuity || ') does not fit ' || v_count || ' rates for '
+                       || v_amount || ' without interest - check the rate or the number of rates.');
         END IF;
         SELECT d INTO v_inst_end
           FROM finance.fn_schedule_occurrences(v_first, 1, 'month'::finance.schedule_unit, v_dom, NULL, v_first,

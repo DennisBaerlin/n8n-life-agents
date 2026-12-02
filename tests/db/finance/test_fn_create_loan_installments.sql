@@ -5,7 +5,7 @@
 --   1) 1200 / 12 / 0 %: Rate 100, Laufzeitende = 12. Termin (Monatstag 15, -1, -2)
 --   2) 1000 / 3 / 0 % ohne Rate -> rate_needed, kein Write
 --   3) Zins 3,9 % ohne Rate -> rate_needed
---   4) Anzahl + Rate -> Rate wie genannt, Laufzeitende abgeleitet
+--   4) Anzahl + Rate -> Rate wie genannt, Laufzeitende abgeleitet; bei 0 % eine Rate, die nicht zur Anzahl passt -> ok:false
 --   5) Anzahl + abweichendes Laufzeitende -> ok:false; gleiches -> ok:true
 --   6) Anzahl 0, 1000, Text -> ok:false
 --   7) laufender Kredit (Restschuld < Kreditbetrag) -> ok:false; Restschuld = Kreditbetrag -> ok:true
@@ -86,7 +86,17 @@ BEGIN
      OR (SELECT amount FROM finance.recurring_payments WHERE id = (v_res->>'recurring_payment_id')::int) IS DISTINCT FROM -333.34
      OR (SELECT term_end_date FROM finance.loans WHERE id = (v_res->>'loan_id')::int) IS DISTINCT FROM (v_base + 14 + interval '2 months')::date THEN
     RAISE EXCEPTION 'FAIL [4] %', v_res; END IF;
-  RAISE NOTICE 'PASS [4] Rate wie genannt, Laufzeitende abgeleitet';
+  -- (4b) bei 0 % muss die genannte Rate zur Anzahl passen: Anzahl x Rate deckt den Betrag, die letzte Rate ist hoechstens eine Rate
+  v_res := finance.fn_create_loan(jsonb_build_object('name', '__t_linst_rate_klein', 'lender', 'Beispielmarkt',
+    'original_amount', 1200, 'interest_rate', 0, 'installment_count', 12, 'monthly_annuity', 50,
+    'first_payment_date', (v_base + 14)::text, 'debit_account_id', v_giro));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM false OR position('monthly_annuity' IN v_res->>'reason') = 0 THEN
+    RAISE EXCEPTION 'FAIL [4b] 12 x 50 deckt 1200 nicht: %', v_res; END IF;
+  v_res := finance.fn_create_loan(jsonb_build_object('name', '__t_linst_rate_gross', 'lender', 'Beispielmarkt',
+    'original_amount', 1200, 'interest_rate', 0, 'installment_count', 12, 'monthly_annuity', 200,
+    'first_payment_date', (v_base + 14)::text, 'debit_account_id', v_giro));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [4b] 12 x 200 zahlt nach 6 Raten ab: %', v_res; END IF;
+  RAISE NOTICE 'PASS [4] Rate wie genannt, Laufzeitende abgeleitet; unpassende Rate bei 0 %% abgelehnt';
 
   -- (5) Laufzeitende dazu
   v_res := finance.fn_create_loan(jsonb_build_object('name', '__t_linst_ende_x', 'lender', 'Beispielmarkt',

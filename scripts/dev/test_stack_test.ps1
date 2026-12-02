@@ -166,8 +166,8 @@ Assert-That ($null -eq (ConvertFrom-TestStackLabelResult -Code 1 -Output @('Erro
 Assert-That (Test-Throws { ConvertFrom-TestStackLabelResult -Code 1 -Output @('error during connect: The system cannot find the file specified.') -Label 'x' }) 'Docker-Fehler = Abbruch, nicht „fehlt“'
 
 # --- Skripte, die der Linux-Job backup-roundtrip (free-gates.yml) fuehrt, nennen keinen Windows-Programmnamen -----------------------
-# Der Job faehrt backup_roundtrip_test.ps1 unter PowerShell 7 auf Linux: dort gibt es kein powershell.exe ("The term 'powershell.exe' is
-# not recognized"). Kindaufrufe laufen ueber den laufenden Host ((Get-Process -Id $PID).Path). Geprueft werden Befehle, Argumente und
+# Der Job faehrt backup_roundtrip_test.ps1 unter pwsh auf Linux: dort gibt es keine Windows-Programme der Shell ("The term ... is not
+# recognized"). Kindaufrufe laufen ueber den laufenden Host ((Get-Process -Id $PID).Path). Geprueft werden Befehle, Argumente und
 # Zeichenketten (Tokenizer, keine Kommentare) in dem Test, dem Bootstrap und allen Bibliotheken unter scripts\lib, die sie laden.
 $linuxScripts = @(Get-ChildItem (Join-Path $repo 'scripts\lib') -Filter '*.ps1') + @(Get-Item (Join-Path $repo 'scripts\dev\backup_roundtrip_test.ps1'), (Join-Path $repo 'scripts\dev\bootstrap_test_stack.ps1'))
 Assert-That ($linuxScripts.Count -ge 10) "Linux-Skripte gefunden ($($linuxScripts.Count))"
@@ -178,7 +178,7 @@ foreach ($f in $linuxScripts) {
         if ($tk.Type -in 'Command', 'CommandArgument', 'String' -and $tk.Content -match '(^|[\/\s])(powershell|cmd)\.exe\b') { $winExe += "$($f.Name):$($tk.StartLine)" }
     }
 }
-Assert-That ($winExe.Count -eq 0) "Linux-Skripte rufen kein powershell.exe/cmd.exe auf (unter Linux nur pwsh; Host nehmen wie (Get-Process -Id `$PID).Path): $($winExe -join ', ')"
+Assert-That ($winExe.Count -eq 0) "Linux-Skripte rufen kein powershell.exe/cmd.exe auf (unter Linux nur pwsh; Host nehmen wie (Get-Process -Id `$PID).Path): $($winExe -join ', ')"  # ps-edition: muster
 # --- Suiten ohne Verbund (Wegwerf-Container aus dem master-Abbild) -----------------------------------------------------------
 # Ohne Docker: Namen, Argumente von docker run, Abbruch ohne Projektnamen.
 $savedCt = $env:N8NTEST_CONTAINER

@@ -105,7 +105,7 @@ try {
     Write-Host '(A3) Umgehungs-Varianten: volle Pruefung:'
     $bt = [char]0x60
     foreach ($c in @('git -C /x push origin main', 'git -c credential.helper= push', 'GIT_DIR=x git push', 'cmd /c git push',
-                     'cmd /c "gi""t pu""sh"', 'powershell -c "git push"', 'pwsh -c "git push"', '& git push', "& 'git' push",
+                     'cmd /c "gi""t pu""sh"', 'powershell -c "git push"', 'pwsh -c "git push"', '& git push', "& 'git' push",  # ps-edition: muster
                      '$g = ''git''; & $g push', 'iex ''git push''', 'Invoke-Expression (''gi'' + ''t push'')', '& ("gi"+"t") ("pu"+"sh")',
                      "gi''t pu''sh", 'g\it p\ush', "gi\`nt pu\`nsh", 'gi$(echo)t push',
                      '"g"it "pu"sh', 'g*t pu*h', '/usr/bin/gi? pu?h', 'echo Z2l0IHB1c2g= | base64 -d | sh',
@@ -119,7 +119,7 @@ try {
                      'ls; gi\t push', 'cat x | g\h pr create', 'ls && git push', 'ls || git push', 'ls | sh',
                      ('g' + [char]0x0130 + 't push'), ('git p' + [char]0x017F + 'h'), ('orch_te' + [char]0x017F + 't.ps1'),
                      ([char]0x212A + 'ubectl'), 'ls (x)',
-                     '"grant_" + "owner_window"', '& (".\scripts\grant_" + "owner_window.ps1")', 'powershell -EncodedCommand ZwBpAHQAIABwAHUAcwBoAA==',
+                     '"grant_" + "owner_window"', '& (".\scripts\grant_" + "owner_window.ps1")', 'powershell -EncodedCommand ZwBpAHQAIABwAHUAcwBoAA==',  # ps-edition: muster
                      'pwsh -enc ZwBpAHQA', 'echo x > .claude/owner_grant.txt', 'echo x >> .claude\app_grant.txt',
                      'type nul > .claude\no_push.txt', 'echo x > packages/finance/locales/de.json', 'echo x > packages/core/build/app/a.js',
                      'cat datei | sh', 'cat datei | bash', 'type nul > .claude\NO_PUS~1.TXT', 'echo x > .claude\OWNER_~1.TXT',

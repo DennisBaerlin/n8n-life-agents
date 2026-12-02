@@ -770,6 +770,14 @@ repos:
         pass_filenames: false
         files: ^scripts/(ps_glue_lint|dev/ps_glue_lint_test|lib/test_common)\.ps1$
 
+      - id: ps-edition-lint
+        priority: 10
+        # ls-files-ok: listet getrackte Dateien, der Filter trifft dieselben Typen (Liste im Kopf von scripts/ps_edition_lint.ps1).
+        name: ps_edition_lint (a start or mention of the old shell edition, a missing #Requires -Version 7.6, or an edition switch turn it red; pwsh and marked patterns stay green; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ps_edition_lint.ps1
+        files: \.(ps1|psm1|sh|cmd|bat|js|mjs|cjs|rs|ya?ml|md|sql|toml|psd1)$|(^|/)\.(editorconfig|gitattributes|gitignore)$|(^|/)(settings(\.local)?|launch|tauri\.conf[^/]*)\.json$
+
       - id: ps-edition-lint-test
         priority: 10
         name: ps_edition_lint_test (an old-edition start, a missing #Requires 7.6 and an edition switch turn ps_edition_lint red; pwsh, tool names and marked patterns stay green; no Docker)

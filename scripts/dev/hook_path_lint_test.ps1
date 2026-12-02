@@ -81,25 +81,25 @@ $D = 'scripts'
 $ok = New-Settings 'echo hallo'
 Test-Case 'Commit-Pruefung mit powershell ist rot' @{
     $S = $ok
-    $C = "      - id: a`n        entry: pwsh -File x`n      - id: b`n        entry: powershell -NoProfile -File x`n"
+    $C = "      - id: a`n        entry: pwsh -File x`n      - id: b`n        entry: powershell -NoProfile -File x`n"  # ps-edition: muster
 } $true '.pre-commit-config.yaml:4'
-Test-Case 'Commit-Pruefung mit powershell.exe ist rot' @{
+Test-Case 'Commit-Pruefung mit powershell.exe ist rot' @{  # ps-edition: muster
     $S = $ok
-    $C = "        entry: powershell.exe -File x`n"
+    $C = "        entry: powershell.exe -File x`n"  # ps-edition: muster
 } $true 'pwsh'
 Test-Case 'Commit-Pruefungen mit pwsh und anderen Programmen sind gruen' @{
     $S = $ok
-    $C = "        # entry: powershell -File alt`n        entry: pwsh -File x`n        entry: prek run shellcheck`n"
+    $C = "        # entry: powershell -File alt`n        entry: pwsh -File x`n        entry: prek run shellcheck`n"  # ps-edition: muster
 } $false ''
 
 # Auch der Workflow-Bau startet pwsh: kein Sonderweg mehr.
 Test-Case 'Workflow-Bau in powershell ist rot' @{
     $S = $ok
-    $C = "        entry: powershell -NoProfile -ExecutionPolicy Bypass -File $D/build/build.ps1 -VerifyWorkflows`n"
+    $C = "        entry: powershell -NoProfile -ExecutionPolicy Bypass -File $D/build/build.ps1 -VerifyWorkflows`n"  # ps-edition: muster
 } $true 'pwsh'
 Test-Case 'Workflow-Bau-Test in powershell ist rot' @{
     $S = $ok
-    $C = "        entry: powershell -NoProfile -File $D/dev/workflow_drift_test.ps1`n"
+    $C = "        entry: powershell -NoProfile -File $D/dev/workflow_drift_test.ps1`n"  # ps-edition: muster
 } $true 'pwsh'
 Test-Case 'Workflow-Bau in pwsh ist gruen' @{
     $S = $ok
@@ -107,10 +107,10 @@ Test-Case 'Workflow-Bau in pwsh ist gruen' @{
 } $false ''
 # Hooks in settings.json starten pwsh, auch ihr Test laeuft dort.
 $hookTest = { param($shell) "      - id: g`n        entry: $shell -NoProfile -File $D/dev/owner_window_hook_test.ps1`n        always_run: true`n" }
-foreach ($row in @(@('powershell', $true), @('powershell.exe', $true), @('pwsh', $false))) {
-    Test-Case "Hook-Kommando mit $($row[0])" @{ $S = New-Settings "$($row[0]) -NoProfile -File `"`$CLAUDE_PROJECT_DIR/$H`""; $H = $script; "$D/dev/owner_window_hook_test.ps1" = $testBody; $C = (& $hookTest 'pwsh') } $row[1] $(if ($row[1]) { 'Hook-Kommando startet powershell' } else { '' }) -Bare
+foreach ($row in @(@('powershell', $true), @('powershell.exe', $true), @('pwsh', $false))) {  # ps-edition: muster
+    Test-Case "Hook-Kommando mit $($row[0])" @{ $S = New-Settings "$($row[0]) -NoProfile -File `"`$CLAUDE_PROJECT_DIR/$H`""; $H = $script; "$D/dev/owner_window_hook_test.ps1" = $testBody; $C = (& $hookTest 'pwsh') } $row[1] $(if ($row[1]) { 'Hook-Kommando startet powershell' } else { '' }) -Bare  # ps-edition: muster
 }
-Test-Case 'Hook-Test in powershell ist rot' @{ $S = New-Settings "pwsh -NoProfile -File `"`$CLAUDE_PROJECT_DIR/$H`""; $H = $script; "$D/dev/owner_window_hook_test.ps1" = $testBody; $C = (& $hookTest 'powershell') } $true 'owner_window_hook_test' -Bare
+Test-Case 'Hook-Test in powershell ist rot' @{ $S = New-Settings "pwsh -NoProfile -File `"`$CLAUDE_PROJECT_DIR/$H`""; $H = $script; "$D/dev/owner_window_hook_test.ps1" = $testBody; $C = (& $hookTest 'powershell') } $true 'owner_window_hook_test' -Bare  # ps-edition: muster
 
 # Absoluter Pfad: der Baum-Pfad steht erst nach dem Anlegen fest, darum ein eigener Fall.
 $root = New-TestTree @{ $H = $script; $T = $testBody; $C = (New-Config '^\.claude/hooks/') }

@@ -45,7 +45,7 @@ $rules = @(
 $mentionRules = @(
     @{ Id = 'mention'; Rx = [regex]"(?i)Windows[\s-]*$ps"; What = 'erwaehnt die Windows-Edition der Shell' }
     @{ Id = 'mention'; Rx = [regex]"(?i)\b$ps[\s-]?5(?:\.\d+)?\b"; What = 'erwaehnt die Shell mit Versionsnummer 5' }
-    @{ Id = 'mention'; Rx = [regex]'(?i)\bPS[\s-]?5(?:\.\d+)?\b'; What = 'erwaehnt die Kurzform mit Versionsnummer 5' }
+    @{ Id = 'mention'; Rx = [regex]'\b(?-i:PS)[\s-]?5(?:\.\d+)?\b'; What = 'erwaehnt die Kurzform mit Versionsnummer 5' }
     @{ Id = 'mention'; Rx = [regex]"(?i)(?<![\w.\-])$ps\.exe"; What = 'erwaehnt das Programm der alten Edition' }
 )
 $pre = [regex]"(?i)$ps|PSEd(?:)ition|PSVersionTable|\bPS[\s-]?5|ps-edition"

@@ -95,6 +95,7 @@ Test-Case 'mention: Windows vor dem Namen im Kommentar ist rot' @{ 'a.ps1' = "$r
 Test-Case 'mention: Name mit Versionsnummer 5.1 im Kommentar ist rot' @{ 'a.ps1' = "$req# $old 5.1 reicht das Array nicht durch`n" } $true '[mention]'
 Test-Case 'mention: Kurzform mit Versionsnummer ist rot' @{ 'a.ps1' = "$req# $short stellt ein BOM davor`n" } $true '[mention]'
 Test-Case 'mention: Kurzform ohne Leerzeichen und ohne Punkt ist rot' @{ 'a.ps1' = "$req# unter $($short -replace '[ .1]', '') anders`n" } $true '[mention]'
+Test-Case 'mention: kleines ps-5 in einer SQL-Rechnung ist gruen' @{ 'a.sql' = "-- Fenster [ps-5, pe+1] und [ps-1, pe+5]`n" } $false
 Test-Case 'mention: Programmname mit .exe in einer Doku ist rot' @{ "$dd/x.md" = "Der Aufruf ueber $old.exe -File ist weg.`n" } $true '[mention]'
 Test-Case 'mention: Doku-Satz mit Windows und Name ist rot' @{ "$dd/x.md" = "Das mit Windows $old ausgelieferte Programm wird nicht genutzt.`n" } $true '[mention]'
 Test-Case 'mention: SQL-Kommentar ist rot' @{ "$dd/../x.sql" = "-- $old 5.1 sieht das anders`nselect 1;`n" } $true '[mention]'

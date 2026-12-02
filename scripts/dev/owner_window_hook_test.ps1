@@ -167,7 +167,7 @@ try {
     Write-Host 'Fenster selbst oeffnen (immer gesperrt, auch bei offenem Fenster):'
     Clear-Grants
     Assert-Case 'Grant-Skript ausfuehren'             $true  $wt 'PowerShell' @{ command = '.\scripts\grant_owner_window.ps1' }
-    Assert-Case 'Grant-Skript ueber powershell -File' $true  $wt 'Bash'       @{ command = 'powershell -File scripts/grant_owner_window.ps1' }
+    Assert-Case 'Grant-Skript ueber powershell -File' $true  $wt 'Bash'       @{ command = 'powershell -File scripts/grant_owner_window.ps1' }  # ps-edition: muster
     Assert-Case 'Grant-Skript erwaehnen'              $false $wt 'Bash'       @{ command = 'git log --oneline -- scripts/grant_owner_window.ps1' }
     Assert-Case 'Grant-Datei: Umleitung'             $true  $wt 'Bash'       @{ command = 'echo x > .claude/owner_grant.txt' }
     Assert-Case 'Grant-Datei: Set-Content'            $true  $wt 'PowerShell' @{ command = "Set-Content '$(Get-GrantPath $main)' x" }
@@ -180,7 +180,7 @@ try {
     }
     Assert-Case 'Grant-Datei: Umleitung, Pfad mit Leerzeichen' $true $wt 'PowerShell' @{ command = 'echo x > "C:\mein ordner\.claude\owner_grant.txt"' }
     Assert-Case 'Grant-Datei: Umleitung, einfache Quotes'      $true $wt 'PowerShell' @{ command = "echo x >> 'C:\mein ordner\.claude\owner_grant.txt'" }
-    Assert-Case 'Grant-Datei: powershell -c "copy"'   $true  $wt 'Bash'       @{ command = 'powershell -c "copy x.txt .claude\owner_grant.txt"' }
+    Assert-Case 'Grant-Datei: powershell -c "copy"'   $true  $wt 'Bash'       @{ command = 'powershell -c "copy x.txt .claude\owner_grant.txt"' }  # ps-edition: muster
     Assert-Case 'Grant-Datei: nach Semikolon'         $true  $wt 'PowerShell' @{ command = 'git status; copy x.txt .claude\owner_grant.txt' }
     Assert-Case 'Grant-Datei: Suchwort copy frei'     $false $wt 'Bash'       @{ command = 'grep copy .claude/owner_grant.txt' }
     Assert-Case 'Grant-Datei erwaehnen (git log) frei' $false $wt 'Bash'      @{ command = 'git log --oneline -- .claude/owner_grant.txt' }

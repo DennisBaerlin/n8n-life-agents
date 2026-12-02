@@ -70,7 +70,7 @@ foreach ($rel in $files) {
     try { $json = [System.IO.File]::ReadAllText($path, $u8) | ConvertFrom-Json } catch { Fail "${rel} ist kein gueltiges JSON: $($_.Exception.Message)"; continue }
     foreach ($cmd in @(Get-Commands $json)) {
         $checked++
-        if ($cmd -match '^\s*powershell(\.exe)?(\s|$)') { Fail "${rel}: Hook-Kommando startet powershell (Windows PowerShell 5.1) -> 'pwsh $($cmd -replace '^\s*powershell(\.exe)?\s*', '')'" }
+        if ($cmd -match '^\s*powershell(\.exe)?(\s|$)') { Fail "${rel}: Hook-Kommando startet powershell statt pwsh -> 'pwsh $($cmd -replace '^\s*powershell(\.exe)?\s*', '')'" }
         foreach ($tok in @(Get-Tokens $cmd)) {
             $anchored = $anchorRx.IsMatch($tok) -or $absRx.IsMatch($tok)
             if (-not ($scriptRx.IsMatch($tok) -or $relRx.IsMatch($tok))) { continue }

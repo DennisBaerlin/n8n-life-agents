@@ -1,5 +1,5 @@
 //! Windows-Funktionen hinter den `win_*`-Methoden von `host::Host`, ohne PowerShell: Familien haben kein pwsh, und
-//! Windows PowerShell 5.1 nutzt das Projekt nicht. Die Logik dahinter (was geprüft, verglichen, gequotet wird) steht in
+//! eine PowerShell-Shell setzt die App nicht voraus. Die Logik dahinter (was geprüft, verglichen, gequotet wird) steht in
 //! den Modulen und ihren Tests gegen `FakeHost`; hier steht nur der Aufruf.
 //!
 //! Das ist der einzige `unsafe`-Code der Bibliothek. Jeder Block nennt mit `SAFETY`, warum er hält; Quellen je Funktion

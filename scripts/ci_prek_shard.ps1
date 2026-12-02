@@ -61,7 +61,7 @@ $Weight = @{
     'mock-lint' = 7; 'cron-toggle-lint-test' = 7; 'session-watch-test' = 6; 'role-test-lint' = 6; 'prop-test-lint-test' = 6; 'date-placeholder-test' = 6
     'config-catalog' = 6; 'test-stack-test' = 5; 'layout-lint-test' = 5; 'cron-toggle-lint' = 5
     # Noch ohne CI-Messung: Schaetzwerte, beim naechsten Nachmessen ersetzen.
-    'guard-gate-test' = 130; 'container-lock-test' = 30; 'ci-download-lint-test' = 20; 'ci-download-test' = 5; 'ps-edition-lint-test' = 20
+    'guard-gate-test' = 130; 'container-lock-test' = 30; 'ci-download-lint-test' = 20; 'ci-download-test' = 5; 'ps-edition-lint-test' = 20; 'ps-edition-lint' = 10
 }
 # Sprachen, fuer die prek keine Umgebung baut.
 $NoEnvLanguages = @('system', 'script', 'pygrep', 'fail', 'docker', 'docker_image', 'docker-image')

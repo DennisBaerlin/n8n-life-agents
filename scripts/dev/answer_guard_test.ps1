@@ -22,16 +22,16 @@ Write-Host '(1) Owner-Befehl'
 $cmd = "& 'C:\r\scripts\grant_owner_window.ps1'"
 Assert 'Befehl nur im Text: angehalten' ((Bad "Bitte oeffne das Fenster mit $cmd im Terminal.").Count -eq 1)
 Assert 'Befehl nur inline: angehalten' ((Bad "Bitte ``$cmd`` ausfuehren.").Count -ge 1)
-Assert 'Befehl im eigenen powershell-Block: frei' ((Bad "Bitte oeffne das Fenster:`n`n${f}powershell`n$cmd`n$f").Count -eq 0)
-Assert 'Block mit zwei Befehlen zaehlt nicht' ((Bad "Bitte:`n`n${f}powershell`n$cmd`n.\scripts\set_no_push.ps1 -Off`n$f").Count -ge 1)
+Assert 'Befehl im eigenen powershell-Block: frei' ((Bad "Bitte oeffne das Fenster:`n`n${f}powershell`n$cmd`n$f").Count -eq 0)  # ps-edition: muster
+Assert 'Block mit zwei Befehlen zaehlt nicht' ((Bad "Bitte:`n`n${f}powershell`n$cmd`n.\scripts\set_no_push.ps1 -Off`n$f").Count -ge 1)  # ps-edition: muster
 Assert 'Block in anderer Sprache zaehlt nicht' ((Bad "Bitte:`n`n${f}bash`n$cmd`n$f").Count -ge 1)
 Assert 'Push-Sperre aufheben ohne Block: angehalten' ((Bad 'Dann set_no_push -Off im Terminal.').Count -eq 1)
 Assert 'lifeagents-Befehl ohne Block: angehalten' ((Bad 'Auf dem Server lifeagents update starten.').Count -eq 1)
-Assert 'zwei Befehle, einer ohne Block: einer gemeldet' ((Bad "Erst:`n`n${f}powershell`n$cmd`n$f`n`nDann lifeagents update.").Count -eq 1)
+Assert 'zwei Befehle, einer ohne Block: einer gemeldet' ((Bad "Erst:`n`n${f}powershell`n$cmd`n$f`n`nDann lifeagents update.").Count -eq 1)  # ps-edition: muster
 Assert 'ohne Befehl: frei' ((Bad 'Alles erledigt, die Tests sind gruen.').Count -eq 0)
 $rel = '.\scripts\check_ci_status.ps1'
-Assert 'relativer Pfad im Block: angehalten' (@(Bad "Bitte:`n`n${f}powershell`n$rel`n$f" | Where-Object { $_ -match 'relativem Pfad' }).Count -eq 1)
-Assert 'voller Pfad im Block: frei' ((Bad "Bitte:`n`n${f}powershell`n& 'C:\r\scripts\check_ci_status.ps1'`n$f").Count -eq 0)
+Assert 'relativer Pfad im Block: angehalten' (@(Bad "Bitte:`n`n${f}powershell`n$rel`n$f" | Where-Object { $_ -match 'relativem Pfad' }).Count -eq 1)  # ps-edition: muster
+Assert 'voller Pfad im Block: frei' ((Bad "Bitte:`n`n${f}powershell`n& 'C:\r\scripts\check_ci_status.ps1'`n$f").Count -eq 0)  # ps-edition: muster
 Assert 'voller Pfad nur im Text: angehalten' ((Bad "Bitte & 'C:\r\scripts\check_ci_status.ps1' starten.").Count -eq 1)
 
 Write-Host '(1b) Kein Befehl in Karte oder Handy-Nachricht'
@@ -49,8 +49,8 @@ Assert 'Hook still bei Karte ohne Befehl' (-not [string]$outOk)
 Write-Host '(5) Signieren und Live-Update macht die Leitung selbst'
 $sig = "& 'C:\r\scripts\sign_release.ps1' v0.52.0"
 $push = @(@{ Name = 'PushNotification'; Action = '' })
-Assert 'sign_release als Owner-Block: angehalten' (@(Bad "Bitte signieren:`n`n${f}powershell`n$sig`n$f" $push | Where-Object { $_ -match 'macht die Leitung selbst' }).Count -eq 1)
-Assert 'lifeagents update als Owner-Block: angehalten' (@(Bad "Am Server:`n`n${f}powershell`nlifeagents update`n$f" $push | Where-Object { $_ -match 'macht die Leitung selbst' }).Count -eq 1)
+Assert 'sign_release als Owner-Block: angehalten' (@(Bad "Bitte signieren:`n`n${f}powershell`n$sig`n$f" $push | Where-Object { $_ -match 'macht die Leitung selbst' }).Count -eq 1)  # ps-edition: muster
+Assert 'lifeagents update als Owner-Block: angehalten' (@(Bad "Am Server:`n`n${f}powershell`nlifeagents update`n$f" $push | Where-Object { $_ -match 'macht die Leitung selbst' }).Count -eq 1)  # ps-edition: muster
 Assert 'Update unter Wartet auf dich: angehalten' (@(Bad "Release ist raus.`nWartet auf dich: lifeagents update auf deinem System starten" $push | Where-Object { $_ -match 'macht die Leitung selbst' }).Count -eq 1)
 Assert 'Bericht ueber eigenes Signieren: frei' (@(Bad 'Ich habe sign_release.ps1 v0.52.0 -NoPassphrase ausgefuehrt und danach lifeagents update auf dem Server gestartet.' | Where-Object { $_ -match 'macht die Leitung selbst' }).Count -eq 0)
 Assert 'Wartet auf dich ohne Update: frei' (@(Bad 'Wartet auf dich: die Karte beantworten' $push | Where-Object { $_ -match 'macht die Leitung selbst' }).Count -eq 0)

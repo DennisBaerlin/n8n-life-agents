@@ -1,6 +1,0 @@
-[
-  {"_comment": "ri158.", "match": "Blockprobe Dritter", "per_run": true, "calls": [{"tool": "Call_agent_finance_", "args": {"task": "weiter"}}], "final": "Erledigt."},
-  {"_comment": "ri162.", "match": "Blockprobe Zurueck", "per_run": true, "calls": [{"tool": "Call_agent_estate_advisor_", "args": {"task": "weiter"}}], "final": "Das heisst es."},
-  {"_comment": "oc80, oc82.", "match": "Am Freitag bitte, vormittags", "per_run": true, "calls": [{"tool": "Call_agent_monitor_", "args": {"task": "weiter"}}], "final": "Erinnerung vorgeschlagen."},
-  {"_comment": "oc81.", "match": "Das war vom Lindenbank Giro, bitte", "per_run": true, "calls": [{"tool": "Call_agent_finance_", "args": {"task": "weiter"}}], "final": "Karte vorgeschlagen."}
-]

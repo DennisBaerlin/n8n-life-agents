@@ -148,6 +148,9 @@ ALTER TABLE core.advisors ADD COLUMN IF NOT EXISTS handoff_diff_fn text;
 -- eingetragenen Vereinbarungen kommt (Folge-Zeile der Liste nach dem Veroeffentlichen, core.fn_handoff_overview). Ohne fn
 -- oder bei Fehler entfaellt die Zeile.
 ALTER TABLE core.advisors ADD COLUMN IF NOT EXISTS entry_effects_fn text;
+-- handoff_item_fn = Paket-fn(jsonb task {kind, text, wanted?}) -> jsonb: eine Zeile der Eintrags-Liste im Bild (Zeilenform der Listen-Karte v1,
+-- core.fn_handoff_overview rows). Ohne fn oder bei Fehler bleibt die Liste Text.
+ALTER TABLE core.advisors ADD COLUMN IF NOT EXISTS handoff_item_fn text;
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'advisors_handoff_check_fn_check') THEN
         ALTER TABLE core.advisors ADD CONSTRAINT advisors_handoff_check_fn_check
@@ -156,6 +159,10 @@ DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'advisors_entry_effects_fn_check') THEN
         ALTER TABLE core.advisors ADD CONSTRAINT advisors_entry_effects_fn_check
             CHECK (entry_effects_fn IS NULL OR entry_effects_fn ~ '^[a-z][a-z0-9_]*\.fn_[a-z0-9_]+$');
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'advisors_handoff_item_fn_check') THEN
+        ALTER TABLE core.advisors ADD CONSTRAINT advisors_handoff_item_fn_check
+            CHECK (handoff_item_fn IS NULL OR handoff_item_fn ~ '^[a-z][a-z0-9_]*\.fn_[a-z0-9_]+$');
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'advisors_handoff_diff_fn_check') THEN
         ALTER TABLE core.advisors ADD CONSTRAINT advisors_handoff_diff_fn_check

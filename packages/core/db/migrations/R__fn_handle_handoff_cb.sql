@@ -16,6 +16,10 @@
 --       bekommt eine neue Aufgabe working mit follows_task_id und wanted = der Aufruf der Vorpruefung (UNIQUE auf
 --       follows_task_id: hoechstens eine Folge-Aufgabe; hat core.fn_reopen_handoff_task sie schon offen angelegt, faellt die
 --       alte aus dem Register und der Knopf legt keine zweite an).
+--     * handoff:<domain>:<max_task_id>:text = Knopf [Als Text zeigen] unter dem Bild der Eintrags-Liste: lesend, beansprucht nichts (nach dem Aufruf
+--       steht jede Aufgabe wie vorher), darum darf auch ein Mitglied ohne Schreibrecht ihn tippen (nur Privatchat). Erfolg {ok:true,
+--       route:'handoff_text', domain, max_task_id} (nie route 'handoff'): der Orchestrator ('Handoff text route?') sendet die Text-Fassung samt Knopf
+--       [Jetzt eintragen] neu, der Handler sendet nichts.
 --   Erfolg {ok:true, route:'handoff', domain, task_ids:[...], tasks:[{id, kind, payload, text, why, wanted, rest}]} -> der Orchestrator
 --   ('Handoff route?') startet den handoff_agent der Domain mit festem Auftrag; Dispatch-Fehler -> der Orchestrator gibt
 --   die Claims mit core.fn_release_handoff_tasks frei. Sonst {ok:false, reason, toast}. Nie RAISE (Dispatcher-Vertrag).
@@ -32,6 +36,7 @@ DECLARE
     v_domain text := split_part(v_data, ':', 2);
     v_max    text := split_part(v_data, ':', 3);
     v_fix    boolean := v_data LIKE '%:fix';
+    v_text   boolean := v_data LIKE '%:text';
     v_ids    int[];
     v_chat   text := COALESCE(p->>'chat_id', '');
     v_pid    text;
@@ -47,7 +52,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'not_private_chat',
             'toast', core.fn_ui_text('core.toast.plan_private_only', v_lang));
     END IF;
-    IF v_data <> 'handoff:' || v_domain || ':' || v_max || (CASE WHEN v_fix THEN ':fix' ELSE '' END)
+    IF v_data <> 'handoff:' || v_domain || ':' || v_max || (CASE WHEN v_fix THEN ':fix' WHEN v_text THEN ':text' ELSE '' END)
        OR v_max !~ '^[0-9]{1,9}$' OR v_pid IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'unknown_handoff',
             'toast', core.fn_ui_text('core.toast.area_unavailable', v_lang));
@@ -56,6 +61,9 @@ BEGIN
     IF v_row IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'unknown_handoff',
             'toast', core.fn_ui_text('core.toast.area_unavailable', v_lang));
+    END IF;
+    IF v_text THEN
+        RETURN jsonb_build_object('ok', true, 'route', 'handoff_text', 'domain', v_domain, 'max_task_id', v_max::int);
     END IF;
     IF (v_row->>'can_write')::boolean IS NOT TRUE THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'owner_only',

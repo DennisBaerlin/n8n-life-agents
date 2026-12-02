@@ -1114,9 +1114,8 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
          "CROSS JOIN LATERAL (SELECT CASE WHEN NOT pg_input_is_valid(t.content, 'jsonb') THEN t.content " +
          "WHEN jsonb_typeof(t.content::jsonb) = 'array' THEN (SELECT string_agg(e->>'output', E'\n\n') FROM jsonb_array_elements(t.content::jsonb) e WHERE jsonb_typeof(e) = 'object' AND e ? 'output') END AS txt, " +
          "CASE WHEN pg_input_is_valid(t.content, 'jsonb') AND jsonb_typeof(t.content::jsonb) = 'array' THEN COALESCE((SELECT bool_or(btrim(COALESCE(e->>'output', '')) <> '') OR bool_and(e ? 'output' AND NOT e ? 'error') FROM jsonb_array_elements(t.content::jsonb) e), false) ELSE false END AS ok) r " +
-         "CROSS JOIN LATERAL (SELECT COALESCE(bool_or(x.ho), false) AS hand, string_agg(x.line, E'\n' ORDER BY x.ord) FILTER (WHERE NOT x.ho AND x.line !~ '$($script:HandoverInlinePattern)') AS reply " +
-         "FROM (SELECT s.line, s.ord, COALESCE(s.ord = max(s.ord) FILTER (WHERE s.line ~ '\S') OVER (), false) AND s.line ~* '$($script:HandoverMarkerPattern)' AS ho FROM regexp_split_to_table(COALESCE(r.txt, ''), E'\n') WITH ORDINALITY s(line, ord)) x) l), " +
-         "seen AS (SELECT * FROM rep WHERE ans OR NOT EXISTS (SELECT 1 FROM rep WHERE ans OR hand) UNION ALL (SELECT * FROM rep WHERE hand AND NOT EXISTS (SELECT 1 FROM rep WHERE ans) ORDER BY id LIMIT 1)) " +
+         "CROSS JOIN LATERAL $(Get-HandoverSplitSql 'r.txt') l), " +
+         "seen AS (SELECT * FROM rep WHERE ans OR NOT EXISTS (SELECT 1 FROM rep WHERE ans OR hand) UNION ALL (SELECT * FROM rep WHERE hand AND btrim(COALESCE(reply, '')) <> '' AND NOT EXISTS (SELECT 1 FROM rep WHERE ans) ORDER BY id LIMIT 1)) " +
          "SELECT jsonb_build_object('agents', (SELECT jsonb_agg(lower(regexp_replace(x.name, '[^A-Za-z0-9]', '', 'g'))) FROM seen x), " +
          "'agent', 'agent.' || rtrim(regexp_replace(t.name, '^Call_+agent_', ''), '_'), 'reply', right(t.reply, 1500)) " +
          "FROM (SELECT * FROM seen ORDER BY id DESC LIMIT 1) t " +
@@ -1251,7 +1250,7 @@ const stripChoices = __STRIP_CHOICES__;
 const agentOf = (tool) => 'agent.' + String(tool || '').replace(/^Call_+agent_/, '').replace(/_+$/, '');
 const splitHand = __SPLIT_HAND__;
 const rawFull = String(a.output || '').trim();
-const rawM = stripMarker(splitHand(rawFull).text);   // HANDOVER gilt nur Spezialisten, nie roh senden
+const rawM = stripMarker(splitHand(rawFull).text);   // HANDOVER gilt nur Spezialisten: als letzte Zeile oder eindeutige Marke weg
 const raw = stripChoices(rawM.text).text;
 const nl = raw.indexOf('\n');
 const firstLine = (nl < 0 ? raw : raw.slice(0, nl)).trim();

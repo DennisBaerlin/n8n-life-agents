@@ -3,8 +3,12 @@
 # Haelt fest: Der Direkt-Test nimmt die Zeile wie der Relay aus dem Agententext und gibt sie als Knopf mit; das Muster ist
 # dasselbe, das der Relay-Baustein in sein JavaScript einsetzt (eine Quelle, kein zweites Regex). Dazu die Beschriftung des
 # System-Schritts (Get-SystemNextStepLabel), NEXT_STEP_BUTTON im Judge-Prompt (lib/judge_prompt.ps1) und dessen Verdrahtung in n8n_test.ps1.
-# Usage:  .\scripts\dev\next_step_marker_test.ps1
+# Die Abgabe-Regel gibt es in drei Sprachen (PowerShell, JavaScript, SQL; scripts/lib/next_step_marker.ps1). Eine Fall-Tabelle hier laeuft
+# durch PowerShell und das echte JavaScript (node lokal, sonst Docker) und wird nach tests/db/core/test_handover_line_rule.sql geschrieben
+# (SQL-Fassung, laeuft in db_test); ein veralteter DB-Test ist rot -> -Write.
+# Usage:  .\scripts\dev\next_step_marker_test.ps1 [-Write]
 # Exit-Code = Anzahl Fehler.
+param([switch]$Write)
 $ErrorActionPreference = 'Stop'
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 $CRED_TELEGRAM = @{ id = 'x'; name = 'x' }
@@ -33,38 +37,70 @@ $js = [string]$chain.Nodes[0].parameters.jsCode
 $m = [regex]::Match($js, 'filter\(\(l\) => !/(.+?)/\.test\(l\)')
 Assert-That ($m.Success -and $m.Groups[1].Value -ceq $script:NextStepMarkerPattern) "Relay-Code filtert mit demselben Muster ($($script:NextStepMarkerPattern))"
 
-Write-Host "Abgabe-Zeile HANDOVER"
-$s = Split-HandoverMarker "Das traegt die Buchhaltung ein.`nHANDOVER"
-Assert-That ($s.marker -eq $true -and $s.text -eq 'Das traegt die Buchhaltung ein.') 'letzte Zeile HANDOVER: aus dem Text, marker = true'
-$s = Split-HandoverMarker "Gern.`n  handover  `n`n"
-Assert-That ($s.marker -eq $true -and $s.text -eq 'Gern.') 'klein, mit Leerzeichen, Leerzeilen dahinter: letzte nicht leere Zeile'
-foreach ($x in @('**Handover:**', 'Handover', 'HANDOVER:', 'HANDOVER: erledigt', 'handover: finance')) {
-    $t = "Erst das.`n$x`n- Punkt eins"
-    $s = Split-HandoverMarker $t
-    Assert-That ($s.marker -eq $false -and $s.target -ceq '' -and $s.text -ceq $t) "mitten im Text keine Abgabe, Zeile bleibt: '$x'"
-}
-foreach ($x in @('HANDOVER: finance_advisor', '**HANDOVER:** agent.monitor')) {
-    $s = Split-HandoverMarker "Erst das.`n$x`nNoch was."
-    Assert-That ($s.marker -eq $false -and $s.target -ceq '' -and $s.text -ceq "Erst das.`nNoch was.") "mitten im Text eindeutige Marke mit bekanntem Ziel: Zeile weg, keine Abgabe: '$x'"
-}
-$s = Split-HandoverMarker 'Das Wort HANDOVER im Satz bleibt.'
-Assert-That ($s.marker -eq $false -and $s.text -match 'HANDOVER im Satz') 'nur eine ganze Zeile ist die Abgabe'
+Write-Host "Abgabe-Zeile HANDOVER (PowerShell, JavaScript, SQL)"
 $bt = [string][char]96
+$table = [System.Collections.Generic.List[object]]@()
+function Add-HandoverCase([string]$In, [bool]$Hand, [string]$Target, [string]$Out) { $table.Add([ordered]@{ in = $In; hand = $Hand; target = $Target; out = $Out }) }
 foreach ($x in @(@('HANDOVER', ''), @('HANDOVER:', ''), @('HANDOVER.', ''), @('HANDOVER: finance_advisor', 'finance_advisor'), @('HANDOVER finance', 'finance'), @('  handover : agent.Monitor.  ', 'monitor'),
-        @('**HANDOVER:** finance', 'finance'), @('**HANDOVER: finance_advisor**', 'finance_advisor'), @("${bt}HANDOVER: monitor${bt}", 'monitor'), @('__HANDOVER__', ''), @('Handover erledigt', 'erledigt'))) {
-    $s = Split-HandoverMarker "Ein Satz.`n$($x[0])"
-    Assert-That ($s.marker -eq $true -and $s.text -eq 'Ein Satz.' -and $s.target -ceq $x[1]) "Abgabe '$($x[0])' -> Ziel '$($x[1])' (got '$($s.target)')"
+        @('**HANDOVER:** finance', 'finance'), @('**HANDOVER: finance_advisor**', 'finance_advisor'), @("${bt}HANDOVER: monitor${bt}", 'monitor'), @('__HANDOVER__', ''), @('Handover erledigt', 'erledigt'), @('HANDOVER: montor', 'montor'))) {
+    Add-HandoverCase "Ein Satz.`n$($x[0])" $true $x[1] 'Ein Satz.'
 }
-foreach ($x in @('HANDOVERS', 'HANDOVER finance monitor', 'HANDOVER: an die Buchhaltung', 'Jetzt HANDOVER: finance', 'HANDOVER_finance_x y')) {
-    $s = Split-HandoverMarker "Ein Satz.`n$x"
-    Assert-That ($s.marker -eq $false -and $s.target -ceq '') "keine Abgabe: '$x'"
+Add-HandoverCase "Gern.`n  handover  `n`n" $true '' 'Gern.'
+foreach ($x in @('HANDOVERS', 'HANDOVER finance monitor', 'HANDOVER: an die Buchhaltung', 'Jetzt HANDOVER: finance', 'HANDOVER_finance_x y')) { Add-HandoverCase "Ein Satz.`n$x" $false '' "Ein Satz.`n$x" }
+Add-HandoverCase 'Das Wort HANDOVER im Satz bleibt.' $false '' 'Das Wort HANDOVER im Satz bleibt.'
+Add-HandoverCase '' $false '' ''
+# Ueberschrift, unbekanntes Ziel und Kleinschreibung mitten im Text: keine Abgabe, die Zeile bleibt.
+foreach ($x in @('**Handover:**', 'Handover', 'HANDOVER', 'HANDOVER:', 'HANDOVER: erledigt', 'handover: finance')) { Add-HandoverCase "Erst das.`n$x`n- Punkt eins" $false '' "Erst das.`n$x`n- Punkt eins" }
+# Eindeutige Marke (gross, bekanntes Ziel): ueberall eine Abgabe, sonst ginge der Auftrag verloren.
+foreach ($x in @(@('HANDOVER: finance_advisor', 'finance_advisor'), @('**HANDOVER:** agent.monitor', 'monitor'))) { Add-HandoverCase "Erst das.`n$($x[0])`nNoch was." $true $x[1] "Erst das.`nNoch was." }
+Add-HandoverCase "Satz.`nHANDOVER: finance`n---" $true 'finance' "Satz.`n---"
+Add-HandoverCase "Eins.`nHANDOVER: finance`nZwei.`nHANDOVER: monitor" $true 'monitor' "Eins.`nZwei."
+# System-Zeilen dahinter zaehlen beim Suchen der letzten Zeile nicht; sie entfernt danach der jeweilige Nutzer.
+foreach ($x in @('CHOICES Ja | Nein', '**CHOICES** Ja | Nein', 'CHOICES: Ja | Nein', 'NEXT_STEP', 'NO_REPLY')) {
+    Add-HandoverCase "Satz.`nHANDOVER`n$x" $true '' "Satz.`n$x"
+    Add-HandoverCase "Satz.`nhandover: finance`n`n$x`n" $true 'finance' "Satz.`n`n$x"
 }
-$s = Split-HandoverMarker "Eins.`nHANDOVER: finance`nZwei.`nHANDOVER: monitor"
-Assert-That ($s.target -ceq 'monitor' -and $s.text -eq "Eins.`nZwei.") 'mehrere Zeilen: die letzte nennt das Ziel'
+foreach ($c in $table) {
+    $r = Split-HandoverMarker $c.in
+    Assert-That ($r.marker -eq $c.hand -and $r.target -ceq $c.target -and $r.text -ceq $c.out) "PowerShell: $(ConvertTo-Json -Compress -InputObject $c.in)"
+}
+$code = "const split = $($script:HandoverSplitJs);`nconst T = $(ConvertTo-Json -Compress -InputObject @($table));`nfor (const c of T) { const r = split(c.in); console.log((r.hand === c.hand && r.target === c.target && r.text === c.out ? 'ok ' : 'FAIL ') + JSON.stringify(c.in)); }"
+$node = if (Get-Command node -CommandType Application -ErrorAction SilentlyContinue) { $code | & node - } else {
+    $image = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $repo 'provisioning/compose/compose.yml')), 'node:24-alpine@sha256:[0-9a-f]{64}').Value
+    $code | & docker run --rm -i --network none $image node -
+}
+$node = @($node)
+Assert-That ($node.Count -eq $table.Count) "JavaScript: alle $($table.Count) Faelle gelaufen (got $($node.Count))"
+foreach ($l in $node) { Assert-That ($l.StartsWith('ok ')) "JavaScript: $($l -replace '^(ok|FAIL) ')" }
+# Die SQL-Fassung (Previous specialist) laesst NO_REPLY-Zeilen weg wie Relay compose.
+$sqlCases = @($table | ForEach-Object { [ordered]@{ in = $_.in; hand = $_.hand; out = ((@($_.out -split "`n") | Where-Object { $_ -notmatch $script:NoReplyMarkerPattern }) -join "`n").Trim() } })
+$sql = @"
+-- tests/db/core/test_handover_line_rule.sql
+-- GENERIERT: scripts/dev/next_step_marker_test.ps1 -Write (Fall-Tabelle dort, Ausdruck Get-HandoverSplitSql in scripts/lib/next_step_marker.ps1).
+-- Die SQL-Fassung der Abgabe-Regel (Orchestrator-Knoten Previous specialist) entscheidet wie PowerShell und JavaScript.
+BEGIN;
+DO `$t`$
+DECLARE c jsonb; r record;
+BEGIN
+  FOR c IN SELECT value FROM jsonb_array_elements(`$c`$[
+$(($sqlCases | ForEach-Object { '    ' + (ConvertTo-Json -Compress -InputObject $_) }) -join ",`n")
+  ]`$c`$::jsonb) LOOP
+    SELECT l.hand, l.reply INTO r FROM $(Get-HandoverSplitSql "c->>'in'") l;
+    IF r.hand IS DISTINCT FROM (c->>'hand')::boolean OR btrim(COALESCE(r.reply, ''), E' \n') <> c->>'out' THEN
+      RAISE EXCEPTION 'FAIL: % -> %', c, r;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS Abgabe-Regel in SQL ($($sqlCases.Count) Faelle)';
+END `$t`$;
+ROLLBACK;
+
+"@ -replace "`r`n", "`n"
+$sqlFile = Join-Path $repo 'tests/db/core/test_handover_line_rule.sql'
+if ($Write) { [System.IO.File]::WriteAllText($sqlFile, $sql, [System.Text.UTF8Encoding]::new($false)) }
+Assert-That ((Test-Path -LiteralPath $sqlFile) -and ([System.IO.File]::ReadAllText($sqlFile) -replace "`r`n", "`n") -ceq $sql) 'DB-Test test_handover_line_rule.sql ist aktuell (sonst -Write)'
 Assert-That ($js.Contains($script:HandoverSplitJs)) 'Relay-Kette trennt die Abgabe mit dem gemeinsamen Baustein'
-# Ausnahme Orchestrator: die SQL-Fassung derselben Regel (Previous specialist).
-$own = @(Get-ChildItem (Join-Path $repo 'packages/*/build') -Recurse -Filter *.ps1 | Where-Object { $_.Name -ne 'agent.orchestrator.ps1' -and (Select-String -LiteralPath $_.FullName -SimpleMatch 'HandoverMarkerPattern' -Quiet) } | ForEach-Object Name)
-Assert-That ($own.Count -eq 0) "kein Workflow nutzt das Muster am Baustein HandoverSplitJs vorbei ($($own -join ', '))"
+$own = @(Get-ChildItem (Join-Path $repo 'packages/*/build') -Recurse -Filter *.ps1 | Where-Object { Select-String -LiteralPath $_.FullName -Pattern 'Handover(Marker|Inline)Pattern' -Quiet } | ForEach-Object Name)
+Assert-That ($own.Count -eq 0) "kein Workflow nutzt die Muster an HandoverSplitJs/Get-HandoverSplitSql vorbei ($($own -join ', '))"
 $orch = [System.IO.File]::ReadAllText((Join-Path $repo 'packages\core\build\workflows\agent.orchestrator.ps1'), (New-Object System.Text.UTF8Encoding($false)))
 Assert-That ($orch -notmatch 'HANDOVER\\s\*|HANDOVER\(\?:' -and $orch -match "Replace\('__SPLIT_HAND__', \`$script:HandoverSplitJs\)") 'Orchestrator ohne eigenes Muster, Relay compose setzt den gemeinsamen Baustein ein'
 

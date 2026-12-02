@@ -488,7 +488,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/next_step_marker_test.ps1
         pass_filenames: false
-        files: ^scripts/(lib/(next_step_marker|judge_prompt)|dev/next_step_marker_test|build/lib/build_helpers|n8n_test)\.ps1$
+        files: ^(packages/[^/]+/(build/|manifest\.json$)|provisioning/compose/compose\.yml$|tests/db/core/test_handover_line_rule\.sql$|scripts/(lib/(next_step_marker|choices_marker|judge_prompt)|dev/next_step_marker_test|build/lib/(build_helpers|agent_routing)|n8n_test)\.ps1$)
 
       - id: choices-marker-test
         priority: 10

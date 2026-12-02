@@ -9,6 +9,9 @@
 # liegen. Die erste Meldung bleibt Pflicht; derselbe Punkt (normalisierter Text) verlangt in den Folgezuegen keine neue, bis er sich
 # aendert oder 2 Stunden um sind (Merker je Session, Datei $MemoFile; fehlt er oder ist er kaputt, gilt die strenge Regel). (5) Release signieren und das Live-Update spielt die Leitung selbst (docs/reference/sessions.md *Stehende Freigaben*):
 # steht sign_release.ps1 oder `lifeagents update` in einem ```powershell-Block oder unter "Wartet auf dich", haelt der Zug an.
+# (6) Der Play-Knopf steht im Schlusstext: Text vor einem Werkzeug-Aufruf klappt die App ein. Ein powershell-Block mit Owner-Befehl
+# weiter oben im Zug, ein Fenster oder Befehl unter "Wartet auf dich" und ein Verweis auf einen frueheren Befehl ("steht darueber",
+# "von eben") brauchen den Block darum noch einmal nach dem letzten Werkzeug-Aufruf, in jedem Zug.
 # Abweichung nur mit Begruendung im Bericht.
 # Getrennt vom Hook (scripts/dev/answer_guard.ps1), damit scripts/dev/answer_guard_test.ps1 erfundene Protokolle prueft. Dot-sourcen.
 . (Join-Path $PSScriptRoot 'github_runs.ps1')
@@ -55,6 +58,10 @@ function Update-OwnerItemMemo([string]$What, [bool]$Notified, [string]$MemoFile,
         [System.IO.File]::WriteAllText($MemoFile, $json, [System.Text.UTF8Encoding]::new($false))
     } catch { }
 }
+# Regel 6: Owner-Punkt, der ein Fenster oder einen Befehl verlangt; Verweis auf einen Befehl an anderer Stelle.
+$script:AnswerWindowItemRx = '(?i)\b(owner|app)-?\s?fenster\b'
+$script:AnswerCommandItemRx = '(?i)\b(befehl|skript|terminal)\w*'
+$script:AnswerCommandRefRx = '(?i)(\bbefehl\w*\b[^.\n]{0,60}\b(oben|dar(ue|ü)ber|von (eben|vorhin)|weiter (oben|vorn)|nachricht davor)\b|\b(oben|eben|vorhin) (genannt|gezeigt)\w* befehl)'
 # Regel 5: Schritte, die die Leitung selbst macht und nie dem Owner zum Selbermachen gibt.
 $script:AnswerSelfStepRx = '(?i)(sign_release(\.ps1)?|\blifeagents\s+update\b)'
 # Karten und Handy-Nachrichten (AskUserQuestion, PushNotification) zeigen keinen Play-Knopf: Ein Befehl darin ist nur Text zum
@@ -191,14 +198,58 @@ function Test-GitHubRunBusy {
     } catch { return $false }
 }
 
-# Rueckgabe: Liste der Verstoesse (leer = in Ordnung). $Live = Get-LiveBackgroundTasks; $CiBusy wird nur gerufen, wenn der Text
-# kein Warten ankuendigt und keine Aufgabe lebt (spart den Netzaufruf).
-function Test-AnswerRules([string]$Answer, [object[]]$Tools, [object[]]$Live = @(), [scriptblock]$CiBusy = { $false }, [string]$MemoFile = '', [datetime]$Now = (Get-Date)) {
-    $out = @()
-    $blocks = @([regex]::Matches($Answer, '(?ms)^```powershell[ \t]*\r?\n(.*?)\r?\n```') | ForEach-Object {
+# Einzeilige powershell-Bloecke eines Textes (nur sie bekommen den Play-Knopf).
+function Get-PlayBlocks([string]$Text) {
+    return @([regex]::Matches($Text, '(?ms)^```powershell[ \t]*\r?\n(.*?)\r?\n```') | ForEach-Object {
             $body = @($_.Groups[1].Value -split '\r?\n' | Where-Object { $_.Trim() })
             if ($body.Count -eq 1) { $body[0].Trim() }
         })
+}
+
+# Wie oft der Hook diesen Zug schon angehalten hat: Sperr-Meldungen ("Stop hook feedback") seit dem letzten anderen Nutzer-Eintrag.
+function Get-GuardHaltCount([string[]]$Lines) {
+    $n = 0
+    for ($i = $Lines.Count - 1; $i -ge 0; $i--) {
+        if (-not $Lines[$i] -or $Lines[$i] -notmatch '"type":\s*"user"') { continue }
+        try { $j = $Lines[$i] | ConvertFrom-Json } catch { continue }
+        if ($j.type -ne 'user' -or $j.isSidechain -eq $true) { continue }
+        $c = $j.message.content
+        if ($c -isnot [string] -and @($c | Where-Object { $_.type -eq 'tool_result' }).Count) { continue }
+        $text = if ($c -is [string]) { $c } else { (@($c) | ForEach-Object { [string]$_.text }) -join "`n" }
+        if (-not $text.StartsWith('Stop hook feedback:', [StringComparison]::Ordinal)) { break }
+        if ($text.Contains('ANTWORT-SPERRE')) { $n++ }
+    }
+    return $n
+}
+
+# Regel 6 allein, damit der Hook sie auch in der Korrekturrunde prueft. $AllText = ganzer Text des Zuges.
+function Test-PlayButtonRule([string]$Answer, [string]$AllText) {
+    $blocks = @(Get-PlayBlocks $Answer)
+    $how = "Den einzeiligen ``````powershell-Block (voller Pfad) in den Schlusstext setzen, also nach dem letzten Werkzeug-Aufruf; nur dort sieht der Owner den Play-Knopf."
+    $lost = @(Get-PlayBlocks $AllText | Where-Object { $_ -match $script:AnswerCommandRx -and $blocks -notcontains $_ } | Select-Object -Unique)
+    if ($lost.Count) { return @("Owner-Befehl '$($lost[0])' steht nur vor einem Werkzeug-Aufruf, nicht im Schlusstext. $how") }
+    $item = [regex]::Match($Answer, $script:AnswerOwnerItemRx)
+    $what = if ($item.Success) { ($item.Groups[1].Value + $item.Groups[2].Value).Trim() } else { '' }
+    if ($what -and $what -notmatch $script:AnswerOwnerNoneRx) {
+        if ($what -match $script:AnswerWindowItemRx -and -not @($blocks | Where-Object { $_ -match 'grant_\w+_window' }).Count) {
+            return @("Unter 'Wartet auf dich' steht ein Fenster, aber im Schlusstext fehlt der Block, der es oeffnet. $how")
+        }
+        if ($what -match $script:AnswerCommandItemRx -and -not $blocks.Count) {
+            return @("Unter 'Wartet auf dich' steht ein Befehl, aber im Schlusstext fehlt sein Block. $how")
+        }
+    }
+    if ($Answer -match $script:AnswerCommandRefRx -and -not $blocks.Count) {
+        return @("Die Antwort verweist auf einen Befehl an anderer Stelle ('$($Matches[0])'), im Schlusstext fehlt sein Block. $how")
+    }
+    return @()
+}
+
+# Rueckgabe: Liste der Verstoesse (leer = in Ordnung). $Live = Get-LiveBackgroundTasks; $CiBusy wird nur gerufen, wenn der Text
+# kein Warten ankuendigt und keine Aufgabe lebt (spart den Netzaufruf).
+function Test-AnswerRules([string]$Answer, [object[]]$Tools, [object[]]$Live = @(), [scriptblock]$CiBusy = { $false }, [string]$MemoFile = '', [datetime]$Now = (Get-Date), [string]$AllText = '') {
+    $out = @()
+    $blocks = @(Get-PlayBlocks $Answer)
+    $out += @(Test-PlayButtonRule $Answer $AllText)
     $cmds = @([regex]::Matches($Answer, $script:AnswerCommandRx) | ForEach-Object { $_.Value } | Select-Object -Unique)
     foreach ($c in $cmds) {
         $hit = @($blocks | Where-Object { $_.IndexOf($c, [StringComparison]::OrdinalIgnoreCase) -ge 0 })

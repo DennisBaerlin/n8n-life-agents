@@ -3,10 +3,10 @@
 # einzeiligen ```powershell-Block nennt, auf eine Vorschau verweist, die der Zug nicht geoeffnet hat, oder Warten ankuendigt
 # (bzw. ein GitHub-Lauf auf integ/*, main oder einem Tag laeuft), ohne dass eine Hintergrund-Aufgabe dieser Session lebt
 # oder unter "Wartet auf dich" einen echten Punkt nennt, ohne im Zug eine Karte oder PushNotification zu schicken
-# (Regeln 1 bis 4: scripts/lib/answer_guard.ps1). Liest das Protokoll aus transcript_path (Hook-Eingabe auf stdin). Nur in der Leit-Session
+# oder den Play-Knopf nicht im Schlusstext hat (Regeln 1 bis 6: scripts/lib/answer_guard.ps1). Liest das Protokoll aus transcript_path (Hook-Eingabe auf stdin). Nur in der Leit-Session
 # (CLAUDE_CODE_HOST_SESSION_ID = Zeile 1 von .claude/lead_session.txt im Haupt-Checkout); still bei Fehlern. Haelt nur einmal je
-# Zug an (stop_hook_active): Die Meldung sagt, was fehlt, die Korrektur folgt im selben Zug; in dieser Korrekturrunde haelt er nicht
-# mehr an, merkt sich aber eine geschickte Karte/Push fuer den Owner-Punkt (Merker .local/answer_guard_merker_<session>.json, Regel 4).
+# Zug an (stop_hook_active): Die Meldung sagt, was fehlt, die Korrektur folgt im selben Zug; in dieser Korrekturrunde haelt er nur
+# noch fuer den Play-Knopf an (Regel 6, hoechstens zweimal), merkt sich aber eine geschickte Karte/Push fuer den Owner-Punkt (Merker .local/answer_guard_merker_<session>.json, Regel 4).
 # Usage (Hook):  pwsh -NoProfile -File scripts/dev/answer_guard.ps1   (JSON auf stdin)
 #        (Test): -Transcript <datei> -Force   prueft ohne Leitungs-Abgleich und ohne GitHub-Abfrage;
 #                -Ci yes|no setzt die GitHub-Abfrage fest (Regel 3 B), sonst fragt nur die Leitung GitHub (8 s Zeitgrenze);
@@ -46,11 +46,15 @@ try {
             $sent = @($turn.Tools | Where-Object { $script:AnswerNotifyTools -contains $_.Name }).Count -gt 0
             Update-OwnerItemMemo ($last.Groups[1].Value + $last.Groups[2].Value).Trim() $sent $memoFile (Get-Date)
         }
+        # Der Play-Knopf (Regel 6) gilt auch in der Korrekturrunde; hoechstens zwei weitere Halte je Zug, damit sie nicht kreist.
+        $halts = Get-GuardHaltCount $lines
+        $again = @(Test-PlayButtonRule $turn.Answer $turn.AllText)
+        if ($again.Count -and $halts -lt 3) { @{ decision = 'block'; reason = ('ANTWORT-SPERRE (Owner-Charta 8): ' + $again[0]) } | ConvertTo-Json -Compress }
         exit 0
     }
     $live = @(Get-LiveBackgroundTasks $lines)
     $ciBusy = if ($Ci -eq 'yes') { { $true } } elseif ($Ci -eq 'no' -or $Force) { { $false } } else { { Test-GitHubRunBusy } }
-    $bad = @(Test-AnswerRules $turn.Answer $turn.Tools $live $ciBusy $memoFile)
+    $bad = @(Test-AnswerRules $turn.Answer $turn.Tools $live $ciBusy $memoFile (Get-Date) $turn.AllText)
     if ($bad.Count) {
         @{ decision = 'block'; reason = ('ANTWORT-SPERRE (Owner-Charta 8): ' + ($bad -join ' ')) } | ConvertTo-Json -Compress
     }

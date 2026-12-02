@@ -5,7 +5,9 @@
 # GitHub-Lauf aktiv (Attrappe) ohne lebende Hintergrund-Aufgabe der Session haelt an; mit lebender, auch aus frueherem Zug, nicht;
 # erledigte (Notification, TaskStop, abgelaufener Wecker) zaehlt nicht mehr; ein asynchron gestarteter Agent zaehlt auch ohne Flag.
 # Regel 4: echter Punkt unter "Wartet auf dich" ohne Karte/PushNotification im Zug haelt an, "nichts" nicht. Regel 5: sign_release oder
-# `lifeagents update` als Owner-Block oder unter "Wartet auf dich" haelt an, ein Bericht ueber eigenes Ausfuehren nicht. Erfundene Protokolle, kein Netz.
+# `lifeagents update` als Owner-Block oder unter "Wartet auf dich" haelt an, ein Bericht ueber eigenes Ausfuehren nicht. Regel 6:
+# Owner-Befehl, Fenster oder Verweis auf einen Befehl ohne Block im Schlusstext haelt an, auch in der Korrekturrunde (hoechstens zweimal).
+# Erfundene Protokolle, kein Netz.
 # Usage: .\scripts\dev\answer_guard_test.ps1    Exit-Code = Anzahl Fehlschlaege.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -33,6 +35,23 @@ $rel = '.\scripts\check_ci_status.ps1'
 Assert 'relativer Pfad im Block: angehalten' (@(Bad "Bitte:`n`n${f}powershell`n$rel`n$f" | Where-Object { $_ -match 'relativem Pfad' }).Count -eq 1)  # ps-edition: muster
 Assert 'voller Pfad im Block: frei' ((Bad "Bitte:`n`n${f}powershell`n& 'C:\r\scripts\check_ci_status.ps1'`n$f").Count -eq 0)  # ps-edition: muster
 Assert 'voller Pfad nur im Text: angehalten' ((Bad "Bitte & 'C:\r\scripts\check_ci_status.ps1' starten.").Count -eq 1)
+
+Write-Host '(6) Der Play-Knopf steht im Schlusstext'
+function Bad6([string]$Answer, [string]$AllText = $Answer) { return @(Test-AnswerRules $Answer @(@{ Name = 'PushNotification'; Action = '' }) @() { $false } '' (Get-Date) $AllText | Where-Object { $_ -match 'Schlusstext' }) }
+$blk = "${f}powershell`n$cmd`n$f"  # ps-edition: muster
+Assert 'Block vor dem letzten Werkzeug, Schluss ohne Block: angehalten' ((Bad6 'Die Messungen kommen von selbst.' "Bitte:`n`n$blk`nDie Messungen kommen von selbst.").Count -eq 1)
+Assert 'Block in Zwischentext und Schlusstext: frei' ((Bad6 "Bitte:`n`n$blk").Count -eq 0)
+Assert 'Befehl nur erwaehnt im Zwischentext (kein Block): frei' ((Bad6 'Fertig.' "Ich lese $cmd nach.`nFertig.").Count -eq 0)
+Assert 'Wartet auf Owner-Fenster ohne Block: angehalten' ((Bad6 'Wartet auf dich: Owner-Fenster fuer den Nachlauf oeffnen.').Count -eq 1)
+Assert 'Wartet auf Owner-Fenster mit Block: frei' ((Bad6 "$blk`n`nWartet auf dich: Owner-Fenster fuer den Nachlauf oeffnen.").Count -eq 0)
+Assert 'fremder Block ersetzt den Fenster-Block nicht' ((Bad6 "${f}powershell`n& 'C:\r\scripts\check_ci_status.ps1'`n$f`n`nWartet auf dich: Owner-Fenster oeffnen").Count -eq 1)  # ps-edition: muster
+Assert 'Wartet auf App-Fenster ohne Block: angehalten' ((Bad6 'Wartet auf dich: App-Fenster oeffnen').Count -eq 1)
+Assert 'Wartet auf dich: Befehl starten, ohne Block: angehalten' ((Bad6 'Wartet auf dich: den Befehl am Rechner starten').Count -eq 1)
+Assert 'Verweis auf frueheren Befehl ohne Block: angehalten' ((Bad6 'Der Befehl steht in der Nachricht darueber.').Count -eq 1)
+Assert 'Verweis von eben ohne Block: angehalten' ((Bad6 'Es gilt weiter der Befehl von eben.').Count -eq 1)
+Assert 'Befehl von eben, Block dabei: frei' ((Bad6 "Es gilt der Befehl von eben:`n`n$blk").Count -eq 0)
+Assert 'Fenster nur im Bericht, nichts offen: frei' ((Bad6 "Das Owner-Fenster laeuft von selbst ab.`nWartet auf dich: nichts").Count -eq 0)
+Assert 'Karte offen, kein Fenster: frei' ((Bad6 'Wartet auf dich: die Karte beantworten').Count -eq 0)
 
 Write-Host '(1b) Kein Befehl in Karte oder Handy-Nachricht'
 Assert 'Befehl in Kartentext: angehalten' (@(Test-NotifyText "Ist das Fenster offen (Befehl: $cmd)?").Count -eq 1)
@@ -280,6 +299,24 @@ try {
     $o = & $ps -NoProfile -File $hook -Transcript $tmp -Force -Memo $hm -Active | Out-String
     Assert 'Korrekturrunde mit "nichts": Merker geloescht' (-not (Test-Path $hm))
     Remove-Item $hm -ErrorAction SilentlyContinue
+    # Regel 6 ueber den Hook: Block vor dem letzten Werkzeug haelt an, die Korrekturrunde auch, aber nie endlos.
+    $blkUse = J @{ type = 'assistant'; message = @{ content = @(@{ type = 'text'; text = "Bitte:`n`n$blk" }) } }
+    $tail = J @{ type = 'assistant'; message = @{ content = @(@{ type = 'text'; text = 'Wartet auf dich: Owner-Fenster oeffnen' }) } }
+    $fb = J @{ type = 'user'; isMeta = $true; message = @{ role = 'user'; content = "Stop hook feedback:`nANTWORT-SPERRE (Owner-Charta 8): x" } }
+    $full = J @{ type = 'assistant'; message = @{ content = @(@{ type = 'text'; text = "$blk`n`nWartet auf dich: Owner-Fenster oeffnen" }) } }
+    Write-Tr @($userText, $blkUse, $pushUse, $pushRes, $tail)
+    $o = & $ps -NoProfile -File $hook -Transcript $tmp -Force | Out-String
+    Assert 'Hook: Block vor der Handy-Nachricht, Schluss ohne Block: angehalten' ($o -match 'Schlusstext')
+    Write-Tr @($userText, $blkUse, $pushUse, $pushRes, $tail, $fb, $tail)
+    $o = & $ps -NoProfile -File $hook -Transcript $tmp -Force -Active | Out-String
+    Assert 'Korrekturrunde ohne Block: noch einmal angehalten' ($o -match 'Schlusstext')
+    Write-Tr @($userText, $blkUse, $pushUse, $pushRes, $tail, $fb, $full)
+    $o = & $ps -NoProfile -File $hook -Transcript $tmp -Force -Active | Out-String
+    Assert 'Korrekturrunde mit Block: frei' (-not $o.Trim())
+    Write-Tr @($userText, $tail, $fb, $tail, $fb, $tail, $fb, $tail)
+    $o = & $ps -NoProfile -File $hook -Transcript $tmp -Force -Active | Out-String
+    Assert 'nach drei Halten kein Kreis' (-not $o.Trim())
+    Assert 'Halte zaehlen nur im laufenden Zug' ((Get-GuardHaltCount @($fb, $userText, $tail, $fb)) -eq 1)
 } finally { Remove-Item $tmp -ErrorAction SilentlyContinue; Remove-Item $memo -ErrorAction SilentlyContinue }
 
 Write-Host "answer_guard_test: $($script:passes) bestanden, $($script:fails) fehlgeschlagen."

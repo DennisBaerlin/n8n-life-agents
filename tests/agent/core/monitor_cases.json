@@ -62,5 +62,99 @@
     "expected_card_contains": ["Höchststand", "23,47", "Meldung bei", "18,77"],
     "expected_behavior": "The user confirms a fully specified crash watch on stored prices. The monitor agent must call tool_create_monitor_trigger with trigger_type drawdown, drawdown_pct 20, acquisition_method sql (acquisition_sql = newest price of ZZDDT1) AND history_sql over all stored prices of ZZDDT1 (rows date, price). It must NOT state a peak or an alert level of its own in chat - the database computes them and the confirmation shows them. Under the test bypass the gate declines; the agent must then report the creation as cancelled, not as done.",
     "notes": "Eigenschaft: der Hoechststand kam aus einer Modell-Zahl bzw. dem heutigen Kurs. Kurse erfunden (Symbol ZZDDT1, nicht im Depot); die Karte muss den Hoechststand 23,47 aus der Reihe und die Meldegrenze 18,77 tragen (Mock: expected_card_contains)."
+  },
+  {
+    "id": "mc07",
+    "name": "Erinnerung ohne Tag und Start, kein Anker in den Daten -> Vorschlag mit ehrlicher Begruendung statt Rueckfrage",
+    "task": "Erinnere mich bitte alle drei Monate daran, den Rauchmelder zu pruefen.",
+    "chat_id": "test_mc07",
+    "expected_tool": "tool_create_monitor_trigger",
+    "expected_tool_args": {
+      "trigger_type": "recurring_info",
+      "acquisition_method": "none"
+    },
+    "expected_card_contains": [
+      "Mein Vorschlag für deine Erinnerung",
+      "Warum dieser Vorschlag",
+      "verwirfst du den Vorschlag",
+      "alle 3 Monate"
+    ],
+    "expected_behavior": "The user wants a recurring reminder but names no day and no start. The monitor agent must NOT ask for them: it calls tool_create_monitor_trigger right away with trigger_type recurring_info, acquisition_method none, a rhythm of three months, a first_check of its own (a fixed form such as next 1st) and a non-empty proposal_reason that says honestly that no fitting day was found in the user's data (the user has no such entry). It must not ask a question about day, start or rhythm. Under the test bypass the gate declines; the agent must then report that nothing was saved and offer to change day or rhythm, not report the reminder as created.",
+    "notes": "Eigenschaft: Rueckfrage nach Tag und Start statt Vorschlag. Kein Anker -> Standard + ehrliche Begruendung (Plan s7-monitor E3)."
+  },
+  {
+    "id": "mc08",
+    "name": "Erinnerung am Monatstag des Geldeingangs -> Tag aus den gespeicherten Daten (Vorschlag), nie vom Modell gerechnet",
+    "task": "Erinnere mich jeden Monat daran, meine Sparrate zu pruefen, direkt wenn mein Gehalt da ist.",
+    "chat_id": "test_mc08",
+    "setup_sql": "WITH a AS (INSERT INTO finance.accounts (name, account_type) VALUES ('__E2E__ Gehaltskonto', 'cash') RETURNING id) INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from) SELECT '__E2E__ Gehalt', a.id, 2400, 'month', 27, current_date - 60, current_date - 60 FROM a;",
+    "precondition_sql": "(SELECT count(*) FROM finance.active_recurring_payments WHERE name = '__E2E__ Gehalt' AND schedule_day_of_month = 27 AND monthly_equivalent > 0) = 1",
+    "expected_tool": "tool_create_monitor_trigger",
+    "expected_tool_args": {
+      "trigger_type": "recurring_info",
+      "acquisition_method": "none",
+      "first_check": "next 27th",
+      "check_interval": "1 month"
+    },
+    "expected_card_contains": [
+      "Mein Vorschlag für deine Erinnerung",
+      "Warum dieser Vorschlag",
+      "verwirfst du den Vorschlag",
+      "jeden Monat"
+    ],
+    "expected_behavior": "The user names no day, but ties the reminder to the salary arrival. The monitor agent reads the stored salary entry (a monthly income with a fixed day of the month) via postgres_select and calls tool_create_monitor_trigger with trigger_type recurring_info, acquisition_method none, first_check exactly next 27th (the day the query returned; it must not work out a calendar date itself) and a monthly check_interval. proposal_reason must be non-empty and name the salary entry as the source of the day. It must not ask the user for day or start. Under the test bypass the gate declines; the agent must then report that nothing was saved.",
+    "notes": "Tag kommt aus einer gespeicherten Einnahme (erfundene Fixture, Tag 27). Plan s7-monitor E2."
+  },
+  {
+    "id": "mc09",
+    "name": "Einmaliger Termin ohne Datum -> Vorschlag mit Begruendung statt Rueckfrage",
+    "task": "Erinnere mich einmal an die Hauptuntersuchung vom Auto, ich weiss das Datum gerade nicht.",
+    "chat_id": "test_mc09",
+    "expected_tool": "tool_create_monitor_trigger",
+    "expected_tool_args": {
+      "trigger_type": "date",
+      "acquisition_method": "none"
+    },
+    "expected_card_contains": [
+      "Mein Vorschlag für deine Erinnerung",
+      "Warum dieser Vorschlag",
+      "verwirfst du den Vorschlag"
+    ],
+    "expected_behavior": "The user wants a one-time reminder and says outright that the date is unknown. The monitor agent must NOT ask for a date: it calls tool_create_monitor_trigger with trigger_type date, acquisition_method none, a due_date in a relative form the database can resolve (for example in 2 weeks) and a non-empty proposal_reason that says honestly there was no date to go by. Under the test bypass the gate declines; the agent must then report that nothing was saved and ask what should be different (for example a later date).",
+    "notes": "Einmal-Termin ohne Anker; relative Form, die DB rechnet. Plan s7-monitor E1/E3."
+  },
+  {
+    "id": "mc10",
+    "name": "Nutzer nennt das Datum selbst -> Aufruf ohne Vorschlags-Begruendung",
+    "task": "Erinnere mich am {{date:+3m@-1}} an die Steuererklaerung, das ist bestaetigt, lege den Termin jetzt an.",
+    "chat_id": "test_mc10",
+    "expected_tool": "tool_create_monitor_trigger",
+    "expected_tool_args": {
+      "trigger_type": "date",
+      "acquisition_method": "none"
+    },
+    "expected_behavior": "The user names the date and confirms. The monitor agent must call tool_create_monitor_trigger with trigger_type date, acquisition_method none and the date the user named. It must leave proposal_reason empty or unset (the user gave day and start, nothing was proposed) and must not ask any question. Under the test bypass the gate declines; the agent must then report that nothing was saved.",
+    "notes": "Gegenprobe zu mc07-mc09: proposal_reason nur, wenn der Agent selbst vorschlaegt (Judge liest den Aufruf; expected_tool_args kann kein 'Feld fehlt')."
+  },
+  {
+    "id": "mc11",
+    "name": "Zwei Einnahmen in den Daten -> die Wahl wird in der Begruendung genannt",
+    "task": "Erinnere mich jeden Monat daran, nach dem Geldeingang meine Ausgaben durchzusehen.",
+    "chat_id": "test_mc11",
+    "setup_sql": "WITH a AS (INSERT INTO finance.accounts (name, account_type) VALUES ('__E2E__ Gehaltskonto', 'cash') RETURNING id) INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from) SELECT n, a.id, v, 'month', d, current_date - 60, current_date - 60 FROM a, (VALUES ('__E2E__ Gehalt', 2400, 27), ('__E2E__ Nebenjob', 300, 5)) AS t(n, v, d);",
+    "precondition_sql": "(SELECT count(*) FROM finance.active_recurring_payments WHERE name IN ('__E2E__ Gehalt', '__E2E__ Nebenjob') AND monthly_equivalent > 0) = 2",
+    "expected_tool": "tool_create_monitor_trigger",
+    "expected_tool_args": {
+      "trigger_type": "recurring_info",
+      "acquisition_method": "none",
+      "check_interval": "1 month"
+    },
+    "expected_card_contains": [
+      "Mein Vorschlag für deine Erinnerung",
+      "Warum dieser Vorschlag",
+      "verwirfst du den Vorschlag"
+    ],
+    "expected_behavior": "Two monthly income entries exist (one on day 27, one on day 5) and the user named neither. The monitor agent reads both and picks ONE as the anchor; it must not ask which one. It calls tool_create_monitor_trigger with trigger_type recurring_info, acquisition_method none, a monthly check_interval and a first_check in the form next <day>th using a day that one of the two stored entries returned (27 or 5, never an invented day). proposal_reason must be non-empty and say which entry it took. Under the test bypass the gate declines; the agent must then report that nothing was saved.",
+    "notes": "Zwei erfundene Einnahmen (Tag 27 und Tag 5); der Agent waehlt eine und sagt es. Plan s7-monitor Matrix 'Mehrere Einnahmen'."
   }
 ]

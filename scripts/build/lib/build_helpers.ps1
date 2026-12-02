@@ -279,8 +279,8 @@ function Build-ToolCancelled {
 }
 
 # Datums-Hinweis fuer $fromAI-Parameter (Modell-Schicht -> englisch): das LLM gibt eine relative Angabe roh weiter,
-#   die Write-fn rechnet sie (core.fn_resolve_input_dates -> core.fn_resolve_date). Nennt genau deren Grammatik
-#   (Ziffern, kein "a week"/"next month"); was nicht passt, fragt der Agent nach (Prompt-Regel des Agenten). Die
+#   die Write-fn rechnet sie (core.fn_resolve_input_dates -> core.fn_resolve_date). Nennt die gemeinsamen Formen (Ziffern,
+#   kein "a week"/"next month"); "next 28th" ergaenzt nur das Tool, das es braucht. Was nicht passt, fragt der Agent nach. Die
 #   Ablehnung der fn ({ok:false, code:'invalid_date'}) verweist nur hierher, wiederholt die Grammatik nicht.
 #   Die eine Adresse fuer den Text: Aufrufer setzen ihn per ('<Feld> (' + (Get-DateParamHint) + '), …') zusammen.
 function Get-DateParamHint {
@@ -1010,10 +1010,10 @@ function New-HitlNote {
 #   -Lines = Ergebnisse von New-HitlLine/New-HitlNote; -LinesExpr = JS-Ausdruck, der ein Array solcher Objekte
 #   liefert (dynamische Listen, z. B. je Person); -TitleParams = Platzhalter des Titels.
 #   -RepeatKey = JS-Ausdruck, Schluessel der Wiederhol-Sperre des Gates: nur fuer Tools, deren Text das Modell je Aufruf neu
-#   formuliert (sonst gilt der Hash des ganzen Summary); gleicher Schluessel = dieselbe Karte, auch bei anderem Text.
+#   formuliert (sonst gilt der Hash des ganzen Summary); gleicher Schluessel = dieselbe Karte, auch bei anderem Text. -TitleKeyExpr = JS-Ausdruck, der den Titel-Key je Aufruf waehlt.
 function New-HitlSummary {
     param([string]$Name = 'Build Approval Summary', [int[]]$Pos, [Parameter(Mandatory)][string]$Title,
-          [hashtable]$TitleParams, [string[]]$Lines = @(), [string]$LinesExpr, [string]$RepeatKey, [string]$ApproveKeyExpr)
+          [hashtable]$TitleParams, [string[]]$Lines = @(), [string]$LinesExpr, [string]$RepeatKey, [string]$ApproveKeyExpr, [string]$TitleKeyExpr)
     Assert-HitlKey $Title "New-HitlSummary '$Title'"
     Assert-HitlTplParams "'$Title'" $TitleParams "New-HitlSummary '$Title'"
     $tp =if ($TitleParams -and $TitleParams.Count) { ', title_params: { ' + ((($TitleParams.Keys | Sort-Object) | ForEach-Object { "${_}: (" + $TitleParams[$_] + ')' }) -join ', ') + ' }' } else { '' }
@@ -1022,7 +1022,7 @@ function New-HitlSummary {
     $rk = if ($RepeatKey) { ", repeat_key: ($RepeatKey)" } else { '' }
     # eigener Knopf-Text: Key-Ausdruck aus dem Probelauf (New-FnWriteGate ApproveKeyExpr); leer = Standard
     $ak = if ($ApproveKeyExpr) { Assert-HitlExprKeys $ApproveKeyExpr "New-HitlSummary '$Title'"; ", approve_key: ($ApproveKeyExpr)" } else { '' }
-    $inner = "{ title: '$Title'$tp$rk$ak, lines: $arr.filter(Boolean) }"
+    $titleJs = if ($TitleKeyExpr) { Assert-HitlExprKeys $TitleKeyExpr "New-HitlSummary '$Title'"; "($TitleKeyExpr)" } else { "'$Title'" }; $inner = "{ title: $titleJs$tp$rk$ak, lines: $arr.filter(Boolean) }"
     if ($inner -match '\}\}') { throw "New-HitlSummary '$Title': '}}' im Ausdruck (n8n beendet die Expression) — Leerzeichen setzen" }
     Build-Set $Name $Pos @( ,@('summary', "={{ ($inner) }}", 'object') )
 }

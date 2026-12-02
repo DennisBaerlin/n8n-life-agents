@@ -277,6 +277,42 @@ try {
     if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
 }
 
+Write-Host '(7b) Ordner des Befehls: Merge im Worktree eines Sammel-Branchs'
+$prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+Clear-GitEnvironment
+$sb2 = Join-Path ([System.IO.Path]::GetTempPath()) ("rule_guards_wt_" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+try {
+    New-Item -ItemType Directory -Force -Path $sb2 | Out-Null
+    $sandbox = $sb2   # Invoke-SandboxGit/Write-SandboxFile arbeiten in $sandbox des Aufrufers
+    Initialize-GitSandbox $sb2
+    Invoke-SandboxGit @('config', 'user.email', 'test@example.test'); Invoke-SandboxGit @('config', 'user.name', 'Test')
+    Write-SandboxFile 'README.md' "x`n"; Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'base')
+    Invoke-SandboxGit @('branch', '-M', 'main'); Invoke-SandboxGit @('checkout', '-q', '-b', 'integ/s5')
+    Write-SandboxFile 'packages/demo/locales/de.json' "{}`n"; Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'ui, schon abgenommen')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/x')
+    Write-SandboxFile 'scripts/x.ps1' "x`n"; Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'nur Skript')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('checkout', '-q', 'integ/s5'); Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/y')
+    Write-SandboxFile 'packages/demo/locales/fr.json' "{}`n"; Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'neue UI-Datei')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('checkout', '-q', 'main')
+    $wt = Join-Path $sb2 '.claude\worktrees\integ-s5'
+    Invoke-SandboxGit @('worktree', 'add', '-q', $wt, 'integ/s5')
+    $tipX = (& git -C $sb2 rev-parse feat/x).Trim()
+    $script:fakeRuns = New-GreenRuns $tipX
+    Passes 'Set-Location in den Worktree, Merge ohne neue UI-Datei: still' (Invoke-RuleGuards "Set-Location $wt; git merge --no-ff feat/x" $sb2 'local_a' $sb2)
+    Passes 'cd in den Worktree, Merge ohne neue UI-Datei: still' (Invoke-RuleGuards "cd $wt && git merge --no-ff feat/x" $sb2 'local_a' $sb2)
+    Passes 'git -C Worktree, Merge ohne neue UI-Datei: still' (Invoke-RuleGuards "git -C $wt merge --no-ff feat/x" $sb2 'local_a' $sb2)
+    Passes 'Session-Ordner ist der Worktree selbst: still' (Invoke-RuleGuards 'git merge --no-ff feat/x' $wt 'local_a' $sb2)
+    Blocks 'dasselbe in main (kein Ordnerwechsel): geerbte UI-Datei zaehlt, bleibt gesperrt' (Invoke-RuleGuards 'git merge --no-ff feat/x' $sb2 'local_a' $sb2) 'ABNAHME-SPERRE'
+    Blocks 'Worktree: eine echte neue UI-Datei blockt weiter' (Invoke-RuleGuards "Set-Location $wt; git merge --no-ff feat/y" $sb2 'local_a' $sb2) 'ABNAHME-SPERRE'
+    Blocks 'git -C Worktree: eine echte neue UI-Datei blockt weiter' (Invoke-RuleGuards "git -C $wt merge --no-ff feat/y" $sb2 'local_a' $sb2) 'ABNAHME-SPERRE'
+    Blocks 'Ordner, den es nicht gibt: Standard (Arbeitsordner), nicht weniger streng' (Invoke-RuleGuards "Set-Location $(Join-Path $sb2 'gibt-es-nicht'); git merge --no-ff feat/x" $sb2 'local_a' $sb2) 'ABNAHME-SPERRE'
+    $script:fakeRuns = @()
+    Blocks 'Worktree-Merge ohne gruene Laeufe: GRUEN-SPERRE gilt weiter (Ziel integ)' (Invoke-RuleGuards "Set-Location $wt; git merge --no-ff feat/x" $sb2 'local_a' $sb2) 'GRUEN-SPERRE'
+} finally {
+    $ErrorActionPreference = $prevEap
+    if (Test-Path $sb2) { & git -C $sb2 worktree prune 2>$null; Remove-Item -Recurse -Force $sb2 -ErrorAction SilentlyContinue }
+}
+
 Write-Host ''
 Write-Host "rule_guards_test: $($script:passes) bestanden, $($script:fails) fehlgeschlagen."
 exit $script:fails

@@ -60,7 +60,7 @@ function Get-ReleaseReadiness([object[]]$Items, [hashtable]$Verdicts, [scriptblo
     $line = $null
     if ($reasons.Count -eq 0) {
         $labels = @($ui | ForEach-Object { $_.Label } | Select-Object -Unique)
-        $line = "Release bereit: $($labels.Count) nutzer-sichtbare Aenderung(en) seit $Tag ($($labels -join ', ')) - dem Owner rc vorschlagen."
+        $line = "Release bereit: $($labels.Count) nutzer-sichtbare Aenderung(en) seit $Tag ($($labels -join ', ')) - dem Owner das Release vorschlagen (ein rc nur bei bekanntem Live-Risiko, mit Begruendung)."
     }
     return [pscustomobject]@{ Ready = ($reasons.Count -eq 0); Line = $line; Reasons = $reasons }
 }

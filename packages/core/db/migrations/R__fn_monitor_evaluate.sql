@@ -24,7 +24,7 @@
 --        date:      heute >= due_date -> Latch; im Warn-Fenster (due - warn_days_before)
 --                   vorher: nicht-latchende date_warning-Info (die Deadline selbst darf nie still verstreichen)
 --        recurring_info: Info-Eintrag jede faellige Runde, latcht nie
---     7. next_check_at via fn_next_check immer advancen (Erfolg und Fehlschlag, sonst
+--     7. next_check_at via fn_next_check (mit anchor_day: ein Monats-Rhythmus haelt seinen Tag) immer advancen (Erfolg und Fehlschlag, sonst
 --        brennt ein kaputter Web-Prompt jede Heartbeat-Runde einen Web-Abruf); date-Trigger kappt den Slot auf
 --        den naechsten Meilenstein (Warn-Beginn, sonst due_date), damit ein langer Rhythmus die Frist nicht ueberspringt
 --   Datums-Logik gepinnt: heute = core.fn_today(now) (Haushalts-Zeitzone der Sitzung, die eine Adresse fuer "heute").
@@ -124,7 +124,7 @@ BEGIN
             UPDATE agent.monitor_triggers
                SET fail_streak     = fail_streak + 1,
                    last_checked_at = v_now,
-                   next_check_at   = agent.fn_next_check(next_check_at, check_interval, v_now)
+                   next_check_at   = agent.fn_next_check(next_check_at, check_interval, v_now, anchor_day)
              WHERE id = v_t.id
              RETURNING fail_streak INTO v_streak;
 
@@ -191,12 +191,12 @@ BEGIN
                -- date: nie ueber den naechsten Meilenstein (Warn-Beginn, sonst Frist) hinaus, sonst springt ein langer
                -- Rhythmus ueber die Frist und sie verstreicht still; ::timestamptz = Tagesbeginn in der Sitzungs-Zeitzone.
                next_check_at    = CASE WHEN v_t.trigger_type = 'date' AND NOT v_fire THEN
-                                      LEAST(agent.fn_next_check(next_check_at, check_interval, v_now),
+                                      LEAST(agent.fn_next_check(next_check_at, check_interval, v_now, anchor_day),
                                             (CASE WHEN v_t.warn_days_before > 0
                                                        AND v_t.due_date - v_t.warn_days_before > v_today
                                                   THEN v_t.due_date - v_t.warn_days_before
                                                   ELSE v_t.due_date END)::timestamptz)
-                                  ELSE agent.fn_next_check(next_check_at, check_interval, v_now) END,
+                                  ELSE agent.fn_next_check(next_check_at, check_interval, v_now, anchor_day) END,
                fail_streak      = 0,
                last_value       = COALESCE(v_value, last_value),
                last_value_as_of = CASE WHEN v_value IS NOT NULL

@@ -15,7 +15,7 @@ try {
     if ($raw.Length -lt 1000000) {
         $in = $raw | ConvertFrom-Json
     } else {
-        # Windows PowerShell 5.1 parst hoechstens 2 MB JSON; grosse Werkzeug-Ausgaben: nur die Kopf-Felder greifen.
+        # Grosse Werkzeug-Ausgaben (ab 1 MB) nicht ganz parsen (verschachteltes JSON von 1,6 MB braucht fast eine Sekunde je Hook-Aufruf): nur die Kopf-Felder greifen.
         $head = @{}
         foreach ($k in 'session_id', 'hook_event_name', 'agent_id', 'cwd', 'permission_mode') {
             $m = [regex]::Match($raw, '"' + $k + '"\s*:\s*"((?:[^"\\]|\\.)*)"')

@@ -161,7 +161,6 @@ function Get-Transcript($s) {
 
 function Get-Commit([string]$path) {
     if (-not $path -or -not (Test-Path -LiteralPath (Join-Path $path '.git'))) { return '-' }
-    $ErrorActionPreference = 'Continue'
     $h = git -C $path rev-parse --short HEAD 2>$null
     if ($h) { "$h".Trim() } else { '-' }
 }

@@ -44,8 +44,7 @@ if ($Tag) {
     }
     if ($AllTags) {
         $remote = if ($env:PRE_COMMIT_REMOTE_NAME) { $env:PRE_COMMIT_REMOTE_NAME } else { 'origin' }
-        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { $ls = @(& git -C $RepoRoot ls-remote --tags --refs $remote 2>$null) } finally { $ErrorActionPreference = $prev }
+        $ls = @(& git -C $RepoRoot ls-remote --tags --refs $remote 2>$null)
         if ($LASTEXITCODE -ne 0) { Write-Host "  [FAIL] Remote '$remote' nicht lesbar (git ls-remote) -> Release-Tags nicht pruefbar" -ForegroundColor Red; exit 2 }
         $onRemote = @($ls | ForEach-Object { ($_ -split "`t")[-1] -replace '^refs/tags/', '' })
         foreach ($t in @(& git -C $RepoRoot tag -l 'v*')) {

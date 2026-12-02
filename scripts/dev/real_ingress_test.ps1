@@ -238,7 +238,7 @@ function Set-TestChildPairing([bool]$On) {
 }
 # Erwarteter Vorschlags-Knopf fuer chat: {data, button} aus der DB (gleiche Funktion wie der Orchestrator am Sendepunkt).
 function Get-ExpectedNextButton([string]$Chat) {
-    # Listen als ARRAY[...] statt JSON-Text: doppelte Anfuehrungszeichen gehen beim docker-exec-Aufruf unter PS 5.1 verloren.
+    # Listen als ARRAY[...] statt JSON-Text: das SQL im -c-Argument kommt ohne doppelte Anfuehrungszeichen aus.
     $o = (@($NextStepOrder.Order) | ForEach-Object { "'$_'" }) -join ','; $po = (@($NextStepOrder.PlanOrder) | ForEach-Object { "'$_'" }) -join ','
     $sql = "SELECT core.fn_get_next_step(jsonb_build_object('chat_id', '$Chat', 'order', to_jsonb(ARRAY[$o]::text[]), 'plan_order', to_jsonb(ARRAY[$po]::text[])))->>'data';"
     return "$((Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tA', '-c', $sql)).Output | Select-Object -First 1)".Trim()
@@ -247,9 +247,7 @@ function Get-ExpectedNextButton([string]$Chat) {
 function Set-MockTelegramFail($Spec, [bool]$On) {
     $mp = if ($state.mock_telegram.port) { $state.mock_telegram.port } else { 8089 }
     $q = "method=$($Spec.method)" + $(if ($Spec.markup) { '&markup=1' } else { '' }) + $(if ($Spec.skip) { "&skip=$([int]$Spec.skip)" } else { '' }) + $(if (-not $On) { '&off=1' } else { '' })
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     & docker exec $Container sh -c "curl -s 'http://127.0.0.1:$mp/__fail?$q'" 2>$null | Out-Null
-    $ErrorActionPreference = $prev
 }
 
 # --- Cases laden ------------------------------------------------------------------------------------
@@ -523,9 +521,7 @@ foreach ($tc in $cases) {
             $setLlmErr = {
                 param([string]$Name)
                 $q = if ($Name) { "name=$Name" } else { 'off=1' }
-                $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
                 & docker exec $Container sh -c "curl -s 'http://127.0.0.1:$mp/__upstream_error?$q'" 2>$null | Out-Null
-                $ErrorActionPreference = $prev
             }
             [void](Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c', 'DELETE FROM agent.llm_held_messages; DELETE FROM core.llm_incidents;'))
             $who = @{ owner = [long]$tc.chat_id; member = [long]$PairedUidLena }

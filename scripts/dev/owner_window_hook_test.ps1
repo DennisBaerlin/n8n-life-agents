@@ -25,8 +25,7 @@ $fake = Join-Path $sandbox 'fake'
 $noRepo = Join-Path $sandbox 'norepo'
 
 function Invoke-QuietGit([string]$Dir, [string[]]$GitArgs) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { & git -C $Dir -c user.name=Test -c user.email=test@example.com @GitArgs *> $null } finally { $ErrorActionPreference = $prev }
+    & git -C $Dir -c user.name=Test -c user.email=test@example.com @GitArgs *> $null
     if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') fehlgeschlagen" }
 }
 function Add-HookCopy([string]$Checkout) {

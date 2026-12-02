@@ -4,19 +4,16 @@
 # Nur Helfer, die in mehreren Skripten wortgleich gebraucht wurden; Substrat-Helfer (n8n, Mock-Telegram, Kosten) liegen in
 # scripts/dev/test_n8n_state.ps1, Wegwerf-Repos in git_sandbox.ps1.
 
-# Invoke-Native <exe> <args> [-StdIn <text>] -> @{ Code; Output } (stdout+stderr je Zeile als String). Wirft nie wegen stderr:
-# PS 5.1 macht aus nativem stderr unter $ErrorActionPreference='Stop' sonst einen Abbruch. Aufrufer pruefen .Code.
+# Invoke-Native <exe> <args> [-StdIn <text>] -> @{ Code; Output } (stdout+stderr je Zeile als String). Wirft nie wegen stderr
+# (pwsh bricht bei nativem stderr auch unter $ErrorActionPreference='Stop' nicht ab, Test: pwsh_traps_test). Aufrufer pruefen .Code.
 function Invoke-Native {
     param(
         [Parameter(Mandatory)][string]$Exe,
         [Alias('CmdArgs')][string[]]$Arguments = @(),
         [string]$StdIn
     )
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try {
-        if ($PSBoundParameters.ContainsKey('StdIn')) { $out = $StdIn | & $Exe @Arguments 2>&1 } else { $out = & $Exe @Arguments 2>&1 }
-        $code = $LASTEXITCODE
-    } finally { $ErrorActionPreference = $prev }
+    if ($PSBoundParameters.ContainsKey('StdIn')) { $out = $StdIn | & $Exe @Arguments 2>&1 } else { $out = & $Exe @Arguments 2>&1 }
+    $code = $LASTEXITCODE
     return [pscustomobject]@{ Code = $code; Output = @($out | ForEach-Object { "$_" }) }
 }
 
@@ -44,7 +41,7 @@ function Select-TestShard {
 }
 
 # Invoke-SqlViaTempFile -Container <c> -Sql <text> [-AsLines] -> Ausgabe von psql -q -tA gegen die Container-DB. SQL geht ueber eine
-# Datei, nicht per -c: PS 5.1 verstuemmelt eingebettete Anfuehrungszeichen (JSON-Literale) beim Uebergeben an docker.
+# Datei (psql -f), nicht per -c: -c fuehrt mehrere Statements als eine Anweisung aus und gibt nur das Ergebnis des letzten zurueck.
 # Ohne -AsLines ein zusammengefuegter, getrimmter String; mit -AsLines die Zeilen (leeres SQL = leeres Array, kein Aufruf).
 # Fehler (Exit-Code != 0) werfen mit dem SQL im Text. Braucht Invoke-TestN8nPsqlFile (test_n8n_state.ps1) im Aufrufer.
 function Invoke-SqlViaTempFile {

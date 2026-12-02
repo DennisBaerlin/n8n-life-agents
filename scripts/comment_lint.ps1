@@ -35,7 +35,7 @@ param([string]$Base, [switch]$Staged, [switch]$All, [string[]]$Files, [switch]$J
 $ErrorActionPreference = 'Stop'
 $RepoRoot = (git -C $PSScriptRoot rev-parse --show-toplevel)
 $u8 = New-Object System.Text.UTF8Encoding($false)
-# Ueber powershell.exe -File kommt eine Liste als EIN String an ("a,b").
+# Ueber pwsh -File kommt eine Liste als EIN String an ("a,b").
 $Files = @($Files | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 # --- Dateiauswahl ----------------------------------------------------------------------------------------------
@@ -304,10 +304,9 @@ function Invoke-Git([string[]]$GitArgs) {
     if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') fehlgeschlagen (Exit $LASTEXITCODE)" }
     $o
 }
-# PS 5.1: eine stderr-Zeile eines nativen Befehls bricht unter ErrorActionPreference=Stop ab, auch mit 2>$null.
 function Get-MergeBase([string]$Ref) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $mb = & git -C $RepoRoot merge-base HEAD $Ref 2>$null; if ($LASTEXITCODE -eq 0) { return [string]$mb } } finally { $ErrorActionPreference = $prev }
+    $mb = & git -C $RepoRoot merge-base HEAD $Ref 2>$null
+    if ($LASTEXITCODE -eq 0) { return [string]$mb }
     return $null
 }
 $targets = [ordered]@{}   # path -> HashSet[int] oder $null
@@ -362,7 +361,7 @@ foreach ($p in @($targets.Keys)) {
     if (-not $lang) { continue }
     $set = $targets[$p]
     if ($null -ne $set -and $set.Count -eq 0) { continue }
-    # Eine BOM aus `git show` behaelt pwsh (5.1 nicht): vor der ersten Zeile faengt der Kopf sonst nicht an.
+    # `git show` liefert eine BOM als U+FEFF mit: vor der ersten Zeile faengt der Kopf sonst nicht an.
     if ($Staged) { $src = ((Invoke-Git @('show', ":$rel")) -join "`n").TrimStart([char]0xFEFF) }
     else {
         $full = if ([System.IO.Path]::IsPathRooted($p)) { $p } else { Join-Path $RepoRoot $p }

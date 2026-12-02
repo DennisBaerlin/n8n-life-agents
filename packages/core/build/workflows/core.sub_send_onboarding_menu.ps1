@@ -103,7 +103,7 @@ function Build-CoreSubSendOnboardingMenu {
     # je Bereich mit Fortschritt + "Weiter"-Knopf auf den naechsten offenen Abschnitt); area=<package> -> Bereich
     # (nur dessen Abschnitte + "Zur Uebersicht"). "Als Naechstes" = erster offener, nutzbarer Abschnitt in
     # Menue-Reihenfolge ($SECTIONS) -> der gefuehrte Pfad folgt der abgeleiteten Abhaengigkeits-Reihenfolge.
-    # Emoji via String.fromCharCode/fromCodePoint (kein Emoji-Literal im .ps1 -> PS-5.1-Encoding-Falle):
+    # Emoji via String.fromCharCode/fromCodePoint (kein Emoji-Literal im .ps1: die Datei bleibt in jedem Editor und Terminal lesbar):
     # completed=U+2705, skipped=U+23ED, unknown=U+25FB, naechster Schritt=U+1F449. Status-Map aus
     # overview.sections, gekeyt auf '<package>:<key>'; fehlt der Status (Read-Fehler/Paket inaktiv) -> 'unknown'.
     $buildJs = @'

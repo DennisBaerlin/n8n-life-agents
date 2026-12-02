@@ -21,9 +21,7 @@ function Throws([scriptblock]$Sb) { try { & $Sb | Out-Null; return $false } catc
 function Join-Flags($a) { (@($a) | Where-Object { $_ }) -join ' ' }
 # release_meta.ps1 so aufrufen wie release.yml (eigener Prozess, Ausgabe zeilenweise).
 function Invoke-Meta([string[]]$ArgList) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $out = & $PsExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $RepoRoot 'scripts\release_meta.ps1') @ArgList 2>$null; $code = $LASTEXITCODE }
-    finally { $ErrorActionPreference = $prev }
+    $out = & $PsExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $RepoRoot 'scripts\release_meta.ps1') @ArgList 2>$null; $code = $LASTEXITCODE
     [pscustomobject]@{ Code = $code; Lines = @($out | ForEach-Object { "$_" }) }
 }
 

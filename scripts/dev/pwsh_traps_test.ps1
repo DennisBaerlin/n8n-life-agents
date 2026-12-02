@@ -4,9 +4,16 @@
 #   (1) ConvertFrom-Json macht aus ISO-Zeiten DateTime; als Text ist das kulturabhaengig -> ConvertTo-GateUtc, ConvertTo-WatchTime.
 #   (2) [Environment]::SetEnvironmentVariable(name, $null) legt eine leere Variable an (aus $null wird ''), ein Kindprozess sieht
 #       sie -> Clear-GitEnvironment loescht per Set-Item.
-#   (3) Native Argumente: an ein Programm (.exe) gehen leere und Anfuehrungszeichen-Argumente unveraendert, ein fuer 5.1
-#       maskiertes \" kommt mit Backslash an; an .cmd/.bat faellt pwsh auf die alte Uebergabe zurueck (leeres Argument fehlt).
-#       ConvertTo-NativeArgLine (ProcessStartInfo) liefert dieselben Argumente wie der direkte Aufruf.
+#   (3) Native Argumente: an ein Programm (.exe) gehen leere und Anfuehrungszeichen-Argumente unveraendert, ein mit
+#       Backslash maskiertes \" kommt mit Backslash an; an .cmd/.bat faellt pwsh auf die alte Uebergabe zurueck (leeres Argument fehlt).
+#       Start-Process -ArgumentList haengt roh zusammen (aus "d e" werden zwei Argumente); ProcessStartInfo.ArgumentList und
+#       ConvertTo-NativeArgLine (fuer Start-Process) liefern dieselben Argumente wie der direkte Aufruf.
+#   (4) Invoke-RestMethod liest eine Antwort ohne charset im Content-Type als UTF-8 (so antwortet die Anthropic-API) und sendet
+#       einen String-Body als UTF-8; der Fehler-Body steht in ErrorDetails.Message. Faellt es auf ISO-8859-1 zurueck, braucht
+#       der Richter-Lauf (scripts/*_eval.ps1) und die Monitor-Probe wieder einen Byte-Weg.
+#   (5) Native stderr bricht unter $ErrorActionPreference='Stop' nie ab (2>&1, 2>$null, ohne Umleitung): Invoke-Native und jedes
+#       'Continue' um native Aufrufe sind unnoetig.
+#   (6) Kulturabhaengige Vergleiche: String-StartsWith/IndexOf mit dem BOM-Zeichen, Sort-Object, Hashtable-Reihenfolge.
 # Aufruf: .\scripts\dev\pwsh_traps_test.ps1     Exit-Code = Anzahl roter Faelle. Nur Windows, kein Docker, kein Netz.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -14,6 +21,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\lib\session_watch.ps1')
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
 . (Join-Path $PSScriptRoot '..\lib\native_process.ps1')
+. (Join-Path $PSScriptRoot '..\lib\test_common.ps1')
 $fails = 0
 function Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
     if ($Ok) { Write-Host "  PASS $Name" -ForegroundColor Green } else { Write-Host "  FAIL $Name $Detail" -ForegroundColor Red; $script:fails++ }
@@ -66,16 +74,83 @@ try {
     $direct = & $pwsh -NoProfile -NonInteractive -File $echoPs @argv
     Check 'Programm: leeres und Anfuehrungszeichen-Argument kommen unveraendert an' ($direct -ceq $wantJson) "($direct)"
     $old = & $pwsh -NoProfile -NonInteractive -File $echoPs 'a \"b\"'
-    Check 'Falle: ein fuer 5.1 maskiertes \" kommt mit Backslash an' ($old -ceq (ConvertTo-Json -Compress -InputObject @('a \"b\"'))) "($old)"
+    Check 'Falle: ein mit Backslash maskiertes \" kommt mit dem Backslash an' ($old -ceq (ConvertTo-Json -Compress -InputObject @('a \"b\"'))) "($old)"
     $viaCmd = (& $echoCmd '' 'x' | Out-String).Trim()
     Check 'Falle: an eine .cmd-Datei faellt das leere Argument weg' ($viaCmd -ceq '[x] []') "($viaCmd)"
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $pwsh
-    $psi.Arguments = ConvertTo-NativeArgLine (@('-NoProfile', '-NonInteractive', '-File', $echoPs) + $argv)
+    foreach ($a in (@('-NoProfile', '-NonInteractive', '-File', $echoPs) + $argv)) { $psi.ArgumentList.Add($a) }
     $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
     $p = [System.Diagnostics.Process]::Start($psi)
-    $viaLine = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
-    Check 'ConvertTo-NativeArgLine: dieselben Argumente wie der direkte Aufruf' ($viaLine -ceq $wantJson) "($viaLine)"
+    $viaList = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
+    Check 'ProcessStartInfo.ArgumentList: dieselben Argumente wie der direkte Aufruf' ($viaList -ceq $wantJson) "($viaList)"
+    $spOut = Join-Path $dir 'sp.out'
+    Start-Process $pwsh -ArgumentList (@('-NoProfile', '-NonInteractive', '-File', $echoPs) + $argv) -RedirectStandardOutput $spOut -NoNewWindow -Wait
+    $viaRaw = [System.IO.File]::ReadAllText($spOut)
+    Check 'Falle: Start-Process -ArgumentList haengt roh zusammen (aus "d e" werden zwei Argumente)' ($viaRaw -cne $wantJson) "($viaRaw)"
+    Start-Process $pwsh -ArgumentList (ConvertTo-NativeArgLine (@('-NoProfile', '-NonInteractive', '-File', $echoPs) + $argv)) -RedirectStandardOutput $spOut -NoNewWindow -Wait
+    $viaLine = [System.IO.File]::ReadAllText($spOut)
+    Check 'ConvertTo-NativeArgLine: Start-Process bekommt dieselben Argumente wie der direkte Aufruf' ($viaLine -ceq $wantJson) "($viaLine)"
+    Write-Host '(4) Invoke-RestMethod ohne charset'
+    $probe = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0); $probe.Start()
+    $port = ([System.Net.IPEndPoint]$probe.LocalEndpoint).Port; $probe.Stop()
+    $prefix = "http://127.0.0.1:$port/"
+    $listener = New-Object System.Net.HttpListener; $listener.Prefixes.Add($prefix); $listener.Start()
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript({
+        param($l)
+        for ($i = 0; $i -lt 2; $i++) {
+            $ctx = $l.GetContext()
+            $in = New-Object System.IO.MemoryStream; $ctx.Request.InputStream.CopyTo($in)
+            $reason = [System.Text.Encoding]::UTF8.GetString($in.ToArray())
+            if ($i -eq 1) { $ctx.Response.StatusCode = 500 }
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes('{"reason":' + (ConvertTo-Json $reason -Compress) + '}')
+            $ctx.Response.ContentType = 'application/json'
+            $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+            $ctx.Response.Close()
+        }
+    }).AddArgument($listener)
+    $async = $ps.BeginInvoke()
+    try {
+        $text = 'Pr' + [char]0x00FC + 'fung 5 ' + [char]0x20AC
+        $r = Invoke-RestMethod -Uri $prefix -Method Post -ContentType 'application/json; charset=utf-8' -Body $text -TimeoutSec 10
+        Check 'Antwort ohne charset kommt als UTF-8 an, der String-Body geht als UTF-8 raus' ($r.reason -ceq $text) "($($r.reason))"
+        $detail = ''
+        try { Invoke-RestMethod -Uri $prefix -Method Post -ContentType 'application/json; charset=utf-8' -Body $text -TimeoutSec 10 } catch { $detail = $_.ErrorDetails.Message }
+        Check 'Fehler-Antwort: ErrorDetails.Message traegt den Body' ($detail -match 'reason') "($detail)"
+    } finally {
+        [void]$async.AsyncWaitHandle.WaitOne(5000)
+        $listener.Stop(); $listener.Close(); $ps.Dispose()
+    }
+    Write-Host '(5) Native stderr unter ErrorActionPreference Stop'
+    $bad = "[Console]::Error.WriteLine('boom'); exit 3"
+    $threw = @{}
+    foreach ($form in 'merge', 'null', 'plain', 'all') {
+        $threw[$form] = $false
+        try {
+            switch ($form) {
+                'merge' { $o = & $pwsh -NoProfile -NonInteractive -Command $bad 2>&1 }
+                'null'  { & $pwsh -NoProfile -NonInteractive -Command $bad 2>$null }
+                'plain' { & $pwsh -NoProfile -NonInteractive -Command $bad 2>&1 | Out-Null }
+                'all'   { $o = & $pwsh -NoProfile -NonInteractive -Command $bad *>&1 | Out-String }
+            }
+        } catch { $threw[$form] = $true }
+        Check "stderr bricht nicht ab ($form), Exit-Code 3 kommt an" (-not $threw[$form] -and $LASTEXITCODE -eq 3) "(Wurf: $($threw[$form]), Exit: $LASTEXITCODE)"
+    }
+    $r = Invoke-Native $pwsh @('-NoProfile', '-NonInteractive', '-Command', $bad)
+    Check 'Invoke-Native: Code und stderr-Text kommen zurueck' ($r.Code -eq 3 -and ($r.Output -join '|') -match 'boom') "($($r.Code): $($r.Output -join '|'))"
+
+    Write-Host '(6) Kulturabhaengige String-Vergleiche'
+    $bomText = [string][char]0xFEFF
+    Check 'Falle: StartsWith(BOM als String) ist fuer jeden Text wahr' ('abc'.StartsWith($bomText) -and 'abc'.IndexOf($bomText) -eq 0)
+    Check 'ordinal ist es nicht' (-not 'abc'.StartsWith($bomText, [StringComparison]::Ordinal))
+    $names = [string[]]@('b', 'a-b', 'ab', 'aB', 'A')
+    $cultural = (@($names | Sort-Object) -join ' ')
+    $ordinalCopy = [string[]]$names.Clone(); [Array]::Sort($ordinalCopy, [System.StringComparer]::Ordinal)
+    Check 'Falle: Sort-Object ordnet kulturabhaengig, nicht ordinal' ($cultural -cne ($ordinalCopy -join ' ')) "($cultural | $($ordinalCopy -join ' '))"
+    $map = @{ b = 1; a = 2; c = 3; zz = 4; k = 5; x = 6 }
+    $orders = foreach ($i in 1..4) { (& $pwsh -NoProfile -NonInteractive -Command '(@{ b = 1; a = 2; c = 3; zz = 4; k = 5; x = 6 }).Keys -join ","') }
+    Check 'Falle: Hashtable-Reihenfolge wechselt von Prozess zu Prozess' (@($orders | Select-Object -Unique).Count -gt 1) "($($orders -join ' ; '))"
 } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
 
 if ($fails -eq 0) { Write-Host 'PASS pwsh_traps_test' -ForegroundColor Green } else { Write-Host "FAIL pwsh_traps_test ($fails)" -ForegroundColor Red }

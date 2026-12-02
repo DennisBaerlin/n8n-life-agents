@@ -223,7 +223,6 @@ Passes 'Adresse als Teilwort nicht' (Test-ProxmoxRule 'ssh root@192.0.2.100' $ho
 Passes 'ohne Adressliste offen' (Test-ProxmoxRule 'ssh root@pve.example.test' @() 'local_b' 'local_op')
 
 Write-Host '(7) Wegwerf-Repo: Vermerk-Skript und echte Abfragen'
-$prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 Clear-GitEnvironment
 $sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ("rule_guards_" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 try {
@@ -275,7 +274,6 @@ try {
     Blocks 'echte Leitung aus fremdem Ordner' (Invoke-RuleGuards 'git push origin feat/ui' $sandbox 'local_a' $sandbox) 'lead-push'
     Passes 'echte Leitung aus lead-push' (Invoke-RuleGuards "git -C $(Join-Path $sandbox '.claude\worktrees\lead-push') push origin feat/ui" $sandbox 'local_a' $sandbox)
 } finally {
-    $ErrorActionPreference = $prevEap
     if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
 }
 

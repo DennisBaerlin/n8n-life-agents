@@ -79,22 +79,18 @@ $LintNodeImage = "node:$((Get-RuntimePins $RepoRoot).Node)-alpine"
 $LintTmpRel    = '.local/lint_tmp'
 $LintNode = if (Get-Command node -CommandType Application -ErrorAction SilentlyContinue) { 'local' } else {
     # Probe darf den Lint nie abbrechen (EAP=Stop + stderr / fehlende docker-CLI), sonst greift der Fehl-Check unten nicht.
-    $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try { $null = & docker info --format '{{.ServerVersion}}' 2>$null; if ($LASTEXITCODE -eq 0) { 'docker' } else { $null } }
-    catch { $null } finally { $ErrorActionPreference = $prevEap }
+    catch { $null }
 }
 function Invoke-LintNode([string[]]$RelArgs) {
-    $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try {
-        if ($LintNode -eq 'local') {
-            Push-Location $RepoRoot
-            try { & node @RelArgs 2>&1 | Out-String } finally { Pop-Location }
-        } else {
-            $null = & docker image inspect $LintNodeImage 2>$null
-            if ($LASTEXITCODE -ne 0) { $null = & docker pull -q $LintNodeImage 2>$null }
-            & docker run --rm -v "${RepoRoot}:/repo" -w /repo $LintNodeImage node @RelArgs 2>&1 | Out-String
-        }
-    } finally { $ErrorActionPreference = $prevEap }
+    if ($LintNode -eq 'local') {
+        Push-Location $RepoRoot
+        try { & node @RelArgs 2>&1 | Out-String } finally { Pop-Location }
+    } else {
+        $null = & docker image inspect $LintNodeImage 2>$null
+        if ($LASTEXITCODE -ne 0) { $null = & docker pull -q $LintNodeImage 2>$null }
+        & docker run --rm -v "${RepoRoot}:/repo" -w /repo $LintNodeImage node @RelArgs 2>&1 | Out-String
+    }
 }
 function New-LintTmpFile([string]$Ext) {
     $dir = Join-Path $RepoRoot $LintTmpRel

@@ -25,12 +25,9 @@ $ErrorActionPreference = 'Stop'
 
 if (-not $RepoDir) { $RepoDir = $PSScriptRoot }
 function Invoke-Git([string[]]$GitArgs) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try {
-        $o = & git -C $RepoDir @GitArgs 2>$null
-        if ($LASTEXITCODE -ne 0) { return $null }
-        return ($o -join "`n")
-    } finally { $ErrorActionPreference = $prev }
+    $o = & git -C $RepoDir @GitArgs 2>$null
+    if ($LASTEXITCODE -ne 0) { return $null }
+    return ($o -join "`n")
 }
 $RepoDir = (Invoke-Git @('rev-parse', '--show-toplevel')).Trim()
 if (-not $MainRoot) { $MainRoot = Get-OwnerMainRoot $RepoDir }

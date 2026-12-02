@@ -27,9 +27,7 @@ try {
     }
     $build = Join-Path $sandbox 'scripts\build\build.ps1'
     function Invoke-Script([string]$Script, [string[]]$ScriptArgs) {
-        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { $out = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $Script @ScriptArgs 2>&1 | Out-String) }
-        finally { $ErrorActionPreference = $prev }
+        $out = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $Script @ScriptArgs 2>&1 | Out-String)
         return @{ code = $LASTEXITCODE; out = $out }
     }
     function Invoke-Verify { return (Invoke-Script $build @('-VerifyWorkflows')) }

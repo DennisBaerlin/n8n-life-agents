@@ -227,7 +227,7 @@ function Get-JsonbReadKey([string]$Text) {
     $r = New-Object System.Collections.Generic.HashSet[string]
     foreach ($m in [regex]::Matches($Text, "->>?\s*'([A-Za-z0-9_]+)'"))   { [void]$r.Add($m.Groups[1].Value) }
     foreach ($m in [regex]::Matches($Text, "\?\s*'([A-Za-z0-9_]+)'"))     { [void]$r.Add($m.Groups[1].Value) }
-    return ,$r   # Komma-Operator: PS 5.1 wuerde das HashSet sonst beim Return enumerieren
+    return ,$r   # Komma-Operator: ein HashSet wird beim Return sonst enumeriert (auch unter pwsh 7)
 }
 
 # Reads eines SQL-Texts INKLUSIVE transitiv aufgerufener fn_*-Bodies (fn delegiert p oft an
@@ -1407,7 +1407,7 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
     }
     $secF = Join-Path $pdir.FullName 'onboarding\sections.json'
     if (Test-Path $secF) {
-        $secs = [System.IO.File]::ReadAllText($secF, $Utf8NoBom) | ConvertFrom-Json   # PS 5.1: Array kommt als EIN Objekt -> foreach direkt
+        $secs = [System.IO.File]::ReadAllText($secF, $Utf8NoBom) | ConvertFrom-Json
         foreach ($s in $secs) {
             if ($s.PSObject.Properties.Name -contains 'label') { $errors.Add("RETIRED: packages/$pkg/onboarding/sections.json '$($s.key)' traegt noch 'label' — der Text steht im Katalog ($pkg.onboarding.$($s.key)).") }
             elseif ([string]::IsNullOrWhiteSpace([string]$deLc."$pkg.onboarding.$($s.key)")) { $errors.Add("ONBOARDING: packages/$pkg/locales/de.json hat keinen Text '$pkg.onboarding.$($s.key)'.") }
@@ -2072,7 +2072,6 @@ foreach ($mf in (Get-ChildItem (Join-Path $pkgDir '*\manifest.json'))) {
     }
 }
 foreach ($sf in (Get-ChildItem (Join-Path $pkgDir '*\onboarding\sections.json') -ErrorAction SilentlyContinue)) {
-    # PS 5.1: ConvertFrom-Json liefert das Array als EIN Objekt -> erst zuweisen, dann ueber die Variable iterieren
     $secList = [System.IO.File]::ReadAllText($sf.FullName, $Utf8NoBom) | ConvertFrom-Json
     foreach ($s in $secList) {
         if ($s.PSObject.Properties.Name -contains 'gates_advisor' -and $s.gates_advisor -isnot [bool]) {
@@ -3127,7 +3126,7 @@ if ($vrDefined -notcontains 'finance.fn_validate_finance_profile' -or $vrBound -
 # (42) TEST-ZUGAENGE IN CI: Die Secrets im Environment install-test (Test-Bot, Tailscale-OAuth, Anthropic) liest ein Job nur,
 #      der das Environment nennt; dessen Branch-Regel (nur main) schuetzt aber nicht vor Ausloesern, die auf main mit fremdem
 #      Inhalt laufen (pull_request_target, workflow_run, issue_comment). Darum Positivliste statt Sperrliste. Zeilenbasiert
-#      (kein YAML-Parser in PS 5.1): erwartet Block-Stil mit Leerzeichen-Einrueckung, wie alle Workflows im Repo.
+#      (kein YAML-Parser in PowerShell): erwartet Block-Stil mit Leerzeichen-Einrueckung, wie alle Workflows im Repo.
 #      Regeln und Begruendung: docs/reference/tests.md *Test-Zugänge*.
 function Get-CiSecretIssues([string[]]$L) {
     $iss = New-Object System.Collections.Generic.List[string]

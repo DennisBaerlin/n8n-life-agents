@@ -58,9 +58,7 @@ $local = Join-Path $Root '.claude/settings.local.json'
 if (Test-Path $local) {
     $tracked = $false
     if (-not $IncludeLocal) {
-        $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         $tracked = [bool](git -C $Root ls-files -- '.claude/settings.local.json' 2>$null)
-        $ErrorActionPreference = $prevEap
     }
     if ($IncludeLocal -or $tracked) { $files += '.claude/settings.local.json' }
 }

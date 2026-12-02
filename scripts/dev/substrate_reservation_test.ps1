@@ -157,10 +157,9 @@ Assert-That 'leere Eingabe: leeres Ergebnis' ($t.Projects.Count -eq 0 -and $t.Vo
 Write-Host 'Verbund echt (Wegwerf-Projekte s4t5*, busybox, kein Pull, keine Ports):'
 $haveDocker = $false
 try {
-    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     & docker image inspect busybox:latest *> $null
     $haveDocker = ($LASTEXITCODE -eq 0)
-} catch { $null = $_ } finally { $ErrorActionPreference = $eap }
+} catch { $null = $_ }
 if (-not $haveDocker) {
     Write-Host '  [SKIP] kein Docker oder busybox:latest nicht lokal vorhanden'
 } else {
@@ -168,8 +167,7 @@ if (-not $haveDocker) {
     $state = Join-Path $sandbox 'local'
     New-Item -ItemType Directory -Force $state | Out-Null
     function Invoke-D([string[]]$a) {
-        $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        try { & docker @a 2>&1 | Out-Null } finally { $ErrorActionPreference = $eap }
+        & docker @a 2>&1 | Out-Null
         return $LASTEXITCODE
     }
     function Test-DExists([string]$kind, [string]$name) { return ((Invoke-D @($kind, 'inspect', $name)) -eq 0) }
@@ -231,10 +229,8 @@ if (-not $haveDocker) {
     try {
         New-Item -ItemType Directory -Force $main | Out-Null
         Initialize-GitSandbox $main
-        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         git -C $main -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init *> $null
         git -C $main worktree add -q -b wt $hwt *> $null
-        $ErrorActionPreference = $prev
         $wtTop = (git -C $hwt rev-parse --show-toplevel).Trim()
         $mainTop = (git -C $main rev-parse --show-toplevel).Trim()
         $mainState = Join-Path $main '.local'
@@ -275,10 +271,8 @@ if ($env:OS -eq 'Windows_NT') {
     try {
         New-Item -ItemType Directory -Force $fmain, $fbin | Out-Null
         Initialize-GitSandbox $fmain
-        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         git -C $fmain -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init *> $null
         git -C $fmain worktree add -q -b fwt $fwt *> $null
-        $ErrorActionPreference = $prev
         $fake = "@echo off`r`nif `"%1`"==`"ps`" (echo fake-n8ntest& exit /b 0)`r`nif `"%1`"==`"rm`" (echo Error response from daemon: removal already in progress 1>&2& exit /b 1)`r`nexit /b 0`r`n"
         [System.IO.File]::WriteAllText((Join-Path $fbin 'docker.cmd'), $fake, [System.Text.Encoding]::ASCII)
         $fstate = Join-Path $fmain '.local'

@@ -35,9 +35,7 @@ function Pass($m) { Write-Host "    [PASS] $m" -ForegroundColor Green }
 
 # --- Adresse aus dem Installer-Code (eine Adresse fuer Workflow-Patch, Menue-Knopf und diesen Test) -------------------
 $lib = '/usr/local/lib/lifeagents'
-$prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 $appPath = (& docker exec $Container bash -c ". $lib/provisioning/lib/common.sh; . $lib/provisioning/lib/deploy_workflows.sh; _app_path" 2>$null | Select-Object -Last 1)
-$ErrorActionPreference = $prev
 if ("$appPath" -notmatch '^app-[0-9a-f-]{36}$') { throw "App-Pfad nicht ableitbar ('$appPath') — Substrat ohne INGRESS_ID_KEY?" }
 $AppUrl = "$N8nUrl/webhook/$appPath"
 if ($Verbose) { Write-Host "  App-URL: $AppUrl" -ForegroundColor DarkGray }

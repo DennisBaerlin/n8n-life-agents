@@ -5,8 +5,7 @@
 
 function Get-GitHubToken {
     $env:GCM_INTERACTIVE = 'never'; $env:GIT_TERMINAL_PROMPT = '0'
-    # Eingabe ueber eine Datei-Umleitung: das PS-5.1-Pipe an ein natives Programm verfaelscht die erste Zeile
-    # (git: "missing protocol field").
+    # Eingabe ueber eine Datei-Umleitung statt Pipe: git bekommt genau die Bytes der Datei, ohne angehaengtes Zeilenende.
     $f = Join-Path $env:TEMP ('gcf_' + [guid]::NewGuid().ToString('N') + '.txt')
     try {
         [System.IO.File]::WriteAllText($f, "protocol=https`nhost=github.com`n`n", (New-Object System.Text.UTF8Encoding($false)))

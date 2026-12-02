@@ -8,17 +8,14 @@
 function Set-TestCardRenderer {
     param([Parameter(Mandatory)][string]$Container, [switch]$On, [switch]$Off)
     $target = Get-TestN8nTarget -Container $Container
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try {
-        & docker $(if ($On) { 'start' } else { 'stop' }) "$($target.Project)-cards" 2>$null | Out-Null
-        for ($i = 0; $i -lt 40; $i++) {
-            & docker exec $target.Master sh -c 'curl -sf http://127.0.0.1:8085/health >/dev/null' 2>$null | Out-Null
-            $up = ($LASTEXITCODE -eq 0)
-            if ($up -eq [bool]$On) { return $true }
-            Start-Sleep -Milliseconds 250
-        }
-        return $false
-    } finally { $ErrorActionPreference = $prev }
+    & docker $(if ($On) { 'start' } else { 'stop' }) "$($target.Project)-cards" 2>$null | Out-Null
+    for ($i = 0; $i -lt 40; $i++) {
+        & docker exec $target.Master sh -c 'curl -sf http://127.0.0.1:8085/health >/dev/null' 2>$null | Out-Null
+        $up = ($LASTEXITCODE -eq 0)
+        if ($up -eq [bool]$On) { return $true }
+        Start-Sleep -Milliseconds 250
+    }
+    return $false
 }
 
 # Bild-Karten (agent.tool_show_list): expect_photos {count, button, texts} = genau count sendPhoto an den Fall-Chat, jedes mit

@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# Selbsttest von run_free_gates.ps1: ein -Suites-Filter faehrt nur die genannten Suiten, die CI-Matrix (-ListJobs) traegt jede Suite genau einmal, und der Grund einer abgebrochenen Suite steht lesbar im Log.
+# Selbsttest von run_free_gates.ps1: ein -Suites-Filter faehrt nur die genannten Suiten, die CI-Matrix (-ListJobs) traegt jede Suite genau einmal, die Teile einer Suite (Shard k/n) sind vollstaendig und einheitlich (jeder Fall genau einmal, auch in der echten real_ingress-Fall-Datei), und der Grund einer abgebrochenen Suite steht lesbar im Log.
 # Kein Substrat, keine Kosten: -ListPlan gibt den Plan aus, ohne etwas zu starten.
 # Usage:  .\scripts\dev\run_free_gates_filter_test.ps1
 # Exit-Code = Anzahl Fehler.
@@ -103,4 +103,46 @@ Assert-That ((($sticky | ForEach-Object { $_ }) -join ',') -eq (($items | ForEac
 Assert-That (@(Select-TestShard -Items $items -Shard '').Count -eq 10) 'ohne Shard: alle Faelle'
 Assert-That (@(Select-TestShard -Items $items -Shard '2/2').Count -gt 0 -and @(Select-TestShard -Items @($items[0]) -Shard '2/2').Count -eq 0) 'mehr Teile als Faelle: hintere Teile leer'
 foreach ($bad in '0/2', '3/2', 'x', '1/0') { $threw = $false; try { [void](Select-TestShard -Items $items -Shard $bad) } catch { $threw = $true }; Assert-That $threw "Shard '$bad' wirft" }
+
+# Teile-Waechter (Get-ShardPartProblems aus dem Skript, per AST): eine Familie (gleicher Treiber, gleiche uebrigen Params) traegt dasselbe n und
+# jedes k von 1 bis n genau einmal. Rot-Faelle: Luecke, Doppelung, verschiedenes n, ungueltiges Shard, ein einzelner Teil.
+$gp = $ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Get-ShardPartProblems' }, $true)
+Assert-That ($null -ne $gp) 'Get-ShardPartProblems steht im Skript'
+if ($gp) {
+    . ([scriptblock]::Create($gp.Extent.Text))
+    function New-Part([string]$Shard, [string]$Script = 'a.ps1', [hashtable]$More = @{}) { $p = @{ Shard = $Shard } + $More; @{ Script = $Script; Params = $p } }
+    Assert-That (@(Get-ShardPartProblems ([ordered]@{ s_1 = (New-Part '1/3'); s_2 = (New-Part '2/3'); s_3 = (New-Part '3/3'); x = @{ Script = 'b.ps1' } })).Count -eq 0) 'Teile 1/3 2/3 3/3: kein Befund'
+    $r = @(Get-ShardPartProblems ([ordered]@{ s_1 = (New-Part '1/3'); s_3 = (New-Part '3/3') }))
+    Assert-That ($r.Count -eq 1 -and $r[0] -match 'Teil 2/3 fehlt') "Luecke (1/3, 3/3): Teil 2/3 fehlt ($($r -join '; '))"
+    $r = @(Get-ShardPartProblems ([ordered]@{ s_1 = (New-Part '1/3'); s_2 = (New-Part '2/3'); s_2b = (New-Part '2/3'); s_3 = (New-Part '3/3') }))
+    Assert-That ($r.Count -eq 1 -and $r[0] -match 'Teil 2/3 kommt 2-mal vor') "Doppelung (2/3 zweimal): gemeldet ($($r -join '; '))"
+    $r = @(Get-ShardPartProblems ([ordered]@{ s_1 = (New-Part '1/3'); s_2 = (New-Part '2/3'); s_3 = (New-Part '3/4') }))
+    Assert-That ($r.Count -eq 1 -and $r[0] -match 'verschiedene Teilzahlen') "verschiedenes n (3 und 4): gemeldet ($($r -join '; '))"
+    $r = @(Get-ShardPartProblems ([ordered]@{ s_1 = (New-Part '1/2') }))
+    Assert-That ($r.Count -eq 1 -and $r[0] -match 'Teil 2/2 fehlt') "einzelner Teil 1/2: Teil 2/2 fehlt ($($r -join '; '))"
+    foreach ($bad in '4/3', '0/2', 'x') { $r = @(Get-ShardPartProblems ([ordered]@{ s_1 = (New-Part $bad) })); Assert-That ($r.Count -ge 1 -and ($r -join ' ') -match 'ungueltig') "Shard '$bad': ungueltig gemeldet" }
+    $two = [ordered]@{ a_1 = (New-Part '1/2' 'a.ps1'); a_2 = (New-Part '2/2' 'a.ps1'); b_1 = (New-Part '1/3' 'a.ps1' @{ Target = 'x' }); b_2 = (New-Part '2/3' 'a.ps1' @{ Target = 'x' }); b_3 = (New-Part '3/3' 'a.ps1' @{ Target = 'x' }) }
+    Assert-That (@(Get-ShardPartProblems $two).Count -eq 0) 'zwei Familien (andere Params) mit verschiedenem n: kein Befund'
+    $two.b_3 = (New-Part '3/3' 'a.ps1' @{ Target = 'y' })
+    $r = @(Get-ShardPartProblems $two)
+    Assert-That ($r.Count -ge 1) 'Teil mit anderen Params gehoert nicht zur Familie: der Rest ist luecken- und also gemeldet'
+}
+
+# Echte Fall-Datei: Die Teile real_ingress_<k> zusammen = jede Fall-Id genau einmal (keine feste Zahl: aus der Datei gelesen).
+# Gleicher Aufruf wie im Treiber (scripts/dev/real_ingress_test.ps1, Select-TestShard mit der Klebe-Regel shard_with_previous); aendert der
+# Treiber ihn, wird der naechste Fall rot.
+. (Join-Path $repo 'scripts\build\lib\agent_cases.ps1')
+$driverText = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\dev\real_ingress_test.ps1'))
+Assert-That ($driverText.Contains('Select-TestShard -Items $cases -Shard $Shard -StickToPrevious { param($c) [bool]$c.shard_with_previous }')) 'real_ingress_test.ps1 teilt mit Select-TestShard und der Klebe-Regel shard_with_previous (Grundlage des Partitions-Tests)'
+$riParts = @($all | Where-Object { $_ -match '^real_ingress_[0-9]+$' })
+$riCases = @(Get-SuiteCases (Join-Path $repo 'tests\agent\core\real_ingress_cases.json'))
+$riIds = @($riCases | ForEach-Object { [string]$_.id })
+Assert-That ($riParts.Count -ge 2 -and $riIds.Count -gt 0) "real_ingress: $($riParts.Count) Teile, $($riIds.Count) Faelle aus der Datei"
+if ($riParts.Count -ge 2 -and $riIds.Count -gt 0) {
+    $n = $riParts.Count
+    $byPart = @(1..$n | ForEach-Object { , @(Select-TestShard -Items $riCases -Shard "$_/$n" -StickToPrevious { param($c) [bool]$c.shard_with_previous } | ForEach-Object { [string]$_.id }) })
+    $union = @($byPart | ForEach-Object { $_ })
+    Assert-That ($union.Count -eq $riIds.Count -and (@($union | Sort-Object -Unique).Count -eq $union.Count) -and (($union -join ',') -eq ($riIds -join ','))) "real_ingress: die $n Teile zusammen = jede der $($riIds.Count) Fall-Ids genau einmal, in Reihenfolge"
+    Assert-That (-not @($byPart | Where-Object { $_.Count -eq 0 }).Count) 'real_ingress: kein Teil ist leer (sonst ein Job ohne Fall)'
+}
 exit $failed

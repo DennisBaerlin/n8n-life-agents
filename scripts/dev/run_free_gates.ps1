@@ -69,53 +69,61 @@ if ($missing -and -not ($ListSuites -or $ListJobs -or $ListScripts)) { throw "Ei
 
 # --- Die Substrat-Suiten (Reihenfolge = Laufreihenfolge je Gruppe) ------------------------------------------------
 $Gates = [ordered]@{
-    # Min = Richtwert der reinen Pruefzeit im Docker-Verbund auf einem GitHub-Runner (Lauf 46289781028; Teile anteilig geschaetzt).
+    # Min = Richtwert der reinen Pruefzeit in Minuten: die Zeile "| <suite> | <Minuten> | ..." der Job-Zusammenfassung eines Kind-Laufs
+    # (Invoke-Gate misst von Suite-Start bis -Ende), Mittel der vollen gruenen free-gates-Laeufe 46899540838 und 46879029414, runtime nur aus
+    # dem ersten (der Tempo-Fix 9c635534 kam dazwischen). Nicht enthalten ist die Ruestzeit des Jobs (Checkout, Abbilder laden, Verbund
+    # einspielen, Attrappen: 1,3 bis 2,2 Min, Median 1,7): die Jobdauer liegt darum darueber (real_ingress_3: 6,9 Min Suite, 8,9 Min Job).
     # Nur fuer den Schnitt der CI-Stuecke unten; die echte Dauer misst der Schluss-Job job-budget (scripts/ci_job_budget.ps1).
     release_fetch = @{ Min = 0.1; Script = 'scripts\dev\release_fetch_test.ps1' }   # Release-Download gegen Mock-GitHub (nur Container)
-    reachability  = @{ Min = 0.6; Script = 'scripts\dev\reachability_test.ps1' }   # Geraete-Erreichbarkeit IPv4/IPv6 gegen Mock (nur Container)
-    runtime       = @{ Min = 2.7; Script = 'scripts\dev\runtime_test.ps1' }   # Docker-Naht des Installers, Antwort-Datei, Telegram-Pruefung (nur Container)
+    reachability  = @{ Min = 0.4; Script = 'scripts\dev\reachability_test.ps1' }   # Geraete-Erreichbarkeit IPv4/IPv6 gegen Mock (nur Container)
+    runtime       = @{ Min = 2.4; Script = 'scripts\dev\runtime_test.ps1' }   # Docker-Naht des Installers, Antwort-Datei, Telegram-Pruefung (nur Container)
     # Suiten mit Endung _<n> sind Teile einer Suite (je ein CI-Job auf eigenem Substrat, lokal nacheinander); zusammen jeder Fall
     # eines Laufs ohne Teil (Faelle, die die Ausgaben pruefen, je Teil). -Suites <name> faehrt alle Teile.
     # backup: Abschnitte von tests/backup/cases.sh (1 E, 2 R, 3 P, 4 + 9 V, 5 S B, 6 N, 7 K U, 8 F; Abhaengigkeiten dort).
-    backup_1      = @{ Min = 2.5; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '1' } }   # Notfallblatt + Schluessel-Uebernahme gegen das echte PostgreSQL (nur Container)
-    backup_2      = @{ Min = 3.6; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '2' } }
-    backup_3      = @{ Min = 1.6; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '3' } }
-    backup_4      = @{ Min = 3.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '4' } }
-    backup_9      = @{ Min = 2.5; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '9' } }
-    backup_5      = @{ Min = 3.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '5' } }
-    backup_6      = @{ Min = 2.9; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '6' } }
-    backup_7      = @{ Min = 2.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '7' } }
-    backup_8      = @{ Min = 1.5; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '8' } }
+    backup_1      = @{ Min = 1.5; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '1' } }   # Notfallblatt + Schluessel-Uebernahme gegen das echte PostgreSQL (nur Container)
+    backup_2      = @{ Min = 4.4; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '2' } }
+    backup_3      = @{ Min = 1.5; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '3' } }
+    backup_4      = @{ Min = 4.8; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '4' } }
+    backup_9      = @{ Min = 2.6; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '9' } }
+    backup_5      = @{ Min = 2.7; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '5' } }
+    backup_6      = @{ Min = 4.7; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '6' } }
+    backup_7      = @{ Min = 3.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '7' } }
+    backup_8      = @{ Min = 0.5; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '8' } }
     n8n_patch     = @{ Min = 0.1; Script = 'scripts\dev\n8n_patch_test.ps1' }   # n8n-Korrektur Bestaetigungs-Karten gegen das installierte n8n (nur Container)
     infra        = @{ Min = 0.6; Script = 'scripts\infra_test.ps1' }
-    hitl_gate     = @{ Min = 5.2; Script = 'scripts\dev\hitl_gate_test.ps1' }
+    hitl_gate     = @{ Min = 5.0; Script = 'scripts\dev\hitl_gate_test.ps1' }
     cron_text_1   = @{ Min = 2.0; Script = 'scripts\dev\cron_text_test.ps1'; Params = @{ Shard = '1/2' } }   # Datums-Paritaet nur hier
-    cron_text_2   = @{ Min = 2.0; Script = 'scripts\dev\cron_text_test.ps1'; Params = @{ Shard = '2/2' } }
+    cron_text_2   = @{ Min = 3.4; Script = 'scripts\dev\cron_text_test.ps1'; Params = @{ Shard = '2/2' } }
     bot_menu      = @{ Min = 0.8; Script = 'scripts\dev\bot_menu_test.ps1' }
     bot_profile_photo = @{ Min = 0.2; Script = 'scripts\dev\bot_profile_photo_test.ps1' }   # Bot-Profilbild gegen Mock-Telegram (nur Container)
     app_endpoint  = @{ Min = 0.1; Script = 'scripts\dev\app_endpoint_test.ps1' }   # Mini-App-Eingang (HTTP, initData, CORS)
-    update_chat   = @{ Min = 2.7; Script = 'scripts\dev\update_chat_test.ps1' }   # Update im Chat gegen Mock-GitHub + Mock-Telegram
+    update_chat   = @{ Min = 3.1; Script = 'scripts\dev\update_chat_test.ps1' }   # Update im Chat gegen Mock-GitHub + Mock-Telegram
     llm_gateway   = @{ Min = 0.9; Script = 'scripts\dev\llm_gateway_test.ps1' }
     # Mock-Routing je Agent-Ziel (Default-Erkennung tool_* deckt alle Write-Tools; -WriteTools wuerde nur verengen). Die festen
     # Zusatzfaelle von mock_route_test laufen nur im Teil 1.
-    mr_orch_1     = @{ Min = 2.8; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ Shard = '1/3' } }
+    mr_orch_1     = @{ Min = 3.1; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ Shard = '1/3' } }
     mr_orch_2     = @{ Min = 1.7; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ Shard = '2/3' } }
-    mr_orch_3     = @{ Min = 1.7; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ Shard = '3/3' } }
-    mr_finance_1  = @{ Min = 2.0; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.finance'; WebhookPath = 'finance-test'; CasesFile = 'tests\agent\finance\finance_cases.json'; Shard = '1/2' } }
-    mr_finance_2  = @{ Min = 2.0; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.finance'; WebhookPath = 'finance-test'; CasesFile = 'tests\agent\finance\finance_cases.json'; Shard = '2/2' } }
-    mr_advisor    = @{ Min = 1.4; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.finance_advisor'; WebhookPath = 'advisor-test'; CasesFile = 'tests\agent\finance\advisor_cases.json' } }
+    mr_orch_3     = @{ Min = 1.9; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ Shard = '3/3' } }
+    mr_finance_1  = @{ Min = 1.5; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.finance'; WebhookPath = 'finance-test'; CasesFile = 'tests\agent\finance\finance_cases.json'; Shard = '1/2' } }
+    mr_finance_2  = @{ Min = 2.2; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.finance'; WebhookPath = 'finance-test'; CasesFile = 'tests\agent\finance\finance_cases.json'; Shard = '2/2' } }
+    mr_advisor    = @{ Min = 1.6; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.finance_advisor'; WebhookPath = 'advisor-test'; CasesFile = 'tests\agent\finance\advisor_cases.json' } }
     mr_guide      = @{ Min = 0.2; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.guide'; WebhookPath = 'guide-test'; CasesFile = 'tests\agent\core\guide_cases.json' } }
-    mr_monitor    = @{ Min = 0.1; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.monitor'; WebhookPath = 'monitor-test'; CasesFile = 'tests\agent\core\monitor_cases.json' } }
+    mr_monitor    = @{ Min = 0.2; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.monitor'; WebhookPath = 'monitor-test'; CasesFile = 'tests\agent\core\monitor_cases.json' } }
     mr_career     = @{ Min = 0.2; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.career_advisor'; WebhookPath = 'career-test'; CasesFile = 'tests\agent\career\career_cases.json' } }
     mr_estate     = @{ Min = 0.7; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.estate_advisor'; WebhookPath = 'estate-test'; CasesFile = 'tests\agent\estate\estate_cases.json' } }
     mr_paperless  = @{ Min = 0.1; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.paperless_assistant'; WebhookPath = 'paperless-test'; CasesFile = 'tests\agent\paperless\paperless_cases.json'; AgentNode = 'Document Agent' } }
-    real_ingress_1  = @{ Min = 2.9; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '1/3' } }
-    real_ingress_2  = @{ Min = 2.9; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '2/3' } }
-    real_ingress_3  = @{ Min = 2.9; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '3/3' } }
+    # real_ingress: fuenf Teile, weil zwei Faelle allein rund 2,5 Min brauchen (ri116, ri132) und das Teil mit ihnen unter der Grenze bleiben
+    # muss. Min der Teile aus den Fall-Zeiten der frueheren drei Teile gerechnet (Select-TestShard teilt nach Fallzahl); nach dem ersten
+    # Lauf mit fuenf Teilen aus der Job-Zusammenfassung nachziehen.
+    real_ingress_1  = @{ Min = 1.4; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '1/5' } }
+    real_ingress_2  = @{ Min = 1.0; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '2/5' } }
+    real_ingress_3  = @{ Min = 1.9; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '3/5' } }
+    real_ingress_4  = @{ Min = 4.6; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '4/5' } }
+    real_ingress_5  = @{ Min = 3.0; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '5/5' } }
     plan_rollout  = @{ Min = 1.4; Script = 'scripts\dev\plan_rollout_test.ps1' }   # Gefuehrte Abfolge am Laufende gegen die Mocks
-    monitor_probe = @{ Min = 1.7; Script = 'scripts\dev\monitor_probe_test.ps1' }   # Waechter-Heartbeat Ende-zu-Ende gegen die Mocks
-    conversation_1  = @{ Min = 2.5; Script = 'scripts\conversation_test.ps1'; Params = @{ Shard = '1/2' } }
-    conversation_2  = @{ Min = 2.5; Script = 'scripts\conversation_test.ps1'; Params = @{ Shard = '2/2' } }   # Ablauf-Faelle ueber den echten Eingang samt Laien-Messung (Mock-Modell)
+    monitor_probe = @{ Min = 1.5; Script = 'scripts\dev\monitor_probe_test.ps1' }   # Waechter-Heartbeat Ende-zu-Ende gegen die Mocks
+    conversation_1  = @{ Min = 3.1; Script = 'scripts\conversation_test.ps1'; Params = @{ Shard = '1/2' } }
+    conversation_2  = @{ Min = 1.9; Script = 'scripts\conversation_test.ps1'; Params = @{ Shard = '2/2' } }   # Ablauf-Faelle ueber den echten Eingang samt Laien-Messung (Mock-Modell)
 }
 # Gruppen fuer -Parallel: je ein Substrat, nach Dauer verteilt.
 # '|' schneidet die Gruppen in die CI-Jobs (free-gates.yml, -ListJobs): je Stueck ein Runner mit eigenem Substrat. Stuecke statt
@@ -126,9 +134,9 @@ $GroupA = @('infra', 'cron_text_1', '|', 'cron_text_2', '|', 'bot_menu', 'update
             'mr_guide', 'mr_monitor', 'mr_career', 'mr_paperless')
 $GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'backup_9', '|', 'runtime', '|',
             'backup_5', '|', 'backup_6', '|', 'backup_7', 'backup_8', 'n8n_patch', 'bot_profile_photo', '|', 'hitl_gate', '|', 'mr_estate',
-            'mr_orch_1', '|', 'mr_orch_2', '|', 'mr_orch_3', '|', 'real_ingress_1', '|', 'real_ingress_2', '|', 'real_ingress_3', '|',
+            'mr_orch_1', '|', 'mr_orch_2', '|', 'mr_orch_3', '|', 'real_ingress_1', 'real_ingress_2', 'real_ingress_3', '|', 'real_ingress_4', '|', 'real_ingress_5', '|',
             'app_endpoint', 'monitor_probe', 'plan_rollout', '|', 'conversation_1', '|', 'conversation_2')
-# Obergrenze je Stueck in Minuten reiner Pruefzeit (Summe Min): mit ~2 Min Ruestzeit bleibt jeder Job unter der Sperr-Grenze von
+# Obergrenze je Stueck in Minuten reiner Pruefzeit (Summe Min): mit der gemessenen Ruestzeit (1,3 bis 2,2 Min je Job) bleibt jeder Job unter der Sperr-Grenze von
 # job-budget (10 Min). Ein Stueck darueber bricht -ListJobs und jeden Lauf ab: dann teilen. -ChunkBudgetMin nur fuer den Selbsttest.
 if (-not $ChunkBudgetMin) { $ChunkBudgetMin = 5.5 }
 function Split-GateJobs([string[]]$Group) {
@@ -154,6 +162,37 @@ foreach ($j in $Jobs) {
     $sum = ($j | ForEach-Object { [double]$Gates[$_].Min } | Measure-Object -Sum).Sum
     if ($sum -gt $ChunkBudgetMin) { throw "run_free_gates: Stueck '$($j -join ',')' hat $sum Min Pruefzeit (Grenze $ChunkBudgetMin): teilen (Trennmarke '|' oder Fall-Teile <suite>_<n>)." }
 }
+# Teile einer Suite (Params.Shard 'k/n'): Suiten mit gleichem Treiber und gleichen uebrigen Params sind eine Familie; sie tragen dasselbe n
+# und jedes k von 1 bis n genau einmal, sonst liefe ein Fall zweimal oder keinmal. Rueckgabe: Liste der Befunde (leer = in Ordnung).
+function Get-ShardPartProblems([System.Collections.IDictionary]$Table) {
+    $fam = [ordered]@{}
+    foreach ($name in $Table.Keys) {
+        $p = $Table[$name].Params
+        if (-not $p -or -not $p.Contains('Shard')) { continue }
+        $keys = [string[]]@($p.Keys | Where-Object { $_ -ne 'Shard' }); [array]::Sort($keys, [StringComparer]::Ordinal)
+        $id = "$($Table[$name].Script)" + ' ' + (($keys | ForEach-Object { "$_=$($p[$_])" }) -join ' ')
+        if (-not $fam.Contains($id)) { $fam[$id] = New-Object System.Collections.Generic.List[object] }
+        $fam[$id].Add([pscustomobject]@{ Name = $name; Shard = [string]$p.Shard })
+    }
+    foreach ($id in $fam.Keys) {
+        $who = ($fam[$id] | ForEach-Object { $_.Name }) -join ','
+        $kn = @()
+        foreach ($m in $fam[$id]) {
+            if ($m.Shard -notmatch '^([1-9][0-9]*)/([1-9][0-9]*)$' -or [int]$Matches[1] -gt [int]$Matches[2]) { "Teil $($m.Name): Shard '$($m.Shard)' ungueltig (k/n mit 1 <= k <= n)"; continue }
+            $kn += [pscustomobject]@{ K = [int]$Matches[1]; N = [int]$Matches[2] }
+        }
+        if (-not $kn.Count) { continue }
+        $ns = @($kn | ForEach-Object { $_.N } | Sort-Object -Unique)
+        if ($ns.Count -gt 1) { "Teile $who haben verschiedene Teilzahlen ($($ns -join ', ')): jeder Teil braucht dasselbe n"; continue }
+        foreach ($k in 1..$ns[0]) {
+            $c = @($kn | Where-Object { $_.K -eq $k }).Count
+            if ($c -eq 0) { "Teile ${who}: Teil $k/$($ns[0]) fehlt, seine Faelle liefen nie" }
+            elseif ($c -gt 1) { "Teile ${who}: Teil $k/$($ns[0]) kommt ${c}-mal vor, seine Faelle liefen mehrfach" }
+        }
+    }
+}
+$shardProblems = @(Get-ShardPartProblems $Gates)
+if ($shardProblems) { throw "run_free_gates: Fall-Teile unvollstaendig oder uneinheitlich (jeder Fall muss genau einmal laufen): $($shardProblems -join '; ')" }
 $GroupA = @($GroupA | Where-Object { $_ -ne '|' }); $GroupB = @($GroupB | Where-Object { $_ -ne '|' })
 # -Suites <name> ohne eigene Suite, aber mit Teilen <name>_<n>: alle Teile in Reihenfolge.
 $Suites = @(foreach ($s in $Suites) {

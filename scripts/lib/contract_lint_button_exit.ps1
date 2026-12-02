@@ -151,6 +151,28 @@ foreach ($lang in 'de', 'en') {
         $errors.Add("KNOPF-AUSGANG ($lang): allgemeiner Knopf-Text $x -- sagen, was man bekommt oder was passiert (docs/reference/ui.md *Knopf-Text*).")
     }
 }
+# Koreanisch: die Ergebnis-Zeile eines Knopfs ist ein Etikett in Kurzform (-함/-됨/-음), ganze Saetze bleiben hoeflich (-요,
+# docs/reference/ui.md *Sprache*). Geprueft wird nur <knopf>_done der Knopf-Keys; die Satz-Keys auf _done (core.toast.step_done
+# u. a.) haben keinen Knopf-Key ohne _done als Geschwister und fallen nicht darunter.
+function Get-PoliteDoneKey([hashtable]$Txt, [string[]]$Keys) {
+    @(foreach ($k in $Keys) {
+        $v = [string]$Txt["${k}_done"]
+        if ($Txt.ContainsKey("${k}_done") -and ($v -replace '[\s\p{P}\p{S}]+$', '').EndsWith([string][char]0xC694)) { "${k}_done ('$v')" }
+    })
+}
+$koTxt = @{}
+foreach ($lf in (Get-ChildItem (Join-Path $pkgDir '*\locales\ko.json') -ErrorAction SilentlyContinue)) {
+    $j = [System.IO.File]::ReadAllText($lf.FullName) | ConvertFrom-Json
+    foreach ($q in $j.PSObject.Properties) { if (-not $q.Name.StartsWith('_')) { $koTxt[$q.Name] = $q.Value } }
+}
+foreach ($x in (Get-PoliteDoneKey $koTxt (Get-ButtonKey $beCat $beUsed))) {
+    $errors.Add("KNOPF-AUSGANG (ko): Ergebnis-Zeile $x endet hoeflich auf -요 -- Kurzform -함/-됨/-음 (docs/reference/ui.md *Sprache*).")
+}
+# Gegenprobe: hoefliche Zeile wird gemeldet (auch mit Satzzeichen am Ende), Kurzform und Nicht-Knopf-Satz nicht.
+$gk = Get-PoliteDoneKey @{ 'a.btn_x_done' = "$([char]0xD655)$([char]0xC778)$([char]0xD588)$([char]0xC5B4)$([char]0xC694)."; 'a.btn_y_done' = "$([char]0xD655)$([char]0xC778)$([char]0xD568)"; 'a.note_done' = "$([char]0xD588)$([char]0xC5B4)$([char]0xC694)" } @('a.btn_x', 'a.btn_y')
+if ((@($gk) -join '|') -notlike 'a.btn_x_done*') { $errors.Add("KNOPF-AUSGANG: Selbst-Assert der Koreanisch-Pruefung verfehlt: $(@($gk) -join '|')") }
+if (@($gk).Count -ne 1) { $errors.Add("KNOPF-AUSGANG: Selbst-Assert der Koreanisch-Pruefung meldet $(@($gk).Count) statt 1 Treffer") }
+
 # Gegenprobe: allgemein (auch mit Emoji/Satzzeichen) wird gemeldet; spezifisch, Ausnahme und Nicht-Knopf nicht.
 $gg = Get-GenericButtonText @{ 'a.btn_x' = 'Was jetzt?'; 'b.btn_y' = '✅ Weiter'; 'c.btn_z' = 'Weiter einrichten'; 'd.btn_w' = 'OK'; 'e.note' = 'Weiter' } `
     @('a.btn_x', 'b.btn_y', 'c.btn_z', 'd.btn_w') $beGeneric.de @{ 'd.btn_w' = 'Grund' }

@@ -35,6 +35,7 @@ Die eine Adresse für Gestaltungsregeln. Gilt für alles, was Nutzer sehen: Doku
 - **Name und Wer hilft:** In Titeln nur „lifeagents“ (n8n nur als technische Grundlage), in Sätzen „dein Assistent“; „Bot“ nur, wo Telegram gemeint ist.
 - Deutsch, du, kurze Sätze. Fachwörter nur, wenn es sie braucht, und dann einmal erklärt.
 - **Knopf-Text:** Ein Knopf sagt, was man bekommt oder was passiert: „Wohin mit dem Geld?“, „Weiter zu Telegram“, nie allgemein wie „OK“, „Weiter“ oder „Was jetzt?“. Knöpfe einer Nachricht nennen denselben Gegenstand („Ja, merken“ / „Nein, nicht merken“), höchstens etwa 25 Zeichen. Wächter: `contract_lint` (44) mit Sperrliste und begründeten Ausnahmen, dazu der Prüfer `ui-review`.
+- **Koreanisch:** Die Ergebnis-Zeile eines Knopfs (`<knopf>_done`) steht in der Kurzform -함/-됨/-음, ganze Sätze sind höflich (-요). Wächter: `contract_lint` (44).
 - Beispiele nur mit erfundenen Werten, nie mit echten Namen, Beträgen oder Konten.
 
 ## Farben und Formen

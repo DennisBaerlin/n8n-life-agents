@@ -56,7 +56,7 @@ foreach ($x in @(@('HANDOVER: finance_advisor', 'finance_advisor'), @('**HANDOVE
 Add-HandoverCase "Satz.`nHANDOVER: finance`n---" $true 'finance' "Satz.`n---"
 Add-HandoverCase "Eins.`nHANDOVER: finance`nZwei.`nHANDOVER: monitor" $true 'monitor' "Eins.`nZwei."
 # System-Zeilen dahinter zaehlen beim Suchen der letzten Zeile nicht; sie entfernt danach der jeweilige Nutzer.
-foreach ($x in @('CHOICES Ja | Nein', '**CHOICES** Ja | Nein', 'CHOICES: Ja | Nein', 'NEXT_STEP', 'NO_REPLY')) {
+foreach ($x in @('CHOICES Ja | Nein', '**CHOICES** Ja | Nein', 'CHOICES: Ja | Nein', '**CHOICES:** Ja | Nein', 'NEXT_STEP', 'NO_REPLY')) {
     Add-HandoverCase "Satz.`nHANDOVER`n$x" $true '' "Satz.`n$x"
     Add-HandoverCase "Satz.`nhandover: finance`n`n$x`n" $true 'finance' "Satz.`n`n$x"
 }

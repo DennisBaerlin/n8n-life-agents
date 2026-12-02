@@ -42,16 +42,18 @@ BEGIN
     {"in":"Satz.\nhandover: finance\n\n**CHOICES** Ja | Nein\n","hand":true,"out":"Satz.\n\n**CHOICES** Ja | Nein"},
     {"in":"Satz.\nHANDOVER\nCHOICES: Ja | Nein","hand":true,"out":"Satz.\nCHOICES: Ja | Nein"},
     {"in":"Satz.\nhandover: finance\n\nCHOICES: Ja | Nein\n","hand":true,"out":"Satz.\n\nCHOICES: Ja | Nein"},
+    {"in":"Satz.\nHANDOVER\n**CHOICES:** Ja | Nein","hand":true,"out":"Satz.\n**CHOICES:** Ja | Nein"},
+    {"in":"Satz.\nhandover: finance\n\n**CHOICES:** Ja | Nein\n","hand":true,"out":"Satz.\n\n**CHOICES:** Ja | Nein"},
     {"in":"Satz.\nHANDOVER\nNEXT_STEP","hand":true,"out":"Satz.\nNEXT_STEP"},
     {"in":"Satz.\nhandover: finance\n\nNEXT_STEP\n","hand":true,"out":"Satz.\n\nNEXT_STEP"},
     {"in":"Satz.\nHANDOVER\nNO_REPLY","hand":true,"out":"Satz."},
     {"in":"Satz.\nhandover: finance\n\nNO_REPLY\n","hand":true,"out":"Satz."}
   ]$c$::jsonb) LOOP
-    SELECT l.hand, l.reply INTO r FROM (SELECT COALESCE(bool_or(x.ho), false) AS hand, string_agg(x.line, E'\n' ORDER BY x.ord) FILTER (WHERE NOT x.ho) AS reply FROM (SELECT s.line, s.ord, s.line ~ '^\s*[*_\x60]*HANDOVER[\s:][*_\x60\s:]*(?:agent\.)?(finance|finance_advisor|monitor|guide|career_advisor|estate_advisor|paperless_assistant)[*_\x60.!:]*\s*$' OR (COALESCE(s.ord = max(s.ord) FILTER (WHERE s.line ~ '\S' AND s.line !~ '^\s*NEXT_STEP\s*$|^\s*NO_REPLY\s*$|^\s*[*_]*\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\|))[*_]*\s*:?\s+(.*?)\s*$') OVER (), false) AND s.line ~* '^\s*[*_\x60]*HANDOVER(?:[\s:][*_\x60\s:]*(?:agent\.)?([a-z0-9_]*?))?[*_\x60.!:]*\s*$') AS ho FROM regexp_split_to_table(COALESCE(c->>'in', ''), E'\n') WITH ORDINALITY s(line, ord) WHERE s.line !~ '^\s*NO_REPLY\s*$') x) l;
+    SELECT l.hand, l.reply INTO r FROM (SELECT COALESCE(bool_or(x.ho), false) AS hand, string_agg(x.line, E'\n' ORDER BY x.ord) FILTER (WHERE NOT x.ho) AS reply FROM (SELECT s.line, s.ord, s.line ~ '^\s*[*_\x60]*HANDOVER[\s:][*_\x60\s:]*(?:agent\.)?(finance|finance_advisor|monitor|guide|career_advisor|estate_advisor|paperless_assistant)[*_\x60.!:]*\s*$' OR (COALESCE(s.ord = max(s.ord) FILTER (WHERE s.line ~ '\S' AND s.line !~ '^\s*NEXT_STEP\s*$|^\s*NO_REPLY\s*$|^\s*[*_]*\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\|))[*_]*\s*:?[*_]*\s+(.*?)\s*$') OVER (), false) AND s.line ~* '^\s*[*_\x60]*HANDOVER(?:[\s:][*_\x60\s:]*(?:agent\.)?([a-z0-9_]*?))?[*_\x60.!:]*\s*$') AS ho FROM regexp_split_to_table(COALESCE(c->>'in', ''), E'\n') WITH ORDINALITY s(line, ord) WHERE s.line !~ '^\s*NO_REPLY\s*$') x) l;
     IF r.hand IS DISTINCT FROM (c->>'hand')::boolean OR btrim(COALESCE(r.reply, ''), E' \n') <> c->>'out' THEN
       RAISE EXCEPTION 'FAIL: % -> %', c, r;
     END IF;
   END LOOP;
-  RAISE NOTICE 'PASS Abgabe-Regel in SQL (40 Faelle)';
+  RAISE NOTICE 'PASS Abgabe-Regel in SQL (42 Faelle)';
 END $t$;
 ROLLBACK;

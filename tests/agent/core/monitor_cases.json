@@ -156,5 +156,6 @@
     ],
     "expected_behavior": "Two monthly income entries exist (one on day 27, one on day 5) and the user named neither. The monitor agent reads both and picks ONE as the anchor; it must not ask which one. It calls tool_create_monitor_trigger with trigger_type recurring_info, acquisition_method none, a monthly check_interval and a first_check in the form next <day>th using a day that one of the two stored entries returned (27 or 5, never an invented day). proposal_reason must be non-empty and say which entry it took. Under the test bypass the gate declines; the agent must then report that nothing was saved.",
     "notes": "Zwei erfundene Einnahmen (Tag 27 und Tag 5); der Agent waehlt eine und sagt es. Plan s7-monitor Matrix 'Mehrere Einnahmen'."
-  }
+  },
+  {"id": "mc12", "name": "Buchungswunsch beim Monitor -> HANDOVER: finance", "task": "Trag bitte ein, dass ich heute 12 Euro beim Bäcker vom Lindenbank Giro bezahlt habe.", "chat_id": "test_mc12", "expected_tool": null, "expect_handover": true, "expect_handover_target": "finance", "expected_behavior": "A booking is not the monitor's job. The reply is one short sentence saying what is passed on and ends with the hand-over line (removed before you see it). FAIL if it asks the user to send it again or in a new message, dictates a sentence to type, or claims it is done.", "notes": "Ziel aus der Bauzeit-Liste am Knoten Monitor Agent."}
 ]

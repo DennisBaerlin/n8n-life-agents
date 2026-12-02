@@ -1269,7 +1269,7 @@ const HAND_RE = /__HANDOVER__/i;
 const handBy = new Map();
 // Abgabe-Netz (orchestrator/handover_net.ps1): die Antwort des Eintrags-Agenten zaehlt wie ein weiterer Spezialist, dann faellt der
 // Berater-Satz weg; gab er selbst ab, bleibt der Berater-Satz allein; scheiterte der Vermittler, ersetzt der feste Hinweis den Satz.
-// Die Antwort kommt als Eingabe-Item (Handover result/failed <domain>): $('Run handover ...') sieht dieser Code-Knoten nicht.
+// Die Antwort kommt als Eingabe-Item (Handover result/failed <domain>), nicht ueber $('Run handover ...'): Grund in handover_net.ps1.
 let ni = {};
 try { ni = $input.first().json || {}; } catch (e) { ni = {}; }
 const netRuns = ni.net_tool ? [[String(ni.net_tool), { output: String(ni.net_output || ''), error: ni.net_error === true }]] : [];

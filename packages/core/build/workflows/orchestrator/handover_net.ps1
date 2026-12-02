@@ -126,8 +126,9 @@ return [{ json: { domain: net ? NET[keyOf(lastTool)] : '', sentence: net ? last.
         $netNodes += New-HandoverRunNode $run @(1650, $nY) $na $taskJs $chatMsgJs
         # Bindung nur, wenn der Eintrags-Agent selbst antwortete (keine eigene Abgabe, kein Fehler, keine Kinder-Sperre).
         $agentJs = "((() => { const j = `$('$run').first().json || {}; return (j.error || ($netSplitJs)(j.output).hand || !String(j.output || '').trim()) ? '' : '$($na.HandoffAgent)'; })())"
-        # Falle: der Code-Knoten Relay compose sieht diesen Lauf ueber $('Run handover ...') nicht (net_runs 0 bei vorhandener
-        # Ausgabe, real_ingress ri137), ein Ausdruck schon -> die Antwort kommt per Set-Knoten als Eingabe-Item nach Relay compose.
+        # Falle: $('X').first() ohne Nummer liest den Ausgang von X, der im Graphen am naechsten am lesenden Knoten liegt, nicht den
+        # gelaufenen. Hinge der Fehler-Ausgang direkt an Relay compose, kaeme bei Erfolg undefined, obwohl isExecuted true ist (real_ingress
+        # ri137). Darum reicht je Ausgang ein Set-Knoten die Antwort als Eingabe-Item nach Relay compose.
         $res = "Handover result $($na.Domain)"; $failRes = "Handover failed $($na.Domain)"
         $netTool = 'Call_' + ($na.HandoffAgent -replace '\.', '_') + '_'
         [void](Add-FollowupSet $fol @(1760, $nY) $na.HandoffAgent $run -ChatIdExpr $chatMsgJs -AgentExpr $agentJs -Next $res -NoRouterTurn)

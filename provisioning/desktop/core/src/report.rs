@@ -48,7 +48,7 @@ fn version_only(s: &str) -> String {
 }
 
 /// Die festen Fehler-Codes der App. Alles andere wird zu `other`, so kann kein Meldungstext durchrutschen.
-pub const ERROR_CODES: [&str; 29] = [
+pub const ERROR_CODES: [&str; 30] = [
     "kit-unavailable",
     "kit-write",
     "kit-clipboard",
@@ -65,6 +65,7 @@ pub const ERROR_CODES: [&str; 29] = [
     "docker-too-old",
     "download-failed",
     "signature-failed",
+    "signature-unchecked",
     "install-failed",
     "install-cancelled",
     "docker-start-timeout",

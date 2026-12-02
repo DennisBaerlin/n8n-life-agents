@@ -34,10 +34,14 @@ $s = Split-ChoicesMarker "Frage?`nCHOICES: Ja | Nein"
 Assert-That ($s.text -eq 'Frage?' -and $s.options.Count -eq 2) 'CHOICES mit Doppelpunkt: Knoepfe'
 $s = Split-ChoicesMarker "Frage?`n**CHOICES** Ja | Nein"
 Assert-That ($s.text -eq 'Frage?' -and $s.options.Count -eq 2) 'fett gesetztes CHOICES: Knoepfe'
-foreach ($x in '**CHOICES:** Ja | Nein', '**CHOICES**: Ja | Nein', '__Choices:__ Ja | Nein', '*CHOICES:* Ja | Nein') {
+foreach ($x in '**CHOICES:** Ja | Nein', '**CHOICES**: Ja | Nein', '__Choices:__ Ja | Nein', '*CHOICES:* Ja | Nein', '**CHOICES: Ja | Nein**', '**CHOICES:**Ja | Nein', 'CHOICES:Ja|Nein') {
     $s = Split-ChoicesMarker "Frage?`n$x"
     Assert-That ($s.text -eq 'Frage?' -and $s.options.Count -eq 2 -and $s.options[0] -ceq 'Ja' -and $s.options[1] -ceq 'Nein') "Doppelpunkt innerhalb oder hinter der Auszeichnung: Knoepfe ('$x')"
 }
+$s = Split-ChoicesMarker "Frage?`n**CHOICES:**"
+Assert-That ($s.text -eq 'Frage?' -and $s.options.Count -eq 0) 'CHOICES ohne Optionen: Zeile weg, keine Knoepfe'
+$s = Split-ChoicesMarker 'CHOICES_LISTE bleibt stehen.'
+Assert-That ($s.text -eq 'CHOICES_LISTE bleibt stehen.' -and $s.options.Count -eq 0) 'ein laengeres Wort mit Unterstrich ist kein Marker'
 $s = Split-ChoicesMarker '**Choices:** sind wichtig.'
 Assert-That ($s.text -eq '**Choices:** sind wichtig.' -and $s.options.Count -eq 0) 'fette Ueberschrift Choices ohne Trennstrich bleibt stehen'
 $s = Split-ChoicesMarker "Frage?`nChoices Ja | Nein"

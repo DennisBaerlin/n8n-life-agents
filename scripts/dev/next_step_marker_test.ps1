@@ -55,8 +55,16 @@ foreach ($x in @('**Handover:**', 'Handover', 'HANDOVER', 'HANDOVER:', 'HANDOVER
 foreach ($x in @(@('HANDOVER: finance_advisor', 'finance_advisor'), @('**HANDOVER:** agent.monitor', 'monitor'))) { Add-HandoverCase "Erst das.`n$($x[0])`nNoch was." $true $x[1] "Erst das.`nNoch was." }
 Add-HandoverCase "Satz.`nHANDOVER: finance`n---" $true 'finance' "Satz.`n---"
 Add-HandoverCase "Eins.`nHANDOVER: finance`nZwei.`nHANDOVER: monitor" $true 'monitor' "Eins.`nZwei."
+# Das Ziel kommt von der letzten eindeutigen Marke, nicht von einer schwaecheren letzten Zeile; Gross/klein des Ziels ist egal.
+Add-HandoverCase "Satz.`nHANDOVER: finance`nDanke.`nHANDOVER" $true 'finance' "Satz.`nDanke."
+Add-HandoverCase "Satz.`nHANDOVER: finance`nHandover erledigt" $true 'finance' 'Satz.'
+Add-HandoverCase "Satz.`nHANDOVER: Finance`nDanke." $true 'finance' "Satz.`nDanke."
+Add-HandoverCase "Satz.`nHANDOVER: Agent.Finance_Advisor`nDanke." $true 'finance_advisor' "Satz.`nDanke."
+# Nur die Zeile, dahinter nichts Gesagtes (SQL-Spalte said).
+Add-HandoverCase "HANDOVER: finance`n`n" $true 'finance' ''
+Add-HandoverCase "HANDOVER: finance`nCHOICES Ja | Nein" $true 'finance' 'CHOICES Ja | Nein'
 # System-Zeilen dahinter zaehlen beim Suchen der letzten Zeile nicht; sie entfernt danach der jeweilige Nutzer.
-foreach ($x in @('CHOICES Ja | Nein', '**CHOICES** Ja | Nein', 'CHOICES: Ja | Nein', '**CHOICES:** Ja | Nein', 'NEXT_STEP', 'NO_REPLY')) {
+foreach ($x in @('CHOICES Ja | Nein', '**CHOICES** Ja | Nein', 'CHOICES: Ja | Nein', '**CHOICES:** Ja | Nein', '**CHOICES: Ja | Nein**', '**CHOICES:**', 'NEXT_STEP', 'next_step', 'NO_REPLY')) {
     Add-HandoverCase "Satz.`nHANDOVER`n$x" $true '' "Satz.`n$x"
     Add-HandoverCase "Satz.`nhandover: finance`n`n$x`n" $true 'finance' "Satz.`n`n$x"
 }
@@ -73,7 +81,8 @@ $node = @($node)
 Assert-That ($node.Count -eq $table.Count) "JavaScript: alle $($table.Count) Faelle gelaufen (got $($node.Count))"
 foreach ($l in $node) { Assert-That ($l.StartsWith('ok ')) "JavaScript: $($l -replace '^(ok|FAIL) ')" }
 # Die SQL-Fassung (Previous specialist) laesst NO_REPLY-Zeilen weg wie Relay compose.
-$sqlCases = @($table | ForEach-Object { [ordered]@{ in = $_.in; hand = $_.hand; out = ((@($_.out -split "`n") | Where-Object { $_ -notmatch $script:NoReplyMarkerPattern }) -join "`n").Trim() } })
+$sqlCases = @($table | ForEach-Object { [ordered]@{ in = $_.in; hand = $_.hand; out = ((@($_.out -split "`n") | Where-Object { $_ -notmatch $script:NoReplyMarkerPattern }) -join "`n").Trim()
+    said = [bool]@($_.out -split "`n" | Where-Object { $_.Trim() -and $_ -cnotmatch $script:HandoverSkipPattern }) } })
 $sql = @"
 -- tests/db/core/test_handover_line_rule.sql
 -- GENERIERT: scripts/dev/next_step_marker_test.ps1 -Write (Fall-Tabelle dort, Ausdruck Get-HandoverSplitSql in scripts/lib/next_step_marker.ps1).
@@ -85,8 +94,8 @@ BEGIN
   FOR c IN SELECT value FROM jsonb_array_elements(`$c`$[
 $(($sqlCases | ForEach-Object { '    ' + (ConvertTo-Json -Compress -InputObject $_) }) -join ",`n")
   ]`$c`$::jsonb) LOOP
-    SELECT l.hand, l.reply INTO r FROM $(Get-HandoverSplitSql "c->>'in'") l;
-    IF r.hand IS DISTINCT FROM (c->>'hand')::boolean OR btrim(COALESCE(r.reply, ''), E' \n') <> c->>'out' THEN
+    SELECT l.hand, l.reply, l.said INTO r FROM $(Get-HandoverSplitSql "c->>'in'") l;
+    IF r.hand IS DISTINCT FROM (c->>'hand')::boolean OR r.said IS DISTINCT FROM (c->>'said')::boolean OR btrim(COALESCE(r.reply, ''), E' \n') <> c->>'out' THEN
       RAISE EXCEPTION 'FAIL: % -> %', c, r;
     END IF;
   END LOOP;

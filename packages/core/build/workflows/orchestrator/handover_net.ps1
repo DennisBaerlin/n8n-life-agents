@@ -87,7 +87,7 @@ $netConns = [ordered]@{}
 
 # === Text-Weg ===
 $checkJs = @'
-// Abgabe-Netz: nur wenn jede Spezialisten-Antwort dieses Laufs abgibt. Eine gueltige leere Antwort (Karte) oder NO_REPLY ist eine
+// Abgabe-Netz: nur wenn jede Spezialisten-Antwort dieses Laufs abgibt. Eine gueltige leere Antwort (Karte) oder NO_REPLY ohne Abgabe ist eine
 // Antwort ohne Abgabe. ran = jeder gerufene Spezialist, auch mit leerer Antwort (kein zweiter Lauf im selben Zug).
 let limitHit = false;
 try { limitHit = $('Agent error reply').first().json.step_limit === true; } catch (e) { limitHit = false; }
@@ -107,9 +107,9 @@ for (const st of steps) {
   const from = bare(st && st.action && st.action.tool);
   ran.push(from);
   const t = textOf(st && st.observation);
-  if (t.split('\n').some((l) => NOREPLY_RE.test(l))) { answered = true; continue; }
+  const s = split(t.split('\n').filter((l) => !NOREPLY_RE.test(l)).join('\n'));
+  if (!s.hand && t.split('\n').some((l) => NOREPLY_RE.test(l))) { answered = true; continue; }
   if (!t.trim()) { if (emptyOk(st && st.observation)) answered = true; continue; }
-  const s = split(t);
   if (s.hand) last = { from, target: s.target, text: s.text }; else answered = true;
 }
 const go = (last && !answered) ? pick(last.from, last.target, ran) : null;
@@ -200,6 +200,6 @@ return [{ json: { output, agent } }];
 }
 
 $netNodes += Build-Sticky 'Doc: Abgabe-Netz' @(1300, 360) 'Abgabe-Netz: ein Spezialist gibt ab, niemand übernimmt' `
-    ('Endet die Antwort eines Spezialisten mit der Zeile HANDOVER: <ziel> (Regel in global_instructions), soll der Router im selben Zug das Ziel rufen (Router-Regel 2d). Tut er das nicht und geben alle Antworten des Laufs ab, ruft dieses Netz das Ziel der letzten Abgabe. Ziele sind die Spezialisten des Routers. Nennt die Zeile keines, gilt der Eintrags-Agent des Beraters (Manifest advisors.<domain>.handoff_agent), sonst bleibt der Abgabe-Satz. Unbekanntes Ziel, der Abgebende selbst oder ein Agent, der in diesem Zug schon lief: kein Lauf, der Satz bleibt. ' +
+    ('Gibt ein Spezialist mit der Zeile HANDOVER: <ziel> ab (als letzte Zeile, mit bekanntem Ziel und HANDOVER in Großbuchstaben auch mitten im Text; Regel in global_instructions und scripts/lib/next_step_marker.ps1), soll der Router im selben Zug das Ziel rufen (Router-Regel 2d). Tut er das nicht und geben alle Antworten des Laufs ab, ruft dieses Netz das Ziel der letzten Abgabe. Ziele sind die Spezialisten des Routers. Nennt die Zeile keines, gilt der Eintrags-Agent des Beraters (Manifest advisors.<domain>.handoff_agent), sonst bleibt der Abgabe-Satz. Unbekanntes Ziel, der Abgebende selbst oder ein Agent, der in diesem Zug schon lief: kein Lauf, der Satz bleibt. ' +
      'Text-Weg: Handover check -> Handover net? -> Run handover (agent.sub_dispatch_agent, call_depth 1, höchstens einer je Zug; Kinder-Sicht und Paket-Status prüft der Vermittler) -> Folge-Bindung ohne Knopf-Zeile -> Handover result (Fehler-Ausgang: Handover failed) -> Relay compose zählt die Antwort wie einen Router-Aufruf: Text, gültige leere Antwort (Karte) und NO_REPLY verdrängen den Abgabe-Satz. Gibt das Ziel selbst ab, bleibt der erste Abgabe-Satz. ' +
-     'Knopf-Wege der Berater (Auswahl q:, Plan-Knöpfe): <Name> handover item -> gemeinsamer Zweig Button handover -> dieselbe Antwort-Kette. Ohne Netz: Onboarding-Knöpfe, Plan-Arm general, [Jetzt eintragen]; dort kommt der Satz ohne die Zeile an. Tests real_ingress ri126, ri137 bis ri168.') 440 360
+     'Knopf-Wege der Berater (Auswahl q:, Plan-Knöpfe): <Name> handover item -> gemeinsamer Zweig Button handover -> dieselbe Antwort-Kette. Ohne Netz: Onboarding-Knöpfe, Plan-Arm general, [Jetzt eintragen]; dort kommt der Satz ohne die Zeile an. Tests real_ingress ri126, ri137 bis ri169.') 440 360

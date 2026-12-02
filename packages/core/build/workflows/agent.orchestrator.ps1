@@ -1110,23 +1110,23 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
          "tools AS (SELECT m.id, m.message->>'name' AS name, COALESCE(m.message->>'tool_call_id', '') AS call_id, m.message->>'content' AS content FROM mem m, lasth WHERE m.message->>'type' = 'tool' AND m.id > lasth.hid), " +
          # Je Zeile die Antwort ohne Abgabe-Zeile (reply), ob sie abgab (hand) und ob sie eine Antwort ist (ans: Text oder gueltig leer, kein
          # Werkzeug-Fehler). Gibt es Antworten, zaehlen nur sie; sonst der erste Abgabe-Satz: genau den sah der Nutzer (Relay compose).
-         "rep AS (SELECT t.id, t.name, t.call_id, l.hand, l.reply, (r.ok AND NOT l.hand) AS ans FROM tools t " +
+         "rep AS (SELECT t.id, t.name, t.call_id, l.hand, l.reply, l.said, (r.ok AND NOT l.hand) AS ans FROM tools t " +
          "CROSS JOIN LATERAL (SELECT CASE WHEN NOT pg_input_is_valid(t.content, 'jsonb') THEN t.content " +
          "WHEN jsonb_typeof(t.content::jsonb) = 'array' THEN (SELECT string_agg(e->>'output', E'\n\n') FROM jsonb_array_elements(t.content::jsonb) e WHERE jsonb_typeof(e) = 'object' AND e ? 'output') END AS txt, " +
          "CASE WHEN pg_input_is_valid(t.content, 'jsonb') AND jsonb_typeof(t.content::jsonb) = 'array' THEN COALESCE((SELECT bool_or(btrim(COALESCE(e->>'output', '')) <> '') OR bool_and(e ? 'output' AND NOT e ? 'error') FROM jsonb_array_elements(t.content::jsonb) e), false) ELSE false END AS ok) r " +
          "CROSS JOIN LATERAL $(Get-HandoverSplitSql 'r.txt') l), " +
-         "seen AS (SELECT * FROM rep WHERE ans OR NOT EXISTS (SELECT 1 FROM rep WHERE ans OR hand) UNION ALL (SELECT * FROM rep WHERE hand AND btrim(COALESCE(reply, '')) <> '' AND NOT EXISTS (SELECT 1 FROM rep WHERE ans) ORDER BY id LIMIT 1)) " +
+         "seen AS (SELECT * FROM rep WHERE ans OR NOT EXISTS (SELECT 1 FROM rep WHERE ans OR hand) UNION ALL (SELECT * FROM rep WHERE hand AND said AND NOT EXISTS (SELECT 1 FROM rep WHERE ans) ORDER BY id LIMIT 1)) " +
          "SELECT jsonb_build_object('agents', (SELECT jsonb_agg(lower(regexp_replace(x.name, '[^A-Za-z0-9]', '', 'g'))) FROM seen x), " +
          "'agent', 'agent.' || rtrim(regexp_replace(t.name, '^Call_+agent_', ''), '_'), 'reply', right(t.reply, 1500)) " +
          "FROM (SELECT * FROM seen ORDER BY id DESC LIMIT 1) t " +
-         "WHERE t.call_id NOT LIKE 'toolu_proactive_%' AND t.name ~ '^Call_+agent_' AND btrim(COALESCE(t.reply, '')) <> '') AS prev;") `
+         "WHERE t.call_id NOT LIKE 'toolu_proactive_%' AND t.name ~ '^Call_+agent_' AND t.said) AS prev;") `
         $CRED_POSTGRES ([ordered]@{ chat_id = "String((`$('Trigger normalize').first().json.message || {}).chat?.id || '')" })
     $stPrevSpecialist = Build-Sticky 'Doc: Previous specialist' @(1380, -900) -Header 'Ablauf' -Height 300 -Width 420 `
         'Zusammenhang beim Agenten-Wechsel (kein Modell-Aufruf)' `
         ('Jeder Spezialist hat sein eigenes Gedächtnis und bekommt die Nachricht wörtlich. Wechselt das Gespräch den Agenten (Berater -> Buchhalter: „das soll der Buchhalter anpassen“), kennt der neue den Bezug nicht. ' +
          'Previous specialist liest darum vor dem Router die Tool-Zeilen des vorigen Zugs aus agent.orchestrator_chat_memory (dieser Einzel-Chat; ein anderes Mitglied hat einen anderen Chat). ' +
          'Jedes Call-Tool hängt hinter die wörtliche Nachricht einen markierten Block (vorige Antwort als Daten, Name des Agenten, letzte 1500 Zeichen), nur wenn der gerufene Agent nicht unter den Agenten des vorigen Zugs ist. Ohne Wechsel bleibt task byte-gleich. ' +
-         'Der Block steht in der letzten Nutzer-Zeile hinter allen Cache-Haltepunkten; System-Prompts bleiben unverändert. Gab im vorigen Zug jemand ab (Zeile HANDOVER), zählt sein Satz nur, wenn niemand sonst antwortete, und dann ohne die Zeile. Proaktive Züge (Katalog-Schlüssel) und unbekannte Formen geben keinen Block, ein DB-Fehler ebenso. Tests: real_ingress ri110-ri113, ri159, ri163.')
+         'Der Block steht in der letzten Nutzer-Zeile hinter allen Cache-Haltepunkten; System-Prompts bleiben unverändert. Gab im vorigen Zug jemand ab (Zeile HANDOVER), zählt sein Satz nur, wenn niemand sonst antwortete, und dann ohne die Zeile. Proaktive Züge (Katalog-Schlüssel) und unbekannte Formen geben keinen Block, ein DB-Fehler ebenso. Tests: real_ingress ri110-ri113, ri159, ri163, ri168.')
 
     # === AGENT + MODELL + MEMORY + RELAY =======================================================
     $nAgent = [ordered]@{
@@ -1273,7 +1273,7 @@ const emptyOk = __EMPTY_OK__;
 const byTool = new Map();
 const markedBy = new Map();
 const choicesBy = new Map();
-// Abgabe: endet ein Spezialist mit der Zeile HANDOVER (gehoert zu einem anderen, global_instructions), faellt sein Teil weg, sobald ein
+// Abgabe: schreibt ein Spezialist die Zeile HANDOVER (gehoert zu einem anderen; was zaehlt: splitHand), faellt sein Teil weg, sobald ein
 // anderer Spezialist in diesem Lauf geantwortet hat (auch gueltig leer oder NO_REPLY); sonst bleibt genau die erste Abgabe ohne die Zeile.
 const handBy = new Map();
 // Abgabe-Netz (orchestrator/handover_net.ps1): die Antwort des Ziels zaehlt wie ein weiterer Router-Aufruf; gab es selbst ab, zaehlt sie
@@ -1298,10 +1298,10 @@ let noReply = false;
 for (const st of steps.concat(netSteps)) {
   const tool = String((st && st.action && st.action.tool) || '');
   const rawLines = textOf(st && st.observation).split('\n');
-  if (rawLines.some((l) => NOREPLY_RE.test(l))) noReply = true;
   const rawText = rawLines.filter((l) => !NOREPLY_RE.test(l)).join('\n');
   const sp = splitHand(rawText);
   const hand = sp.hand;
+  if (!hand && rawLines.some((l) => NOREPLY_RE.test(l))) noReply = true;   // neben einer Abgabe ist NO_REPLY keine Antwort
   const sm = stripMarker(sp.text);
   const ch = stripChoices(sm.text);
   if (!ch.text) {

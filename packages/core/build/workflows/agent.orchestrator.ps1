@@ -79,7 +79,7 @@ function Build-AgentOrchestrator {
     # Sprache DIESER Person, ihre person_id liefert das Pairing-Ergebnis). Get-UiKeysSql prueft jeden Key zur Build-Zeit.
     $senderKeys = @(
         'core.orch.pairing_ok', 'core.orch.pairing_invalid', 'core.orch.voice_unavailable', 'core.orch.voice_empty', 'core.orch.agent_unavailable',
-        'core.orch.card_open', 'core.orch.card_waiting', 'core.orch.card_note_saved', 'core.orch.card_note_entry', 'core.orch.relay_empty', 'core.orch.step_limit',
+        'core.orch.card_open', 'core.orch.card_waiting', 'core.orch.card_note_saved', 'core.orch.card_note_entry', 'core.orch.relay_empty', 'core.orch.step_limit', 'core.orch.handover_open', 'core.orch.handover_part',
         'core.welcome.member', 'core.welcome.btn_household', 'core.welcome.btn_help', 'core.next_step.example_neutral'
     )
     # Ersatztext, wenn der Router nur 'REACT <MOOD>' sagt, die Reaktion aber ausbleibt (Aus-Schalter, fn-Fehler): nie
@@ -98,7 +98,7 @@ function Build-AgentOrchestrator {
         'core.orch.blocked', 'core.orch.unblocked',
         'core.orch.btn_block', 'core.orch.btn_unblock',
         'core.orch.learn_undo_offer', 'core.orch.btn_undo',
-        'core.orch.toast_plan', 'core.orch.toast_handoff', 'core.orch.agent_unavailable', 'core.plan_share.toast_sent', 'core.plan_share.toast_already', 'core.plan_share.toast_none', 'core.plan_share.toast_failed', 'core.plan_share.toast_working', 'core.toast.plan_not_current', 'core.orch.toast_action_unavailable', 'core.toast.area_unavailable', 'core.toast.save_failed',
+        'core.orch.toast_plan', 'core.orch.toast_handoff', 'core.orch.agent_unavailable', 'core.orch.handover_open', 'core.orch.handover_part', 'core.plan_share.toast_sent', 'core.plan_share.toast_already', 'core.plan_share.toast_none', 'core.plan_share.toast_failed', 'core.plan_share.toast_working', 'core.toast.plan_not_current', 'core.orch.toast_action_unavailable', 'core.toast.area_unavailable', 'core.toast.save_failed',
         'core.toast.owner_only', 'core.cron.off_reminders_hint', 'core.toast.reminder_unavailable', 'core.reminders.card_footer'
     ) + $OrchListKeys
     # Sender-Aufloesung + t-Maps in einer Abfrage (immer genau eine Zeile).
@@ -435,7 +435,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
         $in = [ordered]@{
             chat_id = $(if ($ChatIdExpr) { $ChatIdExpr } else { "String((`$('Trigger normalize').first().json.callback_query.message || {}).chat?.id || '')" })
             # Kinder-Sicht: hat der Vermittler gesperrt (error household_only), keine Bindung an den gesperrten Agenten
-            # (fn_set_dispatch_followup lehnt den leeren Namen ab, die naechste Nachricht routet frei).
+            # (leerer Name = fn_set_dispatch_followup loescht die Bindung, die naechste Nachricht routet frei).
             agent   = $(if ($AgentExpr) { $AgentExpr } else { "((`$('$RunNode').first().json.error === 'household_only') ? '' : '$Agent')" }) }
         $in['output'] = "String(`$('$RunNode').first($(if ($HandoverTurn) { '0' })).json.output || '')"
         if ($HandoverTurn) { foreach ($k in $HandoverTurn.Keys) { $in[$k] = $HandoverTurn[$k] } }
@@ -445,6 +445,10 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
         $followupConns[$Name] = @{ main = @( ,@( E $Next ) ) }
         return $Name
     }
+    # Agent der Folge-Bindung auf Wegen ohne Netz: leer nach einer Abgabe, die niemand uebernimmt (sonst ginge die naechste Nachricht wieder an
+    # den Abgebenden; fn_set_dispatch_followup loescht dann auch eine aeltere Bindung). Der Lauf fehlt damit auch im Router-Gedaechtnis.
+    $openSplitNames = [System.Collections.ArrayList]@()   # Sende-Ketten mit festem Text: darunter keine Karte der Abfolge
+    function Get-NoNetAgentJs([string]$RunNode, [string]$Agent) { "((`$('$RunNode').first().json.error === 'household_only' || $($script:HandoverSplitJs)(`$('$RunNode').first().json.output).cut) ? '' : '$Agent')" }
     $cbInputs = [ordered]@{
         task       = "={{ 'The user chose the household in the onboarding menu. Start or continue the household onboarding.' + $replyInJs }}"
         chat_id    = "={{ String(`$('Trigger normalize').item.json.callback_query.message.chat.id) }}"
@@ -456,7 +460,8 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
         "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
     # Gemeinsamer Relay-Weg (New-TelegramRelayChain: Teile, HTML-Plain, Retry je Teil) wie der KI-Hauptpfad.
     $relayCbChain = New-TelegramRelayChain 'Relay onboarding cb' @(-180, 1680) "`$('Run onboarding cb').first().json.output" `
-        -ChatIdExpr "={{ String(`$('Trigger normalize').first().json.callback_query.message.chat.id) }}" -DoneTo (Add-FollowupSet 'Set followup onboarding cb' @(40, 1680) 'agent.guide' 'Run onboarding cb')
+        -ChatIdExpr "={{ String(`$('Trigger normalize').first().json.callback_query.message.chat.id) }}" -OpenTJs "`$('Resolve callback sender').first().json.t" -DoneTo (Add-FollowupSet 'Set followup onboarding cb' @(40, 1680) 'agent.guide' 'Run onboarding cb' -AgentExpr (Get-NoNetAgentJs 'Run onboarding cb' 'agent.guide'))
+    [void]$openSplitNames.Add('Relay onboarding cb split')
 
     # Paket-Dispatch-Arme build-time je provides.onboarding-Paket: Run -> Answer -> Relay -> agent.<onboarding_agent>.
     # Der synthetische Self-Onboarding-Task reicht den section_key (split[2]) durch; der jeweilige Agent kennt seine
@@ -486,7 +491,8 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
         $nOdAns['onError'] = 'continueRegularOutput'   # ein abgelaufener Callback (langer Agent-Lauf) darf den Relay nie verhindern
         # Gemeinsamer Relay-Weg auch am Paket-Onboarding (freie Agent-Ausgabe; Teile, HTML-Plain, Retry je Teil).
         $odChain = New-TelegramRelayChain $odRel @(-180, $onbY) "`$('$odRun').first().json.output" `
-            -ChatIdExpr "={{ String(`$('Trigger normalize').first().json.callback_query.message.chat.id) }}" -DoneTo (Add-FollowupSet "Set followup onboarding $($od.Package)" @(40, $onbY) $odWf $odRun)
+            -ChatIdExpr "={{ String(`$('Trigger normalize').first().json.callback_query.message.chat.id) }}" -OpenTJs "`$('Resolve callback sender').first().json.t" -DoneTo (Add-FollowupSet "Set followup onboarding $($od.Package)" @(40, $onbY) $odWf $odRun -AgentExpr (Get-NoNetAgentJs $odRun $odWf))
+        [void]$openSplitNames.Add("$odRel split")
         $onbPkgNodes += @($nOdRun, $nOdAns) + $odChain.Nodes
         $onbPkgConns[$odRun] = @{ main = @( ,@( E $odAns ) ) }
         $onbPkgConns[$odAns] = @{ main = @( ,@( E $odChain.Entry ) ) }
@@ -564,7 +570,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     # -ArmTaskJs (Auftrag des Arms als Daten): eine Abgabe HANDOVER geht ueber New-HandoverItem ins Abgabe-Netz. -AgentJs: Agent als Ausdruck.
     function New-AdvisorReplyChain([string]$Name, [int[]]$Pos, [string]$RunNode, [string]$Agent, [string]$DoneTo, [string]$ArmTaskJs = '', [string]$AgentJs = "'$Agent'") {
         $code = [ordered]@{
-            parameters = [ordered]@{ jsCode = "const h = ($netSplitJs)(`$('$RunNode').first().json.output);`nconst r = ($stripChoicesJs)(h.hand ? h.sentence : h.text);`n// Knoepfe nur an einer Antwort, die in eine Telegram-Nachricht passt (laengere gehen ohne Knoepfe in Teilen raus).`nreturn [{ json: { text: r.text, hand: h.hand, target: h.target, options: (r.text && r.text.length <= 3800) ? r.options : [] } }];" }
+            parameters = [ordered]@{ jsCode = "const h = ($netSplitJs)(`$('$RunNode').first().json.output);`nconst r = ($stripChoicesJs)(h.hand ? h.sentence : h.text);`n// Knoepfe nur an einer Antwort, die in eine Telegram-Nachricht passt (laengere gehen ohne Knoepfe in Teilen raus).`nreturn [{ json: { text: r.text, hand: h.hand, target: h.target, cut: h.cut, rest: h.rest, options: (r.text && r.text.length <= 3800) ? r.options : [] } }];" }
             type = 'n8n-nodes-base.code'; typeVersion = 2; position = $Pos; id = (New-Id); name = "$Name choices"
         }
         $pg = New-ChoicePromptNode "$Name choice prompt" @(($Pos[0] + 110), ($Pos[1] - 80)) `
@@ -609,7 +615,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     $nRollout = Build-CallWorkflow 'Run plan rollout' @(2020, -40) (Resolve-Id 'core.sub_plan_rollout_next') 'core.sub_plan_rollout_next' ([ordered]@{
         chat_id    = "={{ String(((`$('Trigger normalize').first().json.message || (`$('Trigger normalize').first().json.callback_query || {}).message || {}).chat || {}).id || '') }}"
         footer_key = ''
-        skip       = "={{ String((`$('Relay compose').isExecuted && (`$('Relay compose').first().json.react_only === true || `$('Relay compose').first().json.silent === true || /[?？]\s*`$/.test(String(`$('Relay final').first().json.body || '')))) || ((`$('Send due prompt').first().json || {}).sent === true)) }}"
+        skip       = "={{ String((`$('Relay compose').isExecuted && (`$('Relay compose').first().json.react_only === true || `$('Relay compose').first().json.silent === true || `$('Relay compose').first().json.open === true || /[?？]\s*`$/.test(String(`$('Relay final').first().json.body || '')))) || ((`$('Send due prompt').first().json || {}).sent === true)) }}"
     })
     $nRollout['executeOnce'] = $true
     $nRollout['onError'] = 'continueRegularOutput'
@@ -682,10 +688,11 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
             }
             foreach ($kv in (Get-DispatchInputs $pd.Package (Resolve-Id $pd.Agent) $pd.Agent -Thinking).GetEnumerator()) { $pInputs[$kv.Key] = $kv.Value }
             $nPRun = Build-CallWorkflow $pRun @(-400, $planY) $idDispatch 'agent.sub_dispatch_agent' $pInputs
-            $pDone = Add-FollowupSet "Set followup plan $($pd.Domain)" @(40, $planY) $pd.Agent $pRun
+            $pDone = Add-FollowupSet "Set followup plan $($pd.Domain)" @(40, $planY) $pd.Agent $pRun -AgentExpr (Get-NoNetAgentJs $pRun $pd.Agent)
+            if ($pd.Domain -eq 'general') { [void]$openSplitNames.Add("$pRel split") }
             $pChain = if ($pd.Domain -eq 'general') {
                 New-TelegramRelayChain $pRel @(-180, $planY) "`$('$pRun').first().json.output" `
-                    -ChatIdExpr "={{ String(`$('Trigger normalize').first().json.callback_query.message.chat.id) }}" -DoneTo $pDone
+                    -ChatIdExpr "={{ String(`$('Trigger normalize').first().json.callback_query.message.chat.id) }}" -DoneTo $pDone -OpenTJs "`$('Resolve callback sender').first().json.t"
             } else { New-AdvisorReplyChain $pRel @(-180, $planY) $pRun $pd.Agent $pDone -ArmTaskJs $pTaskJs }
             $planNodes += @($nPAns, $nPRun) + $pChain.Nodes
             $planConns[$pAns] = @{ main = @( ,@( E $pRun ) ) }
@@ -793,6 +800,8 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         $sentChoice = (@($choiceSendNames | ForEach-Object { "(`$('$_').isExecuted && ((`$('$_').first().json) || {}).sent === true)" }) + @($choiceTextNames | ForEach-Object { "(`$('$_').isExecuted && /[?？]\s*`$/.test(String(`$('$_').first().json.text || '')))" }) -join ' || ')
         $nRollout.parameters.workflowInputs.value['skip'] = $nRollout.parameters.workflowInputs.value['skip'].Replace('={{ String(', "={{ String(($sentChoice) || ")
     }
+    # Der feste Text steht allein: direkt darunter kaeme sonst eine Karte der Abfolge.
+    if ($AdvisorList.Count -gt 0) { $nRollout.parameters.workflowInputs.value['skip'] = $nRollout.parameters.workflowInputs.value['skip'].Replace('={{ String(', "={{ String((`$('Button handover reply').isExecuted && `$('Button handover reply').first().json.open === true) || ") }
     # Nach einer Abgabe auf einem Knopf-Weg zaehlt die offene Frage fuer den, der geantwortet hat.
     $netAgentJs = if ($AdvisorList.Count -gt 0) { "if (`$('Button handover reply').isExecuted) return String(`$('Button handover reply').first().json.agent || ''); " } else { '' }
     $nSendDue.parameters.workflowInputs.value['agent'] = $nSendDue.parameters.workflowInputs.value['agent'].Replace('(() => { const R', "(() => { $netAgentJs" + 'const R')
@@ -933,14 +942,16 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         }
         foreach ($kv in (Get-DispatchInputs $cd.Package (Resolve-Id $cmdWf) $cmdWf -Thinking).GetEnumerator()) { $cmdInputs[$kv.Key] = $kv.Value }
         $nCmdRun = Build-CallWorkflow $cmdRun @(224, $cmdY) $idDispatch 'agent.sub_dispatch_agent' $cmdInputs
+        [void]$openSplitNames.Add("$cmdRel split")
         $cmdChain = New-TelegramRelayChain $cmdRel @(448, $cmdY) "`$('$cmdRun').first().json.output" `
-            -FallbackJs (Get-UiTextJs "`$('Resolve sender').first().json.t" 'core.orch.agent_unavailable') `
+            -FallbackJs (Get-UiTextJs "`$('Resolve sender').first().json.t" 'core.orch.agent_unavailable') -OpenTJs "`$('Resolve sender').first().json.t" `
             -ChatIdExpr "={{ String(`$('Trigger normalize').first().json.message.chat.id) }}" -DoneTo 'Finish card lock'
         $cmdPkgNodes += @($nCmdRun) + $cmdChain.Nodes
         $cmdPkgConns[$cmdRun] = @{ main = @( ,@( E $cmdChain.Entry ) ) }
         foreach ($ck in $cmdChain.Conns.Keys) { $cmdPkgConns[$ck] = $cmdChain.Conns[$ck] }
         $cmdY += 160
     }
+    foreach ($on in $openSplitNames) { $nRollout.parameters.workflowInputs.value['skip'] = $nRollout.parameters.workflowInputs.value['skip'].Replace('={{ String(', "={{ String((`$('$on').isExecuted && `$('$on').first().json.open === true) || ") }
     $nLoadCap = New-OrchPg 'Load capabilities' @(224, -144) `
         $helpLoadSql $CRED_PG_RO ([ordered]@{ lang = "(`$('Resolve sender').item.json.lang || '')" })
     # /help-Chunking: Split help (gemeinsamer $splitHelpJs) -> N Items -> Send help per-Item (Send terminal).
@@ -1276,7 +1287,7 @@ const byTool = new Map();
 const markedBy = new Map();
 const choicesBy = new Map();
 // Abgabe: schreibt ein Spezialist die Zeile HANDOVER (gehoert zu einem anderen; was zaehlt: splitHand), faellt sein Teil weg, sobald ein
-// anderer Spezialist in diesem Lauf geantwortet hat (auch gueltig leer oder NO_REPLY); sonst bleibt genau die erste Abgabe ohne die Zeile.
+// anderer Spezialist in diesem Lauf geantwortet hat (auch gueltig leer oder NO_REPLY); sonst kommt der feste Text (open).
 const handBy = new Map();
 // Abgabe-Netz (orchestrator/handover_net.ps1): die Antwort des Ziels zaehlt wie ein weiterer Router-Aufruf; gab es selbst ab, zaehlt sie
 // nicht; scheiterte der Vermittler, ersetzt der feste Hinweis den Abgabe-Satz. Sie kommt als Eingabe-Item (Handover result/failed), nicht
@@ -1284,12 +1295,16 @@ const handBy = new Map();
 let ni = {};
 try { ni = $input.first().json || {}; } catch (e) { ni = {}; }
 const netSteps = [];
+let netHand = null;
+const openHs = [];   // Abgaben dieses Laufs, fuer den festen Text, wenn niemand uebernimmt
 if (ni.net_run === true) {
   let hc = {};
   try { hc = $('Handover check').first(0).json || {}; } catch (e) { hc = {}; }
   const given = String(ni.net_output || '');
   const out = (ni.net_error === true && !given) ? (T['core.orch.agent_unavailable'] || 'core.orch.agent_unavailable') : given;
-  if (!splitHand(out).hand && (out.trim() || hc.empty_ok === 'true')) netSteps.push({ action: { tool: String(hc.net_tool || '') }, observation: JSON.stringify([{ output: out }]) });
+  const no = splitHand(out);
+  if (!no.cut && (out.trim() || hc.empty_ok === 'true')) netSteps.push({ action: { tool: String(hc.net_tool || '') }, observation: JSON.stringify([{ output: no.hand ? no.text : out }]) });
+  if (no.cut) netHand = no;
 }
 // Ein Berater, der eine Karte vorgeschlagen hat (tool_propose_plan_topics), schreibt nichts: leere Ausgabe als gueltiges JSON.
 // Dann kein Ersatztext hier; die Karte sendet core.sub_send_chat_prompt am Laufende (fehlt sie dort, kommt der Hinweis).
@@ -1303,6 +1318,8 @@ for (const st of steps.concat(netSteps)) {
   const rawText = rawLines.filter((l) => !NOREPLY_RE.test(l)).join('\n');
   const sp = splitHand(rawText);
   const hand = sp.hand;
+  if (hand) openHs.push(sp);
+  if (sp.cut && byTool.has(tool) && !handBy.get(tool)) continue;   // eine Abgabe ueberschreibt keine Antwort desselben Spezialisten
   if (!hand && rawLines.some((l) => NOREPLY_RE.test(l))) noReply = true;   // neben einer Abgabe ist NO_REPLY keine Antwort
   const sm = stripMarker(hand ? sp.sentence : sp.text);
   const ch = stripChoices(sm.text);
@@ -1319,6 +1336,10 @@ for (const st of steps.concat(netSteps)) {
   handBy.set(tool, hand);
 }
 const answered = quietAdvisor || noReply || Array.from(byTool.keys()).some((t) => !handBy.get(t));
+// Niemand uebernahm: statt des Uebergabe-Satzes der feste Text. Eine letzte Zeile, die nur so aussieht (cut false), behaelt ihren Text.
+const open = !answered && openHs.some((h) => h.cut);
+if (netHand) openHs.push(netHand);
+if (open) byTool.clear();
 let kept = answered;
 for (const t of Array.from(byTool.keys())) { if (handBy.get(t)) { if (kept) { byTool.delete(t); markedBy.delete(t); choicesBy.delete(t); } kept = true; } }
 const parts = Array.from(byTool.values());
@@ -1326,7 +1347,10 @@ const lastTool = Array.from(byTool.keys()).pop();
 let body;
 let reply_ok;
 let await_prompt = false;
-if (parts.length) {
+if (open) {
+  body = (__OPEN__)(openHs.map((h) => h.cut ? h : { rest: h.sentence }), T);
+  reply_ok = false;
+} else if (parts.length) {
   body = parts.join('\n\n');
   reply_ok = true;
 } else if (quietAdvisor) {
@@ -1363,7 +1387,7 @@ const next_marker = !choices.length && reply_ok && body !== '' && (parts.length 
 // Eingaben fuer Claim expression: reply_ok=false = fester Leer-/Fehler-Hinweis -> nie Sticker/Reaktion davor.
 const silent = noReply && !parts.length && !quietAdvisor;
 return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: String(a.output ?? ''), signal: silent ? 'NOFRAME' : signal, mood, tool_called: steps.length > 0, silent,
-  reply_ok, react_only: isReact && body === '' && mood !== '', has_text: body !== '', has_parts: parts.length > 0, await_prompt, choices, choice_agent, net_parts: netSteps.length, answer_agent: lastTool !== undefined ? agentOf(lastTool) : '' } }];
+  reply_ok, react_only: isReact && body === '' && mood !== '', open, has_text: body !== '', has_parts: parts.length > 0, await_prompt, choices, choice_agent, net_parts: netSteps.length, answer_agent: lastTool !== undefined ? agentOf(lastTool) : '' } }];
 '@
     # Marker-Recht (Vorschlag mit Knopf): heute nur der Hilfe-Agent; weitere Agenten (z. B. ein Berater) kommen hierher, nicht als
     # Sonderfall. Abgleich ueber den bereinigten Route-Tool-Namen (Endung agent<name>), siehe markRight im Code.
@@ -1371,7 +1395,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
     $relayJs = $relayJs.Replace('__MARK_AGENTS__', ('[' + (($markAgents | ForEach-Object { "'" + ($_ -replace '[^a-z0-9]', '') + "'" }) -join ', ') + ']'))
     # Antwort-Knoepfe (CHOICES) duerfen nur die Berater (advisor_agent jeder Domain, build-time aus den Manifesten).
     $choiceAgents = @($AdvisorList | ForEach-Object { ([string]$_.Agent -replace '^agent\.', '') -replace '[^a-z0-9]', '' })
-    $relayJs = $relayJs.Replace('__NO_REPLY__', $script:NoReplyMarkerPattern).Replace('__SPLIT_HAND__', $script:HandoverSplitJs).Replace('__TEXT_OF__', $relayTextOfJs).Replace('__EMPTY_OK__', $relayEmptyOkJs.Trim().TrimEnd(';')).Replace('__CHOICE_AGENTS__', ('[' + (($choiceAgents | ForEach-Object { "'$_'" }) -join ', ') + ']')).Replace('__STRIP_CHOICES__', (Get-StripChoicesJs))
+    $relayJs = $relayJs.Replace('__NO_REPLY__', $script:NoReplyMarkerPattern).Replace('__SPLIT_HAND__', $script:HandoverSplitJs).Replace('__OPEN__', $script:HandoverOpenJs).Replace('__TEXT_OF__', $relayTextOfJs).Replace('__EMPTY_OK__', $relayEmptyOkJs.Trim().TrimEnd(';')).Replace('__CHOICE_AGENTS__', ('[' + (($choiceAgents | ForEach-Object { "'$_'" }) -join ', ') + ']')).Replace('__STRIP_CHOICES__', (Get-StripChoicesJs))
     $stNoReply = Build-Sticky 'Doc: NO_REPLY' @(1480, 0) 'Bewusst keine Antwort: NO_REPLY' 'Antwortet ein Spezialist nur mit der Zeile NO_REPLY (agent.tool_show_list hat die Liste samt Lücken-Frage schon gesendet), setzt Relay compose silent: kein Text, kein Leer-Hinweis, kein Sticker, kein Rahmensatz, keine Folge-Nachricht der Geführten Abfolge (silent lesen Has text?, Run plan rollout und Send due prompt). Jede Relay-Kette entfernt die Zeile ebenfalls. Eine wirklich leere Antwort bleibt ein Fehler (Hinweis des Vermittlers bzw. core.orch.relay_empty). Test real_ingress ri129/ri130.' 300 200
     $nRelay = [ordered]@{
         parameters = [ordered]@{ jsCode = $relayJs }

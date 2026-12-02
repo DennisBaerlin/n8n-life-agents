@@ -99,18 +99,36 @@ Add-HandoverCase "Das gebe ich jetzt weiter. Satz zwei.`nHANDOVER: finance`nCHOI
 Add-HandoverCase "Punkt eins ist erledigt. Punkt zwei auch.`nHandover erledigt" $true 'erledigt' 'Punkt eins ist erledigt. Punkt zwei auch.'; $table[-1]['sentence'] = 'Punkt eins ist erledigt. Punkt zwei auch.'
 Add-HandoverCase "Punkt eins ist erledigt. Punkt zwei auch.`nCHOICES Ja | Nein`n**Handover:**" $true '' "Punkt eins ist erledigt. Punkt zwei auch.`nCHOICES Ja | Nein"; $table[-1]['sentence'] = "Punkt eins ist erledigt. Punkt zwei auch.`nCHOICES Ja | Nein"
 Add-HandoverCase 'Satz eins. Satz zwei.' $false '' 'Satz eins. Satz zwei.'; $table[-1]['sentence'] = ''
+# cut = echte Abgabe (HANDOVER gross oder bekanntes Ziel), rest = ganzer Text, wenn er mehr als den Uebergabe-Satz traegt.
+Add-HandoverCase "Das gebe ich jetzt weiter. Satz zwei.`nhandover: finance" $true 'finance' 'Das gebe ich jetzt weiter. Satz zwei.'; $table[-1]['sentence'] = 'Das gebe ich jetzt weiter.'; $table[-1]['cut'] = $true; $table[-1]['rest'] = 'Das gebe ich jetzt weiter. Satz zwei.'
+Add-HandoverCase "Das gebe ich jetzt weiter.`nHANDOVER: montor" $true 'montor' 'Das gebe ich jetzt weiter.'; $table[-1]['cut'] = $true; $table[-1]['rest'] = ''
+Add-HandoverCase "Punkt eins ist fertig. Punkt zwei auch.`nHandover erledigt" $true 'erledigt' 'Punkt eins ist fertig. Punkt zwei auch.'; $table[-1]['cut'] = $false; $table[-1]['rest'] = ''
+# Im Zweifel haengt der Text an: Liste, kurze Saetze, Rueckfrage; eine zweite Abgabe-Zeile gehoert nie dazu.
+foreach ($x in @("Deine Konten:`n- Giro 1`n- Tagesgeld 2", 'Punkt eins. Punkt zwei.', 'Welches Konto meinst du?', 'Das endet am 31.12. Der Rest bleibt.')) { Add-HandoverCase "$x`nHANDOVER: montor" $true 'montor' $x; $table[-1]['cut'] = $true; $table[-1]['rest'] = $x }
+Add-HandoverCase "Teil eins ist fertig. Teil zwei auch.`nHANDOVER: montor`nHANDOVER: finance" $true 'finance' "Teil eins ist fertig. Teil zwei auch.`nHANDOVER: montor"; $table[-1]['rest'] = 'Teil eins ist fertig. Teil zwei auch.'
 foreach ($c in $table) {
     $r = Split-HandoverMarker $c.in
+    foreach ($k in 'cut', 'rest') { if ($c.Contains($k)) { Assert-That ("$($r.$k)" -ceq "$($c[$k])") "PowerShell, ${k}: $(ConvertTo-Json -Compress -InputObject $c.in)" } else { $c[$k] = $r.$k } }
     Assert-That ($r.marker -eq $c.hand -and $r.target -ceq $c.target -and $r.text -ceq $c.out) "PowerShell: $(ConvertTo-Json -Compress -InputObject $c.in)"
     if ($c.Contains('sentence')) { Assert-That ("$($r.sentence)" -ceq $c.sentence) "PowerShell, Satz: $(ConvertTo-Json -Compress -InputObject $c.sentence) (got $(ConvertTo-Json -Compress -InputObject "$($r.sentence)"))" }
     else { $c['sentence'] = "$($r.sentence)" }   # uebrige Faelle: JavaScript und SQL muessen wie PowerShell entscheiden
 }
-$code = "const split = $($script:HandoverSplitJs);`nconst T = $(ConvertTo-Json -Compress -InputObject @($table));`nfor (const c of T) { const r = split(c.in); console.log((r.hand === c.hand && r.target === c.target && r.text === c.out && r.sentence === c.sentence ? 'ok ' : 'FAIL ') + JSON.stringify(c.in)); }"
+$code = "const split = $($script:HandoverSplitJs);`nconst T = $(ConvertTo-Json -Compress -InputObject @($table));`nfor (const c of T) { const r = split(c.in); console.log((r.hand === c.hand && r.target === c.target && r.text === c.out && r.sentence === c.sentence && r.cut === c.cut && r.rest === c.rest ? 'ok ' : 'FAIL ') + JSON.stringify(c.in)); }"
 $node = if (Get-Command node -CommandType Application -ErrorAction SilentlyContinue) { $code | & node - } else {
     $image = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $repo 'provisioning/compose/compose.yml')), 'node:24-alpine@sha256:[0-9a-f]{64}').Value
     $code | & docker run --rm -i --network none $image node -
 }
 $node = @($node)
+# Niemand uebernimmt: fester Katalog-Text; schrieb ein Abgebender mehr als einen Satz, haengt sein ganzer Text an.
+$openCode = "const T = { 'core.orch.handover_open': 'OFFEN', 'core.orch.handover_part': 'TEIL:' }; const o = $($script:HandoverOpenJs); console.log(JSON.stringify([o([{ rest: '' }], T), o([{ rest: '' }, { rest: 'A eins. A zwei.' }, { rest: 'B eins. B zwei.' }], T), o([{ rest: '' }], null)]));"
+$open = if (Get-Command node -CommandType Application -ErrorAction SilentlyContinue) { $openCode | & node - } else { $openCode | & docker run --rm -i --network none $image node - }
+Assert-That ("$open" -ceq '["OFFEN","TEIL:\nA eins. A zwei.\n\nB eins. B zwei.","core.orch.handover_open"]') "JavaScript, fester Text (got $open)"
+$wfJson = [System.IO.File]::ReadAllText((Get-ChildItem (Join-Path $repo 'packages/core/workflows') -Filter '*agent.orchestrator.main_route.json' | Select-Object -First 1).FullName) | ConvertFrom-Json
+$jsOf = { param($n) [string](($wfJson.nodes | Where-Object name -ceq $n).parameters.jsCode) }
+foreach ($n in 'Relay compose', 'Button handover reply', 'Relay onboarding cb split', 'Relay plan general split', 'Relay command notfall split') { Assert-That ((& $jsOf $n).Contains('core.orch.handover_open')) "fester Text im Knoten '$n'" }
+$skipJs = [string](($wfJson.nodes | Where-Object name -ceq 'Run plan rollout').parameters.workflowInputs.value.skip)
+foreach ($n in 'Relay onboarding cb split', 'Relay plan general split', 'Relay command notfall split', 'Button handover reply', 'Relay compose') { Assert-That ($skipJs.Contains("`$('$n')") -and $skipJs.Contains('.open === true')) "keine Karte der Abfolge unter dem festen Text: '$n'" }
+Assert-That (-not (& $jsOf 'Relay handoff finance split').Contains('core.orch.handover_open') -and -not (& $jsOf 'Relay handoff finance split').Contains('h.sentence')) "[Jetzt eintragen] behaelt den Text des Buchhalters (Rueckfrage)"
 Assert-That ($node.Count -eq $table.Count) "JavaScript: alle $($table.Count) Faelle gelaufen (got $($node.Count))"
 foreach ($l in $node) { Assert-That ($l.StartsWith('ok ')) "JavaScript: $($l -replace '^(ok|FAIL) ')" }
 # Die SQL-Fassung (Previous specialist) laesst NO_REPLY-Zeilen weg wie Relay compose.

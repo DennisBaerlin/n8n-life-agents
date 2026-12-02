@@ -37,7 +37,7 @@ if ($handoffList.Count -gt 0) {
         foreach ($kv in (Get-DispatchInputs $hd.Package (Resolve-Id $hd.HandoffAgent) $hd.HandoffAgent -Thinking).GetEnumerator()) { $hInputs[$kv.Key] = $kv.Value }
         $nHRun = Build-CallWorkflow $hRun @(-400, $hY) $idDispatch 'agent.sub_dispatch_agent' $hInputs
         $nHRun['onError'] = 'continueErrorOutput'   # main[1] = Fehler -> Claims freigeben, sonst blieben die Punkte bis zur TTL gesperrt
-        $hChain = New-TelegramRelayChain $hRel @(-180, $hY) "`$('$hRun').first().json.output" `
+        $hChain = New-TelegramRelayChain $hRel @(-180, $hY) "`$('$hRun').first().json.output" -KeepHandoverText `
             -ChatIdExpr "={{ String(`$('Trigger normalize').first().json.callback_query.message.chat.id) }}" -DoneTo "Run handoff chain $($hd.Domain)"
         $nHRelease = New-OrchPg $hRelease @(-180, ($hY + 80)) `
             "SELECT core.fn_release_handoff_tasks(`$1::jsonb) AS r;" $CRED_POSTGRES ([ordered]@{ task_ids = "($RH.task_ids || [])" })

@@ -9,7 +9,10 @@
 --     bei Schlussrate deren Termin, Betrag in notes), monthly_annuity, schedule_day_of_month (1-28 | -1 | -2),
 --     first_payment_date (echtes erstes/naechstes Ratendatum; Pflicht, sobald monthly_annuity gesetzt ist), notes,
 --     disbursement_account_id (im n8n aufgeloest; NULL = keine Auszahlungsbuchung),
---     debit_account_id (Rate; im n8n aufgeloest), real_estate_id (optional)
+--     debit_account_id (Rate; im n8n aufgeloest), real_estate_id (optional),
+--     installment_count (optional, 1-999: Anzahl der Raten eines FRISCHEN Ratenkaufs mit original_amount; die fn setzt
+--     term_end_date = n-ter Termin des Rasters fn_schedule_occurrences ab first_payment_date und monthly_annuity =
+--     original_amount / Anzahl nur bei Zins 0 und glatter Teilung in Cent; eine genannte Rate gilt wie genannt)
 --   Eine Quelle: Rate, Rhythmus und Abbuchungstag stehen nur an der Raten-Kette; die Kredit-Zeile
 --   traegt keine Kopie. Die "anfaengliche Tilgung" wird nicht erfasst (loan_overview.initial_principal_rate leitet
 --   sie aus Kreditbetrag + erster Rate ab).
@@ -35,13 +38,17 @@
 --   (DB-gerechnete Aufteilung der 1. Rate aus der Restschuld: fn_loan_monthly_interest, Tilgung = Rate - Zins; ohne
 --   Rate NULL), initial_principal_rate, balance_at_fixed_until, balance_at_term_end (aus loan_overview: rechnerische
 --   anfaengliche Tilgung; voraussichtliche Restschuld zum Zinsbindungs-/Laufzeitende bei gleichem Zins, ohne
---   Sondertilgung), card_lines, effective {aufgeloeste Datumsfelder + first_payment_date (Anker)}} | {ok:false, reason}
+--   Sondertilgung), card_lines, effective {aufgeloeste Datumsfelder + first_payment_date (Anker); mit installment_count
+--   zusaetzlich installment_count, monthly_annuity, term_end_date}} | {ok:false, reason}
 --   ohne Write (code invalid_date bei unaufloesbarem Datum): Buchungstag, Zinssatz fehlt/negativ/> 4 Nachkommastellen,
 --   Restschuld fehlt/<= 0/> original_amount, Betrag <= 0,
 --   Auszahlungsdatum in der Zukunft, Auszahlungskonto ohne Betrag/Datum oder bei laufendem Kredit, Laufzeitende vor
 --   Auszahlung oder vor dem Zinsbindungsende, Rate <= 0, Rate ohne first_payment_date, Rate unter dem Monatszins der
 --   Restschuld ({interest, payment}; jede Buchung scheiterte sonst an fn_get_loan_payment_split), Konto nicht EUR,
---   Abbuchungs-/Auszahlungskonto nicht buchbar (Depot/Kredit). Namens-Regel fn_entity_name_report: Dublette derselben Art -> {ok:false, code:'duplicate_name', candidates, existing_names, suggested_name}; ein anderes Haushaltsmitglied hat denselben Eintrag mit Personen-Zusatz -> code name_needs_person + suggested_name.
+--   Abbuchungs-/Auszahlungskonto nicht buchbar (Depot/Kredit); installment_count ungueltig, bei laufendem Kredit oder ohne
+--   original_amount, abweichendes term_end_date; fehlen zur Anzahl erstes Ratendatum, Abbuchungskonto oder (nicht ableitbar)
+--   die Rate -> EINE Ablehnung {code: rate_needed | installment_inputs_missing, missing: [first_payment_date, debit_account,
+--   monthly_annuity]}. Namens-Regel fn_entity_name_report: Dublette derselben Art -> {ok:false, code:'duplicate_name', candidates, existing_names, suggested_name}; ein anderes Haushaltsmitglied hat denselben Eintrag mit Personen-Zusatz -> code name_needs_person + suggested_name.
 --   ok:true traegt existing_names, similar_names.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_create_loan(p jsonb)
@@ -73,6 +80,10 @@ DECLARE
     v_reject    JSONB;
     v_ov        RECORD;
     v_dates     JSONB;
+    v_count     INT;                         -- installment_count (Ratenkauf), sonst NULL
+    v_missing   TEXT[];
+    v_labels    TEXT[];
+    v_inst_end  DATE;
 BEGIN
     -- relative Datumsangaben ("in 2 weeks", "+10 years") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
     v_dates := core.fn_resolve_input_dates(p,
@@ -114,6 +125,54 @@ BEGIN
     IF v_disb > v_today THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'The payout date (disbursement_date ' || v_disb || ') lies in the future - record the loan once it has been paid out.');
+    END IF;
+    -- Ratenkauf mit Anzahl: vor den Laufzeit-, Raten- und Zins-Pruefungen, damit abgeleitete Werte sie durchlaufen wie genannte.
+    -- Rate nur bei 0 % und glatter Teilung in Cent: eine abweichende (letzte) Rate steht im Vertrag, nicht in unseren Daten.
+    IF NULLIF(btrim(p->>'installment_count'), '') IS NOT NULL THEN
+        IF btrim(p->>'installment_count') !~ '^[1-9][0-9]{0,2}$' THEN
+            RETURN jsonb_build_object('ok', false,
+                'reason', 'The number of rates (installment_count) must be a whole number from 1 to 999, got ' || (p->>'installment_count') || '.');
+        END IF;
+        v_count := btrim(p->>'installment_count')::int;
+        IF v_amount IS NULL OR (NULLIF(p->>'current_balance', '') IS NOT NULL AND v_current < v_amount) THEN
+            RETURN jsonb_build_object('ok', false,
+                'reason', 'The number of rates (installment_count) is only for a fresh installment purchase with its total (original_amount). '
+                       || 'For a loan that is already being repaid, give today''s remaining debt, the rate and the next rate date instead.');
+        END IF;
+        v_missing := ARRAY[]::text[]; v_labels := ARRAY[]::text[];
+        IF v_first IS NULL THEN
+            v_missing := v_missing || 'first_payment_date'::text; v_labels := v_labels || 'the date of the first rate (first_payment_date)'::text;
+        END IF;
+        IF v_debit IS NULL THEN
+            v_missing := v_missing || 'debit_account'::text; v_labels := v_labels || 'the account the rates are taken from (debit account)'::text;
+        END IF;
+        IF v_annuity IS NULL THEN
+            IF v_irate = 0 AND v_amount * 100 = trunc(v_amount * 100) AND mod((v_amount * 100)::bigint, v_count) = 0 THEN
+                v_annuity := round(v_amount / v_count, 2);
+            ELSE
+                v_missing := v_missing || 'monthly_annuity'::text;
+                v_labels := v_labels || ('the monthly rate from the contract (monthly_annuity): '
+                    || CASE WHEN v_irate = 0 THEN v_amount || ' does not split evenly into ' || v_count || ' rates'
+                            ELSE 'with interest the rate is set by the contract' END)::text;
+            END IF;
+        END IF;
+        IF cardinality(v_missing) > 0 THEN
+            RETURN jsonb_build_object('ok', false,
+                'code', CASE WHEN 'monthly_annuity' = ANY (v_missing) THEN 'rate_needed' ELSE 'installment_inputs_missing' END,
+                'missing', to_jsonb(v_missing),
+                'reason', 'Still missing for this installment purchase (ask for all of it in one question): ' || array_to_string(v_labels, '; ') || '.');
+        END IF;
+        SELECT d INTO v_inst_end
+          FROM finance.fn_schedule_occurrences(v_first, 1, 'month'::finance.schedule_unit, v_dom, NULL, v_first,
+                                               (v_first + make_interval(months => v_count))::date) d
+         ORDER BY d OFFSET v_count - 1 LIMIT 1;
+        IF v_term_end IS NOT NULL AND v_term_end IS DISTINCT FROM v_inst_end THEN
+            RETURN jsonb_build_object('ok', false,
+                'reason', 'The end of the term (term_end_date ' || v_term_end || ') does not match ' || v_count
+                       || ' rates from the first rate date: the last rate falls on ' || v_inst_end
+                       || '. Leave term_end_date empty or check the number of rates.');
+        END IF;
+        v_term_end := v_inst_end;
     END IF;
     v_running := NULLIF(p->>'current_balance', '') IS NOT NULL AND (v_amount IS NULL OR v_current < v_amount);
     IF v_disbursement_id IS NOT NULL AND v_running THEN
@@ -240,6 +299,10 @@ BEGIN
         'effective', COALESCE(v_dates->'resolved', '{}'::jsonb)
                      || CASE WHEN v_first IS NOT NULL
                              THEN jsonb_build_object('first_payment_date', to_char(v_first, 'YYYY-MM-DD'))
+                             ELSE '{}'::jsonb END
+                     || CASE WHEN v_count IS NOT NULL
+                             THEN jsonb_build_object('installment_count', v_count, 'monthly_annuity', v_annuity,
+                                                     'term_end_date', to_char(v_term_end, 'YYYY-MM-DD'))
                              ELSE '{}'::jsonb END
     );
 END;

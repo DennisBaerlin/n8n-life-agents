@@ -76,8 +76,10 @@ step_kvm() {
 # Master-Abbild aus dem Baum bauen und aus einer Registry ohne Docker (crane) bereitstellen: die VM holt es ueber einen
 # umgekehrten SSH-Tunnel als 127.0.0.1:5001 (nur Loopback ist fuer Docker ohne TLS erlaubt).
 step_registry() {
-  git archive --format=tar HEAD provisioning packages .gitattributes \
-    | docker build -q -f provisioning/compose/master.Dockerfile --build-arg RELEASE_TAG=v9.0.0 -t ci/master:ci -
+  # Die Basis-Abbilder kommen ueber den Spiegel: ein kurzer Aussetzer kippt den Bau nicht (scripts/ci/net_retry.sh).
+  . scripts/ci/net_retry.sh
+  build_master() { git archive --format=tar HEAD provisioning packages .gitattributes | docker build -q -f provisioning/compose/master.Dockerfile --build-arg RELEASE_TAG=v9.0.0 -t ci/master:ci -; }
+  ci_net_retry "master-Abbild bauen (Basis-Abbilder ueber den Spiegel)" build_master
   docker save -o "$RUNNER_TEMP/master.tar" ci/master:ci
   mkdir -p "$RUNNER_TEMP/registry"
   bash scripts/ci/install_crane.sh "$RUNNER_TEMP/crane"
@@ -193,6 +195,7 @@ mock_telegram_up() {
   local img _
   img="$(vm 'sudo docker inspect -f "{{.Config.Image}}" lifeagents-master')"
   # Das Etikett io.lifeagents.install=lifeagents laesst den Abbau (setup.sh --uninstall) die Attrappe mitnehmen.
+  # docker-lokal: das master-Abbild liegt in der VM (img oben), `docker run` holt nichts
   vm "sudo docker run -d --name lifeagents-tgmock --network container:lifeagents-anchor --label io.lifeagents.install=lifeagents \
     --entrypoint node -e N8NTEST_MOCK_TG_PORT=8089 -e N8NTEST_MOCK_TG_LOG=/log/mock_telegram.jsonl \
     -v \$HOME/mocks/server.js:/m/server.js:ro -v \$HOME/mocks/docs:/m/docs:ro -v \$HOME/mocks/log:/log '$img' /m/server.js >/dev/null"

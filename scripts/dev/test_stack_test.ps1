@@ -461,5 +461,41 @@ $script:tries = 0
 $msg = (Invoke-TestStackNetRetry -What 'Abbild-Bau' -Run { $script:tries++; [pscustomobject]@{ Code = [int]($script:tries -lt 2); Tail = 'toomanyrequests: rate limit' } } -DelaySec 0 6>&1 | Out-String)
 Assert-That ($msg -match 'Abbild-Bau' -and $msg -match 'Versuch 1/4' -and $msg -match 'toomanyrequests') 'die Warnung nennt Vorgang, Versuch und Ursache'
 
+# Sichtbar im Log: ein Erfolg nach Wiederholungen nennt ihre Zahl, ein anderer Fehler beim zweiten Mal wird als solcher gemeldet.
+$script:tries = 0
+$msg = (Invoke-DockerNetRetry -What 'Bau' -DelaySec 0 -Run { $script:tries++; [pscustomobject]@{ Code = [int]($script:tries -lt 3); Tail = 'connection refused' } } 6>&1 | Out-String)
+Assert-That ($msg -match 'Bau gelang nach 2 Wiederholung') 'Erfolg nach Wiederholungen: das Log nennt die Zahl (2)'
+$script:tries = 0
+$msg = (Invoke-DockerNetRetry -What 'Bau' -DelaySec 0 -Run { $script:tries++; [pscustomobject]@{ Code = 1; Tail = $(if ($script:tries -lt 2) { 'connection refused' } else { 'ERROR: failed to solve: process did not complete successfully' }) } } 6>&1 | Out-String)
+Assert-That ($msg -match 'anderen Fehler \(kein Netzfehler\)' -and $script:tries -eq 2) 'erst Netzfehler, dann ein echter Baufehler: sofort rot, das Log meldet den anderen Fehler'
+
+# --- Install-DockerImage (scripts/lib/ci_retry.ps1): Abbild vor dem Test-Lauf laden, Attrappe `docker` als Funktion ----------------
+function docker {
+    $script:dockerCalls += , ($args -join ' ')
+    if ($args[0] -eq 'image' -and $args[1] -eq 'inspect') { $global:LASTEXITCODE = [int]($script:imageLocal ? 0 : 1); return }
+    if ($args[0] -eq 'pull') {
+        $script:pulls++
+        if ($script:pulls -le $script:pullFails) { $global:LASTEXITCODE = 1; return $script:pullError }
+        $global:LASTEXITCODE = 0; return 'sha256:x'
+    }
+    $global:LASTEXITCODE = 0
+}
+function Test-DockerInstall([bool]$Local, [int]$Fails, [string]$Err, [int]$Tries = 5) {
+    $script:dockerCalls = @(); $script:imageLocal = $Local; $script:pullFails = $Fails; $script:pullError = $Err; $script:pulls = 0
+    $threw = $false
+    try { Install-DockerImage -Image 'node:test' -Tries $Tries -DelaySec 0 6>$null } catch { $threw = $true }
+    return [pscustomobject]@{ Threw = $threw; Pulls = $script:pulls }
+}
+$net = 'Error response from daemon: Get "https://registry-1.docker.io/v2/": dial tcp 0.0.0.0:443: connect: connection refused'
+$r = Test-DockerInstall $true 0 ''
+Assert-That (-not $r.Threw -and $r.Pulls -eq 0) 'Install-DockerImage: lokal vorhanden, kein docker pull'
+$r = Test-DockerInstall $false 2 $net
+Assert-That (-not $r.Threw -and $r.Pulls -eq 3) 'Install-DockerImage: erst Netzfehler, dann Erfolg (3 Pulls), kein Wurf'
+$r = Test-DockerInstall $false 9 $net 4
+Assert-That ($r.Threw -and $r.Pulls -eq 4) 'Install-DockerImage: Netzfehler bei jedem Versuch, nach 4 Pulls rot (Wurf)'
+$r = Test-DockerInstall $false 9 'Error response from daemon: manifest for node:test not found: manifest unknown'
+Assert-That ($r.Threw -and $r.Pulls -eq 1) 'Install-DockerImage: ein anderer Fehler (Abbild gibt es nicht) wird nicht wiederholt'
+Remove-Item Function:\docker
+
 Write-Host "test_stack_test: $failed Fehler."
 exit $failed

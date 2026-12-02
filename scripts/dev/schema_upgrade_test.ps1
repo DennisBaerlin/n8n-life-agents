@@ -42,6 +42,7 @@ Assert-LocalFullRunAllowed -What 'schema_upgrade_test'   # voller Docker-Lauf: a
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $RepoRoot = (git -C $PSScriptRoot rev-parse --show-toplevel)
 . (Join-Path $RepoRoot 'scripts\lib\test_common.ps1')   # Invoke-Native
+. (Join-Path $RepoRoot 'scripts\lib\ci_retry.ps1')      # Install-DockerImage
 
 $Image = 'pgvector/pgvector:pg17'   # wie bootstrap_test_db.ps1 (paperless:V001 braucht die vector-Extension zum Droppen)
 $Prefix = if ($env:DBUP_PREFIX) { $env:DBUP_PREFIX } else { 'lifeagents' }
@@ -307,6 +308,7 @@ try {
 
     # --- Container ---
     Write-Host "schema_upgrade_test: $FromTag -> Arbeitsbaum, Container $Container ..."
+    Install-DockerImage $Image   # in der CI ueber den Spiegel: Laden mit Wiederholung bei Netzfehlern, dann erst `docker run`
     Invoke-Docker @('run', '-d', '--name', $Container, '-e', 'POSTGRES_HOST_AUTH_METHOD=trust', $Image) 'docker run' | Out-Null
     $ready = $false
     for ($i = 0; $i -lt 60; $i++) {

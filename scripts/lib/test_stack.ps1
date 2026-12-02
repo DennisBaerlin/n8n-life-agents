@@ -217,6 +217,7 @@ function ConvertFrom-TestStackLabelResult([int]$Code, [string[]]$Output, [string
 # Kurze Aufrufe ueber Invoke-Native (scripts/lib/test_common.ps1).
 . (Join-Path $PSScriptRoot 'test_common.ps1')
 . (Join-Path $PSScriptRoot 'native_process.ps1')
+. (Join-Path $PSScriptRoot 'ci_retry.ps1')
 
 # Invoke-TestStackProcess -- langer Docker-Aufruf mit stdin aus einer Datei (byte-genau: der Bau-Kontext ist ein Tar; eine Pipe kodiert
 # nach $OutputEncoding um und haengt ein Zeilenende an, Start-Process liest die Datei unter Linux als Text, Grund in native_process.ps1) und
@@ -237,23 +238,11 @@ function Get-TestStackErrTail([string]$ErrFile, [int]$Lines = 40) {
     return ((@([System.IO.File]::ReadAllText($ErrFile, $script:TestStackUtf8) -split "`r?`n") | Select-Object -Last $Lines) -join "`n")
 }
 
-# Invoke-TestStackNetRetry -What <Text> -Run { ... } [-Tries 4] [-DelaySec 10] -- ein Schritt, der Abbilder holt, bei kurzem Netz-
-# oder Spiegel-Fehler wiederholt: $Run liefert { Code; Tail } (Tail = Ende der Fehlerausgabe). Wiederholt wird nur bei Code <> 0 UND
-# einer Netzzeile im Tail (Verbindung verweigert, Zeitgrenze, Limit, TLS); ein echter Baufehler bricht sofort ab. Die Pause waechst
-# (DelaySec, 2x, 3x ...). Nach dem letzten Versuch bleibt es rot: das Ergebnis des letzten Versuchs kommt unveraendert zurueck.
-# Grund: bei einem Spiegel meldet Docker nur den Rueckfall auf den gesperrten Hub, nie den Grund des Spiegels
-# (CI: scripts/ci/hub_mirror.sh status). Gleiche Regel wie provisioning/lib/runtime.sh _rt_retry fuer den Verbund selbst.
+# Invoke-TestStackNetRetry -What <Text> -Run { ... } [-Tries 4] [-DelaySec 10] -- Name aus der Zeit vor dem gemeinsamen Baustein:
+# ruft Invoke-DockerNetRetry (scripts/lib/ci_retry.ps1, dort Regel und Netzzeilen).
 function Invoke-TestStackNetRetry {
     param([Parameter(Mandatory)][string]$What, [Parameter(Mandatory)][scriptblock]$Run, [int]$Tries = 4, [double]$DelaySec = 10)
-    $net = '(?i)refused|toomanyrequests|timeout|timed out|no such host|reset by peer|unexpected eof|tls handshake|bad gateway|service unavailable'
-    for ($try = 1; ; $try++) {
-        $r = & $Run
-        if ($r.Code -eq 0 -or $try -ge $Tries -or "$($r.Tail)" -notmatch $net) { return $r }
-        $cause = @("$($r.Tail)" -split "`r?`n" | Where-Object { $_ -match $net } | Select-Object -First 1)[0]
-        $wait = $DelaySec * $try
-        Write-Host "  [WARN] $What : Netzfehler (Versuch $try/$Tries; Meldung: $("$cause".Trim())) - neuer Versuch in $wait s."
-        Start-Sleep -Milliseconds ([int]($wait * 1000))
-    }
+    return Invoke-DockerNetRetry -What $What -Run $Run -Tries $Tries -DelaySec $DelaySec
 }
 
 # New-TestStackImage -- master-Abbild aus dem Arbeitsstand (auch ungespeicherte und neue, nicht ignorierte Dateien): Baum ueber

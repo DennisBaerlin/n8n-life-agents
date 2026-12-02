@@ -221,6 +221,9 @@ jobs:
       - name: Card filter with a real test name stays green
         shell: pwsh
         run: ./scripts/dev/card_render_test.ps1 -Filter 'Sparziel-Balken'
+      - name: Docker Hub mirror state on failure
+        if: failure()
+        run: bash scripts/ci/hub_mirror.sh status || true
 
   # Schwere Pruefungen mit Docker, die vor dem Push nicht mehr laufen (Stufe manual, scripts/ci_prek_shard.ps1 -Elsewhere):
   # schema-upgrade = Schema nach Update gleich Neuinstallation (braucht den letzten stabilen Tag), apt-repo = echte apt-Quelle im
@@ -255,6 +258,9 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
         run: ./scripts/dev/apt_repo_test.ps1
+      - name: Docker Hub mirror state on failure
+        if: failure()
+        run: bash scripts/ci/hub_mirror.sh status || true
 
   # Showcase-Site: Regenerat-Diff (Stufe manual, lokal nur auf Content-Maschinen mit Hugo). Windows wie lokal, damit der Build
   # dieselben Bytes schreibt; die Hugo-Version kommt aus build_site.ps1 ($PinnedHugoVersion, eine Adresse).

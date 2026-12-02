@@ -90,7 +90,10 @@ function Invoke-LintNode([string[]]$RelArgs) {
         try { & node @RelArgs 2>&1 | Out-String } finally { Pop-Location }
     } else {
         $null = & docker image inspect $LintNodeImage 2>$null
-        if ($LASTEXITCODE -ne 0) { $null = & docker pull -q $LintNodeImage 2>$null }
+        if ($LASTEXITCODE -ne 0) {
+            . (Join-Path $PSScriptRoot 'lib\ci_retry.ps1')
+            try { Install-DockerImage $LintNodeImage } catch { Write-Host "  [WARN] $($_.Exception.Message)" }   # der Lauf danach meldet den Fehler wie bisher
+        }
         & docker run --rm -v "${RepoRoot}:/repo" -w /repo $LintNodeImage node @RelArgs 2>&1 | Out-String
     }
 }

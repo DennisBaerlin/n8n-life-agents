@@ -13,6 +13,7 @@ Assert-LocalFullRunAllowed -What 'apt_repo_test'   # voller Docker-Lauf: auf Git
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 . "$PSScriptRoot\..\lib\test_common.ps1"
+. "$PSScriptRoot\..\lib\ci_retry.ps1"   # Install-DockerImage
 $Container = if ($env:APT_TEST_CONTAINER) { $env:APT_TEST_CONTAINER } else { 'apt-repo-test' }
 $Image = 'debian:12'
 
@@ -25,6 +26,7 @@ foreach ($caseFile in @('first_step_cases.sh')) {
     $r = $null
     try {
         Invoke-Native docker @('rm', '-fv', $Container) | Out-Null
+        Install-DockerImage $Image   # in der CI ueber den Spiegel: Laden mit Wiederholung bei Netzfehlern, dann erst `docker run`
         $r = Invoke-Native docker @('run', '-d', '--name', $Container, $Image, 'sleep', '3600')
         if ($r.Code -ne 0) { throw "Container nicht startbar: $($r.Output -join ' | ')" }
         $r = Invoke-Native docker @('exec', $Container, 'mkdir', '-p', '/opt/t', '/srv')

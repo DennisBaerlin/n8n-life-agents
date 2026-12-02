@@ -22,6 +22,7 @@
 #   expected_mood = LOVE|CHEER|RELIEF|FUN|'' -> Stimmung der Router-Zeile (Relay compose.mood; '' = keine);
 #   expect_body_empty = true -> der Router antwortet nur mit einer Reaktion (Relay compose.body leer, kein Text);
 #   setup_sql + precondition_sql (+ teardown_sql), package_onboarding -> Vorzustand wie in n8n_test/mock_route_test.
+#   expected_route_via = '<x>' -> zusaetzlich erlaubt: erst agent.<x> mit Abgabe-Zeile, dann nur noch expected_route (lib/router_history.ps1 Test-RouteVia);
 #   quarantined = true -> laeuft und wird berichtet, zaehlt aber nicht und kommt nicht ins Judge-Bundle (wie n8n_test).
 # router_history fuellt auch das Gedaechtnis der Agenten (lib/router_history.ps1); net = {agent, output} = Netz-Lauf ohne Router-Eintrag.
 #
@@ -250,7 +251,7 @@ foreach ($tc in $cases) {
     Write-Host "    Execution: id=$($ex.id)  status=$($ex.status)  route=$routeShown  tools=[$($tools -join ', ')]"
 
     $expect = [string]$tc.expected_route
-    $pass = Test-ExpectedRoute -Routed $routed -Expected $expect -RouteAgents $routeAgents
+    $pass = (Test-ExpectedRoute -Routed $routed -Expected $expect -RouteAgents $routeAgents) -or (Test-RouteVia -RunData $runData -Tools $tools -Expected $expect -Via ([string]$tc.expected_route_via) -RouteAgents $routeAgents)
     $detNotes = @()   # Grund einer roten deterministischen Pruefung, auch fuer die Urteils-Ablage (judge_record)
     if (-not $pass) {
         $want = if ($expect) { $expect } else { 'kein Routing' }

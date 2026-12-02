@@ -1479,7 +1479,7 @@
   "finance.price_up.pic_more": "{per} 더",
   "finance.price_up.pic_source": "계좌 내역 기준",
   "finance.price_up.pic_before": "이전 {per} {old}",
-  "finance.price_up.pic_caption": "{account} 계좌의 {name}이(가) 계좌 내역에 따르면 {per} {diff} 더 나가요: 저장된 금액을 {new}(으)로 바꿀까요?",
+  "finance.price_up.pic_caption": "{name}이(가) 더 비싸졌어요: 계좌 내역에 따르면 {account} 계좌에서 {per} {diff} 더 나가요. 저장된 금액을 {new}(으)로 바꿀까요?",
   "finance.price_up.ask_year": "정기 결제 하나가 비싸졌어요: 계좌 내역에 따르면 {name}은(는) {old} 대신 1년에 {new}, 즉 {diff} 더 내요. 저장된 금액을 {new}(으)로 바꿀까요?",
   "finance.price_up.per_month": "매달",
   "finance.price_up.per_quarter": "분기마다",
@@ -1495,7 +1495,8 @@
   "finance.price_up.btn_take_done": "✓ 금액 바꿈",
   "finance.price_up.btn_wrong_done": "금액 그대로 둠",
   "finance.price_up.append_taken": "✓ 금액 바꿈: 이제 {name}을(를) {per} {new}(으)로 계산할게요. 업체 쪽은 바뀌지 않아요.",
-  "finance.price_up.append_already": "이미 그렇게 저장되어 있었어요: {name}은(는) {per} {new}이에요. 바뀐 건 없어요.",
+  "finance.price_up.append_already": "저장된 금액이 이미 맞았어요: {name}은(는) {per} {new}(으)로 저장되어 있어요. 하실 일은 없어요.",
   "finance.price_up.append_wrong": "금액 그대로 둠. 이 인상에 대해서는 다시 묻지 않을게요. 결제가 잘못된 것 같으면 {name} 업체에 문의해 보세요.",
-  "finance.price_up.owner_notice_taken": "{member} 님이 {name}의 저장된 금액을 {per} {new}(으)로 바꿨어요. 하실 일은 없고, 업체 쪽은 바뀌지 않아요."
+  "finance.price_up.owner_notice_taken": "{member} 님이 {name}의 제가 저장한 금액을 {per} {new}(으)로 바꿨어요. 하실 일은 없고, 업체 쪽은 바뀌지 않아요.",
+  "finance.price_up.owner_notice_taken_anon": "가족 중 한 분이 {name}의 제가 저장한 금액을 {per} {new}(으)로 바꿨어요. 하실 일은 없고, 업체 쪽은 바뀌지 않아요."
 }

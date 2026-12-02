@@ -26,7 +26,7 @@ $f$;
 DO $$
 DECLARE
   t date := CURRENT_DATE;
-  v_acc int; v_acc2 int; r_a int; r_b int; r_c int; v_nid int; v_pid bigint; v_res jsonb; v_item jsonb; v_head int; v_ins jsonb;
+  v_acc int; v_acc2 int; r_a int; r_b int; r_c int; r_d int; v_nid int; v_pid bigint; v_res jsonb; v_item jsonb; v_head int; v_ins jsonb;
 BEGIN
   INSERT INTO agent.persons (person_id, full_name, role) VALUES ('__pa_o__', 'Olli Muster', 'owner'), ('__pa_p__', 'Petra Muster', 'partner')
   ON CONFLICT (person_id) DO NOTHING;
@@ -83,6 +83,26 @@ BEGIN
   IF (v_res->>'ok')::boolean IS NOT TRUE OR v_res->>'owner_notice' IS NULL
      OR (SELECT amount FROM finance.recurring_payments WHERE id = finance.fn_recurring_lineage_head(r_b)) <> -25 THEN
     RAISE EXCEPTION 'FAIL [4 Mitglied eigenes Konto]: %', v_res; END IF;
+  IF v_res->>'owner_notice' <> core.fn_ui_text('finance.price_up.owner_notice_taken', agent.fn_person_lang(agent.fn_owner_person_id())->>'lang',
+       jsonb_build_object('name', 'Beispiel-Hobby', 'per', core.fn_ui_tpl(finance.fn_price_up_per_key('month'), '{}'::jsonb),
+                          'new', core.fn_ui_money(25, 'EUR'), 'member', 'Petra')) THEN
+    RAISE EXCEPTION 'FAIL [4 Hinweis mit Vorname]: %', v_res; END IF;
+
+  -- (4b) Mitglied ohne Vornamen: der Hinweis nimmt den Schluessel _anon (fehlender Platzhalter wird sonst zum Leerstring)
+  UPDATE agent.persons SET full_name = '' WHERE person_id = '__pa_p__';
+  INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
+    VALUES ('Beispiel-Zeitschrift', v_acc2, -12, 'month', 12, t - 150, t - 150) RETURNING id INTO r_d;
+  INSERT INTO finance.price_up_notices (root_id, amount_cents, amount_old_cents, due_date, person_id)
+    VALUES (r_d, 1500, 1200, t - 20, '__pa_p__') RETURNING id INTO v_nid;
+  v_pid := pg_temp.ask('7702', '__pa_p__', v_nid, v_item || jsonb_build_object('root_id', r_d, 'name', 'Beispiel-Zeitschrift'));
+  v_res := pg_temp.tap(v_pid, 'take', '7702');
+  IF (v_res->>'ok')::boolean IS NOT TRUE
+     OR v_res->>'owner_notice' IS DISTINCT FROM core.fn_ui_text('finance.price_up.owner_notice_taken_anon', agent.fn_person_lang(agent.fn_owner_person_id())->>'lang',
+          jsonb_build_object('name', 'Beispiel-Zeitschrift', 'per', core.fn_ui_tpl(finance.fn_price_up_per_key('month'), '{}'::jsonb),
+                             'new', core.fn_ui_money(15, 'EUR')))
+     OR v_res->>'owner_notice' = '' OR v_res->>'owner_notice' LIKE ' %' THEN
+    RAISE EXCEPTION 'FAIL [4b Mitglied ohne Vornamen]: %', v_res; END IF;
+  UPDATE agent.chat_prompts SET status = 'superseded', decided_at = now() WHERE chat_id = '7702' AND status = 'open';
 
   -- (5) Mitglied am Haushalts-Konto -> not_allowed, nichts geschrieben
   INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
@@ -124,6 +144,6 @@ BEGIN
   v_res := pg_temp.tap(v_pid, 'take', '7701');
   IF v_res->>'reason' <> 'gone' OR (SELECT status FROM agent.chat_prompts WHERE id = v_pid) <> 'superseded' THEN
     RAISE EXCEPTION 'FAIL [8 beendet]: % / %', v_res, (SELECT status FROM agent.chat_prompts WHERE id = v_pid); END IF;
-  RAISE NOTICE 'PASS fn_prompt_answer_price_up [wrong, zweiter Tipp, take, schon angepasst, Mitglied eigen/fremd, Versicherung, beantwortet, beendet]';
+  RAISE NOTICE 'PASS fn_prompt_answer_price_up [wrong, zweiter Tipp, take, schon angepasst, Mitglied eigen/ohne Vornamen/fremd, Versicherung, beantwortet, beendet]';
 END $$;
 ROLLBACK;

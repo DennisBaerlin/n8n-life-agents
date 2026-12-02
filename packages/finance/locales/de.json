@@ -1479,7 +1479,7 @@
   "finance.price_up.pic_more": "mehr {per}",
   "finance.price_up.pic_source": "laut Kontoauszug",
   "finance.price_up.pic_before": "vorher {old} {per}",
-  "finance.price_up.pic_caption": "{name} vom Konto {account} kostet laut Kontoauszug {diff} mehr {per}: Soll ich den gespeicherten Betrag auf {new} ändern?",
+  "finance.price_up.pic_caption": "{name} ist teurer geworden: Vom Konto {account} gehen laut Kontoauszug {diff} mehr {per} ab. Soll ich den gespeicherten Betrag auf {new} ändern?",
   "finance.price_up.ask_year": "Eine regelmäßige Zahlung ist teurer geworden: {name} kostet laut Kontoauszug {new} statt {old} im Jahr, also {diff} mehr. Soll ich den gespeicherten Betrag auf {new} ändern?",
   "finance.price_up.per_month": "im Monat",
   "finance.price_up.per_quarter": "im Quartal",
@@ -1495,7 +1495,8 @@
   "finance.price_up.btn_take_done": "✓ Betrag geändert",
   "finance.price_up.btn_wrong_done": "Betrag gelassen",
   "finance.price_up.append_taken": "✓ Betrag geändert: Ich rechne ab jetzt mit {new} {per} für {name}. Beim Anbieter ändert sich dadurch nichts.",
-  "finance.price_up.append_already": "Das hatte ich schon so gespeichert: {name} kostet {new} {per}. Es hat sich nichts geändert.",
+  "finance.price_up.append_already": "Der gespeicherte Betrag stimmte schon: {name} steht bei mir mit {new} {per}. Du musst nichts tun.",
   "finance.price_up.append_wrong": "Betrag gelassen. Ich frage zu dieser Erhöhung nicht noch einmal. Ist die Abbuchung ein Fehler, frag am besten beim Anbieter von {name} nach.",
-  "finance.price_up.owner_notice_taken": "{member} hat bei {name} den gespeicherten Betrag auf {new} {per} geändert. Du musst nichts tun, beim Anbieter ändert sich dadurch nichts."
+  "finance.price_up.owner_notice_taken": "{member} hat bei {name} den bei mir gespeicherten Betrag auf {new} {per} geändert. Du musst nichts tun, beim Anbieter ändert sich dadurch nichts.",
+  "finance.price_up.owner_notice_taken_anon": "Jemand aus dem Haushalt hat bei {name} den bei mir gespeicherten Betrag auf {new} {per} geändert. Du musst nichts tun, beim Anbieter ändert sich dadurch nichts."
 }

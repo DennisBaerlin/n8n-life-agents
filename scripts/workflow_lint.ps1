@@ -58,6 +58,8 @@
 #   (Naht) kein Workflow traegt die literale workflowId eines Workflows eines fremden Nicht-Core-Pakets.
 #   (Begruessung) 'Send welcome new' im Orchestrator hat dieselben callback_data wie core.fn_render_welcome (Reihenfolge).
 #   (Frei-SQL) jedes postgresTool mit $fromAI-query traegt den Guard gegen ein fehlendes Argument.
+#   (Knoten-Bezug) $('X').first()/last()/all() ohne Ausgangs-Nummer nur, wenn genau ein Ausgang von X zum Knoten fuehrt;
+#       sonst waehlt n8n den naechsten Ausgang statisch und liefert still undefined (lib/workflow_lint_node_refs.ps1).
 #
 # Usage:  .\scripts\workflow_lint.ps1 [-Verbose]
 # Voraussetzung: node lokal oder Docker (Node-Abbild in der Hauptversion NODE_MAJOR aus provision.sh, wird bei Bedarf gezogen)
@@ -302,6 +304,7 @@ process.stdout.write(JSON.stringify(out));
 }
 
 . (Join-Path $PSScriptRoot 'lib\lint_allowlist.ps1')   # Ausnahmelisten aus scripts/build/<lint>_allowlist.json
+. (Join-Path $PSScriptRoot 'lib\workflow_lint_node_refs.ps1')   # Falle $('X').first() ohne Ausgangs-Nummer
 . (Join-Path $PSScriptRoot 'lib\workflow_lint_show_list.ps1')   # Chat-Renderer: agent.tool_show_list + Knopf-Ausgang core.sub_mark_tapped
 
 # --- Querschnitts-Gesetze (alle getrackten Workflows) ---
@@ -344,7 +347,7 @@ function Test-RawMoneyDate([string]$Text) {
 }
 
 $ORCH_ID = 'A6iPk9ezRzKzLbTj'
-$vChatCond = @(); $vChatExpr = @(); $vExprProto = @(); $vCodeShape = @(); $vSrcBind = @(); $vWebhookPath = @()
+$vNodeRef = @(); $vChatCond = @(); $vChatExpr = @(); $vExprProto = @(); $vCodeShape = @(); $vSrcBind = @(); $vWebhookPath = @()
 $vTgAttr = @(); $vTgRetry = @(); $vTgEscape = @(); $vConnRef = @(); $vConnShape = @(); $vCronTestRun = @(); $vTgFmt = @(); $vNoSticky = @(); $vTgApprover = @(); $vStaleTap = @(); $vHitlStruct = @(); $vUmlaut = @(); $vTgWaitLimit = @(); $vTgEmptyParse = @(); $vTgPhotoProtect = @(); $vTgCaptionEdit = @()
 # Bildunterschrift bearbeiten (Relay editMessageCaption) nur in den Workflows der offenen Frage mit Bild: der Knopf-Ausgang und der
 # Versand mit veralteten Knoepfen; die uebrigen Bild-Karten bleiben nach einem Tipp bewusst unveraendert (Owner-Entscheid).
@@ -373,6 +376,7 @@ $tgFmtAllowLike = Get-LintAllowNames 'workflow_lint' 'tgFmtAllowLike'
 
 foreach ($wfFile in (Get-AllWfFiles)) {
     $w = [System.IO.File]::ReadAllText($wfFile.FullName, $Utf8NoBom) | ConvertFrom-Json
+    foreach ($h in (Find-NodeRefBranchTraps $w)) { $vNodeRef += "$($w.name) :: $h" }
     # (Stickies) Workflows sind die Doku: jeder Workflow traegt >= 1 Sticky-Note (Ueberblick), deterministischer
     # Backstop der Sticky-Pflicht (Root-CLAUDE.md, Arbeitsweise).
     if (@($w.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.stickyNote' }).Count -eq 0) { $vNoSticky += "$($w.name)" }
@@ -561,7 +565,7 @@ foreach ($wfFile in (Get-AllWfFiles)) {
     }
 }
 
-foreach ($v in ($vChatCond + $vChatExpr + $vExprProto + $vCodeShape + $vSrcBind + $vTgAttr + $vTgRetry + $vTgEscape + $vConnRef + $vConnShape + $vTgFmt + $vNoSticky + $vTgApprover + $vStaleTap + $vHitlStruct + $vUmlaut + $vTgWaitLimit + $vTgEmptyParse + $vTgPhotoProtect + $vCronTestRun + $vWebhookPath | Sort-Object -Unique)) {
+foreach ($v in ($vChatCond + $vChatExpr + $vExprProto + $vCodeShape + $vNodeRef + $vSrcBind + $vTgAttr + $vTgRetry + $vTgEscape + $vConnRef + $vConnShape + $vTgFmt + $vNoSticky + $vTgApprover + $vStaleTap + $vHitlStruct + $vUmlaut + $vTgWaitLimit + $vTgEmptyParse + $vTgPhotoProtect + $vCronTestRun + $vWebhookPath | Sort-Object -Unique)) {
     Write-Host "    OFFENDER: $v" -ForegroundColor Yellow
 }
 Check 'Stickies: jeder Workflow traegt >= 1 Sticky-Note (Workflows sind die Doku)' { $vNoSticky.Count -eq 0 }
@@ -570,6 +574,7 @@ Check 'chat_id: .startsWith-Expressions String()-gewrappt'              { $vChat
 Check 'Ausdruecke: kein "prototype" (n8n sperrt es zur Laufzeit)'      { $vExprProto.Count -eq 0 }
 Check 'chat_id: Orchestrator-Bindings stringifiziert (Quelle)'          { $vSrcBind.Count -eq 0 }
 Check 'Code-Nodes: runOnceForEachItem returnt Einzel-Item (kein Array)' { $vCodeShape.Count -eq 0 }
+Check 'Knoten-Bezug: $(''X'').first()/last()/all() ohne Nummer nur bei genau einem Weg von X (sonst .first(0))' { $vNodeRef.Count -eq 0 }
 Check 'Produktive Webhooks: Pfad ist ein Deploy-Platzhalter __<NAME>_PATH__ (New-WebhookNode)' { $vWebhookPath.Count -eq 0 }
 Check 'Telegram: appendAttribution=false an JEDEM Send'                 { $vTgAttr.Count -eq 0 }
 Check 'Telegram: retryOnFail an JEDEM Send'                             { $vTgRetry.Count -eq 0 }

@@ -183,12 +183,12 @@ return [{ json: Object.assign({}, $('Pick candidate').first().json, { tickers: o
         -UnauthorizedReply (Get-UiTextExpr $T 'core.hitl.unauthorized') -LimitWaitMinutes 480
     $gAsk = New-StaleTapGuard -AskName 'Ask price symbol' -Next 'Apply?' -Pos @(1460, -160)
     # Knopf-Ausgang (nur nach frischem Tipp): die Karte zeigt die Wahl, die Ergebnis-Zeile kommt als neue Nachricht.
-    $markAsk = New-MarkWaitCardNode 'Ask price symbol' @(1820, -360) "`$('Accept?').first().json.text_card" (Get-UiTextJs $T 'finance.dialog.price_gap_btn_apply') (Get-UiTextJs $T 'finance.dialog.price_gap_btn_later')
+    $markAsk = New-MarkWaitCardNode 'Ask price symbol' @(1820, -360) "`$('Accept?').first(0).json.text_card" (Get-UiTextJs $T 'finance.dialog.price_gap_btn_apply') (Get-UiTextJs $T 'finance.dialog.price_gap_btn_later')
     $ifApply = Build-If 'Apply?' @(1820, -160) "={{ `$json.data && `$json.data.approved === true }}" 'true' 'equals' 'boolean'
 
     # Kandidat aus dem letzten Lauf von Accept? (.first() = juengster Lauf, Hauptausgang true): Accept? laeuft je Runde
     # bis zu zweimal (Yahoo-, dann Websuche-Kandidat); nur der true-Lauf fuehrt zur Karte. Muster wie 'Loop Over Items'.
-    $A = "`$('Accept?').first().json"
+    $A = "`$('Accept?').first(0).json"
     $apply = Build-Pg 'Apply symbol' @(2020, -260) `
         "=SELECT (r->>'ok')::boolean AS ok, r->>'code' AS code FROM finance.fn_apply_price_symbol(`$1::jsonb) AS r;" `
         ([ordered]@{
@@ -212,7 +212,7 @@ return [{ json: Object.assign({}, $('Pick candidate').first().json, { tickers: o
 const m = $('Find gaps').first().json;
 const U = uiRender(m.ui || {});
 const g = $('Loop Over Items').first().json;
-const a = $('Accept?').first().json;
+const a = $('Accept?').first(0).json;
 const st = ($input.first().json || {}).st || {};
 const text = (st.price !== null && st.price !== undefined && st.status === 'ok')
   ? U.fill(U.t('finance.dialog.price_gap_applied'), { name: g.name, symbol: a.cand_symbol,

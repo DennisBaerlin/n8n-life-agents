@@ -229,7 +229,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/workflow_lint.ps1
         pass_filenames: false
-        files: ^(packages/|scripts/(build/|workflow_lint\.ps1$|lib/version_pins\.ps1$|lib/workflow_lint_show_list\.ps1$|lib/lint_allowlist\.ps1$)|provisioning/provision\.sh$)
+        files: ^(packages/|scripts/(build/|workflow_lint\.ps1$|lib/version_pins\.ps1$|lib/workflow_lint_show_list\.ps1$|lib/workflow_lint_node_refs\.ps1$|lib/lint_allowlist\.ps1$)|provisioning/provision\.sh$)
         stages: [manual]
 
       - id: locale-lint
@@ -700,7 +700,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/suite_cases_test.ps1
         pass_filenames: false
-        files: ^scripts/(build/lib/agent_cases|dev/suite_cases_test|mock_lint|n8n_test|orch_test|e2e_test|multiturn_test|conversation_test|infra_test|monitor_probe|dev/(real_ingress|mock_route|cron_text)_test)\.ps1$
+        files: ^scripts/(build/lib/agent_cases|lib/mock_scenarios|dev/suite_cases_test|mock_lint|n8n_test|orch_test|e2e_test|multiturn_test|conversation_test|infra_test|monitor_probe|dev/(real_ingress|mock_route|cron_text)_test)\.ps1$
 
       - id: installer-shell-lint
         priority: 10
@@ -949,6 +949,14 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/skill_ref_lint_test.ps1
         pass_filenames: false
         files: ^scripts/(skill_ref_lint|dev/skill_ref_lint_test|lib/test_common)\.ps1$
+
+      - id: workflow-lint-node-refs-test
+        priority: 10
+        name: workflow_lint_node_refs_test (node.first() without an output number - red on two ways from X or a variable name, green with one way or a number; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/workflow_lint_node_refs_test.ps1
+        pass_filenames: false
+        files: ^scripts/(dev/workflow_lint_node_refs_test|lib/workflow_lint_node_refs)\.ps1$
 
       - id: ci-wait-test
         priority: 10
@@ -1585,7 +1593,7 @@ repos:
 
       - id: answer-guard-test
         priority: 10
-        name: answer_guard_test (a lead answer naming an owner command without its own one-line powershell block, pointing to a preview the turn did not open, announcing a wait / seeing a busy GitHub run without a live background task, or listing a real owner item under "Wartet auf dich" without a card or push notification is held; with block, Artifact/SendUserFile or a live task it passes; invented transcripts, no network)
+        name: answer_guard_test (a lead answer naming an owner command without its own one-line powershell block, pointing to a preview the turn did not open, announcing a wait / seeing a busy GitHub run without a live background task, or listing a real owner item under "Wartet auf dich" without a card or push notification is held, unless the same item was already reported within 2 hours (per-session note; missing or broken note = strict); with block, Artifact/SendUserFile or a live task it passes; invented transcripts, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/answer_guard_test.ps1
         pass_filenames: false

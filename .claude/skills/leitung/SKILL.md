@@ -65,7 +65,7 @@ Die Zeile `Sprint-Ende: <Get-Date>` im Stand beginnt die Checkliste. `.\scripts\
 2. **Sessions:** Unter- und Routine-Sessions (🔔) auf das Ja des Owners archivieren (weiterlaufende vorher `detach_session`), sonst im Stand `bleibt: <Grund>`.
 3. **Worktrees** fertiger Sessions entfernen.
 4. **Zweige** lokal und auf GitHub aufräumen (GitHub nur auf Owner-Wort), Reste als `Owner klärt: <Zweig>`.
-5. **Container und Docker**, Befund-Eingang, Abmeldung (`-Clear`).
+5. **Container und Docker**, Befund-Eingang, Abmeldung (`-Clear -All`; einzelne Session: `-Clear -Id <local_…>`).
 6. **Prozess-Session** (eigene Session, „fresh“): Brief mit den `Verbesserung`-Zeilen des Sprints, den Feedback-Memorys seit dem letzten Sprint-Ende und den Leitfragen aus §3.1; sie legt höchstens drei Vorschläge (§3.3) vor und baut die freigegebenen ein; Tagebuch `Erledigt: Prozess-Session <Sprint> <local_ID>`.
 7. **Stand und Tagebuch archivieren**, frischen Stand beginnen (§5).
 8. **Memory** so, dass eine neue Session ohne dieses Gespräch weitermacht.

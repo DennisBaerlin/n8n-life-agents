@@ -196,7 +196,7 @@ const bq = $('Build query').first().json;
 const enabled = bq.sources_enabled || {};
 const known = bq.known || {};
 const knownSet = (src) => new Set((Array.isArray(known[src]) ? known[src] : []).map(String));
-function fetchJson(node) { try { const it = $(node).first(); return (it && it.json) ? it.json : null; } catch (e) { return null; } }
+function fetchJson(node) { try { const it = $(node).first(0); return (it && it.json) ? it.json : null; } catch (e) { return null; } }
 const postings = [];
 
 // --- Bundesagentur ---

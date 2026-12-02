@@ -6,7 +6,8 @@
 # main oder einem Tag), muss eine Hintergrund-Aufgabe dieser Session leben, die den Zug wieder weckt; sonst steht die Arbeit,
 # bis der Owner nachfragt. (4) Steht unter "Wartet auf dich" ein echter Punkt (nicht "nichts"), schickt derselbe Zug eine Karte
 # (AskUserQuestion) oder PushNotification: Am Handy (Remote Control) loest reiner Text keine Benachrichtigung aus, die Frage bleibt
-# liegen. (5) Release signieren und das Live-Update spielt die Leitung selbst (docs/reference/sessions.md *Stehende Freigaben*):
+# liegen. Die erste Meldung bleibt Pflicht; derselbe Punkt (normalisierter Text) verlangt in den Folgezuegen keine neue, bis er sich
+# aendert oder 2 Stunden um sind (Merker je Session, Datei $MemoFile; fehlt er oder ist er kaputt, gilt die strenge Regel). (5) Release signieren und das Live-Update spielt die Leitung selbst (docs/reference/sessions.md *Stehende Freigaben*):
 # steht sign_release.ps1 oder `lifeagents update` in einem ```powershell-Block oder unter "Wartet auf dich", haelt der Zug an.
 # Abweichung nur mit Begruendung im Bericht.
 # Getrennt vom Hook (scripts/dev/answer_guard.ps1), damit scripts/dev/answer_guard_test.ps1 erfundene Protokolle prueft. Dot-sourcen.
@@ -27,6 +28,33 @@ $script:AnswerOwnerWaitRx = '(?im)^\W*wartet auf dich\b.*$'
 $script:AnswerOwnerItemRx = '(?im)^\W*wartet auf dich\b[ \t:*_]*(.*)$((?:\r?\n[ \t]*(?:[-*]|\d+\.)[ \t]+.*)*)'
 $script:AnswerOwnerNoneRx = '^\W*(nichts|nix|keine?[ns]?)\b|^\W*$'
 $script:AnswerNotifyTools = @('AskUserQuestion', 'PushNotification')
+$script:AnswerReminderMinutes = 120
+
+# Merker der Regel 4: ein Punkt, der schon gemeldet ist, verlangt keine neue Meldung. Jede Stoerung (leerer Pfad, fehlende oder
+# kaputte Datei, Zeit in der Zukunft) gibt $false bzw. tut nichts: dann gilt die strenge Regel.
+function Get-OwnerItemKey([string]$What) {
+    return ([regex]::Replace($What.ToLowerInvariant(), '[^\p{L}\p{Nd}]+', ' ')).Trim()
+}
+function Test-OwnerItemReminded([string]$MemoFile, [string]$Key, [datetime]$Now) {
+    try {
+        if (-not $MemoFile -or -not $Key -or -not (Test-Path -LiteralPath $MemoFile -PathType Leaf)) { return $false }
+        $m = [System.IO.File]::ReadAllText($MemoFile, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json
+        $atOk = ($m.at -is [int64]) -or ($m.at -is [int])
+        if (($m.key -isnot [string]) -or ($m.key -cne $Key) -or -not $atOk) { return $false }
+        $age = ([DateTimeOffset]$Now).ToUnixTimeSeconds() - [int64]$m.at
+        return ($age -ge 0 -and $age -lt $script:AnswerReminderMinutes * 60)
+    } catch { return $false }
+}
+# Meldung geschickt -> Punkt merken; "nichts" -> Merker loeschen (kommt derselbe Punkt spaeter zurueck, ist er neu); sonst unveraendert.
+function Update-OwnerItemMemo([string]$What, [bool]$Notified, [string]$MemoFile, [datetime]$Now) {
+    try {
+        if (-not $MemoFile) { return }
+        if ($What.Trim() -match $script:AnswerOwnerNoneRx) { Remove-Item -LiteralPath $MemoFile -Force -ErrorAction SilentlyContinue; return }
+        if (-not $Notified) { return }
+        $json = @{ key = (Get-OwnerItemKey $What); at = ([DateTimeOffset]$Now).ToUnixTimeSeconds() } | ConvertTo-Json -Compress
+        [System.IO.File]::WriteAllText($MemoFile, $json, [System.Text.UTF8Encoding]::new($false))
+    } catch { }
+}
 # Regel 5: Schritte, die die Leitung selbst macht und nie dem Owner zum Selbermachen gibt.
 $script:AnswerSelfStepRx = '(?i)(sign_release(\.ps1)?|\blifeagents\s+update\b)'
 # Karten und Handy-Nachrichten (AskUserQuestion, PushNotification) zeigen keinen Play-Knopf: Ein Befehl darin ist nur Text zum
@@ -40,7 +68,7 @@ function Test-NotifyText([string]$Text) {
 $script:CiBranchRx = '^(integ/.+|main|v\d[\w.+-]*)$'
 
 # Ein Zug aus dem Protokoll (JSONL-Zeilen): ab dem letzten echten Nutzer-Eintrag (Text, kein Tool-Ergebnis, nicht Unter-Agent).
-# Rueckgabe: @{ Answer = Text nach dem letzten Tool-Aufruf; Tools = @( @{ Name; Action } ) }.
+# Rueckgabe: @{ Answer = Text nach dem letzten Tool-Aufruf; AllText = aller Text des Zuges; Tools = @( @{ Name; Action } ) }.
 function Get-AnswerTurn([string[]]$Lines) {
     $entries = @()
     foreach ($l in $Lines) {
@@ -58,7 +86,7 @@ function Get-AnswerTurn([string[]]$Lines) {
         $isResult = ($c -isnot [string]) -and @($c | Where-Object { $_.type -eq 'tool_result' }).Count -gt 0
         if (-not $isResult) { $start = $i + 1; break }
     }
-    $tools = @(); $answer = @()
+    $tools = @(); $answer = @(); $allText = @()
     for ($i = $start; $i -lt $entries.Count; $i++) {
         $e = $entries[$i]
         if ($e.type -ne 'assistant') { continue }
@@ -67,10 +95,10 @@ function Get-AnswerTurn([string[]]$Lines) {
                 $act = if ($b.input -and $b.input.PSObject.Properties['action']) { [string]$b.input.action } else { '' }
                 $tools += @{ Name = [string]$b.name; Action = $act }
                 $answer = @()
-            } elseif ($b.type -eq 'text') { $answer += [string]$b.text }
+            } elseif ($b.type -eq 'text') { $answer += [string]$b.text; $allText += [string]$b.text }
         }
     }
-    return @{ Answer = ($answer -join "`n"); Tools = $tools }
+    return @{ Answer = ($answer -join "`n"); Tools = $tools; AllText = ($allText -join "`n") }
 }
 
 # Lebende Hintergrund-Aufgaben dieser Session ueber das ganze Protokoll (die Leitung kann sie in einem frueheren Zug gestartet haben).
@@ -165,7 +193,7 @@ function Test-GitHubRunBusy {
 
 # Rueckgabe: Liste der Verstoesse (leer = in Ordnung). $Live = Get-LiveBackgroundTasks; $CiBusy wird nur gerufen, wenn der Text
 # kein Warten ankuendigt und keine Aufgabe lebt (spart den Netzaufruf).
-function Test-AnswerRules([string]$Answer, [object[]]$Tools, [object[]]$Live = @(), [scriptblock]$CiBusy = { $false }) {
+function Test-AnswerRules([string]$Answer, [object[]]$Tools, [object[]]$Live = @(), [scriptblock]$CiBusy = { $false }, [string]$MemoFile = '', [datetime]$Now = (Get-Date)) {
     $out = @()
     $blocks = @([regex]::Matches($Answer, '(?ms)^```powershell[ \t]*\r?\n(.*?)\r?\n```') | ForEach-Object {
             $body = @($_.Groups[1].Value -split '\r?\n' | Where-Object { $_.Trim() })
@@ -192,10 +220,11 @@ function Test-AnswerRules([string]$Answer, [object[]]$Tools, [object[]]$Live = @
     if ($item.Success) {
         $what = ($item.Groups[1].Value + $item.Groups[2].Value).Trim()
         $notified = @($Tools | Where-Object { $script:AnswerNotifyTools -contains $_.Name })
-        if ($what -notmatch $script:AnswerOwnerNoneRx -and -not $notified.Count) {
+        if ($what -notmatch $script:AnswerOwnerNoneRx -and -not $notified.Count -and -not (Test-OwnerItemReminded $MemoFile (Get-OwnerItemKey $what) $Now)) {
             $s = ($what -split '\r?\n')[0].Trim(); if ($s.Length -gt 60) { $s = $s.Substring(0, 60) + '...' }
             $out += "Unter 'Wartet auf dich' steht ein Punkt fuer den Owner ('$s'), aber dieser Zug hat weder eine Karte (AskUserQuestion) noch PushNotification geschickt: am Handy kommt reiner Text nicht an. Karte mit Empfehlung oder PushNotification mit einer kurzen Zeile, was er tun soll."
         }
+        Update-OwnerItemMemo $what ([bool]$notified.Count) $MemoFile $Now
     }
     if (-not @($Live).Count) {
         $waitText = [regex]::Replace($Answer, $script:AnswerOwnerWaitRx, '')

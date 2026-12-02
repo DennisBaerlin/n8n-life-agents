@@ -222,7 +222,7 @@ function Test-LayDataText([string]$Text) {
 function Measure-BotText {
     param([string]$Text)
     if (Test-LayDataText $Text) { return }
-    $step = Split-NextStepMarker $Text
+    $step = Split-NextStepMarker (Split-HandoverMarker $Text).text
     $choices = Split-ChoicesMarker $step.text
     $body = "$($choices.text)"
     if (-not $body.Trim()) { return }

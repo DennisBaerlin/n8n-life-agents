@@ -246,8 +246,8 @@ try {
             $rd = $ex.data.resultData.runData
             $calls = @(Get-ToolCall $rd $AgentNodeName)
             $wCalls = @($calls | Where-Object { Test-IsWriteTool $_.tool })
-            # Wie im Relay: Markerzeilen NEXT_STEP und CHOICES aus dem Text, die Antwort-Knoepfe gehen als eigenes Feld an den Bewerter.
-            $e2eChoices = Split-ChoicesMarker (Split-NextStepMarker (Get-AgentOutput $rd $AgentNodeName)).text
+            # Wie im Relay: Markerzeilen NEXT_STEP, CHOICES und HANDOVER aus dem Text, die Antwort-Knoepfe gehen als eigenes Feld an den Bewerter.
+            $e2eChoices = Split-ChoicesMarker (Split-NextStepMarker (Split-HandoverMarker (Get-AgentOutput $rd $AgentNodeName)).text).text
             $judgeBundle += [ordered]@{
                 id = $tc.id; name = $tc.name; task = $tc.task
                 expected_behavior = $tc.expected_behavior; expected_tool = $tc.expected_tool

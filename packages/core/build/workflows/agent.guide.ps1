@@ -76,7 +76,7 @@ function Build-AgentGuide {
             promptType = 'define'
             text = '={{ $json.task }}'
             # maxIterations 12: Onboarding ist tool-lastig (Resume-Read + staging + commit + Marker).
-            options = [ordered]@{ systemMessage = "={{ `$json.system_prompt + '\n\n$(Get-HandoverTargetText $AgentRoutingList 'guide')' }}"; maxIterations = 12 }   # nur hier: ein Kind (personal) bekaeme von jedem Ziel household_only
+            options = [ordered]@{ systemMessage = "={{ `$json.system_prompt + '\n\n$(Get-HandoverTargetText $AgentRoutingList 'guide')' }}"; maxIterations = 12 }   # Zielliste nicht an Guide Agent (personal): dort spricht ein Kind, jedes Ziel antwortete ihm household_only
         }
         type = '@n8n/n8n-nodes-langchain.agent'
         typeVersion = 3.1

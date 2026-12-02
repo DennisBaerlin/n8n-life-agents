@@ -1099,8 +1099,8 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         $CRED_POSTGRES ([ordered]@{ chat_id = "String((`$('Trigger normalize').first().json.message || {}).chat?.id || '')" })
     # Voriger Zug fuer die Call-Tools (Zusammenhang beim Agenten-Wechsel): die Tool-Zeilen nach der juengsten Nutzer-Zeile des
     # Router-Gedaechtnisses (die aktuelle Nachricht speichert der Memory-Knoten erst nach dem Lauf). Ein Zug endet mit der
-    # Signalzeile, darum nicht "letzte Zeile". agents = alle Agenten des vorigen Zugs (kein Block, wenn der gerufene darunter
-    # ist); agent/reply = die juengste Tool-Zeile, Inhalt in der Form [{"output": ...}] oder Klartext, jede andere JSON-Form ->
+    # Signalzeile, darum nicht "letzte Zeile". agents = die Agenten, deren Satz der Nutzer sah (seen; kein Block, wenn der
+    # gerufene darunter ist); agent/reply = die juengste Zeile daraus, Inhalt in der Form [{"output": ...}] oder Klartext, jede andere JSON-Form ->
     # kein Block statt Roh-JSON. Proaktive Zuege (agent.fn_note_proactive_turn) tragen Katalog-Schluessel statt Text -> aus.
     # Nur die letzten 20 Zeilen: n8n legt auf der Tabelle keinen Index an und raeumt nie auf, ein Zug hat hoechstens ~10 Zeilen.
     # Skalar-SELECT = immer genau eine Zeile; Tabelle fehlt (frische DB) -> Fehler -> onError continue -> ohne Block.
@@ -1108,14 +1108,15 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         ("SELECT (WITH mem AS (SELECT id, message FROM agent.orchestrator_chat_memory WHERE session_id = ((`$1::jsonb)->>'chat_id') ORDER BY id DESC LIMIT 20), " +
          "lasth AS (SELECT COALESCE(max(id), 0) AS hid FROM mem WHERE message->>'type' = 'human'), " +
          "tools AS (SELECT m.id, m.message->>'name' AS name, COALESCE(m.message->>'tool_call_id', '') AS call_id, m.message->>'content' AS content FROM mem m, lasth WHERE m.message->>'type' = 'tool' AND m.id > lasth.hid), " +
-         # Je Zeile die Antwort ohne Abgabe-Zeile (reply) und ob sie abgab (hand). Antwortete im Zug jemand ohne Abgabe, zaehlen nur diese
-         # Zeilen; sonst die erste: genau diesen Satz sah der Nutzer (Relay compose).
-         "rep AS (SELECT t.id, t.name, t.call_id, l.hand, l.reply FROM tools t " +
+         # Je Zeile die Antwort ohne Abgabe-Zeile (reply), ob sie abgab (hand) und ob sie eine Antwort ist (ans: Text oder gueltig leer, kein
+         # Werkzeug-Fehler). Gibt es Antworten, zaehlen nur sie; sonst der erste Abgabe-Satz: genau den sah der Nutzer (Relay compose).
+         "rep AS (SELECT t.id, t.name, t.call_id, l.hand, l.reply, (r.ok AND NOT l.hand) AS ans FROM tools t " +
          "CROSS JOIN LATERAL (SELECT CASE WHEN NOT pg_input_is_valid(t.content, 'jsonb') THEN t.content " +
-         "WHEN jsonb_typeof(t.content::jsonb) = 'array' THEN (SELECT string_agg(e->>'output', E'\n\n') FROM jsonb_array_elements(t.content::jsonb) e WHERE jsonb_typeof(e) = 'object' AND e ? 'output') END AS txt) r " +
+         "WHEN jsonb_typeof(t.content::jsonb) = 'array' THEN (SELECT string_agg(e->>'output', E'\n\n') FROM jsonb_array_elements(t.content::jsonb) e WHERE jsonb_typeof(e) = 'object' AND e ? 'output') END AS txt, " +
+         "CASE WHEN pg_input_is_valid(t.content, 'jsonb') AND jsonb_typeof(t.content::jsonb) = 'array' THEN COALESCE((SELECT bool_or(btrim(COALESCE(e->>'output', '')) <> '') OR bool_and(e ? 'output' AND NOT e ? 'error') FROM jsonb_array_elements(t.content::jsonb) e), false) ELSE false END AS ok) r " +
          "CROSS JOIN LATERAL (SELECT COALESCE(bool_or(x.line ~* '$($script:HandoverMarkerPattern)'), false) AS hand, string_agg(x.line, E'\n' ORDER BY x.ord) FILTER (WHERE x.line !~* '$($script:HandoverMarkerPattern)') AS reply " +
          "FROM regexp_split_to_table(COALESCE(r.txt, ''), E'\n') WITH ORDINALITY x(line, ord)) l), " +
-         "seen AS (SELECT * FROM rep WHERE NOT hand UNION ALL (SELECT * FROM rep WHERE NOT EXISTS (SELECT 1 FROM rep WHERE NOT hand) ORDER BY id LIMIT 1)) " +
+         "seen AS (SELECT * FROM rep WHERE ans OR NOT EXISTS (SELECT 1 FROM rep WHERE ans OR hand) UNION ALL (SELECT * FROM rep WHERE hand AND NOT EXISTS (SELECT 1 FROM rep WHERE ans) ORDER BY id LIMIT 1)) " +
          "SELECT jsonb_build_object('agents', (SELECT jsonb_agg(lower(regexp_replace(x.name, '[^A-Za-z0-9]', '', 'g'))) FROM seen x), " +
          "'agent', 'agent.' || rtrim(regexp_replace(t.name, '^Call_+agent_', ''), '_'), 'reply', right(t.reply, 1500)) " +
          "FROM (SELECT * FROM seen ORDER BY id DESC LIMIT 1) t " +
@@ -1306,7 +1307,7 @@ for (const st of steps.concat(netSteps)) {
   if (!ch.text) {
     // Nur eine leere Antwort ohne Fehler gilt als vorgeschlagene Karte; ein Fehler-Objekt nimmt den Fehlerweg (fester Hinweis, kein
     // Sticker, keine Reaktion).
-    if (choiceRight(tool) && emptyOk(st && st.observation)) quietAdvisor = true;
+    if (!hand && choiceRight(tool) && emptyOk(st && st.observation)) quietAdvisor = true;
     continue;
   }
   if (byTool.has(tool)) byTool.delete(tool);

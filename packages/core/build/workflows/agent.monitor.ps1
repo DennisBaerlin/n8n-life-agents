@@ -79,7 +79,7 @@ function Build-AgentMonitor {
             text = '={{ $json.task }}'
             # maxIterations 10: Co-Design ist tool-lastig (list -> web_search-Recherche ->
             # dry-run -> create mit Probe), aber kuerzer als Advisor-Interviews (12).
-            options = [ordered]@{ systemMessage = "={{ `$json.system_prompt + '\n\n$((Get-HandoverTargetText $AgentRoutingList 'monitor').Replace(' Reminders and watchers: monitor.', ''))' }}"; maxIterations = 10 }
+            options = [ordered]@{ systemMessage = "={{ `$json.system_prompt + '\n\n$(Get-HandoverTargetText $AgentRoutingList 'monitor')' }}"; maxIterations = 10 }
         }
         type = '@n8n/n8n-nodes-langchain.agent'
         typeVersion = 3.1

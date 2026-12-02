@@ -51,7 +51,8 @@ foreach ($x in @('HANDOVERS', 'HANDOVER finance monitor', 'HANDOVER: an die Buch
     Assert-That ($s.marker -eq $false -and $s.target -ceq '') "keine Abgabe: '$x'"
 }
 $s = Split-HandoverMarker "Eins.`nHANDOVER: finance`nZwei.`nHANDOVER: monitor"
-Assert-That ($s.target -ceq 'monitor' -and $s.text -eq "Eins.`nZwei.") 'mehrere Zeilen: die letzte nennt das Ziel'Assert-That ($js -match [regex]::Escape("!/$($script:HandoverMarkerPattern)/i.test(l)")) 'Relay-Kette filtert mit demselben Muster, gross/klein egal'
+Assert-That ($s.target -ceq 'monitor' -and $s.text -eq "Eins.`nZwei.") 'mehrere Zeilen: die letzte nennt das Ziel'
+Assert-That ($js -match [regex]::Escape("!/$($script:HandoverMarkerPattern)/i.test(l)")) 'Relay-Kette filtert mit demselben Muster, gross/klein egal'
 $orch = [System.IO.File]::ReadAllText((Join-Path $repo 'packages\core\build\workflows\agent.orchestrator.ps1'), (New-Object System.Text.UTF8Encoding($false)))
 Assert-That ($orch -notmatch 'HANDOVER\\s\*|HANDOVER\(\?:' -and $orch -match "Replace\('__HANDOVER__', \`$script:HandoverMarkerPattern\)") 'Orchestrator ohne eigenes Muster, Relay compose setzt das gemeinsame ein'
 

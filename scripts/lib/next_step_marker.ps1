@@ -11,7 +11,7 @@ $script:NextStepMarkerPattern = '^\s*NEXT_STEP\s*$'
 # Relay compose, New-TelegramRelayChain und core.sub_handoff_next senden dann nichts, auch keinen Leer-Hinweis; Test real_ingress ri129.
 $script:NoReplyMarkerPattern = '^\s*NO_REPLY\s*$'
 
-# Die Zeile HANDOVER: <ziel>: die Anfrage gehoert einem anderen Spezialisten (Regel global_instructions.md *Hand-over*). Relay compose laesst
+# Die Zeile HANDOVER: <ziel>: die Anfrage gehoert einem anderen Spezialisten (Regel global_instructions.md *Ending a message*). Relay compose laesst
 # den Teil fallen, sobald ein anderer Spezialist antwortete, sonst greift das Abgabe-Netz (orchestrator/handover_net.ps1); keine Kette sendet
 # die Zeile roh. Die JS-Nutzer haengen /i an (das Modell schreibt sie auch klein), deshalb kein (?i) im Muster.
 # Erkannt wird bewusst mehr als die Regel verlangt (ohne Doppelpunkt, agent.-Praefix, Satz- und Markdown-Zeichen), sonst ginge eine

@@ -46,7 +46,8 @@ $relayTextOfJs = @'
   return outs.join('\n\n');
 }
 '@
-# Gueltige leere Antwort eines Schritts (Berater hat eine Karte vorgeschlagen): jedes Item mit leerem output, ohne error/ok:false.
+# Gueltige leere Antwort eines Schritts (Berater hat eine Karte vorgeschlagen): jedes Item mit output (String), ohne error/ok:false; dass
+# der Text leer ist und keine Abgabe war, prueft der Aufrufer.
 $relayEmptyOkJs = @'
 (obs) => {
   let o = obs;
@@ -201,4 +202,4 @@ return [{ json: { output, agent } }];
 $netNodes += Build-Sticky 'Doc: Abgabe-Netz' @(1300, 360) 'Abgabe-Netz: ein Spezialist gibt ab, niemand übernimmt' `
     ('Endet die Antwort eines Spezialisten mit der Zeile HANDOVER: <ziel> (Regel in global_instructions), soll der Router im selben Zug das Ziel rufen (Router-Regel 2d). Tut er das nicht und geben alle Antworten des Laufs ab, ruft dieses Netz das Ziel der letzten Abgabe. Ziele sind die Spezialisten des Routers. Nennt die Zeile keines, gilt der Eintrags-Agent des Beraters (Manifest advisors.<domain>.handoff_agent), sonst bleibt der Abgabe-Satz. Unbekanntes Ziel, der Abgebende selbst oder ein Agent, der in diesem Zug schon lief: kein Lauf, der Satz bleibt. ' +
      'Text-Weg: Handover check -> Handover net? -> Run handover (agent.sub_dispatch_agent, call_depth 1, höchstens einer je Zug; Kinder-Sicht und Paket-Status prüft der Vermittler) -> Folge-Bindung ohne Knopf-Zeile -> Handover result (Fehler-Ausgang: Handover failed) -> Relay compose zählt die Antwort wie einen Router-Aufruf: Text, gültige leere Antwort (Karte) und NO_REPLY verdrängen den Abgabe-Satz. Gibt das Ziel selbst ab, bleibt der erste Abgabe-Satz. ' +
-     'Knopf-Wege der Berater (Auswahl q:, Plan-Knöpfe): <Name> handover item -> gemeinsamer Zweig Button handover -> dieselbe Antwort-Kette. Ohne Netz: Onboarding-Knöpfe, Plan-Arm general, [Jetzt eintragen]; dort kommt der Satz ohne die Zeile an. Tests real_ingress ri126, ri137 bis ri163.') 440 360
+     'Knopf-Wege der Berater (Auswahl q:, Plan-Knöpfe): <Name> handover item -> gemeinsamer Zweig Button handover -> dieselbe Antwort-Kette. Ohne Netz: Onboarding-Knöpfe, Plan-Arm general, [Jetzt eintragen]; dort kommt der Satz ohne die Zeile an. Tests real_ingress ri126, ri137 bis ri164.') 440 360

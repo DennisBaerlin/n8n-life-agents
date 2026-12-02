@@ -175,12 +175,12 @@ function Get-AdvisorPlanStepList([string]$RepoRoot) {
 # Liste beim Bau aus den Routen. Ob ein Paket aktiv ist, sagt dem Modell installed_packages.
 function Get-HandoverTargetText([object[]]$RoutingList, [string]$Self) {
     $names = @($RoutingList | Where-Object { [string]$_.Name -ne $Self } | ForEach-Object { if ([string]$_.Package -eq 'core') { [string]$_.Name } else { "$($_.Name) (package $($_.Package))" } })
-    "## Hand-over targets\n\nNames for the line HANDOVER: <name>, each only while its package is active per installed_packages: " + ($names -join ', ') + '. Reminders and watchers: monitor.'
+    "## Hand-over targets\n\nNames for the line HANDOVER: <name>, each only while its package is active per installed_packages: " + ($names -join ', ') + '.' + $(if ($Self -ne 'monitor') { ' Reminders and watchers: monitor.' })
 }
 
 # Alle Berater (Manifest-Block advisors, jeder Eintrag mit advisor_agent, ob mit Plan-Schritt oder nicht). Sie alle tragen die
 # gemeinsamen Gespraechsregeln (Antwort-Knoepfe CHOICES, offene Frage). Konsument: agent.orchestrator (welche Agenten Knoepfe
-# setzen duerfen, wohin ein Tipp mit then 'continue' geht und ob eine Abgabe HANDOVER das Abgabe-Netz ausloest). Rueckgabe:
+# setzen duerfen, wohin ein Tipp mit then 'continue' geht und welcher Eintrags-Agent gilt, wenn HANDOVER kein Ziel nennt). Rueckgabe:
 # @( [pscustomobject]@{ Domain; Package; Agent; HandoffAgent (voll oder '') } ) nach Domain.
 function Get-AdvisorList([string]$RepoRoot) {
     $out = @()

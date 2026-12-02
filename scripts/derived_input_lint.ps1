@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# derived_input_lint.ps1 -- Wächter für „Das LLM rechnet nicht“ (Root-CLAUDE.md *Arbeitsweise*, .claude/rules/sql.md
+# derived_input_lint.ps1 -- Wächter für „Das LLM rechnet nicht“ (Owner-Charta 5 in der Root-CLAUDE.md, .claude/rules/sql.md
 # *Keine ableitbaren Spalten*): kein Schreib-Werkzeug nimmt eine abgeleitete Größe als Modell-Eingang ($fromAI).
 # Geprüft werden die GEBAUTEN Agent-Workflows packages/*/workflows/*.json (dort steht jedes gebundene Feld jedes Binders,
 # auch Core-Dienste über Add-ServiceTools): jeder toolWorkflow-Knoten, dessen KI-Name ein Schreib-Verb der einen Verb-Map

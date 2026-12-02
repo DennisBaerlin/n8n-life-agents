@@ -4,6 +4,11 @@ paths:
   - "**/*.ps1"
   - "**/*.sh"
   - "**/*.js"
+  - "**/*.rs"
+  - "**/*.yml"
+  - "**/*.yaml"
+  - "**/*.css"
+  - "**/*.html"
   - "provisioning/templates/lifeagents.tpl"
 ---
 

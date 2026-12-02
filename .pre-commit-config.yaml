@@ -1047,7 +1047,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/reset_dev_guard_test.ps1
         pass_filenames: false
-        files: ^(scripts/(reset_dev_instance|refresh_privacy_denylist|live_read|dev/reset_dev_guard_test)\.ps1|scripts/lib/(dotenv|dev_target|privacy_terms|live_read)\.(ps1|sql)|\.claude/skills/(live-findings|cost-report|reset-dev)/SKILL\.md|docs/reference/scripts\.md|\.env\.example)$
+        files: ^(scripts/(reset_dev_instance|refresh_privacy_denylist|live_read|dev/reset_dev_guard_test)\.ps1|scripts/lib/(dotenv|dev_target|privacy_terms|live_read)\.(ps1|sql)|\.claude/skills/(live-findings|cost-report)/SKILL\.md|docs/reference/scripts\.md|\.env\.example)$
 
       - id: live-read-test
         priority: 10

@@ -137,7 +137,7 @@ function Test-SubSessionPushRule([string]$Command, [string]$SessionId, [string]$
     if (-not $SessionId -or -not $LeadId -or $SessionId -eq $LeadId) { return $null }
     $isPush = @(Get-GitCalls $Command | Where-Object { $_.Sub -eq 'push' }).Count -gt 0
     if (-not $isPush -and $Command -notmatch 'push_branch\.ps1') { return $null }
-    return "PUSH-SPERRE: Unter-Sessions pushen nie (Leitung ist $LeadId). Commit-Hash und Stempel per SendMessage an die Leitung; sie pusht (Owner-Charta: Push nur auf Owner-Wort, Skill /unter-session)."
+    return "PUSH-SPERRE: Unter-Sessions pushen nie (Leitung ist $LeadId). Commit-Hash und Stempel per SendMessage an die Leitung; sie pusht (Owner-Charta 9, Skill /unter-session)."
 }
 
 # Ordner, in dem jeder git push des Befehls laeuft: git -C <pfad>, sonst der zuletzt per cd/Set-Location/Push-Location gesetzte

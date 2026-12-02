@@ -94,6 +94,25 @@ eq ZL.seed-cron-schalter-gehoert-zum-fingerabdruck 'demo' "$(zl_applied)"
 zl_seed demo
 eq ZL.seed-ohne-hilfe-katalog 0 "$(grep -c 'core.help_catalog' "$ZL/last_driver")"
 
+# Rahmen eines Deploy-Falls (in dessen Unterschale rufen): Umgebung und Attrappen fuer alles, was deploy_workflows ausserhalb der
+# Workflow-Dateien liest. Der Fall setzt danach selbst n8n_set_published, _wf_live_versions und n8n_cli_env (Veroeffentlichen, Live-Stand,
+# Import). Funktionen lesen $LIFEAGENTS_DIR statt einer lokalen Variable, die nach dem Aufruf nicht mehr gilt.
+zl_deploy_stubs() {   # zl_deploy_stubs <arbeitsordner mit core.env, in/, repo/>
+  # hand-injected: die Umgebung des Deploy-Schritts ist die Eingabe des Falls; geprueft werden Zahl der jq-Starts und die Dateien
+  export PATH="$ZL/bin:$PATH" ZL_JQ_LOG="$ZL/jq.log" N8N_API_KEY=x REPO_ROOT="$1/repo" N8N_OWNER_ENV_FILE="$1/core.env" N8N_USER=n8n \
+    N8N_ENV_FILE=/dev/null WF_DEPLOY_STATE_FILE="$ZL/state" LIFEAGENTS_DIR="$1" N8N_DB_NAME=n8n
+  # cases.sh ersetzt lifeagents_env_file vorher global durch eine feste Datei: hier wieder je Lauf core.env unter LIFEAGENTS_DIR (wie
+  # common.sh), sonst truege ein Lauf seinen Stand in den naechsten.
+  lifeagents_env_file() { printf '%s/%s.env' "$LIFEAGENTS_DIR" "$1"; }
+  require_cmd() { :; }; require_su_tools() { :; }; n8n_bin_path() { printf /bin/true; }; _wf_noncore_agents() { :; }
+  _list_existing_creds() { printf '[]'; }; _build_cred_remap() { printf '{}'; }; _resolve_owner_chat_id() { printf 4242; }
+  _schedule_placeholder_map() { local none='{}'; printf '%s' "${ZL_SCHED_MAP:-$none}"; }; _hitl_chat_approval() { _HITL_CHAT_APPROVAL_VAL=false; }
+  pg_su_psql() { echo x >> "$ZL/psql.log"; [ -z "${ZL_QUIET_FAIL:-}" ] || return 1; printf '%s\n' "${ZL_QUIET:-[]}"; }   # nur die Liste der stillen Zeitgeber (quiet_schedule_cases.sh)
+  _app_path() { printf 'test-fake-app-path-77'; }; _deactivate_live_triggers() { _DEPLOY_DEACTIVATED=(); }
+  _wf_deploy_context() { printf 'ctx-test'; }; n8n_input_dir() { printf '%s' "$LIFEAGENTS_DIR/in"; }
+  retire_stale() { :; }
+}
+
 # Workflow-Deploy: Anzahl jq-Starts haengt nicht an der Zahl der Workflow-Dateien.
 zl_deploy() (   # zl_deploy <anzahl-dateien> -> Anzahl jq-Starts; gepatchte Dateien in $ZL/out, Zustandsdatei $ZL/state
   local n="$1" i r="$ZL/dep"; rm -rf "$r" "$ZL/out" "$ZL/state"; mkdir -p "$r/in" "$r/repo/packages/core/workflows" "$ZL/out"
@@ -104,19 +123,8 @@ zl_deploy() (   # zl_deploy <anzahl-dateien> -> Anzahl jq-Starts; gepatchte Date
   [ -z "${ZL_EXTRA:-}" ] || printf '%s' "$ZL_EXTRA" > "$r/repo/packages/core/workflows/wfT-core.main_t.json"
   printf 'INGRESS_ID_KEY=test-fake-ingress-key\n%s\n' "${ZL_ENV_LINE:-}" > "$r/core.env"
   : > "$ZL/jq.log"
-  # hand-injected: die Umgebung des Deploy-Schritts ist die Eingabe des Falls; geprueft werden Zahl der jq-Starts und die Dateien
-  export PATH="$ZL/bin:$PATH" ZL_JQ_LOG="$ZL/jq.log" N8N_API_KEY=x REPO_ROOT="$r/repo" N8N_OWNER_ENV_FILE="$r/core.env" N8N_USER=n8n \
-    N8N_ENV_FILE=/dev/null WF_DEPLOY_STATE_FILE="$ZL/state" LIFEAGENTS_DIR="$r" N8N_DB_NAME=n8n
-  # cases.sh ersetzt lifeagents_env_file vorher global durch eine feste Datei: hier wieder je Lauf core.env unter LIFEAGENTS_DIR (wie
-  # common.sh), sonst truege ein Lauf seinen Stand in den naechsten.
-  lifeagents_env_file() { printf '%s/%s.env' "$LIFEAGENTS_DIR" "$1"; }
-  require_cmd() { :; }; require_su_tools() { :; }; n8n_bin_path() { printf /bin/true; }; _wf_noncore_agents() { :; }
-  _list_existing_creds() { printf '[]'; }; _build_cred_remap() { printf '{}'; }; _resolve_owner_chat_id() { printf 4242; }
-  _schedule_placeholder_map() { local none='{}'; printf '%s' "${ZL_SCHED_MAP:-$none}"; }; _hitl_chat_approval() { _HITL_CHAT_APPROVAL_VAL=false; }
-  pg_su_psql() { echo x >> "$ZL/psql.log"; [ -z "${ZL_QUIET_FAIL:-}" ] || return 1; printf '%s\n' "${ZL_QUIET:-[]}"; }   # nur die Liste der stillen Zeitgeber (quiet_schedule_cases.sh)
-  _app_path() { printf 'test-fake-app-path-77'; }; _deactivate_live_triggers() { _DEPLOY_DEACTIVATED=(); }
-  _wf_deploy_context() { printf 'ctx-test'; }; n8n_input_dir() { printf '%s' "$r/in"; }
-  n8n_set_published() { return 0; }; retire_stale() { :; }
+  zl_deploy_stubs "$r"
+  n8n_set_published() { return 0; }
   # Live-Versionen erst nach dem Attrappen-Import (Veroeffentlichen und Zustand laufen durch); Import-Ordner -> $ZL/out fuer die Byte-Pruefung.
   _wf_live_versions() { if [ -s "$ZL/out/.done" ]; then for i in $(seq 1 "$n"); do printf 'wf%s|v2|v2\n' "$i"; done; fi; }
   n8n_cli_env() { cp "$(ls -d "$r"/in/n8n_wf_deploy.*)"/import/*.json "$ZL/out/"; echo 1 > "$ZL/out/.done"; return 0; }

@@ -42,6 +42,13 @@ foreach ($d in Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory) {
     if ($r.Code -ne 0) { throw "Paket-Verzeichnis $($d.Name) nicht anlegbar: $($r.Output -join ' | ')" }
     $manifestPairs += , @("packages\$($d.Name)\manifest.json", "packages/$($d.Name)/manifest.json")
 }
+# Workflow-Dateien aller Pakete: publish_order_cases.sh prueft die Veroeffentlichen-Reihenfolge am echten Baum (ohne Dateien waere der Fall leer gruen).
+foreach ($d in Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory) {
+    if (-not (Test-Path (Join-Path $d.FullName 'workflows'))) { continue }
+    $r = Invoke-Native docker @('exec', $Container, 'mkdir', '-p', "$root/packages/$($d.Name)")
+    if ($r.Code -ne 0) { throw "Paket-Verzeichnis $($d.Name) nicht anlegbar: $($r.Output -join ' | ')" }
+    $manifestPairs += , @("packages\$($d.Name)\workflows", "packages/$($d.Name)/workflows")
+}
 # tests/backup: altes Notfallblatt (fixtures/) und sein Erzeuger old_sheet_lib.sh fuer die Schluessel-Faelle B.*.
 foreach ($pair in (@(@('provisioning', 'provisioning'), @('packages\core\locales', 'packages/core/locales'), @('tests\mock_llm', 'tests/mock_llm'), @('tests\mock_runtime', 'mock_runtime'), @('tests\backup', 'backup')) + $manifestPairs)) {
     $r = Invoke-Native docker @('cp', (Join-Path $RepoRoot $pair[0]), "${Container}:$root/$($pair[1])")

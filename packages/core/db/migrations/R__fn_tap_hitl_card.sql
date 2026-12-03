@@ -4,7 +4,7 @@
 --   atomar die Wahl (nur der erste Tipp). Der Dispatcher hat den Absender schon neu aufgeloest; im Privatchat ist chat_id die Person.
 --   Eingabe p: {data, chat_id, chat_type}.
 --   Rueckgabe: Entscheidung {ok:true, route:'hitl', action:'decide', choice, stage, resume_url} | Als Text zeigen {ok:true, route:'hitl',
---     action:'text', token, card_chat_id, card_parts, buttons} (vermerkt nichts) | {ok:false, reason, toast}; reasons not_private_chat,
+--     action:'text', token} (vermerkt nichts; die Texte liest core.sub_hitl_send aus der Zeile) | {ok:false, reason, toast}; reasons not_private_chat,
 --     not_yours, expired (auch unbekanntes Token und abgelaufene Wartegrenze), already_decided, unknown_choice. Nie RAISE.
 --   resume_url ist kein Schutz: geschrieben wird nur mit der hier vermerkten Wahl.
 --   Seiteneffekt: UPDATE agent.hitl_cards. SECURITY DEFINER.
@@ -43,8 +43,7 @@ BEGIN
             WHEN 'unknown_choice' THEN 'core.toast.prompt_outdated' ELSE 'core.hitl.tap_expired' END, v_lang));
     END IF;
     IF v_choice = 't' THEN
-        RETURN jsonb_build_object('ok', true, 'route', 'hitl', 'action', 'text', 'token', v_token, 'card_chat_id', v_row.card_chat_id::text,
-            'card_parts', to_jsonb(v_row.card_parts), 'buttons', v_row.buttons);
+        RETURN jsonb_build_object('ok', true, 'route', 'hitl', 'action', 'text', 'token', v_token);
     END IF;
     UPDATE agent.hitl_cards SET choice = v_choice, status = 'decided', decided_at = now()
      WHERE token = v_token AND status = 'open' AND choice IS NULL;

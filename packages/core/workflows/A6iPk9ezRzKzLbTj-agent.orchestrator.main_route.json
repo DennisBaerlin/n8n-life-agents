@@ -2817,9 +2817,6 @@
             "resume_url": "={{ String((($('Dispatch callback').item.json.result || {})).resume_url || '') }}",
             "stage": "={{ String((($('Dispatch callback').item.json.result || {})).stage || '') }}",
             "token": "={{ String((($('Dispatch callback').item.json.result || {})).token || '') }}",
-            "card_chat_id": "={{ String((($('Dispatch callback').item.json.result || {})).card_chat_id || '') }}",
-            "card_parts": "={{ JSON.stringify((($('Dispatch callback').item.json.result || {})).card_parts || []) }}",
-            "buttons": "={{ JSON.stringify((($('Dispatch callback').item.json.result || {})).buttons || []) }}",
             "chat_id": ""
           },
           "matchingColumns": [],

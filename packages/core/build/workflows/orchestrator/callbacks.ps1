@@ -240,8 +240,7 @@ $nCbReplay = [ordered]@{
 $nHitlIf = Build-If 'Hitl route?' @(-180, 3100) "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').startsWith('hitl:') && $RD.route === 'hitl' }}" 'true' 'equals' 'boolean'
 $nHitlRun = Build-CallWorkflow 'Run hitl tap' @(40, 3100) (Resolve-Id 'core.sub_hitl_tap') 'core.sub_hitl_tap' ([ordered]@{
     action = "={{ String($RD.action || '') }}"; resume_url = "={{ String($RD.resume_url || '') }}"; stage = "={{ String($RD.stage || '') }}"
-    token = "={{ String($RD.token || '') }}"; card_chat_id = "={{ String($RD.card_chat_id || '') }}"
-    card_parts = "={{ JSON.stringify($RD.card_parts || []) }}"; buttons = "={{ JSON.stringify($RD.buttons || []) }}"; chat_id = '' })
+    token = "={{ String($RD.token || '') }}"; chat_id = '' })
 $nHitlRun.parameters.options = [ordered]@{ waitForSubWorkflow = $false }; $nHitlRun['onError'] = 'continueRegularOutput'
 # === LERN-LOOP-CALLBACKS (deterministisch, kein LLM): learn:ok:<id> / learn:no:<id> / learn:undo:<id>
 # Owner-gegated ueber 'Callback owner?'. Learn action parst data.split(":")[1] (ok|no|undo), die candidate_id

@@ -19,15 +19,6 @@
               "name": "token"
             },
             {
-              "name": "card_chat_id"
-            },
-            {
-              "name": "card_parts"
-            },
-            {
-              "name": "buttons"
-            },
-            {
               "name": "chat_id"
             }
           ]
@@ -148,272 +139,39 @@
     },
     {
       "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "const S = $('Start').first().json;\nconst list = (s) => { try { const a = JSON.parse(String(s || '[]')); return Array.isArray(a) ? a : []; } catch (e) { return []; } };\nconst parts = list(S.card_parts).map(String).filter((p) => p.trim());\nconst flat = list(S.buttons).flat().filter((b) => b && b.text && ['a', 'e', 'd'].includes(b.choice));\nconst btn = flat.map((b) => ({ text: String(b.text), data: 'hitl:' + String(S.token) + ':' + b.choice }));\nreturn parts.map((text, i) => ({ json: { text, buttons: btn, shape: i < parts.length - 1 || btn.length < 2 ? 'plain' : (btn.length === 3 ? 'three' : 'two') } }));"
+        "workflowId": {
+          "__rl": true,
+          "value": "OSoVTg6xVE2oogtj",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/OSoVTg6xVE2oogtj",
+          "cachedResultName": "core.sub_hitl_send"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "token": "={{ String($('Start').first().json.token || '') }}",
+            "mode": "text",
+            "chat_id": ""
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
       },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
       "position": [
         -440,
-        -240
-      ],
-      "id": "619c8535-1688-570e-a780-26d2794f5bce",
-      "name": "Split card text"
-    },
-    {
-      "parameters": {
-        "options": {
-          "fallbackOutput": "extra"
-        },
-        "rules": {
-          "values": [
-            {
-              "conditions": {
-                "combinator": "and",
-                "conditions": [
-                  {
-                    "id": "87fb112c-142b-5a99-9474-9bf598e69b2b",
-                    "leftValue": "={{ $json.shape }}",
-                    "operator": {
-                      "operation": "equals",
-                      "type": "string"
-                    },
-                    "rightValue": "plain"
-                  }
-                ],
-                "options": {
-                  "caseSensitive": true,
-                  "leftValue": "",
-                  "typeValidation": "strict",
-                  "version": 3
-                }
-              },
-              "outputKey": "plain",
-              "renameOutput": true
-            },
-            {
-              "conditions": {
-                "combinator": "and",
-                "conditions": [
-                  {
-                    "id": "61ebaff2-b15c-5cd2-a501-0f2a6ea1764c",
-                    "leftValue": "={{ $json.shape }}",
-                    "operator": {
-                      "operation": "equals",
-                      "type": "string"
-                    },
-                    "rightValue": "two"
-                  }
-                ],
-                "options": {
-                  "caseSensitive": true,
-                  "leftValue": "",
-                  "typeValidation": "strict",
-                  "version": 3
-                }
-              },
-              "outputKey": "two",
-              "renameOutput": true
-            },
-            {
-              "conditions": {
-                "combinator": "and",
-                "conditions": [
-                  {
-                    "id": "1528c1b6-84fc-5a29-b1da-3f9ad603226c",
-                    "leftValue": "={{ $json.shape }}",
-                    "operator": {
-                      "operation": "equals",
-                      "type": "string"
-                    },
-                    "rightValue": "three"
-                  }
-                ],
-                "options": {
-                  "caseSensitive": true,
-                  "leftValue": "",
-                  "typeValidation": "strict",
-                  "version": 3
-                }
-              },
-              "outputKey": "three",
-              "renameOutput": true
-            }
-          ]
-        }
-      },
-      "type": "n8n-nodes-base.switch",
-      "typeVersion": 3.4,
-      "position": [
-        -220,
-        -240
-      ],
-      "id": "41a17c38-c8f2-5e38-bac0-c4bfd08aad89",
-      "name": "Buttons"
-    },
-    {
-      "parameters": {
-        "additionalFields": {
-          "appendAttribution": false
-        },
-        "chatId": "={{ String($('Start').first().json.card_chat_id || '') }}",
-        "text": "={{ ($json.text).replace(/[_*`[]/g, '\\\\$&') }}"
-      },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        0,
-        -400
-      ],
-      "id": "ea0be473-132c-5628-986e-840260af2903",
-      "name": "Send text part",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
-      "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
-        }
-      }
-    },
-    {
-      "parameters": {
-        "additionalFields": {
-          "appendAttribution": false
-        },
-        "chatId": "={{ String($('Start').first().json.card_chat_id || '') }}",
-        "text": "={{ ($json.text).replace(/[_*`[]/g, '\\\\$&') }}",
-        "replyMarkup": "inlineKeyboard",
-        "inlineKeyboard": {
-          "rows": [
-            {
-              "row": {
-                "buttons": [
-                  {
-                    "text": "={{ $json.buttons[0].text }}",
-                    "additionalFields": {
-                      "callback_data": "={{ $json.buttons[0].data }}"
-                    }
-                  },
-                  {
-                    "text": "={{ $json.buttons[1].text }}",
-                    "additionalFields": {
-                      "callback_data": "={{ $json.buttons[1].data }}"
-                    }
-                  }
-                ]
-              }
-            }
-          ]
-        }
-      },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        0,
-        -240
-      ],
-      "id": "d4f7da63-687f-560b-8422-0abe28545277",
-      "name": "Send text (two buttons)",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
-      "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
-        }
-      }
-    },
-    {
-      "parameters": {
-        "additionalFields": {
-          "appendAttribution": false
-        },
-        "chatId": "={{ String($('Start').first().json.card_chat_id || '') }}",
-        "text": "={{ ($json.text).replace(/[_*`[]/g, '\\\\$&') }}",
-        "replyMarkup": "inlineKeyboard",
-        "inlineKeyboard": {
-          "rows": [
-            {
-              "row": {
-                "buttons": [
-                  {
-                    "text": "={{ $json.buttons[0].text }}",
-                    "additionalFields": {
-                      "callback_data": "={{ $json.buttons[0].data }}"
-                    }
-                  },
-                  {
-                    "text": "={{ $json.buttons[1].text }}",
-                    "additionalFields": {
-                      "callback_data": "={{ $json.buttons[1].data }}"
-                    }
-                  }
-                ]
-              }
-            },
-            {
-              "row": {
-                "buttons": [
-                  {
-                    "text": "={{ $json.buttons[2].text }}",
-                    "additionalFields": {
-                      "callback_data": "={{ $json.buttons[2].data }}"
-                    }
-                  }
-                ]
-              }
-            }
-          ]
-        }
-      },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        0,
-        -80
-      ],
-      "id": "6278d2d6-a268-58a1-af48-fc218441d004",
-      "name": "Send text (three buttons)",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
-      "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
-        }
-      }
-    },
-    {
-      "parameters": {
-        "operation": "executeQuery",
-        "query": "=SELECT agent.fn_set_hitl_card_message($1::jsonb) AS r;",
-        "options": {
-          "queryReplacement": "={{ JSON.stringify({ token: String($('Start').first().json.token || ''), messages: [{ id: Number((($json.result || {}).message_id) || 0), kind: \"text\", text: String((($json.result || {}).text) || \"\") }].filter((m) => m.id > 0) }) }}"
-        }
-      },
-      "type": "n8n-nodes-base.postgres",
-      "typeVersion": 2.6,
-      "position": [
-        220,
         -160
       ],
-      "id": "859d57ac-ebda-5f04-a15f-772aea09da9a",
-      "name": "Remember message",
-      "onError": "continueRegularOutput",
-      "credentials": {
-        "postgres": {
-          "id": "__CRED_POSTGRES_WRITE__",
-          "name": "Postgres account"
-        }
-      }
+      "id": "ac5c80fe-46ab-5746-b72c-35c51e4fe1b1",
+      "name": "Send text version"
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**Folge eines Tipps auf eine Bestätigungs-Karte**\n\nDer Orchestrator ruft diesen Baustein nach der Quittung (Hitl route?) und wartet nicht auf ihn. Die Wahl hat agent.fn_tap_hitl_card schon geprüft und vermerkt. WECKEN (action decide): Wake gate schickt die Weck-Anfrage an den Wait-Knoten des Gates. Die Adresse wird auf 127.0.0.1 umgeschrieben (der Server erreicht sich über seine öffentliche Adresse nicht überall) und bekommt den Suffix der Stufe. Antwort 409 = das Gate wartet noch nicht: nach einer Sekunde erneut, höchstens achtmal. Jeder andere Ausgang endet hier. Die Anfrage trägt keine Entscheidung, das Gate liest sie aus agent.hitl_cards; geht die Anfrage verloren, liest es sie an der Wartegrenze. TEXT (action text, Knopf Als Text zeigen): alle Teile der Text-Fassung, am letzten dieselben Entscheidungs-Knöpfe. Remember message merkt die Nachricht an der Karte, damit nach dem Tipp auch dort die Knöpfe verschwinden. Entscheidet nichts.",
+        "content": "## Ablauf\n**Folge eines Tipps auf eine Bestätigungs-Karte**\n\nDer Orchestrator ruft diesen Baustein nach der Quittung (Hitl route?) und wartet nicht auf ihn. Die Wahl hat agent.fn_tap_hitl_card schon geprüft und vermerkt. WECKEN (action decide): Wake gate schickt die Weck-Anfrage an den Wait-Knoten des Gates. Die Adresse wird auf 127.0.0.1 umgeschrieben (der Server erreicht sich über seine öffentliche Adresse nicht überall) und bekommt den Suffix der Stufe. Antwort 409 = das Gate wartet noch nicht: nach einer Sekunde erneut, höchstens achtmal. Jeder andere Ausgang endet hier. Die Anfrage trägt keine Entscheidung, das Gate liest sie aus agent.hitl_cards; geht die Anfrage verloren, liest es sie an der Wartegrenze. TEXT (action text, Knopf Als Text zeigen): core.sub_hitl_send schickt die Text-Fassung aus der Karten-Zeile mit denselben Entscheidungs-Knöpfen. Entscheidet nichts.",
         "height": 340,
         "width": 620,
         "color": 4
@@ -445,7 +203,7 @@
         [
           {
             "index": 0,
-            "node": "Split card text",
+            "node": "Send text version",
             "type": "main"
           }
         ],
@@ -487,65 +245,6 @@
           {
             "index": 0,
             "node": "Wake gate",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Split card text": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Buttons",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Buttons": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Send text part",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Send text (two buttons)",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Send text (three buttons)",
-            "type": "main"
-          }
-        ],
-        []
-      ]
-    },
-    "Send text (two buttons)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Remember message",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Send text (three buttons)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Remember message",
             "type": "main"
           }
         ]

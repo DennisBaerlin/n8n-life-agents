@@ -4,20 +4,29 @@
 # Datenbank vermerkten Wahl schreiben; ein eigener Warte-Knoten daneben umginge Empfaenger, ersten Tipp und Ablauf.
 #   Get-HitlCardViolation        je gebautem Workflow: (a) kein sendAndWait ausser -Allow; (b) jeder Wait mit resume webhook/form hat
 #                                Wartegrenze und einen im Workflow einmaligen webhookSuffix (n8n prueft sein Token je Ausfuehrung, nicht je
-#                                Stufe), auf jedem Weg davor fn_open_hitl_card und direkt dahinter nur fn_close_hitl_card.
+#                                Stufe), auf jedem Weg davor fn_open_hitl_card und direkt dahinter nur fn_close_hitl_card;
+#                                (d) core.sub_hitl_send (-SendId) rufen nur das Gate und core.sub_hitl_tap, nie ein Agent.
 #   Get-HitlCardDeadAllow        Ausnahmen, die kein sendAndWait mehr decken.
 #   Get-HitlCardSourceViolation  Build-Quellen (Pfad -> Text): SQL-Aufruf von fn_open_hitl_card und resume = 'webhook' nur in hitl.ps1;
 #                                Kommentare zaehlen nicht. fn_close_hitl_card ist frei, Schliessen gibt nie etwas frei.
 . (Join-Path $PSScriptRoot 'workflow_lint_node_refs.ps1')   # Get-WorkflowReverseEdges
 
 $script:HitlCardHome = 'scripts/build/lib/hitl.ps1'
+$script:HitlSendCallers = @('agent.tool_human_approval', 'core.sub_hitl_tap')
 
 function Get-HitlCardViolation {
-    param([Parameter(Mandatory)]$Workflow, [string[]]$Allow = @())
+    param([Parameter(Mandatory)]$Workflow, [string[]]$Allow = @(), [string]$SendId = '')
     $nodes = @($Workflow.nodes)
     $calls = { param($name, $fn) @($nodes | Where-Object { $_.name -eq $name -and "$($_.parameters.query)" -match "\bagent\.$fn\s*\(" }).Count -gt 0 }
     if ($Allow -notcontains "$($Workflow.name)") {
         foreach ($n in $nodes) { if ("$($n.parameters.operation)" -eq 'sendAndWait') { "$($Workflow.name) :: $($n.name): sendAndWait statt New-HitlCardWait" } }
+    }
+    foreach ($n in $nodes) {
+        $wid = $n.parameters.workflowId
+        $target = if ($wid -is [string]) { $wid } else { [string]$wid.value }
+        if ("$($wid.cachedResultName)" -ne 'core.sub_hitl_send' -and -not ($SendId -and $target -eq $SendId)) { continue }
+        if ($n.type -ne 'n8n-nodes-base.executeWorkflow') { "$($Workflow.name) :: $($n.name): core.sub_hitl_send ist kein Agenten-Werkzeug" }
+        elseif ($script:HitlSendCallers -notcontains "$($Workflow.name)") { "$($Workflow.name) :: $($n.name): core.sub_hitl_send rufen nur $($script:HitlSendCallers -join ' und ')" }
     }
     $waits = @($nodes | Where-Object { $_.type -eq 'n8n-nodes-base.wait' -and "$($_.parameters.resume)" -in @('webhook', 'form') })
     if (-not $waits.Count) { return }

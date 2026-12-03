@@ -53,6 +53,15 @@ Assert-Case 'nichts dahinter ist rot' (Get-HitlCardViolation (New-Wf 'x.e' @($st
 Assert-Case 'Zeit-Wait (Build-WaitSeconds) ist frei' (Get-HitlCardViolation (New-Wf 'x.f' @($start, @{ name = 'Pace'; type = 'n8n-nodes-base.wait'; parameters = @{ amount = 1.2; unit = 'seconds' } }) @('Start>Pace')) @()) ''
 Assert-Case 'Schliessen allein (core.sub_error_notify) ist gruen' (Get-HitlCardViolation (New-Wf 'core.sub_error_notify' @($start, (New-Pg 'Close cards' 'fn_close_hitl_card')) @('Start>Close cards')) @()) ''
 
+Write-Host 'Aufrufer von core.sub_hitl_send (d):'
+$callSend = @{ name = 'Send card'; type = 'n8n-nodes-base.executeWorkflow'; parameters = @{ workflowId = @{ value = 'SENDID0123456789'; cachedResultName = 'core.sub_hitl_send' } } }
+$callById = @{ name = 'Send card'; type = 'n8n-nodes-base.executeWorkflow'; parameters = @{ workflowId = @{ value = 'SENDID0123456789' } } }
+$asTool = @{ name = 'tool_x'; type = '@n8n/n8n-nodes-langchain.toolWorkflow'; parameters = @{ workflowId = @{ value = 'SENDID0123456789' } } }
+foreach ($ok in 'agent.tool_human_approval', 'core.sub_hitl_tap') { Assert-Case "$ok darf senden" (Get-HitlCardViolation (New-Wf $ok @($start, $callSend) @('Start>Send card')) @() 'SENDID0123456789') '' }
+Assert-Case 'fremder Aufrufer ist rot' (Get-HitlCardViolation (New-Wf 'x.other' @($start, $callSend) @('Start>Send card')) @() 'SENDID0123456789') 'x\.other.*core\.sub_hitl_send'
+Assert-Case 'fremder Aufrufer nur ueber die id ist rot' (Get-HitlCardViolation (New-Wf 'x.other' @($start, $callById) @('Start>Send card')) @() 'SENDID0123456789') 'core\.sub_hitl_send'
+Assert-Case 'als Agenten-Werkzeug auch im Gate rot' (Get-HitlCardViolation (New-Wf 'agent.tool_human_approval' @($asTool) @()) @() 'SENDID0123456789') 'Agenten-Werkzeug'
+
 Write-Host 'Build-Quellen (c):'
 $open = '$q = "=SELECT agent.fn_open_hitl_card(`$1::jsonb) AS r;"'
 Assert-Case 'Karten-Zeile ausserhalb von hitl.ps1 ist rot' (Get-HitlCardSourceViolation @{ 'fremd/y.ps1' = $open }) 'y\.ps1.*fn_open_hitl_card'

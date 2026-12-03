@@ -768,7 +768,7 @@
 ## agent.fn_close_hitl_card
 - `agent.fn_close_hitl_card(p jsonb) -> jsonb`
 - jsonb-Keys: execution_id, token
-- agent.fn_close_hitl_card(p) — Karte des HITL-Gates schliessen; die einzige Stelle, aus der das Gate seine Entscheidung liest {token}: schliesst atomar und liefert die Wahl genau einmal. Ohne vermerkte Wahl (Ablauf, gefaelschte Weck-Anfrage) ist das Ergebnis expired; ein zweites Schliessen liefert immer expired (eine Bestaetigung, ein Write). Ein Tipp danach findet keine offene Karte mehr. {execution_id}: schliesst alle Karten einer gescheiterten Ausfuehrung (core.sub_error_notify) und gibt nie etwas frei. Rueckgabe {token}: {ok:true, choice, outcome: approved|adjust|declined|expired, messages (zum Markieren, agent.fn_set_hitl_card_message)}; {execution_id}: {ok:true, closed (Anzahl)}. Seiteneffekt: UPDATE agent.hitl_cards. SECURITY DEFINER. Tests: tests/db/core/test_fn_hitl_card.sql
+- agent.fn_close_hitl_card(p) — Karte des HITL-Gates schliessen; die einzige Stelle, aus der das Gate seine Entscheidung liest {token}: schliesst atomar und liefert die Wahl genau einmal. Ohne vermerkte Wahl (Ablauf, gefaelschte Weck-Anfrage) ist das Ergebnis expired; ein zweites Schliessen liefert immer expired (eine Bestaetigung, ein Write). Ein Tipp danach findet keine offene Karte mehr. {execution_id}: schliesst alle Karten einer gescheiterten Ausfuehrung (core.sub_error_notify) und gibt nie etwas frei. Rueckgabe {token}: {ok:true, choice, outcome: approved|adjust|declined|expired, messages (zum Markieren, agent.fn_set_hitl_card_message)}; {execution_id}: {ok:true, closed (Anzahl)}. Seiteneffekt: UPDATE agent.hitl_cards; der Karten-Inhalt wird dabei geleert (nach dem Schliessen braucht ihn niemand mehr). SECURITY DEFINER. Tests: tests/db/core/test_fn_hitl_card.sql
 
 ## finance.fn_close_insurance (ATOMIC WRITE)
 - `finance.fn_close_insurance(p jsonb) -> jsonb`
@@ -1231,6 +1231,7 @@
 
 ## agent.fn_get_hitl_card_choice
 - `agent.fn_get_hitl_card_choice(p jsonb) -> jsonb`
+- `agent.fn_get_hitl_card_message(p jsonb) -> jsonb`
 - jsonb-Keys: token
 - agent.fn_get_hitl_card_choice(p) — vermerkte Wahl einer Karte lesen (READ, schliesst nichts) Das Gate fragt sie nach dem Senden und vor dem Wait-Knoten: Wer schon getippt hat, soll nicht bis zur Wartegrenze warten. Geschrieben wird nie auf diese Antwort hin, nur nach agent.fn_close_hitl_card. Eingabe p: {token}. Rueckgabe {status, choice} (beide null bei unbekanntem Token). STABLE, SECURITY DEFINER. Tests: tests/db/core/test_fn_hitl_card.sql
 
@@ -2133,8 +2134,8 @@
 
 ## agent.fn_open_hitl_card
 - `agent.fn_open_hitl_card(p jsonb) -> jsonb`
-- jsonb-Keys: approver_uid, buttons, card_chat_id, card_parts, choices, execution_id, origin_chat_id, resume_url, stage, ttl_minutes
-- agent.fn_open_hitl_card(p) — Karte des HITL-Gates anlegen (vor dem Senden) Legt die Zeile in agent.hitl_cards an und vergibt das Token fuer callback_data hitl:<token>:<wahl>. Raeumt vorher Zeilen weg, deren Ablauf laenger als cards.confirm_keep_days her ist. Ohne Zeile sendet das Gate nicht (kein onError am Knoten). Eingabe p: {execution_id, stage (owner|member|co|info|self), approver_uid, origin_chat_id, card_chat_id, choices (a|e|d|t), ttl_minutes (= Wartegrenze des Wait-Knotens), resume_url (ausser info), card_parts?, buttons?}. Rueckgabe {ok:true, token, expires_at}. Fehlende Pflichtfelder = Bau-Fehler des Aufrufers -> RAISE, verbotene Formen weisen die CHECKs der Tabelle ab. Seiteneffekt: INSERT und DELETE agent.hitl_cards. SECURITY DEFINER. Tests: tests/db/core/test_fn_hitl_card.sql
+- jsonb-Keys: approver_uid, buttons, caption, card_chat_id, card_parts, choices, execution_id, lang, origin_chat_id, picture, resume_url, stage, ttl_minutes
+- agent.fn_open_hitl_card(p) — Karte des HITL-Gates anlegen (vor dem Senden) Legt die Zeile in agent.hitl_cards an und vergibt das Token fuer callback_data hitl:<token>:<wahl>. Raeumt vorher Zeilen weg, deren Ablauf laenger als cards.confirm_keep_days her ist. Ohne Zeile sendet das Gate nicht (kein onError am Knoten). Eingabe p: {execution_id, stage (owner|member|co|info|self), approver_uid, origin_chat_id, card_chat_id, choices (a|e|d|t), ttl_minutes (= Wartegrenze des Wait-Knotens), resume_url (ausser info), card_parts?, buttons?, caption?, lang?, picture? (Kandidaten, ohne = Text-Fassung)}. Rueckgabe {ok:true, token, expires_at}. Fehlende Pflichtfelder = Bau-Fehler des Aufrufers -> RAISE, verbotene Formen weisen die CHECKs der Tabelle ab. Seiteneffekt: INSERT und DELETE agent.hitl_cards. SECURITY DEFINER. Tests: tests/db/core/test_fn_hitl_card.sql
 
 ## finance.fn_opening_balance_reason (READ HELPER) -- liegt eine Bewegung im Startbetrag eines Kontos?
 - `finance.fn_opening_balance_reason(p_account_id int, p_date date) -> text`
@@ -3068,7 +3069,7 @@
 ## agent.fn_set_hitl_card_message
 - `agent.fn_set_hitl_card_message(p jsonb) -> jsonb`
 - jsonb-Keys: messages, token
-- agent.fn_set_hitl_card_message(p) — Telegram-Nachrichten einer Karte merken (nach dem Senden) Haengt sie an agent.hitl_cards.messages an: Bild und spaetere Text-Fassung verlieren so nach dem Tipp beide ihre Knoepfe. Eingabe p: {token, messages: [{id, kind (photo|text), text (Bildunterschrift bzw. letzter Teil)}]}, nur Nachrichten mit Knoepfen. Rueckgabe {ok:true, updated (false bei unbekanntem Token)}. Seiteneffekt: UPDATE agent.hitl_cards. SECURITY DEFINER. Tests: tests/db/core/test_fn_hitl_card.sql
+- agent.fn_set_hitl_card_message(p) — Telegram-Nachrichten einer Karte merken (nach dem Senden) Haengt sie an agent.hitl_cards.messages an: Bild und spaetere Text-Fassung verlieren so nach dem Tipp beide ihre Knoepfe. Eingabe p: {token, messages: [{id, kind (photo|text), text (Bildunterschrift bzw. letzter Teil)}]}, nur Nachrichten mit Knoepfen. Rueckgabe {ok:true, updated (false bei unbekannter oder geschlossener Karte)}. Seiteneffekt: UPDATE agent.hitl_cards. SECURITY DEFINER. Tests: tests/db/core/test_fn_hitl_card.sql
 
 ## agent.fn_set_hitl_pending_approved (ATOMIC WRITE — Karte endgueltig bestaetigt)
 - `agent.fn_set_hitl_pending_approved(p jsonb) -> jsonb`
@@ -3367,7 +3368,7 @@
 ## agent.fn_tap_hitl_card
 - `agent.fn_tap_hitl_card(p jsonb) -> jsonb`
 - jsonb-Keys: chat_id, chat_type, data, lang, person_id
-- agent.fn_tap_hitl_card(p) — Registry-Handler des Callback-Prefix 'hitl' (member_permeable): Tipp auf eine Karte des HITL-Gates callback_data hitl:<token>:<wahl>. Prueft Privatchat, Empfaenger, Stand, Ablauf und ob der Knopf zur Karte gehoert; vermerkt dann atomar die Wahl (nur der erste Tipp). Der Dispatcher hat den Absender schon neu aufgeloest; im Privatchat ist chat_id die Person. Eingabe p: {data, chat_id, chat_type}. Rueckgabe: Entscheidung {ok:true, route:'hitl', action:'decide', choice, stage, resume_url} | Als Text zeigen {ok:true, route:'hitl', action:'text', token, card_chat_id, card_parts, buttons} (vermerkt nichts) | {ok:false, reason, toast}; reasons not_private_chat, not_yours, expired (auch unbekanntes Token und abgelaufene Wartegrenze), already_decided, unknown_choice. Nie RAISE. resume_url ist kein Schutz: geschrieben wird nur mit der hier vermerkten Wahl. Seiteneffekt: UPDATE agent.hitl_cards. SECURITY DEFINER. Tests: tests/db/core/test_fn_hitl_card.sql
+- agent.fn_tap_hitl_card(p) — Registry-Handler des Callback-Prefix 'hitl' (member_permeable): Tipp auf eine Karte des HITL-Gates callback_data hitl:<token>:<wahl>. Prueft Privatchat, Empfaenger, Stand, Ablauf und ob der Knopf zur Karte gehoert; vermerkt dann atomar die Wahl (nur der erste Tipp). Der Dispatcher hat den Absender schon neu aufgeloest; im Privatchat ist chat_id die Person. Eingabe p: {data, chat_id, chat_type}. Rueckgabe: Entscheidung {ok:true, route:'hitl', action:'decide', choice, stage, resume_url} | Als Text zeigen {ok:true, route:'hitl', action:'text', token} (vermerkt nichts; die Texte liest core.sub_hitl_send aus der Zeile) | {ok:false, reason, toast}; reasons not_private_chat, not_yours, expired (auch unbekanntes Token und abgelaufene Wartegrenze), already_decided, unknown_choice. Nie RAISE. resume_url ist kein Schutz: geschrieben wird nur mit der hier vermerkten Wahl. Seiteneffekt: UPDATE agent.hitl_cards. SECURITY DEFINER. Tests: tests/db/core/test_fn_hitl_card.sql
 
 ## core.fn_tap_line
 - `core.fn_tap_line(p jsonb) -> jsonb`

@@ -6,7 +6,8 @@
 --   geaendert) -> gelernte Kontonummer -> Abweichung vor dem Zeitraum als Abgleich am Schnitt-Tag -> je Treffer die
 --   bestehende Buch-fn mit Ist-Betrag und Ist-Datum (Dauerauftrag/Transfer/Kredit ueber fn_book_recurring_occurrence,
 --   Sparplan ueber fn_book_savings_plan_execution mit geschaetzten Stueck -> shares_estimated, Zins ueber
---   fn_book_interest_occurrence) -> Schluessel lernen -> Plan-Anpassungen (fn_adjust_recurring_amount) -> schon
+--   fn_book_interest_occurrence, generische Zinseinnahme kind interest_income ueber fn_book_transaction category interest
+--   ohne interest_period_end) -> Schluessel lernen -> Plan-Anpassungen (fn_adjust_recurring_amount) -> schon
 --   gebuchte Zahlungen mit Buchungsdatum nach period_end aufs Zeilendatum verschieben (redated_count) -> Abgleich auf
 --   den Endsaldo am period_end (bucht den Rest als eine Abgleichsbuchung und ueberspringt die fehlenden Vorkommen) ->
 --   Aggregat in finance.bank_statements, Herkunft bank_statement_id an jeder hier entstandenen Buchung.
@@ -160,6 +161,11 @@ BEGIN
                 v_r := finance.fn_book_interest_occurrence(jsonb_build_object('account_id', v_acct,
                            'value_date', v_m->>'line_date', 'period_end', v_m->>'interest_period_end',
                            'amount', (v_m->>'amount')::numeric));
+            ELSIF v_m->>'kind' = 'interest_income' THEN
+                v_r := finance.fn_book_transaction(jsonb_build_object('account_id', v_acct,
+                           'amount', (v_m->>'amount')::numeric, 'direction', 'inflow', 'category', 'interest',
+                           'transaction_date', v_m->>'line_date', 'description', 'Zinsen laut Auszug'));
+                v_r := v_r || jsonb_build_object('transaction_id', v_r->'tx_id');
             ELSIF v_m->>'kind' = 'transfer' THEN
                 -- Ad-hoc-Transfer (Stufe T): Abgang = dieses Konto ist Quelle. Unterwegs (partner_date): gebucht am Tag
                 -- nach dem Abgleich des Gegenkontos, danach das Bein DIESES Kontos aufs Zeilendatum

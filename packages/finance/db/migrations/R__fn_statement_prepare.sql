@@ -18,9 +18,9 @@
 --        sonst pending = Rest), Kredit -> fn_get_loan_payment_split muss ok sein, Transfer -> Gegenkonto darf am
 --        Zeilendatum nicht abgeglichen sein (sonst blocked = Rest), Plan-Anpassung nur fuer einfache Dauerauftraege
 --        und Beitraege von Versicherung/Vorsorge (ohne Kredit/Sparplan/Sparziel, nicht aus Stufe C, nur am Kopf der
---        Kette = keine geplante kuenftige Aenderung) beim 2. gleichen Ist-Betrag (eff_from = Faelligkeit+1); die
---        Kartenzeile nennt bisher -> neu.
---        Plan-Anpassung hoechstens einmal je Kette (spaeteste Faelligkeit; Vorgaenger auch aus diesem Auszug).
+--        Kette = keine geplante kuenftige Aenderung) beim 2. gleichen Ist-Betrag (eff_from = Faelligkeit+1), hoechstens
+--        einmal je Kette (spaeteste Faelligkeit; Vorgaenger auch aus diesem Auszug); die Kartenzeile nennt bisher -> neu.
+--        Zins mit anderem Betrag (matched.interest_deviation) steht unter "Anderer Betrag als geplant".
 --     4. missing = alle offenen Vorkommen mit Faelligkeit <= period_end-10 ohne Zeile = exakt das, was der Abgleich
 --        ueberspringt (auch vor dem Zeitraum oder aus einer Luecke; juengere bleiben offen — eine Abbuchung am 30. kann
 --        am 2. kommen). Teil des fingerprint. never_seen:true (nur dann gesetzt) = erstes Fehlen eines Auftrags, den der
@@ -1185,7 +1185,7 @@ BEGIN
                          THEN core.fn_ui_tpl('finance.tpl.statement_matched_row_new', jsonb_build_object('name', m->>'name',
                                   'amount', core.fn_ui_money((m->>'amount')::numeric, v_acct.currency),
                                   'date', core.fn_ui_date((m->>'line_date')::date)))
-                         ELSE core.fn_ui_tpl('finance.tpl.statement_matched_row', jsonb_build_object('name', COALESCE(m->>'label', m->>'name'),
+                         ELSE core.fn_ui_tpl('finance.tpl.statement_matched_row', jsonb_build_object('name', CASE WHEN m->>'kind' LIKE 'interest%' THEN core.fn_ui_tpl('finance.label.interest') ELSE to_jsonb(COALESCE(m->>'label', m->>'name')) END,
                                   'amount', core.fn_ui_money((m->>'amount')::numeric, v_acct.currency),
                                   'date', core.fn_ui_date((m->>'line_date')::date))) END)
                   ORDER BY (m->>'line_date')::date, m->>'name') FROM jsonb_array_elements(v_to_book) m);
@@ -1194,7 +1194,7 @@ BEGIN
                WHERE m->>'kind' <> 'savings_plan' AND abs((m->>'amount')::numeric - (m->>'expected')::numeric) > 0.005) THEN
         v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'heading', 'label', 'finance.label.statement_changed'))
             || (SELECT jsonb_agg(jsonb_build_object('kind', 'raw', 'value',
-                    core.fn_ui_tpl('finance.tpl.statement_changed_row', jsonb_build_object('name', m->>'name',
+                    core.fn_ui_tpl('finance.tpl.statement_changed_row', jsonb_build_object('name', CASE WHEN m->>'kind' = 'interest' THEN core.fn_ui_tpl('finance.label.interest') ELSE to_jsonb(m->>'name') END,
                         'amount', core.fn_ui_money(abs((m->>'amount')::numeric), v_acct.currency),
                         'planned', core.fn_ui_money(abs((m->>'expected')::numeric), v_acct.currency)))) ORDER BY m->>'name')
                 FROM jsonb_array_elements(v_to_book) m

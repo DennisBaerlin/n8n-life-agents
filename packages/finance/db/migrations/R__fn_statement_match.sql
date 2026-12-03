@@ -7,8 +7,10 @@
 --   Kandidaten:
 --     * offene Dauerauftrags-Vorkommen dieses Kontos als Quelle (Soll-Betrag fn_recurring_occurrence_amount) oder als
 --       Transfer-Ziel (+|amount|, nur gleiche Waehrung), Faelligkeit in [p_cut-10, p_period_end+5];
---     * offene Zins-Vorkommen dieses Kontos (Soll fn_interest_amount_due), nur Zeilen mit "zins" im Text; Stufe B mit
---       Zeile 5 Tage vor bis 10 Tage nach value_date und Betrag Soll +-5 % (mind. 0,10);
+--     * offene Zins-Vorkommen dieses Kontos (Soll fn_interest_amount_due); Stufe B mit Zeile 5 Tage vor bis 10 Tage nach
+--       value_date: Zinszeile der Bank (kind interest) mit jedem Betrag (die Bank ist die Wahrheit, gebucht wird ihr
+--       Betrag, expected bleibt das Soll), gedruckte Zeile (kind NULL) nur mit "zins" im Text und Betrag Soll +-5 %
+--       (mind. 0,10);
 --     * Stufe 0: schon gebuchte Dauerauftrags-/Zinsbuchungen dieses Kontos im Zeitraum (z. B. das Gegenbein aus dem
 --       Auszug des Partnerkontos oder eine manuell bestaetigte Abbuchung) und von Hand gebuchte Einzelbuchungen
 --       — werden nicht erneut gebucht.
@@ -25,6 +27,10 @@
 --     B = Betrag + Datum: Zeile 5 Tage vor bis 10 Tage nach der Faelligkeit; Betrag exakt (+-0,005) oder, wenn ein
 --         Namens-Token des Dauerauftrags (>= 4 Zeichen) im Zeilentext steht, +-5 % (mind. 2,00). Verspaetete Abbuchung: 11-14 Tage
 --         nur mit exaktem Betrag und Namens-Token, nur Rhythmus month/year ohne feste Monatstage (kuerzere Rhythmen schloessen sonst ein altes Vorkommen).
+--     I = Zinszeile der Bank (kind interest, Eingang) ohne Zins-Termin im Stufe-B-Fenster (kein offenes Vorkommen, keine
+--         gebuchte Scheduler-Zinsbuchung: die zaehlte sonst doppelt) -> generische Zinseinnahme (kind interest_income,
+--         expected = Betrag; apply bucht category interest ohne interest_period_end). Schon gebuchter gleicher Betrag
+--         (Stufe 0) und Handbuchung gehen vor.
 --     C = Einnahme ueber 150 % des Solls mit Schluessel (Gehalt plus Sonderzahlung in einer Ueberweisung): Einnahme-
 --         Vorkommen ohne Transfer, Gegen-IBAN als Schluessel, Faelligkeit +-10 Tage und bis period_end, nur fuer die
 --         nach Monatswert groesste Einnahme-Kette dieses Kontos mit dieser Gegen-IBAN (je Kette das am Zeilendatum aktive
@@ -37,7 +43,7 @@
 --   jeder Kandidat hoechstens einmal (Muster YNAB/Actual: gleiche Betraege am selben Tag werden so stabil verteilt).
 --   Bank-Export-Datei: Zeilen mit kind (fn_bank_export_normalize) treffen nur passende Kandidaten: buy nur einen
 --   Sparplan bzw. gebuchten Kauf derselben Position (ISIN, Krypto per Symbol), cash/fee nie einen Sparplan oder Kauf,
---   interest den Zins ohne Textsuche, sell/dividend/reward/tax/corporate/unknown nichts (die Prepare behandelt sie selbst).
+--   interest den Zins ohne Textsuche und Betrags-Toleranz (sonst Stufe I), sell/dividend/reward/tax/corporate/unknown nichts (die Prepare behandelt sie selbst).
 --   Gedruckter Auszug = kind NULL = keine kind-Filter.
 --   Bank-Import-Modul (Transfers zwischen eigenen Konten, beide Import-Reihenfolgen):
 --     0 (Gruppe, ckey 'g:') = schon gebuchter Ad-hoc-Transfer dieses Kontos (von Hand oder aus dem Auszug des
@@ -52,9 +58,10 @@
 --         gedrucktem Endstand) trifft nie etwas: die Prepare bucht sie als je eine Summe.
 --   Lernen: ein Treffer eines Nicht-Transfer-Dauerauftrags schlaegt die Schluessel der Zeile vor, die die Kette noch
 --   nicht hat (learn_mandate / learn_iban; gespeichert erst beim Buchen).
---   RUECKGABE: {matched:[{line_idx, stage, kind (recurring|interest|booked|transfer), recurring_payment_id, due_date,
+--   RUECKGABE: {matched:[{line_idx, stage, kind (recurring|interest|interest_income|booked|transfer), recurring_payment_id, due_date,
 --   interest_period_end, transaction_id, group_id ('g:'-Treffer), other_account_id (Stufe T), tx_date, line_date, amount,
---   expected, name, side, learn_mandate, learn_iban, label (nur Stufe T: Anzeigename des Gegenkontos)}],
+--   expected, name, side, learn_mandate, learn_iban, label (nur Stufe T: Anzeigename des Gegenkontos), interest_deviation
+--   (nur kind interest: amount - expected, gebucht wird amount)}],
 --   unmatched:[line_idx], unmatched_out, unmatched_in}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_match(p_account_id int, p_cut date, p_period_end date, p_lines jsonb)
@@ -103,6 +110,21 @@ BEGIN
         WHERE r.account_id = p_account_id
            OR (r.target_account_id = p_account_id
                AND (SELECT a.currency FROM finance.accounts a WHERE a.id = r.account_id) = v_ccy)
+    ),
+    iwin AS (
+        -- Zins-Termine im Fenster einer Zinszeile (5 Tage vor bis 10 Tage nach dem Termin): offene Vorkommen (value_date)
+        -- und schon gebuchte Scheduler-Zinsen (Buchungsdatum). Ein gebuchter Termin sperrt Stufe I: sonst zaehlte ein
+        -- vor der Bank gebuchter Zins doppelt.
+        SELECT l.idx, c.src, c.pe, c.vd
+        FROM lines l
+        JOIN (SELECT 'open'::text AS src, i.period_end AS pe, i.value_date AS vd
+              FROM finance.fn_interest_due_open(p_period_end + 5) i WHERE i.account_id = p_account_id
+              UNION ALL
+              SELECT 'booked', t.interest_period_end, t.transaction_date
+              FROM finance.transactions t
+              WHERE t.account_id = p_account_id AND t.category = 'interest' AND t.interest_period_end IS NOT NULL) c
+          ON (l.d - c.vd) BETWEEN -5 AND 10
+        WHERE l.amt > 0 AND (l.kind = 'interest' OR (l.kind IS NULL AND l.txt LIKE '%zins%'))
     ),
     pairs AS (
         -- Stufe 0: schon gebuchte Dauerauftrags-/Zinsbuchung dieses Kontos
@@ -193,16 +215,24 @@ BEGIN
                OR (l.kind = 'buy' AND o.is_plan AND (o.sp_isin = l.isin OR (o.sp_isin IS NULL AND l.isin IS NULL AND o.sp_symbol = l.symbol)))
                OR (l.kind IN ('cash', 'fee') AND NOT o.is_plan))
         UNION ALL
-        -- Zins-Vorkommen (Stufe B, nur Zeilen mit "zins")
-        SELECT l.idx, 'B'::text, 'interest', 'i:' || i.period_end, NULL::int, NULL::date, i.period_end, NULL::int, l.d, l.amt,
-               finance.fn_interest_amount_due(p_account_id, i.period_end), 'interest', NULL, abs(l.d - i.value_date),
+        -- Zins-Vorkommen (Stufe B): die Bank-Kennzeichnung (kind interest) reicht, der Betrag ist der der Bank (die
+        -- Prepare nennt die Abweichung); gedruckter Auszug nur mit "zins" im Text und Betrag Soll +-5 % (mind. 0,10)
+        SELECT w.idx, 'B'::text, 'interest', 'i:' || w.pe, NULL::int, NULL::date, w.pe, NULL::int, l.d, l.amt,
+               finance.fn_interest_amount_due(p_account_id, w.pe), 'interest', NULL, abs(l.d - w.vd),
                NULL, NULL, NULL::date, NULL::uuid, NULL::int
+        FROM iwin w
+        JOIN lines l ON l.idx = w.idx
+        WHERE w.src = 'open'
+          AND (l.kind = 'interest'
+               OR abs(l.amt - finance.fn_interest_amount_due(p_account_id, w.pe))
+                  <= GREATEST(finance.fn_interest_amount_due(p_account_id, w.pe) * 0.05, 0.10))
+        UNION ALL
+        -- Stufe I: Zinszeile der Bank ohne Zins-Termin im Fenster -> generische Zinseinnahme (interest_period_end NULL)
+        SELECT l.idx, 'I'::text, 'interest_income', 'n:' || l.idx, NULL::int, NULL::date, NULL::date, NULL::int, l.d, l.amt,
+               l.amt, 'interest', NULL, 0, NULL, NULL, NULL::date, NULL::uuid, NULL::int
         FROM lines l
-        JOIN finance.fn_interest_due_open(p_period_end + 5) i ON i.account_id = p_account_id
-        WHERE l.amt > 0 AND (l.kind = 'interest' OR (l.kind IS NULL AND l.txt LIKE '%zins%'))
-          AND (l.d - i.value_date) BETWEEN -5 AND 10
-          AND abs(l.amt - finance.fn_interest_amount_due(p_account_id, i.period_end))
-              <= GREATEST(finance.fn_interest_amount_due(p_account_id, i.period_end) * 0.05, 0.10)
+        WHERE l.kind = 'interest' AND l.amt > 0
+          AND NOT EXISTS (SELECT 1 FROM iwin w WHERE w.idx = l.idx)
         UNION ALL
         -- Stufe 0 (Gruppe): schon gebuchter Ad-hoc-Transfer (von Hand oder aus dem Auszug des Partnerkontos)
         SELECT l.idx, '0'::text, 'booked', 'g:' || g.group_id, NULL::int, NULL::date, NULL::date, g.tx_id, l.d, l.amt, g.amt,
@@ -265,6 +295,7 @@ BEGIN
                'transaction_id', p.tx_id, 'group_id', p.group_id, 'other_account_id', p.other_id,
                'tx_date', p.tx_date, 'line_date', p.d, 'amount', p.amt, 'expected', round(p.expected, 2),
                'name', p.name, 'side', p.side, 'learn_mandate', p.learn_mandate, 'learn_iban', p.learn_iban)
+               || CASE WHEN p.kind = 'interest' THEN jsonb_build_object('interest_deviation', p.amt - round(p.expected, 2)) ELSE '{}'::jsonb END
                || CASE WHEN p.stage = 'T'
                        THEN jsonb_build_object('label', (SELECT finance.fn_account_label(a.emoji, a.account_type, a.name)
                                                          FROM finance.accounts a WHERE a.id = p.other_id))

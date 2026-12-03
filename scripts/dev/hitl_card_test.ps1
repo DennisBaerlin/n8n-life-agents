@@ -91,6 +91,12 @@ function Invoke-RawWake([string]$Token, [string]$Suffix) {
     $r = Invoke-WebRequest -Uri "$N8nUrl$($x.AbsolutePath)/$Suffix$($x.Query)" -Method Post -Body '{"choice":"a","approved":true}' -ContentType 'application/json' -SkipHttpErrorCheck -TimeoutSec 15
     [int]$r.StatusCode
 }
+# Karte-offen-Sperre (agent.hitl_pending) nach einem gescheiterten Gate: es gab eine Zeile, und keine sperrt mehr. Auch die Gnadenfrist nach
+# dem Tipp endet dann sofort (core.sub_error_notify 'Clear card lock'), sonst wartete die Person umsonst.
+function Get-LockProblem([string]$Id) {
+    if ((Invoke-Sql "SELECT count(*) FROM agent.hitl_pending WHERE execution_id = '$Id';") -eq '0') { return 'keine Sperr-Zeile (Fall prueft nichts)' }
+    if (-not (Wait-Until { (Invoke-Sql "SELECT count(*) FROM agent.hitl_pending WHERE execution_id = '$Id' AND expires_at > now();") -eq '0' } 20)) { 'Karte-offen-Sperre bleibt nach dem Fehler' }
+}
 function Clear-Open {
     try { (Invoke-N8nGet "executions?workflowId=$gateWfId&status=waiting&limit=20").data | ForEach-Object { Stop-Exec $_.id } } catch { }
     Clear-HitlPending -Container $Container
@@ -206,6 +212,7 @@ $suite['hk14'] = @('owner_info: Info nicht zustellbar -> kein approved, Gate rot
     try { Invoke-Tap $m 'a'; $e = Wait-Gate $id -Status @('success', 'error', 'crashed') } finally { Set-Fail 'method=sendPhoto&off=1'; Set-Fail 'method=sendMessage&off=1' }
     if (-not $e -or $e.status -eq 'success') { "Gate Status '$($e.status)' trotz fehlender Info" }
     if (-not (Wait-Until { (Invoke-Sql "SELECT count(*) FROM agent.hitl_cards WHERE execution_id = '$id' AND status IN ('open', 'decided');") -eq '0' } 20)) { 'Karte bleibt offen' }
+    Get-LockProblem $id
 })
 $suite['hk15'] = @('Sende-Workflow stuerzt ab -> Gate rot, nichts gesendet, Karte zu', {
     Invoke-Sql 'ALTER FUNCTION agent.fn_get_hitl_card_message(jsonb) RENAME TO fn_get_hitl_card_message_off;' | Out-Null
@@ -213,6 +220,7 @@ $suite['hk15'] = @('Sende-Workflow stuerzt ab -> Gate rot, nichts gesendet, Kart
     if (-not $e -or $e.status -eq 'success') { "Gate Status '$($e.status)'" }
     if (@((Get-Sent 'sendPhoto') + (Get-Sent 'sendMessage') | Where-Object { $_.body.reply_markup -and ([string]$_.body.text + [string]$_.body.caption).Contains('hk15') }).Count) { 'Karte trotz Absturz gesendet' }
     if (-not (Wait-Until { (Invoke-Sql "SELECT count(*) FROM agent.hitl_cards WHERE execution_id = '$id' AND status IN ('open', 'decided');") -eq '0' } 20)) { 'Karte bleibt offen' }
+    Get-LockProblem $id
 })
 $suite['hk16'] = @('Text-Fassung mit Markdown-Zeichen geht durch', {
     Start-Card 'hk16' -Summary (New-Summary 'hk16' 'change' 'giro_konto_alt *neu* [x]'); $m = Wait-Card; if (-not $m) { return 'kein Foto' }

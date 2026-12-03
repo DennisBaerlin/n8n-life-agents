@@ -323,6 +323,10 @@ if ($bkBlock.Length -gt 0) {
 # --- Treiber-Bibliothek (scripts/dev/test_n8n_state.ps1): .env-Lesart, Ziel je Rolle, psql, Gateway, Attrappen-Logs, HITL -------
 . (Join-Path $repo 'scripts\dev\test_n8n_state.ps1')
 $utf8 = New-Object System.Text.UTF8Encoding($false)
+# Ein Karten-Tipp ist ein eigener Orchestrator-Lauf; er darf nie als Ergebnis des Falls gelten (sonst "tools=[]" je nach Zeitpunkt).
+$tapRun = [pscustomobject]@{ data = [pscustomobject]@{ resultData = [pscustomobject]@{ runData = [pscustomobject]@{ 'Trigger normalize' = 1; 'Run hitl tap' = 1 } } } }
+$mainRun = [pscustomobject]@{ data = [pscustomobject]@{ resultData = [pscustomobject]@{ runData = [pscustomobject]@{ 'Trigger normalize' = 1; 'Orchestrator agent' = 1 } } } }
+Assert-That ((Test-HitlTapExecution $tapRun) -and -not (Test-HitlTapExecution $mainRun) -and -not (Test-HitlTapExecution $null)) 'Wait-ExecResolvingGates: der Lauf eines Karten-Tipps zaehlt nicht als Ergebnis'
 $e = ConvertFrom-DotEnvLine 'TEST_TELEGRAM_BOT_TOKEN="123456:ABC-def"'
 Assert-That ($e.Name -eq 'TEST_TELEGRAM_BOT_TOKEN' -and $e.Value -eq '123456:ABC-def') '.env: doppelte Anfuehrungszeichen um den Wert fallen ab'
 $e = ConvertFrom-DotEnvLine "  KEY = 'a=b c' "

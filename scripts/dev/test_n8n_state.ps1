@@ -1179,6 +1179,13 @@ function Get-ResolvedCardDecision { if ($script:LastGateResult.approved -and $sc
 # Korrelation race-frei: globale monotone Exec-id (Gate-id > $AfterId) + vor dem Feuern geleertes
 # Mock-Log (Clear-MockTelegramRequests bzw. Clear-MockRequestLogs). Resolvte Gates werden getrackt (kein Doppel-Resume).
 # Liefert das Terminal-Execution-Detail (mit .data) oder $null (Timeout ohne Execution).
+# Test-HitlTapExecution -- der Lauf ist nur die Verarbeitung eines Karten-Tipps (Route hitl). Seit der Tipp ueber den Orchestrator-Eingang
+# laeuft, liegt er zwischen den Laeufen des Falls; die Listen-API blendet den danach weiterlaufenden Hauptlauf aus.
+function Test-HitlTapExecution($Exec) {
+    if ($null -eq $Exec) { return $false }
+    try { return [bool](@($Exec.data.resultData.runData.PSObject.Properties.Name) -contains 'Run hitl tap') } catch { return $false }
+}
+
 function Wait-ExecResolvingGates {
     param(
         [Parameter(Mandatory)][string]$WfId,
@@ -1194,10 +1201,11 @@ function Wait-ExecResolvingGates {
     $start = Get-Date
     $cand = $null
     $gateCheckedAt = [datetime]::MinValue
+    $tapRuns = @{}
     while ($true) {
         try {
             $list = (Invoke-RestMethod -Uri "$BridgeUrl/api/v1/executions?workflowId=$WfId&limit=20" -Headers $headers -Method Get).data
-            $cand = $list | Where-Object { [int]$_.id -gt $AfterId } | Sort-Object { [int]$_.id } | Select-Object -First 1
+            $cand = $list | Where-Object { [int]$_.id -gt $AfterId -and -not $tapRuns.ContainsKey([string]$_.id) } | Sort-Object { [int]$_.id } | Select-Object -First 1
         } catch { $cand = $null }
 
         # Jedes neu aufgetauchte Gate aufloesen (Schutz vor False-PASS: Gate-id muss > $AfterId sein,
@@ -1216,7 +1224,9 @@ function Wait-ExecResolvingGates {
         $script:LastGateResult = @{ count = $resumed.Count; approved = $Approve }
 
         if ($cand -and $cand.status -ne 'running' -and $cand.status -ne 'new' -and $cand.status -ne 'waiting') {
-            return Invoke-RestMethod -Uri "$BridgeUrl/api/v1/executions/$($cand.id)?includeData=true" -Headers $headers -Method Get
+            $done = Invoke-RestMethod -Uri "$BridgeUrl/api/v1/executions/$($cand.id)?includeData=true" -Headers $headers -Method Get
+            if (-not (Test-HitlTapExecution $done)) { return $done }
+            $tapRuns[[string]$cand.id] = $true; continue
         }
         if (((Get-Date) - $start).TotalSeconds -ge $TimeoutSec) {
             if ($cand) { return Invoke-RestMethod -Uri "$BridgeUrl/api/v1/executions/$($cand.id)?includeData=true" -Headers $headers -Method Get }

@@ -236,6 +236,8 @@ Assert-Case 'Stempel-Skript in Commit-Message frei' $false 'git commit -m "fix p
 Assert-Case '.local schreiben, $ anderswo frei' $false "Add-Content .local\BACKLOG.md `"`$note`""
 Assert-Case 'Umleitung nach .local mit $env frei' $false "`$env:DBTEST_CONTAINER = 'x'; .\scripts\db_test.ps1 > C:\r\.local\dbtest.log"
 Assert-Case 'Join-Path auf .local mit Variable gesperrt' $true "Copy-Item x.json (Join-Path .local `$d)"
+Assert-True 'Sperre ohne ausgeschriebenes Ziel nennt den Weg' ((Get-HookOutput "Copy-Item x.json (Join-Path .local `$d)") -match 'Ziel ausschreiben')
+Assert-True 'Sperre beim Stempel-Ordner selbst ohne diesen Hinweis' ((Get-HookOutput 'ls .local/privacy_review_stamps') -notmatch 'Ziel ausschreiben')
 Assert-Case 'Laien-Stempel-Skript frei'       $false '.\scripts\ui_text_review_stamp.ps1 -Ref HEAD'
 Assert-Case 'Stempel-Skript frei'             $false '.\scripts\privacy_review_stamp.ps1 -Ref HEAD'
 Assert-Case 'Stempel-Pruefung frei'           $false '.\scripts\privacy_outgoing.ps1 -Check'

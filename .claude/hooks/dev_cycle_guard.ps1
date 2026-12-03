@@ -52,7 +52,7 @@ $stampProbe = if (-not $j) { [string]$raw }
 $stampDirs = [ordered]@{ privacy_review_stamps = 'scripts/privacy_review_stamp.ps1'; ui_text_review_stamps = 'scripts/ui_text_review_stamp.ps1' }
 # Frei: die Skriptnamen (auch ohne Endung, etwa in einer Commit-Message), nicht aber stamps oder stamp mit Platzhalter.
 $stampFree = '(?:stamp(?:\.ps1|_test\.ps1|\b(?![s*?\[]))|hook_test\.ps1)'
-$stampDeny = { param($d) Out-Decision 'deny' "PRUEFSTEMPEL NUR UEBER SEIN SKRIPT: .local/$d schreibt nur $($stampDirs[$d]) nach der Pruefung; geprueft wird er mit scripts/privacy_outgoing.ps1 -Check. Den Ordner nicht per Shell oder Datei-Werkzeug anfassen, nicht umgehen." }
+$stampDeny = { param($d, $hint) Out-Decision 'deny' "PRUEFSTEMPEL NUR UEBER SEIN SKRIPT: .local/$d schreibt nur $($stampDirs[$d]) nach der Pruefung; geprueft wird er mit scripts/privacy_outgoing.ps1 -Check. Den Ordner nicht per Shell oder Datei-Werkzeug anfassen, nicht umgehen.$hint" }
 foreach ($d in $stampDirs.Keys) {
   $stem = ($d -split '_review_')[0] + '_review_'
   if ($stampProbe -match ('(?i)' + [regex]::Escape($stem) + '(?!' + $stampFree + ')')) { & $stampDeny $d }
@@ -64,7 +64,7 @@ $isFileTool = $j -and ([string]$j.tool_name -in @('Edit', 'Write', 'NotebookEdit
 if ($stampProbe -match '(?i)(\S*[*?\[$+`]\S*\.local[\\/]|\.local[\\/]\S*[*?\[$+`~])' -or $stampProbe -match '(?i)Join-Path[^;|\n]*\.local[^;|\n]*[$(+]') {
   $writes = $true
   if (-not $isFileTool) { try { . (Join-Path $PSScriptRoot 'lib\grant_window.ps1'); $writes = (Test-ShellWrite $stampProbe) -or ($stampProbe -match '>') } catch { } }
-  if ($writes) { & $stampDeny 'privacy_review_stamps' }
+  if ($writes) { & $stampDeny 'privacy_review_stamps' ' Meint der Befehl einen anderen Ordner unter .local: das Ziel ausschreiben (ohne Variable, Platzhalter oder Kurzname).' }
 }
 if (-not $j) { exit 0 }
 $lint = Join-Path $PSScriptRoot '..\..\scripts\privacy_lint.ps1'

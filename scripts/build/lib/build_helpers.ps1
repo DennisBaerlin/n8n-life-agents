@@ -317,7 +317,7 @@ function Build-Err {
 }
 
 # Return node (Set) — builds the success-JSON
-# $Assignments is an array of @(name, value, type) tuples; -Name fuer einen zweiten Erfolgs-Ausgang im selben Workflow
+# $Assignments is an array of @(name, value, type) tuples, one tuple per line (two on one line get nested, Save-WorkflowFile throws); -Name fuer einen zweiten Erfolgs-Ausgang im selben Workflow
 function Build-Return {
     param([int[]]$Pos, [array]$Assignments, [string]$Name = 'Return')
     $list = @($Assignments | ForEach-Object {

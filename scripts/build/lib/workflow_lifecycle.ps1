@@ -392,6 +392,17 @@ function Save-WorkflowFile {
         }
     }
 
+    # Set-Feld mit Listen-Namen (zwei Tupel auf einer Zeile, `,@(..) ,@(..)`): n8n setzt es still nicht, der Empfaenger sieht das Feld nie.
+    foreach ($n in @($Workflow.nodes)) {
+        $pr = if ($n -is [System.Collections.IDictionary]) { $n['parameters'] } else { $n.parameters }
+        foreach ($a in @($pr.assignments.assignments)) {
+            if ($null -ne $a -and ($a.name -isnot [string] -or -not $a.name)) {
+                $nn = if ($n -is [System.Collections.IDictionary]) { $n['name'] } else { $n.name }
+                throw "Save-WorkflowFile: '$Name' / Knoten '$nn' hat ein Set-Feld ohne Text als Namen — je Tupel eine eigene Zeile in Build-Set/Build-Return."
+            }
+        }
+    }
+
     # Build-Zeit-Metadaten ('_*'-Keys, z. B. '_manifest' der Capability-Discovery) werden nie
     # serialisiert — sie leben nur im Speicher fuer den Generator/Lint.
     if ($id) {

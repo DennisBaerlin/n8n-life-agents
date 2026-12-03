@@ -67,14 +67,25 @@ function Invoke-Tap($Msg, [string]$Choice, [string]$From = '') {
 }
 function Get-GateId { [string](Invoke-Sql "SELECT max(execution_id::bigint) FROM agent.hitl_cards WHERE execution_id ~ '^[0-9]+`$' AND execution_id::bigint > $($script:base);") }
 function Wait-Gate([string]$Id, [string[]]$Status = @('success', 'error', 'crashed')) { Wait-Until { $d = $null; try { $d = Get-ExecDetail $Id } catch { }; if ($d -and $d.status -in $Status) { $d } } }
-function Test-Waiting([string]$Id) { Start-Sleep -Seconds 3; $d = $null; try { $d = Get-ExecDetail $Id } catch { }; [bool]($d -and $d.status -eq 'waiting') }
+function Test-Waiting([string]$Id) {
+    Start-Sleep -Seconds 3; $d = $null; try { $d = Get-ExecDetail $Id } catch { }
+    if ($d -and $d.status -eq 'error') { Write-Host "    Gate $Id steht auf error$(Get-GateError $d)" -ForegroundColor Yellow }
+    [bool]($d -and $d.status -eq 'waiting')
+}
 function Get-Return($Exec) {
     foreach ($n in $Exec.data.resultData.runData.PSObject.Properties.Name) { if ($n -like 'Return*') { return $Exec.data.resultData.runData.$n[0].data.main[0][0].json } }
     $null
 }
+# Wo und woran ein Gate-Lauf gescheitert ist (Knoten + Meldung, keine Werte aus der Karte): sonst steht im Job-Log nur "error".
+function Get-GateError($Exec) {
+    $r = $Exec.data.resultData
+    if (-not $r) { return '' }
+    $msg = [string]$r.error.message; if ($msg.Length -gt 160) { $msg = $msg.Substring(0, 160) }
+    " [Knoten '$($r.lastNodeExecuted)', $msg]"
+}
 function Get-ReturnProblem([string]$Id, [string]$Want, [bool]$Approved) {
     $e = Wait-Gate $Id
-    if (-not $e -or $e.status -ne 'success') { return "Gate $Id Status '$($e.status)'" }
+    if (-not $e -or $e.status -ne 'success') { return "Gate $Id Status '$($e.status)'$(Get-GateError $e)" }
     $r = Get-Return $e
     if ($r.outcome -ne $Want -or $r.approved -ne $Approved) { return "Ergebnis approved=$($r.approved) outcome='$($r.outcome)', erwartet approved=$Approved outcome='$Want'" }
     $null
@@ -208,9 +219,11 @@ $suite['hk13'] = @('owner_info: Info an den Owner nur mit Als Text zeigen', {
 })
 $suite['hk14'] = @('owner_info: Info nicht zustellbar -> kein approved, Gate rot, Karten zu', {
     Start-Card 'hk14' $Member 'owner_info'; $m = Wait-Card; if (-not $m) { return 'keine Mitglieds-Karte' }
-    $id = Get-GateId; Set-Fail 'method=sendPhoto&code=400'; Set-Fail 'method=sendMessage&code=400'
+    $id = Get-GateId; if (-not (Wait-Gate $id @('waiting'))) { return "Gate wartet vor dem Tipp nicht$(Get-GateError (Get-ExecDetail $id))" }
+    Set-Fail 'method=sendPhoto&code=400'; Set-Fail 'method=sendMessage&code=400'
     try { Invoke-Tap $m 'a'; $e = Wait-Gate $id -Status @('success', 'error', 'crashed') } finally { Set-Fail 'method=sendPhoto&off=1'; Set-Fail 'method=sendMessage&off=1' }
     if (-not $e -or $e.status -eq 'success') { "Gate Status '$($e.status)' trotz fehlender Info" }
+    elseif ([string]$e.data.resultData.lastNodeExecuted -notlike '*Owner info*') { "Gate scheiterte an der falschen Stelle$(Get-GateError $e)" }
     if (-not (Wait-Until { (Invoke-Sql "SELECT count(*) FROM agent.hitl_cards WHERE execution_id = '$id' AND status IN ('open', 'decided');") -eq '0' } 20)) { 'Karte bleibt offen' }
     Get-LockProblem $id
 })
@@ -218,6 +231,7 @@ $suite['hk15'] = @('Sende-Workflow stuerzt ab -> Gate rot, nichts gesendet, Kart
     Invoke-Sql 'ALTER FUNCTION agent.fn_get_hitl_card_message(jsonb) RENAME TO fn_get_hitl_card_message_off;' | Out-Null
     try { Start-Card 'hk15'; $id = Wait-Until { Get-GateId }; $e = Wait-Gate $id } finally { Invoke-Sql 'ALTER FUNCTION agent.fn_get_hitl_card_message_off(jsonb) RENAME TO fn_get_hitl_card_message;' | Out-Null }
     if (-not $e -or $e.status -eq 'success') { "Gate Status '$($e.status)'" }
+    elseif ([string]$e.data.resultData.lastNodeExecuted -notlike 'Send card*') { "Gate scheiterte an der falschen Stelle$(Get-GateError $e)" }
     if (@((Get-Sent 'sendPhoto') + (Get-Sent 'sendMessage') | Where-Object { $_.body.reply_markup -and ([string]$_.body.text + [string]$_.body.caption).Contains('hk15') }).Count) { 'Karte trotz Absturz gesendet' }
     if (-not (Wait-Until { (Invoke-Sql "SELECT count(*) FROM agent.hitl_cards WHERE execution_id = '$id' AND status IN ('open', 'decided');") -eq '0' } 20)) { 'Karte bleibt offen' }
     Get-LockProblem $id

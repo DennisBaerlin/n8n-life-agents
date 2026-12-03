@@ -86,9 +86,16 @@ return parts.map((text, i) => ({ json: { text, buttons: btn, shape: i < parts.le
     $keepText = Build-Pg 'Remember text' @(440, 320) '=SELECT agent.fn_set_hitl_card_message($1::jsonb) AS r;' ([ordered]@{ token = "String($C.token)"
         messages = "[{ id: Number(((`$json.result || {}).message_id) || 0), kind: 'text', text: String(((`$json.result || {}).text) || '') }].filter((m) => m.id > 0)" }) -ContinueOnError
 
-    $retPicture = Build-Return @(440, -400) @( ,@('ok', 'true', 'boolean') ,@('form', 'picture', 'string') ) -Name 'Return picture'
+    # Je Tupel eine Zeile (Save-WorkflowFile bricht sonst ab): auf einer Zeile verschachtelt PowerShell sie.
+    $retPicture = Build-Return @(440, -400) @(
+        ,@('ok', 'true', 'boolean')
+        ,@('form', 'picture', 'string')
+    ) -Name 'Return picture'
     $retPicture['executeOnce'] = $true   # nach der Foto-Schleife kommen n Items an
-    $retText = Build-Return @(660, 240) @( ,@('ok', 'true', 'boolean') ,@('form', 'text', 'string') ) -Name 'Return text'
+    $retText = Build-Return @(660, 240) @(
+        ,@('ok', 'true', 'boolean')
+        ,@('form', 'text', 'string')
+    ) -Name 'Return text'
     $retText['executeOnce'] = $true
 
     $sticky = Build-Sticky 'Überblick' @(-1340, -620) -Header 'Ablauf' 'Bestätigungs-Karte malen und senden' `

@@ -5,7 +5,8 @@
 --   Eingabe p: {data, chat_id, chat_type}.
 --   Rueckgabe: Entscheidung {ok:true, route:'hitl', action:'decide', choice, stage, resume_url} | Als Text zeigen {ok:true, route:'hitl',
 --     action:'text', token} (vermerkt nichts; die Texte liest core.sub_hitl_send aus der Zeile) | {ok:false, reason, toast}; reasons not_private_chat,
---     not_yours, expired (auch unbekanntes Token und abgelaufene Wartegrenze), already_decided, unknown_choice. Nie RAISE.
+--     not_yours, expired (auch unbekanntes Token und abgelaufene Wartegrenze), already_decided, unknown_choice, error (unerwarteter Fehler). Nie RAISE.
+--   Die Info an den Owner laeuft nicht ab: sie entscheidet nichts, und der Owner liest sie oft erst spaeter.
 --   resume_url ist kein Schutz: geschrieben wird nur mit der hier vermerkten Wahl.
 --   Seiteneffekt: UPDATE agent.hitl_cards. SECURITY DEFINER.
 --   Tests: tests/db/core/test_fn_hitl_card.sql
@@ -34,7 +35,7 @@ BEGIN
         WHEN v_row.token IS NULL THEN 'expired'
         WHEN v_chat <> v_row.approver_uid::text THEN 'not_yours'
         WHEN v_row.status IN ('decided', 'closed') THEN 'already_decided'
-        WHEN v_row.status <> 'open' OR v_row.expires_at <= now() THEN 'expired'
+        WHEN v_row.status <> 'open' OR (v_row.expires_at <= now() AND v_row.stage <> 'info') THEN 'expired'
         WHEN v_data <> 'hitl:' || v_token || ':' || v_choice OR NOT v_choice = ANY (v_row.choices) THEN 'unknown_choice'
     END;
     IF v_reason IS NOT NULL THEN

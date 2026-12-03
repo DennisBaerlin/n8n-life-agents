@@ -565,6 +565,8 @@
   "core.hitl.caption_book": "Ich buche das, sobald du auf „{verb}“ tippst.",
   "core.hitl.caption_delete": "Ich lösche das endgültig, sobald du auf „{verb}“ tippst.",
   "core.hitl.caption_end": "Ich beende das, sobald du auf „{verb}“ tippst.",
+  "core.hitl.caption_member": "Tippst du auf „{verb}“, frage ich den Haushalts-Owner um Erlaubnis. Erst mit dem Ja passiert etwas.",
+  "core.hitl.out_member_sent": "📨 An den Haushalts-Owner geschickt – noch ist nichts passiert.",
   "core.hitl.caption_request": "{name} fragt dich um Erlaubnis. {line}",
   "core.hitl.caption_info": "{name} hat das selbst bestätigt. Du musst nichts tun.",
   "core.hitl.member_requests": "Antrag von {name}",

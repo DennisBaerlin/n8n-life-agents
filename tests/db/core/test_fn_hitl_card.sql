@@ -173,7 +173,10 @@ BEGIN
   IF r->>'reason' IS DISTINCT FROM 'unknown_choice' THEN RAISE EXCEPTION 'FAIL info [Entscheidung angenommen: %]', r; END IF;
   r := agent.fn_tap_hitl_card(v_tap || jsonb_build_object('data', 'hitl:' || t3 || ':t'));
   IF r->>'action' IS DISTINCT FROM 'text' THEN RAISE EXCEPTION 'FAIL info [Text: %]', r; END IF;
-  RAISE NOTICE 'PASS info [nur Als Text zeigen; Sentinel-Chat erlaubt]';
+  UPDATE agent.hitl_cards SET created_at = now() - interval '3 hours', expires_at = now() - interval '2 hours' WHERE token = t3;
+  r := agent.fn_tap_hitl_card(v_tap || jsonb_build_object('data', 'hitl:' || t3 || ':t'));
+  IF r->>'action' IS DISTINCT FROM 'text' THEN RAISE EXCEPTION 'FAIL info [Text Stunden spaeter: %]', r; END IF;
+  RAISE NOTICE 'PASS info [nur Als Text zeigen, auch nach der Wartegrenze; Sentinel-Chat erlaubt]';
 
   -- ---------- Aufraeumen: alte Zeilen fallen beim naechsten Oeffnen weg ----------
   UPDATE agent.hitl_cards SET created_at = now() - interval '400 days', expires_at = now() - interval '399 days' WHERE token = t3;

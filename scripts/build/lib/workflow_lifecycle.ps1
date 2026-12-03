@@ -412,8 +412,7 @@ function Save-WorkflowFile {
     $json = ($out | ConvertTo-Json -Depth 30) -replace "`r`n", "`n"
     if ($OwnerChatId) {
         $json = $json -replace ('"' + [regex]::Escape($OwnerChatId) + '"'), '"__OWNER_CHAT_ID__"'
-        # Nur ein Feld, das allein aus der Kennung besteht, wird ersetzt: in einem Ausdruck gilt '..' oder Zahl, der Platzhalter muss in
-        # der Def stehen. Kurze Werte sind .env-Stummel (0) und stehen in jedem JSON. Test: scripts/dev/workflow_drift_test.ps1.
+        # Ersetzt wird nur ein Feld, das allein aus der Kennung besteht; mitten in einem Text oder Ausdruck bricht der Bau ab. Kurze Werte sind .env-Stummel (0) und stehen in jedem JSON. Test: scripts/dev/workflow_drift_test.ps1.
         if ($OwnerChatId.Length -ge 5 -and $json.Contains($OwnerChatId)) {
             $where = @([System.Text.Json.JsonDocument]::Parse($json).RootElement.GetProperty('nodes').EnumerateArray() | Where-Object { $_.GetRawText().Contains($OwnerChatId) } | ForEach-Object { "'$($_.GetProperty('name').GetString())'" })
             throw "Save-WorkflowFile: '$Name' / Knoten $(if ($where) { $where -join ', ' } else { '(ausserhalb der Knoten)' }) enthaelt die Owner-Kennung mitten in einem Text (landet im oeffentlichen Repo) -> in der Def den Platzhalter __OWNER_CHAT_ID__ schreiben."

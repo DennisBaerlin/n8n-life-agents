@@ -218,7 +218,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        110,
+        220,
         460
       ],
       "id": "8b9a71c4-669e-5728-8b6a-85cfdbd835c0",
@@ -290,7 +290,7 @@
     {
       "parameters": {
         "content": "## Ablauf\n**Clear card lock**\n\nScheitert ein Lauf des HITL-Gates (agent.tool_human_approval), bleibt seine Zeile in agent.hitl_pending (Karte-offen-Sperre) liegen, weil 'Close pending' nie läuft. Dieser Ast gibt sie per execution.id sofort frei (agent.fn_set_hitl_pending_released, Gnadenfrist 0). Läuft NACH dem Alarm, onError continue; fremde Workflows = no-op. Backstop bleibt die TTL (expires_at). Close cards schließt ebenso die Karten dieser Ausführung in agent.hitl_cards (agent.fn_close_hitl_card mit execution_id): Ein Tipp danach bekommt nur noch den Hinweis abgelaufen, freigegeben wird dabei nie etwas.",
-        "height": 200,
+        "height": 260,
         "width": 400,
         "color": 4
       },

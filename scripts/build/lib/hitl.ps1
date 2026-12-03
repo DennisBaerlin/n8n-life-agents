@@ -18,7 +18,8 @@
 #     unter den Zeilen, value = Text-Key, params) | raw (fertiger Zeilentext ohne Label, nur aus -LinesExpr) |
 #     body (langer Fliesstext ohne Label und Bullet, New-HitlBody: nie gekuerzt, nie durch fill(), {…} bleibt stehen).
 #     Optional je Zeile: label_fallback (lesbarer Ersatz fuer ein Label ohne Key), bei key: fallback.
-#   Optional im Summary: repeat_key (Schluessel der Wiederhol-Sperre, sonst der Hash des ganzen Summary, agent.fn_hitl_repeat_key).
+#   Pflicht im Summary: card_kind create|change|book|delete|end (New-HitlSummary -Kind/-KindExpr, bestimmt Knoepfe und Ausgang).
+#   Optional im Summary: approve_key (eigener erster Knopf), repeat_key (Schluessel der Wiederhol-Sperre, sonst der Hash des ganzen Summary, agent.fn_hitl_repeat_key).
 #   Keys: <pkg>.<bereich>.<name>, Quelle packages/<pkg>/locales/<lang>.json. Jeder statische Key (und jeder
 #   key-foermige String-Literal in den Ausdruecken) wird zur Build-Zeit gegen die de.json des Key-Pakets geprueft
 #   (unbekannt -> throw). Wert-Ausdruecke sind rohe JS-Ausdruecke (ohne ={{ }}).
@@ -212,10 +213,11 @@ function New-HitlSummary {
 
 # Get-HitlComposeJs — der eine Renderer des HITL-Gates (Code-Knoten 'Compose messages', runOnceForEachItem).
 #   Liest 'Render texts' (core.fn_hitl_texts: Sprache/Locale/Texte je Empfaenger) + das Summary aus 'Start' und
-#   liefert vier fertige Karten: owner (eigene Karte), co (Zweitfreigabe), info (Einweg-Info), member (fehlt das Member-Buendel -> Owner-Texte),
+#   liefert fuenf fertige Karten: owner (eigene Karte), co (Zweitfreigabe), info (Einweg-Info), member, member_co (Mitglied, dessen Ja noch
+#   die Freigabe des Owners braucht; fehlt das Member-Buendel -> Owner-Texte),
 #   je {lang, parts (Text-Fassung, alle Teile), buttons [[{choice, text}]], choices, caption, picture (Kandidaten|null), outcome {a, e, d}}.
 #   Welche Knoepfe es gibt, entscheidet card_kind; ohne gueltige Art bricht der Knoten ab.
-#   Ein String-Summary (Test-Harness) geht unveraendert durch. Wirft nie bei kaputten Werten (Rohwert).
+#   Ein String-Summary (Test-Harness) geht unveraendert durch. Kaputte Werte werfen nie (Rohwert).
 #   Entscheidet nie ueber Empfaenger: chatId/approverIds bleiben im Gate an Resolve sender/$OWNER_CHAT_ID gebunden.
 function Get-HitlComposeJs {
     $js = (Get-UiRenderLibJs) + [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'packages\core\build\cards\object_picture.js'), [System.Text.UTF8Encoding]::new($false)) + @'
@@ -227,8 +229,8 @@ const LANGS = R.languages || {};
 // "Teil n/N"-Zeile, Reserve PART_TAG). Kopf (Stufe-2-/Info-Praefix + Titel) steht in Teil 1, der Schwanz (Hinweise +
 // Knopf-Hinweis) komplett im LETZTEN Teil (der mit den Knoepfen); getrennt wird an Block-Grenzen (heading = neuer
 // Block), notfalls an Zeilen; eine Einzelzeile ueber dem Limit wird hart gekuerzt. Nur die Zeilenart body verliert nie
-// etwas: sie wird an Zeilen geteilt, zu lange Zeilen an Wortgrenzen, ein Text ohne Leerzeichen hart. pre = Teile 1..N-1
-// (das Gate sendet sie vor der Karte), text = letzter Teil. Kurze Karten: pre = [] und text exakt wie bisher.
+// etwas: sie wird an Zeilen geteilt, zu lange Zeilen an Wortgrenzen, ein Text ohne Leerzeichen hart. Ergebnis parts = alle
+// Teile in Reihenfolge; core.sub_hitl_send sendet sie, Knoepfe nur am letzten.
 const PART_MAX = 4000;
 const PART_TAG = 40;
 function pieces(line, max) {
@@ -267,7 +269,7 @@ function make(B) {
         continue;
       }
       // raw: fertige Zeile ohne Label (z. B. die Bestaetigungszeile einer Paket-validate_fn) — ein String oder ein
-      // typisierter Wert (tpl der validate_fn, Textkatalog Phase C), dann in der Sprache des Empfaengers gerendert
+      // typisierter Wert (tpl der validate_fn), dann in der Sprache des Empfaengers gerendert
       if (l.kind === 'raw') {
         if (!isEmpty(l.value)) push('• ' + (typeof l.value === 'object' ? val(l.value) : String(l.value)));
         continue;
@@ -285,7 +287,7 @@ function make(B) {
     return { head: !action || /[?？]\s*$/.test(action) ? action : fill(t('core.hitl.title_check'), { action }), blocks, notes };
   }
   const SM = summary();
-  // Text wie bisher: Kopf, Leerzeile, Zeilen (vor jeder Ueberschrift eine Leerzeile), Leerzeile, Hinweise.
+  // Aufbau: Kopf, Leerzeile, Zeilen (vor jeder Ueberschrift eine Leerzeile), Leerzeile, Hinweise.
   function joinBlocks(bs) { return bs.map((b) => b.join('\n')).join('\n\n'); }
   function parts(prefix) {
     const head = [prefix, SM.head].filter((x) => !isEmpty(x)).join('\n\n');
@@ -336,29 +338,31 @@ const KIND = typeof S === 'string' ? 'create' : String((S || {}).card_kind);
 if (!['create', 'change', 'book', 'delete', 'end'].includes(KIND)) throw new Error('summary without valid card_kind: ' + KIND);
 const GONE = KIND === 'delete' || KIND === 'end';
 const OWN = (S && typeof S === 'object' && S.approve_key) || '';
-// stage: own = wer gefragt hat, co = Zweitfreigabe durch den Owner (kein Anpassen, der Owner kennt nur fremde Werte), info = ohne Entscheidung
+// stage: own = wer gefragt hat, ask = ebenso, aber danach entscheidet der Owner (nach dem Tipp ist noch nichts gespeichert), co = Zweitfreigabe
+// durch den Owner (kein Anpassen, der Owner kennt nur fremde Werte), info = ohne Entscheidung
 function card(X, stage) {
   const yes = X.t(OWN || 'core.hitl.btn_' + KIND);
   const no = X.t(stage === 'co' ? 'core.hitl.btn_reject' : (GONE ? 'core.hitl.btn_keep' : 'core.hitl.cancel'));
   const b = (choice, text) => ({ choice, text });
   const t = b('t', X.t('core.list.show_text'));
-  const adjust = stage === 'own' && !GONE;
+  const adjust = (stage === 'own' || stage === 'ask') && !GONE;
   const buttons = stage === 'info' ? [[t]] : adjust ? [[b('a', yes), b('e', X.t('core.hitl.btn_adjust'))], [b('d', no), t]] : [[b('a', yes), b('d', no)], [t]];
   const requester = stage === 'co' ? X.fill(X.t('core.hitl.member_requests'), { name: mname }) : '';
   const prefix = stage === 'info' ? X.fill(X.t('core.hitl.member_confirmed'), { name: mname }) : requester;
-  const line = X.fill(X.t('core.hitl.caption_' + KIND), { verb: yes.replace(/^[^\p{L}\p{N}]+/u, '') });
+  const line = X.fill(X.t('core.hitl.caption_' + (stage === 'ask' ? 'member' : KIND)), { verb: yes.replace(/^[^\p{L}\p{N}]+/u, '') });
   const caption = stage === 'info' ? X.fill(X.t('core.hitl.caption_info'), { name: mname }) : stage === 'co' ? X.fill(X.t('core.hitl.caption_request'), { name: mname, line }) : line;
   const done = (key) => X.fill(X.t(key), { name: mname });
-  // maxImages 4 = technische Obergrenze der Kandidaten; wie viele Bilder erlaubt sind, liest core.sub_hitl_send aus der Config.
-  const pic = objectPicture(S, X.U, { maxImages: 4, stamp: R.today ? X.U.date(R.today) : '', requester });
+  // maxImages 4 = technische Obergrenze der Kandidaten; core.sub_hitl_send laesst nur so viele zu, wie cards.max_images erlaubt.
+  const pic = objectPicture(S, X.U, { maxImages: 4, stamp: R.today ? X.U.date(R.today) : '', requester, emoji: __OBJECT_EMOJI__ });
   return { lang: X.lang, parts: X.parts(prefix), buttons, choices: ['a', 'e', 'd', 't'].filter((c) => buttons.flat().some((x) => x.choice === c)),
     caption, picture: pic.candidates || null,
-    outcome: { a: done(OWN ? OWN + '_done' : 'core.hitl.btn_' + KIND + '_done'), e: adjust ? X.t('core.hitl.out_adjust_' + KIND) : '',
+    outcome: { a: stage === 'ask' ? X.t('core.hitl.out_member_sent') : done(OWN ? OWN + '_done' : 'core.hitl.btn_' + KIND + '_done'), e: adjust ? X.t('core.hitl.out_adjust_' + KIND) : '',
                d: stage === 'co' ? done('core.hitl.btn_reject_done') : X.t('core.hitl.out_decline_' + KIND) } };
 }
-return { json: { owner: card(O, 'own'), co: card(O, 'co'), info: card(O, 'info'), member: card(M, 'own') } };
+return { json: { owner: card(O, 'own'), co: card(O, 'co'), info: card(O, 'info'), member: card(M, 'own'), member_co: card(M, 'ask') } };
 '@
-    $js
+    $emoji = @([System.IO.File]::ReadAllLines((Join-Path $RepoRoot 'packages\core\build\cards\emoji.txt'), [System.Text.UTF8Encoding]::new($false)) | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $js.Replace('__OBJECT_EMOJI__', (ConvertTo-JsJson $emoji))
 }
 
 # Ergebnis eines Write-Tools ohne Bestaetigung am HITL-Gate: {ok:false, cancelled:true, message}. Der Text nennt den Fall aus der
@@ -444,7 +448,8 @@ function Get-HitlWakeUrlJs([string]$UrlJs, [string]$StageJs) {
 #   Person), nie aus Text-Knoten. -CardJs = Karte aus 'Compose messages'. Fehler: kein onError an Open/Send -> Gate-Lauf rot, kein Write,
 #   core.sub_error_notify schliesst die Karte; eine Rueckgabe ohne bekannte Form schliesst sie hier und bricht ab.
 #   -NoWait = Einweg-Info: nur Open + Send; scheitert sie, endet das Gate ohne Write (bei owner_info ist sie die Kontrolle des Owners).
-#   Rueckgabe @{ Nodes; Conns; Entry; Exit }: an Exit haengt der Aufrufer seinen naechsten Knoten (Card messages haengt schon daran).
+#   Rueckgabe @{ Nodes; Conns; Entry; Exit }: an Exit haengt der Aufrufer seinen naechsten Knoten (Card messages haengt
+#   schon daran); bei -NoWait ist Exit der Knoten Card sent?.
 function New-HitlCardWait {
     param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][int[]]$Pos, [Parameter(Mandatory)][ValidateSet('owner', 'member', 'member_info', 'co', 'info', 'self')][string]$Stage,
           [Parameter(Mandatory)][string]$RecipientJs, [Parameter(Mandatory)][string]$CardJs, [Parameter(Mandatory)][int]$WaitMinutes, [switch]$NoWait)

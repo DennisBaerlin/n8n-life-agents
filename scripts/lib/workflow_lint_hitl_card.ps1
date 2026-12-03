@@ -7,7 +7,7 @@
 #                                Stufe), auf jedem Weg davor fn_open_hitl_card und direkt dahinter nur fn_close_hitl_card;
 #                                (d) core.sub_hitl_send (-SendId) rufen nur das Gate und core.sub_hitl_tap, nie ein Agent.
 #   Get-HitlCardDeadAllow        Ausnahmen, die kein sendAndWait mehr decken.
-#   Get-HitlCardSourceViolation  Build-Quellen (Pfad -> Text): SQL-Aufruf von fn_open_hitl_card und resume = 'webhook' nur in hitl.ps1;
+#   Get-HitlCardSourceViolation  (c) Build-Quellen (Pfad -> Text): SQL-Aufruf von fn_open_hitl_card und resume = 'webhook' nur in hitl.ps1;
 #                                Kommentare zaehlen nicht. fn_close_hitl_card ist frei, Schliessen gibt nie etwas frei.
 . (Join-Path $PSScriptRoot 'workflow_lint_node_refs.ps1')   # Get-WorkflowReverseEdges
 

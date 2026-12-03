@@ -125,13 +125,13 @@ return out;
     $clearLock['onError'] = 'continueRegularOutput'
     # Offene Karten dieser Ausfuehrung schliessen: ein spaeterer Tipp bekommt 'abgelaufen' statt einer Wahl, die niemand mehr liest.
     # Schliessen je execution_id gibt nie etwas frei (agent.fn_close_hitl_card); leerer oder fremder Lauf = no-op.
-    $closeCards = Build-Pg 'Close cards' @(110, 460) "=SELECT agent.fn_close_hitl_card(`$1::jsonb) AS r;" `
+    $closeCards = Build-Pg 'Close cards' @(220, 460) "=SELECT agent.fn_close_hitl_card(`$1::jsonb) AS r;" `
         ([ordered]@{ execution_id = 'String(($(''On Error'').first().json.execution || {}).id || '''')' }) -ContinueOnError
 
     $stickyLock = Build-Sticky 'Doc: Clear card lock' @(-240, 260) -Header 'Ablauf' `
         'Clear card lock' `
         "Scheitert ein Lauf des HITL-Gates (agent.tool_human_approval), bleibt seine Zeile in agent.hitl_pending (Karte-offen-Sperre) liegen, weil 'Close pending' nie läuft. Dieser Ast gibt sie per execution.id sofort frei (agent.fn_set_hitl_pending_released, Gnadenfrist 0). Läuft NACH dem Alarm, onError continue; fremde Workflows = no-op. Backstop bleibt die TTL (expires_at). Close cards schließt ebenso die Karten dieser Ausführung in agent.hitl_cards (agent.fn_close_hitl_card mit execution_id): Ein Tipp danach bekommt nur noch den Hinweis abgelaufen, freigegeben wird dabei nie etwas." `
-        -Height 200 -Width 400
+        -Height 260 -Width 400
 
     # "Bot denkt nach"-Schalter (agent.thinking_lease): scheitert ein Orchestrator-Lauf, loescht ihn niemand vor einer
     # Antwort -> die Draft-Schleife (core.sub_show_thinking) zeigte bis zur TTL "Thinking..." ohne Antwort. Hier per

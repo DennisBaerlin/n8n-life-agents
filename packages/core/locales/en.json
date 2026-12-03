@@ -565,6 +565,8 @@
   "core.hitl.caption_book": "I will book this as soon as you tap “{verb}”.",
   "core.hitl.caption_delete": "I will delete this permanently as soon as you tap “{verb}”.",
   "core.hitl.caption_end": "I will end this as soon as you tap “{verb}”.",
+  "core.hitl.caption_member": "If you tap “{verb}”, I ask the household owner for permission. Nothing happens until they say yes.",
+  "core.hitl.out_member_sent": "📨 Sent to the household owner – nothing has happened yet.",
   "core.hitl.caption_request": "{name} is asking for your permission. {line}",
   "core.hitl.caption_info": "{name} confirmed this. You do not need to do anything.",
   "core.hitl.member_requests": "Request from {name}",

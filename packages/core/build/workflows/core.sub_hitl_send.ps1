@@ -16,7 +16,7 @@ function Build-CoreSubHitlSend {
     # Fehlt ein Wert, scheitert nur dieser Knoten und es bleibt bei der Text-Fassung (wie core.sub_send_handoff_picture).
     $cfg = Build-Pg 'Read cards config' @(-660, -160) `
         ("=SELECT core.fn_config_require('core', 'cards', 'theme') AS theme, core.fn_config_require('core', 'cards', 'confirm_picture') AS confirm_picture, " +
-         "core.fn_config_require('core', 'cards', 'confirm_budget_ms') AS budget_ms;") ([ordered]@{}) -ContinueOnError
+         "core.fn_config_require('core', 'cards', 'confirm_budget_ms') AS budget_ms, core.fn_config_require('core', 'cards', 'max_images') AS max_images;") ([ordered]@{}) -ContinueOnError
 
     $listPictureJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\cards\list_picture.js'), [System.Text.UTF8Encoding]::new($false))
     $paintJs = $listPictureJs + @'
@@ -42,12 +42,12 @@ const paint = async (spec) => {
     return { ok: false, reason };
   } catch (e) { return { ok: false, reason: 'unreachable' }; }
 };
-const pick = await pickPictures(C.picture, paint);
+const pick = await pickPictures(C.picture.filter((c) => c.length <= Number(R.max_images)), paint);
 if (!pick.images) return [{ json: { form: 'text', why: pick.text, ms: Date.now() - t0 } }];
 // Knoepfe und die eine Zeile nur am letzten Bild; davor traegt jedes Bild seinen Zaehler schon im Fuss.
 const rows = (C.buttons || []).map((r) => r.map((b) => ({ text: String(b.text), data: 'hitl:' + C.token + ':' + b.choice })));
 const last = pick.images.length - 1;
-return [{ json: { form: 'picture', ms: Date.now() - t0, photos: pick.images.map((img, i) => ({ png: img.png, text: String(C.caption || ''), buttons: i === last ? rows : null, last: i === last })) } }];
+return [{ json: { form: 'picture', ms: Date.now() - t0, photos: pick.images.map((img, i) => ({ png: img.png, text: i === last ? String(C.caption || '') : '', buttons: i === last ? rows : null, last: i === last })) } }];
 '@
     $paint = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForAllItems'; jsCode = $paintJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
                          position = @(-440, -160); id = (New-Id); name = 'Paint card' }

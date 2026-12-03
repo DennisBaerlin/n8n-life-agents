@@ -2,7 +2,8 @@
 # Test von build.ps1 -VerifyWorkflows: in einem Wegwerf-Repo (Kopie der Bau-Eingaben) laeuft der Vergleich erst auf dem unveraenderten
 # Stand (gruen), dann nach vier Eingriffen (rot, jeder mit Dateiname): Hand-Aenderung, unsichtbares Null-Breite-Zeichen, geloeschtes
 # JSON, JSON ohne Bau-Quelle. Dazu build.ps1 -VerifyCatalog und gen_fn_catalog.ps1 -Verify (Katalog rot auch bei Gross-/Klein-
-# schreibung, beide bei weichem Trennstrich). Der Vergleich darf nichts schreiben.
+# schreibung, beide bei weichem Trennstrich). Der Vergleich darf nichts schreiben. Und Save-WorkflowFile: Owner-Kennung allein im Feld, mitten
+# im Text, Platzhalter-Wert 0.
 # Aufruf: .\scripts\dev\workflow_drift_test.ps1     Exit-Code = Anzahl roter Faelle. Kein Docker, kein Netz; die echte .env bleibt
 # ungelesen (das Wegwerf-Repo bekommt eine mit erfundenem OWNER_CHAT_ID).
 $ErrorActionPreference = 'Stop'

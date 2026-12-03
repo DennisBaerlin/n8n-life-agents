@@ -13,7 +13,7 @@ assert.ok(process.env.UI_RENDER_JS, 'UI_RENDER_JS fehlt (scripts/dev/card_render
 const lib = [fs.readFileSync(process.env.UI_RENDER_JS, 'utf8'), ...['list_picture.js', 'object_picture.js'].map((f) => fs.readFileSync(path.join(CARDS, f), 'utf8'))].join('\n');
 const { uiRender, objectPicture, pickPictures } = new Function(lib + '\nreturn { uiRender, objectPicture, pickPictures };')();
 const T = Object.assign({}, ...['core', 'finance'].map((p) => JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', p, 'locales', 'de.json'), 'utf8'))),
-  { 'zz.hitl.title': 'Zahlung {what} ändern', 'zz.label.a': 'Betrag', 'zz.label.b': 'Konto', 'zz.label.group': 'Bleibt', 'zz.note.gone': '⚠️ Wird endgültig gelöscht.', 'zz.note.tip': 'Anderes Zeichen? Sag es mir.' });
+  { 'zz.hitl.title': 'Zahlung {what} ändern', 'zz.label.a': 'Betrag', 'zz.label.b': 'Konto', 'zz.label.group': 'Bleibt', 'zz.note.gone': '⚠️ Wird endgültig gelöscht.', 'zz.note.self': '👉 Das machst du selbst.', 'zz.note.tip': 'Anderes Zeichen? Sag es mir.' });
 const U = uiRender({ lang: 'de', locale: 'de-DE', t: T });
 const OPT = { maxImages: 4, stamp: '02.12.2026' };
 const line = (label, value, extra) => Object.assign({ label, kind: 'text', value }, extra || {});
@@ -57,6 +57,26 @@ test('Hinweise: Warnzeichen wird Ton (Loeschen/Beenden rot, sonst gelb), ohne Ze
   const notes = (kind) => first(sum([line('zz.label.a', 'x'), { kind: 'note', value: 'zz.note.gone' }, { kind: 'note', value: 'zz.note.tip' }], { card_kind: kind })).notes;
   assert.deepEqual(notes('delete'), [{ text: 'Wird endgültig gelöscht.', tone: 'alert' }, { text: 'Anderes Zeichen? Sag es mir.', tone: 'info' }]);
   assert.equal(notes('create')[0].tone, 'warn');
+});
+
+test('Sammel-Karte: Name unter einer Ueberschrift bleibt Feld, gross steht die Aktion', () => {
+  const d = first(sum([{ label: 'zz.label.group', kind: 'heading', value: 'A' }, line('core.label.name', 'Konto A'), { label: 'zz.label.group', kind: 'heading', value: 'B' }, line('core.label.name', 'Konto B')]));
+  assert.equal(d.name, 'Zahlung X ändern');
+  assert.deepEqual(d.sections.map((s) => s.fields.map((f) => f.value)), [['Konto A'], ['Konto B']]);
+});
+
+test('Ueberschrift ohne Zeilen darunter geht nicht verloren (am Ende, vor der naechsten)', () => {
+  const d = first(sum([{ label: 'zz.label.group', kind: 'heading', value: 'Mira' }, { label: 'zz.label.group', kind: 'heading', value: 'Jonas' }, line('zz.label.a', 'x'), { label: 'zz.label.group', kind: 'heading', value: 'Lea' }]));
+  const all = JSON.stringify(d.sections);
+  for (const n of ['Mira', 'JONAS', 'Lea']) assert.ok(all.includes(n), n + ' fehlt: ' + all);
+});
+
+test('👉 und 🔔 am Anfang eines Hinweises faellt weg (nicht gezeichnet), Emoji ausserhalb der Auswahl -> Text', () => {
+  const o = { emoji: ['🏠', '❤️'] };
+  const n = first(Object.assign(sum([line('zz.label.a', 'x'), { kind: 'note', value: 'zz.note.self' }])), o).notes;
+  assert.deepEqual(n, [{ text: 'Das machst du selbst.', tone: 'info' }]);
+  assert.deepEqual(objectPicture(sum([line('zz.label.a', 'Pizza 🍕')]), U, Object.assign({}, OPT, o)), { text: 'emoji' });
+  for (const v of ['Haus 🏠', 'Herz ❤️', 'Marke™ → ok ✓']) assert.ok(objectPicture(sum([line('zz.label.a', v)]), U, Object.assign({}, OPT, o)).candidates, v);
 });
 
 test('leerer Wert bleibt sichtbar als Strich, fertige Zeile ohne Feld-Namen geht mit', () => {

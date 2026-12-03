@@ -7,7 +7,7 @@
 -- Lebenslauf: open (gesendet) -> decided (Tipp vermerkt) -> closed (Gate hat die Wahl gelesen) | expired (ohne Wahl geschlossen).
 -- Bei uns anders als agent.hitl_pending: jene ist eine fail-open-Sperre je Chat mit Upsert auf (chat_id, execution_id) und
 --   faellt nach der Antwort weg; Stufe 2 der Vier-Augen-Pruefung wuerde dort Stufe 1 ersetzen. Beide laufen nebeneinander.
--- Der Inhalt (Bild, Zeile, Texte, Knoepfe, Nachrichten) faellt beim Schliessen weg; es bleiben Empfaenger, Wahl und Zeitpunkte.
+-- Der Inhalt (Bild, Zeile, Texte, Knoepfe, Nachrichten) faellt beim Schliessen weg; es bleiben Empfaenger, Stufe, Wahl, Weck-Adresse und Zeitpunkte.
 -- Fluechtig, nicht in der Sicherung: alte Zeilen raeumt agent.fn_open_hitl_card (Frist cards.confirm_keep_days).
 --   core_ro sieht die Tabelle nicht (util_create_core_ro.sql).
 -- Tests: tests/db/core/test_fn_hitl_card.sql

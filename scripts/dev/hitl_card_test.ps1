@@ -2,10 +2,7 @@
 # hitl_card_test.ps1 -- Bestaetigungs-Karten des Gates als Bild und ihr Schutz, gegen den Test-Verbund (Mock-Telegram, kein LLM, keine
 # Kosten). Das Gate wird ueber den Test-Eingang gate-test gestartet, getippt wird wie ein Nutzer ueber den echten Eingang des
 # Orchestrators (Invoke-HitlResume). Aeltere Gate-Faelle mit der Text-Fassung: hitl_gate_test.ps1.
-# Faelle: Bild mit vier Knoepfen und geschuetzt, Anpassen, Loesch-Karte ohne Anpassen, Text-Ersatz (Maler aus, Foto abgelehnt), Foto unklar
-# ohne zweite Nachricht, fremder Tipp, Doppeltipp, Tipp nach Ablauf, Weck-Anfrage ohne Wahl, Vier-Augen (Wiederholung, verspaetete
-# Weck-Anfrage), Als Text zeigen, Info an den Owner, abgestuerzter Sende-Workflow, Markdown-Zeichen im Text, letztes von
-# mehreren Bildern abgelehnt, zu hohe Karte als Text in Teilen.
+# Die Faelle hk01 ff. tragen ihren Titel im Skript.
 #
 # Seiteneffekte: schaltet cards.confirm_picture fuer die Laufzeit ein und am Ende auf den vorigen Wert zurueck, paart Owner und Lena,
 # haelt kurz den Bild-Maler an. Vorbedingung: enable_mock_telegram.ps1, .env mit TEST_HARNESS_SECRET.
@@ -245,6 +242,22 @@ $suite['hk18'] = @('Zu hoch fuer Bilder -> Text-Fassung in Teilen, alle Zeilen, 
     $all = ($parts | ForEach-Object { [string]$_.body.text }) -join "`n"
     $missing = @(1..60 | Where-Object { -not $all.Contains("Wert-$_-") }); if ($missing.Count) { "Zeilen fehlen: $($missing -join ',')" }
     $id = Get-GateId; Invoke-Tap $m 'd'; Get-ReturnProblem $id 'declined' $false
+})
+$suite['hk19'] = @('Telegram lehnt die Quittung des Tipps ab -> das Gate wacht trotzdem auf', {
+    Start-Card 'hk19'; $m = Wait-Card; if (-not $m) { return 'kein Foto' }
+    $id = Get-GateId; if (-not (Wait-Gate $id @('waiting'))) { return 'Gate wartet nicht' }
+    Set-Fail 'method=answerCallbackQuery&code=400'
+    try { Invoke-Tap $m 'a'; Get-ReturnProblem $id 'approved' $true } finally { Set-Fail 'method=answerCallbackQuery&off=1' }
+})
+$suite['hk20'] = @('Mitglied vor der Owner-Freigabe: sein Ausgang sagt nur, dass gefragt wird', {
+    Start-Card 'hk20' $Member 'owner_approval'; $m = Wait-Card; if (-not $m) { return 'keine Mitglieds-Karte' }
+    $id = Get-GateId; Invoke-Tap $m 'a'; $m2 = Wait-Card 1; if (-not $m2) { return 'keine Owner-Karte' }
+    $caps = @(Wait-Until { $x = @(Get-Sent 'editMessageCaption' | ForEach-Object { [string]$_.body.caption }); if ($x.Count) { $x } } 12)
+    $done = @('de', 'en', 'ko') | ForEach-Object { Get-LocaleText 'core' $_ 'core.hitl.btn_create_done' }
+    $sent = @('de', 'en', 'ko') | ForEach-Object { Get-LocaleText 'core' $_ 'core.hitl.out_member_sent' }
+    if (-not ($caps | Where-Object { $c = $_; $sent | Where-Object { $c.Contains($_) } })) { "Ausgang 'wird gefragt' fehlt: $($caps -join ' | ')" }
+    if ($caps | Where-Object { $c = $_; $done | Where-Object { $c.Contains($_) } }) { 'Ausgang behauptet, es sei gespeichert' }
+    Invoke-Tap $m2 'd'; Get-ReturnProblem $id 'owner_declined' $false
 })
 
 Write-Host ''

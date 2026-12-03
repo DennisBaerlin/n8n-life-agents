@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # Workflow-Lifecycle (shared) — die eine Stelle fuer Workflow-ID-Verwaltung + File-Save.
 # Dot-gesourct von scripts/build/build.ps1. Keine API-Calls hier (Deploy = bootstrap_test_stack.ps1 / provision.sh).
 #
@@ -412,6 +412,12 @@ function Save-WorkflowFile {
     $json = ($out | ConvertTo-Json -Depth 30) -replace "`r`n", "`n"
     if ($OwnerChatId) {
         $json = $json -replace ('"' + [regex]::Escape($OwnerChatId) + '"'), '"__OWNER_CHAT_ID__"'
+        # Nur ein Feld, das allein aus der Kennung besteht, wird ersetzt: in einem Ausdruck gilt '..' oder Zahl, der Platzhalter muss in
+        # der Def stehen. Kurze Werte sind .env-Stummel (0) und stehen in jedem JSON. Test: scripts/dev/workflow_drift_test.ps1.
+        if ($OwnerChatId.Length -ge 5 -and $json.Contains($OwnerChatId)) {
+            $where = @([System.Text.Json.JsonDocument]::Parse($json).RootElement.GetProperty('nodes').EnumerateArray() | Where-Object { $_.GetRawText().Contains($OwnerChatId) } | ForEach-Object { "'$($_.GetProperty('name').GetString())'" })
+            throw "Save-WorkflowFile: '$Name' / Knoten $(if ($where) { $where -join ', ' } else { '(ausserhalb der Knoten)' }) enthaelt die Owner-Kennung mitten in einem Text (landet im oeffentlichen Repo) -> in der Def den Platzhalter __OWNER_CHAT_ID__ schreiben."
+        }
     }
     # Nur bei echter Aenderung schreiben: unveraenderte Dateien behalten ihr Aenderungsdatum (kein OneDrive-Sync).
     # Ordinal, nicht -ceq: der Kulturvergleich uebergeht Zeichen ohne Gewicht (Null-Breite), ein solcher Hand-Eingriff bliebe unsichtbar.

@@ -325,6 +325,14 @@ function Get-HitlResumeUrl {
             # Pseudo-URL auf den n8n-Endpunkt /webhook-waiting-telegram; Invoke-HitlResume baut daraus das Telegram-
             # callback_query-Update (wie der Orchestrator-Trigger es weiterreicht).
             $cb = [string]$btn.callback_data
+            # Karte des Gates: hitl:<token>:<wahl>. Pseudo-URL, Invoke-HitlResume tippt damit ueber den Orchestrator wie ein Nutzer.
+            if ($cb -match '^hitl:[0-9a-f]{32}:([ad])$') {
+                if (($Matches[1] -eq 'a') -eq $Approved) {
+                    return ('{0}://{1}/hitl-tap?cb={2}&chat={3}&msg={4}' -f $base.Scheme, $base.Authority,
+                        [uri]::EscapeDataString($cb), [uri]::EscapeDataString([string]$Request.body.chat_id), [string]$Request.result_message_id)
+                }
+                continue
+            }
             if ($cb -match '^nhitl1\|[^|]+\|([ad])\|') {
                 if (($Matches[1] -eq 'a') -eq $Approved) {
                     return ('{0}://{1}/webhook-waiting-telegram?cb={2}&chat={3}&msg={4}' -f $base.Scheme, $base.Authority,
@@ -349,12 +357,16 @@ function Get-HitlResumeUrl {
     throw "Keine Button-URL mit approved=$want gefunden."
 }
 
-# Get-HitlExecId — Gate-Execution-id aus einer Get-HitlResumeUrl-Rueckgabe (Link: /webhook-waiting/<id>/…; Chat:
-# callback_data nhitl1|<id>|…). 0 = nicht erkennbar.
+# Get-HitlExecId — Gate-Execution-id aus einer Get-HitlResumeUrl-Rueckgabe (Gate-Karte: agent.hitl_cards ueber das Token; Cron-Karten: Link
+# /webhook-waiting/<id>/… oder callback_data nhitl1|<id>|…). 0 = nicht erkennbar.
 function Get-HitlExecId {
     param([Parameter(Mandatory)][string]$Url)
     if ($Url -match '/webhook-waiting/([0-9]+)/') { return [int]$Matches[1] }
-    if ($Url -match '[?&]cb=([^&]+)') { $cb = [uri]::UnescapeDataString($Matches[1]); if ($cb -match '^nhitl1\|([0-9]+)\|') { return [int]$Matches[1] } }
+    if ($Url -match '[?&]cb=([^&]+)') { $cb = [uri]::UnescapeDataString($Matches[1]); if ($cb -match '^nhitl1\|([0-9]+)\|') { return [int]$Matches[1] }
+        if ($cb -match '^hitl:([0-9a-f]{32}):') {
+            $r = Invoke-TestN8nPsql -Container (Get-TestN8nConnection).Container -PsqlArgs @('-tAc', "SELECT execution_id FROM agent.hitl_cards WHERE token = '$($Matches[1])';")
+            if ($r.Code -eq 0 -and (($r.Output -join '').Trim() -match '^[0-9]+$')) { return [int]$Matches[0] }
+        } }
     return 0
 }
 
@@ -386,11 +398,17 @@ function Get-HitlTelegramSecret {
     return (ConvertTo-HitlTelegramSecret -BotToken $BotToken)
 }
 
-# Invoke-HitlResume — Link-Knopf: die (umgeschriebene) Resume-URL als GET feuern (= Browser-GET). Chat-Knopf
+# Invoke-HitlResume — Gate-Karte (Pseudo-URL /hitl-tap): der Tipp als callback_query an den echten Orchestrator-Eingang; die tippende Person
+# muss gepaart sein, sonst verwirft ihn der Orchestrator. Cron-Karten (n8n sendAndWait): Link-Knopf: die (umgeschriebene) Resume-URL als GET feuern (= Browser-GET). Chat-Knopf
 # (Pseudo-URL /webhook-waiting-telegram?cb=…): das callback_query-Update so POSTen, wie der Orchestrator-Trigger es
 # weiterreicht (Secret-Header aus Get-HitlTelegramSecret). -FromId = wer tippt (Default: der Chat = privater Chat).
 function Invoke-HitlResume {
     param([Parameter(Mandatory)][string]$Url, [string]$FromId, [string]$Container, [string]$BotToken, [string]$Secret)
+    if ($Url -match '/hitl-tap\?') {
+        $q = @{}; foreach ($pair in (([uri]$Url).Query.TrimStart('?') -split '&')) { $kv = $pair -split '=', 2; $q[$kv[0]] = [uri]::UnescapeDataString($kv[1]) }
+        $api = Get-N8nApi; $in = Resolve-OrchestratorIngress -BridgeUrl $api.Url -ApiKey $api.Headers['X-N8N-API-KEY']
+        return Send-TelegramCallbackIngress -IngressUrl $in.Url -Secret $in.Secret -ChatId ([long]$q['chat']) -FromUid ([long]$(if ($FromId) { $FromId } else { $q['chat'] })) -Data $q['cb'] -MessageId ([int]($q['msg'] -replace '^$', '0'))
+    }
     if ($Url -notmatch '/webhook-waiting-telegram\?') {
         # 409 „is running already“: die Karte ist abgefangen, bevor n8n den Lauf in den Wartezustand gelegt hat (zweite Stufe
         # der Vier-Augen-Karte, CI-Läufer langsam) -> kurz erneut versuchen statt den Fall rot zu werten.
@@ -767,7 +785,8 @@ function Send-TelegramIngress {
 function Send-TelegramCallbackIngress {
     param(
         [Parameter(Mandatory)][string]$IngressUrl, [Parameter(Mandatory)][string]$Secret,
-        [Parameter(Mandatory)][long]$ChatId, [Parameter(Mandatory)][long]$FromUid, [Parameter(Mandatory)][string]$Data
+        [Parameter(Mandatory)][long]$ChatId, [Parameter(Mandatory)][long]$FromUid, [Parameter(Mandatory)][string]$Data,
+        [int]$MessageId = 0   # 0 = erfunden
     )
     $update = @{
         update_id      = New-TestUpdateId
@@ -775,7 +794,7 @@ function Send-TelegramCallbackIngress {
             id      = "$([int](Get-Random -Minimum 100000 -Maximum 999999))"
             from    = @{ id = $FromUid; is_bot = $false; first_name = 'IngressTest' }
             message = @{
-                message_id = [int](Get-Random -Minimum 1000 -Maximum 99999)
+                message_id = $(if ($MessageId) { $MessageId } else { [int](Get-Random -Minimum 1000 -Maximum 99999) })
                 date       = [long][System.DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
                 chat       = @{ id = $ChatId; type = 'private' }
                 text       = 'button message'

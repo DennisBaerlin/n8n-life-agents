@@ -535,7 +535,6 @@
   "core.hitl.unauthorized": "이 요청은 회원님께 보낸 것이 아닙니다.",
   "core.hitl.tap_expired": "이 요청은 만료되었어요. 아직 원하시면 저에게 다시 말씀해 주세요.",
   "core.hitl.tap_done": "이미 결정하신 요청이에요.",
-  "core.hitl.title_check": "{action} – 확인해 주세요:",
   "core.hitl.btn_create": "✅ 만들기",
   "core.hitl.btn_create_done": "✅ 만듦",
   "core.hitl.btn_change": "✅ 변경하기",

@@ -71,11 +71,16 @@ test('Info an den Owner: nur Als Text zeigen', () => {
   assert.match(compose(sum('end', { title: 'zz.hitl.ask' }), lena).info.caption, /abhaken\? Du musst/);
 });
 
-test('Text-Fassung: Titel mit Zusatz, kein Schluss-Satz; eine Frage als Titel bleibt, wie sie ist', () => {
+test('Text-Fassung: Titel wie im Bild (ohne Zusatz), kein Schluss-Satz; eine Frage als Titel bleibt, wie sie ist', () => {
   const p = compose(sum('create')).owner.parts;
   assert.equal(p.length, 1);
-  assert.equal(p[0], 'Konto anlegen – bitte prüfen:\n\n• ' + texts('de')['core.label.name'] + ': Girokonto Lindenbank\n• Betrag: x');
+  assert.equal(p[0], 'Konto anlegen\n\n• ' + texts('de')['core.label.name'] + ': Girokonto Lindenbank\n• Betrag: x');
   assert.match(compose(sum('end', { title: 'zz.hitl.ask' })).owner.parts[0], /^Schon da – abhaken\?\n/);
+  for (const [lang, loc] of [['en', 'en-GB'], ['ko', 'ko-KR']]) {
+    const nodes = { Start: { summary: sum('create') }, 'Render texts': { r: { owner: bundle(lang, loc), member: null, languages: {}, today: '2026-12-02' } } };
+    const head = new Function('$', code)((name) => ({ first: () => ({ json: nodes[name] }) })).json.owner.parts[0].split('\n')[0];
+    assert.equal(head, 'Konto anlegen', lang);
+  }
 });
 
 test('Bild: Kopf ohne Zusatz, Name gross, Stand; Zeile nennt den Knopf ohne Zeichen', () => {

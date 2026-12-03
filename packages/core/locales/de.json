@@ -535,7 +535,6 @@
   "core.hitl.unauthorized": "Diese Anfrage ist nicht an dich gerichtet.",
   "core.hitl.tap_expired": "Diese Anfrage ist abgelaufen. Schreib mir einfach, wenn du es noch willst.",
   "core.hitl.tap_done": "Darüber hast du schon entschieden.",
-  "core.hitl.title_check": "{action} – bitte prüfen:",
   "core.hitl.btn_create": "✅ Anlegen",
   "core.hitl.btn_create_done": "✅ Angelegt",
   "core.hitl.btn_change": "✅ Ändern",

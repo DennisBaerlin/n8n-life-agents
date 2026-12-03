@@ -68,7 +68,7 @@ BEGIN
   IF r->'owner'->'t'->>'core.test_enum_dir.out_flow' IS DISTINCT FROM 'Ausgabe' THEN
     RAISE EXCEPTION 'FAIL hitl_texts [Enum-Key nicht normalisiert: %]', r->'owner'->'t'; END IF;
   IF NOT (r->'owner'->'t' ? 'core.test_note') OR NOT (r->'owner'->'t' ? 'core.test_amount')
-     OR NOT (r->'owner'->'t' ? 'core.hitl.title_check') OR NOT (r->'owner'->'t' ? 'core.hitl.part')
+     OR NOT (r->'owner'->'t' ? 'core.hitl.caption_create') OR NOT (r->'owner'->'t' ? 'core.hitl.part')
      -- Zeile der Zweitfreigabe und Ausgang je Art: fehlt einer, zeigt die Karte den rohen Key
      OR NOT (r->'owner'->'t' ? 'core.hitl.caption_request') OR NOT (r->'owner'->'t' ? 'core.hitl.out_decline_end') THEN
     RAISE EXCEPTION 'FAIL hitl_texts [Note/Label/Hint/Teil-Key fehlt im Buendel: %]', r->'owner'->'t'; END IF;

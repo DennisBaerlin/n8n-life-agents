@@ -284,9 +284,9 @@ function make(B) {
       }
       push('• ' + lab + ': ' + val(l) + (l.is_default ? ' ' + t('core.fmt.default_suffix') : ''));
     }
-    // Der Zusatz '– bitte prüfen:' steht nur in der Text-Fassung, nicht im Bild-Kopf; eine Frage als Titel braucht ihn nicht.
+    // Titel wie im Bild-Kopf, ohne Zusatz.
     const action = S.title ? fill(t(S.title), S.title_params) : '';
-    return { head: !action || /[?？]\s*$/.test(action) ? action : fill(t('core.hitl.title_check'), { action }), blocks, notes };
+    return { head: action, blocks, notes };
   }
   const SM = summary();
   // Aufbau: Kopf, Leerzeile, Zeilen (vor jeder Ueberschrift eine Leerzeile), Leerzeile, Hinweise.

@@ -23,7 +23,7 @@ CREATE OR REPLACE FUNCTION core.fn_hitl_texts(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
     v_chrome  text[] := ARRAY[
-        'core.hitl.title_check', 'core.hitl.btn_create', 'core.hitl.btn_change', 'core.hitl.btn_book', 'core.hitl.btn_delete', 'core.hitl.btn_end',
+        'core.hitl.btn_create', 'core.hitl.btn_change', 'core.hitl.btn_book', 'core.hitl.btn_delete', 'core.hitl.btn_end',
         'core.hitl.btn_create_done', 'core.hitl.btn_change_done', 'core.hitl.btn_book_done', 'core.hitl.btn_delete_done', 'core.hitl.btn_end_done',
         'core.hitl.btn_adjust', 'core.hitl.btn_keep', 'core.hitl.btn_reject', 'core.hitl.btn_reject_done', 'core.hitl.cancel', 'core.list.show_text',
         'core.hitl.out_adjust_create', 'core.hitl.out_adjust_change', 'core.hitl.out_adjust_book',

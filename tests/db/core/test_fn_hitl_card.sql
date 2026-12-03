@@ -1,0 +1,157 @@
+-- tests/db/core/test_fn_hitl_card.sql
+-- Karten des HITL-Gates (agent.hitl_cards): fn_open_hitl_card / fn_set_hitl_card_message / fn_get_hitl_card_choice /
+-- fn_tap_hitl_card / fn_close_hitl_card. Schutz-Zeilen, die hier belegt sind:
+--   * nur der Empfaenger tippt, nur im Privatchat; der erste Tipp zaehlt; eine Wahl ausserhalb choices wird abgewiesen
+--   * Vier-Augen: je Stufe eine Zeile mit eigenem Token, ein Tipp des Mitglieds entscheidet die Owner-Karte nicht
+--   * Schliessen ist atomar: ohne Wahl expired, danach bewirkt kein Tipp mehr etwas; ein zweites Schliessen liefert nie die Wahl
+--   * t (Als Text zeigen) vermerkt nichts; Anpassen gibt es auf Loesch-, Beenden- und Owner-Stufen-Karten nicht
+--   * die Weck-Adresse steht nur in der Antwort auf einen gueltigen Entscheidungs-Tipp
+-- BEGIN...ROLLBACK -> kein Residual-State.
+BEGIN;
+
+DO $$
+DECLARE
+  r jsonb; t1 text; t2 text; t3 text; v_n int;
+  v_base jsonb := jsonb_build_object('execution_id', 'hc1', 'stage', 'owner', 'approver_uid', '900301', 'origin_chat_id', '900301',
+    'card_chat_id', '900301', 'choices', '["a","e","d","t"]'::jsonb, 'ttl_minutes', 10,
+    'resume_url', 'https://example.com/webhook-waiting/1?signature=x', 'card_parts', '["Teil 1","Teil 2"]'::jsonb,
+    'buttons', '[[{"text":"A","choice":"a"}]]'::jsonb);
+  v_tap jsonb;
+BEGIN
+  -- ---------- open: Zeile, Token, Ablauf ----------
+  r := agent.fn_open_hitl_card(v_base);
+  t1 := r->>'token';
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR t1 !~ '^[0-9a-f]{32}$' THEN RAISE EXCEPTION 'FAIL open [Token fehlt oder zu kurz: %]', r; END IF;
+  IF (r->>'expires_at')::timestamptz IS DISTINCT FROM now() + interval '10 minutes' THEN RAISE EXCEPTION 'FAIL open [expires_at: %]', r; END IF;
+  t2 := agent.fn_open_hitl_card(v_base || '{"execution_id":"hc2"}')->>'token';
+  IF t1 = t2 THEN RAISE EXCEPTION 'FAIL open [zwei Karten, ein Token]'; END IF;
+  IF length('hitl:' || t1 || ':a') > 64 THEN RAISE EXCEPTION 'FAIL open [callback_data ueber 64 Byte]'; END IF;
+  RAISE NOTICE 'PASS open [Token je Karte, Ablauf = Wartegrenze]';
+
+  -- ---------- open: Bau-Fehler brechen ab, die Tabelle haelt die Regeln ----------
+  BEGIN PERFORM agent.fn_open_hitl_card(v_base || '{"execution_id":""}'); RAISE EXCEPTION 'FAIL open [ohne execution_id angelegt]';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'FAIL%' THEN RAISE; END IF; END;
+  BEGIN PERFORM agent.fn_open_hitl_card(v_base || '{"execution_id":"hcx","approver_uid":""}'); RAISE EXCEPTION 'FAIL open [ohne Empfaenger angelegt]';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'FAIL%' THEN RAISE; END IF; END;
+  BEGIN PERFORM agent.fn_open_hitl_card(v_base || '{"execution_id":"hcx","resume_url":null}'); RAISE EXCEPTION 'FAIL open [Entscheidungs-Karte ohne Weck-Adresse]';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN PERFORM agent.fn_open_hitl_card(v_base || '{"execution_id":"hcx","stage":"co"}'); RAISE EXCEPTION 'FAIL open [Anpassen auf der Owner-Stufe]';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN PERFORM agent.fn_open_hitl_card(v_base || '{"execution_id":"hcx","stage":"info"}'); RAISE EXCEPTION 'FAIL open [Info-Karte mit Entscheidung]';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN PERFORM agent.fn_open_hitl_card(v_base || '{"execution_id":"hcx","choices":["a","x"]}'); RAISE EXCEPTION 'FAIL open [unbekannte Wahl]';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN PERFORM agent.fn_open_hitl_card(v_base); RAISE EXCEPTION 'FAIL open [zweite Karte je Ausfuehrung und Stufe]';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+  RAISE NOTICE 'PASS open [Bau-Fehler und verbotene Formen abgewiesen]';
+
+  -- ---------- message: Nachrichten-ids an die Zeile ----------
+  r := agent.fn_set_hitl_card_message(jsonb_build_object('token', t1, 'message_ids', '[71,72]'::jsonb));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (SELECT message_ids FROM agent.hitl_cards WHERE token = t1) IS DISTINCT FROM ARRAY[71,72]::bigint[] THEN
+    RAISE EXCEPTION 'FAIL message [%]', r; END IF;
+  r := agent.fn_set_hitl_card_message(jsonb_build_object('token', t1, 'message_ids', '[73]'::jsonb));
+  IF (SELECT message_ids FROM agent.hitl_cards WHERE token = t1) IS DISTINCT FROM ARRAY[71,72,73]::bigint[] THEN
+    RAISE EXCEPTION 'FAIL message [Text-Fassung ersetzt die Bild-ids statt sie zu ergaenzen]'; END IF;
+  RAISE NOTICE 'PASS message [ids ergaenzt]';
+
+  -- ---------- tap: wer nicht darf ----------
+  v_tap := jsonb_build_object('data', 'hitl:' || t1 || ':a', 'chat_id', '900301', 'chat_type', 'private');
+  r := agent.fn_tap_hitl_card(v_tap || '{"chat_id":"900302"}');
+  IF r->>'reason' IS DISTINCT FROM 'not_yours' OR r->>'toast' IS NULL OR r ? 'resume_url' THEN RAISE EXCEPTION 'FAIL tap [fremder Absender: %]', r; END IF;
+  r := agent.fn_tap_hitl_card(v_tap || '{"chat_type":"group"}');
+  IF r->>'reason' IS DISTINCT FROM 'not_private_chat' OR r ? 'resume_url' THEN RAISE EXCEPTION 'FAIL tap [Gruppenchat: %]', r; END IF;
+  r := agent.fn_tap_hitl_card(v_tap || '{"chat_id":"abc"}');
+  IF r->>'reason' IS DISTINCT FROM 'not_yours' THEN RAISE EXCEPTION 'FAIL tap [nicht-numerischer Chat: %]', r; END IF;
+  r := agent.fn_tap_hitl_card(v_tap || jsonb_build_object('data', 'hitl:' || repeat('0', 32) || ':a'));
+  IF r->>'reason' IS DISTINCT FROM 'expired' OR r->>'toast' IS NULL THEN RAISE EXCEPTION 'FAIL tap [unbekanntes Token: %]', r; END IF;
+  r := agent.fn_tap_hitl_card(v_tap || '{"data":"hitl:kaputt"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL tap [kaputte Daten: %]', r; END IF;
+  IF (SELECT choice FROM agent.hitl_cards WHERE token = t1) IS NOT NULL THEN RAISE EXCEPTION 'FAIL tap [Abgewiesener Tipp hat vermerkt]'; END IF;
+  RAISE NOTICE 'PASS tap [fremd, Gruppe, unbekannt, kaputt: nichts vermerkt, keine Weck-Adresse]';
+
+  -- ---------- tap t: Text-Fassung, keine Entscheidung ----------
+  r := agent.fn_tap_hitl_card(v_tap || jsonb_build_object('data', 'hitl:' || t1 || ':t'));
+  IF r->>'action' IS DISTINCT FROM 'text' OR jsonb_array_length(r->'card_parts') <> 2 OR r->'buttons' IS NULL OR r ? 'resume_url' THEN
+    RAISE EXCEPTION 'FAIL text [%]', r; END IF;
+  IF (SELECT status FROM agent.hitl_cards WHERE token = t1) IS DISTINCT FROM 'open' THEN RAISE EXCEPTION 'FAIL text [entscheidet die Karte]'; END IF;
+  RAISE NOTICE 'PASS text [alle Teile, Karte bleibt offen]';
+
+  -- ---------- choice vor dem Warten, erster Tipp zaehlt ----------
+  IF agent.fn_get_hitl_card_choice(jsonb_build_object('token', t1))->>'choice' IS NOT NULL THEN RAISE EXCEPTION 'FAIL choice [vor dem Tipp]'; END IF;
+  IF (SELECT status FROM agent.hitl_cards WHERE token = t1) <> 'open' THEN RAISE EXCEPTION 'FAIL choice [Lesen schliesst die Karte]'; END IF;
+  r := agent.fn_tap_hitl_card(v_tap);
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->>'choice' IS DISTINCT FROM 'a' OR r->>'action' IS DISTINCT FROM 'decide'
+     OR r->>'route' IS DISTINCT FROM 'hitl' OR r->>'resume_url' IS NULL OR r->>'stage' IS DISTINCT FROM 'owner' THEN RAISE EXCEPTION 'FAIL tap [%]', r; END IF;
+  r := agent.fn_tap_hitl_card(v_tap || jsonb_build_object('data', 'hitl:' || t1 || ':d'));
+  IF r->>'reason' IS DISTINCT FROM 'already_decided' OR r ? 'resume_url' THEN RAISE EXCEPTION 'FAIL tap [zweiter Tipp: %]', r; END IF;
+  IF agent.fn_get_hitl_card_choice(jsonb_build_object('token', t1))->>'choice' IS DISTINCT FROM 'a' THEN RAISE EXCEPTION 'FAIL tap [zweiter Tipp aendert die Wahl]'; END IF;
+  r := agent.fn_close_hitl_card(jsonb_build_object('token', t1));
+  IF r->>'outcome' IS DISTINCT FROM 'approved' OR r->>'choice' IS DISTINCT FROM 'a' THEN RAISE EXCEPTION 'FAIL close [Wahl: %]', r; END IF;
+  r := agent.fn_close_hitl_card(jsonb_build_object('token', t1));
+  IF r->>'outcome' IS DISTINCT FROM 'expired' OR r->>'choice' IS NOT NULL THEN RAISE EXCEPTION 'FAIL close [zweites Schliessen gibt die Wahl frei: %]', r; END IF;
+  RAISE NOTICE 'PASS tap/close [erster Tipp zaehlt, eine Wahl gilt genau einmal]';
+
+  -- ---------- Schliessen ohne Wahl = expired; spaeterer Tipp bewirkt nichts ----------
+  r := agent.fn_close_hitl_card(jsonb_build_object('token', t2));
+  IF r->>'outcome' IS DISTINCT FROM 'expired' THEN RAISE EXCEPTION 'FAIL close [ohne Wahl: %]', r; END IF;
+  r := agent.fn_tap_hitl_card(v_tap || jsonb_build_object('data', 'hitl:' || t2 || ':a'));
+  IF r->>'reason' IS DISTINCT FROM 'expired' OR (SELECT choice FROM agent.hitl_cards WHERE token = t2) IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL close [Tipp nach dem Schliessen: %]', r; END IF;
+  r := agent.fn_close_hitl_card('{"token":"00000000000000000000000000000000"}');
+  IF r->>'outcome' IS DISTINCT FROM 'expired' THEN RAISE EXCEPTION 'FAIL close [unbekanntes Token: %]', r; END IF;
+  RAISE NOTICE 'PASS close [ohne Wahl expired, Tipp danach wirkungslos]';
+
+  -- ---------- Ablauf ohne Schliessen: expires_at gilt auch fuer den Tipp ----------
+  t3 := agent.fn_open_hitl_card(v_base || '{"execution_id":"hc3"}')->>'token';
+  UPDATE agent.hitl_cards SET created_at = now() - interval '20 minutes', expires_at = now() - interval '1 minute' WHERE token = t3;
+  r := agent.fn_tap_hitl_card(v_tap || jsonb_build_object('data', 'hitl:' || t3 || ':a'));
+  IF r->>'reason' IS DISTINCT FROM 'expired' THEN RAISE EXCEPTION 'FAIL ablauf [%]', r; END IF;
+  RAISE NOTICE 'PASS ablauf [Tipp nach der Wartegrenze]';
+
+  -- ---------- Loesch-Karte: Anpassen wird von der DB abgewiesen, Behalten = declined ----------
+  t3 := agent.fn_open_hitl_card(v_base || '{"execution_id":"hc4","choices":["a","d","t"]}')->>'token';
+  r := agent.fn_tap_hitl_card(v_tap || jsonb_build_object('data', 'hitl:' || t3 || ':e'));
+  IF r->>'reason' IS DISTINCT FROM 'unknown_choice' OR (SELECT status FROM agent.hitl_cards WHERE token = t3) <> 'open' THEN
+    RAISE EXCEPTION 'FAIL loeschen [Anpassen-Tipp: %]', r; END IF;
+  PERFORM agent.fn_tap_hitl_card(v_tap || jsonb_build_object('data', 'hitl:' || t3 || ':d'));
+  IF agent.fn_close_hitl_card(jsonb_build_object('token', t3))->>'outcome' IS DISTINCT FROM 'declined' THEN RAISE EXCEPTION 'FAIL loeschen [Behalten]'; END IF;
+  t3 := agent.fn_open_hitl_card(v_base || '{"execution_id":"hc5"}')->>'token';
+  PERFORM agent.fn_tap_hitl_card(v_tap || jsonb_build_object('data', 'hitl:' || t3 || ':e'));
+  IF agent.fn_close_hitl_card(jsonb_build_object('token', t3))->>'outcome' IS DISTINCT FROM 'adjust' THEN RAISE EXCEPTION 'FAIL anpassen [outcome]'; END IF;
+  RAISE NOTICE 'PASS wahl [Anpassen nur wo erlaubt, Behalten = declined]';
+
+  -- ---------- Vier-Augen: zwei Zeilen, zwei Token ----------
+  t1 := agent.fn_open_hitl_card(v_base || '{"execution_id":"hc6","stage":"member","approver_uid":"900302","card_chat_id":"900302"}')->>'token';
+  t2 := agent.fn_open_hitl_card(v_base || '{"execution_id":"hc6","stage":"co","choices":["a","d","t"]}')->>'token';
+  r := agent.fn_tap_hitl_card(jsonb_build_object('data', 'hitl:' || t1 || ':a', 'chat_id', '900302', 'chat_type', 'private'));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (SELECT choice FROM agent.hitl_cards WHERE token = t2) IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL vieraugen [Mitglieds-Tipp: %]', r; END IF;
+  r := agent.fn_tap_hitl_card(jsonb_build_object('data', 'hitl:' || t2 || ':a', 'chat_id', '900302', 'chat_type', 'private'));
+  IF r->>'reason' IS DISTINCT FROM 'not_yours' THEN RAISE EXCEPTION 'FAIL vieraugen [Mitglied tippt die Owner-Karte: %]', r; END IF;
+  RAISE NOTICE 'PASS vieraugen [getrennte Token und Empfaenger]';
+
+  -- ---------- Schliessen je Ausfuehrung (Fehlerweg) gibt nie etwas frei ----------
+  r := agent.fn_close_hitl_card('{"execution_id":"hc6"}');
+  SELECT count(*) INTO v_n FROM agent.hitl_cards WHERE execution_id = 'hc6' AND status IN ('open', 'decided');
+  IF (r->>'closed')::int IS DISTINCT FROM 2 OR v_n <> 0 OR r ? 'choice' OR r ? 'outcome' THEN RAISE EXCEPTION 'FAIL fehlerweg [%]', r; END IF;
+  IF agent.fn_close_hitl_card(jsonb_build_object('token', t1))->>'outcome' IS DISTINCT FROM 'expired' THEN RAISE EXCEPTION 'FAIL fehlerweg [Wahl danach noch lesbar]'; END IF;
+  r := agent.fn_close_hitl_card('{"execution_id":""}');
+  IF (r->>'closed')::int IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'FAIL fehlerweg [leere execution_id: %]', r; END IF;
+  RAISE NOTICE 'PASS fehlerweg [alle Karten der Ausfuehrung zu, keine Wahl]';
+
+  -- ---------- Info-Karte und Test-Sentinel ----------
+  t3 := agent.fn_open_hitl_card(v_base || '{"execution_id":"hc7","stage":"info","choices":["t"],"resume_url":null,"origin_chat_id":"test_hitl"}')->>'token';
+  r := agent.fn_tap_hitl_card(v_tap || jsonb_build_object('data', 'hitl:' || t3 || ':a'));
+  IF r->>'reason' IS DISTINCT FROM 'unknown_choice' THEN RAISE EXCEPTION 'FAIL info [Entscheidung angenommen: %]', r; END IF;
+  r := agent.fn_tap_hitl_card(v_tap || jsonb_build_object('data', 'hitl:' || t3 || ':t'));
+  IF r->>'action' IS DISTINCT FROM 'text' THEN RAISE EXCEPTION 'FAIL info [Text: %]', r; END IF;
+  RAISE NOTICE 'PASS info [nur Als Text zeigen; Sentinel-Chat erlaubt]';
+
+  -- ---------- Aufraeumen: alte Zeilen fallen beim naechsten Oeffnen weg ----------
+  UPDATE agent.hitl_cards SET created_at = now() - interval '400 days', expires_at = now() - interval '399 days' WHERE token = t3;
+  PERFORM agent.fn_open_hitl_card(v_base || '{"execution_id":"hc8"}');
+  IF EXISTS (SELECT 1 FROM agent.hitl_cards WHERE token = t3) THEN RAISE EXCEPTION 'FAIL aufraeumen [alte Zeile noch da]'; END IF;
+  RAISE NOTICE 'PASS aufraeumen [Frist cards.confirm_keep_days]';
+END $$;
+
+ROLLBACK;

@@ -913,6 +913,28 @@ BEGIN
     RAISE EXCEPTION 'FAIL [Gate-Rolle -> Wiederhol-Sperre]: erwartet true, got %', COALESCE(v_out,'<null>'); END IF;
   RAISE NOTICE 'PASS [Gate-Rolle -> Wiederhol-Sperre (Eintrag + Abfrage)]';
 
+  -- ===== (3e2d) Karten des HITL-Gates: Write-Rolle oeffnet, tippt, schliesst; core_ro sieht weder Tabelle noch fns =====
+  BEGIN
+    SET LOCAL ROLE __rp_gate_write;
+    v_out := agent.fn_open_hitl_card('{"execution_id":"role-card","stage":"owner","approver_uid":"900199","origin_chat_id":"900199","card_chat_id":"900199","choices":["a","d","t"],"ttl_minutes":10,"resume_url":"https://example.com/w"}'::jsonb)->>'token';
+    PERFORM agent.fn_set_hitl_card_message(jsonb_build_object('token', v_out, 'message_ids', '[1]'::jsonb));
+    PERFORM agent.fn_tap_hitl_card(jsonb_build_object('data', 'hitl:' || v_out || ':a', 'chat_id', '900199', 'chat_type', 'private'));
+    PERFORM agent.fn_get_hitl_card_choice(jsonb_build_object('token', v_out));
+    v_out := agent.fn_close_hitl_card(jsonb_build_object('token', v_out))->>'outcome';
+    RESET ROLE;
+  EXCEPTION WHEN OTHERS THEN
+    RESET ROLE;
+    RAISE EXCEPTION 'FAIL [Gate-Rolle -> Karten]: bricht unter der Write-Rolle -- %', SQLERRM;
+  END;
+  IF v_out IS DISTINCT FROM 'approved' THEN
+    RAISE EXCEPTION 'FAIL [Gate-Rolle -> Karten]: erwartet approved, got %', COALESCE(v_out,'<null>'); END IF;
+  IF has_table_privilege('core_ro', 'agent.hitl_cards', 'SELECT') OR has_column_privilege('core_ro', 'agent.hitl_cards', 'resume_url', 'SELECT') THEN
+    RAISE EXCEPTION 'FAIL [core_ro NEGATIV]: agent.hitl_cards lesbar'; END IF;
+  IF has_function_privilege('core_ro', 'agent.fn_tap_hitl_card(jsonb)', 'EXECUTE') OR has_function_privilege('core_ro', 'agent.fn_open_hitl_card(jsonb)', 'EXECUTE')
+     OR has_function_privilege('core_ro', 'agent.fn_close_hitl_card(jsonb)', 'EXECUTE') OR has_function_privilege('core_ro', 'agent.fn_set_hitl_card_message(jsonb)', 'EXECUTE')
+     OR has_function_privilege('core_ro', 'agent.fn_get_hitl_card_choice(jsonb)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'FAIL [core_ro NEGATIV]: Karten-fn ausfuehrbar'; END IF;
+  RAISE NOTICE 'PASS [Gate-Rolle -> Karten; core_ro ohne Tabelle und fns]';
   -- ===== (3e3) core_ro -> core.fn_stale_facts_count() =====
   -- fn_monitor_acquire fuehrt die gespeicherte Spec des Core-Triggers household_facts_freshness unter
   -- SET LOCAL ROLE core_ro aus; die fn liest agent.core_contexts + core.context_validators/_scopes/package_registry.

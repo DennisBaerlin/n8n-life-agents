@@ -537,6 +537,8 @@
   "core.hitl.cancel": "❌ Cancel",
   "core.hitl.cancel_done": "❌ Cancelled",
   "core.hitl.unauthorized": "This confirmation is not addressed to you.",
+  "core.hitl.tap_expired": "This request has expired. Just write to me if you still want it.",
+  "core.hitl.tap_done": "You have already decided on this.",
   "core.hitl.member_requests": "Member {name} requests:",
   "core.hitl.member_confirmed": "{name} confirmed:",
   "core.hitl.part": "Part {n}/{total}",

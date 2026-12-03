@@ -101,7 +101,7 @@ BEGIN
         SELECT format('%I.%I', schemaname, tablename) FROM pg_tables
          WHERE schemaname = 'agent'
            AND (right(tablename, 12) = '_chat_memory'
-                OR tablename IN ('pairing_state', 'ingress_buffer', 'hitl_pending',
+                OR tablename IN ('pairing_state', 'ingress_buffer', 'hitl_pending', 'hitl_cards',
                                  'advisor_plan_wishes', 'dispatch_followup',   -- Mitglieder-Wuensche (Wortlaut einer Person) + Knopf-Folge-Bindung
                                  'handoff_tasks',    -- vereinbarte Plan-Aufgaben (Wortlaut + Werte einer Person)
                                  'plan_reminder_declines',

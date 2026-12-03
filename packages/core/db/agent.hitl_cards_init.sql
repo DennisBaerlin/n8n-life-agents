@@ -1,0 +1,45 @@
+-- ============================================================
+-- agent.hitl_cards — die Karten des HITL-Gates (agent.tool_human_approval)
+--   Anwenden via: db_apply.ps1 -File packages\core\db\agent.hitl_cards_init.sql
+--
+-- Je Karte eine Zeile: wer tippen darf, welche Knoepfe es gibt, was getippt wurde. Das Gate schreibt nur mit einer hier
+--   vermerkten Wahl; die Weck-Anfrage an den Wait-Knoten traegt keine Entscheidung und gibt allein nichts frei.
+-- Lebenslauf: open (gesendet) -> decided (Tipp vermerkt) -> closed (Gate hat die Wahl gelesen) | expired (ohne Wahl geschlossen).
+-- Bei uns anders als agent.hitl_pending: jene ist eine fail-open-Sperre je Chat mit Upsert auf (chat_id, execution_id) und
+--   faellt nach der Antwort weg; Stufe 2 der Vier-Augen-Pruefung wuerde dort Stufe 1 ersetzen. Beide laufen nebeneinander.
+-- Fluechtig, nicht in der Sicherung: alte Zeilen raeumt agent.fn_open_hitl_card (Frist cards.confirm_keep_days).
+--   core_ro sieht die Tabelle nicht (util_create_core_ro.sql).
+-- Tests: tests/db/core/test_fn_hitl_card.sql
+-- ============================================================
+
+CREATE SCHEMA IF NOT EXISTS agent;
+
+CREATE TABLE IF NOT EXISTS agent.hitl_cards (
+    token          text PRIMARY KEY CHECK (token ~ '^[0-9a-f]{32}$'),   -- 128 Bit Zufall, steht in callback_data
+    execution_id   text NOT NULL CHECK (execution_id <> ''),
+    stage          text NOT NULL CHECK (stage IN ('owner', 'member', 'co', 'info', 'self')),
+    approver_uid   bigint NOT NULL,                                     -- nur diese Person entscheidet
+    origin_chat_id text NOT NULL CHECK (origin_chat_id ~ '^([0-9]{1,18}|test_[A-Za-z0-9_-]{1,60})$'),   -- Chat der Anfrage, nur Zuordnung
+    card_chat_id   bigint NOT NULL,                                     -- Chat, in dem die Karte liegt
+    choices        text[] NOT NULL,                                     -- a bestaetigen, e anpassen, d ablehnen/behalten, t als Text zeigen
+    choice         text,
+    status         text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'decided', 'closed', 'expired')),
+    card_parts     text[] NOT NULL DEFAULT '{}',                        -- Text-Fassung, alle Teile in Reihenfolge
+    buttons        jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(buttons) = 'array'),   -- Knoepfe der Text-Fassung
+    message_ids    bigint[] NOT NULL DEFAULT '{}',
+    resume_url     text,                                                -- Weck-Adresse der Ausfuehrung
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    decided_at     timestamptz,
+    closed_at      timestamptz,
+    expires_at     timestamptz NOT NULL,
+    CONSTRAINT hitl_cards_expiry_after_create CHECK (expires_at > created_at),
+    CONSTRAINT hitl_cards_choices_known CHECK (cardinality(choices) > 0 AND choices <@ ARRAY['a', 'e', 'd', 't']),
+    CONSTRAINT hitl_cards_choice_offered CHECK (choice IS NULL OR (choice <> 't' AND choices @> ARRAY[choice])),
+    CONSTRAINT hitl_cards_choice_status CHECK ((status IN ('decided', 'closed')) = (choice IS NOT NULL)),
+    -- Info-Karte entscheidet nichts; auf der Owner-Stufe eines Antrags gibt es kein Anpassen.
+    CONSTRAINT hitl_cards_stage_choices CHECK (CASE stage WHEN 'info' THEN choices = ARRAY['t']
+        WHEN 'co' THEN choices @> ARRAY['a', 'd'] AND NOT choices @> ARRAY['e'] ELSE choices @> ARRAY['a', 'd'] END),
+    CONSTRAINT hitl_cards_resume_url CHECK ((stage = 'info') = (resume_url IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS hitl_cards_one_per_stage ON agent.hitl_cards (execution_id, stage);
+CREATE INDEX IF NOT EXISTS hitl_cards_expires_idx ON agent.hitl_cards (expires_at);

@@ -537,6 +537,8 @@
   "core.hitl.cancel": "❌ Abbrechen",
   "core.hitl.cancel_done": "❌ Abgebrochen",
   "core.hitl.unauthorized": "Diese Bestätigung ist nicht an dich gerichtet.",
+  "core.hitl.tap_expired": "Diese Anfrage ist abgelaufen. Schreib mir einfach, wenn du es noch willst.",
+  "core.hitl.tap_done": "Darüber hast du schon entschieden.",
   "core.hitl.member_requests": "Mitglied {name} beantragt:",
   "core.hitl.member_confirmed": "{name} hat bestätigt:",
   "core.hitl.part": "Teil {n}/{total}",

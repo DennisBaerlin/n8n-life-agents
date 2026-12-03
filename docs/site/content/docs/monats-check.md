@@ -15,7 +15,7 @@ Der Monats-Check hält deine Kontostände und regelmäßigen Zahlungen aktuell, 
    - Lastschriften, die er noch nicht kennt;
    - den Rest als **eine** Summe „Alltagsausgaben" (Supermarkt, Tanken, Kleinkram). Gibt es nur nicht zugeordnete Eingänge, heißt er „Ungeklärter Eingang". Gibt es beides, nennt die Karte beide Summen: Der Rest ist dann ihr Saldo, keine einzelne Zahlung. Erklärt der Auszug den Betrag gar nicht, heißt er „Ungeklärter Abgang"; steckt darin auch eine nicht gebuchte Zahlung, heißt er „Rest" und die Karte nennt die Teile.
 
-   Ein Tipp auf „Bestätigen", fertig.
+   Ein Tipp auf „Buchen“, fertig.
 4. **Vorschau.** Danach sagt dir der Bot, ob das Geld auf dem Konto bis zum nächsten Geldeingang reicht. Wird es knapp, schlägt er eine Umbuchung vor: wie viel, bis wann und von welchem Konto.
 
 ## Woran der Bot das Konto erkennt

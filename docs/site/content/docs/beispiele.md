@@ -11,14 +11,15 @@ Eine kurze Nachricht reicht — der Buchhalter (`agent.finance`) löst Konto und
 ```
 Erika: Habe eben 45 Euro für Lebensmittel bei Rewe bezahlt
 
-Bot: Ausgabe buchen – bitte prüfen:
+Bot: (Bild) Ausgabe buchen
      • Konto: Girokonto
      • Betrag: -45,00 €
      • Kategorie: Sonstiges
      • Datum: 02.07.2026
-     [✅ Bestätigen]  [❌ Abbrechen]
+     [✅ Buchen]  [✏️ Anpassen]
+     [❌ Abbrechen]  [Als Text zeigen]
 
-Erika: [tippt ✅ Bestätigen]
+Erika: [tippt ✅ Buchen]
 
 Bot: Gebucht: -45,00 € auf Girokonto.
      Neuer Saldo: 1.205,00 €.
@@ -31,7 +32,7 @@ Statt jedes Konto einzeln zu diktieren, kann Erika ein Foto oder PDF schicken, e
 ```
 Erika: [sendet Foto "Depotauszug_Oktober.pdf"]
 
-Bot: Import – bitte prüfen:
+Bot: (Bild) Import
 
      • Einträge: 2
 
@@ -50,13 +51,14 @@ Bot: Import – bitte prüfen:
      Depot-Position: …
 
      Alles-oder-nichts: bei Fehlern wird NICHTS gebucht.
-     [✅ Bestätigen]  [❌ Abbrechen]
+     [✅ Buchen]  [✏️ Anpassen]
+     [❌ Abbrechen]  [Als Text zeigen]
 
-Erika: [tippt ❌ Abbrechen] Bei VWCE sind es 44 Stück, nicht 42
+Erika: [tippt ✏️ Anpassen] Bei VWCE sind es 44 Stück, nicht 42
 
-Bot: Korrigiert. Import – bitte prüfen: … (neue Karte mit 44 Stück)
+Bot: Neue Karte: (Bild) Import … mit 44 Stück
 
-Erika: [tippt ✅ Bestätigen]
+Erika: [tippt ✅ Buchen]
 
 Bot: 2 Depot-Positionen übernommen. Kurs gefunden: VWCE 98,10 € (Stand heute).
      Für die zweite Position finde ich noch keinen Kurs – soll ich die Börse heraussuchen?
@@ -88,20 +90,21 @@ Bot: Bei beiden Positionen fehlt der Einstand: Beispiel Technik AG (2,345678 St�
 Erika: Beispiel Technik 150 € gesamt, S&P 48,20 je Stück
 ```
 
-Danach kommt die Karte. Das Depot ordnet der Bot über die gedruckte Depotnummer bzw. den Depot-Inhaber zu, nicht über den Namen. Kennt ein Depot seine Nummer noch nicht, speichert der Import sie mit, und die Karte sagt das ausdrücklich. Steht dort ein falsches Depot, tippe „Abbrechen“.
+Danach kommt die Karte. Das Depot ordnet der Bot über die gedruckte Depotnummer bzw. den Depot-Inhaber zu, nicht über den Namen. Kennt ein Depot seine Nummer noch nicht, speichert der Import sie mit, und die Karte sagt das ausdrücklich. Steht dort ein falsches Depot, tippe „Anpassen“.
 
 **Kurs nur in Fremdwährung.** Findet die Kurssuche für eine ISIN keine Euro-Notierung (etwa eine Aktie, die nur an der Nasdaq in US-Dollar gehandelt wird), nimmt sie die Fremdwährungs-Notierung, sofern der Kurs zu deinem Einstand passt. Die Karte sagt es dazu („der Kurs kommt in USD und wird für die Übersicht in € umgerechnet“). Deine Position bleibt in Euro, der Wechselkurs wird sofort mit abgeholt.
 
 **Cash-Stand der Übersicht.** Druckt die Übersicht auch das Guthaben des Verrechnungskontos („Cash … zum 23.10.“), wird es nicht als neues Konto angelegt. Nach der Import-Karte kommt eine zweite Karte, die den Saldo dieses Kontos zum gedruckten Datum abgleicht:
 
 ```
-Bot: Kontoabgleich buchen – bitte prüfen:
+Bot: (Bild) Kontoabgleich buchen
      • Konto: Cashkonto Mia
      • Saldo laut System: 2.921,43 €
      • Bestätigter Saldo: 2.871,43 €
      • Differenz: −50,00 € (Korrekturbuchung wird angelegt)
      • Datum: 23.10.2026
-     [✅ Bestätigen]  [❌ Abbrechen]
+     [✅ Buchen]  [✏️ Anpassen]
+     [❌ Abbrechen]  [Als Text zeigen]
 ```
 
 Würde der Abgleich offene Sparplan- oder Dauerauftrags-Ausführungen bis zu diesem Datum als erledigt markieren, steht die Anzahl als Hinweis auf der Karte. Ist das Konto im selben Import neu, gehört der Stand als Eröffnungssaldo in die Konto-Zeile.
@@ -116,17 +119,18 @@ Bot: Monats-Check für Oktober: Ich brauche den Kontoauszug für
 
 Erika: [sendet "Kontoauszug_Oktober.pdf"]
 
-Bot: Monats-Check Girokonto – bitte prüfen:
+Bot: (Bild) Monats-Check Girokonto
      • Zeitraum: 01.10.–31.10.2026
      • Anfang: 1.250,00 € · Ende: 1.410,00 €
      Abgehakt: Gehalt +2.800,00 € · Miete -950,00 € · Strom -92,00 € (Plan 85,00 €)
      Nicht im Auszug: Fitnessstudio -29,00 € (wird übersprungen)
      Alltagsausgaben: -1.598,00 €
-     [✅ Übernehmen]  [❌ Abbrechen]
+     [✅ Buchen]  [✏️ Anpassen]
+     [❌ Abbrechen]  [Als Text zeigen]
 
-Erika: [tippt ✅ Übernehmen]
+Erika: [tippt ✅ Buchen]
 
-Bot: Übernommen, Girokonto steht auf 1.410,00 €. Bis zum Gehalt am 01.12.
+Bot: Gebucht, Girokonto steht auf 1.410,00 €. Bis zum Gehalt am 01.12.
      reicht es: tiefster Stand etwa 310 € am 30.11.
      Fitnessstudio kam diesen Monat nicht – gekündigt?
 ```
@@ -172,13 +176,14 @@ Max: Sag mir Bescheid, wenn der Ölpreis unter 60 Euro
 
 Bot: Verstanden: Ölpreis in Euro pro Barrel, Alarm bei
      Unterschreiten von 60,00 €, Prüfung einmal täglich.
-     Neue Überwachung anlegen – bitte prüfen:
+     (Bild) Neue Überwachung anlegen
      • Bezeichnung: Ölpreis-Alarm
      • Aktueller Wert: 64,20 €
      • Schwelle: 60,00 € (unterschritten)
-     [✅ Bestätigen]  [❌ Abbrechen]
+     [✅ Anlegen]  [✏️ Anpassen]
+     [❌ Abbrechen]  [Als Text zeigen]
 
-Max: [tippt ✅ Bestätigen]
+Max: [tippt ✅ Anlegen]
 
 Bot: Trigger "Ölpreis-Alarm" ist scharf. Nächste Prüfung: morgen.
 
@@ -262,14 +267,15 @@ Erika: Stimmt. Trag schon mal ein: Mein Testament liegt notariell
        vor, im Zentralen Testamentsregister eingetragen, im Ordner
        „Vorsorge" im Arbeitszimmer.
 
-Bot: Vorsorge-Dokument eintragen – bitte prüfen:
+Bot: (Bild) Vorsorge-Dokument eintragen
      • Typ: Testament
      • Form: notariell
      • Register: Zentrales Testamentsregister (ZTR)
      • Fundort: Ordner „Vorsorge", Arbeitszimmer
-     [✅ Bestätigen]  [❌ Abbrechen]
+     [✅ Anlegen]  [✏️ Anpassen]
+     [❌ Abbrechen]  [Als Text zeigen]
 
-Erika: [tippt ✅ Bestätigen]
+Erika: [tippt ✅ Anlegen]
 
 Bot: Eingetragen. Offen bleibt jetzt noch die Vorsorgevollmacht —
      sag Bescheid, wenn du sie hast.
@@ -306,10 +312,11 @@ Sprachnachrichten werden zuerst automatisch in Text umgewandelt (Transkription) 
 ```
 Erika: [sendet Sprachnachricht, 4 Sekunden]
 
-Bot: Ausgabe buchen – bitte prüfen:
+Bot: (Bild) Ausgabe buchen
      • Konto: Girokonto
      • Betrag: -12,00 €
      • Kategorie: Sonstiges
      • Datum: 02.07.2026
-     [✅ Bestätigen]  [❌ Abbrechen]
+     [✅ Buchen]  [✏️ Anpassen]
+     [❌ Abbrechen]  [Als Text zeigen]
 ```

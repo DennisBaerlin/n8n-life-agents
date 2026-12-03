@@ -257,7 +257,7 @@
 <p>Jede Änderung läuft in drei Schritten ab, egal ob du eine 5-Euro-Ausgabe oder einen ganzen Kredit anlegst:</p>
 <ol>
 <li><strong>Auflösen:</strong> Der Buchhalter ordnet deine Angaben zu (z. B. „Girokonto&quot; → das richtige Konto in der Datenbank) und ergänzt sinnvolle Standardwerte.</li>
-<li><strong>Bestätigen:</strong> Du bekommst eine übersichtliche Zusammenfassung mit zwei Tasten (Fachbegriff: Inline-Buttons) — „Bestätigen&quot; oder „Abbrechen&quot;. Mehr dazu auf der Seite <a href="chatten-bestaetigen.html">Chatten &amp; Bestätigen</a>.</li>
+<li><strong>Bestätigen:</strong> Du bekommst eine übersichtliche Zusammenfassung als Bild mit Knöpfen darunter (Fachbegriff: Inline-Buttons): „Buchen“, „Anpassen“ oder „Abbrechen“. Mehr dazu auf der Seite <a href="chatten-bestaetigen.html">Chatten &amp; Bestätigen</a>.</li>
 <li><strong>Buchen:</strong> Erst nach deinem Tap schreibt die Datenbank — und zwar alles auf einmal oder gar nicht (Fachbegriff: atomare Transaktion), sodass nie eine halbe Buchung übrig bleibt.</li>
 </ol>
 <h2 id="erste-einrichtung-ein-eintrag-eine-bestätigung">Erste Einrichtung: ein Eintrag, eine Bestätigung</h2>
@@ -279,16 +279,17 @@
 <h2 id="beispiel">Beispiel</h2>
 <pre tabindex="0"><code>Du: Habe gerade 45€ bei Rewe fürs Wochenende ausgegeben, vom Girokonto
 
-Bot: Ausgabe buchen – bitte prüfen:
+Bot: (Bild) Ausgabe buchen
      • Konto: Girokonto (Lindenbank)
      • Betrag: -45,00 €
      • Kategorie: Lebensmittel
      • Datum: 02.07.2026 (heute)
      • Notiz: Rewe
 
-     [Bestätigen] [Abbrechen]
+     [✅ Buchen]  [✏️ Anpassen]
+     [❌ Abbrechen]  [Als Text zeigen]
 
-Du: [tippt auf Bestätigen]
+Du: [tippt auf Buchen]
 
 Bot: Gebucht. Neuer Saldo Girokonto: 1.205,30 €
 </code></pre><h2 id="zeichen-für-deine-konten">Zeichen für deine Konten</h2>

@@ -33,10 +33,11 @@ Unter der Haube ist das System als **Paket-Plattform** gebaut: ein gemeinsamer K
 
 ```
 Du:  Ich habe heute 45,90 € bei Rewe für Lebensmittel bezahlt, vom Girokonto.
-Bot: Ausgabe buchen – bitte prüfen:
+Bot: (Bild) Ausgabe buchen
      • Konto: Girokonto · Betrag: 45,90 € · Kategorie: Lebensmittel · Datum: 02.07.2026
-     [✅ Bestätigen] [❌ Abbrechen]
-Du:  (tippst ✅)
+     [✅ Buchen]  [✏️ Anpassen]
+     [❌ Abbrechen]  [Als Text zeigen]
+Du:  (tippst ✅ Buchen)
 Bot: Gebucht. Neuer Saldo Girokonto: 1.234,56 €
 ```
 

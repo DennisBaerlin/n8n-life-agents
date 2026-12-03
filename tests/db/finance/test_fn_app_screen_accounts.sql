@@ -174,13 +174,15 @@ BEGIN
   UPDATE core.callback_handlers SET app_allowed = FALSE WHERE prefix = 'acem';
   IF finance.fn_app_screen_accounts(jsonb_build_object('person_id', 'fxh_jonas', 'params', '{}'::jsonb))::text LIKE '%"tap"%' THEN
     RAISE EXCEPTION 'FAIL [2z6] ohne app_allowed kein tap'; END IF;
-  -- Nennt der Name die Bank schon (kein Kuerzel), steht auch keine Zeile Bank
+  -- Nennt der Name die Bank schon, stehen Kuerzel und Zeile Bank trotzdem
   UPDATE finance.accounts SET bank = 'Sparkonto Bank' WHERE id = (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_sparkonto');
   SELECT x INTO s FROM jsonb_array_elements(finance.fn_app_screen_accounts(jsonb_build_object('person_id', 'fxh_jonas', 'params', '{}'::jsonb))->'sections') x
    WHERE x->'title'->'params'->'account'->>'name' = k_spar;
   UPDATE finance.accounts SET bank = NULL WHERE id = (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_sparkonto');
-  IF jsonb_typeof(s->'title'->'params'->'account'->'badge') <> 'null' OR s::text LIKE '%finance.app.accounts.d_bank%' THEN
-    RAISE EXCEPTION 'FAIL [2z7] Bank im Namen: kein Kuerzel, keine Zeile Bank, got %', s->'title'; END IF;
+  IF s->'title'->'params'->'account'->>'badge' IS DISTINCT FROM 'SB'
+     OR NOT (s->'items'->0->'details' @> jsonb_build_array(jsonb_build_object(
+               'label', core.fn_ui_tpl('finance.app.accounts.d_bank'), 'value', 'Sparkonto Bank'))) THEN
+    RAISE EXCEPTION 'FAIL [2z7] Bank im Namen: Kuerzel SB + Zeile Bank, got %', s; END IF;
   RAISE NOTICE 'PASS [2z] Konto-Wert: Zeichen, Kuerzel, Zeile Bank, tap nur Owner';
 
   -- [3] Partnerin = Owner

@@ -21,8 +21,7 @@ $$;
 -- ============================================================
 -- finance.fn_bank_words(p_bank text) (READ, IMMUTABLE) — tragende Woerter eines Banknamens
 --   Trenner Leerraum und Bindestrich; Satzzeichen fallen aus dem Wort, Rechtsform-Woerter (AG, SE, eG, GmbH, KG, KGaA,
---   N.V., S.A., Co., und, &) ganz weg. Grundlage des Kuerzels und der Pruefung „Kontoname nennt die Bank schon"
---   (finance.fn_app_account_value).
+--   N.V., S.A., Co., und, &) ganz weg. Grundlage des Kuerzels (finance.fn_bank_initials).
 --   RUECKGABE: text[] in Reihenfolge, leer bei NULL/leer/nur Rechtsform
 --   Tests: tests/db/finance/test_fn_bank_initials.sql
 -- ============================================================

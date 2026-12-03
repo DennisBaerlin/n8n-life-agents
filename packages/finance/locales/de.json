@@ -212,7 +212,7 @@
   "finance.app.loans.banner_fixed_ends": "{name}: Die Zinsbindung endet am {date}.",
   "finance.app.loans.banner_fixed_ends_rest": "{name}: Die Zinsbindung endet am {date}, Restschuld dann etwa {rest}.",
   "finance.app.loans.d_borrower": "Kreditnehmer",
-  "finance.app.loans.d_lender": "Bank",
+  "finance.app.loans.d_lender": "Kreditgeber",
   "finance.app.loans.d_amount": "Kreditbetrag",
   "finance.app.loans.d_amount_paid_out": "{amount} · ausgezahlt am {date}",
   "finance.app.loans.d_repaid": "Getilgt",

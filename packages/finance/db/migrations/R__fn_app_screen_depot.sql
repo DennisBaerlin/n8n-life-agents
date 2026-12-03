@@ -22,7 +22,7 @@
 --     Kurs, aeltestes Kurs-Datum in der Erklaerzeile (Zahl bleibt; „Alle Depots" ueber alle Eltern-Depots), ohne Kurs bzw.
 --     Wechselkurs die Pille, kein gap. Kinder-Depots stehen hier nicht (ihre Rendite steht an der Zeile in „Depots der Kinder"), Zeilen
 --     ohne Ergebnis (no_result) entfallen (eine Pille muesste sagen, was fehlt); Aufklappen: Hinweis veralteter Kurs +
---     ein Erklaer-Satz (der Wert heute steht schon am Depot).
+--     ein Erklaer-Satz (der Wert heute steht schon am Depot), zuletzt Bank (fn_app_bank_row; nicht bei „Alle Depots“).
 --   JE ELTERN-DEPOT ein Abschnitt (nach Wert, ohne Wert zuletzt), Positionen nach Wert. Wert IMMER in EUR
 --     (market_value_eur); nur ohne Wechselkurs der Kurs-Waehrungs-Wert + gap. KEIN Untertitel (Stueck und Kurs stehen im
 --     Aufklappen). Pille nur fuer ein Kurs-Problem: warn „Kurs fehlt" bzw. „Kurs veraltet, Kurs-Datum als Erklaerzeile + Das kannst du tun"; Gewinn/Verlust
@@ -39,8 +39,8 @@
 --     Regel der Hero-Note, Pille Kurs fehlt vor Kurs veraltet (aeltestes Datum in der Erklaerzeile); Zeilen mit Pille zuerst, dann nach Wert.
 --     Aufklappen: „Rendite seit {Datum}" = Jahreswert aus fn_depot_performance (nur mit return_pa_pct; bei veraltetem Kurs
 --     mit dem Hinweis „vorlaeufig" wie im Rendite-Abschnitt), dann je Position
---     „<Name>: Wert · Gewinn" (ohne EUR-Wert der native Wert, ohne Kurs „Kurs fehlt"), hoechstens 8 Zeilen (sonst
---     „und n weitere Positionen"). Abschnitts-Summe ab zwei Kind-Depots ohne gap.
+--     „<Name>: Wert · Gewinn" (ohne EUR-Wert der native Wert, ohne Kurs „Kurs fehlt"), zuletzt Bank (fn_app_bank_row);
+--     hoechstens 8 Zeilen (sonst „und n weitere Positionen"). Abschnitts-Summe ab zwei Kind-Depots ohne gap.
 --   Depot-Auswahl = finance.fn_visible_depots. Depot-Name (Titel, Rendite-, Kind-Zeile) = Konto-Wert finance.fn_app_account_value,
 --     mit tap + View-symbol_choices, wenn core.fn_app_can_act 'acem'; Positionen, Banner und ask-Texte bleiben roh.
 --   ZERO-TRUST-SICHTBARKEIT (core.fn_app_sees_household): owner/partner sehen alle aktiven Depots, alle anderen nur
@@ -131,10 +131,11 @@ BEGIN
 
     -- je sichtbarem Depot: Positionen, Wert, Luecke, Kurs-Problem
     WITH d AS (
-        SELECT v.id, v.name, v.kid, v.owner_person_id, finance.fn_app_account_value(a.emoji, a.account_type, a.name, a.bank, CASE WHEN v_tap THEN a.id END) AS acc_value
+        SELECT v.id, v.name, v.kid, v.owner_person_id, finance.fn_app_account_value(a.emoji, a.account_type, a.name, a.bank, CASE WHEN v_tap THEN a.id END) AS acc_value,
+               finance.fn_app_bank_row(a.bank) AS bank_row
           FROM finance.fn_visible_depots(v_hh, v_pid) v JOIN finance.accounts a ON a.id = v.id
     ), h AS (
-        SELECT d.id AS depot_id, d.name AS depot_name, d.acc_value, d.kid, d.owner_person_id,
+        SELECT d.id AS depot_id, d.name AS depot_name, d.acc_value, d.bank_row, d.kid, d.owner_person_id,
                o.holding_id, o.name, o.shares, o.currency, o.average_purchase_price, o.book_value, o.book_value_eur,
                o.market_value, o.market_value_eur, o.unrealized_gain_eur, o.price_currency, o.latest_price,
                o.price_as_of, o.price_status,
@@ -208,7 +209,7 @@ BEGIN
          GROUP BY h.depot_id, h.depot_name, h.acc_value
     ), kd AS (
         -- Kind-Depots (nur Haushalts-Sicht): eine Zeile je Depot, Positionen im Aufklappen
-        SELECT h.depot_id, h.depot_name, h.acc_value, hp.full_name AS owner_name,
+        SELECT h.depot_id, h.depot_name, h.acc_value, h.bank_row, hp.full_name AS owner_name,
                sum(COALESCE(h.market_value_eur, h.book_value_eur)) AS val,
                bool_or(h.market_value_eur IS NULL) AS val_gap,
                sum(h.unrealized_gain_eur) FILTER (WHERE h.has_gain) AS gain,
@@ -231,7 +232,7 @@ BEGIN
           FROM h
           LEFT JOIN core.fn_household_persons() hp ON hp.person_id = h.owner_person_id
          WHERE h.kid
-         GROUP BY h.depot_id, h.depot_name, h.acc_value, hp.full_name
+         GROUP BY h.depot_id, h.depot_name, h.acc_value, h.bank_row, hp.full_name
     ), kp AS (
         -- Jahres-Rendite der Kind-Depots (aus derselben fn_depot_performance wie der Rendite-Abschnitt)
         SELECT (r ->> 'account_id')::int AS depot_id, (r ->> 'return_pa_pct')::numeric AS pa_pct,
@@ -244,9 +245,8 @@ BEGIN
                                              'text', core.fn_ui_tpl('finance.app.depot.price_missing'))
                     WHEN kd.stale_date IS NOT NULL THEN jsonb_build_object('state', 'warn', 'icon', 'clock',
                                              'text', core.fn_ui_tpl('finance.app.depot.price_outdated')) END AS pill,
-               -- hoechstens 8 Detail-Zeilen: Rendite (+ Hinweis bei veraltetem Kurs, wie im Rendite-Abschnitt), der Rest
-               -- Positionen bzw. „weitere"
-               8 - (kp.pa_pct IS NOT NULL)::int - (kp.pa_pct IS NOT NULL AND kp.pa_stale)::int AS room
+               -- hoechstens 8 Detail-Zeilen: Rendite, Hinweis bei veraltetem Kurs und Bank gehen von den Positionen ab
+               8 - (kp.pa_pct IS NOT NULL)::int - (kp.pa_pct IS NOT NULL AND kp.pa_stale)::int - (kd.bank_row IS NOT NULL)::int AS room
           FROM kd
           LEFT JOIN kp ON kp.depot_id = kd.depot_id
     )
@@ -298,7 +298,7 @@ BEGIN
                                      || jsonb_build_array(jsonb_build_object(
                                             'label', core.fn_ui_tpl('finance.app.depot.more_positions', jsonb_build_object(
                                                          'count', core.fn_ui_num(kr.cnt - (kr.room - 1), 0))),
-                                            'value', NULL)) END)
+                                            'value', NULL)) END || COALESCE(kr.bank_row, '[]'::jsonb))
                   ORDER BY (kr.pill IS NULL), kr.val DESC NULLS LAST, kr.depot_name)) END
               FROM kr)
       INTO v_depots, v_kids;
@@ -364,7 +364,7 @@ BEGIN
                               CASE WHEN (r.x ->> 'price_stale')::boolean AND r.pct IS NOT NULL THEN jsonb_build_object(
                                   'label', core.fn_ui_tpl('finance.app.depot.todo_price_outdated'), 'value', NULL, 'kind', 'todo',
                                   'ask', core.fn_ui_tpl('finance.app.depot.ask_perf_outdated')) END,
-                              jsonb_build_object('label', core.fn_ui_tpl('finance.app.depot.d_perf_how'), 'value', NULL)])
+                              jsonb_build_object('label', core.fn_ui_tpl('finance.app.depot.d_perf_how'), 'value', NULL), finance.fn_app_bank_row(pa.bank)])
                                   WITH ORDINALITY AS d(e, k)))
              ORDER BY r.o) FILTER (WHERE NOT (r.x ->> 'is_total')::boolean OR (n.cnt >= 2 AND n.all_hh))
       INTO v_perf

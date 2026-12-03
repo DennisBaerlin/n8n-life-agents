@@ -820,10 +820,6 @@ function Send-TelegramCallbackIngress {
     }
 }
 
-# Die gepairte Telegram-uid des Fixture-Owners — eine Adresse fuer alle Treiber-Skripte (entsteht erst zur Laufzeit
-# durchs Pairing unten, ist also keine geseedete Fixture-Entitaet in tests/fixtures/fixtures.json). Die Case-Daten
-# in tests/agent/core/real_ingress_cases.json tragen denselben Wert als chat_id/from_uid — bei Aenderung mitziehen.
-$script:TestOwnerTelegramUid = 880055071
 
 # Owner deterministisch pairen: telegram_user_id = $Uid in die family-Facts. Ohne gepairten Sender
 # laeuft der numerische Pfad in den Knock/Pairing-Zweig (fn_resolve_sender found=false). Idempotent.

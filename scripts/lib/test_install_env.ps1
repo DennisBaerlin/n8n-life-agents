@@ -9,7 +9,9 @@
 # des Bots auf die Substrat-Adresse (Dev-Profil: https://example.com/), ein echter Test-Bot waere danach fuer jede andere Installation
 # stumm. Die Suiten brauchen den echten Bot nicht: sie laufen ueber Harness-Webhooks und die Telegram-Attrappe.
 $script:TestInventedBotToken = '1000001:inventedTokenForTheMockTelegram00'
-
+# Gepairte Telegram-uid des Fixture-Owners, eine Adresse fuer Installation (OWNER_CHAT_ID, test_stack.ps1) und Treiber-Skripte
+# (Set-OwnerTelegramPairing). Die Case-Daten in tests/agent/core/real_ingress_cases.json tragen denselben Wert als chat_id/from_uid.
+$script:TestOwnerTelegramUid = 880055071
 
 # Get-TestInstallEnvMap <repo> -- feste Liste + je Paket die env-Namen aus manifest.json credentials (§3.8, env[] = der
 # Kern-Env-Name; das Substrat reicht TEST_<name> -> <name>, _inject_manifest_credentials liest env-override-first). doc_lint 7b

@@ -145,6 +145,14 @@ $side = @(Select-TestStackSideContainers -Rows $rows -Project 's4t0')
 Assert-That (($side -join ',') -eq 's4t0-testbridge,s4t0-tgmock') 'Neben-Container: Install- und Worktree-Etikett, ohne Compose-Projekt; nie Kurzlaeufe des Kerns, nie Fremdes'
 Assert-That ($script:TestStackMockAnswers['ANTHROPIC_API_KEY'] -and $script:TestStackMockAnswers['ANTHROPIC_API_KEY'] -match 'test-fake' -and $script:TestStackMockAnswers['TELEGRAM_BOT_TOKEN'] -match 'invented') 'Verbund: Bot-Token und KI-Schluessel erfunden (kein echter Zugang in der Installation)'
 
+# Owner-Kennung der Installation = gepairte Test-uid: Karten-Crons setzen sie beim Einspielen fest in ihre Knoten; ein Wert aus .env liesse
+# den Tipp des Test-Owners an der Knopf-Freigabe scheitern und brachte eine echte Kennung in den Verbund. Gilt auch mit -RealLlm.
+foreach ($real in @($false, $true)) {
+    $a = (Get-TestStackLlmMode -RealLlm:$real -WindowOpen $true -ApiKey 'la-standin-real-key-0001').Answers
+    $x = @((ConvertTo-TestStackExtra -Map $map -Values @{ TEST_TELEGRAM_CHAT_ID = 'from-env' } -Override $a) -split "`n" | Where-Object { $_ -match '^OWNER_CHAT_ID=' })
+    Assert-That ($script:TestOwnerTelegramUid -and $x.Count -eq 1 -and $x[0] -eq "OWNER_CHAT_ID=$script:TestOwnerTelegramUid") "Verbund: Owner-Kennung ist die Test-uid, nie der .env-Wert (RealLlm=$real)"
+}
+
 # --- Echte KI (-RealLlm): nur mit Owner-Fenster und echtem Schluessel; ohne Schalter alles wie die Attrappen ----------------
 $key = 'la-standin-real-key-0001'
 $m = Get-TestStackLlmMode -WindowOpen $true -ApiKey $key

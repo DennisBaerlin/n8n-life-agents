@@ -1,0 +1,24 @@
+[
+    {
+        "id": "e2e61",
+        "name": "Anpassen: lieber am 15. -> zweite Karte, nur Tag und Daten anders (echter Write)",
+        "task": "Lege eine wiederkehrende Ausgabe '__E2E__ Beispiel-Streaming' an: 15,99 Euro monatlich vom __E2E__ Lindenbank Giro, erste Zahlung {{date:+1m@1}}.",
+        "setup_sql": "SELECT pg_temp.ok('__E2E__ Lindenbank Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ Lindenbank Giro','account_type','cash','account_holder','Erika','currency','EUR')));",
+        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Lindenbank Giro' AND account_type = 'cash'::finance.account_type) = 1",
+        "chat_id": "test_e2e_e2e61",
+        "adjust": {
+            "text": "lieber am 15.",
+            "changes": [
+                "finance.label.debit_day",
+                "finance.label.first_payment",
+                "finance.label.valid_from"
+            ]
+        },
+        "sentinel_accounts": 1,
+        "timeout_s": 150,
+        "verify_sql": "SELECT count(*) FROM finance.recurring_payments rp JOIN finance.accounts a ON a.id = rp.account_id WHERE a.name = '__E2E__ Lindenbank Giro' AND rp.name = '__E2E__ Beispiel-Streaming' AND rp.amount = -15.99 AND rp.schedule_day_of_month = 15;",
+        "expect": 1,
+        "is_negative": false,
+        "notes": "Plan s7-hitlbild §10: erste Karte mit Anpassen beantwortet, dann im selben Chat lieber am 15.; die zweite Karte darf sich nur in Abbuchungstag, erster Zahlung und Gueltig ab unterscheiden (Text-Fassung, Compare-AdjustedCard), und genau ein Dauerauftrag am 15. entsteht. Werte wie die Beispiel-Karte objekt-aendern. Bezahlt, Owner-Fenster."
+    }
+]

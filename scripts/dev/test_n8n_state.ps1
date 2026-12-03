@@ -320,7 +320,8 @@ function Get-HitlResumeUrl {
     param(
         [Parameter(Mandatory)][object]$Request,     # eine Aufzeichnung aus Get-MockTelegramRequests (method=sendMessage)
         [Parameter(Mandatory)][bool]$Approved,
-        [Parameter(Mandatory)][string]$BridgeUrl     # z. B. http://127.0.0.1:5680 (socat-Bruecke -> n8n)
+        [Parameter(Mandatory)][string]$BridgeUrl,    # z. B. http://127.0.0.1:5680 (socat-Bruecke -> n8n)
+        [string]$Choice = ''                         # Gate-Karte: diese Wahl statt a/d (e = Anpassen)
     )
     $want = if ($Approved) { 'true' } else { 'false' }
     $kb = $null
@@ -334,8 +335,8 @@ function Get-HitlResumeUrl {
             # callback_query-Update (wie der Orchestrator-Trigger es weiterreicht).
             $cb = [string]$btn.callback_data
             # Karte des Gates: hitl:<token>:<wahl>. Pseudo-URL, Invoke-HitlResume tippt damit ueber den Orchestrator wie ein Nutzer.
-            if ($cb -match '^hitl:[0-9a-f]{32}:([ad])$') {
-                if (($Matches[1] -eq 'a') -eq $Approved) {
+            if ($cb -match '^hitl:[0-9a-f]{32}:([aed])$') {
+                if (($Choice -and $Matches[1] -eq $Choice) -or (-not $Choice -and $Matches[1] -ne 'e' -and ($Matches[1] -eq 'a') -eq $Approved)) {
                     return ('{0}://{1}/hitl-tap?cb={2}&chat={3}&msg={4}' -f $base.Scheme, $base.Authority,
                         [uri]::EscapeDataString($cb), [uri]::EscapeDataString([string]$Request.body.chat_id), [string]$Request.result_message_id)
                 }
@@ -1186,6 +1187,14 @@ function Test-HitlTapExecution($Exec) {
     try { return [bool](@($Exec.data.resultData.runData.PSObject.Properties.Name) -contains 'Run hitl tap') } catch { return $false }
 }
 
+# Compare-AdjustedCard -- nach "Anpassen": '' wenn sich die Zeilen "• Feld: Wert" der zwei Karten nur und mindestens in $Changed unterscheiden.
+function Compare-AdjustedCard([string]$First, [string]$Second, [string[]]$Changed) {
+    if (-not $Second.Trim()) { return 'zweite Karte fehlt' }
+    $rows = { param($t) $m = [ordered]@{}; foreach ($l in ($t -split "`n")) { if ($l -match '^\s*•\s*([^:]+):\s*(.*)$') { $m[$Matches[1].Trim()] = $Matches[2].Trim() } }; $m }
+    $a = & $rows $First; $b = & $rows $Second
+    $other = @(@($a.Keys) + @($b.Keys) | Sort-Object -Unique | Where-Object { $Changed -notcontains $_ -and $a[$_] -ne $b[$_] })
+    if ($other.Count) { return "anders als verlangt: $($other -join ', ')" }; if (-not @($Changed | Where-Object { $a[$_] -ne $b[$_] }).Count) { return 'nichts geaendert' }; ''
+}
 function Wait-ExecResolvingGates {
     param(
         [Parameter(Mandatory)][string]$WfId,
@@ -1194,7 +1203,8 @@ function Wait-ExecResolvingGates {
         [Parameter(Mandatory)][string]$Container,
         [Parameter(Mandatory)][string]$BridgeUrl,
         [Parameter(Mandatory)][string]$ApiKey,
-        [int]$TimeoutSec = 90
+        [int]$TimeoutSec = 90,
+        [string]$Choice = ''   # Gate-Karten: diese Wahl (e = Anpassen) statt -Approve
     )
     $headers = @{ 'X-N8N-API-KEY' = $ApiKey }
     $resumed = @{}
@@ -1216,7 +1226,7 @@ function Wait-ExecResolvingGates {
         foreach ($m in $(if ($gateDue) { Get-MockTelegramRequests -Container $Container } else { @() })) {
             if ($m.method -ne 'sendMessage' -or -not $m.body.reply_markup) { continue }
             $url = $null
-            try { $url = Get-HitlResumeUrl -Request $m -Approved $Approve -BridgeUrl $BridgeUrl } catch { continue }
+            try { $url = Get-HitlResumeUrl -Request $m -Approved $Approve -BridgeUrl $BridgeUrl -Choice $Choice } catch { continue }
             $gid = Get-HitlExecId -Url $url
             if ($gid -le $AfterId -or $resumed.ContainsKey($gid)) { continue }
             try { Invoke-HitlResume -Url $url | Out-Null; $resumed[$gid] = $true } catch { }

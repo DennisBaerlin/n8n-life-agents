@@ -326,6 +326,12 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 # Ein Karten-Tipp ist ein eigener Orchestrator-Lauf; er darf nie als Ergebnis des Falls gelten (sonst "tools=[]" je nach Zeitpunkt).
 $tapRun = [pscustomobject]@{ data = [pscustomobject]@{ resultData = [pscustomobject]@{ runData = [pscustomobject]@{ 'Trigger normalize' = 1; 'Run hitl tap' = 1 } } } }
 $mainRun = [pscustomobject]@{ data = [pscustomobject]@{ resultData = [pscustomobject]@{ runData = [pscustomobject]@{ 'Trigger normalize' = 1; 'Orchestrator agent' = 1 } } } }
+$c1 = "Dauerauftrag anlegen`n`n• Name: Beispiel-Streaming`n• Betrag: 15,99 €`n• Abbuchungstag: am 1.`n• Erste Zahlung: 01.01.2027"
+$c2 = "Dauerauftrag anlegen`n`n• Name: Beispiel-Streaming`n• Betrag: 15,99 €`n• Abbuchungstag: am 15.`n• Erste Zahlung: 15.01.2027"
+Assert-That (-not (Compare-AdjustedCard $c1 $c2 @('Abbuchungstag', 'Erste Zahlung'))) 'Anpassen: nur die genannten Zeilen anders = kein Befund'
+Assert-That ((Compare-AdjustedCard $c1 $c2.Replace('15,99', '12,99') @('Abbuchungstag', 'Erste Zahlung')) -match 'Betrag') 'Anpassen: eine andere Zeile geaendert = Befund mit Feld-Namen'
+Assert-That ((Compare-AdjustedCard $c1 $c1 @('Abbuchungstag')) -match 'nichts') 'Anpassen: zweite Karte gleich der ersten = Befund'
+Assert-That ((Compare-AdjustedCard $c1 '' @('Abbuchungstag')) -match 'fehlt') 'Anpassen: keine zweite Karte = Befund'
 Assert-That ((Test-HitlTapExecution $tapRun) -and -not (Test-HitlTapExecution $mainRun) -and -not (Test-HitlTapExecution $null)) 'Wait-ExecResolvingGates: der Lauf eines Karten-Tipps zaehlt nicht als Ergebnis'
 $e = ConvertFrom-DotEnvLine 'TEST_TELEGRAM_BOT_TOKEN="123456:ABC-def"'
 Assert-That ($e.Name -eq 'TEST_TELEGRAM_BOT_TOKEN' -and $e.Value -eq '123456:ABC-def') '.env: doppelte Anfuehrungszeichen um den Wert fallen ab'

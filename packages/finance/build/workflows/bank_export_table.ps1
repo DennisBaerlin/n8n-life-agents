@@ -79,7 +79,7 @@ return [{ json: { ok: true, rows, row_count: rows.length } }];
 # neu), sonst haelt das Modell seine Vor-Antwort mit Bank und Zeitraum fuer ungedeckt (tc199, ic46e). Nicht mehr, sobald ein
 # Werkzeug die Datei mit ok:true verarbeitet hat (danach traegt dessen Ergebnis die Angaben; kein Neuladen je Nachricht), und
 # nicht bei offener Ersteinrichtung (deren Antworten gehoeren zu tool_import_setup). LIMIT 30 = Fenster des Memory-Knotens
-# (k = 15, n8n/LangChain liefert 2*k Zeilen). Schreib-Credential wie 'Previous specialist' im Router: *_chat_memory gehoert
+# (k = 15, der Memory-Knoten liefert per LangChain 2*k Zeilen). Schreib-Credential wie 'Previous specialist' im Router: *_chat_memory gehoert
 # der n8n-Rolle, finance_ro sieht es nicht. Tabelle fehlt (frische DB) -> Fehler -> onError continue -> kein Abschnitt.
 function New-BankExportPrefetch {
     param([Parameter(Mandatory)][string]$Next)

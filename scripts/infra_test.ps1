@@ -19,6 +19,8 @@
 #   fuer Pfade, die einen aufgeloesten Haushalts-Absender brauchen (agent.sub_dispatch_tool: core.fn_resolve_service
 #   ist fail-closed fuer unbekannte Absender). agent_state: true = der Fall prueft einen Knoten hinter den Agenten-Toren;
 #   vorher Fixture-Seed, Owner-Pairing und abgeschlossenes Onboarding (Initialize-AgentTestState wie mock_route_test).
+#   chat_history {table, messages[]} = Gedaechtnis der Session (body.chat_id) erst leeren, dann diese Unterhaltung hineinlegen
+#   (Set-TestChatHistory wie n8n_test/mock_route_test); leeres messages[] = Fall ohne Vorgeschichte, unabhaengig von der Reihenfolge.
 #
 # Usage:  .\scripts\infra_test.ps1 [-Id ic01] [-Timeout 30] [-Verbose]
 # Exit-Code = Anzahl Fehler; 1 ohne Lauf, wenn ein Mock fehlt, den ein gewaehlter Fall verlangt (`requires`).
@@ -193,6 +195,11 @@ foreach ($tc in $cases) {
             # telegram_user_id -> fn_resolve_sender found=false). Idempotent, daher je Case billig.
             Set-OwnerTelegramPairing -Container $conn.Container -Uid $PairedOwnerUid
             $payload = $payload.Replace('__OWNER_CHAT_ID__', "$PairedOwnerUid")
+        }
+        if ($tc.PSObject.Properties['chat_history'] -and $null -ne $tc.chat_history) {
+            $sid = [string](($payload | ConvertFrom-Json).chat_id)
+            Clear-ChatSessionMemory -Container $conn.Container -SessionId $sid
+            Set-TestChatHistory -Container $conn.Container -SessionId $sid -ChatHistory $tc.chat_history
         }
         try {
             # Harness antwortet (responseMode=lastNode) erst nach Lauf-Ende -> POST blockiert;

@@ -66,7 +66,9 @@ test('Info an den Owner: nur Als Text zeigen', () => {
   const r = compose(sum('create'), lena);
   assert.equal(choices(r.info), 't');
   assert.deepEqual(r.info.choices, ['t']);
-  assert.match(r.info.caption, /Lena.*Du musst nichts tun\./);
+  assert.match(r.info.caption, /Lena.*: Konto anlegen\. Du musst nichts tun\./);
+  assert.match(r.co.caption, /Lena.*: Konto anlegen\. Ich speichere das/);
+  assert.match(compose(sum('end', { title: 'zz.hitl.ask' }), lena).info.caption, /abhaken\? Du musst/);
 });
 
 test('Text-Fassung: Titel mit Zusatz, kein Schluss-Satz; eine Frage als Titel bleibt, wie sie ist', () => {

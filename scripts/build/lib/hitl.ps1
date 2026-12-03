@@ -350,7 +350,10 @@ function card(X, stage) {
   const requester = stage === 'co' ? X.fill(X.t('core.hitl.member_requests'), { name: mname }) : '';
   const prefix = stage === 'info' ? X.fill(X.t('core.hitl.member_confirmed'), { name: mname }) : requester;
   const line = X.fill(X.t('core.hitl.caption_' + (stage === 'ask' ? 'member' : KIND)), { verb: yes.replace(/^[^\p{L}\p{N}]+/u, '') });
-  const caption = stage === 'info' ? X.fill(X.t('core.hitl.caption_info'), { name: mname }) : stage === 'co' ? X.fill(X.t('core.hitl.caption_request'), { name: mname, line }) : line;
+  // Worum es geht, steht auch in der Zeile (kein Fakt nur im Bild); der Titel ist teils eine Frage, darum der Punkt nur bei Bedarf.
+  const title = S && typeof S === 'object' ? (S.title ? X.U.fill(X.U.t(S.title), S.title_params) : '') : String(S || '').slice(0, 80);
+  const action = /[.?!]$/.test(title) ? title : title + '.';
+  const caption = stage === 'info' ? X.fill(X.t('core.hitl.caption_info'), { name: mname, action }) : stage === 'co' ? X.fill(X.t('core.hitl.caption_request'), { name: mname, action, line }) : line;
   const done = (key) => X.fill(X.t(key), { name: mname });
   // maxImages 4 = technische Obergrenze der Kandidaten; core.sub_hitl_send laesst nur so viele zu, wie cards.max_images erlaubt.
   const pic = objectPicture(S, X.U, { maxImages: 4, stamp: R.today ? X.U.date(R.today) : '', requester, emoji: __OBJECT_EMOJI__ });

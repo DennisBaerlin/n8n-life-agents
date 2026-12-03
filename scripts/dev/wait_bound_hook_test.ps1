@@ -23,14 +23,14 @@ $leadFile = Join-Path $sandbox '.claude\lead_session.txt'
 $failed = 0
 $lastOut = ''
 
-function Invoke-Gate([string]$Tool, $ToolInput, [string]$Session = 'local_lead') {
-    $payload = @{ tool_name = $Tool; tool_input = $ToolInput; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 6
+function Invoke-Gate([string]$Tool, $ToolInput, [string]$Session = 'local_lead', [string]$Transcript = '') {
+    $payload = @{ tool_name = $Tool; tool_input = $ToolInput; cwd = $sandbox; transcript_path = $Transcript } | ConvertTo-Json -Compress -Depth 6
     $script:lastOut = Invoke-HookProcess -Hook $hook -Payload $payload -Tool $Tool -Env @{ CLAUDE_CODE_HOST_SESSION_ID = $Session } -RemoveGitEnv
     return $script:lastOut -match '"permissionDecision":"deny"'
 }
 # Monitor und ScheduleWakeup haben einen eigenen Eintrag in settings.json (kein Verteiler): der Hook laeuft direkt, JSON auf stdin.
-function Invoke-Direct([string]$Tool, $ToolInput, [string]$Session = 'local_lead') {
-    $payload = @{ tool_name = $Tool; tool_input = $ToolInput; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 6
+function Invoke-Direct([string]$Tool, $ToolInput, [string]$Session = 'local_lead', [string]$Transcript = '') {
+    $payload = @{ tool_name = $Tool; tool_input = $ToolInput; cwd = $sandbox; transcript_path = $Transcript } | ConvertTo-Json -Compress -Depth 6
     $psi = New-Object System.Diagnostics.ProcessStartInfo((Get-Process -Id $PID).Path)
     $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$hook`""
     $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false
@@ -118,6 +118,74 @@ Assert-Case 'Arbeit: Bash docker build'                            $false (Bg 'B
 Assert-Case 'Skript ausserhalb des Repos ohne Wartecode'           $false (Bg $ps "& '$(Join-Path $outside 'ok.ps1')'")
 [System.IO.File]::WriteAllText((Join-Path $outside 'ok.ps1'), "Write-Output 'fertig'`n")
 Assert-Case 'Skript ausserhalb des Repos ohne Wartecode (Datei da)' $false (Bg $ps "& '$(Join-Path $outside 'ok.ps1')'")
+
+Write-Host 'Arbeit im Wecker: abgelehnt (der Starter braeche sie nach hoechstens 15 min ab)'
+Assert-Case 'watch_bounded mit bezahltem Lauf (Skript im Scratchpad)' $true ((Bg $ps "$wb -MaxMinutes 12 -Command '& ''C:\tmp\paid\run.ps1'''") -and $lastOut -match 'ARBEIT IM WECKER' -and $lastOut -match 'run_watched\.ps1' -and $lastOut -match 'Start-Sleep 700')
+Assert-Case 'watch_bounded mit Suite'                          $true (Bg $ps "$wb -Command '.\scripts\dev\run_free_gates.ps1 -Suites mr_estate'")
+Assert-Case 'watch_bounded mit Bau, doppelt gequotet'          $true (Bg $ps "$wb -Command `".\scripts\build_master_image.ps1 -Version v9.9.9`"")
+Assert-Case 'watch_bounded ohne -Command'                      $true (Bg $ps "$wb -MaxMinutes 12")
+Assert-Case 'Gegenprobe: Arbeit direkt im Hintergrund bleibt frei' $false (Bg $ps "& 'C:\tmp\paid\run.ps1'")
+
+Write-Host 'Eine Wache zur Zeit (Protokoll der Session)'
+function J($o) { return ($o | ConvertTo-Json -Depth 8 -Compress) }
+function Ts([double]$MinAgo) { return (Get-Date).ToUniversalTime().AddMinutes(-$MinAgo).ToString('yyyy-MM-ddTHH:mm:ss.fffZ') }
+function TUse([string]$Id, [string]$Name, [hashtable]$In, [double]$MinAgo = 3, [bool]$Side = $false) {
+    return J @{ type = 'assistant'; isSidechain = $Side; timestamp = (Ts $MinAgo); message = @{ content = @(@{ type = 'tool_use'; id = $Id; name = $Name; input = $In }) } }
+}
+function TRes([string]$Id, [string]$TaskId) {
+    return J @{ type = 'user'; message = @{ content = @(@{ type = 'tool_result'; tool_use_id = $Id; content = "Command running in background with ID: $TaskId." }) }; toolUseResult = @{ backgroundTaskId = $TaskId } }
+}
+function TNote([string]$Id, [string]$TaskId, [string]$Status) {
+    return J @{ type = 'user'; message = @{ role = 'user'; content = "<task-notification>`n<task-id>$TaskId</task-id>`n<tool-use-id>$Id</tool-use-id>`n<status>$Status</status>`n</task-notification>" } }
+}
+$alarmCmd = "$wb -MaxMinutes 12 -Command 'Start-Sleep 700'"
+$ciCmd = '.\scripts\check_ci_status.ps1 -Wait free-gates -Sha abc1234'
+$alarmLive = @((TUse 'toolu_w1' $ps @{ command = $alarmCmd; run_in_background = $true }), (TRes 'toolu_w1' 'bw1'))
+$states = [ordered]@{
+    'Wecker lebt (vor 3 min gestellt)'           = $alarmLive
+    'Wache auf GitHub lebt'                      = @((TUse 'toolu_c1' $ps @{ command = $ciCmd; run_in_background = $true }), (TRes 'toolu_c1' 'bc1'))
+    'ScheduleWakeup 600 s lebt'                  = @((TUse 'toolu_k1' 'ScheduleWakeup' @{ delaySeconds = 600; prompt = 'p' }), (TRes 'toolu_k1' ''))
+    'ScheduleWakeup 600 s hat vor 1 min geweckt' = @((TUse 'toolu_k2' 'ScheduleWakeup' @{ delaySeconds = 600; prompt = 'p' } 11), (TRes 'toolu_k2' ''))
+    'Wecker ohne Ergebnis (der pruefende Aufruf selbst oder ein Geschwister)' = @((TUse 'toolu_w3' $ps @{ command = $alarmCmd; run_in_background = $true } 0))
+    'Wecker fertig (Notification completed)'     = $alarmLive + @((TNote 'toolu_w1' 'bw1' 'completed'))
+    'Wecker per TaskStop beendet'                = $alarmLive + @((TUse 'toolu_s1' 'TaskStop' @{ task_id = 'bw1' } 1))
+    'Wecker vor 18 min ohne Notification (Frist vorbei)' = @((TUse 'toolu_w2' $ps @{ command = $alarmCmd; run_in_background = $true } 18), (TRes 'toolu_w2' 'bw2'))
+    'nur Arbeit lebt (bezahlter Lauf direkt)'    = @((TUse 'toolu_r1' $ps @{ command = "& 'C:\tmp\paid\run.ps1'"; run_in_background = $true }), (TRes 'toolu_r1' 'br1'))
+    'Wecker nur im Unter-Agenten'                = @((TUse 'toolu_x1' $ps @{ command = $alarmCmd; run_in_background = $true } 3 $true))
+    'leeres Protokoll'                           = @()
+}
+# Erwartung je Lage: sperrt sie einen neuen Wecker / eine Wache auf GitHub / einen ScheduleWakeup? Ein lebender ScheduleWakeup laesst
+# sich nicht stoppen und sperrt darum nur einen weiteren ScheduleWakeup.
+$expect = @{
+    'Wecker lebt (vor 3 min gestellt)' = @($true, $true, $true)
+    'Wache auf GitHub lebt'            = @($true, $true, $true)
+    'ScheduleWakeup 600 s lebt'        = @($false, $false, $true)
+}
+$tx = Join-Path $sandbox 'transcript.jsonl'
+function Use-State([string]$Name) { [System.IO.File]::WriteAllLines($tx, [string[]]@($states[$Name])); return $tx }
+. (Join-Path $repo 'scripts\lib\answer_guard.ps1')
+function Word([bool]$Deny) { if ($Deny) { 'abgelehnt' } else { 'frei' } }
+foreach ($name in $states.Keys) {
+    $e = if ($expect.ContainsKey($name)) { $expect[$name] } else { @($false, $false, $false) }
+    $denyAlarm = Invoke-Gate $ps @{ command = $alarmCmd; run_in_background = $true } 'local_lead' (Use-State $name)
+    Assert-Case "${name}: neuer Wecker $(Word $e[0])" $e[0] $denyAlarm $lastOut
+    $denyCi = Invoke-Gate $ps @{ command = $ciCmd; run_in_background = $true } 'local_lead' (Use-State $name)
+    Assert-Case "${name}: neue Wache auf GitHub $(Word $e[1])" $e[1] $denyCi
+    $denyWake = Invoke-Direct 'ScheduleWakeup' @{ delaySeconds = 600; prompt = 'p' } 'local_lead' (Use-State $name)
+    Assert-Case "${name}: ScheduleWakeup 600 s $(Word $e[2])" $e[2] $denyWake
+    # Nie festsitzen: Lehnt die Sperre irgendeine Wache ab, laesst der Zug-Ende-Waechter (answer_guard Regel 3) dieselbe Lage als bewacht durch.
+    $stopRules = @(Test-AnswerRules 'Ich warte auf den Lauf.' @(@{ Name = 'PushNotification'; Action = '' }) @(Get-LiveBackgroundTasks @($states[$name])) { $false } | Where-Object { $_ -match 'Warten an' })
+    Assert-Case "${name}: nie zugleich eine Wache gesperrt und das Zug-Ende angehalten" $false (($denyAlarm -or $denyCi -or $denyWake) -and $stopRules.Count -gt 0)
+}
+Assert-Case 'ScheduleWakeup lebt: Meldung nennt die Weckzeit und dass eine Wache auf GitHub frei bleibt' $true ((Invoke-Direct 'ScheduleWakeup' @{ delaySeconds = 600; prompt = 'p' } 'local_lead' (Use-State 'ScheduleWakeup 600 s lebt')) -and $lastOut -match 'weckt um \d\d:\d\d' -and $lastOut -match 'check_ci_status')
+Assert-Case 'Kurzform -Com mit Wartebefehl: frei' $false (Bg $ps "$wb -MaxMinutes 12 -Com 'Start-Sleep 700'")
+Assert-Case 'Meldung nennt die lebende Wache, ihre task_id fuer TaskStop und das Ende' $true ((Invoke-Gate $ps @{ command = $alarmCmd; run_in_background = $true } 'local_lead' (Use-State 'Wecker lebt (vor 3 min gestellt)')) -and $lastOut -match 'ZWEITE WACHE' -and $lastOut -match "TaskStop mit task_id 'bw1'" -and $lastOut -match 'endet spaetestens \d\d:\d\d')
+Assert-Case 'Protokoll-Pfad fehlt: frei (nie festsitzen)' $false (Invoke-Gate $ps @{ command = $alarmCmd; run_in_background = $true } 'local_lead' '')
+Assert-Case 'Protokoll-Pfad ist ein Ordner (unlesbar): frei, kein AUSGEFALLEN' $false (Invoke-Gate $ps @{ command = $alarmCmd; run_in_background = $true } 'local_lead' $sandbox)
+Assert-Case 'Unter-Session mit lebendem Wecker: frei' $false (Invoke-Gate $ps @{ command = $alarmCmd; run_in_background = $true } 'local_child' (Use-State 'Wecker lebt (vor 3 min gestellt)'))
+Assert-Case 'Arbeit neben lebendem Wecker: frei' $false (Invoke-Gate $ps @{ command = "& 'C:\tmp\paid\run.ps1'"; run_in_background = $true } 'local_lead' (Use-State 'Wecker lebt (vor 3 min gestellt)'))
+Assert-Case 'Vordergrund-Befehl neben lebendem Wecker: frei' $false (Invoke-Gate $ps @{ command = 'gh run view 5' } 'local_lead' (Use-State 'Wecker lebt (vor 3 min gestellt)'))
+Assert-Case 'Arbeit im Wecker wird vor der Zweite-Wache-Regel gemeldet' $true ((Invoke-Gate $ps @{ command = "$wb -Command '& ''C:\tmp\paid\run.ps1'''"; run_in_background = $true } 'local_lead' (Use-State 'Wecker lebt (vor 3 min gestellt)')) -and $lastOut -match 'ARBEIT IM WECKER')
 
 Write-Host 'Nicht betroffen: Vordergrund, andere Sessions'
 Assert-Case 'Vordergrund: Start-Sleep 5'                      $false (Invoke-Gate $ps @{ command = 'Start-Sleep 5' })

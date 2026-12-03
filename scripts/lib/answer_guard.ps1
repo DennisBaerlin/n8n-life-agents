@@ -111,91 +111,6 @@ function Get-AnswerTurn([string[]]$Lines) {
     return @{ Answer = ($answer -join "`n"); Tools = $tools; AllText = ($allText -join "`n") }
 }
 
-# Lebende Hintergrund-Aufgaben dieser Session ueber das ganze Protokoll (die Leitung kann sie in einem frueheren Zug gestartet haben).
-# Gestartet: tool_use mit input.run_in_background = true, Monitor oder ScheduleWakeup; ein Agent auch ohne Flag, wenn sein Ergebnis
-# "Async agent launched" meldet (die App startet Unteragenten asynchron und weckt den Zug per Notification), sonst gilt er als erledigt. Erledigt: <task-notification> mit derselben
-# <tool-use-id> (oder <task-id>) und Status completed/failed/killed, oder TaskStop mit der task_id aus dem Start-Ergebnis.
-# ScheduleWakeup meldet nichts zurueck und gilt darum nur bis Zeitpunkt + delaySeconds (+2 Min); ohne lesbaren Zeitpunkt bleibt er lebend.
-# Rueckgabe: @( @{ Id; Name; TaskIds; Command (Bash/PowerShell); Delay (ScheduleWakeup, Sekunden) } ). Eine begrenzte Wache (Kind 'bounded') gilt hoechstens 17 min nach dem Start,\n# auch wenn ihre Notification fehlt: ihre eigene Uhr beendet sie nach hoechstens 15 min.
-function Get-LiveBackgroundTasks([string[]]$Lines, [datetime]$Now = (Get-Date)) {
-    $tasks = [ordered]@{}; $stopped = @()
-    $ids = @()
-    $rx = 'run_in_background|"name":\s*"(Monitor|ScheduleWakeup|TaskStop|Agent)"|task-notification'
-    foreach ($l in $Lines) {
-        if (-not $l) { continue }
-        $hit = $l -match $rx
-        if (-not $hit -and $ids.Count -and $l.Contains('tool_result')) {
-            foreach ($id in $ids) { if ($l.Contains($id)) { $hit = $true; break } }
-        }
-        if (-not $hit) { continue }
-        try { $j = $l | ConvertFrom-Json } catch { continue }
-        if ($j.isSidechain -eq $true) { continue }
-        $c = $j.message.content
-        if ($j.type -eq 'assistant') {
-            foreach ($b in @($c)) {
-                if ($b.type -ne 'tool_use') { continue }
-                $inp = $b.input
-                $bg = $inp -and $inp.PSObject.Properties['run_in_background'] -and ([string]$inp.run_in_background -eq 'True')
-                if ($b.name -eq 'TaskStop') {
-                    if ($inp -and $inp.PSObject.Properties['task_id']) { $stopped += [string]$inp.task_id }
-                } elseif ($bg -or $b.name -eq 'Monitor' -or $b.name -eq 'ScheduleWakeup' -or $b.name -eq 'Agent') {
-                    $until = $null
-                    $ts = $null
-                    if ($j.timestamp) {
-                        try { $ts = if ($j.timestamp -is [datetime]) { $j.timestamp } else { [datetime]::Parse([string]$j.timestamp, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind) } } catch { $ts = $null }
-                    }
-                    $cmdText = if ($inp -and $inp.PSObject.Properties['command']) { [string]$inp.command } else { '' }
-                    $delay = if ($inp -and $inp.PSObject.Properties['delaySeconds']) { $inp.delaySeconds } else { $null }
-                    if ($b.name -eq 'ScheduleWakeup' -and $null -ne $delay -and $ts) {
-                        try { $until = $ts.ToUniversalTime().AddSeconds([double]$delay + 120) } catch { }
-                    } elseif ($cmdText -and $ts -and (Get-WaitCommandKind -Cmd $cmdText -NoScan).Kind -eq 'bounded') {
-                        $until = $ts.ToUniversalTime().AddMinutes($script:WaitMaxMinutes + 2)
-                    }
-                    $tasks[[string]$b.id] = @{ Id = [string]$b.id; Name = [string]$b.name; TaskIds = @(); Done = $false; Until = $until; AsyncCheck = ($b.name -eq 'Agent' -and -not $bg); Command = $cmdText; Delay = $delay }
-                    $ids += [string]$b.id
-                }
-            }
-            continue
-        }
-        # Notifications stehen je nach Eintragsart als Nutzer-Text, als queue-operation (content) oder als queued_command-Anhang (prompt).
-        $cand = @()
-        if ($j.type -eq 'user') {
-            if ($c -is [string]) { $cand += $c } else { $cand += (@($c) | Where-Object { $_.type -eq 'text' } | ForEach-Object { [string]$_.text }) }
-        }
-        if ($j.content -is [string]) { $cand += $j.content }
-        if ($j.attachment -and $j.attachment.PSObject.Properties['prompt']) { $cand += [string]$j.attachment.prompt }
-        foreach ($text in $cand) {
-            if (-not $text -or -not $text.TrimStart().StartsWith('<task-notification>', [StringComparison]::Ordinal)) { continue }
-            foreach ($blk in [regex]::Matches($text, '(?s)<task-notification>(.*?)</task-notification>')) {
-                $body = $blk.Groups[1].Value
-                $st = if ($body -match '<status>\s*(\w+)\s*</status>') { $Matches[1].ToLowerInvariant() } else { '' }
-                if ($st -notin 'completed', 'failed', 'killed') { continue }
-                $tu = if ($body -match '<tool-use-id>\s*([\w-]+)\s*</tool-use-id>') { $Matches[1] } else { '' }
-                $ti = if ($body -match '<task-id>\s*([\w-]+)\s*</task-id>') { $Matches[1] } else { '' }
-                foreach ($t in $tasks.Values) {
-                    if (($tu -and $t.Id -eq $tu) -or ($ti -and $t.TaskIds -contains $ti)) { $t.Done = $true }
-                }
-            }
-        }
-        if ($j.type -eq 'user') {
-            foreach ($b in @($c)) {
-                if ($c -is [string] -or $b.type -ne 'tool_result' -or -not $tasks.Contains([string]$b.tool_use_id)) { continue }
-                $res = if ($b.content -is [string]) { $b.content } else { (@($b.content) | ForEach-Object { [string]$_.text }) -join "`n" }
-                if ($tasks[[string]$b.tool_use_id].AsyncCheck -and $res -notmatch 'Async agent launched') { $tasks[[string]$b.tool_use_id].Done = $true }
-                foreach ($m in [regex]::Matches($res, '(?:\bID|agentId|task_?[iI]d):\s*([A-Za-z0-9_-]+)')) { $tasks[[string]$b.tool_use_id].TaskIds += $m.Groups[1].Value }
-                $r = $j.toolUseResult
-                if ($r -and $r -isnot [string]) {
-                    foreach ($p in 'backgroundTaskId', 'agentId', 'taskId') { if ($r.PSObject.Properties[$p]) { $tasks[[string]$b.tool_use_id].TaskIds += [string]$r.$p } }
-                }
-            }
-        }
-    }
-    $nowUtc = $Now.ToUniversalTime()
-    return @($tasks.Values | Where-Object {
-            -not $_.Done -and -not (@($_.TaskIds | Where-Object { $stopped -contains $_ }).Count) -and (-not $_.Until -or $_.Until -gt $nowUtc)
-        })
-}
-
 # Laeuft auf GitHub ein Lauf auf integ/*, main oder einem Tag? Leise $false bei jedem Fehler (kein Netz, kein Token, Zeitgrenze
 # der REST-Abfrage 8 s in github_runs.ps1). Neueste Laeufe zuerst, 50 reichen: wartende Laeufe sind die juengsten.
 function Test-GitHubRunBusy {
@@ -252,15 +167,6 @@ function Test-PlayButtonRule([string]$Answer, [string]$AllText) {
     return @()
 }
 
-# Eine lebende Aufgabe, die als begrenzte Wache zaehlt: ScheduleWakeup bis 900 s, oder ein Befehl, den die Erkennung als 'bounded' liest
-# (genau ein Aufruf von check_ci_status.ps1 -Wait oder watch_bounded.ps1 mit Frist bis 15 min). Arbeit, Agenten, Monitor, gh run watch,
-# eigene Schleifen und session_watch -Follow sind keine Wache.
-function Test-BoundedWatch($Task) {
-    if ($Task.Name -eq 'ScheduleWakeup') { return ($null -ne $Task.Delay -and (Test-WakeupBounded $Task.Delay)) }
-    if ($Task.Name -in @('Bash', 'PowerShell') -and $Task.Command) { return ((Get-WaitCommandKind -Cmd ([string]$Task.Command) -NoScan).Kind -eq 'bounded') }
-    return $false
-}
-
 # Rueckgabe: Liste der Verstoesse (leer = in Ordnung). $Live = Get-LiveBackgroundTasks; $CiBusy wird nur gerufen, wenn der Text
 # kein Warten ankuendigt und keine begrenzte Wache lebt (spart den Netzaufruf).
 function Test-AnswerRules([string]$Answer, [object[]]$Tools, [object[]]$Live = @(), [scriptblock]$CiBusy = { $false }, [string]$MemoFile = '', [datetime]$Now = (Get-Date), [string]$AllText = '') {
@@ -302,7 +208,7 @@ function Test-AnswerRules([string]$Answer, [object[]]$Tools, [object[]]$Live = @
         if ($why) {
             $alarm = Get-WaitAlarmCommand (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
             $have = if (@($Live).Count) { 'Es lebt nur Arbeit oder eine Wache ohne Frist (Bau, Suite, gh run watch, eigene Schleife, session_watch, Agent), aber keine BEGRENZTE Wache' } else { 'Keine begrenzte Wache dieser Session lebt' }
-            $out += "$why. $have, die den Zug wieder weckt: ohne sie schweigt die Leitung, wenn etwas haengt. Als Wache zaehlt nur: der Standard-Wecker (geht immer, schlaeft unter der Frist des Starters) $alarm, oder .\scripts\check_ci_status.ps1 -Wait <workflows> (hoechstens 15 min, Exit 3 = noch offen), oder .\scripts\dev\watch_bounded.ps1 -MaxMinutes 12 -Command '<Befehl>', jeweils mit run_in_background; erst an letzter Stelle ein ScheduleWakeup bis 900 s. Wache starten (auch neben laufender Arbeit) und den Zug beenden; eine Abweichung nur mit Begruendung im Bericht."
+            $out += "$why. $have, die den Zug wieder weckt: ohne sie schweigt die Leitung, wenn etwas haengt. Als Wache zaehlt nur: der Standard-Wecker (geht immer, schlaeft unter der Frist des Starters) $alarm, oder .\scripts\check_ci_status.ps1 -Wait <workflows> (hoechstens 15 min, Exit 3 = noch offen), oder .\scripts\dev\watch_bounded.ps1 -MaxMinutes 12 -Command '<Wartebefehl>' (keine Arbeit darin), jeweils mit run_in_background; erst an letzter Stelle ein ScheduleWakeup bis 900 s. Wache starten (auch neben laufender Arbeit) und den Zug beenden; eine Abweichung nur mit Begruendung im Bericht."
         }
     }
     return $out

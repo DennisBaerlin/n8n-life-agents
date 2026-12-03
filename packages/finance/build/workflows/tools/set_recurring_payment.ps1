@@ -56,7 +56,7 @@ function Build-SetRecurringPayment {
     # Tag schiebt ihn vor oder hinter das genannte Datum; nie aus der LLM-Eingabe
     $firstDue = "`$('Dry run').item.json.r.first_due"
     $domDue = "($S.schedule_day_of_month && $firstDue)"
-    $summary = New-HitlSummary -Pos @(1540, 0) -Title 'finance.hitl.set_recurring_payment' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind change -Pos @(1540, 0) -Title 'finance.hitl.set_recurring_payment' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.payment'    "$S.payment_name")
         (New-HitlLine 'finance.label.new_amount' "($S.valid_from ? 'finance.tpl.new_amount_from_date' : 'finance.tpl.new_amount_from_today')" -Kind tpl -If "$S.amount" -Params @{
             amount = (New-HitlValue -Kind money -Value "$S.amount" -Currency "$R.currency")

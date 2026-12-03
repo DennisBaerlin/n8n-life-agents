@@ -210,6 +210,30 @@
     {
       "parameters": {
         "operation": "executeQuery",
+        "query": "=SELECT agent.fn_close_hitl_card($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ execution_id: String(($('On Error').first().json.execution || {}).id || '') }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        460
+      ],
+      "id": "8b9a71c4-669e-5728-8b6a-85cfdbd835c0",
+      "name": "Close cards",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
         "query": "=SELECT agent.fn_delete_thinking_lease($1::jsonb) AS r;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ execution_id: String(($('On Error').first().json.execution || {}).id || '') }) }}"
@@ -265,8 +289,8 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**Clear card lock**\n\nScheitert ein Lauf des HITL-Gates (agent.tool_human_approval), bleibt seine Zeile in agent.hitl_pending (Karte-offen-Sperre) liegen, weil 'Close pending' nie läuft. Dieser Ast gibt sie per execution.id sofort frei (agent.fn_set_hitl_pending_released, Gnadenfrist 0). Läuft NACH dem Alarm, onError continue; fremde Workflows = no-op. Backstop bleibt die TTL (expires_at).",
-        "height": 200,
+        "content": "## Ablauf\n**Clear card lock**\n\nScheitert ein Lauf des HITL-Gates (agent.tool_human_approval), bleibt seine Zeile in agent.hitl_pending (Karte-offen-Sperre) liegen, weil 'Close pending' nie läuft. Dieser Ast gibt sie per execution.id sofort frei (agent.fn_set_hitl_pending_released, Gnadenfrist 0). Läuft NACH dem Alarm, onError continue; fremde Workflows = no-op. Backstop bleibt die TTL (expires_at). Close cards schließt ebenso die Karten dieser Ausführung in agent.hitl_cards (agent.fn_close_hitl_card mit execution_id): Ein Tipp danach bekommt nur noch den Hinweis abgelaufen, freigegeben wird dabei nie etwas.",
+        "height": 260,
         "width": 400,
         "color": 4
       },
@@ -308,6 +332,11 @@
           {
             "index": 0,
             "node": "Clear card lock",
+            "type": "main"
+          },
+          {
+            "index": 0,
+            "node": "Close cards",
             "type": "main"
           },
           {

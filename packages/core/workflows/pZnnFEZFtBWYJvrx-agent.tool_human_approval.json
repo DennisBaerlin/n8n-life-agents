@@ -138,7 +138,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "function uiRender(B, LANGS) {\n  B = B || {};\n  LANGS = LANGS || {};\n  const T = B.t || {};\n  const loc = B.locale || 'en-GB';\n  // fn_ui_texts liefert fuer einen fehlenden Key den Key selbst -> das zaehlt hier als \"nicht vorhanden\".\n  const has = (k) => Object.prototype.hasOwnProperty.call(T, k) && T[k] !== k;\n  const t = (k) => (has(k) ? T[k] : String(k));\n  const empty = has('core.fmt.empty') ? T['core.fmt.empty'] : '—';\n  const isEmpty = (v) => v === null || v === undefined || v === '';\n  // Platzhalter in EINEM Durchlauf: einfache Werte unveraendert (auch '' fuer optionale Zusaetze wie die Einheit),\n  // nur typisierte Werte ({kind: money|date|enum|...}) laufen durch val(); null/undefined -> ''. Ein FEHLENDER\n  // Parameter zaehlt wie undefined: n8n verwirft undefined-Felder beim Speichern des Summary-Objekts, sonst stuende\n  // Rohtext wie \"{isin}\" auf der Karte (Owner 2026-10-22). Vertippte Parameter-Namen faengt der Build\n  // (Assert-HitlTplParams in New-HitlLine/New-HitlNote/New-HitlSummary).\n  function fill(txt, params) {\n    return String(txt).replace(/\\{(\\w+)\\}/g, (m, n) => {\n      if (!params || !Object.prototype.hasOwnProperty.call(params, n)) return '';\n      const p = params[n];\n      if (p === null || p === undefined) return '';\n      return (typeof p === 'object') ? val(p) : String(p);\n    });\n  }\n  // sign = true (core.fn_ui_money p_sign): '+' vor positive Betraege (Gewinn seit Kauf); negative tragen ihr Minus ohnehin.\n  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier).\n  function money(v, c, sign, digits) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const plus = (sign === true && n > 0) ? '+' : '';\n    // Ohne gueltigen Waehrungscode KEIN stilles EUR (ein USD-Betrag sahe sonst wie Euro aus): Zahl + Rohcode.\n    const whole = (digits === 0);\n    if (!(typeof c === 'string' && /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : 2) + (isEmpty(c) ? '' : ' ' + String(c));\n    const cur = c.toUpperCase();\n    try { return plus + (whole ? Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol',minimumFractionDigits:0,maximumFractionDigits:0}) : Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol'})); } catch (e) { return plus + String(v) + ' ' + cur; }\n  }\n  // B.date_short = {from, to} (nur die Mini-App, core.fn_app_screen): ein ISO-Datum im Fenster [from, to) ohne Jahr\n  // (String-Vergleich, die App rechnet kein Datum); Chat/HITL/Cron setzen es nie -> dort immer mit Jahr.\n  const DS = (B.date_short && typeof B.date_short.from === 'string' && typeof B.date_short.to === 'string') ? B.date_short : null;\n  function date(v) {\n    if (isEmpty(v)) return empty;\n    const m = DS ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(v)) : null;\n    if (m && String(v) >= DS.from && String(v) < DS.to) {\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, { timeZone: 'UTC', month: '2-digit', day: '2-digit' }); }\n      catch (e) { /* weiter mit Jahr */ }\n    }\n    try { return ((m) => m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, {timeZone:'UTC', year:'numeric', month:'2-digit', day:'2-digit'}) : String(v))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(v))); } catch (e) { return String(v); }\n  }\n  // {kind:'month', value:'YYYY-MM'} (core.fn_ui_month): 2-stelliger Monat + Jahr im Locale (de „04.2027“), immer mit Jahr.\n  // Aus dem vollen Datum des Locales ohne den Tag gebaut: Intl liefert fuer {month, year} allein in de „04/2027“\n  // (Abnahme 2026-10-31); so folgt der Trenner dem gewohnten Datum (de „04.2027“, en-GB „04/2027“, ko „2027. 04.“).\n  // style 'long' (core.fn_ui_month(d, true)): Monatsname, das Jahr nur ausserhalb des Kurz-Fensters wie bei date()\n  // („Gehen ab im November“ / „… im November 2027“).\n  function month(v, style) {\n    if (isEmpty(v)) return empty;\n    const m = /^(\\d{4})-(\\d{2})$/.exec(String(v));\n    if (!m) return String(v);\n    if (style === 'long') {\n      const short = DS && String(v) >= DS.from.slice(0, 7) && String(v) < DS.to.slice(0, 7);\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(loc, short ? { timeZone: 'UTC', month: 'long' } : { timeZone: 'UTC', month: 'long', year: 'numeric' }); }\n      catch (e) { return String(v); }\n    }\n    try {\n      const parts = new Intl.DateTimeFormat(loc, { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' })\n        .formatToParts(new Date(Date.UTC(+m[1], +m[2] - 1, 1)));\n      const d = parts.findIndex((p) => p.type === 'day');\n      if (d < 0) return String(v);\n      if (d === 0) parts.splice(0, 2); else parts.splice(d - 1, 2);\n      return parts.map((p) => p.value).join('');\n    } catch (e) { return String(v); }\n  }\n  // Nachkommastellen, die der Wert selbst traegt (ohne Null-Schwanz der DB, z. B. numeric(18,8) \"10.00000000\" -> 0).\n  function decimals(v) {\n    const s = String(v).trim();\n    const e = s.match(/^-?\\d+(?:\\.(\\d+))?e-(\\d+)$/i);\n    if (e) return Math.min(20, (e[1] || '').length + Number(e[2]));\n    const m = s.match(/\\.(\\d+)$/);\n    return m ? Math.min(20, m[1].replace(/0+$/, '').length) : 0;\n  }\n  // digits < 0 = so viele Stellen wie der Wert hat (Stueckzahlen: Krypto bis 8 Stellen, nie gerundet).\n  function num(v, digits, sign) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const d = (Number(digits) < 0) ? decimals(v) : Math.max(0, Math.min(6, Number(digits) || 0));\n    try { return n.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d, signDisplay: sign ? 'exceptZero' : 'auto' }); }\n    catch (e) { return String(v); }\n  }\n  function val(x) {\n    if (isEmpty(x)) return empty;\n    if (typeof x !== 'object') return String(x);\n    if (Array.isArray(x)) return x.length ? x.map(val).join(', ') : empty;\n    const v = x.value;\n    switch (x.kind) {\n      case 'money': return money(v, x.currency, x.sign, x.digits);\n      case 'date': return date(v);\n      case 'month': return month(v, x.style);\n      case 'number': return num(v, x.digits, x.sign);\n      case 'enum': {\n        if (isEmpty(v)) return empty;\n        const k = String(x.enum) + '.' + String(v).toLowerCase().replace(/[^a-z0-9_]+/g, '_');\n        return has(k) ? T[k] : String(v);\n      }\n      case 'bool': return (v === true || v === 'true') ? t('core.fmt.yes') : ((v === false || v === 'false') ? t('core.fmt.no') : empty);\n      case 'language': return isEmpty(v) ? empty : (LANGS[v] || String(v));\n      case 'key': return isEmpty(v) ? empty : (has(v) ? T[v] : (x.fallback || String(v)));\n      case 'tpl': return isEmpty(v) ? empty : fill(t(v), x.params);\n      case 'removed': return t('core.fmt.removed');\n      case 'list': return (Array.isArray(v) && v.length) ? v.map(val).join(', ') : empty;\n      case 'account': return isEmpty(x.name) ? empty : (isEmpty(x.symbol) ? String(x.name) : String(x.symbol) + ' ' + String(x.name));\n      default: return isEmpty(v) ? empty : (Array.isArray(v) ? v.join(', ') : String(v));\n    }\n  }\n  function msg(parts) {\n    return (Array.isArray(parts) ? parts : [parts]).filter((p) => !isEmpty(p)).map(val).join(' ');\n  }\n  function lines(ls) {\n    return (Array.isArray(ls) ? ls : []).map((l) => (l === null || l === undefined) ? ''\n      : (Array.isArray(l) ? msg(l) : val(l))).join('\\n');\n  }\n  return { T, loc, has, t, empty, isEmpty, fill, money, date, num, val, msg, lines };\n}// Compose messages (Get-HitlComposeJs): Summary + Gate-Texte je Empfaenger in dessen Sprache.\nconst R = $('Render texts').first().json.r || {};\nconst S = $('Start').first().json.summary;\nconst LANGS = R.languages || {};\n// Telegram-Limit 4096 Zeichen je Nachricht: ist eine Karte laenger, wird sie in Teile <= PART_MAX gepackt (inkl.\n// \"Teil n/N\"-Zeile, Reserve PART_TAG). Kopf (Stufe-2-/Info-Praefix + Titel) steht in Teil 1, der Schwanz (Hinweise +\n// Knopf-Hinweis) komplett im LETZTEN Teil (der mit den Knoepfen); getrennt wird an Block-Grenzen (heading = neuer\n// Block), notfalls an Zeilen; eine Einzelzeile ueber dem Limit wird hart gekuerzt. Nur die Zeilenart body verliert nie\n// etwas: sie wird an Zeilen geteilt, zu lange Zeilen an Wortgrenzen, ein Text ohne Leerzeichen hart. pre = Teile 1..N-1\n// (das Gate sendet sie vor der Karte), text = letzter Teil. Kurze Karten: pre = [] und text exakt wie bisher.\nconst PART_MAX = 4000;\nconst PART_TAG = 40;\nfunction pieces(line, max) {\n  const out = [];\n  let rest = line;\n  while (rest.length > max) {\n    let at = rest.lastIndexOf(' ', max);\n    if (at > 0) { out.push(rest.slice(0, at)); rest = rest.slice(at + 1); continue; }\n    at = max;\n    const c = rest.charCodeAt(at - 1);\n    if (c >= 0xD800 && c <= 0xDBFF) at -= 1;   // ein Emoji (Surrogat-Paar) nicht zerreissen\n    out.push(rest.slice(0, at));\n    rest = rest.slice(at);\n  }\n  out.push(rest);\n  return out;\n}\nfunction make(B) {\n  if (!B) return null;\n  const U = uiRender(B, LANGS);\n  const { T, has, t, isEmpty, fill, val } = U;\n  function summary() {\n    if (typeof S === 'string') return { head: '', blocks: [S.split('\\n')], notes: [] };\n    if (!S || typeof S !== 'object') return { head: '', blocks: [], notes: [] };\n    const blocks = [];\n    const notes = [];\n    const push = (line) => {\n      if (!blocks.length || blocks[blocks.length - 1].body) blocks.push([]);\n      blocks[blocks.length - 1].push(line);\n    };\n    for (const l of (Array.isArray(S.lines) ? S.lines : []).filter(Boolean)) {\n      if (l.kind === 'note') { notes.push(fill(t(l.value), l.params)); continue; }\n      // body: fertiger Fliesstext (New-HitlBody), eigener Block, nie durch fill(), nie gekuerzt\n      if (l.kind === 'body') {\n        if (!isEmpty(l.value)) { const b = String(l.value).split(/\\r?\\n/); b.body = true; blocks.push(b); }\n        continue;\n      }\n      // raw: fertige Zeile ohne Label (z. B. die Bestaetigungszeile einer Paket-validate_fn) — ein String oder ein\n      // typisierter Wert (tpl der validate_fn, Textkatalog Phase C), dann in der Sprache des Empfaengers gerendert\n      if (l.kind === 'raw') {\n        if (!isEmpty(l.value)) push('• ' + (typeof l.value === 'object' ? val(l.value) : String(l.value)));\n        continue;\n      }\n      // label_fallback: lesbarer Ersatz fuer offene Felder ohne Katalog-Key (z. B. neue Roh-Fakten-Keys)\n      const lab = has(l.label) ? T[l.label] : (l.label_fallback || String(l.label));\n      if (l.kind === 'heading') {\n        blocks.push([lab + (isEmpty(l.value) ? ':' : ': ' + String(l.value))]);\n        continue;\n      }\n      push('• ' + lab + ': ' + val(l) + (l.is_default ? ' ' + t('core.fmt.default_suffix') : ''));\n    }\n    return { head: S.title ? fill(t(S.title), S.title_params) : '', blocks, notes };\n  }\n  const SM = summary();\n  // Text wie bisher: Kopf, Leerzeile, Zeilen (vor jeder Ueberschrift eine Leerzeile), Leerzeile, Hinweise.\n  function joinBlocks(bs) { return bs.map((b) => b.join('\\n')).join('\\n\\n'); }\n  function parts(prefix, suffix) {\n    const head = [prefix, SM.head].filter((x) => !isEmpty(x)).join('\\n\\n');\n    const tail = [SM.notes.join('\\n\\n'), suffix].filter((x) => !isEmpty(x)).join('\\n\\n');\n    const whole = [head, joinBlocks(SM.blocks), tail].filter((x) => !isEmpty(x)).join('\\n\\n');\n    if (whole.length <= PART_MAX) return Array.of(whole);\n    const max = PART_MAX - PART_TAG;\n    const cut = (s) => (s.length > max ? s.slice(0, max - 1) + '…' : s);\n    const out = [];\n    let cur = cut(head);\n    const add = (piece, sep) => {\n      if (isEmpty(piece)) return;\n      const cand = isEmpty(cur) ? piece : cur + sep + piece;\n      if (cand.length <= max) { cur = cand; return; }\n      if (!isEmpty(cur)) out.push(cur);\n      cur = piece;\n    };\n    for (const b of SM.blocks) {\n      const txt = b.join('\\n');\n      if (txt.length <= max) { add(txt, '\\n\\n'); continue; }\n      if (b.body) {\n        let sep = '\\n\\n';\n        for (const line of b) {\n          if (isEmpty(line)) { sep = '\\n\\n'; continue; }\n          for (const piece of pieces(line, max)) { add(piece, sep); sep = '\\n'; }\n        }\n        continue;\n      }\n      add(cut(b[0]), '\\n\\n');\n      for (const line of b.slice(1)) add(cut(line), '\\n');\n    }\n    const tl = cut(tail);\n    if (!isEmpty(tl)) {\n      if (!isEmpty(cur) && (cur + '\\n\\n' + tl).length > max) { out.push(cur); cur = tl; }\n      else cur = isEmpty(cur) ? tl : cur + '\\n\\n' + tl;\n    }\n    if (!isEmpty(cur)) out.push(cur);\n    return out.map((p, i) => fill(t('core.hitl.part'), { n: i + 1, total: out.length }) + '\\n' + p);\n  }\n  function msg(prefix, suffix) { const p = parts(prefix, suffix); return { text: p[p.length - 1], pre: p.slice(0, -1) }; }\n  return { lang: B.lang, msg, t, fill };\n}\nconst O = make(R.owner) || make({ lang: 'en', locale: 'en-GB', t: {} });\nconst M = make(R.member) || O;\nconst mname = (R.member && R.member.name) || '';\n// approve_key (New-HitlSummary -ApproveKeyExpr): eigener Knopf-Text einer Karte (z. B. \"Risiko eingehen\"), sonst der Standard\nconst chrome = (X) => ({ approve: X.t((S && typeof S === 'object' && S.approve_key) ? S.approve_key : 'core.hitl.approve'), cancel: X.t('core.hitl.cancel'),\n  unauthorized: X.t('core.hitl.unauthorized') });\nconst oText = O.msg('', O.t('core.hitl.hint'));\n// Zweitfreigabe: der Owner hat die Anfrage nicht geschrieben -> eigener Schlusssatz statt \"neu schreiben\"\nconst oStage2 = O.msg(O.fill(O.t('core.hitl.member_requests'), { name: mname }), O.t('core.hitl.hint_member_request'));\nconst oInfo = O.msg(O.fill(O.t('core.hitl.member_confirmed'), { name: mname }), '');\nconst mText = M.msg('', M.t('core.hitl.hint'));\nreturn { json: {\n  owner: Object.assign({ lang: O.lang, text: oText.text, pre: oText.pre,\n    stage2: oStage2.text, stage2_pre: oStage2.pre, info: oInfo.text, info_pre: oInfo.pre }, chrome(O)),\n  member: Object.assign({ lang: M.lang, text: mText.text, pre: mText.pre }, chrome(M)),\n} };"
+        "jsCode": "function uiRender(B, LANGS) {\n  B = B || {};\n  LANGS = LANGS || {};\n  const T = B.t || {};\n  const loc = B.locale || 'en-GB';\n  // fn_ui_texts liefert fuer einen fehlenden Key den Key selbst -> das zaehlt hier als \"nicht vorhanden\".\n  const has = (k) => Object.prototype.hasOwnProperty.call(T, k) && T[k] !== k;\n  const t = (k) => (has(k) ? T[k] : String(k));\n  const empty = has('core.fmt.empty') ? T['core.fmt.empty'] : '—';\n  const isEmpty = (v) => v === null || v === undefined || v === '';\n  // Platzhalter in EINEM Durchlauf: einfache Werte unveraendert (auch '' fuer optionale Zusaetze wie die Einheit),\n  // nur typisierte Werte ({kind: money|date|enum|...}) laufen durch val(); null/undefined -> ''. Ein FEHLENDER\n  // Parameter zaehlt wie undefined: n8n verwirft undefined-Felder beim Speichern des Summary-Objekts, sonst stuende\n  // Rohtext wie \"{isin}\" auf der Karte (Owner 2026-10-22). Vertippte Parameter-Namen faengt der Build\n  // (Assert-HitlTplParams in New-HitlLine/New-HitlNote/New-HitlSummary).\n  function fill(txt, params) {\n    return String(txt).replace(/\\{(\\w+)\\}/g, (m, n) => {\n      if (!params || !Object.prototype.hasOwnProperty.call(params, n)) return '';\n      const p = params[n];\n      if (p === null || p === undefined) return '';\n      return (typeof p === 'object') ? val(p) : String(p);\n    });\n  }\n  // sign = true (core.fn_ui_money p_sign): '+' vor positive Betraege (Gewinn seit Kauf); negative tragen ihr Minus ohnehin.\n  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier).\n  function money(v, c, sign, digits) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const plus = (sign === true && n > 0) ? '+' : '';\n    // Ohne gueltigen Waehrungscode KEIN stilles EUR (ein USD-Betrag sahe sonst wie Euro aus): Zahl + Rohcode.\n    const whole = (digits === 0);\n    if (!(typeof c === 'string' && /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : 2) + (isEmpty(c) ? '' : ' ' + String(c));\n    const cur = c.toUpperCase();\n    try { return plus + (whole ? Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol',minimumFractionDigits:0,maximumFractionDigits:0}) : Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol'})); } catch (e) { return plus + String(v) + ' ' + cur; }\n  }\n  // B.date_short = {from, to} (nur die Mini-App, core.fn_app_screen): ein ISO-Datum im Fenster [from, to) ohne Jahr\n  // (String-Vergleich, die App rechnet kein Datum); Chat/HITL/Cron setzen es nie -> dort immer mit Jahr.\n  const DS = (B.date_short && typeof B.date_short.from === 'string' && typeof B.date_short.to === 'string') ? B.date_short : null;\n  function date(v) {\n    if (isEmpty(v)) return empty;\n    const m = DS ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(v)) : null;\n    if (m && String(v) >= DS.from && String(v) < DS.to) {\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, { timeZone: 'UTC', month: '2-digit', day: '2-digit' }); }\n      catch (e) { /* weiter mit Jahr */ }\n    }\n    try { return ((m) => m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, {timeZone:'UTC', year:'numeric', month:'2-digit', day:'2-digit'}) : String(v))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(v))); } catch (e) { return String(v); }\n  }\n  // {kind:'month', value:'YYYY-MM'} (core.fn_ui_month): 2-stelliger Monat + Jahr im Locale (de „04.2027“), immer mit Jahr.\n  // Aus dem vollen Datum des Locales ohne den Tag gebaut: Intl liefert fuer {month, year} allein in de „04/2027“\n  // (Abnahme 2026-10-31); so folgt der Trenner dem gewohnten Datum (de „04.2027“, en-GB „04/2027“, ko „2027. 04.“).\n  // style 'long' (core.fn_ui_month(d, true)): Monatsname, das Jahr nur ausserhalb des Kurz-Fensters wie bei date()\n  // („Gehen ab im November“ / „… im November 2027“).\n  function month(v, style) {\n    if (isEmpty(v)) return empty;\n    const m = /^(\\d{4})-(\\d{2})$/.exec(String(v));\n    if (!m) return String(v);\n    if (style === 'long') {\n      const short = DS && String(v) >= DS.from.slice(0, 7) && String(v) < DS.to.slice(0, 7);\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(loc, short ? { timeZone: 'UTC', month: 'long' } : { timeZone: 'UTC', month: 'long', year: 'numeric' }); }\n      catch (e) { return String(v); }\n    }\n    try {\n      const parts = new Intl.DateTimeFormat(loc, { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' })\n        .formatToParts(new Date(Date.UTC(+m[1], +m[2] - 1, 1)));\n      const d = parts.findIndex((p) => p.type === 'day');\n      if (d < 0) return String(v);\n      if (d === 0) parts.splice(0, 2); else parts.splice(d - 1, 2);\n      return parts.map((p) => p.value).join('');\n    } catch (e) { return String(v); }\n  }\n  // Nachkommastellen, die der Wert selbst traegt (ohne Null-Schwanz der DB, z. B. numeric(18,8) \"10.00000000\" -> 0).\n  function decimals(v) {\n    const s = String(v).trim();\n    const e = s.match(/^-?\\d+(?:\\.(\\d+))?e-(\\d+)$/i);\n    if (e) return Math.min(20, (e[1] || '').length + Number(e[2]));\n    const m = s.match(/\\.(\\d+)$/);\n    return m ? Math.min(20, m[1].replace(/0+$/, '').length) : 0;\n  }\n  // digits < 0 = so viele Stellen wie der Wert hat (Stueckzahlen: Krypto bis 8 Stellen, nie gerundet).\n  function num(v, digits, sign) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const d = (Number(digits) < 0) ? decimals(v) : Math.max(0, Math.min(6, Number(digits) || 0));\n    try { return n.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d, signDisplay: sign ? 'exceptZero' : 'auto' }); }\n    catch (e) { return String(v); }\n  }\n  function val(x) {\n    if (isEmpty(x)) return empty;\n    if (typeof x !== 'object') return String(x);\n    if (Array.isArray(x)) return x.length ? x.map(val).join(', ') : empty;\n    const v = x.value;\n    switch (x.kind) {\n      case 'money': return money(v, x.currency, x.sign, x.digits);\n      case 'date': return date(v);\n      case 'month': return month(v, x.style);\n      case 'number': return num(v, x.digits, x.sign);\n      case 'enum': {\n        if (isEmpty(v)) return empty;\n        const k = String(x.enum) + '.' + String(v).toLowerCase().replace(/[^a-z0-9_]+/g, '_');\n        return has(k) ? T[k] : String(v);\n      }\n      case 'bool': return (v === true || v === 'true') ? t('core.fmt.yes') : ((v === false || v === 'false') ? t('core.fmt.no') : empty);\n      case 'language': return isEmpty(v) ? empty : (LANGS[v] || String(v));\n      case 'key': return isEmpty(v) ? empty : (has(v) ? T[v] : (x.fallback || String(v)));\n      case 'tpl': return isEmpty(v) ? empty : fill(t(v), x.params);\n      case 'removed': return t('core.fmt.removed');\n      case 'list': return (Array.isArray(v) && v.length) ? v.map(val).join(', ') : empty;\n      case 'account': return isEmpty(x.name) ? empty : (isEmpty(x.symbol) ? String(x.name) : String(x.symbol) + ' ' + String(x.name));\n      default: return isEmpty(v) ? empty : (Array.isArray(v) ? v.join(', ') : String(v));\n    }\n  }\n  function msg(parts) {\n    return (Array.isArray(parts) ? parts : [parts]).filter((p) => !isEmpty(p)).map(val).join(' ');\n  }\n  function lines(ls) {\n    return (Array.isArray(ls) ? ls : []).map((l) => (l === null || l === undefined) ? ''\n      : (Array.isArray(l) ? msg(l) : val(l))).join('\\n');\n  }\n  return { T, loc, has, t, empty, isEmpty, fill, money, date, num, val, msg, lines };\n}// Zuordnung Bestaetigungs-Karte (Summary aus New-HitlSummary, scripts/build/lib/hitl.ps1) -> Daten der Vorlage object (object.mjs).\n// Reines Skript ohne Import wie list_picture.js: laeuft im Gate hinter uiRender (Get-UiRenderLibJs); pickPictures kommt von dort.\n//   objectPicture(S, U, opts) -> { text: reason } | { candidates: [ [ {template, data}, ... ], ... ] }\n//     S = Summary, U = uiRender des Empfaengers, opts = { maxImages, stamp (fertiges Datum), requester (fertiger Text, nur Antrag),\n//     emoji (gezeichnete Auswahl emoji.txt; ohne Angabe ungeprueft) }.\n//   Kopf: kleine Zeile = Aktion (Titel), gross = Wert der Zeile mit object:true, sonst der ersten Namens-Zeile; ohne Namen die Aktion.\n//   Unter einer Ueberschrift zaehlt kein Name: Sammel-Karten haben je Block einen, keiner davon steht fuer die ganze Karte.\n//   headline:true macht eine Zeile zur grossen Zahl, before (typisierter Wert) zur grauen Zeile darunter. Jede andere Zeile wird Feld.\n//   Stufen fuer zu hohe Karten: ein Bild, kompakt, 2 bis maxImages Bilder; passt keine, sendet das Gate die Text-Fassung.\n//   Nie kuerzen: was der Maler nicht annimmt (Fliesstext, Wert ueber 200 Zeichen = LIMITS.fieldChars in server.mjs) oder als\n//   leere Stelle malt (Emoji ausserhalb der Auswahl), wird Text.\nvar OBJECT_NAME_LABELS = ['core.label.name', 'finance.label.designation'];\nvar OBJECT_FIELD_CHARS = 200;\nvar OBJECT_NO_FIELD = ['note', 'heading', 'raw', 'body'];\n\nfunction objectPicture(S, U, opts) {\n  var o = opts || {};\n  if (!S || typeof S !== 'object') return { text: 'no_summary' };\n  var lines = (Array.isArray(S.lines) ? S.lines : []).filter(Boolean);\n  if (lines.some(function (l) { return l.kind === 'body' && !U.isEmpty(l.value); })) return { text: 'body' };\n  var up = function (s) { try { return String(s).toLocaleUpperCase(U.loc); } catch (e) { return String(s).toUpperCase(); } };\n  var label = function (l) { return U.has(l.label) ? U.T[l.label] : String(l.label_fallback || l.label || ''); };\n  var value = function (l) { return String(U.val(l)) + (l.is_default ? ' ' + U.t('core.fmt.default_suffix') : ''); };\n\n  var isField = function (l) { return OBJECT_NO_FIELD.indexOf(l.kind) < 0; };\n  var firstHeading = lines.findIndex(function (l) { return l.kind === 'heading'; });\n  var object = lines.filter(function (l) { return l.object === true; })[0] ||\n               (firstHeading < 0 ? lines : lines.slice(0, firstHeading)).filter(function (l) { return isField(l) && OBJECT_NAME_LABELS.indexOf(l.label) >= 0 && !U.isEmpty(l.value); })[0];\n  var big = lines.filter(function (l) { return l.headline === true && l !== object; })[0];\n\n  // open = Ueberschrift mit Wert, unter der noch keine Zeile kam: bleibt sie leer, wird sie selbst zur Zeile.\n  var notes = []; var flat = []; var band = ''; var open = '';\n  var keepOpen = function () { if (open) flat.push({ band: '', field: { label: '', value: open } }); open = ''; };\n  var push = function (x) { open = ''; flat.push(x); };\n  lines.forEach(function (l) {\n    if (l === object || l === big || l.kind === 'body') return;\n    if (l.kind === 'note') {\n      var text = U.fill(U.t(l.value), l.params); var plain = text.replace(/^\\s*(⚠️?|👉|🔔)\\s*/u, '');\n      var warn = /^\\s*⚠/u.test(text);\n      notes.push({ text: plain, tone: l.tone || (warn ? (S.card_kind === 'delete' || S.card_kind === 'end' ? 'alert' : 'warn') : 'info') });\n    } else if (l.kind === 'heading') {\n      keepOpen();\n      open = U.isEmpty(l.value) ? '' : label(l) + ': ' + String(l.value);\n      band = up(open || label(l));\n    } else if (l.kind === 'raw') {\n      if (!U.isEmpty(l.value)) push({ band: band, field: { label: '', value: typeof l.value === 'object' ? String(U.val(l.value)) : String(l.value) } });\n    } else {\n      var f = { label: label(l), value: value(l) };\n      if (l.before !== null && l.before !== undefined) f.before = String(U.val(l.before));\n      push({ band: band, field: f });\n    }\n  });\n  keepOpen();\n  if (!flat.length && !object) return { text: 'empty' };\n\n  var action = S.title ? U.fill(U.t(S.title), S.title_params) : '';\n  var base = { requester: o.requester || '', action: object ? action : '', symbol: S.symbol ? String(S.symbol) : '', name: object ? value(object) : action,\n               headline: big ? value(big) : '', headline_note: big ? label(big) : '' };\n  var stamp = o.stamp ? U.fill(U.t('core.list.stamp'), { date: o.stamp }) : '';\n  var texts = [base.requester, base.action, base.name, base.headline, base.headline_note]\n    .concat(notes.map(function (n) { return n.text; }));\n  flat.forEach(function (x) { texts.push(x.band, x.field.label, x.field.value, x.field.before || ''); });\n  if (texts.some(function (t) { return t.length > OBJECT_FIELD_CHARS; })) return { text: 'long_value' };\n  // Nur was als Emoji gemalt wird (Emoji_Presentation oder VS16); ™ oder ✓ kommen aus der Schrift.\n  var drawn = (o.emoji || []).map(function (e) { return e.replace(/\\uFE0F/g, ''); });\n  if (o.emoji && texts.some(function (t) {\n    return (t.match(/\\p{Emoji_Presentation}|\\p{Extended_Pictographic}\\uFE0F/gu) || []).some(function (e) { return drawn.indexOf(e.replace(/\\uFE0F/g, '')) < 0; });\n  })) return { text: 'emoji' };\n\n  // Gleiche Baender hintereinander sind ein Abschnitt; ein geteilter Abschnitt traegt sein Band auf jedem Bild.\n  var sections = function (part) {\n    var out = [];\n    part.forEach(function (x) {\n      if (!out.length || out[out.length - 1].label !== x.band) out.push({ label: x.band, fields: [] });\n      out[out.length - 1].fields.push(x.field);\n    });\n    return out;\n  };\n  var image = function (part, i, n, compact) {\n    var d = Object.assign({}, base, { sections: sections(part), notes: i === n ? notes : [], stamp: stamp,\n                                      more: n > 1 ? U.fill(U.t('core.list.picture_of'), { i: i, n: n }) : '' });\n    if (compact) d.compact = true;\n    return { template: 'object', data: d };\n  };\n  var cands = [[image(flat, 1, 1, false)], [image(flat, 1, 1, true)]];\n  for (var n = 2; n <= Math.min(Math.max(1, Number(o.maxImages) || 1), flat.length); n++) {\n    var per = Math.ceil(flat.length / n); var imgs = [];\n    for (var k = 0; k < n; k++) imgs.push(flat.slice(k * per, (k + 1) * per));\n    if (imgs.some(function (p) { return !p.length; })) continue;\n    cands.push(imgs.map(function (p, j) { return image(p, j + 1, imgs.length, false); }));\n  }\n  return { candidates: cands };\n}\n// Compose messages (Get-HitlComposeJs): Summary + Gate-Texte je Empfaenger in dessen Sprache.\nconst R = $('Render texts').first().json.r || {};\nconst S = $('Start').first().json.summary;\nconst LANGS = R.languages || {};\n// Telegram-Limit 4096 Zeichen je Nachricht: ist eine Karte laenger, wird sie in Teile <= PART_MAX gepackt (inkl.\n// \"Teil n/N\"-Zeile, Reserve PART_TAG). Kopf (Stufe-2-/Info-Praefix + Titel) steht in Teil 1, der Schwanz (Hinweise +\n// Knopf-Hinweis) komplett im LETZTEN Teil (der mit den Knoepfen); getrennt wird an Block-Grenzen (heading = neuer\n// Block), notfalls an Zeilen; eine Einzelzeile ueber dem Limit wird hart gekuerzt. Nur die Zeilenart body verliert nie\n// etwas: sie wird an Zeilen geteilt, zu lange Zeilen an Wortgrenzen, ein Text ohne Leerzeichen hart. Ergebnis parts = alle\n// Teile in Reihenfolge; core.sub_hitl_send sendet sie, Knoepfe nur am letzten.\nconst PART_MAX = 4000;\nconst PART_TAG = 40;\nfunction pieces(line, max) {\n  const out = [];\n  let rest = line;\n  while (rest.length > max) {\n    let at = rest.lastIndexOf(' ', max);\n    if (at > 0) { out.push(rest.slice(0, at)); rest = rest.slice(at + 1); continue; }\n    at = max;\n    const c = rest.charCodeAt(at - 1);\n    if (c >= 0xD800 && c <= 0xDBFF) at -= 1;   // ein Emoji (Surrogat-Paar) nicht zerreissen\n    out.push(rest.slice(0, at));\n    rest = rest.slice(at);\n  }\n  out.push(rest);\n  return out;\n}\nfunction make(B) {\n  if (!B) return null;\n  const U = uiRender(B, LANGS);\n  const { T, has, t, isEmpty, fill, val } = U;\n  function summary() {\n    if (typeof S === 'string') return { head: '', blocks: [S.split('\\n')], notes: [] };\n    if (!S || typeof S !== 'object') return { head: '', blocks: [], notes: [] };\n    const blocks = [];\n    const notes = [];\n    const push = (line) => {\n      if (!blocks.length || blocks[blocks.length - 1].body) blocks.push([]);\n      blocks[blocks.length - 1].push(line);\n    };\n    for (const l of (Array.isArray(S.lines) ? S.lines : []).filter(Boolean)) {\n      if (l.kind === 'note') { notes.push(fill(t(l.value), l.params)); continue; }\n      // body: fertiger Fliesstext (New-HitlBody), eigener Block, nie durch fill(), nie gekuerzt\n      if (l.kind === 'body') {\n        if (!isEmpty(l.value)) { const b = String(l.value).split(/\\r?\\n/); b.body = true; blocks.push(b); }\n        continue;\n      }\n      // raw: fertige Zeile ohne Label (z. B. die Bestaetigungszeile einer Paket-validate_fn) — ein String oder ein\n      // typisierter Wert (tpl der validate_fn), dann in der Sprache des Empfaengers gerendert\n      if (l.kind === 'raw') {\n        if (!isEmpty(l.value)) push('• ' + (typeof l.value === 'object' ? val(l.value) : String(l.value)));\n        continue;\n      }\n      // label_fallback: lesbarer Ersatz fuer offene Felder ohne Katalog-Key (z. B. neue Roh-Fakten-Keys)\n      const lab = has(l.label) ? T[l.label] : (l.label_fallback || String(l.label));\n      if (l.kind === 'heading') {\n        blocks.push([lab + (isEmpty(l.value) ? ':' : ': ' + String(l.value))]);\n        continue;\n      }\n      push('• ' + lab + ': ' + val(l) + (l.is_default ? ' ' + t('core.fmt.default_suffix') : ''));\n    }\n    // Titel wie im Bild-Kopf, ohne Zusatz.\n    const action = S.title ? fill(t(S.title), S.title_params) : '';\n    return { head: action, blocks, notes };\n  }\n  const SM = summary();\n  // Aufbau: Kopf, Leerzeile, Zeilen (vor jeder Ueberschrift eine Leerzeile), Leerzeile, Hinweise.\n  function joinBlocks(bs) { return bs.map((b) => b.join('\\n')).join('\\n\\n'); }\n  function parts(prefix) {\n    const head = [prefix, SM.head].filter((x) => !isEmpty(x)).join('\\n\\n');\n    const tail = SM.notes.join('\\n\\n');\n    const whole = [head, joinBlocks(SM.blocks), tail].filter((x) => !isEmpty(x)).join('\\n\\n');\n    if (whole.length <= PART_MAX) return Array.of(whole);\n    const max = PART_MAX - PART_TAG;\n    const cut = (s) => (s.length > max ? s.slice(0, max - 1) + '…' : s);\n    const out = [];\n    let cur = cut(head);\n    const add = (piece, sep) => {\n      if (isEmpty(piece)) return;\n      const cand = isEmpty(cur) ? piece : cur + sep + piece;\n      if (cand.length <= max) { cur = cand; return; }\n      if (!isEmpty(cur)) out.push(cur);\n      cur = piece;\n    };\n    for (const b of SM.blocks) {\n      const txt = b.join('\\n');\n      if (txt.length <= max) { add(txt, '\\n\\n'); continue; }\n      if (b.body) {\n        let sep = '\\n\\n';\n        for (const line of b) {\n          if (isEmpty(line)) { sep = '\\n\\n'; continue; }\n          for (const piece of pieces(line, max)) { add(piece, sep); sep = '\\n'; }\n        }\n        continue;\n      }\n      add(cut(b[0]), '\\n\\n');\n      for (const line of b.slice(1)) add(cut(line), '\\n');\n    }\n    const tl = cut(tail);\n    if (!isEmpty(tl)) {\n      if (!isEmpty(cur) && (cur + '\\n\\n' + tl).length > max) { out.push(cur); cur = tl; }\n      else cur = isEmpty(cur) ? tl : cur + '\\n\\n' + tl;\n    }\n    if (!isEmpty(cur)) out.push(cur);\n    return out.map((p, i) => fill(t('core.hitl.part'), { n: i + 1, total: out.length }) + '\\n' + p);\n  }\n  return { lang: B.lang, parts, t, fill, U };\n}\nconst O = make(R.owner) || make({ lang: 'en', locale: 'en-GB', t: {} });\nconst M = make(R.member) || O;\nconst mname = (R.member && R.member.name) || '';\n// Die Art bestimmt Knoepfe und Ausgang. Ein Summary ohne gueltige Art stoppt das Gate (kein Write), nie ein geratener Standard; der\n// String-Summary der Test-Eingaenge gilt als create.\nconst KIND = typeof S === 'string' ? 'create' : String((S || {}).card_kind);\nif (!['create', 'change', 'book', 'delete', 'end'].includes(KIND)) throw new Error('summary without valid card_kind: ' + KIND);\nconst GONE = KIND === 'delete' || KIND === 'end';\nconst OWN = (S && typeof S === 'object' && S.approve_key) || '';\nconst KEEP = (S && typeof S === 'object' && S.keep_key) || '';\n// stage: own = wer gefragt hat, ask = ebenso, aber danach entscheidet der Owner (nach dem Tipp ist noch nichts gespeichert), co = Zweitfreigabe\n// durch den Owner (kein Anpassen, der Owner kennt nur fremde Werte), info = ohne Entscheidung\nfunction card(X, stage) {\n  const yes = X.t(OWN || 'core.hitl.btn_' + KIND);\n  const no = X.t(stage === 'co' ? 'core.hitl.btn_reject' : KEEP || (GONE ? 'core.hitl.btn_keep' : 'core.hitl.cancel'));\n  // Satz unter dem Bild zum eigenen Knopf: <pkg>.hitl.btn_x -> <pkg>.hitl.caption_x, sonst der Satz der Art.\n  const capKey = OWN.replace('.btn_', '.caption_');\n  const ownLine = capKey !== OWN && X.U.has(capKey) && X.t(capKey) !== capKey ? capKey : '';\n  const b = (choice, text) => ({ choice, text });\n  const t = b('t', X.t('core.list.show_text'));\n  const adjust = (stage === 'own' || stage === 'ask') && !GONE;\n  const buttons = stage === 'info' ? [[t]] : adjust ? [[b('a', yes), b('e', X.t('core.hitl.btn_adjust'))], [b('d', no), t]] : [[b('a', yes), b('d', no)], [t]];\n  const requester = stage === 'co' ? X.fill(X.t('core.hitl.member_requests'), { name: mname }) : '';\n  const prefix = stage === 'info' ? X.fill(X.t('core.hitl.member_confirmed'), { name: mname }) : requester;\n  const line = X.fill(X.t(stage === 'ask' ? 'core.hitl.caption_member' : ownLine || 'core.hitl.caption_' + KIND), { verb: yes.replace(/^[^\\p{L}\\p{N}]+/u, '') });\n  // Worum es geht, steht auch in der Zeile (kein Fakt nur im Bild); der Titel ist teils eine Frage, darum der Punkt nur bei Bedarf.\n  const title = S && typeof S === 'object' ? (S.title ? X.U.fill(X.U.t(S.title), S.title_params) : '') : String(S || '').slice(0, 80);\n  const action = /[.?!]$/.test(title) ? title : title + '.';\n  const caption = stage === 'info' ? X.fill(X.t('core.hitl.caption_info'), { name: mname, action }) : stage === 'co' ? X.fill(X.t('core.hitl.caption_request'), { name: mname, action, line }) : line;\n  const done = (key) => X.fill(X.t(key), { name: mname });\n  // maxImages 4 = technische Obergrenze der Kandidaten; core.sub_hitl_send laesst nur so viele zu, wie cards.max_images erlaubt.\n  const pic = objectPicture(S, X.U, { maxImages: 4, stamp: R.today ? X.U.date(R.today) : '', requester, emoji: [\"⚖️\",\"❤️\",\"🌟\",\"🌱\",\"🌴\",\"🍀\",\"🎁\",\"🎓\",\"🎯\",\"🏛️\",\"🏠\",\"🏡\",\"🏢\",\"🏦\",\"🐷\",\"🐾\",\"👛\",\"👶\",\"💎\",\"💰\",\"💳\",\"💶\",\"💸\",\"💼\",\"📈\",\"📊\",\"📜\",\"🔒\",\"🔧\",\"🔹\",\"🚗\",\"🛋️\",\"🛒\",\"🛟\",\"🛡️\",\"🤝\",\"🤲\",\"🧾\",\"🩹\",\"🩺\"] });\n  return { lang: X.lang, parts: X.parts(prefix), buttons, choices: ['a', 'e', 'd', 't'].filter((c) => buttons.flat().some((x) => x.choice === c)),\n    caption, picture: pic.candidates || null,\n    outcome: { a: stage === 'ask' ? X.t('core.hitl.out_member_sent') : done(OWN ? OWN + '_done' : 'core.hitl.btn_' + KIND + '_done'), e: adjust ? X.t('core.hitl.out_adjust_' + KIND) : '',\n               d: stage === 'co' ? done('core.hitl.btn_reject_done') : X.t(KEEP ? KEEP + '_done' : 'core.hitl.out_decline_' + KIND) } };\n}\nreturn { json: { owner: card(O, 'own'), co: card(O, 'co'), info: card(O, 'info'), member: card(M, 'own'), member_co: card(M, 'ask') } };"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -151,7 +151,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**Texte in der Sprache des Empfängers (Textkatalog)**\n\nRender texts (core_ro, core.fn_hitl_texts) liefert je MÖGLICHEM Empfänger Sprache, Intl-Locale und alle Texte: Owner-Sprache über fn_owner_person_id, Mitglied nur bei numerischer chat_id, die zu einem Nicht-Owner auflöst (dieselbe Quelle wie Is member?). Compose messages (Get-HitlComposeJs) rendert daraus das strukturierte Summary des Tools (New-HitlSummary: Keys + typisierte Rohwerte; Beträge/Daten per Intl im Locale) + Hinweis + Knöpfe; ein String-Summary (Test-Harness) geht unverändert durch (über dem Telegram-Limit an Zeilen in Teile geteilt, Sticky Lange Karten). Mitglied bekommt seine Sprache, der Owner (Stufe 2 / Info) seine. Beide Knoten OHNE onError (Fehler = harter Stop, kein Write). SICHERHEIT: die Texte entscheiden NIE über Empfänger oder Tipp-Berechtigung — chatId/approverIds hängen nur an Resolve sender bzw. $OWNER_CHAT_ID (der Builder bricht sonst ab). Nach dem Tipp: n8n nimmt die Knöpfe weg (removeButtons; showOutcome schriebe fest englisch \"Approved by ...\"), Mark tapped (<Send>) zeigt darunter die Wahl im Knopf-Text des Empfängers (core.sub_mark_tapped, aus data.chatId/messageId des Tipps); die Bestätigung ist die Antwort des Agenten als neue Nachricht. Abgelaufene Karte (kein Tipp): bleibt stehen. EIGENER KNOPF-TEXT: trägt das Summary approve_key (New-HitlSummary -ApproveKeyExpr, aus card_approve_key des Probelaufs, z. B. der Knopf Risiko eingehen eines Pakets), zeigt der Bestätigen-Knopf diesen Text statt core.hitl.approve; sonst bleibt alles wie bisher.",
+        "content": "## Ablauf\n**Texte in der Sprache des Empfängers (Textkatalog)**\n\nRender texts (core_ro, core.fn_hitl_texts) liefert je MÖGLICHEM Empfänger Sprache, Intl-Locale und alle Texte: Owner-Sprache über fn_owner_person_id, Mitglied nur bei numerischer chat_id, die zu einem Nicht-Owner auflöst (dieselbe Quelle wie Is member?). Compose messages (Get-HitlComposeJs) baut daraus vier fertige Karten (owner, co = Zweitfreigabe, info, member): Text-Fassung in Teilen, Knöpfe nach der Art der Karte (card_kind; ohne gültige Art bricht der Knoten ab), die eine Zeile unter dem Bild, Bilddaten (object_picture.js) und die Zeilen nach dem Tipp. Ein String-Summary (Test-Harness) geht als Text durch. Mitglied bekommt seine Sprache, der Owner (Stufe 2 / Info) seine. Beide Knoten OHNE onError (Fehler = harter Stop, kein Write). SICHERHEIT: die Texte entscheiden NIE über Empfänger oder Tipp-Berechtigung, der Empfänger der Karte hängt nur an Resolve sender bzw. $OWNER_CHAT_ID (New-HitlCardWait bricht den Bau sonst ab). Nach dem Tipp nimmt Mark tapped (<Karte>) an Bild und Text-Fassung die Knöpfe weg und zeigt den Ausgang (core.sub_mark_tapped); eine abgelaufene Karte bleibt stehen. EIGENER KNOPF-TEXT: trägt das Summary approve_key (New-HitlSummary -ApproveKeyExpr, aus card_approve_key des Probelaufs, z. B. der Knopf Risiko eingehen eines Pakets), zeigt der erste Knopf diesen Text statt des Verbs der Art.",
         "height": 420,
         "width": 460,
         "color": 4
@@ -254,71 +254,30 @@
     },
     {
       "parameters": {
-        "resource": "message",
-        "operation": "sendAndWait",
-        "chatId": "__OWNER_CHAT_ID__",
-        "message": "={{ ($('Compose messages').first().json.owner.text).replace(/[_*`[]/g, '\\\\$&') }}",
-        "approvalOptions": {
-          "values": {
-            "approvalType": "double",
-            "approveLabel": "={{ $('Compose messages').first().json.owner.approve }}",
-            "disapproveLabel": "={{ $('Compose messages').first().json.owner.cancel }}"
-          }
-        },
-        "chatApproval": "__HITL_CHAT_APPROVAL__",
-        "approverIds": "__OWNER_CHAT_ID__",
-        "unauthorizedReplyText": "={{ $('Compose messages').first().json.owner.unauthorized }}",
-        "postDecisionBehavior": "removeButtons",
-        "options": {
-          "appendAttribution": false,
-          "limitWaitTime": {
-            "values": {
-              "limitType": "afterTimeInterval",
-              "resumeAmount": 10,
-              "resumeUnit": "minutes"
-            }
-          }
-        }
-      },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        680,
-        -160
-      ],
-      "id": "af3cd5d6-9a7e-5217-a8e3-7b21ce4cbf83",
-      "name": "Owner approval",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
-      "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
-        }
-      },
-      "webhookId": "ce89ce82-e083-54f9-ae75-f3544bceaa73"
-    },
-    {
-      "parameters": {
         "assignments": {
           "assignments": [
             {
               "id": "faac84e7-52e6-5d6c-aa84-3406626f56be",
               "name": "approved",
-              "value": "={{ (($('Owner approval').first().json.data || {}).approved === true) }}",
+              "value": "={{ (($('Read decision (Owner approval)').first().json.r || {}).outcome === 'approved') }}",
               "type": "boolean"
             },
             {
               "id": "2f9c5ea8-e35e-5efc-8376-10bb12dda4be",
               "name": "outcome",
-              "value": "={{ ($('Owner approval').first().json.data || {}).approved === true ? 'approved' : ($('Owner approval').first().json.data || {}).approved === false ? 'declined' : 'expired' }}",
+              "value": "={{ String(($('Read decision (Owner approval)').first().json.r || {}).outcome || 'expired') }}",
               "type": "string"
             },
             {
               "id": "887d1d0f-0816-5b69-b97d-8afc9bb618b4",
               "name": "note",
               "value": "={{ String($json.note || '') }}",
+              "type": "string"
+            },
+            {
+              "id": "6f7a557c-a60a-59fa-8eeb-67c327f828c5",
+              "name": "card_kind",
+              "value": "={{ String(($('Start').first().json.summary || {}).card_kind || '') }}",
               "type": "string"
             }
           ]
@@ -480,53 +439,6 @@
     },
     {
       "parameters": {
-        "resource": "message",
-        "operation": "sendAndWait",
-        "chatId": "={{ String($('Resolve sender').first().json.sender.chat_id) }}",
-        "message": "={{ ($('Compose messages').first().json.member.text).replace(/[_*`[]/g, '\\\\$&') }}",
-        "approvalOptions": {
-          "values": {
-            "approvalType": "double",
-            "approveLabel": "={{ $('Compose messages').first().json.member.approve }}",
-            "disapproveLabel": "={{ $('Compose messages').first().json.member.cancel }}"
-          }
-        },
-        "chatApproval": "__HITL_CHAT_APPROVAL__",
-        "approverIds": "={{ String($('Resolve sender').first().json.sender.chat_id || '-1') }}",
-        "unauthorizedReplyText": "={{ $('Compose messages').first().json.member.unauthorized }}",
-        "postDecisionBehavior": "removeButtons",
-        "options": {
-          "appendAttribution": false,
-          "limitWaitTime": {
-            "values": {
-              "limitType": "afterTimeInterval",
-              "resumeAmount": 10,
-              "resumeUnit": "minutes"
-            }
-          }
-        }
-      },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        1140,
-        160
-      ],
-      "id": "767d9535-3780-59d7-913b-4e1f8c849551",
-      "name": "Member approval",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
-      "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
-        }
-      },
-      "webhookId": "c5724577-974e-582f-954f-b49f260747c9"
-    },
-    {
-      "parameters": {
         "conditions": {
           "options": {
             "caseSensitive": true,
@@ -536,7 +448,7 @@
           "conditions": [
             {
               "id": "dff82972-c668-570c-91e6-65012c79ea69",
-              "leftValue": "={{ (($('Member approval').first().json.data || {}).approved === true) }}",
+              "leftValue": "={{ (($('Read decision (Member approval)').first().json.r || {}).outcome === 'approved') }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -559,71 +471,30 @@
     },
     {
       "parameters": {
-        "resource": "message",
-        "operation": "sendAndWait",
-        "chatId": "__OWNER_CHAT_ID__",
-        "message": "={{ ($('Compose messages').first().json.owner.stage2).replace(/[_*`[]/g, '\\\\$&') }}",
-        "approvalOptions": {
-          "values": {
-            "approvalType": "double",
-            "approveLabel": "={{ $('Compose messages').first().json.owner.approve }}",
-            "disapproveLabel": "={{ $('Compose messages').first().json.owner.cancel }}"
-          }
-        },
-        "chatApproval": "__HITL_CHAT_APPROVAL__",
-        "approverIds": "__OWNER_CHAT_ID__",
-        "unauthorizedReplyText": "={{ $('Compose messages').first().json.owner.unauthorized }}",
-        "postDecisionBehavior": "removeButtons",
-        "options": {
-          "appendAttribution": false,
-          "limitWaitTime": {
-            "values": {
-              "limitType": "afterTimeInterval",
-              "resumeAmount": 10,
-              "resumeUnit": "minutes"
-            }
-          }
-        }
-      },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        1580,
-        120
-      ],
-      "id": "86cfeb84-49e9-57ec-a4c2-46d975bd9962",
-      "name": "Owner co-approval",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
-      "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
-        }
-      },
-      "webhookId": "68ae5e1c-ccdb-5156-ad97-31a60f9b7b83"
-    },
-    {
-      "parameters": {
         "assignments": {
           "assignments": [
             {
               "id": "e98fa281-674e-573e-92b6-ead76aa36145",
               "name": "approved",
-              "value": "={{ (($('Owner co-approval').first().json.data || {}).approved === true) }}",
+              "value": "={{ (($('Read decision (Owner co-approval)').first().json.r || {}).outcome === 'approved') }}",
               "type": "boolean"
             },
             {
               "id": "837ee338-38ba-56b7-90a4-27a8518c9714",
               "name": "outcome",
-              "value": "={{ ($('Owner co-approval').first().json.data || {}).approved === true ? 'approved' : ($('Owner co-approval').first().json.data || {}).approved === false ? 'owner_declined' : 'owner_expired' }}",
+              "value": "={{ String(($('Read decision (Owner co-approval)').first().json.r || {}).outcome || 'expired') === 'approved' ? 'approved' : 'owner_' + String(($('Read decision (Owner co-approval)').first().json.r || {}).outcome || 'expired') }}",
               "type": "string"
             },
             {
               "id": "597e2eab-08c7-56a9-9f1a-55baf45ca083",
               "name": "note",
               "value": "={{ String($json.note || '') }}",
+              "type": "string"
+            },
+            {
+              "id": "91b05a8d-4409-5a48-a33f-367240e51f0f",
+              "name": "card_kind",
+              "value": "={{ String(($('Start').first().json.summary || {}).card_kind || '') }}",
               "type": "string"
             }
           ]
@@ -641,53 +512,6 @@
     },
     {
       "parameters": {
-        "resource": "message",
-        "operation": "sendAndWait",
-        "chatId": "={{ String($('Resolve sender').first().json.sender.chat_id) }}",
-        "message": "={{ ($('Compose messages').first().json.member.text).replace(/[_*`[]/g, '\\\\$&') }}",
-        "approvalOptions": {
-          "values": {
-            "approvalType": "double",
-            "approveLabel": "={{ $('Compose messages').first().json.member.approve }}",
-            "disapproveLabel": "={{ $('Compose messages').first().json.member.cancel }}"
-          }
-        },
-        "chatApproval": "__HITL_CHAT_APPROVAL__",
-        "approverIds": "={{ String($('Resolve sender').first().json.sender.chat_id || '-1') }}",
-        "unauthorizedReplyText": "={{ $('Compose messages').first().json.member.unauthorized }}",
-        "postDecisionBehavior": "removeButtons",
-        "options": {
-          "appendAttribution": false,
-          "limitWaitTime": {
-            "values": {
-              "limitType": "afterTimeInterval",
-              "resumeAmount": 10,
-              "resumeUnit": "minutes"
-            }
-          }
-        }
-      },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        1140,
-        380
-      ],
-      "id": "de64a05f-1ea9-5dac-b32e-9f3004326700",
-      "name": "Member info",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
-      "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
-        }
-      },
-      "webhookId": "fae1c926-2dd4-5c38-b645-081259b231e4"
-    },
-    {
-      "parameters": {
         "conditions": {
           "options": {
             "caseSensitive": true,
@@ -697,7 +521,7 @@
           "conditions": [
             {
               "id": "cc475071-61c0-5101-babe-9180a86ec7e0",
-              "leftValue": "={{ (($('Member info').first().json.data || {}).approved === true) }}",
+              "leftValue": "={{ (($('Read decision (Member info)').first().json.r || {}).outcome === 'approved') }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -717,32 +541,6 @@
       ],
       "id": "de3c7256-7229-5ba9-beae-ec42d0c7b2be",
       "name": "Member approved (info)?"
-    },
-    {
-      "parameters": {
-        "additionalFields": {
-          "appendAttribution": false
-        },
-        "chatId": "__OWNER_CHAT_ID__",
-        "text": "={{ ($('Compose messages').first().json.owner.info).replace(/[_*`[]/g, '\\\\$&') }}"
-      },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        1580,
-        380
-      ],
-      "id": "1b4a82f2-6947-5c73-8659-ca335fc047b3",
-      "name": "Owner info",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
-      "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
-        }
-      }
     },
     {
       "parameters": {
@@ -786,13 +584,19 @@
             {
               "id": "014e5dbf-29be-59b0-8e68-6f4e2972cb59",
               "name": "outcome",
-              "value": "={{ (($('Member approval').isExecuted ? $('Member approval') : $('Member info')).first().json.data || {}).approved === true ? 'approved' : (($('Member approval').isExecuted ? $('Member approval') : $('Member info')).first().json.data || {}).approved === false ? 'declined' : 'expired' }}",
+              "value": "={{ String((($('Read decision (Member approval)').isExecuted ? $('Read decision (Member approval)') : $('Read decision (Member info)')).first().json.r || {}).outcome || 'expired') }}",
               "type": "string"
             },
             {
               "id": "e33a95a9-f2d1-584f-8601-d8468e29ec89",
               "name": "note",
               "value": "={{ String($json.note || '') }}",
+              "type": "string"
+            },
+            {
+              "id": "bdd14a0a-383a-5ad9-b916-d55e39d7f815",
+              "name": "card_kind",
+              "value": "={{ String(($('Start').first().json.summary || {}).card_kind || '') }}",
               "type": "string"
             }
           ]
@@ -810,71 +614,30 @@
     },
     {
       "parameters": {
-        "resource": "message",
-        "operation": "sendAndWait",
-        "chatId": "={{ String($('Resolve sender').first().json.sender.chat_id) }}",
-        "message": "={{ ($('Compose messages').first().json.member.text).replace(/[_*`[]/g, '\\\\$&') }}",
-        "approvalOptions": {
-          "values": {
-            "approvalType": "double",
-            "approveLabel": "={{ $('Compose messages').first().json.member.approve }}",
-            "disapproveLabel": "={{ $('Compose messages').first().json.member.cancel }}"
-          }
-        },
-        "chatApproval": "__HITL_CHAT_APPROVAL__",
-        "approverIds": "={{ String($('Resolve sender').first().json.sender.chat_id || '-1') }}",
-        "unauthorizedReplyText": "={{ $('Compose messages').first().json.member.unauthorized }}",
-        "postDecisionBehavior": "removeButtons",
-        "options": {
-          "appendAttribution": false,
-          "limitWaitTime": {
-            "values": {
-              "limitType": "afterTimeInterval",
-              "resumeAmount": 10,
-              "resumeUnit": "minutes"
-            }
-          }
-        }
-      },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        1140,
-        600
-      ],
-      "id": "443128d6-77e0-54aa-91ce-5607ea999b0d",
-      "name": "Member self",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
-      "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
-        }
-      },
-      "webhookId": "a6a1abb6-12d1-5b42-89fd-77c6a9177d44"
-    },
-    {
-      "parameters": {
         "assignments": {
           "assignments": [
             {
               "id": "c496c4d7-a68c-5d7d-bf2b-644c58546d72",
               "name": "approved",
-              "value": "={{ (($('Member self').first().json.data || {}).approved === true) }}",
+              "value": "={{ (($('Read decision (Member self)').first().json.r || {}).outcome === 'approved') }}",
               "type": "boolean"
             },
             {
               "id": "6c786ad9-e0e2-5fa8-a186-d907cc59d2dc",
               "name": "outcome",
-              "value": "={{ ($('Member self').first().json.data || {}).approved === true ? 'approved' : ($('Member self').first().json.data || {}).approved === false ? 'declined' : 'expired' }}",
+              "value": "={{ String(($('Read decision (Member self)').first().json.r || {}).outcome || 'expired') }}",
               "type": "string"
             },
             {
               "id": "8fc9b98b-1584-5f4b-abf7-2b7141a9ac41",
               "name": "note",
               "value": "={{ String($json.note || '') }}",
+              "type": "string"
+            },
+            {
+              "id": "977cff1a-f5f3-5fcf-a5bc-001a8ba4f0f9",
+              "name": "card_kind",
+              "value": "={{ String(($('Start').first().json.summary || {}).card_kind || '') }}",
               "type": "string"
             }
           ]
@@ -895,7 +658,7 @@
         "operation": "executeQuery",
         "query": "=SELECT CASE WHEN ($1::jsonb)->>'approved' = 'true' THEN agent.fn_set_hitl_pending_approved($1::jsonb) ELSE agent.fn_set_hitl_pending_declined($1::jsonb) END AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ execution_id: $execution.id, approved: (($('Owner approval').first().json.data || {}).approved === true), summary: $('Start').first().json.summary }) }}"
+          "queryReplacement": "={{ JSON.stringify({ execution_id: $execution.id, approved: (($('Read decision (Owner approval)').first().json.r || {}).outcome === 'approved'), summary: $('Start').first().json.summary }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -919,7 +682,7 @@
         "operation": "executeQuery",
         "query": "=SELECT CASE WHEN ($1::jsonb)->>'approved' = 'true' THEN agent.fn_set_hitl_pending_approved($1::jsonb) ELSE agent.fn_set_hitl_pending_declined($1::jsonb) END AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ execution_id: $execution.id, approved: (($('Owner co-approval').first().json.data || {}).approved === true), summary: $('Start').first().json.summary }) }}"
+          "queryReplacement": "={{ JSON.stringify({ execution_id: $execution.id, approved: (($('Read decision (Owner co-approval)').first().json.r || {}).outcome === 'approved'), summary: $('Start').first().json.summary }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -967,7 +730,7 @@
         "operation": "executeQuery",
         "query": "=SELECT CASE WHEN ($1::jsonb)->>'approved' = 'true' THEN agent.fn_set_hitl_pending_approved($1::jsonb) ELSE agent.fn_set_hitl_pending_declined($1::jsonb) END AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ execution_id: $execution.id, approved: (($('Member self').first().json.data || {}).approved === true), summary: $('Start').first().json.summary }) }}"
+          "queryReplacement": "={{ JSON.stringify({ execution_id: $execution.id, approved: (($('Read decision (Member self)').first().json.r || {}).outcome === 'approved'), summary: $('Start').first().json.summary }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -1015,7 +778,7 @@
         "operation": "executeQuery",
         "query": "=SELECT CASE WHEN ($1::jsonb)->>'approved' = 'true' THEN NULL ELSE agent.fn_take_hitl_note($1::jsonb)->>'note' END AS note;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ execution_id: $execution.id, approved: (($('Owner approval').first().json.data || {}).approved === true) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ execution_id: $execution.id, approved: (($('Read decision (Owner approval)').first().json.r || {}).outcome === 'approved') }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -1039,7 +802,7 @@
         "operation": "executeQuery",
         "query": "=SELECT CASE WHEN ($1::jsonb)->>'approved' = 'true' THEN NULL ELSE agent.fn_take_hitl_note($1::jsonb)->>'note' END AS note;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ execution_id: $execution.id, approved: (($('Owner co-approval').first().json.data || {}).approved === true) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ execution_id: $execution.id, approved: (($('Read decision (Owner co-approval)').first().json.r || {}).outcome === 'approved') }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -1063,7 +826,7 @@
         "operation": "executeQuery",
         "query": "=SELECT CASE WHEN ($1::jsonb)->>'approved' = 'true' THEN NULL ELSE agent.fn_take_hitl_note($1::jsonb)->>'note' END AS note;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ execution_id: $execution.id, approved: (($('Member self').first().json.data || {}).approved === true) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ execution_id: $execution.id, approved: (($('Read decision (Member self)').first().json.r || {}).outcome === 'approved') }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -1108,7 +871,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**Maker-Checker HITL-Gate (WS-5b)**\n\nCross-agent. Jeder Write ruft dieses Gate VOR dem Write (Inputs: summary, chat_id, approval_tier). DREI Zweige: (A) chat_id nicht-numerisch [Test-Sentinel] -> OWNER-Pfad. (B) numerisch -> Resolve sender (core_ro, fn_resolve_sender); DB-Fehler = harter Stop (KEIN onError -> errorWorkflow alarmiert den Owner, kein Write = fail-closed). found:true UND role!=owner = VERIFIZIERTES MITGLIED -> Member-Pfad; sonst (owner / found:false) -> OWNER-Pfad (ein Tap, heutiges Verhalten). MEMBER-PFAD nach approval_tier: owner_only -> sofort {approved:false} (KEIN Send; tool_publish_plan/tool_set_context_facts/tool_invite_household_member haben zusätzlich den DB-Backstop in der fn); owner_approval -> Member bestätigt, DANN Owner gibt frei (Vier-Augen); owner_info -> Member bestätigt + Owner-Info-Send; self -> Member bestätigt seine EIGENEN Daten, KEIN Owner-Send (nur agent.tool_set_own_context_facts: die fn setzt per_user fest, approval_lint (e) prüft es). SICHERHEITS-INVARIANTE: ein Send an einen NICHT-Owner passiert NUR im positiv verifizierten Member-Pfad; jeder andere Ausgang sendet fix an $OWNER_CHAT_ID ODER blockiert. Single-User heute: nur Owner gepairt -> fn_resolve_sender liefert role=owner -> immer OWNER-Pfad (No-Op). approval_tier-Quelle: approval_matrix-Block im Manifest des aufrufenden Pakets (fail-closed-Lint). KNÖPFE: Bestätigen im Chat (chatApproval, beim Deploy entschieden) = callback_data, der Tipp kommt über Telegram -> Orchestrator-Trigger -> /webhook-waiting-telegram (HMAC an diese Execution gebunden); sonst Link-Knöpfe. approverIds je Send = NUR dessen Empfänger (Owner-Sends: Owner-chat_id, Member-Sends: die verifizierte Person) -> ein fremder Tipp setzt nicht fort (Hinweis-Popup), und im Vier-Augen-Pfad beantwortet ein wiederholter Member-Tipp die Owner-Stufe nicht. TEXTE: alle Nachrichten, Knöpfe und das Popup kommen aus Compose messages in der Sprache des jeweiligen Empfängers (Sticky Texte je Sprache); sie bestimmen nie den Empfänger. KARTE-OFFEN-SPERRE: jeder Send ist von Open/Close pending umrahmt (Sticky Karte-offen-Sperre). LANGE KARTEN: vor jedem Send ggf. die Teile 1..N-1 (Sticky Lange Karten). WIEDERHOL-SPERRE: ganz vorn Repeat check -> Repeat blocked?: dieselbe Karte wurde in diesem Chat gerade nicht bestaetigt -> Return repeat {approved:false, repeat_blocked:true}, KEIN Send (Sticky Karte-offen-Sperre). AUSGANG: jeder Return mit Karte trägt outcome = approved | declined (Tipp auf Abbrechen, data.approved=false) | expired (kein Tipp bis zur Wartegrenze, kein data); die Owner-Stufe im Vier-Augen-Pfad owner_declined | owner_expired, weil dort nicht der Fragende entschieden hat. Return blocked und Return repeat tragen stattdessen reason bzw. repeat_blocked. Geschrieben wird weiter nur bei approved=true; Build-ToolCancelled macht aus dem Ausgang den Text ans Modell. KARTE NICHT ZUSTELLBAR: Bei Bestätigen im Chat wiederholt die n8n-Korrektur hitl-chat-no-link-fallback die Telegram-Vorprüfung dreimal und stoppt dann den Send, statt auf Link-Knöpfe auszuweichen. Dieser Lauf endet rot (Owner-Alarm und Freigabe der Sperre über core.sub_error_notify); der Aufruf im Tool hat onError continue und liest den Fehler als Abbruch: kein Write, Text ans Modell über Build-ToolCancelled.",
+        "content": "## Ablauf\n**Maker-Checker HITL-Gate (WS-5b)**\n\nCross-agent. Jeder Write ruft dieses Gate VOR dem Write (Inputs: summary, chat_id, approval_tier). DREI Zweige: (A) chat_id nicht-numerisch [Test-Sentinel] -> OWNER-Pfad. (B) numerisch -> Resolve sender (core_ro, fn_resolve_sender); DB-Fehler = harter Stop (KEIN onError -> errorWorkflow alarmiert den Owner, kein Write = fail-closed). found:true UND role!=owner = VERIFIZIERTES MITGLIED -> Member-Pfad; sonst (owner / found:false) -> OWNER-Pfad (ein Tap, heutiges Verhalten). MEMBER-PFAD nach approval_tier: owner_only -> sofort {approved:false} (KEIN Send; tool_publish_plan/tool_set_context_facts/tool_invite_household_member haben zusätzlich den DB-Backstop in der fn); owner_approval -> Member bestätigt, DANN Owner gibt frei (Vier-Augen); owner_info -> Member bestätigt + Owner-Info-Send; self -> Member bestätigt seine EIGENEN Daten, KEIN Owner-Send (nur agent.tool_set_own_context_facts: die fn setzt per_user fest, approval_lint (e) prüft es). SICHERHEITS-INVARIANTE: ein Send an einen NICHT-Owner passiert NUR im positiv verifizierten Member-Pfad; jeder andere Ausgang sendet fix an $OWNER_CHAT_ID ODER blockiert. Single-User heute: nur Owner gepairt -> fn_resolve_sender liefert role=owner -> immer OWNER-Pfad (No-Op). approval_tier-Quelle: approval_matrix-Block im Manifest des aufrufenden Pakets (fail-closed-Lint). KNÖPFE: callback_data hitl:<token>:<wahl>; der Tipp läuft über den Orchestrator und agent.fn_tap_hitl_card (nur der Empfänger der Karte, nur im Privatchat, nur der erste Tipp). Im Vier-Augen-Pfad hat jede Stufe ihre eigene Karten-Zeile mit eigenem Token, ein wiederholter Member-Tipp beantwortet die Owner-Stufe nicht. Welche Knöpfe es gibt, entscheidet die Art der Karte (card_kind im Summary). TEXTE: alle Nachrichten, Knöpfe und das Popup kommen aus Compose messages in der Sprache des jeweiligen Empfängers (Sticky Texte je Sprache); sie bestimmen nie den Empfänger. KARTE-OFFEN-SPERRE: jede Karte ist von Open/Close pending umrahmt (Sticky Karte-offen-Sperre). SENDEN UND WARTEN: Sticky Karte senden und warten. WIEDERHOL-SPERRE: ganz vorn Repeat check -> Repeat blocked?: dieselbe Karte wurde in diesem Chat gerade nicht bestaetigt -> Return repeat {approved:false, repeat_blocked:true}, KEIN Send (Sticky Karte-offen-Sperre). AUSGANG: jeder Return mit Karte trägt outcome = approved | adjust (Tipp auf Anpassen) | declined (Abbrechen oder Behalten) | expired (keine Wahl bis zur Wartegrenze), gelesen aus der beim Schließen gelieferten Wahl; die Owner-Stufe im Vier-Augen-Pfad owner_declined | owner_expired, weil dort nicht der Fragende entschieden hat. Return blocked und Return repeat tragen stattdessen reason bzw. repeat_blocked. Geschrieben wird weiter nur bei approved=true; Build-ToolCancelled macht aus dem Ausgang den Text ans Modell. KARTE NICHT ZUSTELLBAR: Geht weder Bild noch Text raus, endet der Lauf rot (Owner-Alarm, Freigabe der Sperre und Schließen der Karte über core.sub_error_notify); der Aufruf im Tool hat onError continue und liest den Fehler als Abbruch: kein Write, Text ans Modell über Build-ToolCancelled. Bei owner_info gilt das auch für die Info an den Owner: ohne sie kein Write.",
         "height": 420,
         "width": 1120,
         "color": 4
@@ -1124,7 +887,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**Zwei sequentielle Send-and-Wait (owner_approval)**\n\nDer Vier-Augen-Pfad sendet ZWEI sendAndWait nacheinander (Member -> Owner) in EINER Execution -> das bekannte ~3-5min Telegram-Socket-Hang-Fenster (GH #24007) verdoppelt sich. Mitigation: limitWaitTime=10min an JEDEM sendAndWait -> Timeout resumed OHNE Approval -> data.approved leer -> approved=FALSE (fail-closed, kein Write), outcome=expired bzw. owner_expired. Kein Datenverlust (Write erst nach beiden Freigaben). Ein Tipp NACH dem Timeout bewirkt nichts mehr (n8n antwortet 409, der Knopf dreht kurz). Freitext statt Knopf / Karte per Text ersetzen: vertagt.",
+        "content": "## Ablauf\n**Zwei Karten nacheinander (owner_approval)**\n\nDer Vier-Augen-Pfad wartet zweimal nacheinander (Member -> Owner) in EINER Execution. n8n prüft sein Weck-Token je Execution, nicht je Stufe: darum trägt jeder Wait-Knoten einen eigenen webhookSuffix (= stage der Karte), eine verspätete Weck-Anfrage aus Stufe 1 weckt Stufe 2 nicht. Wartegrenze 10 Minuten an JEDER Karte, danach ohne vermerkte Wahl outcome=expired bzw. owner_expired (fail-closed, kein Write). Kein Datenverlust (Write erst nach beiden Freigaben). Ein Tipp NACH der Wartegrenze findet keine offene Karte mehr und bekommt nur einen Hinweis. Freitext statt Knopf: vertagt.",
         "height": 360,
         "width": 460,
         "color": 4
@@ -1140,7 +903,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**Karte-offen-Sperre (agent.hitl_pending, Fix C)**\n\nProblem: solange eine Karte offen ist, parkt n8n die ganze Kette Orchestrator -> Agent -> Tool -> dieses Gate; das Chat-Gedächtnis entsteht erst am Lauf-Ende. Eine Text-/Sprachnachricht startete einen zweiten Lauf ohne die Kartenrunde (\"vergessene\" Werte). Lösung: vor JEDEM sendAndWait legt \"Open pending (<Send>)\" eine Zeile für den URSPRUNGS-Chat der Anfrage an (agent.fn_create_hitl_pending; Start.chat_id, nicht der Karten-Empfänger: im Vier-Augen-Pfad ist der Mitglieds-Chat gesperrt, nicht der Owner; own_card=false bei der Owner-Stufe -> das Mitglied bekommt \"wartet auf Freigabe\" statt \"tippe dort\"). \"Close pending (<Send>)\" löscht NICHT, sondern gibt nach Tipp/Timeout frei (fn_set_hitl_pending_released: Gnadenfrist 2 Min) - die Kette dahinter antwortet erst noch und schreibt ihr Gedächtnis; der Orchestrator löscht die Zeile nach seiner Antwort (Finish card lock). Der Orchestrator-Pre-Router (Card open check, fn_get_hitl_pending_state) antwortet bei offener Zeile mit festem Hinweis statt einen Agenten zu starten. Ablauf (expires_at = jetzt + WAIT_MIN + 6) ist die Wahrheit: gestoppte/gescheiterte Läufe räumt die TTL bzw. core.sub_error_notify (Freigabe mit Gnadenfrist 0 per execution.id). Beide Knoten onError=continue = fail-open (Effizienz-Sperre, schützt keinen Write). Test-Sentinel (nicht-numerische chat_id) -> keine Zeile. Bekannt: die Sperre greift schon, bevor die Karte sichtbar ist (Telegram-Send-Hänger), und Text in der Sekunde vor dem Insert läuft normal durch. Bewusst OHNE Sperre: sendAndWait-Karten der Finanz-Crons (remind_interest) - hinter ihnen ist keine Unterhaltung geparkt. ENDGÜLTIG BESTÄTIGT (Bot mit Gesicht): vor jedem Return mit Karte (owner/co-approval/info/self) setzt Mark result (<Return>) per agent.fn_set_hitl_pending_approved approved=true für alle Zeilen dieser Execution — nur wenn das Ergebnis approved ist; ein Mitglieds-Tipp mit späterer Owner-Ablehnung, Ablehnung oder Timeout lassen approved leer. Der Orchestrator wählt damit den Daumen-hoch-Sticker (agent.fn_claim_persona_sticker), onError continue. Nach dem Send liest jeder Nachfolger das Ergebnis per Name ($('<Send>').first()), weil $json dann die Close-Ausgabe ist. WIEDERHOL-SPERRE (Befund: nach Abbrechen rief das Modell dasselbe Tool sofort noch einmal auf): ist das Ergebnis NICHT bestätigt (Abbrechen oder Ablauf, auch Stufe 1 des Mitglieds über Mark result (Return declined)), setzt derselbe Mark-Knoten per agent.fn_set_hitl_pending_declined decline_key für alle Zeilen dieser Execution (Schlüssel: repeat_key des Summary, sonst Hash des ganzen Summary, agent.fn_hitl_repeat_key). Repeat check (agent.fn_get_hitl_repeat_blocked) liest ihn ganz vorn: gleicher Schlüssel, gleicher Ursprungs-Chat, Zeile lebt -> Return repeat ohne Karte; Build-ToolCancelled sagt dem Modell dann, dass es jetzt antworten soll. Lebensdauer = die der Zeile: Finish card lock löscht sie nach der Antwort (neue Nachricht = neue Karte), sonst verfällt sie 2 Min nach Tipp/Ablauf. Eine andere Karte im selben Lauf bleibt möglich. onError continue: scheitert die Abfrage, geht die Karte normal raus. Test-Sentinel sperrt nie (keine Zeile). NOTIZ BEI OFFENER KARTE: schreibt der Nutzer Text, während seine Karte offen ist, legt der Orchestrator ihn an die Zeile (agent.fn_stash_hitl_note); nicht bestätigt liest Take note (<Return>) ihn per agent.fn_take_hitl_note (eigener Knoten nach Mark result, ein Fehler dort stört Sticker und Sperre nicht), die Returns geben ihn als note zurück und Build-ToolCancelled reicht ihn dem Agenten weiter (niemand schreibt seinen Wunsch zweimal).",
+        "content": "## Ablauf\n**Karte-offen-Sperre (agent.hitl_pending, Fix C)**\n\nProblem: solange eine Karte offen ist, parkt n8n die ganze Kette Orchestrator -> Agent -> Tool -> dieses Gate; das Chat-Gedächtnis entsteht erst am Lauf-Ende. Eine Text-/Sprachnachricht startete einen zweiten Lauf ohne die Kartenrunde (\"vergessene\" Werte). Lösung: vor JEDER Karte legt \"Open pending (<Karte>)\" eine Zeile für den URSPRUNGS-Chat der Anfrage an (agent.fn_create_hitl_pending; Start.chat_id, nicht der Karten-Empfänger: im Vier-Augen-Pfad ist der Mitglieds-Chat gesperrt, nicht der Owner; own_card=false bei der Owner-Stufe -> das Mitglied bekommt \"wartet auf Freigabe\" statt \"tippe dort\"). \"Close pending (<Karte>)\" löscht NICHT, sondern gibt nach Tipp/Timeout frei (fn_set_hitl_pending_released: Gnadenfrist 2 Min) - die Kette dahinter antwortet erst noch und schreibt ihr Gedächtnis; der Orchestrator löscht die Zeile nach seiner Antwort (Finish card lock). Der Orchestrator-Pre-Router (Card open check, fn_get_hitl_pending_state) antwortet bei offener Zeile mit festem Hinweis statt einen Agenten zu starten. Ablauf (expires_at = jetzt + WAIT_MIN + 6) ist die Wahrheit: gestoppte/gescheiterte Läufe räumt die TTL bzw. core.sub_error_notify (Freigabe mit Gnadenfrist 0 per execution.id). Beide Knoten onError=continue = fail-open (Effizienz-Sperre, schützt keinen Write). Test-Sentinel (nicht-numerische chat_id) -> keine Zeile. Bekannt: die Sperre greift schon, bevor die Karte sichtbar ist (Telegram-Send-Hänger), und Text in der Sekunde vor dem Insert läuft normal durch. Bewusst OHNE Sperre: sendAndWait-Karten der Finanz-Crons (remind_interest) - hinter ihnen ist keine Unterhaltung geparkt. ENDGÜLTIG BESTÄTIGT (Bot mit Gesicht): vor jedem Return mit Karte (owner/co-approval/info/self) setzt Mark result (<Return>) per agent.fn_set_hitl_pending_approved approved=true für alle Zeilen dieser Execution — nur wenn das Ergebnis approved ist; ein Mitglieds-Tipp mit späterer Owner-Ablehnung, Ablehnung oder Timeout lassen approved leer. Der Orchestrator wählt damit den Daumen-hoch-Sticker (agent.fn_claim_persona_sticker), onError continue. Nach der Karte liest jeder Nachfolger das Ergebnis per Name (Read decision (<Karte>)), weil $json dann die Close-Ausgabe ist. WIEDERHOL-SPERRE (Befund: nach Abbrechen rief das Modell dasselbe Tool sofort noch einmal auf): ist das Ergebnis NICHT bestätigt (Anpassen, Abbrechen oder Ablauf, auch Stufe 1 des Mitglieds über Mark result (Return declined)), setzt derselbe Mark-Knoten per agent.fn_set_hitl_pending_declined decline_key für alle Zeilen dieser Execution (Schlüssel: repeat_key des Summary, sonst Hash des ganzen Summary, agent.fn_hitl_repeat_key). Repeat check (agent.fn_get_hitl_repeat_blocked) liest ihn ganz vorn: gleicher Schlüssel, gleicher Ursprungs-Chat, Zeile lebt -> Return repeat ohne Karte; Build-ToolCancelled sagt dem Modell dann, dass es jetzt antworten soll. Lebensdauer = die der Zeile: Finish card lock löscht sie nach der Antwort (neue Nachricht = neue Karte), sonst verfällt sie 2 Min nach Tipp/Ablauf. Eine andere Karte im selben Lauf bleibt möglich. onError continue: scheitert die Abfrage, geht die Karte normal raus. Test-Sentinel sperrt nie (keine Zeile). NOTIZ BEI OFFENER KARTE: schreibt der Nutzer Text, während seine Karte offen ist, legt der Orchestrator ihn an die Zeile (agent.fn_stash_hitl_note); nicht bestätigt liest Take note (<Return>) ihn per agent.fn_take_hitl_note (eigener Knoten nach Mark result, ein Fehler dort stört Sticker und Sperre nicht), die Returns geben ihn als note zurück und Build-ToolCancelled reicht ihn dem Agenten weiter (niemand schreibt seinen Wunsch zweimal).",
         "height": 420,
         "width": 700,
         "color": 4
@@ -1156,9 +919,9 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**Lange Karten in Teilen (Telegram-Limit 4096)**\n\nEine Karte über ~4000 Zeichen (z. B. ein Import mit vielen Einträgen, je Eintrag alle Felder) packt Compose messages in Teile \"Teil n/N\": Kopf (Titel bzw. \"Mitglied X beantragt\") in Teil 1, Hinweise + Knopf-Hinweis komplett im letzten Teil; getrennt an Eintrags-Grenzen, notfalls an Zeilen, eine überlange Einzelzeile wird gekürzt. Nur die Zeilenart body (New-HitlBody, z. B. der Plan-Text) verliert nie etwas: Zeilen, dann Wortgrenzen, ein Text ohne Leerzeichen hart. Je Send-Pfad nach Open pending: Has parts? -> Split parts -> Send parts (sendMessage, dasselbe Ziel wie die Karte) -> Parts sent (Limit 1) -> Karte mit den Knöpfen. So wird nie ein Teil ungesehen mitbestätigt. Kurze Karten: Has parts? = nein, alles wie bisher. Scheitert ein Teil: Gate-Stopp (kein Write). Bekannt: bei einem Telegram-Hänger kann retryOnFail Teile doppelt senden.",
-        "height": 380,
-        "width": 420,
+        "content": "## Ablauf\n**Karte senden und warten (New-HitlCardWait)**\n\nJe Karte: Open card legt eine Zeile in agent.hitl_cards an (Token, Empfänger, erlaubte Knöpfe, Texte, Bilddaten, Weck-Adresse, Ablauf) -> Send card ruft core.sub_hitl_send (Bild, sonst Text-Fassung; lange Texte in Teilen, Knöpfe nur am letzten) -> Choice fragt, ob schon getippt wurde -> Wait wartet auf das Wecken durch core.sub_hitl_tap, höchstens bis zur Wartegrenze -> Read decision schließt die Zeile (agent.fn_close_hitl_card) und liefert die Wahl genau einmal. ENTSCHIEDEN WIRD NUR NACH DIESER WAHL: Die Weck-Anfrage trägt keine Entscheidung, eine gefälschte weckt höchstens auf und endet als expired. Open card und Send card haben kein onError: Ein Fehler stoppt das Gate (kein Write); eine Rückgabe ohne bekannte Form schließt die Karte und bricht ab (Close unsent card, Card not sent). Card messages und Mark tapped nehmen nach dem Tipp die Knöpfe weg.",
+        "height": 400,
+        "width": 460,
         "color": 4
       },
       "type": "n8n-nodes-base.stickyNote",
@@ -1167,193 +930,8 @@
         -420,
         180
       ],
-      "id": "9746e890-4e5c-5a15-a32b-0e331eff3631",
-      "name": "Doc Lange Karten"
-    },
-    {
-      "parameters": {
-        "workflowId": {
-          "__rl": true,
-          "value": "F7rcqa3Dh1h6OJ1N",
-          "mode": "list",
-          "cachedResultUrl": "/workflow/F7rcqa3Dh1h6OJ1N",
-          "cachedResultName": "core.sub_mark_tapped"
-        },
-        "workflowInputs": {
-          "mappingMode": "defineBelow",
-          "value": {
-            "message_json": "={{ JSON.stringify(((({ data: 'card', message: { message_id: ($('Owner approval').first().json.data || {}).messageId, chat: { id: ($('Owner approval').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.owner.text || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Owner approval').first().json.data || {}).approved === true ? $('Compose messages').first().json.owner.approve : $('Compose messages').first().json.owner.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).message || {}) }}",
-            "data": "={{ String(((({ data: 'card', message: { message_id: ($('Owner approval').first().json.data || {}).messageId, chat: { id: ($('Owner approval').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.owner.text || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Owner approval').first().json.data || {}).approved === true ? $('Compose messages').first().json.owner.approve : $('Compose messages').first().json.owner.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).data || '') }}",
-            "append": "={{ String(('') || '') }}",
-            "mode": "={{ String(('choice') || 'choice') }}",
-            "chat_id": "={{ String((((({ data: 'card', message: { message_id: ($('Owner approval').first().json.data || {}).messageId, chat: { id: ($('Owner approval').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.owner.text || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Owner approval').first().json.data || {}).approved === true ? $('Compose messages').first().json.owner.approve : $('Compose messages').first().json.owner.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).from || {}).id || ((((({ data: 'card', message: { message_id: ($('Owner approval').first().json.data || {}).messageId, chat: { id: ($('Owner approval').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.owner.text || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Owner approval').first().json.data || {}).approved === true ? $('Compose messages').first().json.owner.approve : $('Compose messages').first().json.owner.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).message || {}).chat || {}).id || '') }}"
-          },
-          "matchingColumns": [],
-          "schema": [],
-          "attemptToConvertTypes": false,
-          "convertFieldsToString": true
-        },
-        "options": {
-          "waitForSubWorkflow": false
-        }
-      },
-      "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.2,
-      "position": [
-        900,
-        -440
-      ],
-      "id": "54226893-77d3-557b-95e5-a3a270b92940",
-      "name": "Mark tapped (Owner approval)",
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "workflowId": {
-          "__rl": true,
-          "value": "F7rcqa3Dh1h6OJ1N",
-          "mode": "list",
-          "cachedResultUrl": "/workflow/F7rcqa3Dh1h6OJ1N",
-          "cachedResultName": "core.sub_mark_tapped"
-        },
-        "workflowInputs": {
-          "mappingMode": "defineBelow",
-          "value": {
-            "message_json": "={{ JSON.stringify(((({ data: 'card', message: { message_id: ($('Member approval').first().json.data || {}).messageId, chat: { id: ($('Member approval').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.member.text || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Member approval').first().json.data || {}).approved === true ? $('Compose messages').first().json.member.approve : $('Compose messages').first().json.member.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).message || {}) }}",
-            "data": "={{ String(((({ data: 'card', message: { message_id: ($('Member approval').first().json.data || {}).messageId, chat: { id: ($('Member approval').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.member.text || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Member approval').first().json.data || {}).approved === true ? $('Compose messages').first().json.member.approve : $('Compose messages').first().json.member.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).data || '') }}",
-            "append": "={{ String(('') || '') }}",
-            "mode": "={{ String(('choice') || 'choice') }}",
-            "chat_id": "={{ String((((({ data: 'card', message: { message_id: ($('Member approval').first().json.data || {}).messageId, chat: { id: ($('Member approval').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.member.text || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Member approval').first().json.data || {}).approved === true ? $('Compose messages').first().json.member.approve : $('Compose messages').first().json.member.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).from || {}).id || ((((({ data: 'card', message: { message_id: ($('Member approval').first().json.data || {}).messageId, chat: { id: ($('Member approval').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.member.text || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Member approval').first().json.data || {}).approved === true ? $('Compose messages').first().json.member.approve : $('Compose messages').first().json.member.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).message || {}).chat || {}).id || '') }}"
-          },
-          "matchingColumns": [],
-          "schema": [],
-          "attemptToConvertTypes": false,
-          "convertFieldsToString": true
-        },
-        "options": {
-          "waitForSubWorkflow": false
-        }
-      },
-      "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.2,
-      "position": [
-        1360,
-        20
-      ],
-      "id": "9761d6fe-6130-5b7b-8914-b323ede3b3bf",
-      "name": "Mark tapped (Member approval)",
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "workflowId": {
-          "__rl": true,
-          "value": "F7rcqa3Dh1h6OJ1N",
-          "mode": "list",
-          "cachedResultUrl": "/workflow/F7rcqa3Dh1h6OJ1N",
-          "cachedResultName": "core.sub_mark_tapped"
-        },
-        "workflowInputs": {
-          "mappingMode": "defineBelow",
-          "value": {
-            "message_json": "={{ JSON.stringify(((({ data: 'card', message: { message_id: ($('Owner co-approval').first().json.data || {}).messageId, chat: { id: ($('Owner co-approval').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.owner.stage2 || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Owner co-approval').first().json.data || {}).approved === true ? $('Compose messages').first().json.owner.approve : $('Compose messages').first().json.owner.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).message || {}) }}",
-            "data": "={{ String(((({ data: 'card', message: { message_id: ($('Owner co-approval').first().json.data || {}).messageId, chat: { id: ($('Owner co-approval').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.owner.stage2 || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Owner co-approval').first().json.data || {}).approved === true ? $('Compose messages').first().json.owner.approve : $('Compose messages').first().json.owner.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).data || '') }}",
-            "append": "={{ String(('') || '') }}",
-            "mode": "={{ String(('choice') || 'choice') }}",
-            "chat_id": "={{ String((((({ data: 'card', message: { message_id: ($('Owner co-approval').first().json.data || {}).messageId, chat: { id: ($('Owner co-approval').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.owner.stage2 || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Owner co-approval').first().json.data || {}).approved === true ? $('Compose messages').first().json.owner.approve : $('Compose messages').first().json.owner.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).from || {}).id || ((((({ data: 'card', message: { message_id: ($('Owner co-approval').first().json.data || {}).messageId, chat: { id: ($('Owner co-approval').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.owner.stage2 || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Owner co-approval').first().json.data || {}).approved === true ? $('Compose messages').first().json.owner.approve : $('Compose messages').first().json.owner.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).message || {}).chat || {}).id || '') }}"
-          },
-          "matchingColumns": [],
-          "schema": [],
-          "attemptToConvertTypes": false,
-          "convertFieldsToString": true
-        },
-        "options": {
-          "waitForSubWorkflow": false
-        }
-      },
-      "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.2,
-      "position": [
-        1800,
-        -160
-      ],
-      "id": "6a8de9e6-8cce-58db-88d5-c13dd3ede181",
-      "name": "Mark tapped (Owner co-approval)",
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "workflowId": {
-          "__rl": true,
-          "value": "F7rcqa3Dh1h6OJ1N",
-          "mode": "list",
-          "cachedResultUrl": "/workflow/F7rcqa3Dh1h6OJ1N",
-          "cachedResultName": "core.sub_mark_tapped"
-        },
-        "workflowInputs": {
-          "mappingMode": "defineBelow",
-          "value": {
-            "message_json": "={{ JSON.stringify(((({ data: 'card', message: { message_id: ($('Member info').first().json.data || {}).messageId, chat: { id: ($('Member info').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.member.text || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Member info').first().json.data || {}).approved === true ? $('Compose messages').first().json.member.approve : $('Compose messages').first().json.member.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).message || {}) }}",
-            "data": "={{ String(((({ data: 'card', message: { message_id: ($('Member info').first().json.data || {}).messageId, chat: { id: ($('Member info').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.member.text || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Member info').first().json.data || {}).approved === true ? $('Compose messages').first().json.member.approve : $('Compose messages').first().json.member.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).data || '') }}",
-            "append": "={{ String(('') || '') }}",
-            "mode": "={{ String(('choice') || 'choice') }}",
-            "chat_id": "={{ String((((({ data: 'card', message: { message_id: ($('Member info').first().json.data || {}).messageId, chat: { id: ($('Member info').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.member.text || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Member info').first().json.data || {}).approved === true ? $('Compose messages').first().json.member.approve : $('Compose messages').first().json.member.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).from || {}).id || ((((({ data: 'card', message: { message_id: ($('Member info').first().json.data || {}).messageId, chat: { id: ($('Member info').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.member.text || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Member info').first().json.data || {}).approved === true ? $('Compose messages').first().json.member.approve : $('Compose messages').first().json.member.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).message || {}).chat || {}).id || '') }}"
-          },
-          "matchingColumns": [],
-          "schema": [],
-          "attemptToConvertTypes": false,
-          "convertFieldsToString": true
-        },
-        "options": {
-          "waitForSubWorkflow": false
-        }
-      },
-      "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.2,
-      "position": [
-        1360,
-        240
-      ],
-      "id": "9af1c8b3-53fe-5845-9a12-e59dd26a27c7",
-      "name": "Mark tapped (Member info)",
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "workflowId": {
-          "__rl": true,
-          "value": "F7rcqa3Dh1h6OJ1N",
-          "mode": "list",
-          "cachedResultUrl": "/workflow/F7rcqa3Dh1h6OJ1N",
-          "cachedResultName": "core.sub_mark_tapped"
-        },
-        "workflowInputs": {
-          "mappingMode": "defineBelow",
-          "value": {
-            "message_json": "={{ JSON.stringify(((({ data: 'card', message: { message_id: ($('Member self').first().json.data || {}).messageId, chat: { id: ($('Member self').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.member.text || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Member self').first().json.data || {}).approved === true ? $('Compose messages').first().json.member.approve : $('Compose messages').first().json.member.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).message || {}) }}",
-            "data": "={{ String(((({ data: 'card', message: { message_id: ($('Member self').first().json.data || {}).messageId, chat: { id: ($('Member self').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.member.text || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Member self').first().json.data || {}).approved === true ? $('Compose messages').first().json.member.approve : $('Compose messages').first().json.member.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).data || '') }}",
-            "append": "={{ String(('') || '') }}",
-            "mode": "={{ String(('choice') || 'choice') }}",
-            "chat_id": "={{ String((((({ data: 'card', message: { message_id: ($('Member self').first().json.data || {}).messageId, chat: { id: ($('Member self').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.member.text || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Member self').first().json.data || {}).approved === true ? $('Compose messages').first().json.member.approve : $('Compose messages').first().json.member.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).from || {}).id || ((((({ data: 'card', message: { message_id: ($('Member self').first().json.data || {}).messageId, chat: { id: ($('Member self').first().json.data || {}).chatId }, text: String($('Compose messages').first().json.member.text || ''), entities: [], reply_markup: { inline_keyboard: [ [ { text: String((($('Member self').first().json.data || {}).approved === true ? $('Compose messages').first().json.member.approve : $('Compose messages').first().json.member.cancel) || ''), callback_data: 'card' } ] ] } } })) || {}).message || {}).chat || {}).id || '') }}"
-          },
-          "matchingColumns": [],
-          "schema": [],
-          "attemptToConvertTypes": false,
-          "convertFieldsToString": true
-        },
-        "options": {
-          "waitForSubWorkflow": false
-        }
-      },
-      "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.2,
-      "position": [
-        1360,
-        460
-      ],
-      "id": "817e803d-c109-53df-af3c-100cdac4f181",
-      "name": "Mark tapped (Member self)",
-      "onError": "continueRegularOutput"
+      "id": "05ad2b9a-b17d-539f-b078-357e0b6b7e4b",
+      "name": "Doc Karte senden und warten"
     },
     {
       "parameters": {
@@ -1597,173 +1175,58 @@
     },
     {
       "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "140ee4a3-8957-5556-b9de-f2bb156a354c",
-              "leftValue": "={{ (($('Compose messages').first().json.owner.pre) || []).length > 0 }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "equals"
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        350,
-        10
-      ],
-      "id": "b8f903d3-2687-506f-88c3-c548a9f460e4",
-      "name": "Has parts (Owner approval)"
-    },
-    {
-      "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "return (($('Compose messages').first().json.owner.pre) || []).map((part) => ({ json: { part } }));"
-      },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        460,
-        70
-      ],
-      "id": "a444d737-faac-5eaa-8fd0-641857725a1f",
-      "name": "Split parts (Owner approval)"
-    },
-    {
-      "parameters": {
-        "additionalFields": {
-          "appendAttribution": false
-        },
-        "chatId": "__OWNER_CHAT_ID__",
-        "text": "={{ ($json.part).replace(/[_*`[]/g, '\\\\$&') }}"
-      },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        570,
-        70
-      ],
-      "id": "3eb52e80-0336-53f9-b22c-4ed1d9a6d3f9",
-      "name": "Send parts (Owner approval)",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
-      "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_open_hitl_card($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ execution_id: $execution.id, stage: 'owner', approver_uid: '__OWNER_CHAT_ID__', card_chat_id: '__OWNER_CHAT_ID__', origin_chat_id: String($('Start').first().json.chat_id || ''), ttl_minutes: 10, resume_url: $execution.resumeUrl, choices: $('Compose messages').first().json.owner.choices, buttons: $('Compose messages').first().json.owner.buttons, card_parts: $('Compose messages').first().json.owner.parts, caption: $('Compose messages').first().json.owner.caption, lang: $('Compose messages').first().json.owner.lang, picture: $('Compose messages').first().json.owner.picture }) }}"
         }
-      }
-    },
-    {
-      "parameters": {
-        "maxItems": 1
       },
-      "type": "n8n-nodes-base.limit",
-      "typeVersion": 1,
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
       "position": [
         680,
-        70
+        -160
       ],
-      "id": "2c97a0d0-bcda-502d-a526-2e546956af94",
-      "name": "Parts sent (Owner approval)"
-    },
-    {
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "04863ee1-a554-5ebb-832f-243af770d477",
-              "leftValue": "={{ (($('Compose messages').first().json.member.pre) || []).length > 0 }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "equals"
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        810,
-        330
-      ],
-      "id": "0ddcc2cd-dd82-5f0c-ad19-14dc5e8abc81",
-      "name": "Has parts (Member approval)"
-    },
-    {
-      "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "return (($('Compose messages').first().json.member.pre) || []).map((part) => ({ json: { part } }));"
-      },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        920,
-        390
-      ],
-      "id": "76a6c7a6-748e-5232-a89c-8bf4e89922da",
-      "name": "Split parts (Member approval)"
-    },
-    {
-      "parameters": {
-        "additionalFields": {
-          "appendAttribution": false
-        },
-        "chatId": "={{ String($('Resolve sender').first().json.sender.chat_id) }}",
-        "text": "={{ ($json.part).replace(/[_*`[]/g, '\\\\$&') }}"
-      },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        1030,
-        390
-      ],
-      "id": "5fe34e6a-eb55-50f5-9b03-fee4ab094310",
-      "name": "Send parts (Member approval)",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
+      "id": "435a5782-262f-5a8c-a2a6-370603453d7b",
+      "name": "Open card (Owner approval)",
       "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
         }
       }
     },
     {
       "parameters": {
-        "maxItems": 1
+        "workflowId": {
+          "__rl": true,
+          "value": "OSoVTg6xVE2oogtj",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/OSoVTg6xVE2oogtj",
+          "cachedResultName": "core.sub_hitl_send"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "token": "={{ $('Open card (Owner approval)').first().json.r.token }}",
+            "mode": "auto",
+            "chat_id": ""
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
       },
-      "type": "n8n-nodes-base.limit",
-      "typeVersion": 1,
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
       "position": [
-        1140,
-        390
+        790,
+        -160
       ],
-      "id": "37f02c37-8d52-55a6-aac6-2aff60a6df00",
-      "name": "Parts sent (Member approval)"
+      "id": "69b52171-f30f-598e-bb90-1da29d893cac",
+      "name": "Send card (Owner approval)"
     },
     {
       "parameters": {
@@ -1775,8 +1238,8 @@
           },
           "conditions": [
             {
-              "id": "c5c6e076-6ece-550b-b00a-5504d2cb6bc8",
-              "leftValue": "={{ (($('Compose messages').first().json.owner.stage2_pre) || []).length > 0 }}",
+              "id": "8b930b00-9eff-5665-ac22-63199e0cc328",
+              "leftValue": "={{ $json.ok === true && ['picture', 'text'].includes(String($json.form || '')) }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -1790,235 +1253,536 @@
       },
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
+      "position": [
+        900,
+        -160
+      ],
+      "id": "759162c8-15f9-5c4b-8577-051b651a226f",
+      "name": "Card sent? (Owner approval)"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_close_hitl_card($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ token: $('Open card (Owner approval)').first().json.r.token }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        900,
+        -40
+      ],
+      "id": "39a00ab0-7933-569c-b1e4-a2d83cac47ce",
+      "name": "Close unsent card (Owner approval)",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "errorMessage": "Confirmation card could not be delivered, nothing was written."
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1010,
+        -40
+      ],
+      "id": "c4e8ce4a-308c-581a-acca-e7068e874862",
+      "name": "Card not sent (Owner approval)"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_get_hitl_card_choice($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ token: $('Open card (Owner approval)').first().json.r.token }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1010,
+        -160
+      ],
+      "id": "3c05af02-99ae-5af7-a372-4de498a2dbd5",
+      "name": "Choice (Owner approval)",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "58ad29ab-df04-5083-89d2-9db0d8b3179b",
+              "leftValue": "={{ !!(($json.r || {}).choice) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        -160
+      ],
+      "id": "287c5d7a-07bd-5751-a247-b9a2c1752f28",
+      "name": "Tapped already? (Owner approval)"
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "limitWaitTime": true,
+        "limitType": "afterTimeInterval",
+        "resumeAmount": 10,
+        "resumeUnit": "minutes",
+        "options": {
+          "webhookSuffix": "owner"
+        }
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1230,
+        -100
+      ],
+      "id": "edce2900-09b5-52e0-b774-60324f0140ed",
+      "name": "Wait (Owner approval)",
+      "webhookId": "c7fd7c6b-d5d5-5b3c-88f1-b3cb8e60daa8"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_close_hitl_card($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ token: $('Open card (Owner approval)').first().json.r.token }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1340,
+        -160
+      ],
+      "id": "6cd6fe40-1e83-50b4-a46f-91e37fd3dc96",
+      "name": "Read decision (Owner approval)",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r = $('Read decision (Owner approval)').first().json.r || {};\nif (!r.choice) return [];\nconst card = $('Compose messages').first().json.owner;\nreturn (Array.isArray(r.messages) ? r.messages : []).map((m) => {\n  const msg = { message_id: m.id, chat: { id: '__OWNER_CHAT_ID__' }, reply_markup: { inline_keyboard: [[{ text: 'card', callback_data: 'card' }]] } };\n  if (m.kind === 'photo') { msg.caption = m.text; msg.caption_entities = []; } else { msg.text = m.text; msg.entities = []; }\n  return { json: { cb: { data: 'card', message: msg }, line: (card.outcome || {})[r.choice] || '' } };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1450,
+        -480
+      ],
+      "id": "9d218c46-9ad0-541b-90e2-7bd5750550ef",
+      "name": "Card messages (Owner approval)",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "F7rcqa3Dh1h6OJ1N",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/F7rcqa3Dh1h6OJ1N",
+          "cachedResultName": "core.sub_mark_tapped"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "message_json": "={{ JSON.stringify((($json.cb) || {}).message || {}) }}",
+            "data": "={{ String((($json.cb) || {}).data || '') }}",
+            "append": "={{ String(($json.line) || '') }}",
+            "mode": "={{ String(('choice') || 'choice') }}",
+            "chat_id": "={{ String(((($json.cb) || {}).from || {}).id || (((($json.cb) || {}).message || {}).chat || {}).id || '') }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        },
+        "mode": "each"
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1560,
+        -480
+      ],
+      "id": "54226893-77d3-557b-95e5-a3a270b92940",
+      "name": "Mark tapped (Owner approval)",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_open_hitl_card($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ execution_id: $execution.id, stage: 'member', approver_uid: String($('Resolve sender').first().json.sender.chat_id || ''), card_chat_id: String($('Resolve sender').first().json.sender.chat_id || ''), origin_chat_id: String($('Start').first().json.chat_id || ''), ttl_minutes: 10, resume_url: $execution.resumeUrl, choices: $('Compose messages').first().json.member_co.choices, buttons: $('Compose messages').first().json.member_co.buttons, card_parts: $('Compose messages').first().json.member_co.parts, caption: $('Compose messages').first().json.member_co.caption, lang: $('Compose messages').first().json.member_co.lang, picture: $('Compose messages').first().json.member_co.picture }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1140,
+        160
+      ],
+      "id": "2a6df1be-2406-5e46-8b9e-d474b6e3ee89",
+      "name": "Open card (Member approval)",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "OSoVTg6xVE2oogtj",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/OSoVTg6xVE2oogtj",
+          "cachedResultName": "core.sub_hitl_send"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "token": "={{ $('Open card (Member approval)').first().json.r.token }}",
+            "mode": "auto",
+            "chat_id": ""
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
       "position": [
         1250,
-        290
+        160
       ],
-      "id": "43d02273-93fd-5552-b7fb-22d07d7d3e7d",
-      "name": "Has parts (Owner co-approval)"
+      "id": "665cdd7a-102e-532c-b59e-ec9499297d09",
+      "name": "Send card (Member approval)"
     },
     {
       "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "return (($('Compose messages').first().json.owner.stage2_pre) || []).map((part) => ({ json: { part } }));"
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1aa83729-c0b9-5328-b424-73d66005d569",
+              "leftValue": "={{ $json.ok === true && ['picture', 'text'].includes(String($json.form || '')) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
       "position": [
         1360,
-        350
+        160
       ],
-      "id": "5c4c51b5-a982-5625-85d2-09061621b355",
-      "name": "Split parts (Owner co-approval)"
+      "id": "dddc164b-d0e4-528a-b077-205a21249de0",
+      "name": "Card sent? (Member approval)"
     },
     {
       "parameters": {
-        "additionalFields": {
-          "appendAttribution": false
-        },
-        "chatId": "__OWNER_CHAT_ID__",
-        "text": "={{ ($json.part).replace(/[_*`[]/g, '\\\\$&') }}"
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_close_hitl_card($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ token: $('Open card (Member approval)').first().json.r.token }) }}"
+        }
       },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1360,
+        280
+      ],
+      "id": "f1bb5b79-2f5d-5480-9ac5-c50bf5eb4eb4",
+      "name": "Close unsent card (Member approval)",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "errorMessage": "Confirmation card could not be delivered, nothing was written."
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
       "position": [
         1470,
-        350
+        280
       ],
-      "id": "fa5101f9-653e-5a79-9bed-958227dab051",
-      "name": "Send parts (Owner co-approval)",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
+      "id": "fdb948cb-f194-5a48-9b51-ee3c2e7c9afb",
+      "name": "Card not sent (Member approval)"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_get_hitl_card_choice($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ token: $('Open card (Member approval)').first().json.r.token }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1470,
+        160
+      ],
+      "id": "844f4c62-3d03-5273-9f3e-4e43fdbcfef6",
+      "name": "Choice (Member approval)",
+      "onError": "continueRegularOutput",
       "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
         }
       }
     },
     {
       "parameters": {
-        "maxItems": 1
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a79c5609-e4ab-56ba-9a26-fb432b18057f",
+              "leftValue": "={{ !!(($json.r || {}).choice) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       },
-      "type": "n8n-nodes-base.limit",
-      "typeVersion": 1,
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
       "position": [
         1580,
-        350
+        160
       ],
-      "id": "7f32dae6-ce68-5cf5-b58d-f7972058a6e9",
-      "name": "Parts sent (Owner co-approval)"
+      "id": "85a6e654-8f23-58fe-b2f5-6447e3987dbc",
+      "name": "Tapped already? (Member approval)"
     },
     {
       "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "7db405bb-3c1d-5bea-8395-2a12f9144826",
-              "leftValue": "={{ (($('Compose messages').first().json.member.pre) || []).length > 0 }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "equals"
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
+        "resume": "webhook",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "limitWaitTime": true,
+        "limitType": "afterTimeInterval",
+        "resumeAmount": 10,
+        "resumeUnit": "minutes",
+        "options": {
+          "webhookSuffix": "member"
+        }
       },
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
       "position": [
-        810,
-        550
+        1690,
+        220
       ],
-      "id": "81faede3-fcab-512e-b1b7-c824f60486b4",
-      "name": "Has parts (Member info)"
+      "id": "0bc6f97c-6104-5fbc-955a-de2c195a04b3",
+      "name": "Wait (Member approval)",
+      "webhookId": "64de823c-6382-5750-928d-9c243ff8017c"
     },
     {
       "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "return (($('Compose messages').first().json.member.pre) || []).map((part) => ({ json: { part } }));"
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_close_hitl_card($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ token: $('Open card (Member approval)').first().json.r.token }) }}"
+        }
       },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
       "position": [
-        920,
-        610
+        1800,
+        160
       ],
-      "id": "cea369e0-4015-5978-9ed8-9f403b4b15b1",
-      "name": "Split parts (Member info)"
-    },
-    {
-      "parameters": {
-        "additionalFields": {
-          "appendAttribution": false
-        },
-        "chatId": "={{ String($('Resolve sender').first().json.sender.chat_id) }}",
-        "text": "={{ ($json.part).replace(/[_*`[]/g, '\\\\$&') }}"
-      },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        1030,
-        610
-      ],
-      "id": "26a0cc62-4c8d-5922-ae5d-d516ec624b88",
-      "name": "Send parts (Member info)",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
+      "id": "eb58e693-04d7-5106-a090-aa0b04f78489",
+      "name": "Read decision (Member approval)",
       "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
         }
       }
     },
     {
       "parameters": {
-        "maxItems": 1
-      },
-      "type": "n8n-nodes-base.limit",
-      "typeVersion": 1,
-      "position": [
-        1140,
-        610
-      ],
-      "id": "8167b1fb-bd53-5ee7-b8b2-006379ea6fbd",
-      "name": "Parts sent (Member info)"
-    },
-    {
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "7edfa32d-c8fa-5373-bc5a-05399ac300ea",
-              "leftValue": "={{ (($('Compose messages').first().json.member.pre) || []).length > 0 }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "equals"
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        810,
-        770
-      ],
-      "id": "d3516a6f-ec1c-51ff-b1aa-5ee57fea8778",
-      "name": "Has parts (Member self)"
-    },
-    {
-      "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "return (($('Compose messages').first().json.member.pre) || []).map((part) => ({ json: { part } }));"
+        "jsCode": "const r = $('Read decision (Member approval)').first().json.r || {};\nif (!r.choice) return [];\nconst card = $('Compose messages').first().json.member_co;\nreturn (Array.isArray(r.messages) ? r.messages : []).map((m) => {\n  const msg = { message_id: m.id, chat: { id: String($('Resolve sender').first().json.sender.chat_id || '') }, reply_markup: { inline_keyboard: [[{ text: 'card', callback_data: 'card' }]] } };\n  if (m.kind === 'photo') { msg.caption = m.text; msg.caption_entities = []; } else { msg.text = m.text; msg.entities = []; }\n  return { json: { cb: { data: 'card', message: msg }, line: (card.outcome || {})[r.choice] || '' } };\n});"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        920,
-        830
+        1910,
+        -160
       ],
-      "id": "3ceb22a2-1bc0-5561-8aba-95de8db282a5",
-      "name": "Split parts (Member self)"
+      "id": "505d83b4-a1c1-5ba1-af32-9ff0a46ff9a8",
+      "name": "Card messages (Member approval)",
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
-        "additionalFields": {
-          "appendAttribution": false
+        "workflowId": {
+          "__rl": true,
+          "value": "F7rcqa3Dh1h6OJ1N",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/F7rcqa3Dh1h6OJ1N",
+          "cachedResultName": "core.sub_mark_tapped"
         },
-        "chatId": "={{ String($('Resolve sender').first().json.sender.chat_id) }}",
-        "text": "={{ ($json.part).replace(/[_*`[]/g, '\\\\$&') }}"
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "message_json": "={{ JSON.stringify((($json.cb) || {}).message || {}) }}",
+            "data": "={{ String((($json.cb) || {}).data || '') }}",
+            "append": "={{ String(($json.line) || '') }}",
+            "mode": "={{ String(('choice') || 'choice') }}",
+            "chat_id": "={{ String(((($json.cb) || {}).from || {}).id || (((($json.cb) || {}).message || {}).chat || {}).id || '') }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        },
+        "mode": "each"
       },
-      "type": "n8n-nodes-base.telegram",
+      "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        1030,
-        830
+        2020,
+        -160
       ],
-      "id": "f8801943-3e86-5692-b2d3-b24a31fbc3db",
-      "name": "Send parts (Member self)",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
+      "id": "9761d6fe-6130-5b7b-8914-b323ede3b3bf",
+      "name": "Mark tapped (Member approval)",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_open_hitl_card($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ execution_id: $execution.id, stage: 'co', approver_uid: '__OWNER_CHAT_ID__', card_chat_id: '__OWNER_CHAT_ID__', origin_chat_id: String($('Start').first().json.chat_id || ''), ttl_minutes: 10, resume_url: $execution.resumeUrl, choices: $('Compose messages').first().json.co.choices, buttons: $('Compose messages').first().json.co.buttons, card_parts: $('Compose messages').first().json.co.parts, caption: $('Compose messages').first().json.co.caption, lang: $('Compose messages').first().json.co.lang, picture: $('Compose messages').first().json.co.picture }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1580,
+        120
+      ],
+      "id": "210786f9-2a13-50ec-a624-69d5a6ae20c5",
+      "name": "Open card (Owner co-approval)",
       "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
         }
       }
     },
     {
       "parameters": {
-        "maxItems": 1
+        "workflowId": {
+          "__rl": true,
+          "value": "OSoVTg6xVE2oogtj",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/OSoVTg6xVE2oogtj",
+          "cachedResultName": "core.sub_hitl_send"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "token": "={{ $('Open card (Owner co-approval)').first().json.r.token }}",
+            "mode": "auto",
+            "chat_id": ""
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
       },
-      "type": "n8n-nodes-base.limit",
-      "typeVersion": 1,
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
       "position": [
-        1140,
-        830
+        1690,
+        120
       ],
-      "id": "2f968bf0-5518-5355-95af-c0e7259422cd",
-      "name": "Parts sent (Member self)"
+      "id": "00027188-9f7c-50bb-8629-9797f2ed226d",
+      "name": "Send card (Owner co-approval)"
     },
     {
       "parameters": {
@@ -2030,8 +1794,8 @@
           },
           "conditions": [
             {
-              "id": "10852e77-1c14-550c-b7e2-4764651d8dac",
-              "leftValue": "={{ (($('Compose messages').first().json.owner.info_pre) || []).length > 0 }}",
+              "id": "43a21ebc-4bff-5934-9864-e5c5a0908f54",
+              "leftValue": "={{ $json.ok === true && ['picture', 'text'].includes(String($json.form || '')) }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -2045,65 +1809,882 @@
       },
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
+      "position": [
+        1800,
+        120
+      ],
+      "id": "e930e6e3-65f8-5586-8d36-ac802f0c788f",
+      "name": "Card sent? (Owner co-approval)"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_close_hitl_card($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ token: $('Open card (Owner co-approval)').first().json.r.token }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1800,
+        240
+      ],
+      "id": "7abae4c4-7f35-50b9-99f6-104cdf94c7d3",
+      "name": "Close unsent card (Owner co-approval)",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "errorMessage": "Confirmation card could not be delivered, nothing was written."
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1910,
+        240
+      ],
+      "id": "36677bda-ad91-5649-946b-ed4c3b3b4701",
+      "name": "Card not sent (Owner co-approval)"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_get_hitl_card_choice($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ token: $('Open card (Owner co-approval)').first().json.r.token }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1910,
+        120
+      ],
+      "id": "5c1b2943-590b-514c-8975-e4c095441034",
+      "name": "Choice (Owner co-approval)",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9189aece-c9e6-5e78-9ea6-ca66937c5cc3",
+              "leftValue": "={{ !!(($json.r || {}).choice) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2020,
+        120
+      ],
+      "id": "64f3bea6-bf82-527a-a5b8-82a87569faac",
+      "name": "Tapped already? (Owner co-approval)"
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "limitWaitTime": true,
+        "limitType": "afterTimeInterval",
+        "resumeAmount": 10,
+        "resumeUnit": "minutes",
+        "options": {
+          "webhookSuffix": "co"
+        }
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2130,
+        180
+      ],
+      "id": "7a8485fa-913f-50f7-adbc-35aae2bfe076",
+      "name": "Wait (Owner co-approval)",
+      "webhookId": "a9439bef-485a-5bbd-8c09-93ef05e45930"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_close_hitl_card($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ token: $('Open card (Owner co-approval)').first().json.r.token }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2240,
+        120
+      ],
+      "id": "8e3a6c09-941a-5a06-8313-e1807ca96c54",
+      "name": "Read decision (Owner co-approval)",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r = $('Read decision (Owner co-approval)').first().json.r || {};\nif (!r.choice) return [];\nconst card = $('Compose messages').first().json.co;\nreturn (Array.isArray(r.messages) ? r.messages : []).map((m) => {\n  const msg = { message_id: m.id, chat: { id: '__OWNER_CHAT_ID__' }, reply_markup: { inline_keyboard: [[{ text: 'card', callback_data: 'card' }]] } };\n  if (m.kind === 'photo') { msg.caption = m.text; msg.caption_entities = []; } else { msg.text = m.text; msg.entities = []; }\n  return { json: { cb: { data: 'card', message: msg }, line: (card.outcome || {})[r.choice] || '' } };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2350,
+        -200
+      ],
+      "id": "e51da37e-ba92-594a-8847-3b9c297ec0b7",
+      "name": "Card messages (Owner co-approval)",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "F7rcqa3Dh1h6OJ1N",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/F7rcqa3Dh1h6OJ1N",
+          "cachedResultName": "core.sub_mark_tapped"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "message_json": "={{ JSON.stringify((($json.cb) || {}).message || {}) }}",
+            "data": "={{ String((($json.cb) || {}).data || '') }}",
+            "append": "={{ String(($json.line) || '') }}",
+            "mode": "={{ String(('choice') || 'choice') }}",
+            "chat_id": "={{ String(((($json.cb) || {}).from || {}).id || (((($json.cb) || {}).message || {}).chat || {}).id || '') }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        },
+        "mode": "each"
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2460,
+        -200
+      ],
+      "id": "6a8de9e6-8cce-58db-88d5-c13dd3ede181",
+      "name": "Mark tapped (Owner co-approval)",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_open_hitl_card($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ execution_id: $execution.id, stage: 'member_info', approver_uid: String($('Resolve sender').first().json.sender.chat_id || ''), card_chat_id: String($('Resolve sender').first().json.sender.chat_id || ''), origin_chat_id: String($('Start').first().json.chat_id || ''), ttl_minutes: 10, resume_url: $execution.resumeUrl, choices: $('Compose messages').first().json.member.choices, buttons: $('Compose messages').first().json.member.buttons, card_parts: $('Compose messages').first().json.member.parts, caption: $('Compose messages').first().json.member.caption, lang: $('Compose messages').first().json.member.lang, picture: $('Compose messages').first().json.member.picture }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1140,
+        380
+      ],
+      "id": "b2b85496-169a-5410-9836-370bc8d483c7",
+      "name": "Open card (Member info)",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "OSoVTg6xVE2oogtj",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/OSoVTg6xVE2oogtj",
+          "cachedResultName": "core.sub_hitl_send"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "token": "={{ $('Open card (Member info)').first().json.r.token }}",
+            "mode": "auto",
+            "chat_id": ""
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
       "position": [
         1250,
-        550
+        380
       ],
-      "id": "eadf7908-f78a-5d02-b458-8a05084b2d37",
-      "name": "Has parts (Owner info)"
+      "id": "f82335a5-26c1-5ba7-af05-d2c241655e10",
+      "name": "Send card (Member info)"
     },
     {
       "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "return (($('Compose messages').first().json.owner.info_pre) || []).map((part) => ({ json: { part } }));"
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0fad57d8-f0a4-5ac4-bf39-f28dea392a3a",
+              "leftValue": "={{ $json.ok === true && ['picture', 'text'].includes(String($json.form || '')) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
       "position": [
         1360,
-        610
+        380
       ],
-      "id": "93073790-44a1-5e05-8abd-7652bf989774",
-      "name": "Split parts (Owner info)"
+      "id": "ea94cc5a-c5a7-5e46-9cfb-8619975e7658",
+      "name": "Card sent? (Member info)"
     },
     {
       "parameters": {
-        "additionalFields": {
-          "appendAttribution": false
-        },
-        "chatId": "__OWNER_CHAT_ID__",
-        "text": "={{ ($json.part).replace(/[_*`[]/g, '\\\\$&') }}"
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_close_hitl_card($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ token: $('Open card (Member info)').first().json.r.token }) }}"
+        }
       },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
       "position": [
-        1470,
-        610
+        1360,
+        500
       ],
-      "id": "8e128993-2e68-53b5-8738-26dbe1d4d5d0",
-      "name": "Send parts (Owner info)",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
+      "id": "92b90e11-3b66-5556-95af-635f74812fb1",
+      "name": "Close unsent card (Member info)",
       "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
         }
       }
     },
     {
       "parameters": {
-        "maxItems": 1
+        "errorMessage": "Confirmation card could not be delivered, nothing was written."
       },
-      "type": "n8n-nodes-base.limit",
+      "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
       "position": [
-        1580,
-        610
+        1470,
+        500
       ],
-      "id": "b4e60c8c-11a1-5670-8983-0e5581118e05",
-      "name": "Parts sent (Owner info)"
+      "id": "ddb8f0c1-bf09-5382-979e-4fa7f3ec536e",
+      "name": "Card not sent (Member info)"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_get_hitl_card_choice($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ token: $('Open card (Member info)').first().json.r.token }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1470,
+        380
+      ],
+      "id": "aea27ba7-699c-5201-8c3e-037f8ef2c894",
+      "name": "Choice (Member info)",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "91a9934f-fa45-549b-8fcd-f4a05859db66",
+              "leftValue": "={{ !!(($json.r || {}).choice) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1580,
+        380
+      ],
+      "id": "f0f90e0c-1f2b-5885-815f-d1d3b03ac25b",
+      "name": "Tapped already? (Member info)"
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "limitWaitTime": true,
+        "limitType": "afterTimeInterval",
+        "resumeAmount": 10,
+        "resumeUnit": "minutes",
+        "options": {
+          "webhookSuffix": "member_info"
+        }
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1690,
+        440
+      ],
+      "id": "8efcbcf1-cff3-5ca1-b8c8-357d57385c36",
+      "name": "Wait (Member info)",
+      "webhookId": "1fd7a85f-75ad-53df-86b3-d3943a4cec45"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_close_hitl_card($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ token: $('Open card (Member info)').first().json.r.token }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1800,
+        380
+      ],
+      "id": "2db15406-05dc-5593-bd9e-6a2b7491d766",
+      "name": "Read decision (Member info)",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r = $('Read decision (Member info)').first().json.r || {};\nif (!r.choice) return [];\nconst card = $('Compose messages').first().json.member;\nreturn (Array.isArray(r.messages) ? r.messages : []).map((m) => {\n  const msg = { message_id: m.id, chat: { id: String($('Resolve sender').first().json.sender.chat_id || '') }, reply_markup: { inline_keyboard: [[{ text: 'card', callback_data: 'card' }]] } };\n  if (m.kind === 'photo') { msg.caption = m.text; msg.caption_entities = []; } else { msg.text = m.text; msg.entities = []; }\n  return { json: { cb: { data: 'card', message: msg }, line: (card.outcome || {})[r.choice] || '' } };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1910,
+        60
+      ],
+      "id": "8316ffd1-425c-54f8-9711-14f44ec5a661",
+      "name": "Card messages (Member info)",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "F7rcqa3Dh1h6OJ1N",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/F7rcqa3Dh1h6OJ1N",
+          "cachedResultName": "core.sub_mark_tapped"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "message_json": "={{ JSON.stringify((($json.cb) || {}).message || {}) }}",
+            "data": "={{ String((($json.cb) || {}).data || '') }}",
+            "append": "={{ String(($json.line) || '') }}",
+            "mode": "={{ String(('choice') || 'choice') }}",
+            "chat_id": "={{ String(((($json.cb) || {}).from || {}).id || (((($json.cb) || {}).message || {}).chat || {}).id || '') }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        },
+        "mode": "each"
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2020,
+        60
+      ],
+      "id": "9af1c8b3-53fe-5845-9a12-e59dd26a27c7",
+      "name": "Mark tapped (Member info)",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_open_hitl_card($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ execution_id: $execution.id, stage: 'self', approver_uid: String($('Resolve sender').first().json.sender.chat_id || ''), card_chat_id: String($('Resolve sender').first().json.sender.chat_id || ''), origin_chat_id: String($('Start').first().json.chat_id || ''), ttl_minutes: 10, resume_url: $execution.resumeUrl, choices: $('Compose messages').first().json.member.choices, buttons: $('Compose messages').first().json.member.buttons, card_parts: $('Compose messages').first().json.member.parts, caption: $('Compose messages').first().json.member.caption, lang: $('Compose messages').first().json.member.lang, picture: $('Compose messages').first().json.member.picture }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1140,
+        600
+      ],
+      "id": "599ad437-5c61-5b81-aa0e-dae3cbd4102b",
+      "name": "Open card (Member self)",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "OSoVTg6xVE2oogtj",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/OSoVTg6xVE2oogtj",
+          "cachedResultName": "core.sub_hitl_send"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "token": "={{ $('Open card (Member self)').first().json.r.token }}",
+            "mode": "auto",
+            "chat_id": ""
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1250,
+        600
+      ],
+      "id": "44429aed-eadd-56a1-86fa-8af55450f96e",
+      "name": "Send card (Member self)"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ee34cbbe-6da3-5363-b0ac-cdd81afbee0a",
+              "leftValue": "={{ $json.ok === true && ['picture', 'text'].includes(String($json.form || '')) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1360,
+        600
+      ],
+      "id": "64ed1eda-5069-52b4-b6bc-acb128cdb57c",
+      "name": "Card sent? (Member self)"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_close_hitl_card($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ token: $('Open card (Member self)').first().json.r.token }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1360,
+        720
+      ],
+      "id": "51702e26-8725-5008-9075-634e061deb3f",
+      "name": "Close unsent card (Member self)",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "errorMessage": "Confirmation card could not be delivered, nothing was written."
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1470,
+        720
+      ],
+      "id": "f498bd3e-3b39-58a2-9381-1512ba24feab",
+      "name": "Card not sent (Member self)"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_get_hitl_card_choice($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ token: $('Open card (Member self)').first().json.r.token }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1470,
+        600
+      ],
+      "id": "b8f233fa-7fc2-5c9f-94b9-ef77c90f7d61",
+      "name": "Choice (Member self)",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8488d67b-979f-5f19-aa2a-ce7066731ddd",
+              "leftValue": "={{ !!(($json.r || {}).choice) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1580,
+        600
+      ],
+      "id": "b79ff0a7-6906-5f64-adce-0e264773932d",
+      "name": "Tapped already? (Member self)"
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "limitWaitTime": true,
+        "limitType": "afterTimeInterval",
+        "resumeAmount": 10,
+        "resumeUnit": "minutes",
+        "options": {
+          "webhookSuffix": "self"
+        }
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1690,
+        660
+      ],
+      "id": "7722d94c-6ddb-54d2-bf2e-4fc57c7ca967",
+      "name": "Wait (Member self)",
+      "webhookId": "2f60de9f-ef77-5868-8ed6-66cb5b435bc9"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_close_hitl_card($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ token: $('Open card (Member self)').first().json.r.token }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1800,
+        600
+      ],
+      "id": "f40bd353-6595-5c7d-9a91-404e4bf70531",
+      "name": "Read decision (Member self)",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r = $('Read decision (Member self)').first().json.r || {};\nif (!r.choice) return [];\nconst card = $('Compose messages').first().json.member;\nreturn (Array.isArray(r.messages) ? r.messages : []).map((m) => {\n  const msg = { message_id: m.id, chat: { id: String($('Resolve sender').first().json.sender.chat_id || '') }, reply_markup: { inline_keyboard: [[{ text: 'card', callback_data: 'card' }]] } };\n  if (m.kind === 'photo') { msg.caption = m.text; msg.caption_entities = []; } else { msg.text = m.text; msg.entities = []; }\n  return { json: { cb: { data: 'card', message: msg }, line: (card.outcome || {})[r.choice] || '' } };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1910,
+        280
+      ],
+      "id": "e160cfee-a3ce-5036-93ce-d4783d7d7298",
+      "name": "Card messages (Member self)",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "F7rcqa3Dh1h6OJ1N",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/F7rcqa3Dh1h6OJ1N",
+          "cachedResultName": "core.sub_mark_tapped"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "message_json": "={{ JSON.stringify((($json.cb) || {}).message || {}) }}",
+            "data": "={{ String((($json.cb) || {}).data || '') }}",
+            "append": "={{ String(($json.line) || '') }}",
+            "mode": "={{ String(('choice') || 'choice') }}",
+            "chat_id": "={{ String(((($json.cb) || {}).from || {}).id || (((($json.cb) || {}).message || {}).chat || {}).id || '') }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        },
+        "mode": "each"
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2020,
+        280
+      ],
+      "id": "817e803d-c109-53df-af3c-100cdac4f181",
+      "name": "Mark tapped (Member self)",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_open_hitl_card($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ execution_id: $execution.id, stage: 'info', approver_uid: '__OWNER_CHAT_ID__', card_chat_id: '__OWNER_CHAT_ID__', origin_chat_id: String($('Start').first().json.chat_id || ''), ttl_minutes: 10, resume_url: null, choices: $('Compose messages').first().json.info.choices, buttons: $('Compose messages').first().json.info.buttons, card_parts: $('Compose messages').first().json.info.parts, caption: $('Compose messages').first().json.info.caption, lang: $('Compose messages').first().json.info.lang, picture: $('Compose messages').first().json.info.picture }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1580,
+        380
+      ],
+      "id": "996cb86c-a473-5c70-a979-dfe756330112",
+      "name": "Open card (Owner info)",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "OSoVTg6xVE2oogtj",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/OSoVTg6xVE2oogtj",
+          "cachedResultName": "core.sub_hitl_send"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "token": "={{ $('Open card (Owner info)').first().json.r.token }}",
+            "mode": "auto",
+            "chat_id": ""
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1690,
+        380
+      ],
+      "id": "20ade1f9-1fc8-5801-99bc-45454680d913",
+      "name": "Send card (Owner info)"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "687af6c3-7afe-52b5-9eeb-03650d1ad022",
+              "leftValue": "={{ $json.ok === true && ['picture', 'text'].includes(String($json.form || '')) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1800,
+        380
+      ],
+      "id": "ab1873d7-c0d9-54ac-abfb-c01e172c67d7",
+      "name": "Card sent? (Owner info)"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_close_hitl_card($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ token: $('Open card (Owner info)').first().json.r.token }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1800,
+        500
+      ],
+      "id": "46fec53c-44cb-5086-a0a9-5e45e1492d8f",
+      "name": "Close unsent card (Owner info)",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "errorMessage": "Confirmation card could not be delivered, nothing was written."
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1910,
+        500
+      ],
+      "id": "a64aa293-6050-5638-bc24-eae070e8e1ad",
+      "name": "Card not sent (Owner info)"
     }
   ],
   "connections": {
@@ -2216,28 +2797,12 @@
         ]
       ]
     },
-    "Owner approval": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Close pending (Owner approval)",
-            "type": "main"
-          }
-        ]
-      ]
-    },
     "Close pending (Owner approval)": {
       "main": [
         [
           {
             "index": 0,
             "node": "Mark result (Return owner)",
-            "type": "main"
-          },
-          {
-            "index": 0,
-            "node": "Mark tapped (Owner approval)",
             "type": "main"
           }
         ]
@@ -2304,28 +2869,12 @@
         ]
       ]
     },
-    "Member self": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Close pending (Member self)",
-            "type": "main"
-          }
-        ]
-      ]
-    },
     "Close pending (Member self)": {
       "main": [
         [
           {
             "index": 0,
             "node": "Mark result (Return self)",
-            "type": "main"
-          },
-          {
-            "index": 0,
-            "node": "Mark tapped (Member self)",
             "type": "main"
           }
         ]
@@ -2353,28 +2902,12 @@
         ]
       ]
     },
-    "Member approval": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Close pending (Member approval)",
-            "type": "main"
-          }
-        ]
-      ]
-    },
     "Close pending (Member approval)": {
       "main": [
         [
           {
             "index": 0,
             "node": "Member approved?",
-            "type": "main"
-          },
-          {
-            "index": 0,
-            "node": "Mark tapped (Member approval)",
             "type": "main"
           }
         ]
@@ -2420,28 +2953,12 @@
         ]
       ]
     },
-    "Owner co-approval": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Close pending (Owner co-approval)",
-            "type": "main"
-          }
-        ]
-      ]
-    },
     "Close pending (Owner co-approval)": {
       "main": [
         [
           {
             "index": 0,
             "node": "Mark result (Return co-approval)",
-            "type": "main"
-          },
-          {
-            "index": 0,
-            "node": "Mark tapped (Owner co-approval)",
             "type": "main"
           }
         ]
@@ -2469,28 +2986,12 @@
         ]
       ]
     },
-    "Member info": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Close pending (Member info)",
-            "type": "main"
-          }
-        ]
-      ]
-    },
     "Close pending (Member info)": {
       "main": [
         [
           {
             "index": 0,
             "node": "Member approved (info)?",
-            "type": "main"
-          },
-          {
-            "index": 0,
-            "node": "Mark tapped (Member info)",
             "type": "main"
           }
         ]
@@ -2501,7 +3002,7 @@
         [
           {
             "index": 0,
-            "node": "Has parts (Owner info)",
+            "node": "Open card (Owner info)",
             "type": "main"
           }
         ],
@@ -2509,17 +3010,6 @@
           {
             "index": 0,
             "node": "Mark result (Return declined)",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Owner info": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Mark result (Return info)",
             "type": "main"
           }
         ]
@@ -2536,12 +3026,248 @@
         ]
       ]
     },
+    "Open card (Owner approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send card (Owner approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send card (Owner approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Card sent? (Owner approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Close unsent card (Owner approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Card not sent (Owner approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Card sent? (Owner approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Choice (Owner approval)",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Close unsent card (Owner approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Choice (Owner approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Tapped already? (Owner approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Tapped already? (Owner approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read decision (Owner approval)",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Wait (Owner approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Wait (Owner approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read decision (Owner approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Read decision (Owner approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Card messages (Owner approval)",
+            "type": "main"
+          },
+          {
+            "index": 0,
+            "node": "Close pending (Owner approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Card messages (Owner approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Mark tapped (Owner approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
     "Open pending (Owner approval)": {
       "main": [
         [
           {
             "index": 0,
-            "node": "Has parts (Owner approval)",
+            "node": "Open card (Owner approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Open card (Member approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send card (Member approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send card (Member approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Card sent? (Member approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Close unsent card (Member approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Card not sent (Member approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Card sent? (Member approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Choice (Member approval)",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Close unsent card (Member approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Choice (Member approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Tapped already? (Member approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Tapped already? (Member approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read decision (Member approval)",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Wait (Member approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Wait (Member approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read decision (Member approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Read decision (Member approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Card messages (Member approval)",
+            "type": "main"
+          },
+          {
+            "index": 0,
+            "node": "Close pending (Member approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Card messages (Member approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Mark tapped (Member approval)",
             "type": "main"
           }
         ]
@@ -2552,7 +3278,125 @@
         [
           {
             "index": 0,
-            "node": "Has parts (Member approval)",
+            "node": "Open card (Member approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Open card (Owner co-approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send card (Owner co-approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send card (Owner co-approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Card sent? (Owner co-approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Close unsent card (Owner co-approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Card not sent (Owner co-approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Card sent? (Owner co-approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Choice (Owner co-approval)",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Close unsent card (Owner co-approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Choice (Owner co-approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Tapped already? (Owner co-approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Tapped already? (Owner co-approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read decision (Owner co-approval)",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Wait (Owner co-approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Wait (Owner co-approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read decision (Owner co-approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Read decision (Owner co-approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Card messages (Owner co-approval)",
+            "type": "main"
+          },
+          {
+            "index": 0,
+            "node": "Close pending (Owner co-approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Card messages (Owner co-approval)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Mark tapped (Owner co-approval)",
             "type": "main"
           }
         ]
@@ -2563,7 +3407,125 @@
         [
           {
             "index": 0,
-            "node": "Has parts (Owner co-approval)",
+            "node": "Open card (Owner co-approval)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Open card (Member info)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send card (Member info)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send card (Member info)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Card sent? (Member info)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Close unsent card (Member info)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Card not sent (Member info)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Card sent? (Member info)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Choice (Member info)",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Close unsent card (Member info)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Choice (Member info)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Tapped already? (Member info)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Tapped already? (Member info)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read decision (Member info)",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Wait (Member info)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Wait (Member info)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read decision (Member info)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Read decision (Member info)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Card messages (Member info)",
+            "type": "main"
+          },
+          {
+            "index": 0,
+            "node": "Close pending (Member info)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Card messages (Member info)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Mark tapped (Member info)",
             "type": "main"
           }
         ]
@@ -2574,7 +3536,125 @@
         [
           {
             "index": 0,
-            "node": "Has parts (Member info)",
+            "node": "Open card (Member info)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Open card (Member self)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send card (Member self)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send card (Member self)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Card sent? (Member self)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Close unsent card (Member self)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Card not sent (Member self)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Card sent? (Member self)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Choice (Member self)",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Close unsent card (Member self)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Choice (Member self)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Tapped already? (Member self)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Tapped already? (Member self)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read decision (Member self)",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Wait (Member self)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Wait (Member self)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read decision (Member self)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Read decision (Member self)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Card messages (Member self)",
+            "type": "main"
+          },
+          {
+            "index": 0,
+            "node": "Close pending (Member self)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Card messages (Member self)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Mark tapped (Member self)",
             "type": "main"
           }
         ]
@@ -2585,313 +3665,58 @@
         [
           {
             "index": 0,
-            "node": "Has parts (Member self)",
+            "node": "Open card (Member self)",
             "type": "main"
           }
         ]
       ]
     },
-    "Has parts (Owner approval)": {
+    "Open card (Owner info)": {
       "main": [
         [
           {
             "index": 0,
-            "node": "Split parts (Owner approval)",
+            "node": "Send card (Owner info)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send card (Owner info)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Card sent? (Owner info)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Close unsent card (Owner info)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Card not sent (Owner info)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Card sent? (Owner info)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Mark result (Return info)",
             "type": "main"
           }
         ],
         [
           {
             "index": 0,
-            "node": "Owner approval",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Split parts (Owner approval)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Send parts (Owner approval)",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Send parts (Owner approval)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Parts sent (Owner approval)",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Parts sent (Owner approval)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Owner approval",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Has parts (Member approval)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Split parts (Member approval)",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Member approval",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Split parts (Member approval)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Send parts (Member approval)",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Send parts (Member approval)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Parts sent (Member approval)",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Parts sent (Member approval)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Member approval",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Has parts (Owner co-approval)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Split parts (Owner co-approval)",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Owner co-approval",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Split parts (Owner co-approval)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Send parts (Owner co-approval)",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Send parts (Owner co-approval)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Parts sent (Owner co-approval)",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Parts sent (Owner co-approval)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Owner co-approval",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Has parts (Member info)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Split parts (Member info)",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Member info",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Split parts (Member info)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Send parts (Member info)",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Send parts (Member info)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Parts sent (Member info)",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Parts sent (Member info)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Member info",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Has parts (Member self)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Split parts (Member self)",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Member self",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Split parts (Member self)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Send parts (Member self)",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Send parts (Member self)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Parts sent (Member self)",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Parts sent (Member self)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Member self",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Has parts (Owner info)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Split parts (Owner info)",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Owner info",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Split parts (Owner info)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Send parts (Owner info)",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Send parts (Owner info)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Parts sent (Owner info)",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Parts sent (Owner info)": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Owner info",
+            "node": "Close unsent card (Owner info)",
             "type": "main"
           }
         ]

@@ -30,7 +30,7 @@ function Build-EstateSetFuneralPreferences {
             prepaid_contract_provider = '$(''Start'').item.json.prepaid_contract_provider'
             wishes                    = '$(''Start'').item.json.wishes'
         })
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'estate.hitl.set_funeral_preferences' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind change -Pos @(1320, 0) -Title 'estate.hitl.set_funeral_preferences' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'core.label.person'            "$RP.full_name")
         (New-HitlLine 'estate.label.burial_type'     "String($S.burial_type).toLowerCase()" -Kind enum -Enum 'estate.enum.burial_type' -If "$S.burial_type")
         (New-HitlLine 'estate.label.prepaid_contract' "$isPrepaid" -Kind bool -If "$S.has_prepaid_contract")

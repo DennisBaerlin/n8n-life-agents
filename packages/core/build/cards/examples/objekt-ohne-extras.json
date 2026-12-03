@@ -1,0 +1,20 @@
+{
+ "template": "object",
+ "lang": "en",
+ "data": {
+  "action": "Edit plan",
+  "name": "Retirement plan",
+  "sections": [
+   {
+    "fields": [
+     {
+      "label": "New",
+      "value": "3 reminders"
+     }
+    ]
+   }
+  ],
+  "notes": [],
+  "stamp": "As of 02/12/2026"
+ }
+}

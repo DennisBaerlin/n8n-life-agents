@@ -1,0 +1,28 @@
+{
+ "template": "object",
+ "lang": "de",
+ "data": {
+  "requester": "Antrag von Mira",
+  "action": "Regelmäßige Zahlung anlegen",
+  "symbol": "💸",
+  "name": "Taschengeld Lea",
+  "headline": "20,00 €",
+  "headline_note": "im Monat",
+  "sections": [
+   {
+    "fields": [
+     {
+      "label": "Wann",
+      "value": "am 1. jedes Monats, ab 01.01.2027"
+     },
+     {
+      "label": "Vom Konto",
+      "value": "🏦 Gemeinschaftskonto"
+     }
+    ]
+   }
+  ],
+  "notes": [],
+  "stamp": "Stand 02.12.2026"
+ }
+}

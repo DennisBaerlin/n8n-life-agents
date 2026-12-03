@@ -18,7 +18,7 @@ function Build-SetAssetClasses {
         -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->'updated' AS updated" `
         -Params ([ordered]@{ assignments = (Get-GuardedJsonExpr 'JSON.parse($(''Start'').item.json.assignments)') })
 
-    $summary = New-HitlSummary -Pos @(660, 0) -Title 'finance.hitl.set_asset_classes' -LinesExpr $wg.CardLinesExpr
+    $summary = New-HitlSummary -Kind change -Pos @(660, 0) -Title 'finance.hitl.set_asset_classes' -LinesExpr $wg.CardLinesExpr
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(880, 0) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })

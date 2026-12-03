@@ -67,7 +67,7 @@ LEFT JOIN agent.advisor_plans a ON a.domain = p.dom AND a.person_id IS NOT DISTI
     # Strukturiertes Summary (Textkatalog): Versionen aus der DB (nie vom LLM gerechnet), Satz-Vorlagen je Fall.
     $R = "`$('Read plan state').item.json"
     # -RepeatKey: gleich bleibt der Plan der Domain (nach Abbrechen keine zweite Karte im selben Lauf).
-    $summary = New-HitlSummary -Pos @(1100, 0) -Title 'core.hitl.publish_plan' -LinesExpr $wg.CardLinesExpr `
+    $summary = New-HitlSummary -Kind change -ApproveKeyExpr "'core.hitl.btn_publish'" -Pos @(1100, 0) -Title 'core.hitl.publish_plan' -LinesExpr $wg.CardLinesExpr `
         -RepeatKey "String(`$('Start').item.json.domain || '')" -Lines @(
         (New-HitlLine 'core.label.version' "($R.active_version != null ? 'core.tpl.plan_version_replaces' : 'core.tpl.plan_version_first')" `
             -Kind tpl -Params @{ draft = "$R.draft_version"; active = "$R.active_version" })
@@ -81,7 +81,7 @@ LEFT JOIN agent.advisor_plans a ON a.domain = p.dom AND a.person_id IS NOT DISTI
 
     $ifApproved = Build-If 'Approved?' @(1540, 0) '={{ $json.approved }}' 'true' 'equals' 'boolean'
 
-    $retCancelled = Build-ToolCancelled 'Return cancelled' @(1760, 200) 'the publish_plan action'
+    $retCancelled = Build-ToolCancelled 'Return cancelled' @(1760, 200) 'the publish_plan action' -AdjustAsks
 
     $ifOk = Build-If 'Write ok?' @(1980, 0) '={{ $json.ok }}' 'true' 'equals' 'boolean'
 

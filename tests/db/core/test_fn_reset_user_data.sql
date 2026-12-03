@@ -189,6 +189,7 @@ BEGIN
   SELECT 900301001, i.id, 900301, 900301, 7, 'text', '{"message":{"text":"zz reset held"}}', now() FROM i;
   INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, options, payload)
   VALUES ('900301', 'powner', 'agent.guide', 'choice', 'open', '[{"key":"o1","label":"zz a"},{"key":"o2","label":"zz b"}]', '{"label":"zz a | zz b"}');
+  PERFORM agent.fn_open_hitl_card('{"execution_id":"zz-reset","stage":"owner","approver_uid":"900301","origin_chat_id":"900301","card_chat_id":"900301","choices":["a","d"],"ttl_minutes":10,"resume_url":"https://example.com/w","card_parts":["zz reset card"]}'::jsonb);
   CREATE TABLE agent.zz_reset_chat_memory (id serial PRIMARY KEY, session_id text, message jsonb);
   INSERT INTO agent.zz_reset_chat_memory (session_id, message) VALUES ('1', '{"type":"human"}');
 
@@ -261,6 +262,9 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM agent.llm_held_messages) OR EXISTS (SELECT 1 FROM agent.chat_prompts) THEN
     RAISE EXCEPTION 'FAIL (iii) gemerkte Nachrichten der KI-Pause / offene Chat-Fragen nicht geleert';
+  END IF;
+  IF EXISTS (SELECT 1 FROM agent.hitl_cards) THEN
+    RAISE EXCEPTION 'FAIL (iii) Bestaetigungs-Karten (agent.hitl_cards) nicht geleert';
   END IF;
   IF EXISTS (SELECT 1 FROM core.notification_state WHERE source IN ('finance', 'advisor:finance', 'onboarding', 'onboarding_nudge', 'plan_news', 'persona_sticker', 'persona_greet'))
      OR NOT EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'knock')

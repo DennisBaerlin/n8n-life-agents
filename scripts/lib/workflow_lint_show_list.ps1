@@ -208,12 +208,14 @@ foreach ($wfF in (Get-AllWfFiles)) {
 foreach ($b in $editBad + $answerBad) { Write-Host "    $b" -ForegroundColor DarkGray }
 Check 'Knopf-Ausgang: editMessageText nur im Ausgang (bzw. veraltete Karten), Quittungen nur im Orchestrator' { $editBad.Count -eq 0 -and $answerBad.Count -eq 0 }
 
-# Warte-Karten (sendAndWait): jede erreicht nach dem Tipp ihren Knopf-Ausgang 'Mark tapped (<Send>)' (New-MarkWaitCardNode).
+# Warte-Karten (sendAndWait und Wait mit Weck-Adresse): jede erreicht nach dem Tipp ihren Knopf-Ausgang 'Mark tapped (<Karte>)'
+# (New-MarkWaitCardNode, New-HitlCardWait).
 function Get-WaitCardViolation($Wf) {
     $v = @(); $byName = @{}; foreach ($n in $Wf.nodes) { $byName[$n.name] = $n }
     foreach ($n in $Wf.nodes) {
-        if ("$($n.parameters.operation)" -ne 'sendAndWait') { continue }
-        $want = "Mark tapped ($($n.name))"; $seen = @{}; $q = [System.Collections.Queue]::new(); $q.Enqueue($n.name); $hit = $false
+        $isWait = $n.type -eq 'n8n-nodes-base.wait' -and "$($n.parameters.resume)" -in @('webhook', 'form')
+        if ("$($n.parameters.operation)" -ne 'sendAndWait' -and -not $isWait) { continue }
+        $want = "Mark tapped ($($isWait ? ($n.name -replace '^Wait \((.+)\)$', '$1') : $n.name))"; $seen = @{}; $q = [System.Collections.Queue]::new(); $q.Enqueue($n.name); $hit = $false
         while ($q.Count -and -not $hit) {
             $cur = $q.Dequeue(); if ($seen[$cur]) { continue }; $seen[$cur] = $true
             $c = $Wf.connections.PSObject.Properties[$cur]; if (-not $c) { continue }
@@ -235,5 +237,5 @@ Check 'Knopf-Ausgang: jede Warte-Karte (sendAndWait) erreicht nach dem Tipp core
 if ($gateWf) {
     $g5 = $gateWf | ConvertTo-Json -Depth 60 | ConvertFrom-Json
     foreach ($p in $g5.connections.PSObject.Properties) { foreach ($o in @($p.Value.main)) { foreach ($t in @($o)) { if ($t -and "$($t.node)" -eq 'Mark tapped (Owner approval)') { $t.node = 'Return owner' } } } }
-    Check 'Knopf-Ausgang Gegenprobe: Bestaetigungskarte ohne Ausgang -> rot' { (Get-WaitCardViolation $g5) -match "'Owner approval' ohne" }
+    Check 'Knopf-Ausgang Gegenprobe: Bestaetigungskarte ohne Ausgang -> rot' { (Get-WaitCardViolation $g5) -match "'Wait \(Owner approval\)' ohne" }
 }

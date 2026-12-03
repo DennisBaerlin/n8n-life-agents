@@ -39,7 +39,7 @@ function Build-EstateSetDigitalAccount {
             seed_backup_location  = '$(''Start'').item.json.seed_backup_location'
             notes                 = '$(''Start'').item.json.notes'
         })
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'estate.hitl.set_digital_account' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind change -Pos @(1320, 0) -Title 'estate.hitl.set_digital_account' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'estate.label.account'         "$S.provider")
         (New-HitlLine 'estate.label.new_provider'    "$S.new_provider" -If "$S.new_provider")
         (New-HitlLine 'estate.label.new_username'    "$S.new_username" -If "$S.new_username")

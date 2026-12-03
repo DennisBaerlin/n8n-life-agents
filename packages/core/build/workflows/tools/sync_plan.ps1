@@ -21,13 +21,13 @@ function Build-SyncPlan {
 
     $ifChanges = Build-If 'Anything to confirm?' @(660, -100) "={{ `$('Dry run').item.json.r.changes }}" '0' 'larger' 'number'
 
-    $summary = New-HitlSummary -Pos @(880, -200) -Title 'core.hitl.sync_plan' -LinesExpr $wg.CardLinesExpr `
+    $summary = New-HitlSummary -Kind change -ApproveKeyExpr "'core.hitl.btn_sync'" -Pos @(880, -200) -Title 'core.hitl.sync_plan' -LinesExpr $wg.CardLinesExpr `
         -RepeatKey "String(`$('Start').item.json.domain || '')" -Lines @()
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1100, -200) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
     $ifApproved = Build-If 'Approved?' @(1320, -200) '={{ $json.approved }}' 'true' 'equals' 'boolean'
-    $retCancelled = Build-ToolCancelled 'Return cancelled' @(1540, -360) 'the sync_plan action'
+    $retCancelled = Build-ToolCancelled 'Return cancelled' @(1540, -360) 'the sync_plan action' -AdjustAsks
     $ifOk = Build-If 'Write ok?' @(1540, 0) '={{ $json.ok }}' 'true' 'equals' 'boolean'
     $errWrite = Build-ToolError 'Sync rejected' @(1760, 200) "={{ `$('Sync plan (atomic)').item.json.reason }}"
 

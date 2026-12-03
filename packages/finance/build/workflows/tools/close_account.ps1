@@ -45,7 +45,7 @@ function Build-CloseAccount {
     # Saldo in der Konto-Waehrung (Read Current Balance).
     $S = "`$('Start').item.json"
     $B = "`$('Read Current Balance').item.json"
-    $summary = New-HitlSummary -Pos @(1980, 0) -Title 'finance.hitl.close_account' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind end -Pos @(1980, 0) -Title 'finance.hitl.close_account' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.account'         "`$('Resolve Account').item.json.label")
         (New-HitlLine 'core.label.type'               "$B.account_type" -Kind enum -Enum 'finance.enum.account_type')
         (New-HitlLine 'finance.label.current_balance' "$B.balance" -Kind money -Currency "$B.currency")

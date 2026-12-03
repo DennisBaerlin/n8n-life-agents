@@ -55,7 +55,7 @@ foreach ($c in @(@{ t = "RETURN jsonb_build_object('ok', true, 'edit', jsonb_bui
 # mit Namensteil btn/button, auch als Wortteil (loan_end_btn_full, pause_btn), jeder Key in einer Tastatur der gebauten Workflows
 # und die Bestaetigungs-Knoepfe ohne diesen Namensteil ($beBtnExtra, nur mit Grund ergaenzen). Ausgenommen: die Start-App
 # core.desktop.* und der Menue-Knopf der Mini-App core.app.menu_button (oeffnet die App, kein Tipp mit callback_data).
-$beBtnExtra = @('core.hitl.approve', 'core.hitl.cancel', 'finance.hitl.accept_depot_risk', 'finance.dialog.emoji_more')
+$beBtnExtra = @('core.hitl.cancel', 'finance.hitl.accept_depot_risk', 'finance.dialog.emoji_more')
 function Get-ButtonKey([hashtable]$Cat, [string[]]$Used) {
     # Ein Key ist selbst eine Vergangenheitsform, wenn es ihn ohne '_done' als Knopf gibt (estate.dialog.btn_done ist ein Knopf).
     $own = @($Cat.Keys | Where-Object { $_ -match '[._](btn|button)([._]|$)' -and $_ -notmatch '^core\.desktop\.|^core\.app\.menu_button$' -and -not ($_ -match '^(.+)_done$' -and $Cat.ContainsKey($Matches[1])) })

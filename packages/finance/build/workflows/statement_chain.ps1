@@ -49,7 +49,7 @@ function New-StatementGateChain {
     ) + $NotReadyExtra
     $errPrep = Build-Set 'Statement not ready' @(($X + 440), 200) $notReadyFields
 
-    $summary = New-HitlSummary -Pos @(($X + 440), 0) -Title $Title `
+    $summary = New-HitlSummary -Kind book -Pos @(($X + 440), 0) -Title $Title `
         -TitleParams @{ account = "$P.account_label" } -LinesExpr "($P.card_lines || [])"
     $reqApproval = Build-CallWorkflow 'Request Approval' @(($X + 660), 0) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').first().json.chat_id }}" })

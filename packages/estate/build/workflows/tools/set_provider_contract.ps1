@@ -34,7 +34,7 @@ function Build-EstateSetProviderContract {
             death_action        = '$(''Start'').item.json.death_action'
             notes               = '$(''Start'').item.json.notes'
         })
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'estate.hitl.set_provider_contract' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind change -Pos @(1320, 0) -Title 'estate.hitl.set_provider_contract' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'estate.label.contract'     "$S.provider")
         (New-HitlLine 'estate.label.new_provider' "$S.new_provider" -If "$S.new_provider")
         (New-HitlLine 'estate.label.new_category' "$S.new_category" -Kind enum -Enum 'estate.enum.contract_category' -If "$S.new_category")

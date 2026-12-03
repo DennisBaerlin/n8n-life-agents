@@ -67,7 +67,7 @@ function Build-SetAccount {
     $S = "`$('Start').item.json"
     $P = "`$('Resolve Person').item.json"
     $A = "`$('Resolve Account').item.json"
-    $summary = New-HitlSummary -Pos @(1540, 0) -Title 'finance.hitl.set_account' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind change -Pos @(1540, 0) -Title 'finance.hitl.set_account' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.account'            "$A.label")
         (New-HitlLine 'finance.label.emoji'              "`$('Dry run').item.json.r.emoji" -If "$S.emoji")
         (New-HitlNote -Key 'finance.note.emoji_default' -If "(['true','t','yes','y','on','1'].indexOf(String($S.emoji_default || '').toLowerCase().trim()) >= 0)")

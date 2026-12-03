@@ -192,8 +192,28 @@ try {
             }
         }
 
-        # Execution zum Terminalstatus treiben, jedes Gate approven.
-        $ex = Wait-ExecResolvingGates -WfId $FinanceWfId -AfterId $base -Approve $true -Container $Container -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY -TimeoutSec $caseTimeout
+        # adjust {text, changes}: die erste Karte mit "Anpassen" beantworten, dann text als Folge-Nachricht im selben Chat; die zweite Karte wird
+        # bestaetigt, und ihre Zeilen duerfen sich nur in den Feldern changes (Katalog-Keys) von der ersten unterscheiden (Compare-AdjustedCard).
+        # Die Suite liest die Text-Fassung (Initialize-AgentTestState schaltet Bilder aus); der Wortlaut des Modells zaehlt nicht.
+        $cards = { @(Get-MockTelegramRequests -Container $Container | Where-Object { $_.method -eq 'sendMessage' -and ($_.body.reply_markup | ConvertTo-Json -Depth 8 -Compress) -match 'hitl:' } | ForEach-Object { ConvertFrom-TgEscaped ([string]$_.body.text) }) }
+        $adjustProblem = ''
+        foreach ($choice in @($(if ($tc.adjust) { 'e' }), '')) {
+            if ($null -eq $choice) { continue }
+            # Execution zum Terminalstatus treiben, jedes Gate approven (bzw. bei adjust zuerst die eine Karte anpassen).
+            $ex = Wait-ExecResolvingGates -WfId $FinanceWfId -AfterId $base -Approve $true -Choice $choice -Container $Container -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY -TimeoutSec $caseTimeout
+            if ($choice -ne 'e') { break }
+            $first = @(& $cards) | Select-Object -Last 1
+            if (-not $first -or -not $ex) { $adjustProblem = 'erste Karte oder ihr Lauf fehlt'; break }
+            Clear-MockTelegramRequests -Container $Container   # sonst tippte der zweite Durchgang die geschlossene erste Karte noch einmal an
+            $base = [int]$ex.id   # der Folge-Lauf liegt dahinter
+            $payload = @{ task = [string]$tc.adjust.text; chat_id = $tc.chat_id; call_depth = 0 } | ConvertTo-Json -Compress
+            try { Invoke-RestMethod -Uri $WebhookUrl -Method Post -Headers @{ $AuthHeader = $TEST_HARNESS_SECRET } -TimeoutSec 8 -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) | Out-Null }
+            catch { if (-not (Test-RestTimeout $_)) { $adjustProblem = "Folge-Nachricht nicht gesendet: $_"; break } }
+        }
+        if ($tc.adjust -and -not $adjustProblem) {
+            $second = @(& $cards | Where-Object { $_ -ne $first }) | Select-Object -Last 1
+            $adjustProblem = Compare-AdjustedCard $first $second @($tc.adjust.changes | ForEach-Object { Get-CatalogText ([string]$_) 'de' })
+        }
         if (-not $ex) { Write-Host "    [FAIL] Keine agent.finance-Execution gefunden (Timeout $caseTimeout s)." -ForegroundColor Red; $failed++; continue }
         $cardDecision = Get-ResolvedCardDecision   # sofort lesen: der naechste Wait-Aufruf ueberschreibt ihn
         Write-Host "    Execution: id=$($ex.id)  status=$($ex.status)"
@@ -219,6 +239,7 @@ try {
             }
         }
 
+        if ($adjustProblem) { $strictOk = $false; Write-Host "    ANPASSEN FAIL: $adjustProblem" -ForegroundColor Red }
         # C3: Negativ-Case muss graceful ablehnen ({ok:false} als Daten) -> Execution endet 'success'.
         # status=error/canceled bedeutet, die fn hat ge-RAISEt (oder ein Crash) statt strukturiert
         # abzulehnen -> ein "silent crash" waere sonst von einem echten Guard ununterscheidbar.

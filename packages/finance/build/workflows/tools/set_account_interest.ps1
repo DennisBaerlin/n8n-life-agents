@@ -58,7 +58,7 @@ function Build-SetAccountInterest {
     # uebersetzt), Hinweis auf das automatische Beenden des bisher offenen Satzes.
     $S = "`$('Start').item.json"
     $D = "`$('Resolve interest defaults').item.json"
-    $summary = New-HitlSummary -Pos @(1540, 0) -Title 'finance.hitl.set_account_interest' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind change -Pos @(1540, 0) -Title 'finance.hitl.set_account_interest' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.account'       "`$('Resolve Account').item.json.label")
         (New-HitlLine 'finance.label.interest_rate' "'finance.tpl.percent_pa'" -Kind tpl -Params @{ value = "$S.annual_rate" })
         (New-HitlLine 'finance.label.valid_from'    "($S.valid_from ? 'finance.tpl.plain' : 'finance.value.today')" -Kind tpl -Params @{

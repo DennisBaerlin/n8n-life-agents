@@ -18,7 +18,7 @@ Hast du schon einen Plan, der aber noch Lücken hat (etwa weil du ihn importiert
 
 Jeder Abschnitt wird in kleinen Themen besprochen, etwa bei der Risikoabsicherung Haftpflicht, Berufsunfähigkeit, Todesfall und Testament. Eine Nachricht des Beraters behandelt ein Thema und stellt höchstens eine Frage. Fällt ihm in deinen Zahlen ein Problem auf, zum Beispiel ein Sparplan, der weiterläuft, obwohl das Geld auf dem Konto bald nicht mehr reicht, sagt er das in einem Satz und bespricht es danach als eigenes Thema. Widerspricht ein neues Thema einem schon gespeicherten, sagt er das und fragt, was gilt.
 
-Jedes Thema bestätigst du auf einer kurzen Karte, etwa eine Handyseite lang. Sie nennt den Plan, den Abschnitt und das Thema und zeigt den ganzen Text, der gespeichert wird. Wird ein Thema zu lang, verlangt die Datenbank, es aufzuteilen. Den Text schreibt der Berater selbst: Passt etwas nicht, zum Beispiel die Sprache, tippst du auf Abbrechen und sagst es ihm im Chat. Ein Entwurf aus der Zeit vor den Themen bleibt gültig: Beim ersten Thema eines solchen Abschnitts steht auf der Karte, dass es den bisherigen Gesamttext ersetzt; der Berater nutzt den alten Text weiter als Quelle.
+Jedes Thema bestätigst du auf einer kurzen Karte, etwa eine Handyseite lang. Sie nennt den Plan, den Abschnitt und das Thema und zeigt den ganzen Text, der gespeichert wird. Wird ein Thema zu lang, verlangt die Datenbank, es aufzuteilen. Den Text schreibt der Berater selbst: Passt etwas nicht, zum Beispiel die Sprache, tippst du auf „Anpassen“ und sagst es ihm im Chat. Ein Entwurf aus der Zeit vor den Themen bleibt gültig: Beim ersten Thema eines solchen Abschnitts steht auf der Karte, dass es den bisherigen Gesamttext ersetzt; der Berater nutzt den alten Text weiter als Quelle.
 
 Ist die Einstiegs-Pflicht eingeschaltet (Standard), muss der Einstieg im Finanzbereich (`/onboarding`) dafür erledigt oder übersprungen sein. Nur die Notreserve und der Monats-Check sperren den Berater nicht.
 
@@ -86,11 +86,12 @@ Finanzberater: Drei Positionen haben noch keinen Baustein:
 
 Erika: Ja, Mias Depot gehört nicht zum Plan.
 
-Bot: Anlageklassen zuordnen – bitte prüfen:
+Bot: (Bild) Anlageklassen zuordnen
      • S&P 500 (Acc) (Testbroker Depot) → sp500
      • Bitcoin (Depot Mia) → bewusst außerhalb des Plans
      • Beispiel Technik AG (Depot Mia) → bewusst außerhalb des Plans
-     [✅ Bestätigen]  [❌ Abbrechen]
+     [✅ Ändern]  [✏️ Anpassen]
+     [❌ Abbrechen]  [Als Text zeigen]
 ```
 
 ## Veröffentlichen mit Bestätigung

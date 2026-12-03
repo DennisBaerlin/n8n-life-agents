@@ -36,7 +36,7 @@ function Build-EstateCreateSpecialAsset {
             description     = '$(''Start'').item.json.description'
             notes           = '$(''Start'').item.json.notes'
         })
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'estate.hitl.create_special_asset' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind create -Pos @(1320, 0) -Title 'estate.hitl.create_special_asset' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'core.label.type'        "$S.asset_type" -Kind enum -Enum 'estate.enum.asset_type')
         (New-HitlLine 'core.label.description' "$S.description")
         (New-HitlLine 'core.label.person'      "$RP.full_name" -If "$RP.full_name")

@@ -75,6 +75,7 @@ foreach ($c in $PackageCredentials) {
 # --- Libs dot-sourcen (Helper + Cred-Sichtbarkeit im Script-Scope); die Workflow-Defs erst nach der
 #     Cross-Ref-Aufloesung, weil manche Def Infra-IDs schon im File-Scope liest ---
 . "$PSScriptRoot\lib\build_helpers.ps1"
+. "$PSScriptRoot\lib\hitl.ps1"   # Bestaetigungs-Karten (New-HitlSummary, Get-HitlComposeJs, Build-ToolCancelled)
 . "$PSScriptRoot\lib\telegram_photo.ps1"   # New-TelegramSendPhotoNode (Bild-Karten)
 . "$PSScriptRoot\lib\monitor_helpers.ps1"
 . "$PSScriptRoot\lib\workflow_lifecycle.ps1"

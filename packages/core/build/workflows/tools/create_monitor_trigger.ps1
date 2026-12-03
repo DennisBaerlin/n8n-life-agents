@@ -134,7 +134,7 @@ function Build-CreateMonitorTrigger {
     $isProp = "(`$('Start').item.json.proposal_reason && ['date', 'recurring_info'].includes(`$('Start').item.json.trigger_type))"
     $titleExpr = "$isProp ? 'core.hitl.create_monitor_proposal' : 'core.hitl.create_monitor_trigger'"
     $repeatExpr = "$isProp ? [`$('Start').item.json.label, `$('Start').item.json.domain, `$('Start').item.json.trigger_type, `$('Start').item.json.check_interval, `$('Start').item.json.action_note, `$('Start').item.json.warn_days_before, `$('Probe (validate)').item.json.first_resolved || '', `$('Probe (validate)').item.json.due_resolved || ''].join('|') : ''"
-    $summary = New-HitlSummary -Pos @(2060, 0) -Title 'core.hitl.create_monitor_trigger' -TitleKeyExpr $titleExpr -RepeatKey $repeatExpr -LinesExpr $linesExpr
+    $summary = New-HitlSummary -Kind create -Pos @(2060, 0) -Title 'core.hitl.create_monitor_trigger' -TitleKeyExpr $titleExpr -RepeatKey $repeatExpr -LinesExpr $linesExpr
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(2240, 0) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })

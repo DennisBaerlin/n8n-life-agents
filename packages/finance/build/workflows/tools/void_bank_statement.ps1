@@ -20,7 +20,7 @@ function Build-VoidBankStatement {
     $wg = New-FnWriteGate -Fn 'finance.fn_void_bank_statement' -DryPos @(660, 0) -WritePos @(1980, 0) `
         -WriteName 'Void statement' -WriteSelect 'r' `
         -Params ([ordered]@{ account_id = "$R.account_id" })
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'finance.hitl.void_bank_statement' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind delete -Pos @(1320, 0) -Title 'finance.hitl.void_bank_statement' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.account' "$R.account_label")
         (New-HitlLine 'finance.label.statement_period' "'finance.tpl.statement_period'" -Kind tpl -Params @{
             from = (New-HitlValue -Kind date -Value "$R.period_start"); to = (New-HitlValue -Kind date -Value "$R.period_end") })

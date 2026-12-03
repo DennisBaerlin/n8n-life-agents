@@ -40,7 +40,7 @@ function Build-EstateRecordDirective {
             authorized_person  = '$(''Start'').item.json.authorized_person'
             notes              = '$(''Start'').item.json.notes'
         })
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'estate.hitl.record_directive' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind create -Pos @(1320, 0) -Title 'estate.hitl.record_directive' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'core.label.person'             "$RP.full_name" -If "$RP.full_name")
         (New-HitlLine 'core.label.person'             "'estate.value.household_joint'" -Kind key -If "!$RP.full_name")
         (New-HitlLine 'estate.label.document'         "$S.doc_type" -Kind enum -Enum 'estate.enum.doc_type')

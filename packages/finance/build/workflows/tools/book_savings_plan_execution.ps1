@@ -36,7 +36,7 @@ function Build-BookSavingsPlanExecution {
             order_fee         = '$(''Start'').item.json.order_fee'
         })
 
-    $summary = New-HitlSummary -Pos @(1100, 0) -Title 'finance.hitl.book_savings_plan_execution' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind book -Pos @(1100, 0) -Title 'finance.hitl.book_savings_plan_execution' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.plan'          "$S.savings_plan_name")
         (New-HitlLine 'finance.label.security'      "($P.security_name ? 'finance.tpl.symbol_name' : 'finance.tpl.plain')" -Kind tpl -Params @{ symbol = "$P.symbol"; name = "$P.security_name"; value = "$P.symbol" })
         (New-HitlLine 'finance.label.target_sum'    "$P.plan_amount" -Kind money -Currency "$P.currency")

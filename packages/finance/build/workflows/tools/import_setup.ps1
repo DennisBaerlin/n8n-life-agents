@@ -36,7 +36,7 @@ function Build-ImportSetup {
     $wg = New-FnWriteGate -Fn 'finance.fn_setup_reanchor' -DryPos @(1540, 100) -WritePos @(2420, 100) `
         -WriteName 'Reanchor (atomic)' -WriteSelect "r AS r" `
         -Params ([ordered]@{ chat_id = "String($S.chat_id || '')"; table = $tableExpr })
-    $summary = New-HitlSummary -Pos @(1980, 100) -Title 'finance.hitl.setup_reanchor' -TitleParams @{ account = "$P.account_label" } -LinesExpr $wg.CardLinesExpr
+    $summary = New-HitlSummary -Kind change -Pos @(1980, 100) -Title 'finance.hitl.setup_reanchor' -TitleParams @{ account = "$P.account_label" } -LinesExpr $wg.CardLinesExpr
     $approve = Build-CallWorkflow 'Request Approval' @(2200, 100) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ $S.chat_id }}" })
     $ifApproved = Build-If 'Approved?' @(2420, 300) "={{ `$json.approved }}" 'true' 'equals' 'boolean'

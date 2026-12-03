@@ -62,11 +62,11 @@
 
     { "path": "provisioning/provision.sh", "lines": 844 },
 
-    { "path": "scripts/build/lib/build_helpers.ps1", "lines": 2598, "_reason": "Listen im Chat r4-listen; S4r4 Relay-Kette leer -> Folge-Schritt (NO_REPLY)" },
+    { "path": "scripts/build/lib/build_helpers.ps1", "lines": 2210, "_reason": "Listen im Chat r4-listen; S4r4 Relay-Kette leer -> Folge-Schritt (NO_REPLY)" },
 
     { "path": "scripts/contract_lint.ps1", "lines": 3304, "_reason": "Listen im Chat r4-listen (Owner-Freigabe Plan 2026-11-28) + R4-n8n Check 33 Patch-Mount-Regeln (subpath <id>@<N8N_VERSION>)" },
 
-    { "path": "scripts/dev/hitl_gate_test.ps1", "lines": 1443 },
+    { "path": "scripts/dev/hitl_gate_test.ps1", "lines": 1310 },
 
     { "path": "scripts/dev/real_ingress_test.ps1", "lines": 1298 },
 

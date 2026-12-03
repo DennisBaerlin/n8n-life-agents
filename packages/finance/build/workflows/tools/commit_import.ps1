@@ -85,7 +85,7 @@ function Build-CommitImport {
     # wie die Einzel-Karte der Art (../hitl_lines.ps1, Get-FinanceImportCardLinesExpr). Keine Kuerzung: ist die
     # Karte laenger als eine Telegram-Nachricht, teilt das Gate sie in "Teil n/N" (nichts wird blind mit-bestaetigt).
     $linesExpr = Get-FinanceImportCardLinesExpr "`$('Load batch summary').item.json.rows"
-    $summary = New-HitlSummary -Pos @(660, 0) -Title 'finance.hitl.commit_import' -Lines @(
+    $summary = New-HitlSummary -Kind book -Pos @(660, 0) -Title 'finance.hitl.commit_import' -Lines @(
         (New-HitlLine 'finance.label.entries' "`$('Load batch summary').item.json.rows.length")
         (New-HitlNote -Key 'finance.note.import_all_or_nothing')
     ) -LinesExpr $linesExpr

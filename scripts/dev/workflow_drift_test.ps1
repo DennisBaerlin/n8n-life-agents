@@ -1,8 +1,9 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # Test von build.ps1 -VerifyWorkflows: in einem Wegwerf-Repo (Kopie der Bau-Eingaben) laeuft der Vergleich erst auf dem unveraenderten
 # Stand (gruen), dann nach vier Eingriffen (rot, jeder mit Dateiname): Hand-Aenderung, unsichtbares Null-Breite-Zeichen, geloeschtes
 # JSON, JSON ohne Bau-Quelle. Dazu build.ps1 -VerifyCatalog und gen_fn_catalog.ps1 -Verify (Katalog rot auch bei Gross-/Klein-
-# schreibung, beide bei weichem Trennstrich). Der Vergleich darf nichts schreiben.
+# schreibung, beide bei weichem Trennstrich). Der Vergleich darf nichts schreiben. Und Save-WorkflowFile: Owner-Kennung allein im Feld, mitten
+# im Text, Platzhalter-Wert 0.
 # Aufruf: .\scripts\dev\workflow_drift_test.ps1     Exit-Code = Anzahl roter Faelle. Kein Docker, kein Netz; die echte .env bleibt
 # ungelesen (das Wegwerf-Repo bekommt eine mit erfundenem OWNER_CHAT_ID).
 $ErrorActionPreference = 'Stop'
@@ -58,6 +59,35 @@ try {
     $r = Invoke-Script $fnGen @('-Verify')
     Assert-Case ($r.code -ne 0 -and $r.out -match 'DRIFT') 'fn-Katalog: unsichtbares Zeichen ist Drift' "(Exit $($r.code))"
 
+    # Owner-Kennung: allein im Feld wird sie zum Platzhalter, mitten in einem Text bricht der Bau ab (Workflow und Knoten genannt, der
+    # Wert nie). Ein Platzhalter-Wert wie 0 aus einem .env-Stummel steht in jedem JSON und darf nichts ausloesen.
+    . (Join-Path $repo 'scripts\build\lib\build_helpers.ps1'); . (Join-Path $repo 'scripts\build\lib\workflow_lifecycle.ps1')
+    $wfOut = Join-Path $sandbox 'redact'; New-Item -ItemType Directory -Path $wfOut | Out-Null
+    $inventedUid = '4' * 9
+    function Save-Probe([string]$Text, [string]$Uid = $inventedUid) {
+        $wf = [ordered]@{ name = 'agent.probe'; nodes = @([ordered]@{ id = (New-Id); name = 'Send probe'; type = 'n8n-nodes-base.set'; typeVersion = 3.4; position = @(0, 0); parameters = [ordered]@{ chat = $Text } })
+                          connections = [ordered]@{}; settings = [ordered]@{} }
+        try { return @{ msg = ''; json = [System.IO.File]::ReadAllText((Save-WorkflowFile $wf 'agent.probe' $wfOut $Uid).File, $u8) } } catch { return @{ msg = $_.Exception.Message; json = '' } }
+    }
+    $r = Save-Probe $inventedUid
+    Assert-Case ($r.json.Contains('"__OWNER_CHAT_ID__"') -and -not $r.json.Contains($inventedUid)) 'Owner-Kennung allein im Feld wird Platzhalter' $r.msg
+    Remove-Item (Join-Path $wfOut '*')
+    $r = Save-Probe "={{ [`$json.uid, '$inventedUid'].includes(1) }}"
+    Assert-Case ($r.msg -match "'agent\.probe'.*'Send probe'" -and -not $r.msg.Contains($inventedUid)) 'Owner-Kennung mitten im Text: Abbruch nennt Workflow und Knoten, nie den Wert' $r.msg
+    Assert-Case (@(Get-ChildItem $wfOut).Count -eq 0) 'nach dem Abbruch ist nichts geschrieben'
+    $r = Save-Probe 'Wert 10' '0'
+    Assert-Case ($r.json -and -not $r.msg) 'Platzhalter-Wert 0 bricht nicht ab' $r.msg
+    # Set-Felder: zwei Tupel in einer Zeile (`,@('a',..) ,@('b',..)`) liest PowerShell als verschachtelte Liste; das Feld haette dann einen
+    # Listen-Namen und keinen Wert, und n8n setzt es still nicht. Der Bau bricht mit Workflow und Knoten ab.
+    $fieldWf = [ordered]@{ name = 'agent.probe'; nodes = @((Build-Return @(0, 0) @( ,@('ok', 'true', 'boolean') ,@('form', 'text', 'string') ) -Name 'Return probe')); connections = [ordered]@{}; settings = [ordered]@{} }
+    $msg = ''; try { [void](Save-WorkflowFile $fieldWf 'agent.probe' $wfOut '') } catch { $msg = $_.Exception.Message }
+    Assert-Case ($msg -match "'agent\.probe'.*'Return probe'") 'Set-Feld mit verschachteltem Namen: Abbruch nennt Workflow und Knoten' $msg
+    $okWf = [ordered]@{ name = 'agent.probe2'; nodes = @((Build-Return @(0, 0) @(
+        ,@('ok', 'true', 'boolean')
+        ,@('form', 'text', 'string')
+    ) -Name 'Return probe')); connections = [ordered]@{}; settings = [ordered]@{} }
+    $msg = ''; try { [void](Save-WorkflowFile $okWf 'agent.probe2' $wfOut '') } catch { $msg = $_.Exception.Message }
+    Assert-Case (-not $msg) 'Tupel je Zeile: kein Abbruch' $msg
     # Crons ruft kein anderer Workflow per ID auf: ihr Fehlen bricht den Bau nicht ab, sondern muss als Drift erscheinen.
     $crons = @(Get-ChildItem (Join-Path $sandbox 'packages\finance\workflows') -Filter '*.cron_*.json' | Sort-Object Name)
     Assert-Case ($crons.Count -ge 3) 'drei Cron-Workflows als Versuchsobjekte da' "($($crons.Count))"

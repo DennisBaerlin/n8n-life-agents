@@ -42,7 +42,7 @@ function Build-EstateCreateProviderContract {
             death_action    = '$(''Start'').item.json.death_action'
             notes           = '$(''Start'').item.json.notes'
         })
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'estate.hitl.create_provider_contract' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind create -Pos @(1320, 0) -Title 'estate.hitl.create_provider_contract' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'estate.label.provider'     "$S.provider")
         (New-HitlLine 'estate.label.category'     "$S.category" -Kind enum -Enum 'estate.enum.contract_category')
         (New-HitlLine 'core.label.person'         "$RP.full_name" -If "$RP.full_name")

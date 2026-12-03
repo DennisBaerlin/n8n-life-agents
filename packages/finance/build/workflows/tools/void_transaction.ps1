@@ -24,7 +24,7 @@ function Build-VoidTransaction {
         -Params ([ordered]@{ transaction_id = '$(''Start'').item.json.transaction_id' })
 
     $T = "`$('Read Tx').item.json"
-    $summary = New-HitlSummary -Pos @(1100, 0) -Title 'finance.hitl.void_transaction' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind delete -Pos @(1100, 0) -Title 'finance.hitl.void_transaction' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.account'      "$T.account_label")
         (New-HitlLine 'core.label.date'            "$T.transaction_date" -Kind date)
         (New-HitlLine 'core.label.amount'          "$T.amount" -Kind money -Currency "$T.currency")

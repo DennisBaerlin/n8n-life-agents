@@ -1,0 +1,126 @@
+// Zuordnung Bestaetigungs-Karte (Summary aus New-HitlSummary) -> Daten der Vorlage object (packages/core/build/cards/object_picture.js)
+// samt Stufen fuer zu hohe Karten ueber den echten Maler. UI_RENDER_JS legt scripts/dev/card_render_test.ps1 bereit; Texte aus
+// dem echten Katalog (core + finance, de), der Titel steht hier als eigener Schluessel.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createPainter } from '../../provisioning/card_renderer/painter.mjs';
+
+const ROOT = path.resolve(import.meta.dirname, '..', '..');
+const CARDS = path.join(ROOT, 'packages', 'core', 'build', 'cards');
+assert.ok(process.env.UI_RENDER_JS, 'UI_RENDER_JS fehlt (scripts/dev/card_render_test.ps1 legt die Datei an)');
+const lib = [fs.readFileSync(process.env.UI_RENDER_JS, 'utf8'), ...['list_picture.js', 'object_picture.js'].map((f) => fs.readFileSync(path.join(CARDS, f), 'utf8'))].join('\n');
+const { uiRender, objectPicture, pickPictures } = new Function(lib + '\nreturn { uiRender, objectPicture, pickPictures };')();
+const T = Object.assign({}, ...['core', 'finance'].map((p) => JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', p, 'locales', 'de.json'), 'utf8'))),
+  { 'zz.hitl.title': 'Zahlung {what} ändern', 'zz.label.a': 'Betrag', 'zz.label.b': 'Konto', 'zz.label.group': 'Bleibt', 'zz.note.gone': '⚠️ Wird endgültig gelöscht.', 'zz.note.self': '👉 Das machst du selbst.', 'zz.note.tip': 'Anderes Zeichen? Sag es mir.' });
+const U = uiRender({ lang: 'de', locale: 'de-DE', t: T });
+const OPT = { maxImages: 4, stamp: '02.12.2026' };
+const line = (label, value, extra) => Object.assign({ label, kind: 'text', value }, extra || {});
+const sum = (lines, extra) => Object.assign({ title: 'zz.hitl.title', title_params: { what: 'X' }, lines }, extra || {});
+const first = (s, o) => objectPicture(s, U, Object.assign({}, OPT, o || {})).candidates[0][0].data;
+
+test('Kopf: Aktion, Name aus der Namens-Zeile (nicht noch einmal als Feld), Zeichen, Stand', () => {
+  const d = first(sum([line('core.label.name', 'Beispiel-Streaming'), line('zz.label.b', 'Girokonto')], { symbol: '💸' }));
+  assert.equal(d.action, 'Zahlung X ändern');
+  assert.equal(d.name, 'Beispiel-Streaming');
+  assert.equal(d.symbol, '💸');
+  assert.equal(d.stamp, 'Stand 02.12.2026');
+  assert.deepEqual(d.sections, [{ label: '', fields: [{ label: 'Konto', value: 'Girokonto' }] }]);
+});
+
+test('markierte Zeile geht vor der Namens-Zeile, headline wird grosse Zahl', () => {
+  const d = first(sum([line('core.label.name', 'A'), line('zz.label.b', 'B', { object: true }), { label: 'zz.label.a', kind: 'money', value: 150, currency: 'EUR', headline: true }]));
+  assert.equal(d.name, 'B');
+  assert.match(d.headline, /^150,00\s€$/);
+  assert.equal(d.headline_note, 'Betrag');
+  assert.deepEqual(d.sections[0].fields, [{ label: T['core.label.name'], value: 'A' }]);
+});
+
+test('ohne Namens-Zeile steht die Aktion gross, keine leere kleine Zeile, alle Zeilen sind Felder', () => {
+  const d = first(sum([line('zz.label.a', 'x'), line('zz.label.b', 'y')]));
+  assert.equal(d.name, 'Zahlung X ändern');
+  assert.equal(d.action, '');
+  assert.equal(d.sections[0].fields.length, 2);
+});
+
+test('Ueberschrift = Band, bisheriger Wert formatiert, Standard-Zusatz, Antrag', () => {
+  const d = first(sum([{ label: 'zz.label.a', kind: 'money', value: 15.99, currency: 'EUR', before: { kind: 'money', value: 12.99, currency: 'EUR' } },
+    { label: 'zz.label.group', kind: 'heading', value: null }, line('zz.label.b', 'Girokonto', { is_default: true })]), { requester: 'Antrag von Mira' });
+  assert.match(d.sections[0].fields[0].before, /12,99\s€/);
+  assert.equal(d.sections[1].label, 'BLEIBT');
+  assert.equal(d.sections[1].fields[0].value, 'Girokonto ' + T['core.fmt.default_suffix']);
+  assert.equal(d.requester, 'Antrag von Mira');
+});
+
+test('Hinweise: Warnzeichen wird Ton (Loeschen/Beenden rot, sonst gelb), ohne Zeichen ruhig', () => {
+  const notes = (kind) => first(sum([line('zz.label.a', 'x'), { kind: 'note', value: 'zz.note.gone' }, { kind: 'note', value: 'zz.note.tip' }], { card_kind: kind })).notes;
+  assert.deepEqual(notes('delete'), [{ text: 'Wird endgültig gelöscht.', tone: 'alert' }, { text: 'Anderes Zeichen? Sag es mir.', tone: 'info' }]);
+  assert.equal(notes('create')[0].tone, 'warn');
+});
+
+test('Sammel-Karte: Name unter einer Ueberschrift bleibt Feld, gross steht die Aktion', () => {
+  const d = first(sum([{ label: 'zz.label.group', kind: 'heading', value: 'A' }, line('core.label.name', 'Konto A'), { label: 'zz.label.group', kind: 'heading', value: 'B' }, line('core.label.name', 'Konto B')]));
+  assert.equal(d.name, 'Zahlung X ändern');
+  assert.deepEqual(d.sections.map((s) => s.fields.map((f) => f.value)), [['Konto A'], ['Konto B']]);
+});
+
+test('Ueberschrift ohne Zeilen darunter geht nicht verloren (am Ende, vor der naechsten)', () => {
+  const d = first(sum([{ label: 'zz.label.group', kind: 'heading', value: 'Mira' }, { label: 'zz.label.group', kind: 'heading', value: 'Jonas' }, line('zz.label.a', 'x'), { label: 'zz.label.group', kind: 'heading', value: 'Lea' }]));
+  const all = JSON.stringify(d.sections);
+  for (const n of ['Mira', 'JONAS', 'Lea']) assert.ok(all.includes(n), n + ' fehlt: ' + all);
+});
+
+test('👉 und 🔔 am Anfang eines Hinweises faellt weg (nicht gezeichnet), Emoji ausserhalb der Auswahl -> Text', () => {
+  const o = { emoji: ['🏠', '❤️'] };
+  const n = first(Object.assign(sum([line('zz.label.a', 'x'), { kind: 'note', value: 'zz.note.self' }])), o).notes;
+  assert.deepEqual(n, [{ text: 'Das machst du selbst.', tone: 'info' }]);
+  assert.deepEqual(objectPicture(sum([line('zz.label.a', 'Pizza 🍕')]), U, Object.assign({}, OPT, o)), { text: 'emoji' });
+  for (const v of ['Haus 🏠', 'Herz ❤️', 'Marke™ → ok ✓']) assert.ok(objectPicture(sum([line('zz.label.a', v)]), U, Object.assign({}, OPT, o)).candidates, v);
+});
+
+test('leerer Wert bleibt sichtbar als Strich, fertige Zeile ohne Feld-Namen geht mit', () => {
+  const d = first(sum([line('zz.label.a', null), { kind: 'raw', value: 'Fertige Zeile' }]));
+  assert.deepEqual(d.sections[0].fields, [{ label: 'Betrag', value: T['core.fmt.empty'] }, { label: '', value: 'Fertige Zeile' }]);
+});
+
+test('kein Bild: Text-Summary, Fliesstext, keine Zeile, zu langer Wert', () => {
+  assert.deepEqual(objectPicture('nur Text', U, OPT), { text: 'no_summary' });
+  assert.deepEqual(objectPicture(sum([{ kind: 'body', value: 'ganzer Plan-Text' }]), U, OPT), { text: 'body' });
+  assert.deepEqual(objectPicture(sum([]), U, OPT), { text: 'empty' });
+  assert.deepEqual(objectPicture(sum([line('zz.label.a', 'x'.repeat(201))]), U, OPT), { text: 'long_value' });
+});
+
+test('zu viele Felder: Stufen normal, kompakt, 2 bis 4 Bilder; nichts geht verloren, Hinweise am letzten Bild', () => {
+  const lines = Array.from({ length: 16 }, (_, i) => line('zz.label.a', 'Wert ' + (i + 1))).concat([{ kind: 'note', value: 'zz.note.gone' }]);
+  const c = objectPicture(sum(lines), U, OPT).candidates;
+  assert.deepEqual(c.map((x) => x.length), [1, 1, 2, 3, 4]);
+  assert.equal(c[1][0].data.compact, true);
+  for (const imgs of c) {
+    assert.deepEqual(imgs.flatMap((x) => x.data.sections.flatMap((s) => s.fields.map((f) => f.value))), Array.from({ length: 16 }, (_, i) => 'Wert ' + (i + 1)));
+    assert.deepEqual(imgs.map((x) => x.data.notes.length), imgs.map((_, i) => (i === imgs.length - 1 ? 1 : 0)));
+  }
+  assert.equal(c[2][0].data.more, 'Bild 1 von 2');
+  assert.equal(objectPicture(sum(lines), U, { maxImages: 1, stamp: 'x' }).candidates.length, 2);
+});
+
+test('Teilung mitten in einem Abschnitt: das Band steht auf beiden Bildern', () => {
+  const lines = [{ label: 'zz.label.group', kind: 'heading', value: null }].concat(Array.from({ length: 6 }, (_, i) => line('zz.label.b', String(i))));
+  const two = objectPicture(sum(lines), U, OPT).candidates[2];
+  assert.deepEqual(two.map((x) => x.data.sections.map((s) => s.label)), [['BLEIBT'], ['BLEIBT']]);
+});
+
+test('echter Maler: kurze Karte normal, 16 kurze Felder kompakt, 24 mehrere Bilder, jedes hoechstens 1280 hoch', async () => {
+  const painter = await createPainter({ templatesDir: CARDS });
+  const heights = [];
+  const paint = async (spec) => {
+    try { const o = await painter.render({ template: spec.template, theme: 'light', lang: 'de', data: spec.data }); heights.push(o.height); return { ok: true, png: 'x' }; } catch (e) { return { ok: false, reason: e.reason }; }
+  };
+  const short = objectPicture(sum([line('core.label.name', 'A'), line('zz.label.a', 'x')]), U, OPT);
+  assert.equal((await pickPictures(short.candidates, paint)).candidate, 0);
+  const many = (n) => objectPicture(sum(Array.from({ length: n }, (_, i) => line('zz.label.a', 'Wert ' + (i + 1)))), U, OPT).candidates;
+  assert.equal((await pickPictures(many(16), paint)).candidate, 1);
+  const pick = await pickPictures(many(24), paint);
+  assert.ok(pick.images && pick.images.length >= 2, JSON.stringify(pick));
+  assert.ok(Math.max(...heights) <= 1280);
+});

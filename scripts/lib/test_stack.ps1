@@ -507,7 +507,8 @@ $script:TestStackMockSwitches = [ordered]@{ LIFEAGENTS_TELEGRAM_API = 'http://12
 # Weichen an die Attrappen; echte Zugaenge aus .env braucht der Verbund nicht und bekommt sie nie (faellt die KI-Weiche bei einem
 # spaeteren Lauf ohne sie weg, scheitert der Aufruf an api.anthropic.com am erfundenen Schluessel statt Kosten zu machen).
 $script:TestStackMockAnswers  = [ordered]@{ CONFIG_GENERAL_PAPERLESS_URL = 'http://127.0.0.1:8092'; PAPERLESS_API_TOKEN = 'mock-paperless-token'
-    TELEGRAM_BOT_TOKEN = $script:TestInventedBotToken; ANTHROPIC_API_KEY = 'sk-ant-test-fake-key-for-the-mock-llm' }
+    TELEGRAM_BOT_TOKEN = $script:TestInventedBotToken; ANTHROPIC_API_KEY = 'sk-ant-test-fake-key-for-the-mock-llm'
+    OWNER_CHAT_ID = [string]$script:TestOwnerTelegramUid }
 
 # Get-TestStackLlmMode -- Weichen und Antwort-Ueberschreibungen der Installation. Ohne -RealLlm: alles auf die Attrappen.
 # Mit -RealLlm (bezahlte Suiten): ohne KI-Weiche (Gateway -> api.anthropic.com) und mit dem echten Schluessel; Telegram und

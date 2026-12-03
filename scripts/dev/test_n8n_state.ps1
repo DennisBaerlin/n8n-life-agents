@@ -178,6 +178,14 @@ function Invoke-TestN8nPsql {
     return [pscustomobject]@{ Code = $code; Output = @($out) }
 }
 
+# Set-TestCardPicture -Value false -- Bestaetigungs-Karten als Text-Fassung (cards.confirm_picture): die Suiten lesen den Kartentext aus dem
+# Telegram-Protokoll. Bilder prueft hitl_card_test.ps1, sie schaltet den Wert fuer ihre Laufzeit ein.
+function Set-TestCardPicture {
+    param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][ValidateSet('true', 'false')][string]$Value)
+    $r = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAq', '-c', "UPDATE core.config SET value = '$Value' WHERE category = 'cards' AND key = 'confirm_picture' RETURNING value;")
+    if ($r.Code -ne 0 -or ($r.Output -join '').Trim() -ne $Value) { throw "cards.confirm_picture = $Value nicht gesetzt: $($r.Output -join ' ')" }
+}
+
 # Clear-HitlPending — Karte-offen-Sperre (agent.hitl_pending) im Substrat leeren. Ein per Stop-Exec beendeter
 # Gate-Lauf erreicht nie 'Close pending' -> seine Zeile sperrte den Owner-Chat bis zur TTL (16 Min) und jeder
 # Folgefall liefe in 'Reply card open'. Aufrufer: Initialize-AgentTestState, hitl_gate_test, real_ingress_test;
@@ -312,7 +320,8 @@ function Get-HitlResumeUrl {
     param(
         [Parameter(Mandatory)][object]$Request,     # eine Aufzeichnung aus Get-MockTelegramRequests (method=sendMessage)
         [Parameter(Mandatory)][bool]$Approved,
-        [Parameter(Mandatory)][string]$BridgeUrl     # z. B. http://127.0.0.1:5680 (socat-Bruecke -> n8n)
+        [Parameter(Mandatory)][string]$BridgeUrl,    # z. B. http://127.0.0.1:5680 (socat-Bruecke -> n8n)
+        [string]$Choice = ''                         # Gate-Karte: diese Wahl statt a/d (e = Anpassen)
     )
     $want = if ($Approved) { 'true' } else { 'false' }
     $kb = $null
@@ -325,6 +334,14 @@ function Get-HitlResumeUrl {
             # Pseudo-URL auf den n8n-Endpunkt /webhook-waiting-telegram; Invoke-HitlResume baut daraus das Telegram-
             # callback_query-Update (wie der Orchestrator-Trigger es weiterreicht).
             $cb = [string]$btn.callback_data
+            # Karte des Gates: hitl:<token>:<wahl>. Pseudo-URL, Invoke-HitlResume tippt damit ueber den Orchestrator wie ein Nutzer.
+            if ($cb -match '^hitl:[0-9a-f]{32}:([aed])$') {
+                if (($Choice -and $Matches[1] -eq $Choice) -or (-not $Choice -and $Matches[1] -ne 'e' -and ($Matches[1] -eq 'a') -eq $Approved)) {
+                    return ('{0}://{1}/hitl-tap?cb={2}&chat={3}&msg={4}' -f $base.Scheme, $base.Authority,
+                        [uri]::EscapeDataString($cb), [uri]::EscapeDataString([string]$Request.body.chat_id), [string]$Request.result_message_id)
+                }
+                continue
+            }
             if ($cb -match '^nhitl1\|[^|]+\|([ad])\|') {
                 if (($Matches[1] -eq 'a') -eq $Approved) {
                     return ('{0}://{1}/webhook-waiting-telegram?cb={2}&chat={3}&msg={4}' -f $base.Scheme, $base.Authority,
@@ -349,12 +366,16 @@ function Get-HitlResumeUrl {
     throw "Keine Button-URL mit approved=$want gefunden."
 }
 
-# Get-HitlExecId — Gate-Execution-id aus einer Get-HitlResumeUrl-Rueckgabe (Link: /webhook-waiting/<id>/…; Chat:
-# callback_data nhitl1|<id>|…). 0 = nicht erkennbar.
+# Get-HitlExecId — Gate-Execution-id aus einer Get-HitlResumeUrl-Rueckgabe (Gate-Karte: agent.hitl_cards ueber das Token; Cron-Karten: Link
+# /webhook-waiting/<id>/… oder callback_data nhitl1|<id>|…). 0 = nicht erkennbar.
 function Get-HitlExecId {
     param([Parameter(Mandatory)][string]$Url)
     if ($Url -match '/webhook-waiting/([0-9]+)/') { return [int]$Matches[1] }
-    if ($Url -match '[?&]cb=([^&]+)') { $cb = [uri]::UnescapeDataString($Matches[1]); if ($cb -match '^nhitl1\|([0-9]+)\|') { return [int]$Matches[1] } }
+    if ($Url -match '[?&]cb=([^&]+)') { $cb = [uri]::UnescapeDataString($Matches[1]); if ($cb -match '^nhitl1\|([0-9]+)\|') { return [int]$Matches[1] }
+        if ($cb -match '^hitl:([0-9a-f]{32}):') {
+            $r = Invoke-TestN8nPsql -Container (Get-TestN8nConnection).Container -PsqlArgs @('-tAc', "SELECT execution_id FROM agent.hitl_cards WHERE token = '$($Matches[1])';")
+            if ($r.Code -eq 0 -and (($r.Output -join '').Trim() -match '^[0-9]+$')) { return [int]$Matches[0] }
+        } }
     return 0
 }
 
@@ -386,11 +407,17 @@ function Get-HitlTelegramSecret {
     return (ConvertTo-HitlTelegramSecret -BotToken $BotToken)
 }
 
-# Invoke-HitlResume — Link-Knopf: die (umgeschriebene) Resume-URL als GET feuern (= Browser-GET). Chat-Knopf
+# Invoke-HitlResume — Gate-Karte (Pseudo-URL /hitl-tap): der Tipp als callback_query an den echten Orchestrator-Eingang; die tippende Person
+# muss gepaart sein, sonst verwirft ihn der Orchestrator. Cron-Karten (n8n sendAndWait): Link-Knopf: die (umgeschriebene) Resume-URL als GET feuern (= Browser-GET). Chat-Knopf
 # (Pseudo-URL /webhook-waiting-telegram?cb=…): das callback_query-Update so POSTen, wie der Orchestrator-Trigger es
 # weiterreicht (Secret-Header aus Get-HitlTelegramSecret). -FromId = wer tippt (Default: der Chat = privater Chat).
 function Invoke-HitlResume {
     param([Parameter(Mandatory)][string]$Url, [string]$FromId, [string]$Container, [string]$BotToken, [string]$Secret)
+    if ($Url -match '/hitl-tap\?') {
+        $q = @{}; foreach ($pair in (([uri]$Url).Query.TrimStart('?') -split '&')) { $kv = $pair -split '=', 2; $q[$kv[0]] = [uri]::UnescapeDataString($kv[1]) }
+        $api = Get-N8nApi; $in = Resolve-OrchestratorIngress -BridgeUrl $api.Url -ApiKey $api.Headers['X-N8N-API-KEY']
+        return Send-TelegramCallbackIngress -IngressUrl $in.Url -Secret $in.Secret -ChatId ([long]$q['chat']) -FromUid ([long]$(if ($FromId) { $FromId } else { $q['chat'] })) -Data $q['cb'] -MessageId ([int]($q['msg'] -replace '^$', '0'))
+    }
     if ($Url -notmatch '/webhook-waiting-telegram\?') {
         # 409 „is running already“: die Karte ist abgefangen, bevor n8n den Lauf in den Wartezustand gelegt hat (zweite Stufe
         # der Vier-Augen-Karte, CI-Läufer langsam) -> kurz erneut versuchen statt den Fall rot zu werten.
@@ -767,7 +794,8 @@ function Send-TelegramIngress {
 function Send-TelegramCallbackIngress {
     param(
         [Parameter(Mandatory)][string]$IngressUrl, [Parameter(Mandatory)][string]$Secret,
-        [Parameter(Mandatory)][long]$ChatId, [Parameter(Mandatory)][long]$FromUid, [Parameter(Mandatory)][string]$Data
+        [Parameter(Mandatory)][long]$ChatId, [Parameter(Mandatory)][long]$FromUid, [Parameter(Mandatory)][string]$Data,
+        [int]$MessageId = 0   # 0 = erfunden
     )
     $update = @{
         update_id      = New-TestUpdateId
@@ -775,7 +803,7 @@ function Send-TelegramCallbackIngress {
             id      = "$([int](Get-Random -Minimum 100000 -Maximum 999999))"
             from    = @{ id = $FromUid; is_bot = $false; first_name = 'IngressTest' }
             message = @{
-                message_id = [int](Get-Random -Minimum 1000 -Maximum 99999)
+                message_id = $(if ($MessageId) { $MessageId } else { [int](Get-Random -Minimum 1000 -Maximum 99999) })
                 date       = [long][System.DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
                 chat       = @{ id = $ChatId; type = 'private' }
                 text       = 'button message'
@@ -793,10 +821,6 @@ function Send-TelegramCallbackIngress {
     }
 }
 
-# Die gepairte Telegram-uid des Fixture-Owners — eine Adresse fuer alle Treiber-Skripte (entsteht erst zur Laufzeit
-# durchs Pairing unten, ist also keine geseedete Fixture-Entitaet in tests/fixtures/fixtures.json). Die Case-Daten
-# in tests/agent/core/real_ingress_cases.json tragen denselben Wert als chat_id/from_uid — bei Aenderung mitziehen.
-$script:TestOwnerTelegramUid = 880055071
 
 # Owner deterministisch pairen: telegram_user_id = $Uid in die family-Facts. Ohne gepairten Sender
 # laeuft der numerische Pfad in den Knock/Pairing-Zweig (fn_resolve_sender found=false). Idempotent.
@@ -1105,6 +1129,7 @@ function Initialize-AgentTestState {
     param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][string]$RepoRoot)
     Clear-HitlPending -Container $Container
     Clear-ThinkingLease -Container $Container
+    Set-TestCardPicture -Container $Container -Value false
     Set-OwnerTelegramPairing -Container $Container
     $seedRes = Invoke-TestN8nPsqlFile -Container $Container -HostFile (Join-Path $RepoRoot 'tests\fixtures\util_seed_test_fixtures.sql')
     if ($seedRes.Code -ne 0) { throw "Fixture-Seed fehlgeschlagen: $($seedRes.Output -join "`n")" }
@@ -1155,6 +1180,21 @@ function Get-ResolvedCardDecision { if ($script:LastGateResult.approved -and $sc
 # Korrelation race-frei: globale monotone Exec-id (Gate-id > $AfterId) + vor dem Feuern geleertes
 # Mock-Log (Clear-MockTelegramRequests bzw. Clear-MockRequestLogs). Resolvte Gates werden getrackt (kein Doppel-Resume).
 # Liefert das Terminal-Execution-Detail (mit .data) oder $null (Timeout ohne Execution).
+# Test-HitlTapExecution -- der Lauf ist nur die Verarbeitung eines Karten-Tipps (Route hitl). Seit der Tipp ueber den Orchestrator-Eingang
+# laeuft, liegt er zwischen den Laeufen des Falls; die Listen-API blendet den danach weiterlaufenden Hauptlauf aus.
+function Test-HitlTapExecution($Exec) {
+    if ($null -eq $Exec) { return $false }
+    try { return [bool](@($Exec.data.resultData.runData.PSObject.Properties.Name) -contains 'Run hitl tap') } catch { return $false }
+}
+
+# Compare-AdjustedCard -- nach "Anpassen": '' wenn sich die Zeilen "• Feld: Wert" der zwei Karten nur und mindestens in $Changed unterscheiden.
+function Compare-AdjustedCard([string]$First, [string]$Second, [string[]]$Changed) {
+    if (-not $Second.Trim()) { return 'zweite Karte fehlt' }
+    $rows = { param($t) $m = [ordered]@{}; foreach ($l in ($t -split "`n")) { if ($l -match '^\s*•\s*([^:]+):\s*(.*)$') { $m[$Matches[1].Trim()] = $Matches[2].Trim() } }; $m }
+    $a = & $rows $First; $b = & $rows $Second
+    $other = @(@($a.Keys) + @($b.Keys) | Sort-Object -Unique | Where-Object { $Changed -notcontains $_ -and $a[$_] -ne $b[$_] })
+    if ($other.Count) { return "anders als verlangt: $($other -join ', ')" }; if (-not @($Changed | Where-Object { $a[$_] -ne $b[$_] }).Count) { return 'nichts geaendert' }; ''
+}
 function Wait-ExecResolvingGates {
     param(
         [Parameter(Mandatory)][string]$WfId,
@@ -1163,17 +1203,19 @@ function Wait-ExecResolvingGates {
         [Parameter(Mandatory)][string]$Container,
         [Parameter(Mandatory)][string]$BridgeUrl,
         [Parameter(Mandatory)][string]$ApiKey,
-        [int]$TimeoutSec = 90
+        [int]$TimeoutSec = 90,
+        [string]$Choice = ''   # Gate-Karten: diese Wahl (e = Anpassen) statt -Approve
     )
     $headers = @{ 'X-N8N-API-KEY' = $ApiKey }
     $resumed = @{}
     $start = Get-Date
     $cand = $null
     $gateCheckedAt = [datetime]::MinValue
+    $tapRuns = @{}
     while ($true) {
         try {
             $list = (Invoke-RestMethod -Uri "$BridgeUrl/api/v1/executions?workflowId=$WfId&limit=20" -Headers $headers -Method Get).data
-            $cand = $list | Where-Object { [int]$_.id -gt $AfterId } | Sort-Object { [int]$_.id } | Select-Object -First 1
+            $cand = $list | Where-Object { [int]$_.id -gt $AfterId -and -not $tapRuns.ContainsKey([string]$_.id) } | Sort-Object { [int]$_.id } | Select-Object -First 1
         } catch { $cand = $null }
 
         # Jedes neu aufgetauchte Gate aufloesen (Schutz vor False-PASS: Gate-id muss > $AfterId sein,
@@ -1184,7 +1226,7 @@ function Wait-ExecResolvingGates {
         foreach ($m in $(if ($gateDue) { Get-MockTelegramRequests -Container $Container } else { @() })) {
             if ($m.method -ne 'sendMessage' -or -not $m.body.reply_markup) { continue }
             $url = $null
-            try { $url = Get-HitlResumeUrl -Request $m -Approved $Approve -BridgeUrl $BridgeUrl } catch { continue }
+            try { $url = Get-HitlResumeUrl -Request $m -Approved $Approve -BridgeUrl $BridgeUrl -Choice $Choice } catch { continue }
             $gid = Get-HitlExecId -Url $url
             if ($gid -le $AfterId -or $resumed.ContainsKey($gid)) { continue }
             try { Invoke-HitlResume -Url $url | Out-Null; $resumed[$gid] = $true } catch { }
@@ -1192,7 +1234,9 @@ function Wait-ExecResolvingGates {
         $script:LastGateResult = @{ count = $resumed.Count; approved = $Approve }
 
         if ($cand -and $cand.status -ne 'running' -and $cand.status -ne 'new' -and $cand.status -ne 'waiting') {
-            return Invoke-RestMethod -Uri "$BridgeUrl/api/v1/executions/$($cand.id)?includeData=true" -Headers $headers -Method Get
+            $done = Invoke-RestMethod -Uri "$BridgeUrl/api/v1/executions/$($cand.id)?includeData=true" -Headers $headers -Method Get
+            if (-not (Test-HitlTapExecution $done)) { return $done }
+            $tapRuns[[string]$cand.id] = $true; continue
         }
         if (((Get-Date) - $start).TotalSeconds -ge $TimeoutSec) {
             if ($cand) { return Invoke-RestMethod -Uri "$BridgeUrl/api/v1/executions/$($cand.id)?includeData=true" -Headers $headers -Method Get }

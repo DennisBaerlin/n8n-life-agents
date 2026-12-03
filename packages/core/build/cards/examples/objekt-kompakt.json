@@ -1,0 +1,66 @@
+{
+ "template": "object",
+ "lang": "de",
+ "data": {
+  "action": "Versicherung anlegen",
+  "symbol": "🛡️",
+  "name": "Hausrat Beispielversicherung",
+  "headline": "27,15 €",
+  "headline_note": "im Monat",
+  "compact": true,
+  "sections": [
+   {
+    "fields": [
+     {
+      "label": "Art",
+      "value": "Hausrat"
+     },
+     {
+      "label": "Anbieter",
+      "value": "Beispielversicherung"
+     },
+     {
+      "label": "Vertrag",
+      "value": "zz-0001"
+     },
+     {
+      "label": "Versichert",
+      "value": "Jonas Beispiel"
+     },
+     {
+      "label": "Beginn",
+      "value": "14.02.2027"
+     },
+     {
+      "label": "Läuft bis",
+      "value": "13.02.2028"
+     },
+     {
+      "label": "Kündigen bis",
+      "value": "13.11.2027"
+     },
+     {
+      "label": "Summe",
+      "value": "48.500,00 €"
+     },
+     {
+      "label": "Selbst zu zahlen",
+      "value": "300,00 €"
+     },
+     {
+      "label": "Vom Konto",
+      "value": "🏦 Girokonto Lindenbank"
+     }
+    ]
+   }
+  ],
+  "notes": [
+   {
+    "text": "Es gibt schon eine Versicherung mit ähnlichem Namen.",
+    "tone": "warn"
+   }
+  ],
+  "more": "Bild 1 von 2",
+  "stamp": "Stand 02.12.2026"
+ }
+}

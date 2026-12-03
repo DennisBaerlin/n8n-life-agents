@@ -1,0 +1,39 @@
+{
+ "template": "object",
+ "lang": "de",
+ "data": {
+  "action": "Neues Konto anlegen",
+  "symbol": "🏦",
+  "name": "Girokonto Lindenbank",
+  "headline": "2.450,00 €",
+  "headline_note": "Kontostand heute",
+  "sections": [
+   {
+    "fields": [
+     {
+      "label": "Art",
+      "value": "Girokonto / Tagesgeld"
+     },
+     {
+      "label": "Bank",
+      "value": "Lindenbank"
+     },
+     {
+      "label": "Gehört",
+      "value": "Jonas Beispiel"
+     },
+     {
+      "label": "Zinsen",
+      "value": "keine"
+     },
+     {
+      "label": "Währung",
+      "value": "Euro"
+     }
+    ]
+   }
+  ],
+  "notes": [],
+  "stamp": "Stand 02.12.2026"
+ }
+}

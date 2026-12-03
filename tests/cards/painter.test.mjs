@@ -56,6 +56,37 @@ test('8 Sparziele mit Balken in einer Gruppe -> too_tall', async () => {
   await assert.rejects(painter.render({ template: 'list', theme: 'light', lang: 'de', data }), (e) => e.reason === 'too_tall');
 });
 
+// Bestaetigungs-Karte: nie kuerzen (nichts ungesehen mitbestaetigen); was nicht passt, meldet der Maler dem Gate als Grund.
+const objekt = (id) => structuredClone(examples.find((e) => e.id === id).data);
+const paintObject = (data) => painter.render({ template: 'object', theme: 'light', lang: 'de', data });
+
+test('object: langer Wert und langer Name brechen um, das Bild waechst, nichts wird gekuerzt', async () => {
+  const short = await paintObject(objekt('objekt-anlegen'));
+  const long = objekt('objekt-anlegen');
+  long.name = 'Gemeinsames Haushaltskonto der Familie Beispiel bei der Lindenbank';
+  long.sections[0].fields[0].value = 'Ein sehr langer Freitext, der mehrere Zeilen braucht und bis zum letzten Wort auf dem Bild stehen muss, weil er bestaetigt wird.';
+  const out = await paintObject(long);
+  assert.ok(out.height > short.height + 60, 'nicht gewachsen: ' + short.height + ' -> ' + out.height);
+  const src = fs.readFileSync(path.join(CARDS, 'object.mjs'), 'utf8');
+  assert.ok(!/lineClamp|ellipsis|overflow/.test(src), 'object.mjs kuerzt Text');
+});
+
+test('object: 16 Felder passen nicht -> too_tall, kompakt ist niedriger als normal', async () => {
+  const many = objekt('objekt-anlegen');
+  many.sections[0].fields = Array.from({ length: 16 }, (_, i) => ({ label: 'Feld ' + (i + 1), value: 'Wert ' + (i + 1) }));
+  await assert.rejects(paintObject(many), (e) => e.reason === 'too_tall');
+  const compact = objekt('objekt-kompakt');
+  const tight = await paintObject(compact);
+  let loose = 0;
+  try { loose = (await paintObject(Object.assign(compact, { compact: false }))).height; } catch (e) { assert.equal(e.reason, 'too_tall'); loose = 1281; }
+  assert.ok(tight.height < loose, tight.height + ' nicht niedriger als ' + loose);
+});
+
+test('object: die Vorlage selbst enthaelt kein Wort', () => {
+  const code = fs.readFileSync(path.join(CARDS, 'object.mjs'), 'utf8').replace(/\/\/.*$/gm, '');
+  const words = [...code.matchAll(/'([^']*)'/g)].map((m) => m[1]).filter((x) => /[A-ZÄÖÜ][a-zäöüß]{2,}|[äöüß€]/.test(x));
+  assert.deepEqual(words, []);
+});
 test('unbekannte Vorlage -> bad_template, kaputte Daten -> bad_data', async () => {
   await assert.rejects(painter.render({ template: 'nope', theme: 'light', lang: 'de', data: {} }), (e) => e.reason === 'bad_template');
   await assert.rejects(painter.render({ template: 'list', theme: 'light', lang: 'de', data: { title: 'x' } }), (e) => e.reason === 'bad_data');

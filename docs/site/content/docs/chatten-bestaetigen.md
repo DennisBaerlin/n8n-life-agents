@@ -6,21 +6,35 @@ Du unterhältst dich mit deinem Assistenten wie mit einem Menschen: ganz normale
 
 ## Jede Datenänderung zeigt vorher eine Bestätigungs-Karte
 
-Sobald eine Nachricht wirklich etwas in deiner Datenbank verändern würde — eine neue Buchung, ein neues Konto, eine geänderte Sparrate — schreibt der Assistent **nicht sofort**. Er legt dir zuerst eine Karte mit allen aufgelösten Werten vor, inklusive automatisch ergänzter Standardwerte, und wartet auf deine Bestätigung. Das ist bewusst so gebaut (technisch: ein Bestätigungs-Gate mit Maker-Checker-Prinzip) — niemand, auch keine Fehlinterpretation des Assistenten, bucht ungefragt etwas.
+Sobald eine Nachricht wirklich etwas in deiner Datenbank verändern würde — eine neue Buchung, ein neues Konto, eine geänderte Sparrate — schreibt der Assistent **nicht sofort**. Er schickt dir zuerst eine Karte als Bild mit allen aufgelösten Werten, inklusive automatisch ergänzter Standardwerte, und wartet auf deine Bestätigung. Das ist bewusst so gebaut (technisch: ein Bestätigungs-Gate mit Maker-Checker-Prinzip) — niemand, auch keine Fehlinterpretation des Assistenten, bucht ungefragt etwas.
 
 ```
-Assistent: Neue Ausgabe buchen – bitte prüfen:
+Assistent: (Bild) Ausgabe buchen
 • Konto: Girokonto Erika
 • Betrag: 50,00 €
 • Kategorie: Lebensmittel
 • Datum: 12.03.2026 (heute, Standard)
 
-           [ ✅ Bestätigen ]  [ ❌ Abbrechen ]
+Ich buche das, sobald du auf „Buchen“ tippst.
+
+           [ ✅ Buchen ]     [ ✏️ Anpassen ]
+           [ ❌ Abbrechen ]  [ Als Text zeigen ]
 ```
 
-Tippst du auf ✅, wird alles in einem einzigen, unteilbaren Schritt gebucht (technisch: eine Datenbank-Transaktion) — entweder passiert alles oder nichts, nie ein halb gebuchter Zustand. Tippst du auf ❌, bricht der Vorgang sauber ab, es wird nichts gespeichert.
+Das bewirken die Knöpfe:
 
-Der Tipp geht direkt über Telegram an deinen Server — es öffnet sich kein Browserfenster, und es klappt im WLAN genauso wie unterwegs. Danach verschwinden die Knöpfe; die Antwort des Assistenten bestätigt, was gespeichert wurde. Nur die Person, an die die Karte ging, kann sie beantworten. Voraussetzung ist die Proxy-Weiterleitung `/webhook-waiting-telegram` (siehe [Installation](installation.html)); fehlt sie, öffnen die Knöpfe stattdessen eine Webseite (diese Ersatz-Seite zeigt n8n auf Englisch).
+- **✅ Anlegen, Ändern oder Buchen:** Der Knopf sagt, was passiert. Alles wird in einem einzigen, unteilbaren Schritt gespeichert (technisch: eine Datenbank-Transaktion): entweder alles oder nichts.
+- **✏️ Anpassen:** Es wird noch nichts gespeichert. Der Assistent fragt, was anders sein soll, und schickt dir eine neue Karte. Die übrigen Angaben bleiben, wie sie waren. Nur bei einem Eintrag aus dem Plan-Gespräch fragt er nicht, sondern lädt dich ein, die Änderung zu schreiben.
+- **❌ Abbrechen:** Es wird nichts gespeichert.
+- **Als Text zeigen:** Du bekommst dieselbe Karte als Text mit denselben Knöpfen. Entschieden ist damit noch nichts.
+
+Beim Löschen und Beenden heißen die Knöpfe **🗑️ Löschen** oder **⏹️ Beenden** und **↩️ Behalten**; „Anpassen“ gibt es dort nicht. Einzelne Karten haben einen eigenen ersten Knopf, zum Beispiel „⚠️ Risiko eingehen“.
+
+Beantragt ein Haushaltsmitglied etwas, das du freigeben musst, steht oben auf deiner Karte „Antrag von …“, und du wählst zwischen dem Verb-Knopf und **❌ Antrag ablehnen**.
+
+Das Bild malt ein kleines Programm auf deinem Rechner. Dauert das länger als 8 Sekunden, klappt es nicht oder steht auf der Karte ein ganzer Text zum Prüfen, kommt die Karte als Text mit denselben Knöpfen. Sehr lange Karten kommen als mehrere Bilder, die Knöpfe stehen dann unter dem letzten. Die Bilder lassen sich nicht weiterleiten und nicht speichern.
+
+Der Tipp geht direkt über Telegram an deinen Server — es öffnet sich kein Browserfenster, und es klappt im WLAN genauso wie unterwegs. Danach verschwinden die Knöpfe, unter der Karte steht, was du gewählt hast, und die Antwort des Assistenten bestätigt, was gespeichert wurde. Nur die Person, an die die Karte ging, kann sie beantworten. Zwei Erinnerungen (Zinsgutschrift und fehlende Kurse) nutzen noch den älteren Weg. Er braucht die Proxy-Weiterleitung `/webhook-waiting-telegram` (siehe [Installation](installation.html)); fehlt sie, öffnen ihre Knöpfe stattdessen eine Webseite (diese Ersatz-Seite zeigt n8n auf Englisch).
 
 ## Feste Texte in deiner Sprache
 
@@ -60,9 +74,9 @@ Der Charakter ist bewusst nur ein **Rahmen**: Begrüßung, Smalltalk und Rückfr
 
 Geht deine Nachricht an den Assistenten — Text, Sprachnachricht, Foto oder Dokument —, zeigt Telegram in deinem privaten Chat eine kleine „Thinking…"-Blase, bis die Antwort da ist. So siehst du, dass gearbeitet wird, auch wenn eine ausführliche Beratung etwas dauert. Feste Befehle wie `/help` antworten sofort und brauchen sie nicht. Der Assistent frischt die Blase alle paar Sekunden auf, sodass sie durchgehend stehen bleibt, bis die Antwort kommt — auch wenn das eine Minute oder länger dauert. Liegt eine Bestätigungs-Karte offen vor dir, pausiert die Blase, damit sie nicht über der Karte steht; nach deinem Tipp kommt sie zurück, bis der Assistent fertig ist. Mit der Antwort verschwindet sie.
 
-## Die Schlüsselregel: erst abbrechen, dann neu formulieren
+## Die Schlüsselregel: erst tippen, dann schreiben
 
-**Eine Textantwort erreicht eine wartende Bestätigungs-Karte nicht.** Solange eine Karte offen ist, nimmt der Bot deshalb keine neue Nachricht an: Schreibst du stattdessen „nein, 60 Euro" (oder schickst eine Sprachnachricht), antwortet er nur mit dem Hinweis, erst auf der Karte zu tippen. Willst du etwas an der vorgeschlagenen Buchung ändern, tippe zuerst **❌ Abbrechen** und schick deine Korrektur danach noch einmal — dann kennt der Assistent alle Angaben der abgebrochenen Karte und muss nichts neu erfragen. Warte nach dem Tipp kurz meine Antwort ab, bevor du weiterschreibst. Ohne Tipp läuft eine Karte nach einigen Minuten von selbst ab (dann gilt sie als abgebrochen). Eine abgebrochene oder abgelaufene Karte kommt nicht von selbst noch einmal: Der Assistent antwortet dir, und dieselbe Karte gibt es erst wieder nach deiner nächsten Nachricht.
+**Eine Textantwort erreicht eine wartende Bestätigungs-Karte nicht.** Solange eine Karte offen ist, bearbeitet der Bot deshalb keine neue Nachricht. Willst du etwas an der vorgeschlagenen Buchung ändern, tippe auf **✏️ Anpassen** und schreib danach, was anders sein soll. Hast du es schon vorher geschrieben, etwa „nein, 60 Euro", merkt sich der Bot den Text: Tippst du dann auf „Anpassen“, kommt die geänderte Karte meist ohne Rückfrage. Warte nach dem Tipp kurz die Antwort ab, bevor du weiterschreibst. Ohne Tipp läuft eine Karte nach einigen Minuten von selbst ab (dann gilt sie als abgebrochen). Eine abgebrochene oder abgelaufene Karte kommt nicht von selbst noch einmal: Der Assistent antwortet dir, und dieselbe Karte gibt es erst wieder nach deiner nächsten Nachricht.
 
 ## Weitere Button-Arten
 

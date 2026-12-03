@@ -145,6 +145,14 @@ $side = @(Select-TestStackSideContainers -Rows $rows -Project 's4t0')
 Assert-That (($side -join ',') -eq 's4t0-testbridge,s4t0-tgmock') 'Neben-Container: Install- und Worktree-Etikett, ohne Compose-Projekt; nie Kurzlaeufe des Kerns, nie Fremdes'
 Assert-That ($script:TestStackMockAnswers['ANTHROPIC_API_KEY'] -and $script:TestStackMockAnswers['ANTHROPIC_API_KEY'] -match 'test-fake' -and $script:TestStackMockAnswers['TELEGRAM_BOT_TOKEN'] -match 'invented') 'Verbund: Bot-Token und KI-Schluessel erfunden (kein echter Zugang in der Installation)'
 
+# Owner-Kennung der Installation = gepairte Test-uid: Karten-Crons setzen sie beim Einspielen fest in ihre Knoten; ein Wert aus .env liesse
+# den Tipp des Test-Owners an der Knopf-Freigabe scheitern und brachte eine echte Kennung in den Verbund. Gilt auch mit -RealLlm.
+foreach ($real in @($false, $true)) {
+    $a = (Get-TestStackLlmMode -RealLlm:$real -WindowOpen $true -ApiKey 'la-standin-real-key-0001').Answers
+    $x = @((ConvertTo-TestStackExtra -Map $map -Values @{ TEST_TELEGRAM_CHAT_ID = 'from-env' } -Override $a) -split "`n" | Where-Object { $_ -match '^OWNER_CHAT_ID=' })
+    Assert-That ($script:TestOwnerTelegramUid -and $x.Count -eq 1 -and $x[0] -eq "OWNER_CHAT_ID=$script:TestOwnerTelegramUid") "Verbund: Owner-Kennung ist die Test-uid, nie der .env-Wert (RealLlm=$real)"
+}
+
 # --- Echte KI (-RealLlm): nur mit Owner-Fenster und echtem Schluessel; ohne Schalter alles wie die Attrappen ----------------
 $key = 'la-standin-real-key-0001'
 $m = Get-TestStackLlmMode -WindowOpen $true -ApiKey $key
@@ -315,6 +323,16 @@ if ($bkBlock.Length -gt 0) {
 # --- Treiber-Bibliothek (scripts/dev/test_n8n_state.ps1): .env-Lesart, Ziel je Rolle, psql, Gateway, Attrappen-Logs, HITL -------
 . (Join-Path $repo 'scripts\dev\test_n8n_state.ps1')
 $utf8 = New-Object System.Text.UTF8Encoding($false)
+# Ein Karten-Tipp ist ein eigener Orchestrator-Lauf; er darf nie als Ergebnis des Falls gelten (sonst "tools=[]" je nach Zeitpunkt).
+$tapRun = [pscustomobject]@{ data = [pscustomobject]@{ resultData = [pscustomobject]@{ runData = [pscustomobject]@{ 'Trigger normalize' = 1; 'Run hitl tap' = 1 } } } }
+$mainRun = [pscustomobject]@{ data = [pscustomobject]@{ resultData = [pscustomobject]@{ runData = [pscustomobject]@{ 'Trigger normalize' = 1; 'Orchestrator agent' = 1 } } } }
+$c1 = "Dauerauftrag anlegen`n`n• Name: Beispiel-Streaming`n• Betrag: 15,99 €`n• Abbuchungstag: am 1.`n• Erste Zahlung: 01.01.2027"
+$c2 = "Dauerauftrag anlegen`n`n• Name: Beispiel-Streaming`n• Betrag: 15,99 €`n• Abbuchungstag: am 15.`n• Erste Zahlung: 15.01.2027"
+Assert-That (-not (Compare-AdjustedCard $c1 $c2 @('Abbuchungstag', 'Erste Zahlung'))) 'Anpassen: nur die genannten Zeilen anders = kein Befund'
+Assert-That ((Compare-AdjustedCard $c1 $c2.Replace('15,99', '12,99') @('Abbuchungstag', 'Erste Zahlung')) -match 'Betrag') 'Anpassen: eine andere Zeile geaendert = Befund mit Feld-Namen'
+Assert-That ((Compare-AdjustedCard $c1 $c1 @('Abbuchungstag')) -match 'nichts') 'Anpassen: zweite Karte gleich der ersten = Befund'
+Assert-That ((Compare-AdjustedCard $c1 '' @('Abbuchungstag')) -match 'fehlt') 'Anpassen: keine zweite Karte = Befund'
+Assert-That ((Test-HitlTapExecution $tapRun) -and -not (Test-HitlTapExecution $mainRun) -and -not (Test-HitlTapExecution $null)) 'Wait-ExecResolvingGates: der Lauf eines Karten-Tipps zaehlt nicht als Ergebnis'
 $e = ConvertFrom-DotEnvLine 'TEST_TELEGRAM_BOT_TOKEN="123456:ABC-def"'
 Assert-That ($e.Name -eq 'TEST_TELEGRAM_BOT_TOKEN' -and $e.Value -eq '123456:ABC-def') '.env: doppelte Anfuehrungszeichen um den Wert fallen ab'
 $e = ConvertFrom-DotEnvLine "  KEY = 'a=b c' "

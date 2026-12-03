@@ -19,8 +19,7 @@
     { "name": "core.notification_state", "reason": "\"schon gezeigt\"-Merker (Restore-Regeln in core.fn_backup_restore_filtered)" }
   ],
   "beGenericOk": [
-    { "name": "core.hitl.approve", "reason": "Bestaetigungskarte: der Titel nennt die Handlung (... anlegen - bitte pruefen), ein Paar fuer alle Karten" },
-    { "name": "core.hitl.cancel", "reason": "Bestaetigungskarte: Gegenstueck zu core.hitl.approve" }
+    { "name": "core.hitl.cancel", "reason": "Bestaetigungskarte: Gegenstueck zum Verb-Knopf der Art" }
   ],
   "beReplyOk": [
     { "name": "finance.cash.ask_amount", "reason": "Frage nach dem Bargeld-Bestand: die Antwort kommt als Nachricht des Nutzers" }

@@ -25,7 +25,7 @@ function Build-EstateDeleteDigitalAccount {
             provider = '$(''Start'').item.json.provider'
             username = '$(''Start'').item.json.username'
         })
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'estate.hitl.delete_digital_account' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind delete -Pos @(1320, 0) -Title 'estate.hitl.delete_digital_account' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'estate.label.provider' "$S.provider")
         (New-HitlLine 'estate.label.username' "$S.username" -If "$S.username")
         (New-HitlNote -Key 'estate.note.entry_deleted')

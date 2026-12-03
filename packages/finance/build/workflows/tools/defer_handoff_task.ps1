@@ -20,7 +20,7 @@ function Build-DeferHandoffTask {
 
     # Der Code ist nach dem Probelauf gueltig, also existiert sein Satz im Katalog.
     $D = "`$('Dry run').item.json.r"
-    $summary = New-HitlSummary -Pos @(660, 0) -Title 'finance.hitl.defer_handoff_task' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind change -ApproveKeyExpr "'finance.hitl.btn_defer'" -Pos @(660, 0) -Title 'finance.hitl.defer_handoff_task' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.handoff_blocked' "('finance.handoff.blocked.' + String($D.blocked_code || ''))" -Kind key)
     )
     $reqApproval = Build-CallWorkflow 'Request Approval' @(880, 0) $GateId 'agent.tool_human_approval' `

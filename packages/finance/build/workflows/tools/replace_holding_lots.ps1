@@ -24,7 +24,7 @@ function Build-ReplaceHoldingLots {
         })
 
     # Karte = die Zeilen der fn (je Lot eine Zeile, Stueck/Einstand alt -> neu, Wirkung aufs Verrechnungskonto) -- eine Adresse.
-    $summary = New-HitlSummary -Pos @(880, 0) -Title 'finance.hitl.replace_holding_lots' -LinesExpr $wg.CardLinesExpr
+    $summary = New-HitlSummary -Kind change -Pos @(880, 0) -Title 'finance.hitl.replace_holding_lots' -LinesExpr $wg.CardLinesExpr
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1100, 0) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })

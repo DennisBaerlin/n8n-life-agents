@@ -29,7 +29,7 @@ function Build-EstateSetCaseTask {
 
     $S = "`$('Start').item.json"
     $R = "`$('Read task').item.json"
-    $summary = New-HitlSummary -Pos @(880, 0) -Title 'estate.hitl.set_case_task' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind change -Pos @(880, 0) -Title 'estate.hitl.set_case_task' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'estate.label.case_no'    "$R.case_id")
         (New-HitlLine 'estate.label.task'       "$R.title")
         (New-HitlLine 'estate.label.new_status' "$S.status" -Kind enum -Enum 'estate.enum.task_status')

@@ -62,7 +62,7 @@ function Build-CreateRecurringTransfer {
     $exec = "`$('Dry run').item.json.r.execution"
     $lastDate = New-HitlValue -Kind date -Value (Get-DryEffectiveExpr 'last_execution')
     $dom = Get-FinanceDomTpl "$S.schedule_day_of_month" -Empty "'finance.value.relative_to_start'"
-    $summary = New-HitlSummary -Pos @(1760, 0) -Title 'finance.hitl.create_recurring_transfer' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind create -Pos @(1760, 0) -Title 'finance.hitl.create_recurring_transfer' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'core.label.name'            "$S.name")
         (New-HitlLine 'finance.label.from'         "`$('Resolve From').item.json.label")
         (New-HitlLine 'finance.label.to'           "`$('Resolve To').item.json.label")

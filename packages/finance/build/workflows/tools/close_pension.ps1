@@ -26,7 +26,7 @@ function Build-ClosePension {
     $P = "`$('Read Pension').item.json"
     $D = "`$('Dry run').item.json.r"
     $titleVal = New-HitlValue -Kind key -Value "($D.action === 'closed' ? 'finance.hitl.close_pension_close' : 'finance.hitl.close_pension_delete')"
-    $summary = New-HitlSummary -Pos @(1100, 0) -Title 'finance.hitl.close_pension' -LinesExpr $wg.CardLinesExpr -TitleParams @{ title = $titleVal } -Lines @(
+    $summary = New-HitlSummary -KindExpr "($D.action === 'closed' ? 'end' : 'delete')" -Pos @(1100, 0) -Title 'finance.hitl.close_pension' -LinesExpr $wg.CardLinesExpr -TitleParams @{ title = $titleVal } -Lines @(
         (New-HitlLine 'finance.label.provision'           "$S.pension_name")
         (New-HitlLine 'core.label.type'                   "$P.pension_type" -Kind enum -Enum 'finance.enum.pension_type')
         (New-HitlLine 'finance.label.provider'            "$P.provider")

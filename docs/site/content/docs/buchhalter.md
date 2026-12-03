@@ -55,7 +55,7 @@ Gebucht wird dabei nichts, ein schon geprüfter Monat bleibt, wie er ist. Gespei
 Jede Änderung läuft in drei Schritten ab, egal ob du eine 5-Euro-Ausgabe oder einen ganzen Kredit anlegst:
 
 1. **Auflösen:** Der Buchhalter ordnet deine Angaben zu (z. B. „Girokonto" → das richtige Konto in der Datenbank) und ergänzt sinnvolle Standardwerte.
-2. **Bestätigen:** Du bekommst eine übersichtliche Zusammenfassung mit zwei Tasten (Fachbegriff: Inline-Buttons) — „Bestätigen" oder „Abbrechen". Mehr dazu auf der Seite [Chatten & Bestätigen](chatten-bestaetigen.html).
+2. **Bestätigen:** Du bekommst eine übersichtliche Zusammenfassung als Bild mit Knöpfen darunter (Fachbegriff: Inline-Buttons): „Buchen“, „Anpassen“ oder „Abbrechen“. Mehr dazu auf der Seite [Chatten & Bestätigen](chatten-bestaetigen.html).
 3. **Buchen:** Erst nach deinem Tap schreibt die Datenbank — und zwar alles auf einmal oder gar nicht (Fachbegriff: atomare Transaktion), sodass nie eine halbe Buchung übrig bleibt.
 
 ## Erste Einrichtung: ein Eintrag, eine Bestätigung
@@ -83,16 +83,17 @@ Der Buchhalter gibt keine Empfehlungen und beantwortet keine „soll ich?"/„lo
 ```
 Du: Habe gerade 45€ bei Rewe fürs Wochenende ausgegeben, vom Girokonto
 
-Bot: Ausgabe buchen – bitte prüfen:
+Bot: (Bild) Ausgabe buchen
      • Konto: Girokonto (Lindenbank)
      • Betrag: -45,00 €
      • Kategorie: Lebensmittel
      • Datum: 02.07.2026 (heute)
      • Notiz: Rewe
 
-     [Bestätigen] [Abbrechen]
+     [✅ Buchen]  [✏️ Anpassen]
+     [❌ Abbrechen]  [Als Text zeigen]
 
-Du: [tippt auf Bestätigen]
+Du: [tippt auf Buchen]
 
 Bot: Gebucht. Neuer Saldo Girokonto: 1.205,30 €
 ```

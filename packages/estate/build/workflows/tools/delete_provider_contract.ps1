@@ -26,7 +26,7 @@ function Build-EstateDeleteProviderContract {
             provider = '$(''Start'').item.json.provider'
             category = '$(''Start'').item.json.category'
         })
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'estate.hitl.delete_provider_contract' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind delete -Pos @(1320, 0) -Title 'estate.hitl.delete_provider_contract' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'estate.label.provider' "$S.provider")
         (New-HitlLine 'estate.label.category' "$S.category" -Kind enum -Enum 'estate.enum.contract_category' -If "$S.category")
         (New-HitlNote -Key 'estate.note.entry_deleted')

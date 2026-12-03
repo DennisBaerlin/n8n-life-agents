@@ -31,7 +31,7 @@ function Build-DeleteHolding {
 
     # Ablehnungs- bzw. Hard-DELETE-Hinweis haengt an tx_count.
     $H = "`$('Read Holding').item.json"
-    $summary = New-HitlSummary -Pos @(1100, 0) -Title 'finance.hitl.delete_holding' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind delete -Pos @(1100, 0) -Title 'finance.hitl.delete_holding' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.security'      "($H.sec_name ? 'finance.tpl.symbol_name' : 'finance.tpl.plain')" -Kind tpl -Params @{ symbol = "$H.symbol"; name = "$H.sec_name"; value = "$H.symbol" })
         (New-HitlLine 'finance.label.depot'         "$H.depot_label")
         (New-HitlLine 'finance.label.shares'        "$H.shares" -Kind number -Digits -1)

@@ -27,7 +27,7 @@ function Build-DeleteRecurringPayment {
 
     $S = "`$('Start').item.json"
     $R = "`$('Read Recurring').item.json"
-    $summary = New-HitlSummary -Pos @(1100, 0) -Title 'finance.hitl.delete_recurring_payment' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind delete -Pos @(1100, 0) -Title 'finance.hitl.delete_recurring_payment' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.designation'        "$S.recurring_payment_name")
         (New-HitlLine 'core.label.amount'                "$R.amount" -Kind money -Currency "$R.currency")
         (New-HitlLine 'core.label.status'                "$R.rp_status" -Kind enum -Enum 'finance.enum.status')

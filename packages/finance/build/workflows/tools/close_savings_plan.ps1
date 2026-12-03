@@ -26,7 +26,7 @@ function Build-CloseSavingsPlan {
     $S = "`$('Start').item.json"
     $P = "`$('Read Plan').item.json"
     $titleVal = New-HitlValue -Kind key -Value "($P.tx_count > 0 ? 'finance.hitl.close_savings_plan_close' : 'finance.hitl.close_savings_plan_delete')"
-    $summary = New-HitlSummary -Pos @(1100, 0) -Title 'finance.hitl.close_savings_plan' -LinesExpr $wg.CardLinesExpr -TitleParams @{ title = $titleVal } -Lines @(
+    $summary = New-HitlSummary -KindExpr "($P.tx_count > 0 ? 'end' : 'delete')" -Pos @(1100, 0) -Title 'finance.hitl.close_savings_plan' -LinesExpr $wg.CardLinesExpr -TitleParams @{ title = $titleVal } -Lines @(
         (New-HitlLine 'finance.label.plan'              "$S.savings_plan_name")
         (New-HitlLine 'finance.label.security'          "($P.security_name ? 'finance.tpl.symbol_name' : 'finance.tpl.plain')" -Kind tpl -Params @{ symbol = "$P.symbol"; name = "$P.security_name"; value = "$P.symbol" })
         (New-HitlLine 'finance.label.monthly_amount'    "$P.plan_amount" -Kind money -Currency "$P.currency")

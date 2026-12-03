@@ -1,0 +1,29 @@
+{
+ "template": "object",
+ "lang": "de",
+ "data": {
+  "action": "Neue Erinnerung anlegen",
+  "symbol": "🚗",
+  "name": "TÜV Auto",
+  "sections": [
+   {
+    "fields": [
+     {
+      "label": "Termin",
+      "value": "15.03.2027"
+     },
+     {
+      "label": "Ich melde mich",
+      "value": "14 Tage vorher, am 01.03.2027"
+     },
+     {
+      "label": "Was ich dann tue",
+      "value": "An die Hauptuntersuchung erinnern und einen Werkstatt-Termin vorschlagen"
+     }
+    ]
+   }
+  ],
+  "notes": [],
+  "stamp": "Stand 02.12.2026"
+ }
+}

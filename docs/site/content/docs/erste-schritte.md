@@ -37,7 +37,7 @@ Mehr zu den einzelnen Fachagenten und was sie können, steht unter [Befehle](bef
 1. **Noch nicht verbunden:** Falscher oder abgelaufener Code — frag den Owner nach einem neuen Link.
 2. **Bestätigung steht noch aus:** Der Owner muss deine Anfrage erst per Knopf bestätigen, bevor du loslegen kannst — kurz nachfragen hilft.
 3. **Ein Vorgang wartet auf einen Knopfdruck:** Jede Buchung oder Änderung zeigt dir der Bot vor dem Speichern zur Bestätigung an (das "Gate") — solange dieser Knopf offen ist, reagiert er auf normalen Text **nicht**. Details dazu: [Chatten & Bestätigen](chatten-bestaetigen.html).
-4. **Text löst kein wartendes Gate aus:** Willst du etwas an einer offenen Bestätigung ändern, musst du erst "Abbrechen" tippen — eine einfache Textnachricht startet stattdessen ein neues, unabhängiges Gespräch und erreicht die Bestätigung nicht.
+4. **Text löst kein wartendes Gate aus:** Willst du etwas an einer offenen Bestätigung ändern, tippe auf „Anpassen“ und schreib danach, was anders sein soll. Eine Textnachricht allein entscheidet die Karte nicht.
 5. **Unsicher, was der Bot überhaupt kann?** `/help` (oder `/hilfe`) zeigt jederzeit eine Übersicht aller Fähigkeiten.
 
 Je nach Rolle kann es sein, dass manche Aktionen zusätzlich vom Owner gegengezeichnet werden müssen (Vier-Augen-Prinzip) — das ist normal und dient eurer gemeinsamen Kontrolle über die Daten.

@@ -36,7 +36,7 @@ function Build-EstateSetPersonRecord {
             certificates_location = '$(''Start'').item.json.certificates_location'
             notes                 = '$(''Start'').item.json.notes'
         })
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'estate.hitl.set_person_record' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind change -Pos @(1320, 0) -Title 'estate.hitl.set_person_record' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'core.label.person'                "$RP.full_name")
         (New-HitlLine 'estate.label.tax_id'              "$S.tax_id" -If "$S.tax_id")
         (New-HitlLine 'estate.label.pension_no'          "$S.pension_insurance_no" -If "$S.pension_insurance_no")

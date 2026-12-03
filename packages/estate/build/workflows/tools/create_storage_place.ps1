@@ -37,7 +37,7 @@ function Build-EstateCreateStoragePlace {
             access_hint     = '$(''Start'').item.json.access_hint'
             notes           = '$(''Start'').item.json.notes'
         })
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'estate.hitl.create_storage_place' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind create -Pos @(1320, 0) -Title 'estate.hitl.create_storage_place' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'core.label.name'          "$S.name")
         (New-HitlLine 'estate.label.kind'        "$S.kind" -Kind enum -Enum 'estate.enum.storage_kind')
         (New-HitlLine 'core.label.person'        "$RP.full_name" -If "$RP.full_name")

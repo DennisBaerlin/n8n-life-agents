@@ -72,7 +72,7 @@ function Build-SetHolding {
     $R = "`$('Find Holding').item.json.r"
     $Y = "`$('Resolve Yahoo symbol').item.json"
     $quoted = "($S.symbol || $S.isin || $S.provider_symbol)"
-    $summary = New-HitlSummary -Pos @(1100, 0) -Title 'finance.hitl.set_holding' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind change -Pos @(1100, 0) -Title 'finance.hitl.set_holding' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.position'        "'finance.tpl.name_symbol'" -Kind tpl -Params @{ name = "$R.name"; symbol = "$R.symbol" })
         (New-HitlLine 'finance.label.new_name'        "$S.new_name" -If "$S.new_name")
         (New-HitlLine 'finance.label.symbol'          "'finance.tpl.change'" -Kind tpl -Params @{ from = "$R.symbol"; to = "$S.symbol" } -If "$S.symbol")

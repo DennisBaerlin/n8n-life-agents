@@ -22,9 +22,10 @@ function Get-ButtonList($Markup) {
     return $out
 }
 
-# HITL-Karte: Knoepfe mit Freigabe-Callback (Bestaetigen im Chat, test_n8n_state.ps1) oder Resume-Link (webhook-waiting).
+# HITL-Karte: Entscheidungs-Knoepfe der Gate-Karte (hitl:<token>:a|e|d) bzw. einer Cron-Karte (nhitl1, Resume-Link). Die Einweg-Info an den
+# Owner traegt nur hitl:<token>:t und ist keine Karte zum Entscheiden.
 function Test-HitlCardButtons($Buttons) {
-    return [bool](@($Buttons | Where-Object { $_.target -match '^cb:nhitl1\|' -or $_.target -match 'webhook-waiting' }).Count)
+    return [bool](@($Buttons | Where-Object { $_.target -match '^cb:hitl:[0-9a-f]{32}:[aed]$' -or $_.target -match '^cb:nhitl1\|' -or $_.target -match 'webhook-waiting' }).Count)
 }
 
 function ConvertTo-BotOutputs($Reqs) {

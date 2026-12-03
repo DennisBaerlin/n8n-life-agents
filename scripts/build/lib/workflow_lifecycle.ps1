@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # Workflow-Lifecycle (shared) — die eine Stelle fuer Workflow-ID-Verwaltung + File-Save.
 # Dot-gesourct von scripts/build/build.ps1. Keine API-Calls hier (Deploy = bootstrap_test_stack.ps1 / provision.sh).
 #
@@ -392,6 +392,17 @@ function Save-WorkflowFile {
         }
     }
 
+    # Set-Feld mit Listen-Namen (zwei Tupel auf einer Zeile, `,@(..) ,@(..)`): n8n setzt es still nicht, der Empfaenger sieht das Feld nie.
+    foreach ($n in @($Workflow.nodes)) {
+        $pr = if ($n -is [System.Collections.IDictionary]) { $n['parameters'] } else { $n.parameters }
+        foreach ($a in @($pr.assignments.assignments)) {
+            if ($null -ne $a -and ($a.name -isnot [string] -or -not $a.name)) {
+                $nn = if ($n -is [System.Collections.IDictionary]) { $n['name'] } else { $n.name }
+                throw "Save-WorkflowFile: '$Name' / Knoten '$nn' hat ein Set-Feld ohne Text als Namen — je Tupel eine eigene Zeile in Build-Set/Build-Return."
+            }
+        }
+    }
+
     # Build-Zeit-Metadaten ('_*'-Keys, z. B. '_manifest' der Capability-Discovery) werden nie
     # serialisiert — sie leben nur im Speicher fuer den Generator/Lint.
     if ($id) {
@@ -412,6 +423,11 @@ function Save-WorkflowFile {
     $json = ($out | ConvertTo-Json -Depth 30) -replace "`r`n", "`n"
     if ($OwnerChatId) {
         $json = $json -replace ('"' + [regex]::Escape($OwnerChatId) + '"'), '"__OWNER_CHAT_ID__"'
+        # Ersetzt wird nur ein Feld, das allein aus der Kennung besteht; mitten in einem Text oder Ausdruck bricht der Bau ab. Kurze Werte sind .env-Stummel (0) und stehen in jedem JSON. Test: scripts/dev/workflow_drift_test.ps1.
+        if ($OwnerChatId.Length -ge 5 -and $json.Contains($OwnerChatId)) {
+            $where = @([System.Text.Json.JsonDocument]::Parse($json).RootElement.GetProperty('nodes').EnumerateArray() | Where-Object { $_.GetRawText().Contains($OwnerChatId) } | ForEach-Object { "'$($_.GetProperty('name').GetString())'" })
+            throw "Save-WorkflowFile: '$Name' / Knoten $(if ($where) { $where -join ', ' } else { '(ausserhalb der Knoten)' }) enthaelt die Owner-Kennung mitten in einem Text (landet im oeffentlichen Repo) -> in der Def den Platzhalter __OWNER_CHAT_ID__ schreiben."
+        }
     }
     # Nur bei echter Aenderung schreiben: unveraenderte Dateien behalten ihr Aenderungsdatum (kein OneDrive-Sync).
     # Ordinal, nicht -ceq: der Kulturvergleich uebergeht Zeichen ohne Gewicht (Null-Breite), ein solcher Hand-Eingriff bliebe unsichtbar.

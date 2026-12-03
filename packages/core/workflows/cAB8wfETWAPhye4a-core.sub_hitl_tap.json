@@ -1,0 +1,258 @@
+{
+  "id": "cAB8wfETWAPhye4a",
+  "name": "core.sub_hitl_tap",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "action"
+            },
+            {
+              "name": "resume_url"
+            },
+            {
+              "name": "stage"
+            },
+            {
+              "name": "token"
+            },
+            {
+              "name": "chat_id"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -880,
+        0
+      ],
+      "id": "6caeb6b8-24d9-5215-80e3-5af8aa73ce62",
+      "name": "Start"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cdc3e2cf-cdb1-5e85-9d1f-a041acee8dae",
+              "leftValue": "={{ String($('Start').first().json.action || '') === 'text' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -660,
+        0
+      ],
+      "id": "6da1d6ee-bbab-595f-a51d-499b99670f72",
+      "name": "Text version?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ String($('Start').first().json.resume_url || '').replace(/^.*(?=\\/webhook-waiting\\/)/, 'http://127.0.0.1:5678').replace(/(\\/webhook-waiting\\/[0-9]+)(?=\\?|$)/, (m) => m + '/' + String($('Start').first().json.stage || '')) }}",
+        "options": {
+          "timeout": 5000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -440,
+        160
+      ],
+      "id": "c52b5eb4-5fc9-5658-8265-dae4164ceeee",
+      "name": "Wake gate",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "324b0e6a-1c8e-5bbf-ae77-f3b3dd0b1dd9",
+              "leftValue": "={{ Number($json.statusCode) === 409 && $runIndex < 8 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -220,
+        160
+      ],
+      "id": "3bc971cc-5eb0-578c-af96-5a8d0ddf132f",
+      "name": "Not waiting yet?"
+    },
+    {
+      "parameters": {
+        "amount": 1,
+        "unit": "seconds"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        80
+      ],
+      "id": "d3f12ae4-3f5f-59cc-b044-89a39db2a863",
+      "name": "Pause before retry",
+      "webhookId": "a58e3ba8-1a4e-5ee4-bbbf-12568c2c8055"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "OSoVTg6xVE2oogtj",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/OSoVTg6xVE2oogtj",
+          "cachedResultName": "core.sub_hitl_send"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "token": "={{ String($('Start').first().json.token || '') }}",
+            "mode": "text",
+            "chat_id": ""
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        -440,
+        -160
+      ],
+      "id": "ac5c80fe-46ab-5746-b72c-35c51e4fe1b1",
+      "name": "Send text version"
+    },
+    {
+      "parameters": {
+        "content": "## Ablauf\n**Folge eines Tipps auf eine Bestätigungs-Karte**\n\nDer Orchestrator ruft diesen Baustein nach der Quittung (Hitl route?) und wartet nicht auf ihn. Die Wahl hat agent.fn_tap_hitl_card schon geprüft und vermerkt. WECKEN (action decide): Wake gate schickt die Weck-Anfrage an den Wait-Knoten des Gates. Die Adresse wird auf 127.0.0.1 umgeschrieben (der Server erreicht sich über seine öffentliche Adresse nicht überall) und bekommt den Suffix der Stufe. Antwort 409 = das Gate wartet noch nicht: nach einer Sekunde erneut, höchstens achtmal. Jeder andere Ausgang endet hier. Die Anfrage trägt keine Entscheidung, das Gate liest sie aus agent.hitl_cards; geht die Anfrage verloren, liest es sie an der Wartegrenze. TEXT (action text, Knopf Als Text zeigen): core.sub_hitl_send schickt die Text-Fassung aus der Karten-Zeile mit denselben Entscheidungs-Knöpfen. Entscheidet nichts.",
+        "height": 340,
+        "width": 620,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -900,
+        -760
+      ],
+      "id": "d726b451-597a-536c-a91f-afb99b6a164e",
+      "name": "Überblick"
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Text version?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Text version?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send text version",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Wake gate",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Wake gate": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Not waiting yet?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Not waiting yet?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Pause before retry",
+            "type": "main"
+          }
+        ],
+        []
+      ]
+    },
+    "Pause before retry": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Wake gate",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "Nd3UVmUTzTLOBeba"
+  }
+}

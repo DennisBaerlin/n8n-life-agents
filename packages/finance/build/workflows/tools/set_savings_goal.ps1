@@ -88,7 +88,7 @@ function Build-SetSavingsGoal {
     $P = "`$('Resolve Person').item.json"
     $RS = "`$('Resolve Reserve').item.json"
     $Y  = "`$('Dry run').item.json.r"
-    $summary = New-HitlSummary -Pos @(2420, 0) -Title 'finance.hitl.set_savings_goal' -LinesExpr $wg.CardLinesExpr -ApproveKeyExpr $wg.ApproveKeyExpr -Lines @(
+    $summary = New-HitlSummary -Kind change -Pos @(2420, 0) -Title 'finance.hitl.set_savings_goal' -LinesExpr $wg.CardLinesExpr -ApproveKeyExpr $wg.ApproveKeyExpr -Lines @(
         (New-HitlLine 'finance.label.goal'               "$S.goal_name")
         (New-HitlLine 'finance.label.new_name'           "$S.new_name" -If "$S.new_name")
         (New-HitlLine 'finance.label.beneficiary_person' "($P.full_name || $S.beneficiary_person)" -If "$S.beneficiary_person")

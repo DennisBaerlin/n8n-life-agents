@@ -65,7 +65,7 @@ function Build-ImportBankExport {
     $lotsDry = Build-Pg 'Preview lots' @(1100, 0) "=SELECT core.fn_dry_run('finance.fn_replace_takeover_with_lots(jsonb)'::regprocedure, `$1::jsonb) AS r;" $lotsParams
     $L = "`$('Preview lots').first().json.r"
     $ifLots = Build-If 'Lots to replace?' @(1320, 0) "={{ $L.ok === true && ($L.replaced || []).length > 0 }}" 'true' 'equals' 'boolean'
-    $lotsSummary = New-HitlSummary -Name 'Lots summary' -Pos @(1540, -200) -Title 'finance.hitl.replace_takeover_lots' `
+    $lotsSummary = New-HitlSummary -Kind book -Name 'Lots summary' -Pos @(1540, -200) -Title 'finance.hitl.replace_takeover_lots' `
         -TitleParams @{ account = "$L.account_label" } -LinesExpr "($L.card_lines || [])"
     $lotsApproval = Build-CallWorkflow 'Request lots approval' @(1760, -200) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Lots summary').item.json.summary }}"; chat_id = "={{ `$('Start').first().json.chat_id }}" })

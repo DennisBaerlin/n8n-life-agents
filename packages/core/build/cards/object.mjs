@@ -1,5 +1,5 @@
 // Vorlage object: eine Bestaetigungs-Karte des HITL-Gates (Anlegen, Aendern, Buchen, Loeschen, Beenden) als Bild. Daten fertig formatiert:
-// {requester?, action, symbol?, name, headline?, headline_note?, sections[{label?, fields[{label, value, before?}]}],
+// {requester?, action?, symbol?, name, headline?, headline_note?, sections[{label?, fields[{label, value, before?}]}],
 //  notes[{text, tone: info|warn|alert}], compact?, more?, stamp}. before = bisheriger Wert beim Aendern, graue Zeile unter dem neuen.
 // Anders als in den Listen (parts.mjs row) wird hier nie gekuerzt: jeder Wert wird mitbestaetigt. Passt die Karte nicht (too_tall),
 // malt der Aufrufer kompakt, teilt sie auf mehrere Bilder oder nimmt die Text-Fassung. Zuordnung: object_picture.js.
@@ -8,7 +8,7 @@ import { h, txt, frame, band, foot } from './parts.mjs';
 function head(T, d) {
   return h('div', { flexDirection: 'column', padding: '16px 20px 14px 20px', backgroundColor: T['bg-soft'], borderBottom: '1px solid ' + T.hairline },
     d.requester ? txt(d.requester, { fontSize: 13, color: T.ink, fontWeight: 600, marginBottom: 4 }) : null,
-    txt(d.action, { fontSize: 13, color: T.gray, fontWeight: 600 }),
+    d.action ? txt(d.action, { fontSize: 13, color: T.gray, fontWeight: 600 }) : null,
     h('div', { alignItems: 'center', marginTop: 8 },
       d.symbol ? h('div', { width: 42, height: 42, borderRadius: 12, backgroundColor: T.bg, border: '1px solid ' + T.hairline, alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: 22 }, txt(d.symbol, {})) : null,
       txt(d.name, { fontSize: 20, fontWeight: 600, letterSpacing: -0.2, marginLeft: d.symbol ? 12 : 0, flexShrink: 1, minWidth: 0 })),

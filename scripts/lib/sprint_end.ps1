@@ -10,7 +10,7 @@
 # <Tagebuch>" und "Übergabe: <..>" (Schritt 7 getan). Ausnahmen je Zeile im Stand: "bleibt: <Grund>" (Session, Worktree, Zweig),
 # "Owner klärt: <Zweig>".
 
-$script:SprintEndTitles = @('', 'Nachschau', 'Sessions', 'Worktrees', 'Zweige', 'Container und Docker', 'Prozess-Session', 'Archiv', 'Übergabe-Memory')
+$script:SprintEndTitles = @('', 'Live-Update und Nachschau', 'Sessions', 'Worktrees', 'Zweige', 'Container und Docker', 'Prozess-Session', 'Archiv', 'Übergabe-Memory')
 $script:SprintEndBell = [char]::ConvertFromUtf32(0x1F514)
 
 function Get-SprintEndField([string[]]$Lines, [string]$Key) {
@@ -100,6 +100,21 @@ function Test-SprintEndNachschau([string]$StandText, [string]$JournalText, [obje
         }
     }
     New-SprintEndResult 1 $open
+}
+
+# Live-Update (Release-Ablauf: die Leitung startet es selbst mit scripts/live_update.ps1): Live muss der neueste stabile Tag laufen.
+# $LiveVersion = Ausgabe von `lifeagents version` oder $null (nicht lesbar; entschuldigt nur der Owner-Vermerk sprintende live).
+function Test-SprintEndLive($LiveVersion, [object[]]$Tags, [string[]]$Excused) {
+    $newest = @($Tags | Where-Object { $_ -and $_.Name -cmatch '^v\d+\.\d+\.\d+$' } | Sort-Object -Property Time -Descending) | Select-Object -First 1
+    if (-not $newest) { return @() }
+    $live = "$LiveVersion".Trim()
+    if (-not $live) {
+        if ($Excused -contains 'live') { return @() }
+        return @("Live-Version nicht lesbar (nicht prüfbar); neuester Tag $($newest.Name)")
+    }
+    if ($live -ceq $newest.Name) { return @() }
+    $shown = if ($live -cmatch '^v\d+\.\d+\.\d+(?:-rc\.\d+)?$') { $live } else { 'keine Release-Version' }
+    return @("Live läuft $shown, neuester Tag $($newest.Name): .\scripts\live_update.ps1 -Tag $($newest.Name)")
 }
 
 # Sessions = @{Id; Title; Archived; SpawnedFrom; Worktree; Branch; Created; Cli}, schon auf den Repo-Ordner gefiltert.
@@ -219,7 +234,7 @@ function Test-SprintEndMemory([object[]]$Files, [string]$IndexText, $ArchiveTime
 
 # Alles zusammen. $D (Daten, siehe sprint_end_data.ps1): Stand, StandText, JournalText, Archived, ArchStandText, ArchJournalText,
 # ArchiveTime, Tags, Now, Sessions, LeadId, SelfId, Worktrees, Local, Remote, Docker, BefundErledigt, MemoryFiles, MemoryIndex,
-# FinishedIds, ProcessUnmerged, Excused. Sessions $null = App-Dateien nicht lesbar.
+# FinishedIds, ProcessUnmerged, Excused, LiveVersion. Sessions $null = App-Dateien nicht lesbar, LiveVersion $null = Live nicht lesbar.
 function Invoke-SprintEnd($D) {
     $stand = ConvertFrom-SprintEndStand $D.StandText
     $archived = if ($D.ArchStandText) { ConvertFrom-SprintEndStand $D.ArchStandText } else { $null }
@@ -234,7 +249,8 @@ function Invoke-SprintEnd($D) {
     $sessions = $D.Sessions
     $proc = if ($procId -and $sessions) { @($sessions | Where-Object { $_.Id -eq $procId }) | Select-Object -First 1 } else { $null }
     $results = @()
-    $results += Test-SprintEndNachschau $evStand $evJournal $D.Tags $evStart $D.Now
+    $nach = Test-SprintEndNachschau $evStand $evJournal $D.Tags $evStart $D.Now
+    $results += New-SprintEndResult 1 (@($nach.Open) + @(Test-SprintEndLive $D.LiveVersion $D.Tags $D.Excused))
     if ($null -eq $sessions) {
         $appOpen = if ($D.Excused -contains 'app-dateien') { @() } else { @('App-Session-Dateien nicht lesbar (nicht prüfbar)') }
         $results += New-SprintEndResult 2 $appOpen

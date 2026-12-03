@@ -122,7 +122,7 @@ exit 1
     Assert-True 'mit LIVE_INSTANCE_*: Ziel ist der LIVE-Host' ($r.Calls.Count -ge 1 -and ($r.Calls -join ' ') -match 'livebox\.example\.invalid' -and ($r.Calls -join ' ') -notmatch 'devbox') ($r.Calls -join ' | ')
 
     Write-Host 'Trennung im Repo: DEV_INSTANCE_* nur im Reset-Skript'
-    $liveUsers = @('scripts/refresh_privacy_denylist.ps1', 'scripts/live_read.ps1', 'scripts/lib/live_read.ps1','.claude/skills/live-findings/SKILL.md', '.claude/skills/cost-report/SKILL.md')
+    $liveUsers = @('scripts/refresh_privacy_denylist.ps1', 'scripts/live_read.ps1', 'scripts/lib/live_read.ps1', 'scripts/live_update.ps1','.claude/skills/live-findings/SKILL.md', '.claude/skills/cost-report/SKILL.md')
     # Die Nutzer duerfen DEV_INSTANCE_* nur als Verbot nennen ("tabu", "kein Rueckfall"), nie als Zugang lesen.
     foreach ($f in $liveUsers) {
         $t = [System.IO.File]::ReadAllText((Join-Path $repo $f))

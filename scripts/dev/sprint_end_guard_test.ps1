@@ -26,7 +26,7 @@ $base = @{
     Tags = @([pscustomobject]@{ Name = 'v0.53.0'; Time = (T '2026-12-04 12:00') }); Now = (T '2026-12-06 09:00'); LeadId = 'local_1ead'; SelfId = 'local_1ead'
     Sessions = @((New-Session 'local_1ead' 'L' '' $false), (New-Session 'local_c0de' 'P' 'local_1ead' $true)); Worktrees = @(); Local = @(); Remote = @()
     Docker = [pscustomobject]@{ Available = $true; StoppedOwn = @(); OrphanVolumes = 0; StaleImages = @(); WorktreeOrphans = @() }
-    BefundErledigt = 0; MemoryFiles = @(); MemoryIndex = ''; FinishedIds = @(); ProcessUnmerged = $false; Excused = @()
+    BefundErledigt = 0; MemoryFiles = @(); MemoryIndex = ''; FinishedIds = @(); ProcessUnmerged = $false; Excused = @(); LiveVersion = 'v0.53.0'
 }
 $post = $base.Clone()
 $post.StandText = "Sprint: S8`nSprint-Start: 2026-12-05 11:00`nVorgänger: a, b`nÜbergabe: 2026-12-05 11:05`n"

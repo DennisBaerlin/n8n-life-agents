@@ -61,7 +61,7 @@ Lage beim Laden (Skript `scripts/dev/lage.ps1`, läuft vor dem Lesen dieses Skil
 
 Die Zeile `Sprint-Ende: <Get-Date>` im Stand beginnt die Checkliste. `.\scripts\dev\sprint_end_check.ps1` nennt je Schritt OK oder OFFEN mit Fund; der Hook sperrt Archivieren (7) bis 1–6, das Memory (8) bis 1–7 und jede Übergabe (Titel ohne `[Leitung]`, Abpinnen, Leeren, `register_sub_session.ps1 -Handover`) bis 1–8. Befehle und Grenzen → sessions.md *Sprint-Ende*.
 
-1. **Nachschau** nach dem Tag in den Stand, danach im Tagebuch `Erledigt: Nachschau <Tag>` (sessions.md *Release-Ablauf* 9).
+1. **Nachschau** nach dem Tag in den Stand, danach im Tagebuch `Erledigt: Nachschau <Tag>` (sessions.md *Release-Ablauf* 10); live läuft der neueste Tag (*Release-Ablauf* 9, `live_update.ps1`).
 2. **Sessions:** Unter- und Routine-Sessions (🔔) auf das Ja des Owners archivieren (weiterlaufende vorher `detach_session`), sonst im Stand `bleibt: <Grund>`.
 3. **Worktrees** fertiger Sessions entfernen.
 4. **Zweige** lokal und auf GitHub aufräumen (GitHub nur auf Owner-Wort), Reste als `Owner klärt: <Zweig>`.

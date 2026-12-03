@@ -28,6 +28,7 @@ function New-Run([hashtable]$Over = @{}) {
         Tags = @($tag); Now = (T '2026-12-06 09:00'); LeadId = 'local_lead'; SelfId = 'local_lead'
         Sessions = @((S 'local_lead' 'Leitung' '' $false), $proc); Worktrees = @(); Local = @(); Remote = @()
         Docker = $emptyDocker; BefundErledigt = 0; MemoryFiles = @(); MemoryIndex = ''; FinishedIds = @(); ProcessUnmerged = $false; Excused = @()
+        LiveVersion = 'v0.53.0'
     }
     foreach ($k in $Over.Keys) { $d[$k] = $Over[$k] }
     $d
@@ -78,6 +79,32 @@ $r = Run @{ Now = (T '2026-12-05 11:00'); JournalText = $journal -replace 'Nachs
 Assert-That 'noch nicht abgelaufene Nachschau mit Zeile im Stand: OK' ((Get-Step $r 1).Ok)
 $r = Run @{ StandText = $oldStand -replace 'Nachschau fällig[^\n]*\n', '' ; JournalText = $journal -replace 'Nachschau v0.53.0', 'x' }
 Assert-That 'Tag im Sprint ohne Nachschau-Zeile: OFFEN' (-not (Get-Step $r 1).Ok)
+
+Write-Host 'Schritt 1 Live-Update (Live-Version = neuester stabiler Tag):'
+$newer = [pscustomobject]@{ Name = 'v0.54.0'; Time = (T '2026-12-05 09:00') }
+$rc = [pscustomobject]@{ Name = 'v0.55.0-rc.1'; Time = (T '2026-12-05 11:00') }
+$r = Run
+Assert-That 'Live = neuester Tag: OK' ((Get-Step $r 1).Ok)
+$r = Run @{ Tags = @($tag, $newer); JournalText = $journal + "- 2026-12-06 08:00 Erledigt: Nachschau v0.54.0`n" }
+$o = @((Get-Step $r 1).Open)
+Assert-That 'Live aelter als der neueste Tag: OFFEN, nennt beide und den Befehl' ((-not (Get-Step $r 1).Ok) -and $o.Count -eq 1 -and $o[0] -like '*v0.53.0*v0.54.0*' -and $o[0] -like '*live_update.ps1 -Tag v0.54.0*') ($o -join ' | ')
+$r = Run @{ Tags = @($newer, $tag); LiveVersion = 'v0.54.0'; JournalText = $journal + "- 2026-12-06 08:00 Erledigt: Nachschau v0.54.0`n" }
+Assert-That 'neuester Tag nach Zeit, nicht nach Listen-Reihenfolge: OK' ((Get-Step $r 1).Ok)
+$r = Run @{ Tags = @($tag, $rc) }
+Assert-That 'Vorab-Tag zaehlt nicht als neuester Tag: kein Live-Befund' (@((Get-Step $r 1).Open | Where-Object { $_ -like 'Live*' }).Count -eq 0) ((Get-Step $r 1).Open -join ' | ')
+$r = Run @{ LiveVersion = $null }
+Assert-That 'Live nicht lesbar: OFFEN (nie still OK)' ((-not (Get-Step $r 1).Ok) -and (Get-Step $r 1).Open[0] -like '*nicht lesbar*')
+$r = Run @{ LiveVersion = $null; Excused = @('live') }
+Assert-That 'Live nicht lesbar, Owner-Vermerk live: durchgelassen' ((Get-Step $r 1).Ok)
+$r = Run @{ LiveVersion = 'v0.52.0'; Excused = @('live') }
+Assert-That 'Vermerk live entschuldigt nur Nicht-Lesbar, keine alte Version: OFFEN' (-not (Get-Step $r 1).Ok)
+$r = Run @{ LiveVersion = 'keine installierte Release-Version (Entwicklungs-Stand oder deinstalliert)' }
+$o = @((Get-Step $r 1).Open)
+Assert-That 'Live ohne Release-Version: OFFEN, Ausgabe nicht wiedergegeben' ((-not (Get-Step $r 1).Ok) -and $o[0] -like '*keine Release-Version*' -and $o[0] -notlike '*Entwicklungs-Stand*') ($o -join ' | ')
+$r = Run @{ Tags = @(); LiveVersion = $null }
+Assert-That 'ohne Tag nichts zu pruefen: OK' ((Get-Step $r 1).Ok)
+$r = Run @{ Tags = @($tag, $newer); JournalText = $journal + "- 2026-12-06 08:00 Erledigt: Nachschau v0.54.0`n" }
+Assert-That 'Live alt sperrt das Archiv (Schritt 1 offen)' ((Get-SprintEndBlock $r 'archiv') -like 'Schritt 1 *live_update*')
 
 Write-Host 'Schritt 2 Sessions:'
 $open = S 'local_w1' 'W1' 'local_lead' $false

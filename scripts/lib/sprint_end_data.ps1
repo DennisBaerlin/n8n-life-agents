@@ -1,5 +1,6 @@
 ﻿#Requires -Version 7.6
-# sprint_end_data.ps1 -- liest die Quellen der Sprint-Ende-Pruefung (Stand, Tagebuch, Archiv, git, App-Session-Dateien, Docker, Memory)
+# sprint_end_data.ps1 -- liest die Quellen der Sprint-Ende-Pruefung (Stand, Tagebuch, Archiv, git, App-Session-Dateien, Docker, Memory,
+# installierte Live-Version per ssh ueber scripts/lib/live_read.ps1)
 # und gibt sie als Daten an scripts/lib/sprint_end.ps1 (Invoke-SprintEnd). Nur lesend; nur ein Lesefehler macht eine Quelle zu $null
 # (die Pruefung meldet sie dann als "nicht prüfbar", nie als OK). Der Zweig-Abgleich holt GitHub mit "git fetch --prune origin".
 # Nutzer: scripts/dev/sprint_end_check.ps1, .claude/hooks/sprint_end_guard.ps1, scripts/dev/sprint_end_stop.ps1, lage.ps1, release_ready.ps1.
@@ -8,6 +9,7 @@
 . (Join-Path $PSScriptRoot 'docker_cleanup_select.ps1')
 . (Join-Path $PSScriptRoot 'owner_vermerk.ps1')
 . (Join-Path $PSScriptRoot 'version_pins.ps1')
+. (Join-Path $PSScriptRoot 'live_read.ps1')
 
 function Read-SprintEndText([string]$Path) {
     if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return '' }
@@ -145,6 +147,17 @@ function Get-SprintEndDocker([string]$Root, [object[]]$AllWorktrees, [object[]]$
     }
 }
 
+# Installierte Live-Version (`lifeagents version`, lesend); $null = kein Zugang in der .env, Ziel nicht erreichbar oder Fehler.
+function Get-SprintEndLiveVersion([string]$MainRoot) {
+    try {
+        $acc = Get-LiveAccess $MainRoot
+        if (-not $acc) { return $null }
+        $r = Invoke-LiveRemote (New-LiveTarget 'ssh' 'lifeagents' $acc) (Get-LiveVersionCommand 'lifeagents')
+        if ($r.Rc -ne 0) { return $null }
+        return (@($r.Lines | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) | Select-Object -First 1)
+    } catch { return $null }
+}
+
 function Get-SprintEndMemoryDir([string]$MainRoot) {
     Join-Path $env:USERPROFILE (Join-Path '.claude\projects' (Join-Path ($MainRoot -replace '[^A-Za-z0-9-]', '-') 'memory'))
 }
@@ -193,6 +206,7 @@ function Get-SprintEndData([string]$MainRoot, [string]$LeadId, [string]$SelfId, 
     $pid1 = Get-SprintEndProcessId $d.JournalText $stand.Sprint
     if ($pid1 -and $sessions) { $proc = @($sessions | Where-Object { $_.Id -eq $pid1 }) | Select-Object -First 1 }
     $d.ProcessUnmerged = [bool]($proc -and $proc.Branch -and (@($d.Local | Where-Object { $_.Name -eq $proc.Branch -and $_.Plus -gt 0 }).Count))
-    $d.Excused = @(foreach ($q in 'docker', 'app-dateien', 'github') { if (Test-OwnerVermerk $MainRoot 'sprintende' $q) { $q } })
+    $d.LiveVersion = Get-SprintEndLiveVersion $MainRoot
+    $d.Excused = @(foreach ($q in 'docker', 'app-dateien', 'github', 'live') { if (Test-OwnerVermerk $MainRoot 'sprintende' $q) { $q } })
     $d
 }

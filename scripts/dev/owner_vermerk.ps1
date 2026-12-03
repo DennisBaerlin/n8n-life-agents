@@ -10,7 +10,7 @@
 #         .\scripts\dev\owner_vermerk.ps1 -List
 # abnahme/push/merge-ungeprueft: -Ref ist Branch, Tag oder Commit und wird zum vollen Commit-Hash aufgeloest (der Vermerk gilt nur fuer genau
 # diesen Stand). decke: -Ref woertlich aus der Meldung von scripts/ratchet_guard.ps1. sprintende: -Ref ist die Quelle der Sprint-Ende-Pruefung
-# (docker, app-dateien, github), die nicht lesbar ist; die Sperre scripts/lib/sprint_end.ps1 laesst sie dann als vom Owner entschuldigt durch. -MainRoot/-Datum/-Session nur fuer den Test.
+# (docker, app-dateien, github, live), die nicht lesbar ist; die Sperre scripts/lib/sprint_end.ps1 laesst sie dann als vom Owner entschuldigt durch. -MainRoot/-Datum/-Session nur fuer den Test.
 # Exit-Code 0 = geschrieben bzw. gelistet; 1 = Fehlbedienung.
 param(
     [ValidateSet('abnahme', 'decke', 'push', 'merge-ungeprueft', 'sprintende')][string]$Art,
@@ -40,7 +40,7 @@ if (-not $Wortlaut -or -not $Wortlaut.Trim()) { Write-Host 'FEHLER: -Wortlaut fe
 if ($Wortlaut -match '[\r\n]') { Write-Host 'FEHLER: -Wortlaut einzeilig angeben.' -ForegroundColor Red; exit 1 }
 
 if ($Art -eq 'sprintende') {
-    if ($Ref -notin @('docker', 'app-dateien', 'github')) { Write-Host "FEHLER: sprintende braucht -Ref docker, app-dateien oder github (die Quelle, die nicht lesbar ist)." -ForegroundColor Red; exit 1 }
+    if ($Ref -notin @('docker', 'app-dateien', 'github', 'live')) { Write-Host "FEHLER: sprintende braucht -Ref docker, app-dateien, github oder live (die Quelle, die nicht lesbar ist)." -ForegroundColor Red; exit 1 }
 } elseif ($Art -ne 'decke') {
     $hash = (& git -C $MainRoot rev-parse --verify --quiet "$Ref^{commit}" 2>$null)
     if (-not $hash) { Write-Host "FEHLER: '$Ref' ist kein Commit im Repo." -ForegroundColor Red; exit 1 }

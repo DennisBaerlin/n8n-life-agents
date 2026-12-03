@@ -189,7 +189,7 @@ function Test-AnswerRules([string]$Answer, [object[]]$Tools, [object[]]$Live = @
     $ownerSteps = @($blocks) + @(if ($item.Success) { $item.Groups[1].Value + $item.Groups[2].Value })
     $self = @($ownerSteps | Where-Object { $_ -match $script:AnswerSelfStepRx } | ForEach-Object { [regex]::Match($_, $script:AnswerSelfStepRx).Value } | Select-Object -Unique)
     foreach ($s5 in $self) {
-        $out += "Owner-Schritt '$s5': Release signieren (Karte '<Tag> unterschreiben?', dann sign_release.ps1 <tag> -NoPassphrase) und das Live-Update (Sicherung, lifeagents update, doctor) macht die Leitung selbst (docs/reference/sessions.md *Stehende Freigaben*); nicht dem Owner als Befehl oder Aufgabe geben."
+        $out += "Owner-Schritt '$s5': Release signieren (Karte '<Tag> unterschreiben?', dann sign_release.ps1 <tag> -NoPassphrase) und das Live-Update (scripts\live_update.ps1 -Tag <tag>) macht die Leitung selbst (docs/reference/sessions.md *Release-Ablauf* 8 und 9); nicht dem Owner als Befehl oder Aufgabe geben."
     }
     if ($item.Success) {
         $what = ($item.Groups[1].Value + $item.Groups[2].Value).Trim()

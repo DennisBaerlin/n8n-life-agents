@@ -1,7 +1,9 @@
 ﻿#Requires -Version 7.6
 # live_read.ps1 -- der eine lesende Zugang zum Produktiv-System fuer die Routinen (/live-findings, /cost-report,
 # refresh_privacy_denylist.ps1) im Docker-Verbund (`docker exec <projekt>-postgres|-master`). Dot-sourcen; Befehls-Bausteine sind rein und ohne Netz testbar
-# (scripts/dev/live_read_test.ps1). Aufrufer: scripts/live_read.ps1 und scripts/refresh_privacy_denylist.ps1; laedt dotenv.ps1.
+# (scripts/dev/live_read_test.ps1). Aufrufer: scripts/live_read.ps1, scripts/refresh_privacy_denylist.ps1, die Sprint-Ende-Pruefung
+# (scripts/lib/sprint_end_data.ps1, nur `lifeagents version`) und als einziger schreibender Nutzer das Live-Update
+# scripts/live_update.ps1 (Zugang und Ausfuehrung von hier, eigene Befehle in scripts/lib/live_update.ps1); laedt dotenv.ps1.
 # Zugang (LIVE_INSTANCE_*) kommt aus der .env des Haupt-Checkouts, nie ein Rueckfall auf DEV_INSTANCE_*.
 # Ziel-Arten ($Target.Kind): ssh (Produktiv-System), local (Test: derselbe Befehl in bash auf diesem Rechner, z. B. gegen einen
 # lokalen Test-Verbund).
@@ -77,6 +79,9 @@ function Get-LiveSqlErrorText([string[]]$ErrLines) {
 
 function Get-LiveRuntimeCommand([string]$Project) { "docker inspect -f '{{.State.Running}}' $Project-master" }
 
+# Installierte Release-Version (lesend; die VERSION-Datei der CLI). Nutzer: scripts/live_update.ps1, Sprint-Ende-Pruefung.
+function Get-LiveVersionCommand([string]$Project) { "docker exec $Project-master lifeagents version" }
+
 # --- Ausfuehrung ---------------------------------------------------------------------------------------------------------
 function ConvertTo-ArgQuoted([string]$s) { '"' + ($s -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"' }
 
@@ -122,7 +127,8 @@ function Invoke-LiveRemote($Target, [string]$Command, [string]$Stdin = '') {
         'ssh' {
             $a = $Target.Access
             # StrictHostKeyChecking=yes ausdruecklich: eine Nutzer-Config mit "no" liesse sonst einen falschen Host durch.
-            return Invoke-NativeStdin 'ssh' @('-i', $a.Key, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', "$($a.User)@$($a.Host)", $Command) $Stdin
+            # ConnectTimeout: ein nicht erreichbares Ziel haelt sonst minutenlang (die Sprint-Ende-Sperre fragt die Live-Version).
+            return Invoke-NativeStdin 'ssh' @('-i', $a.Key, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=10', "$($a.User)@$($a.Host)", $Command) $Stdin
         }
         'local' { return Invoke-NativeStdin (Get-LocalBash) @('-c', $Command) $Stdin }
         default { throw "Ziel-Art '$($Target.Kind)' unbekannt." }

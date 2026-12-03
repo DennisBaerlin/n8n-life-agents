@@ -18,8 +18,8 @@
 --   wenn loan_overview sie kennt), auch wenn pausiert; Bindung schon abgelaufen -> warn „abgelaufen" ohne Banner
 --   (Anschluss oder Datum nachpflegen); pausiert -> neutral; Grund in der Erklaerzeile, Datum in der Zeile darunter. „schuldenfrei {Jahr}" (payoff_date_projected, nur wenn die
 --   Tilgung bis zum Laufzeitende fertig ist) steht im Aufklappen.
---   Aufklappen (details, NULL-Zeilen entfallen, hoechstens 8): Bank, Kreditnehmer (nur Haushalt), Kreditbetrag +
---   Auszahlung, getilgt, „Rate (Zins x %)" mit Zins/Tilgung (angehalten „zurzeit keine"), „Zinsbindung
+--   Aufklappen (details, NULL-Zeilen entfallen, hoechstens 8): Kreditgeber (Freitext, auch eine Person), Kreditnehmer
+--   (nur Haushalt), Kreditbetrag + Auszahlung, getilgt, „Rate (Zins x %)" mit Zins/Tilgung (angehalten „zurzeit keine"), „Zinsbindung
 --   bis" + Restschuld dann, „Laufzeitende" + Schlussrate (nur ohne Payoff), schuldenfrei voraussichtlich + Zinsen bis
 --   dahin (nur bei Payoff bis zum Laufzeitende; keine Projektion darueber hinaus). Endet die Bindung mit der
 --   Laufzeit, steht nur die Laufzeitende-Zeile; ohne Restbetrag steht sie ohne Betrag.

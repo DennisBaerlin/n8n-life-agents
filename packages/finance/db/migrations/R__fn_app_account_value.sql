@@ -13,6 +13,8 @@
 --   core.fn_app_can_act) -> Feld tap = „acem:<id>“, die Seite haengt beim Tipp „:<zeichen>“ an. Ohne ID kein tap, und
 --   keins bei einem Namen mit Zeichen vorn: das gespeicherte Zeichen bliebe vom Namen verdeckt (Wahl ohne Wirkung).
 --   RUECKGABE: jsonb {kind, symbol, badge, name[, tap]}
+--   Dazu: fn_app_account_ref (Konto-Wert ueber die ID) und fn_app_bank_row (Detail-Zeile „Bank“, die das Kuerzel
+--   ausschreibt; NULL, wenn die Kachel keins traegt).
 --   Tests: tests/db/finance/test_fn_app_account_value.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_app_account_value(p_emoji text, p_type finance.account_type, p_name text, p_bank text,
@@ -29,6 +31,17 @@ BEGIN
         'badge', finance.fn_bank_initials(p_bank),
         'name', COALESCE(NULLIF(v_rest, ''), p_name))
         || CASE WHEN p_tap_id IS NULL OR v_rest IS NOT NULL THEN '{}'::jsonb ELSE jsonb_build_object('tap', 'acem:' || p_tap_id) END;
+END;
+$$;
+
+-- fn_app_bank_row: dieselbe Bedingung wie das Kuerzel an der Kachel -> keine Zeile ohne Kuerzel und umgekehrt
+CREATE OR REPLACE FUNCTION finance.fn_app_bank_row(p_bank text)
+RETURNS jsonb LANGUAGE plpgsql STABLE
+SET search_path = pg_catalog, finance, pg_temp
+AS $$
+BEGIN
+    IF finance.fn_bank_initials(p_bank) IS NULL THEN RETURN NULL; END IF;
+    RETURN jsonb_build_object('label', core.fn_ui_tpl('finance.app.accounts.d_bank'), 'value', btrim(p_bank));
 END;
 $$;
 

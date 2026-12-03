@@ -300,6 +300,15 @@ BEGIN
      OR v_it->'value' <> core.fn_ui_tpl('finance.app.depot.perf_pa', jsonb_build_object('pct', core.fn_ui_num(10.0, 1, true)))
      OR v_it->'details' <> jsonb_build_array(jsonb_build_object('label', core.fn_ui_tpl('finance.app.depot.d_perf_how'), 'value', NULL)) THEN
     RAISE EXCEPTION 'FAIL [6c] Depot ab 1 Jahr: +10,0 %% pro Jahr als Wert (keine Pille), seit-Datum, nur die Erklaerung (kein „Wert heute"), got %', v_it; END IF;
+  -- [6c2] Depot mit Bank: Zeile „Bank" im Aufklappen nach dem Erklaer-Satz, „Alle Depots" ohne
+  UPDATE finance.accounts SET bank = 'Lindenbank eG' WHERE name = '__apdp_perf1__';
+  v_it := finance.fn_app_screen_depot(jsonb_build_object('person_id', 'apdp_owner'))->'sections'->0;
+  IF v_it->'items'->0->'details' <> jsonb_build_array(
+       jsonb_build_object('label', core.fn_ui_tpl('finance.app.depot.d_perf_how'), 'value', NULL),
+       jsonb_build_object('label', core.fn_ui_tpl('finance.app.accounts.d_bank'), 'value', 'Lindenbank eG'))
+     OR (v_it->'items'->2->'details')::text LIKE '%finance.app.accounts.d_bank%' THEN
+    RAISE EXCEPTION 'FAIL [6c2] Zeile Bank im Rendite-Abschnitt, got %', v_it->'items'; END IF;
+  UPDATE finance.accounts SET bank = NULL WHERE name = '__apdp_perf1__';
   v_it := v_sec->'items'->1;
   IF v_it->'label'->>'name' IS DISTINCT FROM '__apdp_perf3__'
      OR v_it->'sub' <> core.fn_ui_tpl('finance.app.depot.perf_since', jsonb_build_object('date', core.fn_ui_date(core.fn_today() - 400)))
@@ -358,6 +367,14 @@ BEGIN
      (SELECT round(sum(n.value_eur), 2) FROM finance.networth_by_asset_class n WHERE n.owner_person_id = 'apdp_kid' AND n.bucket = 'depot') THEN
     RAISE EXCEPTION 'FAIL [7a2] Kind-Depot-Wert muss = Vermoegen-Seite sein, got %', v_it->'value'; END IF;
 
+  -- [7a3] Kind-Depot mit Bank: Zeile „Bank" nach den Positionen
+  UPDATE finance.accounts SET bank = 'Lindenbank eG' WHERE name = 'Alpha Depot';
+  v_it := finance.fn_app_screen_depot(jsonb_build_object('person_id', 'apdp_owner'))->'sections'->-1->'items'->0;
+  IF jsonb_array_length(v_it->'details') <> 2 OR v_it->'details'->1 <> jsonb_build_object('label',
+       core.fn_ui_tpl('finance.app.accounts.d_bank'), 'value', 'Lindenbank eG') THEN
+    RAISE EXCEPTION 'FAIL [7a3] Zeile Bank am Kind-Depot, got %', v_it->'details'; END IF;
+  UPDATE finance.accounts SET bank = NULL WHERE name = 'Alpha Depot';
+
   -- [7b] zweites Kind: Depot mit 9 Positionen (eine ohne Kurs), Rendite-Depot (1 Jahr), Depot ohne Positionen
   DECLARE
     v_b INT; v_d INT; v_e INT; h_d INT;
@@ -400,6 +417,14 @@ BEGIN
        (SELECT round(sum(n.value_eur), 2) FROM finance.networth_by_asset_class n
          WHERE n.owner_person_id IN ('apdp_kid', 'apdp_kid2') AND n.bucket = 'depot') THEN
       RAISE EXCEPTION 'FAIL [7c2] Kind-Depot-Werte muessen = Vermoegen-Seite sein'; END IF;
+    -- [7c3] die Zeile Bank zaehlt in die 8 Detail-Zeilen: eine Position weniger, „3 weitere"
+    UPDATE finance.accounts SET bank = 'Lindenbank eG' WHERE name = 'Beta Depot';
+    v_it := finance.fn_app_screen_depot(jsonb_build_object('person_id', 'apdp_owner'))->'sections'->-1->'items'->0;
+    IF jsonb_array_length(v_it->'details') <> 10 OR v_it->'details'->-1->>'value' IS DISTINCT FROM 'Lindenbank eG'
+       OR v_it->'details'->-2 <> jsonb_build_object('label', core.fn_ui_tpl('finance.app.depot.more_positions',
+            jsonb_build_object('count', core.fn_ui_num(3, 0))), 'value', NULL) THEN
+      RAISE EXCEPTION 'FAIL [7c3] Zeile Bank im Deckel der Detail-Zeilen, got %', v_it->'details'; END IF;
+    UPDATE finance.accounts SET bank = NULL WHERE name = 'Beta Depot';
     v_it := v_sec->'items'->1;
     IF v_it->'details'->0 <> jsonb_build_object('label', core.fn_ui_tpl('finance.app.depot.kid_perf', jsonb_build_object('date', core.fn_ui_date(core.fn_today() - 365))),
          'value', core.fn_ui_tpl('finance.app.depot.perf_pa', jsonb_build_object('pct', core.fn_ui_num(10.0, 1, true))))

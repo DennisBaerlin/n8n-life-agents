@@ -162,9 +162,7 @@ BEGIN
                                                  'value', COALESCE(to_jsonb(v_acc.owner_name), core.fn_ui_tpl('finance.app.common.joint')));
         END IF;
         -- Bank ausgeschrieben: erklaert das Kuerzel an der Konto-Kachel
-        IF v_acc.acc_value->>'badge' IS NOT NULL THEN
-            v_det := v_det || jsonb_build_object('label', core.fn_ui_tpl('finance.app.accounts.d_bank'), 'value', btrim(v_acc.bank));
-        END IF;
+        v_det := v_det || COALESCE(finance.fn_app_bank_row(v_acc.bank), '[]'::jsonb);
         -- Kontoauszug bei jedem Konto an derselben Stelle; ein Geld-Konto, dem ohne Auszug die Vorschau fehlt (kein Urteil),
         -- sagt dort, was fehlt und wer es behebt (ein Sparkonto mit „Reicht bis“ braucht keinen)
         IF v_acc.last_reconciled_at IS NOT NULL OR (v_acc.account_type = 'cash' AND v_ls->>'source' = 'none') THEN

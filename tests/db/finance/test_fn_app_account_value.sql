@@ -57,6 +57,10 @@ BEGIN
   IF finance.fn_app_account_ref(v_id) IS DISTINCT FROM finance.fn_app_account_value('🚗', 'cash', '__ref_konto__', 'Oma Muster')
      OR finance.fn_app_account_ref(-1) IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL [fn_app_account_ref]: %', finance.fn_app_account_ref(v_id); END IF;
+  IF finance.fn_app_bank_row(' Eichenbank ') IS DISTINCT FROM jsonb_build_object('label',
+       core.fn_ui_tpl('finance.app.accounts.d_bank'), 'value', 'Eichenbank')
+     OR finance.fn_app_bank_row(NULL) IS NOT NULL OR finance.fn_app_bank_row('GmbH & Co. KG') IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL [fn_app_bank_row]: %', finance.fn_app_bank_row(' Eichenbank '); END IF;
   RAISE NOTICE 'PASS fn_app_account_value';
 END $$;
 ROLLBACK;

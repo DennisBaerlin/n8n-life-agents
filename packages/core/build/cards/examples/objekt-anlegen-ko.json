@@ -1,0 +1,36 @@
+{
+ "template": "object",
+ "lang": "ko",
+ "data": {
+  "action": "새 계좌 만들기",
+  "symbol": "🏦",
+  "name": "Girokonto Lindenbank",
+  "headline": "€2,450.00",
+  "headline_note": "오늘 잔액",
+  "sections": [
+   {
+    "fields": [
+     {
+      "label": "종류",
+      "value": "입출금 계좌"
+     },
+     {
+      "label": "은행",
+      "value": "Lindenbank"
+     },
+     {
+      "label": "소유자",
+      "value": "Jonas Beispiel"
+     }
+    ]
+   }
+  ],
+  "notes": [
+   {
+    "text": "다른 기호를 원하시면 말씀해 주세요.",
+    "tone": "info"
+   }
+  ],
+  "stamp": "2026. 12. 2. 기준"
+ }
+}

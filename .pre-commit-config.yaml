@@ -966,6 +966,14 @@ repos:
         pass_filenames: false
         files: ^scripts/(dev/workflow_lint_node_refs_test|lib/workflow_lint_node_refs)\.ps1$
 
+      - id: hitl-card-lint-test
+        priority: 10
+        name: hitl_card_lint_test (confirmation cards only via New-HitlCardWait - foreign sendAndWait, Wait without limit, suffix, card row or close, dead allowlist entry turn red; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hitl_card_lint_test.ps1
+        pass_filenames: false
+        files: ^scripts/(dev/hitl_card_lint_test|lib/workflow_lint_hitl_card|lib/workflow_lint_node_refs)\.ps1$
+
       - id: ci-wait-test
         priority: 10
         name: ci_wait_test (check_ci_status -Wait verdict and wait core - green, red, pending, no run, rerun after red, several workflows, fallback to the unfiltered list, deadline, same hash on two branches, outage, run id, hard 15 min ceiling; fake clock, no network)

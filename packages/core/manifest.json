@@ -45,6 +45,7 @@
     "models": ["ai_models"],
     "pictures": [
       { "key": "list", "file": "packages/core/build/cards/list.mjs" },
+      { "key": "object", "file": "packages/core/build/cards/object.mjs" },
       { "key": "progress", "file": "packages/core/build/cards/progress.mjs" }
     ],
     "services": {

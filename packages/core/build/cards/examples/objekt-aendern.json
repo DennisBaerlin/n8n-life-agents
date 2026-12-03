@@ -1,0 +1,40 @@
+{
+ "template": "object",
+ "lang": "de",
+ "data": {
+  "action": "Regelmäßige Zahlung ändern",
+  "symbol": "💸",
+  "name": "Beispiel-Streaming",
+  "sections": [
+   {
+    "label": "ÄNDERT SICH",
+    "fields": [
+     {
+      "label": "Betrag",
+      "value": "15,99 € im Monat",
+      "before": "bisher 12,99 €"
+     },
+     {
+      "label": "Gilt ab",
+      "value": "01.01.2027"
+     }
+    ]
+   },
+   {
+    "label": "BLEIBT",
+    "fields": [
+     {
+      "label": "Vom Konto",
+      "value": "🏦 Girokonto Lindenbank"
+     },
+     {
+      "label": "Wann",
+      "value": "am 15. jedes Monats"
+     }
+    ]
+   }
+  ],
+  "notes": [],
+  "stamp": "Stand 02.12.2026"
+ }
+}

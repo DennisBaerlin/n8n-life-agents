@@ -1,0 +1,34 @@
+{
+ "template": "object",
+ "lang": "de",
+ "data": {
+  "action": "Regelmäßige Zahlung löschen",
+  "symbol": "🐷",
+  "name": "Sparen Urlaub",
+  "sections": [
+   {
+    "fields": [
+     {
+      "label": "Betrag",
+      "value": "50,00 € im Monat"
+     },
+     {
+      "label": "Status",
+      "value": "läuft"
+     },
+     {
+      "label": "Schon gebucht",
+      "value": "noch nichts"
+     }
+    ]
+   }
+  ],
+  "notes": [
+   {
+    "text": "Die Zahlung wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.",
+    "tone": "alert"
+   }
+  ],
+  "stamp": "Stand 02.12.2026"
+ }
+}

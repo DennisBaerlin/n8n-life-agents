@@ -341,83 +341,6 @@
     },
     {
       "parameters": {
-        "jsCode": "const t = String($('Start agent.finance').first().json.task || '');\nconst m = t.match(/\\[attachment file_id=([^\\s\\]]+) type=document ext=(?:csv|xlsx|xls)\\]/i);\nreturn [{ json: { file_id: m ? m[1] : '' } }];"
-      },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        -1000,
-        -200
-      ],
-      "id": "c3612fdc-5534-5f72-806f-ac9b11abfa48",
-      "name": "Find table marker"
-    },
-    {
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "40e2a5b2-bc4d-5648-8e93-60e037e29245",
-              "leftValue": "={{ $json.file_id !== '' }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "equals"
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        -860,
-        -200
-      ],
-      "id": "d9906f99-a2eb-590a-aa92-73b9feb68f93",
-      "name": "Table file?"
-    },
-    {
-      "parameters": {
-        "workflowId": {
-          "__rl": true,
-          "value": "eDshBe1EpXRW73YH",
-          "mode": "list",
-          "cachedResultUrl": "/workflow/eDshBe1EpXRW73YH",
-          "cachedResultName": "agent.finance.tool_get_bank_export_facts"
-        },
-        "workflowInputs": {
-          "mappingMode": "defineBelow",
-          "value": {
-            "file_id": "={{ $json.file_id }}",
-            "chat_id": "={{ String($('Start agent.finance').first().json.chat_id || '') }}"
-          },
-          "matchingColumns": [],
-          "schema": [],
-          "attemptToConvertTypes": false,
-          "convertFieldsToString": true
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.2,
-      "position": [
-        -720,
-        -320
-      ],
-      "id": "ab0738b8-10bd-5ae6-a91e-1a49fd2419c8",
-      "name": "Read bank export facts",
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
         "assignments": {
           "assignments": [
             {
@@ -429,7 +352,7 @@
             {
               "id": "34e529fd-772b-5c44-afe6-b3731f9f55be",
               "name": "system_prompt",
-              "value": "={{ $('Load Agent Context').first().json.system_prompt + ($('Onboarding status read').first().json.complete === false && $('Onboarding status read').first().json.viewer_is_member !== true ? ('\\n\\n## Onboarding ausstehend\\nThe finance onboarding is not complete yet. Open areas: ' + ($('Onboarding status read').first().json.open_labels || '-') + '. Follow the Onboarding section of your instructions (what belongs to each area, when to offer it, when an area is done).') : '') + ($('Onboarding status read').first().json.setup_open === true ? '\\n\\n## Open first-time setup\\nA guided setup from an export file is open for this chat. A short reply such as a balance or yes/no belongs to it: call tool_import_setup. A new [attachment ...] marker is not such a reply: call tool_import_bank_export with its file_id first (the database continues the setup with the new file or starts it anew), never reuse a card from an earlier message.' : '') + (Number(($('Onboarding status read').first().json.rsug || {}).open || 0) > 0 ? ('\\n\\n## Open standing-order suggestions\\n' + $('Onboarding status read').first().json.rsug.open + ' standing-order suggestions from a statement or export are open in this chat, ' + $('Onboarding status read').first().json.rsug.unsent + ' of them not sent yet (rule: Standing-order suggestions in your instructions).') : '') + (() => { const x = $('Read bank export facts').isExecuted ? $('Read bank export facts').first().json : null; const f = x && x.ok && x.recognised && x.facts ? x.facts : null; if (!f) return ''; return '\\n\\n## Bank export file in this message\\n' + JSON.stringify({ file_id: $('Find table marker').first().json.file_id, bank: f.bank, profile: f.profile, account_name: f.account_name || null, account_label: f.account_label || null, account_code: f.account_code || null, candidates: f.candidates || [], covered_until: f.covered_until || null, date_from: f.date_from, date_to: f.date_to, row_count: f.row_count }) + '\\nThe database read the file with this file_id before you; these facts apply only to that file. The bank of the file is the bank named here, never another. account_name is the account the database picks when the user names none; if the user names an account, pass that account as account_name. In replies call it by account_label. covered_until = the balance of that account is confirmed up to this day. Answer about this file only through a tool: tool_import_bank_export (monthly check, also when the user just sends it) or tool_import_recurring_suggestions (standing orders); the tool asks for anything still missing.'; })() }}",
+              "value": "={{ $('Load Agent Context').first().json.system_prompt + ($('Onboarding status read').first().json.complete === false && $('Onboarding status read').first().json.viewer_is_member !== true ? ('\\n\\n## Onboarding ausstehend\\nThe finance onboarding is not complete yet. Open areas: ' + ($('Onboarding status read').first().json.open_labels || '-') + '. Follow the Onboarding section of your instructions (what belongs to each area, when to offer it, when an area is done).') : '') + ($('Onboarding status read').first().json.setup_open === true ? '\\n\\n## Open first-time setup\\nA guided setup from an export file is open for this chat. A short reply such as a balance or yes/no belongs to it: call tool_import_setup. A new [attachment ...] marker is not such a reply: call tool_import_bank_export with its file_id first (the database continues the setup with the new file or starts it anew), never reuse a card from an earlier message.' : '') + (Number(($('Onboarding status read').first().json.rsug || {}).open || 0) > 0 ? ('\\n\\n## Open standing-order suggestions\\n' + $('Onboarding status read').first().json.rsug.open + ' standing-order suggestions from a statement or export are open in this chat, ' + $('Onboarding status read').first().json.rsug.unsent + ' of them not sent yet (rule: Standing-order suggestions in your instructions).') : '') + (() => { const x = $('Read bank export facts').isExecuted ? $('Read bank export facts').first().json : null; const f = x && x.ok && x.recognised && x.facts ? x.facts : null; if (!f) return ''; const e = $('Find table marker').first().json.earlier === true; return '\\n\\n## Bank export file ' + (e ? 'from an earlier message' : 'in this message') + '\\n' + JSON.stringify({ file_id: $('Find table marker').first().json.file_id, bank: f.bank, profile: f.profile, account_name: f.account_name || null, account_label: f.account_label || null, account_code: f.account_code || null, candidates: f.candidates || [], covered_until: f.covered_until || null, date_from: f.date_from, date_to: f.date_to, row_count: f.row_count }) + '\\nThe database read the file with this file_id ' + (e ? 'again for this message; it came with an earlier message of this conversation' : 'before you') + '; these facts apply only to that file. The bank of the file is the bank named here, never another. account_name is the account the database picks when the user names none; if the user names an account, pass that account as account_name. In replies call it by account_label. covered_until = the balance of that account is confirmed up to this day. ' + (e ? 'Bank, period and account named about this file in earlier replies are backed when they match these facts. Call a tool for this file only when this message continues with it (e.g. the account or the balance you asked for): ' : 'Answer about this file only through a tool: ') + 'tool_import_bank_export (monthly check' + (e ? '' : ', also when the user just sends it') + ') or tool_import_recurring_suggestions (standing orders); the tool asks for anything still missing.'; })() }}",
               "type": "string"
             },
             {
@@ -7860,7 +7783,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**agent.finance — Buchhalter (Sub-Workflow)**\n\nEingang: task, chat_id, call_depth (vom Orchestrator als Tool aufgerufen).\nPipeline (y=0): Depth gate (Anti-Loop) -> Package-Gate (nur wenn finance aktiv, sonst package_inactive) -> Core-first-Gate (Haushalts-Onboarding offen -> Hinweis statt Agent) -> Load Config -> Haushalts-Sicht (nur owner/partner, sonst fester Hinweis) -> Load Agent Context (System-Prompt + Lazy-Manifest) -> Onboarding status read -> Find table marker -> (nur mit Tabellen-Datei) Read bank export facts -> Build Agent Input -> Finance Agent.\nCQRS: Reads frei via postgres_select / load_context (+ web_search für öffentliche Produkt-Konditionen); Writes NUR über die tool_*-Sub-Workflows (jeweils HITL-Gate + atomar via finance.fn_*). Antwort geht zurück an den Orchestrator.",
+        "content": "## Ablauf\n**agent.finance — Buchhalter (Sub-Workflow)**\n\nEingang: task, chat_id, call_depth (vom Orchestrator als Tool aufgerufen).\nPipeline (y=0): Depth gate (Anti-Loop) -> Package-Gate (nur wenn finance aktiv, sonst package_inactive) -> Core-first-Gate (Haushalts-Onboarding offen -> Hinweis statt Agent) -> Load Config -> Haushalts-Sicht (nur owner/partner, sonst fester Hinweis) -> Load Agent Context (System-Prompt + Lazy-Manifest) -> Onboarding status read -> Earlier table marker -> Find table marker -> (nur mit Tabellen-Datei, auch aus dem Gedächtnis) Read bank export facts -> Build Agent Input -> Finance Agent.\nCQRS: Reads frei via postgres_select / load_context (+ web_search für öffentliche Produkt-Konditionen); Writes NUR über die tool_*-Sub-Workflows (jeweils HITL-Gate + atomar via finance.fn_*). Antwort geht zurück an den Orchestrator.",
         "height": 250,
         "width": 560,
         "color": 4
@@ -7873,22 +7796,6 @@
       ],
       "id": "2638584b-c000-5eb3-914e-f771ea0c500a",
       "name": "Doc: Überblick"
-    },
-    {
-      "parameters": {
-        "content": "## Ablauf\n**Tabellen-Datei vor dem Modell lesen**\n\nFind table marker sucht im Auftrag den ersten Marker [attachment ... type=document ext=csv|xlsx|xls]. Nur dann liest Read bank export facts (agent.finance.tool_get_bank_export_facts, finance_ro, finance.fn_bank_export_facts) die Datei: Bank, Konto bzw. Kandidaten, bestätigt bis, Zeitraum, Zeilenzahl - nie Zeilen-Inhalte. Build Agent Input hängt das als Abschnitt Bank export file in this message ans ENDE des System-Prompts (nicht in den Auftrag: der steht im Chat-Gedächtnis und ist vom Nutzer tippbar).\nFalle: ohne Marker läuft Read bank export facts nicht; Build Agent Input liest den Knoten deshalb nur über isExecuted (sonst bricht jede Nachricht ohne Datei mit Referenced node is unexecuted ab, Infra-Fall ic46c). Unbekannte oder kaputte Datei und ein Fehler im Tool (onError continue) -> kein Abschnitt, der Agent läuft wie ohne Datei.",
-        "height": 260,
-        "width": 560,
-        "color": 4
-      },
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        -1060,
-        -620
-      ],
-      "id": "ffd95ed5-41a5-58fb-9f50-91a0f373e67c",
-      "name": "Doc: Tabellen-Datei vorab"
     },
     {
       "parameters": {
@@ -7985,6 +7892,123 @@
       ],
       "id": "e5797291-2c9b-5b51-a4b2-1cb2c15f9c13",
       "name": "Doc: Tools (CQRS)"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT (SELECT substring(m.message->>'content' FROM '(?i)\\[attachment file_id=([^\\s\\]]+) type=document ext=(?:csv|xlsx|xls)\\]') FROM (SELECT id, message FROM agent.finance_chat_memory WHERE session_id = (($1::jsonb)->>'chat_id') ORDER BY id DESC LIMIT 30) m WHERE m.message->>'type' = 'human' AND m.message->>'content' ~* '\\[attachment file_id=[^\\s\\]]+ type=document ext=(csv|xlsx|xls)\\]' ORDER BY m.id DESC LIMIT 1) AS file_id;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start agent.finance').first().json.chat_id || '') }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -1140,
+        -200
+      ],
+      "id": "b4e9aa38-69df-5280-aaa9-e587b53b1e44",
+      "name": "Earlier table marker",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const t = String($('Start agent.finance').first().json.task || '');\nconst m = t.match(/\\[attachment file_id=([^\\s\\]]+) type=document ext=(?:csv|xlsx|xls)\\]/i);\nconst e = String(($('Earlier table marker').first().json || {}).file_id || '');\nreturn [{ json: { file_id: m ? m[1] : e, earlier: !m && e !== '' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1000,
+        -200
+      ],
+      "id": "c3612fdc-5534-5f72-806f-ac9b11abfa48",
+      "name": "Find table marker"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "40e2a5b2-bc4d-5648-8e93-60e037e29245",
+              "leftValue": "={{ $json.file_id !== '' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -860,
+        -200
+      ],
+      "id": "d9906f99-a2eb-590a-aa92-73b9feb68f93",
+      "name": "Table file?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "eDshBe1EpXRW73YH",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/eDshBe1EpXRW73YH",
+          "cachedResultName": "agent.finance.tool_get_bank_export_facts"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "file_id": "={{ $json.file_id }}",
+            "chat_id": "={{ String($('Start agent.finance').first().json.chat_id || '') }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        -720,
+        -320
+      ],
+      "id": "ab0738b8-10bd-5ae6-a91e-1a49fd2419c8",
+      "name": "Read bank export facts",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "content": "## Ablauf\n**Tabellen-Datei vor dem Modell lesen**\n\nFind table marker sucht im Auftrag den ersten Marker [attachment ... type=document ext=csv|xlsx|xls]. Nur dann liest Read bank export facts (agent.finance.tool_get_bank_export_facts, finance_ro, finance.fn_bank_export_facts) die Datei: Bank, Konto bzw. Kandidaten, bestätigt bis, Zeitraum, Zeilenzahl - nie Zeilen-Inhalte. Build Agent Input hängt das als Abschnitt Bank export file in this message ans ENDE des System-Prompts (nicht in den Auftrag: der steht im Chat-Gedächtnis und ist vom Nutzer tippbar).\nFolge-Nachricht ohne eigenen Marker: Earlier table marker holt den jüngsten Tabellen-Marker aus den Nutzer-Zeilen im Fenster des Gedächtnisses, die DB liest die Datei neu, der Abschnitt heißt dann Bank export file from an earlier message. Sonst fehlen dem Modell in der zweiten Runde Bank und Zeitraum, die es selbst genannt hat, und es widerruft sie (tc199, ic46e).\nFalle: ohne Marker läuft Read bank export facts nicht; Build Agent Input liest den Knoten deshalb nur über isExecuted (sonst bricht jede Nachricht ohne Datei mit Referenced node is unexecuted ab, Infra-Fall ic46c). Unbekannte oder kaputte Datei und ein Fehler im Tool (onError continue) -> kein Abschnitt, der Agent läuft wie ohne Datei.",
+        "height": 330,
+        "width": 560,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1060,
+        -620
+      ],
+      "id": "ffd95ed5-41a5-58fb-9f50-91a0f373e67c",
+      "name": "Doc: Tabellen-Datei vorab"
     },
     {
       "parameters": {
@@ -8422,47 +8446,7 @@
         [
           {
             "index": 0,
-            "node": "Find table marker",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Find table marker": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Table file?",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Table file?": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Read bank export facts",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Build Agent Input",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Read bank export facts": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Build Agent Input",
+            "node": "Earlier table marker",
             "type": "main"
           }
         ]
@@ -9223,6 +9207,57 @@
             "index": 0,
             "node": "Finance Agent",
             "type": "ai_tool"
+          }
+        ]
+      ]
+    },
+    "Earlier table marker": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Find table marker",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Find table marker": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Table file?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Table file?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read bank export facts",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Build Agent Input",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Read bank export facts": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Build Agent Input",
+            "type": "main"
           }
         ]
       ]

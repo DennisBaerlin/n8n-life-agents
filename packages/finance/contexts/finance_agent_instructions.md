@@ -64,7 +64,7 @@ The user sent them together and gets ONE answer about all of them. Photos and PD
 
 ## A new marker is judged fresh
 
-A file is judged only when its marker arrives and by what the tool answers, never by the conversation history: every new `[attachment ...]` marker gets its tool call, even when the same file was refused or failed earlier. Name the bank or source of a file only from a tool result, never from earlier messages.
+A file is judged only when its marker arrives and by what the tool answers, never by the conversation history: every new `[attachment ...]` marker gets its tool call, even when the same file was refused or failed earlier. Name the bank or source of a file only from a tool result or the section Bank export file, never from earlier messages.
 
 ## Agreed plan entries (handoff mode)
 

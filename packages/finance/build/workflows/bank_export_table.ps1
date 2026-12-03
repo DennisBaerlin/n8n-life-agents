@@ -73,24 +73,26 @@ return [{ json: { ok: true, rows, row_count: rows.length } }];
 # New-BankExportPrefetch -Next <Knoten nach dem Vorab-Lesen> -> @{ Nodes; Conns; Entry = 'Earlier table marker';
 #   SectionExpr = JS-Ausdruck (Text des Abschnitts oder '') fuer den System-Prompt }. Nur agent.finance (Start agent.finance).
 # Abschnitt ans ENDE des System-Prompts, nicht in den Auftrag: der landet im Chat-Gedaechtnis und ist vom Nutzer tippbar.
-# Ohne Marker laeuft Read bank export facts nicht -> SectionExpr liest ihn nur ueber isExecuted (sonst "Referenced node is
-# unexecuted", Infra-Fall ic46c); ein Fehler im Tool (onError continue) endet ebenfalls ohne Abschnitt.
-# Folge-Nachricht ohne eigenen Marker: der juengste Tabellen-Marker der Nutzer-Zeilen im Gedaechtnis (die DB liest die Datei
-# neu). Ohne den Abschnitt haelt das Modell seine Vor-Antwort mit Bank und Zeitraum fuer ungedeckt und widerruft sie (tc199,
-# ic46e). LIMIT 30 = Fenster des Memory-Knotens (k = 15, n8n/LangChain liefert 2·k Zeilen). Schreib-Credential wie
-# 'Previous specialist' im Router: *_chat_memory gehoert der n8n-Rolle, finance_ro sieht es nicht. Tabelle fehlt (frische DB)
-# -> Fehler -> onError continue -> kein Abschnitt.
+# Ohne Marker in Auftrag und Gedaechtnis laeuft Read bank export facts nicht -> SectionExpr liest ihn nur ueber isExecuted
+# (sonst "Referenced node is unexecuted", Infra-Fall ic46c); ein Fehler im Tool (onError continue) endet ohne Abschnitt.
+# Folge-Nachricht ohne eigenen Anhang: der juengste Tabellen-Marker der Nutzer-Zeilen im Gedaechtnis (die DB liest die Datei
+# neu), sonst haelt das Modell seine Vor-Antwort mit Bank und Zeitraum fuer ungedeckt (tc199, ic46e). Nicht mehr, sobald ein
+# Werkzeug die Datei mit ok:true verarbeitet hat (danach traegt dessen Ergebnis die Angaben; kein Neuladen je Nachricht), und
+# nicht bei offener Ersteinrichtung (deren Antworten gehoeren zu tool_import_setup). LIMIT 30 = Fenster des Memory-Knotens
+# (k = 15, n8n/LangChain liefert 2*k Zeilen). Schreib-Credential wie 'Previous specialist' im Router: *_chat_memory gehoert
+# der n8n-Rolle, finance_ro sieht es nicht. Tabelle fehlt (frische DB) -> Fehler -> onError continue -> kein Abschnitt.
 function New-BankExportPrefetch {
     param([Parameter(Mandatory)][string]$Next)
     $sql = @'
-SELECT (SELECT substring(m.message->>'content' FROM '(?i)\[attachment file_id=([^\s\]]+) type=document ext=(?:csv|xlsx|xls)\]') FROM (SELECT id, message FROM agent.finance_chat_memory WHERE session_id = (($1::jsonb)->>'chat_id') ORDER BY id DESC LIMIT 30) m WHERE m.message->>'type' = 'human' AND m.message->>'content' ~* '\[attachment file_id=[^\s\]]+ type=document ext=(csv|xlsx|xls)\]' ORDER BY m.id DESC LIMIT 1) AS file_id;
+SELECT (WITH mem AS (SELECT id, message FROM agent.finance_chat_memory WHERE session_id = (($1::jsonb)->>'chat_id') ORDER BY id DESC LIMIT 30), last AS (SELECT id, message->>'content' AS content FROM mem WHERE message->>'type' = 'human' AND message->>'content' ~* '\[attachment file_id=[^\s\]]+ type=document ext=(csv|xlsx|xls)\]' ORDER BY id DESC LIMIT 1) SELECT substring(l.content FROM '(?i)\[attachment file_id=([^\s\]]+) type=document ext=(?:csv|xlsx|xls)\]') FROM last l WHERE NOT EXISTS (SELECT 1 FROM mem d WHERE d.id > l.id AND d.message->>'type' = 'tool' AND d.message->>'name' IN ('tool_import_bank_export', 'tool_import_recurring_suggestions', 'tool_import_setup') AND d.message->>'content' ~ '"ok":\s*true')) AS file_id;
 '@
     $chatExpr = "String(`$('Start agent.finance').first().json.chat_id || '')"
     $earlier = Build-Pg 'Earlier table marker' @(-1140, -200) $sql ([ordered]@{ chat_id = $chatExpr }) -ContinueOnError
     $js = @'
 const t = String($('Start agent.finance').first().json.task || '');
 const m = t.match(/\[attachment file_id=([^\s\]]+) type=document ext=(?:csv|xlsx|xls)\]/i);
-const e = String(($('Earlier table marker').first().json || {}).file_id || '');
+const own = /\[attachment /i.test(t) || $('Onboarding status read').first().json.setup_open === true;
+const e = own ? '' : String(($('Earlier table marker').first().json || {}).file_id || '');
 return [{ json: { file_id: m ? m[1] : e, earlier: !m && e !== '' } }];
 '@
     $find = [ordered]@{ parameters = [ordered]@{ jsCode = $js }; type = 'n8n-nodes-base.code'; typeVersion = 2
@@ -101,10 +103,10 @@ return [{ json: { file_id: m ? m[1] : e, earlier: !m && e !== '' } }];
     $read.onError = 'continueRegularOutput'
     $sticky = Build-Sticky 'Doc: Tabellen-Datei vorab' @(-1060, -620) -Header 'Ablauf' `
         'Tabellen-Datei vor dem Modell lesen' `
-        ("Find table marker sucht im Auftrag den ersten Marker [attachment ... type=document ext=csv|xlsx|xls]. Nur dann liest Read bank export facts (agent.finance.tool_get_bank_export_facts, finance_ro, finance.fn_bank_export_facts) die Datei: Bank, Konto bzw. Kandidaten, bestätigt bis, Zeitraum, Zeilenzahl - nie Zeilen-Inhalte. Build Agent Input hängt das als Abschnitt Bank export file in this message ans ENDE des System-Prompts (nicht in den Auftrag: der steht im Chat-Gedächtnis und ist vom Nutzer tippbar).`n" +
-         "Folge-Nachricht ohne eigenen Marker: Earlier table marker holt den jüngsten Tabellen-Marker aus den Nutzer-Zeilen im Fenster des Gedächtnisses, die DB liest die Datei neu, der Abschnitt heißt dann Bank export file from an earlier message. Sonst fehlen dem Modell in der zweiten Runde Bank und Zeitraum, die es selbst genannt hat, und es widerruft sie (tc199, ic46e).`n" +
-         "Falle: ohne Marker läuft Read bank export facts nicht; Build Agent Input liest den Knoten deshalb nur über isExecuted (sonst bricht jede Nachricht ohne Datei mit Referenced node is unexecuted ab, Infra-Fall ic46c). Unbekannte oder kaputte Datei und ein Fehler im Tool (onError continue) -> kein Abschnitt, der Agent läuft wie ohne Datei.") `
-        -Height 330 -Width 560
+        ("Find table marker nimmt den ersten Marker [attachment ... type=document ext=csv|xlsx|xls] im Auftrag, sonst den aus dem Gedächtnis (unten). Mit einem Marker liest Read bank export facts (agent.finance.tool_get_bank_export_facts, finance_ro, finance.fn_bank_export_facts) die Datei: Bank, Konto bzw. Kandidaten, bestätigt bis, Zeitraum, Zeilenzahl - nie Zeilen-Inhalte. Build Agent Input hängt das als Abschnitt Bank export file ans ENDE des System-Prompts (nicht in den Auftrag: der steht im Chat-Gedächtnis und ist vom Nutzer tippbar).`n" +
+         "Folge-Nachricht ohne eigenen Anhang: Earlier table marker holt den jüngsten Tabellen-Marker aus den Nutzer-Zeilen im Fenster des Gedächtnisses, solange kein Werkzeug die Datei mit ok:true verarbeitet hat; die DB liest sie neu, der Abschnitt heißt dann from an earlier message. Sonst hält das Modell Bank und Zeitraum, die es selbst genannt hat, für ungedeckt (tc199, ic46e). Bei offener Ersteinrichtung nicht (Antworten gehören zu tool_import_setup).`n" +
+         "Falle: ohne Marker in Auftrag und Gedächtnis läuft Read bank export facts nicht; Build Agent Input liest den Knoten deshalb nur über isExecuted (sonst bricht jede Nachricht ohne Datei mit Referenced node is unexecuted ab, Infra-Fall ic46c). Unbekannte oder kaputte Datei und ein Fehler im Tool (onError continue) -> kein Abschnitt, der Agent läuft wie ohne Datei.") `
+        -Height 360 -Width 560
     $section = @'
 (() => { const x = $('Read bank export facts').isExecuted ? $('Read bank export facts').first().json : null; const f = x && x.ok && x.recognised && x.facts ? x.facts : null; if (!f) return ''; const e = $('Find table marker').first().json.earlier === true; return '\n\n## Bank export file ' + (e ? 'from an earlier message' : 'in this message') + '\n' + JSON.stringify({ file_id: $('Find table marker').first().json.file_id, bank: f.bank, profile: f.profile, account_name: f.account_name || null, account_label: f.account_label || null, account_code: f.account_code || null, candidates: f.candidates || [], covered_until: f.covered_until || null, date_from: f.date_from, date_to: f.date_to, row_count: f.row_count }) + '\nThe database read the file with this file_id ' + (e ? 'again for this message; it came with an earlier message of this conversation' : 'before you') + '; these facts apply only to that file. The bank of the file is the bank named here, never another. account_name is the account the database picks when the user names none; if the user names an account, pass that account as account_name. In replies call it by account_label. covered_until = the balance of that account is confirmed up to this day. ' + (e ? 'Bank, period and account named about this file in earlier replies are backed when they match these facts. Call a tool for this file only when this message continues with it (e.g. the account or the balance you asked for): ' : 'Answer about this file only through a tool: ') + 'tool_import_bank_export (monthly check' + (e ? '' : ', also when the user just sends it') + ') or tool_import_recurring_suggestions (standing orders); the tool asks for anything still missing.'; })()
 '@

@@ -715,10 +715,11 @@
   {
     "id": "ic46c", "name": "Tabellen-Datei vor dem Modell: Nachricht ohne Anhang -> Build Agent Input laeuft, kein Abschnitt", "requires": ["mock_llm"],
     "harness_path": "finance-test", "target_name": "agent.finance", "agent_state": true,
+    "chat_history": { "table": "finance_chat_memory", "messages": [] },
     "body": { "task": "Tier-4-Infra-Test ohne Anhang - bitte ignorieren", "chat_id": "__OWNER_CHAT_ID__", "call_depth": 0 },
     "check_node": "Build Agent Input", "check_field": "system_prompt",
     "must_be_nonempty": true, "must_contain": null, "must_not_contain": "## Bank export file", "must_equal": null,
-    "notes": "Zweig ohne Tabellen-Marker: der Vorab-Knoten laeuft nicht, Build Agent Input darf ihn nur ueber isExecuted lesen (sonst bricht jede Finance-Nachricht ohne Datei mit Referenced node is unexecuted ab). Bleibt auch vor dem Fix gruen."
+    "notes": "Zweig ohne Tabellen-Marker in Auftrag und Gedaechtnis (chat_history leer: sonst laese Earlier table marker den Marker eines frueheren Falls derselben Owner-Session): der Vorab-Knoten laeuft nicht, Build Agent Input darf ihn nur ueber isExecuted lesen (sonst bricht jede Finance-Nachricht ohne Datei mit Referenced node is unexecuted ab). Bleibt auch vor dem Fix gruen."
   },
   {
     "id": "ic46d", "name": "Test-Datei mit Datums-Platzhaltern: Mock-Telegram liefert Zeilen relativ zu heute, der N26-Leser erkennt sie", "requires": ["mock_telegram", "mock_llm"],
@@ -727,5 +728,23 @@
     "check_node": "Build Agent Input", "check_field": "system_prompt",
     "must_be_nonempty": null, "must_contain": "\"bank\":\"N26\"", "must_not_contain": null, "must_equal": null,
     "notes": "Grundlage des E2E-Falls zu Teil b (Antwort nach dem Buchen): tests/mock_telegram/docs/mock_photo_after_period.csv traegt {{date:-10d}} und {{date:0d}}, enable_mock_telegram.ps1 loest sie beim Kopieren in den Container auf (scripts/lib/date_placeholder.ps1, Tag der Datenbank). Ohne Aufloesung lehnt der N26-Leser die Datumszellen ab -> kein Abschnitt -> rot. Ohne N26-Konto in den Fixtures steht account_code account_unknown im Abschnitt; die Bank kommt trotzdem."
+  },
+  {
+    "id": "ic46e", "name": "Tabellen-Datei aus dem Gedaechtnis: Folge-Nachricht ohne Anhang -> Abschnitt from an earlier message mit Bank aus der DB", "requires": ["mock_telegram", "mock_llm"],
+    "harness_path": "finance-test", "target_name": "agent.finance", "agent_state": true,
+    "chat_history": { "table": "finance_chat_memory", "messages": [ { "type": "human", "content": "Hier ist die Datei aus der Banking-App [attachment file_id=mock_photo_083 type=document ext=csv]" }, { "type": "ai", "content": "Die Datei ist ein Trade-Republic-Export vom 03.01.2000 bis 09.01.2000. Zu welchem Konto gehoert er?" } ] },
+    "body": { "task": "Infra-Test Folge-Nachricht ohne Anhang - bitte ignorieren", "chat_id": "__OWNER_CHAT_ID__", "call_depth": 0 },
+    "check_node": "Build Agent Input", "check_field": "system_prompt",
+    "must_be_nonempty": null, "must_contain": "## Bank export file from an earlier message\n{\"file_id\":\"mock_photo_083\",\"bank\":\"Trade Republic\"", "must_not_contain": null, "must_equal": null,
+    "notes": "Eigenschaft: in der Runde nach einer Tabellen-Datei fehlte dem Modell der Abschnitt Bank export file (nur im System-Prompt der Runde mit der Datei, nie im Gedaechtnis), und es hielt Bank und Zeitraum seiner Vor-Antwort fuer ungedeckt. Earlier table marker liest den juengsten Tabellen-Marker der Nutzer-Zeilen aus agent.finance_chat_memory, Read bank export facts liest die Datei neu (Bank aus der DB, nicht aus der Vor-Antwort). Vor dem Fix rot (kein Abschnitt). Antwort des Modells: finance_cases tc199. Fixture mock_photo_083.csv (Trade Republic)."
+  },
+  {
+    "id": "ic46f", "name": "Tabellen-Datei aus dem Gedaechtnis, schon verarbeitet: nach ok:true eines Import-Werkzeugs kein Abschnitt mehr", "requires": ["mock_llm"],
+    "harness_path": "finance-test", "target_name": "agent.finance", "agent_state": true,
+    "chat_history": { "table": "finance_chat_memory", "messages": [ { "type": "human", "content": "Hier ist die Datei aus der Banking-App [attachment file_id=mock_photo_083 type=document ext=csv]" }, { "type": "ai", "content": [ { "type": "tool_use", "id": "toolu_seedic46f", "name": "tool_import_bank_export", "input": { "file_id": "mock_photo_083", "closing_balance": "100" } } ] }, { "type": "tool", "name": "tool_import_bank_export", "tool_call_id": "toolu_seedic46f", "content": "[{\"ok\":true,\"account_name\":\"Testbroker Cash Girokonto\",\"booked_count\":2,\"transfers\":[],\"statements_due\":[]}]" }, { "type": "ai", "content": "Der Monats-Check fuer das Testbroker Cash Girokonto ist gebucht." } ] },
+    "body": { "task": "Infra-Test Folge-Nachricht nach dem Import - bitte ignorieren", "chat_id": "__OWNER_CHAT_ID__", "call_depth": 0 },
+    "check_node": "Build Agent Input", "check_field": "system_prompt",
+    "must_be_nonempty": true, "must_contain": null, "must_not_contain": "## Bank export file", "must_equal": null,
+    "notes": "Gegenprobe zu ic46e: hat ein Import-Werkzeug die Datei mit ok:true verarbeitet, traegt dessen Ergebnis die Angaben; der Marker zaehlt nicht mehr (kein erneutes Lesen je Nachricht). Bleibt auch vor dem Fix gruen."
   }
 ]

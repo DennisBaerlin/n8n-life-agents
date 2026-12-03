@@ -59,28 +59,14 @@ $nOnboardRead = Build-Pg 'Onboarding status read' @(-1040, 0) `
 $nOnboardRead.credentials = @{ postgres = $CRED_POSTGRES_RO }
 $nOnboardRead.onError = 'continueRegularOutput'
 
+# Tabellen-Datei vor dem Modell (Marker im Auftrag, sonst im Gedaechtnis): New-BankExportPrefetch in bank_export_table.ps1.
+$pf = New-BankExportPrefetch -Next 'Build Agent Input'
 $nBuildInput = Build-Set 'Build Agent Input' @(-928, 0) @(
     ,@('task',          "={{ `$('Start agent.finance').first().json.task }}", 'string')
-    ,@('system_prompt', "={{ `$('Load Agent Context').first().json.system_prompt + (`$('Onboarding status read').first().json.complete === false && `$('Onboarding status read').first().json.viewer_is_member !== true ? ('\n\n## Onboarding ausstehend\nThe finance onboarding is not complete yet. Open areas: ' + (`$('Onboarding status read').first().json.open_labels || '-') + '. Follow the Onboarding section of your instructions (what belongs to each area, when to offer it, when an area is done).') : '') + (`$('Onboarding status read').first().json.setup_open === true ? '\n\n## Open first-time setup\nA guided setup from an export file is open for this chat. A short reply such as a balance or yes/no belongs to it: call tool_import_setup. A new [attachment ...] marker is not such a reply: call tool_import_bank_export with its file_id first (the database continues the setup with the new file or starts it anew), never reuse a card from an earlier message.' : '') + (Number((`$('Onboarding status read').first().json.rsug || {}).open || 0) > 0 ? ('\n\n## Open standing-order suggestions\n' + `$('Onboarding status read').first().json.rsug.open + ' standing-order suggestions from a statement or export are open in this chat, ' + `$('Onboarding status read').first().json.rsug.unsent + ' of them not sent yet (rule: Standing-order suggestions in your instructions).') : '') + (() => { const x = `$('Read bank export facts').isExecuted ? `$('Read bank export facts').first().json : null; const f = x && x.ok && x.recognised && x.facts ? x.facts : null; if (!f) return ''; return '\n\n## Bank export file in this message\n' + JSON.stringify({ file_id: `$('Find table marker').first().json.file_id, bank: f.bank, profile: f.profile, account_name: f.account_name || null, account_label: f.account_label || null, account_code: f.account_code || null, candidates: f.candidates || [], covered_until: f.covered_until || null, date_from: f.date_from, date_to: f.date_to, row_count: f.row_count }) + '\nThe database read the file with this file_id before you; these facts apply only to that file. The bank of the file is the bank named here, never another. account_name is the account the database picks when the user names none; if the user names an account, pass that account as account_name. In replies call it by account_label. covered_until = the balance of that account is confirmed up to this day. Answer about this file only through a tool: tool_import_bank_export (monthly check, also when the user just sends it) or tool_import_recurring_suggestions (standing orders); the tool asks for anything still missing.'; })() }}", 'string')
+    ,@('system_prompt', "={{ `$('Load Agent Context').first().json.system_prompt + (`$('Onboarding status read').first().json.complete === false && `$('Onboarding status read').first().json.viewer_is_member !== true ? ('\n\n## Onboarding ausstehend\nThe finance onboarding is not complete yet. Open areas: ' + (`$('Onboarding status read').first().json.open_labels || '-') + '. Follow the Onboarding section of your instructions (what belongs to each area, when to offer it, when an area is done).') : '') + (`$('Onboarding status read').first().json.setup_open === true ? '\n\n## Open first-time setup\nA guided setup from an export file is open for this chat. A short reply such as a balance or yes/no belongs to it: call tool_import_setup. A new [attachment ...] marker is not such a reply: call tool_import_bank_export with its file_id first (the database continues the setup with the new file or starts it anew), never reuse a card from an earlier message.' : '') + (Number((`$('Onboarding status read').first().json.rsug || {}).open || 0) > 0 ? ('\n\n## Open standing-order suggestions\n' + `$('Onboarding status read').first().json.rsug.open + ' standing-order suggestions from a statement or export are open in this chat, ' + `$('Onboarding status read').first().json.rsug.unsent + ' of them not sent yet (rule: Standing-order suggestions in your instructions).') : '') + $($pf.SectionExpr) }}", 'string')
     ,@('chat_id',       "={{ `$('Start agent.finance').first().json.chat_id }}", 'string')
 )
 
-# Tabellen-Datei vor dem Modell: der erste Marker [attachment ... type=document ext=csv|xlsx|xls] -> internes Tool
-# tool_get_bank_export_facts (Leser + finance.fn_bank_export_facts, finance_ro) -> Abschnitt am ENDE des System-Prompts
-# (nicht im Auftrag: der landet im Chat-Gedaechtnis und ist vom Nutzer tippbar). Ohne Marker laeuft der Vorab-Knoten
-# nicht -> Build Agent Input liest ihn nur ueber isExecuted (sonst "Referenced node is unexecuted", Infra-Fall ic46c);
-# ein Fehler im Tool (onError continue) endet ebenfalls ohne Abschnitt.
-$jsMarker = @"
-const t = String(`$('Start agent.finance').first().json.task || '');
-const m = t.match(/\[attachment file_id=([^\s\]]+) type=document ext=(?:csv|xlsx|xls)\]/i);
-return [{ json: { file_id: m ? m[1] : '' } }];
-"@
-$nFindMarker = [ordered]@{ parameters = [ordered]@{ jsCode = $jsMarker }; type = 'n8n-nodes-base.code'; typeVersion = 2
-    position = @(-1000, -200); id = (New-Id); name = 'Find table marker' }
-$nIfTable = Build-If 'Table file?' @(-860, -200) "={{ `$json.file_id !== '' }}" 'true' 'equals' 'boolean'
-$nReadFacts = Build-CallWorkflow 'Read bank export facts' @(-720, -320) (Get-RequiredWorkflowId 'agent.finance.tool_get_bank_export_facts' 'agent.finance') 'agent.finance.tool_get_bank_export_facts' `
-    ([ordered]@{ file_id = "={{ `$json.file_id }}"; chat_id = "={{ String(`$('Start agent.finance').first().json.chat_id || '') }}" })
-$nReadFacts.onError = 'continueRegularOutput'
 $nAgent = [ordered]@{
     parameters = [ordered]@{
         promptType = 'define'
@@ -909,15 +895,10 @@ $nToolSetOnboarding = New-ToolWorkflowNode 'tool_set_onboarding_section' `
 $stickyOverview = Build-Sticky 'Doc: Überblick' @(-1640, -340) -Header 'Ablauf' `
     'agent.finance — Buchhalter (Sub-Workflow)' `
     ("Eingang: task, chat_id, call_depth (vom Orchestrator als Tool aufgerufen).`n" +
-     "Pipeline (y=0): Depth gate (Anti-Loop) -> Package-Gate (nur wenn finance aktiv, sonst package_inactive) -> Core-first-Gate (Haushalts-Onboarding offen -> Hinweis statt Agent) -> Load Config -> Haushalts-Sicht (nur owner/partner, sonst fester Hinweis) -> Load Agent Context (System-Prompt + Lazy-Manifest) -> Onboarding status read -> Find table marker -> (nur mit Tabellen-Datei) Read bank export facts -> Build Agent Input -> Finance Agent.`n" +
+     "Pipeline (y=0): Depth gate (Anti-Loop) -> Package-Gate (nur wenn finance aktiv, sonst package_inactive) -> Core-first-Gate (Haushalts-Onboarding offen -> Hinweis statt Agent) -> Load Config -> Haushalts-Sicht (nur owner/partner, sonst fester Hinweis) -> Load Agent Context (System-Prompt + Lazy-Manifest) -> Onboarding status read -> Earlier table marker -> Find table marker -> (nur mit Tabellen-Datei, auch aus dem Gedächtnis) Read bank export facts -> Build Agent Input -> Finance Agent.`n" +
      "CQRS: Reads frei via postgres_select / load_context (+ web_search für öffentliche Produkt-Konditionen); Writes NUR über die tool_*-Sub-Workflows (jeweils HITL-Gate + atomar via finance.fn_*). Antwort geht zurück an den Orchestrator.") `
     -Height 250 -Width 560
 
-$stickyTable = Build-Sticky 'Doc: Tabellen-Datei vorab' @(-1060, -620) -Header 'Ablauf' `
-    'Tabellen-Datei vor dem Modell lesen' `
-    ("Find table marker sucht im Auftrag den ersten Marker [attachment ... type=document ext=csv|xlsx|xls]. Nur dann liest Read bank export facts (agent.finance.tool_get_bank_export_facts, finance_ro, finance.fn_bank_export_facts) die Datei: Bank, Konto bzw. Kandidaten, bestätigt bis, Zeitraum, Zeilenzahl - nie Zeilen-Inhalte. Build Agent Input hängt das als Abschnitt Bank export file in this message ans ENDE des System-Prompts (nicht in den Auftrag: der steht im Chat-Gedächtnis und ist vom Nutzer tippbar).`n" +
-     "Falle: ohne Marker läuft Read bank export facts nicht; Build Agent Input liest den Knoten deshalb nur über isExecuted (sonst bricht jede Nachricht ohne Datei mit Referenced node is unexecuted ab, Infra-Fall ic46c). Unbekannte oder kaputte Datei und ein Fehler im Tool (onError continue) -> kein Abschnitt, der Agent läuft wie ohne Datei.") `
-    -Height 260 -Width 560
 $stickyDepth = Build-Sticky 'Doc: Anti-Loop' @(-1560, 120) -Header 'Ablauf' `
     'Anti-Loop-Backstop (Depth gate)' `
     "call_depth >= 2 -> strukturierte Ablehnung {ok:false, error:'max_call_depth'} VOR jedem LLM-Call (kein Cost, kein Owner-Alert). call_depth = Tiefe dieses Workflows (Orchestrator 0, Finance 1). Tools können keinen Agenten aufrufen (n8n Bound-Tool-Closure), die Rekursion ist strukturell ausgeschlossen; das Gate ist Backstop für künftige Agent->Agent-Pfade. Gesetz: packages/CLAUDE.md *Agent-Eingang*." `
@@ -953,7 +934,7 @@ $stickyTools = Build-Sticky 'Doc: Tools (CQRS)' @(150, 100) -Header 'Ablauf' `
 
 # --- assemble ---
 $allNodes = @($nTrigger) + $gate.Nodes + @(
-    $nLoadConfig, $nLoadCtx, $nOnboardRead, $nFindMarker, $nIfTable, $nReadFacts, $nBuildInput, $nAgent,
+    $nLoadConfig, $nLoadCtx, $nOnboardRead, $nBuildInput, $nAgent,
     $nMemory,
     $nToolSelect, $nToolLoad, $nToolWebSearch,
     $nToolSendBankTodos, $nToolSendEmojiPicker, $nToolShowList, $nToolDividend, $nToolTransfer, $nToolStockBuy, $nToolBookTransaction,
@@ -971,8 +952,8 @@ $allNodes = @($nTrigger) + $gate.Nodes + @(
     $nToolImportStageRows, $nToolUpdateStagingRow, $nToolCommitImport, $nToolImportSetup, $nToolExtractFinanceDocument,
     $nToolReconcileBankStatement, $nToolVoidBankStatement, $nToolImportBankExport,
     $nToolSetOnboarding,
-    $stickyOverview, $stickyTable, $stickyDepth, $stickyPkg, $stickyCore, $stickyModel, $stickyMemory, $stickyTools
-) + $mb.Nodes | Where-Object { $_ -ne $null }
+    $stickyOverview, $stickyDepth, $stickyPkg, $stickyCore, $stickyModel, $stickyMemory, $stickyTools
+) + $pf.Nodes + $mb.Nodes | Where-Object { $_ -ne $null }
 
 # Paket-Werkzeuge aus consumes.services (paperless:* — Dokumente lesen) ueber den Core-Vermittler
 # agent.sub_dispatch_tool; optional (ohne das Paket antworten sie {ok:false, package_unavailable}).
@@ -987,10 +968,7 @@ $allNodes = @($allNodes) + $svc.Nodes
 $connRest = [ordered]@{
     'Load Config'                       = @{ main = @(,@( E 'Load Agent Context' )) }
     'Load Agent Context'                = @{ main = @(,@( E 'Onboarding status read' )) }
-    'Onboarding status read'            = @{ main = @(,@( E 'Find table marker' )) }
-    'Find table marker'                 = @{ main = @(,@( E 'Table file?' )) }
-    'Table file?'                       = @{ main = @( @( E 'Read bank export facts' ), @( E 'Build Agent Input' ) ) }
-    'Read bank export facts'            = @{ main = @(,@( E 'Build Agent Input' )) }
+    'Onboarding status read'            = @{ main = @(,@( E $pf.Entry )) }
     'Build Agent Input'                 = @{ main = @(,@( E 'Finance Agent' )) }
 
     'Postgres Chat Memory'              = @{ ai_memory = @(,@( E 'Finance Agent' 'ai_memory' )) }
@@ -1067,6 +1045,7 @@ $connRest = [ordered]@{
 $connections = [ordered]@{}
 foreach ($k in $gate.Connections.Keys) { $connections[$k] = $gate.Connections[$k] }
 foreach ($k in $connRest.Keys) { $connections[$k] = $connRest[$k] }
+foreach ($k in $pf.Conns.Keys) { $connections[$k] = $pf.Conns[$k] }
 
 # Paket-Werkzeug-Kanten (ai_tool -> Finance Agent) mergen.
 foreach ($k in $svc.Connections.Keys) { $connections[$k] = $svc.Connections[$k] }

@@ -135,6 +135,9 @@ function TUse([string]$Id, [string]$Name, [hashtable]$In, [double]$MinAgo = 3, [
 function TRes([string]$Id, [string]$TaskId) {
     return J @{ type = 'user'; message = @{ content = @(@{ type = 'tool_result'; tool_use_id = $Id; content = "Command running in background with ID: $TaskId." }) }; toolUseResult = @{ backgroundTaskId = $TaskId } }
 }
+function TResErr([string]$Id) {
+    return J @{ type = 'user'; message = @{ content = @(@{ type = 'tool_result'; tool_use_id = $Id; is_error = $true; content = 'PreToolUse:PowerShell hook error: ZWEITE WACHE: ...' }) } }
+}
 function TNote([string]$Id, [string]$TaskId, [string]$Status) {
     return J @{ type = 'user'; message = @{ role = 'user'; content = "<task-notification>`n<task-id>$TaskId</task-id>`n<tool-use-id>$Id</tool-use-id>`n<status>$Status</status>`n</task-notification>" } }
 }
@@ -150,6 +153,7 @@ $states = [ordered]@{
     'Wecker fertig (Notification completed)'     = $alarmLive + @((TNote 'toolu_w1' 'bw1' 'completed'))
     'Wecker per TaskStop beendet'                = $alarmLive + @((TUse 'toolu_s1' 'TaskStop' @{ task_id = 'bw1' } 1))
     'Wecker vor 18 min ohne Notification (Frist vorbei)' = @((TUse 'toolu_w2' $ps @{ command = $alarmCmd; run_in_background = $true } 18), (TRes 'toolu_w2' 'bw2'))
+    'Wecker-Start vom Hook abgelehnt (Fehler-Ergebnis, vor 3 min)' = @((TUse 'toolu_w4' $ps @{ command = $alarmCmd; run_in_background = $true }), (TResErr 'toolu_w4'))
     'nur Arbeit lebt (bezahlter Lauf direkt)'    = @((TUse 'toolu_r1' $ps @{ command = "& 'C:\tmp\paid\run.ps1'"; run_in_background = $true }), (TRes 'toolu_r1' 'br1'))
     'Wecker nur im Unter-Agenten'                = @((TUse 'toolu_x1' $ps @{ command = $alarmCmd; run_in_background = $true } 3 $true))
     'leeres Protokoll'                           = @()

@@ -228,7 +228,10 @@ function Get-LiveBackgroundTasks([string[]]$Lines, [datetime]$Now = (Get-Date)) 
             foreach ($b in @($c)) {
                 if ($c -is [string] -or $b.type -ne 'tool_result' -or -not $tasks.Contains([string]$b.tool_use_id)) { continue }
                 $tasks[[string]$b.tool_use_id].HasResult = $true
-                $res = if ($b.content -is [string]) { $b.content } else { (@($b.content) | ForEach-Object { [string]$_.text }) -join "`n" }
+                # Fehler-Ergebnis (Hook-Deny, Abbruch vor dem Start): nie gestartet, also keine lebende Wache; sonst sperrte jeder
+                # abgelehnte Start den naechsten bis zur Frist, und es liefe gar keine Wache.
+                if ([string]$b.is_error -eq 'True') { $tasks[[string]$b.tool_use_id].Done = $true; continue }
+                $res =if ($b.content -is [string]) { $b.content } else { (@($b.content) | ForEach-Object { [string]$_.text }) -join "`n" }
                 if ($tasks[[string]$b.tool_use_id].AsyncCheck -and $res -notmatch 'Async agent launched') { $tasks[[string]$b.tool_use_id].Done = $true }
                 foreach ($m in [regex]::Matches($res, '(?:\bID|agentId|task_?[iI]d):\s*([A-Za-z0-9_-]+)')) { $tasks[[string]$b.tool_use_id].TaskIds += $m.Groups[1].Value }
                 $r = $j.toolUseResult

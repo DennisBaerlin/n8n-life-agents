@@ -143,7 +143,7 @@ $dispatchWfId = ($wfList.data | Where-Object { $_.name -eq 'agent.sub_dispatch_a
 # Reste der Karte-offen-Sperre (gestoppte Laeufe frueherer Suiten) wuerden jeden Fall in 'Reply card open'
 # laufen lassen -> vorab leeren (und am Ende erneut).
 Clear-HitlPending -Container $Container
-Clear-ThinkingLease -Container $Container
+Clear-ThinkingLease -Container $Container; Set-TestCardPicture -Container $Container -Value false
 $orchDetail = Invoke-N8nGet "workflows/$OrchWfId"
 $tgTrigger = $orchDetail.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.telegramTrigger' } | Select-Object -First 1
 if (-not $tgTrigger -or -not $tgTrigger.webhookId) { throw "Telegram-Trigger-Node (mit webhookId) im Orchestrator nicht gefunden." }

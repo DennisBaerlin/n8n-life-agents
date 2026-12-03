@@ -1,0 +1,251 @@
+#Requires -Version 7.6
+# hitl_card_test.ps1 -- Bestaetigungs-Karten des Gates als Bild und ihr Schutz, gegen den Test-Verbund (Mock-Telegram, kein LLM, keine
+# Kosten). Das Gate wird ueber den Test-Eingang gate-test gestartet, getippt wird wie ein Nutzer ueber den echten Eingang des
+# Orchestrators (Invoke-HitlResume). Aeltere Gate-Faelle mit der Text-Fassung: hitl_gate_test.ps1.
+# Faelle: Bild mit vier Knoepfen und geschuetzt, Anpassen, Loesch-Karte ohne Anpassen, Text-Ersatz (Maler aus, Foto abgelehnt), Foto unklar
+# ohne zweite Nachricht, fremder Tipp, Doppeltipp, Tipp nach Ablauf, Weck-Anfrage ohne Wahl, Vier-Augen (Wiederholung, verspaetete
+# Weck-Anfrage), Als Text zeigen, Info an den Owner, abgestuerzter Sende-Workflow, Markdown-Zeichen im Text.
+#
+# Seiteneffekte: schaltet cards.confirm_picture fuer die Laufzeit ein und am Ende auf den vorigen Wert zurueck, paart Owner und Lena,
+# haelt kurz den Bild-Maler an. Vorbedingung: enable_mock_telegram.ps1, .env mit TEST_HARNESS_SECRET.
+# Usage:  .\scripts\dev\hitl_card_test.ps1 [-Timeout 30] [-Verbose] [-ForceAbortId <id>]
+# Exit-Code = Anzahl Fehler.
+param([int]$Timeout = 30, [string]$ForceAbortId, [switch]$Verbose)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
+. "$PSScriptRoot\..\lib\dotenv.ps1"
+Import-DotEnvVariables "$RepoRoot\.env"
+. "$PSScriptRoot\test_n8n_state.ps1"
+$conn = Get-TestN8nConnection; $N8nUrl = $conn.Url; $ApiKey = $conn.ApiKey; $Container = $conn.Container
+if ([string]::IsNullOrWhiteSpace($TEST_HARNESS_SECRET)) { throw 'TEST_HARNESS_SECRET fehlt in .env.' }
+$state = Get-TestN8nState
+if (-not $state.mock_telegram) { throw 'Mock-Telegram nicht aktiv. Zuerst: .\scripts\dev\enable_mock_telegram.ps1' }
+$mockPort = if ($state.mock_telegram.port) { $state.mock_telegram.port } else { 8089 }
+$CardsContainer = "$((Get-TestN8nTarget -Container $Container).Project)-cards"
+$gateWfId = ((Get-N8nWorkflows).data | Where-Object { $_.name -eq 'agent.tool_human_approval' } | Select-Object -First 1).id
+$Owner = [string]$TestOwnerTelegramUid; $Member = '880055200'
+$passed = 0; $failed = 0; $cases = @()
+
+function Invoke-Sql([string]$Sql) {
+    $r = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tA', '-q', '-c', $Sql)
+    if ($r.Code -ne 0) { throw "SQL: $($r.Output -join ' ')" }
+    ($r.Output -join "`n").Trim()
+}
+$seed = Invoke-TestN8nPsqlFile -Container $Container -HostFile "$RepoRoot\tests\fixtures\util_seed_test_fixtures.sql"
+if ($seed.Code -ne 0) { throw "Fixture-Seed fehlgeschlagen: $($seed.Output -join "`n")" }
+Invoke-Sql (Get-TestSenderPairingSql -ChatId ([long]$Member)) | Out-Null
+Clear-HitlPending -Container $Container; Clear-ThinkingLease -Container $Container
+$pictureBefore = Invoke-Sql "SELECT core.fn_config_require('core', 'cards', 'confirm_picture');"
+
+function Set-Fail([string]$Query) { & docker exec $Container sh -c "curl -s 'http://127.0.0.1:$mockPort/__fail?$Query'" 2>$null | Out-Null }
+function New-Summary([string]$Id, [string]$Kind = 'create', [string]$Note = '') {
+    [ordered]@{ title = 'core.hitl.publish_plan'; card_kind = $Kind; repeat_key = "probe:$Id"; lines = @(
+        [ordered]@{ label = 'core.label.name'; kind = 'text'; value = "Probe $Id $Note".Trim() }, [ordered]@{ label = 'core.label.note'; kind = 'text'; value = "marker $Id" }) }
+}
+function Start-Card([string]$Id, [string]$Chat = $Owner, [string]$Tier = '', $Summary = $null) {
+    if ($null -eq $Summary) { $Summary = New-Summary $Id }
+    Clear-MockTelegramRequests -Container $Container
+    Clear-HitlPending -Container $Container
+    $script:base = Get-MaxExecId -WfId $gateWfId -BridgeUrl $N8nUrl -ApiKey $ApiKey
+    Send-HarnessRequest -Uri "$N8nUrl/webhook/gate-test" -Headers @{ 'X-Test-Auth' = $TEST_HARNESS_SECRET } -Body @{ chat_id = $Chat; summary = $Summary; approval_tier = $Tier } -TimeoutSec 4
+}
+function Wait-Until([scriptblock]$Test, [int]$Sec = $Timeout) {
+    $end = (Get-Date).AddSeconds($Sec)
+    while ((Get-Date) -lt $end) { $x = & $Test; if ($x) { return $x }; Start-Sleep -Milliseconds 400 }
+    $null
+}
+function Get-Sent([string]$Method) { @(Get-MockTelegramRequests -Container $Container | Where-Object { $_.method -eq $Method }) }
+# Karten mit Entscheidungs-Knoepfen (Foto oder Text), aelteste zuerst; -Nth ab 0.
+function Wait-Card([int]$Nth = 0, [string]$Method = 'sendPhoto') {
+    Wait-Until { $a = @(Get-Sent $Method | Where-Object { $_.body.reply_markup }); if ($a.Count -gt $Nth) { $a[$Nth] } }
+}
+function Get-Choices($Msg) { (@($Msg.body.reply_markup.inline_keyboard | ForEach-Object { (@($_ | ForEach-Object { ([string]$_.callback_data).Split(':')[2] }) -join '') }) -join '|') }
+function Get-Token($Msg) { ([string]@($Msg.body.reply_markup.inline_keyboard | ForEach-Object { $_ })[0].callback_data).Split(':')[1] }
+# Beliebige Wahl tippen; -From = wer tippt (Standard: der Empfaenger).
+function Invoke-Tap($Msg, [string]$Choice, [string]$From = '') {
+    $u = "$N8nUrl/hitl-tap?cb=$([uri]::EscapeDataString("hitl:$(Get-Token $Msg):$Choice"))&chat=$($Msg.body.chat_id)&msg=$($Msg.result_message_id)"
+    if ($From) { Invoke-HitlResume -Url $u -FromId $From | Out-Null } else { Invoke-HitlResume -Url $u | Out-Null }
+}
+function Get-GateId { [string](Invoke-Sql "SELECT max(execution_id::bigint) FROM agent.hitl_cards WHERE execution_id ~ '^[0-9]+`$' AND execution_id::bigint > $($script:base);") }
+function Wait-Gate([string]$Id, [string[]]$Status = @('success', 'error', 'crashed')) { Wait-Until { $d = $null; try { $d = Get-ExecDetail $Id } catch { }; if ($d -and $d.status -in $Status) { $d } } }
+function Test-Waiting([string]$Id) { Start-Sleep -Seconds 3; $d = $null; try { $d = Get-ExecDetail $Id } catch { }; [bool]($d -and $d.status -eq 'waiting') }
+function Get-Return($Exec) {
+    foreach ($n in $Exec.data.resultData.runData.PSObject.Properties.Name) { if ($n -like 'Return*') { return $Exec.data.resultData.runData.$n[0].data.main[0][0].json } }
+    $null
+}
+function Get-ReturnProblem([string]$Id, [string]$Want, [bool]$Approved) {
+    $e = Wait-Gate $Id
+    if (-not $e -or $e.status -ne 'success') { return "Gate $Id Status '$($e.status)'" }
+    $r = Get-Return $e
+    if ($r.outcome -ne $Want -or $r.approved -ne $Approved) { return "Ergebnis approved=$($r.approved) outcome='$($r.outcome)', erwartet approved=$Approved outcome='$Want'" }
+    $null
+}
+function Get-ToastProblem([string]$Key) {
+    $want = Get-LocaleText 'core' 'de' $Key
+    if (Wait-Until { @(Get-Sent 'answerCallbackQuery' | Where-Object { [string]$_.body.text -eq $want }).Count } 10) { return $null }
+    "Hinweis '$want' fehlt"
+}
+# Weckt den Wait-Knoten direkt mit der echten, signierten Adresse aus der Datenbank (Zugriff wie ein Angreifer mit voller Einsicht).
+function Invoke-RawWake([string]$Token, [string]$Suffix) {
+    $url = Invoke-Sql "SELECT resume_url FROM agent.hitl_cards WHERE token = '$Token';"
+    $x = [uri]$url
+    $r = Invoke-WebRequest -Uri "$N8nUrl$($x.AbsolutePath)/$Suffix$($x.Query)" -Method Post -Body '{"choice":"a","approved":true}' -ContentType 'application/json' -SkipHttpErrorCheck -TimeoutSec 15
+    [int]$r.StatusCode
+}
+function Clear-Open {
+    try { (Invoke-N8nGet "executions?workflowId=$gateWfId&status=waiting&limit=20").data | ForEach-Object { Stop-Exec $_.id } } catch { }
+    Clear-HitlPending -Container $Container
+}
+# Ein Fall: der Scriptblock liefert Probleme (leer = gruen); gezaehlt wird hier, nicht im Block.
+$suite = [ordered]@{}
+
+$suite['hk01'] = @('Bild: vier Knoepfe, geschuetzt, kein Text daneben; Anlegen -> approved, Ausgang an der Karte', {
+    Start-Card 'hk01'; $m = Wait-Card; if (-not $m) { return 'kein Foto' }
+    if ((Get-Choices $m) -ne 'ae|dt') { "Knoepfe $(Get-Choices $m)" }
+    if ([string]$m.body.protect_content -ne 'true') { 'Foto ungeschuetzt' }
+    if (-not $m.body.doc_png) { 'kein PNG' }
+    if (@(Get-Sent 'sendMessage' | Where-Object { ([string]$_.body.text).Contains('hk01') }).Count) { 'Text-Fassung neben dem Bild' }
+    $id = Get-GateId; Invoke-Tap $m 'a'; Get-ReturnProblem $id 'approved' $true
+    $done = Get-LocaleText 'core' 'de' 'core.hitl.btn_create_done'
+    if (-not (Wait-Until { @(Get-Sent 'editMessageCaption' | Where-Object { ([string]$_.body.caption).Contains($done) }).Count } 12)) { "Ausgang '$done' fehlt am Bild" }
+})
+$suite['hk02'] = @('Anpassen -> outcome adjust, nichts bestaetigt, Ausgang der Art', {
+    Start-Card 'hk02'; $m = Wait-Card; if (-not $m) { return 'kein Foto' }
+    $id = Get-GateId; Invoke-Tap $m 'e'; Get-ReturnProblem $id 'adjust' $false
+    $line = Get-LocaleText 'core' 'de' 'core.hitl.out_adjust_create'
+    if (-not (Wait-Until { @(Get-Sent 'editMessageCaption' | Where-Object { ([string]$_.body.caption).Contains($line) }).Count } 12)) { "Ausgang '$line' fehlt" }
+})
+$suite['hk03'] = @('Loesch-Karte: kein Anpassen-Knopf, ein nachgebauter Anpassen-Tipp prallt ab, Behalten -> declined', {
+    Start-Card 'hk03' -Summary (New-Summary 'hk03' 'delete'); $m = Wait-Card; if (-not $m) { return 'kein Foto' }
+    if ((Get-Choices $m) -ne 'ad|t') { "Knoepfe $(Get-Choices $m)" }
+    $id = Get-GateId; Invoke-Tap $m 'e'
+    if (-not (Test-Waiting $id)) { return 'Anpassen-Tipp hat die Loesch-Karte entschieden' }
+    Invoke-Tap $m 'd'; Get-ReturnProblem $id 'declined' $false
+})
+$suite['hk04'] = @('Maler aus -> nur die Text-Fassung mit denselben Entscheidungs-Knoepfen', {
+    & docker stop $CardsContainer 2>&1 | Out-Null
+    try {
+        Start-Card 'hk04'; $m = Wait-Card 0 'sendMessage'; if (-not $m) { return 'keine Text-Fassung' }
+        if ((Get-Choices $m) -ne 'ae|d') { "Knoepfe $(Get-Choices $m)" }
+        if (@(Get-Sent 'sendPhoto').Count) { 'Bild und Text zugleich' }
+        $id = Get-GateId; Invoke-Tap $m 'a'; Get-ReturnProblem $id 'approved' $true
+    } finally { & docker start $CardsContainer 2>&1 | Out-Null }
+})
+$suite['hk05'] = @('Foto sicher abgelehnt (4xx) -> Text-Fassung', {
+    Set-Fail 'method=sendPhoto&code=400'
+    try { Start-Card 'hk05'; $m = Wait-Card 0 'sendMessage' } finally { Set-Fail 'method=sendPhoto&off=1' }
+    if (-not $m) { return 'keine Text-Fassung' }
+    $id = Get-GateId; Invoke-Tap $m 'd'; Get-ReturnProblem $id 'declined' $false
+})
+$suite['hk06'] = @('Foto unklar (5xx) -> keine zweite Nachricht, das Gate wartet', {
+    Set-Fail 'method=sendPhoto&code=500'
+    try { Start-Card 'hk06'; $null = Wait-Until { @(Get-Sent 'sendPhoto').Count }; Start-Sleep -Seconds 5 } finally { Set-Fail 'method=sendPhoto&off=1' }
+    $id = Get-GateId
+    if (@(Get-Sent 'sendMessage' | Where-Object { $_.body.reply_markup }).Count) { 'Text-Fassung trotz unklarem Foto' }
+    if (-not (Test-Waiting $id)) { "Gate $id wartet nicht" }
+})
+$suite['hk07'] = @('Fremder Tipp: nichts entschieden, Hinweis; danach der Empfaenger', {
+    Start-Card 'hk07'; $m = Wait-Card; if (-not $m) { return 'kein Foto' }
+    $id = Get-GateId; Invoke-Tap $m 'a' $Member
+    if (-not (Test-Waiting $id)) { return 'fremder Tipp hat entschieden' }
+    if (Invoke-Sql "SELECT choice FROM agent.hitl_cards WHERE token = '$(Get-Token $m)';") { 'fremde Wahl vermerkt' }
+    Invoke-Tap $m 'a'; Get-ReturnProblem $id 'approved' $true
+})
+$suite['hk08'] = @('Doppeltipp: der erste zaehlt, der zweite bekommt einen Hinweis', {
+    Start-Card 'hk08'; $m = Wait-Card; if (-not $m) { return 'kein Foto' }
+    $id = Get-GateId; Invoke-Tap $m 'd'; Invoke-Tap $m 'a'
+    Get-ReturnProblem $id 'declined' $false; Get-ToastProblem 'core.hitl.tap_done'
+})
+$suite['hk09'] = @('Echte signierte Weck-Anfrage ohne vermerkte Wahl -> expired, kein approved; Tipp danach nur Hinweis', {
+    Start-Card 'hk09'; $m = Wait-Card; if (-not $m) { return 'kein Foto' }
+    $id = Get-GateId; if (-not (Wait-Gate $id @('waiting'))) { return 'Gate wartet nicht' }
+    $code = Invoke-RawWake (Get-Token $m) 'owner'
+    if ($code -ne 200) { "Weck-Anfrage $code" }
+    Get-ReturnProblem $id 'expired' $false
+    Invoke-Tap $m 'a'; Get-ToastProblem 'core.hitl.tap_expired'
+})
+$suite['hk10'] = @('Tipp vor dem Wait: die vermerkte Wahl gilt, das Gate endet zuegig', {
+    Start-Card 'hk10'; $m = Wait-Card; if (-not $m) { return 'kein Foto' }
+    $id = Get-GateId; Invoke-Tap $m 'a'   # ohne auf status waiting zu warten
+    $t0 = Get-Date; Get-ReturnProblem $id 'approved' $true
+    if (((Get-Date) - $t0).TotalSeconds -gt 20) { 'Gate kam erst spaet zurueck (Weck-Anfrage verloren?)' }
+})
+$suite['hk11'] = @('Vier-Augen: Mitglied wiederholt seinen Tipp, verspaetete Weck-Anfrage Stufe 1 -> Owner-Stufe wartet weiter', {
+    Start-Card 'hk11' $Member 'owner_approval'; $m1 = Wait-Card; if (-not $m1) { return 'keine Mitglieds-Karte' }
+    if ([string]$m1.body.chat_id -ne $Member) { return "Stufe 1 ging an $($m1.body.chat_id)" }
+    $id = Get-GateId; $wake = Invoke-Sql "SELECT resume_url FROM agent.hitl_cards WHERE token = '$(Get-Token $m1)';"
+    Invoke-Tap $m1 'a' $Owner
+    if (-not (Test-Waiting $id)) { return 'Owner-Tipp auf der Mitglieds-Karte hat entschieden' }
+    Invoke-Tap $m1 'a'; $m2 = Wait-Card 1; if (-not $m2) { return 'keine Owner-Karte' }
+    if ((Get-Choices $m2) -ne 'ad|t') { "Owner-Stufe Knoepfe $(Get-Choices $m2)" }
+    if ((Get-Token $m1) -eq (Get-Token $m2)) { 'zwei Stufen, ein Token' }
+    Invoke-Tap $m1 'a'; $x = [uri]$wake
+    $r = Invoke-WebRequest -Uri "$N8nUrl$($x.AbsolutePath)/member$($x.Query)" -Method Post -Body '{}' -ContentType 'application/json' -SkipHttpErrorCheck -TimeoutSec 15
+    if ([int]$r.StatusCode -eq 200) { 'Weck-Anfrage der Stufe 1 angenommen' }
+    if (-not (Test-Waiting $id)) { return 'Owner-Stufe wartet nicht mehr' }
+    Invoke-Tap $m2 'd'; Get-ReturnProblem $id 'owner_declined' $false
+})
+$suite['hk12'] = @('Als Text zeigen: alle Teile, Knoepfe am letzten, nichts entschieden; Tipp auf der Text-Fassung gilt, beide verlieren ihre Knoepfe', {
+    Start-Card 'hk12'; $m = Wait-Card; if (-not $m) { return 'kein Foto' }
+    $id = Get-GateId; Invoke-Tap $m 't'; $t = Wait-Card 0 'sendMessage'; if (-not $t) { return 'keine Text-Fassung' }
+    if ((Get-Choices $t) -ne 'ae|d') { "Text-Knoepfe $(Get-Choices $t)" }
+    if (-not (Test-Waiting $id)) { return 'Als Text zeigen hat entschieden' }
+    if (@(Get-Sent 'editMessageCaption').Count) { 'Als Text zeigen hat das Bild schon entknoepft' }
+    Invoke-Tap $t 'a'; Get-ReturnProblem $id 'approved' $true
+    if (-not (Wait-Until { @(Get-Sent 'editMessageCaption').Count -and @(Get-Sent 'editMessageText').Count } 12)) { 'Bild oder Text-Fassung behaelt die Knoepfe' }
+})
+$suite['hk13'] = @('owner_info: Info an den Owner nur mit Als Text zeigen', {
+    Start-Card 'hk13' $Member 'owner_info'; $m = Wait-Card; if (-not $m) { return 'keine Mitglieds-Karte' }
+    $id = Get-GateId; Invoke-Tap $m 'a'; $i = Wait-Card 1; if (-not $i) { return 'keine Info an den Owner' }
+    if ([string]$i.body.chat_id -ne $Owner) { "Info ging an $($i.body.chat_id)" }
+    if ((Get-Choices $i) -ne 't') { "Info-Knoepfe $(Get-Choices $i)" }
+    Get-ReturnProblem $id 'approved' $true
+})
+$suite['hk14'] = @('owner_info: Info nicht zustellbar -> kein approved, Gate rot, Karten zu', {
+    Start-Card 'hk14' $Member 'owner_info'; $m = Wait-Card; if (-not $m) { return 'keine Mitglieds-Karte' }
+    $id = Get-GateId; Set-Fail 'method=sendPhoto&code=400'; Set-Fail 'method=sendMessage&code=400'
+    try { Invoke-Tap $m 'a'; $e = Wait-Gate $id -Status @('success', 'error', 'crashed') } finally { Set-Fail 'method=sendPhoto&off=1'; Set-Fail 'method=sendMessage&off=1' }
+    if (-not $e -or $e.status -eq 'success') { "Gate Status '$($e.status)' trotz fehlender Info" }
+    if (-not (Wait-Until { (Invoke-Sql "SELECT count(*) FROM agent.hitl_cards WHERE execution_id = '$id' AND status IN ('open', 'decided');") -eq '0' } 20)) { 'Karte bleibt offen' }
+})
+$suite['hk15'] = @('Sende-Workflow stuerzt ab -> Gate rot, nichts gesendet, Karte zu', {
+    Invoke-Sql 'ALTER FUNCTION agent.fn_get_hitl_card_message(jsonb) RENAME TO fn_get_hitl_card_message_off;' | Out-Null
+    try { Start-Card 'hk15'; $id = Wait-Until { Get-GateId }; $e = Wait-Gate $id } finally { Invoke-Sql 'ALTER FUNCTION agent.fn_get_hitl_card_message_off(jsonb) RENAME TO fn_get_hitl_card_message;' | Out-Null }
+    if (-not $e -or $e.status -eq 'success') { "Gate Status '$($e.status)'" }
+    if (@((Get-Sent 'sendPhoto') + (Get-Sent 'sendMessage') | Where-Object { $_.body.reply_markup -and ([string]$_.body.text + [string]$_.body.caption).Contains('hk15') }).Count) { 'Karte trotz Absturz gesendet' }
+    if (-not (Wait-Until { (Invoke-Sql "SELECT count(*) FROM agent.hitl_cards WHERE execution_id = '$id' AND status IN ('open', 'decided');") -eq '0' } 20)) { 'Karte bleibt offen' }
+})
+$suite['hk16'] = @('Text-Fassung mit Markdown-Zeichen geht durch', {
+    Start-Card 'hk16' -Summary (New-Summary 'hk16' 'change' 'giro_konto_alt *neu* [x]'); $m = Wait-Card; if (-not $m) { return 'kein Foto' }
+    $id = Get-GateId; Invoke-Tap $m 't'; $t = Wait-Card 0 'sendMessage'; if (-not $t) { return 'keine Text-Fassung' }
+    if (-not (ConvertFrom-TgEscaped ([string]$t.body.text)).Contains('giro_konto_alt *neu* [x]')) { "Text verstuemmelt: $($t.body.text)" }
+    Invoke-Tap $t 'd'; Get-ReturnProblem $id 'declined' $false
+})
+
+Write-Host ''
+Write-Host "HITL-Karten als Bild (echter Tipp-Weg ueber den Orchestrator, Mock-Telegram) -- $($suite.Count) Faelle"
+Write-Host ('-' * 64)
+try {
+    Set-TestCardPicture -Container $Container -Value true
+    foreach ($id in $suite.Keys) {
+        $cases += [pscustomobject]@{ id = $id }
+        Write-Host "  [$id] $($suite[$id][0])"
+        try {
+            Test-ForceAbort $id $ForceAbortId
+            $bad = @(& $suite[$id][1] | Where-Object { $_ })
+            if ($bad.Count) { $failed++; Write-Host "    [FAIL] $($bad -join '; ')" -ForegroundColor Red } else { $passed++; Write-Host '    [PASS]' -ForegroundColor Green }
+            Clear-Open
+        } catch {
+            $failed++
+            Write-CaseAbort -ErrorRecord $_ -CaseId $id -NoIdParam -Cleanup { Clear-Open }
+        }
+    }
+} finally {
+    Set-TestCardPicture -Container $Container -Value $pictureBefore
+}
+$failed += Assert-ForceAbortFired $ForceAbortId
+Write-Host ('-' * 64)
+Write-AbortedCases
+Write-Host "$passed/$($cases.Count) Faelle bestanden, $failed fehlgeschlagen." -ForegroundColor $(if ($failed) { 'Red' } else { 'Green' })
+exit $failed

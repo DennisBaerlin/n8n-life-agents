@@ -178,6 +178,14 @@ function Invoke-TestN8nPsql {
     return [pscustomobject]@{ Code = $code; Output = @($out) }
 }
 
+# Set-TestCardPicture -Value false -- Bestaetigungs-Karten als Text-Fassung (cards.confirm_picture): die Suiten lesen den Kartentext aus dem
+# Telegram-Protokoll. Bilder prueft hitl_card_test.ps1, sie schaltet den Wert fuer ihre Laufzeit ein.
+function Set-TestCardPicture {
+    param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][ValidateSet('true', 'false')][string]$Value)
+    $r = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAq', '-c', "UPDATE core.config SET value = '$Value' WHERE category = 'cards' AND key = 'confirm_picture' RETURNING value;")
+    if ($r.Code -ne 0 -or ($r.Output -join '').Trim() -ne $Value) { throw "cards.confirm_picture = $Value nicht gesetzt: $($r.Output -join ' ')" }
+}
+
 # Clear-HitlPending — Karte-offen-Sperre (agent.hitl_pending) im Substrat leeren. Ein per Stop-Exec beendeter
 # Gate-Lauf erreicht nie 'Close pending' -> seine Zeile sperrte den Owner-Chat bis zur TTL (16 Min) und jeder
 # Folgefall liefe in 'Reply card open'. Aufrufer: Initialize-AgentTestState, hitl_gate_test, real_ingress_test;
@@ -1124,6 +1132,7 @@ function Initialize-AgentTestState {
     param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][string]$RepoRoot)
     Clear-HitlPending -Container $Container
     Clear-ThinkingLease -Container $Container
+    Set-TestCardPicture -Container $Container -Value false
     Set-OwnerTelegramPairing -Container $Container
     $seedRes = Invoke-TestN8nPsqlFile -Container $Container -HostFile (Join-Path $RepoRoot 'tests\fixtures\util_seed_test_fixtures.sql')
     if ($seedRes.Code -ne 0) { throw "Fixture-Seed fehlgeschlagen: $($seedRes.Output -join "`n")" }

@@ -217,13 +217,9 @@
           "assignments": [
             {
               "id": "0bcba541-4195-5b75-b98f-d6db73b8dd12",
-              "name": [
-                "ok",
-                "true",
-                "boolean"
-              ],
-              "value": null,
-              "type": null
+              "name": "ok",
+              "value": "true",
+              "type": "boolean"
             },
             {
               "id": "c6c6fa18-d11d-5390-aa99-5b025910524f",
@@ -256,13 +252,9 @@
           "assignments": [
             {
               "id": "651eaaa6-d642-5ea5-abac-0df0a1c56d05",
-              "name": [
-                "ok",
-                "true",
-                "boolean"
-              ],
-              "value": null,
-              "type": null
+              "name": "ok",
+              "value": "true",
+              "type": "boolean"
             },
             {
               "id": "44b1d17c-dd69-5263-96d4-cad9dc8d8ad4",

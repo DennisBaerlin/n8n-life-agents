@@ -51,8 +51,16 @@ return [{ json: { text: open ? U.msg([ov.msg]) : '', btn: U.t('core.handoff.btn_
         @( @{ Text = "={{ `$('Render text').first().json.btn }}"; Data = "={{ `$('Render text').first().json.data }}" } ) -ChatIdExpr "={{ String(`$('Start').first().json.chat_id || '') }}"
     $sendText['onError'] = 'continueRegularOutput'
     $ifTextSent = Build-If 'Text sent?' @(110, 240) '={{ !$json.error }}' 'true' 'equals' 'boolean'
-    $retTextSent = Build-Return @(330, 200) @( ,@('ok', 'true', 'boolean') ,@('sent', 'true', 'boolean') ,@('form', 'text', 'string') ) -Name 'Return text sent'
-    $retTextNot = Build-Return @(330, 380) @( ,@('ok', 'true', 'boolean') ,@('sent', 'false', 'boolean') ,@('form', 'text', 'string') ) -Name 'Return text not sent'
+    $retTextSent = Build-Return @(330, 200) @(
+        ,@('ok', 'true', 'boolean')
+        ,@('sent', 'true', 'boolean')
+        ,@('form', 'text', 'string')
+    ) -Name 'Return text sent'
+    $retTextNot = Build-Return @(330, 380) @(
+        ,@('ok', 'true', 'boolean')
+        ,@('sent', 'false', 'boolean')
+        ,@('form', 'text', 'string')
+    ) -Name 'Return text not sent'
 
     # Bild-Einstellungen getrennt: fehlt ein Wert, scheitert nur dieser Knoten und es bleibt beim Text (wie tool_show_list).
     $cfg = Build-Pg 'Read cards config' @(-660, 0) `

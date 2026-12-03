@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS agent.hitl_cards (
     status         text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'decided', 'closed', 'expired')),
     card_parts     text[] NOT NULL DEFAULT '{}',                        -- Text-Fassung, alle Teile in Reihenfolge
     buttons        jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(buttons) = 'array'),   -- Knoepfe der Text-Fassung
-    message_ids    bigint[] NOT NULL DEFAULT '{}',
+    messages       jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(messages) = 'array'),   -- gesendete Nachrichten mit Knoepfen: {id, kind photo|text, text}
     resume_url     text,                                                -- Weck-Adresse der Ausfuehrung
     created_at     timestamptz NOT NULL DEFAULT now(),
     decided_at     timestamptz,

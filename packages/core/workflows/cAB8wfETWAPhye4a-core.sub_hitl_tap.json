@@ -392,7 +392,7 @@
         "operation": "executeQuery",
         "query": "=SELECT agent.fn_set_hitl_card_message($1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ token: String($('Start').first().json.token || ''), message_ids: [Number((($json.result || {}).message_id) || 0)].filter((x) => x > 0) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ token: String($('Start').first().json.token || ''), messages: [{ id: Number((($json.result || {}).message_id) || 0), kind: \"text\", text: String((($json.result || {}).text) || \"\") }].filter((m) => m.id > 0) }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",

@@ -768,7 +768,7 @@
 ## agent.fn_close_hitl_card
 - `agent.fn_close_hitl_card(p jsonb) -> jsonb`
 - jsonb-Keys: execution_id, token
-- agent.fn_close_hitl_card(p) — Karte des HITL-Gates schliessen; die einzige Stelle, aus der das Gate seine Entscheidung liest {token}: schliesst atomar und liefert die Wahl genau einmal. Ohne vermerkte Wahl (Ablauf, gefaelschte Weck-Anfrage) ist das Ergebnis expired; ein zweites Schliessen liefert immer expired (eine Bestaetigung, ein Write). Ein Tipp danach findet keine offene Karte mehr. {execution_id}: schliesst alle Karten einer gescheiterten Ausfuehrung (core.sub_error_notify) und gibt nie etwas frei. Rueckgabe {token}: {ok:true, choice, outcome: approved|adjust|declined|expired}; {execution_id}: {ok:true, closed (Anzahl)}. Seiteneffekt: UPDATE agent.hitl_cards. SECURITY DEFINER. Tests: tests/db/core/test_fn_hitl_card.sql
+- agent.fn_close_hitl_card(p) — Karte des HITL-Gates schliessen; die einzige Stelle, aus der das Gate seine Entscheidung liest {token}: schliesst atomar und liefert die Wahl genau einmal. Ohne vermerkte Wahl (Ablauf, gefaelschte Weck-Anfrage) ist das Ergebnis expired; ein zweites Schliessen liefert immer expired (eine Bestaetigung, ein Write). Ein Tipp danach findet keine offene Karte mehr. {execution_id}: schliesst alle Karten einer gescheiterten Ausfuehrung (core.sub_error_notify) und gibt nie etwas frei. Rueckgabe {token}: {ok:true, choice, outcome: approved|adjust|declined|expired, messages (zum Markieren, agent.fn_set_hitl_card_message)}; {execution_id}: {ok:true, closed (Anzahl)}. Seiteneffekt: UPDATE agent.hitl_cards. SECURITY DEFINER. Tests: tests/db/core/test_fn_hitl_card.sql
 
 ## finance.fn_close_insurance (ATOMIC WRITE)
 - `finance.fn_close_insurance(p jsonb) -> jsonb`
@@ -3067,8 +3067,8 @@
 
 ## agent.fn_set_hitl_card_message
 - `agent.fn_set_hitl_card_message(p jsonb) -> jsonb`
-- jsonb-Keys: message_ids, token
-- agent.fn_set_hitl_card_message(p) — Telegram-Nachrichten einer Karte merken (nach dem Senden) Haengt die ids an agent.hitl_cards.message_ids an: Bild und spaetere Text-Fassung verlieren so nach dem Tipp beide ihre Knoepfe. Eingabe p: {token, message_ids (Array)}. Rueckgabe {ok:true, updated (false bei unbekanntem Token)}. Seiteneffekt: UPDATE agent.hitl_cards. SECURITY DEFINER. Tests: tests/db/core/test_fn_hitl_card.sql
+- jsonb-Keys: messages, token
+- agent.fn_set_hitl_card_message(p) — Telegram-Nachrichten einer Karte merken (nach dem Senden) Haengt sie an agent.hitl_cards.messages an: Bild und spaetere Text-Fassung verlieren so nach dem Tipp beide ihre Knoepfe. Eingabe p: {token, messages: [{id, kind (photo|text), text (Bildunterschrift bzw. letzter Teil)}]}, nur Nachrichten mit Knoepfen. Rueckgabe {ok:true, updated (false bei unbekanntem Token)}. Seiteneffekt: UPDATE agent.hitl_cards. SECURITY DEFINER. Tests: tests/db/core/test_fn_hitl_card.sql
 
 ## agent.fn_set_hitl_pending_approved (ATOMIC WRITE — Karte endgueltig bestaetigt)
 - `agent.fn_set_hitl_pending_approved(p jsonb) -> jsonb`

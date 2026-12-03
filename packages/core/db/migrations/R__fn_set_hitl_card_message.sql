@@ -1,7 +1,7 @@
 -- ============================================================
 -- agent.fn_set_hitl_card_message(p) — Telegram-Nachrichten einer Karte merken (nach dem Senden)
---   Haengt die ids an agent.hitl_cards.message_ids an: Bild und spaetere Text-Fassung verlieren so nach dem Tipp beide ihre Knoepfe.
---   Eingabe p: {token, message_ids (Array)}. Rueckgabe {ok:true, updated (false bei unbekanntem Token)}.
+--   Haengt sie an agent.hitl_cards.messages an: Bild und spaetere Text-Fassung verlieren so nach dem Tipp beide ihre Knoepfe.
+--   Eingabe p: {token, messages: [{id, kind (photo|text), text (Bildunterschrift bzw. letzter Teil)}]}, nur Nachrichten mit Knoepfen. Rueckgabe {ok:true, updated (false bei unbekanntem Token)}.
 --   Seiteneffekt: UPDATE agent.hitl_cards. SECURITY DEFINER.
 --   Tests: tests/db/core/test_fn_hitl_card.sql
 -- ============================================================
@@ -13,7 +13,7 @@ SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
     UPDATE agent.hitl_cards
-       SET message_ids = message_ids || ARRAY(SELECT x::bigint FROM jsonb_array_elements_text(COALESCE(p->'message_ids', '[]'::jsonb)) x)
+       SET messages = messages || COALESCE(p->'messages', '[]'::jsonb)
      WHERE token = p->>'token';
     RETURN jsonb_build_object('ok', true, 'updated', FOUND);
 END;

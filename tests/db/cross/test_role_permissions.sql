@@ -917,7 +917,7 @@ BEGIN
   BEGIN
     SET LOCAL ROLE __rp_gate_write;
     v_out := agent.fn_open_hitl_card('{"execution_id":"role-card","stage":"owner","approver_uid":"900199","origin_chat_id":"900199","card_chat_id":"900199","choices":["a","d","t"],"ttl_minutes":10,"resume_url":"https://example.com/w"}'::jsonb)->>'token';
-    PERFORM agent.fn_set_hitl_card_message(jsonb_build_object('token', v_out, 'message_ids', '[1]'::jsonb));
+    PERFORM agent.fn_set_hitl_card_message(jsonb_build_object('token', v_out, 'messages', '[{"id":1}]'::jsonb));
     PERFORM agent.fn_tap_hitl_card(jsonb_build_object('data', 'hitl:' || v_out || ':a', 'chat_id', '900199', 'chat_type', 'private'));
     PERFORM agent.fn_get_hitl_card_choice(jsonb_build_object('token', v_out));
     v_out := agent.fn_close_hitl_card(jsonb_build_object('token', v_out))->>'outcome';

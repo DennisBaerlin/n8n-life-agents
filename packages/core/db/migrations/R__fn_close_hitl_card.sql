@@ -3,7 +3,7 @@
 --   {token}: schliesst atomar und liefert die Wahl genau einmal. Ohne vermerkte Wahl (Ablauf, gefaelschte Weck-Anfrage) ist das
 --   Ergebnis expired; ein zweites Schliessen liefert immer expired (eine Bestaetigung, ein Write). Ein Tipp danach findet keine offene
 --   Karte mehr. {execution_id}: schliesst alle Karten einer gescheiterten Ausfuehrung (core.sub_error_notify) und gibt nie etwas frei.
---   Rueckgabe {token}: {ok:true, choice, outcome: approved|adjust|declined|expired}; {execution_id}: {ok:true, closed (Anzahl)}.
+--   Rueckgabe {token}: {ok:true, choice, outcome: approved|adjust|declined|expired, messages (zum Markieren, agent.fn_set_hitl_card_message)}; {execution_id}: {ok:true, closed (Anzahl)}.
 --   Seiteneffekt: UPDATE agent.hitl_cards. SECURITY DEFINER.
 --   Tests: tests/db/core/test_fn_hitl_card.sql
 -- ============================================================
@@ -15,6 +15,7 @@ SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
     v_choice text;
+    v_msgs   jsonb;
     v_n      int;
 BEGIN
     IF NOT p ? 'token' THEN
@@ -27,8 +28,8 @@ BEGIN
     UPDATE agent.hitl_cards
        SET status = CASE WHEN choice IS NULL THEN 'expired' ELSE 'closed' END, closed_at = now()
      WHERE status IN ('open', 'decided') AND token = p->>'token'
-    RETURNING choice INTO v_choice;
-    RETURN jsonb_build_object('ok', true, 'choice', v_choice,
+    RETURNING choice, messages INTO v_choice, v_msgs;
+    RETURN jsonb_build_object('ok', true, 'choice', v_choice, 'messages', COALESCE(v_msgs, '[]'::jsonb),
         'outcome', CASE v_choice WHEN 'a' THEN 'approved' WHEN 'e' THEN 'adjust' WHEN 'd' THEN 'declined' ELSE 'expired' END);
 END;
 $$;

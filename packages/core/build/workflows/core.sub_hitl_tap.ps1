@@ -47,7 +47,7 @@ return parts.map((text, i) => ({ json: { text, buttons: btn, shape: i < parts.le
     $two = New-TelegramInlineKeyboardSendNode 'Send text (two buttons)' @(0, -240) '={{ $json.text }}' -Buttons @((& $btn 0), (& $btn 1)) -ChatIdExpr $chat
     $three = New-TelegramInlineKeyboardSendNode 'Send text (three buttons)' @(0, -80) '={{ $json.text }}' -Rows @(@((& $btn 0), (& $btn 1)), @(, (& $btn 2))) -ChatIdExpr $chat
     $keep = Build-Pg 'Remember message' @(220, -160) '=SELECT agent.fn_set_hitl_card_message($1::jsonb) AS r;' `
-        ([ordered]@{ token = "String($S.token || '')"; message_ids = '[Number((($json.result || {}).message_id) || 0)].filter((x) => x > 0)' }) -ContinueOnError
+        ([ordered]@{ token = "String($S.token || '')"; messages = '[{ id: Number((($json.result || {}).message_id) || 0), kind: "text", text: String((($json.result || {}).text) || "") }].filter((m) => m.id > 0)' }) -ContinueOnError
 
     $sticky = Build-Sticky 'Überblick' @(-900, -760) -Header 'Ablauf' 'Folge eines Tipps auf eine Bestätigungs-Karte' `
         ('Der Orchestrator ruft diesen Baustein nach der Quittung (Hitl route?) und wartet nicht auf ihn. Die Wahl hat agent.fn_tap_hitl_card schon geprüft und vermerkt. ' +

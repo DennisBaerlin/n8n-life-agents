@@ -45,14 +45,15 @@ BEGIN
   EXCEPTION WHEN unique_violation THEN NULL; END;
   RAISE NOTICE 'PASS open [Bau-Fehler und verbotene Formen abgewiesen]';
 
-  -- ---------- message: Nachrichten-ids an die Zeile ----------
-  r := agent.fn_set_hitl_card_message(jsonb_build_object('token', t1, 'message_ids', '[71,72]'::jsonb));
-  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (SELECT message_ids FROM agent.hitl_cards WHERE token = t1) IS DISTINCT FROM ARRAY[71,72]::bigint[] THEN
-    RAISE EXCEPTION 'FAIL message [%]', r; END IF;
-  r := agent.fn_set_hitl_card_message(jsonb_build_object('token', t1, 'message_ids', '[73]'::jsonb));
-  IF (SELECT message_ids FROM agent.hitl_cards WHERE token = t1) IS DISTINCT FROM ARRAY[71,72,73]::bigint[] THEN
-    RAISE EXCEPTION 'FAIL message [Text-Fassung ersetzt die Bild-ids statt sie zu ergaenzen]'; END IF;
-  RAISE NOTICE 'PASS message [ids ergaenzt]';
+  -- ---------- message: Nachrichten mit Knoepfen an die Zeile; das Schliessen gibt sie zum Markieren zurueck ----------
+  r := agent.fn_set_hitl_card_message(jsonb_build_object('token', t1, 'messages', '[{"id":71,"kind":"photo","text":"Zeile"}]'::jsonb));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'updated')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL message [%]', r; END IF;
+  r := agent.fn_set_hitl_card_message(jsonb_build_object('token', t1, 'messages', '[{"id":73,"kind":"text","text":"Teil 2"}]'::jsonb));
+  IF (SELECT messages FROM agent.hitl_cards WHERE token = t1) IS DISTINCT FROM '[{"id":71,"kind":"photo","text":"Zeile"},{"id":73,"kind":"text","text":"Teil 2"}]'::jsonb THEN
+    RAISE EXCEPTION 'FAIL message [Text-Fassung ersetzt das Bild statt es zu ergaenzen]'; END IF;
+  r := agent.fn_set_hitl_card_message('{"token":"00000000000000000000000000000000","messages":[{"id":1}]}');
+  IF (r->>'updated')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL message [unbekanntes Token: %]', r; END IF;
+  RAISE NOTICE 'PASS message [ergaenzt, unbekanntes Token ohne Wirkung]';
 
   -- ---------- tap: wer nicht darf ----------
   v_tap := jsonb_build_object('data', 'hitl:' || t1 || ':a', 'chat_id', '900301', 'chat_type', 'private');
@@ -87,6 +88,7 @@ BEGIN
   IF agent.fn_get_hitl_card_choice(jsonb_build_object('token', t1))->>'choice' IS DISTINCT FROM 'a' THEN RAISE EXCEPTION 'FAIL tap [zweiter Tipp aendert die Wahl]'; END IF;
   r := agent.fn_close_hitl_card(jsonb_build_object('token', t1));
   IF r->>'outcome' IS DISTINCT FROM 'approved' OR r->>'choice' IS DISTINCT FROM 'a' THEN RAISE EXCEPTION 'FAIL close [Wahl: %]', r; END IF;
+  IF jsonb_array_length(r->'messages') IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'FAIL close [Nachrichten zum Markieren: %]', r; END IF;
   r := agent.fn_close_hitl_card(jsonb_build_object('token', t1));
   IF r->>'outcome' IS DISTINCT FROM 'expired' OR r->>'choice' IS NOT NULL THEN RAISE EXCEPTION 'FAIL close [zweites Schliessen gibt die Wahl frei: %]', r; END IF;
   RAISE NOTICE 'PASS tap/close [erster Tipp zaehlt, eine Wahl gilt genau einmal]';

@@ -30,7 +30,7 @@
 # cards = on|off (Bild-Maler), expect_photos (Bild-Karten): scripts/dev/lib/card_case_checks.ps1. as_child = die Fixture-Person lisa (child) traegt nur fuer diesen Fall die Telegram-id 880055201; fail_tg {method, markup}
 # = Mock-Telegram lehnt diese Methode fuer die Dauer des Falls ab (markup = nur Aufrufe mit Knopf); expected_not_ran (Sub-Zweig) = Knoten, die in der Sub-Execution nicht laufen duerfen. Die Vorschlags-Merker werden zu Beginn jedes Laufs geleert.
 # Felder bei offener Karte (kind hitl): probe_card_open = zweite Nachricht in denselben Chat; expect_probe_text = Katalog-Schluessel (core, de)
-# der Antwort darauf; probe_entry_open = die Person hat waehrend des Falls einen frisch beanspruchten vereinbarten Eintrag. Ebenfalls bei kind hitl: pre_sql vor dem Update, check_sql nach dem Lauf (muss genau t liefern), post_sql danach (auch bei Rot); scheitert check_sql, druckt der Treiber diag_sql und die Knoten-Ausgaben des juengsten Laufs von diag_wf (Workflow-Name).
+# der Antwort darauf; probe_entry_open = die Person hat waehrend des Falls einen frisch beanspruchten vereinbarten Eintrag. Ebenfalls bei kind hitl: card_picture (Karte als Bild statt Text-Fassung), gate_decision adjust (Knopf Anpassen), pre_sql vor dem Update, check_sql nach dem Lauf (muss genau t liefern), post_sql danach (auch bei Rot); scheitert check_sql, druckt der Treiber diag_sql und die Knoten-Ausgaben des juengsten Laufs von diag_wf (Workflow-Name).
 #
 # Voraussetzung: laufendes Substrat + enable_mock_llm.ps1 + enable_mock_telegram.ps1 liefen. Faelle: tests/agent/core/real_ingress_cases.json.
 # Seiteneffekte in der Substrat-DB: Fixture-Seed (tests/fixtures/util_seed_test_fixtures.sql), Telegram-id und Sprache der family-Personen,
@@ -661,7 +661,7 @@ foreach ($tc in $cases) {
                 $gateFloor = Get-MaxExecId $gateWf
                 $bookFloor = Get-MaxExecId $bookWf
             }
-            Clear-MockTelegramRequests -Container $Container
+            Clear-MockTelegramRequests -Container $Container; Set-TestCardPicture -Container $Container -Value $(if ($tc.card_picture) { 'true' } else { 'false' })
             # owner_lang: der Knopf-Auftrag enthaelt nur die Sprache als Variable; so trifft das Karten-Szenario nicht ri12 (ohne Karte).
             # Szenario-match (mock_lint C2): Start or continue the household onboarding. Reply in the language with ISO code en
             if ($tc.owner_lang) { Set-OwnerLanguage -Container $Container -Code "$($tc.owner_lang)" }
@@ -675,11 +675,11 @@ foreach ($tc in $cases) {
             if ("$($tc.update)" -eq 'callback') { Send-TelegramCallback $fromUid $chatId "$($tc.callback_data)" "$($tc.callback_caption)" }
             else { Send-TelegramUpdate $chatId $fromUid $tc.text | Out-Null }
 
-            # Auf die abgefangene Gate-Nachricht (sendMessage mit inline_keyboard) warten.
+            # Auf die abgefangene Gate-Nachricht mit inline_keyboard warten: Text-Fassung, mit card_picture das Foto.
             $msg = $null; $start = Get-Date
             while ($true) {
                 $msg = Get-MockTelegramRequests -Container $Container |
-                       Where-Object { $_.method -eq 'sendMessage' -and $_.body.reply_markup } | Select-Object -Last 1
+                       Where-Object { $_.method -eq $(if ($tc.card_picture) { 'sendPhoto' } else { 'sendMessage' }) -and $_.body.reply_markup } | Select-Object -Last 1
                 if ($msg -or ((Get-Date) - $start).TotalSeconds -ge $Timeout) { break }
                 Start-Sleep -Milliseconds 800
             }
@@ -693,7 +693,7 @@ foreach ($tc in $cases) {
             # wenn das reply_markup-/approved-Format nicht stimmt -> ist der HITL-Format-/Signatur-Check.
             $approved = ($tc.gate_decision -eq 'approve')
             try {
-                $resumeUrl = Get-HitlResumeUrl -Request $msg -Approved $approved -BridgeUrl $N8nUrl
+                $resumeUrl = Get-HitlResumeUrl -Request $msg -Approved $approved -BridgeUrl $N8nUrl; if ($tc.gate_decision -eq 'adjust') { $resumeUrl = $resumeUrl -replace '%3Ad&', '%3Ae&' }
                 if ($Verbose) { Write-Host "    Resume: $resumeUrl" -ForegroundColor DarkGray }
             } catch {
                 Write-Host "    [FAIL] HITL-Resume-URL nicht ziehbar (Format/Signatur?): $_" -ForegroundColor Red

@@ -4,7 +4,8 @@
 # Orchestrators (Invoke-HitlResume). Aeltere Gate-Faelle mit der Text-Fassung: hitl_gate_test.ps1.
 # Faelle: Bild mit vier Knoepfen und geschuetzt, Anpassen, Loesch-Karte ohne Anpassen, Text-Ersatz (Maler aus, Foto abgelehnt), Foto unklar
 # ohne zweite Nachricht, fremder Tipp, Doppeltipp, Tipp nach Ablauf, Weck-Anfrage ohne Wahl, Vier-Augen (Wiederholung, verspaetete
-# Weck-Anfrage), Als Text zeigen, Info an den Owner, abgestuerzter Sende-Workflow, Markdown-Zeichen im Text.
+# Weck-Anfrage), Als Text zeigen, Info an den Owner, abgestuerzter Sende-Workflow, Markdown-Zeichen im Text, letztes von
+# mehreren Bildern abgelehnt, zu hohe Karte als Text in Teilen.
 #
 # Seiteneffekte: schaltet cards.confirm_picture fuer die Laufzeit ein und am Ende auf den vorigen Wert zurueck, paart Owner und Lena,
 # haelt kurz den Bild-Maler an. Vorbedingung: enable_mock_telegram.ps1, .env mit TEST_HARNESS_SECRET.
@@ -221,6 +222,29 @@ $suite['hk16'] = @('Text-Fassung mit Markdown-Zeichen geht durch', {
     $id = Get-GateId; Invoke-Tap $m 't'; $t = Wait-Card 0 'sendMessage'; if (-not $t) { return 'keine Text-Fassung' }
     if (-not (ConvertFrom-TgEscaped ([string]$t.body.text)).Contains('giro_konto_alt *neu* [x]')) { "Text verstuemmelt: $($t.body.text)" }
     Invoke-Tap $t 'd'; Get-ReturnProblem $id 'declined' $false
+})
+# 30 kurze Zeilen malt der Maler als 3 Bilder, 60 lange sind auch auf 4 Bildern zu hoch (mit dem echten Maler gemessen). markup=1: nur das
+# Bild mit Knoepfen scheitert, also das letzte.
+$suite['hk17'] = @('Mehrere Bilder, das letzte abgelehnt -> Text-Fassung mit Knoepfen darunter, ein Tipp gilt', {
+    $sum = New-Summary 'hk17'; $sum.lines = @($sum.lines) + @(1..28 | ForEach-Object { [ordered]@{ label = 'core.label.note'; kind = 'text'; value = "Wert $_" } })
+    Set-Fail 'method=sendPhoto&code=400&markup=1'
+    try { Start-Card 'hk17' -Summary $sum; $m = Wait-Card 0 'sendMessage' } finally { Set-Fail 'method=sendPhoto&off=1' }
+    if (-not $m) { return 'keine Text-Fassung' }
+    if (@(Get-Sent 'sendPhoto' | Where-Object { -not $_.body.reply_markup }).Count -lt 1) { 'kein Bild vor dem abgelehnten (Fall prueft nichts)' }
+    if ((Get-Choices $m) -ne 'ae|d') { "Knoepfe $(Get-Choices $m)" }
+    if (-not ([string]$m.body.text).Contains('Wert 28')) { 'Text-Fassung unvollstaendig' }
+    $id = Get-GateId; Invoke-Tap $m 'a'; Get-ReturnProblem $id 'approved' $true
+})
+$suite['hk18'] = @('Zu hoch fuer Bilder -> Text-Fassung in Teilen, alle Zeilen, Knoepfe nur am letzten Teil', {
+    $sum = New-Summary 'hk18'; $sum.lines = @($sum.lines) + @(1..60 | ForEach-Object { [ordered]@{ label = 'core.label.note'; kind = 'text'; value = "Wert-$_- " + ('wort ' * 16).Trim() } })
+    Start-Card 'hk18' -Summary $sum; $m = Wait-Card 0 'sendMessage'; if (-not $m) { return 'keine Text-Fassung' }
+    if (@(Get-Sent 'sendPhoto').Count) { 'Bild trotz zu hoher Karte' }
+    $parts = @(Get-Sent 'sendMessage' | Where-Object { ([string]$_.body.text).Contains('Wert-') })
+    if ($parts.Count -lt 2) { "nur $($parts.Count) Teil(e)" }
+    if (@($parts | Where-Object { $_.body.reply_markup }).Count -ne 1 -or -not $parts[-1].body.reply_markup) { 'Knoepfe nicht nur am letzten Teil' }
+    $all = ($parts | ForEach-Object { [string]$_.body.text }) -join "`n"
+    $missing = @(1..60 | Where-Object { -not $all.Contains("Wert-$_-") }); if ($missing.Count) { "Zeilen fehlen: $($missing -join ',')" }
+    $id = Get-GateId; Invoke-Tap $m 'd'; Get-ReturnProblem $id 'declined' $false
 })
 
 Write-Host ''

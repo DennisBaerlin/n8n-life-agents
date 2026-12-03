@@ -209,7 +209,7 @@ $nSendPersonaSticker = New-TelegramRelayNode 'Send persona sticker' @(260, 1700)
 $RD = "((`$('Dispatch callback').item.json.result || {}))"
 $nOwnerNoticeIf = Build-If 'Owner notice?' @(-400, 1880) "={{ !!($RD.owner_notice) }}" 'true' 'equals' 'boolean'
 $nOwnerNotice = New-TelegramSendNode 'Send owner notice' @(-180, 1880) "={{ String($RD.owner_notice || '') }}" -OnError 'continueRegularOutput'
-$nMarkCbIf = Build-If 'Mark dispatched?' @(-400, 2060) "={{ ($RD.ok === true && $RD.route !== 'onboarding') || !!($RD.edit) }}" 'true' 'equals' 'boolean'
+$nMarkCbIf = Build-If 'Mark dispatched?' @(-400, 2060) "={{ ($RD.ok === true && $RD.route !== 'onboarding' && $RD.route !== 'hitl') || !!($RD.edit) }}" 'true' 'equals' 'boolean'
 $nMarkCb = New-MarkTappedCallNode 'Mark tapped (dispatched)' @(-180, 2060) "`$('Trigger normalize').item.json.callback_query" `
     -AppendExpr "(($RD.edit || {}).append || '')" `
     -ModeExpr "(($RD.ok === true) || ($RD.edit || {}).append) ? 'choice' : 'plain'"
@@ -234,6 +234,15 @@ $nCbReplay = [ordered]@{
         jsCode = "// Form wie Ingress claim r.update: Trigger normalize nimmt r.update statt des Roh-Updates.`nreturn { json: { r: { update: `$('Dispatch callback').item.json.result.update } } };" }
     type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-180, 2940); id = (New-Id); name = 'Replay update'
 }
+# Karten des HITL-Gates (hitl:<token>:<wahl>, agent.fn_tap_hitl_card): erst quittiert Answer dispatched cb, dann weckt core.sub_hitl_tap das
+# Gate oder schickt die Text-Fassung. Mark dispatched? laesst die Route aus: das Gate markiert seine Karte selbst, und "Als Text zeigen"
+# darf die wartende Karte nicht entknoepfen.
+$nHitlIf = Build-If 'Hitl route?' @(-180, 3100) "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').startsWith('hitl:') && $RD.route === 'hitl' }}" 'true' 'equals' 'boolean'
+$nHitlRun = Build-CallWorkflow 'Run hitl tap' @(40, 3100) (Resolve-Id 'core.sub_hitl_tap') 'core.sub_hitl_tap' ([ordered]@{
+    action = "={{ String($RD.action || '') }}"; resume_url = "={{ String($RD.resume_url || '') }}"; stage = "={{ String($RD.stage || '') }}"
+    token = "={{ String($RD.token || '') }}"; card_chat_id = "={{ String($RD.card_chat_id || '') }}"
+    card_parts = "={{ JSON.stringify($RD.card_parts || []) }}"; buttons = "={{ JSON.stringify($RD.buttons || []) }}"; chat_id = '' })
+$nHitlRun.parameters.options = [ordered]@{ waitForSubWorkflow = $false }; $nHitlRun['onError'] = 'continueRegularOutput'
 # === LERN-LOOP-CALLBACKS (deterministisch, kein LLM): learn:ok:<id> / learn:no:<id> / learn:undo:<id>
 # Owner-gegated ueber 'Callback owner?'. Learn action parst data.split(":")[1] (ok|no|undo), die candidate_id
 # ist data.split(":")[2]. ok -> agent.fn_approve_learn_candidate (dispatcht fact->fn_set_context_facts |

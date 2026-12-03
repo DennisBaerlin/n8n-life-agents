@@ -392,3 +392,10 @@ function Build-ToolCancelled {
         ,@('message', "={{ ($Source.error ? '$cardFailed' : $Source.repeat_blocked === true ? '$repeat' :$Source.reason === 'owner_only' ? '$ownerOnly' : $byOutcome) + ((!$Source.error && $Source.note) ? '$noteLead' + JSON.stringify(String($Source.note)) + $noteTailExpr : '') }}", 'string')
     )
 }
+
+# Weck-Adresse eines wartenden Gates als JS-Ausdruck: Ursprung auf die interne n8n-Adresse ($execution.resumeUrl traegt die oeffentliche
+# WEBHOOK_URL, unter der sich der Server nicht ueberall selbst erreicht; die Signatur deckt nur Pfad und Query) und Suffix der Stufe
+# in den Pfad. n8n prueft sein Token je Ausfuehrung; erst der Suffix trennt die zwei Stufen der Vier-Augen-Pruefung.
+function Get-HitlWakeUrlJs([string]$UrlJs, [string]$StageJs) {
+    "String($UrlJs || '').replace(/^.*(?=\/webhook-waiting\/)/, 'http://127.0.0.1:5678').replace(/(\/webhook-waiting\/[0-9]+)(?=\?|`$)/, (m) => m + '/' + String($StageJs || ''))"
+}

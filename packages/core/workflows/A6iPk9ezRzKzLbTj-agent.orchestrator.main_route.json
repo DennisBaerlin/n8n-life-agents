@@ -2523,7 +2523,7 @@
           "conditions": [
             {
               "id": "1361c768-96c5-5a00-ab82-95de687a9def",
-              "leftValue": "={{ ((($('Dispatch callback').item.json.result || {})).ok === true && (($('Dispatch callback').item.json.result || {})).route !== 'onboarding') || !!((($('Dispatch callback').item.json.result || {})).edit) }}",
+              "leftValue": "={{ ((($('Dispatch callback').item.json.result || {})).ok === true && (($('Dispatch callback').item.json.result || {})).route !== 'onboarding' && (($('Dispatch callback').item.json.result || {})).route !== 'hitl') || !!((($('Dispatch callback').item.json.result || {})).edit) }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -2768,6 +2768,78 @@
       ],
       "id": "ecc7aa25-d741-50a3-8ab0-51e18429e8b8",
       "name": "Replay update"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1cd96774-3226-59c8-a6f9-d5e76e31acbf",
+              "leftValue": "={{ String($('Trigger normalize').item.json.callback_query.data || '').startsWith('hitl:') && (($('Dispatch callback').item.json.result || {})).route === 'hitl' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -180,
+        3100
+      ],
+      "id": "85b95f06-63bc-501a-9e83-ead5d2e24d1c",
+      "name": "Hitl route?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "cAB8wfETWAPhye4a",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/cAB8wfETWAPhye4a",
+          "cachedResultName": "core.sub_hitl_tap"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "action": "={{ String((($('Dispatch callback').item.json.result || {})).action || '') }}",
+            "resume_url": "={{ String((($('Dispatch callback').item.json.result || {})).resume_url || '') }}",
+            "stage": "={{ String((($('Dispatch callback').item.json.result || {})).stage || '') }}",
+            "token": "={{ String((($('Dispatch callback').item.json.result || {})).token || '') }}",
+            "card_chat_id": "={{ String((($('Dispatch callback').item.json.result || {})).card_chat_id || '') }}",
+            "card_parts": "={{ JSON.stringify((($('Dispatch callback').item.json.result || {})).card_parts || []) }}",
+            "buttons": "={{ JSON.stringify((($('Dispatch callback').item.json.result || {})).buttons || []) }}",
+            "chat_id": ""
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        40,
+        3100
+      ],
+      "id": "0d528e51-7d9e-5a6c-a3cd-b4bd32cd3e3f",
+      "name": "Run hitl tap",
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -12494,8 +12566,25 @@
             "index": 0,
             "node": "Prompt route?",
             "type": "main"
+          },
+          {
+            "index": 0,
+            "node": "Hitl route?",
+            "type": "main"
           }
         ]
+      ]
+    },
+    "Hitl route?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Run hitl tap",
+            "type": "main"
+          }
+        ],
+        []
       ]
     },
     "Choice card?": {

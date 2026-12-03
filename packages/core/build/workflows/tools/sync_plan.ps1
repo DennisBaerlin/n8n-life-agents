@@ -21,7 +21,7 @@ function Build-SyncPlan {
 
     $ifChanges = Build-If 'Anything to confirm?' @(660, -100) "={{ `$('Dry run').item.json.r.changes }}" '0' 'larger' 'number'
 
-    $summary = New-HitlSummary -Kind change -Pos @(880, -200) -Title 'core.hitl.sync_plan' -LinesExpr $wg.CardLinesExpr `
+    $summary = New-HitlSummary -Kind change -ApproveKeyExpr "'core.hitl.btn_sync'" -Pos @(880, -200) -Title 'core.hitl.sync_plan' -LinesExpr $wg.CardLinesExpr `
         -RepeatKey "String(`$('Start').item.json.domain || '')" -Lines @()
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1100, -200) $GateId 'agent.tool_human_approval' `

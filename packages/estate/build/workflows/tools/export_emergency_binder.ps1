@@ -23,7 +23,7 @@ function Build-EstateExportEmergencyBinder {
         '=Only adult household members (owner/partner) may export the emergency binder.'
 
     $maskExpr = '(String($(''Start'').item.json.mask_sensitive) === "true")'
-    $summary = New-HitlSummary -Kind create -Pos @(660, 0) -Title 'estate.hitl.export_emergency_binder' -Lines @(
+    $summary = New-HitlSummary -Kind create -ApproveKeyExpr "'estate.hitl.btn_create_binder'" -Pos @(660, 0) -Title 'estate.hitl.export_emergency_binder' -Lines @(
         (New-HitlLine 'estate.label.scope'         "'estate.value.binder_scope'" -Kind key)
         (New-HitlLine 'estate.label.sensitive_ids' "($maskExpr ? 'estate.value.masked' : 'estate.value.fully_visible')" -Kind key)
     )

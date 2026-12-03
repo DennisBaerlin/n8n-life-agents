@@ -57,6 +57,13 @@ BEGIN
   IF core.fn_hitl_texts(jsonb_build_object('summary', s || '{"approve_key":"core.test_approve"}'::jsonb, 'chat_id', '111'))
        ->'owner'->'t'->>'core.test_approve_done' IS DISTINCT FROM 'Risiko-Ja-DE' THEN
     RAISE EXCEPTION 'FAIL hitl_texts [Vergangenheitsform des eigenen Knopfs fehlt]'; END IF;
+  -- eigener Satz (btn_x -> caption_x) und eigener zweiter Knopf (keep_key) samt Vergangenheitsform
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES ('core.test.caption_go', 'de', 'Satz-DE', 'core'), ('core.test_keep', 'de', 'Offen-DE', 'core'), ('core.test_keep_done', 'de', 'Offen-Ja-DE', 'core')
+  ON CONFLICT (key, lang) DO UPDATE SET text = EXCLUDED.text;
+  IF (SELECT t->>'core.test.caption_go' || '|' || (t->>'core.test_keep') || '|' || (t->>'core.test_keep_done')
+        FROM (SELECT core.fn_hitl_texts(jsonb_build_object('summary', s || '{"approve_key":"core.test.btn_go","keep_key":"core.test_keep"}'::jsonb, 'chat_id', '111'))->'owner'->'t' AS t) q)
+     IS DISTINCT FROM 'Satz-DE|Offen-DE|Offen-Ja-DE' THEN
+    RAISE EXCEPTION 'FAIL hitl_texts [eigener Satz oder zweiter Knopf fehlt im Buendel]'; END IF;
   IF (r->>'today')::date IS DISTINCT FROM core.fn_today() THEN RAISE EXCEPTION 'FAIL hitl_texts [Stand: %]', r->>'today'; END IF;
   IF r->'owner'->'t'->>'core.test_enum_dir.out_flow' IS DISTINCT FROM 'Ausgabe' THEN
     RAISE EXCEPTION 'FAIL hitl_texts [Enum-Key nicht normalisiert: %]', r->'owner'->'t'; END IF;

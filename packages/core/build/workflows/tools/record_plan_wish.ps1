@@ -21,7 +21,7 @@ function Build-RecordPlanWish {
         })
     $S = "`$('Start').item.json"
     $D = "`$('Dry run').item.json.r"
-    $summary = New-HitlSummary -Kind create -Pos @(660, 0) -Title 'core.hitl.record_plan_wish' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind create -ApproveKeyExpr "'core.hitl.btn_send_wish'" -Pos @(660, 0) -Title 'core.hitl.record_plan_wish' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'core.label.version' "$D.plan_version")
         (New-HitlLine 'core.label.wish'    "$S.wish_text")
         (New-HitlNote -Key 'core.note.plan_wish_owner_decides')

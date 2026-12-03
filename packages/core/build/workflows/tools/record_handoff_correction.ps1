@@ -19,7 +19,7 @@ function Build-RecordHandoffCorrection {
             option          = '$(''Start'').item.json.option'
             chat_id         = '$(''Start'').item.json.chat_id'
         })
-    $summary = New-HitlSummary -Kind create -Pos @(660, 0) -Title 'core.hitl.record_handoff_correction' -LinesExpr $wg.CardLinesExpr -Lines @()
+    $summary = New-HitlSummary -Kind create -ApproveKeyExpr "'core.hitl.btn_catch_up'" -Pos @(660, 0) -Title 'core.hitl.record_handoff_correction' -LinesExpr $wg.CardLinesExpr -Lines @()
     $reqApproval = Build-CallWorkflow 'Request Approval' @(880, 0) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
     $ifApproved = Build-If 'Approved?' @(1100, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'

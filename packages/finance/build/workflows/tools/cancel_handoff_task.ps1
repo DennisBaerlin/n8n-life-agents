@@ -39,7 +39,7 @@ function Build-CancelHandoffTask {
     # Zwei Fassungen der Karte nach card_title_key des Probelaufs (dieselbe Lesart des Grunds wie der Write): "Schon eingetragen – abhaken?" (done_elsewhere) und "Nicht mehr eintragen" (dropped);
     # die Zeilen (Stelle in der Runde, Satz des Eintrags, was im System steht, was offen bleibt) liefert der Probelauf (card_lines).
     $ifElsewhere = Build-If 'Done elsewhere?' @(880, 0) "={{ String(`$('Dry run').item.json.r.card_title_key || '') === 'finance.hitl.cancel_handoff_task_done_elsewhere' }}" 'true' 'equals' 'boolean'
-    $sumElsewhere = New-HitlSummary -Kind end -Pos @(1100, -100) -Title 'finance.hitl.cancel_handoff_task_done_elsewhere' -LinesExpr $wg.CardLinesExpr
+    $sumElsewhere = New-HitlSummary -Kind end -ApproveKeyExpr "'finance.hitl.btn_tick_off'" -KeepKeyExpr "'finance.hitl.btn_leave_open'" -Pos @(1100, -100) -Title 'finance.hitl.cancel_handoff_task_done_elsewhere' -LinesExpr $wg.CardLinesExpr
     $sumDropped = New-HitlSummary -Kind end -Name 'Build Approval Summary dropped' -Pos @(1100, 100) -Title 'finance.hitl.cancel_handoff_task_dropped' -LinesExpr $wg.CardLinesExpr
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })

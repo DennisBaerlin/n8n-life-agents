@@ -159,7 +159,7 @@
             {
               "id": "cd4aba6a-d9a3-5d47-9880-02740a847b79",
               "name": "summary",
-              "value": "={{ ({ title: 'core.hitl.record_plan_wish', card_kind: 'create', lines: [ { label: 'core.label.version', kind: 'text', value: ($('Dry run').item.json.r.plan_version) }, { label: 'core.label.wish', kind: 'text', value: ($('Start').item.json.wish_text) }, { kind: 'note', value: 'core.note.plan_wish_owner_decides' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'core.hitl.record_plan_wish', card_kind: 'create', approve_key: ('core.hitl.btn_send_wish'), lines: [ { label: 'core.label.version', kind: 'text', value: ($('Dry run').item.json.r.plan_version) }, { label: 'core.label.wish', kind: 'text', value: ($('Start').item.json.wish_text) }, { kind: 'note', value: 'core.note.plan_wish_owner_decides' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

@@ -36,9 +36,13 @@ DECLARE
     -- Chrome-Keys). Generisch: jeder key-foermige String im Summary (title, labels, note-/key-/tpl-Werte, auch
     -- verschachtelte Parameter) + die Enum-Wert-Keys; Deckel 500. Ein Nutzer-Freitext, der zufaellig key-foermig
     -- ist, kostet nur einen Fallback-Eintrag (der Renderer uebersetzt nur Felder, die er als Key kennt).
-    -- approve_key traegt als Knopf-Text seine Vergangenheitsform <key>_done fuer die Zeile nach dem Tipp.
-    v_req     jsonb := jsonb_build_object('doc', p->'summary', 'keys', to_jsonb(v_chrome || CASE WHEN jsonb_typeof(p->'summary') = 'object'
-                            AND p->'summary'->>'approve_key' IS NOT NULL THEN ARRAY[(p->'summary'->>'approve_key') || '_done'] ELSE '{}' END));
+    -- Eigene Knopf-Texte (approve_key, keep_key) bringen ihre Vergangenheitsform <key>_done mit, approve_key auch den Satz
+    -- unter dem Bild (btn_x -> caption_x; fehlt er im Katalog, liefert fn_ui_texts den Key selbst und das Gate nimmt den Satz der Art).
+    v_req     jsonb := jsonb_build_object('doc', p->'summary', 'keys', to_jsonb(v_chrome
+                            || CASE WHEN jsonb_typeof(p->'summary') = 'object' AND p->'summary'->>'approve_key' <> ''
+                                    THEN ARRAY[(p->'summary'->>'approve_key') || '_done', replace(p->'summary'->>'approve_key', '.btn_', '.caption_')] ELSE '{}' END
+                            || CASE WHEN jsonb_typeof(p->'summary') = 'object' AND p->'summary'->>'keep_key' <> ''
+                                    THEN ARRAY[(p->'summary'->>'keep_key') || '_done'] ELSE '{}' END));
     v_owner   jsonb;
     v_member  jsonb := NULL;
     v_sender  jsonb;

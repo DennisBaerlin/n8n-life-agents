@@ -115,7 +115,7 @@
             {
               "id": "dbcd2d8d-9c3a-57f2-9509-d2999fa96724",
               "name": "summary",
-              "value": "={{ ({ title: 'estate.hitl.export_emergency_binder', card_kind: 'create', lines: [ { label: 'estate.label.scope', kind: 'key', value: ('estate.value.binder_scope') }, { label: 'estate.label.sensitive_ids', kind: 'key', value: (((String($('Start').item.json.mask_sensitive) === \"true\") ? 'estate.value.masked' : 'estate.value.fully_visible')) } ].filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'estate.hitl.export_emergency_binder', card_kind: 'create', approve_key: ('estate.hitl.btn_create_binder'), lines: [ { label: 'estate.label.scope', kind: 'key', value: ('estate.value.binder_scope') }, { label: 'estate.label.sensitive_ids', kind: 'key', value: (((String($('Start').item.json.mask_sensitive) === \"true\") ? 'estate.value.masked' : 'estate.value.fully_visible')) } ].filter(Boolean) }) }}",
               "type": "object"
             }
           ]

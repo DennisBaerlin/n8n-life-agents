@@ -354,7 +354,7 @@
             {
               "id": "2d86188f-b4bc-5e95-8a92-e17f0a97dae8",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.cancel_handoff_task_done_elsewhere', card_kind: 'end', lines: [  ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.cancel_handoff_task_done_elsewhere', card_kind: 'end', approve_key: ('finance.hitl.btn_tick_off'), keep_key: ('finance.hitl.btn_leave_open'), lines: [  ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

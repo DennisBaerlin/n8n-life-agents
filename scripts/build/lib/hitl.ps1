@@ -19,7 +19,8 @@
 #     body (langer Fliesstext ohne Label und Bullet, New-HitlBody: nie gekuerzt, nie durch fill(), {…} bleibt stehen).
 #     Optional je Zeile: label_fallback (lesbarer Ersatz fuer ein Label ohne Key), bei key: fallback.
 #   Pflicht im Summary: card_kind create|change|book|delete|end (New-HitlSummary -Kind/-KindExpr, bestimmt Knoepfe und Ausgang).
-#   Optional im Summary: approve_key (eigener erster Knopf), repeat_key (Schluessel der Wiederhol-Sperre, sonst der Hash des ganzen Summary, agent.fn_hitl_repeat_key).
+#   Optional im Summary: approve_key (eigener erster Knopf; <key>_done nach dem Tipp, btn_x -> caption_x = Satz
+#   unter dem Bild, sonst der Satz der Art), keep_key (eigener zweiter Knopf statt Behalten bzw. Abbrechen, <key>_done nach dem Tipp), repeat_key (Schluessel der Wiederhol-Sperre, sonst der Hash des ganzen Summary, agent.fn_hitl_repeat_key).
 #   Keys: <pkg>.<bereich>.<name>, Quelle packages/<pkg>/locales/<lang>.json. Jeder statische Key (und jeder
 #   key-foermige String-Literal in den Ausdruecken) wird zur Build-Zeit gegen die de.json des Key-Pakets geprueft
 #   (unbekannt -> throw). Wert-Ausdruecke sind rohe JS-Ausdruecke (ohne ={{ }}).
@@ -193,7 +194,7 @@ function New-HitlNote {
 function New-HitlSummary {
     param([string]$Name = 'Build Approval Summary', [int[]]$Pos, [Parameter(Mandatory)][string]$Title,
           [ValidateSet('', 'create', 'change', 'book', 'delete', 'end')][string]$Kind = '', [string]$KindExpr,
-          [hashtable]$TitleParams, [string[]]$Lines = @(), [string]$LinesExpr, [string]$RepeatKey, [string]$ApproveKeyExpr, [string]$TitleKeyExpr)
+          [hashtable]$TitleParams, [string[]]$Lines = @(), [string]$LinesExpr, [string]$RepeatKey, [string]$ApproveKeyExpr, [string]$TitleKeyExpr, [string]$KeepKeyExpr)
     Assert-HitlKey $Title "New-HitlSummary '$Title'"
     if ([bool]$Kind -eq [bool]$KindExpr) { throw "New-HitlSummary '$Title': genau eins von -Kind und -KindExpr angeben (Art der Karte bestimmt Knoepfe und Ausgang)" }
     $kindLits = [regex]::Matches($KindExpr, "'(create|change|book|delete|end)'")
@@ -206,6 +207,7 @@ function New-HitlSummary {
     $rk = if ($RepeatKey) { ", repeat_key: ($RepeatKey)" } else { '' }
     # eigener Knopf-Text: Key-Ausdruck aus dem Probelauf (New-FnWriteGate ApproveKeyExpr); leer = Standard
     $ak = if ($ApproveKeyExpr) { Assert-HitlExprKeys $ApproveKeyExpr "New-HitlSummary '$Title'"; ", approve_key: ($ApproveKeyExpr)" } else { '' }
+    if ($KeepKeyExpr) { Assert-HitlExprKeys $KeepKeyExpr "New-HitlSummary '$Title'"; $ak += ", keep_key: ($KeepKeyExpr)" }
     $titleJs = if ($TitleKeyExpr) { Assert-HitlExprKeys $TitleKeyExpr "New-HitlSummary '$Title'"; "($TitleKeyExpr)" } else { "'$Title'" }; $inner = "{ title: $titleJs$tp, card_kind: $ck$rk$ak, lines: $arr.filter(Boolean) }"
     if ($inner -match '\}\}') { throw "New-HitlSummary '$Title': '}}' im Ausdruck (n8n beendet die Expression) — Leerzeichen setzen" }
     Build-Set $Name $Pos @( ,@('summary', "={{ ($inner) }}", 'object') )
@@ -338,18 +340,22 @@ const KIND = typeof S === 'string' ? 'create' : String((S || {}).card_kind);
 if (!['create', 'change', 'book', 'delete', 'end'].includes(KIND)) throw new Error('summary without valid card_kind: ' + KIND);
 const GONE = KIND === 'delete' || KIND === 'end';
 const OWN = (S && typeof S === 'object' && S.approve_key) || '';
+const KEEP = (S && typeof S === 'object' && S.keep_key) || '';
 // stage: own = wer gefragt hat, ask = ebenso, aber danach entscheidet der Owner (nach dem Tipp ist noch nichts gespeichert), co = Zweitfreigabe
 // durch den Owner (kein Anpassen, der Owner kennt nur fremde Werte), info = ohne Entscheidung
 function card(X, stage) {
   const yes = X.t(OWN || 'core.hitl.btn_' + KIND);
-  const no = X.t(stage === 'co' ? 'core.hitl.btn_reject' : (GONE ? 'core.hitl.btn_keep' : 'core.hitl.cancel'));
+  const no = X.t(stage === 'co' ? 'core.hitl.btn_reject' : KEEP || (GONE ? 'core.hitl.btn_keep' : 'core.hitl.cancel'));
+  // Satz unter dem Bild zum eigenen Knopf: <pkg>.hitl.btn_x -> <pkg>.hitl.caption_x, sonst der Satz der Art.
+  const capKey = OWN.replace('.btn_', '.caption_');
+  const ownLine = capKey !== OWN && X.U.has(capKey) && X.t(capKey) !== capKey ? capKey : '';
   const b = (choice, text) => ({ choice, text });
   const t = b('t', X.t('core.list.show_text'));
   const adjust = (stage === 'own' || stage === 'ask') && !GONE;
   const buttons = stage === 'info' ? [[t]] : adjust ? [[b('a', yes), b('e', X.t('core.hitl.btn_adjust'))], [b('d', no), t]] : [[b('a', yes), b('d', no)], [t]];
   const requester = stage === 'co' ? X.fill(X.t('core.hitl.member_requests'), { name: mname }) : '';
   const prefix = stage === 'info' ? X.fill(X.t('core.hitl.member_confirmed'), { name: mname }) : requester;
-  const line = X.fill(X.t('core.hitl.caption_' + (stage === 'ask' ? 'member' : KIND)), { verb: yes.replace(/^[^\p{L}\p{N}]+/u, '') });
+  const line = X.fill(X.t(stage === 'ask' ? 'core.hitl.caption_member' : ownLine || 'core.hitl.caption_' + KIND), { verb: yes.replace(/^[^\p{L}\p{N}]+/u, '') });
   // Worum es geht, steht auch in der Zeile (kein Fakt nur im Bild); der Titel ist teils eine Frage, darum der Punkt nur bei Bedarf.
   const title = S && typeof S === 'object' ? (S.title ? X.U.fill(X.U.t(S.title), S.title_params) : '') : String(S || '').slice(0, 80);
   const action = /[.?!]$/.test(title) ? title : title + '.';
@@ -360,7 +366,7 @@ function card(X, stage) {
   return { lang: X.lang, parts: X.parts(prefix), buttons, choices: ['a', 'e', 'd', 't'].filter((c) => buttons.flat().some((x) => x.choice === c)),
     caption, picture: pic.candidates || null,
     outcome: { a: stage === 'ask' ? X.t('core.hitl.out_member_sent') : done(OWN ? OWN + '_done' : 'core.hitl.btn_' + KIND + '_done'), e: adjust ? X.t('core.hitl.out_adjust_' + KIND) : '',
-               d: stage === 'co' ? done('core.hitl.btn_reject_done') : X.t('core.hitl.out_decline_' + KIND) } };
+               d: stage === 'co' ? done('core.hitl.btn_reject_done') : X.t(KEEP ? KEEP + '_done' : 'core.hitl.out_decline_' + KIND) } };
 }
 return { json: { owner: card(O, 'own'), co: card(O, 'co'), info: card(O, 'info'), member: card(M, 'own'), member_co: card(M, 'ask') } };
 '@

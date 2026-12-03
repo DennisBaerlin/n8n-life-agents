@@ -171,7 +171,7 @@
             {
               "id": "227f7946-d9c2-50a4-a8f9-0005587175f4",
               "name": "summary",
-              "value": "={{ ({ title: 'core.hitl.record_handoff_correction', card_kind: 'create', lines: [  ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'core.hitl.record_handoff_correction', card_kind: 'create', approve_key: ('core.hitl.btn_catch_up'), lines: [  ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

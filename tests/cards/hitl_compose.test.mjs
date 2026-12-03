@@ -94,9 +94,74 @@ test('eigener Knopf-Text geht vor und steht auch in der Zeile', () => {
 
 test('Ausgangs-Zeilen je Art', () => {
   const o = (kind) => compose(sum(kind)).owner.outcome;
-  assert.deepEqual(o('book'), { a: '✅ Gebucht', e: '✏️ Wird angepasst – noch nichts gebucht.', d: '❌ Abgebrochen – nichts gebucht.' });
+  assert.deepEqual(o('book'), { a: '✅ Gebucht', e: '✏️ Schreib mir, was anders sein soll – noch nichts gebucht.', d: '❌ Abgebrochen – nichts gebucht.' });
   assert.equal(o('delete').a, '🗑️ Gelöscht');
   assert.equal(o('delete').d, '↩️ Behalten – nichts gelöscht.');
+});
+
+const EIGENE = [['core', 'agent.tool_publish_plan', 'core.hitl.btn_publish', '✅ Veröffentlichen', '✅ Veröffentlicht', 'change'], ['core', 'agent.tool_sync_plan', 'core.hitl.btn_sync', '✅ Abgleichen', '✅ Abgeglichen', 'change'],
+  ['finance', 'agent.finance.tool_defer_handoff_task', 'finance.hitl.btn_defer', '✅ Zurückstellen', '✅ Zurückgestellt', 'change'], ['core', 'agent.tool_record_plan_wish', 'core.hitl.btn_send_wish', '✅ Senden', '✅ Gesendet', 'create'],
+  ['core', 'agent.tool_record_handoff_correction', 'core.hitl.btn_catch_up', '✅ Nachholen', '✅ Nachgeholt', 'create'], ['estate', 'agent.estate.tool_export_emergency_binder', 'estate.hitl.btn_create_binder', '✅ Erstellen', '✅ Erstellt', 'create']];
+
+test('eigenes Verb je Karte: Knopf, Satz unter dem Bild, Vergangenheitsform; Anpassen und Abbrechen bleiben', () => {
+  for (const [pkg, tool, key, verb, done, kind] of EIGENE) {
+    const c = compose(sum(kind, { approve_key: key })).owner;
+    assert.equal(labels(c)[0], verb, key);
+    assert.equal(choices(c), 'ae|dt', key);
+    assert.equal(c.outcome.a, done, key);
+    assert.match(c.caption, new RegExp('„' + verb.slice(2) + '“'), key);
+    assert.notEqual(c.caption, texts('de')['core.hitl.caption_' + kind].replace('{verb}', verb.slice(2)), key + ': eigener Satz fehlt');
+    const dir = path.join(ROOT, 'packages', pkg, 'workflows');
+    const wf = fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('-' + tool + '.json'))), 'utf8');
+    assert.ok(wf.includes(key), tool + ' nutzt ' + key + ' nicht');
+  }
+});
+
+test('Schon eingetragen - abhaken?: Abhaken und Offen lassen, kein Anpassen, eigene Ausgaenge; Nicht mehr eintragen bleibt Beenden', () => {
+  const c = compose(sum('end', { approve_key: 'finance.hitl.btn_tick_off', keep_key: 'finance.hitl.btn_leave_open' })).owner;
+  assert.deepEqual(labels(c), ['✅ Abhaken', '↩️ Offen lassen', 'Als Text zeigen']);
+  assert.equal(choices(c), 'ad|t');
+  assert.equal(c.outcome.a, '✅ Abgehakt');
+  assert.equal(c.outcome.d, '↩️ Offen gelassen – nichts abgehakt.');
+  assert.match(c.caption, /„Abhaken“/);
+  const dir = path.join(ROOT, 'packages', 'finance', 'workflows');
+  const wf = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('-agent.finance.tool_cancel_handoff_task.json'))), 'utf8'));
+  const own = wf.nodes.filter((x) => JSON.stringify(x.parameters || {}).includes('card_kind: ') && x.type.endsWith('.set')).map((x) => [JSON.stringify(x.parameters).includes('btn_tick_off'), JSON.stringify(x.parameters).includes('btn_leave_open')]);
+  assert.deepEqual(own.sort(), [[false, false], [true, true]]);
+});
+
+test('Antrag an den Owner: eigener zweiter Knopf-Text gilt dort nicht (Antrag ablehnen bleibt)', () => {
+  const c = compose(sum('end', { approve_key: 'finance.hitl.btn_tick_off', keep_key: 'finance.hitl.btn_leave_open' }), lena);
+  assert.deepEqual(labels(c.co), ['✅ Abhaken', '❌ Antrag ablehnen', 'Als Text zeigen']);
+});
+
+test('Hinweise bei offener Karte und nach Anpassen: kein Verweis auf alte Knoepfe, drei Sprachen', () => {
+  for (const [lang, stale] of [['de', /bestätige|wird angepasst/i], ['en', /confirm it there|being adjusted/i], ['ko', /확인해 주세요|수정 중 –/]])
+    for (const k of ['core.orch.card_note_saved', 'core.hitl.out_adjust_create', 'core.hitl.out_adjust_change', 'core.hitl.out_adjust_book']) assert.ok(!stale.test(texts(lang)[k]), lang + ' ' + k);
+});
+
+test('Sende-Workflow und Gate verstehen sich: jede Rueckgabe erfuellt Card sent? an jeder Stufe', () => {
+  const send = JSON.parse(fs.readFileSync(path.join(WF, fs.readdirSync(WF).find((f) => f.endsWith('-core.sub_hitl_send.json'))), 'utf8'));
+  const returns = send.nodes.filter((x) => x.name.startsWith('Return ')).map((x) => Object.fromEntries(x.parameters.assignments.assignments.map((f) => [f.name, f.type === 'boolean' ? f.value === 'true' : f.value])));
+  assert.equal(returns.length, 2);
+  const checks = gate.nodes.filter((x) => x.name.startsWith('Card sent? ('));
+  assert.ok(checks.length >= 6, 'Stufen mit Card sent?: ' + checks.length);
+  for (const n of checks) for (const r of returns) {
+    const js = n.parameters.conditions.conditions[0].leftValue.replace(/^=\{\{/, '').replace(/\}\}\s*$/, '');
+    assert.equal(new Function('$json', 'return (' + js + ');')(r), true, n.name + ' mit ' + JSON.stringify(r));
+  }
+});
+test('Eintrags-Liste als Text: die Rueckgabe sagt sent, der Orchestrator sendet dann keine Fehlermeldung hinterher', () => {
+  const by = (name) => JSON.parse(fs.readFileSync(path.join(WF, fs.readdirSync(WF).find((x) => x.endsWith('-' + name + '.json'))), 'utf8'));
+  const fields = (n) => Object.fromEntries(n.parameters.assignments.assignments.map((x) => [x.name, x.type === 'boolean' ? x.value === 'true' : x.value]));
+  const send = by('core.sub_send_handoff_picture');
+  const miss = by('agent.orchestrator.main_route').nodes.find((n) => n.name === 'Handoff text missing?').parameters.conditions.conditions[0].leftValue;
+  const run = new Function('$json', 'return (' + miss.replace(/^=\{\{/, '').replace(/\}\}\s*$/, '') + ');');
+  const ret = (name) => fields(send.nodes.find((n) => n.name === name));
+  assert.deepEqual(ret('Return text sent'), { ok: true, sent: true, form: 'text' });
+  assert.deepEqual(ret('Return text not sent'), { ok: true, sent: false, form: 'text' });
+  assert.equal(run(ret('Return text sent')), false);
+  assert.equal(run(ret('Return text not sent')), true);
 });
 
 test('kein Bild -> picture null, Text und Knoepfe bleiben', () => {

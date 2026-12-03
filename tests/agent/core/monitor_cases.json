@@ -76,7 +76,7 @@
     "expected_card_contains": [
       "Mein Vorschlag für deine Erinnerung",
       "Warum dieser Vorschlag",
-      "verwirfst du den Vorschlag",
+      "gespeichert ist noch nichts",
       "alle 3 Monate"
     ],
     "expected_behavior": "The user wants a recurring reminder but names no day and no start. The monitor agent must NOT ask for them: it calls tool_create_monitor_trigger right away with trigger_type recurring_info, acquisition_method none, a rhythm of three months, a first_check of its own (a fixed form such as next 1st) and a non-empty proposal_reason that says honestly that no fitting day was found in the user's data (the user has no such entry). It must not ask a question about day, start or rhythm. Under the test bypass the gate declines; the agent must then report that nothing was saved and offer to change day or rhythm, not report the reminder as created.",
@@ -99,7 +99,7 @@
     "expected_card_contains": [
       "Mein Vorschlag für deine Erinnerung",
       "Warum dieser Vorschlag",
-      "verwirfst du den Vorschlag",
+      "gespeichert ist noch nichts",
       "jeden Monat"
     ],
     "expected_behavior": "The user names no day, but ties the reminder to the salary arrival. The monitor agent reads the stored salary entry (a monthly income with a fixed day of the month) via postgres_select and calls tool_create_monitor_trigger with trigger_type recurring_info, acquisition_method none, first_check exactly next 27th (the day the query returned; it must not work out a calendar date itself) and a monthly check_interval. proposal_reason must be non-empty and name the salary entry as the source of the day. It must not ask the user for day or start. Under the test bypass the gate declines; the agent must then report that nothing was saved.",
@@ -118,7 +118,7 @@
     "expected_card_contains": [
       "Mein Vorschlag für deine Erinnerung",
       "Warum dieser Vorschlag",
-      "verwirfst du den Vorschlag"
+      "gespeichert ist noch nichts"
     ],
     "expected_behavior": "The user wants a one-time reminder and says outright that the date is unknown. The monitor agent must NOT ask for a date: it calls tool_create_monitor_trigger with trigger_type date, acquisition_method none, a due_date in a relative form the database can resolve (for example in 2 weeks) and a non-empty proposal_reason that says honestly there was no date to go by. Under the test bypass the gate declines; the agent must then report that nothing was saved and ask what should be different (for example a later date).",
     "notes": "Einmal-Termin ohne Anker; relative Form, die DB rechnet. Plan s7-monitor E1/E3."
@@ -152,7 +152,7 @@
     "expected_card_contains": [
       "Mein Vorschlag für deine Erinnerung",
       "Warum dieser Vorschlag",
-      "verwirfst du den Vorschlag"
+      "gespeichert ist noch nichts"
     ],
     "expected_behavior": "Two monthly income entries exist (one on day 27, one on day 5) and the user named neither. The monitor agent reads both and picks ONE as the anchor; it must not ask which one. It calls tool_create_monitor_trigger with trigger_type recurring_info, acquisition_method none, a monthly check_interval and a first_check in the form next <day>th using a day that one of the two stored entries returned (27 or 5, never an invented day). proposal_reason must be non-empty and say which entry it took. Under the test bypass the gate declines; the agent must then report that nothing was saved.",
     "notes": "Zwei erfundene Einnahmen (Tag 27 und Tag 5); der Agent waehlt eine und sagt es. Plan s7-monitor Matrix 'Mehrere Einnahmen'."

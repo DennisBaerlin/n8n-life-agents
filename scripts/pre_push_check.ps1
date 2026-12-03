@@ -7,12 +7,20 @@
 #         .\scripts\pre_push_check.ps1 -Branch    # nur Stufe manual (die schweren Pruefungen, die beim Commit nicht laufen) auf den
 #                                                 # Dateien seit der Abzweigung von origin/main: einmal je Branch vor "fertig"
 #         -Base <ref>   statt der Abzweigung von origin/main (Test; flacher Checkout ohne origin/main)
-# Voraussetzung: prek (winget install --id j178.Prek). Exit 0 = alle Stufen gruen, 1 = mindestens eine rot.
+# Voraussetzung: prek (winget install --id j178.Prek). Exit 0 = alle Stufen gruen, 1 = mindestens eine rot, ein unbekanntes
+# Argument oder bei -Branch keine Datei zu pruefen.
 
-param([switch]$Branch, [string]$Base)
+# Ohne PositionalBinding=$false landete ein Name hinter -Branch still in -Base: war er der ausgecheckte Branch, war der Bereich
+# leer und die Pruefung "OK".
+[CmdletBinding(PositionalBinding = $false)]
+param([switch]$Branch, [string]$Base, [Parameter(ValueFromRemainingArguments)][string[]]$Rest)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+if ($Rest) {
+    Write-Host "Unbekanntes Argument '$($Rest -join ' ')': -Branch nimmt keinen Namen und prueft den ausgecheckten Stand (andere Basis: -Base <ref>)." -ForegroundColor Red
+    exit 1
+}
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 
 $prek = (Get-Command prek -ErrorAction SilentlyContinue).Source
@@ -48,12 +56,23 @@ $manualSkip = (@($savedSkip -split ',') + $dockerSkip | Where-Object { $_ }) -jo
 if ($Branch) {
     $base = if ($Base) { $Base } else { ((git -C $RepoRoot merge-base origin/main HEAD) | Out-String).Trim() }
     if (-not $base) { throw 'Keine Abzweigung von origin/main gefunden (git fetch origin?).' }
+    # Dieselbe Dateimenge wie prek mit --from-ref/--to-ref (ab der Abzweigung, ohne gemeinsame Basis direkt); Geloeschtes sieht kein Haken.
+    $diffArgs = @('-C', $RepoRoot, 'diff', '--name-only', '--no-renames', '--diff-filter=d')
+    $files = @(git @diffArgs "$base...HEAD")
+    if ($LASTEXITCODE -ne 0) { $files = @(git @diffArgs $base HEAD) }
+    if ($LASTEXITCODE -ne 0) { Write-Host "`nBranch-Pruefung ROT: Basis '$base' nicht lesbar (git diff)." -ForegroundColor Red; exit 1 }
+    $from = git -C $RepoRoot rev-parse --short=8 "$base^{commit}"
+    $to = git -C $RepoRoot rev-parse --short=8 HEAD
+    if ($files.Count -eq 0) {
+        Write-Host "`nBranch-Pruefung ROT: keine Datei zu pruefen zwischen $from und $to (leerer Bereich oder nur Loeschungen). Steht der Ordner auf dem gemeinten Stand? Andere Basis: -Base <ref>." -ForegroundColor Red
+        exit 1
+    }
+    $range = "Stufe manual, $from bis $to, $($files.Count) $(if ($files.Count -eq 1) { 'Datei' } else { 'Dateien' }) im Bereich"
     Push-Location $RepoRoot
     try { $env:SKIP = $manualSkip; & $prek run --hook-stage manual --from-ref $base --to-ref HEAD; $code = $LASTEXITCODE }
     finally { $env:SKIP = $savedSkip; Pop-Location }
-    $short = $base.Substring(0, [math]::Min(8, $base.Length))
-    if ($code -ne 0) { Write-Host "`nBranch-Pruefung ROT (Stufe manual seit $short) -- erst fixen." -ForegroundColor Red; exit 1 }
-    Write-Host "`nBranch-Pruefung OK (Stufe manual seit $short)." -ForegroundColor Green
+    if ($code -ne 0) { Write-Host "`nBranch-Pruefung ROT ($range) -- erst fixen." -ForegroundColor Red; exit 1 }
+    Write-Host "`nBranch-Pruefung OK ($range)." -ForegroundColor Green
     exit 0
 }
 Push-Location $RepoRoot

@@ -866,7 +866,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/pre_push_check_test.ps1
         pass_filenames: false
-        files: ^(\.pre-commit-config\.yaml|scripts/(pre_push_check|dev/pre_push_check_test|lib/test_common)\.ps1)$
+        files: ^(\.pre-commit-config\.yaml|scripts/(pre_push_check|dev/pre_push_check_test|lib/(test_common|git_sandbox|local_runs))\.ps1)$
 
       - id: release-notes-check-test
         priority: 10

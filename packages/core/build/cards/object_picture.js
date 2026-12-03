@@ -8,6 +8,7 @@
 //   Nie kuerzen: was der Maler nicht annimmt (Fliesstext, Wert ueber 200 Zeichen = LIMITS.fieldChars in server.mjs), wird Text.
 var OBJECT_NAME_LABELS = ['core.label.name', 'finance.label.designation'];
 var OBJECT_FIELD_CHARS = 200;
+var OBJECT_NO_FIELD = ['note', 'heading', 'raw', 'body'];
 
 function objectPicture(S, U, opts) {
   var o = opts || {};
@@ -18,7 +19,7 @@ function objectPicture(S, U, opts) {
   var label = function (l) { return U.has(l.label) ? U.T[l.label] : String(l.label_fallback || l.label || ''); };
   var value = function (l) { return String(U.val(l)) + (l.is_default ? ' ' + U.t('core.fmt.default_suffix') : ''); };
 
-  var isField = function (l) { return ['note', 'heading', 'raw', 'body'].indexOf(l.kind) < 0; };
+  var isField = function (l) { return OBJECT_NO_FIELD.indexOf(l.kind) < 0; };
   var object = lines.filter(function (l) { return l.object === true; })[0] ||
                lines.filter(function (l) { return isField(l) && OBJECT_NAME_LABELS.indexOf(l.label) >= 0 && !U.isEmpty(l.value); })[0];
   var big = lines.filter(function (l) { return l.headline === true && l !== object; })[0];

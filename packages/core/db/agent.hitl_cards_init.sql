@@ -18,7 +18,7 @@ CREATE SCHEMA IF NOT EXISTS agent;
 CREATE TABLE IF NOT EXISTS agent.hitl_cards (
     token          text PRIMARY KEY CHECK (token ~ '^[0-9a-f]{32}$'),   -- 128 Bit Zufall, steht in callback_data
     execution_id   text NOT NULL CHECK (execution_id <> ''),
-    stage          text NOT NULL CHECK (stage IN ('owner', 'member', 'co', 'info', 'self')),
+    stage          text NOT NULL CHECK (stage IN ('owner', 'member', 'member_info', 'co', 'info', 'self')),   -- zugleich webhookSuffix des Wait-Knotens
     approver_uid   bigint NOT NULL,                                     -- nur diese Person entscheidet
     origin_chat_id text NOT NULL CHECK (origin_chat_id ~ '^([0-9]{1,18}|test_[A-Za-z0-9_-]{1,60})$'),   -- Chat der Anfrage, nur Zuordnung
     card_chat_id   bigint NOT NULL,                                     -- Chat, in dem die Karte liegt

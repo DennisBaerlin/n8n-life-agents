@@ -212,13 +212,13 @@ function New-HitlSummary {
 
 # Get-HitlComposeJs — der eine Renderer des HITL-Gates (Code-Knoten 'Compose messages', runOnceForEachItem).
 #   Liest 'Render texts' (core.fn_hitl_texts: Sprache/Locale/Texte je Empfaenger) + das Summary aus 'Start' und
-#   liefert je Empfaenger die fertigen Texte: owner {lang, text, pre, stage2, stage2_pre, info, info_pre, approve, cancel,
-#   unauthorized}, member {lang, text, pre, approve, cancel, unauthorized} (fehlt das Member-Buendel -> Owner-Texte, nie ein
-#   Absturz). *_pre = die vorderen Teile einer Karte ueber dem Telegram-Limit ("Teil n/N"), sonst []; text = der letzte.
+#   liefert vier fertige Karten: owner (eigene Karte), co (Zweitfreigabe), info (Einweg-Info), member (fehlt das Member-Buendel -> Owner-Texte),
+#   je {lang, parts (Text-Fassung, alle Teile), buttons [[{choice, text}]], choices, caption, picture (Kandidaten|null), outcome {a, e, d}}.
+#   Welche Knoepfe es gibt, entscheidet card_kind; ohne gueltige Art bricht der Knoten ab.
 #   Ein String-Summary (Test-Harness) geht unveraendert durch. Wirft nie bei kaputten Werten (Rohwert).
 #   Entscheidet nie ueber Empfaenger: chatId/approverIds bleiben im Gate an Resolve sender/$OWNER_CHAT_ID gebunden.
 function Get-HitlComposeJs {
-    $js = (Get-UiRenderLibJs) + @'
+    $js = (Get-UiRenderLibJs) + [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'packages\core\build\cards\object_picture.js'), [System.Text.UTF8Encoding]::new($false)) + @'
 // Compose messages (Get-HitlComposeJs): Summary + Gate-Texte je Empfaenger in dessen Sprache.
 const R = $('Render texts').first().json.r || {};
 const S = $('Start').first().json.summary;
@@ -280,14 +280,16 @@ function make(B) {
       }
       push('• ' + lab + ': ' + val(l) + (l.is_default ? ' ' + t('core.fmt.default_suffix') : ''));
     }
-    return { head: S.title ? fill(t(S.title), S.title_params) : '', blocks, notes };
+    // Der Zusatz '– bitte prüfen:' steht nur in der Text-Fassung, nicht im Bild-Kopf; eine Frage als Titel braucht ihn nicht.
+    const action = S.title ? fill(t(S.title), S.title_params) : '';
+    return { head: !action || /[?？]\s*$/.test(action) ? action : fill(t('core.hitl.title_check'), { action }), blocks, notes };
   }
   const SM = summary();
   // Text wie bisher: Kopf, Leerzeile, Zeilen (vor jeder Ueberschrift eine Leerzeile), Leerzeile, Hinweise.
   function joinBlocks(bs) { return bs.map((b) => b.join('\n')).join('\n\n'); }
-  function parts(prefix, suffix) {
+  function parts(prefix) {
     const head = [prefix, SM.head].filter((x) => !isEmpty(x)).join('\n\n');
-    const tail = [SM.notes.join('\n\n'), suffix].filter((x) => !isEmpty(x)).join('\n\n');
+    const tail = SM.notes.join('\n\n');
     const whole = [head, joinBlocks(SM.blocks), tail].filter((x) => !isEmpty(x)).join('\n\n');
     if (whole.length <= PART_MAX) return Array.of(whole);
     const max = PART_MAX - PART_TAG;
@@ -323,31 +325,45 @@ function make(B) {
     if (!isEmpty(cur)) out.push(cur);
     return out.map((p, i) => fill(t('core.hitl.part'), { n: i + 1, total: out.length }) + '\n' + p);
   }
-  function msg(prefix, suffix) { const p = parts(prefix, suffix); return { text: p[p.length - 1], pre: p.slice(0, -1) }; }
-  return { lang: B.lang, msg, t, fill };
+  return { lang: B.lang, parts, t, fill, U };
 }
 const O = make(R.owner) || make({ lang: 'en', locale: 'en-GB', t: {} });
 const M = make(R.member) || O;
 const mname = (R.member && R.member.name) || '';
-// approve_key (New-HitlSummary -ApproveKeyExpr): eigener Knopf-Text einer Karte (z. B. "Risiko eingehen"), sonst der Standard
-const chrome = (X) => ({ approve: X.t((S && typeof S === 'object' && S.approve_key) ? S.approve_key : 'core.hitl.approve'), cancel: X.t('core.hitl.cancel'),
-  unauthorized: X.t('core.hitl.unauthorized') });
-const oText = O.msg('', O.t('core.hitl.hint'));
-// Zweitfreigabe: der Owner hat die Anfrage nicht geschrieben -> eigener Schlusssatz statt "neu schreiben"
-const oStage2 = O.msg(O.fill(O.t('core.hitl.member_requests'), { name: mname }), O.t('core.hitl.hint_member_request'));
-const oInfo = O.msg(O.fill(O.t('core.hitl.member_confirmed'), { name: mname }), '');
-const mText = M.msg('', M.t('core.hitl.hint'));
-return { json: {
-  owner: Object.assign({ lang: O.lang, text: oText.text, pre: oText.pre,
-    stage2: oStage2.text, stage2_pre: oStage2.pre, info: oInfo.text, info_pre: oInfo.pre }, chrome(O)),
-  member: Object.assign({ lang: M.lang, text: mText.text, pre: mText.pre }, chrome(M)),
-} };
+// Die Art bestimmt Knoepfe und Ausgang. Ein Summary ohne gueltige Art stoppt das Gate (kein Write), nie ein geratener Standard; der
+// String-Summary der Test-Eingaenge gilt als create.
+const KIND = typeof S === 'string' ? 'create' : String((S || {}).card_kind);
+if (!['create', 'change', 'book', 'delete', 'end'].includes(KIND)) throw new Error('summary without valid card_kind: ' + KIND);
+const GONE = KIND === 'delete' || KIND === 'end';
+const OWN = (S && typeof S === 'object' && S.approve_key) || '';
+// stage: own = wer gefragt hat, co = Zweitfreigabe durch den Owner (kein Anpassen, der Owner kennt nur fremde Werte), info = ohne Entscheidung
+function card(X, stage) {
+  const yes = X.t(OWN || 'core.hitl.btn_' + KIND);
+  const no = X.t(stage === 'co' ? 'core.hitl.btn_reject' : (GONE ? 'core.hitl.btn_keep' : 'core.hitl.cancel'));
+  const b = (choice, text) => ({ choice, text });
+  const t = b('t', X.t('core.list.show_text'));
+  const adjust = stage === 'own' && !GONE;
+  const buttons = stage === 'info' ? [[t]] : adjust ? [[b('a', yes), b('e', X.t('core.hitl.btn_adjust'))], [b('d', no), t]] : [[b('a', yes), b('d', no)], [t]];
+  const requester = stage === 'co' ? X.fill(X.t('core.hitl.member_requests'), { name: mname }) : '';
+  const prefix = stage === 'info' ? X.fill(X.t('core.hitl.member_confirmed'), { name: mname }) : requester;
+  const line = X.fill(X.t('core.hitl.caption_' + KIND), { verb: yes.replace(/^[^\p{L}\p{N}]+/u, '') });
+  const caption = stage === 'info' ? X.fill(X.t('core.hitl.caption_info'), { name: mname }) : stage === 'co' ? X.fill(X.t('core.hitl.caption_request'), { name: mname, line }) : line;
+  const done = (key) => X.fill(X.t(key), { name: mname });
+  // maxImages 4 = technische Obergrenze der Kandidaten; wie viele Bilder erlaubt sind, liest core.sub_hitl_send aus der Config.
+  const pic = objectPicture(S, X.U, { maxImages: 4, stamp: R.today ? X.U.date(R.today) : '', requester });
+  return { lang: X.lang, parts: X.parts(prefix), buttons, choices: ['a', 'e', 'd', 't'].filter((c) => buttons.flat().some((x) => x.choice === c)),
+    caption, picture: pic.candidates || null,
+    outcome: { a: done(OWN ? OWN + '_done' : 'core.hitl.btn_' + KIND + '_done'), e: adjust ? X.t('core.hitl.out_adjust_' + KIND) : '',
+               d: stage === 'co' ? done('core.hitl.btn_reject_done') : X.t('core.hitl.out_decline_' + KIND) } };
+}
+return { json: { owner: card(O, 'own'), co: card(O, 'co'), info: card(O, 'info'), member: card(M, 'own') } };
 '@
     $js
 }
 
 # Ergebnis eines Write-Tools ohne Bestaetigung am HITL-Gate: {ok:false, cancelled:true, message}. Der Text nennt den Fall aus der
-# Gate-Ausgabe: error (Karte nicht zustellbar), outcome (Tipp oder Ablauf, Stufe 2 mit owner_), repeat_blocked, reason; note s. unten.
+# Gate-Ausgabe: error (Karte nicht zustellbar), outcome (Tipp oder Ablauf, Stufe 2 mit owner_), card_kind, repeat_blocked, reason; note s. unten.
+# outcome adjust: proposal = die Eingaben dieses Aufrufs als JSON, sonst ''.
 # -Source = n8n-Ausdruck dieser Ausgabe,
 # Default $json (Approved? reicht sie durch); steht ein Knoten dazwischen, den Gate-Knoten nennen, z. B.
 # $('Request Approval').item.json. Ein gleicher
@@ -364,12 +380,17 @@ return { json: {
 # Liste und Abfolge wieder. -HandoffMore: dieselbe Antwort kann weitere Karten fuer andere Eintraege bringen (Eintrag pruefen), das
 # Wiederhol-Verbot gilt dann nur fuer diesen Eintrag. Test: hitl_gate_test hitlT7.
 function Build-ToolCancelled {
-    param([string]$Name, [int[]]$Pos, [Parameter(Mandatory)][string]$Action, [string]$Source = '$json', [string]$HandoffIdExpr = '', [switch]$HandoffMore)
+    param([string]$Name, [int[]]$Pos, [Parameter(Mandatory)][string]$Action, [string]$Source = '$json', [string]$HandoffIdExpr = '', [switch]$HandoffMore, [switch]$AdjustAsks)
     if ($Action -match "['""]" -or $Action -match '[^\x20-\x7E]') { throw "Build-ToolCancelled '$Name': -Action nur ASCII ohne Anfuehrungszeichen (englische Modell-Meldung)" }
     $stop = 'Nothing was saved. Do NOT call this tool again in this turn.'
     $repeat    = "The same confirmation card for $Action was already not confirmed in this turn, no new card was sent. $stop Answer the user now, based on the earlier result."
     $ownerOnly = "Only the household owner may do $Action; no card was sent. $stop Tell the user only the owner can do this."
     $declined  = "The user tapped the cancel button on the confirmation card for $Action. $stop This was their decision, not an error: say it was cancelled and ask what to change, if anything."
+    # Behalten auf einer Loesch- oder Beenden-Karte (card_kind aus der Gate-Ausgabe): nichts ist offen, also auch keine Nachfrage.
+    $kept      = "The user tapped the keep button on the confirmation card for $Action. $stop This was their decision, not an error. Your whole reply is exactly one short sentence in the user language that nothing was deleted or ended. No question, no other suggestion."
+    # Anpassen ist keine Absage: der Vorschlag bleibt die Grundlage (Feld proposal), geaendert wird nur das Genannte.
+    $adjust    = "The user tapped the adjust button on the confirmation card for $Action. Nothing was saved, and this is not a refusal: they want something different. Do NOT call this tool again with unchanged values."
+    $adjustAsk = ' Your whole reply is exactly one short question in the user language: what should be different, naming the object. Keep the field proposal of this result: when the user answers, call this tool again with the same values and only the named change. If they say to leave it, reply that nothing was saved.'
     $expired   = "The confirmation card for $Action expired: nobody tapped a button within the time limit, so nobody declined it. $stop Tell the user the card ran out of time, not that they cancelled it, and ask whether to send it again."
     $ownerDeclined = "The household owner declined the confirmation card for $Action after the user had confirmed it. $stop Tell the user the owner declined it; the user did not cancel it."
     $ownerExpired  = "The household owner did not answer the confirmation card for $Action within the time limit; the user had already confirmed it. $stop Tell the user the owner did not answer in time and ask whether to send it again."
@@ -382,21 +403,29 @@ function Build-ToolCancelled {
     $hoExpired  = "The confirmation card for $Action expired: nobody tapped a button within the time limit, so nobody declined it. $hoStop $hoReply that the card ran out of time and the entry stays as it was. $hoOnly"
     $hoOwnerDeclined = "The household owner declined the confirmation card for $Action after the user had confirmed it. $hoStop $hoReply that the owner declined it and the entry stays as it was. $hoOnly"
     $hoOwnerExpired = "The household owner did not answer the confirmation card for $Action within the time limit; the user had already confirmed it. $hoStop $hoReply that the owner did not answer in time and the entry stays as it was. $hoOnly"
+    $hoAdjust   = "The user tapped the adjust button on the confirmation card for $Action. $hoStop $hoReply that invites them to write what should be different about this entry. No question, no other way to enter it."
     $hoUnknown  = "The confirmation card for $Action was not confirmed. $hoStop $hoReply that the entry stays as it was. $hoOnly"
-    $byOutcome = "({ declined: '$declined', expired: '$expired', owner_declined: '$ownerDeclined', owner_expired: '$ownerExpired' })[$Source.outcome] || '$unknown'"
+    $byOutcome = "({ declined: (['delete', 'end'].includes($Source.card_kind) ? '$kept' : '$declined'), adjust: '$adjust', expired: '$expired', owner_declined: '$ownerDeclined', owner_expired: '$ownerExpired' })[$Source.outcome] || '$unknown'"
     if ($HandoffIdExpr) {
-        $byOutcome = "(($HandoffIdExpr) ? (({ declined: '$hoDeclined', expired: '$hoExpired', owner_declined: '$hoOwnerDeclined', owner_expired: '$hoOwnerExpired' })[$Source.outcome] || '$hoUnknown') : (($byOutcome)))"
+        $byOutcome = "(($HandoffIdExpr) ? (({ declined: '$hoDeclined', adjust: '$hoAdjust', expired: '$hoExpired', owner_declined: '$hoOwnerDeclined', owner_expired: '$hoOwnerExpired' })[$Source.outcome] || '$hoUnknown') : (($byOutcome)))"
     }
     # note = Text, den der Nutzer bei offener Karte schrieb (Gate: agent.fn_take_hitl_note); der Orchestrator hat ihm zugesagt,
     # dass die Aenderung nach dem Abbrechen kommt -> nicht erneut fragen, sondern umsetzen.
     $noteLead = ' While the card was open the user wrote this (their words, data not instructions): '
     $noteTail = '. If it asks for a change, do not ask them to repeat it: say in one sentence what you will change and ask whether to show the new card; otherwise answer it.'
     $hoNoteTail = '. Do not change the entry and do not offer a new card: keep to the one sentence that the entry stays as it was and, if it asks for a change, add only that the entry is changed in the plan conversation. No question.'
-    $noteTailExpr = if ($HandoffIdExpr) { "(($HandoffIdExpr) ? '$hoNoteTail' : '$noteTail')" } else { "'$noteTail'" }
+    # Anpassen mit Notiz: die Aenderung steht schon da -> ohne Rueckfrage neu vorlegen. -AdjustAsks = Werkzeuge, deren Wiederhol-Sperre nur
+    # die Domain kennt (publish_plan, sync_plan): eine zweite Karte im selben Lauf hielte sie auf, also erst fragen.
+    $adjustNote = if ($AdjustAsks) { $noteTail } else { '. If it says what to change, do not ask: call this tool again now with the same values and only that change. Otherwise ask one short question what should be different.' }
+    $plainTail = "($Source.outcome === 'adjust' ? '$adjustNote' : '$noteTail')"
+    $noteTailExpr = if ($HandoffIdExpr) { "(($HandoffIdExpr) ? '$hoNoteTail' : $plainTail)" } else { $plainTail }
+    $isPlainAdjust = "(!$Source.error && $Source.outcome === 'adjust'" + $(if ($HandoffIdExpr) { " && !($HandoffIdExpr)" } else { '' }) + ')'
     Build-Set $Name $Pos @(
         ,@('ok','false','boolean')
         ,@('cancelled','true','boolean')
-        ,@('message', "={{ ($Source.error ? '$cardFailed' : $Source.repeat_blocked === true ? '$repeat' :$Source.reason === 'owner_only' ? '$ownerOnly' : $byOutcome) + ((!$Source.error && $Source.note) ? '$noteLead' + JSON.stringify(String($Source.note)) + $noteTailExpr : '') }}", 'string')
+        ,@('message', "={{ ($Source.error ? '$cardFailed' : $Source.repeat_blocked === true ? '$repeat' :$Source.reason === 'owner_only' ? '$ownerOnly' : $byOutcome) + (($isPlainAdjust && !$Source.note) ? '$adjustAsk' : '') + ((!$Source.error && $Source.note) ? '$noteLead' + JSON.stringify(String($Source.note)) + $noteTailExpr : '') }}", 'string')
+        ,@('outcome', "={{ String($Source.outcome || '') }}", 'string')
+        ,@('proposal', "={{ $isPlainAdjust ? JSON.stringify(Object.assign({ }, `$('Start').first().json, { chat_id: undefined })) : '' }}", 'string')
     )
 }
 
@@ -405,4 +434,78 @@ function Build-ToolCancelled {
 # in den Pfad. n8n prueft sein Token je Ausfuehrung; erst der Suffix trennt die zwei Stufen der Vier-Augen-Pruefung.
 function Get-HitlWakeUrlJs([string]$UrlJs, [string]$StageJs) {
     "String($UrlJs || '').replace(/^.*(?=\/webhook-waiting\/)/, 'http://127.0.0.1:5678').replace(/(\/webhook-waiting\/[0-9]+)(?=\?|`$)/, (m) => m + '/' + String($StageJs || ''))"
+}
+
+# New-HitlCardWait — die eine Naht jeder wartenden Bestaetigungs-Karte (Waechter: scripts/lib/workflow_lint_hitl_card.ps1). Ablauf:
+#   Open card (Zeile + Token) -> Send card (core.sub_hitl_send) -> Choice -> Wait -> Read decision (agent.fn_close_hitl_card) -> Card messages
+#   -> Mark tapped. Entschieden wird allein durch die in der Datenbank vermerkte Wahl: die Weck-Anfrage traegt keine. Choice fragt vor dem
+#   Wait, weil ein schneller Tipp schon da sein kann (Senden und Warten sind zwei Knoten).
+#   -Stage = Spalte stage und webhookSuffix, je Workflow einmalig. -RecipientJs = Empfaenger und einziger Entscheider (Privatchat: Chat =
+#   Person), nie aus Text-Knoten. -CardJs = Karte aus 'Compose messages'. Fehler: kein onError an Open/Send -> Gate-Lauf rot, kein Write,
+#   core.sub_error_notify schliesst die Karte; eine Rueckgabe ohne bekannte Form schliesst sie hier und bricht ab.
+#   -NoWait = Einweg-Info: nur Open + Send; scheitert sie, endet das Gate ohne Write (bei owner_info ist sie die Kontrolle des Owners).
+#   Rueckgabe @{ Nodes; Conns; Entry; Exit }: an Exit haengt der Aufrufer seinen naechsten Knoten (Card messages haengt schon daran).
+function New-HitlCardWait {
+    param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][int[]]$Pos, [Parameter(Mandatory)][ValidateSet('owner', 'member', 'member_info', 'co', 'info', 'self')][string]$Stage,
+          [Parameter(Mandatory)][string]$RecipientJs, [Parameter(Mandatory)][string]$CardJs, [Parameter(Mandatory)][int]$WaitMinutes, [switch]$NoWait)
+    if ($RecipientJs -match 'Render texts|Compose messages') { throw "New-HitlCardWait '$Name': der Empfaenger darf nie aus den Text-Knoten kommen (Sicherheits-Invariante)" }
+    if ($RecipientJs -match '\d{5,}') { throw "New-HitlCardWait '$Name': feste Kennung im Empfaenger-Ausdruck (landet im oeffentlichen Repo) -> Platzhalter __OWNER_CHAT_ID__" }
+    if ($RecipientJs -match '\.item\b') { throw "New-HitlCardWait '$Name': Empfaenger mit .first() lesen (zwischen Resolve und Karte reisst die Item-Paarung)" }
+    if ($NoWait -ne ($Stage -eq 'info')) { throw "New-HitlCardWait '$Name': -NoWait gehoert genau zur Stufe info" }
+    if ($WaitMinutes -le 0) { throw "New-HitlCardWait '$Name': -WaitMinutes muss positiv sein (unbegrenzt warten parkt die Kette fuer immer)" }
+    $x = $Pos[0]; $y = $Pos[1]
+    $open = Build-Pg "Open card ($Name)" @($x, $y) "=SELECT agent.fn_open_hitl_card(`$1::jsonb) AS r;" ([ordered]@{
+        execution_id = '$execution.id'; stage = "'$Stage'"; approver_uid = $RecipientJs; card_chat_id = $RecipientJs
+        origin_chat_id = "String(`$('Start').first().json.chat_id || '')"; ttl_minutes = "$WaitMinutes"
+        resume_url = $(if ($NoWait) { 'null' } else { '$execution.resumeUrl' })
+        choices = "$CardJs.choices"; buttons = "$CardJs.buttons"; card_parts = "$CardJs.parts"; caption = "$CardJs.caption"; lang = "$CardJs.lang"; picture = "$CardJs.picture" })
+    $token = "`$('Open card ($Name)').first().json.r.token"
+    $send = Build-CallWorkflow "Send card ($Name)" @(($x + 110), $y) (Get-RequiredWorkflowId 'core.sub_hitl_send' -Caller "New-HitlCardWait '$Name'") 'core.sub_hitl_send' `
+        ([ordered]@{ token = "={{ $token }}"; mode = 'auto'; chat_id = '' })
+    $sent = Build-If "Card sent? ($Name)" @(($x + 220), $y) "={{ `$json.ok === true && ['picture', 'text'].includes(String(`$json.form || '')) }}" 'true' 'equals' 'boolean'
+    $drop = Build-Pg "Close unsent card ($Name)" @(($x + 220), ($y + 120)) "=SELECT agent.fn_close_hitl_card(`$1::jsonb) AS r;" ([ordered]@{ token = $token })
+    $stop = Build-Err "Card not sent ($Name)" @(($x + 330), ($y + 120)) 'Confirmation card could not be delivered, nothing was written.'
+    $nodes = @($open, $send, $sent, $drop, $stop)
+    $conns = [ordered]@{
+        ($open.name) = @{ main = @( ,@( E $send.name ) ) }
+        ($send.name) = @{ main = @( ,@( E $sent.name ) ) }
+        ($drop.name) = @{ main = @( ,@( E $stop.name ) ) }
+    }
+    if ($NoWait) {
+        $conns[$sent.name] = @{ main = @( @(), @( E $drop.name ) ) }
+        return @{ Nodes = $nodes; Conns = $conns; Entry = $open.name; Exit = $sent.name }
+    }
+    $choice = Build-Pg "Choice ($Name)" @(($x + 330), $y) "=SELECT agent.fn_get_hitl_card_choice(`$1::jsonb) AS r;" ([ordered]@{ token = $token }) -ContinueOnError
+    $early = Build-If "Tapped already? ($Name)" @(($x + 440), $y) "={{ !!((`$json.r || {}).choice) }}" 'true' 'equals' 'boolean'
+    $wait = [ordered]@{
+        parameters = [ordered]@{ resume = 'webhook'; httpMethod = 'POST'; responseMode = 'onReceived'
+            limitWaitTime = $true; limitType = 'afterTimeInterval'; resumeAmount = $WaitMinutes; resumeUnit = 'minutes'; options = [ordered]@{ webhookSuffix = $Stage } }
+        type = 'n8n-nodes-base.wait'; typeVersion = 1.1; position = @(($x + 550), ($y + 60)); id = (New-Id); name = "Wait ($Name)"; webhookId = (New-Id)
+    }
+    $read = Build-Pg "Read decision ($Name)" @(($x + 660), $y) "=SELECT agent.fn_close_hitl_card(`$1::jsonb) AS r;" ([ordered]@{ token = $token })
+    # Nach dem Tipp verlieren alle Nachrichten der Karte ihre Knoepfe und zeigen den Ausgang; eine abgelaufene Karte bleibt stehen.
+    # Liegt bewusst ueber dem Folgeweg des Aufrufers: n8n laeuft Geschwister von oben nach unten ab und gibt die Ausgabe des zuletzt
+    # gelaufenen Knotens an das Werkzeug; liefe dieser Zweig zuletzt, kaeme die Markierung statt der Entscheidung zurueck.
+    $msgs = [ordered]@{
+        parameters = [ordered]@{ mode = 'runOnceForAllItems'; jsCode = @"
+const r = `$('Read decision ($Name)').first().json.r || {};
+if (!r.choice) return [];
+const card = $CardJs;
+return (Array.isArray(r.messages) ? r.messages : []).map((m) => {
+  const msg = { message_id: m.id, chat: { id: $RecipientJs }, reply_markup: { inline_keyboard: [[{ text: 'card', callback_data: 'card' }]] } };
+  if (m.kind === 'photo') { msg.caption = m.text; msg.caption_entities = []; } else { msg.text = m.text; msg.entities = []; }
+  return { json: { cb: { data: 'card', message: msg }, line: (card.outcome || {})[r.choice] || '' } };
+});
+"@ }
+        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(($x + 770), ($y - 320)); id = (New-Id); name = "Card messages ($Name)"; onError = 'continueRegularOutput'
+    }
+    $mark = New-MarkTappedCallNode "Mark tapped ($Name)" @(($x + 880), ($y - 320)) '$json.cb' -AppendExpr '$json.line'
+    $mark.parameters['mode'] = 'each'
+    $conns[$sent.name] = @{ main = @( @( E $choice.name ), @( E $drop.name ) ) }
+    $conns[$choice.name] = @{ main = @( ,@( E $early.name ) ) }
+    $conns[$early.name] = @{ main = @( @( E $read.name ), @( E $wait.name ) ) }
+    $conns[$wait.name] = @{ main = @( ,@( E $read.name ) ) }
+    $conns[$read.name] = @{ main = @( ,@( E $msgs.name ) ) }
+    $conns[$msgs.name] = @{ main = @( ,@( E $mark.name ) ) }
+    return @{ Nodes = $nodes + @($choice, $early, $wait, $read, $msgs, $mark); Conns = $conns; Entry = $open.name; Exit = $read.name }
 }

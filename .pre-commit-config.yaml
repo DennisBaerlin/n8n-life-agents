@@ -229,7 +229,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/workflow_lint.ps1
         pass_filenames: false
-        files: ^(packages/|scripts/(build/|workflow_lint\.ps1$|lib/version_pins\.ps1$|lib/workflow_lint_show_list\.ps1$|lib/workflow_lint_node_refs\.ps1$|lib/lint_allowlist\.ps1$|lib/ci_retry\.ps1$|ci/hub_mirror\.sh$)|provisioning/provision\.sh$)
+        files: ^(packages/|scripts/(build/|workflow_lint\.ps1$|lib/version_pins\.ps1$|lib/workflow_lint_show_list\.ps1$|lib/workflow_lint_node_refs\.ps1$|lib/workflow_lint_hitl_card\.ps1$|lib/lint_allowlist\.ps1$|lib/ci_retry\.ps1$|ci/hub_mirror\.sh$)|provisioning/provision\.sh$)
         stages: [manual]
 
       - id: locale-lint

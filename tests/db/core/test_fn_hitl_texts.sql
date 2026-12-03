@@ -32,7 +32,7 @@ BEGIN
   INSERT INTO core.ui_texts (key, lang, text, package) VALUES
     ('core.test_title', 'de', 'Titel', 'core'), ('core.test_title', 'en', 'Title-en', 'core'),
     ('core.test_enum_dir.out_flow', 'de', 'Ausgabe', 'core'),
-    ('core.hitl.approve', 'de', 'Bestaetigen-DE', 'core'), ('core.hitl.approve', 'en', 'Confirm-EN', 'core')
+    ('core.hitl.btn_create', 'de', 'Bestaetigen-DE', 'core'), ('core.hitl.btn_create', 'en', 'Confirm-EN', 'core')
   ON CONFLICT (key, lang) DO UPDATE SET text = EXCLUDED.text;
 
   -- ---------- Mitglied (en) ----------
@@ -45,21 +45,25 @@ BEGIN
   IF r->'owner'->'t'->>'core.test_title' IS DISTINCT FROM 'Titel'
      OR r->'member'->'t'->>'core.test_title' IS DISTINCT FROM 'Title-en' THEN
     RAISE EXCEPTION 'FAIL hitl_texts [Titel je Sprache: %]', r; END IF;
-  IF r->'owner'->'t'->>'core.hitl.approve' IS DISTINCT FROM 'Bestaetigen-DE'
-     OR r->'member'->'t'->>'core.hitl.approve' IS DISTINCT FROM 'Confirm-EN' THEN
+  IF r->'owner'->'t'->>'core.hitl.btn_create' IS DISTINCT FROM 'Bestaetigen-DE'
+     OR r->'member'->'t'->>'core.hitl.btn_create' IS DISTINCT FROM 'Confirm-EN' THEN
     RAISE EXCEPTION 'FAIL hitl_texts [Chrome-Key fehlt: %]', r; END IF;
   -- eigener Knopf-Text (New-HitlSummary -ApproveKeyExpr): summary.approve_key kommt ins Buendel
-  INSERT INTO core.ui_texts (key, lang, text, package) VALUES ('core.test_approve', 'de', 'Risiko-DE', 'core')
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES ('core.test_approve', 'de', 'Risiko-DE', 'core'), ('core.test_approve_done', 'de', 'Risiko-Ja-DE', 'core')
   ON CONFLICT (key, lang) DO UPDATE SET text = EXCLUDED.text;
   IF core.fn_hitl_texts(jsonb_build_object('summary', s || '{"approve_key":"core.test_approve"}'::jsonb, 'chat_id', '111'))
        ->'owner'->'t'->>'core.test_approve' IS DISTINCT FROM 'Risiko-DE' THEN
     RAISE EXCEPTION 'FAIL hitl_texts [approve_key fehlt im Buendel]'; END IF;
+  IF core.fn_hitl_texts(jsonb_build_object('summary', s || '{"approve_key":"core.test_approve"}'::jsonb, 'chat_id', '111'))
+       ->'owner'->'t'->>'core.test_approve_done' IS DISTINCT FROM 'Risiko-Ja-DE' THEN
+    RAISE EXCEPTION 'FAIL hitl_texts [Vergangenheitsform des eigenen Knopfs fehlt]'; END IF;
+  IF (r->>'today')::date IS DISTINCT FROM core.fn_today() THEN RAISE EXCEPTION 'FAIL hitl_texts [Stand: %]', r->>'today'; END IF;
   IF r->'owner'->'t'->>'core.test_enum_dir.out_flow' IS DISTINCT FROM 'Ausgabe' THEN
     RAISE EXCEPTION 'FAIL hitl_texts [Enum-Key nicht normalisiert: %]', r->'owner'->'t'; END IF;
   IF NOT (r->'owner'->'t' ? 'core.test_note') OR NOT (r->'owner'->'t' ? 'core.test_amount')
-     OR NOT (r->'owner'->'t' ? 'core.hitl.hint') OR NOT (r->'owner'->'t' ? 'core.hitl.part')
-     -- Schlusszeile der Zweitfreigabe: fehlt sie, zeigt die Owner-Karte den rohen Key
-     OR NOT (r->'owner'->'t' ? 'core.hitl.hint_member_request') THEN
+     OR NOT (r->'owner'->'t' ? 'core.hitl.title_check') OR NOT (r->'owner'->'t' ? 'core.hitl.part')
+     -- Zeile der Zweitfreigabe und Ausgang je Art: fehlt einer, zeigt die Karte den rohen Key
+     OR NOT (r->'owner'->'t' ? 'core.hitl.caption_request') OR NOT (r->'owner'->'t' ? 'core.hitl.out_decline_end') THEN
     RAISE EXCEPTION 'FAIL hitl_texts [Note/Label/Hint/Teil-Key fehlt im Buendel: %]', r->'owner'->'t'; END IF;
   IF r->'languages'->>'ko' IS DISTINCT FROM '한국어' THEN
     RAISE EXCEPTION 'FAIL hitl_texts [languages-Map: %]', r->'languages'; END IF;
@@ -79,10 +83,10 @@ BEGIN
 
   -- ---------- String-/kaputtes Summary wirft nicht ----------
   r := core.fn_hitl_texts(jsonb_build_object('summary', 'plain text summary', 'chat_id', '111'));
-  IF NOT (r->'owner'->'t' ? 'core.hitl.approve') THEN
+  IF NOT (r->'owner'->'t' ? 'core.hitl.btn_create') THEN
     RAISE EXCEPTION 'FAIL hitl_texts [String-Summary: %]', r; END IF;
   r := core.fn_hitl_texts(jsonb_build_object('summary', jsonb_build_object('lines', 'kaputt'), 'chat_id', '111'));
-  IF NOT (r->'owner'->'t' ? 'core.hitl.approve') THEN
+  IF NOT (r->'owner'->'t' ? 'core.hitl.btn_create') THEN
     RAISE EXCEPTION 'FAIL hitl_texts [kaputtes Summary: %]', r; END IF;
   r := core.fn_hitl_texts(NULL);
   IF r->'owner'->>'lang' IS DISTINCT FROM 'de' THEN

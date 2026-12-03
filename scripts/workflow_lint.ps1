@@ -219,20 +219,23 @@ if ($en) {
 }
 
 # --- agent.tool_human_approval (HITL-Gate) ---
-# Das Gate hat keinen Test-Bypass; alle Tiers loesen das echte Send-and-Wait ueber das abgefangene
-# Mock-Telegram auf (hitl_gate_test beweist Approve+Decline). Hier nur die statische Definition: parse_mode ist im
-# n8n-sendAndWait hartkodiert 'Markdown', die Message muss also die 4 Legacy-Entities (_ * ` [) escapen, sonst
-# crasht jede Summary mit rohen Underscores (DB-Werte/Nutzerdaten) mit "can't parse entities".
+# Das Gate hat keinen Test-Bypass; alle Tiers loesen die echte Karte ueber das abgefangene Mock-Telegram auf (hitl_gate_test,
+# hitl_card_test). Hier nur die statische Definition: die Text-Fassung (core.sub_hitl_send) geht mit Telegrams Legacy-Markdown raus und
+# muss die 4 Entities (_ * ` [) escapen, sonst crasht jede Karte mit rohen Underscores (DB-Werte/Nutzerdaten) mit "can't parse entities".
 Write-Host ""
 Write-Host "agent.tool_human_approval (HITL-Gate):"
 $gatePath = Resolve-WfPath 'agent.tool_human_approval'
 Check 'Workflow-Datei vorhanden' { [bool]$gatePath -and (Test-Path $gatePath) }
 if ($gatePath -and (Test-Path $gatePath)) {
     $gate = [System.IO.File]::ReadAllText($gatePath, $Utf8NoBom) | ConvertFrom-Json
-    $askNode = $gate.nodes | Where-Object { $_.parameters.operation -eq 'sendAndWait' } | Select-Object -First 1
-    Check 'sendAndWait-Node vorhanden (Ask Approval)' { $null -ne $askNode }
-    Check 'Message escapt Markdown-Entities (_ * ` [)' {
-        $null -ne $askNode -and "$($askNode.parameters.message)" -match 'replace\(/\[_\*'
+    Check 'fuenf wartende Karten (New-HitlCardWait) und die Einweg-Info an den Owner' {
+        @($gate.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.wait' -and $_.parameters.resume -eq 'webhook' }).Count -eq 5 -and
+        @($gate.nodes | Where-Object { $_.parameters.workflowId.cachedResultName -eq 'core.sub_hitl_send' }).Count -eq 6
+    }
+    $sendWf = [System.IO.File]::ReadAllText((Resolve-WfPath 'core.sub_hitl_send'), $Utf8NoBom) | ConvertFrom-Json
+    Check 'Text-Fassung der Karte escapt Markdown-Entities (_ * ` [) an jedem Text-Send' {
+        $txt = @($sendWf.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.telegram' })
+        $txt.Count -eq 3 -and @($txt | Where-Object { "$($_.parameters.text)" -notmatch 'replace\(/\[_\*' }).Count -eq 0
     }
 }
 
@@ -307,6 +310,7 @@ process.stdout.write(JSON.stringify(out));
 }
 
 . (Join-Path $PSScriptRoot 'lib\lint_allowlist.ps1')   # Ausnahmelisten aus scripts/build/<lint>_allowlist.json
+. (Join-Path $PSScriptRoot 'lib\workflow_lint_hitl_card.ps1')   # Bestaetigungs-Karten nur ueber New-HitlCardWait
 . (Join-Path $PSScriptRoot 'lib\workflow_lint_node_refs.ps1')   # Falle $('X').first() ohne Ausgangs-Nummer
 . (Join-Path $PSScriptRoot 'lib\workflow_lint_show_list.ps1')   # Chat-Renderer: agent.tool_show_list + Knopf-Ausgang core.sub_mark_tapped
 
@@ -594,6 +598,17 @@ $capNode = [pscustomobject]@{ type = 'n8n-nodes-base.httpRequest'; parameters = 
 if (-not (Test-CaptionEditViolation 'agent.tool_show_list' $capNode) -or (Test-CaptionEditViolation 'core.sub_mark_tapped' $capNode)) { $vTgCaptionEdit += 'SELBST-ASSERT: Pruefung editMessageCaption ist defekt' }
 Check 'Telegram: Bildunterschrift nur in der offenen Frage mit Bild bearbeiten (editMessageCaption nur core.sub_mark_tapped/core.sub_send_chat_prompt)' { $vTgCaptionEdit.Count -eq 0 }
 Check "Telegram: kein leeres parse_mode (n8n macht daraus 'Markdown'; Plain = HTML + Escape)" { $vTgEmptyParse.Count -eq 0 }
+# Bestaetigungs-Karten nur ueber New-HitlCardWait (Regeln und Grund: lib/workflow_lint_hitl_card.ps1, Rot/Gruen: dev/hitl_card_lint_test.ps1)
+$hcAllow = Get-LintAllowNames 'workflow_lint' 'sendAndWaitAllow'
+$hcWfs = @(Get-AllWfFiles | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom) | ConvertFrom-Json })
+$hcSendId = [regex]::Match([System.IO.Path]::GetFileName((Resolve-WfPath 'core.sub_hitl_send')), '^[A-Za-z0-9]{16}').Value
+$hcFiles = @{}
+foreach ($f in @(Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory | ForEach-Object { Join-Path $_.FullName 'build' } | Where-Object { Test-Path $_ }) + @(Join-Path $RepoRoot 'scripts\build')) {
+    foreach ($x in (Get-ChildItem $f -Recurse -Filter '*.ps1')) { $hcFiles[$x.FullName.Substring(([string]$RepoRoot).Length + 1).Replace('\', '/')] = [System.IO.File]::ReadAllText($x.FullName, $Utf8NoBom) }
+}
+$vHitlCard = @($hcWfs | ForEach-Object { Get-HitlCardViolation $_ $hcAllow $hcSendId }) + @(Get-HitlCardDeadAllow $hcWfs $hcAllow) + @(Get-HitlCardSourceViolation $hcFiles)
+$vHitlCard | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray }
+Check 'Bestaetigungs-Karten nur ueber New-HitlCardWait (sendAndWait, Wait, Aufrufer von core.sub_hitl_send, Build-Quellen)' { $vHitlCard.Count -eq 0 }
 Check 'Connections: jede Quelle/jedes Ziel referenziert einen Node'     { $vConnRef.Count -eq 0 }
 Check 'Connections: main = Array von Arrays (n8n-Import-Form)'           { $vConnShape.Count -eq 0 }
 Check 'Crons: Test-Startpunkt Test run (Build-Trigger, Kanten wie der Zeitplan)' { $vCronTestRun.Count -eq 0 }

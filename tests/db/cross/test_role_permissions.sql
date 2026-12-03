@@ -120,7 +120,7 @@ BEGIN
     v_out  := core.fn_config_require('core', 'api', 'core_version');
     v_out  := core.fn_core_api_version();  -- publiziertes Versions-Brueckenfenster (v_rw,v_ro granted) -> role_test_lint-Deckung
     PERFORM core.fn_onboarding_status('finance');
-    PERFORM core.fn_ui_texts_for('{"keys":["core.hitl.hint"]}'::jsonb);   -- Textkatalog: Cron-/Gate-Texte
+    PERFORM core.fn_ui_texts_for('{"keys":["core.hitl.part"]}'::jsonb);   -- Textkatalog: Cron-/Gate-Texte
     RESET ROLE;
   EXCEPTION WHEN OTHERS THEN
     RESET ROLE;
@@ -556,7 +556,7 @@ BEGIN
     SET LOCAL ROLE core_ro;
     SELECT (core.fn_hitl_texts(jsonb_build_object('summary', jsonb_build_object('title','core.x'),
                                                   'chat_id', '777'))->'owner'->>'lang') INTO v_out;
-    PERFORM core.fn_ui_texts('de', ARRAY['core.hitl.hint']);
+    PERFORM core.fn_ui_texts('de', ARRAY['core.hitl.part']);
     RESET ROLE;
   EXCEPTION WHEN OTHERS THEN
     RESET ROLE;
@@ -609,7 +609,7 @@ BEGIN
   LOOP
     BEGIN
       EXECUTE format('SET LOCAL ROLE %I', v_out);
-      IF core.fn_ui_texts_for(jsonb_build_object('chat_id', '777', 'keys', jsonb_build_array('core.hitl.hint')))->>'lang' IS NULL THEN
+      IF core.fn_ui_texts_for(jsonb_build_object('chat_id', '777', 'keys', jsonb_build_array('core.hitl.part')))->>'lang' IS NULL THEN
         RAISE EXCEPTION 'keine Sprache geliefert'; END IF;
       RESET ROLE;
     EXCEPTION WHEN OTHERS THEN

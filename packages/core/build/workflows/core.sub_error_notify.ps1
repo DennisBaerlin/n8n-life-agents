@@ -123,10 +123,14 @@ return out;
         "=SELECT agent.fn_set_hitl_pending_released(`$1::jsonb) AS r;" `
         ([ordered]@{ execution_id = 'String(($(''On Error'').first().json.execution || {}).id || '''')'; grace_minutes = '0' })
     $clearLock['onError'] = 'continueRegularOutput'
+    # Offene Karten dieser Ausfuehrung schliessen: ein spaeterer Tipp bekommt 'abgelaufen' statt einer Wahl, die niemand mehr liest.
+    # Schliessen je execution_id gibt nie etwas frei (agent.fn_close_hitl_card); leerer oder fremder Lauf = no-op.
+    $closeCards = Build-Pg 'Close cards' @(110, 460) "=SELECT agent.fn_close_hitl_card(`$1::jsonb) AS r;" `
+        ([ordered]@{ execution_id = 'String(($(''On Error'').first().json.execution || {}).id || '''')' }) -ContinueOnError
 
     $stickyLock = Build-Sticky 'Doc: Clear card lock' @(-240, 260) -Header 'Ablauf' `
         'Clear card lock' `
-        "Scheitert ein Lauf des HITL-Gates (agent.tool_human_approval), bleibt seine Zeile in agent.hitl_pending (Karte-offen-Sperre) liegen, weil 'Close pending' nie läuft. Dieser Ast gibt sie per execution.id sofort frei (agent.fn_set_hitl_pending_released, Gnadenfrist 0). Läuft NACH dem Alarm, onError continue; fremde Workflows = no-op. Backstop bleibt die TTL (expires_at)." `
+        "Scheitert ein Lauf des HITL-Gates (agent.tool_human_approval), bleibt seine Zeile in agent.hitl_pending (Karte-offen-Sperre) liegen, weil 'Close pending' nie läuft. Dieser Ast gibt sie per execution.id sofort frei (agent.fn_set_hitl_pending_released, Gnadenfrist 0). Läuft NACH dem Alarm, onError continue; fremde Workflows = no-op. Backstop bleibt die TTL (expires_at). Close cards schließt ebenso die Karten dieser Ausführung in agent.hitl_cards (agent.fn_close_hitl_card mit execution_id): Ein Tipp danach bekommt nur noch den Hinweis abgelaufen, freigegeben wird dabei nie etwas." `
         -Height 200 -Width 400
 
     # "Bot denkt nach"-Schalter (agent.thinking_lease): scheitert ein Orchestrator-Lauf, loescht ihn niemand vor einer
@@ -158,10 +162,10 @@ return out;
         "Load alert texts -> Read LLM status (Gateway /__llm_status, onError continue) -> Note LLM pause (core.fn_llm_incident_note; Code aus der Fehlermeldung, wenn der Gateway ihn eingefügt hat, sonst nur bei n8n-HTTP-Überschrift UND Gateway-Fehler jünger als 2 Min nach dem Start des letzten Erfolgs: Get-LlmPauseCodeJs; sonst other) -> Format Message (sortierter Fall: kein Roh-Alarm) und Pause card? -> Send LLM pause (core.sub_send_messages: die Owner-Karte, nur beim ersten Mal je Pause). DB oder Gateway weg -> other, der normale Roh-Alarm geht raus." `
         -Height 240 -Width 420
 
-    $nodes = @($onError, $loadTexts, $llmStatus, $llmNote, $format, $send, $ifCard, $sendCard, $clearLock, $clearThinking, $stickyOverview, $stickyFormat, $stickyLock, $stickyPause)
+    $nodes = @($onError, $loadTexts, $llmStatus, $llmNote, $format, $send, $ifCard, $sendCard, $clearLock, $closeCards, $clearThinking, $stickyOverview, $stickyFormat, $stickyLock, $stickyPause)
     $conns = [ordered]@{
         # Ausfuehrungs-Reihenfolge (v1) folgt der Leinwand-Position, nicht dieser Liste: Clear thinking lease (oben) zuerst.
-        'On Error'         = @{ main = @( ,@( (E 'Load alert texts'), (E 'Clear card lock'), (E 'Clear thinking lease') ) ) }
+        'On Error'         = @{ main = @( ,@( (E 'Load alert texts'), (E 'Clear card lock'), (E 'Close cards'), (E 'Clear thinking lease') ) ) }
         'Load alert texts' = @{ main = @( ,@( E 'Read LLM status' ) ) }
         'Read LLM status'  = @{ main = @( ,@( E 'Note LLM pause' ) ) }
         'Note LLM pause'   = @{ main = @( ,@( (E 'Format Message'), (E 'Pause card?') ) ) }

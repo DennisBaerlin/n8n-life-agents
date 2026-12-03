@@ -148,6 +148,14 @@ BEGIN
   IF r->>'reason' IS DISTINCT FROM 'not_yours' THEN RAISE EXCEPTION 'FAIL vieraugen [Mitglied tippt die Owner-Karte: %]', r; END IF;
   RAISE NOTICE 'PASS vieraugen [getrennte Token und Empfaenger]';
 
+  -- ---------- zwei Mitglieds-Wege des Gates: eigene Zeile, eigene Weck-Stufe ----------
+  t3 := agent.fn_open_hitl_card(v_base || '{"execution_id":"hc9","stage":"member","approver_uid":"900302","card_chat_id":"900302"}')->>'token';
+  PERFORM agent.fn_open_hitl_card(v_base || '{"execution_id":"hc9","stage":"member_info","approver_uid":"900302","card_chat_id":"900302"}');
+  r := agent.fn_tap_hitl_card(jsonb_build_object('data', 'hitl:' || t3 || ':a', 'chat_id', '900302', 'chat_type', 'private'));
+  IF r->>'stage' IS DISTINCT FROM 'member' OR (SELECT status FROM agent.hitl_cards WHERE execution_id = 'hc9' AND stage = 'member_info') IS DISTINCT FROM 'open' THEN
+    RAISE EXCEPTION 'FAIL member_info [Tipp auf den einen Weg trifft den anderen: %]', r; END IF;
+  RAISE NOTICE 'PASS member_info [getrennte Zeilen und Weck-Stufen]';
+
   -- ---------- Schliessen je Ausfuehrung (Fehlerweg) gibt nie etwas frei ----------
   r := agent.fn_close_hitl_card('{"execution_id":"hc6"}');
   SELECT count(*) INTO v_n FROM agent.hitl_cards WHERE execution_id = 'hc6' AND status IN ('open', 'decided');

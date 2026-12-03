@@ -16,21 +16,29 @@
 --   Chrome-Keys); ein DB-Fehler stoppt das Gate fail-closed (kein onError am Knoten).
 --   languages = Code -> Eigenname (Zeilen kind=language).
 --   Eingabe p: {summary, chat_id}
---   Rueckgabe: {owner:{lang, locale, t:{key:text}}, member:{lang, locale, name, t}|null, languages:{code:name}}
+--   Rueckgabe: {owner:{lang, locale, t:{key:text}}, member:{lang, locale, name, t}|null, languages:{code:name}, today (Stand im Bild)}
 --   Tests: tests/db/core/test_fn_hitl_texts.sql; core_ro-Perspektive tests/db/cross/test_role_permissions.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_hitl_texts(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
     v_chrome  text[] := ARRAY[
-        'core.hitl.hint', 'core.hitl.hint_member_request', 'core.hitl.approve', 'core.hitl.cancel', 'core.hitl.unauthorized',
-        'core.hitl.member_requests', 'core.hitl.member_confirmed', 'core.hitl.part',
+        'core.hitl.title_check', 'core.hitl.btn_create', 'core.hitl.btn_change', 'core.hitl.btn_book', 'core.hitl.btn_delete', 'core.hitl.btn_end',
+        'core.hitl.btn_create_done', 'core.hitl.btn_change_done', 'core.hitl.btn_book_done', 'core.hitl.btn_delete_done', 'core.hitl.btn_end_done',
+        'core.hitl.btn_adjust', 'core.hitl.btn_keep', 'core.hitl.btn_reject', 'core.hitl.btn_reject_done', 'core.hitl.cancel', 'core.list.show_text',
+        'core.hitl.out_adjust_create', 'core.hitl.out_adjust_change', 'core.hitl.out_adjust_book',
+        'core.hitl.out_decline_create', 'core.hitl.out_decline_change', 'core.hitl.out_decline_book', 'core.hitl.out_decline_delete', 'core.hitl.out_decline_end',
+        'core.hitl.caption_create', 'core.hitl.caption_change', 'core.hitl.caption_book', 'core.hitl.caption_delete', 'core.hitl.caption_end',
+        'core.hitl.caption_request', 'core.hitl.caption_info', 'core.hitl.member_requests', 'core.hitl.member_confirmed', 'core.hitl.part',
+        'core.list.stamp', 'core.list.picture_of',
         'core.fmt.empty', 'core.fmt.default_suffix', 'core.fmt.yes', 'core.fmt.no', 'core.fmt.removed'];
     -- Die Summary-Keys sammelt agent.fn_ui_texts_for aus dem Dokument (robust: jede Form-Abweichung -> nur
     -- Chrome-Keys). Generisch: jeder key-foermige String im Summary (title, labels, note-/key-/tpl-Werte, auch
     -- verschachtelte Parameter) + die Enum-Wert-Keys; Deckel 500. Ein Nutzer-Freitext, der zufaellig key-foermig
     -- ist, kostet nur einen Fallback-Eintrag (der Renderer uebersetzt nur Felder, die er als Key kennt).
-    v_req     jsonb := jsonb_build_object('keys', to_jsonb(v_chrome), 'doc', p->'summary');
+    -- approve_key traegt als Knopf-Text seine Vergangenheitsform <key>_done fuer die Zeile nach dem Tipp.
+    v_req     jsonb := jsonb_build_object('doc', p->'summary', 'keys', to_jsonb(v_chrome || CASE WHEN jsonb_typeof(p->'summary') = 'object'
+                            AND p->'summary'->>'approve_key' IS NOT NULL THEN ARRAY[(p->'summary'->>'approve_key') || '_done'] ELSE '{}' END));
     v_owner   jsonb;
     v_member  jsonb := NULL;
     v_sender  jsonb;
@@ -52,6 +60,7 @@ BEGIN
     RETURN jsonb_build_object(
         'owner',     v_owner,
         'member',    v_member,
+        'today',     core.fn_today(),
         'languages', COALESCE((SELECT jsonb_object_agg(l.code, l.name) FROM core.ui_languages l), '{}'::jsonb));
 END;
 $$;

@@ -1,7 +1,9 @@
 {
   "_comment": "Ausnahmen von scripts/workflow_lint.ps1 und scripts/lib/workflow_lint_show_list.ps1 (Leser: scripts/lib/lint_allowlist.ps1). Schluessel 'wf :: node'; *Like-Listen mit Wildcard. Nur schrumpfen: ein neuer Eintrag braucht ein Owner-Wort (scripts/ratchet_guard.ps1).",
-  "staleTapExempt": [
-    { "name": "agent.tool_human_approval", "reason": "HITL-Gate: je Empfaenger genau EIN Warte-Node pro Execution; die Owner-Stufe des Vier-Augen-Pfads hat andere approverIds als die Member-Stufe -> ein wiederholter Member-Tipp prallt ab (hitl_gate_test hitlC2 beweist es)." }
+  "staleTapExempt": [],
+  "sendAndWaitAllow": [
+    { "name": "agent.finance.cron_remind_interest", "reason": "fragt bis Paket P6 mit der n8n-Karte (zwei Fragen, New-StaleTapGuard dazwischen); P6 stellt auf New-HitlCardWait um und entfernt den Eintrag" },
+    { "name": "agent.finance.cron_remind_missing_prices", "reason": "fragt bis Paket P6 mit der n8n-Karte; P6 stellt auf New-HitlCardWait um und entfernt den Eintrag" }
   ],
   "tgEscapeAllow": [
     { "name": "agent.orchestrator.main_route :: Send a text message", "reason": "Relay-Kette (New-TelegramRelayChain): der Text ist upstream im Code-Node '<Name> split' HTML-escapt (& < >) und geht mit parse_mode=HTML raus (echtes Plain, woertliches Weiterreichen) -> keine Markdown-Entities moeglich." },

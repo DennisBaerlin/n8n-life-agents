@@ -81,7 +81,7 @@ LEFT JOIN agent.advisor_plans a ON a.domain = p.dom AND a.person_id IS NOT DISTI
 
     $ifApproved = Build-If 'Approved?' @(1540, 0) '={{ $json.approved }}' 'true' 'equals' 'boolean'
 
-    $retCancelled = Build-ToolCancelled 'Return cancelled' @(1760, 200) 'the publish_plan action'
+    $retCancelled = Build-ToolCancelled 'Return cancelled' @(1760, 200) 'the publish_plan action' -AdjustAsks
 
     $ifOk = Build-If 'Write ok?' @(1980, 0) '={{ $json.ok }}' 'true' 'equals' 'boolean'
 

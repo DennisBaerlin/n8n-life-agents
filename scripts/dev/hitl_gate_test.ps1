@@ -16,12 +16,9 @@
 # mitgeprueft: der Member-Send adressiert die aufgeloeste, verifizierte Partner-chat_id (nicht den Owner);
 # owner_only erzeugt null button-tragende Sends (der Block darf nicht senden).
 #
-# Bestaetigen im Chat: alle Faelle laufen in beiden Knopf-Modi (Link = signierte Resume-URL per GET; Chat =
-# callback_data -> das callback_query-Update per POST an /webhook-waiting-telegram, wie der Orchestrator-Trigger es
-# weiterreicht). Sendet das Substrat Chat-Knoepfe (bootstrap_test_stack.ps1 -HitlChatApproval), laufen zusaetzlich
-# hitlC1-C6: fremder Tipper + gefaelschte Signatur blockiert, Replay des Stufe-1-Tipps beantwortet Stufe 2 nicht,
-# Text mit Markdown-Entity geht durch, Doppel-Tipp im Cron-Dialog beantwortet die Folgefrage nicht, gescheiterte
-# Telegram-Vorpruefung (getWebhookInfo, setWebhook) endet ohne Knopf und ohne Write.
+# Getippt wird ueber den echten Eingang des Orchestrators (Invoke-HitlResume), gelesen die Text-Fassung (cards.confirm_picture = false in der
+# Test-Installation). Bild, Ausfaelle, fremder Tipp, Doppeltipp, Weck-Anfragen: hitl_card_test.ps1. hitlC4 (Doppel-Tipp im Cron-Dialog)
+# laeuft nur, wenn das Substrat Chat-Knoepfe sendet (bootstrap_test_stack.ps1 -HitlChatApproval).
 #
 # Karte-offen-Sperre: je Send prueft der Test vor dem Tipp die Zeile in agent.hitl_pending (Ursprungs-Chat
 # des Falls, diese Execution, offen, Ablauf <= 16 Min) und nach dem Lauf, dass sie freigegeben ist (Gnadenfrist; loeschen
@@ -107,6 +104,7 @@ if ($pair.Code -ne 0) { throw "Owner/Lena-Pairing (Container-DB) fehlgeschlagen:
 # Nicht-numerische chat_id (Sentinel) -> nie eine Zeile. Reste gestoppter Laeufe vorab leeren.
 Clear-HitlPending -Container $Container
 Clear-ThinkingLease -Container $Container
+Set-TestCardPicture -Container $Container -Value false
 function Get-PendingRows([string]$ExecId) {
     $r = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAc',
         "SELECT chat_id || '|' || round(extract(epoch FROM expires_at - now()) / 60) || '|' || (released_at IS NOT NULL) FROM agent.hitl_pending WHERE execution_id = '$ExecId';")
@@ -146,7 +144,7 @@ $cases = @(
     # und Datum in ihrer Sprache/Formatierung; ein kaputter Betrag (LLM-Tippfehler) legt das Gate nicht lahm (Rohwert).
     [pscustomobject]@{ id='hitl10'; name='Textkatalog: strukturiertes Summary je Empfaenger-Sprache'; chat_id=$MemberChatId; tier='owner_approval'
         sends=@(@{t='member'; ok=$true}, @{t='owner'; ok=$true}); expected=$true; structured=$true
-        expectMember=@('Publish plan', '€1,234.50', '31/12/2026', 'xyz'); expectOwner=@('Mitglied Lena', 'Plan veröffentlichen', '1.234,50', '31.12.2026', 'xyz') }
+        expectMember=@('Publish plan', '€1,234.50', '31/12/2026', 'xyz'); expectOwner=@('Antrag von Lena', 'Plan veröffentlichen', '1.234,50', '31.12.2026', 'xyz') }
     # Nicht-numerische Sentinel-chat_id -> Owner-Pfad, aber keine Karte-offen-Sperr-Zeile (Test-Pfade sperren nie).
     [pscustomobject]@{ id='hitl11'; name='Sentinel-chat_id: Owner-Pfad ohne Sperr-Zeile';   chat_id='test_hitl11'; tier='';               sends=@(@{t='owner'; ok=$false});                   expected=$false }
     # Lange Karten (Telegram-Limit 4096): das Gate sendet die vorderen Teile ("Teil n/N") vor der Karte an denselben
@@ -176,10 +174,9 @@ function New-LongSummary([string]$Id) {
 # Sprache je Empfaenger (Lena = en, Owner = de), geprueft an jedem Button-Send. Bewusste Zweitquelle: Karten- und
 # Knopf-Texte (auch in den Faellen) stehen von Hand statt aus dem Textkatalog, eine Katalog-Aenderung soll hier rot werden.
 $LangExpect = @{
-    member = @{ approve = '✅ Confirm'; cancel = '❌ Cancel'; hint = 'To change something, cancel and write again.' }
-    # Zweitfreigabe (Owner gibt die Anfrage eines Mitglieds frei, Fall-Tier owner_approval): eigener Schlusssatz
-    owner  = @{ approve = '✅ Bestätigen'; cancel = '❌ Abbrechen'; hint = 'Zum Ändern abbrechen und neu schreiben.'
-                hintStage2 = 'Entscheide über die Knöpfe.' }
+    member = @{ approve = '✅ Create'; cancel = '❌ Cancel'; adjust = '✏️ Adjust' }
+    # Zweitfreigabe (Owner gibt die Anfrage eines Mitglieds frei, Fall-Tier owner_approval): Ablehnen statt Abbrechen, kein Anpassen
+    owner  = @{ approve = '✅ Anlegen'; cancel = '❌ Abbrechen'; adjust = '✏️ Anpassen'; cancelStage2 = '❌ Antrag ablehnen' }
 }
 function Get-ButtonTexts($Msg) {
     $kb = $Msg.body.reply_markup
@@ -220,11 +217,11 @@ foreach ($tc in $cases) {
         $sum = "HITL probe $($tc.id): bitte bestaetigen."
         if ($tc.long) { $sum = New-LongSummary $tc.id }
         if ($tc.approveKey) {
-            $sum = [ordered]@{ title = 'core.hitl.publish_plan'; approve_key = $tc.approveKey; lines = @(
+            $sum = [ordered]@{ title = 'core.hitl.publish_plan'; card_kind = 'create'; approve_key = $tc.approveKey; lines = @(
                 [ordered]@{ label = 'core.label.note'; kind = 'text'; value = "marker $($tc.id)" }) }
         }
         if ($tc.structured) {
-            $sum = [ordered]@{ title = 'core.hitl.publish_plan'; lines = @(
+            $sum = [ordered]@{ title = 'core.hitl.publish_plan'; card_kind = 'create'; lines = @(
                 [ordered]@{ label = 'core.label.amount'; kind = 'money'; value = 1234.5; currency = 'EUR' }
                 [ordered]@{ label = 'core.label.date'; kind = 'date'; value = '2026-12-31' }
                 [ordered]@{ label = 'core.label.note'; kind = 'text'; value = "marker $($tc.id)" }
@@ -290,10 +287,12 @@ foreach ($tc in $cases) {
             $langBad = @()
             # hitl16: eigener Knopf-Text aus summary.approve_key statt des Standard-Bestaetigen
             $wantApprove = if ($tc.approveText) { $tc.approveText[$snd.t] } else { $le.approve }
-            if ($btn -notcontains $wantApprove -or $btn -notcontains $le.cancel) { $langBad += "Knoepfe [$($btn -join ' | ')]" }
             # Zweitfreigabe am Fall erkennen, nicht am Text: bei langen Karten steht der Kopf im ersten Teil, die Knoepfe im letzten
-            $hint = if ($le.hintStage2 -and $tc.tier -eq 'owner_approval') { $le.hintStage2 } else { $le.hint }
-            if (-not $txt.Contains($hint)) { $langBad += "Hinweis fehlt ('$hint')" }
+            $stage2 = [bool]($le.cancelStage2 -and $tc.tier -eq 'owner_approval')
+            if ($btn -notcontains $wantApprove -or $btn -notcontains $(if ($stage2) { $le.cancelStage2 } else { $le.cancel })) { $langBad += "Knoepfe [$($btn -join ' | ')]" }
+            # Der Knopf Anpassen ersetzt den frueheren Schluss-Satz; auf der Zweitfreigabe fehlt er
+            if (($btn -contains $le.adjust) -eq $stage2) { $langBad += "Anpassen-Knopf falsch [$($btn -join ' | ')]" }
+            if ($txt -match 'abbrechen und neu schreiben|cancel and write again') { $langBad += 'alter Schluss-Satz' }
             $want = if ($snd.t -eq 'member') { $tc.expectMember } else { $tc.expectOwner }
             foreach ($w in @($want)) { if ($w -and -not $txt.Contains($w)) { $langBad += "Text ohne '$w'" } }
             if ($langBad.Count) {
@@ -775,7 +774,7 @@ try {
 
 # hitlR8: repeat_key geht vor dem Text: neu formulierter Text = gleiche Karte, anderer Schluessel = neue Karte.
 function New-KeyedSummary([string]$Marker, [string]$Key) {
-    [ordered]@{ title = 'core.hitl.publish_plan'; repeat_key = $Key; lines = @([ordered]@{ label = 'core.label.note'; kind = 'text'; value = "marker $Marker" }) }
+    [ordered]@{ title = 'core.hitl.publish_plan'; card_kind = 'change'; repeat_key = $Key; lines = @([ordered]@{ label = 'core.label.note'; kind = 'text'; value = "marker $Marker" }) }
 }
 try {
     Test-ForceAbort 'hitlR8' $ForceAbortId
@@ -943,7 +942,7 @@ try {
     Test-ForceAbort 'hitlB1' $ForceAbortId
     $longWords = ((1..1500 | ForEach-Object { 'wort{0:d4}' -f $_ }) -join ' ')
     $longBody = "$longWords`n`n{bleibt}`n" + ('Q' * 5000) + "`nendeB1"
-    $sumB1 = [ordered]@{ title = 'core.hitl.publish_plan'; lines = @([ordered]@{ kind = 'body'; value = $longBody }) }
+    $sumB1 = [ordered]@{ title = 'core.hitl.publish_plan'; card_kind = 'change'; lines = @([ordered]@{ kind = 'body'; value = $longBody }) }
     $p1 = Invoke-CardRound 'endeB1' $OwnerUnpaired '' $sumB1 @($false)
     $sent = @(Get-MockTelegramRequests -Container $Container | Where-Object { $_.method -eq 'sendMessage' })
     Write-RepeatCase 'hitlB1' 'Zeilenart body: langer Text kommt vollstaendig an' (@($p1) + @(Get-BodyProblems $sent 1500 5000 @('{bleibt}')))
@@ -1052,9 +1051,9 @@ try {
     $toolBase = Get-MaxExecId -WfId $delTrigWfId -BridgeUrl $N8nUrl -ApiKey $ApiKey
     Send-HarnessPost 'monitor-delete-test' @{ chat_id = $OwnerUnpaired; domain = 'general'; label = 'hitlT1 Probe' }
     $probs += Complete-CardTaps 'hitlT1' @($false)
-    $probs += Get-CancelledMessageProblem (Wait-NewExec $delTrigWfId $toolBase -Finished) 'tapped the cancel button' $ExpiredRx
+    $probs += Get-CancelledMessageProblem (Wait-NewExec $delTrigWfId $toolBase -Finished) 'tapped the keep button' $ExpiredRx
     Remove-ProbeTrigger 'hitlT1 Probe'
-    Write-RepeatCase 'hitlT1' 'Text ans Modell: Abbrechen, kein Ablauf' $probs
+    Write-RepeatCase 'hitlT1' 'Text ans Modell: Behalten auf der Loesch-Karte, kein Ablauf' $probs
 } catch {
     Register-Abort $_ 'hitlT1' -Extra {
         Remove-ProbeTrigger 'hitlT1 Probe'
@@ -1071,7 +1070,7 @@ try {
     if (-not $m) { $probs += 'Karte nicht abgefangen' }
     else {
         $probs += Set-CardsExpired @([long](Get-HitlExecId -Url (Get-HitlResumeUrl -Request $m -Approved $false -BridgeUrl $N8nUrl)))
-        $probs += Get-CancelledMessageProblem (Wait-NewExec $delTrigWfId $toolBase -Finished) 'card .* expired' 'tapped the cancel button|you cannot tell'
+        $probs += Get-CancelledMessageProblem (Wait-NewExec $delTrigWfId $toolBase -Finished) 'card .* expired' 'tapped the (cancel|keep) button|you cannot tell'
     }
     Remove-ProbeTrigger 'hitlT2 Probe'
     Write-RepeatCase 'hitlT2' 'Text ans Modell: Ablauf, kein Abbrechen' $probs
@@ -1115,7 +1114,7 @@ try {
     $toolBase = Get-MaxExecId -WfId $delTrigWfId -BridgeUrl $N8nUrl -ApiKey $ApiKey
     Send-HarnessPost 'monitor-delete-test' @{ chat_id = $MemberChatId; domain = 'general'; label = 'hitlT4 Probe' }
     $probs += Complete-CardTaps 'hitlT4' @($true, $false)
-    $probs += Get-CancelledMessageProblem (Wait-NewExec $delTrigWfId $toolBase -Finished) 'household owner declined' 'tapped the cancel button|expired|you cannot tell'
+    $probs += Get-CancelledMessageProblem (Wait-NewExec $delTrigWfId $toolBase -Finished) 'household owner declined' 'tapped the (cancel|keep) button|expired|you cannot tell'
     Remove-ProbeTrigger 'hitlT4 Probe'
     Write-RepeatCase 'hitlT4' 'Text ans Modell: Owner lehnt ab, nicht der Nutzer' $probs
 } catch {
@@ -1138,7 +1137,7 @@ try {
     if (-not $m) { $probs += 'Karte nicht abgefangen' }
     else {
         $probs += Set-CardsExpired @([long](Get-HitlExecId -Url (Get-HitlResumeUrl -Request $m -Approved $false -BridgeUrl $N8nUrl)))
-        $probs += Get-CancelledMessageProblem (Wait-NewExec $delTrigWfId $toolBase -Finished) 'owner did not answer' 'tapped the cancel button|declined the|you cannot tell'
+        $probs += Get-CancelledMessageProblem (Wait-NewExec $delTrigWfId $toolBase -Finished) 'owner did not answer' 'tapped the (cancel|keep) button|declined the|you cannot tell'
     }
     Remove-ProbeTrigger 'hitlT5 Probe'
     Write-RepeatCase 'hitlT5' 'Text ans Modell: Owner antwortet nicht rechtzeitig' $probs
@@ -1219,108 +1218,15 @@ try {
     Register-Abort $_ 'hitlT8' -Extra { Remove-ProbeCheck }
 }
 
-try {
-    Test-ForceAbort 'hitlC0' $ForceAbortId
-    Clear-MockTelegramRequests -Container $Container
-    Start-GateCase 'hitlC0' '999000111' '' 'HITL probe hitlC0: Modus-Erkennung.'
-    $probe = Wait-ButtonSend 'hitlC0' ''
-    $chatMode = $probe -and (@($probe.body.reply_markup.inline_keyboard | ForEach-Object { $_ } | Where-Object { [string]$_.callback_data -like 'nhitl1|*' }).Count -gt 0)
-    if ($probe) { try { Invoke-HitlResume -Url (Get-HitlResumeUrl -Request $probe -Approved $false -BridgeUrl $N8nUrl) | Out-Null } catch { } }
-} catch {
-    Register-Abort $_ 'hitlC0' -Extra {
-        $script:chatMode = $false
-        Write-Host "    Chat-Faelle hitlC1-C6 werden uebersprungen: die Modus-Erkennung ist abgebrochen." -ForegroundColor Yellow
-    }
-}
+# Bestaetigen im Chat gibt es nur noch bei den Finanz-Erinnerungen (n8n-Karte bis Paket P6); die Gate-Karten prueft hitl_card_test.ps1.
+$cronWf = ($wfList.data | Where-Object { $_.name -eq 'agent.finance.cron_remind_interest' } | Select-Object -First 1).id
+$chatMode = $false
+try { $chatMode = @((Invoke-N8nGet "workflows/$cronWf").nodes | Where-Object { $_.parameters.operation -eq 'sendAndWait' -and $_.parameters.chatApproval -eq $true }).Count -gt 0 } catch { }
 Write-Host ""
 if (-not $chatMode) {
-    Write-Host "  Bestaetigen im Chat: Substrat sendet Link-Knoepfe -> Chat-Faelle uebersprungen (bootstrap_test_stack.ps1 -HitlChatApproval fuer den Chat-Modus)." -ForegroundColor DarkGray
+    Write-Host "  Bestaetigen im Chat: Substrat sendet Link-Knoepfe -> hitlC4 uebersprungen (bootstrap_test_stack.ps1 -HitlChatApproval fuer den Chat-Modus)." -ForegroundColor DarkGray
 } else {
-    Write-Host "  Bestaetigen im Chat: Substrat sendet callback_data-Knoepfe -> Sicherheits-Faelle"
     $chatCases = @()
-
-    # hitlC1: fremder Tipper + gefaelschte Signatur setzen nicht fort; danach der Owner -> true.
-    $chatCases += 'hitlC1'; Write-Host ""; Write-Host "  [hitlC1] Chat: fremder Tipper / falsche Signatur blockiert, Owner gibt frei"
-    try {
-        Test-ForceAbort 'hitlC1' $ForceAbortId
-        Clear-MockTelegramRequests -Container $Container
-        Start-GateCase 'hitlC1' '999000111' '' 'HITL probe hitlC1: bitte bestaetigen.'
-        $m = Wait-ButtonSend 'hitlC1' ''
-        $ok = $false
-        if ($m) {
-            $url = Get-HitlResumeUrl -Request $m -Approved $true -BridgeUrl $N8nUrl; $eid = Get-HitlExecId -Url $url
-            try { Invoke-HitlResume -Url $url -FromId $MemberChatId | Out-Null } catch { }
-            $foreignBlocked = Test-StillWaiting $eid
-            # Signatur faelschen: letztes Hex-Zeichen der callback_data-HMAC kippen (Rest identisch).
-            $cbEsc = if ($url -match '[?&]cb=([^&]+)') { $Matches[1] } else { '' }
-            $cbRaw = [uri]::UnescapeDataString($cbEsc)
-            $last  = $cbRaw.Substring($cbRaw.Length - 1)
-            $cbBad = $cbRaw.Substring(0, $cbRaw.Length - 1) + $(if ($last -eq '0') { '1' } else { '0' })
-            $forged = $url.Replace("cb=$cbEsc", 'cb=' + [uri]::EscapeDataString($cbBad))
-            $forgedRejected = $false
-            try { Invoke-HitlResume -Url $forged | Out-Null } catch { $forgedRejected = $true }
-            $forgedBlocked = $forgedRejected -and (Test-StillWaiting $eid)
-            try { Invoke-HitlResume -Url $url | Out-Null } catch { }
-            Start-Sleep -Seconds 2
-            $final = Get-ExecStatus $eid
-            if ($Verbose) { Write-Host "    fremd blockiert=$foreignBlocked  falsche Signatur blockiert=$forgedBlocked  danach=$final" -ForegroundColor DarkGray }
-            $ok = $foreignBlocked -and $forgedBlocked -and ($final -eq 'success')
-        }
-        if ($ok) { $passed++; Write-Host "    [PASS]" -ForegroundColor Green } else { $failed++; Write-Host "    [FAIL] hitlC1 (Send gefunden=$([bool]$m))" -ForegroundColor Red }
-    } catch { Register-Abort $_ 'hitlC1' -NoCase }
-
-    # hitlC2: Vier-Augen — das Mitglied wiederholt seinen Stufe-1-Tipp, waehrend Stufe 2 (Owner) wartet -> bleibt wartend.
-    $chatCases += 'hitlC2'; Write-Host ""; Write-Host "  [hitlC2] Chat: Replay des Stufe-1-Tipps beantwortet Stufe 2 nicht"
-    try {
-        Test-ForceAbort 'hitlC2' $ForceAbortId
-        Clear-MockTelegramRequests -Container $Container
-        Start-GateCase 'hitlC2' $MemberChatId 'owner_approval' 'HITL probe hitlC2: bitte bestaetigen.'
-        $ok = $false
-        $m1 = Wait-ButtonSend 'hitlC2' $MemberChatId
-        if ($m1) {
-            $u1 = Get-HitlResumeUrl -Request $m1 -Approved $true -BridgeUrl $N8nUrl; $eid = Get-HitlExecId -Url $u1
-            # Der Owner tippt auf den Member-Send -> darf Stufe 1 nicht beantworten (approverIds = nur das Mitglied).
-            try { Invoke-HitlResume -Url $u1 -FromId ([string]$OWNER_CHAT_ID) | Out-Null } catch { }
-            $ownerOnMemberBlocked = Test-StillWaiting $eid
-            try { Invoke-HitlResume -Url $u1 | Out-Null } catch { }
-            $m2 = Wait-ButtonSend 'hitlC2' ''  -Skip 1
-            if ($m2 -and -not $ownerOnMemberBlocked) { Write-Host "    Owner-Tipp auf den Member-Send wurde NICHT blockiert" -ForegroundColor Red; $m2 = $null }
-            if ($m2) {
-                try { Invoke-HitlResume -Url $u1 | Out-Null } catch { }        # Replay: Mitglied, Stufe-1-Daten
-                $replayBlocked = Test-StillWaiting $eid
-                try { Invoke-HitlResume -Url (Get-HitlResumeUrl -Request $m2 -Approved $false -BridgeUrl $N8nUrl) | Out-Null } catch { }
-                $ex = $null; $start = Get-Date
-                while (((Get-Date) - $start).TotalSeconds -lt $Timeout) { try { $ex = Get-ExecDetail $eid } catch { }; if ($ex.status -eq 'success') { break }; Start-Sleep -Milliseconds 700 }
-                $ap = $null; try { $ap = $ex.data.resultData.runData.'Return co-approval'[0].data.main[0][0].json.approved } catch { }
-                if ($Verbose) { Write-Host "    Replay blockiert=$replayBlocked  Owner-Veto -> approved=$ap" -ForegroundColor DarkGray }
-                $ok = $replayBlocked -and ($ex.status -eq 'success') -and ($ap -eq $false)
-            }
-        }
-        if ($ok) { $passed++; Write-Host "    [PASS]" -ForegroundColor Green } else { $failed++; Write-Host "    [FAIL] hitlC2" -ForegroundColor Red }
-    } catch { Register-Abort $_ 'hitlC2' -NoCase }
-
-    # hitlC3: Markdown-Entities im Text (Unterstrich): die Freigabe geht durch, und der Knopf-Ausgang (core.sub_mark_tapped, wartet
-    # nicht) zeigt an der Karte die Wahl in der Vergangenheit (editMessageText mit Zeile '✅ Bestätigt').
-    $chatCases += 'hitlC3'; Write-Host ""; Write-Host "  [hitlC3] Chat: Text mit Unterstrich -> Freigabe geht durch"
-    try {
-        Test-ForceAbort 'hitlC3' $ForceAbortId
-        Clear-MockTelegramRequests -Container $Container
-        Start-GateCase 'hitlC3' '999000111' '' 'HITL probe hitlC3: Konto giro_konto_alt umbenennen.'
-        $ok = $false
-        $m = Wait-ButtonSend 'hitlC3' ''
-        if ($m) {
-            $url = Get-HitlResumeUrl -Request $m -Approved $true -BridgeUrl $N8nUrl; $eid = Get-HitlExecId -Url $url
-            try { Invoke-HitlResume -Url $url | Out-Null } catch { }
-            $ex = $null; $start = Get-Date
-            while (((Get-Date) - $start).TotalSeconds -lt $Timeout) { try { $ex = Get-ExecDetail $eid } catch { }; if ($ex.status -eq 'success') { break }; Start-Sleep -Milliseconds 700 }
-            $ap = $null; try { $ap = $ex.data.resultData.runData.'Return owner'[0].data.main[0][0].json.approved } catch { }
-            $edit = $null; for ($i = 0; $i -lt 20 -and -not $edit; $i++) { $edit = Get-MockTelegramRequests -Container $Container | Where-Object { $_.method -eq 'editMessageText' -and "$($_.body.text)" -match 'Bestätigt' } | Select-Object -First 1; if (-not $edit) { Start-Sleep -Milliseconds 500 } }
-            if ($Verbose) { Write-Host "    approved=$ap  Nachricht bearbeitet=$([bool]$edit)" -ForegroundColor DarkGray }
-            $ok = ($ex.status -eq 'success') -and ($ap -eq $true) -and $edit
-        }
-        if ($ok) { $passed++; Write-Host "    [PASS]" -ForegroundColor Green } else { $failed++; Write-Host "    [FAIL] hitlC3" -ForegroundColor Red }
-    } catch { Register-Abort $_ 'hitlC3' -NoCase }
-
     # hitlC4: Doppel-Tipp im Cron-Dialog (New-StaleTapGuard). agent.finance.cron_remind_interest fragt je offener
     # Zinsgutschrift "so gutgeschrieben?" und nach Ablehnen "morgen erneut?" — in einer Execution. Ein zweiter Tipp auf
     # "Ablehnen" der ersten Frage darf die zweite nicht beantworten (sonst: ungesehen uebersprungen). Fixture:
@@ -1331,7 +1237,6 @@ if (-not $chatMode) {
     $chatCases += 'hitlC4'; Write-Host ""; Write-Host "  [hitlC4] Chat: Doppel-Tipp im Cron-Dialog beantwortet die Folgefrage nicht"
     try {
         Test-ForceAbort 'hitlC4' $ForceAbortId
-        $cronWf = ($wfList.data | Where-Object { $_.name -eq 'agent.finance.cron_remind_interest' } | Select-Object -First 1).id
         function Set-CronSchedule([string]$Verb, [string]$Value) {
             $a = @('exec', '-e', 'LIFEAGENTS_HITL_CHAT_APPROVAL=true', $Container, 'lifeagents', 'config', $Verb, 'schedule', 'remind_interest')
             if ($Value) { $a += $Value }
@@ -1376,43 +1281,6 @@ if (-not $chatMode) {
         if ($ok) { $passed++; Write-Host "    [PASS]" -ForegroundColor Green } else { $failed++; Write-Host "    [FAIL] hitlC4 ($detail)" -ForegroundColor Red }
     } catch { Register-Abort $_ 'hitlC4' -NoCase }
 
-    # hitlC5/C6: Telegram-Vorpruefung scheitert endgueltig -> kein Knopf (auch kein Link), Gate rot, Sperre frei, Tool endet ohne Write.
-    # Mock-Attrappe liefert url='' -> beide n8n-Aufrufe (getWebhookInfo, setWebhook) sind erreichbar.
-    foreach ($fc in @(@('hitlC5', 'getWebhookInfo'), @('hitlC6', 'setWebhook'))) {
-        $cid = $fc[0]; $method = $fc[1]
-        $chatCases += $cid; Write-Host ""; Write-Host "  [$cid] Chat: $method scheitert -> keine Karte, kein Link, kein Write"
-        try {
-            Test-ForceAbort $cid $ForceAbortId
-            Clear-MockTelegramRequests -Container $Container
-            Clear-HitlPending -Container $Container
-            $mp = if ($state.mock_telegram.port) { $state.mock_telegram.port } else { 8089 }
-            $gBase = Get-MaxExecId -WfId $gateWfId -BridgeUrl $N8nUrl -ApiKey $ApiKey
-            $tBase = Get-MaxExecId -WfId $factsWfId -BridgeUrl $N8nUrl -ApiKey $ApiKey
-            & docker exec $Container sh -c "curl -s 'http://127.0.0.1:$mp/__fail?method=$method'" 2>$null | Out-Null
-            $probs = @()
-            try {
-                Send-HarnessPost 'facts-test' @{ chat_id = '999000111'; context_name = 'family'; scope = 'household'; persons = (ConvertTo-Json -Compress -InputObject @(@{ person_id = 'owner'; hitl_probe = $cid })) } 6
-                $saved = $Timeout; $Timeout = $saved + 30
-                $tool = Wait-NewExec $factsWfId $tBase -Finished
-                $gate = Wait-NewExec $gateWfId $gBase -Finished
-                $Timeout = $saved
-            } finally {
-                & docker exec $Container sh -c "curl -s 'http://127.0.0.1:$mp/__fail?method=$method&off=1'" 2>$null | Out-Null
-            }
-            if (-not $gate -or $gate.status -ne 'error') { $probs += "Gate-Lauf nicht rot (Status $($gate.status))" }
-            $probs += Get-CancelledMessageProblem $tool 'could not be delivered' 'tapped the cancel button|expired'
-            $reqs = @(Get-MockTelegramRequests -Container $Container)
-            $kbs = @($reqs | Where-Object { $_.method -eq 'sendMessage' -and $_.body.reply_markup }); if ($kbs.Count) { $probs += "trotz Fehler Knoepfe gesendet (Chat/Knopf: $(($kbs | ForEach-Object { "$($_.body.chat_id)/$("$(@($_.body.reply_markup.inline_keyboard | ForEach-Object { $_ })[0].callback_data)".Split('|')[0..1] -join '|')" }) -join ', '))" }
-            if (@($reqs | Where-Object { $_.method -eq $method }).Count -lt 3) { $probs += "$method nicht wiederholt" }
-            Start-Sleep -Seconds 3
-            if ($gate) { $open = @(Get-PendingRows ([string]$gate.id) | Where-Object { $_.Split('|')[2] -ne 'true' }); if ($open.Count) { $probs += "Sperre offen: $($open -join ', ')" } }
-            $w = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAc', "SELECT count(*) FROM agent.core_contexts WHERE name = 'family' AND metadata::text LIKE '%$cid%';")
-            if (($w.Output -join '').Trim() -ne '0') { $probs += 'Wert trotz Fehler geschrieben' }
-            $probs = @($probs | Where-Object { $_ })
-            if (-not $probs.Count) { $passed++; Write-Host "    [PASS]" -ForegroundColor Green } else { $failed++; Write-Host "    [FAIL] $cid $($probs -join '; ')" -ForegroundColor Red }
-        } catch { Register-Abort $_ $cid -NoCase }
-    }
-
     $cases += $chatCases
 }
 
@@ -1427,7 +1295,7 @@ Write-Host ""
 Write-Host ("-" * 64)
 Write-AbortedCases
 $color = if ($failed -eq 0) { 'Green' } else { 'Red' }
-$skipNote = if (-not $chatMode) { ', 6 Chat-Faelle (hitlC1-C6) uebersprungen: Link-Modus' } else { '' }
+$skipNote = if (-not $chatMode) { ', Chat-Fall hitlC4 uebersprungen: Link-Modus' } else { '' }
 Write-Host "$passed/$($cases.Count) Faelle bestanden, $failed fehlgeschlagen$skipNote." -ForegroundColor $color
 Write-Host ""
 exit $failed

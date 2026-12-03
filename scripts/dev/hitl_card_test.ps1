@@ -259,6 +259,35 @@ $suite['hk20'] = @('Mitglied vor der Owner-Freigabe: sein Ausgang sagt nur, dass
     if ($caps | Where-Object { $c = $_; $done | Where-Object { $c.Contains($_) } }) { 'Ausgang behauptet, es sei gespeichert' }
     Invoke-Tap $m2 'd'; Get-ReturnProblem $id 'owner_declined' $false
 })
+$suite['hk21'] = @('Weck-Anfrage mit gefaelschter Signatur und ganz ohne -> abgewiesen, Gate wartet, danach gilt der Tipp', {
+    Start-Card 'hk21'; $m = Wait-Card; if (-not $m) { return 'kein Foto' }
+    $id = Get-GateId; if (-not (Wait-Gate $id @('waiting'))) { return 'Gate wartet nicht' }
+    $x = [uri](Invoke-Sql "SELECT resume_url FROM agent.hitl_cards WHERE token = '$(Get-Token $m)';")
+    if ($x.Query -notmatch '[?&]signature=.+[0-9a-f]$') { return "Weck-Adresse ohne Signatur am Ende: $($x.Query.Length) Zeichen" }
+    $forged = $x.Query.Substring(0, $x.Query.Length - 1) + $(if ($x.Query[-1] -eq '0') { '1' } else { '0' })
+    foreach ($w in @(@('gefaelscht', $forged), @('ohne', ''))) {
+        $r = Invoke-WebRequest -Uri "$N8nUrl$($x.AbsolutePath)/owner$($w[1])" -Method Post -Body '{"choice":"a","approved":true}' -ContentType 'application/json' -SkipHttpErrorCheck -TimeoutSec 15
+        if ([int]$r.StatusCode -lt 400) { "Signatur $($w[0]): angenommen ($([int]$r.StatusCode))" }
+        if (-not (Test-Waiting $id)) { return "Signatur $($w[0]): Gate wartet nicht mehr" }
+    }
+    Invoke-Tap $m 'a'; Get-ReturnProblem $id 'approved' $true
+})
+$suite['hk22'] = @('Erfundenes, veraendertes und fremdes Token: ein Token entscheidet nur seine eigene Karte', {
+    $tap = { param($Msg, $Token) $u = "$N8nUrl/hitl-tap?cb=$([uri]::EscapeDataString("hitl:$($Token):a"))&chat=$($Msg.body.chat_id)&msg=$($Msg.result_message_id)"; Invoke-HitlResume -Url $u | Out-Null }
+    Start-Card 'hk22a'; $mA = Wait-Card; if (-not $mA) { return 'keine Karte A' }
+    $idA = Get-GateId
+    Start-Card 'hk22b'; $mB = Wait-Card; if (-not $mB) { return 'keine Karte B' }
+    $idB = Get-GateId; $tB = Get-Token $mB; if ($idA -eq $idB) { return 'zwei Karten, ein Gate' }
+    $open = { Invoke-Sql "SELECT string_agg(status || ':' || COALESCE(choice, '-'), ' ' ORDER BY execution_id::bigint) FROM agent.hitl_cards WHERE execution_id IN ('$idA', '$idB');" }
+    & $tap $mB ('f' * 32); & $tap $mB ($tB.Substring(0, 31) + $(if ($tB[-1] -eq '0') { '1' } else { '0' }))
+    if (-not (Test-Waiting $idA) -or -not (Test-Waiting $idB)) { return 'erfundenes oder veraendertes Token hat entschieden' }
+    if ((& $open) -ne 'open:- open:-') { return "Karten nicht unberuehrt: $(& $open)" }
+    & $tap $mB (Get-Token $mA); Get-ReturnProblem $idA 'approved' $true   # Tipp an Nachricht B mit Token A: nur A
+    if (-not (Test-Waiting $idB)) { return 'Token der Karte A hat Karte B entschieden' }
+    & $tap $mB (Get-Token $mA); Get-ToastProblem 'core.hitl.tap_done'
+    if (-not (Test-Waiting $idB)) { return 'verbrauchtes Token der Karte A hat Karte B entschieden' }
+    Invoke-Tap $mB 'd'; Get-ReturnProblem $idB 'declined' $false
+})
 
 Write-Host ''
 Write-Host "HITL-Karten als Bild (echter Tipp-Weg ueber den Orchestrator, Mock-Telegram) -- $($suite.Count) Faelle"

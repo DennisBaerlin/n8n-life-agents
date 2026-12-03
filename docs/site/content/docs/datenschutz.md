@@ -37,13 +37,14 @@ Jede Änderung an deinen Daten — eine neue Buchung, ein geändertes Konto, ein
 
 ```
 Erika: Bitte lösch das Konto "Tagesgeld".
-Bot:   Konto löschen – bitte prüfen:
+Bot:   (Bild) Konto löschen
        • Konto: Tagesgeld
-       [Bestätigen] [Abbrechen]
-(Erika bestätigt → geht zusätzlich an den Owner zur Freigabe)
+       [🗑️ Löschen] [↩️ Behalten]
+       [Als Text zeigen]
+(Erika tippt auf „Löschen“ → der Owner muss zusätzlich zustimmen)
 ```
 
-Wichtig: Eine einfache Textantwort erreicht eine wartende Bestätigung **nicht** — erst abbrechen, dann neu und klarer formulieren (mehr dazu auf [Chatten & Bestätigen](chatten-bestaetigen.html)).
+Wichtig: Eine einfache Textantwort entscheidet eine wartende Karte **nicht**. Willst du etwas ändern, tippe auf „Anpassen“ (beim Löschen auf „Behalten“) und schreib dann, was anders sein soll (mehr dazu auf [Chatten & Bestätigen](chatten-bestaetigen.html)).
 
 ## Wer darf welche Knöpfe drücken?
 

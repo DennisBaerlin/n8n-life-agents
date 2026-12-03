@@ -67,7 +67,7 @@ LEFT JOIN agent.advisor_plans a ON a.domain = p.dom AND a.person_id IS NOT DISTI
     # Strukturiertes Summary (Textkatalog): Versionen aus der DB (nie vom LLM gerechnet), Satz-Vorlagen je Fall.
     $R = "`$('Read plan state').item.json"
     # -RepeatKey: gleich bleibt der Plan der Domain (nach Abbrechen keine zweite Karte im selben Lauf).
-    $summary = New-HitlSummary -Pos @(1100, 0) -Title 'core.hitl.publish_plan' -LinesExpr $wg.CardLinesExpr `
+    $summary = New-HitlSummary -Kind change -Pos @(1100, 0) -Title 'core.hitl.publish_plan' -LinesExpr $wg.CardLinesExpr `
         -RepeatKey "String(`$('Start').item.json.domain || '')" -Lines @(
         (New-HitlLine 'core.label.version' "($R.active_version != null ? 'core.tpl.plan_version_replaces' : 'core.tpl.plan_version_first')" `
             -Kind tpl -Params @{ draft = "$R.draft_version"; active = "$R.active_version" })

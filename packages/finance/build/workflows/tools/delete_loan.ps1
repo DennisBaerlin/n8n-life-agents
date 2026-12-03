@@ -23,7 +23,7 @@ function Build-DeleteLoan {
     # Betraege in EUR-Konvention.
     $S = "`$('Start').item.json"
     $L = "`$('Read Loan').item.json"
-    $summary = New-HitlSummary -Pos @(1100, 0) -Title 'finance.hitl.delete_loan' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind delete -Pos @(1100, 0) -Title 'finance.hitl.delete_loan' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.loan'                   "$S.loan_name")
         (New-HitlLine 'finance.label.lender'                 "$L.lender")
         (New-HitlLine 'core.label.status'                    "$L.loan_status" -Kind enum -Enum 'finance.enum.status')

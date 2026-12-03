@@ -32,7 +32,7 @@ function Build-EstateSetContact {
             address      = '$(''Start'').item.json.address'
             notes        = '$(''Start'').item.json.notes'
         })
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'estate.hitl.set_contact' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind change -Pos @(1320, 0) -Title 'estate.hitl.set_contact' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'estate.label.contact'      "$S.name")
         (New-HitlLine 'estate.label.new_name'     "$S.new_name" -If "$S.new_name")
         (New-HitlLine 'estate.label.new_role'     "$S.new_role" -Kind enum -Enum 'estate.enum.contact_role' -If "$S.new_role")

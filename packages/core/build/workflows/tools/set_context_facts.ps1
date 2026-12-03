@@ -86,7 +86,7 @@ function New-ContextFactsToolGraph {
     $factsSource = "const R = parse(`$('Resolve dates').item.json.facts_resolved, {});`n  const facts = (R && typeof R === 'object' && !Array.isArray(R)) ? R : {};`n  const persons = Array.isArray(facts.persons) ? facts.persons : [];`n  const hh = (facts.household && typeof facts.household === 'object') ? facts.household : {};"
     $linesExpr = $linesExpr.Replace('__FACTS_SOURCE__', $factsSource)
     $linesExpr = $linesExpr.Replace('__CTX_PREFIX__', $ctxPrefix).Replace('__FACTS_PKG__', $FactsDisplayJson).Trim()
-    $summary = New-HitlSummary -Pos @(220, 0) -Title 'core.hitl.set_context_facts' `
+    $summary = New-HitlSummary -Kind change -Pos @(220, 0) -Title 'core.hitl.set_context_facts' `
         -TitleParams @{ context = "{ kind: 'key', value: $($ctxPrefix.Replace('__FACTS_PKG__', $FactsDisplayJson)) + 'title', fallback: String(`$('Start').item.json.context_name || '?') }" } `
         -LinesExpr $linesExpr
 

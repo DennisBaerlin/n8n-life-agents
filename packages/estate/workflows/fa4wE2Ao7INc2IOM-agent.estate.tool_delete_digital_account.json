@@ -243,7 +243,7 @@
             {
               "id": "ee84e89d-e73c-58b1-a196-3cf90dc56257",
               "name": "summary",
-              "value": "={{ ({ title: 'estate.hitl.delete_digital_account', lines: [ { label: 'estate.label.provider', kind: 'text', value: ($('Start').item.json.provider) }, (($('Start').item.json.username) ? { label: 'estate.label.username', kind: 'text', value: ($('Start').item.json.username) } : null), { kind: 'note', value: 'estate.note.entry_deleted' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'estate.hitl.delete_digital_account', card_kind: 'delete', lines: [ { label: 'estate.label.provider', kind: 'text', value: ($('Start').item.json.provider) }, (($('Start').item.json.username) ? { label: 'estate.label.username', kind: 'text', value: ($('Start').item.json.username) } : null), { kind: 'note', value: 'estate.note.entry_deleted' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

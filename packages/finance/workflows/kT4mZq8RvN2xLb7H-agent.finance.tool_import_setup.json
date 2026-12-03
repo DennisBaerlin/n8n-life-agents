@@ -537,7 +537,7 @@
             {
               "id": "aaa805af-8c9c-50f7-8617-535b94507421",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.setup_reanchor', title_params: { account: ($('Peek next').first().json.r.account_label) }, lines: [  ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.setup_reanchor', title_params: { account: ($('Peek next').first().json.r.account_label) }, card_kind: 'change', lines: [  ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

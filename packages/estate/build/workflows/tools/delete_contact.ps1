@@ -25,7 +25,7 @@ function Build-EstateDeleteContact {
             name    = '$(''Start'').item.json.name'
             role    = '$(''Start'').item.json.role'
         })
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'estate.hitl.delete_contact' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind delete -Pos @(1320, 0) -Title 'estate.hitl.delete_contact' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'estate.label.contact' "$S.name")
         (New-HitlLine 'estate.label.role'    "$S.role" -Kind enum -Enum 'estate.enum.contact_role' -If "$S.role")
         (New-HitlNote -Key 'estate.note.entry_deleted')

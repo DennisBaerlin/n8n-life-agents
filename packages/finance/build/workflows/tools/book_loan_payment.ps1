@@ -58,7 +58,7 @@ function Build-BookLoanPayment {
     $S = "`$('Start').item.json"
     $L = "`$('Read Loan Overview').item.json"
     $I = "`$('Preview Loan Payment').item.json"
-    $summary = New-HitlSummary -Pos @(1980, 0) -Title 'finance.hitl.book_loan_payment' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind book -Pos @(1980, 0) -Title 'finance.hitl.book_loan_payment' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.loan'                  "$L.name")
         (New-HitlLine 'finance.label.remaining_debt_current' "$I.remaining_debt" -Kind money -Currency "$L.currency")
         (New-HitlLine 'finance.label.rate_total'            "$I.payment_amount" -Kind money -Currency "$L.currency" -IsDefault "!$S.payment_amount")

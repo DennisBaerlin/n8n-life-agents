@@ -44,7 +44,7 @@ function Build-BookSavingsGoalTransfer {
     $E = "`$('Dry run').item.json.r.effective"
     $D = "`$('Dry run').item.json.r"
     $re = "($S.direction === 'reassign')"
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'finance.hitl.book_savings_goal_transfer' -LinesExpr $wg.CardLinesExpr -ApproveKeyExpr $wg.ApproveKeyExpr -Lines @(
+    $summary = New-HitlSummary -Kind book -Pos @(1320, 0) -Title 'finance.hitl.book_savings_goal_transfer' -LinesExpr $wg.CardLinesExpr -ApproveKeyExpr $wg.ApproveKeyExpr -Lines @(
         (New-HitlLine 'finance.label.savings_goal'          "$S.savings_goal_name")
         (New-HitlLine 'finance.label.kind'                  "$S.direction" -Kind enum -Enum 'finance.enum.savings_move')
         (New-HitlLine 'core.label.amount'                   "($D.amount || $S.amount)" -Kind money -Currency "$E.from_currency")

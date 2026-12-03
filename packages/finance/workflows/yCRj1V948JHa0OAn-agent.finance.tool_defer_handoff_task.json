@@ -159,7 +159,7 @@
             {
               "id": "673117cd-b690-5f5d-ad03-807371b6f656",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.defer_handoff_task', lines: [ { label: 'finance.label.handoff_blocked', kind: 'key', value: (('finance.handoff.blocked.' + String($('Dry run').item.json.r.blocked_code || ''))) } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.defer_handoff_task', card_kind: 'change', lines: [ { label: 'finance.label.handoff_blocked', kind: 'key', value: (('finance.handoff.blocked.' + String($('Dry run').item.json.r.blocked_code || ''))) } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

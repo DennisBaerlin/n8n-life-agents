@@ -241,7 +241,7 @@
             {
               "id": "ec9d6f0b-befd-5036-b030-fb208a323e80",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.delete_real_estate', lines: [ { label: 'finance.label.real_estate', kind: 'text', value: ($('Start').item.json.real_estate_name) }, { label: 'finance.label.value', kind: 'money', value: (($('Read Property').item.json.current_value || null)), currency: ('EUR') }, { label: 'finance.label.owner', kind: 'tpl', value: (($('Read Property').item.json.owner ? 'finance.tpl.plain' : 'finance.value.household')), params: { value: ($('Read Property').item.json.owner) } }, { label: 'core.label.status', kind: 'enum', value: ($('Read Property').item.json.re_status), enum: 'finance.enum.status' }, { kind: 'note', value: 'finance.note.delete_re_hard' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.delete_real_estate', card_kind: 'delete', lines: [ { label: 'finance.label.real_estate', kind: 'text', value: ($('Start').item.json.real_estate_name) }, { label: 'finance.label.value', kind: 'money', value: (($('Read Property').item.json.current_value || null)), currency: ('EUR') }, { label: 'finance.label.owner', kind: 'tpl', value: (($('Read Property').item.json.owner ? 'finance.tpl.plain' : 'finance.value.household')), params: { value: ($('Read Property').item.json.owner) } }, { label: 'core.label.status', kind: 'enum', value: ($('Read Property').item.json.re_status), enum: 'finance.enum.status' }, { kind: 'note', value: 'finance.note.delete_re_hard' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

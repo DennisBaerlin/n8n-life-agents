@@ -54,7 +54,7 @@ function Build-EstateCreateCase {
     $phaseKeys = "['immediate','first_week','first_month','later']"
     $phaseHas = "$phaseKeys.some(k => ($P.phase_counts || {})[k])"
     $phaseList = "{ kind: 'list', value: $phaseKeys.filter(k => ($P.phase_counts || {})[k]).map(k => ({ kind: 'tpl', value: 'estate.tpl.phase_count', params: { phase: { kind: 'enum', value: k, enum: 'estate.enum.case_phase' }, n: $P.phase_counts[k] } })) }"
-    $summary = New-HitlSummary -Pos @(1100, 0) -Title 'estate.hitl.create_case' -Lines @(
+    $summary = New-HitlSummary -Kind create -Pos @(1100, 0) -Title 'estate.hitl.create_case' -Lines @(
         (New-HitlLine 'estate.label.case_type'       "$P.case_type" -Kind enum -Enum 'estate.enum.case_type')
         (New-HitlLine 'estate.label.affected_person' "(`$('Resolve Subject').item.json.full_name || `$('Start').item.json.subject_person)")
         (New-HitlLine 'estate.label.event_date'      "$P.event_date" -Kind date)

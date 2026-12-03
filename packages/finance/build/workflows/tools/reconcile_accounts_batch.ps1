@@ -38,7 +38,7 @@ function Build-ReconcileAccountsBatch {
         -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'count')::int AS count, r->'results' AS results" `
         -Params ([ordered]@{ accounts = (Get-GuardedJsonExpr 'JSON.parse($(''Start'').item.json.accounts)') })
 
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'finance.hitl.reconcile_accounts_batch' -LinesExpr "$linesExpr.concat($($wg.CardLinesExpr))"
+    $summary = New-HitlSummary -Kind book -Pos @(1320, 0) -Title 'finance.hitl.reconcile_accounts_batch' -LinesExpr "$linesExpr.concat($($wg.CardLinesExpr))"
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })

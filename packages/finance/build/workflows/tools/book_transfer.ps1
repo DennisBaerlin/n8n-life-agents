@@ -46,7 +46,7 @@ function Build-BookTransfer {
     # Jedes Bein in der Waehrung seines Kontos (die Resolve-Nodes lesen
     # accounts.currency mit); to_amount nur bei Fremdwaehrung.
     $S = "`$('Start').item.json"
-    $summary = New-HitlSummary -Pos @(1760, 0) -Title 'finance.hitl.book_transfer' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind book -Pos @(1760, 0) -Title 'finance.hitl.book_transfer' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.from'                "`$('Resolve From').item.json.label")
         (New-HitlLine 'finance.label.to'                  "`$('Resolve To').item.json.label")
         (New-HitlLine 'finance.label.amount_from'         "$S.amount" -Kind money -Currency "`$('Resolve From').item.json.currency")

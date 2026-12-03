@@ -27,7 +27,7 @@ function Build-EstateCancelCase {
         -WriteName 'Cancel case (atomic)' `
         -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'case_id')::bigint AS case_id" `
         -Params ([ordered]@{ chat_id = '$(''Start'').item.json.chat_id'; case_id = '$(''Start'').item.json.case_id' })
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'estate.hitl.cancel_case' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind end -Pos @(1320, 0) -Title 'estate.hitl.cancel_case' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'estate.label.case_no'         "$S.case_id")
         (New-HitlLine 'estate.label.case_type'       "$R.case_type" -Kind enum -Enum 'estate.enum.case_type')
         (New-HitlLine 'estate.label.affected_person' "$R.subject")

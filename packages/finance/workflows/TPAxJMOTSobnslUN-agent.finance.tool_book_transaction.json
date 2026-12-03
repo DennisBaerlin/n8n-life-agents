@@ -458,7 +458,7 @@
             {
               "id": "7650d494-022d-5a14-9665-e6c76b315861",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.book_transaction', lines: [ { label: 'finance.label.account', kind: 'text', value: ($('Resolve Account').item.json.label) }, { label: 'finance.label.direction', kind: 'enum', value: ($('Start').item.json.direction), enum: 'finance.enum.direction' }, { label: 'core.label.amount', kind: 'money', value: ($('Start').item.json.amount), currency: ($('Resolve Account').item.json.currency) }, { label: 'finance.label.purpose', kind: 'text', value: ($('Start').item.json.description) }, { label: 'core.label.date', kind: 'date', value: ($('Dry run').item.json.r.effective.transaction_date) } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.book_transaction', card_kind: 'book', lines: [ { label: 'finance.label.account', kind: 'text', value: ($('Resolve Account').item.json.label) }, { label: 'finance.label.direction', kind: 'enum', value: ($('Start').item.json.direction), enum: 'finance.enum.direction' }, { label: 'core.label.amount', kind: 'money', value: ($('Start').item.json.amount), currency: ($('Resolve Account').item.json.currency) }, { label: 'finance.label.purpose', kind: 'text', value: ($('Start').item.json.description) }, { label: 'core.label.date', kind: 'date', value: ($('Dry run').item.json.r.effective.transaction_date) } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

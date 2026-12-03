@@ -354,7 +354,7 @@
             {
               "id": "2d86188f-b4bc-5e95-8a92-e17f0a97dae8",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.cancel_handoff_task_done_elsewhere', lines: [  ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.cancel_handoff_task_done_elsewhere', card_kind: 'end', lines: [  ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]
@@ -377,7 +377,7 @@
             {
               "id": "dd1120bf-5d67-540f-b56e-f6d401d57027",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.cancel_handoff_task_dropped', lines: [  ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.cancel_handoff_task_dropped', card_kind: 'end', lines: [  ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

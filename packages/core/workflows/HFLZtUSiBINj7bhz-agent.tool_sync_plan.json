@@ -206,7 +206,7 @@
             {
               "id": "cc3f7e11-de70-5a23-a118-4cd2150e083c",
               "name": "summary",
-              "value": "={{ ({ title: 'core.hitl.sync_plan', repeat_key: (String($('Start').item.json.domain || '')), lines: [  ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'core.hitl.sync_plan', card_kind: 'change', repeat_key: (String($('Start').item.json.domain || '')), lines: [  ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

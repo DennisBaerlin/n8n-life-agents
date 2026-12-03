@@ -533,7 +533,7 @@
             {
               "id": "aa2492c9-990e-550d-8ba7-f2dad5999002",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.reconcile_bank_statement', title_params: { account: ($('Prepare statement').item.json.r.account_label) }, lines: [  ].concat(($('Prepare statement').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.reconcile_bank_statement', title_params: { account: ($('Prepare statement').item.json.r.account_label) }, card_kind: 'book', lines: [  ].concat(($('Prepare statement').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

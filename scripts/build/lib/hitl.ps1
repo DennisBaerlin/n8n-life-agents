@@ -183,14 +183,21 @@ function New-HitlNote {
     $o
 }
 # New-HitlSummary — der Set-Knoten 'Build Approval Summary' mit summary als Objekt (statt deutschem String).
+#   -Kind create|change|book|delete|end = Art der Karte (Pflicht, kein Standard: ein geratener zeigte falsche Knoepfe); -KindExpr = JS-
+#   Ausdruck, wenn der Probelauf die Art entscheidet (close_* mit Loesch-Variante), dieselbe Bedingung wie der Titel.
 #   -Lines = Ergebnisse von New-HitlLine/New-HitlNote; -LinesExpr = JS-Ausdruck, der ein Array solcher Objekte
 #   liefert (dynamische Listen, z. B. je Person); -TitleParams = Platzhalter des Titels.
 #   -RepeatKey = JS-Ausdruck, Schluessel der Wiederhol-Sperre des Gates: nur fuer Tools, deren Text das Modell je Aufruf neu
 #   formuliert (sonst gilt der Hash des ganzen Summary); gleicher Schluessel = dieselbe Karte, auch bei anderem Text. -TitleKeyExpr = JS-Ausdruck, der den Titel-Key je Aufruf waehlt.
 function New-HitlSummary {
     param([string]$Name = 'Build Approval Summary', [int[]]$Pos, [Parameter(Mandatory)][string]$Title,
+          [ValidateSet('', 'create', 'change', 'book', 'delete', 'end')][string]$Kind = '', [string]$KindExpr,
           [hashtable]$TitleParams, [string[]]$Lines = @(), [string]$LinesExpr, [string]$RepeatKey, [string]$ApproveKeyExpr, [string]$TitleKeyExpr)
     Assert-HitlKey $Title "New-HitlSummary '$Title'"
+    if ([bool]$Kind -eq [bool]$KindExpr) { throw "New-HitlSummary '$Title': genau eins von -Kind und -KindExpr angeben (Art der Karte bestimmt Knoepfe und Ausgang)" }
+    $kindLits = [regex]::Matches($KindExpr, "'(create|change|book|delete|end)'")
+    if ($KindExpr -and $kindLits.Count -lt 2) { throw "New-HitlSummary '$Title': -KindExpr waehlt zwischen mindestens zwei Arten, sonst -Kind" }
+    $ck = if ($KindExpr) { "($KindExpr)" } else { "'$Kind'" }
     Assert-HitlTplParams "'$Title'" $TitleParams "New-HitlSummary '$Title'"
     $tp =if ($TitleParams -and $TitleParams.Count) { ', title_params: { ' + ((($TitleParams.Keys | Sort-Object) | ForEach-Object { "${_}: (" + $TitleParams[$_] + ')' }) -join ', ') + ' }' } else { '' }
     $arr = '[ ' + ($Lines -join ', ') + ' ]'
@@ -198,7 +205,7 @@ function New-HitlSummary {
     $rk = if ($RepeatKey) { ", repeat_key: ($RepeatKey)" } else { '' }
     # eigener Knopf-Text: Key-Ausdruck aus dem Probelauf (New-FnWriteGate ApproveKeyExpr); leer = Standard
     $ak = if ($ApproveKeyExpr) { Assert-HitlExprKeys $ApproveKeyExpr "New-HitlSummary '$Title'"; ", approve_key: ($ApproveKeyExpr)" } else { '' }
-    $titleJs = if ($TitleKeyExpr) { Assert-HitlExprKeys $TitleKeyExpr "New-HitlSummary '$Title'"; "($TitleKeyExpr)" } else { "'$Title'" }; $inner = "{ title: $titleJs$tp$rk$ak, lines: $arr.filter(Boolean) }"
+    $titleJs = if ($TitleKeyExpr) { Assert-HitlExprKeys $TitleKeyExpr "New-HitlSummary '$Title'"; "($TitleKeyExpr)" } else { "'$Title'" }; $inner = "{ title: $titleJs$tp, card_kind: $ck$rk$ak, lines: $arr.filter(Boolean) }"
     if ($inner -match '\}\}') { throw "New-HitlSummary '$Title': '}}' im Ausdruck (n8n beendet die Expression) — Leerzeichen setzen" }
     Build-Set $Name $Pos @( ,@('summary', "={{ ($inner) }}", 'object') )
 }

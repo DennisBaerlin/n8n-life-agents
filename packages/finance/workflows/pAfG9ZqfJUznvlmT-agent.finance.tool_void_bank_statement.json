@@ -240,7 +240,7 @@
             {
               "id": "dc3898b2-625f-54a4-b86c-995460453c21",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.void_bank_statement', lines: [ { label: 'finance.label.account', kind: 'text', value: ($('Read statement').item.json.account_label) }, { label: 'finance.label.statement_period', kind: 'tpl', value: ('finance.tpl.statement_period'), params: { from: ({ kind: 'date', value: ($('Read statement').item.json.period_start) }), to: ({ kind: 'date', value: ($('Read statement').item.json.period_end) }) } }, { label: 'finance.label.statement_bookings_removed', kind: 'number', value: ($('Read statement').item.json.bookings), digits: 0 }, { kind: 'note', value: 'finance.note.statement_void' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.void_bank_statement', card_kind: 'delete', lines: [ { label: 'finance.label.account', kind: 'text', value: ($('Read statement').item.json.account_label) }, { label: 'finance.label.statement_period', kind: 'tpl', value: ('finance.tpl.statement_period'), params: { from: ({ kind: 'date', value: ($('Read statement').item.json.period_start) }), to: ({ kind: 'date', value: ($('Read statement').item.json.period_end) }) } }, { label: 'finance.label.statement_bookings_removed', kind: 'number', value: ($('Read statement').item.json.bookings), digits: 0 }, { kind: 'note', value: 'finance.note.statement_void' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

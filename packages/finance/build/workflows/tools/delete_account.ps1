@@ -25,7 +25,7 @@ function Build-DeleteAccount {
     # der Hinweis ist fest, ein eigener Referenz-Zaehler im Workflow waere eine zweite Adresse neben fn_delete_account.
     $S = "`$('Start').item.json"
     $A = "`$('Read Account').item.json"
-    $summary = New-HitlSummary -Pos @(1100, 0) -Title 'finance.hitl.delete_account' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind delete -Pos @(1100, 0) -Title 'finance.hitl.delete_account' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.account' "$A.label")
         (New-HitlLine 'core.label.type'       "$A.account_type" -Kind enum -Enum 'finance.enum.account_type')
         (New-HitlLine 'finance.label.bank'    "$A.bank")

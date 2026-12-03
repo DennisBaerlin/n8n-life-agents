@@ -74,7 +74,7 @@ function Build-SetPension {
     # Beitrag: alter und neuer Wert, Monatswert und erster Termin kommen aus dem Probelauf (r.*), nie aus der Eingabe;
     # ohne Aenderung (gleicher Beitrag) liefert er nichts und die Zeilen entfallen.
     $D = "`$('Dry run').item.json.r"
-    $summary = New-HitlSummary -Pos @(1540, 0) -Title 'finance.hitl.set_pension' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind change -Pos @(1540, 0) -Title 'finance.hitl.set_pension' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.provision'     "$S.pension_name")
         (New-HitlLine 'finance.label.new_name'      "$S.new_name" -If "$S.new_name")
         (New-HitlLine 'finance.label.rate_per_debit' "'finance.tpl.change'" -Kind tpl -If "$D.previous_contribution_amount" -Params @{

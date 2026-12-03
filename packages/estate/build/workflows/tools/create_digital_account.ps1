@@ -46,7 +46,7 @@ function Build-EstateCreateDigitalAccount {
             seed_backup_location  = '$(''Start'').item.json.seed_backup_location'
             notes                 = '$(''Start'').item.json.notes'
         })
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'estate.hitl.create_digital_account' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind create -Pos @(1320, 0) -Title 'estate.hitl.create_digital_account' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'estate.label.provider'        "$S.provider")
         (New-HitlLine 'estate.label.category'        "$S.category" -Kind enum -Enum 'estate.enum.digital_category')
         (New-HitlLine 'estate.label.username'        "$S.username" -OmitEmpty)

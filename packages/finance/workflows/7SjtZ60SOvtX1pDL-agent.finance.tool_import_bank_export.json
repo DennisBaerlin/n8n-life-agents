@@ -458,7 +458,7 @@
             {
               "id": "5640d22e-4ca8-54ab-b9fe-e367b001e654",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.replace_takeover_lots', title_params: { account: ($('Preview lots').first().json.r.account_label) }, lines: [  ].concat(($('Preview lots').first().json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.replace_takeover_lots', title_params: { account: ($('Preview lots').first().json.r.account_label) }, card_kind: 'book', lines: [  ].concat(($('Preview lots').first().json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]
@@ -840,7 +840,7 @@
             {
               "id": "3fc6a0b8-c801-5176-8b92-21e8707e82d1",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.import_bank_export', title_params: { account: ($('Prepare statement').item.json.r.account_label) }, lines: [  ].concat(($('Prepare statement').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.import_bank_export', title_params: { account: ($('Prepare statement').item.json.r.account_label) }, card_kind: 'book', lines: [  ].concat(($('Prepare statement').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

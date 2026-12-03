@@ -59,7 +59,7 @@ function Build-SetLoan {
     $P = "`$('Resolve Person').item.json"
     $D = "`$('Dry run').item.json.r"
     $dom = Get-FinanceDomTpl "$S.schedule_day_of_month"
-    $summary = New-HitlSummary -Pos @(1540, 0) -Title 'finance.hitl.set_loan' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind change -Pos @(1540, 0) -Title 'finance.hitl.set_loan' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.loan'            "$S.loan_name")
         (New-HitlLine 'finance.label.new_name'        "$S.new_name" -If "$S.new_name")
         (New-HitlLine 'finance.label.borrower_person' "($P.full_name || $S.borrower_person)" -If "$S.borrower_person")

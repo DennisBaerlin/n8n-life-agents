@@ -39,7 +39,7 @@ function Build-SellRealEstate {
     # Eigentuemer-Fallback kommt aus dem Katalog (SQL liefert NULL).
     $S = "`$('Start').item.json"
     $R = "`$('Read Property').item.json"
-    $summary = New-HitlSummary -Pos @(1540, 0) -Title 'finance.hitl.sell_real_estate' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind book -Pos @(1540, 0) -Title 'finance.hitl.sell_real_estate' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.real_estate'   "$S.real_estate_name")
         (New-HitlLine 'finance.label.owner'         "($R.owner ? 'finance.tpl.plain' : 'finance.value.household')" -Kind tpl -Params @{ value = "$R.owner" })
         (New-HitlLine 'finance.label.previous_value' "($R.current_value || null)" -Kind money -EurByModel)

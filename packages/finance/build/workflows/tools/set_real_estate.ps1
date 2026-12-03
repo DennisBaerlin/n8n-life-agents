@@ -51,7 +51,7 @@ function Build-SetRealEstate {
     $S = "`$('Start').item.json"
     $R = "`$('Read Current').item.json"
     $P = "`$('Resolve Person').item.json"
-    $summary = New-HitlSummary -Pos @(1540, 0) -Title 'finance.hitl.set_real_estate' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind change -Pos @(1540, 0) -Title 'finance.hitl.set_real_estate' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.object'         "$S.real_estate_name")
         (New-HitlLine 'finance.label.new_name'       "$S.new_name" -If "$S.new_name")
         (New-HitlLine 'finance.label.value'          "'finance.tpl.change'" -Kind tpl -If "$S.current_value" -Params @{

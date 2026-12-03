@@ -43,7 +43,7 @@ function Build-BookRecurringOccurrence {
     # Abweichungs-Warnung ab 5 %. plan_amount ist vorzeichenbehaftet -> abs(). Betraege in der Konto-Waehrung (Find occurrence).
     $S = "`$('Start').item.json"
     $O = "`$('Find occurrence').item.json"
-    $summary = New-HitlSummary -Pos @(1760, 0) -Title 'finance.hitl.book_recurring_occurrence' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind book -Pos @(1760, 0) -Title 'finance.hitl.book_recurring_occurrence' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.item'          "$O.name")
         (New-HitlLine 'finance.label.account'       "$O.account_label")
         (New-HitlLine 'finance.label.due_on'        "$O.due_date" -Kind date)

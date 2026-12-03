@@ -26,7 +26,7 @@ function Build-EstateDeleteSpecialAsset {
             description = '$(''Start'').item.json.description'
             asset_type  = '$(''Start'').item.json.asset_type'
         })
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'estate.hitl.delete_special_asset' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind delete -Pos @(1320, 0) -Title 'estate.hitl.delete_special_asset' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'core.label.description' "$S.description")
         (New-HitlLine 'core.label.type'        "$S.asset_type" -Kind enum -Enum 'estate.enum.asset_type' -If "$S.asset_type")
         (New-HitlNote -Key 'estate.note.special_asset_deleted')

@@ -24,7 +24,7 @@ function Build-EstateSetSystemProfile {
             restore_hint        = '$(''Start'').item.json.restore_hint'
             notes               = '$(''Start'').item.json.notes'
         })
-    $summary = New-HitlSummary -Pos @(1100, 0) -Title 'estate.hitl.set_system_profile' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind change -Pos @(1100, 0) -Title 'estate.hitl.set_system_profile' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'estate.label.system_location'   "$S.system_location" -If "$S.system_location")
         (New-HitlLine 'estate.label.admin_access'      "$S.admin_access" -If "$S.admin_access")
         (New-HitlLine 'estate.label.backup_key_location' "$S.backup_key_location" -If "$S.backup_key_location")

@@ -302,7 +302,7 @@
             {
               "id": "df7abb77-94bf-5d07-b8c3-f957e1ef4326",
               "name": "summary",
-              "value": "={{ ({ title: 'estate.hitl.cancel_case', lines: [ { label: 'estate.label.case_no', kind: 'text', value: ($('Start').item.json.case_id) }, { label: 'estate.label.case_type', kind: 'enum', value: ($('Read case').item.json.case_type), enum: 'estate.enum.case_type' }, { label: 'estate.label.affected_person', kind: 'text', value: ($('Read case').item.json.subject) }, { label: 'estate.label.event_date', kind: 'date', value: ($('Read case').item.json.event_date) }, { kind: 'note', value: 'estate.note.cancel_case_history' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'estate.hitl.cancel_case', card_kind: 'end', lines: [ { label: 'estate.label.case_no', kind: 'text', value: ($('Start').item.json.case_id) }, { label: 'estate.label.case_type', kind: 'enum', value: ($('Read case').item.json.case_type), enum: 'estate.enum.case_type' }, { label: 'estate.label.affected_person', kind: 'text', value: ($('Read case').item.json.subject) }, { label: 'estate.label.event_date', kind: 'date', value: ($('Read case').item.json.event_date) }, { kind: 'note', value: 'estate.note.cancel_case_history' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

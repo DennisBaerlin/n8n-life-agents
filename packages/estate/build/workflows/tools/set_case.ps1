@@ -33,7 +33,7 @@ function Build-EstateSetCase {
         -WriteName 'Set case (atomic)' `
         -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'case_id')::bigint AS case_id, (r->>'total_open')::int AS total_open, r->>'case_status' AS case_status" `
         -Params $setParams
-    $summary = New-HitlSummary -Pos @(880, 0) -Title 'estate.hitl.set_case' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind change -Pos @(880, 0) -Title 'estate.hitl.set_case' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'estate.label.case_no'            "$S.case_id")
         (New-HitlLine 'estate.label.new_knowledge_date' "$D.effective && $D.effective.knowledge_date" -Kind date -If "$S.knowledge_date")
         (New-HitlLine 'estate.label.new_knowledge_date' "'estate.value.unchanged'" -Kind key -If "!$S.knowledge_date")

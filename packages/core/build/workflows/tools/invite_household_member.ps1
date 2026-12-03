@@ -26,7 +26,7 @@ function Build-InviteHouseholdMember {
 
     # Strukturiertes Summary (Textkatalog): Person, Rolle als freundlicher Begriff (core.enum.role), Hinweis zum Link.
     $C = "`$('Check invite').item.json"
-    $summary = New-HitlSummary -Pos @(660, 0) -Title 'core.hitl.invite_household_member' -Lines @(
+    $summary = New-HitlSummary -Kind create -Pos @(660, 0) -Title 'core.hitl.invite_household_member' -Lines @(
         (New-HitlLine 'core.label.person' "$C.full_name")
         (New-HitlLine 'core.label.role'   "$C.role" -Kind enum -Enum 'core.enum.role')
         (New-HitlNote -Key 'core.note.invite_link')

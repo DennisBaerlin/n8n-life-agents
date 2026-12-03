@@ -34,7 +34,7 @@ function Build-DeleteMonitorTrigger {
             label  = '$(''Start'').item.json.label'
         })
 
-    $summary = New-HitlSummary -Pos @(1160, 0) -Title 'core.hitl.delete_monitor_trigger' -Lines @(
+    $summary = New-HitlSummary -Kind delete -Pos @(1160, 0) -Title 'core.hitl.delete_monitor_trigger' -Lines @(
         (New-HitlLine 'core.label.label'  "`$('Start').item.json.label")
         (New-HitlLine 'core.label.domain' "`$('Resolve domain').item.json.domain")
         (New-HitlLine 'core.label.type' "'core.tpl.type_with_status'" -Kind tpl -Params @{

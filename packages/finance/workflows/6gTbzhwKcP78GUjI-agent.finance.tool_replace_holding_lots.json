@@ -162,7 +162,7 @@
             {
               "id": "3224d42a-2895-576c-9d87-3977d367f484",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.replace_holding_lots', lines: [  ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.replace_holding_lots', card_kind: 'change', lines: [  ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

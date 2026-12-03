@@ -46,7 +46,7 @@ function Build-BookDividend {
     # --- HITL approval gate (before the write) ---
     # Betrag in der Verrechnungskonto-Waehrung (Get Settlement Account).
     $S = "`$('Start').item.json"
-    $summary = New-HitlSummary -Pos @(1980, 0) -Title 'finance.hitl.book_dividend' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind book -Pos @(1980, 0) -Title 'finance.hitl.book_dividend' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.security'            "($S.isin || $S.symbol)")
         (New-HitlLine 'finance.label.depot'               "`$('Resolve Depot').item.json.label")
         (New-HitlLine 'finance.label.amount_net_of_tax'   "$S.amount" -Kind money -Currency "`$('Get Settlement Account').item.json.settlement_currency")

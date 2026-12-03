@@ -45,7 +45,7 @@ function Build-BookInterest {
     # Gebuchter Betrag = Override falls genannt, sonst Vorschlag; Waehrung = Konto-Waehrung.
     $S = "`$('Start').item.json"
     $O = "`$('Find occurrence').item.json"
-    $summary = New-HitlSummary -Pos @(1760, 0) -Title 'finance.hitl.book_interest' -TitleParams @{ account = "$O.account_label" } -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind book -Pos @(1760, 0) -Title 'finance.hitl.book_interest' -TitleParams @{ account = "$O.account_label" } -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.credit_date'        "$O.value_date" -Kind date)
         (New-HitlLine 'finance.label.period_end'         "$O.period_end" -Kind date)
         (New-HitlLine 'finance.label.suggested_computed' "$O.computed" -Kind money -Currency "$O.currency")

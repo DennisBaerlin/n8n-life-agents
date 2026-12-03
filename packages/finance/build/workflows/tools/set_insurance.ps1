@@ -86,7 +86,7 @@ function Build-SetInsurance {
     $D = "`$('Dry run').item.json.r"
     $hasPrem = "($S.premium_amount || $S.annual_premium)"
     $P = "`$('Resolve Person').item.json"
-    $summary = New-HitlSummary -Pos @(1760, 0) -Title 'finance.hitl.set_insurance' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind change -Pos @(1760, 0) -Title 'finance.hitl.set_insurance' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.insurance'           "$S.insurance_name")
         (New-HitlLine 'finance.label.new_name'            "$S.new_name" -If "$S.new_name")
         (New-HitlLine 'finance.label.rate_per_debit'      "'finance.tpl.change'" -Kind tpl -If $hasPrem -Params @{

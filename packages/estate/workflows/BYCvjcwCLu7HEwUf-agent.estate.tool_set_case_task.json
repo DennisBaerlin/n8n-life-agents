@@ -182,7 +182,7 @@
             {
               "id": "d1d9012a-acc4-559b-9227-5aba985f6a3c",
               "name": "summary",
-              "value": "={{ ({ title: 'estate.hitl.set_case_task', lines: [ { label: 'estate.label.case_no', kind: 'text', value: ($('Read task').item.json.case_id) }, { label: 'estate.label.task', kind: 'text', value: ($('Read task').item.json.title) }, { label: 'estate.label.new_status', kind: 'enum', value: ($('Start').item.json.status), enum: 'estate.enum.task_status' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'estate.hitl.set_case_task', card_kind: 'change', lines: [ { label: 'estate.label.case_no', kind: 'text', value: ($('Read task').item.json.case_id) }, { label: 'estate.label.task', kind: 'text', value: ($('Read task').item.json.title) }, { label: 'estate.label.new_status', kind: 'enum', value: ($('Start').item.json.status), enum: 'estate.enum.task_status' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

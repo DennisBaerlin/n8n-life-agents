@@ -39,7 +39,7 @@ function Build-SettleLoan {
     $S = "`$('Start').item.json"
     $L = "`$('Read Loan').item.json"
     $withInt = "($S.settlement_amount && Number($S.settlement_amount) > Number($L.remaining_debt))"
-    $summary = New-HitlSummary -Pos @(1540, 0) -Title 'finance.hitl.settle_loan' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind book -Pos @(1540, 0) -Title 'finance.hitl.settle_loan' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.loan'                   "$S.loan_name")
         (New-HitlLine 'finance.label.lender'                 "$L.lender")
         (New-HitlLine 'finance.label.remaining_debt_current' "$L.remaining_debt" -Kind money -EurByModel)

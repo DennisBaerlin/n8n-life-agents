@@ -24,7 +24,7 @@ function Build-DeleteRealEstate {
 
     $S = "`$('Start').item.json"
     $R = "`$('Read Property').item.json"
-    $summary = New-HitlSummary -Pos @(1100, 0) -Title 'finance.hitl.delete_real_estate' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind delete -Pos @(1100, 0) -Title 'finance.hitl.delete_real_estate' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.real_estate'  "$S.real_estate_name")
         (New-HitlLine 'finance.label.value'        "($R.current_value || null)" -Kind money -EurByModel)
         (New-HitlLine 'finance.label.owner'        "($R.owner ? 'finance.tpl.plain' : 'finance.value.household')" -Kind tpl -Params @{ value = "$R.owner" })

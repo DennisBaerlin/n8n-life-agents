@@ -34,7 +34,7 @@ function Build-CloseSavingsGoal {
     $done = "(($S.outcome || 'cancelled') === 'completed')"
     $titleVal = New-HitlValue -Kind key -Value "($done ? 'finance.hitl.close_savings_goal_completed' : ($G.tx_count > 0 ? 'finance.hitl.close_savings_goal_cancelled' : 'finance.hitl.close_savings_goal_deleted'))"
     $noteKey = "($done ? ($G.current_amount > 0.01 ? 'finance.note.close_goal_reserve_left' : 'finance.note.close_goal_done') : ($G.tx_count > 0 ? 'finance.note.close_goal_cancel' : 'finance.note.close_goal_delete'))"
-    $summary = New-HitlSummary -Pos @(1100, 0) -Title 'finance.hitl.close_savings_goal' -LinesExpr $wg.CardLinesExpr -TitleParams @{ title = $titleVal } -Lines @(
+    $summary = New-HitlSummary -KindExpr "(($done || $G.tx_count > 0) ? 'end' : 'delete')" -Pos @(1100, 0) -Title 'finance.hitl.close_savings_goal' -LinesExpr $wg.CardLinesExpr -TitleParams @{ title = $titleVal } -Lines @(
         (New-HitlLine 'finance.label.savings_goal'    "$S.savings_goal_name")
         (New-HitlLine 'finance.label.target_amount'   "$G.target_amount" -Kind money -EurByModel)
         (New-HitlLine 'finance.label.target_date'     "$G.target_date" -Kind date)

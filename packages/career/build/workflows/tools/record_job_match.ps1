@@ -16,7 +16,7 @@ function Build-RecordJobMatch {
 
     # --- HITL approval gate (vor dem Write); approval_tier=owner_info injiziert build.ps1 (approval_matrix) ---
     $S = "`$('Start').item.json"
-    $summary = New-HitlSummary -Pos @(420, 0) -Title 'career.hitl.record_job_match' -Lines @(
+    $summary = New-HitlSummary -Kind create -Pos @(420, 0) -Title 'career.hitl.record_job_match' -Lines @(
         (New-HitlLine 'career.label.job_title' "$S.title")
         (New-HitlLine 'career.label.employer'  "$S.employer" -OmitEmpty)
         (New-HitlLine 'career.label.location'  "$S.location" -OmitEmpty)

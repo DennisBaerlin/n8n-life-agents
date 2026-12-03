@@ -27,7 +27,7 @@ function Build-CloseInsurance {
     $S = "`$('Start').item.json"
     $I = "`$('Read Insurance').item.json"
     $titleVal = New-HitlValue -Kind key -Value "($I.tx_count > 0 ? 'finance.hitl.close_insurance_close' : 'finance.hitl.close_insurance_delete')"
-    $summary = New-HitlSummary -Pos @(1100, 0) -Title 'finance.hitl.close_insurance' -LinesExpr $wg.CardLinesExpr -TitleParams @{ title = $titleVal } -Lines @(
+    $summary = New-HitlSummary -KindExpr "($I.tx_count > 0 ? 'end' : 'delete')" -Pos @(1100, 0) -Title 'finance.hitl.close_insurance' -LinesExpr $wg.CardLinesExpr -TitleParams @{ title = $titleVal } -Lines @(
         (New-HitlLine 'finance.label.insurance'      "$S.insurance_name")
         (New-HitlLine 'finance.label.company'        "$I.insurance_company" -OmitEmpty)
         (New-HitlLine 'finance.label.policyholder'   "($I.policyholder ? 'finance.tpl.plain' : 'finance.value.household')" -Kind tpl -Params @{ value = "$I.policyholder" })

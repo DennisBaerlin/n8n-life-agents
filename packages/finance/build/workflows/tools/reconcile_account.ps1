@@ -50,7 +50,7 @@ function Build-ReconcileAccount {
     $S = "`$('Start').item.json"
     $B = "`$('Read DB Balance').item.json"
     $diff = "Number($B.diff)"
-    $summary = New-HitlSummary -Pos @(1540, 0) -Title 'finance.hitl.reconcile_account' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind book -Pos @(1540, 0) -Title 'finance.hitl.reconcile_account' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.account'           "`$('Resolve Account').item.json.label")
         (New-HitlLine 'finance.label.db_balance'        "$B.db_balance" -Kind money -Currency "$B.currency")
         (New-HitlLine 'finance.label.confirmed_balance' "$B.confirmed" -Kind money -Currency "$B.currency")

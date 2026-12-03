@@ -40,7 +40,7 @@ function Build-EstateCreateContact {
             address         = '$(''Start'').item.json.address'
             notes           = '$(''Start'').item.json.notes'
         })
-    $summary = New-HitlSummary -Pos @(1320, 0) -Title 'estate.hitl.create_contact' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind create -Pos @(1320, 0) -Title 'estate.hitl.create_contact' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'estate.label.role'         "$S.role" -Kind enum -Enum 'estate.enum.contact_role')
         (New-HitlLine 'core.label.name'           "$S.name")
         (New-HitlLine 'estate.label.organization' "$S.organization" -OmitEmpty)

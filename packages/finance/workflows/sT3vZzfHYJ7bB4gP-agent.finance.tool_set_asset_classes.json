@@ -156,7 +156,7 @@
             {
               "id": "eb413ec4-a030-5cba-adf7-2adea8942e66",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.set_asset_classes', lines: [  ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.set_asset_classes', card_kind: 'change', lines: [  ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

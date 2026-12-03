@@ -115,7 +115,7 @@
             {
               "id": "e87ed25f-b24a-5fc1-a84f-b2ebfe5559cd",
               "name": "summary",
-              "value": "={{ ({ title: 'core.hitl.invite_household_member', lines: [ { label: 'core.label.person', kind: 'text', value: ($('Check invite').item.json.full_name) }, { label: 'core.label.role', kind: 'enum', value: ($('Check invite').item.json.role), enum: 'core.enum.role' }, { kind: 'note', value: 'core.note.invite_link' } ].filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'core.hitl.invite_household_member', card_kind: 'create', lines: [ { label: 'core.label.person', kind: 'text', value: ($('Check invite').item.json.full_name) }, { label: 'core.label.role', kind: 'enum', value: ($('Check invite').item.json.role), enum: 'core.enum.role' }, { kind: 'note', value: 'core.note.invite_link' } ].filter(Boolean) }) }}",
               "type": "object"
             }
           ]

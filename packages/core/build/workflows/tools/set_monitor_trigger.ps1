@@ -131,7 +131,7 @@ function Build-SetMonitorTrigger {
   return L;
 })()
 '@
-    $summary = New-HitlSummary -Pos @(2300, 0) -Title 'core.hitl.set_monitor_trigger' -LinesExpr $linesExpr.Replace('__EVERY_FN__', (Get-MonitorEveryJs)).Trim()
+    $summary = New-HitlSummary -Kind change -Pos @(2300, 0) -Title 'core.hitl.set_monitor_trigger' -LinesExpr $linesExpr.Replace('__EVERY_FN__', (Get-MonitorEveryJs)).Trim()
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(2480, 0) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })

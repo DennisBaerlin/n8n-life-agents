@@ -103,7 +103,7 @@ function Build-CreateAccount {
     # sobald ein Zins genannt ist, Festgeld-Felder nur bei Festgeld. Saldo in der Kontowaehrung aus dem Probelauf (genannt, sonst die des Verrechnungskontos, sonst EUR).
     $P = "`$('Resolve Person').item.json"
     $D = "`$('Resolve interest defaults').item.json"
-    $summary = New-HitlSummary -Pos @(1560, 0) -Title 'finance.hitl.create_account' -LinesExpr $wg.CardLinesExpr -Lines (Get-FinanceHitlLines -Entity account -S (Get-WritePayloadExpr) -D @{
+    $summary = New-HitlSummary -Kind create -Pos @(1560, 0) -Title 'finance.hitl.create_account' -LinesExpr $wg.CardLinesExpr -Lines (Get-FinanceHitlLines -Entity account -S (Get-WritePayloadExpr) -D @{
         Person = "$P.full_name"; Ccy = "`$('Dry run').item.json.r.currency"
         Conv = "$D.conv"; ConvReason = "$D.conv_reason"; AutoPost = "$D.auto_post"; ValidFrom = "$D.valid_from"; FirstCredit = "$D.first_credit_date"
         BalanceDate = "`$('Dry run').item.json.r.opening_balance_date"; Emoji = "`$('Dry run').item.json.r.emoji"

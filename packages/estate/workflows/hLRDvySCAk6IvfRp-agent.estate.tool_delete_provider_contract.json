@@ -243,7 +243,7 @@
             {
               "id": "f192838f-7d52-5d05-9e63-e736375eb4d0",
               "name": "summary",
-              "value": "={{ ({ title: 'estate.hitl.delete_provider_contract', lines: [ { label: 'estate.label.provider', kind: 'text', value: ($('Start').item.json.provider) }, (($('Start').item.json.category) ? { label: 'estate.label.category', kind: 'enum', value: ($('Start').item.json.category), enum: 'estate.enum.contract_category' } : null), { kind: 'note', value: 'estate.note.entry_deleted' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'estate.hitl.delete_provider_contract', card_kind: 'delete', lines: [ { label: 'estate.label.provider', kind: 'text', value: ($('Start').item.json.provider) }, (($('Start').item.json.category) ? { label: 'estate.label.category', kind: 'enum', value: ($('Start').item.json.category), enum: 'estate.enum.contract_category' } : null), { kind: 'note', value: 'estate.note.entry_deleted' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

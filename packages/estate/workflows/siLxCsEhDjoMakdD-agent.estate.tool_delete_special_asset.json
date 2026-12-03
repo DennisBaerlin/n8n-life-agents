@@ -243,7 +243,7 @@
             {
               "id": "26a1c441-5245-52e7-b0b0-6ea65b9291ea",
               "name": "summary",
-              "value": "={{ ({ title: 'estate.hitl.delete_special_asset', lines: [ { label: 'core.label.description', kind: 'text', value: ($('Start').item.json.description) }, (($('Start').item.json.asset_type) ? { label: 'core.label.type', kind: 'enum', value: ($('Start').item.json.asset_type), enum: 'estate.enum.asset_type' } : null), { kind: 'note', value: 'estate.note.special_asset_deleted' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'estate.hitl.delete_special_asset', card_kind: 'delete', lines: [ { label: 'core.label.description', kind: 'text', value: ($('Start').item.json.description) }, (($('Start').item.json.asset_type) ? { label: 'core.label.type', kind: 'enum', value: ($('Start').item.json.asset_type), enum: 'estate.enum.asset_type' } : null), { kind: 'note', value: 'estate.note.special_asset_deleted' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

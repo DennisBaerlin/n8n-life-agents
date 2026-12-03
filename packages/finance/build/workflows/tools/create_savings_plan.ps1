@@ -52,7 +52,7 @@ function Build-CreateSavingsPlan {
     $S = "`$('Start').item.json"
     $D = "`$('Read Settlement').item.json"
     $Y = "`$('Dry run').item.json.r"
-    $summary = New-HitlSummary -Pos @(1100, 0) -Title 'finance.hitl.create_savings_plan' -LinesExpr $wg.CardLinesExpr -Lines @(
+    $summary = New-HitlSummary -Kind create -Pos @(1100, 0) -Title 'finance.hitl.create_savings_plan' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'core.label.name'                  "$S.plan_name")
         (New-HitlLine 'finance.label.depot'              "$D.depot_label")
         (New-HitlLine 'finance.label.settlement_account' "$D.settlement_label")

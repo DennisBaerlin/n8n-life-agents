@@ -27,9 +27,7 @@ export function head(T, d) {
     d.subline ? txt(d.subline, { fontSize: 13, color: T.gray, marginTop: 2 }) : null);
 }
 
-// Marke: Flaeche *-wash mit Punkt, Wort in ink (Zustand nie nur als Farbe)
-export function pill(T, p) {
-  const tone = p.tone === 'alert' ? 'alert' : 'warn';
+// Marke: Flaeche *-wash mit Punkt, Wort in ink (Zustand nie nur als Farbe). Ton ok nur fuer
   return h('div', { alignItems: 'center', backgroundColor: T[tone + '-wash'], borderRadius: 999, padding: '2px 9px 2px 7px', marginTop: 3 },
     h('div', { width: 7, height: 7, borderRadius: 4, backgroundColor: T[tone], marginRight: 5 }),
     txt(p.text, { fontSize: 11.5, fontWeight: 600, color: T.ink }));

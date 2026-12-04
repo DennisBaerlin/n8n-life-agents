@@ -49,10 +49,10 @@ $stampProbe = if (-not $j) { [string]$raw }
               else { $cmd }
 # Stempel-Ordner und das eine Skript, das je Ordner schreibt. Gesucht wird der Wortstamm (<name>_review_), damit auch ein Glob
 # (privacy_review_stamp*) oder ein zusammengesetzter Name ('privacy_review_' + ...) faellt; frei sind nur die Skripte selbst.
-$stampDirs = [ordered]@{ privacy_review_stamps = 'scripts/privacy_review_stamp.ps1'; ui_text_review_stamps = 'scripts/ui_text_review_stamp.ps1' }
+$stampDirs = [ordered]@{ privacy_review_stamps = 'scripts/privacy_review_stamp.ps1'; ui_text_review_stamps = 'scripts/ui_text_review_stamp.ps1'; preview_review_stamps = 'scripts/preview_review_stamp.ps1' }
 # Frei: die Skriptnamen (auch ohne Endung, etwa in einer Commit-Message), nicht aber stamps oder stamp mit Platzhalter.
 $stampFree = '(?:stamp(?:\.ps1|_test\.ps1|\b(?![s*?\[]))|hook_test\.ps1)'
-$stampDeny = { param($d, $hint) Out-Decision 'deny' "PRUEFSTEMPEL NUR UEBER SEIN SKRIPT: .local/$d schreibt nur $($stampDirs[$d]) nach der Pruefung; geprueft wird er mit scripts/privacy_outgoing.ps1 -Check. Den Ordner nicht per Shell oder Datei-Werkzeug anfassen, nicht umgehen.$hint" }
+$stampDeny = { param($d, $hint) Out-Decision 'deny' "PRUEFSTEMPEL NUR UEBER SEIN SKRIPT: .local/$d schreibt nur $($stampDirs[$d]) nach der Pruefung; geprueft wird er mit $(if ($d -like 'preview_*') { '.claude/hooks/enforce_preview_review.ps1' } else { 'scripts/privacy_outgoing.ps1 -Check' }). Den Ordner nicht per Shell oder Datei-Werkzeug anfassen, nicht umgehen.$hint" }
 foreach ($d in $stampDirs.Keys) {
   $stem = ($d -split '_review_')[0] + '_review_'
   if ($stampProbe -match ('(?i)' + [regex]::Escape($stem) + '(?!' + $stampFree + ')')) { & $stampDeny $d }

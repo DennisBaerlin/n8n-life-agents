@@ -1065,6 +1065,13 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ui_text_review_stamp_test.ps1
         pass_filenames: false
         files: ^(scripts/(privacy_outgoing|ui_text_review_stamp|lib/ui_text_review|lib/owner_machine|lib/git_sandbox|dev/build_text_review|dev/ui_text_review_stamp_test)\.ps1)$
+      - id: preview-review-stamp-test
+        priority: 10
+        name: preview_review_stamp_test (a preview - images, comparison page, card naming a preview folder - reaches the owner only with a ui-review stamp on exactly these files; HTML only together with PNGs; a card offering variants A/B/... needs each image marked; forged stamps, open findings, stale report; throwaway repo, no network)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/preview_review_stamp_test.ps1
+        pass_filenames: false
+        files: ^(\.claude/hooks/enforce_preview_review\.ps1|scripts/(preview_review_stamp|lib/preview_review|lib/ui_text_review|lib/owner_machine|lib/git_sandbox|dev/mark_variant|dev/preview_review_stamp_test)\.ps1)$
 
       - id: main-push-guard-test
         priority: 10

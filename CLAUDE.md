@@ -12,7 +12,7 @@ Leitfaden für Claude Code in diesem Repo: nur, was der Code nicht zeigt. Prozed
 
 Messbares sperrt ein Wächter am Ort des Fehlers (`scripts/lib/rule_guards.ps1`, `scripts/ratchet_guard.ps1`).
 
-1. Texte und Optik nimmt nur der Owner ab: Vorher/Nachher samt `ui-review` vorlegen, Merge erst nach seinem Wort.
+1. Texte und Optik nimmt nur der Owner ab: jede Vorlage erst nach `ui-review` der Bilder; Merge nach seinem Wort.
 2. Jeder Nutzer-Text besteht den Laientest: Der erste Satz sagt, was passiert und was es für mich heißt; ruhiger Ton.
 3. Auf den ersten Blick nur das Nötigste, gleiche Aufgabe = gleicher Baustein, Knöpfe nennen, was man bekommt.
 4. Grenzen, Wächter und Gates nie aufweichen oder anheben, um etwas durchzubekommen; Ursache an der Wurzel lösen.

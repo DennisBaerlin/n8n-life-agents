@@ -84,7 +84,8 @@ if (n === 1) {
   if (!img.ok) return asText(img.reason);
   return [{ json: { form: 'pictures', announce: null, text, photos: [{ png: img.png, text: cap, buttons: btns(false), ids: [rows[0].id] }] } }];
 }
-const plan = listPicture({ count: n, card: { title, headline: title, groups: [{ rows: rows.map(row) }], stamp } }, U,
+// listPicture rendert die Zeilen selbst und erwartet detail als Liste roher Werte (ein fertiger Text fiele still weg)
+const plan = listPicture({ count: n, card: { title, headline: title, groups: [{ rows: rows.map((r) => ({ symbol: r.symbol, name: r.name, detail: r.detail })) }], stamp } }, U,
                          { maxImages: Number(R.max_images), minRows: 2, maxRows: Number(R.max_rows) });
 if (plan.text) return asText(plan.text);
 const partArt = (part) => part.every((r) => r.file_export) ? 'file' : (part.some((r) => r.file_export) ? 'mixed' : 'pdf');

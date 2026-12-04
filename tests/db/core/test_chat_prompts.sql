@@ -307,7 +307,7 @@ BEGIN
   IF r->>'reason' <> 'invalid_input' THEN RAISE EXCEPTION 'FAIL [11 reservierter Schluessel text]: %', r; END IF;
   r := core.fn_queue_package_prompt(jsonb_build_object('kind', 't_pkgkind', 'chat_id', '222', 'agent', 'agent.finance',
          'card', jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('kind', 'text', 'text', 'Ersatz-Text')),
-             'picture', jsonb_build_object('template', 'progress', 'off_key', 'remind_x',
+             'picture', jsonb_build_object('template', 'progress',
                  'data', jsonb_build_object('headline', jsonb_build_object('kind', 'money', 'value', 5, 'currency', 'EUR', 'sign', true),
                                             'rows', jsonb_build_array(jsonb_build_object('name', 'Beispiel', 'value', core.fn_ui_money(34.9, 'EUR'))),
                                             'cells', 0),
@@ -319,7 +319,7 @@ BEGIN
      OR left(r->'picture'->'data'->>'headline', 1) <> '+' OR (r->'picture'->'data'->'rows'->0->>'value') !~ '34'
      OR (r->'picture'->'data'->>'cells')::int <> 0 OR r->'picture'->>'caption' <> 'EN:core.prompt.button.note'
      OR r->'picture'->'buttons_extra'->0->0->>'data' <> format('q:%s:text', v_id)
-     OR r->'picture'->'buttons_extra'->1->0->>'data' <> 'cron_off:remind_x' OR r->'card'->'lines'->0->>'text' <> 'Ersatz-Text' THEN
+     OR jsonb_array_length(r->'picture'->'buttons_extra') <> 1 OR r->'card'->'lines'->0->>'text' <> 'Ersatz-Text' THEN
     RAISE EXCEPTION 'FAIL [11 Bild gerendert]: %', r; END IF;
   PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 800, 'photo', true));
   IF (SELECT payload->>'photo' FROM agent.chat_prompts WHERE id = v_id) <> 'true' THEN RAISE EXCEPTION 'FAIL [11 Foto-Merker]'; END IF;

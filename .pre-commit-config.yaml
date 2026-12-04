@@ -1138,7 +1138,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/substrate_reservation_test.ps1
         pass_filenames: false
-        files: ^(scripts/(lib/substrate_reservations|reserve_substrate_slot|bootstrap_test_db|dev/(substrate_reservation_test|stop_test_containers))\.ps1|\.claude/hooks/stop_own_substrate\.ps1)$
+        files: ^(scripts/(lib/substrate_reservations|reserve_substrate_slot|bootstrap_test_db|db_test|dev/(substrate_reservation_test|stop_test_containers))\.ps1|\.claude/hooks/stop_own_substrate\.ps1)$
 
       - id: dbtest-reuse-test
         priority: 10
@@ -1517,7 +1517,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/new_brief_test.ps1
         pass_filenames: false
-        files: ^scripts/(dev/new_brief(_test)?|lib/substrate_reservations)\.ps1$
+        files: ^scripts/(dev/new_brief(_test)?|lib/(substrate_reservations|lead_start_text))\.ps1$
 
       - id: push-branch-test
         priority: 10
@@ -1618,7 +1618,23 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lead_handover_guard_test.ps1
         pass_filenames: false
-        files: ^scripts/dev/lead_handover_guard(_test)?\.ps1$
+        files: ^scripts/(dev/lead_handover_guard(_test)?|lib/lead_start_text)\.ps1$
+
+      - id: hook-replay-check
+        priority: 10
+        name: hook_replay -Check (a staged change to a hook or a file it dot-sources needs a fresh replay of that hook against the real calls of the last 14 days, same file state; owner machine only)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_replay.ps1 -Check
+        pass_filenames: false
+        files: ^(\.claude/hooks/|scripts/(dev|lib)/)
+
+      - id: hook-replay-test
+        priority: 10
+        name: hook_replay_test (old vs new hook on an invented transcript, -Check with an invented stamp; two detached worktrees, no network)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_replay_test.ps1
+        pass_filenames: false
+        files: ^scripts/dev/hook_replay(_test)?\.ps1$
 
       - id: sprint-end-check-test
         priority: 10

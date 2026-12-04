@@ -1,0 +1,79 @@
+#Requires -Version 7.6
+# hook_replay_test.ps1 -- Test fuer scripts/dev/hook_replay.ps1: Probe alt gegen neu an einem erfundenen Protokoll (Uebergabe-Sperre
+# vor und nach ihrer Einfuehrung, Commit 1d517c9ae) und der Commit-Haken -Check mit erfundenem Vermerk. Kein Docker, kein Netz;
+# legt kurz zwei losgeloeste Worktrees an. Exit-Code = Anzahl Fehler.
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$Utf8 = New-Object System.Text.UTF8Encoding($false)
+$script = Join-Path $PSScriptRoot 'hook_replay.ps1'
+$repo = (git -C $PSScriptRoot rev-parse --show-toplevel).Trim()
+$fail = 0
+function Assert-That([bool]$Cond, [string]$Name) { if ($Cond) { Write-Host "  ok   $Name" } else { Write-Host "  FAIL $Name" -ForegroundColor Red; $script:fail++ } }
+
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ('hook_replay_test_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force $tmp | Out-Null
+try {
+    Write-Host 'Probe alt gegen neu'
+    $now = [datetime]::UtcNow
+    $ts = { param($m) $now.AddMinutes(-$m).ToString('yyyy-MM-ddTHH:mm:ss.fffZ') }
+    $use = { param($m, $id, $prompt) (@{ type = 'assistant'; timestamp = (& $ts $m); message = @{ role = 'assistant'; content = @(@{ type = 'tool_use'; id = $id; name = 'mcp__ccd_session__start_session'; input = @{ prompt = $prompt; title = 'Probe' } }) } } | ConvertTo-Json -Compress -Depth 8) }
+    $lines = @(
+        (@{ type = 'user'; timestamp = (& $ts 30); message = @{ role = 'user'; content = 'Beispiel' } } | ConvertTo-Json -Compress -Depth 5)
+        (& $use 20 'tu_1' 'Bericht an die Leitung, sonst nichts.')
+        (& $use 10 'tu_2' 'Du bist die Leitung fuer Sprint S3.')
+        (@{ type = 'assistant'; timestamp = (& $ts 5); message = @{ role = 'assistant'; content = @(@{ type = 'tool_use'; id = 'tu_3'; name = 'Bash'; input = @{ command = 'echo /leitung' } }) } } | ConvertTo-Json -Compress -Depth 8)
+    )
+    $proj = Join-Path $tmp 'projects'; New-Item -ItemType Directory -Force $proj | Out-Null
+    [IO.File]::WriteAllLines((Join-Path $proj 'aaaabbbb-test.jsonl'), [string[]]$lines, $Utf8)
+    $stamp = Join-Path $tmp 'stamp.json'
+    $wtBefore = @(git -C $repo worktree list --porcelain | Where-Object { $_ -like 'worktree *' })
+    # Wie unter einem Commit-Haken: GIT_INDEX_FILE gesetzt (hier auf eine Kopie). Der Lauf darf diesen Index nie anfassen.
+    $gitDir = (git -C $repo rev-parse --absolute-git-dir).Trim()
+    $decoy = Join-Path $tmp 'index.decoy'; Copy-Item -LiteralPath (Join-Path $gitDir 'index') $decoy
+    $decoyBefore = (Get-FileHash -LiteralPath $decoy).Hash
+    $prevIndex = $env:GIT_INDEX_FILE; $env:GIT_INDEX_FILE = $decoy
+    try {
+        $out = & pwsh -NoProfile -ExecutionPolicy Bypass -File $script -Hook scripts/dev/lead_handover_guard.ps1 -Base '1d517c9ae^' -Head 1d517c9ae -ProjectsDir $proj -StampFile $stamp -Workers 1 *>&1 | Out-String
+        $code = $LASTEXITCODE
+    } finally { if ($prevIndex) { $env:GIT_INDEX_FILE = $prevIndex } else { Remove-Item Env:GIT_INDEX_FILE -ErrorAction SilentlyContinue } }
+    Assert-That ($code -eq 0) 'Lauf endet mit 0'
+    Assert-That ((Get-FileHash -LiteralPath $decoy).Hash -eq $decoyBefore) 'gesetztes GIT_INDEX_FILE (Commit-Haken) bleibt unberuehrt'
+    Assert-That ($out -match '2 Aufrufe geprobt, 1 verschieden') "nur start_session geprobt, genau der Leitungs-Start verschieden ($($out.Trim() -replace '\s+', ' '))"
+    Assert-That ($out -match 'neu abgelehnt: 1') 'Art: neu abgelehnt'
+    $rep = if ($out -match 'Bericht: (.+\.md)') { $Matches[1].Trim() }
+    Assert-That ($rep -and (Test-Path -LiteralPath $rep) -and ([IO.File]::ReadAllText($rep) -match 'Du bist die Leitung')) 'Bericht nennt den Aufruf'
+    if ($rep) { Remove-Item -LiteralPath $rep -ErrorAction SilentlyContinue }
+    Assert-That (-not (Test-Path -LiteralPath $stamp)) 'mit -Head kein Vermerk (Nachweis an altem Stand)'
+    Assert-That ((@(git -C $repo worktree list --porcelain | Where-Object { $_ -like 'worktree *' }) -join '|') -eq ($wtBefore -join '|')) 'losgeloeste Worktrees wieder entfernt'
+
+    Write-Host 'Commit-Haken -Check'
+    $run = { param([string[]]$Staged) & pwsh -NoProfile -ExecutionPolicy Bypass -File $script -Check -StampFile $stamp -Staged ($Staged -join ',') *>&1 | Out-String; return $LASTEXITCODE }
+    $hash = { param($rel) (git -C $repo hash-object -- (Join-Path $repo $rel)).Trim() }
+    $res = & $run @('scripts/lib/answer_guard.ps1')
+    Assert-That ($res[-1] -eq 1 -and ($res -join '') -match 'scripts/dev/answer_guard\.ps1' -and ($res -join '') -match 'notify_command_guard') 'Bibliothek ohne Vermerk gesperrt, Meldung nennt jede Sperre, die sie laedt'
+    $res = & $run @('.claude/hooks/lib/wait_bound.ps1')
+    Assert-That ($res[-1] -eq 1 -and ($res -join '') -match 'enforce_wait_bound') 'Hook-Bibliothek der Wache gesperrt'
+    $res = & $run @('.claude/hooks/lib/grant_window.ps1')
+    Assert-That ($res[-1] -eq 1 -and ($res -join '') -match 'enforce_owner_window' -and ($res -join '') -notmatch 'ohne Probe') 'Bibliothek hinter try { gefunden (Fenster-Sperren)'
+    $res = & $run @('.claude/hooks/neue_sperre.ps1')
+    Assert-That ($res[-1] -eq 1 -and ($res -join '') -match 'ohne Probe') 'Hook-Datei ohne Adapter gesperrt'
+    $res = & $run @('.claude/hooks/check_ci_status.ps1', 'docs/reference/sessions.md')
+    Assert-That ($res[-1] -eq 0) 'Ausnahme und fremde Datei frei'
+
+    $files = [ordered]@{ 'scripts/dev/lead_handover_guard.ps1' = (& $hash 'scripts/dev/lead_handover_guard.ps1'); 'scripts/lib/lead_start_text.ps1' = (& $hash 'scripts/lib/lead_start_text.ps1') }
+    $entry = { param($at, $f) [pscustomobject]@{ hook = 'scripts/dev/lead_handover_guard.ps1'; at = $at; files = $f } }
+    [IO.File]::WriteAllText($stamp, (@{ entries = @(& $entry ([datetime]::UtcNow.ToString('o')) $files) } | ConvertTo-Json -Depth 6), $Utf8)
+    $res = & $run @('scripts/lib/lead_start_text.ps1')
+    Assert-That ($res[-1] -eq 0) 'frischer Vermerk zum Stand: frei'
+    [IO.File]::WriteAllText($stamp, (@{ entries = @(& $entry ([datetime]::UtcNow.AddHours(-25).ToString('o')) $files) } | ConvertTo-Json -Depth 6), $Utf8)
+    $res = & $run @('scripts/lib/lead_start_text.ps1')
+    Assert-That ($res[-1] -eq 1) 'Vermerk aelter als 24 h: gesperrt'
+    $files['scripts/lib/lead_start_text.ps1'] = '0000000000000000000000000000000000000000'
+    [IO.File]::WriteAllText($stamp, (@{ entries = @(& $entry ([datetime]::UtcNow.ToString('o')) $files) } | ConvertTo-Json -Depth 6), $Utf8)
+    $res = & $run @('scripts/lib/lead_start_text.ps1')
+    Assert-That ($res[-1] -eq 1) 'Datei nach der Probe geaendert: gesperrt'
+} finally {
+    Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+}
+Write-Host "$fail Fehler"
+exit $fail

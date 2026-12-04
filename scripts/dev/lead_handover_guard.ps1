@@ -11,9 +11,7 @@ param([string]$Json)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-$script:LeadStartRx = '(?i)(^|[\s(''"`])/leitung\b|du\s+bist\s+(jetzt\s+)?die\s+leitung|\bdu\s+leitest\b|\[leitung\]|\bleitung\s+(f(ue|ü)r\s+)?(sprint\s+)?s\d+\b'
-
-function Test-LeadStartText([string]$Text) { return [bool]($Text -match $script:LeadStartRx) }
+. (Join-Path $PSScriptRoot '..\lib\lead_start_text.ps1')   # Test-LeadStartText
 
 try {
     if (-not $Json) { $Json = [Console]::In.ReadToEnd() }

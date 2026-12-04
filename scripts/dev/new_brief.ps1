@@ -7,14 +7,19 @@
 # bekaemen sonst denselben Port). Ohne -Reserve nur lesend; -Reserve traegt beide Ports ein, bevor der Brief entsteht.
 # Vorher `git fetch` und `git log origin/main..main` (fremde ungepushte Commits klaert die Leitung, docs/reference/sessions.md
 # *Brief an eine Unter-Session*).
+# Ein Brief, den die Uebergabe-Sperre (scripts/dev/lead_handover_guard.ps1) als "neue Leitung starten" liest, faellt schon hier
+# durch (gleiche Erkennung, scripts/lib/lead_start_text.ps1), vor jeder Reservierung: sonst erst beim Start, wenn der Owner wartet.
+# -Prozess <Sprint> setzt den festen Auftrag der Prozess-Session (docs/reference/sessions.md *Sprint-Ende* 6) als Aufgabe.
 #
 # Usage:  .\scripts\dev\new_brief.ps1 -Kuerzel ab -OwnerWortlaut '<Auftrag des Owners woertlich>' [-Aufgabe "<Text>"] [-Out <datei>] [-Reserve]
+#         .\scripts\dev\new_brief.ps1 -Kuerzel ps9 -OwnerWortlaut '<Wortlaut>' -Prozess S9 -Out <datei> -Reserve
 #         -LeadFile, -ReservationsFile, -InUsePorts, -Head nur fuer den Test (scripts/dev/new_brief_test.ps1).
-# Exit-Code 0 = Brief erzeugt; 1 = Fehlbedienung (Kuerzel, Owner-Wortlaut fehlt) oder kein freier Port.
+# Exit-Code 0 = Brief erzeugt; 1 = Fehlbedienung (Kuerzel, Owner-Wortlaut fehlt, Brief startet eine Leitung) oder kein freier Port.
 param(
     [Parameter(Mandatory)][string]$Kuerzel,
     [string]$Aufgabe = '<Aufgabe, Dateigruppe, woran "fertig" erkennbar ist, passender Skill als Rahmen>',
     [string]$OwnerWortlaut,
+    [string]$Prozess,
     [string]$Out, [switch]$Reserve,
     [string]$LeadFile, [string]$ReservationsFile, [string]$InUsePorts, [string]$Head
 )
@@ -23,11 +28,33 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot '..\lib\substrate_reservations.ps1')
+. (Join-Path $PSScriptRoot '..\lib\lead_start_text.ps1')
 
 # Container-Namen landen in docker- und Reservierungs-Zeilen (Trenner `|`); nur Kleinbuchstaben, Ziffern, Bindestrich.
 if ($Kuerzel -notmatch '^[a-z0-9][a-z0-9-]{1,15}$') { Write-Error "Kuerzel '$Kuerzel' ungueltig: 2-16 Zeichen a-z, 0-9, Bindestrich." ; exit 1 }
 # Owner-Charta: einen Owner-Auftrag nie im Brief verkleinern. Darum geht sein Wortlaut unveraendert mit, vor jeder Reservierung geprueft.
 if (-not $OwnerWortlaut -or -not $OwnerWortlaut.Trim()) { Write-Error 'Owner-Wortlaut fehlt (-OwnerWortlaut): der Auftrag des Owners geht woertlich in den Brief. Kein Brief erzeugt.'; exit 1 }
+if ($Prozess) {
+    if ($PSBoundParameters.ContainsKey('Aufgabe')) { Write-Error '-Prozess setzt den festen Auftrag; -Aufgabe nicht zusaetzlich angeben (sie fiele still weg). Kein Brief erzeugt.'; exit 1 }
+    if ($Prozess -notmatch '^S\d+$') { Write-Error "Prozess '$Prozess' ungueltig: Sprint wie S9."; exit 1 }
+    $p = $Prozess.ToLowerInvariant()
+    $Aufgabe = @"
+Prozess-Session zur Arbeitsweise, Sprint $Prozess. Du bist keine Leitung; Fragen und Vorschlaege gehen ueber sie.
+
+1. **Lesen:** alle Zeilen mit ``Verbesserung`` im Tagebuch der Leitung (``.claude/plans/leitung-journal.md`` im Haupt-Checkout), die Bewertung des vorigen Sprints (``prozess-*.md`` unter ``.claude/plans/``) und die Feedback-Memorys seit dem letzten Sprint-Ende. Leitfragen: Wo stand die Arbeit still? Was musste der Owner zweimal sagen? Was kostete Kontingent ohne Nutzen?
+2. **Buendeln** nach Ursache, nicht nach Zeile. Messbar machen, wo es geht (Zeit, Anzahl der Wiederholungen, Kosten), mit Quelle (Tagebuch-Zeile, Gespraechs-Protokoll).
+3. **Hoechstens drei Vorschlaege**, je mit Ziel-Adresse (Skill, Skript, Hook, ``docs/reference/sessions.md``, Satz in der Root-``CLAUDE.md``), Alltagsbeispiel und Empfehlung. Ein Hook oder eine Sperre nur, wenn sie Claude enger bindet; nichts, was eine Sperre gegen Claude lockert, auch nicht als Alternative. Groessen-Decken nie anheben.
+4. **Vorlegen:** Datei ``.claude/plans/$p/prozess-$p.md`` im eigenen Worktree plus kurze Nachricht; die Antworten des Owners kommen im Wortlaut zurueck.
+5. **Bauen** nur, was der Owner freigibt: eigener Branch, Tests rot/gruen, Commit-Haken, Datenschutz-Stempel, kein Push; dann Bericht mit Hash.
+
+Dateigruppe: nur Prozess-Dateien (``.claude/skills/``, ``.claude/hooks/``, ``scripts/dev/``, ``scripts/lib/``, ``docs/reference/sessions.md``); kein Paket-Code, keine Nutzer-Texte. Fertig: Vorschlaege vorgelegt, freigegebene gebaut und gemeldet, oder vom Owner abgelehnt.
+"@
+}
+$hit = Get-LeadStartMatch $Aufgabe
+if ($hit) { Write-Error "Auftrag liest sich wie ein Leitungs-Start ('$hit'): die Uebergabe-Sperre lehnt den Start ab. Den Skill-Verweis durch den Inhalt ersetzen. Kein Brief erzeugt."; exit 1 }
+# Der Owner-Wortlaut geht unveraendert mit (Charta 7): Trifft er, kann nur der Owner ihn anders fassen.
+$hit = Get-LeadStartMatch $OwnerWortlaut
+if ($hit) { Write-Error "Owner-Wortlaut liest sich wie ein Leitungs-Start ('$hit'): die Uebergabe-Sperre lehnt den Start ab, und der Wortlaut bleibt unveraendert. Den Owner ueber die Karte fragen, wie die Session starten soll. Kein Brief erzeugt."; exit 1 }
 
 $main = Split-Path -Parent ((git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir).Trim())
 if (-not $LeadFile) { $LeadFile = Join-Path $main '.claude\lead_session.txt' }

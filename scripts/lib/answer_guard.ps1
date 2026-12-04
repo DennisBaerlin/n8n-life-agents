@@ -14,6 +14,9 @@
 # (6) Der Play-Knopf steht im Schlusstext: Text vor einem Werkzeug-Aufruf klappt die App ein. Ein powershell-Block mit Owner-Befehl
 # weiter oben im Zug, ein Fenster oder Befehl unter "Wartet auf dich" und ein Verweis auf einen frueheren Befehl ("steht darueber",
 # "von eben") brauchen den Block darum noch einmal nach dem letzten Werkzeug-Aufruf, in jedem Zug.
+# (7) Soll der Owner unter "Wartet auf dich" einen Satz tippen (Start-Text einer Session), steht der Satz allein in einem eigenen
+# ```text-Block im Schlusstext: Inline-Code oder Anfuehrungszeichen laesst sich am Handy nicht sauber kopieren (Root-CLAUDE.md
+# *Kommunikation*). Wird der Satz im Punkt zitiert, muss genau er im Block stehen. Geprueft mit Regel 6, auch in der Korrekturrunde.
 # Abweichung nur mit Begruendung im Bericht.
 # Getrennt vom Hook (scripts/dev/answer_guard.ps1), damit scripts/dev/answer_guard_test.ps1 erfundene Protokolle prueft. Dot-sourcen.
 . (Join-Path $PSScriptRoot 'github_runs.ps1')
@@ -65,6 +68,15 @@ function Update-OwnerItemMemo([string]$What, [bool]$Notified, [string]$MemoFile,
 $script:AnswerWindowItemRx = '(?i)\b(owner|app)-?\s?fenster\b'
 $script:AnswerCommandItemRx = '(?i)\b(befehl|skript|terminal)\w*'
 $script:AnswerCommandRefRx = '(?i)(\bbefehl\w*\b[^.\n]{0,60}\b(oben|dar(ue|ü)ber|von (eben|vorhin)|weiter (oben|vorn)|nachricht davor)\b|\b(oben|eben|vorhin) (genannt|gezeigt)\w* befehl)'
+# Regel 7: Owner-Punkt, der einen Satz zum Tippen verlangt ("den Satz ... tippen", "Start-Text", "Text im Feld"), oder ein zitierter
+# Text aus mindestens zwei Woertern mit tippen. Frei: „start“ tippen, „gesehen“ schreiben (ein Wort), "Satz 4 der Charta abnehmen"
+# (kein Tippen), "auf `Freigeben` tippen" (Knopf); Satz und Verb muessen in derselben Zeile stehen ("Notfallblatt-Satz" in einem Punkt,
+# "schreiben" im naechsten loeste sonst aus; gefunden per hook_replay).
+$script:AnswerTypeItemRx = '(?i)(\bstart-?texte?\b|\btext\s+(im|aus dem)\s+feld\b|\btext\s+zum\s+(tippen|kopieren)\b)'
+$script:AnswerSentenceRx = '(?i)(?<![\w-])(satz|s(ä|ae)tze)\b[^\n.]{0,80}?\b((ab|ein)?tipp|schreib|kopier|einf(ü|ue)g|eingeb)'
+$script:AnswerTypeVerbRx = '(?i)\b(ab|ein)?tipp(e|en|st|t)\b'
+$script:AnswerTapRx = '(?i)\b(knopf|kn(ö|oe)pfe|button|taste)\b|\bauf\s+(`[^`]+`|„[^“]+“)\s+(an)?tipp'
+$script:AnswerQuotedRx = '`([^`\r\n]{3,})`|„([^“\r\n]{3,})“'
 # Regel 5: Schritte, die die Leitung selbst macht und nie dem Owner zum Selbermachen gibt.
 $script:AnswerSelfStepRx = '(?i)(sign_release(\.ps1)?|\blifeagents\s+update\b)'
 # Karten und Handy-Nachrichten (AskUserQuestion, PushNotification) zeigen keinen Play-Knopf: Ein Befehl darin ist nur Text zum
@@ -129,6 +141,23 @@ function Get-PlayBlocks([string]$Text) {
         })
 }
 
+# Regel 7: Inhalt der Text-Bloecke (```text oder ohne Sprache), je Block der ganze Text ohne Rand.
+# Zeilenweise, damit der schliessende Zaun eines powershell-Blocks nie als oeffnender eines Text-Blocks zaehlt.
+function Get-TextBlocks([string]$Text) {
+    $out = @(); $lang = $null; $body = @()
+    foreach ($l in ($Text -split '\r?\n')) {
+        if ($l -match '^\s*```(\S*)\s*$') {
+            if ($null -eq $lang) { $lang = $Matches[1].ToLowerInvariant(); $body = @() }
+            else {
+                $t = (@($body | ForEach-Object { $_.Trim() }) -join "`n").Trim()
+                if (@('', 'text') -contains $lang -and $t) { $out += $t }
+                $lang = $null
+            }
+        } elseif ($null -ne $lang) { $body += $l }
+    }
+    return $out
+}
+
 # Wie oft der Hook diesen Zug schon angehalten hat: Sperr-Meldungen ("Stop hook feedback") seit dem letzten anderen Nutzer-Eintrag.
 function Get-GuardHaltCount([string[]]$Lines) {
     $n = 0
@@ -159,6 +188,22 @@ function Test-PlayButtonRule([string]$Answer, [string]$AllText) {
         }
         if ($what -match $script:AnswerCommandItemRx -and -not $blocks.Count) {
             return @("Unter 'Wartet auf dich' steht ein Befehl, aber im Schlusstext fehlt sein Block. $how")
+        }
+        # Je Zeile: ein Zitat in einem Punkt und "tippen" im naechsten sind kein Satz zum Tippen (gefunden per hook_replay).
+        $typing = $false; $quoted = @()
+        foreach ($ln in ($what -split '\r?\n')) {
+            if ($ln -match $script:AnswerTapRx) { continue }
+            $q = @([regex]::Matches($ln, $script:AnswerQuotedRx) | ForEach-Object { ($_.Groups[1].Value + $_.Groups[2].Value).Trim() } | Where-Object { $_ -match '\s' })
+            $hitQ = $q.Count -and $ln -match $script:AnswerTypeVerbRx
+            if ($hitQ) { $quoted += $q }
+            if ($hitQ -or $ln -match $script:AnswerTypeItemRx -or $ln -match $script:AnswerSentenceRx) { $typing = $true }
+        }
+        if ($typing) {
+            $texts = @(Get-TextBlocks $Answer)
+            $need = @($quoted | Where-Object { $texts -notcontains $_ })
+            $fix = "Den Satz allein in einen eigenen ``````text-Block im Schlusstext setzen (nach dem letzten Werkzeug-Aufruf): nur so kopiert ihn der Owner mit einem Tipp."
+            if (-not $texts.Count) { return @("Unter 'Wartet auf dich' soll der Owner einen Satz tippen, aber im Schlusstext steht er nicht als Feld zum Kopieren. $fix") }
+            if ($quoted.Count -and $need.Count -eq $quoted.Count) { return @("Unter 'Wartet auf dich' soll der Owner '$($quoted[0])' tippen, aber genau dieser Satz steht in keinem Feld zum Kopieren. $fix") }
         }
     }
     if ($Answer -match $script:AnswerCommandRefRx -and -not $blocks.Count) {

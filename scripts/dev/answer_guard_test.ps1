@@ -53,6 +53,30 @@ Assert 'Befehl von eben, Block dabei: frei' ((Bad6 "Es gilt der Befehl von eben:
 Assert 'Fenster nur im Bericht, nichts offen: frei' ((Bad6 "Das Owner-Fenster laeuft von selbst ab.`nWartet auf dich: nichts").Count -eq 0)
 Assert 'Karte offen, kein Fenster: frei' ((Bad6 'Wartet auf dich: die Karte beantworten').Count -eq 0)
 
+Write-Host '(7) Satz zum Tippen als Feld zum Kopieren'
+function Bad7([string]$Answer) { return @(Test-AnswerRules $Answer @(@{ Name = 'PushNotification'; Action = '' }) @() { $false } '' (Get-Date) $Answer | Where-Object { $_ -match 'Feld zum Kopieren' }) }
+$satz = 'Starte die Session fuer die Bank-Buchstaben'
+# Die beiden Faelle vom 03./04.12.: Satz nur als Inline-Code, Satz nur "oben".
+Assert 'Satz nur als Inline-Code: angehalten' ((Bad7 "Wartet auf dich: den Satz ``$satz`` in den Leitungs-Chat tippen, damit die Session startet.").Count -eq 1)
+Assert 'Satz nur "oben" erwaehnt: angehalten' ((Bad7 'Wartet auf dich: den Satz oben in den Leitungs-Chat tippen.').Count -eq 1)
+Assert 'Satz im text-Block: frei' ((Bad7 "${f}text`n$satz`n$f`n`nWartet auf dich: den Satz ``$satz`` in den Leitungs-Chat tippen.").Count -eq 0)
+Assert 'Satz im Block ohne Sprache: frei' ((Bad7 "${f}`n$satz`n$f`n`nWartet auf dich: den Satz oben tippen.").Count -eq 0)
+Assert 'anderer Satz im Block: angehalten' ((Bad7 "${f}text`nStarte etwas anderes`n$f`n`nWartet auf dich: den Satz ``$satz`` tippen.").Count -eq 1)
+Assert 'Zitat in Anfuehrungszeichen mit tippen, ohne Block: angehalten' ((Bad7 ('Wartet auf dich: „' + $satz + '“ eintippen.')).Count -eq 1)
+Assert 'Start-Text im Feld weiter oben, ohne Block: angehalten' ((Bad7 'Wartet auf dich: die Prozess-Session starten (Text im Feld weiter oben).').Count -eq 1)
+Assert 'powershell-Block zaehlt nicht als Text-Feld' ((Bad7 "$blk`n`nWartet auf dich: den Satz oben tippen.").Count -eq 1)
+Assert 'Zaun eines powershell-Blocks oeffnet keinen Text-Block' ((Bad7 "$blk`nZwischentext`n${f}text`n$satz`n$f`n`nWartet auf dich: den Satz ``$satz`` tippen.").Count -eq 0)
+Assert 'ein Wort schreiben ("gesehen"): frei' ((Bad7 'Wartet auf dich: Beide Vorschauen ansehen und „gesehen“ schreiben.').Count -eq 0)
+Assert 'Karte beantworten: frei' ((Bad7 'Wartet auf dich: die Karte beantworten').Count -eq 0)
+Assert 'Satz nur im Bericht, nichts offen: frei' ((Bad7 "Der Satz stand im Feld.`nWartet auf dich: nichts").Count -eq 0)
+Assert 'ein Wort tippen („start“): frei' ((Bad7 ('Wartet auf dich: „start“ tippen, dann laufen die Pakete los.')).Count -eq 0)
+Assert 'Satz und Verb in verschiedenen Punkten: frei' ((Bad7 "Wartet auf dich:`n- zwei Zeilen eintragen, dann „fertig“ schreiben`n- Push mit dem Beispiel-Satz: Sag „pushen“").Count -eq 0)
+Assert 'Zitat und tippen in verschiedenen Punkten: frei' ((Bad7 ('Wartet auf dich:' + "`n" + '- „start“ tippen, dann laufen die Pakete los' + "`n" + '- Probe-Bot testen, „Lernen aus Beispielen“ fehlt dort noch')).Count -eq 0)
+Assert 'Knopf antippen (Zitat): frei' ((Bad7 'Wartet auf dich: in der App auf `Freigeben` tippen.').Count -eq 0)
+Assert 'Satz abnehmen statt tippen: frei' ((Bad7 'Wartet auf dich: Satz 4 der Charta abnehmen').Count -eq 0)
+Assert 'Satz schreiben ohne Zitat, ohne Block: angehalten' ((Bad7 'Wartet auf dich: den Satz oben in die neue Session schreiben.').Count -eq 1)
+Assert 'eingerueckter text-Block in einer Liste: frei' ((Bad7 "1. Start-Text:`n   ${f}text`n   $satz`n   $f`n`nWartet auf dich: den Satz ``$satz`` tippen.").Count -eq 0)
+
 Write-Host '(1b) Kein Befehl in Karte oder Handy-Nachricht'
 Assert 'Befehl in Kartentext: angehalten' (@(Test-NotifyText "Ist das Fenster offen (Befehl: $cmd)?").Count -eq 1)
 Assert 'relativer Befehl in Push: angehalten' (@(Test-NotifyText "Bitte $rel am PC starten").Count -eq 1)

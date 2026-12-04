@@ -63,6 +63,31 @@ try {
     Check '18_ohne_wortlaut_keine_reservierung' (([IO.File]::ReadAllText($res)) -eq $before) $null
     $r = Run-Brief (@('-Kuerzel', 'cd', '-InUsePorts', '0', '-LeadFile', $lead, '-ReservationsFile', $res, '-Head', 'abc', '-OwnerWortlaut', '   '))
     Check '19_leerer_wortlaut_kein_brief' ($r.code -ne 0) $r
+
+    # Leitungs-Start im Auftrag: Abbruch vor jeder Reservierung (Fall vom 04.12.: "`/leitung` §4" im Auftrag der Prozess-Session).
+    $before = [IO.File]::ReadAllText($res)
+    $r = Run-Brief (@('-Kuerzel', 'pz', '-InUsePorts', '0', '-Reserve', '-Aufgabe', 'Prozess-Session nach `/leitung` §4 Schritt 6') + $base)
+    Check '20_leitungs_start_abgelehnt' ($r.code -ne 0 -and $r.out -match 'Leitungs-Start' -and $r.out -notmatch '# Brief') $r
+    Check '21_abgelehnt_ohne_reservierung' (([IO.File]::ReadAllText($res)) -eq $before) $null
+
+    # -Prozess: fester Auftrag, und der ganze Brief geht durch die echte Uebergabe-Sperre.
+    $r = Run-Brief (@('-Kuerzel', 'ps9', '-InUsePorts', '0', '-Prozess', 'S9') + $base)
+    Check '22_prozess_auftrag' ($r.code -eq 0 -and $r.out -match 'Prozess-Session zur Arbeitsweise, Sprint S9' -and $r.out -match 'prozess-s9\.md' -and $r.out -match 'Hoechstens drei Vorschlaege') $r
+    $hookIn = @{ tool_name = 'mcp__ccd_session__start_session'; tool_input = @{ prompt = $r.out; title = 'Prozess-Session S9' } } | ConvertTo-Json -Compress -Depth 4
+    $guard = [string](& (Join-Path $PSScriptRoot 'lead_handover_guard.ps1') -Json $hookIn)
+    Check '23_prozess_brief_passiert_sperre' ($guard -notmatch '"permissionDecision":"deny"') $guard
+    $r = Run-Brief (@('-Kuerzel', 'ps9', '-InUsePorts', '0', '-Prozess', 'Sprint9') + $base)
+    Check '24_prozess_sprint_ungueltig' ($r.code -ne 0) $r
+    $r = Run-Brief (@('-Kuerzel', 'ps9', '-InUsePorts', '0', '-Prozess', 'S9', '-Aufgabe', 'zusaetzlich X') + $base)
+    Check '24b_prozess_mit_aufgabe_abgelehnt' ($r.code -ne 0 -and $r.out -match 'nicht zusaetzlich') $r
+    $r = Run-Brief (@('-Kuerzel', 'pz', '-InUsePorts', '0', '-LeadFile', $lead, '-ReservationsFile', $res, '-Head', 'abc', '-OwnerWortlaut', 'Du bist die Leitung'))
+    Check '24c_wortlaut_trifft_owner_fragen' ($r.code -ne 0 -and $r.out -match 'Owner-Wortlaut liest sich' -and $r.out -match 'Owner') $r
+
+    # Zweite Linie: eine fremde Reservierung wird nie ueberschrieben, auch wenn der Port in `docker ps` frei ist.
+    [IO.File]::WriteAllText($res, "dbport-55432|$now|zins-dbtest`ndbport-55433|$now|wid-dbtest`n", $Utf8)
+    $r = Run-Brief (@('-Kuerzel', 'badge', '-InUsePorts', '0', '-Reserve') + $base)
+    $after = [IO.File]::ReadAllText($res)
+    Check '25_fremde_reservierung_bleibt' ($r.code -eq 0 -and $after -match 'dbport-55432\|[^|]+\|zins-dbtest' -and $after -match 'dbport-55433\|[^|]+\|wid-dbtest' -and $after -match 'dbport-55434\|[^|]+\|badge-dbtest') @($r, $after)
 } finally {
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
 }

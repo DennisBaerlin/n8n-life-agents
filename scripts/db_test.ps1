@@ -306,6 +306,6 @@ Write-Host "$passed/$($tests.Count) Tests bestanden, $failed fehlgeschlagen ($($
 Write-Host ""
 
 # Nach regulaerem Ende weg mit der verstellten Uhr: db_apply und Vorschau-Skripte verbinden sich direkt mit diesem Container.
-if ($fakeDay) { & "$PSScriptRoot\bootstrap_test_db.ps1" -Down }
+if ($fakeDay) { & "$PSScriptRoot\bootstrap_test_db.ps1" -Down -KeepPortReservation }
 
 exit $failed

@@ -361,6 +361,18 @@ function Add-DbPortReservation {
     return $got
 }
 
+# Nach dem Abbau eines db_test-Containers. Ohne -Keep wird der Port frei (explizites -Down). Mit -Keep behaelt derselbe Halter ihn
+# mit neuer Frist: db_test.ps1 -Date baut den Container mit verstellter Uhr nach dem Lauf ab, die Session arbeitet aber mit
+# demselben DBTEST_PG_PORT weiter; ohne Eintrag und ohne laufenden Container vergab new_brief.ps1 den Port an eine zweite Session.
+# Haelt ein anderer den Port inzwischen, bleibt dessen Eintrag stehen. -> $true, wenn ein Eintrag gesetzt oder entfernt wurde.
+function Complete-DbPortDown {
+    param([string]$File = (Get-SlotReservationFile), [Parameter(Mandatory)][int]$Port, [Parameter(Mandatory)][string]$By, [switch]$Keep, [datetime]$Now = [datetime]::UtcNow)
+    if ($Keep) { return [bool](Add-DbPortReservation -File $File -By $By -Port $Port -Now $Now) }
+    $name = Get-DbPortEntryName $Port
+    if (@(Read-SlotReservations -File $File -Now $Now | Where-Object { $_.Container -eq $name -and $_.By -ne $By }).Count) { return $false }
+    return (Remove-SlotReservation -File $File -Container $name -Now $Now)
+}
+
 # Host-Ports laufender Container (`docker ps`, nur lesend); Docker aus = leere Liste.
 function Get-DockerHostPorts {
     $out = & docker ps --format '{{.Ports}}' 2>$null

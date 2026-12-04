@@ -28,6 +28,7 @@
 #   .\scripts\bootstrap_test_db.ps1            # Container hoch + Schema (hash-gegated; Reuse wenn aktuell)
 #   .\scripts\bootstrap_test_db.ps1 -Reset     # Container + DB verwerfen und frisch bauen
 #   .\scripts\bootstrap_test_db.ps1 -Down      # Container samt Test-DB entfernen, DB-Port-Reservierung freigeben
+#   .\scripts\bootstrap_test_db.ps1 -Down -KeepPortReservation   # dasselbe, der Port bleibt fuer diesen Container reserviert (db_test.ps1 -Date)
 #   .\scripts\bootstrap_test_db.ps1 -FakeDate 2027-01-01   # Container mit verstellter Server-Uhr
 #
 # Vorbedingung: Docker (Desktop) installiert + Daemon laeuft, psql-Client im PATH oder unter C:\Program Files\PostgreSQL\17\bin.
@@ -38,6 +39,7 @@
 param(
     [switch]$Reset,
     [switch]$Down,
+    [switch]$KeepPortReservation,
     [string]$FakeDate = ''
 )
 
@@ -129,7 +131,7 @@ if ($Down) {
         Invoke-Native docker @('rm','-fv',$Container) | Out-Null
         Write-Host "Container $Container entfernt."
         . (Join-Path $PSScriptRoot 'lib\substrate_reservations.ps1')
-        [void](Remove-SlotReservation -Container (Get-DbPortEntryName ([int]$DbPort)))
+        [void](Complete-DbPortDown -Port ([int]$DbPort) -By $Container -Keep:$KeepPortReservation)
     } else {
         Write-Host "Kein Container $Container vorhanden."
     }

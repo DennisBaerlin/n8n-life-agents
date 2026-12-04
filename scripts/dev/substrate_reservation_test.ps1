@@ -303,6 +303,22 @@ Assert-That 'Port reservieren: fremd reservierter Port wird abgelehnt, der Eintr
 Assert-That 'Port reservieren: der eigene Port laesst sich erneut nehmen' ((Add-DbPortReservation -File $file -By 'db-a' -Port $p1) -eq $p1)
 Assert-That 'Port reservieren: belegter Port (docker ps) wird uebersprungen' ((Add-DbPortReservation -File $file -By 'db-c' -InUse @(55434)) -eq 55435)
 
+Write-Host 'DB-Port nach dem Abbau (Complete-DbPortDown):'
+# Fall vom 03.12.: db_test.ps1 -Date baut den Container ab, die Session arbeitet mit demselben Port weiter.
+Reset-File
+$n = [datetime]::UtcNow
+[void](Add-DbPortReservation -File $file -By 'zins-dbtest' -Port 55433 -Now $n.AddMinutes(-50))
+[void](Complete-DbPortDown -File $file -Port 55433 -By 'zins-dbtest' -Keep -Now $n)
+Assert-That 'Abbau mit -Keep: Port bleibt beim Halter' ((Find-FreeDbPort -Reservations @(Read-SlotReservations -File $file -Now $n) -InUse @(55432) -Own 'badge-dbtest') -eq 55434)
+Assert-That 'Abbau mit -Keep: Frist neu (haelt noch 59 Min. spaeter)' (@(Read-SlotReservations -File $file -Now $n.AddMinutes(59) | Where-Object { $_.Container -eq 'dbport-55433' -and $_.By -eq 'zins-dbtest' }).Count -eq 1)
+[void](Complete-DbPortDown -File $file -Port 55433 -By 'zins-dbtest' -Now $n)
+Assert-That 'Abbau ohne -Keep: Port wird frei' (@(Read-SlotReservations -File $file -Now $n | Where-Object { $_.Container -eq 'dbport-55433' }).Count -eq 0)
+[void](Add-DbPortReservation -File $file -By 'wid-dbtest' -Port 55433 -Now $n)
+Assert-That 'Abbau ohne -Keep: fremder Eintrag bleibt' ((-not (Complete-DbPortDown -File $file -Port 55433 -By 'zins-dbtest' -Now $n)) -and @(Read-SlotReservations -File $file -Now $n | Where-Object { $_.Container -eq 'dbport-55433' })[0].By -eq 'wid-dbtest')
+Assert-That 'Abbau mit -Keep: fremder Eintrag bleibt' ((-not (Complete-DbPortDown -File $file -Port 55433 -By 'zins-dbtest' -Keep -Now $n)) -and @(Read-SlotReservations -File $file -Now $n | Where-Object { $_.Container -eq 'dbport-55433' })[0].By -eq 'wid-dbtest')
+$dbTestSrc = [IO.File]::ReadAllText((Join-Path $repo 'scripts\db_test.ps1'))
+Assert-That 'db_test.ps1 -Date: Abbau haelt den Port' ($dbTestSrc -match 'bootstrap_test_db\.ps1"\s+-Down\s+-KeepPortReservation' -and $dbTestSrc -notmatch 'bootstrap_test_db\.ps1"\s+-Down\s*\}')
+
 Write-Host 'Bedienung (reserve_substrate_slot.ps1):'
 Reset-File
 function Invoke-Cli([string[]]$a) {

@@ -20,6 +20,7 @@ Check 'du bist die Leitung' @{ prompt = 'Lies den Stand. Du bist die Leitung.'; 
 Check 'Titel [Leitung]' @{ prompt = 'Stand lesen'; title = '[Leitung] Sprint S7' } $true
 Check 'Titel Leitung S7' @{ prompt = 'Stand lesen'; title = 'Leitung S7' } $true
 Check 'Leitung fuer Sprint S7' @{ prompt = 'Uebernimm die Leitung fuer Sprint S7.'; title = 'x' } $true
+Check 'Leitung für Sprint S7 (Umlaut)' @{ prompt = 'Uebernimm die Leitung für Sprint S7.'; title = 'x' } $true
 Check 'im background: du leitest' @{ prompt = 'weiter'; background = 'Du leitest ab jetzt den Sprint.'; title = 'x' } $true
 Check 'Bericht an die Leitung bleibt frei' @{ prompt = 'Baue W2. Bericht an die Leitung, kein Push.'; title = 'PowerShell 7 W2' } $false
 Check 'Fragen ueber die Leitung bleiben frei' @{ prompt = 'Fragen an den Owner gehen ueber die Leitung.'; title = 'S7 Downloads' } $false

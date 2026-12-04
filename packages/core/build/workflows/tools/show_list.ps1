@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope).
 
 # --- agent.tool_show_list (CROSS-AGENT, Seitenkanal-Versand ohne Write) ---------------------------------------------
@@ -114,30 +114,15 @@ const paint = async (spec, ms) => {
 const m = await pictureMessages(res, U, { maxImages: Number(R.max_images), minRows: Number(R.min_rows), maxRows: Number(R.max_rows), budgetMs: Number(R.budget_ms), stepMs: 8500,
                                           pkg: String(S.package || ''), list: String(S.list || '').trim().toLowerCase() }, paint);
 if (m.text) return [{ json: { form: 'text', why: m.text } }];
-return [{ json: { form: 'pictures', announce: m.announce, photos: m.photos } }];
+// Knopf je Foto als Reihen wie in New-ListPhotoChain erwartet
+return [{ json: { form: 'pictures', announce: m.announce, photos: m.photos.map((ph) => ({ png: ph.png, text: ph.text, buttons: ph.button ? [[ph.button]] : null })) } }];
 '@
     $paint = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForAllItems'; jsCode = $paintJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
                          position = @(1100, -100); id = (New-Id); name = 'Paint pictures' }
     $ifPics = Build-If 'Pictures?' @(1320, -100) "={{ `$json.form === 'pictures' }}" 'true' 'equals' 'boolean'
-    $P = "`$('Paint pictures').first().json"
     $chat = "={{ String(`$('Start').first().json.chat_id || '') }}"
-    $ifAnn = Build-If 'Announce?' @(1540, -300) "={{ !!$P.announce }}" 'true' 'equals' 'boolean'
-    $ann = New-TelegramInlineKeyboardSendNode 'Send announce' @(1760, -400) `
-        "={{ String($P.announce.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}" `
-        -Buttons @(@{ Text = "={{ $P.announce.button.text }}"; Data = "={{ $P.announce.button.data }}" }) `
-        -ChatIdExpr $chat -NoEscape -ParseMode 'HTML' -MaxTries 1 -OnError 'continueRegularOutput'
-    $splitJs = @'
-const p = $('Paint pictures').first().json;
-const photos = Array.isArray(p.photos) ? p.photos : [];
-return photos.map((ph, k) => ({ json: { k, n: photos.length, png: ph.png, text: ph.text, button: ph.button || null } }));
-'@
-    $split = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForAllItems'; jsCode = $splitJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
-                         position = @(1980, -300); id = (New-Id); name = 'Split photos' }
-    $loop = Build-Loop 'Loop photos' @(2200, -300)
-    $photo = New-TelegramSendPhotoNode 'Send photo' @(2420, -200) -ChatIdJs "String(`$('Start').first().json.chat_id || '')" `
-        -PhotoJs '$json.png' -CaptionJs '$json.text' -ButtonsJs '($json.button ? [[$json.button]] : null)'
-    $rejected = New-PhotoRejectedIf 'Photo rejected?' @(2640, -200)
-    $pace = Build-WaitSeconds 'Pace photos' @(2860, -200) 1.2
+    $chain = New-ListPhotoChain -PaintName 'Paint pictures' -ChatIdJs "String(`$('Start').first().json.chat_id || '')" -X 1540 -Y -300 `
+        -DoneTarget 'Return sent' -FailTarget 'Send list'
 
     $L = "`$('Render list').first().json"
     $send = New-TelegramSendNode 'Send list' @(1540, 100) "={{ $L.html }}" `
@@ -166,7 +151,7 @@ return photos.map((ph, k) => ({ json: { k, n: photos.length, png: ph.png, text: 
         'Bild-Karten (geschützte Fotos, Ersatz Text-Liste)' `
         'Paint pictures malt ALLE Bilder, bevor etwas gesendet wird (pictureMessages aus packages/core/build/cards/list_picture.js über den Bild-Maler 127.0.0.1:8085): erster passender Kandidat (ein Bild, kompakt, je Gruppe, gleiche Teile), höchstens cards.max_images Bilder. Text-Liste statt Bildern bei 0/1 Eintrag, zu vielen Bildern, Malfehler (missing_glyph, kein Dienst, Zeitlimit) oder aufgebrauchtem Mal-Budget (das erste Bild darf das ganze Budget nutzen: Kaltstart des Mal-Prozesses). Unterschrift genau eine Zeile: Kopfzeile, bei Lücken statt ihrer die Nachfrage; Knopf „Als Text zeigen“ (list:<package>:<list>, Callback-Registry core.fn_handle_list_cb) nur am letzten Bild. Mehrere Bilder: zuerst Send announce mit Knopf „Alles als Text-Liste“, dann Split photos -> Loop photos -> je Bild ein geschütztes Foto (New-TelegramSendPhotoNode über das Telegram-Relay des Gateways, das protect_content fest setzt; der n8n-Telegram-Knoten verwirft das Feld) -> Pace photos (1,2 s, Telegram erlaubt etwa eine Nachricht je Sekunde) -> zurück. Lehnt Gateway oder Telegram ein Foto ab (Photo rejected?: Gateway-Prüfung oder Telegram mit 4xx, Gateway meldet das als 502 upstream_4xx) oder antwortet der Gateway gar nicht, bricht die Folge ab und die Text-Liste folgt; Ankündigung und frühere Bilder bleiben stehen. Ein Zeitlimit oder ein 5xx von Telegram kann trotzdem zugestellt sein: dann geht die Folge weiter, keine doppelte Liste. Return sent läuft einmal (executeOnce).' 480 520
 
-    $nodes = @($trig, $read, $ifOk, $err, $ifAny, $retEmpty, $render, $cfg, $paint, $ifPics, $ifAnn, $ann, $split, $loop, $photo, $rejected, $pace,
+    $nodes = @($trig, $read, $ifOk, $err, $ifAny, $retEmpty, $render, $cfg, $paint, $ifPics) + $chain.Nodes + @(
                $send, $ifSent, $retSent, $retFailed, $sticky, $stickyPics)
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Read list' ) ) }
@@ -176,16 +161,10 @@ return photos.map((ph, k) => ({ json: { k, n: photos.length, png: ph.png, text: 
         'Render list'            = @{ main = @( ,@( E 'Read cards config' ) ) }
         'Read cards config'      = @{ main = @( ,@( E 'Paint pictures' ) ) }
         'Paint pictures'         = @{ main = @( ,@( E 'Pictures?' ) ) }
-        'Pictures?'              = @{ main = @( @( E 'Announce?' ), @( E 'Send list' ) ) }
-        'Announce?'              = @{ main = @( @( E 'Send announce' ), @( E 'Split photos' ) ) }
-        'Send announce'          = @{ main = @( ,@( E 'Split photos' ) ) }
-        'Split photos'           = @{ main = @( ,@( E 'Loop photos' ) ) }
-        'Loop photos'            = @{ main = @( @( E 'Return sent' ), @( E 'Send photo' ) ) }
-        'Send photo'             = @{ main = @( @( E 'Photo rejected?' ), @( E 'Send list' ) ) }
-        'Photo rejected?'        = @{ main = @( @( E 'Send list' ), @( E 'Pace photos' ) ) }
-        'Pace photos'            = @{ main = @( ,@( E 'Loop photos' ) ) }
+        'Pictures?'              = @{ main = @( @( E $chain.Entry ), @( E 'Send list' ) ) }
         'Send list'              = @{ main = @( ,@( E 'Sent?' ) ) }
         'Sent?'                  = @{ main = @( @( E 'Return sent' ), @( E 'Return not sent' ) ) }
     }
+    foreach ($k in $chain.Conns.Keys) { $conns[$k] = $chain.Conns[$k] }
     return Build-Workflow 'agent.tool_show_list' $nodes $conns @{ Internal = $true }
 }

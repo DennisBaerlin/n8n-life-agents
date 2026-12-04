@@ -30,6 +30,8 @@
 # kein Haenger; Wiederverwendung (Unit 8104, LLM_GATEWAY_UPSTREAM_IDLE_MS=4000): Limit greift, lange Antwort bleibt, Abbruch ohne Wiederholung.
 # (p) Anbieter-Fehler (aufgezeichnete Antworten tests/mock_llm/anthropic_errors.json): fester Code + Datum im angereicherten Fehler,
 # x-should-retry:false bei dauerhaften Codes, err in der usage-Zeile, Zustand unter /__llm_status, Stream-Fehler, Netz weg, kein Text im Journal.
+# (q) leere Router-Antwort (end_turn ohne Text/Werkzeug, auch Leerraum, nur Denk-Block, SSE): genau ein Neuversuch, beide Aufrufe gemessen; kein
+# Neuversuch fuer andere Workflows, nach einem Werkzeug-Ergebnis, bei max_tokens oder Antwort mit Text.
 # Der echte Gateway-Container <p>-gateway bleibt unberuehrt und wird am Ende neu gestartet und auf Gesundheit und Privacy-Log
 # geprueft (Fall n).
 #
@@ -469,6 +471,53 @@ try {
     $jt = (@(Get-UnitJournal $Units.gw) -join "`n")
     # -cnotmatch: der feste Code 'overloaded' ist erlaubt, der Anbieter-Text 'Overloaded' nicht.
     if ($jt -cnotmatch 'regain access|credit balance|invalid x-api-key|Overloaded') { Pass 'Anbieter-Fehlertext nie im Journal' } else { Fail 'Anbieter-Fehlertext im Journal' }
+
+    # (q) leere Router-Antwort: die Attrappe antwortet auf Marker leer (tests/mock_llm/server.js, emptyReply).
+    Write-Host '  (q) leere Router-Antwort -> genau ein Neuversuch'
+    $routerTag = "<<la-wf:agent.orchestrator.main_route>>`nSYS"
+    function Send-Q([string]$Text, [string]$System = $routerTag, $Messages = $null, [switch]$Stream) {
+        if ($null -eq $Messages) { $Messages = @(@{ role = 'user'; content = "$Text $Canary" }) }
+        $b = [ordered]@{ model = 'claude-sonnet-5-5'; max_tokens = 10; system = $System; tools = @($tool1); messages = @($Messages) }
+        if ($Stream) { $b['stream'] = $true }
+        Clear-MockLog
+        $before = @(Get-UnitJournal $Units.gw)
+        $res = Send-Gw 8095 '/v1/messages' (ConvertTo-Body $b)
+        $new = @(Get-UnitJournal $Units.gw | Select-Object -Skip $before.Count)
+        $json = $null
+        if (-not $Stream) { try { $json = $res.Body | ConvertFrom-Json } catch { } }
+        return [pscustomobject]@{ Status = $res.Status; Body = $res.Body; Json = $json; Upstream = @(Get-MockEntries).Count
+            Usage = @($new | Where-Object { $_ -match '"ev":"usage".*"wf":"agent\.' }).Count
+            Retries = @($new | Where-Object { $_ -match '"code":"empty_reply_retry"' }).Count }
+    }
+    function Get-QInfo($q) { "Status=$($q.Status) upstream=$($q.Upstream) usage=$($q.Usage) retry=$($q.Retries) body=$($q.Body)" }
+
+    $okAll = $true
+    foreach ($kind in @('', '_blank', '_thinking')) {
+        $q = Send-Q "q1$kind __mock_empty_once${kind}__"
+        if ($q.Status -ne '200' -or $q.Upstream -ne 2 -or $q.Usage -ne 2 -or $q.Retries -ne 1 -or $q.Json.content[0].text -ne 'done') { $okAll = $false; Write-Host "  einmal$kind : $(Get-QInfo $q)" }
+    }
+    if ($okAll) { Pass 'einmal leer (nichts / Leerraum / nur Denk-Block) -> zweite Antwort, 2 Aufrufe, 2 Messzeilen' } else { Fail 'einmal leer: siehe oben' }
+    $q = Send-Q 'q2 __mock_empty_always__'
+    $q2 = Send-Q 'q3 __mock_empty_always_thinking__'
+    if ($q.Status -eq '200' -and $q.Upstream -eq 2 -and $q.Retries -eq 1 -and @($q.Json.content).Count -eq 0 -and
+        $q2.Upstream -eq 2 -and $q2.Json.content[0].type -eq 'thinking') { Pass 'bleibt leer -> genau ein Neuversuch, zweite Antwort unveraendert weiter' }
+    else { Fail "bleibt leer: $(Get-QInfo $q) / $(Get-QInfo $q2)" }
+    $q = Send-Q 'q4 __mock_empty_once__' -Stream
+    if ($q.Status -eq '200' -and $q.Upstream -eq 2 -and $q.Retries -eq 1 -and $q.Body -match 'text_delta' -and [regex]::Matches($q.Body, 'event: message_start').Count -eq 1) { Pass 'Streaming: nur die zweite Antwort kommt an' }
+    else { Fail "Streaming: $(Get-QInfo $q)" }
+    $toolTurn = @(
+        @{ role = 'user'; content = 'q5' }
+        @{ role = 'assistant'; content = @(@{ type = 'tool_use'; id = 'toolu_q5'; name = 'tool_a'; input = @{} }) }
+        @{ role = 'user'; content = @(@{ type = 'tool_result'; tool_use_id = 'toolu_q5'; content = 'ok __mock_empty_always__' }) })
+    $no = [ordered]@{
+        'anderer Workflow'          = (Send-Q 'q6 __mock_empty_always__' -System "<<la-wf:agent.guide>>`nSYS")
+        'ohne Kennung'              = (Send-Q 'q7 __mock_empty_always__' -System 'SYS')
+        'nach Werkzeug-Ergebnis'    = (Send-Q '' -Messages $toolTurn)
+        'stop_reason max_tokens'    = (Send-Q 'q8 __mock_empty_always_maxtokens__')
+        'Antwort mit Text'          = (Send-Q 'q9') }
+    $bad = @($no.Keys | Where-Object { $no[$_].Status -ne '200' -or $no[$_].Upstream -ne 1 -or $no[$_].Retries -ne 0 })
+    if ($bad.Count -eq 0) { Pass 'kein Neuversuch: anderer Workflow, ohne Kennung, nach Werkzeug-Ergebnis, max_tokens, Antwort mit Text' }
+    else { Fail "Neuversuch zu viel: $(($bad | ForEach-Object { "$_ : $(Get-QInfo $no[$_])" }) -join ' | ')" }
 
     # (f) Privacy: Kanarien + Schluessel nie im Journal (inkl. kaputtem JSON)
     Write-Host '  (f) Privacy: Prompt-Inhalt und Schluessel nie im Journal'

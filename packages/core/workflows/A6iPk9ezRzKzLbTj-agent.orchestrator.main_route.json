@@ -5890,9 +5890,9 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Bewusst keine Antwort: NO_REPLY**\n\nAntwortet ein Spezialist nur mit der Zeile NO_REPLY (agent.tool_show_list hat die Liste samt Lücken-Frage schon gesendet), setzt Relay compose silent: kein Text, kein Leer-Hinweis, kein Sticker, kein Rahmensatz, keine Folge-Nachricht der Geführten Abfolge (silent lesen Has text?, Run plan rollout und Send due prompt). Jede Relay-Kette entfernt die Zeile ebenfalls. Eine wirklich leere Antwort bleibt ein Fehler (Hinweis des Vermittlers bzw. core.orch.relay_empty). Test real_ingress ri129/ri130.",
+        "content": "## DB-Automatik\n**Bewusst keine Antwort: NO_REPLY**\n\nAntwortet ein Spezialist nur mit der Zeile NO_REPLY (agent.tool_show_list hat die Liste samt Lücken-Frage schon gesendet), setzt Relay compose silent: kein Text, kein Leer-Hinweis, kein Sticker, kein Rahmensatz, keine Folge-Nachricht der Geführten Abfolge (silent lesen Has text?, Run plan rollout und Send due prompt). Jede Relay-Kette entfernt die Zeile ebenfalls. Eine wirklich leere Antwort bleibt ein Fehler (Hinweis des Vermittlers bzw. core.orch.relay_empty); beim Router sendet der LLM-Gateway die Anfrage vorher einmal neu (ri190/ri191), aber nicht nach einem Werkzeug-Ergebnis (llm_gateway_test q). Test real_ingress ri129/ri130.",
         "height": 300,
-        "width": 200,
+        "width": 240,
         "color": 4
       },
       "type": "n8n-nodes-base.stickyNote",

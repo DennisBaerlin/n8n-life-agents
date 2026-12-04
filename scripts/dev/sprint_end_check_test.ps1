@@ -197,6 +197,24 @@ $r = Run @{ Sessions = @((S 'local_lead' 'L' '' $false), (S 'local_c0de' 'P' 'lo
 Assert-That 'beendet (Status-Zettel done/idle) statt archiviert: OK' ((Get-Step $r 6).Ok)
 $r = Run @{ Sessions = @((S 'local_lead' 'L' '' $false)) }
 Assert-That 'ID ohne Session: OFFEN' ((Get-Step $r 6).Open[0] -like '*keine bekannte Session*')
+$r = Run @{ StandText = $oldStand + "Leitung S7: ``local_andere``, angepinnt`n" }
+Assert-That 'im laufenden Sprint gilt die Leitungs-Datei, nicht die Zeile im Stand: OK' ((Get-Step $r 6).Ok) ((Get-Step $r 6).Open -join ' | ')
+
+# Nach der Uebergabe steht in der Leitungs-Datei schon die neue Leitung; die Prozess-Session hat die abgebende gestartet.
+$oldLed = $oldStand + "Leitung S7: ``local_lead`` (vom Owner ernannt). Vorgaengerin S6: ``local_ur``.`n"
+$handed = Mx $post @{ ArchStandText = $oldLed; LeadId = 'local_neu'; SelfId = 'local_neu'; Sessions = @((S 'local_neu' 'Leitung neu' '' $false), (S 'local_lead' 'Leitung alt' '' $false), $proc) }
+$r = Run $handed
+Assert-That 'Uebergabe: Prozess-Session der abgebenden Leitung (Zeile im archivierten Stand) zaehlt' ((Get-Step $r 6).Ok) ((Get-Step $r 6).Open -join ' | ')
+$r = Run (Mx $handed @{ ArchStandText = $oldStand + "Leitung: local_lead`n" })
+Assert-That 'Uebergabe: Zeile "Leitung: local_..." ohne Sprint-Nummer und ohne Backticks zaehlt auch' ((Get-Step $r 6).Ok) ((Get-Step $r 6).Open -join ' | ')
+$r = Run (Mx $handed @{ Sessions = @((S 'local_neu' 'Leitung neu' '' $false), (S 'local_c0de' 'P' 'local_neu' $true '' '' '2026-12-05 10:01')) })
+Assert-That 'Uebergabe: von der neuen Leitung gestartet zaehlt nicht fuer den archivierten Sprint' ((-not (Get-Step $r 6).Ok) -and (Get-Step $r 6).Open[0] -like '*nicht von der Leitung*local_lead*') ((Get-Step $r 6).Open -join ' | ')
+$r = Run (Mx $handed @{ Sessions = @((S 'local_neu' 'Leitung neu' '' $false), (S 'local_c0de' 'P' 'local_fremd' $true '' '' '2026-12-05 10:01')) })
+Assert-That 'Uebergabe: von einer dritten Session gestartet: OFFEN' (-not (Get-Step $r 6).Ok)
+$r = Run (Mx $handed @{ ArchStandText = $oldStand })
+Assert-That 'Uebergabe ohne Zeile "Leitung:" im archivierten Stand: weiter streng gegen die Leitungs-Datei, Meldung nennt die Zeile' ((-not (Get-Step $r 6).Ok) -and (Get-Step $r 6).Open[0] -like '*nicht von der Leitung*Zeile*Leitung:*') ((Get-Step $r 6).Open -join ' | ')
+$r = Run (Mx $handed @{ ArchStandText = $oldStand + "Text: Leitung: local_lead`n" })
+Assert-That 'nur eine Zeile, die mit "Leitung" beginnt, benennt die Leitung' (-not (Get-Step $r 6).Ok)
 
 Write-Host 'Schritt 7 und 8:'
 $r = Run

@@ -1285,6 +1285,7 @@
   "finance.dialog.pension_statement_text_gone": "Es fehlt keine Renteninformation mehr. Du musst nichts tun.",
   "finance.dialog.docs_text_toast": "Hier kommt die Erinnerung als Text",
   "finance.dialog.docs_text_inactive": "Der Bereich Finanzen ist ausgeschaltet, deshalb kann ich die Erinnerung gerade nicht zeigen.",
+  "finance.dialog.docs_pic_flag_open": "fehlt noch",
   "finance.cron.remind_loan_end.label": "Kredit-Erinnerung (bald abbezahlt)",
   "finance.cron.remind_loan_end.on_message": "Kredit-Erinnerung an: Kurz bevor ein Kredit abbezahlt ist, sage ich dir, wann die letzte Rate kommt und wie viel Geld du danach jeden Monat mehr hast.",
   "finance.cron.remind_loan_end.off_message": "Kredit-Erinnerung aus: Ich sage dir nicht mehr Bescheid, wenn ein Kredit bald abbezahlt ist, auch nicht bei einer größeren letzten Rate. Wieder einschalten: Tippe auf /reminders.",

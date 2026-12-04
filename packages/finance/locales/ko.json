@@ -1285,6 +1285,7 @@
   "finance.dialog.pension_statement_text_gone": "이제 빠진 연금 안내서가 없어요. 할 일은 없어요.",
   "finance.dialog.docs_text_toast": "알림을 텍스트로 보여 드려요",
   "finance.dialog.docs_text_inactive": "금융 영역이 꺼져 있어서 지금은 알림을 보여 드릴 수 없어요.",
+  "finance.dialog.docs_pic_flag_open": "남음",
   "finance.cron.remind_loan_end.label": "대출 알림 (상환 곧 완료)",
   "finance.cron.remind_loan_end.on_message": "대출 알림 켜짐: 대출 상환이 곧 끝나면 마지막 상환일과 그 후 매월 더 쓸 수 있는 금액을 알려 드릴게요.",
   "finance.cron.remind_loan_end.off_message": "대출 알림 꺼짐: 대출 상환이 곧 끝나도, 마지막 상환금이 커도 더 이상 알려 드리지 않을게요. 다시 켜려면 /reminders 를 누르세요.",

@@ -1,8 +1,8 @@
 -- ============================================================
 -- test_fn_docs_due_message -- Inhalt der Erinnerungen Monats-Check und Renten-Check (Bild und Text aus einer Adresse)
 --   finance.fn_docs_due_message: Zeilen in der Reihenfolge der Faelligkeits-fn, Zeichen und Name getrennt, Art (Auszug,
---   Datei, gemischt) waehlt Kopf, Notiz und Satz; die Text-Fassung traegt dieselben Text-Verweise wie die bisherige
---   Nachricht (Kopf mit Stichtag, je Eintrag eine Zeile, Anleitung nur bei PDF-Konten). Alle anderen Konten und Renten
+--   Datei, gemischt) waehlt Kopf, Notiz und Satz; die Text-Fassung traegt Kopf mit Stichtag, je Eintrag eine
+--   Zeile, Anleitung nur bei PDF-Konten. Alle anderen Konten und Renten
 --   werden im Test geschlossen bzw. pausiert, damit nur die eigenen zaehlen. Werte erfunden, Zeitraum 2030.
 -- ============================================================
 BEGIN;

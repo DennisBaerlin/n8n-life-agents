@@ -1,9 +1,9 @@
 #Requires -Version 7.6
 # Definition agent.finance.cron_remind_pension_statement -> Build-CronRemindPensionStatement. Dot-gesourct von build.ps1.
 # Deterministisch, kein LLM, kein Write: Renteninformation-Erinnerung (Muster cron_reconcile_accounts).
-# Schedule -> finance.fn_pension_statements_due() (aktive gesetzliche/betriebliche Renten, deren juengste
-# Renteninformation aelter als 13 Monate ist oder die noch keine haben) -> Bild-Karte, sonst die Text-Nachricht mit
-# Anleitung + Knopf [Abschalt-Knopf core.reminders.btn_off] (Inhalt, Malen und Senden: docs_due_reminder.ps1).
+# Schedule -> finance.fn_docs_due_message (kind pensions; faellig laut fn_pension_statements_due: aktive gesetzliche/
+# betriebliche Renten, deren juengste Renteninformation aelter als 13 Monate ist oder die noch keine haben) -> Bild-Karte,
+# sonst die Text-Fassung mit Anleitung + Abschalt-Knopf (Inhalt, Malen und Senden: docs_due_reminder.ps1).
 # Zeitplan = Platzhalter __CFG_SCHEDULE_REMIND_PENSION_STATEMENT__.
 #
 # Design wie der Monats-Check: kein sendAndWait (die Antwort ist eine Datei; Dateien loesen kein offenes Gate auf). Der
@@ -27,7 +27,7 @@ function Build-CronRemindPensionStatement {
 
     $stickyOverview = Build-Sticky 'Überblick' @(-680, -620) `
         'Renteninformation-Erinnerung (monatlich geprüft, kein LLM, kein Write)' `
-        'Schedule (Cron aus core.config schedule.remind_pension_statement, Standard 15 10 5 * *). finance.fn_pension_statements_due() liefert die aktiven gesetzlichen/betrieblichen Renten, deren jüngste Renteninformation älter als 13 Monate ist oder die noch keine haben (dieselbe stale/never-Regel wie das Berater-Fenster fn_pension_outlook). Den Inhalt baut finance.fn_docs_due_message (kind pensions). IF count>0 -> Bild-Karte (Notiz daneben; Person in der grauen Zeile) mit Knöpfen  Monatliche Prüfung: die DRV schickt die Renteninformation zu individuellen Terminen, eine fällige Rente erscheint so spätestens einen Monat nach Ablauf. Vor dem Versand belegt Budget claim (Klasse priority, unter finance_rw) den Tages-Slot; in einer Pause entfällt die Nachricht, der nächste reguläre Lauf meldet.' 280 560
+        'Schedule (Cron aus core.config schedule.remind_pension_statement, Standard 15 10 5 * *). finance.fn_pension_statements_due() liefert die aktiven gesetzlichen/betrieblichen Renten, deren jüngste Renteninformation älter als 13 Monate ist oder die noch keine haben (dieselbe stale/never-Regel wie das Berater-Fenster fn_pension_outlook). Den Inhalt baut finance.fn_docs_due_message (kind pensions). IF count>0 -> Bild-Karte (Notiz daneben; Person in der grauen Zeile) mit den Knöpfen Als Text zeigen (docs:text:pensions) und Abschalten (cron_off:remind_pension_statement, wieder an über /reminders); kein Bild -> die Text-Fassung. Monatliche Prüfung: die DRV schickt die Renteninformation zu individuellen Terminen, eine fällige Rente erscheint so spätestens einen Monat nach Ablauf. Vor dem Versand belegt Budget claim (Klasse priority, unter finance_rw) den Tages-Slot; in einer Pause entfällt die Nachricht, der nächste reguläre Lauf meldet.' 280 560
 
     $stickyDesign = Build-Sticky 'Workflow danach' @(-680, 320) `
         'Ein PDF -> eine Karte -> ein atomarer Write' `

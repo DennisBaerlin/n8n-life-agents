@@ -6,7 +6,7 @@
 #   -> @{ Nodes; Conns; Entry = 'Find due' }. Der Cron verbindet sein Gate (Cron on? true) mit Entry.
 # Inhalt allein aus finance.fn_docs_due_message (Struktur mit Text-Verweisen, gerendert per uiRender in der Owner-Sprache):
 # Find due (finance_ro) -> Any due? -> Budget claim (finance_rw, Klasse priority) -> Read cards config -> Paint pictures -> Pictures?
-#   -> Bild-Folge (New-ListPhotoChain) | Send text (die bisherige Text-Nachricht, wortgleich, mit Abschalt-Knopf).
+#   -> Bild-Folge (New-ListPhotoChain) | Send text (Text-Fassung samt Abschalt-Knopf).
 # Der Abschalt-Knopf am Ersatz-Text steht als Literal (cron_toggle_lint liest ihn statisch); am Foto kommt er aus der fn (off_key).
 function New-DocsDueReminderNodes {
     param([Parameter(Mandatory)][ValidateSet('statements', 'pensions')][string]$Kind, [Parameter(Mandatory)]$CredRo,
@@ -132,7 +132,7 @@ return [{ json: { form: 'pictures', announce, photos, text } }];
          'Paint pictures malt alles, bevor etwas gesendet wird (Bild-Maler 127.0.0.1:8085, Budget cards.paint_budget_ms): ein Eintrag = Vorlage progress, 2 bis cards.list_max_rows = ein Listen-Bild, mehr = gleich große Teile über listPicture (Kopf „k von n“, „Bild i von n“, je Bild ein Satz nach Art der Zeilen). ' +
          'Höhen-Probe: Jedes Bild wird zusätzlich in der höchsten Fassung gemalt, die es beim späteren Austausch zeigen kann (Marke „fehlt noch“ in jeder Zeile, längste Unterzeile); passt sie nicht, gilt der nächste Kandidat mit mehr Bildern, sonst bleibt der zuletzt passende. ' +
          'Senden über New-ListPhotoChain: Ankündigung mit „Alles als Text-Liste“ nur bei mehreren Bildern, dann geschützte Fotos; „Als Text zeigen“ (docs:text:<kind> -> finance.fn_handle_docs_text_cb) und Abschalten nur am letzten Bild. ' +
-         'Kein Bild (Maler fehlt, Zeitlimit, Einstellung fehlt, zu viele Einträge), Foto sicher abgelehnt oder Gateway ohne Antwort -> Send text: die bisherige Nachricht wortgleich mit Abschalt-Knopf. Ein Zeitlimit oder 5xx von Telegram kann zugestellt sein -> kein Text.') 520 560
+         'Kein Bild (Maler fehlt, Zeitlimit, Einstellung fehlt, zu viele Einträge), Foto sicher abgelehnt oder Gateway ohne Antwort -> Send text: Text-Fassung aus fn_docs_due_message mit Abschalt-Knopf. Ein Zeitlimit oder 5xx von Telegram kann zugestellt sein -> kein Text.') 520 560
 
     $nodes = @($find, $ifAny, $budget.Pg, $budget.If, $budgetNo, $none, $cfg, $paint, $ifPics) + $chain.Nodes + @($sent, $send, $sticky)
     $conns = [ordered]@{

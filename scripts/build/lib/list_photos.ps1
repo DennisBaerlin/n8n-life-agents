@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-# Dot-gesourct von build.ps1 (braucht New-TelegramSendPhotoNode, New-PhotoRejectedIf, Build-If, Build-Loop, Build-WaitSeconds, E).
+# Dot-gesourct von build.ps1 (braucht New-TelegramSendPhotoNode, New-PhotoRejectedIf, New-TelegramInlineKeyboardSendNode, Build-If, Build-Loop, Build-WaitSeconds, New-Id, E).
 
 # Die eine Sende-Kette einer gemalten Bild-Folge (docs/reference/ui.md *Bild-Karten*): Ankuendigung (nur bei mehreren Bildern),
 # dann je Bild ein geschuetztes Foto, 1,2 s Abstand (Telegram erlaubt etwa eine Nachricht je Sekunde). Erwartet einen Code-Knoten

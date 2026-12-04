@@ -5,7 +5,8 @@
 --   typisierten Werten; der Cron rendert sie per uiRender in der Owner-Sprache, der Handler per core.fn_ui_render_values.
 --   Faelligkeit kommt allein aus finance.fn_statements_due bzw. finance.fn_pension_statements_due (keine eigene Regel).
 --   Eingabe p: kind ('statements' | 'pensions', Pflicht), today (opt, date; Default core.fn_today, nur Konten).
---   Rueckgabe {ok:true, kind, count, rows:[{id, symbol, name, detail:[tpl], probe_detail:[tpl], file_export}],
+--   Rueckgabe {ok:true, kind, count, rows:[{id, symbol, name, detail:[tpl|Text], probe_detail:[tpl|Text], file_export,
+--     label (nur pensions: Name samt Person, fuer den Satz unter dem Bild)}],
 --     title, head, note, cap (tpl, je nach count und Art), head_part_key, cap_part_keys {pdf, file, mixed},
 --     text:[[tpl]] (Text-Fassung: Bloecke, Zeilen je Block mit Zeilenumbruch, Bloecke mit Leerzeile verbinden),
 --     off_key (cron_enable-Schluessel), text_data (callback_data des Knopfs „Als Text zeigen“)}
@@ -91,7 +92,7 @@ BEGIN
             'cap_part_keys', jsonb_build_object('pdf', 'finance.dialog.monthly_check_cap_part',
                                                 'file', 'finance.dialog.monthly_check_cap_part_file',
                                                 'mixed', 'finance.dialog.monthly_check_cap_part_mixed'),
-            -- Text-Fassung wortgleich mit der bisherigen Nachricht: Kopf mit Stichtag, je Konto eine Zeile, Anleitung nur bei PDF-Konten
+            -- Text-Fassung: Kopf mit Stichtag, je Konto eine Zeile, Anleitung nur bei PDF-Konten
             'text', jsonb_build_array(
                         jsonb_build_array(core.fn_ui_tpl('finance.dialog.monthly_check_intro', jsonb_build_object('date', core.fn_ui_date(v_cut)))),
                         v_lines)

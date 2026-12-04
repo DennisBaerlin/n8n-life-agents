@@ -50,9 +50,11 @@ const statements = (accs) => {
   const n = accs.length;
   const pdf = accs.some((a) => !a.file_export), file = accs.some((a) => a.file_export);
   const art = pdf && file ? '_mixed' : (file ? '_file' : '');
-  const rows = accs.map((a) => ({ id: a.id, symbol: a.symbol, name: a.name, file_export: a.file_export,
-    detail: (pdf && file && a.file_export ? [tpl(K + 'pic_file')] : []).concat(a.covered ? [tpl(K + 'pic_until', { date: date(a.covered) })] : [tpl(K + 'pic_never')]),
-    probe_detail: [tpl(K + 'pic_until', { date: date('2026-10-31') })] }));
+  const rows = accs.map((a) => {
+    const detail = (pdf && file && a.file_export ? [tpl(K + 'pic_file')] : []).concat(a.covered ? [tpl(K + 'pic_until', { date: date(a.covered) })] : [tpl(K + 'pic_never')]);
+    return { id: a.id, symbol: a.symbol, name: a.name, file_export: a.file_export, detail,
+      probe_details: [detail, [tpl(K + 'pic_until', { date: date('2026-10-31') })]] };
+  });
   const one = n === 1 ? rows[0] : null;
   return { ok: true, kind: 'statements', count: n, rows,
     title: tpl(K + 'pic_title'), head: n === 1 ? tpl(K + 'pic_head_one') : tpl(K + 'pic_head', { n }),
@@ -69,7 +71,7 @@ const pensions = (ps) => {
   const n = ps.length;
   const rows = ps.map((p) => ({ id: p.id, symbol: '🏛️', name: p.name, file_export: false, label: p.name + ' (' + p.owner + ')',
     detail: [p.owner, p.last ? tpl(P + 'pic_last', { date: date(p.last) }) : tpl(P + 'pic_never')],
-    probe_detail: [p.owner, tpl(P + 'pic_last', { date: date('2026-11-04') })] }));
+    probe_details: [[p.owner, p.last ? tpl(P + 'pic_last', { date: date(p.last) }) : tpl(P + 'pic_never')], [p.owner, tpl(P + 'pic_last', { date: date('2026-11-04') })]] }));
   return { ok: true, kind: 'pensions', count: n, rows,
     title: tpl(P + 'pic_title'), head: n === 1 ? tpl(P + 'pic_head_one') : tpl(P + 'pic_head', { n }),
     note: tpl(n === 1 ? P + 'pic_note_one' : P + 'pic_note'),
@@ -183,6 +185,23 @@ test('Hoehen-Probe: jede Probe-Zeile traegt die Marke fehlt noch und die laengst
   assert.equal(probe.length, 1);
   assert.deepEqual(probe[0].data.groups[0].rows[0].flag, { text: T['finance.dialog.docs_pic_flag_open'], tone: 'warn' });
   assert.equal(probe[0].data.groups[0].rows[0].detail, fill(K + 'pic_until', { date: '31.10.2026' }));
+});
+
+test('Hoehen-Probe gemischt: offene Datei-Zeile samt Datei-Schritt ist laenger als die erledigte und wird gemalt', async () => {
+  await run(statements([account(1), account(2, { file_export: true }), account(3, { covered: null })]));
+  const probe = calls.filter((c) => c.template === 'list' && c.data.groups[0].rows.every((r) => r.flag));
+  const rows = probe[0].data.groups[0].rows;
+  assert.equal(rows[1].detail, T[K + 'pic_file'] + ' · ' + fill(K + 'pic_until', { date: '30.09.2026' }));
+  const never = T[K + 'pic_never'], done = fill(K + 'pic_until', { date: '31.10.2026' });
+  assert.equal(rows[2].detail, never.length > done.length ? never : done);
+});
+
+test('Stand-Zeile: einmal Stand und das Datum, im Listen- wie im Einzelbild', async () => {
+  const want = fill('core.list.stamp', { date: '04.11.2026' });
+  await run(statements(many(2, account)));
+  assert.equal(calls[0].data.stamp, want);
+  await run(statements([account(1)]));
+  assert.equal(calls[0].data.stamp, want);
 });
 
 test('langer Kontoname malt, Name ungekuerzt in den Bild-Daten', async () => {

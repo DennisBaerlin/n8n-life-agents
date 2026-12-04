@@ -5,7 +5,7 @@
 --   typisierten Werten; der Cron rendert sie per uiRender in der Owner-Sprache, der Handler per core.fn_ui_render_values.
 --   Faelligkeit kommt allein aus finance.fn_statements_due bzw. finance.fn_pension_statements_due (keine eigene Regel).
 --   Eingabe p: kind ('statements' | 'pensions', Pflicht), today (opt, date; Default core.fn_today, nur Konten).
---   Rueckgabe {ok:true, kind, count, rows:[{id, symbol, name, detail:[tpl|Text], probe_detail:[tpl|Text], file_export,
+--   Rueckgabe {ok:true, kind, count, rows:[{id, symbol, name, detail:[tpl|Text], probe_details:[[tpl|Text]], file_export,
 --     label (nur pensions: Name samt Person, fuer den Satz unter dem Bild)}],
 --     title, head, note, cap (tpl, je nach count und Art), head_part_key, cap_part_keys {pdf, file, mixed},
 --     text:[[tpl]] (Text-Fassung: Bloecke, Zeilen je Block mit Zeilenumbruch, Bloecke mit Leerzeile verbinden),
@@ -13,7 +13,8 @@
 --   | {ok:false, reason:'bad_kind'}.
 --   name ohne Zeichen (das Zeichen steht in symbol; ein Kontoname, der selbst mit einem Listen-Zeichen beginnt, verliert es);
 --   Renten tragen die Person in der grauen Zeile (bleibt bei langem Namen sichtbar). file_export nur bei Konten.
---   probe_detail = die laengste Unterzeile, die der Eintrag beim spaeteren Austausch zeigen kann (Hoehen-Probe beim Senden).
+--   probe_details = die Unterzeilen, die der Eintrag beim spaeteren Austausch zeigen kann: [offen (= detail), erledigt
+--   (Datum gesetzt)]; die Hoehen-Probe beim Senden malt je Zeile die laengere.
 --   STABLE, INVOKER (laeuft unter finance_ro im Cron und unter der Host-Verbindung im Handler). plpgsql: ruft alphabetisch
 --   spaetere R__-fns (late-bound).
 --   Tests: tests/db/finance/test_fn_docs_due_message.sql
@@ -55,8 +56,9 @@ BEGIN
                                THEN jsonb_build_array(core.fn_ui_tpl('finance.dialog.monthly_check_pic_never'))
                                ELSE jsonb_build_array(core.fn_ui_tpl('finance.dialog.monthly_check_pic_until',
                                         jsonb_build_object('date', core.fn_ui_date(r.covered)))) END,
-                'probe_detail', jsonb_build_array(core.fn_ui_tpl('finance.dialog.monthly_check_pic_until',
-                                        jsonb_build_object('date', core.fn_ui_date(v_cut)))));
+                -- vorerst nur die erledigte Fassung; die offene (= detail) setzt der Block nach der Schleife davor
+                'probe_details', jsonb_build_array(jsonb_build_array(core.fn_ui_tpl('finance.dialog.monthly_check_pic_until',
+                                        jsonb_build_object('date', core.fn_ui_date(v_cut))))));
             v_lines := v_lines || core.fn_ui_tpl(
                 CASE WHEN r.file_export THEN 'finance.dialog.monthly_check_line_file' ELSE 'finance.dialog.monthly_check_line' END,
                 jsonb_build_object('name', r.label, 'date', CASE WHEN r.covered IS NULL
@@ -71,6 +73,10 @@ BEGIN
             v_rows := (SELECT jsonb_agg(CASE WHEN (x->>'file_export')::boolean
                                              THEN jsonb_set(x, '{detail}', jsonb_build_array(core.fn_ui_tpl('finance.dialog.monthly_check_pic_file')) || (x->'detail'))
                                              ELSE x END ORDER BY o)
+                         FROM jsonb_array_elements(v_rows) WITH ORDINALITY y(x, o));
+        END IF;
+        IF v_n > 0 THEN
+            v_rows := (SELECT jsonb_agg(jsonb_set(x, '{probe_details}', jsonb_build_array(x->'detail') || (x->'probe_details')) ORDER BY o)
                          FROM jsonb_array_elements(v_rows) WITH ORDINALITY y(x, o));
         END IF;
         v_one := CASE WHEN v_n = 1 THEN v_rows->0 END;
@@ -115,9 +121,14 @@ BEGIN
                           || CASE WHEN r.last IS NULL THEN jsonb_build_array(core.fn_ui_tpl('finance.dialog.pension_statement_pic_never'))
                                   ELSE jsonb_build_array(core.fn_ui_tpl('finance.dialog.pension_statement_pic_last',
                                            jsonb_build_object('date', core.fn_ui_date(r.last)))) END,
-                'probe_detail', CASE WHEN r.pid IS NOT NULL THEN jsonb_build_array(r.owner) ELSE '[]'::jsonb END
+                'probe_details', jsonb_build_array(
+                          CASE WHEN r.pid IS NOT NULL THEN jsonb_build_array(r.owner) ELSE '[]'::jsonb END
+                          || CASE WHEN r.last IS NULL THEN jsonb_build_array(core.fn_ui_tpl('finance.dialog.pension_statement_pic_never'))
+                                  ELSE jsonb_build_array(core.fn_ui_tpl('finance.dialog.pension_statement_pic_last',
+                                           jsonb_build_object('date', core.fn_ui_date(r.last)))) END,
+                          CASE WHEN r.pid IS NOT NULL THEN jsonb_build_array(r.owner) ELSE '[]'::jsonb END
                           || jsonb_build_array(core.fn_ui_tpl('finance.dialog.pension_statement_pic_last',
-                                           jsonb_build_object('date', core.fn_ui_date(v_today)))),
+                                           jsonb_build_object('date', core.fn_ui_date(v_today))))),
                 -- im Satz unter dem Bild: Name samt Person (zwei gleichnamige gesetzliche Renten sonst nicht zu unterscheiden)
                 'label', CASE WHEN r.pid IS NOT NULL THEN r.name || ' (' || r.owner || ')' ELSE r.name END);
             v_lines := v_lines || core.fn_ui_tpl('finance.dialog.pension_statement_line',

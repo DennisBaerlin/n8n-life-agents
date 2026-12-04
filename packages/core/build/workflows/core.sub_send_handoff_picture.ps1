@@ -129,6 +129,7 @@ return [{ json: { form: 'pictures', announce: announce, photos: photos, effect: 
     $chain = New-ListPhotoChain -PaintName 'Paint pictures' -ChatIdJs "String(`$('Start').first().json.chat_id || '')" -X 0 -Y -100 `
         -DoneTarget 'Effect line?' -FailTarget 'Return photo failed'
     $ifEff = Build-If 'Effect line?' @(880, -200) "={{ String($P.effect || '') !== '' }}" 'true' 'equals' 'boolean'
+    $ifEff['executeOnce'] = $true   # nach der Foto-Schleife kommen n Items an; die Folgezeile geht genau einmal
     $eff = New-TelegramSendNode 'Send effect' @(1100, -300) "={{ $P.effect }}" -ChatIdExpr $chat -OnError 'continueRegularOutput'
 
     $retSent = Build-Return @(1320, -200) @(

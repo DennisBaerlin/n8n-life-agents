@@ -70,14 +70,19 @@ const paint = async (spec) => {
   } catch (e) { return { ok: false, reason: 'unreachable' }; }
 };
 const row = (r) => ({ symbol: r.symbol || '', name: String(r.name || ''), detail: (r.detail || []).map(v).filter(Boolean).join(' · ') });
-// Hoehen-Probe: die hoechste Fassung beim spaeteren Austausch (Chip „fehlt noch“, laengste Unterzeile)
-const probeRow = (r) => ({ symbol: r.symbol || '', name: String(r.name || ''), detail: (r.probe_detail || []).map(v).filter(Boolean).join(' · '),
+// Hoehen-Probe: die hoechste Fassung beim spaeteren Austausch (Chip „fehlt noch“, die laengere der Unterzeilen offen/erledigt)
+const probeLine = (r) => (r.probe_details || []).map((l) => (l || []).map(v).filter(Boolean).join(' · '))
+  .reduce((a, b) => (b.length >= a.length ? b : a), '');
+const probeRow = (r) => ({ symbol: r.symbol || '', name: String(r.name || ''), detail: probeLine(r),
                            flag: { text: U.t('finance.dialog.docs_pic_flag_open'), tone: 'warn' } });
 const title = v(m.title), head = v(m.head), note = v(m.note), cap = v(m.cap);
-const stamp = U.fill(U.t('core.list.stamp'), { date: { kind: 'date', value: $now.toFormat('yyyy-MM-dd') } });
+// listPicture setzt den Stand-Text selbst und bekommt das rohe Datum; progress braucht ihn fertig
+const today = { kind: 'date', value: $now.toFormat('yyyy-MM-dd') };
+const stamp = U.fill(U.t('core.list.stamp'), { date: today });
 const btns = (multi) => [[{ text: U.t(multi ? 'core.list.all_text' : 'core.list.show_text'), data: m.text_data }], [off]];
 const probeOk = async (specs) => { for (const s of specs) { const p = await paint(s); if (!p.ok) return p.reason; } return 'ok'; };
 
+// Ein Eintrag: keine Hoehen-Probe, denn es gibt keinen Kandidaten mit mehr Bildern (zu hoch hiesse ohnehin: dieses Bild bleibt)
 if (n === 1) {
   const spec = { template: 'progress', data: { title, headline: head, subline: note, cells: 0, filled: 0, rows: [row(rows[0])], stamp } };
   const img = await paint(spec);
@@ -85,7 +90,7 @@ if (n === 1) {
   return [{ json: { form: 'pictures', announce: null, text, photos: [{ png: img.png, text: cap, buttons: btns(false), ids: [rows[0].id] }] } }];
 }
 // listPicture rendert die Zeilen selbst und erwartet detail als Liste roher Werte (ein fertiger Text fiele still weg)
-const plan = listPicture({ count: n, card: { title, headline: title, groups: [{ rows: rows.map((r) => ({ symbol: r.symbol, name: r.name, detail: r.detail })) }], stamp } }, U,
+const plan = listPicture({ count: n, card: { title, headline: title, groups: [{ rows: rows.map((r) => ({ symbol: r.symbol, name: r.name, detail: r.detail })) }], stamp: today } }, U,
                          { maxImages: Number(R.max_images), minRows: 2, maxRows: Number(R.max_rows) });
 if (plan.text) return asText(plan.text);
 const partArt = (part) => part.every((r) => r.file_export) ? 'file' : (part.some((r) => r.file_export) ? 'mixed' : 'pdf');
@@ -125,12 +130,11 @@ return [{ json: { form: 'pictures', announce, photos, text } }];
     # Ersatz-Text: kein Bild, Foto abgelehnt oder Gateway ohne Antwort (nie bei unklarem Ausgang, New-ListPhotoChain)
     $send = New-TelegramInlineKeyboardSendNode 'Send text' @(($X + 1540), 100) "={{ `$('Paint pictures').first().json.text }}" `
         @( @{ Text = "={{ `$('Find due').first().json.ui.t['core.reminders.btn_off'] }}"; Data = "cron_off:$offKey" } )
-    $send['onError'] = 'continueRegularOutput'
 
     $sticky = Build-Sticky 'Bild-Karte' @(($X + 880), -900) 'Bild statt Text, Text als Ersatz (nie beides)' `
         ('Find due liest den ganzen Inhalt aus finance.fn_docs_due_message (Zeilen mit Zeichen und Name, Kopf, Satz unter dem Bild, Text-Fassung als Text-Verweise) und alle Texte in der Owner-Sprache; die Zahlen und die Art (Auszug, Umsatz-Datei, gemischt) entscheidet die fn. ' +
          'Paint pictures malt alles, bevor etwas gesendet wird (Bild-Maler 127.0.0.1:8085, Budget cards.paint_budget_ms): ein Eintrag = Vorlage progress, 2 bis cards.list_max_rows = ein Listen-Bild, mehr = gleich große Teile über listPicture (Kopf „k von n“, „Bild i von n“, je Bild ein Satz nach Art der Zeilen). ' +
-         'Höhen-Probe: Jedes Bild wird zusätzlich in der höchsten Fassung gemalt, die es beim späteren Austausch zeigen kann (Marke „fehlt noch“ in jeder Zeile, längste Unterzeile); passt sie nicht, gilt der nächste Kandidat mit mehr Bildern, sonst bleibt der zuletzt passende. ' +
+         'Höhen-Probe ab zwei Einträgen (bei einem gibt es keinen Ausweich-Kandidaten): Jedes Bild wird zusätzlich in der höchsten Fassung gemalt, die es beim späteren Austausch zeigen kann (Marke „fehlt noch“ in jeder Zeile, je Zeile die längere Unterzeile offen oder erledigt); passt sie nicht, gilt der nächste Kandidat mit mehr Bildern, sonst bleibt der zuletzt passende. ' +
          'Senden über New-ListPhotoChain: Ankündigung mit „Alles als Text-Liste“ nur bei mehreren Bildern, dann geschützte Fotos; „Als Text zeigen“ (docs:text:<kind> -> finance.fn_handle_docs_text_cb) und Abschalten nur am letzten Bild. ' +
          'Kein Bild (Maler fehlt, Zeitlimit, Einstellung fehlt, zu viele Einträge), Foto sicher abgelehnt oder Gateway ohne Antwort -> Send text: Text-Fassung aus fn_docs_due_message mit Abschalt-Knopf. Ein Zeitlimit oder 5xx von Telegram kann zugestellt sein -> kein Text.') 520 560
 

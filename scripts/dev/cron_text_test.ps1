@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+﻿#Requires -Version 7.6
 # cron_text_test.ps1 — deterministischer, kostenloser Test der Cron-Sends (docs/package-contract.md §3.11).
 # Jede Erinnerung/jeder Bericht, den der Bot von sich aus schickt, kommt in der Sprache des Empfaengers. Dieser Treiber
 # loest jeden Cron im Substrat echt aus und prueft das abgefangene Telegram (Mock) gegen den getrackten Katalog:

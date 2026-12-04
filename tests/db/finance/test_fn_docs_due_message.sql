@@ -44,7 +44,9 @@ BEGIN
        OR (v_row->>'file_export')::boolean THEN RAISE EXCEPTION 'FAIL [2 Zeile]: %', v_row; END IF;
     IF pg_temp.dm_key(v_row->'detail'->0) <> 'finance.dialog.monthly_check_pic_until'
        OR v_row->'detail'->0->'params'->'date'->>'value' <> '2030-09-30' THEN RAISE EXCEPTION 'FAIL [2 bestaetigt bis]: %', v_row; END IF;
-    IF v_row->'probe_detail'->0->'params'->'date'->>'value' <> '2030-10-31' THEN RAISE EXCEPTION 'FAIL [2 Probe-Zeile = Stichtag]: %', v_row; END IF;
+    -- Probe-Zeilen: offen (wie detail) und erledigt (bestaetigt bis Stichtag); der Cron malt die laengere
+    IF jsonb_array_length(v_row->'probe_details') IS DISTINCT FROM 2 OR v_row->'probe_details'->0 IS DISTINCT FROM v_row->'detail'
+       OR v_row->'probe_details'->1->0->'params'->'date'->>'value' IS DISTINCT FROM '2030-10-31' THEN RAISE EXCEPTION 'FAIL [2 Probe-Zeilen]: %', v_row; END IF;
     IF pg_temp.dm_key(v_r->'head') <> 'finance.dialog.monthly_check_pic_head_one' OR pg_temp.dm_key(v_r->'note') <> 'finance.dialog.monthly_check_pic_note_one'
        OR pg_temp.dm_key(v_r->'cap') <> 'finance.dialog.monthly_check_cap_one' OR v_r->'cap'->'params'->>'name' <> '__dm Tulvari' THEN
         RAISE EXCEPTION 'FAIL [2 Kopf und Satz]: %', v_r; END IF;
@@ -74,6 +76,9 @@ BEGIN
     SELECT e INTO v_row FROM jsonb_array_elements(v_r->'rows') e WHERE (e->>'id')::int = v_file;
     IF NOT (v_row->>'file_export')::boolean OR pg_temp.dm_key(v_row->'detail'->0) <> 'finance.dialog.monthly_check_pic_file'
        OR pg_temp.dm_key(v_row->'detail'->1) <> 'finance.dialog.monthly_check_pic_until' THEN RAISE EXCEPTION 'FAIL [4 Datei-Zeile]: %', v_row; END IF;
+    -- offene Probe-Zeile traegt den Datei-Schritt mit, die erledigte nicht
+    IF v_row->'probe_details'->0 IS DISTINCT FROM v_row->'detail' OR jsonb_array_length(v_row->'probe_details'->1) IS DISTINCT FROM 1
+       OR pg_temp.dm_key(v_row->'probe_details'->1->0) IS DISTINCT FROM 'finance.dialog.monthly_check_pic_until' THEN RAISE EXCEPTION 'FAIL [4 Probe-Zeilen gemischt]: %', v_row; END IF;
     IF pg_temp.dm_key(v_r->'cap') <> 'finance.dialog.monthly_check_cap_mixed' OR pg_temp.dm_key(v_r->'note') <> 'finance.dialog.monthly_check_pic_note_mixed'
        OR jsonb_array_length(v_r->'text') <> 3 THEN RAISE EXCEPTION 'FAIL [4 gemischt]: %', v_r; END IF;
     IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_r->'text'->1) l WHERE l->>'value' = 'finance.dialog.monthly_check_line_file') THEN
@@ -116,6 +121,8 @@ BEGIN
     IF v_row->>'symbol' <> '🏛️' OR v_row->>'name' <> '__dm Kribonel Usmatro' OR v_row->'detail'->>0 <> v_owner
        OR pg_temp.dm_key(v_row->'detail'->1) <> 'finance.dialog.pension_statement_pic_never'
        OR v_row->>'label' <> '__dm Kribonel Usmatro (' || v_owner || ')' THEN RAISE EXCEPTION 'FAIL [R2 Person in der grauen Zeile]: %', v_row; END IF;
+    IF v_row->'probe_details'->0 IS DISTINCT FROM v_row->'detail' OR v_row->'probe_details'->1->>0 IS DISTINCT FROM v_owner
+       OR v_row->'probe_details'->1->1->'params'->'date'->>'value' IS DISTINCT FROM core.fn_today()::text THEN RAISE EXCEPTION 'FAIL [R2 Probe-Zeilen]: %', v_row; END IF;
     SELECT e INTO v_row FROM jsonb_array_elements(v_r->'rows') e WHERE (e->>'id')::int = v_occ;
     IF v_row->>'symbol' <> '🏢' OR jsonb_array_length(v_row->'detail') <> 1
        OR v_row->'detail'->0->'params'->'date'->>'value' <> (core.fn_today() - 1127)::text THEN RAISE EXCEPTION 'FAIL [R3 ohne Person]: %', v_row; END IF;

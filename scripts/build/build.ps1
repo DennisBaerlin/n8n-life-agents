@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+﻿#Requires -Version 7.6
 # Build-Orchestrator: generiert alle Workflow-JSONs nach packages/<pkg>/workflows/ und den /help-Katalog.
 # Keine API-Calls (Deploy ins Substrat = bootstrap_test_stack.ps1 -Reset; Prod = provision.sh).
 #

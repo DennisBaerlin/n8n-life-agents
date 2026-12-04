@@ -10,7 +10,8 @@ DO $$
 DECLARE
   v_r jsonb; v_a int; v_b int; v_depot int; v_hold int; v_d date;
 BEGIN
-  v_a := (finance.fn_create_account('{"name":"__dt_a__","account_type":"cash","opening_balance":1000}'::jsonb)->>'account_id')::int;
+  -- Startdatum vor dem unten genannten Buchungsdatum (im Startbetrag lehnt die Buchung ab)
+  v_a := (finance.fn_create_account('{"name":"__dt_a__","account_type":"cash","opening_balance":1000,"opening_balance_date":"2026-01-01"}'::jsonb)->>'account_id')::int;
   v_b := (finance.fn_create_account('{"name":"__dt_b__","account_type":"cash"}'::jsonb)->>'account_id')::int;
 
   v_r := finance.fn_book_transaction(jsonb_build_object('account_id', v_a, 'amount', '12.5', 'direction', 'outflow',

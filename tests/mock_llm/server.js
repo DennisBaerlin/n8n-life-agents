@@ -346,6 +346,27 @@ function anthropicText(text) {
     usage: { input_tokens: 1, output_tokens: 1 } };
 }
 
+// Test-Ausloeser leere Antwort (llm_gateway_test (q), real_ingress ri190/ri191):
+// __mock_empty_<once|always>[_blank|_thinking|_maxtokens]__, nur in der letzten Nachricht gelesen (im Verlauf spaeterer
+// Anfragen steht der Marker noch). once = leer, ausser dieselbe Anfrage bekam eben erst (EMPTY_PAIR_MS) die leere
+// Antwort: das ist der Neuversuch. Ohne Frist ginge ein wiederholter Testlauf auch ohne Neuversuch gruen durch.
+const EMPTY_RE = /__mock_empty_(once|always)(?:_(blank|thinking|maxtokens))?__/;
+const EMPTY_PAIR_MS = 5000;
+const emptyAt = new Map();
+function emptyReply(payload, messages, raw) {
+  const m = EMPTY_RE.exec(JSON.stringify(messages[messages.length - 1] || ''));
+  if (!m) return null;
+  if (m[1] === 'once') {
+    const key = crypto.createHash('sha256').update(raw).digest('hex');
+    const retry = Date.now() - (emptyAt.get(key) || 0) < EMPTY_PAIR_MS;
+    if (retry) { emptyAt.delete(key); return null; }
+    emptyAt.set(key, Date.now());
+  }
+  const content = m[2] === 'blank' ? [{ type: 'text', text: ' \n' }]
+    : (m[2] === 'thinking' ? [{ type: 'thinking', thinking: '', signature: 'mock-signature-empty' }] : []);
+  return Object.assign({}, payload, { content, stop_reason: m[2] === 'maxtokens' ? 'max_tokens' : 'end_turn' });
+}
+
 // Echtes Anthropic-SSE (message_start / content_block_* / message_delta / message_stop) aus einem Payload —
 // usage-Eingabefelder in message_start, output_tokens in message_delta (wie die echte API).
 function sseFrames(p) {
@@ -535,6 +556,8 @@ const server = http.createServer((req, res) => {
     }
     // Fehlerbilder der Monitor-Probe (monitor_probe_test mf10): Szenario-Felder stop_reason und http_status.
     if (out.stop_reason) out.payload.stop_reason = out.stop_reason;
+    const empty = emptyReply(out.payload, (body && body.messages) || [], raw);
+    if (empty) { out.payload = empty; out.why += '+empty'; }
     out.payload.usage = Object.assign(mockUsage(markers), { output_tokens: 1 });
     // Aufzeichnung (eine JSON-Zeile je Call; der Harness liest sie via `docker exec cat`).
     // system_tail: die letzten Zeichen des System-Prompts (dort stehen die wechselnden Runtime-Flags, z. B.

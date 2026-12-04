@@ -26,6 +26,8 @@
 // AUSFALLSICHER: Body nicht lesbar → Original-Bytes weiter. Anthropic-400 mit "cache_control"/"tool_choice" →
 //   EINMAL ohne Einfuegen wiederholen (400er werden nicht berechnet), Zeile fallback:true. Jede Anfrage auf frischer
 //   Upstream-Verbindung, Schalter LLM_GATEWAY_UPSTREAM_IDLE_MS (Begruendung an UP_IDLE_MS).
+// LEERE ROUTER-ANTWORT: kommt der Router mit end_turn ohne Text und Werkzeug zurueck (nicht nach einem Werkzeug-
+//   Ergebnis), geht dieselbe Anfrage genau einmal neu raus (Abschnitt "Leere Router-Antwort"), Journal-Code empty_reply_retry.
 // MESSUNG (12-Factor): je Anfrage EINE JSON-Zeile {"ev":"usage",...} auf stdout → systemd-Journal. Bewusst die
 //   Anthropic-Feldnamen (input_tokens = UNGECACHTER Rest; Gesamt-Eingabe = input + cache_creation + cache_read),
 //   nicht OTel-GenAI (dort noch "Development"). Zusaetzlich haengt sie (mit id + Workflow) an
@@ -476,6 +478,42 @@ function sseTap(acc, onError) {
   };
 }
 
+// ---- Leere Router-Antwort: ein Neuversuch --------------------------------------------------------
+// WARUM hier: antwortet das Modell am Eingang mit gar nichts, bekaeme der Nutzer nur den festen Hinweis. Der Gateway sendet
+// dieselbe Anfrage einmal neu, bevor n8n etwas sieht: keine Workflow-Schleife, kein Werkzeug laeuft doppelt, nichts im
+// Gedaechtnis. Nur der Router (Workflow-Kennung) und nur ohne tool_result am Ende: danach geht der Spezialisten-Text ohnehin
+// raus, und ein zweiter Wurf koennte erneut einen Spezialisten rufen. Die zweite Antwort geht unveraendert weiter (auch
+// leer), ein Fehler nimmt den normalen Weg. Die erste Antwort wird dafuer ganz gepuffert. Test: llm_gateway_test (q).
+const EMPTY_RETRY_WF = 'agent.orchestrator.main_route';
+function wantsEmptyRetry(wf, body) {
+  const m = wf === EMPTY_RETRY_WF && Array.isArray(body.messages) ? body.messages[body.messages.length - 1] : null;
+  return !!m && m.role === 'user' && !(Array.isArray(m.content) && m.content.some((b) => b && b.type === 'tool_result'));
+}
+// true nur bei vollstaendiger Antwort (JSON oder SSE) mit end_turn, die ausser Denk-Bloecken und Leerraum nichts traegt.
+// Unlesbares gilt als nicht leer.
+function isEmptyReply(buf, isSse) {
+  try {
+    let stop = null;
+    let blocks = [];
+    if (isSse) {
+      for (const line of buf.toString('utf8').split('\n')) {
+        if (line.indexOf('data:') !== 0) continue;
+        const ev = JSON.parse(line.slice(5));
+        if (ev.type === 'error') return false;
+        if (ev.type === 'content_block_start') blocks.push(ev.content_block);
+        else if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') blocks.push({ type: 'text', text: ev.delta.text });
+        else if (ev.type === 'message_delta') stop = ev.delta.stop_reason;
+      }
+    } else {
+      const j = JSON.parse(buf.toString('utf8'));
+      stop = j.stop_reason;
+      blocks = j.content;
+    }
+    return stop === 'end_turn' && blocks.every((b) => b.type === 'thinking' || b.type === 'redacted_thinking'
+      || (b.type === 'text' && !String(b.text || '').trim()));
+  } catch (e) { return false; }
+}
+
 // ---- Weiterleitung -------------------------------------------------------------------------------
 function upstreamHeaders(reqHeaders, len) {
   const h = {};
@@ -491,7 +529,7 @@ function responseHeaders(upHeaders) {
   return h;
 }
 
-// meta: { measure, model, stream, cached, fallback, started }
+// meta: { measure, model, stream, cached, fallback, started, emptyRetry (Antwort puffern, leer = einmal neu senden) }
 // staleRetry (nur mit Wiederverwendung, UP_IDLE_MS > 0): einmalige Wiederholung, wenn eine wiederverwendete Verbindung schon vor der Antwort
 // zurueckgesetzt wurde (Node-Doku request.reusedSocket) — upstream wurde dann nichts verarbeitet.
 function forward(req, res, buf, meta, retryBuf, staleRetry = true) {
@@ -545,7 +583,8 @@ function forward(req, res, buf, meta, retryBuf, staleRetry = true) {
       });
       return;
     }
-    res.writeHead(status, responseHeaders(up.headers));
+    const held = meta.emptyRetry && status === 200 ? [] : null;   // moeglicher Neuversuch: nichts vorab weiterreichen
+    if (!held) res.writeHead(status, responseHeaders(up.headers));
     const usage = emptyUsage();
     const isSse = String(up.headers['content-type'] || '').indexOf('text/event-stream') !== -1;
     let sseErr = null;
@@ -553,18 +592,27 @@ function forward(req, res, buf, meta, retryBuf, staleRetry = true) {
     const jsonParts = [];
     let jsonLen = 0;
     up.on('data', (c) => {
-      res.write(c);
+      if (held) held.push(c); else res.write(c);
       if (!meta.measure) return;
       if (tap) tap(c);
       else if (jsonLen < MAX_USAGE_SCAN) { jsonParts.push(c); jsonLen += c.length; }
     });
     up.on('end', () => {
-      res.end();
+      if (!held) res.end();
       if (meta.measure && !tap && jsonLen < MAX_USAGE_SCAN) {
         try { mergeUsage(usage, JSON.parse(Buffer.concat(jsonParts).toString('utf8')).usage); }
         catch (e) { /* kein JSON (z. B. Fehlerseite) → Nullen */ }
       }
       finish(status, usage, sseErr);
+      if (!held) return;
+      const whole = Buffer.concat(held);
+      if (!clientGone && isEmptyReply(whole, isSse)) {
+        diag('empty_reply_retry');
+        forward(req, res, buf, Object.assign({}, meta, { emptyRetry: false, started: Date.now() }), retryBuf);
+        return;
+      }
+      res.writeHead(status, responseHeaders(up.headers));
+      res.end(whole);
     });
     up.on('error', (e) => { diag(clientGone ? 'client_closed' : (e && e.code ? e.code : 'upstream_stream_error')); res.destroy(); finish(status, usage, sseErr); });
   });
@@ -830,6 +878,7 @@ const server = http.createServer((req, res) => {
         clean = Buffer.from(JSON.stringify(body), 'utf8');
       }
     } catch (e) { diag('wf_tag_error'); forward(req, res, original, meta, null); return; }
+    meta.emptyRetry = wantsEmptyRetry(meta.wf, body);
     let cached = false;
     let serial = false;
     try { cached = applyCaching(body); serial = applySerialTools(body); }

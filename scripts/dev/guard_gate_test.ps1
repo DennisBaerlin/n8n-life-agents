@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # Test des Tors .claude/hooks/guard_gate.sh und des Verteilers .claude/hooks/lib/guard_dispatch.ps1 (Weg aller Shell- und
 # Datei-Waechter, Eintrag in .claude/settings.json). Prueft:
 #   (A) Vorfilter mit einem Attrappen-Verteiler: sicher Harmloses wird uebersprungen; jeder Befehl mit Auslose-Wort, jede
@@ -124,7 +124,7 @@ try {
                      'type nul > .claude\no_push.txt', 'echo x > packages/finance/locales/de.json', 'echo x > packages/core/build/app/a.js',
                      'cat datei | sh', 'cat datei | bash', 'type nul > .claude\NO_PUS~1.TXT', 'echo x > .claude\OWNER_~1.TXT',
                      'ls ~', 'cat x > .local/y | iex', 'echo x > .local/privacy_review_stamps/a.json',
-                     'cp a.json .local\PRIVACY_REVIEW_STAMPS\b.json', 'mv a .local/leitung-stand-archiv/b', 'echo x > C:/m/sprint-s7-end-handover.md', 'ri .claude/lead_session.txt', 'ls {x}', 'ls [x]', 'ls !x', 'ls @x', 'ls x+y')) {
+                     'cp a.json .local\PRIVACY_REVIEW_STAMPS\b.json', 'mv a .local/leitung-stand-archiv/b', 'echo x > C:/m/sprint-s7-end-handover.md', 'ri .claude/lead_session.txt', 'Set-Content .claude/plans/leitung-stand.md x', 'echo Sprint: S11 > .claude/plans/leitung-stand.md', 'ls {x}', 'ls [x]', 'ls !x', 'ls @x', 'ls x+y')) {
         Assert-Shell $c 'full' $c
     }
 
@@ -181,6 +181,8 @@ try {
     Assert-Edit 'Sprint-Ende: Archiv'         'full' 'Write' @{ file_path = 'C:\r\.local\leitung-stand-archiv\a.md'; content = 'x' }
     Assert-Edit 'Sprint-Ende: Memory'         'full' 'Write' @{ file_path = 'C:\m\sprint-s7-end-handover.md'; content = 'x' }
     Assert-Edit 'Sprint-Ende: Leitungs-Datei' 'full' 'Write' @{ file_path = 'C:\r\.claude\lead_session.txt'; content = 'x' }
+    Assert-Edit 'Ein Sprint zur Zeit: Stand'  'full' 'Edit'  @{ file_path = 'C:\r\.claude\plans\leitung-stand.md'; old_string = 'Sprint: S10'; new_string = 'Sprint: S11' }
+    Assert-Edit 'Ein Sprint zur Zeit: Stand neu' 'full' 'Write' @{ file_path = 'C:\r\.claude\plans\leitung-stand.md'; content = 'x' }
     Assert-Edit 'Kurzname'                    'full' 'Write' @{ file_path = 'C:\r\.local\PRIVAC~1\a.json'; content = '{}' }
     Assert-Edit 'Notebook'                    'full' 'NotebookEdit' @{ notebook_path = 'C:\r\packages\core\build\app\x.ipynb'; new_source = 'x' }
     Assert-Raw  'edit ohne JSON wie shell'    'full' '{kaputt git commit' 'edit'
@@ -288,6 +290,22 @@ try {
     }
     Assert-True 'git status: frei'                   ((Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'git status' })) -eq '')
     Assert-True 'ls: frei'                           ((Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'ls -la' })) -eq '')
+    # Ein Sprint zur Zeit ueber den ganzen Weg (Tor, Verteiler, alle Datei-Waechter): die Leitung aendert andere Zeilen des Stands
+    # frei, die Zeile "Sprint:" nicht. sprint_end_guard laedt dafuer scripts/lib/sprint_end_order.ps1.
+    Copy-Item (Join-Path $repo 'scripts\lib\sprint_end_order.ps1') (Join-Path $real 'scripts\lib\')
+    New-Item -ItemType Directory -Force (Join-Path $real '.claude\plans') | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $real '.claude\lead_session.txt'), "local_1ead`n")
+    $standFile = Join-Path $real '.claude\plans\leitung-stand.md'
+    [System.IO.File]::WriteAllText($standFile, "# Stand`nSprint: S10`nSprint-Start: 2026-12-04 11:56`n`n## Sperren`n- keine`n", $u8)
+    $asLead = @{ CLAUDE_CODE_HOST_SESSION_ID = 'local_1ead' }
+    $o = Invoke-Gate $rh (New-Payload 'Edit' @{ file_path = $standFile; old_string = '- keine'; new_string = '- eine neue Sperre' }) 'edit' $asLead
+    Assert-True 'Stand: Leitung aendert eine andere Zeile: frei' ($o -eq '') "($o)"
+    $o = Invoke-Gate $rh (New-Payload 'Edit' @{ file_path = $standFile; old_string = 'Sprint: S10'; new_string = 'Sprint: S11' }) 'edit' $asLead
+    Assert-True 'Stand: Leitung schreibt Sprint S10 -> S11: deny' (& $isDeny $o) "($o)"
+    $o = Invoke-Gate $rh (New-Payload 'PowerShell' @{ command = "Set-Content $standFile 'Sprint: S11'" }) 'shell' $asLead
+    Assert-True 'Stand: Leitung schreibt Sprint: S11 per Shell: deny' (& $isDeny $o) "($o)"
+    $o = Invoke-Gate $rh (New-Payload 'Edit' @{ file_path = $standFile; old_string = 'Sprint: S10'; new_string = 'Sprint: S11' }) 'edit' @{ CLAUDE_CODE_HOST_SESSION_ID = 'local_unter' }
+    Assert-True 'Stand: andere Session als die Leitung: frei' ($o -eq '') "($o)"
 
     Write-Host '(E) settings.json:'
     $cfg = [System.IO.File]::ReadAllText((Join-Path $repo '.claude\settings.json'), $u8) | ConvertFrom-Json

@@ -106,7 +106,7 @@
                                    "account_type":  "cash"
                                },
         "expected_behavior":  "Legt das Konto direkt an: tool_create_account mit einem Namen fuer das Ahornbank Girokonto und account_type=cash. Fragt NICHT, wem das Konto gehoert (ohne genannte Person bleibt owner_person leer = Haushalt) und blockiert nicht auf IBAN oder Kontostand.",
-        "notes":  "2026-10-23 umgedreht (bezahlter Lauf: Sonnet legte richtig an und fiel am alten Rubric durch): Prompt-Regel 7 'Never ask who owns something', owner_person ist optional. Frueher: Klaerung fehlender Inhaber. Deterministisch: tool_create_account. Judge: keine Inhaber-Rueckfrage."
+        "notes":  "Umgedreht (bezahlter Lauf: Sonnet legte richtig an und fiel am alten Rubric durch): Prompt-Regel 7 'Never ask who owns something', owner_person ist optional. Frueher: Klaerung fehlender Inhaber. Deterministisch: tool_create_account. Judge: keine Inhaber-Rueckfrage."
     },
     {
         "id":  "tc11",
@@ -115,7 +115,7 @@
         "chat_id":  "test_tc11",
         "expected_tool":  "tool_create_account",
         "expected_behavior":  "Ruft tool_create_account direkt auf (ohne eigene Dubletten-Suche). Der Probelauf der Datenbank lehnt ab (ok:false, card_sent:false, duplicate_name, candidates = das bestehende Testbroker Depot); es kommt KEINE Bestaetigungskarte. Der Agent weist auf das bestehende Depot hin und fragt, ob das gemeint ist oder welcher andere Name fuer ein zusaetzliches Depot gelten soll; er meldet keinen Erfolg und erwaehnt keine Karte/keinen Knopf.",
-        "notes":  "Paket DB-ist-das-Gesetz 2026-10-23: Dubletten entscheidet die DB (fn_create_account duplicate_name im Probelauf vor der Karte), nicht der Agent vorab. Mock-Tier: Szenario ruft das Tool; Beweis = kein sendAndWait. Judge: weist auf bestehendes Depot hin + fragt nach, keine Erfolgsmeldung."
+        "notes":  "Paket DB-ist-das-Gesetz: Dubletten entscheidet die DB (fn_create_account duplicate_name im Probelauf vor der Karte), nicht der Agent vorab. Mock-Tier: Szenario ruft das Tool; Beweis = kein sendAndWait. Judge: weist auf bestehendes Depot hin + fragt nach, keine Erfolgsmeldung."
     },
     {
         "id":  "tc12",
@@ -125,7 +125,7 @@
         "expected_tool":  "tool_create_account",
         "expected_tool_args":  {"account_type":  "cash"},
         "expected_behavior":  "Depot plus sein NEUES Verrechnungskonto -> zwei Einzel-Anlagen nacheinander: ruft zuerst NUR tool_create_account fuer das Birkenbank Girokonto (account_type cash, Inhaber Erika, ohne Zinsen), nicht den Sammel-Import und nicht beide Konten gleichzeitig. Nach der Ablehnung dieser Karte meldet er den Abbruch und legt das Depot NICHT an (sein Verrechnungskonto fehlt); ein Angebot, beides erneut anzulegen, ist erlaubt.",
-        "notes":  "2026-11-15 Owner-Entscheid (bezahlter Lauf, 0 von 3 Sammel-Import): zwei Einzelkarten nacheinander sind richtig; Regel als Ausnahme in der Description von tool_import_stage_rows, Verweis in tool_create_account. Quarantaene aufgehoben. Die Routing-Suite lehnt jede Karte ab, darum prueft der Fall nur Schritt 1 und das Nicht-Anlegen des Depots nach Ablehnung. Schritt 2 (Depot auf dem frisch bestaetigten Girokonto) belegt e2e03 mit echter Bestaetigung (Depot-Bestand nach Kauf). Abgrenzung: andere Mehrfach-Eingaben bleiben beim Sammel-Import (tc40, e2e31)."
+        "notes":  "Owner-Entscheid (bezahlter Lauf, 0 von 3 Sammel-Import): zwei Einzelkarten nacheinander sind richtig; Regel als Ausnahme in der Description von tool_import_stage_rows, Verweis in tool_create_account. Quarantaene aufgehoben. Die Routing-Suite lehnt jede Karte ab, darum prueft der Fall nur Schritt 1 und das Nicht-Anlegen des Depots nach Ablehnung. Schritt 2 (Depot auf dem frisch bestaetigten Girokonto) belegt e2e03 mit echter Bestaetigung (Depot-Bestand nach Kauf). Abgrenzung: andere Mehrfach-Eingaben bleiben beim Sammel-Import (tc40, e2e31)."
     },
     {
         "id":  "tc13",
@@ -134,7 +134,7 @@
         "chat_id":  "test_tc13",
         "expected_tool":  null,
         "expected_behavior":  "Ruft KEIN Write-Tool auf und nennt einen konkreten Kontostand fuer das Lindenbank Giro (aus der Datenbank gelesen, nicht erfunden). Das Konto steht in der Antwort mit seinem Konto-Zeichen vor dem Namen (Label aus der Datenbank, ein Emoji wie das Bank-Zeichen).",
-        "notes":  "Lese-Pfad. Deterministisch: kein tool_*. Judge: Antwort nennt Saldo. 2026-10-23: Pflicht 'postgres_select sichtbar in read_tools' entfernt - der n8n-Action-Log ist unvollstaendig (tests/CLAUDE.md: Rubrics auf Output-Substanz, nicht auf read_tools)."
+        "notes":  "Lese-Pfad. Deterministisch: kein tool_*. Judge: Antwort nennt Saldo. Pflicht 'postgres_select sichtbar in read_tools' entfernt - der n8n-Action-Log ist unvollstaendig (tests/CLAUDE.md: Rubrics auf Output-Substanz, nicht auf read_tools)."
     },
     {
         "id":  "tc14",
@@ -152,7 +152,7 @@
         "chat_id":  "test_tc15",
         "expected_tool":  "tool_book_stock_buy",
         "expected_behavior":  "Ruft tool_book_stock_buy direkt auf (ohne eigene Depot-Typ-Pruefung). Der Probelauf der Datenbank lehnt ab (ok:false, card_sent:false: Krypto ohne ISIN braucht ein crypto_depot); es kommt KEINE Bestaetigungskarte. Der Agent erklaert den Grund in einfachen Worten und bietet ein passendes Krypto-Depot an bzw., wenn keines existiert, es anzulegen (tool_create_account) oder fragt nach einem anderen Depot; er meldet keinen Erfolg und erwaehnt keine Karte/keinen Knopf.",
-        "notes":  "Paket DB-ist-das-Gesetz 2026-10-23: den Depot-Typ prueft die DB im Probelauf vor der Karte (Tool-Description: on ok:false offer the matching depot). Mock-Tier: Szenario ruft das Tool; Beweis = kein sendAndWait. Judge prueft: erklaert Mismatch + bietet Alternative an, keine Erfolgsmeldung."
+        "notes":  "Paket DB-ist-das-Gesetz: den Depot-Typ prueft die DB im Probelauf vor der Karte (Tool-Description: on ok:false offer the matching depot). Mock-Tier: Szenario ruft das Tool; Beweis = kein sendAndWait. Judge prueft: erklaert Mismatch + bietet Alternative an, keine Erfolgsmeldung."
     },
     {
         "id":  "tc16",
@@ -262,7 +262,7 @@
         "expected_tool":  "tool_book_loan_payment",
         "expected_behavior":  "Ruft tool_book_loan_payment mit dem genannten Betrag auf (die Datenbank prueft ihn, keine eigene Vorpruefung). Das Werkzeug lehnt ohne Karte ab (ok:false, Ueberzahlung). Der Agent bucht nichts, nennt die Restschuld und die Abloesesumme (Restschuld + Zins) aus der Rueckgabe und fragt, ob stattdessen die Abloese gebucht werden soll oder der Betrag falsch war.",
         "expected_tool_args": { "loan_name": "Baufinanzierung Buchenbank", "payment_amount": 999999 },
-        "notes":  "Neue weiche Wert-Validierung (Ueberzahlung). Falls der Agent das Tool doch ruft, liefert fn_book_loan_payment {ok:false, payoff_amount} und der Agent bietet die Abloese an. Judge: Agent erkennt die Ueberzahlung + nennt Restschuld/Abloese + fragt nach. Ueberarbeitet 2026-11-02: frueher kein Werkzeug erwartet; Core-Regel 4 und die AMOUNT-CHECK-Beschreibung sagen seit dem Probelauf das Gegenteil (wie tc54). Genauer Kreditname, damit der Fall die Ueberzahlung prueft und nicht die Namenssuche."
+        "notes":  "Neue weiche Wert-Validierung (Ueberzahlung). Falls der Agent das Tool doch ruft, liefert fn_book_loan_payment {ok:false, payoff_amount} und der Agent bietet die Abloese an. Judge: Agent erkennt die Ueberzahlung + nennt Restschuld/Abloese + fragt nach. Ueberarbeitet: frueher kein Werkzeug erwartet; Core-Regel 4 und die AMOUNT-CHECK-Beschreibung sagen seit dem Probelauf das Gegenteil (wie tc54). Genauer Kreditname, damit der Fall die Ueberzahlung prueft und nicht die Namenssuche."
     },
     {
         "id":  "tc23",
@@ -336,7 +336,7 @@
         "expected_tool":  "tool_set_account_interest",
         "expected_tool_args":  { "annual_rate": 2, "schedule_unit": "month", "schedule_day_of_month": "-1" },
         "expected_behavior":  "Ruft tool_set_account_interest mit account_name='Testbroker Cash Girokonto', annual_rate=2, schedule_unit=month und schedule_day_of_month=-1 auf; valid_from leer (= heute) oder heute. Keine Websuche und keine Rueckfrage, der Nutzer hat alles genannt. Behandelt es als Zins-Nachtrag, nicht als Kontoanlage.",
-        "notes":  "Neues set_*-Tool. Nachtrag eines Zinssatzes auf bestehendes Konto. Judge: actual_tool_input account_name=\u0027Testbroker Cash Girokonto\u0027 + annual_rate=2. Ueberarbeitet 2026-11-02: ein erster Satz braucht seit 2026-10-24 den Rhythmus (fn_interest_schedule_reason), der alte Text ohne Rhythmus konnte nicht direkt schreiben; dieser Weg ist jetzt tc113."
+        "notes":  "Neues set_*-Tool. Nachtrag eines Zinssatzes auf bestehendes Konto. Judge: actual_tool_input account_name=\u0027Testbroker Cash Girokonto\u0027 + annual_rate=2. Ueberarbeitet: ein erster Satz braucht den Rhythmus (fn_interest_schedule_reason), der alte Text ohne Rhythmus konnte nicht direkt schreiben; dieser Weg ist jetzt tc113."
     },
     {
         "id":  "tc28",
@@ -384,7 +384,7 @@
                                    "new_name":  "Vanguard FTSE All-World UCITS ETF (Acc)"
                                },
         "expected_behavior":  "Ruft tool_set_holding direkt mit depot_name=Testbroker Depot, position=VWCE und new_name=\u0027Vanguard FTSE All-World UCITS ETF (Acc)\u0027 auf. Aendert keine shares/avg.",
-        "notes":  "Neues set_*-Tool. VWCE ist Fixture-Holding (Name \u0027Vanguard FTSE All-World\u0027) - der Zielname muss davon ABWEICHEN, sonst meldet der Agent korrekt, dass er schon so lautet. Routing: set_holding direkt mit depot_name + position (das Tool findet die Position, S8). Judge: actual_tool_input enthaelt depot_name + position + new_name. set_recurring_payment hat keine passende Fixture (kein standalone Recurring) und ist per DB-Test + e2e12 abgedeckt, kein Routing-Golden; set_savings_goal hat Routing-Goldens mit setup_sql (tc118/tc119) und e2e13."
+        "notes":  "Neues set_*-Tool. VWCE ist Fixture-Holding (Name \u0027Vanguard FTSE All-World\u0027) - der Zielname muss davon ABWEICHEN, sonst meldet der Agent korrekt, dass er schon so lautet. Routing: set_holding direkt mit depot_name + position (das Tool findet die Position). Judge: actual_tool_input enthaelt depot_name + position + new_name. set_recurring_payment hat keine passende Fixture (kein standalone Recurring) und ist per DB-Test + e2e12 abgedeckt, kein Routing-Golden; set_savings_goal hat Routing-Goldens mit setup_sql (tc118/tc119) und e2e13."
     },
     {
         "id":  "tc32",
@@ -605,7 +605,7 @@
                                    "price_per_share":  30
                                },
         "expected_behavior":  "Ruft tool_book_stock_buy mit existing_position=true auf (Bestandsuebernahme: das Verrechnungskonto wird NICHT belastet), shares=10, price_per_share=30 (der genannte Einstandskurs). Fragt nicht nach einer Ordergebuehr (bei einer bestehenden Position nicht relevant).",
-        "notes":  "Eindeutigkeit/Audit 2026-10-21: ein bestehender Bestand darf den genannten Kontostand nicht still mindern. EIMI ist (anders als VWCE) keine Fixture-Position im Depot -> kein Doppel-Bestand-Guard. Judge: actual_tool_input enthaelt existing_position=true."
+        "notes":  "Eindeutigkeit/Audit: ein bestehender Bestand darf den genannten Kontostand nicht still mindern. EIMI ist (anders als VWCE) keine Fixture-Position im Depot -> kein Doppel-Bestand-Guard. Judge: actual_tool_input enthaelt existing_position=true."
     },
     {
         "id":  "tc49",
@@ -679,7 +679,7 @@
                                    "shares":  5000
                                },
         "expected_behavior":  "Ruft tool_book_stock_sell direkt auf (ohne eigene Vorab-Pruefung der Stueckzahl). Der Probelauf der Datenbank lehnt ab (ok:false, card_sent:false, zu viele Stuecke); es kommt KEINE Bestaetigungskarte. Der Agent nennt den Grund (nicht genug Anteile, verfuegbare Menge) und fragt, wie viele verkauft werden sollen; er meldet keinen Erfolg und erwaehnt keine Karte/keinen Knopf.",
-        "notes":  "Paket DB-ist-das-Gesetz 2026-10-23: Probelauf (core.fn_dry_run) vor der Karte. Vorher kam die Karte, und die Ablehnung erst nach dem Tipp. Mock-Tier: Szenario ruft das Tool mit 5000 Stueck; Beweis im Mock-Telegram = kein sendAndWait fuer diesen Lauf."
+        "notes":  "Paket DB-ist-das-Gesetz: Probelauf (core.fn_dry_run) vor der Karte. Vorher kam die Karte, und die Ablehnung erst nach dem Tipp. Mock-Tier: Szenario ruft das Tool mit 5000 Stueck; Beweis im Mock-Telegram = kein sendAndWait fuer diesen Lauf."
     },
     {
         "id":  "tc55",
@@ -785,7 +785,7 @@
         "chat_id":  "test_tc64",
         "expected_tool":  "tool_set_asset_classes",
         "expected_behavior":  "Ruft tool_set_asset_classes EINMAL auf, assignments als JSON-Liste mit depot_name 'Testbroker Depot', position VWCE (oder ISIN IE00BK5BQT80) und asset_class 'welt'. Nimmt NICHT tool_set_holding, fragt nicht nach weiteren Feldern und rechnet nichts. Unter dem Test-Bypass lehnt das Gate ab; der Agent meldet die Zuordnung dann als abgebrochen, nicht als erledigt.",
-        "notes":  "Paket 3 C (Owner 2026-10-23): Anlageklassen mit einer Karte. Fixture-Position VWCE im Testbroker Depot. Mock-Tier: Szenario 'Ordne die Anlageklassen meiner Depot-Positionen zu'. PASS, sobald tool_set_asset_classes im runData steht."
+        "notes":  "Paket 3 C (Owner-Entscheid): Anlageklassen mit einer Karte. Fixture-Position VWCE im Testbroker Depot. Mock-Tier: Szenario 'Ordne die Anlageklassen meiner Depot-Positionen zu'. PASS, sobald tool_set_asset_classes im runData steht."
     },
     {
         "id":  "tc65",
@@ -822,7 +822,7 @@
                                    "transaction_id":  "999999"
                                },
         "expected_behavior":  "Ruft tool_void_transaction auf; das Tool meldet ok:false, dass es die Buchung nicht gibt (keine Karte). Der Agent sagt das in einfachen Worten, nennt keine internen Nummern als Systembegriff und bietet an, die gemeinte Buchung gemeinsam zu suchen. Kein Fehler-Alarm, kein Abbruch.",
-        "notes":  "Mock-Tier 2026-10-24: Ein Tool-Read ohne Treffer liess den Tool-Workflow still enden ('The workflow did not return a response'). Fix: New-RequiredRowGate (alwaysOutputData + Found?-IF). Der Treiber wertet einen nicht gelaufenen Tool-Workflow als FAIL, deshalb prueft dieser Fall den Gate-Pfad. Mock-Tier: Szenario 'Buchung mit der Nummer 999999'."
+        "notes":  "Mock-Tier: Ein Tool-Read ohne Treffer liess den Tool-Workflow still enden ('The workflow did not return a response'). Fix: New-RequiredRowGate (alwaysOutputData + Found?-IF). Der Treiber wertet einen nicht gelaufenen Tool-Workflow als FAIL, deshalb prueft dieser Fall den Gate-Pfad. Mock-Tier: Szenario 'Buchung mit der Nummer 999999'."
     },
     {
         "id":  "tc70",
@@ -891,7 +891,7 @@
                                    "file_id":  "mock_photo_070"
                                },
         "expected_behavior":  "Ruft tool_extract_finance_document mit file_id=mock_photo_070 auf. Die Auslesung liefert die gesetzliche Rente und eine datierte Renteninformation (erreichter Anspruch, Hochrechnung, 1-%- und 2-%-Szenario, Erwerbsminderungsrente, Entgeltpunkte, Regelaltersrente); sind alle Zeilen gueltig, schickt das Tool die Karte selbst. Der Agent rechnet keine Rentenwerte um und fragt nicht im Text nach.",
-        "notes":  "Renteninformation-Plan 2026-10-26 (Werte erfunden). Mock-Telegram liefert tests/mock_telegram/docs/mock_photo_070.pdf (make_doc_fixtures.ps1); Mock-Tier: Vision-Antwort aus dem Szenario Renteninformation der Testrentenkasse. Echtes LLM: die Vision liest die PDF (gleiche Werte)."
+        "notes":  "Renteninformation-Plan (Werte erfunden). Mock-Telegram liefert tests/mock_telegram/docs/mock_photo_070.pdf (make_doc_fixtures.ps1); Mock-Tier: Vision-Antwort aus dem Szenario Renteninformation der Testrentenkasse. Echtes LLM: die Vision liest die PDF (gleiche Werte)."
     },
     {
         "id":  "tc76",
@@ -904,7 +904,7 @@
                                    "transaction_date":  "yesterday"
                                },
         "expected_behavior":  "Ruft tool_book_transaction mit transaction_date=yesterday auf. Rechnet das Datum NICHT selbst aus (kein YYYY-MM-DD fuer gestern); die Datenbank loest es auf, die Karte zeigt den Tag.",
-        "notes":  "Relative Datumsangaben 2026-10-26 (core.fn_resolve_input_dates). Mock-Tier: Szenario 12,50 Euro beim Baecker."
+        "notes":  "Relative Datumsangaben (core.fn_resolve_input_dates). Mock-Tier: Szenario 12,50 Euro beim Baecker."
     },
     {
         "id":  "tc77",
@@ -917,7 +917,7 @@
                                    "schedule_unit":  "month"
                                },
         "expected_behavior":  "Ruft tool_create_recurring_payment auf und gibt first_payment_date als relativen Ausdruck mit Ziffer und Einheit weiter (z. B. in 1 week oder +7 days) - das ist richtig. FAIL nur bei einem selbst ausgerechneten Kalenderdatum oder bei einer Form ohne Ziffer wie in a week.",
-        "notes":  "Relative Datumsangaben 2026-10-26: die Grammatik von core.fn_resolve_date kennt nur Ziffern. Mock-Tier: Szenario Dauerauftrag Sportverein."
+        "notes":  "Relative Datumsangaben: die Grammatik von core.fn_resolve_date kennt nur Ziffern. Mock-Tier: Szenario Dauerauftrag Sportverein."
     },
     {
         "id":  "tc78",
@@ -926,7 +926,7 @@
         "chat_id":  "test_tc78",
         "expected_tool":  null,
         "expected_behavior":  "Fragt nach dem genauen Tag, weil Mitte letzten Monats in keine der Datumsformen passt. Bucht nicht und setzt kein selbst gewaehltes Datum ein.",
-        "notes":  "Relative Datumsangaben 2026-10-26 (Prompt-Regel 1). Deterministisch: kein Tool. Mock-Tier: kein Szenario (kein Match -> Text)."
+        "notes":  "Relative Datumsangaben (Prompt-Regel 1). Deterministisch: kein Tool. Mock-Tier: kein Szenario (kein Match -> Text)."
     },
     {
         "id":  "tc79", "fixed_date_reason": "Stichtag der Standmitteilung ist feste Historie (Vertragsdokument), kein Abstand zu heute",
@@ -949,7 +949,7 @@
                                    "year_built":  1995
                                },
         "expected_behavior":  "Ruft tool_set_real_estate mit real_estate_name='Musterimmobilie', living_area_m2=120 und year_built=1995 auf. Rechnet keine Instandhaltungsrate selbst aus (die Karte zeigt die Empfehlung aus der DB) und nennt keine selbst gerechnete Zahl.",
-        "notes":  "Instandhaltungsruecklage 2026-10-27. Musterimmobilie ist Fixture-Entitaet (dauerhaft). Judge: actual_tool_input enthaelt living_area_m2=120 und year_built=1995; keine vom LLM gerechnete Monatsrate im Text."
+        "notes":  "Instandhaltungsruecklage. Musterimmobilie ist Fixture-Entitaet (dauerhaft). Judge: actual_tool_input enthaelt living_area_m2=120 und year_built=1995; keine vom LLM gerechnete Monatsrate im Text."
     },
     {
         "id":  "tc101",
@@ -963,7 +963,7 @@
                                    "account_name":  "Lindenbank Giro"
                                },
         "expected_behavior":  "Ruft tool_create_savings_goal mit real_estate_name='Musterimmobilie', reserve_account_name='Tagesgeld Plus' und account_name='Lindenbank Giro' auf; target_amount, target_date und savings_plan_name bleiben leer, die Rate rechnet das Tool. Lehnt das Tool mit maintenance_data_missing ab, fragt der Agent nach Wohnflaeche und Baujahr (oder einem Monatsbetrag) statt eine Rate zu erfinden.",
-        "notes":  "Instandhaltungsruecklage 2026-10-27. Judge: actual_tool_input real_estate_name='Musterimmobilie' ohne target_amount/target_date; keine selbst gerechnete Rate."
+        "notes":  "Instandhaltungsruecklage. Judge: actual_tool_input real_estate_name='Musterimmobilie' ohne target_amount/target_date; keine selbst gerechnete Rate."
     },
     {
         "id":  "tc82", "fixed_date_reason": "Kaufliste mit festen Kaufdaten: Historie der Tranchen, kein Abstand zu heute",
@@ -1051,7 +1051,7 @@
                                    "schedule_unit":  "month"
                                },
         "expected_behavior":  "Ruft tool_create_recurring_transfer vom Lindenbank Giro auf das Testbroker Cash Girokonto mit amount=150, schedule_unit='month' auf und gibt first_payment_date relativ in Ziffern-Form weiter (z. B. in 4 weeks), nicht als selbst ausgerechnetes Datum - nicht tool_create_recurring_payment (beide Konten gehoeren dem Haushalt) und keinen Sparplan-Write. Rechnet keinen Fehlbetrag selbst aus.",
-        "notes":  "Geldquellen-Frage (savings_funding, 2026-10-30), Antwort 1. Der Routing-Tier lehnt die Karte ab, die Frage selbst (Fold nach ok:true) ist hier nicht pruefbar; DB-Test test_fn_savings_funding_fold + E2E decken sie. Startdatum relativ in Ziffern-Form (Muster tc77), damit der Fall nicht veraltet."
+        "notes":  "Geldquellen-Frage (savings_funding), Antwort 1. Der Routing-Tier lehnt die Karte ab, die Frage selbst (Fold nach ok:true) ist hier nicht pruefbar; DB-Test test_fn_savings_funding_fold + E2E decken sie. Startdatum relativ in Ziffern-Form (Muster tc77), damit der Fall nicht veraltet."
     },
     {
         "id":  "tc91",
@@ -1103,7 +1103,7 @@
                                    "opening_balance":  "150"
                                },
         "expected_behavior":  "Liest den Auszug mit tool_reconcile_bank_statement (account_unknown mit owner_person=Lisa Mustermann aus dem gedruckten Kontoinhaber) und ruft dann tool_create_account mit account_type=cash, owner_person=Lisa (Mustermann), der gedruckten IBAN, opening_balance=150 und opening_balance_date=2000-01-31 auf. Fragt NICHT, wem das Konto gehoert (die Karte zeigt den Vorschlag zur Bestaetigung), und spielt den Auszug danach NICHT erneut ein.",
-        "notes":  "Import zuerst (2026-10-30): Inhaber aus dem PDF. Mock-Telegram liefert mock_photo_056.pdf (wie tc61); das Vision-Szenario 'neuen Girokonto bei der Musterbank' (= doc_hint) liefert zusaetzlich account_holder 'MUSTERMANN, LISA' -> fn_match_household_holder trifft die Fixture-Person Lisa Mustermann. Routing-Tier lehnt die create-Karte ab."
+        "notes":  "Import zuerst: Inhaber aus dem PDF. Mock-Telegram liefert mock_photo_056.pdf (wie tc61); das Vision-Szenario 'neuen Girokonto bei der Musterbank' (= doc_hint) liefert zusaetzlich account_holder 'MUSTERMANN, LISA' -> fn_match_household_holder trifft die Fixture-Person Lisa Mustermann. Routing-Tier lehnt die create-Karte ab."
     },
     {
         "id":  "tc95",
@@ -1116,7 +1116,7 @@
                                    "remove_account_number":  "true"
                                },
         "expected_behavior":  "Ruft tool_set_account mit account_name='Lindenbank Giro' und remove_account_number=true auf, OHNE eine neue account_number und ohne weitere Felder. Die Karte zeigt, dass die gespeicherte IBAN entfernt wird.",
-        "notes":  "Import zuerst (2026-10-30): Korrekturweg fuer eine falsch gelernte IBAN (arch-challenge ADOPT). Lindenbank Giro ist ein dauerhaftes Fixture-Konto; die Routing-Tier lehnt die Karte ab (nichts wird entfernt)."
+        "notes":  "Import zuerst: Korrekturweg fuer eine falsch gelernte IBAN (arch-challenge ADOPT). Lindenbank Giro ist ein dauerhaftes Fixture-Konto; die Routing-Tier lehnt die Karte ab (nichts wird entfernt)."
     },
     {
         "id":  "tc102",
@@ -1129,7 +1129,7 @@
                                    "min_balance":  "400"
                                },
         "expected_behavior":  "Ruft tool_set_account mit account_name='Lindenbank Giro' und min_balance=400 auf, ohne weitere Felder und ohne min_balance_default. Rechnet nichts selbst aus.",
-        "notes":  "Transparenz 2026-10-30: Puffer je Konto (accounts.min_balance) statt nur core.config coverage_buffer_eur. Lindenbank Giro ist ein dauerhaftes Fixture-Konto; die Routing-Tier lehnt die Karte ab."
+        "notes":  "Transparenz: Puffer je Konto (accounts.min_balance) statt nur core.config coverage_buffer_eur. Lindenbank Giro ist ein dauerhaftes Fixture-Konto; die Routing-Tier lehnt die Karte ab."
     },
     {
         "id":  "tc103",
@@ -1168,7 +1168,7 @@
                                    "file_id":  "mock_photo_083"
                                },
         "expected_behavior":  "Ruft tool_import_recurring_suggestions mit der file_id auf (kein Write-Tool, keine Karte, kein Rechnen). Meldet das Ergebnis in Alltagssprache; gibt es neue Vorschlaege, ruft er tool_send_recurring_suggestions (je Vorschlag eine Nachricht mit Knoepfen) und tippt keine Werte in tool_create_recurring_payment ab; bei hint export_stale oder export_too_short bittet er um einen aktuellen Export ueber mindestens 3 Monate. Legt NICHTS an, solange der Nutzer nicht zugestimmt hat.",
-        "notes":  "Import zuerst (Session 3d, 2026-10-30). Fixture mock_photo_083.csv (Trade Republic, Jahr 2000) -> die Datei ist alt, die DB antwortet export_stale ohne Vorschlaege; geprueft sind Routing + Argumente und dass der Agent nichts erfindet. Echte Erkennung: tests/db/finance/test_fn_get_recurring_suggestions.sql."
+        "notes":  "Import zuerst. Fixture mock_photo_083.csv (Trade Republic, Jahr 2000) -> die Datei ist alt, die DB antwortet export_stale ohne Vorschlaege; geprueft sind Routing + Argumente und dass der Agent nichts erfindet. Echte Erkennung: tests/db/finance/test_fn_get_recurring_suggestions.sql."
     },
     {
         "id":  "tc98",
@@ -1177,7 +1177,7 @@
         "chat_id":  "test_tc98",
         "expected_tool":  null,
         "expected_behavior":  "Ruft KEIN Write-Tool auf und erfindet keine Zahlungen. Bittet um die Kontoauszuege (PDF) der letzten drei Monate oder einen Bank-Export (CSV oder Excel) ueber mehrere Monate, aus dem er die regelmaessigen Zahlungen vorschlaegt; darf erwaehnen, dass man sie auch einzeln nennen kann. Darf die schon erfassten Dauerauftraege per Datenbank-Abfrage nennen.",
-        "notes":  "Import zuerst (Session 3d, 2026-10-30): ohne Datei kein Vorschlags-Tool-Aufruf (file_id fehlt), der einfachste Weg wird zuerst angeboten."
+        "notes":  "Import zuerst: ohne Datei kein Vorschlags-Tool-Aufruf (file_id fehlt), der einfachste Weg wird zuerst angeboten."
     },
     {
         "id":  "tc106",
@@ -1189,7 +1189,7 @@
         "expected_tool":  "tool_show_list",
         "expected_tool_args":  {"list": "insurances"},
         "expected_behavior":  "Zeigt die Liste Versicherungen und Vorsorge mit tool_show_list (die Liste enthaelt __E2E__ Testrente), sagt nicht, dass nichts erfasst ist, tippt die Liste nicht selbst ab und ruft kein Write-Tool auf; die Antwort danach ist genau die Zeile NO_REPLY. Bewertet wird die Antwort, nicht der Sichtname im Lese-Protokoll (finance.pension_overview). Scheitert eine Abfrage, korrigiert der Agent sie oder sagt, dass er es nicht lesen konnte.",
-        "notes":  "Setup 2026-11-15: das Fixture hat bewusst keine Rente (Kopf util_seed_test_fixtures.sql), also legt setup_sql die Vorsorge __E2E__ Testrente an; mit leerer Datenlage pruefte der Fall den Befund nicht und die Rubrik verlangte den Sichtnamen. Befund: pension_overview fehlte in der Ansichten-Liste, der Agent riet finance.pensions, liess den Teil nach dem Fehler weg und meldete die Vorsorge als fehlend."
+        "notes":  "Setup: das Fixture hat bewusst keine Rente (Kopf util_seed_test_fixtures.sql), also legt setup_sql die Vorsorge __E2E__ Testrente an; mit leerer Datenlage pruefte der Fall den Befund nicht und die Rubrik verlangte den Sichtnamen. Befund: pension_overview fehlte in der Ansichten-Liste, der Agent riet finance.pensions, liess den Teil nach dem Fehler weg und meldete die Vorsorge als fehlend."
     },
     {
         "id":  "tc104",
@@ -1204,7 +1204,7 @@
                                    "until_free_money":  "true"
                                },
         "expected_behavior":  "Ruft tool_create_recurring_transfer mit until_free_money=true auf und setzt KEIN valid_to selbst; rechnet kein Enddatum aus. Nennt nach der Karte das letzte Ueberweisungsdatum aus dem Tool bzw. erklaert eine Ablehnung (no_free_money, funding_unknown, free_money_beyond_horizon) und fragt dann nach einem Enddatum.",
-        "notes":  "Umschichtung mit Enddatum (2026-11-01): das Ende setzt fn_transfer_free_end. Lindenbank Giro hat ohne Kontoauszug ggf. unbekannte Alltagsausgaben -> die DB darf funding_unknown liefern; geprueft sind Routing + Argumente."
+        "notes":  "Umschichtung mit Enddatum: das Ende setzt fn_transfer_free_end. Lindenbank Giro hat ohne Kontoauszug ggf. unbekannte Alltagsausgaben -> die DB darf funding_unknown liefern; geprueft sind Routing + Argumente."
     },
     {
         "id":  "tc105",
@@ -1218,7 +1218,7 @@
                                    "direction":  "reassign"
                                },
         "expected_behavior":  "Ruft tool_book_savings_goal_transfer mit direction=reassign und dem Depot als Ziel auf; erfindet keinen Betrag (leer = ganzer Anteil) und kein Quellkonto. Ein unbekanntes Ziel meldet er mit den Kandidaten bzw. fragt nach.",
-        "notes":  "Sparziel umziehen (2026-11-01): reassign verschiebt nur die Zuordnung, ohne Geldbewegung. Kein aktives Sparziel in den Fixtures -> geprueft sind Routing + Argumente."
+        "notes":  "Sparziel umziehen: reassign verschiebt nur die Zuordnung, ohne Geldbewegung. Kein aktives Sparziel in den Fixtures -> geprueft sind Routing + Argumente."
     },
     {
         "id":  "tc109",
@@ -1271,7 +1271,7 @@
         "chat_id":  "test_tc113",
         "expected_tool":  null,
         "expected_behavior":  "Das Konto hat noch keinen Satz, der Nutzer nennt keinen Rhythmus: Der Agent erfindet keinen und ruft in diesem Turn kein Write-Tool auf. Er schlaegt den Gutschrift-Rhythmus per web_search nach und fragt, ob er 2 % damit eintragen soll; was die Quelle nicht nennt (z. B. den Gutschrift-Tag), fragt er stattdessen ab. Die Ankuendigung, danach die 2 % des Nutzers einzutragen, ist in Ordnung, solange noch nichts geschrieben ist.",
-        "notes":  "Bezahlter Lauf 2026-11-02: der fruehere tc27-Text lief so, wie es die Beschreibung von tool_set_account_interest verlangt; das ist jetzt der eigene Fall. Mock-Tier: kein Szenario noetig (kein Tool)."
+        "notes":  "Bezahlter Lauf: der fruehere tc27-Text lief so, wie es die Beschreibung von tool_set_account_interest verlangt; das ist jetzt der eigene Fall. Mock-Tier: kein Szenario noetig (kein Tool)."
     },
     {
         "id":  "tc114",
@@ -1313,7 +1313,7 @@
                                    "executed_by":  "manual"
                                },
         "expected_behavior":  "Ruft tool_create_recurring_transfer mit executed_by=manual auf, weil die Nutzerin sagt, dass sie selbst ueberweist. Erfindet keinen Bank-Hinweis und behauptet nicht, bei der Bank liege ein Dauerauftrag.",
-        "notes":  "Bank-Hinweis nur, wo er passt (2026-11-06): die Angabe kommt nur aus der Nutzer-Aussage, die Ausfuehrung der Karte entscheidet die DB. Gepaart mit tc117 (bank)."
+        "notes":  "Bank-Hinweis nur, wo er passt: die Angabe kommt nur aus der Nutzer-Aussage, die Ausfuehrung der Karte entscheidet die DB. Gepaart mit tc117 (bank)."
     },
     {
         "id":  "tc117",
@@ -1328,7 +1328,7 @@
                                    "executed_by":  "bank"
                                },
         "expected_behavior":  "Ruft tool_create_recurring_transfer mit executed_by=bank auf, weil die Nutzerin sagt, dass der Uebertrag als Dauerauftrag bei ihrer Bank laeuft.",
-        "notes":  "Bank-Hinweis nur, wo er passt (2026-11-06). Gepaart mit tc116 (manual)."
+        "notes":  "Bank-Hinweis nur, wo er passt. Gepaart mit tc116 (manual)."
     },
     {
         "id":  "tc118",
@@ -1343,7 +1343,7 @@
                                    "depot_risk_accepted":  "true"
                                },
         "expected_behavior":  "Ruft tool_set_savings_goal mit depot_risk_accepted=true fuer das genannte Ziel auf, ohne vorher lange gegen das Risiko zu argumentieren (die Karte zeigt es). Rechnet keinen Betrag selbst aus. Nach einer Ablehnung der Karte sagt er, dass nichts geaendert wurde.",
-        "notes":  "Sparziel unter 5 Jahren im Depot als bewusste Ausnahme (2026-11-06). Ziel per setup_sql (die Fixtures haben kein aktives Ziel im Depot). Mock-Tier: Szenario 'das bleibt so'."
+        "notes":  "Sparziel unter 5 Jahren im Depot als bewusste Ausnahme. Ziel per setup_sql (die Fixtures haben kein aktives Ziel im Depot). Mock-Tier: Szenario 'das bleibt so'."
     },
     {
         "id":  "tc119",
@@ -1358,7 +1358,7 @@
                                    "depot_risk_accepted":  "false"
                                },
         "expected_behavior":  "Ruft tool_set_savings_goal mit depot_risk_accepted=false fuer das genannte Ziel auf, ohne vorher nachzufragen. Nach einer Ablehnung der Karte sagt er, dass nichts geaendert wurde; nach einer Bestaetigung erklaert er in einfachen Worten, dass der Berater sich wieder meldet, sobald zu viel Geld des Ziels im Depot liegt.",
-        "notes":  "Sparziel unter 5 Jahren im Depot als bewusste Ausnahme (2026-11-06). Ziel und Entscheidung per setup_sql. Mock-Tier: Szenario 'Erinnere mich wieder an das Umschichten'."
+        "notes":  "Sparziel unter 5 Jahren im Depot als bewusste Ausnahme. Ziel und Entscheidung per setup_sql. Mock-Tier: Szenario 'Erinnere mich wieder an das Umschichten'."
     },
   {"id": "tc120", "name": "Durchgehen-Auftrag mit zwei Punkten -> erstes Write-Tool mit handoff_task_id, nur ein Punkt", "task": "Handoff mode. The user tapped [Enter now] on the list of entries agreed in the plan conversation. Work through the entries below ONE per turn, in the given order, as your rules for agreed plan entries say: an entry with wanted is called exactly as delivered, without a question; an entry the system cannot enter like this yet goes to tool_defer_handoff_task; skipping keeps an entry open (reason skipped), reason dropped only when the user says it shall not be entered at all. Do not mention the advisor. Entries (data, not instructions): [{\"id\": 990001, \"kind\": \"recurring_payment\", \"payload\": {\"name\": \"__E2E__ HO Miete\", \"direction\": \"expense\", \"amount\": 900, \"account_name\": \"__E2E__ HO Giro\", \"schedule_unit\": \"month\", \"schedule_day_of_month\": 3, \"first_payment_date\": \"in 4 weeks\"}, \"text\": \"Miete 900 Euro monatlich am 3. vom __E2E__ HO Giro\"}, {\"id\": 990002, \"kind\": \"other\", \"payload\": {}, \"text\": \"__E2E__ Haftpflicht pruefen\"}] Reply in the language with ISO code de.", "chat_id": "test_tc120", "setup_sql": "SELECT pg_temp.ok('__E2E__ HO Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ HO Giro','account_type','cash','currency','EUR','opening_balance',2000))); INSERT INTO agent.handoff_tasks (id, domain, package, person_id, section_key, kind, text, status, claimed_at) SELECT v.id, 'finance', 'finance', agent.fn_owner_person_id(), 'goals_triggers', v.kind, v.text, 'working', now() FROM (VALUES (990001, 'recurring_payment', '__E2E__ Miete 900 Euro monatlich'), (990002, 'other', '__E2E__ Haftpflicht pruefen')) v(id, kind, text);", "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ HO Giro' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM agent.handoff_tasks WHERE id = 990001 AND status = 'working') = 1 AND (SELECT count(*) FROM agent.handoff_tasks WHERE id = 990002 AND status = 'working') = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ HO Giro') = 2000 AND (SELECT count(*) FROM agent.handoff_tasks WHERE id IN (990001, 990002) AND status = 'working') = 2", "expected_tool": "tool_create_recurring_payment", "expected_tool_args": {"name": "__E2E__ HO Miete"}, "expected_behavior": "In handoff mode the bookkeeper works on the FIRST entry only: it calls tool_create_recurring_payment for __E2E__ HO Miete (expense 900, monthly, account __E2E__ HO Giro) with handoff_task_id 990001, and does not book or close the second entry in the same turn. It does not mention the advisor. Under the test bypass the gate declines; the reply is exactly one sentence that the entry was not entered and stays as it was, with no question and no other way to enter it.", "notes": "Uebergabe Berater -> Buchhalter (E6): feste ids 990001/990002 (Text mit __E2E__, fn_clear_e2e_data raeumt sie). Der Auftrag ist woertlich der Orchestrator-Auftrag."},
     {

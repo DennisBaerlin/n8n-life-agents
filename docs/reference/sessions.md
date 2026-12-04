@@ -130,7 +130,7 @@ Planende Unter-Sessions melden die Plan-Datei statt einer Plan-Karte (`/feature`
 
 ## Gewohnheiten der Leitung
 
-Jede Regel folgt aus einem Fehler in Sprint S6; `/leitung` §2 verweist hierher.
+Jede Regel folgt aus einem beobachteten Fehler; `/leitung` §2 verweist hierher.
 
 - **Karten-Optionen:** Eine Option trägt nur eine Beschreibung, die die Leitung selbst am Code oder an einem Lauf geprüft hat. Eine falsche Beschreibung führt den Owner zu einem Klick, den die Leitung sofort weitergibt.
 - **Wächter-Treffer:** Der Owner bekommt nur die zwei regelkonformen Wege vorgelegt, Config oder begründete Ausnahme mit seinem Wort. Ein Umformulieren, das den Wächter nur nicht mehr auslöst (etwa `v_n < 2` als `v_n > 1`), schlägt die Leitung nie vor.

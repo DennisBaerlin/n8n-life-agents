@@ -49,6 +49,7 @@ $Adapters = [ordered]@{
     '.claude/hooks/sprint_end_guard.ps1'      = @{ Tools = '^(Bash|PowerShell|Edit|Write|NotebookEdit|mcp__ccd_session_mgmt__set_session_title|mcp__ccd_session_mgmt__clear_session|mcp__ccd_session_mgmt__archive_session|mcp__ccd_sidebar__set_pinned)$'; Call = 'Param:HookInput'; LeadOnly = $true }
     'scripts/dev/lead_handover_guard.ps1'     = @{ Tools = '^mcp__ccd_session__start_session$'; Call = 'Param:Json' }
     'scripts/dev/notify_command_guard.ps1'    = @{ Tools = '^(AskUserQuestion|PushNotification)$'; Call = 'Param:Json' }
+    '.claude/hooks/enforce_preview_review.ps1' = @{ Tools = '^(SendUserFile|AskUserQuestion|mcp__claude-artifacts__publish_files)$'; Call = 'Param:HookInput' }
     'scripts/dev/answer_guard.ps1'            = @{ Tools = 'Stop'; Call = 'Transcript'; LeadOnly = $true }
     '.claude/hooks/coordination_mode_guard.ps1'        = @{ Tools = '^(ListAgents|SendMessage)$'; Call = 'Stdin' }
     '.claude/hooks/enforce_lead_start_first.ps1'       = @{ Tools = '^(Agent|Task)$'; Call = 'Stdin' }

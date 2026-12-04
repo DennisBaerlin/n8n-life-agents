@@ -1,0 +1,23 @@
+{
+ "template": "list",
+ "lang": "de",
+ "data": {
+  "title": "Monats-Check",
+  "headline": "3 Konten",
+  "headline_note": "",
+  "subline": "Jeweils fehlt der Kontoauszug oder die Umsatz-Datei",
+  "groups": [
+   {
+    "label": "",
+    "sum": "",
+    "rows": [
+     { "symbol": "🏦", "name": "Tagesgeld", "detail": "Kontostand noch nie bestätigt", "value": "", "note": "" },
+     { "symbol": "🏦", "name": "Trade-Konto", "detail": "Bitte Umsatz-Datei schicken · Kontostand bestätigt bis 31.08.2026", "value": "", "note": "" },
+     { "symbol": "🏦", "name": "Girokonto", "detail": "Kontostand bestätigt bis 30.09.2026", "value": "", "note": "" }
+    ]
+   }
+  ],
+  "stamp": "Stand 03.11.2026"
+ },
+ "theme": "light"
+}

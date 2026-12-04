@@ -1,0 +1,16 @@
+{
+ "template": "progress",
+ "lang": "de",
+ "data": {
+  "title": "Monats-Check",
+  "headline": "1 Konto",
+  "subline": "Der neueste Kontoauszug fehlt",
+  "cells": 0,
+  "filled": 0,
+  "rows": [
+   { "symbol": "🏦", "name": "Girokonto", "detail": "Kontostand bestätigt bis 30.09.2026" }
+  ],
+  "stamp": "Stand 03.11.2026"
+ },
+ "theme": "dark"
+}

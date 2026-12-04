@@ -7,10 +7,12 @@
 --   Eingabe p: kind ('statements' | 'pensions', Pflicht), today (opt, date; Default core.fn_today, nur Konten).
 --   Rueckgabe {ok:true, kind, count, rows:[{id, symbol, name, detail:[tpl|Text], probe_details:[[tpl|Text]], file_export,
 --     label (nur pensions: Name samt Person, fuer den Satz unter dem Bild)}],
---     title, head, note, cap (tpl, je nach count und Art), head_part_key, cap_part_keys {pdf, file, mixed},
+--     title, head, note, cap (tpl; head und cap je nach count, cap bei Konten zusaetzlich je nach Art; note
+--     bei Konten immer gleich, bei Renten je nach count), head_part_key, cap_part_keys {pdf, file, mixed},
 --     text:[[tpl]] (Text-Fassung: Bloecke, Zeilen je Block mit Zeilenumbruch, Bloecke mit Leerzeile verbinden),
 --     off_key (cron_enable-Schluessel), text_data (callback_data des Knopfs „Als Text zeigen“)}
 --   | {ok:false, reason:'bad_kind'}.
+--   Konten: detail = was zu schicken ist, aus finance.fn_statement_request (Zeitraum rechnet die fn); die Notiz (note) bittet darum.
 --   name ohne Zeichen (das Zeichen steht in symbol; ein Kontoname, der selbst mit einem Listen-Zeichen beginnt, verliert es);
 --   Renten tragen die Person in der grauen Zeile (bleibt bei langem Namen sichtbar). file_export nur bei Konten.
 --   probe_details = die Unterzeilen, die der Eintrag beim spaeteren Austausch zeigen kann: [offen (= detail), erledigt
@@ -42,7 +44,8 @@ BEGIN
         v_cut := (v_due->>'cut_date')::date;
         FOR r IN
             SELECT (e->>'account_id')::int AS id, e->>'label' AS label, NULLIF(e->>'covered_until', '')::date AS covered,
-                   COALESCE((e->>'file_export')::boolean, false) AS file_export, a.name, a.emoji, a.account_type, o
+                   COALESCE((e->>'file_export')::boolean, false) AS file_export,
+                   COALESCE((e->>'own_cycle')::boolean, false) AS own_cycle, a.name, a.emoji, a.account_type, o
               FROM jsonb_array_elements(v_due->'accounts') WITH ORDINALITY x(e, o)
               JOIN finance.accounts a ON a.id = (e->>'account_id')::int
              ORDER BY o
@@ -52,10 +55,7 @@ BEGIN
                 'symbol', finance.fn_account_emoji(r.emoji, r.account_type),
                 'name', COALESCE(finance.fn_account_name_without_emoji(r.name), r.name),
                 'file_export', r.file_export,
-                'detail', CASE WHEN r.covered IS NULL
-                               THEN jsonb_build_array(core.fn_ui_tpl('finance.dialog.monthly_check_pic_never'))
-                               ELSE jsonb_build_array(core.fn_ui_tpl('finance.dialog.monthly_check_pic_until',
-                                        jsonb_build_object('date', core.fn_ui_date(r.covered)))) END,
+                'detail', jsonb_build_array(finance.fn_statement_request(r.covered, v_cut, r.file_export, r.own_cycle)),
                 -- vorerst nur die erledigte Fassung; die offene (= detail) setzt der Block nach der Schleife davor
                 'probe_details', jsonb_build_array(jsonb_build_array(core.fn_ui_tpl('finance.dialog.monthly_check_pic_until',
                                         jsonb_build_object('date', core.fn_ui_date(v_cut))))));
@@ -68,13 +68,6 @@ BEGIN
         v_pdf := EXISTS (SELECT 1 FROM jsonb_array_elements(v_rows) x WHERE NOT (x->>'file_export')::boolean);
         v_file := EXISTS (SELECT 1 FROM jsonb_array_elements(v_rows) x WHERE (x->>'file_export')::boolean);
         v_art := CASE WHEN v_pdf AND v_file THEN '_mixed' WHEN v_file THEN '_file' ELSE '' END;
-        -- Bei gemischten Konten nennt die Zeile des Datei-Kontos ihren Schritt; sind alle Datei-Konten, sagt es der Kopf.
-        IF v_pdf AND v_file THEN
-            v_rows := (SELECT jsonb_agg(CASE WHEN (x->>'file_export')::boolean
-                                             THEN jsonb_set(x, '{detail}', jsonb_build_array(core.fn_ui_tpl('finance.dialog.monthly_check_pic_file')) || (x->'detail'))
-                                             ELSE x END ORDER BY o)
-                         FROM jsonb_array_elements(v_rows) WITH ORDINALITY y(x, o));
-        END IF;
         IF v_n > 0 THEN
             v_rows := (SELECT jsonb_agg(jsonb_set(x, '{probe_details}', jsonb_build_array(x->'detail') || (x->'probe_details')) ORDER BY o)
                          FROM jsonb_array_elements(v_rows) WITH ORDINALITY y(x, o));
@@ -84,11 +77,7 @@ BEGIN
             'title', core.fn_ui_tpl('finance.dialog.monthly_check_pic_title'),
             'head', CASE WHEN v_n = 1 THEN core.fn_ui_tpl('finance.dialog.monthly_check_pic_head_one')
                          ELSE core.fn_ui_tpl('finance.dialog.monthly_check_pic_head', jsonb_build_object('n', v_n)) END,
-            'note', core.fn_ui_tpl(CASE WHEN v_n = 1 AND v_file THEN 'finance.dialog.monthly_check_pic_note_one_file'
-                                        WHEN v_n = 1 THEN 'finance.dialog.monthly_check_pic_note_one'
-                                        WHEN v_art = '_file' THEN 'finance.dialog.monthly_check_pic_note_file'
-                                        WHEN v_art = '_mixed' THEN 'finance.dialog.monthly_check_pic_note_mixed'
-                                        ELSE 'finance.dialog.monthly_check_pic_note' END),
+            'note', core.fn_ui_tpl('finance.dialog.monthly_check_pic_note'),
             'cap', CASE WHEN v_n = 1 AND v_file THEN core.fn_ui_tpl('finance.dialog.monthly_check_cap_one_file', jsonb_build_object('name', v_one->>'name'))
                         WHEN v_n = 1 THEN core.fn_ui_tpl('finance.dialog.monthly_check_cap_one', jsonb_build_object('name', v_one->>'name'))
                         WHEN v_art = '_file' THEN core.fn_ui_tpl('finance.dialog.monthly_check_cap_file', jsonb_build_object('n', v_n))

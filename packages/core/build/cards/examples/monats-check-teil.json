@@ -5,18 +5,18 @@
   "title": "Monats-Check",
   "headline": "5 von 9 Konten",
   "headline_note": "Bild 1 von 2",
-  "subline": "Jeweils fehlt der neueste Kontoauszug",
+  "subline": "Bitte schick mir hier im Chat:",
   "sum": "",
   "groups": [
    {
     "label": "",
     "sum": "",
     "rows": [
-     { "symbol": "🏦", "name": "Girokonto", "detail": "Kontostand bestätigt bis 30.09.2026", "value": "", "note": "" },
-     { "symbol": "🏦", "name": "Haushaltskonto", "detail": "Kontostand bestätigt bis 30.09.2026", "value": "", "note": "" },
-     { "symbol": "🏦", "name": "Tagesgeld", "detail": "Kontostand bestätigt bis 31.08.2026", "value": "", "note": "" },
-     { "symbol": "🏦", "name": "Urlaubskasse", "detail": "Kontostand bestätigt bis 31.07.2026", "value": "", "note": "" },
-     { "symbol": "🏦", "name": "Vereinskasse", "detail": "Kontostand bestätigt bis 30.06.2026", "value": "", "note": "" }
+     { "symbol": "🏦", "name": "Girokonto", "detail": "Kontoauszug für Oktober 2026", "value": "", "note": "" },
+     { "symbol": "🏦", "name": "Haushaltskonto", "detail": "Kontoauszug für Oktober 2026", "value": "", "note": "" },
+     { "symbol": "🏦", "name": "Tagesgeld", "detail": "Kontoauszüge für September bis Oktober 2026 (2 Stück)", "value": "", "note": "" },
+     { "symbol": "🏦", "name": "Urlaubskasse", "detail": "Kontoauszüge für August bis Oktober 2026 (3 Stück)", "value": "", "note": "" },
+     { "symbol": "🏦", "name": "Vereinskasse", "detail": "Kontoauszüge für Juli bis Oktober 2026 (4 Stück)", "value": "", "note": "" }
     ]
    }
   ],

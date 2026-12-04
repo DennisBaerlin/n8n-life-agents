@@ -44,21 +44,33 @@ const run = async (m, cfg) => {
 // fn_docs_due_message nachgebaut (gleiche Schluessel, gleiche Fallunterscheidung)
 const tpl = (value, params) => ({ kind: 'tpl', value, params: params || {} });
 const date = (value) => ({ kind: 'date', value });
+const month = (value) => ({ kind: 'month', value, style: 'long' });
 const K = 'finance.dialog.monthly_check_';
 const account = (i, o) => Object.assign({ id: 100 + i, symbol: '🏦', name: 'Girokonto ' + i, file_export: false, covered: '2026-09-30' }, o || {});
+// finance.fn_statement_request fuer den Stichtag 31.10.2026 (Datei: Zeitraum ab dem Tag nach dem Stand; Auszug: Monate),
+// ohne eigenen Bank-Takt (own_cycle prueft der DB-Test)
+const CUT = '2026-10-31';
+const nextDay = (d) => new Date(Date.parse(d + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
+const request = (a) => {
+  if (a.file_export) return a.covered ? tpl(K + 'pic_file_range', { from: date(nextDay(a.covered)), to: date(CUT) }) : tpl(K + 'pic_file_until', { date: date(CUT) });
+  const from = a.covered ? nextDay(a.covered).slice(0, 7) : CUT.slice(0, 7);
+  const k = (12 * (+CUT.slice(0, 4) - +from.slice(0, 4))) + (+CUT.slice(5, 7) - +from.slice(5, 7)) + 1;
+  return k === 1 ? tpl(K + 'pic_stmt_one', { month: month('2026-10') })
+    : tpl(K + 'pic_stmt_many', { from: tpl('core.fmt.month_' + (+from.slice(5, 7))), to: month('2026-10'), k });
+};
 const statements = (accs) => {
   const n = accs.length;
   const pdf = accs.some((a) => !a.file_export), file = accs.some((a) => a.file_export);
   const art = pdf && file ? '_mixed' : (file ? '_file' : '');
   const rows = accs.map((a) => {
-    const detail = (pdf && file && a.file_export ? [tpl(K + 'pic_file')] : []).concat(a.covered ? [tpl(K + 'pic_until', { date: date(a.covered) })] : [tpl(K + 'pic_never')]);
+    const detail = [request(a)];
     return { id: a.id, symbol: a.symbol, name: a.name, file_export: a.file_export, detail,
       probe_details: [detail, [tpl(K + 'pic_until', { date: date('2026-10-31') })]] };
   });
   const one = n === 1 ? rows[0] : null;
   return { ok: true, kind: 'statements', count: n, rows,
     title: tpl(K + 'pic_title'), head: n === 1 ? tpl(K + 'pic_head_one') : tpl(K + 'pic_head', { n }),
-    note: tpl(n === 1 && file ? K + 'pic_note_one_file' : n === 1 ? K + 'pic_note_one' : K + 'pic_note' + art),
+    note: tpl(K + 'pic_note'),
     cap: n === 1 ? tpl(K + (file ? 'cap_one_file' : 'cap_one'), { name: one.name }) : tpl(K + 'cap' + art, { n }),
     head_part_key: K + 'pic_head_part', cap_part_keys: { pdf: K + 'cap_part', file: K + 'cap_part_file', mixed: K + 'cap_part_mixed' },
     text: [[tpl(K + 'intro', { date: date('2026-10-31') })], accs.map((a) => tpl(K + (a.file_export ? 'line_file' : 'line'), { name: a.symbol + ' ' + a.name, date: a.covered ? date(a.covered) : tpl(K + 'never') }))]
@@ -109,10 +121,10 @@ test('ein Konto: Vorlage progress ohne Felder, Satz mit Namen, Knoepfe Als Text 
   assert.ok(o.text.startsWith(fill(K + 'intro', { date: '31.10.2026' })), o.text);
 });
 
-test('ein Datei-Konto, noch nie bestaetigt: eigener Satz, Unterzeile nie bestaetigt', async () => {
+test('ein Datei-Konto, noch nie bestaetigt: eigener Satz, Zeile Umsatz-Datei bis zum Stichtag', async () => {
   const o = await run(statements([account(1, { file_export: true, covered: null })]));
   assert.equal(o.photos[0].text, fill(K + 'cap_one_file', { name: 'Girokonto 1' }));
-  assert.equal(calls[0].data.rows[0].detail, T[K + 'pic_never']);
+  assert.equal(calls[0].data.rows[0].detail, fill(K + 'pic_file_until', { date: '31.10.2026' }));
   assert.ok(!o.text.includes(T[K + 'howto']), 'Anleitung nur bei Konten mit Auszug');
 });
 
@@ -126,12 +138,14 @@ test('zwei Konten: ein Bild Vorlage list, Kopf mit Anzahl, Satz fuer alle', asyn
   assert.deepEqual(o.photos[0].buttons[0], [{ text: T['core.list.show_text'], data: 'docs:text:statements' }]);
 });
 
-test('gemischt: Datei-Konto nennt seinen Schritt in der Zeile, Satz der Mischfassung', async () => {
-  const o = await run(statements([account(1), account(2, { file_export: true })]));
-  assert.equal(o.photos[0].text, fill(K + 'cap_mixed', { n: 2 }));
+test('gemischt: jede Zeile sagt, was zu schicken ist (Auszug als Monat, Datei mit Zeitraum), Notiz als Bitte', async () => {
+  const o = await run(statements([account(1), account(2, { file_export: true }), account(3, { covered: '2026-06-30' })]));
+  assert.equal(o.photos[0].text, fill(K + 'cap_mixed', { n: 3 }));
+  assert.equal(calls[0].data.subline, T[K + 'pic_note']);
   const rows = calls[0].data.groups[0].rows;
-  assert.equal(rows[0].detail, fill(K + 'pic_until', { date: '30.09.2026' }));
-  assert.ok(rows[1].detail.startsWith(T[K + 'pic_file'] + ' · '), rows[1].detail);
+  assert.equal(rows[0].detail, fill(K + 'pic_stmt_one', { month: 'Oktober 2026' }));
+  assert.equal(rows[1].detail, fill(K + 'pic_file_range', { from: '01.10.2026', to: '31.10.2026' }));
+  assert.equal(rows[2].detail, fill(K + 'pic_stmt_many', { from: 'Juli', to: 'Oktober 2026', k: 4 }));
 });
 
 test('nur Datei-Konten: Satz der Datei-Fassung', async () => {
@@ -187,13 +201,14 @@ test('Hoehen-Probe: jede Probe-Zeile traegt die Marke fehlt noch und die laengst
   assert.equal(probe[0].data.groups[0].rows[0].detail, fill(K + 'pic_until', { date: '31.10.2026' }));
 });
 
-test('Hoehen-Probe gemischt: offene Datei-Zeile samt Datei-Schritt ist laenger als die erledigte und wird gemalt', async () => {
+test('Hoehen-Probe gemischt: je Zeile die laengere von offen und erledigt', async () => {
   await run(statements([account(1), account(2, { file_export: true }), account(3, { covered: null })]));
   const probe = calls.filter((c) => c.template === 'list' && c.data.groups[0].rows.every((r) => r.flag));
   const rows = probe[0].data.groups[0].rows;
-  assert.equal(rows[1].detail, T[K + 'pic_file'] + ' · ' + fill(K + 'pic_until', { date: '30.09.2026' }));
-  const never = T[K + 'pic_never'], done = fill(K + 'pic_until', { date: '31.10.2026' });
-  assert.equal(rows[2].detail, never.length > done.length ? never : done);
+  const done = fill(K + 'pic_until', { date: '31.10.2026' });
+  const longer = (open) => (open.length > done.length ? open : done);
+  assert.equal(rows[1].detail, longer(fill(K + 'pic_file_range', { from: '01.10.2026', to: '31.10.2026' })));
+  assert.equal(rows[2].detail, longer(fill(K + 'pic_stmt_one', { month: 'Oktober 2026' })));
 });
 
 test('Stand-Zeile: einmal Stand und das Datum, im Listen- wie im Einzelbild', async () => {

@@ -5,15 +5,15 @@
   "title": "Monats-Check",
   "headline": "3 Konten",
   "headline_note": "",
-  "subline": "Jeweils fehlt der Kontoauszug oder die Umsatz-Datei aus der Banking-App",
+  "subline": "Bitte schick mir hier im Chat:",
   "groups": [
    {
     "label": "",
     "sum": "",
     "rows": [
-     { "symbol": "🏦", "name": "Tagesgeld", "detail": "Kontostand noch nie bestätigt", "value": "", "note": "" },
-     { "symbol": "🏦", "name": "Trade-Konto", "detail": "Umsatz-Datei fehlt · Kontostand bestätigt bis 31.08.2026", "value": "", "note": "" },
-     { "symbol": "🏦", "name": "Girokonto", "detail": "Kontostand bestätigt bis 30.09.2026", "value": "", "note": "" }
+     { "symbol": "🏦", "name": "Tagesgeld", "detail": "Kontoauszug für Oktober 2026", "value": "", "note": "" },
+     { "symbol": "🏦", "name": "Trade-Konto", "detail": "Umsatz-Datei vom 01.09.2026 bis 31.10.2026", "value": "", "note": "" },
+     { "symbol": "🏦", "name": "Girokonto", "detail": "Kontoauszug für Oktober 2026", "value": "", "note": "" }
     ]
    }
   ],

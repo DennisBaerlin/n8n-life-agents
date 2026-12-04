@@ -1,6 +1,7 @@
 ﻿#Requires -Version 7.6
 # Test fuer scripts/dev/lead_handover_guard.ps1: Ein Session-Start, der die neue Session zur Leitung macht, wird abgelehnt; Briefs,
-# die die Leitung nur erwaehnen, bleiben frei. Ruft das echte Hook-Skript mit erfundenen Hook-Eingaben.
+# die die Leitung nur erwaehnen, bleiben frei. Dazu die Sperre "ein Sprint zur Zeit" (scripts/lib/sprint_end_order.ps1) mit erfundenem
+# Stand. Ruft das echte Hook-Skript mit erfundenen Hook-Eingaben.
 # Usage: .\scripts\dev\lead_handover_guard_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -8,7 +9,8 @@ $hook = Join-Path $PSScriptRoot 'lead_handover_guard.ps1'
 $fails = 0
 function Invoke-Guard([hashtable]$ToolInput) {
     $j = @{ tool_name = 'mcp__ccd_session__start_session'; tool_input = $ToolInput } | ConvertTo-Json -Compress -Depth 4
-    return [string](& $hook -Json $j)
+    # Als Unter-Session: die Leitungs-Erkennung (echte .claude/lead_session.txt) darf diese Faelle nicht beeinflussen.
+    return [string](& $hook -Json $j -LeadId 'local_1ead' -SelfId 'local_unter')
 }
 function Check([string]$Name, [hashtable]$ToolInput, [bool]$Deny) {
     $out = Invoke-Guard $ToolInput
@@ -27,6 +29,37 @@ Check 'Fragen ueber die Leitung bleiben frei' @{ prompt = 'Fragen an den Owner g
 Check 'Pfad leitung-stand.md bleibt frei' @{ prompt = 'Lies .claude/plans/leitung-stand.md'; title = 'Prozess-Session' } $false
 Check 'Skill /leitung-Abschnitt als Verweis bleibt frei' @{ prompt = 'Skill `/unter-session`, Fragen ueber die Leitung (Skill leitung Abschnitt 2).'; title = 'S7 Test' } $false
 Check 'leere Eingabe: still' @{ } $false
+
+# Ein Sprint zur Zeit (nur die Leitung): Massstab ist die Zeile "Sprint:" eines erfundenen Stands.
+Write-Host 'Ein Sprint zur Zeit:'
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ('lhg_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Path $tmp | Out-Null
+$stand = Join-Path $tmp 'stand.md'
+[IO.File]::WriteAllText($stand, "# Stand`nSprint: S10`nSprint-Start: 2026-12-04 11:56`nVorgänger: a, b`nÜbergabe: 2026-12-04 11:56`n", [Text.UTF8Encoding]::new($false))
+$noSprint = Join-Path $tmp 'leer.md'; [IO.File]::WriteAllText($noSprint, "# Stand ohne Zeile`n")
+function Invoke-Lead([hashtable]$ToolInput, [string]$Stand = $stand, [string]$Self = 'local_1ead', [string]$Since = '2026-12-04 11:58') {
+    $j = @{ tool_name = 'mcp__ccd_session__start_session'; tool_input = $ToolInput } | ConvertTo-Json -Compress -Depth 4
+    return [string](& $hook -Json $j -LeadId 'local_1ead' -SelfId $Self -StandFile $Stand -LeadSince $Since)
+}
+function CheckLead([string]$Name, [string]$Out, [bool]$Deny, [string]$Must = '') {
+    $denied = $Out -match '"permissionDecision":"deny"'
+    $ok = ($denied -eq $Deny) -and (-not $Must -or $Out -match $Must)
+    if ($ok) { Write-Host "  PASS $Name" -ForegroundColor Green } else { Write-Host "  FAIL $Name ($Out)" -ForegroundColor Red; $script:fails++ }
+}
+CheckLead 'Titel s11- bei Sprint S10: gesperrt, nennt Abfolge und naechsten Schritt' (Invoke-Lead @{ prompt = 'Baue K5.'; title = 's11-k5' }) $true 'EIN-SPRINT-SPERRE.*S11.*S10.*Release.*frische Leitung'
+CheckLead 'Name S11 bei Sprint S10: gesperrt' (Invoke-Lead @{ prompt = 'x'; title = 'App'; name = 'S11 App' }) $true 'S11'
+CheckLead 'Brief-Kopf "# Brief: s11-texte" im Auftrag: gesperrt' (Invoke-Lead @{ prompt = "# Brief: s11-texte`n`nLade zuerst"; title = 'Texte' }) $true 'S11'
+CheckLead 'Titel S9 (vorbei) bei Sprint S10: gesperrt, nennt den laufenden Sprint' (Invoke-Lead @{ prompt = 'x'; title = 'S9 Rest' }) $true 'vorbei.*S10'
+CheckLead 'Titel s10- bei Sprint S10: frei' (Invoke-Lead @{ prompt = 'Die sieben S11-Sessions sind angehalten.'; title = 's10-abfolge' }) $false
+CheckLead 'Fliesstext nennt S11, Titel ohne Sprint: frei' (Invoke-Lead @{ prompt = 'Pakete S11 nicht anfassen.'; title = 'Doku' }) $false
+CheckLead 'Kuerzel ps9 ist kein Sprint-Name: frei' (Invoke-Lead @{ prompt = 'x'; title = 'ps9' }) $false
+CheckLead 'Unter-Session (nicht Leitung) startet s11-: nicht von dieser Sperre betroffen' (Invoke-Lead @{ prompt = 'x'; title = 's11-x' } $stand 'local_andere') $false
+CheckLead 'Stand ohne Zeile Sprint: fail-closed fuer die Leitung' (Invoke-Lead @{ prompt = 'x'; title = 's10-x' } $noSprint) $true "keine lesbare Zeile 'Sprint"
+CheckLead 'Stand fehlt: fail-closed fuer die Leitung' (Invoke-Lead @{ prompt = 'x'; title = 's10-x' } (Join-Path $tmp 'fehlt.md')) $true 'EIN-SPRINT-SPERRE'
+CheckLead 'Alte Leitung im Uebergabe-Fenster (angemeldet vor Uebergabe:): jeder Start gesperrt' (Invoke-Lead @{ prompt = 'x'; title = 's10-x' } $stand 'local_1ead' '2026-12-01 09:00') $true 'Übergabe läuft|\\u00dcbergabe l\\u00e4uft'
+$o = Invoke-Lead @{ prompt = 'x'; title = 's11-k5' }
+CheckLead 'Ausgabe ist ASCII (Umlaute als Escape)' ($(if ($o.ToCharArray() | Where-Object { [int]$_ -gt 127 }) { 'nicht ascii' } else { $o })) $true
+Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''
 if ($fails) { Write-Host "$fails Fall/Faelle rot." -ForegroundColor Red } else { Write-Host 'Alle Faelle gruen.' -ForegroundColor Green }
 exit $fails

@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # Test von .claude/hooks/sprint_end_guard.ps1 (Sperre an den Uebergabe-Handlungen der Leitung) und der Handlungs-Erkennung in
 # scripts/lib/sprint_end.ps1: Der echte Waechter laeuft mit erfundenen Hook-Eingaben und erfundenen Pruefdaten (Clixml); Lesen bleibt
 # frei, jeder Schreibweg ist gesperrt, solange ein Schritt offen ist; eine andere Session wird nie gesperrt. Kein Docker, kein Netz.
@@ -132,6 +132,54 @@ $o = Invoke-Guard 'Read' @{ file_path = 'C:\r\.local\leitung-stand-archiv\x.md' 
 Assert-That 'Read-Werkzeug ist keine Handlung' ($o -eq '')
 $o = Invoke-Guard 'Write' $arch $dWt
 Assert-That 'Ausgabe ist ASCII (Umlaute als Escape)' (-not ($o.ToCharArray() | Where-Object { [int]$_ -gt 127 }))
+
+Write-Host 'Ein Sprint zur Zeit (Zeile Sprint: im Stand):'
+$sm = Join-Path $tmp 'sm'
+New-Item -ItemType Directory -Path (Join-Path $sm '.claude\plans'), (Join-Path $sm '.local\leitung-stand-archiv') | Out-Null
+$standPath = Join-Path $sm '.claude\plans\leitung-stand.md'
+$s10 = "# Stand`nSprint: S10`nSprint-Start: 2026-12-04 11:56`nVorgänger: .local/leitung-stand-archiv/2026-12-04-s9.md, x`nÜbergabe: 2026-12-04 11:56`n"
+$u8 = [System.Text.UTF8Encoding]::new($false)
+[System.IO.File]::WriteAllText($standPath, $s10, $u8)
+[System.IO.File]::WriteAllText((Join-Path $sm '.local\leitung-stand-archiv\2026-12-10-s10.md'), "Sprint: S10`nSprint-Start: 2026-12-04 11:56`nSprint-Ende: 2026-12-10 10:00`n", $u8)
+[System.IO.File]::WriteAllText((Join-Path $sm '.local\leitung-stand-archiv\2026-12-04-s9.md'), "Sprint: S9`nSprint-Start: 2026-12-01 10:00`n", $u8)
+function Invoke-Stand($Tool, $ToolInput, [string]$Self = 'local_1ead') {
+    $json = @{ tool_name = $Tool; tool_input = $ToolInput } | ConvertTo-Json -Compress -Depth 5
+    [string]((& pwsh -NoProfile -ExecutionPolicy Bypass -File $hook -HookInput $json -LeadId 'local_1ead' -SelfId $Self -DataScript $dOk -MainRoot $sm) -join '')
+}
+$fresh = { param($sp, $vorg, $ueb) "# Stand`nSprint: $sp`nSprint-Start: 2026-12-10 12:00`n" + $(if ($vorg) { "Vorgänger: $vorg, .local/leitung-stand-archiv/j.md`n" }) + $(if ($ueb) { "Übergabe: 2026-12-10 12:00`n" }) }
+$o = Invoke-Stand 'Edit' @{ file_path = $standPath; old_string = 'Sprint: S10'; new_string = 'Sprint: S11' }
+Assert-That 'Edit Sprint S10 -> S11 im laufenden Stand: gesperrt, nennt Abfolge und naechsten Schritt' ((Denied $o) -and $o -match 'EIN-SPRINT-SPERRE' -and $o -match 'bleibt S10' -and $o -match 'Release' -and $o -match 'Schritt 7') "(Output: $o)"
+$o = Invoke-Stand 'Edit' @{ file_path = $standPath; old_string = '# Stand'; new_string = '# Stand der Leitung' }
+Assert-That 'Edit einer anderen Zeile: frei' ($o -eq '') "(Output: $o)"
+$o = Invoke-Stand 'Edit' @{ file_path = $standPath; old_string = "Sprint: S10`n"; new_string = '' }
+Assert-That 'Zeile Sprint: loeschen: gesperrt' ((Denied $o) -and $o -match 'bleibt im Stand') "(Output: $o)"
+$o = Invoke-Stand 'Edit' @{ file_path = $standPath; old_string = 'gibt es nicht'; new_string = 'Sprint: S11' }
+Assert-That 'Edit mit fehlendem old_string (Werkzeug scheitert selbst): frei' ($o -eq '') "(Output: $o)"
+$o = Invoke-Stand 'Write' @{ file_path = $standPath; content = (& $fresh 'S11' '.local/leitung-stand-archiv/2026-12-10-s10.md' $true) }
+Assert-That 'Write frischer Stand S11, solange der Stand S10 noch liegt: gesperrt' ((Denied $o) -and $o -match 'bleibt S10') "(Output: $o)"
+$o = Invoke-Stand 'PowerShell' @{ command = "Set-Content .claude\plans\leitung-stand.md 'Sprint: S11'" }
+Assert-That 'Shell schreibt Sprint: S11 in den Stand: gesperrt (nur Edit/Write)' ((Denied $o) -and $o -match 'Edit- oder Write-Werkzeug') "(Output: $o)"
+$o = Invoke-Stand 'PowerShell' @{ command = "(Get-Content .claude\plans\leitung-stand.md) -replace 'Sprint: S10','Sprint: S11' | Set-Content .claude\plans\leitung-stand.md" }
+Assert-That 'Shell -replace auf die Zeile Sprint: gesperrt' (Denied $o) "(Output: $o)"
+$o = Invoke-Stand 'PowerShell' @{ command = "Select-String -Path .claude\plans\leitung-stand.md -Pattern 'Sprint:'" }
+Assert-That 'Shell liest die Zeile Sprint: frei' ($o -eq '') "(Output: $o)"
+$o = Invoke-Stand 'PowerShell' @{ command = 'Move-Item .claude\plans\leitung-stand.md .local\leitung-stand-archiv\2026-12-10-s10.md' }
+Assert-That 'Stand ins Archiv verschieben (Schritte 1-6 gruen): frei' ($o -eq '') "(Output: $o)"
+$o = Invoke-Stand 'Edit' @{ file_path = $standPath; old_string = 'Sprint: S10'; new_string = 'Sprint: S11' } 'local_andere'
+Assert-That 'andere Session als die Leitung: nie gesperrt' ($o -eq '') "(Output: $o)"
+Remove-Item -LiteralPath $standPath
+$o = Invoke-Stand 'Write' @{ file_path = $standPath; content = (& $fresh 'S11' '.local/leitung-stand-archiv/2026-12-10-s10.md' $true) }
+Assert-That 'frischer Stand S11 nach archiviertem S10 mit Vorgaenger und Uebergabe: frei' ($o -eq '') "(Output: $o)"
+$o = Invoke-Stand 'Write' @{ file_path = $standPath; content = (& $fresh 'S12' '.local/leitung-stand-archiv/2026-12-10-s10.md' $true) }
+Assert-That 'frischer Stand S12 nach S10: gesperrt (Sprung)' ((Denied $o) -and $o -match 'kommt S11') "(Output: $o)"
+$o = Invoke-Stand 'Write' @{ file_path = $standPath; content = (& $fresh 'S11' '' $true) }
+Assert-That 'frischer Stand ohne Vorgaenger: gesperrt' ((Denied $o) -and $o -match 'Vorg') "(Output: $o)"
+$o = Invoke-Stand 'Write' @{ file_path = $standPath; content = (& $fresh 'S11' '.local/leitung-stand-archiv/fehlt.md' $true) }
+Assert-That 'frischer Stand, Archiv fehlt: gesperrt' ((Denied $o) -and $o -match 'fehlt') "(Output: $o)"
+$o = Invoke-Stand 'Write' @{ file_path = $standPath; content = (& $fresh 'S11' '.local/leitung-stand-archiv/2026-12-10-s10.md' $false) }
+Assert-That 'frischer Stand ohne Uebergabe: gesperrt' ((Denied $o) -and $o -match 'bergabe') "(Output: $o)"
+$o = Invoke-Stand 'Write' @{ file_path = $standPath; content = (& $fresh 'S12' '.local/leitung-stand-archiv/2026-12-10-s10.md' $true) }
+Assert-That 'Ausgabe ist ASCII auch bei der Stand-Sperre (Umlaute als Escape)' ((Denied $o) -and -not ($o.ToCharArray() | Where-Object { [int]$_ -gt 127 }))
 
 Write-Host 'register_sub_session -Clear:'
 $fake = Join-Path $tmp 'main'; New-Item -ItemType Directory -Path (Join-Path $fake '.claude') | Out-Null

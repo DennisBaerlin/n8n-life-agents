@@ -321,8 +321,8 @@
           },
           "conditions": [
             {
-              "id": "861364ad-981b-51dc-bdc9-9c391aefcd6b",
-              "leftValue": "={{ (Number($json.statusCode) >= 400 && Number($json.statusCode) < 500) || /^upstream_4\\d\\d$/.test(String(($json.body || {}).code || \"\")) }}",
+              "id": "5f41d9f2-aa68-50a3-aa0f-00411b310d0c",
+              "leftValue": "={{ Number($json.statusCode) === 200 && ($json.body || {}).ok === true }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -337,11 +337,125 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1420,
+        1440,
         -900
       ],
-      "id": "931d1236-ee19-54c5-a9f4-690487725bb0",
-      "name": "Photo rejected?"
+      "id": "0fe95b37-439d-5146-ae56-f90c3ca146c2",
+      "name": "Photo sent?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "46ac727b-53db-59b6-9cbe-7e1aba5065c6",
+              "leftValue": "={{ !((Number($json.statusCode) >= 400 && Number($json.statusCode) < 500) || /^upstream_4\\d\\d$/.test(String(($json.body || {}).code || \"\"))) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1640,
+        -740
+      ],
+      "id": "e294fb52-c160-57ae-a23d-75183909cf96",
+      "name": "Retry photo?"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "await new Promise((r) => setTimeout(r, 1500));\nreturn $input.all().map((it, i) => ({ json: it.json, pairedItem: { item: i } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1840,
+        -740
+      ],
+      "id": "81d3cfb6-c125-56be-90d1-3429086f4616",
+      "name": "Pause before retry"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8090/__telegram/sendPhoto",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({ chat_id: String($('Build prompt').first().json.chat_id), photo: $('Paint picture').first().json.png, caption: String($('Build prompt').first().json.pic.caption || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Build prompt').first().json.pic.rows) || null })) }}",
+        "options": {
+          "timeout": 17000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2040,
+        -740
+      ],
+      "id": "a9c4f976-bd69-5564-b07c-87ccb2fc9214",
+      "name": "Send photo again",
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_TELEGRAM_RELAY__",
+          "name": "Telegram relay (gateway)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f7e6b356-ed96-54b1-be78-c9cdf8ba8b4b",
+              "leftValue": "={{ Number($json.statusCode) === 200 && ($json.body || {}).ok === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2240,
+        -740
+      ],
+      "id": "fabc3268-3f6f-518c-9b01-e8501de3d6ea",
+      "name": "Photo sent again?"
     },
     {
       "parameters": {
@@ -1006,7 +1120,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Bild statt Text, Text als Ersatz**\n\nTrägt die Karte ein Bild (card.picture, core.fn_render_prompt: Vorlage, gerenderte Daten, eine Zeile, Knöpfe Als Text zeigen und Abschalten): Read cards config -> Paint picture (Bild-Maler 127.0.0.1:8085, Budget cards.paint_budget_ms) -> Send photo (geschützt über das Telegram-Relay, Antwort-Knöpfe zu zweit je Reihe, höchstens 4 Reihen). Kein Bild (Maler fehlt, Zeitlimit, Einstellung fehlt), keine Antwort des Gateways oder sicher abgelehnt (Photo rejected?) -> Buttons (Text-Fassung); ein unklarer Ausgang (5xx/504) sendet keinen Text, damit nie beides im Chat steht. Record message merkt message_id und photo (core.fn_chat_prompt_sent): Knopf-Ausgang und veraltete Knöpfe nehmen dann die Bildunterschrift (Stale photo? -> Clear stale photo buttons, Relay editMessageCaption). Als Text zeigen (q:<id>:text) kommt mit send_next = text zurück (text_only): dieselbe offene Frage ohne Bild.",
+        "content": "## DB-Automatik\n**Bild statt Text, Text als Ersatz**\n\nTrägt die Karte ein Bild (card.picture, core.fn_render_prompt: Vorlage, gerenderte Daten, eine Zeile, Knöpfe Als Text zeigen und Abschalten): Read cards config -> Paint picture (Bild-Maler 127.0.0.1:8085, Budget cards.paint_budget_ms) -> Send photo (geschützt über das Telegram-Relay, Antwort-Knöpfe zu zweit je Reihe, höchstens 4 Reihen). Kein Bild (Maler fehlt, Zeitlimit, Einstellung fehlt) -> Buttons (Text-Fassung). Gesendet ist das Foto nur, wenn das Relay ok:true meldet (Photo sent?); jede andere Antwort bekommt nach 1,5 s einen zweiten Versuch (nicht bei sicherem Nein, 4xx), scheitert er -> Buttons (Text-Fassung). Kam das Foto trotz Fehlermeldung an, steht die Frage doppelt da. Record message merkt message_id und photo (core.fn_chat_prompt_sent): Knopf-Ausgang und veraltete Knöpfe nehmen dann die Bildunterschrift (Stale photo? -> Clear stale photo buttons, Relay editMessageCaption). Als Text zeigen (q:<id>:text) kommt mit send_next = text zurück (text_only): dieselbe offene Frage ohne Bild.",
         "height": 420,
         "width": 420,
         "color": 4
@@ -1155,42 +1269,6 @@
           {
             "index": 0,
             "node": "Buttons",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Send photo": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Photo rejected?",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Buttons",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Photo rejected?": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Buttons",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Record message",
             "type": "main"
           }
         ]
@@ -1383,6 +1461,107 @@
           {
             "index": 0,
             "node": "Record message",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send photo": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Photo sent?",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Pause before retry",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Photo sent?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Record message",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Retry photo?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Retry photo?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Pause before retry",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Buttons",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Pause before retry": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send photo again",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send photo again": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Photo sent again?",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Buttons",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Photo sent again?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Record message",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Buttons",
             "type": "main"
           }
         ]

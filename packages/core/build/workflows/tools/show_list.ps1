@@ -134,10 +134,10 @@ return photos.map((ph, k) => ({ json: { k, n: photos.length, png: ph.png, text: 
     $split = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForAllItems'; jsCode = $splitJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
                          position = @(1980, -300); id = (New-Id); name = 'Split photos' }
     $loop = Build-Loop 'Loop photos' @(2200, -300)
-    $photo = New-TelegramSendPhotoNode 'Send photo' @(2420, -200) -ChatIdJs "String(`$('Start').first().json.chat_id || '')" `
-        -PhotoJs '$json.png' -CaptionJs '$json.text' -ButtonsJs '($json.button ? [[$json.button]] : null)'
-    $rejected = New-PhotoRejectedIf 'Photo rejected?' @(2640, -200)
-    $pace = Build-WaitSeconds 'Pace photos' @(2860, -200) 1.2
+    $photo = New-TelegramPhotoSendChain @(2420, -200) -ChatIdJs "String(`$('Start').first().json.chat_id || '')" `
+        -PhotoJs '$json.png' -CaptionJs '$json.text' -ButtonsJs '($json.button ? [[$json.button]] : null)' `
+        -ItemJs "`$('Loop photos').first(1).json" -OnSent 'Pace photos' -OnFailed 'Send list'
+    $pace = Build-WaitSeconds 'Pace photos' @(3080, -320) 1.2
 
     $L = "`$('Render list').first().json"
     $send = New-TelegramSendNode 'Send list' @(1540, 100) "={{ $L.html }}" `
@@ -164,9 +164,9 @@ return photos.map((ph, k) => ({ json: { k, n: photos.length, png: ph.png, text: 
         'Read list ruft core.fn_list_card (Registry core.chat_lists, Schlüssel list + fest gebundenes package; Rolle nur owner/partner, Testchat = Owner; Deckel 40 Zeilen; Texte in der Sprache des Empfängers). Abgelehnt oder DB-Fehler (unknown_list, package_inactive, forbidden ...) -> List refused (Werkzeug-Fehler, Modell korrigiert sich). Leer -> Return empty, nichts gesendet. Sonst Render list (immer, ist der Ersatz): Kopfzeile fett, Note, Gruppen-Überschrift mit „zusammen“ (nur bei mehr als einer Gruppe), je Eintrag eine Zeile (item: Symbol, fetter Name, Wert, Zusatz, Marke) und ein aufklappbarer Kasten „Einzelheiten“ je Gruppe; bei genau einem Eintrag stehen die Einzelheiten direkt darunter. Wäre die Nachricht zu lang, lässt Render list selbst Zeilen weg und hängt „und {n} weitere“ an. Fehlt Einträgen etwas (gaps.total > 0), steht die eine Frage dazu (card.question aus der DB) als letzte Zeile. Dann Read cards config (cards.theme, cards.max_images, cards.paint_budget_ms; fehlt einer -> Text-Liste) und Paint pictures: ohne Vorlagen-Schlüssel (picture) oder mit mode = text (Knopf „Als Text zeigen“) -> Text-Liste (Send list). Sonst Bild-Karten, siehe Notiz daneben. Nach jeder gesendeten Liste antwortet das Modell nur mit NO_REPLY, der Orchestrator sendet dann nichts weiter. Send list (HTML, onError continue) -> Sent? -> Return sent mit count und gaps (bewusst ohne die Zeilen: mit einer Kopie wiederholte das Modell Einträge; Bild oder Text sieht das Modell nicht) bzw. Return not sent.' 340 760
     $stickyPics = Build-Sticky 'Doc Bild-Karten' @(1080, -760) `
         'Bild-Karten (geschützte Fotos, Ersatz Text-Liste)' `
-        'Paint pictures malt ALLE Bilder, bevor etwas gesendet wird (pictureMessages aus packages/core/build/cards/list_picture.js über den Bild-Maler 127.0.0.1:8085): erster passender Kandidat (ein Bild, kompakt, je Gruppe, gleiche Teile), höchstens cards.max_images Bilder. Text-Liste statt Bildern bei 0/1 Eintrag, zu vielen Bildern, Malfehler (missing_glyph, kein Dienst, Zeitlimit) oder aufgebrauchtem Mal-Budget (das erste Bild darf das ganze Budget nutzen: Kaltstart des Mal-Prozesses). Unterschrift genau eine Zeile: Kopfzeile, bei Lücken statt ihrer die Nachfrage; Knopf „Als Text zeigen“ (list:<package>:<list>, Callback-Registry core.fn_handle_list_cb) nur am letzten Bild. Mehrere Bilder: zuerst Send announce mit Knopf „Alles als Text-Liste“, dann Split photos -> Loop photos -> je Bild ein geschütztes Foto (New-TelegramSendPhotoNode über das Telegram-Relay des Gateways, das protect_content fest setzt; der n8n-Telegram-Knoten verwirft das Feld) -> Pace photos (1,2 s, Telegram erlaubt etwa eine Nachricht je Sekunde) -> zurück. Lehnt Gateway oder Telegram ein Foto ab (Photo rejected?: Gateway-Prüfung oder Telegram mit 4xx, Gateway meldet das als 502 upstream_4xx) oder antwortet der Gateway gar nicht, bricht die Folge ab und die Text-Liste folgt; Ankündigung und frühere Bilder bleiben stehen. Ein Zeitlimit oder ein 5xx von Telegram kann trotzdem zugestellt sein: dann geht die Folge weiter, keine doppelte Liste. Return sent läuft einmal (executeOnce).' 480 520
+        'Paint pictures malt ALLE Bilder, bevor etwas gesendet wird (pictureMessages aus packages/core/build/cards/list_picture.js über den Bild-Maler 127.0.0.1:8085): erster passender Kandidat (ein Bild, kompakt, je Gruppe, gleiche Teile), höchstens cards.max_images Bilder. Text-Liste statt Bildern bei 0/1 Eintrag, zu vielen Bildern, Malfehler (missing_glyph, kein Dienst, Zeitlimit) oder aufgebrauchtem Mal-Budget (das erste Bild darf das ganze Budget nutzen: Kaltstart des Mal-Prozesses). Unterschrift genau eine Zeile: Kopfzeile, bei Lücken statt ihrer die Nachfrage; Knopf „Als Text zeigen“ (list:<package>:<list>, Callback-Registry core.fn_handle_list_cb) nur am letzten Bild. Mehrere Bilder: zuerst Send announce mit Knopf „Alles als Text-Liste“, dann Split photos -> Loop photos -> je Bild ein geschütztes Foto (New-TelegramPhotoSendChain über das Telegram-Relay des Gateways, das protect_content fest setzt; der n8n-Telegram-Knoten verwirft das Feld) -> Pace photos (1,2 s, Telegram erlaubt etwa eine Nachricht je Sekunde) -> zurück. Gesendet ist ein Foto nur, wenn das Relay ok:true meldet (Photo sent?); jede andere Antwort (5xx, 504, keine Antwort) bekommt nach 1,5 s einen zweiten Versuch, ein sicheres Nein (4xx, auch Telegram als upstream_4xx) nicht. Scheitert er, bricht die Folge ab und die Text-Liste folgt; Ankündigung und frühere Bilder bleiben stehen (kam ein Foto trotz Fehlermeldung an, steht die Liste doppelt da). Return sent läuft einmal (executeOnce).' 480 560
 
-    $nodes = @($trig, $read, $ifOk, $err, $ifAny, $retEmpty, $render, $cfg, $paint, $ifPics, $ifAnn, $ann, $split, $loop, $photo, $rejected, $pace,
+    $nodes = @($trig, $read, $ifOk, $err, $ifAny, $retEmpty, $render, $cfg, $paint, $ifPics, $ifAnn, $ann, $split, $loop) + $photo.Nodes + @($pace,
                $send, $ifSent, $retSent, $retFailed, $sticky, $stickyPics)
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Read list' ) ) }
@@ -181,11 +181,10 @@ return photos.map((ph, k) => ({ json: { k, n: photos.length, png: ph.png, text: 
         'Send announce'          = @{ main = @( ,@( E 'Split photos' ) ) }
         'Split photos'           = @{ main = @( ,@( E 'Loop photos' ) ) }
         'Loop photos'            = @{ main = @( @( E 'Return sent' ), @( E 'Send photo' ) ) }
-        'Send photo'             = @{ main = @( @( E 'Photo rejected?' ), @( E 'Send list' ) ) }
-        'Photo rejected?'        = @{ main = @( @( E 'Send list' ), @( E 'Pace photos' ) ) }
         'Pace photos'            = @{ main = @( ,@( E 'Loop photos' ) ) }
         'Send list'              = @{ main = @( ,@( E 'Sent?' ) ) }
         'Sent?'                  = @{ main = @( @( E 'Return sent' ), @( E 'Return not sent' ) ) }
     }
+    foreach ($k in $photo.Connections.Keys) { $conns[$k] = $photo.Connections[$k] }
     return Build-Workflow 'agent.tool_show_list' $nodes $conns @{ Internal = $true }
 }

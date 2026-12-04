@@ -11,6 +11,7 @@
 #   * taps           — Bestaetigungs-Fragen: Tipp simulieren (Invoke-HitlResume), Folge-Frage/Ergebnis-Zeile pruefen.
 #   * expect_sql     — nach dem Lauf: [{sql, expect}], die erste Ergebniszeile muss genau expect sein (z. B. was gemerkt wurde).
 #   * tg_fail        — Bot-API-Methode, die waehrend des Falls scheitert (Mock-Schalter /__fail); der Versuch steht trotzdem im Log.
+#                      tg_fail_code = HTTP-Status dabei (Standard 400).
 #   * pause_timers   — true: waehrend des Falls ruhen die Zeitgeber (Verbund: die Tick-Schleife), die sonst seed_sql ueberschreiben.
 #   * harness / harness_body / harness_actor — statt des Crons einen Test-Eingang (Webhook) ausloesen; actor = wer den Schritt ausloest.
 #   * mock_llm_scenario — Mock-LLM-Szenario nur fuer diesen Fall.
@@ -205,7 +206,7 @@ try {
             # im Fall-Schutz: ein Fall ohne gueltigen Empfaenger wird als dieser Fall rot, statt die Suite still abzubrechen
             if (-not $chat) { throw "$($c.id): unbekannter recipient '$($c.recipient)'" }
             if ($c.pause_timers) { Suspend-TestTimers -Container $Container }
-            if ($c.tg_fail) { Invoke-ContainerQuiet "curl -s 'http://127.0.0.1:$mockPort/__fail?method=$($c.tg_fail)'" }
+            if ($c.tg_fail) { Invoke-ContainerQuiet "curl -s 'http://127.0.0.1:$mockPort/__fail?method=$($c.tg_fail)$(if ($c.tg_fail_code) { "&code=$([int]$c.tg_fail_code)" })'" }
             Set-OwnerLanguage -Container $Container -Code $lang
             Invoke-Sql 'DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;' | Out-Null   # jeder Fall mit freiem Tagesbudget
             foreach ($s in (Resolve-Sql $c.reset_sql)) { Invoke-Sql $s | Out-Null }

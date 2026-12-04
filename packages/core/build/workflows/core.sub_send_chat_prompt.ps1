@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope).
 #
 # --- core.sub_send_chat_prompt (offene Frage: Karte senden) ---------------------------------------------------------
@@ -93,9 +93,8 @@ return [{ json: { png } }];
     $paint = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForAllItems'; jsCode = $paintJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
                          position = @(880, -820); id = (New-Id); name = 'Paint picture' }
     $ifPainted = Build-If 'Painted?' @(1060, -820) '={{ !!$json.png }}' 'true' 'equals' 'boolean'
-    $photo = New-TelegramSendPhotoNode 'Send photo' @(1240, -900) -ChatIdJs "String($B.chat_id)" -PhotoJs '$json.png' `
+    $photo = New-TelegramPhotoSendChain @(1240, -900) -ItemJs "`$('Paint picture').first().json" -OnSent 'Record message' -OnFailed 'Buttons' -ChatIdJs "String($B.chat_id)" -PhotoJs '$json.png' `
         -CaptionJs "$B.pic.caption" -ButtonsJs "$B.pic.rows"
-    $rejected = New-PhotoRejectedIf 'Photo rejected?' @(1420, -900)
     $shapes = @('1', '2', '3', '1+1', '1+1+1')
     $count = Build-Switch 'Buttons' @(660, -120) @($shapes | ForEach-Object {
         @{ Left = "={{ $B.shape === '$_' }}"; Type = 'boolean'; Op = 'equals'; Right = 'true'; OutputKey = ('s' + ($_ -replace '\+', '_')) }
@@ -144,9 +143,9 @@ return [{ json: { png } }];
 
     $stickyPic = Build-Sticky 'Frage mit Bild' @(560, -1120) 'Bild statt Text, Text als Ersatz' `
         ('Trägt die Karte ein Bild (card.picture, core.fn_render_prompt: Vorlage, gerenderte Daten, eine Zeile, Knöpfe Als Text zeigen und Abschalten): Read cards config -> Paint picture (Bild-Maler 127.0.0.1:8085, Budget cards.paint_budget_ms) -> Send photo (geschützt über das Telegram-Relay, Antwort-Knöpfe zu zweit je Reihe, höchstens 4 Reihen). ' +
-         'Kein Bild (Maler fehlt, Zeitlimit, Einstellung fehlt), keine Antwort des Gateways oder sicher abgelehnt (Photo rejected?) -> Buttons (Text-Fassung); ein unklarer Ausgang (5xx/504) sendet keinen Text, damit nie beides im Chat steht. ' +
+         'Kein Bild (Maler fehlt, Zeitlimit, Einstellung fehlt) -> Buttons (Text-Fassung). Gesendet ist das Foto nur, wenn das Relay ok:true meldet (Photo sent?); jede andere Antwort bekommt nach 1,5 s einen zweiten Versuch (nicht bei sicherem Nein, 4xx), scheitert er -> Buttons (Text-Fassung). Kam das Foto trotz Fehlermeldung an, steht die Frage doppelt da. ' +
          'Record message merkt message_id und photo (core.fn_chat_prompt_sent): Knopf-Ausgang und veraltete Knöpfe nehmen dann die Bildunterschrift (Stale photo? -> Clear stale photo buttons, Relay editMessageCaption). Als Text zeigen (q:<id>:text) kommt mit send_next = text zurück (text_only): dieselbe offene Frage ohne Bild.') 420 420
-    $nodes = @($trig, $read, $build, $ifNote, $note, $ifSend, $ifPic, $cfg, $paint, $ifPainted, $photo, $rejected, $count) + $sends +
+    $nodes = @($trig, $read, $build, $ifNote, $note, $ifSend, $ifPic, $cfg, $paint, $ifPainted) + $photo.Nodes + @($count) + $sends +
         @($record, $ifStale, $splitStale, $ifStalePhoto, $clearStale, $clearStaleCap, $result, $sticky, $stickyPic)
     $conns = [ordered]@{
         'Start'            = @{ main = @( ,@( E 'Read prompt' ) ) }
@@ -159,8 +158,6 @@ return [{ json: { png } }];
         'Read cards config' = @{ main = @( ,@( E 'Paint picture' ) ) }
         'Paint picture'    = @{ main = @( ,@( E 'Painted?' ) ) }
         'Painted?'         = @{ main = @( @( E 'Send photo' ), @( E 'Buttons' ) ) }
-        'Send photo'       = @{ main = @( @( E 'Photo rejected?' ), @( E 'Buttons' ) ) }
-        'Photo rejected?'  = @{ main = @( @( E 'Buttons' ), @( E 'Record message' ) ) }
         'Buttons'          = @{ main = @( @( E 'Send card 1' ), @( E 'Send card 2' ), @( E 'Send card 3' ), @( E 'Send card 1+1' ), @( E 'Send card 1+1+1' ), @( E 'Send card plain' ) ) }
         'Record message'   = @{ main = @( ,@( E 'Stale?' ) ) }
         'Stale?'           = @{ main = @( @( E 'Split stale' ), @( E 'Result' ) ) }
@@ -170,5 +167,6 @@ return [{ json: { png } }];
         'Clear stale photo buttons' = @{ main = @( ,@( E 'Result' ) ) }
     }
     foreach ($n in $sends) { $conns[$n.name] = @{ main = @( ,@( E 'Record message' ) ) } }
+    foreach ($k in $photo.Connections.Keys) { $conns[$k] = $photo.Connections[$k] }
     return Build-Workflow 'core.sub_send_chat_prompt' $nodes $conns
 }

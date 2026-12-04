@@ -355,12 +355,27 @@ function Test-RawMoneyDate([string]$Text) {
 
 $ORCH_ID = 'A6iPk9ezRzKzLbTj'
 $vNodeRef = @(); $vChatCond = @(); $vChatExpr = @(); $vExprProto = @(); $vCodeShape = @(); $vSrcBind = @(); $vWebhookPath = @()
-$vTgAttr = @(); $vTgRetry = @(); $vTgEscape = @(); $vConnRef = @(); $vConnShape = @(); $vCronTestRun = @(); $vTgFmt = @(); $vNoSticky = @(); $vTgApprover = @(); $vStaleTap = @(); $vHitlStruct = @(); $vUmlaut = @(); $vTgWaitLimit = @(); $vTgEmptyParse = @(); $vTgPhotoProtect = @(); $vTgCaptionEdit = @()
+$vTgAttr = @(); $vTgRetry = @(); $vTgEscape = @(); $vConnRef = @(); $vConnShape = @(); $vCronTestRun = @(); $vTgFmt = @(); $vNoSticky = @(); $vTgApprover = @(); $vStaleTap = @(); $vHitlStruct = @(); $vUmlaut = @(); $vTgWaitLimit = @(); $vTgEmptyParse = @(); $vTgPhotoProtect = @(); $vTgCaptionEdit = @(); $vTgPhotoOk = @()
 # Bildunterschrift bearbeiten (Relay editMessageCaption) nur in den Workflows der offenen Frage mit Bild: der Knopf-Ausgang und der
 # Versand mit veralteten Knoepfen; die uebrigen Bild-Karten bleiben nach einem Tipp bewusst unveraendert (Owner-Entscheid).
 $CaptionEditWorkflows = @('core.sub_mark_tapped', 'core.sub_send_chat_prompt')
 function Test-CaptionEditViolation([string]$WfName, $Node) {
     return ($Node.type -eq 'n8n-nodes-base.httpRequest' -and "$($Node.parameters.url)" -match '/__telegram/editMessageCaption' -and $CaptionEditWorkflows -notcontains $WfName)
+}
+# Foto ueber das Relay: Erfolg nur, wenn der Gateway 200 mit body.ok === true meldet (New-TelegramPhotoSendChain). Ausgang [0] muss
+# allein in ein IF mit genau dieser Pruefung fuehren, Ausgang [1] (keine Antwort) belegt sein; sonst gilt ein 502 still als gesendet.
+$PhotoOkJs = '={{ Number($json.statusCode) === 200 && ($json.body || {}).ok === true }}'
+function Test-PhotoOkViolation($Wf, $Node) {
+    if (-not ($Node.type -eq 'n8n-nodes-base.httpRequest' -and "$($Node.parameters.url)" -match '/__telegram/sendPhoto$')) { return $false }
+    $out = $Wf.connections.($Node.name).main
+    $ok = @(@($out)[0] | Where-Object { $_ }); $err = @(@($out)[1] | Where-Object { $_ })
+    if ($ok.Count -eq 0 -or $err.Count -eq 0) { return $true }
+    foreach ($e in $ok) {
+        $t = @($Wf.nodes | Where-Object { $_.name -eq $e.node })[0]
+        $c = @($t.parameters.conditions.conditions)
+        if (-not $t -or $t.type -ne 'n8n-nodes-base.if' -or $c.Count -ne 1 -or "$($c[0].leftValue)" -ne $PhotoOkJs) { return $true }
+    }
+    $false
 }
 # Ausnahmen vom Stale-Tap-Guard (10), je mit Grund:
 $staleTapExempt = Get-LintAllowNames 'workflow_lint' 'staleTapExempt'
@@ -443,6 +458,7 @@ foreach ($wfFile in (Get-AllWfFiles)) {
         }
 
         if (Test-CaptionEditViolation $w.name $n) { $vTgCaptionEdit += "$($w.name) :: $($n.name)" }
+        if (Test-PhotoOkViolation $w $n) { $vTgPhotoOk += "$($w.name) :: $($n.name)" }
 
         # (6) Telegram-Sends: appendAttribution=false (sendAndWait: options, sonst additionalFields)
         #     + retryOnFail; (7) dynamischer Text/Message escapt Markdown-Entities (oder Allowlist).
@@ -572,7 +588,7 @@ foreach ($wfFile in (Get-AllWfFiles)) {
     }
 }
 
-foreach ($v in ($vChatCond + $vChatExpr + $vExprProto + $vCodeShape + $vNodeRef + $vSrcBind + $vTgAttr + $vTgRetry + $vTgEscape + $vConnRef + $vConnShape + $vTgFmt + $vNoSticky + $vTgApprover + $vStaleTap + $vHitlStruct + $vUmlaut + $vTgWaitLimit + $vTgEmptyParse + $vTgPhotoProtect + $vCronTestRun + $vWebhookPath | Sort-Object -Unique)) {
+foreach ($v in ($vChatCond + $vChatExpr + $vExprProto + $vCodeShape + $vNodeRef + $vSrcBind + $vTgAttr + $vTgRetry + $vTgEscape + $vConnRef + $vConnShape + $vTgFmt + $vNoSticky + $vTgApprover + $vStaleTap + $vHitlStruct + $vUmlaut + $vTgWaitLimit + $vTgEmptyParse + $vTgPhotoProtect + $vTgPhotoOk + $vCronTestRun + $vWebhookPath | Sort-Object -Unique)) {
     Write-Host "    OFFENDER: $v" -ForegroundColor Yellow
 }
 Check 'Stickies: jeder Workflow traegt >= 1 Sticky-Note (Workflows sind die Doku)' { $vNoSticky.Count -eq 0 }
@@ -597,6 +613,12 @@ Check 'Telegram: kein nativer sendPhoto (verwirft protect_content; Fotos nur ueb
 $capNode = [pscustomobject]@{ type = 'n8n-nodes-base.httpRequest'; parameters = [pscustomobject]@{ url = 'http://127.0.0.1:8090/__telegram/editMessageCaption' } }
 if (-not (Test-CaptionEditViolation 'agent.tool_show_list' $capNode) -or (Test-CaptionEditViolation 'core.sub_mark_tapped' $capNode)) { $vTgCaptionEdit += 'SELBST-ASSERT: Pruefung editMessageCaption ist defekt' }
 Check 'Telegram: Bildunterschrift nur in der offenen Frage mit Bild bearbeiten (editMessageCaption nur core.sub_mark_tapped/core.sub_send_chat_prompt)' { $vTgCaptionEdit.Count -eq 0 }
+# Gegenprobe: die alte Form (nur 4xx gilt als gescheitert) faellt auf, die Kette nicht
+$phN = [pscustomobject]@{ name = 'Send photo'; type = 'n8n-nodes-base.httpRequest'; parameters = [pscustomobject]@{ url = 'http://127.0.0.1:8090/__telegram/sendPhoto' } }
+$phIf = { param($js) [pscustomobject]@{ name = 'Next'; type = 'n8n-nodes-base.if'; parameters = [pscustomobject]@{ conditions = [pscustomobject]@{ conditions = @([pscustomobject]@{ leftValue = $js }) } } } }
+$phWf = { param($js) [pscustomobject]@{ nodes = @($phN, (& $phIf $js)); connections = [pscustomobject]@{ 'Send photo' = [pscustomobject]@{ main = @(@([pscustomobject]@{ node = 'Next' }), @([pscustomobject]@{ node = 'Next' })) } } } }
+if ((Test-PhotoOkViolation (& $phWf $PhotoOkJs) $phN) -or -not (Test-PhotoOkViolation (& $phWf '={{ Number($json.statusCode) >= 400 }}') $phN)) { $vTgPhotoOk += 'SELBST-ASSERT: Pruefung Foto ok:true ist defekt' }
+Check 'Telegram: Foto gilt nur mit ok:true als gesendet, sonst Ersatz (New-TelegramPhotoSendChain)' { $vTgPhotoOk.Count -eq 0 }
 Check "Telegram: kein leeres parse_mode (n8n macht daraus 'Markdown'; Plain = HTML + Escape)" { $vTgEmptyParse.Count -eq 0 }
 # Bestaetigungs-Karten nur ueber New-HitlCardWait (Regeln und Grund: lib/workflow_lint_hitl_card.ps1, Rot/Gruen: dev/hitl_card_lint_test.ps1)
 $hcAllow = Get-LintAllowNames 'workflow_lint' 'sendAndWaitAllow'

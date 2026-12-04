@@ -280,6 +280,35 @@
     },
   {
     "kind": "cron_text",
+    "id": "ctf13",
+    "name": "Kredit laeuft aus, Foto scheitert zweimal mit 502 (Relay: upstream_502): zwei Foto-Versuche, danach der Text mit Knoepfen an den Owner statt einer still verlorenen Nachricht; Merker gesetzt",
+    "workflow": "agent.finance.cron_remind_loan_end",
+    "schedule_key": "remind_loan_end",
+    "recipient": "owner",
+    "card_renderer": "on",
+    "tg_fail": "sendPhoto",
+    "tg_fail_code": 502,
+    "reset_sql": [
+      "DELETE FROM core.notification_state WHERE source = 'finance:loan_end';",
+      "DELETE FROM core.proactive_budget WHERE slot = 'loan_end';",
+      "DELETE FROM finance.transactions WHERE loan_id IN (SELECT id FROM finance.loans WHERE name = '__ctf13 Autokredit') OR account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf13%');",
+      "DELETE FROM finance.loans WHERE name = '__ctf13 Autokredit';",
+      "DELETE FROM finance.recurring_payments WHERE name LIKE '%__ctf13%' OR account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf13%') OR target_account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf13%');",
+      "DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf13%');",
+      "DELETE FROM finance.accounts WHERE name LIKE '__ctf13%';"
+    ],
+    "seed_sql": [
+      "INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('__ctf13 Giro', 'cash', 'EUR', 'active', 'Musterbank');",
+      "SELECT finance.fn_create_loan(jsonb_build_object('name', '__ctf13 Autokredit', 'lender', 'Beispielbank', 'current_balance', 500, 'interest_rate', 0, 'monthly_annuity', 300, 'first_payment_date', (current_date + 5)::text, 'debit_account_id', (SELECT id FROM finance.accounts WHERE name = '__ctf13 Giro')));"
+    ],
+    "expect_buttons": ["finance.dialog.loan_end_btn_full", "core.reminders.btn_off"],
+    "expect_photos": {"count": 2, "texts": 1, "data": ["plan:ask:finance:loan_end:", "loan:text:", "cron_off:remind_loan_end"]},
+    "expect_sql": [
+      {"sql": "SELECT state FROM core.notification_state WHERE source = 'finance:loan_end' AND key = (SELECT id::text FROM finance.loans WHERE name = '__ctf13 Autokredit')", "expect": "fired"}
+    ]
+    },
+  {
+    "kind": "cron_text",
     "id": "ctf_price_up",
     "name": "Preis gestiegen an den Owner (ko) als Bild-Karte: Konsum-Kette 29,90 -> 34,90 per Kontoauszug -> ein geschuetztes Foto (Vorlage progress) mit der Zeile Name, Konto, Mehrbetrag, Frage und den Knoepfen Ja/Nein, Als Text zeigen, Abschalten; kein Text; Merker asked. Der Tipp (q:) ist in tests/db/finance/test_fn_prompt_answer_price_up.sql und tests/db/core/test_chat_prompts.sql geprueft",
     "workflow": "agent.finance.cron_remind_price_up",

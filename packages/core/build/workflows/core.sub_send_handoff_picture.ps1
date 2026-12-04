@@ -139,10 +139,10 @@ return photos.map((ph, k) => ({ json: { k, n: photos.length, png: ph.png, text: 
     $split = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForAllItems'; jsCode = $splitJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
                          position = @(440, -100); id = (New-Id); name = 'Split photos' }
     $loop = Build-Loop 'Loop photos' @(660, -100)
-    $photo = New-TelegramSendPhotoNode 'Send photo' @(880, 0) -ChatIdJs "String(`$('Start').first().json.chat_id || '')" `
-        -PhotoJs '$json.png' -CaptionJs '$json.text' -ButtonsJs '$json.buttons'
-    $rejected = New-PhotoRejectedIf 'Photo rejected?' @(1100, 0)
-    $pace = Build-WaitSeconds 'Pace photos' @(1320, 0) 1.2
+    $photo = New-TelegramPhotoSendChain @(880, 0) -ChatIdJs "String(`$('Start').first().json.chat_id || '')" `
+        -PhotoJs '$json.png' -CaptionJs '$json.text' -ButtonsJs '$json.buttons' `
+        -ItemJs "`$('Loop photos').first(1).json" -OnSent 'Pace photos' -OnFailed 'Return photo failed'
+    $pace = Build-WaitSeconds 'Pace photos' @(1540, -80) 1.2
     $ifEff = Build-If 'Effect line?' @(880, -200) "={{ String($P.effect || '') !== '' }}" 'true' 'equals' 'boolean'
     $eff = New-TelegramSendNode 'Send effect' @(1100, -300) "={{ $P.effect }}" -ChatIdExpr $chat -OnError 'continueRegularOutput'
 
@@ -165,9 +165,9 @@ return photos.map((ph, k) => ({ json: { k, n: photos.length, png: ph.png, text: 
     $retRejected['executeOnce'] = $true
 
     $sticky = Build-Sticky 'Überblick' @(-1140, -420) 'Eintrags-Liste als Bild' `
-        'Die eine Mal- und Sende-Stelle der Eintrags-Liste für beide Sender (Berater-Werkzeug und Schritt 1 der geführten Abfolge). Read overview liest core.fn_handoff_overview (rows kommen aus der Registry-fn handoff_item_fn des Pakets, nie aus dem Freitext der Aufgabe) samt Texten in der Sprache des Empfängers; Read cards config die Grenzen aus core.config (fehlt ein Wert, bleibt es beim Text). Paint pictures malt ALLE Bilder, bevor etwas gesendet wird (listPicture aus list_picture.js über den Bild-Maler 127.0.0.1:8085, Mal-Budget cards.paint_budget_ms): ein Bild bis cards.list_max_rows Zeilen, mehr in gleich große Teile mit Ankündigung. Ohne Zeilen, zu wenige oder zu viele Einträge, Malfehler oder Zeitlimit: Return text (sent false), der Aufrufer schickt die Text-Fassung wie bisher, nie Bild und Text zugleich. Je Bild genau eine Zeile Unterschrift (core.handoff.pic_caption bzw. die Zeile des Beraters); Knöpfe: ein Bild trägt Jetzt eintragen und Als Text zeigen, mehrere Bilder Jetzt eintragen nur am letzten (die Ankündigung trägt Alles als Text-Liste). Beide Knöpfe tragen den Callback handoff:<domain>:<max_task_id> bzw. dasselbe mit :text; der Knopf-Weg im Orchestrator bleibt. Fotos nur über das Telegram-Relay (geschützt), Pace photos 1,2 s. Lehnt Telegram oder das Gateway ein Foto ab, bricht die Folge ab (Return photo failed, sent false: Ankündigung und frühere Bilder bleiben stehen, die Text-Fassung folgt). Die Folge-Zeile effect (nur Abfolge) kommt als eigene Text-Nachricht nach dem letzten Bild. mode = text (Knopf Als Text zeigen, Orchestrator-Arm Handoff text route?): Text mode? -> Render text -> Send text sendet nur die Text-Fassung samt Knopf Jetzt eintragen, beansprucht nichts.' 480 560
+        'Die eine Mal- und Sende-Stelle der Eintrags-Liste für beide Sender (Berater-Werkzeug und Schritt 1 der geführten Abfolge). Read overview liest core.fn_handoff_overview (rows kommen aus der Registry-fn handoff_item_fn des Pakets, nie aus dem Freitext der Aufgabe) samt Texten in der Sprache des Empfängers; Read cards config die Grenzen aus core.config (fehlt ein Wert, bleibt es beim Text). Paint pictures malt ALLE Bilder, bevor etwas gesendet wird (listPicture aus list_picture.js über den Bild-Maler 127.0.0.1:8085, Mal-Budget cards.paint_budget_ms): ein Bild bis cards.list_max_rows Zeilen, mehr in gleich große Teile mit Ankündigung. Ohne Zeilen, zu wenige oder zu viele Einträge, Malfehler oder Zeitlimit: Return text (sent false), der Aufrufer schickt die Text-Fassung wie bisher, nie Bild und Text zugleich. Je Bild genau eine Zeile Unterschrift (core.handoff.pic_caption bzw. die Zeile des Beraters); Knöpfe: ein Bild trägt Jetzt eintragen und Als Text zeigen, mehrere Bilder Jetzt eintragen nur am letzten (die Ankündigung trägt Alles als Text-Liste). Beide Knöpfe tragen den Callback handoff:<domain>:<max_task_id> bzw. dasselbe mit :text; der Knopf-Weg im Orchestrator bleibt. Fotos nur über das Telegram-Relay (geschützt), Pace photos 1,2 s. Gesendet ist ein Foto nur, wenn das Relay ok:true meldet; sonst folgt nach 1,5 s ein zweiter Versuch (nicht bei sicherem Nein, 4xx). Scheitert er, bricht die Folge ab (Return photo failed, sent false: Ankündigung und frühere Bilder bleiben stehen, die Text-Fassung folgt). Die Folge-Zeile effect (nur Abfolge) kommt als eigene Text-Nachricht nach dem letzten Bild. mode = text (Knopf Als Text zeigen, Orchestrator-Arm Handoff text route?): Text mode? -> Render text -> Send text sendet nur die Text-Fassung samt Knopf Jetzt eintragen, beansprucht nichts.' 480 560
 
-    $nodes = @($start, $read, $ifText, $renderText, $ifTextReady, $sendText, $ifTextSent, $retTextSent, $retTextNot, $cfg, $paint, $ifPics, $ifAnn, $ann, $split, $loop, $photo, $rejected, $pace, $ifEff, $eff, $retSent, $retText, $retRejected, $sticky)
+    $nodes = @($start, $read, $ifText, $renderText, $ifTextReady, $sendText, $ifTextSent, $retTextSent, $retTextNot, $cfg, $paint, $ifPics, $ifAnn, $ann, $split, $loop) + $photo.Nodes + @($pace,$ifEff, $eff, $retSent, $retText, $retRejected, $sticky)
     $conns = [ordered]@{
         'Start'            = @{ main = @( ,@( E 'Read overview' ) ) }
         'Read overview'    = @{ main = @( ,@( E 'Text mode?' ) ) }
@@ -185,9 +185,8 @@ return photos.map((ph, k) => ({ json: { k, n: photos.length, png: ph.png, text: 
         'Loop photos'      = @{ main = @( @( E 'Effect line?' ), @( E 'Send photo' ) ) }
         'Effect line?'     = @{ main = @( @( E 'Send effect' ), @( E 'Return sent' ) ) }
         'Send effect'      = @{ main = @( ,@( E 'Return sent' ) ) }
-        'Send photo'       = @{ main = @( @( E 'Photo rejected?' ), @( E 'Return photo failed' ) ) }
-        'Photo rejected?'  = @{ main = @( @( E 'Return photo failed' ), @( E 'Pace photos' ) ) }
         'Pace photos'      = @{ main = @( ,@( E 'Loop photos' ) ) }
     }
+    foreach ($k in $photo.Connections.Keys) { $conns[$k] = $photo.Connections[$k] }
     return Build-Workflow 'core.sub_send_handoff_picture' $nodes $conns
 }

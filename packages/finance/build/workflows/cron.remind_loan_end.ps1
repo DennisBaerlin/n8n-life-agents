@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # Definition agent.finance.cron_remind_loan_end -> Build-CronRemindLoanEnd. Dot-gesourct von build.ps1.
 # Deterministisch, kein LLM. Wer erinnert wird, die Zahlen und das Merken entscheidet allein finance.fn_loan_end_claim
 # (Rechnung fn_loan_runoff), den Wortlaut finance.fn_loan_runoff_message; der Workflow sendet nur: als Bild-Karte (Vorlage
@@ -137,12 +137,10 @@ return out;
     $ifPic = Build-If 'Picture?' @(900, 0) '={{ !!$json.png }}' 'true' 'equals' 'boolean'
     # Knoepfe wie die Text-Fassung, dazu „Als Text zeigen“ (loan:text:<loan_id> -> finance.fn_handle_loan_text_cb, derselbe Wortlaut frisch).
     $M = "`$('Build message').item.json"
-    $photo = New-TelegramSendPhotoNode 'Send photo' @(1100, -100) -ChatIdJs "String($M.chat_id)" -PhotoJs '$json.png' -CaptionJs '$json.caption' `
+    $photo = New-TelegramPhotoSendChain @(1100, -100) -ItemJs "`$('Paint picture').item.json" -OnSent 'Note turn' -OnFailed 'Send owner' -ChatIdJs "String($M.chat_id)" -PhotoJs '$json.png' -CaptionJs '$json.caption' `
         -ButtonsJs "[[{ text: $M.btn_ask, data: $M.ask_data }], [{ text: `$json.btn_text, data: 'loan:text:' + String($M.loan_id) }], [{ text: $M.btn_off, data: 'cron_off:remind_loan_end' }]]"
 
-    $rejected = New-PhotoRejectedIf 'Photo rejected?' @(1300, -100)
-
-    # Text-Weg (kein Bild, Foto abgelehnt oder Gateway ohne Antwort): Werte aus Build message, das Fehler-Item des Fotos traegt sie nicht.
+    # Text-Weg (kein Bild oder Foto nicht gesendet): Werte aus Build message, das Fehler-Item des Fotos traegt sie nicht.
     $send = New-TelegramInlineKeyboardSendNode 'Send owner' @(1300, 150) "={{ $M.message }}" -Rows @(
         ,@( @{ Text = "={{ $M.btn_ask }}"; Data = "={{ $M.ask_data }}" } ),
         @( @{ Text = "={{ $M.btn_off }}"; Data = 'cron_off:remind_loan_end' } ))
@@ -161,7 +159,7 @@ return out;
 
     $stickyPicture = Build-Sticky 'Bild-Karte' @(560, -420) `
         'Bild statt Text, Text als Ersatz' `
-        'Paint picture malt die Vorlage progress (packages/core/build/cards/progress.mjs) über den Bild-Maler 127.0.0.1:8085: Kopf mit dem frei werdenden Betrag, Feld-Reihe (nur wenn die DB fields liefert, Monatsnamen nur mit field_dates), darunter bei einer größeren letzten Rate eine Zeile mit Betrag, ob das Geld reicht, und der Marke „fehlt Geld“ nur bei fehlendem Geld. Send photo schickt das Bild geschützt über das Telegram-Relay des Gateways (New-TelegramSendPhotoNode) mit genau einer Zeile darunter (finance.dialog.loan_end_cap_*) und drei Knöpfen: Berater-Knopf und Abschalten wie im Text, dazwischen „Als Text zeigen“ (loan:text:<loan_id> -> Registry-Handler finance.fn_handle_loan_text_cb -> derselbe Wortlaut aus fn_loan_runoff_message, frisch gerechnet). Kein Bild (Maler fehlt, Zeitlimit, Einstellung cards.* fehlt), Foto abgelehnt (Photo rejected?: Gateway-Prüfung oder Telegram mit 4xx) oder Gateway ohne Antwort -> Send owner mit dem Text. Ein Zeitlimit oder ein 5xx von Telegram kann zugestellt sein -> kein Text, damit nie beides im Chat steht.' 340 560
+        'Paint picture malt die Vorlage progress (packages/core/build/cards/progress.mjs) über den Bild-Maler 127.0.0.1:8085: Kopf mit dem frei werdenden Betrag, Feld-Reihe (nur wenn die DB fields liefert, Monatsnamen nur mit field_dates), darunter bei einer größeren letzten Rate eine Zeile mit Betrag, ob das Geld reicht, und der Marke „fehlt Geld“ nur bei fehlendem Geld. Send photo schickt das Bild geschützt über das Telegram-Relay des Gateways (New-TelegramSendPhotoNode) mit genau einer Zeile darunter (finance.dialog.loan_end_cap_*) und drei Knöpfen: Berater-Knopf und Abschalten wie im Text, dazwischen „Als Text zeigen“ (loan:text:<loan_id> -> Registry-Handler finance.fn_handle_loan_text_cb -> derselbe Wortlaut aus fn_loan_runoff_message, frisch gerechnet). Kein Bild (Maler fehlt, Zeitlimit, Einstellung cards.* fehlt), Foto nicht gesendet (das Relay meldet nicht ok:true, auch nach einem zweiten Versuch 1,5 s später; bei sicherem Nein, 4xx, ohne) -> Send owner mit dem Text. Kam das Foto trotz Fehlermeldung an, steht die Nachricht doppelt da.' 340 560
 
     $stickyClaim = Build-Sticky 'Merker vor dem Senden' @(-420, -420) `
         'finance.fn_loan_end_claim entscheidet und merkt' `
@@ -171,7 +169,7 @@ return out;
         'Wohin mit dem Geld? / Letzte Rate planen' `
         'Knopf-Text: Wohin mit dem Geld? bei Volltilgung und wenn das Geld fuer die groessere letzte Rate reicht, sonst Letzte Rate planen (Auswahl in finance.fn_loan_runoff_message). plan:ask:finance:loan_end:<loan_id> -> core.fn_handle_plan_cb (Verb ask): prüft Schreibrecht, Mindestdaten und offene Karte, holt die Zahlen frisch über core.advisors.ask_data_fn (finance.fn_advisor_ask_data; läuft der Kredit nicht mehr aus: nur ein Hinweis, Tageslimit bleibt), dann Doppeltipp-Sperre und Tageslimit, und startet den Finanzberater mit festem Auftrag. Danach trägt Note turn die Nachricht (nur Katalog-Struktur) in Berater- und Router-Gedächtnis ein, damit eine freie Antwort verstanden wird; läuft unter der Host-Verbindung.' 340 560
 
-    $nodes = @($trig, $gate, $gateIf, $gateOff, $claim, $cfg, $split, $build, $picTexts, $pic, $paint, $ifPic, $photo, $rejected, $send, $note,
+    $nodes = @($trig, $gate, $gateIf, $gateOff, $claim, $cfg, $split, $build, $picTexts, $pic, $paint, $ifPic) + $photo.Nodes + @($send, $note,
         $stickyOverview, $stickyClaim, $stickyButton, $stickyPicture)
     $conns = [ordered]@{
         'Schedule (cron from config)' = @{ main = @( ,@( E 'Cron enabled?' ) ) }
@@ -185,9 +183,8 @@ return out;
         'Build picture'               = @{ main = @( ,@( E 'Paint picture' ) ) }
         'Paint picture'               = @{ main = @( ,@( E 'Picture?' ) ) }
         'Picture?'                    = @{ main = @( @( E 'Send photo' ), @( E 'Send owner' ) ) }
-        'Send photo'                  = @{ main = @( @( E 'Photo rejected?' ), @( E 'Send owner' ) ) }
-        'Photo rejected?'             = @{ main = @( @( E 'Send owner' ), @( E 'Note turn' ) ) }
         'Send owner'                  = @{ main = @( ,@( E 'Note turn' ) ) }
     }
+    foreach ($k in $photo.Connections.Keys) { $conns[$k] = $photo.Connections[$k] }
     return (Build-Workflow 'agent.finance.cron_remind_loan_end' $nodes $conns)
 }

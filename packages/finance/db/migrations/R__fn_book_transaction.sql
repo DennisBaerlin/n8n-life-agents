@@ -17,9 +17,10 @@
 --   Outflow zusaetzlich reserve_breach, wenn die Belastung den Saldo unter die fuer Sparziele reservierte Summe drueckt.
 --   ok:false ohne Write und ohne RAISE: {reason} bei ungueltiger direction, Kategorie ausserhalb der Allowlist,
 --   amount <= 0, fee als inflow, interest als outflow (Strafzins = fee) oder Depot-/Kreditkonto
---   (finance.fn_bookable_account_reason; Backstop trg_finance_reject_account_type_txn); {code:'reconciled', reason}
---   bei Buchungsdatum <= letzter Saldo-Abgleich des Kontos (fn_reconciled_reason, sonst zaehlte der Betrag doppelt;
---   reason nennt den naechsten Schritt); {code:'invalid_date'}.
+--   (finance.fn_bookable_account_reason; Backstop trg_finance_reject_account_type_txn); {code:'before_opening', reason}
+--   bei Buchungsdatum im Startbetrag des Kontos (fn_opening_balance_reason) und {code:'reconciled', reason} bei
+--   Buchungsdatum <= letzter Saldo-Abgleich (fn_reconciled_reason), beide gegen Doppelzaehlung, reason nennt den
+--   naechsten Schritt; {code:'invalid_date'}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_book_transaction(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -87,7 +88,14 @@ BEGIN
             'reason', 'Interest can only be booked as an inflow. Negative interest or a custody charge is a fee: book it with category fee.');
     END IF;
 
-    -- Abgleich-Sperre; der naechste Schritt steht dabei, sonst bucht das Modell mit anderem Datum erneut.
+    -- Reihenfolge wie fn_book_transfer: greifen beide, gewinnt der Startbetrag. Der naechste Schritt steht bei beiden
+    -- dabei, sonst bucht das Modell mit anderem Datum erneut.
+    v_reason := finance.fn_opening_balance_reason(v_account, v_date);
+    IF v_reason IS NOT NULL THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'before_opening', 'reason', v_reason
+            || ' Nothing was booked. If the money really moved on a later day, book it with that day; otherwise it is'
+            || ' already counted in the starting balance. Never pick another date just to get it through.');
+    END IF;
     v_reason := finance.fn_reconciled_reason(v_account, v_date);
     IF v_reason IS NOT NULL THEN
         RETURN jsonb_build_object('ok', false, 'code', 'reconciled', 'reason', v_reason

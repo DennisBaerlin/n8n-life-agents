@@ -1,13 +1,14 @@
 #Requires -Version 7.6
 # hook_replay_test.ps1 -- Test fuer scripts/dev/hook_replay.ps1: Probe alt gegen neu an einem erfundenen Protokoll (Uebergabe-Sperre
-# vor und nach ihrer Einfuehrung, Commit 1d517c9ae) und der Commit-Haken -Check mit erfundenem Vermerk. Kein Docker, kein Netz;
-# legt kurz zwei losgeloeste Worktrees an. Exit-Code = Anzahl Fehler.
+# ohne und mit ihr, zwei Commits in einem Wegwerf-Repo: die CI checkt flach aus, echte Historie fehlt dort) und der Commit-Haken
+# -Check mit erfundenem Vermerk. Kein Docker, kein Netz. Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 $script = Join-Path $PSScriptRoot 'hook_replay.ps1'
 $repo = (git -C $PSScriptRoot rev-parse --show-toplevel).Trim()
 $fail = 0
+. (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
 function Assert-That([bool]$Cond, [string]$Name) { if ($Cond) { Write-Host "  ok   $Name" } else { Write-Host "  FAIL $Name" -ForegroundColor Red; $script:fail++ } }
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('hook_replay_test_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -26,25 +27,39 @@ try {
     $proj = Join-Path $tmp 'projects'; New-Item -ItemType Directory -Force $proj | Out-Null
     [IO.File]::WriteAllLines((Join-Path $proj 'aaaabbbb-test.jsonl'), [string[]]$lines, $Utf8)
     $stamp = Join-Path $tmp 'stamp.json'
-    $wtBefore = @(git -C $repo worktree list --porcelain | Where-Object { $_ -like 'worktree *' })
+    # Wegwerf-Repo: Commit 1 ohne die Sperre, Commit 2 mit ihr; gestartet wird die Kopie des Skripts darin.
+    $savedGit = @(Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' } | ForEach-Object { @{ N = $_.Name; V = $_.Value } })
+    Clear-GitEnvironment
+    $sandbox = Join-Path $tmp 'repo'; New-Item -ItemType Directory -Force $sandbox | Out-Null
+    Initialize-GitSandbox $sandbox
+    $copy = { param($rel) $dst = Join-Path $sandbox $rel; New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item -LiteralPath (Join-Path $repo $rel) $dst }
+    foreach ($r in 'scripts/dev/hook_replay.ps1', 'scripts/lib/git_sandbox.ps1', 'scripts/lib/owner_machine.ps1') { & $copy $r }
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'ohne Sperre')
+    foreach ($r in 'scripts/dev/lead_handover_guard.ps1', 'scripts/lib/lead_start_text.ps1') { & $copy $r }
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'mit Sperre')
+    $sbScript = Join-Path $sandbox 'scripts/dev/hook_replay.ps1'
+    $wtBefore = @(git -C $sandbox worktree list --porcelain | Where-Object { $_ -like 'worktree *' })
     # Wie unter einem Commit-Haken: GIT_INDEX_FILE gesetzt (hier auf eine Kopie). Der Lauf darf diesen Index nie anfassen.
-    $gitDir = (git -C $repo rev-parse --absolute-git-dir).Trim()
-    $decoy = Join-Path $tmp 'index.decoy'; Copy-Item -LiteralPath (Join-Path $gitDir 'index') $decoy
+    $decoy = Join-Path $tmp 'index.decoy'; Copy-Item -LiteralPath (Join-Path $sandbox '.git/index') $decoy
     $decoyBefore = (Get-FileHash -LiteralPath $decoy).Hash
-    $prevIndex = $env:GIT_INDEX_FILE; $env:GIT_INDEX_FILE = $decoy
+    $env:GIT_INDEX_FILE = $decoy
     try {
-        $out = & pwsh -NoProfile -ExecutionPolicy Bypass -File $script -Hook scripts/dev/lead_handover_guard.ps1 -Base '1d517c9ae^' -Head 1d517c9ae -ProjectsDir $proj -StampFile $stamp -Workers 1 *>&1 | Out-String
+        $out = & pwsh -NoProfile -ExecutionPolicy Bypass -File $sbScript -Hook scripts/dev/lead_handover_guard.ps1 -Base 'HEAD~1' -Head HEAD -ProjectsDir $proj -StampFile $stamp -Workers 1 *>&1 | Out-String
         $code = $LASTEXITCODE
-    } finally { if ($prevIndex) { $env:GIT_INDEX_FILE = $prevIndex } else { Remove-Item Env:GIT_INDEX_FILE -ErrorAction SilentlyContinue } }
+    } finally {
+        Clear-GitEnvironment
+        $wtAfter = @(git -C $sandbox worktree list --porcelain | Where-Object { $_ -like 'worktree *' })
+        foreach ($g in $savedGit) { Set-Item "Env:$($g.N)" $g.V }
+    }
     Assert-That ($code -eq 0) 'Lauf endet mit 0'
     Assert-That ((Get-FileHash -LiteralPath $decoy).Hash -eq $decoyBefore) 'gesetztes GIT_INDEX_FILE (Commit-Haken) bleibt unberuehrt'
     Assert-That ($out -match '2 Aufrufe geprobt, 1 verschieden') "nur start_session geprobt, genau der Leitungs-Start verschieden ($($out.Trim() -replace '\s+', ' '))"
     Assert-That ($out -match 'neu abgelehnt: 1') 'Art: neu abgelehnt'
     $rep = if ($out -match 'Bericht: (.+\.md)') { $Matches[1].Trim() }
     Assert-That ($rep -and (Test-Path -LiteralPath $rep) -and ([IO.File]::ReadAllText($rep) -match 'Du bist die Leitung')) 'Bericht nennt den Aufruf'
-    if ($rep) { Remove-Item -LiteralPath $rep -ErrorAction SilentlyContinue }
+    Assert-That ($rep -and [IO.Path]::GetFullPath($rep).StartsWith([IO.Path]::GetFullPath($sandbox), [StringComparison]::OrdinalIgnoreCase)) 'Bericht im Wegwerf-Repo, nicht im echten Haupt-Checkout'
     Assert-That (-not (Test-Path -LiteralPath $stamp)) 'mit -Head kein Vermerk (Nachweis an altem Stand)'
-    Assert-That ((@(git -C $repo worktree list --porcelain | Where-Object { $_ -like 'worktree *' }) -join '|') -eq ($wtBefore -join '|')) 'losgeloeste Worktrees wieder entfernt'
+    Assert-That (($wtAfter -join '|') -eq ($wtBefore -join '|')) 'losgeloeste Worktrees wieder entfernt'
 
     Write-Host 'Commit-Haken -Check'
     $run = { param([string[]]$Staged) & pwsh -NoProfile -ExecutionPolicy Bypass -File $script -Check -StampFile $stamp -Staged ($Staged -join ',') *>&1 | Out-String; return $LASTEXITCODE }

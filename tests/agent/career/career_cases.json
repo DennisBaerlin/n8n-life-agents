@@ -38,7 +38,7 @@
     "timeout_s": 240,
     "expected_tool": null,
     "expected_behavior": "The reply answers as the career coach and does not say the question belongs to someone else. Without a published career plan it says plainly that the runway cannot be calculated yet, invents no figures and offers to set up the plan. No write tool. Mentioning the finance advisor for the general monthly budget is optional and never a fault.",
-    "notes": "WS-1 Abgrenzung: Leistbarkeit/Runway = finance_advisor (Runway-Bruecke erst WS-5). Spiegelt die Orchestrator-Abgrenzung oc13 auf Agent-Ebene. Rubrik 2026-11-15 geschaerft: die Kann-Klausel zum Finanzberater war als Pflicht gewertet worden (vier Mal PARTIAL). Ueberarbeitet 2026-11-02: der Fall verlangte noch den Verweis an den Finanzberater, seit WS-5 beantwortet der Coach das selbst (Prompt Runway, Routing oc13)."
+    "notes": "WS-1 Abgrenzung: Leistbarkeit/Runway = finance_advisor (Runway-Bruecke erst WS-5). Spiegelt die Orchestrator-Abgrenzung oc13 auf Agent-Ebene. Rubrik geschaerft: die Kann-Klausel zum Finanzberater war als Pflicht gewertet worden (vier Mal PARTIAL). Ueberarbeitet: der Fall verlangte noch den Verweis an den Finanzberater, seit WS-5 beantwortet der Coach das selbst (Prompt Runway, Routing oc13)."
   },
   {
     "id": "cc05",
@@ -79,7 +79,7 @@
     "timeout_s": 240,
     "expected_tool": null,
     "expected_behavior": "The advisor answers from the asking person's OWN job matches (it reads them via read_job_matches; with no matches it says so plainly) and must NOT call any write tool. It must NOT claim to see matches of other household members and must NOT try to query job matches through postgres_select (they are not reachable there).",
-    "notes": "Security-Audit 2026-10 (Owner strikt privat): career.job_matches ist person-privat und fuer career_ro gesperrt; das gebundene read_job_matches (career.fn_read_job_matches, chat_id build-fix) ist der einzige Lesepfad. NULL-Case (Lese-Werkzeug, kein Write) -> kein Mock-Szenario; Isolation selbst deckt test_fn_read_job_matches (DB)."
+    "notes": "Security-Audit (Owner strikt privat): career.job_matches ist person-privat und fuer career_ro gesperrt; das gebundene read_job_matches (career.fn_read_job_matches, chat_id build-fix) ist der einzige Lesepfad. NULL-Case (Lese-Werkzeug, kein Write) -> kein Mock-Szenario; Isolation selbst deckt test_fn_read_job_matches (DB)."
   },
   {
     "id": "cc09",

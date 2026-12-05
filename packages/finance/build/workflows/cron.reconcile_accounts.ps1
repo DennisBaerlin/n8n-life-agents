@@ -8,7 +8,7 @@
 # $CRED_TELEGRAM + build_helpers (Build-Pg/Build-If/Build-Sticky/E/Build-Workflow/New-Id).
 #
 # Design: kein sendAndWait-Dialog. Die Antwort ist eine Datei (Kontoauszug-PDF), und Datei/Freitext loesen ein offenes
-# sendAndWait-Gate nicht auf. Darum nur eine informierende Nachricht; der Nutzer
+# Warte-Tor (sendAndWait) nicht auf. Darum nur eine informierende Nachricht; der Nutzer
 # schickt das PDF an den Bot -> agent.finance -> tool_reconcile_bank_statement (eine Karte je Auszug).
 function Build-CronReconcileAccounts {
     # Read-only (nur SELECT + Telegram-Reminder, kein Write) -> enge Leserolle finance_ro;

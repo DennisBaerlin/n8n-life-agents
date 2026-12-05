@@ -77,6 +77,7 @@ foreach ($c in $PackageCredentials) {
 . "$PSScriptRoot\lib\build_helpers.ps1"
 . "$PSScriptRoot\lib\hitl.ps1"   # Bestaetigungs-Karten (New-HitlSummary, Get-HitlComposeJs, Build-ToolCancelled)
 . "$PSScriptRoot\lib\telegram_photo.ps1"   # New-TelegramSendPhotoNode (Bild-Karten)
+. "$PSScriptRoot\lib\list_photos.ps1"   # New-ListPhotoChain (Sende-Kette einer Bild-Folge)
 . "$PSScriptRoot\lib\monitor_helpers.ps1"
 . "$PSScriptRoot\lib\workflow_lifecycle.ps1"
 . "$PSScriptRoot\lib\agent_cases.ps1"   # Test-Case-Dateien per Glob (Katalog-Example-Pool; auch mock_lint)

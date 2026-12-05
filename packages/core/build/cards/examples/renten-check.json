@@ -1,0 +1,23 @@
+{
+ "template": "list",
+ "lang": "de",
+ "data": {
+  "title": "Renten-Check",
+  "headline": "3 Renten",
+  "headline_note": "",
+  "subline": "Jeweils fehlt die aktuelle Renteninformation",
+  "groups": [
+   {
+    "label": "",
+    "sum": "",
+    "rows": [
+     { "symbol": "🏛️", "name": "Drovanu Kelmisk", "detail": "Quirnel · noch keine Renteninformation", "value": "", "note": "" },
+     { "symbol": "🏛️", "name": "Drovanu Kelmisk", "detail": "Veskara · letzte Renteninformation vom 11.03.2025", "value": "", "note": "" },
+     { "symbol": "🏢", "name": "Zaroviti Oblusk", "detail": "Veskara · letzte Renteninformation vom 27.01.2025", "value": "", "note": "" }
+    ]
+   }
+  ],
+  "stamp": "Stand 05.11.2026"
+ },
+ "theme": "light"
+}

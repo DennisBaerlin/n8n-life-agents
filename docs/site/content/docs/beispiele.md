@@ -113,9 +113,10 @@ Würde der Abgleich offene Sparplan- oder Dauerauftrags-Ausführungen bis zu die
 Einmal im Monat erinnert der Bot an den Kontoauszug. Erika schickt das PDF aus dem Online-Banking; der Buchhalter erkennt das Konto an der IBAN, hakt die geplanten Zahlungen ab und bucht den Rest als eine Summe. Einzelumsätze werden nicht gespeichert.
 
 ```
-Bot: Monats-Check für Oktober: Ich brauche den Kontoauszug für
-     • Girokonto (bestätigt bis 30.09.2026)
-     So geht's: Online-Banking → Postfach → Kontoauszug als PDF → hier schicken.
+Bot: (Bild) Monats-Check · 1 Konto · Der neueste Kontoauszug fehlt
+     🏦 Girokonto · Kontostand bestätigt bis 30.09.2026
+     Mir fehlt der neueste Kontoauszug für „Girokonto“, schick ihn mir bitte hier im Chat.
+     [Als Text zeigen]  [Solche Erinnerungen abschalten]
 
 Erika: [sendet "Kontoauszug_Oktober.pdf"]
 

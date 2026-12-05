@@ -17,7 +17,7 @@ try {
     Write-Host 'Probe alt gegen neu'
     $now = [datetime]::UtcNow
     $ts = { param($m) $now.AddMinutes(-$m).ToString('yyyy-MM-ddTHH:mm:ss.fffZ') }
-    $use = { param($m, $id, $prompt) (@{ type = 'assistant'; timestamp = (& $ts $m); message = @{ role = 'assistant'; content = @(@{ type = 'tool_use'; id = $id; name = 'mcp__ccd_session__start_session'; input = @{ prompt = $prompt; title = 'Probe' } }) } } | ConvertTo-Json -Compress -Depth 8) }
+    $use = { param($m, $id, $prompt) (@{ type = 'assistant'; timestamp = (& $ts $m); message = @{ role = 'assistant'; content = @(@{ type = 'tool_use'; id = $id; name = 'mcp__ccd_session__start_session'; input = @{ prompt = $prompt; title = 'Probe'; model = 'sonnet' } }) } } | ConvertTo-Json -Compress -Depth 8) }
     $lines = @(
         (@{ type = 'user'; timestamp = (& $ts 30); message = @{ role = 'user'; content = 'Beispiel' } } | ConvertTo-Json -Compress -Depth 5)
         (& $use 20 'tu_1' 'Bericht an die Leitung, sonst nichts.')
@@ -60,6 +60,43 @@ try {
     Assert-That ($rep -and [IO.Path]::GetFullPath($rep).StartsWith([IO.Path]::GetFullPath($sandbox), [StringComparison]::OrdinalIgnoreCase)) 'Bericht im Wegwerf-Repo, nicht im echten Haupt-Checkout'
     Assert-That (-not (Test-Path -LiteralPath $stamp)) 'mit -Head kein Vermerk (Nachweis an altem Stand)'
     Assert-That (($wtAfter -join '|') -eq ($wtBefore -join '|')) 'losgeloeste Worktrees wieder entfernt'
+
+    Write-Host 'Protokoll-Ausschnitt nur fuer Sperren, die ihn lesen'
+    $proj2 = Join-Path $tmp 'projects2'; New-Item -ItemType Directory -Force $proj2 | Out-Null
+    $ask = (@{ type = 'assistant'; timestamp = (& $ts 10); message = @{ role = 'assistant'; content = @(@{ type = 'tool_use'; id = 'tu_9'; name = 'AskUserQuestion'; input = @{ question = 'Probe?' } }) } } | ConvertTo-Json -Compress -Depth 8)
+    [IO.File]::WriteAllLines((Join-Path $proj2 'ccccdddd-test.jsonl'), [string[]]@($lines[0], $ask), $Utf8)
+    $deny = "'{`"hookSpecificOutput`":{`"permissionDecision`":`"deny`",`"permissionDecisionReason`":`"PROBE: Ausschnitt gelesen`"}}'"
+    $allow = "param(`$Json)`nexit 0`n"
+    # Liest den Pfad, ohne das Wort zu nennen: so zeigt die Entscheidung, ob eine Datei geschrieben wurde.
+    $blind = "param(`$Json)`n`$p = [string](`$Json | ConvertFrom-Json).('tran' + 'script_path')`nif (Test-Path -LiteralPath `$p) { $deny }`n"
+    $reads = "param(`$Json)`n`$p = [string](`$Json | ConvertFrom-Json).transcript_path`nif ((Test-Path -LiteralPath `$p) -and [IO.File]::ReadAllText(`$p).Contains('Beispiel')) { $deny }`n"
+    $dotted = "param(`$Json)`n. (Join-Path `$PSScriptRoot '..\lib\probe_lib.ps1')`nif (Test-Probe `$Json) { $deny }`n"
+    $called = "param(`$Json)`nif (& (Join-Path `$PSScriptRoot '..\lib\probe_call.ps1') -Json `$Json) { $deny }`n"
+    $body = "`$p = [string](`$Json | ConvertFrom-Json).transcript_path`n    return ((Test-Path -LiteralPath `$p) -and [IO.File]::ReadAllText(`$p).Contains('Beispiel'))"
+    $guard = 'scripts/dev/notify_command_guard.ps1'
+    $write = { param($rel, $text) $dst = Join-Path $sandbox $rel; New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; [IO.File]::WriteAllText($dst, $text, $Utf8) }
+    $probe = {
+        param([hashtable]$Old, [hashtable]$New)
+        Clear-GitEnvironment
+        try {
+            foreach ($set in $Old, $New) {
+                foreach ($k in $set.Keys) { & $write $k $set[$k] }
+                Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '--allow-empty', '-m', 'Probe-Stand')
+            }
+            return (& pwsh -NoProfile -ExecutionPolicy Bypass -File $sbScript -Hook $guard -Base 'HEAD~1' -Head HEAD -ProjectsDir $proj2 -StampFile $stamp -Workers 1 *>&1 | Out-String)
+        } finally { foreach ($g in $savedGit) { Set-Item "Env:$($g.N)" $g.V } }
+    }
+    $flat = { param($s) $s.Trim() -replace '\s+', ' ' }
+    $o = & $probe @{ $guard = $allow } @{ $guard = $blind }
+    Assert-That ($o -match '1 Aufrufe geprobt, 0 verschieden' -and $o -match 'ohne Protokoll-Ausschnitt') "Sperre ohne Protokoll: kein Ausschnitt geschrieben ($(& $flat $o))"
+    $o = & $probe @{ $guard = $allow } @{ $guard = $reads }
+    Assert-That ($o -match 'neu abgelehnt: 1' -and $o -notmatch 'ohne Protokoll-Ausschnitt') "Sperre liest selbst: Ausschnitt da ($(& $flat $o))"
+    $o = & $probe @{ $guard = $allow } @{ $guard = $dotted; 'scripts/lib/probe_lib.ps1' = "function Test-Probe(`$Json) {`n    $body`n}`n" }  # lint-ignore: Datei nur im Wegwerf-Repo
+    Assert-That ($o -match 'neu abgelehnt: 1') "Bibliothek per Dot-Sourcing liest: Ausschnitt da ($(& $flat $o))"
+    $o = & $probe @{ $guard = $allow } @{ $guard = $called; 'scripts/lib/probe_call.ps1' = "param(`$Json)`n    $body`n" }  # lint-ignore: Datei nur im Wegwerf-Repo
+    Assert-That ($o -match 'neu abgelehnt: 1') "aufgerufenes Skript liest: Ausschnitt da ($(& $flat $o))"
+    $o = & $probe @{ $guard = $reads } @{ $guard = $allow }
+    Assert-That ($o -match 'neu durchgelassen: 1') "nur die alte Fassung liest: Ausschnitt da ($(& $flat $o))"
 
     Write-Host 'Commit-Haken -Check'
     $run = { param([string[]]$Staged) & pwsh -NoProfile -ExecutionPolicy Bypass -File $script -Check -StampFile $stamp -Staged ($Staged -join ',') *>&1 | Out-String; return $LASTEXITCODE }

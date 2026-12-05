@@ -7,7 +7,8 @@
 #
 # Wie echt: Die Sperre bekommt dieselbe Hook-Eingabe wie damals; ihr Protokoll ist ein Ausschnitt der letzten -Lines Zeilen bis zum
 # Aufruf, alle Zeitstempel darin auf "jetzt" verschoben (Sperren rechnen Fristen mit Get-Date; ohne Verschieben saehe jede Wache
-# von damals abgelaufen aus). Lange Werkzeug-Ergebnisse werden im Ausschnitt gekuerzt. Sperren, die nach dem heutigen Zustand
+# von damals abgelaufen aus). Lange Werkzeug-Ergebnisse werden im Ausschnitt gekuerzt. Den Ausschnitt gibt es nur, wenn die alte
+# oder neue Fassung ihn lesen kann (Test-ReadsTranscript): sein Schreiben kostet ein Vielfaches der Sperre selbst. Sperren, die nach dem heutigen Zustand
 # entscheiden (Fenster, Push-Sperre, Stempel), sehen fuer alt und neu denselben Zustand: der Vergleich zeigt nur die Logik-Aenderung.
 # Die Session-Kennung ist die der Leitung (Zeile 1 von .claude/lead_session.txt); nur-Leitungs-Sperren (Adapter LeadOnly) laufen nur
 # ueber Protokolle einer Leitung (Titel [Leitung] oder register_sub_session.ps1 -Lead darin).
@@ -74,20 +75,28 @@ function Get-MainRoot([string]$From) { return Split-Path -Parent ((git -C $From 
 function Get-RepoRoot([string]$From) { return (git -C $From rev-parse --show-toplevel).Trim() }
 
 # Dateien einer Sperre: das Skript und rekursiv alles, was es per `. (Join-Path $PSScriptRoot '...')` laedt, auch hinter `try {` oder `;`
-# (Pfade relativ zum Repo).
-function Get-HookFiles([string]$Root, [string]$Rel) {
+# (Pfade relativ zum Repo). -AllRefs folgt zusaetzlich jedem `Join-Path $<var> '...ps1'` (aufgerufene Skripte, Laden ueber $repo),
+# relativ zum Ordner der Datei und zum Repo.
+function Get-HookFiles([string]$Root, [string]$Rel, [switch]$AllRefs) {
+    $rx = if ($AllRefs) { "Join-Path\s+\`$\w+\s+'([^']+\.ps1)'" } else { "(?m)(?:^|[;{])\s*\.\s*\(\s*Join-Path\s+\`$PSScriptRoot\s+'([^']+\.ps1)'\s*\)" }
     $seen = [System.Collections.Generic.List[string]]::new(); $todo = [System.Collections.Generic.Queue[string]]::new(); $todo.Enqueue($Rel)
     while ($todo.Count) {
         $r = $todo.Dequeue(); if ($seen.Contains($r)) { continue }
-        $abs = Join-Path $Root $r; if (-not (Test-Path -LiteralPath $abs)) { continue }
+        $abs = Join-Path $Root $r; if (-not (Test-Path -LiteralPath $abs -PathType Leaf)) { continue }
         $seen.Add($r)
-        $dir = Split-Path $r -Parent
-        foreach ($m in [regex]::Matches([IO.File]::ReadAllText($abs), "(?m)(?:^|[;{])\s*\.\s*\(\s*Join-Path\s+\`$PSScriptRoot\s+'([^']+\.ps1)'\s*\)")) {
-            $p = [IO.Path]::GetFullPath((Join-Path (Join-Path $Root $dir) $m.Groups[1].Value))
-            $todo.Enqueue([IO.Path]::GetRelativePath($Root, $p).Replace('\', '/'))
+        $dirs = @(Join-Path $Root (Split-Path $r -Parent)); if ($AllRefs) { $dirs += $Root }
+        foreach ($m in [regex]::Matches([IO.File]::ReadAllText($abs), $rx)) {
+            foreach ($dir in $dirs) {
+                $p = [IO.Path]::GetFullPath((Join-Path $dir $m.Groups[1].Value))
+                $todo.Enqueue([IO.Path]::GetRelativePath($Root, $p).Replace('\', '/'))
+            }
         }
     }
     return @($seen)
+}
+# Ob eine Sperre das Protokoll lesen kann: sie oder eine Datei, die sie laedt oder aufruft, nennt es.
+function Test-ReadsTranscript([string]$Root, [string]$Rel) {
+    return [bool]@(Get-HookFiles $Root $Rel -AllRefs | Where-Object { [IO.File]::ReadAllText((Join-Path $Root $_)) -match 'transcript' }).Count
 }
 function Get-FileHash1([string]$Root, [string]$Rel) { return (git -C $Root hash-object -- (Join-Path $Root $Rel)).Trim() }
 
@@ -127,6 +136,7 @@ if ($WorkerJob) {
         } catch { return $l.Substring(0, 20000) }
     }
     function Write-Prefix([System.Collections.Generic.List[string]]$Buf, [datetime]$AtUtc) {
+        if (-not $job.Excerpt) { return }
         $shift = [datetime]::UtcNow - $AtUtc
         $txt = foreach ($b in $Buf) {
             $tsRx.Replace($b, { param($m) '"timestamp":"' + ([datetime]::Parse($m.Groups[1].Value).ToUniversalTime() + $shift).ToString('yyyy-MM-ddTHH:mm:ss.fffZ') + '"' })
@@ -173,7 +183,7 @@ if ($WorkerJob) {
                 Compare-Event $lastTs $f 'Stop' '' '' "Stop|$($lastTs.Ticks)"
                 $sinceUser = $false
             }
-            $buf.Add((Limit-Line $l)); while ($buf.Count -gt [int]$job.Lines) { $buf.RemoveAt(0) }
+            if ($job.Excerpt) { $buf.Add((Limit-Line $l)); while ($buf.Count -gt [int]$job.Lines) { $buf.RemoveAt(0) } }
             if ($l.Contains('"type":"assistant"')) { $sinceUser = $true }
             if ($job.Tools -eq 'Stop' -or -not $l.Contains('"tool_use"') -or $lastTs -lt $sinceUtc -or $lastTs -gt $untilUtc) { continue }
             try { $j = $l | ConvertFrom-Json -Depth 64 } catch { continue }
@@ -278,6 +288,8 @@ try {
     if ($ad.LeadOnly) { $tr = @($tr | Where-Object { Select-String -LiteralPath $_.FullName -Pattern 'set_session_title.{0,400}\[Leitung\]|register_sub_session\.ps1 -Lead' -Quiet }) }
     if (-not $tr.Count) { throw "keine Protokolle in $Days Tagen ($ProjectsDir)" }
 
+    $excerpt = $ad.Call -eq 'Transcript' -or (Test-ReadsTranscript $oldRoot $rel) -or (Test-ReadsTranscript $newRoot $rel)
+
     # Gleich grosse Pakete nach Dateigroesse.
     $w = [Math]::Max(1, [Math]::Min($Workers, $tr.Count))
     $buckets = @(1..$w | ForEach-Object { @{ Size = 0L; Files = [System.Collections.Generic.List[string]]::new() } })
@@ -287,11 +299,11 @@ try {
     for ($i = 0; $i -lt $w; $i++) {
         $jf = Join-Path $work "job$i.json"; $of = Join-Path $work "out$i.jsonl"
         $job = @{ Files = @($buckets[$i].Files); Tools = $ad.Tools; Call = $ad.Call; Match = $ad.Match; OldHook = $oldHook; NewHook = $newHook
-                  SessionId = $sid; Cwd = $newRoot; Lines = $Lines; Days = $Days; Until = $Until }
+                  SessionId = $sid; Cwd = $newRoot; Excerpt = $excerpt; Lines = $Lines; Days = $Days; Until = $Until }
         [IO.File]::WriteAllText($jf, ($job | ConvertTo-Json -Depth 5), $Utf8)
         $procs += Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-WorkerJob', $jf, '-WorkerOut', $of) -NoNewWindow -PassThru
     }
-    Write-Host "Probe $rel ($Base gegen $(if ($Head) { $Head } else { 'Arbeitsbaum' })): $($tr.Count) Protokolle, $w Arbeitsprozesse ..."
+    Write-Host "Probe $rel ($Base gegen $(if ($Head) { $Head } else { 'Arbeitsbaum' })): $($tr.Count) Protokolle, $w Arbeitsprozesse$(if (-not $excerpt) { ', ohne Protokoll-Ausschnitt (Sperre liest keinen)' }) ..."
     $procs | Wait-Process
     # Abgezweigte Sessions tragen den Verlauf ihrer Quelle mit: derselbe Aufruf steht in mehreren Protokollen und zaehlt einmal.
     $rows = @(); $seen = [System.Collections.Generic.HashSet[string]]::new(); $rowSeen = [System.Collections.Generic.HashSet[string]]::new()

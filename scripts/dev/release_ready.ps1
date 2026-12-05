@@ -1,8 +1,9 @@
 ﻿#Requires -Version 7.6
 # release_ready.ps1 -- Waechter der Leitung gegen Zurueckhalten (eingeblendet bei jedem Zug der Leit-Session):
-#   Release bereit: Ist seit dem letzten Tag Nutzer-Sichtbares auf dem Integrations-Branch, alles davon vom Owner abgenommen
-#     (Vermerk abnahme) und sind ci, free-gates und genericity auf dessen Kopf gruen, sagt er "Release bereit: <Umfang> - dem
-#     Owner das Release vorschlagen", bis ein neuer Tag existiert. Unterbau-Aenderungen loesen ihn nie aus und halten ihn nie auf
+#   Release bereit: Ist seit dem letzten Tag Nutzer-Sichtbares auf dem Integrations-Branch, jedes Stueck davon und der Kopf des
+#     Stands vom Owner abgenommen (Vermerk abnahme) und sind ci, free-gates und genericity auf dem Kopf gruen, sagt er "Release
+#     bereit: <Umfang> - dem Owner das Release vorschlagen", bis ein neuer Tag existiert. Fehlt nur die Abnahme des Kopfs, sagt er
+#     "Release fast bereit" und bittet um Vorher/Nachher des Gesamtstands. Unterbau-Aenderungen allein loesen ihn nie aus
 #     (Urteil: scripts/lib/release_ready.ps1, Pfadliste Test-UiSurfacePath wie die Abnahme-Sperre).
 #   Push-bereit: je lokalem Branch, dessen Kopf origin nicht kennt und dessen Datenschutz-Stempel fuer sein eigenes Ziel gilt
 #     (scripts/privacy_outgoing.ps1 -Check), eine Zeile "Push-bereit, noch nicht auf origin: <branch> @ <hash>".
@@ -71,7 +72,7 @@ function Get-CurrentReadiness {
     $root = $mainRoot
     $tov = ${function:Test-OwnerVermerk}   # Verweis: ein GetNewClosure-Block saehe die Funktion dieses Skripts nicht
     $has = { param($art, $r) & $tov $root $art $r }.GetNewClosure()
-    $res = Get-ReleaseReadiness $items $verdicts $has "$tag ($ref)"
+    $res = Get-ReleaseReadiness $items $verdicts $has "$tag ($ref)" $tip
     return @{ Decided = $true; Ready = $res.Ready; Line = $res.Line; Reasons = @($res.Reasons) }
 }
 
@@ -97,7 +98,7 @@ if ($Refresh) {
         if (-not $NoFetch) { Invoke-Git @('fetch', '--quiet', '--tags', 'origin') | Out-Null }
         $r = Get-CurrentReadiness
         $lines = @()
-        if ($r.Decided -and $r.Ready) { $lines += $r.Line }
+        if ($r.Decided -and $r.Line) { $lines += $r.Line }
         $lines += @(Get-CurrentPushReady)
         [System.IO.File]::WriteAllText($cache, (@{ at = [datetime]::UtcNow.ToString('o'); lines = @($lines) } | ConvertTo-Json -Compress), $u8)
     } finally { Remove-Item -LiteralPath $refreshLock -Force -ErrorAction SilentlyContinue }

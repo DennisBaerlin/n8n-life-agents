@@ -6,8 +6,8 @@ Der Monats-Check hält deine Kontostände und regelmäßigen Zahlungen aktuell, 
 
 ## So läuft es ab
 
-1. **Erinnerung.** Am 3. des Monats meldet sich der Bot mit einem Bild: Es listet die Konten, deren Auszug fehlt (z. B. Erlenkasse Giro und Buchenbank Tagesgeld), jeweils mit dem Tag, bis zu dem der Kontostand bestätigt ist. Darunter steht in einem Satz, was du schicken sollst. Der Knopf **Als Text zeigen** bringt dieselbe Erinnerung als Text mit der Schritt-für-Schritt-Anleitung. Fehlt am 17. noch ein Konto, erinnert er nur noch an dieses.
-2. **Auszug schicken.** Im Online-Banking das Postfach bzw. die Dokumente öffnen, den Kontoauszug des letzten Monats als PDF herunterladen und an den Bot schicken. Eine Datei je Konto; die nächste erst, wenn du die Karte bestätigt hast.
+1. **Erinnerung.** Am 3. des Monats meldet sich dein Assistent mit einem Bild: Es listet die Konten, deren Auszug fehlt (z. B. Erlenkasse Giro und Buchenbank Tagesgeld), jeweils mit dem, was du schicken sollst (z. B. „Kontoauszug für Oktober 2026“). Darunter bittet er dich, es hier im Chat zu schicken. Der Knopf **Als Text zeigen** bringt dieselbe Erinnerung als Text mit der Schritt-für-Schritt-Anleitung. Fehlt am 17. noch ein Konto, erinnert er nur noch an dieses.
+2. **Auszug schicken.** Im Online-Banking das Postfach bzw. die Dokumente öffnen, den Kontoauszug des letzten Monats als PDF herunterladen und an den Bot schicken. Bietet deine Bank keinen PDF-Auszug an, schickst du stattdessen die Umsatz-Datei aus der Banking-App (siehe [CSV-Export statt Kontoauszug](#csv-export-statt-kontoauszug-trade-republic-n26-bitvavo)). Eine Datei je Konto; die nächste erst, wenn du die Karte bestätigt hast.
 3. **Eine Karte prüfen.** Der Bot zeigt dir alles auf einer Karte:
    - welche geplanten Zahlungen gekommen sind (Miete, Gehalt, Kreditrate, Sparrate …), mit dem tatsächlichen Betrag;
    - was sich geändert hat (z. B. Strom 92 € statt 85 €; beim zweiten gleichen Betrag passt er den Plan an);

@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-# lead_handover_guard.ps1 -- PreToolUse-Hook fuer mcp__ccd_session__start_session mit zwei Sperren:
+# lead_handover_guard.ps1 -- PreToolUse-Hook fuer mcp__ccd_session__start_session mit drei Sperren:
 # (1) Die alte Leitung startet nie die neue (Owner-Regel). Sie macht nur die Uebergabe (Stand, Tagebuch, Memory); die neue
 #     Leitung startet der Owner selbst mit "du bist die Leitung". Abgelehnt wird jeder Start, dessen Auftrag (prompt, background, title,
 #     name) die neue Session zur Leitung macht: Skill /leitung, "du bist die Leitung", "du leitest", Titel "[Leitung] ..." oder
@@ -7,6 +7,8 @@
 # (2) Ein Sprint zur Zeit: Die Leitung startet nur Sessions des laufenden Sprints (Zeile "Sprint:" des Stands) und
 #     im Uebergabe-Fenster gar keine. Logik und Meldungen: scripts/lib/sprint_end_order.ps1. Nur fuer die Leitung (CLAUDE_CODE_HOST_SESSION_ID
 #     = Zeile 1 von .claude/lead_session.txt im Haupt-Checkout), dort fail-closed: ein nicht lesbarer Stand sperrt. Unter-Sessions: frei.
+# (3) Kein Start mit eigenem Brief (prompt) ohne model: ohne Angabe erbt die neue Session das Modell der startenden, meist das teuerste.
+#     Frei: Karte nur per proposal_id, Angebot nur mit Titel, context fork und target cloud (dort gibt es kein model). Jede Session.
 # Usage (Hook):  pwsh -NoProfile -File scripts/dev/lead_handover_guard.ps1   (JSON auf stdin)
 #        (Test): -Json '<Hook-Eingabe>' [-LeadId -SelfId -StandFile -LeadSince 'yyyy-MM-dd HH:mm']
 # Ausgabe beim Ablehnen: hookSpecificOutput mit permissionDecision deny, Umlaute als \u-Escape. Exit 0.
@@ -32,19 +34,28 @@ try {
     }
 } catch { exit 0 }
 
-# Ab hier nur die Leitung. Wer sie ist, entscheidet still (kein Repo, keine Leitungs-Datei: keine Leitung); danach fail-closed.
+# Letzte Pruefung jedes Auswegs: erst nach der Sprint-Sperre, deren "gar nicht starten" sonst eine Runde spaeter kaeme.
+function Complete-Start {
+    $arg = { param($k) if ($ti -and $ti.PSObject.Properties[$k]) { ([string]$ti.$k).Trim() } else { '' } }
+    if ((& $arg 'prompt') -and -not (& $arg 'model') -and (& $arg 'context') -ne 'fork' -and (& $arg 'target') -ne 'cloud') {
+        Write-Deny 'MODELL-SPERRE: Start mit eigenem Brief ohne model; die neue Session liefe auf dem Modell dieser Session. Sonnet ist Standard (Doku, Tests, Werkzeug), Opus nur fuer Design und Architektur, dann ausdruecklich (Skill leitung, "Modell sparsam"). model setzen und den Start wiederholen.'
+    }
+    exit 0
+}
+
+# Die Sprint-Sperre gilt nur der Leitung. Wer sie ist, entscheidet still (kein Repo, keine Leitungs-Datei: keine Leitung); danach fail-closed.
 $self = if ($SelfId) { $SelfId } else { $env:CLAUDE_CODE_HOST_SESSION_ID }
-if (-not $self) { exit 0 }
+if (-not $self) { Complete-Start }
 $main = $null
 try { $main = Split-Path -Parent ((git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir 2>$null) | Out-String).Trim() } catch { }
 if (-not $LeadId) {
-    if (-not $main) { exit 0 }
+    if (-not $main) { Complete-Start }
     $leadFile = Join-Path $main '.claude\lead_session.txt'
-    if (-not (Test-Path -LiteralPath $leadFile)) { exit 0 }
+    if (-not (Test-Path -LiteralPath $leadFile)) { Complete-Start }
     $LeadId = @([System.IO.File]::ReadAllLines($leadFile) | ForEach-Object { $_.Trim() } | Where-Object { $_ })[0]
     if (-not $LeadSince) { $LeadSince = (Get-Item -LiteralPath $leadFile).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss') }
 }
-if (-not $LeadId -or $LeadId -ne $self) { exit 0 }
+if (-not $LeadId -or $LeadId -ne $self) { Complete-Start }
 
 $check = if ($main) { "& '" + (Join-Path $main 'scripts\dev\sprint_end_check.ps1') + "'" } else { '.\scripts\dev\sprint_end_check.ps1' }
 try {
@@ -56,4 +67,4 @@ try {
     Write-Deny "EIN-SPRINT-SPERRE: Die Pruefung ist nicht lesbar ($($_.Exception.Message)). Nicht umgehen; der Leitung bzw. dem Owner melden."
 }
 if ($block) { Write-Deny $block }
-exit 0
+Complete-Start

@@ -76,7 +76,7 @@ try {
     # -Prozess: fester Auftrag, und der ganze Brief geht durch die echte Uebergabe-Sperre.
     $r = Run-Brief (@('-Kuerzel', 'ps9', '-InUsePorts', '0', '-Prozess', 'S9') + $base)
     Check '22_prozess_auftrag' ($r.code -eq 0 -and $r.out -match 'Prozess-Session zur Arbeitsweise, Sprint S9' -and $r.out -match 'prozess-s9\.md' -and $r.out -match 'Hoechstens drei Vorschlaege') $r
-    $hookIn = @{ tool_name = 'mcp__ccd_session__start_session'; tool_input = @{ prompt = $r.out; title = 'Prozess-Session S9' } } | ConvertTo-Json -Compress -Depth 4
+    $hookIn = @{ tool_name = 'mcp__ccd_session__start_session'; tool_input = @{ prompt = $r.out; title = 'Prozess-Session S9'; model = 'sonnet' } } | ConvertTo-Json -Compress -Depth 4
     # Als Leitung mit demselben Stand: der Prozess-Brief passiert beide Sperren (Leitungs-Start und ein Sprint zur Zeit).
     $guard = [string](& (Join-Path $PSScriptRoot 'lead_handover_guard.ps1') -Json $hookIn -LeadId 'local_leit0001' -SelfId 'local_leit0001' -StandFile $stand9)
     Check '23_prozess_brief_passiert_sperre' ($guard -notmatch '"permissionDecision":"deny"') $guard

@@ -21,7 +21,7 @@ BEGIN
 END $$;
 CREATE FUNCTION pg_temp.dm_key(t jsonb) RETURNS text LANGUAGE sql AS $$ SELECT t->>'value' $$;
 CREATE FUNCTION pg_temp.dm(p_today date) RETURNS jsonb LANGUAGE sql AS $$
-    SELECT finance.fn_docs_due_message(jsonb_build_object('kind', 'statements', 'today', p_today))
+    SELECT finance.fn_docs_due_message(jsonb_build_object('kind', 'statements'), p_today)
 $$;
 DO $$
 DECLARE

@@ -4,7 +4,8 @@
 --   (finance.fn_handle_docs_text_cb) lesen dieselbe Struktur. Keine fertigen Texte: Text-Verweise (core.fn_ui_tpl) mit
 --   typisierten Werten; der Cron rendert sie per uiRender in der Owner-Sprache, der Handler per core.fn_ui_render_values.
 --   Faelligkeit kommt allein aus finance.fn_statements_due bzw. finance.fn_pension_statements_due (keine eigene Regel).
---   Eingabe p: kind ('statements' | 'pensions', Pflicht), today (opt, date; Default core.fn_today, nur Konten).
+--   Eingabe p: kind ('statements' | 'pensions', Pflicht); p_today (opt, Stichtag fuer fn_statements_due, Default core.fn_today,
+--   nur Konten). Der Stichtag ist ein typisierter Parameter, kein jsonb-Schluessel: ihn setzt nie ein Tool-Payload.
 --   Rueckgabe {ok:true, kind, count, rows:[{id, symbol, name, detail:[tpl|Text], probe_details:[[tpl|Text]], file_export,
 --     label (nur pensions: Name samt Person, fuer den Satz unter dem Bild)}],
 --     title, head, note, cap (tpl; head und cap je nach count, cap bei Konten zusaetzlich je nach Art; note
@@ -21,13 +22,15 @@
 --   spaetere R__-fns (late-bound).
 --   Tests: tests/db/finance/test_fn_docs_due_message.sql
 -- ============================================================
-CREATE OR REPLACE FUNCTION finance.fn_docs_due_message(p jsonb)
+-- DROP vor CREATE: eine verbliebene Ein-Argument-Form machte Aufrufe mit nur p mehrdeutig.
+DROP FUNCTION IF EXISTS finance.fn_docs_due_message(jsonb);
+CREATE OR REPLACE FUNCTION finance.fn_docs_due_message(p jsonb, p_today date DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE
 AS $$
 DECLARE
     v_kind  text := COALESCE(p->>'kind', '');
-    v_today date := COALESCE(NULLIF(p->>'today', '')::date, core.fn_today());
+    v_today date := COALESCE(p_today, core.fn_today());
     v_due   jsonb;
     v_cut   date;
     v_rows  jsonb := '[]'::jsonb;

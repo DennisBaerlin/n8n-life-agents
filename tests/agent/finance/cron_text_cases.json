@@ -132,7 +132,8 @@
     "reset_sql": ["DELETE FROM finance.pension WHERE name IN ('__ctfd Grundrente Sonnental', '__ctfd bAV');"],
     "seed_sql": [
       "INSERT INTO finance.pension (name, pension_type) VALUES ('__ctfd Grundrente Sonnental', 'statutory');",
-      "INSERT INTO finance.pension (name, pension_type) VALUES ('__ctfd bAV', 'occupational');"
+      "INSERT INTO finance.pension (name, pension_type) VALUES ('__ctfd bAV', 'occupational');",
+      "INSERT INTO finance.pension_statements (pension_id, statement_date) SELECT id, current_date - 400 FROM finance.pension WHERE name = '__ctfd bAV';"
     ],
     "expect_keys": ["finance.dialog.pension_statement_cap"],
     "expect_buttons": ["core.list.show_text", "core.reminders.btn_off"],

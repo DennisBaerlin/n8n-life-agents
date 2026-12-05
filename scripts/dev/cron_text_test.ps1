@@ -266,7 +266,8 @@ try {
                     if ("$($x.body.protect_content)" -ne 'true' -or $x.body.doc_png -ne $true) { $errs += "Foto ungeschuetzt oder kein PNG (protect_content=$($x.body.protect_content))" }
                     $per = $null -ne $c.expect_photos.photo_data
                     if ($per -or $null -ne $c.expect_photos.data) {
-                        $got = @($x.body.reply_markup.inline_keyboard | ForEach-Object { @($_) } | ForEach-Object { "$($_.callback_data)" })
+                        # Foto ohne Knoepfe: inline_keyboard ist $null, und die Pipe liefe einmal mit $null (ein leerer Knopf)
+                        $got = @(@($x.body.reply_markup.inline_keyboard) | Where-Object { $null -ne $_ } | ForEach-Object { @($_) } | ForEach-Object { "$($_.callback_data)" })
                         $want = if ($per) { @($c.expect_photos.photo_data[$pi] | Where-Object { $null -ne $_ }) } else { @($c.expect_photos.data) }
                         $bad = ($got.Count -ne $want.Count) -or (@(0..([math]::Max(0, $want.Count - 1)) | Where-Object { $want.Count -and -not $got[$_].StartsWith([string]$want[$_]) }).Count -gt 0)
                         if ($bad) { $errs += "Foto $($pi + 1): Knopfdaten '$($got -join ',')' (erwartet Anfaenge '$($want -join ',')')" }

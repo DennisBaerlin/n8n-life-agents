@@ -43,14 +43,14 @@ Ein einziger Durchlauf richtet alles ein:
 - Beim **Tunnel**: **Tailscale**. Es lässt nach außen ausschließlich den Telegram-Nachrichtenweg durch.
 - Beim **FritzBox-Weg** bringt der Verbund seinen eigenen Türsteher (HTTPS-Zugang) mit; er lässt nach außen ausschließlich den Telegram-Nachrichtenweg durch und sperrt alles andere.
 - Das komplette **Datenbank-Schema** samt Grunddaten (Modell-Liste, zentrale Einstellungen, die englischen Verhaltens-Anweisungen der Agenten — keine persönlichen Daten).
-- **Deine Einrichtung als Besitzer:** das Programm im Hintergrund wird eingerichtet, die internen Zugänge zur Datenbank werden angelegt und der Telegram-Bot wird vorbereitet.
+- **Deine Einrichtung als Besitzer:** das Programm im Hintergrund wird eingerichtet, die Verbindung zu deinen gespeicherten Daten wird eingerichtet und der Telegram-Bot wird vorbereitet.
 - Die **Workflows des Grundsystems** (Orchestrator, Hilfe, Einrichtungs-Assistent, Erinnerungen, Werkzeuge) werden eingespielt und aktiviert.
-- Die Betriebs-Befehlszeile **`lifeagents`** (siehe [unten](#befehle)).
+- Das Hilfsprogramm **`lifeagents`** für später (siehe [unten](#befehle)).
 - Die **Fach-Funktionen** (Finanzen, Karriere, Nachlass & Vorsorge, Dokumente) sind eigene Pakete. Welche davon gleich mitkommen sollen, fragt der Fragebogen bei der Erstinstallation — als Auswahl-Liste mit einem Satz je Funktion; „Nur Grundsystem" heißt: später. Das Grundsystem läuft auch ganz ohne sie: Fragst du den Bot nach etwas aus einem nicht installierten Bereich, sagt er dir freundlich, dass die Funktion fehlt, und (dir als Besitzer) mit welchem Befehl du sie nachinstallierst.
 
-## Das Programm im Hintergrund (n8n) {#n8n-zugang}
+## Das Programm im Hintergrund {#n8n-zugang}
 
-Im Alltag musst du dazu nichts tun: Im Hintergrund arbeitet n8n, das Programm, auf dem alle Funktionen deines Assistenten laufen. Alles, was du willst, erledigst du im Chat mit deinem Assistenten.
+Im Alltag musst du dazu nichts tun: Im Hintergrund arbeitet n8n, das Programm, auf dem alle Funktionen deines Assistenten laufen. Alles Alltägliche erledigst du im Chat mit deinem Assistenten.
 
 Das Konto samt Passwort für n8n legt die Einrichtung selbst an, sowohl mit der Start-App als auch auf einem Linux-Server. Dieses Passwort wird dir nicht angezeigt, und für dich ist kein Zugang zu n8n vorgesehen, weil du dort nichts einstellen musst.
 
@@ -152,17 +152,17 @@ Die Abschluss-Übersicht im Terminal endet mit einem kurzen Fahrplan — dasselb
 
 Was eingeladene Haushaltsmitglieder tun, steht auf [Erste Schritte](erste-schritte.html).
 
-## Betrieb danach: die `lifeagents`-Befehlszeile {#befehle}
+## So gibst du einen Befehl ein {#befehle}
 
-**So gibst du einen Befehl ein:** Du tippst ihn in ein Textfenster, nicht in den Chat. Die Programme deines Assistenten laufen auf deinem Rechner in „Docker“ (einer Art abgeschlossener Kiste); darum steht vor jedem Befehl ein kurzer Vorsatz:
+Befehle tippst du in ein Textfenster, nicht in den Chat. Die Programme deines Assistenten laufen auf deinem Rechner in „Docker“ (einer Art abgeschlossener Kiste); darum steht vor jedem Befehl ein kurzer Vorsatz. Auf dieser Seite stehen alle Befehle ohne ihn, tippe ihn immer davor:
 
-- **Start-App auf dem Mac:** Öffne das Programm „Terminal“ und tippe `docker exec -it lifeagents-master lifeagents doctor`. Das ist die Prüfung, die du bei Problemen brauchst; jeden anderen Befehl tippst du genauso hinter `docker exec -it lifeagents-master`.
-- **Start-App auf dem Windows-PC:** Dasselbe in der „PowerShell“.
-- **Einrichter für Linux (eigener Server):** Dasselbe im Terminal des Servers, mit `sudo` davor (das gibt dir die nötigen Rechte), falls dein Konto kein Verwalter ist.
+- **Start-App auf dem Mac:** Öffne das Programm „Terminal“ (suche es mit der Lupe oben rechts) und tippe `docker exec -it lifeagents-master lifeagents doctor`. Das ist die Prüfung, die du bei Problemen brauchst.
+- **Start-App auf dem Windows-PC:** Öffne das Startmenü, tippe „PowerShell“ und öffne das Programm. Dort tippst du denselben Befehl: `docker exec -it lifeagents-master lifeagents doctor`.
+- **Einrichter für Linux (eigener Server):** Tippe den Befehl im Terminal deines Servers (dort, wo du den Einrichter gestartet hast). Gehört dein Konto nicht zu den Verwaltern, setze `sudo` davor: `sudo docker exec -it lifeagents-master lifeagents doctor`. `sudo` gibt dir für diesen einen Befehl die nötigen Rechte.
 
-Die Meldungen deines Assistenten im Chat nennen den fertigen Befehl nicht mehr; sie zeigen auf eine Hilfe-Seite. Auf dieser Seite steht der Befehl ohne den Vorsatz.
+## Betrieb danach: die `lifeagents`-Befehlszeile
 
-Nach der Installation steht dir auf der Maschine eine kleine Befehlszeile (das Programm `lifeagents`, das du im Textfenster bedienst) für den laufenden Betrieb zur Verfügung. **Du musst dir die Befehle nicht merken:** tippst du nur `lifeagents` (ohne alles), öffnet sich ein Menü, durch das du mit den **Pfeiltasten** navigierst und mit **Enter** auswählst — und lässt du bei einem Befehl das Argument weg (z. B. den Paketnamen bei `package install`), bietet dir die Befehlszeile eine Auswahl-Liste an; bei Mehrfachwahl markierst du Einträge mit der **Leertaste**. In Skripten und ohne Terminal verhält sich alles exakt wie ein gewöhnliches Befehlszeilen-Programm (kein Menü). Die Tabelle hier ist nur der grobe Überblick — die **vollständige, immer aktuelle Referenz** (alle Befehle, Unterbefehle und Optionen) zeigt dir `lifeagents help` und je Bereich `lifeagents <befehl> help` direkt auf der Maschine; diese Hilfe-Ausgabe wird automatisch gegen den Code geprüft und kann nicht veralten:
+Nach der Installation steht dir auf der Maschine eine kleine Befehlszeile (das Programm `lifeagents`, das du im Textfenster bedienst) für den laufenden Betrieb zur Verfügung. **Du musst dir die Befehle nicht merken:** tippst du nur `lifeagents` (ohne alles), öffnet sich ein Menü, durch das du mit den **Pfeiltasten** navigierst und mit **Enter** auswählst — und lässt du bei einem Befehl den Namen weg (z. B. den Paketnamen bei `package install`), bietet dir die Befehlszeile eine Auswahl-Liste an; bei Mehrfachwahl markierst du Einträge mit der **Leertaste**. In Skripten und ohne Terminal verhält sich alles exakt wie ein gewöhnliches Befehlszeilen-Programm (kein Menü). Die Tabelle hier ist nur der grobe Überblick — die **vollständige, immer aktuelle Referenz** (alle Befehle, Unterbefehle und Optionen) zeigt dir `lifeagents help` und je Bereich `lifeagents <befehl> help` direkt auf der Maschine; diese Hilfe-Ausgabe wird automatisch gegen den Code geprüft und kann nicht veralten:
 
 | Befehl | Wofür |
 |---|---|
@@ -186,7 +186,7 @@ Nimmt Anthropic den KI-Schlüssel nicht mehr an (zum Beispiel, weil du ihn gelö
 
 1. Lege bei Anthropic einen neuen Schlüssel an (öffne `platform.claude.com/settings/keys`, melde dich an und tippe auf **Create Key**, das heißt „Schlüssel erstellen“) und kopiere ihn gleich. Anthropic zeigt den Schlüssel nur einmal an.
 2. Gib im Textfenster `lifeagents reconfigure core` ein (so geht das: [So gibst du einen Befehl ein](#befehle)).
-3. Wähle die Frage nach dem KI-Schlüssel von Anthropic und füge den neuen Schlüssel ein. Bei den übrigen Fragen genügt **Enter**, dann bleibt der bisherige Wert.
+3. Drücke bei jeder Frage **Enter** (dann bleibt der bisherige Wert), bis die Frage nach dem KI-Schlüssel von Anthropic kommt, und füge dort den neuen Schlüssel ein.
 4. Tippe im Chat in der Nachricht, mit der dein Assistent die Pause gemeldet hat, auf **Jetzt nachschauen**. Dein Assistent prüft sofort, ob er wieder antworten kann.
 
 Den alten Schlüssel kannst du bei Anthropic danach löschen.

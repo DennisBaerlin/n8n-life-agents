@@ -418,6 +418,14 @@ BEGIN
        OR (v_r->>'fee_first_date')::date IS DISTINCT FROM v_rp.first_payment_date
        OR (v_r->>'fee_account_id')::int IS DISTINCT FROM v_a OR (v_r->>'fee_amount')::numeric IS DISTINCT FROM 4.90 THEN
       RAISE EXCEPTION 'FAIL fn_create_account [14a Gebuehr-Zeile]: rp=% r=%', to_jsonb(v_rp), v_r; END IF;
+    -- Kartenzeile der Gebuehr aus dem Probelauf: Betrag, Rhythmus als Text-Baustein, erster Tag, abbuchendes Konto
+    IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_r->'card_lines') l
+                    WHERE l->>'value' = 'finance.hitl.line.account_fee' AND (l->'params'->'amount'->>'value')::numeric = 4.90
+                      AND l->'params'->'rhythm'->>'value' = 'finance.tpl.plain'
+                      AND l->'params'->'rhythm'->'params'->'value'->>'value' = 'month'
+                      AND (l->'params'->'date'->>'value')::date = (v_r->>'fee_first_date')::date
+                      AND l->'params'->>'account' LIKE '%__test_fee_giro__') THEN
+      RAISE EXCEPTION 'FAIL fn_create_account [14a Kartenzeile Gebuehr]: %', v_r->'card_lines'; END IF;
 
     v_s := (finance.fn_create_account('{"name":"__test_fee_verr__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
     v_r := finance.fn_create_account(jsonb_build_object('name', '__test_fee_depot__', 'account_type', 'stocks_depot', 'settlement_id', v_s,
@@ -427,6 +435,10 @@ BEGIN
     IF v_rp.account_id IS DISTINCT FROM v_s OR v_rp.amount IS DISTINCT FROM -12.00 OR (v_r->>'fee_account_id')::int IS DISTINCT FROM v_s
        OR (SELECT fee_recurring_payment_id FROM finance.accounts WHERE id = (v_r->>'account_id')::int) IS DISTINCT FROM v_rp.id THEN
       RAISE EXCEPTION 'FAIL fn_create_account [14b Depot-Gebuehr vom Verrechnungskonto]: rp=% r=%', to_jsonb(v_rp), v_r; END IF;
+    IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_r->'card_lines') l
+                    WHERE l->>'value' = 'finance.hitl.line.account_fee' AND l->'params'->>'account' LIKE '%__test_fee_verr__'
+                      AND l->'params'->'rhythm'->'params'->'value'->>'value' = 'year') THEN
+      RAISE EXCEPTION 'FAIL fn_create_account [14b Kartenzeile vom Verrechnungskonto]: %', v_r->'card_lines'; END IF;
 
     v_r := finance.fn_create_account(jsonb_build_object('name', '__test_fee_noday__', 'account_type', 'cash', 'fee_amount', 5, 'fee_unit', 'month'));
     IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r->>'code' IS DISTINCT FROM 'missing_required'

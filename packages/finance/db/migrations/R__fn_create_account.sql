@@ -39,7 +39,8 @@
 --   effective, card_lines} (currency = abgeleitete Kontowaehrung: genannt, sonst die des Verrechnungskontos, sonst EUR - die
 --   Karte liest sie von hier; balance = Post-State nach dem Saldo-Trigger, in derselben Transaktion gelesen;
 --   opening_balance_date = geschriebener Stichtag oder NULL ohne Saldo — die Karte liest ihn aus dem Probelauf;
---   card_lines = weicher Hinweis "aehnliches Konto vorhanden", kein Block; mit Gebuehr zusaetzlich fee_recurring_payment_id,
+--   card_lines = weicher Hinweis "aehnliches Konto vorhanden", kein Block, mit Gebuehr die Zeile finance.hitl.line.account_fee
+--   {amount, rhythm (finance.fn_rhythm_tpl), date, account}; mit Gebuehr zusaetzlich fee_recurring_payment_id,
 --   fee_account_id, fee_amount, fee_first_date fuer die Karte). Korrigierbar -> {ok:false, reason} ohne Write:
 --   Stichtag kein YYYY-MM-DD / in der Zukunft / ohne Saldo / auf einem Depot (code invalid_date bei unaufloesbarem Datum);
 --   ungueltige Waehrung; account_type 'loan' (Kredite nur ueber fn_create_loan, das sein Konto selbst
@@ -347,6 +348,13 @@ BEGIN
             (v_fee_f->>'interval')::smallint, (v_fee_f->>'unit')::finance.schedule_unit, (v_fee_f->>'dom')::smallint, v_fee_first,
             finance.fn_recurring_valid_from(v_fee_acct, v_fee_first), NULL, NULL, NULL);
         UPDATE finance.accounts SET fee_recurring_payment_id = v_fee_rp WHERE id = v_account_id;
+        -- Kartenzeile aus denselben Werten wie der Write; Rhythmus wie Get-FinanceRhythmLine (1 bzw. 3/6/12 Monate = ein Wort)
+        v_similar := COALESCE(v_similar, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('kind', 'note',
+            'value', 'finance.hitl.line.account_fee', 'params', jsonb_build_object(
+                'amount', core.fn_ui_money((v_fee_f->>'amount')::numeric, (SELECT a.currency FROM finance.accounts a WHERE a.id = v_fee_acct)),
+                'rhythm', finance.fn_rhythm_tpl((v_fee_f->>'interval')::int, v_fee_f->>'unit'),
+                'date', core.fn_ui_date(v_fee_first),
+                'account', finance.fn_account_label_of(v_fee_acct, NULL))));
     END IF;
 
     SELECT balance INTO v_balance FROM finance.account_balances WHERE account_id = v_account_id;

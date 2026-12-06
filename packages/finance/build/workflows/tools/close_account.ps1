@@ -52,6 +52,10 @@ function Build-CloseAccount {
         (New-HitlLine 'finance.label.closing_date'    "`$('Dry run').item.json.r.effective.closure_date" -Kind date)   # DB-Default heute (Probelauf)
         (New-HitlLine 'core.label.note'               "$S.notes" -If "$S.notes")
         (New-HitlNote -Key 'finance.note.close_account_warning')
+        # Eigene Gebuehr endet mit (fn_close_account beendet ihre Kette am Schliess-Tag; Werte aus dem Probelauf)
+        (New-HitlNote -Key 'finance.hitl.line.close_fee_ends' -If "`$('Dry run').item.json.r.fee_ended" -Params @{
+            name = "`$('Dry run').item.json.r.fee_ended.name"
+            date = (New-HitlValue -Kind date -Value "`$('Dry run').item.json.r.effective.closure_date") })
     )
 
     $gateId = $GateId

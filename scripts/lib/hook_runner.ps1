@@ -56,6 +56,14 @@ function Copy-HookSet([string]$Dest, [string[]]$Hooks) {
     }
 }
 
+# Ein Hook aus der App erbt unter Git-Bash eine Konsole in der OEM-Codepage. Umlaut-Faelle erzwingen sie (nur Windows),
+# sonst hinge ihr Urteil an der Konsole, aus der der Test laeuft.
+function Invoke-InOemConsole([scriptblock]$Body) {
+    if (-not $IsWindows) { return (& $Body) }
+    $prev = [Console]::InputEncoding
+    try { [Console]::InputEncoding = [System.Text.Encoding]::GetEncoding(850); return (& $Body) } finally { [Console]::InputEncoding = $prev }
+}
+
 # Startet den Hook und liefert stdout. $Tool waehlt im Tor-Weg den Modus (Edit/Write/NotebookEdit = edit, sonst shell).
 function Invoke-HookProcess {
     param([string]$Hook, [string]$Payload, [string]$Tool = '', [hashtable]$Env = @{}, [string]$WorkingDirectory = '', [switch]$RemoveGitEnv)
@@ -73,6 +81,8 @@ function Invoke-HookProcess {
     }
     if ($WorkingDirectory) { $psi.WorkingDirectory = $WorkingDirectory }
     $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false
+    # Die App schickt UTF-8; ohne Vorgabe schriebe .NET in der Konsolen-Codepage des Tests.
+    $psi.StandardInputEncoding = New-Object System.Text.UTF8Encoding($false)
     if ($RemoveGitEnv) { foreach ($k in @($psi.EnvironmentVariables.Keys | Where-Object { $_ -like 'GIT_*' })) { $psi.EnvironmentVariables.Remove($k) } }
     foreach ($k in $Env.Keys) { $psi.EnvironmentVariables[$k] = $Env[$k] }
     $p = [System.Diagnostics.Process]::Start($psi)

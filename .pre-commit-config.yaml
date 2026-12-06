@@ -901,11 +901,11 @@ repos:
 
       - id: hook-path-lint
         priority: 10
-        name: hook_path_lint (every hook command in .claude/settings.json is anchored and names an existing file; every file in .claude/hooks is registered, has a test and a commit hook running it; every commit check starts pwsh unless the lint names a reason; no Docker)
+        name: hook_path_lint (every hook command in .claude/settings.json is anchored and names an existing file; every file in .claude/hooks is registered, has a test and a commit hook running it; every commit check starts pwsh unless the lint names a reason; hook scripts read stdin as UTF-8; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_path_lint_test.ps1
         pass_filenames: false
-        files: ^(\.claude/(settings\.json|hooks/.*)|\.pre-commit-config\.yaml|scripts/(hook_path_lint|dev/[^/]+_test|lib/test_common)\.ps1)$
+        files: ^(\.claude/(settings\.json|hooks/.*)|\.pre-commit-config\.yaml|scripts/(hook_path_lint|dev/[^/]+|lib/test_common)\.ps1)$
 
       # Waechter-Block: Begleit-Hooks, Worktree-Pruefung, Skill-Verweise.
       - id: session-hook-test
@@ -1625,7 +1625,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lead_handover_guard_test.ps1
         pass_filenames: false
-        files: ^scripts/(dev/lead_handover_guard(_test)?|lib/lead_start_text)\.ps1$
+        files: ^scripts/(dev/lead_handover_guard(_test)?|lib/(lead_start_text|hook_runner|native_process))\.ps1$
 
       - id: hook-replay-check
         priority: 10

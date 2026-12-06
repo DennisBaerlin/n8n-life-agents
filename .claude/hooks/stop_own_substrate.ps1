@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 try {
     if ($env:LIFEAGENTS_KEEP_SUBSTRATE -eq '1') { exit 0 }
     $cwd = $null
-    try { $cwd = ([Console]::In.ReadToEnd() | ConvertFrom-Json).cwd } catch { }
+    try { $cwd = ([System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false)).ReadToEnd() | ConvertFrom-Json).cwd } catch { }
     if (-not $cwd) { $cwd = (Get-Location).Path }
     $repo = (git -C $cwd rev-parse --show-toplevel 2>$null)
     if (-not $repo) { exit 0 }

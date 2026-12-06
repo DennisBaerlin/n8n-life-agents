@@ -18,6 +18,9 @@
 #       (scripts/lib/git_sandbox.ps1). Grund: prek setzt GIT_DIR/GIT_WORK_TREE, ein `git -C <temp> init` schreibt dann
 #       core.worktree in die gemeinsame .git/config, und git arbeitet in allen Worktrees auf dem fremden Ordner.
 #       Ausnahme einer Zeile: `# git-env: ok <Grund>` am Zeilenende.
+# Und fuer den Hook-Eingang:
+#   (I) ein in settings.json genanntes Skript und eine Bibliothek unter .claude/hooks lesen stdin nie ueber [Console]::In
+#       (Codepage der Konsole), ausser um ihn zu verwerfen ($null = ...).
 # Geprueft wird jedes `command` der settings.json (hooks, statusLine). settings.local.json nur, wenn getrackt
 # (sie liegt sonst in .gitignore) oder mit -IncludeLocal.
 # Aufruf: .\scripts\hook_path_lint.ps1 [-Root <Baum>] [-IncludeLocal]   (-Root/-IncludeLocal nur fuer scripts/dev/hook_path_lint_test.ps1)
@@ -142,6 +145,31 @@ if ($hookFiles.Count -gt 0) {
             if ($f.Success -and [regex]::IsMatch($rel, $f.Groups[1].Value.Trim("'", '"'))) { $triggered = $true; break }
         }
         if (-not $triggered) { Fail "${rel}: kein Commit-Haken fuehrt bei einer Aenderung dieser Datei einen ihrer Tests aus ($($naming -join ', ')) -> files: in .pre-commit-config.yaml ergaenzen" }
+    }
+}
+
+# (I) Hook-Eingang als UTF-8. Gelesen werden die in settings.json genannten Skripte und die Bibliotheken der Hooks (der Verteiler).
+$readers = @(Get-ChildItem $hookRoot -File -Recurse -Filter '*.ps1' -ErrorAction SilentlyContinue | Where-Object { $_.Directory.Name -ne 'hooks' } | ForEach-Object { $_.FullName })
+$settingsFile = Join-Path $Root '.claude/settings.json'
+if (Test-Path $settingsFile) {
+    try {
+        foreach ($cmd in @(Get-Commands ([System.IO.File]::ReadAllText($settingsFile, $u8) | ConvertFrom-Json))) {
+            foreach ($tok in @(Get-Tokens $cmd)) {
+                if ($tok -notmatch '\.ps1$' -or -not $anchorRx.IsMatch($tok)) { continue }
+                $p = $anchorRx.Replace($tok, { param($m) $Root + '/' })
+                if (Test-Path -LiteralPath $p -PathType Leaf) { $readers += (Resolve-Path -LiteralPath $p).Path }
+            }
+        }
+    } catch { }   # kaputtes JSON meldet (A)
+}
+foreach ($file in @($readers | Sort-Object -Unique)) {
+    $relR = $file.Substring($Root.Length + 1).Replace('\', '/')
+    $n = 0
+    foreach ($line in [System.IO.File]::ReadAllLines($file, $u8)) {
+        $n++
+        $code = $line -replace '(^|\s)#.*$', ''
+        if ($code -notmatch 'Console\]::In\.' -or $code -match '^\s*\$null\s*=\s*\[Console\]::In\.ReadToEnd\(\)\s*$') { continue }
+        Fail "${relR}:${n}: liest stdin in der Codepage der Konsole (unter Git-Bash 850: Umlaute kommen verstuemmelt an) -> [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new(`$false)).ReadToEnd()"
     }
 }
 

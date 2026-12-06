@@ -6,6 +6,8 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $hook = Join-Path $PSScriptRoot 'lead_handover_guard.ps1'
+. (Join-Path $PSScriptRoot '..\lib\native_process.ps1')   # Invoke-NativeStdinBytes
+. (Join-Path $PSScriptRoot '..\lib\hook_runner.ps1')      # Invoke-InOemConsole
 $fails = 0
 # Die Faelle zu den uebrigen Sperren nennen ein Modell, damit die Modell-Sperre ihr Urteil nicht verdeckt.
 function ConvertTo-Event([hashtable]$ToolInput, [switch]$NoModel) {
@@ -33,6 +35,14 @@ Check 'Fragen ueber die Leitung bleiben frei' @{ prompt = 'Fragen an den Owner g
 Check 'Pfad leitung-stand.md bleibt frei' @{ prompt = 'Lies .claude/plans/leitung-stand.md'; title = 'Prozess-Session' } $false
 Check 'Skill /leitung-Abschnitt als Verweis bleibt frei' @{ prompt = 'Skill `/unter-session`, Fragen ueber die Leitung (Skill leitung Abschnitt 2).'; title = 'S7 Test' } $false
 Check 'leere Eingabe: still' @{ } $false
+
+# Der echte Weg: UTF-8-Bytes auf stdin, Konsole in der OEM-Codepage. Roh gelesen kaeme der Umlaut verstuemmelt an, die Sperre liesse durch.
+$viaStdin = Invoke-InOemConsole {
+    Invoke-NativeStdinBytes -FilePath pwsh -ArgumentList @('-NoProfile', '-File', $hook, '-LeadId', 'local_1ead', '-SelfId', 'local_unter') `
+        -InputText (ConvertTo-Event @{ prompt = "Uebernimm die Leitung f$([char]0x00FC)r Sprint S7."; title = 'x' }) -CaptureOutput
+}
+if (($viaStdin.Output -join "`n") -match 'LEITUNGS-UEBERGABE-SPERRE') { Write-Host '  PASS Umlaut ueber stdin: Uebergabe-Sperre greift' -ForegroundColor Green }
+else { Write-Host "  FAIL Umlaut ueber stdin: Uebergabe-Sperre greift ($($viaStdin.Output -join ' '))" -ForegroundColor Red; $fails++ }
 
 Write-Host 'Kein Start mit eigenem Brief ohne Modell:'
 $msg = 'MODELL-SPERRE.*Sonnet ist Standard.*Opus nur'

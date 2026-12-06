@@ -18,7 +18,7 @@ function Block-PlanExit([string]$Reason) {
   Write-Output $out
   exit 0
 }
-$raw = [Console]::In.ReadToEnd()
+$raw = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false)).ReadToEnd()
 try { $j = $raw | ConvertFrom-Json } catch { exit 0 }
 $plan = ''
 if ($j.tool_input -and $j.tool_input.plan) { $plan = [string]$j.tool_input.plan }

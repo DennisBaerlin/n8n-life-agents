@@ -61,7 +61,8 @@ END;
 $$;
 
 -- finance.fn_plan_section_list(p_keys) -- Anzeigenamen der Plan-Sektionen als ein Text-Baustein: Name (finance.plan_section.<key>)
---   oder verschachtelt finance.advisor.list_join {a: erster Name, b: Rest}; gerendert in der Sprache des Empfaengers. NULL bei leerer Liste.
+--   oder verschachtelt finance.advisor.list_join {a: erster Name, b: Rest}, das letzte Paar ueber core.list.pair (A, B und C);
+--   gerendert in der Sprache des Empfaengers. NULL bei leerer Liste.
 CREATE OR REPLACE FUNCTION finance.fn_plan_section_list(p_keys text[])
 RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $$
 DECLARE
@@ -73,7 +74,7 @@ BEGIN
     END IF;
     v_out := core.fn_ui_tpl('finance.plan_section.' || p_keys[cardinality(p_keys)]);
     FOR i IN REVERSE cardinality(p_keys) - 1 .. 1 LOOP
-        v_out := core.fn_ui_tpl('finance.advisor.list_join',
+        v_out := core.fn_ui_tpl(CASE WHEN i = cardinality(p_keys) - 1 THEN 'core.list.pair' ELSE 'finance.advisor.list_join' END,
                      jsonb_build_object('a', core.fn_ui_tpl('finance.plan_section.' || p_keys[i]), 'b', v_out));
     END LOOP;
     RETURN v_out;

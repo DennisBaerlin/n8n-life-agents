@@ -1560,7 +1560,7 @@
   "finance.dialog.price_gap_stale_manual": "📉 {date}에 직접 입력하신 {name}의 시세가 이제 {days}일 지났어요. 아직 맞나요? 그렇다면 하실 일은 없고, 아니면 새 시세를 보내 주세요.",
   "finance.hitl.line.account_fee": "수수료: {amount} {rhythm}, 첫 출금 {date}, 출금 계좌 {account}",
   "finance.hitl.line.close_fee_ends": "계좌와 함께 수수료 ‘{name}’도 {date}에 끝나요.",
-  "finance.hitl.line.fx_manual": "직접 입력한 환율: 1유로 = {rate} {currency} ({date} 기준). {currency}로 된 모든 항목에 적용돼요.",
+  "finance.hitl.line.fx_manual": "직접 입력한 환율: 1유로 = {rate} {currency} ({date} 기준). {currency}로 된 모든 금액에 적용돼요.",
   "finance.hitl.line.price_manual": "직접 입력한 시세: 1좌당 {price} ({date} 기준).",
   "finance.note.manual_rate_far_up": "{name}에 입력하신 시세가 {date}의 마지막 시세보다 {pct}% 높아요. 숫자가 맞나요? 그렇다면 ‘변경하기’를 눌러 저장하고, 아니면 맞는 시세를 보내 주세요.",
   "finance.note.manual_rate_far_down": "{name}에 입력하신 시세가 {date}의 마지막 시세보다 {pct}% 낮아요. 숫자가 맞나요? 그렇다면 ‘변경하기’를 눌러 저장하고, 아니면 맞는 시세를 보내 주세요."

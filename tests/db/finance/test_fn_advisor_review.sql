@@ -1466,7 +1466,15 @@ BEGIN
   r := finance.fn_advisor_review('finance');
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') x WHERE x->>'metric_key' = 'plan_gaps') THEN
     RAISE EXCEPTION 'FAIL [PG3 kein Plan]'; END IF;
-  RAISE NOTICE 'PASS [PG: Luecken-Latches, Entwurf nicht doppelt, nur Notreserve ohne Knopf, ohne Plan still]';
+  -- PG5 Aufzaehlung: letztes Paar ueber core.list.pair (A, B und C), davor finance.advisor.list_join
+  a := finance.fn_plan_section_list(ARRAY['household_basics', 'risk_profile']);
+  IF a->>'value' <> 'core.list.pair' OR a->'params'->'b'->>'value' <> 'finance.plan_section.risk_profile' THEN
+    RAISE EXCEPTION 'FAIL [PG5 zwei]: %', a; END IF;
+  a := finance.fn_plan_section_list(ARRAY['household_basics', 'risk_profile', 'debts_loans']);
+  IF a->>'value' <> 'finance.advisor.list_join' OR a->'params'->'b'->>'value' <> 'core.list.pair'
+     OR a->'params'->'b'->'params'->'b'->>'value' <> 'finance.plan_section.debts_loans' THEN
+    RAISE EXCEPTION 'FAIL [PG5 drei]: %', a; END IF;
+  RAISE NOTICE 'PASS [PG: Luecken-Latches, Entwurf nicht doppelt, nur Notreserve ohne Knopf, ohne Plan still, Aufzaehlung mit und]';
 END $$;
 ROLLBACK TO SAVEPOINT sav_plan_gaps;
 

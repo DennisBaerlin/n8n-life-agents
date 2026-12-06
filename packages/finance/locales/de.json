@@ -1560,7 +1560,7 @@
   "finance.dialog.price_gap_stale_manual": "📉 Der Kurs für {name}, den du am {date} von Hand eingetragen hast, ist jetzt {days} Tage alt. Stimmt er noch? Dann musst du nichts tun, sonst schreib mir einfach den neuen.",
   "finance.hitl.line.account_fee": "Gebühr: {amount} {rhythm}, erstmals am {date}, abgebucht von {account}",
   "finance.hitl.line.close_fee_ends": "Mit dem Konto endet auch die Gebühr „{name}“ am {date}.",
-  "finance.hitl.line.fx_manual": "Wechselkurs von Hand: 1 Euro = {rate} {currency} (Stand {date}). Gilt für alles in {currency}.",
+  "finance.hitl.line.fx_manual": "Wechselkurs von Hand: 1 Euro = {rate} {currency} (Stand {date}). Gilt für alle Beträge in {currency}.",
   "finance.hitl.line.price_manual": "Kurs von Hand: {price} je Anteil (Stand {date}).",
   "finance.note.manual_rate_far_up": "Dein Kurs für {name} liegt {pct} % über dem letzten Kurs vom {date}. Stimmt die Zahl? Dann tippe auf „Ändern“, damit ich ihn übernehme, sonst schreib mir den richtigen.",
   "finance.note.manual_rate_far_down": "Dein Kurs für {name} liegt {pct} % unter dem letzten Kurs vom {date}. Stimmt die Zahl? Dann tippe auf „Ändern“, damit ich ihn übernehme, sonst schreib mir den richtigen."

@@ -1518,6 +1518,14 @@ repos:
         pass_filenames: false
         files: ^scripts/dev/lage(_test)?\.ps1$
 
+      - id: commit-checked-test
+        priority: 10
+        name: commit_checked_test (commit helper for background chains - git log -1 against the expected title, rejected commit = exit 1; throwaway repo; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/commit_checked_test.ps1
+        pass_filenames: false
+        files: ^scripts/dev/commit_checked(_test)?\.ps1$
+
       - id: new-brief-test
         priority: 10
         name: new_brief_test (standard part of a sub-session brief - base commit, lead id, free container names and ports, pointer to /unter-session; read-only; no Docker)

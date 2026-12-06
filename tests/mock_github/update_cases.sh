@@ -22,8 +22,8 @@ pass() { printf 'PASS %s\n' "$1"; }
 fail() { printf 'FAIL %s: %s\n' "$1" "$2"; fails=$((fails + 1)); }
 
 DB="$(grep -E '^DB_POSTGRESDB_DATABASE=' /etc/n8n/n8n.env | tail -n1 | cut -d= -f2)"; DB="${DB:-n8n}"
-# Datenbank ueber lib/runtime.sh (docker exec auf den Postgres-Container). Der Treiber pausiert die Tick-Schleife des master (die CLI
-# liegt dann unter /usr/local/sbin): der Minuten-Runner uebernaehme sonst einen Test-Auftrag gegen den echten GitHub ("superseded")
+# Datenbank ueber lib/runtime.sh (docker exec auf den Postgres-Container). Der Treiber pausiert die Tick-Schleife des master (Pause-Merker,
+# update_runner.sh): der Minuten-Runner uebernaehme sonst einen Test-Auftrag gegen den echten GitHub ("superseded")
 # oder hielte die Update-Sperre und kippte Folgefaelle.
 # shellcheck source=/dev/null
 . "$LIB/provisioning/lib/runtime.sh"

@@ -1320,6 +1320,12 @@ eq K.erster-tick-alles 'run check cli backup auto --scheduled' "$(tr '\n' ' ' < 
 : > "$W/tick.log"; ( BACKUP_AUTO_AT=0000 update_tick )
 eq K.einmal-am-tag 'run' "$(tr '\n' ' ' < "$W/tick.log" | sed 's/ $//')"
 case "$(read_env_value "$UPDATE_TICK_STATE" LAST_TICK)" in ''|*[!0-9]*) fail K.lebenszeichen "LAST_TICK fehlt" ;; *) pass K.lebenszeichen ;; esac
+# Pause-Merker (Suspend-TestStackTick): liegt er da, tut `update --tick` nichts (kein Schritt, kein Lebenszeichen); ohne ihn laeuft der Tick.
+( UPDATE_TICK_PAUSE_FILE="$W/tick.pause"; : > "$UPDATE_TICK_PAUSE_FILE"; unset LA_TICK_INNER
+  : > "$W/tick.log"; rm -f "$UPDATE_TICK_STATE"; update_cli --tick
+  printf '%s|%s' "$(cat "$W/tick.log")" "$(read_env_value "$UPDATE_TICK_STATE" LAST_TICK 2>/dev/null)" > "$W/pause.res"
+  rm -f "$UPDATE_TICK_PAUSE_FILE"; update_cli --tick; printf '|%s' "$(cat "$W/tick.log")" >> "$W/pause.res" )
+eq K.pause-merker-haelt-tick-an '||cli update --tick' "$(tr '\n' ' ' < "$W/pause.res" | sed 's/ $//')"
 # Vertragsaenderung: der Check laeuft im Intervall (UPDATE_CHECK_EVERY_S), nicht mehr ab einer Uhrzeit. BACKUP_AUTO_AT=2400
 # bleibt gesetzt -> deckt weiter "Sicherung nicht vor der Uhrzeit" ab.
 rm -f "$UPDATE_TICK_STATE"; : > "$W/tick.log"; env_upsert "$UPDATE_TICK_STATE" LAST_CHECK "$(date -u +%s)"

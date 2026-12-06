@@ -144,6 +144,15 @@ BEGIN
        IS DISTINCT FROM '__t_sd_never__,__t_sd_pdf_q2__,__t_sd_pdf_sep__,__t_sd_profile_qtr__,__t_sd_opened__,__t_sd_short__' THEN
         RAISE EXCEPTION 'FAIL [SD6 Reihenfolge]: %', v_r->'accounts';
     END IF;
-    RAISE NOTICE 'PASS [SD1-SD6 eine Regel Auszug faellig]';
+    -- SD7 eigener Bank-Takt: Quartal und Zyklus ab dem 15. ja, Monatsauszug, Profil-Konto und nie bestaetigt nein
+    IF (pg_temp.sd_entry(N3, '__t_sd_pdf_q2__')->>'own_cycle')::boolean IS DISTINCT FROM true
+       OR (pg_temp.sd_entry(DATE '2030-12-03', '__t_sd_pdf_cycle__')->>'own_cycle')::boolean IS DISTINCT FROM true
+       OR (pg_temp.sd_entry(N3, '__t_sd_pdf_sep__')->>'own_cycle')::boolean IS DISTINCT FROM false
+       OR (pg_temp.sd_entry(N3, '__t_sd_profile_qtr__')->>'own_cycle')::boolean IS DISTINCT FROM false
+       OR (pg_temp.sd_entry(N3, '__t_sd_never__')->>'own_cycle')::boolean IS DISTINCT FROM false THEN
+        RAISE EXCEPTION 'FAIL [SD7 own_cycle]: % / % / %', pg_temp.sd_entry(N3, '__t_sd_pdf_q2__'),
+            pg_temp.sd_entry(N3, '__t_sd_pdf_sep__'), pg_temp.sd_entry(N3, '__t_sd_profile_qtr__');
+    END IF;
+    RAISE NOTICE 'PASS [SD1-SD7 eine Regel Auszug faellig]';
 END $$;
 ROLLBACK;

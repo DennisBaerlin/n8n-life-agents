@@ -31,6 +31,7 @@ Einfache Worte, je Bildschirm, konkrete erfundene Werte:
 - Frühere Beschlüsse nicht still kippen. Stelle vorher fest, ob `docs/reference/ui.md` eine Regel dazu hat.
 - **Bot-Texte:** je Nachricht „wann kommt das“ (ungefragt?), „wer sieht es“, Text vorher/nachher; erster Satz nach Regel 22 in `docs/reference/ui.md`.
 - Tabelle und Text reichen dem Owner nicht zur Entscheidung: Lege jede sichtbare Änderung als Vergleich vor, links die bisherige Darstellung, rechts die neue, jede Abweichung markiert, nie in Farben der Oberfläche. Mini-App: `.\scripts\dev\build_ui_compare.ps1 -Name <kurzname> -Patch .local\ui_review\<kurzname>\patch.js` (der Patch simuliert den Vorschlag auf erfundenen Daten, ohne die App-Fläche zu ändern), dann `preview_start` mit `ui-compare`. Wizard, Mac-App und Doku-Seite: bis es dort ein Werkzeug gibt, dieselbe Form von Hand. Frag erst danach nach dem Ja.
+- **Jede Vorlage, auch auf Wunsch:** Bilder (Bild-Karten nie als Text, Wahl A/B/C per `mark_variant.ps1`), §5, PNGs per `SendUserFile`, Empfehlung.
 - **Zustands-Matrix vor jeder Vorlage** von Texten, Knöpfen, Vorschlägen oder Beispielsätzen: jede Zeile gegen jeden Zustand prüfen, in dem ein Nutzer sie sehen kann, nicht nur den Glücksfall. Achsen: Rolle (Owner, Erwachsener, Kind, unbekannt), Einrichtungsstand (Haushalt offen, Bereiche offen oder übersprungen), leere Daten, Paket nicht installiert oder inaktiv, Privat- oder Gruppenchat, Wiederholung (derselbe Vorschlag jeden Tag, alter Knopf später angetippt). Die Matrix steht in der Vorlage, Stolpersteine mit Lösung. **Belegen, nicht annehmen:** Ein Zustand zählt erst, wenn er im Code belegt ist (der Bot läuft zum Beispiel nur im Privatchat: `Private chat?` am Orchestrator-Eingang); eine erfundene Achse streichen. Danach prüft Agent `plan-reviewer` die Matrix (Pfad der Vorlage mit Achsenliste). Abnahme-Fälle decken auch die Nicht-Glücksfälle ab.
 - Warte auf ein klares Ja. Fragen laufen über die Leitung (`/coordinate` §5), außer der Owner schreibt in dieser Session.
 
@@ -62,11 +63,13 @@ Ist der Owner am Rechner, prüfst du im Browser-Bereich (`preview_start`, Handyb
 - [ ] Texte gegengelesen (`get_page_text`), Aussagen gegen die Quelle.
 - [ ] `.\scripts\ui_token_lint.ps1` grün. Die Liste darf nur schrumpfen.
 
-## 5. Prüf-Agent (Mini-App, Wizard, Bot-Texte)
+## 5. Prüf-Agent (vor jeder Vorlage)
 
-Vor der ersten Vorschau einmal, danach nur, wenn sich die Struktur ändert: Agent `ui-review` mit dem Ordner `.local/ui_review/<kurzname>/nachher/` und einem Satz, was sich geändert hat.
+Vor jeder Vorlage: Agent `ui-review` mit dem Ordner der Bilder und einem Satz, was sich geändert hat.
 
-Der Agent liest mit frischem Blick und meldet nur. Jede Meldung beheben oder in einem Satz begründen, warum nicht; das Ergebnis mit in die Vorschau-Nachricht. Gilt auch für Beispiel-Texte (Regeln, Vorlagen).
+Der Agent liest mit frischem Blick und meldet nur. Jede Meldung beheben, in einem Satz begründen oder als Wahl mit Empfehlung vorlegen; das Ergebnis mit in die Vorschau-Nachricht. Gilt auch für Beispiel-Texte (Regeln, Vorlagen).
+
+**Vorschau-Stempel:** wie unten, auch `→ Wahl: <Empfehlung>`; `.\scripts\preview_review_stamp.ps1 -Dir <ordner>`.
 
 **Laien-Stempel (Pflicht bei Änderung an `locales/*.json` oder Karten-Vorlagen):** Ausgabe nach `bericht.md`, je Meldung `→ behoben` oder `→ begründet: <Grund>`. Nach Korrekturen Commit, Vorschau neu, Agent erneut, dann `.\scripts\ui_text_review_stamp.ps1 -Dir .local\ui_review\<kurzname>\nachher` (eigener Aufruf vor dem Push, Regeln im Kopf).
 

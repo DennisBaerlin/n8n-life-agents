@@ -111,7 +111,7 @@ Format im Start-Node (`executeWorkflowTrigger`):
 
 ## Scheduled Workflows — Beispiel `cron_reconcile_accounts`
 
-Monats-Check-Erinnerung (3. und 17., `schedule.reconcile_accounts`): welches Konto fällig ist, entscheidet allein `finance.fn_statements_due()` (Regel im fn-Kopf, Test `test_fn_statements_due.sql`); dieselbe fn liest der Bot, wenn jemand fragt, welcher Auszug fehlt. Gedruckte Auszüge folgen dem Takt ihrer Bank, Datei-Exporte müssen den Monat bis zum Stichtag abdecken (ihr Zeitraum endet am Importtag − 1 und sagt nichts über einen Takt). Keine Schwelle in der Config. Der Text (Konten, Stichtag, Schritt-für-Schritt-Anleitung) kommt aus dem Katalog in Owner-Sprache; die Antwort ist ein PDF an den Bot → `tool_reconcile_bank_statement`.
+Monats-Check-Erinnerung (3. und 17., `schedule.reconcile_accounts`): welches Konto fällig ist, entscheidet allein `finance.fn_statements_due()` (Regel im fn-Kopf, Test `test_fn_statements_due.sql`); dieselbe fn liest der Bot, wenn jemand fragt, welcher Auszug fehlt. Gedruckte Auszüge folgen dem Takt ihrer Bank, Datei-Exporte müssen den Monat bis zum Stichtag abdecken (ihr Zeitraum endet am Importtag − 1 und sagt nichts über einen Takt). Keine Schwelle in der Config. Den Inhalt baut `finance.fn_docs_due_message` als Struktur (gemeinsam mit dem Renten-Check, Helfer `docs_due_reminder.ps1`): der Cron malt daraus die Bild-Karte (Ersatz: die Text-Fassung mit Konten, Stichtag und Schritt-für-Schritt-Anleitung), der Knopf „Als Text zeigen“ (`docs:text:<kind>`, `finance.fn_handle_docs_text_cb`) schickt dieselbe Text-Fassung frisch. Die Antwort ist ein PDF an den Bot → `tool_reconcile_bank_statement`.
 
 ## Tool-Bau — Mechanik
 

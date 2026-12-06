@@ -6,6 +6,8 @@
 #   Memory sprint-*-end-handover*.md (Schritt 8)                   -> verlangt Schritt 1-7
 #   Uebergabe: Titel ohne [Leitung], set_pinned false, clear_session/archive_session auf sich, register_sub_session.ps1 -Handover,
 #   Schreibweg auf .claude/lead_session.txt                       -> verlangt Schritt 1-8
+#   Schreibweg auf die Stand-Datei leitung-stand.md, der die Zeile "Sprint:" wechselt -> nur frischer Stand nach archiviertem Vorgaenger
+#   (ein Sprint zur Zeit, Logik und Meldung: scripts/lib/sprint_end_order.ps1)
 # Wer ist die Leitung: CLAUDE_CODE_HOST_SESSION_ID = Zeile 1 von .claude/lead_session.txt im Haupt-Checkout (-Clear loescht sie nicht,
 # nur -Handover). Jede andere Session: kein Output. Fuer die Leitung fail-closed: eine kaputte Quelle (nicht lesbar) sperrt, es sei denn,
 # der Owner hat sie per owner_vermerk.ps1 -Art sprintende entschuldigt. Kein Schalter. Logik: scripts/lib/sprint_end.ps1.
@@ -21,8 +23,13 @@ $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 # Erst die reine Erkennung (billig, laeuft bei jedem Shell- und Datei-Aufruf jeder Session); Quellen-Bibliotheken und Leitungs-Abgleich nur nach einem Treffer.
 . (Join-Path $repo 'scripts\lib\sprint_end.ps1')
 $action = Get-SprintEndHandoverAction ([string]$j.tool_name) $j.tool_input $self
-if (-not $action) { exit 0 }
-. (Join-Path $repo 'scripts\lib\sprint_end_data.ps1')
+# Ein Sprint zur Zeit: jeder Schreibweg auf die Stand-Datei laeuft zusaetzlich durch die Pruefung der Zeile "Sprint:" (unten).
+$tn = [string]$j.tool_name
+$standHit = if ($tn -in @('Edit', 'Write')) { ([string]$j.tool_input.file_path) -match '(?i)leitung-stand\.md$' }
+elseif ($tn -in @('Bash', 'PowerShell')) { ([string]$j.tool_input.command) -match '(?i)leitung-stand\.md' } else { $false }
+if (-not $action -and -not $standHit) { exit 0 }
+# Get-OwnerMainRoot; die Quellen-Bibliothek (sprint_end_data.ps1, laedt Docker-, Live- und Pin-Helfer) erst fuer eine Uebergabe-Handlung.
+. (Join-Path $repo 'scripts\lib\owner_vermerk.ps1')
 if (-not $MainRoot) { $MainRoot = Get-OwnerMainRoot $PSScriptRoot }
 if (-not $MainRoot) { exit 0 }
 if (-not $LeadId) {
@@ -38,12 +45,35 @@ function Write-Deny([string]$Reason) {
     exit 0
 }
 
+$check = "& '" + (Join-Path $MainRoot 'scripts\dev\sprint_end_check.ps1') + "'"
+if ($standHit) {
+    try {
+        . (Join-Path $repo 'scripts\lib\sprint_end_order.ps1')
+        $orderBlock = ''
+        if ($tn -in @('Bash', 'PowerShell')) {
+            $orderBlock = Get-SprintOrderShellBlock ([string]$j.tool_input.command) (Read-SprintOrderText (Join-Path $MainRoot '.claude\plans\leitung-stand.md'))
+        } elseif (Test-SprintOrderStandPath ([string]$j.tool_input.file_path)) {
+            $cur = Read-SprintOrderText ([string]$j.tool_input.file_path)
+            $new = Get-SprintOrderEditResult $tn $j.tool_input $cur
+            if ($null -ne $new) {
+                $vorg = @((ConvertFrom-SprintEndStand $new).Vorgaenger)
+                $archPath = if ($vorg.Count) { if ([System.IO.Path]::IsPathRooted($vorg[0])) { $vorg[0] } else { Join-Path $MainRoot $vorg[0] } } else { $null }
+                $orderBlock = Get-SprintOrderStandBlock $cur $new (Read-SprintOrderText $archPath) $check
+            }
+        }
+    } catch {
+        Write-Deny ("EIN-SPRINT-SPERRE: Schreibweg auf den Stand - die Pruefung der Zeile 'Sprint:' ist nicht lesbar ($($_.Exception.Message)). Nicht umgehen; der Leitung bzw. dem Owner melden.")
+    }
+    if ($orderBlock) { Write-Deny $orderBlock }
+}
+if (-not $action) { exit 0 }
+. (Join-Path $repo 'scripts\lib\sprint_end_data.ps1')
+
 $what = switch ($action) {
     'archiv' { 'Stand und Tagebuch archivieren (Schritt 7)' }
     'memory' { 'Uebergabe-Memory schreiben (Schritt 8)' }
     default { 'Uebergabe (Leitung abmelden, Titel, Sitzung leeren)' }
 }
-$check = "& '" + (Join-Path $MainRoot 'scripts\dev\sprint_end_check.ps1') + "'"
 try {
     $data = if ($DataScript) { & $DataScript } else { Get-SprintEndData $MainRoot $LeadId $self $null $null $true }
     $block = Get-SprintEndBlock (Invoke-SprintEnd $data) $action

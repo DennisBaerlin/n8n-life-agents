@@ -1315,6 +1315,21 @@ BEGIN
     RESET ROLE;
     RAISE EXCEPTION 'FAIL [finance_ro -> core.fn_resolve_person]: Fenster bricht unter finance_ro -- %', SQLERRM;
   END;
+  -- Inhalt der Bild-Erinnerungen (cron_reconcile_accounts, cron_remind_pension_statement) unter finance_ro, samt Text-Verweisen
+  -- und Datum (core.fn_ui_tpl, core.fn_ui_date)
+  BEGIN
+    SET LOCAL ROLE finance_ro;
+    IF (finance.fn_docs_due_message('{"kind":"statements"}'::jsonb)->>'ok')::boolean IS DISTINCT FROM true
+       OR (finance.fn_docs_due_message('{"kind":"pensions"}'::jsonb)->>'ok')::boolean IS DISTINCT FROM true THEN
+      RESET ROLE; RAISE EXCEPTION 'FAIL [finance_ro -> fn_docs_due_message]: ok fehlt';
+    END IF;
+    RESET ROLE;
+  EXCEPTION WHEN OTHERS THEN
+    RESET ROLE;
+    IF SQLERRM LIKE 'FAIL %' THEN RAISE; END IF;
+    RAISE EXCEPTION 'FAIL [finance_ro -> fn_docs_due_message]: bricht unter finance_ro -- %', SQLERRM;
+  END;
+  RAISE NOTICE 'PASS [finance_ro -> finance.fn_docs_due_message (Monats-Check und Renten-Check)]';
   RAISE NOTICE 'PASS [finance_rw/finance_ro -> core.fn_resolve_person (DEFINER-Fenster aufrufbar, D10)]';
 
   -- ===== (4g1) Ersteinrichtung aus Export-Datei unter den Tool-Rollen =====

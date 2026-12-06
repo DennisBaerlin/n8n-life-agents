@@ -291,7 +291,9 @@ try {
     [System.IO.File]::WriteAllText($standFile, "Sprint: S7`nSprint-Start: 2026-12-01 22:21`n", [System.Text.UTF8Encoding]::new($false))
     $line = Get-SprintEndNoticeLine $sandbox $standFile
     Assert-That 'Meldung: Tag neuer als Sprint-Start -> "Sprint-Ende fällig" mit Befehl' ($line -like 'Sprint-Ende fällig*v0.53.0*sprint_end_check.ps1*') "($line)"
-    [System.IO.File]::WriteAllText($standFile, "Sprint: S8`nSprint-Start: 2026-12-05 10:00`n", [System.Text.UTF8Encoding]::new($false))
+    # Sprint-Start relativ zur Uhr: Der Sandbox-Tag entsteht jetzt, ein fester Termin wuerde mit der Zeit aelter als der Tag.
+    $futureStart = (Get-Date).AddDays(1).ToString('yyyy-MM-dd HH:mm')
+    [System.IO.File]::WriteAllText($standFile, "Sprint: S8`nSprint-Start: $futureStart`n", [System.Text.UTF8Encoding]::new($false))
     Assert-That 'Meldung: Stand neuer als der Tag -> leer' ((Get-SprintEndNoticeLine $sandbox $standFile) -eq '')
     $b = Get-SprintEndBase $sandbox $standFile $null
     Assert-That 'Basis ohne Vorgaenger-Zeile: kein Archiv, keine Archivzeit' (-not $b.ArchStandText -and -not $b.ArchiveTime)

@@ -11,13 +11,15 @@
 #   * taps           — Bestaetigungs-Fragen: Tipp simulieren (Invoke-HitlResume), Folge-Frage/Ergebnis-Zeile pruefen.
 #   * expect_sql     — nach dem Lauf: [{sql, expect}], die erste Ergebniszeile muss genau expect sein (z. B. was gemerkt wurde).
 #   * tg_fail        — Bot-API-Methode, die waehrend des Falls scheitert (Mock-Schalter /__fail); der Versuch steht trotzdem im Log.
+#   * tg_fail_code   — HTTP-Status dieses Scheiterns (Standard 400 = sicher abgelehnt; 504 = Ausgang unklar).
 #   * pause_timers   — true: waehrend des Falls ruhen die Zeitgeber (Verbund: die Tick-Schleife), die sonst seed_sql ueberschreiben.
 #   * harness / harness_body / harness_actor — statt des Crons einen Test-Eingang (Webhook) ausloesen; actor = wer den Schritt ausloest.
 #   * mock_llm_scenario — Mock-LLM-Szenario nur fuer diesen Fall.
 #   * card_renderer  — 'on'/'off': Bild-Maler fuer diesen Fall an bzw. aus (Set-TestCardRenderer), danach wieder an
 #                      (Normalzustand des Verbunds). Ohne Angabe bleibt er, wie er ist.
 #   * expect_photos  — {count, texts, data?}: so viele geschuetzte PNG-Fotos (protect_content) und so viele Text-Sends; data = die
-#                      Knopf-Daten jedes Fotos der Reihe nach als Anfang (z. B. 'loan:text:'). Unterschrift und Knopf-Texte
+#                      Knopf-Daten jedes Fotos der Reihe nach als Anfang (z. B. 'loan:text:'); photo_data statt data = je Foto
+#                      eine eigene Liste ([] = Foto ohne Knopf, bei Folgen mit Knoepfen nur am letzten). Unterschrift und Knopf-Texte
 #                      pruefen expect_keys/expect_buttons wie bei Text.
 # Paket-neutral: Faelle aus tests/agent/<pkg>/cron_text_cases.json (kind cron_text). Je Fall nacheinander: reset_sql ->
 # seed_sql -> ggf. cron_enable an -> Cron sofort starten (Start-TestCron: Test-Eingang core.cron_run.test_harness ->
@@ -205,7 +207,7 @@ try {
             # im Fall-Schutz: ein Fall ohne gueltigen Empfaenger wird als dieser Fall rot, statt die Suite still abzubrechen
             if (-not $chat) { throw "$($c.id): unbekannter recipient '$($c.recipient)'" }
             if ($c.pause_timers) { Suspend-TestTimers -Container $Container }
-            if ($c.tg_fail) { Invoke-ContainerQuiet "curl -s 'http://127.0.0.1:$mockPort/__fail?method=$($c.tg_fail)'" }
+            if ($c.tg_fail) { Invoke-ContainerQuiet "curl -s 'http://127.0.0.1:$mockPort/__fail?method=$($c.tg_fail)$(if ($c.tg_fail_code) { "&code=$([int]$c.tg_fail_code)" })'" }
             Set-OwnerLanguage -Container $Container -Code $lang
             Invoke-Sql 'DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;' | Out-Null   # jeder Fall mit freiem Tagesbudget
             foreach ($s in (Resolve-Sql $c.reset_sql)) { Invoke-Sql $s | Out-Null }
@@ -259,13 +261,16 @@ try {
                 $tx = @($sends | Where-Object { $_.method -ne 'sendPhoto' })
                 if ($ph.Count -ne [int]$c.expect_photos.count) { $errs += "Fotos: $($ph.Count), erwartet $($c.expect_photos.count)" }
                 if ($tx.Count -ne [int]$c.expect_photos.texts) { $errs += "Text-Sends: $($tx.Count), erwartet $($c.expect_photos.texts)" }
-                foreach ($x in $ph) {
+                for ($pi = 0; $pi -lt $ph.Count; $pi++) {
+                    $x = $ph[$pi]
                     if ("$($x.body.protect_content)" -ne 'true' -or $x.body.doc_png -ne $true) { $errs += "Foto ungeschuetzt oder kein PNG (protect_content=$($x.body.protect_content))" }
-                    if ($null -ne $c.expect_photos.data) {
-                        $got = @($x.body.reply_markup.inline_keyboard | ForEach-Object { @($_) } | ForEach-Object { "$($_.callback_data)" })
-                        $want = @($c.expect_photos.data)
+                    $per = $null -ne $c.expect_photos.photo_data
+                    if ($per -or $null -ne $c.expect_photos.data) {
+                        # Foto ohne Knoepfe: inline_keyboard ist $null, und die Pipe liefe einmal mit $null (ein leerer Knopf)
+                        $got = @(@($x.body.reply_markup.inline_keyboard) | Where-Object { $null -ne $_ } | ForEach-Object { @($_) } | ForEach-Object { "$($_.callback_data)" })
+                        $want = if ($per) { @($c.expect_photos.photo_data[$pi] | Where-Object { $null -ne $_ }) } else { @($c.expect_photos.data) }
                         $bad = ($got.Count -ne $want.Count) -or (@(0..([math]::Max(0, $want.Count - 1)) | Where-Object { $want.Count -and -not $got[$_].StartsWith([string]$want[$_]) }).Count -gt 0)
-                        if ($bad) { $errs += "Foto-Knopfdaten '$($got -join ',')' (erwartet Anfaenge '$($want -join ',')')" }
+                        if ($bad) { $errs += "Foto $($pi + 1): Knopfdaten '$($got -join ',')' (erwartet Anfaenge '$($want -join ',')')" }
                     }
                 }
             }

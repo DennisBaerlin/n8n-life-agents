@@ -416,7 +416,9 @@ BEGIN
        OR v_rp.schedule_day_of_month IS DISTINCT FROM 1::smallint OR v_rp.target_account_id IS NOT NULL
        OR extract(day FROM v_rp.first_payment_date) IS DISTINCT FROM 1::numeric OR v_rp.first_payment_date < core.fn_today()
        OR (v_r->>'fee_first_date')::date IS DISTINCT FROM v_rp.first_payment_date
-       OR (v_r->>'fee_account_id')::int IS DISTINCT FROM v_a OR (v_r->>'fee_amount')::numeric IS DISTINCT FROM 4.90 THEN
+       OR (v_r->>'fee_account_id')::int IS DISTINCT FROM v_a OR (v_r->>'fee_amount')::numeric IS DISTINCT FROM 4.90
+       OR v_rp.name IS DISTINCT FROM core.fn_ui_text('finance.recurring_name.account_fee', agent.fn_person_lang(NULL)->>'lang',
+                                                     jsonb_build_object('name', '__test_fee_giro__')) THEN
       RAISE EXCEPTION 'FAIL fn_create_account [14a Gebuehr-Zeile]: rp=% r=%', to_jsonb(v_rp), v_r; END IF;
     -- Kartenzeile der Gebuehr aus dem Probelauf: Betrag, Rhythmus als Text-Baustein, erster Tag, abbuchendes Konto
     IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_r->'card_lines') l
@@ -457,6 +459,10 @@ BEGIN
     v_r := finance.fn_create_account(jsonb_build_object('name', '__test_fee_rest__', 'account_type', 'cash', 'fee_unit', 'month', 'fee_day_of_month', 1));
     IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR EXISTS (SELECT 1 FROM finance.accounts WHERE name = '__test_fee_rest__') THEN
       RAISE EXCEPTION 'FAIL fn_create_account [14f Gebuehr-Rhythmus ohne Betrag]: %', v_r; END IF;
+    -- 14i Gebuehr auf einem Kreditkonto: korrigierbare Ablehnung statt RAISE (kein Owner-Alarm), nichts geschrieben
+    v_r := finance.fn_create_account(jsonb_build_object('name', '__test_fee_loan__', 'account_type', 'loan', 'fee_amount', 2, 'fee_unit', 'month', 'fee_day_of_month', 1));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR EXISTS (SELECT 1 FROM finance.accounts WHERE name = '__test_fee_loan__') THEN
+      RAISE EXCEPTION 'FAIL fn_create_account [14i Gebuehr auf Kreditkonto]: %', v_r; END IF;
 
     -- 14g Saldo zum vergangenen Stichtag: die Gebuehr zaehlt erst ab dem Folgetag (fn_recurring_valid_from)
     v_r := finance.fn_create_account(jsonb_build_object('name', '__test_fee_open__', 'account_type', 'cash', 'opening_balance', 100,

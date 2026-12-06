@@ -20,7 +20,7 @@
 --     fee_amount (optional, positiver Betrag je Abbuchung, Text wie genannt oder Zahl), fee_unit (Pflicht mit Betrag,
 --     day/week/month/year, nie angenommen), fee_interval (optional -> 1), fee_day_of_month (Pflicht bei month/year),
 --     fee_first_date (optional, erster Abbuchungstag; leer = naechster passender Tag ab heute)
---   Gebuehr (Pruefung fn_account_fee_fields): eigene Ausgabe-Zeile "Kontoführung/Depotgebühr <Name>" vom Konto, beim Depot vom
+--   Gebuehr (Pruefung fn_account_fee_fields): eigene Ausgabe-Zeile (Name finance.recurring_name.account_fee/depot_fee in Owner-Sprache) vom Konto, beim Depot vom
 --   Verrechnungskonto (Depots buchen nie); Anker fn_schedule_first_occurrence, valid_from fn_recurring_valid_from; das Konto
 --   verweist per fee_recurring_payment_id darauf.
 --   Eroeffnungssaldo: eigene Buchung category='other' zum Stichtag (kein 'reconciliation', kein
@@ -261,6 +261,17 @@ BEGIN
     -- Gebuehr: Rohwerte vor dem ersten Write pruefen (eine Adresse mit der Karte: fn_account_fee_fields).
     v_fee_f := finance.fn_account_fee_fields(p);
     IF NOT (v_fee_f->>'ok')::boolean THEN RETURN v_fee_f; END IF;
+    -- Traeger der Gebuehr muss buchbar sein (fn_bookable_account_reason): ein Kreditkonto bewegen nur die Kredit-Tools,
+    -- ein Depot bucht ueber sein Verrechnungskonto.
+    IF (v_fee_f->>'fee')::boolean AND v_acct_type = 'loan' THEN
+        RETURN jsonb_build_object('ok', false,
+            'reason', 'A loan account carries no fee of its own (its debt only changes through the loan tools) - record the fee '
+                   || 'as a recurring payment on the account it is debited from.');
+    END IF;
+    IF (v_fee_f->>'fee')::boolean AND v_acct_type IN ('stocks_depot', 'crypto_depot') AND NULLIF(p->>'settlement_id', '') IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'missing_required',
+            'reason', 'A depot fee is debited from the settlement account - ask the user which account that is.');
+    END IF;
 
     -- Fremdwaehrung registrieren/validieren; das {ok:false} nicht verwerfen (sonst FK-RAISE + Owner-Alert
     -- bei echt-ungueltigem Code) -> als korrigierbaren Tool-Fehler zurueckgeben, wie fn_book_stock_buy.
@@ -338,13 +349,15 @@ BEGIN
                            ELSE v_account_id END;
         v_reason := finance.fn_bookable_account_reason(v_fee_acct);
         IF v_reason IS NOT NULL THEN
-            RAISE EXCEPTION 'fn_create_account: fee account % not bookable: %', v_fee_acct, v_reason;   -- Verrechnungskonto ist oben geprueft
+            RAISE EXCEPTION 'fn_create_account: fee account % not bookable: %', v_fee_acct, v_reason;   -- vorab geprueft (Kredit, Depot ohne Verrechnungskonto)
         END IF;
         v_fee_first := finance.fn_schedule_first_occurrence(COALESCE(NULLIF(p->>'fee_first_date', '')::date, core.fn_today()),
                            (v_fee_f->>'interval')::int, (v_fee_f->>'unit')::finance.schedule_unit, (v_fee_f->>'dom')::smallint, NULL);
         v_fee_rp := finance.fn_add_recurring_payment(
             v_fee_acct, -(v_fee_f->>'amount')::numeric,
-            left(CASE WHEN v_acct_type IN ('stocks_depot', 'crypto_depot') THEN 'Depotgebühr ' ELSE 'Kontoführung ' END || (p->>'name'), 100),
+            left(core.fn_ui_text(CASE WHEN v_acct_type IN ('stocks_depot', 'crypto_depot') THEN 'finance.recurring_name.depot_fee'
+                                   ELSE 'finance.recurring_name.account_fee' END,
+                      agent.fn_person_lang(NULL)->>'lang', jsonb_build_object('name', p->>'name')), 100),   -- gespeicherter Name in Owner-Sprache
             (v_fee_f->>'interval')::smallint, (v_fee_f->>'unit')::finance.schedule_unit, (v_fee_f->>'dom')::smallint, v_fee_first,
             finance.fn_recurring_valid_from(v_fee_acct, v_fee_first), NULL, NULL, NULL);
         UPDATE finance.accounts SET fee_recurring_payment_id = v_fee_rp WHERE id = v_account_id;

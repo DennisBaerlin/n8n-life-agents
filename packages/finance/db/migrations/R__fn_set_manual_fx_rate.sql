@@ -110,7 +110,8 @@ BEGIN
     END IF;
     v_dir := CASE WHEN p_new > p_previous THEN 'up' ELSE 'down' END;
     RETURN jsonb_build_object('far_pct', v_pct, 'far_direction', v_dir,
-        'card_lines', jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.manual_rate_far_' || v_dir,
+        'card_lines', jsonb_build_array(jsonb_build_object('kind', 'note', 'value',
+                                                           CASE v_dir WHEN 'up' THEN 'finance.note.manual_rate_far_up' ELSE 'finance.note.manual_rate_far_down' END,
                                                            'params', jsonb_build_object('name', p_name, 'pct', core.fn_ui_num(v_pct, 0),
                                                                          'date', core.fn_ui_date(p_previous_as_of)))));
 END;

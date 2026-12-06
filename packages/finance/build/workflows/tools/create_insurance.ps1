@@ -76,14 +76,11 @@ function Build-CreateInsurance {
     # --- HITL approval gate (before the write) ---
     # Beitrag/Versicherungssumme in EUR-Konvention (Praemie wird in EUR erfasst).
     # Zeilen aus der geteilten Felddefinition (../hitl_lines.ps1); leere optionale Zeilen entfallen (-OmitEmpty).
-    # Karte zeigt die gelesenen Betraege (Preview Rate = fn_insurance_fields), nicht die Roh-Strings.
-    $S = "(Object.assign({}, `$('Start').item.json, { coverage_amount: `$('Preview Rate').item.json.coverage_amount }))"
     $P = "`$('Resolve Person').item.json"
     $summary = New-HitlSummary -Kind create -Pos @(1760, 0) -Title 'finance.hitl.create_insurance' -LinesExpr $wg.CardLinesExpr -Lines (Get-FinanceHitlLines -Entity insurance -S (Get-WritePayloadExpr) -D @{
         Person = "$P.full_name"; PeriodAmount = "`$('Preview Rate').item.json.period_amount"; Annual = "`$('Preview Rate').item.json.annual_premium"; ValidFrom = "($(Get-WritePayloadExpr).valid_from || $(Get-WritePayloadExpr).first_payment_date)"
         DebitLabel = "`$('Resolve Debit Account').item.json.label" })
 
-    $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
 

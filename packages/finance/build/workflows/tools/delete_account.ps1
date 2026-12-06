@@ -23,7 +23,6 @@ function Build-DeleteAccount {
 
     # Saldo in der Konto-Waehrung (Read Account). Die Karte erscheint nur nach bestandenem Probelauf, also ohne jede Referenz:
     # der Hinweis ist fest, ein eigener Referenz-Zaehler im Workflow waere eine zweite Adresse neben fn_delete_account.
-    $S = "`$('Start').item.json"
     $A = "`$('Read Account').item.json"
     $summary = New-HitlSummary -Kind delete -Pos @(1100, 0) -Title 'finance.hitl.delete_account' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.account' "$A.label")
@@ -34,7 +33,6 @@ function Build-DeleteAccount {
         (New-HitlNote -Key 'finance.note.delete_account_hard')
     )
 
-    $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $gateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
 

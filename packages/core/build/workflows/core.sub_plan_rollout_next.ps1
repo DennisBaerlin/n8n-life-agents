@@ -3,7 +3,7 @@
 #
 # --- core.sub_plan_rollout_next (Geführte Abfolge) --------
 # Die eine Stelle, die nach dem Veroeffentlichen den naechsten Schritt sendet: Laufende jeder Orchestrator-Antwort und taeglicher Nachzuegler.
-# Eingang: chat_id, footer_key, skip. Jeder Knoten laeuft mit onError continue: nichts hier darf eine Antwort an den Nutzer beschaedigen.
+# Eingang: chat_id, footer_key, skip, budget. Jeder Knoten laeuft mit onError continue: nichts hier darf eine Antwort an den Nutzer beschaedigen.
 function Build-CoreSubPlanRolloutNext {
     $start = [ordered]@{
         parameters  = [ordered]@{ workflowInputs = [ordered]@{ values = @(

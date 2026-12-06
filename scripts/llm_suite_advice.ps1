@@ -46,14 +46,19 @@ if ($changed | Where-Object { $_ -match 'orchestrator' }) {
     $recs += "orch_test.ps1: Orchestrator-Workflow geaendert -> Routing-Entscheidung pruefen."
 }
 # Case-Dateien -> die Suite, die sie faehrt (Zuordnung nach Dateiname; docs/reference/tests.md fuehrt die Tabelle).
-foreach ($cf in @($changed | Where-Object { $_ -match '^tests/agent/[^/]+/[^/]+_cases\.json$' })) {
-    switch -Regex (Split-Path $cf -Leaf) {
+# Eine Teil-Datei x_cases_<teil>.json zaehlt zur Suite ihrer Haupt-Datei; die Treiber laden die Teile ueber die Haupt-Datei mit.
+. (Join-Path $PSScriptRoot 'build\lib\agent_cases.ps1')
+foreach ($cf in @($changed | Where-Object { $_ -match '^tests/agent/[^/]+/[^/]+_cases(_[^/]+)?\.json$' })) {
+    $main = Get-SuiteMainName (Split-Path $cf -Leaf)
+    $mainRel = "$(($cf -split '/')[0..2] -join '/')/$main"
+    switch -Regex ($main) {
         '^orch_cases\.json$'                 { $recs += "orch_test.ps1: Routing-Cases geaendert ($cf) -> neuen/geaenderten Golden gegenpruefen." }
-        'e2e_cases\.json$'                   { $recs += "e2e_test.ps1 -CasesFile $cf : E2E-Cases geaendert -> Schreibpfad gegenpruefen." }
+        'e2e_cases\.json$'                   { $recs += "e2e_test.ps1 -CasesFile $mainRel : E2E-Cases geaendert ($cf) -> Schreibpfad gegenpruefen." }
         '^multiturn_cases\.json$'            { $recs += "multiturn_test.ps1: Multi-Turn-Cases geaendert ($cf)." }
         '^conversation_cases\.json$'         { $recs += "conversation_test.ps1 -Real: Durchspiel-Faelle geaendert ($cf); gratis vorher ohne -Real." }
-        '^(infra|real_ingress)_cases\.json$' { }   # gratis Tiers (infra_test/real_ingress_test) -> keine LLM-Empfehlung
-        default                              { $recs += "n8n_test.ps1 -CasesFile $cf (+ judge_eval.ps1): Agent-Cases geaendert -> neuen/geaenderten Golden gegenpruefen." }
+        '^monitor_probe_cases\.json$'        { $recs += "monitor_probe.ps1: Faelle der Monitor-Probe geaendert ($cf)." }
+        '^(infra|real_ingress|cron_text)_cases\.json$' { }   # freie Treiber (infra_test/real_ingress_test/cron_text_test) -> keine LLM-Empfehlung
+        default                              { $recs += "n8n_test.ps1 -CasesFile $mainRel (+ judge_eval.ps1): Agent-Cases geaendert ($cf) -> neuen/geaenderten Golden gegenpruefen." }
     }
 }
 if ($changed | Where-Object { $_ -match '^packages/[^/]+/db/.*\.sql$' }) {

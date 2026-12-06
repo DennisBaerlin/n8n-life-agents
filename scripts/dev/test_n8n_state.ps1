@@ -119,13 +119,6 @@ function Get-TestBotToken {
     return $script:TestStackMockAnswers.TELEGRAM_BOT_TOKEN
 }
 
-# Wait-TestN8nReady -Url <bruecke> -- n8n nimmt Arbeit an (/healthz/readiness; /healthz meldet schon vor den Migrationen ok),
-# z. B. nach einem n8n-Neustart in einer Suite.
-function Wait-TestN8nReady {
-    param([Parameter(Mandatory)][string]$Url, [int]$TimeoutSec = 180)
-    Wait-TestStackReady -Url $Url.TrimEnd('/') -TimeoutSec $TimeoutSec
-}
-
 # --- n8n-REST-Zugang der Tests (eine Quelle fuer alle Treiber) ---------------------------------
 # Einmal je Skriptlauf aus dem Substrat-State gelesen; die Treiber halten daneben eigene $N8N_URL/$Headers fuer ihre Webhook-Aufrufe.
 function Get-N8nApi {
@@ -1208,6 +1201,7 @@ function Wait-ExecResolvingGates {
     )
     $headers = @{ 'X-N8N-API-KEY' = $ApiKey }
     $resumed = @{}
+    $gateIds = @{}
     $start = Get-Date
     $cand = $null
     $gateCheckedAt = [datetime]::MinValue
@@ -1227,7 +1221,9 @@ function Wait-ExecResolvingGates {
             if ($m.method -ne 'sendMessage' -or -not $m.body.reply_markup) { continue }
             $url = $null
             try { $url = Get-HitlResumeUrl -Request $m -Approved $Approve -BridgeUrl $BridgeUrl -Choice $Choice } catch { continue }
-            $gid = Get-HitlExecId -Url $url
+            # Eine Gate-Karte kostet je Nachschlag ein psql: die gefundene id je Karte merken (0 = noch nicht erkennbar, wird neu gefragt).
+            $gid = $gateIds[$url]
+            if (-not $gid) { $gid = Get-HitlExecId -Url $url; if ($gid -gt 0) { $gateIds[$url] = $gid } }
             if ($gid -le $AfterId -or $resumed.ContainsKey($gid)) { continue }
             try { Invoke-HitlResume -Url $url | Out-Null; $resumed[$gid] = $true } catch { }
         }

@@ -66,5 +66,5 @@ Start-TestStackMocks -Names (Get-TestStackNames $Target.Project) -RepoRoot $Repo
 $now = Get-PaperlessUrl
 if ($now -ne $MockUrl) { throw "paperless_url im Verbund ist '$now' statt $MockUrl - die Installation hat die Antwort nicht gesetzt. Neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
 $hostLog = Resolve-TestMockLogPath -Target $Target -LogFile $MockLog
-Set-TestN8nStateBlock -Name 'mock_paperless' -Block ([ordered]@{ port = ([uri]$MockUrl).Port; url = $MockUrl; log = $hostLog; container = $mockC; cred_id = $credId; previous_url = '' })
+Set-TestN8nStateBlock -Name 'mock_paperless' -Block ([ordered]@{ port = ([uri]$MockUrl).Port; url = $MockUrl; log = $hostLog; container = $mockC; cred_id = $credId })
 Write-Host "Mock-Paperless aktiv (Verbund): $mockC an $MockUrl, Log $hostLog"

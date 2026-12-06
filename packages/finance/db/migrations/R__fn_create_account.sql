@@ -17,6 +17,12 @@
 --     Datumsfelder ISO oder relativ ("yesterday", "-3 days"; core.fn_resolve_input_dates, effective = aufgeloest).
 --     opening_balance_date (optional, nicht in der Zukunft, nur mit opening_balance, nie auf Depots:
 --     Stichtag des Saldos, z. B. das Ende des Kontoauszugs, aus dem ein neues Konto angelegt wird; leer = heute)
+--     fee_amount (optional, positiver Betrag je Abbuchung, Text wie genannt oder Zahl), fee_unit (Pflicht mit Betrag,
+--     day/week/month/year, nie angenommen), fee_interval (optional -> 1), fee_day_of_month (Pflicht bei month/year),
+--     fee_first_date (optional, erster Abbuchungstag; leer = naechster passender Tag ab heute)
+--   Gebuehr (Pruefung fn_account_fee_fields): eigene Ausgabe-Zeile "Kontoführung/Depotgebühr <Name>" vom Konto, beim Depot vom
+--   Verrechnungskonto (Depots buchen nie); Anker fn_schedule_first_occurrence, valid_from fn_recurring_valid_from; das Konto
+--   verweist per fee_recurring_payment_id darauf.
 --   Eroeffnungssaldo: eigene Buchung category='other' zum Stichtag (kein 'reconciliation', kein
 --   last_reconciled_* -> der erste echte Abgleich-Reminder bleibt unverfaelscht). 0/leer -> keine Buchung.
 --   Ein genannter Saldo (auch 0) setzt opening_balance_date = Stichtag: wiederkehrende Zahlungen, die danach
@@ -33,7 +39,8 @@
 --   effective, card_lines} (currency = abgeleitete Kontowaehrung: genannt, sonst die des Verrechnungskontos, sonst EUR - die
 --   Karte liest sie von hier; balance = Post-State nach dem Saldo-Trigger, in derselben Transaktion gelesen;
 --   opening_balance_date = geschriebener Stichtag oder NULL ohne Saldo — die Karte liest ihn aus dem Probelauf;
---   card_lines = weicher Hinweis "aehnliches Konto vorhanden", kein Block). Korrigierbar -> {ok:false, reason} ohne Write:
+--   card_lines = weicher Hinweis "aehnliches Konto vorhanden", kein Block; mit Gebuehr zusaetzlich fee_recurring_payment_id,
+--   fee_account_id, fee_amount, fee_first_date fuer die Karte). Korrigierbar -> {ok:false, reason} ohne Write:
 --   Stichtag kein YYYY-MM-DD / in der Zukunft / ohne Saldo / auf einem Depot (code invalid_date bei unaufloesbarem Datum);
 --   ungueltige Waehrung; account_type 'loan' (Kredite nur ueber fn_create_loan, das sein Konto selbst
 --   anlegt); opening_balance auf einem Depot (Depot-Saldo bleibt 0, Geld liegt auf dem Verrechnungskonto);
@@ -75,12 +82,16 @@ DECLARE
     v_taken      TEXT;
     v_dates      JSONB;
     v_emoji      TEXT    := finance.fn_account_emoji_clean(p->>'emoji');
+    v_fee_f      JSONB;   -- fn_account_fee_fields
+    v_fee_first  DATE;
+    v_fee_acct   INT;
+    v_fee_rp     INT;
 BEGIN
     -- relative Datumsangaben ("yesterday", "-3 days") -> ISO; nicht aufloesbar (auch "01.10.2026": ein
     -- DateStyle-abhaengiger Cast machte das still zum 10. Januar) -> {ok:false, code:'invalid_date'}.
     -- interest_valid_from liest fn_account_interest_defaults(p) aus demselben aufgeloesten p.
     v_dates := core.fn_resolve_input_dates(p,
-                   ARRAY['opening_balance_date', 'fixed_deposit_maturity_date', 'interest_valid_from']);
+                   ARRAY['opening_balance_date', 'fixed_deposit_maturity_date', 'interest_valid_from', 'fee_first_date']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_open_raw := NULLIF(btrim(p->>'opening_balance_date'), '');
@@ -246,6 +257,10 @@ BEGIN
                    || '". Use that account (e.g. reconcile it or change its details) instead of creating a second one.');
     END IF;
 
+    -- Gebuehr: Rohwerte vor dem ersten Write pruefen (eine Adresse mit der Karte: fn_account_fee_fields).
+    v_fee_f := finance.fn_account_fee_fields(p);
+    IF NOT (v_fee_f->>'ok')::boolean THEN RETURN v_fee_f; END IF;
+
     -- Fremdwaehrung registrieren/validieren; das {ok:false} nicht verwerfen (sonst FK-RAISE + Owner-Alert
     -- bei echt-ungueltigem Code) -> als korrigierbaren Tool-Fehler zurueckgeben, wie fn_book_stock_buy.
     IF v_currency <> 'EUR' THEN
@@ -316,6 +331,24 @@ BEGIN
         INSERT INTO finance.transactions (account_id, amount, transaction_date, category, description)
         VALUES (v_account_id, v_opening, v_open_date, 'other', 'Eröffnungssaldo');
     END IF;
+    -- Gebuehr nach dem Konto (der Saldo-Stichtag steht schon in der Zeile -> fn_recurring_valid_from schneidet dort ab).
+    IF (v_fee_f->>'fee')::boolean THEN
+        v_fee_acct := CASE WHEN v_acct_type IN ('stocks_depot', 'crypto_depot') THEN NULLIF(p->>'settlement_id', '')::int
+                           ELSE v_account_id END;
+        v_reason := finance.fn_bookable_account_reason(v_fee_acct);
+        IF v_reason IS NOT NULL THEN
+            RAISE EXCEPTION 'fn_create_account: fee account % not bookable: %', v_fee_acct, v_reason;   -- Verrechnungskonto ist oben geprueft
+        END IF;
+        v_fee_first := finance.fn_schedule_first_occurrence(COALESCE(NULLIF(p->>'fee_first_date', '')::date, core.fn_today()),
+                           (v_fee_f->>'interval')::int, (v_fee_f->>'unit')::finance.schedule_unit, (v_fee_f->>'dom')::smallint, NULL);
+        v_fee_rp := finance.fn_add_recurring_payment(
+            v_fee_acct, -(v_fee_f->>'amount')::numeric,
+            left(CASE WHEN v_acct_type IN ('stocks_depot', 'crypto_depot') THEN 'Depotgebühr ' ELSE 'Kontoführung ' END || (p->>'name'), 100),
+            (v_fee_f->>'interval')::smallint, (v_fee_f->>'unit')::finance.schedule_unit, (v_fee_f->>'dom')::smallint, v_fee_first,
+            finance.fn_recurring_valid_from(v_fee_acct, v_fee_first), NULL, NULL, NULL);
+        UPDATE finance.accounts SET fee_recurring_payment_id = v_fee_rp WHERE id = v_account_id;
+    END IF;
+
     SELECT balance INTO v_balance FROM finance.account_balances WHERE account_id = v_account_id;
 
     RETURN jsonb_build_object(
@@ -330,6 +363,7 @@ BEGIN
         'effective', v_dates->'resolved',
         'card_lines', COALESCE(v_similar, '[]'::jsonb),
         'existing_names', v_names->'existing_names', 'similar_names', v_names->'similar'
-    );
+    ) || CASE WHEN v_fee_rp IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(
+        'fee_recurring_payment_id', v_fee_rp, 'fee_account_id', v_fee_acct, 'fee_amount', (v_fee_f->>'amount')::numeric, 'fee_first_date', v_fee_first) END;
 END;
 $$;

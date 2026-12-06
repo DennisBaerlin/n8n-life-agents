@@ -6,7 +6,10 @@
 --   loest core.fn_resolve_input_dates auf), notes (optional).
 --   Guard: fn_get_account_close_blockers (eine Adresse, auch die HITL-Vorpruefung des Tools; Blocker-Arten dort).
 --   Sonst verschwaende ein Guthaben still aus dem Vermoegen.
---   Rueckgabe: Erfolg -> {ok:true, account_id, status, effective:{closure_date}} (Datum fuer die Karte). Korrigierbar
+--   Eigene Gebuehr (fee_ends aus fn_get_account_close_blockers): ihre Kette endet am Schliess-Tag (fn_end_recurring_chain,
+--   halboffen: am Schliess-Tag selbst ist keine Rate mehr faellig).
+--   Rueckgabe: Erfolg -> {ok:true, account_id, status, effective:{closure_date}, fee_ended:{recurring_payment_id, name, valid_to}
+--   nur mit Gebuehr} (Datum fuer die Karte). Korrigierbar
 --   (Blocker vorhanden) -> {ok:false, code:'invalid_date'} bzw. {ok:false, reason, blockers, depot_count} ohne Write
 --   (kein RAISE -> kein Owner-Alert). RAISE nur fuer echte Ausnahmen (not-found / already-closed -> vom Tool-Resolve
 --   (active_only) schon abgefangen).
@@ -43,6 +46,10 @@ BEGIN
                                      WHERE e->>'kind' = 'settlement_for_depot'), 0));
     END IF;
 
+    IF v_blk ? 'fee_ends' THEN
+        PERFORM finance.fn_end_recurring_chain((v_blk->'fee_ends'->>'recurring_payment_id')::int, v_date);
+    END IF;
+
     UPDATE finance.accounts
     SET status = 'closed',
         notes  = CASE
@@ -53,6 +60,8 @@ BEGIN
     WHERE id = v_account.id;
 
     RETURN jsonb_build_object('ok', true, 'account_id', v_account.id, 'status', 'closed',
-        'effective', (v_dates->'resolved') || jsonb_build_object('closure_date', v_date));
+        'effective', (v_dates->'resolved') || jsonb_build_object('closure_date', v_date))
+        || CASE WHEN v_blk ? 'fee_ends' THEN jsonb_build_object('fee_ended', (v_blk->'fee_ends') || jsonb_build_object('valid_to', v_date))
+                ELSE '{}'::jsonb END;
 END;
 $$;

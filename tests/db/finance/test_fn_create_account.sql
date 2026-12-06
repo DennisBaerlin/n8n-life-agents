@@ -403,6 +403,64 @@ BEGIN
   END;
   RAISE NOTICE 'PASS fn_create_account [13 Rueckgabe traegt die abgeleitete Kontowaehrung]';
 
+  -- 14 Gebuehr beim Anlegen: eigene Ausgabe-Zeile (Vorzeichen setzt die fn), Konto verweist per fee_recurring_payment_id
+  -- auf sie; Depot -> Gebuehr vom Verrechnungskonto; Tag und Rhythmus sind Pflicht (nie angenommen).
+  DECLARE v_r JSONB; v_a INT; v_s INT; v_rp RECORD; BEGIN
+    v_r := finance.fn_create_account(jsonb_build_object('name', '__test_fee_giro__', 'account_type', 'cash', 'currency', 'EUR',
+        'fee_amount', '4,90', 'fee_unit', 'month', 'fee_day_of_month', '1'));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL fn_create_account [14a Giro mit Gebuehr]: %', v_r; END IF;
+    v_a := (v_r->>'account_id')::int;
+    SELECT r.* INTO v_rp FROM finance.recurring_payments r JOIN finance.accounts a ON a.fee_recurring_payment_id = r.id WHERE a.id = v_a;
+    IF v_rp.id IS NULL OR v_rp.id IS DISTINCT FROM (v_r->>'fee_recurring_payment_id')::int OR v_rp.amount IS DISTINCT FROM -4.90
+       OR v_rp.account_id IS DISTINCT FROM v_a OR v_rp.schedule_unit::text IS DISTINCT FROM 'month' OR v_rp.schedule_interval IS DISTINCT FROM 1::smallint
+       OR v_rp.schedule_day_of_month IS DISTINCT FROM 1::smallint OR v_rp.target_account_id IS NOT NULL
+       OR extract(day FROM v_rp.first_payment_date) IS DISTINCT FROM 1::numeric OR v_rp.first_payment_date < core.fn_today()
+       OR (v_r->>'fee_first_date')::date IS DISTINCT FROM v_rp.first_payment_date
+       OR (v_r->>'fee_account_id')::int IS DISTINCT FROM v_a OR (v_r->>'fee_amount')::numeric IS DISTINCT FROM 4.90 THEN
+      RAISE EXCEPTION 'FAIL fn_create_account [14a Gebuehr-Zeile]: rp=% r=%', to_jsonb(v_rp), v_r; END IF;
+
+    v_s := (finance.fn_create_account('{"name":"__test_fee_verr__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+    v_r := finance.fn_create_account(jsonb_build_object('name', '__test_fee_depot__', 'account_type', 'stocks_depot', 'settlement_id', v_s,
+        'fee_amount', 12, 'fee_unit', 'year', 'fee_day_of_month', '-1', 'fee_first_date', (core.fn_today() + 40)::text));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL fn_create_account [14b Depot mit Gebuehr]: %', v_r; END IF;
+    SELECT r.* INTO v_rp FROM finance.recurring_payments r WHERE r.id = (v_r->>'fee_recurring_payment_id')::int;
+    IF v_rp.account_id IS DISTINCT FROM v_s OR v_rp.amount IS DISTINCT FROM -12.00 OR (v_r->>'fee_account_id')::int IS DISTINCT FROM v_s
+       OR (SELECT fee_recurring_payment_id FROM finance.accounts WHERE id = (v_r->>'account_id')::int) IS DISTINCT FROM v_rp.id THEN
+      RAISE EXCEPTION 'FAIL fn_create_account [14b Depot-Gebuehr vom Verrechnungskonto]: rp=% r=%', to_jsonb(v_rp), v_r; END IF;
+
+    v_r := finance.fn_create_account(jsonb_build_object('name', '__test_fee_noday__', 'account_type', 'cash', 'fee_amount', 5, 'fee_unit', 'month'));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r->>'code' IS DISTINCT FROM 'missing_required'
+       OR EXISTS (SELECT 1 FROM finance.accounts WHERE name = '__test_fee_noday__') THEN
+      RAISE EXCEPTION 'FAIL fn_create_account [14c Gebuehr ohne Tag]: %', v_r; END IF;
+    v_r := finance.fn_create_account(jsonb_build_object('name', '__test_fee_nounit__', 'account_type', 'cash', 'fee_amount', 5, 'fee_day_of_month', 1));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r->>'code' IS DISTINCT FROM 'missing_required'
+       OR EXISTS (SELECT 1 FROM finance.accounts WHERE name = '__test_fee_nounit__') THEN
+      RAISE EXCEPTION 'FAIL fn_create_account [14d Gebuehr ohne Rhythmus]: %', v_r; END IF;
+    v_r := finance.fn_create_account(jsonb_build_object('name', '__test_fee_neg__', 'account_type', 'cash', 'fee_amount', '-3', 'fee_unit', 'month', 'fee_day_of_month', 1));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR EXISTS (SELECT 1 FROM finance.accounts WHERE name = '__test_fee_neg__') THEN
+      RAISE EXCEPTION 'FAIL fn_create_account [14e Gebuehr negativ]: %', v_r; END IF;
+    v_r := finance.fn_create_account(jsonb_build_object('name', '__test_fee_txt__', 'account_type', 'cash', 'fee_amount', 'viel', 'fee_unit', 'month', 'fee_day_of_month', 1));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR EXISTS (SELECT 1 FROM finance.accounts WHERE name = '__test_fee_txt__') THEN
+      RAISE EXCEPTION 'FAIL fn_create_account [14e Gebuehr kein Betrag]: %', v_r; END IF;
+    v_r := finance.fn_create_account(jsonb_build_object('name', '__test_fee_rest__', 'account_type', 'cash', 'fee_unit', 'month', 'fee_day_of_month', 1));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR EXISTS (SELECT 1 FROM finance.accounts WHERE name = '__test_fee_rest__') THEN
+      RAISE EXCEPTION 'FAIL fn_create_account [14f Gebuehr-Rhythmus ohne Betrag]: %', v_r; END IF;
+
+    -- 14g Saldo zum vergangenen Stichtag: die Gebuehr zaehlt erst ab dem Folgetag (fn_recurring_valid_from)
+    v_r := finance.fn_create_account(jsonb_build_object('name', '__test_fee_open__', 'account_type', 'cash', 'opening_balance', 100,
+        'opening_balance_date', (core.fn_today() - 10)::text, 'fee_amount', 2, 'fee_unit', 'month', 'fee_day_of_month', 1,
+        'fee_first_date', (core.fn_today() - 60)::text));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true
+       OR (SELECT valid_from FROM finance.recurring_payments WHERE id = (v_r->>'fee_recurring_payment_id')::int) IS DISTINCT FROM core.fn_today() - 9 THEN
+      RAISE EXCEPTION 'FAIL fn_create_account [14g Gebuehr ab Saldo-Stichtag]: %', v_r; END IF;
+
+    -- 14h ohne Gebuehr: kein Verweis, keine Felder
+    v_r := finance.fn_create_account('{"name":"__test_fee_none__","account_type":"cash"}'::jsonb);
+    IF v_r ? 'fee_recurring_payment_id' OR (SELECT fee_recurring_payment_id FROM finance.accounts WHERE id = (v_r->>'account_id')::int) IS NOT NULL THEN
+      RAISE EXCEPTION 'FAIL fn_create_account [14h ohne Gebuehr]: %', v_r; END IF;
+  END;
+  RAISE NOTICE 'PASS fn_create_account [14 Gebuehr beim Anlegen]';
+
 END $$;
 
 ROLLBACK;

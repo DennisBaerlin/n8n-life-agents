@@ -1350,6 +1350,17 @@ END $$;
 COMMENT ON COLUMN finance.recurring_payments.executed_by IS
     'Nutzerangabe zu einem Uebertrag: bank = Dauerauftrag bei der Bank, manual = der Nutzer ueberweist selbst, NULL = nicht angegeben. Nicht ableitbar, kein Buchungsschalter. Aufgeloest (mit Kontoart-Standard) nur ueber finance.fn_transfer_executed_by.';
 
+-- Konto-/Depotgebuehr: eigene Ausgabe-Zeile, das Konto verweist auf den Kopf ihrer Kette (fn_create_account legt beide an,
+-- fn_repoint_recurring_owners zieht den Verweis nach einem Split nach, fn_close_account beendet die Kette). Die Spalte steht
+-- hier statt bei accounts, weil der FK die erst hier angelegte Tabelle recurring_payments braucht.
+ALTER TABLE finance.accounts ADD COLUMN IF NOT EXISTS fee_recurring_payment_id int;
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'finance_accounts_fee_recurring_payment_fk') THEN
+        ALTER TABLE finance.accounts ADD CONSTRAINT finance_accounts_fee_recurring_payment_fk
+            FOREIGN KEY (fee_recurring_payment_id) REFERENCES finance.recurring_payments(id) ON DELETE SET NULL;
+    END IF;
+END $$;
+
 -- fn_recurring_lineage: ids aller Glieder der Kette von p_rp_id (Vorgaenger und Nachfolger, inkl. sich selbst).
 -- Eine Adresse fuer "gehoert dieses Vorkommen zu einem Sparplan/Kredit/..." (Besitzer zeigen auf den Kopf),
 -- Historie ueber alle Glieder und Doppel-Pruefung ueber die Kette. Im Init (nicht R__), weil Views

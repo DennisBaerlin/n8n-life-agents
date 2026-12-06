@@ -1,0 +1,22 @@
+{
+ "template": "list",
+ "lang": "ko",
+ "data": {
+  "title": "연금 점검",
+  "headline": "연금 2개",
+  "headline_note": "",
+  "subline": "각각 최신 연금 안내서가 없어요",
+  "groups": [
+   {
+    "label": "",
+    "sum": "",
+    "rows": [
+     { "symbol": "🏛️", "name": "Drovanu Kelmisk", "detail": "Quirnel · 아직 연금 안내서가 없어요", "value": "", "note": "" },
+     { "symbol": "🏢", "name": "Zaroviti Oblusk", "detail": "Veskara · 아직 연금 안내서가 없어요", "value": "", "note": "" }
+    ]
+   }
+  ],
+  "stamp": "2026-11-05 기준"
+ },
+ "theme": "dark"
+}

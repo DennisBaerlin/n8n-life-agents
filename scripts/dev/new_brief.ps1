@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # new_brief.ps1 -- erzeugt den Standard-Teil eines Briefs an eine Unter-Session: Ausgangs-Commit (lokales main des
 # Haupt-Checkouts), Session-ID der Leitung (.claude/lead_session.txt), eigene Container-Namen mit freien Ports und den
 # Verweis auf den Skill /unter-session, der die festen Regeln traegt. Die Leitung ergaenzt Owner-Entscheide und Aufgabe.
@@ -10,18 +10,21 @@
 # Ein Brief, den die Uebergabe-Sperre (scripts/dev/lead_handover_guard.ps1) als "neue Leitung starten" liest, faellt schon hier
 # durch (gleiche Erkennung, scripts/lib/lead_start_text.ps1), vor jeder Reservierung: sonst erst beim Start, wenn der Owner wartet.
 # -Prozess <Sprint> setzt den festen Auftrag der Prozess-Session (docs/reference/sessions.md *Sprint-Ende* 6) als Aufgabe.
+# Ein Sprint zur Zeit: Nennt das Kuerzel (s11-k5) oder -Prozess einen anderen Sprint als die Zeile "Sprint:" des Stands, faellt der
+# Brief durch, vor jeder Reservierung (dieselbe Erkennung wie der Start-Waechter, scripts/lib/sprint_end_order.ps1). Ist dann kein
+# Stand lesbar: ebenfalls Abbruch (fail-closed).
 #
 # Usage:  .\scripts\dev\new_brief.ps1 -Kuerzel ab -OwnerWortlaut '<Auftrag des Owners woertlich>' [-Aufgabe "<Text>"] [-Out <datei>] [-Reserve]
 #         .\scripts\dev\new_brief.ps1 -Kuerzel ps9 -OwnerWortlaut '<Wortlaut>' -Prozess S9 -Out <datei> -Reserve
-#         -LeadFile, -ReservationsFile, -InUsePorts, -Head nur fuer den Test (scripts/dev/new_brief_test.ps1).
-# Exit-Code 0 = Brief erzeugt; 1 = Fehlbedienung (Kuerzel, Owner-Wortlaut fehlt, Brief startet eine Leitung) oder kein freier Port.
+#         -LeadFile, -ReservationsFile, -InUsePorts, -Head, -StandFile nur fuer den Test (scripts/dev/new_brief_test.ps1).
+# Exit-Code 0 = Brief erzeugt; 1 = Fehlbedienung (Kuerzel, Owner-Wortlaut fehlt, Brief startet eine Leitung, anderer Sprint) oder kein freier Port.
 param(
     [Parameter(Mandatory)][string]$Kuerzel,
     [string]$Aufgabe = '<Aufgabe, Dateigruppe, woran "fertig" erkennbar ist, passender Skill als Rahmen>',
     [string]$OwnerWortlaut,
     [string]$Prozess,
     [string]$Out, [switch]$Reserve,
-    [string]$LeadFile, [string]$ReservationsFile, [string]$InUsePorts, [string]$Head
+    [string]$LeadFile, [string]$ReservationsFile, [string]$InUsePorts, [string]$Head, [string]$StandFile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,6 +32,7 @@ $ErrorActionPreference = 'Stop'
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot '..\lib\substrate_reservations.ps1')
 . (Join-Path $PSScriptRoot '..\lib\lead_start_text.ps1')
+. (Join-Path $PSScriptRoot '..\lib\sprint_end_order.ps1')
 
 # Container-Namen landen in docker- und Reservierungs-Zeilen (Trenner `|`); nur Kleinbuchstaben, Ziffern, Bindestrich.
 if ($Kuerzel -notmatch '^[a-z0-9][a-z0-9-]{1,15}$') { Write-Error "Kuerzel '$Kuerzel' ungueltig: 2-16 Zeichen a-z, 0-9, Bindestrich." ; exit 1 }
@@ -57,6 +61,15 @@ $hit = Get-LeadStartMatch $OwnerWortlaut
 if ($hit) { Write-Error "Owner-Wortlaut liest sich wie ein Leitungs-Start ('$hit'): die Uebergabe-Sperre lehnt den Start ab, und der Wortlaut bleibt unveraendert. Den Owner ueber die Karte fragen, wie die Session starten soll. Kein Brief erzeugt."; exit 1 }
 
 $main = Split-Path -Parent ((git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir).Trim())
+$sprintLabels = @($Kuerzel) + @(if ($Prozess) { $Prozess })
+if (@($sprintLabels | ForEach-Object { Get-SprintOrderMentions $_ }).Count) {
+    if (-not $StandFile) { $StandFile = Join-Path $main '.claude\plans\leitung-stand.md' }
+    $current = Get-SprintOrderNumber (Read-SprintOrderText $StandFile)
+    if ($null -eq $current) { Write-Error "$($script:SprintOrderTag): Kein Stand mit Zeile 'Sprint: S<n>' ($StandFile); ohne ihn laesst sich nicht pruefen, ob der Brief zum laufenden Sprint gehoert. Kein Brief erzeugt."; exit 1 }
+    $foreign = Get-ForeignSprint $sprintLabels $current
+    $check = "& '" + (Join-Path $main 'scripts\dev\sprint_end_check.ps1') + "'"
+    if ($null -ne $foreign) { Write-Error ((Get-SprintOrderForeignMessage $foreign $current 'Dieser Brief' $check) + ' Kein Brief erzeugt.'); exit 1 }
+}
 if (-not $LeadFile) { $LeadFile = Join-Path $main '.claude\lead_session.txt' }
 if (-not $ReservationsFile) { $ReservationsFile = Get-SlotReservationFile }
 # Komma-Liste als Text: ein int[]-Parameter kommt bei -File-Aufrufen nicht als Liste an.

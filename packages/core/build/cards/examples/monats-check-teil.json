@@ -1,0 +1,26 @@
+{
+ "template": "list",
+ "lang": "de",
+ "data": {
+  "title": "Monats-Check",
+  "headline": "5 von 9 Konten",
+  "headline_note": "Bild 1 von 2",
+  "subline": "Bitte schick mir hier im Chat:",
+  "sum": "",
+  "groups": [
+   {
+    "label": "",
+    "sum": "",
+    "rows": [
+     { "symbol": "🏦", "name": "Girokonto", "detail": "Kontoauszug für Oktober 2026", "value": "", "note": "" },
+     { "symbol": "🏦", "name": "Haushaltskonto", "detail": "Kontoauszug bis 31.10.2026", "value": "", "note": "" },
+     { "symbol": "🏦", "name": "Tagesgeld", "detail": "Kontoauszüge für September bis Oktober 2026 (2 Stück)", "value": "", "note": "" },
+     { "symbol": "🏦", "name": "Urlaubskasse", "detail": "Umsatz-Datei bis 31.10.2026", "value": "", "note": "" },
+     { "symbol": "🏦", "name": "Vereinskasse", "detail": "Kontoauszüge für Juli bis Oktober 2026 (4 Stück)", "value": "", "note": "" }
+    ]
+   }
+  ],
+  "stamp": "Stand 03.11.2026"
+ },
+ "theme": "light"
+}

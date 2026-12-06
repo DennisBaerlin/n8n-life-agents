@@ -49,7 +49,7 @@ key='core_version')`, seeded from the `.config` block of `packages/core/manifest
 | `consumes` | – | `{ services[], reads[] }` — namespaced core service aliases `core:<name>` (§5) + opt-in tool services of other packages `<pkg>:<alias>` (§5.1, never the own package) and published read-fns the package may call: `core.fn_*(…)` (host read windows) **and** cross-package `<pkg>.fn_*(…)` declared in that provider's `provides.reads` (§4.2, optional dependency). **The lint source** for D9/D10: a package may only reference what it declares here; `contract_lint` reconciles non-`core.*` entries against the provider's `provides.reads` (fail-closed). |
 | `context_validators` | – | `{ "<context_name>": "<schema>.<fn>" }` — declares a structural validator for a package-owned `core_contexts` facts-sidecar (§3.3). The host seeds it into `core.context_validators`; the core trigger dispatches generically. `<schema>` **must** equal `name` (own-schema-scoped). |
 | `context_renderers` | – | `{ "<context_name>": "<schema>.<fn>" }` — declares the header renderer (`fn(text)→text`) for a facts-carrying `core_contexts` row (§3.3). Host seeds it into `core.context_renderers`; `core.fn_fetch_context` (SECURITY DEFINER) dispatches + wraps banner/stamp/prose generically. Own-schema-scoped; **core** may bind `agent.*` (only the host `family` renderer; package contexts register their own renderer, e.g. `finance.fn_render_finance_profile`). |
-| `advisors` | – | **Nested** `{ "<domain>": { "plan_context": "<context>", "review_fn": "<schema>.<fn>", "advisor_agent", "learn_notes"? } }` — declares an advisor domain (Soll-Ist drift/staleness/digest, §3.3). Host (`_seed_advisors`) seeds it into `core.advisors`; the generic wrapper `core.fn_advisor_review_evaluate` dispatches + latches. `review_fn` (`fn(text,text,jsonb)→jsonb` = domain, person_id, observations — P2a uniform person-fanning) own-schema-scoped. Tuning lives in `core.config`. Optional `learn_notes` (bool, default false, Phase A) = the plan document may carry owner-confirmed learned notes (`## Gelernt`, `core.fn_note_context_allowed`); household plan contexts only (`contract_lint` 16c). Optional `own_review_cron` (bool, default false, Roter Faden) = the domain brings its own review cron, so the shared advisor crons (`drift_check`/`plan_review`) skip it (estate). Optional `plan_step` (bool, default false, 2026-10-28) = the domain offers the recommended onboarding plan step (button `plan:<domain>` → `advisor_agent`; §3.2); the package then carries `<pkg>.plan.name` in every language (reminder, menu and plan card name the plan); with it, optional `gaps_fn` (`fn(text,text)→int`, open points of the active plan) and `readiness_fn` (`fn(text,text)→jsonb {ready, missing:[{key, section}]}`, hard minimum data for a meaningful plan; missing-item texts `<pkg>.plan_ready.<key>`), both own-schema-scoped and read only by `core.fn_advisor_plan_status` (`contract_lint` 16c). Optional `handoff_agent` (`agent.<name>` from this package's `provides.agents`, only with `plan_step`; build-time only, not seeded) = the agent that enters what the user agreed in the plan conversation: it switches on `handoff_tasks` at the plan tool and the orchestrator arm behind the [Enter now] button (`handoff:<domain>:<max_task_id>`, `core.fn_handle_handoff_cb`; `contract_lint` 16c). Optional `plan_validate_fn` (`<pkg>.fn_*`, `fn(jsonb)→text`, error text or NULL; own-schema-scoped, no `plan_step` needed) = the structural check of the plan document's facts: the third lookup of `agent.fn_validate_context_facts` after `context_validators`, so the plan does not become a facts-context (reset, learn pre-filter and staleness guards read only `context_validators`); a context carries only one of the two bindings (`contract_lint` 16c/41). Optional `rollout_fn` (`<pkg>.fn_*`, Signatur `(text,text)`, returns `{wait?, messages:[{msg, buttons, latch}]}`): the package step of the guided sequence after publishing (`core.fn_plan_rollout_next`). A message without a button is dropped; errors are neutral. Optional `ask_data_fn` (`<pkg>.fn_*`, `fn(text topic, text ref, text chat_id)→jsonb`, only with `plan_step`): the data behind the advisor button of a proactive package message (`plan:ask:<domain>:<topic>:<ref>`, `core.fn_handle_plan_cb`, no active plan needed); typed fields only, NULL = nothing left to do (hint instead of an advisor run); errors are neutral. Optional `handoff_check_fn` (`<pkg>.fn_*`, `fn(jsonb)→jsonb`) = the entry check of an agreed entry: `{mode: agree or recheck, domain, chat_id, kind, payload, text, option?, task_id?, status?, wanted?}` → `{ok:true, call}` or `{ok:true, calls}` (the finished write-tool call, stored as `wanted`), `{ok:true, unsupported:true, blocked_code, call?}` (entry starts `deferred`, a buildable call is still stored as `wanted`; codes = catalog keys `<pkg>.handoff.blocked.<code>`) or a correctable `{ok:false, code, reason}` with `candidates`, `missing` or `options` (`handoff_choice_needed` with exactly one `recommended` option); called by `agent.fn_advisor_save_section` (agree) and `core.fn_handoff_register` (recheck). Optional `handoff_diff_fn` (`<pkg>.fn_*`, `fn(int task_id)→jsonb [{field, wanted, current}]`, empty = as agreed) = the derived difference between `wanted` and today's state of the entered thing, never stored; an agreed call with nothing entered yet is an element with `call:{tool, input}`. Optional `entry_effects_fn` (`<pkg>.fn_*`, `fn(text domain)→jsonb {accounts:int}`) = how many accounts carry a warning that only comes from agreed entries not yet entered; with `accounts > 0` the list after publishing gets the line `core.handoff.effect`. All three errors are neutral. Optional `alert_prompt_fn` (`<pkg>.fn_*`, `fn(jsonb alert, text chat_id)→jsonb {kind, card, options, payload}` or NULL, no `plan_step` needed): turns one new alert of the shared drift check into its own open question (`core.fn_advisor_alert_prompts`: at most one per run, not on the first run, never while the owner chat has an open or waiting question; NULL, an error or a refusal keep it a digest line); signature checked by `contract_lint` (ALERT-PROMPT). |
+| `advisors` | – | **Nested** `{ "<domain>": { "plan_context": "<context>", "review_fn": "<schema>.<fn>", "advisor_agent", "learn_notes"? } }` — declares an advisor domain (Soll-Ist drift/staleness/digest, §3.3). Host (`_seed_advisors`) seeds it into `core.advisors`; the generic wrapper `core.fn_advisor_review_evaluate` dispatches + latches. `review_fn` (`fn(text,text,jsonb)→jsonb` = domain, person_id, observations — P2a uniform person-fanning) own-schema-scoped. Tuning lives in `core.config`. Optional `learn_notes` (bool, default false, Phase A) = the plan document may carry owner-confirmed learned notes (`## Gelernt`, `core.fn_note_context_allowed`); household plan contexts only (`contract_lint` 16c). Optional `own_review_cron` (bool, default false, Roter Faden) = the domain brings its own review cron, so the shared advisor crons (`drift_check`/`plan_review`) skip it (estate). Optional `plan_step` (bool, default false) = the domain offers the recommended onboarding plan step (button `plan:<domain>` → `advisor_agent`; §3.2); the package then carries `<pkg>.plan.name` in every language (reminder, menu and plan card name the plan); with it, optional `gaps_fn` (`fn(text,text)→int`, open points of the active plan) and `readiness_fn` (`fn(text,text)→jsonb {ready, missing:[{key, section}]}`, hard minimum data for a meaningful plan; missing-item texts `<pkg>.plan_ready.<key>`), both own-schema-scoped and read only by `core.fn_advisor_plan_status` (`contract_lint` 16c). Optional `handoff_agent` (`agent.<name>` from this package's `provides.agents`, only with `plan_step`; build-time only, not seeded) = the agent that enters what the user agreed in the plan conversation: it switches on `handoff_tasks` at the plan tool and the orchestrator arm behind the [Enter now] button (`handoff:<domain>:<max_task_id>`, `core.fn_handle_handoff_cb`; `contract_lint` 16c). Optional `plan_validate_fn` (`<pkg>.fn_*`, `fn(jsonb)→text`, error text or NULL; own-schema-scoped, no `plan_step` needed) = the structural check of the plan document's facts: the third lookup of `agent.fn_validate_context_facts` after `context_validators`, so the plan does not become a facts-context (reset, learn pre-filter and staleness guards read only `context_validators`); a context carries only one of the two bindings (`contract_lint` 16c/41). Optional `rollout_fn` (`<pkg>.fn_*`, Signatur `(text,text)`, returns `{wait?, messages:[{msg, buttons, latch}]}`): the package step of the guided sequence after publishing (`core.fn_plan_rollout_next`). A message without a button is dropped; errors are neutral. Optional `ask_data_fn` (`<pkg>.fn_*`, `fn(text topic, text ref, text chat_id)→jsonb`, only with `plan_step`): the data behind the advisor button of a proactive package message (`plan:ask:<domain>:<topic>:<ref>`, `core.fn_handle_plan_cb`, no active plan needed); typed fields only, NULL = nothing left to do (hint instead of an advisor run); errors are neutral. Optional `handoff_check_fn` (`<pkg>.fn_*`, `fn(jsonb)→jsonb`) = the entry check of an agreed entry: `{mode: agree or recheck, domain, chat_id, kind, payload, text, option?, task_id?, status?, wanted?}` → `{ok:true, call}` or `{ok:true, calls}` (the finished write-tool call, stored as `wanted`), `{ok:true, unsupported:true, blocked_code, call?}` (entry starts `deferred`, a buildable call is still stored as `wanted`; codes = catalog keys `<pkg>.handoff.blocked.<code>`) or a correctable `{ok:false, code, reason}` with `candidates`, `missing` or `options` (`handoff_choice_needed` with exactly one `recommended` option); called by `agent.fn_advisor_save_section` (agree) and `core.fn_handoff_register` (recheck). Optional `handoff_diff_fn` (`<pkg>.fn_*`, `fn(int task_id)→jsonb [{field, wanted, current}]`, empty = as agreed) = the derived difference between `wanted` and today's state of the entered thing, never stored; an agreed call with nothing entered yet is an element with `call:{tool, input}`. Optional `entry_effects_fn` (`<pkg>.fn_*`, `fn(text domain)→jsonb {accounts:int}`) = how many accounts carry a warning that only comes from agreed entries not yet entered; with `accounts > 0` the list after publishing gets the line `core.handoff.effect`. All three errors are neutral. Optional `alert_prompt_fn` (`<pkg>.fn_*`, `fn(jsonb alert, text chat_id)→jsonb {kind, card, options, payload}` or NULL, no `plan_step` needed): turns one new alert of the shared drift check into its own open question (`core.fn_advisor_alert_prompts`: at most one per run, not on the first run, never while the owner chat has an open or waiting question; NULL, an error or a refusal keep it a digest line); signature checked by `contract_lint` (ALERT-PROMPT). |
 | `context_scopes` | – | **Nested** `{ "<context_name>": { "scope", "write_permission" } }` — declares the scope (`household`/`per_user`) + write_permission (`owner_only`/`adults_only`/`own_user_only`) of a facts-context (§3.3, P0a). Host (`_seed_context_scopes`) seeds it into `core.context_scopes`; `agent.fn_check_write_permission` enforces it (identity from `fn_resolve_sender`). Data enums, **no** own-schema check. Every `context_validators` key needs a row (`contract_lint` Check 10). |
 | `context_skeletons` | – | **Nested** `{ "<context_name>": { agent_name, description, content, facts } }` — package-owned facts-contexts whose EMPTY skeleton the package itself creates (Install-UX-Phase 6; Debian-postinst pattern). Host (`seed_data.sh _seed_context_skeletons`) inserts the row **insert-only** (`ON CONFLICT DO NOTHING`, lazy, `managed_by='agent'`, `package=<pkg>`) on every install/update, also with `--no-seed` — existing (PII) facts are never touched; `fn_pkg_purge_data` removes it with the package. Every key must be a `context_validators` key and must not be `per_user`; conversely every household-scoped `context_validators` key needs a skeleton (`contract_lint` 15b/16a; details §3.3). |
 | `monitor_acquisition_methods` | – | **Nested** `{ "<method>": { acquire_fn, validate_fn, params_description } }` — package value-acquisition methods of the core trigger monitoring (§3.9, Phase B). Host (`_seed_monitor_acquisition_methods`) upserts them into `core.monitor_acquisition_methods` (fns own-schema-scoped, `(jsonb)` arity); `params_description` (EN) is build-time data baked into the monitor tools; the owner-visible name lives in the text catalog (`<pkg>.monitor_method.<method>`, §3.11). **Core** declares none (its builtins are init rows). `contract_lint` Check 18. |
@@ -133,7 +133,7 @@ The host seeds them into the package's own state table via `seed_data.sh` (`_see
   is **no** guide→package delegation: the guide onboards only `household`; each package onboards its own
   sections. The mandatory-onboarding gate (finance advisor pre-req, finance-owned key `feature.onboarding_gate`) reads the same combined
   fn (`core.complete AND package.complete`), except that open sections marked `"gates_advisor": false` in `sections.json` do not block it (finance: the emergency reserve and the monthly statement check). The flag only matters for a package whose advisor has such a hard entry gate and is not itself the onboarding agent (finance); career's advisor onboards its own sections, estate has no package gate.
-- **Next-step card + follow-up (Roter Faden 2026-10-23):** every `set_onboarding_section` tool ends with
+- **Next-step card + follow-up (Roter Faden):** every `set_onboarding_section` tool ends with
   `New-OnboardingProgressCallNode` (core service `core:onboarding_progress` → `core.sub_onboarding_progress`, fire-and-
   forget). `core.fn_set_onboarding_section` returns `area_completed_now` (this call closed the area — advisory-locked per
   (package, person), exactly once per transition) and `area_all_skipped`; the sub then sends the `/onboarding` overview
@@ -143,7 +143,7 @@ The host seeds them into the package's own state table via `seed_data.sh` (`_see
   followed up by `agent.guide.cron_onboarding_nudge` (`core.fn_onboarding_nudges_due`: 3 / 10 idle days on
   `status_changed_at`, then silence until new open sections appear) — so `status_changed_at` is part of the convention
   and is stamped only by `fn_set_onboarding_section` / `fn_reset_onboarding_state` (status changes, not label resyncs).
-- **Plan step (2026-10-28):** an advisor domain with `advisors.<domain>.plan_step` (§1 table) gets a *recommended* step
+- **Plan step:** an advisor domain with `advisors.<domain>.plan_step` (§1 table) gets a *recommended* step
   behind its package's sections — never a section: it counts neither in the progress nor in the "all set up" latch
   (`fn_onboarding_progress_event` and the setup nudges read only `sections`), it never blocks the path to other areas.
   A started plan (draft) has its own reminder, `agent.advisor.cron_resume_nudge` (`core.fn_advisor_resume_due`: 4 / 14
@@ -159,10 +159,10 @@ The host seeds them into the package's own state table via `seed_data.sh` (`_see
   The button `plan:<domain>` is a `callback_handlers` prefix (`core.fn_handle_plan_cb`, member_permeable) → the
   orchestrator's build-time arm per domain starts the `advisor_agent` with a fixed English task + the tapper's reply
   language.
-- **Plan cards (2026-11-04):** a package that binds `core:propose_plan_topics` carries `<pkg>.plan.name` and
+- **Plan cards:** a package that binds `core:propose_plan_topics` carries `<pkg>.plan.name` and
   `<pkg>.plan_section.<section_key>` in every language (the cards show them; `contract_lint` 28b checks them against the
   key list in the advisor prompt).
-- **Plan sharing (2026-10-28):** after publishing a **household** plan, `tool_publish_plan` offers the owner
+- **Plan sharing:** after publishing a **household** plan, `tool_publish_plan` offers the owner
   "Inform adults" (`core.fn_plan_share_preview`; button `plan:share:<domain>:<version>`). `core.sub_share_plan` sends each
   adult member (role `partner`, connected, person reminder `plan_news` on; one rule `core.fn_plan_adult_recipients`)
   one message per plan version (latch `plan_news` `<pid>:<domain>:p<plan_id>`, set only after a delivered send by
@@ -194,7 +194,7 @@ The host seeds them into the package's own state table via `seed_data.sh` (`_see
   entry handed over has one of these results or its time limit passed.
   The handoff agent defers such an entry with `tool_defer_handoff_task` instead of a workaround; skipping leaves an entry open,
   `dropped` ends it for good.
-- **Button follow-up (2026-10-28):** every button arm that starts an agent records it after the relay
+- **Button follow-up:** every button arm that starts an agent records it after the relay
   (`agent.fn_set_dispatch_followup`); the next routed message reads it once (`agent.fn_take_dispatch_followup`, 30 min) →
   router flag `followup_agent` (router rule 2a). One row per chat, last write wins; commands do not consume it. The same
   node writes the run into the router memory (`agent.fn_set_router_button_turn`), which is what the router actually follows.
@@ -366,7 +366,7 @@ removed — which only the host does, at **uninstall** (§6). Core is never unin
 are permanent. The list covers **runtime-created** contexts too (`family`, `finance_profile`, `financial_planning`),
 which have no `.md` to carry frontmatter — the decisive reason this is a manifest list, not a per-file flag.
 Replaces the retired name-hardcode + mutable `metadata.protected` flag + name-pattern auto-protect trigger
-(owner directive 2026-06-18, arch-challenge ADOPT). PK = one declaration per context; `package` scopes the
+(owner directive, arch-challenge ADOPT). PK = one declaration per context; `package` scopes the
 uninstall purge.
 
 ### 3.5 `catalog` manifest block (WS-B7 — per-fragment capabilities catalog)
@@ -866,7 +866,7 @@ page computes nothing — states, progress and sums come from the DB.
   sentence about the whole section (not a list row); `item.trend` = a change shown under the value as arrow + text in
   text colour (gain/return is information, not a verdict, so no pill colour); `footer` = one small grey line after all sections for a source credit a licence requires on the page (text + one link; the renderer opens only `https:` URLs via `Telegram.WebApp.openLink`; no free HTML). A handler sets it only when the screen needs it (finance: the screen uses an exchange rate, `finance.fn_app_fx_footer`); probe answers never carry it. Money may carry `sign: true`
   (`core.fn_ui_money(v, cur, true)`): the renderer puts `+` before a positive amount (gain since purchase, inflows).
-- **Structure rules** (UX-Gesamtkonzept 2026-10-31, `.claude/plans/mini-app-ux-gesamtkonzept-ergebnis.md`):
+- **Structure rules** (UX-Gesamtkonzept, `.claude/plans/mini-app-ux-gesamtkonzept-ergebnis.md`):
   - One question per section, written as a sentence in the handler header (`-- Abschnitt <title key>: Frage: …?`); a
     row belongs to a section only if it answers that question. contract_lint (30) checks the header lines against the
     section title literals.
@@ -1002,7 +1002,7 @@ hardened (`SET search_path = pg_catalog`, all objects schema-qualified), `REVOKE
 Phase 3a adds `core.fn_advisor_read_plan(text)` (O1 — the engine finance_ro reads `agent.advisor_plans`
 only through it). Later phases copy it 1:1 for further sensitive reads.
 
-### 4.1 Package read-contract — the Core-host read window (Owner-lock 2026-06-18)
+### 4.1 Package read-contract — the Core-host read window (Owner-lock)
 
 The privileged Core host runs **core-owned agents** (`agent.monitor`, `agent.guide`) whose free-SQL read
 path (`postgres_select`) needs to browse **both** their own `agent`/`core` tables **and** a package's data
@@ -1012,7 +1012,7 @@ before saving it as a trigger). The narrow package role `<pkg>_ro` cannot serve 
 
 - **`core_ro`** — a Core-host read-only login role (**not** a package isolation role, distinct from the
   "Core gets no core_rw/_ro" rule in §2 which is about isolation roles). In `agent` + `core` it reads **only an
-  allowlist** (Owner decision 2026-11-07): the list and the reason per entry are in
+  allowlist** (Owner decision): the list and the reason per entry are in
   `packages/core/db/util/util_create_core_ro.sql`; a new table stays invisible until it is listed there
   (`tests/db/core/test_core_ro_allowlist.sql`); `core.backup_key` is REVOKEd from it (backup key). The core-agent n8n
   read credentials (`__CRED_POSTGRES_CORE_RO__`) connect as `core_ro`. Write-safety for LLM-authored SQL is
@@ -1024,7 +1024,7 @@ before saving it as a trigger). The narrow package role `<pkg>_ro` cannot serve 
   a package must not be able to hide from host oversight (no opt-in flag). The window falls away with the
   schema on uninstall. Views remain the **recommended first stop** (tool-description steering); raw tables
   are readable as fallback (max host context — Owner decision).
-- **Person privacy beats host oversight (Owner decision 2026-10-24, "strictly private"):** the free-SQL roles
+- **Person privacy beats host oversight (Owner decision, "strictly private"):** the free-SQL roles
   (`core_ro`, `<pkg>_ro`) never see another person's private data. The **host derives** it — still no package
   flag: in a package with `per_user` scopes (`core.fn_package_is_per_user`) every table with `person_id NOT NULL`
   plus every view depending on it loses `SELECT` for `<pkg>_ro` and `core_ro` (`core.fn_provision_package_roles`;
@@ -1245,7 +1245,7 @@ fall with `DROP SCHEMA <pkg> CASCADE`.
 `core.schema_version` (so a `--keep-data`-uninstalled package is covered), schema must exist.
 
 - **`core.fn_reset_user_data('RESET')`** (owner ops, destructive, wrapper `util_reset_user_data.sql`; owner decision
-  2026-10-19 "Werkszustand"): back to the post-install state — **deny-by-default** over the package schemas (PG
+  "Werkszustand"): back to the post-install state — **deny-by-default** over the package schemas (PG
   `pg_extension_config_dump` precedent): every base table is emptied except tables marked `COMMENT ON TABLE … IS
   'lifecycle:reference - <reason>'` (seed catalogs/caches), extension-owned tables and `<pkg>.onboarding_state`; a
   schema marked `COMMENT ON SCHEMA … IS 'lifecycle:reset-skip - <reason>'` is left alone entirely (for a package whose
@@ -1295,7 +1295,7 @@ aware package can read them without depending on finance. That is already the pl
 family read actually exists**, P9). No contract change needed; `core_api` stays 0.x until a real second
 package exercises this in code.
 
-**Update (2026-06-28 — WS-0 `career`, the real second consumer):** the career-coach advisor domain now exists
+**Update (WS-0 `career`, the real second consumer):** the career-coach advisor domain now exists
 as a **scaffold**. WS-0 confirms the **structural** half of this validation **in code** — own schema `career` +
 isolated roles `career_rw`/`career_ro` + a near-empty manifest + the install/uninstall lifecycle all generalize
 unchanged (`tests/db/career/test_career_isolation.sql`). Building it surfaced two finance-shaped tooling assumptions the
@@ -1345,7 +1345,7 @@ wird unten als „bei uns anders"-Notiz festgehalten (damit sie nicht je Paket r
   (fn-Arity, `member_permeable` fail-closed, Cross-CHECKs) — eine kind/key/fn-Sammeltabelle verloere sie ("DB ist
   Gesetz"). fn-Spalten bleiben `text` + `to_regprocedure` (ein `regprocedure`-Wert in einer Zeile erzeugt kein
   `pg_depend` und blockt `pg_upgrade`, Q5).
-- **Bank-To-do klassifiziert selbst (finance `fn_standing_orders`, arch-challenge 2026-10-29):** Summen lesen sonst
+- **Bank-To-do klassifiziert selbst (finance `fn_standing_orders`, arch-challenge):** Summen lesen sonst
   `recurring_cashflow_classified`; diese View kennt aber nur regulär Laufendes (Start innerhalb eines Rhythmus), die
   Bank-To-do und die Spar-Deckung brauchen auch später Kommendes. Kredit-Ausschluss über den Ketten-Kopf wie in der View.
 - **Reset-Marker am Tabellen-Objekt statt Manifest-Keep-Liste (Phase B, Q1 ADOPT):** SQL liest keine Manifeste; ein
@@ -1369,13 +1369,13 @@ wird unten als „bei uns anders"-Notiz festgehalten (damit sie nicht je Paket r
   `agent.estate.cron_review_register` (Opus-M4: ohne Publish-Knopf liefe der Review sonst nie) — er ruft
   `core.fn_advisor_review_evaluate('estate', NULL, '{}')` monatlich, self-still über den Latch. household → `person_id`
   NULL (keine `context_scopes`-Zeile, `fn_context_persons('estate_overview')` leer). **Kein** Publish-Ziel; als Haushalts-Erinnerung steht er in
-  `cron_labels.list` (schaltbar in `/reminders`). Seit dem Roten Faden (2026-10-23) trägt estate `advisors.estate.own_review_cron:
+  `cron_labels.list` (schaltbar in `/reminders`). Seit dem Roten Faden trägt estate `advisors.estate.own_review_cron:
   true` → die geteilten Advisor-Crons lassen die Domäne aus (vorher latchte der geteilte Drift-Wächter estate-Alerts
   unter „Plan-Abweichung" und der eigene Cron fand den Latch verbraucht). „Erst einladen, dann mahnen": `estate.fn_advisor_review`
   liefert Alerts erst, wenn mindestens ein estate-Onboarding-Abschnitt `completed` ist.
 - **Vision-Modell-Keys distinkt:** finance `model.vision_extract` ≠ career `model.cv_extract` (`UNIQUE(category,key)`
   verbietet Teilen; je Paket eigenes Privacy-getuntes Vision-Modell). Kein Rename.
-- **Cron-Toggle-Modell (Owner-Direktive, gelockt 2026-06-28):** ZWEI legitime Muster, unterschieden allein durch den
+- **Cron-Toggle-Modell (Owner-Direktive, gelockt):** ZWEI legitime Muster, unterschieden allein durch den
   `cron_enable`-**Default-Wert** (kein neues Schema). **Opt-in** (`value=false`, z. B. `drift_check`/`plan_review`/
   `learn_context`): startet AUS; SETUP-Aktivierung per Chat-Knopf `cron_on:<key>` (am Publish-/Onboarding-Angebot),
   LAUFZEIT-Abschaltung per `cron_off:<key>` (an Nudge/Karte), RE-AKTIVIEREN per `/reminders` (seit Paket B, s. u.)
@@ -1387,7 +1387,7 @@ wird unten als „bei uns anders"-Notiz festgehalten (damit sie nicht je Paket r
   (= die Opt-in-Keys der Manifest-Liste `cron_labels.list`; die Toast-/Meldungstexte stehen seit Textkatalog Phase B im
   Katalog `<pkg>.cron.<key>.*` und kommen in der Sprache des Tippenden, fn bleibt rein `{ok,key,enabled}`); die Konsole (`config_cli`) schreibt direkt. Publish bietet **zwei getrennte**
   Aktivierungs-Knöpfe (`drift_check` + `plan_review`, unabhängig schaltbar) — Owner-Entscheid statt eines Sammel-Knopfs.
-  **Person-Reminder (Roter Faden 2026-10-23):** Manifest `cron_labels.person: { "<key>": { "default_enabled": bool } }` →
+  **Person-Reminder (Roter Faden):** Manifest `cron_labels.person: { "<key>": { "default_enabled": bool } }` →
   `core.cron_labels.scope='person'`; jede Person schaltet ihre Zustellung selbst per `rem:on|off:<key>` (Registry-Handler
   `core.fn_handle_reminder_cb`, member_permeable → `agent.reminder_prefs`), die eine Prüf-Adresse ist
   `core.fn_reminder_allowed(key, person_id)` (Notschalter `cron_enable` UND Präferenz/Default). Ihr `cron_enable` ist

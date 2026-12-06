@@ -251,7 +251,7 @@
     "callback_data": "onboarding:_area:finance",
     "expected_sub": "core.sub_send_onboarding_menu",
     "expected_node": "Send area finance",
-    "notes": "Onboarding-Plan-Schritt (2026-10-28): die Fixture hat Konten und Ausgaben, aber keine regelmaessige Einnahme -> finance.fn_plan_readiness ready=false -> die Bereichsansicht zeigt die Plan-Zeile line_not_ready und den Hinweis not_ready mit den fehlenden Punkten; der Plan-Knopf wird zu Zuerst: <Abschnitt> (onboarding:finance:liabilities). Deterministisch, kein LLM."
+    "notes": "Onboarding-Plan-Schritt: die Fixture hat Konten und Ausgaben, aber keine regelmaessige Einnahme -> finance.fn_plan_readiness ready=false -> die Bereichsansicht zeigt die Plan-Zeile line_not_ready und den Hinweis not_ready mit den fehlenden Punkten; der Plan-Knopf wird zu Zuerst: <Abschnitt> (onboarding:finance:liabilities). Deterministisch, kein LLM."
   },
   {
     "id": "ri07e",
@@ -288,7 +288,7 @@
     "from_uid": 880055071,
     "callback_data": "plan:share:finance:999",
     "expected_node": "Answer dispatched cb",
-    "notes": "Plan teilen (2026-10-28): Version 999 ist nie die aktive -> Toast core.toast.plan_not_current statt core.sub_share_plan. Der Versand-Pfad (Empfaenger, Merker, Sprache) ist in test_fn_plan_share_targets.sql deterministisch abgedeckt."
+    "notes": "Plan teilen: Version 999 ist nie die aktive -> Toast core.toast.plan_not_current statt core.sub_share_plan. Der Versand-Pfad (Empfaenger, Merker, Sprache) ist in test_fn_plan_share_targets.sql deterministisch abgedeckt."
   },
   {
     "id": "ri07g",
@@ -325,7 +325,7 @@
     "callback_data": "onboarding:finance:accounts",
     "expected_node": "Set followup onboarding finance",
     "expect_router_memory": "NOFRAME",
-    "notes": "Folge-Bindung (arch-challenge 2026-10-28): jeder Knopf-Arm merkt sich nach dem Relay den Agenten (agent.fn_set_dispatch_followup); die naechste Text-Nachricht liest ihn einmalig im Followup pin. Derselbe Knoten traegt den Lauf im Router-Gedaechtnis nach (agent.fn_set_router_button_turn, Signal NOFRAME als letzte Zeile). TTL/Einmaligkeit: test_fn_dispatch_followup.sql."
+    "notes": "Folge-Bindung (arch-challenge): jeder Knopf-Arm merkt sich nach dem Relay den Agenten (agent.fn_set_dispatch_followup); die naechste Text-Nachricht liest ihn einmalig im Followup pin. Derselbe Knoten traegt den Lauf im Router-Gedaechtnis nach (agent.fn_set_router_button_turn, Signal NOFRAME als letzte Zeile). TTL/Einmaligkeit: test_fn_dispatch_followup.sql."
   },
   {
     "id": "ri14",
@@ -457,7 +457,7 @@
     "voice_file_id": "mock_voice_speech",
     "expected_node": "Chat message normalization branch 2",
     "expected_output_contains": "Mock-Transkript: Wie hoch ist mein Kontostand?",
-    "notes": "Regression 2026-10-21: das Transkript kam als 'null' beim Orchestrator an (Tool las $json.text, Gemini liefert content.parts[].text). Braucht mock_telegram + mock_llm mit Gemini-Credential (TEST_GOOGLE_API_KEY). chat_message muss das Mock-Transkript tragen; der Agent dahinter laeuft gegen den Mock-LLM (gratis)."
+    "notes": "Regression: das Transkript kam als 'null' beim Orchestrator an (Tool las $json.text, Gemini liefert content.parts[].text). Braucht mock_telegram + mock_llm mit Gemini-Credential (TEST_GOOGLE_API_KEY). chat_message muss das Mock-Transkript tragen; der Agent dahinter laeuft gegen den Mock-LLM (gratis)."
   },
   {
     "id": "ri22c",
@@ -545,7 +545,7 @@
     "callback_data": "onboarding:career:profile_basics",
     "expected_node": "Answer group tap",
     "expected_not_node": "Trigger normalize",
-    "notes": "Security-Audit 2026-10 (Owner: nur Einzelchats): 'Private chat?' verwirft Gruppen-Updates vor jedem DB-Zugriff; ein Knopf-Tipp bekommt nur eine leere answerCallbackQuery (Lade-Kreisel stoppt). Der Treiber setzt type=group bei negativer chat_id."
+    "notes": "Security-Audit (Owner: nur Einzelchats): 'Private chat?' verwirft Gruppen-Updates vor jedem DB-Zugriff; ein Knopf-Tipp bekommt nur eine leere answerCallbackQuery (Lade-Kreisel stoppt). Der Treiber setzt type=group bei negativer chat_id."
   },
   {
     "id": "ri127",
@@ -893,7 +893,7 @@
     "text": "Gruppe einundfuenfzig",
     "expected_node": "Private chat?",
     "expected_not_node": "Ingress record",
-    "notes": "Security-Audit 2026-10 (Owner: nur Einzelchats): in einer Gruppe ist chat.id negativ (HITL-Sentinel-Pfad) und Antworten gingen an alle -> 'Private chat?' endet vor dem Ingress. Ersetzt den frueheren Gruppen-Burst-Fall."
+    "notes": "Security-Audit (Owner: nur Einzelchats): in einer Gruppe ist chat.id negativ (HITL-Sentinel-Pfad) und Antworten gingen an alle -> 'Private chat?' endet vor dem Ingress. Ersetzt den frueheren Gruppen-Burst-Fall."
   },
   {
     "id": "ri52",

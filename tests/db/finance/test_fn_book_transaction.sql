@@ -214,4 +214,100 @@ BEGIN
   RAISE NOTICE 'PASS book_transaction [interest+outflow -> ok:false (fee); inflow + interne Zinskorrektur ok]';
 END $$;
 
+-- Abgleich-Sperre: eine Handbuchung mit Datum bis zum letzten Abgleich zaehlte doppelt -> {ok:false, code:'reconciled'}.
+DO $$
+DECLARE
+  T       DATE := core.fn_today();
+  v_a     INT;
+  v_free  INT;
+  v_res   JSONB;
+  v_case  JSONB;
+  v_bal   NUMERIC;
+  v_cnt   INT;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__test_bt_recon__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  PERFORM finance.fn_book_transaction(jsonb_build_object('account_id', v_a, 'amount', '738.40', 'direction', 'inflow',
+    'transaction_date', (T - 10)::text));
+  v_res := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 738.40,
+    'reconciliation_date', (T - 3)::text));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP reconcile: %', v_res; END IF;
+  v_bal := finance.fn_get_balance(v_a);
+  SELECT count(*) INTO v_cnt FROM finance.transactions WHERE account_id = v_a;
+
+  FOR v_case IN SELECT e FROM jsonb_array_elements(jsonb_build_array(
+      jsonb_build_object('amount', '23.15', 'direction', 'outflow', 'transaction_date', (T - 4)::text),
+      jsonb_build_object('amount', '23.15', 'direction', 'outflow', 'transaction_date', (T - 3)::text),   -- Stichtag selbst
+      jsonb_build_object('amount', '1.87', 'direction', 'inflow', 'category', 'interest', 'transaction_date', (T - 5)::text),
+      jsonb_build_object('amount', '6.45', 'direction', 'outflow', 'category', 'fee', 'transaction_date', (T - 5)::text),
+      jsonb_build_object('amount', '3.28', 'direction', 'outflow', 'category', 'interest', 'interest_correction', true,
+                         'transaction_date', (T - 5)::text))) AS x(e) LOOP
+    v_res := finance.fn_book_transaction(v_case || jsonb_build_object('account_id', v_a));
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM false OR v_res->>'code' IS DISTINCT FROM 'reconciled' THEN
+      RAISE EXCEPTION 'FAIL book_transaction [abgeglichen %]: erwartet ok=false code=reconciled, got %', v_case, v_res; END IF;
+    -- Probelauf vor der Karte lehnt identisch ab
+    v_res := core.fn_dry_run('finance.fn_book_transaction(jsonb)'::regprocedure, v_case || jsonb_build_object('account_id', v_a));
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM false OR v_res->>'code' IS DISTINCT FROM 'reconciled' THEN
+      RAISE EXCEPTION 'FAIL book_transaction [Probelauf %]: erwartet ok=false code=reconciled, got %', v_case, v_res; END IF;
+  END LOOP;
+  IF finance.fn_get_balance(v_a) <> v_bal OR (SELECT count(*) FROM finance.transactions WHERE account_id = v_a) <> v_cnt THEN
+    RAISE EXCEPTION 'FAIL book_transaction [abgeglichen]: trotz ok:false gebucht'; END IF;
+
+  v_res := finance.fn_book_transaction(jsonb_build_object('account_id', v_a, 'amount', '31.60', 'direction', 'outflow',
+    'transaction_date', (T - 2)::text));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'account_balance')::numeric IS DISTINCT FROM v_bal - 31.60 THEN
+    RAISE EXCEPTION 'FAIL book_transaction [nach dem Abgleich]: %', v_res; END IF;
+
+  -- Abgleich heute: eine Buchung ohne Datum (= heute) steckt schon im bestaetigten Stand
+  v_res := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', v_bal - 31.60,
+    'reconciliation_date', T::text));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP reconcile heute: %', v_res; END IF;
+  v_res := finance.fn_book_transaction(jsonb_build_object('account_id', v_a, 'amount', '17.90', 'direction', 'outflow'));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM false OR v_res->>'code' IS DISTINCT FROM 'reconciled' THEN
+    RAISE EXCEPTION 'FAIL book_transaction [heute abgeglichen, ohne Datum]: %', v_res; END IF;
+
+  -- nie abgeglichenes Konto ohne Startbetrag: Nachtragen bleibt frei
+  v_free := (finance.fn_create_account('{"name":"__test_bt_unrec__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  v_res := finance.fn_book_transaction(jsonb_build_object('account_id', v_free, 'amount', '46.75', 'direction', 'outflow',
+    'transaction_date', (T - 400)::text));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'FAIL book_transaction [nie abgeglichen, altes Datum]: %', v_res; END IF;
+  RAISE NOTICE 'PASS book_transaction [Abgleich-Sperre: bis Stichtag code=reconciled, danach frei]';
+END $$;
+
+-- Startbetrag: eine Handbuchung, die der beim Anlegen genannte Saldo schon enthaelt -> {ok:false, code:'before_opening'}.
+DO $$
+DECLARE
+  T       DATE := core.fn_today();
+  v_a     INT;
+  v_new   INT;
+  v_res   JSONB;
+  v_d     DATE;
+  v_cnt   INT;
+BEGIN
+  v_res := finance.fn_create_account(jsonb_build_object('name', '__test_bt_floor__', 'account_type', 'cash', 'currency', 'EUR',
+    'opening_balance', 4000, 'opening_balance_date', (T - 20)::text));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP account: %', v_res; END IF;
+  v_a := (v_res->>'account_id')::int;
+  SELECT count(*) INTO v_cnt FROM finance.transactions WHERE account_id = v_a;
+  FOREACH v_d IN ARRAY ARRAY[T - 21, T - 20] LOOP
+    v_res := finance.fn_book_transaction(jsonb_build_object('account_id', v_a, 'amount', '60', 'direction', 'outflow',
+      'transaction_date', v_d::text));
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM false OR v_res->>'code' IS DISTINCT FROM 'before_opening' THEN
+      RAISE EXCEPTION 'FAIL book_transaction [Startbetrag %]: erwartet ok=false code=before_opening, got %', v_d, v_res; END IF;
+  END LOOP;
+  IF finance.fn_get_balance(v_a) <> 4000 OR (SELECT count(*) FROM finance.transactions WHERE account_id = v_a) <> v_cnt THEN
+    RAISE EXCEPTION 'FAIL book_transaction [Startbetrag]: trotz ok:false gebucht'; END IF;
+  v_res := finance.fn_book_transaction(jsonb_build_object('account_id', v_a, 'amount', '60', 'direction', 'outflow',
+    'transaction_date', (T - 19)::text));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'account_balance')::numeric IS DISTINCT FROM 3940 THEN
+    RAISE EXCEPTION 'FAIL book_transaction [nach dem Startdatum]: %', v_res; END IF;
+
+  -- heute mit Saldo angelegt: der Saldo gilt als "morgens", eine Ausgabe von heute ist buchbar
+  v_new := (finance.fn_create_account('{"name":"__test_bt_floor_fresh__","account_type":"cash","currency":"EUR","opening_balance":900}'::jsonb)->>'account_id')::int;
+  v_res := finance.fn_book_transaction(jsonb_build_object('account_id', v_new, 'amount', '25', 'direction', 'outflow'));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'account_balance')::numeric IS DISTINCT FROM 875 THEN
+    RAISE EXCEPTION 'FAIL book_transaction [Anlagetag]: %', v_res; END IF;
+  RAISE NOTICE 'PASS book_transaction [Startbetrag: bis Startdatum code=before_opening, danach und am Anlagetag frei]';
+END $$;
+
 ROLLBACK;

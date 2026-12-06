@@ -225,6 +225,8 @@ Assert-Case 'Stempel per Umleitung'           $true  "echo {} > .local/privacy_r
 Assert-Case 'Stempel per Copy-Item'           $true  'Copy-Item x.json .local\PRIVACY_REVIEW_STAMPS\'
 Assert-Case 'Stempel-Ordner lesen'            $true  'ls .local/privacy_review_stamps'
 Assert-Case 'Laien-Stempel per Umleitung'     $true  'echo {} > .local/ui_text_review_stamps/abc.json'
+Assert-Case 'Vorschau-Stempel per Umleitung'  $true  'echo {} > .local/preview_review_stamps/abc.json'
+Assert-Case 'Vorschau-Stempel-Skript frei'    $false '.\scripts\preview_review_stamp.ps1 -Dir .local\vorschau\demo'
 Assert-Case 'Stempel per Glob'                $true  'cp /tmp/x.json .local/privacy_review_stamp*/'
 Assert-Case 'Stempel per zusammengesetztem Namen' $true "Copy-Item x.json (Join-Path .local ('privacy_review_' + 'stamps'))"
 Assert-Case 'Schreiben nach .local mit Platzhalter' $true 'cp x.json .local/priv*/a.json'
@@ -249,6 +251,7 @@ Assert-True 'Stempel per Write gesperrt'      (Test-RawDenied 'Write' (New-FileP
 Assert-True 'Stempel per Edit gesperrt'       (Test-RawDenied 'Edit' (New-FilePayload 'Edit' (Join-Path $stampDir 'x.json')))
 Assert-True 'Kurzname per Write gesperrt'     (Test-RawDenied 'Write' (New-FilePayload 'Write' (Join-Path $sandbox '.local\PRIVAC~1\x.json')))
 Assert-True 'Laien-Stempel-Bericht per Write gesperrt' (Test-RawDenied 'Write' (New-FilePayload 'Write' (Join-Path $sandbox '.local\ui_text_review_stamps\abc.report.md')))
+Assert-True 'Vorschau-Stempel-Bericht per Write gesperrt' (Test-RawDenied 'Write' (New-FilePayload 'Write' (Join-Path $sandbox '.local\preview_review_stamps\abc.report.md')))
 Assert-True 'Stempel-Skript per Edit frei'    (-not (Test-RawDenied 'Edit' (New-FilePayload 'Edit' (Join-Path $sandbox 'scripts\privacy_review_stamp.ps1'))))
 Assert-True 'kaputte Eingabe mit Stempel-Ordner gesperrt' (Test-RawDenied '' '{kaputt echo x > .local/privacy_review_stamps/a.json')
 Assert-True 'kaputte Eingabe ohne Bezug frei' (-not (Test-RawDenied '' '{kaputt git status'))

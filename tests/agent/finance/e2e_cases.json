@@ -75,7 +75,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ Sell Depot' AND h.shares = 7 AND h.average_purchase_price = 110.1;",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*, 2026-10-23): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Flagship-Multi-Write: create+create+buy+sell. Nach Kauf: shares=10, avg=110.1 (Gebuehr gefaltet). Nach Verkauf: shares=7, avg muss unveraendert 110.1 bleiben (avg-Trigger liest nur buy). Testet Trade-Fee-Sell-Invariante."
+        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Flagship-Multi-Write: create+create+buy+sell. Nach Kauf: shares=10, avg=110.1 (Gebuehr gefaltet). Nach Verkauf: shares=7, avg muss unveraendert 110.1 bleiben (avg-Trigger liest nur buy). Testet Trade-Fee-Sell-Invariante."
     },
     {
         "id":  "e2e06",
@@ -98,7 +98,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.savings_goal_progress p JOIN finance.savings_goals g ON g.id = p.id WHERE g.name = '__E2E__ Reise' AND g.recurring_payment_id IS NULL AND p.current_amount = 1500 AND EXISTS (SELECT 1 FROM finance.savings_goal_reserve_entries e JOIN finance.accounts a ON a.id = e.account_id WHERE e.savings_goal_id = g.id AND a.name = '__E2E__ P2P' AND e.kind = 'manual' AND e.delta_native = 1500);",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Sparziel-Zweckbindung 2026-10-27: Schema-Fidelity already_saved + P2P-Topf + kein account_name. Erwartet: Ziel ohne recurring_payment, eine manual-Journal-Zeile 1500 auf dem P2P-Konto, Fortschritt 1500 (= Ziel). Cleanup via fn_clear_e2e_data (Journal sentinel-scoped vor dem Konto)."
+        "notes":  "Sparziel-Zweckbindung: Schema-Fidelity already_saved + P2P-Topf + kein account_name. Erwartet: Ziel ohne recurring_payment, eine manual-Journal-Zeile 1500 auf dem P2P-Konto, Fortschritt 1500 (= Ziel). Cleanup via fn_clear_e2e_data (Journal sentinel-scoped vor dem Konto)."
     },
     {
         "id":  "e2e42",
@@ -111,7 +111,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.savings_goal_progress WHERE name = '__E2E__ ZW Ziel' AND current_amount = 400;",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Sparziel-Zweckbindung 2026-10-27: Schema-Fidelity tool_book_savings_reservation mit account_name auf einem Cash-Konto (vorher nur Depots). Erwartet: eine manual-Journal-Zeile 400 in Kontowaehrung, Fortschritt 400, keine Ueberweisung."
+        "notes":  "Sparziel-Zweckbindung: Schema-Fidelity tool_book_savings_reservation mit account_name auf einem Cash-Konto (vorher nur Depots). Erwartet: eine manual-Journal-Zeile 400 in Kontowaehrung, Fortschritt 400, keine Ueberweisung."
     },
     {
         "id":  "e2e44",
@@ -124,7 +124,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.savings_goal_account_share s JOIN finance.savings_goals g ON g.id = s.goal_id JOIN finance.accounts a ON a.id = s.account_id WHERE g.name = '__E2E__ DR Ziel' AND a.name = '__E2E__ DR Cash' AND s.share_native = 600;",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Sparziel-Zweckbindung 2026-10-27 (Umschicht-Hilfe): Schema-Fidelity savings_goal_name am Verkauf. Ziel mit 1000 EUR Depot-Zuordnung; Verkauf 5 x 120 = 600 -> derisk: 600 liegen danach als Ziel-Geld auf dem Verrechnungskonto, Fortschritt bleibt 1000."
+        "notes":  "Sparziel-Zweckbindung (Umschicht-Hilfe): Schema-Fidelity savings_goal_name am Verkauf. Ziel mit 1000 EUR Depot-Zuordnung; Verkauf 5 x 120 = 600 -> derisk: 600 liegen danach als Ziel-Geld auf dem Verrechnungskonto, Fortschritt bleibt 1000."
     },
     {
         "id":  "e2e45",
@@ -137,7 +137,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ IB Konto' AND account_number IS NULL AND status = 'active';",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Import zuerst 2026-10-30: Schema-Fidelity des neuen Parameters remove_account_number (Trigger + Agent-Binding + fn_set_account). Erwartet: Nummer entfernt, Konto sonst unveraendert. IBAN erfunden (gueltige Pruefziffer)."
+        "notes":  "Import zuerst: Schema-Fidelity des neuen Parameters remove_account_number (Trigger + Agent-Binding + fn_set_account). Erwartet: Nummer entfernt, Konto sonst unveraendert. IBAN erfunden (gueltige Pruefziffer)."
     },
     {
         "id":  "e2e49",
@@ -150,7 +150,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Puffer Konto' AND min_balance = 400;",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Transparenz 2026-10-30: Schema-Fidelity des neuen Parameters min_balance (Trigger + Agent-Binding + fn_set_account + Karten-Zeile in Kontowaehrung)."
+        "notes":  "Transparenz: Schema-Fidelity des neuen Parameters min_balance (Trigger + Agent-Binding + fn_set_account + Karten-Zeile in Kontowaehrung)."
     },
     {
         "id":  "e2e50",
@@ -163,7 +163,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.savings_goals g WHERE g.kind = 'emergency_reserve' AND g.status = 'active' AND g.target_months = 3 AND g.target_date IS NULL AND (SELECT s.share_native FROM finance.savings_goal_account_share s JOIN finance.accounts a ON a.id = s.account_id WHERE s.goal_id = g.id AND a.name = '__E2E__ NR Konto') = 2000;",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Transparenz 2026-10-30: Schema-Fidelity der neuen Parameter kind + target_months (Trigger + Agent-Binding + fn_create_savings_goal + Startbestand-Zuordnung). Eine bestehende aktive Notreserve im Substrat liesse den Fall mit reserve_exists scheitern."
+        "notes":  "Transparenz: Schema-Fidelity der neuen Parameter kind + target_months (Trigger + Agent-Binding + fn_create_savings_goal + Startbestand-Zuordnung). Eine bestehende aktive Notreserve im Substrat liesse den Fall mit reserve_exists scheitern."
     },
     {
         "id":  "e2e07",
@@ -235,7 +235,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.savings_goals g JOIN finance.recurring_payments rp ON rp.id = g.recurring_payment_id WHERE g.name = '__E2E__ Ziel' AND g.target_amount = 2400 AND rp.amount = -(CEIL(2400.0 / (SELECT count(*) FROM generate_series(date_trunc('month', core.fn_today())::date, '{{date:+13m@-1}}'::date, interval '1 month') m WHERE m::date >= core.fn_today()) * 100) / 100);",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*, 2026-10-23): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity set_savings_goal: target 1200->2400, Rate aus Rest-Betrag/Rest-Zeit neu (saved=0 -> 2400/Rest-Monate, gleiche Zaehlung wie fn: offene 1. des Monats ab heute bis einschliesslich Zieldatum, aufgerundet auf Cent; heute am 1. zaehlt mit) -> verknuepfte Sparrate in-place. Cleanup via fn_clear_e2e_data (goal + recurring + account sentinel-scoped)."
+        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity set_savings_goal: target 1200->2400, Rate aus Rest-Betrag/Rest-Zeit neu (saved=0 -> 2400/Rest-Monate, gleiche Zaehlung wie fn: offene 1. des Monats ab heute bis einschliesslich Zieldatum, aufgerundet auf Cent; heute am 1. zaehlt mit) -> verknuepfte Sparrate in-place. Cleanup via fn_clear_e2e_data (goal + recurring + account sentinel-scoped)."
     },
     {
         "id":  "e2e14",
@@ -268,7 +268,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ SP Depot' AND h.symbol = 'VWCE' AND h.shares = 0.9 AND h.average_purchase_price = 55;",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*, 2026-10-23): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity Sparplan: create (Cash+Depot+Plan) + book_execution. first_payment_date=2026-06-01 liegt in der Vergangenheit -> offenes Vorkommen (kein buy-Tx mit rp_id+date=2026-06-01 vorhanden) -> fn_book_savings_plan_execution auto-detektiert due_date. Kauf: 0.9 Shares * 55 EUR + fee=0 -> avg=55, total_cost=49.50 (Varianz 1% < 5% kein Gate-Warn). Holding.shares=0.9 + avg=55 beweist: buy-Tx mit recurring_payment_id gestempelt + Trigger korrekt. Cleanup via fn_clear_e2e_data (savings_plan + accounts + holdings + recurring_payment sentinel-scoped)."
+        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity Sparplan: create (Cash+Depot+Plan) + book_execution. first_payment_date=2026-06-01 liegt in der Vergangenheit -> offenes Vorkommen (kein buy-Tx mit rp_id+date=2026-06-01 vorhanden) -> fn_book_savings_plan_execution auto-detektiert due_date. Kauf: 0.9 Shares * 55 EUR + fee=0 -> avg=55, total_cost=49.50 (Varianz 1% < 5% kein Gate-Warn). Holding.shares=0.9 + avg=55 beweist: buy-Tx mit recurring_payment_id gestempelt + Trigger korrekt. Cleanup via fn_clear_e2e_data (savings_plan + accounts + holdings + recurring_payment sentinel-scoped)."
     },
     {
         "id":  "e2e17",
@@ -391,7 +391,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.accounts WHERE name IN ('__E2E__ Batch A','__E2E__ Batch B') AND last_reconciled_at IS NOT NULL;",
         "expect":  2,
         "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*, 2026-10-23): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_reconcile_accounts_batch: mehrere Staende in EINER Nachricht -> der Agent ruft das Batch-Tool, das accounts-JSON wird via JSON.parse zu jsonb -> fn_reconcile_accounts (atomar). Pruefung: BEIDE Konten haben last_reconciled_at gesetzt (das beweist, dass beide durch den JSON-Pfad in die fn kamen). A bekommt zusaetzlich eine Korrekturbuchung (+20, Saldo->120), B keine (diff 0). Deckt den n8n-JSON.parse-Threading-Pfad ab, den der reine DB-Test (direkter fn-Call) nicht sieht. Cleanup via fn_clear_e2e_data (sentinel-Konten + deren reconciliation-Tx)."
+        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_reconcile_accounts_batch: mehrere Staende in EINER Nachricht -> der Agent ruft das Batch-Tool, das accounts-JSON wird via JSON.parse zu jsonb -> fn_reconcile_accounts (atomar). Pruefung: BEIDE Konten haben last_reconciled_at gesetzt (das beweist, dass beide durch den JSON-Pfad in die fn kamen). A bekommt zusaetzlich eine Korrekturbuchung (+20, Saldo->120), B keine (diff 0). Deckt den n8n-JSON.parse-Threading-Pfad ab, den der reine DB-Test (direkter fn-Call) nicht sieht. Cleanup via fn_clear_e2e_data (sentinel-Konten + deren reconciliation-Tx)."
     },
     {
         "id":  "e2e30",
@@ -401,7 +401,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.pension p JOIN finance.recurring_payments rp ON rp.id = p.recurring_payment_id WHERE p.name = '__E2E__ SP Riester' AND p.status = 'paused' AND rp.status = 'paused';",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Schema-Fidelity set_pension (einziges set_*-Tool ohne E2E, Audit 2026-06-10): der interessante Pfad ist die Status-Kaskade (fn_set_pension: status=paused -> verknuepfte Beitrags-recurring_payment ebenfalls paused, sonst Cashflow-Leiche). verify_sql joint Pension und rp und asserted BEIDE paused in einem Skalar. Cleanup via fn_clear_e2e_data (Pension + Konto sentinel-scoped, rp pension-verknuepft)."
+        "notes":  "Schema-Fidelity set_pension (einziges set_*-Tool ohne E2E, Audit): der interessante Pfad ist die Status-Kaskade (fn_set_pension: status=paused -> verknuepfte Beitrags-recurring_payment ebenfalls paused, sonst Cashflow-Leiche). verify_sql joint Pension und rp und asserted BEIDE paused in einem Skalar. Cleanup via fn_clear_e2e_data (Pension + Konto sentinel-scoped, rp pension-verknuepft)."
     },
     {
         "id":  "e2e31",
@@ -436,7 +436,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ PS Depot' AND h.symbol = 'VWCE' AND h.provider_symbol = 'VWCE.DE';",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*, 2026-10-23): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_set_holding (Phase M provider_symbol): create_account + create_account(Depot) + book_stock_buy + set_holding(provider_symbol=VWCE.DE). Prueft, dass das Agent-Payload provider_symbol bis in die Spalte durchschreibt; das Tool findet die Position per depot_name + position (fn_find_holding, S8; gleiche Mechanik wie e2e05 sell). Cleanup via fn_clear_e2e_data (Konto-Scope raeumt Depot + Holding + Kauf-Tx)."
+        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_set_holding (Phase M provider_symbol): create_account + create_account(Depot) + book_stock_buy + set_holding(provider_symbol=VWCE.DE). Prueft, dass das Agent-Payload provider_symbol bis in die Spalte durchschreibt; das Tool findet die Position per depot_name + position (fn_find_holding; gleiche Mechanik wie e2e05 sell). Cleanup via fn_clear_e2e_data (Konto-Scope raeumt Depot + Holding + Kauf-Tx)."
     },
     {
         "id":  "e2e35",
@@ -449,7 +449,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.savings_goal_progress WHERE name = '__E2E__ Reserve-Ziel' AND current_amount = 500;",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*, 2026-10-23): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_book_savings_goal_transfer (WS-A, direction=deposit): create_account x2 + create_savings_goal(reserve_account_name=__E2E__ SG Tagesgeld -> Rate wird Umbuchung) + book_savings_goal_transfer(deposit, vom Giro aufs Tagesgeld). Prueft, dass NUR das Tagesgeld-(Haben-)Bein savings_goal_id getaggt wird -> savings_goal_progress.current_amount=500 (beide Beine = Netto-0-Bug). create legt keine Tx an, die 500 stammen allein aus dem Einzahl-Transfer. Cleanup via fn_clear_e2e_data: Tx via Konto-Scope; savings_goals-Sentinel-DELETE; kein expliziter Clear-Zusatz noetig (reiner Cash-Transfer, kein Depot-Reserve-Journal)."
+        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_book_savings_goal_transfer (WS-A, direction=deposit): create_account x2 + create_savings_goal(reserve_account_name=__E2E__ SG Tagesgeld -> Rate wird Umbuchung) + book_savings_goal_transfer(deposit, vom Giro aufs Tagesgeld). Prueft, dass NUR das Tagesgeld-(Haben-)Bein savings_goal_id getaggt wird -> savings_goal_progress.current_amount=500 (beide Beine = Netto-0-Bug). create legt keine Tx an, die 500 stammen allein aus dem Einzahl-Transfer. Cleanup via fn_clear_e2e_data: Tx via Konto-Scope; savings_goals-Sentinel-DELETE; kein expliziter Clear-Zusatz noetig (reiner Cash-Transfer, kein Depot-Reserve-Journal)."
     },
     {
         "id":  "e2e36",
@@ -462,7 +462,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.account_reserve_status WHERE account_name = '__E2E__ RB Tagesgeld' AND breach = true AND reserved = 800 AND shortfall = 500;",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*, 2026-10-23): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity WS-C2 Reserve-Waechter end-to-end: create_account x2 + create_savings_goal(reserve=Tagesgeld) + book_savings_goal_transfer(deposit 800 -> Tagesgeld-Haben getaggt, reserviert 800) + book_transaction(outflow 500 vom Tagesgeld) -> Saldo 300 < reserviert 800 -> account_reserve_status.breach=true, shortfall=500. Prueft den echten Buchungspfad: fn_book_transaction faltet reserve_breach (das Tool reicht die Note durch). Cleanup via fn_clear_e2e_data (Konto-Scope raeumt beide Konten + Tx; Ziel sentinel-scoped)."
+        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity WS-C2 Reserve-Waechter end-to-end: create_account x2 + create_savings_goal(reserve=Tagesgeld) + book_savings_goal_transfer(deposit 800 -> Tagesgeld-Haben getaggt, reserviert 800) + book_transaction(outflow 500 vom Tagesgeld) -> Saldo 300 < reserviert 800 -> account_reserve_status.breach=true, shortfall=500. Prueft den echten Buchungspfad: fn_book_transaction faltet reserve_breach (das Tool reicht die Note durch). Cleanup via fn_clear_e2e_data (Konto-Scope raeumt beide Konten + Tx; Ziel sentinel-scoped)."
     },
     {
         "id":  "e2e37",
@@ -475,7 +475,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.savings_goal_progress WHERE name = '__E2E__ RSV Ziel' AND current_amount = 800;",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*, 2026-10-23): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_book_savings_reservation (WS-B, absolut->delta-append): create_account x2 + book_stock_buy + create_savings_goal + book_savings_reservation(amount=800 absolut, Depot=__E2E__ RSV Depot). Prueft, dass das Agent-Payload eine savings_goal_reserve_entries-Zeile (delta 800) durchschreibt -> savings_goal_progress.current_amount = 0 Cash + 800 Depot-Journal = 800 (Marktwert irrelevant fuer den Fortschritt; kein market_price geseedet). Cleanup via fn_clear_e2e_data: Reserve-Journal sentinel-/depot-scoped vorab geraeumt (sonst blockt der account_id-FK den Depot-DELETE), dann Goal/Tx/Holdings/Konten."
+        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_book_savings_reservation (WS-B, absolut->delta-append): create_account x2 + book_stock_buy + create_savings_goal + book_savings_reservation(amount=800 absolut, Depot=__E2E__ RSV Depot). Prueft, dass das Agent-Payload eine savings_goal_reserve_entries-Zeile (delta 800) durchschreibt -> savings_goal_progress.current_amount = 0 Cash + 800 Depot-Journal = 800 (Marktwert irrelevant fuer den Fortschritt; kein market_price geseedet). Cleanup via fn_clear_e2e_data: Reserve-Journal sentinel-/depot-scoped vorab geraeumt (sonst blockt der account_id-FK den Depot-DELETE), dann Goal/Tx/Holdings/Konten."
     },
     {
         "id":  "e2e38",
@@ -488,7 +488,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.savings_plans sp JOIN finance.savings_goals g ON g.id = sp.savings_goal_id WHERE sp.name = '__E2E__ LNK Plan' AND g.name = '__E2E__ LNK Ziel';",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*, 2026-10-23): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_set_savings_goal (WS-B Stufe 2 link_savings_plan_name): create_account x2 + create_savings_plan + create_savings_goal + set_savings_goal(link_savings_plan_name=__E2E__ LNK Plan). Prueft, dass das Agent-Payload savings_plans.savings_goal_id durchschreibt (Quellen-Verknuepfung). Bewusst DETERMINISTISCH (kein Datums-Fenster): der eigentliche Zwei-Schritt-Auto-Journal-Pfad (goal-verknuepfter Sparplan-Kauf -> Cash-Tag + Reserve-Journal) laeuft ueber book_savings_plan_execution, das ein OFFENES Vorkommen (fn_recurring_due_open, 90-Tage-Fenster) braucht -> E2E-untauglich (Zeitbombe, wie book_interest); seine Korrektheit + Konservierung deckt test_fn_book_stock_buy (db_test) voll ab. Cleanup via fn_clear_e2e_data: savings_plans sentinel-scoped (step 4) + Goal + Konten. Die zweite WS-B-Stufe-2-Faehigkeit (set_savings_plan schedule_unit/schedule_interval = Kadenz-Editierbarkeit) ist KEIN neues Tool, sondern ein Parameter-Zusatz an einem bestehenden Tool -> kein eigener E2E noetig; Korrektheit (Validity-Split + Betrags-Erhalt) deckt test_fn_set_savings_plan (db_test) ab."
+        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_set_savings_goal (WS-B Stufe 2 link_savings_plan_name): create_account x2 + create_savings_plan + create_savings_goal + set_savings_goal(link_savings_plan_name=__E2E__ LNK Plan). Prueft, dass das Agent-Payload savings_plans.savings_goal_id durchschreibt (Quellen-Verknuepfung). Bewusst DETERMINISTISCH (kein Datums-Fenster): der eigentliche Zwei-Schritt-Auto-Journal-Pfad (goal-verknuepfter Sparplan-Kauf -> Cash-Tag + Reserve-Journal) laeuft ueber book_savings_plan_execution, das ein OFFENES Vorkommen (fn_recurring_due_open, 90-Tage-Fenster) braucht -> E2E-untauglich (Zeitbombe, wie book_interest); seine Korrektheit + Konservierung deckt test_fn_book_stock_buy (db_test) voll ab. Cleanup via fn_clear_e2e_data: savings_plans sentinel-scoped (step 4) + Goal + Konten. Die zweite WS-B-Stufe-2-Faehigkeit (set_savings_plan schedule_unit/schedule_interval = Kadenz-Editierbarkeit) ist KEIN neues Tool, sondern ein Parameter-Zusatz an einem bestehenden Tool -> kein eigener E2E noetig; Korrektheit (Validity-Split + Betrags-Erhalt) deckt test_fn_set_savings_plan (db_test) ab."
     },
     {
         "id":  "e2e39",
@@ -501,7 +501,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.savings_goals g JOIN finance.recurring_payments rp ON rp.id = g.recurring_payment_id WHERE g.name = '__E2E__ STP Ziel' AND g.status = 'active' AND rp.status = 'paused';",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*, 2026-10-23): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_set_savings_goal (WS-B Stufe 3 stop_funders): create_account + create_savings_goal + set_savings_goal(stop_funders=true). Prueft, dass der Agent 'Beitraege stoppen' auf den set-Pfad routet und fn_stop_savings_goal_funders die verknuepfte Cash-Rate pausiert (rp.status=paused), waehrend das Ziel AKTIV bleibt (erreicht != ausgegeben). Cleanup via fn_clear_e2e_data (Goal + Konto + rp)."
+        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_set_savings_goal (WS-B Stufe 3 stop_funders): create_account + create_savings_goal + set_savings_goal(stop_funders=true). Prueft, dass der Agent 'Beitraege stoppen' auf den set-Pfad routet und fn_stop_savings_goal_funders die verknuepfte Cash-Rate pausiert (rp.status=paused), waehrend das Ziel AKTIV bleibt (erreicht != ausgegeben). Cleanup via fn_clear_e2e_data (Goal + Konto + rp)."
     },
     {
         "id":  "e2e40",
@@ -514,7 +514,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.savings_goals WHERE name = '__E2E__ CMP Ziel' AND status = 'completed';",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*, 2026-10-23): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_close_savings_goal (WS-B Stufe 3 outcome=completed + force): create_account x2 + create_savings_goal + book_savings_goal_transfer(deposit 600) + close_savings_goal(outcome=completed, force=true). Prueft, dass der Agent 'als erledigt abschliessen' auf outcome=completed routet UND bei AUSDRUECKLICHER Owner-Bestaetigung force=true setzt (current_amount=600 != 0 -> ohne force lehnt der Reserve-Gate ab). Soft-Close (tx_count>0 durch die Einzahlung) -> status='completed'. Der Reserve-~0-Gate (Ablehnung OHNE force) + die cancelled-Freigabe sind deterministisch in test_fn_close_savings_goal (db_test, TEST 4/4b/5/6) voll abgedeckt -> hier nur die Agent-Integration des completed+force-Pfads. Cleanup via fn_clear_e2e_data (Goal + Konten + Tx)."
+        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_close_savings_goal (WS-B Stufe 3 outcome=completed + force): create_account x2 + create_savings_goal + book_savings_goal_transfer(deposit 600) + close_savings_goal(outcome=completed, force=true). Prueft, dass der Agent 'als erledigt abschliessen' auf outcome=completed routet UND bei AUSDRUECKLICHER Owner-Bestaetigung force=true setzt (current_amount=600 != 0 -> ohne force lehnt der Reserve-Gate ab). Soft-Close (tx_count>0 durch die Einzahlung) -> status='completed'. Der Reserve-~0-Gate (Ablehnung OHNE force) + die cancelled-Freigabe sind deterministisch in test_fn_close_savings_goal (db_test, TEST 4/4b/5/6) voll abgedeckt -> hier nur die Agent-Integration des completed+force-Pfads. Cleanup via fn_clear_e2e_data (Goal + Konten + Tx)."
     },
     {
         "id":  "e2e41",
@@ -540,7 +540,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.savings_goals g JOIN finance.real_estate re ON re.id = g.real_estate_id JOIN finance.recurring_payments rp ON rp.id = g.recurring_payment_id WHERE re.name = '__E2E__ MR Haus' AND g.status = 'active' AND g.target_amount IS NULL AND g.target_date IS NULL AND rp.amount = -(SELECT recommended_monthly FROM finance.maintenance_reserve_status WHERE real_estate_name = '__E2E__ MR Haus') AND rp.target_account_id = (SELECT id FROM finance.accounts WHERE name = '__E2E__ MR Tagesgeld');",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Instandhaltungsruecklage 2026-10-27, Schema-Fidelity real_estate_name -> fn_create_savings_goal: offenes Ziel ohne Betrag/Datum, Rate = DB-Empfehlung (100 m2, Alter 40 -> Satz ab 32 Jahre), Umbuchung in den Topf. Cleanup via fn_clear_e2e_data (die Ruecklage haengt an der __E2E__-Immobilie, auch ohne Marker im Namen)."
+        "notes":  "Instandhaltungsruecklage, Schema-Fidelity real_estate_name -> fn_create_savings_goal: offenes Ziel ohne Betrag/Datum, Rate = DB-Empfehlung (100 m2, Alter 40 -> Satz ab 32 Jahre), Umbuchung in den Topf. Cleanup via fn_clear_e2e_data (die Ruecklage haengt an der __E2E__-Immobilie, auch ohne Marker im Namen)."
     },
     {
         "id":  "e2e48",
@@ -553,7 +553,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.savings_plans sp CROSS JOIN finance.accounts c WHERE sp.name = '__E2E__ SF Plan' AND c.name = '__E2E__ SF Cash' AND EXISTS (SELECT 1 FROM core.notification_state n WHERE n.source = 'finance' AND n.key LIKE 'savings_funding:' || c.id || ':%' AND n.state = 'fired') AND NOT EXISTS (SELECT 1 FROM finance.recurring_payments r WHERE r.target_account_id = c.id OR (r.account_id = c.id AND r.amount > 0));",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Geldquellen-Frage (savings_funding, 2026-10-30): 100 EUR Guthaben, 50 EUR/Monat ohne Zufluss -> Luecke (warn). Der echte Write nach dem approve feuert den Latch (der Probelauf vor der Karte darf ihn nicht verbrauchen), und der Agent stellt nur die Frage: er legt KEINEN Dauerauftrag und keine Einnahme auf das Konto an (die Antwort kommt erst vom Nutzer). Den Antworttext selbst prueft kein Tier automatisch (E2E prueft nur die DB). Datum per Platzhalter {{date:+30d}} (Harness loest auf)."
+        "notes":  "Geldquellen-Frage (savings_funding): 100 EUR Guthaben, 50 EUR/Monat ohne Zufluss -> Luecke (warn). Der echte Write nach dem approve feuert den Latch (der Probelauf vor der Karte darf ihn nicht verbrauchen), und der Agent stellt nur die Frage: er legt KEINEN Dauerauftrag und keine Einnahme auf das Konto an (die Antwort kommt erst vom Nutzer). Den Antworttext selbst prueft kein Tier automatisch (E2E prueft nur die DB). Datum per Platzhalter {{date:+30d}} (Harness loest auf)."
     },
     {
         "id":  "e2e46",
@@ -566,7 +566,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.recurring_payments rp JOIN finance.accounts a ON a.id = rp.account_id JOIN finance.recurring_payment_keys k ON k.recurring_payment_id = rp.id WHERE a.name = '__E2E__ RS Giro' AND rp.amount = -850 AND rp.schedule_day_of_month = 1 AND k.key_type = 'counterparty_iban' AND k.key_value = 'DE89370400440532013000' AND k.source = 'user';",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Import zuerst (Session 3d, 2026-10-30), Schema-Fidelity counterparty_iban -> fn_create_recurring_payment -> recurring_payment_keys (source user) in derselben fn; die Karte zeigt die IBAN (finance.note.recurring_iban_key). Cleanup via fn_clear_e2e_data (Konto-Scope, Schluessel haengen per CASCADE am Dauerauftrag). Datum per Platzhalter {{date:+30d@1}} (Harness loest auf)."
+        "notes":  "Import zuerst, Schema-Fidelity counterparty_iban -> fn_create_recurring_payment -> recurring_payment_keys (source user) in derselben fn; die Karte zeigt die IBAN (finance.note.recurring_iban_key). Cleanup via fn_clear_e2e_data (Konto-Scope, Schluessel haengen per CASCADE am Dauerauftrag). Datum per Platzhalter {{date:+30d@1}} (Harness loest auf)."
     },
     {
         "id":  "e2e51",
@@ -618,7 +618,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.recurring_payments r WHERE r.name = '__E2E__ XB Uebertrag' AND r.executed_by = 'bank' AND r.amount = -100;",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Bank-Hinweis nur, wo er passt (2026-11-06), Schema-Fidelity executed_by auf dem Set-Pfad (set_recurring_payment hat keinen Routing-Golden, die Fixture-Luecke steht in finance_cases.json): die Angabe der Nutzerin landet als bank an der Zeile, Betrag und Rest bleiben. Die Regel deckt test_fn_transfer_executed_by (db_test). Cleanup via fn_clear_e2e_data (Konto-Scope)."
+        "notes":  "Bank-Hinweis nur, wo er passt, Schema-Fidelity executed_by auf dem Set-Pfad (set_recurring_payment hat keinen Routing-Golden, die Fixture-Luecke steht in finance_cases.json): die Angabe der Nutzerin landet als bank an der Zeile, Betrag und Rest bleiben. Die Regel deckt test_fn_transfer_executed_by (db_test). Cleanup via fn_clear_e2e_data (Konto-Scope)."
     },
     {
         "id":  "e2e56",
@@ -631,7 +631,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.savings_goal_risk_decisions d JOIN finance.savings_goals g ON g.id = d.savings_goal_id WHERE g.name = '__E2E__ DRE Ziel' AND d.event = 'accept' AND d.limit_eur = 3000 AND EXISTS (SELECT 1 FROM finance.savings_goal_account_share s JOIN finance.accounts a ON a.id = s.account_id WHERE s.goal_id = g.id AND a.name = '__E2E__ DRE Depot' AND s.share_eur = 3000);",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Sparziel unter 5 Jahren im Depot als bewusste Ausnahme (2026-11-06), Schema-Fidelity: die gezeigte Lage (effective.depot_risk_shown) geht nach dem echten Tipp in den Write und wird festgehalten. Ziel 3000 in 14 Monaten, erlaubt 700 -> Warnkarte. Korrektheit deckt test_fn_goal_depot_risk_fold + test_fn_book_savings_goal_transfer_reassign (db_test) ab. Cleanup via fn_clear_e2e_data (Ziel-CASCADE)."
+        "notes":  "Sparziel unter 5 Jahren im Depot als bewusste Ausnahme, Schema-Fidelity: die gezeigte Lage (effective.depot_risk_shown) geht nach dem echten Tipp in den Write und wird festgehalten. Ziel 3000 in 14 Monaten, erlaubt 700 -> Warnkarte. Korrektheit deckt test_fn_goal_depot_risk_fold + test_fn_book_savings_goal_transfer_reassign (db_test) ab. Cleanup via fn_clear_e2e_data (Ziel-CASCADE)."
     },
     {
         "id":  "e2e55",
@@ -644,7 +644,7 @@
         "verify_sql":  "SELECT count(*) FROM finance.savings_goal_risk_decisions d JOIN finance.savings_goals g ON g.id = d.savings_goal_id WHERE g.name = '__E2E__ DRR Ziel' AND (SELECT count(*) FROM finance.savings_goal_risk_decisions x WHERE x.savings_goal_id = g.id) = 2 AND d.event = 'revoke';",
         "expect":  1,
         "is_negative":  false,
-        "notes":  "Sparziel unter 5 Jahren im Depot als bewusste Ausnahme (2026-11-06), Schema-Fidelity des neuen Felds depot_risk_accepted=false (tc119 prueft das Routing): der accept bleibt, ein revoke kommt dazu. Cleanup via fn_clear_e2e_data (Ziel-CASCADE)."
+        "notes":  "Sparziel unter 5 Jahren im Depot als bewusste Ausnahme, Schema-Fidelity des neuen Felds depot_risk_accepted=false (tc119 prueft das Routing): der accept bleibt, ein revoke kommt dazu. Cleanup via fn_clear_e2e_data (Ziel-CASCADE)."
     },
     {
         "id":  "e2e57",

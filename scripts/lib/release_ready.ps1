@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# release_ready.ps1 -- Urteil "Release bereit": Nutzer-Sichtbares seit dem letzten Tag ist da, abgenommen und auf GitHub gruen.
+# release_ready.ps1 -- Urteil "Release bereit": Nutzer-Sichtbares seit dem letzten Tag ist da, samt Gesamtstand abgenommen und gruen.
 # Release-Umfang = Nutzer-Sichtbares; Unterbau (keine Datei nach Test-UiSurfacePath) loest das Urteil nie aus und haelt es nie auf.
 # Getrennt vom Abruf (git, GitHub), damit scripts/dev/release_ready_test.ps1 es an erfundenen Staenden prueft.
 # Aufruf und Einblendung: scripts/dev/release_ready.ps1. Dot-sourcen.
@@ -45,22 +45,32 @@ function Get-PushReadyLines([object[]]$Branches, [scriptblock]$UnknownToOrigin, 
     return $lines
 }
 
-# $Verdicts: @{ <workflow> ='green'|'red'|'pending'|'none' }; $HasVermerk: { param($art, $ref) bool }.
-# Rueckgabe: Ready, Line (Einblendung, nur wenn bereit), Reasons (warum nicht).
-function Get-ReleaseReadiness([object[]]$Items, [hashtable]$Verdicts, [scriptblock]$HasVermerk, [string]$Tag) {
+# $Verdicts: @{ <workflow> ='green'|'red'|'pending'|'none' }; $HasVermerk: { param($art, $ref) bool }; $Tip: Kopf des
+# Integrations-Stands. Er braucht die Abnahme selbst: Die Abnahme-Sperre prueft den Commit, der geholt wird, nicht dessen Teile.
+# Rueckgabe: Ready, Line (Einblendung: bereit, oder es fehlt nur die Abnahme des Kopfs; sonst leer), Reasons (warum nicht).
+function Get-ReleaseReadiness([object[]]$Items, [hashtable]$Verdicts, [scriptblock]$HasVermerk, [string]$Tag, [string]$Tip) {
     $reasons = @()
+    $short = { param($r) ([string]$r).Substring(0, [Math]::Min(8, ([string]$r).Length)) }
     $ui = @($Items | Where-Object { $_ -and @($_.Files | Where-Object { $_ -and (Test-UiSurfacePath $_) }).Count -gt 0 })
     if ($ui.Count -eq 0) { $reasons += "keine nutzer-sichtbare Aenderung seit $Tag" }
     $missing = @($ui | Where-Object { -not (& $HasVermerk 'abnahme' $_.Rev) })
-    if ($missing.Count) { $reasons += 'Abnahme fehlt: ' + (($missing | ForEach-Object { "$($_.Label) ($(([string]$_.Rev).Substring(0, [Math]::Min(8, ([string]$_.Rev).Length))))" }) -join ', ') }
+    if ($missing.Count) { $reasons += 'Abnahme fehlt: ' + (($missing | ForEach-Object { "$($_.Label) ($(& $short $_.Rev))" }) -join ', ') }
     foreach ($w in $script:ReleaseReadyWorkflows) {
         $v = if ($Verdicts -and $Verdicts.ContainsKey($w)) { [string]$Verdicts[$w] } else { 'none' }
         if ($v -ne 'green') { $reasons += "GitHub-Lauf $w`: $v" }
     }
+    $onlyTip = $false
+    if ($ui.Count -and -not ($Tip -and (& $HasVermerk 'abnahme' $Tip))) {
+        $onlyTip = [bool]$Tip -and $reasons.Count -eq 0
+        $reasons += "Abnahme des Gesamtstands fehlt ($(& $short $Tip)): erst Vorher/Nachher des Gesamtstands (Skill /ui-task), Abnahme und Release auf eine Karte"
+    }
     $line = $null
+    $labels = @($ui | ForEach-Object { $_.Label } | Select-Object -Unique)
+    $scope = "$($labels.Count) nutzer-sichtbare Aenderung(en) seit $Tag ($($labels -join ', '))"
     if ($reasons.Count -eq 0) {
-        $labels = @($ui | ForEach-Object { $_.Label } | Select-Object -Unique)
-        $line = "Release bereit: $($labels.Count) nutzer-sichtbare Aenderung(en) seit $Tag ($($labels -join ', ')) - dem Owner das Release vorschlagen (ein rc nur bei bekanntem Live-Risiko, mit Begruendung)."
+        $line = "Release bereit: $scope - dem Owner das Release vorschlagen (ein rc nur bei bekanntem Live-Risiko, mit Begruendung)."
+    } elseif ($onlyTip) {
+        $line = "Release fast bereit: $scope - erst Vorher/Nachher des Gesamtstands $(& $short $Tip) zeigen (Skill /ui-task), dann Abnahme und Release auf eine Karte."
     }
     return [pscustomobject]@{ Ready = ($reasons.Count -eq 0); Line = $line; Reasons = $reasons }
 }

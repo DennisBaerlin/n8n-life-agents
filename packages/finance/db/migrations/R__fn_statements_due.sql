@@ -10,8 +10,10 @@
 --   Leser: cron.reconcile_accounts (finance_ro), fn_apply_bank_statement (Feld statements_due nach dem Abgleich) und der
 --   Finance-Agent per postgres_select (Block STATEMENTS DUE der Beschreibung). Test: tests/db/finance/test_fn_statements_due.sql.
 --   Eingabe: p_today (NULL = core.fn_today()).
---   Rueckgabe: {cut_date, accounts:[{account_id, name, label, covered_until|null, file_export, never}]} -- nur faellige
---   Konten, never zuerst, dann covered_until, dann Name.
+--   Rueckgabe: {cut_date, accounts:[{account_id, name, label, covered_until|null, file_export, never, own_cycle}]} -- nur
+--   faellige Konten, never zuerst, dann covered_until, dann Name. own_cycle = der juengste gedruckte Auszug (ohne Export-Profil)
+--   folgt einem eigenen Bank-Takt (laenger als ein Monat oder nicht ab dem Monatsersten): dann gibt es keinen Monats-Auszug,
+--   der Monats-Check fragt nach dem Auszug bis zum Stichtag (finance.fn_statement_request).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statements_due(p_today date DEFAULT NULL)
 RETURNS jsonb LANGUAGE sql STABLE AS $$
@@ -40,6 +42,8 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
         'cut_date', (SELECT d FROM cut),
         'accounts', COALESCE((SELECT jsonb_agg(jsonb_build_object(
                          'account_id', id, 'name', name, 'label', label, 'covered_until', covered_until,
-                         'file_export', file_export, 'never', covered_until IS NULL)
+                         'file_export', file_export, 'never', covered_until IS NULL,
+                         'own_cycle', COALESCE(balance_source = 'printed' AND NOT file_export
+                                               AND (round((period_end - period_start + 1) / 30.0) > 1 OR extract(day FROM period_start) <> 1), false))
                          ORDER BY covered_until NULLS FIRST, name) FROM due), '[]'::jsonb));
 $$;

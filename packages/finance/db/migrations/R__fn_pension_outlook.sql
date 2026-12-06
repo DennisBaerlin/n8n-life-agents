@@ -13,7 +13,8 @@
 --                  der Zeitraum, ueber den die DRV ihre Szenarien hochrechnet (nicht ab heute, nicht bis zu einem
 --                  frueheren Wunsch-Rentenbeginn)
 --   p: { person_id (opt, nur diese Person), inflation_pct (opt, Zahl -- die Plan-Annahme; der Aufrufer reicht sie
---        herein, damit finance_ro keine agent.*-Tabelle lesen muss) }
+--        herein, damit finance_ro keine agent.*-Tabelle lesen muss), with_ids (opt, true = je Eintrag zusaetzlich pension_id;
+--        nur fuer fn_pension_statements_due, Berater und Plan-Fakten sehen keine Nummern) }
 --   Rueckgabe: {ok:true, pensions:[{name, pension_type, provider, owner, owner_person_id, never, statement_date,
 --   age_months, stale, regular_retirement_date, years_to_start, earning_points, reached_claim, projection,
 --   scenario_1pct, scenario_2pct, em_monthly, basis, scenario_1pct_real, scenario_2pct_real, inflation_pct | real_note}]};
@@ -48,6 +49,9 @@ BEGIN
             'name', v_r.name, 'pension_type', v_r.pension_type, 'provider', v_r.provider,
             'owner', v_r.owner, 'owner_person_id', v_r.owner_person_id,
             'never', v_r.statement_date IS NULL);
+        IF COALESCE((p->>'with_ids')::boolean, false) THEN
+            v_e := v_e || jsonb_build_object('pension_id', v_r.id);
+        END IF;
         IF v_r.statement_date IS NOT NULL THEN
             v_e := v_e || jsonb_strip_nulls(jsonb_build_object(
                 'statement_date', v_r.statement_date,

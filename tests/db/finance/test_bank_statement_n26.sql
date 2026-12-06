@@ -185,15 +185,14 @@ BEGIN
     RAISE NOTICE 'PASS [B10-B12 Vormerkung im Rest]';
 
     -- naechster Export: voriger Abgleich endete heute-3 (Rest dorthin verschoben, bestaetigt 1435). Die Karte -25 ist
-    -- jetzt gebucht, mit ihrem Kartendatum heute-4 (vor dem Schnitt, Referenz neu -> spaete Zeile). Dazu von Hand eine
-    -- Ausgabe -30 vor den Schnitt gebucht -> drift +30 stellt den bestaetigten Stand am Schnitt wieder her.
+    -- jetzt gebucht, mit ihrem Kartendatum heute-4 (vor dem Schnitt, Referenz neu -> spaete Zeile). Dazu steht neu eine
+    -- Ausgabe -30 vor dem Schnitt -> drift +30 stellt den bestaetigten Stand am Schnitt wieder her.
     UPDATE finance.bank_statements SET period_end = T - 3 WHERE id = (v_app->>'statement_id')::int;
     UPDATE finance.accounts SET last_reconciled_at = T - 3 WHERE id = v_acct;
     UPDATE finance.transactions SET transaction_date = T - 3 WHERE account_id = v_acct AND transaction_date > T - 3;
-    IF NOT (finance.fn_book_transaction(jsonb_build_object('account_id', v_acct, 'amount', '30', 'direction', 'outflow',
-                'category', 'other', 'transaction_date', (T - 4)::text)) ? 'tx_id') THEN
-        RAISE EXCEPTION 'SETUP ad-hoc booking';
-    END IF;
+    -- direkt eingefuegt: fn_book_transaction lehnt ein Datum vor dem Abgleich ab
+    INSERT INTO finance.transactions (account_id, amount, transaction_date, category, description)
+    VALUES (v_acct, -30, T - 4, 'other', 'Ausgabe');
     v_prep := finance.fn_statement_prepare(v_p || jsonb_build_object('table', jsonb_build_object('rows',
                   jsonb_build_array(v_hdr) || v_rows
                   || jsonb_build_array(pg_temp.n26_row(T - 4, 'Kiosk Test', '', 'Presentment', '', '-25.00')))));

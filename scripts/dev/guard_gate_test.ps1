@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # Test des Tors .claude/hooks/guard_gate.sh und des Verteilers .claude/hooks/lib/guard_dispatch.ps1 (Weg aller Shell- und
 # Datei-Waechter, Eintrag in .claude/settings.json). Prueft:
 #   (A) Vorfilter mit einem Attrappen-Verteiler: sicher Harmloses wird uebersprungen; jeder Befehl mit Auslose-Wort, jede
@@ -67,6 +67,13 @@ function Invoke-Gate([string]$HooksDir, [string]$Payload, [string]$Mode = 'shell
     return $out
 }
 
+# Wie in der App: Ohne Vorgabe liest pwsh unter Git-Bash in der OEM-Codepage der Konsole. Die Umlaut-Faelle erzwingen sie (nur
+# Windows), sonst hinge ihr Urteil an der Konsole, aus der der Test laeuft.
+function Invoke-InOemConsole([scriptblock]$Body) {
+    if (-not $IsWindows) { return (& $Body) }
+    $prev = [Console]::InputEncoding
+    try { [Console]::InputEncoding = [System.Text.Encoding]::GetEncoding(850); return (& $Body) } finally { [Console]::InputEncoding = $prev }
+}
 try {
     # Attrappen-Ordner: echtes Tor, Verteiler meldet nur "FULL:<modus>" (= volle Pruefung angestossen).
     $stub = Join-Path $tmp 'stub'
@@ -124,7 +131,7 @@ try {
                      'type nul > .claude\no_push.txt', 'echo x > packages/finance/locales/de.json', 'echo x > packages/core/build/app/a.js',
                      'cat datei | sh', 'cat datei | bash', 'type nul > .claude\NO_PUS~1.TXT', 'echo x > .claude\OWNER_~1.TXT',
                      'ls ~', 'cat x > .local/y | iex', 'echo x > .local/privacy_review_stamps/a.json',
-                     'cp a.json .local\PRIVACY_REVIEW_STAMPS\b.json', 'mv a .local/leitung-stand-archiv/b', 'echo x > C:/m/sprint-s7-end-handover.md', 'ri .claude/lead_session.txt', 'ls {x}', 'ls [x]', 'ls !x', 'ls @x', 'ls x+y')) {
+                     'cp a.json .local\PRIVACY_REVIEW_STAMPS\b.json', 'mv a .local/leitung-stand-archiv/b', 'echo x > C:/m/sprint-s7-end-handover.md', 'ri .claude/lead_session.txt', 'Set-Content .claude/plans/leitung-stand.md x', 'echo Sprint: S11 > .claude/plans/leitung-stand.md', 'ls {x}', 'ls [x]', 'ls !x', 'ls @x', 'ls x+y')) {
         Assert-Shell $c 'full' $c
     }
 
@@ -181,6 +188,8 @@ try {
     Assert-Edit 'Sprint-Ende: Archiv'         'full' 'Write' @{ file_path = 'C:\r\.local\leitung-stand-archiv\a.md'; content = 'x' }
     Assert-Edit 'Sprint-Ende: Memory'         'full' 'Write' @{ file_path = 'C:\m\sprint-s7-end-handover.md'; content = 'x' }
     Assert-Edit 'Sprint-Ende: Leitungs-Datei' 'full' 'Write' @{ file_path = 'C:\r\.claude\lead_session.txt'; content = 'x' }
+    Assert-Edit 'Ein Sprint zur Zeit: Stand'  'full' 'Edit'  @{ file_path = 'C:\r\.claude\plans\leitung-stand.md'; old_string = 'Sprint: S10'; new_string = 'Sprint: S11' }
+    Assert-Edit 'Ein Sprint zur Zeit: Stand neu' 'full' 'Write' @{ file_path = 'C:\r\.claude\plans\leitung-stand.md'; content = 'x' }
     Assert-Edit 'Kurzname'                    'full' 'Write' @{ file_path = 'C:\r\.local\PRIVAC~1\a.json'; content = '{}' }
     Assert-Edit 'Notebook'                    'full' 'NotebookEdit' @{ notebook_path = 'C:\r\packages\core\build\app\x.ipynb'; new_source = 'x' }
     Assert-Raw  'edit ohne JSON wie shell'    'full' '{kaputt git commit' 'edit'
@@ -227,6 +236,12 @@ try {
     Reset-Fc @{ enforce_no_push = $echoDeny }
     $o = Invoke-Gate $fc $push
     Assert-True 'Eingabe kommt unveraendert an, deny geht hinaus' ((& $isDeny $o) -and $o -match 'X1')
+    # Das Tor reicht UTF-8-Bytes weiter; ohne ausdrueckliche Kodierung liest pwsh sie in der OEM-Codepage der Konsole.
+    $umlaut = 'Vorg' + [char]0x00E4 + 'nger'
+    $echoUml = "param([string]`$HookInput)`nif (`$HookInput.Contains('Vorg' + [char]0x00E4 + 'nger')) { [Console]::Out.Write('{`"hookSpecificOutput`":{`"hookEventName`":`"PreToolUse`",`"permissionDecision`":`"deny`",`"permissionDecisionReason`":`"X4`"}}') }`nexit 0`n"
+    Reset-Fc @{ enforce_no_push = $echoUml }
+    $o = Invoke-InOemConsole { Invoke-Gate $fc (New-Payload 'Bash' @{ command = "git log # $umlaut" }) }
+    Assert-True 'Umlaut kommt beim Waechter als Umlaut an' ((& $isDeny $o) -and $o -match 'X4') "($o)"
     $wo = "param([string]`$HookInput)`nWrite-Output '{`"hookSpecificOutput`":{`"hookEventName`":`"PreToolUse`",`"permissionDecision`":`"deny`",`"permissionDecisionReason`":`"X2`"}}'`nexit 0`n"
     Reset-Fc @{ enforce_app_window = $wo; enforce_owner_window = "param([string]`$HookInput)`n[Console]::Out.Write('hinweis')`nexit 0`n" }
     $o = Invoke-Gate $fc $push
@@ -288,6 +303,31 @@ try {
     }
     Assert-True 'git status: frei'                   ((Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'git status' })) -eq '')
     Assert-True 'ls: frei'                           ((Invoke-Gate $rh (New-Payload 'Bash' @{ command = 'ls -la' })) -eq '')
+    # Ein Sprint zur Zeit ueber den ganzen Weg (Tor, Verteiler, alle Datei-Waechter): die Leitung aendert andere Zeilen des Stands
+    # frei, die Zeile "Sprint:" nicht. sprint_end_guard laedt dafuer scripts/lib/sprint_end_order.ps1.
+    Copy-Item (Join-Path $repo 'scripts\lib\sprint_end_order.ps1') (Join-Path $real 'scripts\lib\')
+    New-Item -ItemType Directory -Force (Join-Path $real '.claude\plans') | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $real '.claude\lead_session.txt'), "local_1ead`n")
+    $standFile = Join-Path $real '.claude\plans\leitung-stand.md'
+    [System.IO.File]::WriteAllText($standFile, "# Stand`nSprint: S10`nSprint-Start: 2026-12-04 11:56`n`n## Sperren`n- keine`n", $u8)
+    $asLead = @{ CLAUDE_CODE_HOST_SESSION_ID = 'local_1ead' }
+    $o = Invoke-Gate $rh (New-Payload 'Edit' @{ file_path = $standFile; old_string = '- keine'; new_string = '- eine neue Sperre' }) 'edit' $asLead
+    Assert-True 'Stand: Leitung aendert eine andere Zeile: frei' ($o -eq '') "($o)"
+    $o = Invoke-Gate $rh (New-Payload 'Edit' @{ file_path = $standFile; old_string = 'Sprint: S10'; new_string = 'Sprint: S11' }) 'edit' $asLead
+    Assert-True 'Stand: Leitung schreibt Sprint S10 -> S11: deny' (& $isDeny $o) "($o)"
+    $o = Invoke-Gate $rh (New-Payload 'PowerShell' @{ command = "Set-Content $standFile 'Sprint: S11'" }) 'shell' $asLead
+    Assert-True 'Stand: Leitung schreibt Sprint: S11 per Shell: deny' (& $isDeny $o) "($o)"
+    $o = Invoke-Gate $rh (New-Payload 'Edit' @{ file_path = $standFile; old_string = 'Sprint: S10'; new_string = 'Sprint: S11' }) 'edit' @{ CLAUDE_CODE_HOST_SESSION_ID = 'local_unter' }
+    Assert-True 'Stand: andere Session als die Leitung: frei' ($o -eq '') "($o)"
+    # Frischer Stand nach dem Archiv: die Zeilen mit Umlaut muessen ueber Tor und Verteiler lesbar bleiben.
+    New-Item -ItemType Directory -Force (Join-Path $real '.local\leitung-stand-archiv') | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $real '.local\leitung-stand-archiv\s10.md'), "# Stand`nSprint: S10`n", $u8)
+    Remove-Item -LiteralPath $standFile
+    $fresh = "# Stand`nSprint: S11`nSprint-Start: 2026-12-10 12:00`n$($umlaut): .local/leitung-stand-archiv/s10.md, .local/leitung-stand-archiv/j.md`n$([char]0x00DC)bergabe: 2026-12-10 12:00`n"
+    $o = Invoke-InOemConsole { Invoke-Gate $rh (New-Payload 'Write' @{ file_path = $standFile; content = $fresh }) 'edit' $asLead }
+    Assert-True 'Stand: frischer Stand S11 nach archiviertem S10: frei' ($o -eq '') "($o)"
+    $o = Invoke-InOemConsole { Invoke-Gate $rh (New-Payload 'Write' @{ file_path = $standFile; content = $fresh.Replace("$($umlaut):", 'Sonstiges:') }) 'edit' $asLead }
+    Assert-True 'Stand: frischer Stand ohne Vorgaenger-Zeile: deny (Gegenprobe)' (& $isDeny $o) "($o)"
 
     Write-Host '(E) settings.json:'
     $cfg = [System.IO.File]::ReadAllText((Join-Path $repo '.claude\settings.json'), $u8) | ConvertFrom-Json

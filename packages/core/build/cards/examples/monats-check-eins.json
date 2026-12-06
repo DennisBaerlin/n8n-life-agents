@@ -1,0 +1,16 @@
+{
+ "template": "progress",
+ "lang": "de",
+ "data": {
+  "title": "Monats-Check",
+  "headline": "1 Konto",
+  "subline": "Bitte schick mir hier im Chat:",
+  "cells": 0,
+  "filled": 0,
+  "rows": [
+   { "symbol": "🏦", "name": "Girokonto", "detail": "Kontoauszug für Oktober 2026" }
+  ],
+  "stamp": "Stand 03.11.2026"
+ },
+ "theme": "dark"
+}

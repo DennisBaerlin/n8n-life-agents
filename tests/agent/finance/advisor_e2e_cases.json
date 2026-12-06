@@ -23,7 +23,7 @@
     "verify_sql": "SELECT count(*) FROM agent.core_contexts c JOIN agent.advisor_plans p ON p.domain = '__e2e_finance__' AND p.status = 'active' WHERE c.name = '__e2e_finance___planning' AND c.managed_by = 'agent' AND c.load_strategy = 'lazy' AND c.agent_name IS NULL AND p.check_passes >= 1 AND jsonb_typeof(p.check_findings) = 'array';",
     "expect": 1,
     "is_negative": false,
-    "notes": "Alle neun Abschnitte per setup_sql (der Berater schlaegt Themen nur noch als Karte vor, gespeichert wird beim Tipp), der Lauf veroeffentlicht. Verifiziert die ganze Publish-Kette: Draft->active + Context-Doc lazy/global mit managed_by=agent + gespeicherter Gesamtcheck (check_findings/check_passes, Pflicht seit 2026-11-07). Cleanup (fn_clear_e2e_data) entfernt advisor_plans-Zeilen + Context-Doc. Einnahme per setup_sql: ohne sie sperrt fn_plan_readiness das Interview (seit 2026-10-28); die Fixtures bleiben ohne Einnahme (real_ingress ri07e)."
+    "notes": "Alle neun Abschnitte per setup_sql (der Berater schlaegt Themen nur noch als Karte vor, gespeichert wird beim Tipp), der Lauf veroeffentlicht. Verifiziert die ganze Publish-Kette: Draft->active + Context-Doc lazy/global mit managed_by=agent + gespeicherter Gesamtcheck (check_findings/check_passes, Pflicht). Cleanup (fn_clear_e2e_data) entfernt advisor_plans-Zeilen + Context-Doc. Einnahme per setup_sql: ohne sie sperrt fn_plan_readiness das Interview; die Fixtures bleiben ohne Einnahme (real_ingress ri07e)."
   },
   {
     "id": "ae03",

@@ -186,6 +186,4 @@ jobs:
           ( cd sums && sha256sum "${TARBALL}" setup.sh compose.yml lifeagents.dmg lifeagents-setup.exe ) > SHA256SUMS
           cat SHA256SUMS
           gh release upload "${TAG}" --repo "${GITHUB_REPOSITORY}" --clobber \
-            desktop/lifeagents.dmg desktop/lifeagents.dmg.sha256 \
-            desktop/lifeagents-setup.exe desktop/lifeagents-setup.exe.sha256 \
-            SHA256SUMS
+            desktop/lifeagents.dmg desktop/lifeagents-setup.exe SHA256SUMS

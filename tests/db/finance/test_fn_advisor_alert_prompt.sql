@@ -72,6 +72,17 @@ BEGIN
      OR r->'card'->'extra_buttons'->1->>'data' <> 'cron_off:drift_check' OR (r->'payload'->>'account_id')::int <> 9 THEN
     RAISE EXCEPTION 'FAIL [4d savings_funding]: %', r; END IF;
 
+  -- 4e Plan-Luecken: Karte ohne Bild mit Plan-Knopf; nur Notreserve (plan_button false) -> NULL
+  r := finance.fn_advisor_alert_prompt(jsonb_build_object('kind', 'plan_gaps', 'metric_key', 'plan_gaps', 'plan_button', true,
+         'msg', jsonb_build_array(core.fn_ui_tpl('finance.advisor.plan_gaps_open', '{}'::jsonb))), '111');
+  IF r->>'kind' <> 'account_short' OR r->'card' ? 'picture' OR r->'card'->'lines'->0->>'key' <> 'finance.advisor.plan_gaps_open'
+     OR r->'card'->'extra_buttons'->0->>'data' <> 'plan:finance'
+     OR r->'card'->'extra_buttons'->0->>'label_key' <> 'finance.advisor.btn_plan_resume'
+     OR r->'card'->'extra_buttons'->1->>'data' <> 'cron_off:drift_check' THEN
+    RAISE EXCEPTION 'FAIL [4e plan_gaps]: %', r; END IF;
+  IF finance.fn_advisor_alert_prompt(jsonb_build_object('kind', 'plan_gaps', 'plan_button', false, 'msg', '[]'::jsonb), '111') IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL [4e nur Notreserve -> NULL]'; END IF;
+
   -- andere Punkte und fehlende Bild-Werte -> NULL
   IF finance.fn_advisor_alert_prompt(jsonb_build_object('kind', 'savings_pace', 'picture_values', v_pv), '111') IS NOT NULL
      OR finance.fn_advisor_alert_prompt(v_alert - 'picture_values', '111') IS NOT NULL THEN

@@ -1418,6 +1418,58 @@ BEGIN
 END $$;
 ROLLBACK TO SAVEPOINT sav_funding;
 
+-- ---------- (PG) Luecken am veroeffentlichten Plan: plan_gaps ----------
+-- Aktiver Plan, alle Sektionen bis auf household_basics bestaetigt; Risikoprofil-Block fehlt, keine Notreserve angelegt.
+-- PG1 Punkt mit je Luecke einem Latch, Saetzen offen/Block/Notreserve, Prioritaet 20; PG2 nur im Entwurf -> nicht hier;
+-- PG3 kein Plan -> nichts; PG4 nur Notreserve -> ohne Plan-Knopf.
+SAVEPOINT sav_plan_gaps;
+DO $$
+DECLARE r jsonb; a jsonb;
+BEGIN
+  DELETE FROM agent.advisor_plans WHERE domain IN ('finance', '__e2e_finance__');
+  UPDATE finance.savings_goals SET status = 'cancelled' WHERE kind = 'emergency_reserve';
+  UPDATE agent.core_contexts SET metadata = jsonb_build_object('facts', jsonb_build_object(
+      'goal', jsonb_build_object('target_income_eur_month', 2500, 'withdrawal_rate_pct', 4),
+      'target_allocation', jsonb_build_object('blocks', '[]'::jsonb), 'glidepath', jsonb_build_object('start_age', 60)))
+   WHERE name = 'financial_planning';
+  INSERT INTO agent.advisor_plans (domain, person_id, plan_name, status, version, interview_state, plan_md)
+  VALUES ('finance', NULL, 'Plan', 'active', 1,
+          '{"risk_protection":{},"emergency_reserve":{},"debts_loans":{},"retirement_pension":{},"risk_profile":{},
+            "wealth_building":{},"crossborder":{},"goals_triggers":{}}', 'p');
+  r := finance.fn_advisor_review('finance');
+  SELECT x INTO a FROM jsonb_array_elements(r->'alerts') x WHERE x->>'metric_key' = 'plan_gaps';
+  IF a IS NULL OR (a->>'priority')::int <> 20 OR a->>'kind' <> 'plan_gaps' OR (a->>'plan_button')::boolean IS NOT TRUE
+     OR jsonb_array_length(a->'latch_keys') <> 3
+     OR NOT a->'latch_keys' @> '["open:household_basics","block:risk_profile.risk_profile","block:emergency_reserve.emergency_reserve"]'::jsonb
+     OR a->'msg'->0->>'value' <> 'finance.advisor.plan_gaps_open'
+     OR a->'msg'->0->'params'->'sections'->>'value' <> 'finance.plan_section.household_basics'
+     OR a->'msg'->1->>'value' <> 'finance.advisor.plan_gaps_block'
+     OR a->'msg'->2->>'value' <> 'finance.advisor.plan_gaps_reserve' THEN
+    RAISE EXCEPTION 'FAIL [PG1]: %', a; END IF;
+
+  INSERT INTO agent.advisor_plans (domain, person_id, plan_name, status, version, interview_state)
+  VALUES ('finance', NULL, 'Entwurf', 'draft', 2, '{"household_basics":{}}');
+  r := finance.fn_advisor_review('finance');
+  SELECT x INTO a FROM jsonb_array_elements(r->'alerts') x WHERE x->>'metric_key' = 'plan_gaps';
+  IF a IS NULL OR a->'latch_keys' ? 'open:household_basics' OR a->'msg'->0->>'value' <> 'finance.advisor.plan_gaps_block' THEN
+    RAISE EXCEPTION 'FAIL [PG2 Entwurf]: %', a; END IF;
+
+  UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,risk_profile}', '{"risk_tolerance":"medium"}')
+   WHERE name = 'financial_planning';
+  r := finance.fn_advisor_review('finance');
+  SELECT x INTO a FROM jsonb_array_elements(r->'alerts') x WHERE x->>'metric_key' = 'plan_gaps';
+  IF a IS NULL OR (a->>'plan_button')::boolean IS NOT FALSE OR jsonb_array_length(a->'msg') <> 1
+     OR a->'msg'->0->>'value' <> 'finance.advisor.plan_gaps_reserve' THEN
+    RAISE EXCEPTION 'FAIL [PG4 nur Notreserve]: %', a; END IF;
+
+  DELETE FROM agent.advisor_plans WHERE domain = 'finance';
+  r := finance.fn_advisor_review('finance');
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') x WHERE x->>'metric_key' = 'plan_gaps') THEN
+    RAISE EXCEPTION 'FAIL [PG3 kein Plan]'; END IF;
+  RAISE NOTICE 'PASS [PG: Luecken-Latches, Entwurf nicht doppelt, nur Notreserve ohne Knopf, ohne Plan still]';
+END $$;
+ROLLBACK TO SAVEPOINT sav_plan_gaps;
+
 -- ---------- (FX) Wechselkurs-Alter: fx_rate_stale:<waehrung> ----------
 -- Juengster EUR-Kurs einer aktiven Fremdwaehrung aelter als finance.fx_stale_days (Default 7) -> Staleness-Hinweis;
 -- frischer Kurs -> keiner; Waehrung ganz ohne Kurs -> nur data_quality (kein fx_rate_stale).

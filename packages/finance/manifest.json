@@ -174,7 +174,7 @@
     "docs": { "handler_fn": "finance.fn_handle_docs_text_cb", "member_permeable": false }
   },
   "prompt_kinds": {
-    "_comment": "Arten der offenen Frage (agent.chat_prompts, Knopf q:<id>:<key>; docs/package-contract.md prompt_kinds). price_up = Meldung Preis gestiegen (cron_remind_price_up); account_short = Konto knapp als Bild-Frage aus dem Berater-Waechter (ohne Antwort-Optionen, Knoepfe ueber card.extra_buttons); recurring_group = Dauerauftrags-Vorschlaege ab 2 als Listen-Bild (Alle / Einzeln / Keine); supersede: antwortet der Bot auf etwas anderes, verliert die Meldung ihre Knoepfe statt nach jeder Antwort neu zu erscheinen.",
+    "_comment": "Arten der offenen Frage (agent.chat_prompts, Knopf q:<id>:<key>; docs/package-contract.md prompt_kinds). price_up = Meldung Preis gestiegen (cron_remind_price_up); account_short = Berater-Waechter-Punkt als Karte (Konto knapp und Spar-Deckung mit Bild, Plan-Luecken ohne Bild; ohne Antwort-Optionen, Knoepfe ueber card.extra_buttons); recurring_group = Dauerauftrags-Vorschlaege ab 2 als Listen-Bild (Alle / Einzeln / Keine); supersede: antwortet der Bot auf etwas anderes, verliert die Meldung ihre Knoepfe statt nach jeder Antwort neu zu erscheinen.",
     "price_up": { "answer_fn": "finance.fn_prompt_answer_price_up", "on_reply": "supersede" },
     "account_short": { "answer_fn": "finance.fn_prompt_answer_account_short", "on_reply": "supersede" },
     "recurring_group": { "answer_fn": "finance.fn_prompt_answer_recurring_group", "on_reply": "supersede" }

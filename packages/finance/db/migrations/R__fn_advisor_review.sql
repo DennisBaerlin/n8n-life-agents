@@ -695,6 +695,8 @@ BEGIN
     v_alerts := v_alerts || finance.fn_advisor_fx_alerts();
     -- Spar-Deckung (savings_funding:<konto>, fn_advisor_funding_alerts)
     v_alerts := v_alerts || finance.fn_advisor_funding_alerts();
+    -- Luecken am veroeffentlichten Plan (plan_gaps, fn_advisor_plan_gap_alerts)
+    v_alerts := v_alerts || finance.fn_advisor_plan_gap_alerts(v_facts);
 
     -- ---------- Cashflow-Deckung (Fluss-Check, nicht Bestand) ----------
     -- Hartes Defizit monthly_free<0 = die Pflichtausgaben (Konsum inkl. Kreditzins + Tilgung) uebersteigen
@@ -1158,7 +1160,7 @@ BEGIN
                WHEN a->>'kind' IN ('allocation_drift', 'target_portfolio') THEN 50
                WHEN a->>'kind' LIKE 'maintenance_reserve_%' THEN 40
                WHEN a->>'kind' IN ('savings_goal_reached', 'savings_goal_unmeasurable') THEN 30
-               WHEN a->>'kind' IN ('staleness', 'statement_stale', 'plan_staleness', 'risk_profile_staleness', 'fx_rate_stale') THEN 20
+               WHEN a->>'kind' IN ('staleness', 'statement_stale', 'plan_staleness', 'risk_profile_staleness', 'fx_rate_stale', 'plan_gaps') THEN 20
                WHEN a->>'kind' = 'data_quality' THEN 10
                ELSE 50 END)
                || CASE WHEN a->>'kind' IN ('maintenance_reserve_missing', 'maintenance_reserve_low', 'savings_goal_unmeasurable') THEN '{"acceptable": true}'::jsonb

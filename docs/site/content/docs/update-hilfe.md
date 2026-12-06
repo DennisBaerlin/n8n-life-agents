@@ -9,7 +9,12 @@ Zwei Dinge gelten immer:
 - **Vor jedem Update, das die Version wechselt, wird gesichert.** Die ganze Datenbank liegt verschlüsselt unter `/var/backups/lifeagents/`, die letzten zwei Sicherungen bleiben liegen.
 - **Das vollständige Protokoll** eines Updates aus dem Chat steht unter `/var/log/lifeagents/update-<zeit>.log`. Den genauen Pfad nennt die Nachricht.
 
-Alle Befehle auf dieser Seite führst du auf dem Server als root aus (meist mit `sudo` davor).
+## So gibst du einen Befehl ein {#befehle}
+
+Die Befehle auf dieser Seite beginnen mit `lifeagents`. Wie du sie eingibst, hängt davon ab, wie du installiert hast:
+
+- **Docker-Verbund (Linux-Server mit `setup.sh`, Start-App auf dem Mac oder Windows-PC):** Setze `docker exec -it lifeagents-master` davor, also zum Beispiel `docker exec -it lifeagents-master lifeagents doctor`. Auf dem Mac gibst du das im Terminal ein, unter Windows in der PowerShell. Heißt dein Projekt anders als `lifeagents`, steht der Name vor `-master`; die Update-Meldung im Terminal (`lifeagents doctor`) zeigt dir den Befehl fertig.
+- **Klassische Installation auf dem Server:** Gib den Befehl direkt als root ein (meist mit `sudo` davor), zum Beispiel `sudo lifeagents doctor`.
 
 ## Nichts wurde geändert {#unchanged}
 
@@ -58,6 +63,12 @@ Das Update hat schon angefangen, das System umzubauen, und ist dann in einem Sch
 ## Unterbrochen {#interrupted}
 
 Das Update wurde mittendrin unterbrochen, zum Beispiel weil der Server neu gestartet ist. Der Bot merkt das beim nächsten Start und meldet sich. Weiter geht es wie bei [Mittendrin abgebrochen](#midway).
+
+## Installiert, aber der Bot antwortet nicht {#done-not-ready}
+
+Das Update ist eingespielt, aber der Bot meldet sich danach nicht richtig zurück. Oft braucht n8n nach dem Start noch ein, zwei Minuten. Schreib dem Bot nach kurzer Wartezeit etwas; antwortet er, ist alles gut.
+
+Antwortet er auch dann nicht, hilft `lifeagents doctor` (siehe [So gibst du einen Befehl ein](#befehle)). Es zeigt, was noch nicht läuft. Bringt das keine Lösung, gehst du wie bei [Der Bot läuft nicht mehr](#bot-down) vor und kehrst notfalls [zur vorherigen Version zurück](#rollback).
 
 ## Der Bot läuft nicht mehr {#bot-down}
 

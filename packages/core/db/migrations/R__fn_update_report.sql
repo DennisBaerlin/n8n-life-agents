@@ -7,7 +7,7 @@
 --   (core.update.todo.*) + ggf. technische Details/Protokoll-Pfad.
 --   Klassen (aus outcome, reason_code, changed, bot_up):
 --     done | already_current | superseded | held | partial
---     done_not_ready = installiert, aber der Bot antwortet nicht (kein Knopf, der Text nennt `lifeagents doctor`)
+--     done_not_ready = installiert, aber der Bot antwortet nicht (kein Wiederholen-Knopf; der Hilfe-Knopf zeigt den Weg)
 --     unchanged  = failed, changed=false (Netz, Limit, Platz, Sperre, ...): System unveraendert; master_image/pg_major
 --                  immer (Abbruch vor jedem Tausch), ohne Wiederholen und ohne "spaeter" (todo.no_retry)
 --     security   = failed mit signature/checksum: nicht installiert, nie wiederholen, melden
@@ -20,11 +20,14 @@
 --     (private Meldung, Issues sind aus; ohne vorausgefuellten Text, also nie detail/Log im Link).
 --   phase progress_plan: alle Texte der Fortschritts-Nachricht samt Balken, fertig gerendert. Der Runner liest sie einmal vor
 --   dem Update, denn danach ist die DB zeitweise weg. Prozent = Beginn des Schritts, fest geschaetzt; der Helfer rechnet nichts.
---   Befehle im Text: cli/cli_tty liefert der Runner (rt_master_cli_hint: `docker exec -i|-it <projekt>-master lifeagents`; -it fuer
---   Befehle mit Rueckfrage). Nur dieses Muster gilt, sonst der Standard-Projektname `lifeagents`. Der Rueckweg-Schritt erscheint
---   nur, wenn `lifeagents rollback` laufen kann (Vorbedingung von upgrade_rollback: irgendeine Versionsangabe als Ausgang).
+--   Kanal: Der Chat nennt nie einen Befehl, seine Schritte (core.update.todo.*) verweisen auf den Knopf „Hilfe zum Update“
+--   (die Seite beschreibt je Klasse den Befehl). `terminal: true` (lifeagents doctor, ein Terminal) nimmt stattdessen die
+--   Befehls-Fassungen core.update.cmd.* mit den Befehlen: cli/cli_tty liefert der Runner (rt_master_cli_hint:
+--   `docker exec -i|-it <projekt>-master lifeagents`; -it fuer Befehle mit Rueckfrage). Nur dieses Muster gilt, sonst der
+--   Standard-Projektname `lifeagents`. Der Rueckweg-Schritt erscheint nur, wenn `lifeagents rollback` laufen kann
+--   (Vorbedingung von upgrade_rollback: irgendeine Versionsangabe als Ausgang).
 --   p: {request_id, phase:'start'|'result'|'progress_plan', bot_up?(Default true), help_url?, repo_slug?, backup?, log?,
---       missing?, failed?, latest?, cli?, cli_tty?}
+--       missing?, failed?, latest?, cli?, cli_tty?, terminal?}
 --   Rueckgabe: {text, keyboard:[[...]], class} — unbekannter Auftrag -> {text:'', keyboard:[]}. Nie RAISE.
 --     progress_plan: {start:{pct,text,stopped}, stages:{<code>:{pct,text,stopped}}, done:{pct,text}}
 --   INVOKER (root ueber pg_su_psql, Postgres-Container). Tests: tests/db/core/test_fn_update_requests.sql
@@ -46,6 +49,7 @@ DECLARE
     v_reason_key text;
     v_todo    text[] := '{}';
     v_text    text;
+    v_term    boolean := COALESCE(p->'terminal' = 'true'::jsonb, false);
     v_retry   boolean;
     v_params  jsonb;
     v_kb      jsonb := '[]'::jsonb;
@@ -209,6 +213,19 @@ BEGIN
     IF v_class IN ('midway', 'interrupted', 'bot_down') AND v_can_rb THEN
         v_todo := v_todo || 'core.update.todo.rollback'::text;
     END IF;
+    IF v_term THEN
+        -- Terminal (doctor): die Schritte mit Befehl; todo.retry/disk/security/no_retry haben keine Befehls-Fassung
+        v_todo := ARRAY(SELECT CASE t.k
+                                   WHEN 'core.update.todo.later'           THEN 'core.update.cmd.later'
+                                   WHEN 'core.update.todo.held'            THEN 'core.update.cmd.held'
+                                   WHEN 'core.update.todo.terminal_update' THEN 'core.update.cmd.terminal_update'
+                                   WHEN 'core.update.todo.rollback'        THEN 'core.update.cmd.rollback'
+                                   WHEN 'core.update.todo.doctor'          THEN 'core.update.cmd.doctor'
+                                   ELSE t.k END
+                          FROM unnest(v_todo) WITH ORDINALITY AS t(k, o) ORDER BY t.o);
+        -- fertig, aber der Bot antwortet nicht: der Kopf verweist auf den Hilfe-Knopf, im Terminal fehlt der Knopf
+        IF v_class = 'done_not_ready' THEN v_todo := ARRAY['core.update.cmd.doctor']; END IF;
+    END IF;
 
     v_text := core.fn_ui_text(v_head, v_lang, v_params);
     IF cardinality(v_todo) > 0 THEN
@@ -230,7 +247,7 @@ BEGIN
                     'text', core.fn_ui_text('core.update.button.retry', v_lang),
                     'callback_data', 'upd:retry:' || v_r.tag)));
     END IF;
-    IF v_help IS NOT NULL AND v_class NOT IN ('done', 'done_not_ready', 'already_current', 'superseded') THEN
+    IF v_help IS NOT NULL AND v_class NOT IN ('done', 'already_current', 'superseded') THEN
         v_urls := v_urls || jsonb_build_object('text', core.fn_ui_text('core.update.button.help', v_lang),
                                                'url', v_help || '#' || replace(v_class, '_', '-'));
     END IF;

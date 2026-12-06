@@ -51,6 +51,7 @@ function Assert-HitlEnumPrefix([string]$Prefix, [string]$Ctx) {
 # Assert-HitlTplParams — jeder {platzhalter} jedes Text-Keys im Ausdruck braucht einen gleichnamigen Parameter. Der
 # Renderer setzt fehlende Parameter leer (n8n verwirft undefined-Felder; nie "{isin}" als Rohtext),
 # ein vertippter Parameter-Name faellt deshalb hier beim Build auf statt still leer auf der Karte.
+# Ausnahme {owner}: den Vornamen setzt core.fn_ui_texts selbst (core.fn_owner_first_name, sonst der Schwester-Text .fallback), kein Parameter.
 function Assert-HitlTplParams([string]$Expr, [hashtable]$Params, [string]$Ctx) {
     $have = if ($Params) { @($Params.Keys) } else { @() }
     foreach ($m in [regex]::Matches($Expr, "'([a-z][a-z0-9_]*(?:\.[a-z0-9_]+){2,})'")) {
@@ -58,7 +59,7 @@ function Assert-HitlTplParams([string]$Expr, [hashtable]$Params, [string]$Ctx) {
         $keys = Get-HitlLocaleKeys ($k.Split('.')[0])
         if (-not $keys.ContainsKey($k)) { continue }
         foreach ($ph in [regex]::Matches([string]$keys[$k], '\{(\w+)\}')) {
-            if ($have -notcontains $ph.Groups[1].Value) {
+            if ($ph.Groups[1].Value -ne 'owner' -and $have -notcontains $ph.Groups[1].Value) {
                 throw "${Ctx}: Text-Key '$k' braucht den Parameter '$($ph.Groups[1].Value)' (fehlt in -Params/-TitleParams)"
             }
         }

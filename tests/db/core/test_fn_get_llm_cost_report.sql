@@ -169,4 +169,57 @@ BEGIN
   RAISE NOTICE 'PASS [Abdeckung, Langkontext-Schwelle, 30-Tage-Fenster]';
 END $$;
 
+-- Zweite Waehrung (converted): nur mit gefuelltem cost.display_currency UND Kurs eines Anbieters der Registry
+CREATE SCHEMA zz_cost_rate;
+CREATE FUNCTION zz_cost_rate.fn_rate(p_base text, p_quote text, p_as_of date)
+RETURNS TABLE(rate numeric, as_of date) LANGUAGE sql STABLE AS $f$
+  SELECT 29::numeric, DATE '2026-04-22' WHERE p_base = 'USD' AND p_quote = 'EUR' $f$;
+INSERT INTO core.package_registry (package, status) VALUES ('zz_cost_rate', 'active');
+
+DO $$
+DECLARE
+  noon timestamptz := (current_date + time '12:00')::timestamptz;
+  r jsonb;
+BEGIN
+  DELETE FROM core.llm_usage;
+  DELETE FROM core.rate_providers;
+  INSERT INTO core.llm_usage (id, ts, wf, model, keepalive, input_tokens, cache_creation_input_tokens,
+                              ephemeral_1h_input_tokens, cache_read_input_tokens, output_tokens, web_search_requests, status) VALUES
+    -- 1 Mio Output x 10 = 10,00 USD heute
+    ('1000000000021-aaaaaa-000021', noon, 'agent.finance', 'zz-model-a', false, 0, 0, 0, 0, 1000000, 0, 200);
+
+  -- leerer Wert: kein converted
+  UPDATE core.config SET value = '' WHERE package = 'core' AND category = 'cost' AND key = 'display_currency';
+  r := core.fn_get_llm_cost_report(jsonb_build_object('chat_id', '7601'));
+  IF r ? 'converted' THEN RAISE EXCEPTION 'FAIL [leerer Wert, kein converted]: %', r->'converted'; END IF;
+
+  -- mit Waehrung, aber ohne Anbieter: kein converted, Dollar bleiben
+  UPDATE core.config SET value = 'EUR' WHERE package = 'core' AND category = 'cost' AND key = 'display_currency';
+  r := core.fn_get_llm_cost_report(jsonb_build_object('chat_id', '7601'));
+  IF r ? 'converted' OR (r->'periods'->'d7'->>'total_usd')::numeric IS DISTINCT FROM 10 THEN
+    RAISE EXCEPTION 'FAIL [ohne Anbieter kein converted]: %', r; END IF;
+
+  -- mit Anbieter und Kurs (29): Summen in EUR von der DB gerechnet, unter core_ro (DEFINER-Kette)
+  INSERT INTO core.rate_providers (package, rate_fn) VALUES ('zz_cost_rate', 'zz_cost_rate.fn_rate');
+  SET LOCAL ROLE core_ro;
+  r := core.fn_get_llm_cost_report(jsonb_build_object('chat_id', '7601'));
+  RESET ROLE;
+  IF r->'converted'->>'currency' IS DISTINCT FROM 'EUR' OR (r->'converted'->>'rate')::numeric IS DISTINCT FROM 29
+     OR r->'converted'->>'as_of' IS DISTINCT FROM '2026-04-22'
+     OR abs((r->'converted'->>'d7_total')::numeric - 290) > 0.0001
+     OR abs((r->'converted'->>'d30_total')::numeric - 290) > 0.0001
+     OR abs((r->'converted'->>'d7_avg')::numeric - (r->'periods'->'d7'->>'avg_per_day_usd')::numeric * 29) > 0.0001
+     OR abs((r->'converted'->>'projected_month')::numeric - (r->'periods'->'d30'->>'projected_month_usd')::numeric * 29) > 0.0001 THEN
+    RAISE EXCEPTION 'FAIL [converted mit Kurs]: %', r->'converted'; END IF;
+
+  -- ungueltiger Eintrag und USD selbst: kein converted
+  UPDATE core.config SET value = 'euro' WHERE category = 'cost' AND key = 'display_currency';
+  r := core.fn_get_llm_cost_report(jsonb_build_object('chat_id', '7601'));
+  IF r ? 'converted' THEN RAISE EXCEPTION 'FAIL [ungueltiger Code]: %', r->'converted'; END IF;
+  UPDATE core.config SET value = 'USD' WHERE category = 'cost' AND key = 'display_currency';
+  r := core.fn_get_llm_cost_report(jsonb_build_object('chat_id', '7601'));
+  IF r ? 'converted' THEN RAISE EXCEPTION 'FAIL [USD braucht kein converted]: %', r->'converted'; END IF;
+  RAISE NOTICE 'PASS [converted: leerer Wert/ohne Anbieter/Kurs fehlt der Block, mit Kurs gerechnet, core_ro]';
+END $$;
+
 ROLLBACK;

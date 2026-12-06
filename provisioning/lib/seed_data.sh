@@ -35,7 +35,7 @@
 DB_SUPERUSER="${DB_SUPERUSER:-postgres}"
 _SEED_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=seed_chat_registries.sh
-. "$_SEED_LIB_DIR/seed_chat_registries.sh"   # _seed_chat_lists, _seed_prompt_kinds
+. "$_SEED_LIB_DIR/seed_chat_registries.sh"   # _seed_chat_lists, _seed_rate_providers, _seed_prompt_kinds
 
 # _seed_psql … — psql als postgres-Superuser gegen die n8n-DB (peer-Auth, ON_ERROR_STOP, -X).
 _seed_psql() {
@@ -249,7 +249,7 @@ _capabilities_catalog_md() {
       printf '\n'
     done
     _more_packages_md "$lang"
-  } | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}'
+  } | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' | docs_url_fill
 }
 
 # _pkg_state_rows — TSV „<pkg>\t<state>" je gebuendeltem Nicht-Core-Paket (Manifest-Glob, nach Name sortiert).
@@ -289,7 +289,7 @@ _more_packages_md() {
     name="$(pkg_display_name "$pkg" "$lang")"; sum="$(pkg_text "$pkg" package.summary "$lang")"
     if [ "$st" = inactive ]; then line="$(pkg_text core help.more_inactive "$lang")"; else line="$(pkg_text core help.more_absent "$lang")"; fi
     # Ersetzung gequotet: bash >= 5.2 (patsub_replacement) macht sonst aus jedem "&" im Namen den Treffer.
-    line="${line//\{name\}/"$name"}"; line="${line//\{summary\}/"$sum"}"; line="${line//\{package\}/"$pkg"}"
+    line="${line//\{name\}/"$name"}"; line="${line//\{summary\}/"$sum"}"
     printf -- '- %s\n' "$line"
   done <<< "$rows"
   printf '\n'
@@ -1098,6 +1098,7 @@ seed_data() {
     _seed_prompt_kinds         # core.prompt_kinds aus den Paket-Manifesten (Arten der offenen Frage)
     _seed_app_screens          # core.app_screens aus den Paket-Manifesten (Mini-App „Übersicht“, §3.12)
     _seed_chat_lists           # core.chat_lists aus den Paket-Manifesten (Listen im Chat, §3.13)
+    _seed_rate_providers       # core.rate_providers aus den Paket-Manifesten (Wechselkurs-Anbieter, §3.14)
     _seed_monitor_acquisition_methods  # core.monitor_acquisition_methods aus den Paket-Manifesten (Monitor-Methoden)
     _seed_protected_contexts  # core.protected_contexts aus den Paket-Manifesten (Loeschschutz)
     _seed_onboarding_sections  # <pkg>.onboarding_state aus packages/<pkg>/onboarding/sections.json

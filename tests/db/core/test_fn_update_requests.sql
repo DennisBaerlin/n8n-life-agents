@@ -235,7 +235,9 @@ BEGIN
   INSERT INTO core.update_requests (tag, claimed_at, from_version, finished_at, outcome) VALUES ('v0.15.0', now(), 'v0.14.0', now(), 'succeeded') RETURNING id INTO v_id;
   r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'help_url', 'https://example.org/hilfe'));
   IF r->>'class' IS DISTINCT FROM 'done_not_ready' OR position('core.update.done_not_ready' IN r->>'text') = 0 THEN RAISE EXCEPTION 'FAIL [10a Klasse]: %', r; END IF;
-  IF r->'keyboard' <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [10b keine Knoepfe]: %', r; END IF;
+  -- kein Wiederholen-Knopf (nur Hilfe: der Chat nennt keinen Befehl), der Hilfe-Knopf zeigt auf den Abschnitt der Klasse
+  IF r->'keyboard' <> '[[{"url": "https://example.org/hilfe#done-not-ready", "text": "core.update.button.help"}]]'::jsonb
+  THEN RAISE EXCEPTION 'FAIL [10b nur Hilfe-Knopf]: %', r; END IF;
   r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true));
   IF r->>'class' IS DISTINCT FROM 'done' THEN RAISE EXCEPTION 'FAIL [10c mit Bot -> done]: %', r; END IF;
 
@@ -328,6 +330,11 @@ BEGIN
     ('core.update.todo.held', 'de', 'TH {where}|{cli_tty} reconfigure', 'core'),
     ('core.update.todo.doctor', 'de', 'TD {where}|{cli} doctor', 'core'),
     ('core.update.done_not_ready', 'de', 'DNR {where}|{cli} doctor', 'core'),
+    ('core.update.cmd.later', 'de', 'CL {where}|{cli} update', 'core'),
+    ('core.update.cmd.terminal_update', 'de', 'CU {where}|{cli} update', 'core'),
+    ('core.update.cmd.rollback', 'de', 'CR {where}|{cli_tty} rollback', 'core'),
+    ('core.update.cmd.held', 'de', 'CH {where}|{cli_tty} reconfigure', 'core'),
+    ('core.update.cmd.doctor', 'de', 'CD {where}|{cli} doctor', 'core'),
     ('core.update.todo.disk_docker', 'de', 'DISKDOCKER', 'core')
   ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
   DECLARE
@@ -377,6 +384,24 @@ BEGIN
     UPDATE core.update_requests SET outcome = 'succeeded' WHERE id = v_id;
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'cli', c_dk, 'cli_tty', c_dkt))->>'text';
     IF position('DNR WD|' || c_dk || ' doctor' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14f done_not_ready]: %', v_t; END IF;
+    -- 14g Kanal: im Chat (ohne terminal) steht kein Befehl-Text (core.update.cmd.*), im Terminal (lifeagents doctor,
+    -- terminal:true) stehen an derselben Stelle die Befehls-Fassungen; Schritte ohne Befehls-Fassung (retry) bleiben
+    UPDATE core.update_requests SET outcome = 'held', changed = false WHERE id = v_id;
+    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'missing', 'X', 'cli', c_dk, 'cli_tty', c_dkt))->>'text';
+    IF position('CH ' IN v_t) > 0 OR position('TH ' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14g Chat ohne Befehl]: %', v_t; END IF;
+    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'missing', 'X', 'cli', c_dk, 'cli_tty', c_dkt,
+             'terminal', true))->>'text';
+    IF position('CH WD|' || c_dkt || ' reconfigure' IN v_t) = 0 OR position('TH ' IN v_t) > 0
+       THEN RAISE EXCEPTION 'FAIL [14g Terminal mit Befehl]: %', v_t; END IF;
+    UPDATE core.update_requests SET outcome = 'partial', changed = true WHERE id = v_id;
+    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'failed', 'Y', 'cli', c_dk, 'cli_tty', c_dkt,
+             'terminal', true))->>'text';
+    IF position('CD WD|' || c_dk || ' doctor' IN v_t) = 0 OR position('TD ' IN v_t) > 0
+       THEN RAISE EXCEPTION 'FAIL [14g Terminal partial]: %', v_t; END IF;
+    UPDATE core.update_requests SET outcome = 'succeeded' WHERE id = v_id;
+    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'cli', c_dk, 'cli_tty', c_dkt,
+             'terminal', true))->>'text';
+    IF position('CD WD|' || c_dk || ' doctor' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14g Terminal done_not_ready]: %', v_t; END IF;
   END;
 
   -- ---------- 15) Abbruch-Gruende ohne Sinn fuer eine Wiederholung: eigener Satz, kein Knopf, kein "spaeter" ----------

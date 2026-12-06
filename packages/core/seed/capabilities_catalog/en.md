@@ -54,7 +54,7 @@ Manage recurring payments (salary, rent, subscriptions, pension); from a bank st
 Import bank statements/policies/pension statements as a photo or as bulk data.
 
 ## Advice & planning
-Your assistant gives you recommendations on your finances, answers questions like “is it worth it?” or “should I?”, looks up current sources on the web and keeps your financial plan with you (a first conversation, then a review every three months).
+Your assistant gives you recommendations on your finances, answers questions like “is it worth it?” or “should I?”, looks up current sources on the web and keeps your financial plan with you (a first conversation, then a review every three months). Your assistant does not replace financial or investment advice from professionals.
 
 ## Questions & reports
 Ask directly for figures: account balance, net worth overview, monthly cash flow, remaining debt (“what is my balance on the Lindenbank Giro?”).
@@ -91,4 +91,4 @@ Triggers on any topic: thresholds, drawdowns, dates, regular checks.
 - "Which monitoring triggers are active right now?"
 
 ## Commands & backup
-This overview any time with /help. Set up the household or see the progress: /onboarding. Change the language of fixed texts: /language. Choose the bot's character (e.g. butler): /persona. See and switch what the bot sends on its own: /reminders. As the owner, see what the AI cost in the last 7 and 30 days: /costs. Backups of your data run encrypted via the server command line (lifeagents backup export|restore) — no longer via the chat.
+This overview any time with /help. Set up the household or see the progress: /onboarding. Change the language of fixed texts: /language. Choose the bot's character (e.g. butler): /persona. See and switch what the bot sends on its own: /reminders. Whoever set up the household can see with /costs what the AI cost in the last 7 and 30 days. Your data is backed up encrypted, not via the chat; how to get it back is described here: {docs_url}/sicherung.html

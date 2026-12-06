@@ -208,6 +208,20 @@ if ($wantL.Count -eq 0) { Fail 'kein chat_lists-Block in den Manifesten gefunden
 elseif ($diffL.Count) { Fail "core.chat_lists weicht von den Manifesten ab: $($diffL | ForEach-Object { "$_ (Manifest '$($wantL[$_])', DB '$($haveL[$_])')" })" }
 else { Pass "Seeder: core.chat_lists == Manifeste ($($wantL.Count) Liste(n))" }
 
+# (5d) Seeder: core.rate_providers == rate_providers-Bloecke aller Manifeste (Wechselkurs-Anbieter, §3.14)
+$wantR = @{}
+foreach ($mf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json'))) {
+    $m = [System.IO.File]::ReadAllText($mf.FullName, $Utf8NoBom) | ConvertFrom-Json
+    if ($m.rate_providers) { $wantR[$m.name] = "$($m.rate_providers.rate_fn)" }
+}
+$q = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tA', '-F', '|', '-c', 'SELECT package, rate_fn FROM core.rate_providers ORDER BY package;')
+$haveR = @{}
+foreach ($line in @($q.Output)) { $f = "$line".Trim() -split '\|', 2; if ($f.Count -eq 2) { $haveR[$f[0]] = $f[1] } }
+$diffR = @(@($wantR.Keys) + @($haveR.Keys) | Sort-Object -Unique | Where-Object { $wantR[$_] -ne $haveR[$_] })
+if ($wantR.Count -eq 0) { Fail 'kein rate_providers-Block in den Manifesten gefunden' }
+elseif ($diffR.Count) { Fail "core.rate_providers weicht von den Manifesten ab: $($diffR | ForEach-Object { "$_ (Manifest '$($wantR[$_])', DB '$($haveR[$_])')" })" }
+else { Pass "Seeder: core.rate_providers == Manifeste ($($wantR.Count) Anbieter)" }
+
 # (6) Repo-Platzhalter ist live keine Adresse
 $p = $null
 try { $p = Invoke-WebRequest -Uri "$N8nUrl/webhook/__APP_PATH__" -Method GET -UseBasicParsing -TimeoutSec 15 } catch { $p = $_.Exception.Response }

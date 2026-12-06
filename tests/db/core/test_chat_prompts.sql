@@ -326,7 +326,8 @@ BEGIN
   -- Als Text zeigen: einmal -> then text, Zeile bleibt offen; zweiter Tipp -> veraltet
   r := core.fn_answer_chat_prompt(jsonb_build_object('data', format('q:%s:text', v_id), 'chat_id', '222', 'chat_type', 'private'));
   r2 := core.fn_answer_chat_prompt(jsonb_build_object('data', format('q:%s:text', v_id), 'chat_id', '222', 'chat_type', 'private'));
-  IF (r->>'ok')::boolean IS NOT TRUE OR r->>'then' <> 'text' OR r->'edit'->>'append' IS NULL
+  -- die Hinweis-Zeile ersetzt die Bildunterschrift samt Frage (mode replace), die Frage steht nur in der Text-Fassung
+  IF (r->>'ok')::boolean IS NOT TRUE OR r->>'then' <> 'text' OR r->'edit'->>'append' IS NULL OR r->'edit'->>'mode' IS DISTINCT FROM 'replace'
      OR (SELECT status FROM agent.chat_prompts WHERE id = v_id) <> 'open' OR r2->>'reason' <> 'outdated' THEN
     RAISE EXCEPTION 'FAIL [11 Als Text zeigen]: % / %', r, r2; END IF;
   -- text_only: dieselbe offene Zeile ohne Bild, das Foto nicht als veraltet gemeldet; danach als Text gemerkt

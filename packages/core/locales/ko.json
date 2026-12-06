@@ -1559,6 +1559,7 @@
   "core.toast.prompt_card_open": "먼저 열려 있는 카드를 결정해 주세요.",
   "core.toast.prompt_save_failed": "잘 되지 않았어요. 다시 한번 살펴볼게요.",
   "core.prompt.note_ask": "무엇을 바꿀까요?",
+  "core.prompt.show_text_done": "텍스트로 채팅 맨 아래에 보냈어요. 거기서 답할 수 있어요.",
   "core.prompt.note_placeholder": "바꾸고 싶은 내용을 적어 주세요",
   "core.prompt.button.note": "✏️ 메모 쓰기",
   "core.prompt.button.note_done": "✏️ 메모 요청함",

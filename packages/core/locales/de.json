@@ -1559,6 +1559,7 @@
   "core.toast.prompt_card_open": "Bitte entscheide zuerst die offene Karte.",
   "core.toast.prompt_save_failed": "Das hat nicht geklappt. Ich schaue es mir noch einmal an.",
   "core.prompt.note_ask": "Was soll anders sein?",
+  "core.prompt.show_text_done": "Als Text gezeigt, unten im Chat. Dort kannst du antworten.",
   "core.prompt.note_placeholder": "Schreib einfach, was du anders möchtest",
   "core.prompt.button.note": "✏️ Anmerkung schreiben",
   "core.prompt.button.note_done": "✏️ Anmerkung angefragt",

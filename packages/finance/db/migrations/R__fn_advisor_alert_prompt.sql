@@ -1,10 +1,11 @@
 -- ============================================================
 -- finance.fn_advisor_alert_prompt(p_alert, p_chat) — ein Waechter-Punkt „Konto knapp“ als offene Frage mit Bild (READ)
 --   Registry-fn core.advisors.alert_prompt_fn (Manifest advisors.finance.alert_prompt_fn), gerufen von
---   core.fn_advisor_alert_prompts. Nur Punkte kind = account_coverage mit picture_values (finance.fn_advisor_review, roh und
---   typisiert aus demselben fn_account_outlook wie der Satz); sonst NULL (der Punkt bleibt Zeile der Sammel-Meldung).
+--   core.fn_advisor_alert_prompts. Nur Punkte kind = account_coverage (roh und typisiert aus demselben fn_account_outlook
+--   wie der Satz) oder savings_funding (fn_advisor_funding_alerts) mit picture_values; sonst NULL (der Punkt bleibt Zeile
+--   der Sammel-Meldung). Beide Arten teilen die Frage-Art account_short; Bild und Loesungen-Thema folgen der Art.
 --   Rueckgabe {kind:'account_short', card:{lines (Text-Fassung = die Saetze des Punkts, msg), picture
---   (finance.fn_account_short_picture), extra_buttons [Lösungen zeigen plan:ask:finance:account_short:<konto>,
+--   (finance.fn_account_short_picture), extra_buttons [Lösungen zeigen plan:ask:finance:<account_short|savings_funding>:<konto>,
 --   Plan-Hinweise abschalten cron_off:drift_check]}, options:[], payload:{metric_key, account_id, label}}.
 --   Familie: finance.fn_account_short_values(p_o) — picture_values aus einem fn_account_outlook-Ergebnis (Aufrufer fn_advisor_review).
 --   Familie: finance.fn_account_short_picture(p_kind, p_v) — Bild-Spezifikation {template progress, data, caption} mit
@@ -124,7 +125,7 @@ AS $$
 DECLARE
     v_pv jsonb := p_alert->'picture_values';
 BEGIN
-    IF p_alert->>'kind' IS DISTINCT FROM 'account_coverage' OR jsonb_typeof(v_pv) IS DISTINCT FROM 'object'
+    IF p_alert->>'kind' NOT IN ('account_coverage', 'savings_funding') OR jsonb_typeof(v_pv) IS DISTINCT FROM 'object'
        OR COALESCE(v_pv->>'account_id', '') !~ '^[0-9]{1,9}$' THEN
         RETURN NULL;
     END IF;
@@ -135,9 +136,11 @@ BEGIN
                                  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_alert->'msg') = 'array' THEN p_alert->'msg' ELSE '[]'::jsonb END)
                                       WITH ORDINALITY AS x(m, i)
                                 WHERE m->>'kind' = 'tpl' AND NULLIF(m->>'value', '') IS NOT NULL), '[]'::jsonb),
-            'picture', finance.fn_account_short_picture('account_coverage', v_pv),
+            'picture', finance.fn_account_short_picture(p_alert->>'kind', v_pv),
             'extra_buttons', jsonb_build_array(
-                jsonb_build_object('label_key', 'finance.account_short.btn_what', 'data', 'plan:ask:finance:account_short:' || (v_pv->>'account_id')),
+                jsonb_build_object('label_key', 'finance.account_short.btn_what', 'data', 'plan:ask:finance:'
+                    || CASE p_alert->>'kind' WHEN 'savings_funding' THEN 'savings_funding' ELSE 'account_short' END
+                    || ':' || (v_pv->>'account_id')),
                 jsonb_build_object('label_key', 'core.advisor.btn_off', 'data', 'cron_off:drift_check'))),
         'options', '[]'::jsonb,
         'payload', jsonb_build_object('metric_key', p_alert->>'metric_key', 'account_id', (v_pv->>'account_id')::int,

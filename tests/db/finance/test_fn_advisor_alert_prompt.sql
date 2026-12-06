@@ -1,6 +1,6 @@
 -- tests/db/finance/test_fn_advisor_alert_prompt.sql
 -- finance.fn_advisor_alert_prompt + finance.fn_account_short_picture + finance.fn_prompt_answer_account_short:
---   * nur account_coverage mit picture_values -> Frage account_short, sonst NULL;
+--   * nur account_coverage oder savings_funding mit picture_values -> Frage account_short, sonst NULL;
 --   * Text-Fassung = die Saetze des Punkts; Zusatz-Knoepfe Lösungen zeigen (plan:ask) + Abschalten (cron_off:drift_check);
 --   * Bild: Marke ins Minus (alert) bzw. unter dem Puffer (warn), Umbuchen-Zeile nur mit Vorschlag, Caption-Key je Fall;
 --     ohne Kontoauszug ohne Puffer-Zeile; savings_funding mit eigenem Titel;
@@ -60,6 +60,17 @@ BEGIN
   IF finance.fn_account_label_symbol('🐷 Tagesgeld', '💸') <> '🐷' OR finance.fn_account_label_symbol('Tagesgeld 🐷', '💸') <> '💸'
      OR finance.fn_account_label_symbol(NULL, '💸') <> '💸' THEN
     RAISE EXCEPTION 'FAIL [4c Symbol]'; END IF;
+
+  -- 4d Berater-Punkt savings_funding: dieselbe Bild-Frage mit dem Sparkonto-Bild und eigenem Loesungen-Thema
+  r := finance.fn_advisor_alert_prompt(jsonb_build_object('kind', 'savings_funding', 'metric_key', 'savings_funding:9',
+         'picture_values', jsonb_build_object('account_id', 9, 'account_label', '🐷 Sparkonto Urlaub', 'currency', 'EUR',
+             'min', -40, 'min_date', '2027-04-01', 'runs_out_on', '2027-03-15'),
+         'msg', jsonb_build_array(core.fn_ui_tpl('finance.advisor.savings_funding', '{}'::jsonb))), '111');
+  IF r->>'kind' <> 'account_short' OR r->'card'->'picture'->'data'->'title'->>'value' <> 'finance.account_short.pic_title_funding'
+     OR r->'card'->'lines'->0->>'key' <> 'finance.advisor.savings_funding'
+     OR r->'card'->'extra_buttons'->0->>'data' <> 'plan:ask:finance:savings_funding:9'
+     OR r->'card'->'extra_buttons'->1->>'data' <> 'cron_off:drift_check' OR (r->'payload'->>'account_id')::int <> 9 THEN
+    RAISE EXCEPTION 'FAIL [4d savings_funding]: %', r; END IF;
 
   -- andere Punkte und fehlende Bild-Werte -> NULL
   IF finance.fn_advisor_alert_prompt(jsonb_build_object('kind', 'savings_pace', 'picture_values', v_pv), '111') IS NOT NULL

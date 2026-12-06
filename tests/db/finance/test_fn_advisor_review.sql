@@ -1373,6 +1373,51 @@ BEGIN
 END $$;
 ROLLBACK TO SAVEPOINT order_ending;
 
+-- ---------- (SF) Spar-Deckung: savings_funding:<konto> nur im Zustand alert ----------
+-- SF1 Luecke je Monat -> Satz savings_funding + Weg, latch_keys = reicht-bis-Datum, Bild-Werte, Prioritaet 80;
+-- SF2 warn -> kein Punkt; SF3 Eingang kommt nach der Abbuchung, ein frueherer Tag behebt es -> Satz savings_funding_timing.
+SAVEPOINT sav_funding;
+DO $$
+DECLARE r jsonb; a jsonb; t date := current_date; v_set int; v_dep int; v_low int; v_mid int; v_tim int;
+BEGIN
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__adv_sf_set__', 'cash', 'EUR', 'active') RETURNING id INTO v_set;
+  INSERT INTO finance.accounts (name, account_type, currency, status, settlement_account_id)
+    VALUES ('__adv_sf_dep__', 'stocks_depot', 'EUR', 'active', v_set) RETURNING id INTO v_dep;
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__adv_sf_low__', 'cash', 'EUR', 'active') RETURNING id INTO v_low;
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__adv_sf_mid__', 'cash', 'EUR', 'active') RETURNING id INTO v_mid;
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__adv_sf_tim__', 'cash', 'EUR', 'active') RETURNING id INTO v_tim;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES
+    (v_low, 100, t - 40, 'other'), (v_mid, 1000, t - 40, 'other'), (v_tim, 50, t - 40, 'other');
+  INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, first_payment_date, valid_from) VALUES
+    ('__adv_sf_plan_low__', v_low, NULL, -200, 'month', t + 10, t + 10),
+    ('__adv_sf_plan_mid__', v_mid, NULL, -200, 'month', t + 10, t + 10),
+    ('__adv_sf_plan_tim__', v_tim, NULL, -200, 'month', t + 5, t + 5),
+    ('__adv_sf_in_tim__',   v_set, v_tim, -200, 'month', t + 15, t + 15);
+  INSERT INTO finance.savings_plans (name, depot_id, symbol, security_name, recurring_payment_id)
+  SELECT r2.name, v_dep, 'SF' || r2.id, 'Welt ETF', r2.id FROM finance.recurring_payments r2 WHERE r2.name LIKE '__adv_sf_plan_%';
+
+  r := finance.fn_advisor_review('finance');
+  SELECT x INTO a FROM jsonb_array_elements(r->'alerts') x WHERE x->>'metric_key' = 'savings_funding:' || v_low;
+  IF a IS NULL OR a->>'kind' <> 'savings_funding' OR (a->>'priority')::int <> 80
+     OR a->'latch_keys' <> jsonb_build_array((t + 10)::text)
+     OR (a->'picture_values'->>'account_id')::int <> v_low OR (a->'picture_values'->>'runs_out_on')::date <> t + 10
+     OR a->'msg'->0->>'value' <> 'finance.advisor.savings_funding' OR a->'msg'->1->>'value' <> 'finance.advisor.savings_funding_ask'
+     OR a->'msg'->0->'params'->'gap'->>'value' IS NULL OR (a->'msg'->0->'params'->'gap'->>'value')::numeric <> 200 THEN
+    RAISE EXCEPTION 'FAIL [SF1 Luecke]: %', a; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') x WHERE x->>'metric_key' = 'savings_funding:' || v_mid) THEN
+    RAISE EXCEPTION 'FAIL [SF2 warn meldet nicht]'; END IF;
+  SELECT x INTO a FROM jsonb_array_elements(r->'alerts') x WHERE x->>'metric_key' = 'savings_funding:' || v_tim;
+  IF a IS NULL OR a->'msg'->0->>'value' <> 'finance.advisor.savings_funding_timing' THEN
+    RAISE EXCEPTION 'FAIL [SF3 Zeitpunkt]: %', a; END IF;
+  -- Knopf Loesungen zeigen: dieselben Zahlen, solange das Konto knapp ist (warn = noch nicht knapp -> NULL)
+  a := finance.fn_advisor_ask_data('savings_funding', v_low::text, '111');
+  IF a->>'kind' <> 'savings_funding' OR (a->>'runs_out_on')::date <> t + 10 OR (a->>'monthly_gap')::numeric <> 200
+     OR a->>'state' <> 'alert' OR finance.fn_advisor_ask_data('savings_funding', v_mid::text, '111') IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL [SF ask_data]: %', a; END IF;
+  RAISE NOTICE 'PASS [SF: alert mit Luecke, warn still, Zeitpunkt-Satz, ask_data]';
+END $$;
+ROLLBACK TO SAVEPOINT sav_funding;
+
 -- ---------- (FX) Wechselkurs-Alter: fx_rate_stale:<waehrung> ----------
 -- Juengster EUR-Kurs einer aktiven Fremdwaehrung aelter als finance.fx_stale_days (Default 7) -> Staleness-Hinweis;
 -- frischer Kurs -> keiner; Waehrung ganz ohne Kurs -> nur data_quality (kein fx_rate_stale).

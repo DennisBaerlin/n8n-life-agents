@@ -693,6 +693,8 @@ BEGIN
 
     -- ---------- Wechselkurs-Alter (fx_rate_stale:<waehrung>, fn_advisor_fx_alerts) ----------
     v_alerts := v_alerts || finance.fn_advisor_fx_alerts();
+    -- Spar-Deckung (savings_funding:<konto>, fn_advisor_funding_alerts)
+    v_alerts := v_alerts || finance.fn_advisor_funding_alerts();
 
     -- ---------- Cashflow-Deckung (Fluss-Check, nicht Bestand) ----------
     -- Hartes Defizit monthly_free<0 = die Pflichtausgaben (Konsum inkl. Kreditzins + Tilgung) uebersteigen
@@ -1150,7 +1152,7 @@ BEGIN
     SELECT COALESCE(jsonb_agg(a || jsonb_build_object('priority', CASE
                WHEN a->>'kind' IN ('cashflow_coverage', 'account_coverage') THEN 100
                WHEN a->>'kind' IN ('reserve_coverage', 'reserve_coverage_depot', 'emergency_reserve') THEN 90
-               WHEN a->>'kind' IN ('standing_order_ending', 'recurring_missing') THEN 80
+               WHEN a->>'kind' IN ('standing_order_ending', 'recurring_missing', 'savings_funding') THEN 80
                WHEN a->>'kind' IN ('savings_pace', 'savings_goal_derisk') THEN 70
                WHEN a->>'kind' = 'savings_squeeze' THEN 60
                WHEN a->>'kind' IN ('allocation_drift', 'target_portfolio') THEN 50

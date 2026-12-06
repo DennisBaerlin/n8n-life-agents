@@ -6,4 +6,4 @@ Triggers on any topic: thresholds, drawdowns, dates, regular checks.
 - "Which monitoring triggers are active right now?"
 
 ## Commands & backup
-This overview any time with /help. Set up the household or see the progress: /onboarding. Change the language of fixed texts: /language. Choose the bot's character (e.g. butler): /persona. See and switch what the bot sends on its own: /reminders. Whoever set up the household can see with /costs what the AI cost in the last 7 and 30 days. Your data is backed up encrypted, not via the chat; how to get it back is described here: {docs_url}/sicherung.html
+This overview any time with /help. Set up the household or see the progress: /onboarding. Change the language of fixed texts: /language. Choose the bot's character (e.g. butler): /persona. See and switch what the bot sends on its own: /reminders. Whoever set up the household can see with /costs what the AI cost in the last 7 and 30 days. Your data is backed up automatically and encrypted. How to get it back is described here: {docs_url}/sicherung.html

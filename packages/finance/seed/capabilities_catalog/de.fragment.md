@@ -52,7 +52,7 @@ Wiederkehrende Zahlungen (Gehalt, Miete, Abos, Rente) verwalten; aus einem Konto
 Kontoauszüge/Policen/Renteninformation als Foto oder Bulk-Daten importieren.
 
 ## Beratung & Planung
-Dein Assistent gibt dir Empfehlungen zu deinen Finanzen, beantwortet Fragen wie „lohnt sich das?“ oder „soll ich?“, sucht dafür aktuelle Quellen im Web und pflegt mit dir deinen Finanzplan (erstes Gespräch, danach ein Rückblick alle drei Monate). Dein Assistent ersetzt keine Finanz- oder Anlageberatung durch Fachleute.
+Dein Assistent gibt dir Orientierung zu deinen Finanzen, beantwortet Fragen wie „lohnt sich das?“ oder „soll ich?“, sucht dafür aktuelle Quellen im Web und pflegt mit dir deinen Finanzplan (erstes Gespräch, danach ein Rückblick alle drei Monate). Dein Assistent ersetzt keine Finanz- oder Anlageberatung durch Fachleute.
 
 ## Fragen & Auswertungen
 Frag direkt nach Zahlen: Kontostand, Vermögensübersicht, monatlicher Cashflow, Restschuld („wie hoch ist mein Kontostand beim Lindenbank Giro?“).

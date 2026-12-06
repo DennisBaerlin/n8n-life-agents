@@ -9,7 +9,7 @@ Es gibt zwei gleichwertige Wege. Der Bot kann danach in beiden dasselbe. Die Fra
 - **Ja, ich habe einen eigenen Linux-Server** (am besten eine virtuelle Maschine) und etwas Technik-Wissen: **Einrichter für Linux.** Ein Befehl im Terminal startet ihn, die Fragen beantwortest du in einem Fragebogen im Browser deines Laptops. Ins Internet kommt der Bot per Tunnel (empfohlen) oder FritzBox-Freigabe. Anleitung: [Auf einem Linux-Server](linux.html).
 - **Nein, ich habe einen Mac oder Windows-PC**, der durchlaufen kann, und kein Technik-Wissen: **Start-App.** Datei laden, App öffnen, die Fragen kommen im Fenster. Ins Internet kommt der Bot per Tunnel (empfohlen) oder FritzBox-Freigabe. Anleitung: [Installation mit der Start-App](start-app.html).
 
-Diese Seite sammelt, was für beide Wege gilt: was du vorher brauchst, wie der Bot ins Internet kommt, wie du Telegram verbindest, wie du Funktionen dazunimmst und welche Befehle es danach gibt. Den Ablauf der Einrichtung selbst beschreiben die Seiten der beiden Wege. Der Bot läuft auf beiden in Docker. Die Einrichtung bringt das **Grundsystem** mit (Telegram-Bot, Hilfe, Einrichtungs-Assistent, Erinnerungen); die Fach-Funktionen — Finanzen, Karriere, Nachlass, Dokumente — wählst du **einzeln** dazu (siehe [„Funktionen hinzufügen"](#funktionen-hinzufügen)). Wie Telegram deinen Rechner erreicht, ist eine der Fragen (siehe [„Erreichbarkeit"](#erreichbarkeit)): am einfachsten über einen **Tunnel**, den die Einrichtung selbst einrichtet.
+Diese Seite sammelt, was für beide Wege gilt: was du vorher brauchst, wie der Bot ins Internet kommt, wie du Telegram verbindest, wie du Funktionen dazunimmst und welche Befehle es danach gibt. Den Ablauf der Einrichtung selbst beschreiben die Seiten der beiden Wege. Der Bot läuft auf beiden in Docker. Die Einrichtung bringt das **Grundsystem** mit (Telegram-Bot, Hilfe, Einrichtungs-Assistent, Erinnerungen); die Fach-Funktionen — Finanzen, Karriere, Nachlass, Dokumente — wählst du **einzeln** dazu (siehe [„Funktionen hinzufügen"](#funktionen-dazunehmen)). Wie Telegram deinen Rechner erreicht, ist eine der Fragen (siehe [„Erreichbarkeit"](#erreichbarkeit)): am einfachsten über einen **Tunnel**, den die Einrichtung selbst einrichtet.
 
 ## Bevor du startest
 
@@ -43,7 +43,7 @@ Ein einziger Durchlauf richtet alles ein:
 - Beim **Tunnel**: **Tailscale**. Es lässt nach außen ausschließlich den Telegram-Nachrichtenweg durch.
 - Beim **FritzBox-Weg** bringt der Verbund seinen eigenen Türsteher (HTTPS-Zugang) mit; er lässt nach außen ausschließlich den Telegram-Nachrichtenweg durch und sperrt alles andere.
 - Das komplette **Datenbank-Schema** samt Grunddaten (Modell-Liste, zentrale Einstellungen, die englischen Verhaltens-Anweisungen der Agenten — keine persönlichen Daten).
-- **Deine Einrichtung als Besitzer:** das Programm im Hintergrund bekommt sein Konto, die internen Zugänge zur Datenbank werden angelegt und der Telegram-Bot wird vorbereitet.
+- **Deine Einrichtung als Besitzer:** das Programm im Hintergrund wird eingerichtet, die internen Zugänge zur Datenbank werden angelegt und der Telegram-Bot wird vorbereitet.
 - Die **Workflows des Grundsystems** (Orchestrator, Hilfe, Einrichtungs-Assistent, Erinnerungen, Werkzeuge) werden eingespielt und aktiviert.
 - Die Betriebs-Befehlszeile **`lifeagents`** (siehe [unten](#befehle)).
 - Die **Fach-Funktionen** (Finanzen, Karriere, Nachlass & Vorsorge, Dokumente) sind eigene Pakete. Welche davon gleich mitkommen sollen, fragt der Fragebogen bei der Erstinstallation — als Auswahl-Liste mit einem Satz je Funktion; „Nur Grundsystem" heißt: später. Das Grundsystem läuft auch ganz ohne sie: Fragst du den Bot nach etwas aus einem nicht installierten Bereich, sagt er dir freundlich, dass die Funktion fehlt, und (dir als Besitzer) mit welchem Befehl du sie nachinstallierst.
@@ -52,17 +52,17 @@ Ein einziger Durchlauf richtet alles ein:
 
 Im Alltag musst du dazu nichts tun: Im Hintergrund arbeitet n8n, das Programm, auf dem alle Funktionen deines Assistenten laufen. Alles, was du willst, erledigst du im Chat mit deinem Assistenten.
 
-Bei der Einrichtung mit der Start-App oder mit Docker legt die Einrichtung für n8n ein eigenes Konto samt Passwort selbst an. Dieses Passwort wird dir nicht angezeigt, und für dich ist kein Zugang zu n8n vorgesehen, weil du dort nichts einstellen musst. Du musst dir nichts merken und nichts aufschreiben.
+Das Konto samt Passwort für n8n legt die Einrichtung selbst an, sowohl mit der Start-App als auch auf einem Linux-Server. Dieses Passwort wird dir nicht angezeigt, und für dich ist kein Zugang zu n8n vorgesehen, weil du dort nichts einstellen musst.
 
-## Funktionen hinzufügen
+## Funktionen hinzufügen {#funktionen-dazunehmen}
 
-Die Fach-Funktionen sind eigene **Pakete** (mehr dazu unter [Pakete](pakete.html)). Hast du bei der Installation „Nur Grundsystem" gewählt oder willst du später mehr, installierst du sie, wann du willst — einzeln oder mehrere auf einmal:
+Die Fach-Funktionen sind eigene **Pakete** (mehr dazu unter [Pakete](pakete.html)). Hast du bei der Installation „Nur Grundsystem" gewählt oder willst du später mehr, installierst du sie, wann du willst — einzeln oder mehrere auf einmal. Tippe den Befehl im Textfenster ein (so geht das: [So gibst du einen Befehl ein](#befehle)):
 
 ```bash
 lifeagents package install
 ```
 
-Im Docker-Verbund setzt du `docker exec -it lifeagents-master` davor (siehe [So gibst du einen Befehl ein](#befehle)). Es öffnet sich eine Auswahl-Liste (Leertaste markiert, Enter startet). Danach läuft es wie bei der Erstinstallation: **erst alle Fragen** der gewählten Pakete — zum Beispiel die Zugänge für die Job-Suche oder dein Bundesland für Fristen im Nachlass-Bereich, jeweils mit Erklärung —, dann die **Übersicht vor dem Installieren** (prüfen, einzeln ändern oder abbrechen), dann eine Zeile je Paket (✓ fertig / ✗ Problem) und zum Schluss eine Zusammenfassung. Dein Bot kennt die neue Funktion sofort; `/help` und das Telegram-Befehlsmenü passen sich automatisch an. Ein Paket lässt sich später vorübergehend ausschalten (`lifeagents package deactivate`) oder wieder entfernen (`lifeagents package uninstall`).
+Es öffnet sich eine Auswahl-Liste (Leertaste markiert, Enter startet). Danach läuft es wie bei der Erstinstallation: **erst alle Fragen** der gewählten Pakete — zum Beispiel die Zugänge für die Job-Suche oder dein Bundesland für Fristen im Nachlass-Bereich, jeweils mit Erklärung —, dann die **Übersicht vor dem Installieren** (prüfen, einzeln ändern oder abbrechen), dann eine Zeile je Paket (✓ fertig / ✗ Problem) und zum Schluss eine Zusammenfassung. Dein Bot kennt die neue Funktion sofort; `/help` und das Telegram-Befehlsmenü passen sich automatisch an. Ein Paket lässt sich später vorübergehend ausschalten (`lifeagents package deactivate`) oder wieder entfernen (`lifeagents package uninstall`).
 
 **Updates behalten deine Auswahl:** `lifeagents update` aktualisiert genau das Grundsystem und die Pakete, die du installiert hast — ein entferntes Paket kommt nicht zurück, ein ausgeschaltetes bleibt aus, und Einstellungen, die du selbst geändert hast, bleiben erhalten.
 
@@ -154,9 +154,15 @@ Was eingeladene Haushaltsmitglieder tun, steht auf [Erste Schritte](erste-schrit
 
 ## Betrieb danach: die `lifeagents`-Befehlszeile {#befehle}
 
-**So gibst du einen Befehl ein:** Läuft dein System im Docker-Verbund (Linux-Server mit `setup.sh`, Start-App auf dem Mac oder Windows-PC), setzt du `docker exec -it lifeagents-master` vor jeden Befehl, also zum Beispiel `docker exec -it lifeagents-master lifeagents doctor`. Auf dem Mac gibst du das im Programm „Terminal“ ein, unter Windows in der „PowerShell“; heißt dein Projekt anders als `lifeagents`, steht der Name vor `-master`. Bei der klassischen Installation auf dem Server gibst du den Befehl direkt als root ein, meist mit `sudo` davor. Auf dieser Seite und in den Chat-Nachrichten des Bots steht der Befehl ohne diesen Vorsatz.
+**So gibst du einen Befehl ein:** Du tippst ihn in ein Textfenster, nicht in den Chat. Die Programme deines Assistenten laufen auf deinem Rechner in „Docker“ (einer Art abgeschlossener Kiste); darum steht vor jedem Befehl ein kurzer Vorsatz:
 
-Nach der Installation steht dir auf der Maschine eine kleine Befehlszeile (CLI) für den laufenden Betrieb zur Verfügung. **Du musst dir die Befehle nicht merken:** tippst du nur `lifeagents` (ohne alles), öffnet sich ein Menü, durch das du mit den **Pfeiltasten** navigierst und mit **Enter** auswählst — und lässt du bei einem Befehl das Argument weg (z. B. den Paketnamen bei `package install`), bietet dir die CLI eine Auswahl-Liste an; bei Mehrfachwahl markierst du Einträge mit der **Leertaste**. In Skripten und ohne Terminal verhält sich alles exakt wie eine klassische CLI (kein Menü). Die Tabelle hier ist nur der grobe Überblick — die **vollständige, immer aktuelle Referenz** (alle Befehle, Unterbefehle und Optionen) zeigt dir `lifeagents help` und je Bereich `lifeagents <befehl> help` direkt auf der Maschine; diese Hilfe-Ausgabe wird automatisch gegen den Code geprüft und kann nicht veralten:
+- **Start-App auf dem Mac:** Öffne das Programm „Terminal“ und tippe `docker exec -it lifeagents-master lifeagents doctor`. Das ist die Prüfung, die du bei Problemen brauchst; jeden anderen Befehl tippst du genauso hinter `docker exec -it lifeagents-master`.
+- **Start-App auf dem Windows-PC:** Dasselbe in der „PowerShell“.
+- **Einrichter für Linux (eigener Server):** Dasselbe im Terminal des Servers, mit `sudo` davor (das gibt dir die nötigen Rechte), falls dein Konto kein Verwalter ist.
+
+Die Meldungen deines Assistenten im Chat nennen den fertigen Befehl nicht mehr; sie zeigen auf eine Hilfe-Seite. Auf dieser Seite steht der Befehl ohne den Vorsatz.
+
+Nach der Installation steht dir auf der Maschine eine kleine Befehlszeile (das Programm `lifeagents`, das du im Textfenster bedienst) für den laufenden Betrieb zur Verfügung. **Du musst dir die Befehle nicht merken:** tippst du nur `lifeagents` (ohne alles), öffnet sich ein Menü, durch das du mit den **Pfeiltasten** navigierst und mit **Enter** auswählst — und lässt du bei einem Befehl das Argument weg (z. B. den Paketnamen bei `package install`), bietet dir die Befehlszeile eine Auswahl-Liste an; bei Mehrfachwahl markierst du Einträge mit der **Leertaste**. In Skripten und ohne Terminal verhält sich alles exakt wie ein gewöhnliches Befehlszeilen-Programm (kein Menü). Die Tabelle hier ist nur der grobe Überblick — die **vollständige, immer aktuelle Referenz** (alle Befehle, Unterbefehle und Optionen) zeigt dir `lifeagents help` und je Bereich `lifeagents <befehl> help` direkt auf der Maschine; diese Hilfe-Ausgabe wird automatisch gegen den Code geprüft und kann nicht veralten:
 
 | Befehl | Wofür |
 |---|---|
@@ -176,12 +182,12 @@ Nach der Installation steht dir auf der Maschine eine kleine Befehlszeile (CLI) 
 
 ## KI-Schlüssel ersetzen {#ki-key-tauschen}
 
-Nimmt Anthropic den KI-Schlüssel nicht mehr an (zum Beispiel, weil du ihn gelöscht hast), macht der Bot Pause und sagt es im Chat. Mit einem neuen Schlüssel geht es sofort weiter:
+Nimmt Anthropic den KI-Schlüssel nicht mehr an (zum Beispiel, weil du ihn gelöscht hast), macht dein Assistent Pause und sagt es im Chat. Mit einem neuen Schlüssel geht es weiter:
 
-1. Lege bei Anthropic einen neuen Schlüssel an (öffne `platform.claude.com/settings/keys`, melde dich an und tippe auf **Create Key**, das heißt „Schlüssel erstellen“) und kopiere ihn. Das geht nur einmal: Später zeigt Anthropic ihn nicht mehr an.
-2. Gib auf dem Server `lifeagents reconfigure core` ein (mit dem Vorsatz aus [So gibst du einen Befehl ein](#befehle), wenn du im Docker-Verbund läuft).
-3. Wähle den Anthropic-Schlüssel und füge den neuen ein. Bei den übrigen Fragen genügt **Enter**, dann bleibt der bisherige Wert.
-4. Tippe im Chat auf **Jetzt nachschauen**. Der Bot prüft sofort, ob er wieder antworten kann.
+1. Lege bei Anthropic einen neuen Schlüssel an (öffne `platform.claude.com/settings/keys`, melde dich an und tippe auf **Create Key**, das heißt „Schlüssel erstellen“) und kopiere ihn gleich. Anthropic zeigt den Schlüssel nur einmal an.
+2. Gib im Textfenster `lifeagents reconfigure core` ein (so geht das: [So gibst du einen Befehl ein](#befehle)).
+3. Wähle die Frage nach dem KI-Schlüssel von Anthropic und füge den neuen Schlüssel ein. Bei den übrigen Fragen genügt **Enter**, dann bleibt der bisherige Wert.
+4. Tippe im Chat in der Nachricht, mit der dein Assistent die Pause gemeldet hat, auf **Jetzt nachschauen**. Dein Assistent prüft sofort, ob er wieder antworten kann.
 
 Den alten Schlüssel kannst du bei Anthropic danach löschen.
 

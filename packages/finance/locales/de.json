@@ -1441,6 +1441,7 @@
   "finance.list.title.recurring": "Daueraufträge",
   "finance.list.title.goals": "Sparziele",
   "finance.list.title.loans": "Kredite",
+  "finance.list.title.subscriptions": "Abos und Gebühren",
   "finance.list.count.insurance_one": "{n} Versicherung",
   "finance.list.count.insurance_other": "{n} Versicherungen",
   "finance.list.count.pension_one": "{n} Vorsorge-Vertrag",

@@ -104,7 +104,9 @@ Bei „Lohnt sich das?"-Fragen sucht der Finanzberater aktuelle Informationen im
 
 ## Meldet sich nur bei echten Neuigkeiten
 
-Der Finanzberater spammt dich nicht. Er meldet sich proaktiv nur, wenn sich etwas **neu** von deinem Plan entfernt hat (Abweichungs-Check), und fasst dir in regelmäßigem Abstand einen kompakten Überblick zusammen (Quartals-Digest). Konkrete Schwellenwerte aus dem Plan — etwa „bei Kurs X nachkaufen" oder „in sechs Monaten die Rentenentscheidung neu prüfen" — kann er als Mess-Punkt an den [Monitor](monitor-guide.html) übergeben, der sie dauerhaft im Hintergrund beobachtet. Ändern oder löschen kannst du einen solchen Mess-Punkt danach nur noch über den Monitor selbst.
+Der Finanzberater spammt dich nicht. Er meldet sich proaktiv nur, wenn sich etwas **neu** von deinem Plan entfernt hat (Abweichungs-Check), und fasst dir in regelmäßigem Abstand einen kompakten Überblick zusammen (Quartals-Digest). Konkrete Schwellenwerte aus dem Plan — etwa „bei Kurs X nachkaufen" oder „in sechs Monaten die Rentenentscheidung neu prüfen" — kann er als Mess-Punkt an den [Monitor](monitor-guide.html) übergeben, der sie dauerhaft im Hintergrund beobachtet.
+
+Zwei Hinweise kommen dabei von selbst, jeweils einmal je Lage: Reicht das Geld auf einem Konto, von dem Sparpläne abgehen, absehbar nicht mehr, schickt er eine Karte mit dem Verlauf als Bild, dem Tag, ab dem es fehlt, und dem Betrag, der im Monat fehlt; **Lösungen zeigen** holt den Berater mit Vorschlägen dazu. Hat dein veröffentlichter Plan noch Lücken (etwa ein Abschnitt, der nie besprochen wurde, oder ein fehlendes Notgroschen-Ziel), erinnert er dich mit dem Knopf **Plan weiter ausfüllen** daran; **Plan-Hinweise abschalten** stellt solche Erinnerungen ab. Ändern oder löschen kannst du einen solchen Mess-Punkt danach nur noch über den Monitor selbst.
 
 Fehlt für ein Konto der Wechselkurs, sagt er bei einem Sparziel nicht „hinter Plan“. Er nennt das Konto einmal und schreibt beim Ziel „mindestens“.
 

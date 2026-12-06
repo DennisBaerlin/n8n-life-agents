@@ -1580,7 +1580,7 @@
   "finance.subscriptions.btn_help": "Show saving tips",
   "finance.subscriptions.btn_help_done": "Saving tips in the next message",
   "finance.subscriptions.help": "This is how you get rid of subscriptions:\n• You cancel a subscription with the provider, usually in your customer account there. Let me know afterwards and I'll enter the end date.\n🧪 I decide which payments count as a subscription or fee by fixed rules; that can be off.",
-  "finance.subscriptions.help_fees": "This is how you get rid of subscriptions and fees:\n• You cancel a subscription with the provider, usually in your customer account there. Let me know afterwards and I'll enter the end date.\n• Account fees: ask your bank for a cheaper account model or compare current accounts with the German consumer guide Finanztip: finanztip.de/girokonto/ (Finanztip earns money when someone opens an account through its site).\n🧪 I decide which payments count as a subscription or fee by fixed rules; that can be off.",
+  "finance.subscriptions.help_fees": "This is how you get rid of subscriptions and fees:\n• You cancel a subscription with the provider, usually in your customer account there. Let me know afterwards and I'll enter the end date.\n• Account fees: ask your bank for a cheaper account model or compare current accounts with other banks.\n🧪 I decide which payments count as a subscription or fee by fixed rules; that can be off.",
   "finance.cron.offer_subscriptions.label": "Subscription overview (one-time offer)",
   "finance.cron.offer_subscriptions.on_message": "Subscription offer on: I'll offer once to show you your subscriptions and fees.",
   "finance.cron.offer_subscriptions.off_message": "Subscription offer off: I no longer offer the subscription overview on my own."

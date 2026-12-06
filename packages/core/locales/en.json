@@ -1151,7 +1151,7 @@
   "core.update.fail.security": "🛑 The update to {tag} was NOT installed: {reason} Your assistant keeps running unchanged{from_note}.",
   "core.update.fail.midway": "❌ The update to {tag} stopped during the step “{stage}”. Your system is running, but maybe not completely. The backup from before is at {backup}.",
   "core.update.fail.interrupted": "❌ The update to {tag} was interrupted midway, for example by a restart. Your system is running, but maybe not completely. The backup from before is at {backup}.",
-  "core.update.fail.bot_down": "❌ The update to {tag} stopped during the step “{stage}”, and I, the bot, am not running properly right now. The chat buttons won't work, only the “Help with the update” button does. The backup from before is at {backup}.",
+  "core.update.fail.bot_down": "❌ The update to {tag} stopped during the step “{stage}”, and I, the bot, am not running properly right now. The chat buttons won't work, only the “Help with the update” button does, because it opens a web page. The backup from before is at {backup}.",
   "core.update.todo.heading": "What to do next:",
   "core.update.todo.retry": "Tap “Try again”. A second run continues where it stopped and usually fixes this.",
   "core.update.todo.later": "Try again later. How to do that without me is shown by the “Help with the update” button.",

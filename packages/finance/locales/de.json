@@ -775,7 +775,7 @@
   "finance.plan_step.btn_later": "Finanzplan (nach der Einrichtung)",
   "finance.plan_step.btn_later_done": "Finanzplan geöffnet",
   "finance.plan_step.btn_owner": "Finanzplan (pflegt {owner})",
-  "finance.plan_step.btn_owner.fallback": "Finanzplan (wird gepflegt)",
+  "finance.plan_step.btn_owner.fallback": "Finanzplan (pflegt, wer den Haushalt eingerichtet hat)",
   "finance.plan_step.btn_owner.fallback_done": "Finanzplan geöffnet",
   "finance.plan_step.btn_owner_done": "Finanzplan geöffnet",
   "finance.plan_step.line_none": "Finanzplan: noch nicht erstellt",

@@ -1151,7 +1151,7 @@
   "core.update.fail.security": "🛑 {tag} 업데이트는 설치되지 않았어요: {reason} 어시스턴트는 그대로 계속 실행돼요{from_note}.",
   "core.update.fail.midway": "❌ {tag} 업데이트가 „{stage}“ 단계에서 중단됐어요. 시스템은 실행 중이지만 완전하지 않을 수 있어요. 업데이트 전 백업은 {backup} 에 있어요.",
   "core.update.fail.interrupted": "❌ {tag} 업데이트가 도중에 중단됐어요(예: 재시작). 시스템은 실행 중이지만 완전하지 않을 수 있어요. 업데이트 전 백업은 {backup} 에 있어요.",
-  "core.update.fail.bot_down": "❌ {tag} 업데이트가 „{stage}“ 단계에서 중단됐고, 지금은 봇이 제대로 동작하지 않아요. 채팅 버튼은 작동하지 않고 “업데이트 도움말” 버튼만 작동해요. 업데이트 전 백업은 {backup} 에 있어요.",
+  "core.update.fail.bot_down": "❌ {tag} 업데이트가 „{stage}“ 단계에서 중단됐고, 지금은 봇이 제대로 동작하지 않아요. 채팅 버튼은 작동하지 않고 “업데이트 도움말” 버튼만 작동해요. 이 버튼은 인터넷 페이지를 열어요. 업데이트 전 백업은 {backup} 에 있어요.",
   "core.update.todo.heading": "다음 단계:",
   "core.update.todo.retry": "„다시 시도“를 누르세요. 두 번째 실행은 멈춘 곳에서 이어서 하고, 대부분 이걸로 해결돼요.",
   "core.update.todo.later": "나중에 다시 시도해 주세요. 저 없이 하는 방법은 “업데이트 도움말” 버튼에서 볼 수 있어요.",

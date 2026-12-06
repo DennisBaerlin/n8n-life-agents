@@ -1661,6 +1661,33 @@ CREATE TABLE IF NOT EXISTS finance.price_up_notices (
 CREATE INDEX IF NOT EXISTS idx_price_up_notices_person ON finance.price_up_notices (person_id, asked_at);
 
 -- ============================================================
+-- RECURRING SUGGESTION DISMISSALS (Grabstein: ein "Nein" zu einem erkannten Dauerauftrag gilt dauerhaft)
+-- Geschrieben nur bei einem Nein des Nutzers (fn_handle_recurring_suggestion_cb, auch die Gruppen-Antwort "Keine"), nie bei
+-- einer Ablehnung des Systems. fn_import_stage_recurring legt einen passenden Kandidaten nicht mehr in den Stapel
+-- (fn_recurring_dismissed: Merkmale wie der Stapel-Abgleich, Betrag im Band fn_amount_within_tolerance); ein deutlich
+-- anderer Betrag wird wieder vorgeschlagen (Muster: Ablehnung je Schluessel + Betragsband). Provenienz (Ausnahme (c)):
+-- die Merkmale sind der Stand beim Nein, kein Band in Spalten.
+-- direction wie im Stapel-Payload (income|expense; NULL bei Transfers).
+-- ============================================================
+CREATE TABLE IF NOT EXISTS finance.recurring_suggestion_dismissals (
+    id                serial PRIMARY KEY,
+    account_id        int           NOT NULL REFERENCES finance.accounts(id) ON DELETE CASCADE,
+    entity_type       text          NOT NULL CHECK (entity_type IN ('recurring_payment', 'recurring_transfer')),
+    direction         text          CHECK (direction IN ('income', 'expense')),
+    counterparty_iban text,
+    creditor_id       text,
+    mandate_ref       text,
+    series            text,
+    name              text,
+    amount            numeric(12,2) NOT NULL CHECK (amount > 0),
+    dismissed_at      timestamptz   NOT NULL DEFAULT now(),
+    CONSTRAINT recurring_suggestion_dismissals_feature_check
+        CHECK (num_nonnulls(counterparty_iban, mandate_ref, series, name) >= 1),
+    CONSTRAINT recurring_suggestion_dismissals_key UNIQUE NULLS NOT DISTINCT
+        (account_id, entity_type, direction, counterparty_iban, creditor_id, mandate_ref, series, name, amount)
+);
+
+-- ============================================================
 -- INTEREST SKIPS (Zins-Faelligkeits-Scheduler)
 -- Spiegel zu recurring_payment_skips, aber auf Konto-Ebene (Zinsgutschrift haengt am Konto,
 -- nicht an einer recurring_payments-Zeile). "gebucht" wird aus finance.transactions abgeleitet

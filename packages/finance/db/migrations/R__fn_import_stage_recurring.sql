@@ -13,6 +13,7 @@
 --   (gleicher Zeitraum desselben Kontos ersetzt dessen Termine, gleiche Termine Datum+Betrag zaehlen einmal);
 --   committed -> nichts; declined -> nur Termine (bleibt abgelehnt); offen und neue Termine -> neu gemessen
 --   (fn_recurring_suggestion_measure), version + 1 (eine schon geschickte Nachricht meldet beim Tipp "ueberholt").
+--   Vorher: ein Grabstein (fn_recurring_dismissed, ein frueheres Nein des Nutzers mit Betrag im Band) -> nicht in den Stapel.
 --   Nicht getroffen: neue offene Zeile (Name im Stapel eindeutig gemacht). merged_at = jetzt bei jedem Ergaenzen.
 --   Payload einer Zeile = Werte des Anlege-Werkzeugs (fn_create_recurring_payment bzw. _transfer) plus account_id
 --   (Konto des Auszugs), counterparty_iban, creditor_id, mandate_ref, recurring_kind, series, rhythm_hint,
@@ -144,6 +145,8 @@ BEGIN
             'from_account', v_s->>'from_account', 'to_account', v_s->>'to_account',
             'from_account_label', v_s->>'from_account_label', 'to_account_label', v_s->>'to_account_label'))
             || jsonb_build_object('occurrences', v_new);
+        -- ein Nein des Nutzers gilt dauerhaft, solange der Betrag im Band bleibt
+        CONTINUE WHEN finance.fn_recurring_dismissed(v_entity, v_pl);
 
         SELECT s.* INTO v_row FROM finance.import_staging s
         WHERE s.batch_id = v_batch AND s.origin = 'recurring_suggestion' AND s.entity_type = v_entity

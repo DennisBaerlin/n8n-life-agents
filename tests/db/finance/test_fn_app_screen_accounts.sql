@@ -304,3 +304,40 @@ BEGIN
 END $$;
 
 ROLLBACK;
+
+-- ===== 9) Kalender (finance.fn_app_account_calendar) haengt an der aufgeklappten Liste =====
+--   Girokonto mit Abgaengen: an „Gehen ab“, nicht an „Kommen rein“; Konto nur mit Eingaengen: an „Kommen rein“;
+--   Konto ohne Zahlungen: nirgends. Inhalt = fn_app_account_calendar mit demselben Urteil (fn_account_low_state).
+BEGIN;
+\ir ../../util/util_app_household.sql
+DO $$
+DECLARE v jsonb; s jsonb; v_giro int; v_mira int; v_out jsonb; v_in jsonb;
+BEGIN
+  v_giro := (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_giro_jonas');
+  v_mira := (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_savings_mira');
+  -- Abgang am 28. auf dem Girokonto, Eingang am 28. auf dem Tagesgeld: liegt an jedem Tag im Fenster (siehe [2d])
+  INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
+  VALUES ('Kalender-Test Sparen', v_giro, v_mira, -35, 'month', 28,
+          (date_trunc('month', current_date) + interval '27 days')::date, current_date - 30);
+  v := finance.fn_app_screen_accounts('{"person_id":"fxh_jonas","params":{}}');
+
+  SELECT x INTO s FROM jsonb_array_elements(v->'sections') x WHERE x->'title'->'params'->'account'->>'name' = 'Girokonto Jonas';
+  v_out := s->'items'->2; v_in := s->'items'->3;
+  IF v_out->'calendar' IS DISTINCT FROM finance.fn_app_account_calendar(v_giro, finance.fn_account_low_state(v_giro), true, 'fxh_jonas')
+     OR v_in ? 'calendar' THEN
+    RAISE EXCEPTION 'FAIL [9a] Girokonto: Kalender an Gehen ab, nicht an Kommen rein, got % / %', v_out, v_in; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(s->'items') WITH ORDINALITY q(i, o) WHERE o <= 2 AND i ? 'calendar') THEN
+    RAISE EXCEPTION 'FAIL [9b] Kalender nur an der Zahlungs-Liste, got %', s; END IF;
+
+  SELECT x INTO s FROM jsonb_array_elements(v->'sections') x WHERE x->'title'->'params'->'account'->>'name' = 'Tagesgeld Mira';
+  IF s->'items'->2 ? 'calendar' OR jsonb_typeof(s->'items'->3->'calendar') <> 'object' THEN
+    RAISE EXCEPTION 'FAIL [9c] nur Eingaenge: Kalender an Kommen rein, got %', s; END IF;
+
+  DELETE FROM finance.recurring_payments WHERE name = 'Kalender-Test Sparen';
+  v := finance.fn_app_screen_accounts('{"person_id":"fxh_jonas","params":{}}');
+  SELECT x INTO s FROM jsonb_array_elements(v->'sections') x WHERE x->'title'->'params'->'account'->>'name' = 'Tagesgeld Mira';
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(s->'items') i WHERE i ? 'calendar') THEN
+    RAISE EXCEPTION 'FAIL [9d] ohne Zahlungen kein Kalender, got %', s; END IF;
+  RAISE NOTICE 'PASS [9] Kalender an Gehen ab / nur Eingaenge an Kommen rein / sonst keiner';
+END $$;
+ROLLBACK;

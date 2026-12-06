@@ -302,6 +302,9 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
+| `app_calendar_months` | `2` | integer 1..12 | Wie viele Monate der Kalender je Konto in der Übersicht zeigt (der laufende Monat zählt mit). | packages/finance/db/migrations/R__fn_app_account_calendar.sql |
+| `app_history_days` | `365` | integer 14..3650 | Wie viele Tage zurück die Linie „Verlauf“ auf der Startseite der Übersicht höchstens reicht. | packages/finance/db/migrations/R__fn_app_networth_history.sql |
+| `app_history_min_days` | `14` | integer 1..365 | Ab so vielen Tagen mit festgehaltenem Vermögen zeigt die Startseite der Übersicht den Verlauf. | packages/finance/db/migrations/R__fn_app_networth_history.sql |
 | `bank_todo_nudge_days` | `7,21` | string | Nach so vielen Tagen fragt der Bot beim Bank-Zettel nach. | packages/finance/db/migrations/R__fn_advisor_review.sql<br>packages/finance/db/migrations/R__fn_bank_todos.sql |
 | `cash_tracking_declined` | `false` | boolean | Bar-Einkäufe nicht eintragen; der Bot fragt beim nächsten Bar-Einkauf kurz nach. | packages/finance/db/migrations/R__fn_cash_route.sql |
 | `coverage_buffer_eur` | `250` | number >= 0 | Puffer in Euro, unter den der vorausgesagte Kontostand nicht fallen soll. | packages/finance/db/migrations/R__fn_account_outlook.sql |

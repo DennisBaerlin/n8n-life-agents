@@ -588,6 +588,30 @@
                       "literal":  "Verkaufserlös ",
                       "count":  1,
                       "reason":  "data:Vergleich mit einer gespeicherten Buchungs-Beschreibung"
+                  },
+                  {
+                      "where":  "packages/finance/db/migrations/R__fn_subscription_words.sql",
+                      "literal":  "(^|[^a-zäöüß])(kontoführung|kontopreis|kontomodell|grundpreis|kartenentgelt|kartengebühr",
+                      "count":  1,
+                      "reason":  "data:vergleichswort (Erkennungsmuster fuer gespeicherte Zahlungsnamen im Abo-Ueberblick; nie ein Bot-Text)"
+                  },
+                  {
+                      "where":  "packages/finance/db/migrations/R__fn_subscription_words.sql",
+                      "literal":  "|jahresgebühr|jahrespreis karte|depotentgelt|verwahrentgelt|entgelt)",
+                      "count":  1,
+                      "reason":  "data:vergleichswort (Erkennungsmuster fuer gespeicherte Zahlungsnamen im Abo-Ueberblick; nie ein Bot-Text)"
+                  },
+                  {
+                      "where":  "packages/finance/db/migrations/R__fn_subscription_words.sql",
+                      "literal":  "(^|[^a-zäöüß])(miete|nebenkosten|hausgeld|strom|wasser|heizung|kita|schule|rundfunk",
+                      "count":  1,
+                      "reason":  "data:vergleichswort (Erkennungsmuster fuer gespeicherte Zahlungsnamen im Abo-Ueberblick; nie ein Bot-Text)"
+                  },
+                  {
+                      "where":  "packages/finance/db/migrations/R__fn_subscription_words.sql",
+                      "literal":  "|finanzamt|steuer|unterhalt|(gas|hort)([^a-zäöüß]|$))",
+                      "count":  1,
+                      "reason":  "data:vergleichswort (Erkennungsmuster fuer gespeicherte Zahlungsnamen im Abo-Ueberblick; nie ein Bot-Text)"
                   }
               ]
 }

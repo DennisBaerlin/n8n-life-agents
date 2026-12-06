@@ -1547,7 +1547,7 @@
   "finance.subscriptions.offer": "🔁 Your regular payments include several subscriptions. Shall I show you which ones they are and what they cost you per year?",
   "finance.subscriptions.offer_fees": "🔁 Your regular payments include several subscriptions. Shall I show you which subscriptions and fees they are and what they cost you per year?",
   "finance.subscriptions.btn_yes": "Yes, show subscriptions",
-  "finance.subscriptions.btn_no": "No, don't show subscriptions",
+  "finance.subscriptions.btn_no": "No, skip subscriptions",
   "finance.subscriptions.btn_yes_done": "✓ Subscriptions shown",
   "finance.subscriptions.btn_no_done": "All right, I won't ask again. If you want to see them later, just write “Show my subscriptions”.",
   "finance.subscriptions.empty": "Right now I can't find any subscriptions. Would you like to see your standing orders instead?",

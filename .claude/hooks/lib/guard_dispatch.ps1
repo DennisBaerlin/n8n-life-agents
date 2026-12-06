@@ -15,7 +15,8 @@
 # Test: scripts/dev/guard_gate_test.ps1. ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
 param([string]$Mode = 'shell')
 $ShellGuards = @('enforce_no_push.ps1', 'enforce_owner_rules.ps1', 'enforce_wait_bound.ps1', 'sprint_end_guard.ps1', 'dev_cycle_guard.ps1', 'enforce_owner_window.ps1', 'enforce_app_window.ps1')
-$inp = [Console]::In.ReadToEnd()
+# Ausdruecklich UTF-8: [Console]::In nimmt unter Git-Bash die OEM-Codepage, Umlaute in tool_input kaemen verstuemmelt an.
+$inp = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false)).ReadToEnd()
 $guards = if ($Mode -eq 'edit') { @('dev_cycle_guard.ps1', 'enforce_app_window.ps1', 'sprint_end_guard.ps1') } else { $ShellGuards }
 $stdout = [Console]::Out
 function Write-Deny([string]$Reason) {

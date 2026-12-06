@@ -3347,3 +3347,23 @@ COMMENT ON TABLE finance.networth_snapshots IS 'Snapshot (Ausnahme c): Vermoegen
 COMMENT ON COLUMN finance.networth_snapshots.value_eur IS 'Snapshot (Ausnahme c): EUR-Wert zum captured_at, unrund (Summe der networth_items-Teile; gerundet wird beim Aggregieren wie in networth_by_asset_class). NULL = Waehrung ohne jeden Kurs.';
 COMMENT ON COLUMN finance.networth_snapshots.owner_person_id IS 'Snapshot (Ausnahme c): Eigentuemer-Slug zum captured_at, ohne FK (bleibt nach Entfernen der Person). NULL = Haushalt.';
 COMMENT ON COLUMN finance.networth_snapshots.captured_at IS 'Provenienz (Ausnahme c): letzter Lauf des Tages, der den Stand geschrieben hat.';
+
+-- ============================================================
+-- SUBSCRIPTION OFFERS (Angebot "Abo-Ueberblick", Cron offer_subscriptions)
+-- Je Person hoechstens ein Angebot ueberhaupt (UNIQUE person_id); ohne Antwort kommt es nicht wieder. Provenienz:
+-- wann angeboten, welche Frage, was geantwortet, wann die Spar-Tipps getippt wurden; der Messpunkt
+-- finance.fn_subscription_offer_stats zaehlt daraus. Kein Umsatz, kein Name einer Zahlung.
+-- person_id ohne FK wie price_up_notices: wer gefragt wurde, bleibt Provenienz.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS finance.subscription_offers (
+    id          serial PRIMARY KEY,
+    person_id   text NOT NULL UNIQUE CHECK (btrim(person_id) <> ''),
+    offered_at  timestamptz NOT NULL DEFAULT now(),
+    prompt_id   bigint,
+    answer      text CHECK (answer IN ('yes', 'no')),
+    answered_at timestamptz,
+    help_at     timestamptz,
+    CONSTRAINT subscription_offers_answered_check CHECK ((answer IS NULL) = (answered_at IS NULL)),
+    CONSTRAINT subscription_offers_help_yes_check CHECK (help_at IS NULL OR answer = 'yes')
+);
+COMMENT ON TABLE finance.subscription_offers IS 'Provenienz (Ausnahme c): einmaliges Angebot Abo-Ueberblick je Person, Schreiber fn_subscription_offer_due und die Antwort-Funktionen subscription_offer/subscription_list';

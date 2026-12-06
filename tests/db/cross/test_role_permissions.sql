@@ -1937,7 +1937,7 @@ BEGIN
     CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_role);
     FOREACH v_fn IN ARRAY ARRAY['finance.fn_list_card_insurances(jsonb)', 'finance.fn_list_card_accounts(jsonb)',
                                 'finance.fn_list_card_recurring(jsonb)', 'finance.fn_list_card_goals(jsonb)',
-                                'finance.fn_list_card_loans(jsonb)'] LOOP
+                                'finance.fn_list_card_loans(jsonb)', 'finance.fn_list_card_subscriptions(jsonb)'] LOOP
       IF has_function_privilege(v_role, v_fn, 'EXECUTE') THEN
         RAISE EXCEPTION 'FAIL [Listen: % darf % ausfuehren]', v_role, v_fn;
       END IF;
@@ -2280,6 +2280,45 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN
   RESET ROLE;
   RAISE EXCEPTION 'FAIL [finance_rw -> Preis gestiegen]: %', SQLERRM;
+END $$;
+
+-- Abo-Ueberblick laeuft unter finance_rw: Angebot (fn_subscription_offer_due: Personen-Fenster, Budget, Anlege-Fenster) und
+-- Ueberblick; die Antwort-Funktionen laufen wie beim Preis-Analog unter der Host-Cred des Dispatchers.
+DO $$
+DECLARE v_res jsonb; v_acc int; t date := CURRENT_DATE;
+BEGIN
+  INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply) VALUES
+    ('subscription_offer', 'finance.fn_prompt_answer_subscription_offer', 'finance', 'supersede'),
+    ('subscription_list', 'finance.fn_prompt_answer_subscription_list', 'finance', 'supersede')
+  ON CONFLICT (kind) DO NOTHING;
+  INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled) VALUES ('offer_subscriptions', 'finance', 'household', TRUE)
+  ON CONFLICT (cron_key) DO NOTHING;
+  INSERT INTO core.config (package, category, key, value) VALUES ('finance', 'cron_enable', 'offer_subscriptions', 'true')
+  ON CONFLICT (category, key) DO UPDATE SET value = 'true';
+  INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
+  VALUES ('family', 'rp', NULL, 'lazy', 'x', jsonb_build_object('managed_by', 'agent', 'facts', jsonb_build_object('persons', jsonb_build_array(
+      jsonb_build_object('person_id','__rp_so_o__','first_name','Olli','last_name','Muster','role','partner','birth_date','1980-01-01','telegram_user_id',7811,'as_of','2026-10-23')))))
+  ON CONFLICT (name) DO UPDATE SET metadata = jsonb_set(agent.core_contexts.metadata, '{facts,persons}',
+      COALESCE(agent.core_contexts.metadata->'facts'->'persons', '[]'::jsonb) || (excluded.metadata->'facts'->'persons'));
+  INSERT INTO agent.persons (person_id, full_name, role) VALUES ('__rp_so_o__', 'Olli Muster', 'partner') ON CONFLICT (person_id) DO NOTHING;
+  DELETE FROM agent.chat_prompts WHERE chat_id = '7811';
+  DELETE FROM finance.subscription_offers WHERE person_id = '__rp_so_o__';
+  v_acc := (finance.fn_create_account(jsonb_build_object('name', '__rp_so_giro__', 'account_type', 'cash', 'currency', 'EUR',
+              'owner_person_id', '__rp_so_o__', 'opening_balance', '500', 'opening_balance_date', to_char(t - 200, 'YYYY-MM-DD')))->>'account_id')::int;
+  INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, first_payment_date, valid_from, created_at) VALUES
+    ('__rp_so_abo1__', v_acc, -5.55, 'month', t - 150, t - 150, now() - interval '60 days'),
+    ('__rp_so_abo2__', v_acc, -3.35, 'month', t - 150, t - 150, now() - interval '60 days');
+  DELETE FROM core.proactive_budget;
+  SET LOCAL ROLE finance_rw;
+  v_res := finance.fn_subscription_offer_due(jsonb_build_object('footer_key', 'core.reminders.card_footer'));
+  IF (v_res->>'ok')::boolean IS NOT TRUE OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res->'items') i WHERE i->>'chat_id' = '7811') THEN
+    RAISE EXCEPTION 'fn_subscription_offer_due: %', v_res; END IF;
+  IF (finance.fn_subscription_overview()->>'abo_count')::int < 2 THEN RAISE EXCEPTION 'fn_subscription_overview unter finance_rw'; END IF;
+  RESET ROLE;
+  RAISE NOTICE 'PASS [finance_rw -> Abo-Ueberblick: Angebot, Ueberblick]';
+EXCEPTION WHEN OTHERS THEN
+  RESET ROLE;
+  RAISE EXCEPTION 'FAIL [finance_rw -> Abo-Ueberblick]: %', SQLERRM;
 END $$;
 
 ROLLBACK;

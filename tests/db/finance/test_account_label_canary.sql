@@ -100,6 +100,8 @@ BEGIN
 
   INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, first_payment_date, valid_from)
     VALUES ('Kanarien-Zubringer', v_giro, v_pot, -150, 'month', t + 1, t + 1) RETURNING id INTO v_rp;
+  INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, first_payment_date, valid_from)
+    VALUES ('Kanarien-Abo', v_giro, -4.15, 'month', t - 20, t - 20);
   r := finance.fn_create_savings_goal(jsonb_build_object('name', 'Kanarien-Ziel', 'target_amount', 3000,
          'target_date', (t + 365)::text, 'monthly_savings_rate', 100, 'reserve_account_id', v_pot,
          'account_id', v_giro, 'first_payment_date', (t + 3)::text, 'already_saved', 500, 'replace_transfer', false));
@@ -192,6 +194,7 @@ BEGIN
   PERFORM pg_temp.check('fn_list_card_recurring', finance.fn_list_card_recurring(jsonb_build_object('person_id', v_owner)));
   PERFORM pg_temp.check('fn_list_card_insurances', finance.fn_list_card_insurances(jsonb_build_object('person_id', v_owner)));
   PERFORM pg_temp.check('fn_list_card_loans', finance.fn_list_card_loans(jsonb_build_object('person_id', v_owner)));
+  PERFORM pg_temp.check('fn_list_card_subscriptions', finance.fn_list_card_subscriptions(jsonb_build_object('person_id', v_owner)));
   PERFORM pg_temp.check('fn_advisor_snapshot', finance.fn_advisor_snapshot());
   PERFORM pg_temp.check('fn_emergency_reserve_status', finance.fn_emergency_reserve_status());
   PERFORM pg_temp.check('fn_emergency_reserve_candidates', to_jsonb(finance.fn_emergency_reserve_candidates()));

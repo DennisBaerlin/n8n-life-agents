@@ -615,7 +615,7 @@
     {
       "parameters": {
         "name": "tool_show_list",
-        "description": "SHOW A WHOLE LIST. Use when the user asks for a complete list of: insurances = all insurance policies and pension plans (Versicherungen, Vorsorge, Rente, Altersvorsorge) with premium or value; accounts = all bank accounts with their balance (Konten, Kontostände); not depots, not loan accounts; recurring = all standing orders and regular payments (Daueraufträge, regelmäßige Zahlungen, Abos, Lastschriften, Einnahmen); goals = all savings goals and reserves (Sparziele, Rücklagen, Notreserve) with the amount saved; loans = all outstanding loans (Kredite, Darlehen, Finanzierungen) with the remaining debt. The tool sends the list itself; never type, repeat or sum up its entries. For one entry, some entries, a sum over a period or a comparison do not use it: read with postgres_select and answer in plain text. Returns sent, count and gaps.",
+        "description": "SHOW A WHOLE LIST. Use when the user asks for a complete list of: insurances = all insurance policies and pension plans (Versicherungen, Vorsorge, Rente, Altersvorsorge) with premium or value; accounts = all bank accounts with their balance (Konten, Kontostände); not depots, not loan accounts; recurring = all standing orders and regular payments (Daueraufträge, regelmäßige Zahlungen, Lastschriften, Einnahmen); subscriptions = only subscriptions and account fees with yearly cost (Abos, Abonnements, Gebühren, Kontogebühren); goals = all savings goals and reserves (Sparziele, Rücklagen, Notreserve) with the amount saved; loans = all outstanding loans (Kredite, Darlehen, Finanzierungen) with the remaining debt. The tool sends the list itself; never type, repeat or sum up its entries. For one entry, some entries, a sum over a period or a comparison do not use it: read with postgres_select and answer in plain text. Returns sent, count and gaps.",
         "workflowId": {
           "__rl": true,
           "value": "kQ4mR8vLt2XwN6pE",
@@ -626,7 +626,7 @@
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "list": "={{ $fromAI('list', 'Key of the list: insurances, accounts, recurring, goals, loans', 'string') }}",
+            "list": "={{ $fromAI('list', 'Key of the list: insurances, accounts, recurring, subscriptions, goals, loans', 'string') }}",
             "package": "finance",
             "chat_id": "={{ $('Start agent.finance').item.json.chat_id }}"
           },

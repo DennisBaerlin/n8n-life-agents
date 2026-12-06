@@ -102,8 +102,8 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `confirm_budget_ms` | `8000` | integer 2000..20000 | So lange (Millisekunden) wartet eine Bestätigungs-Karte auf ihr Bild, danach kommt die Text-Fassung. | core.sub_hitl_send / Read cards config |
 | `confirm_keep_days` | `7` | integer 1..90 | So viele Tage merkt sich der Bot abgelaufene Bestätigungs-Karten. | packages/core/db/migrations/R__fn_open_hitl_card.sql |
 | `confirm_picture` | `true` | text | Bestätigungs-Karten als Bild (true) oder als Text (false). | core.sub_hitl_send / Read cards config |
-| `list_max_rows` | `7` | integer 2..7 | Höchstens so viele Einträge stehen in einem Listen-Bild. | agent.finance.cron_reconcile_accounts / Read cards config<br>agent.finance.cron_remind_pension_statement / Read cards config<br>agent.tool_show_list / Read cards config<br>core.sub_send_handoff_picture / Read cards config<br>packages/finance/db/migrations/R__fn_queue_recurring_group.sql |
-| `list_min_rows` | `2` | integer 2..7 | Ab so vielen Einträgen kommt eine Liste als Bild, darunter als Text. | agent.tool_show_list / Read cards config<br>core.sub_send_handoff_picture / Read cards config<br>packages/finance/db/migrations/R__fn_queue_recurring_group.sql |
+| `list_max_rows` | `7` | integer 2..7 | Höchstens so viele Einträge stehen in einem Listen-Bild. | agent.finance.cron_reconcile_accounts / Read cards config<br>agent.finance.cron_remind_pension_statement / Read cards config<br>agent.tool_show_list / Read cards config<br>core.sub_send_handoff_picture / Read cards config<br>packages/finance/db/migrations/R__fn_queue_recurring_group.sql<br>packages/finance/db/migrations/R__fn_subscription_overview.sql |
+| `list_min_rows` | `2` | integer 2..7 | Ab so vielen Einträgen kommt eine Liste als Bild, darunter als Text. | agent.tool_show_list / Read cards config<br>core.sub_send_handoff_picture / Read cards config<br>packages/finance/db/migrations/R__fn_queue_recurring_group.sql<br>packages/finance/db/migrations/R__fn_subscription_overview.sql |
 | `max_images` | `4` | integer 1..4 | Höchstens so viele Bilder je Liste oder Bestätigungs-Karte, sonst kommt sie als Text. | agent.finance.cron_reconcile_accounts / Read cards config<br>agent.finance.cron_remind_pension_statement / Read cards config<br>agent.tool_show_list / Read cards config<br>core.sub_hitl_send / Read cards config<br>core.sub_send_handoff_picture / Read cards config |
 | `paint_budget_ms` | `20000` | integer 2000..60000 | So lange (Millisekunden) wartet der Bot auf die Bild-Karten, danach kommt die Text-Fassung. | agent.finance.cron_reconcile_accounts / Read cards config<br>agent.finance.cron_remind_loan_end / Read cards config<br>agent.finance.cron_remind_pension_statement / Read cards config<br>agent.tool_show_list / Read cards config<br>core.sub_send_chat_prompt / Read cards config<br>core.sub_send_handoff_picture / Read cards config |
 | `theme` | `light` | text | Farbe der Bild-Karten im Chat (Listen, Erinnerungen): light (hell) oder dark (dunkel). | agent.finance.cron_reconcile_accounts / Read cards config<br>agent.finance.cron_remind_loan_end / Read cards config<br>agent.finance.cron_remind_pension_statement / Read cards config<br>agent.tool_show_list / Read cards config<br>core.sub_hitl_send / Read cards config<br>core.sub_send_chat_prompt / Read cards config<br>core.sub_send_handoff_picture / Read cards config |
@@ -279,6 +279,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
 | `networth_snapshot` | `true` | boolean | Schaltet das tägliche Festhalten des Vermögensstands ein oder aus (true/false). | agent.finance.cron_networth_snapshot / Cron enabled? |
+| `offer_subscriptions` | `true` | boolean | Einmaliges Angebot, die Abos und Gebühren zu zeigen. | agent.finance.cron_offer_subscriptions / Cron enabled? |
 | `reconcile_accounts` | `true` | boolean | Schaltet die Monats-Check-Erinnerung (Kontoauszug schicken) ein oder aus (true/false). | agent.finance.cron_reconcile_accounts / Cron enabled? |
 | `refresh_fx_rates` | `true` | boolean | Schaltet den täglichen Wechselkurs-Abruf ein oder aus (true/false). | agent.finance.cron_refresh_fx_rates / Catch-up needed?<br>agent.finance.cron_refresh_fx_rates / Cron enabled?<br>packages/finance/db/migrations/R__fn_fx_feed_gap.sql |
 | `refresh_market_prices` | `true` | boolean | Schaltet den täglichen Wertpapierkurs-Abruf ein oder aus (true/false). | agent.finance.cron_refresh_market_prices / Catch-up needed? |
@@ -324,6 +325,10 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `spending_price_pct` | `5` | integer >= 1 | Ab so viel Prozent Aufschlag meldet der Bot, dass eine regelmäßige Zahlung teurer geworden ist. | packages/finance/db/migrations/R__fn_price_increases.sql |
 | `spending_price_reask_days` | `7` | integer >= 1 | Nach so vielen Tagen fragt der Bot eine unbeantwortete Preis-Meldung noch einmal. | packages/finance/db/migrations/R__fn_price_increases.sql |
 | `statement_stale_days` | `45` | integer >= 1 | Ab so vielen Tagen ohne neuen Kontoauszug bittet der Berater um einen frischen Auszug. | packages/finance/db/migrations/R__fn_account_low_state.sql<br>packages/finance/db/migrations/R__fn_advisor_hints.sql<br>packages/finance/db/migrations/R__fn_advisor_review.sql |
+| `subscriptions_fee_window_months` | `12` | integer >= 1 | So viele Monate rückwärts zählt der Abo-Überblick gebuchte Kontogebühren. | packages/finance/db/migrations/R__fn_subscription_overview.sql |
+| `subscriptions_max_monthly` | `60` | number >= 1 | Bis zu diesem Monatsbetrag in Euro zählt eine regelmäßige Ausgabe als Abo. | packages/finance/db/migrations/R__fn_subscription_overview.sql |
+| `subscriptions_offer_min_age_days` | `30` | integer >= 1 | Erst so viele Tage nach dem ersten Eintrag einer Ausgabe bietet der Bot den Abo-Überblick an. | packages/finance/db/migrations/R__fn_subscription_offer_due.sql |
+| `subscriptions_offer_min_count` | `2` | integer >= 2 | Erst ab so vielen Abos bietet der Bot den Abo-Überblick an. | packages/finance/db/migrations/R__fn_subscription_offer_due.sql |
 
 ### finance / model
 
@@ -344,6 +349,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
 | `networth_snapshot` | `55 * * * *` | cron | Zeitplan des Vermögens-Tagesstands (Cron; „55 \* \* \* \*“ = stündlich, letzter Lauf des Tages zählt) | Bau-Platzhalter im Cron-Workflow |
+| `offer_subscriptions` | `34 10 * * *` | cron | Wann der Bot einmal anbietet, die Abos und Gebühren zu zeigen. | Bau-Platzhalter im Cron-Workflow |
 | `reconcile_accounts` | `5 10 3,17 * *` | cron | Zeitplan der Monats-Check-Erinnerung (Cron; „5 10 3,17 \* \*“ = am 3. und 17., 10:05) | Bau-Platzhalter im Cron-Workflow |
 | `refresh_catchup` | `15 3-23 * * *` | cron | Zeitplan der Nachhol-Prüfung der Kurs-Abrufe (Cron; „15 3-23 \* \* \*“ = stündlich ab 3:15 Uhr) | Bau-Platzhalter im Cron-Workflow |
 | `refresh_fx_rates` | `0 6 * * *` | cron | Zeitplan des Wechselkurs-Abrufs (Cron; „0 6 \* \* \*“ = täglich 6:00 Uhr) | Bau-Platzhalter im Cron-Workflow |

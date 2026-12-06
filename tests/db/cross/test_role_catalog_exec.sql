@@ -310,6 +310,7 @@ BEGIN
   ('finance_rw', 'finance.fn_setup_reanchor'),
   ('finance_rw', 'finance.fn_skip_interest_occurrence'),
   ('finance_rw', 'finance.fn_statement_prepare'),
+  ('finance_rw', 'finance.fn_subscription_offer_due'),
   ('finance_rw', 'finance.fn_unit_price_from_total'),
   ('finance_rw', 'finance.fn_upsert_fx_rates'),
   ('finance_rw', 'finance.fn_upsert_market_prices'),

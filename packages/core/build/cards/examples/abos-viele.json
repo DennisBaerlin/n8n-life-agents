@@ -1,0 +1,18 @@
+{ "template": "list", "lang": "de", "data": {
+  "title": "Deine Abos und Gebühren",
+  "headline": "800,60 €", "headline_note": "zusammen im Jahr",
+  "groups": [
+    { "label": "Abos", "sum": "alle 7 zusammen 739,80 € im Jahr", "rows": [
+      { "symbol": "💸", "name": "Turnhalle Ahorn", "detail": "🏦 Girokonto", "value": "23,70 €", "note": "im Monat" },
+      { "symbol": "💸", "name": "Zeitung Beispielblatt", "detail": "🏦 Girokonto", "value": "11,45 €", "note": "im Monat" },
+      { "symbol": "💸", "name": "Filmkiste Linde", "detail": "💳 Kreditkarte", "value": "8,35 €", "note": "im Monat" },
+      { "symbol": "💸", "name": "Liederkiste", "detail": "🏦 Girokonto", "value": "6,85 €", "note": "im Monat" },
+      { "symbol": "💸", "name": "Hörkiste", "detail": "🏦 Girokonto", "value": "5,25 €", "note": "im Monat" },
+      { "symbol": "💸", "name": "Wolkenfach", "detail": "🏦 Girokonto", "value": "3,65 €", "note": "im Monat" }
+    ] },
+    { "label": "Gebühren", "sum": "alle 2 zusammen 60,80 € im Jahr", "rows": [
+      { "symbol": "💸", "name": "Kontoführung", "detail": "🏦 Girokonto", "value": "3,85 €", "note": "im Monat" }
+    ] }
+  ],
+  "more": "und 2 weitere unter „Als Text zeigen“",
+  "stamp": "Stand 07.12.2026" }, "theme": "light" }

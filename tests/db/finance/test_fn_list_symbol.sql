@@ -37,6 +37,11 @@ BEGIN
     v_sym := finance.fn_list_symbol('recurring', v_code);
     IF v_sym IS NULL OR NOT v_sym = ANY (v_all) THEN RAISE EXCEPTION 'FAIL symbol: recurring % -> %', v_code, v_sym; END IF;
   END LOOP;
+  -- gebuchte Gebuehr (category fee) hat ein eigenes Zeichen, andere Buchungen das der Ausgabe
+  IF finance.fn_list_symbol('transaction', 'fee') = finance.fn_list_symbol('recurring', 'expense')
+     OR NOT finance.fn_list_symbol('transaction', 'fee') = ANY (v_all)
+     OR finance.fn_list_symbol('transaction', 'other') <> finance.fn_list_symbol('recurring', 'expense') THEN
+    RAISE EXCEPTION 'FAIL symbol: transaction fee'; END IF;
   IF NOT v_neutral = ANY (v_all) THEN RAISE EXCEPTION 'FAIL symbol: neutrales Zeichen nicht in choices'; END IF;
   -- Konto-Zeichen (Konten, Kredite, Ziel-Konto eines Dauerauftrags) kommen aus fn_account_emoji_choices: mit drin.
   IF NOT (finance.fn_account_emoji_choices() <@ v_all) THEN RAISE EXCEPTION 'FAIL symbol: Konto-Zeichen fehlen in choices'; END IF;

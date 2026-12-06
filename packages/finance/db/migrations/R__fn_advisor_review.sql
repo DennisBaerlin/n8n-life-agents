@@ -92,7 +92,6 @@ DECLARE
     v_stale_days   numeric;
     v_drift_tol    numeric;
     v_stmt_stale   numeric;   -- finance.statement_stale_days: ab diesem Auszug-Alter keine Deckungs-Warnung
-    v_fx_stale     numeric;   -- finance.fx_stale_days: Alter des juengsten Kurses einer aktiven Fremdwaehrung
     v_last_conf    text;
     v_stale_age    numeric;
     r              record;
@@ -692,24 +691,8 @@ BEGIN
         END;
     END IF;
 
-    -- ---------- Wechselkurs-Alter ----------
-    -- Stand je Waehrung aus fn_fx_rate_status; aelter als finance.fx_stale_days -> Hinweis fx_rate_stale:<waehrung>
-    -- (rechnen die Summen mit einem alten Kurs weiter, waere das still falsch). Ohne jeden Kurs meldet data_quality
-    -- (dq_null_rate), hier nicht doppelt.
-    v_fx_stale := core.fn_config_require('finance', 'finance', 'fx_stale_days')::numeric;
-    FOR r IN
-        SELECT s.code, s.last_as_of AS as_of
-        FROM finance.fn_fx_rate_status() s
-        WHERE s.status <> 'missing'
-        ORDER BY s.code
-    LOOP
-        v_alerts := v_alerts || core.fn_staleness_alert(
-            'fx_rate_stale:' || r.code, 'fx_rate_stale', current_date - r.as_of, v_fx_stale,
-            jsonb_build_array(core.fn_ui_tpl('finance.advisor.fx_rate_stale', jsonb_build_object(
-                'currency', r.code,
-                'date',     core.fn_ui_date(r.as_of),
-                'days',     core.fn_ui_num(current_date - r.as_of)))));
-    END LOOP;
+    -- ---------- Wechselkurs-Alter (fx_rate_stale:<waehrung>, fn_advisor_fx_alerts) ----------
+    v_alerts := v_alerts || finance.fn_advisor_fx_alerts();
 
     -- ---------- Cashflow-Deckung (Fluss-Check, nicht Bestand) ----------
     -- Hartes Defizit monthly_free<0 = die Pflichtausgaben (Konsum inkl. Kreditzins + Tilgung) uebersteigen

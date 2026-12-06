@@ -1402,6 +1402,23 @@ BEGIN
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') a WHERE a->>'metric_key' LIKE 'fx_rate_stale:%') THEN
     RAISE EXCEPTION 'FAIL [FX fresh]: Kurs 2 Tage alt darf nicht melden (alerts=%)', r->'alerts'; END IF;
   RAISE NOTICE 'PASS [FX: Kurs 10 Tage alt -> fx_rate_stale:USD; frisch -> nichts; ohne Kurs -> nicht hier]';
+
+  -- Hand-Kurs (Quelle fn_manual_rate_source()): 10 Tage alt still, erst nach manual_rate_stale_days, eigener Satz
+  DELETE FROM finance.fx_rates WHERE quote_currency = 'USD';
+  INSERT INTO finance.fx_rates (base_currency, quote_currency, rate, as_of, source)
+  VALUES ('EUR', 'USD', 1.1, current_date - 10, finance.fn_manual_rate_source());
+  r := finance.fn_advisor_review('finance');
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') a WHERE a->>'metric_key' = 'fx_rate_stale:USD') THEN
+    RAISE EXCEPTION 'FAIL [FX manual]: Hand-Kurs 10 Tage alt darf nicht melden (alerts=%)', r->'alerts'; END IF;
+  UPDATE finance.fx_rates SET as_of = current_date - core.fn_config_require('finance', 'finance', 'manual_rate_stale_days')::int - 1
+   WHERE quote_currency = 'USD';
+  r := finance.fn_advisor_review('finance');
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') a
+                 WHERE a->>'metric_key' = 'fx_rate_stale:USD'
+                   AND (a->>'target')::numeric = core.fn_config_require('finance', 'finance', 'manual_rate_stale_days')::numeric
+                   AND a->'msg'->0->>'value' = 'finance.advisor.fx_rate_stale_manual') THEN
+    RAISE EXCEPTION 'FAIL [FX manual]: alter Hand-Kurs -> fx_rate_stale_manual fehlt (alerts=%)', r->'alerts'; END IF;
+  RAISE NOTICE 'PASS [FX: Hand-Kurs erst nach manual_rate_stale_days, eigener Satz]';
 END $$;
 ROLLBACK TO SAVEPOINT fx_stale;
 

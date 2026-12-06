@@ -3177,20 +3177,36 @@ RETURNS text LANGUAGE sql IMMUTABLE AS $$
            END;
 $$;
 
+-- fn_manual_rate_source (READ, IMMUTABLE) -- Kennung eines vom Nutzer genannten Kurses in fx_rates.source und
+--   market_prices.source (fn_set_manual_fx_rate, fn_set_manual_price). Bewusst nicht 'manual': das ist der Spalten-Standard
+--   von fx_rates und steht auch an Bestandszeilen ohne Quelle, die weiter der Feed-Regel folgen.
+CREATE OR REPLACE FUNCTION finance.fn_manual_rate_source()
+RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT 'user'::text $$;
+
+-- fn_price_status(as_of, source): wie oben; ein Hand-Kurs (source = fn_manual_rate_source()) wird erst nach
+--   finance.manual_rate_stale_days stale, weil ihn niemand taeglich erneuert. Die Ein-Argument-Form gilt fuer Feed-Kurse.
 -- plpgsql (late-bound): core.fn_config_require ist eine core-R__ -> beim Init-Apply nicht zwingend schon da.
-CREATE OR REPLACE FUNCTION finance.fn_price_status(p_as_of date)
+CREATE OR REPLACE FUNCTION finance.fn_price_status(p_as_of date, p_source text)
 RETURNS text LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v_days NUMERIC;
 BEGIN
     IF p_as_of IS NULL THEN
         RETURN 'missing';
     END IF;
-    IF (current_date - p_as_of)
-       > core.fn_config_require('core', 'advisor', 'price_stale_days')::numeric THEN
+    -- Eigene Variable: plpgsql beendet die IF-Bedingung am ersten THEN, auch an dem eines CASE.
+    v_days := CASE WHEN p_source = finance.fn_manual_rate_source()
+                   THEN core.fn_config_require('finance', 'finance', 'manual_rate_stale_days')::numeric
+                   ELSE core.fn_config_require('core', 'advisor', 'price_stale_days')::numeric END;
+    IF (current_date - p_as_of) > v_days THEN
         RETURN 'stale';
     END IF;
     RETURN 'ok';
 END;
 $$;
+
+CREATE OR REPLACE FUNCTION finance.fn_price_status(p_as_of date)
+RETURNS text LANGUAGE sql STABLE AS $$ SELECT finance.fn_price_status(p_as_of, NULL::text) $$;
 
 -- ============================================================
 -- RESTSCHULD-VORSCHAU -- Lese-Helfer ueber die Raten-Kette, im Init (loan_overview nutzt sie;

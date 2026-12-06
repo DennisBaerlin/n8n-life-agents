@@ -28,7 +28,10 @@
 --   Ein neuer name mit fuehrendem Listen-Zeichen -> {ok:false, code:'emoji_in_name'}.
 --   Bargeld-Konto (wallet): Kontonummer oder Festgeld-Feld -> {ok:false}; als Verrechnungskonto lehnt es fn_settlement_account_reason ab; neuer Inhaber hat schon ein aktives Bargeld-Konto
 --   -> {ok:false, code:'wallet_exists'} (Spiegel von CHECK finance_accounts_wallet_shape / Index finance_accounts_wallet_person_uq).
---   RUECKGABE: {ok:true, account_id, emoji (wirksam), label, effective}. RAISE nur bei not-found (Resolve haette greifen muessen).
+--   fx_rate + fx_rate_unit (+ fx_rate_date): Wechselkurs der Kontowaehrung von Hand ueber fn_set_manual_fx_rate (dessen
+--   {ok:false} kommt unveraendert zurueck, ohne Write); gilt fuer die Waehrung, nicht nur fuer dieses Konto.
+--   RUECKGABE: {ok:true, account_id, emoji (wirksam), label, effective, card_lines, fx_manual? (Rueckgabe von
+--   fn_set_manual_fx_rate ohne ok/card_lines)}. RAISE nur bei not-found (Resolve haette greifen muessen).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_set_account(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -45,9 +48,10 @@ DECLARE
     v_em_def BOOLEAN := lower(btrim(COALESCE(p->>'emoji_default', ''))) IN ('true', 't', 'yes', 'y', 'on', '1');
     v_emoji  TEXT    := finance.fn_account_emoji_clean(p->>'emoji');
     v_res    JSONB;
+    v_fx     JSONB;
 BEGIN
     -- relative Datumsangabe ("in 2 years") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
-    v_dates := core.fn_resolve_input_dates(p, ARRAY['fixed_deposit_maturity_date']);
+    v_dates := core.fn_resolve_input_dates(p, ARRAY['fixed_deposit_maturity_date', 'fx_rate_date']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     IF NOT EXISTS (SELECT 1 FROM finance.accounts WHERE id = v_id) THEN
@@ -123,6 +127,13 @@ BEGIN
         END IF;
     END IF;
 
+    -- Letzter Schritt vor dem UPDATE: danach gibt es nur noch RAISE, ein {ok:false} hier laesst nichts halb geschrieben.
+    IF COALESCE(NULLIF(btrim(p->>'fx_rate'), ''), NULLIF(btrim(p->>'fx_rate_unit'), '')) IS NOT NULL THEN
+        v_fx := finance.fn_set_manual_fx_rate(jsonb_build_object('currency', (SELECT currency FROM finance.accounts WHERE id = v_id),
+                    'fx_rate', p->'fx_rate', 'fx_rate_unit', p->>'fx_rate_unit', 'fx_rate_date', p->>'fx_rate_date'));
+        IF (v_fx->>'ok')::boolean IS DISTINCT FROM true THEN RETURN v_fx; END IF;
+    END IF;
+
     UPDATE finance.accounts SET
         name                        = COALESCE(NULLIF(p->>'name', ''), name),
         bank                        = COALESCE(NULLIF(p->>'bank', ''), bank),
@@ -145,6 +156,8 @@ BEGIN
     RETURNING jsonb_build_object('emoji', finance.fn_account_emoji(emoji, account_type),
                                  'label', finance.fn_account_label(emoji, account_type, name)) INTO v_res;
 
-    RETURN jsonb_build_object('ok', true, 'account_id', v_id, 'effective', v_dates->'resolved') || v_res;
+    RETURN jsonb_build_object('ok', true, 'account_id', v_id, 'effective', v_dates->'resolved',
+               'card_lines', COALESCE(v_fx->'card_lines', '[]'::jsonb)) || v_res
+        || CASE WHEN v_fx IS NOT NULL THEN jsonb_build_object('fx_manual', v_fx - 'ok' - 'card_lines') ELSE '{}'::jsonb END;
 END;
 $$;

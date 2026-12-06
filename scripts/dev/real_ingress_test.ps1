@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+﻿#Requires -Version 7.6
 # real_ingress_test.ps1 — deterministischer, gratis Real-Ingress-Test.
 # Anders als die uebrigen Tier-Harnesses (orch/finance/... feuern an einem Test-Webhook vorbei am
 # echten Eingang) feuert dieser Treiber ein Telegram-foermiges Update mit numerischer chat_id an den

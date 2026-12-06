@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+﻿#Requires -Version 7.6
 # Definition agent.finance.cron_remind_loan_end -> Build-CronRemindLoanEnd. Dot-gesourct von build.ps1.
 # Deterministisch, kein LLM. Wer erinnert wird, die Zahlen und das Merken entscheidet allein finance.fn_loan_end_claim
 # (Rechnung fn_loan_runoff), den Wortlaut finance.fn_loan_runoff_message; der Workflow sendet nur: als Bild-Karte (Vorlage

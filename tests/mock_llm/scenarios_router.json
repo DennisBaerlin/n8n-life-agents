@@ -1,0 +1,4 @@
+[
+  {"_comment": "ri190 Router einmal leer (real_ingress): der Marker im Text leert die erste Antwort (server.js, emptyReply), die Wiederholung liefert final.", "match": "Leerprobe Router einmal", "per_run": true, "final": "Router-Neuversuch: hier ist die Antwort."},
+  {"_comment": "ri191 Router bleibt leer (real_ingress).", "match": "Leerprobe Router immer", "per_run": true, "final": "Unbenutzt."}
+]

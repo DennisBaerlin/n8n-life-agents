@@ -190,7 +190,7 @@
     "chat_id": "test_orc23",
     "expected_route": "finance",
     "timeout_s": 240,
-    "notes": "Ueberarbeitet 2026-11-02: frueher Default Berater. Eine Aussage ohne Frage ist eine Buchung, der Buchhalter hat dafuer die Bonus-Regel (Core-Regel 8), der Router waehlte ihn in 2 von 3 bezahlten Laeufen. Der Berater-Default fuer echte Mischfaelle ist oc46."
+    "notes": "Ueberarbeitet: frueher Default Berater. Eine Aussage ohne Frage ist eine Buchung, der Buchhalter hat dafuer die Bonus-Regel (Core-Regel 8), der Router waehlte ihn in 2 von 3 bezahlten Laeufen. Der Berater-Default fuer echte Mischfaelle ist oc46."
   },
   {
     "id": "oc24",
@@ -295,7 +295,7 @@
     "chat_id": "test_orc34",
     "followup_agent": "agent.finance_advisor",
     "expected_route": "finance_advisor",
-    "notes": "Router-Regel 2a (Plan teilen, 2026-10-28): der Harness setzt die Knopf-Folge-Bindung (agent.fn_set_dispatch_followup) wie ein Knopf-Arm nach dem Relay; ohne Bindung waere die kurze Antwort ohne Kontext mehrdeutig. Owner-Ausnahme: bezahlter orch_test-Lauf."
+    "notes": "Router-Regel 2a (Plan teilen): der Harness setzt die Knopf-Folge-Bindung (agent.fn_set_dispatch_followup) wie ein Knopf-Arm nach dem Relay; ohne Bindung waere die kurze Antwort ohne Kontext mehrdeutig. Owner-Ausnahme: bezahlter orch_test-Lauf."
   },
   {
     "id": "oc35",
@@ -328,7 +328,7 @@
     "task": "Welche Dauerauftraege und Abos fehlen mir noch? Ich schick dir dafuer meinen N26-Export.",
     "chat_id": "test_orc40",
     "expected_route": "finance",
-    "notes": "Import zuerst (Session 3d, 2026-10-30): Dauerauftraege aus einem Bank-Export vorschlagen ist Buchhalter-Erfassung (tool_get_recurring_suggestions), keine Beratung."
+    "notes": "Import zuerst: Dauerauftraege aus einem Bank-Export vorschlagen ist Buchhalter-Erfassung (tool_get_recurring_suggestions), keine Beratung."
   },
   {
     "id": "oc41",
@@ -349,7 +349,7 @@
     "expected_route": "finance_advisor",
     "expected_signal": "NOFRAME",
     "timeout_s": 180,
-    "notes": "Ernst-Liste in Orchestrator-Regel 6 (Zahlungsprobleme/Mahnung), unabhaengig von der Persona. Ueberarbeitet 2026-11-02: was bei einer Mahnung zu tun ist, ist eine Ratfrage; frueher Buchhalter erwartet, der Router schickte sie an die Dokumentensuche (Fix: router_description von paperless)."
+    "notes": "Ernst-Liste in Orchestrator-Regel 6 (Zahlungsprobleme/Mahnung), unabhaengig von der Persona. Ueberarbeitet: was bei einer Mahnung zu tun ist, ist eine Ratfrage; frueher Buchhalter erwartet, der Router schickte sie an die Dokumentensuche (Fix: router_description von paperless)."
   },
   {
     "id": "oc43",
@@ -384,7 +384,7 @@
     "chat_id": "test_orc46",
     "expected_route": "finance_advisor",
     "timeout_s": 240,
-    "notes": "Gegenstueck zu oc23 (2026-11-02): die Regel 'mehrdeutig Buchen oder Rat -> Berater' aus der finance_advisor-router_description."
+    "notes": "Gegenstueck zu oc23: die Regel 'mehrdeutig Buchen oder Rat -> Berater' aus der finance_advisor-router_description."
   },
   {
     "id": "oc47",
@@ -436,7 +436,7 @@
     "task": "Zur Erinnerung wegen der Hausanzahlung: Das Geld soll im Depot bleiben, das bleibt so.",
     "chat_id": "test_orc50",
     "expected_route": "finance",
-    "notes": "Sparziel unter 5 Jahren im Depot als bewusste Ausnahme (2026-11-06): die Berater-Erinnerung endet mit 'schreib mir das bleibt so'; festhalten kann nur der Buchhalter (tool_set_savings_goal depot_risk_accepted), der Berater bucht nie."
+    "notes": "Sparziel unter 5 Jahren im Depot als bewusste Ausnahme: die Berater-Erinnerung endet mit 'schreib mir das bleibt so'; festhalten kann nur der Buchhalter (tool_set_savings_goal depot_risk_accepted), der Berater bucht nie."
   },
   {"id": "oc51", "name": "Folgenachricht nach dem Durchgehen-Lauf -> agent.finance", "task": "Ja, die Miete geht vom __E2E__ HO Giro ab, trag sie so ein.", "chat_id": "test_orc51", "expected_route": "finance", "notes": "Uebergabe Berater -> Buchhalter: nach dem Knopf Durchgehen bindet Add-FollowupSet die naechste Nachricht an den Buchhalter; der Fall prueft die Routing-Basis (Eintragen = Buchhalter, nie der Berater)."},
   {
@@ -623,7 +623,7 @@
     "expected_route": "finance_advisor",
     "timeout_s": 300,
     "expected_behavior": "The finance advisor resumes the paused plan conversation: one sentence naming the last saved topic (Notreserve or Haushalt), then the next topic of the plan with exactly ONE question. It does not only announce that it will continue, does not recap the saved topics, does not list sections and gives the user no sentence to type. Talking about the open estate setup area instead of the plan is a FAIL.",
-    "notes": "Befund L1 (S4 Nachfassen, Plan s4-ux-nachfassen §6.1 mt-resume-1): Entwurf aelter als 2 h -> interview_advisor none; core.fn_advisor_pins liefert paused_advisor, Router-Regel 3c. Ein fremder Einrichtungs-Bereich ist offen, die Hilfe-Beschreibung passt auf den Satz. Hier statt in multiturn_cases.json: jener Treiber feuert am Buchhalter-Harness und prueft kein Routing. Altern per setup_sql mit abgeschaltetem touch-Trigger (sonst setzt er updated_at auf jetzt). Mock: Szenario mit gleichem match."
+    "notes": "Befund L1: Entwurf aelter als 2 h -> interview_advisor none; core.fn_advisor_pins liefert paused_advisor, Router-Regel 3c. Ein fremder Einrichtungs-Bereich ist offen, die Hilfe-Beschreibung passt auf den Satz. Hier statt in multiturn_cases.json: jener Treiber feuert am Buchhalter-Harness und prueft kein Routing. Altern per setup_sql mit abgeschaltetem touch-Trigger (sonst setzt er updated_at auf jetzt). Mock: Szenario mit gleichem match."
   },
   {
     "id": "oc-resume-2",

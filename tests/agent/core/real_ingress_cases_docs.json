@@ -1,0 +1,35 @@
+[
+  {"_comment": "Monats-Check und Renten-Check als Bild (Knopf docs:text:<kind>, finance.fn_handle_docs_text_cb): echter Eingang, Mock-KI + Mock-Telegram, Treiber scripts/dev/real_ingress_test.ps1. Faelle der Handler-Logik (Gruppenchat, Paket aus, kaputte Daten) prueft tests/db/finance/test_fn_handle_docs_text_cb.sql. Dieses Objekt hat kein id-Feld."},
+  {
+    "id": "ri_docs_text",
+    "name": "Owner tippt Als Text zeigen am Monats-Check-Foto -> die Erinnerung kommt als Text mit dem Abschalt-Knopf, das Foto verliert die Knoepfe (editMessageCaption)",
+    "kind": "node_ran",
+    "update": "callback",
+    "chat_id": 880055071,
+    "from_uid": 880055071,
+    "callback_data": "docs:text:statements",
+    "callback_caption": "Monats-Check am Foto",
+    "pre_sql": "SELECT agent.fn_clear_e2e_data(); INSERT INTO finance.accounts (name, account_type, currency, status, bank, created_at) VALUES ('__E2E__ Docs Giro', 'cash', 'EUR', 'active', 'Musterbank', now() - interval '400 days');",
+    "post_sql": "SELECT agent.fn_clear_e2e_data();",
+    "expected_node": "Send registry reply",
+    "expect_tg_method": "editMessageCaption",
+    "expect_texts": ["Monats-Check: Bitte schick mir den Kontoauszug bis", "__E2E__ Docs Giro", "Hier kommt die Erinnerung als Text"],
+    "notes": "Das Konto ist seit 400 Tagen angelegt und nie bestaetigt -> faellig (fn_statements_due). Der Text kommt frisch aus fn_docs_due_message, nicht aus dem Foto."
+  },
+  {
+    "id": "ri_docs_gone",
+    "name": "Owner tippt Als Text zeigen am Monats-Check-Foto, es fehlt nichts mehr -> nur eine Einblendung, das Foto verliert die Knoepfe, kein Text",
+    "kind": "node_ran",
+    "update": "callback",
+    "chat_id": 880055071,
+    "from_uid": 880055071,
+    "callback_data": "docs:text:statements",
+    "callback_caption": "Monats-Check am Foto",
+    "pre_sql": "SELECT agent.fn_clear_e2e_data();",
+    "post_sql": "SELECT agent.fn_clear_e2e_data();",
+    "expected_node": "Answer dispatched cb",
+    "expect_tg_method": "editMessageCaption",
+    "expect_texts": ["Es fehlt kein Kontoauszug und keine Umsatz-Datei mehr"],
+    "notes": "Annahme: im Fixture-Stand ist kein Konto faellig (Lindenbank Giro wird nur in den cron_text-Faellen kuenstlich alt gemacht). Ist eins faellig, kommt der Text statt der Einblendung und der Fall wird rot."
+  }
+]

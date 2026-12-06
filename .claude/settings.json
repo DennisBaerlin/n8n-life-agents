@@ -32,6 +32,16 @@
         ]
       },
       {
+        "matcher": "SendUserFile|AskUserQuestion|mcp__claude-artifacts__publish_files",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"$CLAUDE_PROJECT_DIR/.claude/hooks/enforce_preview_review.ps1\"",
+            "timeout": 30
+          }
+        ]
+      },
+      {
         "matcher": "mcp__ccd_session__start_session",
         "hooks": [
           {

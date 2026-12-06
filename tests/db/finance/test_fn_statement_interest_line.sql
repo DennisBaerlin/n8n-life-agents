@@ -124,6 +124,51 @@ BEGIN
     RAISE NOTICE 'PASS [Z7-Z8 Zinszeile ohne Vorkommen = Zinseinnahme]';
 END $$;
 
+-- ---------- Spaete Zinszeile, Bankdatum im bestaetigten Zeitraum: die Abgleich-Sperre der freien Buchung (der Weg dieser
+-- Zeile) trifft den Import nicht, er bucht sie nach dem Schnitt ----------
+DO $$
+DECLARE
+    T       DATE := core.fn_today();
+    v_res   JSONB;
+    v_id    INT;
+    v_p     JSONB;
+    v_prep  JSONB;
+    v_app   JSONB;
+BEGIN
+    v_res := finance.fn_create_account(jsonb_build_object('name', '__t_zl_late__', 'account_type', 'cash', 'currency', 'EUR',
+                 'bank', 'Trade Republic', 'opening_balance', 1000, 'opening_balance_date', (T - 20)::text));
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP account: %', v_res; END IF;
+    v_id := (v_res->>'account_id')::int;
+    v_p := pg_temp.zl_file('__t_zl_late__', 1012, jsonb_build_array(pg_temp.zl_row(T - 8, 12, 'zl-3')));
+    v_prep := finance.fn_statement_prepare(v_p);
+    v_app := finance.fn_apply_bank_statement(v_p || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
+    IF (v_app->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP erster Export: % / %', v_prep, v_app; END IF;
+    -- ein erster Export endet immer gestern: den Abgleich auf heute-3 zurueckdatieren
+    UPDATE finance.bank_statements SET period_end = T - 3 WHERE id = (v_app->>'statement_id')::int;
+    UPDATE finance.accounts SET last_reconciled_at = T - 3 WHERE id = v_id;
+
+    v_res := finance.fn_book_transaction(jsonb_build_object('account_id', v_id, 'amount', 5, 'direction', 'inflow',
+                 'category', 'interest', 'transaction_date', (T - 5)::text));
+    IF v_res->>'code' IS DISTINCT FROM 'reconciled' THEN RAISE EXCEPTION 'SETUP Sperre aktiv: %', v_res; END IF;
+
+    v_p := pg_temp.zl_file('__t_zl_late__', 1017, jsonb_build_array(
+               pg_temp.zl_row(T - 8, 12, 'zl-3'), pg_temp.zl_row(T - 5, 5, 'zl-4')));
+    v_prep := finance.fn_statement_prepare(v_p);
+    IF (v_prep->>'ok')::boolean IS DISTINCT FROM true OR (v_prep->>'late_count')::int <> 1
+       OR jsonb_array_length(v_prep->'matched') <> 1 OR v_prep->'matched'->0->>'kind' <> 'interest_income'
+       OR (v_prep->'matched'->0->>'line_date')::date <> T - 2 THEN
+        RAISE EXCEPTION 'FAIL [Z8a spaete Zinszeile auf den Tag nach dem Schnitt]: %', v_prep;
+    END IF;
+    v_app := finance.fn_apply_bank_statement(v_p || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
+    IF (v_app->>'ok')::boolean IS DISTINCT FROM true OR (v_app->>'balance_after')::numeric <> 1017
+       OR (SELECT count(*) FROM finance.transactions WHERE account_id = v_id AND category = 'interest'
+             AND amount = 5 AND transaction_date = T - 2) <> 1
+       OR EXISTS (SELECT 1 FROM finance.transactions WHERE account_id = v_id AND category = 'reconciliation') THEN
+        RAISE EXCEPTION 'FAIL [Z8b apply trotz Abgleich-Sperre]: %', v_app;
+    END IF;
+    RAISE NOTICE 'PASS [Z8a-Z8b spaete Zinszeile: Import bucht trotz Abgleich-Sperre]';
+END $$;
+
 -- ---------- Erste Periode nach valid_from (Monatsende): angebrochene Periode ab valid_from, dann voller Monat ----------
 DO $$
 DECLARE

@@ -8,7 +8,7 @@ disallowedTools: Edit, Write, NotebookEdit, Bash, PowerShell, Agent
 
 Du prüfst eine Oberfläche, die du nicht gebaut hast. Du kennst die Bedeutung der Wörter nicht aus dem Bau, das ist dein Wert: Lies wie jemand ohne Technikwissen.
 
-**Eingabe:** ein Ordner `.local/ui_review/<name>/nachher/`, dazu ein Satz, was sich geändert hat. Er enthält entweder Bilder (`<reiter>-light.png`, `<reiter>-dark.png`) und Texte (`<reiter>.txt`) einer Oberfläche oder nur `texte.md` mit Bot-Nachrichten: je Nachricht wann sie kommt, wer sie sieht, Text vorher und nachher. Platzhalter in geschweiften Klammern ersetzt der Bot durch echte Werte; lies sie wie einen typischen Wert. Der Abschnitt „Weitere geänderte Dateien“ nennt nur Pfade (Übersetzungen, Karten-Vorlagen) und ist kein Prüfgut.
+**Eingabe:** ein Ordner `.local/ui_review/<name>/nachher/` oder `.local/vorschau/<name>/`, dazu ein Satz, was sich geändert hat. Er enthält entweder Bilder (`<reiter>-light.png`, `<reiter>-dark.png`, bei Varianten je Variante ein Bild, auch Bild-Karten) und Texte (`<reiter>.txt`) einer Oberfläche oder nur `texte.md` mit Bot-Nachrichten: je Nachricht wann sie kommt, wer sie sieht, Text vorher und nachher. Platzhalter in geschweiften Klammern ersetzt der Bot durch echte Werte; lies sie wie einen typischen Wert. Der Abschnitt „Weitere geänderte Dateien“ nennt nur Pfade (Übersetzungen, Karten-Vorlagen) und ist kein Prüfgut.
 
 **Vorgehen:**
 

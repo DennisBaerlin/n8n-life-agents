@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # ui_tokens.ps1 -- geteilte Mechanik der einen Farbquelle config/ui.tokens.json (DTCG-Format, Gruppen light/dark/shape) und der
 # uebrigen erzeugten UI-Bausteine: markierte Bloecke (Farben, ui-copy aus config/ui.steps.*/ui.nudge.*, ui-locale aus
 # packages/core/locales), Projekt-Zeichen config/ui.mark.svg samt Site-Partial, Bot-Profilbild, WCAG-Kontrast, Scan-Wurzeln des Lints.
@@ -75,7 +75,7 @@ function Get-UiSurfaces {
                 [pscustomobject]@{ Selector = 'light'; Group = 'light' }
                 [pscustomobject]@{ Selector = 'dark'; Group = 'dark' }
             )
-            Colors = @('ink', 'gray', 'hairline', 'accent', 'accent-mid', 'accent-pale', 'warn', 'warn-wash', 'alert', 'alert-wash', 'kid', 'bg', 'bg-soft')
+            Colors = @('ink', 'gray', 'hairline', 'accent', 'accent-mid', 'accent-pale', 'ok', 'ok-wash', 'warn', 'warn-wash', 'alert', 'alert-wash', 'kid', 'bg', 'bg-soft')
             Shape  = @()
         }
     )

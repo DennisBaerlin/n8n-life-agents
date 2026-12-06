@@ -32,18 +32,18 @@ BEGIN
      OR (v_r->>'rate')::numeric IS DISTINCT FROM 4 THEN
     RAISE EXCEPTION 'FAIL [2 eur_per_unit]: %', v_r; END IF;
 
-  -- 3 Abweichung > far_pct vom letzten Kurs: Hinweis mit Richtung (1 XTS wird teurer = up), kein Block
+  -- 3 Abweichung > far_pct vom letzten Kurs: Hinweis mit Richtung wie auf der Karte (weniger XTS je Euro = down), kein Block
   v_r := finance.fn_set_manual_fx_rate(jsonb_build_object('currency', 'XTS', 'fx_rate', round(3.95 / (1 + (v_far + 10) / 100), 4), 'fx_rate_unit', 'units_per_eur'));
-  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->>'far_direction' IS DISTINCT FROM 'up' OR (v_r->>'far_pct')::numeric <= v_far
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->>'far_direction' IS DISTINCT FROM 'down' OR (v_r->>'far_pct')::numeric <= v_far
      OR (v_r->>'previous_as_of')::date IS DISTINCT FROM current_date - 1 OR (v_r->>'previous_rate')::numeric IS DISTINCT FROM 4
-     OR v_r->'card_lines'->0->>'value' IS DISTINCT FROM 'finance.note.manual_rate_far_up'
+     OR v_r->'card_lines'->0->>'value' IS DISTINCT FROM 'finance.note.manual_rate_far_down'
      -- Prozent und Datum typisiert (Darstellung in der Sprache des Empfaengers)
      OR v_r->'card_lines'->0->'params'->'pct'->>'kind' IS DISTINCT FROM 'number'
      OR v_r->'card_lines'->0->'params'->'date'->>'kind' IS DISTINCT FROM 'date' THEN
-    RAISE EXCEPTION 'FAIL [3 Plausi up]: %', v_r; END IF;
-  v_r := finance.fn_set_manual_fx_rate(jsonb_build_object('currency', 'XTS', 'fx_rate', 9, 'fx_rate_unit', 'units_per_eur'));
-  IF v_r->>'far_direction' IS DISTINCT FROM 'down' OR v_r->'card_lines'->0->>'value' IS DISTINCT FROM 'finance.note.manual_rate_far_down' THEN
     RAISE EXCEPTION 'FAIL [3 Plausi down]: %', v_r; END IF;
+  v_r := finance.fn_set_manual_fx_rate(jsonb_build_object('currency', 'XTS', 'fx_rate', 9, 'fx_rate_unit', 'units_per_eur'));
+  IF v_r->>'far_direction' IS DISTINCT FROM 'up' OR v_r->'card_lines'->0->>'value' IS DISTINCT FROM 'finance.note.manual_rate_far_up' THEN
+    RAISE EXCEPTION 'FAIL [3 Plausi up]: %', v_r; END IF;
 
   -- 4 Ablehnungen ohne Write
   v_r := finance.fn_set_manual_fx_rate(jsonb_build_object('currency', 'EUR', 'fx_rate', 1, 'fx_rate_unit', 'units_per_eur'));

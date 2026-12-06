@@ -73,8 +73,8 @@ BEGIN
       FROM finance.fx_rates fx
      WHERE fx.base_currency = 'EUR' AND fx.quote_currency = v_code AND fx.as_of < v_date
      ORDER BY fx.as_of DESC LIMIT 1;
-    -- Richtung aus Sicht der Fremdwaehrung: steigt ihr Wert in EUR, ist das "up".
-    v_far := finance.fn_manual_rate_far(1 / v_rate, CASE WHEN v_prev.rate IS NOT NULL THEN 1 / v_prev.rate END, v_code, v_prev.as_of);
+    -- Richtung wie auf der Karte ("1 Euro = x <Waehrung>"): groesseres x ist "up", sonst widerspraeche der Hinweis der Kartenzeile.
+    v_far := finance.fn_manual_rate_far(v_rate, v_prev.rate, v_code, v_prev.as_of);
 
     INSERT INTO finance.fx_rates (base_currency, quote_currency, rate, as_of, source)
     VALUES ('EUR', v_code, v_rate, v_date, finance.fn_manual_rate_source())
@@ -90,7 +90,7 @@ $$;
 
 -- ============================================================
 -- fn_manual_rate_far (READ, STABLE) -- Plausi-Hinweis fuer einen vom Nutzer genannten Kurs
---   Vergleicht den neuen Wert (EUR je Einheit bzw. Wertpapierkurs) mit dem juengsten frueheren Wert; liegt der Abstand
+--   Vergleicht den neuen Wert (Einheiten je 1 EUR bzw. Wertpapierkurs) mit dem juengsten frueheren Wert; liegt der Abstand
 --   ueber finance.manual_rate_far_pct, entsteht eine Karten-Notiz (kein Block: ein grosser Sprung kann echt sein).
 --   Eingabe: p_new, p_previous (numeric; NULL = kein frueherer Wert), p_name (Waehrung bzw. Position), p_previous_as_of.
 --   Rueckgabe: {far_pct, far_direction up|down, card_lines:[note finance.note.manual_rate_far_<richtung> {name, pct, date}]} oder

@@ -882,7 +882,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_stack_test.ps1
         pass_filenames: false
-        files: ^((packages|provisioning|scripts|tests)/|\.gitattributes$)
+        files: ^((packages|provisioning|scripts|tests)/|\.gitattributes$|\.github/workflows/genericity\.yml$)
       - id: desktop-paths-lint
         priority: 10
         name: desktop_paths_lint (every file outside provisioning/desktop that the start app reads or its build reads is in both paths lists of desktop.yml, and both lists are equal)
@@ -1221,7 +1221,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_images_test.ps1
         pass_filenames: false
-        files: ^(scripts/(lib/release_images|build_master_image|sign_release|dev/release_images_test)\.ps1|provisioning/compose/(compose\.yml|master\.Dockerfile)|\.github/workflows/genericity\.yml)$
+        files: ^(scripts/(lib/release_images|build_master_image|sign_release|dev/release_images_test)\.ps1|provisioning/compose/(compose\.yml|master\.Dockerfile)|\.github/workflows/(genericity|release|desktop-build)\.yml)$
 
       - id: release-tag-test
         priority: 10

@@ -877,7 +877,7 @@ page computes nothing — states, progress and sums come from the DB.
   `item.calendar` = a month grid behind a link at the end of the expanded row („Show in calendar ›“, back link
   „‹ Back to list“): `offset` = empty cells before day 1 (week starts Monday), `days` lists only days with payments,
   `in`/`out` = the day's sums without cents (null = none or not computable), `rows` = the payments with cents shown
-  after a tap on the day; `mark` = a bar under one day in the colour of `state`, explained by `mark_text`. Both are
+  after a tap on the day; `mark` = a bar under one day in the colour of `state`, explained by `mark_text` (shown only in the month that carries the bar). Both are
   additive v1 fields; `core.fn_app_view_lint` reports a broken form as `shape` at `….chart` / `….calendar`. Money may carry `sign: true`
   (`core.fn_ui_money(v, cur, true)`): the renderer puts `+` before a positive amount (gain since purchase, inflows).
 - **Structure rules** (UX-Gesamtkonzept, `.claude/plans/mini-app-ux-gesamtkonzept-ergebnis.md`):

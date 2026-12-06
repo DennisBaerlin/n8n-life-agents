@@ -924,8 +924,10 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
         grid.appendChild(b);
       }
       if (legend) {
-        const st = months.map((x) => x.mark && x.mark.state).find((s) => s);
-        legend.firstChild.firstChild.className = 'mark-bar cal-key st-' + stateOf(st);
+        // Die Legende erklaert den Balken, steht also nur im Monat, der ihn zeigt
+        const mk = m.mark && typeof m.mark === 'object' ? m.mark : null;
+        legend.hidden = !mk;
+        if (mk) legend.firstChild.firstChild.className = 'mark-bar cal-key st-' + stateOf(mk.state);
       }
     }
     prev.addEventListener('click', () => { if (cur > 0) { cur--; render(); } });

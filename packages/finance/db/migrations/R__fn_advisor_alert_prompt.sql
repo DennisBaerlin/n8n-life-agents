@@ -1,5 +1,5 @@
 -- ============================================================
--- finance.fn_advisor_alert_prompt(p_alert, p_chat) — ein Waechter-Punkt „Konto knapp“ als offene Frage mit Bild (READ)
+-- finance.fn_advisor_alert_prompt(p_alert, p_chat) — Berater-Punkt als offene Frage (Konto knapp, Spar-Deckung, Plan-Luecken) (READ)
 --   Registry-fn core.advisors.alert_prompt_fn (Manifest advisors.finance.alert_prompt_fn), gerufen von
 --   core.fn_advisor_alert_prompts. Nur Punkte kind = account_coverage (roh und typisiert aus demselben fn_account_outlook
 --   wie der Satz) oder savings_funding (fn_advisor_funding_alerts) mit picture_values; sonst NULL (der Punkt bleibt Zeile
@@ -8,7 +8,8 @@
 --   Antwort-Optionen, Knoepfe ueber extra_buttons); Bild und Loesungen-Thema folgen der Art.
 --   Rueckgabe {kind:'account_short', card:{lines (Text-Fassung = die Saetze des Punkts, msg), picture
 --   (finance.fn_account_short_picture), extra_buttons [Lösungen zeigen plan:ask:finance:<account_short|savings_funding>:<konto>,
---   Plan-Hinweise abschalten cron_off:drift_check]}, options:[], payload:{metric_key, account_id, label}}.
+--   Plan-Hinweise abschalten cron_off:drift_check]}, options:[], payload:{metric_key, account_id, label}};
+--   bei plan_gaps entfallen picture und account_id.
 --   Familie: finance.fn_account_short_values(p_o) — picture_values aus einem fn_account_outlook-Ergebnis (Aufrufer fn_advisor_review).
 --   Familie: finance.fn_account_short_picture(p_kind, p_v) — Bild-Spezifikation {template progress, data, caption} mit
 --     typisierten Werten (gerendert beim Senden in core.fn_render_prompt): p_kind account_coverage (p_v = picture_values:

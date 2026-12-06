@@ -13,7 +13,7 @@
 --   name, symbol, isin, currency, asset_class, provider_symbol, quote_currency.
 --   Kurs von Hand: price (+ price_date) -> fn_set_manual_price; fx_rate + fx_rate_unit (+ fx_rate_date) ->
 --   fn_set_manual_fx_rate fuer die Kurswaehrung (neue quote_currency, sonst die des juengsten Kurses, sonst
---   COALESCE(quote_currency, currency)). Beide pruefen vorab (check_only), ihr {ok:false} kommt ohne Write zurueck.
+--   quote_currency der Position, sonst ihre neue bzw. bestehende currency). Beide pruefen vorab (check_only), ihr {ok:false} kommt ohne Write zurueck.
 --   Relative Daten (price_date, fx_rate_date) loest core.fn_resolve_input_dates auf.
 --   RUECKGABE: {ok:true, holding_id, effective, card_lines, price_manual?, fx_manual? (Rueckgaben der beiden fns ohne
 --   ok/card_lines)}. Korrigierbar (ungueltiges asset_class-Format, ungueltige Waehrung,

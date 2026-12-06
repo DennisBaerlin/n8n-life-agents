@@ -1,9 +1,9 @@
 -- ============================================================
 -- fn_account_fee_fields (READ, STABLE, RAISE-frei) -- Gebuehr-Rohwerte beim Konto-Anlegen pruefen und lesen
 --   Eine Adresse fuer fn_create_account (vor dem ersten Write) und die Karte (Probelauf). Rhythmus und Tag werden nie
---   angenommen (Regel "immer schedule_day_of_month erfassen"): Tag Pflicht bei month/year, bei day/week ohne Tag.
+--   angenommen: Tag Pflicht bei month/year, bei day/week ohne Tag.
 --   Eingabe: p jsonb mit fee_amount (positiv, hoechstens 2 Nachkommastellen; Zahl oder Text wie genannt, "4,90"),
---   fee_unit, fee_interval (optional -> 1), fee_day_of_month, fee_first_date (nur fuer den Gebuehr-Schalter).
+--   fee_unit, fee_interval (optional -> 1), fee_day_of_month, fee_first_date (zaehlt nur als Gebuehr-Angabe; aufgeloest in fn_create_account).
 --   Rueckgabe: {ok:true, fee:false} ohne Gebuehr-Felder | {ok:true, fee:true, amount, unit, interval, dom} |
 --   {ok:false, reason, code?} (code missing_required: Betrag, Rhythmus oder Tag fehlt).
 --   Tests: tests/db/finance/test_fn_create_account.sql (14)

@@ -43,7 +43,11 @@
 --     Auszug aelter als finance.statement_stale_days (Default 45) -> statt account_coverage statement_stale:<konto>
 --     (Staleness, die Vorschau waere nur noch der aufgelaufene Alltag).
 --   Wechselkurs-Alter: fx_rate_stale:<waehrung> = juengster EUR-Kurs einer aktiven Fremdwaehrung aelter als
---     finance.fx_stale_days (Default 7; ohne jeden Kurs meldet data_quality).
+--     finance.fx_stale_days (Default 7; ohne jeden Kurs meldet data_quality); Hand-Kurs: manual_rate_stale_days mit eigenem
+--     Satz (fn_advisor_fx_alerts).
+--   Spar-Deckung: savings_funding:<konto> = Deckungs-Konto laut fn_account_funding im Zustand alert
+--     (fn_advisor_funding_alerts). Plan-Luecken: plan_gaps = offene Abschnitte oder fehlende Kennzahlen am
+--     veroeffentlichten Plan (fn_advisor_plan_gap_alerts, ein Latch je Luecke).
 --   Umschichtung mit Enddatum: standing_order_ending:<ketten-kopf> = ein freistehender Uebertrag, der ein
 --     Sparplan-Verrechnungskonto oder Ziel-Geld-Konto speist, ueberweist in <= 42 Tagen zum letzten Mal (latch = Termin).
 --   Instandhaltungsruecklage (aus finance.maintenance_reserve_status): maintenance_reserve_low:<immobilie>

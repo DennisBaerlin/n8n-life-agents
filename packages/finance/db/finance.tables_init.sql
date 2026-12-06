@@ -1662,7 +1662,7 @@ CREATE INDEX IF NOT EXISTS idx_price_up_notices_person ON finance.price_up_notic
 
 -- ============================================================
 -- RECURRING SUGGESTION DISMISSALS (Grabstein: ein "Nein" zu einem erkannten Dauerauftrag gilt dauerhaft)
--- Geschrieben nur bei einem Nein des Nutzers (fn_handle_recurring_suggestion_cb, auch die Gruppen-Antwort "Keine"), nie bei
+-- Geschrieben nur bei einem Nein des Nutzers (fn_handle_recurring_suggestion_cb Verb no, auch die Gruppen-Antwort "Keine" ueber denselben Weg), nie bei
 -- einer Ablehnung des Systems. fn_import_stage_recurring legt einen passenden Kandidaten nicht mehr in den Stapel
 -- (fn_recurring_dismissed: Merkmale wie der Stapel-Abgleich, Betrag im Band fn_amount_within_tolerance); ein deutlich
 -- anderer Betrag wird wieder vorgeschlagen (Muster: Ablehnung je Schluessel + Betragsband). Provenienz (Ausnahme (c)):

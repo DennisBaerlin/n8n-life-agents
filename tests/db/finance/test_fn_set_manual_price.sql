@@ -84,6 +84,25 @@ BEGIN
      OR jsonb_typeof(v_r->'card_lines') IS DISTINCT FROM 'array' OR v_r->'price_manual' ? 'ok' THEN
     RAISE EXCEPTION 'FAIL [5 set_holding]: %', v_r; END IF;
 
+  -- Ablehnungen der fn selbst ohne Write: Spaltengrenze numeric(20,8), mehr als 8 Nachkommastellen, unlesbarer Text,
+  -- unlesbares Datum; check_only schreibt nichts
+  DELETE FROM finance.market_prices WHERE symbol = 'MPSUS' AND as_of = current_date;
+  FOR v_r IN SELECT finance.fn_set_manual_price(x) FROM unnest(ARRAY[
+      jsonb_build_object('holding_id', v_h, 'price', 1e12),
+      jsonb_build_object('holding_id', v_h, 'price', '1,123456789'),
+      jsonb_build_object('holding_id', v_h, 'price', 'viel'),
+      jsonb_build_object('holding_id', v_h, 'price', 5, 'price_date', 'irgendwann')]) x LOOP
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [6 Ablehnung]: %', v_r; END IF;
+  END LOOP;
+  v_r := finance.fn_set_manual_price(jsonb_build_object('holding_id', v_h, 'price', 5, 'check_only', 'true'));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r ? 'price'
+     OR EXISTS (SELECT 1 FROM finance.market_prices WHERE symbol = 'MPSUS' AND as_of = current_date) THEN
+    RAISE EXCEPTION 'FAIL [6 check_only ohne Write]: %', v_r; END IF;
+  v_r := finance.fn_set_manual_price(jsonb_build_object('holding_id', v_h, 'price', 5));
+  IF v_r->>'symbol' IS DISTINCT FROM 'MPSUS' OR (v_r->>'as_of')::date IS DISTINCT FROM current_date THEN
+    RAISE EXCEPTION 'FAIL [6 Rueckgabe symbol/as_of]: %', v_r; END IF;
+  DELETE FROM finance.market_prices WHERE symbol = 'MPSUS' AND as_of = current_date;
+
   v_r := finance.fn_set_holding(jsonb_build_object('holding_id', v_h, 'name', '__mps_neu__', 'price', '0'));
   IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR (SELECT name FROM finance.depot_holdings WHERE id = v_h) = '__mps_neu__' THEN
     RAISE EXCEPTION 'FAIL [5 Kurs-Ablehnung ohne Write]: %', v_r; END IF;

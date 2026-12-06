@@ -611,7 +611,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**fn_get_account_close_blockers**\n\nBevor der Owner eine Karte sieht, prüft dieselbe fn, die fn_close_account als Guard nutzt, was das Schließen verhindert: Saldo ungleich 0 (Geld würde aus dem Vermögen verschwinden), Verrechnungskonto aktiver Depots, Depot mit Bestand, aktiver Sparplan, Kredit (Kredit- oder Belastungskonto), laufende oder pausierte Daueraufträge als Quelle/Ziel (sonst feuert später der Closed-Konto-Trigger). blocked=true -> Close not possible reicht den reason an den Agenten.",
+        "content": "## DB-Automatik\n**fn_get_account_close_blockers**\n\nBevor der Owner eine Karte sieht, prüft dieselbe fn, die fn_close_account als Guard nutzt, was das Schließen verhindert: Saldo ungleich 0 (Geld würde aus dem Vermögen verschwinden), Verrechnungskonto aktiver Depots, Depot mit Bestand, aktiver Sparplan, Kredit (Kredit- oder Belastungskonto), laufende oder pausierte Daueraufträge als Quelle/Ziel (sonst feuert später der Closed-Konto-Trigger). Ausnahme: die eigene Gebühr des Kontos (fee_ends) sperrt nicht, solange keine Rate offen ist; fn_close_account beendet sie am Schließ-Tag. blocked=true -> Close not possible reicht den reason an den Agenten.",
         "height": 240,
         "width": 480,
         "color": 4
@@ -627,7 +627,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**core.fn_dry_run (DB ist das Gesetz)**\n\nDry run = fn_close_account mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (Blocker: Saldo ungleich 0, Verrechnungskonto aktiver Depots, Depot mit Bestand, Sparplan, Kredit, laufende Daueraufträge) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).",
+        "content": "## DB-Automatik\n**core.fn_dry_run (DB ist das Gesetz)**\n\nDry run = fn_close_account mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (Blocker: Saldo ungleich 0, Verrechnungskonto aktiver Depots, Depot mit Bestand, Sparplan, Kredit, laufende Daueraufträge) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Endet dabei die eigene Gebühr (fee_ended), zeigt die Karte das als Hinweis-Zeile (finance.hitl.line.close_fee_ends). Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).",
         "height": 220,
         "width": 440,
         "color": 4

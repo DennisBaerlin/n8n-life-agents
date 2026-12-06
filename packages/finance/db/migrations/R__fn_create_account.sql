@@ -361,7 +361,7 @@ BEGIN
             (v_fee_f->>'interval')::smallint, (v_fee_f->>'unit')::finance.schedule_unit, (v_fee_f->>'dom')::smallint, v_fee_first,
             finance.fn_recurring_valid_from(v_fee_acct, v_fee_first), NULL, NULL, NULL);
         UPDATE finance.accounts SET fee_recurring_payment_id = v_fee_rp WHERE id = v_account_id;
-        -- Kartenzeile aus denselben Werten wie der Write; Rhythmus wie Get-FinanceRhythmLine (1 bzw. 3/6/12 Monate = ein Wort)
+        -- Kartenzeile aus denselben Werten wie der Write
         v_similar := COALESCE(v_similar, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('kind', 'note',
             'value', 'finance.hitl.line.account_fee', 'params', jsonb_build_object(
                 'amount', core.fn_ui_money((v_fee_f->>'amount')::numeric, (SELECT a.currency FROM finance.accounts a WHERE a.id = v_fee_acct)),

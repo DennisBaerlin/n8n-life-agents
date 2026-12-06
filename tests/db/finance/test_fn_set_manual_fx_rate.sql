@@ -20,7 +20,7 @@ BEGIN
   v_r := finance.fn_set_manual_fx_rate(jsonb_build_object('currency', 'xts', 'fx_rate', '3,95', 'fx_rate_unit', 'units_per_eur'));
   SELECT * INTO v_row FROM finance.fx_rates WHERE base_currency = 'EUR' AND quote_currency = 'XTS';
   IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_row.rate IS DISTINCT FROM 3.95::numeric(20,10) OR v_row.as_of IS DISTINCT FROM current_date
-     OR v_row.source IS DISTINCT FROM 'user' OR (v_r->>'rate')::numeric IS DISTINCT FROM 3.95 OR v_r->>'currency' IS DISTINCT FROM 'XTS'
+     OR v_row.source IS DISTINCT FROM 'user' OR (v_r->>'rate')::numeric IS DISTINCT FROM 3.95 OR v_r->>'currency' IS DISTINCT FROM 'XTS' OR (v_r->>'eur_per_unit')::numeric IS DISTINCT FROM round(1 / 3.95, 10)
      OR (v_r->>'as_of')::date IS DISTINCT FROM current_date OR v_r ? 'far_pct' THEN
     RAISE EXCEPTION 'FAIL [1 units_per_eur]: r=% row=%', v_r, to_jsonb(v_row); END IF;
 

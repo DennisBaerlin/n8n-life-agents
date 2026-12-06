@@ -1,23 +1,24 @@
 -- ============================================================
 -- fn_set_manual_fx_rate (ATOMIC WRITE) -- Wechselkurs von Hand, wenn der Kurs-Feed eine Waehrung nicht liefert
 --   Schreibt finance.fx_rates (EUR -> Waehrung, Quelle fn_manual_rate_source()); eine Zeile desselben Tags aus einer
---   anderen Quelle ersetzt er, weil der Nutzer diesen Kurs ausdruecklich nennt. Gerufen von fn_set_account
+--   anderen Quelle ersetzt er, weil der Nutzer diesen Kurs ausdruecklich nennt (ein spaeterer Feed-Kurs desselben Tags
+--   ersetzt umgekehrt den Hand-Kurs, fn_upsert_fx_rates). Gerufen von fn_set_account
 --   (Kontowaehrung) und fn_set_holding (Kurswaehrung).
 --   Eingabe jsonb: currency (Pflicht), fx_rate (Pflicht, Rohwert wie gesagt, auch "3,95"), fx_rate_unit (Pflicht:
 --   units_per_eur = "1 Euro sind x" | eur_per_unit = "1 <Waehrung> sind x Euro"; den Kehrwert rechnet die fn),
 --   fx_rate_date (optional, auch relativ, Default heute, nicht in der Zukunft), check_only (optional, 'true' = nur pruefen: {ok:true}
---   ohne Write, damit der Aufrufer vor seinem eigenen Write ablehnen kann).
+--   ohne Write in fx_rates, eine neue gueltige Waehrung wird dabei registriert, damit der Aufrufer vor seinem eigenen Write ablehnen kann).
 --   Rueckgabe: {ok:true, currency, rate (Einheiten je 1 EUR, gespeichert), eur_per_unit, as_of, card_lines,
 --     previous_rate/previous_as_of (juengster frueherer Kurs), far_pct/far_direction (nur ueber manual_rate_far_pct)}.
---   {ok:false, reason, code?} ohne Write: code missing_required (Kurs oder Schreibweise fehlt), code fx_not_needed (EUR),
---     Edelmetall oder ungueltiger Code, Kurs nicht positiv/unlesbar, unbekannte Schreibweise, Datum in der Zukunft,
+--   {ok:false, reason, code?} ohne Write: code missing_required (Kurs oder Schreibweise fehlt), code fx_not_needed (nur EUR);
+--     ohne code: Edelmetall oder ungueltiger Code (fn_ensure_currency), Kurs nicht positiv/unlesbar, unbekannte Schreibweise, Datum in der Zukunft,
 --     code invalid_date (fn_resolve_input_dates).
 --   Seiteneffekt: fn_ensure_currency traegt einen fehlenden gueltigen Code ein.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_set_manual_fx_rate(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
-    v_code  TEXT := upper(btrim(COALESCE(p->>'currency', '')));
+    v_code  TEXT := COALESCE(finance.fn_normalize_currency(NULLIF(p->>'currency', '')), '');
     v_unit  TEXT := lower(btrim(COALESCE(p->>'fx_rate_unit', '')));
     v_raw   NUMERIC;
     v_rate  NUMERIC;

@@ -1,7 +1,7 @@
 -- ============================================================
 -- fn_set_manual_price (ATOMIC WRITE) -- Wertpapierkurs von Hand, wenn der Kurs-Abruf fuer eine Position nichts liefert
 --   Schreibt finance.market_prices unter dem Symbol der Position (Quelle fn_manual_rate_source(); ein Kurs desselben Tags
---   wird ersetzt). Kurswaehrung = die des juengsten Kurses, sonst COALESCE(quote_currency, currency) der Position (wie
+--   wird ersetzt; umgekehrt ersetzt ein spaeterer Feed-Kurs desselben Tags den Hand-Kurs, fn_upsert_market_prices). Kurswaehrung = die des juengsten Kurses, sonst COALESCE(quote_currency, currency) der Position (wie
 --   fn_upsert_market_prices). Ein Hand-Kurs veraltet erst nach finance.manual_rate_stale_days (fn_price_status).
 --   Gerufen von fn_set_holding.
 --   Eingabe jsonb: holding_id (Pflicht), price (Pflicht, Rohwert je Anteil, auch "12,40"), price_date (optional, auch relativ,
@@ -38,7 +38,7 @@ BEGIN
     END IF;
     v_price := CASE WHEN jsonb_typeof(p->'price') = 'number' THEN (p->>'price')::numeric
                     ELSE finance.fn_parse_numeric_or_null(p->>'price', false) END;
-    IF v_price IS NULL OR v_price <= 0 OR round(v_price, 8) <> v_price THEN
+    IF v_price IS NULL OR v_price <= 0 OR v_price >= 1e12 OR round(v_price, 8) <> v_price THEN   -- Spalte numeric(20,8)
         RETURN jsonb_build_object('ok', false,
             'reason', 'The price "' || (p->>'price') || '" is not a positive number per share - give it as e.g. 12.40.');
     END IF;

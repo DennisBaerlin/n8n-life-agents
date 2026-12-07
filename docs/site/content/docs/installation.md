@@ -77,7 +77,7 @@ Damit Telegram deinem Bot Nachrichten schicken kann, muss dein Rechner **von au�
 | **Tunnel (Tailscale)**, empfohlen | jeden Anschluss, auch ohne eigene IPv4-Adresse (DS-Lite) | ein kostenloses Tailscale-Konto, sonst nichts |
 | **FritzBox** | FritzBox mit eigener IPv4-Adresse, ohne fremdes Konto | zwei MyFRITZ!-Freigaben in der FritzBox; Port 80 und 443 müssen noch frei sein |
 
-Den Weg legst du bei der Einrichtung fest. Später wechseln geht noch nicht. Beim FritzBox-Weg kannst du nur die Internet-Adresse ändern (siehe [FritzBox einrichten](fritzbox.html)). Hast du früher mit `install.sh` installiert und einen eigenen Reverse Proxy mit eigener Domain, gilt der Hinweis unter [Reverse Proxy (bestehende Installationen)](#reverse-proxy).
+Den Weg legst du bei der Einrichtung fest. Später wechseln geht nicht. Beim FritzBox-Weg kannst du nur die Internet-Adresse ändern (siehe [FritzBox einrichten](fritzbox.html)). Hast du früher mit `install.sh` installiert und einen eigenen Reverse Proxy mit eigener Domain, gilt der Hinweis unter [Reverse Proxy (bestehende Installationen)](#reverse-proxy).
 
 ### Weg 1: Tunnel (empfohlen) {#tunnel}
 
@@ -98,7 +98,7 @@ Wählst du **Über meine FritzBox**, prüft die Einrichtung zuerst, ob dein Ansc
 
 ## Reverse Proxy (bestehende Installationen) {#reverse-proxy}
 
-Die neue Einrichtung bietet keinen eigenen Reverse Proxy an: Den Türsteher bringt sie mit (Tunnel oder FritzBox-Weg). Dieser Abschnitt gilt nur für eine **bestehende Installation**, die früher mit `install.sh` und einem eigenen Reverse Proxy (zum Beispiel Caddy) eingerichtet wurde. Eine solche Installation läuft weiter, bekommt aber keine Updates mehr. Den Befehl `lifeagents proxy set` und die unten genannte Datei gibt es nur dort. Umziehen kannst du auf einen frischen Rechner, deine Daten kommen mit (siehe [Neuer Rechner](sicherung.html#neuer-rechner)). Der Proxy ist der „Türsteher“ zwischen Internet und deinem Server: Er nimmt die verschlüsselten HTTPS-Verbindungen von Telegram an und reicht **nur** die Telegram-Pfade an n8n weiter. Die n8n-Oberfläche bleibt so privat.
+Die neue Einrichtung bietet keinen eigenen Reverse Proxy an: Den Türsteher bringt sie mit (Tunnel oder FritzBox-Weg). Dieser Abschnitt gilt nur für eine **bestehende Installation**, die früher mit `install.sh` und einem eigenen Reverse Proxy (zum Beispiel Caddy) eingerichtet wurde. Eine solche Installation läuft weiter, bekommt aber keine Updates mehr. Nur solche alten Installationen haben den Befehl `lifeagents proxy set` und die Proxy-Datei, die am Ende dieses Abschnitts genannt wird. Umziehen kannst du auf einen frischen Rechner, deine Daten kommen mit (siehe [Neuer Rechner](sicherung.html#neuer-rechner)). Der Proxy ist der „Türsteher“ zwischen Internet und deinem Server: Er nimmt die verschlüsselten HTTPS-Verbindungen von Telegram an und reicht **nur** die Telegram-Pfade an n8n weiter. Die n8n-Oberfläche bleibt so privat.
 
 - Leite **ausschließlich** diese Adress-Pfade an n8n weiter, alles andere soll der Proxy abweisen:
   - `/webhook/*`, `/webhook-waiting/*`, `/webhook-waiting-telegram`

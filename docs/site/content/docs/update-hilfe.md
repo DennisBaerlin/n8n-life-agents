@@ -7,7 +7,7 @@ Tippst du in der Update-Karte im Chat auf **Jetzt aktualisieren**, zeigt eine Na
 Zwei Dinge gelten immer:
 
 - **Vor jedem Update, das die Version wechselt, wird gesichert.** Die ganze Datenbank wird verschlüsselt auf dem Rechner abgelegt, auf dem dein Assistent läuft; die letzten zwei Sicherungen bleiben liegen. Suchen musst du sie nie: `lifeagents rollback` holt sich die passende selbst.
-- **Das vollständige Protokoll** eines Updates aus dem Chat steht in einer Datei (`/var/lib/lifeagents/log/update-<zeit>.log` im Container `lifeagents-master`). Den genauen Pfad nennt die Nachricht. Ansehen kannst du sie im Terminal (Mac: „Terminal“, Windows: „PowerShell“, Server: mit `sudo` davor) mit `docker exec lifeagents-master cat <Pfad>`; für `<Pfad>` setzt du den Pfad aus der Nachricht ein.
+- **Das vollständige Protokoll** eines Updates aus dem Chat steht in einer Datei. Wo sie liegt (der „Pfad“), nennt die Nachricht. Zum Ansehen öffnest du ein Fenster für Befehle (Mac: „Terminal“, Windows: „PowerShell“, Server: sein Terminal) und gibst dort `docker exec lifeagents-master cat <Pfad>` ein. Statt `<Pfad>` setzt du den Pfad aus der Nachricht ein.
 
 Alle Befehle auf dieser Seite führst du auf dem Server als root aus (meist mit `sudo` davor).
 

@@ -30,12 +30,12 @@ $ApprovalVerbFloor = @{ save = 2; publish = 2; invite = 2; sync = 2
 # strenger verlangt — nur fuer Writes, die ein Hinterbliebener ohne den Owner koennen muss (owner_approval deadlockte,
 # wenn der Owner der Betroffene ist); die kompensierende Kontrolle ist owner_info, die Begruendung steht im reason.
 
+. (Join-Path $PSScriptRoot 'file_cache.ps1')
 function Get-ApprovalMatrix {
     param([Parameter(Mandatory)][string]$RepoRoot)
-    $u8 = New-Object System.Text.UTF8Encoding($false)
     $entries = @{}; $errors = @()
     foreach ($mf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json') | Sort-Object FullName)) {
-        $m   = [System.IO.File]::ReadAllText($mf.FullName, $u8) | ConvertFrom-Json
+        $m   = Read-JsonFileCached $mf.FullName
         $pkg = [string]$m.name
         if ($null -eq $m.approval_matrix) { continue }
         foreach ($p in $m.approval_matrix.PSObject.Properties) {

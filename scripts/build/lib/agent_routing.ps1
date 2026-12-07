@@ -1,4 +1,5 @@
 ﻿#Requires -Version 7.6
+. (Join-Path $PSScriptRoot 'file_cache.ps1')
 # =====================================================================================================
 # agent_routing.ps1 — die eine Lese- + Pruef-Stelle fuer provides.agents[] aller Paket-Manifeste
 #
@@ -49,13 +50,11 @@ function Get-AgentFallbackSentence([string]$Kind) {
 }
 
 # Die Eingabe von Get-AgentRouting: alle packages/*/manifest.json als @{ Path; Json }, nach Pfad sortiert.
-# Encoding lokal (UTF-8 ohne BOM) — die Funktion darf sich nicht auf ein $Utf8NoBom des Aufrufers verlassen
-# (Umlaute in router_description). contract_lint liest bewusst ueber sein eigenes Read-Manifest (sammelt ein
+# contract_lint liest bewusst ueber sein eigenes Read-Manifest (sammelt ein
 # unlesbares Manifest als Lint-Fehler, statt zu werfen).
 function Get-PackageManifest([string]$RepoRoot) {
-    $enc = New-Object System.Text.UTF8Encoding($false)
     return @(Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json') | Sort-Object FullName | ForEach-Object {
-        @{ Path = "packages/$($_.Directory.Name)/manifest.json"; Json = ([System.IO.File]::ReadAllText($_.FullName, $enc) | ConvertFrom-Json) }
+        @{ Path = "packages/$($_.Directory.Name)/manifest.json"; Json = (Read-JsonFileCached $_.FullName) }
     })
 }
 

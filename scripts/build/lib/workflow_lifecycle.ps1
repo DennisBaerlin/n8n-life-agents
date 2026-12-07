@@ -12,6 +12,8 @@
 # nutzen lesbare Deploy-Platzhalter (__CRED_*__, analog __OWNER_CHAT_ID__), die
 # inject_credentials/deploy_workflows gegen die frisch geminteten ids tauscht.
 
+. (Join-Path $PSScriptRoot 'file_cache.ps1')
+
 # Sanitizer: aus n8n-Workflow-Name den Dateinamens-Stamm. Punkte behalten (n8n-Namens-Konsistenz);
 # nur Pfad-/Space-/Doppelpunkt-Zeichen -> '_', der Rest auf [\w.-] reduziert.
 function Get-SafeName {
@@ -40,12 +42,11 @@ $script:WorkflowHomeMap = $null
 function Get-WorkflowHomeMap {
     param([Parameter(Mandatory)][string]$RepoRoot)
     if ($null -ne $script:WorkflowHomeMap) { return $script:WorkflowHomeMap }
-    $u8 = New-Object System.Text.UTF8Encoding($false)
     $map = [ordered]@{}
     foreach ($mf in (Get-ChildItem -Path (Join-Path $RepoRoot 'packages') -Directory -ErrorAction SilentlyContinue)) {
         $mfPath = Join-Path $mf.FullName 'manifest.json'
         if (-not (Test-Path $mfPath)) { continue }
-        $m = [System.IO.File]::ReadAllText($mfPath, $u8) | ConvertFrom-Json
+        $m = Read-JsonFileCached $mfPath
         $pkg = [string]$m.name
         if ([string]::IsNullOrEmpty($pkg)) { continue }
         $homeDir = if ($m.workflows_dir) { [string]$m.workflows_dir } else { "packages/$pkg/workflows" }  # lint-ignore: dynamischer Pfad ($pkg-Variable, kein Datei-Literal)
@@ -94,10 +95,10 @@ function Get-WorkflowIdByName {
     $want = (Get-SafeName $Name) + '.json'
     $hits = @()
     foreach ($dir in $WorkflowsDir) {
-        foreach ($f in (Get-ChildItem -Path $dir -Filter '*.json' -File -ErrorAction SilentlyContinue)) {
-            $dash = $f.Name.IndexOf('-')
+        foreach ($fn in (Get-JsonFileNamesCached $dir)) {
+            $dash = $fn.IndexOf('-')
             if ($dash -lt 1) { continue }                   # 'name.json' ohne ID-Praefix -> ignorieren
-            if ($f.Name.Substring($dash + 1) -eq $want) { $hits += $f.Name.Substring(0, $dash) }
+            if ($fn.Substring($dash + 1) -eq $want) { $hits += $fn.Substring(0, $dash) }
         }
     }
     $hits = @($hits | Select-Object -Unique)

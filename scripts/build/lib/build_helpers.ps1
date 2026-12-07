@@ -3,6 +3,7 @@
 # Wird von build.ps1 und einigen Skripten unter scripts/dev/ (per Grep nach build_helpers.ps1) dot-gesourct (nicht &/Import-Module),
 # damit Build-Pg/Build-* die Script-Scope-Creds ($CRED_POSTGRES/$CRED_TELEGRAM) sehen.
 
+. (Join-Path $PSScriptRoot 'file_cache.ps1')
 . (Join-Path $PSScriptRoot '..\..\lib\next_step_marker.ps1')   # Muster der Markerzeile NEXT_STEP, vom Relay-Baustein und vom Direkt-Test geteilt
 . (Join-Path $PSScriptRoot '..\..\lib\choices_marker.ps1')   # Markerzeile CHOICES (Antwort-Knoepfe): Muster und Grenzen, mit dem Direkt-Test geteilt
 
@@ -1211,11 +1212,10 @@ function Add-ServiceTools {
         [string[]]$Exclude = @(),                      # Aliase, die dieser Agent nicht bekommt (z. B. Finance-DEFER)
         [switch]$Own
     )
-    $u8 = New-Object System.Text.UTF8Encoding($false)
     $readManifest = { param($pkg)
         $p = Join-Path $RepoRoot "packages\$pkg\manifest.json"
         if (-not (Test-Path $p)) { throw "Add-ServiceTools: Paket '$pkg' hat kein manifest.json." }
-        [System.IO.File]::ReadAllText($p, $u8) | ConvertFrom-Json
+        Read-JsonFileCached $p
     }
     $consumer = & $readManifest $Package
     $refs = if ($Own) {
@@ -1814,14 +1814,13 @@ function New-ModelConfigNode {
         [Parameter(Mandatory)][object[]]$Keys,          # @( @('core','panel_a'), @('core','panel_b') )
         [string]$Name = 'Load model config'
     )
-    $u8 = New-Object System.Text.UTF8Encoding($false)
     $items = @()
     foreach ($pair in $Keys) {
         $pkg = [string]$pair[0]; $key = [string]$pair[1]
         if ($pkg -cnotmatch '^[a-z][a-z0-9_]*$' -or $key -cnotmatch '^[a-z][a-z0-9_]*$') { throw "New-ModelConfigNode: ungueltiges Paket/Key '$pkg'/'$key'" }
         $mf = "$RepoRoot\packages\$pkg\manifest.json"
         if (-not (Test-Path $mf)) { throw "New-ModelConfigNode: Paket '$pkg' hat kein manifest.json" }
-        $entry = ([System.IO.File]::ReadAllText($mf, $u8) | ConvertFrom-Json).config.model.$key
+        $entry = (Read-JsonFileCached $mf).config.model.$key
         if ($null -eq $entry) { throw "New-ModelConfigNode: '$pkg' deklariert config.model.$key nicht in $mf" }
         $items += [ordered]@{ pkg = $pkg; key = $key }
     }
@@ -1834,9 +1833,8 @@ function New-ModelConfigNode {
 # (provider Anthropic, mode chat). Eine Quelle fuer den HTTP-Body (New-AnthropicMessagesNode) und das
 # Modell-Etikett im expert_panel. Ein model_key ausserhalb der Zuordnung ergibt zur Laufzeit undefined.
 function Get-ModelIdMapJs {
-    $u8 = New-Object System.Text.UTF8Encoding($false)
     $map = [ordered]@{}
-    $models = ([System.IO.File]::ReadAllText("$RepoRoot\packages\core\seed\ai_models.json", $u8) | ConvertFrom-Json) |
+    $models = (Read-JsonFileCached "$RepoRoot\packages\core\seed\ai_models.json") |
         Where-Object { $_.provider -eq 'Anthropic' -and $_.mode -eq 'chat' } | Sort-Object selector_index
     foreach ($m in $models) { $map[[string]$m.model_key] = [string]$m.n8n_model_id }
     if ($map.Count -eq 0) { throw 'Get-ModelIdMapJs: keine Claude-Chat-Modelle in packages/core/seed/ai_models.json' }
@@ -1877,8 +1875,7 @@ function New-LmChatNode {
     )
     if ($null -eq $AnthropicCred) { $AnthropicCred = $CRED_ANTHROPIC }
     if ($null -eq $Models) {
-        $u8 = New-Object System.Text.UTF8Encoding($false)
-        $Models = [System.IO.File]::ReadAllText("$RepoRoot\packages\core\seed\ai_models.json", $u8) | ConvertFrom-Json
+        $Models = Read-JsonFileCached "$RepoRoot\packages\core\seed\ai_models.json"
     }
     $m = $Models | Where-Object { $_.model_key -eq $ModelKey }
     if (-not $m) { throw "New-LmChatNode: model_key '$ModelKey' nicht in packages/core/seed/ai_models.json" }
@@ -1938,12 +1935,11 @@ function New-ModelSelectorBundle {
     if ($null -eq $AnthropicCred) { $AnthropicCred = $CRED_ANTHROPIC }
     $selectorName = "${NamePrefix}Model Selector"
     $accessor = if ($FirstConfigItem) { 'first()' } else { 'item' }
-    $u8 = New-Object System.Text.UTF8Encoding($false)
     # Nur Chat-Zeilen (mode='chat' <=> selector_index gesetzt, DB-CHECK + config_test 5): Embeddings (z. B.
     # gemini-embedding-001) vor Sort/Node-Bau und Regel-Bau filtern — [int]$null waere 0 -> index -1 = ungueltige
     # Connection fuer jeden Selector-Konsumenten. Die Chat-Nummern sind lueckenlos 1..n (config_test 5), weil der
     # Selector Eingang selector_index-1 bei numberInputs = n verdrahtet.
-    $models = ([System.IO.File]::ReadAllText("$RepoRoot\packages\core\seed\ai_models.json", $u8) | ConvertFrom-Json) |
+    $models = (Read-JsonFileCached "$RepoRoot\packages\core\seed\ai_models.json") |
         Where-Object { $_.mode -eq 'chat' } | Sort-Object selector_index
 
     $nodes = @()

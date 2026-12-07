@@ -16,13 +16,13 @@
 # Abhaengigkeitsfrei (nur Manifest-JSON rein, Objekte raus).
 # =====================================================================================================
 
+. (Join-Path $PSScriptRoot 'file_cache.ps1')
 function Get-PackageCredentialDescriptor {
     param([Parameter(Mandatory)][string]$RepoRoot)
-    $u8   = New-Object System.Text.UTF8Encoding($false)
     $inv  = [System.Globalization.CultureInfo]::InvariantCulture
     $list = @()
     foreach ($mf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json') | Sort-Object FullName)) {
-        $m   = [System.IO.File]::ReadAllText($mf.FullName, $u8) | ConvertFrom-Json
+        $m   = Read-JsonFileCached $mf.FullName
         $pkg = [string]$m.name
         if ([string]::IsNullOrEmpty($pkg) -or $pkg -eq 'core') { continue }   # Core = Host: eigene Creds im build.ps1-Host-Block
         $up = $pkg.ToUpper($inv)

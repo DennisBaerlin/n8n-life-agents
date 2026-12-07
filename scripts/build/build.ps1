@@ -91,7 +91,7 @@ $WorkflowsDir = Get-WorkflowDirs $RepoRoot
 # --- Core-Service-Alias-Map aus dem Provider-Manifest (script-scope -> die dot-gesourcten Build-Defs
 # sehen $CoreServiceMap wie $WorkflowsDir). ConvertFrom-Json liefert ein PSCustomObject -> explizit in
 # eine Hashtable pivotieren (sonst kein .ContainsKey im Resolver).
-$coreManifest   = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'packages\core\manifest.json'), $Utf8NoBom) | ConvertFrom-Json
+$coreManifest   = Read-JsonFileCached (Join-Path $RepoRoot 'packages\core\manifest.json')
 $CoreServiceMap = @{}
 foreach ($p in $coreManifest.provides.services.PSObject.Properties) { $CoreServiceMap[$p.Name] = $p.Value }
 # Unterstuetzte Sprachen fester Texte (Textkatalog) als 'de|en|ko' fuer Modell-Texte (Tool-Beschreibungen);
@@ -138,7 +138,7 @@ $AdvisorList = @(Get-AdvisorList $RepoRoot)
 # Laufzeit-core.callback_handlers.
 $CommandDispatchList = @()
 foreach ($mf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json'))) {
-    $mj = [System.IO.File]::ReadAllText($mf.FullName, $Utf8NoBom) | ConvertFrom-Json
+    $mj = Read-JsonFileCached $mf.FullName
     $cmds = $mj.commands
     if ($null -eq $cmds) { continue }
     foreach ($c in @($cmds.list)) {
@@ -166,7 +166,7 @@ $CommandDispatchList = @($CommandDispatchList | Sort-Object Command)
 $FactsDisplay = [ordered]@{}
 $HouseholdFactsContexts = @()
 foreach ($mf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json') | Sort-Object FullName)) {
-    $mj = [System.IO.File]::ReadAllText($mf.FullName, $Utf8NoBom) | ConvertFrom-Json
+    $mj = Read-JsonFileCached $mf.FullName
     if ($null -ne $mj.context_validators) {
         foreach ($p in $mj.context_validators.PSObject.Properties) {
             if ($p.Name -ne '_comment') { $FactsDisplay[$p.Name] = [string]$mj.name }
@@ -194,7 +194,7 @@ $MonitorAcquisitionMethodList = @()
 $ReadSurfaceList = @()
 $AdvisorDomainList = @()
 foreach ($mf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json') | Sort-Object FullName)) {
-    $mj = [System.IO.File]::ReadAllText($mf.FullName, $Utf8NoBom) | ConvertFrom-Json
+    $mj = Read-JsonFileCached $mf.FullName
     if ($null -ne $mj.monitor_acquisition_methods) {
         foreach ($p in $mj.monitor_acquisition_methods.PSObject.Properties) {
             if ($p.Name -eq '_comment') { continue }
@@ -396,7 +396,7 @@ if ($VerifyCatalog -or $CatalogOnly -or $Only -eq '*') {
     foreach ($mf in (Get-ChildItem "$RepoRoot\packages\*\manifest.json")) {
         if (-not ((($mf.FullName) -replace '\\','/') -match 'packages/([^/]+)/manifest.json')) { continue }
         $mpkg  = $Matches[1]
-        $mjson = [System.IO.File]::ReadAllText($mf.FullName, $Utf8NoBom) | ConvertFrom-Json
+        $mjson = Read-JsonFileCached $mf.FullName
         if ($mjson.catalog) { $pkgCatalogs[$mpkg] = $mjson.catalog }
     }
 

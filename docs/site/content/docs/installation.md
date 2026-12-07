@@ -156,7 +156,7 @@ Was eingeladene Haushaltsmitglieder tun, steht auf [Erste Schritte](erste-schrit
 
 ## So gibst du einen Befehl ein {#befehle}
 
-Befehle tippst du in ein Textfenster, nicht in den Chat. Die Programme deines Assistenten laufen auf deinem Rechner in „Docker“ (einer Art abgeschlossener Kiste); darum steht vor jedem Befehl ein kurzer Vorsatz. Auf dieser Seite stehen alle Befehle ohne ihn, tippe ihn immer davor:
+Befehle tippst du in ein Textfenster, nicht in den Chat. Die Programme deines Assistenten laufen auf deinem Rechner in „Docker“ (einer Art abgeschlossener Kiste); darum steht vor jedem Befehl ein kurzer Vorsatz. Auf dieser Seite stehen alle Befehle ohne ihn, tippe ihn immer davor. Der Vorsatz heißt `docker exec -it lifeagents-master`; aus `lifeagents reconfigure core` wird also `docker exec -it lifeagents-master lifeagents reconfigure core`.
 
 - **Start-App auf dem Mac:** Öffne das Programm „Terminal“ (suche es mit der Lupe oben rechts) und tippe `docker exec -it lifeagents-master lifeagents doctor`. Das ist die Prüfung, die du bei Problemen brauchst.
 - **Start-App auf dem Windows-PC:** Öffne das Startmenü, tippe „PowerShell“ und öffne das Programm. Dort tippst du denselben Befehl: `docker exec -it lifeagents-master lifeagents doctor`.
@@ -196,13 +196,13 @@ Den alten Schlüssel kannst du bei Anthropic danach löschen.
 
 ## Sprachnachrichten einrichten {#sprachnachrichten}
 
-Damit dein Assistent Sprachnachrichten versteht, braucht er einen Schlüssel von Google, und zwar im bezahlten Tarif, nicht in der kostenlosen Stufe. Nur dann nutzt Google deine Daten nicht zum Training. So richtest du das ein:
+Damit dein Assistent Sprachnachrichten versteht, braucht er einen Schlüssel von Google, und zwar im bezahlten Tarif, nicht in der kostenlosen Stufe. Nur dann nutzt Google deine Daten laut Google nicht zum Training. So richtest du das ein:
 
 1. Öffne `aistudio.google.com` und melde dich mit deinem Google-Konto an. Tippe auf **Get API key**, dann auf **Create API key** (das heißt „Schlüssel erstellen“) und kopiere den Schlüssel.
-2. Schalte bei Google für dieses Projekt die Abrechnung ein (das ist der bezahlte Tarif).
+2. Schalte bei Google für den neuen Schlüssel die Abrechnung ein (Google nennt den Bereich dazu „Projekt“). Das ist der bezahlte Tarif, Google rechnet dann nach Verbrauch mit dir ab.
 3. Gib im Textfenster `lifeagents reconfigure core` ein (so geht das: [So gibst du einen Befehl ein](#befehle)).
 4. Wähle mit den Pfeiltasten **Angaben ändern …** und drücke **Enter**. Wähle dann **Google-API-Schlüssel** und füge den Schlüssel ein.
-5. Wähle **Fertig — speichern und anwenden**. Nach einigen Minuten versteht dein Assistent Sprachnachrichten. Schick die letzte noch einmal.
+5. Wähle **Fertig — speichern und anwenden**. Nach einigen Minuten versteht dein Assistent Sprachnachrichten. Wer eine ohne Antwort geschickt hat, schickt sie noch einmal.
 
 Klappt es trotz eingetragenem Schlüssel nicht, prüfe bei Google den bezahlten Tarif und trag den Schlüssel mit denselben Schritten neu ein.
 

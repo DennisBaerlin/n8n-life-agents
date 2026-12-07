@@ -851,7 +851,7 @@
   "core.orch.toast_action_unavailable": "Aktion nicht verfügbar",
   "core.orch.voice_unavailable": "Sprachnachrichten gehen gerade nicht – bitte schreib mir deine Nachricht als Text.",
   "core.orch.voice_empty": "Ich habe in deiner Sprachnachricht nichts verstanden – sprich sie bitte noch einmal ein oder schreib mir.",
-  "core.orch.voice_owner_note": "Eine Sprachnachricht wurde nicht bearbeitet, weil sie nicht in Text umgewandelt werden konnte (Grund: {reason}). Ohne Google-Schlüssel ist das normal. Wie du Sprachnachrichten einrichtest, steht hier: {docs_url}/installation.html#sprachnachrichten (diese Info kommt höchstens einmal am Tag).",
+  "core.orch.voice_owner_note": "Eine Sprachnachricht aus deinem Haushalt wurde nicht bearbeitet, weil sie nicht in Text umgewandelt werden konnte (Grund: {reason}). Ohne Google-Schlüssel ist das normal. Wie du Sprachnachrichten einrichtest, steht hier: {docs_url}/installation.html#sprachnachrichten (diese Info kommt höchstens einmal am Tag).",
   "core.orch.reason_unknown": "unbekannt",
   "core.orch.agent_unavailable": "Der Assistent ist gerade nicht erreichbar. Bitte später erneut versuchen oder /help tippen.",
   "core.orch.card_open": "Da wartet noch eine Anfrage von mir. Entscheide dort erst mit einem der Knöpfe, warte meine Antwort ab und schick mir deine Nachricht dann noch einmal. Ohne Tipp läuft sie nach einigen Minuten von selbst ab.",

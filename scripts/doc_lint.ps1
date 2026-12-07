@@ -59,8 +59,37 @@ function Fail([string]$File, [string]$Msg) {
 # Ausschluss scannt das Lint fremde Repo-Kopien und blockt Commits waehrend Multi-Agent-Laeufen.
 # Der Ausschluss matcht relativ zu $RepoRoot (nicht den absoluten Pfad): laeuft das Lint in einem
 # Worktree unter .claude/worktrees/<x>, schloesse der absolute Match das ganze eigene Repo aus (0-Dateien-Korpus).
-$docFiles = @(Get-ChildItem -Path $RepoRoot -Recurse -Filter 'CLAUDE.md' |
-              Where-Object { $_.FullName.Substring($RepoRoot.Length) -notmatch '\\(\.local|\.claude|node_modules|\.git)\\' })
+# Die ausgeschlossenen Ordner werden gar nicht erst betreten: ein rekursiver Lauf ueber .git, node_modules und die
+# Worktree-Kopien mit nachtraeglichem Filter kostete Minuten je Commit.
+function Get-DocTreeFiles([string]$Dir, [string]$Name) {
+    $skip = '.local', '.claude', 'node_modules', '.git'
+    $todo = [System.Collections.Generic.Stack[string]]::new(); $todo.Push($Dir); $hits = @()
+    while ($todo.Count) {
+        $d = $todo.Pop()
+        $f = Join-Path $d $Name
+        if (Test-Path -LiteralPath $f -PathType Leaf) { $hits += Get-Item -LiteralPath $f -Force }
+        foreach ($sub in [System.IO.DirectoryInfo]::new($d).EnumerateDirectories()) {
+            if ($skip -notcontains $sub.Name -and -not ($sub.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { $todo.Push($sub.FullName) }
+        }
+    }
+    return @($hits | Sort-Object FullName)
+}
+$docFiles = @(Get-DocTreeFiles $RepoRoot 'CLAUDE.md')
+
+# Dateinamen unter scripts/ tests/ packages/ docs/, einmal eingelesen (Check 2 fragt je Backtick-Token).
+$script:treeNames = $null
+function Test-TreeHasFile([string]$Name) {
+    if ($null -eq $script:treeNames) {
+        $cmp = if ($IsWindows) { [StringComparer]::OrdinalIgnoreCase } else { [StringComparer]::Ordinal }
+        $script:treeNames = [System.Collections.Generic.HashSet[string]]::new($cmp)
+        foreach ($root in @('scripts', 'tests', 'packages', 'docs')) {
+            $p = Join-Path $RepoRoot $root
+            if (-not (Test-Path -LiteralPath $p -PathType Container)) { continue }
+            foreach ($f in [System.IO.Directory]::EnumerateFiles($p, '*', [System.IO.SearchOption]::AllDirectories)) { [void]$script:treeNames.Add([System.IO.Path]::GetFileName($f)) }
+        }
+    }
+    return $script:treeNames.Contains($Name)
+}
 # Skills (.claude/skills/*/SKILL.md) tragen Pfad-/Sektions-Zeiger -> derselbe Korpus. Nur der Skills-Ordner,
 # relativ zu $RepoRoot; die transienten Worktrees unter .claude/worktrees/** bleiben draussen.
 $docFiles += @(Get-ChildItem -Path (Join-Path $RepoRoot '.claude\skills') -Recurse -Filter 'SKILL.md' -ErrorAction SilentlyContinue)
@@ -105,11 +134,7 @@ foreach ($doc in $docFiles) {
             # 2) Bare Dateiname .ps1/.sql (keine Pfadtrenner): muss unter scripts/ tests/ packages/ docs/ existieren.
             #    Erste Stelle alphanumerisch -- Suffix-Fragmente wie `_functions.sql` (Naming-Pattern) sind keine Dateien.
             if ($tok -match '^[A-Za-z0-9][\w.-]*\.(ps1|sql)$') {
-                $found = $false
-                foreach ($root in @('scripts', 'tests', 'packages', 'docs')) {
-                    if (Get-ChildItem -Path (Join-Path $RepoRoot $root) -Recurse -Filter $tok -ErrorAction SilentlyContinue | Select-Object -First 1) { $found = $true; break }
-                }
-                if (-not $found) { Fail "$rel`:$lineNo" "Datei nirgends gefunden: ``$tok``" }
+                if (-not (Test-TreeHasFile $tok)) { Fail "$rel`:$lineNo" "Datei nirgends gefunden: ``$tok``" }
             }
         }
     }

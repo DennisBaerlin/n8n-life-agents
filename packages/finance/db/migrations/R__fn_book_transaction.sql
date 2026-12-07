@@ -45,7 +45,7 @@ BEGIN
     p := v_dates->'p';
     v_date := COALESCE(NULLIF(p->>'transaction_date', '')::date, core.fn_today());   -- leer = heute (DB-Default)
 
-    IF v_dir NOT IN ('inflow','outflow') THEN
+    IF v_dir IS NULL OR v_dir NOT IN ('inflow','outflow') THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'Direction must be inflow or outflow, got ' || COALESCE(v_dir, 'null') || '.');
     END IF;

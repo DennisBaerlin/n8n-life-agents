@@ -135,8 +135,7 @@ BEGIN
             v_years := v_ret_age - date_part('year', age(v_birth));
             IF v_years > 0 THEN
                 v_nominal  := round(v_income * power(1 + v_infl / 100, v_years));
-                -- floor() statt ::int: planned_retirement_age ist konzeptionell ganzjaehrig; ein direkter
-                -- ::int-Cast wuerde 63.5 banker's-runden (->64) und das Jahr still verschieben.
+                -- floor(): planned_retirement_age ist laut fn_validate_finance_profile eine Ganzzahl; defensiv gegen Dezimalwerte.
                 v_ret_year := to_char(v_birth + make_interval(years => floor(v_ret_age)::int), 'YYYY');
                 v_lines := v_lines || (
                     'Kaufkraft: ' || (v_goal->>'target_income_eur_month') || ' €/Monat real ≈ '

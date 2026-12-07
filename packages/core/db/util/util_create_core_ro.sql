@@ -148,7 +148,7 @@ END $$;
 -- Guarded auf fn-Existenz (Apply-Order Baseline->V->R->util garantiert sie; Guard = idempotenter Backstop).
 DO $$ BEGIN
     IF to_regprocedure('core.fn_onboarding_status(text, text)') IS NOT NULL THEN
-        GRANT EXECUTE ON FUNCTION core.fn_onboarding_status(text, text) TO core_ro;   -- core:V016 droppt die 1-arg-Form -> Grant muss auf die aktuelle Arity, sonst stiller permission denied
+        GRANT EXECUTE ON FUNCTION core.fn_onboarding_status(text, text) TO core_ro;   -- Grant muss auf die aktuelle Arity zeigen, sonst stiller permission denied
     END IF;
 END $$;
 
@@ -173,7 +173,7 @@ END $$;
 -- Guarded auf fn-Existenz (idempotenter Backstop; Apply-Order Baseline->V->R->util garantiert sie).
 DO $$ BEGIN
     IF to_regprocedure('core.fn_onboarding_overview(text)') IS NOT NULL THEN
-        GRANT EXECUTE ON FUNCTION core.fn_onboarding_overview(text) TO core_ro;   -- core:V016 droppt die no-arg-Form -> Grant muss auf die aktuelle Arity
+        GRANT EXECUTE ON FUNCTION core.fn_onboarding_overview(text) TO core_ro;   -- Grant muss auf die aktuelle Arity zeigen
     END IF;
 END $$;
 

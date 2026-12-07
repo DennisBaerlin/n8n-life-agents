@@ -65,6 +65,19 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS fn_create_recurring_payment [bad direction -> ok:false]';
 
+  -- TEST 4b: fehlende direction -> {ok:false}, keine still als Einnahme gespeicherte Zeile
+  SELECT finance.fn_create_recurring_payment(jsonb_build_object(
+    'name','Ohne Richtung','account_id',v_acct_id,'amount',100,
+    'schedule_unit','month','first_payment_date','2026-01-01'
+  )) INTO v_result;
+  IF (v_result->>'ok')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL fn_create_recurring_payment [direction fehlt]: erwartet ok=false, got %', v_result;
+  END IF;
+  IF EXISTS (SELECT 1 FROM finance.recurring_payments WHERE name = 'Ohne Richtung') THEN
+    RAISE EXCEPTION 'FAIL fn_create_recurring_payment [direction fehlt]: Zeile trotzdem angelegt';
+  END IF;
+  RAISE NOTICE 'PASS fn_create_recurring_payment [direction fehlt -> ok:false]';
+
 END $$;
 
 -- TEST 5: Cashflow-Sofort-Hinweis (Event-Fold). Die fn liest monthly_cashflow_summary (globale

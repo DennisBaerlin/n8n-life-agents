@@ -46,7 +46,7 @@ BEGIN
             'invalid death_action "' || v_action || '" — valid: cancel | transfer | keep (or omit = open gap).');
     END IF;
     -- Lose finance-Referenz: nur eine echte Zahl uebernehmen (kein Cast-RAISE auf Muell).
-    IF COALESCE(p->>'finance_recurring_payment_id', '') ~ '^[0-9]+$' THEN
+    IF COALESCE(p->>'finance_recurring_payment_id', '') ~ '^[0-9]{1,18}$' THEN
         v_rp_id := (p->>'finance_recurring_payment_id')::bigint;
     END IF;
 

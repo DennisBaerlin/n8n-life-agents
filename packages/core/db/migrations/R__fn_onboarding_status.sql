@@ -76,7 +76,7 @@ BEGIN
                 -- per_user (career) -> katalog-basiert + person-gefiltert; household (finance) -> unveraendert.
                 v_per_user := core.fn_package_is_per_user(p_package);   -- die eine Regel (R__fn_package_is_per_user)
                 IF v_per_user THEN
-                    IF p_chat_id ~ '^[0-9]+$' THEN
+                    IF p_chat_id ~ '^[0-9]{1,18}$' THEN
                         v_pid := agent.fn_resolve_sender(p_chat_id::bigint) ->> 'person_id';
                     END IF;
                     -- Katalog (DISTINCT je Sektion, Owner-geseedet) LEFT JOIN die Zeile der Person; fehlt sie ->

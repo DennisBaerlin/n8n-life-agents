@@ -170,7 +170,7 @@ BEGIN
         IF v_in ? 'persons' THEN
             RETURN jsonb_build_object('ok', false, 'reason', 'persons is a household-only shape key');
         END IF;
-        IF p->>'chat_id' ~ '^[0-9]+$' THEN
+        IF p->>'chat_id' ~ '^[0-9]{1,18}$' THEN
             v_target_pid := agent.fn_resolve_sender((p->>'chat_id')::bigint) ->> 'person_id';
         END IF;
         IF v_target_pid IS NULL THEN

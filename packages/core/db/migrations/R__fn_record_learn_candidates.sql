@@ -23,7 +23,7 @@
 --     6. Cap LIMIT learn_context.daily_cap des Kalendertags (Prio update>new), ON CONFLICT
 --        (agent_name,source_id,slot_key) DO NOTHING (Idempotenz / at-most-once-lossy).
 --     7. Watermark-Vorschub GREATEST je agent_name — selbe Tx (Transactional-Outbox).
---   Config-getrieben: learn_context.daily_cap / learn_context.expiry_days ueber core.fn_config_get (Werte: core-Manifest).
+--   Config-getrieben: learn_context.daily_cap / learn_context.expiry_days ueber core.fn_config_require (Werte: core-Manifest).
 --   Rueckgabe: { ok, new_pending, inserted:[{id, ...Karte}], skipped:{...}, watermarks_advanced, daily_cap, expiry_days }.
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_record_learn_candidates(p jsonb)

@@ -84,7 +84,7 @@ BEGIN
     SELECT cs.scope, cs.write_permission INTO v_scope, v_perm FROM core.context_scopes cs WHERE cs.context_name = v_ctx;
     v_scope := COALESCE(v_scope, 'household');
     v_perm  := COALESCE(v_perm, 'owner_only');
-    IF v_scope = 'per_user' AND p->>'chat_id' ~ '^[0-9]+$' THEN
+    IF v_scope = 'per_user' AND p->>'chat_id' ~ '^[0-9]{1,18}$' THEN
         v_pid := agent.fn_resolve_sender((p->>'chat_id')::bigint) ->> 'person_id';
     END IF;
     IF v_scope = 'per_user' AND v_pid IS NULL THEN

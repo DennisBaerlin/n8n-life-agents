@@ -83,7 +83,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', finance.fn_schedule_dom_reason(v_dom));
     END IF;
     -- Korrigierbare Input-Pruefungen -> {ok:false}.
-    IF v_dir NOT IN ('income','expense') THEN
+    IF v_dir IS NULL OR v_dir NOT IN ('income','expense') THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'Direction must be income or expense, got ' || COALESCE(v_dir,'null') || '.');
     END IF;

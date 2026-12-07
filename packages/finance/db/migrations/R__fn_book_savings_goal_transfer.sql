@@ -70,7 +70,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false,
             'reason', 'Amount must be a positive number, got ' || COALESCE(v_amount::text, 'null') || '.');
     END IF;
-    IF v_dir NOT IN ('deposit', 'withdrawal', 'relocate') THEN
+    IF v_dir IS NULL OR v_dir NOT IN ('deposit', 'withdrawal', 'relocate') THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'direction must be one of deposit, withdrawal, relocate, reassign — got ' || COALESCE(v_dir, 'null') || '.');
     END IF;

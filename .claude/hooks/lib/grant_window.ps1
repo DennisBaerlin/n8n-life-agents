@@ -10,9 +10,28 @@ foreach ($n in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' } | F
   Set-Item "Env:$n" $null
 }
 
+# Zitierte Argumente von grep, rg und Select-String sind Daten ('copy|move' liest nur). Geleert wird nur ein Zitat ohne
+# Leerraum, ; & $ und Backtick: damit laesst sich kein Befehl samt Argument verstecken. rg --pre und --hostname-bin starten
+# ihr Argument als Programm, dort bleibt alles stehen. Ein Durchlauf liest alle Zitate der Reihe nach, damit ein schliessendes
+# nie als oeffnendes zaehlt; bei maskierten (\' `") oder typografischen Zitaten ist die Reihe unsicher, dann bleibt alles.
+function Remove-SearchArgument([string]$Command) {
+  $typographic = '[' + [char]0x2018 + '-' + [char]0x201E + ']'   # PowerShell liest diese Zeichen als Anfuehrungszeichen
+  if ($Command -notmatch '(?i)grep|rg|Select-String|sls' -or $Command -match '[\\`]["'']' -or $Command -match $typographic) { return $Command }
+  # Erst Zitate verbrauchen, sonst Suchbefehl samt Argumenten bis zum naechsten Trenner (CR zaehlt wie LF).
+  $parts = '(?i)''[^'']*''|"[^"]*"|(?<search>(?:^|(?<=[;&|\r\n]))[ \t]*(?:grep|egrep|fgrep|rg|Select-String|sls)(?=\s)' +
+           '(?:[^;&|\r\n''"<>(){}#]|''[^''\r\n]*''|"[^"\r\n]*")*)'
+  return [regex]::Replace($Command, $parts, {
+    param($m)
+    if (-not $m.Groups['search'].Success -or $m.Value -match '--(?:pre|hostname-bin)') { return $m.Value }
+    return [regex]::Replace($m.Value, '''[^'']*''|"[^"]*"', { param($q) if ($q.Value -match '[\s;&$`]') { $q.Value } else { "''" } })
+  })
+}
+
 # Traegt der Shell-Befehl einen Schreib-Operator? Text-Abgleich, deshalb bewusst breit; im Zweifel den Befehl trennen.
 # Die Kurzformen im zweiten Teil sind gewoehnliche Woerter, darum zaehlen sie nur an Befehls-Position (grep copy x bleibt frei).
+# "(copy|" ist der Anfang einer Muster-Gruppe: Ein Befehl dort haette weder Argument noch Pipe-Eingang und schriebe nichts.
 function Test-ShellWrite([string]$Command) {
+  $Command = (Remove-SearchArgument $Command) -replace '(?i)\(\s*(?:copy|xcopy|robocopy|move|ren|rename|del|erase|ni|sc|ac|cpi|mi|ri|rni|clc)(?=\\?\|)', '('
   return ($Command -match '(?i)(\bsed\b[^|;&\n]*\s-[a-z]*i|\bperl\b[^|;&\n]*\s-[a-z0-9]*i|\btee\b|\bcp\b|\bmv\b|\brm\b|\bln\b|\bpatch\b|\bgit\s+(apply|checkout|restore|am|cherry-pick)\b|Set-Content|Add-Content|Out-File|OutFile|Copy-Item|Move-Item|Remove-Item|New-Item|Rename-Item|Clear-Content|WriteAll(Text|Lines|Bytes))') -or
          ($Command -match '(?im)(?:^|[;&|(]|\s/c\s+|\s-c\s+|\s-Command\s+)\s*["'']?\s*(copy|xcopy|robocopy|move|ren|rename|del|erase|ni|sc|ac|cpi|mi|ri|rni|clc)\b')
 }

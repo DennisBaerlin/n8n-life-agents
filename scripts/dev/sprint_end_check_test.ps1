@@ -249,6 +249,23 @@ Assert-That 'Meldung bei laufendem Sprint ohne Tag: leer' ((Get-SprintEndNotice 
 $stand2 = ConvertFrom-SprintEndStand "Sprint: S7`nSprint-Start: 2026-12-01 22:21`nSprint-Ende: 2026-12-05 10:00`n"
 Assert-That 'Meldung "laeuft" bei Zeile Sprint-Ende' ((Get-SprintEndNotice $stand2 @() $null $null $cmd) -like 'Sprint-Ende läuft*')
 
+# Die Zeile "Uebergabe:" bleibt den ganzen Sprint im Stand; die Uebergabe laeuft nur, bis sich die neue Leitung anmeldet
+# (Schreibzeit der Leitungs-Datei, LeadSince).
+Write-Host 'Uebergabe abgeschlossen (neue Leitung angemeldet):'
+$fresh = ConvertFrom-SprintEndStand $freshStand
+$arch = ConvertFrom-SprintEndStand $oldStand
+$note = { param($since) Get-SprintEndNotice $fresh @($tag) $arch (T '2026-12-05 10:50') $cmd $since }
+Assert-That 'alte Leitung eingetragen (vor Uebergabe:): Meldung "Uebergabe laeuft"' ((& $note (T '2026-12-02 08:00')) -like 'Übergabe läuft*')
+Assert-That 'noch keine neue Leitung (keine Leitungs-Datei): Meldung bleibt' ((& $note $null) -like 'Übergabe läuft*')
+Assert-That 'neue Leitung angemeldet (nach Uebergabe:): keine Meldung' ((& $note (T '2026-12-05 17:00')) -eq '') "($(& $note (T '2026-12-05 17:00')))"
+Assert-That 'neue Leitung in derselben Minute wie Uebergabe: keine Meldung' ((& $note ((T '2026-12-05 11:05').AddSeconds(40))) -eq '')
+$stop = { param($since, $over) $d = New-Run (Mx $post $over); $d.LeadSince = $since; Get-SprintEndStopReason (Invoke-SprintEndCheap $d) $cmd }
+Assert-That 'alte Leitung ohne Memory: Zug-Ende weiter angehalten' ((& $stop (T '2026-12-02 08:00') @{ MemoryFiles = @() }) -like '*Schritt 8*')
+Assert-That 'neue Leitung, Memory inzwischen aufgeraeumt: kein Anhalten' ((& $stop (T '2026-12-05 17:00') @{ MemoryFiles = @() }) -eq '')
+Assert-That 'neue Leitung, naechstes Sprint-Ende faellig: wieder angehalten' ((& $stop (T '2026-12-05 17:00') @{ StandText = "Sprint: S8`nSprint-Start: 2026-12-01 22:21`nÜbergabe: 2026-12-01 22:21`n" }) -like 'SPRINT-ENDE OFFEN (Phase faellig)*')
+$d = New-Run (Mx $post @{ MemoryFiles = @() }); $d.LeadSince = (T '2026-12-05 17:00')
+Assert-That 'Sperre und Pruefung unveraendert: Uebergabe-Handlung ohne Memory bleibt gesperrt' ((Get-SprintEndBlock (Invoke-SprintEnd $d) 'uebergabe') -like 'Schritt 8*')
+
 Write-Host 'Helfer der Quellen:'
 Assert-That 'Memory-Ordner: Pfad des Haupt-Checkouts ohne Sonderzeichen' ((Split-Path (Get-SprintEndMemoryDir 'C:\_Repositories\n8n-life-agents') -Parent | Split-Path -Leaf) -eq 'C---Repositories-n8n-life-agents')
 Assert-That 'Test-SprintEndUnder: gleiche und tiefere Pfade, nicht der Nachbar' ((Test-SprintEndUnder 'C:\r\a' 'C:/r') -and (Test-SprintEndUnder 'c:/R' 'C:\r') -and -not (Test-SprintEndUnder 'C:\rx' 'C:\r'))
@@ -297,6 +314,18 @@ try {
     Assert-That 'Meldung: Stand neuer als der Tag -> leer' ((Get-SprintEndNoticeLine $sandbox $standFile) -eq '')
     $b = Get-SprintEndBase $sandbox $standFile $null
     Assert-That 'Basis ohne Vorgaenger-Zeile: kein Archiv, keine Archivzeit' (-not $b.ArchStandText -and -not $b.ArchiveTime)
+    Write-SandboxFile 'arch.md' "Sprint: S7`nSprint-Start: 2026-12-01 22:21`nSprint-Ende: 2026-12-05 10:00`n"
+    Write-SandboxFile 'arch-journal.md' "-`n"
+    [System.IO.File]::WriteAllText($standFile, "Sprint: S8`nSprint-Start: $futureStart`nVorgänger: arch.md, arch-journal.md`nÜbergabe: $futureStart`n", [System.Text.UTF8Encoding]::new($false))
+    $leadFile = Join-Path $sandbox '.claude\lead_session.txt'
+    [System.IO.File]::WriteAllText($leadFile, "local_1ead`n")
+    $handover = [datetime]::ParseExact($futureStart, 'yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)
+    (Get-Item $leadFile).LastWriteTime = $handover.AddHours(-1)
+    $line = Get-SprintEndNoticeLine $sandbox $standFile
+    Assert-That 'Quelle Leitungs-Datei aelter als Uebergabe: "Uebergabe laeuft"' ($line -like 'Übergabe läuft*') "($line)"
+    (Get-Item $leadFile).LastWriteTime = $handover.AddHours(1)
+    $line = Get-SprintEndNoticeLine $sandbox $standFile
+    Assert-That 'Quelle Leitungs-Datei juenger als Uebergabe: keine Meldung' ($line -eq '') "($line)"
 } finally {
     git -C $sandbox worktree prune 2>$null
     Remove-Item $sandbox, "$sandbox-origin.git" -Recurse -Force -ErrorAction SilentlyContinue

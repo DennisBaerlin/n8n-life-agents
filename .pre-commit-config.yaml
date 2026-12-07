@@ -1633,7 +1633,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lead_handover_guard_test.ps1
         pass_filenames: false
-        files: ^scripts/(dev/lead_handover_guard(_test)?|lib/lead_start_text)\.ps1$
+        files: ^scripts/(dev/lead_handover_guard(_test)?|lib/(lead_start_text|sprint_end|sprint_end_order))\.ps1$
 
       - id: hook-replay-check
         priority: 10

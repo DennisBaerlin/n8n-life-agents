@@ -79,5 +79,5 @@ probe_out="$(docker exec -e N8N_USER_FOLDER=/tmp/hitl-probe "$LA_N8N_CONTAINER" 
 docker exec "$LA_N8N_CONTAINER" rm -rf /tmp/hitl_chat_approval_cases.js /tmp/hitl-probe >/dev/null 2>&1
 printf '%s\n' "$probe_out"
 # Eine Probe, die gar nichts ausgibt (Absturz beim Laden), darf nicht wie ein gruener Lauf aussehen.
-printf '%s\n' "$probe_out" | grep -q '^PASS ' || { printf 'FAIL verhalten_probe: keine PASS-Zeile von der Probe: %s\n' "$(printf '%s' "$probe_out" | head -c 300 | tr '\n' ' ')"; exit 1; }
+grep -q '^PASS ' <<<"$probe_out" || { printf 'FAIL verhalten_probe: keine PASS-Zeile von der Probe: %s\n' "$(printf '%s' "$probe_out" | head -c 300 | tr '\n' ' ')"; exit 1; }
 exit "$probe_rc"

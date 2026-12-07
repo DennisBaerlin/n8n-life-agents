@@ -31,7 +31,7 @@ eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "erwartet '$2', bekomm
 # --- Mock starten ---------------------------------------------------------------------------------------------
 rm -rf "$W"; mkdir -p "$W"
 for d in /proc/[0-9]*; do
-  if tr '\0' ' ' < "$d/cmdline" 2>/dev/null | grep -q "^node .*mock_reach/server\.js"; then kill "${d#/proc/}" 2>/dev/null || true; fi
+  if grep -q "^node .*mock_reach/server\.js" <<<"$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)"; then kill "${d#/proc/}" 2>/dev/null || true; fi
 done
 sleep 0.2
 HAVE_V6=0; grep -q '^0\{31\}1 ' /proc/net/if_inet6 2>/dev/null && HAVE_V6=1
@@ -93,7 +93,7 @@ if [ "$HAVE_V6" = 1 ]; then
 else skip probe_ipv6_brackets "Container ohne IPv6-Loopback"; fi
 
 # --- 4 Einstufung fuer den Installer (reach_assess <r4> <r6> <telegram_ok> <host>) ------------------------------
-has_line() { printf '%s\n' "$REACH_LINES" | grep -q "^$1	.*$2"; }
+has_line() { grep -q "^$1	.*$2" <<<"$REACH_LINES"; }
 reach_assess ok noaddr 1 meinproxy.deine-domain.myfritz.net
 { [ "$REACH_BAD" = 0 ] && has_line ok 'IPv6'; } && pass assess_no_aaaa_fine || fail assess_no_aaaa_fine "bad=$REACH_BAD lines=$REACH_LINES"
 reach_assess ok ok 1 meinproxy.deine-domain.myfritz.net

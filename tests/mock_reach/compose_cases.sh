@@ -397,8 +397,8 @@ CY="$ROOT/provisioning/compose/compose.yml"
 rm -rf "$REACH_CONF_DIR"; reach_edge_public_write && pass C_edge_block_written || fail C_edge_block_written "nicht geschrieben"
 blk="$(cat "$REACH_CONF_DIR/edge-public.caddy" 2>/dev/null)"
 eq C_edge_paths "$LA_PUBLIC_PATHS" "$(printf '%s\n' "$blk" | sed -n 's/^@lifeagents path //p')"
-printf '%s' "$blk" | grep -q '/webhook-test' && fail C_edge_test_path_closed "Baustein fuer edge laesst /webhook-test durch" || pass C_edge_test_path_closed
-printf '%s' "$blk" | grep -q 'reverse_proxy anchor:5678' && pass C_edge_upstream || fail C_edge_upstream "Upstream nicht anchor:5678"
+grep -q '/webhook-test' <<<"$blk" && fail C_edge_test_path_closed "Baustein fuer edge laesst /webhook-test durch" || pass C_edge_test_path_closed
+grep -q 'reverse_proxy anchor:5678' <<<"$blk" && pass C_edge_upstream || fail C_edge_upstream "Upstream nicht anchor:5678"
 cli="$(render_template "$ROOT/provisioning/templates/Caddyfile.tpl" SITE_ADDRESS=x.example.org N8N_UPSTREAM=127.0.0.1:5678 PUBLIC_PATHS="$LA_PUBLIC_PATHS" | sed -n 's/^[[:space:]]*@lifeagents path //p')"
 eq C_cli_paths "$LA_PUBLIC_PATHS" "$cli"
 reach_edge_public_write && fail C_edge_block_noop "Zweitlauf schrieb neu" || pass C_edge_block_noop
@@ -409,15 +409,15 @@ grep -q '@lifeagents path' "$CY" && fail C_no_second_list "compose.yml traegt ei
 CYL="$(sed -n '/^  lan:/,/^[a-z]/p' "$CY")"
 case "$CYL" in *'profiles: [proxy]'*) pass C_lan_profile ;; *) fail C_lan_profile "Dienst lan fehlt oder ohne Profil proxy" ;; esac
 eq C_lan_port "\"${REACH_LAN_PORT}:${REACH_LAN_PORT}\"" "$(printf '%s\n' "$CYL" | sed -n 's/^[[:space:]]*- \("[0-9]*:[0-9]*"\)$/\1/p' | paste -sd' ')"
-printf '%s' "$CYL" | grep -q 'reverse_proxy edge:8088' && ! printf '%s' "$CYL" | grep -qE 'reverse_proxy edge:(8080|8081)' \
+grep -q 'reverse_proxy edge:8088' <<<"$CYL" && ! grep -qE 'reverse_proxy edge:(8080|8081)' <<<"$CYL" \
   && pass C_lan_only_public || fail C_lan_only_public "lan muss nur an edge:8088"
-printf '%s' "$CYL" | grep -q 'auto_https off' && pass C_lan_no_tls || fail C_lan_no_tls "lan ohne auto_https off"
+grep -q 'auto_https off' <<<"$CYL" && pass C_lan_no_tls || fail C_lan_no_tls "lan ohne auto_https off"
 grep -q 'reverse_proxy edge:8088' "$CY" && ! grep -qE 'reverse_proxy edge:(8080|8081)' "$CY" && pass C_wan_only_public || fail C_wan_only_public "wan muss nur an edge:8088"
 grep -q "REACH_PUBLIC_TARGET='http://127.0.0.1:8088'" "$ROOT/provisioning/lib/reach.sh" && pass C_funnel_target || fail C_funnel_target "Funnel-Ziel nicht :8088"
 
 # Nur lib/ ohne templates/ (Basis-Image des Test-Substrats) unter set -euo pipefail: das Einlesen darf nicht abbrechen.
 mkdir -p "$W/libonly/lib" && cp "$ROOT/provisioning/lib/"{common,runtime,reach,reach_cli}.sh "$W/libonly/lib/"
-bash -c "set -euo pipefail; . '$W/libonly/lib/common.sh'; echo geladen" 2>/dev/null | grep -qx geladen \
+[ "$(bash -c "set -euo pipefail; . '$W/libonly/lib/common.sh'; echo geladen" 2>/dev/null)" = geladen ] \
   && pass C_source_without_templates || fail C_source_without_templates "common.sh/reach.sh brechen ohne templates/ ab"
 
 # --- I: eigene IPv4 (DS-Lite/Carrier-NAT) ----------------------------------------------------------------------------
@@ -533,7 +533,7 @@ words=" $(jq -r '[.adjectives[] as $a | .nouns[] | $a + "-" + .] | join(" ")' "$
 bad=0; seen=''
 for _ in $(seq 1 60); do
   n="$(ts_name_new)"
-  printf '%s' "$n" | grep -qE '^[a-z]+-[a-z]+$' && [ "${#n}" -le 63 ] && case "$words" in *" $n "*) true ;; *) false ;; esac \
+  grep -qE '^[a-z]+-[a-z]+$' <<<"$n" && [ "${#n}" -le 63 ] && case "$words" in *" $n "*) true ;; *) false ;; esac \
     || bad=$((bad + 1))
   seen="$seen$n"$'\n'
 done
@@ -595,18 +595,18 @@ A_WAN_UP=1
 out="$(lan 1)"; eq L_ok_gateway_level pass "$(lvl "$out")"
 grep -q '^probe 172.30.0.1 443$' "$LOG" && pass L_ok_gateway_target || fail L_ok_gateway_target "$(tr '\n' ';' < "$LOG")"
 grep -q '^restart' "$LOG" && fail L_ok_no_restart "Neustart trotz Antwort" || pass L_ok_no_restart
-printf '%s' "$out" | grep -q 'Docker' && pass L_gateway_wording || fail L_gateway_wording "$out"
+grep -q 'Docker' <<<"$out" && pass L_gateway_wording || fail L_gateway_wording "$out"
 
 printf 'LA_HOST_IP=192.0.2.20\n' > "$REACH_HINTS_FILE"
 out="$(lan 1)"; grep -q '^probe 192.0.2.20 443$' "$LOG" && pass L_hint_target || fail L_hint_target "$(tr '\n' ';' < "$LOG")"
-printf '%s' "$out" | grep -q 'LAN' && pass L_hint_wording || fail L_hint_wording "$out"
+grep -q 'LAN' <<<"$out" && pass L_hint_wording || fail L_hint_wording "$out"
 printf 'LA_HOST_IP=evil;rm\n' > "$REACH_HINTS_FILE"
 lan 1 >/dev/null; grep -q '^probe 172.30.0.1 443$' "$LOG" && pass L_bad_hint_ignored || fail L_bad_hint_ignored "$(tr '\n' ';' < "$LOG")"
 rm -f "$REACH_HINTS_FILE"
 
 out="$(lan '0 1')"; eq L_fail_then_ok_levels warn,pass "$(lvl "$out")"
 eq L_fail_then_ok_restart_once 1 "$(grep -c '^restart wan$' "$LOG")"
-printf '%s' "$out" | grep -q 'Neustart' && pass L_fail_wording || fail L_fail_wording "$out"
+grep -q 'Neustart' <<<"$out" && pass L_fail_wording || fail L_fail_wording "$out"
 out="$(lan '0 0 0 0')"; eq L_fail_twice_levels warn,red "$(lvl "$out")"
 eq L_fail_twice_restart_once 1 "$(grep -c '^restart wan$' "$LOG")"
 eq L_fail_twice_measures_again 4 "$(grep -c '^probe' "$LOG")"
@@ -621,7 +621,7 @@ eq L_one_tab_per_line 1 "$(printf '%s\n' "$(lan 0)" | awk -F'\t' 'NF!=2{bad=1} E
 # Probe, die nicht laufen kann (Image fehlt, Docker-Fehler): eigener Zustand, nie "antwortet nicht", kein Neustart.
 out="$(lan E)"; eq L_probe_error_levels warn "$(lvl "$out")"
 grep -q '^restart' "$LOG" && fail L_probe_error_no_restart "Neustart trotz nicht gelaufener Probe" || pass L_probe_error_no_restart
-printf '%s' "$out" | grep -q 'nicht gemessen' && pass L_probe_error_wording || fail L_probe_error_wording "$out"
+grep -q 'nicht gemessen' <<<"$out" && pass L_probe_error_wording || fail L_probe_error_wording "$out"
 out="$(lan '0 E')"; eq L_probe_error_after_restart warn,warn "$(lvl "$out")"
 eq L_probe_error_after_restart_once 1 "$(grep -c '^restart wan$' "$LOG")"
 
@@ -643,10 +643,10 @@ dr() {   # dr <messfolge> -> Ausgabe der Zeilen von _doctor_compose_pod + "fail=
     REACH_LAN_TRIES=2; REACH_LAN_SLEEP=0
     _doctor_compose_pod 0.0.0.0 > "$W/dp.out"; grep FritzBox "$W/dp.out"; echo "fail=$_fail" )
 }
-out="$(dr 1)";     printf '%s' "$out" | grep -q '^  \[ OK \] FritzBox-Weg' && eq L_doctor_ok_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail L_doctor_ok "$out"
-out="$(dr '0 1')"; printf '%s' "$out" | grep -q '^  \[WARN\] FritzBox-Weg' && printf '%s' "$out" | grep -q '^  \[ OK \] FritzBox-Weg antwortet nach' && eq L_doctor_recovered_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail L_doctor_recovered "$out"
+out="$(dr 1)";     grep -q '^  \[ OK \] FritzBox-Weg' <<<"$out" && eq L_doctor_ok_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail L_doctor_ok "$out"
+out="$(dr '0 1')"; grep -q '^  \[WARN\] FritzBox-Weg' <<<"$out" && grep -q '^  \[ OK \] FritzBox-Weg antwortet nach' <<<"$out" && eq L_doctor_recovered_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail L_doctor_recovered "$out"
 out="$(dr '0 0')"; eq L_doctor_dead_fail 'fail=1' "$(printf '%s' "$out" | tail -n1)"
-out="$(dr E)";     printf '%s' "$out" | grep -q '^  \[WARN\] FritzBox-Weg.*nicht gemessen' && eq L_doctor_notmeasured_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail L_doctor_notmeasured "$out"
+out="$(dr E)";     grep -q '^  \[WARN\] FritzBox-Weg.*nicht gemessen' <<<"$out" && eq L_doctor_notmeasured_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail L_doctor_notmeasured "$out"
 
 # doctor, Namensraum von tailscale gegen den Rand (echter Code, Teilschale): Ein neu startender Container gilt fuer Docker
 # als laufend, nimmt aber kein exec an -> leere Messung. Das ist "nicht gemessen" (WARN), kein "haengt nicht mehr am Rand".
@@ -668,11 +668,11 @@ dt() {   # dt <versuche> <messfolge tailscale: Kennung oder - fuer leer> -> Zeil
     }
     _doctor_compose_pod 0.0.0.0 > "$W/dt.out"; grep tailscale "$W/dt.out"; echo "fail=$_fail" )
 }
-out="$(dt 1 net:9)";     printf '%s' "$out" | grep -q '^  \[ OK \] tailscale teilt' && eq T_ns_same_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail T_ns_same "$out"
-out="$(dt 1 net:7)";     printf '%s' "$out" | grep -q '^  \[FAIL\] tailscale hängt nicht mehr am Rand' && eq T_ns_detached_fail 'fail=1' "$(printf '%s' "$out" | tail -n1)" || fail T_ns_detached "$out"
-out="$(dt 1 -)";         printf '%s' "$out" | grep -q '^  \[WARN\] tailscale.*nicht gemessen' && eq T_ns_restarting_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail T_ns_restarting "$out"
-out="$(dt 3 '- net:9')"; printf '%s' "$out" | grep -q '^  \[ OK \] tailscale teilt' && eq T_ns_recovers_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail T_ns_recovers "$out"
-out="$(dt 3 '- net:7')"; printf '%s' "$out" | grep -q '^  \[FAIL\] tailscale hängt nicht mehr am Rand' && pass T_ns_detached_after_restart || fail T_ns_detached_after_restart "$out"
+out="$(dt 1 net:9)";     grep -q '^  \[ OK \] tailscale teilt' <<<"$out" && eq T_ns_same_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail T_ns_same "$out"
+out="$(dt 1 net:7)";     grep -q '^  \[FAIL\] tailscale hängt nicht mehr am Rand' <<<"$out" && eq T_ns_detached_fail 'fail=1' "$(printf '%s' "$out" | tail -n1)" || fail T_ns_detached "$out"
+out="$(dt 1 -)";         grep -q '^  \[WARN\] tailscale.*nicht gemessen' <<<"$out" && eq T_ns_restarting_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail T_ns_restarting "$out"
+out="$(dt 3 '- net:9')"; grep -q '^  \[ OK \] tailscale teilt' <<<"$out" && eq T_ns_recovers_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail T_ns_recovers "$out"
+out="$(dt 3 '- net:7')"; grep -q '^  \[FAIL\] tailscale hängt nicht mehr am Rand' <<<"$out" && pass T_ns_detached_after_restart || fail T_ns_detached_after_restart "$out"
 
 # doctor: Docker-Installation im Release-Profil ohne Versionsnummer (VERSION = dev) -> ROT, sonst schickt der Release-Check nie
 # eine Karte (Matrix mit Abbild-Quelle: tests/mock_runtime/cases.sh VH).
@@ -684,8 +684,8 @@ dv() {   # dv <profil> <VERSION-Inhalt|-> -> Ausgabezeilen von _doctor_release_v
     _doctor_release_version; echo "fail=$_fail" )
 }
 out="$(dv release dev)"
-printf '%s' "$out" | grep -q '^  \[FAIL\] Keine Versionsnummer eingetragen (VERSION: dev)' && eq D_version_dev_fail 'fail=1' "$(printf '%s' "$out" | tail -n1)" || fail D_version_dev "$out"
-out="$(dv release v1.2.3)"; printf '%s' "$out" | grep -q '^  \[WARN\]' && fail D_version_tag_kein_warn "$out" || eq D_version_tag_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)"
-out="$(dv dev dev)";        printf '%s' "$out" | grep -q '^  \[WARN\]' && fail D_version_devprofil_still "$out" || pass D_version_devprofil_still
+grep -q '^  \[FAIL\] Keine Versionsnummer eingetragen (VERSION: dev)' <<<"$out" && eq D_version_dev_fail 'fail=1' "$(printf '%s' "$out" | tail -n1)" || fail D_version_dev "$out"
+out="$(dv release v1.2.3)"; grep -q '^  \[WARN\]' <<<"$out" && fail D_version_tag_kein_warn "$out" || eq D_version_tag_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)"
+out="$(dv dev dev)";        grep -q '^  \[WARN\]' <<<"$out" && fail D_version_devprofil_still "$out" || pass D_version_devprofil_still
 printf 'compose_cases: %s Fehler\n' "$fails"
 exit "$fails"

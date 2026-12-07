@@ -45,10 +45,12 @@ function Get-SprintEndBase([string]$MainRoot, [string]$StandFile, [string]$Journ
         if ($rel -match 'journal') { $archJournal = Read-SprintEndText $p } else { $archStand = Read-SprintEndText $p }
     }
     if ($times.Count -eq $stand.Vorgaenger.Count -and $times.Count -gt 0) { $archTime = ($times | Measure-Object -Maximum).Maximum }
+    $leadFile = Join-Path $MainRoot '.claude\lead_session.txt'
     [ordered]@{
         StandText = $standText; JournalText = (Read-SprintEndText $JournalFile)
         ArchStandText = $archStand; ArchJournalText = $archJournal; ArchiveTime = $archTime
         Tags = @(Get-SprintEndStableTags $MainRoot); Now = Get-Date
+        LeadSince = $(if (Test-Path -LiteralPath $leadFile -PathType Leaf) { (Get-Item -LiteralPath $leadFile).LastWriteTime })
     }
 }
 
@@ -167,7 +169,7 @@ function Get-SprintEndNoticeLine([string]$MainRoot, [string]$StandFile) {
     $b = Get-SprintEndBase $MainRoot $StandFile $null
     $stand = ConvertFrom-SprintEndStand $b.StandText
     $arch = if ($b.ArchStandText) { ConvertFrom-SprintEndStand $b.ArchStandText } else { $null }
-    Get-SprintEndNotice $stand $b.Tags $arch $b.ArchiveTime ("& '" + (Join-Path $MainRoot 'scripts\dev\sprint_end_check.ps1') + "'")
+    Get-SprintEndNotice $stand $b.Tags $arch $b.ArchiveTime ("& '" + (Join-Path $MainRoot 'scripts\dev\sprint_end_check.ps1') + "'") $b.LeadSince
 }
 
 # Daten fuer Invoke-SprintEndCheap: Basis plus Memory-Ordner.

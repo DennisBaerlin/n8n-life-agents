@@ -48,6 +48,12 @@ $o = Invoke-Stop (Save-Data $post 'post')
 Assert-That 'frischer Stand, Memory fehlt: angehalten wegen Schritt 8' ($o -match 'Schritt 8')
 $o = Invoke-Stop (Save-Data $postMem 'postmem')
 Assert-That 'Uebergabe fertig (Schritt 7 und 8 OK): nicht angehalten' ($o -eq '')
+$oldLead = $post.Clone(); $oldLead.LeadSince = (T '2026-12-02 08:00')
+$o = Invoke-Stop (Save-Data $oldLead 'altlead')
+Assert-That 'alte Leitung im Uebergabe-Fenster (angemeldet vor Uebergabe:): angehalten' ($o -match 'Schritt 8') "($o)"
+$newLead = $post.Clone(); $newLead.LeadSince = (T '2026-12-05 17:00')
+$o = Invoke-Stop (Save-Data $newLead 'neulead')
+Assert-That 'neue Leitung (angemeldet nach Uebergabe:): nicht angehalten' ($o -eq '') "($o)"
 
 Write-Host 'Nur die Leitung (ohne -Force):'
 $savedId = $env:CLAUDE_CODE_HOST_SESSION_ID

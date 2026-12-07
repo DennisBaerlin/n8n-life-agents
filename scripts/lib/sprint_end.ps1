@@ -44,6 +44,10 @@ function ConvertFrom-SprintEndStand([string]$Text) {
     }
 }
 
+# LeadSince = seit wann die eingetragene Leitung angemeldet ist (Schreibzeit von .claude/lead_session.txt, register_sub_session.ps1
+# behaelt sie bei Nachtraegen). Ab der Zeile "Übergabe:" ist es die neue Leitung: Die Uebergabe ist vorbei, die Zeile bleibt stehen.
+function Test-SprintEndNewLead($Stand, $LeadSince) { [bool]($Stand.Uebergabe -and $LeadSince -and $LeadSince -ge $Stand.Uebergabe) }
+
 # Eine Zeile des Stands, die Mark (Regex) und Needle (woertlich, ohne Gross-/Kleinschreibung) zugleich enthaelt.
 function Test-SprintEndMark([string]$StandText, [string]$Needle, [string]$Mark) {
     if (-not $Needle) { return $false }
@@ -269,14 +273,14 @@ function Invoke-SprintEnd($D) {
 }
 
 # Billige Fassung fuer den Stop-Hook und die Meldungen: nur Phase sowie Schritt 7 und 8 (kein Docker, kein Netz, keine App-Dateien).
-# $D braucht StandText, ArchStandText, ArchiveTime, Tags, MemoryFiles, MemoryIndex.
+# $D braucht StandText, ArchStandText, ArchiveTime, Tags, MemoryFiles, MemoryIndex; LeadSince, soweit eine Leitung eingetragen ist.
 function Invoke-SprintEndCheap($D) {
     $stand = ConvertFrom-SprintEndStand $D.StandText
     $archived = if ($D.ArchStandText) { ConvertFrom-SprintEndStand $D.ArchStandText } else { $null }
     $phase = Get-SprintEndPhase $stand $D.Tags $archived $D.ArchiveTime
     $post = ($phase.Phase -eq 'uebergabe')
     $results = @((Test-SprintEndArchive $phase), (Test-SprintEndMemory $D.MemoryFiles $D.MemoryIndex $(if ($post) { $D.ArchiveTime } else { $null })))
-    [pscustomobject]@{ Phase = $phase; Stand = $stand; Results = $results }
+    [pscustomobject]@{ Phase = $phase; Stand = $stand; Results = $results; LeadSince = $D.LeadSince }
 }
 # Grund, warum eine Uebergabe-Handlung noch gesperrt ist; '' = frei. Aktion: archiv (Schritt 7), memory (Schritt 8), uebergabe (danach).
 function Get-SprintEndBlock($Report, [string]$Action) {
@@ -300,19 +304,21 @@ function Format-SprintEndReport($Report) {
 }
 
 # Kurzmeldung fuer Lage und Prompt-Einblendung; leer, wenn kein Sprint-Ende ansteht.
-function Get-SprintEndNotice($Stand, [object[]]$Tags, $Archived, $ArchiveTime, [string]$CheckCommand) {
+function Get-SprintEndNotice($Stand, [object[]]$Tags, $Archived, $ArchiveTime, [string]$CheckCommand, $LeadSince) {
     $p = Get-SprintEndPhase $Stand $Tags $Archived $ArchiveTime
     switch ($p.Phase) {
         'faellig' { "Sprint-Ende fällig: $($p.Reason). Prüfung: $CheckCommand" }
         'laeuft' { "Sprint-Ende läuft ($($p.Reason)). Prüfung: $CheckCommand" }
-        'uebergabe' { "Übergabe läuft. Prüfung: $CheckCommand" }
+        'uebergabe' { if (Test-SprintEndNewLead $Stand $LeadSince) { '' } else { "Übergabe läuft. Prüfung: $CheckCommand" } }
         default { '' }
     }
 }
 
-# Stop-Hook: Grund, das Zug-Ende anzuhalten; leer = frei. Schritt 7 oder 8 offen in einer Phase mit Sprint-Ende.
+# Stop-Hook: Grund, das Zug-Ende anzuhalten; leer = frei. Schritt 7 oder 8 offen in einer Phase mit Sprint-Ende; nach dem Archiv nur,
+# bis sich die neue Leitung angemeldet hat. Die Phase selbst bleibt: Pruefung und Sperre der Uebergabe-Handlungen urteilen unveraendert.
 function Get-SprintEndStopReason($Report, [string]$CheckCommand) {
     if ($Report.Phase.Phase -notin @('faellig', 'laeuft', 'uebergabe')) { return '' }
+    if ($Report.Phase.Phase -eq 'uebergabe' -and (Test-SprintEndNewLead $Report.Stand $Report.LeadSince)) { return '' }
     $open = @($Report.Results | Where-Object { -not $_.Ok })
     if (-not ($open | Where-Object { $_.Step -in @(7, 8) })) { return '' }
     $lines = @($open | ForEach-Object { "Schritt $($_.Step) $($_.Title): $($_.Open[0])" })

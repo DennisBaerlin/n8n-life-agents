@@ -84,5 +84,22 @@ Test-Case 'W6e' 'RAISE in Werkzeug-fn ist rot' @{ $fnPath = (New-Fn "RAISE EXCEP
 Test-Case 'W6e' 'RAISE ausserhalb eines Werkzeugs ist gruen' @{ $fnPath = (New-Fn "RAISE EXCEPTION 'guard';") } $false
 Test-Case 'W6e' 'Eigener ERRCODE, Weiterwurf, config_ und NOTICE sind gruen' @{ $fnPath = (New-Fn "RAISE EXCEPTION USING ERRCODE = 'LA001';`nRAISE;`nRAISE EXCEPTION 'config_invalid: x';`nRAISE NOTICE 'a';"); $toolWf = $toolJson } $false
 
+# --- W6f: fn ohne Aufrufer ausserhalb der Tests, und R__fn_ ohne Test --------------------------------------------------------
+$own = (New-Fn 'RETURN NULL;') + "REVOKE ALL ON FUNCTION x.fn_x(jsonb) FROM public;`nGRANT EXECUTE ON FUNCTION x.fn_x(jsonb) TO x_rw;`n"
+$tst = 'tests\db\x\test_fn_x.sql'
+$call = "SELECT x.fn_x('{}');"
+$caller = 'packages\x\workflows\1-agent.x.cron_x.json'
+$callerJson = '{ "name": "c", "nodes": [ { "type": "n8n-nodes-base.postgres", "parameters": { "query": "SELECT x.fn_x($1)" } } ] }'
+Test-Case 'W6f' 'Nur Definition und Test ist rot' @{ $fnPath = $own; $tst = $call } $true 'ohne Aufrufer'
+Test-Case 'W6f' 'Aufruf aus einem Workflow ist gruen' @{ $fnPath = $own; $tst = $call; $caller = $callerJson } $false
+Test-Case 'W6f' 'Nennung nur in einer Sticky-Note ist rot' @{ $fnPath = $own; $tst = $call; $caller = $callerJson.Replace('n8n-nodes-base.postgres', 'n8n-nodes-base.stickyNote') } $true 'ohne Aufrufer'
+Test-Case 'W6f' 'Nur Selbstaufruf und Kommentare sind rot' @{ $fnPath = (New-Fn 'RETURN x.fn_x(p);'); $tst = $call; 'packages\x\build\a.ps1' = "# ruft x.fn_x`n"; 'packages\x\db\x_init.sql' = "-- x.fn_x`n" } $true 'ohne Aufrufer'
+Test-Case 'W6f' 'Aufruf aus Build-Definition ist gruen' @{ $fnPath = $own; $tst = $call; 'packages\x\build\a.ps1' = "`$q = 'SELECT x.fn_x(`$1)'`n" } $false
+Test-Case 'W6f' 'Name im Manifest ist gruen' @{ $fnPath = $own; $tst = $call; 'packages\x\manifest.json' = '{ "readiness_fn": "x.fn_x" }' } $false
+Test-Case 'W6f' 'Register-Seed als Text ist gruen' @{ $fnPath = $own; $tst = $call; 'packages\x\db\x.reg_init.sql' = "INSERT INTO x.reg VALUES ('x.fn_x');" } $false
+Test-Case 'W6f' 'Aufruf aus anderer fn ist gruen' @{ $fnPath = $own; $tst = $call; 'packages\x\db\x_init.sql' = (New-Fn 'RETURN x.fn_x(p);' 'x.fn_init(p jsonb) RETURNS jsonb') + "CREATE TRIGGER t EXECUTE FUNCTION x.fn_init();" } $false
+Test-Case 'W6f' 'R__fn_ ohne Test ist rot' @{ $fnPath = $own; $caller = $callerJson } $true 'in keinem Test'
+Test-Case 'W6f' 'Test nennt die fn nur im Kommentar: rot' @{ $fnPath = $own; $caller = $callerJson; $tst = "-- $call" } $true 'in keinem Test'
+
 if ($fails -eq 0) { Write-Host 'sql_pattern_lint_test: alle Faelle bestanden' }
 exit ([Math]::Min($fails, 255))

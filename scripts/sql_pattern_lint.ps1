@@ -264,6 +264,65 @@ if (Test-Rule 'W6e') {
     }
 }
 
+# --- W6f: toter Code (fn nur noch von Tests gehalten) und ungetestete R__fn_ ----------------------------------------------
+if (Test-Rule 'W6f') {
+    $word = [regex]'[A-Za-z_]\w*'
+    $used = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
+    function Add-Words([string]$Text) { foreach ($m in $word.Matches($Text)) { [void]$used.Add($m.Value) } }
+    # Anlegen, Loeschen, Rechte: nennen die fn, rufen sie aber nicht.
+    function Remove-SqlDdl([string]$Sql) {
+        $s = $Sql -replace '(?i)\b(CREATE(\s+OR\s+REPLACE)?|DROP|ALTER|COMMENT\s+ON)\s+(FUNCTION|PROCEDURE)\s+(IF\s+EXISTS\s+)?[\w.]+', ' '
+        return $s -replace '(?i)\b(GRANT|REVOKE)\b[^;]*;', ' '
+    }
+    foreach ($file in $sqlFiles) {
+        $a = $file.code.ToCharArray()
+        # Ein Selbstaufruf haelt die fn nicht am Leben.
+        foreach ($fn in $file.functions) {
+            foreach ($m in [regex]::Matches($file.code.Substring($fn.start, $fn.end - $fn.start), "(?i)\b$($fn.name)\b")) {
+                for ($i = 0; $i -lt $m.Length; $i++) { $a[$fn.start + $m.Index + $i] = ' ' }
+            }
+        }
+        Add-Words (Remove-SqlDdl ([string]::new($a)))
+    }
+    $scanned = @{}; foreach ($file in $sqlFiles) { $scanned[$file.rel] = $true }
+    foreach ($top in 'packages', 'provisioning', 'scripts') {
+        $dir = Join-Path $Root $top
+        if (-not (Test-Path $dir)) { continue }
+        foreach ($f in Get-ChildItem $dir -Recurse -File) {
+            $rel = Get-Rel $f.FullName
+            # Aufrufer sind weder Tests noch Lints (die nennen fn-Namen nur in Regeln und Meldungen).
+            if ($scanned[$rel] -or $rel -match '^scripts/(dev/|[^/]*_lint\.ps1$)|/node_modules/') { continue }
+            $ext = $f.Extension.ToLowerInvariant()
+            if ($ext -notin '.sql', '.json', '.ps1', '.sh', '.js', '.py', '.tpl' -and -not ($ext -eq '.md' -and $rel -match '/contexts/')) { continue }
+            $text = [System.IO.File]::ReadAllText($f.FullName, $u8)
+            if ($rel -match '^packages/[^/]+/workflows/[^/]+\.json$') {
+                $nodes = @(($text | ConvertFrom-Json).nodes | Where-Object { $_.type -ne 'n8n-nodes-base.stickyNote' })
+                $text = ($nodes | ForEach-Object { $_.parameters } | ConvertTo-Json -Depth 30 -Compress) -replace '\\[nrt]', ' '
+            } elseif ($ext -eq '.sql') { $text = Remove-SqlDdl (($text -replace '(?s)/\*.*?\*/', ' ') -replace '--[^\r\n]*', '') }
+            elseif ($ext -in '.ps1', '.sh', '.py', '.tpl') { $text = $text -replace '(?m)^\s*#.*$', '' }
+            elseif ($ext -eq '.js') { $text = $text -replace '(?m)^\s*//.*$', '' }
+            Add-Words $text
+        }
+    }
+    $tested = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
+    $testDir = Join-Path $Root 'tests'
+    if (Test-Path $testDir) {
+        foreach ($f in Get-ChildItem $testDir -Recurse -File | Where-Object { $_.Extension -in '.sql', '.json' }) {
+            $text = [System.IO.File]::ReadAllText($f.FullName, $u8)
+            if ($f.Extension -eq '.sql') { $text = ($text -replace '(?s)/\*.*?\*/', ' ') -replace '--[^\r\n]*', '' }
+            foreach ($m in [regex]::Matches($text, '\b([A-Za-z_]\w*)\s*\(')) { [void]$tested.Add($m.Groups[1].Value) }
+        }
+    }
+    foreach ($file in $sqlFiles) {
+        foreach ($fn in $file.functions) {
+            if (-not $used.Contains($fn.name)) { Add-Finding 'W6f' $file $fn.start "$($fn.schema).$($fn.name) ist ohne Aufrufer ausserhalb von tests/ -> fn samt Test loeschen oder anschliessen" }
+        }
+        if ($file.name -like 'R__fn_*' -and $file.functions.Count -and -not @($file.functions | Where-Object { $tested.Contains($_.name) }).Count) {
+            Add-Finding 'W6f' $file -1 "wird in keinem Test aufgerufen -> tests/db/$($file.package)/test_$($file.name -replace '^R__', '')"
+        }
+    }
+}
+
 # --- Abschluss -------------------------------------------------------------------------------------------------------
 $total = 0; foreach ($k in $counts.Keys) { $total += $counts[$k] }
 if ($total -eq 0) { Write-Host "sql_pattern_lint: OK ($($sqlFiles.Count) SQL-Dateien)" -ForegroundColor Green }

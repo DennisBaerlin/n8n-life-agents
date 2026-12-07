@@ -146,17 +146,18 @@ BEGIN
   IF t IS DISTINCT FROM 'Das entscheidet Erika.' THEN
     RAISE EXCEPTION 'FAIL ui_texts [fn_ui_text kennt {owner} nicht: %]', t; END IF;
 
-  -- {docs_url}: eine Adresse aus core.config general.docs_base_url; nie ein offener Platzhalter im ganzen Katalog
-  INSERT INTO core.ui_texts (key, lang, text, package) VALUES ('core.test_docs', 'de', 'Mehr: {docs_url}/seite.html#anker', 'core');
+  -- {docs_url}: eine Adresse aus core.config general.docs_base_url; steht neben {owner} im selben Text, werden beide gefuellt
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES
+    ('core.test_docs', 'de', 'Mehr: {docs_url}/seite.html#anker', 'core'),
+    ('core.test_both', 'de', '{owner} liest {docs_url}/seite.html', 'core');
   UPDATE core.config SET value = 'https://docs.example.org/docs' WHERE package = 'core' AND category = 'general' AND key = 'docs_base_url';
   IF NOT FOUND THEN RAISE EXCEPTION 'FAIL ui_texts [Config general.docs_base_url fehlt (Manifest-Seed)]'; END IF;
   r := core.fn_ui_texts('de', ARRAY['core.test_docs']);
   IF r->>'core.test_docs' IS DISTINCT FROM 'Mehr: https://docs.example.org/docs/seite.html#anker' THEN
     RAISE EXCEPTION 'FAIL ui_texts [{docs_url} nicht gefuellt: %]', r; END IF;
-  IF EXISTS (SELECT 1 FROM core.ui_languages l,
-                  LATERAL jsonb_each_text(core.fn_ui_texts(l.code, (SELECT array_agg(DISTINCT u.key) FROM core.ui_texts u))) e
-              WHERE e.value LIKE '%{docs_url}%') THEN
-    RAISE EXCEPTION 'FAIL ui_texts [offener {docs_url} im Katalog]'; END IF;
+  r := core.fn_ui_texts('de', ARRAY['core.test_both']);
+  IF r->>'core.test_both' IS DISTINCT FROM 'Erika liest https://docs.example.org/docs/seite.html' THEN
+    RAISE EXCEPTION 'FAIL ui_texts [{owner} und {docs_url} im selben Text: %]', r; END IF;
   RAISE NOTICE 'PASS ui_texts [Sprachliste, Constraints, Fallback lang->en->Key, Platzhalter, Bundle, {owner}, {docs_url}]';
 END $$;
 

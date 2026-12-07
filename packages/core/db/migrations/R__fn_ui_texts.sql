@@ -16,17 +16,16 @@
 CREATE OR REPLACE FUNCTION core.fn_ui_texts(p_lang text, p_keys text[])
 RETURNS jsonb LANGUAGE sql STABLE AS $$
     WITH cfg AS (SELECT core.fn_config_require('core', 'general', 'docs_base_url') AS docs_url)
-    SELECT COALESCE(jsonb_object_agg(r.key,
-               CASE WHEN strpos(r.text, '{docs_url}') > 0
-                    THEN replace(r.text, '{docs_url}', cfg.docs_url)
-               WHEN strpos(r.text, '{owner}') = 0 THEN r.text
+    SELECT COALESCE(jsonb_object_agg(r.key, replace(
+               CASE WHEN strpos(r.text, '{owner}') = 0 THEN r.text
                     WHEN (SELECT core.fn_owner_first_name()) IS NOT NULL
                         THEN replace(r.text, '{owner}', (SELECT core.fn_owner_first_name()))
                     ELSE COALESCE(
                         (SELECT f.text FROM core.ui_texts f
                           WHERE f.key = r.key || '.fallback' AND f.lang IN (p_lang, 'en')
                           ORDER BY (f.lang = p_lang) DESC LIMIT 1),
-                        r.text) END), '{}'::jsonb)
+                        r.text) END,
+               '{docs_url}', cfg.docs_url)), '{}'::jsonb)
       FROM (SELECT k.key,
                    COALESCE((SELECT t.text FROM core.ui_texts t
                               WHERE t.key = k.key AND t.lang IN (p_lang, 'en')

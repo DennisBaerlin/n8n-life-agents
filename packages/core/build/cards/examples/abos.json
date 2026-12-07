@@ -1,17 +1,17 @@
 { "template": "list", "lang": "de", "data": {
   "title": "Deine Abos und Gebühren",
-  "headline": "714,30 €", "headline_note": "zusammen im Jahr",
+  "headline": "649,10 €", "headline_note": "zusammen im Jahr",
   "groups": [
-    { "label": "Abos", "sum": "zusammen 653,50 € im Jahr", "rows": [
-      { "symbol": "💸", "name": "Turnhalle Ahorn", "detail": "🏦 Girokonto", "value": "23,70 €", "note": "im Monat" },
-      { "symbol": "💸", "name": "Zeitung Beispielblatt", "detail": "🏦 Girokonto", "value": "11,45 €", "note": "im Monat" },
-      { "symbol": "💸", "name": "Filmkiste Linde", "detail": "💳 Kreditkarte", "value": "8,35 €", "note": "im Monat" },
-      { "symbol": "💸", "name": "Liederkiste", "detail": "🏦 Girokonto", "value": "6,85 €", "note": "im Monat" },
-      { "symbol": "💸", "name": "Spielwiese Plus", "detail": "💳 Kreditkarte", "value": "49,30 €", "note": "im Jahr" }
+    { "label": "Abos", "sum": "zusammen 604,50 € im Jahr", "rows": [
+      { "symbol": "💸", "name": "Kletterhalle Birke", "detail": "🏦 Girokonto", "value": "19,90 €", "note": "im Monat" },
+      { "symbol": "💸", "name": "Tageblatt Muster", "detail": "🏦 Girokonto", "value": "13,20 €", "note": "im Monat" },
+      { "symbol": "💸", "name": "Serienhafen", "detail": "💳 Kreditkarte", "value": "9,75 €", "note": "im Monat" },
+      { "symbol": "💸", "name": "Klangdose", "detail": "🏦 Girokonto", "value": "4,40 €", "note": "im Monat" },
+      { "symbol": "💸", "name": "Rätselwelt", "detail": "💳 Kreditkarte", "value": "37,50 €", "note": "im Jahr" }
     ] },
-    { "label": "Gebühren", "sum": "zusammen 60,80 € im Jahr", "rows": [
-      { "symbol": "💸", "name": "Kontoführung", "detail": "🏦 Girokonto", "value": "3,85 €", "note": "im Monat" },
-      { "symbol": "🧾", "name": "Gebühren laut Kontoauszug", "detail": "🐷 Tagesgeld", "value": "14,60 €", "note": "in den letzten 12 Monaten" }
+    { "label": "Gebühren", "sum": "zusammen 44,60 € im Jahr", "rows": [
+      { "symbol": "💸", "name": "Kontoführung", "detail": "🏦 Girokonto", "value": "2,95 €", "note": "im Monat" },
+      { "symbol": "🧾", "name": "Gebühren laut Kontoauszug", "detail": "🐷 Tagesgeld", "value": "9,20 €", "note": "in den letzten 12 Monaten" }
     ] }
   ],
   "stamp": "Stand 07.12.2026" }, "theme": "light" }

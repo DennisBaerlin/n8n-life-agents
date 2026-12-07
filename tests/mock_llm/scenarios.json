@@ -2376,6 +2376,6 @@
   ,{"_comment": "tc191 Bestand nach Ja: Bargeld-Konto anlegen.", "match": "60 Euro Bargeld im Portemonnaie", "calls": [{"tool": "tool_create_account", "args": {"name": "Bargeld", "account_type": "wallet", "opening_balance": "60"}}], "final": "Das Bargeld-Konto wurde nicht angelegt."}
   ,{"_comment": "tc192 Abhebung mit Bargeld-Konto.", "match": "100 Euro vom Lindenbank Giro abgehoben", "calls": [{"tool": "tool_book_transfer", "args": {"from_account_name": "Lindenbank Giro", "to_account_name": "Bargeld", "amount": 100}}], "final": "Der Uebertrag wurde nicht bestaetigt."}
   ,{"_comment": "tc193 Onboarding Konten ohne Bargeld-Vorschlag.", "match": "Lass uns mit den Konten weitermachen", "calls": [], "final": "Schick mir am einfachsten den letzten Kontoauszug als PDF von jedem Bankkonto."},
-  {"_comment": "tc200 Liste Abos und Gebuehren.", "match": "Welche Abos habe ich eigentlich alle?", "calls": [{"tool": "tool_show_list", "args": {"list": "subscriptions"}}], "final": "NO_REPLY"},
+  {"_comment": "tc204 Liste Abos und Gebuehren.", "match": "Welche Abos habe ich eigentlich alle?", "calls": [{"tool": "tool_show_list", "args": {"list": "subscriptions"}}], "final": "NO_REPLY"},
   {"_comment": "ADVISOR ac43 Bewusst so: Grund-Satz -> tool_sync_plan mit accepted.", "match": "bekommt bewusst keine Instandhaltungsruecklage", "calls": [{"tool": "tool_sync_plan", "args": {"reminders": "[]", "accepted": "[{\"metric_key\":\"maintenance_reserve_missing:0\",\"note\":\"dort hat ein anderer das Nutzungsrecht\"}]"}}], "final": "Erledigt."}
 ]

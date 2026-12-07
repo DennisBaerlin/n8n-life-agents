@@ -1,11 +1,11 @@
 { "template": "list", "lang": "de", "data": {
   "title": "Deine Abos",
-  "headline": "281,40 €", "headline_note": "zusammen im Jahr",
+  "headline": "300,60 €", "headline_note": "zusammen im Jahr",
   "groups": [
     { "rows": [
-      { "symbol": "💸", "name": "Zeitung Beispielblatt", "detail": "🏦 Girokonto", "value": "11,45 €", "note": "im Monat" },
-      { "symbol": "💸", "name": "Filmkiste Linde", "detail": "🏦 Girokonto", "value": "8,35 €", "note": "im Monat" },
-      { "symbol": "💸", "name": "Wolkenfach", "detail": "🏦 Girokonto", "value": "3,65 €", "note": "im Monat" }
+      { "symbol": "💸", "name": "Tageblatt Muster", "detail": "🏦 Girokonto", "value": "13,20 €", "note": "im Monat" },
+      { "symbol": "💸", "name": "Serienhafen", "detail": "🏦 Girokonto", "value": "9,75 €", "note": "im Monat" },
+      { "symbol": "💸", "name": "Datenfach", "detail": "🏦 Girokonto", "value": "2,10 €", "note": "im Monat" }
     ] }
   ],
   "stamp": "Stand 07.12.2026" }, "theme": "light" }

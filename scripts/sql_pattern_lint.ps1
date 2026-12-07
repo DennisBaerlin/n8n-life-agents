@@ -147,6 +147,22 @@ if (Test-Rule 'W6a') {
     }
 }
 
+# --- W6b: eine Adresse fuer die Chat-ID-Pruefung (Laengen und Vorzeichen driften sonst, ::bigint wirft) ----------------
+if (Test-Rule 'W6b') {
+    foreach ($file in $sqlFiles) {
+        foreach ($m in [regex]::Matches($file.mask, '!?~\*?(?=\s*'')')) {
+            if ($m.Value -notmatch '^!?~') { continue }
+            $lit = [regex]::Match($file.code.Substring($m.Index + $m.Length), "^\s*'((?:[^']|'')*)'")
+            if ($lit.Groups[1].Value -notmatch '\[0-9\]|\\d') { continue }
+            $fn = Get-FunctionAt $file $m.Index
+            if ($fn -and $fn.name -in 'fn_chat_id_numeric', 'fn_chat_id_ok') { continue }
+            $operand = Get-LeftOperand $file ([Math]::Max(0, $m.Index - 200)) $m.Index
+            if ($operand -notmatch '(?i)chat') { continue }
+            Add-Finding 'W6b' $file $m.Index "Chat-ID von Hand geprueft ($operand) -> core.fn_chat_id_numeric"
+        }
+    }
+}
+
 # --- Abschluss -------------------------------------------------------------------------------------------------------
 $total = 0; foreach ($k in $counts.Keys) { $total += $counts[$k] }
 if ($total -eq 0) { Write-Host "sql_pattern_lint: OK ($($sqlFiles.Count) SQL-Dateien)" -ForegroundColor Green }

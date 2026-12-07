@@ -40,5 +40,14 @@ Test-Body 'W6a' 'Variabler Schluessel ohne NULL-Pruefung ist rot' "IF lower(p->>
 Test-Body 'W6a' 'Spalte im WHERE ist gruen' "IF EXISTS (SELECT 1 FROM x.t t WHERE t.status NOT IN ('done')) THEN NULL; END IF;" $false
 Test-Body 'W6a' 'Kommentar und Text sind gruen' "-- IF v_x NOT IN ('a') THEN`nRAISE NOTICE 'IF v_x NOT IN (1)';" $false
 
+# --- W6b: chat_id von Hand geprueft --------------------------------------------------------------------------------------
+Test-Body 'W6b' 'Eigene Regex auf p_chat_id ist rot' "IF p_chat_id !~ '^[0-9]+`$' THEN RETURN NULL; END IF;" $true "[W6b] ${fnRel}:4"
+Test-Body 'W6b' 'Eigene Regex auf p->>chat_id ist rot' "IF COALESCE(p->>'chat_id', '') ~ '^-?[0-9]{1,18}`$' THEN NULL; END IF;" $true
+Test-Body 'W6b' 'Eigene Regex auf v_chat mit \d ist rot' "IF v_chat ~ '^\d+`$' THEN NULL; END IF;" $true
+Test-Body 'W6b' 'fn_chat_id_numeric ist gruen' "IF core.fn_chat_id_numeric(p->>'chat_id') THEN NULL; END IF;" $false
+Test-Body 'W6b' 'Ziffern-Regex auf anderem Wert ist gruen' "IF p->>'candidate_id' ~ '^[0-9]+`$' THEN NULL; END IF;" $false
+Test-Body 'W6b' 'Nicht-Ziffern-Regex auf chat ist gruen' "IF v_chat ~ '^test_' THEN NULL; END IF;" $false
+Test-Case 'W6b' 'Der Baustein selbst ist gruen' @{ $fnPath = (New-Fn "RETURN p_chat_id ~ '^[0-9]{1,18}`$';" 'core.fn_chat_id_numeric(p_chat_id text) RETURNS boolean') } $false
+
 if ($fails -eq 0) { Write-Host 'sql_pattern_lint_test: alle Faelle bestanden' }
 exit ([Math]::Min($fails, 255))

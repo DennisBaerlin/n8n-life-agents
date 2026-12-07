@@ -3,7 +3,7 @@
 # Test von scripts/lib/doc_lint_gotcha.ps1 (Quelle und Version je Gotcha): je Fall ein Wegwerf-Baum mit Ortsliste, Pins und
 # einer Regel-Datei. Rot: Punkt ohne Marker, falsche oder fehlende Version, Version ohne Pin, unbekannte Software, tote Quelle,
 # fehlender Abschnitt, Pin erhoeht ohne Marker. Gruen: Marker vollstaendig, auch nach Pin-Bump mit nachgezogenen Markern.
-# n8n/PostgreSQL/Node.js: die Versions-Gleichheit prueft doc_lint 11b (version_pins.ps1), hier am n8n-Pin mitgetestet.
+# n8n, PostgreSQL und Node.js: die Versions-Gleichheit prueft doc_lint 11b (version_pins.ps1), hier am n8n-Pin mitgetestet.
 # Aufruf: .\scripts\dev\doc_lint_gotcha_test.ps1     Exit-Code = Anzahl roter Faelle. Kein Docker, kein Netz.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8

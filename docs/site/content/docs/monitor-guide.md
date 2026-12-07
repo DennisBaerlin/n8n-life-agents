@@ -17,7 +17,7 @@ Beim Anlegen fragt der Monitor genau nach: welche Größe genau (Einheit, Währu
 
 Bei einer **Erinnerung ohne Tag oder Start** („erinnere mich jeden Monat daran, die Sparrate zu prüfen“) fragt der Monitor nicht nach, sondern macht selbst einen Vorschlag. Er schaut, ob in deinen Einträgen ein passender Tag steht (zum Beispiel der Tag, an dem dein Gehalt eingeht), und legt dir die Erinnerung mit der Zeile „Warum dieser Vorschlag“ zur Bestätigung vor. Findet er nichts Passendes, sagt er das und nimmt einen neutralen Start, etwa den Monatsanfang. Mit „Anlegen“ speicherst du. Passt etwas nicht, tippst du auf „Anpassen“ und schreibst ihm, was anders sein soll.
 
-Ein Rhythmus in ganzen Monaten behält seinen Starttag. Liegt er auf dem 29., 30. oder 31., nimmt der Monitor in kürzeren Monaten den letzten Tag des Monats und kehrt danach zum Starttag zurück. Beispiel: Start am 31. Januar, dann 28. Februar, dann wieder 31. März.
+Soll der Monitor jeden Monat (oder alle paar Monate) prüfen oder erinnern, bleibt er beim Tag des ersten Termins. Liegt dieser auf dem 29., 30. oder 31., nimmt der Monitor in kürzeren Monaten den letzten Tag des Monats und kehrt danach zum ursprünglichen Tag zurück. Beispiel: Start am 31. Januar, dann 28. Februar, dann wieder 31. März.
 
 Der Monitor gibt dir bewusst **keine Einschätzung**, was du mit einer Meldung tun sollst — dafür ist der [Finanzberater](finanzberater.html) da. Ein ausgelöster Trigger (außer der „wiederkehrenden Info") bleibt danach inaktiv, bis du ihn bewusst wieder scharf stellst; du kannst ihn jederzeit pausieren, ändern lassen oder ganz löschen.
 

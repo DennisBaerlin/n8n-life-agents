@@ -177,6 +177,7 @@ Max: Sag mir Bescheid, wenn der Ölpreis unter 60 Euro
 
 Bot: Verstanden: Ölpreis in Euro pro Barrel, Alarm bei
      Unterschreiten von 60,00 €, Prüfung einmal täglich.
+     Aktueller Testwert: 64,00 €.
      (Bild) Neue Überwachung anlegen
      • Label: Ölpreis-Alarm
      • Bedingung: unter 60,00 €

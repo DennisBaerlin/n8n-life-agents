@@ -1543,7 +1543,7 @@
   "finance.price_up.btn_wrong_done": "금액 그대로 둠",
   "finance.price_up.append_taken": "✓ 금액 바꿈: 이제 {name}을(를) {per} {new}(으)로 계산할게요. 업체 쪽은 바뀌지 않아요.",
   "finance.price_up.append_already": "저장된 금액이 이미 맞았어요: {name}은(는) {per} {new}(으)로 저장되어 있어요. 하실 일은 없어요.",
-  "finance.price_up.append_wrong": "금액 그대로 둠. 이 인상에 대해서는 다시 묻지 않을게요. 결제가 잘못된 것 같으면 {name} 업체에 문의해 보세요.",
+  "finance.price_up.append_wrong": "{name}의 저장된 금액은 그대로 두고 계속 그 금액으로 계산할게요. 이 인상에 대해서는 다시 묻지 않을게요. 결제가 잘못된 것 같으면 {name} 업체에 문의해 보세요.",
   "finance.price_up.owner_notice_taken": "{member} 님이 {name}의 제가 저장한 금액을 {per} {new}(으)로 바꿨어요. 하실 일은 없고, 업체 쪽은 바뀌지 않아요.",
   "finance.price_up.owner_notice_taken_anon": "가족 중 한 분이 {name}의 제가 저장한 금액을 {per} {new}(으)로 바꿨어요. 하실 일은 없고, 업체 쪽은 바뀌지 않아요.",
   "finance.advisor.savings_funding": "{account}의 돈은 적립식 투자와 자동이체에 {date}까지만 충분해요. 그 이후에는 매달 약 {gap}이(가) 부족해요.",

@@ -1587,6 +1587,7 @@
   "core.toast.prompt_card_open": "Please decide the open card first.",
   "core.toast.prompt_save_failed": "That did not work. I will take another look.",
   "core.prompt.note_ask": "What should be different?",
+  "core.prompt.show_text_done": "Shown as text at the bottom of the chat. You can answer there.",
   "core.prompt.note_placeholder": "Just write what you would like to change",
   "core.prompt.button.note": "✏️ Add a note",
   "core.prompt.button.note_done": "✏️ Note requested",

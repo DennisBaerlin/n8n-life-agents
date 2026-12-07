@@ -92,6 +92,8 @@ DECLARE
     v_done   text[] := ARRAY[]::text[];
     v_out    jsonb  := '[]'::jsonb;
     it       jsonb;
+    -- Owner ueber das Paket-Fenster (agent.fn_owner_person_id ist fuer finance_rw gesperrt)
+    v_owner  text   := (SELECT hp.person_id FROM core.fn_household_persons() hp WHERE hp.role = 'owner' LIMIT 1);
     v_pid    text;
     v_chat   text;
     v_card   jsonb;
@@ -116,7 +118,7 @@ BEGIN
                SET ask_count = finance.price_up_notices.ask_count + 1, asked_at = now(), person_id = excluded.person_id
             RETURNING id INTO v_nid;
             -- Fusszeile nur fuer Mitglieder: der Owner hat den Abschalt-Knopf, ein Mitglied pausiert nur in /reminders
-            v_card := finance.fn_price_up_card(it, CASE WHEN v_pid = agent.fn_owner_person_id() THEN NULL ELSE v_footer END);
+            v_card := finance.fn_price_up_card(it, CASE WHEN v_pid = v_owner THEN NULL ELSE v_footer END);
             v_q := core.fn_queue_package_prompt(jsonb_build_object('kind', 'price_up', 'chat_id', v_chat,
                        'agent', 'agent.finance', 'card', v_card->'card', 'options', v_card->'options',
                        'payload', jsonb_build_object('notice_id', v_nid, 'item', it,

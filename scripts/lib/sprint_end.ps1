@@ -7,8 +7,8 @@
 #
 # Marker im Stand (Vorlage /leitung §5): "Sprint: S7", "Sprint-Start: <yyyy-MM-dd HH:mm>", "Sprint-Ende: <..>" (die Leitung beginnt die
 # Checkliste), "Sprint läuft weiter: vX.Y.Z -- Owner: <Wortlaut>" (Hotfix-Tag mitten im Sprint), im frischen Stand "Vorgänger: <Stand>,
-# <Tagebuch>" und "Übergabe: <..>" (Schritt 7 getan). Ausnahmen je Zeile im Stand: "bleibt: <Grund>" (Session, Worktree, Zweig),
-# "Owner klärt: <Zweig>".
+# <Tagebuch>" und "Übergabe: <..>" (Schritt 7 getan), "Leitung <Sprint>: <local_ID>" (nach der Uebergabe liest Schritt 6 sie aus dem
+# archivierten Stand). Ausnahmen je Zeile im Stand: "bleibt: <Grund>" (Session, Worktree, Zweig), "Owner klärt: <Zweig>".
 
 $script:SprintEndTitles = @('', 'Live-Update und Nachschau', 'Sessions', 'Worktrees', 'Zweige', 'Container und Docker', 'Prozess-Session', 'Archiv', 'Übergabe-Memory')
 $script:SprintEndBell = [char]::ConvertFromUtf32(0x1F514)
@@ -202,7 +202,14 @@ function Get-SprintEndProcessId([string]$JournalText, [string]$Sprint) {
     return $id
 }
 
-function Test-SprintEndProcess([string]$JournalText, [string]$Sprint, $Start, [object[]]$Sessions, [string]$LeadId, [string]$SelfId, [string[]]$FinishedIds) {
+# Die Leitung, die ein Stand nennt: erste Zeile "Leitung[ <Sprint>]: `local_...`" (Vorlage docs/reference/sessions.md *Stand-Datei*).
+function Get-SprintEndStandLead([string]$StandText) {
+    $m = [regex]::Match($StandText, '(?m)^Leitung(?:[ \t]+[^:\s]+)?:[ \t]*`?(?<id>local_[0-9A-Za-z-]+)')
+    if ($m.Success) { return $m.Groups['id'].Value }
+    return $null
+}
+
+function Test-SprintEndProcess([string]$JournalText, [string]$Sprint, $Start, [object[]]$Sessions, [string]$LeadId, [string]$SelfId, [string[]]$FinishedIds, [string]$NotLeadHint) {
     $id = Get-SprintEndProcessId $JournalText $Sprint
     if (-not $id) { return (New-SprintEndResult 6 @("im Tagebuch fehlt 'Erledigt: Prozess-Session $Sprint <local_ID>'")) }
     $open = @()
@@ -210,7 +217,7 @@ function Test-SprintEndProcess([string]$JournalText, [string]$Sprint, $Start, [o
     if ($id -eq $SelfId) { $open += "$id ist die eigene Session, nicht die Prozess-Session" }
     elseif (-not $s) { $open += "$id ist keine bekannte Session" }
     else {
-        if ($s.SpawnedFrom -ne $LeadId) { $open += "$id wurde nicht von der Leitung gestartet" }
+        if ($s.SpawnedFrom -ne $LeadId) { $open += "$id wurde nicht von der Leitung gestartet$NotLeadHint" }
         if ($Start -and $s.Created -le $Start) { $open += "$id wurde vor dem Sprint-Start gestartet" }
         if (-not ($s.Archived -or $FinishedIds -contains $id)) { $open += "$id läuft noch (nicht beendet oder archiviert)" }
     }
@@ -266,7 +273,15 @@ function Invoke-SprintEnd($D) {
     $procBranch = if ($proc) { $proc.Branch } else { $null }
     $results += Test-SprintEndBranches $D.Local $D.Remote $procBranch ([bool]$D.ProcessUnmerged) $exceptions $D.Excused
     $results += Test-SprintEndDocker $D.Docker ([int]$D.BefundErledigt) $D.Excused
-    $results += Test-SprintEndProcess $evJournal $evSprint $evStart $sessions $D.LeadId $D.SelfId $D.FinishedIds
+    # Nach der Uebergabe nennt die Leitungs-Datei schon die neue Leitung; die Prozess-Session des archivierten Sprints hat dessen Leitung
+    # gestartet, sie steht im archivierten Stand. Fehlt die Zeile dort, bleibt es beim Vergleich mit der Leitungs-Datei.
+    $procLead = $D.LeadId; $hint = ''
+    if ($post) {
+        $archLead = Get-SprintEndStandLead $D.ArchStandText
+        if ($archLead) { $procLead = $archLead; $hint = " des archivierten Sprints ($archLead)" }
+        else { $hint = ' (der archivierte Stand hat keine Zeile "Leitung: <local_ID>")' }
+    }
+    $results += Test-SprintEndProcess $evJournal $evSprint $evStart $sessions $procLead $D.SelfId $D.FinishedIds $hint
     $results += Test-SprintEndArchive $phase
     $results += Test-SprintEndMemory $D.MemoryFiles $D.MemoryIndex $(if ($post) { $D.ArchiveTime } else { $null })
     [pscustomobject]@{ Phase = $phase; Stand = $stand; Results = $results }

@@ -242,6 +242,29 @@ $utc = [System.Globalization.DateTimeStyles]::RoundtripKind
 Assert 'ScheduleWakeup vor Ablauf: lebt' ((Live @($wake) ([datetime]::Parse('2026-11-30T10:05:00Z', [cultureinfo]::InvariantCulture, $utc))).Count -eq 1)
 Assert 'ScheduleWakeup nach Ablauf: erledigt' ((Live @($wake) ([datetime]::Parse('2026-11-30T10:20:00Z', [cultureinfo]::InvariantCulture, $utc))).Count -eq 0)
 
+Write-Host '(4a) Ende laut Ausgabedatei der Aufgabe (die App schreibt die Meldung verspaetet ins Protokoll)'
+$taskDir = Join-Path ([System.IO.Path]::GetTempPath()) ('ag_tasks_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force $taskDir | Out-Null
+try {
+    $head = "Wache: hoechstens 12 min auf eigener Uhr`n"
+    function OutFile([string]$Name, [string]$Text) { $p = Join-Path $taskDir $Name; [System.IO.File]::WriteAllText($p, $Text, [System.Text.UTF8Encoding]::new($false)); return $p }
+    function ResOut([string]$TaskId, [string]$Path) { return ToolRes 'toolu_a' "Command running in background with ID: $TaskId. Output is being written to: $Path" @{ backgroundTaskId = $TaskId; backgroundOutputPath = $Path } }
+    function LiveOut([string]$TaskId, [string]$Path) { return (Live @($bgPs, (ResOut $TaskId $Path))).Count }
+    Assert 'Ende "[exited with code 0]" ohne Meldung im Protokoll: erledigt' ((LiveOut 'bx1' (OutFile 'bx1.output' "$head`n[exited with code 0]`n")) -eq 0)
+    Assert 'Ende "[exited with code 3]" (Frist erreicht): erledigt' ((LiveOut 'bx2' (OutFile 'bx2.output' "$head`n[exited with code 3]")) -eq 0)
+    Assert 'Ende "[killed]" (TaskStop): erledigt' ((LiveOut 'bx3' (OutFile 'bx3.output' "$head`n[killed]`n")) -eq 0)
+    Assert 'Ausgabe ohne Ende-Zeile: lebt' ((LiveOut 'bx4' (OutFile 'bx4.output' $head)) -eq 1)
+    Assert 'Ende-Zeile mitten in der Ausgabe, danach mehr: lebt' ((LiveOut 'bx5' (OutFile 'bx5.output' "[exited with code 0]`nlaeuft weiter`n")) -eq 1)
+    Assert 'Ende-Zeile nicht am Zeilenanfang: lebt' ((LiveOut 'bx6' (OutFile 'bx6.output' "text [killed]")) -eq 1)
+    Assert 'Datei fehlt: lebt' ((LiveOut 'bx7' (Join-Path $taskDir 'bx7.output')) -eq 1)
+    Assert 'Datei einer anderen Aufgabe (Name passt nicht zur ID): lebt' ((LiveOut 'bx8' (OutFile 'bz8.output' "[killed]")) -eq 1)
+    $old = OutFile 'bx9.output' "[exited with code 0]"
+    (Get-Item $old).LastWriteTimeUtc = (Get-Date).ToUniversalTime().AddMinutes(-30)
+    Assert 'Datei aelter als der Start (Rest eines frueheren Laufs): lebt' ((LiveOut 'bx9' $old) -eq 1)
+    $ended = Live @($bgPs, (ResOut 'bx1' (Join-Path $taskDir 'bx1.output')))
+    Assert 'beendete Wache laut Ausgabedatei: "ich warte" wird angehalten' (@(Test-AnswerRules 'Ich warte auf den Lauf.' @(@{ Name = 'PushNotification'; Action = '' }) $ended { $false }).Count -eq 1)
+} finally { Remove-Item $taskDir -Recurse -Force -ErrorAction SilentlyContinue }
+
 Write-Host '(4b) Wache aus frueherem Zug'
 $u1 = J @{ type = 'user'; message = @{ role = 'user'; content = 'warte auf den Lauf' } }
 $u2 = J @{ type = 'user'; message = @{ role = 'user'; content = 'und?' } }

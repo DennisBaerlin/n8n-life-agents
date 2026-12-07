@@ -196,11 +196,15 @@ Den alten Schlüssel kannst du bei Anthropic danach löschen.
 
 ## Sprachnachrichten einrichten {#sprachnachrichten}
 
-Damit dein Assistent Sprachnachrichten versteht, braucht er einen Google-Schlüssel im bezahlten Tarif (siehe [Bevor du startest](#bevor-du-startest)). So trägst du ihn nach:
+Damit dein Assistent Sprachnachrichten versteht, braucht er einen Schlüssel von Google, und zwar im bezahlten Tarif, nicht in der kostenlosen Stufe. Nur dann nutzt Google deine Daten nicht zum Training. So richtest du das ein:
 
-1. Gib im Textfenster `lifeagents reconfigure core` ein (so geht das: [So gibst du einen Befehl ein](#befehle)).
-2. Wähle mit den Pfeiltasten **Angaben ändern …** und drücke **Enter**. Wähle dann **Google-API-Schlüssel** und füge den Schlüssel ein.
-3. Wähle **Fertig — speichern und anwenden**. Nach einigen Minuten kannst du wieder eine Sprachnachricht schicken.
+1. Öffne `aistudio.google.com` und melde dich mit deinem Google-Konto an. Tippe auf **Get API key**, dann auf **Create API key** (das heißt „Schlüssel erstellen“) und kopiere den Schlüssel.
+2. Schalte bei Google für dieses Projekt die Abrechnung ein (das ist der bezahlte Tarif).
+3. Gib im Textfenster `lifeagents reconfigure core` ein (so geht das: [So gibst du einen Befehl ein](#befehle)).
+4. Wähle mit den Pfeiltasten **Angaben ändern …** und drücke **Enter**. Wähle dann **Google-API-Schlüssel** und füge den Schlüssel ein.
+5. Wähle **Fertig — speichern und anwenden**. Nach einigen Minuten versteht dein Assistent Sprachnachrichten. Schick die letzte noch einmal.
+
+Klappt es trotz eingetragenem Schlüssel nicht, prüfe bei Google den bezahlten Tarif und trag den Schlüssel mit denselben Schritten neu ein.
 
 ## Etwas stimmt nicht?
 

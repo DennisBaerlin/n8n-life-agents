@@ -88,7 +88,8 @@ function Build-AgentSubDispatchAgent {
         type = 'n8n-nodes-base.httpRequest'; typeVersion = 4.2; position = @(0, 100)
         id = (New-Id); name = 'Run in kern'; onError = 'continueRegularOutput'
     }
-    $kernUp = Build-If 'Kern answered?' @(220, 100) "={{ !JSON.stringify(`$json.error || '').includes('ECONNREFUSED') }}" 'true' 'equals' 'boolean'
+    # Abgelehnte Verbindung: n8n liefert den rohen Fehler als Objekt (code ECONNREFUSED), manche Fassungen nur den Klartext.
+    $kernUp = Build-If 'Kern answered?' @(220, 100) "={{ !/ECONNREFUSED|refused the connection/i.test(JSON.stringify(`$json.error || '')) }}" 'true' 'equals' 'boolean'
     $kernResult = [ordered]@{
         parameters = [ordered]@{
             mode = 'runOnceForEachItem'

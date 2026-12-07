@@ -349,7 +349,7 @@
           "conditions": [
             {
               "id": "27bcc7eb-788d-5d4b-89a5-9b52468da45e",
-              "leftValue": "={{ !JSON.stringify($json.error || '').includes('ECONNREFUSED') }}",
+              "leftValue": "={{ !/ECONNREFUSED|refused the connection/i.test(JSON.stringify($json.error || '')) }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",

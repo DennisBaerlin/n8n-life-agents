@@ -32,18 +32,10 @@ function Build-DeleteRealEstate {
         (New-HitlNote -Key 'finance.note.delete_re_hard')   # Karte nur nach bestandenem Probelauf (keine Kredite, keine Rücklage): fester Hinweis, kein eigener Zähler
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1540, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    # Der Write prueft erneut, falls sich seit dem Probelauf etwas geaendert hat.
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1320, 0) -RejectName 'Delete rejected' -RejectPos @(2200, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1760, 240) 'the delete_real_estate action'
-
-    # Der Write prueft erneut, falls sich seit dem Probelauf etwas geaendert hat.
-    $ifWriteOk = Build-If 'Write ok?' @(1980, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Delete rejected' @(2200, 240) `
-        "={{ `$('Delete property (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2200, 0) @(
         ,@('ok','true','boolean')
@@ -59,8 +51,8 @@ function Build-DeleteRealEstate {
         'Löschen nur ohne Kredite und Rücklage' `
         'fn zählt verknüpfte Kredite (finance.loans.real_estate_id) und Instandhaltungsrücklagen (savings_goals.real_estate_id, jeder Status). Eins davon > 0: {ok:false, reason, loan_count bzw. reserve_count} OHNE Write -> Delete rejected. Sonst DELETE finance.real_estate; action=deleted. Nicht gefunden/mehrdeutig: {ok:false, code}. Kein Soft-Close: der Status sold entsteht nur mit der Verkaufsbuchung (tool_sell_real_estate).' 240 500
 
-    $nodes = @($trig, $readRe, $found.If, $found.Err) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled,
-               $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig, $readRe, $found.If, $found.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
+               $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
 
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Read Property' ) ) }

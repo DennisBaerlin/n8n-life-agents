@@ -13,9 +13,8 @@ function Build-EstateSetProviderContract {
     $resolve = Build-Pg 'Resolve Contract' @(220, 0) `
         "=SELECT id, hit_count, candidates FROM estate.fn_resolve_provider_contract((`$1::jsonb)->>'provider', NULLIF((`$1::jsonb)->>'category',''));" `
         ([ordered]@{ provider = '$(''Start'').item.json.provider'; category = '$(''Start'').item.json.category' })
-    $ifBad = Build-If 'Contract unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-    $errBad = Build-ToolError 'Contract ambiguous' @(660, 200) `
-        "=The contract '{{ `$('Start').item.json.provider }}' resolves to {{ `$('Resolve Contract').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Contract').item.json.candidates) }}. Ask the user which one (add the category), or check the name."
+    $rg = New-ResolveGate -Entity 'Contract' -ResolveName 'Resolve Contract' -Label 'The contract' -Field 'provider' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which one (add the category), or check the name.'
 
     # Nur genannte Felder erscheinen (-If); der Hinweis "unveraendert" steht als Note darunter.
     $S = "`$('Start').item.json"
@@ -45,12 +44,8 @@ function Build-EstateSetProviderContract {
         (New-HitlLine 'estate.label.notes'        "$S.notes" -If "$S.notes")
         (New-HitlNote -Key 'core.note.unchanged_fields')
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Set rejected' -RejectPos @(2420, 200)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the set_provider_contract action'
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Set rejected' @(2420, 200) "={{ `$('Set contract (atomic)').item.json.reason }}"
     $ret = Build-Return @(2420, 0) @(
         ,@('ok','true','boolean')
         ,@('provider_contract_id', "={{ `$('Set contract (atomic)').item.json.provider_contract_id }}", 'number')
@@ -61,8 +56,8 @@ function Build-EstateSetProviderContract {
     $stickyFn = Build-Sticky 'set_ (partiell) + adults_only' @(1980, -260) `
         'estate.fn_set_provider_contract (partielles UPDATE)' `
         'Resolve (Anbieter + optional Kategorie) -> Contract unique? (0/>1 -> Rückfrage) VOR dem Gate. estate.fn_set_provider_contract updated partiell (COALESCE; nicht gesendet = unverändert); adults_only-DB-Backstop; not-found = RAISE (Backstop). updated_at pflegt der Touch-Trigger.' 240 500
-    $nodes = @($trig, $resolve, $ifBad, $errBad) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
-               $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig, $resolve, $rg.If, $rg.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved,
+               $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Resolve Contract' ) ) }
         'Resolve Contract'       = @{ main = @( ,@( E 'Contract unique?' ) ) }

@@ -53,17 +53,9 @@ function Build-BookRecurringOccurrence {
         (New-HitlNote -Key 'finance.note.deviation_planned' -If "($D.variance > 5)")
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(2200, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1980, 0) -RejectName 'Booking rejected' -RejectPos @(2860, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(2420, 240) 'the book_recurring_occurrence action'
-
-    $ifWriteOk = Build-If 'Write ok?' @(2640, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Booking rejected' @(2860, 240) `
-        "={{ `$('Book occurrence (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2860, 0) @(
         ,@('ok', 'true', 'boolean')
@@ -84,8 +76,8 @@ function Build-BookRecurringOccurrence {
         'fn-Rückgabe {ok:false, reason}' `
         'amount<=0, bereits gebucht oder vor dem letzten Saldo-Abgleich -> {ok:false, reason} (kein RAISE, kein Owner-Alert) -> Build-ToolError -> freundliche Rückfrage. Normalerweise fängt schon der Probelauf das vor der Karte ab.' 220 420
 
-    $nodes = @($trig, $resRp, $ifRp, $errRp, $findOcc, $ifOcc, $errOcc) + $wg.Nodes + @($summary, $reqApproval,
-               $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv, $stickyOk)
+    $nodes = @($trig, $resRp, $ifRp, $errRp, $findOcc, $ifOcc, $errOcc) + $wg.Nodes + @($summary, $at.Request,
+               $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyOv, $stickyOk)
 
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Resolve Payment' ) ) }

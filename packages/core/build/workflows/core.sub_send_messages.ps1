@@ -24,11 +24,7 @@ return list.filter((m) => m && String(m.chat_id || '').match(/^-?[0-9]{1,18}$/) 
   return { json: { chat_id: String(m.chat_id), html: esc(String(m.text).trim()), shape: shape || '0', buttons } };
 });
 '@
-    $split = [ordered]@{
-        parameters = [ordered]@{ jsCode = $splitJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-660, 0)
-        id = (New-Id); name = 'Split messages'
-    }
+    $split = New-CodeNode 'Split messages' @(-660, 0) $splitJs
     $shape = Build-Switch 'Buttons' @(-440, 0) @(
         @{ Left = "={{ `$json.shape === '1' }}"; Type = 'boolean'; Op = 'equals'; Right = 'true'; OutputKey = 's1' }
         @{ Left = "={{ `$json.shape === '2' }}"; Type = 'boolean'; Op = 'equals'; Right = 'true'; OutputKey = 's2' }

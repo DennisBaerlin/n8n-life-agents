@@ -42,14 +42,7 @@ const mkPrompt = (lane) => {
 };
 return [{ json: { ok: true, prompt_a: mkPrompt(laneA), prompt_b: mkPrompt(laneB), personas_a: laneA, personas_b: laneB } }];
 '@
-    $prep = [ordered]@{
-        parameters = [ordered]@{ jsCode = $jsPrep }
-        type = 'n8n-nodes-base.code'
-        typeVersion = 2
-        position = @(220, 0)
-        id = (New-Id)
-        name = 'Prepare lanes'
-    }
+    $prep = New-CodeNode 'Prepare lanes' @(220, 0) $jsPrep
 
     $ifValid = Build-If 'Input ok?' @(440, 0) '={{ $json.ok }}' 'true' 'equals' 'boolean'
 
@@ -138,14 +131,7 @@ const source = MODEL_A !== MODEL_B ? 'two different models' : 'the same model in
 return [{ json: { ok: true, opinions: out, note: 'Independent opinions from ' + source + '. Synthesize yourself and surface disagreements explicitly - do not average them away.' } }];
 '@
     $jsAssemble = $jsAssemble.Replace('MODEL_ID_MAP', (Get-ModelIdMapJs))
-    $assemble = [ordered]@{
-        parameters = [ordered]@{ jsCode = $jsAssemble }
-        type = 'n8n-nodes-base.code'
-        typeVersion = 2
-        position = @(1320, 0)
-        id = (New-Id)
-        name = 'Assemble panel'
-    }
+    $assemble = New-CodeNode 'Assemble panel' @(1320, 0) $jsAssemble
 
     $sticky = Build-Sticky 'Doc Expert Panel' @(120, -420) `
         'Cross-Agent Experten-Panel (2 Modell-Stufen)' `

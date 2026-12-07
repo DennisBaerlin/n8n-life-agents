@@ -25,10 +25,7 @@ function Build-PaperlessSearchDocuments {
 const e = pErr($('Search').first().json) || { ok: false, error: 'paperless_error', hint: 'Unexpected search answer from Paperless. Do not retry; tell the user.' };
 return [{ json: e }];
 '@
-    $fail = [ordered]@{
-        parameters = [ordered]@{ jsCode = $failJs; mode = 'runOnceForAllItems' }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1400, 180); id = (New-Id); name = 'Search failed'
-    }
+    $fail = New-CodeNode 'Search failed' @(1400, 180) $failJs -Mode runOnceForAllItems
 
     $shapeJs = "const BASE = $($script:PaperlessBaseJs);`n" + $script:PaperlessNamesJs + @"
 
@@ -50,10 +47,7 @@ const documents = results.map(d => {
 return [{ json: { ok: true, untrusted: UNTRUSTED, total: Number(body.count) || documents.length, returned: documents.length, documents,
   note: documents.length ? 'Use get_document with an id to read a document; cite title, date and link.' : 'No document matched. Try other or fewer search words (e.g. the insurer or the document type).' } }];
 '@
-    $shape = [ordered]@{
-        parameters = [ordered]@{ jsCode = $shapeJs; mode = 'runOnceForAllItems' }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2000, 0); id = (New-Id); name = 'Shape results'
-    }
+    $shape = New-CodeNode 'Shape results' @(2000, 0) $shapeJs -Mode runOnceForAllItems
 
     $sticky = Build-Sticky 'Doc: Überblick' @(0, -420) 'agent.paperless.tool_search_documents — Volltextsuche (read-only)' (@'
 Wird NUR ueber den Core-Vermittler agent.sub_dispatch_tool gerufen (Service paperless:search_documents; dort prueft core.fn_resolve_service Paket aktiv + nur Erwachsene). Eingang: args (JSON-String der Modell-Felder) + chat_id (hier ungenutzt).

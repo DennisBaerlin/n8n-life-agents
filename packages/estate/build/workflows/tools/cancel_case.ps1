@@ -34,12 +34,8 @@ function Build-EstateCancelCase {
         (New-HitlLine 'estate.label.event_date'      "$R.event_date" -Kind date)
         (New-HitlNote -Key 'estate.note.cancel_case_history')
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Cancel rejected' -RejectPos @(2420, 200)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the cancel_case action (the case stays open)'
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Cancel rejected' @(2420, 200) "={{ `$('Cancel case (atomic)').item.json.reason }}"
     $ret = Build-Return @(2420, 0) @(
         ,@('ok','true','boolean')
         ,@('case_id', "={{ `$('Cancel case (atomic)').item.json.case_id }}", 'number')
@@ -51,8 +47,8 @@ function Build-EstateCancelCase {
     $stickyFn = Build-Sticky 'Break-Glass owner_info (Verb cancel Floor 0)' @(1320, -280) `
         'estate.fn_cancel_case (offener Fall -> cancelled, Verlauf bleibt)' `
         'Read case zeigt Typ/Person/Datum für die Bestätigung; "Case open?" blockt vor dem Gate, wenn der Fall nicht (mehr) offen ist ; "Case found?" (New-RequiredRowGate) fängt eine unbekannte Fall-Nummer vorher mit eigener Meldung ab, statt dass der Lauf ohne Antwort endet. Nach Approve setzt estate.fn_cancel_case status=cancelled + closed_at (die case_tasks bleiben als Audit). Verb cancel = NEUES Floor-0-Verb (owner_info-fähig, Break-Glass; ein erwachsenes Mitglied kann allein abbrechen, Owner-Info=Audit). adults_only-DB-Backstop.' 300 640
-    $nodes = @($trig, $readCase, $found.If, $found.Err, $ifOpen, $errNotOpen) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled,
-               $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig, $readCase, $found.If, $found.Err, $ifOpen, $errNotOpen) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
+               $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Read case' ) ) }
         'Read case'              = @{ main = @( ,@( E 'Case found?' ) ) }

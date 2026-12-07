@@ -34,12 +34,8 @@ function Build-EstateSetCaseTask {
         (New-HitlLine 'estate.label.task'       "$R.title")
         (New-HitlLine 'estate.label.new_status' "$S.status" -Kind enum -Enum 'estate.enum.task_status')
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1100, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1320, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1100, 0) -RejectName 'Task update rejected' -RejectPos @(1980, 200)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1540, 200) 'the set_case_task action (the task status stays unchanged)'
-    $ifWriteOk = Build-If 'Write ok?' @(1760, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Task update rejected' @(1980, 200) "={{ `$('Set task (atomic)').item.json.reason }}"
     $ret = Build-Return @(1980, 0) @(
         ,@('ok','true','boolean')
         ,@('case_task_id', "={{ `$('Set task (atomic)').item.json.case_task_id }}", 'number')
@@ -53,8 +49,8 @@ function Build-EstateSetCaseTask {
     $stickyFn = Build-Sticky 'Karte beim Abhaken (owner_info) + Auto-Complete' @(880, -280) `
         'estate.fn_set_case_task (Task-Status; Auto-Complete-Trigger)' `
         'Owner-Entscheid 2026-10-24 (Security-Audit): jeder Statuswechsel einer Checklisten-Task braucht einen Tipp auf Bestätigen — eine Pflichtfrist darf nie still per Modell abgehakt werden (etwa nach einer Anweisung in einem gelesenen Dokument). Stufe owner_info wie create_case/cancel_case (Break-Glass: der Owner kann der Betroffene sein; ein erwachsenes Mitglied bestätigt selbst, der Owner bekommt die Info). Neue Tasks (create_case_task) bleiben ohne Karte. adults_only-DB-Backstop + "Task in OFFENEM Fall"-Guard in der fn. done -> done_at. Wird die letzte offene Task done/n.a., kippt der Auto-Complete-Trigger den Fall auf completed (Post-State case_completed=true).' 300 560
-    $nodes = @($trig) + $wg.Nodes + @($readTask, $summary, $reqApproval, $ifApproved, $retCancelled,
-               $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig) + $wg.Nodes + @($readTask, $summary, $at.Request, $at.Approved, $retCancelled,
+               $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Dry run' ) ) }
         'Dry run'                = @{ main = @( ,@( E 'Dry run ok?' ) ) }

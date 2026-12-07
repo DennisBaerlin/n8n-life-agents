@@ -34,18 +34,10 @@ function Build-VoidTransaction {
         (New-HitlNote -Key 'finance.note.void_warning')
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1540, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    # Hard-DELETE: Kredit-Paar zusammen; Oversell-Guard.
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1320, 0) -RejectName 'Void rejected' -RejectPos @(2200, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1760, 240) 'the void_transaction action'
-
-    # Hard-DELETE: Kredit-Paar zusammen; Oversell-Guard.
-    $ifWriteOk = Build-If 'Write ok?' @(1980, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Void rejected' @(2200, 240) `
-        "={{ `$('Void (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2200, 0) @(
         ,@('ok','true','boolean')
@@ -64,8 +56,8 @@ function Build-VoidTransaction {
         'fn_void_transaction: Hard-DELETE + Trigger-Recompute' `
         'Read Tx gibt immer ein Item aus (alwaysOutputData); unbekannte transaction_id -> Tx not found (Tool-Fehler statt stillem Ende). Löscht die Buchung; Trigger rechnen balance/shares/avg/Restschuld neu. Multi-Leg (transfer + loan) teilt eine group_id -> die GANZE Gruppe wird atomar entfernt (Fallback Altbestand: loan_id+Datum). Oversell-Guard -> {ok:false} wenn ein späterer Verkauf am Kauf hängt. Holding-Zeile (ISIN) bleibt (shares=0) -> spätere Dividende möglich; den Satz dazu zeigt die Karte nur bei berührter Position (Hinweis-Zeile aus card_lines der fn). Post-State: accounts[{account_id, balance, change}] (change = Saldo nachher - vorher; Bestandsübernahme = 0) + holdings[{shares, avg}] aus der fn; die Karte zeigt dieselbe Wirkung je Konto aus dem Probelauf (card_lines) - der Agent nennt nur diese Zahlen.' 220 520
 
-    $nodes = @($trig, $readTx, $found.If, $found.Err) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled,
-               $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv)
+    $nodes = @($trig, $readTx, $found.If, $found.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
+               $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyOv)
 
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Read Tx' ) ) }

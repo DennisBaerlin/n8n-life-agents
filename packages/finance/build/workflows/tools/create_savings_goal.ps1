@@ -41,13 +41,8 @@ function Build-CreateSavingsGoal {
 
     # Beguenstigte Person aufloesen (Name -> Slug via core.fn_resolve_person; leer=Haushalt).
     # Beim Sparziel ist die Person der Beguenstigte (z. B. Kind), unabhaengig vom Abbuchungskonto.
-    $resPerson = Build-ResolvePerson 'Resolve Person' @(880, 360) 'beneficiary_person'
-
-    $ifPersonBad = Build-If 'Person invalid?' @(1100, 360) `
-        "={{ !!`$('Start').item.json.beneficiary_person && `$('Resolve Person').item.json.hit_count !== 1 }}" 'true' 'equals' 'boolean'
-
-    $errPerson = Build-ToolError 'Person unresolved' @(1320, 480) `
-        "=The beneficiary '{{ `$('Start').item.json.beneficiary_person }}' could not be uniquely resolved ({{ `$('Resolve Person').item.json.hit_count }} match(es)). Candidates: {{ JSON.stringify(`$('Resolve Person').item.json.candidates) }}. Ask which household member, or leave empty so the goal belongs to the owner of the savings account."
+    $pg = New-PersonGate -Field 'beneficiary_person' -Label 'beneficiary' -Pos @(880, 360) -ErrPos @(1320, 480) `
+        -Hint 'Ask which household member, or leave empty so the goal belongs to the owner of the savings account.'
 
     # Sparkonto (Topf = Konto des Ziel-Geldes) ist Pflicht — Gesetz in fn_create_savings_goal; hier vor
     # der Karte geprueft (leer oder nicht eindeutig -> Build-ToolError), damit nie etwas bestaetigt wird, das die fn danach
@@ -99,23 +94,14 @@ function Build-CreateSavingsGoal {
         AccountLabel = "((`$('Dry run').item.json.r.effective || {}).account_label || `$('Resolve Account').item.json.label)"
         ReservePotLabel = "`$('Resolve Reserve').item.json.label" })
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(2200, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
-
-    $cancelBranch = New-HandoffCancelBranch -Pos @(2420, 240) -Action 'the create_savings_goal action'
-
     # Write (fn_create_savings_goal):
     # 1. fn_savings_rate_schedule: fehlende Groesse (Rate oder Zieldatum) deterministisch auf dem Rest ableiten
     # 2. Sparziel INSERT (finance.savings_goals, status=active, target_date=aufgeloest)
     # 3. Startbestand zuordnen (fn_book_savings_reservation, Journal manual) — falls already_saved
     # 4. recurring_payment INSERT + FK-Link (nur Rest > 0 ohne Sparplan) oder Sparplan verknuepfen
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1980, 0) -RejectName 'Goal rejected' -RejectPos @(2860, 240)
 
-    $ifWriteOk = Build-If 'Write ok?' @(2640, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Goal rejected' @(2860, 240) `
-        "={{ `$('Create savings goal (atomic)').item.json.reason }}"
+    $cancelBranch = New-HandoffCancelBranch -Pos @(2420, 240) -Action 'the create_savings_goal action'
 
     # Post-State: monthly_rate (eigene Rate, 0 ohne) + target_date, Stand nach dem Startbestand, Sparplan-Vergleich.
     $ret = Build-Return @(2860, 0) @(
@@ -170,8 +156,8 @@ function Build-CreateSavingsGoal {
         'Dry run = fn_create_savings_goal mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (weder Zieldatum noch Rate, nicht-positiver Betrag, Sparkonto-Pflicht, Rest ohne Abbuchungskonto, Startbestand größer als frei, Sparplan schon gebunden, existing_transfer = ein Dauerauftrag fließt schon in den Topf, transfer_not_monthly) -> Dry run rejected: KEINE Karte, card_sent:false + reason/code an den Agenten. ok:true -> Karte aus r (Rate, Datum, Monate, erste Rate); Hinweis-Zeilen der fn (card_lines) hängen unten an; r.effective (erste Rate) geht fest in den Write. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 480
 
     $nodes = @($trig, $checkDup, $ifExists, $errExists, $resAcct, $ifAcct, $errAcct,
-               $resPerson, $ifPersonBad, $errPerson,
-               $resReserve, $ifReserveBad, $errReserve) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $ifWriteOk, $errWrite, $ret,
+               $pg.Resolve, $pg.If, $pg.Err,
+               $resReserve, $ifReserveBad, $errReserve) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $at.WriteOk, $at.Reject, $ret,
                $stickyDup, $stickyCompute, $stickyFn, $stickyOk, $stickyReserve, $stickyReserve2, $stickyEmerg,
                $stickyDry)
 

@@ -23,11 +23,8 @@ function Build-CronGuideLearnContext {
     $trig = Build-ScheduleTrigger @(-1320, 0) -ScheduleKey 'learn_context'
 
     # 2) F9-Gate (DB entscheidet, fail-closed; Toggle: lifeagents config set cron_enable learn_context true)
-    $gate = Build-Pg 'Cron enabled?' @(-1100, 0) `
-        "=SELECT core.fn_package_active('core') AND COALESCE(core.fn_config_get('core','cron_enable','learn_context') = 'true', false) AS enabled" `
-        $null
-    $ifEnabled = Build-If 'Cron on?' @(-880, 0) '={{ $json.enabled }}' 'true' 'equals' 'boolean'
-    $off = Build-NoOp 'Disabled' @(-880, 200)
+    $cg = New-CronGate -Package 'core' -CronKey 'learn_context' -OnEnabled 'Collect chat' `
+        -GatePos @(-1100, 0) -IfPos @(-880, 0) -OffPos @(-880, 200) -AsExpression
 
     # 3) Collect (read-only): rows (fuer das LLM) + watermarks (MAX id je Quelltabelle) + count.
     #    MATERIALIZED -> die STABLE Collect-fn laeuft genau 1x (Muster Advisor-Cron); jsonb als ::text
@@ -82,11 +79,7 @@ const instr = [
 ].join('\n');
 return [{ json: { prompt: instr + '\n\nRecent user messages (JSON):\n' + rows } }];
 '@
-    $buildPrompt = [ordered]@{
-        parameters = [ordered]@{ jsCode = $promptJs.Replace('__LANG_CODES__', $LanguageCodes) }   # Sprachcodes aus dem Core-Manifest
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(0, 0)
-        id = (New-Id); name = 'Build prompt'
-    }
+    $buildPrompt = New-CodeNode 'Build prompt' @(0, 0) ($promptJs.Replace('__LANG_CODES__', $LanguageCodes))   # Sprachcodes aus dem Core-Manifest
 
     # 6) Extraktion (chainLlm); onError continue -> LLM-Fehler => keine Kandidaten, Watermark laeuft trotzdem.
     $extract = [ordered]@{
@@ -110,11 +103,7 @@ let watermarks = [];
 try { watermarks = JSON.parse($('Collect chat').item.json.watermarks || '[]'); } catch (e) { watermarks = []; }
 return [{ json: { candidates: candidates, watermarks: watermarks } }];
 '@
-    $buildPayload = [ordered]@{
-        parameters = [ordered]@{ jsCode = $payloadJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(440, 0)
-        id = (New-Id); name = 'Build payload'
-    }
+    $buildPayload = New-CodeNode 'Build payload' @(440, 0) $payloadJs
 
     # 8) Atomar versionieren (Denylist/Allowlist/NOOP/Dedup x3/Cap/Idempotenz + Watermark-Vorschub).
     $record = Build-Pg 'Record candidates' @(660, 0) `
@@ -153,11 +142,7 @@ for (const c of ins) {
 }
 return out;
 '@
-    $buildCards = [ordered]@{
-        parameters = [ordered]@{ jsCode = $cardsJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1320, 0)
-        id = (New-Id); name = 'Build cards'
-    }
+    $buildCards = New-CodeNode 'Build cards' @(1320, 0) $cardsJs
     $sendCard = New-TelegramInlineKeyboardSendNode 'Send card' @(1540, 0) `
         "={{ `$json.line }}" `
         @(
@@ -186,20 +171,14 @@ return out;
         'Per-Eintrag-HITL (kein Send-and-Wait)' `
         ('new_pending>0 -> EINE Intro-Karte mit karten-weitem [Lernen aus]=cron_off:learn_context, dann je gespeichertem Kandidat (fn-Rückgabe inserted[]) eine Karte mit [Speichern]=learn:ok:<id> [Verwerfen]=learn:no:<id>. Die Callbacks löst der Orchestrator (deterministisch, owner_only) -> learn:ok dispatcht nach target_kind (fact->fn_set_context_facts | note->core.fn_append_context_note). ASYNCHRONER Nudge: KEIN Send-and-Wait -> eine übersehene Karte ist KEINE Ablehnung; Kandidaten bleiben pending bis expires_at.') 360 600 'Ablauf'
 
-    $nodes = @(
-        $trig, $gate, $ifEnabled, $off, $collect, $ifMaterial, $noMaterial,
+    $nodes = @($trig) + $cg.Nodes + @(
+        $collect, $ifMaterial, $noMaterial,
         $loadModel, $buildPrompt, $extract, $buildPayload, $record, $ifPending, $nothingNew,
         $sendIntro, $buildCards, $sendCard,
         $stOverview, $stGate, $stCollect, $stRecord, $stCard
     ) + $selector.Nodes
 
-    $conns = [ordered]@{
-        'Schedule (cron from config)' = @{ main = @( ,@( E 'Cron enabled?' ) ) }
-        'Cron enabled?'               = @{ main = @( ,@( E 'Cron on?' ) ) }
-        'Cron on?'                    = @{ main = @(
-            @( E 'Collect chat' ),
-            @( E 'Disabled' )
-        ) }
+    $conns = $cg.Connections + [ordered]@{
         'Collect chat'                = @{ main = @( ,@( E 'New material?' ) ) }
         'New material?'               = @{ main = @(
             @( E 'Load model config' ),

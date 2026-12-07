@@ -14,10 +14,8 @@ function Build-BookStockBuy {
         "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account((`$1::jsonb)->>'depot_name', ARRAY['stocks_depot','crypto_depot']);" `
         ([ordered]@{ depot_name = '$(''Start'').item.json.depot_name' })
 
-    $ifDepot = Build-If 'Depot unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errDepot = Build-ToolError 'Depot ambiguous' @(660, 400) `
-        "=Depot '{{ `$('Start').item.json.depot_name }}' resolves to {{ `$('Resolve Depot').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Depot').item.json.candidates) }}. Ask the user which exact depot."
+    $rg = New-ResolveGate -Entity 'Depot' -ResolveName 'Resolve Depot' -Label 'Depot' -Field 'depot_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 400) -Hint 'Ask the user which exact depot.'
 
     $getSettle = Build-Pg 'Get Settlement Account' @(660, 0) `
         "=SELECT d.settlement_account_id, d.currency, s.name AS settlement_name, finance.fn_account_label(s.emoji, s.account_type, s.name) AS settlement_label, finance.fn_unit_price_from_total(finance.fn_parse_numeric_or_null((`$1::jsonb)->>'cost_basis_total', true) - CASE WHEN NULLIF((`$1::jsonb)->>'existing_position', '')::boolean IS TRUE THEN 0 ELSE COALESCE(finance.fn_parse_numeric_or_null((`$1::jsonb)->>'order_fee', false), 0) END, finance.fn_parse_numeric_or_null((`$1::jsonb)->>'shares', false)) AS derived_price FROM finance.accounts d LEFT JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.id = ((`$1::jsonb)->>'depot_id')::int;" `
@@ -77,17 +75,9 @@ function Build-BookStockBuy {
     $summary = New-HitlSummary -Kind book -Pos @(1540, 0) -Title 'finance.hitl.book_stock_buy' -LinesExpr $wg.CardLinesExpr -Lines (Get-FinanceHitlLines -Entity stock_buy -S (Get-WritePayloadExpr) -D @{
         Ccy = "(($S.cost_basis_total && String($S.existing_position) !== 'true') ? $G.currency : ($S.quote_currency || $G.currency))"; SettlementLabel = "$G.settlement_label"; DepotLabel = "`$('Resolve Depot').item.json.label"; Quote = $Y; Date = "`$('Dry run').item.json.r.effective.transaction_date" })
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1760, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1980, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1760, 0) -RejectName 'Buy rejected' -RejectPos @(2640, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(2200, 200) 'the book_stock_buy action'
-
-    $ifWriteOk = Build-If 'Write ok?' @(2420, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Buy rejected' @(2640, 240) `
-        "={{ `$('Create buy (atomic)').item.json.reason }}"
 
     # Sofort-Preis-Fetch (Dual-Trigger): nach erfolgreichem Kauf den Markt-Preis-Cron als Sub aufrufen, damit
     # eine neu angelegte Position sofort einen Kurs hat (kein null_price-Fenster bis zum naechsten 07:00-Lauf).
@@ -130,9 +120,9 @@ function Build-BookStockBuy {
         'Ermittelt für die ISIN das richtige Yahoo-Kurs-Symbol (Disambiguierung per genannter Preis-Währung quote_currency, Default Depot-Währung) + checkt Live-Kurs gegen den Kaufkurs (bei einer Übernahme mit Gesamtbetrag cost_basis_total den Stückpreis aus finance.fn_unit_price_from_total, gelesen in Get Settlement Account). LIEGT VOR dem HITL-Gate, AUSSERHALB der atomaren fn -> Yahoo-Ausfall/Timeout (3s) blockiert die Buchung NICHT (Sub liefert {verified:false, provider_symbol:roh}). Das aufgelöste provider_symbol fliesst (COALESCE mit dem ggf. genannten) in fn_book_stock_buy + wird im HITL angezeigt (Owner bestätigt). Krypto (ISIN leer) -> Sub gibt roh zurück.' 300 520
 
 
-    $nodes = @($trig, $resDepot, $ifDepot, $errDepot, $getSettle, $resolveYahoo) + $wg.Nodes + @(
-               $summary, $reqApproval, $ifApproved, $retCancelled,
-               $ifWriteOk, $errWrite, $callPriceRefresh, $priceStatus, $ret,
+    $nodes = @($trig, $resDepot, $rg.If, $rg.Err, $getSettle, $resolveYahoo) + $wg.Nodes + @(
+               $summary, $at.Request, $at.Approved, $retCancelled,
+               $at.WriteOk, $at.Reject, $callPriceRefresh, $priceStatus, $ret,
                $stickyDry, $stickyTriggers, $stickyOk, $stickyYahoo)
 
     $conns = [ordered]@{

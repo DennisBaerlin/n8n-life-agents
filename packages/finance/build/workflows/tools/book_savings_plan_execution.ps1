@@ -48,21 +48,13 @@ function Build-BookSavingsPlanExecution {
         (New-HitlNote -Key 'finance.note.deviation_target' -If "($D.variance > 5)")
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1540, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
-
-    $retCancelled = Build-ToolCancelled 'Return cancelled' @(1760, 240) 'the book_savings_plan_execution action'
-
     # Write ($wg.Write): 1. fn_savings_plan_next_execution (wie Read Plan): Plan aufloesen + Status-Guard, fruehestes
     # offenes Vorkommen ueber die Vorgaenger-Kette (auto-detektiert due_date + rp); 2. fn_book_stock_buy mit
     # recurring_payment_id (dieses Ketten-Glied) + transaction_date=due_date. Die rp_id auf der Tx nimmt das
     # Vorkommen aus fn_recurring_due_open.
-    $ifWriteOk = Build-If 'Write ok?' @(1980, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1320, 0) -RejectName 'Execution rejected' -RejectPos @(2200, 240)
 
-    $errWrite = Build-ToolError 'Execution rejected' @(2200, 240) `
-        "={{ `$('Book execution (atomic)').item.json.reason }}"
+    $retCancelled = Build-ToolCancelled 'Return cancelled' @(1760, 240) 'the book_savings_plan_execution action'
 
     # Kurs-Einrichtung: die erste Ausfuehrung legt die Position oft erst an -> Kurs sofort holen
     # (Dual-Trigger des Markt-Preis-Crons, Muster book_stock_buy) und den Status in die Antwort. Der Sparplan kennt
@@ -97,8 +89,8 @@ function Build-BookSavingsPlanExecution {
         'fn-Rückgabe {ok:false, reason}' `
         'Execution open? (vor der Karte): Plan nicht gefunden/mehrdeutig/nicht aktiv oder kein offenes Vorkommen (bereits gebucht oder noch nicht fällig) -> ToolError, keine Bestätigung. Dry run ok? (vor der Karte): shares<=0/price<=0 oder Depot-Ablehnung -> Dry run rejected, keine Karte. Write ok? (nach der Karte): dieselben Fälle erneut, falls sich seit der Karte etwas geändert hat -> {ok:false, reason}. Abweichung > 5 % (variance aus dem Probelauf) wird in der Summary als Warnung angezeigt (kein harter Block).' 220 480
 
-    $nodes = @($trig, $readPlan, $ifOpen, $errOpen) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled,
-               $ifWriteOk, $errWrite, $callPriceRefresh, $priceStatus, $ret, $stickyDry, $stickyFn, $stickyOk)
+    $nodes = @($trig, $readPlan, $ifOpen, $errOpen) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
+               $at.WriteOk, $at.Reject, $callPriceRefresh, $priceStatus, $ret, $stickyDry, $stickyFn, $stickyOk)
 
     $conns = [ordered]@{
         'Start'                      = @{ main = @( ,@( E 'Read Plan' ) ) }

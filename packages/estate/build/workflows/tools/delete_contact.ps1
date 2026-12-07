@@ -11,9 +11,8 @@ function Build-EstateDeleteContact {
     $resolve = Build-Pg 'Resolve Contact' @(220, 0) `
         "=SELECT id, hit_count, candidates FROM estate.fn_resolve_contact((`$1::jsonb)->>'name', NULLIF((`$1::jsonb)->>'role',''));" `
         ([ordered]@{ name = '$(''Start'').item.json.name'; role = '$(''Start'').item.json.role' })
-    $ifBad = Build-If 'Contact unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-    $errBad = Build-ToolError 'Contact ambiguous' @(660, 200) `
-        "=The contact '{{ `$('Start').item.json.name }}' resolves to {{ `$('Resolve Contact').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Contact').item.json.candidates) }}. Ask which one (add the role), or check the name."
+    $rg = New-ResolveGate -Entity 'Contact' -ResolveName 'Resolve Contact' -Label 'The contact' -Field 'name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask which one (add the role), or check the name.'
 
     $S = "`$('Start').item.json"
     # estate.fn_delete_contact laeuft als Probelauf vor der Karte; derselbe Param-Satz geht nach dem Gate in den echten Write.
@@ -30,12 +29,8 @@ function Build-EstateDeleteContact {
         (New-HitlLine 'estate.label.role'    "$S.role" -Kind enum -Enum 'estate.enum.contact_role' -If "$S.role")
         (New-HitlNote -Key 'estate.note.entry_deleted')
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Delete rejected' -RejectPos @(2420, 200)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the delete_contact action'
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Delete rejected' @(2420, 200) "={{ `$('Delete contact (atomic)').item.json.reason }}"
     $ret = Build-Return @(2420, 0) @(
         ,@('ok','true','boolean')
         ,@('action', "={{ `$('Delete contact (atomic)').item.json.action }}", 'string')
@@ -47,8 +42,8 @@ function Build-EstateDeleteContact {
     $stickyFn = Build-Sticky 'delete_ Hard-DELETE + adults_only' @(1980, -240) `
         'estate.fn_delete_contact (Hard-DELETE)' `
         'Resolve (Name + optional Rolle) -> Contact unique? VOR dem Gate (0/>1 -> Rückfrage). estate.fn_delete_contact löscht hart; re-resolvt intern; adults_only-DB-Backstop; not-found/ambig = RAISE.' 240 500
-    $nodes = @($trig, $resolve, $ifBad, $errBad) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
-               $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig, $resolve, $rg.If, $rg.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved,
+               $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{
         'Start'                   = @{ main = @( ,@( E 'Resolve Contact' ) ) }
         'Resolve Contact'         = @{ main = @( ,@( E 'Contact unique?' ) ) }

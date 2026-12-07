@@ -20,17 +20,11 @@ function Build-SetAssetClasses {
 
     $summary = New-HitlSummary -Kind change -Pos @(660, 0) -Title 'finance.hitl.set_asset_classes' -LinesExpr $wg.CardLinesExpr
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(880, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1100, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
-
-    $retCancelled = Build-ToolCancelled 'Return cancelled' @(1320, 200) 'the set_asset_classes action'
-
     # Bestand kann sich zwischen Karte und Tipp aendern (Position verkauft/geloescht) -> ein {ok:false} des echten
     # Writes ist kein Erfolg.
-    $ifWriteOk = Build-If 'Write ok?' @(1540, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Update rejected' @(1760, 200) "={{ `$('Set asset classes (atomic)').item.json.reason }}"
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(880, 0) -RejectName 'Update rejected' -RejectPos @(1760, 200)
+
+    $retCancelled = Build-ToolCancelled 'Return cancelled' @(1320, 200) 'the set_asset_classes action'
 
     $ret = Build-Return @(1760, 0) @(
         ,@('ok', 'true', 'boolean')
@@ -42,7 +36,7 @@ function Build-SetAssetClasses {
         'fn_set_asset_classes: nur Anlageklassen, EINE Karte' `
         'Eingabe assignments = JSON-Liste {depot_name, position (Symbol oder ISIN), asset_class} (1..50). Dry run = fn_set_asset_classes, immer zurückgerollt: Pass 1 löst JEDE Zeile über fn_find_holding auf und prüft den Key (lowercase snake), doppelte Positionen -> eine Ablehnung = KEINE Karte, card_sent:false + reason/candidates an den Agenten. Sonst liefert die fn je Position eine Kartenzeile (Name, Depot, alt -> neu). Nach dem Tipp: echter Write in EINER Transaktion, je Zeile fn_set_holding({holding_id, asset_class}) (eine Adresse für Format + Update). Reservierter Key outside_plan = bewusst außerhalb des Haushaltsplans (z. B. Kinder-Depot): fn_advisor_review meldet solche Positionen nicht als unzugeordnet. Gebunden an agent.finance UND agent.finance_advisor (einzige Schreib-Ausnahme des Beraters, Owner 2026-10-23).' 380 520
 
-    $nodes = @($trig) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyOv)
+    $nodes = @($trig) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyOv)
 
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Dry run' ) ) }

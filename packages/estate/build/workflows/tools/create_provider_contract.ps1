@@ -53,12 +53,8 @@ function Build-EstateCreateProviderContract {
         (New-HitlLine 'estate.label.death_action' "($S.death_action || 'open')" -Kind enum -Enum 'estate.enum.contract_action')
         (New-HitlLine 'estate.label.notes'        "$S.notes" -OmitEmpty)
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Contract rejected' -RejectPos @(2420, 200)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the create_provider_contract action'
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Contract rejected' @(2420, 200) "={{ `$('Create contract (atomic)').item.json.reason }}"
     $ret = Build-Return @(2420, 0) @(
         ,@('ok','true','boolean')
         ,@('provider_contract_id', "={{ `$('Create contract (atomic)').item.json.provider_contract_id }}", 'number')
@@ -70,7 +66,7 @@ function Build-EstateCreateProviderContract {
         'estate.fn_create_provider_contract (atomar, 1 INSERT)' `
         'Pflicht-Dubletten-Node (Check duplicate -> Contract exists?) BLOCKT gleicher Anbieter+Kategorie VOR dem Gate (create_-Vertrag). estate.fn_create_provider_contract schreibt atomar; adults_only-DB-Backstop (Kind -> {ok:false}). death_action NULL = bewusst OFFENER Gap (Gap-Analyse nudgt). Lose finance-Referenz OHNE FK (stale = Gap-Anzeige, nie Crash). updated_at pflegt der Touch-Trigger.' 240 520
     $nodes = @($trig, $checkDup, $ifExists, $errExists, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @(
-               $summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+               $summary, $at.Request, $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{
         'Start'                    = @{ main = @( ,@( E 'Check duplicate' ) ) }
         'Check duplicate'          = @{ main = @( ,@( E 'Contract exists?' ) ) }

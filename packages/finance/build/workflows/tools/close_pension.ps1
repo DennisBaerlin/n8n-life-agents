@@ -36,18 +36,9 @@ function Build-ClosePension {
         (New-HitlNote -KeyExpr "($D.action === 'closed' ? 'finance.note.close_pension_soft' : 'finance.note.close_pension_hard')")
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1540, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1320, 0) -RejectName 'Close rejected' -RejectPos @(2200, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1760, 240) 'the close_pension action'
-
-
-    $ifWriteOk = Build-If 'Write ok?' @(1980, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Close rejected' @(2200, 240) `
-        "={{ `$('Close pension (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2200, 0) @(
         ,@('ok','true','boolean')
@@ -63,8 +54,8 @@ function Build-ClosePension {
         'core.fn_dry_run (DB ist das Gesetz)' `
         'Dry run = fn_close_pension mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (korrigierbare Ablehnungen der fn; Altersvorsorge nicht gefunden -> schon vorher Pension not found als Tool-Fehler über denselben Auflöser, mehrdeutig mit Kandidaten) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 440
 
-    $nodes = @($trig, $readPen, $found.If, $found.Err) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled,
-               $ifWriteOk, $errWrite, $ret, $stickyFn,
+    $nodes = @($trig, $readPen, $found.If, $found.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
+               $at.WriteOk, $at.Reject, $ret, $stickyFn,
                $stickyDry)
 
     $conns = [ordered]@{

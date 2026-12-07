@@ -14,23 +14,16 @@ function Build-SetLoan {
         "=SELECT loan_id AS id, hit_count, candidates FROM finance.fn_resolve_loan((`$1::jsonb)->>'loan_name', FALSE);" `
         ([ordered]@{ loan_name = '$(''Start'').item.json.loan_name' })
 
-    $ifLoan = Build-If 'Loan unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errLoan = Build-ToolError 'Loan ambiguous' @(660, 200) `
-        "=Loan '{{ `$('Start').item.json.loan_name }}' resolves to {{ `$('Resolve Loan').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Loan').item.json.candidates) }}. Ask the user which exact loan."
+    $rg = New-ResolveGate -Entity 'Loan' -ResolveName 'Resolve Loan' -Label 'Loan' -Field 'loan_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact loan.'
 
     $readCur = Build-Pg 'Read Current' @(660, 0) `
         "=SELECT interest_rate, monthly_annuity, status::text AS status FROM finance.loan_overview WHERE id = ((`$1::jsonb)->>'id')::int;" `
         ([ordered]@{ id = '$(''Resolve Loan'').item.json.id' })
 
     # Optionalen Kreditnehmer-Wechsel aufloesen (Name -> Slug; leer = unveraendert).
-    $resPerson = Build-ResolvePerson 'Resolve Person' @(880, 360) 'borrower_person'
-
-    $ifPersonBad = Build-If 'Person invalid?' @(1100, 360) `
-        "={{ !!`$('Start').item.json.borrower_person && `$('Resolve Person').item.json.hit_count !== 1 }}" 'true' 'equals' 'boolean'
-
-    $errPerson = Build-ToolError 'Person unresolved' @(1320, 480) `
-        "=The borrower '{{ `$('Start').item.json.borrower_person }}' could not be uniquely resolved ({{ `$('Resolve Person').item.json.hit_count }} match(es)). Candidates: {{ JSON.stringify(`$('Resolve Person').item.json.candidates) }}. Ask which household member."
+    $pg = New-PersonGate -Field 'borrower_person' -Label 'borrower' -Pos @(880, 360) -ErrPos @(1320, 480) `
+        -Hint 'Ask which household member.'
 
     $wg = New-FnWriteGate -Fn 'finance.fn_set_loan' -DryPos @(880, 0) -WritePos @(2200, 0) `
         -WriteName 'Set loan (atomic)' `
@@ -81,17 +74,9 @@ function Build-SetLoan {
         (New-HitlLine 'core.label.note'               "$S.notes" -If "$S.notes")
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1760, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1980, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1760, 0) -RejectName 'Update rejected' -RejectPos @(2640, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(2200, 240) 'the set_loan action'
-
-    $ifWriteOk = Build-If 'Write ok?' @(2420, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Update rejected' @(2640, 240) `
-        "={{ `$('Set loan (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2640, 0) @(
         ,@('ok','true','boolean')
@@ -110,8 +95,8 @@ function Build-SetLoan {
         'fn_set_loan: Konditionen + Raten-Kette + Status-Kaskade' `
         'Rate und Abbuchungstag stehen NUR an der Raten-Kette (WP2): Änderung über fn_change_owned_recurring (Korrektur direkt nach der Anlage in place, sonst neues Glied ab effective_from, alte Rate bleibt Historie); Kredit ohne Rate + Rate -> neue Kette ab effective_from. Kreditbetrag/Auszahlungsdatum nur bei zum Stichtag eröffneten Krediten (keine Buchung hängt daran). Umbenennung führt Kreditrate <Name> und das Kreditkonto mit. Status paused/paid_off/refinanced -> laufende Glieder paused. Zins/Tilgung je Rate liefert loan_overview LIVE aus der Restschuld. Umschuldungs-Mehrschritt NICHT hier.' 240 520
 
-    $nodes = @($trig, $resLoan, $ifLoan, $errLoan, $readCur, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @($summary, $reqApproval,
-               $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv)
+    $nodes = @($trig, $resLoan, $rg.If, $rg.Err, $readCur, $pg.Resolve, $pg.If, $pg.Err) + $wg.Nodes + @($summary, $at.Request,
+               $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyOv)
 
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Resolve Loan' ) ) }

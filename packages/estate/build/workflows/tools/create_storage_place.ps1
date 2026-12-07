@@ -46,12 +46,8 @@ function Build-EstateCreateStoragePlace {
         (New-HitlLine 'estate.label.access_hint' "$S.access_hint" -OmitEmpty)
         (New-HitlLine 'estate.label.notes'       "$S.notes" -OmitEmpty)
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Place rejected' -RejectPos @(2420, 200)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the create_storage_place action'
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Place rejected' @(2420, 200) "={{ `$('Create place (atomic)').item.json.reason }}"
     $ret = Build-Return @(2420, 0) @(
         ,@('ok','true','boolean')
         ,@('storage_place_id', "={{ `$('Create place (atomic)').item.json.storage_place_id }}", 'number')
@@ -63,7 +59,7 @@ function Build-EstateCreateStoragePlace {
         'estate.fn_create_storage_place (atomar, 1 INSERT) — access_hint ist NIE ein Code' `
         'Pflicht-Dubletten-Node (Name) blockt VOR dem Gate. estate.fn_create_storage_place schreibt atomar; adults_only-DB-Backstop. access_hint = WIE man rankommt (Fundort-Verweis), NIE Codes/PINs (Description + Instructions tragen die Hard-Rule). Fundstellen sind FK-Ziel der directives (RESTRICT) -> es gibt bewusst KEIN delete_storage_place (Umwidmung via set_storage_place).' 260 560
     $nodes = @($trig, $checkDup, $ifExists, $errExists, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @(
-               $summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+               $summary, $at.Request, $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{
         'Start'                 = @{ main = @( ,@( E 'Check duplicate' ) ) }
         'Check duplicate'       = @{ main = @( ,@( E 'Place exists?' ) ) }

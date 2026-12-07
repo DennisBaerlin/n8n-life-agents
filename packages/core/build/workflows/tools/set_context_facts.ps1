@@ -90,10 +90,7 @@ function New-ContextFactsToolGraph {
         -TitleParams @{ context = "{ kind: 'key', value: $($ctxPrefix.Replace('__FACTS_PKG__', $FactsDisplayJson)) + 'title', fallback: String(`$('Start').item.json.context_name || '?') }" } `
         -LinesExpr $linesExpr
 
-    $gate = Build-CallWorkflow 'Request Approval' @(440, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(660, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName 'Set context facts (atomic)' -Pos @(440, 0) -RejectName 'Write failed' -RejectPos @(1320, 200)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(880, 200) 'the set_context_facts action'
 
@@ -136,9 +133,6 @@ function New-ContextFactsToolGraph {
     $write = Build-Pg 'Set context facts (atomic)' @(880, 0) `
         "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->>'context_name' AS context_name, (r->>'created')::boolean AS created, (r->>'persons_count')::int AS persons_count, r->>'last_confirmed_at' AS last_confirmed_at, COALESCE(r->'language_missing', '[]'::jsonb) AS language_missing FROM $fnName(`$1::jsonb) AS r;" `
         $payload
-
-    $ifOk = Build-If 'Write ok?' @(1100, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $err = Build-ToolError 'Write failed' @(1320, 200) "={{ `$('Set context facts (atomic)').item.json.reason }}"
 
     # Sprach-Picker (Textkatalog): fn liefert language_missing = in diesem Write neu angelegte family-Personen ohne
     # Sprache -> je Person eine Knopf-Karte an den Owner (core.sub_send_language_picker). Der Sub-Aufruf ist fail-open
@@ -200,10 +194,10 @@ function New-ContextFactsToolGraph {
     if ($Own) {
         # -Own legt nie eine family-Person an (language_missing bleibt leer) und Stufe self darf ausser dem Gate keinen
         # Workflow rufen (approval_lint (e)) -> kein Picker-Zweig, Write ok? geht direkt auf Return.
-        $nodes = @($trig, $resolve, $summary, $gate, $ifApproved, $retCancelled, $write, $ifOk, $err, $ret, $stickyOverview, $stickyHitl, $stickyResolve)
+        $nodes = @($trig, $resolve, $summary, $at.Request, $at.Approved, $retCancelled, $write, $at.WriteOk, $at.Reject, $ret, $stickyOverview, $stickyHitl, $stickyResolve)
         $conns['Write ok?'] = @{ main = @( @( E 'Return' ), @( E 'Write failed' ) ) }
     } else {
-        $nodes = @($trig, $resolve, $summary, $gate, $ifApproved, $retCancelled, $write, $ifOk, $err, $ifLang, $pickItems, $sendPicker, $ret, $stickyOverview, $stickyHitl, $stickyLang, $stickyResolve)
+        $nodes = @($trig, $resolve, $summary, $at.Request, $at.Approved, $retCancelled, $write, $at.WriteOk, $at.Reject, $ifLang, $pickItems, $sendPicker, $ret, $stickyOverview, $stickyHitl, $stickyLang, $stickyResolve)
         $conns['Write ok?'] = @{ main = @(
             @( E 'Language missing?' ),
             @( E 'Write failed' )

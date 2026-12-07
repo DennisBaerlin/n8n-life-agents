@@ -12,10 +12,8 @@ function Build-SetSavingsPlan {
         "=SELECT id, hit_count, candidates FROM finance.fn_resolve_savings_plan((`$1::jsonb)->>'savings_plan_name', FALSE);" `
         ([ordered]@{ savings_plan_name = '$(''Start'').item.json.savings_plan_name' })
 
-    $ifUnique = Build-If 'Savings Plan unique?' @(-220, 0) "={{ `$json.hit_count }}" '1'
-
-    $errAmbiguous = Build-ToolError 'Savings Plan ambiguous' @(0, -200) `
-        "=Savings plan '{{ `$('Start').item.json.savings_plan_name }}' resolves to {{ `$('Resolve Savings Plan').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Savings Plan').item.json.candidates) }}. Ask the user which exact plan."
+    $rg = New-ResolveGate -Entity 'Savings Plan' -ResolveName 'Resolve Savings Plan' -Label 'Savings plan' -Field 'savings_plan_name' `
+        -IfPos @(-220, 0) -ErrPos @(0, -200) -Hint 'Ask the user which exact plan.'
 
     # Aktuelle Werte für die Karte (alt -> neu)
     $readCur = Build-Pg 'Read Current' @(220, 0) `
@@ -23,13 +21,8 @@ function Build-SetSavingsPlan {
         ([ordered]@{ id = '$(''Resolve Savings Plan'').item.json.id' })
 
     # Optionale beguenstigte Person aufloesen (Name -> Slug; leer = unveraendert).
-    $resPerson = Build-ResolvePerson 'Resolve Person' @(220, 360) 'beneficiary_person'
-
-    $ifPersonBad = Build-If 'Person invalid?' @(440, 360) `
-        "={{ !!`$('Start').item.json.beneficiary_person && `$('Resolve Person').item.json.hit_count !== 1 }}" 'true' 'equals' 'boolean'
-
-    $errPerson = Build-ToolError 'Person unresolved' @(660, 480) `
-        "=The beneficiary '{{ `$('Start').item.json.beneficiary_person }}' could not be uniquely resolved ({{ `$('Resolve Person').item.json.hit_count }} match(es)). Candidates: {{ JSON.stringify(`$('Resolve Person').item.json.candidates) }}. Ask which household member."
+    $pg = New-PersonGate -Field 'beneficiary_person' -Label 'beneficiary' -Pos @(220, 360) -ErrPos @(660, 480) `
+        -Hint 'Ask which household member.'
 
     # Der Write unterscheidet:
     # - new_amount gesetzt: Validity-Split (alte RP valid_to=v_from, neue RP ab v_from;
@@ -85,17 +78,9 @@ function Build-SetSavingsPlan {
         (New-HitlNote -Key 'finance.note.set_plan_split' -If "($S.new_amount || $S.schedule_unit || $S.schedule_interval)")
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1540, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1320, 0) -RejectName 'Update rejected' -RejectPos @(2200, 240)
 
     $cancelBranch = New-HandoffCancelBranch -Pos @(1760, 240) -Action 'the set_savings_plan action'
-
-    $ifWriteOk = Build-If 'Write ok?' @(1980, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Update rejected' @(2200, 240) `
-        "={{ `$('Set plan (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2200, 0) @(
         ,@('ok','true','boolean')
@@ -120,8 +105,8 @@ function Build-SetSavingsPlan {
         'Ende an der Raten-Kette, Erinnerung kommt vom Bank-Ende-Cron' `
         'valid_to = letzter gültiger Tag (inklusiv). Die fn setzt das Ende am Kopf der Kette (Status unverändert; erinnert wird nur ein aktiver Plan) und lehnt ab: zusammen mit Betrag/Rhythmus/Tagen/Status (end_separately; der Agent bietet dann zwei Karten nacheinander an), Ende <= heute (end_not_future), Plan schon beendet (plan_ended, erst reaktivieren), keine offene Ausführung des Kopfs vor dem Ende, auch Ende vor einer geplanten Änderung (no_execution_before_end, frühestes Ende im reason). Monat ohne Jahr (1-12) oder YYYY-MM rechnet die fn auf das Monatsende. Kartenzeile Letzte Ausführung = last_execution aus dem Probelauf (fn_recurring_last_due, nie vom Modell); dazu die Spar-Deckung nur als Bericht. Viele Broker kennen kein Enddatum: Bank-Hinweis bank_stop_until sagt das, agent.finance.cron_remind_bank_end erinnert 3 Tage nach der letzten Ausführung (Zusatzzeile nur, wenn diese Erinnerung an ist und die letzte Ausführung noch kommt).' 300 300
 
-    $nodes = @($trig, $resPlan, $ifUnique, $errAmbiguous, $readCur, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2],
-               $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn, $stickyEnd)
+    $nodes = @($trig, $resPlan, $rg.If, $rg.Err, $readCur, $pg.Resolve, $pg.If, $pg.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2],
+               $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn, $stickyEnd)
 
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Resolve Savings Plan' ) ) }

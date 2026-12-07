@@ -51,12 +51,8 @@ function Build-EstateCreateContact {
         (New-HitlLine 'estate.label.address'      "$S.address" -OmitEmpty)
         (New-HitlLine 'estate.label.notes'        "$S.notes" -OmitEmpty)
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Contact rejected' -RejectPos @(2420, 200)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the create_contact action'
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Contact rejected' @(2420, 200) "={{ `$('Create contact (atomic)').item.json.reason }}"
     $ret = Build-Return @(2420, 0) @(
         ,@('ok','true','boolean')
         ,@('contact_id', "={{ `$('Create contact (atomic)').item.json.contact_id }}", 'number')
@@ -68,7 +64,7 @@ function Build-EstateCreateContact {
         'estate.fn_create_contact (atomar, 1 INSERT)' `
         'Pflicht-Dubletten-Node blockt EXAKT gleichen Name+Rolle VOR dem Gate; mehrere Kontakte je Rolle sind legitim (kein UNIQUE auf role — zwei Vertrauenspersonen mit verschiedenen Namen sind ok). estate.fn_create_contact schreibt atomar; adults_only-DB-Backstop. updated_at pflegt der Touch-Trigger.' 240 520
     $nodes = @($trig, $checkDup, $ifExists, $errExists, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @(
-               $summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+               $summary, $at.Request, $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{
         'Start'                   = @{ main = @( ,@( E 'Check duplicate' ) ) }
         'Check duplicate'         = @{ main = @( ,@( E 'Contact exists?' ) ) }

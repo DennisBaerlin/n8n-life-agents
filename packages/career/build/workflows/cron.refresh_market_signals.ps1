@@ -15,11 +15,8 @@ function Build-CronRefreshMarketSignals {
     $trig = Build-ScheduleTrigger @(-1120, 0) -ScheduleKey 'refresh_market_signals'
 
     # --- F9 Cron-Gating (always-on: Default true; nur Konsole abschaltbar) -> sonst No-op (fail-closed).
-    $gate = Build-Pg 'Cron enabled?' @(-900, 0) `
-        "=SELECT core.fn_package_active('career') AND COALESCE(core.fn_config_get('career','cron_enable','refresh_market_signals') = 'true', false) AS enabled" `
-        $null
-    $ifEnabled = Build-If 'Cron on?' @(-680, 0) '={{ $json.enabled }}' 'true' 'equals' 'boolean'
-    $off = Build-NoOp 'Disabled' @(-460, 200)
+    $cg = New-CronGate -Package 'career' -CronKey 'refresh_market_signals' -OnEnabled 'Load context' `
+        -GatePos @(-900, 0) -IfPos @(-680, 0) -OffPos @(-460, 200) -AsExpression
 
     # --- Kriterien aller aktiven Personen laden (Host-RW; agent.core_contexts). role_title -> Posting-Query
     #     'was'; location (target_locations[0]) -> Posting-Ort 'wo'.
@@ -78,13 +75,8 @@ for (const pr of pairs) {
 
 return [{ json: { signals } }];
 '@
-    $fetch = [ordered]@{
-        parameters = [ordered]@{ jsCode = $fetchJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-20, 0)
-        id = (New-Id); name = 'Fetch market data'
-        onError = 'continueRegularOutput'
-        retryOnFail = $true; maxTries = 2; waitBetweenTries = 3000
-    }
+    $fetch = New-CodeNode 'Fetch market data' @(-20, 0) $fetchJs -OnError continueRegularOutput
+    $fetch['retryOnFail'] = $true; $fetch['maxTries'] = 2; $fetch['waitBetweenTries'] = 3000
 
     # --- Upsert via career.fn_upsert_market_signals (datierter Cache; still-guarded, kein RAISE).
     $upsert = Build-Pg 'Upsert signals' @(200, 0) `
@@ -100,16 +92,10 @@ return [{ json: { signals } }];
         'Keyless (öffentliche X-API-Key-Konstante, kein Secret); der Trend braucht >= 2 wöchentliche Messungen' `
         'Der Posting-Count braucht nur den Rollen-Titel (+Ort) -> der Trend läuft beim Erst-Setup ~1-2 Wochen als nackter Count an (career.fn_market_trend: erst ab der 2. Messung ein Delta). Ein reiner Wert ginge nicht -> dedizierte datierte Cache-Tabelle career.market_signals (Muster finance.market_prices).' 320 560
 
-    $nodes = @($trig, $gate, $ifEnabled, $off, $loadCtx, $ifCriteria, $noCrit, $fetch, $upsert,
+    $nodes = @($trig) + $cg.Nodes + @($loadCtx, $ifCriteria, $noCrit, $fetch, $upsert,
                $stOverview, $stTrend)
 
-    $conns = [ordered]@{
-        'Schedule (cron from config)' = @{ main = @( ,@( E 'Cron enabled?' ) ) }
-        'Cron enabled?'   = @{ main = @( ,@( E 'Cron on?' ) ) }
-        'Cron on?'        = @{ main = @(
-            @( E 'Load context' ),
-            @( E 'Disabled' )
-        ) }
+    $conns = $cg.Connections + [ordered]@{
         'Load context'    = @{ main = @( ,@( E 'Have criteria?' ) ) }
         'Have criteria?'  = @{ main = @(
             @( E 'Fetch market data' ),

@@ -14,9 +14,8 @@ function Build-EstateSetDigitalAccount {
     $resolve = Build-Pg 'Resolve Account' @(220, 0) `
         "=SELECT id, hit_count, candidates FROM estate.fn_resolve_digital_account((`$1::jsonb)->>'provider', NULLIF((`$1::jsonb)->>'username',''));" `
         ([ordered]@{ provider = '$(''Start'').item.json.provider'; username = '$(''Start'').item.json.username' })
-    $ifBad = Build-If 'Account unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-    $errBad = Build-ToolError 'Account ambiguous' @(660, 200) `
-        "=The account '{{ `$('Start').item.json.provider }}' resolves to {{ `$('Resolve Account').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Account').item.json.candidates) }}. Ask which one (add the username), or check the provider."
+    $rg = New-ResolveGate -Entity 'Account' -ResolveName 'Resolve Account' -Label 'The account' -Field 'provider' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask which one (add the username), or check the provider.'
 
     # Nur genannte Felder erscheinen (-If); der Hinweis "unveraendert" steht als Note darunter.
     $S = "`$('Start').item.json"
@@ -53,12 +52,8 @@ function Build-EstateSetDigitalAccount {
         (New-HitlLine 'estate.label.notes'           "$S.notes" -If "$S.notes")
         (New-HitlNote -Key 'core.note.unchanged_fields')
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Set rejected' -RejectPos @(2420, 200)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the set_digital_account action'
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Set rejected' @(2420, 200) "={{ `$('Set account (atomic)').item.json.reason }}"
     $ret = Build-Return @(2420, 0) @(
         ,@('ok','true','boolean')
         ,@('digital_account_id', "={{ `$('Set account (atomic)').item.json.digital_account_id }}", 'number')
@@ -69,8 +64,8 @@ function Build-EstateSetDigitalAccount {
     $stickyFn = Build-Sticky 'set_ (partiell) + adults_only + Fundort-Regel' @(1980, -260) `
         'estate.fn_set_digital_account (partielles UPDATE) — NIE Geheimnisse' `
         'Resolve (Anbieter + optional Nutzername) -> Account unique? VOR dem Gate. estate.fn_set_digital_account updated partiell; NIE Passwörter (Fundort-Verweise); seed_backup_location bleibt crypto-gekoppelt gegen die EFFEKTIVE Kategorie (bestehend ODER neu); adults_only-DB-Backstop; not-found = RAISE. updated_at pflegt der Touch-Trigger.' 250 540
-    $nodes = @($trig, $resolve, $ifBad, $errBad) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
-               $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig, $resolve, $rg.If, $rg.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved,
+               $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Resolve Account' ) ) }
         'Resolve Account'        = @{ main = @( ,@( E 'Account unique?' ) ) }

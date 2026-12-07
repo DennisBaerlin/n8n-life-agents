@@ -42,23 +42,15 @@ function Build-CronMonitorCheckTriggers {
     # Parse je Item (Stufe 1 der Validierungs-Kaskade); trigger_id via pairedItem-Kette,
     # nie durchs Modell (Modell-Output ist untrusted).
     $shapeJs = Get-MonitorShapeJs -PerItem -ResultExprJs 'return { json: { observation: Object.assign({ trigger_id: $(''Load due web triggers'').item.json.id }, obs) } };'
-    $shape = [ordered]@{
-        parameters = [ordered]@{ mode = 'runOnceForEachItem'; jsCode = $shapeJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(180, -140)
-        id = (New-Id); name = 'Shape web observations'
-    }
+    $shape = New-CodeNode 'Shape web observations' @(180, -140) $shapeJs -Mode runOnceForEachItem -ModeFirst
 
-    $collect = [ordered]@{
-        parameters = [ordered]@{ jsCode = @'
+    $collect = New-CodeNode 'Collect observations' @(360, -140) @'
 const items = $input.all();
 return [{ json: {
   run_ts: $('Load due web triggers').first().json.run_ts,
   observations: items.map(i => i.json.observation)
 } }];
-'@ }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(360, -140)
-        id = (New-Id); name = 'Collect observations'
-    }
+'@
 
     # Eine atomare Auswertung (sql/Paket-Methoden-Beschaffung + Validierung + Latch/Ratchet/Advance off-canvas).
     # Textkatalog: die Texte (Owner-Sprache, core.fn_ui_texts_for) in derselben Anweisung wie Latch/Advance —
@@ -134,11 +126,7 @@ if (fired.length) { L.push(''); L.push(U.t('core.monitor.fired_note')); }
 return [{ json: { message: L.join('\n') } }];
 '@
     $jsBuild = $jsBuild.Replace('__DOMAIN_PACKAGE__', $domainJson)
-    $build = [ordered]@{
-        parameters = [ordered]@{ jsCode = $jsBuild }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(900, 0)
-        id = (New-Id); name = 'Build message'
-    }
+    $build = New-CodeNode 'Build message' @(900, 0) $jsBuild
 
     # Deterministischer Text mit DB-Werten (Trigger-Labels!) -> zentrales Escape via Helper
     # (ein Label mit '_' haette den Alert vorher gecrasht — Gotcha "can't parse entities").

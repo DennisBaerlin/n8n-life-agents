@@ -73,14 +73,7 @@ return out;
 '@
     $warn  = ([string][char]0x26A0 + [string][char]0xFE0F)
     $fmtJs = $fmtJs.Replace('__WARN__', $warn)
-    $format = [ordered]@{
-        parameters  = [ordered]@{ jsCode = $fmtJs; mode = 'runOnceForAllItems' }
-        type        = 'n8n-nodes-base.code'
-        typeVersion = 2
-        position    = @(220, 0)
-        id          = (New-Id)
-        name        = 'Format Message'
-    }
+    $format = New-CodeNode 'Format Message' @(220, 0) $fmtJs -Mode runOnceForAllItems
 
     # Inline (nicht New-TelegramSendNode): Text wird nicht escapt (Format Message escapt upstream).
     # chatId = Platzhalter -> deploy_workflows.sh re-injiziert die echte Owner-chat_id.

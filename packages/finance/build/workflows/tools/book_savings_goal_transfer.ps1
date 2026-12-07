@@ -15,10 +15,8 @@ function Build-BookSavingsGoalTransfer {
         "=SELECT id, hit_count, candidates FROM finance.fn_resolve_savings_goal((`$1::jsonb)->>'savings_goal_name', TRUE);" `
         ([ordered]@{ savings_goal_name = '$(''Start'').item.json.savings_goal_name' })
 
-    $ifGoal = Build-If 'Goal unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errGoal = Build-ToolError 'Goal ambiguous' @(660, 200) `
-        "=Savings goal '{{ `$('Start').item.json.savings_goal_name }}' resolves to {{ `$('Resolve Goal').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Goal').item.json.candidates) }}. Ask the user which exact goal."
+    $rg = New-ResolveGate -Entity 'Goal' -ResolveName 'Resolve Goal' -Label 'Savings goal' -Field 'savings_goal_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact goal.'
 
     # Von/An loest die fn selbst auf (Namen; nur cash/Festgeld, Depot -> Verweis auf die Reservierung) und leitet
     # fehlende aus dem Sparziel ab (Topf = Zielkonto der Sparrate, Von = Abbuchungskonto bzw. Reserve-Konto);
@@ -58,18 +56,10 @@ function Build-BookSavingsGoalTransfer {
         (New-HitlNote -Key 'finance.note.rate_continues' -If "$E.rate_pot_name" -Params @{ pot = "$E.rate_pot_label" })
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    # Write: intern fn_book_transfer (zwei Beine) + Tag-Zuordnung je direction.
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Movement rejected' -RejectPos @(2420, 200)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the book_savings_goal_transfer action'
-
-    # Write: intern fn_book_transfer (zwei Beine) + Tag-Zuordnung je direction.
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Movement rejected' @(2420, 200) `
-        "={{ `$('Book savings movement (atomic)').item.json.reason }}"
 
     # Post-State: neuer Ziel-Stand + Salden beider Konten (von der fn berechnet).
     $ret = Build-Return @(2420, 0) @(
@@ -100,8 +90,8 @@ function Build-BookSavingsGoalTransfer {
         'fn-Rückgabe {ok:false, reason}' `
         'amount<=0 / direction nicht im Enum / Konto- und Reserve-Ablehnungen (not_reserve, insufficient_share, use_relocate, missing_from/missing_to, ...) / from==to / interner Transfer {ok:false} (z. B. Cross-Currency ohne to_amount) liefert die fn als {ok:false, reason} -> Movement rejected reicht reason an den Agenten (weiche Rückfrage, kein RAISE/Owner-Alert). Nur ok=true bucht + stempelt. Normalerweise fängt schon der Probelauf das vor der Karte ab.' 240 440
 
-    $nodes = @($trig, $resGoal, $ifGoal, $errGoal) + $wg.Nodes + @(
-               $summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret,
+    $nodes = @($trig, $resGoal, $rg.If, $rg.Err) + $wg.Nodes + @(
+               $summary, $at.Request, $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret,
                $stickyOverview, $stickyDry, $stickyFn, $stickyOk)
 
     $conns = [ordered]@{

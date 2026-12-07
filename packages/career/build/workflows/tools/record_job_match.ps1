@@ -22,9 +22,7 @@ function Build-RecordJobMatch {
         (New-HitlLine 'career.label.location'  "$S.location" -OmitEmpty)
         (New-HitlLine 'career.label.link'      "$S.url" -OmitEmpty)
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(640, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(860, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName 'Record match' -Pos @(640, 0) -RejectName 'Record rejected' -RejectPos @(1520, 240)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1080, 200) 'the record_job_match action'
 
     # source fest 'forwarded' (nie $fromAI); external_id optional (NULL -> reiner INSERT, kein Dedup).
@@ -39,9 +37,6 @@ function Build-RecordJobMatch {
             external_id    = '$(''Start'').item.json.external_id'
             chat_id  = "String(`$('Start').item.json.chat_id || '')"
         })
-
-    $ifWriteOk = Build-If 'Write ok?' @(1300, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Record rejected' @(1520, 240) "={{ `$('Record match').item.json.reason }}"
 
     # Zero-Spam-Angebot: nach erfolgreichem Vormerken den werktaeglichen Job-Scan anbieten, aber nur wenn der Notschalter
     # cron_enable.score_jobs an ist (sonst haette ein Einschalten keine Wirkung) und der Scan fuer diese
@@ -76,8 +71,8 @@ function Build-RecordJobMatch {
         'Angebot an den Absender nach Write (Seitenkanal-Ausnahme, Muster publish_plan)' `
         'Nach erfolgreichem Vormerken UND wenn der Notschalter cron_enable.score_jobs an ist UND der Scan fuer DIESE Person aus ist (Read scan flag: Notschalter + core.fn_reminder_allowed(score_jobs, Person aus chat_id) -> Offer scan?; bei ausgeschaltetem Notschalter kein Angebot, ein Einschalten wirkte nicht): [Job-Suche aktivieren] (callback_data rem:on:score_jobs) -> generischer Dispatch -> core.fn_handle_reminder_cb -> agent.reminder_prefs der TIPPENDEN Person (Roter Faden Paket B: Job-Vorschläge je Person, auch für Mitglieder). Zero-Spam: für die Person schon an -> kein Angebot. Abschalten per Knopf an jeder Treffer-Karte (rem:off:score_jobs) oder in /reminders; der Notschalter für alle bleibt die Konsole (lifeagents config set cron_enable score_jobs false). Return liest die Post-State-Felder explizit aus Record match.' 320 540
 
-    $nodes = @($trig, $summary, $reqApproval, $ifApproved, $retCancelled, $record,
-               $ifWriteOk, $errWrite, $readScan, $ifOffer, $offerScan, $ret,
+    $nodes = @($trig, $summary, $at.Request, $at.Approved, $retCancelled, $record,
+               $at.WriteOk, $at.Reject, $readScan, $ifOffer, $offerScan, $ret,
                $stickyBalance, $stickyOffer)
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Build Approval Summary' ) ) }

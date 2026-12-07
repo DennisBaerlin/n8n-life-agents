@@ -107,18 +107,10 @@ function Build-SetInsurance {
         (New-HitlNote -Key 'finance.note.set_insurance_pause' -If "($S.status == 'cancelled' || $S.status == 'expired')")
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(2200, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    # Der Write macht partielles UPDATE + Recurring-Sync (Betrag/Schedule) + Kuendigungs-Kaskade.
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1980, 0) -RejectName 'Update rejected' -RejectPos @(2860, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(2420, 240) 'the set_insurance action'
-
-    # Der Write macht partielles UPDATE + Recurring-Sync (Betrag/Schedule) + Kuendigungs-Kaskade.
-    $ifWriteOk = Build-If 'Write ok?' @(2640, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Update rejected' @(2860, 240) `
-        "={{ `$('Set insurance (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2860, 0) @(
         ,@('ok','true','boolean')
@@ -138,8 +130,8 @@ function Build-SetInsurance {
         'fn-Rückgabe {ok:false, reason}' `
         'Nicht-positiver/unstimmiger Beitrag, Rhythmus ohne Betrag, Split-Guards -> {ok:false, reason} -> Update rejected reicht reason an den Agenten (weiche Rückfrage, kein RAISE/Owner-Alert). Nur ok=true ändert wirklich. Normalerweise fängt schon der Probelauf diese Fälle vor der Karte ab; hier landet nur, was sich zwischen Karte und Tipp geändert hat.' 200 400
 
-    $nodes = @($trig, $resIns, $rg.If, $rg.Err, $readCur, $preview, $ifFields, $errFields, $pg.Resolve, $pg.If, $pg.Err, $resAcc, $ifAcc, $errAcc) + $wg.Nodes + @($summary, $reqApproval,
-               $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyGen, $stickyOk)
+    $nodes = @($trig, $resIns, $rg.If, $rg.Err, $readCur, $preview, $ifFields, $errFields, $pg.Resolve, $pg.If, $pg.Err, $resAcc, $ifAcc, $errAcc) + $wg.Nodes + @($summary, $at.Request,
+               $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyGen, $stickyOk)
 
     $conns = [ordered]@{
         'Start'                     = @{ main = @( ,@( E 'Resolve Insurance' ) ) }

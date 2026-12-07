@@ -15,23 +15,16 @@ function Build-SetPension {
         "=SELECT id, hit_count, candidates FROM finance.fn_resolve_pension((`$1::jsonb)->>'pension_name', NULL);" `
         ([ordered]@{ pension_name = '$(''Start'').item.json.pension_name' })
 
-    $ifPen = Build-If 'Pension unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errPen = Build-ToolError 'Pension ambiguous' @(660, 200) `
-        "=Pension '{{ `$('Start').item.json.pension_name }}' resolves to {{ `$('Resolve Pension').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Pension').item.json.candidates) }}. Ask the user which exact provision."
+    $rg = New-ResolveGate -Entity 'Pension' -ResolveName 'Resolve Pension' -Label 'Pension' -Field 'pension_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact provision.'
 
     $readCur = Build-Pg 'Read Current' @(660, 0) `
         "=SELECT p.current_value, p.status::text AS status, rc.schedule_interval, rc.schedule_unit::text AS schedule_unit FROM finance.pension p LEFT JOIN finance.recurring_payments rc ON rc.id = finance.fn_recurring_current(p.recurring_payment_id, current_date) WHERE p.id = ((`$1::jsonb)->>'id')::int;" `
         ([ordered]@{ id = '$(''Resolve Pension'').item.json.id' })
 
     # Optionalen Eigentuemer-Wechsel aufloesen (Name -> Slug; leer = unveraendert).
-    $resPerson = Build-ResolvePerson 'Resolve Person' @(880, 360) 'owner_person'
-
-    $ifPersonBad = Build-If 'Person invalid?' @(1100, 360) `
-        "={{ !!`$('Start').item.json.owner_person && `$('Resolve Person').item.json.hit_count !== 1 }}" 'true' 'equals' 'boolean'
-
-    $errPerson = Build-ToolError 'Person unresolved' @(1320, 480) `
-        "=The owner person '{{ `$('Start').item.json.owner_person }}' could not be uniquely resolved ({{ `$('Resolve Person').item.json.hit_count }} match(es)). Candidates: {{ JSON.stringify(`$('Resolve Person').item.json.candidates) }}. Ask which household member."
+    $pg = New-PersonGate -Field 'owner_person' -Label 'owner person' -Pos @(880, 360) -ErrPos @(1320, 480) `
+        -Hint 'Ask which household member.'
 
     # Abbuchungskonto nur fuer den ersten Beitrag einer Vorsorge ohne Beitrag (leer = kein Konto; ob es gebraucht wird,
     # entscheidet der Probelauf).
@@ -101,17 +94,9 @@ function Build-SetPension {
         (New-HitlLine 'core.label.note'             "$S.notes" -If "$S.notes")
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1760, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1980, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1760, 0) -RejectName 'Update rejected' -RejectPos @(2640, 240)
 
     $cancelBranch = New-HandoffCancelBranch -Pos @(2200, 240) -Action 'the set_pension action'
-
-    $ifWriteOk = Build-If 'Write ok?' @(2420, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Update rejected' @(2640, 240) `
-        "={{ `$('Set pension (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2640, 0) @(
         ,@('ok','true','boolean')
@@ -131,8 +116,8 @@ function Build-SetPension {
         'fn_set_pension: partielles UPDATE + Beitrags-Kette + Status-Kaskade' `
         'Wert/Status/Stammdaten. current_value ohne Datum -> heute. BEITRAG steht nur an der Beitrags-Kette: neuer Beitrag -> fn_change_owned_recurring (Korrektur direkt nach der Anlage in place, sonst neues Glied ab effective_from, Default nächster offener Termin; der alte Beitrag bleibt Historie). Vorsorge ohne Beitrag: der erste Beitrag legt die Kette an (effective_from = erste Abbuchung, Konto aus Resolve Debit Account). Beitrag 0 gibt es nicht (beitragsfrei = status paused). STATUS-KASKADE über alle Glieder: paused/paid_out -> paused; active -> wieder active bzw. Folge-Zeile ab heute, wenn der Beitrag beendet war.' 220 480
 
-    $nodes = @($trig, $resPen, $ifPen, $errPen, $readCur, $resPerson, $ifPersonBad, $errPerson, $resAcc, $ifAcc, $errAcc) + $wg.Nodes + @($summary, $reqApproval,
-               $ifApproved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv)
+    $nodes = @($trig, $resPen, $rg.If, $rg.Err, $readCur, $pg.Resolve, $pg.If, $pg.Err, $resAcc, $ifAcc, $errAcc) + $wg.Nodes + @($summary, $at.Request,
+               $at.Approved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyOv)
 
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Resolve Pension' ) ) }

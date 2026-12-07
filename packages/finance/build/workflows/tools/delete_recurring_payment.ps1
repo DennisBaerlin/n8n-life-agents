@@ -12,10 +12,8 @@ function Build-DeleteRecurringPayment {
         "=SELECT id, hit_count, candidates FROM finance.fn_resolve_recurring_payment((`$1::jsonb)->>'recurring_payment_name', FALSE);" `
         ([ordered]@{ recurring_payment_name = '$(''Start'').item.json.recurring_payment_name' })
 
-    $ifUnique = Build-If 'Recurring Payment unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errAmbiguous = Build-ToolError 'Recurring Payment ambiguous' @(660, 200) `
-        "=Recurring payment '{{ `$('Start').item.json.recurring_payment_name }}' resolves to {{ `$('Resolve Recurring Payment').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Recurring Payment').item.json.candidates) }}. Ask the user which exact one."
+    $rg = New-ResolveGate -Entity 'Recurring Payment' -ResolveName 'Resolve Recurring Payment' -Label 'Recurring payment' `
+        -Field 'recurring_payment_name' -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact one.'
 
     $readRp = Build-Pg 'Read Recurring' @(660, 0) `
         "=SELECT rp.amount, (SELECT a.currency FROM finance.accounts a WHERE a.id = rp.account_id) AS currency, rp.status::text AS rp_status, (SELECT COUNT(*)::int FROM finance.transactions t WHERE t.recurring_payment_id = rp.id) AS tx_count FROM finance.recurring_payments rp WHERE rp.id = ((`$1::jsonb)->>'id')::int;" `
@@ -42,18 +40,10 @@ function Build-DeleteRecurringPayment {
         (New-HitlNote -Key 'finance.note.delete_rp_hard')
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1760, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1980, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    # Der Write prueft erneut, falls sich seit dem Probelauf etwas geaendert hat.
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1760, 0) -RejectName 'Delete rejected' -RejectPos @(2640, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(2200, 240) 'the delete_recurring_payment action'
-
-    # Der Write prueft erneut, falls sich seit dem Probelauf etwas geaendert hat.
-    $ifWriteOk = Build-If 'Write ok?' @(2420, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Delete rejected' @(2640, 240) `
-        "={{ `$('Delete recurring (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2640, 0) @(
         ,@('ok','true','boolean')
@@ -69,8 +59,8 @@ function Build-DeleteRecurringPayment {
         'Hard-DELETE nur für standalone, referenzfrei' `
         'fn_delete_recurring_payment löscht NUR standalone Dauerauftraege. Entitäts-besessen (Versicherung/Kredit/Pension/Sparziel/Sparplan referenziert die rp) -> {ok:false, owner} -> set_/close_-Tool der Entität. Gebuchte Transaktionen (recurring_payment_id) -> {ok:false} (erst voiden). Zubringer (Transfer ins Verrechnungskonto eines aktiven Sparplans oder in den Topf eines aktiven Sparziels) -> {ok:false, code:''feeds_savings''}, nur mit confirm_feeds_savings=true (Nutzer bestätigt, dass es ihn nicht mehr gibt) gelöscht. Sonst: DELETE recurring_payment (skips per ON DELETE CASCADE). Nicht gefunden/mehrdeutig -> {ok:false} mit Kandidaten (fängt vorher Recurring Payment unique?; Resolver p_active_only=FALSE -> findet auch pausierte).' 260 520
 
-    $nodes = @($trig, $resRp, $ifUnique, $errAmbiguous, $readRp) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled,
-               $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig, $resRp, $rg.If, $rg.Err, $readRp) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
+               $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
 
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Resolve Recurring Payment' ) ) }

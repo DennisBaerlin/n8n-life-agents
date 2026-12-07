@@ -12,10 +12,8 @@ function Build-SetAccountInterest {
         "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account((`$1::jsonb)->>'account_name', NULL, TRUE);" `
         ([ordered]@{ account_name = '$(''Start'').item.json.account_name' })
 
-    $ifAcct = Build-If 'Account unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errAcct = Build-ToolError 'Account ambiguous' @(660, 200) `
-        "=Account '{{ `$('Start').item.json.account_name }}' resolves to {{ `$('Resolve Account').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Account').item.json.candidates) }}. Ask the user which exact account."
+    $rg = New-ResolveGate -Entity 'Account' -ResolveName 'Resolve Account' -Label 'Account' -Field 'account_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact account.'
 
     # Read-only Vorschau der wirksamen Werte aus derselben fn wie die Buchung (fn_interest_rate_preview,
     # Karte = Buchung): geerbte Kadenz/Tage/auto_post bei reinem Satzwechsel, Zinsmethode samt Grund, und die
@@ -69,17 +67,9 @@ function Build-SetAccountInterest {
         (New-HitlNote -Key 'finance.note.set_interest_closes_open')
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1760, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1980, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1760, 0) -RejectName 'Update rejected' -RejectPos @(2640, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(2200, 240) 'the set_account_interest action'
-
-    $ifWriteOk = Build-If 'Write ok?' @(2420, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Update rejected' @(2640, 240) `
-        "={{ `$('Set interest (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2640, 0) @(
         ,@('ok','true','boolean')
@@ -99,8 +89,8 @@ function Build-SetAccountInterest {
         'Vorschau = Buchung (fn_interest_rate_preview)' `
         'Resolve interest defaults ruft dieselbe fn, die fn_set_account_interest für die wirksamen Werte nutzt: Rhythmus/Tage/auto_post geerbt oder neu, day_count_convention = Override > Vorgängerzeile > Kontotyp (mit Grund). Preview ok? false -> ToolError VOR der Karte (der Owner bestätigt nie, was danach abgelehnt würde). KEIN dupliziertes Mapping im Workflow.' 260 480
 
-    $nodes = @($trig, $resAcct, $ifAcct, $errAcct, $resInt, $ifPreOk, $errPre) + $wg.Nodes + @($summary, $reqApproval,
-               $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv, $stickyResInt)
+    $nodes = @($trig, $resAcct, $rg.If, $rg.Err, $resInt, $ifPreOk, $errPre) + $wg.Nodes + @($summary, $at.Request,
+               $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyOv, $stickyResInt)
 
     $conns = [ordered]@{
         'Start'                    = @{ main = @( ,@( E 'Resolve Account' ) ) }

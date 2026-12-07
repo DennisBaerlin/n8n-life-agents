@@ -33,18 +33,10 @@ function Build-DeleteAccount {
         (New-HitlNote -Key 'finance.note.delete_account_hard')
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1540, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    # Der Write prueft erneut, falls sich seit dem Probelauf etwas geaendert hat.
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1320, 0) -RejectName 'Delete rejected' -RejectPos @(2200, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1760, 240) 'the delete_account action'
-
-    # Der Write prueft erneut, falls sich seit dem Probelauf etwas geaendert hat.
-    $ifWriteOk = Build-If 'Write ok?' @(1980, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Delete rejected' @(2200, 240) `
-        "={{ `$('Delete account (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2200, 0) @(
         ,@('ok','true','boolean')
@@ -60,8 +52,8 @@ function Build-DeleteAccount {
         'Löschen nur ohne jede Referenz' `
         'fn_delete_account prüft alle FK-Referenzen (Transaktionen, Depot-Holdings, abbuchende recurring_payments und Ziele eines Dauer-Übertrags, Sparziel-Reserve-Journal, Sparpläne, Kredite (loan/debit/disbursement), Verrechnungskonto-Nutzung). Beliebige Referenz: {ok:false, reason, ...count} OHNE Write -> Delete rejected (für aktive Konten close_account nutzen). Sonst: DELETE interest_rates (CASCADE) + balance-Zeile (KEIN CASCADE -> explizit) + Konto; action=deleted. Nicht gefunden/mehrdeutig: {ok:false, code} (nicht gefunden fängt vorher das Found?-Gate des Tools).' 260 520
 
-    $nodes = @($trig, $readAcc, $found.If, $found.Err) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled,
-               $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig, $readAcc, $found.If, $found.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
+               $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
 
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Read Account' ) ) }

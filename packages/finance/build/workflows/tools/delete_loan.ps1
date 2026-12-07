@@ -12,10 +12,8 @@ function Build-DeleteLoan {
         "=SELECT loan_id AS id, hit_count, candidates FROM finance.fn_resolve_loan((`$1::jsonb)->>'loan_name', FALSE);" `
         ([ordered]@{ loan_name = '$(''Start'').item.json.loan_name' })
 
-    $ifUnique = Build-If 'Loan unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errAmbiguous = Build-ToolError 'Loan ambiguous' @(660, 200) `
-        "=Loan '{{ `$('Start').item.json.loan_name }}' resolves to {{ `$('Resolve Loan').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Loan').item.json.candidates) }}. Ask the user which exact loan."
+    $rg = New-ResolveGate -Entity 'Loan' -ResolveName 'Resolve Loan' -Label 'Loan' -Field 'loan_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact loan.'
 
     $readLoan = Build-Pg 'Read Loan' @(660, 0) `
         "=SELECT l.lender, l.status::text AS loan_status, l.original_amount, GREATEST(-COALESCE(bal.balance,0),0) AS remaining_debt, (SELECT COUNT(*)::int FROM finance.transactions t WHERE t.loan_id = l.id AND t.category IN ('loan_payment','principal','settlement')) AS repayment_count FROM finance.loans l LEFT JOIN finance.account_balances bal ON bal.account_id = l.loan_account_id WHERE l.id = ((`$1::jsonb)->>'id')::int;" `
@@ -40,18 +38,10 @@ function Build-DeleteLoan {
         (New-HitlNote -Key 'finance.note.delete_loan_hard')
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1760, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1980, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    # Der Write prueft erneut, falls sich seit dem Probelauf etwas geaendert hat.
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1760, 0) -RejectName 'Delete rejected' -RejectPos @(2640, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(2200, 240) 'the delete_loan action'
-
-    # Der Write prueft erneut, falls sich seit dem Probelauf etwas geaendert hat.
-    $ifWriteOk = Build-If 'Write ok?' @(2420, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Delete rejected' @(2640, 240) `
-        "={{ `$('Delete loan (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2640, 0) @(
         ,@('ok','true','boolean')
@@ -68,8 +58,8 @@ function Build-DeleteLoan {
         'Inverse von create_loan; nur Fehlanlagen' `
         'fn_delete_loan zählt gebuchte Raten (category loan_payment/principal/settlement). >0: {ok:false, reason} OHNE Write -> Delete rejected (settle_loan/set_loan nutzen). =0: löscht (Inverse von create_loan) alle Tx mit loan_id (Eröffnung + ggf. Auszahlung; Trigger rechnen Giro-/Loan-Saldo neu), Loan-Stammdaten, Rate-rp, balance-Zeile + das dedizierte Loan-Konto. Debit-/Disbursement-Konto bleiben. Nicht gefunden/mehrdeutig -> {ok:false} mit Kandidaten (fängt vorher Loan unique?; Resolver p_active_only=FALSE -> findet auch paused).' 260 520
 
-    $nodes = @($trig, $resLoan, $ifUnique, $errAmbiguous, $readLoan) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled,
-               $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig, $resLoan, $rg.If, $rg.Err, $readLoan) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
+               $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
 
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Resolve Loan' ) ) }

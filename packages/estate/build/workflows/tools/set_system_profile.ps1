@@ -32,12 +32,8 @@ function Build-EstateSetSystemProfile {
         (New-HitlLine 'estate.label.hints'             "$S.notes" -If "$S.notes")
         (New-HitlNote -Key 'core.note.unchanged_fields')
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1540, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1320, 0) -RejectName 'Set rejected' -RejectPos @(2200, 200)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1760, 200) 'the set_system_profile action'
-    $ifWriteOk = Build-If 'Write ok?' @(1980, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Set rejected' @(2200, 200) "={{ `$('Set profile (atomic)').item.json.reason }}"
     $ret = Build-Return @(2200, 0) @(
         ,@('ok','true','boolean')
         ,@('created', "={{ `$('Set profile (atomic)').item.json.created }}", 'boolean')
@@ -48,7 +44,7 @@ function Build-EstateSetSystemProfile {
     $stickyFn = Build-Sticky 'Singleton-UPSERT + adults_only + Grenzregel' @(1760, -280) `
         'estate.fn_set_system_profile (Haushalts-Singleton, atomar)' `
         'Schreibt estate.fn_set_system_profile atomar: UPSERT auf die EINE Haushalts-Zeile (scope=household, CHECK-fixiert -> strukturell 0/1 Zeile; created=true beim ersten Write) + partiell (COALESCE, nicht gesendet = unverändert). KEIN person_id/-Resolve (Household-Singleton). adults_only-DB-Backstop (Kind -> {ok:false} ohne Write). GRENZREGEL: nur Fundort-Verweise (backup_key-Offline-Kopie-FUNDORT, Admin/Restore-Weg) — NIE das Geheimnis selbst. updated_at pflegt der Touch-Trigger.' 260 560
-    $nodes = @($trig) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Dry run' ) ) }
         'Dry run'                = @{ main = @( ,@( E 'Dry run ok?' ) ) }

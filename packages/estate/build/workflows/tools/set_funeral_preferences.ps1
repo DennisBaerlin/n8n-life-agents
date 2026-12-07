@@ -38,12 +38,8 @@ function Build-EstateSetFuneralPreferences {
         (New-HitlLine 'estate.label.wishes'          "$S.wishes" -If "$S.wishes")
         (New-HitlNote -Key 'core.note.unchanged_fields')
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Set rejected' -RejectPos @(2420, 200)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the set_funeral_preferences action'
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Set rejected' @(2420, 200) "={{ `$('Set wishes (atomic)').item.json.reason }}"
     $ret = Build-Return @(2420, 0) @(
         ,@('ok','true','boolean')
         ,@('person_id', "={{ `$('Set wishes (atomic)').item.json.person_id }}", 'string')
@@ -55,8 +51,8 @@ function Build-EstateSetFuneralPreferences {
     $stickyFn = Build-Sticky 'set_ UPSERT je Person + Tri-State + adults_only' @(1980, -260) `
         'estate.fn_set_funeral_preferences (UPSERT, Tri-State Vorsorgevertrag)' `
         'Person (Pflicht) -> Slug via core.fn_resolve_person -> Person unique? VOR dem Gate. estate.fn_set_funeral_preferences UPSERTet (1 Zeile je Person; created=true beim ersten Write) + partiell. has_prepaid_contract ist TRI-STATE (NULL=unbekannt): nur ein explizit gesendeter true/false-Wert ändert ihn. adults_only-DB-Backstop. updated_at pflegt der Touch-Trigger.' 250 540
-    $nodes = @($trig, $resPerson, $ifBad, $errBad) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
-               $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig, $resPerson, $ifBad, $errBad) + $wg.Nodes + @($summary, $at.Request, $at.Approved,
+               $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Resolve Person' ) ) }
         'Resolve Person'         = @{ main = @( ,@( E 'Person unique?' ) ) }

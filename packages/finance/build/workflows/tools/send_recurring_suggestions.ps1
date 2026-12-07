@@ -19,11 +19,7 @@ const items = Array.isArray(q.items) ? q.items : [];
 if (items.length === 0) { return [{ json: { nothing: true } }]; }
 return items.map((i) => ({ json: i }));
 '@
-    $split = [ordered]@{
-        parameters = [ordered]@{ jsCode = $splitJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(440, 0)
-        id = (New-Id); name = 'Split messages'
-    }
+    $split = New-CodeNode 'Split messages' @(440, 0) $splitJs
     $ifNothing = Build-If 'Nothing to send?' @(660, 0) "={{ `$json.nothing === true }}" 'true' 'equals' 'boolean'
     $send = New-TelegramInlineKeyboardSendNode 'Send suggestion' @(880, 120) '={{ $json.message }}' `
         @( @{ Text = '={{ $json.btn_accept }}'; Data = '={{ $json.data_ok }}' }, @{ Text = '={{ $json.btn_decline }}'; Data = '={{ $json.data_no }}' } ) `
@@ -49,11 +45,7 @@ if ($('Send suggestion').isExecuted) {
 }
 return [{ json: { sent, offered, rejected: Array.isArray(q.rejected) ? q.rejected : [], more: q.more || 0, group: Number(q.group) || 0 } }];
 '@
-    $collect = [ordered]@{
-        parameters = [ordered]@{ jsCode = $collectJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1100, 0)
-        id = (New-Id); name = 'Collect results'
-    }
+    $collect = New-CodeNode 'Collect results' @(1100, 0) $collectJs
     $record = Build-Pg 'Record sent' @(1320, 0) "=SELECT finance.fn_record_recurring_suggestions_sent(`$1::jsonb) AS r;" ([ordered]@{
         chat_id  = "String(`$('Start').first().json.chat_id || '')"
         sent     = "`$('Collect results').first().json.sent"

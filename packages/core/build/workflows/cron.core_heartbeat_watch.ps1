@@ -24,11 +24,7 @@ try { r = JSON.parse($input.first().json.r || '{}'); } catch (e) { r = {}; }
 const list = Array.isArray(r.messages) ? r.messages : [];
 return list.map(m => ({ json: { key: String(m.key), chat_id: String(m.chat_id), text: String(m.text || '') } }));
 '@
-    $split = [ordered]@{
-        parameters = [ordered]@{ jsCode = $splitJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-220, 0)
-        id = (New-Id); name = 'Split messages'
-    }
+    $split = New-CodeNode 'Split messages' @(-220, 0) $splitJs
 
     # Genau ein Versuch (-MaxTries 1), dann Fehler-Ausgang: die Wiederholung macht der
     # naechste Lauf nach dem Sende-Abstand aus fn_heartbeat_finish.

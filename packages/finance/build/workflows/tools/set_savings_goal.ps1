@@ -12,23 +12,16 @@ function Build-SetSavingsGoal {
         "=SELECT id, hit_count, candidates FROM finance.fn_resolve_savings_goal((`$1::jsonb)->>'goal_name', NULL);" `
         ([ordered]@{ goal_name = '$(''Start'').item.json.goal_name' })
 
-    $ifGoal = Build-If 'Goal unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errGoal = Build-ToolError 'Goal ambiguous' @(660, 200) `
-        "=Savings goal '{{ `$('Start').item.json.goal_name }}' resolves to {{ `$('Resolve Goal').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Goal').item.json.candidates) }}. Ask the user which exact goal."
+    $rg = New-ResolveGate -Entity 'Goal' -ResolveName 'Resolve Goal' -Label 'Savings goal' -Field 'goal_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact goal.'
 
     $readCur = Build-Pg 'Read Current' @(660, 0) `
         "=SELECT target_amount, target_date, status::text AS status FROM finance.savings_goals WHERE id = ((`$1::jsonb)->>'id')::int;" `
         ([ordered]@{ id = '$(''Resolve Goal'').item.json.id' })
 
     # Optionale beguenstigte Person aufloesen (Name -> Slug; leer = unveraendert).
-    $resPerson = Build-ResolvePerson 'Resolve Person' @(880, 360) 'beneficiary_person'
-
-    $ifPersonBad = Build-If 'Person invalid?' @(1100, 360) `
-        "={{ !!`$('Start').item.json.beneficiary_person && `$('Resolve Person').item.json.hit_count !== 1 }}" 'true' 'equals' 'boolean'
-
-    $errPerson = Build-ToolError 'Person unresolved' @(1320, 480) `
-        "=The beneficiary '{{ `$('Start').item.json.beneficiary_person }}' could not be uniquely resolved ({{ `$('Resolve Person').item.json.hit_count }} match(es)). Candidates: {{ JSON.stringify(`$('Resolve Person').item.json.candidates) }}. Ask which household member."
+    $pg = New-PersonGate -Field 'beneficiary_person' -Label 'beneficiary' -Pos @(880, 360) -ErrPos @(1320, 480) `
+        -Hint 'Ask which household member.'
 
     # Optionaler Reserve-Topf (Name -> id, saldo-basiert: finance.fn_goal_pot_account_types), optional wie beneficiary_person.
     # Leer -> id NULL -> fn laesst den Topf unveraendert. Gesetzt -> rate.target_account_id zieht mit (Rate wird Umbuchung);
@@ -116,17 +109,9 @@ function Build-SetSavingsGoal {
         (New-HitlNote -Key 'finance.note.set_goal_recalc' -If "($S.target_amount || $S.target_date) && !$Y.covered")
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(2640, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(2860, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(2640, 0) -RejectName 'Update rejected' -RejectPos @(3520, 240)
 
     $cancelBranch = New-HandoffCancelBranch -Pos @(3080, 240) -Action 'the set_savings_goal action'
-
-    $ifWriteOk = Build-If 'Write ok?' @(3300, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Update rejected' @(3520, 240) `
-        "={{ `$('Set goal (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(3520, 0) @(
         ,@('ok','true','boolean')
@@ -155,9 +140,9 @@ function Build-SetSavingsGoal {
         'fn_set_savings_goal: Rate Rest/Rest-Zeit + Recurring-Sync' `
         'Ziel/Datum-Änderung -> Sparrate = (Zielbetrag - bereits gespart) / echte Abbuchungstermine bis zum Ziel (fn_savings_rate_schedule, NICHT Gesamt/Gesamt) -> verknüpfte Sparrate (recurring) in-place. Gedecktes Ziel (Rest <= 0): Datum/Betrag ändern ist ok, covered=true, Rate bleibt. Ziel OHNE Rate mit Rest: account_name (Resolve Funding/Funding invalid?) legt eine Rate in den Topf an (reserve_account_name oder Konto mit dem größten Anteil); ohne account_name -> code no_rate_running + required_monthly_rate (Agent fragt nach dem Konto). Fließt vom Abbuchungskonto schon ein freistehender Dauerauftrag in den Topf (fn_goal_transfer_candidates): ohne replace_transfer -> existing_transfer (Dry run rejected); true -> die Rate führt ihn fort (sein Betrag, Tag, nächster Termin), er endet dann (Karten-Hinweis aus card_lines); false -> zusätzliche Rate. Status completed/cancelled -> {ok:false} mit Verweis auf close_savings_goal (Reserve-Gate); active -> Rate wieder aktiv bzw. Folge-Rate ab heute, wenn sie schon beendet war. WS-A: reserve_account_name (optional, via Resolve Reserve/Reserve invalid?) -> rp.target_account_id zieht mit (künftige Raten = Umbuchung in den Topf; Guard reserve<>Abbuchungskonto); leer = Topf unverändert; BEREITS zugeordnete Buchungen bleiben dem Ziel zugeordnet. WS-B Stufe 2: link_savings_plan_name / unlink_savings_plan_name werden als String direkt an die fn gereicht (KEIN eigener Resolve-Node im Canvas) -> die fn löst den Plan DB-seitig auf (fn_resolve_savings_plan) und setzt/löscht savings_plans.savings_goal_id (ein Ziel hat 0..N Sparpläne; ein bereits an ein ANDERES Ziel gebundener Plan -> {ok:false}, erst lösen); danach speist jeder goal-verknüpfte Sparplan-Kauf die Depot-Reserve (Zwei-Schritt-Auto-Journal in fn_book_stock_buy). WS-B Stufe 3: stop_funders=true -> fn_stop_savings_goal_funders pausiert die Cash-Rate + ALLE verknüpften Sparpläne (deren rps), Ziel + Reserve UNBERÜHRT ("erreicht != ausgegeben"; Lebenszyklus ERREICHT). {ok:false}: target<=0 / Zieldatum Vergangenheit / reserve==funding / kein Topf für eine neue Rate / Sparplan nicht gefunden/mehrdeutig / unlink eines nicht-gebundenen Plans / link eines fremd-gebundenen Plans. "bereits gespart" = savings_goal_progress.current_amount (Reserve-Stand = getaggte Bewegungen + Depot-Journal). Ändert der Write die Sparrate (neu gerechnet, reaktiviert, Topf gewechselt, Beiträge gestoppt), liest fn_savings_squeeze_fold monthly_cashflow_summary: Kontoveränderung nach dem Sparen < 0 -> Note in savings_squeeze (gelatcht 24 h, sonst leer). Bookkeeper relayed. INSTANDHALTUNGSRÜCKLAGE (Ziel mit Immobilie, ohne Betrag/Datum): target_amount/target_date/link_savings_plan_name -> {ok:false}; monthly_savings_rate ändert die laufende Rate über fn_change_owned_recurring (Korrektur in place oder Split, Historie bleibt; gestoppte Rate wird erst ab heute reaktiviert), ohne Rate + account_name -> neue Rate (genannt, sonst Empfehlung nach II. BV, in r.effective gepinnt). NOTRESERVE (kind emergency_reserve, 2026-10-30): kein Datum, kein Sparplan; Ziel target_amount ODER target_months (eines setzt das andere zurück); monthly_savings_rate wie bei der Rücklage; Topf/neue Rate nur Geld-Konto. kind=emergency_reserve an einem Sparziel widmet es um (Datum entfällt; nur ohne andere aktive Notreserve, ohne Sparplan, ohne Geld auf Depot/Festgeld/P2P; Trigger erlaubt nur goal -> emergency_reserve). Die Karte zeigt die Art; die fn liefert emergency_reserve (Status) im Post-State.' 240 620
 
-    $nodes = @($trig, $resGoal, $ifGoal, $errGoal, $readCur, $resPerson, $ifPersonBad, $errPerson,
-               $resReserve, $ifReserveBad, $errReserve, $resFund, $ifFundBad, $errFund) + $wg.Nodes + @($summary, $reqApproval,
-               $ifApproved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv)
+    $nodes = @($trig, $resGoal, $rg.If, $rg.Err, $readCur, $pg.Resolve, $pg.If, $pg.Err,
+               $resReserve, $ifReserveBad, $errReserve, $resFund, $ifFundBad, $errFund) + $wg.Nodes + @($summary, $at.Request,
+               $at.Approved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyOv)
 
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Resolve Goal' ) ) }

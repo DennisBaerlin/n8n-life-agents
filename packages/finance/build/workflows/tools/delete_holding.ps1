@@ -39,18 +39,10 @@ function Build-DeleteHolding {
         (New-HitlNote -KeyExpr "($H.tx_count > 0 ? 'finance.note.delete_holding_rejected' : 'finance.note.delete_holding_hard')")
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1540, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    # Der Write prueft erneut, falls sich seit dem Probelauf etwas geaendert hat.
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1320, 0) -RejectName 'Delete rejected' -RejectPos @(2200, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1760, 240) 'the delete_holding action'
-
-    # Der Write prueft erneut, falls sich seit dem Probelauf etwas geaendert hat.
-    $ifWriteOk = Build-If 'Write ok?' @(1980, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Delete rejected' @(2200, 240) `
-        "={{ `$('Delete holding (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2200, 0) @(
         ,@('ok','true','boolean')
@@ -66,8 +58,8 @@ function Build-DeleteHolding {
         'Löschen nur ohne verknüpfte Trades' `
         'fn zählt verknüpfte Transaktionen (finance.transactions.holding_id). tx_count>0: {ok:false, reason, transaction_count} OHNE Write -> Delete rejected (erst Trades voiden). tx_count=0: DELETE finance.depot_holdings; action=deleted. RAISE bei not-found. Sinnvoll für eine versehentliche oder nach vollständigem Void verwaiste (shares=0) Position.' 240 500
 
-    $nodes = @($trig, $find, $ifFound, $errNotFound, $readH) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled,
-               $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig, $find, $ifFound, $errNotFound, $readH) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
+               $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
 
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Find Holding' ) ) }

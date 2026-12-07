@@ -94,10 +94,7 @@ for (const [k, s] of Object.entries(SPEC)) {
 $ExtraJs
 return [{ json: Object.assign({ args_ok: true }, out) }];
 "@
-    [ordered]@{
-        parameters = [ordered]@{ jsCode = $js; mode = 'runOnceForAllItems' }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = $Pos; id = (New-Id); name = 'Parse args'
-    }
+    New-CodeNode 'Parse args' $Pos $js -Mode runOnceForAllItems
 }
 
 # Eingang jedes Werkzeugs: Parse args -> Args valid? -> Load config (paperless_ro) -> Configured? -> $FirstNode.

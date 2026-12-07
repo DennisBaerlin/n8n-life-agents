@@ -12,10 +12,8 @@ function Build-CloseInsurance {
         "=SELECT id, hit_count, candidates FROM finance.fn_resolve_insurance((`$1::jsonb)->>'insurance_name', FALSE);" `
         ([ordered]@{ insurance_name = '$(''Start'').item.json.insurance_name' })
 
-    $ifUnique = Build-If 'Insurance unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errAmbiguous = Build-ToolError 'Insurance ambiguous' @(660, 200) `
-        "=Insurance '{{ `$('Start').item.json.insurance_name }}' resolves to {{ `$('Resolve Insurance').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Insurance').item.json.candidates) }}. Ask the user which exact policy."
+    $rg = New-ResolveGate -Entity 'Insurance' -ResolveName 'Resolve Insurance' -Label 'Insurance' -Field 'insurance_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact policy.'
 
     # Jahreswert aus dem heute gültigen Glied der Beitrags-Kette abgeleitet (die Police trägt keine Kopie).
     $readIns = Build-Pg 'Read Insurance' @(660, 0) `
@@ -43,18 +41,9 @@ function Build-CloseInsurance {
         (New-HitlNote -KeyExpr "($D.action === 'closed' ? 'finance.note.close_insurance_soft' : 'finance.note.close_insurance_hard')")
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1760, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1980, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1760, 0) -RejectName 'Close rejected' -RejectPos @(2640, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(2200, 240) 'the close_insurance action'
-
-
-    $ifWriteOk = Build-If 'Write ok?' @(2420, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Close rejected' @(2640, 240) `
-        "={{ `$('Close insurance (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2640, 0) @(
         ,@('ok','true','boolean')
@@ -70,8 +59,8 @@ function Build-CloseInsurance {
         'core.fn_dry_run (DB ist das Gesetz)' `
         'Dry run = fn_close_insurance mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (korrigierbare Ablehnungen der fn; nicht gefunden oder mehrdeutig endet schon vorher an Insurance unique? als Tool-Fehler mit Kandidaten, über denselben Auflöser fn_resolve_insurance wie die fn) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 440
 
-    $nodes = @($trig, $resIns, $ifUnique, $errAmbiguous, $readIns) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled,
-               $ifWriteOk, $errWrite, $ret, $stickyFn,
+    $nodes = @($trig, $resIns, $rg.If, $rg.Err, $readIns) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
+               $at.WriteOk, $at.Reject, $ret, $stickyFn,
                $stickyDry)
 
     $conns = [ordered]@{

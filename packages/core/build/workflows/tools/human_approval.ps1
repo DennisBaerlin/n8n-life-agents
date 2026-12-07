@@ -29,11 +29,7 @@ function Build-HumanApproval {
         "=SELECT core.fn_hitl_texts(`$1::jsonb) AS r;" `
         ([ordered]@{ summary = '$(''Start'').item.json.summary'; chat_id = 'String($(''Start'').item.json.chat_id || '''')' })
     $render.credentials.postgres = $CRED_PG_RO
-    $compose = [ordered]@{
-        parameters = [ordered]@{ mode = 'runOnceForEachItem'; jsCode = (Get-HitlComposeJs) }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(460, -720)
-        id = (New-Id); name = 'Compose messages'
-    }
+    $compose = New-CodeNode 'Compose messages' @(460, -720) (Get-HitlComposeJs) -Mode runOnceForEachItem -ModeFirst
     $T = "`$('Compose messages').first().json"
 
     # --- Wiederhol-Sperre: das Modell ruft nach Abbrechen dasselbe Tool mit gleichen Eingaben erneut auf (ein Satz im

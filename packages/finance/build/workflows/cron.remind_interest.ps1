@@ -13,10 +13,8 @@ function Build-CronRemindInterest {
     $trig = Build-ScheduleTrigger @(-680, 0) -ScheduleKey 'remind_interest'
 
     # F9 Cron-Gating: laeuft nur, wenn Paket aktiv und cron_enable -> sonst No-op (DB entscheidet, fail-closed).
-    $gate = Build-Pg 'Cron enabled?' @(-500, 0) `
-        "SELECT core.fn_package_active('finance') AND COALESCE(core.fn_config_get('finance','cron_enable','remind_interest') = 'true', false) AS enabled"
-    $gateIf = Build-If 'Cron on?' @(-340, -40) "={{ `$json.enabled }}" 'true' 'equals' 'boolean'
-    $gateOff = Build-NoOp 'Disabled' @(-340, 200)
+    $cg = New-CronGate -Package 'finance' -CronKey 'remind_interest' -OnEnabled 'Load texts' `
+        -GatePos @(-500, 0) -IfPos @(-340, -40) -OffPos @(-340, 200)
     $stickyGate = Build-Sticky 'F9 Cron-Gate' @(-680, -240) `
         'Paket aktiv UND cron_enable.remind_interest' `
         'Erster Schritt: core.fn_package_active(''finance'') AND core.fn_config_get(''finance'',''cron_enable'',''remind_interest'')=''true'' (DB entscheidet, fail-closed). Aus -> No-op. Läuft unter finance_rw (bucht via fn_book_interest_occurrence). Toggle: lifeagents config set cron_enable remind_interest false.' 280 400
@@ -129,18 +127,12 @@ ORDER BY q.period_end, q.account_name;
         'Tipp auf eine schon beantwortete Frage' `
         'Bestätigen im Chat: n8n bindet einen Tipp an diese Execution, nicht an die Nachricht. Ohne Schutz könnte ein Doppel-Tipp auf "buchen?" die danach wartende Frage "morgen erneut?" gleich mit beantworten. Hinter jeder Frage merkt sich "(tap check)" die beantworteten Nachrichten ($execution.customData); ein Tipp auf eine schon beantwortete Nachricht stellt die aktuelle Frage neu (New-StaleTapGuard). Nur ein frischer Tipp geht zusaetzlich an Mark tapped (<Frage>): die Frage zeigt die Wahl (Knopf-Ausgang core.sub_mark_tapped), die Ergebnis-Zeile kommt als neue Nachricht.' 320 320
 
-    $nodes = @($markInterest, $markDefer, $trig, $gate, $gateIf, $gateOff, $loadTexts, $getOpen, $loop, $done, $autoIf,
+    $nodes = @($markInterest, $markDefer, $trig) + $cg.Nodes + @($loadTexts, $getOpen, $loop, $done, $autoIf,
                $ifAuto, $nBooked, $nSkipped, $nTomorrow,
                $askInterest, $ifBooked, $book, $askDefer, $ifTomorrow, $skip,
                $stickyOverview, $stickyAuto, $stickyGate, $stickyStale) + $gInterest.Nodes + $gDefer.Nodes
 
-    $conns = [ordered]@{
-        'Schedule (cron from config)' = @{ main = @( ,@( E 'Cron enabled?' ) ) }
-        'Cron enabled?'               = @{ main = @( ,@( E 'Cron on?' ) ) }
-        'Cron on?'                    = @{ main = @(
-            @( E 'Load texts' ),
-            @( E 'Disabled' )
-        ) }
+    $conns = $cg.Connections + [ordered]@{
         'Load texts'                  = @{ main = @( ,@( E 'Get open interest' ) ) }
         'Get open interest'           = @{ main = @( ,@( E 'Loop Over Items' ) ) }
         'Loop Over Items'             = @{ main = @(

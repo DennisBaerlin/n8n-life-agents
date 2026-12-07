@@ -56,10 +56,7 @@ for (const item of $input.all()) {
 }
 return out.length ? out : [{ json: { ok: false, error: 'tool_failed', hint: 'The tool returned nothing. Do not retry; tell the user it is currently not working.' } }];
 '@
-    $ensure = [ordered]@{
-        parameters = [ordered]@{ jsCode = $ensureJs; mode = 'runOnceForAllItems' }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(0, 200); id = (New-Id); name = 'Ensure result'
-    }
+    $ensure = New-CodeNode 'Ensure result' @(0, 200) $ensureJs -Mode runOnceForAllItems
 
     # Ablehnung: generischer Modell-Hinweis aus error/reason/package_label (kein Paket-Literal im Core). Englisch
     # (Werkzeug-Ausgabe = Modell-Schicht); das Modell antwortet dem Nutzer in dessen Sprache.
@@ -91,10 +88,7 @@ if (r.error === 'package_unavailable') {
 }
 return [{ json: { ok: false, error: r.error || 'unknown_service', reason: r.reason || null, hint } }];
 '@
-    $deny = [ordered]@{
-        parameters = [ordered]@{ jsCode = $denyJs; mode = 'runOnceForAllItems' }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-220, 420); id = (New-Id); name = 'Not available'
-    }
+    $deny = New-CodeNode 'Not available' @(-220, 420) $denyJs -Mode runOnceForAllItems
 
     $sticky = Build-Sticky 'Doc: Überblick' @(-900, -80) 'agent.sub_dispatch_tool — Core-Vermittler zu Paket-Werkzeugen' (@'
 Fremde Agenten (finance, Advisor …) rufen Werkzeuge eines Nicht-Core-Pakets (z. B. paperless:search_documents) NUR hierueber — gebunden vom Build-Helper Add-ServiceTools. Grund: keine fremde Paket-Workflow-ID im Konsumenten (sonst aktiviert n8n ihn ohne das Paket nicht).

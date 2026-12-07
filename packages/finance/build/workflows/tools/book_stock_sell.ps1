@@ -60,19 +60,11 @@ function Build-BookStockSell {
             amount = (New-HitlValue -Kind money -Value "$E.derisk_amount" -Currency "$G.currency") })
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
-
-    $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 240) 'the book_stock_sell action'
-
     # Write: eine sell-Transaktion, Order-Gebuehr gefaltet in amount + separat in order_fee; shares-Delta negativ.
     # Der Bestand kann sich seit dem Probelauf geaendert haben -> oversell kommt hier erneut als {ok:false}.
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Sell rejected' -RejectPos @(2420, 240)
 
-    $errWrite = Build-ToolError 'Sell rejected' @(2420, 240) `
-        "={{ `$('Create sell (atomic)').item.json.reason }}"
+    $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 240) 'the book_stock_sell action'
 
     $ret = Build-Return @(2640, 0) @(
         ,@('ok','true','boolean')
@@ -96,8 +88,8 @@ function Build-BookStockSell {
         'fn-Rückgabe {ok:false, reason}' `
         'Korrigierbare Fälle (oversell, nicht-positive Stückzahl/Kurs) liefert die fn als {ok:false, reason} -> Sell rejected reicht reason an den Agenten (weiche Rückfrage, kein RAISE/Owner-Alert). Nur ok=true bucht wirklich. Normalerweise fängt schon der Probelauf diese Fälle vor der Karte ab; hier landet nur, was sich zwischen Karte und Tipp geändert hat.' 200 400
 
-    $nodes = @($trig, $getInfo, $ifFound, $errNotFound) + $wg.Nodes + @($summary, $reqApproval,
-               $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret,
+    $nodes = @($trig, $getInfo, $ifFound, $errNotFound) + $wg.Nodes + @($summary, $at.Request,
+               $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret,
                $stickyDry, $stickyTriggers, $stickyOk)
 
     $conns = [ordered]@{

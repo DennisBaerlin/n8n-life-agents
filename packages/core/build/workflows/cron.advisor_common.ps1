@@ -74,22 +74,15 @@ function New-AdvisorCron {
 
     # F9 Cron-Gating: nur wenn Paket aktiv und cron_enable -> sonst No-op (fail-closed).
     # DB entscheidet. Toggle: lifeagents config set cron_enable <key> true (kein Rebuild).
-    $gate = Build-Pg 'Cron enabled?' @(-880, 0) `
-        "=SELECT core.fn_package_active('core') AND COALESCE(core.fn_config_get('core','cron_enable','$CronEnableKey') = 'true', false) AS enabled" `
-        $null
-    $ifEnabled = Build-If 'Cron on?' @(-660, 0) '={{ $json.enabled }}' 'true' 'equals' 'boolean'
-    $off = Build-NoOp 'Disabled' @(-440, 200)
+    $cg = New-CronGate -Package 'core' -CronKey $CronEnableKey -OnEnabled 'Load model config' `
+        -GatePos @(-880, 0) -IfPos @(-660, 0) -OffPos @(-440, 200) -AsExpression
 
     # Generischer Eval-Pass: iteriert core.advisors, ruft je Domain core.fn_advisor_review_evaluate
     # (Registry-Dispatch + Latch). MATERIALIZED CTE -> die VOLATILE Eval-fn laeuft genau 1x je Advisor.
     $evaluate = Build-Pg 'Evaluate advisors' @(-440, 0) $EvalSql $null
 
     # Deterministischer Message-Text (Fallback + LLM-Input) — Code, kein LLM. report=false -> Quiet run.
-    $build = [ordered]@{
-        parameters = [ordered]@{ jsCode = $BuildJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-220, 0)
-        id = (New-Id); name = 'Build message'
-    }
+    $build = New-CodeNode 'Build message' @(-220, 0) $BuildJs
 
     # Stiller Lauf (drift: keine neuen Breaches) -> keine Message.
     $ifReport = Build-If 'Anything to report?' @(0, 0) '={{ $json.report }}' 'true' 'equals' 'boolean'
@@ -157,8 +150,7 @@ try { list = JSON.parse($('Evaluate advisors').first().json.prompts || '[]'); } 
 return (Array.isArray(list) ? list : []).filter((p) => p && p.chat_id && p.prompt_id)
   .map((p) => ({ json: { chat_id: String(p.chat_id), prompt_id: String(p.prompt_id), note_msg: Array.isArray(p.note_msg) ? p.note_msg : [] } }));
 '@
-        $split = [ordered]@{ parameters = [ordered]@{ jsCode = $splitJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
-                             position = @(-220, -260); id = (New-Id); name = 'Split alert prompts' }
+        $split = New-CodeNode 'Split alert prompts' @(-220, -260) $splitJs
         $sendQ = Build-CallWorkflow 'Send alert prompt' @(0, -260) (Get-RequiredWorkflowId 'core.sub_send_chat_prompt' 'New-AdvisorCron') 'core.sub_send_chat_prompt' ([ordered]@{
             chat_id = '={{ $json.chat_id }}'; replied = 'false'; run_started_at = ''; send_next = 'true'; note_text = ''; choice_json = ''; agent = '' })
         $sendQ['onError'] = 'continueRegularOutput'
@@ -171,15 +163,9 @@ return (Array.isArray(list) ? list : []).filter((p) => p && p.chat_id && p.promp
         $promptNodes = @($split, $sendQ, $ifSent, $noteQ)
     }
 
-    $nodes = @($trig, $gate, $ifEnabled, $off, $tail.LoadNode, $evaluate, $build, $ifReport, $quiet) + $promptNodes +
+    $nodes = @($trig) + $cg.Nodes + @($tail.LoadNode, $evaluate, $build, $ifReport, $quiet) + $promptNodes +
              @($tail.Nodes) + @($send, $stickyOverview, $stickyEval) + $(if ($WhatNow) { ,$note } else { @() }) + $resetNodes
-    $conns = [ordered]@{
-        'Schedule (cron from config)' = @{ main = @( ,@( E 'Cron enabled?' ) ) }
-        'Cron enabled?'               = @{ main = @( ,@( E 'Cron on?' ) ) }
-        'Cron on?'                    = @{ main = @(
-            @( E 'Load model config' ),
-            @( E 'Disabled' )
-        ) }
+    $conns = $cg.Connections + [ordered]@{
         'Load model config'           = @{ main = @( ,@( E 'Evaluate advisors' ) ) }
         'Evaluate advisors'           = @{ main = @( ,@( E 'Build message' ) ) }
         'Build message'               = @{ main = @( ,@( E 'Anything to report?' ) ) }

@@ -11,10 +11,8 @@ function Build-BookLoanPayment {
         "=SELECT loan_id, loan_account_id, debit_account_id, hit_count, candidates FROM finance.fn_resolve_loan((`$1::jsonb)->>'loan_name');" `
         ([ordered]@{ loan_name = '$(''Start'').item.json.loan_name' })
 
-    $ifLoan = Build-If 'Loan unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errLoan = Build-ToolError 'Loan ambiguous' @(660, 400) `
-        "=Loan '{{ `$('Start').item.json.loan_name }}' resolves to {{ `$('Resolve Loan').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Loan').item.json.candidates) }}. Ask the user which exact loan."
+    $rg = New-ResolveGate -Entity 'Loan' -ResolveName 'Resolve Loan' -Label 'Loan' -Field 'loan_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 400) -Hint 'Ask the user which exact loan.'
 
     # Kreditname + Waehrung fuer die Karte (die Restschuld kommt positiv aus der Vorschau-fn, nicht aus der View:
     # loan_overview.current_remaining_debt ist der NEGATIVE Kontosaldo).
@@ -67,19 +65,11 @@ function Build-BookLoanPayment {
         (New-HitlLine 'core.label.date'                     "$I.booking_date" -Kind date)
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(2200, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(2420, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
-
-    $retCancelled = Build-ToolCancelled 'Return cancelled' @(2640, 240) 'the book_loan_payment action'
-
     # Write ($wg.Write): 1. Abbuchung vom Girokonto (-payment_amount, category=loan_payment, loan_id gesetzt),
     # 2. Tilgungsanteil auf Kreditkonto (+principal, category=principal, loan_id gesetzt).
-    $ifWriteOk = Build-If 'Write ok?' @(2860, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(2200, 0) -RejectName 'Payment rejected' -RejectPos @(3080, 240)
 
-    $errWrite = Build-ToolError 'Payment rejected' @(3080, 240) `
-        "={{ `$('Create loan payment (atomic)').item.json.reason }}"
+    $retCancelled = Build-ToolCancelled 'Return cancelled' @(2640, 240) 'the book_loan_payment action'
 
     $ret = Build-Return @(3080, 0) @(
         ,@('ok','true','boolean')
@@ -107,9 +97,9 @@ function Build-BookLoanPayment {
         'fn-Rückgabe {ok:false, reason}' `
         'Überzahlung (Rate > Restschuld; reason nennt payoff_amount = Restschuld+Zins), Unterzahlung (Rate < Zins) und payment<=0 liefert die fn als {ok:false, reason} -> Payment rejected reicht reason an den Agenten (weiche Rückfrage, kein RAISE/Owner-Alert). Normalerweise fängt schon der Probelauf das vor der Karte ab.' 200 400
 
-    $nodes = @($trig, $resLoan, $ifLoan, $errLoan, $readOverview, $preview, $ifPreviewOk, $errPreview) + $wg.Nodes + @(
-               $summary, $reqApproval, $ifApproved, $retCancelled,
-               $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyTriggers, $stickyOk, $stickyPreview)
+    $nodes = @($trig, $resLoan, $rg.If, $rg.Err, $readOverview, $preview, $ifPreviewOk, $errPreview) + $wg.Nodes + @(
+               $summary, $at.Request, $at.Approved, $retCancelled,
+               $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyTriggers, $stickyOk, $stickyPreview)
 
     $conns = [ordered]@{
         'Start'                        = @{ main = @( ,@( E 'Resolve Loan' ) ) }

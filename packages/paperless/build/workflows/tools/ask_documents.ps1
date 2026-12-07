@@ -48,10 +48,7 @@ if (!answer) return [{ json: { ok: false, error: 'paperless_error', hint: 'The P
 return [{ json: { ok: true, untrusted: UNTRUSTED, answer, truncated, references,
   note: 'This answer comes from the Paperless AI. Name the source documents (title + link) and do not add facts that are not in it.' } }];
 '@
-    $shape = [ordered]@{
-        parameters = [ordered]@{ jsCode = $shapeJs; mode = 'runOnceForAllItems' }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1200, 0); id = (New-Id); name = 'Shape answer'
-    }
+    $shape = New-CodeNode 'Shape answer' @(1200, 0) $shapeJs -Mode runOnceForAllItems
 
     $sticky = Build-Sticky 'Doc: Überblick' @(0, -420) 'agent.paperless.tool_ask_documents — Frage an die Paperless-KI (read-only)' (@'
 Wird NUR ueber den Core-Vermittler agent.sub_dispatch_tool gerufen (Service paperless:ask_documents; Paket aktiv + nur Erwachsene prueft core.fn_resolve_service). Eingang: args (JSON) + chat_id (ungenutzt).

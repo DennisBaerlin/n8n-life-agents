@@ -72,19 +72,10 @@ FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'debit_account_name',''), 
     $summary = New-HitlSummary -Kind create -Pos @(1540, 0) -Title 'finance.hitl.create_pension' -LinesExpr $wg.CardLinesExpr -Lines (Get-FinanceHitlLines -Entity pension -S (Get-WritePayloadExpr) -D @{
         Person = "$P.full_name"; DebitLabel = "`$('Resolve Debit Account').item.json.debit_label" })
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1760, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1980, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    # Write: optional Beitrag-recurring (via Helper) + FK, dann pension.
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1760, 0) -RejectName 'Pension rejected' -RejectPos @(2640, 240)
 
     $cancelBranch = New-HandoffCancelBranch -Pos @(2200, 240) -Action 'the create_pension action'
-
-    # Write: optional Beitrag-recurring (via Helper) + FK, dann pension.
-
-    $ifWriteOk = Build-If 'Write ok?' @(2420, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Pension rejected' @(2640, 240) `
-        "={{ `$('Create pension (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2640, 0) @(
         ,@('ok','true','boolean')
@@ -106,7 +97,7 @@ FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'debit_account_name',''), 
         'Dry run = fn_create_pension mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (current_value oder Beitrag negativ, Beitrag ohne Abbuchungskonto) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 440
 
     $nodes = @($trig, $checkDup, $ifExists, $errExists, $resDebit, $ifDebit, $errDebit,
-               $pg.Resolve, $pg.If, $pg.Err) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $ifWriteOk, $errWrite, $ret, $stickyFn, $stickyOk,
+               $pg.Resolve, $pg.If, $pg.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $at.WriteOk, $at.Reject, $ret, $stickyFn, $stickyOk,
                $stickyDry)
 
     $conns = [ordered]@{

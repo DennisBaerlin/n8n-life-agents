@@ -137,14 +137,7 @@ if (owner) { lines.push(tx('core.reminders.monitor_note')); }
 return { json: { text: lines.join(NL), btn, cb, owner, pause_btn, pause_cb, chat_id: $('Start').item.json.chat_id } };
 '@
     $buildJs = $buildJs.Replace('__ITEMS_JSON__', (ConvertTo-JsArray $ITEMS))
-    $build = [ordered]@{
-        parameters  = [ordered]@{ jsCode = $buildJs; mode = 'runOnceForEachItem' }
-        type        = 'n8n-nodes-base.code'
-        typeVersion = 2
-        position    = @(-180, 0)
-        id          = (New-Id)
-        name        = 'Build menu'
-    }
+    $build = New-CodeNode 'Build menu' @(-180, 0) $buildJs -Mode runOnceForEachItem
 
     $chatExpr = "={{ String(`$('Start').item.json.chat_id) }}"
     # Lesefehler -> nur der ehrliche Hinweis (ohne Knoepfe), keine falsche Sicht.

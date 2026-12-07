@@ -36,12 +36,7 @@ try {
 } catch (e) { /* Yahoo-Ausfall: der Agent fragt nach */ }
 return fail();
 '@
-    $fetch = [ordered]@{
-        parameters = [ordered]@{ jsCode = $js }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(260, 0)
-        id = (New-Id); name = 'Fetch close'
-        onError = 'continueRegularOutput'
-    }
+    $fetch = New-CodeNode 'Fetch close' @(260, 0) $js -OnError continueRegularOutput
     $sticky = Build-Sticky 'Überblick' @(-360, -300) `
         'Historischer Schlusskurs (deterministisch, kein LLM)' `
         'Input { isin, date, currency }. Ein Code-Knoten: Yahoo-Suche nach der ISIN, dann Chart mit Datumsgrenzen; letzter Kurs der 7 Tage bis zum Buchungstag. Nur Notierung in der gewünschten Währung, sonst ok:false und der Agent fragt nach dem Einstand. Output { ok, price, symbol, currency }.' 320 300

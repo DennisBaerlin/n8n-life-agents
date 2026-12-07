@@ -11,10 +11,8 @@ function Build-ReconcileAccount {
         "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account((`$1::jsonb)->>'account_name');" `
         ([ordered]@{ account_name = '$(''Start'').item.json.account_name' })
 
-    $ifAcct = Build-If 'Account unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errAcct = Build-ToolError 'Account ambiguous' @(660, 200) `
-        "=Account '{{ `$('Start').item.json.account_name }}' resolves to {{ `$('Resolve Account').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Account').item.json.candidates) }}. Ask the user which exact account."
+    $rg = New-ResolveGate -Entity 'Account' -ResolveName 'Resolve Account' -Label 'Account' -Field 'account_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact account.'
 
     # Saldo zum Stichtag + Kontowaehrung + korrigierbare Ablehnung aus denselben fns wie die Buchung:
     # fn_get_balance_as_of (ein heutiger Saldo liesse eine spaetere Buchung als Differenz gelten),
@@ -94,7 +92,7 @@ function Build-ReconcileAccount {
         'trg_finance_balance_update (bei Korrekturbuchung)' `
         'Karte und Buchung lesen dieselben fns: Saldo ZUM STICHTAG (fn_get_balance_as_of; Buchungen danach zählen nicht als Differenz), Ablehnungen aus fn_reconcile_blocker (Depot-/Kreditkonto, Stichtag in der Zukunft oder vor dem letzten Abgleich) schon VOR der Karte, bestätigter Saldo auf die Währungseinheit gerundet. fn_reconcile_account atomar: (1) UPDATE finance.accounts.last_reconciled_balance/_at, (2) nur bei Differenz != 0: INSERT reconciliation-Transaktion am Stichtag (amount=Diff). DB-Trigger pflegt den Saldo; balance_after = heutiger Saldo danach.' 240 520
 
-    $nodes = @($trig, $resAcct, $ifAcct, $errAcct, $readBal, $ifOk, $errBlocked) + $wg.Nodes + @($summary, $reqApproval,
+    $nodes = @($trig, $resAcct, $rg.If, $rg.Err, $readBal, $ifOk, $errBlocked) + $wg.Nodes + @($summary, $reqApproval,
                $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
 
     $conns = [ordered]@{

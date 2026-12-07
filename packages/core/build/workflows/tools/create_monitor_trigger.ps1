@@ -46,14 +46,7 @@ function Build-CreateMonitorTrigger {
         "={{ `$('Start').item.json.acquisition_method }}" 'web_search' 'equals' 'string'
     $loadModel = New-MonitorModelConfigNode -Pos @(810, -260)
     $acquire = New-MonitorAcquireHttpNode 'Acquire web value' @(900, -120) "`$('Start').item.json.acquisition_prompt"
-    $shape = [ordered]@{
-        parameters = [ordered]@{ jsCode = (Get-MonitorShapeJs 'return [{ json: { probe: obs } }];') }
-        type = 'n8n-nodes-base.code'
-        typeVersion = 2
-        position = @(1080, -120)
-        id = (New-Id)
-        name = 'Shape probe observation'
-    }
+    $shape = New-CodeNode 'Shape probe observation' @(1080, -120) (Get-MonitorShapeJs 'return [{ json: { probe: obs } }];')
 
     $probe = Build-Pg 'Probe (validate)' @(1260, 0) `
         "=SELECT (r->>'ok')::boolean AND d.err IS NULL AS probe_ok, (r->>'value')::numeric AS probe_value, r->>'unit' AS probe_unit, r->>'as_of' AS probe_as_of, r->>'source_url' AS probe_source, COALESCE(d.err, r->>'reason') AS probe_reason, r->'display' AS probe_display, r::text AS probe_json, d.chk->>'due_date' AS due_resolved, d.fchk->>'due_date' AS first_resolved FROM agent.fn_monitor_probe(`$1::jsonb) AS r, LATERAL (SELECT x.chk, x.fchk, COALESCE(CASE WHEN NOT (x.chk->>'ok')::boolean THEN x.chk->>'reason' END, CASE WHEN NOT (x.fchk->>'ok')::boolean THEN 'first_check: ' || replace(x.fchk->>'reason', 'due_date', 'the start date') END) AS err FROM (SELECT CASE WHEN (`$1::jsonb)->>'trigger_type' = 'date' THEN agent.fn_resolve_monitor_due((`$1::jsonb)->>'due_date') ELSE jsonb_build_object('ok', true) END AS chk, CASE WHEN NULLIF(btrim(COALESCE((`$1::jsonb)->>'first_check', '')), '') IS NOT NULL THEN agent.fn_resolve_monitor_due((`$1::jsonb)->>'first_check') ELSE jsonb_build_object('ok', true) END AS fchk) x) d;" `

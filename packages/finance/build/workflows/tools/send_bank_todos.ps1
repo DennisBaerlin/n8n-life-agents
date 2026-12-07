@@ -17,11 +17,7 @@ const U = uiRender(JSON.parse($input.first().json.ui || '{}'));
 if (!Array.isArray(groups) || groups.length === 0) { return [{ json: { nothing: true } }]; }
 return groups.map((g) => ({ json: bankTodoMessage(U, g, true) }));
 '@
-    $build = [ordered]@{
-        parameters = [ordered]@{ jsCode = $buildJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(440, 0)
-        id = (New-Id); name = 'Build messages'
-    }
+    $build = New-CodeNode 'Build messages' @(440, 0) $buildJs
     $ifNothing = Build-If 'Nothing open?' @(660, 0) "={{ `$json.nothing === true }}" 'true' 'equals' 'boolean'
     $send = New-TelegramInlineKeyboardSendNode 'Send todo' @(880, 120) '={{ $json.message }}' `
         @( @{ Text = '={{ $json.btn_done }}'; Data = '={{ $json.data }}' } ) `

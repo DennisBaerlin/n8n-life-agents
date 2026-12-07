@@ -58,14 +58,7 @@ const keys = Object.keys(prof).filter(k => prof[k] !== null && prof[k] !== '' &&
 if (keys.length === 0) return [{ json: { ok: false, error: 'No CV data recognized - is this really a CV/resume? Ask the user, then capture by asking if needed.' } }];
 return [{ json: { ok: true, profile: JSON.stringify(prof), field_count: keys.length, ignored_files } }];
 '@
-    $shape = [ordered]@{
-        parameters = [ordered]@{ jsCode = $jsShape }
-        type = 'n8n-nodes-base.code'
-        typeVersion = 2
-        position = @(1300, 60)
-        id = (New-Id)
-        name = 'Shape profile'
-    }
+    $shape = New-CodeNode 'Shape profile' @(1300, 60) $jsShape
     $ifShaped = Build-If 'Profile ok?' @(1520, 60) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
     $errShape = Build-ToolError 'Extraction failed' @(1740, 240) "={{ `$('Shape profile').item.json.error }}"
 

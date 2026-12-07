@@ -8,13 +8,8 @@ function Build-CreateSavingsPlan {
     $trig = Build-Trigger @('plan_name','depot_name','isin','symbol','security_name','amount','schedule_interval','schedule_unit','schedule_day_of_month','first_payment_date','notes','beneficiary_person','asset_class','depot_execution_days','handoff_task_id')
 
     # Beguenstigte Person aufloesen (Name -> Slug via core.fn_resolve_person; leer=Haushalt).
-    $resPerson = Build-ResolvePerson 'Resolve Person' @(-220, 0) 'beneficiary_person'
-
-    $ifPersonBad = Build-If 'Person invalid?' @(0, 0) `
-        "={{ !!`$('Start').item.json.beneficiary_person && `$('Resolve Person').item.json.hit_count !== 1 }}" 'true' 'equals' 'boolean'
-
-    $errPerson = Build-ToolError 'Person unresolved' @(0, 200) `
-        "=The beneficiary '{{ `$('Start').item.json.beneficiary_person }}' could not be uniquely resolved ({{ `$('Resolve Person').item.json.hit_count }} match(es)). Candidates: {{ JSON.stringify(`$('Resolve Person').item.json.candidates) }}. Ask which household member, or leave empty so the plan belongs to the depot owner."
+    $pg = New-PersonGate -Field 'beneficiary_person' -Label 'beneficiary' -Pos @(-220, 0) -ErrPos @(0, 200) `
+        -Hint 'Ask which household member, or leave empty so the plan belongs to the depot owner.'
 
     # Read-only fuer die Karte: Verrechnungskonto des Depots (von dort wird die Rate abgebucht) + dessen Waehrung.
     # Das Depot selbst loest fn_create_savings_plan auf; bei 0/>1 Treffern bleiben Name/Waehrung leer (die Karte
@@ -73,23 +68,14 @@ function Build-CreateSavingsPlan {
         (New-HitlLine 'core.label.note'                  "$S.notes")
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1100, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1320, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
-
-    $cancelBranch = New-HandoffCancelBranch -Pos @(1540, 240) -Action 'the create_savings_plan action'
-
     # Write (fn_create_savings_plan):
     # 1. Depot per Name aufloesen + Typ/Settlement pruefen (Depot-Typ vs. ISIN-Presence)
     # 2. Uniqueness-Guard (lower(name))
     # 3. recurring_payment INSERT auf Verrechnungskonto (negativ = Ausgabe, -amount)
     # 4. finance.savings_plans INSERT mit FK-Link
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1100, 0) -RejectName 'Plan rejected' -RejectPos @(1980, 240)
 
-    $ifWriteOk = Build-If 'Write ok?' @(1760, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Plan rejected' @(1980, 240) `
-        "={{ `$('Create savings plan (atomic)').item.json.reason }}"
+    $cancelBranch = New-HandoffCancelBranch -Pos @(1540, 240) -Action 'the create_savings_plan action'
 
     $ret = Build-Return @(1980, 0) @(
         ,@('ok','true','boolean')
@@ -112,8 +98,8 @@ function Build-CreateSavingsPlan {
         'core.fn_dry_run (DB ist das Gesetz)' `
         'Dry run = fn_create_savings_plan mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (Depot nicht gefunden/ohne Verrechnungskonto, Typ-Mismatch (ISIN), Duplikat-Name, amount kleiner/gleich 0, Rhythmus passt nicht zum Depot-Kalender (code off_calendar / rhythm_not_offered) oder Kalender unbekannt (code needs_calendar)) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 540
 
-    $nodes = @($trig, $resPerson, $ifPersonBad, $errPerson, $readSettle) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2],
-               $ifWriteOk, $errWrite, $ret, $stickyFn, $stickyOk,
+    $nodes = @($trig, $pg.Resolve, $pg.If, $pg.Err, $readSettle) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2],
+               $at.WriteOk, $at.Reject, $ret, $stickyFn, $stickyOk,
                $stickyDry)
 
     $conns = [ordered]@{

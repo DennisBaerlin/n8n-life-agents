@@ -66,17 +66,9 @@ function Build-BookTransaction {
         (New-HitlLine 'core.label.date'         "`$('Dry run').item.json.r.effective.transaction_date" -Kind date)   # DB-Default heute (Probelauf)
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Transaction rejected' -RejectPos @(2420, 200)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the book_transaction action'
-
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Transaction rejected' @(2420, 200) `
-        "={{ `$('Book transaction (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2420, 0) @(
         ,@('ok','true','boolean')
@@ -103,8 +95,8 @@ function Build-BookTransaction {
         'Ohne paid_in_cash geht account_name unverändert weiter. Bar bezahlt: gibt es ein Bargeld-Konto (Kontoart wallet, eigenes vor gemeinsamem), wird darauf gebucht, egal welchen Namen das Modell nannte. Sonst keine Buchung: Erwachsene bekommen die Frage mit zwei Knöpfen (Send cash question, Text in ihrer Sprache aus der DB); beim ersten Mal mit Erklärung, nach einem Nein kurz. Der Tipp landet ohne KI in finance.fn_handle_cash_cb (Nein merkt sich der Haushalt in core.config, Ja fragt nach dem Bestand für tool_create_account). Kind oder unbekannter Absender -> Cash refused. Nach der Frage endet das Werkzeug mit Return asked (booked false, Hinweis ans Modell: keine Konto-Rückfrage, kein Konto anlegen). Läuft mit dem Haupt-Credential (liest agent.* und core.config), der Rest des Werkzeugs unter finance_rw.' 760 1260
 
     $nodes = @($trig, $route, $ifRefused, $errCash, $ifAsk, $sendAsk, $retAsk, $resAcct, $ifAcct, $errAcct) + $wg.Nodes + @(
-               $summary, $reqApproval, $ifApproved, $retCancelled,
-               $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyBalance, $stickyOk, $stickyCash)
+               $summary, $at.Request, $at.Approved, $retCancelled,
+               $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyBalance, $stickyOk, $stickyCash)
 
     $conns = [ordered]@{
         'Start'                     = @{ main = @( ,@( E 'Cash route' ) ) }

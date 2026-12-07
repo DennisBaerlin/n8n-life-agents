@@ -46,11 +46,7 @@ for (const m of (Array.isArray(list) ? list : [])) {
 }
 return out;
 '@
-    $split = [ordered]@{
-        parameters = [ordered]@{ jsCode = $splitJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-180, 0)
-        id = (New-Id); name = 'Split messages'
-    }
+    $split = New-CodeNode 'Split messages' @(-180, 0) $splitJs
 
     $keys = Get-UiKeysSql ($script:BankTodoTextKeys + $script:UiRenderKeys)
     # chat_id leer (Owner-Nachricht) = Owner-Sprache; line-Keys kommen ueber doc mit.
@@ -70,11 +66,7 @@ return $input.all().map(({ json: row }) => {
   return { json: Object.assign({ is_owner: isOwner, chat_id: msg.chat_id }, bankTodoMessage(U, msg.group || {}, isOwner)) };
 });
 '@
-    $build = [ordered]@{
-        parameters = [ordered]@{ jsCode = $buildJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(200, 0)
-        id = (New-Id); name = 'Build message'
-    }
+    $build = New-CodeNode 'Build message' @(200, 0) $buildJs
 
     $ifOwner = Build-If 'Owner message?' @(400, 0) "={{ `$json.is_owner }}" 'true' 'equals' 'boolean'
     $sendOwner = New-TelegramInlineKeyboardSendNode 'Send owner' @(620, -120) '={{ $json.message }}' `

@@ -66,11 +66,7 @@ const foot = tasks.length > 1 ? '\n\n' + U.t('estate.dialog.case_tasks_more') : 
 return [{ json: { count: tasks.length, top_id: String(tasks[0].id), message: header + '\n' + lines.join('\n') + foot,
   btn_done: U.t('estate.dialog.btn_done'), btn_skip: U.t('estate.dialog.btn_not_applicable') } }];
 '@
-    $build = [ordered]@{
-        parameters = [ordered]@{ jsCode = $buildJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-220, 0)
-        id = (New-Id); name = 'Build reminder'
-    }
+    $build = New-CodeNode 'Build reminder' @(-220, 0) $buildJs
 
     $ifAny = Build-If 'Anything due?' @(0, 0) '={{ $json.count }}' '1' 'largerEqual' 'number'
     $quiet = Build-NoOp 'Nothing due' @(180, 200)

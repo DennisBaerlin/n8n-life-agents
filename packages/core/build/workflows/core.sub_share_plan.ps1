@@ -43,11 +43,7 @@ return t.map(x => ({ json: { skip: false, person_id: String(x.person_id), chat_i
   show_summary: x.show_summary === true, summary: String(r.summary || ''), version: Number(r.version), package: String(r.package || ''),
   domain: String($('Start').first().json.domain || '') } }));
 '@
-    $split = [ordered]@{
-        parameters = [ordered]@{ jsCode = $splitJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-660, 0)
-        id = (New-Id); name = 'Split targets'
-    }
+    $split = New-CodeNode 'Split targets' @(-660, 0) $splitJs
     $ifTargets = Build-If 'Has targets?' @(-440, 0) "={{ `$json.skip !== true }}" 'true' 'equals' 'boolean'
 
     # Texte je Person in ihrer Sprache; Bereichsname <pkg>.package.name aller Plan-Pakete (build-time aus $AdvisorPlanStepList).
@@ -87,11 +83,7 @@ try { r = JSON.parse($('Load targets').first().json.r || '{}'); } catch (e) { r 
 return [{ json: { ok: true, sent: delivered.length, delivered, failed, already: Number(r.already || 0),
   domain: String($('Start').first().json.domain || ''), plan_id: String(r.plan_id || '') } }];
 '@
-    $collect = [ordered]@{
-        parameters = [ordered]@{ jsCode = $collectJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(220, -120)
-        id = (New-Id); name = 'Collect results'
-    }
+    $collect = New-CodeNode 'Collect results' @(220, -120) $collectJs
     # Merken erst nach dem Send (core.fn_plan_share_mark): nur zugestellte Nachrichten zaehlen als informiert.
     $mark = Build-Pg 'Mark delivered' @(440, -120) `
         "=SELECT core.fn_plan_share_mark(`$1::jsonb)::text AS r;" `

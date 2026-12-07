@@ -76,16 +76,9 @@ LEFT JOIN agent.advisor_plans a ON a.domain = p.dom AND a.person_id IS NOT DISTI
             -Kind tpl -Params @{ name = (Get-PlanNameValue "`$('Start').item.json.domain") })
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1540, 0) '={{ $json.approved }}' 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1320, 0) -RejectName 'Publish rejected' -RejectPos @(2200, 200)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1760, 200) 'the publish_plan action' -AdjustAsks
-
-    $ifOk = Build-If 'Write ok?' @(1980, 0) '={{ $json.ok }}' 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Publish rejected' @(2200, 200) "={{ `$('Publish plan (atomic)').item.json.reason }}"
 
     # Return liest die Post-State-Felder explizit aus dem Publish-Node.
     $ret = Build-Return @(3520, 0) @(
@@ -102,7 +95,7 @@ LEFT JOIN agent.advisor_plans a ON a.domain = p.dom AND a.person_id IS NOT DISTI
         'HITL + agent.fn_advisor_publish_plan (atomar, 3 Schritte)' `
         'Cross-agent (domain = fixer Binding-Input). Dry run = dieselbe fn VOR der Karte, immer zurückgerollt (core.fn_dry_run): ok:false -> Dry run rejected, KEINE Karte, reason an den Berater; der echte Write prüft erneut. fn_advisor_publish_plan in EINER Transaktion: (1) bisheriger active-Plan -> superseded (Versions-Audit, nie gelöscht), (2) Draft -> active + plan_md persistiert (den Text setzt die DB aus den Themen zusammen, agent.fn_advisor_compose_plan_md; das Modell schickt keinen Plan-Text, ein langer Plan sprengte sonst die Antwortgrenze des Modells), (3) Domänen-Plan-Doc upserted (Context-Name aus core.advisors.plan_context der Domäne; content = zusammengesetztes plan_md + der UNVERÄNDERTE gespeicherte "## Gelernt"-Block [system-verwaltet, core.fn_split_learned_block]; lazy, agent_name=NULL, Spalte managed_by=agent -> der Seeder fasst es nie an; löschgeschützt via core.protected_contexts). P0c PERSON-SCOPE: Plan-Schlüssel (domain, person_id); household (finance) -> person_id NULL, Doc am Basis-Namen; per_user (career) -> person_id = Sender (own_user_only) aus chat_id, Doc suffigiert <base>__<pid>. Read plan state (read-only) ist domänenneutral + person-skopiert (Vorschau = der Write). Ein aktiver Plan pro (Domain, Person) = Partial-UNIQUE NULLS NOT DISTINCT (DB-Gesetz). Multi-Person-Fächerung = P2. KARTE: zeigt den Plannamen aus dem Textkatalog (<domain>.plan.name) statt des Kontextnamens. GESAMTCHECK: check_findings ({text, outcome resolved|deferred|accepted} je Fund, [] = keine Funde) + check_passes gehen in die fn; ist core.config <paket>.advisor.final_check_required = true (finance), lehnt schon der Probelauf ohne Gesamtcheck oder mit einem Fund ohne outcome ab. Die fn speichert beides an der Version und liefert die Kartenzeilen (card_lines): zuerst Änderungen (Themen neu/geändert/entfällt gegen den aktiven Plan, agent.fn_advisor_plan_changes; dieselbe Zeile wird als Änderungs-Zusammenfassung gespeichert), dann Gesamtcheck mit den von der DB gezählten Punkten, Durchgängen, geklärt und bewusst offen, darunter jeder nicht geklärte Fund einzeln. SENDET NICHTS MEHR: Wächter-Angebot, Erwachsene informieren und Übergabe-Liste kommen aus der geführten Abfolge (core.sub_plan_rollout_next), immer nur eine Nachricht zur Zeit. PLAN-DURCHLAUF: reminders, declined, retire, watch_candidates, accepted, unaccept (Empfehlungen der täglichen Prüfung bewusst so lassen bzw. wieder melden) gehen in dieselbe fn (core.fn_plan_sync vor Schritt 1, eine Transaktion); ihre Zeilen stehen in den card_lines, eine Karte für alles; reminders ist Pflicht, wenn das Paket advisor.plan_sync_required setzt. WIEDERHOL-SPERRE: repeat_key = Domain, nach Abbrechen kommt im selben Lauf keine zweite Karte.' 320 540
 
-    $nodes = @($trig, $readState, $ifDraft, $errNoDraft) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled, $ifOk, $errWrite, $ret, $sticky)
+    $nodes = @($trig, $readState, $ifDraft, $errNoDraft) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $sticky)
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Read plan state' ) ) }
         'Read plan state'        = @{ main = @( ,@( E 'Draft exists?' ) ) }

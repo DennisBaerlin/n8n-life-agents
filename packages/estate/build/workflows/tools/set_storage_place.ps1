@@ -13,9 +13,8 @@ function Build-EstateSetStoragePlace {
     $resolve = Build-Pg 'Resolve Place' @(220, 0) `
         "=SELECT id, hit_count, candidates FROM estate.fn_resolve_storage_place((`$1::jsonb)->>'name');" `
         ([ordered]@{ name = '$(''Start'').item.json.name' })
-    $ifBad = Build-If 'Place unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-    $errBad = Build-ToolError 'Place ambiguous' @(660, 200) `
-        "=The storage place '{{ `$('Start').item.json.name }}' resolves to {{ `$('Resolve Place').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Place').item.json.candidates) }}. Ask which one, or check the name."
+    $rg = New-ResolveGate -Entity 'Place' -ResolveName 'Resolve Place' -Label 'The storage place' -Field 'name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask which one, or check the name.'
 
     # Nur genannte Felder erscheinen (-If); der Hinweis "unveraendert" steht als Note darunter.
     $S = "`$('Start').item.json"
@@ -41,12 +40,8 @@ function Build-EstateSetStoragePlace {
         (New-HitlLine 'estate.label.notes'        "$S.notes" -If "$S.notes")
         (New-HitlNote -Key 'core.note.unchanged_fields')
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Set rejected' -RejectPos @(2420, 200)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the set_storage_place action'
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Set rejected' @(2420, 200) "={{ `$('Set place (atomic)').item.json.reason }}"
     $ret = Build-Return @(2420, 0) @(
         ,@('ok','true','boolean')
         ,@('storage_place_id', "={{ `$('Set place (atomic)').item.json.storage_place_id }}", 'number')
@@ -57,8 +52,8 @@ function Build-EstateSetStoragePlace {
     $stickyFn = Build-Sticky 'set_ (partiell) + adults_only + Repurpose-Regel' @(1980, -260) `
         'estate.fn_set_storage_place (partielles UPDATE)' `
         'Resolve (Name) -> Place unique? VOR dem Gate. estate.fn_set_storage_place updated partiell (COALESCE); adults_only-DB-Backstop; not-found = RAISE. Fundstellen sind FK-Ziel der directives (RESTRICT) -> KEIN delete_storage_place; eine obsolete Fundstelle wird hier umbenannt/umgewidmet. access_hint = Fundort-Verweis OHNE Codes. updated_at pflegt der Touch-Trigger.' 250 540
-    $nodes = @($trig, $resolve, $ifBad, $errBad) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
-               $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig, $resolve, $rg.If, $rg.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved,
+               $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Resolve Place' ) ) }
         'Resolve Place'          = @{ main = @( ,@( E 'Place unique?' ) ) }

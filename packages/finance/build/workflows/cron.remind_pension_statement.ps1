@@ -14,16 +14,14 @@ function Build-CronRemindPensionStatement {
 
     $trig = Build-ScheduleTrigger @(-680, 0) -ScheduleKey 'remind_pension_statement'
 
-    $gate = Build-Pg 'Cron enabled?' @(-500, 0) `
-        "SELECT core.fn_package_active('finance') AND COALESCE(core.fn_config_get('finance','cron_enable','remind_pension_statement') = 'true', false) AS enabled"
-    $gateIf = Build-If 'Cron on?' @(-340, -40) "={{ `$json.enabled }}" 'true' 'equals' 'boolean'
-    $gateOff = Build-NoOp 'Disabled' @(-340, 160)
     $stickyGate = Build-Sticky 'F9 Cron-Gate (WS4a)' @(-1000, -240) `
         'Paket aktiv UND cron_enable.remind_pension_statement' `
         'Erster Schritt: core.fn_package_active(''finance'') AND core.fn_config_get(''finance'',''cron_enable'',''remind_pension_statement'')=''true'' (DB entscheidet, fail-closed). Aus -> No-op. Läuft unter finance_ro (read-only). Toggle: /reminders, der Knopf an der Nachricht oder lifeagents config set cron_enable remind_pension_statement false.' 280 400
 
     # Inhalt, Malen und Senden teilen sich beide Erinnerungen (docs_due_reminder.ps1); Budget unter finance_rw.
     $rem = New-DocsDueReminderNodes -Kind 'pensions' -CredRo $CRED_FINANCE_RO -CredRw $CRED_FINANCE_RW -Slot 'remind_pension_statement' -X -240
+    $cg = New-CronGate -Package 'finance' -CronKey 'remind_pension_statement' -OnEnabled $rem.Entry `
+        -GatePos @(-500, 0) -IfPos @(-340, -40) -OffPos @(-340, 160)
 
     $stickyOverview = Build-Sticky 'Überblick' @(-680, -620) `
         'Renteninformation-Erinnerung (monatlich geprüft, kein LLM, kein Write)' `
@@ -33,12 +31,8 @@ function Build-CronRemindPensionStatement {
         'Ein PDF -> eine Karte -> ein atomarer Write' `
         'Kein sendAndWait hier: die Antwort ist eine Datei, und Dateien/Freitext lösen ein offenes Gate NICHT auf. Der Nutzer schickt die Renteninformation -> agent.finance -> tool_extract_finance_document (Vision: Anspruch, Hochrechnung, 1-%/2-%-Szenario, EM-Rente, Entgeltpunkte, Regelaltersrente) -> fn_import_stage (eine gesetzliche Rente je Person: der Bescheid hängt sich an die vorhandene) -> EINE Karte -> fn_import_bundle schreibt die datierte Zeile in finance.pension_statements (Historie, nie überschrieben).' 260 580
 
-    $nodes = @($trig, $gate, $gateIf, $gateOff) + $rem.Nodes + @($stickyOverview, $stickyDesign, $stickyGate)
-    $conns = [ordered]@{
-        'Schedule (cron from config)' = @{ main = @( ,@( E 'Cron enabled?' ) ) }
-        'Cron enabled?'               = @{ main = @( ,@( E 'Cron on?' ) ) }
-        'Cron on?'                    = @{ main = @( @( E $rem.Entry ), @( E 'Disabled' ) ) }
-    }
+    $nodes = @($trig) + $cg.Nodes + $rem.Nodes + @($stickyOverview, $stickyDesign, $stickyGate)
+    $conns = $cg.Connections
     foreach ($k in $rem.Conns.Keys) { $conns[$k] = $rem.Conns[$k] }
     return (Build-Workflow 'agent.finance.cron_remind_pension_statement' $nodes $conns)
 }

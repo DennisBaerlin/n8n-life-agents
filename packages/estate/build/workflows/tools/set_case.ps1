@@ -43,12 +43,8 @@ function Build-EstateSetCase {
         (New-HitlLine 'estate.label.flags_not_apply'     ($flagList -f 'false') -Kind list -OmitEmpty)
         (New-HitlLine 'estate.label.flags_from_register' ($flagList -f 'register') -Kind list -OmitEmpty)
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1100, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1320, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1100, 0) -RejectName 'Set case rejected' -RejectPos @(1980, 200)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1540, 200) 'the set_case action'
-    $ifWriteOk = Build-If 'Write ok?' @(1760, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Set case rejected' @(1980, 200) "={{ `$('Set case (atomic)').item.json.reason }}"
     $ret = Build-Return @(1980, 0) @(
         ,@('ok','true','boolean')
         ,@('case_id', "={{ `$('Set case (atomic)').item.json.case_id }}", 'number')
@@ -62,7 +58,7 @@ function Build-EstateSetCase {
     $stickyFn = Build-Sticky 'HITL owner_approval + Reconcile (nur System-Status)' @(1540, -280) `
         'estate.fn_set_case (partielles UPDATE offener Fall -> Fristen-Recompute + Reconcile)' `
         'Ändert knowledge_date/bundesland/Merkmale eines OFFENEN Falls. Merkmal true/false = Aussage des Nutzers (schlägt das Register), register = Aussage vergessen (wieder estate.fn_case_register_flags). estate.fn_instantiate_case_tasks rechnet danach alle offenen Fristen neu und gleicht die Tasks in BEIDE Richtungen ab, aber nur Status, die das System gesetzt hat (status_source=system): neu zutreffend -> open, nicht mehr zutreffend -> n.a.; done und ein vom Nutzer gesetztes "trifft nicht zu" bleiben. Relatives knowledge_date löst der Probelauf auf (effective) und der Write übernimmt genau dieses Datum. adults_only-DB-Backstop.' 300 680
-    $nodes = @($trig) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Dry run' ) ) }
         'Dry run'                = @{ main = @( ,@( E 'Dry run ok?' ) ) }

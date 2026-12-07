@@ -60,12 +60,8 @@ function Build-EstateCreateDigitalAccount {
         (New-HitlLine 'estate.label.seed_backup_location' "$S.seed_backup_location" -If "$S.seed_backup_location")
         (New-HitlLine 'estate.label.notes'           "$S.notes" -OmitEmpty)
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Account rejected' -RejectPos @(2420, 200)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the create_digital_account action'
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Account rejected' @(2420, 200) "={{ `$('Create account (atomic)').item.json.reason }}"
     $ret = Build-Return @(2420, 0) @(
         ,@('ok','true','boolean')
         ,@('digital_account_id', "={{ `$('Create account (atomic)').item.json.digital_account_id }}", 'number')
@@ -78,7 +74,7 @@ function Build-EstateCreateDigitalAccount {
         'estate.fn_create_digital_account (atomar, 1 INSERT) — NIE Geheimnisse' `
         'Pflicht-Dubletten-Node (Anbieter+Nutzername) BLOCKT VOR dem Gate. estate.fn_create_digital_account schreibt atomar; adults_only-DB-Backstop. NIE Passwörter/PINs/Seed-Phrases — access_path/twofa_hint/seed_backup_location sind FUNDORT-Verweise (die Description + Instructions tragen die Hard-Rule, die DB kann den Inhalt nicht prüfen). seed_backup_location ist crypto-CHECK-gekoppelt (freundliche fn-Spiegelung). desired_action NULL = OFFENER Gap. is_key_account tolerant geparst.' 260 560
     $nodes = @($trig, $checkDup, $ifExists, $errExists, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @(
-               $summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+               $summary, $at.Request, $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{
         'Start'                   = @{ main = @( ,@( E 'Check duplicate' ) ) }
         'Check duplicate'         = @{ main = @( ,@( E 'Account exists?' ) ) }

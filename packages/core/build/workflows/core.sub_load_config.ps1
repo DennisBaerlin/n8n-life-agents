@@ -35,14 +35,7 @@ for (const item of $input.all()) {
 }
 return [{ json: out }];
 '@
-    $build = [ordered]@{
-        parameters  = [ordered]@{ jsCode = $pivotJs; mode = 'runOnceForAllItems' }
-        type        = 'n8n-nodes-base.code'
-        typeVersion = 2
-        position    = @(-416, 320)
-        id          = (New-Id)
-        name        = 'Build Config Object'
-    }
+    $build = New-CodeNode 'Build Config Object' @(-416, 320) $pivotJs -Mode runOnceForAllItems
 
     $sticky = Build-Sticky 'Doc: Überblick' @(-832, -20) -Header 'Ablauf' `
         'core.sub_load_config' `

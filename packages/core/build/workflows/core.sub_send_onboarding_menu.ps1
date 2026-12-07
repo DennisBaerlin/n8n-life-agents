@@ -328,14 +328,7 @@ return { json: { text: lines.join(NL), btn, abtn, next_text, next_cb, pbtn, pcb,
     $secObjs  = @($SECTIONS | ForEach-Object { [ordered]@{ package = $_.package; key = $_.key; labelKey = $_.labelKey; groupKey = $_.groupKey; gates = [bool]$_.gates } })
     $areaObjs = @($OnboardingPackageOrder | ForEach-Object { [ordered]@{ package = $_.Package; groupKey = "$($_.Package).package.name" } })
     $buildJs = $buildJs.Replace('__SECTIONS_JSON__', (ConvertTo-JsArray $secObjs)).Replace('__AREAS_JSON__', (ConvertTo-JsArray $areaObjs)).Replace('__PLANS_JSON__', (ConvertTo-JsArray $PLANS))
-    $build = [ordered]@{
-        parameters  = [ordered]@{ jsCode = $buildJs; mode = 'runOnceForEachItem' }
-        type        = 'n8n-nodes-base.code'
-        typeVersion = 2
-        position    = @(-400, 0)
-        id          = (New-Id)
-        name        = 'Build menu'
-    }
+    $build = New-CodeNode 'Build menu' @(-400, 0) $buildJs -Mode runOnceForEachItem
 
     # --- Which menu? (Switch auf area): je Bereich ein Ausgang -> sein Send, Fallback (extra, zuletzt) = Uebersicht.
     # Ein Send je Ansicht, weil das n8n-Inline-Keyboard eine statische fixedCollection ist (Knopf-Anzahl build-time).

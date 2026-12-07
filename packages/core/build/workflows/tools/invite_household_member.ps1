@@ -32,9 +32,7 @@ function Build-InviteHouseholdMember {
         (New-HitlNote -Key 'core.note.invite_link')
     )
 
-    $gate = Build-CallWorkflow 'Request Approval' @(880, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1100, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName 'Run invite (atomic)' -Pos @(880, 0) -RejectName 'Invite failed' -RejectPos @(1760, 200)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1320, 200) 'the invite_household_member action'
 
     # Write: fn_invite_household_member re-validiert atomar + armt die Challenge (gibt den Code zurueck).
@@ -44,8 +42,6 @@ function Build-InviteHouseholdMember {
             chat_id     = '$(''Start'').item.json.chat_id'
             person_name = '$(''Start'').item.json.person_name'
         })
-    $ifOk = Build-If 'Write ok?' @(1540, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errFail = Build-ToolError 'Invite failed' @(1760, 200) "={{ `$('Run invite (atomic)').item.json.reason }}"
 
     # Deep-Link: bot_username zur Laufzeit aus core.config (deployment-spezifisch, nicht build-gebacken).
     $botCfg = Build-Pg 'Load bot username' @(1760, 0) `
@@ -62,8 +58,8 @@ function Build-InviteHouseholdMember {
         'Owner-only Member-Einladung (HITL) + fn_invite_household_member' `
         'Check invite (fn_check_household_invite, READ): Owner-Gate (fn_resolve_sender(chat_id).role==owner) + Person existiert genau einmal im household & ist ungepairt -> sonst ToolError VOR dem HITL (kein Write). Approve -> Run invite (fn_invite_household_member): re-validiert atomar (TOCTOU-sicher) + generiert >=8-alphanum Einmal-Code + ruft fn_arm_pairing_challenge(person_id, role, code). Rückgabe = Deep-Link t.me/<bot>?start=<code> (bot_username zur Laufzeit aus core.config). Decline -> cancelled. Das eigentliche Binden committet später der Owner per callback_query (Member löst ein -> Stage -> Owner-Tap).' 320 560
 
-    $nodes = @($trig, $check, $ifValid, $errInvalid, $summary, $gate, $ifApproved, $retCancelled,
-               $write, $ifOk, $errFail, $botCfg, $ret, $stickyHitl)
+    $nodes = @($trig, $check, $ifValid, $errInvalid, $summary, $at.Request, $at.Approved, $retCancelled,
+               $write, $at.WriteOk, $at.Reject, $botCfg, $ret, $stickyHitl)
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Check invite' ) ) }
         'Check invite'           = @{ main = @( ,@( E 'Invite valid?' ) ) }

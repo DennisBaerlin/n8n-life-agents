@@ -127,12 +127,7 @@ try {
   return out({});   // jeder Fehler/Yahoo-Ausfall -> roh-Symbol, non-blocking
 }
 '@
-    $resolve = [ordered]@{
-        parameters = [ordered]@{ jsCode = $resolveJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(260, 0)
-        id = (New-Id); name = 'Resolve'
-        onError = 'continueRegularOutput'
-    }
+    $resolve = New-CodeNode 'Resolve' @(260, 0) $resolveJs -OnError continueRegularOutput
 
     $sticky = Build-Sticky 'Überblick' @(-360, -300) `
         'Yahoo-Symbol-Auflösung (Kauf-Zeit, deterministisch, kein LLM)' `

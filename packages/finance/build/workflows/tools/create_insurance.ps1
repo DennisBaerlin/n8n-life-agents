@@ -42,13 +42,8 @@ function Build-CreateInsurance {
     $errFields = Build-ToolError 'Invalid values' @(1320, -240) "={{ `$('Preview Rate').item.json.reason }}"
 
     # Typisierten Versicherungsnehmer aufloesen (Name -> Slug via core.fn_resolve_person; leer=Haushalt).
-    $resPerson = Build-ResolvePerson 'Resolve Person' @(880, 360) 'policyholder_person'
-
-    $ifPersonBad = Build-If 'Person invalid?' @(1100, 360) `
-        "={{ !!`$('Start').item.json.policyholder_person && `$('Resolve Person').item.json.hit_count !== 1 }}" 'true' 'equals' 'boolean'
-
-    $errPerson = Build-ToolError 'Person unresolved' @(1320, 480) `
-        "=The policyholder '{{ `$('Start').item.json.policyholder_person }}' could not be uniquely resolved ({{ `$('Resolve Person').item.json.hit_count }} match(es)). Candidates: {{ JSON.stringify(`$('Resolve Person').item.json.candidates) }}. Ask which household member, or leave empty for a joint/household policy."
+    $pg = New-PersonGate -Field 'policyholder_person' -Label 'policyholder' -Pos @(880, 360) -ErrPos @(1320, 480) `
+        -Hint 'Ask which household member, or leave empty for a joint/household policy.'
 
     $wg = New-FnWriteGate -Fn 'finance.fn_create_insurance' -DryPos @(1100, 0) -WritePos @(2420, 0) `
         -WriteName 'Create insurance (atomic)' `
@@ -81,19 +76,10 @@ function Build-CreateInsurance {
         Person = "$P.full_name"; PeriodAmount = "`$('Preview Rate').item.json.period_amount"; Annual = "`$('Preview Rate').item.json.annual_premium"; ValidFrom = "($(Get-WritePayloadExpr).valid_from || $(Get-WritePayloadExpr).first_payment_date)"
         DebitLabel = "`$('Resolve Debit Account').item.json.label" })
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(2200, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    # Write: recurring_payment + insurance + FK-Link in einer Transaktion.
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1980, 0) -RejectName 'Insurance rejected' -RejectPos @(2860, 200)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(2420, 200) 'the create_insurance action'
-
-    # Write: recurring_payment + insurance + FK-Link in einer Transaktion.
-
-    $ifWriteOk = Build-If 'Write ok?' @(2640, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Insurance rejected' @(2860, 200) `
-        "={{ `$('Create insurance (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2860, 0) @(
         ,@('ok','true','boolean')
@@ -117,7 +103,7 @@ function Build-CreateInsurance {
         'Dry run = fn_create_insurance mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (Beitrag nicht positiv/unstimmig/ohne Rhythmus und weitere korrigierbare Ablehnungen) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 440
 
     $nodes = @($trig, $checkDup, $ifExists, $errExists, $resAcc, $ifAcc, $errAcc, $preview, $ifFields, $errFields,
-               $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyGenerated, $stickyOk,
+               $pg.Resolve, $pg.If, $pg.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyGenerated, $stickyOk,
                $stickyDry)
 
     $conns = [ordered]@{

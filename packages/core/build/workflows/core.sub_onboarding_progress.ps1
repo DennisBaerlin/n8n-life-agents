@@ -74,11 +74,7 @@ try { ev = JSON.parse($('Progress event').first().json.ev || '{}'); } catch (e) 
 const chats = Array.isArray(ev.member_chats) ? ev.member_chats : [];
 return chats.map(c => ({ json: { chat_id: String(c), have_areas: ev.members_have_areas === true } }));
 '@
-    $split = [ordered]@{
-        parameters = [ordered]@{ jsCode = $splitJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(220, 0)
-        id = (New-Id); name = 'Split members'
-    }
+    $split = New-CodeNode 'Split members' @(220, 0) $splitJs
     $readyKeys = Get-UiKeysSql @('core.onboarding.ready.member', 'core.onboarding.ready.member_areas', 'core.onboarding.ready.btn_areas', 'core.next_step.example_neutral')
     # Beispielfrage fuer genau dieses Mitglied (core.fn_get_next_step_example: Paket gibt sie nur frei, wenn die Person die Antwort
     # sehen darf und Daten da sind, sonst neutral); Reihenfolge wie Orchestrator und Menue (Get-NextStepOrder).

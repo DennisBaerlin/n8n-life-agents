@@ -49,8 +49,7 @@ if (rows.length < 2 || !rows.some((r) => r.length >= 2)) return fail('export_inv
 if (rows.length > 20000) return fail('export_invalid', 'The export is too long (more than 20000 rows) - ask the user to export a shorter period (this year).');
 return [{ json: { ok: true, rows, row_count: rows.length } }];
 '@
-    $tok = [ordered]@{ parameters = [ordered]@{ jsCode = $jsTok }; type = 'n8n-nodes-base.code'; typeVersion = 2
-        position = @(660, 0); id = (New-Id); name = 'Read table' }
+    $tok = New-CodeNode 'Read table' @(660, 0) $jsTok
     $ifTok = Build-If 'Table read?' @(880, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
     $errTok = Build-Set 'Not an export' @(1100, 200) @(
         ,@('ok', 'false', 'boolean')
@@ -95,8 +94,7 @@ const own = /\[attachment /i.test(t) || $('Onboarding status read').first().json
 const e = own ? '' : String(($('Earlier table marker').first().json || {}).file_id || '');
 return [{ json: { file_id: m ? m[1] : e, earlier: !m && e !== '' } }];
 '@
-    $find = [ordered]@{ parameters = [ordered]@{ jsCode = $js }; type = 'n8n-nodes-base.code'; typeVersion = 2
-        position = @(-1000, -200); id = (New-Id); name = 'Find table marker' }
+    $find = New-CodeNode 'Find table marker' @(-1000, -200) $js
     $if = Build-If 'Table file?' @(-860, -200) "={{ `$json.file_id !== '' }}" 'true' 'equals' 'boolean'
     $read = Build-CallWorkflow 'Read bank export facts' @(-720, -320) (Get-RequiredWorkflowId 'agent.finance.tool_get_bank_export_facts' 'agent.finance') 'agent.finance.tool_get_bank_export_facts' `
         ([ordered]@{ file_id = "={{ `$json.file_id }}"; chat_id = "={{ $chatExpr }}" })

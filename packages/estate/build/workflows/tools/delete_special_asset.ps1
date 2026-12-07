@@ -12,9 +12,8 @@ function Build-EstateDeleteSpecialAsset {
     $resolve = Build-Pg 'Resolve Asset' @(220, 0) `
         "=SELECT id, hit_count, candidates FROM estate.fn_resolve_special_asset((`$1::jsonb)->>'description', NULLIF((`$1::jsonb)->>'asset_type',''));" `
         ([ordered]@{ description = '$(''Start'').item.json.description'; asset_type = '$(''Start'').item.json.asset_type' })
-    $ifBad = Build-If 'Asset unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-    $errBad = Build-ToolError 'Asset ambiguous' @(660, 200) `
-        "=The special asset '{{ `$('Start').item.json.description }}' resolves to {{ `$('Resolve Asset').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Asset').item.json.candidates) }}. Ask which one (add the type), or check the description."
+    $rg = New-ResolveGate -Entity 'Asset' -ResolveName 'Resolve Asset' -Label 'The special asset' -Field 'description' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask which one (add the type), or check the description.'
 
     $S = "`$('Start').item.json"
     # estate.fn_delete_special_asset laeuft als Probelauf vor der Karte; derselbe Param-Satz geht nach dem Gate in den echten Write.
@@ -31,12 +30,8 @@ function Build-EstateDeleteSpecialAsset {
         (New-HitlLine 'core.label.type'        "$S.asset_type" -Kind enum -Enum 'estate.enum.asset_type' -If "$S.asset_type")
         (New-HitlNote -Key 'estate.note.special_asset_deleted')
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Delete rejected' -RejectPos @(2420, 200)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the delete_special_asset action'
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Delete rejected' @(2420, 200) "={{ `$('Delete asset (atomic)').item.json.reason }}"
     $ret = Build-Return @(2420, 0) @(
         ,@('ok','true','boolean')
         ,@('action', "={{ `$('Delete asset (atomic)').item.json.action }}", 'string')
@@ -48,8 +43,8 @@ function Build-EstateDeleteSpecialAsset {
     $stickyFn = Build-Sticky 'delete_ Hard-DELETE + adults_only' @(1980, -240) `
         'estate.fn_delete_special_asset (Hard-DELETE)' `
         'Resolve (Beschreibung + optional Typ) -> Asset unique? VOR dem Gate (0/>1 -> Rückfrage). estate.fn_delete_special_asset löscht hart (Stubs haben keinen Lifecycle-Status -> ein verkauftes/abgegebenes Objekt MUSS raus, sonst falsche WS-3-Checklisten-Tasks); re-resolvt intern; adults_only-DB-Backstop; not-found/ambig = RAISE.' 250 540
-    $nodes = @($trig, $resolve, $ifBad, $errBad) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
-               $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig, $resolve, $rg.If, $rg.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved,
+               $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{
         'Start'                 = @{ main = @( ,@( E 'Resolve Asset' ) ) }
         'Resolve Asset'         = @{ main = @( ,@( E 'Asset unique?' ) ) }

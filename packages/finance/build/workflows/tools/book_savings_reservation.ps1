@@ -15,10 +15,8 @@ function Build-BookSavingsReservation {
         "=SELECT id, hit_count, candidates FROM finance.fn_resolve_savings_goal((`$1::jsonb)->>'savings_goal_name', TRUE);" `
         ([ordered]@{ savings_goal_name = '$(''Start'').item.json.savings_goal_name' })
 
-    $ifGoal = Build-If 'Goal unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errGoal = Build-ToolError 'Goal ambiguous' @(660, 200) `
-        "=Savings goal '{{ `$('Start').item.json.savings_goal_name }}' resolves to {{ `$('Resolve Goal').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Goal').item.json.candidates) }}. Ask the user which exact goal."
+    $rg = New-ResolveGate -Entity 'Goal' -ResolveName 'Resolve Goal' -Label 'Savings goal' -Field 'savings_goal_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact goal.'
 
     # Zuordenbare Konten: eine Adresse in der DB (fn_goal_earmark_account_types; Kredit nie). Typ + Waehrung fuer die Karte
     # (Depot-Betrag = EUR, Saldo-Konto = Kontowaehrung) kommen aus derselben Zeile.
@@ -51,18 +49,10 @@ function Build-BookSavingsReservation {
         (New-HitlNote -KeyExpr "($A.is_depot ? 'finance.note.reserve_fixed' : 'finance.note.earmark_balance')")
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(2200, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    # Write ($wg.Write): absolut-rein -> delta-append (eine Journal-Zeile).
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1980, 0) -RejectName 'Reservation rejected' -RejectPos @(2860, 200)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(2420, 200) 'the book_savings_reservation action'
-
-    # Write ($wg.Write): absolut-rein -> delta-append (eine Journal-Zeile).
-    $ifWriteOk = Build-If 'Write ok?' @(2640, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Reservation rejected' @(2860, 200) `
-        "={{ `$('Book earmark (atomic)').item.json.reason }}"
 
     # Post-State von der fn: neuer Anteil (reserved = amount), angehaengte Bewegung (delta), neuer Ziel-Stand, dazu
     # freier Saldo (Saldo-Konto) bzw. Deckung (Depot) und der Erreicht-Hinweis (leer = keiner).
@@ -93,8 +83,8 @@ function Build-BookSavingsReservation {
         'fn-Rückgabe {ok:false, reason}' `
         'amount<0 / Ziel oder Konto nicht gefunden / Kreditkonto / delta=0 (gleicher Betrag) / insufficient_free_balance (mehr als frei) liefert die fn als {ok:false, reason} -> Reservation rejected reicht reason an den Agenten (weiche Rückfrage, kein RAISE/Owner-Alert). Nur ok=true hängt die Journal-Zeile an. Normalerweise fängt schon der Probelauf das vor der Karte ab.' 240 440
 
-    $nodes = @($trig, $resGoal, $ifGoal, $errGoal, $resAcct, $ifAcct, $errAcct) + $wg.Nodes + @(
-               $summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret,
+    $nodes = @($trig, $resGoal, $rg.If, $rg.Err, $resAcct, $ifAcct, $errAcct) + $wg.Nodes + @(
+               $summary, $at.Request, $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret,
                $stickyOverview, $stickyDry, $stickyFn, $stickyOk)
 
     $conns = [ordered]@{

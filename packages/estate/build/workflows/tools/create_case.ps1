@@ -67,15 +67,11 @@ function Build-EstateCreateCase {
         (New-HitlLine 'estate.label.special_cases'   "($P.special_assets || []).map(a => ({ kind: 'tpl', value: 'estate.tpl.special_case', params: { type: { kind: 'enum', value: a.asset_type, enum: 'estate.enum.asset_type' }, description: a.description } }))" -Kind list -OmitEmpty)
         (New-HitlLine 'estate.label.hint'           "'estate.note.supersede_incapacity'" -Kind key -If "$P.supersede_case_id")
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1540, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName 'Create case (atomic)' -Pos @(1320, 0) -RejectName 'Case rejected' -RejectPos @(2200, 200)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1760, 200) 'the create_case action'
     $create = Build-Pg 'Create case (atomic)' @(1760, 0) `
         "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'case_id')::bigint AS case_id, (r->>'total_open')::int AS total_open, r->>'case_type' AS case_type, r->>'superseded_case_id' AS superseded_case_id, r->'special_asset_ids' AS special_asset_ids FROM estate.fn_create_case(`$1::jsonb) AS r;" `
         $writeParams
-    $ifWriteOk = Build-If 'Write ok?' @(1980, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Case rejected' @(2200, 200) "={{ `$('Create case (atomic)').item.json.reason }}"
     $ret = Build-Return @(2200, 0) @(
         ,@('ok','true','boolean')
         ,@('case_id', "={{ `$('Create case (atomic)').item.json.case_id }}", 'number')
@@ -90,7 +86,7 @@ function Build-EstateCreateCase {
         'estate.fn_create_case (Preview -> Gate -> atomarer Write + Task-Instanziierung)' `
         'Subject-Name -> Slug (core.fn_resolve_person). estate.fn_preview_case (read-only, DIESELBE fn) validiert VOR dem Gate (adults_only, subject_is_sender via core.fn_person_chat_id, bundesland fail-closed [Parameter -> Config estate.general.bundesland -> bundesland_required], Datums-Guards, Dublette/Supersede) und liefert die Task-ZAHL je Phase für die HITL-Zusammenfassung (Trauer-UX: KEINE Voll-Liste). Nach Approve schreibt estate.fn_create_case atomar: Fall anlegen (+ AUTO-SUPERSEDE eines offenen incapacity-Falls bei death) + case_tasks aus task_templates (estate.fn_case_template_rows: Condition-Matrix + fan_out je special_asset; Fristen estate.fn_compute_due_date). Intake-Merkmale (tenant/employed/...): nur ausdrückliche Aussagen (true/false) gehen in case.flags; den Rest leitet estate.fn_case_register_flags aus dem Register ab (Testament, Vollmacht, Arbeitgeber, Rentennummer, Vermieter). Die Preview liefert intake_facts (Karte) und unknown_flags (Rückgabe: der Agent fragt nur das). Relative Daten (yesterday, -3 days) löst die Preview EINMAL auf, der Write übernimmt genau diese Daten. Genannte Sonderfälle (Waffe/Tier/Fahrzeug/Firma, Felder firearm/pet/vehicle/business, mehrere mit Semikolon) gehen als special_assets-Array an die DB: die Preview prüft sie (Typ, Beschreibung, nur Typen mit Vorlage im Falltyp, schon registrierte entfallen) und zählt die künftigen Pflicht-Aufgaben mit; estate.fn_create_case legt die Register-Einträge in derselben Transaktion an, danach erzeugt fan_out die Aufgaben. HITL owner_info (Break-Glass: der Owner kann der Betroffene sein).' 340 760
     $nodes = @($trig, $resSubj, $ifSubjBad, $errSubj, $preview, $ifPrevOk, $errPrev, $summary,
-               $reqApproval, $ifApproved, $retCancelled, $create, $ifWriteOk, $errWrite, $ret, $stickyFn)
+               $at.Request, $at.Approved, $retCancelled, $create, $at.WriteOk, $at.Reject, $ret, $stickyFn)
     $conns = [ordered]@{
         'Start'                = @{ main = @( ,@( E 'Resolve Subject' ) ) }
         'Resolve Subject'      = @{ main = @( ,@( E 'Subject invalid?' ) ) }

@@ -109,14 +109,7 @@ if (!allowed.includes(mime)) return res({ error: 'unsupported file type ' + mime
 if (mime !== 'application/pdf' && Math.ceil(buf.length / 3) * 4 > 5 * 1024 * 1024) return res({ error: 'image too large (max 5 MB) - ask the user to send a smaller photo or a PDF' });
 return res({ ok: true, b64: buf.toString('base64'), mime });
 '@
-    $toB64 = [ordered]@{
-        parameters = [ordered]@{ jsCode = $jsB64 }
-        type = 'n8n-nodes-base.code'
-        typeVersion = 2
-        position = @(20, 60)
-        id = (New-Id)
-        name = 'To base64'
-    }
+    $toB64 = New-CodeNode 'To base64' @(20, 60) $jsB64
 
     # xlsx (nur accept='table'): Extract From File liest das erste Blatt als Raster. headerRow=false -> je Zeile ein Item
     # {row:[...]} (sheet_to_json header:1), includeEmptyCells -> leere Zellen als '' (sonst verrutschen die Spalten).
@@ -148,14 +141,7 @@ const rows = all.map((i) => i.json.row).filter((r) => Array.isArray(r));
 if (!rows.length) return out(false, [], 'the Excel file has no rows on its first sheet');
 return out(true, rows, '');
 '@
-    $collect = [ordered]@{
-        parameters = [ordered]@{ jsCode = $jsCollect }
-        type = 'n8n-nodes-base.code'
-        typeVersion = 2
-        position = @(680, 100)
-        id = (New-Id)
-        name = 'Collect rows'
-    }
+    $collect = New-CodeNode 'Collect rows' @(680, 100) $jsCollect
 
     # Rueckgabe-Vertrag: { ok, b64, mime, text, rows, error } -- alle Zweige konvergieren hier.
     $ret = Build-Return @(900, 0) @(

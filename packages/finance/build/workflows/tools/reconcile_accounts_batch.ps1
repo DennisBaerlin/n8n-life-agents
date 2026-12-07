@@ -40,17 +40,11 @@ function Build-ReconcileAccountsBatch {
 
     $summary = New-HitlSummary -Kind book -Pos @(1320, 0) -Title 'finance.hitl.reconcile_accounts_batch' -LinesExpr "$linesExpr.concat($($wg.CardLinesExpr))"
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
-
-    $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the reconcile_accounts_batch action'
-
     # Bestand kann sich zwischen Karte und Tipp aendern -> eine Ablehnung des echten Writes ist kein Erfolg (sonst ginge
     # ein {ok:false} nach dem Tipp als ok:true an den Agenten).
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Batch rejected' @(2420, 200) "={{ `$('Reconcile batch (atomic)').item.json.reason }}"
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Batch rejected' -RejectPos @(2420, 200)
+
+    $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the reconcile_accounts_batch action'
 
     $ret = Build-Return @(2420, 0) @(
         ,@('ok','true','boolean')
@@ -70,8 +64,8 @@ function Build-ReconcileAccountsBatch {
         'fn_reconcile_accounts_preview (STABLE)' `
         'Read-only: löst jeden Namen auf, liest Saldo + Währung, berechnet Diff -> baut die Summary VOR dem Write (CQRS-Read). Bei 0/>1 Treffer -> {ok:false, reason} -> Build-ToolError (Agent fragt nach). Der Write (fn_reconcile_accounts) re-resolved selbst -> keine veralteten IDs.' 220 460
 
-    $nodes = @($trig, $preview, $ifPreview, $errPreview) + $wg.Nodes + @($summary, $reqApproval,
-               $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn, $stickyPreview)
+    $nodes = @($trig, $preview, $ifPreview, $errPreview) + $wg.Nodes + @($summary, $at.Request,
+               $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn, $stickyPreview)
 
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Preview reconcile' ) ) }

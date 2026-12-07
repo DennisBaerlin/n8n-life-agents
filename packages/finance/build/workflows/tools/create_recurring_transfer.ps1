@@ -17,19 +17,15 @@ function Build-CreateRecurringTransfer {
         "=SELECT id, hit_count, candidates, currency, label FROM finance.fn_resolve_account((`$1::jsonb)->>'from_account_name');" `
         ([ordered]@{ from_account_name = '$(''Start'').item.json.from_account_name' })
 
-    $ifFrom = Build-If 'From unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errFrom = Build-ToolError 'From ambiguous' @(660, 200) `
-        "=Source account '{{ `$('Start').item.json.from_account_name }}' resolves to {{ `$('Resolve From').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve From').item.json.candidates) }}. Ask the user which exact account."
+    $rgFrom = New-ResolveGate -Entity 'From' -ResolveName 'Resolve From' -Label 'Source account' -Field 'from_account_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact account.'
 
     $resTo = Build-Pg 'Resolve To' @(660, 0) `
         "=SELECT id, hit_count, candidates, currency, label FROM finance.fn_resolve_account((`$1::jsonb)->>'to_account_name');" `
         ([ordered]@{ to_account_name = '$(''Start'').item.json.to_account_name' })
 
-    $ifTo = Build-If 'To unique?' @(880, 0) "={{ `$json.hit_count }}" '1'
-
-    $errTo = Build-ToolError 'To ambiguous' @(1100, 200) `
-        "=Target account '{{ `$('Start').item.json.to_account_name }}' resolves to {{ `$('Resolve To').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve To').item.json.candidates) }}. Ask the user which exact account."
+    $rgTo = New-ResolveGate -Entity 'To' -ResolveName 'Resolve To' -Label 'Target account' -Field 'to_account_name' `
+        -IfPos @(880, 0) -ErrPos @(1100, 200) -Hint 'Ask the user which exact account.'
 
     $wg = New-FnWriteGate -Fn 'finance.fn_create_recurring_transfer' -DryPos @(1100, 0) -WritePos @(2420, 0) `
         -WriteName 'Create recurring transfer (atomic)' `
@@ -84,20 +80,11 @@ function Build-CreateRecurringTransfer {
         (New-HitlNote -Key 'finance.note.until_free_money_unsure' -If "$free && $exec !== 'bank' && $exec !== 'manual'" -Params @{ date = $lastDate })
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(2200, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
-
-    $cancelBranch = New-HandoffCancelBranch -Pos @(2420, 240) -Action 'the create_recurring_transfer action'
-
     # Write: INSERT via Helper + target via Folge-UPDATE (eine Transaktion). amount Quell-seitig negativ;
     # No-Self-Transfer-CHECK ist der Backstop.
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1980, 0) -RejectName 'Recurring transfer rejected' -RejectPos @(2860, 240)
 
-    $ifWriteOk = Build-If 'Write ok?' @(2640, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Recurring transfer rejected' @(2860, 240) `
-        "={{ `$('Create recurring transfer (atomic)').item.json.reason }}"
+    $cancelBranch = New-HandoffCancelBranch -Pos @(2420, 240) -Action 'the create_recurring_transfer action'
 
     $ret = Build-Return @(2860, 0) @(
         ,@('ok','true','boolean')
@@ -119,7 +106,7 @@ function Build-CreateRecurringTransfer {
         'core.fn_dry_run (DB ist das Gesetz)' `
         'Dry run = fn_create_recurring_transfer mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (amount kleiner/gleich 0, Quelle gleich Ziel, Ablehnungen von until_free_money) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. until_free_money: fn_transfer_free_end setzt das Ende auf den letzten Termin, bevor Ziel-Geld der Quelle angefasst wird (Rechnung = fn_account_funding mit dieser Zahlung); die Karte zeigt effective.last_execution + free_after aus diesem Probelauf statt der Zeile Gültig bis. Den Schlusssatz darunter wählt r.execution (fn_transfer_executed_by: gespeicherte Nutzerangabe, sonst Kontoart der Quelle): bank = beim Bank-Dauerauftrag das Enddatum eintragen, manual = nach dem Datum nicht mehr überweisen, unknown = vorsichtig (falls ein Dauerauftrag besteht). execution steht bewusst NICHT unter effective, weil das Gate effective in den echten Write mischt. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 440
 
-    $nodes = @($trig, $resFrom, $ifFrom, $errFrom, $resTo, $ifTo, $errTo) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $ifWriteOk, $errWrite, $ret, $stickyFlow, $stickyOk,
+    $nodes = @($trig, $resFrom, $rgFrom.If, $rgFrom.Err, $resTo, $rgTo.If, $rgTo.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $at.WriteOk, $at.Reject, $ret, $stickyFlow, $stickyOk,
                $stickyDry)
 
     $conns = [ordered]@{

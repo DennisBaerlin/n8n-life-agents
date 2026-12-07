@@ -35,11 +35,7 @@ return list.map(n => ({ json: {
   area_key: (n.package === 'core') ? '' : (n.package + '.package.name')
 } }));
 '@
-    $split = [ordered]@{
-        parameters = [ordered]@{ jsCode = $splitJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-440, 0)
-        id = (New-Id); name = 'Split nudges'
-    }
+    $split = New-CodeNode 'Split nudges' @(-440, 0) $splitJs
 
     # Texte je Person: feste Keys + Abschnitts-/Bereichsname (dynamische Keys ueber p.doc, Regel von core.fn_ui_texts_for).
     $keys = Get-UiKeysSql @('core.nudge.stage1', 'core.nudge.stage2', 'core.nudge.btn_continue', 'core.nudge.btn_stop')

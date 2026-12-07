@@ -205,14 +205,8 @@ function Build-AgentOrchestrator {
         @{ Left = "={{ (`$json.r || {}).action === 'wait' && `$runIndex < 4 }}"; Type = 'boolean'; Op = 'equals'; Right = 'true'; OutputKey = 'wait' }
         @{ Left = "={{ (`$json.r || {}).action === 'drop' }}"; Type = 'boolean'; Op = 'equals'; Right = 'true'; OutputKey = 'drop' }
     )
-    $nNormalize = [ordered]@{
-        parameters = [ordered]@{
-            jsCode = "// Normalize-Layer hinter der Eingangs-Buendelung: das zusammengefuehrte Update (Ingress claim r.update,`n// nur bei > 1 gebuendelten Nachrichten) bzw. das Roh-Update des Triggers (Einzelnachricht, Button-Tap, DB-Fehler).`nconst r = `$json.r || {};`nreturn { json: r.update || `$('New Telegram message').first().json };"
-            mode = 'runOnceForEachItem'
-        }
-        type = 'n8n-nodes-base.code'; typeVersion = 2
-        position = @(-1616, 48); id = (New-Id); name = 'Trigger normalize'
-    }
+    $nNormalize = New-CodeNode 'Trigger normalize' @(-1616, 48) -Mode runOnceForEachItem `
+        "// Normalize-Layer hinter der Eingangs-Buendelung: das zusammengefuehrte Update (Ingress claim r.update,`n// nur bei > 1 gebuendelten Nachrichten) bzw. das Roh-Update des Triggers (Einzelnachricht, Button-Tap, DB-Fehler).`nconst r = `$json.r || {};`nreturn { json: r.update || `$('New Telegram message').first().json };"
 
     # === PRE-ROUTER: message vs callback_query (deterministisch, vor dem LLM) ====================
     # Telegram liefert zwei Update-Formen. Ein Tastendruck (Inline-Button)
@@ -386,11 +380,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
         "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
     $nLoadCapCb = New-OrchPg 'Load capabilities cb' @(-400, 1520) `
         $helpLoadSql $CRED_PG_RO ([ordered]@{ lang = $cbLangJs })
-    $nSplitHelpCb = [ordered]@{
-        parameters  = [ordered]@{ jsCode = $splitHelpJs; mode = 'runOnceForAllItems' }
-        type        = 'n8n-nodes-base.code'; typeVersion = 2
-        position    = @(-180, 1520); id = (New-Id); name = 'Split help cb'
-    }
+    $nSplitHelpCb = New-CodeNode 'Split help cb' @(-180, 1520) $splitHelpJs -Mode runOnceForAllItems
     $nSendHelpCb = New-TelegramSendNode 'Send help cb' @(40, 1520) `
         '={{ $json.chunk }}' `
         -ChatIdExpr "={{ String(`$('Trigger normalize').item.json.callback_query.message.chat.id) }}"
@@ -565,10 +555,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     # (core.sub_send_chat_prompt), die Relay-Kette nur, wenn dieser Send scheitert. Ein leerer Text (Karte vorgeschlagen) sendet nichts. Rueckgabe: Nodes, Conns, Entry.
     # -ArmTaskJs (Auftrag des Arms als Daten): eine Abgabe HANDOVER geht ueber New-HandoverItem ins Abgabe-Netz. -AgentJs: Agent als Ausdruck.
     function New-AdvisorReplyChain([string]$Name, [int[]]$Pos, [string]$RunNode, [string]$Agent, [string]$DoneTo, [string]$ArmTaskJs = '', [string]$AgentJs = "'$Agent'") {
-        $code = [ordered]@{
-            parameters = [ordered]@{ jsCode = "const h = ($netSplitJs)(`$('$RunNode').first().json.output);`nconst r = ($stripChoicesJs)(h.hand ? h.sentence : h.text);`n// Knoepfe nur an einer Antwort, die in eine Telegram-Nachricht passt (laengere gehen ohne Knoepfe in Teilen raus).`nreturn [{ json: { text: r.text, hand: h.hand, target: h.target, cut: h.cut, rest: h.rest, options: (r.text && r.text.length <= 3800) ? r.options : [] } }];" }
-            type = 'n8n-nodes-base.code'; typeVersion = 2; position = $Pos; id = (New-Id); name = "$Name choices"
-        }
+        $code = New-CodeNode "$Name choices" $Pos "const h = ($netSplitJs)(`$('$RunNode').first().json.output);`nconst r = ($stripChoicesJs)(h.hand ? h.sentence : h.text);`n// Knoepfe nur an einer Antwort, die in eine Telegram-Nachricht passt (laengere gehen ohne Knoepfe in Teilen raus).`nreturn [{ json: { text: r.text, hand: h.hand, target: h.target, cut: h.cut, rest: h.rest, options: (r.text && r.text.length <= 3800) ? r.options : [] } }];"
         $pg = New-ChoicePromptNode "$Name choice prompt" @(($Pos[0] + 110), ($Pos[1] - 80)) `
             "String(`$('Trigger normalize').first().json.callback_query.message.chat.id)" $AgentJs "(`$('$Name choices').first().json.options || [])"
         $made = Build-If "$Name choice made?" @(($Pos[0] + 220), ($Pos[1] - 80)) "={{ ((`$('$Name choice prompt').first().json.r) || {}).ok === true }}" 'true' 'equals' 'boolean'
@@ -644,8 +631,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     # seine Antwort geht dann mit den Knoepfen ueber Send due prompt raus, nicht ueber die Relay-Kette. Abgelehnt oder Fehler -> Text ohne Knoepfe.
     $nChoicePrompt = New-ChoicePromptNode 'Choice prompt' @(1480, -560) "String(`$('Trigger normalize').first().json.message.chat.id)" `
         "String(`$('Relay compose').first().json.choice_agent || '')" "(`$('Relay compose').first().json.choices || [])"
-    $nRelayFinal = [ordered]@{
-        parameters = [ordered]@{ jsCode = @'
+    $nRelayFinal = New-CodeNode 'Relay final' @(1480, -720) @'
 // Endgueltiger Antworttext: ist die Auswahl-Frage angelegt, nimmt Send due prompt den Text samt Knoepfen (choice), die Relay-Kette nichts.
 const rc = $('Relay compose').first().json;
 let cp = {};
@@ -653,10 +639,7 @@ try { cp = (($('Choice prompt').first().json || {}).r) || {}; } catch (e) { cp =
 const made = cp.ok === true && !!cp.prompt_id;
 const choice = made ? { prompt_id: cp.prompt_id, buttons: cp.buttons || [], text: rc.body || '' } : null;
 return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc.has_text === true, await_prompt: made || rc.await_prompt === true, silent: rc.silent === true, choice } }];
-'@ }
-        type = 'n8n-nodes-base.code'; typeVersion = 2
-        position = @(1480, -720); id = (New-Id); name = 'Relay final'
-    }
+'@
     $planNodes += @($nSendDue, $nPromptMissing, $nPromptMissingReply, $nChoicePrompt, $nRelayFinal)
     $nRolloutSticky = Build-Sticky 'Doc Laufende' @(1980, -240) 'Laufende: eine Nachricht zur Zeit' 'Nach jeder Antwort sendet zuerst Send due prompt (core.sub_send_chat_prompt) die offene Frage: eine wartende Karte, sonst nach einer Antwort die schon offene Karte erneut (die offene Frage steht immer unten). Lieferte der Berater leer, weil er eine Karte vorschlug, und kam keine, sendet Reply prompt missing den festen Hinweis (nie Stille). Ging eine Karte raus, überspringt die Geführte Abfolge diesen Lauf. Danach ruft Run plan rollout core.sub_plan_rollout_next. Er entscheidet, ob etwas ansteht, und sendet höchstens eine Nachricht. Alle Prüfungen liegen im Sub, Fehler dort erreichen den Nutzer nie (onError continue). skip verhindert eine Nachricht nach reiner Reaktion oder nach einer Rückfrage, im Nachrichten-Pfad wie auf den Knopf-Wegen der Berater; die nächste Antwort holt es nach.' 300 200
     $planNodes += @($nRollout, $nRolloutSticky)
@@ -951,11 +934,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
     $nLoadCap = New-OrchPg 'Load capabilities' @(224, -144) `
         $helpLoadSql $CRED_PG_RO ([ordered]@{ lang = "(`$('Resolve sender').item.json.lang || '')" })
     # /help-Chunking: Split help (gemeinsamer $splitHelpJs) -> N Items -> Send help per-Item (Send terminal).
-    $nSplitHelp = [ordered]@{
-        parameters  = [ordered]@{ jsCode = $splitHelpJs; mode = 'runOnceForAllItems' }
-        type        = 'n8n-nodes-base.code'; typeVersion = 2
-        position    = @(448, -144); id = (New-Id); name = 'Split help'
-    }
+    $nSplitHelp = New-CodeNode 'Split help' @(448, -144) $splitHelpJs -Mode runOnceForAllItems
     $nSendHelp = New-TelegramSendNode 'Send help' @(672, -144) `
         '={{ $json.chunk }}' `
         -ChatIdExpr "={{ `$('Trigger normalize').item.json.message.chat.id }}"
@@ -1393,11 +1372,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
     $choiceAgents = @($AdvisorList | ForEach-Object { ([string]$_.Agent -replace '^agent\.', '') -replace '[^a-z0-9]', '' })
     $relayJs = $relayJs.Replace('__NO_REPLY__', $script:NoReplyMarkerPattern).Replace('__SPLIT_HAND__', $script:HandoverSplitJs).Replace('__OPEN__', $script:HandoverOpenJs).Replace('__TEXT_OF__', $relayTextOfJs).Replace('__EMPTY_OK__', $relayEmptyOkJs.Trim().TrimEnd(';')).Replace('__CHOICE_AGENTS__', ('[' + (($choiceAgents | ForEach-Object { "'$_'" }) -join ', ') + ']')).Replace('__STRIP_CHOICES__', (Get-StripChoicesJs))
     $stNoReply = Build-Sticky 'Doc: NO_REPLY' @(1480, 0) 'Bewusst keine Antwort: NO_REPLY' 'Antwortet ein Spezialist nur mit der Zeile NO_REPLY (agent.tool_show_list hat die Liste samt Lücken-Frage schon gesendet), setzt Relay compose silent: kein Text, kein Leer-Hinweis, kein Sticker, kein Rahmensatz, keine Folge-Nachricht der Geführten Abfolge (silent lesen Has text?, Run plan rollout und Send due prompt). Jede Relay-Kette entfernt die Zeile ebenfalls. Eine wirklich leere Antwort bleibt ein Fehler (Hinweis des Vermittlers bzw. core.orch.relay_empty); beim Router sendet der LLM-Gateway die Anfrage vorher einmal neu (ri190/ri191), aber nicht nach einem Werkzeug-Ergebnis (llm_gateway_test q). Test real_ingress ri129/ri130.' 300 240
-    $nRelay = [ordered]@{
-        parameters = [ordered]@{ jsCode = $relayJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2
-        position = @(1480, -160); id = (New-Id); name = 'Relay compose'
-    }
+    $nRelay = New-CodeNode 'Relay compose' @(1480, -160) $relayJs
     # Router memory signal: schrieb der Router nach einem Spezialisten eine eigene Fassung statt
     # FRAME/NOFRAME, ersetzt agent.fn_set_router_memory_signal sie im Gedaechtnis durch das Signal -- sonst ahmen die
     # Folge-Turns die Umformulierung nach. Nach dem Senden (die Antwort wartet nie auf die DB), executeOnce (der Relay

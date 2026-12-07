@@ -89,8 +89,7 @@ return [{ json: { ok: true, account_number: txt(s.account_number), account_holde
   period_end: txt(s.period_end), opening_balance: Number(s.opening_balance), closing_balance: Number(s.closing_balance),
   lines, line_count: lines.length } }];
 '@
-    $shape = [ordered]@{ parameters = [ordered]@{ jsCode = $jsShape }; type = 'n8n-nodes-base.code'; typeVersion = 2
-        position = @(1540, 0); id = (New-Id); name = 'Shape statement' }
+    $shape = New-CodeNode 'Shape statement' @(1540, 0) $jsShape
     $ifShaped = Build-If 'Statement read?' @(1760, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
     $errShape = Build-Set 'Not readable' @(1980, 200) @(
         ,@('ok', 'false', 'boolean')

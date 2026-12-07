@@ -46,13 +46,9 @@ function Build-EstateRecordDirective {
         (New-HitlLine 'estate.label.authorized_person' "$S.authorized_person" -OmitEmpty)
         (New-HitlLine 'estate.label.notes'            "$S.notes" -OmitEmpty)
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Directive rejected' -RejectPos @(2420, 200)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the record_directive action'
 
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Directive rejected' @(2420, 200) "={{ `$('Record directive (atomic)').item.json.reason }}"
     $ret = Build-Return @(2420, 0) @(
         ,@('ok','true','boolean')
         ,@('directive_id', "={{ `$('Record directive (atomic)').item.json.directive_id }}", 'number')
@@ -67,8 +63,8 @@ function Build-EstateRecordDirective {
         'estate.fn_record_directive (atomar, UPSERT auf owner_person_id+doc_type)' `
         'Schreibt estate.fn_record_directive atomar: UPSERT auf UNIQUE NULLS NOT DISTINCT (owner_person_id, doc_type) -> genau EIN Eintrag je (Person|Haushalt, Typ); Re-Record aktualisiert (created=false). owner_person_id leer = Haushalts-Urkunde (NULL). storage_place_name löst die fn intern auf (0/>1 -> {ok:false}). adults_only-DB-Backstop (Kind -> {ok:false} ohne Write). doc_status IMMER übernommen, Rest partiell (COALESCE). "Entfernen" = doc_status does_not_exist (kein delete_directive). updated_at pflegt der Touch-Trigger.' 240 520
 
-    $nodes = @($trig, $pg.Resolve, $pg.If, $pg.Err) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
-               $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig, $pg.Resolve, $pg.If, $pg.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved,
+               $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{
         'Start'                     = @{ main = @( ,@( E 'Resolve Person' ) ) }
         'Resolve Person'            = @{ main = @( ,@( E 'Person invalid?' ) ) }

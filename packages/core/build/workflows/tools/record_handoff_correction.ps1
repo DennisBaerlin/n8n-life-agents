@@ -20,9 +20,7 @@ function Build-RecordHandoffCorrection {
             chat_id         = '$(''Start'').item.json.chat_id'
         })
     $summary = New-HitlSummary -Kind create -ApproveKeyExpr "'core.hitl.btn_catch_up'" -Pos @(660, 0) -Title 'core.hitl.record_handoff_correction' -LinesExpr $wg.CardLinesExpr -Lines @()
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(880, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1100, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(880, 0) -RejectName 'Correction rejected' -RejectPos @(1760, 200)
     # Abgebrochen (nur der Tipp, nie der Ablauf: das ist keine Entscheidung): der alte Eintrag bleibt, wie er ist, das Ergebnis der Pruefung
     # steht fest (agent.fn_record_handoff_check outcome kept), damit die Abfolge nicht bis zur Frist wartet. onError continue: der Text ans
     # Modell kommt immer.
@@ -36,8 +34,6 @@ function Build-RecordHandoffCorrection {
     $recKept['onError'] = 'continueRegularOutput'
     $recKept['alwaysOutputData'] = $true
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1540, 200) 'the record_handoff_correction action' -HandoffIdExpr 'true' -HandoffMore -Source "`$('Request Approval').item.json"
-    $ifWriteOk = Build-If 'Write ok?' @(1540, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Correction rejected' @(1760, 200) "={{ `$('Record correction (atomic)').item.json.reason }}"
     $ret = Build-Return @(1760, 0) @(
         ,@('ok', 'true', 'boolean')
         ,@('handoff_task_id', "={{ `$('Record correction (atomic)').item.json.task_id }}", 'number')
@@ -48,7 +44,7 @@ function Build-RecordHandoffCorrection {
     $sticky = Build-Sticky 'Doc Eintrag nachholen' @(120, -340) `
         'HITL + agent.fn_record_handoff_correction (Eintrag prüfen)' `
         'Der Prüf-Schritt der Abfolge (core.fn_plan_rollout_next, step check) schickt erledigte Einträge ohne Soll (vor der Provenienz abgeschlossen) über den Knopf plan:check an den Berater. Passt ein Eintrag nicht zum Plan, ruft der Berater dieses Werkzeug: Probelauf mit der Vorprüfung des Pakets (handoff_check_fn wie beim Vereinbaren; Kandidaten oder Optionen kommen als Satz im reason zurück, keine Karte), dann die Karte mit dem Satz des Eintrags und dem Grund (card_lines des Probelaufs). Der Write legt eine NEUE Vormerkung mit follows_task_id an (Abschnitt, Thema, Paket der alten; open, oder deferred mit blocked_code); die alte bleibt unverändert, höchstens eine Folge-Aufgabe (UNIQUE). Eingetragen wird danach über die Liste [Jetzt eintragen] der Abfolge. Stimmt der alte Eintrag, gibt es keinen Aufruf (das Ergebnis hält agent.tool_record_handoff_check fest). Wird die Karte abgebrochen, hält Record kept fest, dass der alte Eintrag bleibt (agent.fn_record_handoff_check outcome kept, nur beim Tipp, nicht beim Ablauf).' 340 560
-    $nodes = @($trig) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $recKept, $retCancelled, $ifWriteOk, $errWrite, $ret, $sticky)
+    $nodes = @($trig) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $recKept, $retCancelled, $at.WriteOk, $at.Reject, $ret, $sticky)
     $conns = [ordered]@{
         'Start'                      = @{ main = @( ,@( E 'Dry run' ) ) }
         'Dry run'                    = @{ main = @( ,@( E 'Dry run ok?' ) ) }

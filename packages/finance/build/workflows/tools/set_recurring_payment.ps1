@@ -14,10 +14,8 @@ function Build-SetRecurringPayment {
         "=SELECT id, hit_count, candidates FROM finance.fn_resolve_recurring_payment((`$1::jsonb)->>'payment_name', FALSE);" `
         ([ordered]@{ payment_name = '$(''Start'').item.json.payment_name' })
 
-    $ifRp = Build-If 'Payment unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errRp = Build-ToolError 'Payment ambiguous' @(660, 200) `
-        "=Recurring payment '{{ `$('Start').item.json.payment_name }}' resolves to {{ `$('Resolve Payment').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Payment').item.json.candidates) }}. Ask the user which exact entry (by valid_from / status)."
+    $rg = New-ResolveGate -Entity 'Payment' -ResolveName 'Resolve Payment' -Label 'Recurring payment' -Field 'payment_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact entry (by valid_from / status).'
 
     $readCur = Build-Pg 'Read Current' @(660, 0) `
         "=SELECT rp.amount, rp.valid_from, rp.status::text AS status, a.currency, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label FROM finance.recurring_payments rp JOIN finance.accounts a ON a.id = rp.account_id WHERE rp.id = ((`$1::jsonb)->>'id')::int;" `
@@ -81,17 +79,9 @@ function Build-SetRecurringPayment {
         (New-HitlNote -Key 'finance.note.until_free_money_unsure' -If "$free && $exec !== 'bank' && $exec !== 'manual'" -Params @{ date = $lastDate })
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1760, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1980, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1760, 0) -RejectName 'Update rejected' -RejectPos @(2640, 240)
 
     $cancelBranch = New-HandoffCancelBranch -Pos @(2200, 240) -Action 'the set_recurring_payment action'
-
-    $ifWriteOk = Build-If 'Write ok?' @(2420, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Update rejected' @(2640, 240) `
-        "={{ `$('Set payment (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2640, 0) @(
         ,@('ok','true','boolean')
@@ -110,8 +100,8 @@ function Build-SetRecurringPayment {
         'fn_set_recurring_payment: Split vs In-Place + Standalone-Guard + Cashflow-Fold' `
         'Betrags-Änderung = Validity-Split über fn_split_recurring_payment (alte Zeile valid_to=Stichtag, neue ab Stichtag; Vorzeichen, Ziel-Konto, Status, Ende, Rhythmus-Anker geerbt; Stichtag nach der letzten gebuchten Rate). Sonst In-Place (status/valid_to/name/tag/notes). Neuer Abbuchungstag: jeder Monat behält genau eine Rate (fn_recurring_day_shift; noch nichts erledigt/fällig -> Start zieht in place mit, sonst Split ab heute bzw. nach der letzten erledigten Rate); first_due (erste Rate mit den neuen Bedingungen) aus dem Probelauf auf der Karte (Gilt ab / Datum der Betragszeile) und in der Rückgabe. executed_by (nur Überträge; bank oder manual, vom Nutzer genannt) schreibt die fn auf alle noch laufenden Glieder der Kette, mit amount auch auf die neue Split-Zeile. until_free_money (nur freistehende Überträge, nicht mit amount/valid_to): fn_transfer_free_end setzt das Ende auf den letzten Termin, bevor Ziel-Geld der Quelle angefasst wird (Rechnung = fn_account_funding mit dieser Zahlung); Ablehnung (funding_unknown, no_free_money, free_money_beyond_horizon) rollt per Savepoint zurück; die Karte zeigt die letzte Überweisung und das danach freie Geld aus dem Probelauf. valid_to-Eingabe = letzter gültiger Tag (inklusiv, so zeigt es die Karte); die fn speichert +1 Tag (halboffen). NUR standalone: entitäts-besessene Zeile (insurance/loan/savings_goal/pension) -> {ok:false} (über das set_<entity>-Tool ändern). monthly_equivalent ist GENERATED. Phase L WS-3 / Audit Paket 3: nach dem Write liest die fn monthly_free (frei nach Konsum + Kreditraten, Sparraten zählen nicht); frei<0 -> Note in cashflow_coverage (M3: zukünftig-datierter Split -> KEIN Sofort-Hinweis, der Cron fängt es; bei Stichtag heute schon). Bookkeeper relayed.' 240 470
 
-    $nodes = @($trig, $resRp, $ifRp, $errRp, $readCur) + $wg.Nodes + @($summary, $reqApproval,
-               $ifApproved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv)
+    $nodes = @($trig, $resRp, $rg.If, $rg.Err, $readCur) + $wg.Nodes + @($summary, $at.Request,
+               $at.Approved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyOv)
 
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Resolve Payment' ) ) }

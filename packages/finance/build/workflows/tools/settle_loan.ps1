@@ -11,10 +11,8 @@ function Build-SettleLoan {
         "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account((`$1::jsonb)->>'debit_account_name', ARRAY['cash']);" `
         ([ordered]@{ debit_account_name = '$(''Start'').item.json.debit_account_name' })
 
-    $ifAcc = Build-If 'Debit unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errAcc = Build-ToolError 'Debit ambiguous' @(660, 240) `
-        "=Debit account '{{ `$('Start').item.json.debit_account_name }}' resolves to {{ `$('Resolve Debit Account').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Debit Account').item.json.candidates) }}. Ask the user which exact account to use."
+    $rgDebit = New-ResolveGate -Entity 'Debit' -ResolveName 'Resolve Debit Account' -Label 'Debit account' -Field 'debit_account_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 240) -Hint 'Ask the user which exact account to use.'
 
     # Derselbe Auflöser mit denselben Argumenten wie in fn_settle_loan (auch pausierte/abbezahlte Kredite, erst exakt, dann
     # ohne Groß-/Kleinschreibung): die Karte nennt genau den Kredit, den der Write trifft.
@@ -22,10 +20,9 @@ function Build-SettleLoan {
         "=SELECT r.loan_id, r.hit_count, r.candidates, l.name, l.lender FROM finance.fn_resolve_loan((`$1::jsonb)->>'loan_name', FALSE) r LEFT JOIN finance.loans l ON l.id = r.loan_id;" `
         ([ordered]@{ loan_name = '$(''Start'').item.json.loan_name' })
 
-    $ifLoan = Build-If 'Loan unique?' @(770, -160) "={{ `$json.hit_count }}" '1'
-
-    $errLoan = Build-ToolError 'Loan ambiguous' @(880, 240) `
-        "=Loan '{{ `$('Start').item.json.loan_name }}' resolves to {{ `$('Resolve Loan').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Loan').item.json.candidates) }}. With 0 matches list the loans via postgres_select on finance.loan_overview; ask the user which exact loan."
+    $rgLoan = New-ResolveGate -Entity 'Loan' -ResolveName 'Resolve Loan' -Label 'Loan' -Field 'loan_name' `
+        -IfPos @(770, -160) -ErrPos @(880, 240) `
+        -Hint 'With 0 matches list the loans via postgres_select on finance.loan_overview; ask the user which exact loan.'
 
     # Der Write ist eine 2-Bein-Abloesung.
     $wg = New-FnWriteGate -Fn 'finance.fn_settle_loan' -DryPos @(880, 0) -WritePos @(2200, 0) `
@@ -54,18 +51,10 @@ function Build-SettleLoan {
         (New-HitlNote -Key 'finance.note.settle_loan_action')
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1760, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1980, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    # Der Write prueft erneut, falls sich seit dem Probelauf etwas geaendert hat.
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1760, 0) -RejectName 'Settle rejected' -RejectPos @(2640, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(2200, 240) 'the settle_loan action'
-
-    # Der Write prueft erneut, falls sich seit dem Probelauf etwas geaendert hat.
-    $ifWriteOk = Build-If 'Write ok?' @(2420, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Settle rejected' @(2640, 240) `
-        "={{ `$('Settle loan (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2640, 0) @(
         ,@('ok','true','boolean')
@@ -83,8 +72,8 @@ function Build-SettleLoan {
         'group_id; Restschuld -> 0; paid_off; Rate beendet' `
         'fn_settle_loan liest die Restschuld (GREATEST(-Saldo,0)) und bucht 2 Beine mit gemeinsamer group_id (category settlement): Giro -Ablösesumme, Kreditkonto +Restschuld (Saldo via Trigger -> 0). interest = Ablösesumme - Restschuld (implizit). Danach loan.status=paid_off und die Rate-rp wird beendet (status=paused + valid_to=Datum). Rückgabe: settled_debt = abgelöste Restschuld, remaining_debt = Restschuld danach (nach dem Trigger gelesen). Keine Restschuld -> {ok:false}; Ablösesumme < Restschuld -> {ok:false} (book_loan_payment für Teilzahlung); nicht gefunden/mehrdeutig -> {ok:false, code, candidates}, kein RAISE.' 260 580
 
-    $nodes = @($trig, $resAcc, $ifAcc, $errAcc, $resLoan, $ifLoan, $errLoan) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
-               $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig, $resAcc, $rgDebit.If, $rgDebit.Err, $resLoan, $rgLoan.If, $rgLoan.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved,
+               $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
 
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Resolve Debit Account' ) ) }

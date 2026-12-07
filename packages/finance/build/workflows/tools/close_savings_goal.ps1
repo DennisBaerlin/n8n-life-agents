@@ -12,10 +12,8 @@ function Build-CloseSavingsGoal {
         "=SELECT id, hit_count, candidates FROM finance.fn_resolve_savings_goal((`$1::jsonb)->>'savings_goal_name', FALSE);" `
         ([ordered]@{ savings_goal_name = '$(''Start'').item.json.savings_goal_name' })
 
-    $ifUnique = Build-If 'Savings Goal unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errAmbiguous = Build-ToolError 'Savings Goal ambiguous' @(660, 200) `
-        "=Savings goal '{{ `$('Start').item.json.savings_goal_name }}' resolves to {{ `$('Resolve Savings Goal').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Savings Goal').item.json.candidates) }}. Ask the user which exact goal."
+    $rg = New-ResolveGate -Entity 'Savings Goal' -ResolveName 'Resolve Savings Goal' -Label 'Savings goal' -Field 'savings_goal_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact goal.'
 
     $readGoal = Build-Pg 'Read Goal' @(660, 0) `
         "=SELECT g.target_amount, g.target_date::text AS target_date, g.status::text AS goal_status, COALESCE((SELECT current_amount FROM finance.savings_goal_progress p WHERE p.id = g.id), 0) AS current_amount FROM finance.savings_goals g WHERE g.id = ((`$1::jsonb)->>'id')::int;" `
@@ -51,18 +49,9 @@ function Build-CloseSavingsGoal {
         (New-HitlNote -KeyExpr $noteKey)
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1760, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1980, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1760, 0) -RejectName 'Close rejected' -RejectPos @(2640, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(2200, 240) 'the close_savings_goal action'
-
-
-    $ifWriteOk = Build-If 'Write ok?' @(2420, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Close rejected' @(2640, 240) `
-        "={{ `$('Close goal (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2640, 0) @(
         ,@('ok','true','boolean')
@@ -79,8 +68,8 @@ function Build-CloseSavingsGoal {
         'core.fn_dry_run (DB ist das Gesetz)' `
         'Dry run = fn_close_savings_goal mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (outcome=completed bei Restreserve ohne force, unbekanntes outcome; nicht gefunden oder mehrdeutig endet schon vorher an Savings Goal unique? als Tool-Fehler mit Kandidaten, über denselben Auflöser fn_resolve_savings_goal wie die fn) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 440
 
-    $nodes = @($trig, $resGoal, $ifUnique, $errAmbiguous, $readGoal) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled,
-               $ifWriteOk, $errWrite, $ret, $stickyFn,
+    $nodes = @($trig, $resGoal, $rg.If, $rg.Err, $readGoal) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
+               $at.WriteOk, $at.Reject, $ret, $stickyFn,
                $stickyDry)
 
     $conns = [ordered]@{

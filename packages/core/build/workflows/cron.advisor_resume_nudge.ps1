@@ -8,11 +8,8 @@
 # denselben Schritt (Tor R6 in der fn).
 function Build-CronAdvisorResumeNudge {
     $trig = Build-ScheduleTrigger @(-1320, 0) -ScheduleKey 'advisor_resume'
-    $gate = Build-Pg 'Cron enabled?' @(-1100, 0) `
-        "=SELECT core.fn_package_active('core') AND COALESCE(core.fn_config_get('core','cron_enable','advisor_resume') = 'true', false) AS enabled" `
-        $null
-    $on = Build-If 'Cron on?' @(-880, 0) '={{ $json.enabled }}' 'true' 'equals' 'boolean'
-    $off = Build-NoOp 'Disabled' @(-880, 200)
+    $cg = New-CronGate -Package 'core' -CronKey 'advisor_resume' -OnEnabled 'Find reminders' `
+        -GatePos @(-1100, 0) -IfPos @(-880, 0) -OffPos @(-880, 200) -AsExpression
 
     $nextOrder = Get-NextStepOrder $RepoRoot
     $lit = { param($xs) 'jsonb_build_array(' + ((@($xs) | ForEach-Object { "'" + ([string]$_ -replace '[^a-z0-9_:]', '') + "'" }) -join ', ') + ')' }
@@ -33,7 +30,7 @@ return list.filter(m => Array.isArray(m.buttons) && m.buttons.length === 1).map(
   keys: [...new Set([...(m.msg || []).flatMap(x => [x && x.value, ...nested(x)]), ...m.buttons.map(b => b.text_key), 'core.nudge.btn_stop'].filter(Boolean))]
 }) }));
 '@
-    $split = [ordered]@{ parameters = [ordered]@{ jsCode = $splitJs }; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-440, 0); id = (New-Id); name = 'Split reminders' }
+    $split = New-CodeNode 'Split reminders' @(-440, 0) $splitJs
 
     $keysExpr = Get-UiKeysSql $script:UiRenderKeys
     $load = Build-Pg 'Load texts' @(-220, 0) `
@@ -47,7 +44,7 @@ const U = uiRender(JSON.parse($json.ui || '{}'));
 return { json: { chat_id: m.chat_id, text: U.msg(m.msg || []),
   buttons: (m.buttons || []).map(b => ({ text: U.t(b.text_key), data: String(b.data) })), stop: U.t('core.nudge.btn_stop') } };
 '@
-    $build = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForEachItem'; jsCode = $buildJs }; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(0, 0); id = (New-Id); name = 'Build message' }
+    $build = New-CodeNode 'Build message' @(0, 0) $buildJs -Mode runOnceForEachItem -ModeFirst
 
     $B = "`$('Build message').item.json"
     $send = New-TelegramInlineKeyboardSendNode 'Send reminder' @(220, 0) "={{ $B.text }}" `
@@ -60,11 +57,8 @@ return { json: { chat_id: m.chat_id, text: U.msg(m.msg || []),
         'Erinnerung an eine angefangene Beratung (deterministisch, kein LLM)' `
         'Täglich 10:45 (schedule.advisor_resume, im Erinnerungs-Fenster, nach dem Einrichtungs-Nachfassen 10:30). Tor: core aktiv UND cron_enable.advisor_resume (Notschalter für alle; jede Person schaltet sich per [Nicht mehr erinnern] = rem:off:advisor_resume ab, wieder an über /reminders). Find reminders = core.fn_advisor_resume_due (MATERIALIZED, ein Aufruf): entscheidet, setzt Merker und Budget und liefert je Person höchstens eine Nachricht als Text-Struktur. Plan-Entwurf ruht 4 Tage -> Stufe 1, 14 Tage -> letzte Stufe, dann Ruhe. An die Liste noch offener vereinbarter Einträge erinnert er nie (sie kommt einmal nach dem Veröffentlichen, danach still im Menü). Nur wenn der nächste Schritt (core.fn_get_next_step, gleiche Reihenfolge wie beim Gruß) genau diese Beratung ist, keine Karte offen ist, der Bot nicht gerade antwortet, heute kein Gruß-Vorschlag und keine Einrichtungs-Erinnerung kam. Split reminders -> Load texts (Sprache der Person, auch verschachtelte Text-Verweise) -> Build message (uiRender) -> Send reminder: [Weiter] = plan:resume:<domain>:<plan_id> (startet den Berater wie der Plan-Knopf), dazu [Nicht mehr erinnern]. Der Merker steht schon vor dem Senden: scheitert Telegram, geht diese eine Erinnerung verloren (wie beim Einrichtungs-Nachfassen). Send onError=continue: ein Fehler bei einer Person stoppt die anderen nicht.' 440 820
 
-    $nodes = @($trig, $gate, $on, $off, $find, $split, $load, $build, $send, $sticky)
-    $conns = [ordered]@{
-        'Schedule (cron from config)' = @{ main = @( ,@( E 'Cron enabled?' ) ) }
-        'Cron enabled?'               = @{ main = @( ,@( E 'Cron on?' ) ) }
-        'Cron on?'                    = @{ main = @( @( E 'Find reminders' ), @( E 'Disabled' ) ) }
+    $nodes = @($trig) + $cg.Nodes + @($find, $split, $load, $build, $send, $sticky)
+    $conns = $cg.Connections + [ordered]@{
         'Find reminders'              = @{ main = @( ,@( E 'Split reminders' ) ) }
         'Split reminders'             = @{ main = @( ,@( E 'Load texts' ) ) }
         'Load texts'                  = @{ main = @( ,@( E 'Build message' ) ) }

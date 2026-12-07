@@ -38,7 +38,7 @@ const ov = $OV;
 const U = uiRender(JSON.parse(`$('Read overview').item.json.ui || '{}'));
 return { json: { text: U.msg([ov.msg]), btn: U.t('core.handoff.btn_go') } };
 "@
-    $render = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForEachItem'; jsCode = $renderJs }; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(550, -100); id = (New-Id); name = 'Render overview' }
+    $render = New-CodeNode 'Render overview' @(550, -100) $renderJs -Mode runOnceForEachItem -ModeFirst
 
     $send = New-TelegramInlineKeyboardSendNode 'Send overview' @(660, -100) `
         "={{ `$('Render overview').item.json.text }}" `

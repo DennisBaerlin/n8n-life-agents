@@ -48,12 +48,8 @@ function Build-EstateSetPersonRecord {
         (New-HitlLine 'estate.label.notes'               "$S.notes" -If "$S.notes")
         (New-HitlNote -Key 'core.note.unchanged_fields')
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Set rejected' -RejectPos @(2420, 200)
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the set_person_record action'
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Set rejected' @(2420, 200) "={{ `$('Set record (atomic)').item.json.reason }}"
     $ret = Build-Return @(2420, 0) @(
         ,@('ok','true','boolean')
         ,@('person_id', "={{ `$('Set record (atomic)').item.json.person_id }}", 'string')
@@ -65,8 +61,8 @@ function Build-EstateSetPersonRecord {
     $stickyFn = Build-Sticky 'set_ UPSERT je Person + Normalisierung + adults_only' @(1980, -280) `
         'estate.fn_set_person_record (UPSERT, DB normalisiert Steuer-ID/RV-Nr.)' `
         'Person (Pflicht) -> Slug via core.fn_resolve_person -> Person unique? VOR dem Gate. estate.fn_set_person_record UPSERTet (1 Zeile je Person, PK person_id; created=true beim ersten Write) + partiell (COALESCE). Die DB NORMALISIERT Steuer-ID/RV-Nr. (Leerzeichen raus, RV upper) + spiegelt die Gesetz-Format-CHECKs freundlich (§ 139b AO 11 Ziffern; RV ^\\d{8}[A-Z]\\d{3}$) -> das LLM rechnet/validiert NICHT. adults_only-DB-Backstop. KEINE Geheimnisse. updated_at pflegt der Touch-Trigger.' 260 580
-    $nodes = @($trig, $resPerson, $ifBad, $errBad) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
-               $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig, $resPerson, $ifBad, $errBad) + $wg.Nodes + @($summary, $at.Request, $at.Approved,
+               $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Resolve Person' ) ) }
         'Resolve Person'         = @{ main = @( ,@( E 'Person unique?' ) ) }

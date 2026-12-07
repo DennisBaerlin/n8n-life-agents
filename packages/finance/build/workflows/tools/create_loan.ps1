@@ -26,10 +26,8 @@ function Build-CreateLoan {
         "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account((`$1::jsonb)->>'debit_account_name', ARRAY['cash']);" `
         ([ordered]@{ debit_account_name = '$(''Start'').item.json.debit_account_name' })
 
-    $ifAcc = Build-If 'Debit unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errAcc = Build-ToolError 'Debit ambiguous' @(660, 200) `
-        "=Debit account '{{ `$('Start').item.json.debit_account_name }}' resolves to {{ `$('Resolve Debit Account').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Debit Account').item.json.candidates) }}. Ask the user which exact account to use."
+    $rg = New-ResolveGate -Entity 'Debit' -ResolveName 'Resolve Debit Account' -Label 'Debit account' -Field 'debit_account_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact account to use.'
 
     # Optionales Auszahlungskonto aufloesen: leer -> disbursement_id NULL, disbursement_hits 1 (= ok,
     # keine Auszahlungsbuchung). Gegebener Name -> echtes hit_count (0/>1 = Fehler vor dem Gate).
@@ -49,13 +47,8 @@ FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'disbursement_account_name
         "=Disbursement account '{{ `$('Start').item.json.disbursement_account_name }}' resolves to {{ `$('Resolve Disbursement Account').item.json.disbursement_hits }} matches. Candidates: {{ JSON.stringify(`$('Resolve Disbursement Account').item.json.disbursement_candidates) }}. Ask the user the exact account (or confirm the loan was NOT paid into one of their own accounts)."
 
     # Typisierten Kreditnehmer aufloesen (Name -> Slug via core.fn_resolve_person; leer=Haushalt).
-    $resPerson = Build-ResolvePerson 'Resolve Person' @(880, 360) 'borrower_person'
-
-    $ifPersonBad = Build-If 'Person invalid?' @(1100, 360) `
-        "={{ !!`$('Start').item.json.borrower_person && `$('Resolve Person').item.json.hit_count !== 1 }}" 'true' 'equals' 'boolean'
-
-    $errPerson = Build-ToolError 'Person unresolved' @(1320, 480) `
-        "=The borrower '{{ `$('Start').item.json.borrower_person }}' could not be uniquely resolved ({{ `$('Resolve Person').item.json.hit_count }} match(es)). Candidates: {{ JSON.stringify(`$('Resolve Person').item.json.candidates) }}. Ask which household member, or leave empty for a joint/household loan."
+    $pg = New-PersonGate -Field 'borrower_person' -Label 'borrower' -Pos @(880, 360) -ErrPos @(1320, 480) `
+        -Hint 'Ask which household member, or leave empty for a joint/household loan.'
 
     $wg = New-FnWriteGate -Fn 'finance.fn_create_loan' -DryPos @(1100, 0) -WritePos @(2420, 0) `
         -WriteName 'Create loan (atomic)' `
@@ -92,19 +85,10 @@ FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'disbursement_account_name
         BalFixed = "`$('Dry run').item.json.r.balance_at_fixed_until"; BalTermEnd = "`$('Dry run').item.json.r.balance_at_term_end"
         DebitLabel = "`$('Resolve Debit Account').item.json.label"; DisbursementLabel = "`$('Resolve Disbursement Account').item.json.disbursement_label" })
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(2200, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    # Write: Loan-Konto + Loan + optional Rate-recurring_payment + 2 Auszahlungen.
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1980, 0) -RejectName 'Loan rejected' -RejectPos @(2860, 200)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(2420, 200) 'the create_loan action'
-
-    # Write: Loan-Konto + Loan + optional Rate-recurring_payment + 2 Auszahlungen.
-
-    $ifWriteOk = Build-If 'Write ok?' @(2640, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Loan rejected' @(2860, 200) `
-        "={{ `$('Create loan (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2860, 0) @(
         ,@('ok','true','boolean')
@@ -134,9 +118,9 @@ FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'disbursement_account_name
         'core.fn_dry_run (DB ist das Gesetz)' `
         'Dry run = fn_create_loan mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (z. B. Rate unter dem Monatszins, frischer Kredit ohne Betrag) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte mit der DB-Aufteilung der 1. Rate (first_rate_interest/_principal aus der Restschuld) und der voraussichtlichen Restschuld zum Zinsbindungs-/Laufzeitende (leer entfällt); Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 460
 
-    $nodes = @($trig, $checkDup, $ifExists, $errExists, $resAcc, $ifAcc, $errAcc,
+    $nodes = @($trig, $checkDup, $ifExists, $errExists, $resAcc, $rg.If, $rg.Err,
                $resDisbursement, $ifDisbursement, $errDisbursement,
-               $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyGen, $stickyOk,
+               $pg.Resolve, $pg.If, $pg.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyGen, $stickyOk,
                $stickyDry)
 
     $conns = [ordered]@{

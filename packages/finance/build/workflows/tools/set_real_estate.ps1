@@ -12,10 +12,8 @@ function Build-SetRealEstate {
         "=SELECT id, hit_count, candidates FROM finance.fn_resolve_real_estate((`$1::jsonb)->>'real_estate_name', TRUE);" `
         ([ordered]@{ real_estate_name = '$(''Start'').item.json.real_estate_name' })
 
-    $ifRe = Build-If 'Real estate unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errRe = Build-ToolError 'Real estate ambiguous' @(660, 200) `
-        "=Real estate '{{ `$('Start').item.json.real_estate_name }}' resolves to {{ `$('Resolve Real Estate').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Real Estate').item.json.candidates) }}. Ask the user which exact property."
+    $rg = New-ResolveGate -Entity 'Real estate' -ResolveName 'Resolve Real Estate' -Label 'Real estate' -Field 'real_estate_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact property.'
 
     # Aktuellen Wert/Status fuer den HITL-Summary (alt -> neu) lesen.
     $readCur = Build-Pg 'Read Current' @(660, 0) `
@@ -23,13 +21,8 @@ function Build-SetRealEstate {
         ([ordered]@{ id = '$(''Resolve Real Estate'').item.json.id' })
 
     # Optionalen Eigentuemer-Wechsel aufloesen (Name -> Slug; leer = unveraendert).
-    $resPerson = Build-ResolvePerson 'Resolve Person' @(880, 360) 'owner_person'
-
-    $ifPersonBad = Build-If 'Person invalid?' @(1100, 360) `
-        "={{ !!`$('Start').item.json.owner_person && `$('Resolve Person').item.json.hit_count !== 1 }}" 'true' 'equals' 'boolean'
-
-    $errPerson = Build-ToolError 'Person unresolved' @(1320, 480) `
-        "=The owner person '{{ `$('Start').item.json.owner_person }}' could not be uniquely resolved ({{ `$('Resolve Person').item.json.hit_count }} match(es)). Candidates: {{ JSON.stringify(`$('Resolve Person').item.json.candidates) }}. Ask which household member."
+    $pg = New-PersonGate -Field 'owner_person' -Label 'owner person' -Pos @(880, 360) -ErrPos @(1320, 480) `
+        -Hint 'Ask which household member.'
 
     # current_value ohne Datum -> heute (in fn_set_real_estate).
     $wg = New-FnWriteGate -Fn 'finance.fn_set_real_estate' -DryPos @(880, 0) -WritePos @(2200, 0) `
@@ -72,17 +65,9 @@ function Build-SetRealEstate {
             to   = "String($S.year_built)" })
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1760, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1980, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1760, 0) -RejectName 'Update rejected' -RejectPos @(2640, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(2200, 240) 'the set_real_estate action'
-
-    $ifWriteOk = Build-If 'Write ok?' @(2420, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Update rejected' @(2640, 240) `
-        "={{ `$('Set real estate (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2640, 0) @(
         ,@('ok','true','boolean')
@@ -97,8 +82,8 @@ function Build-SetRealEstate {
         'fn_set_real_estate: partielles UPDATE' `
         'Neubewertung/Status/Stammdaten. current_value ohne value_updated_at -> Datum = heute. Net-Worth-View liest current_value live (kein Recompute). status=sold lehnt die fn ab (Verkauf nur über tool_sell_real_estate: Erlös + Rückgängig). {ok:false} bei current_value<0 oder ungültiger Wohnfläche/Baujahr. Wohnfläche/Baujahr gesendet -> Karten-Hinweis mit der Instandhaltungs-Empfehlung (fn_maintenance_card_lines).' 200 400
 
-    $nodes = @($trig, $resRe, $ifRe, $errRe, $readCur, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @($summary, $reqApproval,
-               $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv)
+    $nodes = @($trig, $resRe, $rg.If, $rg.Err, $readCur, $pg.Resolve, $pg.If, $pg.Err) + $wg.Nodes + @($summary, $at.Request,
+               $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyOv)
 
     $conns = [ordered]@{
         'Start'                       = @{ main = @( ,@( E 'Resolve Real Estate' ) ) }

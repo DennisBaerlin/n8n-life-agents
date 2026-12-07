@@ -26,11 +26,8 @@ function Build-EstateCronReviewRegister {
     $trig = Build-ScheduleTrigger @(-1100, 0) -ScheduleKey 'review_register'
 
     # F9-Gate: nur wenn Paket aktiv und cron_enable -> sonst No-op (fail-closed). DB entscheidet.
-    $gate = Build-Pg 'Cron enabled?' @(-880, 0) `
-        "=SELECT core.fn_package_active('estate') AND COALESCE(core.fn_config_get('estate','cron_enable','review_register') = 'true', false) AS enabled" `
-        $null
-    $ifEnabled = Build-If 'Cron on?' @(-660, 0) '={{ $json.enabled }}' 'true' 'equals' 'boolean'
-    $off = Build-NoOp 'Disabled' @(-440, 200)
+    $cg = New-CronGate -Package 'estate' -CronKey 'review_register' -OnEnabled 'Load model config' `
+        -GatePos @(-880, 0) -IfPos @(-660, 0) -OffPos @(-440, 200) -AsExpression
 
     # Generischer Eval-Pass nur fuer die estate-Domaene (household -> person_id NULL, keine Fan-out-CTE). Der
     # Wrapper: Registry-Lookup estate -> estate.fn_advisor_review, dyn. EXECUTE, dann Latch je Alert gegen
@@ -61,11 +58,7 @@ const language_label = ui.language_label || 'en';
 if (!send || parts.length === 0) { return [{ json: { det_text: '', report: false, language_label } }]; }
 return [{ json: { det_text: U.t('estate.advisor.review_intro') + '\n\n' + parts.join('\n\n') + (cap.more_line ? '\n\n' + U.msg([cap.more_line]) : ''), report: true, language_label, btn_off: U.t('core.reminders.btn_off') } }];
 '@
-    $build = [ordered]@{
-        parameters = [ordered]@{ jsCode = $buildJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-220, 0)
-        id = (New-Id); name = 'Build message'
-    }
+    $build = New-CodeNode 'Build message' @(-220, 0) $buildJs
 
     # Stiller Lauf (keine neuen Breaches) -> keine Message.
     $ifReport = Build-If 'Anything to report?' @(0, 0) '={{ $json.report }}' 'true' 'equals' 'boolean'
@@ -102,15 +95,9 @@ return [{ json: { det_text: U.t('estate.advisor.review_intro') + '\n\n' + parts.
         'estate.fn_advisor_review (Registry-Dispatch + Latch, off-canvas)' `
         'estate.fn_advisor_review meldet: (A) Register-Staleness je Erwachsenem (person_records.last_reviewed_at älter als advisor.estate_review_days; fn_confirm_review re-armt), (B) fehlende Vorsorge-Dokumente je Erwachsenem (v_directive_gaps, essential+recommended), (C) finance-Nachlass-Feld-Gaps [Singleton, GUARDED via estate.fn_gap_report doppel-guard -> finance absent = kein Alert, kein Crash). Jeder Alert trägt msg (Text-Struktur mit Katalog-Schlüsseln) -> der Cron kennt keine estate-Felder, rendert sie in der Sprache des Owners und fügt sie zusammen; das LLM formuliert um. household -> estate_overview hat KEINE context_scopes-Zeile -> agent.fn_context_persons leer -> person_id NULL (byte-gleich advisor:estate). RAISE-FREI (eine Exception kippt sonst auch den finance-/career-Lauf des geteilten Drift-Crons).' 360 780
 
-    $nodes = @($trig, $gate, $ifEnabled, $off, $tail.LoadNode, $evaluate, $build, $ifReport, $quiet) +
+    $nodes = @($trig) + $cg.Nodes + @($tail.LoadNode, $evaluate, $build, $ifReport, $quiet) +
              @($tail.Nodes) + @($send, $reset, $sendFailed, $stickyOverview, $stickyEngine, $stickySend)
-    $conns = [ordered]@{
-        'Schedule (cron from config)' = @{ main = @( ,@( E 'Cron enabled?' ) ) }
-        'Cron enabled?'               = @{ main = @( ,@( E 'Cron on?' ) ) }
-        'Cron on?'                    = @{ main = @(
-            @( E 'Load model config' ),
-            @( E 'Disabled' )
-        ) }
+    $conns = $cg.Connections + [ordered]@{
         'Load model config'           = @{ main = @( ,@( E 'Evaluate review' ) ) }
         'Evaluate review'             = @{ main = @( ,@( E 'Build message' ) ) }
         'Build message'               = @{ main = @( ,@( E 'Anything to report?' ) ) }

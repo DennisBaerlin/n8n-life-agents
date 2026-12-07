@@ -73,14 +73,7 @@ rows = rows.filter(x => x.entity_type !== 'settlement_balance');
 if (rows.length === 0 && balances.length === 0) return fail('rows without entity_type');
 return [{ json: { ok: true, rows: JSON.stringify(rows), row_count: rows.length, balances: JSON.stringify(balances), files_without_data, overlap_removed } }];
 '@
-    $shape = [ordered]@{
-        parameters = [ordered]@{ jsCode = $jsShape }
-        type = 'n8n-nodes-base.code'
-        typeVersion = 2
-        position = @(1300, 60)
-        id = (New-Id)
-        name = 'Shape rows'
-    }
+    $shape = New-CodeNode 'Shape rows' @(1300, 60) $jsShape
     $ifShaped = Build-If 'Rows ok?' @(1520, 60) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
     # DB-Backstop: ein Kontoauszug mit Buchungszeilen kommt als code=use_reconcile_bank_statement
     # zurueck (nichts gestaged) -> der Agent ruft tool_reconcile_bank_statement mit derselben file_id.

@@ -8,9 +8,8 @@ function Build-SendAccountEmojiPicker {
     $resAcct = Build-Pg 'Resolve Account' @(220, 0) `
         "=SELECT id, hit_count, candidates FROM finance.fn_resolve_account((`$1::jsonb)->>'account_name', NULL, TRUE);" `
         ([ordered]@{ account_name = '$(''Start'').item.json.account_name' })
-    $ifAcct = Build-If 'Account unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-    $errAcct = Build-ToolError 'Account ambiguous' @(660, 200) `
-        "=Account '{{ `$('Start').item.json.account_name }}' resolves to {{ `$('Resolve Account').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Account').item.json.candidates) }}. Ask the user which exact account."
+    $rg = New-ResolveGate -Entity 'Account' -ResolveName 'Resolve Account' -Label 'Account' -Field 'account_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact account.'
 
     $read = Build-Pg 'Read picker' @(660, 0) `
         "=SELECT finance.fn_account_emoji_picker((`$1::jsonb)->>'chat_id', ((`$1::jsonb)->>'account_id')::int) AS r;" `
@@ -30,7 +29,7 @@ function Build-SendAccountEmojiPicker {
         'Knopf-Liste fürs Konto-Zeichen (nur Lesen)' `
         'Auf Wunsch ohne genanntes Zeichen. finance.fn_account_emoji_picker entscheidet nach Rolle: Owner bekommt Seite 0 als Knöpfe (zwei Spalten, darunter „Weitere Zeichen vorschlagen“), Mitglied {ok:false} mit der Liste als Text, weil ein Tipp ohne zweite Person direkt speichern würde. Weitere Seiten laufen ohne KI über den Orchestrator-Zweig Choice card?. Der Tipp speichert in finance.fn_handle_account_emoji_cb ohne Karte (Ausnahme in docs/reference/packages.md).' 300 520
 
-    $nodes = @($trig, $resAcct, $ifAcct, $errAcct, $read, $ifOk, $errRefused, $send, $ret, $sticky)
+    $nodes = @($trig, $resAcct, $rg.If, $rg.Err, $read, $ifOk, $errRefused, $send, $ret, $sticky)
     $conns = [ordered]@{
         'Start'           = @{ main = @( ,@( E 'Resolve Account' ) ) }
         'Resolve Account' = @{ main = @( ,@( E 'Account unique?' ) ) }

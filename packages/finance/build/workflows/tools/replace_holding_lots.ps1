@@ -26,16 +26,10 @@ function Build-ReplaceHoldingLots {
     # Karte = die Zeilen der fn (je Lot eine Zeile, Stueck/Einstand alt -> neu, Wirkung aufs Verrechnungskonto) -- eine Adresse.
     $summary = New-HitlSummary -Kind change -Pos @(880, 0) -Title 'finance.hitl.replace_holding_lots' -LinesExpr $wg.CardLinesExpr
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1100, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1320, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    # Bestand kann sich zwischen Karte und Tipp aendern -> eine Ablehnung des echten Writes ist kein Erfolg.
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1100, 0) -RejectName 'Replace rejected' -RejectPos @(1980, 200)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1540, 200) 'the replace_holding_lots action'
-
-    # Bestand kann sich zwischen Karte und Tipp aendern -> eine Ablehnung des echten Writes ist kein Erfolg.
-    $ifWriteOk = Build-If 'Write ok?' @(1760, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Replace rejected' @(1980, 200) "={{ `$('Replace lots (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(1980, 0) @(
         ,@('ok','true','boolean')
@@ -61,7 +55,7 @@ function Build-ReplaceHoldingLots {
         'Lots buchen, dann alte Übernahme voiden (fn_replace_takeover_apply)' `
         'Eine Transaktion: Position + Verrechnungskonto sperren; alle Lots als Übernahme-Paare in EINER neuen group_id (Kauf + Gegenbuchung = Konto bleibt gleich); danach die alten Übernahme-Gruppen über fn_void_transaction (Audit replaced_by_lots). shares/average_purchase_price pflegen die DB-Trigger. Die Stückzahl darf sich ändern, die Karte zeigt alt -> neu. Der Baustein ist derselbe wie im Export-Weg (fn_replace_takeover_with_lots).' 220 400
 
-    $nodes = @($trig) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret,
+    $nodes = @($trig) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret,
                $stickyOv, $stickyDry, $stickyFn)
 
     $conns = [ordered]@{

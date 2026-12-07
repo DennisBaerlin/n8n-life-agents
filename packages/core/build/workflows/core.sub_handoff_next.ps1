@@ -37,8 +37,7 @@ const current = list.length ? Number(list[0] && list[0].id) : null;
 const release_ids = Array.from(status).filter(([, st]) => st === 'working').map(([id]) => id).filter((id) => !(question && id === current));
 return [{ json: { more: tasks.length > 0 && out !== '' && !question, tasks, release_ids } }];
 "@
-    $next = [ordered]@{ parameters = [ordered]@{ jsCode = $nextJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
-                        position = @(-660, 0); id = (New-Id); name = 'Handoff next' }
+    $next = New-CodeNode 'Handoff next' @(-660, 0) $nextJs
     $more = Build-If 'More?' @(-440, 0) "={{ `$json.more === true }}" 'true' 'equals' 'boolean'
 
     $run = Build-CallWorkflow 'Run next' @(-220, -160) (Get-RequiredWorkflowId 'agent.sub_dispatch_agent' -Caller 'Build-CoreSubHandoffNext') 'agent.sub_dispatch_agent' ([ordered]@{
@@ -55,8 +54,7 @@ return [{ json: { more: tasks.length > 0 && out !== '' && !question, tasks, rele
     # Ein eigener Sende-Knoten statt New-TelegramRelayChain: deren splitInBatches startet im Kreis nicht neu. Die Regeln halten
     # die Antworten in diesem Modus kurz (eine Nachricht); Markerzeilen werden wie in der Relay-Kette entfernt, eine blosse
     # Abgabe-Zeile wird zum festen Text.
-    $text = [ordered]@{ parameters = [ordered]@{ jsCode = "const h = $($script:HandoverSplitJs)(`$('Run next').first(0).json.output);`nreturn [{ json: { text: (h.hand && !h.sentence) ? String($S.open_text || '') : h.text.split('\n').filter((l) => !/$($script:NextStepMarkerPattern)/.test(l) && !/$($script:NoReplyMarkerPattern)/.test(l) && !/$($script:ChoicesMarkerPattern)/.test(l)).join('\n').trim() } }];" }
-                        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(0, -160); id = (New-Id); name = 'Reply text' }
+    $text = New-CodeNode 'Reply text' @(0, -160) "const h = $($script:HandoverSplitJs)(`$('Run next').first(0).json.output);`nreturn [{ json: { text: (h.hand && !h.sentence) ? String($S.open_text || '') : h.text.split('\n').filter((l) => !/$($script:NextStepMarkerPattern)/.test(l) && !/$($script:NoReplyMarkerPattern)/.test(l) && !/$($script:ChoicesMarkerPattern)/.test(l)).join('\n').trim() } }];"
     $send = New-TelegramSendNode 'Send reply' @(220, -160) "={{ `$json.text }}" -ChatIdExpr "={{ String($S.chat_id || '') }}" -OnError 'continueRegularOutput'
 
     # Ende: was noch working ist (abgebrochene Karte), wird wieder offen und steht auf der Liste; niemand arbeitet mehr daran.

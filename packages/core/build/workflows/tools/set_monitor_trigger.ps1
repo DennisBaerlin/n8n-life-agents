@@ -56,14 +56,7 @@ function Build-SetMonitorTrigger {
         "={{ `$('Resolve trigger').item.json.acquisition_method }}" 'web_search' 'equals' 'string'
     $loadModel = New-MonitorModelConfigNode -Pos @(990, -340)
     $acquire = New-MonitorAcquireHttpNode 'Acquire web value' @(1080, -200) "`$('Start').item.json.acquisition_prompt"
-    $shape = [ordered]@{
-        parameters = [ordered]@{ jsCode = (Get-MonitorShapeJs 'return [{ json: { probe: obs } }];') }
-        type = 'n8n-nodes-base.code'
-        typeVersion = 2
-        position = @(1260, -200)
-        id = (New-Id)
-        name = 'Shape probe observation'
-    }
+    $shape = New-CodeNode 'Shape probe observation' @(1260, -200) (Get-MonitorShapeJs 'return [{ json: { probe: obs } }];')
 
     # Validierungs-Defaults: neue Werte, sonst aktuelle Trigger-Config (Jump-Guard prueft
     # die NEUE Quelle gegen den letzten sauberen Wert — faengt Skalen-/Quellenwechsel).

@@ -52,17 +52,9 @@ function Build-BookInterest {
         (New-HitlLine 'finance.label.book_amount'        "`$('Dry run').item.json.r.effective.amount" -Kind money -Currency "$O.currency")
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(2200, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1980, 0) -RejectName 'Interest rejected' -RejectPos @(2860, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(2420, 240) 'the book_interest action'
-
-    $ifWriteOk = Build-If 'Write ok?' @(2640, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Interest rejected' @(2860, 240) `
-        "={{ `$('Book interest (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2860, 0) @(
         ,@('ok', 'true', 'boolean')
@@ -83,8 +75,8 @@ function Build-BookInterest {
         'fn-Rückgabe {ok:false, reason}' `
         'amount<=0 (auch berechneter 0-Vorschlag bei Nullsaldo) oder bereits gebucht -> {ok:false, reason} (kein RAISE) -> Build-ToolError -> freundliche Rückfrage. Normalerweise fängt schon der Probelauf das vor der Karte ab.' 220 420
 
-    $nodes = @($trig, $resAcct, $ifAcct, $errAcct, $findOcc, $ifOcc, $errOcc) + $wg.Nodes + @($summary, $reqApproval,
-               $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv, $stickyOk)
+    $nodes = @($trig, $resAcct, $ifAcct, $errAcct, $findOcc, $ifOcc, $errOcc) + $wg.Nodes + @($summary, $at.Request,
+               $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyOv, $stickyOk)
 
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Resolve Account' ) ) }

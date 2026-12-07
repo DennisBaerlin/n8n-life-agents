@@ -33,6 +33,7 @@ function Build-CronRemindMissingPrices {
         'finance.dialog.price_gap_none', 'finance.dialog.price_gap_maybe', 'finance.dialog.price_gap_btn_apply',
         'finance.dialog.price_gap_btn_later', 'finance.dialog.price_gap_applied', 'finance.dialog.price_gap_applied_noprice',
         'finance.dialog.price_gap_already', 'finance.dialog.price_gap_failed', 'finance.dialog.price_gap_later',
+        'finance.dialog.price_gap_stale_manual',
         'finance.dialog.price_feed_down', 'finance.dialog.fx_feed_down', 'finance.dialog.fx_feed_down_never', 'core.reminders.card_footer', 'core.hitl.unauthorized') + $script:UiRenderKeys)
     $find = Build-Pg 'Find gaps' @(-560, 0) @"
 =SELECT x.r AS doc, x.fx AS fx, core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb($keys))) AS ui
@@ -86,6 +87,18 @@ return [{ json: { text: head + '\n\n' + U.t('core.reminders.card_footer') } }];
     $claim = Build-Pg 'Claim gap' @(260, 160) "=SELECT finance.fn_price_gap_claim((`$1::jsonb)->>'key') AS due;" `
         ([ordered]@{ key = "String($it.holding_id)" })
     $ifDue = Build-If 'Gap due?' @(460, 160) "={{ `$json.due }}" 'true' 'equals' 'boolean'
+
+    # Alter Hand-Kurs (fn_price_gaps.manual): keine Notierung suchen, nur fragen, ob er noch stimmt.
+    $ifManual = Build-If 'Manual price?' @(560, 420) "={{ !!$it.manual }}" 'true' 'equals' 'boolean'
+    $composeManual = [ordered]@{ parameters = [ordered]@{ jsCode = ($lib + @'
+const m = $('Find gaps').first().json;
+const U = uiRender(m.ui || {});
+const g = $('Loop Over Items').first().json;
+return [{ json: { text: U.fill(U.t('finance.dialog.price_gap_stale_manual'), { name: g.name, date: { kind: 'date', value: g.price_as_of },
+                                                                              days: { kind: 'number', value: g.age_days } })
+                        + '\n\n' + U.t('core.reminders.card_footer') } }];
+'@) }; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(760, 480); id = (New-Id); name = 'Compose manual price' }
+    $nManual = New-TelegramSendNode 'Notify manual price' @(960, 480) "={{ `$json.text }}" -OnError 'continueRegularOutput'
 
     # Yahoo-Suche: immer ISIN-Suche (provider_symbol leer, auch ein kaputtes Override wird neu gesucht); gewuenschte
     # Waehrung = die der Position; Plausi-Referenzen = letzter Kurs (enges Band) und Einstand (grobes Band), je in ihrer
@@ -238,7 +251,7 @@ return [{ json: { text: U.fill(U.t('finance.dialog.price_gap_later'), { name: g.
 
     $stickyOverview = Build-Sticky 'Überblick' @(-920, -460) `
         'Kurs-Erinnerungen: Wertpapiere + Wechselkurse (nie unentdeckt)' `
-        'Schedule (core.config schedule.remind_missing_prices, Standard 25 10 * * * = im Erinnerungsfenster). Find gaps = finance.fn_price_gaps(): gehaltene Positionen ohne gültigen Kurs (missing = nie einer, stale = älter als advisor.price_stale_days; EINE Regel fn_price_status wie Depot-Übersicht und Berater), Referenzkurs für die Plausi-Prüfung, FX-Sätze; Seiteneffekt: behobene Lücken re-armen (core.fn_notify_resolve, source finance:prices). Daneben finance.fn_fx_feed_gap() (Wechselkurs-Dienst, Sticky Wechselkurs-Ausfall). Plan items: Feed-Ausfall (keine Position ok, >= 2 stale) -> EINE Meldung (fn_feed_down_claim(prices), 7 Tage), sonst ein Item je Lücke. Ohne Lücke: Ende. Meldet unabhängig vom Finanzplan (der Berater-Drift-Check ist opt-in und war der Grund, dass eine Lücke unbemerkt blieb).' 340 620
+        'Schedule (core.config schedule.remind_missing_prices, Standard 25 10 * * * = im Erinnerungsfenster). Find gaps = finance.fn_price_gaps(): gehaltene Positionen ohne gültigen Kurs (missing = nie einer, stale = älter als advisor.price_stale_days; EINE Regel fn_price_status wie Depot-Übersicht und Berater), Referenzkurs für die Plausi-Prüfung, FX-Sätze; Seiteneffekt: behobene Lücken re-armen (core.fn_notify_resolve, source finance:prices). Daneben finance.fn_fx_feed_gap() (Wechselkurs-Dienst, Sticky Wechselkurs-Ausfall). Plan items: Feed-Ausfall (keine Position ok, >= 2 stale ohne Hand-Kurse) -> EINE Meldung (fn_feed_down_claim(prices), 7 Tage), sonst ein Item je Lücke. Ohne Lücke: Ende. Meldet unabhängig vom Finanzplan (der Berater-Drift-Check ist opt-in und war der Grund, dass eine Lücke unbemerkt blieb). Manual price? (nach Gap due?) = der jüngste Kurs stammt vom Nutzer (fn_price_gaps.manual, veraltet erst nach finance.manual_rate_stale_days): nur die Nachfrage, ob er noch stimmt, ohne Suche.' 340 620
     $stickyLatch = Build-Sticky 'Latch je Karte' @(260, 340) `
         'fn_price_gap_claim direkt vor dem Versand' `
         'Claim gap = core.fn_should_notify(finance:prices, holding_id, 7 Tage): erste Meldung sofort, dann höchstens alle 7 Tage, solange die Lücke besteht. Gesetzt wird er je Position erst in ihrer Schleifen-Runde: eine nicht angetippte Karte verschluckt so keine spätere (die Karte wartet höchstens 8 h, dann weiter wie "Nicht jetzt"). Bewusst kein fn_notify_reconcile (advisor-only, kein Paket-Grant).' 300 400
@@ -261,7 +274,7 @@ return [{ json: { text: U.fill(U.t('finance.dialog.price_gap_later'), { name: g.
     $nodes = @($markAsk, $trig, $gate, $gateIf, $gateOff, $find, $plan, $ifFeed, $claimFeed, $ifFeedDue, $nFeed,
                $loop, $done, $claim, $ifDue, $resolve, $pick, $ifAccept, $ifTryWeb, $web, $parse, $ifTickers,
                $resolveWeb, $pickWeb, $nNone, $ask, $ifApply, $apply, $ifApplied, $callPrices, $readNew,
-               $composeApplied, $composeRejected, $composeLater, $nResult,
+               $composeApplied, $composeRejected, $composeLater, $nResult, $ifManual, $composeManual, $nManual,
                $stickyOverview, $stickyLatch, $stickySearch, $stickyApply, $stickyStale, $stickyGate, $stickyFx,
                $ifFxDown, $claimFx, $ifFxDue, $composeFx, $nFx) + $gAsk.Nodes
 
@@ -299,9 +312,15 @@ return [{ json: { text: U.fill(U.t('finance.dialog.price_gap_later'), { name: g.
         ) }
         'Claim gap'                   = @{ main = @( ,@( E 'Gap due?' ) ) }
         'Gap due?'                    = @{ main = @(
-            @( E 'Resolve Yahoo symbol' ),   # true: jetzt melden
+            @( E 'Manual price?' ),          # true: jetzt melden
             @( E 'Loop Over Items' )         # false: im Latch-Fenster still
         ) }
+        'Manual price?'               = @{ main = @(
+            @( E 'Compose manual price' ),   # true: alter Hand-Kurs -> nur Nachfrage
+            @( E 'Resolve Yahoo symbol' )    # false: Notierung suchen
+        ) }
+        'Compose manual price'        = @{ main = @( ,@( E 'Notify manual price' ) ) }
+        'Notify manual price'         = @{ main = @( ,@( E 'Loop Over Items' ) ) }
         'Resolve Yahoo symbol'        = @{ main = @( ,@( E 'Pick candidate' ) ) }
         'Pick candidate'              = @{ main = @( ,@( E 'Accept?' ) ) }
         'Accept?'                     = @{ main = @(

@@ -3,7 +3,7 @@
 --   G1 ein Vorschlag -> keine Frage (Einzel-Nachricht wie bisher); G2 drei -> eine wartende Frage recurring_group mit Bild
 --   (list, drei Zeilen, Marke beim unsicheren), Optionen all/each/none (Alle mit Anzahl), payload.items, alle gestempelt;
 --   G3 offene Frage im Chat -> busy, keine Frage; G4 each -> reply = Einzel-Nachrichten der offenen Zeilen mit rsug-Knoepfen;
---   G5 all -> alle angelegt ueber den Einzel-Weg, kurze Zeile, Hinweis-Zeilen ohne Doppel nur im reply; G6 none -> abgelehnt;
+--   G5 all -> alle angelegt ueber den Einzel-Weg, kurze Zeile, Hinweis-Zeilen ohne Doppel nur im reply; G6 none -> abgelehnt (mit Grabstein);
 --   G7 Queue-Nachricht = fn_recurring_suggestion_offer (eine Adresse); G8 Schwelle aus core.config cards.list_min_rows;
 --   G9 ueberholt ohne Tipp -> wieder angeboten; G10 hoechstens cards.list_max_rows Zeilen, Rest als more; G6b nichts mehr offen.
 -- ============================================================
@@ -40,6 +40,7 @@ DECLARE
     v_pid  BIGINT;
     v_pr   JSONB;
     v_ids  INT[] := '{}';
+    v_pls  JSONB;
 BEGIN
     DELETE FROM finance.import_staging;
     DELETE FROM agent.chat_prompts;
@@ -115,6 +116,8 @@ BEGIN
         RAISE EXCEPTION 'FAIL [G4 each]: %', r; END IF;
 
     -- G5 all -> alle ueber den Einzel-Weg angelegt; kurze Zeile; Hinweise nur im reply
+    -- volle Payloads sichern: die Anlage kuerzt sie auf den Namen, G6 braucht wieder offene Zeilen wie aus dem Stapel
+    SELECT jsonb_object_agg(id::text, payload) INTO v_pls FROM finance.import_staging WHERE id = ANY (v_ids);
     r := finance.fn_prompt_answer_recurring_group(jsonb_build_object('key', 'all', 'chat_id', '7901', 'lang', 'de',
              'prompt', jsonb_build_object('payload', v_pr->'payload')));
     IF (r->>'ok')::boolean IS NOT TRUE OR r->>'append' <> core.fn_ui_text('finance.recurring_group.result_all', 'de', jsonb_build_object('n', core.fn_ui_num(3), 'failed', core.fn_ui_num(0)))
@@ -134,11 +137,12 @@ BEGIN
 
     -- G6 none -> abgelehnt
     DELETE FROM finance.recurring_payments WHERE account_id = v_acct;
-    UPDATE finance.import_staging SET status = 'staged', recurring_payment_id = NULL WHERE id = ANY (v_ids);
+    UPDATE finance.import_staging SET status = 'staged', recurring_payment_id = NULL, payload = v_pls->(id::text) WHERE id = ANY (v_ids);
     r := finance.fn_prompt_answer_recurring_group(jsonb_build_object('key', 'none', 'chat_id', '7901', 'lang', 'de',
              'prompt', jsonb_build_object('payload', v_pr->'payload')));
     IF (r->>'ok')::boolean IS NOT TRUE
-       OR (SELECT count(*) FROM finance.import_staging s WHERE s.id = ANY (v_ids) AND s.status = 'declined') <> 3 THEN
+       OR (SELECT count(*) FROM finance.import_staging s WHERE s.id = ANY (v_ids) AND s.status = 'declined') <> 3
+       OR (SELECT count(*) FROM finance.recurring_suggestion_dismissals d WHERE d.account_id = v_acct) <> 3 THEN
         RAISE EXCEPTION 'FAIL [G6 none]: %', r; END IF;
     IF finance.fn_prompt_answer_recurring_group('{"key":"x"}')->>'reason' <> 'unknown_option' THEN RAISE EXCEPTION 'FAIL [G6 unbekannt]'; END IF;
 

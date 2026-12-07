@@ -8,7 +8,8 @@ function Build-SetHolding {
     # Paket-interne Cross-Refs; Yahoo-Sub + Preis-Cron -Soft (2-Pass-Bootstrap).
     $ResolveYahooSymbolId = Get-RequiredWorkflowId 'agent.finance.sub_resolve_yahoo_symbol' 'Build-SetHolding' -Soft
     $MarketPricesCronId   = Get-RequiredWorkflowId 'agent.finance.cron_refresh_market_prices' 'Build-SetHolding' -Soft
-    $trig = Build-Trigger @('depot_name','position','new_name','symbol','isin','currency','asset_class','provider_symbol','quote_currency')
+    $trig = Build-Trigger @('depot_name','position','new_name','symbol','isin','currency','asset_class','provider_symbol','quote_currency',
+                           'price','price_date','fx_rate','fx_rate_unit','fx_rate_date')  # Kurs und Wechselkurs von Hand
 
     # Position per Depot-Name + aktuellem Symbol/ISIN (finance.fn_find_holding, wie book_stock_sell) statt
     # holding_id-Lookup durch das Modell. symbol/isin im Input sind die NEUEN Werte -> Identifikation ueber 'position'.
@@ -66,6 +67,11 @@ function Build-SetHolding {
             # Override darf nicht stehen bleiben (fn_set_holding kann nicht auf NULL setzen, '' hiesse "unveraendert").
             provider_symbol = '$(''Start'').item.json.provider_symbol ? $(''Start'').item.json.provider_symbol : (($(''Start'').item.json.symbol || $(''Start'').item.json.isin) ? ($(''Resolve Yahoo symbol'').item.json.adoptable === true ? $(''Resolve Yahoo symbol'').item.json.provider_symbol : (($(''Start'').item.json.isin || $(''Find Holding'').item.json.r.isin) ? ($(''Start'').item.json.symbol || $(''Find Holding'').item.json.r.symbol) : ($(''Start'').item.json.symbol || $(''Find Holding'').item.json.r.symbol) + "-EUR")) : "")'
             quote_currency  = '$(''Start'').item.json.quote_currency'
+            price           = '$(''Start'').item.json.price'           # roh wie genannt (fn_set_manual_price)
+            price_date      = '$(''Start'').item.json.price_date'
+            fx_rate         = '$(''Start'').item.json.fx_rate'         # roh wie genannt (fn_set_manual_fx_rate)
+            fx_rate_unit    = '$(''Start'').item.json.fx_rate_unit'
+            fx_rate_date    = '$(''Start'').item.json.fx_rate_date'
         })
 
     $S = "`$('Start').item.json"
@@ -87,6 +93,14 @@ function Build-SetHolding {
         (New-HitlLine 'finance.label.quote_currency'  "$S.quote_currency" -If "$S.quote_currency")
         (New-HitlNote -Key 'finance.note.quote_symbol_unverified' -If "$quoted && !$Y.adoptable")
         (New-HitlNote -Key 'finance.note.quote_symbol_foreign' -If "$quoted && $Y.foreign_listing && $Y.plausible" -Params @{ currency = "$Y.currency" })
+        # Kurs und Wechselkurs von Hand: Werte aus dem Probelauf; Plausi-Hinweise (finance.note.manual_rate_far_*) ueber card_lines
+        (New-HitlNote -Key 'finance.hitl.line.price_manual' -If "`$('Dry run').item.json.r.price_manual" -Params @{
+            price = (New-HitlValue -Kind money -Value "`$('Dry run').item.json.r.price_manual.price" -Currency "`$('Dry run').item.json.r.price_manual.currency")
+            date  = (New-HitlValue -Kind date -Value "`$('Dry run').item.json.r.price_manual.as_of") })
+        (New-HitlNote -Key 'finance.hitl.line.fx_manual' -If "`$('Dry run').item.json.r.fx_manual" -Params @{
+            rate     = (New-HitlValue -Kind number -Digits -1 -Value "`$('Dry run').item.json.r.fx_manual.rate")
+            currency = "`$('Dry run').item.json.r.fx_manual.currency"
+            date     = (New-HitlValue -Kind date -Value "`$('Dry run').item.json.r.fx_manual.as_of") })
     )
 
     $gateId = $GateId
@@ -132,7 +146,7 @@ function Build-SetHolding {
 
     $stickyOv = Build-Sticky 'Doc set_holding' @(1760, -240) `
         'fn_set_holding: nur Metadaten' `
-        'Ändert NUR name/symbol/isin/currency/asset_class/provider_symbol/quote_currency. shares + average_purchase_price sind Trigger-gepflegt (aus finance.transactions) -> falsche Stückzahl/avg über die Transaktionen korrigieren, nicht hier. asset_class = Allokations-Block-key (lowercase snake; korrigiert den Auto-Tag aus book_stock_buy); ungültiges Format -> {ok:false}. provider_symbol (Phase M) = Kurs-Feed-Symbol-Override (z. B. VWCE.DE); quote_currency = native Quote-Währung (via fn_ensure_currency validiert -> {ok:false}). Dubletten-ISIN/-Symbol im Depot -> {ok:false}. NACH dem Write: Symbol/provider_symbol geändert -> Sofort-Fetch cron_refresh_market_prices (eliminiert das NULL-Fenster in den Roll-up-Views bis zum nächsten Schedule). Kein Wechselkurs-Abruf: cron_refresh_fx_rates hält jede Feed-Währung täglich vor.' 220 560
+        'Ändert NUR name/symbol/isin/currency/asset_class/provider_symbol/quote_currency, dazu auf Wunsch einen Kurs von Hand (price, price_date -> fn_set_manual_price, Quelle user) und einen Wechselkurs von Hand (fx_rate, fx_rate_unit, fx_rate_date -> fn_set_manual_fx_rate für die Kurs-Währung der Position). shares + average_purchase_price sind Trigger-gepflegt (aus finance.transactions) -> falsche Stückzahl/avg über die Transaktionen korrigieren, nicht hier. asset_class = Allokations-Block-key (lowercase snake; korrigiert den Auto-Tag aus book_stock_buy); ungültiges Format -> {ok:false}. provider_symbol (Phase M) = Kurs-Feed-Symbol-Override (z. B. VWCE.DE); quote_currency = native Quote-Währung (via fn_ensure_currency validiert -> {ok:false}). Dubletten-ISIN/-Symbol im Depot -> {ok:false}. NACH dem Write: Symbol/provider_symbol geändert -> Sofort-Fetch cron_refresh_market_prices (eliminiert das NULL-Fenster in den Roll-up-Views bis zum nächsten Schedule). Kein Wechselkurs-Abruf: cron_refresh_fx_rates hält jede Feed-Währung täglich vor.' 220 560
 
     $stickyYahoo = Build-Sticky 'Kauf-Zeit-Symbol-Validierung' @(440, -420) `
         'sub_resolve_yahoo_symbol (vor dem Gate, immer-laufend/non-blocking)' `

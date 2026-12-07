@@ -52,6 +52,10 @@ function Build-CloseAccount {
         (New-HitlLine 'finance.label.closing_date'    "`$('Dry run').item.json.r.effective.closure_date" -Kind date)   # DB-Default heute (Probelauf)
         (New-HitlLine 'core.label.note'               "$S.notes" -If "$S.notes")
         (New-HitlNote -Key 'finance.note.close_account_warning')
+        # Eigene Gebuehr endet mit (fn_close_account beendet ihre Kette am Schliess-Tag; Werte aus dem Probelauf)
+        (New-HitlNote -Key 'finance.hitl.line.close_fee_ends' -If "`$('Dry run').item.json.r.fee_ended" -Params @{
+            name = "`$('Dry run').item.json.r.fee_ended.name"
+            date = (New-HitlValue -Kind date -Value "`$('Dry run').item.json.r.effective.closure_date") })
     )
 
     $gateId = $GateId
@@ -85,11 +89,11 @@ function Build-CloseAccount {
 
     $stickyBlk = Build-Sticky 'Vorprüfung vor der Karte' @(660, -260) `
         'fn_get_account_close_blockers' `
-        'Bevor der Owner eine Karte sieht, prüft dieselbe fn, die fn_close_account als Guard nutzt, was das Schließen verhindert: Saldo ungleich 0 (Geld würde aus dem Vermögen verschwinden), Verrechnungskonto aktiver Depots, Depot mit Bestand, aktiver Sparplan, Kredit (Kredit- oder Belastungskonto), laufende oder pausierte Daueraufträge als Quelle/Ziel (sonst feuert später der Closed-Konto-Trigger). blocked=true -> Close not possible reicht den reason an den Agenten.' 240 480
+        'Bevor der Owner eine Karte sieht, prüft dieselbe fn, die fn_close_account als Guard nutzt, was das Schließen verhindert: Saldo ungleich 0 (Geld würde aus dem Vermögen verschwinden), Verrechnungskonto aktiver Depots, Depot mit Bestand, aktiver Sparplan, Kredit (Kredit- oder Belastungskonto), laufende oder pausierte Daueraufträge als Quelle/Ziel (sonst feuert später der Closed-Konto-Trigger). Ausnahme: die eigene Gebühr des Kontos (fee_ends) sperrt nicht, solange keine Rate offen ist; fn_close_account beendet sie am Schließ-Tag. blocked=true -> Close not possible reicht den reason an den Agenten.' 240 480
 
     $stickyDry = Build-Sticky 'Probelauf vor der Karte' @(1320, -220) `
         'core.fn_dry_run (DB ist das Gesetz)' `
-        'Dry run = fn_close_account mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (Blocker: Saldo ungleich 0, Verrechnungskonto aktiver Depots, Depot mit Bestand, Sparplan, Kredit, laufende Daueraufträge) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 440
+        'Dry run = fn_close_account mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (Blocker: Saldo ungleich 0, Verrechnungskonto aktiver Depots, Depot mit Bestand, Sparplan, Kredit, laufende Daueraufträge) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Endet dabei die eigene Gebühr (fee_ended), zeigt die Karte das als Hinweis-Zeile (finance.hitl.line.close_fee_ends). Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 440
 
     $nodes = @($trig, $resAcct, $ifAcct, $errAcct, $checkBlk, $ifFree, $errBlk, $readBal) + $wg.Nodes + @($summary, $reqApproval,
                $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret,

@@ -18,6 +18,8 @@ function Build-DeleteMonitorTrigger {
             label  = '$(''Start'').item.json.label'
             domain = '$(''Resolve domain'').item.json.domain'
         })
+    # Heute immer eine Zeile; bliebe sie nach einer Query-Aenderung aus, faengt 'Found?' das leere Item ab.
+    $resolve['alwaysOutputData'] = $true
     $ifFound = Build-If 'Found?' @(540, 0) '={{ $json.hit_count }}' '1' 'equals' 'number'
     $errFound = Build-ToolError 'Not found' @(720, -200) `
         "={{ `$('Resolve trigger').item.json.hit_count === 0 ? 'No trigger with this label in this domain. List existing triggers via postgres_select on agent.monitor_triggers and ask the user.' : 'Label is ambiguous across domains - specify the domain. Candidates: ' + `$('Resolve trigger').item.json.candidates }}"

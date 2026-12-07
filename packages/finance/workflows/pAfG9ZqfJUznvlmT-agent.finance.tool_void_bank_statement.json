@@ -45,7 +45,8 @@
           "id": "__CRED_POSTGRES_FINANCE_RW__",
           "name": "Postgres finance_rw (read-write)"
         }
-      }
+      },
+      "alwaysOutputData": true
     },
     {
       "parameters": {

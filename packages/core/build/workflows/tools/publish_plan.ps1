@@ -38,6 +38,8 @@ LEFT JOIN agent.advisor_plans d ON d.domain = p.dom AND d.person_id IS NOT DISTI
 LEFT JOIN agent.advisor_plans a ON a.domain = p.dom AND a.person_id IS NOT DISTINCT FROM p.pid AND a.status = 'active';
 '@ `
         ([ordered]@{ domain = '$(''Start'').item.json.domain'; chat_id = '$(''Start'').item.json.chat_id' })
+    # Heute immer eine Zeile; bliebe sie nach einer Query-Aenderung aus, faengt 'Draft exists?' das leere Item ab.
+    $readState['alwaysOutputData'] = $true
 
     $ifDraft = Build-If 'Draft exists?' @(440, 0) '={{ $json.draft_version != null }}' 'true' 'equals' 'boolean'
 

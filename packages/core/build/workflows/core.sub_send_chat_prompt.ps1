@@ -46,13 +46,17 @@ const note = String(S.note_text || '').trim();
 const stale = (Array.isArray(r.stale) ? r.stale : []).filter((x) => x && x.message_id && (x.photo ? x.caption : x.card))
   .map((x) => ({ message_id: String(x.message_id), photo: !!x.photo, html: x.photo ? C.esc(String(x.caption)) : C.html(x.card) }));
 // Frage mit Bild (core.fn_render_prompt picture): Antwort-Knoepfe zu zweit je Reihe (Relay: hoechstens 4 Reihen zu 2), dazu
-// Als-Text-zeigen und ggf. Abschalten; passt das nicht, bleibt es bei der Text-Fassung.
+// Als-Text-zeigen und zuletzt ggf. Abschalten (cron_off, docs/reference/ui.md *Frage mit Bild*); passt das nicht, bleibt es
+// bei der Text-Fassung. Tests: tests/cards/send_prompt_picture.test.mjs
 let pic = null;
 if (send && !ch && r.picture && r.picture.template && r.picture.data) {
+  const isOff = (b) => b.data.startsWith('cron_off:');
+  const ans = buttons.filter((b) => !isOff(b));
   const prow = [];
-  for (let i = 0; i < buttons.length; i += 2) prow.push(buttons.slice(i, i + 2));
+  for (let i = 0; i < ans.length; i += 2) prow.push(ans.slice(i, i + 2));
   const extra = (Array.isArray(r.picture.buttons_extra) ? r.picture.buttons_extra : []).filter((x) => Array.isArray(x) && x.length);
-  const rows2 = prow.concat(extra.map((x) => x.map((b) => ({ text: String(b.text || '?'), data: String(b.data || '').slice(0, 64) }))));
+  const rows2 = prow.concat(extra.map((x) => x.map((b) => ({ text: String(b.text || '?'), data: String(b.data || '').slice(0, 64) }))),
+                            buttons.filter(isOff).map((b) => [b]));
   if (rows2.length <= 4) pic = { template: String(r.picture.template), lang: String(r.picture.lang || 'en'), data: r.picture.data,
                                  caption: String(r.picture.caption || ''), rows: rows2 };
 }

@@ -103,7 +103,6 @@ Gelten, bis der Owner sie widerruft; was hier nicht steht, braucht sein Wort im 
 - **Owner-Fenster mit Preisgrenze:** Der Owner öffnet das Fenster gern vorab, auch für Nacht-Läufe. Vor autonomen Läufen nennt die Leitung Anzahl, Kosten samt Kaltstart, Abbruch-Grenze und Dauer und bittet um Fenster und Preisgrenze, statt bezahlte Läufe auszulassen.
 - **Uploads nach `integ/*` und fertiger `feat/*`-Zweige** → Charta 9.
 - **Sessions starten und Modell setzen:** Für freigegebene Pakete startet die Leitung frische Sessions ohne getipptes „Start“ und setzt Modell und Denkstufe (*Denkstufe setzen*). Lehnt die App den Start ab: *Start verweigert*, nie „schreib mir eine Nachricht“.
-- **Denkstufe hoch** (Karte 07.12.: „Ja, hoch (Empfohlen)“): Die Leitung und planende Sessions laufen auf high; Bau-, Test- und Doku-Sessions nach der Plan-Zeile `Denkstufe:` (*Denkstufe setzen*).
 - **Höchstens 5 arbeitende Sessions** plus Leitung (Karte 07.12.: „Ja, höchstens 5 (Empfohlen)“), neue erst, wenn eine fertig ist; Starts in Wellen (*Wellen*).
 - **Fragen am Anfang** (Charta 8, Owner 07.12.: „Ich wollte halt, dass Fragen immer am Anfang gestellt werden, damit du dann weitestgehend durcharbeiten kannst. Ja, aber nicht, dass ich irgendwie auf morgen irgendwelche Fragen verschoben habe.“): Unterwegs Entstandenes sofort, gebündelt je Antwort (`/leitung` §2).
 - **Nacht-Läufe selbst verlängern:** Werden Nacht-Sessions früh fertig, startet die Leitung sinnvolle Folgerunden und, wenn keine Prüfaufgabe mehr bleibt, die Behebung eindeutiger Fehler (nur lokale Branches, `/code-review`; kein Push, kein Merge, keine bezahlten Suiten).
@@ -129,7 +128,7 @@ Ablauf der Leitung:
 Wächter der Pflichten aus `/unter-session` ist die Leitung vor jedem Merge: Datei-Abgleich gegen die Dateigruppe, Stempel-Check und Review-Beleg (*Release-Ablauf* 3).
 ## Denkstufe setzen
 
-Welche Stufe: die Leitung und planende Sessions high, Bau, Tests und Doku nach Plan-Zeile (*Stehende Owner-Freigaben*). Die Leitung liest beim Start ihre eigene Stufe per `get_session` mit `self` und hebt sie sonst per `set_session_effort` (die App fragt den Owner). Eine vom Owner selbst gestartete Session bekommt die Stufe aus seiner Benutzer-Einstellung (`~/.claude/settings.json`, `modelSettings`); die ändert nur er.
+Welche Stufe: die Leitung Opus und high; jede Unter-Session der Leitung Modell und Stufe nach Empfehlung für ihre Aufgabe. Die Leitung liest beim Start ihr eigenes Modell und ihre Stufe per `get_session` mit `self` und stellt sie sonst per `set_session_model` bzw. `set_session_effort` (die App fragt den Owner).
 
 `start_session` setzt `effort` höchstens auf die Stufe der startenden Session und kürzt „high“ bei einer Leitung auf medium still, ohne Fehler. Darum gilt für jeden Start mit einer Stufe über der eigenen: direkt nach dem Start `mcp__ccd_session_mgmt__set_session_effort` (`session_id` aus dem Start-Ergebnis) und mit `get_session` das Feld `effort` gegenlesen; erst dann zählt die Session als gestartet. Liegt die Stufe über der eigenen, fragt die App den Owner; das in derselben Nachricht ankündigen. Die Stufe steht in der Plan-Zeile `Denkstufe:` (`/feature` §2). Sie wirkt erst ab dem zweiten Zug: Ein Bau, der im ersten Zug beginnt, läuft auf der Start-Stufe; schwere Pakete lesen im ersten Zug nur ein.
 

@@ -85,6 +85,7 @@ Rule 'Get-ButtonNameIssues' 'Beschriftung ohne btn im Schluessel, Platzhalter, A
     'packages/core/locales/de.json' = '{ "core.ui.next": "Weiter", "core.x": "Tippe auf „{verb}“.", "core.m.btn_first": "Zuerst: {label}" }'
     'docs/site/content/docs/a.md' = ('Tippe auf „Weiter“ oder „Zuerst: …“; du tippst „Wie steht es?“ einfach ein.' + "`n") }   # lint-ignore: Fixture-Pfad
 Rule 'Get-ButtonNameIssues' 'ein Hilfetext ist keine Beschriftung' 1 @{ 'packages/core/locales/de.json' = '{ "core.a": "Buchen geht hier nicht." }'; 'docs/site/content/docs/a.md' = ('Tippe auf „Buchen geht hier nicht“.' + "`n") }   # lint-ignore: Fixture-Pfad
+Rule 'Get-ButtonNameIssues' 'ein Ausruf mit Satzzeichen ist keine Beschriftung' 1 @{ 'packages/core/locales/de.json' = '{ "core.a": "Alles klar!" }'; 'docs/site/content/docs/a.md' = ('Tippe auf „Alles klar“.' + "`n") }   # lint-ignore: Fixture-Pfad
 
 # --- Paragraf-Verweise -------------------------------------------------------------------------------------------
 $sec = @{ 'docs/package-contract.md' = "## 3. A`n### 3.11 Texte`nsiehe §3.11`n"; '.claude/skills/feature/SKILL.md' = "## 4. Bauen`nzurueck zu §4`n" }
@@ -94,6 +95,10 @@ Rule 'Get-SectionRefIssues' 'Abschnitt gibt es nicht' 2 ($sec + @{ 'README.md' =
 
 Rule 'Get-SectionRefIssues' 'Skill-Schritt als Abschnitt.Punkt' 0 @{ '.claude/skills/lead/SKILL.md' = "## 3. A`n1. eins`n2. zwei`n"; 'README.md' = "``/lead`` §3.2`n" }
 Rule 'Get-SectionRefIssues' 'Datei weiter vorn im Satz gilt nicht' 1 ($sec + @{ 'README.md' = "``/feature`` baut es, sonst steht es in §9.`n" }) 'ohne Datei'
+Rule 'Get-SectionRefIssues' 'eigene Datei: Ueberschrift n.m' 0 @{ 'docs/reference/a.md' = "### 3.12 X`nsiehe §3.12`n" }   # lint-ignore: Fixture-Pfad
+Rule 'Get-SectionRefIssues' 'eigene Datei: Abschnitt n, Listenpunkt m' 0 @{ '.claude/skills/lead/SKILL.md' = "## 3. A`n1. eins`nsiehe §3.1`n" }   # lint-ignore: Fixture-Pfad
+Rule 'Get-SectionRefIssues' 'genannte Datei ausserhalb der Skills: Listenpunkt' 0 @{ 'docs/reference/a.md' = "## 3. A`n1. eins`n"; 'README.md' = "``docs/reference/a.md`` §3.1`n" }   # lint-ignore: Fixture-Pfad
+Rule 'Get-SectionRefIssues' 'weder Ueberschrift noch Punkt im Abschnitt' 1 @{ '.claude/skills/lead/SKILL.md' = "## 3. A`n1. eins`n## Andere`n2. zwei`nsiehe §3.2`n" } '§3.2'   # lint-ignore: Fixture-Pfad
 
 # --- Laufzeit-Pfade ----------------------------------------------------------------------------------------------
 $paths = @{ 'provisioning/lib/a.sh' = "D=/etc/lifeagents`nf=`"/etc/lifeagents/`${pkg}.env`"`ng=/var/lib/lifeagents-backup`n" }

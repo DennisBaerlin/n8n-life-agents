@@ -5,9 +5,10 @@
 #     CliVerb            `lifeagents <verb> [<unter>]` steht im Verteiler (case-Zweige von lifeagents.tpl, den CLI-Bibliotheken und dem Rechner-Befehl in setup.sh)
 #     Name               *_lint, *_test, *.sh, Verb-Noun und fn_* in Doku und Code-Kommentaren gibt es im Repo (Verb-Noun auch als PowerShell-Befehl)
 #     TextKey            Text-Schluessel `<pkg>.<bereich>.<name>` gibt es im Katalog, als Einstellung oder als Workflow
-#     ButtonName         ein in „…“ genannter Knopf (Site, deutscher Katalog) ist eine Beschriftung aus dem Katalog (kurzer Wert)
-#     SectionRef         Paragraf-Verweise nennen Datei oder Skill (ohne: nur Ueberschrift der eigenen Datei, mit Punkt nur im
-#                        Paket-Vertrag), und die Ueberschrift gibt es
+#     ButtonName         ein in „…“ genannter Knopf (Site, deutscher Katalog) ist eine Beschriftung aus dem Katalog.
+#                        Beschriftung = Wert mit hoechstens 6 Woertern, einzeilig, ohne . ! ? : am Ende (Schluessel egal)
+#     SectionRef         Paragraf-Verweise loesen in der genannten Datei bzw. im Skill auf, ohne Nennung in der eigenen:
+#                        erst Ueberschrift n.m, sonst Abschnitt n mit nummeriertem Listenpunkt m
 #     RuntimePath        /etc/lifeagents, /var, /opt: der Pfad kommt unter provisioning/ vor
 #     HookStage          genannte Gate-Stufe = stages in .pre-commit-config.yaml
 #     OpenItem           keine Offen-Marke in der Doku
@@ -260,9 +261,9 @@ function Get-ButtonNameIssues([string]$Root) {
     $patterns = @()
     foreach ($c in $catalogs) {
         foreach ($k in $c.Keys.Keys) {
-            # Beschriftung = kurzer Wert ohne Schlusspunkt; Knoepfe heissen nicht alle btn_* (next, show_text, accept_*).
+            # Die Grenze steht im Kopf; Knoepfe heissen nicht alle btn_* (next, show_text, accept_*).
             $raw = $c.Keys[$k].Trim()
-            if ($raw.Contains("`n") -or $raw.EndsWith('.') -or ($raw -split '\s+').Count -gt 6) { continue }
+            if ($raw.Contains("`n") -or $raw -match '[.!?:]$' -or ($raw -split '\s+').Count -gt 6) { continue }
             $v = ConvertTo-ButtonName $raw
             if (($v -replace '\{\w+\}', '') -notmatch '\p{L}{2}') { continue }
             if ($v -match '\{\w+\}') { $patterns += '^' + ([regex]::Escape($v) -replace '\\\{\w+}', '.+') + '$' } else { [void]$exact.Add($v) }
@@ -314,14 +315,16 @@ function Get-SectionRefIssues([string]$Root) {
         }
         $heads[$rel] -contains $n
     }
-    # Skills zaehlen Schritte als Liste: §3.1 = Abschnitt 3, Punkt 1.
+    # Listen zaehlen Schritte: §3.1 = Abschnitt 3, Punkt 1. Der Abschnitt endet an der naechsten gleich hohen Ueberschrift.
     $item = {
         param($rel, $n)
         $parts = $n.Split('.'); if ($parts.Count -ne 2) { return $false }
-        $inside = $false
+        $level = 0
         foreach ($l in (Read-DocLines $Root $rel)) {
-            if ($l -match '^#{1,6}\s+(?:§\s*)?(\d+)') { $inside = $Matches[1] -eq $parts[0] }
-            elseif ($inside -and $l -match "^$($parts[1])\.\s") { return $true }
+            if ($l -match '^(#{1,6})\s+(?:§\s*)?(\d+)?(\.\d)?') {
+                if ($Matches[2] -eq $parts[0] -and -not $Matches[3]) { $level = $Matches[1].Length }
+                elseif ($Matches[1].Length -le $level) { $level = 0 }
+            } elseif ($level -and $l -match "^$($parts[1])\.\s") { return $true }
         }
         return $false
     }
@@ -347,11 +350,10 @@ function Get-SectionRefIssues([string]$Root) {
                     else { $hits = @($tree | Where-Object { $_.EndsWith("/$label") }); $cand = if ($hits.Count -eq 1) { $hits[0] } else { '' } }
                     if ($cand -and ($tree -contains $cand)) { $target = $cand }
                 }
-                if ($target) {
-                    if (-not (& $has $target $n) -and -not ($target.EndsWith('/SKILL.md') -and (& $item $target $n))) { "${rel}:${no}: §$n -- $target hat keine Ueberschrift mit dieser Nummer." }
-                } elseif (-not (& $has $rel $n) -or ($n.Contains('.') -and $rel -ne 'docs/package-contract.md')) {
-                    "${rel}:${no}: §$n ohne Datei -- als ``docs/package-contract.md`` §$n bzw. ``/<skill>`` §$n schreiben."
-                }
+                $where = if ($target) { $target } else { $rel }
+                if ((& $has $where $n) -or (& $item $where $n)) { continue }
+                if ($target) { "${rel}:${no}: §$n -- $target hat weder diese Ueberschrift noch diesen Listenpunkt." }
+                else { "${rel}:${no}: §$n ohne Datei -- als ``docs/package-contract.md`` §$n bzw. ``/<skill>`` §$n schreiben." }
             }
         }
     }

@@ -163,6 +163,54 @@ if (Test-Rule 'W6b') {
     }
 }
 
+# --- W6c: eine unlesbare Eingabe wirft am rohen Cast, statt abgelehnt zu werden ----------------------------------------
+if (Test-Rule 'W6c') {
+    $numTypes = 'numeric|decimal|int|integer|bigint|smallint|int2|int4|int8|real|double\s+precision|float\d?'
+    foreach ($file in $sqlFiles) {
+        foreach ($fn in $file.functions) {
+            if (-not $fn.params.Count) { continue }
+            $body = $file.mask.Substring($fn.start, $fn.end - $fn.start)
+            $casts = @([regex]::Matches($body, "(?i)::\s*($numTypes)\b") | ForEach-Object { @{ pos = $fn.start + $_.Index; cast = $false } })
+            $casts += @([regex]::Matches($body, "(?i)\bCAST\s*\(") | ForEach-Object { @{ pos = $fn.start + $_.Index + $_.Length - 1; cast = $true } })
+            foreach ($c in $casts) {
+                if ($c.cast) {
+                    $close = Find-Close $file.mask $c.pos
+                    $as = [regex]::Match($file.code.Substring($c.pos + 1, $close - $c.pos - 1), "(?is)^(.*)\bAS\s+($numTypes)\b")
+                    if (-not $as.Success) { continue }
+                    $operand = $as.Groups[1].Value
+                } else {
+                    # Operand: Bezeichner oder Klammergruppe, davor hoechstens eine durchreichende Funktion.
+                    $i = $c.pos - 1
+                    if ($file.mask[$i] -eq ')') {
+                        $d = 0
+                        for (; $i -gt $fn.start; $i--) { if ($file.mask[$i] -eq ')') { $d++ } elseif ($file.mask[$i] -eq '(') { $d--; if ($d -eq 0) { break } } }
+                        $call = [regex]::Match($file.mask.Substring($fn.start, $i - $fn.start), '([\w.]+)\s*$').Groups[1].Value
+                        if ($call -and $call -notmatch '(?i)^(NULLIF|COALESCE|btrim|trim|replace|lower|SELECT|THEN|ELSE|WHEN|AND|OR|IF|RETURN|IN|BY)$') { continue }
+                        $operand = $file.code.Substring($i, $c.pos - $i)
+                    } else {
+                        $operand = [regex]::Match($file.code.Substring($fn.start, $c.pos - $fn.start), "([\w.]+(\s*->>\s*'[^']*')?)$").Value
+                    }
+                }
+                # (fn(...))::int castet das Ergebnis der fn, nicht die Eingabe.
+                $inner = [regex]::Match($operand, '^[\s(]*([\w.]+)\s*\(').Groups[1].Value
+                if ($inner -and $inner -notmatch '(?i)^(NULLIF|COALESCE|btrim|trim|replace|lower)$') { continue }
+                foreach ($e in [regex]::Matches($operand,"(?i)(?<![\w.'>])([a-z_]\w*)(\s*->>\s*'([^']*)')?(?![\w(.])")) {
+                    $name = $e.Groups[1].Value.ToLowerInvariant()
+                    if (-not $fn.params.ContainsKey($name)) { continue }
+                    $type = $fn.params[$name]
+                    if ($e.Groups[2].Success) { if ($type -notmatch '^jsonb?\b') { continue } } elseif ($type -notmatch '^(text|varchar|character)') { continue }
+                    $x = '(?<![\w.])' + (Get-LooseRx $e.Value)
+                    $before = $file.code.Substring($fn.start, $c.pos - $fn.start)
+                    $guarded = $before -match "(?i)$x(\s*,\s*'[^']*'\s*\))?\s*!?~" -or $before -match "(?i)\b(pg_input_is_valid|fn_chat_id_numeric|fn_chat_id_ok)\s*\(\s*$x\s*[,)]"
+                    if ($e.Groups[2].Success -and $before -match "(?i)\bjsonb_typeof\s*\(\s*$name\s*->\s*'$([regex]::Escape($e.Groups[3].Value))'") { $guarded = $true }
+                    if (-not $guarded) { Add-Finding 'W6c' $file $c.pos "roher Zahl-Cast auf Eingabe '$($e.Value)' -> finance.fn_parse_numeric_or_null/fn_parse_small_int oder vorher pg_input_is_valid pruefen" }
+                    break
+                }
+            }
+        }
+    }
+}
+
 # --- Abschluss -------------------------------------------------------------------------------------------------------
 $total = 0; foreach ($k in $counts.Keys) { $total += $counts[$k] }
 if ($total -eq 0) { Write-Host "sql_pattern_lint: OK ($($sqlFiles.Count) SQL-Dateien)" -ForegroundColor Green }

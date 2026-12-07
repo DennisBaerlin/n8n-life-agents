@@ -49,5 +49,17 @@ Test-Body 'W6b' 'Ziffern-Regex auf anderem Wert ist gruen' "IF p->>'candidate_id
 Test-Body 'W6b' 'Nicht-Ziffern-Regex auf chat ist gruen' "IF v_chat ~ '^test_' THEN NULL; END IF;" $false
 Test-Case 'W6b' 'Der Baustein selbst ist gruen' @{ $fnPath = (New-Fn "RETURN p_chat_id ~ '^[0-9]{1,18}`$';" 'core.fn_chat_id_numeric(p_chat_id text) RETURNS boolean') } $false
 
+# --- W6c: rohe Zahl-Casts auf Eingaben -----------------------------------------------------------------------------------
+Test-Body 'W6c' 'Roher numeric-Cast auf ein Eingabe-Feld ist rot' "v_a := (p->>'amount')::numeric;" $true "[W6c] ${fnRel}:4"
+Test-Body 'W6c' 'Verpackt in NULLIF ist rot' "v_a := NULLIF(p->>'n', '')::int;" $true
+Test-Body 'W6c' 'CAST-Schreibweise ist rot' "v_a := CAST(p->>'n' AS bigint);" $true
+Test-Case 'W6c' 'Text-Parameter ist rot' @{ $fnPath = (New-Fn "RETURN to_jsonb(p_n::int);" 'x.fn_x(p_n text) RETURNS jsonb') } $true
+Test-Body 'W6c' 'Vorher per Regex geprueft ist gruen' "IF p->>'n' !~ '^[0-9]{1,9}`$' THEN RETURN NULL; END IF;`nv_a := (p->>'n')::int;" $false
+Test-Body 'W6c' 'CASE mit Pruefung ist gruen' "v_a := CASE WHEN p->>'id' ~ '^[0-9]{1,18}`$' THEN (p->>'id')::bigint END;" $false
+Test-Body 'W6c' 'pg_input_is_valid ist gruen' "IF NOT pg_input_is_valid(p->>'a', 'numeric') THEN RETURN NULL; END IF;`nv_a := (p->>'a')::numeric;" $false
+Test-Body 'W6c' 'fn_chat_id_numeric davor ist gruen' "IF core.fn_chat_id_numeric(p->>'chat_id') THEN v_a := (p->>'chat_id')::bigint; END IF;" $false
+Test-Body 'W6c' 'jsonb_typeof davor ist gruen' "IF jsonb_typeof(p->'a') <> 'number' THEN RETURN NULL; END IF;`nv_a := (p->>'a')::numeric;" $false
+Test-Body 'W6c' 'Wert aus eigener Rechnung ist gruen' "v_a := (v_gap->>'count')::int;`nv_b := (fn_parse(p->>'x'))::int;" $false
+
 if ($fails -eq 0) { Write-Host 'sql_pattern_lint_test: alle Faelle bestanden' }
 exit ([Math]::Min($fails, 255))

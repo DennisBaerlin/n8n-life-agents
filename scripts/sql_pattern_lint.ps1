@@ -379,7 +379,8 @@ if (Test-Rule 'W6j') {
             $last = (Split-Top $file.mask ($m.Index + $m.Length) $i)[-1]
             $key = ($file.code.Substring($last.start, $last.end - $last.start) -replace '(?i)\s+(ASC|DESC|NULLS\s+(FIRST|LAST))\b', '').Trim()
             if ($key -match '(?i)^([\w]+\.)?(\w+_)?id$') { continue }
-            # Positions-Spalten sind je Menge eindeutig: WITH ORDINALITY, row_number(), VALUES-Liste mit Alias.
+            # Positions-Spalten: WITH ORDINALITY und row_number() sind je Menge eindeutig; bei einer VALUES-Liste zaehlt die
+            # erste Alias-Spalte, ob ihre Werte eindeutig sind, prueft der Lint nicht.
             $fn = Get-FunctionAt $file $m.Index
             $body = if ($fn) { $file.mask.Substring($fn.start, $fn.end - $fn.start) } else { $file.mask }
             $name = [regex]::Escape(($key -replace '^\w+\.', ''))
@@ -388,8 +389,8 @@ if (Test-Rule 'W6j') {
                     $body -match "(?i)\)\s*\)\s*(AS\s+)?\w+\s*\(\s*$name\s*,")) { continue }
             $rowNumbers = @([regex]::Matches($body, '(?i)\brow_number\s*\(\s*\)\s*OVER\s*\((?:[^()]|\([^()]*\))*\)\s+AS\s+(\w+)') | ForEach-Object { $_.Groups[1].Value })
             if ($rowNumbers.Count -and $body -match "(?i)\b\w+\.($($rowNumbers -join '|'))\s+AS\s+$name\b") { continue }
-            # Feste Liste: "SELECT <Zahl> AS name ... UNION ALL SELECT <Zahl> ..." ohne FROM je Zweig liefert hoechstens eine Zeile
-            # je Zweig. Gleiche Zahlen in zwei Zweigen erkennt der Lint nicht.
+            # Feste Liste: "SELECT <Zahl> AS name ... UNION ALL ..." ohne FROM je Zweig liefert hoechstens eine Zeile je Zweig.
+            # Die Zahlen der weiteren Zweige (auch doppelte) prueft der Lint nicht.
             $qual = [regex]::Match($key, '^(\w+)\.\w+$').Groups[1].Value
             $source = [regex]::Match($file.mask.Substring($i), '(?i)\bFROM\s*\(')
             if ($qual -and $source.Success) {

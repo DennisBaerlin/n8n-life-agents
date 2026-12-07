@@ -101,5 +101,13 @@ Test-Case 'W6f' 'Aufruf aus anderer fn ist gruen' @{ $fnPath = $own; $tst = $cal
 Test-Case 'W6f' 'R__fn_ ohne Test ist rot' @{ $fnPath = $own; $caller = $callerJson } $true 'in keinem Test'
 Test-Case 'W6f' 'Test nennt die fn nur im Kommentar: rot' @{ $fnPath = $own; $caller = $callerJson; $tst = "-- $call" } $true 'in keinem Test'
 
+# --- W6g: LIKE mit '_' als ungewolltem Joker -----------------------------------------------------------------------------
+Test-Body 'W6g' 'Unterstrich im Muster ist rot' "IF v_x LIKE 'test_%' THEN NULL; END IF;" $true "[W6g] ${fnRel}:4"
+Test-Body 'W6g' 'NOT ILIKE mit Unterstrich ist rot' "IF v_x NOT ILIKE '%_memory' THEN NULL; END IF;" $true
+Test-Body 'W6g' 'LIKE ANY mit Unterstrich ist rot' "IF v_x LIKE ANY (ARRAY['a%', 'b_%']) THEN NULL; END IF;" $true
+Test-Body 'W6g' 'Maskierter Unterstrich ist gruen' "IF v_x LIKE 'test\_%' AND v_x LIKE '%\_chat\_memory' ESCAPE '\' THEN NULL; END IF;" $false
+Test-Body 'W6g' 'starts_with und Muster ohne Unterstrich sind gruen' "IF starts_with(v_x, 'test_') OR v_x LIKE 'abc%' THEN NULL; END IF;" $false
+Test-Body 'W6g' 'LIKE nur im Text ist gruen' "RAISE NOTICE 'x LIKE a_b';" $false
+
 if ($fails -eq 0) { Write-Host 'sql_pattern_lint_test: alle Faelle bestanden' }
 exit ([Math]::Min($fails, 255))

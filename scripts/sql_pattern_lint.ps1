@@ -323,6 +323,22 @@ if (Test-Rule 'W6f') {
     }
 }
 
+# --- W6g: '_' ist in LIKE ein Joker fuer jedes Zeichen -------------------------------------------------------------------
+if (Test-Rule 'W6g') {
+    foreach ($file in $sqlFiles) {
+        foreach ($m in [regex]::Matches($file.mask, "(?i)\bI?LIKE\b(\s+(ANY|ALL)\s*\(|(?=\s*E?'))")) {
+            $from = $m.Index + $m.Length
+            $span = if ($m.Groups[2].Success) { $file.code.Substring($from, (Find-Close $file.mask ($from - 1)) - $from) }
+            else { [regex]::Match($file.code.Substring($from), "(?i)^\s*E?'(?:[^']|'')*'").Value }
+            foreach ($lit in [regex]::Matches($span, "'((?:[^']|'')*)'")) {
+                if (($lit.Groups[1].Value -replace '\\.', '').Contains('_')) {
+                    Add-Finding 'W6g' $file $m.Index "'_' im LIKE-Muster $($lit.Value) passt auf jedes Zeichen -> '\_' oder starts_with()"
+                }
+            }
+        }
+    }
+}
+
 # --- Abschluss -------------------------------------------------------------------------------------------------------
 $total = 0; foreach ($k in $counts.Keys) { $total += $counts[$k] }
 if ($total -eq 0) { Write-Host "sql_pattern_lint: OK ($($sqlFiles.Count) SQL-Dateien)" -ForegroundColor Green }

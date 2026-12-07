@@ -2,7 +2,7 @@
 // Gedacht für Werkzeug-Abläufe und ihre Unter-Abläufe: gerichtete Graphen ohne Schleifen, Elemente fließen von Knoten zu Knoten.
 // Wie n8n: ein Knoten läuft je Element, ein Knoten ohne Elemente läuft nicht, If/Switch teilen die Elemente auf ihre Ausgänge
 // (erst Ausgang 0 bis zum Ende, dann der nächste). Rückgabe = Elemente des zuletzt gelaufenen Knotens.
-// Bei uns anders als n8n: $('X').item nimmt das Element gleicher Position (oder das erste), keine Herkunfts-Verfolgung;
+// Bei uns anders als n8n: $('X').item nimmt das Element gleicher Position (hat der Knoten weniger, das letzte), keine Herkunfts-Verfolgung;
 // Knoten mit mehreren Eingängen laufen je Eingang einmal. Die erzeugten Abläufe brauchen beides nicht.
 
 const OPS = {
@@ -79,14 +79,17 @@ export async function runFlow(name, start, ctx, deps) {
         }
         return [o];
       }
-      case 'pg':
-        try {
-          const params = node.params ? [val(node.params, json, index)] : [];
-          return await deps.db.many(val(node.query, json, index), params, node.role);
-        } catch (err) {
-          if (!node.failOpen) throw err;
-          return [{ error: String(err && err.message) }];
+      case 'pg': {
+        let last;
+        for (let i = 0; i < Math.max(1, node.tries || 1); i++) {
+          try {
+            const params = node.params ? [val(node.params, json, index)] : [];
+            return await deps.db.many(val(node.query, json, index), params, node.role);
+          } catch (err) { last = err; }
         }
+        if (!node.failOpen) throw last;
+        return [{ error: String(last && last.message) }];
+      }
       case 'code': {
         const item = wrap(json);
         const r = await node.run.call(helpers(json), access(index), json, { item, first: () => item, all: () => [item] }, [item], $now);
@@ -121,7 +124,7 @@ export async function runFlow(name, start, ctx, deps) {
             headers[cred.name] = cred.value;
           }
           const url = new URL(val(node.url, json, index));
-          for (const [k, v] of node.query || []) url.searchParams.set(k, String(val(v, json, index)));
+          for (const [k, v] of node.query) url.searchParams.set(k, String(val(v, json, index)));
           const res = await fetch(url, { method: node.method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
             body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(node.timeout || 30000) });
           if (!res.ok && !node.neverError) throw new Error(`http_${res.status}`);
@@ -196,12 +199,15 @@ export async function runFlow(name, start, ctx, deps) {
   return last;
 }
 
-// Knoten ohne Übersetzung, für die kein Schritt von Hand hinterlegt ist: [ "<ablauf>#<knoten> (<art>)" ].
+// Knoten ohne Übersetzung oder mit unbekanntem Vergleich, für die kein Schritt von Hand hinterlegt ist: [ "<ablauf>#<knoten> (<art>)" ].
 export function untranslated(workflows, custom) {
   const open = [];
   for (const [name, graph] of Object.entries(workflows)) {
     for (const [nodeName, node] of Object.entries(graph.nodes)) {
-      if (node.type === 'custom' && !custom[`${name}#${nodeName}`]) open.push(`${name}#${nodeName} (${node.kind})`);
+      if (custom[`${name}#${nodeName}`]) continue;
+      if (node.type === 'custom') open.push(`${name}#${nodeName} (${node.kind})`);
+      const rules = node.type === 'if' ? [node] : node.type === 'switch' ? node.rules : [];
+      for (const r of rules) if (!OPS[r.op]) open.push(`${name}#${nodeName} (operator ${r.op})`);
     }
   }
   return open;

@@ -2,7 +2,7 @@
 // Gate-Kette, Werkzeug mit Karte je Stufe, atomarer Write, Gedächtnis, HTTP-Eingang und Wecken der Karte.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeAgentRunner, missingParts } from '../src/agent.mjs';
+import { makeAgentRunner, missingParts, rolesOf } from '../src/agent.mjs';
 import { makeHitl } from '../src/hitl.mjs';
 import { makeServer } from '../src/server.mjs';
 import { custom } from '../src/tools/index.mjs';
@@ -16,6 +16,9 @@ const job = (x, args = {}) => ({
   final: `Antwort ${x} des Beraters.`,
 });
 const SCENARIOS = ['A', 'B', 'C', 'F', 'G'].map((x) => job(x)).concat([
+  { match: 'Kern-Test Z: merk dir zwei Stellen vor', per_run: true, calls: [
+    { tool: 'tool_record_job_match', args: { title: `${TITLE} Z1`, employer: 'Beispiel GmbH', location: 'Leipzig' } },
+    { tool: 'tool_record_job_match', args: { title: `${TITLE} Z2`, employer: 'Beispiel GmbH', location: 'Leipzig' } }], final: 'Antwort Z des Beraters.' },
   { match: 'Kern-Test E: Stelle ohne Titel', per_run: true, calls: [{ tool: 'tool_record_job_match', args: { employer: 'Beispiel GmbH' } }], final: 'Antwort E des Beraters.' },
   { match: 'Kern-Test R: lies meine Treffer', per_run: true, calls: [{ tool: 'read_job_matches', args: {} },
     { tool: 'postgres_select', args: { query: 'SELECT core.fn_is_free_sql_session() AS free, (SELECT count(*) FROM core.fn_advisor_read_plan(\'career\', \'900501\')) AS plans' } }], final: 'Antwort R des Beraters.' },
@@ -131,7 +134,7 @@ test('G: über HTTP wie aus n8n -> Lauf startet, der Tipp kommt über die Datenb
   const sent = tgCalls('sendMessage').length;
   const run = fetch(`${base}/agent/run`, { method: 'POST', body: JSON.stringify({ workflow_id: 'PlIL7Ut6tQDSBzyw', task: 'Kern-Test G: merk dir diese Stelle vor, bitte.', chat_id: String(OWNER), call_depth: '1' }) });
   const card = await until(() => lastCard(sent, OWNER), 'Karte G');
-  // Der Weg in C0: n8n-Route hitl -> agent.fn_tap_hitl_card -> core.sub_hitl_tap ruft die resume_url der Karte per POST.
+  // Der Weg im Betrieb: n8n-Route hitl -> agent.fn_tap_hitl_card -> core.sub_hitl_tap ruft die resume_url der Karte per POST.
   const tapped = (await env.db.one('SELECT agent.fn_tap_hitl_card($1::jsonb) AS r', [{ data: `hitl:${card.token}:a`, chat_id: String(OWNER), chat_type: 'private' }])).r;
   assert.equal(tapped.action, 'decide');
   assert.match(tapped.resume_url, /\/hitl\/wake\?run=kern-[0-9a-f-]+&stage=owner$/);
@@ -175,6 +178,32 @@ test('Karte ohne Wartenden (Kern neu gestartet): der Tipp wird vermerkt, aber ni
   const r = await hitl.onTap({ data: `hitl:${opened.token}:a`, chatId: OWNER, chatType: 'private' });
   assert.equal(r.ok, true);
   assert.equal(hitl.wake('kern-lost', 'owner'), false);
+});
+
+test('Z: zwei Karten in einem Lauf -> jede Karte hat ihre eigene Kennung, beide Zeilen werden geschrieben', async () => {
+  const sent = tgCalls('sendMessage').length;
+  const run = runner.run(careerAdvisor, { task: 'Kern-Test Z: merk dir zwei Stellen vor, bitte.', chat_id: String(OWNER), call_depth: '1' });
+  const first = await until(() => lastCard(sent, OWNER), 'Karte Z1');
+  assert.equal((await tap(OWNER, first, 'a')).ok, true);
+  const second = await until(() => { const c = lastCard(sent, OWNER); return c && c.token !== first.token ? c : null; }, 'Karte Z2');
+  assert.equal((await tap(OWNER, second, 'a')).ok, true);
+  const result = await run;
+  assert.equal(result.output, 'Antwort Z des Beraters.');
+  assert.equal(await matches('Z1'), 1); assert.equal(await matches('Z2'), 1);
+});
+
+test('Zeitgrenze: nach Ablauf der Laufzeit startet kein Werkzeug mehr, also auch keine Karte', async () => {
+  const sent = tgCalls('sendMessage').length;
+  const late = makeAgentRunner({ db: env.db, llm: env.llm, tg: env.tg, hitl, custom, runMs: -1 });
+  const result = await ask('C', OWNER, late);
+  assert.equal(step(result, 'tool_record_job_match').result.error, 'time_over');
+  assert.equal(lastCard(sent, OWNER), null);
+});
+
+test('Rollen: der Berater nennt jede enge Rolle, unter der er liest', () => {
+  const roles = rolesOf(careerAdvisor);
+  for (const r of ['career_ro', 'context_ro']) assert.ok(roles.includes(r), r);
+  assert.ok(roles.every((r) => /^[a-z][a-z0-9_]*$/.test(r)));
 });
 
 test('Vollständigkeit: dem Kern fehlt für den Berater kein Baustein', () => {

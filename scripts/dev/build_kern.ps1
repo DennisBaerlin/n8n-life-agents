@@ -52,7 +52,8 @@ function Get-PgRole($Node) {
 function Get-PgNodeJs($Node) {
     $rep = $Node.parameters.options.queryReplacement
     '{ query: ' + (ConvertTo-JsValue $Node.parameters.query) + ', params: ' + ($rep ? (ConvertTo-JsValue $rep) : 'null') +
-        ', role: ' + (ConvertTo-Js (Get-PgRole $Node)) + ', failOpen: ' + (ConvertTo-Js ($Node.onError -eq 'continueRegularOutput')) + ' }'
+        ', role: ' + (ConvertTo-Js (Get-PgRole $Node)) + ', failOpen: ' + (ConvertTo-Js ($Node.onError -eq 'continueRegularOutput')) +
+        ', tries: ' + ($Node.retryOnFail ? [int]$Node.maxTries : 1) + ' }'
 }
 # Felder, die das Modell liefert: alle $fromAI(name, beschreibung, typ[, standard]) eines Knotens; ohne Standard = Pflicht.
 function Get-AiFields($Node) {
@@ -84,7 +85,7 @@ $loadContext = @((Read-Workflow 'agent.tool_load_context').nodes | Where-Object 
 if ($loadContext.Count -ne 1) { throw 'agent.tool_load_context: erwartet genau einen Postgres-Knoten' }
 
 # Ablauf als Graph für src/flow.mjs: je Knoten Art und Inhalt, je Knoten die Folge-Knoten je Ausgang. Übersetzt werden
-# Start, Postgres, Set, If (eine Bedingung), Code, Unter-Ablauf, HTTP, Telegram (Senden, Datei holen), LLM-Kette und NoOp;
+# Start, Postgres, Set, If und Switch (je Regel eine Bedingung), Code, Unter-Ablauf, HTTP, Telegram (Senden, Datei holen), LLM-Kette und NoOp;
 # jede andere Knoten-Art wird 'custom' und braucht im Kern einen Schritt von Hand (src/tools/index.mjs, Test "Vollständigkeit").
 function Get-GraphJs($Workflow) {
     $common = { param($n) ', failOpen: ' + (ConvertTo-Js ($n.onError -eq 'continueRegularOutput')) + ', tries: ' + ($n.retryOnFail ? [int]$n.maxTries : 1) }
@@ -106,7 +107,9 @@ function Get-GraphJs($Workflow) {
             }
             '^n8n-nodes-base\.switch$' {
                 $rules = @($p.rules.values)
-                if (@($rules | Where-Object { @($_.conditions.conditions).Count -ne 1 }).Count) { "{ type: 'custom', kind: 'switch' }"; break }
+                # Ohne Übersetzung: Regel mit mehreren Bedingungen, Rückfall auf einen nummerierten Ausgang, mehrere Treffer zugleich.
+                if (@($rules | Where-Object { @($_.conditions.conditions).Count -ne 1 }).Count -or $p.options.allMatchingOutputs -or
+                    ($p.options.fallbackOutput -and $p.options.fallbackOutput -notin @('extra', 'none'))) { "{ type: 'custom', kind: 'switch' }"; break }
                 $js = foreach ($r in $rules) { $c = $r.conditions.conditions[0]; '{ left: ' + (ConvertTo-JsValue $c.leftValue) + ', op: ' + (ConvertTo-Js $c.operator.operation) + ', right: ' + (ConvertTo-JsValue $c.rightValue) + ' }' }
                 "{ type: 'switch', rules: [" + ($js -join ', ') + '], fallback: ' + (ConvertTo-Js ($p.options.fallbackOutput -eq 'extra')) + ' }'; break
             }
@@ -122,8 +125,8 @@ function Get-GraphJs($Workflow) {
                     (ConvertTo-Js ($p.options.waitForSubWorkflow -ne $false)) + (& $common $n) + ' }'; break
             }
             '^n8n-nodes-base\.httpRequest$' {
-                $headers = foreach ($h in @($p.headerParameters.parameters)) { '[' + (ConvertTo-Js $h.name) + ', ' + (ConvertTo-JsValue $h.value) + ']' }
-                $query = foreach ($q in @($p.queryParameters.parameters)) { '[' + (ConvertTo-Js $q.name) + ', ' + (ConvertTo-JsValue $q.value) + ']' }
+                $headers = foreach ($h in @($p.headerParameters.parameters | Where-Object { $null -ne $_ })) { '[' + (ConvertTo-Js $h.name) + ', ' + (ConvertTo-JsValue $h.value) + ']' }
+                $query = foreach ($q in @($p.queryParameters.parameters | Where-Object { $null -ne $_ })) { '[' + (ConvertTo-Js $q.name) + ', ' + (ConvertTo-JsValue $q.value) + ']' }
                 $resp = $p.options.response.response
                 # credentialId = Platzhalter der n8n-Credential; den Kopf dazu stellt der Kern (credentials im Dienst-Start).
                 $credId = $p.genericAuthType ? [string]$n.credentials.($p.genericAuthType).id : $null
@@ -135,7 +138,7 @@ function Get-GraphJs($Workflow) {
             '^n8n-nodes-base\.telegram$' {
                 if ($p.resource -eq 'file') { "{ type: 'tgFile', fileId: " + (ConvertTo-JsValue $p.fileId) + (& $common $n) + ' }'; break }
                 if (($p.operation -and $p.operation -ne 'sendMessage') -or ($p.resource -and $p.resource -ne 'message')) { "{ type: 'custom', kind: 'telegram' }"; break }
-                $rows = foreach ($r in @($p.inlineKeyboard.rows)) {
+                $rows = foreach ($r in @($p.inlineKeyboard.rows | Where-Object { $null -ne $_ })) {
                     '[' + ((@($r.row.buttons) | ForEach-Object { '{ text: ' + (ConvertTo-JsValue $_.text) + ', data: ' + (ConvertTo-JsValue $_.additionalFields.callback_data) + ' }' }) -join ', ') + ']'
                 }
                 # markdown: n8n sendet ohne eigene Angabe als Markdown, die Texte sind dafür maskiert; der Kern sendet dieselbe Form.
@@ -205,7 +208,7 @@ function Get-ToolJs($Node) {
     '    { ' + ($parts -join ",`n      ") + ' }'
 }
 
-# Pakete, deren Agenten der Kern ausführen kann (Etappen des Umzugs). Nur sie dürfen in core.config runtime.kern_packages stehen.
+# Pakete, deren Agenten der Kern ausführen kann. Nur sie dürfen in core.config runtime.kern_packages stehen.
 $KernPackages = @('career')
 foreach ($manifestFile in Get-ChildItem (Join-Path $RepoRoot 'packages') -Filter manifest.json -Recurse -Depth 1) {
     $manifest = [System.IO.File]::ReadAllText($manifestFile.FullName, $Utf8NoBom) | ConvertFrom-Json -Depth 64

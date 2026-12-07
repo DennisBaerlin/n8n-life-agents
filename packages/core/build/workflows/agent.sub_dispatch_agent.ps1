@@ -10,7 +10,7 @@
 # Ausdrucks-ID (n8n ueberspringt sie bei der Aktivierungspruefung; zur Laufzeit muss das Ziel published sein,
 # genau dann, wenn das Paket installiert ist).
 # Ablauf: Start -> Package status (core.fn_package_status) -> nutzbar?
-#   ja   -> Run agent (Ausdrucks-ID, wartet auf den Agenten; bei Laufzeit-Schalter kern stattdessen Run in kern) -> Ensure output (Agent-Ergebnis 1:1; nur ein
+#   ja   -> Runtime switch -> Run agent (Ausdrucks-ID, wartet auf den Agenten) | Run in kern (Paket steht im Laufzeit-Schalter) -> Ensure output (Agent-Ergebnis 1:1; nur ein
 #           fehlendes output — z. B. das Eingangs-Gate des Agenten {ok:false,error} oder ein Laufzeitfehler —
 #           wird durch einen freundlichen Text ergaenzt, die Relays lesen .output)
 #   nein -> Not available: Owner bekommt den CLI-Hinweis (install/activate), Mitglieder "nicht verfuegbar".
@@ -24,7 +24,7 @@
 # der Aufrufer reicht nur die Paket-id durch.
 # Laufzeit-Schalter: nennt core.config runtime.kern_packages (Liste mit Komma, none = keines) das Paket, laeuft sein Agent im Dienst
 # provisioning/kern statt in n8n (Run in kern, HTTP im Verbund). Runtime switch liest die Liste in einem eigenen Knoten:
-# scheitert das Lesen, bleibt der Lauf bei n8n, statt dass Package status mit ausfaellt. Rueckfall auf Run agent nur, wenn der Kern die Verbindung gar nicht annimmt (dann hat dort nichts begonnen);
+# scheitert das Lesen, bleibt der Lauf bei n8n, statt dass Package status mit ausfaellt. Rueckfall auf Run agent nur, wenn der Kern die Verbindung gar nicht annimmt oder den Agenten nicht kennt (dann hat dort nichts begonnen);
 # jede andere Stoerung endet ohne zweiten Lauf, sonst koennte eine schon bestaetigte Karte doppelt schreiben.
 function Build-AgentSubDispatchAgent {
     $start = Build-Trigger @('workflow_id', 'package', 'task', 'call_depth', 'thinking', 'audience', 'empty_ok') @(-900, 300)
@@ -89,7 +89,8 @@ function Build-AgentSubDispatchAgent {
         id = (New-Id); name = 'Run in kern'; onError = 'continueRegularOutput'
     }
     # Abgelehnte Verbindung: n8n liefert den rohen Fehler als Objekt (code ECONNREFUSED), manche Fassungen nur den Klartext.
-    $kernUp = Build-If 'Kern answered?' @(220, 100) "={{ !/ECONNREFUSED|refused the connection/i.test(JSON.stringify(`$json.error || '')) }}" 'true' 'equals' 'boolean'
+    # Ebenso zurueck zu n8n: der Kern kennt den Agenten nicht (404 unknown_agent, nicht gebaut oder mit offenen Teilen nicht geladen).
+    $kernUp = Build-If 'Kern took run?' @(220, 100) "={{ !(/ECONNREFUSED|refused the connection/i.test(JSON.stringify(`$json.error || '')) || (Number(`$json.statusCode) === 404 && (`$json.body || {}).error === 'unknown_agent')) }}" 'true' 'equals' 'boolean'
     $kernResult = [ordered]@{
         parameters = [ordered]@{
             mode = 'runOnceForEachItem'
@@ -167,9 +168,9 @@ return out.length ? out : [{ json: { output: NO_ANSWER } }];
 Der Verteiler (agent.orchestrator.main_route) ruft Paket-Agenten und den Haushalts-Knopf (agent.guide, package core) NUR hierueber. Der Fehler-Durchlass an Run agent ist tragend: ohne ihn stuerzt der Knoten ab, sobald der Agent auf eine Freigabe wartet. Grund: n8n aktiviert einen Workflow nur, wenn alle FEST eingetragenen Execute-Workflow-Ziele existieren -> ohne installiertes Paket war der Bot taub.
 
 **Eingaben (fest vom Aufrufer, Build-Zeit):** workflow_id, package + task, chat_id, call_depth, empty_ok, thinking ('loop' = Paket-Befehle/-Onboarding-Tipps ohne eigene Anzeige; leer = KI-Weg, dort zeigt der Orchestrator die Anzeige). Anzeigename + Hinweise aus dem Textkatalog in der Sprache des Absenders (Package status).
-**Ablauf:** core.fn_package_status -> aktiv? [thinking='loop' + privater Chat: Open thinking lease (agent.thinking_lease) -> Show thinking (core.sub_show_thinking, fire-and-forget, Erneuerung alle 5 s)] + Run agent (AUSDRUCKS-ID = keine Aktivierungspruefung) -> Close thinking lease (Schalter weg + Draft-Fenster abwarten, VOR der Rückgabe = vor der Antwort; ohne Schalter No-op) -> Ensure output. Sonst Not available: Owner sieht `lifeagents package install|activate <pkg>`, Mitglieder "nicht verfügbar".
+**Ablauf:** core.fn_package_status -> aktiv? [thinking='loop' + privater Chat: Open thinking lease (agent.thinking_lease) -> Show thinking (core.sub_show_thinking, fire-and-forget, Erneuerung alle 5 s)] + Runtime switch (s. Laufzeit-Schalter) -> Run agent (AUSDRUCKS-ID = keine Aktivierungspruefung) -> Close thinking lease (Schalter weg + Draft-Fenster abwarten, VOR der Rückgabe = vor der Antwort; ohne Schalter No-op) -> Ensure output. Sonst Not available: Owner sieht `lifeagents package install|activate <pkg>`, Mitglieder "nicht verfügbar".
 **Kinder-Sicht:** feste Eingabe audience (Manifest provides.agents[].audience, fehlt = adults). Audience ok? laesst bei all jeden durch, sonst nur, wenn core.fn_sender_sees_household(chat_id) true ist (owner/partner, Regel der Mini-App); sonst Household only = {ok:false, error:household_only, output = core.dispatch.household_only} ohne Agent-Lauf. Fail-closed: ein DB-Fehler im Package status sperrt hier auch Erwachsene.
-**Laufzeit-Schalter:** Runtime switch liest core.config runtime.kern_packages (Paket-Liste mit Komma; Lesefehler = n8n). Runs in kern? leitet nur um, wenn das Paket darin steht: Run in kern ruft den Dienst provisioning/kern (POST 127.0.0.1:8095/agent/run, wartet bis 30 Minuten, weil ein Lauf auf Karten warten kann) -> Kern answered? -> Kern result -> Close thinking lease. Nimmt der Kern die Verbindung nicht an (ECONNREFUSED), laeuft stattdessen Run agent; jede andere Stoerung endet als kern_failed ohne zweiten Lauf (eine bestaetigte Karte darf nie doppelt schreiben). Rueckweg: lifeagents config reset runtime kern_packages.
+**Laufzeit-Schalter:** Runtime switch liest core.config runtime.kern_packages (Paket-Liste mit Komma; Lesefehler = n8n). Runs in kern? leitet nur um, wenn das Paket darin steht: Run in kern ruft den Dienst provisioning/kern (POST 127.0.0.1:8095/agent/run, wartet bis 30 Minuten, weil ein Lauf auf Karten warten kann) -> Kern took run? -> Kern result -> Close thinking lease. Nimmt der Kern die Verbindung nicht an (ECONNREFUSED) oder kennt er den Agenten nicht (404 unknown_agent), laeuft stattdessen Run agent; jede andere Stoerung endet ohne zweiten Lauf (kern_failed) (eine bestaetigte Karte darf nie doppelt schreiben). Rueckweg: lifeagents config reset runtime kern_packages.
 **Rueckgabe:** immer ein Item mit .output (Relays + Router-Modell lesen es). Ensure output fuellt ein fehlendes oder leeres .output mit core.dispatch.no_answer; Ausnahme empty_ok='true' (der Aufrufer setzt es fuer Berater): eine leere Antwort ohne Fehler bleibt leer, weil der Berater eine Karte vorgeschlagen hat (der Orchestrator sendet sie am Laufende, sonst den festen Hinweis).
 **Anti-Loop:** Sub, kein Agent; call_depth nur durchgereicht. Naht-Lint: kein Core-Workflow traegt eine literale Paket-Workflow-ID.
 '@) 300 520 'Ablauf'
@@ -182,8 +183,8 @@ Der Verteiler (agent.orchestrator.main_route) ruft Paket-Agenten und den Haushal
         'Audience ok?'        = @{ main = @( @( (E 'Thinking private?'), (E 'Runtime switch') ), @( E 'Household only' ) ) }
         'Runtime switch'      = @{ main = @( ,@( E 'Runs in kern?' ) ) }
         'Runs in kern?'       = @{ main = @( @( E 'Run in kern' ), @( E 'Run agent' ) ) }
-        'Run in kern'         = @{ main = @( ,@( E 'Kern answered?' ) ) }
-        'Kern answered?'      = @{ main = @( @( E 'Kern result' ), @( E 'Run agent' ) ) }
+        'Run in kern'         = @{ main = @( ,@( E 'Kern took run?' ) ) }
+        'Kern took run?'      = @{ main = @( @( E 'Kern result' ), @( E 'Run agent' ) ) }
         'Kern result'         = @{ main = @( ,@( E 'Close thinking lease' ) ) }
         'Thinking private?'   = @{ main = @( ,@( E 'Open thinking lease' ) ) }   # [0] Schleife; [1] KI-Weg/Gruppe -> nichts
         'Open thinking lease' = @{ main = @( ,@( E 'Show thinking' ) ) }

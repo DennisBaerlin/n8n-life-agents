@@ -1,7 +1,8 @@
 // agent.mjs: ein Lauf eines Paket-Agenten ohne n8n, Zwilling des Ablaufs agent.<name> (Gate-Kette New-AdvisorGateChain,
 // Prompt aus der Datenbank, Gedächtnis, Werkzeug-Schleife). Abfragen, Prompt-Zusammenbau, Werkzeug-Beschreibungen und
 // Karten kommen aus der erzeugten Definition (src/gen/agents); von Hand steht hier nur die Reihenfolge.
-// Eingabe und Rückgabe wie der n8n-Agent: {task, chat_id, call_depth} -> {output} | {ok:false, error} | {ok:false, output}.
+// Eingabe und Rückgabe wie der n8n-Agent: {task, chat_id, call_depth} -> {output} | {ok:false, error} | {ok:false, output},
+// dazu steps (Lauf-Protokoll; der Server entfernt es vor der Antwort).
 // Bei uns anders als n8n: das Gedächtnis hält nur Frage und Antwort als Text (n8n legt je nach Lauf auch Werkzeug-Runden
 // ab); beide lesen und schreiben dieselbe Tabelle, ein Wechsel des Schalters behält so die letzten Runden.
 import { randomUUID } from 'node:crypto';
@@ -37,6 +38,15 @@ async function memoryWrite(db, { table }, sessionId, userText, answer) {
 // Ablauf-Läufer (src/flow.mjs); dazu zählen die Werkzeuge anderer Pakete, die der erzeugte Werkzeug-Verteiler vermittelt.
 // Was dem Kern für diesen Agenten noch fehlt: Knoten ohne Übersetzung und ohne Schritt von Hand.
 export function missingParts(def, { custom = {} } = {}) { return untranslated(def.workflows, custom); }
+// Enge Datenbank-Rollen, unter denen dieser Agent liest (jede braucht eine eigene Anmeldung, src/db.mjs).
+export function rolesOf(def) {
+  const nodes = [...Object.values(def.reads), def.context.pg, ...def.tools.map((t) => t.pg),
+    ...Object.values(def.workflows).flatMap((g) => Object.values(g.nodes).filter((n) => n.type === 'pg'))];
+  return [...new Set(nodes.map((n) => n && n.role).filter(Boolean))].sort();
+}
+// Ab dieser Laufzeit startet kein Werkzeug mehr (also auch keine neue Karte): die Naht in n8n wartet 30 Minuten auf die
+// Antwort, ein Lauf mit mehreren langsam bestätigten Karten käme sonst nach der Grenze an und ginge verloren.
+const RUN_MS = 25 * 60000;
 function buildTools(def, start, deps) {
   return def.tools.map((tool) => {
     const properties = {}; const required = [];
@@ -45,9 +55,10 @@ function buildTools(def, start, deps) {
       name: tool.name, description: tool.description,
       input_schema: { type: 'object', properties, required, additionalProperties: false },
       async run(input, ctx) {
+        if (Date.now() > ctx.deadline) return { ok: false, error: 'time_over', hint: 'This turn has run too long. Do not call more tools; tell the user what is done and what is still open.' };
         const scope = makeScope({ [def.start]: start }, input, deps.timeZone);
         if (tool.pg) {
-          const rows = await scope.pg(deps.db, { ...tool.pg, failOpen: true });
+          const rows = await scope.pg(deps.db, { ...tool.pg, failOpen: true }, {}, { discard: true });
           return rows.length === 1 && rows[0].error ? { error: rows[0].error } : rows;
         }
         // Start-Daten des Werkzeug-Ablaufs = seine Eingaben, wie der Agent sie bindet (Modell-Felder, feste Werte, chat_id).
@@ -60,7 +71,7 @@ function buildTools(def, start, deps) {
   });
 }
 
-export function makeAgentRunner({ db, llm, hitl, tg, credentials = {}, custom = {}, timeZone = 'Europe/Berlin' }) {
+export function makeAgentRunner({ db, llm, hitl, tg, credentials = {}, custom = {}, timeZone = 'Europe/Berlin', runMs = RUN_MS }) {
   const deps = { db, llm, hitl, tg, credentials, custom, timeZone };
 
   async function run(def, { task, chat_id: chatId, call_depth: callDepth }) {
@@ -82,7 +93,7 @@ export function makeAgentRunner({ db, llm, hitl, tg, credentials = {}, custom = 
 
     const sessionId = String(chatId);
     const history = await memoryRead(db, def.memory, sessionId);
-    const ctx = { runId: `kern-${randomUUID()}`, chatId, db, llm, tg, hitl };
+    const ctx = { runId: `kern-${randomUUID()}`, chatId, db, llm, tg, hitl, deadline: Date.now() + runMs };
     const loop = await runLoop({
       llm, model: model.id, system, tools: buildTools(def, start, deps), userText: String(task ?? ''), ctx, history,
       effort: def.model.effort, workflow: def.workflow, maxIterations: def.maxIterations, maxTokens: def.model.maxTokens,

@@ -40,3 +40,13 @@ test('Agent career_advisor: Einstellungen, Werkzeuge, Beschreibungen und Karten-
     assert.equal(gate ? gate.inputs.approval_tier : undefined, approval ? approval.parameters.workflowInputs.value.approval_tier : undefined, node.name);
   }
 });
+
+test('erzeugte Abläufe: keine leeren Einträge in Kopfzeilen, Such-Parametern und Knöpfen', () => {
+  for (const [name, graph] of Object.entries(careerAdvisor.workflows)) {
+    for (const [nodeName, node] of Object.entries(graph.nodes)) {
+      const where = `${name}#${nodeName}`;
+      if (node.type === 'http') for (const [key] of [...node.headers, ...node.query]) assert.ok(key, where);
+      if (node.type === 'tgSend') for (const b of node.buttons.flat()) assert.ok(b.text && b.data, where);
+    }
+  }
+});

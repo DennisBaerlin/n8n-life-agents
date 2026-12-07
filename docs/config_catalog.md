@@ -191,7 +191,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `kern_packages` | `none` | text | Pakete, deren Berater im neuen eigenen Dienst (kern) statt in n8n läuft; none = keines (im Test). | agent.sub_dispatch_agent / Runtime switch |
+| `kern_packages` | `none` | text | Pakete, deren Berater im eigenen Dienst (kern) statt in n8n läuft; none = keines. | agent.sub_dispatch_agent / Runtime switch |
 
 ### core / schedule
 

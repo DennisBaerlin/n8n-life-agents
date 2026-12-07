@@ -2,7 +2,7 @@
 // Antworten der KI-Attrappe (tests/mock_llm/scenarios*.json) und derselben Wertung wie der gratis n8n-Lauf
 // (scripts/dev/mock_route_test.ps1): das erwartete Werkzeug wird gerufen, seine Eingaben passen; ohne erwartetes Werkzeug
 // läuft kein tool_*. Jede Karte wird wie dort abgelehnt, geschrieben wird also nichts.
-// Fälle ohne Szenario brauchen das echte Modell und laufen nur im bezahlten Lauf (README, Abschnitt Bezahlte Fälle).
+// Fälle ohne Szenario brauchen das echte Modell und laufen hier nicht.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -57,7 +57,7 @@ after(async () => {
   if (env) await env.stop();
 });
 
-test('es gibt prüfbare Fälle, und kein Fall wird still ausgelassen', () => {
+test('es gibt mindestens 6 prüfbare Fälle', () => {
   assert.ok(runnable.length >= 6, `nur ${runnable.length} Fälle prüfbar`);
 });
 

@@ -7,6 +7,7 @@
 // Empfänger kommen nie aus dem Renderer: Owner = ownerChatId der Installation, Mitglied = aufgelöster Absender.
 // Bei uns anders als das n8n-Gate: nur die Text-Fassung der Karte (das Bild malt weiter nur n8n), der Knopf
 // "Als Text zeigen" entfällt damit; "Anpassen" (e) gilt wie im Gate als nicht bestätigt mit Ausgang adjust.
+import { randomUUID } from 'node:crypto';
 import { composeMessages } from './gen/hitl_compose.gen.mjs';
 
 const WAIT_MIN = 10;      // Wartegrenze je Karte, zugleich Ablauf ihrer Zeile (wie $WAIT_MIN im Gate)
@@ -77,7 +78,10 @@ export function makeHitl({ db, tg, ownerChatId, wakeBase = 'kern://in-process', 
     // Mitglied nur über die Registry (fail-closed: ein DB-Fehler hier bricht den Lauf ab, kein Write).
     const sender = numeric ? (await db.one('SELECT agent.fn_resolve_sender($1::bigint) AS s', [String(chatId)])).s : { found: false };
     const member = numeric && sender.found === true && sender.role !== 'owner';
-    const base = { runId, originChat: chatId };
+    // Je Aufruf des Gates eine eigene Kennung, wie in n8n jede Gate-Ausführung ihre eigene execution_id hat: die Tabelle der
+    // Karten ist je (execution_id, stage) eindeutig, und Sperre und Notiz einer Karte dürfen die nächste nicht treffen.
+    const gateId = `${runId}-${randomUUID().slice(0, 8)}`;
+    const base = { runId: gateId, originChat: chatId };
     let result;
     if (!member) {
       const r = await cardWait({ ...base, stage: 'owner', recipient: ownerChatId, card: cards.owner });
@@ -103,16 +107,16 @@ export function makeHitl({ db, tg, ownerChatId, wakeBase = 'kern://in-process', 
       return { approved: false, reason: 'owner_only' };   // owner_only und jede unbekannte Stufe: fail-closed, keine Karte
     }
     await soft(one("SELECT CASE WHEN ($1::jsonb)->>'approved' = 'true' THEN agent.fn_set_hitl_pending_approved($1::jsonb) ELSE agent.fn_set_hitl_pending_declined($1::jsonb) END AS r",
-      { execution_id: runId, approved: String(result.approved), summary }));
+      { execution_id: gateId, approved: String(result.approved), summary }));
     let note = null;
     if (!result.approved) {
-      const taken = await soft(one("SELECT agent.fn_take_hitl_note($1::jsonb)->>'note' AS note", { execution_id: runId, approved: 'false' }));
+      const taken = await soft(one("SELECT agent.fn_take_hitl_note($1::jsonb)->>'note' AS note", { execution_id: gateId, approved: 'false' }));
       note = taken ? taken.note : null;
     }
     return { ...result, note, card_kind: summary.card_kind };
   }
 
-  // Tipp direkt am Kern (Tests und C4, wenn der Kern Telegram selbst abholt). In C0 läuft der Tipp über n8n:
+  // Tipp direkt am Kern (Tests). Im Betrieb läuft der Tipp über n8n:
   // Route hitl -> agent.fn_tap_hitl_card -> core.sub_hitl_tap ruft die resume_url der Karte = wake().
   async function onTap({ data, chatId, chatType }) {
     const r = (await one('SELECT agent.fn_tap_hitl_card($1::jsonb) AS r', { data, chat_id: String(chatId), chat_type: chatType })).r;

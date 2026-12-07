@@ -2,24 +2,39 @@
 // Manuell statt SDK-Werkzeug-Läufer: jedes Schreib-Werkzeug wartet auf eine Bestätigungs-Karte.
 // Der Kern setzt selbst, was heute der Vorschalt-Dienst (provisioning/llm_gateway) nachträgt: Cache-Haltepunkte
 // am letzten Werkzeug und am Ende des System-Prompts, ein Werkzeug je Antwort.
+import http from 'node:http';
+import https from 'node:https';
 
 export class LlmError extends Error {
   constructor(status) { super('llm_http_' + status); this.status = status; }
 }
 
-export function makeLlm({ baseUrl, apiKey, fetchImpl = fetch }) {
+// POST ohne Zeitgrenze: das eingebaute fetch bricht nach 300 s ohne Antwort-Kopf ab, eine lange Antwort ohne Streaming
+// (hohe Denkstufe) braucht länger. Die Grenze setzt der Aufrufer (Naht in n8n, 30 Minuten).
+function post(url, headers, body) {
+  const target = new URL(url);
+  const lib = target.protocol === 'https:' ? https : http;
+  return new Promise((resolve, reject) => {
+    const req = lib.request(target, { method: 'POST', headers: { ...headers, 'content-length': Buffer.byteLength(body) } }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, text: Buffer.concat(chunks).toString('utf8') }));
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+export function makeLlm({ baseUrl, apiKey }) {
   return {
     // workflow = Kennung für die Kostenmessung des Vorschalt-Dienstes (Kopfzeile x-lifeagents-workflow, geht nie an Anthropic).
     async messages(body, workflow) {
-      const res = await fetchImpl(baseUrl + '/v1/messages', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01',
-          ...(workflow ? { 'x-lifeagents-workflow': workflow } : {}) },
-        body: JSON.stringify(body),
-      });
+      const res = await post(baseUrl + '/v1/messages', { 'content-type': 'application/json', 'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01', ...(workflow ? { 'x-lifeagents-workflow': workflow } : {}) }, JSON.stringify(body));
       // Nur der Status: Fehlertexte können Eingabe-Stücke zitieren und gehören in kein Protokoll.
-      if (!res.ok) throw new LlmError(res.status);
-      return res.json();
+      if (res.status < 200 || res.status >= 300) throw new LlmError(res.status);
+      return JSON.parse(res.text);
     },
   };
 }
@@ -41,7 +56,7 @@ export function checkInput(schema, input) {
 
 // Eine Schleife bis zur Textantwort. tools: [{name, description, input_schema, run(input, ctx)}].
 // history = frühere Runden als [{role, content}] (Gedächtnis); effort schaltet adaptives Denken mit dieser Tiefe ein.
-// Rückgabe {text, steps}; steps = das Lauf-Protokoll dieser Schleife (Werkzeug, Eingabe, Ergebnis).
+// Rückgabe {text, steps}, bei erschöpften Runden {text:'', steps, exhausted:true}; steps = das Lauf-Protokoll dieser Schleife (Werkzeug, Eingabe, Ergebnis).
 // Ein Werkzeug-Fehler geht als is_error ans Modell; nur ein Anbieter-Fehler bricht die Schleife ab.
 export async function runLoop({ llm, model, system, tools, userText, ctx, history = [], effort, workflow, maxIterations = 6, maxTokens = 2048 }) {
   const toolDefs = tools.map((t, i) => ({

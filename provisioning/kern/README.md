@@ -1,4 +1,4 @@
-# provisioning/kern – Laufzeit ohne n8n (Etappe C0: Paket career)
+# provisioning/kern – Laufzeit ohne n8n (Paket career)
 
 Eigener Dienst (Node 24, einziges Fremd-Paket ist der PostgreSQL-Treiber), der den Agenten eines Pakets ohne n8n ausführt. Der n8n-Verteiler `agent.sub_dispatch_agent` gibt einen Lauf an den Kern, wenn `runtime.kern_packages` in `core.config` das Paket nennt; der Rückweg ist, es aus der Liste zu nehmen. Router, Telegram-Eingang, Zeitpläne und alle anderen Pakete bleiben in n8n.
 
@@ -20,11 +20,13 @@ Eigener Dienst (Node 24, einziges Fremd-Paket ist der PostgreSQL-Treiber), der d
 - Karte nur als Text-Fassung; das Bild malt weiter nur das n8n-Gate.
 - Das Gedächtnis hält Frage und Antwort als Text, keine Werkzeug-Runden.
 - Excel-Dateien liest der Kern nicht (`src/tools/index.mjs`); der Berater ruft das Datei-Werkzeug nie mit `accept=table`.
+- Nach 25 Minuten Laufzeit startet kein Werkzeug mehr (die Naht wartet 30 Minuten auf die Antwort).
+- Der Eingang hat keine Anmeldung: wie Vorschalt-Dienst und Bild-Maler vertraut der Kern allem, was im Verbund auf 127.0.0.1 ruft.
 - Eine wartende Karte lebt im Arbeitsspeicher des Kerns. Startet der Kern während des Wartens neu, läuft die Karte ab und nichts wird geschrieben.
 
 ## Naht in n8n und Rückweg
 
-`agent.sub_dispatch_agent` liest die Liste in einem eigenen Knoten (`Runtime switch`); scheitert das Lesen, bleibt der Lauf bei n8n. Nimmt der Kern die Verbindung nicht an, läuft der Agent in n8n. Jede andere Störung endet als `kern_failed` ohne zweiten Lauf, damit eine bestätigte Karte nie doppelt schreibt. Umschalten: `lifeagents config set runtime kern_packages career`, zurück: `lifeagents config reset runtime kern_packages`. In die Liste gehören nur Pakete aus `$KernPackages` (`scripts/dev/build_kern.ps1`).
+`agent.sub_dispatch_agent` liest die Liste in einem eigenen Knoten (`Runtime switch`); scheitert das Lesen, bleibt der Lauf bei n8n. Nimmt der Kern die Verbindung nicht an oder hat er den Agenten nicht geladen (`unknown_agent`), läuft der Agent in n8n. Jede andere Störung endet ohne zweiten Lauf (`kern_failed`), damit eine bestätigte Karte nie doppelt schreibt. Umschalten: `lifeagents config set runtime kern_packages career`, zurück: `lifeagents config reset runtime kern_packages`. In die Liste gehören nur Pakete aus `$KernPackages` (`scripts/dev/build_kern.ps1`).
 
 Noch nicht verdrahtet: Der Dienst steht in keinem Compose-Verbund. Bis dahin bleibt der Wert überall `none`.
 

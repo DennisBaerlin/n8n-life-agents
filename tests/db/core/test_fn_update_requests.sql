@@ -144,6 +144,8 @@ BEGIN
   v_txt := r->>'text'; v_kb := r->>'keyboard';
   IF position('core.update.fail.unchanged' IN v_txt) = 0 OR position('core.update.reason.net' IN v_txt) = 0 THEN RAISE EXCEPTION 'FAIL [8b Klasse]: %', v_txt; END IF;
   IF position('upd:retry:v0.15.0' IN v_kb) = 0 OR position('https://example.org/hilfe#' IN v_kb) = 0 THEN RAISE EXCEPTION 'FAIL [8b Knoepfe]: %', v_kb; END IF;
+  -- der Verweis auf den Anleitungs-Knopf steht nur unter Schritten, die das "Wie" brauchen (Wiederholen allein nicht)
+  IF position('core.update.todo.help_hint' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [8b kein Verweis]: %', v_txt; END IF;
   -- 8c Sicherheitswarnung -> kein Wiederholen, dafuer [Problem melden] ohne Freitext
   DELETE FROM core.update_requests;
   INSERT INTO core.update_requests (tag, claimed_at, from_version, finished_at, outcome, stage, reason_code, changed, detail)
@@ -166,6 +168,10 @@ BEGIN
      OR position('core.update.stage.workflows' IN v_txt) = 0 THEN RAISE EXCEPTION 'FAIL [8d Klasse]: %', v_txt; END IF;
   IF position('upd:retry:v0.15.0' IN v_kb) = 0 THEN RAISE EXCEPTION 'FAIL [8d retry-Knopf]: %', v_kb; END IF;
   IF position('github.com/owner/repo' IN v_kb) > 0 THEN RAISE EXCEPTION 'FAIL [8d Problem melden nur bei security]: %', v_kb; END IF;
+  IF (length(v_txt) - length(replace(v_txt, 'core.update.todo.help_hint', ''))) <> length('core.update.todo.help_hint')
+     THEN RAISE EXCEPTION 'FAIL [8d genau ein Verweis]: %', v_txt; END IF;
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true))->>'text';
+  IF position('core.update.todo.help_hint' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [8d ohne Knopf kein Verweis]: %', v_txt; END IF;
   -- 8e gleicher Fall, Bot aus -> keine Callback-Knoepfe, Terminal-Schritte
   r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false,
          'help_url', 'https://example.org/hilfe', 'repo_slug', 'owner/repo'));

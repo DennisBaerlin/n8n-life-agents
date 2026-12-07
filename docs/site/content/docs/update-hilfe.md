@@ -57,7 +57,7 @@ Die neue Version läuft, aber ein Teil davon (zum Beispiel ein Paket wie Finanze
 
 Das Update hat schon angefangen, das System umzubauen, und ist dann in einem Schritt abgebrochen (zum Beispiel, weil n8n nach dem Update nicht wieder gestartet ist). Die Nachricht nennt den Schritt. Dein System läuft, aber vielleicht nicht vollständig.
 
-1. **Erneut versuchen** tippen. Das Update setzt an der Abbruchstelle fort und nutzt dieselbe Sicherung.
+1. **Erneut versuchen** tippen. Das Update macht dort weiter, wo es stehen geblieben ist, und nutzt dieselbe Sicherung.
 2. Klappt das nicht, kannst du zur vorherigen Version zurück, siehe [Zurück zur vorherigen Version](#rollback).
 
 ## Unterbrochen {#interrupted}
@@ -74,7 +74,7 @@ Antwortet er auch dann nicht, hilft `lifeagents doctor` (siehe [So gibst du eine
 
 Das Update ist abgebrochen, und der Bot selbst läuft gerade nicht richtig. Die Nachricht kommt trotzdem an, weil der Server sie direkt an Telegram schickt. Knöpfe im Chat würden aber niemanden erreichen. Deshalb nur im Terminal (siehe [So gibst du einen Befehl ein](#befehle)):
 
-1. `lifeagents update` ausführen. Das setzt das Update an der Abbruchstelle fort.
+1. `lifeagents update` ausführen. Das setzt das Update dort fort, wo es stehen geblieben ist.
 2. Klappt das nicht: [Zurück zur vorherigen Version](#rollback).
 
 ## Der Bot meldet: Hintergrund steht {#hintergrund-steht}

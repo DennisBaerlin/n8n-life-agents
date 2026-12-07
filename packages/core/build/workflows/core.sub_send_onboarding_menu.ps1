@@ -52,13 +52,13 @@ function Build-CoreSubSendOnboardingMenu {
     # empfohlener Schritt hinter den Abschnitten seines Pakets, kein Abschnitt (zaehlt nicht im Fortschritt, nicht im
     # "alles eingerichtet"-Latch). Zustand/Rechte/Daten-Reife runtime aus core.fn_advisor_plan_status (Read-Spalte plans).
     $PLANS = @($AdvisorPlanStepList | ForEach-Object { [ordered]@{ domain = $_.Domain; package = $_.Package } })
-    $planSuffixes = @('btn_none', 'btn_draft', 'btn_draft_part', 'btn_gaps', 'btn_enter', 'btn_enter_one', 'btn_complete', 'btn_later', 'btn_owner', 'line_none', 'line_draft', 'line_draft_part', 'line_enter', 'line_enter_one',
+    $planSuffixes = @('btn_none', 'btn_draft', 'btn_draft_part', 'btn_gaps', 'btn_enter', 'btn_enter_one', 'btn_complete', 'btn_later', 'btn_owner', 'line_owner', 'line_none','line_draft', 'line_draft_part', 'line_enter', 'line_enter_one',
                       'line_gaps', 'line_complete', 'line_not_ready', 'line_later', 'intro', 'not_ready')
     $planKeys = @($AdvisorPlanStepList | ForEach-Object { $pk = $_.Package; $planSuffixes | ForEach-Object { "$pk.plan_step.$_" } }) +
                 @($AdvisorPlanStepList | ForEach-Object { $_.ReadyKeys })
     $menuKeys = @(
         'core.onboarding.menu.owner_note', 'core.onboarding.menu.not_installed', 'core.onboarding.menu.progress',
-        'core.onboarding.menu.install_hint', 'core.onboarding.menu.owner_area', 'core.onboarding.menu.wait_household_area',
+        'core.onboarding.menu.owner_area','core.onboarding.menu.wait_household_area',
         'core.onboarding.menu.next', 'core.onboarding.menu.tap_section', 'core.onboarding.menu.area_done',
         'core.onboarding.menu.title', 'core.onboarding.menu.next_in_area', 'core.onboarding.menu.tap_next',
         'core.onboarding.menu.wait_household', 'core.onboarding.menu.all_done', 'core.onboarding.menu.footer_not_installed',
@@ -133,7 +133,7 @@ const EMOJI = {
 };
 const POINT = String.fromCodePoint(0x1F449);
 // Install-UX-Phase 4: Knoepfe sind build-time (alle Pakete), aber nur aktive Pakete sind nutzbar. Liefert die fn
-// active_packages, bekommen Sektionen nicht aktiver Pakete den Zusatz 'nicht installiert' (Tipp -> freundliche
+// active_packages, bekommen Sektionen nicht aktiver Pakete den Zusatz 'noch nicht dabei' (Tipp -> freundliche
 // Antwort ueber agent.sub_dispatch_agent). Lesefehler (kein active_packages) -> KEIN Zusatz (fail-open wie bisher).
 const active = (ov.ok === true && Array.isArray(ov.active_packages)) ? ov.active_packages : null;
 const usable = (pkg) => pkg === 'core' || active === null || active.includes(pkg);
@@ -238,13 +238,16 @@ if (area) {
   const inst = usable(area);
   lines.push(group(a) + (inst ? ' - ' + tx('core.onboarding.menu.progress', { done: p.done, total: p.total }) : NOT_INST), '');
   for (const s of SECTIONS.filter(x => x.package === area)) { lines.push((EMOJI[statusOf(s)] || EMOJI.unknown) + ' ' + label(s)); }
-  // Plan-Zeile des Bereichs (nur wer den Plan pflegen darf; ein Mitglied sieht den Haushalts-Plan nicht)
-  const areaPlans = PLANS.filter(P => P.package === area).map(planInfo).filter(i => i && i.writable);
+  // Plan-Zeile des Bereichs: Wer den Plan pflegen darf, sieht den Stand. Alle anderen sehen nur, wer ihn pflegt (der Grund zum
+  // Knopf "gesperrt" darunter), nie den Haushalts-Plan selbst.
+  const infos = PLANS.filter(P => P.package === area).map(planInfo).filter(i => i);
+  const areaPlans = infos.filter(i => i.writable);
   for (const i of areaPlans) { lines.push(CLIP + ' ' + planLine(i)); }
+  for (const i of infos.filter(i => !i.writable)) { lines.push(CLIP + ' ' + PT(i.P, 'line_owner')); }
   lines.push('');
   const n = mark;
   const ap = areaPlans.map(i => planOpen(i.P)).find(i => i) || null;   // Bereichsansicht: auch ein Plan mit offenen Eintraegen ist dort der naechste Schritt
-  if (!inst) { lines.push(tx('core.onboarding.menu.install_hint')); }
+  if (!inst) { lines.push(tx('core.onboarding.menu.footer_not_installed')); }
   else if (!mine(area)) { lines.push(tx('core.onboarding.menu.owner_area')); }
   else if (waitOwner) { lines.push(tx('core.onboarding.menu.wait_household_area')); }
   else if (n) { lines.push(POINT + ' ' + tx('core.onboarding.menu.next', { label: label(n) }), tx('core.onboarding.menu.tap_section')); }
@@ -290,7 +293,7 @@ if (area) {
     lines.push(tx('core.onboarding.menu.all_done'));
   }
   // Install-UX-Phase 6: ausblenden geht nicht (n8n-Tastatur ist build-time, Issue #19955) -> wenigstens sagen,
-  // wie ein 'nicht installiert'-Bereich dazukommt.
+  // wie ein 'noch nicht dabei'-Bereich dazukommt.
   if (missing > 0) {
     lines.push('');
     lines.push(tx('core.onboarding.menu.footer_not_installed'));
@@ -346,7 +349,7 @@ return { json: { text: lines.join(NL), btn, abtn, next_text, next_cb, pbtn, pcb,
 
     # --- Send-Nodes (New-TelegramInlineKeyboardSendNode -Rows, ein Knopf je Reihe) ---
     # Text = Ausdruck auf $json.text (der Helfer escapt ihn). Knopf-Text = Ausdruck auf die von 'Build menu'
-    # berechnete Beschriftung (Marker naechster Schritt, Fortschritt, Zusatz 'nicht installiert'); Ersatz = der
+    # berechnete Beschriftung (Marker naechster Schritt, Fortschritt, Zusatz 'noch nicht dabei'); Ersatz = der
     # Katalog-Key (kein fest deutscher Text). callback_data build-time, nur der Weiter-Knopf ist ein Ausdruck (Ziel =
     # naechster offener Abschnitt). '_area' ist reserviert: ein Paketname beginnt nie mit '_'.
     $chatExpr = "={{ `$('Start').item.json.chat_id }}"
@@ -377,7 +380,7 @@ return { json: { text: lines.join(NL), btn, abtn, next_text, next_cb, pbtn, pcb,
 
     $sticky = Build-Sticky 'Doc: Überblick' @(-860, -360) -Header 'Ablauf' `
         'core.sub_send_onboarding_menu — Onboarding-Menü in zwei Ebenen (deterministisch, KEIN LLM)' `
-        'Start (chat_id, area; optional done_area + done_mode aus core.sub_onboarding_progress = Kopfzeile <Bereich> eingerichtet / übersprungen / alles eingerichtet vor der Übersicht, Roter Faden) -> Read onboarding status (core.fn_onboarding_overview(chat_id) + Menütexte als t-Map in der Sprache des Betrachters, core_ro, fail-open) -> Build menu (Code: Status je Abschnitt U+2705 erledigt / U+23ED übersprungen / U+25FB offen, gekeyt auf <package>:<key>; nächster Schritt = erster offener, nutzbarer Abschnitt in Menü-Reihenfolge, markiert mit U+1F449) -> Which menu? (Switch auf area) -> Send overview (area leer: Weiter-Knopf auf den nächsten Abschnitt + Haushalt + ein Knopf je Bereich mit Fortschritt, callback onboarding:_area:<package>) bzw. Send area <package> (nur dessen Abschnitte, callback onboarding:<package>:<key>, plus Zur Übersicht). TEXTE aus dem Textkatalog (Phase B): Abschnitte <pkg>.onboarding.<key> (Haushalt core.onboarding.household), Bereichsnamen <pkg>.package.name, Menüsätze core.onboarding.menu.*; Sprache = die des Betrachters (Person -> Owner -> en). REIHENFOLGE build-time: Haushalt zuerst, dann $OnboardingPackageOrder (Get-OnboardingPackageOrder, lib/agent_routing.ps1: wer per consumes Daten eines anderen Onboarding-Pakets liest, kommt danach; Gleichstand haushaltsweit vor persönlich, dann Name). Aufrufer: /onboarding-Command (area leer), der Orchestrator-Callback onboarding:_area:<package> und core.sub_onboarding_progress (nach einem geschlossenen Bereich, DB-Latch: genau einmal je Übergang) -> nur deterministische Eintrittspunkte, kein Knopf-Spam. Abschnitts-Tap -> Orchestrator-Switch auf das <package>-Glied: core -> agent.guide, Paket -> sein Onboarding-Agent. per_user-Pakete (career) zeigen den Status der TAPPENDEN Person (DEFINER-fn löst sie aus chat_id auf, nie LLM). Knopf-STRUKTUR build-time (n8n-Inline-Keyboard = statische fixedCollection -> ein Send je Ansicht); Knopf-TEXT Ausdruck auf $json.btn/abtn/next_text/back_text -> nicht aktive Pakete (fn active_packages) tragen den Zusatz nicht installiert, eine Fusszeile nennt den Server-Befehl (ausblenden geht nicht, Issue #19955). MITGLIEDER: viewer_role != owner -> nur persönliche Bereiche (per_user je Sektion aus der fn) zählen als offen (Weiter/Als Nächstes/Zähler), Haushalts-Bereiche tragen (richtet der Owner ein); ihre Taps laufen über core.fn_handle_onboarding_cb (Registry, member_permeable) und geben dort einen Toast. PLAN-SCHRITT (2026-10-28): je Berater-Domäne mit advisors.<domain>.plan_step ($AdvisorPlanStepList) ein empfohlener Schritt hinter den Abschnitten ihres Pakets, KEIN Abschnitt (zählt nicht im Fortschritt und nicht im alles-eingerichtet-Latch). Zustand, Rechte und Daten-Reife aus der Read-Spalte plans (core.fn_advisor_plan_status, eigenes DEFINER-Fenster unter core_ro): verfügbar, sobald kein sperrender Abschnitt (sections.json gates_advisor, fehlt = sperrt) des Pakets offen ist; Bereichsansicht = Zeile U+1F4CB + Knopf (pbtn/pcb), Übersicht = Info-Zeile unter dem Bereich. Weiter zeigt auf den Plan, wenn die Fertig-Karte genau dieses Pakets kommt (done_area) oder core.fn_get_next_step einen Plan nennt (eine Regel mit dem Gruß-Knopf, nie complete oder enter); der Text sagt dann freiwillig-aber-hilfreich (<pkg>.plan_step.intro). Reif -> callback plan:<domain> (Orchestrator Plan route? -> advisor_agent); Zeile und Knopf zeigen den Stand (Entwurf: Teil k von m; enter = veröffentlicht, aber noch n Einträge offen, Einzahl *_enter_one); Mindestdaten fehlen (readiness_fn) -> Hinweis <pkg>.plan_step.not_ready mit den fehlenden Punkten (<pkg>.plan_ready.<key>) und Knopf Zuerst: <Abschnitt> = onboarding:<pkg>:<abschnitt> (Erfass-Agent). Nicht pflegbar (Mitglied am Haushalts-Plan) -> keine Zeile, Knopf mit Hinweis (Tipp = Toast des Handlers). NÄCHSTER SCHRITT: der Weiter-Knopf der Übersicht (ohne Fertig-Karte eines Pakets) kommt aus core.fn_get_next_step (dieselbe Regel und Reihenfolge wie der Gruß-Knopf im Orchestrator, Get-NextStepOrder; callback mit Suffix :next = Tipp-Prüfung core.fn_check_next_step_tap), die Fertig-Karte nennt die Beispielfrage (core.fn_get_next_step_example); Abschnitte mit for_roles zählen für Mitglieder nur bei passender Rolle.' 380 1040
+        'Start (chat_id, area; optional done_area + done_mode aus core.sub_onboarding_progress = Kopfzeile <Bereich> eingerichtet / übersprungen / alles eingerichtet vor der Übersicht, Roter Faden) -> Read onboarding status (core.fn_onboarding_overview(chat_id) + Menütexte als t-Map in der Sprache des Betrachters, core_ro, fail-open) -> Build menu (Code: Status je Abschnitt U+2705 erledigt / U+23ED übersprungen / U+25FB offen, gekeyt auf <package>:<key>; nächster Schritt = erster offener, nutzbarer Abschnitt in Menü-Reihenfolge, markiert mit U+1F449) -> Which menu? (Switch auf area) -> Send overview (area leer: Weiter-Knopf auf den nächsten Abschnitt + Haushalt + ein Knopf je Bereich mit Fortschritt, callback onboarding:_area:<package>) bzw. Send area <package> (nur dessen Abschnitte, callback onboarding:<package>:<key>, plus Zur Übersicht). TEXTE aus dem Textkatalog (Phase B): Abschnitte <pkg>.onboarding.<key> (Haushalt core.onboarding.household), Bereichsnamen <pkg>.package.name, Menüsätze core.onboarding.menu.*; Sprache = die des Betrachters (Person -> Owner -> en). REIHENFOLGE build-time: Haushalt zuerst, dann $OnboardingPackageOrder (Get-OnboardingPackageOrder, lib/agent_routing.ps1: wer per consumes Daten eines anderen Onboarding-Pakets liest, kommt danach; Gleichstand haushaltsweit vor persönlich, dann Name). Aufrufer: /onboarding-Command (area leer), der Orchestrator-Callback onboarding:_area:<package> und core.sub_onboarding_progress (nach einem geschlossenen Bereich, DB-Latch: genau einmal je Übergang) -> nur deterministische Eintrittspunkte, kein Knopf-Spam. Abschnitts-Tap -> Orchestrator-Switch auf das <package>-Glied: core -> agent.guide, Paket -> sein Onboarding-Agent. per_user-Pakete (career) zeigen den Status der TAPPENDEN Person (DEFINER-fn löst sie aus chat_id auf, nie LLM). Knopf-STRUKTUR build-time (n8n-Inline-Keyboard = statische fixedCollection -> ein Send je Ansicht); Knopf-TEXT Ausdruck auf $json.btn/abtn/next_text/back_text -> nicht aktive Pakete (fn active_packages) tragen den Zusatz noch nicht dabei, eine Fußzeile verweist auf die Doku-Seite zum Dazunehmen (ausblenden geht nicht, Issue #19955). MITGLIEDER: viewer_role != owner -> nur persönliche Bereiche (per_user je Sektion aus der fn) zählen als offen (Weiter/Als Nächstes/Zähler), Haushalts-Bereiche tragen (richtet der Owner ein); ihre Taps laufen über core.fn_handle_onboarding_cb (Registry, member_permeable) und geben dort einen Toast. PLAN-SCHRITT (2026-10-28): je Berater-Domäne mit advisors.<domain>.plan_step ($AdvisorPlanStepList) ein empfohlener Schritt hinter den Abschnitten ihres Pakets, KEIN Abschnitt (zählt nicht im Fortschritt und nicht im alles-eingerichtet-Latch). Zustand, Rechte und Daten-Reife aus der Read-Spalte plans (core.fn_advisor_plan_status, eigenes DEFINER-Fenster unter core_ro): verfügbar, sobald kein sperrender Abschnitt (sections.json gates_advisor, fehlt = sperrt) des Pakets offen ist; Bereichsansicht = Zeile U+1F4CB + Knopf (pbtn/pcb), Übersicht = Info-Zeile unter dem Bereich. Weiter zeigt auf den Plan, wenn die Fertig-Karte genau dieses Pakets kommt (done_area) oder core.fn_get_next_step einen Plan nennt (eine Regel mit dem Gruß-Knopf, nie complete oder enter); der Text sagt dann freiwillig-aber-hilfreich (<pkg>.plan_step.intro). Reif -> callback plan:<domain> (Orchestrator Plan route? -> advisor_agent); Zeile und Knopf zeigen den Stand (Entwurf: Teil k von m; enter = veröffentlicht, aber noch n Einträge offen, Einzahl *_enter_one); Mindestdaten fehlen (readiness_fn) -> Hinweis <pkg>.plan_step.not_ready mit den fehlenden Punkten (<pkg>.plan_ready.<key>) und Knopf Zuerst: <Abschnitt> = onboarding:<pkg>:<abschnitt> (Erfass-Agent). Nicht pflegbar (Mitglied am Haushalts-Plan) -> keine Zeile, Knopf mit Hinweis (Tipp = Toast des Handlers). NÄCHSTER SCHRITT: der Weiter-Knopf der Übersicht (ohne Fertig-Karte eines Pakets) kommt aus core.fn_get_next_step (dieselbe Regel und Reihenfolge wie der Gruß-Knopf im Orchestrator, Get-NextStepOrder; callback mit Suffix :next = Tipp-Prüfung core.fn_check_next_step_tap), die Fertig-Karte nennt die Beispielfrage (core.fn_get_next_step_example); Abschnitte mit for_roles zählen für Mitglieder nur bei passender Rolle.' 380 1040
 
     $nodes = @($start, $read, $build, $switch) + $sendNodes + @($sticky)
     $conns = [ordered]@{

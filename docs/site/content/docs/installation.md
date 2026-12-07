@@ -190,7 +190,7 @@ Nimmt Anthropic den KI-Schlüssel nicht mehr an (zum Beispiel, weil du ihn gelö
 2. Gib im Textfenster `lifeagents reconfigure core` ein (so geht das: [So gibst du einen Befehl ein](#befehle)).
 3. Wähle mit den Pfeiltasten **Angaben ändern …** und drücke **Enter**. Wähle dann **Anthropic-API-Schlüssel** und füge den neuen Schlüssel ein.
 4. Wähle **Fertig — speichern und anwenden**. Dein Assistent richtet sich neu ein, das dauert einige Minuten.
-5. Tippe im Chat in der Nachricht, mit der dein Assistent die Pause gemeldet hat, auf **Jetzt nachschauen**. Dein Assistent prüft sofort, ob er wieder antworten kann.
+5. Tippe im Chat in der Nachricht, mit der dein Assistent die Pause gemeldet hat, auf **Anleitung zum Schlüssel** und unter der Anleitung auf **Erledigt – KI prüfen**. Dein Assistent prüft sofort, ob er wieder antworten kann.
 
 Den alten Schlüssel kannst du bei Anthropic danach löschen.
 

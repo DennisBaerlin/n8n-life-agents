@@ -7,7 +7,7 @@
 --   (core.update.todo.*) + ggf. technische Details/Protokoll-Pfad.
 --   Klassen (aus outcome, reason_code, changed, bot_up):
 --     done | already_current | superseded | held | partial
---     done_not_ready = installiert, aber der Bot antwortet nicht (kein Wiederholen-Knopf; der Hilfe-Knopf zeigt den Weg)
+--     done_not_ready = installiert, aber der Bot antwortet nicht (kein Wiederholen-Knopf; der Anleitungs-Knopf zeigt den Weg)
 --     unchanged  = failed, changed=false (Netz, Limit, Platz, Sperre, ...): System unveraendert; master_image/pg_major
 --                  immer (Abbruch vor jedem Tausch), ohne Wiederholen und ohne "spaeter" (todo.no_retry)
 --     security   = failed mit signature/checksum: nicht installiert, nie wiederholen, melden
@@ -20,7 +20,7 @@
 --     (private Meldung, Issues sind aus; ohne vorausgefuellten Text, also nie detail/Log im Link).
 --   phase progress_plan: alle Texte der Fortschritts-Nachricht samt Balken, fertig gerendert. Der Runner liest sie einmal vor
 --   dem Update, denn danach ist die DB zeitweise weg. Prozent = Beginn des Schritts, fest geschaetzt; der Helfer rechnet nichts.
---   Kanal: Der Chat nennt nie einen Befehl, seine Schritte (core.update.todo.*) verweisen auf den Knopf „Hilfe zum Update“
+--   Kanal: Der Chat nennt nie einen Befehl, ein Satz unter den Schritten (core.update.todo.help_hint) verweist auf den Knopf „Anleitung zum Update“
 --   (die Seite beschreibt je Klasse den Befehl). `terminal: true` (lifeagents doctor, ein Terminal) nimmt stattdessen die
 --   Befehls-Fassungen core.update.cmd.* mit den Befehlen: cli/cli_tty liefert der Runner (rt_master_cli_hint:
 --   `docker exec -i|-it <projekt>-master lifeagents`; -it fuer Befehle mit Rueckfrage). Nur dieses Muster gilt, sonst der
@@ -223,7 +223,7 @@ BEGIN
                                    WHEN 'core.update.todo.doctor'          THEN 'core.update.cmd.doctor'
                                    ELSE t.k END
                           FROM unnest(v_todo) WITH ORDINALITY AS t(k, o) ORDER BY t.o);
-        -- fertig, aber der Bot antwortet nicht: der Kopf verweist auf den Hilfe-Knopf, im Terminal fehlt der Knopf
+        -- fertig, aber der Bot antwortet nicht: der Kopf verweist auf den Anleitungs-Knopf, im Terminal fehlt der Knopf
         IF v_class = 'done_not_ready' THEN v_todo := ARRAY['core.update.cmd.doctor']; END IF;
     END IF;
 
@@ -232,6 +232,12 @@ BEGIN
         v_text := v_text || E'\n\n' || core.fn_ui_text('core.update.todo.heading', v_lang) || E'\n'
                   || (SELECT string_agg(o || '. ' || core.fn_ui_text(k, v_lang, v_params), E'\n' ORDER BY o)
                         FROM unnest(v_todo) WITH ORDINALITY AS t(k, o));
+    END IF;
+    -- Ein Verweis auf den Knopf je Nachricht statt je Schritt; nur, wenn ein Schritt das "Wie" braucht und der Knopf da ist
+    -- (im Terminal heissen die Schritte core.update.cmd.* und treffen die Liste nicht).
+    IF v_help IS NOT NULL AND v_todo && ARRAY['core.update.todo.later', 'core.update.todo.held', 'core.update.todo.doctor',
+                                              'core.update.todo.terminal_update', 'core.update.todo.rollback'] THEN
+        v_text := v_text || E'\n' || core.fn_ui_text('core.update.todo.help_hint', v_lang);
     END IF;
     IF v_class NOT IN ('done', 'done_not_ready', 'already_current', 'superseded') THEN
         IF v_r.detail IS NOT NULL THEN

@@ -149,4 +149,4 @@ foreach ($f in @(Get-ChildItem $wfDir -File -Filter '*.yml' -ErrorAction Silentl
 }
 
 if ($fails) { Write-Host "ci_download_lint: $fails Fehler." -ForegroundColor Red } else { Write-Host 'ci_download_lint: ok' -ForegroundColor Green }
-exit $fails
+exit ([Math]::Min($fails, 255))

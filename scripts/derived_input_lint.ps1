@@ -88,4 +88,4 @@ foreach ($a in $allow) {
     }
 }
 if ($fails -eq 0) { Write-Host "derived_input_lint: OK ($checked Modell-Felder in Schreib-Werkzeugen geprüft, $($allow.Count) begründete Ausnahme(n))" }
-exit $fails
+exit ([Math]::Min($fails, 255))

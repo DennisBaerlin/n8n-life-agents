@@ -544,7 +544,7 @@ $sqlSelf = @(
 $sqlGot = (@(Get-SqlFileFindings $sqlSelf) -join ' # ')
 $sqlWant = "Call the bank # Bitte prüfen, `nzweite Zeile # nicht erlaubt # Ein langer Text für alle # Monats-Check (Kontoauszug) # Ask the notary"
 if ($sqlGot -cne $sqlWant) { Fail "Selbst-Assert (sql-Datei): erwartet [$sqlWant], gefunden [$sqlGot] -- Erkennung defekt" }
-if ($fails -gt 0) { Write-Host "ui_literal_lint: $fails Fehler (Selbst-Asserts)" -ForegroundColor Red; exit $fails }
+if ($fails -gt 0) { Write-Host "ui_literal_lint: $fails Fehler (Selbst-Asserts)" -ForegroundColor Red; exit ([Math]::Min($fails, 255)) }
 
 if ($SqlFile) {
     $hits = 0
@@ -635,7 +635,7 @@ if ($Baseline) {
 
 # --- Allowlist laden + Abgleich ---------------------------------------------------------------------------------
 $alPath = Join-Path $RepoRoot 'scripts\build\ui_literal_allowlist.json'
-if (-not (Test-Path $alPath)) { Fail "Allowlist fehlt: $alPath (mit -Baseline erzeugen + Begruendungen eintragen)"; Write-Host "ui_literal_lint: $fails Fehler" -ForegroundColor Red; exit $fails }
+if (-not (Test-Path $alPath)) { Fail "Allowlist fehlt: $alPath (mit -Baseline erzeugen + Begruendungen eintragen)"; Write-Host "ui_literal_lint: $fails Fehler" -ForegroundColor Red; exit ([Math]::Min($fails, 255)) }
 $al = [System.IO.File]::ReadAllText($alPath, $u8) | ConvertFrom-Json
 $allow = @{}
 foreach ($e in $al.allow) {
@@ -667,4 +667,4 @@ foreach ($key in ($allow.Keys | Sort-Object)) {
 if ($Verbose) { foreach ($k in ($found.Keys | Sort-Object)) { Write-Host "  $k = $($found[$k])" -ForegroundColor DarkGray } }
 if ($fails -eq 0) { Write-Host "ui_literal_lint: OK ($($found.Count) allowlistete Stelle(n) aus $wfCount Workflows + $sqlCount R__- + $($baseFiles.Count) Init-/V__-Dateien, kein neuer deutscher Text)" -ForegroundColor Green }
 else { Write-Host "ui_literal_lint: $fails Fehler" -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

@@ -92,4 +92,4 @@ foreach ($c in @($ctx | Where-Object { $_ })) {
 }
 
 if ($fails -eq 0) { Write-Host 'owner_fact_lint: OK' -ForegroundColor Green }
-exit $fails
+exit ([Math]::Min($fails, 255))

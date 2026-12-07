@@ -544,7 +544,7 @@ if (@(Get-EnvAnchors 'KEY=CLAUDE.md "x"').Count -ne 0)                        { 
 if ($selfTestFails -gt 0) {
     Fail 'doc_lint.ps1' "Check-8-Selbst-Assert fehlgeschlagen ($selfTestFails) -- Anker-Extraktion/-Matching defekt, Scan abgebrochen."
     Write-Host ""; Write-Host "doc_lint: $fails Drift-Befund(e)." -ForegroundColor Red
-    exit $fails
+    exit ([Math]::Min($fails, 255))
 }
 
 # Korpus fuer 8/8b: Doku-Korpus + OSS-Doku + docs/ (ohne generierte Kataloge)
@@ -750,4 +750,4 @@ catch { Fail 'Check 11b' $_.Exception.Message }
 Write-Host ""
 if ($fails -eq 0) { Write-Host "doc_lint: alles konsistent (0 Fails)." -ForegroundColor Green }
 else              { Write-Host "doc_lint: $fails Drift-Befund(e) -- Doku gegen den Datei-Bestand abgleichen." -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

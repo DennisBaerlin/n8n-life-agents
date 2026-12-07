@@ -303,4 +303,4 @@ try {
 } finally { Pop-Location }
 
 if ($fails -eq 0) { Write-Host 'privacy_lint: OK' -ForegroundColor Green }
-exit $fails
+exit ([Math]::Min($fails, 255))

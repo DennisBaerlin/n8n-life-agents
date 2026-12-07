@@ -123,4 +123,4 @@ foreach ($p in $onlyPr) { Fail "$wfDesktop push: '$p' steht nur unter pull_reque
 
 if ($fails -eq 0) { Write-Host "desktop_paths_lint: OK ($($inputs.Count) Eingabe(n), $($lists['push'].Count) Muster je Ausloeser)" -ForegroundColor Green }
 else { Write-Host "desktop_paths_lint: $fails Fehler" -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

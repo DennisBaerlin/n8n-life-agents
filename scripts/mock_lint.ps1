@@ -374,4 +374,4 @@ Write-Host ("-" * 64)
 $color =if ($failed -eq 0) { 'Green' } else { 'Red' }
 Write-Host "$failed Mock-Szenario-Check(s) fehlgeschlagen." -ForegroundColor $color
 Write-Host ""
-exit $failed
+exit ([Math]::Min($failed, 255))

@@ -109,7 +109,8 @@ if (!ui || !r) return { json: { pic: null } };
 
     # Malen vor dem Senden; jeder Fehlschlag (Dienst fehlt, Zeitlimit, missing_glyph, Einstellung fehlt) -> png null -> Text.
     # Budget wie list_picture.js: das erste Bild darf das ganze cards.paint_budget_ms nutzen (Kaltstart), jedes weitere 8,5 s.
-    $paintJs = @'
+    $sequenceJs = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'packages/core/build/cards/picture_sequence.js'), [System.Text.UTF8Encoding]::new($false))
+    $paintJs = $sequenceJs + @'
 const R = $('Read cards config').first().json;
 const ready = !R.error && !!R.theme && Number(R.budget_ms) > 0;
 const helpers = this.helpers;
@@ -128,6 +129,8 @@ for (let i = 0; i < items.length; i++) {
       if (res.statusCode === 200) png = Buffer.from(res.body).toString('base64');
     } catch (e) { png = null; }
   }
+  // je Kredit ein Bild: keine Marke „Bild i von n“ (sonst Text)
+  if (png && checkPictureSequence([{ template: 'progress', data: j.pic }], [j.caption || ''])) png = null;
   out.push({ json: { png, caption: j.caption || '', btn_text: j.btn_text || '' }, pairedItem: { item: i } });
 }
 return out;

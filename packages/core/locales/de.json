@@ -583,6 +583,7 @@
   "core.hitl.out_member_sent.fallback": "📨 Dein Wunsch ging an die Person, die den Haushalt eingerichtet hat. Es ändert sich erst etwas, wenn sie zustimmt.",
   "core.hitl.caption_request": "{name} fragt dich um Erlaubnis: {action} {line}",
   "core.hitl.caption_info": "{name} hat das selbst bestätigt: {action} Du musst nichts tun.",
+  "core.hitl.caption_part": "Die Karte geht im nächsten Bild weiter.",
   "core.hitl.member_requests": "Antrag von {name}",
   "core.hitl.member_confirmed": "{name} hat bestätigt:",
   "core.hitl.part": "Teil {n}/{total}",

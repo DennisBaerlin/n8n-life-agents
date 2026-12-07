@@ -19,7 +19,8 @@ function Build-CoreSubHitlSend {
          "core.fn_config_require('core', 'cards', 'confirm_budget_ms') AS budget_ms, core.fn_config_require('core', 'cards', 'max_images') AS max_images;") ([ordered]@{}) -ContinueOnError
 
     $listPictureJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\cards\list_picture.js'), [System.Text.UTF8Encoding]::new($false))
-    $paintJs = $listPictureJs + @'
+    $sequenceJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\cards\picture_sequence.js'), [System.Text.UTF8Encoding]::new($false))
+    $paintJs = $listPictureJs + $sequenceJs + @'
 
 // Ausgang {form:'text'} = Text-Fassung senden; {form:'picture', photos}. Alle Bilder eines Kandidaten sind gemalt, bevor eines rausgeht.
 const C = $('Read card').first().json.c;
@@ -42,12 +43,18 @@ const paint = async (spec) => {
     return { ok: false, reason };
   } catch (e) { return { ok: false, reason: 'unreachable' }; }
 };
-const pick = await pickPictures(C.picture.filter((c) => c.length <= Number(R.max_images)), paint);
+const cands = C.picture.filter((c) => c.length <= Number(R.max_images));
+const pick = await pickPictures(cands, paint);
 if (!pick.images) return [{ json: { form: 'text', why: pick.text, ms: Date.now() - t0 } }];
-// Knoepfe und die eine Zeile nur am letzten Bild; davor traegt jedes Bild seinen Zaehler schon im Fuss.
+// Knoepfe und die Zeile der Karte nur am letzten Bild; davor traegt jedes Bild die Marke im Kopf und die Zeile
+// core.hitl.caption_part (spec.caption aus object_picture.js).
+const specs = cands[pick.candidate];
 const rows = (C.buttons || []).map((r) => r.map((b) => ({ text: String(b.text), data: 'hitl:' + C.token + ':' + b.choice })));
 const last = pick.images.length - 1;
-return [{ json: { form: 'picture', ms: Date.now() - t0, photos: pick.images.map((img, i) => ({ png: img.png, text: i === last ? String(C.caption || '') : '', buttons: i === last ? rows : null, last: i === last })) } }];
+const texts = specs.map((s, i) => (i === last ? String(C.caption || '') : String(s.caption || '')));
+const bad = checkPictureSequence(specs, texts);
+if (bad) return [{ json: { form: 'text', why: bad, ms: Date.now() - t0 } }];
+return [{ json: { form: 'picture', ms: Date.now() - t0, photos: pick.images.map((img, i) => ({ png: img.png, text: texts[i], buttons: i === last ? rows : null, last: i === last })) } }];
 '@
     $paint = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForAllItems'; jsCode = $paintJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
                          position = @(-440, -160); id = (New-Id); name = 'Paint card' }
@@ -101,7 +108,7 @@ return parts.map((text, i) => ({ json: { text, buttons: btn, shape: i < parts.le
     $sticky = Build-Sticky 'Überblick' @(-1340, -620) -Header 'Ablauf' 'Bestätigungs-Karte malen und senden' `
         ('Mal- und Sende-Teil der Bestätigungs-Karten (New-HitlCardWait). Aufrufer sind nur das Gate (agent.tool_human_approval) und core.sub_hitl_tap (Knopf Als Text zeigen), ein Wächter in workflow_lint prüft das. ' +
          'EINGANG: nur token und mode. Read card liest Empfänger, Text-Fassung, Knöpfe, Bildzeile und Bilddaten aus agent.hitl_cards (agent.fn_get_hitl_card_message); die Weck-Adresse ist nicht dabei. Geschlossene oder unbekannte Karte: Fehler, es geht nichts raus. ' +
-         'BILD: Paint card malt alle Bilder, bevor eines gesendet wird (Stufen aus object_picture.js, zusammen höchstens cards.confirm_budget_ms). Knöpfe nur am letzten Bild. Kein Bild möglich, Dienst aus, zu langsam oder cards.confirm_picture nicht true: Text-Fassung, nie beides. ' +
+         'BILD: Paint card malt alle Bilder, bevor eines gesendet wird (Stufen aus object_picture.js, zusammen höchstens cards.confirm_budget_ms). Knöpfe nur am letzten Bild; mehrere Bilder tragen im Kopf die Marke Bild i von n, jedes vor dem letzten darunter die Zeile core.hitl.caption_part. Vor dem Senden prüft checkPictureSequence (picture_sequence.js) Marken und Zeilen, sonst Text-Fassung. Kein Bild möglich, Dienst aus, zu langsam oder cards.confirm_picture nicht true: Text-Fassung, nie beides. ' +
          'FOTO GESCHEITERT: Gesendet ist ein Foto nur, wenn das Relay ok:true meldet (Photo sent?). Jede andere Antwort (5xx, 504, keine Antwort) bekommt nach 1,5 s einen zweiten Versuch, ein sicheres Nein (4xx) nicht; scheitert er, kommt die Text-Fassung mit Knöpfen. Waren schon frühere Bilder einer Folge da, stehen sie ohne Knöpfe darüber. Kam das Foto trotz Fehlermeldung an, steht die Karte doppelt da; ein Tipp auf eine von beiden gilt. ' +
          'Entscheidet, wartet und schließt nichts. Scheitert auch die Text-Fassung oder ein anderer Schritt, bricht der Lauf ab (kein onError): Das Gate endet dann ohne Write, der Fehler-Workflow meldet es.') 380 760
 

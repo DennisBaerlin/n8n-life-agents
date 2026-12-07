@@ -29,7 +29,7 @@ DECLARE
         'core.hitl.out_adjust_create', 'core.hitl.out_adjust_change', 'core.hitl.out_adjust_book',
         'core.hitl.out_decline_create', 'core.hitl.out_decline_change', 'core.hitl.out_decline_book', 'core.hitl.out_decline_delete', 'core.hitl.out_decline_end',
         'core.hitl.caption_create', 'core.hitl.caption_change', 'core.hitl.caption_book', 'core.hitl.caption_delete', 'core.hitl.caption_end',
-        'core.hitl.caption_request', 'core.hitl.caption_info', 'core.hitl.caption_member', 'core.hitl.out_member_sent', 'core.hitl.member_requests', 'core.hitl.member_confirmed', 'core.hitl.part',
+        'core.hitl.caption_request', 'core.hitl.caption_info', 'core.hitl.caption_member', 'core.hitl.out_member_sent', 'core.hitl.member_requests', 'core.hitl.member_confirmed', 'core.hitl.part', 'core.hitl.caption_part',
         'core.list.stamp', 'core.list.picture_of',
         'core.fmt.empty', 'core.fmt.default_suffix', 'core.fmt.yes', 'core.fmt.no', 'core.fmt.removed'];
     -- Die Summary-Keys sammelt agent.fn_ui_texts_for aus dem Dokument (robust: jede Form-Abweichung -> nur

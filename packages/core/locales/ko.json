@@ -583,6 +583,7 @@
   "core.hitl.out_member_sent.fallback": "📨 요청을 가구를 설정한 분께 보냈어요. 그분이 동의해야 바뀌어요.",
   "core.hitl.caption_request": "{name} 님이 허락을 요청했어요: {action} {line}",
   "core.hitl.caption_info": "{name} 님이 직접 확인했어요: {action} 하실 일은 없어요.",
+  "core.hitl.caption_part": "카드는 다음 이미지에서 이어져요.",
   "core.hitl.member_requests": "{name} 님의 요청",
   "core.hitl.member_confirmed": "{name} 님이 확인했습니다:",
   "core.hitl.part": "{n}/{total}부",

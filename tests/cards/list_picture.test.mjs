@@ -54,14 +54,23 @@ test('Sparziel-Balken und Marke werden durchgereicht', () => {
   assert.deepEqual(b.flag, { text: T['finance.list.flag.premium_missing'] || 'finance.list.flag.premium_missing', tone: 'warn' });
 });
 
-test('10 in 2 Gruppen -> je Gruppe ein Bild (6 + 4), Bild i von n im Kopf; eine Gruppe ueber 7 in gleiche Teile', () => {
+test('10 in 2 Gruppen -> je Gruppe ein Bild (6 + 4), Marke Bild i von n im Kopf; eine Gruppe ueber 7 in gleiche Teile', () => {
   const r = listPicture(res([group('a', 'finance.list.group.goals', rows(6, 'A')), group('b', 'finance.list.group.goals', rows(4, 'B'))], { count: 10 }), U, { maxImages: 4 });
   assert.deepEqual(r.candidates.map(sizes), [[6, 4], [3, 3, 4]]);
   const r14 = listPicture(res([group('a', 'finance.list.group.goals', rows(10, 'A')), group('b', 'finance.list.group.goals', rows(4, 'B'))]), U, { maxImages: 4 });
   assert.deepEqual(r14.candidates.map(sizes), [[5, 5, 4]]);
   assert.equal(r.candidates[0][0].data.title, T['finance.list.group.goals']);
-  assert.match(r.candidates[0][0].data.subline, /^14 Daueraufträge · Bild 1 von 2$/);   // Zaehl-Satz aus der Karte, nicht gezaehlt
-  assert.match(r.candidates[0][1].data.subline, /Bild 2 von 2$/);
+  assert.equal(r.candidates[0][0].data.subline, '14 Daueraufträge');   // Zaehl-Satz aus der Karte, nicht gezaehlt; der Zaehler steht in der Marke
+  assert.deepEqual(r.candidates[0].map((s) => s.data.part), ['Bild 1 von 2', 'Bild 2 von 2']);
+  // geteilte Gruppe neben einer zweiten: Teil zaehlt die Gruppe (Unterzeile), Bild die Folge (Marke)
+  assert.deepEqual(r14.candidates[0].map((s) => s.data.subline), ['14 Daueraufträge · Teil 1 von 2', '14 Daueraufträge · Teil 2 von 2', '14 Daueraufträge']);
+  assert.deepEqual(r14.candidates[0].map((s) => s.data.part), ['Bild 1 von 3', 'Bild 2 von 3', 'Bild 3 von 3']);
+});
+
+test('ein Bild traegt keine Marke', () => {
+  const r = listPicture(res([group('a', null, rows(5, 'A'))]), U, { maxImages: 4 });
+  assert.equal(r.candidates[0].length, 1);
+  assert.equal(r.candidates[0][0].data.part || '', '');
 });
 
 test('14 ohne Gruppen -> zwei Teile zu 7, Kopf traegt die Summe der Karte und nennt alle 14 zusammen', () => {
@@ -70,7 +79,9 @@ test('14 ohne Gruppen -> zwei Teile zu 7, Kopf traegt die Summe der Karte und ne
   assert.deepEqual(sizes(r.candidates[0]), [7, 7]);
   assert.equal(r.candidates[0][0].data.headline_note, 'alle 14 zusammen');
   assert.equal(r.candidates[0][0].data.title, '14 Daueraufträge');
-  assert.match(r.candidates[0][1].data.subline, /Teil 2 von 2 · Bild 2 von 2$/);
+  // eine einzige Gruppe auf zwei Bildern: Teil und Bild waeren dieselbe Zahl, darum nur die Marke
+  assert.deepEqual(r.candidates[0].map((s) => s.data.subline), ['', '']);
+  assert.deepEqual(r.candidates[0].map((s) => s.data.part), ['Bild 1 von 2', 'Bild 2 von 2']);
 });
 
 test('Teil einer Gruppe nennt den Zeitraum; Kinder-Bild sagt, dass es nicht zaehlt', () => {

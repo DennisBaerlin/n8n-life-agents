@@ -16,10 +16,24 @@ export function frame(T, lang, ...children) {
   return { type: 'div', props: { lang, style: { display: 'flex', flexDirection: 'column', width: W, backgroundColor: T.bg, color: T.ink, fontFamily: 'Pretendard', fontSize: 15, lineHeight: 1.35 }, children: clean(children) } };
 }
 
-// Kopf-Band: kleine Zeile (Zaehl-Satz), grosse Zahl mit Notiz daneben, optional eine Zeile darunter (Teil-Angabe).
+// Marke „Bild i von n“ einer Karte auf mehreren Bildern (docs/reference/ui.md *Bild-Karten*): dunkle Pille (ink-Flaeche,
+// Schrift bg) rechts in der ersten Kopf-Zeile, damit ein Folge-Bild nicht wie die alte Karte noch einmal wirkt.
+export function partTag(T, text) {
+  return h('div', { flexShrink: 0, alignItems: 'center', borderRadius: 999, padding: '3px 11px', marginLeft: 10, backgroundColor: T.ink },
+    txt(text, { fontSize: 13.5, fontWeight: 600, color: T.bg, whiteSpace: 'nowrap' }));
+}
+
+// Erste Kopf-Zeile: ohne part nur der Text, sonst Text links (schrumpft) und Marke rechts
+export function topLine(T, line, style, part) {
+  if (!part) return line ? txt(line, style) : null;
+  return h('div', { justifyContent: 'space-between', alignItems: 'center' },
+    txt(line || '', Object.assign({}, style, { flexShrink: 1, minWidth: 0 })), partTag(T, part));
+}
+
+// Kopf-Band: kleine Zeile (Zaehl-Satz, mit Marke part), grosse Zahl mit Notiz daneben, optional eine Zeile darunter (Teil-Angabe).
 export function head(T, d) {
   return h('div', { flexDirection: 'column', padding: '18px 20px 16px 20px', backgroundColor: T['bg-soft'], borderBottom: '1px solid ' + T.hairline },
-    txt(d.title, { fontSize: 13, color: T.gray, fontWeight: 600 }),
+    topLine(T, d.title, { fontSize: 13, color: T.gray, fontWeight: 600 }, d.part),
     d.headline ? h('div', { alignItems: 'baseline', marginTop: 4 },
       // die Zahl bricht nie um, eine lange Notiz daneben schon
       txt(d.headline, { fontSize: 30, fontWeight: 600, letterSpacing: -0.5, flexShrink: 0, whiteSpace: 'nowrap' }),
@@ -82,7 +96,7 @@ export function band(T, g, first) {
     g.sum ? txt(g.sum, { fontSize: 12, color: T.gray }) : null);
 }
 
-// Fuss: Hinweis links („und 3 weitere“, „Bild 1 von 2“), rechts Projekt-Zeichen und Stand-Datum (altes Bild im Verlauf erkennbar)
+// Fuss: Hinweis links („und 3 weitere“), rechts Projekt-Zeichen und Stand-Datum (altes Bild im Verlauf erkennbar)
 export function foot(T, d) {
   const mark = { type: 'svg', props: { width: 13, height: 13, viewBox: '0 0 26 26',
     children: MARK.map((p) => ({ type: 'path', props: Object.assign({}, p, { fill: T[p.fill] || p.fill, stroke: T[p.stroke] || p.stroke }) })) } };

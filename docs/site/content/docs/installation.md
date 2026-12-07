@@ -64,6 +64,8 @@ lifeagents package install
 
 Es öffnet sich eine Auswahl-Liste (Leertaste markiert, Enter startet). Danach läuft es wie bei der Erstinstallation: **erst alle Fragen** der gewählten Pakete — zum Beispiel die Zugänge für die Job-Suche oder dein Bundesland für Fristen im Nachlass-Bereich, jeweils mit Erklärung —, dann die **Übersicht vor dem Installieren** (prüfen, einzeln ändern oder abbrechen), dann eine Zeile je Paket (✓ fertig / ✗ Problem) und zum Schluss eine Zusammenfassung. Dein Bot kennt die neue Funktion sofort; `/help` und das Telegram-Befehlsmenü passen sich automatisch an. Ein Paket lässt sich später vorübergehend ausschalten (`lifeagents package deactivate`) oder wieder entfernen (`lifeagents package uninstall`).
 
+**Ausgeschaltet oder nicht fertig eingerichtet?** Eine ausgeschaltete Funktion schaltest du mit `lifeagents package activate` wieder ein. Ist eine Funktion nicht fertig eingerichtet, holst du das mit `lifeagents package install` nach. Beide Befehle zeigen dir eine Auswahl-Liste.
+
 **Updates behalten deine Auswahl:** `lifeagents update` aktualisiert genau das Grundsystem und die Pakete, die du installiert hast — ein entferntes Paket kommt nicht zurück, ein ausgeschaltetes bleibt aus, und Einstellungen, die du selbst geändert hast, bleiben erhalten.
 
 **Updates im Chat:** Du musst nicht selbst nach neuen Versionen schauen. Der Bot prüft alle zwei Stunden, ob es eine neue Version gibt, und meldet sich nur zwischen 10 und 20 Uhr (dein Erinnerungs-Fenster). Gibt es eine neue Version, bekommst du (nur der Owner) einmal eine Karte in deiner Sprache mit den wichtigsten Änderungen, einem Link zur vollen Liste und dem Knopf **Jetzt aktualisieren**. Tippst du darauf, startet das Update spätestens eine Minute später: Der Bot sagt Bescheid, dass er ein paar Minuten nicht erreichbar ist, sichert deine Daten, spielt die neue Version ein und meldet sich danach mit dem Ergebnis. Ohne Tippen passiert nichts, es wird nie von selbst aktualisiert. Installiert wird immer nur die neueste Version und nie eine ältere als deine. Klappt etwas nicht, erklärt die Nachricht, was passiert ist, ob dein System noch läuft und was du tun kannst (mehr dazu unter [Wenn ein Update fehlschlägt](update-hilfe.html)). Abschalten: `lifeagents config set feature update_check false`.
@@ -186,10 +188,19 @@ Nimmt Anthropic den KI-Schlüssel nicht mehr an (zum Beispiel, weil du ihn gelö
 
 1. Lege bei Anthropic einen neuen Schlüssel an (öffne `platform.claude.com/settings/keys`, melde dich an und tippe auf **Create Key**, das heißt „Schlüssel erstellen“) und kopiere ihn gleich. Anthropic zeigt den Schlüssel nur einmal an.
 2. Gib im Textfenster `lifeagents reconfigure core` ein (so geht das: [So gibst du einen Befehl ein](#befehle)).
-3. Drücke bei jeder Frage **Enter** (dann bleibt der bisherige Wert), bis die Frage nach dem KI-Schlüssel von Anthropic kommt, und füge dort den neuen Schlüssel ein.
-4. Tippe im Chat in der Nachricht, mit der dein Assistent die Pause gemeldet hat, auf **Jetzt nachschauen**. Dein Assistent prüft sofort, ob er wieder antworten kann.
+3. Wähle mit den Pfeiltasten **Angaben ändern …** und drücke **Enter**. Wähle dann **Anthropic-API-Schlüssel** und füge den neuen Schlüssel ein.
+4. Wähle **Fertig — speichern und anwenden**. Dein Assistent richtet sich neu ein, das dauert einige Minuten.
+5. Tippe im Chat in der Nachricht, mit der dein Assistent die Pause gemeldet hat, auf **Jetzt nachschauen**. Dein Assistent prüft sofort, ob er wieder antworten kann.
 
 Den alten Schlüssel kannst du bei Anthropic danach löschen.
+
+## Sprachnachrichten einrichten {#sprachnachrichten}
+
+Damit dein Assistent Sprachnachrichten versteht, braucht er einen Google-Schlüssel im bezahlten Tarif (siehe [Bevor du startest](#bevor-du-startest)). So trägst du ihn nach:
+
+1. Gib im Textfenster `lifeagents reconfigure core` ein (so geht das: [So gibst du einen Befehl ein](#befehle)).
+2. Wähle mit den Pfeiltasten **Angaben ändern …** und drücke **Enter**. Wähle dann **Google-API-Schlüssel** und füge den Schlüssel ein.
+3. Wähle **Fertig — speichern und anwenden**. Nach einigen Minuten kannst du wieder eine Sprachnachricht schicken.
 
 ## Etwas stimmt nicht?
 

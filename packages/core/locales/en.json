@@ -851,7 +851,7 @@
   "core.orch.toast_action_unavailable": "Action not available",
   "core.orch.voice_unavailable": "Voice messages are not working right now – please send me your message as text.",
   "core.orch.voice_empty": "I could not make out anything in your voice message – please record it again or write to me.",
-  "core.orch.voice_owner_note": "A voice message could not be transcribed (reason: {reason}). Without a Google key this is expected. How to set up voice messages is described here: {docs_url}/installation.html#befehle (this notice comes at most once a day).",
+  "core.orch.voice_owner_note": "A voice message could not be transcribed (reason: {reason}). Without a Google key this is expected. How to set up voice messages is described here: {docs_url}/installation.html#sprachnachrichten (this notice comes at most once a day).",
   "core.orch.reason_unknown": "unknown",
   "core.orch.agent_unavailable": "The assistant is not reachable right now. Please try again later or type /help.",
   "core.orch.card_open": "A request from me is still waiting. Please decide there with one of the buttons first, wait for my reply, then send me your message again. Without a tap it expires on its own after a few minutes.",

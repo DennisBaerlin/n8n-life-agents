@@ -31,7 +31,7 @@ Das Update ist abgebrochen, **bevor** es etwas am System geändert hat. Dein Sys
 | Die Datenbank war nicht erreichbar | `lifeagents doctor` zeigt, was mit der Datenbank los ist. |
 | Die Sicherung ist fehlgeschlagen | Meist fehlt Speicherplatz unter `/var/backups/lifeagents/`. Ohne Sicherung wird bewusst nicht aktualisiert. |
 
-Nach zwei vergeblichen Wiederholungen bietet der Bot keinen Knopf mehr an. Versuche es dann später im Terminal mit `lifeagents update`.
+Nach zwei vergeblichen Wiederholungen bietet der Bot keinen Knopf mehr an. Versuche es dann später im Terminal mit `lifeagents update` (siehe [So gibst du einen Befehl ein](#befehle)).
 
 ## Sicherheitswarnung: nicht installiert {#security}
 
@@ -43,7 +43,7 @@ Das Update wurde **nicht** installiert, weil die heruntergeladene Datei keine g�
 
 Die neue Version braucht eine Angabe, die noch fehlt, zum Beispiel einen neuen Pflicht-Schlüssel. Nichts wurde geändert, dein System läuft weiter. So geht es weiter:
 
-1. Auf dem Server `lifeagents reconfigure` ausführen und die fehlende Angabe eintragen. Die Nachricht sagt, welche es ist.
+1. Gib `lifeagents reconfigure core` ein (siehe [So gibst du einen Befehl ein](#befehle)). Wähle **Angaben ändern …**, dann in der Liste die fehlende Angabe, trag sie ein und wähle **Fertig — speichern und anwenden**. Die Nachricht sagt, welche Angabe fehlt.
 2. Danach auf der Update-Karte im Chat noch einmal **Jetzt aktualisieren** tippen.
 
 ## Teilweise eingespielt {#partial}
@@ -51,7 +51,7 @@ Die neue Version braucht eine Angabe, die noch fehlt, zum Beispiel einen neuen P
 Die neue Version läuft, aber ein Teil davon (zum Beispiel ein Paket wie Finanzen) ließ sich nicht einrichten. Dieser Teil funktioniert eventuell nicht.
 
 1. **Erneut versuchen** tippen. Ein zweiter Lauf setzt dort an, wo es gehakt hat, und behebt kurze Netz- oder Zeitprobleme meistens.
-2. Hilft das nicht: `lifeagents doctor` zeigt, was noch nicht stimmt.
+2. Hilft das nicht: `lifeagents doctor` zeigt, was noch nicht stimmt (siehe [So gibst du einen Befehl ein](#befehle)).
 
 ## Mittendrin abgebrochen {#midway}
 
@@ -72,7 +72,7 @@ Antwortet er auch dann nicht, hilft `lifeagents doctor` (siehe [So gibst du eine
 
 ## Der Bot läuft nicht mehr {#bot-down}
 
-Das Update ist abgebrochen, und der Bot selbst läuft gerade nicht richtig. Die Nachricht kommt trotzdem an, weil der Server sie direkt an Telegram schickt. Knöpfe im Chat würden aber niemanden erreichen. Deshalb nur im Terminal:
+Das Update ist abgebrochen, und der Bot selbst läuft gerade nicht richtig. Die Nachricht kommt trotzdem an, weil der Server sie direkt an Telegram schickt. Knöpfe im Chat würden aber niemanden erreichen. Deshalb nur im Terminal (siehe [So gibst du einen Befehl ein](#befehle)):
 
 1. `lifeagents update` ausführen. Das setzt das Update an der Abbruchstelle fort.
 2. Klappt das nicht: [Zurück zur vorherigen Version](#rollback).
@@ -100,6 +100,8 @@ Gezählt wird nur die Zeit, in der der Bot selbst zugeschaut hat. Gemeldet wird 
 **Eine Grenze:** Ist der Rechner aus, oder stehen n8n oder PostgreSQL still, kann der Bot nichts melden. Sobald er wieder da ist, sagt er einmal, wie lange er weg war; Nachrichten an ihn aus dieser Zeit sind vielleicht nicht angekommen, schick Wichtiges noch einmal.
 
 ## Zurück zur vorherigen Version {#rollback}
+
+Gib diesen Befehl ein (siehe [So gibst du einen Befehl ein](#befehle)):
 
 ```bash
 lifeagents rollback

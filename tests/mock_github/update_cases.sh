@@ -126,7 +126,9 @@ tg_clear() { : > "$TGLOG"; }
 urldec() { local s="${1//+/ }"; printf '%b' "${s//%/\\x}"; }
 tg_n() { jq -r 'select(.method == "sendMessage") | .method' "$TGLOG" 2>/dev/null | wc -l; }
 tg_all() { jq -r 'select(.method == "sendMessage") | .body' "$TGLOG" 2>/dev/null | while IFS= read -r b; do urldec "$b"; printf '\n'; done; }
-tg_has() { tg_all | grep -qF -- "$1"; }
+# Inhalt prueft grep aus einem Here-String, nie am Ende einer Pipe: grep -q endet beim ersten Treffer, ein noch schreibender
+# Vorgaenger stirbt an SIGPIPE, und mit pipefail zaehlt der Treffer als „nicht gefunden“ (unter Last einige Prozent).
+tg_has() { grep -qF -- "$1" <<<"$(tg_all)"; }
 show() { printf '%s' "$1" | tr '\r\n' '  ' | cut -c1-300; }
 # Lebenszeichen (core.heartbeats): hb_reset leert sie; hb <signal> -> 'status|busy_s|frisch' (busy_s = Sekunden bis busy_until).
 hb_reset() { sql "DELETE FROM core.heartbeats; DELETE FROM core.heartbeat_observer;" >/dev/null; }
@@ -202,9 +204,17 @@ else fail run_held "outcome=$o sends=$(tg_n) $(show "$(tg_all)")"; fi
 installed v9.9.8; reset_db; scenario fail; tg_clear; id="$(request v9.9.10)"; cli --run-requested
 o="$(outcome "$id")"
 if [ "$o" = 'failed|workflows||true' ] || [ "$o" = 'failed|workflows|unknown|true' ]; then
-  if tg_has 'upd:retry:v9.9.10' && tg_has 'Version vor dem Update zurückkehren' && tg_has 'update-hilfe.html#midway' && ! tg_has 'lifeagents rollback' && ! tg_has 'security/advisories' && tg_has 'Workflow-Import fehlgeschlagen' \
-     && ! jq -r 'select(.method=="sendMessage") | .body' "$TGLOG" | grep -o 'reply_markup=[^&]*' | grep -q 'Workflow-Import'; then
-    pass run_failed_midway; else fail run_failed_midway "$(show "$(tg_all)")"; fi
+  # Jede verletzte Bedingung einzeln nennen: show kuerzt die Meldung vor den Schritten ab.
+  bad=''
+  for t in 'upd:retry:v9.9.10' 'Version vor dem Update zurückkehren' 'update-hilfe.html#midway' 'Workflow-Import fehlgeschlagen'; do
+    tg_has "$t" || bad="$bad fehlt[$t]"
+  done
+  for t in 'lifeagents rollback' 'security/advisories'; do
+    if tg_has "$t"; then bad="$bad unerwartet[$t]"; fi
+  done
+  kb="$(jq -r 'select(.method=="sendMessage") | .body' "$TGLOG" | grep -o 'reply_markup=[^&]*')"
+  case "$kb" in *Workflow-Import*) bad="$bad Detail-im-Knopf" ;; esac
+  if [ -z "$bad" ]; then pass run_failed_midway; else fail run_failed_midway "$bad $(show "$(tg_all)")"; fi
 else fail run_failed_midway "outcome=$o $(show "$OUT")"; fi
 # 9b [Erneut versuchen] -> Auftrag kind=retry, diesmal ok
 scenario ok; tg_clear; id2="$(request v9.9.10 retry)"; cli --run-requested
@@ -267,7 +277,7 @@ flock /run/lifeagents-update.lock sh -c "touch '$LKMARK'; sleep 5" & LOCKER=$!
 for _ in $(seq 1 100); do [ -e "$LKMARK" ] && break; sleep 0.1; done
 EXTRA_ENV="UPDATE_CHECK_LOCK_WAIT_S=1"; cli --check; EXTRA_ENV=
 wait "$LOCKER" 2>/dev/null; rm -f "$LKMARK"
-if [ "$(tg_n)" = 0 ] && printf '%s' "$OUT" | grep -q 'ausgelassen'; then pass check_skips_long_lock; else fail check_skips_long_lock "sends=$(tg_n) $(show "$OUT")"; fi
+if [ "$(tg_n)" = 0 ] && grep -q 'ausgelassen' <<<"$OUT"; then pass check_skips_long_lock; else fail check_skips_long_lock "sends=$(tg_n) $(show "$OUT")"; fi
 latch_clear
 
 # 11 Runner starb mittendrin (uebernommen, nie abgeschlossen) -> interrupted + Meldung
@@ -279,7 +289,7 @@ if [ "${o%%|*}" = interrupted ] && [ "$(tg_n)" = 1 ]; then pass run_interrupted;
 
 # 12 Downgrade-Sperre (Terminal) + bewusster Rueckschritt
 installed v9.9.10; scenario ok; cli --version v9.9.9
-if [ "$RC" != 0 ] && printf '%s' "$OUT" | grep -q 'älter als die installierte'; then pass downgrade_refused; else fail downgrade_refused "rc=$RC $(show "$OUT")"; fi
+if [ "$RC" != 0 ] && grep -q 'älter als die installierte' <<<"$OUT"; then pass downgrade_refused; else fail downgrade_refused "rc=$RC $(show "$OUT")"; fi
 cli --version v9.9.9 --allow-downgrade
 if [ "$RC" = 0 ] && [ "$(cat "$VER")" = v9.9.9 ]; then pass downgrade_allowed; else fail downgrade_allowed "rc=$RC ver=$(cat "$VER") $(show "$OUT")"; fi
 
@@ -415,7 +425,7 @@ tg_clear; cli --run-requested; n2="$(tg_n)"
 sql "UPDATE core.update_requests SET finished_at = now() - interval '16 minutes' WHERE id = $id" >/dev/null
 tg_clear; cli --run-requested; n3="$(tg_n)"; all="$(tg_all)"; ed="$(tg_edits)"
 if [ "${o%%|*}" = succeeded ] && [ "$n1" = 1 ] && [ "$rs" = due ] && [ "$n2" = 0 ] && [ "$n3" = 1 ] \
-   && printf '%s' "$all" | grep -q 'update-hilfe.html#done-not-ready' && ! printf '%s' "$all" | grep -q 'lifeagents doctor' && ! printf '%s' "$ed" | grep -q '100 %'; then pass bot_not_ready_waits
+   && grep -q 'update-hilfe.html#done-not-ready' <<<"$all" && ! grep -q 'lifeagents doctor' <<<"$all" && ! grep -q '100 %' <<<"$ed"; then pass bot_not_ready_waits
 else fail bot_not_ready_waits "outcome=$o n1=$n1 state=$rs n2=$n2 n3=$n3 $(show "$all")"; fi
 
 # 24 Zustand eines fremden Auftrags wird nicht bearbeitet

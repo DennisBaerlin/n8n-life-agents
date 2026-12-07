@@ -11,7 +11,7 @@
 # Dann: {"decision":"block"} mit dem Weg (/privacy-review). Fehlt ein Baustein (git, Skript, Liste), schweigt er: Er erinnert,
 # die harte Sperre vor dem Push bleibt dev_cycle_guard.ps1 und prek pre-push.
 # Test: scripts/dev/guard_gate_test.ps1 Abschnitt (F). ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
-$raw = [Console]::In.ReadToEnd()
+$raw = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false)).ReadToEnd()
 try { $j = $raw | ConvertFrom-Json } catch { exit 0 }
 if ($j.stop_hook_active -eq $true) { exit 0 }
 $id = $env:CLAUDE_CODE_HOST_SESSION_ID

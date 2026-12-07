@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 try {
     $main = Get-OwnerMainRoot $PSScriptRoot
     if (-not $Force) {
-        $in = [Console]::In.ReadToEnd() | ConvertFrom-Json
+        $in = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false)).ReadToEnd() | ConvertFrom-Json
         if ($in.stop_hook_active -eq $true) { exit 0 }
         $leadFile = Join-Path $main '.claude\lead_session.txt'
         if (-not (Test-Path -LiteralPath $leadFile)) { exit 0 }

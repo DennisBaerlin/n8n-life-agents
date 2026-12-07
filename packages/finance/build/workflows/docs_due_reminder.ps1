@@ -127,16 +127,16 @@ return [{ json: { form: 'pictures', announce, photos, text } }];
     $chain = New-ListPhotoChain -PaintName 'Paint pictures' -ChatIdJs "'__OWNER_CHAT_ID__'" -X ($X + 1540) -Y -300 `
         -DoneTarget 'Sent' -FailTarget 'Send text'
     $sent = Build-NoOp 'Sent' @(($X + 2420), -500)
-    # Ersatz-Text: kein Bild, Foto abgelehnt oder Gateway ohne Antwort (nie bei unklarem Ausgang, New-ListPhotoChain)
+    # Ersatz-Text: kein Bild oder Foto auch im zweiten Versuch nicht gesendet (New-ListPhotoChain)
     $send = New-TelegramInlineKeyboardSendNode 'Send text' @(($X + 1540), 100) "={{ `$('Paint pictures').first().json.text }}" `
         @( @{ Text = "={{ `$('Find due').first().json.ui.t['core.reminders.btn_off'] }}"; Data = "cron_off:$offKey" } )
 
-    $sticky = Build-Sticky 'Bild-Karte' @(($X + 880), -900) 'Bild statt Text, Text als Ersatz (nie beides)' `
+    $sticky = Build-Sticky 'Bild-Karte' @(($X + 880), -900) 'Bild statt Text, Text als Ersatz' `
         ('Find due liest den ganzen Inhalt aus finance.fn_docs_due_message (Zeilen mit Zeichen und Name, Kopf, Satz unter dem Bild, Text-Fassung als Text-Verweise) und alle Texte in der Owner-Sprache; die Zahlen und die Art (Auszug, Umsatz-Datei, gemischt) entscheidet die fn. ' +
          'Paint pictures malt alles, bevor etwas gesendet wird (Bild-Maler 127.0.0.1:8085, Budget cards.paint_budget_ms): ein Eintrag = Vorlage progress, 2 bis cards.list_max_rows = ein Listen-Bild, mehr = gleich große Teile über listPicture (Kopf „k von n“, „Bild i von n“, je Bild ein Satz nach Art der Zeilen). ' +
          'Höhen-Probe ab zwei Einträgen (bei einem gibt es keinen Ausweich-Kandidaten): Jedes Bild wird zusätzlich in der höchsten Fassung gemalt, die es beim späteren Austausch zeigen kann (Marke „fehlt noch“ in jeder Zeile, je Zeile die längere Unterzeile offen oder erledigt); passt sie nicht, gilt der nächste Kandidat mit mehr Bildern, sonst bleibt der zuletzt passende. ' +
          'Senden über New-ListPhotoChain: Ankündigung mit „Alles als Text-Liste“ nur bei mehreren Bildern, dann geschützte Fotos; „Als Text zeigen“ (docs:text:<kind> -> finance.fn_handle_docs_text_cb) und Abschalten nur am letzten Bild. ' +
-         'Kein Bild (Maler fehlt, Zeitlimit, Einstellung fehlt, zu viele Einträge), Foto sicher abgelehnt oder Gateway ohne Antwort -> Send text: Text-Fassung aus fn_docs_due_message mit Abschalt-Knopf. Ein Zeitlimit oder 5xx von Telegram kann zugestellt sein -> kein Text.') 520 560
+         'Kein Bild (Maler fehlt, Zeitlimit, Einstellung fehlt, zu viele Einträge) oder Foto nicht gesendet (das Relay meldet nicht ok:true, auch nach einem zweiten Versuch 1,5 s später; bei sicherem Nein, 4xx, ohne) -> Send text: Text-Fassung aus fn_docs_due_message mit Abschalt-Knopf. Kam ein Foto trotz Fehlermeldung an, steht die Erinnerung doppelt da.') 520 560
 
     $nodes = @($find, $ifAny, $budget.Pg, $budget.If, $budgetNo, $none, $cfg, $paint, $ifPics) + $chain.Nodes + @($sent, $send, $sticky)
     $conns = [ordered]@{

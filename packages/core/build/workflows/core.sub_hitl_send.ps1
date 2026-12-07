@@ -5,8 +5,8 @@
 # Mal- und Sende-Teil von New-HitlCardWait (scripts/build/lib/hitl.ps1). Aufrufer nur das Gate und core.sub_hitl_tap (mode text, Knopf
 # "Als Text zeigen"); Waechter scripts/lib/workflow_lint_hitl_card.ps1. Eingang: token und mode. Empfaenger, Texte, Knoepfe und Bilddaten
 # liest er aus der Karten-Zeile (agent.fn_get_hitl_card_message, ohne Weck-Adresse), nie aus Eingaben. Entscheidet, wartet, schliesst nichts.
-# Ausgang {ok:true, form: picture|text}. Bleibt die Antwort auf ein Foto unklar (504, 5xx), gilt es als gesendet: es kann angekommen sein,
-# darum nie eine zweite Nachricht. Jeder andere Fehler bricht den Lauf ab; das Gate endet dann ohne Write.
+# Ausgang {ok:true, form: picture|text}. Ein Foto gilt nur mit ok:true als gesendet, sonst nach einem zweiten Versuch die Text-Fassung
+# (New-TelegramPhotoSendChain). Scheitert auch sie oder ein anderer Schritt, bricht der Lauf ab; das Gate endet dann ohne Write.
 function Build-CoreSubHitlSend {
     $trig = Build-Trigger @('token', 'mode') @(-1320, 0)
     $read = Build-Pg 'Read card' @(-1100, 0) '=SELECT agent.fn_get_hitl_card_message($1::jsonb) AS c;' ([ordered]@{ token = "String(`$('Start').first().json.token || '')" })
@@ -55,9 +55,9 @@ return [{ json: { form: 'picture', ms: Date.now() - t0, photos: pick.images.map(
     $split = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForAllItems'; jsCode = "return `$('Paint card').first().json.photos.map((p) => ({ json: p }));" }
                          type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(0, -240); id = (New-Id); name = 'Split photos' }
     $loop = Build-Loop 'Loop photos' @(220, -240)
-    $photo = New-TelegramSendPhotoNode 'Send photo' @(440, -160) -ChatIdJs "String($C.card_chat_id || '')" -PhotoJs '$json.png' -CaptionJs '$json.text' -ButtonsJs '$json.buttons'
-    $rejected = New-PhotoRejectedIf 'Photo rejected?' @(660, -160)
-    $pace = Build-WaitSeconds 'Pace photos' @(880, -80) 1.2
+    $photo = New-TelegramPhotoSendChain @(440, -160) -ChatIdJs "String($C.card_chat_id || '')" -PhotoJs '$json.png' -CaptionJs '$json.text' -ButtonsJs '$json.buttons' `
+        -ItemJs "`$('Loop photos').first(1).json" -OnSent 'Remember photo' -OnFailed 'Split card text'
+    $pace = Build-WaitSeconds 'Pace photos' @(1320, -320) 1.2
 
     # Text-Fassung: alle Teile in Reihenfolge, Knoepfe nur am letzten. Tastaturen sind in n8n statisch -> je Form ein Knoten; der Switch
     # gibt die Teile ohne Knoepfe am ersten Ausgang aus, sie gehen deshalb vor dem letzten raus. Knopf t gehoert nur ans Bild.
@@ -81,7 +81,7 @@ return parts.map((text, i) => ({ json: { text, buttons: btn, shape: i < parts.le
     $three = New-TelegramInlineKeyboardSendNode 'Send text (three buttons)' @(220, 400) '={{ $json.text }}' -Rows @(@((& $btn 0), (& $btn 1)), @(, (& $btn 2))) -ChatIdExpr $chat
 
     # Nur Nachrichten mit Knoepfen kommen an die Karte (Zeile bzw. Text dazu), damit sie nach dem Tipp markiert werden koennen.
-    $keepPhoto = Build-Pg 'Remember photo' @(880, -240) '=SELECT agent.fn_set_hitl_card_message($1::jsonb) AS r;' ([ordered]@{ token = "String($C.token)"
+    $keepPhoto = Build-Pg 'Remember photo' @(1100, -320) '=SELECT agent.fn_set_hitl_card_message($1::jsonb) AS r;' ([ordered]@{ token = "String($C.token)"
         messages = "[{ id: Number((((`$json.body || {}).result || {}).message_id) || 0), kind: 'photo', text: String($C.caption || '') }].filter((m) => m.id > 0 && `$('Loop photos').first(1).json.last === true)" }) -ContinueOnError
     $keepText = Build-Pg 'Remember text' @(440, 320) '=SELECT agent.fn_set_hitl_card_message($1::jsonb) AS r;' ([ordered]@{ token = "String($C.token)"
         messages = "[{ id: Number(((`$json.result || {}).message_id) || 0), kind: 'text', text: String(((`$json.result || {}).text) || '') }].filter((m) => m.id > 0)" }) -ContinueOnError
@@ -102,10 +102,10 @@ return parts.map((text, i) => ({ json: { text, buttons: btn, shape: i < parts.le
         ('Mal- und Sende-Teil der Bestätigungs-Karten (New-HitlCardWait). Aufrufer sind nur das Gate (agent.tool_human_approval) und core.sub_hitl_tap (Knopf Als Text zeigen), ein Wächter in workflow_lint prüft das. ' +
          'EINGANG: nur token und mode. Read card liest Empfänger, Text-Fassung, Knöpfe, Bildzeile und Bilddaten aus agent.hitl_cards (agent.fn_get_hitl_card_message); die Weck-Adresse ist nicht dabei. Geschlossene oder unbekannte Karte: Fehler, es geht nichts raus. ' +
          'BILD: Paint card malt alle Bilder, bevor eines gesendet wird (Stufen aus object_picture.js, zusammen höchstens cards.confirm_budget_ms). Knöpfe nur am letzten Bild. Kein Bild möglich, Dienst aus, zu langsam oder cards.confirm_picture nicht true: Text-Fassung, nie beides. ' +
-         'FOTO ABGELEHNT (4xx): Text-Fassung mit Knöpfen. Waren schon frühere Bilder einer Folge da, stehen sie ohne Knöpfe darüber. FOTO UNKLAR (504, 5xx): keine zweite Nachricht, das Bild kann angekommen sein. ' +
-         'Entscheidet, wartet und schließt nichts. Fehler brechen den Lauf ab (kein onError): Das Gate endet dann ohne Write.') 380 700
+         'FOTO GESCHEITERT: Gesendet ist ein Foto nur, wenn das Relay ok:true meldet (Photo sent?). Jede andere Antwort (5xx, 504, keine Antwort) bekommt nach 1,5 s einen zweiten Versuch, ein sicheres Nein (4xx) nicht; scheitert er, kommt die Text-Fassung mit Knöpfen. Waren schon frühere Bilder einer Folge da, stehen sie ohne Knöpfe darüber. Kam das Foto trotz Fehlermeldung an, steht die Karte doppelt da; ein Tipp auf eine von beiden gilt. ' +
+         'Entscheidet, wartet und schließt nichts. Scheitert auch die Text-Fassung oder ein anderer Schritt, bricht der Lauf ab (kein onError): Das Gate endet dann ohne Write, der Fehler-Workflow meldet es.') 380 760
 
-    $nodes = @($trig, $read, $isPicture, $cfg, $paint, $painted, $split, $loop, $photo, $rejected, $keepPhoto, $pace, $splitText, $shape, $plain, $two, $three, $keepText, $retPicture, $retText, $sticky)
+    $nodes = @($trig, $read, $isPicture, $cfg, $paint, $painted, $split, $loop) + $photo.Nodes + @($keepPhoto, $pace, $splitText, $shape, $plain, $two, $three, $keepText, $retPicture, $retText, $sticky)
     $conns = [ordered]@{
         'Start'                     = @{ main = @( ,@( E 'Read card' ) ) }
         'Read card'                 = @{ main = @( ,@( E 'Picture wanted?' ) ) }
@@ -115,8 +115,7 @@ return parts.map((text, i) => ({ json: { text, buttons: btn, shape: i < parts.le
         'Painted?'                  = @{ main = @( @( E 'Split photos' ), @( E 'Split card text' ) ) }
         'Split photos'              = @{ main = @( ,@( E 'Loop photos' ) ) }
         'Loop photos'               = @{ main = @( @( E 'Return picture' ), @( E 'Send photo' ) ) }
-        'Send photo'                = @{ main = @( @( E 'Photo rejected?' ), @( E 'Split card text' ) ) }
-        'Photo rejected?'           = @{ main = @( @( E 'Split card text' ), @( E 'Remember photo' ) ) }
+
         'Remember photo'            = @{ main = @( ,@( E 'Pace photos' ) ) }
         'Pace photos'               = @{ main = @( ,@( E 'Loop photos' ) ) }
         'Split card text'           = @{ main = @( ,@( E 'Buttons' ) ) }
@@ -126,5 +125,6 @@ return parts.map((text, i) => ({ json: { text, buttons: btn, shape: i < parts.le
         'Send text (three buttons)' = @{ main = @( ,@( E 'Remember text' ) ) }
         'Remember text'             = @{ main = @( ,@( E 'Return text' ) ) }
     }
+    foreach ($k in $photo.Connections.Keys) { $conns[$k] = $photo.Connections[$k] }
     return Build-Workflow 'core.sub_hitl_send' $nodes $conns
 }

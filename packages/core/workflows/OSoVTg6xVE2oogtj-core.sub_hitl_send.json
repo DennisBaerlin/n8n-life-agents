@@ -223,8 +223,8 @@
           },
           "conditions": [
             {
-              "id": "c424c6ed-58b9-5b16-862b-96e4be1bf252",
-              "leftValue": "={{ (Number($json.statusCode) >= 400 && Number($json.statusCode) < 500) || /^upstream_4\\d\\d$/.test(String(($json.body || {}).code || \"\")) }}",
+              "id": "37912e5c-797b-5c5e-94ab-02584145df51",
+              "leftValue": "={{ Number($json.statusCode) === 200 && ($json.body || {}).ok === true }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -239,11 +239,125 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        660,
+        640,
         -160
       ],
-      "id": "8099e3f4-14ec-53d8-bcd3-d5a4022ed944",
-      "name": "Photo rejected?"
+      "id": "78a3333e-15e4-5987-807d-6100efef5554",
+      "name": "Photo sent?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "015d5ab3-43aa-5a33-82e8-b7c83b3f53e6",
+              "leftValue": "={{ !((Number($json.statusCode) >= 400 && Number($json.statusCode) < 500) || /^upstream_4\\d\\d$/.test(String(($json.body || {}).code || \"\"))) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        840,
+        0
+      ],
+      "id": "a3849b69-375c-5adf-adb9-3e37a20ef56d",
+      "name": "Retry photo?"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "await new Promise((r) => setTimeout(r, 1500));\nreturn $input.all().map((it, i) => ({ json: it.json, pairedItem: { item: i } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        0
+      ],
+      "id": "35b8f12e-42f7-5576-87c5-12bc93e67fa3",
+      "name": "Pause before retry"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8090/__telegram/sendPhoto",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({ chat_id: String($('Read card').first().json.c.card_chat_id || ''), photo: $('Loop photos').first(1).json.png, caption: String($('Loop photos').first(1).json.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Loop photos').first(1).json.buttons) || null })) }}",
+        "options": {
+          "timeout": 17000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1240,
+        0
+      ],
+      "id": "ec649bf6-e0d0-5cd6-aeea-cde55c7c0ad9",
+      "name": "Send photo again",
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_TELEGRAM_RELAY__",
+          "name": "Telegram relay (gateway)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cf927a3c-0e48-5929-acf6-839e3e86e282",
+              "leftValue": "={{ Number($json.statusCode) === 200 && ($json.body || {}).ok === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        0
+      ],
+      "id": "a472edd9-51e0-5e4c-9ce3-63498f6d0087",
+      "name": "Photo sent again?"
     },
     {
       "parameters": {
@@ -256,8 +370,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        880,
-        -240
+        1100,
+        -320
       ],
       "id": "c12317ae-f03f-5230-93d8-2a1aba5f4387",
       "name": "Remember photo",
@@ -277,8 +391,8 @@
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
-        880,
-        -80
+        1320,
+        -320
       ],
       "id": "8d897e75-c1ea-59d2-a66f-0618ba8071b3",
       "name": "Pace photos",
@@ -611,9 +725,9 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**Bestätigungs-Karte malen und senden**\n\nMal- und Sende-Teil der Bestätigungs-Karten (New-HitlCardWait). Aufrufer sind nur das Gate (agent.tool_human_approval) und core.sub_hitl_tap (Knopf Als Text zeigen), ein Wächter in workflow_lint prüft das. EINGANG: nur token und mode. Read card liest Empfänger, Text-Fassung, Knöpfe, Bildzeile und Bilddaten aus agent.hitl_cards (agent.fn_get_hitl_card_message); die Weck-Adresse ist nicht dabei. Geschlossene oder unbekannte Karte: Fehler, es geht nichts raus. BILD: Paint card malt alle Bilder, bevor eines gesendet wird (Stufen aus object_picture.js, zusammen höchstens cards.confirm_budget_ms). Knöpfe nur am letzten Bild. Kein Bild möglich, Dienst aus, zu langsam oder cards.confirm_picture nicht true: Text-Fassung, nie beides. FOTO ABGELEHNT (4xx): Text-Fassung mit Knöpfen. Waren schon frühere Bilder einer Folge da, stehen sie ohne Knöpfe darüber. FOTO UNKLAR (504, 5xx): keine zweite Nachricht, das Bild kann angekommen sein. Entscheidet, wartet und schließt nichts. Fehler brechen den Lauf ab (kein onError): Das Gate endet dann ohne Write.",
+        "content": "## Ablauf\n**Bestätigungs-Karte malen und senden**\n\nMal- und Sende-Teil der Bestätigungs-Karten (New-HitlCardWait). Aufrufer sind nur das Gate (agent.tool_human_approval) und core.sub_hitl_tap (Knopf Als Text zeigen), ein Wächter in workflow_lint prüft das. EINGANG: nur token und mode. Read card liest Empfänger, Text-Fassung, Knöpfe, Bildzeile und Bilddaten aus agent.hitl_cards (agent.fn_get_hitl_card_message); die Weck-Adresse ist nicht dabei. Geschlossene oder unbekannte Karte: Fehler, es geht nichts raus. BILD: Paint card malt alle Bilder, bevor eines gesendet wird (Stufen aus object_picture.js, zusammen höchstens cards.confirm_budget_ms). Knöpfe nur am letzten Bild. Kein Bild möglich, Dienst aus, zu langsam oder cards.confirm_picture nicht true: Text-Fassung, nie beides. FOTO GESCHEITERT: Gesendet ist ein Foto nur, wenn das Relay ok:true meldet (Photo sent?). Jede andere Antwort (5xx, 504, keine Antwort) bekommt nach 1,5 s einen zweiten Versuch, ein sicheres Nein (4xx) nicht; scheitert er, kommt die Text-Fassung mit Knöpfen. Waren schon frühere Bilder einer Folge da, stehen sie ohne Knöpfe darüber. Kam das Foto trotz Fehlermeldung an, steht die Karte doppelt da; ein Tipp auf eine von beiden gilt. Entscheidet, wartet und schließt nichts. Scheitert auch die Text-Fassung oder ein anderer Schritt, bricht der Lauf ab (kein onError): Das Gate endet dann ohne Write, der Fehler-Workflow meldet es.",
         "height": 380,
-        "width": 700,
+        "width": 760,
         "color": 4
       },
       "type": "n8n-nodes-base.stickyNote",
@@ -736,42 +850,6 @@
         ]
       ]
     },
-    "Send photo": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Photo rejected?",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Split card text",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Photo rejected?": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Split card text",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Remember photo",
-            "type": "main"
-          }
-        ]
-      ]
-    },
     "Remember photo": {
       "main": [
         [
@@ -870,6 +948,107 @@
           {
             "index": 0,
             "node": "Return text",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send photo": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Photo sent?",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Pause before retry",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Photo sent?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Remember photo",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Retry photo?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Retry photo?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Pause before retry",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Split card text",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Pause before retry": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send photo again",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send photo again": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Photo sent again?",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Split card text",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Photo sent again?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Remember photo",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Split card text",
             "type": "main"
           }
         ]

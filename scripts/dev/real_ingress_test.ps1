@@ -27,7 +27,7 @@
 # expect_task_contains = Teiltexte, die in der JSON-Ausgabe von expected_node (Sub-Zweig) stehen muessen.
 # Fall-Felder fuer den naechsten Schritt (node_ran): expect_next_button = genau eine Tastatur an chat_id mit dem callback des
 # aktuellen Schritts (core.fn_get_next_step, Reihenfolge Get-NextStepOrder); forbid_keyboard = keine Tastatur an chat_id;
-# cards = on|off (Bild-Maler), expect_photos (Bild-Karten): scripts/dev/lib/card_case_checks.ps1. as_child = die Fixture-Person lisa (child) traegt nur fuer diesen Fall die Telegram-id 880055201; fail_tg {method, markup}
+# cards = on|off (Bild-Maler), expect_photos (Bild-Karten): scripts/dev/lib/card_case_checks.ps1. as_child = die Fixture-Person lisa (child) traegt nur fuer diesen Fall die Telegram-id 880055201; fail_tg (Felder: Set-MockTelegramFail)
 # = Mock-Telegram lehnt diese Methode fuer die Dauer des Falls ab (markup = nur Aufrufe mit Knopf); expected_not_ran (Sub-Zweig) = Knoten, die in der Sub-Execution nicht laufen duerfen. Die Vorschlags-Merker werden zu Beginn jedes Laufs geleert.
 # Felder bei offener Karte (kind hitl): probe_card_open = zweite Nachricht in denselben Chat; expect_probe_text = Katalog-Schluessel (core, de)
 # der Antwort darauf; probe_entry_open = die Person hat waehrend des Falls einen frisch beanspruchten vereinbarten Eintrag. Ebenfalls bei kind hitl: card_picture (Karte als Bild statt Text-Fassung), gate_decision adjust (Knopf Anpassen), pre_sql vor dem Update, check_sql nach dem Lauf (muss genau t liefern), post_sql danach (auch bei Rot); scheitert check_sql, druckt der Treiber diag_sql und die Knoten-Ausgaben des juengsten Laufs von diag_wf (Workflow-Name).
@@ -243,10 +243,10 @@ function Get-ExpectedNextButton([string]$Chat) {
     $sql = "SELECT core.fn_get_next_step(jsonb_build_object('chat_id', '$Chat', 'order', to_jsonb(ARRAY[$o]::text[]), 'plan_order', to_jsonb(ARRAY[$po]::text[])))->>'data';"
     return "$((Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tA', '-c', $sql)).Output | Select-Object -First 1)".Trim()
 }
-# Fehlerweg: Mock-Telegram lehnt Aufrufe einer Methode ab, fail_tg {method, markup (nur mit Knopf), skip (die ersten N gehen durch)}.
+# Fehlerweg: Mock-Telegram lehnt Aufrufe einer Methode ab, fail_tg {method, markup (nur mit Knopf), skip (erste N gehen durch), code (Standard 400), times (nur erste N)}.
 function Set-MockTelegramFail($Spec, [bool]$On) {
     $mp = if ($state.mock_telegram.port) { $state.mock_telegram.port } else { 8089 }
-    $q = "method=$($Spec.method)" + $(if ($Spec.markup) { '&markup=1' } else { '' }) + $(if ($Spec.skip) { "&skip=$([int]$Spec.skip)" } else { '' }) + $(if (-not $On) { '&off=1' } else { '' })
+    $q = "method=$($Spec.method)" + $(if ($Spec.markup) { '&markup=1' } else { '' }) + $(if ($Spec.skip) { "&skip=$([int]$Spec.skip)" } else { '' }) + $(if ($Spec.code) { "&code=$([int]$Spec.code)" } else { '' }) + $(if ($Spec.times) { "&times=$([int]$Spec.times)" } else { '' }) + $(if (-not $On) { '&off=1' } else { '' })
     & docker exec $Container sh -c "curl -s 'http://127.0.0.1:$mp/__fail?$q'" 2>$null | Out-Null
 }
 

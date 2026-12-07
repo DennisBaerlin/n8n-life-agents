@@ -22,7 +22,7 @@ Betreiben statt nutzen? → [Installation & Betrieb](installation.html).
 - 🔭 [**Monitor**](monitor-guide.html) (`agent.monitor`) — überwacht von dir angelegte Schwellwerte (z. B. einen Kurs oder eine Fälligkeit) und meldet sich, wenn einer auslöst. Gibt selbst keine Ratschläge.
 - 🚪 [**Guide**](monitor-guide.html) (`agent.guide`) — begleitet dich durch die Ersteinrichtung, erklärt, was der Assistent kann und was sich noch installieren lässt, und schlägt (nur wenn du es einschaltest) täglich merkenswerte Fakten vor.
 - 💼 [**Karriere-Coach**](karriere-coach.html) (`agent.career_advisor`) — liest deinen Lebenslauf, pflegt Profil und Karriereplan, scannt regelmäßig Stellenangebote und lernt aus deinem Feedback.
-- 🗂️ [**Nachlass-Berater**](nachlass-berater.html) (`agent.estate_advisor`) — pflegt dein Vorsorge-Register (nur Fundorte, nie Passwörter), erstellt die Notfallmappe als weiterreichbares Dokument und begleitet einfühlsam durch den Todes- oder Vorsorgefall.
+- 🗂️ [**Nachlass-Berater**](nachlass-berater.html) (`agent.estate_advisor`) — pflegt dein Notfall-Register (nur Fundorte, nie Passwörter), erstellt die Notfallmappe als weiterreichbares Dokument und begleitet einfühlsam durch den Todes- oder Vorsorgefall.
 - 📄 [**Dokumenten-Assistent**](dokumente.html) (`agent.paperless_assistant`) — findet, liest und befragt deine eingescannten Papiere in deiner Paperless-Instanz (nur lesend, nur für Erwachsene); dieselben Werkzeuge nutzen auch Buchhalter, Finanzberater, Karriere-Coach und Nachlass-Berater.
 
 ## Ein Kern, mehrere Pakete

@@ -11,14 +11,14 @@ architecture in the [CLAUDE.md](CLAUDE.md) family.
 - **Pull requests are welcome.** They are reviewed as time allows, and no support is promised. The issue
   tracker is switched off, so describe your reasoning in the PR. Security problems go privately via
   [SECURITY.md](SECURITY.md). Work on your own fork.
-- The local dev tooling is **Windows-only** (PowerShell 7 + Docker Desktop); the deploy target is Debian 12.
+- The local dev tooling is **Windows-only** (PowerShell 7 + Docker Desktop); the deploy target is a Linux server (Debian 12/13 or Ubuntu 22.04/24.04).
   Without Windows you can still open a PR: once a maintainer approves the run, CI runs the lints on Windows and
   the free suites on Linux for you. You just cannot run the commit hooks yourself.
 - Everything in this repo is public, including commit messages and PR texts. Use invented values only: no
   real names, amounts, account numbers or addresses, neither your own nor anyone else's.
 - You need **no API credits** for the free gates (lints, `db_test`, the mock-based substrate suites). The
   paid LLM suites run against your own Anthropic key (`TEST_ANTHROPIC_API_KEY` for the agent suites,
-  `ANTHROPIC_API_KEY` for `judge_eval`); you do not have to run them for a PR.
+  `ANTHROPIC_API_KEY` for `judge_eval` and `monitor_probe`); you do not have to run them for a PR.
 - The PR template's **Real behavior proof** comes from your own throwaway Docker stack
   (`scripts/dev/bootstrap_test_stack.ps1`), not from a production instance.
 - By contributing you agree that your contribution is licensed under the repository's
@@ -74,10 +74,10 @@ scripts/install_git_hooks.ps1        # wire up the git hooks
 
 ### Required for editing `*.ps1`: `PSScriptAnalyzer`
 
-The `ps-lint` commit-stage hook runs [PSScriptAnalyzer](https://github.com/PowerShell/PSScriptAnalyzer)
+The `ps-lint` hook (manual stage: CI and `scripts/pre_push_check.ps1 -Branch`, not every commit) runs [PSScriptAnalyzer](https://github.com/PowerShell/PSScriptAnalyzer)
 over `scripts/**/*.ps1` and `packages/*/build/**/*.ps1` (rules curated in [config/PSScriptAnalyzerSettings.psd1](config/PSScriptAnalyzerSettings.psd1)).
 It is a PowerShell **module**, not a binary `prek` can fetch, so it runs as a `language: system` hook —
-which means it runs in **both** points (local *and* CI, where it is preinstalled on `windows-latest`).
+which means it needs the module in **both** places (locally *and* in CI, where it is preinstalled on `windows-latest`).
 Install it once locally, from PowerShell 7 (`pwsh`, the host of the git hooks):
 
 ```powershell

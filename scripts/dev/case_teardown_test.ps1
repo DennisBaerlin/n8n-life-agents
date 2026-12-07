@@ -13,9 +13,7 @@ $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 $lockDir = Join-Path ([System.IO.Path]::GetTempPath()) ('ctd_lock_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $env:TEST_CONTAINER_LOCK_DIR = $lockDir
 $failed = 0
-function Assert-That([bool]$Cond, [string]$Name) {
-    if ($Cond) { Write-Host "  [PASS] $Name" -ForegroundColor Green } else { Write-Host "  [FAIL] $Name" -ForegroundColor Red; $script:failed++ }
-}
+. (Join-Path $PSScriptRoot '..\lib\test_common.ps1')   # Assert-That
 
 # Attrappe: Invoke-TestN8nPsql merkt sich das SQL und liefert den vorgegebenen Exit-Code.
 $script:Sent = @(); $script:NextCode = 0

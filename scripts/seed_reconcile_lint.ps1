@@ -16,7 +16,7 @@ function Fail($m) { Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fails
 
 $seed = Join-Path $Root 'provisioning/lib/seed_data.sh'
 $test = Join-Path $Root 'tests/db/core/test_seed_reconcile_registry_unreferenced.sql'
-foreach ($f in $seed, $test) { if (-not (Test-Path $f)) { Fail "fehlt: $f"; Write-Host "seed_reconcile_lint: $fails Fehler" -ForegroundColor Red; exit $fails } }
+foreach ($f in $seed, $test) { if (-not (Test-Path $f)) { Fail "fehlt: $f"; Write-Host "seed_reconcile_lint: $fails Fehler" -ForegroundColor Red; exit ([Math]::Min($fails, 255)) } }
 
 # Aufrufe im Seeder: die Definitionen (`_seed_reconcile() {`) und Kommentarzeilen zaehlen nicht.
 $called = New-Object 'System.Collections.Generic.SortedSet[string]'
@@ -39,4 +39,4 @@ foreach ($t in $listed) { if (-not $called.Contains($t)) { Fail "$t steht in der
 
 if ($fails -eq 0) { Write-Host "seed_reconcile_lint: OK ($($called.Count) Tabelle(n))" -ForegroundColor Green }
 else { Write-Host "seed_reconcile_lint: $fails Fehler" -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

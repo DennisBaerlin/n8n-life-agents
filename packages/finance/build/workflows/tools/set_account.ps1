@@ -9,7 +9,8 @@ function Build-SetAccount {
                            'notes','fixed_deposit_maturity_date','fixed_deposit_auto_renew',
                            'ownership','has_transmortal_poa',  # WS-0b estate
                            'min_balance','min_balance_default',  # Puffer je Konto (Transparenz 2026-10-30)
-                           'emoji','emoji_default')
+                           'emoji','emoji_default',
+                           'fx_rate','fx_rate_unit','fx_rate_date')  # Wechselkurs von Hand (fn_set_manual_fx_rate)
 
     # currency: Waehrung des Puffers auf der Karte (min_balance ist in Kontowaehrung); label: bisheriger Anzeigename fuer die Kontozeile
     $resAcct = Build-Pg 'Resolve Account' @(220, 0) `
@@ -60,6 +61,9 @@ function Build-SetAccount {
             min_balance_default         = '$(''Start'').item.json.min_balance_default'
             emoji                       = '$(''Start'').item.json.emoji'
             emoji_default               = '$(''Start'').item.json.emoji_default'
+            fx_rate                     = '$(''Start'').item.json.fx_rate'                # roh wie genannt, die fn rechnet
+            fx_rate_unit                = '$(''Start'').item.json.fx_rate_unit'
+            fx_rate_date                = '$(''Start'').item.json.fx_rate_date'
         })
 
     # HITL: nur die tatsaechlich gelieferten Felder anzeigen (-If je Zeile).
@@ -84,6 +88,12 @@ function Build-SetAccount {
         (New-HitlLine 'core.label.note'                  "$S.notes" -If "$S.notes")
         (New-HitlLine 'finance.label.min_balance'        "Number($S.min_balance)" -Kind money -Currency "$A.currency" -If "$S.min_balance")
         (New-HitlNote -Key 'finance.note.min_balance_default' -If "(['true','t','yes','y','on','1'].indexOf(String($S.min_balance_default || '').toLowerCase().trim()) >= 0)")
+        # Wechselkurs von Hand: Werte aus dem Probelauf (fn_set_manual_fx_rate rechnet die Richtung um); der Plausi-Hinweis
+        # (finance.note.manual_rate_far_*) kommt ueber card_lines
+        (New-HitlNote -Key 'finance.hitl.line.fx_manual' -If "`$('Dry run').item.json.r.fx_manual" -Params @{
+            rate     = (New-HitlValue -Kind number -Digits -1 -Value "`$('Dry run').item.json.r.fx_manual.rate")
+            currency = "`$('Dry run').item.json.r.fx_manual.currency"
+            date     = (New-HitlValue -Kind date -Value "`$('Dry run').item.json.r.fx_manual.as_of") })
     )
 
     $gateId = $GateId
@@ -111,7 +121,7 @@ function Build-SetAccount {
 
     $stickyOv = Build-Sticky 'Doc set_account' @(2200, -220) `
         'fn_set_account: partielles Stammdaten-UPDATE' `
-        'Ändert NUR Stammdaten (Name/Bank/Nr./Inhaber/Verrechnungskonto (nur Depot/P2P/Geld-Konto einer Börse mit Export-Profil, Resolve Settlement -> settlement_id; die DB prüft die Kontoart)/Notiz/Festgeld-Felder + WS-0b estate: ownership [single/joint_or/joint_and], transmortale Bankvollmacht). BEWUSST NICHT: account_type, currency (-> Korruption), status (-> close_account), Saldo (Trigger). Nur gelieferte Felder werden gesetzt (COALESCE); remove_account_number=true entfernt die Kontonummer (Korrektur einer falsch zugeordneten bzw. gelernten IBAN, Karten-Hinweis). Puffer je Konto (min_balance, Kontowährung, nur Geld-Konten; min_balance_default=true = zurück auf den Haushalts-Standard core.config coverage_buffer_eur) speist die Kontovorschau fn_account_outlook; CHECK finance_accounts_min_balance_chk ist der Backstop. Konto-Zeichen (emoji aus der festen Liste, emoji_default=true = zurück zum Zeichen der Kontoart); die Karte zeigt das bereinigte Zeichen aus dem Probelauf und in der Kontozeile den bisherigen Anzeigenamen. Freundliche {ok:false}-Fälle (Probelauf vor der Karte): Puffer negativ / kein Geld-Konto / Puffer setzen und zurücksetzen zugleich, Kontonummer schon vergeben, Nummer setzen und entfernen zugleich, Verrechnungskonto unzulässig (fn_settlement_account_reason: falsche Kontoart, kein Girokonto bei P2P/Börsen-Geldkonto, andere Währung, das Konto selbst). Der ownership-CHECK (geschlossene Liste) ist der strukturelle Backstop, die Tool-Description führt den Agenten.' 220 440
+        'Ändert NUR Stammdaten (Name/Bank/Nr./Inhaber/Verrechnungskonto (nur Depot/P2P/Geld-Konto einer Börse mit Export-Profil, Resolve Settlement -> settlement_id; die DB prüft die Kontoart)/Notiz/Festgeld-Felder + WS-0b estate: ownership [single/joint_or/joint_and], transmortale Bankvollmacht). BEWUSST NICHT: account_type, currency (-> Korruption), status (-> close_account), Saldo (Trigger). Nur gelieferte Felder werden gesetzt (COALESCE); remove_account_number=true entfernt die Kontonummer (Korrektur einer falsch zugeordneten bzw. gelernten IBAN, Karten-Hinweis). Puffer je Konto (min_balance, Kontowährung, nur Geld-Konten; min_balance_default=true = zurück auf den Haushalts-Standard core.config coverage_buffer_eur) speist die Kontovorschau fn_account_outlook; CHECK finance_accounts_min_balance_chk ist der Backstop. Konto-Zeichen (emoji aus der festen Liste, emoji_default=true = zurück zum Zeichen der Kontoart); Wechselkurs von Hand (fx_rate roh, fx_rate_unit units_per_eur|eur_per_unit, fx_rate_date) für die Kontowährung über fn_set_manual_fx_rate (Quelle user, gilt für alles in dieser Währung, Plausi-Hinweis bei großem Abstand zum letzten Kurs); die Karte zeigt das bereinigte Zeichen aus dem Probelauf und in der Kontozeile den bisherigen Anzeigenamen. Freundliche {ok:false}-Fälle (Probelauf vor der Karte): Puffer negativ / kein Geld-Konto / Puffer setzen und zurücksetzen zugleich, Kontonummer schon vergeben, Nummer setzen und entfernen zugleich, Verrechnungskonto unzulässig (fn_settlement_account_reason: falsche Kontoart, kein Girokonto bei P2P/Börsen-Geldkonto, andere Währung, das Konto selbst). Der ownership-CHECK (geschlossene Liste) ist der strukturelle Backstop, die Tool-Description führt den Agenten.' 220 440
 
     $nodes = @($trig, $resAcct, $ifAcct, $errAcct, $resPerson, $ifPersonBad, $errPerson, $resSettle, $ifSettleBad, $errSettle) + $wg.Nodes + @($summary, $reqApproval,
                $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv)

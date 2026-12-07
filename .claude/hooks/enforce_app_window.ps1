@@ -14,7 +14,7 @@
 #   core.main_app_serve (Def + JSON)       ihre Auslieferung
 #   migrations/*fn_app_*                   Bildschirm-Handler, Pillen, Banner, Lint
 #   locales/*.json: Keys <pkg>.app.*       ihre Texte (nur solche Zeilen, die Datei ist geteilt)
-#   manifest.json: app_screens             ihre Bildschirm-Liste
+#   manifest.json: app_screens             ihre Bildschirm-Liste samt jeder Zeile mit handler_fn <pkg>.fn_app_*
 # Nicht dazu: Tests, die Hilfe-Seite, Rechen-fns ausserhalb fn_app_* (fn_account_low_state u. a.): eine Aenderung dort kann
 # die Anzeige indirekt beeinflussen, das bleibt Sache des Plans (kein Pfad-Muster kann es erkennen).
 #
@@ -43,6 +43,9 @@ $LocalePath = 'packages[/\\][^/\\\s"'']+[/\\]locales[/\\][^/\\\s"'']+\.json'
 $ManifestPath = 'packages[/\\][^/\\\s"'']+[/\\]manifest\.json'
 $LocaleText = '[a-z_]+\.app\.'
 $ManifestText = 'app_screens'
+# Eine Bildschirm-Zeile traegt das Wort app_screens nicht (es steht nur in der Kopfzeile des Blocks).
+$ManifestScreenText = '"handler_fn"\s*:\s*"[a-z][a-z0-9_]*\.fn_app_'
+$ManifestAny = "(?:$ManifestText|$ManifestScreenText)"
 $Grant = 'app_grant\.txt'
 
 function Block-ToolCall([string]$Reason) {
@@ -64,7 +67,7 @@ if ($tool -in @('Edit', 'Write', 'NotebookEdit')) {
   $text = [string]$j.tool_input.old_string + "`n" + [string]$j.tool_input.new_string + "`n" + [string]$j.tool_input.content
   $hit = ($path -match $AppPath) -or
          ($path -match $LocalePath -and $text -match $LocaleText) -or
-         ($path -match $ManifestPath -and $text -match $ManifestText)
+         ($path -match $ManifestPath -and $text -match $ManifestAny)
   if ($hit -and -not (Test-WindowOpen)) { Block-App }
   exit 0
 }
@@ -89,10 +92,10 @@ if ($cmd -match $Grant -and (-not $libOk -or (Test-ShellGrantWrite $cmd 'app_gra
 # (2) Schreib-Operator + App-Pfad im selben Befehl, oder Umleitung in einen App-Pfad
 $redirect = ($cmd -match ">>?\s*[""']?[^\s""']*$AppPath") -or
             ($cmd -match ">>?\s*[""']?[^\s""']*$LocalePath" -and $cmd -match $LocaleText) -or
-            ($cmd -match ">>?\s*[""']?[^\s""']*$ManifestPath" -and $cmd -match $ManifestText)
+            ($cmd -match ">>?\s*[""']?[^\s""']*$ManifestPath" -and $cmd -match $ManifestAny)
 $pathHit = ($cmd -match $AppPath) -or
            ($cmd -match $LocalePath -and $cmd -match $LocaleText) -or
-           ($cmd -match $ManifestPath -and $cmd -match $ManifestText)
+           ($cmd -match $ManifestPath -and $cmd -match $ManifestAny)
 if ($redirect -or ($hasWrite -and $pathHit)) {
   if (-not (Test-WindowOpen)) { Block-App }
   exit 0
@@ -117,7 +120,7 @@ if ($cmd -match '\bgit\b[^|;&\n]*\scommit\b') {
       $a = @(if (-not $isMerge) { $range } elseif ($range -eq '--cached') { '--cached'; $b } else { $b })   # @(): ein Einzelwert wuerde sonst als String gesplattet
       $nameSets += , @(& git -C $dir diff @a --name-only 2>$null | Where-Object { $_ -match $AppPath })
       $lines = @(& git -C $dir diff @a -U0 -- 'packages/*/locales/*.json' 'packages/*/manifest.json' 2>$null)
-      $lineHits += (@($lines | Where-Object { $_ -match "^[+-]\s.*(`"$LocaleText|$ManifestText)" }).Count -gt 0)
+      $lineHits += (@($lines | Where-Object { $_ -match "^[+-]\s.*(`"$LocaleText|$ManifestText|$ManifestScreenText)" }).Count -gt 0)
     }
     $common = @($nameSets[0] | Where-Object { $nameSets.Count -eq 1 -or $nameSets[1] -contains $_ })
     $hit = ($common.Count -gt 0) -or (@($lineHits | Where-Object { -not $_ }).Count -eq 0)

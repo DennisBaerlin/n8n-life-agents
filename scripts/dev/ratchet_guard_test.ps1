@@ -305,6 +305,25 @@ try {
     if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
 }
 
+Write-Host '(9) Nicht lesbare Ausnahmeliste ist nie gruen'
+$sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ("ratchet_guard_" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+try {
+    New-Item -ItemType Directory -Force -Path $sandbox | Out-Null
+    Initialize-GitSandbox $sandbox
+    Invoke-SandboxGit @('config', 'user.email', 'test@example.test'); Invoke-SandboxGit @('config', 'user.name', 'Test')
+    Write-SandboxFile 'scripts/build/demo_allowlist.json' $allow  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'base')
+    Write-SandboxFile 'scripts/build/demo_allowlist.json' ($allow -replace '"count":1', '"count":2')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.')
+    # Der vorgemerkte Inhalt verschwindet aus dem Objektspeicher: Die Datei steht noch im Index, git show scheitert.
+    $blob = ([string](& git -C $sandbox rev-parse ':scripts/build/demo_allowlist.json')).Trim()
+    Remove-Item -LiteralPath (Join-Path $sandbox (".git\objects\" + $blob.Substring(0, 2) + '\' + $blob.Substring(2))) -Force
+    $out = Invoke-Guard
+    Assert 'vorgemerkte Liste nicht lesbar: rot statt uebersprungen' ($LASTEXITCODE -eq 1 -and $out -match 'nicht lesbar')
+} finally {
+    if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
+}
+
 Write-Host ''
 Write-Host "ratchet_guard_test: $($script:passes) bestanden, $($script:fails) fehlgeschlagen."
 exit $script:fails

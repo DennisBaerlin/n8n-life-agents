@@ -7,7 +7,8 @@
 --   Export: Zins, Kleinbetrag (Altkredit), Info-Zeile, Einzahlung 500, Zins, Dauerauftrag 50, Auszahlung 201 (1 Gebuehr).
 --   Erwartet: kein Owner-Saldo noetig, Rest 0, eine Zinskorrektur 0.70, eine Altkredit-Buchung 0.15, offene
 --   Zins-Vorkommen uebersprungen, Transfers mit dem Verrechnungskonto (Auszahlung 200 + Gebuehr 1 in einer Gruppe),
---   danach erkennt der TR-Auszug alles als gebucht; ohne Verrechnungskonto -> Rest + Hinweis.
+--   danach erkennt der TR-Auszug alles als gebucht; ohne Verrechnungskonto -> Rest + Hinweis; Transfer bzw.
+--   Dauerauftrags-Vorkommen vorher ohne Gebuehr gebucht -> erkannt, Gebuehr eigene Buchung.
 -- ============================================================
 BEGIN;
 CREATE FUNCTION pg_temp.bd(p_d date, p_typ text, p_in text, p_out text, p_bal text) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
@@ -17,7 +18,7 @@ DO $$
 DECLARE
     ps    DATE := date_trunc('month', CURRENT_DATE - 45)::date;
     pe    DATE := (date_trunc('month', CURRENT_DATE - 45) + interval '1 month - 1 day')::date;
-    v_tr  INT; v_gg INT; v_gg2 INT; r_spar INT;
+    v_tr  INT; v_gg INT; v_gg2 INT; v_gg3 INT; r_spar INT; r_ab INT;
     v_res JSONB; v_prep JSONB; v_app JSONB; v_p JSONB; v_grid JSONB;
     v_o   RECORD;
     v_open_before INT;
@@ -217,5 +218,39 @@ BEGIN
         RAISE EXCEPTION 'FAIL [N4 fee_add: booked_count + transfers + Rest-Eingang]: %', v_app;
     END IF;
     RAISE NOTICE 'PASS [N2-N3 Bank-Import zuerst]';
+
+    -- ---------- Dauerauftrag zuerst: Vorkommen ohne Gebuehr gebucht -> Bondora erkennt es (Stufe 0 + Gebuehr) ----------
+    --   Der Auszug des Verrechnungskontos bucht das Vorkommen eines Dauerauftrags Go&Grow -> TR mit dem Transfer-Betrag;
+    --   die Auszahlungs-Zeile traegt die Gebuehr dazu. Sonst bliebe sie ein neuer Transfer (blockiert) und das schon
+    --   gebuchte Vorkommen erschiene als unerklaerte Differenz.
+    v_gg3 := (finance.fn_create_account(jsonb_build_object('name', '__t_bb_gg3__', 'account_type', 'p2p', 'currency', 'EUR',
+                 'bank', 'Bondora', 'opening_balance', 100, 'opening_balance_date', (ps - 1)::text, 'settlement_id', v_tr))->>'account_id')::int;
+    -- faellig 3 Tage vor dem Abgang, gebucht am Tag der Zeile (Identitaet = Faelligkeit, Treffer = Buchungsdatum)
+    r_ab := finance.fn_add_recurring_payment(v_gg3, -200, 'Umbuchung Topf', 1::smallint, 'month'::finance.schedule_unit,
+                extract(day FROM ps + 6)::smallint, ps, ps, NULL, NULL, NULL);
+    UPDATE finance.recurring_payments SET target_account_id = v_tr WHERE id = r_ab;
+    v_res := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', r_ab, 'due_date', (ps + 6)::text,
+                 'amount', 200, 'transaction_date', (ps + 9)::text));
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP gg3 Vorkommen: %', v_res; END IF;
+    v_prep := finance.fn_statement_prepare(v_p || '{"account_name":"__t_bb_gg3__"}'::jsonb);
+    -- Einzahlungen 500 und 50 treffen das Verrechnungskonto (Stufe T); die -201 nur das gebuchte Vorkommen, kein Rest
+    IF (v_prep->>'ok')::boolean IS DISTINCT FROM true OR (v_prep->>'lump')::numeric <> 0
+       OR jsonb_array_length(v_prep->'blocked') <> 0
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'matched') m WHERE (m->>'amount')::numeric < 0)
+       OR (SELECT (b->>'fee_add')::numeric FROM jsonb_array_elements(v_prep->'already_booked') b WHERE (b->>'amount')::numeric = -201) IS DISTINCT FROM 1.00
+       OR (v_prep->>'rest_unexplained')::numeric IS DISTINCT FROM 0 THEN
+        RAISE EXCEPTION 'FAIL [N5 Gebuehr zu schon gebuchtem Dauerauftrags-Vorkommen]: %', v_prep;
+    END IF;
+    v_app := finance.fn_apply_bank_statement(v_p || jsonb_build_object('account_name', '__t_bb_gg3__', 'fingerprint', v_prep->>'fingerprint'));
+    IF (v_app->>'ok')::boolean IS DISTINCT FROM true
+       OR (SELECT count(*) FROM finance.transactions WHERE account_id = v_gg3 AND category = 'fee' AND amount = -1 AND group_id IS NULL) <> 1
+       OR (SELECT balance FROM finance.account_balances WHERE account_id = v_gg3) <> 457.88
+       OR (SELECT count(*) FROM finance.transactions WHERE account_id = v_gg3 AND category = 'transfer' AND amount = -200) <> 1
+       OR (SELECT string_agg(((t->>'amount')::numeric)::text || ':' || ((t->>'fee')::numeric)::text || ':' || (t->>'already_booked'), ','
+                             ORDER BY (t->>'date')::date)
+           FROM jsonb_array_elements(v_app->'transfers') t) IS DISTINCT FROM '500.00:0:false,50.00:0:false,-200.00:1.00:true' THEN
+        RAISE EXCEPTION 'FAIL [N6 Gebuehr eigene Buchung, Stand, transfers]: %', v_app;
+    END IF;
+    RAISE NOTICE 'PASS [N5-N6 Dauerauftrag zuerst]';
 END $$;
 ROLLBACK;

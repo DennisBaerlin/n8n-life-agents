@@ -4,6 +4,11 @@
 # Nur Helfer, die in mehreren Skripten wortgleich gebraucht wurden; Substrat-Helfer (n8n, Mock-Telegram, Kosten) liegen in
 # scripts/dev/test_n8n_state.ps1, Wegwerf-Repos in git_sandbox.ps1.
 
+# Assert-That <bedingung> <name>: schreibt PASS/FAIL und zaehlt bei FAIL $failed des aufrufenden Skripts hoch.
+function Assert-That([bool]$Cond, [string]$Name) {
+    if ($Cond) { Write-Host "  [PASS] $Name" -ForegroundColor Green } else { Write-Host "  [FAIL] $Name" -ForegroundColor Red; $script:failed++ }
+}
+
 # Invoke-Native <exe> <args> [-StdIn <text>] -> @{ Code; Output } (stdout+stderr je Zeile als String). Wirft nie wegen stderr
 # (pwsh bricht bei nativem stderr auch unter $ErrorActionPreference='Stop' nicht ab, Test: pwsh_traps_test). Aufrufer pruefen .Code.
 function Invoke-Native {

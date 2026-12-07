@@ -9,7 +9,8 @@
 --   nichts angelegt. ok: Anlage mit chat_id des Tippenden, Zeile committed (+ recurring_payment_id, Payload auf Name
 --   gekuerzt), Ergebnis-Zeile unter dem Vorschlag (edit.append, Knopf-Ausgang) aus der angelegten Zeile (Name, Betrag, Rhythmus, Start, Konto) plus je Event-Fold der Anlege-fn
 --   eine Zeile (cashflow_coverage -> note_cashflow, Kartenzeilen mit fold-Herkunft); Ablehnung der Anlege-fn oder schon
---   bekannt -> declined + Zeile mit Grund. no: declined. Uebernimmt ein Mitglied, liefert owner_notice den Hinweis in
+--   bekannt -> declined + Zeile mit Grund. no: declined + Grabstein (fn_recurring_dismiss: der Vorschlag kommt nicht wieder,
+--   solange der Betrag im Band bleibt). Uebernimmt ein Mitglied, liefert owner_notice den Hinweis in
 --   Owner-Sprache (Gleichstand zur Stufe owner_info der Einzelanlage), samt Cashflow-Warnung. Die fn ist schnell, deshalb kommt der Toast aus
 --   ihrem Ergebnis (kein answerCallbackQuery vorab).
 --   p: {data, chat_id, chat_type}. Rueckgabe {ok, toast, edit?:{append}|{keep_text:true}, declined? (no),
@@ -79,6 +80,7 @@ BEGIN
     v_info := jsonb_build_object('name', v_row.payload->>'name');
     IF v_verb = 'no' THEN
         UPDATE finance.import_staging SET status = 'declined' WHERE id = v_row.id;
+        PERFORM finance.fn_recurring_dismiss(v_row.entity_type, v_row.payload);
         RETURN jsonb_build_object('ok', true, 'declined', true,
             'edit', jsonb_build_object('append', finance.fn_recurring_suggestion_text('declined', v_info, v_lang)));
     END IF;

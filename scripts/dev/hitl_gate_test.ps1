@@ -630,9 +630,6 @@ try {
 # Die Faelle oben laufen in beiden Modi (Get-HitlResumeUrl/Invoke-HitlResume sind modus-neutral); hier die
 # Sicherheits-Eigenschaften, die es nur bei callback_data gibt: fremder Tipper, gefaelschte Signatur, Replay des
 # Stufe-1-Tipps im Vier-Augen-Pfad, Markdown-Entities im Text.
-function Start-GateCase([string]$Marker, [string]$ChatId, [string]$Tier, [string]$Summary) {
-    Send-HarnessPost $HarnessPath @{ chat_id = $ChatId; summary = $Summary; approval_tier = $Tier }
-}
 function Wait-ButtonSend([string]$Marker, [string]$ToChat, [int]$Skip = 0) {
     $start = Get-Date
     while (((Get-Date) - $start).TotalSeconds -lt $Timeout) {
@@ -645,7 +642,6 @@ function Wait-ButtonSend([string]$Marker, [string]$ToChat, [int]$Skip = 0) {
     return $null
 }
 function Get-ExecStatus([int]$Id) { try { return [string](Get-ExecDetail $Id).status } catch { return '' } }
-function Test-StillWaiting([int]$Id) { Start-Sleep -Seconds 3; return ((Get-ExecStatus $Id) -eq 'waiting') }
 
 # --- Wiederhol-Sperre (agent.hitl_pending.decline_key): nach Abbrechen/Ablauf kommt dieselbe Karte im selben Lauf nicht noch
 # einmal. Hier gibt es keinen Orchestrator, die Zeile entfaellt also nur per fn_delete_hitl_pending (hitlR3) oder Ablauf.

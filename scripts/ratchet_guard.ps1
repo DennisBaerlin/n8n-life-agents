@@ -37,6 +37,17 @@ function Invoke-Git([string[]]$GitArgs) {
 $RepoDir = (Invoke-Git @('rev-parse', '--show-toplevel')).Trim()
 if (-not $MainRoot) { $MainRoot = Get-OwnerMainRoot $RepoDir }
 
+# Inhalt von $File im Stand $Rev ('' = Index); $null = die Datei gibt es dort nicht. Ein Lesefehler ist keine fehlende Datei:
+# Er gaelte sonst als "geloescht" und die geaenderte Liste bliebe ungeprueft.
+function Get-FileAt([string]$Rev, [string]$File) {
+    $listed = if ($Rev) { Invoke-Git @('ls-tree', '--name-only', $Rev, '--', $File) } else { Invoke-Git @('ls-files', '--cached', '--', $File) }
+    if ($null -eq $listed) { Write-Host "  [FAIL] $File im Stand $(if ($Rev) { $Rev } else { 'Index' }) nicht lesbar (git-Fehler)" -ForegroundColor Red; exit 1 }
+    if (-not $listed.Trim()) { return $null }
+    $text = Invoke-Git @('show', "${Rev}:$File")
+    if ($null -eq $text) { Write-Host "  [FAIL] $File im Stand $(if ($Rev) { $Rev } else { 'Index' }) nicht lesbar (git-Fehler)" -ForegroundColor Red; exit 1 }
+    return $text
+}
+
 $pattern = '^(scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json|tests/util/[^/]*allowlist[^/]*\.json)$'
 $script:moved = 0
 
@@ -49,8 +60,8 @@ function Get-RatchetFindings([string]$From, [string]$To) {
     if ($null -eq $names) { Write-Host "  [FAIL] Vergleich $From .. $(if ($To) { $To } else { 'Index' }) nicht lesbar" -ForegroundColor Red; exit 1 }
     $changed = @($names -split "`n" | Where-Object { $_ })
     foreach ($f in @($changed | Where-Object { $_ -match $pattern })) {
-        $newJson = Invoke-Git @('show', "${To}:$f")
-        $oldJson = Invoke-Git @('show', "${From}:$f")
+        $newJson = Get-FileAt $To $f
+        $oldJson = Get-FileAt $From $f
         if ($null -eq $newJson) {
             # Geloescht: Eine Ausnahmeliste weniger verschaerft, die Decken-Datei weniger lockert alles.
             if ($f -eq 'scripts/build/size_budget.json') { [pscustomobject]@{ Ref = "$f#datei-entfernt"; File = $f; Key = 'datei'; Old = 1; New = $null; Lines = $null } }

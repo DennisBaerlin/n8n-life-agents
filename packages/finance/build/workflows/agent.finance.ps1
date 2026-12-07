@@ -238,6 +238,11 @@ $nToolCreateAccount = New-ToolWorkflowNode 'tool_create_account' `
         ,@('fixed_deposit_maturity_date', ('Maturity date (' + (Get-DateParamHint) + ') (Fälligkeitsdatum/Laufzeitende). REQUIRED for fixed_deposit; leave empty for all other account types.'), 'string', '')
         ,@('emoji', 'The account sign, ONLY if the user explicitly names one; never set it on your own and never derive it from the name (the card already shows the sign of the account type). Pass it raw, the database checks it. Empty = the sign of the account type.', 'string', '')
         ,@('fixed_deposit_auto_renew', 'Whether the fixed deposit auto-renews at maturity (true/false) - only if the user says it, do not ask; leave empty otherwise.', 'string', '')
+        ,@('fee_amount', 'Account or depot fee per debit as stated (e.g. 4,90); needs fee_unit + fee_day_of_month.', 'string', '')
+        ,@('fee_unit', 'day/week/month/year - ask, never assume.', 'string', '')
+        ,@('fee_interval', 'Every N units (default 1).', 'string', '')
+        ,@('fee_day_of_month', 'Debit day 1-28, -1 = last day (month/year). Ask, never assume.', 'string', '')
+        ,@('fee_first_date', ('First debit day (' + (Get-DateParamHint) + '); empty = next matching day.'), 'string', '')
     ) @(640, 208)
 
 $nToolCreateInsurance = New-ToolWorkflowNode 'tool_create_insurance' `
@@ -564,6 +569,9 @@ $nToolSetAccount = New-ToolWorkflowNode 'tool_set_account' `
         ,@('fixed_deposit_auto_renew', 'Whether the fixed deposit auto-renews (true/false, fixed_deposit only)', 'string', '')
         ,@('ownership', 'OPTIONAL legal account ownership, exactly one of: single (Einzelkonto), joint_or (Oder-Konto - survivor keeps full access), joint_and (Und-Konto - restricted after death). Leave empty if not stated.', 'string', '')
         ,@('has_transmortal_poa', 'OPTIONAL whether a transmortal bank power of attorney (transmortale Bankvollmacht, valid beyond death) exists (true/false).', 'string', '')
+        ,@('fx_rate', 'Exchange rate the user names for the account currency, raw (e.g. 3,95; counts for everything in it); empty = unchanged.', 'string', '')
+        ,@('fx_rate_unit', 'units_per_eur (1 euro = X units) or eur_per_unit (1 unit = X euro), as said; never invert.', 'string', '')
+        ,@('fx_rate_date', ('Day of the rate (' + (Get-DateParamHint) + '); empty = today.'), 'string', '')
     ) @(2560, 208)
 
 $nToolSetAccountInterest = New-ToolWorkflowNode 'tool_set_account_interest' `
@@ -711,6 +719,11 @@ $nToolSetHolding = New-ToolWorkflowNode 'tool_set_holding' `
         ,@('asset_class', 'Allocation block key for rebalancing (lowercase letters/digits/underscore, e.g. sp500). Match a target_allocation block key from the financial plan.', 'string', '')
         ,@('provider_symbol', 'Yahoo Finance feed symbol override. Stocks/ETFs: ticker with exchange suffix (VWCE.DE for Xetra, AAPL for US (no suffix), VWRL.L for London). Crypto: Yahoo TICKER-FIAT (e.g. BTC-EUR; for an ambiguous ticker give the exact one, e.g. UNI7083-USD for Uniswap). Set this ONLY when a position shows no current price (the raw ticker is not found by the feed). Leave empty otherwise.', 'string', '')
         ,@('quote_currency', 'Currency the live price is quoted in (ISO 4217, uppercase, e.g. EUR or USD). Set it to fix which Yahoo listing/currency the position uses for live prices.', 'string', '')
+        ,@('price', 'Price per unit the user names for a position without a feed price, raw (e.g. 12,40); empty = unchanged.', 'string', '')
+        ,@('price_date', ('Day of the price (' + (Get-DateParamHint) + '); empty = today.'), 'string', '')
+        ,@('fx_rate', 'Exchange rate the user names for the price currency, raw (e.g. 3,95); empty = unchanged.', 'string', '')
+        ,@('fx_rate_unit', 'units_per_eur (1 euro = X units) or eur_per_unit (1 unit = X euro), as said; never invert.', 'string', '')
+        ,@('fx_rate_date', ('Day of the rate (' + (Get-DateParamHint) + '); empty = today.'), 'string', '')
     ) @(3840, 208)
 
 $nToolSetAssetClasses = New-ToolWorkflowNode 'tool_set_asset_classes' `

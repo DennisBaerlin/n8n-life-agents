@@ -1,17 +1,17 @@
 { "template": "list", "lang": "de", "data": {
   "title": "Deine Abos und Gebühren",
-  "headline": "721,40 €", "headline_note": "zusammen im Jahr",
+  "headline": "9.428,10 €", "headline_note": "zusammen im Jahr",
   "groups": [
-    { "label": "Abos", "sum": "alle 7 zusammen 676,80 € im Jahr", "rows": [
-      { "symbol": "💸", "name": "Kletterhalle Birke", "detail": "🏦 Girokonto", "value": "19,90 €", "note": "im Monat" },
-      { "symbol": "💸", "name": "Tageblatt Muster", "detail": "🏦 Girokonto", "value": "13,20 €", "note": "im Monat" },
-      { "symbol": "💸", "name": "Serienhafen", "detail": "💳 Kreditkarte", "value": "9,75 €", "note": "im Monat" },
-      { "symbol": "💸", "name": "Lauschbox", "detail": "🏦 Girokonto", "value": "5,60 €", "note": "im Monat" },
-      { "symbol": "💸", "name": "Klangdose", "detail": "🏦 Girokonto", "value": "4,40 €", "note": "im Monat" },
-      { "symbol": "💸", "name": "Datenfach", "detail": "🏦 Girokonto", "value": "2,10 €", "note": "im Monat" }
+    { "label": "Abos", "sum": "alle 7 zusammen 8.964,00 € im Jahr", "rows": [
+      { "symbol": "💸", "name": "Seilgarten Ulme", "detail": "🏦 Girokonto", "value": "148,30 €", "note": "im Monat" },
+      { "symbol": "💸", "name": "Morgenblatt Lokal", "detail": "🏦 Girokonto", "value": "126,80 €", "note": "im Monat" },
+      { "symbol": "💸", "name": "Kinokoffer", "detail": "💳 Kreditkarte", "value": "117,45 €", "note": "im Monat" },
+      { "symbol": "💸", "name": "Hörkiste", "detail": "🏦 Girokonto", "value": "109,20 €", "note": "im Monat" },
+      { "symbol": "💸", "name": "Tonwolke", "detail": "🏦 Girokonto", "value": "103,60 €", "note": "im Monat" },
+      { "symbol": "💸", "name": "Speicherfach", "detail": "🏦 Girokonto", "value": "101,15 €", "note": "im Monat" }
     ] },
-    { "label": "Gebühren", "sum": "alle 2 zusammen 44,60 € im Jahr", "rows": [
-      { "symbol": "💸", "name": "Kontoführung", "detail": "🏦 Girokonto", "value": "2,95 €", "note": "im Monat" }
+    { "label": "Gebühren", "sum": "alle 2 zusammen 464,10 € im Jahr", "rows": [
+      { "symbol": "💸", "name": "Kontopreis", "detail": "🏦 Girokonto", "value": "31,40 €", "note": "im Monat" }
     ] }
   ],
   "more": "und 2 weitere unter „Als Text zeigen“",

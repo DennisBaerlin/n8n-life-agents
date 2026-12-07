@@ -1,11 +1,11 @@
 { "template": "list", "lang": "de", "data": {
   "title": "Deine Abos",
-  "headline": "300,60 €", "headline_note": "zusammen im Jahr (ohne Kinder)",
+  "headline": "4.144,80 €", "headline_note": "zusammen im Jahr (ohne Kinder)",
   "groups": [
     { "rows": [
-      { "symbol": "💸", "name": "Tageblatt Muster", "detail": "🏦 Girokonto", "value": "13,20 €", "note": "im Monat" },
-      { "symbol": "💸", "name": "Serienhafen", "detail": "🏦 Girokonto", "value": "9,75 €", "note": "im Monat" },
-      { "symbol": "💸", "name": "Datenfach", "detail": "🏦 Girokonto", "value": "2,10 €", "note": "im Monat" }
+      { "symbol": "💸", "name": "Morgenblatt Lokal", "detail": "🏦 Girokonto", "value": "126,80 €", "note": "im Monat" },
+      { "symbol": "💸", "name": "Filmhafen", "detail": "🏦 Girokonto", "value": "117,45 €", "note": "im Monat" },
+      { "symbol": "💸", "name": "Speicherfach", "detail": "🏦 Girokonto", "value": "101,15 €", "note": "im Monat" }
     ] }
   ],
   "stamp": "Stand 07.12.2026" }, "theme": "light" }

@@ -18,9 +18,25 @@ function Set-TestCardRenderer {
     return $false
 }
 
+# Knopf-Daten eines gesendeten Fotos (ohne Knoepfe: leer; inline_keyboard ist dann $null, die Pipe liefe sonst einmal mit $null).
+function Get-PhotoButtonData($Body) {
+    @(@($Body.reply_markup.inline_keyboard) | Where-Object { $null -ne $_ } | ForEach-Object { @($_) } | ForEach-Object { "$($_.callback_data)" })
+}
+
+# Knopf-Daten gegen Anfaenge: gleiche Zahl, jeder Knopf beginnt mit seinem Anfang. Fuer Knoepfe mit erst im Lauf vergebener Id
+# (q:<frage-id>:<key>); geteilt von Test-CasePhotos (data) und cron_text_test.ps1 (data, photo_data).
+# Test: scripts/dev/card_case_checks_test.ps1
+function Test-ButtonPrefixes([string[]]$Got, [string[]]$Want) {
+    $Got = @($Got); $Want = @($Want)
+    if ($Got.Count -ne $Want.Count) { return $false }
+    for ($i = 0; $i -lt $Want.Count; $i++) { if (-not $Got[$i].StartsWith($Want[$i], [StringComparison]::Ordinal)) { return $false } }
+    return $true
+}
+
 # Bild-Karten (agent.tool_show_list): expect_photos {count, button, texts} = genau count sendPhoto an den Fall-Chat, jedes mit
 # protect_content und PNG-Datei, Knopf-Daten button nur am letzten; texts = Zahl der sendMessage an den Fall-Chat (Ankuendigung,
-# Text-Liste); buttons = Knopf-Daten je Foto statt button (zweiter Versuch desselben Fotos, leer = ohne Knopf). Ohne Bild-Fall: count 0 heisst „kein Foto“ (Text-Liste als Ersatz).
+# Text-Liste); buttons = Knopf-Daten je Foto statt button (zweiter Versuch desselben Fotos, leer = ohne Knopf); data = Anfaenge der
+# Knopf-Daten jedes Fotos (Test-ButtonPrefixes, wie im Cron-Test). Ohne Bild-Fall: count 0 heisst „kein Foto“ (Text-Liste als Ersatz).
 function Test-CasePhotos($Tc, $Reqs) {
     if ($null -eq $Tc.expect_photos) { return $true }
     $e = $Tc.expect_photos
@@ -32,7 +48,12 @@ function Test-CasePhotos($Tc, $Reqs) {
     for ($i = 0; $i -lt $photos.Count; $i++) {
         $b = $photos[$i].body
         if ("$($b.protect_content)" -ne 'true' -or $b.doc_png -ne $true) { $ok = $false; Write-Host "    Foto $($i + 1): protect_content=$($b.protect_content) png=$($b.doc_png)" -ForegroundColor Red }
-        $data = @($b.reply_markup.inline_keyboard | ForEach-Object { @($_) } | ForEach-Object { "$($_.callback_data)" })
+        $data = Get-PhotoButtonData $b
+        if ($null -ne $e.data) {
+            $pre = @($e.data | Where-Object { $null -ne $_ })
+            if (-not (Test-ButtonPrefixes $data $pre)) { $ok = $false; Write-Host "    Foto $($i + 1): Knopfdaten '$($data -join ',')' (erwartet Anfaenge '$($pre -join ',')')" -ForegroundColor Red }
+            continue
+        }
         $want = if ($null -ne $e.buttons) { @(@($e.buttons)[$i] | Where-Object { $_ }) } elseif ($i -eq $photos.Count - 1 -and $e.button) { @("$($e.button)") } else { @() }
         if (($data -join ',') -ne ($want -join ',')) { $ok = $false; Write-Host "    Foto $($i + 1): Knopf '$($data -join ',')' (erwartet '$($want -join ',')')" -ForegroundColor Red }
     }

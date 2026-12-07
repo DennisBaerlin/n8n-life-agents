@@ -68,7 +68,7 @@ $Recipient = @{ 'owner' = $OwnerUid; 'person:lena' = $LenaUid }
 
 # SQL ueber eine Datei, nicht per -c (Grund: Invoke-SqlViaTempFile in test_common.ps1). Leere Fall-Felder (kein reset_sql) sind ein No-op.
 . "$PSScriptRoot\..\lib\test_common.ps1"
-. "$PSScriptRoot\lib\card_case_checks.ps1"   # Set-TestCardRenderer
+. "$PSScriptRoot\lib\card_case_checks.ps1"   # Set-TestCardRenderer, Get-PhotoButtonData, Test-ButtonPrefixes
 function Invoke-Sql([string]$Sql) { Invoke-SqlViaTempFile -Container $Container -Sql $Sql -AsLines }
 function Invoke-LifeagentsConfig([string[]]$CmdArgs) {
     $a = @('exec', '-e', 'LIFEAGENTS_HITL_CHAT_APPROVAL=true', $Container, 'lifeagents', 'config') + $CmdArgs
@@ -260,17 +260,19 @@ try {
                 $ph = @($sends | Where-Object { $_.method -eq 'sendPhoto' })
                 $tx = @($sends | Where-Object { $_.method -ne 'sendPhoto' })
                 if ($ph.Count -ne [int]$c.expect_photos.count) { $errs += "Fotos: $($ph.Count), erwartet $($c.expect_photos.count)" }
-                if ($tx.Count -ne [int]$c.expect_photos.texts) { $errs += "Text-Sends: $($tx.Count), erwartet $($c.expect_photos.texts)" }
+                if ($tx.Count -ne [int]$c.expect_photos.texts) {
+                    # die Sends selbst nennen: die Zahl allein laesst im CI-Protokoll offen, welcher Text zu viel kam (Testdaten sind erfunden)
+                    $seen = @($tx | ForEach-Object { $t = (Get-RequestText $_) -replace '\s+', ' '; "$($_.method): $($t.Substring(0, [math]::Min(160, $t.Length)))" })
+                    $errs += "Text-Sends: $($tx.Count), erwartet $($c.expect_photos.texts) [$($seen -join ' | ')]"
+                }
                 for ($pi = 0; $pi -lt $ph.Count; $pi++) {
                     $x = $ph[$pi]
                     if ("$($x.body.protect_content)" -ne 'true' -or $x.body.doc_png -ne $true) { $errs += "Foto ungeschuetzt oder kein PNG (protect_content=$($x.body.protect_content))" }
                     $per = $null -ne $c.expect_photos.photo_data
                     if ($per -or $null -ne $c.expect_photos.data) {
-                        # Foto ohne Knoepfe: inline_keyboard ist $null, und die Pipe liefe einmal mit $null (ein leerer Knopf)
-                        $got = @(@($x.body.reply_markup.inline_keyboard) | Where-Object { $null -ne $_ } | ForEach-Object { @($_) } | ForEach-Object { "$($_.callback_data)" })
+                        $got = Get-PhotoButtonData $x.body
                         $want = if ($per) { @($c.expect_photos.photo_data[$pi] | Where-Object { $null -ne $_ }) } else { @($c.expect_photos.data) }
-                        $bad = ($got.Count -ne $want.Count) -or (@(0..([math]::Max(0, $want.Count - 1)) | Where-Object { $want.Count -and -not $got[$_].StartsWith([string]$want[$_]) }).Count -gt 0)
-                        if ($bad) { $errs += "Foto $($pi + 1): Knopfdaten '$($got -join ',')' (erwartet Anfaenge '$($want -join ',')')" }
+                        if (-not (Test-ButtonPrefixes $got $want)) { $errs += "Foto $($pi + 1): Knopfdaten '$($got -join ',')' (erwartet Anfaenge '$($want -join ',')')" }
                     }
                 }
             }

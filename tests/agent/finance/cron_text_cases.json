@@ -482,7 +482,7 @@
     "card_renderer": "on",
     "recipient": "owner",
     "reset_sql": [
-      "DELETE FROM agent.chat_prompts WHERE kind IN ('subscription_offer', 'subscription_list');",
+      "DELETE FROM agent.chat_prompts WHERE kind IN ('subscription_offer', 'subscription_list') OR (chat_id = '__OWNER_UID__' AND status IN ('open', 'queued'));",
       "DELETE FROM core.proactive_budget WHERE slot = 'subscription_offer';",
       "DELETE FROM finance.subscription_offers;",
       "DELETE FROM finance.recurring_payments WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctfso%');",

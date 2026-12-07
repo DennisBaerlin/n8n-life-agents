@@ -1201,6 +1201,14 @@ repos:
         pass_filenames: false
         files: ^(scripts/(post_merge_regenerate|dev/post_merge_regenerate_test|gen_fn_catalog)\.ps1|\.gitattributes|docs/fn_catalog\.md)$
 
+      - id: card-case-checks-test
+        priority: 10
+        name: card_case_checks_test (photo button checks of the card cases, incl. prefixes for ids assigned at run time)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/card_case_checks_test.ps1
+        pass_filenames: false
+        files: ^scripts/dev/(lib/card_case_checks|card_case_checks_test|cron_text_test|real_ingress_test)\.ps1$
+
       # Nach Merge/Pull: erzeugte UI-Tokens, Site und fn-Katalog neu bauen, wenn deren Quellen im Merge geaendert wurden. Ergebnis bleibt
       # unkommittet im Arbeitsbaum (kein Auto-Commit). Braucht `prek install --hook-type post-merge --hook-type post-commit`
       # (install_git_hooks.ps1). Git ruft post-merge nicht, wenn ein Konflikt-Merge von Hand per `git commit` abgeschlossen wird;

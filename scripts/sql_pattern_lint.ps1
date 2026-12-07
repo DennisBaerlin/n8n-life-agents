@@ -1,8 +1,8 @@
 #Requires -Version 7.6
-# sql_pattern_lint.ps1 -- SQL-Muster, die in Audits still falsch gerechnet oder abgelehnt haben (Regeln W6a..W6m).
-# Scan: packages/*/db/migrations/R__*.sql und packages/*/db/*_init.sql (V__ sind eingefroren), ohne Kommentare und Text-
-# Literale. Keine Ausnahmeliste, keine Zeilen-Marker: wo eine Form erlaubt ist, beschreibt die Regel sie messbar.
-# Jede Fundzeile nennt Regel, Datei, Zeile und die Abhilfe.
+# sql_pattern_lint.ps1 -- SQL-Muster, die still falsch rechnen oder ablehnen (Regeln W6a..W6i, W6l).
+# Scan: packages/*/db/migrations/R__*.sql und packages/*/db/*_init.sql (V__ sind eingefroren), ohne Kommentare; Text-Literale
+# nur, wo die Regel sie prueft. W6e liest zusaetzlich die tool_-Workflows, W6f die Aufrufer in packages/, provisioning/,
+# scripts/ und die Tests. Keine Ausnahmeliste, keine Zeilen-Marker: wo eine Form erlaubt ist, beschreibt die Regel sie messbar.
 #
 # Aufruf: .\scripts\sql_pattern_lint.ps1 [-Only W6a,W6d] [-Root <Baum>]   (-Root nur fuer den Test)
 # Test: scripts/dev/sql_pattern_lint_test.ps1. Exit-Code = Anzahl Funde, hoechstens 255. Kein Docker, kein Netz.
@@ -105,7 +105,7 @@ function Get-FunctionAt($File, [int]$Pos) {
     return $null
 }
 
-# Linker Operand vor Position $Pos: zurueck bis AND/OR/IF/ELSIF/WHEN der eigenen Klammer-Ebene oder zur oeffnenden Klammer.
+# Linker Operand vor Position $Pos: zurueck bis AND/OR/NOT/IF/ELSIF/WHEN der eigenen Klammer-Ebene oder zur oeffnenden Klammer.
 function Get-LeftOperand($File, [int]$From, [int]$Pos) {
     $mask = $File.mask; $d = 0
     for ($i = $Pos - 1; $i -ge $From; $i--) {

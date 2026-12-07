@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # Fehl- und Gutfaelle von scripts/sql_pattern_lint.ps1 in einem Wegwerf-Baum (-Root). Je Regel mindestens ein Fall, der rot sein
-# muss (mit Datei und Zeile in der Meldung), und einer mit der richtigen Schreibweise, der gruen sein muss. Jeder Fall laeuft nur
+# muss (ausser bei W6d und W6f samt Datei und Zeile), und einer mit der richtigen Schreibweise, der gruen sein muss. Jeder Fall laeuft nur
 # mit seiner Regel (-Only), damit ein Mini-Baum nicht an einer anderen Regel haengt.
 # gate: manual (Verdrahtung samt Lint in .pre-commit-config.yaml erst, wenn der Bestand je Regel behoben ist)
 # Usage: .\scripts\dev\sql_pattern_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle, hoechstens 255. Kein Docker.

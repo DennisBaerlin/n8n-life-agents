@@ -11,7 +11,13 @@ const gate = JSON.parse(fs.readFileSync(path.join(WF, fs.readdirSync(WF).find((f
 const code = gate.nodes.find((n) => n.name === 'Compose messages').parameters.jsCode;
 const texts = (lang) => Object.assign({}, ...['core', 'finance', 'estate', 'career'].map((p) => JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', p, 'locales', lang + '.json'), 'utf8'))),
   { 'zz.hitl.title': 'Konto anlegen', 'zz.hitl.ask': 'Schon da – abhaken?', 'zz.label.a': 'Betrag' });
-const bundle = (lang, locale, extra) => Object.assign({ lang, locale, t: texts(lang) }, extra || {});
+// Wie core.fn_ui_texts liefert (Beweis: tests/db/core/test_fn_hitl_texts.sql): {owner} ist schon der Vorname, ohne Namen der
+// Text <key>.fallback. Der Renderer selbst leert jeden unbekannten Platzhalter, roher Katalog ergaebe eine Luecke.
+const delivered = (lang, owner) => {
+  const t = texts(lang);
+  return Object.fromEntries(Object.entries(t).map(([k, v]) => [k, !String(v).includes('{owner}') ? v : owner ? v.replaceAll('{owner}', owner) : t[k + '.fallback']]));
+};
+const bundle = (lang, locale, extra, owner = 'Erika') => Object.assign({ lang, locale, t: delivered(lang, owner) }, extra || {});
 const compose = (summary, member) => {
   const nodes = { Start: { summary }, 'Render texts': { r: { owner: bundle('de', 'de-DE'), member: member || null, languages: { de: 'Deutsch' }, today: '2026-12-02' } } };
   return new Function('$', code)((name) => ({ first: () => ({ json: nodes[name] }) })).json;
@@ -54,12 +60,18 @@ test('Antrag an den Owner: Ablehnen, kein Anpassen, Name des Mitglieds, Sprache 
 test('Mitglied vor der Owner-Freigabe: Zeile und Ausgang behaupten nichts Fertiges', () => {
   for (const kind of ['create', 'change', 'book', 'delete', 'end']) {
     const r = compose(sum(kind), bundle('de', 'de-DE', { name: 'Lena' }));
-    assert.equal(r.member_co.outcome.a, texts('de')['core.hitl.out_member_sent']);
+    assert.equal(r.member_co.outcome.a, '📨 Dein Wunsch ging an Erika. Es ändert sich erst etwas, wenn Erika zustimmt.');
     assert.notEqual(r.member.outcome.a, r.member_co.outcome.a);
-    assert.match(r.member_co.caption, /Haushalts-Owner/);
+    assert.match(r.member_co.caption, /^Dafür braucht es ein Ja von Erika\. Tippst du auf „[^“]+“, frage ich Erika\.$/);
     assert.deepEqual(r.member_co.choices, r.member.choices);
     assert.equal(r.member_co.outcome.d, r.member.outcome.d);
   }
+});
+
+test('Mitglied ohne bekannten Vornamen des Owners: Ersatztext statt Luecke', () => {
+  const r = compose(sum('create'), bundle('de', 'de-DE', { name: 'Lena' }, null));
+  assert.equal(r.member_co.outcome.a, '📨 Dein Wunsch ging an die Person, die den Haushalt eingerichtet hat. Es ändert sich erst etwas, wenn sie zustimmt.');
+  assert.equal(r.member_co.caption, 'Dafür braucht es ein Ja von der Person, die den Haushalt eingerichtet hat. Tippst du auf „Anlegen“, frage ich diese Person.');
 });
 
 test('Info an den Owner: nur Als Text zeigen', () => {

@@ -9,7 +9,7 @@ Es gibt zwei gleichwertige Wege. Der Bot kann danach in beiden dasselbe. Die Fra
 - **Ja, ich habe einen eigenen Linux-Server** (am besten eine virtuelle Maschine) und etwas Technik-Wissen: **Einrichter für Linux.** Ein Befehl im Terminal startet ihn, die Fragen beantwortest du in einem Fragebogen im Browser deines Laptops. Ins Internet kommt der Bot per Tunnel (empfohlen) oder FritzBox-Freigabe. Anleitung: [Auf einem Linux-Server](linux.html).
 - **Nein, ich habe einen Mac oder Windows-PC**, der durchlaufen kann, und kein Technik-Wissen: **Start-App.** Datei laden, App öffnen, die Fragen kommen im Fenster. Ins Internet kommt der Bot per Tunnel (empfohlen) oder FritzBox-Freigabe. Anleitung: [Installation mit der Start-App](start-app.html).
 
-Diese Seite sammelt, was für beide Wege gilt: was du vorher brauchst, wie der Bot ins Internet kommt, wie du Telegram verbindest, wie du Funktionen dazunimmst und welche Befehle es danach gibt. Den Ablauf der Einrichtung selbst beschreiben die Seiten der beiden Wege. Der Bot läuft auf beiden in Docker. Die Einrichtung bringt das **Grundsystem** mit (Telegram-Bot, Hilfe, Einrichtungs-Assistent, Erinnerungen); die Fach-Funktionen — Finanzen, Karriere, Nachlass, Dokumente — wählst du **einzeln** dazu (siehe [„Funktionen hinzufügen"](#funktionen-hinzufügen)). Wie Telegram deinen Rechner erreicht, ist eine der Fragen (siehe [„Erreichbarkeit"](#erreichbarkeit)): am einfachsten über einen **Tunnel**, den die Einrichtung selbst einrichtet.
+Diese Seite sammelt, was für beide Wege gilt: was du vorher brauchst, wie der Bot ins Internet kommt, wie du Telegram verbindest, wie du Funktionen dazunimmst und welche Befehle es danach gibt. Den Ablauf der Einrichtung selbst beschreiben die Seiten der beiden Wege. Der Bot läuft auf beiden in Docker. Die Einrichtung bringt das **Grundsystem** mit (Telegram-Bot, Hilfe, Einrichtungs-Assistent, Erinnerungen); die Fach-Funktionen — Finanzen, Karriere, Nachlass, Dokumente — wählst du **einzeln** dazu (siehe [„Funktionen hinzufügen"](#funktionen-dazunehmen)). Wie Telegram deinen Rechner erreicht, ist eine der Fragen (siehe [„Erreichbarkeit"](#erreichbarkeit)): am einfachsten über einen **Tunnel**, den die Einrichtung selbst einrichtet.
 
 ## Bevor du startest
 
@@ -39,24 +39,32 @@ Hast du den Tunnel gewählt, richtet die Installation Tailscale ein und zeigt di
 Ein einziger Durchlauf richtet alles ein:
 
 - **PostgreSQL 17** (die Datenbank) — die Hauptversion bleibt fest.
-- **n8n 2.49.9** (die Workflow-Engine, auf der Orchestrator und alle Agenten laufen).
+- **n8n 2.49.9** (das Programm im Hintergrund, siehe [unten](#n8n-zugang)).
 - Beim **Tunnel**: **Tailscale**. Es lässt nach außen ausschließlich den Telegram-Nachrichtenweg durch.
 - Beim **FritzBox-Weg** bringt der Verbund seinen eigenen Türsteher (HTTPS-Zugang) mit; er lässt nach außen ausschließlich den Telegram-Nachrichtenweg durch und sperrt alles andere.
 - Das komplette **Datenbank-Schema** samt Grunddaten (Modell-Liste, zentrale Einstellungen, die englischen Verhaltens-Anweisungen der Agenten — keine persönlichen Daten).
-- Die **Owner-Einrichtung:** dein n8n-Zugang wird angelegt, ein interner Zugriffsschlüssel erzeugt, Lese-Rollen für die Datenbank eingerichtet und der Telegram-Bot vorbereitet.
+- **Deine Einrichtung als Besitzer:** das Programm im Hintergrund wird eingerichtet, die Verbindung zu deinen gespeicherten Daten wird eingerichtet und der Telegram-Bot wird vorbereitet.
 - Die **Workflows des Grundsystems** (Orchestrator, Hilfe, Einrichtungs-Assistent, Erinnerungen, Werkzeuge) werden eingespielt und aktiviert.
-- Die Betriebs-Befehlszeile **`lifeagents`** (siehe [unten](#betrieb-danach-die-lifeagents-befehlszeile)).
+- Das Hilfsprogramm **`lifeagents`** für später (siehe [unten](#befehle)).
 - Die **Fach-Funktionen** (Finanzen, Karriere, Nachlass & Vorsorge, Dokumente) sind eigene Pakete. Welche davon gleich mitkommen sollen, fragt der Fragebogen bei der Erstinstallation — als Auswahl-Liste mit einem Satz je Funktion; „Nur Grundsystem" heißt: später. Das Grundsystem läuft auch ganz ohne sie: Fragst du den Bot nach etwas aus einem nicht installierten Bereich, sagt er dir freundlich, dass die Funktion fehlt, und (dir als Besitzer) mit welchem Befehl du sie nachinstallierst.
 
-## Funktionen hinzufügen
+## Das Programm im Hintergrund {#n8n-zugang}
 
-Die Fach-Funktionen sind eigene **Pakete** (mehr dazu unter [Pakete](pakete.html)). Hast du bei der Installation „Nur Grundsystem" gewählt oder willst du später mehr, installierst du sie, wann du willst — einzeln oder mehrere auf einmal:
+Im Alltag musst du dazu nichts tun: Im Hintergrund arbeitet n8n, das Programm, auf dem alle Funktionen deines Assistenten laufen. Alles Alltägliche erledigst du im Chat mit deinem Assistenten.
+
+Das Konto samt Passwort für n8n legt die Einrichtung selbst an, sowohl mit der Start-App als auch auf einem Linux-Server. Dieses Passwort wird dir nicht angezeigt, und für dich ist kein Zugang zu n8n vorgesehen, weil du dort nichts einstellen musst.
+
+## Funktionen hinzufügen {#funktionen-dazunehmen}
+
+Die Fach-Funktionen sind eigene **Pakete** (mehr dazu unter [Pakete](pakete.html)). Hast du bei der Installation „Nur Grundsystem" gewählt oder willst du später mehr, installierst du sie, wann du willst — einzeln oder mehrere auf einmal. Tippe den Befehl im Textfenster ein (so geht das: [So gibst du einen Befehl ein](#befehle)):
 
 ```bash
 lifeagents package install
 ```
 
 Es öffnet sich eine Auswahl-Liste (Leertaste markiert, Enter startet). Danach läuft es wie bei der Erstinstallation: **erst alle Fragen** der gewählten Pakete — zum Beispiel die Zugänge für die Job-Suche oder dein Bundesland für Fristen im Nachlass-Bereich, jeweils mit Erklärung —, dann die **Übersicht vor dem Installieren** (prüfen, einzeln ändern oder abbrechen), dann eine Zeile je Paket (✓ fertig / ✗ Problem) und zum Schluss eine Zusammenfassung. Dein Bot kennt die neue Funktion sofort; `/help` und das Telegram-Befehlsmenü passen sich automatisch an. Ein Paket lässt sich später vorübergehend ausschalten (`lifeagents package deactivate`) oder wieder entfernen (`lifeagents package uninstall`).
+
+**Ausgeschaltet oder nicht fertig eingerichtet?** Eine ausgeschaltete Funktion schaltest du mit `lifeagents package activate` wieder ein. Ist eine Funktion nicht fertig eingerichtet, holst du das mit `lifeagents package install` nach. Beide Befehle zeigen dir eine Auswahl-Liste.
 
 **Updates behalten deine Auswahl:** `lifeagents update` aktualisiert genau das Grundsystem und die Pakete, die du installiert hast — ein entferntes Paket kommt nicht zurück, ein ausgeschaltetes bleibt aus, und Einstellungen, die du selbst geändert hast, bleiben erhalten.
 
@@ -146,9 +154,17 @@ Die Abschluss-Übersicht im Terminal endet mit einem kurzen Fahrplan — dasselb
 
 Was eingeladene Haushaltsmitglieder tun, steht auf [Erste Schritte](erste-schritte.html).
 
+## So gibst du einen Befehl ein {#befehle}
+
+Befehle tippst du in ein Textfenster, nicht in den Chat. Die Programme deines Assistenten laufen auf deinem Rechner in „Docker“ (einer Art abgeschlossener Kiste); darum steht vor jedem Befehl ein kurzer Vorsatz. Auf dieser Seite stehen alle Befehle ohne ihn, tippe ihn immer davor. Der Vorsatz heißt `docker exec -it lifeagents-master`; aus `lifeagents reconfigure core` wird also `docker exec -it lifeagents-master lifeagents reconfigure core`.
+
+- **Start-App auf dem Mac:** Öffne das Programm „Terminal“ (suche es mit der Lupe oben rechts) und tippe `docker exec -it lifeagents-master lifeagents doctor`. Das ist die Prüfung, die du bei Problemen brauchst.
+- **Start-App auf dem Windows-PC:** Öffne das Startmenü, tippe „PowerShell“ und öffne das Programm. Dort tippst du denselben Befehl: `docker exec -it lifeagents-master lifeagents doctor`.
+- **Einrichter für Linux (eigener Server):** Tippe den Befehl im Terminal deines Servers (dort, wo du den Einrichter gestartet hast). Gehört dein Konto nicht zu den Verwaltern, setze `sudo` davor: `sudo docker exec -it lifeagents-master lifeagents doctor`. `sudo` gibt dir für diesen einen Befehl die nötigen Rechte.
+
 ## Betrieb danach: die `lifeagents`-Befehlszeile
 
-Nach der Installation steht dir auf der Maschine eine kleine Befehlszeile (CLI) für den laufenden Betrieb zur Verfügung. **Du musst dir die Befehle nicht merken:** tippst du nur `lifeagents` (ohne alles), öffnet sich ein Menü, durch das du mit den **Pfeiltasten** navigierst und mit **Enter** auswählst — und lässt du bei einem Befehl das Argument weg (z. B. den Paketnamen bei `package install`), bietet dir die CLI eine Auswahl-Liste an; bei Mehrfachwahl markierst du Einträge mit der **Leertaste**. In Skripten und ohne Terminal verhält sich alles exakt wie eine klassische CLI (kein Menü). Die Tabelle hier ist nur der grobe Überblick — die **vollständige, immer aktuelle Referenz** (alle Befehle, Unterbefehle und Optionen) zeigt dir `lifeagents help` und je Bereich `lifeagents <befehl> help` direkt auf der Maschine; diese Hilfe-Ausgabe wird automatisch gegen den Code geprüft und kann nicht veralten:
+Nach der Installation steht dir auf der Maschine eine kleine Befehlszeile (das Programm `lifeagents`, das du im Textfenster bedienst) für den laufenden Betrieb zur Verfügung. **Du musst dir die Befehle nicht merken:** tippst du nur `lifeagents` (ohne alles), öffnet sich ein Menü, durch das du mit den **Pfeiltasten** navigierst und mit **Enter** auswählst — und lässt du bei einem Befehl den Namen weg (z. B. den Paketnamen bei `package install`), bietet dir die Befehlszeile eine Auswahl-Liste an; bei Mehrfachwahl markierst du Einträge mit der **Leertaste**. In Skripten und ohne Terminal verhält sich alles exakt wie ein gewöhnliches Befehlszeilen-Programm (kein Menü). Die Tabelle hier ist nur der grobe Überblick — die **vollständige, immer aktuelle Referenz** (alle Befehle, Unterbefehle und Optionen) zeigt dir `lifeagents help` und je Bereich `lifeagents <befehl> help` direkt auf der Maschine; diese Hilfe-Ausgabe wird automatisch gegen den Code geprüft und kann nicht veralten:
 
 | Befehl | Wofür |
 |---|---|
@@ -165,6 +181,30 @@ Nach der Installation steht dir auf der Maschine eine kleine Befehlszeile (CLI) 
 | Entfernen | Nicht über `lifeagents`: Auf dem Linux-Server `bash setup.sh --uninstall` (siehe [Entfernen](linux.html#entfernen)), mit der Start-App der Menüpunkt **Deinstallieren**. Daten werden nur nach Rückfrage gelöscht. |
 | `lifeagents version` | Zeigt, welche Version gerade installiert ist. |
 | `lifeagents help` | Die vollständige Befehls-Referenz (je Bereich: `lifeagents <befehl> help`). |
+
+## KI-Schlüssel ersetzen {#ki-key-tauschen}
+
+Nimmt Anthropic den KI-Schlüssel nicht mehr an (zum Beispiel, weil du ihn gelöscht hast), macht dein Assistent Pause und sagt es im Chat. Mit einem neuen Schlüssel geht es weiter:
+
+1. Lege bei Anthropic einen neuen Schlüssel an (öffne `platform.claude.com/settings/keys`, melde dich an und tippe auf **Create Key**, das heißt „Schlüssel erstellen“) und kopiere ihn gleich. Anthropic zeigt den Schlüssel nur einmal an.
+2. Gib im Textfenster `lifeagents reconfigure core` ein (so geht das: [So gibst du einen Befehl ein](#befehle)).
+3. Wähle mit den Pfeiltasten **Angaben ändern …** und drücke **Enter**. Wähle dann **Anthropic-API-Schlüssel** und füge den neuen Schlüssel ein.
+4. Wähle **Fertig — speichern und anwenden**. Dein Assistent richtet sich neu ein, das dauert einige Minuten.
+5. Tippe im Chat in der Nachricht, mit der dein Assistent die Pause gemeldet hat, auf **Anleitung zum Schlüssel** und unter der Anleitung auf **Erledigt – KI prüfen**. Dein Assistent prüft sofort, ob er wieder antworten kann.
+
+Den alten Schlüssel kannst du bei Anthropic danach löschen.
+
+## Sprachnachrichten einrichten {#sprachnachrichten}
+
+Damit dein Assistent Sprachnachrichten versteht, braucht er einen Schlüssel von Google, und zwar im bezahlten Tarif, nicht in der kostenlosen Stufe. Nur dann nutzt Google deine Daten laut Google nicht zum Training. So richtest du das ein:
+
+1. Öffne `aistudio.google.com` und melde dich mit deinem Google-Konto an. Tippe auf **Get API key**, dann auf **Create API key** (das heißt „Schlüssel erstellen“) und kopiere den Schlüssel.
+2. Schalte bei Google für den neuen Schlüssel die Abrechnung ein (Google nennt den Bereich dazu „Projekt“). Das ist der bezahlte Tarif, Google rechnet dann nach Verbrauch mit dir ab.
+3. Gib im Textfenster `lifeagents reconfigure core` ein (so geht das: [So gibst du einen Befehl ein](#befehle)).
+4. Wähle mit den Pfeiltasten **Angaben ändern …** und drücke **Enter**. Wähle dann **Google-API-Schlüssel** und füge den Schlüssel ein.
+5. Wähle **Fertig — speichern und anwenden**. Nach einigen Minuten versteht dein Assistent Sprachnachrichten. Sprachnachrichten von vorher müssen noch einmal geschickt werden.
+
+Klappt es trotz eingetragenem Schlüssel nicht, prüfe bei Google den bezahlten Tarif und trag den Schlüssel mit denselben Schritten neu ein.
 
 ## Etwas stimmt nicht?
 

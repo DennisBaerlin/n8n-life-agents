@@ -11,7 +11,7 @@ SET LOCAL TimeZone = 'Europe/Berlin';
 
 DO $$
 DECLARE
-  r jsonb; inc bigint;
+  r jsonb; inc bigint; inc2 bigint;
 BEGIN
   INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
   VALUES ('family', 'llm_cb fixture', NULL, 'lazy', E'## fam',
@@ -60,6 +60,21 @@ BEGIN
   r := core.fn_handle_llm_cb(jsonb_build_object('data', 'llm:wait:' || inc, 'chat_id', '7901', 'chat_type', 'private'));
   IF (r->>'ok')::boolean IS NOT FALSE OR (SELECT owner_choice FROM core.llm_incidents WHERE id = inc) IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL [4 wait ohne Datum]: %', r; END IF;
+
+  -- (4b) guide auch bei abgelehntem KI-Schluessel (auth): die Anleitung zum Ersetzen, danach der Knopf btn_check;
+  --      bei einer Stoerung (outage) gibt es keine Anleitung (Toast)
+  UPDATE core.llm_incidents SET closed_at = now(), close_reason = 'recovered' WHERE id = inc;
+  r := core.fn_llm_incident_note(jsonb_build_object('code','auth','source','orchestrator'));
+  inc2 := (r->>'incident_id')::bigint;
+  r := core.fn_handle_llm_cb(jsonb_build_object('data', 'llm:guide:' || inc2, 'chat_id', '7901', 'chat_type', 'private'));
+  IF (r->>'ok')::boolean IS NOT TRUE OR r->'reply'->>'text' <> 'core.llm_pause.guide_key'
+     OR r->'reply'->'buttons'->0->0->>'data' <> 'llm:check:' || inc2 THEN RAISE EXCEPTION 'FAIL [4b auth guide]: %', r; END IF;
+  UPDATE core.llm_incidents SET closed_at = now(), close_reason = 'recovered' WHERE id = inc2;
+  r := core.fn_llm_incident_note(jsonb_build_object('code','outage','source','orchestrator'));
+  inc2 := (r->>'incident_id')::bigint;
+  r := core.fn_handle_llm_cb(jsonb_build_object('data', 'llm:guide:' || inc2, 'chat_id', '7901', 'chat_type', 'private'));
+  IF (r->>'ok')::boolean IS NOT FALSE OR r->>'toast' IS NULL THEN RAISE EXCEPTION 'FAIL [4b outage ohne guide]: %', r; END IF;
+  UPDATE core.llm_incidents SET closed_at = now(), close_reason = 'recovered' WHERE id = inc2;
 
   -- (5) replay: eigene Texte + Datei zusammengefuehrt (Datei primaer, Texte als Bildunterschrift), Sprachnachricht nicht;
   --     fremde Nachricht bleibt; die eigenen sind danach weg. Nachgespielt wird erst nach dem Ende des Vorfalls.

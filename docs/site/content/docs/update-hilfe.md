@@ -9,7 +9,12 @@ Zwei Dinge gelten immer:
 - **Vor jedem Update, das die Version wechselt, wird gesichert.** Die ganze Datenbank wird verschlüsselt auf dem Rechner abgelegt, auf dem dein Assistent läuft; die letzten zwei Sicherungen bleiben liegen. Suchen musst du sie nie: `lifeagents rollback` holt sich die passende selbst.
 - **Das vollständige Protokoll** eines Updates aus dem Chat steht in einer Datei. Wo sie liegt (der „Pfad“), nennt die Nachricht. Zum Ansehen öffnest du auf dem Rechner, auf dem dein Assistent läuft, ein Fenster für Befehle (Mac: „Terminal“, Windows: „PowerShell“, Server: sein Terminal) und gibst dort `docker exec lifeagents-master cat <Pfad>` ein. Statt `<Pfad>` setzt du den Pfad aus der Nachricht ein.
 
-Alle Befehle auf dieser Seite führst du auf dem Server als root aus (meist mit `sudo` davor).
+## So gibst du einen Befehl ein {#befehle}
+
+Die Befehle auf dieser Seite beginnen mit `lifeagents`. Wie du sie eingibst, hängt davon ab, wie du installiert hast:
+
+- **Docker-Verbund (Linux-Server mit `setup.sh`, Start-App auf dem Mac oder Windows-PC):** Setze `docker exec -it lifeagents-master` davor, also zum Beispiel `docker exec -it lifeagents-master lifeagents doctor`. Auf dem Mac gibst du das im Terminal ein, unter Windows in der PowerShell. Heißt dein Projekt anders als `lifeagents`, steht der Name vor `-master`; die Update-Meldung im Terminal (`lifeagents doctor`) zeigt dir den Befehl fertig.
+- **Klassische Installation auf dem Server:** Gib den Befehl direkt als root ein (meist mit `sudo` davor), zum Beispiel `sudo lifeagents doctor`.
 
 ## Nichts wurde geändert {#unchanged}
 
@@ -26,7 +31,7 @@ Das Update ist abgebrochen, **bevor** es etwas am System geändert hat. Dein Sys
 | Die Datenbank war nicht erreichbar | `lifeagents doctor` zeigt, was mit der Datenbank los ist. |
 | Die Sicherung ist fehlgeschlagen | Meist fehlt Speicherplatz. Platz schaffen (wie bei „Nicht genug Speicherplatz“), dann **Erneut versuchen**. Ohne Sicherung wird bewusst nicht aktualisiert. |
 
-Nach zwei vergeblichen Wiederholungen bietet der Bot keinen Knopf mehr an. Versuche es dann später im Terminal mit `lifeagents update`.
+Nach zwei vergeblichen Wiederholungen bietet der Bot keinen Knopf mehr an. Versuche es dann später im Terminal mit `lifeagents update` (siehe [So gibst du einen Befehl ein](#befehle)).
 
 ## Sicherheitswarnung: nicht installiert {#security}
 
@@ -38,7 +43,7 @@ Das Update wurde **nicht** installiert, weil die heruntergeladene Datei keine g�
 
 Die neue Version braucht eine Angabe, die noch fehlt, zum Beispiel einen neuen Pflicht-Schlüssel. Nichts wurde geändert, dein System läuft weiter. So geht es weiter:
 
-1. Auf dem Server `lifeagents reconfigure` ausführen und die fehlende Angabe eintragen. Die Nachricht sagt, welche es ist.
+1. Gib `lifeagents reconfigure core` ein (siehe [So gibst du einen Befehl ein](#befehle)). Wähle **Angaben ändern …**, dann in der Liste die fehlende Angabe, trag sie ein und wähle **Fertig — speichern und anwenden**. Die Nachricht sagt, welche Angabe fehlt.
 2. Danach auf der Update-Karte im Chat noch einmal **Jetzt aktualisieren** tippen.
 
 ## Teilweise eingespielt {#partial}
@@ -46,24 +51,30 @@ Die neue Version braucht eine Angabe, die noch fehlt, zum Beispiel einen neuen P
 Die neue Version läuft, aber ein Teil davon (zum Beispiel ein Paket wie Finanzen) ließ sich nicht einrichten. Dieser Teil funktioniert eventuell nicht.
 
 1. **Erneut versuchen** tippen. Ein zweiter Lauf setzt dort an, wo es gehakt hat, und behebt kurze Netz- oder Zeitprobleme meistens.
-2. Hilft das nicht: `lifeagents doctor` zeigt, was noch nicht stimmt.
+2. Hilft das nicht: `lifeagents doctor` zeigt, was noch nicht stimmt (siehe [So gibst du einen Befehl ein](#befehle)).
 
 ## Mittendrin abgebrochen {#midway}
 
 Das Update hat schon angefangen, das System umzubauen, und ist dann in einem Schritt abgebrochen (zum Beispiel, weil n8n nach dem Update nicht wieder gestartet ist). Die Nachricht nennt den Schritt. Dein System läuft, aber vielleicht nicht vollständig.
 
-1. **Erneut versuchen** tippen. Das Update setzt an der Abbruchstelle fort und nutzt dieselbe Sicherung.
+1. **Erneut versuchen** tippen. Das Update macht dort weiter, wo es stehen geblieben ist, und nutzt dieselbe Sicherung.
 2. Klappt das nicht, kannst du zur vorherigen Version zurück, siehe [Zurück zur vorherigen Version](#rollback).
 
 ## Unterbrochen {#interrupted}
 
 Das Update wurde mittendrin unterbrochen, zum Beispiel weil der Server neu gestartet ist. Der Bot merkt das beim nächsten Start und meldet sich. Weiter geht es wie bei [Mittendrin abgebrochen](#midway).
 
+## Installiert, aber der Bot antwortet nicht {#done-not-ready}
+
+Das Update ist eingespielt, aber der Bot meldet sich danach nicht richtig zurück. Oft braucht n8n nach dem Start noch ein, zwei Minuten. Schreib dem Bot nach kurzer Wartezeit etwas; antwortet er, ist alles gut.
+
+Antwortet er auch dann nicht, hilft `lifeagents doctor` (siehe [So gibst du einen Befehl ein](#befehle)). Es zeigt, was noch nicht läuft. Bringt das keine Lösung, gehst du wie bei [Der Bot läuft nicht mehr](#bot-down) vor und kehrst notfalls [zur vorherigen Version zurück](#rollback).
+
 ## Der Bot läuft nicht mehr {#bot-down}
 
-Das Update ist abgebrochen, und der Bot selbst läuft gerade nicht richtig. Die Nachricht kommt trotzdem an, weil der Server sie direkt an Telegram schickt. Knöpfe im Chat würden aber niemanden erreichen. Deshalb nur im Terminal:
+Das Update ist abgebrochen, und der Bot selbst läuft gerade nicht richtig. Die Nachricht kommt trotzdem an, weil der Server sie direkt an Telegram schickt. Knöpfe im Chat würden aber niemanden erreichen. Deshalb nur im Terminal (siehe [So gibst du einen Befehl ein](#befehle)):
 
-1. `lifeagents update` ausführen. Das setzt das Update an der Abbruchstelle fort.
+1. `lifeagents update` ausführen. Das setzt das Update dort fort, wo es stehen geblieben ist.
 2. Klappt das nicht: [Zurück zur vorherigen Version](#rollback).
 
 ## Der Bot meldet: Hintergrund steht {#hintergrund-steht}
@@ -89,6 +100,8 @@ Gezählt wird nur die Zeit, in der der Bot selbst zugeschaut hat. Gemeldet wird 
 **Eine Grenze:** Ist der Rechner aus, oder stehen n8n oder PostgreSQL still, kann der Bot nichts melden. Sobald er wieder da ist, sagt er einmal, wie lange er weg war; Nachrichten an ihn aus dieser Zeit sind vielleicht nicht angekommen, schick Wichtiges noch einmal.
 
 ## Zurück zur vorherigen Version {#rollback}
+
+Gib diesen Befehl ein (siehe [So gibst du einen Befehl ein](#befehle)):
 
 ```bash
 lifeagents rollback

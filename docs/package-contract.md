@@ -717,6 +717,7 @@ fixed texts.
 
 - **Files:** `packages/<pkg>/locales/<code>.json`, a flat object `"<pkg>.<area>.<name>": "text"` (`_comment` allowed),
   exactly one file per code in the core manifest `languages.list`. One key = one whole sentence; named `{placeholders}`.
+  Two placeholders are filled centrally when a text is read (`core.fn_ui_texts`; the host-side readers `pkg_text` and the /help catalog fill `{docs_url}` the same way): `{owner}` = the owner's first name (`core.fn_owner_first_name`; without a name the text's sister key `<key>.fallback` is used, `locale_lint` (13) demands it), `{docs_url}` = the base address of the docs site (`core.config general.docs_base_url`, the one place for it).
   The areas in use are the second key segment of `packages/<pkg>/locales/de.json` (the one list; `locale_lint` checks
   the language files against each other). Areas with a rule of their own: `enum.<type>.<value>`, `package.name|summary`
   (owner-facing name + one-liner, every package), `help.<id>.*` (§3.5), `cmd.<name>` (command menu, ≤ 48 chars),
@@ -972,6 +973,29 @@ and sends it, the model only picks the key and writes at most one sentence after
   expandable „Einzelheiten“ box per group, details directly below for a single entry. `const mode = 'text'` is the one
   place where images or the Telegram table can be chosen later. The tool returns `{sent, count, gaps}` (no copy of the rows: with one the model repeated entries) and a
   note: one short sentence, or one sentence about the gaps plus one question.
+
+### 3.14 `rate_providers` manifest block — exchange rates for a second currency
+
+A package that holds exchange rates (today `finance`) offers them to Core without Core knowing its name. Core uses them to
+show a second currency next to US dollars (the `/costs` message adds one line in `core.config cost.display_currency`, e.g. EUR).
+
+```jsonc
+"rate_providers": {
+  "_comment": "…",
+  "rate_fn": "finance.fn_fx_rate"
+}
+```
+
+- **Registry** (host-seeded like `chat_lists`, §3.13): `seed_chat_registries.sh _seed_rate_providers` replaces the package's row in
+  `core.rate_providers(package PK, rate_fn)`; `rate_fn` is `<schema>.<fn>` in the package's own schema (CHECK + seeder);
+  `fn_pkg_purge_data` deletes the row. A package without rates leaves the block out. `contract_lint` (46).
+- **Provider signature** `<pkg>.fn_*(p_base text, p_quote text, p_as_of date) RETURNS TABLE(rate numeric, as_of date)`:
+  units of `p_quote` per 1 `p_base`, no row without a rate (reference: `finance.fn_fx_rate`).
+- **Dispatcher** `core.fn_currency_rate(p_base, p_quote)` → `{rate, as_of}` or NULL (INVOKER, never RAISEs): asks the providers
+  by package name, skips inactive packages and missing fns (`to_regprocedure`), treats an error like "no rate", same currency → rate 1.
+- **Consumer:** `core.fn_get_llm_cost_report` adds the block `converted` (`{currency, rate, as_of, d7_total, d7_avg, d30_total,
+  projected_month}`, multiplied and rounded in the DB) only with a valid `display_currency`, a provider and a rate; without
+  one the message stays in dollars. Only a `fn_*` converts amounts (Charta 5): texts and the model never calculate.
 ---
 
 ## 4. DB isolation — structural, not lint (D10)
@@ -1331,6 +1355,7 @@ wird unten als „bei uns anders"-Notiz festgehalten (damit sie nicht je Paket r
 | **Fester Nutzertext** (Textkatalog, §3.11) | Text nie als Literal im Build-Def/SQL, sondern Key in `packages/<pkg>/locales/<code>.json` (alle Sprachen der Core-Liste, ganze Sätze, `{platzhalter}`); Laufzeit-Lookup über `core.fn_ui_text(s)` in der Sprache des Empfängers (`agent.fn_person_lang`); HITL-Karte = `New-HitlSummary` (Keys + typisierte Rohwerte, das Gate rendert je Empfänger); Workflow-Text = `t`-Map + `Get-UiTextExpr`; DB-Toast = `core.fn_ui_text` mit der Sprache des Tippenden | `agent.tool_human_approval` + `finance/tools/book_transaction.ps1`; Orchestrator-Toasts (`Resolve callback sender` → `t`); `estate.fn_handle_case_task_callback` | `locale_lint`, `ui_literal_lint` (Ratchet), `workflow_lint` (HITL-Summary strukturiert, echte Umlaute), `hitl_gate_test` (hitl08), `real_ingress_test` (ri30–ri37) |
 | **App-Bildschirm** (Mini-App, §3.12) | Manifest-Block `app_screens` → `_seed_app_screens` **ersetzt** die Zeilen des Pakets (DELETE+INSERT; bei uns anders als upsert-only: ein entfernter Bildschirm bleibt nicht als tote Navigation stehen) → `core.app_screens` → Dispatcher `core.fn_app_screen` (initData, Person, Schalter, `fn_package_active`+`to_regprocedure`) → `<pkg>.fn_app_screen_<screen>(jsonb)` = DEFINER-Fenster, löst die Rolle selbst auf (nur owner/partner = Haushalt), liefert das View-Modell mit typisierten Text-Verweisen | `finance.fn_app_screen_overview` | `contract_lint` (29/29b), `db_test test_fn_app_screen`/`test_fn_app_screen_overview`/`test_fn_pkg_purge_data`/`test_role_permissions`, `app_endpoint_test` |
 | **Liste im Chat** (§3.13) | Manifest-Block `chat_lists` → `_seed_chat_lists` ersetzt die Zeilen des Pakets (DELETE+INSERT) → `core.chat_lists` → Verteiler `core.fn_list_card` (INVOKER, nur Host-Credential, Chat-Tor `core.fn_sender_sees_household`, Paket fest gebunden, Deckel 40) → Handler `<pkg>.fn_list_card_<key>` (DEFINER-Lesefenster, Listen-Karte v1, typisierte Werte) → Kern-Werkzeug `agent.tool_show_list` (Renderer `Get-CardRenderJs`, Zeilenart `item`) | `finance.fn_list_card_accounts` + `finance` Manifest `chat_lists` | `contract_lint` 43, `db_test test_fn_list_card*` + `test_fn_pkg_purge_data` + `test_role_permissions`, `workflow_lint` (Listen-Renderer), `app_endpoint_test` (5c) |
+| **Wechselkurs-Anbieter** (§3.14) | Manifest-Block `rate_providers {rate_fn}` → `_seed_rate_providers` ersetzt die Zeile des Pakets → `core.rate_providers` → `core.fn_currency_rate` (INVOKER, `to_regprocedure` + `fn_package_active`, Fehler = kein Kurs) → Verbraucher `core.fn_get_llm_cost_report` (Block `converted`, Anzeige-Währung aus `core.config cost.display_currency`) | `finance.fn_fx_rate` | `db_test test_fn_currency_rate`/`test_fn_pkg_purge_data`/`test_role_permissions`, `app_endpoint_test` (5d), `contract_lint` (46), `core_literal_lint` |
 | **Prompt-Art der offenen Frage** (§2 `prompt_kinds`) | Manifest-Block `prompt_kinds` → `_seed_prompt_kinds` upsertet die Arten des Pakets → `core.prompt_kinds` (`answer_fn`, `on_reply`) → Tipp `q:<id>:<key>` über `core.fn_answer_chat_prompt` (Dispatch per `EXECUTE`, schließt die Frage nur bei `ok:true`; eine endgültige Ablehnung schließt die answer_fn selbst) → `<pkg>.fn_prompt_answer_<kind>(jsonb)`; ein Paket-Cron legt die Frage nur über `core.fn_queue_package_prompt` an und sendet über `core:send_chat_prompt` | `core.fn_prompt_answer_hint` (Init-Art) / `finance.fn_prompt_answer_price_up` | `contract_lint` (35, 44, 45), `db_test test_chat_prompts` |
 | **Monitor-Beschaffungs-Methode** (Phase B, §3.9) | Manifest-Block `monitor_acquisition_methods` → `core.monitor_acquisition_methods` (Core-Builtins web_search/sql/none fest, Paket-Methoden per Registry-Dispatch, `to_regprocedure`-Guard) + FK von `monitor_triggers.acquisition_method` + `validate_fn` im BEFORE-Trigger; nicht verfuegbar → Trigger geparkt | finance `fx_rate` | `contract_lint` (18), `db_test test_monitor_acquisition_methods`/`test_core_only` |
 | **Daten-Lebenszyklus** (Phase B, §6) | Werkszustand-Reset deny-by-default ueber Tabellen-Marker `lifecycle:reference` / Schema-Marker `lifecycle:reset-skip` (kein Paket-Code); E2E-Cleanup = Konventions-Hook `<pkg>.fn_clear_e2e_data(text)` (Muster `<pkg>.onboarding_state`) | finance/career/estate (paperless No-op, leeres Schema) | `contract_lint` (17), `db_test test_fn_reset_user_data`/`test_fn_clear_e2e_data`/`test_core_only` |

@@ -550,6 +550,10 @@ BEGIN
   RAISE NOTICE 'PASS [core_ro -> agent.fn_chat_style (DEFINER-Fenster) + core.fn_daypart]';
 
   -- ===== (3b2) Textkatalog: core_ro -> core.fn_hitl_texts / core.fn_ui_texts =====
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES
+    ('core.test_role_owner', 'de', 'Frag {owner}.', 'core'),
+    ('core.test_role_owner.fallback', 'de', 'Frag den Haushalt.', 'core')
+  ON CONFLICT (key, lang) DO NOTHING;
   -- Das HITL-Gate holt seine Texte ('Render texts') unter core_ro; ein fehlender Grant blockte jeden Write
   -- (fail-closed). Plain-INVOKER-fns -> role_test_lint sieht sie nicht, daher hier ausdruecklich verankert.
   BEGIN
@@ -557,6 +561,8 @@ BEGIN
     SELECT (core.fn_hitl_texts(jsonb_build_object('summary', jsonb_build_object('title','core.x'),
                                                   'chat_id', '777'))->'owner'->>'lang') INTO v_out;
     PERFORM core.fn_ui_texts('de', ARRAY['core.hitl.part']);
+    -- {owner}-Text: fn_ui_texts liest den Vornamen (agent.core_contexts) unter core_ro (Fixture-Key, kein Echt-Wortlaut)
+    SELECT core.fn_ui_texts('de', ARRAY['core.test_role_owner']) ->> 'core.test_role_owner' INTO v_out2;
     RESET ROLE;
   EXCEPTION WHEN OTHERS THEN
     RESET ROLE;
@@ -564,6 +570,8 @@ BEGIN
   END;
   IF v_out IS NULL THEN
     RAISE EXCEPTION 'FAIL [core_ro -> core.fn_hitl_texts]: keine Owner-Sprache geliefert'; END IF;
+  IF v_out2 IS NULL OR position('{owner}' IN v_out2) > 0 THEN
+    RAISE EXCEPTION 'FAIL [core_ro -> core.fn_ui_texts]: {owner} nicht aufgeloest: %', v_out2; END IF;
   RAISE NOTICE 'PASS [core_ro -> core.fn_hitl_texts + fn_ui_texts (Gate-Textpfad)]';
 
   -- ===== (3b3) Sprach-Picker: core_ro -> core.fn_ui_text + agent.fn_person_lang (core.sub_send_language_picker) =====
@@ -1971,6 +1979,20 @@ BEGIN
     END LOOP;
   END LOOP;
   RAISE NOTICE 'PASS [Listen: Verteiler und Listen-fns fuer keine Leser-Rolle ausfuehrbar]';
+END $$;
+
+-- ===== Wechselkurs-Anbieter (§3.14): core.fn_currency_rate ruft fremde Anbieter-fns per EXECUTE; nur das DEFINER-Fenster
+-- core.fn_get_llm_cost_report (Besitzer) ruft sie, keine Rolle darf sie direkt ausfuehren. =====
+DO $$
+DECLARE v_role text;
+BEGIN
+  FOREACH v_role IN ARRAY ARRAY['core_ro', 'context_ro', 'finance_ro', 'finance_rw', 'career_ro', 'estate_ro'] LOOP
+    CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_role);
+    IF has_function_privilege(v_role, 'core.fn_currency_rate(text,text)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'FAIL [Kurs: % darf core.fn_currency_rate ausfuehren]', v_role;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [Kurs: core.fn_currency_rate fuer keine Leser-Rolle ausfuehrbar]';
 END $$;
 
 -- ===== Gebundene Fenster unter der echten Rolle =====

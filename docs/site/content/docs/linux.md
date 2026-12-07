@@ -31,7 +31,7 @@ curl -fsSL https://github.com/DennisBaerlin/n8n-life-agents/releases/latest/down
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
-*Erwartet:* Eine Zeile `setup.sh: OK`. Steht dort `FAILED`, starte die Datei nicht, sondern lade sie neu. Die Prüfsumme erkennt einen beschädigten Download. Dass ein Release echt vom Projekt kommt, prüft dein Assistent später bei jedem Update selbst über die digitale Unterschrift (siehe [Installation](installation.html#funktionen-hinzufügen)).
+*Erwartet:* Eine Zeile `setup.sh: OK`. Steht dort `FAILED`, starte die Datei nicht, sondern lade sie neu. Die Prüfsumme erkennt einen beschädigten Download. Dass ein Release echt vom Projekt kommt, prüft dein Assistent später bei jedem Update selbst über die digitale Unterschrift (siehe [Installation](installation.html#funktionen-dazunehmen)).
 
 Danach passiert Folgendes:
 
@@ -107,7 +107,7 @@ Der Bot besteht aus mehreren Teilen, die in Docker laufen. Ein **Steuer-Programm
 
 Für dich heißt das:
 
-- Du vertraust dem Steuer-Programm wie einem Administrator deines Servers. Updates spielt es nur ein, wenn sie digital vom Projekt unterschrieben sind (siehe [Installation](installation.html#funktionen-hinzufügen)).
+- Du vertraust dem Steuer-Programm wie einem Administrator deines Servers. Updates spielt es nur ein, wenn sie digital vom Projekt unterschrieben sind (siehe [Installation](installation.html#funktionen-dazunehmen)).
 - Beim Abbau entfernt der Einrichter nur, was er selbst angelegt hat. Andere Docker-Programme auf demselben Server, zum Beispiel Paperless, bleiben unberührt.
 - Wie das Steuer-Programm zusammenspielt, steht unter [So funktioniert’s](so-funktionierts.html).
 

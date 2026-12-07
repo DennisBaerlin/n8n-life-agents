@@ -102,7 +102,63 @@ BEGIN
   IF r IS DISTINCT FROM '{}'::jsonb THEN
     RAISE EXCEPTION 'FAIL ui_texts [leeres Bundle nicht {}: %]', r; END IF;
 
-  RAISE NOTICE 'PASS ui_texts [Sprachliste, Constraints, Fallback lang->en->Key, Platzhalter, Bundle]';
+  -- ---------- {owner}: Vorname des Owners, sonst der .fallback-Satz (gleiche Sprach-Kette) ----------
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES
+    ('core.test_own', 'de', 'Das entscheidet {owner}.', 'core'),
+    ('core.test_own.fallback', 'de', 'Das entscheidet der Haushalt.', 'core'),
+    ('core.test_own', 'en', 'Up to {owner}.', 'core'),
+    ('core.test_own.fallback', 'en', 'Up to the household.', 'core'),
+    ('core.test_own_ko', 'ko', '{owner} 님', 'core'),
+    ('core.test_own_ko.fallback', 'en', 'the household', 'core'),
+    ('core.test_own_nofb', 'de', 'Ohne Rueckfall {owner}', 'core'),
+    ('core.test_plain', 'de', 'Kein Platzhalter', 'core');
+  -- ohne Vorname (kein family-Kontext): Rueckfall-Satz, in der Sprache des Aufrufs, sonst en
+  DELETE FROM core.protected_contexts WHERE context_name = 'family';
+  DELETE FROM agent.core_contexts WHERE name = 'family';
+  IF core.fn_owner_first_name() IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL ui_texts [Owner-Vorname ohne family-Kontext nicht NULL]'; END IF;
+  r := core.fn_ui_texts('de', ARRAY['core.test_own', 'core.test_own_nofb', 'core.test_plain']);
+  IF r->>'core.test_own' IS DISTINCT FROM 'Das entscheidet der Haushalt.'
+     OR r->>'core.test_own_nofb' IS DISTINCT FROM 'Ohne Rueckfall {owner}'
+     OR r->>'core.test_plain' IS DISTINCT FROM 'Kein Platzhalter' THEN
+    RAISE EXCEPTION 'FAIL ui_texts [{owner} ohne Vorname: %]', r; END IF;
+  r := core.fn_ui_texts('ko', ARRAY['core.test_own_ko']);
+  IF r->>'core.test_own_ko' IS DISTINCT FROM 'the household' THEN
+    RAISE EXCEPTION 'FAIL ui_texts [ko-Text ohne Vorname nimmt den en-Rueckfall nicht: %]', r; END IF;
+  -- mit Vorname (auch Leerzeichen ringsum): eingesetzt, in jeder Sprache, der .fallback-Key bleibt unangetastet
+  INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, managed_by, package, metadata)
+  VALUES ('family', 'test fixture', NULL, 'lazy', '(Inhaber bei der Installation angelegt)', 'agent', 'core',
+          jsonb_build_object('facts', jsonb_build_object('persons', jsonb_build_array(
+            jsonb_build_object('person_id','owner','first_name','  Erika ','last_name','Mustermann',
+                               'role','owner','birth_date','1980-05-20','language','de','as_of','2026-06-11')))))
+  ON CONFLICT (name) DO UPDATE SET content = EXCLUDED.content, metadata = EXCLUDED.metadata;
+  IF core.fn_owner_first_name() IS DISTINCT FROM 'Erika' THEN
+    RAISE EXCEPTION 'FAIL ui_texts [Owner-Vorname: %]', core.fn_owner_first_name(); END IF;
+  r := core.fn_ui_texts('de', ARRAY['core.test_own', 'core.test_own.fallback']);
+  IF r->>'core.test_own' IS DISTINCT FROM 'Das entscheidet Erika.'
+     OR r->>'core.test_own.fallback' IS DISTINCT FROM 'Das entscheidet der Haushalt.' THEN
+    RAISE EXCEPTION 'FAIL ui_texts [{owner} mit Vorname: %]', r; END IF;
+  r := core.fn_ui_texts('ko', ARRAY['core.test_own_ko', 'core.test_own']);
+  IF r->>'core.test_own_ko' IS DISTINCT FROM 'Erika 님' OR r->>'core.test_own' IS DISTINCT FROM 'Up to Erika.' THEN
+    RAISE EXCEPTION 'FAIL ui_texts [{owner} ko/en-Kette: %]', r; END IF;
+  -- fn_ui_text (Einzeltext mit Parametern) geht ueber dasselbe Buendel
+  t := core.fn_ui_text('core.test_own', 'de');
+  IF t IS DISTINCT FROM 'Das entscheidet Erika.' THEN
+    RAISE EXCEPTION 'FAIL ui_texts [fn_ui_text kennt {owner} nicht: %]', t; END IF;
+
+  -- {docs_url}: eine Adresse aus core.config general.docs_base_url; steht neben {owner} im selben Text, werden beide gefuellt
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES
+    ('core.test_docs', 'de', 'Mehr: {docs_url}/seite.html#anker', 'core'),
+    ('core.test_both', 'de', '{owner} liest {docs_url}/seite.html', 'core');
+  UPDATE core.config SET value = 'https://docs.example.org/docs' WHERE package = 'core' AND category = 'general' AND key = 'docs_base_url';
+  IF NOT FOUND THEN RAISE EXCEPTION 'FAIL ui_texts [Config general.docs_base_url fehlt (Manifest-Seed)]'; END IF;
+  r := core.fn_ui_texts('de', ARRAY['core.test_docs']);
+  IF r->>'core.test_docs' IS DISTINCT FROM 'Mehr: https://docs.example.org/docs/seite.html#anker' THEN
+    RAISE EXCEPTION 'FAIL ui_texts [{docs_url} nicht gefuellt: %]', r; END IF;
+  r := core.fn_ui_texts('de', ARRAY['core.test_both']);
+  IF r->>'core.test_both' IS DISTINCT FROM 'Erika liest https://docs.example.org/docs/seite.html' THEN
+    RAISE EXCEPTION 'FAIL ui_texts [{owner} und {docs_url} im selben Text: %]', r; END IF;
+  RAISE NOTICE 'PASS ui_texts [Sprachliste, Constraints, Fallback lang->en->Key, Platzhalter, Bundle, {owner}, {docs_url}]';
 END $$;
 
 ROLLBACK;

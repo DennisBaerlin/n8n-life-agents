@@ -3,8 +3,8 @@
 --   data = llm:<aktion>:<incident_id>; der Dispatcher core.fn_dispatch_callback laesst nur aufgeloeste Absender durch, die fn
 --   loest ihn fuer Rolle und Sprache selbst noch einmal auf (agent.fn_resolve_sender).
 --   Eingabe p: {data, chat_id, chat_type}; nur Privatchat (chat_type 'private'). Aktionen:
---     guide  (Owner): owner_choice raise, Nachschau spaetestens in 10 Min; reply = Anleitung (Limit bzw. Guthaben) mit
---            [Erledigt – jetzt nachschauen]; edit keep_text (Knoepfe der Karte weg). Schluessel/Stoerung -> Toast.
+--     guide  (Owner): owner_choice raise, Nachschau spaetestens in 10 Min; reply = Anleitung (Limit, Guthaben bzw. neuer
+--            KI-Schluessel) mit dem Knopf core.llm_pause.btn_check; edit keep_text (Knoepfe der Karte weg). Stoerung -> Toast.
 --     wait   (Owner, nur spend_limit mit Datum): owner_choice wait, Nachschau resume_at + 1 Min; reply mit [Limit erhoehen].
 --     check  (Owner): Nachschau sofort faellig; route 'llm_probe' (der Orchestrator ruft core.sub_llm_probe, trigger button).
 --     replay (jede Person, nur eigene gemerkte Nachrichten des Vorfalls auf dem Knopf; solange irgendein Vorfall offen ist
@@ -71,14 +71,14 @@ BEGIN
     END IF;
 
     IF v_action = 'guide' THEN
-        IF v_inc.kind NOT IN ('spend_limit', 'credit_empty') THEN
+        IF v_inc.kind NOT IN ('spend_limit', 'credit_empty', 'auth') THEN
             RETURN jsonb_build_object('ok', false, 'reason', 'no_guide', 'toast', core.fn_ui_text('core.orch.toast_action_unavailable', v_lang));
         END IF;
         UPDATE core.llm_incidents SET owner_choice = 'raise', next_probe_at = LEAST(next_probe_at, now() + interval '10 minutes')
          WHERE id = v_inc.id;
         RETURN jsonb_build_object('ok', true, 'edit', jsonb_build_object('keep_text', true),
             'reply', jsonb_build_object(
-                'text', core.fn_ui_text(CASE v_inc.kind WHEN 'spend_limit' THEN 'core.llm_pause.guide_raise' ELSE 'core.llm_pause.guide_topup' END, v_lang),
+                'text', core.fn_ui_text(CASE v_inc.kind WHEN 'spend_limit' THEN 'core.llm_pause.guide_raise' WHEN 'auth' THEN 'core.llm_pause.guide_key' ELSE 'core.llm_pause.guide_topup' END, v_lang),
                 'buttons', jsonb_build_array(jsonb_build_array(jsonb_build_object(
                     'text', core.fn_ui_text('core.llm_pause.btn_check', v_lang), 'data', 'llm:check:' || v_inc.id)))));
     END IF;

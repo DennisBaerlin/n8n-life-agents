@@ -109,6 +109,8 @@ LA_FOREIGN_IMAGES_FILE='core-foreign-images' LA_OWN_IMAGES_FILE='core-own-images
 # Weg nach aussen (Tunnel/FritzBox/eigener Proxy, reach_status_json).
 # shellcheck source=reach.sh
 . "$(dirname "${BASH_SOURCE[0]}")/reach.sh"
+# shellcheck source=pkg_text.sh
+. "$(dirname "${BASH_SOURCE[0]}")/pkg_text.sh"
 
 # --- random secrets (hex → safe in env files, sed, and shell, no escaping) ----
 rand_hex()    { openssl rand -hex "${1:-24}"; }
@@ -1305,26 +1307,6 @@ thinking_workflow_id() {
   done
   return 0
 }
-# pkg_text <pkg> <key-suffix> [<lang>] -> Text des Katalog-Keys <pkg>.<key-suffix> aus packages/<pkg>/locales/<lang>.json
-#   (Default de = Sprache der Konsole/des Installers; fehlt der Key -> en -> leer). Die Dateien sind die Wahrheit (der
-#   Seed spiegelt sie nach core.ui_texts); der Host liest sie direkt wie die Manifeste — auch ohne DB. Immer rc 0.
-pkg_text() {
-  local pkg="$1" key="$1.$2" lang="${3:-de}" l f v
-  command -v jq >/dev/null 2>&1 || return 0
-  for l in "$lang" en; do
-    f="$(_pkg_dir)/$pkg/locales/$l.json"
-    [ -r "$f" ] || continue
-    v="$(jq -r --arg k "$key" '.[$k] // empty' "$f" 2>/dev/null || true)"
-    [ -n "$v" ] && { printf '%s' "$v"; return 0; }
-  done
-  return 0
-}
-# pkg_display_name <pkg> [<lang>] -> Anzeigename (<pkg>.package.name), Fallback die Paket-id. Immer rc 0.
-pkg_display_name() {
-  local n; n="$(pkg_text "$1" package.name "${2:-de}")"
-  printf '%s' "${n:-$1}"
-}
-
 # --- Owner per Telegram erreichen (best-effort; Backup-Off-Site + "Update wartet") -----------------
 # owner_tg_token -> Bot-Token auf stdout (Prozess-Env, sonst core.env), leer = keins. Immer rc 0 (set -e-sicher in $(…)).
 owner_tg_token() {

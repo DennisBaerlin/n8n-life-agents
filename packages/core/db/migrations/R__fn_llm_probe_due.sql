@@ -13,7 +13,7 @@
 --     je Person mit gemerkten Nachrichten „wieder da“ + Zitat (eine) bzw. Anzahl + letzte (mehrere) mit [Jetzt beantworten]
 --     [Nicht mehr noetig]; Sprachnachrichten nur als Satz (kein Nachspielen, ihre Zeilen fallen weg); der Owner bekommt die
 --     Entwarnung bei spend_limit/credit_empty/auth immer, bei Stoerung nur mit eigener gemerkter Nachricht (Owner-Entscheidung).
---     Nicht ok -> naechste Nachschau nach Plan; trigger button -> Satz „noch gesperrt“ + [Noch einmal nachschauen] an den Owner.
+--     Nicht ok -> naechste Nachschau nach Plan; trigger button -> Satz „noch gesperrt“ + [KI noch einmal prüfen] an den Owner.
 --     Rueckgabe {ok:true, recovered, messages:[{chat_id, text, buttons}]}; unbekannter oder beendeter Vorfall -> messages [].
 --   Tests: tests/db/core/test_fn_llm_probe_due.sql
 -- ============================================================

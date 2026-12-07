@@ -417,7 +417,7 @@ main() {
       case "${_cli}${_clit}" in *[!A-Za-z0-9\ _.-]*) _cli=''; _clit='' ;; esac
       _help="$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c \
         "SELECT core.fn_update_report(jsonb_build_object('request_id', ${_lastfail}::bigint, 'phase', 'result', 'bot_up', true,
-                                                         'cli', '${_cli}', 'cli_tty', '${_clit}'))->>'text'" 2>/dev/null || true)"
+                                                         'cli', '${_cli}', 'cli_tty', '${_clit}', 'terminal', true))->>'text'" 2>/dev/null || true)"
       _warn "Das letzte Update hat nicht vollständig geklappt:"
       printf '%s\n' "$_help" | sed 's/^/         /'
     fi

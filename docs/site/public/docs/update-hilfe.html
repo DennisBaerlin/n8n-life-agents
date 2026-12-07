@@ -235,7 +235,12 @@
 <li><strong>Vor jedem Update, das die Version wechselt, wird gesichert.</strong> Die ganze Datenbank wird verschlüsselt auf dem Rechner abgelegt, auf dem dein Assistent läuft; die letzten zwei Sicherungen bleiben liegen. Suchen musst du sie nie: <code>lifeagents rollback</code> holt sich die passende selbst.</li>
 <li><strong>Das vollständige Protokoll</strong> eines Updates aus dem Chat steht in einer Datei. Wo sie liegt (der „Pfad“), nennt die Nachricht. Zum Ansehen öffnest du auf dem Rechner, auf dem dein Assistent läuft, ein Fenster für Befehle (Mac: „Terminal“, Windows: „PowerShell“, Server: sein Terminal) und gibst dort <code>docker exec lifeagents-master cat &lt;Pfad&gt;</code> ein. Statt <code>&lt;Pfad&gt;</code> setzt du den Pfad aus der Nachricht ein.</li>
 </ul>
-<p>Alle Befehle auf dieser Seite führst du auf dem Server als root aus (meist mit <code>sudo</code> davor).</p>
+<h2 id="befehle">So gibst du einen Befehl ein</h2>
+<p>Die Befehle auf dieser Seite beginnen mit <code>lifeagents</code>. Wie du sie eingibst, hängt davon ab, wie du installiert hast:</p>
+<ul>
+<li><strong>Docker-Verbund (Linux-Server mit <code>setup.sh</code>, Start-App auf dem Mac oder Windows-PC):</strong> Setze <code>docker exec -it lifeagents-master</code> davor, also zum Beispiel <code>docker exec -it lifeagents-master lifeagents doctor</code>. Auf dem Mac gibst du das im Terminal ein, unter Windows in der PowerShell. Heißt dein Projekt anders als <code>lifeagents</code>, steht der Name vor <code>-master</code>; die Update-Meldung im Terminal (<code>lifeagents doctor</code>) zeigt dir den Befehl fertig.</li>
+<li><strong>Klassische Installation auf dem Server:</strong> Gib den Befehl direkt als root ein (meist mit <code>sudo</code> davor), zum Beispiel <code>sudo lifeagents doctor</code>.</li>
+</ul>
 <h2 id="unchanged">Nichts wurde geändert</h2>
 <p>Das Update ist abgebrochen, <strong>bevor</strong> es etwas am System geändert hat. Dein System läuft unverändert auf der bisherigen Version. Die Nachricht nennt den Grund:</p>
 <table>
@@ -280,34 +285,37 @@
 			</tr>
 	</tbody>
 </table>
-<p>Nach zwei vergeblichen Wiederholungen bietet der Bot keinen Knopf mehr an. Versuche es dann später im Terminal mit <code>lifeagents update</code>.</p>
+<p>Nach zwei vergeblichen Wiederholungen bietet der Bot keinen Knopf mehr an. Versuche es dann später im Terminal mit <code>lifeagents update</code> (siehe <a href="#befehle">So gibst du einen Befehl ein</a>).</p>
 <h2 id="security">Sicherheitswarnung: nicht installiert</h2>
 <p>Das Update wurde <strong>nicht</strong> installiert, weil die heruntergeladene Datei keine gültige Unterschrift des Projekts trägt oder nicht zu ihrer Prüfsumme passt. Dein System läuft unverändert weiter.</p>
 <p><strong>Bitte nichts weiter tun</strong> und das Update auch nicht von Hand einspielen. Ein solcher Fall kann heißen, dass jemand eine veränderte Version untergeschoben hat. Melde es über den Knopf <strong>Problem melden</strong> (siehe <a href="#melden">unten</a>). Der Bot bietet hier absichtlich keinen Wiederholen-Knopf an.</p>
 <h2 id="held">Wartet auf eine Angabe</h2>
 <p>Die neue Version braucht eine Angabe, die noch fehlt, zum Beispiel einen neuen Pflicht-Schlüssel. Nichts wurde geändert, dein System läuft weiter. So geht es weiter:</p>
 <ol>
-<li>Auf dem Server <code>lifeagents reconfigure</code> ausführen und die fehlende Angabe eintragen. Die Nachricht sagt, welche es ist.</li>
+<li>Gib <code>lifeagents reconfigure core</code> ein (siehe <a href="#befehle">So gibst du einen Befehl ein</a>). Wähle <strong>Angaben ändern …</strong>, dann in der Liste die fehlende Angabe, trag sie ein und wähle <strong>Fertig — speichern und anwenden</strong>. Die Nachricht sagt, welche Angabe fehlt.</li>
 <li>Danach auf der Update-Karte im Chat noch einmal <strong>Jetzt aktualisieren</strong> tippen.</li>
 </ol>
 <h2 id="partial">Teilweise eingespielt</h2>
 <p>Die neue Version läuft, aber ein Teil davon (zum Beispiel ein Paket wie Finanzen) ließ sich nicht einrichten. Dieser Teil funktioniert eventuell nicht.</p>
 <ol>
 <li><strong>Erneut versuchen</strong> tippen. Ein zweiter Lauf setzt dort an, wo es gehakt hat, und behebt kurze Netz- oder Zeitprobleme meistens.</li>
-<li>Hilft das nicht: <code>lifeagents doctor</code> zeigt, was noch nicht stimmt.</li>
+<li>Hilft das nicht: <code>lifeagents doctor</code> zeigt, was noch nicht stimmt (siehe <a href="#befehle">So gibst du einen Befehl ein</a>).</li>
 </ol>
 <h2 id="midway">Mittendrin abgebrochen</h2>
 <p>Das Update hat schon angefangen, das System umzubauen, und ist dann in einem Schritt abgebrochen (zum Beispiel, weil n8n nach dem Update nicht wieder gestartet ist). Die Nachricht nennt den Schritt. Dein System läuft, aber vielleicht nicht vollständig.</p>
 <ol>
-<li><strong>Erneut versuchen</strong> tippen. Das Update setzt an der Abbruchstelle fort und nutzt dieselbe Sicherung.</li>
+<li><strong>Erneut versuchen</strong> tippen. Das Update macht dort weiter, wo es stehen geblieben ist, und nutzt dieselbe Sicherung.</li>
 <li>Klappt das nicht, kannst du zur vorherigen Version zurück, siehe <a href="#rollback">Zurück zur vorherigen Version</a>.</li>
 </ol>
 <h2 id="interrupted">Unterbrochen</h2>
 <p>Das Update wurde mittendrin unterbrochen, zum Beispiel weil der Server neu gestartet ist. Der Bot merkt das beim nächsten Start und meldet sich. Weiter geht es wie bei <a href="#midway">Mittendrin abgebrochen</a>.</p>
+<h2 id="done-not-ready">Installiert, aber der Bot antwortet nicht</h2>
+<p>Das Update ist eingespielt, aber der Bot meldet sich danach nicht richtig zurück. Oft braucht n8n nach dem Start noch ein, zwei Minuten. Schreib dem Bot nach kurzer Wartezeit etwas; antwortet er, ist alles gut.</p>
+<p>Antwortet er auch dann nicht, hilft <code>lifeagents doctor</code> (siehe <a href="#befehle">So gibst du einen Befehl ein</a>). Es zeigt, was noch nicht läuft. Bringt das keine Lösung, gehst du wie bei <a href="#bot-down">Der Bot läuft nicht mehr</a> vor und kehrst notfalls <a href="#rollback">zur vorherigen Version zurück</a>.</p>
 <h2 id="bot-down">Der Bot läuft nicht mehr</h2>
-<p>Das Update ist abgebrochen, und der Bot selbst läuft gerade nicht richtig. Die Nachricht kommt trotzdem an, weil der Server sie direkt an Telegram schickt. Knöpfe im Chat würden aber niemanden erreichen. Deshalb nur im Terminal:</p>
+<p>Das Update ist abgebrochen, und der Bot selbst läuft gerade nicht richtig. Die Nachricht kommt trotzdem an, weil der Server sie direkt an Telegram schickt. Knöpfe im Chat würden aber niemanden erreichen. Deshalb nur im Terminal (siehe <a href="#befehle">So gibst du einen Befehl ein</a>):</p>
 <ol>
-<li><code>lifeagents update</code> ausführen. Das setzt das Update an der Abbruchstelle fort.</li>
+<li><code>lifeagents update</code> ausführen. Das setzt das Update dort fort, wo es stehen geblieben ist.</li>
 <li>Klappt das nicht: <a href="#rollback">Zurück zur vorherigen Version</a>.</li>
 </ol>
 <h2 id="hintergrund-steht">Der Bot meldet: Hintergrund steht</h2>
@@ -348,6 +356,7 @@
 </ul>
 <p><strong>Eine Grenze:</strong> Ist der Rechner aus, oder stehen n8n oder PostgreSQL still, kann der Bot nichts melden. Sobald er wieder da ist, sagt er einmal, wie lange er weg war; Nachrichten an ihn aus dieser Zeit sind vielleicht nicht angekommen, schick Wichtiges noch einmal.</p>
 <h2 id="rollback">Zurück zur vorherigen Version</h2>
+<p>Gib diesen Befehl ein (siehe <a href="#befehle">So gibst du einen Befehl ein</a>):</p>
 <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-bash" data-lang="bash"><span style="display:flex;"><span>lifeagents rollback
 </span></span></code></pre></div><p>Der Befehl zeigt dir zuerst, auf welche Version er zurückgeht und von wann die Sicherung ist, und fragt dann nach. <strong>Alles, was seit dieser Sicherung gespeichert wurde, geht verloren</strong> (meist sind das nur die wenigen Minuten des Updates). Danach stellt er die Datenbank aus der Sicherung her und spielt den vorherigen Stand ein. Am Ende meldet sich der Bot im Chat.</p>
 <p>Zur Sicherheit wird die aktuelle Datenbank dabei nicht gelöscht, sondern erst beiseitegelegt. Scheitert das Herstellen, kommt sie unverändert zurück.</p>

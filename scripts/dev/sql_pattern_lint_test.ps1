@@ -1,0 +1,44 @@
+#Requires -Version 7.6
+# Fehl- und Gutfaelle von scripts/sql_pattern_lint.ps1 in einem Wegwerf-Baum (-Root). Je Regel mindestens ein Fall, der rot sein
+# muss (mit Datei und Zeile in der Meldung), und einer mit der richtigen Schreibweise, der gruen sein muss. Jeder Fall laeuft nur
+# mit seiner Regel (-Only), damit ein Mini-Baum nicht an einer anderen Regel haengt.
+# gate: manual (Verdrahtung samt Lint in .pre-commit-config.yaml erst, wenn der Bestand je Regel behoben ist)
+# Usage: .\scripts\dev\sql_pattern_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle, hoechstens 255. Kein Docker.
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$lint = Join-Path $PSScriptRoot '..\sql_pattern_lint.ps1'
+$fails = 0
+. (Join-Path $PSScriptRoot '..\lib\test_common.ps1')
+
+$fnPath = 'packages\x\db\migrations\R__fn_x.sql'
+$fnRel = $fnPath.Replace('\', '/')
+# Der Rumpf beginnt in Zeile 4 der Datei.
+function New-Fn([string]$Body, [string]$Signature = 'x.fn_x(p jsonb) RETURNS jsonb', [string]$Declare = '', [string]$Attr = '') {
+    return "CREATE OR REPLACE FUNCTION $Signature LANGUAGE plpgsql $Attr AS `$`$`nDECLARE $Declare`nBEGIN`n$Body`nEND;`n`$`$;`n"
+}
+function Test-Case([string]$Rule, [string]$Name, [hashtable]$Files, [bool]$ExpectRed, [string]$ExpectText = '') {
+    if ($ExpectRed -and -not $ExpectText) { $ExpectText = "[$Rule]" }
+    Test-LintCase -Lint $lint -Name "$Rule $Name" -Files $Files -ExpectRed $ExpectRed -ExpectText $ExpectText -LintArgs @('-Only', $Rule)
+}
+function Test-Body([string]$Rule, [string]$Name, [string]$Body, [bool]$ExpectRed, [string]$ExpectText = '') {
+    Test-Case $Rule $Name @{ $fnPath = (New-Fn $Body) } $ExpectRed $ExpectText
+}
+
+# --- W6a: fehlender Wert rutscht durch NOT IN --------------------------------------------------------------------------
+Test-Body 'W6a' 'Variable ohne NULL-Pruefung ist rot, mit Datei und Zeile' "IF v_period NOT IN ('month', 'year') THEN RETURN NULL; END IF;" $true "[W6a] ${fnRel}:4"
+Test-Body 'W6a' 'jsonb-Feld ohne NULL-Pruefung ist rot' "IF p->>'kind' NOT IN ('a', 'b') THEN RETURN NULL; END IF;" $true
+Test-Body 'W6a' 'Verpackt in lower() ist rot' "IF lower(v_dir) NOT IN ('in', 'out') THEN RETURN NULL; END IF;" $true
+Test-Body 'W6a' 'ELSIF ist rot' "IF true THEN NULL; ELSIF v_x NOT IN ('a') THEN NULL; END IF;" $true
+Test-Body 'W6a' 'IS NULL in derselben Bedingung ist gruen' "IF v_period IS NULL OR v_period NOT IN ('month', 'year') THEN RETURN NULL; END IF;" $false
+Test-Body 'W6a' 'COALESCE ist gruen' "IF COALESCE(v_period, '') NOT IN ('month', 'year') THEN RETURN NULL; END IF;" $false
+Test-Body 'W6a' 'Frueher abgelehntes NULL ist gruen' "IF p->>'kind' IS NULL THEN RETURN NULL; END IF;`nIF p->>'kind' NOT IN ('a') THEN RETURN NULL; END IF;" $false
+Test-Body 'W6a' 'Vorbelegung mit COALESCE ist gruen' "v_x := COALESCE(p->>'x', 'a');`nIF v_x NOT IN ('a', 'b') THEN RETURN NULL; END IF;" $false
+Test-Body 'W6a' 'Schluessel-Pruefung mit ? ist gruen' "IF v_rs ? 'flag' AND jsonb_typeof(v_rs->'flag') NOT IN ('boolean', 'null') THEN RETURN NULL; END IF;" $false
+Test-Body 'W6a' 'NULLIF(...) IS NOT NULL ist gruen' "IF NULLIF(p->>'origin', '') IS NOT NULL AND p->>'origin' NOT IN ('a') THEN RETURN NULL; END IF;" $false
+Test-Body 'W6a' 'Variabler Schluessel mit NULL-Pruefung ist gruen' "IF NULLIF(p->>v_key, '') IS NOT NULL AND lower(p->>v_key) NOT IN ('true', 'false') THEN RETURN NULL; END IF;" $false
+Test-Body 'W6a' 'Variabler Schluessel ohne NULL-Pruefung ist rot' "IF lower(p->>v_key) NOT IN ('true', 'false') THEN RETURN NULL; END IF;" $true
+Test-Body 'W6a' 'Spalte im WHERE ist gruen' "IF EXISTS (SELECT 1 FROM x.t t WHERE t.status NOT IN ('done')) THEN NULL; END IF;" $false
+Test-Body 'W6a' 'Kommentar und Text sind gruen' "-- IF v_x NOT IN ('a') THEN`nRAISE NOTICE 'IF v_x NOT IN (1)';" $false
+
+if ($fails -eq 0) { Write-Host 'sql_pattern_lint_test: alle Faelle bestanden' }
+exit ([Math]::Min($fails, 255))

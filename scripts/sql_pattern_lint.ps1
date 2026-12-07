@@ -1,0 +1,154 @@
+#Requires -Version 7.6
+# sql_pattern_lint.ps1 -- SQL-Muster, die in Audits still falsch gerechnet oder abgelehnt haben (Regeln W6a..W6m).
+# Scan: packages/*/db/migrations/R__*.sql und packages/*/db/*_init.sql (V__ sind eingefroren), ohne Kommentare und Text-
+# Literale. Keine Ausnahmeliste, keine Zeilen-Marker: wo eine Form erlaubt ist, beschreibt die Regel sie messbar.
+# Jede Fundzeile nennt Regel, Datei, Zeile und die Abhilfe.
+#
+# Aufruf: .\scripts\sql_pattern_lint.ps1 [-Only W6a,W6d] [-Root <Baum>]   (-Root nur fuer den Test)
+# Test: scripts/dev/sql_pattern_lint_test.ps1. Exit-Code = Anzahl Funde, hoechstens 255. Kein Docker, kein Netz.
+param([string]$Root, [string[]]$Only = @())
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$ErrorActionPreference = 'Stop'
+if (-not $Root) { $Root = git -C $PSScriptRoot rev-parse --show-toplevel }
+$Root = (Resolve-Path $Root).Path.TrimEnd('\', '/')
+$Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+$u8 = New-Object System.Text.UTF8Encoding($false)
+$counts = [ordered]@{}
+function Get-Rel([string]$Full) { return $Full.Substring($Root.Length + 1).Replace('\', '/') }
+function Test-Rule([string]$Id) { return (-not $Only.Count) -or ($Only -contains $Id) }
+
+# Kommentar-/Text-Maskierung: dieselbe Funktion wie im Schwellen-Lint, aus dessen Quelltext geladen (eine Adresse).
+$scannerFile = Join-Path $PSScriptRoot 'threshold_literal_lint.ps1'
+$scannerAst = [System.Management.Automation.Language.Parser]::ParseFile($scannerFile, [ref]$null, [ref]$null)
+$splitSql = $scannerAst.Find({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Split-Sql' }, $true)
+if (-not $splitSql) { Write-Host "sql_pattern_lint: Split-Sql fehlt in $scannerFile" -ForegroundColor Red; exit 1 }
+. ([scriptblock]::Create($splitSql.Extent.Text))
+
+function Find-Close([string]$Mask, [int]$Open) {
+    $d = 0
+    for ($i = $Open; $i -lt $Mask.Length; $i++) {
+        if ($Mask[$i] -eq '(') { $d++ } elseif ($Mask[$i] -eq ')') { $d--; if ($d -eq 0) { return $i } }
+    }
+    return $Mask.Length - 1
+}
+# Teile zwischen $From und $To (exklusiv) an Kommas der Klammer-Ebene 0 -> @{start; end}.
+function Split-Top([string]$Mask, [int]$From, [int]$To) {
+    $out = New-Object System.Collections.Generic.List[object]
+    $d = 0; $s = $From
+    for ($i = $From; $i -lt $To; $i++) {
+        $c = $Mask[$i]
+        if ($c -eq '(' -or $c -eq '[') { $d++ } elseif ($c -eq ')' -or $c -eq ']') { $d-- }
+        elseif ($c -eq ',' -and $d -eq 0) { $out.Add(@{ start = $s; end = $i }); $s = $i + 1 }
+    }
+    $out.Add(@{ start = $s; end = $To })
+    return , $out
+}
+
+$fnRx = [regex]'(?i)\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\s+(?:([a-z_]\w*)\.)?([a-z_]\w*)\s*\('
+# Funktionen einer Datei: Segment vom CREATE bis zum Semikolon nach dem Rumpf, head = Maske ohne Rumpf (Attribute).
+function Get-SqlFunctions($File) {
+    $mask = $File.mask; $code = $File.code
+    foreach ($m in $fnRx.Matches($mask)) {
+        $open = $m.Index + $m.Length - 1
+        $close = Find-Close $mask $open
+        $tag = [regex]::Match($code.Substring($close), '\$([A-Za-z_]\w*)?\$')
+        $semi = $mask.IndexOf(';', $close)
+        $bodyStart = -1; $bodyEnd = -1
+        if ($tag.Success -and ($semi -lt 0 -or $close + $tag.Index -lt $semi)) {
+            $bodyStart = $close + $tag.Index + $tag.Length
+            $bodyEnd = $code.IndexOf($tag.Value, $bodyStart, [System.StringComparison]::Ordinal)
+            if ($bodyEnd -lt 0) { $bodyEnd = $code.Length }
+            $semi = $mask.IndexOf(';', [Math]::Min($bodyEnd + $tag.Length, $mask.Length))
+        }
+        $end = if ($semi -lt 0) { $mask.Length } else { $semi + 1 }
+        $head = if ($bodyStart -lt 0) { $mask.Substring($m.Index, $end - $m.Index) } else {
+            $mask.Substring($m.Index, $bodyStart - $m.Index) + ' ' + $mask.Substring($bodyEnd, [Math]::Max(0, $end - $bodyEnd))
+        }
+        $params = @{}
+        foreach ($sp in (Split-Top $mask ($open + 1) $close)) {
+            $pm = [regex]::Match($mask.Substring($sp.start, $sp.end - $sp.start).Trim(), '(?is)^(?:(?:IN|OUT|INOUT|VARIADIC)\s+)?([a-z_]\w*)\s+([a-z_][\w ]*(?:\[\])?)')
+            if ($pm.Success) { $params[$pm.Groups[1].Value.ToLowerInvariant()] = ($pm.Groups[2].Value -replace '(?i)\s+DEFAULT\b.*$', '').Trim().ToLowerInvariant() }
+        }
+        [pscustomobject]@{
+            file = $File; schema = $m.Groups[1].Value.ToLowerInvariant(); name = $m.Groups[2].Value.ToLowerInvariant()
+            start = $m.Index; end = $end; head = $head; params = $params
+        }
+    }
+}
+
+# --- Einlesen --------------------------------------------------------------------------------------------------------
+$sqlFiles = New-Object System.Collections.Generic.List[object]
+$pkgRoot = Join-Path $Root 'packages'
+if (Test-Path $pkgRoot) {
+    foreach ($pkg in Get-ChildItem $pkgRoot -Directory) {
+        $db = Join-Path $pkg.FullName 'db'
+        if (-not (Test-Path $db)) { continue }
+        $list = @(Get-ChildItem $db -File -Filter '*_init.sql')
+        $mig = Join-Path $db 'migrations'
+        if (Test-Path $mig) { $list += @(Get-ChildItem $mig -File -Filter 'R__*.sql') }
+        foreach ($f in $list) {
+            $sp = Split-Sql ([System.IO.File]::ReadAllText($f.FullName, $u8))
+            $file = [pscustomobject]@{ rel = (Get-Rel $f.FullName); name = $f.Name; package = $pkg.Name; code = $sp.code; mask = $sp.mask; functions = @() }
+            $file.functions = @(Get-SqlFunctions $file)
+            $sqlFiles.Add($file)
+        }
+    }
+}
+
+function Add-Finding([string]$Rule, $File, [int]$Pos, [string]$Message) {
+    $line = if ($Pos -ge 0) { ':' + (([regex]::Matches($File.code.Substring(0, $Pos), "`n")).Count + 1) } else { '' }
+    Write-Host "  [FAIL] [$Rule] $($File.rel)$line  $Message" -ForegroundColor Red
+    if ($counts.Contains($Rule)) { $counts[$Rule]++ } else { $counts[$Rule] = 1 }
+}
+function Get-FunctionAt($File, [int]$Pos) {
+    foreach ($fn in $File.functions) { if ($Pos -ge $fn.start -and $Pos -lt $fn.end) { return $fn } }
+    return $null
+}
+
+# Linker Operand vor Position $Pos: zurueck bis AND/OR/IF/ELSIF/WHEN der eigenen Klammer-Ebene oder zur oeffnenden Klammer.
+function Get-LeftOperand($File, [int]$From, [int]$Pos) {
+    $mask = $File.mask; $d = 0
+    for ($i = $Pos - 1; $i -ge $From; $i--) {
+        $c = $mask[$i]
+        if ($c -eq ')') { $d++ }
+        elseif ($c -eq '(') { if ($d -eq 0) { break }; $d-- }
+        elseif ($d -eq 0 -and $c -match '\s') {
+            if ($mask.Substring($From, $i - $From) -match '(?i)\b(AND|OR|NOT|IF|ELSIF|WHEN)$') { break }
+        }
+    }
+    return $File.code.Substring($i + 1, $Pos - $i - 1).Trim()
+}
+# Ausdruck als Regex, Leerraum um Operatoren frei.
+function Get-LooseRx([string]$Expr) { return ([regex]::Escape(($Expr -replace '\s+', '')) -replace '(->>|->)', '\s*$1\s*') }
+
+# --- W6a: NOT IN ist bei NULL weder wahr noch falsch, die Ablehnung faellt aus ----------------------------------------
+if (Test-Rule 'W6a') {
+    foreach ($file in $sqlFiles) {
+        foreach ($m in [regex]::Matches($file.mask, '(?i)\bNOT\s+IN\s*\((?!\s*(SELECT|WITH)\b)')) {
+            $before = $file.mask.Substring(0, $m.Index)
+            $kw = [regex]::Match($before, '(?i)(;|\b(IF|ELSIF|WHEN|WHERE|ON|SELECT|BEGIN|THEN|HAVING)\b)', 'RightToLeft')
+            if (-not $kw.Success -or $kw.Value -notmatch '(?i)^(IF|ELSIF|WHEN)$') { continue }
+            $operand = Get-LeftOperand $file $kw.Index $m.Index
+            $var = [regex]::Match($operand, "(?i)\b([pv]_\w+|p(?=\s*->))(\s*->>?\s*('[^']*'|[pv]_\w+))*")
+            if (-not $var.Success -or $operand -match '(?i)\bCOALESCE\s*\(') { continue }
+            $fn = Get-FunctionAt $file $m.Index
+            $from = if ($fn) { $fn.start } else { 0 }
+            $then = [regex]::Match($file.mask.Substring($m.Index), '(?i)\bTHEN\b')
+            $to = if ($then.Success) { $m.Index + $then.Index } else { $file.mask.Length }
+            $scope = $file.code.Substring($from, $to - $from)
+            $x = '(?<![\w.])' + (Get-LooseRx $var.Value)
+            $protected = $scope -match "(?i)$x\s*IS\s+(NOT\s+)?NULL\b" -or
+                $scope -match "(?i)\bNULLIF\s*\(\s*$x\s*,[^()]*\)\s*IS\s+(NOT\s+)?NULL\b" -or
+                $scope -match "(?i)$x(\s+[a-z]+(\s+NOT\s+NULL)?)?\s*:=[^;]*\bCOALESCE\s*\("
+            $key = [regex]::Match($var.Value, "^([\w]+)\s*->>?\s*'([^']*)'$")
+            if ($key.Success -and $scope -match "(?i)(?<![\w.])$($key.Groups[1].Value)\s*\?\s*'$([regex]::Escape($key.Groups[2].Value))'") { $protected = $true }
+            if (-not $protected) { Add-Finding 'W6a' $file $m.Index "'$($var.Value) NOT IN (...)' laesst NULL durch -> '$($var.Value) IS NULL OR ...' oder COALESCE" }
+        }
+    }
+}
+
+# --- Abschluss -------------------------------------------------------------------------------------------------------
+$total = 0; foreach ($k in $counts.Keys) { $total += $counts[$k] }
+if ($total -eq 0) { Write-Host "sql_pattern_lint: OK ($($sqlFiles.Count) SQL-Dateien)" -ForegroundColor Green }
+else { Write-Host "sql_pattern_lint: $total Funde ($(($counts.Keys | Sort-Object | ForEach-Object { "$_=$($counts[$_])" }) -join ', '))" -ForegroundColor Red }
+exit ([Math]::Min($total, 255))

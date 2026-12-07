@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope).
 
-# --- tool_void_transaction (set_*: Fehlbuchung per Hard-DELETE rueckgaengig machen) ---
+# --- tool_void_transaction (Fehlbuchung per Hard-DELETE rueckgaengig machen) ---
 function Build-VoidTransaction {
     # Enge Paket-Schreibrolle (finance_rw) statt Owner-Cred; Build-Pg liest $CRED_POSTGRES per Dynamic-Scope.
     $CRED_POSTGRES = $CRED_FINANCE_RW
@@ -34,7 +34,6 @@ function Build-VoidTransaction {
         (New-HitlNote -Key 'finance.note.void_warning')
     )
 
-    $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $gateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
 

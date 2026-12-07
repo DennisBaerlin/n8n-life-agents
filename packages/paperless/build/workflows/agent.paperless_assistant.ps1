@@ -68,7 +68,7 @@ function Build-AgentPaperlessAssistant {
     $mb = New-ModelSelectorBundle -ConfigField $CONFIG_FIELD -ConfigNodeName 'Load Config' `
         -AgentNodeName 'Document Agent' -SelectorPos @(-688, 208) -ModelRowPos @(-848, 416) -Effort low   # Haiku-Klasse wie der Router: kurze Werkzeug-Schleifen
 
-    # --- Chat-Memory: eigene Tabelle, Fenster 10 (kurze Nachschlage-Dialoge; wie finance) ---
+    # --- Chat-Memory: eigene Tabelle, Fenster 10 (kurze Nachschlage-Dialoge) ---
     $nMemory = [ordered]@{
         parameters = [ordered]@{
             sessionIdType = 'customKey'

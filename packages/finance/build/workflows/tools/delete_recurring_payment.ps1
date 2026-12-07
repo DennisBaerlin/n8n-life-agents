@@ -35,7 +35,6 @@ function Build-DeleteRecurringPayment {
         (New-HitlNote -KeyExpr "($R.owned ? 'finance.note.delete_rp_owned' : ($R.tx_count > 0 ? 'finance.note.delete_rp_booked' : 'finance.note.delete_rp_hard'))")
     )
 
-    $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $gateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
 

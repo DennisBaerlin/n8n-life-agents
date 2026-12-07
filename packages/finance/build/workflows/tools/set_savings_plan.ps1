@@ -79,7 +79,6 @@ function Build-SetSavingsPlan {
         (New-HitlNote -Key 'finance.note.set_plan_split' -If "($S.new_amount || $S.schedule_unit || $S.schedule_interval)")
     )
 
-    $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $gateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
 

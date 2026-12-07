@@ -52,7 +52,6 @@ function Build-BookRecurringOccurrence {
         (New-HitlNote -Key 'finance.note.deviation_planned' -If "(Math.abs(Math.abs($S.actual_amount) - Math.abs($O.plan_amount)) / Math.abs($O.plan_amount)) > 0.05")
     )
 
-    $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
 

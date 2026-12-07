@@ -77,7 +77,6 @@ function Build-BookStockBuy {
     $summary = New-HitlSummary -Kind book -Pos @(1540, 0) -Title 'finance.hitl.book_stock_buy' -LinesExpr $wg.CardLinesExpr -Lines (Get-FinanceHitlLines -Entity stock_buy -S (Get-WritePayloadExpr) -D @{
         Ccy = "(($S.cost_basis_total && String($S.existing_position) !== 'true') ? $G.currency : ($S.quote_currency || $G.currency))"; SettlementLabel = "$G.settlement_label"; DepotLabel = "`$('Resolve Depot').item.json.label"; Quote = $Y; Date = "`$('Dry run').item.json.r.effective.transaction_date" })
 
-    $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1760, 0) $gateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
 

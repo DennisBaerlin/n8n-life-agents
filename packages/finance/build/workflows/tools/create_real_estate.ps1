@@ -43,13 +43,11 @@ function Build-CreateRealEstate {
 
     # --- HITL approval gate (before the write) ---
     # Wert in EUR-Konvention, Bewertungsdatum formatiert.
-    $S = "`$('Start').item.json"
     $P = "`$('Resolve Person').item.json"
     # Zeilen aus der geteilten Felddefinition (../hitl_lines.ps1, dieselbe wie die Import-Karte).
     $summary = New-HitlSummary -Kind create -Pos @(1320, 0) -Title 'finance.hitl.create_real_estate' -LinesExpr $wg.CardLinesExpr -Lines (Get-FinanceHitlLines -Entity real_estate -S (Get-WritePayloadExpr) -D @{
         Person = "$P.full_name" })
 
-    $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $gateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
 

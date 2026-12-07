@@ -50,7 +50,6 @@ function Build-SellRealEstate {
         (New-HitlNote -Key 'finance.note.sell_re_loans' -If "Number(`$('Dry run').item.json.r.linked_loan_count || 0) > 0" -Params @{ count = "`$('Dry run').item.json.r.linked_loan_count" })   # Zahl der offenen Kredite aus dem Probelauf (fn_sell_real_estate), kein eigener Zaehler
     )
 
-    $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1760, 0) $gateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
 

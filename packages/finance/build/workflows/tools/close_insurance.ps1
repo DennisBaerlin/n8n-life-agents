@@ -37,7 +37,6 @@ function Build-CloseInsurance {
         (New-HitlNote -KeyExpr "($I.tx_count > 0 ? 'finance.note.close_insurance_soft' : 'finance.note.close_insurance_hard')")
     )
 
-    $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $gateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
 

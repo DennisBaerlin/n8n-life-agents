@@ -127,9 +127,8 @@ BEGIN
   -- Offene Alt-Vorkommen vor dem Stichtag blockieren den Split -> vorher ueberspringen
   --   (sonst buchte die Erinnerung sie spaeter als nackte Abbuchung ohne Kauf). Nur VOR heute: ein heute faelliges
   --   Vorkommen uebernimmt der Split selbst (Stichtag heute); uebersprungen sperrte es den Split (Flake am Faelligkeitstag).
-  PERFORM finance.fn_skip_recurring_occurrence(jsonb_build_object('recurring_payment_id', o.recurring_payment_id,
-            'due_date', o.due_date::text))
-  FROM finance.fn_recurring_due_open(CURRENT_DATE) o WHERE o.recurring_payment_id = v_rp_id_old AND o.due_date < CURRENT_DATE;
+  INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) SELECT o.recurring_payment_id, (o.due_date::text)::date
+  FROM finance.fn_recurring_due_open(CURRENT_DATE) o WHERE o.recurring_payment_id = v_rp_id_old AND o.due_date < CURRENT_DATE ON CONFLICT DO NOTHING;
   SELECT finance.fn_set_savings_plan(jsonb_build_object(
     'savings_plan_name', '__test_ssp_plan__',
     'new_amount',        150
@@ -191,9 +190,8 @@ BEGIN
   BEGIN
     SELECT recurring_payment_id INTO v_rp_before FROM finance.savings_plans WHERE id = v_plan_id;
     -- Eine heute faellige Ausfuehrung (Test laeuft am Monatsersten) blockiert den Split -> ueberspringen.
-    PERFORM finance.fn_skip_recurring_occurrence(jsonb_build_object('recurring_payment_id', o.recurring_payment_id,
-              'due_date', o.due_date::text))
-    FROM finance.fn_recurring_due_open(CURRENT_DATE) o WHERE o.recurring_payment_id = v_rp_before;
+    INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) SELECT o.recurring_payment_id, (o.due_date::text)::date
+    FROM finance.fn_recurring_due_open(CURRENT_DATE) o WHERE o.recurring_payment_id = v_rp_before ON CONFLICT DO NOTHING;
 
     SELECT finance.fn_set_savings_plan(jsonb_build_object(
       'savings_plan_name', '__test_ssp_plan__',
@@ -271,8 +269,7 @@ BEGIN
       RAISE EXCEPTION 'FAIL fn_set_savings_plan [offene Alt-Vorkommen]: erwartet ok=false, got %', v_result; END IF;
     RAISE NOTICE 'PASS fn_set_savings_plan [offenes Vorkommen vor Stichtag -> ok:false]';
 
-    PERFORM finance.fn_skip_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_rp2,
-      'due_date', (CURRENT_DATE - 10)::text));
+    INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (v_rp2, ((CURRENT_DATE - 10)::text)::date) ON CONFLICT DO NOTHING;
     PERFORM finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name','__test_ssp_plan2__','status','paused'));
     SELECT finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name','__test_ssp_plan2__','new_amount',60)) INTO v_result;
     v_new2 := (v_result->>'recurring_payment_id')::int;
@@ -291,9 +288,8 @@ BEGIN
       'isin','IE00B5BMR087','symbol','CSPX','security_name','iShares Core S&P 500','amount',20,'schedule_interval',1,
       'schedule_unit','week','first_payment_date',(CURRENT_DATE - 91)::text)) INTO v_result;
     v_rp3 := (v_result->>'recurring_payment_id')::int;
-    PERFORM finance.fn_skip_recurring_occurrence(jsonb_build_object('recurring_payment_id', o.recurring_payment_id,
-              'due_date', o.due_date::text))
-    FROM finance.fn_recurring_due_open(CURRENT_DATE) o WHERE o.recurring_payment_id = v_rp3 AND o.due_date < CURRENT_DATE;
+    INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) SELECT o.recurring_payment_id, (o.due_date::text)::date
+    FROM finance.fn_recurring_due_open(CURRENT_DATE) o WHERE o.recurring_payment_id = v_rp3 AND o.due_date < CURRENT_DATE ON CONFLICT DO NOTHING;
     SELECT finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name','__test_ssp_plan3__','new_amount',25)) INTO v_result;
     IF (v_result->>'ok')::boolean IS DISTINCT FROM true THEN
       RAISE EXCEPTION 'FAIL fn_set_savings_plan [Sperre = angebotene Vorkommen]: erwartet ok=true, got %', v_result; END IF;

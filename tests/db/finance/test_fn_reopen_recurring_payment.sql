@@ -36,8 +36,7 @@ BEGIN
   SELECT finance.fn_book_savings_plan_execution(jsonb_build_object('savings_plan_name','__test_reo_plan__',
     'shares',1,'price_per_share',50)) INTO v_res;
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL exec: %', v_res; END IF;
-  PERFORM finance.fn_skip_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_rp_old,
-    'due_date', (CURRENT_DATE - 7)::text));
+  INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (v_rp_old, ((CURRENT_DATE - 7)::text)::date) ON CONFLICT DO NOTHING;
   SELECT finance.fn_close_savings_plan(jsonb_build_object('savings_plan_name','__test_reo_plan__')) INTO v_res;
   IF v_res->>'action' IS DISTINCT FROM 'closed' THEN RAISE EXCEPTION 'SETUP FAIL close: %', v_res; END IF;
 

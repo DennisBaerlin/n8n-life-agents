@@ -57,8 +57,7 @@ BEGIN
     v_goal := (v_res->>'goal_id')::int; v_rp := (v_res->>'recurring_payment_id')::int;
     UPDATE finance.savings_goals SET created_at = (v_first - 30)::timestamptz WHERE id = v_goal;
     IF v_k = 4 THEN
-      v_b := finance.fn_skip_recurring_occurrence(jsonb_build_object('recurring_payment_id',v_rp,'due_date',v_first));
-      IF (v_b->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL P4 skip: %', v_b; END IF;
+      INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (v_rp, (v_first)::date) ON CONFLICT DO NOTHING;
     END IF;
     v_pace := finance.fn_savings_goal_pace(v_goal);
     IF v_k = 3 AND v_pace = 'behind' THEN

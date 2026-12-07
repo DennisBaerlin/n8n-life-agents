@@ -4,8 +4,7 @@
 --   Symbol oder ISIN in einem Feld, ISIN an der Form erkannt; fuer set_holding, wo symbol/isin die neuen Werte sind).
 --   Depot ueber fn_resolve_account (nur Depot-Typen, erst exakt, dann ohne Gross-/Kleinschreibung); Position: ISIN
 --   (ohne Gross-/Kleinschreibung), ohne ISIN-Treffer das Symbol ohne Gross-/Kleinschreibung (auch bei Aktien mit ISIN).
---   Die eine Positionssuche der Tools; fn_resolve_holding bleibt nur die Identitaets-Pruefung beim Kauf (neue Position
---   anlegen oder bestehende fortschreiben).
+--   Die eine Positionssuche der Tools.
 --   Rueckgabe:
 --     {ok:true, holding_id, depot_id, depot_name, depot_label (mit Konto-Zeichen), settlement_account_id, currency (Depot), available_shares, symbol, isin,
 --      name, holding_currency}

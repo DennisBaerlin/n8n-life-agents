@@ -142,6 +142,7 @@ BEGIN
   r := agent.fn_consume_pairing_challenge(
         '{"chat_id":"test_pair_a","telegram_user_id":555,"challenge":"LOCKCODE1","person_id":"ppartner"}'::jsonb);
   IF (r->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL lockout [korrekter Code nach Lockout eingeloest]'; END IF;
+  IF r->>'reason' IS DISTINCT FROM 'no open pairing challenge' THEN RAISE EXCEPTION 'FAIL lockout [Ablehnung ohne Grund: %]', r; END IF;
   RAISE NOTICE 'PASS consume [fail_count-Lockout: 3 Fehlversuche invalidieren, korrekter Code danach gesperrt]';
 
   -- ---------- consume: Owner-Challenge (chat_id NULL) zaehlt Fehlversuche + lockt aus ----------

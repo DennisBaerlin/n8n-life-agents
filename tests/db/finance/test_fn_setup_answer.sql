@@ -1,0 +1,119 @@
+-- tests/db/finance/test_fn_setup_answer.sql
+-- ============================================================
+-- test_fn_setup_answer -- Zweige von finance.fn_setup_answer, die test_fn_setup_flow nicht deckt:
+--   confirm_account yes/no/ungueltig, Lesart per_share/total, automatisch aufgeloeste Lesart, Rueckfrage ask
+--   (fn_resolve_cost_basis ohne Referenzkurs), nicht ableitbare Punkte (nur skip), fremde Frage, keine offene Einrichtung.
+--   Die Sitzung wird direkt angelegt (ephemerer Einrichtungs-Zustand, kein Stammdatum; wie E1 in test_fn_setup_flow).
+-- ============================================================
+BEGIN;
+DO $$
+DECLARE
+    T      DATE := core.fn_today();
+    v_chat TEXT := '990000222';
+    v_sid  UUID;
+    v_acct INT;
+    v_r    JSONB;
+    v_dec  JSONB;
+    v_type TEXT;
+BEGIN
+    v_r := finance.fn_create_account(jsonb_build_object('name', '__test_sa_cash__', 'account_type', 'cash', 'currency', 'EUR',
+        'opening_balance', 1000, 'opening_balance_date', (T - 20)::text));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP account: %', v_r; END IF;
+    v_acct := (v_r->>'account_id')::int;
+    INSERT INTO finance.setup_session (profile, chat_id, file_id, file_hash, cash_account_id)
+    VALUES ('trade_republic_v1', v_chat, '__test_sa_file__', '__test_sa_hash__', v_acct) RETURNING id INTO v_sid;
+
+    -- ---------- keine offene Einrichtung ----------
+    v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', '__test_sa_none__', 'question_key', 'confirm_account', 'answer', 'yes'));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r ? 'saved' THEN RAISE EXCEPTION 'FAIL [N1 keine Einrichtung]: %', v_r; END IF;
+    -- abgelaufen (aelter als 7 Tage) zaehlt nicht als offen
+    INSERT INTO finance.setup_session (profile, chat_id, file_id, file_hash, created_at)
+    VALUES ('trade_republic_v1', '__test_sa_old__', 'x', 'y', now() - interval '8 days');
+    v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', '__test_sa_old__', 'question_key', 'confirm_account', 'answer', 'yes'));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [N2 abgelaufen]: %', v_r; END IF;
+    IF (SELECT decisions FROM finance.setup_session WHERE chat_id = '__test_sa_old__') <> '{}'::jsonb THEN
+        RAISE EXCEPTION 'FAIL [N2b abgelaufen unveraendert]'; END IF;
+    RAISE NOTICE 'PASS [N1-N2] keine offene Einrichtung';
+
+    -- ---------- confirm_account ----------
+    v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', v_chat, 'question_key', 'confirm_account', 'answer', 'vielleicht'));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [A1 ungueltig]: %', v_r; END IF;
+    IF (SELECT decisions FROM finance.setup_session WHERE id = v_sid) <> '{}'::jsonb THEN RAISE EXCEPTION 'FAIL [A1b nichts gespeichert]'; END IF;
+
+    v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', v_chat, 'question_key', 'confirm_account', 'answer', ' YES '));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (v_r->>'saved')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [A2 ja]: %', v_r; END IF;
+    SELECT decisions INTO v_dec FROM finance.setup_session WHERE id = v_sid;
+    IF (v_dec->>'account_confirmed')::boolean IS DISTINCT FROM true
+       OR (SELECT cash_account_id FROM finance.setup_session WHERE id = v_sid) IS DISTINCT FROM v_acct THEN
+        RAISE EXCEPTION 'FAIL [A2b ja bindet Konto]: %', v_dec; END IF;
+
+    v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', v_chat, 'question_key', 'confirm_account', 'answer', 'no', 'account_id', v_acct));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (v_r->>'saved')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [A3 nein]: %', v_r; END IF;
+    SELECT decisions INTO v_dec FROM finance.setup_session WHERE id = v_sid;
+    IF (v_dec->>'rejected_account')::int IS DISTINCT FROM v_acct
+       OR (SELECT cash_account_id FROM finance.setup_session WHERE id = v_sid) IS NOT NULL THEN
+        RAISE EXCEPTION 'FAIL [A3b nein loest Konto]: %', v_dec; END IF;
+    RAISE NOTICE 'PASS [A1-A3] confirm_account';
+
+    -- ---------- nicht die offene Frage ----------
+    v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', v_chat, 'question_key', 'pos_a', 'answer', 'skip'));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [Q1 ohne item]: %', v_r; END IF;
+    v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', v_chat, 'question_key', 'pos_a', 'answer', 'skip',
+        'item', jsonb_build_object('key', 'pos_b', 'type', 'spin_off', 'shares', 2)));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [Q2 anderes item]: %', v_r; END IF;
+    IF (SELECT decisions FROM finance.setup_session WHERE id = v_sid) ? 'pos_a' THEN RAISE EXCEPTION 'FAIL [Q3 nichts gespeichert]'; END IF;
+    RAISE NOTICE 'PASS [Q1-Q3] nicht die offene Frage';
+
+    -- ---------- per_share / total nach der Rueckfrage ----------
+    v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', v_chat, 'question_key', 'pos_ps', 'answer', 'per_share', 'amount', '50',
+        'item', jsonb_build_object('key', 'pos_ps', 'type', 'spin_off', 'shares', 2)));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (v_r->>'saved')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [L1 per_share]: %', v_r; END IF;
+    IF ((SELECT decisions FROM finance.setup_session WHERE id = v_sid)->'pos_ps'->>'amount')::numeric IS DISTINCT FROM 100 THEN
+        RAISE EXCEPTION 'FAIL [L1b per_share = Betrag x Stueck]'; END IF;
+
+    v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', v_chat, 'question_key', 'pos_tot', 'answer', 'total', 'amount', '100',
+        'item', jsonb_build_object('key', 'pos_tot', 'type', 'spin_off', 'shares', 2)));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (v_r->>'saved')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [L2 total]: %', v_r; END IF;
+    IF ((SELECT decisions FROM finance.setup_session WHERE id = v_sid)->'pos_tot'->>'amount')::numeric IS DISTINCT FROM 100 THEN
+        RAISE EXCEPTION 'FAIL [L2b total = Betrag]'; END IF;
+    RAISE NOTICE 'PASS [L1-L2] per_share/total';
+
+    -- ---------- Lesart aus dem Referenzkurs eindeutig: ohne Rueckfrage gespeichert ----------
+    -- 100 je Stueck passt zum Kurs 100, 100 gesamt (10 je Stueck) nicht -> per_share -> 1000
+    v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', v_chat, 'question_key', 'pos_auto', 'amount', '100',
+        'item', jsonb_build_object('key', 'pos_auto', 'type', 'free_receipt', 'shares', 10, 'ref_price', 100)));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (v_r->>'saved')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [L3 eindeutig]: %', v_r; END IF;
+    IF ((SELECT decisions FROM finance.setup_session WHERE id = v_sid)->'pos_auto'->>'amount')::numeric IS DISTINCT FROM 1000 THEN
+        RAISE EXCEPTION 'FAIL [L3b Lesart je Stueck]: %', (SELECT decisions FROM finance.setup_session WHERE id = v_sid); END IF;
+    RAISE NOTICE 'PASS [L3] Lesart aus Referenzkurs';
+
+    -- ---------- Rueckfrage: kein Referenzkurs -> ask, nichts gespeichert ----------
+    v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', v_chat, 'question_key', 'pos_ask', 'amount', '100',
+        'item', jsonb_build_object('key', 'pos_ask', 'type', 'free_receipt', 'shares', 10)));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (v_r->>'saved')::boolean IS DISTINCT FROM false
+       OR v_r->'ask'->>'key' IS DISTINCT FROM 'pos_ask'
+       OR (v_r->'ask'->>'as_per_share')::numeric IS DISTINCT FROM 1000
+       OR (v_r->'ask'->>'as_total')::numeric IS DISTINCT FROM 100
+       OR NULLIF(v_r->>'say', '') IS NULL THEN RAISE EXCEPTION 'FAIL [K1 Rueckfrage]: %', v_r; END IF;
+    IF (SELECT decisions FROM finance.setup_session WHERE id = v_sid) ? 'pos_ask' THEN RAISE EXCEPTION 'FAIL [K2 Rueckfrage speichert nichts]'; END IF;
+    RAISE NOTICE 'PASS [K1-K2] Rueckfrage ask';
+
+    -- ---------- nicht ableitbare Punkte kennen nur skip ----------
+    FOREACH v_type IN ARRAY ARRAY['mixed_currency', 'position_incomplete', 'merger_unclear'] LOOP
+        v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', v_chat, 'question_key', 'pos_' || v_type, 'answer', 'total', 'amount', '100',
+            'item', jsonb_build_object('key', 'pos_' || v_type, 'type', v_type, 'shares', 2)));
+        IF (v_r->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [M1 % nur skip]: %', v_type, v_r; END IF;
+        v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', v_chat, 'question_key', 'pos_' || v_type, 'answer', 'accept',
+            'item', jsonb_build_object('key', 'pos_' || v_type, 'type', v_type, 'shares', 2, 'suggested_amount', 100)));
+        IF (v_r->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [M2 % kein accept]: %', v_type, v_r; END IF;
+        IF (SELECT decisions FROM finance.setup_session WHERE id = v_sid) ? ('pos_' || v_type) THEN
+            RAISE EXCEPTION 'FAIL [M3 % nichts gespeichert]', v_type; END IF;
+        v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', v_chat, 'question_key', 'pos_' || v_type, 'answer', 'skip',
+            'item', jsonb_build_object('key', 'pos_' || v_type, 'type', v_type, 'shares', 2)));
+        IF (v_r->>'ok')::boolean IS DISTINCT FROM true
+           OR ((SELECT decisions FROM finance.setup_session WHERE id = v_sid)->('pos_' || v_type)->>'skip')::boolean IS DISTINCT FROM true THEN
+            RAISE EXCEPTION 'FAIL [M4 % skip]: %', v_type, v_r; END IF;
+    END LOOP;
+    RAISE NOTICE 'PASS [M1-M4] nicht ableitbare Punkte nur skip';
+END $$;
+ROLLBACK;

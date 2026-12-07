@@ -1,5 +1,5 @@
 -- ============================================================
--- fn_skip_interest_occurrence (ATOMIC WRITE — Spiegel zu fn_skip_recurring_occurrence)
+-- fn_skip_interest_occurrence (ATOMIC WRITE)
 --   Materialisiert ein uebersprungenes Zins-Vorkommen (account_id, period_end) in interest_skips
 --   -> fn_interest_due_open blendet es danach aus. Skip ist ersatzlos (kein Nachholen im Folgemonat;
 --   period_start der Folgeperiode bleibt ihr regulaerer Schedule-Schritt). Idempotent (ON CONFLICT DO NOTHING).

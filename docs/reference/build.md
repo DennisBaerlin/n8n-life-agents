@@ -18,7 +18,7 @@ scripts/build/                    # ENGINE (Toolchain, kein Paket)
                                   #   den Test-Treibern via test_n8n_state dot-gesourct)
 packages/<pkg>/build/workflows/   # PAKET-Build-Defs (uniform)
   agent.*.ps1                     # je eine Build-Def pro Agent
-  main.*.ps1                      # Webhook-Haupteingang ohne LLM (Rolle main; derzeit kein Slot belegt)
+  main.*.ps1                      # Webhook-Haupteingang ohne LLM (Rolle main; im Core `core.main_*.ps1`)
   cron.*.ps1                      # je eine Build-Def pro Scheduled Job
   sub.*.ps1                       # eigenständige Job-Workflows
   harnesses.ps1                   # Paket-Beitrag: `$script:Harnesses += @(…)`

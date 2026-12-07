@@ -40,6 +40,9 @@ N8N_PROXY_HOPS=@@N8N_PROXY_HOPS@@
 GENERIC_TIMEZONE=@@TIMEZONE@@
 N8N_DIAGNOSTICS_ENABLED=false
 N8N_RUNNERS_ENABLED=true
+# Max seconds per Code-node task. 300 is the n8n 2.x default; n8n 3 lowers it to 60. Pinned so an n8n upgrade cannot
+# shorten it silently (and the unset-variable deprecation notice at start goes away).
+N8N_RUNNERS_TASK_TIMEOUT=300
 # Code/expression nodes must never read the process environment (it carries the host secrets from core.env).
 # This is the n8n 2.x default; pinned so a changed default can never open it silently.
 N8N_BLOCK_ENV_ACCESS_IN_NODE=true

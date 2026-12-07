@@ -73,6 +73,7 @@ if ($Root) {
 } else {
     $top = (git -C $PSScriptRoot rev-parse --show-toplevel).Trim()
     $rels = @(git -C $top -c core.quotepath=off ls-files)
+    if ($LASTEXITCODE -ne 0) { Write-Host "  [FAIL] ps_edition_lint: git ls-files nicht lesbar (Exit $LASTEXITCODE); ohne Dateiliste keine Pruefung." -ForegroundColor Red; exit 1 }
 }
 
 $n = 0
@@ -145,4 +146,4 @@ foreach ($rel in $rels) {
 }
 if ($fails -eq 0) { Write-Host "ps_edition_lint: OK ($n Datei(en))" -ForegroundColor Green }
 else { Write-Host "ps_edition_lint: $fails Fehler" -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

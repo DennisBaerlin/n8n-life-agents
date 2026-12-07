@@ -2,17 +2,17 @@
 title: "FritzBox einrichten"
 ---
 
-Diese Seite führt dich Schritt für Schritt durch die FritzBox, damit dein Bot von außen erreichbar ist: für Telegram **und** für Handy und Laptop (zum Beispiel die [Übersicht](uebersicht-app.html)). Du brauchst dafür kein Technikwissen. Die Menünamen stehen hier genau so, wie die FritzBox sie zeigt (gemessen mit FRITZ!OS 8.25; ältere Versionen können leicht abweichen).
+Diese Seite führt dich Schritt für Schritt durch die FritzBox, damit dein Assistent von außen erreichbar ist: für Telegram **und** für Handy und Laptop (zum Beispiel die [Übersicht](uebersicht-app.html)). Du brauchst dafür kein Technikwissen. Die Menünamen stehen hier genau so, wie die FritzBox sie zeigt (gemessen mit FRITZ!OS 8.25; ältere Versionen können leicht abweichen).
 
-Es gibt **einen** richtigen Weg: eine **MyFRITZ!-Freigabe** für den Rechner, auf dem dein Reverse Proxy läuft. Eine normale „Portfreigabe" reicht nicht, warum, steht [weiter unten](#warum-nicht-die-adresse-der-fritzbox).
+Es gibt **einen** richtigen Weg: eine **MyFRITZ!-Freigabe** für den Rechner, auf dem dein Assistent läuft. Eine normale „Portfreigabe" reicht nicht, warum, steht [weiter unten](#warum-nicht-die-adresse-der-fritzbox).
 
-**Du nutzt die [Start-App](start-app.html) auf einem Mac oder PC?** Dann ist dieser Rechner selbst der Proxy-Rechner, und für dich gilt der eigene Abschnitt [Mit der Start-App](#start-app). Er beginnt mit zwei Prüfungen, ob der FritzBox-Weg bei dir überhaupt geht. Die folgenden Abschnitte bis dahin sind für einen eigenen Server.
+**Du nutzt die [Start-App](start-app.html) auf einem Mac oder PC?** Dann läuft dein Assistent auf diesem Rechner, und für dich gilt der eigene Abschnitt [Mit der Start-App](#start-app). Er beginnt mit zwei Prüfungen, ob der FritzBox-Weg bei dir überhaupt geht. Die folgenden Abschnitte bis dahin sind für einen eigenen Server.
 
 ## Vorher wissen
 
-- **Welcher Rechner ist gemeint?** Immer der Rechner mit deinem **Reverse Proxy** (zum Beispiel Caddy). Läuft der Proxy auf demselben Rechner wie der Bot, ist es dieser Rechner. Läuft er in einem eigenen Container, ist es dieser Container. Im Folgenden heißt er „Proxy-Rechner".
+- **Welcher Rechner ist gemeint?** Der Rechner, auf dem dein Assistent läuft. Läuft er in einer virtuellen Maschine (ein Rechner im Rechner), zählt diese als eigener Rechner, so wie die FritzBox sie in der Geräteliste zeigt. Auf diesem Rechner läuft auch der Türsteher (Reverse Proxy), der Anfragen aus dem Internet annimmt. Die Einrichtung bringt ihn selbst mit, einen eigenen brauchst du nicht. Im Folgenden heißt dieser Rechner deshalb „Proxy-Rechner".
 - **Feste Adresse im Heimnetz:** Der Proxy-Rechner sollte immer dieselbe IPv4-Adresse bekommen. In der FritzBox: *Heimnetz → Netzwerk → Stift beim Gerät → „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen"*.
-- **Anschluss ohne eigene IPv4 (DS-Lite):** Manche Kabel- und Glasfaser-Anschlüsse haben keine eigene öffentliche IPv4-Adresse (Fachwort „DS-Lite"). Telegram erreicht deinen Bot dann über die FritzBox gar nicht. Frag in diesem Fall deinen Anbieter nach einer eigenen IPv4-Adresse. Ob es dich betrifft, zeigt die FritzBox unter *Internet → Online-Monitor* („DS-Lite" steht dann dort).
+- **Anschluss ohne eigene IPv4 (DS-Lite):** Manche Kabel- und Glasfaser-Anschlüsse haben keine eigene öffentliche IPv4-Adresse (Fachwort „DS-Lite"). Telegram erreicht deinen Assistenten dann über die FritzBox gar nicht. Frag in diesem Fall deinen Anbieter nach einer eigenen IPv4-Adresse. Ob es dich betrifft, zeigt die FritzBox unter *Internet → Online-Monitor* („DS-Lite" steht dann dort).
 - **Nichts zuerst löschen.** Hast du schon Freigaben für den Proxy-Rechner (zum Beispiel für Home Assistant), lösche sie **nicht** vorab. Sonst sind Chat und andere Dienste offline, bis die neue Freigabe steht. Die Reihenfolge unten hält die Lücke bei wenigen Sekunden.
 
 ## Schritt für Schritt
@@ -24,39 +24,37 @@ Es gibt **einen** richtigen Weg: eine **MyFRITZ!-Freigabe** für den Rechner, au
    - Steht er noch nicht in der Liste: „Gerät für Freigaben hinzufügen" und den Proxy-Rechner auswählen.
    - Der Stift an einer **einzelnen bestehenden Freigabe** hilft hier nicht: Dort fehlt die MyFRITZ!-Wahl. Du brauchst den Stift beim **Gerät**.
 4. **Neue Freigabe anlegen:** unten „**Neue Freigabe**" klicken. Ganz oben im Fenster „**MyFRITZ!-Freigabe**" wählen, **nicht** „Portfreigabe".
-5. **Anwendung „HTTP-Server"** (Port 80) auswählen, Haken bei „**Freigabe aktivieren**" setzen, „OK". Port 80 braucht dein Proxy, um sein Zertifikat zu holen, und Caddy leitet ihn nur auf HTTPS um.
+5. **Anwendung „HTTP-Server"** (Port 80) auswählen, Haken bei „**Freigabe aktivieren**" setzen, „OK". Port 80 braucht der Türsteher, um sein Sicherheits-Zertifikat zu holen. Alles andere, was dort ankommt, leitet er nur auf die verschlüsselte Seite (HTTPS) um.
    - Meldet die FritzBox „Freigabe existiert bereits", gibt es auf diesem Rechner noch eine alte Portfreigabe für Port 80. Für denselben Port erlaubt die FritzBox nicht beides. Lösche die alte (Mülleimer in ihrer Zeile) und lege die MyFRITZ!-Freigabe sofort an. Über Port 80 läuft nur die Zertifikats-Erneuerung, die kurze Lücke schadet nicht.
 6. **Noch einmal „Neue Freigabe" → „MyFRITZ!-Freigabe" → Anwendung „HTTPS-Server"** (Port 443), „Freigabe aktivieren" angehakt, „OK".
-   - Meldet die FritzBox „Freigabe existiert bereits", gibt es noch eine alte Portfreigabe für Port 443. Erst **jetzt** löschst du sie und legst die MyFRITZ!-Freigabe **sofort** danach an. Dazwischen ist alles hinter deinem Proxy kurz offline, Telegram liefert verpasste Nachrichten danach nach. Weil der Rechner aus Schritt 5 schon seinen eigenen Namen hat, musst du nicht zusätzlich warten.
+   - Meldet die FritzBox „Freigabe existiert bereits", gibt es noch eine alte Portfreigabe für Port 443. Erst **jetzt** löschst du sie und legst die MyFRITZ!-Freigabe **sofort** danach an. Dazwischen ist alles hinter dem Türsteher kurz offline, Telegram liefert verpasste Nachrichten danach nach. Weil der Rechner aus Schritt 5 schon seinen eigenen Namen hat, musst du nicht zusätzlich warten.
 7. **Die drei IPv6-Haken nicht anhaken:** Auf der Geräteseite stehen oberhalb der Freigaben unter „**IPv6-Einstellungen**“ Haken für **PING6**, für **delegierte Präfixe** und für **Exposed Host**. Alle drei bleiben leer. Sie öffnen mehr als nötig, Exposed Host sogar alle Ports des Rechners.
 8. **Speichern:** auf der Geräteseite unten „**Übernehmen**". Die FritzBox fragt eventuell eine Bestätigung am Gerät oder per Telefon ab.
-9. **Den neuen Namen ablesen:** Er steht in der Freigabe im Feld „**MyFRITZ!-Adresse**" und in der Liste beim Proxy-Rechner, zum Beispiel `meinproxy.deine-domain.myfritz.net`. Das ist deine **Internet-Adresse** für den Bot. Sie hat vorne den Namen des Rechners, die Adresse der FritzBox selbst (`deine-domain.myfritz.net`) hat ihn nicht.
+9. **Den neuen Namen ablesen:** Er steht in der Freigabe im Feld „**MyFRITZ!-Adresse**" und in der Liste beim Proxy-Rechner, zum Beispiel `meinproxy.deine-domain.myfritz.net`. Das ist deine **Internet-Adresse** für den Assistenten. Sie hat vorne den Namen des Rechners, die Adresse der FritzBox selbst (`deine-domain.myfritz.net`) hat ihn nicht.
 10. **Eine Minute warten.** Den IPv6-Teil des Namens trägt MyFRITZ! etwa eine Minute später nach. Prüfst du sofort, kann die IPv6-Prüfung noch fehlschlagen.
-11. **Im Reverse Proxy eintragen:** den neuen Namen in die Konfiguration deines Proxys schreiben. Bei Caddy steht er vor der geschweiften Klammer, mehrere Namen trennst du mit Komma: `deine-domain.myfritz.net, meinproxy.deine-domain.myfritz.net {`. Dann `sudo systemctl reload caddy`. Caddy holt das Zertifikat für den neuen Namen selbst.
-
-Den alten Namen (die Adresse der FritzBox) darfst du im Caddyfile behalten, zum Beispiel wenn Home Assistant oder Google Home ihn noch nutzen. Für den Bot nimmst du nur noch den neuen.
+11. **Den Namen eintragen:** Bei einer neuen Installation gibst du den Namen im Fragebogen ein, den die Einrichtung im Browser zeigt (siehe [Neu installieren](#neu-installieren)). Läuft dein Assistent schon, steht der Weg unter [Schon installiert?](#schon-installiert-so-stellst-du-um). Das Zertifikat für den Namen holt der Türsteher selbst, am Türsteher musst du nichts einstellen.
 
 ## Neu installieren
 
-Wähl im Installer bei der ersten Frage **Über meine FritzBox**. Er prüft dann zuerst selbst, ob dein Anschluss eine eigene IPv4-Adresse hat (bei DS-Lite bietet er den [Tunnel](tunnel.html) an), zeigt dir die Schritte oben in Kurzform und fragt nach der MyFRITZ!-Adresse. Die Endung (`deine-domain.myfritz.net`) liest er aus deiner FritzBox, du tippst nur noch den Gerätenamen aus Schritt 9 ein. Übernommen wird die Adresse, sobald sie auf deinen Anschluss zeigt; ist sie noch nicht eingetragen, wartest du die Minute aus Schritt 10 und wählst „Erneut prüfen“. Läuft dein Reverse Proxy auf einem anderen Rechner, gibst du die volle Adresse ein (`https://meinproxy.deine-domain.myfritz.net/` geht auch, der Installer macht daraus selbst den Namen).
+Wähl im Fragebogen bei der Frage „Wie soll Telegram deinen Rechner erreichen?“ **Über meine FritzBox**. Er prüft dann zuerst selbst, ob dein Anschluss eine eigene IPv4-Adresse hat (bei DS-Lite bietet er den [Tunnel](tunnel.html) an), zeigt dir die Schritte oben in Kurzform und fragt nach der MyFRITZ!-Adresse. Die Endung (`deine-domain.myfritz.net`) liest er aus deiner FritzBox, du tippst nur noch den vorderen Teil aus Schritt 9 ein (im Beispiel `meinproxy`). Übernommen wird die Adresse, sobald sie auf deinen Anschluss zeigt; ist sie noch nicht eingetragen, wartest du die Minute aus Schritt 10 und wählst „Erneut prüfen“.
 
 ## Schon installiert? So stellst du um
 
-1. Die Schritte oben durchgehen, bis du den neuen Namen hast und er im Reverse Proxy steht (Schritt 1 bis 11).
-2. Auf dem Server `sudo lifeagents reconfigure core` ausführen, „Angaben ändern …" wählen, dann „**Internet-Adresse**", den neuen Namen eintragen und „**Fertig — speichern und anwenden**" (kommst du vom Tunnel, wählst du stattdessen „**Weg ins Internet**“ → FritzBox, dann fragt er die Adresse mit). Die anderen Angaben fragt der Befehl dabei nicht ab.
+1. Die Schritte oben durchgehen, bis du den neuen Namen hast (Schritt 1 bis 10).
+2. Auf dem Server `sudo lifeagents reconfigure core` ausführen, „Angaben ändern …" wählen, dann „**Internet-Adresse**", den neuen Namen eintragen und „**Fertig — speichern und anwenden**". Die anderen Angaben fragt der Befehl dabei nicht ab. Vom Tunnel auf die FritzBox wechseln kannst du hier nicht: Den Weg legt der Fragebogen bei der Einrichtung fest.
 3. Der Befehl richtet alles neu ein. Der Chat und der Knopf „📊 Übersicht" ziehen automatisch mit um. Am Ende prüft er, ob Handy und Laptop unter dem neuen Namen ankommen (siehe unten).
 
 ## So sieht es richtig aus
 
 - In der FritzBox stehen beim Proxy-Rechner zwei **MyFRITZ!-Freigaben**: „HTTP-Server" (Port 80) und „HTTPS-Server" (Port 443). Darüber steht sein eigener Name `<gerät>.<kennung>.myfritz.net`.
 - Eine alte „Portfreigabe" für Port 443 auf diesen Rechner gibt es nicht mehr.
-- Der Installer zeigt am Ende „**Erreichbarkeit für Handy und Laptop prüfen ✓ (IPv4 + IPv6)**".
-- `lifeagents doctor` meldet „**Übersicht (Mini-App) lädt über … (IPv4 + IPv6)**".
+- Im Terminal zeigt `sudo lifeagents reconfigure core` am Ende „**Erreichbarkeit für Handy und Laptop prüfen ✓ (IPv4 + IPv6)**". Der Fragebogen im Browser zeigt diese Zeile nicht.
+- Der Befehl `lifeagents doctor`, auf dem Server eingegeben, meldet „**Übersicht (Mini-App) lädt über … (IPv4 + IPv6)**".
 - Die Übersicht öffnet sich auf dem Handy im WLAN **und** unterwegs (mobile Daten), immer dieselbe Seite, nie eine FritzBox-Seite.
 
 ## Was der Installer prüft
 
-Nach der Telegram-Prüfung schaut der Installer, ob auch Handy und Laptop bei deinem Server ankommen. Er zeigt je Punkt ein Zeichen:
+Im Terminal (dem Textfenster, in dem du auf dem Server Befehle eingibst), zum Beispiel nach `sudo lifeagents reconfigure core` oder bei einem Update, schaut der Installer, ob auch Handy und Laptop bei deinem Server ankommen. Der Fragebogen im Browser zeigt diese Prüfung nicht. Je Punkt steht ein Zeichen:
 
 | Zeichen | Bedeutung |
 |---|---|
@@ -66,8 +64,8 @@ Nach der Telegram-Prüfung schaut der Installer, ob auch Handy und Laptop bei de
 
 Geprüft wird:
 
-1. **IPv4:** Antwortet unter deinem Namen dein Reverse Proxy? Klappt das vom Server aus nicht, obwohl Telegram ankommt, leitet dein Router Anfragen aus dem Heimnetz nicht an die eigene Adresse zurück. Das ist harmlos und erscheint als „–".
-2. **IPv6:** Landet IPv6 bei deinem Proxy? Hat der Name gar keinen IPv6-Eintrag, ist das auch in Ordnung, dann nehmen alle Geräte IPv4. Antwortet über IPv6 die FritzBox, zeigt der Installer den Handgriff „MyFRITZ!-Freigabe" von dieser Seite.
+1. **IPv4:** Antwortet unter deinem Namen der Türsteher auf deinem Server? Klappt das vom Server aus nicht, obwohl Telegram ankommt, leitet dein Router Anfragen aus dem Heimnetz nicht an die eigene Adresse zurück. Das ist harmlos und erscheint als „–".
+2. **IPv6:** Landet IPv6 beim Türsteher auf deinem Server? Hat der Name gar keinen IPv6-Eintrag, ist das auch in Ordnung, dann nehmen alle Geräte IPv4. Antwortet über IPv6 die FritzBox, zeigt der Installer den Handgriff „MyFRITZ!-Freigabe" von dieser Seite.
 3. **Zertifikat:** Passt das HTTPS-Zertifikat zum Namen?
 
 Bei einem ✗ wählst du „**Erneut prüfen**", sobald du die Einstellung geändert hast, oder „**Später**". Die Installation hält dafür nie an, der Chat funktioniert ohnehin. Bei einem normalen Update zeigt der Installer nur den Befund, ohne Rückfrage. `lifeagents doctor` prüft dasselbe jederzeit.
@@ -80,7 +78,7 @@ Erst die **MyFRITZ!-Freigabe** legt für den Proxy-Rechner einen eigenen Namen a
 
 ## Mit der Start-App (Mac oder PC) {#start-app}
 
-Dieser Abschnitt ist für dich, wenn du den Bot mit der [Start-App](start-app.html) auf einem Mac oder PC betreibst und in der App bei der Frage „Wie soll Telegram deinen Rechner erreichen?“ **Über meine FritzBox** wählst. Die App führt dich mit dem Link „Anleitung für die FritzBox öffnen“ hierher. Der Rechner mit der App ist dann zugleich der Proxy-Rechner: Die App bringt ihren Türsteher (Reverse Proxy) selbst mit und holt auch das Zertifikat selbst. Du richtest nur die FritzBox ein. Im Folgenden steht „Mac“; für einen Windows-PC gilt dasselbe.
+Dieser Abschnitt ist für dich, wenn du den Assistenten mit der [Start-App](start-app.html) auf einem Mac oder PC betreibst und in der App bei der Frage „Wie soll Telegram deinen Rechner erreichen?“ **Über meine FritzBox** wählst. Die App führt dich mit dem Link „Ausführliche Anleitung öffnen“ hierher. Der Rechner mit der App ist dann zugleich der Rechner, für den du die Freigaben anlegst: Die App bringt ihren Türsteher (Reverse Proxy) selbst mit und holt auch das Zertifikat selbst. Du richtest nur die FritzBox ein. Im Folgenden steht „Mac“; für einen Windows-PC gilt dasselbe.
 
 {{< explain name="reach-fritzbox" width="280" height="560" alt="Deine Nachricht geht vom Handy über Telegram und eine Freigabe in deiner FritzBox zu deinem Rechner zu Hause." >}}
 
@@ -128,7 +126,7 @@ Dieser Abschnitt ist für dich, wenn du den Bot mit der [Start-App](start-app.ht
    *Erwartet:* In der Liste der Portfreigaben steht der Mac mit zwei MyFRITZ!-Freigaben.
 7. **Die Adresse ablesen und in die App einfügen:** Die Adresse steht in der Freigabe im Feld „**MyFRITZ!-Adresse**“, zum Beispiel `heimserver.deine-domain.myfritz.net`. Vorne steht der Name aus Schritt 1. Warte eine Minute, denn den IPv6-Teil trägt MyFRITZ! etwas später nach. Dann in der App auf **Ich habe die Freigaben angelegt** klicken und die Adresse auf der Seite „Füge die MyFRITZ!-Adresse deines Rechners ein“ einfügen.
 
-   *Erwartet:* Die App nimmt die Adresse an und zeigt sie in der Übersicht als „MyFRITZ!-Adresse“. Ein Caddyfile oder einen anderen Eintrag brauchst du auf diesem Weg nicht.
+   *Erwartet:* Die App nimmt die Adresse an und zeigt sie in der Übersicht als „MyFRITZ!-Adresse“. Am Türsteher musst du auf diesem Weg nichts einstellen.
 
 Zeigt die App beim Einrichten einen Hinweis, dass eine Freigabe bereits existiert, gilt die Regel oben: nichts löschen, den Tunnel nehmen.
 
@@ -150,4 +148,4 @@ Für jeden anderen Router gilt dieselbe Regel, nur mit anderen Menüs:
 
 - Der Name zeigt über IPv4 (A-Eintrag) auf deinen Anschluss, und Port 443 (und 80) ist auf den Proxy-Rechner weitergeleitet.
 - Hat der Name einen IPv6-Eintrag (AAAA), muss er auf den **Proxy-Rechner** zeigen, und die IPv6-Firewall des Routers muss Port 443 (und 80) zu ihm durchlassen. Sonst den IPv6-Eintrag beim DynDNS-Dienst **weglassen**.
-- Ob es passt, zeigen der Installer am Ende und `lifeagents doctor`.
+- Ob es passt, zeigt der Befehl `lifeagents doctor` auf dem Server.

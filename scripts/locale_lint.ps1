@@ -26,6 +26,9 @@
 #       provisioning/**/*.sh oder scripts/dev/render_app_intro.ps1 nennen).
 #   (11) Karten-Laien-Test: Texte der Bestaetigungskarten kurz, ohne interne Begriffe, Datum statt Zeitspanne (Ratchet je Key).
 #   (12) Hand-Zeichen 👉/🔔 in jedem Katalog-Text nur als Zeilenanfang mit Leerzeichen.
+#   (13) Owner beim Vornamen: {owner} setzt core.fn_ui_texts ein (core.fn_owner_first_name); jeder Text mit {owner} hat in
+#       derselben Sprache einen Schwester-Text <key>.fallback ohne {owner} (fuer den Fall ohne Vornamen), jeder .fallback
+#       gehoert zu einem {owner}-Text; das Wort Owner steht in keinem deutschen Nutzer-Text.
 # Warnung (kein Fehler): Keys, deren Literal nirgends in Build-Defs, Migrationen, scripts/build/lib oder provisioning/desktop
 #   (js/rs) vorkommt; dynamisch zusammengesetzte Familien sind ausgenommen (Liste am Warn-Block).
 # Usage: .\scripts\locale_lint.ps1 [-Verbose]
@@ -411,6 +414,25 @@ Check 'Hand-Zeichen: 👉 und 🔔 nur als Zeilenanfang' {
     }
 }
 
+# (13) Owner beim Vornamen (Kopf: {owner}-Text <-> .fallback-Text; kein Owner im deutschen Nutzer-Text)
+Check 'Owner-Vorname: jeder {owner}-Text hat seinen .fallback ohne {owner}; kein Owner im deutschen Text' {
+    foreach ($pkg in $cat.Keys) {
+        foreach ($l in $cat[$pkg].Keys) {
+            $dict = $cat[$pkg][$l]
+            foreach ($k in $dict.Keys) {
+                $v = [string]$dict[$k]
+                if ($k.EndsWith('.fallback')) {
+                    $base = $k.Substring(0, $k.Length - '.fallback'.Length)
+                    if ($v.Contains('{owner}')) { "Datei packages/$pkg/locales/$l.json: '$k' darf kein {owner} enthalten (es ist der Text ohne Vornamen)" }
+                    if (-not $dict.Contains($base) -or -not ([string]$dict[$base]).Contains('{owner}')) { "Datei packages/$pkg/locales/$l.json: '$k' gehoert zu keinem Text mit {owner}" }
+                }
+                elseif ($v.Contains('{owner}') -and -not $dict.Contains("$k.fallback")) { "Datei packages/$pkg/locales/$l.json: '$k' hat {owner}, aber keinen Schwester-Text '$k.fallback'" }
+                if ($l -eq 'de' -and $v -cmatch 'Owner') { "Datei packages/$pkg/locales/de.json: '$k' nennt Owner -- den Vornamen ({owner}) oder Haushalt nehmen" }
+            }
+        }
+    }
+}
+
 # Warnung: ungenutzte Keys (Literal kommt nirgends vor). Dynamische Familien ausgenommen.
 $corpus = New-Object System.Text.StringBuilder
 $srcFiles = @(Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory | ForEach-Object {
@@ -429,6 +451,8 @@ $unused = @()
 foreach ($pkg in $cat.Keys) {
     $de = $cat[$pkg]['de']; if ($null -eq $de) { continue }
     foreach ($k in $de.Keys) {
+        # <key>.fallback: der Text ohne Vornamen, core.fn_ui_texts liest ihn zum Schwester-Key (Check 13)
+        if ($k.EndsWith('.fallback')) { continue }
         if ($k -match '\.(enum|facts|monitor_method|plan_section)\.' -or $k -match '\.plan\.name$' -or $k -match '^core\.persona\.(name|frame|greet)\.') { continue }
         # Start-App: zusammengesetzt aus Codes (Fehler, Docker-Art, Schritt der Leiste, Ergebnis-Zeilen, Haken beim Entfernen)
         if ($k -match '^core\.desktop\.(error|engine|result|uninstall|uninstalled|check)\.' -or $k -match '^core\.wizard\.step\.') { continue }

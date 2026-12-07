@@ -462,8 +462,7 @@ _hold_update_for_missing_keys() {
     # Katalog-Text in der Owner-Sprache; Ersatzwerte in Quotes (bash 5.2 setzt sonst fuer '&' den Treffer ein).
     lang="$(backup_kit_lang)"
     msg="$(pkg_text core update.held_notice "$lang")"
-    msg="${msg//"{labels}"/"$labels"}"; msg="${msg//"{cli}"/"$cli"}"
-    msg="${msg//"{where}"/"$(pkg_text core update.where.docker "$lang")"}"
+    msg="${msg//"{labels}"/"$labels"}"; msg="${msg//"{help_url}"/"$(lifeagents_help_url)#held"}"
     if [ -n "$msg" ] && notify_owner_telegram "$msg"; then
       { printf '%s' "$keyset" > "$marker"; chmod 600 "$marker"; } 2>/dev/null || true
       log "Owner per Telegram informiert."

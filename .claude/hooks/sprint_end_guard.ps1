@@ -14,7 +14,7 @@
 # Parameter -LeadId/-SelfId/-DataScript/-MainRoot nur fuer den Test: scripts/dev/sprint_end_guard_test.ps1.
 # ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage; Umlaute der Meldung gehen als \u-Escape hinaus).
 param([string]$HookInput, [string]$LeadId, [string]$SelfId, [string]$DataScript, [string]$MainRoot)
-$inp = if ($PSBoundParameters.ContainsKey('HookInput')) { $HookInput } else { [Console]::In.ReadToEnd() }
+$inp = if ($PSBoundParameters.ContainsKey('HookInput')) { $HookInput } else { [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false)).ReadToEnd() }
 try { $j = $inp | ConvertFrom-Json } catch { exit 0 }
 $self = if ($SelfId) { $SelfId } else { $env:CLAUDE_CODE_HOST_SESSION_ID }
 if (-not $self) { exit 0 }

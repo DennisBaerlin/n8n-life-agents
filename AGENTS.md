@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Fast onboarding surface for contributors — human or coding agent. The conventions live in the
-`CLAUDE.md` family (root + `packages/`, `packages/<pkg>/`, `scripts/`, `scripts/build/`, `tests/`, `provisioning/**`), path-scoped rules in `.claude/rules/` (SQL, PowerShell, code comments) and per-area reference material in `docs/reference/`; when this file and a `CLAUDE.md` disagree, `CLAUDE.md` wins.
+`CLAUDE.md` family (root + `packages/`, `packages/<pkg>/`, `scripts/`, `scripts/build/`, `tests/`, `provisioning/**`), path-scoped rules in `.claude/rules/` (SQL, PowerShell, code comments, agents, UI surfaces) and per-area reference material in `docs/reference/`; when this file and a `CLAUDE.md` disagree, `CLAUDE.md` wins.
 
 ## What this project is
 
@@ -13,7 +13,7 @@ live in PostgreSQL (`agent.core_contexts`); workflows are build-generated into
 
 ## Quick start
 
-The dev tooling is **Windows-only** (PowerShell 7.6 or newer + Docker Desktop); the deploy target is Debian. Every
+The dev tooling is **Windows-only** (PowerShell 7.6 or newer + Docker Desktop); the deploy target is a Linux server (Debian or Ubuntu). Every
 script and git hook runs in `pwsh`; the older PowerShell that ships with Windows is not used (install command:
 [CONTRIBUTING.md](CONTRIBUTING.md) *Setup*). From a fresh clone:
 
@@ -21,9 +21,10 @@ script and git hook runs in `pwsh`; the older PowerShell that ships with Windows
    [CONTRIBUTING.md](CONTRIBUTING.md) *Setup*).
 2. `prek run --all-files --hook-stage pre-commit` — the deterministic, free lint gates (CI runs the same,
    minus the local-only hooks listed in [CONTRIBUTING.md](CONTRIBUTING.md) *The enforcement gates*).
-3. `scripts/db_test.ps1` — the deterministic DB suite against a throwaway Docker database.
+3. `scripts/db_test.ps1 -Filter '*<subject>*'` — the deterministic DB tests for your own files against a throwaway Docker
+   database (the full suite runs in CI; a full local run stops at once, see `scripts/lib/local_runs.ps1`).
 
-No API credits are needed for any of this. The paid LLM suites need your own Anthropic key in `.env` (`TEST_ANTHROPIC_API_KEY` for the agent suites, `ANTHROPIC_API_KEY` for `judge_eval`).
+No API credits are needed for any of this. The paid LLM suites need your own Anthropic key in `.env` (`TEST_ANTHROPIC_API_KEY` for the agent suites, `ANTHROPIC_API_KEY` for `judge_eval` and `monitor_probe`).
 
 ## Hard rules (the rest is in CLAUDE.md)
 
@@ -54,8 +55,8 @@ No API credits are needed for any of this. The paid LLM suites need your own Ant
   plan for owner approval → TDD (`tests/db/<pkg>/test_*.sql` first) → build → `/code-review high` → ship.
   Cycle and test matrix: root [CLAUDE.md](CLAUDE.md) → *Entwicklungszyklus*, *Testing / TDD-Workflow*.
 - New architecture or mechanism → `/arch-challenge` (one evidence-backed pass vs. established OSS patterns).
-- Gates: deterministic lints + `db_test` run via prek on commit/push and in CI — matrix in
-  [CONTRIBUTING.md](CONTRIBUTING.md).
+- Gates: the deterministic lints run via prek on commit; `db_test` and the other Docker checks run in CI — matrix in
+  [CONTRIBUTING.md](CONTRIBUTING.md) *The enforcement gates*.
 
 ## Language policy
 

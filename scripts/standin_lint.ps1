@@ -175,4 +175,4 @@ foreach ($f in $shapeFiles) {
 
 if ($fails -eq 0) { Write-Host "standin_lint: OK ($($fakes.Count) Attrappe(n) markiert, $hits begruendete Hand-Wert(e), $($allow.Count) Ausnahme(n))" -ForegroundColor Green }
 else { Write-Host "standin_lint: $fails Fehler" -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

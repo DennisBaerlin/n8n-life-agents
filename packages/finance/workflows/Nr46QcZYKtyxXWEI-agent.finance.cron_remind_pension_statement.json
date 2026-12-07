@@ -433,8 +433,8 @@
           },
           "conditions": [
             {
-              "id": "c7a50ddb-2d23-5b1a-9e23-0161c5c1af10",
-              "leftValue": "={{ (Number($json.statusCode) >= 400 && Number($json.statusCode) < 500) || /^upstream_4\\d\\d$/.test(String(($json.body || {}).code || \"\")) }}",
+              "id": "7f9a331a-1244-52dc-9dd7-27eaa91a6836",
+              "leftValue": "={{ Number($json.statusCode) === 200 && ($json.body || {}).ok === true }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -449,11 +449,125 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2400,
+        2380,
         -200
       ],
-      "id": "8d87572b-cbcb-529f-8095-daa2d8ed5774",
-      "name": "Photo rejected?"
+      "id": "d1efe84f-c806-5c67-86d0-9726c2291c75",
+      "name": "Photo sent?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "98ab47bf-3a37-5d55-9918-f876d4604064",
+              "leftValue": "={{ !((Number($json.statusCode) >= 400 && Number($json.statusCode) < 500) || /^upstream_4\\d\\d$/.test(String(($json.body || {}).code || \"\"))) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2580,
+        -40
+      ],
+      "id": "6cd89296-549e-5650-90ec-a86df4d99b74",
+      "name": "Retry photo?"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "await new Promise((r) => setTimeout(r, 1500));\nreturn $input.all().map((it, i) => ({ json: it.json, pairedItem: { item: i } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2780,
+        -40
+      ],
+      "id": "3ad6e786-885c-51fd-8c77-b06a39854849",
+      "name": "Pause before retry"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8090/__telegram/sendPhoto",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({ chat_id: '__OWNER_CHAT_ID__', photo: $('Loop photos').first(1).json.png, caption: String($('Loop photos').first(1).json.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Loop photos').first(1).json.buttons) || null })) }}",
+        "options": {
+          "timeout": 17000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2980,
+        -40
+      ],
+      "id": "22f7a7c0-f439-533d-9c96-d3cb3967a485",
+      "name": "Send photo again",
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_TELEGRAM_RELAY__",
+          "name": "Telegram relay (gateway)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7bb30080-2104-5ac4-8d29-9d8aa0ce0233",
+              "leftValue": "={{ Number($json.statusCode) === 200 && ($json.body || {}).ok === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3180,
+        -40
+      ],
+      "id": "8ce5abd3-17a8-5925-8078-b0e5a6872267",
+      "name": "Photo sent again?"
     },
     {
       "parameters": {
@@ -463,8 +577,8 @@
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
-        2620,
-        -200
+        2840,
+        -280
       ],
       "id": "18c2e9ae-8418-52b9-aae7-c966dda3a987",
       "name": "Pace photos",
@@ -526,7 +640,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Bild statt Text, Text als Ersatz (nie beides)**\n\nFind due liest den ganzen Inhalt aus finance.fn_docs_due_message (Zeilen mit Zeichen und Name, Kopf, Satz unter dem Bild, Text-Fassung als Text-Verweise) und alle Texte in der Owner-Sprache; die Zahlen und die Art (Auszug, Umsatz-Datei, gemischt) entscheidet die fn. Paint pictures malt alles, bevor etwas gesendet wird (Bild-Maler 127.0.0.1:8085, Budget cards.paint_budget_ms): ein Eintrag = Vorlage progress, 2 bis cards.list_max_rows = ein Listen-Bild, mehr = gleich große Teile über listPicture (Kopf „k von n“, „Bild i von n“, je Bild ein Satz nach Art der Zeilen). Höhen-Probe ab zwei Einträgen (bei einem gibt es keinen Ausweich-Kandidaten): Jedes Bild wird zusätzlich in der höchsten Fassung gemalt, die es beim späteren Austausch zeigen kann (Marke „fehlt noch“ in jeder Zeile, je Zeile die längere Unterzeile offen oder erledigt); passt sie nicht, gilt der nächste Kandidat mit mehr Bildern, sonst bleibt der zuletzt passende. Senden über New-ListPhotoChain: Ankündigung mit „Alles als Text-Liste“ nur bei mehreren Bildern, dann geschützte Fotos; „Als Text zeigen“ (docs:text:<kind> -> finance.fn_handle_docs_text_cb) und Abschalten nur am letzten Bild. Kein Bild (Maler fehlt, Zeitlimit, Einstellung fehlt, zu viele Einträge), Foto sicher abgelehnt oder Gateway ohne Antwort -> Send text: Text-Fassung aus fn_docs_due_message mit Abschalt-Knopf. Ein Zeitlimit oder 5xx von Telegram kann zugestellt sein -> kein Text.",
+        "content": "## DB-Automatik\n**Bild statt Text, Text als Ersatz**\n\nFind due liest den ganzen Inhalt aus finance.fn_docs_due_message (Zeilen mit Zeichen und Name, Kopf, Satz unter dem Bild, Text-Fassung als Text-Verweise) und alle Texte in der Owner-Sprache; die Zahlen und die Art (Auszug, Umsatz-Datei, gemischt) entscheidet die fn. Paint pictures malt alles, bevor etwas gesendet wird (Bild-Maler 127.0.0.1:8085, Budget cards.paint_budget_ms): ein Eintrag = Vorlage progress, 2 bis cards.list_max_rows = ein Listen-Bild, mehr = gleich große Teile über listPicture (Kopf „k von n“, „Bild i von n“, je Bild ein Satz nach Art der Zeilen). Höhen-Probe ab zwei Einträgen (bei einem gibt es keinen Ausweich-Kandidaten): Jedes Bild wird zusätzlich in der höchsten Fassung gemalt, die es beim späteren Austausch zeigen kann (Marke „fehlt noch“ in jeder Zeile, je Zeile die längere Unterzeile offen oder erledigt); passt sie nicht, gilt der nächste Kandidat mit mehr Bildern, sonst bleibt der zuletzt passende. Senden über New-ListPhotoChain: Ankündigung mit „Alles als Text-Liste“ nur bei mehreren Bildern, dann geschützte Fotos; „Als Text zeigen“ (docs:text:<kind> -> finance.fn_handle_docs_text_cb) und Abschalten nur am letzten Bild. Kein Bild (Maler fehlt, Zeitlimit, Einstellung fehlt, zu viele Einträge) oder Foto nicht gesendet (das Relay meldet nicht ok:true, auch nach einem zweiten Versuch 1,5 s später; bei sicherem Nein, 4xx, ohne) -> Send text: Text-Fassung aus fn_docs_due_message mit Abschalt-Knopf. Kam ein Foto trotz Fehlermeldung an, steht die Erinnerung doppelt da.",
         "height": 520,
         "width": 560,
         "color": 4
@@ -821,48 +935,113 @@
         ]
       ]
     },
-    "Send photo": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Photo rejected?",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Send text",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Photo rejected?": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Send text",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Pace photos",
-            "type": "main"
-          }
-        ]
-      ]
-    },
     "Pace photos": {
       "main": [
         [
           {
             "index": 0,
             "node": "Loop photos",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send photo": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Photo sent?",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Pause before retry",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Photo sent?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Pace photos",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Retry photo?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Retry photo?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Pause before retry",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Send text",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Pause before retry": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send photo again",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send photo again": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Photo sent again?",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Send text",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Photo sent again?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Pace photos",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Send text",
             "type": "main"
           }
         ]

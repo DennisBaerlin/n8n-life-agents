@@ -61,4 +61,23 @@ out="$(_cred_json '{a:env.LA_C_T, b:env.LA_C_K}' "LA_C_T=$M_TG" "LA_C_K=$M_GO$M_
 case "$out" in *"$M_TG"*"$M_GO$M_AN"*) pass '_cred_json setzt die Werte' ;; *) fail '_cred_json' "Ausgabe ohne Werte: $out" ;; esac
 if grep -qE "$M_TG|$M_GO|$M_AN" "$W/argv.log"; then fail '_cred_json ohne argv' 'Wert in der jq-Kommandozeile'; else pass '_cred_json ohne argv'; fi
 
+# Zugaenge der Sicherung (access.json) und das Passwort des n8n-Owners: dieselbe Regel ausserhalb von inject_credentials.sh.
+# shellcheck source=/dev/null
+. "$ROOT/provisioning/lib/backup_cli.sh"
+# shellcheck source=/dev/null
+. "$ROOT/provisioning/lib/bootstrap_owner.sh"
+M_ACC='MARKERacc76'; M_OWN='MARKERown77'
+: > "$W/argv.log"
+out="$(_bkp_access_put '{}' host ZZ_KEY "$M_ACC")"
+case "$out" in *"\"ZZ_KEY\":\"$M_ACC\""*) pass '_bkp_access_put setzt den Wert' ;; *) fail '_bkp_access_put' "Ausgabe ohne Wert: $out" ;; esac
+if grep -qF "$M_ACC" "$W/argv.log"; then fail '_bkp_access_put ohne argv' 'Wert in der jq-Kommandozeile'; else pass '_bkp_access_put ohne argv'; fi
+: > "$W/argv.log"
+OWNER_EMAIL='owner@example.com'; OWNER_FIRST='A'; OWNER_LAST='B'; OWNER_PLAINTEXT="$M_OWN"
+_owner_post() { printf '%s\n200\n' "$3" >> "$W/owner_body.log"; printf '{}\n200\n'; }
+ok() { :; }; warn() { :; }
+_owner_login "$W/jar" >/dev/null 2>&1 || true
+_owner_setup "$W/jar" >/dev/null 2>&1 || true
+if [ "$(grep -cF "\"password\":\"$M_OWN\"" "$W/owner_body.log" 2>/dev/null)" = 2 ]; then pass 'Owner-Login und -Setup tragen das Passwort im Body'; else fail 'Owner-Body' 'Passwort fehlt (Test prueft nichts)'; fi
+if grep -qF "$M_OWN" "$W/argv.log"; then fail 'Owner-Passwort ohne argv' 'Wert in der jq-Kommandozeile'; else pass 'Owner-Passwort ohne argv'; fi
+
 exit "$fails"

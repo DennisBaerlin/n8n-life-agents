@@ -13,7 +13,7 @@
 --   Texte (Sprache: Empfaenger, agent.fn_person_lang; Datum/Uhrzeit in der Sitzungs-Zeitzone = Haushalt):
 --     Owner-Karte einmal je Vorfall (nie bei Stoerung): Art-Text, Verbrauch im laufenden UTC-Monat (Anthropic rechnet in
 --     UTC; core.v_llm_usage_cost, ganze USD, entfaellt unter 1), Datum laut Anbieter, gemerkte Nachricht; Knoepfe
---     spend_limit [Anleitung] (+ [Warten] mit Datum), credit_empty [Anleitung], auth keine. Schreibt der Owner selbst, ist
+--     spend_limit [Anleitung] (+ [Warten] mit Datum), credit_empty [Anleitung], auth [Anleitung: neuer Schluessel]. Schreibt der Owner selbst, ist
 --     die Karte die Antwort (reply_*), sonst owner_card (Empfaenger = Owner, sendet der Workflow).
 --     Owner erneut: Kurzsatz; Mitglied: eigener Text ohne Betrag und Knoepfe; Stoerung: ein Satz an den Schreiber.
 --   Eingabe p: { code (Pflicht), resume_at? (ISO-UTC 'YYYY-MM-DDTHH:MI:SSZ'), source? ('orchestrator'|'error_notify', nur Lesbarkeit des Aufrufs, nicht ausgewertet),
@@ -80,6 +80,9 @@ BEGIN
     ELSIF p_inc.kind = 'credit_empty' THEN
         v_btn := jsonb_build_array(jsonb_build_array(jsonb_build_object(
             'text', core.fn_ui_text('core.llm_pause.btn_topup', p_lang), 'data', 'llm:guide:' || p_inc.id)));
+    ELSIF p_inc.kind = 'auth' THEN
+        v_btn := jsonb_build_array(jsonb_build_array(jsonb_build_object(
+            'text', core.fn_ui_text('core.llm_pause.btn_key', p_lang), 'data', 'llm:guide:' || p_inc.id)));
     END IF;
     RETURN jsonb_build_object('text', array_to_string(v_parts, E'\n\n'), 'buttons', v_btn);
 END;

@@ -21,6 +21,7 @@ function Fail($m) { Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fails
 $map = if ($MapPath) { [System.IO.File]::ReadAllText($MapPath, (New-Object System.Text.UTF8Encoding($false))) | ConvertFrom-Json } else { Read-CiSuitePaths $Root }
 $scripts = Get-CiSuiteScripts $Root
 $tracked = @(git -C $Root ls-files)
+if ($LASTEXITCODE -ne 0) { Write-Host "  [FAIL] ci_suite_paths_lint: git ls-files nicht lesbar (Exit $LASTEXITCODE); ohne Dateiliste keine Pruefung." -ForegroundColor Red; exit 1 }
 $suiteGlobs = @()
 if ($map.suites) { foreach ($p in $map.suites.PSObject.Properties) { $suiteGlobs += @($p.Value) } }
 $driverPaths = @($scripts.Values | ForEach-Object { $_ })
@@ -56,4 +57,4 @@ foreach ($g in @($map.all) + @($map.none) + $suiteGlobs) {
 }
 
 if ($fails) { Write-Host "ci_suite_paths_lint: $fails Fehler" -ForegroundColor Red } else { Write-Host 'ci_suite_paths_lint: gruen' -ForegroundColor Green }
-exit $fails
+exit ([Math]::Min($fails, 255))

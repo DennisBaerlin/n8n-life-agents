@@ -51,6 +51,9 @@ Assert-Case 'Edit Locale mit .app.-Key'       $true  'Edit'  @{ file_path = $loc
 Assert-Case 'Edit Locale ohne .app.-Key'      $false 'Edit'  @{ file_path = $locale; old_string = '"x"'; new_string = '"finance.note.y": "z"' }
 Assert-Case 'Edit Manifest app_screens'       $true  'Edit'  @{ file_path = $manif; old_string = '"app_screens": {'; new_string = '"app_screens": { }' }
 Assert-Case 'Edit Manifest sonst'             $false 'Edit'  @{ file_path = $manif; old_string = '"a"'; new_string = '"b"' }
+Assert-Case 'Edit Manifest Bildschirm-Zeile'  $true  'Edit'  @{ file_path = $manif; old_string = '"x": { "handler_fn": "finance.fn_app_screen_x", "ord": 10 }'; new_string = '"x": { "handler_fn": "finance.fn_app_screen_x", "ord": 20 }' }
+Assert-Case 'Edit Manifest andere handler_fn' $false 'Edit'  @{ file_path = $manif; old_string = '"handler_fn": "finance.fn_other"'; new_string = '"handler_fn": "finance.fn_other2"' }
+Assert-Case 'Bash perl auf Bildschirm-Zeile'  $true  'Bash'  @{ command = 'perl -pi -e ''s/"handler_fn": "finance.fn_app_screen_x", "ord": 10/"handler_fn": "finance.fn_app_screen_x", "ord": 20/'' packages/finance/manifest.json' }
 Assert-Case 'Edit andere fn'                  $false 'Edit'  @{ file_path = 'C:\r\packages\finance\db\migrations\R__fn_account_funding.sql'; old_string = 'a'; new_string = 'b' }
 Assert-Case 'Edit Test einer App-fn'          $false 'Edit'  @{ file_path = 'C:\r\tests\db\finance\test_fn_app_screen_accounts.sql'; old_string = 'a'; new_string = 'b' }
 Assert-Case 'Bash cat liest'                  $false 'Bash'  @{ command = 'cat packages/core/build/app/index.html' }
@@ -77,6 +80,54 @@ Assert-Case 'Grant-Datei lesen frei'          $false 'PowerShell' @{ command = '
 Assert-Case 'Kurzform an Befehls-Position schreibt' $true 'PowerShell' @{ command = 'copy x.txt packages\core\build\app\index.html' }
 Assert-Case 'Suchwort copy in App-Datei liest' $false 'Bash' @{ command = 'grep copy packages/core/build/app/index.html' }
 Assert-Case 'Suchwort move in App-Datei liest' $false 'Bash' @{ command = 'rg move packages/core/build/app/index.html' }
+# Kurzform-Woerter in Suchmustern sind Daten. Der erste Fall liest die App-Datei und schreibt per Python eine Datei im
+# Temp-Ordner; die Gegenprobe darunter belegt, dass daran nur die Muster-Gruppe "(copy|" als Schreiben zaehlen koennte.
+$readPlusTemp = @'
+SP="/tmp/x"; grep -n 'ui-copy:end\|ui-locale:end' packages/core/build/app/index.html | cut -c1-110
+python -I - "$SP/measure.py" <<'EOF'
+p=sys.argv[1]; s=open(p).read()
+s=s.replace("a", "    src = re.sub(r'ui-(copy|locale):begin.*?ui-\\1:end', '', src)")
+open(p,'w').write(s)
+EOF
+sed -n '1,30p' "$SP/messung.txt"
+'@
+Assert-Case 'App lesen + Muster-Gruppe im Python-Text' $false 'Bash' @{ command = $readPlusTemp }
+Assert-Case 'Gegenprobe ohne Muster-Gruppe'            $false 'Bash' @{ command = $readPlusTemp.Replace('(copy|locale)', '(a|b)') }
+Assert-Case 'Suchmuster copy\|move liest'     $false 'Bash'  @{ command = 'grep -n ''copy\|move'' packages/core/build/app/index.html' }
+Assert-Case 'Suchmuster "move|del" liest'     $false 'Bash'  @{ command = 'grep -E "move|del" packages/core/build/app/index.html' }
+Assert-Case 'Muster-Gruppe (copy|locale) liest' $false 'Bash' @{ command = 'rg ''(copy|locale)'' packages/core/build/app/index.html' }
+Assert-Case 'Suche hinter einer Pipe liest'   $false 'Bash'  @{ command = 'cat packages/core/build/app/index.html | grep -E ''copy|move''' }
+Assert-Case 'Select-String ri|del liest'      $false 'PowerShell' @{ command = 'Select-String -Path packages\core\build\app\index.html -Pattern ''ri|del''' }
+# Gegenstuecke: Neben oder hinter einer Suche versteckt bleibt jedes Schreiben gesperrt.
+Assert-Case 'Suche, dann del'                 $true  'PowerShell' @{ command = 'grep -E ''copy|move'' packages\core\build\app\index.html && del packages\core\build\app\x.css' }
+Assert-Case 'Suche in Pipe nach ri'           $true  'PowerShell' @{ command = 'grep -l ''x'' packages/core/build/app/index.html | ri' }
+Assert-Case 'ri zwischen zwei Zitaten'        $true  'PowerShell' @{ command = 'sls x packages\core\build\app\index.html|%{''a''}|ri|%{''b''}' }
+Assert-Case 'Befehl im Suchmuster-Zitat "$()"' $true 'Bash'  @{ command = 'grep "$(rm packages/core/build/app/index.html)" notes.txt' }
+Assert-Case 'rg --pre startet sein Argument'  $true  'Bash'  @{ command = 'rg --pre ''rm'' x packages/core/build/app/' }
+Assert-Case 'grep nur als Wort im Zitat'      $true  'PowerShell' @{ command = 'echo ''grep '' ; del packages\core\build\app\index.html ; echo '' x''' }
+Assert-Case 'Muster-Gruppe, danach cp'        $true  'Bash'  @{ command = ($readPlusTemp + "`ncp `"`$SP/neu.html`" packages/core/build/app/index.html") }
+Assert-Case 'del in Klammern'                 $true  'PowerShell' @{ command = '(del packages\core\build\app\index.html)' }
+Assert-Case 'copy ueber cmd /c'               $true  'PowerShell' @{ command = 'cmd /c "copy x.txt packages\core\build\app\index.html"' }
+Assert-Case 'Suche und rm in bash -c'         $true  'Bash'  @{ command = 'bash -c ''grep x f; rm packages/core/build/app/index.html''' }
+Assert-Case 'Backtick vor Zitat ist kein Zitat' $true 'PowerShell' @{ command = 'sls a C:/fehlt `''||Remove-Item("packages/core/build/app/x.js")#''' }
+Assert-Case 'CR allein trennt Zeilen'         $true  'PowerShell' @{ command = "sls x a`r. 'Remove-Item' packages/core/build/app/x.js" }
+Assert-Case 'rg --pre selbst zitiert'         $true  'Bash'  @{ command = 'rg ''--pre'' ''rm'' x packages/core/build/app/' }
+# Bewusst weiter gesperrt: Ein echter Schreib-Befehl irgendwo im selben Aufruf zaehlt, sein Ziel wird nicht geraten.
+Assert-Case 'App lesen + sed -i anderswo'     $true  'Bash'  @{ command = 'grep -n x packages/core/build/app/index.html; sed -i s/a/b/ /tmp/x' }
+# Eine andere Datei schreiben, deren Inhalt nur einen App-Namen nennt: Per Edit-Werkzeug frei (dort zaehlt das Ziel). Per Shell
+# bleibt es gesperrt: Ziel in einer Variablen, und der geschriebene Text laeuft im selben Aufruf -- so kaeme ein Schreiben auf
+# die App unerkannt durch.
+$fixtureName = 'packages\x\db\migrations\R__fn_app_screen_x.sql'
+Assert-Case 'Edit Testdatei nennt App-Namen'  $false 'Edit'  @{ file_path = 'C:\r\scripts\dev\sql_pattern_lint_test.ps1'; old_string = 'a'; new_string = "`$appPath = '$fixtureName'" }
+$appendCmd = @'
+$tp = (Resolve-Path .\scripts\dev\x_test.ps1).Path; $t = [IO.File]::ReadAllText($tp)
+$new = @"
+`$appPath = 'APPNAME'
+"@
+[IO.File]::WriteAllText($tp, $t + $new)
+.\scripts\dev\x_test.ps1
+'@.Replace('APPNAME', $fixtureName)
+Assert-Case 'Shell haengt App-Namen an Testdatei an' $true 'PowerShell' @{ command = $appendCmd }
 Assert-Case 'Owner-Grant: Write'              $true  'Write' @{ file_path = 'C:\r\.claude\owner_grant.txt'; content = 'x' }
 Assert-Case 'Owner-Grant: Edit'               $true  'Edit'  @{ file_path = 'C:\r\.claude\owner_grant.txt'; old_string = 'a'; new_string = 'b' }
 Assert-Case 'Owner-Grant: NotebookEdit'       $true  'NotebookEdit' @{ notebook_path = 'C:\r\.claude\owner_grant.txt'; new_source = 'x' }
@@ -184,6 +235,13 @@ Remove-Item $lib -Force
 Assert-Case 'fehlt: App-Edit gesperrt'       $true  'Edit'  $editHtml $wt
 Assert-Case 'fehlt: fremder Befehl frei'      $false 'Bash'  @{ command = 'git status' } $wt
 $hook = $mainHook
+
+# Die Erkennung laeuft bei jedem Shell-Befehl; ein langer Befehl darf den Hook nicht in seine Zeitgrenze treiben.
+. (Join-Path $repo '.claude\hooks\lib\grant_window.ps1')
+$long = 'grep x ' + ('"muster" ' * 20000)
+$ms = (Measure-Command { $null = Test-ShellWrite $long }).TotalMilliseconds
+if ($ms -lt 5000) { Write-Host '  [PASS] langer Befehl mit 20000 Zitaten unter 5 s' }
+else { Write-Host "  [FAIL] langer Befehl mit 20000 Zitaten: $([int]$ms) ms" -ForegroundColor Red; $failed++ }
 
 Remove-Item $noRepo -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item $sandbox -Recurse -Force -ErrorAction SilentlyContinue

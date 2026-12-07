@@ -66,7 +66,7 @@ foreach ($a in $agents) {
 
 # CLAUDE.md liegen in jedem Ordner: nur die getrackten (ohne .git, im Wegwerf-Baum, alle).
 $files = @()
-if (Test-Path (Join-Path $Root '.git')) { $files = @(git -C $Root ls-files -- 'CLAUDE.md' '*/CLAUDE.md' | ForEach-Object { Join-Path $Root $_ }) }
+if (Test-Path (Join-Path $Root '.git')) { $files = @(git -C $Root ls-files -- 'CLAUDE.md' '*/CLAUDE.md' | ForEach-Object { Join-Path $Root $_ }); if ($LASTEXITCODE -ne 0) { Write-Host "  [FAIL] skill_ref_lint: git ls-files nicht lesbar (Exit $LASTEXITCODE); ohne Dateiliste keine Pruefung." -ForegroundColor Red; exit 1 } }
 else { $files = @(Get-ChildItem $Root -Recurse -File -Filter 'CLAUDE.md' | ForEach-Object { $_.FullName }) }
 $callerText = (@($files) + @($skills | ForEach-Object { Join-Path $_.FullName 'SKILL.md' }) |
         Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { [System.IO.File]::ReadAllText($_, $u8) }) -join "`n"
@@ -110,4 +110,4 @@ foreach ($a in $allowed) {
 
 if ($fails -eq 0) { Write-Host "skill_ref_lint: OK ($($skills.Count) Skill(s), $($agents.Count) Agent(en), $refs Verweis(e) in $($files.Count) Datei(en))" -ForegroundColor Green }
 else { Write-Host "skill_ref_lint: $fails Fehler" -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

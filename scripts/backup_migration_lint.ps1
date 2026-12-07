@@ -116,4 +116,4 @@ foreach ($k in @($allow.Keys)) { if (-not $allow[$k]) { Fail "backup_migration_a
 
 if ($fails -eq 0) { Write-Host "backup_migration_lint: OK ($found Aenderung(en) an gesicherten Tabellen, $($allow.Count) Altbestand)" -ForegroundColor Green }
 else { Write-Host "backup_migration_lint: $fails Fehler" -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

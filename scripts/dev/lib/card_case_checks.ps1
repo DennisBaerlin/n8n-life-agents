@@ -20,7 +20,7 @@ function Set-TestCardRenderer {
 
 # Bild-Karten (agent.tool_show_list): expect_photos {count, button, texts} = genau count sendPhoto an den Fall-Chat, jedes mit
 # protect_content und PNG-Datei, Knopf-Daten button nur am letzten; texts = Zahl der sendMessage an den Fall-Chat (Ankuendigung,
-# Text-Liste). Ohne Bild-Fall: count 0 heisst „kein Foto“ (Text-Liste als Ersatz).
+# Text-Liste); buttons = Knopf-Daten je Foto statt button (zweiter Versuch desselben Fotos, leer = ohne Knopf). Ohne Bild-Fall: count 0 heisst „kein Foto“ (Text-Liste als Ersatz).
 function Test-CasePhotos($Tc, $Reqs) {
     if ($null -eq $Tc.expect_photos) { return $true }
     $e = $Tc.expect_photos
@@ -33,7 +33,7 @@ function Test-CasePhotos($Tc, $Reqs) {
         $b = $photos[$i].body
         if ("$($b.protect_content)" -ne 'true' -or $b.doc_png -ne $true) { $ok = $false; Write-Host "    Foto $($i + 1): protect_content=$($b.protect_content) png=$($b.doc_png)" -ForegroundColor Red }
         $data = @($b.reply_markup.inline_keyboard | ForEach-Object { @($_) } | ForEach-Object { "$($_.callback_data)" })
-        $want = if ($i -eq $photos.Count - 1 -and $e.button) { @("$($e.button)") } else { @() }
+        $want = if ($null -ne $e.buttons) { @(@($e.buttons)[$i] | Where-Object { $_ }) } elseif ($i -eq $photos.Count - 1 -and $e.button) { @("$($e.button)") } else { @() }
         if (($data -join ',') -ne ($want -join ',')) { $ok = $false; Write-Host "    Foto $($i + 1): Knopf '$($data -join ',')' (erwartet '$($want -join ',')')" -ForegroundColor Red }
     }
     if ($null -ne $e.texts -and $texts.Count -ne [int]$e.texts) { $ok = $false; Write-Host "    sendMessage: $($texts.Count) (erwartet $($e.texts))" -ForegroundColor Red }

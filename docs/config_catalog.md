@@ -113,6 +113,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
 | `cold_start_min_tokens` | `20000` | integer >= 1000 | Ab so vielen neu geschriebenen Cache-Tokens zählt die Kostenübersicht eine Anfrage als Kaltstart. | packages/core/db/migrations/R__fn_get_llm_cost_report.sql |
+| `display_currency` | `EUR` | text | Zweite Währung neben dem Dollar in der Kostenübersicht (Währungscode, z. B. EUR; leer = nur Dollar). | packages/core/db/migrations/R__fn_get_llm_cost_report.sql |
 
 ### core / cron_enable
 
@@ -138,6 +139,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
+| `docs_base_url` | `https://dennisbaerlin.github.io/n8n-life-agents/docs` | text (verwaltet: system) | Adresse der Doku-Seiten, die Chat-Texte verlinken – nicht ändern. | packages/core/db/migrations/R__fn_ui_texts.sql |
 | `proactive_age_days` | `3` | integer 1..7 | Nach so vielen Tagen Warten kommt eine zurückgestellte Nachricht auf jeden Fall. | packages/core/db/migrations/R__fn_proactive_has_room.sql |
 | `proactive_daily_max` | `2` | integer 0..20 | So viele normale Nachrichten schickt der Bot höchstens von sich aus am Tag. | packages/core/db/migrations/R__fn_proactive_has_room.sql |
 | `proactive_pause_days` | `14` | integer 1..90 | So viele Tage dauert eine Pause der Erinnerungen. | core.sub_send_reminders_menu / Read texts<br>packages/core/db/migrations/R__fn_set_proactive_pause.sql |
@@ -311,13 +313,16 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `funding_alert_months` | `3` | integer 1..24 | Ab wie vielen Monaten bis zur Lücke die Übersicht rot warnt. | packages/finance/db/migrations/R__fn_account_funding.sql |
 | `funding_horizon_months` | `24` | integer 1..120 | Wie viele Monate voraus die Übersicht prüft, ob das Geld für Sparpläne und Daueraufträge reicht. | packages/finance/db/migrations/R__fn_account_funding.sql |
 | `fx_feed_alert_days` | `2` | integer >= 1 | Ab so vielen Tagen ohne neue Wechselkurse meldet der Bot den Ausfall. | packages/finance/db/migrations/R__fn_fx_feed_gap.sql |
-| `fx_stale_days` | `7` | integer >= 1 | Ab so vielen Tagen ohne neuen Wechselkurs gilt er als veraltet; der Finanzberater weist darauf hin. | packages/finance/db/migrations/R__fn_advisor_review.sql<br>packages/finance/db/migrations/R__fn_fx_rate_status.sql |
+| `fx_stale_days` | `7` | integer >= 1 | Ab so vielen Tagen ohne neuen Wechselkurs gilt er als veraltet; der Finanzberater weist darauf hin. | packages/finance/db/migrations/R__fn_advisor_fx_alerts.sql<br>packages/finance/db/migrations/R__fn_fx_rate_status.sql |
 | `loan_end_last_differs_pct` | `10` | integer 1..50 | Ab wie viel Prozent weniger die Kredit-Erinnerung die kleinere letzte Rate nennt. | packages/finance/db/migrations/R__fn_loan_runoff.sql |
 | `loan_end_max_fields` | `8` | integer 1..8 | Wie viele Kästchen die Kredit-Erinnerung höchstens zeigt (eine Handy-Zeile). | packages/finance/db/migrations/R__fn_loan_runoff.sql |
 | `loan_end_notice_months` | `2` | integer 1..12 | Wie viele Monate vor der letzten Kreditrate der Bot Bescheid gibt. | packages/finance/db/migrations/R__fn_loan_end_due.sql |
 | `maintenance_rate_from22_eur_m2` | `14.58` | number >= 0 | Instandhaltung je m² und Jahr für Gebäude ab 22 Jahren (II. BV, Stand 2026). | packages/finance/db/finance.tables_init.sql |
 | `maintenance_rate_from32_eur_m2` | `18.62` | number >= 0 | Instandhaltung je m² und Jahr für Gebäude ab 32 Jahren (II. BV, Stand 2026). | packages/finance/db/finance.tables_init.sql |
 | `maintenance_rate_under22_eur_m2` | `11.50` | number >= 0 | Instandhaltung je m² und Jahr für Gebäude unter 22 Jahren (II. BV, Stand 2026). | packages/finance/db/finance.tables_init.sql |
+| `manual_rate_far_pct` | `20` | number >= 1 | Ab so viel Prozent Abstand zum letzten Kurs bittet die Karte, einen Hand-Kurs zu prüfen. | packages/finance/db/migrations/R__fn_set_manual_fx_rate.sql |
+| `manual_rate_stale_days` | `30` | integer >= 1 | Ab so vielen Tagen gilt ein von Hand eingetragener Kurs als veraltet. | packages/finance/db/finance.tables_init.sql<br>packages/finance/db/migrations/R__fn_advisor_fx_alerts.sql<br>packages/finance/db/migrations/R__fn_fx_rate_status.sql |
+| `recurring_amount_tolerance_pct` | `7.5` | number 0.1..50 | Bis zu so viel Prozent Abweichung gilt ein Betrag als derselbe Dauerauftrag. | packages/finance/db/migrations/R__fn_amount_within_tolerance.sql |
 | `spending_price_abs` | `1` | number >= 0.01 | Mindest-Aufschlag in Euro, ab dem der Bot eine Preiserhöhung meldet. | packages/finance/db/migrations/R__fn_price_increases.sql |
 | `spending_price_max_age_days` | `60` | integer >= 1 | Ältere Preiserhöhungen meldet der Bot nicht mehr nachträglich. | packages/finance/db/migrations/R__fn_price_increases.sql |
 | `spending_price_max_asks` | `2` | integer >= 1 | So oft fragt der Bot höchstens zur selben Preiserhöhung. | packages/finance/db/migrations/R__fn_price_increases.sql |

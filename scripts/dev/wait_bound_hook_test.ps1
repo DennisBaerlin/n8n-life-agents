@@ -144,6 +144,12 @@ function TNote([string]$Id, [string]$TaskId, [string]$Status) {
 $alarmCmd = "$wb -MaxMinutes 12 -Command 'Start-Sleep 700'"
 $ciCmd = '.\scripts\check_ci_status.ps1 -Wait free-gates -Sha abc1234'
 $alarmLive = @((TUse 'toolu_w1' $ps @{ command = $alarmCmd; run_in_background = $true }), (TRes 'toolu_w1' 'bw1'))
+# Das Ende steht in der Ausgabedatei der Aufgabe, die Meldung "completed" noch nicht im Protokoll (die App schreibt es verspaetet).
+function TResOut([string]$Id, [string]$TaskId, [string]$Trailer) {
+    $p = Join-Path $sandbox "$TaskId.output"
+    [System.IO.File]::WriteAllText($p, "Wache: hoechstens 12 min`n`n$Trailer`n")
+    return J @{ type = 'user'; message = @{ content = @(@{ type = 'tool_result'; tool_use_id = $Id; content = "Command running in background with ID: $TaskId. Output is being written to: $p." }) }; toolUseResult = @{ backgroundTaskId = $TaskId; backgroundOutputPath = $p } }
+}
 $states = [ordered]@{
     'Wecker lebt (vor 3 min gestellt)'           = $alarmLive
     'Wache auf GitHub lebt'                      = @((TUse 'toolu_c1' $ps @{ command = $ciCmd; run_in_background = $true }), (TRes 'toolu_c1' 'bc1'))
@@ -152,6 +158,8 @@ $states = [ordered]@{
     'Wecker ohne Ergebnis (der pruefende Aufruf selbst oder ein Geschwister)' = @((TUse 'toolu_w3' $ps @{ command = $alarmCmd; run_in_background = $true } 0))
     'Wecker fertig (Notification completed)'     = $alarmLive + @((TNote 'toolu_w1' 'bw1' 'completed'))
     'Wecker per TaskStop beendet'                = $alarmLive + @((TUse 'toolu_s1' 'TaskStop' @{ task_id = 'bw1' } 1))
+    'Wecker fertig laut Ausgabedatei, Meldung fehlt im Protokoll' = @((TUse 'toolu_w5' $ps @{ command = $alarmCmd; run_in_background = $true }), (TResOut 'toolu_w5' 'bw5' '[exited with code 0]'))
+    'Wecker gestoppt laut Ausgabedatei, TaskStop fehlt im Protokoll' = @((TUse 'toolu_w6' $ps @{ command = $alarmCmd; run_in_background = $true }), (TResOut 'toolu_w6' 'bw6' '[killed]'))
     'Wecker vor 18 min ohne Notification (Frist vorbei)' = @((TUse 'toolu_w2' $ps @{ command = $alarmCmd; run_in_background = $true } 18), (TRes 'toolu_w2' 'bw2'))
     'Wecker-Start vom Hook abgelehnt (Fehler-Ergebnis, vor 3 min)' = @((TUse 'toolu_w4' $ps @{ command = $alarmCmd; run_in_background = $true }), (TResErr 'toolu_w4'))
     'nur Arbeit lebt (bezahlter Lauf direkt)'    = @((TUse 'toolu_r1' $ps @{ command = "& 'C:\tmp\paid\run.ps1'"; run_in_background = $true }), (TRes 'toolu_r1' 'br1'))

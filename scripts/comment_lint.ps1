@@ -296,7 +296,7 @@ foreach ($sc in $selfCases) {
     $got = @(foreach ($c in (Get-Comments $sc.l $sc.s)) { Get-LineRules $sc.l $c }) -join ','
     if ($got -ne $sc.want) { Fail "Selbst-Assert ($($sc.l)): erwartet [$($sc.want)], gefunden [$got] -- Erkennung defekt" }
 }
-if ($fails -gt 0) { Write-Host "comment_lint: $fails Fehler (Selbst-Asserts)" -ForegroundColor Red; exit $fails }
+if ($fails -gt 0) { Write-Host "comment_lint: $fails Fehler (Selbst-Asserts)" -ForegroundColor Red; exit ([Math]::Min($fails, 255)) }
 
 # --- Ziel-Zeilen bestimmen: Pfad -> Set geaenderter Zeilen ($null = alle), dazu "neu angelegt" --------------------
 function Invoke-Git([string[]]$GitArgs) {
@@ -407,4 +407,4 @@ $hint = @{ verlauf = 'Herkunft/Verlauf steht in git'; code = 'auskommentierten C
 foreach ($f in $findings) { Fail "$($f.File):$($f.Line) [$($f.Rule)] $($hint[$f.Rule]) -- $($f.Text)" }
 if ($fails -eq 0) { Write-Host "comment_lint: OK ($scanned Datei(en) mit neuen Zeilen geprueft, Modus $mode)" -ForegroundColor Green }
 else { Write-Host "comment_lint: $fails Fund(e) in neuen Kommentarzeilen -- Regel .claude/rules/comments.md; Ausnahme mit 'comment-lint: ok <Grund>'" -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

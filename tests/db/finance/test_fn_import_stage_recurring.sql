@@ -4,7 +4,7 @@
 --   Kartenkauf nie, fremde Kategorie nie, Name bereinigt, keine Buchung; R3 zweiter Aufruf = derselbe Stapel, nichts doppelt;
 --   R4 anderer Chat = eigener Stapel; R5 abgelehnter Vorschlag kommt mit einem weiteren Monat nicht wieder;
 --   R6 angelegtes Gehalt kommt nicht erneut; R7 Rundlauf Monatsletzter: Anlage aus dem Stapel -> Monats-Check trifft per
---   IBAN; R8 fehlende Monate; R9 Hinweise (Versicherung, gleichnamige Zahlung); R10 Bank-Export landet im selben Stapel.
+--   IBAN; R8 fehlende Monate; R9 Hinweise (Versicherung, gleichnamige Zahlung); R10 Bank-Export landet im selben Stapel; R11 Grabstein.
 -- ============================================================
 BEGIN;
 CREATE FUNCTION pg_temp.due(p_k int, p_dom int)
@@ -236,5 +236,24 @@ BEGIN
         RAISE EXCEPTION 'FAIL [B1 anderes Konto eigene Zeile]: %', (SELECT jsonb_agg(s.payload->'name') FROM finance.import_staging s);
     END IF;
     RAISE NOTICE 'PASS [B1 Ergaenzen ueber Nachrichten]';
+END $$;
+-- R11 Grabstein: ein abgelehnter Vorschlag kommt auch in einem neuen Stapel nicht wieder, solange der Betrag im Band
+-- bleibt; ein deutlich anderer Betrag wird wieder vorgeschlagen
+DO $$
+DECLARE v_acct INT; v_res JSONB;
+BEGIN
+  DELETE FROM finance.import_staging;
+  v_acct := (finance.fn_create_account(jsonb_build_object('name', '__t_sr_r11__', 'account_type', 'cash', 'currency', 'EUR',
+               'bank', 'Testbank', 'opening_balance', 1000, 'opening_balance_date', (core.fn_today() - 200)::text))->>'account_id')::int;
+  PERFORM finance.fn_recurring_dismiss('recurring_payment', jsonb_build_object('account_id', v_acct, 'direction', 'expense',
+            'amount', 13.49, 'series', 'Videodienst'));
+  v_res := pg_temp.abo(v_acct, 0);
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'staged')::int <> 0 OR EXISTS (SELECT 1 FROM finance.import_staging) THEN
+    RAISE EXCEPTION 'FAIL [R11 Grabstein im Band -> nichts]: %', v_res; END IF;
+  UPDATE finance.recurring_suggestion_dismissals SET amount = 9.99 WHERE account_id = v_acct;
+  v_res := pg_temp.abo(v_acct, 0);
+  IF (v_res->>'staged')::int <> 1 THEN
+    RAISE EXCEPTION 'FAIL [R11 anderer Betrag -> wieder vorgeschlagen]: %', v_res; END IF;
+  RAISE NOTICE 'PASS [R11 Grabstein: im Band still, ausserhalb wieder]';
 END $$;
 ROLLBACK;

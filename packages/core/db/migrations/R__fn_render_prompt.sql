@@ -11,10 +11,10 @@
 --   Zusatz-Knoepfe (optional, card.extra_buttons [{label_key, data}]) haengen hinter den Antwort-Knoepfen, im Text- und im
 --   Bild-Weg; erlaubt nur data plan:ask:<domain>:<topic>:<ref> und cron_off:<key> (nur fuer den Owner), andere fallen weg;
 --   Antwort-Knoepfe stehen vorn: kappt der Versand auf seine festen Plaetze, fallen zuerst Zusatz-Knoepfe weg.
---   Bild (optional, Karten-Spezifikation card.picture {template, data, caption:{key, params}, off_key?}): data mit typisierten
+--   Bild (optional, Karten-Spezifikation card.picture {template, data, caption:{key, params}}): data mit typisierten
 --   Werten (core.fn_ui_money/_date/_tpl …) wird in derselben Sprache und Darstellung gerendert wie die Textzeilen
---   (core.fn_ui_render_values); caption = die eine Zeile unter dem Bild; dazu die Knopf-Texte „Als Text zeigen“ (q:<id>:text,
---   core.fn_answer_chat_prompt) und, mit off_key und nur fuer den Owner, „Solche Erinnerungen abschalten“ (cron_off:<off_key>).
+--   (core.fn_ui_render_values); caption = die eine Zeile unter dem Bild; dazu der Knopf „Als Text zeigen“ (q:<id>:text,
+--   core.fn_answer_chat_prompt). Abschalten kommt als Zusatz-Knopf cron_off:<key>, damit Bild und Text-Fassung ihn gleich tragen.
 --   Ohne caption.key kein Bild (die Knoepfe am Foto liessen sich sonst nie entfernen). Die Textzeilen bleiben
 --   die Ersatz-Fassung (kein Bild, „Als Text zeigen“).
 --   Rueckgabe {card:{lines:[{kind, text[, title]}]}, buttons:[[{text, data}]], picture?:{template, data, caption, buttons_extra:[[{text, data}]]}}
@@ -123,13 +123,7 @@ BEGIN
             'caption', core.fn_ui_text(v_row.card->'picture'->'caption'->>'key', v_lang,
                                        COALESCE(v_row.card->'picture'->'caption'->'params', '{}'::jsonb)),
             'buttons_extra', jsonb_build_array(jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.list.show_text', v_lang),
-                                                                                    'data', format('q:%s:text', v_row.id))))
-                -- Abschalten ist ein Owner-Knopf (fester Orchestrator-Arm cron_off): ein Mitglied bekaeme nur eine Ablehnung
-                || CASE WHEN NULLIF(v_row.card->'picture'->>'off_key', '') IS NOT NULL
-                             AND core.fn_chat_person(v_row.chat_id)->>'role' = 'owner'
-                        THEN jsonb_build_array(jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.reminders.btn_off', v_lang),
-                                                                                    'data', 'cron_off:' || (v_row.card->'picture'->>'off_key'))))
-                        ELSE '[]'::jsonb END);
+                                                                                    'data', format('q:%s:text', v_row.id)))));
     END IF;
     RETURN jsonb_build_object('card', jsonb_build_object('lines', v_lines), 'buttons', v_btns)
         || CASE WHEN v_pic IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('picture', v_pic) END;

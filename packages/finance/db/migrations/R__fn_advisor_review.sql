@@ -43,7 +43,11 @@
 --     Auszug aelter als finance.statement_stale_days (Default 45) -> statt account_coverage statement_stale:<konto>
 --     (Staleness, die Vorschau waere nur noch der aufgelaufene Alltag).
 --   Wechselkurs-Alter: fx_rate_stale:<waehrung> = juengster EUR-Kurs einer aktiven Fremdwaehrung aelter als
---     finance.fx_stale_days (Default 7; ohne jeden Kurs meldet data_quality).
+--     finance.fx_stale_days (Default 7; ohne jeden Kurs meldet data_quality); Hand-Kurs: manual_rate_stale_days mit eigenem
+--     Satz (fn_advisor_fx_alerts).
+--   Spar-Deckung: savings_funding:<konto> = Deckungs-Konto laut fn_account_funding im Zustand alert
+--     (fn_advisor_funding_alerts). Plan-Luecken: plan_gaps = offene Abschnitte oder fehlende Kennzahlen am
+--     veroeffentlichten Plan (fn_advisor_plan_gap_alerts, ein Latch je Luecke).
 --   Umschichtung mit Enddatum: standing_order_ending:<ketten-kopf> = ein freistehender Uebertrag, der ein
 --     Sparplan-Verrechnungskonto oder Ziel-Geld-Konto speist, ueberweist in <= 42 Tagen zum letzten Mal (latch = Termin).
 --   Instandhaltungsruecklage (aus finance.maintenance_reserve_status): maintenance_reserve_low:<immobilie>
@@ -92,7 +96,6 @@ DECLARE
     v_stale_days   numeric;
     v_drift_tol    numeric;
     v_stmt_stale   numeric;   -- finance.statement_stale_days: ab diesem Auszug-Alter keine Deckungs-Warnung
-    v_fx_stale     numeric;   -- finance.fx_stale_days: Alter des juengsten Kurses einer aktiven Fremdwaehrung
     v_last_conf    text;
     v_stale_age    numeric;
     r              record;
@@ -692,24 +695,12 @@ BEGIN
         END;
     END IF;
 
-    -- ---------- Wechselkurs-Alter ----------
-    -- Stand je Waehrung aus fn_fx_rate_status; aelter als finance.fx_stale_days -> Hinweis fx_rate_stale:<waehrung>
-    -- (rechnen die Summen mit einem alten Kurs weiter, waere das still falsch). Ohne jeden Kurs meldet data_quality
-    -- (dq_null_rate), hier nicht doppelt.
-    v_fx_stale := core.fn_config_require('finance', 'finance', 'fx_stale_days')::numeric;
-    FOR r IN
-        SELECT s.code, s.last_as_of AS as_of
-        FROM finance.fn_fx_rate_status() s
-        WHERE s.status <> 'missing'
-        ORDER BY s.code
-    LOOP
-        v_alerts := v_alerts || core.fn_staleness_alert(
-            'fx_rate_stale:' || r.code, 'fx_rate_stale', current_date - r.as_of, v_fx_stale,
-            jsonb_build_array(core.fn_ui_tpl('finance.advisor.fx_rate_stale', jsonb_build_object(
-                'currency', r.code,
-                'date',     core.fn_ui_date(r.as_of),
-                'days',     core.fn_ui_num(current_date - r.as_of)))));
-    END LOOP;
+    -- ---------- Wechselkurs-Alter (fx_rate_stale:<waehrung>, fn_advisor_fx_alerts) ----------
+    v_alerts := v_alerts || finance.fn_advisor_fx_alerts();
+    -- Spar-Deckung (savings_funding:<konto>, fn_advisor_funding_alerts)
+    v_alerts := v_alerts || finance.fn_advisor_funding_alerts();
+    -- Luecken am veroeffentlichten Plan (plan_gaps, fn_advisor_plan_gap_alerts)
+    v_alerts := v_alerts || finance.fn_advisor_plan_gap_alerts(v_facts);
 
     -- ---------- Cashflow-Deckung (Fluss-Check, nicht Bestand) ----------
     -- Hartes Defizit monthly_free<0 = die Pflichtausgaben (Konsum inkl. Kreditzins + Tilgung) uebersteigen
@@ -1167,13 +1158,13 @@ BEGIN
     SELECT COALESCE(jsonb_agg(a || jsonb_build_object('priority', CASE
                WHEN a->>'kind' IN ('cashflow_coverage', 'account_coverage') THEN 100
                WHEN a->>'kind' IN ('reserve_coverage', 'reserve_coverage_depot', 'emergency_reserve') THEN 90
-               WHEN a->>'kind' IN ('standing_order_ending', 'recurring_missing') THEN 80
+               WHEN a->>'kind' IN ('standing_order_ending', 'recurring_missing', 'savings_funding') THEN 80
                WHEN a->>'kind' IN ('savings_pace', 'savings_goal_derisk') THEN 70
                WHEN a->>'kind' = 'savings_squeeze' THEN 60
                WHEN a->>'kind' IN ('allocation_drift', 'target_portfolio') THEN 50
                WHEN a->>'kind' LIKE 'maintenance_reserve_%' THEN 40
                WHEN a->>'kind' IN ('savings_goal_reached', 'savings_goal_unmeasurable') THEN 30
-               WHEN a->>'kind' IN ('staleness', 'statement_stale', 'plan_staleness', 'risk_profile_staleness', 'fx_rate_stale') THEN 20
+               WHEN a->>'kind' IN ('staleness', 'statement_stale', 'plan_staleness', 'risk_profile_staleness', 'fx_rate_stale', 'plan_gaps') THEN 20
                WHEN a->>'kind' = 'data_quality' THEN 10
                ELSE 50 END)
                || CASE WHEN a->>'kind' IN ('maintenance_reserve_missing', 'maintenance_reserve_low', 'savings_goal_unmeasurable') THEN '{"acceptable": true}'::jsonb

@@ -68,7 +68,9 @@ BEGIN
   SELECT * INTO v_q FROM agent.chat_prompts WHERE id = (v_res->'items'->0->>'prompt_id')::bigint;
   IF v_q.kind <> 'price_up' OR v_q.status <> 'queued' OR v_q.agent <> 'agent.finance'
      OR (v_q.payload->'item'->>'root_id')::int <> r_a OR jsonb_array_length(v_q.options) <> 2
-     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_q.card->'lines') l WHERE l->>'key' = 'core.reminders.card_footer') THEN
+     -- Owner: Abschalten als Knopf, keine Fusszeile (Mitglieder behalten sie, siehe [7])
+     OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_q.card->'lines') l WHERE l->>'key' = 'core.reminders.card_footer')
+     OR v_q.card->'extra_buttons' IS DISTINCT FROM jsonb_build_array(jsonb_build_object('label_key', 'core.reminders.btn_off', 'data', 'cron_off:remind_price_up')) THEN
     RAISE EXCEPTION 'FAIL [3 Frage]: %', to_jsonb(v_q); END IF;
   SELECT count(*) INTO v_cnt FROM finance.price_up_notices WHERE root_id = r_a AND amount_cents = 3490 AND status = 'asked';
   IF v_cnt <> 1 OR EXISTS (SELECT 1 FROM finance.price_up_notices WHERE root_id IN (r_b, r_c)) THEN
@@ -112,6 +114,9 @@ BEGIN
      OR position('Haushaltskonto' IN core.fn_ui_text('finance.price_up.ask', 'de', (finance.fn_price_up_card(jsonb_build_object('per', 'month',
         'name', 'x', 'currency', 'EUR', 'amount_new', 2, 'amount_old', 1, 'diff', 1, 'annual', 12,
         'account_label', 'Haushaltskonto'), NULL)->'card'->'lines'->0->'params'))) = 0
+     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_price_up_card(jsonb_build_object('per', 'month', 'name', 'x', 'currency', 'EUR',
+        'amount_new', 2, 'amount_old', 1, 'diff', 1, 'annual', 12), 'core.reminders.card_footer')->'card'->'lines') l
+        WHERE l->>'kind' = 'hint' AND l->>'key' = 'core.reminders.card_footer')
      OR (SELECT payload->>'label' FROM agent.chat_prompts WHERE chat_id = '7601' AND kind = 'price_up' ORDER BY id DESC LIMIT 1) IS NULL THEN
     RAISE EXCEPTION 'FAIL [7 Karte]'; END IF;
   -- (8) Bild aus denselben Werten wie der Text (das LLM rechnet nicht): Mehrbetrag, neuer/alter Betrag, Takt, Konto; Abschalt-Knopf
@@ -121,7 +126,9 @@ BEGIN
     tp jsonb;
   BEGIN
     tp := c->'lines'->0->'params';
-    IF c->'picture'->>'template' <> 'progress' OR c->'picture'->>'off_key' <> 'remind_price_up'
+    -- Abschalten nur als Zusatz-Knopf (Bild und Text gleich); ein off_key am Bild gaebe den Knopf dort doppelt
+    IF c->'picture'->>'template' <> 'progress' OR c->'picture' ? 'off_key'
+       OR NOT (c->'extra_buttons' @> '[{"data": "cron_off:remind_price_up"}]'::jsonb)
        OR (c->'picture'->'data'->'headline'->>'value')::numeric <> 5 OR (c->'picture'->'data'->'headline'->>'sign')::boolean IS NOT TRUE
        OR c->'picture'->'data'->'rows'->0->'value' IS DISTINCT FROM tp->'new'
        OR c->'picture'->'data'->'rows'->0->'detail'->'params'->'old' IS DISTINCT FROM tp->'old'

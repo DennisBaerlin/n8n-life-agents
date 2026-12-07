@@ -19,10 +19,15 @@
 --     kinds_d7: [{kind, usd, pct}] absteigend (input|cache_write|cache_read|output|web_search|keepalive),
 --     by_workflow: [{workflow, usd_d7, usd_d30}] Top-N nach 30 Tagen + hoechstens eine {workflow:null, other:true, ...},
 --     by_model: [{model, usd_d7, usd_d30}] absteigend (nur bepreiste),
---     insights: {cold_starts_d7, cold_start_usd_d7, top_day, top_day_usd, cache_hit_pct_d7} }
+--     insights: {cold_starts_d7, cold_start_usd_d7, top_day, top_day_usd, cache_hit_pct_d7},
+--     converted (nur mit Kurs): {currency, rate, as_of, d7_total, d7_avg, d30_total, projected_month} }
+--   converted = dieselben Summen in der Anzeige-Waehrung core.config cost.display_currency (z. B. EUR), gerechnet in der
+--   DB mit dem Kurs aus core.fn_currency_rate('USD', <Waehrung>) (Anbieter-Registry §3.14, kein Paket beim Namen). Ohne
+--   Waehrung (leerer Wert), ohne Anbieter oder ohne Kurs fehlt der Block, die Anzeige bleibt bei Dollar.
 --   Betraege auf 4 Nachkommastellen gerundet; die Anzeige formatiert nur.
 --   Auth: SECURITY DEFINER (der /kosten-Sub liest unter core_ro), search_path gepinnt, alles voll-qualifiziert,
---   kein dynamisches SQL. EXECUTE nur an core_ro (util_create_core_ro.sql).
+--   kein dynamisches SQL in der fn selbst (den Kurs holt core.fn_currency_rate, INVOKER; es ruft die Anbieter-fn aus
+--   core.rate_providers per EXECUTE). EXECUTE nur an core_ro (util_create_core_ro.sql).
 --   Tests: tests/db/core/test_fn_get_llm_cost_report.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_get_llm_cost_report(p jsonb)
@@ -43,6 +48,9 @@ DECLARE
     v_cov7    int;
     v_cov30   int;
     v_res     jsonb;
+    v_cur     text;
+    v_fx      jsonb;
+    v_rate    numeric;
 BEGIN
     IF v_chat ~ '^[0-9]{1,18}$' THEN
         v_sender := agent.fn_resolve_sender(v_chat::bigint);
@@ -150,6 +158,21 @@ BEGIN
             'cache_hit_pct_d7', CASE WHEN w7.tok_in > 0 THEN round(w7.tok_read::numeric / w7.tok_in * 100)::int END))
       INTO v_res
       FROM w7, w30, prev;
+
+    -- Anzeige-Waehrung zusaetzlich zu Dollar: nur mit gefuellter Waehrung, Anbieter und Kurs; sonst fehlt der Block
+    v_cur := upper(btrim(core.fn_config_require('core', 'cost', 'display_currency')));
+    IF v_cur ~ '^[A-Z]{3}$' AND v_cur <> 'USD' THEN
+        v_fx := core.fn_currency_rate('USD', v_cur);
+        v_rate := (v_fx->>'rate')::numeric;
+        IF v_rate IS NOT NULL THEN
+            v_res := v_res || jsonb_build_object('converted', jsonb_build_object(
+                'currency', v_cur, 'rate', v_rate, 'as_of', v_fx->'as_of',
+                'd7_total', round((v_res#>>'{periods,d7,total_usd}')::numeric * v_rate, 4),
+                'd7_avg', round((v_res#>>'{periods,d7,avg_per_day_usd}')::numeric * v_rate, 4),
+                'd30_total', round((v_res#>>'{periods,d30,total_usd}')::numeric * v_rate, 4),
+                'projected_month', round((v_res#>>'{periods,d30,projected_month_usd}')::numeric * v_rate, 4)));
+        END IF;
+    END IF;
 
     RETURN v_res;
 END;

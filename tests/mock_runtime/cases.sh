@@ -2395,15 +2395,15 @@ cl_report() (   # cl_report -> das p, das _ur_report an die DB gibt (cli|cli_tty
 )
 eq CL.runner-verbund 'docker exec -i la-x-master lifeagents|docker exec -it la-x-master lifeagents' "$(cl_report)"
 # ---------------------------------------------------------------------------- HL: Halt-Nachricht, wenn eine Pflichtangabe fehlt
-# Unbeaufsichtigtes Update haelt an: Telegram-Text aus dem Katalog in der Owner-Sprache, Befehl aus rt_master_cli_hint
-# (reconfigure fragt nach -> -it), "an deinen Daten", kein "Server".
+# Unbeaufsichtigtes Update haelt an: Telegram-Text aus dem Katalog in der Owner-Sprache, ohne Befehl, mit Link auf den
+# Hilfe-Abschnitt; der Befehl aus rt_master_cli_hint (reconfigure fragt nach -> -it) steht nur im Protokoll.
 hl_case() (   # hl_case <lang> -> der Telegram-Text
   LA_PROJECT=la-x
   _pkg_dir() { printf '%s' "$ROOT/packages"; }
   backup_kit_lang() { printf '%s' "$HL_LANG"; }; HL_LANG="$1"   # Owner-Sprache aus der DB: eigene Faelle in tests/backup
   LIFEAGENTS_DIR="$W/hl"; rm -rf "$LIFEAGENTS_DIR"; mkdir -p "$LIFEAGENTS_DIR"; LIFEAGENTS_UPDATE_REQUESTED=0
   notify_owner_telegram() { printf '%s' "$1" > "$W/hl.msg"; return 0; }; rm -f "$W/hl.msg"
-  ( _hold_update_for_missing_keys ANTHROPIC_API_KEY 'Anthropic-Schlüssel' ) >/dev/null 2>&1
+  ( _hold_update_for_missing_keys ANTHROPIC_API_KEY 'Anthropic-Schlüssel' ) >"$W/hl.log" 2>&1
   cat "$W/hl.msg" 2>/dev/null
 )
 hl_has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1" "fehlt '$3' in: $2" ;; esac; }
@@ -2411,11 +2411,12 @@ hl_not() { case "$2" in *"$3"*) fail "$1" "unerwartet '$3' in: $2" ;; *) pass "$
 HLD="$(hl_case de)"; HLE="$(hl_case en)"
 hl_has HL.verbund-daten "$HLD" 'An deinen Daten wurde nichts geändert'
 hl_has HL.verbund-angabe "$HLD" 'Anthropic-Schlüssel'
-hl_has HL.verbund-befehl "$HLD" $'\ndocker exec -it la-x-master lifeagents reconfigure\n'
+hl_has HL.verbund-befehl-im-protokoll "$(cat "$W/hl.log")" 'docker exec -it la-x-master lifeagents reconfigure'
+hl_not HL.verbund-kein-befehl-im-chat "$HLD" 'lifeagents'
 hl_not HL.verbund-kein-server "$HLD" 'Server'
 hl_not HL.verbund-kein-sudo "$HLD" 'sudo'
-hl_has HL.verbund-ort "$HLD" 'PowerShell'
-hl_has HL.verbund-englisch "$HLE" 'docker exec -it la-x-master lifeagents reconfigure'
+hl_has HL.verbund-hilfe-link "$HLD" 'update-hilfe.html#held'
+hl_has HL.verbund-englisch "$HLE" 'How to add the setting'
 hl_not HL.verbund-englisch-kein-deutsch "$HLE" 'wartet'
 
 # ---------------------------------------------------------------------------- RH: Rueckweg-Hinweis im Verbund

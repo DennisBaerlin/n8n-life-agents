@@ -794,6 +794,14 @@ repos:
         pass_filenames: false
         files: ^scripts/(ps_edition_lint|dev/ps_edition_lint_test|lib/test_common)\.ps1$
 
+      - id: lint-git-fail-test
+        priority: 10
+        name: lint_git_fail_test (a lint that lists tracked files ends red when git ls-files fails, never green on an empty list; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lint_git_fail_test.ps1
+        pass_filenames: false
+        files: ^scripts/(ci_suite_paths_lint|hook_filter_lint|layout_lint|ps_edition_lint|ps_glue_lint|secret_stdin_lint|size_lint|skill_ref_lint|dev/lint_git_fail_test)\.ps1$
+
       - id: seed-reconcile-lint
         priority: 10
         name: seed_reconcile_lint (tables the seed reconciles = tables the DB test for blocking FKs/triggers lists)
@@ -901,11 +909,11 @@ repos:
 
       - id: hook-path-lint
         priority: 10
-        name: hook_path_lint (every hook command in .claude/settings.json is anchored and names an existing file; every file in .claude/hooks is registered, has a test and a commit hook running it; every commit check starts pwsh unless the lint names a reason; no Docker)
+        name: hook_path_lint (every hook command in .claude/settings.json is anchored and names an existing file; every file in .claude/hooks is registered, has a test and a commit hook running it; every commit check starts pwsh unless the lint names a reason; hook scripts read stdin as UTF-8; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_path_lint_test.ps1
         pass_filenames: false
-        files: ^(\.claude/(settings\.json|hooks/.*)|\.pre-commit-config\.yaml|scripts/(hook_path_lint|dev/[^/]+_test|lib/test_common)\.ps1)$
+        files: ^(\.claude/(settings\.json|hooks/.*)|\.pre-commit-config\.yaml|scripts/(hook_path_lint|dev/[^/]+|lib/test_common)\.ps1)$
 
       # Waechter-Block: Begleit-Hooks, Worktree-Pruefung, Skill-Verweise.
       - id: session-hook-test
@@ -1625,7 +1633,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lead_handover_guard_test.ps1
         pass_filenames: false
-        files: ^scripts/(dev/lead_handover_guard(_test)?|lib/lead_start_text)\.ps1$
+        files: ^scripts/(dev/lead_handover_guard(_test)?|lib/(lead_start_text|sprint_end|sprint_end_order|hook_runner|native_process))\.ps1$
 
       - id: hook-replay-check
         priority: 10

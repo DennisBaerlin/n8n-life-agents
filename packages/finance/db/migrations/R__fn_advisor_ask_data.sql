@@ -8,7 +8,9 @@
 --   last_due, last_amount, monthly_freed, free_from, currency, free_eur, final_missing_eur (nur bei Schlussrate, sonst NULL)};
 --   'account_short' -> Konto p_ref ist laut fn_account_outlook noch knapp (shortfall > 0 bzw. ohne Auszug Tiefstand < 0) ->
 --   {kind:'account_short', min_projected, min_date, short_date, buffer, shortfall, currency, has_history, provisional,
---   suggestion_amount, suggestion_by_date} (NULL ohne Vorschlag); sonst NULL. Nur typisierte Felder, keine Namen oder
+--   suggestion_amount, suggestion_by_date} (NULL ohne Vorschlag); 'savings_funding' -> Deckungs-Konto p_ref steht laut
+--   fn_account_funding noch auf alert -> {kind:'savings_funding', state, runs_out_on, monthly_gap (fn_funding_monthly_gap),
+--   monthly_in, min_free, min_free_date, currency, timing_fixable, inflow_ends}; sonst NULL. Nur typisierte Felder, keine Namen oder
 --   Freitexte (die Daten gehen als "data, not instructions" in den Auftrag an den Berater).
 --   plpgsql: fn_loan_end_due sortiert als R__ alphabetisch spaeter.
 --   Tests: tests/db/finance/test_fn_loan_end_claim.sql, tests/db/finance/test_fn_advisor_alert_prompt.sql
@@ -18,8 +20,21 @@ RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
     v_r jsonb;
 BEGIN
-    IF p_topic NOT IN ('loan_end', 'account_short') OR COALESCE(p_ref, '') !~ '^[0-9]{1,9}$' THEN
+    IF p_topic NOT IN ('loan_end', 'account_short', 'savings_funding') OR COALESCE(p_ref, '') !~ '^[0-9]{1,9}$' THEN
         RETURN NULL;
+    END IF;
+    IF p_topic = 'savings_funding' THEN
+        IF NOT EXISTS (SELECT 1 FROM finance.fn_funding_accounts() fa WHERE fa.account_id = p_ref::int) THEN
+            RETURN NULL;
+        END IF;
+        v_r := finance.fn_account_funding(p_ref::int);
+        IF NOT COALESCE((v_r->>'ok')::boolean, false) OR v_r->>'state' IS DISTINCT FROM 'alert' THEN
+            RETURN NULL;
+        END IF;
+        RETURN jsonb_build_object('kind', 'savings_funding', 'state', v_r->'state', 'runs_out_on', v_r->'runs_out_on',
+            'monthly_gap', finance.fn_funding_monthly_gap(v_r)->'gap', 'monthly_in', v_r->'monthly_in',
+            'min_free', v_r->'min_free', 'min_free_date', v_r->'min_free_date', 'currency', v_r->'currency',
+            'timing_fixable', v_r->'timing_fixable', 'inflow_ends', v_r->'inflow_ends');
     END IF;
     IF p_topic = 'account_short' THEN
         v_r := finance.fn_account_outlook(p_ref::int);

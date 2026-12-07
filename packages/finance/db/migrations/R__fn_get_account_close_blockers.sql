@@ -11,7 +11,11 @@
 --   recurring_payments (Dauerauftraege mit diesem Konto als Quelle/Ziel, die noch laufen koennen -- status
 --   active/paused und valid_to offen oder in der Zukunft, auch kuenftige und pausierte -- oder schon beendet
 --   sind, aber noch eine offene Rate im Erinnerungsfenster haben; sonst greift spaeter der Closed-Konto-Trigger).
---   Rueckgabe: {blocked, blockers:[{kind, ...details}], reason (EN, fuer den Nutzer erklaerbar; NULL ohne Blocker)}.
+--   Ausnahme: die eigene Gebuehr des Kontos (Kette von accounts.fee_recurring_payment_id) sperrt nicht, solange keine Rate
+--   offen ist -- fn_close_account beendet sie mit; sie steht als fee_ends {recurring_payment_id (Kopf), name} in der
+--   Rueckgabe (Zeile der Schliess-Karte). Eine offene Rate der Gebuehr sperrt wie bei jeder Zahlung.
+--   Rueckgabe: {blocked, blockers:[{kind, ...details}], reason (EN, fuer den Nutzer erklaerbar; NULL ohne Blocker),
+--   fee_ends (nur mit laufender eigener Gebuehr)}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_get_account_close_blockers(p_account_id int)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
@@ -21,7 +25,16 @@ DECLARE
     v_blockers JSONB := '[]'::jsonb;
     v_cnt      INT;
     v_names    JSONB;
+    v_fee      INT;
+    v_fee_run  BOOLEAN;
+    v_fee_open BOOLEAN;
 BEGIN
+    SELECT a.fee_recurring_payment_id INTO v_fee FROM finance.accounts a WHERE a.id = p_account_id;
+    SELECT bool_or(r.status IN ('active', 'paused') AND (r.valid_to IS NULL OR r.valid_to > GREATEST(CURRENT_DATE, r.valid_from))),
+           bool_or(EXISTS (SELECT 1 FROM finance.fn_recurring_due_open(CURRENT_DATE) o WHERE o.recurring_payment_id = r.id))
+      INTO v_fee_run, v_fee_open
+      FROM finance.recurring_payments r WHERE r.id IN (SELECT finance.fn_recurring_lineage(v_fee));
+
     SELECT COALESCE(b.balance, 0), a.currency INTO v_bal, v_ccy
     FROM finance.accounts a
     LEFT JOIN finance.account_balances b ON b.account_id = a.id
@@ -56,8 +69,10 @@ BEGIN
     END IF;
 
     SELECT jsonb_agg(name ORDER BY name) INTO v_names FROM finance.recurring_payments r
-    WHERE (r.account_id = p_account_id OR r.target_account_id = p_account_id)
-      AND (   (r.status IN ('active', 'paused') AND (r.valid_to IS NULL OR r.valid_to > CURRENT_DATE))
+    WHERE (r.account_id = p_account_id OR r.target_account_id = p_account_id
+           OR (r.id IN (SELECT finance.fn_recurring_lineage(v_fee)) AND v_fee_open))
+      AND (v_fee IS NULL OR v_fee_open OR r.id NOT IN (SELECT finance.fn_recurring_lineage(v_fee)))
+      AND (   (r.status IN ('active', 'paused') AND (r.valid_to IS NULL OR r.valid_to > GREATEST(CURRENT_DATE, r.valid_from)))   -- leeres Glied laeuft nie
            OR EXISTS (SELECT 1 FROM finance.fn_recurring_due_open(CURRENT_DATE) o   -- beendet, Rate aber noch offen
                       WHERE o.recurring_payment_id = r.id));
     IF v_names IS NOT NULL THEN
@@ -81,6 +96,9 @@ BEGIN
                                                      || ' (end or move them first)'
                 END, '; ')
                 FROM jsonb_array_elements(v_blockers) e)
-            || '.' END);
+            || '.' END)
+        || CASE WHEN v_fee_run AND NOT COALESCE(v_fee_open, false) THEN jsonb_build_object('fee_ends', jsonb_build_object(
+               'recurring_payment_id', v_fee, 'name', (SELECT name FROM finance.recurring_payments WHERE id = v_fee)))
+                ELSE '{}'::jsonb END;
 END;
 $$;

@@ -1,6 +1,8 @@
 -- tests/db/core/test_fn_split_learned_block.sql
 -- core.fn_split_learned_block(text) — trennt den system-verwalteten "## Gelernt"-Block (bis vor die
 -- naechste '## '-Ueberschrift, Leerzeilen + '### ' gehoeren dazu) vom restlichen Prosa-Text.
+BEGIN;
+
 DO $$
 DECLARE
   r RECORD;
@@ -28,3 +30,5 @@ BEGIN
     RAISE EXCEPTION 'FAIL [exakter Anker]: "## Gelerntes" faelschlich als Block erkannt'; END IF;
   RAISE NOTICE 'PASS fn_split_learned_block [kein Block / am Ende / Mitte + ### / exakter Anker]';
 END $$;
+
+ROLLBACK;

@@ -27,7 +27,7 @@ $fails = 0
 function Fail($m) { Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fails++ }
 
 $cfgFile = Join-Path $Root '.pre-commit-config.yaml'
-if (-not (Test-Path $cfgFile)) { Fail "fehlt: $cfgFile"; Write-Host "hook_filter_lint: $fails Fehler" -ForegroundColor Red; exit $fails }
+if (-not (Test-Path $cfgFile)) { Fail "fehlt: $cfgFile"; Write-Host "hook_filter_lint: $fails Fehler" -ForegroundColor Red; exit ([Math]::Min($fails, 255)) }
 $cfg = [System.IO.File]::ReadAllText($cfgFile, $u8)
 
 function Rel([string]$p) { $p.Substring($Root.Length).TrimStart('\', '/').Replace('\', '/') }
@@ -67,7 +67,7 @@ $hooks = @(foreach ($block in [regex]::Split($cfg, '(?m)^(?=\s*- id:)')) {
 })
 
 # --- (1) Dateifilter ---------------------------------------------------------------------------------------------
-if (Test-Path (Join-Path $Root '.git')) { $tracked = @(git -C $Root -c core.quotepath=off ls-files) }
+if (Test-Path (Join-Path $Root '.git')) { $tracked = @(git -C $Root -c core.quotepath=off ls-files); if ($LASTEXITCODE -ne 0) { Write-Host "  [FAIL] hook_filter_lint: git ls-files nicht lesbar (Exit $LASTEXITCODE); ohne Dateiliste keine Pruefung." -ForegroundColor Red; exit 1 } }
 else { $tracked = @(Get-ChildItem $Root -Recurse -File -Force | ForEach-Object { Rel $_.FullName }) }
 $TopDirs = '^(packages|provisioning|scripts|tests|docs|config|\.github|\.claude)(/|$)'
 # Dateien in der Wurzel zaehlen mit; die Hook-Konfiguration selbst liest jeder Lint-Test nur als Fixture-Namen.
@@ -234,4 +234,4 @@ if (@($hooks | Where-Object { $_.Block -match '(?m)^\s*priority:' }).Count) {
 
 if ($fails -eq 0) { Write-Host "hook_filter_lint: OK ($checked Pruef-Haken mit Dateifilter gedeckt)" -ForegroundColor Green }
 else { Write-Host "hook_filter_lint: $fails Fehler" -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

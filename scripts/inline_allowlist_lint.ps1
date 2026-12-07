@@ -63,4 +63,4 @@ foreach ($f in ($files | Where-Object { $_.Name -notmatch '_test\.ps1$' } | Sort
     }
 }
 if ($fails) { Write-Host "inline_allowlist_lint: $fails Inline-Ausnahmeliste(n)." -ForegroundColor Red } else { Write-Host "inline_allowlist_lint: OK ($($files.Count) Lint-Skripte)" }
-exit $fails
+exit ([Math]::Min($fails, 255))

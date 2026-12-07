@@ -219,4 +219,4 @@ foreach ($path in $reach.Keys) {
 }
 
 if ($fails) { Write-Host "ci_hub_lint: $fails Fehler." -ForegroundColor Red } else { Write-Host 'ci_hub_lint: ok' -ForegroundColor Green }
-exit $fails
+exit ([Math]::Min($fails, 255))

@@ -16,10 +16,7 @@ $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 . (Join-Path $PSScriptRoot '..\lib\paid_guard.ps1')
 
 $failed = 0
-function Assert-That([bool]$Cond, [string]$Name) {
-    if ($Cond) { Write-Host "  [PASS] $Name" -ForegroundColor Green }
-    else { Write-Host "  [FAIL] $Name" -ForegroundColor Red; $script:failed++ }
-}
+. (Join-Path $PSScriptRoot '..\lib\test_common.ps1')   # Assert-That
 
 # --- 1. Kosten ---------------------------------------------------------------------------------------------------
 Write-Host "Kosten und Grenze"

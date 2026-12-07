@@ -510,8 +510,8 @@ _bkp_pkg_access_keys() {
 }
 
 # _bkp_access_put <json> <abschnitt> <schluessel> <wert> -> das JSON mit gesetztem Wert. Werte laufen nie durch TSV: dessen
-#   Escaping (Rueckwaertsstrich, Tab, Zeilenumbruch) hat beim Lesen niemand zurueckgenommen.
-_bkp_access_put() { jq -c --arg s "$2" --arg k "$3" --arg v "$4" '.[$s][$k] = $v' <<<"$1"; }
+#   Escaping hat beim Lesen niemand zurueckgenommen. Wert per Umgebung an jq, nie --arg (argv): tests/backup/secret_argv_cases.sh
+_bkp_access_put() { LA_C_V="$4" jq -c --arg s "$2" --arg k "$3" '.[$s][$k] = env.LA_C_V' <<<"$1"; }
 
 # _bkp_access_rows <access.json> -> je Zugang Abschnitt, Schluessel und Wert, jedes mit NUL beendet (lesen mit `read -r -d ''`).
 _bkp_access_rows() { jq -j 'to_entries[] | .key as $s | .value | to_entries[] | "\($s)\u0000\(.key)\u0000\(.value)\u0000"' "$1" 2>/dev/null; }

@@ -82,4 +82,4 @@ foreach ($f in $files) {
 
 if ($fails -eq 0) { Write-Host "installer_shell_lint: OK ($calls Sperr-Aufruf(e))" -ForegroundColor Green }
 else { Write-Host "installer_shell_lint: $fails Fehler" -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

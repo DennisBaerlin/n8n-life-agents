@@ -10,9 +10,7 @@ $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $repo 'scripts/lib/router_history.ps1')
 $failed = 0
-function Assert-That([bool]$Cond, [string]$Name) {
-    if ($Cond) { Write-Host "  [PASS] $Name" -ForegroundColor Green } else { Write-Host "  [FAIL] $Name" -ForegroundColor Red; $script:failed++ }
-}
+. (Join-Path $PSScriptRoot '..\lib\test_common.ps1')   # Assert-That
 function Read-Repo([string]$Path) { [System.IO.File]::ReadAllText((Join-Path $repo $Path), $utf8) }
 function ConvertTo-Turn([string]$Json) { $Json | ConvertFrom-Json }
 

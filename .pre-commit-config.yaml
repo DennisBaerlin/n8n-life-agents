@@ -794,6 +794,14 @@ repos:
         pass_filenames: false
         files: ^scripts/(ps_edition_lint|dev/ps_edition_lint_test|lib/test_common)\.ps1$
 
+      - id: lint-git-fail-test
+        priority: 10
+        name: lint_git_fail_test (a lint that lists tracked files ends red when git ls-files fails, never green on an empty list; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lint_git_fail_test.ps1
+        pass_filenames: false
+        files: ^scripts/(ci_suite_paths_lint|hook_filter_lint|layout_lint|ps_edition_lint|ps_glue_lint|secret_stdin_lint|size_lint|skill_ref_lint|dev/lint_git_fail_test)\.ps1$
+
       - id: seed-reconcile-lint
         priority: 10
         name: seed_reconcile_lint (tables the seed reconciles = tables the DB test for blocking FKs/triggers lists)

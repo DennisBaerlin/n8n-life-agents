@@ -774,7 +774,7 @@
   "finance.plan_step.btn_complete_done": "Financial plan review started",
   "finance.plan_step.btn_later": "Financial plan (after setup)",
   "finance.plan_step.btn_later_done": "Financial plan opened",
-  "finance.plan_step.btn_owner": "Financial plan: who can?",
+  "finance.plan_step.btn_owner": "Who keeps the plan?",
   "finance.plan_step.btn_owner_done": "Showed who can",
   "finance.plan_step.line_owner": "Financial plan: maintained by {owner}",
   "finance.plan_step.line_owner.fallback": "Financial plan: maintained by the person who set up the household",

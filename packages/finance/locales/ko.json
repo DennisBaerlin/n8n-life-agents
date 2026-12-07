@@ -774,7 +774,7 @@
   "finance.plan_step.btn_complete_done": "재무 계획 점검 시작함",
   "finance.plan_step.btn_later": "재무 계획 (설정 후)",
   "finance.plan_step.btn_later_done": "재무 계획 열림",
-  "finance.plan_step.btn_owner": "재무 계획: 누가 하나요?",
+  "finance.plan_step.btn_owner": "누가 관리하나요?",
   "finance.plan_step.btn_owner_done": "담당자 안내함",
   "finance.plan_step.line_owner": "재무 계획: {owner}이(가) 관리",
   "finance.plan_step.line_owner.fallback": "재무 계획: 가구를 설정한 분이 관리",

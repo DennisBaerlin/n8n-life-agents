@@ -62,7 +62,7 @@ test('Mitglied vor der Owner-Freigabe: Zeile und Ausgang behaupten nichts Fertig
     const r = compose(sum(kind), bundle('de', 'de-DE', { name: 'Lena' }));
     assert.equal(r.member_co.outcome.a, '📨 Dein Wunsch ging an Erika. Es ändert sich erst etwas, wenn Erika zustimmt.');
     assert.notEqual(r.member.outcome.a, r.member_co.outcome.a);
-    assert.match(r.member_co.caption, /^Dafür braucht es ein Ja von Erika\. Tippst du auf „[^“]+“, frage ich nach\.$/);
+    assert.match(r.member_co.caption, /^Dafür braucht es ein Ja von Erika\. Tippst du auf „[^“]+“, frage ich Erika\.$/);
     assert.deepEqual(r.member_co.choices, r.member.choices);
     assert.equal(r.member_co.outcome.d, r.member.outcome.d);
   }
@@ -71,7 +71,7 @@ test('Mitglied vor der Owner-Freigabe: Zeile und Ausgang behaupten nichts Fertig
 test('Mitglied ohne bekannten Vornamen des Owners: Ersatztext statt Luecke', () => {
   const r = compose(sum('create'), bundle('de', 'de-DE', { name: 'Lena' }, null));
   assert.equal(r.member_co.outcome.a, '📨 Dein Wunsch ging an die Person, die den Haushalt eingerichtet hat. Es ändert sich erst etwas, wenn sie zustimmt.');
-  assert.equal(r.member_co.caption, 'Dafür braucht es ein Ja von der Person, die den Haushalt eingerichtet hat. Tippst du auf „Anlegen“, frage ich nach.');
+  assert.equal(r.member_co.caption, 'Dafür braucht es ein Ja von der Person, die den Haushalt eingerichtet hat. Tippst du auf „Anlegen“, frage ich diese Person.');
 });
 
 test('Info an den Owner: nur Als Text zeigen', () => {

@@ -18,7 +18,7 @@ $hook = Join-Path $PSScriptRoot '..\..\.claude\hooks\enforce_app_window.ps1'
 
 Write-Host '(1) Gleiche Muster wie der App-Hook'
 $g = [IO.File]::ReadAllText((Resolve-Path $guard).Path); $h = [IO.File]::ReadAllText((Resolve-Path $hook).Path)
-foreach ($v in 'AppPath', 'LocaleText', 'ManifestText') {
+foreach ($v in 'AppPath', 'LocaleText', 'ManifestText', 'ManifestScreenText') {
     $rx = '(?m)^\$' + $v + ' = (.+)$'
     $a = [regex]::Match($g, $rx).Groups[1].Value.Trim(); $b = [regex]::Match($h, $rx).Groups[1].Value.Trim()
     Assert "Muster $v gleich" ($a -and $a -eq $b)
@@ -116,6 +116,14 @@ try {
     Write-SandboxFile 'packages/demo/build/app/page.js' "eigene Aufloesung`n"; Invoke-SandboxGit @('add', '-A')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
     $null = Invoke-Guard
     Assert 'im Merge veraenderte App-Datei: gesperrt' ($LASTEXITCODE -eq 1)
+
+    Write-Host '(4) git nicht lesbar'
+    $noRepo = Join-Path $sandbox 'kein-repo-inhalt'
+    New-Item -ItemType Directory -Force -Path $noRepo | Out-Null
+    # Ein Ordner mit kaputter .git-Datei: jeder git-Aufruf dort scheitert, auch wenn darueber ein Repo liegt.
+    [IO.File]::WriteAllText((Join-Path $noRepo '.git'), "gitdir: /gibt/es/nicht`n")
+    $out = & pwsh -NoProfile -File $guard -RepoDir $noRepo -MainRoot $sandbox -Force *>&1 | Out-String
+    Assert 'git scheitert: gesperrt statt gruen' ($LASTEXITCODE -eq 1 -and $out -match 'git')
 } finally {
     if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
 }

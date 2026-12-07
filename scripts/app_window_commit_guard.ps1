@@ -4,16 +4,15 @@
 # laeuft vor dem Befehl und sieht bei "git add -A; git commit" noch nichts Vorgemerktes; dieser Haken laeuft nach dem Vormerken
 # und sieht den echten Stand, auch nach einem Generator-Lauf.
 # App-Flaeche wie im Hook (dieselben Muster, scripts/dev/app_window_commit_guard_test.ps1 prueft die Gleichheit): build/app,
-# core.main_app_serve, fn_app_-Migrationen, Locale-Zeilen <pkg>.app.*, manifest app_screens samt Bildschirm-Zeilen (die
-# Bildschirm-Zeilen erkennt bisher nur dieser Haken). Merge-Commit: nur was sich
-# gegenueber beiden Eltern unterscheidet (aufgeloeste Konflikte).
+# core.main_app_serve, fn_app_-Migrationen, Locale-Zeilen <pkg>.app.*, manifest app_screens samt Bildschirm-Zeilen.
+# Merge-Commit: nur was sich gegenueber beiden Eltern unterscheidet (aufgeloeste Konflikte).
 # Nur Claude-Sessions (CLAUDECODE=1): Commits des Owners im Terminal bleiben frei, wie beim Hook.
 # Fenster: .claude/app_grant.txt im Haupt-Checkout, Zeile 1 = UTC-Ende (scripts/grant_app_window.ps1, nur der Owner). Liest nur,
 # loescht nichts; keine GIT_*-Bereinigung, denn im Commit zeigt GIT_INDEX_FILE auf den richtigen Index.
 #
 # Usage:  (prek, Commit-Stufe)  pwsh -File scripts/app_window_commit_guard.ps1
 #         -Force (auch ohne CLAUDECODE), -RepoDir, -MainRoot nur fuer den Test.
-# Exit-Code 1 = App-Aenderung ohne offenes Fenster, sonst 0.
+# Exit-Code 1 = App-Aenderung ohne offenes Fenster oder git nicht lesbar, sonst 0.
 param([switch]$Force, [string]$RepoDir, [string]$MainRoot)
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -24,10 +23,17 @@ $AppPath = '(packages[/\\][^/\\\s"'']+[/\\]build[/\\]app[/\\]|core\.main_app_ser
 $LocaleText = '[a-z_]+\.app\.'
 $ManifestText = 'app_screens'
 # Der Diff laeuft mit -U0: Aendert sich nur eine Bildschirm-Zeile, steht die Kopfzeile app_screens nicht darin.
-$ManifestScreenText = '"handler_fn"\s*:\s*"[a-z_]+\.fn_app_'
+$ManifestScreenText = '"handler_fn"\s*:\s*"[a-z][a-z0-9_]*\.fn_app_'
 
-function Invoke-Git([string[]]$GitArgs) {
-    & git -C $RepoDir @GitArgs 2>$null
+# Ein git-Fehler sperrt: Ohne lesbaren Stand waeren die Listen leer und der Haken gruen. -AllowExit: Exit-Codes, die eine Antwort
+# sind (rev-parse --verify: 1 = gibt es nicht).
+function Invoke-Git([string[]]$GitArgs, [int[]]$AllowExit = @()) {
+    $o = @(& git -C $RepoDir @GitArgs 2>$null)
+    if ($LASTEXITCODE -ne 0 -and $AllowExit -notcontains $LASTEXITCODE) {
+        Write-Host "  [FAIL] App-Fenster-Pruefung: git $($GitArgs[0]) nicht lesbar (Exit $LASTEXITCODE); ohne lesbaren Stand kein Commit." -ForegroundColor Red
+        exit 1
+    }
+    $o
 }
 
 if (-not $MainRoot) {
@@ -46,7 +52,7 @@ function Test-AppWindowOpen {
     } catch { return $false }
 }
 
-$isMerge = @(Invoke-Git @('rev-parse', '-q', '--verify', 'MERGE_HEAD')).Count -gt 0
+$isMerge = @(Invoke-Git @('rev-parse', '-q', '--verify', 'MERGE_HEAD') -AllowExit 1).Count -gt 0
 # Zuweisung je Zweig: ein "= if {..} else { @($null) }" rollt zu $null auf, die Schleife liefe dann nie.
 if ($isMerge) { $bases = @('HEAD', 'MERGE_HEAD') } else { $bases = @('') }
 $sets = @(); $lineSets = @()

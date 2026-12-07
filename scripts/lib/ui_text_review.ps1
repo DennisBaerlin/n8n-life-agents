@@ -26,8 +26,11 @@ function Test-UiTextSurfaceFile([string]$Path) {
 
 function Get-UiTextStampDir([string]$MainRoot) { Join-Path $MainRoot '.local\ui_text_review_stamps' }
 
-function Invoke-UiTextGit([string]$RepoRoot, [string[]]$GitArgs) {
+# Wirft bei git-Fehler: eine leere Ausgabe hiesse sonst "keine Text-Aenderung" und der Push waere frei. -AllowFail nur dort,
+# wo Scheitern eine Antwort ist (Datei fehlt im Stand, kein gemeinsamer Vorfahre).
+function Invoke-UiTextGit([string]$RepoRoot, [string[]]$GitArgs, [switch]$AllowFail) {
     $out = @(& git -C $RepoRoot -c core.quotepath=off @GitArgs 2> $null)
+    if ($LASTEXITCODE -ne 0 -and -not $AllowFail) { throw "Laien-Pruefung: git $($GitArgs[0]) nicht lesbar (Exit $LASTEXITCODE): $($GitArgs -join ' ')" }
     $out
 }
 
@@ -56,7 +59,7 @@ function Get-UiTextReviewBase([string]$RepoRoot, [string]$MainRoot, [string]$Hea
     }
     if ($best) { return $best }
     foreach ($ref in 'origin/main', 'main') {
-        $mb = [string](@(Invoke-UiTextGit $RepoRoot @('merge-base', $Head, $ref)) | Select-Object -First 1)
+        $mb = [string](@(Invoke-UiTextGit $RepoRoot @('merge-base', $Head, $ref) -AllowFail) | Select-Object -First 1)
         if ($mb) { return $mb.Trim() }
     }
     throw "Kein Ausgangsstand fuer $Head (weder Stempel noch main)."
@@ -64,7 +67,7 @@ function Get-UiTextReviewBase([string]$RepoRoot, [string]$MainRoot, [string]$Hea
 
 function Get-UiTextJsonMap([string]$RepoRoot, [string]$Rev, [string]$Path) {
     $map = [ordered]@{}
-    $raw = (Invoke-UiTextGit $RepoRoot @('show', "${Rev}:$Path")) -join "`n"
+    $raw = (Invoke-UiTextGit $RepoRoot @('show', "${Rev}:$Path") -AllowFail) -join "`n"
     if (-not $raw.Trim()) { return $map }
     foreach ($p in ($raw | ConvertFrom-Json).PSObject.Properties) { $map[$p.Name] = [string]$p.Value }
     return $map
@@ -149,7 +152,7 @@ function Get-UiTextFileHash([string]$Path) {
 # mitgespeicherte Bericht <commit>.report.md passt zum Hash und ist vollstaendig. Eine von Hand angelegte Datei deckt so nichts.
 # Schreibschutz des Ordners: dev_cycle_guard (wie bei den Datenschutz-Stempeln).
 function Test-UiTextStampValid([string]$RepoRoot, [string]$MainRoot, $Stamp) {
-    $changes = Get-UiTextChanges $RepoRoot $Stamp.base $Stamp.commit
+    try { $changes = Get-UiTextChanges $RepoRoot $Stamp.base $Stamp.commit } catch { return $false }
     if ($Stamp.PSObject.Properties['net_unchanged'] -and $Stamp.net_unchanged -eq $true) { return $changes.keys.Count -eq 0 -and $changes.files.Count -eq 0 }
     if ([string]$Stamp.changes_sha256 -ne (Get-UiTextChangesHash $changes)) { return $false }
     $report = Join-Path (Get-UiTextStampDir $MainRoot) "$($Stamp.commit).report.md"

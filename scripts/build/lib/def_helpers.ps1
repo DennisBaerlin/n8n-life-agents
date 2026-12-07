@@ -3,9 +3,8 @@
 # Karten-Schluss). Dot-gesourct von build_helpers.ps1; nutzt dessen Build-*-Helper erst zur Aufrufzeit.
 
 # Code-Knoten (n8n-nodes-base.code, typeVersion 2). -Mode leer = der Knoten trägt kein mode-Feld (n8n-Default
-# runOnceForAllItems); gesetzt steht es hinter jsCode, mit -ModeFirst davor. Beide Reihenfolgen existieren im Bestand,
-# und die Schlüssel-Reihenfolge ist Teil der gebauten Datei (Refactor-Beweis byte-gleich). Neue Knoten: -Mode setzen,
-# ohne -ModeFirst. Falle: runOnceForEachItem gibt { json: {...} } zurück, nie ein Array (workflow_lint).
+# runOnceForAllItems); gesetzt steht es hinter jsCode, mit -ModeFirst davor. Die Schlüssel-Reihenfolge ist Teil der
+# gebauten Datei, deshalb sind beide Reihenfolgen wählbar. Neue Knoten: -Mode setzen, ohne -ModeFirst. Falle: runOnceForEachItem gibt { json: {...} } zurück, nie ein Array (workflow_lint).
 # Retry-Felder hängt der Aufrufer selbst an ($n['retryOnFail'] = $true; ...), sie stehen dann hinter onError.
 function New-CodeNode {
     param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][int[]]$Pos, [Parameter(Mandatory)][string]$Js,
@@ -30,10 +29,10 @@ function New-CodeNode {
 
 # Eingangs-Tor eines Paket-Crons (packages/CLAUDE.md *Agent-Eingang*: fail-closed): 'Cron enabled?' (Paket aktiv AND
 # cron_enable.<CronKey>, fehlende Zeile = false) -> 'Cron on?' -> true: -OnEnabled | false: 'Disabled' (No-op).
-# Liefert @{ Nodes; Connections }; Connections = Zeitplan -> Tor -> If in dieser Reihenfolge, der Aufrufer setzt sie an
-# den Anfang seiner Kanten ($conns = $cg.Connections + [ordered]@{ ... }). Credential = $CRED_POSTGRES des Aufrufers.
-# -AsExpression stellt der Query das '=' voran (so gebaut in einem Teil des Bestands; ohne Wirkung auf den Lauf, aber
-# Teil der gebauten Datei).
+# Liefert @{ Nodes; Connections }; Connections = Zeitplan-Knoten 'Schedule (cron from config)' (Build-ScheduleTrigger)
+# -> Tor -> If in dieser Reihenfolge, der Aufrufer setzt sie an den Anfang seiner Kanten
+# ($conns = $cg.Connections + [ordered]@{ ... }). Credential = $CRED_POSTGRES des Aufrufers.
+# -AsExpression stellt der Query das '=' voran (ohne Wirkung auf den Lauf, aber Teil der gebauten Datei).
 function New-CronGate {
     param(
         [Parameter(Mandatory)][string]$Package,
@@ -100,6 +99,7 @@ function New-ResolveGate {
 # Karte (New-HitlSummary), Write-Knoten (New-FnWriteGate), Abbruch-Zweig (Build-ToolCancelled / New-HandoffCancelBranch),
 # Return. Verdrahtung beim Aufrufer: Summary -> Request -> Approved?; Approved? [0] -> Write, [1] -> Abbruch;
 # Write -> WriteOk; WriteOk [0] -> Return, [1] -> Reject. Liefert @{ Request; Approved; WriteOk; Reject }.
+# Setzt $gateId des Aufrufers (Script-Scope) und einen Start-Knoten namens 'Start' voraus.
 function New-ApprovalTail {
     param([Parameter(Mandatory)][string]$WriteName, [Parameter(Mandatory)][int[]]$Pos,
           [Parameter(Mandatory)][string]$RejectName, [Parameter(Mandatory)][int[]]$RejectPos)

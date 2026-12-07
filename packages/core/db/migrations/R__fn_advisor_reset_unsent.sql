@@ -1,11 +1,11 @@
 -- ============================================================
 -- core.fn_advisor_reset_unsent (WRITE, Fehlerweg der Waechter-Sammel-Meldung)
---   Scheitert der Versand im Drift-Waechter-Cron, nimmt die fn die in diesem Lauf frisch gesetzten Merker zurueck
+--   Scheitert der Versand einer Waechter-Meldung, nimmt die fn die in diesem Lauf frisch gesetzten Merker zurueck
 --   (core.fn_notify_resolve): der naechste Lauf meldet dieselben Punkte erneut, ein Erst-Merker macht ihn wieder zum Erstlauf.
 --   Nur Quellen 'advisor:%' (andere Producer re-armen ihre Merker selbst); nur Merker im Zustand 'fired' zaehlen.
 --   Eingabe jsonb: { latched?: [{source, key}] } = latched aus core.fn_advisor_alerts_cap + first_run_latched aus
 --   core.fn_advisor_review_evaluate. Rueckgabe: { ok, reset:[{source,key}] }. Doppelt aufgerufen: reset = [].
---   Der Tages-Slot (core.fn_proactive_claim) bleibt belegt, wie beim Monitor-Pendant agent.fn_monitor_reset_unsent.
+--   Der Tages-Slot (core.fn_proactive_claim) bleibt belegt.
 --   SECURITY INVOKER wie der Evaluate-Aufrufer (Haupt-RW-Cron).
 --   Tests: tests/db/core/test_fn_advisor_reset_unsent.sql
 -- ============================================================

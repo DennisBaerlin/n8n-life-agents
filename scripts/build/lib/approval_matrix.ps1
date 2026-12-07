@@ -13,8 +13,11 @@
 # Besitz (deklarierendes Paket == Paket des Workflows) pruefen die Konsumenten: build.ps1 gegen das Paket
 # des erzeugenden Build-Defs, approval_lint gegen den Ablageort der gebauten Datei.
 # Konsumenten: build.ps1 (Set-ApprovalTier, throw bei Verstoss), scripts/approval_lint.ps1, scripts/derived_input_lint.ps1.
-# Abhaengigkeitsfrei (nur Manifest-JSON rein, Objekte raus), damit der Lint sie dot-sourcen kann.
+# Einzige Abhaengigkeit ist der Lese-Cache file_cache.ps1 (Manifest-JSON rein, Objekte raus), damit der Lint sie
+# dot-sourcen kann.
 # =====================================================================================================
+
+. (Join-Path $PSScriptRoot 'file_cache.ps1')
 
 # self = die eigene Person bestaetigt, kein Owner beteiligt/informiert. Nur fuer Schreibwege, deren DB-fn die
 # Selbst-Beschraenkung strukturell erzwingt (agent.fn_set_own_context_facts, per_user fest) -> vom Verb-Floor
@@ -30,7 +33,6 @@ $ApprovalVerbFloor = @{ save = 2; publish = 2; invite = 2; sync = 2
 # strenger verlangt — nur fuer Writes, die ein Hinterbliebener ohne den Owner koennen muss (owner_approval deadlockte,
 # wenn der Owner der Betroffene ist); die kompensierende Kontrolle ist owner_info, die Begruendung steht im reason.
 
-. (Join-Path $PSScriptRoot 'file_cache.ps1')
 function Get-ApprovalMatrix {
     param([Parameter(Mandatory)][string]$RepoRoot)
     $entries = @{}; $errors = @()

@@ -18,6 +18,10 @@ function Build-DeleteRecurringPayment {
     $readRp = Build-Pg 'Read Recurring' @(660, 0) `
         "=SELECT rp.amount, (SELECT a.currency FROM finance.accounts a WHERE a.id = rp.account_id) AS currency, rp.status::text AS rp_status, (SELECT COUNT(*)::int FROM finance.transactions t WHERE t.recurring_payment_id = rp.id) AS tx_count FROM finance.recurring_payments rp WHERE rp.id = ((`$1::jsonb)->>'id')::int;" `
         ([ordered]@{ id = '$(''Resolve Recurring Payment'').item.json.id' })
+    # Zwischen Resolve und Read kann die Zeile verschwinden -> Tool-Fehler statt stillem Ende (New-RequiredRowGate).
+    $found = New-RequiredRowGate -Read $readRp -KeyField 'rp_status' -IfName 'Recurring found?' -ErrName 'Recurring not found' `
+        -IfPos @(770, -160) -ErrPos @(880, 240) `
+        -NotFoundExpr '=The recurring payment could not be read (it may have just been removed). Call the tool again.'
 
     # Betrag in der Konto-Waehrung (Read Recurring liest accounts.currency mit). Zubringer eines Sparplans oder
     # Sparziels ohne confirm_feeds_savings lehnt der Probelauf mit code 'feeds_savings' ab. Die Karte gibt es nur nach
@@ -59,7 +63,7 @@ function Build-DeleteRecurringPayment {
         'Hard-DELETE nur für standalone, referenzfrei' `
         'fn_delete_recurring_payment löscht NUR standalone Dauerauftraege. Entitäts-besessen (Versicherung/Kredit/Pension/Sparziel/Sparplan referenziert die rp) -> {ok:false, owner} -> set_/close_-Tool der Entität. Gebuchte Transaktionen (recurring_payment_id) -> {ok:false} (erst voiden). Zubringer (Transfer ins Verrechnungskonto eines aktiven Sparplans oder in den Topf eines aktiven Sparziels) -> {ok:false, code:''feeds_savings''}, nur mit confirm_feeds_savings=true (Nutzer bestätigt, dass es ihn nicht mehr gibt) gelöscht. Sonst: DELETE recurring_payment (skips per ON DELETE CASCADE). Nicht gefunden/mehrdeutig -> {ok:false} mit Kandidaten (fängt vorher Recurring Payment unique?; Resolver p_active_only=FALSE -> findet auch pausierte).' 260 520
 
-    $nodes = @($trig, $resRp, $rg.If, $rg.Err, $readRp) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
+    $nodes = @($trig, $resRp, $rg.If, $rg.Err, $readRp, $found.If, $found.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
                $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
 
     $conns = [ordered]@{
@@ -69,7 +73,11 @@ function Build-DeleteRecurringPayment {
             @( E 'Read Recurring' ),
             @( E 'Recurring Payment ambiguous' )
         ) }
-        'Read Recurring'         = @{ main = @( ,@( E 'Dry run' ) ) }
+        'Read Recurring'         = @{ main = @( ,@( E 'Recurring found?' ) ) }
+        'Recurring found?'       = @{ main = @(
+            @( E 'Dry run' ),
+            @( E 'Recurring not found' )
+        ) }
         'Dry run'                = @{ main = @( ,@( E 'Dry run ok?' ) ) }
         'Dry run ok?'            = @{ main = @(
             @( E 'Build Approval Summary' ),

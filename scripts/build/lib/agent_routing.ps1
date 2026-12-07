@@ -1,5 +1,4 @@
 ﻿#Requires -Version 7.6
-. (Join-Path $PSScriptRoot 'file_cache.ps1')
 # =====================================================================================================
 # agent_routing.ps1 — die eine Lese- + Pruef-Stelle fuer provides.agents[] aller Paket-Manifeste
 #
@@ -19,8 +18,11 @@
 # Konsumenten: build.ps1 ($AgentRoutingList -> throw bei Verstoss), contract_lint.ps1 Check 19 (freundliche
 # Meldung + synthetische Negativ-Asserts) und die Test-Treiber ueber scripts/dev/test_n8n_state.ps1
 # Get-TestRouteAgent (kein Paket im Treiber).
-# Abhaengigkeitsfrei (nur Manifest-JSON rein, Objekte raus), damit der Lint sie dot-sourcen kann.
+# Einzige Abhaengigkeit ist der Lese-Cache file_cache.ps1 (Manifest-JSON rein, Objekte raus), damit der Lint sie
+# dot-sourcen kann.
 # =====================================================================================================
+
+. (Join-Path $PSScriptRoot 'file_cache.ps1')
 
 # Erlaubte fallback_for-Arten (geschlossene Liste; eine neue Art = bewusster Diff hier + Satz in
 # Get-AgentFallbackSentence + Core-Prompt-Regel).

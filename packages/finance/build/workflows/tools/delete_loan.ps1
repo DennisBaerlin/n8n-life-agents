@@ -18,8 +18,12 @@ function Build-DeleteLoan {
     $readLoan = Build-Pg 'Read Loan' @(660, 0) `
         "=SELECT l.lender, l.status::text AS loan_status, l.original_amount, GREATEST(-COALESCE(bal.balance,0),0) AS remaining_debt, (SELECT COUNT(*)::int FROM finance.transactions t WHERE t.loan_id = l.id AND t.category IN ('loan_payment','principal','settlement')) AS repayment_count FROM finance.loans l LEFT JOIN finance.account_balances bal ON bal.account_id = l.loan_account_id WHERE l.id = ((`$1::jsonb)->>'id')::int;" `
         ([ordered]@{ id = '$(''Resolve Loan'').item.json.id' })
+    # Zwischen Resolve und Read kann die Zeile verschwinden -> Tool-Fehler statt stillem Ende (New-RequiredRowGate).
+    $found = New-RequiredRowGate -Read $readLoan -KeyField 'loan_status' -IfName 'Loan found?' -ErrName 'Loan not found' `
+        -IfPos @(770, -160) -ErrPos @(880, 240) `
+        -NotFoundExpr '=The loan could not be read (it may have just been removed). Call the tool again.'
 
-    $wg = New-FnWriteGate -Fn 'finance.fn_delete_loan' -DryPos @(880, 0) -WritePos @(2200, 0) `
+    $wg =New-FnWriteGate -Fn 'finance.fn_delete_loan' -DryPos @(880, 0) -WritePos @(2200, 0) `
         -WriteName 'Delete loan (atomic)' `
         -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->>'action' AS action, (r->>'loan_id')::int AS loan_id, (r->>'loan_account_id')::int AS loan_account_id" `
         -Params ([ordered]@{ loan_name = '$(''Start'').item.json.loan_name' })
@@ -58,7 +62,7 @@ function Build-DeleteLoan {
         'Inverse von create_loan; nur Fehlanlagen' `
         'fn_delete_loan zählt gebuchte Raten (category loan_payment/principal/settlement). >0: {ok:false, reason} OHNE Write -> Delete rejected (settle_loan/set_loan nutzen). =0: löscht (Inverse von create_loan) alle Tx mit loan_id (Eröffnung + ggf. Auszahlung; Trigger rechnen Giro-/Loan-Saldo neu), Loan-Stammdaten, Rate-rp, balance-Zeile + das dedizierte Loan-Konto. Debit-/Disbursement-Konto bleiben. Nicht gefunden/mehrdeutig -> {ok:false} mit Kandidaten (fängt vorher Loan unique?; Resolver p_active_only=FALSE -> findet auch paused).' 260 520
 
-    $nodes = @($trig, $resLoan, $rg.If, $rg.Err, $readLoan) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
+    $nodes = @($trig, $resLoan, $rg.If, $rg.Err, $readLoan, $found.If, $found.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
                $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
 
     $conns = [ordered]@{
@@ -68,7 +72,11 @@ function Build-DeleteLoan {
             @( E 'Read Loan' ),
             @( E 'Loan ambiguous' )
         ) }
-        'Read Loan'              = @{ main = @( ,@( E 'Dry run' ) ) }
+        'Read Loan'              = @{ main = @( ,@( E 'Loan found?' ) ) }
+        'Loan found?'            = @{ main = @(
+            @( E 'Dry run' ),
+            @( E 'Loan not found' )
+        ) }
         'Dry run'                = @{ main = @( ,@( E 'Dry run ok?' ) ) }
         'Dry run ok?'            = @{ main = @(
             @( E 'Build Approval Summary' ),

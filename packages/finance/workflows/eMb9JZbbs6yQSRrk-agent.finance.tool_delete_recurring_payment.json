@@ -132,7 +132,69 @@
           "id": "__CRED_POSTGRES_FINANCE_RW__",
           "name": "Postgres finance_rw (read-write)"
         }
-      }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "bf7b9ce4-6e41-5e8a-8587-36bc1bedfa02",
+              "leftValue": "={{ $json.rp_status !== undefined && $json.rp_status !== null }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        770,
+        -160
+      ],
+      "id": "d4a6ec95-dbf0-54fb-99a1-c968a16b8f4d",
+      "name": "Recurring found?"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "83c39661-adce-54e4-a6c0-f3a7dc9e83d3",
+              "name": "ok",
+              "value": "false",
+              "type": "boolean"
+            },
+            {
+              "id": "db0df50c-986a-59fe-8c97-647f46e4de88",
+              "name": "error",
+              "value": "=The recurring payment could not be read (it may have just been removed). Call the tool again.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        240
+      ],
+      "id": "b67e5ffc-117a-5e1b-94ba-fd09f19c45cf",
+      "name": "Recurring not found"
     },
     {
       "parameters": {
@@ -569,7 +631,25 @@
         [
           {
             "index": 0,
+            "node": "Recurring found?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Recurring found?": {
+      "main": [
+        [
+          {
+            "index": 0,
             "node": "Dry run",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Recurring not found",
             "type": "main"
           }
         ]

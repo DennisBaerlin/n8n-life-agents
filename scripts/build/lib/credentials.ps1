@@ -13,7 +13,7 @@
 #       Platzhalter ohne die umschliessenden '__' (__CRED_ADZUNA__ -> CRED_ADZUNA).
 # Die Build-Defs lesen die Variablen per Dynamic Scope. Kollision zweier Namen / ungueltiger Platzhalter
 # -> throw (fail-closed).
-# Abhaengigkeitsfrei (nur Manifest-JSON rein, Objekte raus).
+# Einzige Abhaengigkeit ist der Lese-Cache file_cache.ps1 (Manifest-JSON rein, Objekte raus).
 # =====================================================================================================
 
 . (Join-Path $PSScriptRoot 'file_cache.ps1')

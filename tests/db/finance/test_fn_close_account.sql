@@ -124,12 +124,13 @@ BEGIN
 END $$;
 
 -- Gebuehr des Kontos (fee_recurring_payment_id) sperrt das Schliessen nicht: sie endet mit dem Schliess-Tag
--- (valid_to = Schliess-Tag, halboffen), auch die eines Depots auf dem Verrechnungskonto.
+-- (valid_to = Schliess-Tag, halboffen), auch die eines Depots auf dem Verrechnungskonto. Erste Rate fest ab morgen:
+-- eine heute faellige Rate ist offen und sperrt (eigener Fall unten), sonst haengt der Test am Tag (db_test -Date mid/first).
 DO $$
 DECLARE v_r JSONB; v_a INT; v_s INT; v_d INT; v_fee INT; v_blk JSONB;
 BEGIN
   v_r := finance.fn_create_account(jsonb_build_object('name', '__test_close_fee__', 'account_type', 'cash',
-      'fee_amount', 3, 'fee_unit', 'month', 'fee_day_of_month', 15));
+      'fee_amount', 3, 'fee_unit', 'month', 'fee_day_of_month', 15, 'fee_first_date', (core.fn_today() + 1)::text));
   v_a := (v_r->>'account_id')::int; v_fee := (v_r->>'fee_recurring_payment_id')::int;
   v_blk := finance.fn_get_account_close_blockers(v_a);
   IF (v_blk->>'blocked')::boolean OR (v_blk->'fee_ends'->>'recurring_payment_id')::int IS DISTINCT FROM v_fee
@@ -145,7 +146,7 @@ BEGIN
   -- Depot-Gebuehr auf dem Verrechnungskonto: endet beim Schliessen des Depots, das Verrechnungskonto bleibt
   v_s := (finance.fn_create_account('{"name":"__test_close_fee_verr__","account_type":"cash"}'::jsonb)->>'account_id')::int;
   v_r := finance.fn_create_account(jsonb_build_object('name', '__test_close_fee_depot__', 'account_type', 'stocks_depot', 'settlement_id', v_s,
-      'fee_amount', 20, 'fee_unit', 'year', 'fee_day_of_month', 1));
+      'fee_amount', 20, 'fee_unit', 'year', 'fee_day_of_month', 1, 'fee_first_date', (core.fn_today() + 1)::text));
   v_d := (v_r->>'account_id')::int; v_fee := (v_r->>'fee_recurring_payment_id')::int;
   v_r := finance.fn_close_account(jsonb_build_object('account_id', v_d));
   IF (v_r->>'ok')::boolean IS DISTINCT FROM true
@@ -157,12 +158,21 @@ BEGIN
 
   -- Eine fremde laufende Zahlung vom Konto sperrt weiter (nur die eigene Gebuehr ist ausgenommen)
   v_r := finance.fn_create_account(jsonb_build_object('name', '__test_close_fee2__', 'account_type', 'cash',
-      'fee_amount', 3, 'fee_unit', 'month', 'fee_day_of_month', 15));
+      'fee_amount', 3, 'fee_unit', 'month', 'fee_day_of_month', 15, 'fee_first_date', (core.fn_today() + 1)::text));
   v_a := (v_r->>'account_id')::int;
   PERFORM finance.fn_add_recurring_payment(v_a, -9.99, '__test_abo__', 1::smallint, 'month', 3::smallint, core.fn_today(), core.fn_today(), NULL, NULL, NULL);
   v_blk := finance.fn_get_account_close_blockers(v_a);
   IF NOT (v_blk->>'blocked')::boolean OR v_blk->'blockers'->0->'names' IS DISTINCT FROM '["__test_abo__"]'::jsonb THEN
     RAISE EXCEPTION 'FAIL fn_close_account [fremde Zahlung sperrt weiter, Gebuehr nicht in names]: %', v_blk; END IF;
+
+  -- Heute faellige Gebuehren-Rate ist offen: sperrt wie jede Zahlung, kein fee_ends
+  v_r := finance.fn_create_account(jsonb_build_object('name', '__test_close_fee3__', 'account_type', 'cash',
+      'fee_amount', 1, 'fee_unit', 'day', 'fee_first_date', core.fn_today()::text));
+  v_a := (v_r->>'account_id')::int; v_fee := (v_r->>'fee_recurring_payment_id')::int;
+  v_blk := finance.fn_get_account_close_blockers(v_a);
+  IF NOT (v_blk->>'blocked')::boolean OR v_blk ? 'fee_ends'
+     OR v_blk->'blockers'->0->'names' IS DISTINCT FROM jsonb_build_array((SELECT name FROM finance.recurring_payments WHERE id = v_fee)) THEN
+    RAISE EXCEPTION 'FAIL fn_close_account [offene Gebuehren-Rate sperrt]: %', v_blk; END IF;
   RAISE NOTICE 'PASS fn_close_account [Gebuehr endet mit dem Konto]';
 END $$;
 

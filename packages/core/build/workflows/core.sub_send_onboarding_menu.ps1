@@ -133,8 +133,8 @@ const EMOJI = {
 };
 const POINT = String.fromCodePoint(0x1F449);
 // Install-UX-Phase 4: Knoepfe sind build-time (alle Pakete), aber nur aktive Pakete sind nutzbar. Liefert die fn
-// active_packages, bekommen Sektionen nicht aktiver Pakete den Zusatz 'noch nicht dabei' (Tipp -> freundliche
-// Antwort ueber agent.sub_dispatch_agent). Lesefehler (kein active_packages) -> KEIN Zusatz (fail-open wie bisher).
+// active_packages, bekommen nicht aktive Bereiche im Text den Zusatz 'noch nicht dabei' (Tipp auf einen Abschnitt ->
+// freundliche Antwort ueber agent.sub_dispatch_agent). Lesefehler (kein active_packages) -> KEIN Zusatz (fail-open).
 const active = (ov.ok === true && Array.isArray(ov.active_packages)) ? ov.active_packages : null;
 const usable = (pkg) => pkg === 'core' || active === null || active.includes(pkg);
 const statusOf = (s) => st[s.package + ':' + s.key] || 'unknown';
@@ -222,14 +222,19 @@ const area = AREAS.some(a => a.package === reqArea) ? reqArea : '';
 // Der Marker sitzt auf dem Knopf, den der Text als "Als Naechstes" nennt: Uebersicht = global naechster Abschnitt,
 // Bereich = naechster offener Abschnitt DIESES Bereichs.
 const mark = area ? (SECTIONS.find(s => s.package === area && isOpen(s)) || null) : next;
+// Die Zusaetze (OWNER_NOTE, NOT_INST) stehen nur im Text: auf dem Knopf sprengen sie die Laenge (docs/reference/ui.md
+// *Knopf-Text*), und der Tipp oeffnet die Ansicht, die den Grund nennt.
 const btn = {};
 for (const s of SECTIONS) {
-  btn[s.package + ':' + s.key] = (s === mark ? POINT + ' ' : '') + label(s) + (usable(s.package) ? (mine(s.package) ? '' : OWNER_NOTE) : NOT_INST);
+  btn[s.package + ':' + s.key] = (s === mark ? POINT + ' ' : '') + label(s);
 }
 const abtn = {};
+const aline = {};
 for (const a of AREAS) {
   const p = prog(a.package);
-  abtn[a.package] = !usable(a.package) ? (group(a) + NOT_INST) : (mine(a.package) ? (group(a) + ' (' + p.done + '/' + p.total + ')') : (group(a) + OWNER_NOTE));
+  const own = usable(a.package) && mine(a.package);
+  abtn[a.package] = group(a) + (own ? ' (' + p.done + '/' + p.total + ')' : '');
+  aline[a.package] = abtn[a.package] + (own ? '' : (usable(a.package) ? OWNER_NOTE : NOT_INST));
 }
 const lines = [];
 if (area) {
@@ -239,7 +244,7 @@ if (area) {
   lines.push(group(a) + (inst ? ' - ' + tx('core.onboarding.menu.progress', { done: p.done, total: p.total }) : NOT_INST), '');
   for (const s of SECTIONS.filter(x => x.package === area)) { lines.push((EMOJI[statusOf(s)] || EMOJI.unknown) + ' ' + label(s)); }
   // Plan-Zeile des Bereichs: Wer den Plan pflegen darf, sieht den Stand. Alle anderen sehen nur, wer ihn pflegt (der Grund zum
-  // Knopf "gesperrt" darunter), nie den Haushalts-Plan selbst.
+  // Plan-Knopf darunter), nie den Haushalts-Plan selbst.
   const infos = PLANS.filter(P => P.package === area).map(planInfo).filter(i => i);
   const areaPlans = infos.filter(i => i.writable);
   for (const i of areaPlans) { lines.push(CLIP + ' ' + planLine(i)); }
@@ -270,8 +275,8 @@ if (area) {
   let missing = 0;
   for (const a of AREAS) {
     const p = prog(a.package);
-    if (!usable(a.package)) { missing++; lines.push(EMOJI.unknown + ' ' + abtn[a.package]); continue; }
-    lines.push((p.done >= p.total ? EMOJI.completed : EMOJI.unknown) + ' ' + abtn[a.package]);   // Mitglied: Haushalts-Status nur zur Info
+    if (!usable(a.package)) { missing++; lines.push(EMOJI.unknown + ' ' + aline[a.package]); continue; }
+    lines.push((p.done >= p.total ? EMOJI.completed : EMOJI.unknown) + ' ' + aline[a.package]);   // Mitglied: Haushalts-Status nur zur Info
     // Plan-Info-Zeile unter dem Bereich, sobald der Plan-Schritt verfuegbar ist (und der Betrachter ihn pflegt)
     for (const i of PLANS.filter(P => P.package === a.package).map(planInfo)) {
       if (i && i.writable && i.available) { lines.push('   ' + CLIP + ' ' + planLine(i)); }
@@ -349,7 +354,7 @@ return { json: { text: lines.join(NL), btn, abtn, next_text, next_cb, pbtn, pcb,
 
     # --- Send-Nodes (New-TelegramInlineKeyboardSendNode -Rows, ein Knopf je Reihe) ---
     # Text = Ausdruck auf $json.text (der Helfer escapt ihn). Knopf-Text = Ausdruck auf die von 'Build menu'
-    # berechnete Beschriftung (Marker naechster Schritt, Fortschritt, Zusatz 'noch nicht dabei'); Ersatz = der
+    # berechnete Beschriftung (Marker naechster Schritt, Fortschritt); Ersatz = der
     # Katalog-Key (kein fest deutscher Text). callback_data build-time, nur der Weiter-Knopf ist ein Ausdruck (Ziel =
     # naechster offener Abschnitt). '_area' ist reserviert: ein Paketname beginnt nie mit '_'.
     $chatExpr = "={{ `$('Start').item.json.chat_id }}"
@@ -380,7 +385,7 @@ return { json: { text: lines.join(NL), btn, abtn, next_text, next_cb, pbtn, pcb,
 
     $sticky = Build-Sticky 'Doc: Überblick' @(-860, -360) -Header 'Ablauf' `
         'core.sub_send_onboarding_menu — Onboarding-Menü in zwei Ebenen (deterministisch, KEIN LLM)' `
-        'Start (chat_id, area; optional done_area + done_mode aus core.sub_onboarding_progress = Kopfzeile <Bereich> eingerichtet / übersprungen / alles eingerichtet vor der Übersicht, Roter Faden) -> Read onboarding status (core.fn_onboarding_overview(chat_id) + Menütexte als t-Map in der Sprache des Betrachters, core_ro, fail-open) -> Build menu (Code: Status je Abschnitt U+2705 erledigt / U+23ED übersprungen / U+25FB offen, gekeyt auf <package>:<key>; nächster Schritt = erster offener, nutzbarer Abschnitt in Menü-Reihenfolge, markiert mit U+1F449) -> Which menu? (Switch auf area) -> Send overview (area leer: Weiter-Knopf auf den nächsten Abschnitt + Haushalt + ein Knopf je Bereich mit Fortschritt, callback onboarding:_area:<package>) bzw. Send area <package> (nur dessen Abschnitte, callback onboarding:<package>:<key>, plus Zur Übersicht). TEXTE aus dem Textkatalog (Phase B): Abschnitte <pkg>.onboarding.<key> (Haushalt core.onboarding.household), Bereichsnamen <pkg>.package.name, Menüsätze core.onboarding.menu.*; Sprache = die des Betrachters (Person -> Owner -> en). REIHENFOLGE build-time: Haushalt zuerst, dann $OnboardingPackageOrder (Get-OnboardingPackageOrder, lib/agent_routing.ps1: wer per consumes Daten eines anderen Onboarding-Pakets liest, kommt danach; Gleichstand haushaltsweit vor persönlich, dann Name). Aufrufer: /onboarding-Command (area leer), der Orchestrator-Callback onboarding:_area:<package> und core.sub_onboarding_progress (nach einem geschlossenen Bereich, DB-Latch: genau einmal je Übergang) -> nur deterministische Eintrittspunkte, kein Knopf-Spam. Abschnitts-Tap -> Orchestrator-Switch auf das <package>-Glied: core -> agent.guide, Paket -> sein Onboarding-Agent. per_user-Pakete (career) zeigen den Status der TAPPENDEN Person (DEFINER-fn löst sie aus chat_id auf, nie LLM). Knopf-STRUKTUR build-time (n8n-Inline-Keyboard = statische fixedCollection -> ein Send je Ansicht); Knopf-TEXT Ausdruck auf $json.btn/abtn/next_text/back_text -> nicht aktive Pakete (fn active_packages) tragen den Zusatz noch nicht dabei, eine Fußzeile verweist auf die Doku-Seite zum Dazunehmen (ausblenden geht nicht, Issue #19955). MITGLIEDER: viewer_role != owner -> nur persönliche Bereiche (per_user je Sektion aus der fn) zählen als offen (Weiter/Als Nächstes/Zähler), Haushalts-Bereiche tragen (richtet der Owner ein); ihre Taps laufen über core.fn_handle_onboarding_cb (Registry, member_permeable) und geben dort einen Toast. PLAN-SCHRITT (2026-10-28): je Berater-Domäne mit advisors.<domain>.plan_step ($AdvisorPlanStepList) ein empfohlener Schritt hinter den Abschnitten ihres Pakets, KEIN Abschnitt (zählt nicht im Fortschritt und nicht im alles-eingerichtet-Latch). Zustand, Rechte und Daten-Reife aus der Read-Spalte plans (core.fn_advisor_plan_status, eigenes DEFINER-Fenster unter core_ro): verfügbar, sobald kein sperrender Abschnitt (sections.json gates_advisor, fehlt = sperrt) des Pakets offen ist; Bereichsansicht = Zeile U+1F4CB + Knopf (pbtn/pcb), Übersicht = Info-Zeile unter dem Bereich. Weiter zeigt auf den Plan, wenn die Fertig-Karte genau dieses Pakets kommt (done_area) oder core.fn_get_next_step einen Plan nennt (eine Regel mit dem Gruß-Knopf, nie complete oder enter); der Text sagt dann freiwillig-aber-hilfreich (<pkg>.plan_step.intro). Reif -> callback plan:<domain> (Orchestrator Plan route? -> advisor_agent); Zeile und Knopf zeigen den Stand (Entwurf: Teil k von m; enter = veröffentlicht, aber noch n Einträge offen, Einzahl *_enter_one); Mindestdaten fehlen (readiness_fn) -> Hinweis <pkg>.plan_step.not_ready mit den fehlenden Punkten (<pkg>.plan_ready.<key>) und Knopf Zuerst: <Abschnitt> = onboarding:<pkg>:<abschnitt> (Erfass-Agent). Nicht pflegbar (Mitglied am Haushalts-Plan) -> keine Zeile, Knopf mit Hinweis (Tipp = Toast des Handlers). NÄCHSTER SCHRITT: der Weiter-Knopf der Übersicht (ohne Fertig-Karte eines Pakets) kommt aus core.fn_get_next_step (dieselbe Regel und Reihenfolge wie der Gruß-Knopf im Orchestrator, Get-NextStepOrder; callback mit Suffix :next = Tipp-Prüfung core.fn_check_next_step_tap), die Fertig-Karte nennt die Beispielfrage (core.fn_get_next_step_example); Abschnitte mit for_roles zählen für Mitglieder nur bei passender Rolle.' 380 1040
+        'Start (chat_id, area; optional done_area + done_mode aus core.sub_onboarding_progress = Kopfzeile <Bereich> eingerichtet / übersprungen / alles eingerichtet vor der Übersicht, Roter Faden) -> Read onboarding status (core.fn_onboarding_overview(chat_id) + Menütexte als t-Map in der Sprache des Betrachters, core_ro, fail-open) -> Build menu (Code: Status je Abschnitt U+2705 erledigt / U+23ED übersprungen / U+25FB offen, gekeyt auf <package>:<key>; nächster Schritt = erster offener, nutzbarer Abschnitt in Menü-Reihenfolge, markiert mit U+1F449) -> Which menu? (Switch auf area) -> Send overview (area leer: Weiter-Knopf auf den nächsten Abschnitt + Haushalt + ein Knopf je Bereich mit Fortschritt, callback onboarding:_area:<package>) bzw. Send area <package> (nur dessen Abschnitte, callback onboarding:<package>:<key>, plus Zur Übersicht). TEXTE aus dem Textkatalog (Phase B): Abschnitte <pkg>.onboarding.<key> (Haushalt core.onboarding.household), Bereichsnamen <pkg>.package.name, Menüsätze core.onboarding.menu.*; Sprache = die des Betrachters (Person -> Owner -> en). REIHENFOLGE build-time: Haushalt zuerst, dann $OnboardingPackageOrder (Get-OnboardingPackageOrder, lib/agent_routing.ps1: wer per consumes Daten eines anderen Onboarding-Pakets liest, kommt danach; Gleichstand haushaltsweit vor persönlich, dann Name). Aufrufer: /onboarding-Command (area leer), der Orchestrator-Callback onboarding:_area:<package> und core.sub_onboarding_progress (nach einem geschlossenen Bereich, DB-Latch: genau einmal je Übergang) -> nur deterministische Eintrittspunkte, kein Knopf-Spam. Abschnitts-Tap -> Orchestrator-Switch auf das <package>-Glied: core -> agent.guide, Paket -> sein Onboarding-Agent. per_user-Pakete (career) zeigen den Status der TAPPENDEN Person (DEFINER-fn löst sie aus chat_id auf, nie LLM). Knopf-STRUKTUR build-time (n8n-Inline-Keyboard = statische fixedCollection -> ein Send je Ansicht); Knopf-TEXT Ausdruck auf $json.btn/abtn/next_text/back_text -> nicht aktive Pakete (fn active_packages) tragen im Text den Zusatz noch nicht dabei, eine Fußzeile verweist auf die Doku-Seite zum Dazunehmen (ausblenden geht nicht, Issue #19955). MITGLIEDER: viewer_role != owner -> nur persönliche Bereiche (per_user je Sektion aus der fn) zählen als offen (Weiter/Als Nächstes/Zähler), bei Haushalts-Bereichen nennt der Text, wer einrichtet; ihre Taps laufen über core.fn_handle_onboarding_cb (Registry, member_permeable) und geben dort einen Toast. PLAN-SCHRITT (2026-10-28): je Berater-Domäne mit advisors.<domain>.plan_step ($AdvisorPlanStepList) ein empfohlener Schritt hinter den Abschnitten ihres Pakets, KEIN Abschnitt (zählt nicht im Fortschritt und nicht im alles-eingerichtet-Latch). Zustand, Rechte und Daten-Reife aus der Read-Spalte plans (core.fn_advisor_plan_status, eigenes DEFINER-Fenster unter core_ro): verfügbar, sobald kein sperrender Abschnitt (sections.json gates_advisor, fehlt = sperrt) des Pakets offen ist; Bereichsansicht = Zeile U+1F4CB + Knopf (pbtn/pcb), Übersicht = Info-Zeile unter dem Bereich. Weiter zeigt auf den Plan, wenn die Fertig-Karte genau dieses Pakets kommt (done_area) oder core.fn_get_next_step einen Plan nennt (eine Regel mit dem Gruß-Knopf, nie complete oder enter); der Text sagt dann freiwillig-aber-hilfreich (<pkg>.plan_step.intro). Reif -> callback plan:<domain> (Orchestrator Plan route? -> advisor_agent); Zeile und Knopf zeigen den Stand (Entwurf: Teil k von m; enter = veröffentlicht, aber noch n Einträge offen, Einzahl *_enter_one); Mindestdaten fehlen (readiness_fn) -> Hinweis <pkg>.plan_step.not_ready mit den fehlenden Punkten (<pkg>.plan_ready.<key>) und Knopf Zuerst: <Abschnitt> = onboarding:<pkg>:<abschnitt> (Erfass-Agent). Nicht pflegbar (Mitglied am Haushalts-Plan) -> Zeile nennt, wer pflegt; Knopf-Tipp = Toast. NÄCHSTER SCHRITT: der Weiter-Knopf der Übersicht (ohne Fertig-Karte eines Pakets) kommt aus core.fn_get_next_step (dieselbe Regel und Reihenfolge wie der Gruß-Knopf im Orchestrator, Get-NextStepOrder; callback mit Suffix :next = Tipp-Prüfung core.fn_check_next_step_tap), die Fertig-Karte nennt die Beispielfrage (core.fn_get_next_step_example); Abschnitte mit for_roles zählen für Mitglieder nur bei passender Rolle.' 380 1040
 
     $nodes = @($start, $read, $build, $switch) + $sendNodes + @($sticky)
     $conns = [ordered]@{

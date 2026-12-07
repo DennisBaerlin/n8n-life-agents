@@ -54,7 +54,7 @@ Wiederkehrende Zahlungen (Gehalt, Miete, Abos, Rente) verwalten; aus einem Konto
 Kontoauszüge/Policen/Renteninformation als Foto oder Bulk-Daten importieren.
 
 ## Beratung & Planung
-Dein Assistent gibt dir Orientierung zu deinen Finanzen, beantwortet Fragen wie „lohnt sich das?“ oder „soll ich?“, sucht dafür aktuelle Quellen im Web und pflegt mit dir deinen Finanzplan (erstes Gespräch, danach ein Rückblick alle drei Monate). Dein Assistent ersetzt keine Finanz- oder Anlageberatung durch Fachleute.
+Dein Assistent gibt dir Orientierung zu deinen Finanzen, beantwortet Fragen wie „lohnt sich das?“ oder „soll ich?“, sucht dafür aktuelle Quellen im Web und pflegt den Finanzplan eures Haushalts (erstes Gespräch, danach ein Rückblick alle drei Monate). Dein Assistent ersetzt keine Finanz- oder Anlageberatung durch Fachleute.
 
 ## Fragen & Auswertungen
 Frag direkt nach Zahlen: Kontostand, Vermögensübersicht, monatlicher Cashflow, Restschuld („wie hoch ist mein Kontostand beim Lindenbank Giro?“).
@@ -91,4 +91,4 @@ Trigger zu beliebigen Themen: Schwellen, Drawdown, Termine, regelmäßige Checks
 - "Welche Überwachungs-Trigger sind gerade aktiv?"
 
 ## Befehle & Backup
-Diese Übersicht jederzeit mit /help (oder /hilfe). Den Haushalt einrichten oder den Stand sehen: /onboarding. Die Sprache der festen Texte ändern: /language (oder /sprache). Den Charakter des Bots wählen (z. B. Butler): /persona. Was der Bot von sich aus schickt, siehst und schaltest du mit /reminders (oder /erinnerungen). Wer den Haushalt eingerichtet hat, sieht mit /costs (oder /kosten), was die KI in den letzten 7 und 30 Tagen gekostet hat. Deine Daten werden automatisch verschlüsselt gesichert. Wie du sie zurückholst, steht hier: {docs_url}/sicherung.html
+Diese Übersicht jederzeit mit /help (oder /hilfe). Den Haushalt einrichten oder den Stand sehen: /onboarding. Die Sprache der festen Texte ändern: /language (oder /sprache). Den Charakter deines Assistenten wählen (z. B. Butler): /persona. Was dein Assistent von sich aus schickt, siehst und schaltest du mit /reminders (oder /erinnerungen). Wer den Haushalt eingerichtet hat, sieht mit /costs (oder /kosten), was die KI in den letzten 7 und 30 Tagen gekostet hat. Deine Daten werden automatisch verschlüsselt gesichert. Zurückholen kann sie, wer den Haushalt eingerichtet hat; so geht es: {docs_url}/sicherung.html

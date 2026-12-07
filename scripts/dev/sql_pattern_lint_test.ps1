@@ -61,5 +61,16 @@ Test-Body 'W6c' 'fn_chat_id_numeric davor ist gruen' "IF core.fn_chat_id_numeric
 Test-Body 'W6c' 'jsonb_typeof davor ist gruen' "IF jsonb_typeof(p->'a') <> 'number' THEN RETURN NULL; END IF;`nv_a := (p->>'a')::numeric;" $false
 Test-Body 'W6c' 'Wert aus eigener Rechnung ist gruen' "v_a := (v_gap->>'count')::int;`nv_b := (fn_parse(p->>'x'))::int;" $false
 
+# --- W6d: eigene Geld-Rundung und locale-abhaengige Zahlformate ------------------------------------------------------------
+$finPath = 'packages\finance\db\migrations\R__fn_x.sql'
+Test-Case 'W6d' 'round(x, 2) in finance ist rot' @{ $finPath = (New-Fn 'v_a := round(v_x * v_y, 2);') } $true '[W6d] packages/finance'
+Test-Case 'W6d' 'fn_round_money ist gruen' @{ $finPath = (New-Fn 'v_a := finance.fn_round_money(v_x, v_cur);') } $false
+Test-Case 'W6d' 'Prozent mit Faktor 100 ist gruen' @{ $finPath = (New-Fn 'v_a := round(100 * v_gain / v_book, 2);') } $false
+Test-Case 'W6d' 'Andere Stellenzahl ist gruen' @{ $finPath = (New-Fn 'v_a := round(v_x, 1);') } $false
+Test-Body 'W6d' 'round(x, 2) ausserhalb finance ist gruen (dort gibt es die fn nicht)' 'v_a := round(v_x, 2);' $false
+Test-Body 'W6d' 'to_char mit Locale-Zeichen D ist rot' "v_t := to_char(v_x, 'FM990D00');" $true
+Test-Body 'W6d' 'to_char mit Gruppen-Zeichen G ist rot' "v_t := to_char(round(v_x, 0), 'FM999G999');" $true
+Test-Body 'W6d' 'to_char mit Punkt und Datumsformat ist gruen' "v_t := to_char(v_x, 'FM990.00') || to_char(v_d, 'DD.MM.YYYY Day');" $false
+
 if ($fails -eq 0) { Write-Host 'sql_pattern_lint_test: alle Faelle bestanden' }
 exit ([Math]::Min($fails, 255))

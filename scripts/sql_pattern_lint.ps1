@@ -203,9 +203,34 @@ if (Test-Rule 'W6c') {
                     $before = $file.code.Substring($fn.start, $c.pos - $fn.start)
                     $guarded = $before -match "(?i)$x(\s*,\s*'[^']*'\s*\))?\s*!?~" -or $before -match "(?i)\b(pg_input_is_valid|fn_chat_id_numeric|fn_chat_id_ok)\s*\(\s*$x\s*[,)]"
                     if ($e.Groups[2].Success -and $before -match "(?i)\bjsonb_typeof\s*\(\s*$name\s*->\s*'$([regex]::Escape($e.Groups[3].Value))'") { $guarded = $true }
-                    if (-not $guarded) { Add-Finding 'W6c' $file $c.pos "roher Zahl-Cast auf Eingabe '$($e.Value)' -> finance.fn_parse_numeric_or_null/fn_parse_small_int oder vorher pg_input_is_valid pruefen" }
+                    if (-not $guarded) { Add-Finding 'W6c' $file $c.pos "roher Zahl-Cast auf Eingabe '$($e.Value)' -> vorher pg_input_is_valid pruefen und mit {ok:false} ablehnen (finance: fn_parse_numeric_or_null, fn_parse_small_int)" }
                     break
                 }
+            }
+        }
+    }
+}
+
+# --- W6d: Geld rundet finance.fn_round_money (Nachkommastellen je Waehrung); Zahltexte haengen nicht an lc_numeric -----
+if (Test-Rule 'W6d') {
+    foreach ($file in $sqlFiles) {
+        if ($file.package -eq 'finance') {
+            foreach ($m in [regex]::Matches($file.mask, '(?i)(?<![\w.])round\s*\(')) {
+                $open = $m.Index + $m.Length - 1
+                $parts = Split-Top $file.mask ($open + 1) (Find-Close $file.mask $open)
+                if ($parts.Count -ne 2 -or $file.mask.Substring($parts[1].start, $parts[1].end - $parts[1].start).Trim() -ne '2') { continue }
+                # Faktor 100 = Prozent, kein Betrag.
+                if ($file.mask.Substring($parts[0].start, $parts[0].end - $parts[0].start) -match '(?<![\w.])100(\.0+)?\s*\*|\*\s*100(\.0+)?(?![\w.])') { continue }
+                Add-Finding 'W6d' $file $m.Index 'round(..., 2) rundet an der Waehrung vorbei -> finance.fn_round_money(betrag, waehrung)'
+            }
+        }
+        foreach ($m in [regex]::Matches($file.mask, '(?i)\bto_char\s*\(')) {
+            $open = $m.Index + $m.Length - 1
+            $parts = Split-Top $file.mask ($open + 1) (Find-Close $file.mask $open)
+            if ($parts.Count -ne 2) { continue }
+            $format = $file.code.Substring($parts[1].start, $parts[1].end - $parts[1].start)
+            if ($format -match "'[^']*[09][^']*'" -and $format -match "(?i)'[^']*[DG][^']*'") {
+                Add-Finding 'W6d' $file $m.Index "to_char-Zahlformat mit D/G haengt an lc_numeric -> '.' bzw. ',' schreiben oder core.fn_ui_num"
             }
         }
     }

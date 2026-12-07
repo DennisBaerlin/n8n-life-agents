@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-# provisioning/kern/test.ps1: Tests des Durchstichs "Laufzeit ohne n8n" in einem Wegwerf-Container (node:24-alpine).
+# provisioning/kern/test.ps1: Tests des Dienstes provisioning/kern (Laufzeit ohne n8n) in einem Wegwerf-Container (node:24-alpine).
 # Der Container teilt das Netz der Test-Datenbank ($env:DBTEST_CONTAINER, aufgebaut von scripts/bootstrap_test_db.ps1):
 # PostgreSQL liegt darin auf 127.0.0.1:5432, die Attrappen für Claude und Telegram startet der Test selbst.
 # Das Repo ist nur lesbar eingehängt; provisioning/kern wird in den Container kopiert, dort holt npm den PostgreSQL-Treiber.

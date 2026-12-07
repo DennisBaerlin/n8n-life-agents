@@ -1,7 +1,7 @@
 {
-  "name": "lifeagents-kern-durchstich",
+  "name": "lifeagents-kern",
   "private": true,
-  "description": "Durchstich einer Laufzeit ohne n8n (Prototyp, nicht ausgeliefert); einziges Fremd-Paket ist der PostgreSQL-Treiber",
+  "description": "Laufzeit ohne n8n fuer Paket-Agenten; einziges Fremd-Paket ist der PostgreSQL-Treiber",
   "license": "UNLICENSED",
   "type": "module",
   "engines": { "node": ">=24" },

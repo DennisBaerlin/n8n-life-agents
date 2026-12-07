@@ -9,10 +9,12 @@ export class LlmError extends Error {
 
 export function makeLlm({ baseUrl, apiKey, fetchImpl = fetch }) {
   return {
-    async messages(body) {
+    // workflow = Kennung für die Kostenmessung des Vorschalt-Dienstes (Kopfzeile x-lifeagents-workflow, geht nie an Anthropic).
+    async messages(body, workflow) {
       const res = await fetchImpl(baseUrl + '/v1/messages', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+        headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01',
+          ...(workflow ? { 'x-lifeagents-workflow': workflow } : {}) },
         body: JSON.stringify(body),
       });
       // Nur der Status: Fehlertexte können Eingabe-Stücke zitieren und gehören in kein Protokoll.
@@ -38,23 +40,25 @@ export function checkInput(schema, input) {
 }
 
 // Eine Schleife bis zur Textantwort. tools: [{name, description, input_schema, run(input, ctx)}].
+// history = frühere Runden als [{role, content}] (Gedächtnis); effort schaltet adaptives Denken mit dieser Tiefe ein.
 // Rückgabe {text, steps}; steps = das Lauf-Protokoll dieser Schleife (Werkzeug, Eingabe, Ergebnis).
 // Ein Werkzeug-Fehler geht als is_error ans Modell; nur ein Anbieter-Fehler bricht die Schleife ab.
-export async function runLoop({ llm, model, system, tools, userText, ctx, maxIterations = 6, maxTokens = 2048 }) {
+export async function runLoop({ llm, model, system, tools, userText, ctx, history = [], effort, workflow, maxIterations = 6, maxTokens = 2048 }) {
   const toolDefs = tools.map((t, i) => ({
     name: t.name, description: t.description, input_schema: t.input_schema, strict: true,
     ...(i === tools.length - 1 ? { cache_control: { type: 'ephemeral', ttl: '1h' } } : {}),
   }));
-  const messages = [{ role: 'user', content: userText }];
+  const messages = [...history, { role: 'user', content: userText }];
   const steps = [];
   for (let i = 0; i < maxIterations; i++) {
     const reply = await llm.messages({
       model, max_tokens: maxTokens,
+      ...(effort ? { thinking: { type: 'adaptive' }, output_config: { effort } } : {}),
       system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral', ttl: '1h' } }],
       tools: toolDefs,
       tool_choice: { type: 'auto', disable_parallel_tool_use: true },
       messages,
-    });
+    }, workflow);
     const blocks = Array.isArray(reply.content) ? reply.content : [];
     const uses = blocks.filter((b) => b.type === 'tool_use');
     if (reply.stop_reason !== 'tool_use' || uses.length === 0) {

@@ -1,19 +1,22 @@
-# provisioning/kern – Durchstich „Laufzeit ohne n8n“
+# provisioning/kern – Laufzeit ohne n8n (Etappe C0: Paket career)
 
-Prototyp, nicht ausgeliefert und nicht im Verbund. Er belegt an genau einem Pfad, dass Nachricht → Router → Spezialist → Werkzeug → Bestätigungs-Karte → `fn_*` → Antwort ohne n8n läuft, gegen dieselbe Test-Datenbank und dieselben Attrappen wie die n8n-Suiten.
+Eigener Dienst (Node 24, einziges Fremd-Paket ist der PostgreSQL-Treiber), der den Agenten eines Pakets ohne n8n ausführt. Der n8n-Verteiler `agent.sub_dispatch_agent` gibt einen Lauf an den Kern, wenn der Schalter `runtime.<paket>` in `core.config` auf `kern` steht; der Rückweg ist der Schalter auf `n8n`. Router, Telegram-Eingang, Zeitpläne und alle anderen Pakete bleiben in n8n.
 
-## Pfad
+## Aufbau
 
-`handleUpdate(update)` in `src/kern.mjs`:
+- `src/gen/` ist erzeugt (`scripts/dev/build_kern.ps1`, Quelle sind die gebauten n8n-Abläufe): Karten-Renderer des Bestätigungs-Gates und je Agent Einstellungen, Lese-Abfragen, Prompt-Zusammenbau, Werkzeug-Beschreibungen, Karten-Stufe und Karten-Inhalt. n8n und Kern arbeiten so aus derselben Quelle. Nach `build.ps1` neu erzeugen und mit-committen; `test/gen.test.mjs` und `build_kern.ps1 -Verify` melden Abweichungen.
+- `src/n8n_shim.mjs` führt die erzeugten Ausdrücke aus (Knoten-Zugriff `$`, `$fromAI`, `$json`, `$now`).
+- `src/agent.mjs` ist ein Lauf: Gate-Kette (Aufruf-Tiefe, Paket aktiv, Haushalts-Onboarding), Modell aus `core.config`, Prompt aus `agent.core_contexts`, Gedächtnis in derselben Tabelle wie der n8n-Agent, Werkzeug-Schleife (`src/llm.mjs`).
+- `src/hitl.mjs` ist das Bestätigungs-Gate mit allen Stufen der `approval_matrix`. Zustand und Entscheidung liegen in `agent.hitl_cards`; der Kern schreibt nur nach `agent.fn_close_hitl_card` mit Ausgang `approved`.
+- `src/tools/` hält je Werkzeug-Ablauf nur die Reihenfolge der Schritte (`index.mjs` ordnet sie dem Namen des n8n-Ablaufs zu); Lese-Werkzeuge (Postgres) laufen ganz aus der erzeugten Definition.
+- `src/server.mjs`: `POST /agent/run` (Eingang aus n8n), `POST /hitl/wake` (Weck-Adresse einer Karte), `GET /health`.
+- `src/db.mjs`: je Datenbank-Rolle eine eigene Anmeldung (`<pkg>_ro`, `context_ro`), weil die Datenbank die Frei-SQL-Sitzung am Anmelde-Namen erkennt.
 
-1. Nachricht im Privatchat → `agent.fn_resolve_sender` (unbekannt: kein Modell-Aufruf, keine Antwort).
-2. Router-Schleife: ein Werkzeug `Call_agent_<name>_` je Agent; der Spezialist bekommt die Nutzer-Nachricht wörtlich.
-3. Spezialist `career_advisor` mit `tool_record_job_match` (`src/tools/career/record_job_match.mjs`).
-4. `src/write_tool.mjs`: Karte öffnen und senden (`src/hitl.mjs`), auf den Tipp warten, `career.fn_record_job_match` aufrufen.
-5. Knopf-Tipp `hitl:<token>:<wahl>` → `agent.fn_tap_hitl_card` entscheidet, der Kern weckt nur die wartende Schleife.
-6. Antwort des Spezialisten geht wörtlich an den Nutzer.
+## Bei uns anders als der n8n-Agent
 
-Die Datenbank bleibt das Gesetz: Token, Empfänger, Ablauf, erster Tipp und die Wahl liegen in `agent.hitl_cards`; der Kern schreibt nur nach `agent.fn_close_hitl_card` mit Ausgang `approved`.
+- Karte nur als Text-Fassung; das Bild malt weiter nur das n8n-Gate.
+- Das Gedächtnis hält Frage und Antwort als Text, keine Werkzeug-Runden.
+- Eine wartende Karte lebt im Arbeitsspeicher des Kerns. Startet der Kern während des Wartens neu, läuft die Karte ab und nichts wird geschrieben.
 
 ## Test
 
@@ -21,8 +24,4 @@ Die Datenbank bleibt das Gesetz: Token, Empfänger, Ablauf, erster Tipp und die 
 $env:DBTEST_CONTAINER='<name>'; $env:DBTEST_PG_PORT='<port>'; .\scripts\bootstrap_test_db.ps1; .\provisioning\kern\test.ps1
 ```
 
-`test.ps1` startet einen Wegwerf-Container `node:24-alpine` im Netz der Test-Datenbank. Der Test startet `tests/mock_llm/server.js` und `tests/mock_telegram/server.js` unverändert und räumt seine Zeilen am Ende wieder ab.
-
-## Nicht enthalten
-
-Telegram abholen, Gesprächs-Gedächtnis, Eingangs-Bündelung, Befehle, Koppeln, andere Knopf-Präfixe, Bild-Karte, Vier-Augen-Stufen, Wiederhol- und Karte-offen-Sperre, Zeitpläne, Lauf-Protokoll als Tabelle, Modell aus `core.config`, Instruktionen aus `agent.core_contexts`, Paket-Rollen (`<pkg>_rw`). Der Prototyp verbindet sich als Test-Superuser.
+`test.ps1` startet einen Wegwerf-Container `node:24-alpine` im Netz der Test-Datenbank. Die Tests starten `tests/mock_llm/server.js` und `tests/mock_telegram/server.js` unverändert und räumen ihre Zeilen am Ende wieder ab.

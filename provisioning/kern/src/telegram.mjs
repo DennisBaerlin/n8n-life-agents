@@ -1,5 +1,5 @@
 // telegram.mjs: Bot-API über HTTP (dieselbe Form wie das Telegram-Relay im Vorschalt-Dienst, ohne Bibliothek).
-// Durchstich: nur die vier Methoden dieses Pfads. Abholen der Updates (getUpdates) gehört zur Etappe C4.
+// Nur Senden: Updates holt weiter n8n ab (Telegram-Eingang wandert erst mit der letzten Etappe).
 
 export function makeTelegram({ baseUrl, token, fetchImpl = fetch, timeoutMs = 10000 }) {
   async function call(method, body) {

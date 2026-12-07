@@ -254,6 +254,15 @@ try {
     Complete-Review "Keine Meldung.`nGeprüft: 0 Bilder, 1 Texte`n"
     $r = Invoke-Stamp
     Assert-True 'Schluessel mit Bindestrich, Unterstrich und Emoji: Vorschau und Stempel haben denselben Fingerabdruck' ($r.code -eq 0) "(Exit $($r.code): $($r.out))"
+
+    Write-Host 'git nicht lesbar: Fehler statt "nichts offen":'
+    . (Join-Path $repo 'scripts\lib\ui_text_review.ps1')
+    $threw = $false; try { $null = @(Get-UiTextCommits $sandbox @('gibt-es-nicht..HEAD')) } catch { $threw = $true }
+    Assert-True 'Commit-Liste nicht lesbar: wirft' $threw ''
+    $threw = $false; try { $null = Get-UiTextChanges $sandbox ('0' * 40) 'HEAD' } catch { $threw = $true }
+    Assert-True 'Text-Aenderungen nicht lesbar: wirft' $threw ''
+    $threw = $false; try { $null = @(Get-UiTextUncovered $sandbox $sandbox @('gibt-es-nicht..HEAD') 'HEAD') } catch { $threw = $true }
+    Assert-True 'Deckung nicht pruefbar: wirft, meldet nicht "frei"' $threw ''
 } finally {
     if ($Keep) { Write-Host "Sandbox: $sandbox" } else { Remove-Item $sandbox, $bare -Recurse -Force -ErrorAction SilentlyContinue }
 }

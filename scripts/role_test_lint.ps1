@@ -310,4 +310,4 @@ if ($fails -eq 0) {
 } else {
     Write-Host "role_test_lint: $fails Fehler" -ForegroundColor Red
 }
-exit $fails
+exit ([Math]::Min($fails, 255))

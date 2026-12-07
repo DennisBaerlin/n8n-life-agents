@@ -9,7 +9,7 @@
 #                 je einen abgeschlossenen Lauf von ci, free-gates und genericity mit success (Handstart mit Auswahl zaehlt nicht),
 #                 sonst Owner-Vermerk merge-ungeprueft fuer genau diesen Commit. GitHub nicht erreichbar -> gesperrt. Schon in
 #                 HEAD enthaltene Staende und Ziele ausser integ/* (main: main_push_guard) bleiben frei.
-#   R6 Gates:     --no-verify (commit/push/merge/pull/am/rebase), git commit -n, -c core.hooksPath=..., SKIP=<hook> vor commit/push/merge/pull
+#   R6 Gates:     --no-verify samt Abkuerzungen (commit/push/merge/pull/am/rebase), git commit -n, core.hooksPath umstellen (-c, config, Umgebung), SKIP=<hook> vor commit/push/merge/pull
 #                 -> immer gesperrt.
 #   R12a Push:    Unter-Session (CLAUDE_CODE_HOST_SESSION_ID ungleich Zeile 1 von .claude/lead_session.txt) pusht nie
 #                 (git push, push_branch.ps1). Ohne Leitungs-Datei oder Kennung offen: dann laeuft kein Sprint mit Unter-Sessions.
@@ -115,15 +115,24 @@ function Test-NoVerifyRule([string]$Command) {
     if (@($calls | Where-Object { $_.Sub -in @('commit', 'push', 'merge', 'pull') }).Count -and $Command -match '(^|[\s;&|(])((PREK_)?SKIP=|\$env:(PREK_)?SKIP\s*=)') {
         return 'GATE-SPERRE: SKIP=<hook> laesst Commit-, Merge- und Push-Pruefungen aus. Ein rotes Gate wird gefixt, nicht umgangen (Owner-Charta: Grenzen nie aufweichen).'
     }
+    $hooksOff = 'GATE-SPERRE: core.hooksPath umzustellen schaltet die Commit-/Push-Pruefungen ab. Ein rotes Gate wird gefixt, nicht umgangen (Owner-Charta: Grenzen nie aufweichen).'
+    # Dieselbe Einstellung ueber die Umgebung (GIT_CONFIG_KEY_<n>, GIT_CONFIG_PARAMETERS) oder --config-env; git vergleicht den Namen ohne Gross/Klein.
+    if ($calls.Count -and $Command -match '(?i)(GIT_CONFIG_(KEY_\d+|PARAMETERS)\b[^;|\n]*|--config-env=)core\.hookspath') { return $hooksOff }
     foreach ($g in $calls) {
-        if (@($g.Config | Where-Object { $_ -match '^core\.hooksPath=' }).Count) {
-            return 'GATE-SPERRE: git -c core.hooksPath=... schaltet die Commit-/Push-Pruefungen ab. Ein rotes Gate wird gefixt, nicht umgangen (Owner-Charta: Grenzen nie aufweichen).'
+        if (@($g.Config | Where-Object { $_ -match '^core\.hooksPath=' }).Count) { return $hooksOff }
+        # Dauerhaft setzen: git config [--local|-f <datei>|...] core.hooksPath <wert>, also der Name mit einem Wert-Wort dahinter.
+        # Lesen (--get, nur der Name) und --unset bleiben frei.
+        if ($g.Sub -eq 'config' -and $g.Args -notcontains '--get' -and $g.Args -notcontains '--unset') {
+            $plain = @($g.Args | Where-Object { -not $_.StartsWith('-') -and $_ -ne 'set' })
+            $at = [Array]::FindIndex([string[]]$plain, [Predicate[string]] { param($x) $x -match '^core\.hooksPath$' })
+            if ($at -ge 0 -and $at -lt $plain.Count - 1) { return $hooksOff }
         }
         if ($g.Sub -notin @('commit', 'push', 'merge', 'pull', 'am', 'rebase', 'cherry-pick', 'revert')) { continue }
         $skip = $false; $valueNext = $false
         foreach ($a in $g.Args) {
             if ($valueNext) { $valueNext = $false; continue }
-            if ($a -eq '--no-verify') { $skip = $true }
+            # git nimmt jede eindeutige Abkuerzung einer langen Option an (--no-veri); --no-verbose ist kein Anfang davon.
+            if ($a.Length -ge 6 -and $a.StartsWith('--no-v') -and '--no-verify'.StartsWith($a)) { $skip = $true }
             # Bei commit ist -n = --no-verify, auch in Buendeln (-an); der Wert nach -m/-F/-C/-c/-t ist Text, kein Schalter.
             if ($g.Sub -eq 'commit' -and $a -cin @('-m', '-F', '-C', '-c', '-t', '--author', '--date', '--file', '--message')) { $valueNext = $true; continue }
             if ($g.Sub -eq 'commit' -and $a -cmatch '^-[a-zA-Z]*n[a-zA-Z]*$') { $skip = $true }
@@ -312,7 +321,9 @@ function Test-MergeAbnahmeRule([string]$Command, [scriptblock]$CurrentBranch, [s
     if ($items -is [string]) { return $items }
     foreach ($it in $items) {
         if ($it.Target -notmatch $script:ProtectedMergeTarget) { continue }
-        $ui = @(& $it.Files | Where-Object { $_ -and (Test-UiSurfacePath $_) })
+        try { $files = @(& $it.Files) }
+        catch { return "ABNAHME-SPERRE: Dateien von $($it.Rev) fuer $($it.Target) nicht lesbar ($($_.Exception.Message)); ohne Dateiliste keine Pruefung. Erst git fetch, dann erneut." }
+        $ui = @($files | Where-Object { $_ -and (Test-UiSurfacePath $_) })
         if (-not $ui.Count) { continue }
         $hash = if ($it.Tip -match '^[0-9a-f]{40}$') { $it.Tip } else { & $ResolveCommit $it.Tip $it.Dir }
         if ($hash -and (& $HasVermerk 'abnahme' $hash)) { continue }
@@ -398,10 +409,16 @@ function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionI
     $resolve = { param($rev, $dir) $h = & $git @('rev-parse', '--verify', '--quiet', "$rev^{commit}") $dir; if ($h) { ([string]$h).Trim() } }.GetNewClosure()
     $isTag = { param($name) [bool](& $git @('rev-parse', '--verify', '--quiet', "refs/tags/$name")) }.GetNewClosure()
     $branch = { param($dir) $b = & $git @('rev-parse', '--abbrev-ref', 'HEAD') $dir; if ($b) { ([string]$b).Trim() } }.GetNewClosure()
-    $changed = { param($base, $rev, $dir) @(& $git @('diff', '--name-only', "$base...$rev") $dir) }.GetNewClosure()
+    # Dateilisten werfen bei git-Fehler: $git gibt dann wie bei "keine Datei" $null zurueck, und eine leere Liste hiesse "frei".
+    $diffNames = {
+        param([string[]]$Range, [string]$Dir)
+        $d = if ($Dir -and (Test-Path -LiteralPath $Dir -PathType Container)) { $Dir } else { $RepoDir }
+        $o = @(& git -C $d diff --name-only @Range 2>$null); if ($LASTEXITCODE -ne 0) { throw "git diff $($Range -join ' '): Exit $LASTEXITCODE" }; $o
+    }.GetNewClosure()
+    $changed = { param($base, $rev, $dir) & $diffNames @("$base...$rev") $dir }.GetNewClosure()
     $commitFiles = {
         param($rev, $dir)
-        if ($rev -match '\.\.') { @(& $git @('diff', '--name-only', $rev) $dir) } else { @(& $git @('diff', '--name-only', "$rev^", $rev) $dir) }
+        if ($rev -match '\.\.') { & $diffNames @($rev) $dir } else { & $diffNames @("$rev^", $rev) $dir }
     }.GetNewClosure()
     $prInfo = {
         param($sel)

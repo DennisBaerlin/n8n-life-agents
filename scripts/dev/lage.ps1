@@ -4,7 +4,8 @@
 # `## Sperren` und `## Merge-Reihenfolge`. Mit -Lead dazu Lagebild der Unter-Sessions (session_watch), git status des
 # Haupt-Checkouts, CI-Ampel (check_ci_status -Hook, still bei Gruen), offene Zeilen des Befund-Eingangs und freien
 # Speicher (Warnung unter -MinFreeGb: dann kein neues lokales Substrat, keine weitere bauende Session, /leitung Abschnitt 2)
-# und der letzte Lauf der geplanten Aufgabe prozess-check (Warnung ab 8 Tagen oder ohne Abschluss; scripts/lib/routine_run.ps1) und die Wach-Sperre\n# (Warnung, wenn ihre Fehlerdatei .local/wait_guard_errors.log in den letzten 24 Stunden beschrieben wurde: der Hook ist ausgefallen, sonst sieht es niemand).
+# und der letzte Lauf der geplanten Aufgabe prozess-check (Warnung ab 8 Tagen oder ohne Abschluss; scripts/lib/routine_run.ps1) und die Wach-Sperre
+# (Warnung, wenn ihre Fehlerdatei .local/wait_guard_errors.log in den letzten 24 Stunden beschrieben wurde: der Hook ist ausgefallen, sonst sieht es niemand).
 # Vertrag: Exit-Code immer 0 -- ein Fehler-Exit bricht das Laden des ganzen Skills ab (Claude-Code-Doku "skills",
 # Abschnitt "Inject dynamic context"); jeder Teil faengt seine Fehler selbst und meldet sie als Zeile.
 #

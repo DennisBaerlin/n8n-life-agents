@@ -6,8 +6,8 @@ Tippst du in der Update-Karte im Chat auf **Jetzt aktualisieren**, zeigt eine Na
 
 Zwei Dinge gelten immer:
 
-- **Vor jedem Update, das die Version wechselt, wird gesichert.** Die ganze Datenbank liegt verschlüsselt unter `/var/backups/lifeagents/`, die letzten zwei Sicherungen bleiben liegen.
-- **Das vollständige Protokoll** eines Updates aus dem Chat steht unter `/var/log/lifeagents/update-<zeit>.log`. Den genauen Pfad nennt die Nachricht.
+- **Vor jedem Update, das die Version wechselt, wird gesichert.** Die ganze Datenbank wird verschlüsselt auf dem Rechner abgelegt, auf dem dein Assistent läuft; die letzten zwei Sicherungen bleiben liegen. Suchen musst du sie nie: `lifeagents rollback` holt sich die passende selbst.
+- **Das vollständige Protokoll** eines Updates aus dem Chat steht in einer Datei. Wo sie liegt (der „Pfad“), nennt die Nachricht. Zum Ansehen öffnest du auf dem Rechner, auf dem dein Assistent läuft, ein Fenster für Befehle (Mac: „Terminal“, Windows: „PowerShell“, Server: sein Terminal) und gibst dort `docker exec lifeagents-master cat <Pfad>` ein. Statt `<Pfad>` setzt du den Pfad aus der Nachricht ein.
 
 Alle Befehle auf dieser Seite führst du auf dem Server als root aus (meist mit `sudo` davor).
 
@@ -24,7 +24,7 @@ Das Update ist abgebrochen, **bevor** es etwas am System geändert hat. Dein Sys
 | Das wäre eine ältere Version als die installierte | Ein Update spielt nie von selbst eine ältere Version ein. Brauchst du die ältere bewusst, geht das nur im Terminal mit `lifeagents update --version <Version> --allow-downgrade`. |
 | Ein anderes Update läuft schon | Warten, bis es fertig ist, dann **Erneut versuchen**. |
 | Die Datenbank war nicht erreichbar | `lifeagents doctor` zeigt, was mit der Datenbank los ist. |
-| Die Sicherung ist fehlgeschlagen | Meist fehlt Speicherplatz unter `/var/backups/lifeagents/`. Ohne Sicherung wird bewusst nicht aktualisiert. |
+| Die Sicherung ist fehlgeschlagen | Meist fehlt Speicherplatz. Platz schaffen (wie bei „Nicht genug Speicherplatz“), dann **Erneut versuchen**. Ohne Sicherung wird bewusst nicht aktualisiert. |
 
 Nach zwei vergeblichen Wiederholungen bietet der Bot keinen Knopf mehr an. Versuche es dann später im Terminal mit `lifeagents update`.
 

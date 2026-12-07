@@ -71,6 +71,20 @@ Passes 'Nachricht mit -n als Wert' (Test-NoVerifyRule 'git commit -m -nightly')
 Passes 'Nachricht in Anfuehrungszeichen' (Test-NoVerifyRule 'git commit -m "kein --no-verify mehr"')
 Passes 'push -n ist Probelauf' (Test-NoVerifyRule 'git push -n origin feat/x')
 Passes 'Text ohne git' (Test-NoVerifyRule 'Write-Host "--no-verify ist gesperrt"')
+Blocks 'commit mit abgekuerztem Schalter' (Test-NoVerifyRule 'git commit --no-verif -m x') 'GATE-SPERRE'
+Blocks 'push mit kuerzester Abkuerzung' (Test-NoVerifyRule 'git push --no-veri origin feat/x') 'GATE-SPERRE'
+Blocks 'hooksPath klein geschrieben' (Test-NoVerifyRule 'git -c core.hookspath=/dev/null commit -m x') 'GATE-SPERRE'
+Blocks 'hooksPath ueber --config-env' (Test-NoVerifyRule 'git --config-env=core.hooksPath=NOHOOKS commit -m x') 'GATE-SPERRE'
+Blocks 'hooksPath ueber GIT_CONFIG_KEY' (Test-NoVerifyRule 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x') 'GATE-SPERRE'
+Blocks 'hooksPath ueber $env:GIT_CONFIG_PARAMETERS' (Test-NoVerifyRule '$env:GIT_CONFIG_PARAMETERS = "''core.hooksPath=x''"; git commit -m x') 'GATE-SPERRE'
+Blocks 'hooksPath dauerhaft setzen' (Test-NoVerifyRule 'git config core.hooksPath /dev/null') 'GATE-SPERRE'   # git-env: ok (Befehlstext fuer die Regel, kein Aufruf)
+Blocks 'hooksPath dauerhaft setzen, --local' (Test-NoVerifyRule 'git config --local core.hookspath x') 'GATE-SPERRE'   # git-env: ok (Befehlstext)
+Blocks 'hooksPath dauerhaft setzen, -f datei' (Test-NoVerifyRule 'git config -f .git/config core.hooksPath /dev/null') 'GATE-SPERRE'   # git-env: ok (Befehlstext)
+Passes 'hooksPath lesen, -f datei' (Test-NoVerifyRule 'git config -f .git/config core.hooksPath')   # git-env: ok (Befehlstext)
+Passes 'hooksPath lesen' (Test-NoVerifyRule 'git config --get core.hooksPath')   # git-env: ok (Befehlstext)
+Passes 'hooksPath zuruecksetzen' (Test-NoVerifyRule 'git config --unset core.hooksPath')   # git-env: ok (Befehlstext)
+Passes 'commit --no-verbose ist ein anderer Schalter' (Test-NoVerifyRule 'git commit --no-verbose -F msg.txt')
+Passes 'commit --no-edit' (Test-NoVerifyRule 'git commit --amend --no-edit')
 
 Write-Host '(3) Unter-Sessions pushen nie'
 Blocks 'Unter-Session git push' (Test-SubSessionPushRule 'git push origin feat/x' 'local_b' 'local_a') 'PUSH-SPERRE'
@@ -155,6 +169,7 @@ Passes 'gh pr merge in Arbeits-Branch' (Test-MergeAbnahmeRule 'gh pr merge 13' $
 Blocks 'gh pr merge nicht lesbar' (Test-MergeAbnahmeRule 'gh pr merge 99' $onFeat $resolve $changed $has $cfiles $pr) 'nicht pruefbar'
 $approved["abnahme|$('2' * 40)"] = $true
 Passes 'gh pr merge mit Abnahme' (Test-MergeAbnahmeRule 'gh pr merge 12' $onFeat $resolve $changed $has $cfiles $pr)
+Blocks 'Dateiliste wirft: gesperrt statt frei' (Test-MergeAbnahmeRule 'git merge feat/ui' $onMain $resolve { throw 'git diff: Exit 128' } $has) 'nicht lesbar'
 Passes 'Merge ohne Oberflaeche' (Test-MergeAbnahmeRule 'git merge feat/db' $onInteg $resolve $changed $has)
 Passes 'Merge in Arbeits-Branch' (Test-MergeAbnahmeRule 'git merge feat/ui' $onFeat $resolve $changed $has)
 Passes 'merge --abort' (Test-MergeAbnahmeRule 'git merge --abort' $onInteg $resolve $changed $has)
@@ -277,6 +292,9 @@ try {
     Invoke-SandboxGit @('checkout', '-q', 'integ/s5')
     Blocks 'neuer Stand braucht neue Abnahme' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox) 'ABNAHME-SPERRE'
     Blocks 'echter cherry-pick ohne Abnahme' (Invoke-RuleGuards 'git cherry-pick feat/ui' $sandbox 'local_a' $sandbox) 'ABNAHME-SPERRE'
+    Invoke-SandboxGit @('checkout', '-q', 'main')
+    Blocks 'echter Merge nach main: Dateiliste nicht lesbar ist nie frei' (Invoke-RuleGuards 'git merge gibts-nicht' $sandbox 'local_a' $sandbox) 'nicht lesbar'
+    Invoke-SandboxGit @('checkout', '-q', 'integ/s5')
     & pwsh -NoProfile -File $writer -Art decke -Ref 'ohne-raute' -MainRoot $sandbox -Wortlaut 'ja' | Out-Null
     Assert 'decke ohne Datei#Eintrag abgelehnt' ($LASTEXITCODE -eq 1)
     Blocks 'echter Push main' (Invoke-RuleGuards 'git push origin main' $sandbox 'local_a' $sandbox) 'PUSH-SPERRE'

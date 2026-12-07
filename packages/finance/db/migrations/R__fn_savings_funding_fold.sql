@@ -23,8 +23,8 @@
 --   Freies Geld: Ziel-Geld auf dem Konto ist nicht frei (fn_account_funding.reserved /
 --   min_free) -> Kartenzeilen nennen den tiefsten freien Stand, die Note den freien Stand + „after X reserved for goals“.
 --   „gedeckt“ (ok) nur fuer p_report_ok-Konten oder bei p_ask (sonst stuende bei jedem Dauerauftrag eine Zeile zum
---   Absender auf der Karte). neutral (Kurs fehlt, Alltagsausgaben unbekannt) -> nichts, keine Zeile. Fehlbetrag je Monat (monthly_gap) rechnet die
---   fn: -(monthly_in + monthly_out) + geschaetzte Alltagsausgaben (-everyday_per_day * fn_days_per_month), mindestens 0.
+--   Absender auf der Karte). neutral (Kurs fehlt, Alltagsausgaben unbekannt) -> nichts, keine Zeile. Fehlbetrag je Monat (monthly_gap) rechnet
+--   finance.fn_funding_monthly_gap (dieselbe Zahl wie der Berater-Punkt savings_funding).
 --   Bewusst ohne Stichtag-Filter (anders als savings_squeeze): die Projektion enthaelt kommende Zahlungen.
 --   Kosten (belegte Ausnahme der Fold-Regel, docs/reference/finance.md): erst ein Index-Check (Konto ist Absender eines
 --   Spar-Abflusses oder Konto einer Sparplan-rp), nur dann fn_funding_accounts und eine 24-Monats-Projektion (~0,1 s) je Deckungs-Konto.
@@ -42,6 +42,7 @@ DECLARE
     v_id      int;
     v_name    text;
     v_f       jsonb;
+    v_mg      jsonb;
     v_state   text;
     v_cur     text;
     v_in      numeric;
@@ -94,12 +95,13 @@ BEGIN
         -- Anzeige des Kontos in Karte und Note: mit Zeichen (fn_account_label)
         SELECT finance.fn_account_label(a.emoji, a.account_type, a.name) INTO v_name FROM finance.accounts a WHERE a.id = v_id;
         v_cur   := v_f->>'currency';
-        v_in    := (v_f->>'monthly_in')::numeric;
-        v_out   := -(v_f->>'monthly_out')::numeric;
-        v_every := CASE WHEN v_f->>'everyday' = 'estimated'
-                        THEN round(-(v_f->>'everyday_per_day')::numeric * finance.fn_days_per_month(), 2) ELSE 0 END;
-        v_drain := round(v_out - v_in + v_every, 2);
-        v_gap   := GREATEST(v_drain, 0);
+        -- Fehlbetrag je Monat: dieselbe Rechnung wie der Berater-Punkt savings_funding
+        v_mg    := finance.fn_funding_monthly_gap(v_f);
+        v_in    := (v_mg->>'monthly_in')::numeric;
+        v_out   := (v_mg->>'monthly_out')::numeric;
+        v_every := (v_mg->>'everyday')::numeric;
+        v_drain := (v_mg->>'drain')::numeric;
+        v_gap   := (v_mg->>'gap')::numeric;
         v_date  := (v_f->>'runs_out_on')::date;
         v_asked := false;
         -- Ziel-Geld ist nicht frei (fn_account_funding: Schwelle): Stand und Tief nennen das freie Geld

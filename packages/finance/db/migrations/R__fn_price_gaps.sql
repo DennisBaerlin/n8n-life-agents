@@ -5,7 +5,9 @@
 --   die EUR-FX-Saetze (fn_fx_rate_map; Kandidat in anderer Waehrung -> Vergleich in EUR).
 --   Feed-Ausfall: hat keine gehaltene Position einen gueltigen Kurs, aber >= 2 hatten schon einen (stale), liefert
 --   Yahoo offenbar gar nichts -> feed_down=true, stale_since = juengster Kurs; der Cron sendet dann eine Meldung statt
---   einer Karte je Position (die Symbol-Suche fiele ohnehin aus).
+--   einer Karte je Position (die Symbol-Suche fiele ohnehin aus). Ein alter Hand-Kurs zaehlt dabei nicht: kein Abruf fiel aus.
+--   manual = der juengste Kurs stammt vom Nutzer (fn_manual_rate_source()): der Cron fragt dann nur, ob er noch stimmt,
+--   statt eine Notierung zu suchen.
 --   Re-Arm (Seiteneffekt, darum VOLATILE): jede Position ohne Luecke (auch verkaufte) bekommt
 --   core.fn_notify_resolve('finance:prices', <id>), ohne Feed-Ausfall auch der Key 'feed_down' -> eine spaeter neu
 --   entstehende Luecke meldet sofort. Bewusst nicht core.fn_notify_reconcile: das ist advisor-only (kein Paket-Grant,
@@ -13,7 +15,7 @@
 --   fn_feed_down_claim('prices').
 --   Rueckgabe: jsonb { feed_down, stale_since, fx:{CCY: rate EUR->CCY, EUR:1},
 --     gaps:[{holding_id, name, isin, symbol, feed_symbol, account_name, account_label, currency, status, price, price_currency,
---            price_as_of, avg_price}] }
+--            price_as_of, avg_price, manual, age_days (Tage seit dem juengsten Kurs, NULL ohne Kurs)}] }
 --   Tests: tests/db/finance/test_fn_price_gaps.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_price_gaps()
@@ -43,10 +45,12 @@ BEGIN
                'price',          s.price,
                'price_currency', s.price_currency,
                'price_as_of',    s.price_as_of,
-               'avg_price',      s.avg_price)
+               'avg_price',      s.avg_price,
+               'manual',         s.price_source IS NOT DISTINCT FROM finance.fn_manual_rate_source(),
+               'age_days',       current_date - s.price_as_of)
              ORDER BY s.holding_id) FILTER (WHERE s.status <> 'ok'), '[]'::jsonb),
            count(*) FILTER (WHERE s.status = 'ok'),
-           count(*) FILTER (WHERE s.status = 'stale'),
+           count(*) FILTER (WHERE s.status = 'stale' AND s.price_source IS DISTINCT FROM finance.fn_manual_rate_source()),
            max(s.price_as_of)
     INTO v_gaps, v_ok_cnt, v_stale_cnt, v_since
     FROM finance.fn_holding_price_status() s;

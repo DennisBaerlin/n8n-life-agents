@@ -44,7 +44,7 @@ Deine eigene Sprache wählst du bei der Installation (Vorauswahl Deutsch). Legst
 
 Das gilt auch für alles, was der Assistent **von sich aus** schickt: Erinnerungen (Zinsgutschriften, Monats-Check, Kurs- und Renten-Check, Nachlass-Aufgaben), Berater-Hinweise und Quartals-Berichte, Trigger-Meldungen, Lern-Vorschläge, Job-Karten und die Fehler-Warnung an den Owner. Jede kommt in der Sprache der Person, an die sie geht. Bei Berater-Hinweisen formuliert der Assistent den Text in deiner Sprache, Zahlen und Daten setzt aber immer das Programm ein — so kann sich dabei nichts verrechnen. Die Notfallmappe bekommt, wer sie anfordert, in der eigenen Sprache; deutsche Rechtsbegriffe (z. B. „Vorsorgevollmacht") bleiben deutsch, in English und 한국어 mit kurzer Erklärung in Klammern.
 
-Die Knöpfe einer Erinnerung sagen direkt, was sie tun, z. B. „✅ Ja, so buchen" / „✏️ Nein, anders". Nach deinem Tipp verschwinden sie, und eine kurze Ergebnis-Zeile bestätigt, was passiert ist (z. B. „Zinsgutschrift gebucht: Tagesgeld") — klappt etwas nicht, sagt sie das, und du kannst im Chat nach dem Stand fragen.
+Die Knöpfe einer Erinnerung sagen direkt, was sie tun, z. B. „✅ Ja, so buchen" / „✏️ Anderer Betrag". Nach deinem Tipp verschwinden sie, und eine kurze Ergebnis-Zeile bestätigt, was passiert ist (z. B. „Zinsgutschrift gebucht: Tagesgeld") — klappt etwas nicht, sagt sie das, und du kannst im Chat nach dem Stand fragen.
 
 ## Listen als Bild
 

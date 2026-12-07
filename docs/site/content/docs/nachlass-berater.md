@@ -8,7 +8,7 @@ Der Nachlass-Berater (`agent.estate_advisor`) kümmert sich um die zwei Dinge, a
 
 Du musst nicht umschalten. Schreibst du im Alltag („Trag bitte unseren Notar ein"), ist er im **Vorsorge-Modus** und pflegt dein Register. Kommt eine Nachricht wie „mein Mann ist gestorben", wechselt er sofort in den **Ereignisfall-Modus**: erst ein, zwei Sätze echtes Mitgefühl, dann genau **eine** nächste Aufgabe — nie eine Bürokratie-Liste ins Gesicht.
 
-## Das Vorsorge-Register — alles an einem Ort
+## Das Notfall-Register — alles an einem Ort
 
 Der Kern des Alltags-Modus ist ein Register, das der Partner im Ernstfall an einer Stelle findet, statt in Schubladen zu suchen. Der Berater erfasst und pflegt darin — jeweils erst nach deiner Bestätigung:
 

@@ -49,4 +49,4 @@ foreach ($t in $tests) {
 
 if ($fails -eq 0) { Write-Host "gate_wiring_lint: OK ($($tests.Count) Test(s): $wired an einem Gate, $manual mit Marker)" -ForegroundColor Green }
 else { Write-Host "gate_wiring_lint: $fails Fehler" -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

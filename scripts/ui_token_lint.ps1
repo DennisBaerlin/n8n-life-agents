@@ -72,7 +72,7 @@ foreach ($mc in $markCases) {
     $got = @(Get-UiMarkProblems $mc.c $mk).Count
     if ($got -ne $mc.want) { Fail "Selbst-Assert Zeichen: '$($mc.n)' -> erwartet $($mc.want) Fund(e), gefunden $got -- Zeichen-Erkennung defekt" }
 }
-if ($fails -gt 0) { Write-Host "ui_token_lint: $fails Fehler (Selbst-Asserts)" -ForegroundColor Red; exit $fails }
+if ($fails -gt 0) { Write-Host "ui_token_lint: $fails Fehler (Selbst-Asserts)" -ForegroundColor Red; exit ([Math]::Min($fails, 255)) }
 
 # --- (1) Farbdatei ----------------------------------------------------------------------------------------------
 $tokens = Read-UiTokens $RepoRoot
@@ -144,7 +144,7 @@ $markPaths = @(Get-UiMarkPaths $RepoRoot)
 if ($markPaths.Count -lt 2) { Fail "Zeichen: weniger als zwei <path>-Zeilen in $(Get-UiMarkSourcePath) -- Quelle kaputt?" }
 $markExempt = Get-UiMarkExempt
 $tracked = @(git -c core.quotepath=off -C $RepoRoot ls-files)   # ohne die Option stuenden Umlaut-Pfade in Anfuehrungszeichen, ihre Endung passte nicht
-if ($tracked.Count -eq 0) { Fail 'Scope-Selbst-Assert: git ls-files leer -- Scan tot'; exit $fails }
+if ($tracked.Count -eq 0) { Fail 'Scope-Selbst-Assert: git ls-files leer -- Scan tot'; exit ([Math]::Min($fails, 255)) }
 $scanRoots = @(Get-UiScanRoots)
 $scanExt = @(Get-UiScanExtensions)
 $excluded = @(Get-UiExcludedPrefixes) + @((Get-UiArtDirs).Values | ForEach-Object { "$_/" })
@@ -174,7 +174,7 @@ if ($Baseline) {
     exit 0
 }
 $alPath = Join-Path (Join-Path (Join-Path $RepoRoot 'scripts') 'build') 'ui_token_allowlist.json'
-if (-not (Test-Path $alPath)) { Fail "Allowlist fehlt: $alPath"; Write-Host "ui_token_lint: $fails Fehler" -ForegroundColor Red; exit $fails }
+if (-not (Test-Path $alPath)) { Fail "Allowlist fehlt: $alPath"; Write-Host "ui_token_lint: $fails Fehler" -ForegroundColor Red; exit ([Math]::Min($fails, 255)) }
 $al = [System.IO.File]::ReadAllText($alPath, $u8) | ConvertFrom-Json
 $allow = @{}
 foreach ($e in $al.allow) {
@@ -239,4 +239,4 @@ foreach ($dir in (Get-UiArtDirs).Values) {
 
 if ($fails -eq 0) { Write-Host "ui_token_lint: OK ($($pairs.Count) Kontrast-Paarungen je hell/dunkel, $($surfaces.Count) Block, $($scanFiles.Count) Dateien, $($found.Count) begruendete Altstellen)" -ForegroundColor Green }
 else { Write-Host "ui_token_lint: $fails Fehler" -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

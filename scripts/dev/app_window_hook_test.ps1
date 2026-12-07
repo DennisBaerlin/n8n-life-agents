@@ -51,6 +51,9 @@ Assert-Case 'Edit Locale mit .app.-Key'       $true  'Edit'  @{ file_path = $loc
 Assert-Case 'Edit Locale ohne .app.-Key'      $false 'Edit'  @{ file_path = $locale; old_string = '"x"'; new_string = '"finance.note.y": "z"' }
 Assert-Case 'Edit Manifest app_screens'       $true  'Edit'  @{ file_path = $manif; old_string = '"app_screens": {'; new_string = '"app_screens": { }' }
 Assert-Case 'Edit Manifest sonst'             $false 'Edit'  @{ file_path = $manif; old_string = '"a"'; new_string = '"b"' }
+Assert-Case 'Edit Manifest Bildschirm-Zeile'  $true  'Edit'  @{ file_path = $manif; old_string = '"x": { "handler_fn": "finance.fn_app_screen_x", "ord": 10 }'; new_string = '"x": { "handler_fn": "finance.fn_app_screen_x", "ord": 20 }' }
+Assert-Case 'Edit Manifest andere handler_fn' $false 'Edit'  @{ file_path = $manif; old_string = '"handler_fn": "finance.fn_other"'; new_string = '"handler_fn": "finance.fn_other2"' }
+Assert-Case 'Bash perl auf Bildschirm-Zeile'  $true  'Bash'  @{ command = 'perl -pi -e ''s/"handler_fn": "finance.fn_app_screen_x", "ord": 10/"handler_fn": "finance.fn_app_screen_x", "ord": 20/'' packages/finance/manifest.json' }
 Assert-Case 'Edit andere fn'                  $false 'Edit'  @{ file_path = 'C:\r\packages\finance\db\migrations\R__fn_account_funding.sql'; old_string = 'a'; new_string = 'b' }
 Assert-Case 'Edit Test einer App-fn'          $false 'Edit'  @{ file_path = 'C:\r\tests\db\finance\test_fn_app_screen_accounts.sql'; old_string = 'a'; new_string = 'b' }
 Assert-Case 'Bash cat liest'                  $false 'Bash'  @{ command = 'cat packages/core/build/app/index.html' }

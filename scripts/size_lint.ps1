@@ -44,6 +44,7 @@ if ($Root) {
 } else {
     $Root = (Resolve-Path (git -C $PSScriptRoot rev-parse --show-toplevel)).Path
     $relFiles = @(git -C $Root -c core.quotepath=off ls-files)
+    if ($LASTEXITCODE -ne 0) { Write-Host "  [FAIL] size_lint: git ls-files nicht lesbar (Exit $LASTEXITCODE); ohne Dateiliste keine Pruefung." -ForegroundColor Red; exit 1 }
 }
 
 . (Join-Path $PSScriptRoot 'lib\ordinal.ps1')   # Sort-Ordinal: gleiche Reihenfolge der Meldungen und der Datei auf jedem Rechner
@@ -322,4 +323,4 @@ foreach ($key in $longStickies) {
 
 if ($fails -eq 0) { Write-Host "size_lint: OK ($($measured.Count) Datei(en) unter Regeln, $($entries.Count) mit Decke, $($loads.Count) Agent(en), $($stickies.Count) Sticky-Note(s))" -ForegroundColor Green }
 else { Write-Host "size_lint: $fails Fehler." -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

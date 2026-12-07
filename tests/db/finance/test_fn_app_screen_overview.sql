@@ -281,3 +281,53 @@ BEGIN
   RAISE NOTICE 'PASS [8] Fixture-Haushalt: Lint = 0 fuer alle Personen, Anlagearten aufklappbar, View-Paritaet';
 END $$;
 ROLLBACK;
+
+-- ===== 9) Abschnitt „Verlauf“ (finance.fn_app_networth_history) im Fixture-Haushalt =====
+--   Kurs-Luecke im Kopf (Depot Mira ohne CHF-Kurs) -> kein Verlauf; Kind -> eigener Verlauf als letzter Abschnitt;
+--   ohne Luecke -> Verlauf direkt vor „Vermoegen der Kinder“, Veraenderung = Kopf - erster Tagesstand, Lint = 0.
+BEGIN;
+\ir ../../util/util_app_household.sql
+DO $$
+DECLARE v jsonb; v_txt text[]; v_lint text; v_hist jsonb;
+BEGIN
+  UPDATE core.config SET value = '14' WHERE package = 'finance' AND category = 'finance' AND key = 'app_history_min_days';
+  UPDATE core.config SET value = '365' WHERE package = 'finance' AND category = 'finance' AND key = 'app_history_days';
+  v := finance.fn_app_screen_overview('{"person_id":"fxh_jonas","params":{}}');
+  IF v::text LIKE '%finance.app.overview.section_history%' THEN
+    RAISE EXCEPTION 'FAIL [9a] Kurs-Luecke im Kopf -> kein Verlauf, got %', v; END IF;
+
+  v := finance.fn_app_screen_overview('{"person_id":"fxh_lea","params":{}}');
+  SELECT array_agg(s->'title'->>'value' ORDER BY o) INTO v_txt FROM jsonb_array_elements(v->'sections') WITH ORDINALITY AS t(s, o);
+  IF v_txt[array_length(v_txt, 1)] IS DISTINCT FROM 'finance.app.overview.section_history' THEN
+    RAISE EXCEPTION 'FAIL [9b] Kind: Verlauf als letzter Abschnitt, got %', v_txt; END IF;
+  v_hist := v->'sections'->(array_length(v_txt, 1) - 1);
+  IF v_hist->'items'->0->'chart'->'from'->'label' <> core.fn_ui_date(core.fn_today() - 30) THEN
+    RAISE EXCEPTION 'FAIL [9c] Kind: erster Punkt heute-30, got %', v_hist; END IF;
+
+  -- Luecke schliessen, Tagesstaende neu (die alten tragen die Luecke)
+  INSERT INTO finance.fx_rates (base_currency, quote_currency, rate, as_of, source) VALUES ('EUR', 'CHF', 0.95, core.fn_today(), '__test__');
+  DELETE FROM finance.networth_snapshots;
+  PERFORM finance.fn_record_networth_snapshot();
+  INSERT INTO finance.networth_snapshots (snapshot_date, item_kind, item_id, bucket, asset_class, owner_person_id, value_eur, has_fx_gap)
+  SELECT core.fn_today() - 20, item_kind, item_id, bucket, asset_class, owner_person_id, value_eur - 100, has_fx_gap
+    FROM finance.networth_snapshots WHERE snapshot_date = core.fn_today() AND owner_person_id IS NULL AND bucket = 'cash'
+  UNION ALL
+  SELECT core.fn_today() - 20, item_kind, item_id, bucket, asset_class, owner_person_id, value_eur, has_fx_gap
+    FROM finance.networth_snapshots WHERE snapshot_date = core.fn_today() AND NOT (owner_person_id IS NULL AND bucket = 'cash');
+  v := finance.fn_app_screen_overview('{"person_id":"fxh_jonas","params":{}}');
+  SELECT array_agg(s->'title'->>'value' ORDER BY o) INTO v_txt FROM jsonb_array_elements(v->'sections') WITH ORDINALITY AS t(s, o);
+  IF array_position(v_txt, 'finance.app.overview.section_history') IS NULL
+     OR array_position(v_txt, 'finance.app.overview.section_history') + 1 <> array_position(v_txt, 'finance.app.overview.section_kids') THEN
+    RAISE EXCEPTION 'FAIL [9d] Haushalt: Verlauf direkt vor Kinder, got %', v_txt; END IF;
+  v_hist := v->'sections'->(array_position(v_txt, 'finance.app.overview.section_history') - 1);
+  -- heute-20 = heute minus 100 in den Haushalts-Konten (sofern es welche gibt) -> Veraenderung +100 bzw. 0
+  IF v_hist->'items'->0->'value' <> core.fn_ui_money(
+       CASE WHEN EXISTS (SELECT 1 FROM finance.networth_snapshots WHERE snapshot_date = core.fn_today() AND owner_person_id IS NULL AND bucket = 'cash')
+            THEN 100 * (SELECT count(*) FROM finance.networth_snapshots WHERE snapshot_date = core.fn_today() AND owner_person_id IS NULL AND bucket = 'cash')
+            ELSE 0 END, 'EUR', true) THEN
+    RAISE EXCEPTION 'FAIL [9e] Veraenderung = Kopf - Tagesstand heute-20, got %', v_hist; END IF;
+  SELECT string_agg(l.rule || '@' || l.path, ' ') INTO v_lint FROM core.fn_app_view_lint(v) l;
+  IF v_lint IS NOT NULL THEN RAISE EXCEPTION 'FAIL [9f] Lint mit Verlauf: %', v_lint; END IF;
+  RAISE NOTICE 'PASS [9] Verlauf: Luecke -> keiner, Kind eigener, Haushalt vor Kinder, Lint = 0';
+END $$;
+ROLLBACK;

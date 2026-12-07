@@ -123,6 +123,37 @@
               "target": null
             },
             {
+              "label": { "kind": "tpl", "value": "finance.app.overview.history_since", "params": { "date": { "kind": "date", "value": "2026-10-05" } } },
+              "sub": null,
+              "value": { "kind": "money", "value": 39.90, "currency": "EUR", "sign": true },
+              "gap": false, "pill": null, "progress": null, "target": null, "details": [],
+              "chart": { "points": [ { "x": 0, "y": 0 }, { "x": 48.3, "y": 100 }, { "x": 100, "y": 62.5 } ],
+                         "from": { "label": { "kind": "date", "value": "2026-10-05" }, "value": { "kind": "money", "value": 6871.25, "currency": "EUR" } },
+                         "to": { "label": { "kind": "tpl", "value": "finance.app.overview.history_today", "params": {} }, "value": { "kind": "money", "value": 6911.15, "currency": "EUR" } } }
+            },
+            {
+              "label": { "kind": "tpl", "value": "finance.app.accounts.out_month_rest", "params": { "month": { "kind": "month", "value": "2026-11", "style": "long" } } },
+              "sub": null,
+              "value": { "kind": "money", "value": -94.60, "currency": "EUR" },
+              "gap": false, "pill": null, "progress": null, "target": null,
+              "details": [ { "label": "Strom Beispielwerke", "value": { "kind": "money", "value": -94.60, "currency": "EUR" } } ],
+              "calendar": {
+                "open": { "kind": "tpl", "value": "finance.app.accounts.cal_open", "params": {} },
+                "back": { "kind": "tpl", "value": "finance.app.accounts.cal_back", "params": {} },
+                "note": { "kind": "tpl", "value": "finance.app.accounts.cal_note", "params": {} },
+                "hint": { "kind": "tpl", "value": "finance.app.accounts.cal_hint", "params": {} },
+                "empty_day": { "kind": "tpl", "value": "finance.app.accounts.cal_empty_day", "params": {} },
+                "prev": { "kind": "tpl", "value": "finance.app.accounts.cal_prev", "params": {} },
+                "next": { "kind": "tpl", "value": "finance.app.accounts.cal_next", "params": {} },
+                "mark_text": { "kind": "tpl", "value": "finance.app.accounts.low_result", "params": { "date": { "kind": "date", "value": "2026-11-24" } } },
+                "months": [ { "month": { "kind": "month", "value": "2026-11", "style": "long" }, "offset": 6, "length": 30, "today": 2,
+                              "mark": { "day": 24, "state": "alert" },
+                              "days": [ { "day": 5, "date": { "kind": "date", "value": "2026-11-05" }, "in": null,
+                                          "out": { "kind": "number", "value": -61, "digits": 0, "sign": true },
+                                          "rows": [ { "label": "Strom Beispielwerke", "value": { "kind": "money", "value": -94.60, "currency": "EUR", "sign": true } } ] } ] } ]
+              }
+            },
+            {
               "label": "Reisekasse USD",
               "sub": null,
               "value": { "kind": "money", "value": 1200.00, "currency": "USD" },

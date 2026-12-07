@@ -855,7 +855,14 @@ page computes nothing — states, progress and sums come from the DB.
       "trend"?: { "direction": "up|down|flat", "text": <tpl> } | null,
       "progress": { "pct": 0-100, "state": "ok|warn|alert|neutral" } | null,
       "target": { "screen": "<screen>", "params": {} } | null,
-      "details"?: [ { "label": "<raw>" | <typed>, "value": "<raw>" | <typed> | null } ] | null } ] } ],
+      "details"?: [ { "label": "<raw>" | <typed>, "value": "<raw>" | <typed> | null } ] | null,
+      "chart"?: { "points": [ { "x": 0-100, "y": 0-100 } ], "from": { "label": <typed>, "value": <money> },
+                  "to": { "label": <typed>, "value": <money> } } | null,
+      "calendar"?: { "open": <tpl>, "back": <tpl>, "note": <tpl>, "hint": <tpl>, "empty_day": <tpl>, "prev": <tpl>,
+                     "next": <tpl>, "mark_text": <tpl>|null, "months": [ { "month": <month>, "offset": 0-6, "length": 28-31,
+                     "today": <day>|null, "mark": { "day": <day>, "state": "warn|alert" } | null,
+                     "days": [ { "day": <day>, "date": <date>, "in": <number>|null, "out": <number>|null,
+                                 "rows": [ { "label": "<raw>" | <tpl>, "value": <money> } ] } ] } ] } | null } ] } ],
   "footer"?: { "text": <tpl>, "link": { "text": <tpl>, "url": "https://…" } } | null }
 ```
 
@@ -865,7 +872,14 @@ page computes nothing — states, progress and sums come from the DB.
   shown next to the section title; `item.details` = key/value lines the row expands to on tap (progressive
   disclosure, no navigation, so no IDs leave the DB — the one exception is an account value's `tap`, sent only to a person who may tap it; a `target` wins over `details`); `section.note` = one grey
   sentence about the whole section (not a list row); `item.trend` = a change shown under the value as arrow + text in
-  text colour (gain/return is information, not a verdict, so no pill colour); `footer` = one small grey line after all sections for a source credit a licence requires on the page (text + one link; the renderer opens only `https:` URLs via `Telegram.WebApp.openLink`; no free HTML). A handler sets it only when the screen needs it (finance: the screen uses an exchange rate, `finance.fn_app_fx_footer`); probe answers never carry it. Money may carry `sign: true`
+  text colour (gain/return is information, not a verdict, so no pill colour); `footer` = one small grey line after all sections for a source credit a licence requires on the page (text + one link; the renderer opens only `https:` URLs via `Telegram.WebApp.openLink`; no free HTML). A handler sets it only when the screen needs it (finance: the screen uses an exchange rate, `finance.fn_app_fx_footer`); probe answers never carry it. `item.chart` = a line
+  shown when the row expands (above its `details`): points in percent of the period (`x`) and of the range between
+  lowest and highest value (`y`), both computed in the DB, the page only scales them; `from`/`to` label both ends.
+  `item.calendar` = a month grid behind a link at the end of the expanded row („Show in calendar ›“, back link
+  „‹ Back to list“): `offset` = empty cells before day 1 (week starts Monday), `days` lists only days with payments,
+  `in`/`out` = the day's sums without cents (null = none or not computable), `rows` = the payments with cents shown
+  after a tap on the day; `mark` = a bar under one day in the colour of `state`, explained by `mark_text` (shown only in the month that carries the bar). Both are
+  additive v1 fields; `core.fn_app_view_lint` reports a broken form as `shape` at `….chart` / `….calendar`. Money may carry `sign: true`
   (`core.fn_ui_money(v, cur, true)`): the renderer puts `+` before a positive amount (gain since purchase, inflows).
 - **Structure rules** (UX-Gesamtkonzept, `.claude/plans/mini-app-ux-gesamtkonzept-ergebnis.md`):
   - One question per section, written as a sentence in the handler header (`-- Abschnitt <title key>: Frage: …?`); a
